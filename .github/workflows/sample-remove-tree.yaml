@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# doc-language:begin
+env:
+  # 言語を選んでいない木の setup-remove-all は、LANG_CHOICE が無ければ何も書かずに止まる。
+  LANG_CHOICE: both
+# doc-language:end
+
 jobs:
   removed-tf-validate-test:
     runs-on: ubuntu-24.04
