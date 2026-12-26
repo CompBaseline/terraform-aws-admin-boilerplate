@@ -479,6 +479,8 @@ func Test_markerPairs(t *testing.T) {
 	}
 }
 
+// doc-pair:begin
+
 func Test_copyRegions(t *testing.T) {
 	t.Parallel()
 
@@ -548,6 +550,8 @@ func Test_copyRegions(t *testing.T) {
 		require.ErrorIs(t, err, errRegion)
 	})
 }
+
+// doc-pair:end
 
 func Test_oneBlock(t *testing.T) {
 	t.Parallel()

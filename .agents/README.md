@@ -6,7 +6,7 @@ Holds agent-independent declarations that agent tools read. They are not placed 
 
 | Path | Contents |
 | --- | --- |
-| `doc-pair/doc-pair.toml` | Declaration of exemptions and grace periods for untranslated documents for the canonical / translation pairs of Markdown (read by `make doc-pair-lint`) |
+| `doc-pair/doc-pair.toml` | Declaration of exemptions and grace periods for untranslated documents for the canonical / translation pairs of Markdown (read by `make doc-pair-lint`) <!-- doc-pair:line --> |
 | `doc-router/routes.conf` | Table that maps an edited path to the documents that govern that change |
 
 ## doc-router

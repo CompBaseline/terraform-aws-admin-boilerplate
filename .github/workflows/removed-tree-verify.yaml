@@ -132,8 +132,25 @@ jobs:
 
       - name: Remove the samples and the licensed tools
         run: |
-          make setup-remove-all RUNNER_MODE=host
+          # doc-language:replace-begin
+          make setup-remove-all LANG_CHOICE=both RUNNER_MODE=host
+          # doc-language:replace-with
+          # = make setup-remove-all RUNNER_MODE=host
+          # doc-language:replace-end
           git add -A
+
+      - name: No mention of the removal remains
+        shell: bash
+        run: |
+          pattern='sample-remove|setup-remove-'
+          pattern="$pattern|LANG_CHOICE|DOC_LANG|folded-language|doc-language" # doc-language:line
+          rc=0
+          git grep --cached -n -E "$pattern" -- . ':(exclude).github/release' || rc=$?
+          case "$rc" in
+            0) echo "mentions of the removal remain"; exit 1 ;;
+            1) ;;
+            *) echo "git grep failed with exit code $rc"; exit 1 ;;
+          esac
 
       - name: Write the removal as a patch
         shell: bash

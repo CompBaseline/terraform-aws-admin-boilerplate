@@ -265,7 +265,7 @@ func Test_parseRefUse(t *testing.T) {
 	}
 }
 
-func Test_skipCode(t *testing.T) {
+func Test_SkipCode(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
@@ -280,7 +280,7 @@ func Test_skipCode(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, skipCode(tc.in, tc.at))
+			assert.Equal(t, tc.want, SkipCode(tc.in, tc.at))
 		})
 	}
 }
@@ -1039,4 +1039,12 @@ func Test_atxText(t *testing.T) {
 			assert.Equal(t, tc.want, atxText(tc.in))
 		})
 	}
+}
+
+func Test_extractor_anchor(t *testing.T) {
+	t.Parallel()
+
+	got := Extract("# Top\n\n> ## Quoted\n\n- ### In list\n\nSet\n---\n", 0)
+	assert.Equal(t, []string{"Top", "Quoted", "In list", "Set"}, got.AnchorTexts)
+	assert.Equal(t, []string{"#", NestedHeading, NestedHeading, "##"}, got.AnchorLevels)
 }

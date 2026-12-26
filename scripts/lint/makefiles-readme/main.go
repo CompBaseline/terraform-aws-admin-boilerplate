@@ -8,22 +8,23 @@
 // **正本は make target の宣言である。** `Makefile` から `include` を辿った各ファイルの
 // `.PHONY: <name> ## <説明>` の行で、読み方は scripts/lib/makedecl が持つ（ADR-0701 決定2）。
 //
-// 区間は README の「Per-area sections」（訳では「領域ごとの節」）の `###` の節ごとに1つ置き、印にディレクトリを
+// 区間は README の「Per-area sections」（日本語の文書では「領域ごとの節」）の `###` の節ごとに1つ置き、印にディレクトリを
 // 持たせる。宣言は、宣言したファイルの `.makefiles/` からのディレクトリ（`Makefile` と `.makefiles/` 直下は `.`）
 // の区間に入る。
 // 区間の印と節は人が置き、apply は区間の中だけを書く。help は README を読まない。
 package main
 
 import (
-	"errors"
+	"errors" // doc-pair:line
 	"fmt"
 	"io"
-	"io/fs"
+	"io/fs" // doc-pair:line
 	"log"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices" // doc-pair:line
 	"sort"
 	"strings"
 
@@ -35,14 +36,19 @@ import (
 )
 
 const (
-	readmeFile = ".makefiles/README.md"
-	// readmeTranslation は readmeFile の日本語の訳です。在れば同じ生成区間を書く。
-	readmeTranslation = ".makefiles/README.ja.md"
-	rootKey           = "."
-	tableHeader       = "| Target | Description |"
-	tableSep          = "| --- | --- |"
-	filePerm          = 0o644
+	readmeFile  = ".makefiles/README.md"
+	rootKey     = "."
+	tableHeader = "| Target | Description |"
+	tableSep    = "| --- | --- |"
+	filePerm    = 0o644
 )
+
+// doc-pair:begin
+
+// readmeTranslation は readmeFile の日本語の訳です。在れば同じ生成区間を書く。
+const readmeTranslation = ".makefiles/README.ja.md"
+
+// doc-pair:end
 
 var (
 	errUsage         = xerrors.New("usage: makefiles-readme <apply|check|help>")
@@ -73,8 +79,8 @@ type headings struct {
 }
 
 var (
-	readmeHeadings      = headings{area: "Per-area sections", root: "Repository root"}
-	translationHeadings = headings{area: "領域ごとの節", root: "直下"}
+	readmeHeadings   = headings{area: "Per-area sections", root: "Repository root"}
+	japaneseHeadings = headings{area: "領域ごとの節", root: "直下"}
 )
 
 // readmeDoc は、生成区間を持つ README のパスと、その見出しの組です。
@@ -121,10 +127,14 @@ func run(args []string, root string, out io.Writer, lang doclang.Lang) error {
 	if err != nil {
 		return err
 	}
-	files, err := readmeFiles(root, lang)
+	files := []readmeDoc{{path: readmeFile, h: doclang.Pick(lang, readmeHeadings, japaneseHeadings)}}
+	// doc-pair:begin
+	translations, err := readmeTranslations(root)
 	if err != nil {
 		return err
 	}
+	files = slices.Concat(files, translations)
+	// doc-pair:end
 	writes := map[string]string{}
 	for _, doc := range files {
 		f := doc.path
@@ -159,21 +169,23 @@ func run(args []string, root string, out io.Writer, lang doclang.Lang) error {
 	return nil
 }
 
-// readmeFiles は、生成区間を持つ README を返します。正本の隣に訳（ADR-0701 決定7）が在れば、同じ区間を訳にも
-// 書く。訳の生成区間は正本と同じバイトでなければならない（doc-pair-lint が照らす）。見出しは、正本は
-// lang の、訳は日本語の組で読む。
-func readmeFiles(root string, lang doclang.Lang) ([]readmeDoc, error) {
-	files := []readmeDoc{{path: readmeFile, h: doclang.Pick(lang, readmeHeadings, translationHeadings)}}
+// doc-pair:begin
+
+// readmeTranslations は、正本の隣に在る訳（ADR-0701 決定7）を返します。無ければ空を返す。訳の生成区間は正本と同じバイトで
+// なければならない（doc-pair-lint が照らす）ので、訳にも同じ区間を書く。
+func readmeTranslations(root string) ([]readmeDoc, error) {
 	_, err := os.Stat(filepath.Join(root, readmeTranslation))
 	switch {
 	case err == nil:
-		files = append(files, readmeDoc{path: readmeTranslation, h: translationHeadings})
-	case !errors.Is(err, fs.ErrNotExist):
+		return []readmeDoc{{path: readmeTranslation, h: japaneseHeadings}}, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	default:
 		return nil, xerrors.Wrap(err, readmeTranslation)
 	}
-
-	return files, nil
 }
+
+// doc-pair:end
 
 // printHelp は、宣言を名前のバイト順に、シアンの名前（最小幅 24）と説明の行で出します。説明は escape しない。
 func printHelp(decls []makedecl.Decl, out io.Writer) {

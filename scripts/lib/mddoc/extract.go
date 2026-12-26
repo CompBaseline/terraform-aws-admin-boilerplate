@@ -1,8 +1,8 @@
 // Package mddoc は、Markdown の文書から、見出し・コードフェンス・リンク・印・生成区間とアンカーを取り出します。
 package mddoc
 
-// 構造を、Markdown から行ごとの状態機械で取り出す。CommonMark のすべては読まない —— 正本と訳を同じ読み方で
-// 読むことが要るのであって、描画と同じであることは要らない。
+// 構造を、Markdown から行ごとの状態機械で取り出す。CommonMark のすべては読まない —— どの文書も
+// 同じ読み方で読むことが要るのであって、描画と同じであることは要らない。
 //
 //   - コードフェンス: 字下げ（一覧の中を含む）の後ろに ``` か ~~~ を3つ以上置いた行で開き、同じ文字を開き以上の長さで
 //     並べただけの行で閉じる。閉じなければ文書の末尾まで。フェンスの中は見出しにもリンクにも印にもならない。
@@ -125,12 +125,17 @@ type Ref struct {
 	Kind LinkKind
 }
 
+// NestedHeading は、引用と一覧の中の見出しの、[Structure.AnchorLevels] での値です。
+const NestedHeading = ">"
+
 // Structure は、1つの文書から取り出した構造です。
 type Structure struct {
 	Headings []string
 	// AnchorTexts は、アンカーを作る見出しの文字を、文書の中の順に並べたものです（ATX は `#` と閉じの `#` を除いたもの、
 	// setext は下線の上の段落の行を空白でつないだもの）。引用と一覧の中の ATX 見出しも含むので、headings とは並びが揃わない。
 	AnchorTexts []string
+	// AnchorLevels は、AnchorTexts と同じ並びの、見出しの階層です。引用と一覧の中の見出しは NestedHeading。
+	AnchorLevels []string
 	// Anchors は、HTML の `<a>` の id と name の属性の値（明示のアンカー）です。
 	Anchors []string
 	Fences  []Fence
@@ -245,7 +250,7 @@ func (x *extractor) paragraph(l string, commented bool) {
 	if !x.prevPara {
 		x.paraLines = nil
 		if m := nestedAtxRe.FindStringSubmatch(l); m != nil && !commented {
-			x.s.AnchorTexts = append(x.s.AnchorTexts, atxText(m[1]))
+			x.anchor(NestedHeading, atxText(m[1]))
 		}
 
 		return
@@ -256,6 +261,12 @@ func (x *extractor) paragraph(l string, commented bool) {
 		return
 	}
 	x.paraLines = append(x.paraLines, strings.TrimSpace(l))
+}
+
+// anchor は、アンカーを作る見出しの階層 level と文字 text を並べます。
+func (x *extractor) anchor(level, text string) {
+	x.s.AnchorLevels = append(x.s.AnchorLevels, level)
+	x.s.AnchorTexts = append(x.s.AnchorTexts, text)
 }
 
 // fenceLine は、コードフェンスの中の1行 l を読みます。l がフェンスを閉じればフェンスを並べ、閉じなければ中身に足す。
@@ -281,7 +292,7 @@ func (x *extractor) block(l string, off int) bool {
 	}
 	if m := atxRe.FindStringSubmatch(l); m != nil {
 		x.s.Headings = append(x.s.Headings, m[1])
-		x.s.AnchorTexts = append(x.s.AnchorTexts, atxText(l[len(m[0]):]))
+		x.anchor(m[1], atxText(l[len(m[0]):]))
 		x.scan(l, off, true)
 		x.prevPara, x.paraLines = false, nil
 
@@ -293,7 +304,7 @@ func (x *extractor) block(l string, off int) bool {
 			level = "##"
 		}
 		x.s.Headings = append(x.s.Headings, level)
-		x.s.AnchorTexts = append(x.s.AnchorTexts, strings.Join(x.paraLines, " "))
+		x.anchor(level, strings.Join(x.paraLines, " "))
 		x.prevPara, x.paraLines = false, nil
 
 		return true
@@ -364,7 +375,7 @@ func (x *extractor) scan(s string, off int, comments bool) {
 		case c == '\\':
 			i += 2
 		case c == '`':
-			i = skipCode(s, i)
+			i = SkipCode(s, i)
 		case comments && strings.HasPrefix(s[i:], "<!--"):
 			x.inComment, x.commentAt = true, off+i
 			x.commentBuf.Reset()
@@ -496,9 +507,9 @@ func parseRefUse(s string, open int) (label string, textEnd, end int, ok bool) {
 	return refLabel(label), textEnd, labelEnd + 1, true
 }
 
-// skipCode は、位置 i で始まるバッククォートの並びが開く inline code span の後ろの位置を返します。同じ長さの閉じが
+// SkipCode は、位置 i で始まるバッククォートの並びが開く inline code span の後ろの位置を返します。同じ長さの閉じが
 // 行に無ければ、並びはただの文字で、並びの後ろを返します。
-func skipCode(s string, i int) int {
+func SkipCode(s string, i int) int {
 	run := func(at int) int { return len(s[at:]) - len(strings.TrimLeft(s[at:], "`")) }
 	n := run(i)
 	for j := i + n; j < len(s); {
@@ -610,7 +621,7 @@ func matchBracket(s string, open int) int {
 
 			continue
 		case '`':
-			i = skipCode(s, i)
+			i = SkipCode(s, i)
 
 			continue
 		case '[':
@@ -636,7 +647,8 @@ func skipSpaces(s string, i int) int {
 }
 
 // normalizeDest は、指し先から `#` の後ろを除きます（アンカーは diffFragments が別に比べる）。ページの中のアンカーだけの
-// 指し先は "#" として残し、件数を保ちます。訳は正本と同じ指し先を持つ（ADR-0701 決定7）ので、*.ja.md は読み替えない。
+// 指し先は "#" として残し、件数を保ちます。
+// 訳は正本と同じ指し先を持つ（ADR-0701 決定7）ので、*.ja.md は読み替えない。 // doc-pair:line
 func normalizeDest(d string) string {
 	if i := strings.IndexByte(d, '#'); i >= 0 {
 		d = d[:i]

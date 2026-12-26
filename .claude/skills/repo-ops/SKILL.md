@@ -74,7 +74,7 @@ The regions terraform-docs writes into `README.md`, the inline blocks written by
 none of these is canonical. They are copies. They follow after the canonical (`.github/egress.toml`, `*-pin.toml`, `mise.toml`)
 moves. **They are tracked, so they are not excluded from search and they rank equally with the canonical.**
 
-Each canonical document has its Japanese translation `X.ja.md` beside it (ADR-0701 decision 7). The translation follows the canonical. Cite the canonical `X.md`, not the translation.
+Each canonical document has its Japanese translation `X.ja.md` beside it (ADR-0701 decision 7). The translation follows the canonical. Cite the canonical `X.md`, not the translation. <!-- doc-pair:line -->
 
 ### When sources disagree
 
