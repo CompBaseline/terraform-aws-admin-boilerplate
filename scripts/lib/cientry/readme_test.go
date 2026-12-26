@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/doclang"
-	"scripts/lib/mdscan"
 )
 
 const readmeHead = "| Role | Role name | GitHub environment | When used |\n| --- | --- | --- | --- |\n"
