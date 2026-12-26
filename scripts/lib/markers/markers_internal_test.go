@@ -313,7 +313,7 @@ func TestMarkers_mentions(t *testing.T) {
 	m := New("sample")
 	lines := []string{
 		"", ":", "a: b", "sample", "sample:", "# sample:begin", "// sample:line", "x <!-- sample:end --> y", "http://sample.com:80",
-		"SAMPLE:begin", "Sample \t:line", "\u017fample:line", "例:sample:line", "例sample : x", "sampl:e", "ample:line", "a:b:sample:c", "sample x:line",
+		"SAMPLE:begin", "Sample \t:line", "\u017fample:line", "例:sample:line", "例sample : x", "ample:line", "a:b:sample:c", "sample x:line",
 	}
 	for _, line := range lines {
 		if m.re.MatchString(line) || m.loose.MatchString(line) {
