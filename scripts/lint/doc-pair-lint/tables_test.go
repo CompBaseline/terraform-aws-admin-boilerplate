@@ -45,10 +45,10 @@ func Test_checkTables(t *testing.T) {
 		en, ja string
 		want   []string
 	}{
-		"正本に表が無ければ、正本を名指す":         {"# x\n", jaHead + "| plan | a |\n", []string{"x/README.md: 機械が読む表を読めません: role の表の見出しの行が 0 行です"}},
-		"訳の表が英語の見出しなら、訳を名指す":       {enHead + "| plan | a |\n", enHead + "| plan | a |\n", []string{"x/README.ja.md: 機械が読む表を読めません: role の表の見出しの行が 0 行です"}},
-		"訳の表が HTML コメントの中なら、訳を名指す": {enHead + "| plan | a |\n", "<!--\n" + jaHead + "| plan | a |\n\n-->\n", []string{"x/README.ja.md: 機械が読む表を読めません: 2 行目: role の表が HTML コメントに掛かっています"}},
-		"両方を読めなければ、両方を名指す":         {"# x\n", jaHead, []string{"x/README.md: 機械が読む表を読めません: role の表の見出しの行が 0 行です", "x/README.ja.md: 機械が読む表を読めません: 1 行目: role の表が0行です"}},
+		"正本に表が無ければ、正本を名指す":              {"# x\n", jaHead + "| plan | a |\n", []string{"x/README.md: 機械が読む表を読めません: role の表の見出しの行が 0 行です"}},
+		"訳の表が英語の見出しなら、訳を名指す":            {enHead + "| plan | a |\n", enHead + "| plan | a |\n", []string{"x/README.ja.md: 機械が読む表を読めません: role の表の見出しの行が 0 行です"}},
+		"訳の表が行をまたぐ HTML コメントの中なら、訳を名指す": {enHead + "| plan | a |\n", "<!--\n" + jaHead + "| plan | a |\n\n-->\n", []string{"x/README.ja.md: 機械が読む表を読めません: 1 行目: HTML コメントは1行の中で閉じてください"}},
+		"両方を読めなければ、両方を名指す":              {"# x\n", jaHead, []string{"x/README.md: 機械が読む表を読めません: role の表の見出しの行が 0 行です", "x/README.ja.md: 機械が読む表を読めません: 1 行目: role の表が0行です"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
