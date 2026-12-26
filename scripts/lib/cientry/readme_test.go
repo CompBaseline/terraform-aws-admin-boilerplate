@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/doclang"
+	"scripts/lib/mdscan"
 )
 
 const readmeHead = "| Role | Role name | GitHub environment | When used |\n| --- | --- | --- | --- |\n"
@@ -172,20 +173,24 @@ func Test_registry_checkReadmeRoles(t *testing.T) {
 func Test_unfenced(t *testing.T) {
 	t.Parallel()
 
-	got := unfenced([]byte("a\n```\nb\n```\nc <!-- d\ne\n-->\nf"))
-	assert.Equal(t, []string{"a", "", "", "", "c <!-- d", "e", "-->", "f"}, got, "フェンスの中だけを空にし、行の位置を変えない")
+	lines, visible, err := unfenced([]byte("a\n```\nb\n```\nc <!-- d\n~~~\n-->\nf"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "", "", "", "c <!-- d", "~~~", "-->", "f"}, lines, "コメントの中のフェンスの印は、後ろの行を隠さない")
+	assert.Equal(t, []string{"a", "", "", "", "c ", "", "", "f"}, visible)
+
+	_, _, err = unfenced([]byte("a\n<!-- b\n"))
+	require.ErrorIs(t, err, ErrReadmeParse)
+	require.ErrorIs(t, err, mdscan.ErrUnclosedComment)
 }
 
 func Test_commented(t *testing.T) {
 	t.Parallel()
 
-	src := []byte("a\n<!-- b\nc -->\nd\n<!-- e\n")
-	lines := unfenced(src)
-	assert.Equal(t, 0, commented(src, lines, 0, 1))
-	assert.Equal(t, 2, commented(src, lines, 0, 4))
-	assert.Equal(t, 3, commented(src, lines, 2, 4))
-	assert.Equal(t, 0, commented(src, lines, 3, 4), "閉じないコメントは、範囲の外なら問わない")
-	assert.Equal(t, 5, commented(src, lines, 3, 5))
+	lines, visible := []string{"a", "<!-- b", "c -->", "d"}, []string{"a", "", "", "d"}
+	assert.Equal(t, 0, commented(lines, visible, 0, 1))
+	assert.Equal(t, 2, commented(lines, visible, 0, 4))
+	assert.Equal(t, 3, commented(lines, visible, 2, 4))
+	assert.Equal(t, 0, commented(lines, visible, 3, 4))
 }
 
 func TestParseReadmeRoles_コメント(t *testing.T) {
@@ -193,12 +198,14 @@ func TestParseReadmeRoles_コメント(t *testing.T) {
 
 	const table = "| Role | Role name |\n| --- | --- |\n| plan | a |\n"
 	for name, c := range map[string]struct{ src, want string }{
-		"表の全体がコメントの中":       {"<!--\n" + table + "\n-->\n", "掛かっています"},
-		"見出しの行の頭にコメント":      {"<!-- x -->" + table, "見出しの行が 0 行"},
-		"表の途中のコメントだけの行":     {table + "<!-- x -->\n| plan | b |\n", "行 3 個 / 読めた role 1 個"},
-		"表の行の中のコメント":        {"| Role | Role name |\n| --- | --- |\n| plan | a <!-- x --> |\n", "掛かっています"},
-		"コメントの中と外に1つずつ":     {"<!--\n" + table + "\n-->\n\n" + table, "見出しの行が 2 行"},
-		"表の前で開いたまま閉じないコメント": {"<!-- x\n\n" + table, "掛かっています"},
+		"表の全体がコメントの中":        {"<!--\n" + table + "\n-->\n", "掛かっています"},
+		"見出しの行の頭にコメント":       {"<!-- x -->" + table, "見出しの行が 0 行"},
+		"表の途中のコメントだけの行":      {table + "<!-- x -->\n| plan | b |\n", "行 3 個 / 読めた role 1 個"},
+		"表の行の中のコメント":         {"| Role | Role name |\n| --- | --- |\n| plan | a <!-- x --> |\n", "掛かっています"},
+		"コメントの中と外に1つずつ":      {"<!--\n" + table + "\n-->\n\n" + table, "見出しの行が 2 行"},
+		"表の前で開いたまま閉じないコメント":  {"<!-- x\n\n" + table, "1 行目で開いたコメント"},
+		"表の後ろで開いたまま閉じないコメント": {table + "\n<!-- x\n", "5 行目で開いたコメント"},
+		"フェンスの印を持つコメントの前と後ろ": {table + "\n<!--\n~~~\n-->\n\n" + table, "見出しの行が 2 行"},
 	} {
 		t.Run(name+"は読まずに止まる", func(t *testing.T) {
 			t.Parallel()
@@ -210,7 +217,7 @@ func TestParseReadmeRoles_コメント(t *testing.T) {
 
 	t.Run("表の外のコメントは問わない", func(t *testing.T) {
 		t.Parallel()
-		got, err := ParseReadmeRoles(doclang.English, []byte("<!-- x -->\n\n"+table+"\n<!-- y\n"))
+		got, err := ParseReadmeRoles(doclang.English, []byte("<!--\n~~~\n-->\n\n"+table+"\n<!-- y -->\n"))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"plan"}, got)
 	})
