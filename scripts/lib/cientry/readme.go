@@ -23,34 +23,31 @@ var (
 
 var (
 	// readmeHeadRe と readmeHeadReJa は、英語と日本語の文書での role の表の見出しの行。先頭の2つの列で見分ける。
-	readmeHeadRe   = regexp.MustCompile(`^\|\s*Role\s*\|\s*Role name\s*\|`)
-	readmeHeadReJa = regexp.MustCompile(`^\|\s*役割\s*\|\s*role 名\s*\|`)
-	readmeSepRe    = regexp.MustCompile(`^\|(?:\s*:?-+:?\s*\|)+$`)
+	readmeHeadRe    = regexp.MustCompile(`^\|\s*Role\s*\|\s*Role name\s*\|`)
+	readmeHeadReJa  = regexp.MustCompile(`^\|\s*役割\s*\|\s*role 名\s*\|`)
+	closedCommentRe = regexp.MustCompile(`<!--.*?-->`)
+	readmeSepRe     = regexp.MustCompile(`^\|(?:\s*:?-+:?\s*\|)+$`)
 )
 
 // ParseReadmeRoles は、言語 lang で書いた Markdown のソース src の、先頭の2つの列が role と role の名前の表から、Role の列の role を
 // 書かれた順で返します。
 //
-// コードフェンスの中の行は見ません。HTML コメントに掛かる表と、閉じないコメントは [ErrReadmeParse] です。
-// コメントの走査は、行をまたぐインラインコードの中の `<!--` もコメントの始まりと読み、続くフェンスを見落とす。そこで、コメントを見ない
-// 走査とも見出しの位置を突き合わせ、食い違えば [ErrReadmeParse] にします。
+// コードフェンスの中の行は見ません。HTML コメントは1行の中で閉じるものだけを許し、行をまたぐものは [ErrReadmeParse] です。
+// フェンスとコメントのどちらが先に開いたかを、インラインコードまで含めて読み分けることはせず、読み違えて別の表を読む形を
+// 初めから無くします。表の行にコメントを置くこともできません。
 //
 // 見出しの行はちょうど1つで、その次の行は見出しと同じ列の数の区切りの行に限ります。表の行は区切りの行に続く `|` で始まる行で、
 // `|` で終わり、列の数が見出しと同じものに限ります。Role の列は role の形で、重複してはいけません。これ以外の形と
 // 0行は [ErrReadmeParse] です。読めた行数は、区切りの行から最初の空行までの行の数と突き合わせます（ADR-0702
 // 決定15）。
 func ParseReadmeRoles(lang doclang.Lang, src []byte) ([]string, error) {
-	lines, visible, err := unfenced(src)
-	if err != nil {
-		return nil, err
+	if at := openComment(src); at != 0 {
+		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("%d 行目: HTML コメントは1行の中で閉じてください", at))
 	}
-	head := doclang.Pick(lang, readmeHeadRe, readmeHeadReJa)
-	heads := readmeHeads(lines, head)
+	lines := outsideFence(src)
+	heads := readmeHeads(lines, doclang.Pick(lang, readmeHeadRe, readmeHeadReJa))
 	if len(heads) != 1 {
 		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("role の表の見出しの行が %d 行です（1行を期待）", len(heads)))
-	}
-	if byFence := readmeHeads(outsideFence(src), head); !slices.Equal(heads, byFence) {
-		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("%d 行目: role の表の見出しが、コードフェンスの中かどうかを決められません（前に在る HTML コメントとフェンスの印を分けてください）", heads[0]+1))
 	}
 	h := heads[0]
 	cols := len(tableCells(lines[h]))
@@ -73,45 +70,29 @@ func ParseReadmeRoles(lang doclang.Lang, src []byte) ([]string, error) {
 	if n := linesUntilBlank(lines[h+2:]); n != len(roles) {
 		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("区切りの行から空行までの行 %d 個 / 読めた role %d 個", n, len(roles)))
 	}
-	if at := commented(lines, visible, h, h+2+len(roles)); at != 0 {
-		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("%d 行目: role の表が HTML コメントに掛かっています", at))
+	if n := slices.IndexFunc(lines[h:h+2+len(roles)], func(l string) bool { return strings.Contains(l, "<!--") }); n >= 0 {
+		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("%d 行目: role の表の行に HTML コメントがあります", h+n+1))
 	}
 	return roles, nil
 }
 
-// unfenced は、src の行と、その HTML コメントを除いた字を返します。行の位置は変えず、コードフェンスの行と中身は両方とも空の行に
-// する。閉じないコメントは [ErrReadmeParse]。
-func unfenced(src []byte) (lines, visible []string, err error) {
-	vis, err := mdscan.VisibleLines(src)
-	if err != nil {
-		return nil, nil, xerrors.Join(ErrReadmeParse, err)
+// openComment は、HTML コメントを開いてその行の中で閉じない最初の行の番号（1始まり）を返します。無ければ 0。
+func openComment(src []byte) int {
+	for i, l := range strings.Split(string(src), "\n") {
+		if strings.Contains(closedCommentRe.ReplaceAllString(l, ""), "<!--") {
+			return i + 1
+		}
 	}
-	raw := strings.Split(string(src), "\n")
-	lines, visible = make([]string, len(raw)), make([]string, len(raw))
-	for _, l := range vis {
-		lines[l.Number-1], visible[l.Number-1] = raw[l.Number-1], l.Text
-	}
-	return lines, visible, nil
+	return 0
 }
 
-// outsideFence は、src の行のうち、HTML コメントを考えずに読んだコードフェンスの行と中身を空の行にして返します。
+// outsideFence は、src の行を、コードフェンスの行と中身を空の行にして返します。
 func outsideFence(src []byte) []string {
 	out := make([]string, strings.Count(string(src), "\n")+1)
 	for _, l := range mdscan.Lines(src) {
 		out[l.Number-1] = l.Text
 	}
 	return out
-}
-
-// commented は、from から to の前まで（0始まり）の行のうち、HTML コメントに掛かる最初の行の番号（1始まり）を返します。
-// 無ければ 0。コメントを除いた字を表として読むと、Markdown では表でない行が表の形になるので、元の行と照らすだけにする。
-func commented(lines, visible []string, from, to int) int {
-	for i := from; i < to; i++ {
-		if visible[i] != lines[i] {
-			return i + 1
-		}
-	}
-	return 0
 }
 
 // readmeHeads は、role の表の見出しの行（head に当たる行）の位置（0始まり）を返します。
