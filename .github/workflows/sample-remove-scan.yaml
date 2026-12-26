@@ -231,6 +231,8 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      # 同時に使う runner を1つに抑える。job の数は、アカウントの同時実行の上限をほかの検査と分け合う。
+      max-parallel: 1
       matrix:
         lang: [en, ja, both]
     env:
@@ -394,12 +396,24 @@ jobs:
           if [ -n "$changed" ]; then echo "changes remain after the commit:"; echo "$changed"; exit 1; fi
           git log -1 --stat --format=%s | tail -n 1
 
-      - name: The same choice again adds no commit
+      # 言語は1度だけ選ぶので、入口は選んだ commit の中で消える。
+      - name: The entry point for choosing is gone
         shell: bash
         run: |
-          head=$(git rev-parse HEAD)
-          make setup-remove-doc-language RUNNER_MODE=host
-          if [ "$(git rev-parse HEAD)" != "$head" ] || [ -n "$(git status --porcelain)" ]; then echo "the second run changed something"; exit 1; fi
+          make setup-remove-all DRY_RUN=1 RUNNER_MODE=host
+          pattern='setup-remove-doc-language|LANG_CHOICE|DOC_LANG|folded-language'
+          exclude=()
+          for p in .github/release scripts/release/sample-remove; do
+            git grep -q -E "$pattern" -- "$p" || { echo "$p has no mention; drop it from the exceptions"; exit 1; }
+            exclude+=(":(exclude)$p")
+          done
+          rc=0
+          git grep -n -E "$pattern" -- . "${exclude[@]}" || rc=$?
+          case "$rc" in
+            0) echo "mentions of the entry point remain"; exit 1 ;;
+            1) ;;
+            *) echo "git grep failed with exit code $rc"; exit 1 ;;
+          esac
 
       - name: The translations and the markers are what the choice leaves
         shell: bash
@@ -495,6 +509,8 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      # 同時に使う runner を1つに抑える。job の数は、アカウントの同時実行の上限をほかの検査と分け合う。
+      max-parallel: 1
       matrix:
         lang: [en, ja]
     env:
@@ -653,6 +669,19 @@ jobs:
             trees+=("$tree")
           done
           if [ "$(printf '%s\n' "${trees[@]}" | sort -u | wc -l)" != 1 ]; then echo "the orders give different trees"; exit 1; fi
+
+      - name: No mention of the removal remains on the final tree
+        shell: bash
+        run: |
+          pattern='sample-remove|setup-remove-|LANG_CHOICE|DOC_LANG|folded-language|doc-language'
+          git grep -q -E "$pattern" -- .github/release || { echo ".github/release has no mention; drop it from the exceptions"; exit 1; }
+          rc=0
+          git grep -n -E "$pattern" -- . ':(exclude).github/release' || rc=$?
+          case "$rc" in
+            0) echo "mentions of the removal remain"; exit 1 ;;
+            1) ;;
+            *) echo "git grep failed with exit code $rc"; exit 1 ;;
+          esac
 
       # 木の一致だけでは、どの順でも同じように壊れた木を通す。
       - name: The Go tests pass on the final tree

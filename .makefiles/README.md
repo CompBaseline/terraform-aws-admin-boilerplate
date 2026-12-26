@@ -225,6 +225,7 @@ and do not go through `RUNNER_MODE`. The reasons are in each `.mk`'s comments.
 `setup-remove-doc-language` commits its result, regenerated files included; the other `setup-remove-*` targets do not commit. It starts only from a clean working tree,
 so when it stops midway, `git reset --hard HEAD` followed by `git clean -fd` returns the tree to where it started. `git clean -fd` does not delete ignored files.
 Do not edit the working tree until it finishes: a tracked file changed during the run goes into the same commit.
+The target itself disappears in that commit, because the language is chosen once.
 <!-- doc-language:end -->
 
 <!-- BEGIN_MAKE_TARGETS github/operation/ -->

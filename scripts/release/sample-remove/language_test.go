@@ -348,7 +348,7 @@ func Test_withChoice(t *testing.T) {
 		t.Parallel()
 		got := withChoice(ds, choiceBoth)
 		assert.Empty(t, got[1].paths)
-		assert.Empty(t, got[1].words)
+		assert.Equal(t, languageEntry, got[1].words, "入口の名前は、両方を残す木にも残さない")
 		assert.Equal(t, []leftover{{makefilesReadme, "a"}, {makeRules, "b"}, {releaseNotes, "r"}}, got[1].leftovers)
 		assert.Equal(t, []string{"p"}, ds[1].paths)
 		assert.Len(t, ds[1].leftovers, 4)
@@ -967,6 +967,26 @@ func Test_checkScenarios(t *testing.T) {
 		require.ErrorIs(t, err, errLeftover)
 		assert.Contains(t, err.Error(), "全部（言語は ja）")
 	})
+}
+
+func Test_checkScenarios_languageEntry(t *testing.T) {
+	t.Parallel()
+
+	for _, word := range languageEntry {
+		t.Run(word+" が印の外に残れば、両方を残す木でも errLeftover にする", func(t *testing.T) {
+			t.Parallel()
+			root := langTree(t, map[string]string{"notes.txt": "x " + word + "\n"})
+			list := listTree(root)
+			files, err := list(root)
+			require.NoError(t, err)
+			ds := withChoice(langDomains[1:2], choiceBoth)
+			p, err := buildKeeping(root, ds, list, []string{"scripts/release/sample-remove"}, []string{"sample", "tool"})
+			require.NoError(t, err)
+			err = checkLeftovers(root, ds, files, p)
+			require.ErrorIs(t, err, errLeftover)
+			assert.Contains(t, err.Error(), "notes.txt")
+		})
+	}
 }
 
 func Test_checkLang(t *testing.T) {

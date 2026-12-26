@@ -226,6 +226,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 `setup-remove-doc-language` は、作り直した生成物まで含めた結果を commit する。ほかの `setup-remove-*` は commit しない。変更の無い作業ツリーからだけ始まるので、
 途中で止まったら `git reset --hard HEAD` と、続けて `git clean -fd` で始める前の木に戻る。`git clean -fd` は、無視されているファイルを消さない。
 終わるまで作業ツリーを触らない。走っている間に変えた追跡ファイルは、同じ commit に入る。
+言語は1度だけ選ぶので、この target 自身もその commit の中で消える。
 <!-- doc-language:end -->
 
 <!-- BEGIN_MAKE_TARGETS github/operation/ -->

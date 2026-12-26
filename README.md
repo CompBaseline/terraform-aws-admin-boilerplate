@@ -105,7 +105,7 @@ make setup-remove-doc-language LANG_CHOICE=ja      # 日本語だけを残す。
 make setup-remove-doc-language LANG_CHOICE=both    # 両方を残すと決め、選ぶための印と道具だけを外す
 ```
 
-It can run before or after the other categories. **Unlike the other entry points, it commits the result as one commit** (it does not push), so it starts only from a clean working tree. `DRY_RUN=1` only prints the plan.
+It can run before or after the other categories. **Unlike the other entry points, it commits the result as one commit** (it does not push), so it starts only from a clean working tree. The language is chosen once, and this entry point disappears in that commit. `DRY_RUN=1` only prints the plan.
 `make setup-remove-all` also needs `LANG_CHOICE` while the language is not chosen, and does not commit.
 <!-- doc-language:end -->
 <!-- remover:end -->

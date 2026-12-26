@@ -106,7 +106,7 @@ make setup-remove-doc-language LANG_CHOICE=ja      # 日本語だけを残す。
 make setup-remove-doc-language LANG_CHOICE=both    # 両方を残すと決め、選ぶための印と道具だけを外す
 ```
 
-ほかの区分の前にも後にも行える。**ほかの入口と違い、結果を1つの commit に積む**（push はしない）ので、変更の無い作業ツリーからだけ始まる。`DRY_RUN=1` は計画だけを表示する。
+ほかの区分の前にも後にも行える。**ほかの入口と違い、結果を1つの commit に積む**（push はしない）ので、変更の無い作業ツリーからだけ始まる。言語は1度だけ選び、この入口はその commit の中で消える。`DRY_RUN=1` は計画だけを表示する。
 `make setup-remove-all` も、言語を選んでいない間は `LANG_CHOICE` が要り、commit はしない。
 <!-- doc-language:end -->
 <!-- remover:end -->

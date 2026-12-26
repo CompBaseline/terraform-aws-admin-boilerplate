@@ -24,6 +24,7 @@ setup-remove-licensed:
 	@$(call RUN_SCRIPT,release/sample-remove,apply --class=licensed$(if $(ONLY), --only=$(ONLY),)$(if $(DRY_RUN), --dry-run,))
 	@$(if $(DRY_RUN),,{ [ ! -d scripts/release/sample-remove ] || $(MAKE) --no-print-directory sample-remove-paths-apply; } && $(MAKE) --no-print-directory check-triggers-apply check-callers-apply egress-apply makefiles-readme-apply agent-rules-apply)
 
+# doc-language:begin
 # 道具と commit の件名へ渡す LANG_CHOICE。引数とシェルの字を紛れ込ませないため、1語の en・ja・both のほかは invalid にして、
 # 道具に断らせる。
 DOC_LANG = $(if $(filter-out en ja both,$(LANG_CHOICE))$(word 2,$(LANG_CHOICE)),invalid,$(strip $(LANG_CHOICE)))
@@ -31,7 +32,7 @@ DOC_LANG_FAILED = { git status --short; echo "❌ 言語の選択を最後まで
 
 # 選んだ結果は、作り直した生成物まで含めて1つの commit に積む（push はしない）。道具は作業ツリーに変更が在れば始めないので、
 # 積まれるのは道具と作り直しが変えたものだけである（走っている間に木を触らない）。commit は hook を通すので、make を打った側
-# （host）で行う。生成物の区間が欠けていると書き換えた後の作り直しで落ちるので、先に検査で確かめる。commit の行は、$(MAKE) を含む
+# （host）で行う。言語は1度だけ選ぶので、選ぶとこの入口も同じ commit の中で消える（make は読み終えた宣言で最後の行まで走る）。生成物の区間が欠けていると書き換えた後の作り直しで落ちるので、先に検査で確かめる。commit の行は、$(MAKE) を含む
 # 行と分ける —— 含む行は make -n でも走る。
 .PHONY: setup-remove-doc-language ## 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示
 setup-remove-doc-language:
@@ -40,7 +41,14 @@ setup-remove-doc-language:
 	@$(if $(DRY_RUN),,{ { [ ! -d scripts/release/sample-remove ] || $(MAKE) --no-print-directory sample-remove-paths-apply; } && $(MAKE) --no-print-directory check-triggers-apply check-callers-apply egress-apply makefiles-readme-apply agent-rules-apply; } || $(DOC_LANG_FAILED))
 	@$(if $(DRY_RUN),,{ git add -u && { git diff --cached --quiet; rc=$$?; if [ "$$rc" = 1 ]; then git commit -q -m "Docs: 文書の言語を LANG_CHOICE=$(DOC_LANG) に決める"; else [ "$$rc" = 0 ]; fi; } && left=$$(git status --porcelain --untracked-files=all) && [ -z "$$left" ]; } || $(DOC_LANG_FAILED))
 
+# doc-language:end
+# doc-language:replace-begin
 .PHONY: setup-remove-all ## 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示
 setup-remove-all:
 	@$(call RUN_SCRIPT,release/sample-remove,apply$(if $(DOC_LANG), --lang=$(DOC_LANG),)$(if $(DRY_RUN), --dry-run,))
+# doc-language:replace-with
+# = .PHONY: setup-remove-all ## 残っている区分（サンプル、費用の掛かる道具）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示
+# = setup-remove-all:
+# = 	@$(call RUN_SCRIPT,release/sample-remove,apply$(if $(DRY_RUN), --dry-run,))
+# doc-language:replace-end
 	@$(if $(DRY_RUN),,{ [ ! -d scripts/release/sample-remove ] || $(MAKE) --no-print-directory sample-remove-paths-apply; } && $(MAKE) --no-print-directory check-triggers-apply check-callers-apply egress-apply makefiles-readme-apply agent-rules-apply)

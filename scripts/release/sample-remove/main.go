@@ -137,7 +137,7 @@ var manifest = []domain{
 		name:  nsLanguage,
 		class: classLanguage,
 		paths: []string{"scripts/lint/doc-pair-lint", ".agents/doc-pair", ".claude/skills/canonicalize-doc", ".codex/skills/canonicalize-doc"},
-		words: []string{nsPair, "canonicalize-doc", translationSuffix, "Japanese translation", "English canonical", "日本語の訳", "英語の正本"},
+		words: append([]string{nsPair, "canonicalize-doc", translationSuffix, "Japanese translation", "English canonical", "日本語の訳", "英語の正本"}, languageEntry...),
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
 			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
@@ -167,8 +167,11 @@ var manifest = []domain{
 			".makefiles/github/operation/sample-remove.mk",
 		},
 		checks: []string{"sample-remove-check", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify"},
+		words:  []string{"setup-remove-"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
+			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
+			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
 		},
 	},
 }

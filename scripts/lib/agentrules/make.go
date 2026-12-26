@@ -843,10 +843,14 @@ var makeRules = []MakeRule{
 	{Target: "setup-organization-baseline-service-access", Claude: None, Confirm: true, Entry: "service-access", Args: ``, Reason: confirmOnTerminal},
 	{Target: "setup-organization-baseline-stack-instance-region-probe", Claude: None, Confirm: true, Entry: "stack-instance-region-probe", Args: `-usecase "$(SETUP_USECASE)"`, Reason: confirmOnTerminal},
 	{Target: "setup-organization-baseline-stacksets-access", Claude: None, Confirm: true, Entry: "stacksets-access", Args: ``, Reason: confirmOnTerminal},
-	{Target: "setup-remove-all", Claude: None, Reason: "作業ツリーの中の変更（AGENTS.md とスキルの区分の行、取り除く道具、生成物を含む）だけで、git で戻せる"},                  // remover:line
-	{Target: "setup-remove-doc-language", Claude: None, Reason: "作業ツリーの中の変更（訳と、訳を述べる区分の行、生成物を含む）と、その commit 1つだけで、push せず、git で戻せる"}, // remover:line
-	{Target: "setup-remove-licensed", Claude: None, Reason: "作業ツリーの中の変更（費用の掛かる道具の区分の行と生成物を含む）だけで、git で戻せる"},                          // remover:line
-	{Target: "setup-remove-samples", Claude: None, Reason: "作業ツリーの中の変更（AGENTS.md とスキルのサンプルの行、生成物を含む）だけで、git で戻せる"},                   // remover:line
+	// remover:begin
+	{Target: "setup-remove-all", Claude: None, Reason: "作業ツリーの中の変更（AGENTS.md とスキルの区分の行、取り除く道具、生成物を含む）だけで、git で戻せる"},
+	// doc-language:begin
+	{Target: "setup-remove-doc-language", Claude: None, Reason: "作業ツリーの中の変更（訳と、訳を述べる区分の行、生成物を含む）と、その commit 1つだけで、push せず、git で戻せる"},
+	// doc-language:end
+	{Target: "setup-remove-licensed", Claude: None, Reason: "作業ツリーの中の変更（費用の掛かる道具の区分の行と生成物を含む）だけで、git で戻せる"},
+	{Target: "setup-remove-samples", Claude: None, Reason: "作業ツリーの中の変更（AGENTS.md とスキルのサンプルの行、生成物を含む）だけで、git で戻せる"},
+	// remover:end
 	{Target: "setup-repo", Claude: Ask},
 	{Target: "setup-ruleset-delete-undeclared", Claude: Ask},
 	{Target: "setup-security-tooling-alarm-notify", Claude: None, Confirm: true, Entry: "sectool-alarm-notify", Args: ` -kind "$$SETUP_KIND"`, Reason: confirmOnTerminal},

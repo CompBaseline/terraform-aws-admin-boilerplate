@@ -68,6 +68,9 @@ var (
 	externalRe    = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)`)
 )
 
+// languageEntry は、言語を選ぶ入口の名前。どれを選んでも、選んだ後の木に残してはならない。
+var languageEntry = []string{"LANG_CHOICE", "DOC_LANG", "folded-language"}
+
 // parseChoice は、選んだ言語 v を読みます。知らない値は errLanguageChoice。
 func parseChoice(v string) (choice, error) {
 	if c := choice(v); slices.Contains(choices, c) {
@@ -89,7 +92,7 @@ func withChoice(ds []domain, c choice) []domain {
 		}
 		out[i].choice = c
 		if !c.folds() {
-			out[i].paths, out[i].words = nil, nil
+			out[i].paths, out[i].words = nil, languageEntry
 			out[i].leftovers = slices.DeleteFunc(slices.Clone(d.leftovers), func(l leftover) bool {
 				return !slices.Contains([]string{makefilesReadme, makeRules, releaseNotes}, l.glob)
 			})
