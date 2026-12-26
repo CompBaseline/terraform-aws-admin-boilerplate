@@ -80,7 +80,7 @@ type Fence struct {
 }
 
 // Marker は、印の HTML コメント1つです。Text は対の照合に使う文字列で、`<!--` から `-->` までの字面。replace の区間の `=` の
-// 行だけは、本文を有無だけに置き換えた形になる。
+// 行だけは、本文が印の形を含まなければ、本文を有無だけに置き換えた形になる。
 type Marker struct {
 	Text string
 	// start と end は、文書の中のバイトの位置。
