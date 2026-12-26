@@ -965,10 +965,12 @@ func Test_japanese(t *testing.T) {
 		assert.Contains(t, got[0].Message, "2")
 	})
 
-	t.Run("全角の空白で字下げした追従レビューの行は、読み落とさずに止まる", func(t *testing.T) {
+	t.Run("全角の空白で字下げした追従レビューの行は、引用と一覧の印が混ざっても、読み落とさずに止まる", func(t *testing.T) {
 		t.Parallel()
-		_, err := japanese.checkReadme("R.md", []byte(readmeWith(section+"\n　"+followup+"\n")))
-		require.ErrorIs(t, err, errCountMismatch)
+		for _, lead := range []string{"　", "　> ", "　- ", "> 　- ", "　1. ", "-　"} {
+			_, err := japanese.checkReadme("R.md", []byte(readmeWith(section+"\n"+lead+followup+"\n")))
+			require.ErrorIs(t, err, errCountMismatch, lead)
+		}
 	})
 
 	t.Run("英語の札の追従レビューの行は、読み落とさずに止まる", func(t *testing.T) {
