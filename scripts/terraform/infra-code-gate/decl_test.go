@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"scripts/lib/checksdecl"
+	"scripts/lib/doclang"
 	"scripts/lib/lintreport"
 	"scripts/lib/testenv"
 )
@@ -32,7 +33,15 @@ func writeFile(t *testing.T, p, content string) {
 	require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
 }
 
-const acceptedADR = "# ADR-0001: x\n\n- Status: Accepted\n\n## Why native integration cannot solve it\n\n## Inputs and outputs\n\n## Failure handling\n\n## Why business requirement changes do not require modification\n"
+// acceptedADR は、検査が求める見出しをすべて持つ ADR です。
+var acceptedADR = adrIn(doclang.Current)
+
+// englishADR は、英語の文書での acceptedADR です。
+var englishADR = adrIn(doclang.English)
+
+func adrIn(lang doclang.Lang) string {
+	return "# ADR-0001: x\n\n- Status: Accepted\n\n## " + strings.Join(requiredHeadings(lang), "\n\n## ") + "\n"
+}
 
 const declOK = `{"infra_code_decl": {` +
 	`"types": {"resource.aws_s3_bucket": {"executes_code": false}, "resource.aws_lambda_function": {"executes_code": true, "path_args": ["filename"]}},` +
@@ -858,15 +867,15 @@ func Test_checkADR(t *testing.T) {
 	t.Parallel()
 
 	repo := t.TempDir()
-	writeFile(t, filepath.Join(repo, "docs/adr/0001-ok.md"), acceptedADR)
-	writeFile(t, filepath.Join(repo, "docs/adr/0002-proposed.md"), strings.Replace(acceptedADR, "Accepted", "Proposed", 1))
-	writeFile(t, filepath.Join(repo, "docs/adr/0003-no-heading.md"), strings.Replace(acceptedADR, "## Inputs and outputs\n", "", 1))
-	writeFile(t, filepath.Join(repo, "docs/adr/0004-fenced.md"), strings.Replace(acceptedADR, "## Inputs and outputs\n", "```\n## Inputs and outputs\n```\n", 1))
-	writeFile(t, filepath.Join(repo, "docs/adr/0005-deep.md"), strings.Replace(acceptedADR, "## Inputs and outputs", "#### Inputs and outputs", 1))
-	writeFile(t, filepath.Join(repo, "docs/adr/0006-no-status.md"), strings.Replace(acceptedADR, "- Status: Accepted\n", "", 1))
-	writeFile(t, filepath.Join(repo, "docs/adr/0007-commented.md"), strings.Replace(acceptedADR, "## Inputs and outputs\n", "<!--\n## Inputs and outputs\n-->\n", 1))
-	writeFile(t, filepath.Join(repo, "docs/adr/0008-unclosed.md"), acceptedADR+"<!-- 閉じない\n")
-	writeFile(t, filepath.Join(repo, "docs/adr/0009-unclosed-proposed.md"), strings.Replace(acceptedADR, "Accepted", "Proposed", 1)+"<!--\n")
+	writeFile(t, filepath.Join(repo, "docs/adr/0001-ok.md"), englishADR)
+	writeFile(t, filepath.Join(repo, "docs/adr/0002-proposed.md"), strings.Replace(englishADR, "Accepted", "Proposed", 1))
+	writeFile(t, filepath.Join(repo, "docs/adr/0003-no-heading.md"), strings.Replace(englishADR, "## Inputs and outputs\n", "", 1))
+	writeFile(t, filepath.Join(repo, "docs/adr/0004-fenced.md"), strings.Replace(englishADR, "## Inputs and outputs\n", "```\n## Inputs and outputs\n```\n", 1))
+	writeFile(t, filepath.Join(repo, "docs/adr/0005-deep.md"), strings.Replace(englishADR, "## Inputs and outputs", "#### Inputs and outputs", 1))
+	writeFile(t, filepath.Join(repo, "docs/adr/0006-no-status.md"), strings.Replace(englishADR, "- Status: Accepted\n", "", 1))
+	writeFile(t, filepath.Join(repo, "docs/adr/0007-commented.md"), strings.Replace(englishADR, "## Inputs and outputs\n", "<!--\n## Inputs and outputs\n-->\n", 1))
+	writeFile(t, filepath.Join(repo, "docs/adr/0008-unclosed.md"), englishADR+"<!-- 閉じない\n")
+	writeFile(t, filepath.Join(repo, "docs/adr/0009-unclosed-proposed.md"), strings.Replace(englishADR, "Accepted", "Proposed", 1)+"<!--\n")
 
 	tests := map[string]struct {
 		id   string
@@ -887,7 +896,7 @@ func Test_checkADR(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got, err := checkADR(repo, tt.id)
+			got, err := checkADR(repo, tt.id, doclang.English)
 			require.NoError(t, err)
 			require.Len(t, got, len(tt.want), "%v", got)
 			for i, w := range tt.want {
@@ -895,6 +904,32 @@ func Test_checkADR(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_checkADR_japanese(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+	writeFile(t, filepath.Join(repo, "docs/adr/0001-ok.md"), adrIn(doclang.Japanese))
+	writeFile(t, filepath.Join(repo, "docs/adr/0002-english.md"), englishADR)
+	writeFile(t, filepath.Join(repo, "docs/adr/0003-no-heading.md"), strings.Replace(adrIn(doclang.Japanese), "## 入出力\n", "", 1))
+
+	got, err := checkADR(repo, "repository-wide/ok", doclang.Japanese)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	got, err = checkADR(repo, "repository-wide/english", doclang.Japanese)
+	require.NoError(t, err)
+	assert.Len(t, got, 4, "英語の見出しは、日本語の文書では数えない")
+	got, err = checkADR(repo, "repository-wide/no-heading", doclang.Japanese)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ADR repository-wide/no-heading に見出し「入出力」がありません（ADR-0103 決定13）"}, got)
+}
+
+func Test_requiredHeadings(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"Why native integration cannot solve it", "Inputs and outputs", "Failure handling", "Why business requirement changes do not require modification"}, requiredHeadings(doclang.English))
+	assert.Equal(t, []string{"ネイティブ統合で解けない理由", "入出力", "失敗時の扱い", "業務要件の変更で修正が必要にならない理由"}, requiredHeadings(doclang.Japanese))
 }
 
 func Test_goTargets(t *testing.T) {
