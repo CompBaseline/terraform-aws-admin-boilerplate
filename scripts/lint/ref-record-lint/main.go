@@ -948,7 +948,13 @@ func splitOutside(s string) []string {
 // 訳の側の札 `追従レビュー` で始まる行も候補にします。どれも形の経路は拾わないので食い違いになり、散文として
 // 黙って検査を逃れずに止まります。
 func (w words) isFollowupCandidate(text string) bool {
-	t := text
+	// 空白の種類を揃えてから外す。揃えないと、全角の空白の後ろの `>` や一覧の印が残る。
+	t := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		return r
+	}, text)
 	for {
 		next := stripMarkers(t)
 		if next == t {
@@ -956,7 +962,7 @@ func (w words) isFollowupCandidate(text string) bool {
 		}
 		t = next
 	}
-	t = strings.TrimLeftFunc(t, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("*_`", r) })
+	t = strings.TrimLeftFunc(t, func(r rune) bool { return strings.ContainsRune(" *_`", r) })
 	folded := foldLabel(t)
 	if strings.HasPrefix(folded, foldLabel(w.otherFollowup)) {
 		return true
