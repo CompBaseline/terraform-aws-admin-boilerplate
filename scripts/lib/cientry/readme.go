@@ -25,7 +25,7 @@ var (
 	// readmeHeadRe と readmeHeadReJa は、英語と日本語の文書での role の表の見出しの行。先頭の2つの列で見分ける。
 	readmeHeadRe    = regexp.MustCompile(`^\|\s*Role\s*\|\s*Role name\s*\|`)
 	readmeHeadReJa  = regexp.MustCompile(`^\|\s*役割\s*\|\s*role 名\s*\|`)
-	closedCommentRe = regexp.MustCompile(`<!--.*?-->`)
+	closedCommentRe = regexp.MustCompile(`<!--(?:-?>|.*?-->)`)
 	readmeSepRe     = regexp.MustCompile(`^\|(?:\s*:?-+:?\s*\|)+$`)
 )
 
@@ -33,7 +33,7 @@ var (
 // 書かれた順で返します。
 //
 // コードフェンスの中の行は見ません。HTML コメントは1行の中で閉じるものだけを許し、行をまたぐものは [ErrReadmeParse] です。
-// フェンスとコメントのどちらが先に開いたかを、インラインコードまで含めて読み分けることはせず、読み違えて別の表を読む形を
+// この制限は文書の全文の字面に掛け、コードフェンスとインラインコードの中の `<!--` も数えます。フェンスとコメントのどちらが先に開いたかを、インラインコードまで含めて読み分けることはせず、読み違えて別の表を読む形を
 // 初めから無くします。表の行にコメントを置くこともできません。
 //
 // 見出しの行はちょうど1つで、その次の行は見出しと同じ列の数の区切りの行に限ります。表の行は区切りの行に続く `|` で始まる行で、
@@ -42,7 +42,7 @@ var (
 // 決定15）。
 func ParseReadmeRoles(lang doclang.Lang, src []byte) ([]string, error) {
 	if at := openComment(src); at != 0 {
-		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("%d 行目: HTML コメントは1行の中で閉じてください", at))
+		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("%d 行目: HTML コメントは1行の中で閉じてください（コードの例の中も同じ）", at))
 	}
 	lines := outsideFence(src)
 	heads := readmeHeads(lines, doclang.Pick(lang, readmeHeadRe, readmeHeadReJa))
