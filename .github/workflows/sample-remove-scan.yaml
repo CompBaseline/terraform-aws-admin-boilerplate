@@ -416,7 +416,7 @@ jobs:
           if [ "$now" != "$want" ]; then echo "expected $want translations"; exit 1; fi
           # 取り除く道具の中の字は、道具が残る木では残る。
           rc=0
-          git grep -n -i -E '(doc-pair|doc-language)[[:space:]]*:[a-z]' -- . ':(exclude)scripts/release/sample-remove' ':(exclude)scripts/lib/markers' ':(exclude).github/workflows/sample-remove-check.yaml' || rc=$?
+          git grep -n -i -E '(doc-pair|doc-language)[[:space:]]*:[a-z]' -- . ':(exclude)scripts/release/sample-remove' ':(exclude)scripts/lib/markers' || rc=$?
           case "$rc" in
             0) echo "language markers remain after the choice"; exit 1 ;;
             1) ;;

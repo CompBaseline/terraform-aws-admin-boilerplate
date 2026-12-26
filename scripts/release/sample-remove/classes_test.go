@@ -859,5 +859,11 @@ func Test_removerPaths(t *testing.T) {
 			ds := []domain{{name: "paid", class: classLicensed, paths: []string{"paid.yaml"}}, {name: "tool", class: classRemover, paths: []string{"guide.md"}}}
 			assert.Equal(t, []string{"guide.md", "guide.ja.md"}, removerPaths(ds, ds[:1]))
 		})
+
+		t.Run("残る取り除く道具の workflow と make の入口は、印を解釈するので返さない", func(t *testing.T) {
+			t.Parallel()
+			ds := []domain{{name: "paid", class: classLicensed}, {name: "tool", class: classRemover, paths: []string{"scripts/tool", ".github/workflows/tool.yaml", ".makefiles/tool.mk"}}}
+			assert.Equal(t, []string{"scripts/tool"}, removerPaths(ds, ds[:1]))
+		})
 	})
 }

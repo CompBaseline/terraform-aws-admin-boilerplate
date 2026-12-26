@@ -220,6 +220,9 @@ func main() {
 	}
 }
 
+// dirtyShown は、作業ツリーの変更を誤りに並べる件数の上限です。
+const dirtyShown = 10
+
 // requireClean は、言語だけを選んで木を書き換える起動なら、作業ツリーに変更が無いことを確かめます。make の入口が、その後の
 // 変更をすべてこの道具の結果として commit に積むため。
 func requireClean(args []string, root string, status func(string) (string, error)) error {
@@ -231,7 +234,11 @@ func requireClean(args []string, root string, status func(string) (string, error
 		return err
 	}
 	if out != "" {
-		return xerrors.Wrap(errDirty, "\n"+out)
+		lines := strings.Split(out, "\n")
+		if n := len(lines); n > dirtyShown {
+			lines = append(lines[:dirtyShown], fmt.Sprintf("ほか %d 件", n-dirtyShown))
+		}
+		return xerrors.Wrap(errDirty, "\n"+strings.Join(lines, "\n"))
 	}
 	return nil
 }
@@ -419,7 +426,8 @@ func build(root string, ds []domain, list func(string) ([]string, error)) (plan,
 	return buildKeeping(root, ds, list, nil, nil)
 }
 
-// removerPaths は、取り除く道具が残る（sel が取り除く道具の domain を含まない）とき、その消すパスを返します。
+// removerPaths は、取り除く道具が残る（sel が取り除く道具の domain を含まない）とき、その消すパスのうち印を解釈しないもの
+// （[uninterpreted]）を返します。
 func removerPaths(rest, sel []domain) []string {
 	if slices.ContainsFunc(sel, func(d domain) bool { return d.classOf() == classRemover }) {
 		return nil
@@ -427,10 +435,22 @@ func removerPaths(rest, sel []domain) []string {
 	var out []string
 	for _, d := range rest {
 		if d.classOf() == classRemover {
-			out = append(out, withTranslations(d.paths)...)
+			out = append(out, uninterpreted(d)...)
 		}
 	}
 	return out
+}
+
+// uninterpreted は、domain d の消すパスのうち、残っている間に印を解釈しないものを返します。道具の workflow と make の入口は、
+// 言語を選ぶ操作の記述を印で囲むので解釈する。
+func uninterpreted(d domain) []string {
+	paths := withTranslations(d.paths)
+	if d.classOf() != classRemover {
+		return paths
+	}
+	return slices.DeleteFunc(paths, func(p string) bool {
+		return strings.HasPrefix(p, ".github/") || strings.HasPrefix(p, ".makefiles/")
+	})
 }
 
 // withTranslations は、paths に、そのうちの文書 X.md の訳 X.ja.md（ADR-0701 決定7）を足して返します。消す文書の訳は

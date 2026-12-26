@@ -175,7 +175,7 @@ func markerCounts(root string, nss, files, skip []string) (map[string]int, error
 func present(root string, ds []domain, files []string) ([]domain, error) {
 	skip := make([]string, 0, len(ds))
 	for _, d := range ds {
-		skip = append(skip, withTranslations(d.paths)...)
+		skip = append(skip, uninterpreted(d)...)
 	}
 	counts, err := markerCounts(root, namespaces(ds), files, skip)
 	if err != nil {
