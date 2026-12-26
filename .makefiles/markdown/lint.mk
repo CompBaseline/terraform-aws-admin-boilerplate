@@ -24,6 +24,10 @@ skill-lint:
 doc-router-lint:
 	@$(call RUN_SCRIPT,lint/doc-router-lint,)
 
+.PHONY: doc-link-lint ## Markdown の文書の、リポジトリの中を指すリンクのパスとアンカーが解決するかを検査
+doc-link-lint:
+	@$(call RUN_SCRIPT,lint/doc-link-lint,)
+
 .PHONY: doc-pair-lint ## Markdown の文書が英語の正本と日本語の訳（X.ja.md）の対として揃い、構造が一致するかを検査
 doc-pair-lint:
 	@$(call RUN_SCRIPT,lint/doc-pair-lint,)

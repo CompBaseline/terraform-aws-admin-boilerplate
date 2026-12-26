@@ -1,4 +1,4 @@
-package main
+package mddoc
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func Test_extract(t *testing.T) {
+func Test_Extract(t *testing.T) {
 	t.Parallel()
 
 	t.Run("見出し", extractHeadings)
@@ -23,7 +23,7 @@ func Test_extract(t *testing.T) {
 	t.Run("参照の定義は段落を切る", extractDefinitionEndsParagraph)
 }
 
-// extractHeadings は Test_extract の部分。
+// extractHeadings は Test_Extract の部分。
 func extractHeadings(t *testing.T) {
 	t.Parallel()
 
@@ -53,45 +53,45 @@ func extractHeadings(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, extract(tc.in, 0).headings)
+			assert.Equal(t, tc.want, Extract(tc.in, 0).Headings)
 		})
 	}
 
 	t.Run("skip の行は読まない", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, []string{"##"}, extract("---\ntitle: x\n---\n## a\n", 3).headings)
+		assert.Equal(t, []string{"##"}, Extract("---\ntitle: x\n---\n## a\n", 3).Headings)
 	})
 }
 
-// extractFences は Test_extract の部分。
+// extractFences は Test_Extract の部分。
 func extractFences(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
 		in   string
-		want []fence
+		want []Fence
 	}{
-		"info string と中身を取る":      {in: "```go\nx := 1\n```\n", want: []fence{{info: "go", body: "x := 1"}}},
-		"~~~ と前後の空白の info string": {in: "~~~  text  \na\n\nb\n~~~\n", want: []fence{{info: "text", body: "a\n\nb"}}},
-		"一覧の中は字下げごと中身にする":         {in: "1. x\n\n   ```sh\n   make a\n   ```\n", want: []fence{{info: "sh", body: "   make a"}}},
-		"長い開きの中の短い並びは中身":          {in: "````md\n```\nx\n```\n````\n", want: []fence{{info: "md", body: "```\nx\n```"}}},
+		"info string と中身を取る":      {in: "```go\nx := 1\n```\n", want: []Fence{{Info: "go", Body: "x := 1"}}},
+		"~~~ と前後の空白の info string": {in: "~~~  text  \na\n\nb\n~~~\n", want: []Fence{{Info: "text", Body: "a\n\nb"}}},
+		"一覧の中は字下げごと中身にする":         {in: "1. x\n\n   ```sh\n   make a\n   ```\n", want: []Fence{{Info: "sh", Body: "   make a"}}},
+		"長い開きの中の短い並びは中身":          {in: "````md\n```\nx\n```\n````\n", want: []Fence{{Info: "md", Body: "```\nx\n```"}}},
 		"info にバッククォートを含む行は開きでない": {in: "``` a`b\n", want: nil},
 		"inline の ``` は開きでない":     {in: "text ```x``` text\n", want: nil},
-		"閉じないフェンスは末尾までを中身にする":     {in: "```\na\n", want: []fence{{body: "a\n"}}},
-		"閉じの後ろに文字があれば閉じでない":       {in: "```\n``` x\n```\n", want: []fence{{body: "``` x"}}},
-		"空のフェンス":                  {in: "```\n```\n", want: []fence{{body: ""}}},
+		"閉じないフェンスは末尾までを中身にする":     {in: "```\na\n", want: []Fence{{Body: "a\n"}}},
+		"閉じの後ろに文字があれば閉じでない":       {in: "```\n``` x\n```\n", want: []Fence{{Body: "``` x"}}},
+		"空のフェンス":                  {in: "```\n```\n", want: []Fence{{Body: ""}}},
 		"HTML コメントの中の ``` は開きでない": {in: "<!--\n```\n-->\n", want: nil},
-		"CRLF の行末は中身から外す":         {in: "```\r\na\r\n```\r\n", want: []fence{{body: "a"}}},
-		"2本目の中身に1本目の中身を混ぜない":      {in: "```\na\n```\n```sh\nb\n```\n", want: []fence{{body: "a"}, {info: "sh", body: "b"}}},
+		"CRLF の行末は中身から外す":         {in: "```\r\na\r\n```\r\n", want: []Fence{{Body: "a"}}},
+		"2本目の中身に1本目の中身を混ぜない":      {in: "```\na\n```\n```sh\nb\n```\n", want: []Fence{{Body: "a"}, {Info: "sh", Body: "b"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, extract(tc.in, 0).fences)
+			assert.Equal(t, tc.want, Extract(tc.in, 0).Fences)
 		})
 	}
 }
 
-// extractLinks は Test_extract の部分。
+// extractLinks は Test_Extract の部分。
 func extractLinks(t *testing.T) {
 	t.Parallel()
 
@@ -129,12 +129,12 @@ func extractLinks(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, extract(tc.in, 0).links)
+			assert.Equal(t, tc.want, Extract(tc.in, 0).Links)
 		})
 	}
 }
 
-// extractMarkers は Test_extract の部分。
+// extractMarkers は Test_Extract の部分。
 func extractMarkers(t *testing.T) {
 	t.Parallel()
 
@@ -155,41 +155,45 @@ func extractMarkers(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, pluck(extract(tc.in, 0).markers, func(m marker) string { return m.text }))
+			got := []string{}
+			for _, m := range Extract(tc.in, 0).Markers {
+				got = append(got, m.Text)
+			}
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }
 
-// extractRegions は Test_extract の部分。
+// extractRegions は Test_Extract の部分。
 func extractRegions(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
 		in   string
-		want []region
+		want []Region
 	}{
 		"BEGIN と同じ名前の END の間": {
 			in:   "x\n<!-- BEGIN_TF_DOCS -->\n| a |\n<!-- END_TF_DOCS -->\n",
-			want: []region{{name: "TF_DOCS", body: "\n| a |\n"}},
+			want: []Region{{Name: "TF_DOCS", Body: "\n| a |\n"}},
 		},
 		"名前の後ろの語は名前に含めない": {
 			in:   "<!-- BEGIN_A 生成 -->b<!-- END_A 生成 -->\n",
-			want: []region{{name: "A", body: "b"}},
+			want: []Region{{Name: "A", Body: "b"}},
 		},
 		"違う名前の END は閉じない": {in: "<!-- BEGIN_A -->x<!-- END_B -->\n", want: nil},
 		"END の無い BEGIN":   {in: "<!-- BEGIN_A -->\n", want: nil},
 		"入れ子は外と内の両方を取る": {
 			in:   "<!-- BEGIN_A -->1<!-- BEGIN_B -->2<!-- END_B -->3<!-- END_A -->\n",
-			want: []region{{name: "A", body: "1<!-- BEGIN_B -->2<!-- END_B -->3"}, {name: "B", body: "2"}},
+			want: []Region{{Name: "A", Body: "1<!-- BEGIN_B -->2<!-- END_B -->3"}, {Name: "B", Body: "2"}},
 		},
 		"同じ名前の区間が続けば、それぞれ最初の END までを取る": {
 			in:   "<!-- BEGIN_A -->x<!-- END_A -->y<!-- BEGIN_A -->z<!-- END_A -->\n",
-			want: []region{{name: "A", body: "x"}, {name: "A", body: "z"}},
+			want: []Region{{Name: "A", Body: "x"}, {Name: "A", Body: "z"}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, extract(tc.in, 0).regions)
+			assert.Equal(t, tc.want, Extract(tc.in, 0).Regions)
 		})
 	}
 }
@@ -326,19 +330,19 @@ func Test_extractor_line(t *testing.T) {
 		assert.True(t, x.inFence)
 		x.line("~~~~~", 17)
 		assert.False(t, x.inFence)
-		assert.Equal(t, []fence{{info: "txt", body: "# x\n~~~"}}, x.s.fences)
-		assert.Empty(t, x.s.headings)
+		assert.Equal(t, []Fence{{Info: "txt", Body: "# x\n~~~"}}, x.s.Fences)
+		assert.Empty(t, x.s.Headings)
 	})
 
 	t.Run("段落の行の次でだけ setext の下線を見出しにする", func(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		x.line("===", 0)
-		assert.Empty(t, x.s.headings)
+		assert.Empty(t, x.s.Headings)
 		x.line("para", 4)
 		assert.True(t, x.prevPara)
 		x.line("===", 9)
-		assert.Equal(t, []string{"#"}, x.s.headings)
+		assert.Equal(t, []string{"#"}, x.s.Headings)
 		assert.False(t, x.prevPara)
 	})
 
@@ -347,7 +351,7 @@ func Test_extractor_line(t *testing.T) {
 		x := extractor{inComment: true}
 		x.line("# x", 0)
 		x.line("```", 4)
-		assert.Empty(t, x.s.headings)
+		assert.Empty(t, x.s.Headings)
 		assert.False(t, x.inFence)
 	})
 }
@@ -359,7 +363,7 @@ func Test_extractor_scan(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		x.scan("ab<!-- END_X -->", 10, true)
-		assert.Equal(t, []marker{{start: 12, end: 26}}, x.s.markers)
+		assert.Equal(t, []Marker{{start: 12, end: 26}}, x.s.Markers)
 	})
 
 	t.Run("comments が偽ならコメントを開かない", func(t *testing.T) {
@@ -367,8 +371,8 @@ func Test_extractor_scan(t *testing.T) {
 		var x extractor
 		x.scan("<!-- sample\x3ax --> [a](b)", 0, false)
 		assert.False(t, x.inComment)
-		assert.Empty(t, x.s.markers)
-		assert.Equal(t, []string{"b"}, x.s.links)
+		assert.Empty(t, x.s.Markers)
+		assert.Equal(t, []string{"b"}, x.s.Links)
 	})
 
 	t.Run("行末で閉じないコメントは次の行へ持ち越す", func(t *testing.T) {
@@ -378,14 +382,14 @@ func Test_extractor_scan(t *testing.T) {
 		assert.True(t, x.inComment)
 		x.scan("-->", 13, true)
 		assert.False(t, x.inComment)
-		assert.Equal(t, []marker{{start: 0, end: 16}}, x.s.markers)
+		assert.Equal(t, []Marker{{start: 0, end: 16}}, x.s.Markers)
 	})
 
 	t.Run("行末のバックスラッシュで止まる", func(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		x.scan(`a\`, 0, true)
-		assert.Empty(t, x.s.links)
+		assert.Empty(t, x.s.Links)
 	})
 }
 
@@ -439,8 +443,8 @@ func Test_regions(t *testing.T) {
 	t.Parallel()
 
 	content := "<!-- BEGIN_A -->x<!-- END_A -->"
-	ms := []marker{{text: "<!-- BEGIN_A -->", start: 0, end: 16}, {text: "<!-- END_A -->", start: 17, end: 31}}
-	assert.Equal(t, []region{{name: "A", body: "x"}}, regions(content, ms))
+	ms := []Marker{{Text: "<!-- BEGIN_A -->", start: 0, end: 16}, {Text: "<!-- END_A -->", start: 17, end: 31}}
+	assert.Equal(t, []Region{{Name: "A", Body: "x"}}, regions(content, ms))
 	assert.Nil(t, regions(content, ms[:1]))
 }
 
@@ -473,7 +477,7 @@ func Test_read(t *testing.T) {
 	t.Run("定義を知らない読みは、参照の使用をリンクにせず定義を集める", func(t *testing.T) {
 		t.Parallel()
 		x := read(content, 0, nil)
-		assert.Equal(t, []string{"x.md"}, x.s.links)
+		assert.Equal(t, []string{"x.md"}, x.s.Links)
 		assert.Equal(t, map[string]string{"r": "x.md"}, x.defs)
 	})
 	t.Run("定義を集める読みは、リンクの文字の中の <!-- でコメントを開かず、後ろの定義を集める", func(t *testing.T) {
@@ -484,7 +488,7 @@ func Test_read(t *testing.T) {
 	t.Run("知っている定義で参照の使用を解決する", func(t *testing.T) {
 		t.Parallel()
 		x := read(content, 0, map[string]string{"r": "x.md"})
-		assert.Equal(t, []string{"x.md", "x.md"}, x.s.links)
+		assert.Equal(t, []string{"x.md", "x.md"}, x.s.Links)
 	})
 }
 
@@ -493,11 +497,11 @@ func extractDefinitions(t *testing.T) {
 
 	t.Run("リンクの文字に <!-- を含む参照の使用の後ろのリンクも読む", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, []string{"a.md", "a.md", "b.md"}, extract("[<!--][r]\n\n[r]: a.md\n\n[x](b.md)\n", 0).links)
+		assert.Equal(t, []string{"a.md", "a.md", "b.md"}, Extract("[<!--][r]\n\n[r]: a.md\n\n[x](b.md)\n", 0).Links)
 	})
 	t.Run("skip の行の中の定義は、1度目の読みでも集めない", func(t *testing.T) {
 		t.Parallel()
-		assert.Empty(t, extract("[r]: hidden.md\n\n[a][r]\n", 1).links)
+		assert.Empty(t, Extract("[r]: hidden.md\n\n[a][r]\n", 1).Links)
 	})
 }
 
@@ -506,7 +510,7 @@ func extractRereads(t *testing.T) {
 
 	t.Run("参照でないラベルが開いたコメントの中の定義は、最初の定義にしない", func(t *testing.T) {
 		t.Parallel()
-		got := extract("[x][<!--]\n\n[r]: hidden.md\n-->\n\n[r]: visible.md\n\n[a][r]\n", 0).links
+		got := Extract("[x][<!--]\n\n[r]: hidden.md\n-->\n\n[r]: visible.md\n\n[a][r]\n", 0).Links
 		assert.Equal(t, []string{"visible.md", "visible.md"}, got)
 	})
 }
@@ -520,9 +524,9 @@ func extractRereadChain(t *testing.T) {
 		fmt.Fprintf(&b, "[x][<!-- %d]\n[<!-- %d]: %d.md\n-->\n", i, i+1, i+1)
 	}
 	b.WriteString("[last][<!-- 12]\n")
-	got := extract(b.String(), 0)
-	assert.Empty(t, got.links)
-	assert.False(t, got.unsettled, "何度も読み直して定まった文書は unsettled でない")
+	got := Extract(b.String(), 0)
+	assert.Empty(t, got.Links)
+	assert.False(t, got.Unsettled, "何度も読み直して定まった文書は unsettled でない")
 }
 
 func extractOscillation(t *testing.T) {
@@ -530,11 +534,11 @@ func extractOscillation(t *testing.T) {
 
 	t.Run("定義が振動して定まらなければ unsettled を立てる", func(t *testing.T) {
 		t.Parallel()
-		assert.True(t, extract("[x][<!-- a]\n[y][<!-- a]\n~~~\n-->\n[<!-- a]: a.md\n", 0).unsettled)
+		assert.True(t, Extract("[x][<!-- a]\n[y][<!-- a]\n~~~\n-->\n[<!-- a]: a.md\n", 0).Unsettled)
 	})
 	t.Run("定まれば unsettled を立てない", func(t *testing.T) {
 		t.Parallel()
-		assert.False(t, extract("[a][r]\n\n[r]: x.md\n", 0).unsettled)
+		assert.False(t, Extract("[a][r]\n\n[r]: x.md\n", 0).Unsettled)
 	})
 }
 
@@ -568,8 +572,8 @@ func Test_extractor_marker(t *testing.T) {
 
 	markersOf := func(in string) []string {
 		var got []string
-		for _, m := range extract(in, 0).markers {
-			got = append(got, m.text)
+		for _, m := range Extract(in, 0).Markers {
+			got = append(got, m.Text)
 		}
 
 		return got
@@ -599,7 +603,7 @@ func Test_extractor_fenceLine(t *testing.T) {
 		x.fenceLine("``")
 		assert.True(t, x.inFence)
 		assert.Equal(t, []string{"``"}, x.fenceBody)
-		assert.Empty(t, x.s.fences)
+		assert.Empty(t, x.s.Fences)
 	})
 
 	t.Run("閉じの行でフェンスを並べ、段落の続きを切る", func(t *testing.T) {
@@ -609,7 +613,7 @@ func Test_extractor_fenceLine(t *testing.T) {
 		assert.False(t, x.inFence)
 		assert.Nil(t, x.fenceBody)
 		assert.False(t, x.prevPara)
-		assert.Equal(t, []fence{{info: "sh", body: "a\nb"}}, x.s.fences)
+		assert.Equal(t, []Fence{{Info: "sh", Body: "a\nb"}}, x.s.Fences)
 	})
 }
 
@@ -638,18 +642,18 @@ func Test_extractor_block(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		assert.True(t, x.block("## [a](b.md)", 0))
-		assert.Equal(t, []string{"##"}, x.s.headings)
-		assert.Equal(t, []string{"b.md"}, x.s.links)
+		assert.Equal(t, []string{"##"}, x.s.Headings)
+		assert.Equal(t, []string{"b.md"}, x.s.Links)
 	})
 
 	t.Run("setext の下線は段落の次でだけ読む", func(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		assert.False(t, x.block("---", 0))
-		assert.Empty(t, x.s.headings)
+		assert.Empty(t, x.s.Headings)
 		x.prevPara = true
 		assert.True(t, x.block("---", 0))
-		assert.Equal(t, []string{"##"}, x.s.headings)
+		assert.Equal(t, []string{"##"}, x.s.Headings)
 		assert.False(t, x.prevPara)
 	})
 
@@ -657,8 +661,8 @@ func Test_extractor_block(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		assert.True(t, x.block("[A]: <c.md#x>", 0))
-		assert.Equal(t, []string{"c.md"}, x.s.links)
-		assert.Equal(t, []ref{{raw: "c.md#x", kind: kindDef}}, x.s.refs)
+		assert.Equal(t, []string{"c.md"}, x.s.Links)
+		assert.Equal(t, []Ref{{Raw: "c.md#x", Kind: KindDef}}, x.s.Refs)
 		assert.Equal(t, map[string]string{"a": "c.md#x"}, x.defs, "定義は正規化する前の指し先を持ち、使用の側で正規化する")
 	})
 
@@ -666,8 +670,8 @@ func Test_extractor_block(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		assert.False(t, x.block("para [a](b)", 0))
-		assert.Empty(t, x.s.links)
-		assert.Empty(t, x.s.headings)
+		assert.Empty(t, x.s.Links)
+		assert.Empty(t, x.s.Headings)
 	})
 }
 
@@ -677,7 +681,7 @@ func Test_extractor_define(t *testing.T) {
 	var x extractor
 	x.define("Foo  Bar", "a.md")
 	x.define("foo bar", "b.md")
-	assert.Equal(t, []string{"a.md", "b.md"}, x.s.links)
+	assert.Equal(t, []string{"a.md", "b.md"}, x.s.Links)
 	assert.Equal(t, map[string]string{"foo bar": "a.md"}, x.defs, "同じラベルは最初の定義")
 }
 
@@ -697,7 +701,7 @@ func Test_extractor_commentEnd(t *testing.T) {
 		x := extractor{inComment: true, commentAt: 3}
 		assert.Equal(t, 9, x.commentEnd("END_X -->z", 0, 4))
 		assert.False(t, x.inComment)
-		assert.Equal(t, []marker{{start: 3, end: 13}}, x.s.markers)
+		assert.Equal(t, []Marker{{start: 3, end: 13}}, x.s.Markers)
 	})
 
 	t.Run("印でないコメントは並べない", func(t *testing.T) {
@@ -705,7 +709,7 @@ func Test_extractor_commentEnd(t *testing.T) {
 		x := extractor{inComment: true}
 		assert.Equal(t, 8, x.commentEnd("note -->", 0, 0))
 		assert.False(t, x.inComment)
-		assert.Empty(t, x.s.markers)
+		assert.Empty(t, x.s.Markers)
 	})
 }
 
@@ -716,14 +720,14 @@ func Test_extractor_autolink(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		assert.Equal(t, 21, x.autolink("a <https://e.example> b", 2))
-		assert.Equal(t, []string{"https://e.example"}, x.s.links)
+		assert.Equal(t, []string{"https://e.example"}, x.s.Links)
 	})
 
 	t.Run("autolink でない < は次の位置を返す", func(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		assert.Equal(t, 3, x.autolink("a <b> c", 2))
-		assert.Empty(t, x.s.links)
+		assert.Empty(t, x.s.Links)
 	})
 }
 
@@ -734,21 +738,21 @@ func Test_extractor_link(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		assert.Equal(t, 14, x.link("[![i](a)](b#c)", 0, 0))
-		assert.Equal(t, []string{"b", "a"}, x.s.links)
+		assert.Equal(t, []string{"b", "a"}, x.s.Links)
 	})
 
 	t.Run("画像の ! は飛ばして読む", func(t *testing.T) {
 		t.Parallel()
 		var x extractor
 		assert.Equal(t, 8, x.link("x![i](a)", 1, 0))
-		assert.Equal(t, []string{"a"}, x.s.links)
+		assert.Equal(t, []string{"a"}, x.s.Links)
 	})
 
 	t.Run("inline でなければ参照の使用として読む", func(t *testing.T) {
 		t.Parallel()
 		x := extractor{known: map[string]string{"r": "c.md"}}
 		assert.Equal(t, 6, x.link("[t][r]", 0, 0))
-		assert.Equal(t, []string{"c.md"}, x.s.links)
+		assert.Equal(t, []string{"c.md"}, x.s.Links)
 	})
 }
 
@@ -759,21 +763,21 @@ func Test_extractor_refUse(t *testing.T) {
 		t.Parallel()
 		x := extractor{known: map[string]string{"r": "c.md"}}
 		assert.Equal(t, 16, x.refUse("[<https://a>][R]", 0, 0))
-		assert.Equal(t, []string{"c.md", "https://a"}, x.s.links)
+		assert.Equal(t, []string{"c.md", "https://a"}, x.s.Links)
 	})
 
 	t.Run("定義の無いラベルは参照でなく、[ の次を返す", func(t *testing.T) {
 		t.Parallel()
 		x := extractor{known: map[string]string{}}
 		assert.Equal(t, 4, x.refUse("map[string][]byte", 3, 0))
-		assert.Empty(t, x.s.links)
+		assert.Empty(t, x.s.Links)
 	})
 
 	t.Run("定義を集める読みでは、定義の無いラベルも使用として読み飛ばす", func(t *testing.T) {
 		t.Parallel()
 		x := extractor{collecting: true}
 		assert.Equal(t, 6, x.refUse("[t][x] [a](b)", 0, 0))
-		assert.Empty(t, x.s.links)
+		assert.Empty(t, x.s.Links)
 	})
 
 	t.Run("参照の使用の形でなければ [ の次を返す", func(t *testing.T) {
@@ -862,9 +866,9 @@ func Test_skipTitle(t *testing.T) {
 func extractDefinitionEndsParagraph(t *testing.T) {
 	t.Parallel()
 
-	got := extract("para\n[A]: <c.md#x>\n---\n", 0)
-	assert.Equal(t, []string{"c.md"}, got.links)
-	assert.Empty(t, got.headings, "参照の定義の次の --- は setext の下線でない")
+	got := Extract("para\n[A]: <c.md#x>\n---\n", 0)
+	assert.Equal(t, []string{"c.md"}, got.Links)
+	assert.Empty(t, got.Headings, "参照の定義の次の --- は setext の下線でない")
 }
 
 func Test_markerText(t *testing.T) {
@@ -885,16 +889,16 @@ func Test_markerText(t *testing.T) {
 		s0, e0 := at(0)
 		s1, e1 := at(1)
 		s2, e2 := at(2)
-		assert.Equal(t, restoreText, markerText(content, marker{start: s0, end: e0, restore: true}, nil))
-		assert.Equal(t, restoreBlank, markerText(content, marker{start: s1, end: e1, restore: true}, nil), "本文の無い戻る行は空行")
-		assert.Equal(t, "<!-- sample\x3aline -->", markerText(content, marker{start: s2, end: e2}, nil), "戻る行でない印は字面のまま")
+		assert.Equal(t, restoreText, markerText(content, Marker{start: s0, end: e0, restore: true}, nil))
+		assert.Equal(t, restoreBlank, markerText(content, Marker{start: s1, end: e1, restore: true}, nil), "本文の無い戻る行は空行")
+		assert.Equal(t, "<!-- sample\x3aline -->", markerText(content, Marker{start: s2, end: e2}, nil), "戻る行でない印は字面のまま")
 	})
 
 	t.Run("印を含む戻る行", func(t *testing.T) {
 		t.Parallel()
 
 		content := "<!-- = # sample\x3aline -->"
-		assert.Equal(t, content, markerText(content, marker{start: 0, end: len(content), restore: true}, map[string]bool{"sample": true}), "本文が印の形を含む戻る行は字面のまま")
+		assert.Equal(t, content, markerText(content, Marker{start: 0, end: len(content), restore: true}, map[string]bool{"sample": true}), "本文が印の形を含む戻る行は字面のまま")
 	})
 }
 
@@ -903,10 +907,10 @@ func Test_markerNamespaces(t *testing.T) {
 
 	parts := []string{"<!-- sample\x3areplace-begin -->", "<!-- = # other\x3aline -->", "<!-- remover\x3aline -->", "<!-- note: x -->"}
 	content := strings.Join(parts, "")
-	var ms []marker
+	var ms []Marker
 	start := 0
 	for i, p := range parts {
-		ms = append(ms, marker{start: start, end: start + len(p), restore: i == 1})
+		ms = append(ms, Marker{start: start, end: start + len(p), restore: i == 1})
 		start += len(p)
 	}
 	assert.Equal(t, map[string]bool{"sample": true, "remover": true}, markerNamespaces(content, ms), "戻る行と印でないコメントの名前空間は数えない")
@@ -933,9 +937,9 @@ func Test_extractor_addLink(t *testing.T) {
 
 	var x extractor
 	x.lineNo = 7
-	x.addLink("a.ja.md#h", kindUse)
-	assert.Equal(t, []string{"a.ja.md"}, x.s.links)
-	assert.Equal(t, []ref{{raw: "a.ja.md#h", line: 7, kind: kindUse}}, x.s.refs)
+	x.addLink("a.ja.md#h", KindUse)
+	assert.Equal(t, []string{"a.ja.md"}, x.s.Links)
+	assert.Equal(t, []Ref{{Raw: "a.ja.md#h", Line: 7, Kind: KindUse}}, x.s.Refs)
 }
 
 func Test_extractor_paragraph(t *testing.T) {
@@ -943,32 +947,32 @@ func Test_extractor_paragraph(t *testing.T) {
 
 	t.Run("段落の行は連ね、段落でない行で捨てる", func(t *testing.T) {
 		t.Parallel()
-		got := extract("First\nSecond\n---\n\nalone\n\n- item\n---\n", 0)
-		assert.Equal(t, []string{"First Second"}, got.anchorTexts, "setext の見出しは段落の行を空白でつなぐ。一覧の後ろの --- は見出しでない")
+		got := Extract("First\nSecond\n---\n\nalone\n\n- item\n---\n", 0)
+		assert.Equal(t, []string{"First Second"}, got.AnchorTexts, "setext の見出しは段落の行を空白でつなぐ。一覧の後ろの --- は見出しでない")
 	})
 	t.Run("ATX の見出し・参照の定義・setext の見出しの後ろの段落は、前の行を連ねない", func(t *testing.T) {
 		t.Parallel()
-		got := extract("para\n# H\nnext\n---\n\npre\n[r]: x.md\nafter\n===\nlast\n---\n", 0)
-		assert.Equal(t, []string{"H", "next", "after", "last"}, got.anchorTexts)
+		got := Extract("para\n# H\nnext\n---\n\npre\n[r]: x.md\nafter\n===\nlast\n---\n", 0)
+		assert.Equal(t, []string{"H", "next", "after", "last"}, got.AnchorTexts)
 	})
 	t.Run("空行で前の段落を捨てる", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, []string{"New"}, extract("Old\n\nNew\n---\n", 0).anchorTexts)
+		assert.Equal(t, []string{"New"}, Extract("Old\n\nNew\n---\n", 0).AnchorTexts)
 	})
 	t.Run("段落の外の字下げのコードは段落を始めない", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, []string{"Title"}, extract("    example\nTitle\n---\n", 0).anchorTexts)
+		assert.Equal(t, []string{"Title"}, Extract("    example\nTitle\n---\n", 0).AnchorTexts)
 	})
 	t.Run("引用と一覧の中の ATX 見出しは、アンカーの文字としてだけ数える", func(t *testing.T) {
 		t.Parallel()
-		got := extract("# Top\n> ## Quoted\n- ### In list ##\n1. #### Numbered\n> - # Nested\n", 0)
-		assert.Equal(t, []string{"#"}, got.headings)
-		assert.Equal(t, []string{"Top", "Quoted", "In list", "Numbered", "Nested"}, got.anchorTexts)
+		got := Extract("# Top\n> ## Quoted\n- ### In list ##\n1. #### Numbered\n> - # Nested\n", 0)
+		assert.Equal(t, []string{"#"}, got.Headings)
+		assert.Equal(t, []string{"Top", "Quoted", "In list", "Numbered", "Nested"}, got.AnchorTexts)
 	})
 	t.Run("コメントの中の引用の見出しは数えない", func(t *testing.T) {
 		t.Parallel()
-		got := extract("<!--\n> ## Hidden\n-->\n", 0)
-		assert.Empty(t, got.anchorTexts)
+		got := Extract("<!--\n> ## Hidden\n-->\n", 0)
+		assert.Empty(t, got.AnchorTexts)
 	})
 }
 
@@ -977,8 +981,8 @@ func Test_extractor_htmlOrAutolink(t *testing.T) {
 
 	t.Run("href と src は HTML のリンクとして、# の後ろを保って並べる", func(t *testing.T) {
 		t.Parallel()
-		got := extract("<a href=\"b.md#x\">t</a> <img src=c.png>\n", 0)
-		assert.Equal(t, []ref{{raw: "b.md#x", line: 1, kind: kindHTML}, {raw: "c.png", line: 1, kind: kindHTML}}, got.refs)
+		got := Extract("<a href=\"b.md#x\">t</a> <img src=c.png>\n", 0)
+		assert.Equal(t, []Ref{{Raw: "b.md#x", Line: 1, Kind: KindHTML}, {Raw: "c.png", Line: 1, Kind: KindHTML}}, got.Refs)
 	})
 
 	for name, tc := range map[string]struct {
@@ -999,9 +1003,9 @@ func Test_extractor_htmlOrAutolink(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got := extract(tc.in+"\n", 0)
-			assert.Equal(t, tc.links, got.links)
-			assert.Equal(t, tc.anchors, got.anchors)
+			got := Extract(tc.in+"\n", 0)
+			assert.Equal(t, tc.links, got.Links)
+			assert.Equal(t, tc.anchors, got.Anchors)
 		})
 	}
 }
@@ -1016,6 +1020,23 @@ func Test_unescapeAttr(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, unescapeAttr(tc.in))
+		})
+	}
+}
+
+func Test_atxText(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ in, want string }{
+		"前後の空白を落とす":           {"  Title  ", "Title"},
+		"空白の後ろの閉じの # を落とす":    {"Title ##", "Title"},
+		"空白の無い # は文字の一部として残す": {"C#", "C#"},
+		"# だけなら空":             {"###", ""},
+		"閉じの # の後ろの空白も落とす":    {"Title #  ", "Title"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, atxText(tc.in))
 		})
 	}
 }

@@ -44,6 +44,9 @@ scripts/repo/repo-settings/                @Tomy-ch
 
 # 文書の対の検査（ADR-0701 決定6・7）と、その免除と未訳の猶予の宣言。訳の無い文書を免除か猶予に足しても、検査の判定を
 # 緩めても、doc-pair-lint はその文書の訳の欠けを挙げずに通る。
+# 文書の読み取り（lib/mddoc）とリンクの検査（doc-link-lint）は、緩めれば対の食い違いとリンク切れを挙げずに通る。
+scripts/lib/mddoc/                    @Tomy-ch
+scripts/lint/doc-link-lint/           @Tomy-ch
 scripts/lint/doc-pair-lint/           @Tomy-ch
 .agents/doc-pair/doc-pair.toml        @Tomy-ch
 
