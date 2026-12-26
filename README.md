@@ -79,10 +79,10 @@ What is removed from this repository falls into two categories, and a derived re
 make setup-remove-samples DRY_RUN=1    # 取り除くものを表示するだけ（setup-remove-licensed も同じ）
 make setup-remove-samples              # サンプルを取り除く。commit はしない
 make setup-remove-licensed             # 費用の掛かる道具を取り除く。ONLY= で下の domain に絞れる
-make setup-remove-all                  # 残っている区分をすべて取り除く
+make setup-remove-all                  # 残っている区分をすべて取り除く。commit はしない
 ```
 
-A tree with only one category removed keeps the tooling to remove the other one later. Removing both also removes the tooling itself.
+A tree with a category left keeps the tooling to remove it later. Removing every category also removes the tooling itself.
 The `sample-remove/` row of [`scripts/README.md`](scripts/README.md) owns what belongs to which category and how markers are placed.
 
 | domain | What is removed | What a private repository needs |
@@ -95,6 +95,19 @@ The prices were confirmed on 2026-12-24 on GitHub's Security plans page, the Git
 terms can change. The figures were read as summaries of the pages and were not checked character by character against the page text.
 
 The `SONAR_TOKEN` secret and the project on the SonarCloud side remain after removal. A human deletes them.
+
+<!-- doc-language:begin -->
+A derived repository also chooses the language of its documents. This repository keeps each document as an English canonical `X.md` and a Japanese translation `X.ja.md`.
+
+```sh
+make setup-remove-doc-language LANG_CHOICE=en      # 英語だけを残す。X.ja.md を消す
+make setup-remove-doc-language LANG_CHOICE=ja      # 日本語だけを残す。X.ja.md を X.md へ移す
+make setup-remove-doc-language LANG_CHOICE=both    # 両方を残すと決め、選ぶための印と道具だけを外す
+```
+
+It can run before or after the other categories. **Unlike the other entry points, it commits the result as one commit** (it does not push), so it starts only from a clean working tree. `DRY_RUN=1` only prints the plan.
+`make setup-remove-all` also needs `LANG_CHOICE` while the language is not chosen, and does not commit.
+<!-- doc-language:end -->
 <!-- remover:end -->
 
 <!-- sonarcloud:begin -->

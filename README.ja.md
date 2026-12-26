@@ -80,10 +80,10 @@ make setup-repo    # タグ・ブランチ・ラベル・ルールセット・en
 make setup-remove-samples DRY_RUN=1    # 取り除くものを表示するだけ（setup-remove-licensed も同じ）
 make setup-remove-samples              # サンプルを取り除く。commit はしない
 make setup-remove-licensed             # 費用の掛かる道具を取り除く。ONLY= で下の domain に絞れる
-make setup-remove-all                  # 残っている区分をすべて取り除く
+make setup-remove-all                  # 残っている区分をすべて取り除く。commit はしない
 ```
 
-一方の区分だけを取り除いた木には、もう一方を後で取り除く道具が残る。両方を取り除くと、道具そのものも消える。
+区分が残っている木には、それを後で取り除く道具が残る。すべての区分を取り除くと、道具そのものも消える。
 何がどの区分で、どう印を置くかは [`scripts/README.md`](scripts/README.md) の `sample-remove/` の行が持つ。
 
 | domain | 取り除くもの | private のリポジトリで要るもの |
@@ -96,6 +96,19 @@ make setup-remove-all                  # 残っている区分をすべて取り
 変わりうる。数字は頁を要約して読んだもので、頁の原文と一字ずつは照合していない。
 
 `SONAR_TOKEN` の secret と SonarCloud の側のプロジェクトは、取り除いても残る。人が消す。
+
+<!-- doc-language:begin -->
+派生リポジトリは、文書の言語も選ぶ。このリポジトリは、各文書を英語の正本 `X.md` と日本語の訳 `X.ja.md` の対で持つ。
+
+```sh
+make setup-remove-doc-language LANG_CHOICE=en      # 英語だけを残す。X.ja.md を消す
+make setup-remove-doc-language LANG_CHOICE=ja      # 日本語だけを残す。X.ja.md を X.md へ移す
+make setup-remove-doc-language LANG_CHOICE=both    # 両方を残すと決め、選ぶための印と道具だけを外す
+```
+
+ほかの区分の前にも後にも行える。**ほかの入口と違い、結果を1つの commit に積む**（push はしない）ので、変更の無い作業ツリーからだけ始まる。`DRY_RUN=1` は計画だけを表示する。
+`make setup-remove-all` も、言語を選んでいない間は `LANG_CHOICE` が要り、commit はしない。
+<!-- doc-language:end -->
 <!-- remover:end -->
 
 <!-- sonarcloud:begin -->
