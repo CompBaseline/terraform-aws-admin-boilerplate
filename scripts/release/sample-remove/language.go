@@ -79,7 +79,7 @@ func parseChoice(v string) (choice, error) {
 func (c choice) folds() bool { return c == choiceEn || c == choiceJa }
 
 // withChoice は、ds の言語の区分の domain を、選択 c のものに替えて返します。両方を残すなら、消すパスと、残ってはならない
-// 名前のうち訳に関わるものを持たない。
+// 名前のうち訳に関わるものを持たず、許しは入口の名前が残るもの（作り直す生成物とリリースノート）だけを持つ。
 func withChoice(ds []domain, c choice) []domain {
 	out := slices.Clone(ds)
 	for i, d := range out {
@@ -89,7 +89,9 @@ func withChoice(ds []domain, c choice) []domain {
 		out[i].choice = c
 		if !c.folds() {
 			out[i].paths, out[i].words = nil, nil
-			out[i].leftovers = slices.DeleteFunc(slices.Clone(d.leftovers), func(l leftover) bool { return l.glob != makefilesReadme && l.glob != makeRules })
+			out[i].leftovers = slices.DeleteFunc(slices.Clone(d.leftovers), func(l leftover) bool {
+				return !slices.Contains([]string{makefilesReadme, makeRules, releaseNotes}, l.glob)
+			})
 		}
 	}
 	return out

@@ -84,6 +84,9 @@ const makefilesReadme = ".makefiles/README.md"
 // makeRules は、make の入口ごとの許しの生成物。入口の名前が文書の言語の区分の名前を含む。
 const makeRules = ".codex/rules/make-targets.rules"
 
+// releaseNotes は、リリースノートの glob。
+const releaseNotes = ".github/release/**"
+
 // makefilesReadmeLeftover は、make の入口の表の生成物を許す理由。印を持てず、取り除く道具が残る木では、その入口の行が
 // licensed の domain の名前を持つ。
 const makefilesReadmeLeftover = "make の入口の表の生成物で、取り除いた後に makefiles-readme が残った宣言から作り直す"
@@ -111,7 +114,7 @@ var manifest = []domain{
 		checks:  []string{"dependency-review"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{".github/release/**", "過去のリリースノートで、派生リポジトリでは repo-setup の prune-release-notes が v0.0.0.md のほかを消す"},
+			{releaseNotes, "過去のリリースノートで、派生リポジトリでは repo-setup の prune-release-notes が v0.0.0.md のほかを消す"},
 			{".codex/skills/dep-vuln-upgrade/SKILL.md", "保護されたエージェントの設定の description で、印を置けない（YAML の折り返しの値の中）"},
 		},
 	},
@@ -137,7 +140,7 @@ var manifest = []domain{
 		words: []string{nsPair, "canonicalize-doc", translationSuffix, "Japanese translation", "English canonical", "日本語の訳", "英語の正本"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{".github/release/**", "過去のリリースノートで、書いた時の木の形を述べる"},
+			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
 			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
 			{"scripts/lib/mddoc/**", "リンクの読み取りのテストの入力で、名前が .ja.md で終わるファイルを例に使う"},
 		},

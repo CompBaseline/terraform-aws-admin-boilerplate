@@ -297,7 +297,7 @@ func Test_withChoice(t *testing.T) {
 	t.Parallel()
 
 	ds := []domain{{name: "s"}, {name: nsLanguage, class: classLanguage, paths: []string{"p"}, words: []string{"w"},
-		leftovers: []leftover{{makefilesReadme, "a"}, {makeRules, "b"}, {"x/**", "c"}}}}
+		leftovers: []leftover{{makefilesReadme, "a"}, {makeRules, "b"}, {releaseNotes, "r"}, {"x/**", "c"}}}}
 
 	t.Run("片方に畳むなら、消すパスと名前を持ったまま選択を置く", func(t *testing.T) {
 		t.Parallel()
@@ -306,18 +306,18 @@ func Test_withChoice(t *testing.T) {
 			assert.Equal(t, c, choiceOf(got))
 			assert.Equal(t, ds[1].paths, got[1].paths)
 			assert.Equal(t, ds[1].words, got[1].words)
-			assert.Len(t, got[1].leftovers, 3)
+			assert.Len(t, got[1].leftovers, 4)
 		}
 	})
 
-	t.Run("両方を残すなら、消すパスと名前を外し、作り直す生成物の許しだけを残す。元は変えない", func(t *testing.T) {
+	t.Run("両方を残すなら、消すパスと名前を外し、作り直す生成物とリリースノートの許しだけを残す。元は変えない", func(t *testing.T) {
 		t.Parallel()
 		got := withChoice(ds, choiceBoth)
 		assert.Empty(t, got[1].paths)
 		assert.Empty(t, got[1].words)
-		assert.Equal(t, []leftover{{makefilesReadme, "a"}, {makeRules, "b"}}, got[1].leftovers)
+		assert.Equal(t, []leftover{{makefilesReadme, "a"}, {makeRules, "b"}, {releaseNotes, "r"}}, got[1].leftovers)
 		assert.Equal(t, []string{"p"}, ds[1].paths)
-		assert.Len(t, ds[1].leftovers, 3)
+		assert.Len(t, ds[1].leftovers, 4)
 	})
 
 	t.Run("言語の区分が無ければ、選択は空", func(t *testing.T) {
