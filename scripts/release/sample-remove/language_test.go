@@ -22,7 +22,7 @@ import (
 
 var langDomains = []domain{
 	{name: "sample", paths: []string{"sample.txt"}},
-	{name: nsLanguage, class: classLanguage, paths: []string{".agents/doc-pair"}, words: []string{translationSuffix}},
+	{name: nsLanguage, class: classLanguage, paths: []string{".agents/doc-pair", ".agents/pair-skill"}, words: []string{translationSuffix}},
 	{name: "tool", class: classRemover, paths: []string{"scripts/release/sample-remove", ".github/workflows/tool.yaml"}},
 }
 
@@ -43,6 +43,7 @@ func langFiles() map[string]string {
 		pinFile:                       fixtureLock,
 		languageFile:                  "pending\n",
 		doclangFile:                   "package doclang\n\nconst Current = English\n",
+		".agents/pair-skill":          "p\n",
 		exemptFile:                    "[[exempt]]\npath = \"CLAUDE.md\"\n",
 		repoLintFile:                  fixtureRepoLint,
 		".github/workflows/tool.yaml": "a\n# doc-language:begin\nLANG_CHOICE: both\n# doc-language:end\n",
@@ -457,7 +458,9 @@ func Test_replaceDests(t *testing.T) {
 		"[c]: x.md#a":                              "[c]: x.md#b",
 		"[a](x.md#ab) [b](y/x.md#a) `x.md#a`":      "[a](x.md#ab) [b](y/x.md#a) `x.md#a`",
 		"[外](https://example.org/x.md#a) と x.md#a": "[外](https://example.org/x.md#a) と x.md#b",
-		"": "",
+		"` [例](x.md#a) ` [a](x.md#a)":              "` [例](x.md#a) ` [a](x.md#b)",
+		"\\` [a](x.md#a) \\`":                      "\\` [a](x.md#b) \\`",
+		"":                                         "",
 	} {
 		assert.Equal(t, want, replaceDests(in, swaps), in)
 	}
@@ -626,8 +629,10 @@ func Test_languageLeft(t *testing.T) {
 	}{
 		{"選ぶ前", nil, marks, true, nil},
 		{"両方を残すと選んだ後", map[string]string{languageFile: "both\n"}, none, false, nil},
-		{"英語だけにした後", map[string]string{languageFile: "en\n", exemptFile: ""}, none, false, nil},
+		{"英語だけにした後", map[string]string{languageFile: "en\n", exemptFile: "", ".agents/pair-skill": ""}, none, false, nil},
 		{"選ぶ前なのに、対の道具が無い", map[string]string{exemptFile: ""}, marks, false, errLanguageState},
+		{"両方を残すのに、対の道具の1つだけが無い", map[string]string{languageFile: "both\n", ".agents/pair-skill": ""}, none, false, errLanguageState},
+		{"英語だけにしたのに、対の道具の1つだけが在る", map[string]string{languageFile: "en\n", exemptFile: ""}, none, false, errLanguageState},
 		{"選ぶ前なのに、印が無い", nil, none, false, errLanguageState},
 		{"英語だけにしたのに、対の道具が在る", map[string]string{languageFile: "en\n"}, none, false, errLanguageState},
 		{"選んだ後なのに、印が在る", map[string]string{languageFile: "both\n"}, marks, false, errLanguageState},
@@ -759,7 +764,9 @@ func Test_exemptPaths(t *testing.T) {
 	got, err := exemptPaths("# x\n[[exempt]] # a\npath = \"a.md\"\n\n[[pending]]\npath = \"b.md\"\n\n[[exempt]]\npath = \"c/**\"\n")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a.md", "c/**"}, got)
-	for _, raw := range []string{"[[unknown]]\npath = \"a.md\"\n", "[other]\n", "[[exempt]]\nPath = \"a.md\"\n", "[[exempt]]\npath = \"a.md\"\npath = \"b.md\"\n"} {
+	for _, raw := range []string{"[[unknown]]\npath = \"a.md\"\n", "[other]\n", "[[exempt]]\nPath = \"a.md\"\n", "[[exempt]]\npath = \"a.md\"\npath = \"b.md\"\n",
+		"[[exempt]\npath = \"a.md\"\n", "[exempt]]\npath = \"a.md\"\n", "[exempt]\npath = \"a.md\"\n",
+		"[[exempt]]\npath = \"a.md\"\npath = \"b.md\"\n[[exempt]]\n", "[[exempt]]\n[[exempt]]\npath = \"a.md\"\npath = \"b.md\"\n"} {
 		_, err := exemptPaths(raw)
 		require.ErrorIs(t, err, errPair, raw)
 	}
@@ -831,6 +838,21 @@ func Test_checkUntracked(t *testing.T) {
 		require.NoError(t, checkUntracked(root, ds[:2], files), "道具が残るなら照らさない")
 	}
 	require.ErrorIs(t, checkUntracked(t.TempDir(), withChoice(langDomains, choiceEn), nil), fs.ErrNotExist)
+}
+
+func Test_run_untrackedInRemover(t *testing.T) {
+	t.Parallel()
+
+	root := langTree(t, nil)
+	require.NoError(t, run([]string{"apply", "--class=" + classLanguage, "--lang=both"}, root, langDomains, listTree(root), io.Discard))
+	files := listTree(root)
+	tracked, err := files(root)
+	require.NoError(t, err)
+	writeTree(t, root, map[string]string{"scripts/release/sample-remove/mine.txt": "m\n"})
+	before := readTree(t, root)
+	err = run([]string{"apply"}, root, langDomains, func(string) ([]string, error) { return tracked, nil }, io.Discard)
+	require.ErrorIs(t, err, errUntracked, "言語を選んだ後の、すべての取り除き")
+	assert.Equal(t, before, readTree(t, root))
 }
 
 func Test_finishLanguage(t *testing.T) {
@@ -983,6 +1005,19 @@ func Test_checkScenarios(t *testing.T) {
 	})
 }
 
+func Test_languageEntry(t *testing.T) {
+	t.Parallel()
+
+	want := []string{"LANG_CHOICE", "DOC_LANG", "folded-language"}
+	for _, c := range choices {
+		for _, d := range withChoice(manifest, c) {
+			if d.classOf() == classLanguage {
+				assert.Subset(t, d.words, want, string(c))
+			}
+		}
+	}
+}
+
 func Test_checkScenarios_languageEntry(t *testing.T) {
 	t.Parallel()
 
@@ -1063,10 +1098,10 @@ func Test_gitStatus(t *testing.T) {
 		got, err := gitStatus(root)
 		require.NoError(t, err)
 		assert.Empty(t, got)
-		writeTree(t, root, map[string]string{"a.txt": "a"})
+		writeTree(t, root, map[string]string{"d/a.txt": "a", "d/b.txt": "b"})
 		got, err = gitStatus(root)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"?? a.txt"}, got)
+		assert.Equal(t, []string{"?? d/a.txt", "?? d/b.txt"}, got, "ディレクトリにまとめず、1つずつ返す")
 	})
 
 	t.Run("git status が 0 以外で終われば、変更なしとせずにその誤りを返す", func(t *testing.T) {

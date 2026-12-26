@@ -265,7 +265,7 @@ func Test_parseRefUse(t *testing.T) {
 	}
 }
 
-func Test_skipCode(t *testing.T) {
+func Test_SkipCode(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
@@ -280,7 +280,7 @@ func Test_skipCode(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, skipCode(tc.in, tc.at))
+			assert.Equal(t, tc.want, SkipCode(tc.in, tc.at))
 		})
 	}
 }

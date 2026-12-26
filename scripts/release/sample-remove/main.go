@@ -84,7 +84,7 @@ const makefilesReadme = ".makefiles/README.md"
 // makeRules は、make の入口ごとの許しの生成物。入口の名前が文書の言語の区分の名前を含む。
 const makeRules = ".codex/rules/make-targets.rules"
 
-// releaseNotes は、リリースノートの glob。
+// releaseNotes は、リリースノートの glob。過去のノートは派生リポジトリでは repo-setup が消すので、この許しは当たりが無くてもよい。
 const releaseNotes = ".github/release/**"
 
 // makefilesReadmeLeftover は、make の入口の表の生成物を許す理由。印を持てず、取り除く道具が残る木では、その入口の行が
@@ -499,6 +499,9 @@ func buildKeeping(root string, ds []domain, list func(string) ([]string, error),
 	}
 	if len(files) == 0 {
 		return plan{}, errNoFiles
+	}
+	if err := checkUntracked(root, ds, files); err != nil {
+		return plan{}, err
 	}
 	nss := namespaces(ds)
 	lang := choiceOf(ds)

@@ -400,13 +400,16 @@ jobs:
       - name: The entry point for choosing is gone
         shell: bash
         run: |
-          make setup-remove-all DRY_RUN=1 RUNNER_MODE=host
           pattern='setup-remove-doc-language|LANG_CHOICE|DOC_LANG|folded-language'
-          exclude=()
-          for p in .github/release scripts/release/sample-remove; do
+          # 過去のリリースノートは、書いた時の木の形を述べる。派生リポジトリでは消えている。
+          exclude=(':(exclude).github/release')
+          # ほかの区分を取り除き済みの木では、道具も言語と一緒に消える。
+          p=scripts/release/sample-remove
+          if [ -e "$p" ]; then
+            make setup-remove-all DRY_RUN=1 RUNNER_MODE=host
             git grep -q -E "$pattern" -- "$p" || { echo "$p has no mention; drop it from the exceptions"; exit 1; }
             exclude+=(":(exclude)$p")
-          done
+          fi
           rc=0
           git grep -n -E "$pattern" -- . "${exclude[@]}" || rc=$?
           case "$rc" in
@@ -421,8 +424,9 @@ jobs:
           BEFORE: ${{ steps.choose.outputs.before }}
         run: |
           count() {
-            local ref=$1
-            git ls-tree -r --name-only "$ref" | grep -c '\.ja\.md$' || true
+            local ref=$1 names
+            names=$(git ls-tree -r --name-only "$ref") || return 1
+            grep -c '\.ja\.md$' <<< "$names" || true
           }
           was=$(count "$BEFORE")
           now=$(count HEAD)
@@ -445,8 +449,9 @@ jobs:
         run: |
           if [ "$LANG_CHOICE" = both ]; then exit 0; fi
           pattern='\.ja\.md|doc-pair|canonicalize-doc|Japanese translation|English canonical|日本語の訳|英語の正本'
-          exclude=()
-          for p in .github/release scripts/lib/mddoc scripts/release/sample-remove .github/workflows/sample-remove-check.yaml; do
+          exclude=(':(exclude).github/release')
+          for p in scripts/lib/mddoc scripts/release/sample-remove .github/workflows/sample-remove-check.yaml; do
+            if [ ! -e "$p" ] && [ ! -e scripts/release/sample-remove ]; then continue; fi
             git grep -q -E "$pattern" -- "$p" || { echo "$p has no mention; drop it from the exceptions"; exit 1; }
             exclude+=(":(exclude)$p")
           done
@@ -483,7 +488,13 @@ jobs:
           if [ "$n" = 0 ]; then echo "no front matter was compared"; exit 1; fi
 
       - name: The checks pass on the tree with the chosen language
-        run: make -k commitlint md-lint doc-link-lint adr-lint skill-lint ref-record-lint makefiles-readme-check agent-rules-check doc-router-lint required-check-lint release-checks-lint check-paths-lint actions-cutoff-lint egress-check pin-actions-check sample-remove-check identity-wildcard-allows-check go-lint RUNNER_MODE=host
+        run: make -k commitlint md-lint doc-link-lint adr-lint skill-lint ref-record-lint makefiles-readme-check agent-rules-check doc-router-lint required-check-lint release-checks-lint check-paths-lint actions-cutoff-lint egress-check pin-actions-check identity-wildcard-allows-check go-lint RUNNER_MODE=host
+
+      - name: The check of the removal passes when the tool is left
+        shell: bash
+        run: |
+          if [ ! -e scripts/release/sample-remove ]; then exit 0; fi
+          make sample-remove-check RUNNER_MODE=host
 
       - name: The pair check passes when both languages are left
         shell: bash
@@ -644,6 +655,8 @@ jobs:
           for order in all 'doc-language samples licensed' 'samples doc-language licensed' 'samples licensed doc-language'; do
             git reset --quiet --hard "$start"
             for class in $order; do
+              # 残っていた最後の区分と一緒に道具が消えれば、後の区分は取り除き済みである。
+              if [ ! -e scripts/release/sample-remove ]; then break; fi
               echo "::group::$order: $class"
               case "$class" in
                 all) make setup-remove-all RUNNER_MODE=host ;;
@@ -672,7 +685,6 @@ jobs:
         shell: bash
         run: |
           pattern='sample-remove|setup-remove-|LANG_CHOICE|DOC_LANG|folded-language|doc-language'
-          git grep -q -E "$pattern" -- .github/release || { echo ".github/release has no mention; drop it from the exceptions"; exit 1; }
           rc=0
           git grep -n -E "$pattern" -- . ':(exclude).github/release' || rc=$?
           case "$rc" in

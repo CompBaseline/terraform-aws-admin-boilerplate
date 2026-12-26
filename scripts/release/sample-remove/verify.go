@@ -58,7 +58,7 @@ func afterContent(root, f string, p plan) (string, error) {
 
 // checkLeftovers は、取り除いた後の木（消すパスを除いた files の、p の書き換えの後の中身）に、取り除いたものの名前が
 // 大文字小文字を問わずに残らないことを確かめます。manifest の領域の [domain.leftovers] に当たるファイルは許し、当たりの
-// 無い許しは誤りにする —— 消えた残りの許しが、後で足された残りを黙って通す。取り除いた後に作り直す生成物は、作り直す前の
+// 無い許しは、[releaseNotes] を除いて誤りにする —— 消えた残りの許しが、後で足された残りを黙って通す。取り除いた後に作り直す生成物は、作り直す前の
 // 中身で照らす（作り直しは宣言から決まるので、許しで扱う）。
 func checkLeftovers(root string, ds []domain, files []string, p plan) error {
 	if len(leftoverTerms(ds)) == 0 {
@@ -157,7 +157,7 @@ func normalizeTerm(s string) string { return strings.ReplaceAll(strings.ToLower(
 func staleAllows(allows []leftover, used []bool) []string {
 	var stale []string
 	for i, u := range used {
-		if !u {
+		if !u && allows[i].glob != releaseNotes {
 			stale = append(stale, allows[i].glob)
 		}
 	}

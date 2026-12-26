@@ -375,7 +375,7 @@ func (x *extractor) scan(s string, off int, comments bool) {
 		case c == '\\':
 			i += 2
 		case c == '`':
-			i = skipCode(s, i)
+			i = SkipCode(s, i)
 		case comments && strings.HasPrefix(s[i:], "<!--"):
 			x.inComment, x.commentAt = true, off+i
 			x.commentBuf.Reset()
@@ -507,9 +507,9 @@ func parseRefUse(s string, open int) (label string, textEnd, end int, ok bool) {
 	return refLabel(label), textEnd, labelEnd + 1, true
 }
 
-// skipCode は、位置 i で始まるバッククォートの並びが開く inline code span の後ろの位置を返します。同じ長さの閉じが
+// SkipCode は、位置 i で始まるバッククォートの並びが開く inline code span の後ろの位置を返します。同じ長さの閉じが
 // 行に無ければ、並びはただの文字で、並びの後ろを返します。
-func skipCode(s string, i int) int {
+func SkipCode(s string, i int) int {
 	run := func(at int) int { return len(s[at:]) - len(strings.TrimLeft(s[at:], "`")) }
 	n := run(i)
 	for j := i + n; j < len(s); {
@@ -621,7 +621,7 @@ func matchBracket(s string, open int) int {
 
 			continue
 		case '`':
-			i = skipCode(s, i)
+			i = SkipCode(s, i)
 
 			continue
 		case '[':

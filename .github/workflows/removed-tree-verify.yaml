@@ -144,7 +144,6 @@ jobs:
         run: |
           pattern='sample-remove|setup-remove-'
           pattern="$pattern|LANG_CHOICE|DOC_LANG|folded-language|doc-language" # doc-language:line
-          git grep --cached -q -E "$pattern" -- .github/release || { echo ".github/release has no mention; drop it from the exceptions"; exit 1; }
           rc=0
           git grep --cached -n -E "$pattern" -- . ':(exclude).github/release' || rc=$?
           case "$rc" in

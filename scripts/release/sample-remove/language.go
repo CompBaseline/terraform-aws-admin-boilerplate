@@ -63,7 +63,7 @@ var (
 	currentRe = regexp.MustCompile(`(?m)^const Current = [A-Za-z]+$`)
 	// resultsRe は、repo-lint が検査の結果を集める行のうち、対の検査のもの。YAML のブロック文字列の中なので印を置けない。
 	resultsRe     = regexp.MustCompile(`(?m)^ *doc-pair-lint \$\{\{ steps\.doc-pair-lint\.outcome \}\} .*\n`)
-	exemptTableRe = regexp.MustCompile(`^\s*\[\[?([^\]"]+)\]\]?\s*(?:#.*)?$`)
+	exemptTableRe = regexp.MustCompile(`^\s*\[\[([^\[\]"]+)\]\]\s*(?:#.*)?$`)
 	exemptPathRe  = regexp.MustCompile(`^\s*path\s*=\s*"([^"]+)"`)
 	externalRe    = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)`)
 )
@@ -190,9 +190,6 @@ func seedLanguage(root string, c choice, ds []domain, files []string, p *plan) (
 	if len(translations) == 0 {
 		return folding{}, xerrors.Wrap(errPair, "訳が1つもありません")
 	}
-	if err := checkUntracked(root, ds, files); err != nil {
-		return folding{}, err
-	}
 	if !c.folds() {
 		return fold, nil
 	}
@@ -288,24 +285,30 @@ func checkUntranslated(root string, files []string, fold folding, p *plan) error
 }
 
 // exemptPaths は、免除の宣言 raw の exempt の表の path を返します。猶予の表の path は、訳の無い文書なので数えない。知らない表が
-// 在るか、表と path の数が合わなければ errPair。
+// 在るか、path がちょうど1つでない表が在れば errPair。
 func exemptPaths(raw string) ([]string, error) {
 	var out []string
 	table, tables := "", 0
 	for _, line := range strings.Split(raw, "\n") {
 		if m := exemptTableRe.FindStringSubmatch(line); m != nil {
 			table = m[1]
-			if table == "exempt" {
-				tables++
-			} else if table != "pending" {
+			if table != "exempt" && table != "pending" {
 				return nil, xerrors.Wrapf(errPair, "%s の知らない表 %q", exemptFile, table)
 			}
+			if len(out) != tables {
+				break
+			}
+			if table == "exempt" {
+				tables++
+			}
+		} else if strings.HasPrefix(strings.TrimSpace(line), "[") {
+			return nil, xerrors.Wrapf(errPair, "%s の表の見出しを読めません: %s", exemptFile, line)
 		} else if m := exemptPathRe.FindStringSubmatch(line); m != nil && table == "exempt" {
 			out = append(out, m[1])
 		}
 	}
 	if len(out) != tables {
-		return nil, xerrors.Wrapf(errPair, "%s の exempt の表が %d 個なのに、path が %d 個です", exemptFile, tables, len(out))
+		return nil, xerrors.Wrapf(errPair, "%s の %d 個目の exempt の表の path が1つではありません", exemptFile, tables)
 	}
 	return out, nil
 }
@@ -607,10 +610,19 @@ func retarget(old, now mddoc.AnchorSet, want string) (string, string) {
 }
 
 // replaceDests は、行 line の指し先を swaps（元の指し先から新しい指し先へ）で1度に替えます。前後に指し先の字が続くものは、
-// 別の指し先なので替えない。
+// 別の指し先なので替えない。コードの中はリンクではないので替えない。
 func replaceDests(line string, swaps map[string]string) string {
 	var b strings.Builder
 	for i := 0; i < len(line); {
+		if line[i] == '`' || line[i] == '\\' {
+			end := min(i+2, len(line))
+			if line[i] == '`' {
+				end = mddoc.SkipCode(line, i)
+			}
+			b.WriteString(line[i:end])
+			i = end
+			continue
+		}
 		from := ""
 		if i == 0 || strings.ContainsRune("(< \t\"'=:", rune(line[i-1])) {
 			from = destAt(line[i:], swaps)

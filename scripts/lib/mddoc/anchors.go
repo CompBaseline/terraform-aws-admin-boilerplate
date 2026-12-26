@@ -131,7 +131,7 @@ func hideCodeSpans(t string) (string, []string) {
 
 			continue
 		}
-		end := skipCode(t, i)
+		end := SkipCode(t, i)
 		run := len(t[i:]) - len(strings.TrimLeft(t[i:], "`"))
 		if end == i+run {
 			i = end
@@ -172,7 +172,7 @@ func plainCode(t string) string {
 
 			continue
 		}
-		end := skipCode(t, i)
+		end := SkipCode(t, i)
 		run := len(t[i:]) - len(strings.TrimLeft(t[i:], "`"))
 		if end == i+run {
 			i = end // 閉じの無いバッククォートの並びは、ただの文字
@@ -195,7 +195,7 @@ func inlineLinkOutsideCode(t string) bool {
 		case t[i] == '\\':
 			i += 2
 		case t[i] == '`':
-			i = skipCode(t, i)
+			i = SkipCode(t, i)
 		case strings.HasPrefix(t[i:], "](") || strings.HasPrefix(t[i:], "]["):
 			return true
 		default:
