@@ -89,7 +89,7 @@ How the tools treat a translation (`X.ja.md` next to `X.md`; ADR-0701 decision 7
 - `makefiles-readme`: writes and checks the same generated regions in `.makefiles/README.ja.md` under the same rules, reading the headings "領域ごとの節" and `直下` in place of "Per-area sections" and `Repository root`. The table header row is the same in both files, because `doc-pair-lint` requires the generated regions of the pair to be byte-identical
 - `plan-ref-lint`: also allows the doc-pair declaration (`.agents/doc-pair/doc-pair.toml`), which exempts planning documents from the pair check, to name the directory (removed together with the planning documents in #2376, owner's approval 2026-12-25)
 - `identity-wildcard-allows`: `apply` copies the canonical's regions into `0201-enumerated-permissions.ja.md` as is. If the translation's region content is neither empty nor exactly one table of the generated shape without blank lines in between, it fails without overwriting
-- `sample-remove`: deleting `X.md` also deletes `X.ja.md`, and an allowance for a file that may remain also applies to its translation
+- `sample-remove`: deleting `X.md` also deletes `X.ja.md`, and an allowance for a file that may remain also applies to its translation <!-- remover:line -->
 - `lib/mddoc`, `lib/ownedattrs`: `doc-pair-lint` uses them to match the structure of a pair and the tables machines read
 <!-- doc-pair:end -->
 

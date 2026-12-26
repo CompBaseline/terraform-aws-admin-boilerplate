@@ -601,7 +601,7 @@ jobs:
       - name: Setup mise and required tools
         uses: ./.github/actions/setup-mise
         with:
-          tools: go node aqua:pnpm/pnpm shellcheck
+          tools: go node aqua:pnpm/pnpm shellcheck aqua:open-policy-agent/conftest aqua:open-policy-agent/opa
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # setup-remove-doc-language は結果を commit する。
@@ -620,7 +620,13 @@ jobs:
             git reset --quiet --hard "$start"
             for class in $order; do
               echo "::group::$order: $class"
-              make "setup-remove-$class" RUNNER_MODE=host
+              case "$class" in
+                all) make setup-remove-all RUNNER_MODE=host ;;
+                doc-language) make setup-remove-doc-language RUNNER_MODE=host ;;
+                samples) make setup-remove-samples RUNNER_MODE=host ;;
+                licensed) make setup-remove-licensed RUNNER_MODE=host ;;
+                *) echo "unknown class $class"; exit 1 ;;
+              esac
               if [ "$class" != doc-language ]; then
                 git add -A
                 git commit --quiet -m "Chore: $class"

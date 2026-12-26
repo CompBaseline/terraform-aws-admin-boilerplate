@@ -89,7 +89,7 @@ func withChoice(ds []domain, c choice) []domain {
 		out[i].choice = c
 		if !c.folds() {
 			out[i].paths, out[i].words = nil, nil
-			out[i].leftovers = slices.DeleteFunc(slices.Clone(d.leftovers), func(l leftover) bool { return l.glob != makefilesReadme })
+			out[i].leftovers = slices.DeleteFunc(slices.Clone(d.leftovers), func(l leftover) bool { return l.glob != makefilesReadme && l.glob != makeRules })
 		}
 	}
 	return out

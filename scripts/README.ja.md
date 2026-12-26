@@ -91,7 +91,7 @@ GitHub Actions の workflow と composite action、その呼び出しの検査�
 - `makefiles-readme`: `.makefiles/README.ja.md` にも同じ生成区間を同じ規則で書き・照らし、「Per-area sections」と `Repository root` の代わりに見出し「領域ごとの節」と `直下` を読む。`doc-pair-lint` が対の生成区間をバイトごと同じに求めるので、表の見出し行は両方で同じである
 - `plan-ref-lint`: 計画文書を対の検査から免除する doc-pair の宣言（`.agents/doc-pair/doc-pair.toml`）にも、ディレクトリの名指しを許す（#2376 で計画文書と一緒に外す。所有者の承認、2026-12-25）
 - `identity-wildcard-allows`: `apply` は正本の区間をそのまま `0201-enumerated-permissions.ja.md` へ写す。訳の区間の中身が空か、空行を挟まない生成の形の表1つでなければ、上書きせずに落とす
-- `sample-remove`: `X.md` を消すなら `X.ja.md` も消し、残ってよいファイルの許しは訳にも当てる
+- `sample-remove`: `X.md` を消すなら `X.ja.md` も消し、残ってよいファイルの許しは訳にも当てる <!-- remover:line -->
 - `lib/mddoc`・`lib/ownedattrs`: `doc-pair-lint` が、対の構造と、機械が読む表の照合に使う
 <!-- doc-pair:end -->
 

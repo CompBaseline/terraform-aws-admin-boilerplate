@@ -10,12 +10,6 @@ on:
 permissions:
   contents: read
 
-# doc-language:begin
-env:
-  # 言語を選んでいない木の setup-remove-all は、LANG_CHOICE が無ければ何も書かずに止まる。
-  LANG_CHOICE: both
-# doc-language:end
-
 jobs:
   prepare-removal:
     runs-on: ubuntu-24.04
@@ -138,7 +132,11 @@ jobs:
 
       - name: Remove the samples and the licensed tools
         run: |
-          make setup-remove-all RUNNER_MODE=host
+          # doc-language:replace-begin
+          make setup-remove-all LANG_CHOICE=both RUNNER_MODE=host
+          # doc-language:replace-with
+          # = make setup-remove-all RUNNER_MODE=host
+          # doc-language:replace-end
           git add -A
 
       - name: Write the removal as a patch

@@ -81,6 +81,9 @@ const translationSuffix = ".ja.md"
 // makefilesReadme は、make の入口の表の生成物のパス。
 const makefilesReadme = ".makefiles/README.md"
 
+// makeRules は、make の入口ごとの許しの生成物。入口の名前が文書の言語の区分の名前を含む。
+const makeRules = ".codex/rules/make-targets.rules"
+
 // makefilesReadmeLeftover は、make の入口の表の生成物を許す理由。印を持てず、取り除く道具が残る木では、その入口の行が
 // licensed の domain の名前を持つ。
 const makefilesReadmeLeftover = "make の入口の表の生成物で、取り除いた後に makefiles-readme が残った宣言から作り直す"
@@ -135,6 +138,7 @@ var manifest = []domain{
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
 			{".github/release/**", "過去のリリースノートで、書いた時の木の形を述べる"},
+			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
 			{"scripts/lib/mddoc/**", "リンクの読み取りのテストの入力で、名前が .ja.md で終わるファイルを例に使う"},
 		},
 	},
