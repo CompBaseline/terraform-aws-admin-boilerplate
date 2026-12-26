@@ -262,6 +262,17 @@ func Test_run_languageMissing(t *testing.T) {
 	}
 }
 
+// langFilesWithout は、langFiles から名前空間 ns の印の行を除いたものです。
+func langFilesWithout(ns string) map[string]string {
+	files := langFiles()
+	for f, c := range files {
+		files[f] = strings.Join(slices.DeleteFunc(strings.Split(c, "\n"), func(l string) bool {
+			return strings.Contains(l, ns+":") && !strings.Contains(l, "bogus")
+		}), "\n")
+	}
+	return files
+}
+
 func Test_run_languageState(t *testing.T) {
 	t.Parallel()
 
@@ -276,17 +287,7 @@ func Test_run_languageState(t *testing.T) {
 	t.Run("宣言は pending なのに、どちらかの名前空間の印が1つも無ければ落とす", func(t *testing.T) {
 		t.Parallel()
 		for _, ns := range []string{nsPair, nsLanguage} {
-			edit := langFiles()
-			for f, c := range edit {
-				var keep []string
-				for _, l := range strings.Split(c, "\n") {
-					if !strings.Contains(l, ns+":") || strings.Contains(l, "bogus") {
-						keep = append(keep, l)
-					}
-				}
-				edit[f] = strings.Join(keep, "\n")
-			}
-			root := langTree(t, edit)
+			root := langTree(t, langFilesWithout(ns))
 			before := readTree(t, root)
 			require.ErrorIs(t, applyLang(root, "--class=language", "--lang=en"), errLanguageState, ns)
 			assert.Equal(t, before, readTree(t, root), ns)
@@ -874,6 +875,19 @@ func Test_relink(t *testing.T) {
 		require.ErrorIs(t, relink(root, folding{choice: choiceEn}, nil, files, p), want, body)
 		assert.Empty(t, p.writes)
 	}
+}
+
+func Test_movedAnchors(t *testing.T) {
+	t.Parallel()
+
+	en := "# A\n\n<!-- doc-pair:begin -->\n## Pair\n\n<!-- doc-pair:end -->\n"
+	got, err := movedAnchors("a.md", en, []string{nsPair}, structure("# 甲\n"))
+	require.NoError(t, err)
+	assert.Equal(t, mddoc.Anchors(structure("# A\n")), got)
+	_, err = movedAnchors("a.md", en, []string{nsPair}, structure("# 甲\n\n## 乙\n"))
+	require.ErrorIs(t, err, errPair)
+	_, err = movedAnchors("a.md", "<!-- doc-pair:begin -->\n", []string{nsPair}, structure(""))
+	require.ErrorIs(t, err, errBadMarker)
 }
 
 func Test_structure(t *testing.T) {

@@ -397,18 +397,11 @@ func relink(root string, fold folding, nss, files []string, p *plan) error {
 		if l.docs[f].Unsettled {
 			return xerrors.Wrapf(errLinks, "%s: 参照の定義が定まりません", f)
 		}
-		if fold.canon[f] == "" {
-			continue
+		if en := fold.canon[f]; en != "" {
+			if l.moved[f], err = movedAnchors(f, en, nss, l.docs[f]); err != nil {
+				return err
+			}
 		}
-		en, _, err := stripAll(fold.canon[f], nss)
-		if err != nil {
-			return xerrors.Join(errBadMarker, xerrors.Wrap(err, f))
-		}
-		s := structure(en)
-		if diff := diffShape(s, l.docs[f]); diff != "" {
-			return xerrors.Wrapf(errPair, "%s: 印を取り除いた後の正本と訳で、%sが違います", f, diff)
-		}
-		l.moved[f] = mddoc.Anchors(s)
 	}
 	var broken []string
 	for _, f := range files {
@@ -430,6 +423,20 @@ func relink(root string, fold folding, nss, files []string, p *plan) error {
 
 func structure(text string) mddoc.Structure {
 	return mddoc.Extract(text, mddoc.FrontMatterEnd(strings.Split(text, "\n")))
+}
+
+// movedAnchors は、訳へ移した文書 f の、元の正本 en のアンカーを返します。名前空間 nss の印を取り除いた正本と、移した訳の構造 ja が
+// 違えば errPair。
+func movedAnchors(f, en string, nss []string, ja mddoc.Structure) (mddoc.AnchorSet, error) {
+	en, _, err := stripAll(en, nss)
+	if err != nil {
+		return nil, xerrors.Join(errBadMarker, xerrors.Wrap(err, f))
+	}
+	s := structure(en)
+	if diff := diffShape(s, ja); diff != "" {
+		return nil, xerrors.Wrapf(errPair, "%s: 印を取り除いた後の正本と訳で、%sが違います", f, diff)
+	}
+	return mddoc.Anchors(s), nil
 }
 
 // livePaths は、files のうち p が消さないものと、それを持つディレクトリの集合を返します。

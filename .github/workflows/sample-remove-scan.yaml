@@ -472,10 +472,8 @@ jobs:
           n=0
           while IFS= read -r f; do
             f=${f#*:}
-            case "$f" in
-              # 対を作るスキルは、片方の言語を残すとなくなる。
-              */canonicalize-doc/SKILL.md) if [ "$LANG_CHOICE" != both ]; then continue; fi ;;
-            esac
+            # 対を作るスキルは、片方の言語を残すとなくなる。
+            if [ "$LANG_CHOICE" != both ] && [[ "$f" == */canonicalize-doc/SKILL.md ]]; then continue; fi
             want=$(front "$BEFORE:$f")
             if [ -z "$want" ]; then continue; fi
             if [ "$(front "HEAD:$f")" != "$want" ]; then echo "$f lost or changed its front matter"; exit 1; fi
