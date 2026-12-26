@@ -1313,7 +1313,7 @@ func Test_stripFile(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"a.md": "a\n<!-- sample\x3abegin -->\nx\n<!-- sample\x3aend -->\nb\n"})
-		content, n, err := stripFile(root, "a.md", []string{"sample"}, nil)
+		content, n, err := stripFile(root, "a.md", []string{"sample"}, nil, nil, &plan{})
 		require.NoError(t, err)
 		assert.Equal(t, "a\nb\n", content)
 		assert.Equal(t, 2, n)
@@ -1323,32 +1323,32 @@ func Test_stripFile(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"a.md": "<!-- paid\x3abegin -->\n"})
-		content, n, err := stripFile(root, "a.md", []string{"sample"}, []string{"paid"})
+		content, n, err := stripFile(root, "a.md", []string{"sample"}, []string{"paid"}, nil, &plan{})
 		require.NoError(t, err)
 		assert.Zero(t, n)
 		assert.Equal(t, "<!-- paid\x3abegin -->\n", content)
 	})
 
-	t.Run("取り除いた後に残る名前空間の印が壊れれば errBadMarker", func(t *testing.T) {
+	t.Run("残る名前空間の印の区間と交差すれば errBadMarker", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"a.md": "<!-- sample\x3abegin -->\n<!-- paid\x3abegin -->\n<!-- sample\x3aend -->\n<!-- paid\x3aend -->\n"})
-		_, _, err := stripFile(root, "a.md", []string{"sample"}, []string{"paid"})
+		_, _, err := stripFile(root, "a.md", []string{"sample"}, []string{"paid"}, nil, &plan{})
 		require.ErrorIs(t, err, errBadMarker)
-		assert.Contains(t, err.Error(), "a.md（sample の印を取り除いた後の paid の印）")
+		assert.Contains(t, err.Error(), "a.md: sample の 1-3 行目と paid の 2-4 行目")
 	})
 
 	t.Run("解釈できない印は errBadMarker", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"a.md": "<!-- sample\x3abegin -->\n"})
-		_, _, err := stripFile(root, "a.md", []string{"sample"}, nil)
+		_, _, err := stripFile(root, "a.md", []string{"sample"}, nil, nil, &plan{})
 		require.ErrorIs(t, err, errBadMarker)
 	})
 
 	t.Run("読めないファイルは errRead", func(t *testing.T) {
 		t.Parallel()
-		_, _, err := stripFile(t.TempDir(), "gone.md", []string{"sample"}, nil)
+		_, _, err := stripFile(t.TempDir(), "gone.md", []string{"sample"}, nil, nil, &plan{})
 		require.ErrorIs(t, err, errRead)
 	})
 }

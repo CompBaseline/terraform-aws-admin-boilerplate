@@ -74,7 +74,7 @@ func checkLeftovers(root string, ds []domain, files []string, p plan) error {
 	var found []string
 	scanned := 0
 	for _, f := range files {
-		if under(f, p.deletes) {
+		if p.gone(f) {
 			continue
 		}
 		scanned++
@@ -119,7 +119,7 @@ type ownedLeftover struct {
 func unallowedHits(f, content string, ds []domain, allows []ownedLeftover) []string {
 	var out []string
 	for di, d := range ds {
-		hits := termHits(content, leftoverTerms([]domain{d}))
+		hits := termHits(content, append(leftoverTerms([]domain{d}), d.words...))
 		if len(hits) == 0 {
 			continue
 		}
