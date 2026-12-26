@@ -172,7 +172,11 @@ func markerCounts(root string, nss, files, skip []string) (map[string]int, error
 
 // present は、まだ取り除かれていない domain を ds の順で返します。消すパスのどれかが在るか、名前空間の印が在れば
 // 残っている。言語の区分は、選んだ言語の宣言で決める（[languageLeft]）。取り除く道具の domain は、動いている以上いつも残っている。
-func present(root string, ds []domain, files []string) ([]domain, error) {
+// lang は、この起動で選ぶ言語。英語だけを残すなら、消す訳の印は数えない。
+func present(root string, ds []domain, files []string, lang choice) ([]domain, error) {
+	if lang == choiceEn {
+		files = slices.DeleteFunc(slices.Clone(files), func(f string) bool { return strings.HasSuffix(f, translationSuffix) })
+	}
 	skip := make([]string, 0, len(ds))
 	for _, d := range ds {
 		skip = append(skip, uninterpreted(d)...)
@@ -281,15 +285,7 @@ type scenario struct {
 func scenarios(rest []domain) []scenario {
 	byClass := groupByClass(rest)
 	with := func(ds []domain) []domain { return append(slices.Clone(ds), byClass[classRemover]...) }
-	var out []scenario
-	if len(byClass[classLanguage]) == 0 {
-		out = append(out, scenario{label: "全部", terms: rest, removed: rest})
-	} else {
-		for _, c := range choices {
-			ds := withChoice(rest, c)
-			out = append(out, scenario{label: fmt.Sprintf("全部（言語は %s）", c), terms: ds, removed: ds})
-		}
-	}
+	out := byChoice("全部", rest, slices.Clone[[]domain])
 	var left []string
 	for _, c := range []string{classSample, classLicensed, classLanguage} {
 		if len(byClass[c]) > 0 {
@@ -298,20 +294,27 @@ func scenarios(rest []domain) []scenario {
 	}
 	if len(left) > 1 {
 		for _, c := range left {
-			if c != classLanguage {
-				out = append(out, scenario{label: c + " だけ", terms: byClass[c], removed: with(byClass[c])})
-				continue
-			}
-			for _, lang := range choices {
-				ds := withChoice(byClass[c], lang)
-				out = append(out, scenario{label: fmt.Sprintf("%s=%s だけ", c, lang), terms: ds, removed: with(ds)})
-			}
+			out = append(out, byChoice(c+" だけ", byClass[c], with)...)
 		}
 	}
 	if licensed := byClass[classLicensed]; len(licensed) > 1 {
 		for _, d := range licensed {
 			out = append(out, scenario{label: d.name + " だけ", terms: []domain{d}, removed: with([]domain{d})})
 		}
+	}
+	return out
+}
+
+// byChoice は、ds を取り除く取り除き方を返します。ds が言語の区分を含めば、選べる言語ごとに1つ。with は、照らす ds から
+// 取り除く domain を返す。
+func byChoice(label string, ds []domain, with func([]domain) []domain) []scenario {
+	if !slices.ContainsFunc(ds, func(d domain) bool { return d.classOf() == classLanguage }) {
+		return []scenario{{label: label, terms: ds, removed: with(ds)}}
+	}
+	out := make([]scenario, 0, len(choices))
+	for _, c := range choices {
+		chosen := withChoice(ds, c)
+		out = append(out, scenario{label: fmt.Sprintf("%s（言語は %s）", label, c), terms: chosen, removed: with(chosen)})
 	}
 	return out
 }

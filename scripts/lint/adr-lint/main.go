@@ -660,21 +660,27 @@ func checkUseCaseDependency(docs []doc) []lintreport.Finding {
 	return findings
 }
 
-// checkCrossReferences は、本文が参照する ADR-NNNN がすべて実在することを検査します。
-//
-// 番号は identity ではなく順序であり、削除に伴って詰められます（ADR-0001 決定5-6）。
-// 詰め直しで参照の更新を落とすと、**参照が黙って別の決定を指します。** 実在の検査は
-// 「指す先が無い」ことしか捕まえられませんが、詰め直しの取りこぼしはその形で現れます。
-func checkCrossReferences(docs []doc) []lintreport.Finding {
-	exists := make(map[int]bool, len(docs))
+// canonicalNumbers は、docs の ADR の番号の集合を返します。
+func canonicalNumbers(docs []doc) map[int]bool {
+	set := make(map[int]bool, len(docs))
 	for _, d := range docs {
 		// doc-pair:begin
 		if d.translation {
 			continue
 		}
 		// doc-pair:end
-		exists[d.number] = true
+		set[d.number] = true
 	}
+	return set
+}
+
+// checkCrossReferences は、本文が参照する ADR-NNNN がすべて実在することを検査します。
+//
+// 番号は identity ではなく順序であり、削除に伴って詰められます（ADR-0001 決定5-6）。
+// 詰め直しで参照の更新を落とすと、**参照が黙って別の決定を指します。** 実在の検査は
+// 「指す先が無い」ことしか捕まえられませんが、詰め直しの取りこぼしはその形で現れます。
+func checkCrossReferences(docs []doc) []lintreport.Finding {
+	exists := canonicalNumbers(docs)
 
 	var findings []lintreport.Finding
 	for _, d := range docs {
@@ -712,16 +718,7 @@ func checkCrossReferences(docs []doc) []lintreport.Finding {
 func checkScopedReferences(scopes []scopeDocs) ([]lintreport.Finding, int, error) {
 	numbers := make(map[string]map[int]bool, len(scopes))
 	for _, s := range scopes {
-		set := make(map[int]bool, len(s.docs))
-		for _, d := range s.docs {
-			// doc-pair:begin
-			if d.translation {
-				continue
-			}
-			// doc-pair:end
-			set[d.number] = true
-		}
-		numbers[s.scope.name] = set
+		numbers[s.scope.name] = canonicalNumbers(s.docs)
 	}
 
 	var findings []lintreport.Finding

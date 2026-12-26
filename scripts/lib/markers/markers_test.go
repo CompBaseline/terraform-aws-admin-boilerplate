@@ -333,6 +333,18 @@ func TestCrossing(t *testing.T) {
 		}
 	})
 
+	t.Run("1つの行に2つの名前空間の印があれば拒む", func(t *testing.T) {
+		t.Parallel()
+		in := "<!-- a:begin --> <!-- b:line -->\nx\n<!-- a:end -->\n"
+		require.ErrorIs(t, markers.Crossing(in, []string{"a", "b"}), markers.ErrCrossing)
+	})
+
+	t.Run("入れ子の内側の区間の交差も拒む", func(t *testing.T) {
+		t.Parallel()
+		in := "# a:begin\n# a:begin\n# b:begin\n# a:end\n# b:end\n# a:end\n"
+		require.ErrorIs(t, markers.Crossing(in, []string{"a", "b"}), markers.ErrCrossing)
+	})
+
 	t.Run("印を解釈できなければ、その理由で拒む", func(t *testing.T) {
 		t.Parallel()
 		require.ErrorIs(t, markers.Crossing("# b:begin\n", []string{"a", "b"}), markers.ErrUnbalanced)

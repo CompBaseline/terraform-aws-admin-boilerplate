@@ -125,12 +125,17 @@ type Ref struct {
 	Kind LinkKind
 }
 
+// NestedHeading は、引用と一覧の中の見出しの、[Structure.AnchorLevels] での値です。
+const NestedHeading = ">"
+
 // Structure は、1つの文書から取り出した構造です。
 type Structure struct {
 	Headings []string
 	// AnchorTexts は、アンカーを作る見出しの文字を、文書の中の順に並べたものです（ATX は `#` と閉じの `#` を除いたもの、
 	// setext は下線の上の段落の行を空白でつないだもの）。引用と一覧の中の ATX 見出しも含むので、headings とは並びが揃わない。
 	AnchorTexts []string
+	// AnchorLevels は、AnchorTexts と同じ並びの、見出しの階層です。引用と一覧の中の見出しは NestedHeading。
+	AnchorLevels []string
 	// Anchors は、HTML の `<a>` の id と name の属性の値（明示のアンカー）です。
 	Anchors []string
 	Fences  []Fence
@@ -245,7 +250,7 @@ func (x *extractor) paragraph(l string, commented bool) {
 	if !x.prevPara {
 		x.paraLines = nil
 		if m := nestedAtxRe.FindStringSubmatch(l); m != nil && !commented {
-			x.s.AnchorTexts = append(x.s.AnchorTexts, atxText(m[1]))
+			x.anchor(NestedHeading, atxText(m[1]))
 		}
 
 		return
@@ -256,6 +261,12 @@ func (x *extractor) paragraph(l string, commented bool) {
 		return
 	}
 	x.paraLines = append(x.paraLines, strings.TrimSpace(l))
+}
+
+// anchor は、アンカーを作る見出しの階層 level と文字 text を並べます。
+func (x *extractor) anchor(level, text string) {
+	x.s.AnchorLevels = append(x.s.AnchorLevels, level)
+	x.s.AnchorTexts = append(x.s.AnchorTexts, text)
 }
 
 // fenceLine は、コードフェンスの中の1行 l を読みます。l がフェンスを閉じればフェンスを並べ、閉じなければ中身に足す。
@@ -281,7 +292,7 @@ func (x *extractor) block(l string, off int) bool {
 	}
 	if m := atxRe.FindStringSubmatch(l); m != nil {
 		x.s.Headings = append(x.s.Headings, m[1])
-		x.s.AnchorTexts = append(x.s.AnchorTexts, atxText(l[len(m[0]):]))
+		x.anchor(m[1], atxText(l[len(m[0]):]))
 		x.scan(l, off, true)
 		x.prevPara, x.paraLines = false, nil
 
@@ -293,7 +304,7 @@ func (x *extractor) block(l string, off int) bool {
 			level = "##"
 		}
 		x.s.Headings = append(x.s.Headings, level)
-		x.s.AnchorTexts = append(x.s.AnchorTexts, strings.Join(x.paraLines, " "))
+		x.anchor(level, strings.Join(x.paraLines, " "))
 		x.prevPara, x.paraLines = false, nil
 
 		return true

@@ -215,12 +215,17 @@ func main() {
 	if err != nil {
 		log.Fatalf("❌ 作業ディレクトリを取得できません: %v", err)
 	}
-	if err := requireClean(os.Args[1:], root, gitStatus); err != nil {
+	if err := start(os.Args[1:], root, manifest, gitLsFiles, gitStatus, os.Stdout); err != nil {
 		log.Fatalf("%v", err)
 	}
-	if err := run(os.Args[1:], root, manifest, gitLsFiles, os.Stdout); err != nil {
-		log.Fatalf("%v", err)
+}
+
+// start は、作業ツリーを確かめてから run を走らせます。
+func start(args []string, root string, ds []domain, list, status func(string) ([]string, error), w io.Writer) error {
+	if err := requireClean(args, root, status); err != nil {
+		return err
 	}
+	return run(args, root, ds, list, w)
 }
 
 // dirtyShown は、作業ツリーの変更を誤りに並べる件数の上限です。
@@ -228,34 +233,34 @@ const dirtyShown = 10
 
 // requireClean は、言語だけを選んで木を書き換える起動なら、作業ツリーに変更が無いことを確かめます。make の入口が、その後の
 // 変更をすべてこの道具の結果として commit に積むため。
-func requireClean(args []string, root string, status func(string) (string, error)) error {
+func requireClean(args []string, root string, status func(string) ([]string, error)) error {
 	if len(args) == 0 || args[0] != "apply" || !slices.Contains(args, "--class="+classLanguage) || slices.Contains(args, "--dry-run") {
 		return nil
 	}
-	out, err := status(root)
+	lines, err := status(root)
 	if err != nil {
 		return err
 	}
-	if out != "" {
-		lines := strings.Split(out, "\n")
-		if n := len(lines); n > dirtyShown {
-			lines = append(lines[:dirtyShown], fmt.Sprintf("ほか %d 件", n-dirtyShown))
+	if n := len(lines); n > 0 {
+		if n > dirtyShown {
+			lines = append(lines[:dirtyShown:dirtyShown], fmt.Sprintf("ほか %d 件", n-dirtyShown))
 		}
 		return xerrors.Wrap(errDirty, "\n"+strings.Join(lines, "\n"))
 	}
 	return nil
 }
 
-func gitStatus(root string) (string, error) {
+// gitStatus は、作業ツリーの変更を、追跡していないファイルも含めて返します。
+func gitStatus(root string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "status", "--porcelain")
+	cmd := exec.CommandContext(ctx, "git", "status", "--porcelain", "--untracked-files=all")
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
-		return "", xerrors.Wrap(err, "git status")
+		return nil, xerrors.Wrap(err, "git status")
 	}
-	return strings.TrimRight(string(out), "\n"), nil
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' }), nil
 }
 
 func gitLsFiles(root string) ([]string, error) {
@@ -289,7 +294,7 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 	case args[0] == "check" && len(args) == 1:
 		return runCheck(root, ds, list, w)
 	case args[0] == "paths-apply" && len(args) == 1:
-		rest, err := remaining(root, ds, list)
+		rest, err := remaining(root, ds, list, "")
 		if err != nil {
 			return err
 		}
@@ -315,7 +320,7 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 		if err != nil {
 			return err
 		}
-		rest, err := remaining(root, ds, list)
+		rest, err := remaining(root, ds, list, a.lang)
 		if err != nil {
 			return err
 		}
@@ -350,7 +355,7 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 }
 
 // remaining は、追跡されているファイルを一覧し、まだ取り除かれていない domain を返します。
-func remaining(root string, ds []domain, list func(string) ([]string, error)) ([]domain, error) {
+func remaining(root string, ds []domain, list func(string) ([]string, error), lang choice) ([]domain, error) {
 	files, err := list(root)
 	if err != nil {
 		return nil, err
@@ -358,18 +363,17 @@ func remaining(root string, ds []domain, list func(string) ([]string, error)) ([
 	if len(files) == 0 {
 		return nil, errNoFiles
 	}
-	return present(root, ds, files)
+	return present(root, ds, files, lang)
 }
 
 // runCheck は、残っている domain をすべて取り除く木で印・manifest・取り除いた後の木の検査の paths・取り除きの範囲の宣言を
 // 確かめ、[scenarios] の取り除き方ごとに名前の残りを照らします。何も書き換えない。
 func runCheck(root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
-	rest, err := remaining(root, ds, list)
+	rest, err := remaining(root, ds, list, "")
 	if err != nil {
 		return err
 	}
-	base := withChoice(rest, choiceEn)
-	p, err := build(root, base, list)
+	p, err := build(root, withChoice(rest, choiceEn), list)
 	if err != nil {
 		return err
 	}
@@ -380,17 +384,8 @@ func runCheck(root string, ds []domain, list func(string) ([]string, error), w i
 	if err != nil {
 		return err
 	}
-	for _, sc := range scenarios(rest) {
-		sp := p
-		if len(sc.removed) != len(rest) || choiceOf(sc.removed) != choiceOf(base) {
-			others := nsWithout(namespaces(rest), namespaces(sc.removed))
-			if sp, err = buildKeeping(root, sc.removed, list, nil, others); err != nil {
-				return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
-			}
-		}
-		if err := checkLeftovers(root, sc.terms, files, sp); err != nil {
-			return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
-		}
+	if err := checkScenarios(root, rest, list, files, p); err != nil {
+		return err
 	}
 	if err := checkDerivedPaths(root, p); err != nil {
 		return err
@@ -400,6 +395,24 @@ func runCheck(root string, ds []domain, list func(string) ([]string, error), w i
 	}
 	fmt.Fprintf(w, "✅ sample-remove check: 印 %d 個（%d ファイル）、manifest のパス %d 件、pin の action %d 件を確認しました\n",
 		p.markerCount, len(p.markedFiles), len(p.deletes), countActions(rest))
+	return nil
+}
+
+// checkScenarios は、rest の取り除き方ごとの木に、名前が残らないことを照らします。英語だけを残して全部取り除く木は、計画 p を使う。
+func checkScenarios(root string, rest []domain, list func(string) ([]string, error), files []string, p plan) error {
+	var err error
+	for _, sc := range scenarios(rest) {
+		sp := p
+		if len(sc.removed) != len(rest) || choiceOf(sc.removed) != choiceEn {
+			others := nsWithout(namespaces(rest), namespaces(sc.removed))
+			if sp, err = buildKeeping(root, sc.removed, list, nil, others); err != nil {
+				return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
+			}
+		}
+		if err := checkLeftovers(root, sc.terms, files, sp); err != nil {
+			return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
+		}
+	}
 	return nil
 }
 
@@ -486,9 +499,9 @@ func buildKeeping(root string, ds []domain, list func(string) ([]string, error),
 	}
 	nss := namespaces(ds)
 	lang := choiceOf(ds)
-	var fo folding
+	var fold folding
 	if lang != "" {
-		if fo, err = seedLanguage(root, lang, ds, files, &p); err != nil {
+		if fold, err = seedLanguage(root, lang, ds, files, &p); err != nil {
 			return plan{}, err
 		}
 	}
@@ -516,7 +529,7 @@ func buildKeeping(root string, ds []domain, list func(string) ([]string, error),
 		return plan{}, errNoTargets
 	}
 	if lang != "" {
-		if err := finishLanguage(root, fo, nss, files, &p); err != nil {
+		if err := finishLanguage(root, fold, nss, files, &p); err != nil {
 			return plan{}, err
 		}
 	}

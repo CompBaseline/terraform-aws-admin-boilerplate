@@ -19,6 +19,7 @@ package markers
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"scripts/lib/xerrors"
@@ -300,7 +301,7 @@ type Layout struct {
 	InRegion []bool
 	// Marks は、印の行の行番号を昇順に並べたもの。
 	Marks []int
-	// Regions は、入れ子の外側の区間の、最初と最後の行番号（印の行を含む）を、現れた順に並べたもの。
+	// Regions は、区間（入れ子の内側も含む）の、最初と最後の行番号（印の行を含む）を、閉じた順に並べたもの。
 	Regions [][2]int
 }
 
@@ -311,32 +312,22 @@ func (m Markers) Layout(content string) (Layout, error) {
 	}
 	lines := strings.Split(content, "\n")
 	l := Layout{InRegion: make([]bool, len(lines)+1)}
-	depth, replace, start := 0, false, 0
+	var open []int
 	for i, line := range lines {
 		no := i + 1
 		kind, ok, _ := m.kind(strings.TrimSuffix(line, "\r"))
-		if ok {
-			l.Marks = append(l.Marks, no)
-			l.InRegion[no] = true
-			if outer := depth == 0 && !replace; outer && kind != kindLine {
-				start = no
-			}
-			switch kind {
-			case kindBegin:
-				depth++
-			case kindEnd:
-				depth--
-			case kindReplaceBegin:
-				replace = true
-			case kindReplaceEnd:
-				replace = false
-			}
-			if depth == 0 && !replace && kind != kindLine {
-				l.Regions = append(l.Regions, [2]int{start, no})
-			}
+		l.InRegion[no] = ok || len(open) > 0
+		if !ok {
 			continue
 		}
-		l.InRegion[no] = depth > 0 || replace
+		l.Marks = append(l.Marks, no)
+		switch kind {
+		case kindBegin, kindReplaceBegin:
+			open = append(open, no)
+		case kindEnd, kindReplaceEnd:
+			l.Regions = append(l.Regions, [2]int{open[len(open)-1], no})
+			open = open[:len(open)-1]
+		}
 	}
 	return l, nil
 }
@@ -344,28 +335,37 @@ func (m Markers) Layout(content string) (Layout, error) {
 // Crossing は、content の名前空間 nss の区間が、名前空間をまたいで交差しないことを確かめます。交差すれば、位置を添えて
 // ErrCrossing を返す。交差した区間は、取り除く順で結果が変わる。印の解釈に失敗するときは [Markers.Strip] と同じエラーを返す。
 func Crossing(content string, nss []string) error {
-	regions := make([][][2]int, len(nss))
-	for i, ns := range nss {
+	var spans []span
+	marks := map[int]string{}
+	for _, ns := range nss {
 		l, err := New(ns).Layout(content)
 		if err != nil {
 			return err
 		}
-		regions[i] = l.Regions
+		for _, r := range l.Regions {
+			spans = append(spans, span{ns: ns, first: r[0], last: r[1]})
+		}
+		// 区間の端の行に別の名前空間の印があると、その行だけが先に消えて、区間が閉じなくなる。
+		for _, no := range l.Marks {
+			if other, ok := marks[no]; ok {
+				return xerrors.Wrapf(ErrCrossing, "%d 行目に %s と %s の印があります", no, other, ns)
+			}
+			marks[no] = ns
+		}
 	}
-	for i := range regions {
-		for j := i + 1; j < len(regions); j++ {
-			for _, a := range regions[i] {
-				for _, b := range regions[j] {
-					first, ns, second, other := a, nss[i], b, nss[j]
-					if b[0] < a[0] {
-						first, ns, second, other = b, nss[j], a, nss[i]
-					}
-					if second[0] <= first[1] && second[1] > first[1] {
-						return xerrors.Wrapf(ErrCrossing, "%s の %d-%d 行目と %s の %d-%d 行目", ns, first[0], first[1], other, second[0], second[1])
-					}
-				}
+	slices.SortFunc(spans, func(a, b span) int { return a.first - b.first })
+	for i, a := range spans {
+		for _, b := range spans[i+1:] {
+			if a.ns != b.ns && b.first < a.last && b.last > a.last {
+				return xerrors.Wrapf(ErrCrossing, "%s の %d-%d 行目と %s の %d-%d 行目", a.ns, a.first, a.last, b.ns, b.first, b.last)
 			}
 		}
 	}
 	return nil
+}
+
+// span は、名前空間 ns の区間の、最初と最後の行番号。
+type span struct {
+	ns          string
+	first, last int
 }

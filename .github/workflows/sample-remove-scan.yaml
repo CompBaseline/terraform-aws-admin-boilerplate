@@ -406,7 +406,10 @@ jobs:
         env:
           BEFORE: ${{ steps.choose.outputs.before }}
         run: |
-          count() { git ls-tree -r --name-only "$1" | grep -c '\.ja\.md$' || true; }
+          count() {
+            local ref=$1
+            git ls-tree -r --name-only "$ref" | grep -c '\.ja\.md$' || true
+          }
           was=$(count "$BEFORE")
           now=$(count HEAD)
           echo "translations: $was -> $now"
@@ -429,7 +432,7 @@ jobs:
           if [ "$LANG_CHOICE" = both ]; then exit 0; fi
           pattern='\.ja\.md|doc-pair|canonicalize-doc|Japanese translation|English canonical|日本語の訳|英語の正本'
           exclude=()
-          for p in .github/release scripts/lib/mddoc scripts/release/sample-remove scripts/lib/markers .github/workflows/sample-remove-check.yaml; do
+          for p in .github/release scripts/lib/mddoc scripts/release/sample-remove .github/workflows/sample-remove-check.yaml; do
             git grep -q -E "$pattern" -- "$p" || { echo "$p has no mention; drop it from the exceptions"; exit 1; }
             exclude+=(":(exclude)$p")
           done
@@ -447,14 +450,23 @@ jobs:
         env:
           BEFORE: ${{ steps.choose.outputs.before }}
         run: |
-          front() { git show "$1" | awk 'NR == 1 && $0 != "---" { exit } { print } NR > 1 && $0 == "---" { exit }'; }
+          front() {
+            local blob=$1
+            git show "$blob" | awk 'NR == 1 && $0 != "---" { exit } { print } NR > 1 && $0 == "---" { exit }'
+          }
+          git grep -l -e '^---$' "$BEFORE" -- '*.md' > "$RUNNER_TEMP/ruled.txt"
           n=0
           while IFS= read -r f; do
+            f=${f#*:}
+            case "$f" in
+              # 対を作るスキルは、片方の言語を残すとなくなる。
+              */canonicalize-doc/SKILL.md) if [ "$LANG_CHOICE" != both ]; then continue; fi ;;
+            esac
             want=$(front "$BEFORE:$f")
-            if [ -z "$want" ] || ! git cat-file -e "HEAD:$f" 2>/dev/null; then continue; fi
+            if [ -z "$want" ]; then continue; fi
             if [ "$(front "HEAD:$f")" != "$want" ]; then echo "$f lost or changed its front matter"; exit 1; fi
             n=$((n + 1))
-          done < <(git grep -l -x -e '---' "$BEFORE" -- '*.md' | sed 's/^[^:]*://')
+          done < "$RUNNER_TEMP/ruled.txt"
           echo "front matter compared: $n"
           if [ "$n" = 0 ]; then echo "no front matter was compared"; exit 1; fi
 
@@ -628,7 +640,8 @@ jobs:
               esac
               if [ "$class" != doc-language ]; then
                 git add -A
-                git commit --quiet -m "Chore: $class"
+                # 取り除き済みの区分は、変えるものが無い。
+                git diff --cached --quiet || git commit --quiet -m "Chore: $class"
               fi
               echo "::endgroup::"
             done

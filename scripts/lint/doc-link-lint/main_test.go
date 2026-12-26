@@ -100,6 +100,12 @@ func Test_run(t *testing.T) {
 			edit: func(f map[string]string) { f["todo/x.md"] = "[x][<!-- a]\n[y][<!-- a]\n~~~\n-->\n[<!-- a]: a.md\n" },
 			want: "todo/x.md: 参照の定義が定まらないので、リンクを照らせません",
 		},
+		// doc-pair:begin
+		"訳だけにある壊れたリンク": {
+			edit: func(f map[string]string) { f["a/c.ja.md"] = "# 丙\n\n[b](../b/README.md#none)\n" },
+			want: "a/c.ja.md:3: リンク \"../b/README.md#none\" のアンカー \"#none\" が、\"b/README.md\" の見出しにも明示のアンカーにもありません",
+		},
+		// doc-pair:end
 		"日本語のアンカーの壊れたリンク": {
 			edit: func(f map[string]string) { f["a/notes.md"] = "# 題\n\n[b](../b/README.md#使い方)\n" },
 			want: "a/notes.md:3: リンク \"../b/README.md#使い方\" のアンカー \"#使い方\" が、\"b/README.md\" の見出しにも明示のアンカーにもありません",

@@ -65,6 +65,8 @@ var (
 	appliedReadmeJa = toTranslation.Replace(appliedReadme)
 )
 
+// doc-pair:end
+
 // areaOnlyJa と rootOnlyJa は、正本の見出しの組のうち片方だけを訳の見出しに置き換えます。
 func areaOnlyJa(s string) string {
 	return strings.Replace(s, "## "+readmeHeadings.area+"\n", "## "+japaneseHeadings.area+"\n", 1)
@@ -73,8 +75,6 @@ func areaOnlyJa(s string) string {
 func rootOnlyJa(s string) string {
 	return strings.Replace(s, "### "+readmeHeadings.root+"\n", "### "+japaneseHeadings.root+"\n", 1)
 }
-
-// doc-pair:end
 
 // soundTree は、soundMakefiles の木に readme を README として置いた root を返します。
 func soundTree(t *testing.T, readme string) string {
@@ -106,7 +106,7 @@ func Test_run(t *testing.T) {
 		root := soundTree(t, ja)
 		require.NoError(t, run([]string{"apply"}, root, &bytes.Buffer{}, doclang.Japanese))
 		require.NoError(t, run([]string{"check"}, root, &bytes.Buffer{}, doclang.Japanese))
-		require.Error(t, run([]string{"check"}, root, &bytes.Buffer{}, doclang.English))
+		require.ErrorIs(t, run([]string{"check"}, root, &bytes.Buffer{}, doclang.English), errRegion)
 	})
 
 	t.Run("apply は区間の中だけを宣言の表で書き、続く check は一致を報告する", func(t *testing.T) {
@@ -190,6 +190,21 @@ func Test_run(t *testing.T) {
 	}
 
 	// doc-pair:end
+	for name, half := range map[string]func(string) string{"area": areaOnlyJa, "root": rootOnlyJa} {
+		for _, mode := range []string{"apply", "check"} {
+			t.Run(mode+": 正本の "+name+" の見出しだけが別の言語なら、errRegion で何も書かない", func(t *testing.T) {
+				t.Parallel()
+				readme := half(appliedReadme)
+				root := soundTree(t, readme)
+
+				err := run([]string{mode}, root, &bytes.Buffer{}, doclang.English)
+				require.ErrorIs(t, err, errRegion)
+				assert.True(t, strings.HasPrefix(err.Error(), readmeFile+": "), err.Error())
+				assert.Equal(t, readme, readReadme(t, root))
+			})
+		}
+	}
+
 	// doc-pair:begin
 	runHeadingMismatch(t)
 	runTranslationOnly(t)

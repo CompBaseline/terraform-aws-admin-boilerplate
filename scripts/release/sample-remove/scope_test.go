@@ -80,6 +80,15 @@ func Test_deriveScope(t *testing.T) {
 			}, got.Paths)
 		})
 
+		t.Run("言語の区分が残っていれば、書き換える言語の宣言も並べる", func(t *testing.T) {
+			t.Parallel()
+			root, ds, p := scopeFixture(t)
+			got, err := deriveScope(root, append(ds, domain{name: nsLanguage, class: classLanguage}), p)
+			require.NoError(t, err)
+			assert.Contains(t, got.Paths, doclangFile)
+			assert.Subset(t, got.Namespaces, []string{nsLanguage, nsPair})
+		})
+
 		t.Run("取り除く道具が取り除き済みなら閉包を辿らない", func(t *testing.T) {
 			t.Parallel()
 			root, ds, _ := scopeFixture(t)
