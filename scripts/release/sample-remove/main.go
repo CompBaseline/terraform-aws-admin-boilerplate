@@ -135,6 +135,7 @@ var manifest = []domain{
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
 			{".github/release/**", "過去のリリースノートで、書いた時の木の形を述べる"},
+			{"scripts/lib/mddoc/**", "リンクの読み取りのテストの入力で、名前が .ja.md で終わるファイルを例に使う"},
 		},
 	},
 	{
