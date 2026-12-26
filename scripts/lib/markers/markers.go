@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"scripts/lib/xerrors"
 )
@@ -265,6 +266,9 @@ func (s *stripState) finish() error {
 
 // kind は、line にある印の語を返します。印が無ければ ok は false。
 func (m Markers) kind(line string) (kind string, ok bool, err error) {
+	if !m.mentions(line) {
+		return "", false, nil
+	}
 	matches := m.re.FindAllStringSubmatch(line, -1)
 	if len(matches) == 0 {
 		if m.loose.MatchString(line) {
@@ -281,6 +285,26 @@ func (m Markers) kind(line string) (kind string, ok bool, err error) {
 	default:
 		return "", false, xerrors.Wrapf(ErrUnknownMarker, "%s:%s", m.ns, k)
 	}
+}
+
+// mentions は、line の `:` の直前（空白を除く）に、大文字と小文字を区別せずに名前空間が在るかを返します。無い行は re にも loose にも
+// 当たらないので、行ごとに正規表現へ掛けるのを省く。
+func (m Markers) mentions(line string) bool {
+	for i := range len(line) {
+		if line[i] != ':' {
+			continue
+		}
+		head := strings.TrimRight(line[:i], " \t")
+		at := len(head)
+		for range len(m.ns) {
+			_, size := utf8.DecodeLastRuneInString(head[:at])
+			at -= size
+		}
+		if strings.EqualFold(head[at:], m.ns) {
+			return true
+		}
+	}
+	return false
 }
 
 // restore は、replace-with の後ろの1行からコメントと `= ` を外します。

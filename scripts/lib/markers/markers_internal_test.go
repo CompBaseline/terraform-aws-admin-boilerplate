@@ -306,3 +306,21 @@ func TestMarkers_rewrite(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "a\nb\n", got)
 }
+
+func TestMarkers_mentions(t *testing.T) {
+	t.Parallel()
+
+	m := New("sample")
+	lines := []string{
+		"", ":", "a: b", "sample", "sample:", "# sample:begin", "// sample:line", "x <!-- sample:end --> y", "http://sample.com:80",
+		"SAMPLE:begin", "Sample \t:line", "\u017fample:line", "例:sample:line", "例sample : x", "sampl:e", "ample:line", "a:b:sample:c", "sample x:line",
+	}
+	for _, line := range lines {
+		if m.re.MatchString(line) || m.loose.MatchString(line) {
+			assert.True(t, m.mentions(line), "正規表現に当たる行は飛ばさない: %q", line)
+		}
+	}
+	for _, line := range []string{"", ":", "a: b", "sample", "ample:line", "sample x:line"} {
+		assert.False(t, m.mentions(line), line)
+	}
+}
