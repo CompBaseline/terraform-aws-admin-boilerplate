@@ -327,6 +327,7 @@ Markdown style, ADR structure, existence of skill references, and this document'
 | Target | Description |
 | --- | --- |
 | `adr-lint` | ADR の構造と、外から ADR を指すリンクを検査 |
+| `doc-link-lint` | Markdown の文書の、リポジトリの中を指すリンクのパスとアンカーが解決するかを検査 |
 | `doc-pair-lint` | Markdown の文書が英語の正本と日本語の訳（X.ja.md）の対として揃い、構造が一致するかを検査 |
 | `doc-router-lint` | 編集先を統べる文書を引く表（.agents/doc-router/routes.conf）の行が壊れていないかを検査 |
 | `makefiles-readme-apply` | .makefiles/README.md のターゲットの表を make target の宣言から生成 |

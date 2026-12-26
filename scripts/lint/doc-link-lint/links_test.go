@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/mddoc"
 )
 
 // linkRepo は files を書いた木を作り、root と追跡されたファイルの一覧を返します。
@@ -124,17 +126,17 @@ func Test_checkLinks(t *testing.T) {
 		assert.True(t, strings.HasPrefix(r.findings[0], "a.md:6: "), r.findings[0])
 	})
 
-	t.Run("文書を読めなければ errRead", func(t *testing.T) {
+	t.Run("文書を読めなければ mddoc.ErrRead", func(t *testing.T) {
 		t.Parallel()
 		_, err := checkLinks(t.TempDir(), []string{"gone.md"}, []string{"gone.md"})
-		require.ErrorIs(t, err, errRead)
+		require.ErrorIs(t, err, mddoc.ErrRead)
 	})
 
-	t.Run("アンカーを引く指し先を読めなければ errRead", func(t *testing.T) {
+	t.Run("アンカーを引く指し先を読めなければ mddoc.ErrRead", func(t *testing.T) {
 		t.Parallel()
 		root, _ := linkRepo(t, map[string]string{"a.md": "[x](b.md#y)\n"})
 		_, err := checkLinks(root, []string{"a.md"}, []string{"a.md", "b.md"})
-		require.ErrorIs(t, err, errRead)
+		require.ErrorIs(t, err, mddoc.ErrRead)
 	})
 }
 
@@ -188,8 +190,8 @@ func Test_linkChecker_check(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c := linkChecker{root: root, tree: newTree(tracked), anchors: map[string]anchorSet{}}
-			got, err := c.check("a/a.md", ref{raw: tc.raw, kind: kindInline})
+			c := linkChecker{root: root, tree: newTree(tracked), anchors: map[string]mddoc.AnchorSet{}}
+			got, err := c.check("a/a.md", mddoc.Ref{Raw: tc.raw, Kind: mddoc.KindInline})
 			require.NoError(t, err)
 			if tc.want == "" {
 				assert.Empty(t, got)
@@ -202,29 +204,13 @@ func Test_linkChecker_check(t *testing.T) {
 
 	t.Run("パスを持つ使用だけを pathLinks に数える", func(t *testing.T) {
 		t.Parallel()
-		c := linkChecker{root: root, tree: newTree(tracked), anchors: map[string]anchorSet{}}
-		for _, r := range []ref{{raw: "b.md", kind: kindDef}, {raw: "#a", kind: kindInline}, {raw: "b.md", kind: kindUse}, {raw: "https://e.example", kind: kindInline}} {
+		c := linkChecker{root: root, tree: newTree(tracked), anchors: map[string]mddoc.AnchorSet{}}
+		for _, r := range []mddoc.Ref{{Raw: "b.md", Kind: mddoc.KindDef}, {Raw: "#a", Kind: mddoc.KindInline}, {Raw: "b.md", Kind: mddoc.KindUse}, {Raw: "https://e.example", Kind: mddoc.KindInline}} {
 			_, err := c.check("a/a.md", r)
 			require.NoError(t, err)
 		}
 		assert.Equal(t, 3, c.internal)
 		assert.Equal(t, 1, c.pathLinks)
-	})
-}
-
-func Test_unescape(t *testing.T) {
-	t.Parallel()
-
-	t.Run("%xx を戻す", func(t *testing.T) {
-		t.Parallel()
-		got, ok := unescape("a%20b")
-		require.True(t, ok)
-		assert.Equal(t, "a b", got)
-	})
-	t.Run("戻せなければ偽", func(t *testing.T) {
-		t.Parallel()
-		_, ok := unescape("%zz")
-		assert.False(t, ok)
 	})
 }
 
@@ -270,178 +256,24 @@ func Test_resolve(t *testing.T) {
 	}
 }
 
-func Test_anchorSet_find(t *testing.T) {
-	t.Parallel()
-
-	a := anchorSet{"usage": "h1", "Pin": "id:Pin"}
-	t.Run("小文字にして引く", func(t *testing.T) {
-		t.Parallel()
-		at, ok := a.find("Usage")
-		require.True(t, ok)
-		assert.Equal(t, "h1", at)
-	})
-	t.Run("明示のアンカーはそのままの字面でも引く", func(t *testing.T) {
-		t.Parallel()
-		at, ok := a.find("Pin")
-		require.True(t, ok)
-		assert.Equal(t, "id:Pin", at)
-	})
-	t.Run("無ければ偽", func(t *testing.T) {
-		t.Parallel()
-		_, ok := a.find("nope")
-		assert.False(t, ok)
-	})
-}
-
 func Test_linkChecker_anchorsOf(t *testing.T) {
 	t.Parallel()
 
 	root, tracked := linkRepo(t, map[string]string{"a.md": "---\ntitle: x\n---\n# A\n\n```\n<a id=\"ghost\"></a>\n# Fenced\n```\n"})
-	c := linkChecker{root: root, tree: newTree(tracked), anchors: map[string]anchorSet{}}
+	c := linkChecker{root: root, tree: newTree(tracked), anchors: map[string]mddoc.AnchorSet{}}
 	got, err := c.anchorsOf("a.md")
 	require.NoError(t, err)
-	assert.Equal(t, anchorSet{"a": "h0"}, got, "front matter とフェンスの中の見出し・明示のアンカーは数えない")
+	assert.Equal(t, mddoc.AnchorSet{"a": "h0"}, got, "front matter とフェンスの中の見出し・明示のアンカーは数えない")
 	require.NoError(t, os.Remove(filepath.Join(root, "a.md")))
 	again, err := c.anchorsOf("a.md")
 	require.NoError(t, err, "読んだ文書は写しから返す")
 	assert.Equal(t, got, again)
 }
 
-func Test_structureAnchors(t *testing.T) {
-	t.Parallel()
-
-	got := structureAnchors(structure{anchorTexts: []string{"A", "B"}, anchors: []string{"pin", "a"}})
-	assert.Equal(t, anchorSet{"a": "h0", "b": "h1", "pin": "id:pin"}, got, "見出しと同じ名前の明示のアンカーは、見出しを優先する")
-}
-
-func Test_headingAnchors(t *testing.T) {
-	t.Parallel()
-
-	t.Run("同じアンカーは2つ目から -1・-2 と続き、続けた名前が在れば番号を進める", func(t *testing.T) {
-		t.Parallel()
-		got := headingAnchors([]string{"A", "A-1", "A", "a"})
-		assert.Equal(t, anchorSet{"a": "h0", "a-1": "h1", "a-2": "h2", "a-3": "h3"}, got)
-	})
-
-	t.Run("番号付きの名前が後から来れば、その名前にさらに番号を付ける", func(t *testing.T) {
-		t.Parallel()
-		got := headingAnchors([]string{"Dup", "Dup", "Dup-1"})
-		assert.Equal(t, anchorSet{"dup": "h0", "dup-1": "h1", "dup-1-1": "h2"}, got)
-	})
-
-	t.Run("見出しの描画される文字からアンカーを作る", func(t *testing.T) {
-		t.Parallel()
-		got := headingAnchors([]string{"See [the guide](x.md#y)", "A &amp; B", "`code` *x*", "[`API`](guide.md)", "\\![Logo](ok.png)", "`[x](guide.md)`", "`[x](y)` [z](w)"})
-		assert.Equal(t, anchorSet{"see-the-guide": "h0", "a--b": "h1", "code-x": "h2", "api": "h3", "logo": "h4", "xguidemd": "h5", "xy-z": "h6"}, got)
-	})
-
-	t.Run("見出しが無ければ空", func(t *testing.T) {
-		t.Parallel()
-		assert.Empty(t, headingAnchors(nil))
-	})
-}
-
-func Test_plainCode(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "<T> and Init", plainCode("`<T>` and __Init__"), "code の中は字面のまま、外は描画される文字")
-}
-
-func Test_hideCodeSpans(t *testing.T) {
-	t.Parallel()
-
-	got, spans := hideCodeSpans("a `b` c ` d")
-	assert.Equal(t, "a \ue0100\ue011 c ` d", got, "閉じの無いバッククォートは退避しない")
-	assert.Equal(t, []string{"`b`"}, spans)
-}
-
-func Test_showCodeSpans(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "a `b` `c`", showCodeSpans("a \ue0100\ue011 \ue0101\ue011", []string{"`b`", "`c`"}))
-}
-
-func Test_plainHeading(t *testing.T) {
-	t.Parallel()
-
-	for name, tc := range map[string]struct{ in, want string }{
-		"inline code の中は字面のまま":      {"`<T>` and `__init__`", "<T> and __init__"},
-		"inline code の外は描画される文字にする": {"__Init__ `x`", "Init x"},
-		"閉じの無いバッククォートはただの文字":        {"a ` b", "a ` b"},
-		"逃がしたバッククォートは code を開かない":   {"\\`a\\` b", "`a` b"},
-		"2つのバッククォートで囲んだ code":       {"``a ` b``", "a ` b"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, plainHeading(tc.in))
-		})
-	}
-}
-
-func Test_plainText(t *testing.T) {
-	t.Parallel()
-
-	for name, tc := range map[string]struct{ in, want string }{
-		"リンクは文字だけ":        {"See [the guide](x.md#y) now", "See the guide now"},
-		"参照の使用は文字だけ":      {"See [docs][d]", "See docs"},
-		"画像は alt ごと落とす":   {"![logo](x.png) Title", " Title"},
-		"autolink は中身だけ":  {"<https://e.example>", "https://e.example"},
-		"HTML のタグを落とす":    {"A <code>b</code> c", "A b c"},
-		"タグでない < > は残す":   {"a < b > c", "a < b > c"},
-		"HTML コメントを落とす":   {"Title <!-- a > b -->", "Title "},
-		"強調の記号を外す":        {"_Foo_ **bar** *baz* __qux__", "Foo bar baz qux"},
-		"語の中の _ は残す":      {"snake_case_name", "snake_case_name"},
-		"文字の参照を戻す":        {"A &amp; B", "A & B"},
-		"バックスラッシュの逃がしを外す": {"a\\_b\\*", "a_b*"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, plainText(tc.in))
-		})
-	}
-}
-
-func Test_slug(t *testing.T) {
-	t.Parallel()
-
-	for name, tc := range map[string]struct{ in, want string }{
-		"小文字にし、空白を - にする":     {"Look up denials in CloudTrail", "look-up-denials-in-cloudtrail"},
-		"記号を落とし、数字は残す":        {"2.0b Create the profile for aws login", "20b-create-the-profile-for-aws-login"},
-		"- と _ は残し、ほかの記号は落とす": {"a_b-c & d?", "a_b-c--d"},
-		"日本語の文字は残し、全角の記号は落とす": {"段2: plan で突合する（再）", "段2-plan-で突合する再"},
-		"前後の空白は落とす":           {"  Usage  ", "usage"},
-		"空白の続きはそれぞれ - になる":    {"a  b", "a--b"},
-		"ドットとスラッシュは落ちる":       {"3.11 docs/setup", "311-docssetup"},
-		"結合文字は残す":             {in: "か\u3099き", want: "か\u3099き"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, slug(tc.in))
-		})
-	}
-}
-
-func Test_atxText(t *testing.T) {
-	t.Parallel()
-
-	for name, tc := range map[string]struct{ in, want string }{
-		"前後の空白を落とす":           {"  Title  ", "Title"},
-		"空白の後ろの閉じの # を落とす":    {"Title ##", "Title"},
-		"空白の無い # は文字の一部として残す": {"C#", "C#"},
-		"# だけなら空":             {"###", ""},
-		"閉じの # の後ろの空白も落とす":    {"Title #  ", "Title"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, atxText(tc.in))
-		})
-	}
-}
-
 func Test_extractedCount(t *testing.T) {
 	t.Parallel()
 
-	s := structure{refs: []ref{{kind: kindInline}, {kind: kindDef}, {kind: kindUse}, {kind: kindAuto}, {kind: kindHTML}}}
+	s := mddoc.Structure{Refs: []mddoc.Ref{{Kind: mddoc.KindInline}, {Kind: mddoc.KindDef}, {Kind: mddoc.KindUse}, {Kind: mddoc.KindAuto}, {Kind: mddoc.KindHTML}}}
 	assert.Equal(t, 3, extractedCount(s), "参照の使用と autolink は素朴な数えが数えない形なので除く")
 }
 
@@ -520,42 +352,4 @@ func Test_naiveAttrCount(t *testing.T) {
 			assert.Equal(t, tc.want, naiveAttrCount(tc.in))
 		})
 	}
-}
-
-func Test_inlineLinkOutsideCode(t *testing.T) {
-	t.Parallel()
-
-	for name, tc := range map[string]struct {
-		in   string
-		want bool
-	}{
-		"inline のリンク":     {in: "[a](b)", want: true},
-		"参照の使用":           {in: "[a][b]", want: true},
-		"code の中のリンクの形だけ": {in: "`[x](guide.md)`", want: false},
-		"逃がした ]( はリンクでない": {in: `a\](b`, want: false},
-		"リンクの形が無い":        {in: "Usage", want: false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, inlineLinkOutsideCode(tc.in))
-		})
-	}
-}
-
-func Test_escapeReplacers(t *testing.T) {
-	t.Parallel()
-
-	esc, sym, back := escapeReplacers("*_")
-	t.Run("逃がした記号を私用領域の文字へ写す", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, "ab", esc.Replace(`a\*b\_`))
-	})
-	t.Run("私用領域の文字を記号へ戻す", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, "a*b_", sym.Replace("ab"))
-	})
-	t.Run("私用領域の文字を逃がした形へ戻す", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, `a\*b\_`, back.Replace("ab"))
-	})
 }

@@ -555,6 +555,12 @@ jobs:
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
         run: make doc-router-lint RUNNER_MODE=host
 
+      # 何を見るかは scripts/README.md の doc-link-lint 行が持つ。
+      - name: Run doc link lint
+        id: doc-link-lint
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        run: make doc-link-lint RUNNER_MODE=host
+
       # 何を見るかは scripts/README.md の doc-pair-lint 行が持つ。
       - name: Run doc pair lint
         id: doc-pair-lint
@@ -665,6 +671,7 @@ jobs:
             host-entry-lint ${{ steps.host-entry-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
             agent-rules-check ${{ steps.agent-rules-check.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
             doc-router-lint ${{ steps.doc-router-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            doc-link-lint ${{ steps.doc-link-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
             doc-pair-lint ${{ steps.doc-pair-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
             ref-record-lint ${{ steps.ref-record-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
             typos ${{ steps.typos.outcome == 'skipped' && 'skipped' || steps.typos.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:hygiene')) && 'selected' || 'unselected' }}

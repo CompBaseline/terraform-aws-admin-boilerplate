@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/mddoc"
 )
 
 const (
@@ -261,25 +263,6 @@ func Test_namesFile(t *testing.T) {
 	}
 }
 
-func Test_frontMatterEnd(t *testing.T) {
-	t.Parallel()
-
-	for name, tc := range map[string]struct {
-		in   string
-		want int
-	}{
-		"--- で閉じる":    {in: "---\na: b\n---\n# x", want: 3},
-		"... で閉じる":    {in: "---\na: b\n...\n", want: 3},
-		"閉じなければ無いとする": {in: "---\na: b\n", want: 0},
-		"頭が --- でない":  {in: "# x\n---\n", want: 0},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, frontMatterEnd(strings.Split(tc.in, "\n")))
-		})
-	}
-}
-
 func Test_diffSeq(t *testing.T) {
 	t.Parallel()
 
@@ -321,14 +304,14 @@ func Test_checkPair(t *testing.T) {
 	})
 
 	for name, missing := range map[string]string{"正本": skillPair.doc, "訳": skillPair.ja} {
-		t.Run(name+"が無ければ errRead", func(t *testing.T) {
+		t.Run(name+"が無ければ mddoc.ErrRead", func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			write(t, root, skillPair.doc, pairDoc)
 			write(t, root, skillPair.ja, pairJa)
 			require.NoError(t, os.Remove(filepath.Join(root, filepath.FromSlash(missing))))
 			_, err := checkPair(root, skillPair)
-			require.ErrorIs(t, err, errRead)
+			require.ErrorIs(t, err, mddoc.ErrRead)
 			assert.Contains(t, err.Error(), missing)
 		})
 	}
@@ -366,8 +349,8 @@ func Test_nameRune(t *testing.T) {
 func Test_pluck(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"a", "b"}, pluck([]fence{{info: "a"}, {info: "b"}}, func(f fence) string { return f.info }))
-	assert.Equal(t, []string{}, pluck([]fence(nil), func(f fence) string { return f.info }))
+	assert.Equal(t, []string{"a", "b"}, pluck([]mddoc.Fence{{Info: "a"}, {Info: "b"}}, func(f mddoc.Fence) string { return f.Info }))
+	assert.Equal(t, []string{}, pluck([]mddoc.Fence(nil), func(f mddoc.Fence) string { return f.Info }))
 }
 
 func Test_shown(t *testing.T) {
@@ -382,12 +365,12 @@ func Test_shown(t *testing.T) {
 func Test_unsettledSides(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, unsettledSides(structure{}, structure{}))
+	assert.Nil(t, unsettledSides(mddoc.Structure{}, mddoc.Structure{}))
 	assert.Equal(t, []string{
 		"正本の参照の定義が定まりません（リンクの文字かラベルの中の <!-- がコメントの境界を動かします）",
 		"訳の参照の定義が定まりません（リンクの文字かラベルの中の <!-- がコメントの境界を動かします）",
-	}, unsettledSides(structure{unsettled: true}, structure{unsettled: true}))
-	got := unsettledSides(structure{}, structure{unsettled: true})
+	}, unsettledSides(mddoc.Structure{Unsettled: true}, mddoc.Structure{Unsettled: true}))
+	got := unsettledSides(mddoc.Structure{}, mddoc.Structure{Unsettled: true})
 	require.Len(t, got, 1)
 	assert.True(t, strings.HasPrefix(got[0], "訳の"))
 }
@@ -397,17 +380,17 @@ func Test_diffStructure(t *testing.T) {
 
 	t.Run("同じ構造は食い違わない", func(t *testing.T) {
 		t.Parallel()
-		s := structure{headings: []string{"#"}, links: []string{"a"}, fences: []fence{{info: "sh", body: "x"}}}
+		s := mddoc.Structure{Headings: []string{"#"}, Links: []string{"a"}, Fences: []mddoc.Fence{{Info: "sh", Body: "x"}}}
 		assert.Nil(t, diffStructure(s, s))
 	})
 
 	t.Run("見出し・フェンス・リンク・印・生成区間の順に挙げる", func(t *testing.T) {
 		t.Parallel()
-		a := structure{
-			headings: []string{"#"}, fences: []fence{{info: "sh"}}, links: []string{"a"},
-			markers: []marker{{text: "<!-- END_X -->"}}, regions: []region{{name: "X"}},
+		a := mddoc.Structure{
+			Headings: []string{"#"}, Fences: []mddoc.Fence{{Info: "sh"}}, Links: []string{"a"},
+			Markers: []mddoc.Marker{{Text: "<!-- END_X -->"}}, Regions: []mddoc.Region{{Name: "X"}},
 		}
-		got := diffStructure(a, structure{})
+		got := diffStructure(a, mddoc.Structure{})
 		require.Len(t, got, 5)
 		for i, what := range []string{"見出しの階層の並び", "コードフェンスの info string の並び", "リンクの指し先の並び", "印の HTML コメントの並び", "生成区間の名前の並び"} {
 			assert.True(t, strings.HasPrefix(got[i], what+"が食い違います"), got[i])
@@ -420,19 +403,19 @@ func Test_diffFences(t *testing.T) {
 
 	t.Run("info string の並びが食い違えば中身は比べない", func(t *testing.T) {
 		t.Parallel()
-		got := diffFences([]fence{{info: "sh", body: "a"}}, []fence{{info: "go", body: "b"}})
+		got := diffFences([]mddoc.Fence{{Info: "sh", Body: "a"}}, []mddoc.Fence{{Info: "go", Body: "b"}})
 		assert.True(t, strings.HasPrefix(got, "コードフェンスの info string の並びが食い違います"), got)
 	})
 
 	t.Run("中身は最初の食い違いだけを挙げる", func(t *testing.T) {
 		t.Parallel()
-		got := diffFences([]fence{{body: "a"}, {body: "b"}, {body: "c"}}, []fence{{body: "a"}, {body: "x"}, {body: "y"}})
+		got := diffFences([]mddoc.Fence{{Body: "a"}, {Body: "b"}, {Body: "c"}}, []mddoc.Fence{{Body: "a"}, {Body: "x"}, {Body: "y"}})
 		assert.Equal(t, "2 番目のコードフェンスの中身が食い違います（1 行目: 正本 \"b\" / 訳 \"x\"）", got)
 	})
 
 	t.Run("同じなら空", func(t *testing.T) {
 		t.Parallel()
-		assert.Empty(t, diffFences([]fence{{info: "sh", body: "a"}}, []fence{{info: "sh", body: "a"}}))
+		assert.Empty(t, diffFences([]mddoc.Fence{{Info: "sh", Body: "a"}}, []mddoc.Fence{{Info: "sh", Body: "a"}}))
 	})
 }
 
@@ -441,15 +424,15 @@ func Test_diffRegions(t *testing.T) {
 
 	t.Run("名前の並びが食い違えば中身は比べない", func(t *testing.T) {
 		t.Parallel()
-		got := diffRegions([]region{{name: "A", body: "x"}}, []region{{name: "B", body: "y"}})
+		got := diffRegions([]mddoc.Region{{Name: "A", Body: "x"}}, []mddoc.Region{{Name: "B", Body: "y"}})
 		require.Len(t, got, 1)
 		assert.True(t, strings.HasPrefix(got[0], "生成区間の名前の並びが食い違います"), got[0])
 	})
 
 	t.Run("中身は食い違う区間ごとに挙げる", func(t *testing.T) {
 		t.Parallel()
-		got := diffRegions([]region{{name: "A", body: "a"}, {name: "B", body: "b"}, {name: "C", body: "c"}},
-			[]region{{name: "A", body: "x"}, {name: "B", body: "b"}, {name: "C", body: "y"}})
+		got := diffRegions([]mddoc.Region{{Name: "A", Body: "a"}, {Name: "B", Body: "b"}, {Name: "C", Body: "c"}},
+			[]mddoc.Region{{Name: "A", Body: "x"}, {Name: "B", Body: "b"}, {Name: "C", Body: "y"}})
 		assert.Equal(t, []string{
 			"生成区間 A の中身が食い違います（1 行目: 正本 \"a\" / 訳 \"x\"）",
 			"生成区間 C の中身が食い違います（1 行目: 正本 \"c\" / 訳 \"y\"）",
@@ -458,33 +441,33 @@ func Test_diffRegions(t *testing.T) {
 
 	t.Run("同じなら nil", func(t *testing.T) {
 		t.Parallel()
-		assert.Nil(t, diffRegions([]region{{name: "A", body: "a"}}, []region{{name: "A", body: "a"}}))
+		assert.Nil(t, diffRegions([]mddoc.Region{{Name: "A", Body: "a"}}, []mddoc.Region{{Name: "A", Body: "a"}}))
 	})
 }
 
 func Test_diffFragments(t *testing.T) {
 	t.Parallel()
 
-	doc := extract("# T\n\n## Use\n\n[a](x.md#use) [b](#use)\n", 0)
+	doc := mddoc.Extract("# T\n\n## Use\n\n[a](x.md#use) [b](#use)\n", 0)
 	t.Run("ほかのファイルのアンカーが同じで、同じ文書のアンカーが同じ見出しを指せば空", func(t *testing.T) {
 		t.Parallel()
-		assert.Empty(t, diffFragments(doc, extract("# 題\n\n## 使い方\n\n[a](x.md#use) [b](#使い方)\n", 0)))
+		assert.Empty(t, diffFragments(doc, mddoc.Extract("# 題\n\n## 使い方\n\n[a](x.md#use) [b](#使い方)\n", 0)))
 	})
 	t.Run("ほかのファイルのアンカーの字面が違えば挙げる", func(t *testing.T) {
 		t.Parallel()
 		assert.Equal(t, "リンクのアンカーの並びが食い違います（正本 2 件・訳 2 件、1 番目: 正本 \"#use\" / 訳 \"#使い方\"）",
-			diffFragments(doc, extract("# 題\n\n## 使い方\n\n[a](x.md#使い方) [b](#使い方)\n", 0)))
+			diffFragments(doc, mddoc.Extract("# 題\n\n## 使い方\n\n[a](x.md#使い方) [b](#使い方)\n", 0)))
 	})
 	t.Run("指し先の並びが食い違えば、アンカーは挙げない", func(t *testing.T) {
 		t.Parallel()
-		assert.Empty(t, diffFragments(doc, extract("# 題\n\n[a](y.md#zzz)\n", 0)))
+		assert.Empty(t, diffFragments(doc, mddoc.Extract("# 題\n\n[a](y.md#zzz)\n", 0)))
 	})
 }
 
 func Test_fragmentKey(t *testing.T) {
 	t.Parallel()
 
-	anchors := anchorSet{"use": "h1", "pin": "id:pin", "": "h2"}
+	anchors := mddoc.AnchorSet{"use": "h1", "pin": "id:pin", "": "h2"}
 	for name, tc := range map[string]struct{ raw, want string }{
 		"# が無ければ空":              {raw: "x.md", want: ""},
 		"ほかのファイルは字面":            {raw: "x.md#Use", want: "#Use"},
@@ -497,7 +480,7 @@ func Test_fragmentKey(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, fragmentKey(ref{raw: tc.raw}, anchors))
+			assert.Equal(t, tc.want, fragmentKey(mddoc.Ref{Raw: tc.raw}, anchors))
 		})
 	}
 }
