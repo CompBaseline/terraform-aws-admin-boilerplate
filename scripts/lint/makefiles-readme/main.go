@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"scripts/lib/atomicwrite"
+	"scripts/lib/doclang"
 	"scripts/lib/makedecl"
 	"scripts/lib/mdscan"
 	"scripts/lib/xerrors"
@@ -91,12 +92,12 @@ type region struct {
 func main() {
 	log.SetFlags(0)
 
-	if err := run(os.Args[1:], ".", os.Stdout); err != nil {
+	if err := run(os.Args[1:], ".", os.Stdout, doclang.Current); err != nil {
 		log.Fatalf("%v", err)
 	}
 }
 
-func run(args []string, root string, out io.Writer) error {
+func run(args []string, root string, out io.Writer, lang doclang.Lang) error {
 	if len(args) != 1 || (args[0] != "apply" && args[0] != "check" && args[0] != "help") {
 		return errUsage
 	}
@@ -120,7 +121,7 @@ func run(args []string, root string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	files, err := readmeFiles(root)
+	files, err := readmeFiles(root, lang)
 	if err != nil {
 		return err
 	}
@@ -159,10 +160,10 @@ func run(args []string, root string, out io.Writer) error {
 }
 
 // readmeFiles は、生成区間を持つ README を返します。正本の隣に訳（ADR-0701 決定7）が在れば、同じ区間を訳にも
-// 書く。訳の生成区間は正本と同じバイトでなければならない（doc-pair-lint が照らす）。見出しは、正本は英語の、
-// 訳は日本語の組で読む。
-func readmeFiles(root string) ([]readmeDoc, error) {
-	files := []readmeDoc{{path: readmeFile, h: readmeHeadings}}
+// 書く。訳の生成区間は正本と同じバイトでなければならない（doc-pair-lint が照らす）。見出しは、正本は
+// lang の、訳は日本語の組で読む。
+func readmeFiles(root string, lang doclang.Lang) ([]readmeDoc, error) {
+	files := []readmeDoc{{path: readmeFile, h: doclang.Pick(lang, readmeHeadings, translationHeadings)}}
 	_, err := os.Stat(filepath.Join(root, readmeTranslation))
 	switch {
 	case err == nil:

@@ -6,6 +6,7 @@
 // 宣言（.agents/doc-pair/doc-pair.toml。書式は decl.go）が持つ。免除でも猶予でもない文書は訳を持ち、訳は正本を
 // 持つ。対は、訳の頭の注記と front matter の無さ、見出しの階層の並び、コードフェンス、リンクの指し先の並びと
 // ほかのファイルを指すリンクのアンカー、印の HTML コメントと生成区間の中身が一致することを照らす。
+// 機械が読む表（tables.go）は、項目の集合が一致することも照らす。
 // リンクの指し先が実在するかは doc-link-lint が見る。宣言・文書を読めない・文書が0件・宣言の表の見出しの数と読んだ
 // 表の数の食い違い（ADR-0702 決定15）は終了コード 2、対と宣言の問題は 1。
 package main
@@ -46,7 +47,7 @@ type parser func(content []byte) (decl, error)
 
 func main() {
 	log.SetFlags(0)
-	err := run(os.Args[1:], os.Stdout, mddoc.TrackedFiles, parseDecl, time.Now)
+	err := run(os.Args[1:], os.Stdout, mddoc.TrackedFiles, parseDecl, time.Now, machineTables)
 	if err != nil {
 		log.Printf("❌ doc-pair-lint: %v", err)
 	}
@@ -64,7 +65,7 @@ func exitCode(err error) int {
 	}
 }
 
-func run(args []string, out io.Writer, ls lister, parse parser, now func() time.Time) error {
+func run(args []string, out io.Writer, ls lister, parse parser, now func() time.Time, tables []machineTable) error {
 	fset := flag.NewFlagSet("doc-pair-lint", flag.ContinueOnError)
 	fset.SetOutput(io.Discard)
 	root := fset.String("root", ".", "リポジトリ直下")
@@ -108,6 +109,11 @@ func run(args []string, out io.Writer, ls lister, parse parser, now func() time.
 		}
 		r.findings = append(r.findings, fs...)
 	}
+	fs, err := checkTables(*root, r.pairs, tables)
+	if err != nil {
+		return err
+	}
+	r.findings = append(r.findings, fs...)
 	if len(r.findings) > 0 {
 		return xerrors.Wrapf(errFindings, "%d 件\n  %s", len(r.findings), strings.Join(r.findings, "\n  "))
 	}

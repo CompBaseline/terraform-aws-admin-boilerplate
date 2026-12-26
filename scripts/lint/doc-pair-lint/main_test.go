@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/doclang"
 	"scripts/lib/mddoc"
 	"scripts/lib/testenv"
 	"scripts/lib/xerrors"
@@ -88,7 +89,7 @@ func Test_run(t *testing.T) {
 		gitInit(t, root, keys(files)...)
 		write(t, root, "untracked/y.md", "# 未追跡は問わない\n")
 		var out bytes.Buffer
-		err := run([]string{"-root", root}, &out, mddoc.TrackedFiles, parseDecl, today)
+		err := run([]string{"-root", root}, &out, mddoc.TrackedFiles, parseDecl, today, nil)
 		require.NoError(t, err)
 		assert.Equal(t, 0, exitCode(err))
 		assert.Equal(t, "✅ doc-pair-lint: 文書 5 件のうち、対 3 組を照らし、免除 1 件・未訳の猶予 1 件に問題はありません\n", out.String())
@@ -100,7 +101,7 @@ func Test_run(t *testing.T) {
 		root := repo(t, goodDecl, files)
 		gitInit(t, root, keys(files)...)
 		require.NoError(t, os.Remove(filepath.Join(root, "todo", "x.md")))
-		err := run([]string{"-root", root}, io.Discard, mddoc.TrackedFiles, parseDecl, today)
+		err := run([]string{"-root", root}, io.Discard, mddoc.TrackedFiles, parseDecl, today, nil)
 		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
 	})
@@ -111,7 +112,7 @@ func Test_run(t *testing.T) {
 		root := repo(t, goodDecl, files)
 		require.NoError(t, os.Remove(filepath.Join(root, "todo", "x.md")))
 		require.NoError(t, os.Symlink("../CLAUDE.md", filepath.Join(root, "todo", "x.md")))
-		err := run([]string{"-root", root}, io.Discard, fixed(append(keys(files), declFile)...), parseDecl, today)
+		err := run([]string{"-root", root}, io.Discard, fixed(append(keys(files), declFile)...), parseDecl, today, nil)
 		require.ErrorIs(t, err, mddoc.ErrRead)
 	})
 
@@ -189,7 +190,7 @@ func Test_run(t *testing.T) {
 				clock = tc.clock
 			}
 			root := repo(t, d, files)
-			err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, clock)
+			err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, clock, nil)
 			require.ErrorIs(t, err, errFindings)
 			assert.Equal(t, 1, exitCode(err))
 			assert.Contains(t, err.Error(), tc.want)
@@ -201,16 +202,26 @@ func Test_run(t *testing.T) {
 		files := goodFiles()
 		files["d/README.md"] = "# d\n"
 		files["c/README.ja.md"] = "> README.md\n"
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
+		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today, nil)
 		require.ErrorIs(t, err, errFindings)
 		assert.Contains(t, err.Error(), "2 件")
 		assert.Contains(t, err.Error(), "d/README.md: 訳")
 		assert.Contains(t, err.Error(), "c/README.ja.md: 正本")
 	})
 
+	t.Run("機械が読む表の食い違いは、ほかの問題と一緒に errFindings", func(t *testing.T) {
+		t.Parallel()
+		files := goodFiles()
+		read := func(lang doclang.Lang, _ []byte) ([]string, error) { return []string{string(lang)}, nil }
+		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today,
+			[]machineTable{{doc: "a/SKILL.md", read: read}})
+		require.ErrorIs(t, err, errFindings)
+		assert.Contains(t, err.Error(), "a/SKILL.ja.md: 機械が読む表の項目が正本と食い違います（正本にだけ在る: en。訳にだけ在る: ja）")
+	})
+
 	t.Run("文書が0件なら errNoDocs（終了コード 2）", func(t *testing.T) {
 		t.Parallel()
-		err := run([]string{"-root", repo(t, goodDecl, nil)}, &bytes.Buffer{}, fixed("other.txt", "x.ja.md"), parseDecl, today)
+		err := run([]string{"-root", repo(t, goodDecl, nil)}, &bytes.Buffer{}, fixed("other.txt", "x.ja.md"), parseDecl, today, nil)
 		require.ErrorIs(t, err, errNoDocs)
 		assert.Equal(t, 2, exitCode(err))
 	})
@@ -224,7 +235,7 @@ func Test_run(t *testing.T) {
 			return d, err
 		}
 		files := goodFiles()
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), dropPending, today)
+		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), dropPending, today, nil)
 		require.ErrorIs(t, err, errCount)
 		assert.Equal(t, 2, exitCode(err))
 		assert.Contains(t, err.Error(), "見出し exempt 1・pending 1、読んだ表 exempt 1・pending 0")
@@ -233,14 +244,14 @@ func Test_run(t *testing.T) {
 	t.Run("宣言に読めない行があれば errDecl（終了コード 2）", func(t *testing.T) {
 		t.Parallel()
 		files := goodFiles()
-		err := run([]string{"-root", repo(t, goodDecl+"broken\n", files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
+		err := run([]string{"-root", repo(t, goodDecl+"broken\n", files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today, nil)
 		require.ErrorIs(t, err, errDecl)
 		assert.Equal(t, 2, exitCode(err))
 	})
 
 	t.Run("宣言が無ければ mddoc.ErrRead（終了コード 2）", func(t *testing.T) {
 		t.Parallel()
-		err := run([]string{"-root", t.TempDir()}, &bytes.Buffer{}, fixed("a.md"), parseDecl, today)
+		err := run([]string{"-root", t.TempDir()}, &bytes.Buffer{}, fixed("a.md"), parseDecl, today, nil)
 		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
 	})
@@ -253,7 +264,7 @@ func Test_run(t *testing.T) {
 		p := filepath.Join(root, filepath.FromSlash(declFile))
 		require.NoError(t, os.Remove(p))
 		require.NoError(t, os.Symlink(outside, p))
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed("a.md"), parseDecl, today)
+		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed("a.md"), parseDecl, today, nil)
 		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Contains(t, err.Error(), "通常のファイルではありません")
 	})
@@ -263,7 +274,7 @@ func Test_run(t *testing.T) {
 		files := goodFiles()
 		root := repo(t, goodDecl, files)
 		require.NoError(t, os.Remove(filepath.Join(root, "a", "SKILL.ja.md")))
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
+		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today, nil)
 		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
 		assert.Contains(t, err.Error(), "a/SKILL.ja.md")
@@ -273,7 +284,7 @@ func Test_run(t *testing.T) {
 		t.Parallel()
 		files := goodFiles()
 		root := repo(t, goodDecl, files)
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(append(keys(files), "c/README.ja.md")...), parseDecl, today)
+		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(append(keys(files), "c/README.ja.md")...), parseDecl, today, nil)
 		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
 		assert.Contains(t, err.Error(), "c/README.ja.md")
@@ -287,7 +298,7 @@ func Test_run(t *testing.T) {
 		testenv.RequireNonRoot(t, "読めないファイルを root は読めてしまう")
 		require.NoError(t, os.Chmod(ja, 0o000))
 		t.Cleanup(func() { _ = os.Chmod(ja, 0o600) })
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
+		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today, nil)
 		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
 		assert.Contains(t, err.Error(), "a/SKILL.ja.md")
@@ -300,7 +311,7 @@ func Test_run(t *testing.T) {
 		files["b/SKILL.ja.md"] = strings.Replace(pairJa, "## 使い方", "### 使い方", 1)
 		files["b/c.md"] = files["a/c.md"]
 		files["b/c.ja.md"] = files["a/c.ja.md"]
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
+		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today, nil)
 		require.ErrorIs(t, err, errFindings)
 		assert.True(t, strings.HasPrefix(err.Error(), "1 件\n"), err.Error())
 		assert.Contains(t, err.Error(), "b/SKILL.ja.md: 見出しの階層の並びが食い違います")
@@ -309,15 +320,15 @@ func Test_run(t *testing.T) {
 	t.Run("追跡の列挙が失敗すればそのエラー", func(t *testing.T) {
 		t.Parallel()
 		boom := xerrors.New("git の失敗")
-		err := run([]string{"-root", repo(t, goodDecl, nil)}, &bytes.Buffer{}, func(string) ([]string, error) { return nil, boom }, parseDecl, today)
+		err := run([]string{"-root", repo(t, goodDecl, nil)}, &bytes.Buffer{}, func(string) ([]string, error) { return nil, boom }, parseDecl, today, nil)
 		require.ErrorIs(t, err, boom)
 		assert.Equal(t, 2, exitCode(err))
 	})
 
 	t.Run("知らない引数は errUsage", func(t *testing.T) {
 		t.Parallel()
-		require.ErrorIs(t, run([]string{"-x"}, &bytes.Buffer{}, fixed(), parseDecl, today), errUsage)
-		require.ErrorIs(t, run([]string{"extra"}, &bytes.Buffer{}, fixed(), parseDecl, today), errUsage)
+		require.ErrorIs(t, run([]string{"-x"}, &bytes.Buffer{}, fixed(), parseDecl, today, nil), errUsage)
+		require.ErrorIs(t, run([]string{"extra"}, &bytes.Buffer{}, fixed(), parseDecl, today, nil), errUsage)
 	})
 }
 

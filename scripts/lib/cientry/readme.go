@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/doclang"
 	"scripts/lib/xerrors"
 )
 
@@ -20,21 +21,22 @@ var (
 )
 
 var (
-	// readmeHeadRe は role の表の見出しの行。先頭の2つの列で見分ける。
-	readmeHeadRe = regexp.MustCompile(`^\|\s*Role\s*\|\s*Role name\s*\|`)
-	readmeSepRe  = regexp.MustCompile(`^\|(?:\s*:?-+:?\s*\|)+$`)
+	// readmeHeadRe と readmeHeadReJa は、英語と日本語の文書での role の表の見出しの行。先頭の2つの列で見分ける。
+	readmeHeadRe   = regexp.MustCompile(`^\|\s*Role\s*\|\s*Role name\s*\|`)
+	readmeHeadReJa = regexp.MustCompile(`^\|\s*役割\s*\|\s*role 名\s*\|`)
+	readmeSepRe    = regexp.MustCompile(`^\|(?:\s*:?-+:?\s*\|)+$`)
 )
 
-// parseReadmeRoles は Markdown のソース src の、先頭の2つの列が `Role` と `Role name` の表から、Role の列の role を
+// ParseReadmeRoles は、言語 lang で書いた Markdown のソース src の、先頭の2つの列が role と role の名前の表から、Role の列の role を
 // 書かれた順で返します。
 //
 // コードフェンスの中の行は見ません。見出しの行はちょうど1つで、その次の行は見出しと同じ列の数の区切りの行に限ります。表の行は区切りの行に続く `|` で始まる行で、
 // `|` で終わり、列の数が見出しと同じものに限ります。Role の列は role の形で、重複してはいけません。これ以外の形と
 // 0行は [ErrReadmeParse] です。読めた行数は、区切りの行から最初の空行までの行の数と突き合わせます（ADR-0702
 // 決定15）。
-func parseReadmeRoles(src []byte) ([]string, error) {
+func ParseReadmeRoles(lang doclang.Lang, src []byte) ([]string, error) {
 	lines := strings.Split(string(src), "\n")
-	heads := readmeHeads(lines)
+	heads := readmeHeads(lines, doclang.Pick(lang, readmeHeadRe, readmeHeadReJa))
 	if len(heads) != 1 {
 		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("role の表の見出しの行が %d 行です（1行を期待）", len(heads)))
 	}
@@ -62,8 +64,8 @@ func parseReadmeRoles(src []byte) ([]string, error) {
 	return roles, nil
 }
 
-// readmeHeads は、コードフェンスの外の、role の表の見出しの行の位置（0始まり）を返します。
-func readmeHeads(lines []string) []int {
+// readmeHeads は、コードフェンスの外の、role の表の見出しの行（head に当たる行）の位置（0始まり）を返します。
+func readmeHeads(lines []string, head *regexp.Regexp) []int {
 	var heads []int
 	fenced := false
 	for i, l := range lines {
@@ -71,7 +73,7 @@ func readmeHeads(lines []string) []int {
 			fenced = !fenced
 			continue
 		}
-		if !fenced && readmeHeadRe.MatchString(l) {
+		if !fenced && head.MatchString(l) {
 			heads = append(heads, i)
 		}
 	}

@@ -91,7 +91,9 @@ scripts/lib/publicdiag/                   @Tomy-ch
 .github/actions/go-modules/           @Tomy-ch
 scripts/lib/gomodules/                @Tomy-ch
 # drift の判定が resource_drift から外す組（ADR-0601 決定20 の一覧）の読み方。読み違えると、外すべきでない変化が drift から消える。
+# doclang は、その表をどの言語の見出しで探すかを決める。
 scripts/lib/ownedattrs/               @Tomy-ch
+scripts/lib/doclang/                  @Tomy-ch
 
 # 手順書の人の手順の入口。管理アカウントか bootstrap の一時 IAM user の資格情報で、どの aws・gh の書き込みをどの確かめの
 # 後に起動するかを決める（ADR-0702 決定26・27）。

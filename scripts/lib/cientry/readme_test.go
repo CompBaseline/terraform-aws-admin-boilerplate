@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/doclang"
 )
 
 const readmeHead = "| Role | Role name | GitHub environment | When used |\n| --- | --- | --- | --- |\n"
@@ -18,15 +20,27 @@ func readmeSrc(rows ...string) string {
 	return "# x\n\n| Role | Description |\n| --- | --- |\n| plan | y |\n\n" + readmeHead + strings.Join(rows, "") + "\n本文\n"
 }
 
-func Test_parseReadmeRoles(t *testing.T) {
+func TestParseReadmeRoles(t *testing.T) {
 	t.Parallel()
 
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 
+		t.Run("日本語の文書は、日本語の見出しの表だけを読む", func(t *testing.T) {
+			t.Parallel()
+			ja := strings.Replace(readmeSrc(readmeRow("unlock")), "| Role | Role name | GitHub environment | When used |", "| 役割 | role 名 | GitHub の environment | 使う場面 |", 1)
+			got, err := ParseReadmeRoles(doclang.Japanese, []byte(ja))
+			require.NoError(t, err)
+			assert.Equal(t, []string{"unlock"}, got)
+			_, err = ParseReadmeRoles(doclang.English, []byte(ja))
+			require.ErrorIs(t, err, ErrReadmeParse)
+			_, err = ParseReadmeRoles(doclang.Japanese, []byte(readmeSrc(readmeRow("unlock"))))
+			require.ErrorIs(t, err, ErrReadmeParse)
+		})
+
 		t.Run("見出しの先頭の2つの列で表を選び、役割の列を書かれた順で読む", func(t *testing.T) {
 			t.Parallel()
-			got, err := parseReadmeRoles([]byte(readmeSrc(readmeRow("unlock"), readmeRow("apply-identity"))))
+			got, err := ParseReadmeRoles(doclang.English, []byte(readmeSrc(readmeRow("unlock"), readmeRow("apply-identity"))))
 			require.NoError(t, err)
 			assert.Equal(t, []string{"unlock", "apply-identity"}, got)
 		})
@@ -34,7 +48,7 @@ func Test_parseReadmeRoles(t *testing.T) {
 		t.Run("ファイルの末尾で終わる表と、行末の空白を読む", func(t *testing.T) {
 			t.Parallel()
 			src := readmeHead + "| apply | a | b | c |  \n| plan | a | b | c |"
-			got, err := parseReadmeRoles([]byte(src))
+			got, err := ParseReadmeRoles(doclang.English, []byte(src))
 			require.NoError(t, err)
 			assert.Equal(t, []string{"apply", "plan"}, got)
 		})
@@ -69,7 +83,7 @@ func Test_parseReadmeRoles(t *testing.T) {
 		for _, c := range cases {
 			t.Run(c.name+"なら弾く", func(t *testing.T) {
 				t.Parallel()
-				_, err := parseReadmeRoles([]byte(c.src))
+				_, err := ParseReadmeRoles(doclang.English, []byte(c.src))
 				require.ErrorIs(t, err, ErrReadmeParse)
 				assert.Contains(t, err.Error(), c.reason)
 			})
@@ -77,7 +91,7 @@ func Test_parseReadmeRoles(t *testing.T) {
 
 		t.Run("空のソースは表が無いとして弾く", func(t *testing.T) {
 			t.Parallel()
-			_, err := parseReadmeRoles(nil)
+			_, err := ParseReadmeRoles(doclang.English, nil)
 			require.ErrorIs(t, err, ErrReadmeParse)
 			assert.Contains(t, err.Error(), "見出しの行が 0 行です")
 		})
@@ -106,7 +120,7 @@ func Test_registry_checkReadmeRoles(t *testing.T) {
 
 			t.Run(ReadmeRolesFile+" の role の表が登録簿の role と一致する", func(t *testing.T) {
 				t.Parallel()
-				got, err := readRoles(repoRoot, ReadmeRolesFile, parseReadmeRoles)
+				got, err := readRoles(repoRoot, ReadmeRolesFile, func(src []byte) ([]string, error) { return ParseReadmeRoles(doclang.Current, src) })
 				require.NoError(t, err)
 				assert.NoError(t, std.checkReadmeRoles(got))
 			})
@@ -159,7 +173,7 @@ func Test_readmeHeads(t *testing.T) {
 	t.Parallel()
 
 	lines := strings.Split("| Role | Role name |\n```\n| Role | Role name |\n```\n| Role | Role name |", "\n")
-	assert.Equal(t, []int{0, 4}, readmeHeads(lines), "コードフェンスの中の見出しは数えない")
+	assert.Equal(t, []int{0, 4}, readmeHeads(lines, readmeHeadRe), "コードフェンスの中の見出しは数えない")
 }
 
 func Test_tableCells(t *testing.T) {

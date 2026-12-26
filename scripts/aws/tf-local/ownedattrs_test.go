@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/doclang"
 	"scripts/lib/ownedattrs"
 )
 
@@ -24,7 +25,8 @@ func ownedDeps(src string, readErr error) deps {
 	}, root: "."}
 }
 
-const ownedHeader = "    | resource type | Attribute | Operation the triggering side performs |\n    | --- | --- | --- |\n"
+// 正本の言語の見出しで組む。読む側も doclang.Current で読む。
+var ownedHeader = "    " + ownedattrs.HeaderRow(doclang.Current) + "\n    | --- | --- | --- |\n"
 
 func ownedDoc(rows ...string) string {
 	return "## Decision\n\n20. 次の一覧に限る。\n\n" + ownedHeader + strings.Join(rows, "") + "\n    後の段落。\n"

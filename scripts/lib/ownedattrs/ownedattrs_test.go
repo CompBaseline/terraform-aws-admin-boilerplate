@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"scripts/lib/doclang"
 	"scripts/lib/mdscan"
 
 	"github.com/stretchr/testify/assert"
@@ -29,9 +30,21 @@ func TestParse(t *testing.T) {
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 
+		t.Run("日本語の文書は、日本語の見出しの表だけを読む", func(t *testing.T) {
+			t.Parallel()
+			ja := strings.Replace(doc(rowECS), HeaderRow(doclang.English), "| resource type | 属性 | 発火側が行う操作 |", 1)
+			got, err := Parse(doclang.Japanese, []byte(ja))
+			require.NoError(t, err)
+			assert.Equal(t, []Pair{{Type: "aws_ecs_service", Attr: "task_definition"}}, got)
+			_, err = Parse(doclang.English, []byte(ja))
+			require.ErrorIs(t, err, ErrNoTable)
+			_, err = Parse(doclang.Japanese, []byte(doc(rowECS)))
+			require.ErrorIs(t, err, ErrNoTable)
+		})
+
 		t.Run("表の行を書かれた順に resource type と属性の組で返す", func(t *testing.T) {
 			t.Parallel()
-			got, err := Parse([]byte(doc(rowECS, rowOrg)))
+			got, err := Parse(doclang.English, []byte(doc(rowECS, rowOrg)))
 			require.NoError(t, err)
 			assert.Equal(t, []Pair{
 				{Type: "aws_ecs_service", Attr: "task_definition"},
@@ -42,7 +55,7 @@ func TestParse(t *testing.T) {
 		t.Run("字下げの無い表も読む", func(t *testing.T) {
 			t.Parallel()
 			in := strings.ReplaceAll(doc(rowECS), "    |", "|")
-			got, err := Parse([]byte(in))
+			got, err := Parse(doclang.English, []byte(in))
 			require.NoError(t, err)
 			assert.Equal(t, []Pair{{Type: "aws_ecs_service", Attr: "task_definition"}}, got)
 		})
@@ -50,7 +63,7 @@ func TestParse(t *testing.T) {
 		t.Run("コードフェンスの中の同じ見出しの表は数えない", func(t *testing.T) {
 			t.Parallel()
 			fenced := "```markdown\n" + header + rowOrg + "```\n\n"
-			got, err := Parse([]byte(fenced + doc(rowECS)))
+			got, err := Parse(doclang.English, []byte(fenced+doc(rowECS)))
 			require.NoError(t, err)
 			assert.Equal(t, []Pair{{Type: "aws_ecs_service", Attr: "task_definition"}}, got)
 		})
@@ -83,12 +96,19 @@ func TestParse(t *testing.T) {
 		} {
 			t.Run(name+"なら失敗する", func(t *testing.T) {
 				t.Parallel()
-				got, err := Parse([]byte(c.in))
+				got, err := Parse(doclang.English, []byte(c.in))
 				require.ErrorIs(t, err, c.err)
 				assert.Nil(t, got)
 			})
 		}
 	})
+}
+
+func TestHeaderRow(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "| resource type | Attribute | Operation the triggering side performs |", HeaderRow(doclang.English))
+	assert.Equal(t, "| resource type | 属性 | 発火側が行う操作 |", HeaderRow(doclang.Japanese))
 }
 
 func TestRead(t *testing.T) {
@@ -101,7 +121,7 @@ func TestRead(t *testing.T) {
 			t.Parallel()
 			repo := t.TempDir()
 			require.NoError(t, os.MkdirAll(filepath.Join(repo, filepath.Dir(File)), 0o700))
-			require.NoError(t, os.WriteFile(filepath.Join(repo, File), []byte(doc(rowOrg)), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(repo, File), []byte(strings.Replace(doc(rowOrg), HeaderRow(doclang.English), HeaderRow(doclang.Current), 1)), 0o600))
 			got, err := Read(repo)
 			require.NoError(t, err)
 			assert.Equal(t, []Pair{{Type: "aws_organizations_organization", Attr: "aws_service_access_principals"}}, got)
@@ -271,20 +291,20 @@ func Test_headerAt(t *testing.T) {
 
 	t.Run("見出しの行の位置を返す", func(t *testing.T) {
 		t.Parallel()
-		at, err := headerAt(lines("x", head, "| --- | --- | --- |"))
+		at, err := headerAt(lines("x", head, "| --- | --- | --- |"), HeaderRow(doclang.English))
 		require.NoError(t, err)
 		assert.Equal(t, 1, at)
 	})
 
 	t.Run("見出しが無ければ ErrNoTable", func(t *testing.T) {
 		t.Parallel()
-		_, err := headerAt(lines("x"))
+		_, err := headerAt(lines("x"), HeaderRow(doclang.English))
 		require.ErrorIs(t, err, ErrNoTable)
 	})
 
 	t.Run("見出しが2つなら ErrNoTable で両方の行を名指す", func(t *testing.T) {
 		t.Parallel()
-		_, err := headerAt(lines(head, "x", head))
+		_, err := headerAt(lines(head, "x", head), HeaderRow(doclang.English))
 		require.ErrorIs(t, err, ErrNoTable)
 		assert.Contains(t, err.Error(), "1 行目と 3 行目")
 	})

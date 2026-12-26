@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,10 +16,19 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/doclang"
 	"scripts/lib/lintreport"
 	"scripts/lib/mdscan"
 	"scripts/lib/testenv"
 	"scripts/lib/xerrors"
+)
+
+// 英語の文書の字面。
+const (
+	heading       = "## Official implementation reference"
+	adoptedLabel  = "Adopted findings:"
+	rejectedLabel = "Findings not adopted and reasons:"
+	followupLabel = "Follow-up review"
 )
 
 const validSection = `## Official implementation reference (ADR-0206 決定7・8)
@@ -74,7 +84,7 @@ func lineOf(t *testing.T, body, sub string) string {
 }
 
 func lines(body string) []scanLine {
-	return scanReadme([]byte(body)).lines
+	return english.scanReadme([]byte(body)).lines
 }
 
 func Test_gitEnv(t *testing.T) {
@@ -119,7 +129,7 @@ func Test_run(t *testing.T) {
 		t.Parallel()
 		root, tracked := buildTree(t, validTree())
 		var out bytes.Buffer
-		require.NoError(t, run([]string{"-root", root}, &out, fixedLister(tracked, nil)))
+		require.NoError(t, run([]string{"-root", root}, &out, fixedLister(tracked, nil), doclang.English))
 		assert.Contains(t, out.String(), "usecases 2 件 / modules 1 件の README")
 	})
 
@@ -136,7 +146,7 @@ func Test_run(t *testing.T) {
 			files["usecases/a/README.md"] = readmeWith(validSection + "\n" + line + "\n")
 			root, tracked := buildTree(t, files)
 			var out bytes.Buffer
-			require.ErrorIs(t, run([]string{"-root", root}, &out, fixedLister(tracked, nil)), errViolations, name)
+			require.ErrorIs(t, run([]string{"-root", root}, &out, fixedLister(tracked, nil), doclang.English), errViolations, name)
 		}
 	})
 
@@ -147,7 +157,7 @@ func Test_run(t *testing.T) {
 		files["modules/m/README.md"] = readmeWith(strings.Replace(validSection, "Reference date: 2026-11-19", "Reference date: 2026-13-19", 1))
 		root, tracked := buildTree(t, files)
 		var out bytes.Buffer
-		err := run([]string{"-root", root}, &out, fixedLister(tracked, nil))
+		err := run([]string{"-root", root}, &out, fixedLister(tracked, nil), doclang.English)
 		require.ErrorIs(t, err, errViolations)
 		got := out.String()
 		assert.True(t, strings.HasPrefix(got, "❌ ref-record-lint: 2 件の違反\n"), got)
@@ -165,7 +175,7 @@ func Test_run(t *testing.T) {
 		files["usecases/b/main.tf"] = ""
 		root, tracked := buildTree(t, files)
 		var out bytes.Buffer
-		require.ErrorIs(t, run([]string{"-root", root}, &out, fixedLister(tracked, nil)), errViolations)
+		require.ErrorIs(t, run([]string{"-root", root}, &out, fixedLister(tracked, nil), doclang.English), errViolations)
 		assert.Contains(t, out.String(), "README.md がありません")
 	})
 
@@ -174,7 +184,7 @@ func Test_run(t *testing.T) {
 		files := validTree()
 		delete(files, "modules/m/README.md")
 		root, tracked := buildTree(t, files)
-		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(tracked, nil)), errNoRoot)
+		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(tracked, nil), doclang.English), errNoRoot)
 	})
 
 	t.Run("片方の root の対象が0件なら errNoTargets", func(t *testing.T) {
@@ -183,14 +193,14 @@ func Test_run(t *testing.T) {
 		delete(files, "modules/m/README.md")
 		root, tracked := buildTree(t, files)
 		require.NoError(t, os.Mkdir(filepath.Join(root, "modules"), 0o750))
-		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(tracked, nil)), errNoTargets)
+		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(tracked, nil), doclang.English), errNoTargets)
 	})
 
 	t.Run("追跡ファイルの集合と食い違えば errCountMismatch", func(t *testing.T) {
 		t.Parallel()
 		root, tracked := buildTree(t, validTree())
 		require.NoError(t, os.Mkdir(filepath.Join(root, "usecases", "untracked"), 0o750))
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(tracked, nil))
+		err := run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(tracked, nil), doclang.English)
 		require.ErrorIs(t, err, errCountMismatch)
 		assert.Contains(t, err.Error(), "untracked")
 	})
@@ -198,7 +208,7 @@ func Test_run(t *testing.T) {
 	t.Run("追跡にだけ在る対象があれば errCountMismatch で名指す", func(t *testing.T) {
 		t.Parallel()
 		root, tracked := buildTree(t, validTree())
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(append(tracked, "usecases/ghost/README.md"), nil))
+		err := run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(append(tracked, "usecases/ghost/README.md"), nil), doclang.English)
 		require.ErrorIs(t, err, errCountMismatch)
 		assert.Contains(t, err.Error(), `追跡にだけ在る ["ghost"]`)
 	})
@@ -206,13 +216,13 @@ func Test_run(t *testing.T) {
 	t.Run("追跡ファイルの一覧を得られなければ errUnreadable", func(t *testing.T) {
 		t.Parallel()
 		root, _ := buildTree(t, validTree())
-		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(nil, errors.New("boom"))), errUnreadable)
+		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(nil, errors.New("boom")), doclang.English), errUnreadable)
 	})
 
 	t.Run("追跡ファイルが0件なら、対象が在っても errCountMismatch", func(t *testing.T) {
 		t.Parallel()
 		root, _ := buildTree(t, validTree())
-		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(nil, nil)), errCountMismatch)
+		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(nil, nil), doclang.English), errCountMismatch)
 	})
 
 	t.Run("README が読めない形なら errUnreadable", func(t *testing.T) {
@@ -222,7 +232,7 @@ func Test_run(t *testing.T) {
 		files["usecases/b/real.md"] = readmeWith(validSection)
 		root, tracked := buildTree(t, files)
 		require.NoError(t, os.Symlink("real.md", filepath.Join(root, "usecases", "b", "README.md")))
-		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(tracked, nil)), errUnreadable)
+		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(tracked, nil), doclang.English), errUnreadable)
 	})
 
 	for name, args := range map[string][]string{
@@ -231,7 +241,7 @@ func Test_run(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			require.ErrorIs(t, run(args, &bytes.Buffer{}, fixedLister(nil, nil)), errUsage)
+			require.ErrorIs(t, run(args, &bytes.Buffer{}, fixedLister(nil, nil), doclang.English), errUsage)
 		})
 	}
 }
@@ -412,20 +422,20 @@ func Test_difference(t *testing.T) {
 	}
 }
 
-func Test_checkTarget(t *testing.T) {
+func Test_words_checkTarget(t *testing.T) {
 	t.Parallel()
 
 	t.Run("通る README は違反なし", func(t *testing.T) {
 		t.Parallel()
 		root, _ := buildTree(t, map[string]string{"usecases/a/README.md": readmeWith(validSection)})
-		got, err := checkTarget(root, "usecases/a/README.md")
+		got, err := english.checkTarget(root, "usecases/a/README.md")
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
 
 	t.Run("README が無ければ1行目の違反", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkTarget(t.TempDir(), "usecases/a/README.md")
+		got, err := english.checkTarget(t.TempDir(), "usecases/a/README.md")
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Equal(t, lintreport.Finding{File: "usecases/a/README.md", Line: 1, Message: "README.md がありません"}, got[0])
@@ -434,7 +444,7 @@ func Test_checkTarget(t *testing.T) {
 	t.Run("README がディレクトリなら errUnreadable", func(t *testing.T) {
 		t.Parallel()
 		root, _ := buildTree(t, map[string]string{"usecases/a/README.md/x": ""})
-		_, err := checkTarget(root, "usecases/a/README.md")
+		_, err := english.checkTarget(root, "usecases/a/README.md")
 		require.ErrorIs(t, err, errUnreadable)
 	})
 
@@ -445,7 +455,7 @@ func Test_checkTarget(t *testing.T) {
 		dir := filepath.Join(root, "usecases", "a")
 		require.NoError(t, os.Chmod(dir, 0o000))
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o750) })
-		_, err := checkTarget(root, "usecases/a/README.md")
+		_, err := english.checkTarget(root, "usecases/a/README.md")
 		require.ErrorIs(t, err, errUnreadable)
 	})
 
@@ -454,31 +464,31 @@ func Test_checkTarget(t *testing.T) {
 		testenv.RequireNonRoot(t, "root はファイルの権限を無視する")
 		root, _ := buildTree(t, map[string]string{"usecases/a/README.md": readmeWith(validSection)})
 		require.NoError(t, os.Chmod(filepath.Join(root, "usecases", "a", "README.md"), 0o000))
-		_, err := checkTarget(root, "usecases/a/README.md")
+		_, err := english.checkTarget(root, "usecases/a/README.md")
 		require.ErrorIs(t, err, errUnreadable)
 	})
 
 	t.Run("見出しの数が食い違えば errCountMismatch を伝える", func(t *testing.T) {
 		t.Parallel()
 		root, _ := buildTree(t, map[string]string{"usecases/a/README.md": "```\n" + heading + "\n```\n"})
-		_, err := checkTarget(root, "usecases/a/README.md")
+		_, err := english.checkTarget(root, "usecases/a/README.md")
 		require.ErrorIs(t, err, errCountMismatch)
 	})
 }
 
-func Test_checkReadme(t *testing.T) {
+func Test_words_checkReadme(t *testing.T) {
 	t.Parallel()
 
 	t.Run("通る README は違反なし", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte(readmeWith(validSection)))
+		got, err := english.checkReadme("R.md", []byte(readmeWith(validSection)))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
 
 	t.Run("見出しが無ければ1行目の違反", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte("# x\n\n本文\n"))
+		got, err := english.checkReadme("R.md", []byte("# x\n\n本文\n"))
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Equal(t, 1, got[0].Line)
@@ -488,7 +498,7 @@ func Test_checkReadme(t *testing.T) {
 	t.Run("旧い日本語の札だけの節は、見出しが無い違反", func(t *testing.T) {
 		t.Parallel()
 		old := "# x\n\n## 公式実装の参照\n\n参照日: 2026-11-19、AWS Provider v6.70.0 の文書\n\n採用した知見:\n\n- 知見 A\n\n採用しなかった知見と理由:\n\n- 知見 B: 理由\n"
-		got, err := checkReadme("R.md", []byte(old))
+		got, err := english.checkReadme("R.md", []byte(old))
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Equal(t, 1, got[0].Line)
@@ -497,7 +507,7 @@ func Test_checkReadme(t *testing.T) {
 
 	t.Run("見出しが2つなら2つ目の行の違反", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte(validSection+"\n"+validSection))
+		got, err := english.checkReadme("R.md", []byte(validSection+"\n"+validSection))
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Equal(t, strings.Count(validSection, "\n")+2, got[0].Line)
@@ -506,48 +516,48 @@ func Test_checkReadme(t *testing.T) {
 
 	t.Run("フェンスの中にだけ見出しがあれば errCountMismatch", func(t *testing.T) {
 		t.Parallel()
-		_, err := checkReadme("R.md", []byte("# x\n\n```md\n"+validSection+"```\n"))
+		_, err := english.checkReadme("R.md", []byte("# x\n\n```md\n"+validSection+"```\n"))
 		require.ErrorIs(t, err, errCountMismatch)
 	})
 
 	t.Run("フェンスの外の見出しに加えてフェンスの中にもあれば errCountMismatch", func(t *testing.T) {
 		t.Parallel()
-		_, err := checkReadme("R.md", []byte(readmeWith(validSection)+"\n````\n"+heading+"\n````\n"))
+		_, err := english.checkReadme("R.md", []byte(readmeWith(validSection)+"\n````\n"+heading+"\n````\n"))
 		require.ErrorIs(t, err, errCountMismatch)
 	})
 
 	t.Run("コメントの中にだけ節があれば、その行と理由を名指して errCountMismatch", func(t *testing.T) {
 		t.Parallel()
 		body := readmeWith("<!--\n" + validSection + "-->\n")
-		_, err := checkReadme("R.md", []byte(body))
+		_, err := english.checkReadme("R.md", []byte(body))
 		require.ErrorIs(t, err, errCountMismatch)
 		assert.Contains(t, err.Error(), "読まなかった行: "+lineOf(t, body, heading)+" 行目（HTML コメント）")
 	})
 
 	t.Run("フェンスの中の見出しは、その行と理由を名指す", func(t *testing.T) {
 		t.Parallel()
-		_, err := checkReadme("R.md", []byte("# x\n```\n"+heading+"\n```\n"))
+		_, err := english.checkReadme("R.md", []byte("# x\n```\n"+heading+"\n```\n"))
 		require.ErrorIs(t, err, errCountMismatch)
 		assert.Contains(t, err.Error(), "読まなかった行: 3 行目（フェンス）")
 	})
 
 	t.Run("フェンスの中の閉じない開きは、後ろの見出しを隠さない", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte("# x\n\n```html\n<!-- 例\n```\n\n"+readmeWith(validSection)))
+		got, err := english.checkReadme("R.md", []byte("# x\n\n```html\n<!-- 例\n```\n\n"+readmeWith(validSection)))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
 
 	t.Run("コメントの中のフェンスの区切りは、後ろの見出しを隠さない", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte("# x\n\n<!--\n```\n-->\n\n"+readmeWith(validSection)))
+		got, err := english.checkReadme("R.md", []byte("# x\n\n<!--\n```\n-->\n\n"+readmeWith(validSection)))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
 
 	t.Run("行頭がコメントの行は見出しとして数えない", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte(readmeWith(strings.Replace(validSection, heading, "<!-- -->"+heading, 1))))
+		got, err := english.checkReadme("R.md", []byte(readmeWith(strings.Replace(validSection, heading, "<!-- -->"+heading, 1))))
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Contains(t, got[0].Message, "見出しがありません")
@@ -556,7 +566,7 @@ func Test_checkReadme(t *testing.T) {
 	t.Run("コメントだけの項目は、本文が空の項目", func(t *testing.T) {
 		t.Parallel()
 		body := readmeWith(strings.Replace(validSection, "- 知見 A\n", "- 知見 A\n- <!-- c -->\n", 1))
-		got, err := checkReadme("R.md", []byte(body))
+		got, err := english.checkReadme("R.md", []byte(body))
 		require.NoError(t, err)
 		line, err := strconv.Atoi(lineOf(t, body, "- <!-- c -->"))
 		require.NoError(t, err)
@@ -565,7 +575,7 @@ func Test_checkReadme(t *testing.T) {
 
 	t.Run("字下げした見出しも、参照記録の見出しとして読む", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte(readmeWith(strings.Replace(validSection, heading, "  "+heading, 1))))
+		got, err := english.checkReadme("R.md", []byte(readmeWith(strings.Replace(validSection, heading, "  "+heading, 1))))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
@@ -573,7 +583,7 @@ func Test_checkReadme(t *testing.T) {
 	t.Run("HTML ブロックの開きと閉じのタグの行は、それぞれの行の違反", func(t *testing.T) {
 		t.Parallel()
 		body := readmeWith(validSection) + "\n<pre>\nx\n</pre>\n"
-		got, err := checkReadme("R.md", []byte(body))
+		got, err := english.checkReadme("R.md", []byte(body))
 		require.NoError(t, err)
 		line, err := strconv.Atoi(lineOf(t, body, "<pre>"))
 		require.NoError(t, err)
@@ -583,7 +593,7 @@ func Test_checkReadme(t *testing.T) {
 	t.Run("div と details の閉じのタグで始まる行は、それぞれの行の違反", func(t *testing.T) {
 		t.Parallel()
 		body := readmeWith(validSection) + "\n<div>\nx\n\n</details>\n"
-		got, err := checkReadme("R.md", []byte(body))
+		got, err := english.checkReadme("R.md", []byte(body))
 		require.NoError(t, err)
 		div, err := strconv.Atoi(lineOf(t, body, "<div>"))
 		require.NoError(t, err)
@@ -597,7 +607,7 @@ func Test_checkReadme(t *testing.T) {
 
 	t.Run("段落の途中のタグは違反でない", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte(readmeWith(validSection)+"\na <b>x</b>\n"))
+		got, err := english.checkReadme("R.md", []byte(readmeWith(validSection)+"\na <b>x</b>\n"))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
@@ -605,7 +615,7 @@ func Test_checkReadme(t *testing.T) {
 	t.Run("setext 見出しは、下線の行の違反", func(t *testing.T) {
 		t.Parallel()
 		body := readmeWith(validSection) + "\n本文\n---\n"
-		got, err := checkReadme("R.md", []byte(body))
+		got, err := english.checkReadme("R.md", []byte(body))
 		require.NoError(t, err)
 		assert.Equal(t, []lintreport.Finding{{File: "R.md", Line: strings.Count(body, "\n"), Message: msgSetext}}, got)
 	})
@@ -613,7 +623,7 @@ func Test_checkReadme(t *testing.T) {
 	t.Run("見出しより前の閉じないコメントは、見出しの行をコメントの理由で名指す errCountMismatch", func(t *testing.T) {
 		t.Parallel()
 		body := "<!-- 閉じない\n\n" + readmeWith(validSection)
-		_, err := checkReadme("R.md", []byte(body))
+		_, err := english.checkReadme("R.md", []byte(body))
 		require.ErrorIs(t, err, errCountMismatch)
 		assert.Contains(t, err.Error(), "読まなかった行: "+lineOf(t, body, heading)+" 行目（HTML コメント）")
 	})
@@ -621,7 +631,7 @@ func Test_checkReadme(t *testing.T) {
 	t.Run("閉じないフェンスが節の見出しを飲み込めば、その行をフェンスの理由で名指す errCountMismatch", func(t *testing.T) {
 		t.Parallel()
 		body := "# x\n\n```\n\n" + validSection
-		_, err := checkReadme("R.md", []byte(body))
+		_, err := english.checkReadme("R.md", []byte(body))
 		require.ErrorIs(t, err, errCountMismatch)
 		assert.Contains(t, err.Error(), "読まなかった行: "+lineOf(t, body, heading)+" 行目（フェンス）")
 	})
@@ -630,7 +640,7 @@ func Test_checkReadme(t *testing.T) {
 		t.Parallel()
 		date := "Reference date: 2026-11-19 (一部は 2026-11-20), AWS Provider v6.70.0 の文書"
 		body := readmeWith(strings.Replace(validSection, date, "<!-- "+date+" -->", 1))
-		got, err := checkReadme("R.md", []byte(body))
+		got, err := english.checkReadme("R.md", []byte(body))
 		require.NoError(t, err)
 		msgs := make([]string, 0, len(got))
 		for _, f := range got {
@@ -644,14 +654,14 @@ func Test_checkReadme(t *testing.T) {
 
 	t.Run("空のコメントは閉じないコメントではない", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte("<!--> a <!--->\n"+readmeWith(validSection)))
+		got, err := english.checkReadme("R.md", []byte("<!--> a <!--->\n"+readmeWith(validSection)))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
 
 	t.Run("1行のコメントの中の見出しは数えない", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte("<!-- "+heading+" -->\n"+readmeWith(validSection)))
+		got, err := english.checkReadme("R.md", []byte("<!-- "+heading+" -->\n"+readmeWith(validSection)))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
@@ -659,7 +669,7 @@ func Test_checkReadme(t *testing.T) {
 	t.Run("コメントの中のラベルと項目は数えない", func(t *testing.T) {
 		t.Parallel()
 		section := strings.Replace(validSection, "Adopted findings:\n\n- 知見 A\n", "<!--\nAdopted findings:\n\n- 知見 A\n-->\n", 1)
-		got, err := checkReadme("R.md", []byte(readmeWith(section)))
+		got, err := english.checkReadme("R.md", []byte(readmeWith(section)))
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Contains(t, got[0].Message, `"Adopted findings:" の行がありません`)
@@ -668,7 +678,7 @@ func Test_checkReadme(t *testing.T) {
 	t.Run("閉じないコメントは、開いた行の違反", func(t *testing.T) {
 		t.Parallel()
 		body := readmeWith(validSection) + "\n<!-- 閉じない\n"
-		got, err := checkReadme("R.md", []byte(body))
+		got, err := english.checkReadme("R.md", []byte(body))
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Equal(t, strings.Count(body, "\n"), got[0].Line)
@@ -677,7 +687,7 @@ func Test_checkReadme(t *testing.T) {
 
 	t.Run("見出しの語が長ければ見出しとして数えない", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte(readmeWith(strings.Replace(validSection, heading, heading+"s", 1))))
+		got, err := english.checkReadme("R.md", []byte(readmeWith(strings.Replace(validSection, heading, heading+"s", 1))))
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Contains(t, got[0].Message, "見出しがありません")
@@ -685,14 +695,14 @@ func Test_checkReadme(t *testing.T) {
 
 	t.Run("見出しの後ろの空白とコメントは許す", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte(readmeWith(strings.Replace(validSection, heading+" (ADR-0206 決定7・8)", heading+" <!-- note -->", 1))))
+		got, err := english.checkReadme("R.md", []byte(readmeWith(strings.Replace(validSection, heading+" (ADR-0206 決定7・8)", heading+" <!-- note -->", 1))))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
 
 	t.Run("CRLF の README も、中身が揃えば違反なし", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte(strings.ReplaceAll(readmeWith(validSection), "\n", "\r\n")))
+		got, err := english.checkReadme("R.md", []byte(strings.ReplaceAll(readmeWith(validSection), "\n", "\r\n")))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
@@ -701,7 +711,7 @@ func Test_checkReadme(t *testing.T) {
 		t.Parallel()
 		body := "## Official implementation reference\n\nReference date: 2026-11-19, AWS Provider v6.70.0\n\n## 別\n\n" +
 			"Adopted findings:\n\n- A\n\nFindings not adopted and reasons:\n\n- B: 理由\n"
-		got, err := checkReadme("R.md", []byte(body))
+		got, err := english.checkReadme("R.md", []byte(body))
 		require.NoError(t, err)
 		require.Len(t, got, 2)
 		for _, f := range got {
@@ -888,7 +898,73 @@ func Test_rawLines(t *testing.T) {
 	}
 }
 
-func Test_isHeading(t *testing.T) {
+func Test_words_heading(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, heading, english.heading())
+	assert.Equal(t, "## 公式実装の参照", japanese.heading())
+}
+
+func Test_japanese(t *testing.T) {
+	t.Parallel()
+
+	const section = `## 公式実装の参照（ADR-0206 決定7・8）
+
+参照日: 2026-11-19（一部は 2026-11-20）、AWS Provider v6.70.0 の文書
+
+採用した知見:
+
+- 知見 A
+
+採用しなかった知見と理由:
+
+- 知見 B: 理由
+`
+	followup := strings.Replace(validFollowup, "Follow-up review", "追従レビュー", 1)
+
+	t.Run("日本語の字面の節と追従レビューの行を読み、違反は無い", func(t *testing.T) {
+		t.Parallel()
+		got, err := japanese.checkReadme("R.md", []byte(readmeWith(section+"\n"+followup+"\n")))
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("run は、渡した言語の字面で読む", func(t *testing.T) {
+		t.Parallel()
+		root, tracked := buildTree(t, map[string]string{"usecases/a/README.md": readmeWith(section), "modules/b/README.md": readmeWith(section)})
+		require.NoError(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(tracked, nil), doclang.Japanese))
+		require.ErrorIs(t, run([]string{"-root", root}, &bytes.Buffer{}, fixedLister(tracked, nil), doclang.English), errViolations)
+	})
+
+	for name, c := range map[string]struct{ from, to, want string }{
+		"見出し":           {"## 公式実装の参照", "## Official implementation reference", `"## 公式実装の参照" の見出しがありません`},
+		"参照日":           {"参照日: ", "Reference date: ", `節に "参照日: YYYY-MM-DD" の行がありません`},
+		"参照日の後ろの半角の括弧":  {"2026-11-19（", "2026-11-19(", "を日付（YYYY-MM-DD）として読めません"},
+		"採用した知見の札":      {"採用した知見:", "Adopted findings:", `節に "採用した知見:" の行がありません`},
+		"採用しなかった知見の札":   {"採用しなかった知見と理由:", "Findings not adopted and reasons:", `節に "採用しなかった知見と理由:" の行がありません`},
+		"字下げした追従レビューの行": {followup, "  " + followup, "`追従レビュー:` は読みません"},
+	} {
+		t.Run(name+"が日本語の形でなければ違反", func(t *testing.T) {
+			t.Parallel()
+			body := readmeWith(section + "\n" + followup + "\n")
+			require.Contains(t, body, c.from)
+			got, err := japanese.checkReadme("R.md", []byte(strings.Replace(body, c.from, c.to, 1)))
+			require.NoError(t, err)
+			require.NotEmpty(t, got)
+			assert.Condition(t, func() bool {
+				return slices.ContainsFunc(got, func(f lintreport.Finding) bool { return strings.Contains(f.Message, c.want) })
+			}, "%v", got)
+		})
+	}
+
+	t.Run("英語の札の追従レビューの行は、読み落とさずに止まる", func(t *testing.T) {
+		t.Parallel()
+		_, err := japanese.checkReadme("R.md", []byte(readmeWith(section+"\n"+validFollowup+"\n")))
+		require.ErrorIs(t, err, errCountMismatch)
+	})
+}
+
+func Test_words_isHeading(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
@@ -910,7 +986,7 @@ func Test_isHeading(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, c.want, isHeading(c.text))
+			assert.Equal(t, c.want, english.isHeading(c.text))
 		})
 	}
 }
@@ -934,7 +1010,7 @@ func Test_hasTail(t *testing.T) {
 	}
 }
 
-func Test_scanReadme(t *testing.T) {
+func Test_words_scanReadme(t *testing.T) {
 	t.Parallel()
 
 	type line = scanLine
@@ -1045,24 +1121,24 @@ func Test_scanReadme(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, c.want, scanReadme([]byte(c.content)))
+			assert.Equal(t, c.want, english.scanReadme([]byte(c.content)))
 		})
 	}
 }
 
-func Test_checkSection(t *testing.T) {
+func Test_words_checkSection(t *testing.T) {
 	t.Parallel()
 
 	t.Run("すべて揃えば違反なし", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkSection("R.md", 1, lines(validSection)[1:], strings.Split(validSection, "\n"), len(strings.Split(validSection, "\n")))
+		got, err := english.checkSection("R.md", 1, lines(validSection)[1:], strings.Split(validSection, "\n"), len(strings.Split(validSection, "\n")))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
 
 	t.Run("項目が無い違反は見出しの行に付く", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkSection("R.md", 7, lines("本文だけ\n"), []string{"本文だけ", ""}, 2)
+		got, err := english.checkSection("R.md", 7, lines("本文だけ\n"), []string{"本文だけ", ""}, 2)
 		require.NoError(t, err)
 		require.Len(t, got, 4)
 		msgs := make([]string, 0, len(got))
@@ -1080,7 +1156,7 @@ func Test_checkSection(t *testing.T) {
 	t.Run("項目の行に付く違反は、その行を保つ", func(t *testing.T) {
 		t.Parallel()
 		text := "x\nReference date: 2026-02-30\nAWS Provider 6.70.0\nAdopted findings:\n- A\nFindings not adopted and reasons:\n- B\n"
-		got, err := checkSection("R.md", 1, lines(text), strings.Split(text, "\n"), len(strings.Split(text, "\n")))
+		got, err := english.checkSection("R.md", 1, lines(text), strings.Split(text, "\n"), len(strings.Split(text, "\n")))
 		require.NoError(t, err)
 		require.Len(t, got, 2)
 		assert.Equal(t, 2, got[0].Line)
@@ -1092,7 +1168,7 @@ func Test_checkSection(t *testing.T) {
 		sec := strings.Replace(validSection, "の文書\n", "の文書\nReference date: 2026-12-10\n", 1)
 		require.NotEqual(t, validSection, sec)
 		text := sec + "\n" + strings.Replace(validFollowup, "2026-12-01 (", "2026-11-18 (", 1) + "\n"
-		got, err := checkSection("R.md", 1, lines(text)[1:], strings.Split(text, "\n"), len(strings.Split(text, "\n")))
+		got, err := english.checkSection("R.md", 1, lines(text)[1:], strings.Split(text, "\n"), len(strings.Split(text, "\n")))
 		require.NoError(t, err)
 		assert.Equal(t, []lintreport.Finding{{File: "R.md", Line: 4, Message: `"Reference date:" の行が 2 件あります`}}, got)
 	})
@@ -1100,7 +1176,7 @@ func Test_checkSection(t *testing.T) {
 	t.Run("追従レビューの行は版と一覧の検査から外れる", func(t *testing.T) {
 		t.Parallel()
 		text := validSection + "\n" + validFollowup + "\n"
-		got, err := checkSection("R.md", 1, lines(text)[1:], strings.Split(text, "\n"), len(strings.Split(text, "\n")))
+		got, err := english.checkSection("R.md", 1, lines(text)[1:], strings.Split(text, "\n"), len(strings.Split(text, "\n")))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
@@ -1112,7 +1188,7 @@ const validFollowup = "Follow-up review: 2026-12-01 (trigger: 年1回; scope: �
 // followupFindings は、validSection の後ろに tail を置いた README の違反の文を返す。
 func followupFindings(t *testing.T, section, tail string) []string {
 	t.Helper()
-	got, err := checkReadme("R.md", []byte(readmeWith(section+tail)))
+	got, err := english.checkReadme("R.md", []byte(readmeWith(section+tail)))
 	require.NoError(t, err)
 	msgs := make([]string, 0, len(got))
 	for _, f := range got {
@@ -1121,7 +1197,7 @@ func followupFindings(t *testing.T, section, tail string) []string {
 	return msgs
 }
 
-func Test_checkFollowups(t *testing.T) {
+func Test_words_checkFollowups(t *testing.T) {
 	t.Parallel()
 
 	accepted := map[string]string{
@@ -1151,7 +1227,7 @@ func Test_checkFollowups(t *testing.T) {
 		t.Parallel()
 		orig := []string{"本文", "Follow-up review: 崩れ", "", "  Follow-up review: x"}
 		body := []scanLine{{Number: 1, Text: orig[0]}, {Number: 2, Text: orig[1]}, {Number: 3, Text: orig[2]}, {Number: 4, Text: orig[3]}}
-		res, err := checkFollowups(body, orig, 4, nil)
+		res, err := english.checkFollowups(body, orig, 4, nil)
 		require.NoError(t, err)
 		assert.Equal(t, []lintreport.Finding{
 			{Line: 4, Message: "字下げした行・一覧の項目・前にコメントを置いた行の `Follow-up review:` は読みません。行頭から書きます"},
@@ -1162,7 +1238,7 @@ func Test_checkFollowups(t *testing.T) {
 
 	t.Run("受理: 次の H2 の同じ形の行は対象外", func(t *testing.T) {
 		t.Parallel()
-		got, err := checkReadme("R.md", []byte(readmeWith(validSection)+"\nFollow-up review: 崩れた行\n"))
+		got, err := english.checkReadme("R.md", []byte(readmeWith(validSection)+"\nFollow-up review: 崩れた行\n"))
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
@@ -1241,7 +1317,7 @@ func Test_checkFollowups(t *testing.T) {
 	} {
 		t.Run("違反: 崩れた形 "+name, func(t *testing.T) {
 			t.Parallel()
-			got, err := checkReadme("R.md", []byte(readmeWith(validSection+"\n"+line+"\n")))
+			got, err := english.checkReadme("R.md", []byte(readmeWith(validSection+"\n"+line+"\n")))
 			require.NoError(t, err)
 			require.Len(t, got, 1)
 			assert.Equal(t, 22, got[0].Line)
@@ -1262,7 +1338,7 @@ func Test_checkFollowups(t *testing.T) {
 	t.Run("違反: 次の見出しに接するフェンスも、節の末尾の検査に入る", func(t *testing.T) {
 		t.Parallel()
 		content := "# x\n\n" + validSection + "\n" + validFollowup + "\n\n```text\nx\n```\n## 次\n"
-		got, err := checkReadme("R.md", []byte(content))
+		got, err := english.checkReadme("R.md", []byte(content))
 		require.NoError(t, err)
 		require.Len(t, got, 3)
 		for _, f := range got {
@@ -1282,7 +1358,7 @@ func Test_checkFollowups(t *testing.T) {
 
 	t.Run("番兵: 形の経路が拾えない候補（10桁の番号の項目）で止める", func(t *testing.T) {
 		t.Parallel()
-		_, err := checkReadme("R.md", []byte(readmeWith(validSection+"\n1234567890. "+validFollowup+"\n")))
+		_, err := english.checkReadme("R.md", []byte(readmeWith(validSection+"\n1234567890. "+validFollowup+"\n")))
 		require.ErrorIs(t, err, errCountMismatch)
 		assert.Contains(t, err.Error(), "候補にだけ在る行")
 	})
@@ -1301,7 +1377,7 @@ func Test_checkFollowups(t *testing.T) {
 			content := readmeWith(validSection + "\n" + line + "\n")
 			before, _, found := strings.Cut(content, line)
 			require.True(t, found)
-			_, err := checkReadme("R.md", []byte(content))
+			_, err := english.checkReadme("R.md", []byte(content))
 			require.ErrorIs(t, err, errCountMismatch)
 			assert.Contains(t, err.Error(), fmt.Sprintf("候補にだけ在る行: [%d]", strings.Count(before, "\n")+1))
 		})
@@ -1313,7 +1389,7 @@ func Test_checkFollowups(t *testing.T) {
 		files["usecases/a/README.md"] = readmeWith(validSection + "\n1234567890. " + validFollowup + "\n")
 		root, tracked := buildTree(t, files)
 		var out bytes.Buffer
-		err := run([]string{"-root", root}, &out, fixedLister(tracked, nil))
+		err := run([]string{"-root", root}, &out, fixedLister(tracked, nil), doclang.English)
 		require.ErrorIs(t, err, errCountMismatch)
 		assert.Contains(t, err.Error(), "候補にだけ在る行: [22]")
 	})
@@ -1321,7 +1397,7 @@ func Test_checkFollowups(t *testing.T) {
 	t.Run("違反: 節がファイルの末尾で終わるとき、末尾のフェンスも置き場の検査に入る", func(t *testing.T) {
 		t.Parallel()
 		content := "# x\n\n" + validSection + "\n" + validFollowup + "\n\n```text\nx\n```"
-		got, err := checkReadme("R.md", []byte(content))
+		got, err := english.checkReadme("R.md", []byte(content))
 		require.NoError(t, err)
 		require.Len(t, got, 3)
 		open, _ := strconv.Atoi(lineOf(t, content, "```text"))
@@ -1333,29 +1409,29 @@ func Test_checkFollowups(t *testing.T) {
 
 	t.Run("番兵: 正しい行と並んでも、拾い損ねた候補で止める", func(t *testing.T) {
 		t.Parallel()
-		_, err := checkReadme("R.md", []byte(readmeWith(validSection+"\n1234567890. "+validFollowup+"\n\n"+validFollowup+"\n")))
+		_, err := english.checkReadme("R.md", []byte(readmeWith(validSection+"\n1234567890. "+validFollowup+"\n\n"+validFollowup+"\n")))
 		require.ErrorIs(t, err, errCountMismatch)
 	})
 }
 
-func Test_checkFollowupLine(t *testing.T) {
+func Test_words_checkFollowupLine(t *testing.T) {
 	t.Parallel()
 
 	ref := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
 
 	t.Run("通る行は違反なし", func(t *testing.T) {
 		t.Parallel()
-		assert.Empty(t, checkFollowupLine(validFollowup, &ref))
+		assert.Empty(t, english.checkFollowupLine(validFollowup, &ref))
 	})
 
 	t.Run("参照日が渡らなければ日付の前後を比べない", func(t *testing.T) {
 		t.Parallel()
-		assert.Empty(t, checkFollowupLine(strings.Replace(validFollowup, "2026-12-01 (", "2000-01-01 (", 1), nil))
+		assert.Empty(t, english.checkFollowupLine(strings.Replace(validFollowup, "2026-12-01 (", "2000-01-01 (", 1), nil))
 	})
 
 	t.Run("数として読めない件数があれば合計を比べない", func(t *testing.T) {
 		t.Parallel()
-		got := checkFollowupLine(strings.Replace(validFollowup, "no difference 1", "no difference 99999999999", 1), &ref)
+		got := english.checkFollowupLine(strings.Replace(validFollowup, "no difference 1", "no difference 99999999999", 1), &ref)
 		require.Len(t, got, 1)
 		assert.Contains(t, got[0], "no difference の件数")
 	})
@@ -1379,7 +1455,7 @@ func Test_foldLabel(t *testing.T) {
 	}
 }
 
-func Test_isFollowupCandidate(t *testing.T) {
+func Test_words_isFollowupCandidate(t *testing.T) {
 	t.Parallel()
 
 	for text, want := range map[string]bool{
@@ -1424,7 +1500,7 @@ func Test_isFollowupCandidate(t *testing.T) {
 	} {
 		t.Run(strconv.Quote(text), func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, want, isFollowupCandidate(text))
+			assert.Equal(t, want, english.isFollowupCandidate(text))
 		})
 	}
 }
@@ -1445,7 +1521,7 @@ func Test_withoutLines(t *testing.T) {
 	})
 }
 
-func Test_checkDate(t *testing.T) {
+func Test_words_checkDate(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
@@ -1476,7 +1552,7 @@ func Test_checkDate(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			line, msg, ok := checkDate(lines(c.body))
+			line, msg, ok := english.checkDate(lines(c.body))
 			assert.Equal(t, c.ok, ok)
 			assert.Equal(t, c.line, line)
 			if c.ok {
@@ -1510,7 +1586,7 @@ func Test_hasProviderVersion(t *testing.T) {
 	}
 }
 
-func Test_checkList(t *testing.T) {
+func Test_words_checkList(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
@@ -1621,7 +1697,7 @@ func Test_checkList(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, c.want, checkList(lines(c.body), c.label, c.needReason))
+			assert.Equal(t, c.want, english.checkList(lines(c.body), c.label, c.needReason))
 		})
 	}
 }
@@ -1682,12 +1758,12 @@ func Test_lineDiff(t *testing.T) {
 	})
 }
 
-func Test_parseFollowup(t *testing.T) {
+func Test_words_parseFollowup(t *testing.T) {
 	t.Parallel()
 
 	t.Run("欄に分ける", func(t *testing.T) {
 		t.Parallel()
-		f, ok := parseFollowup(validFollowup)
+		f, ok := english.parseFollowup(validFollowup)
 		require.True(t, ok)
 		assert.Equal(t, "2026-12-01", f.date)
 		assert.Equal(t, [3]string{"年1回", "全項目", "Provider 7.1.0, 各文書は 2026-12-01 の取得"}, f.meta)
@@ -1696,14 +1772,14 @@ func Test_parseFollowup(t *testing.T) {
 
 	t.Run("読点の直後でない欄の名前は値の一部にする", func(t *testing.T) {
 		t.Parallel()
-		f, ok := parseFollowup("Follow-up review: 2026-12-01 (trigger: scope: 再確認; scope: 全項目; versions read: Provider 7.1.0): items 1; no difference 1; deviation declared 0; difference 0; unjudged 0")
+		f, ok := english.parseFollowup("Follow-up review: 2026-12-01 (trigger: scope: 再確認; scope: 全項目; versions read: Provider 7.1.0): items 1; no difference 1; deviation declared 0; difference 0; unjudged 0")
 		require.True(t, ok)
 		assert.Equal(t, [3]string{"scope: 再確認", "全項目", "Provider 7.1.0"}, f.meta)
 	})
 
 	t.Run("括弧の中の区切りの字面は欄の中身にする", func(t *testing.T) {
 		t.Parallel()
-		f, ok := parseFollowup("Follow-up review: 2026-12-01 (trigger: a (b; scope: c); scope: d; e; versions read: Provider 1.2.3): items 1; no difference 1; deviation declared 0; difference 0 (x; unjudged 9); unjudged 0")
+		f, ok := english.parseFollowup("Follow-up review: 2026-12-01 (trigger: a (b; scope: c); scope: d; e; versions read: Provider 1.2.3): items 1; no difference 1; deviation declared 0; difference 0 (x; unjudged 9); unjudged 0")
 		require.True(t, ok)
 		assert.Equal(t, [3]string{"a (b; scope: c)", "d; e", "Provider 1.2.3"}, f.meta)
 		assert.Equal(t, "0", f.counts[3])
@@ -1723,7 +1799,7 @@ func Test_parseFollowup(t *testing.T) {
 	} {
 		t.Run("読めない: "+name, func(t *testing.T) {
 			t.Parallel()
-			_, ok := parseFollowup(text)
+			_, ok := english.parseFollowup(text)
 			assert.False(t, ok)
 		})
 	}
@@ -1764,47 +1840,47 @@ func Test_splitOutside(t *testing.T) {
 	})
 }
 
-func Test_referenceDate(t *testing.T) {
+func Test_words_referenceDate(t *testing.T) {
 	t.Parallel()
 
 	valid := []scanLine{{Number: 1, Text: "本文"}, {Number: 2, Text: "Reference date: 2026-11-19"}}
 
 	t.Run("参照日の検査が通っていなければ nil", func(t *testing.T) {
 		t.Parallel()
-		assert.Nil(t, referenceDate(valid, false))
+		assert.Nil(t, english.referenceDate(valid, false))
 	})
 
 	t.Run("参照日の行が無ければ nil", func(t *testing.T) {
 		t.Parallel()
-		assert.Nil(t, referenceDate([]scanLine{{Number: 1, Text: "本文"}}, true))
+		assert.Nil(t, english.referenceDate([]scanLine{{Number: 1, Text: "本文"}}, true))
 	})
 
 	t.Run("日付として読めなければ nil", func(t *testing.T) {
 		t.Parallel()
-		assert.Nil(t, referenceDate([]scanLine{{Number: 1, Text: "Reference date: 2026-13-01"}}, true))
+		assert.Nil(t, english.referenceDate([]scanLine{{Number: 1, Text: "Reference date: 2026-13-01"}}, true))
 	})
 
 	t.Run("参照日の日付を返す", func(t *testing.T) {
 		t.Parallel()
-		got := referenceDate(valid, true)
+		got := english.referenceDate(valid, true)
 		require.NotNil(t, got)
 		assert.Equal(t, time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC), *got)
 	})
 
 	t.Run("日付の後ろの字を読まない", func(t *testing.T) {
 		t.Parallel()
-		got := referenceDate([]scanLine{{Number: 1, Text: "Reference date: 2026-11-19 (各文書の取得)"}}, true)
+		got := english.referenceDate([]scanLine{{Number: 1, Text: "Reference date: 2026-11-19 (各文書の取得)"}}, true)
 		require.NotNil(t, got)
 		assert.Equal(t, "2026-11-19", got.Format(dateLayout))
 	})
 }
 
-func Test_classifyFollowups(t *testing.T) {
+func Test_words_classifyFollowups(t *testing.T) {
 	t.Parallel()
 
 	t.Run("空の節では何も拾わない", func(t *testing.T) {
 		t.Parallel()
-		res, wellFormed, candidates := classifyFollowups(nil, nil)
+		res, wellFormed, candidates := english.classifyFollowups(nil, nil)
 		assert.Empty(t, res.lines)
 		assert.Empty(t, res.findings)
 		assert.Empty(t, wellFormed)
@@ -1819,7 +1895,7 @@ func Test_classifyFollowups(t *testing.T) {
 		{Number: 4, Text: "Follow-up review: d"},
 		{Number: 5, Text: "本文のFollow-up review"},
 	}
-	res, wellFormed, candidates := classifyFollowups(body, orig)
+	res, wellFormed, candidates := english.classifyFollowups(body, orig)
 
 	t.Run("行頭から書いた行だけを形の正しい行にする", func(t *testing.T) {
 		t.Parallel()

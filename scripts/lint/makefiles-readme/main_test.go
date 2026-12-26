@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/doclang"
 	"scripts/lib/makedecl"
 
 	"scripts/lib/testenv"
@@ -96,17 +97,26 @@ func readReadme(t *testing.T, root string) string {
 func Test_run(t *testing.T) {
 	t.Parallel()
 
+	t.Run("正本の言語が日本語なら、README.md を日本語の見出しの組で読む", func(t *testing.T) {
+		t.Parallel()
+		ja := strings.NewReplacer("## "+readmeHeadings.area+"\n", "## "+translationHeadings.area+"\n", "### "+readmeHeadings.root+"\n", "### "+translationHeadings.root+"\n").Replace(emptyReadme)
+		root := soundTree(t, ja)
+		require.NoError(t, run([]string{"apply"}, root, &bytes.Buffer{}, doclang.Japanese))
+		require.NoError(t, run([]string{"check"}, root, &bytes.Buffer{}, doclang.Japanese))
+		require.Error(t, run([]string{"check"}, root, &bytes.Buffer{}, doclang.English))
+	})
+
 	t.Run("apply は区間の中だけを宣言の表で書き、続く check は一致を報告する", func(t *testing.T) {
 		t.Parallel()
 		root := soundTree(t, emptyReadme)
 		var out bytes.Buffer
 
-		require.NoError(t, run([]string{"apply"}, root, &out))
+		require.NoError(t, run([]string{"apply"}, root, &out, doclang.English))
 		assert.Contains(t, out.String(), "✅ makefiles-readme: 宣言 5 件")
 		assert.Equal(t, appliedReadme, readReadme(t, root))
 
 		out.Reset()
-		require.NoError(t, run([]string{"check"}, root, &out))
+		require.NoError(t, run([]string{"check"}, root, &out, doclang.English))
 		assert.Equal(t, "✅ makefiles-readme: "+readmeFile+" の区間 3 個が宣言 5 件と一致しています\n", out.String())
 	})
 
@@ -116,14 +126,14 @@ func Test_run(t *testing.T) {
 		writeTree(t, root, map[string]string{readmeTranslation: emptyReadmeJa})
 		var out bytes.Buffer
 
-		require.NoError(t, run([]string{"apply"}, root, &out))
+		require.NoError(t, run([]string{"apply"}, root, &out, doclang.English))
 		assert.Equal(t, appliedReadme, readReadme(t, root))
 		ja, err := os.ReadFile(filepath.Join(root, readmeTranslation))
 		require.NoError(t, err)
 		assert.Equal(t, appliedReadmeJa, string(ja))
 
 		out.Reset()
-		require.NoError(t, run([]string{"check"}, root, &out))
+		require.NoError(t, run([]string{"check"}, root, &out, doclang.English))
 		assert.Contains(t, out.String(), readmeTranslation+" の区間 3 個が宣言 5 件と一致しています")
 	})
 
@@ -133,7 +143,7 @@ func Test_run(t *testing.T) {
 		writeTree(t, root, map[string]string{readmeTranslation: emptyReadmeJa})
 		var out bytes.Buffer
 
-		err := run([]string{"check"}, root, &out)
+		err := run([]string{"check"}, root, &out, doclang.English)
 		require.ErrorIs(t, err, errDrift)
 		assert.Contains(t, err.Error(), readmeTranslation)
 	})
@@ -144,7 +154,7 @@ func Test_run(t *testing.T) {
 		broken := strings.Replace(emptyReadmeJa, "<!-- BEGIN_MAKE_TARGETS go/ -->", "<!-- BEGIN_MAKE_TARGET go/ -->", 1)
 		writeTree(t, root, map[string]string{readmeTranslation: broken})
 
-		err := run([]string{"apply"}, root, &bytes.Buffer{})
+		err := run([]string{"apply"}, root, &bytes.Buffer{}, doclang.English)
 		require.ErrorIs(t, err, errMarker)
 		assert.Contains(t, err.Error(), readmeTranslation)
 		assert.Equal(t, emptyReadme, readReadme(t, root))
@@ -163,7 +173,7 @@ func Test_run(t *testing.T) {
 			require.NoError(t, os.Chmod(ja, 0o000))
 			t.Cleanup(func() { _ = os.Chmod(ja, 0o600) })
 
-			err := run([]string{mode}, root, &bytes.Buffer{})
+			err := run([]string{mode}, root, &bytes.Buffer{}, doclang.English)
 			require.ErrorIs(t, err, os.ErrPermission)
 			assert.Contains(t, err.Error(), readmeTranslation)
 		})
@@ -177,7 +187,7 @@ func Test_run(t *testing.T) {
 		root := soundTree(t, appliedReadme)
 		var out bytes.Buffer
 
-		require.NoError(t, run([]string{"apply"}, root, &out))
+		require.NoError(t, run([]string{"apply"}, root, &out, doclang.English))
 		assert.Contains(t, out.String(), "変わった区間 0 個")
 		assert.Equal(t, appliedReadme, readReadme(t, root))
 	})
@@ -187,7 +197,7 @@ func Test_run(t *testing.T) {
 		root := soundTree(t, emptyReadme)
 		var out bytes.Buffer
 
-		require.ErrorIs(t, run([]string{"check"}, root, &out), errDrift)
+		require.ErrorIs(t, run([]string{"check"}, root, &out, doclang.English), errDrift)
 		assert.NotContains(t, out.String(), "✅")
 		assert.Equal(t, emptyReadme, readReadme(t, root))
 	})
@@ -197,7 +207,7 @@ func Test_run(t *testing.T) {
 		root := soundTree(t, appliedReadme)
 		writeTree(t, root, map[string]string{".makefiles/docker/d.mk": ".PHONY: docker-lint ## Dockerfile を検査\n"})
 
-		err := run([]string{"check"}, root, &bytes.Buffer{})
+		err := run([]string{"check"}, root, &bytes.Buffer{}, doclang.English)
 		require.ErrorIs(t, err, errDrift)
 		assert.Contains(t, err.Error(), "区間 docker/ を")
 		assert.NotContains(t, err.Error(), "go/")
@@ -207,7 +217,7 @@ func Test_run(t *testing.T) {
 		t.Parallel()
 		root := soundTree(t, strings.Replace(appliedReadme, "| Go のテスト |", "| Go の試験 |", 1))
 
-		require.ErrorIs(t, run([]string{"check"}, root, &bytes.Buffer{}), errDrift)
+		require.ErrorIs(t, run([]string{"check"}, root, &bytes.Buffer{}, doclang.English), errDrift)
 	})
 
 	t.Run("help は README が無くても宣言を名前のバイト順で出す", func(t *testing.T) {
@@ -216,7 +226,7 @@ func Test_run(t *testing.T) {
 		writeTree(t, root, soundMakefiles())
 		var out bytes.Buffer
 
-		require.NoError(t, run([]string{"help"}, root, &out))
+		require.NoError(t, run([]string{"help"}, root, &out, doclang.English))
 		assert.Equal(t, ""+
 			"  \x1b[36mdocker-lint             \x1b[0m Dockerfile を検査\n"+
 			"  \x1b[36mgo-test                 \x1b[0m Go のテスト\n"+
@@ -234,7 +244,7 @@ func Test_run(t *testing.T) {
 		})
 		var out bytes.Buffer
 
-		require.NoError(t, run([]string{"help"}, root, &out))
+		require.NoError(t, run([]string{"help"}, root, &out, doclang.English))
 		// 旧の help のレシピは、demo を「前半」、wrap を「前半 \」と出していた。
 		assert.Equal(t, ""+
 			"  \x1b[36mdemo                    \x1b[0m 前半 ## 後半\n"+
@@ -248,13 +258,13 @@ func Test_run(t *testing.T) {
 			".makefiles/go/g.mk": ".PHONY: go-test ## Go のテスト\n.PHONY: go-pipe ## x\\|y\n.PHONY: go-tail ## 末尾 \\\\\n",
 		})
 
-		require.NoError(t, run([]string{"apply"}, root, &bytes.Buffer{}))
+		require.NoError(t, run([]string{"apply"}, root, &bytes.Buffer{}, doclang.English))
 		got := readReadme(t, root)
 		assert.Contains(t, got, "| `go-pipe` | x&#92;\\|y |\n")
 		assert.Contains(t, got, "| `go-tail` | 末尾 &#92;&#92; |\n")
 
 		var out bytes.Buffer
-		require.NoError(t, run([]string{"check"}, root, &out))
+		require.NoError(t, run([]string{"check"}, root, &out, doclang.English))
 		assert.Contains(t, out.String(), "✅ makefiles-readme:")
 	})
 
@@ -267,7 +277,7 @@ func Test_run(t *testing.T) {
 		})
 		var out bytes.Buffer
 
-		require.NoError(t, run([]string{"help"}, root, &out))
+		require.NoError(t, run([]string{"help"}, root, &out, doclang.English))
 		// 旧の help のレシピは、nospace を名前の列に「nospace ##説明」・説明を空で、trailing を末尾の空白ごと出していた。
 		assert.Equal(t, ""+
 			"  \x1b[36mnospace                 \x1b[0m 説明\n"+
@@ -282,7 +292,7 @@ func Test_run(t *testing.T) {
 		writeTree(t, root, files)
 		var out bytes.Buffer
 
-		require.ErrorIs(t, run([]string{"help"}, root, &out), makedecl.ErrUnincluded)
+		require.ErrorIs(t, run([]string{"help"}, root, &out, doclang.English), makedecl.ErrUnincluded)
 		assert.Empty(t, out.String())
 	})
 
@@ -291,7 +301,7 @@ func Test_run(t *testing.T) {
 		root := soundTree(t, "<!-- BEGIN_MAKE_TARGET docker/ -->\n")
 		var out bytes.Buffer
 
-		require.NoError(t, run([]string{"help"}, root, &out))
+		require.NoError(t, run([]string{"help"}, root, &out, doclang.English))
 		assert.Contains(t, out.String(), "go-test")
 	})
 
@@ -307,7 +317,7 @@ func Test_run(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.ErrorIs(t, run(tc.args, soundTree(t, emptyReadme), &bytes.Buffer{}), errUsage)
+			require.ErrorIs(t, run(tc.args, soundTree(t, emptyReadme), &bytes.Buffer{}, doclang.English), errUsage)
 		})
 	}
 
@@ -316,7 +326,7 @@ func Test_run(t *testing.T) {
 		root := t.TempDir()
 		writeTree(t, root, soundMakefiles())
 
-		err := run([]string{"check"}, root, &bytes.Buffer{})
+		err := run([]string{"check"}, root, &bytes.Buffer{}, doclang.English)
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 
@@ -437,7 +447,7 @@ func Test_run(t *testing.T) {
 				writeTree(t, root, tc.files)
 				var out bytes.Buffer
 
-				err := run([]string{sub}, root, &out)
+				err := run([]string{sub}, root, &out, doclang.English)
 				require.ErrorIs(t, err, tc.want)
 				if tc.msg != "" {
 					assert.Contains(t, err.Error(), tc.msg)
@@ -475,7 +485,7 @@ func runHeadingMismatch(t *testing.T) {
 				root := soundTree(t, readme)
 				writeTree(t, root, map[string]string{readmeTranslation: tc.translation})
 
-				err := run([]string{mode}, root, &bytes.Buffer{})
+				err := run([]string{mode}, root, &bytes.Buffer{}, doclang.English)
 				require.ErrorIs(t, err, errRegion)
 				assert.True(t, strings.HasPrefix(err.Error(), tc.named+": "), err.Error())
 				assert.Equal(t, readme, readReadme(t, root))
@@ -499,7 +509,7 @@ func runTranslationOnly(t *testing.T) {
 			files[readmeTranslation] = appliedReadmeJa
 			writeTree(t, root, files)
 
-			err := run([]string{mode}, root, &bytes.Buffer{})
+			err := run([]string{mode}, root, &bytes.Buffer{}, doclang.English)
 			require.ErrorIs(t, err, os.ErrNotExist)
 			assert.True(t, strings.HasPrefix(err.Error(), readmeFile+": "), err.Error())
 			ja, err := os.ReadFile(filepath.Join(root, readmeTranslation))
@@ -973,7 +983,7 @@ func Test_readmeFiles(t *testing.T) {
 	t.Parallel()
 	t.Run("訳が無ければ正本だけを返す", func(t *testing.T) {
 		t.Parallel()
-		got, err := readmeFiles(t.TempDir())
+		got, err := readmeFiles(t.TempDir(), doclang.English)
 		require.NoError(t, err)
 		assert.Equal(t, []readmeDoc{{path: readmeFile, h: readmeHeadings}}, got)
 	})
@@ -983,7 +993,7 @@ func Test_readmeFiles(t *testing.T) {
 		path := filepath.Join(root, filepath.FromSlash(readmeTranslation))
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 		require.NoError(t, os.WriteFile(path, []byte("x\n"), 0o600))
-		got, err := readmeFiles(root)
+		got, err := readmeFiles(root, doclang.English)
 		require.NoError(t, err)
 		assert.Equal(t, []readmeDoc{{path: readmeFile, h: readmeHeadings}, {path: readmeTranslation, h: translationHeadings}}, got)
 	})
@@ -992,7 +1002,7 @@ func Test_readmeFiles(t *testing.T) {
 		root := t.TempDir()
 		// .makefiles をファイルにすると、その下の stat は ENOTDIR で落ちる（不在ではない）。
 		require.NoError(t, os.WriteFile(filepath.Join(root, ".makefiles"), []byte("x"), 0o600))
-		_, err := readmeFiles(root)
+		_, err := readmeFiles(root, doclang.English)
 		require.ErrorIs(t, err, syscall.ENOTDIR)
 		assert.Contains(t, err.Error(), readmeTranslation)
 	})
