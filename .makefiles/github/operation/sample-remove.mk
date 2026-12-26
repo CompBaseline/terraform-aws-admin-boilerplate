@@ -28,7 +28,8 @@ setup-remove-licensed:
 # 道具と commit の件名へ渡す LANG_CHOICE。引数とシェルの字を紛れ込ませないため、1語の en・ja・both のほかは invalid にして、
 # 道具に断らせる。
 DOC_LANG = $(if $(filter-out en ja both,$(LANG_CHOICE))$(word 2,$(LANG_CHOICE)),invalid,$(strip $(LANG_CHOICE)))
-DOC_LANG_FAILED = { git status --short; echo "❌ 言語の選択を最後まで終えられませんでした。戻し方は .makefiles/README.md の setup-remove-doc-language にあります（commit まで済んでいれば、git log -1 がその commit です）" >&2; exit 1; }
+# 説明の節は途中で消えるので、戻し方は案内の文が持つ。
+DOC_LANG_FAILED = { git status --short; echo "❌ 言語の選択を最後まで終えられませんでした。git log -1 がこの選択の commit でなければ、git reset --hard HEAD と git clean -fd で始める前の木に戻ります" >&2; exit 1; }
 
 # 選んだ結果は、作り直した生成物まで含めて1つの commit に積む（push はしない）。道具は作業ツリーに変更が在れば始めないので、
 # 積まれるのは道具と作り直しが変えたものだけである（走っている間に木を触らない）。commit は hook を通すので、make を打った側
