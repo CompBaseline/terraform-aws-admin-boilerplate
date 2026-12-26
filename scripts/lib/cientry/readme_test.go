@@ -179,7 +179,7 @@ func Test_openComment(t *testing.T) {
 	assert.Equal(t, 2, openComment([]byte("```html\n<!--\n```\n")), "コードフェンスの中も数える")
 }
 
-func TestParseReadmeRoles_コメント(t *testing.T) {
+func TestParseReadmeRolesComments(t *testing.T) {
 	t.Parallel()
 
 	const table = "| Role | Role name |\n| --- | --- |\n| plan | a |\n"
@@ -207,22 +207,20 @@ func TestParseReadmeRoles_コメント(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"plan"}, got)
 	})
+
+	t.Run("コメントの中のフェンスの印は、後ろのフェンスの読み方を変えない", func(t *testing.T) {
+		t.Parallel()
+		src := "<!-- ``` ~~~ -->\n\n```text\n" + table + "```\n\n" + strings.ReplaceAll(table, "plan", "apply")
+		got, err := ParseReadmeRoles(doclang.English, []byte(src))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"apply"}, got)
+	})
 }
 
 func Test_outsideFence(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{"a", "", "", "", "<!-- b", ""}, outsideFence([]byte("a\n```\nx\n```\n<!-- b\n")))
-}
-
-func TestParseReadmeRoles_フェンスの印を持つコメント(t *testing.T) {
-	t.Parallel()
-
-	const table = "| Role | Role name |\n| --- | --- |\n| apply | a |\n"
-	src := "<!-- ``` ~~~ -->\n\n```text\n" + strings.ReplaceAll(table, "apply", "plan") + "```\n\n" + table
-	got, err := ParseReadmeRoles(doclang.English, []byte(src))
-	require.NoError(t, err)
-	assert.Equal(t, []string{"apply"}, got)
 }
 
 func Test_readmeHeads(t *testing.T) {
