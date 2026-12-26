@@ -212,11 +212,13 @@ func Test_run(t *testing.T) {
 	t.Run("機械が読む表の食い違いは、ほかの問題と一緒に errFindings", func(t *testing.T) {
 		t.Parallel()
 		files := goodFiles()
+		files["x/orphan.ja.md"] = "# x\n"
 		read := func(lang doclang.Lang, _ []byte) ([]string, error) { return []string{string(lang)}, nil }
 		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today,
 			[]machineTable{{doc: "a/SKILL.md", read: read}})
 		require.ErrorIs(t, err, errFindings)
 		assert.Contains(t, err.Error(), "a/SKILL.ja.md: 機械が読む表の項目が正本と食い違います（正本にだけ在る: en。訳にだけ在る: ja）")
+		assert.Contains(t, err.Error(), "x/orphan.ja.md")
 	})
 
 	t.Run("文書が0件なら errNoDocs（終了コード 2）", func(t *testing.T) {

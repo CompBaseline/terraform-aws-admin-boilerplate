@@ -17,7 +17,7 @@ type machineTable struct {
 	read func(lang doclang.Lang, src []byte) ([]string, error)
 }
 
-// machineTables は、機械が読む表の一覧です。正本と訳のどちらを正本に残しても、読み手の得る項目を変えないために照らす。
+// machineTables は、機械が読む表の一覧です。正本と訳のどちらを残しても、読み手の得る項目を変えないために照らす。
 var machineTables = []machineTable{
 	{doc: ownedattrs.File, read: func(lang doclang.Lang, src []byte) ([]string, error) {
 		pairs, err := ownedattrs.Parse(lang, src)
@@ -27,7 +27,7 @@ var machineTables = []machineTable{
 	{doc: cientry.ReadmeRolesFile, read: cientry.ParseReadmeRoles},
 }
 
-// checkTables は、tables の表を対 pairs の正本と訳から同じ読み手で読み、項目の集合の食い違いを返します。対が無い表と、
+// checkTables は、tables の表を対 pairs の正本（英語）と訳（日本語）から同じ読み手で読み、項目の集合の食い違いを返します。対が無い表と、
 // 読めない表も問題として挙げる。ファイルを読めなければエラー。
 func checkTables(root string, pairs []pair, tables []machineTable) ([]string, error) {
 	var out []string
@@ -46,17 +46,19 @@ func checkTables(root string, pairs []pair, tables []machineTable) ([]string, er
 		if err != nil {
 			return nil, err
 		}
-		a, errA := t.read(doclang.Current, doc)
+		a, errA := t.read(doclang.English, doc)
 		b, errB := t.read(doclang.Japanese, ja)
-		switch {
-		case errA != nil:
+		if errA != nil {
 			out = append(out, fmt.Sprintf("%s: 機械が読む表を読めません: %v", pairs[at].doc, errA))
-		case errB != nil:
+		}
+		if errB != nil {
 			out = append(out, fmt.Sprintf("%s: 機械が読む表を読めません: %v", pairs[at].ja, errB))
-		default:
-			if s := diffSet(a, b); s != "" {
-				out = append(out, fmt.Sprintf("%s: 機械が読む表の項目が正本と食い違います（%s）", pairs[at].ja, s))
-			}
+		}
+		if errA != nil || errB != nil {
+			continue
+		}
+		if s := diffSet(a, b); s != "" {
+			out = append(out, fmt.Sprintf("%s: 機械が読む表の項目が正本と食い違います（%s）", pairs[at].ja, s))
 		}
 	}
 

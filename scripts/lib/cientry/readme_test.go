@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/doclang"
+	"scripts/lib/mdscan"
 )
 
 const readmeHead = "| Role | Role name | GitHub environment | When used |\n| --- | --- | --- | --- |\n"
@@ -169,11 +170,27 @@ func Test_registry_checkReadmeRoles(t *testing.T) {
 	})
 }
 
+func Test_visibleLines(t *testing.T) {
+	t.Parallel()
+
+	got, err := visibleLines([]byte("a\n```\nb\n```\nc <!-- d\ne\n-->\nf"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "", "", "", "c ", "", "", "f"}, got, "フェンスとコメントの中を空にし、行の位置を変えない")
+
+	_, err = visibleLines([]byte("a\n<!-- b\n"))
+	require.ErrorIs(t, err, ErrReadmeParse)
+	require.ErrorIs(t, err, mdscan.ErrUnclosedComment)
+
+	_, err = ParseReadmeRoles(doclang.English, []byte("<!--\n| Role | Role name |\n| --- | --- |\n| plan | a |\n\n-->\n"))
+	require.ErrorIs(t, err, ErrReadmeParse, "コメントの中の表は読まない")
+}
+
 func Test_readmeHeads(t *testing.T) {
 	t.Parallel()
 
-	lines := strings.Split("| Role | Role name |\n```\n| Role | Role name |\n```\n| Role | Role name |", "\n")
-	assert.Equal(t, []int{0, 4}, readmeHeads(lines, readmeHeadRe), "コードフェンスの中の見出しは数えない")
+	lines := []string{"| Role | Role name |", "| plan | a |", "| Role | Role name | x |"}
+	assert.Equal(t, []int{0, 2}, readmeHeads(lines, readmeHeadRe))
+	assert.Empty(t, readmeHeads(lines, readmeHeadReJa))
 }
 
 func Test_tableCells(t *testing.T) {

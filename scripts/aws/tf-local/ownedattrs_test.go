@@ -25,7 +25,6 @@ func ownedDeps(src string, readErr error) deps {
 	}, root: "."}
 }
 
-// 正本の言語の見出しで組む。読む側も doclang.Current で読む。
 var ownedHeader = "    " + ownedattrs.HeaderRow(doclang.Current) + "\n    | --- | --- | --- |\n"
 
 func ownedDoc(rows ...string) string {

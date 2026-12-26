@@ -88,7 +88,7 @@ var (
 		followup: followupEn, otherFollowup: followupJa, followupMalformed: regexp.MustCompile(malformedLead + followupEn),
 	}
 	japanese = words{
-		headingText: "公式実装の参照", headingTails: []string{" ", "\t", "（"}, dateTails: []string{"（", "、", " "},
+		headingText: "公式実装の参照", headingTails: []string{" ", "\t", "（", "("}, dateTails: []string{"（", "、", " "},
 		datePrefix: "参照日: ", adopted: "採用した知見:", rejected: "採用しなかった知見と理由:",
 		followup: followupJa, otherFollowup: followupEn, followupMalformed: regexp.MustCompile(malformedLead + followupJa),
 	}
@@ -956,7 +956,7 @@ func (w words) isFollowupCandidate(text string) bool {
 		}
 		t = next
 	}
-	t = strings.TrimLeft(t, "*_`")
+	t = strings.TrimLeftFunc(t, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("*_`", r) })
 	folded := foldLabel(t)
 	if strings.HasPrefix(folded, foldLabel(w.otherFollowup)) {
 		return true

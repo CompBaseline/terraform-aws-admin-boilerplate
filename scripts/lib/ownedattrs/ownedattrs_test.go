@@ -104,6 +104,11 @@ func TestParse(t *testing.T) {
 	})
 }
 
+// currentDoc は、Read が読む言語の見出しの doc です。
+func currentDoc(rows ...string) string {
+	return strings.Replace(doc(rows...), HeaderRow(doclang.English), HeaderRow(doclang.Current), 1)
+}
+
 func TestHeaderRow(t *testing.T) {
 	t.Parallel()
 
@@ -121,7 +126,7 @@ func TestRead(t *testing.T) {
 			t.Parallel()
 			repo := t.TempDir()
 			require.NoError(t, os.MkdirAll(filepath.Join(repo, filepath.Dir(File)), 0o700))
-			require.NoError(t, os.WriteFile(filepath.Join(repo, File), []byte(strings.Replace(doc(rowOrg), HeaderRow(doclang.English), HeaderRow(doclang.Current), 1)), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(repo, File), []byte(currentDoc(rowOrg)), 0o600))
 			got, err := Read(repo)
 			require.NoError(t, err)
 			assert.Equal(t, []Pair{{Type: "aws_organizations_organization", Attr: "aws_service_access_principals"}}, got)
@@ -161,7 +166,7 @@ func TestRead(t *testing.T) {
 			t.Parallel()
 			repo := t.TempDir()
 			require.NoError(t, os.MkdirAll(filepath.Join(repo, filepath.Dir(File)), 0o700))
-			require.NoError(t, os.WriteFile(filepath.Join(repo, File), []byte(doc()), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(repo, File), []byte(currentDoc()), 0o600))
 			_, err := Read(repo)
 			require.ErrorIs(t, err, ErrEmpty)
 		})

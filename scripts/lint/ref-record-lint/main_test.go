@@ -957,6 +957,20 @@ func Test_japanese(t *testing.T) {
 		})
 	}
 
+	t.Run("半角の括弧が続く2つ目の見出しも、参照記録の見出しとして数える", func(t *testing.T) {
+		t.Parallel()
+		got, err := japanese.checkReadme("R.md", []byte(readmeWith(section+"\n## 公式実装の参照(再確認)\n")))
+		require.NoError(t, err)
+		require.NotEmpty(t, got)
+		assert.Contains(t, got[0].Message, "2")
+	})
+
+	t.Run("全角の空白で字下げした追従レビューの行は、読み落とさずに止まる", func(t *testing.T) {
+		t.Parallel()
+		_, err := japanese.checkReadme("R.md", []byte(readmeWith(section+"\n　"+followup+"\n")))
+		require.ErrorIs(t, err, errCountMismatch)
+	})
+
 	t.Run("英語の札の追従レビューの行は、読み落とさずに止まる", func(t *testing.T) {
 		t.Parallel()
 		_, err := japanese.checkReadme("R.md", []byte(readmeWith(section+"\n"+validFollowup+"\n")))
