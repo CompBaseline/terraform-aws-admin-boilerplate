@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/doclang"
 	"scripts/lib/mdscan"
 	"scripts/lib/xerrors"
 )
@@ -20,7 +21,12 @@ import (
 // File は一覧を持つ ADR の、リポジトリの直下からのパスです。
 const File = "docs/adr/0601-change-delivery-path.md"
 
-const headerRow = "| resource type | Attribute | Operation the triggering side performs |"
+// HeaderRow は、言語 lang の文書での、一覧の表の見出しの行です。
+func HeaderRow(lang doclang.Lang) string {
+	return doclang.Pick(lang,
+		"| resource type | Attribute | Operation the triggering side performs |",
+		"| resource type | 属性 | 発火側が行う操作 |")
+}
 
 var (
 	separatorRow = regexp.MustCompile(`^\|(?:[ \t]*:?-{3,}:?[ \t]*\|){3}$`)
@@ -43,13 +49,13 @@ type Pair struct {
 	Attr string
 }
 
-// Parse は ADR の本文 content から一覧の組を、書かれた順に返します。
-func Parse(content []byte) ([]Pair, error) {
+// Parse は、言語 lang で書いた ADR の本文 content から一覧の組を、書かれた順に返します。
+func Parse(lang doclang.Lang, content []byte) ([]Pair, error) {
 	lines, err := mdscan.VisibleLines(content)
 	if err != nil {
 		return nil, xerrors.Wrap(ErrMalformed, err.Error())
 	}
-	at, err := headerAt(lines)
+	at, err := headerAt(lines, HeaderRow(lang))
 	if err != nil {
 		return nil, err
 	}
@@ -59,11 +65,11 @@ func Parse(content []byte) ([]Pair, error) {
 	return parseRows(lines[at+2:])
 }
 
-// headerAt は、lines のうち一覧の表の見出しの行の位置を返します。見出しがちょうど1つでなければ ErrNoTable。
-func headerAt(lines []mdscan.Line) (int, error) {
+// headerAt は、lines のうち一覧の表の見出しの行 header の位置を返します。見出しがちょうど1つでなければ ErrNoTable。
+func headerAt(lines []mdscan.Line, header string) (int, error) {
 	at := -1
 	for i, l := range lines {
-		if strings.TrimSpace(l.Text) != headerRow {
+		if strings.TrimSpace(l.Text) != header {
 			continue
 		}
 		if at >= 0 {
@@ -136,7 +142,7 @@ func codeCell(cell string, re *regexp.Regexp) (string, error) {
 	return codes[0], nil
 }
 
-// Read はリポジトリ repo の [File] を読んで [Parse] します。
+// Read はリポジトリ repo の [File] を、正本の言語（[doclang.Current]）で書いたものとして読んで [Parse] します。
 func Read(repo string) ([]Pair, error) {
 	r, err := os.OpenRoot(repo)
 	if err != nil {
@@ -147,7 +153,7 @@ func Read(repo string) ([]Pair, error) {
 	if err != nil {
 		return nil, xerrors.Wrap(ErrRead, err.Error())
 	}
-	pairs, err := Parse(data)
+	pairs, err := Parse(doclang.Current, data)
 	if err != nil {
 		return nil, xerrors.Wrap(err, File)
 	}

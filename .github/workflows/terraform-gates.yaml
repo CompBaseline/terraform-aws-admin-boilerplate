@@ -98,6 +98,8 @@ on:
       - 'scripts/lib/conftestrule/**'
       - 'scripts/lib/cooldown'
       - 'scripts/lib/cooldown/**'
+      - 'scripts/lib/doclang'
+      - 'scripts/lib/doclang/**'
       - 'scripts/lib/driftrecord'
       - 'scripts/lib/driftrecord/**'
       - 'scripts/lib/ghactions'
