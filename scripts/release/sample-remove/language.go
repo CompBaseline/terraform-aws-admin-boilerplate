@@ -42,7 +42,6 @@ const (
 	choiceBoth    choice = "both"
 )
 
-// choices は、選べる言語です。
 var choices = []choice{choiceEn, choiceJa, choiceBoth}
 
 var (
@@ -487,7 +486,7 @@ func (l linker) target(f, raw string) (string, string) {
 		return raw, "の %xx を戻せません"
 	}
 	now := mddoc.Anchors(doc)
-	// 同じ文書の中のアンカーは、訳した見出しを既に指している。
+	// 同じ文書の中のアンカーは、移した本文の見出しを既に指しているので、付け替えずに照らす。
 	old, moved := l.moved[to]
 	if !moved || to == f {
 		if _, ok := now.Find(want); !ok {
@@ -533,7 +532,6 @@ func replaceDest(line, from, to string) (string, int) {
 	}
 }
 
-// checkCrossing は、content の名前空間 nss の区間が交差しないことを確かめます。
 func checkCrossing(f, content string, nss []string) error {
 	if err := markers.Crossing(content, nss); err != nil {
 		return xerrors.Join(errBadMarker, xerrors.Wrap(err, f))

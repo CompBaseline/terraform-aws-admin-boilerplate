@@ -16,7 +16,6 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// langDomains は、文書の言語の区分を持つテスト用の manifest。
 var langDomains = []domain{
 	{name: "sample", paths: []string{"sample.txt"}},
 	{name: nsLanguage, class: classLanguage, paths: []string{".agents/doc-pair"}, words: []string{translationSuffix}},
@@ -28,8 +27,7 @@ const (
 		"<!-- doc-pair:replace-begin -->\nThe canonical and X.ja.md.\n<!-- doc-pair:replace-with -->\n<!-- = One document. -->\n<!-- doc-pair:replace-end -->\n"
 	fixtureAJa = "> `a.md`（正本・英語）の日本語の訳です。\n\n# 文書 A\n\n[b](b.md#second-part) と [ここ](#自分の節) を見る。\n\n## 自分の節\n\n" +
 		"<!-- doc-pair:replace-begin -->\n正本と X.ja.md。\n<!-- doc-pair:replace-with -->\n<!-- = 1つの文書。 -->\n<!-- doc-pair:replace-end -->\n"
-	fixtureB = "# Doc B\n\n<!-- sample:begin -->\n## Sample part\n\n<!-- sample:end -->\n## Second part\n\n<!-- doc-language:begin -->\nChoose.\n\n<!-- doc-language:end -->\nend\n"
-	// fixtureBJa は、fixtureB の訳。
+	fixtureB   = "# Doc B\n\n<!-- sample:begin -->\n## Sample part\n\n<!-- sample:end -->\n## Second part\n\n<!-- doc-language:begin -->\nChoose.\n\n<!-- doc-language:end -->\nend\n"
 	fixtureBJa = "> `b.md`（正本・英語）の日本語の訳です。\n\n# 文書 B\n\n<!-- sample:begin -->\n## サンプルの節\n\n<!-- sample:end -->\n## 2つ目の節\n\n<!-- doc-language:begin -->\n選ぶ。\n\n<!-- doc-language:end -->\n終わり\n"
 
 	fixtureRepoLint = "steps:\n  # doc-pair:begin\n  - run: make doc-pair-lint\n  # doc-pair:end\n  - run: |\n" +
@@ -65,7 +63,6 @@ func langTree(t *testing.T, edit map[string]string) string {
 	return root
 }
 
-// readTree は、root の下の全ファイルの中身を返します。
 func readTree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	files, err := listTree(root)(root)

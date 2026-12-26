@@ -423,7 +423,6 @@ jobs:
             *) echo "git grep failed with exit code $rc"; exit 1 ;;
           esac
 
-      # 許す場所に当たりが無ければ、許しが古い。
       - name: No mention of the translations remains when one language is left
         shell: bash
         run: |

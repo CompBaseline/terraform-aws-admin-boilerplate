@@ -15,7 +15,6 @@ import (
 // 実在することと、静かに走らせる入口の対象外を接頭辞つきで呼んでいないことを照らします。パス・スキル・見出しの
 // 参照は照らしません。
 
-// codexInstructionsKey は、Codex の役の宣言のうち、役が読む本文を持つキーです。
 const codexInstructionsKey = "developer_instructions"
 
 // errNoAgentBody は、片方の環境で照らす役の本文を1件も読めないことを表します。
