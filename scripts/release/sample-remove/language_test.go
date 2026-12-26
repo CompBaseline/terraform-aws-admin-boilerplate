@@ -1015,6 +1015,9 @@ func Test_languageEntry(t *testing.T) {
 			if d.classOf() == classLanguage {
 				assert.Subset(t, d.words, want, string(c))
 			}
+			if d.classOf() == classRemover {
+				assert.Contains(t, d.words, "setup-remove-", "取り除く道具の入口の名前も残さない")
+			}
 		}
 	}
 }
