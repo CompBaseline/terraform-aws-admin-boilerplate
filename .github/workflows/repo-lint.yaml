@@ -561,11 +561,13 @@ jobs:
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
         run: make doc-link-lint RUNNER_MODE=host
 
+      # doc-pair:begin
       # 何を見るかは scripts/README.md の doc-pair-lint 行が持つ。
       - name: Run doc pair lint
         id: doc-pair-lint
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
         run: make doc-pair-lint RUNNER_MODE=host
+      # doc-pair:end
 
       # 何を見るかと、なぜ要るかは scripts/README.md の ref-record-lint 行が持つ。
       - name: Run reference record lint

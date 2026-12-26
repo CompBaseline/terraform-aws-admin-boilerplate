@@ -1212,9 +1212,10 @@ func checkMakeRulesReadSetup(t *testing.T) {
 var wantFreeTargets = []string{
 	"setup-account-baseline-default-vpc-check", "setup-aws-login", "setup-bootstrap-admin-identity-plan", "setup-gh-login",
 	"setup-labels-create", "setup-organization-baseline-ec2-report", "setup-organization-baseline-ec2-report-cancel",
-	"setup-remove-all",      // remover:line
-	"setup-remove-licensed", // remover:line
-	"setup-remove-samples",  // remover:line
+	"setup-remove-all",          // remover:line
+	"setup-remove-doc-language", // remover:line
+	"setup-remove-licensed",     // remover:line
+	"setup-remove-samples",      // remover:line
 	"setup-security-tooling-dlq-read", "setup-sso-login",
 }
 
