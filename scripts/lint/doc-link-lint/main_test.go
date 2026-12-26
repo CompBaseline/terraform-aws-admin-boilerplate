@@ -201,6 +201,7 @@ func Test_run(t *testing.T) {
 		err := run([]string{"-root", root}, io.Discard, fixed(keys(files)...))
 		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
+		assert.Contains(t, err.Error(), "todo/x.md")
 	})
 
 	t.Run("追跡されている文書が symlink なら、読めないものとして 2", func(t *testing.T) {
@@ -212,6 +213,7 @@ func Test_run(t *testing.T) {
 		err := run([]string{"-root", root}, io.Discard, fixed(keys(files)...))
 		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
+		assert.Contains(t, err.Error(), "todo/x.md")
 	})
 
 	t.Run("追跡の列挙が失敗すればそのエラー", func(t *testing.T) {

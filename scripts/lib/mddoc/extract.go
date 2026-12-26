@@ -79,9 +79,11 @@ type Fence struct {
 	Body string
 }
 
-// Marker は、印の HTML コメント1つの、`<!--` から `-->` までの字面と、文書の中のバイトの位置です。
+// Marker は、印の HTML コメント1つです。Text は対の照合に使う文字列で、`<!--` から `-->` までの字面。replace の区間の `=` の
+// 行だけは、本文を有無だけに置き換えた形になる。
 type Marker struct {
-	Text       string
+	Text string
+	// start と end は、文書の中のバイトの位置。
 	start, end int
 	// restore は、replace の区間の `=` の行（取り除いた後に戻る行）であることです。戻る行の本文は正本では英語、訳では日本語に
 	// なるので、字面ではなく本文の有無（restoreText・restoreBlank）だけを照らす。

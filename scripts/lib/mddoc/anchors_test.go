@@ -7,6 +7,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func Test_UnescapeBackslash(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "b.md", UnescapeBackslash(`b\.md`))
+	assert.Equal(t, `b\q\ `, UnescapeBackslash(`b\q\ `), "記号でない字の前のバックスラッシュは残す")
+	assert.Equal(t, `\`, UnescapeBackslash(`\\`))
+	assert.Empty(t, UnescapeBackslash(""))
+}
+
 func Test_Unescape(t *testing.T) {
 	t.Parallel()
 

@@ -158,6 +158,7 @@ func Test_FrontMatterEnd(t *testing.T) {
 		"--- で閉じる":    {in: "---\na: b\n---\n# x", want: 3},
 		"... で閉じる":    {in: "---\na: b\n...\n", want: 3},
 		"閉じなければ無いとする": {in: "---\na: b\n", want: 0},
+		"空の文書":        {in: "", want: 0},
 		"頭が --- でない":  {in: "# x\n---\n", want: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
