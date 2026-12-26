@@ -282,3 +282,27 @@ func Test_stripState_finish(t *testing.T) {
 		assert.NotContains(t, err.Error(), "3 行目")
 	})
 }
+
+func TestMarkers_untail(t *testing.T) {
+	t.Parallel()
+
+	got, err := New("ns").untail("a # ns:line")
+	require.NoError(t, err)
+	assert.Equal(t, "a", got)
+	_, err = New("ns").untail("a # ns:line // other:line")
+	require.ErrorIs(t, err, ErrUnknownMarker)
+	_, err = New("ns").untail("a")
+	require.ErrorIs(t, err, ErrUnknownMarker, "印の無い行を、外したものとして返さない")
+}
+
+func TestMarkers_rewrite(t *testing.T) {
+	t.Parallel()
+
+	const in = "# ns:begin\na\n# ns:end\nb\n"
+	got, err := New("ns").rewrite(in, false)
+	require.NoError(t, err)
+	assert.Equal(t, "b\n", got)
+	got, err = New("ns").rewrite(in, true)
+	require.NoError(t, err)
+	assert.Equal(t, "a\nb\n", got)
+}

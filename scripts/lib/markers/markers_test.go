@@ -263,3 +263,78 @@ func TestMarkers_Layout(t *testing.T) {
 		})
 	})
 }
+
+func TestMarkers_Keep(t *testing.T) {
+	t.Parallel()
+	m := markers.New("ns")
+
+	for name, c := range map[string]struct{ in, want string }{
+		"区間の中身を残し、印の行を外す":             {"a\n# ns:begin\nb\n# ns:begin\nc\n# ns:end\n# ns:end\nd\n", "a\nb\nc\nd\n"},
+		"line の印を、前の空白と一緒に外す":         {"a  # ns:line\nb // ns:line 理由\nc <!-- ns:line --> d\n", "a\nb\nc d\n"},
+		"印だけの行は落とす":                   {"a\n  # ns:line\nb\n", "a\nb\n"},
+		"replace は前を残し、戻す行を捨てる":       {"<!-- ns:replace-begin -->\nold\n<!-- ns:replace-with -->\n<!-- = new -->\n<!-- ns:replace-end -->\nz\n", "old\nz\n"},
+		"中身が空の replace の跡に、空行を2つ並べない": {"a\n\n# ns:replace-begin\n# ns:replace-with\n# = x\n# ns:replace-end\n\nb\n", "a\n\nb\n"},
+		"別の名前空間の印は残す":                 {"# ns:begin\na # other:line\n# ns:end\nb <!-- ns:line --> <!-- other:line -->\n", "a # other:line\nb <!-- other:line -->\n"},
+		"区間の中の空行を残す":                  {"# ns:begin\na\n\nb\n# ns:end\n", "a\n\nb\n"},
+		"CRLF を保つ":                    {"a # ns:line\r\n# ns:begin\r\nb\r\n# ns:end\r\n", "a\r\nb\r\n"},
+		"印が無ければ変えない":                  {"a\n\n\nb\n", "a\n\n\nb\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := m.Keep(c.in)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+
+	for name, c := range map[string]struct {
+		in   string
+		want error
+	}{
+		"閉じない区間":               {"# ns:begin\na\n", markers.ErrUnbalanced},
+		"知らない語":                {"# ns:lines\n", markers.ErrUnknownMarker},
+		"戻す行の形の誤り":             {"# ns:replace-begin\na\n# ns:replace-with\nb\n# ns:replace-end\n", markers.ErrBadReplacement},
+		"同じコメントに別の印が続く":        {"a # ns:line # other:line\n", markers.ErrUnknownMarker},
+		"replace の区間の中の begin": {"# ns:replace-begin\na # ns:begin\n# ns:replace-end\n", markers.ErrUnbalanced},
+	} {
+		t.Run(name+"はエラーにする", func(t *testing.T) {
+			t.Parallel()
+			got, err := m.Keep(c.in)
+			require.ErrorIs(t, err, c.want)
+			assert.Empty(t, got)
+		})
+	}
+}
+
+func TestCrossing(t *testing.T) {
+	t.Parallel()
+
+	for name, in := range map[string]string{
+		"離れた区間":        "# a:begin\n# a:end\n# b:begin\n# b:end\n",
+		"入れ子":          "# a:begin\n# b:begin\n# b:end\n# a:end\n",
+		"replace の入れ子": "# a:begin\n# b:replace-begin\nx\n# b:replace-end\n# a:end\n",
+		"区間の中の line":   "# a:begin\nx # b:line\n# a:end\n",
+		"印が無い":         "x\n",
+	} {
+		t.Run(name+"は通す", func(t *testing.T) {
+			t.Parallel()
+			require.NoError(t, markers.Crossing(in, []string{"a", "b"}))
+			require.NoError(t, markers.Crossing(in, []string{"b", "a"}))
+		})
+	}
+
+	t.Run("交差は、名前空間の順によらず位置を添えて拒む", func(t *testing.T) {
+		t.Parallel()
+		in := "# a:begin\n# b:begin\n# a:end\n# b:replace-begin\n# b:replace-end\n# b:end\n"
+		for _, nss := range [][]string{{"a", "b"}, {"b", "a"}, {"c", "b", "a"}} {
+			err := markers.Crossing(in, nss)
+			require.ErrorIs(t, err, markers.ErrCrossing)
+			assert.Contains(t, err.Error(), "a の 1-3 行目と b の 2-6 行目")
+		}
+	})
+
+	t.Run("印を解釈できなければ、その理由で拒む", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, markers.Crossing("# b:begin\n", []string{"a", "b"}), markers.ErrUnbalanced)
+	})
+}

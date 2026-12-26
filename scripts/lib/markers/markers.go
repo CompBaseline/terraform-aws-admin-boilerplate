@@ -11,6 +11,8 @@
 // 取り除くと、字下げを残してコメントと `= ` を外した行になる。replace-with は省いてよく、
 // そのときは区間を消すだけになる。replace の区間は入れ子にできない。
 //
+// 区間を消すのが [Markers.Strip]、印だけを外して区間の中身を残すのが [Markers.Keep] である。
+//
 // 名前空間に続く語が上のどれでもない印はエラーにする。綴りを誤った印は、黙って残ると
 // 取り除いたはずの記述が残る。
 package markers
@@ -29,6 +31,8 @@ var (
 	ErrUnbalanced = xerrors.New("印の対応が取れていません")
 	// ErrNestedReplace は、replace の区間の中に replace-begin があることを表す。
 	ErrNestedReplace = xerrors.New("replace の区間は入れ子にできません")
+	// ErrCrossing は、名前空間の違う2つの区間が、入れ子にならずに重なることを表す。
+	ErrCrossing = xerrors.New("名前空間の違う印の区間が交差しています")
 	// ErrBadReplacement は、replace-with の後ろの行が `= ` の形のコメントでないことを表す。
 	ErrBadReplacement = xerrors.New("replace-with の後ろの行が `= ` の形ではありません")
 )
@@ -46,6 +50,9 @@ const (
 // stashed は、replace-with の後ろの1行。字下げ、コメント、`= ` の順に並ぶ。
 var stashed = regexp.MustCompile(`^([ \t]*)(?:(?://|#)[ \t]*=[ \t]?(.*)|<!--[ \t]*=[ \t]?(.*?)[ \t]*-->)$`)
 
+// anyMarker は、どの名前空間かを問わない印。
+var anyMarker = regexp.MustCompile(`(?://|#|<!--)[ \t]*[a-z0-9-]+:(?:begin|end|line|replace-begin|replace-with|replace-end)\b`)
+
 // Markers は、1つの名前空間の印を扱う。
 type Markers struct {
 	ns string
@@ -53,6 +60,8 @@ type Markers struct {
 	// loose は、大文字小文字やコメント記号の違いを問わずに名前空間を探す。re が拾わずに loose が
 	// 拾う行は、綴りの揺れた印である。
 	loose *regexp.Regexp
+	// tail は、行の中の印と、その前の空白。HTML コメントは閉じまで、ほかは行末までを印とする。
+	tail *regexp.Regexp
 }
 
 // New は、名前空間 ns の印を扱う Markers を返します。
@@ -61,6 +70,7 @@ func New(ns string) Markers {
 		ns:    ns,
 		re:    regexp.MustCompile(`(?://|#|<!--)[ \t]*` + regexp.QuoteMeta(ns) + `:([A-Za-z0-9_-]*)`),
 		loose: regexp.MustCompile(`(?i)` + regexp.QuoteMeta(ns) + `[ \t]*:[a-z]`),
+		tail:  regexp.MustCompile(`[ \t]*(?:<!--[ \t]*` + regexp.QuoteMeta(ns) + `:[A-Za-z0-9_-]*.*?-->|(?://|#)[ \t]*` + regexp.QuoteMeta(ns) + `:.*$)`),
 	}
 }
 
@@ -83,7 +93,14 @@ func (m Markers) Count(content string) (int, error) {
 //
 // 印の対応が取れない、解釈できない印がある、replace-with の後ろの行が `= ` の形でない、の
 // いずれかならエラーを返し、内容は返しません。エラーには行番号を付けます。
-func (m Markers) Strip(content string) (string, error) {
+func (m Markers) Strip(content string) (string, error) { return m.rewrite(content, false) }
+
+// Keep は、content から印だけを外し、区間の中身を残した内容を返します。line の印は行に残る字を残し、replace の区間は
+// replace-with より前を残して後ろの行を捨てる。エラーは [Markers.Strip] と同じ。
+func (m Markers) Keep(content string) (string, error) { return m.rewrite(content, true) }
+
+// rewrite は、[Markers.Strip]（keep が false）と [Markers.Keep]（true）の本体です。
+func (m Markers) rewrite(content string, keep bool) (string, error) {
 	lines := strings.Split(content, "\n")
 	// CRLF のファイルは行末の \r を外して解釈し、書き戻すときに付け直す。
 	crlf := strings.Contains(content, "\r\n")
@@ -92,12 +109,23 @@ func (m Markers) Strip(content string) (string, error) {
 			lines[i] = strings.TrimSuffix(lines[i], "\r")
 		}
 	}
-	st := stripState{out: make([]string, 0, len(lines))}
+	st := stripState{out: make([]string, 0, len(lines)), body: keep}
 	for i, line := range lines {
 		no := i + 1
 		kind, ok, err := m.kind(line)
 		if err != nil {
 			return "", xerrors.Wrapf(err, "%d 行目", no)
+		}
+		if keep && ok && kind == kindLine {
+			if line, err = m.untail(line); err != nil {
+				return "", xerrors.Wrapf(err, "%d 行目", no)
+			}
+			// 印だけの行は落とし、字の残る行は印でない行として読む。
+			if ok = strings.TrimSpace(line) == ""; ok {
+				st.seam = true
+
+				continue
+			}
 		}
 		if st.replace != replaceOutside {
 			err = st.inReplace(no, line, kind, ok)
@@ -117,6 +145,16 @@ func (m Markers) Strip(content string) (string, error) {
 	return strings.Join(st.out, "\n"), nil
 }
 
+// untail は、line の印の行から、印とその前の空白を外します。`//` と `#` の印は行末までを外すので、その中に別の名前空間の印が
+// 続く行は ErrUnknownMarker にする。
+func (m Markers) untail(line string) (string, error) {
+	at := m.tail.FindStringIndex(line)
+	if at == nil || len(anyMarker.FindAllString(line[at[0]:at[1]], -1)) > 1 {
+		return "", xerrors.Wrapf(ErrUnknownMarker, "%s: の印を外すと、同じコメントに続く別の印も消えます", m.ns)
+	}
+	return line[:at[0]] + line[at[1]:], nil
+}
+
 // replace の区間の中での位置。
 const (
 	replaceOutside = iota // 区間の外
@@ -127,6 +165,8 @@ const (
 // stripState は、Strip が行を順に読む間の状態。
 type stripState struct {
 	out []string
+	// body は、区間の中身を残し、replace-with の後ろの行を捨てることを表す。
+	body bool
 	// seam は、直前に行を取り除いたことを表す。取り除いた跡に空行が2つ並ぶのを避ける。
 	seam         bool
 	depth        int
@@ -158,6 +198,7 @@ func (s *stripState) inReplace(no int, line, kind string, ok bool) error {
 		s.replace = replaceAfter
 	case ok && kind == kindReplaceEnd:
 		s.replace = replaceOutside
+		s.seam = true
 	case ok:
 		return xerrors.Wrapf(ErrUnbalanced, "%d 行目: replace の区間の中に %s があります", no, kind)
 	case s.replace == replaceAfter:
@@ -165,9 +206,13 @@ func (s *stripState) inReplace(no int, line, kind string, ok bool) error {
 		if err != nil {
 			return xerrors.Wrapf(err, "%d 行目", no)
 		}
-		if s.depth == 0 {
+		if s.body {
+			s.seam = true
+		} else if s.depth == 0 {
 			s.keep(restored)
 		}
+	case s.body:
+		s.keep(line)
 	default:
 		s.seam = true
 	}
@@ -189,6 +234,7 @@ func (s *stripState) outside(no int, line, kind string, ok bool) error {
 			return xerrors.Wrapf(ErrUnbalanced, "%d 行目: begin の無い end です", no)
 		}
 		s.depth--
+		s.seam = true
 	case ok && kind == kindLine:
 		s.seam = true
 	case ok && kind == kindReplaceBegin:
@@ -197,7 +243,7 @@ func (s *stripState) outside(no int, line, kind string, ok bool) error {
 		s.replaceStart = no
 	case ok:
 		return xerrors.Wrapf(ErrUnbalanced, "%d 行目: replace-begin の無い %s です", no, kind)
-	case s.depth == 0:
+	case s.depth == 0 || s.body:
 		s.keep(line)
 	default:
 		s.seam = true
@@ -254,6 +300,8 @@ type Layout struct {
 	InRegion []bool
 	// Marks は、印の行の行番号を昇順に並べたもの。
 	Marks []int
+	// Regions は、入れ子の外側の区間の、最初と最後の行番号（印の行を含む）を、現れた順に並べたもの。
+	Regions [][2]int
 }
 
 // Layout は、content の印の区間と印の行を返します。印の解釈に失敗するときは、[Markers.Strip] と同じエラーを返します。
@@ -263,13 +311,16 @@ func (m Markers) Layout(content string) (Layout, error) {
 	}
 	lines := strings.Split(content, "\n")
 	l := Layout{InRegion: make([]bool, len(lines)+1)}
-	depth, replace := 0, false
+	depth, replace, start := 0, false, 0
 	for i, line := range lines {
 		no := i + 1
 		kind, ok, _ := m.kind(strings.TrimSuffix(line, "\r"))
 		if ok {
 			l.Marks = append(l.Marks, no)
 			l.InRegion[no] = true
+			if outer := depth == 0 && !replace; outer && kind != kindLine {
+				start = no
+			}
 			switch kind {
 			case kindBegin:
 				depth++
@@ -280,9 +331,41 @@ func (m Markers) Layout(content string) (Layout, error) {
 			case kindReplaceEnd:
 				replace = false
 			}
+			if depth == 0 && !replace && kind != kindLine {
+				l.Regions = append(l.Regions, [2]int{start, no})
+			}
 			continue
 		}
 		l.InRegion[no] = depth > 0 || replace
 	}
 	return l, nil
+}
+
+// Crossing は、content の名前空間 nss の区間が、名前空間をまたいで交差しないことを確かめます。交差すれば、位置を添えて
+// ErrCrossing を返す。交差した区間は、取り除く順で結果が変わる。印の解釈に失敗するときは [Markers.Strip] と同じエラーを返す。
+func Crossing(content string, nss []string) error {
+	regions := make([][][2]int, len(nss))
+	for i, ns := range nss {
+		l, err := New(ns).Layout(content)
+		if err != nil {
+			return err
+		}
+		regions[i] = l.Regions
+	}
+	for i := range regions {
+		for j := i + 1; j < len(regions); j++ {
+			for _, a := range regions[i] {
+				for _, b := range regions[j] {
+					first, ns, second, other := a, nss[i], b, nss[j]
+					if b[0] < a[0] {
+						first, ns, second, other = b, nss[j], a, nss[i]
+					}
+					if second[0] <= first[1] && second[1] > first[1] {
+						return xerrors.Wrapf(ErrCrossing, "%s の %d-%d 行目と %s の %d-%d 行目", ns, first[0], first[1], other, second[0], second[1])
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
