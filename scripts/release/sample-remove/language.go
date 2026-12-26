@@ -285,32 +285,40 @@ func checkUntranslated(root string, files []string, fold folding, p *plan) error
 }
 
 // exemptPaths は、免除の宣言 raw の exempt の表の path を返します。猶予の表の path は、訳の無い文書なので数えない。知らない表が
-// 在るか、path がちょうど1つでない表が在れば errPair。
+// 在るか、空でない path がちょうど1つでない表が在れば errPair。
 func exemptPaths(raw string) ([]string, error) {
-	var out []string
-	table, tables := "", 0
+	table := ""
+	var tables [][]string
 	for _, line := range strings.Split(raw, "\n") {
-		if m := exemptTableRe.FindStringSubmatch(line); m != nil {
-			table = m[1]
-			if table != "exempt" && table != "pending" {
-				return nil, xerrors.Wrapf(errPair, "%s の知らない表 %q", exemptFile, table)
-			}
-			if len(out) != tables {
-				break
+		if strings.HasPrefix(strings.TrimSpace(line), "[") {
+			var err error
+			if table, err = exemptTable(line); err != nil {
+				return nil, err
 			}
 			if table == "exempt" {
-				tables++
+				tables = append(tables, nil)
 			}
-		} else if strings.HasPrefix(strings.TrimSpace(line), "[") {
-			return nil, xerrors.Wrapf(errPair, "%s の表の見出しを読めません: %s", exemptFile, line)
 		} else if m := exemptPathRe.FindStringSubmatch(line); m != nil && table == "exempt" {
-			out = append(out, m[1])
+			tables[len(tables)-1] = append(tables[len(tables)-1], m[1])
 		}
 	}
-	if len(out) != tables {
-		return nil, xerrors.Wrapf(errPair, "%s の %d 個目の exempt の表の path が1つではありません", exemptFile, tables)
+	out := make([]string, 0, len(tables))
+	for i, t := range tables {
+		if len(t) != 1 || t[0] == "" {
+			return nil, xerrors.Wrapf(errPair, "%s の %d 個目の exempt の表の path が1つではありません", exemptFile, i+1)
+		}
+		out = append(out, t[0])
 	}
 	return out, nil
+}
+
+// exemptTable は、免除の宣言の表の見出しの行 line の、表の名前を返します。読めないか知らない表なら errPair。
+func exemptTable(line string) (string, error) {
+	m := exemptTableRe.FindStringSubmatch(line)
+	if m == nil || (m[1] != "exempt" && m[1] != "pending") {
+		return "", xerrors.Wrapf(errPair, "%s の知らない表 %q", exemptFile, line)
+	}
+	return m[1], nil
 }
 
 // checkUntracked は、言語の区分と取り除く道具が消すディレクトリに、追跡していないファイルが無いことを確かめます。git で戻せないので消さない。
@@ -497,9 +505,11 @@ func fragments(s mddoc.Structure) []string {
 		dest, frag, _ := strings.Cut(r.Raw, "#")
 		if name, _, _ := strings.Cut(dest, "?"); name == "" {
 			id, _ := mddoc.Unescape(frag)
-			if at, ok := anchors.Find(id); ok {
-				frag = at
+			at, ok := anchors.Find(id)
+			if !ok && frag != "" {
+				at = "#" + frag
 			}
+			frag = at
 		}
 		out = append(out, frag)
 	}

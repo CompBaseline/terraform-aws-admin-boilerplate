@@ -581,6 +581,7 @@ func Test_fragments(t *testing.T) {
 	assert.NotEqual(t, fragments(en), fragments(structure("# 甲\n\n[x](#甲) [y](b.md#d) [z](b.md)\n")))
 	assert.Equal(t, fragments(structure("# A\n\n[x](?v=1#a)\n")), fragments(structure("# 甲\n\n[x](?v=1#甲)\n")), "`?` の付いた、同じ文書の中のリンク")
 	assert.NotEqual(t, fragments(structure("# A\n\n[x](?v=1#none)\n")), fragments(structure("# A\n\n[x](?v=1)\n")), "当たらないアンカーと、アンカーの無いリンク")
+	assert.NotEqual(t, fragments(structure("# A\n\n[x](#h0)\n")), fragments(structure("# A\n\n[x](#a)\n")), "当たらないアンカーの字面が、見出しの位置と同じ")
 	assert.NotEqual(t, fragments(en), fragments(structure("# 甲\n\n[x](#none) [y](b.md#c) [z](b.md)\n")))
 }
 
@@ -769,10 +770,24 @@ func Test_exemptPaths(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a.md", "c/**"}, got)
 	for _, raw := range []string{"[[unknown]]\npath = \"a.md\"\n", "[other]\n", "[[exempt]]\nPath = \"a.md\"\n", "[[exempt]]\npath = \"a.md\"\npath = \"b.md\"\n",
-		"[[exempt]]\npath = \"a.md\"\npath = \"\"\n", "[[exempt]\npath = \"a.md\"\n", "[exempt]]\npath = \"a.md\"\n", "[exempt]\npath = \"a.md\"\n",
+		"[[exempt]]\npath = \"a.md\"\npath = \"\"\n", "[[exempt]]\npath = \"\"\n", "[[exempt]\npath = \"a.md\"\n", "[exempt]]\npath = \"a.md\"\n", "[exempt]\npath = \"a.md\"\n",
 		"[[exempt]]\npath = \"a.md\"\npath = \"b.md\"\n[[exempt]]\n", "[[exempt]]\n[[exempt]]\npath = \"a.md\"\npath = \"b.md\"\n"} {
 		_, err := exemptPaths(raw)
 		require.ErrorIs(t, err, errPair, raw)
+	}
+}
+
+func Test_exemptTable(t *testing.T) {
+	t.Parallel()
+
+	for line, want := range map[string]string{"[[exempt]]": "exempt", "  [[pending]] # x": "pending"} {
+		got, err := exemptTable(line)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+	for _, line := range []string{"[exempt]", "[[exempt]", "[[other]]", "[[]]"} {
+		_, err := exemptTable(line)
+		require.ErrorIs(t, err, errPair, line)
 	}
 }
 
