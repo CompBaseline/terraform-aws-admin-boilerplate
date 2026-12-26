@@ -406,7 +406,13 @@ jobs:
           # ほかの区分を取り除き済みの木では、道具も言語と一緒に消える。
           p=scripts/release/sample-remove
           if [ -e "$p" ]; then
-            make setup-remove-all DRY_RUN=1 RUNNER_MODE=host
+            if [ "$LANG_CHOICE" = both ]; then
+              # en と ja は folded-language-tree が最後まで取り除く。
+              make setup-remove-all RUNNER_MODE=host
+              if [ -e "$p" ]; then echo "the removal tool remains"; exit 1; fi
+              git reset --quiet --hard
+              git clean --quiet -fd
+            fi
             git grep -q -E "$pattern" -- "$p" || { echo "$p has no mention; drop it from the exceptions"; exit 1; }
             exclude+=(":(exclude)$p")
           fi

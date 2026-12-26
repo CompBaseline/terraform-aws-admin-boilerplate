@@ -179,7 +179,7 @@ type folding struct {
 }
 
 // seedLanguage は、言語の選択 c の文書の移し替えを p に置きます。印の解釈より先に置くので、後の段は移した後の本文を読む。
-func seedLanguage(root string, c choice, ds []domain, files []string, p *plan) (folding, error) {
+func seedLanguage(root string, c choice, files []string, p *plan) (folding, error) {
 	fold := folding{choice: c, canon: map[string]string{}}
 	var translations []string
 	for _, f := range files {
@@ -491,7 +491,7 @@ func fragments(s mddoc.Structure) []string {
 	out := make([]string, 0, len(s.Refs))
 	for _, r := range s.Refs {
 		dest, frag, _ := strings.Cut(r.Raw, "#")
-		if dest == "" {
+		if name, _, _ := strings.Cut(dest, "?"); name == "" {
 			id, _ := mddoc.Unescape(frag)
 			frag, _ = anchors.Find(id)
 		}

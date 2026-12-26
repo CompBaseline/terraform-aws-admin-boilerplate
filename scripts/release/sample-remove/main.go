@@ -507,7 +507,7 @@ func buildKeeping(root string, ds []domain, list func(string) ([]string, error),
 	lang := choiceOf(ds)
 	var fold folding
 	if lang != "" {
-		if fold, err = seedLanguage(root, lang, ds, files, &p); err != nil {
+		if fold, err = seedLanguage(root, lang, files, &p); err != nil {
 			return plan{}, err
 		}
 	}
@@ -1029,7 +1029,7 @@ func apply(root string, p plan) error {
 	}
 	for _, d := range slices.Concat(p.deletes, p.translations) {
 		if err := r.RemoveAll(d); err != nil {
-			return xerrors.Wrapf(err, "❌ %s を消せません", d)
+			return xerrors.Wrapf(err, "❌ %s を消せません。書き換えは済んでいるので、始める前に変更が無かった木なら git reset --hard HEAD で戻ります", d)
 		}
 	}
 	return nil

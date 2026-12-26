@@ -577,6 +577,7 @@ func Test_fragments(t *testing.T) {
 	require.Len(t, fragments(en), 3)
 	assert.Equal(t, fragments(en), fragments(ja))
 	assert.NotEqual(t, fragments(en), fragments(structure("# 甲\n\n[x](#甲) [y](b.md#d) [z](b.md)\n")))
+	assert.Equal(t, fragments(structure("# A\n\n[x](?v=1#a)\n")), fragments(structure("# 甲\n\n[x](?v=1#甲)\n")), "`?` の付いた、同じ文書の中のリンク")
 	assert.NotEqual(t, fragments(en), fragments(structure("# 甲\n\n[x](#none) [y](b.md#c) [z](b.md)\n")))
 }
 
@@ -695,7 +696,7 @@ func Test_seedLanguage(t *testing.T) {
 		t.Helper()
 		root := langTree(t, nil)
 		files, p := langPlan(t, root)
-		fold, err := seedLanguage(root, c, withChoice(langDomains, c), files, p)
+		fold, err := seedLanguage(root, c, files, p)
 		require.NoError(t, err)
 		assert.Equal(t, c, fold.choice)
 		return fold, p
