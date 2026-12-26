@@ -43,7 +43,7 @@ Do NOT use this skill for:
 
 **Until these are settled, do not read the file tree and do not write anything.**
 
-**Each README is an English canonical with its Japanese translation `README.ja.md` beside it** (ADR-0701 decisions 6-7). Update the canonical first, then bring the translation in line in the same change.
+**Each README is an English canonical with its Japanese translation `README.ja.md` beside it** (ADR-0701 decisions 6-7). Update the canonical first, then bring the translation in line in the same change. <!-- doc-pair:line -->
 
 ## How the Sync Works
 
@@ -78,8 +78,12 @@ Compare the entries the README lists with the actual entries.
 
 ## Repo Conventions
 
+<!-- doc-pair:replace-begin -->
 - The canonical README is in English, and `README.ja.md` is its Japanese translation (ADR-0701 decisions 6-7). HCL identifiers,
   file names and directory names, and technical terms keep their spelling in both.
+<!-- doc-pair:replace-with -->
+<!-- = - The README is in English. HCL identifiers, file names and directory names, and technical terms keep their spelling. -->
+<!-- doc-pair:replace-end -->
 - Keep the order and format (table, bullet list, prose) of the existing sections, unless the user explicitly asks for a restructure.
 - **Leave prose that is still correct as it is.** Do not rewrite for style. Keep the diff minimal.
 - **Do not write change history or background** (ADR-0701 decision 3). "Previously" and "changed to" belong to git.
