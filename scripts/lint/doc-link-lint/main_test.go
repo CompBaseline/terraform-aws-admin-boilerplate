@@ -42,16 +42,16 @@ func linkTree(t *testing.T, files map[string]string) string {
 	return root
 }
 
-// goodFiles は問題の無い木: リポジトリの中を指すリンクが2本（b/README.md のアンカーと a/c.md）、訳のリンクが1本。
+// goodFiles は問題の無い木: リポジトリの中を指すリンクが2本（b/README.md のアンカーと a/c.md）、a/notes.md のリンクが1本。
 func goodFiles() map[string]string {
 	return map[string]string{
-		"CLAUDE.md":     "@AGENTS.md\n",
-		"a/SKILL.md":    "---\nname: x\n---\n# T\n\n[b](../b/README.md#usage) [r]\n\n[r]: c.md\n",
-		"a/SKILL.ja.md": "> 注記\n\n# 題\n\n[b](../b/README.md#usage)\n",
-		"a/c.md":        "# C\n",
-		"b/README.md":   "# B\n\n## Usage\n",
-		"todo/x.md":     "# x\n",
-		"other.txt":     "x\n",
+		"CLAUDE.md":   "@AGENTS.md\n",
+		"a/SKILL.md":  "---\nname: x\n---\n# T\n\n[b](../b/README.md#usage) [r]\n\n[r]: c.md\n",
+		"a/notes.md":  "> 注記\n\n# 題\n\n[b](../b/README.md#usage)\n",
+		"a/c.md":      "# C\n",
+		"b/README.md": "# B\n\n## Usage\n",
+		"todo/x.md":   "# x\n",
+		"other.txt":   "x\n",
 	}
 }
 
@@ -100,9 +100,9 @@ func Test_run(t *testing.T) {
 			edit: func(f map[string]string) { f["todo/x.md"] = "[x][<!-- a]\n[y][<!-- a]\n~~~\n-->\n[<!-- a]: a.md\n" },
 			want: "todo/x.md: 参照の定義が定まらないので、リンクを照らせません",
 		},
-		"訳の壊れたリンク": {
-			edit: func(f map[string]string) { f["a/SKILL.ja.md"] = "# 題\n\n[b](../b/README.md#使い方)\n" },
-			want: "a/SKILL.ja.md:3: リンク \"../b/README.md#使い方\" のアンカー \"#使い方\" が、\"b/README.md\" の見出しにも明示のアンカーにもありません",
+		"日本語のアンカーの壊れたリンク": {
+			edit: func(f map[string]string) { f["a/notes.md"] = "# 題\n\n[b](../b/README.md#使い方)\n" },
+			want: "a/notes.md:3: リンク \"../b/README.md#使い方\" のアンカー \"#使い方\" が、\"b/README.md\" の見出しにも明示のアンカーにもありません",
 		},
 	} {
 		t.Run(name+"は errFindings（終了コード 1）", func(t *testing.T) {
@@ -234,7 +234,8 @@ func Test_run(t *testing.T) {
 func Test_markdown(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"a.ja.md", "a.md", "z.md"}, markdown([]string{"z.md", "a.md", "b.txt", "x.MD", "a.ja.md"}))
+	assert.Equal(t, []string{"a.md", "z.md"}, markdown([]string{"z.md", "a.md", "b.txt", "x.MD"}))
+	assert.Equal(t, []string{"a.ja.md", "a.md"}, markdown([]string{"a.md", "a.ja.md"})) // doc-pair:line
 }
 
 func Test_exitCode(t *testing.T) {

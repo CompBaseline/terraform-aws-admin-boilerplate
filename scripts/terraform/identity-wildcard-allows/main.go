@@ -11,10 +11,10 @@
 package main
 
 import (
-	"errors"
+	"errors" // doc-pair:line
 	"fmt"
 	"io"
-	"io/fs"
+	"io/fs" // doc-pair:line
 	"log"
 	"maps"
 	"os"
@@ -29,10 +29,15 @@ import (
 const (
 	declPath = "conftest/plan/decl.json"
 	adrPath  = "usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md"
-	// adrTranslationPath は adrPath の日本語の訳です。在れば、同じ組の表を訳の区間にも書く。
-	adrTranslationPath = "usecases/deployment-identity/docs/adr/0201-enumerated-permissions.ja.md"
-	filePerm           = 0o644
+	filePerm = 0o644
 )
+
+// doc-pair:begin
+
+// adrTranslationPath は adrPath の日本語の訳です。在れば、同じ組の表を訳の区間にも書く。
+const adrTranslationPath = "usecases/deployment-identity/docs/adr/0201-enumerated-permissions.ja.md"
+
+// doc-pair:end
 
 var errUsage = xerrors.New("usage: identity-wildcard-allows <apply|check|propose -inputs <dir>>")
 
@@ -85,6 +90,7 @@ func sync(root string, checkOnly bool, out io.Writer) error {
 		writes[adrPath] = next
 	}
 
+	// doc-pair:begin
 	jaFile := filepath.Join(root, filepath.FromSlash(adrTranslationPath))
 	ja, err := os.ReadFile(filepath.Clean(jaFile))
 	switch {
@@ -100,6 +106,7 @@ func sync(root string, checkOnly bool, out io.Writer) error {
 			writes[adrTranslationPath] = nextJa
 		}
 	}
+	// doc-pair:end
 
 	comboCount := 0
 	for _, cs := range d.ExceptionRows {

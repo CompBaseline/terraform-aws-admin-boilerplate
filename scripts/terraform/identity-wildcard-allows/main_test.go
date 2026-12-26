@@ -175,6 +175,7 @@ func Test_sync(t *testing.T) {
 		require.NoError(t, sync(root, true, &bytes.Buffer{}))
 	})
 
+	// doc-pair:begin
 	t.Run("訳が在れば、apply は正本と同じ組の表を訳の区間にも書き、check は訳のずれも落とす", func(t *testing.T) {
 		t.Parallel()
 
@@ -197,6 +198,8 @@ func Test_sync(t *testing.T) {
 		require.NoError(t, sync(root, true, &bytes.Buffer{}))
 	})
 
+	// doc-pair:end
+	// doc-pair:begin
 	t.Run("訳の区間の数が正本と合わなければ、どちらも書かずに誤りを返す", func(t *testing.T) {
 		t.Parallel()
 
@@ -208,6 +211,8 @@ func Test_sync(t *testing.T) {
 		assert.Equal(t, soundADR, readADR(t, root))
 	})
 
+	// doc-pair:end
+	// doc-pair:begin
 	t.Run("訳の区間の数が同じでも並びが正本と逆なら、正本の更新が要ってもどちらも書かずに誤りを返す", func(t *testing.T) {
 		t.Parallel()
 
@@ -225,6 +230,8 @@ func Test_sync(t *testing.T) {
 		assert.Equal(t, reversed, string(got))
 	})
 
+	// doc-pair:end
+	// doc-pair:begin
 	t.Run("正本の区間の更新が要っても訳の区間の並びが合わなければ、正本も書かずに誤りを返す", func(t *testing.T) {
 		t.Parallel()
 
@@ -237,6 +244,8 @@ func Test_sync(t *testing.T) {
 		assert.Equal(t, empty, readADR(t, root))
 	})
 
+	// doc-pair:end
+	// doc-pair:begin
 	t.Run("正本と訳の両方の区間が古ければ、apply は訳へ生成し直した正本の区間を写す", func(t *testing.T) {
 		t.Parallel()
 
@@ -252,6 +261,8 @@ func Test_sync(t *testing.T) {
 		assert.Equal(t, "> 訳の注記\n\n"+soundADR, string(ja))
 	})
 
+	// doc-pair:end
+	// doc-pair:begin
 	t.Run("訳が在るのに読めなければ、不在とせずに訳を名指して誤りを返す", func(t *testing.T) {
 		t.Parallel()
 
@@ -264,6 +275,21 @@ func Test_sync(t *testing.T) {
 		err := sync(root, true, &bytes.Buffer{})
 		require.ErrorIs(t, err, os.ErrPermission)
 		assert.Contains(t, err.Error(), adrTranslationPath)
+	})
+
+	// doc-pair:end
+	t.Run("ADR が在るのに読めなければ、ADR を名指して誤りを返す", func(t *testing.T) {
+		t.Parallel()
+
+		root := writeRepo(t, soundDecl, soundADR)
+		testenv.RequireNonRoot(t, "読めないファイルを root は読めてしまう")
+		adr := filepath.Join(root, filepath.FromSlash(adrPath))
+		require.NoError(t, os.Chmod(adr, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(adr, 0o600) })
+
+		err := sync(root, true, &bytes.Buffer{})
+		require.ErrorIs(t, err, os.ErrPermission)
+		assert.Contains(t, err.Error(), adrPath)
 	})
 
 	t.Run("宣言の組を変えると check が落ちる", func(t *testing.T) {
