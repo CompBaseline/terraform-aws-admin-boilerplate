@@ -198,14 +198,17 @@ func TestParseReadmeRoles_コメント(t *testing.T) {
 
 	const table = "| Role | Role name |\n| --- | --- |\n| plan | a |\n"
 	for name, c := range map[string]struct{ src, want string }{
-		"表の全体がコメントの中":        {"<!--\n" + table + "\n-->\n", "掛かっています"},
-		"見出しの行の頭にコメント":       {"<!-- x -->" + table, "見出しの行が 0 行"},
-		"表の途中のコメントだけの行":      {table + "<!-- x -->\n| plan | b |\n", "行 3 個 / 読めた role 1 個"},
-		"表の行の中のコメント":         {"| Role | Role name |\n| --- | --- |\n| plan | a <!-- x --> |\n", "掛かっています"},
-		"コメントの中と外に1つずつ":      {"<!--\n" + table + "\n-->\n\n" + table, "見出しの行が 2 行"},
-		"表の前で開いたまま閉じないコメント":  {"<!-- x\n\n" + table, "1 行目で開いたコメント"},
-		"表の後ろで開いたまま閉じないコメント": {table + "\n<!-- x\n", "5 行目で開いたコメント"},
-		"フェンスの印を持つコメントの前と後ろ": {table + "\n<!--\n~~~\n-->\n\n" + table, "見出しの行が 2 行"},
+		"表の全体がコメントの中":                {"<!--\n" + table + "\n-->\n", "掛かっています"},
+		"見出しの行の頭にコメント":               {"<!-- x -->" + table, "見出しの行が 0 行"},
+		"表の途中のコメントだけの行":              {table + "<!-- x -->\n| plan | b |\n", "行 3 個 / 読めた role 1 個"},
+		"表の行の中のコメント":                 {"| Role | Role name |\n| --- | --- |\n| plan | a <!-- x --> |\n", "掛かっています"},
+		"コメントの中と外に1つずつ":              {"<!--\n" + table + "\n-->\n\n" + table, "見出しの行が 2 行"},
+		"表の前で開いたまま閉じないコメント":          {"<!-- x\n\n" + table, "1 行目で開いたコメント"},
+		"表の後ろで開いたまま閉じないコメント":         {table + "\n<!-- x\n", "5 行目で開いたコメント"},
+		"フェンスの印を持つコメントの前と後ろ":         {table + "\n<!--\n~~~\n-->\n\n" + table, "見出しの行が 2 行"},
+		"表の前のコメントの中のフェンスの印":          {"<!--\n~~~\n-->\n\n" + table, "決められません"},
+		"行をまたぐインラインコードの後ろの、フェンスの中の表": {"x `a\nb <!-- c` d\n\n```text\n-->\n\n" + table + "\n```\n", "決められません"},
+		"フェンスの中の表と、その後ろの本物の表":        {"x `a\nb <!-- c` d\n\n```text\n-->\n\n" + table + "\n```\n\n" + strings.ReplaceAll(table, "plan", "apply"), "決められません"},
 	} {
 		t.Run(name+"は読まずに止まる", func(t *testing.T) {
 			t.Parallel()
@@ -217,10 +220,16 @@ func TestParseReadmeRoles_コメント(t *testing.T) {
 
 	t.Run("表の外のコメントは問わない", func(t *testing.T) {
 		t.Parallel()
-		got, err := ParseReadmeRoles(doclang.English, []byte("<!--\n~~~\n-->\n\n"+table+"\n<!-- y -->\n"))
+		got, err := ParseReadmeRoles(doclang.English, []byte("<!--\nx\n-->\n\n"+table+"\n<!-- y -->\n"))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"plan"}, got)
 	})
+}
+
+func Test_outsideFence(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"a", "", "", "", "<!-- b", ""}, outsideFence([]byte("a\n```\nx\n```\n<!-- b\n")))
 }
 
 func Test_readmeHeads(t *testing.T) {

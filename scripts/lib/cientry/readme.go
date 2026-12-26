@@ -31,7 +31,11 @@ var (
 // ParseReadmeRoles は、言語 lang で書いた Markdown のソース src の、先頭の2つの列が role と role の名前の表から、Role の列の role を
 // 書かれた順で返します。
 //
-// コードフェンスの中の行は見ません。HTML コメントに掛かる表と、閉じないコメントは [ErrReadmeParse] です。見出しの行はちょうど1つで、その次の行は見出しと同じ列の数の区切りの行に限ります。表の行は区切りの行に続く `|` で始まる行で、
+// コードフェンスの中の行は見ません。HTML コメントに掛かる表と、閉じないコメントは [ErrReadmeParse] です。
+// コメントの走査は、行をまたぐインラインコードの中の `<!--` もコメントの始まりと読み、続くフェンスを見落とす。そこで、コメントを見ない
+// 走査とも見出しの位置を突き合わせ、食い違えば [ErrReadmeParse] にします。
+//
+// 見出しの行はちょうど1つで、その次の行は見出しと同じ列の数の区切りの行に限ります。表の行は区切りの行に続く `|` で始まる行で、
 // `|` で終わり、列の数が見出しと同じものに限ります。Role の列は role の形で、重複してはいけません。これ以外の形と
 // 0行は [ErrReadmeParse] です。読めた行数は、区切りの行から最初の空行までの行の数と突き合わせます（ADR-0702
 // 決定15）。
@@ -40,9 +44,13 @@ func ParseReadmeRoles(lang doclang.Lang, src []byte) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	heads := readmeHeads(lines, doclang.Pick(lang, readmeHeadRe, readmeHeadReJa))
+	head := doclang.Pick(lang, readmeHeadRe, readmeHeadReJa)
+	heads := readmeHeads(lines, head)
 	if len(heads) != 1 {
 		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("role の表の見出しの行が %d 行です（1行を期待）", len(heads)))
+	}
+	if byFence := readmeHeads(outsideFence(src), head); !slices.Equal(heads, byFence) {
+		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("%d 行目: role の表の見出しが、コードフェンスの中かどうかを決められません（前に在る HTML コメントとフェンスの印を分けてください）", heads[0]+1))
 	}
 	h := heads[0]
 	cols := len(tableCells(lines[h]))
@@ -84,6 +92,15 @@ func unfenced(src []byte) (lines, visible []string, err error) {
 		lines[l.Number-1], visible[l.Number-1] = raw[l.Number-1], l.Text
 	}
 	return lines, visible, nil
+}
+
+// outsideFence は、src の行のうち、HTML コメントを考えずに読んだコードフェンスの行と中身を空の行にして返します。
+func outsideFence(src []byte) []string {
+	out := make([]string, strings.Count(string(src), "\n")+1)
+	for _, l := range mdscan.Lines(src) {
+		out[l.Number-1] = l.Text
+	}
+	return out
 }
 
 // commented は、from から to の前まで（0始まり）の行のうち、HTML コメントに掛かる最初の行の番号（1始まり）を返します。
