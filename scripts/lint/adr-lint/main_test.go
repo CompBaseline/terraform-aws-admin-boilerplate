@@ -3278,3 +3278,14 @@ func Test_requireReferences(t *testing.T) {
 		assert.Contains(t, err.Error(), "b")
 	})
 }
+
+func Test_canonicalNumbers(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, map[int]bool{1: true, 2: true}, canonicalNumbers([]doc{
+		{number: 1},
+		{number: 2},
+		{number: 3, translation: true}, // doc-pair:line
+	}))
+	assert.Empty(t, canonicalNumbers(nil))
+}

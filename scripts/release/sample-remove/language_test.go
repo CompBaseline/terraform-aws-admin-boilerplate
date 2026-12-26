@@ -737,7 +737,7 @@ func Test_joinTranslation(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, c.want, got)
 	}
-	for _, ja := range []string{"", "# 甲\n", "> b.md の訳。\n\n# 甲\n", "> ba.md の訳。\n\n# 甲\n", "> x/a.md の訳。\n\n# 甲\n", "> a.md の訳。\n\n"} {
+	for _, ja := range []string{"", "# 甲\n", "> b.md の訳。\n\n# 甲\n", "> aa.md の訳。\n\n# 甲\n", "> x/a.md の訳。\n\n# 甲\n", "> a.md の訳。\n\n"} {
 		_, err := joinTranslation("a.md", "# A\n", ja)
 		require.ErrorIs(t, err, errPair, ja)
 	}

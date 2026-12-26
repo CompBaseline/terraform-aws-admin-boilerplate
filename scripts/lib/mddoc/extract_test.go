@@ -1040,3 +1040,11 @@ func Test_atxText(t *testing.T) {
 		})
 	}
 }
+
+func Test_extractor_anchor(t *testing.T) {
+	t.Parallel()
+
+	got := Extract("# Top\n\n> ## Quoted\n\n- ### In list\n\nSet\n---\n", 0)
+	assert.Equal(t, []string{"Top", "Quoted", "In list", "Set"}, got.AnchorTexts)
+	assert.Equal(t, []string{"#", NestedHeading, NestedHeading, "##"}, got.AnchorLevels)
+}
