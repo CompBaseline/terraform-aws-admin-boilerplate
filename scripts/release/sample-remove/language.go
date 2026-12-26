@@ -64,7 +64,7 @@ var (
 	// resultsRe は、repo-lint が検査の結果を集める行のうち、対の検査のもの。YAML のブロック文字列の中なので印を置けない。
 	resultsRe     = regexp.MustCompile(`(?m)^ *doc-pair-lint \$\{\{ steps\.doc-pair-lint\.outcome \}\} .*\n`)
 	exemptTableRe = regexp.MustCompile(`^\s*\[\[([^\[\]"]+)\]\]\s*(?:#.*)?$`)
-	exemptPathRe  = regexp.MustCompile(`^\s*path\s*=\s*"([^"]+)"`)
+	exemptPathRe  = regexp.MustCompile(`^\s*path\s*=\s*"([^"]*)"`)
 	externalRe    = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)`)
 )
 
@@ -314,7 +314,11 @@ func exemptPaths(raw string) ([]string, error) {
 }
 
 // checkUntracked は、言語の区分と取り除く道具が消すディレクトリに、追跡していないファイルが無いことを確かめます。git で戻せないので消さない。
-func checkUntracked(root string, ds []domain, files []string) error {
+func checkUntracked(root string, ds []domain, list func(string) ([]string, error)) error {
+	files, err := list(root)
+	if err != nil {
+		return err
+	}
 	for _, d := range ds {
 		if d.classOf() != classLanguage && d.classOf() != classRemover {
 			continue
@@ -493,7 +497,9 @@ func fragments(s mddoc.Structure) []string {
 		dest, frag, _ := strings.Cut(r.Raw, "#")
 		if name, _, _ := strings.Cut(dest, "?"); name == "" {
 			id, _ := mddoc.Unescape(frag)
-			frag, _ = anchors.Find(id)
+			if at, ok := anchors.Find(id); ok {
+				frag = at
+			}
 		}
 		out = append(out, frag)
 	}

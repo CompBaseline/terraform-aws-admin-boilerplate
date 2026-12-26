@@ -114,6 +114,7 @@ func Test_run_language(t *testing.T) {
 		assert.NotContains(t, got, "docs/a.ja.md")
 		assert.Equal(t, "---\nname: a\n---\n\n# 文書 A\n\n[b](b.md#2つ目の節) と [ここ](#自分の節) を見る。\n\n## 自分の節\n\n1つの文書。\n", got["docs/a.md"])
 		assert.True(t, strings.HasPrefix(got["docs/b.md"], "# 文書 B\n"), got["docs/b.md"])
+		assert.Contains(t, got["docs/b.md"], "<!-- sample:begin -->", "ほかの区分の印は残す")
 		assert.Equal(t, "ja\n", got[languageFile])
 		assert.Contains(t, got[doclangFile], "const Current = Japanese\n")
 	})
@@ -129,6 +130,7 @@ func Test_run_language(t *testing.T) {
 		assert.True(t, strings.HasSuffix(got["docs/b.ja.md"], "\n## 2つ目の節\n\n終わり\n"), got["docs/b.ja.md"])
 		assert.Contains(t, got, exemptFile)
 		assert.Contains(t, got[repoLintFile], "doc-pair-lint ${{")
+		assert.Contains(t, got["docs/b.md"], "<!-- sample:begin -->", "ほかの区分の印は残す")
 		assert.Equal(t, "both\n", got[languageFile])
 	})
 
@@ -578,6 +580,7 @@ func Test_fragments(t *testing.T) {
 	assert.Equal(t, fragments(en), fragments(ja))
 	assert.NotEqual(t, fragments(en), fragments(structure("# 甲\n\n[x](#甲) [y](b.md#d) [z](b.md)\n")))
 	assert.Equal(t, fragments(structure("# A\n\n[x](?v=1#a)\n")), fragments(structure("# 甲\n\n[x](?v=1#甲)\n")), "`?` の付いた、同じ文書の中のリンク")
+	assert.NotEqual(t, fragments(structure("# A\n\n[x](?v=1#none)\n")), fragments(structure("# A\n\n[x](?v=1)\n")), "当たらないアンカーと、アンカーの無いリンク")
 	assert.NotEqual(t, fragments(en), fragments(structure("# 甲\n\n[x](#none) [y](b.md#c) [z](b.md)\n")))
 }
 
@@ -766,7 +769,7 @@ func Test_exemptPaths(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a.md", "c/**"}, got)
 	for _, raw := range []string{"[[unknown]]\npath = \"a.md\"\n", "[other]\n", "[[exempt]]\nPath = \"a.md\"\n", "[[exempt]]\npath = \"a.md\"\npath = \"b.md\"\n",
-		"[[exempt]\npath = \"a.md\"\n", "[exempt]]\npath = \"a.md\"\n", "[exempt]\npath = \"a.md\"\n",
+		"[[exempt]]\npath = \"a.md\"\npath = \"\"\n", "[[exempt]\npath = \"a.md\"\n", "[exempt]]\npath = \"a.md\"\n", "[exempt]\npath = \"a.md\"\n",
 		"[[exempt]]\npath = \"a.md\"\npath = \"b.md\"\n[[exempt]]\n", "[[exempt]]\n[[exempt]]\npath = \"a.md\"\npath = \"b.md\"\n"} {
 		_, err := exemptPaths(raw)
 		require.ErrorIs(t, err, errPair, raw)
@@ -832,13 +835,15 @@ func Test_checkUntracked(t *testing.T) {
 	for _, c := range []choice{choiceEn, choiceBoth} {
 		root := langTree(t, nil)
 		files, _ := langPlan(t, root)
+		list := func(string) ([]string, error) { return files, nil }
 		ds := withChoice(langDomains, c)
-		require.NoError(t, checkUntracked(root, ds, files))
+		require.NoError(t, checkUntracked(root, ds, list))
 		writeTree(t, root, map[string]string{"scripts/release/sample-remove/mine.txt": "m\n"})
-		require.ErrorIs(t, checkUntracked(root, ds, files), errUntracked, "取り除く道具も一緒に消えるので照らす")
-		require.NoError(t, checkUntracked(root, ds[:2], files), "道具が残るなら照らさない")
+		require.ErrorIs(t, checkUntracked(root, ds, list), errUntracked, "取り除く道具も一緒に消えるので照らす")
+		require.NoError(t, checkUntracked(root, ds[:2], list), "道具が残るなら照らさない")
 	}
-	require.ErrorIs(t, checkUntracked(t.TempDir(), withChoice(langDomains, choiceEn), nil), fs.ErrNotExist)
+	require.ErrorIs(t, checkUntracked(t.TempDir(), withChoice(langDomains, choiceEn), func(string) ([]string, error) { return nil, nil }), fs.ErrNotExist)
+	require.ErrorIs(t, checkUntracked(t.TempDir(), nil, func(string) ([]string, error) { return nil, errListFixture }), errListFixture)
 }
 
 func Test_run_untrackedInRemover(t *testing.T) {
@@ -854,6 +859,12 @@ func Test_run_untrackedInRemover(t *testing.T) {
 	err = run([]string{"apply"}, root, langDomains, func(string) ([]string, error) { return tracked, nil }, io.Discard)
 	require.ErrorIs(t, err, errUntracked, "言語を選んだ後の、すべての取り除き")
 	assert.Equal(t, before, readTree(t, root))
+
+	root = langTree(t, nil)
+	tracked, err = listTree(root)(root)
+	require.NoError(t, err)
+	writeTree(t, root, map[string]string{"scripts/release/sample-remove/mine.txt": "m\n"})
+	require.NoError(t, run([]string{"apply", "--class=" + classSample}, root, langDomains, func(string) ([]string, error) { return tracked, nil }, io.Discard), "道具が残る取り除きは止めない")
 }
 
 func Test_finishLanguage(t *testing.T) {

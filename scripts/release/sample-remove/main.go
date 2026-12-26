@@ -345,6 +345,9 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 		if err != nil {
 			return err
 		}
+		if err := checkUntracked(root, sel, list); err != nil {
+			return err
+		}
 		reportSelection(w, sel)
 		report(w, p)
 		if a.dryRun {
@@ -499,9 +502,6 @@ func buildKeeping(root string, ds []domain, list func(string) ([]string, error),
 	}
 	if len(files) == 0 {
 		return plan{}, errNoFiles
-	}
-	if err := checkUntracked(root, ds, files); err != nil {
-		return plan{}, err
 	}
 	nss := namespaces(ds)
 	lang := choiceOf(ds)
