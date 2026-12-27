@@ -261,10 +261,13 @@ denies_action(arn, action) if {
 	some rc in inline_policies
 	rc.change.after.permission_set_arn == arn
 	some s in inline_statements(rc)
+	object.keys(s) - {"Sid"} == {"Effect", "Action", "Resource"}
 	s.Effect == "Deny"
-	lib.lower_all(object.get(s, "Action", [])) == [lower(action)]
-	lib.as_array(object.get(s, "Resource", [])) == ["*"]
-	not "Condition" in object.keys(s)
+
+	# lower_all は文字列でない要素を落とすので、落とす前の数も見る。
+	count(lib.as_array(s.Action)) == 1
+	lib.lower_all(s.Action) == [lower(action)]
+	lib.as_array(s.Resource) == ["*"]
 }
 
 deny contains msg if {

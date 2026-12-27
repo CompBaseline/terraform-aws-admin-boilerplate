@@ -1003,3 +1003,11 @@ test_violation_close_account_narrowed_resource if {
 test_violation_close_account_other_action if {
 	fixture.has(close_account_message, messages(with_close_account([{"Sid": "DenyCloseAccount", "Effect": "Deny", "Action": "organizations:LeaveOrganization", "Resource": "*"}])))
 }
+
+test_violation_close_account_with_null_action if {
+	fixture.has(close_account_message, messages(with_close_account([{"Sid": "DenyCloseAccount", "Effect": "Deny", "Action": ["organizations:CloseAccount", null], "Resource": "*"}])))
+}
+
+test_violation_close_account_with_not_resource if {
+	fixture.has(close_account_message, messages(with_close_account([{"Sid": "DenyCloseAccount", "Effect": "Deny", "Action": "organizations:CloseAccount", "Resource": "*", "NotResource": "arn:aws:organizations::111111111111:account/*"}])))
+}
