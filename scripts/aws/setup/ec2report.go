@@ -318,16 +318,12 @@ func resolveEc2Target(o options, c *client, org organization) (ec2Target, error)
 
 		name := accountName(o.project, o.env)
 
-		a, found, err := accountNamed(accounts, name)
+		id, err := activeAccountID(accounts, name)
 		if err != nil {
 			return ec2Target{}, err
 		}
 
-		if !found || a.State != "ACTIVE" {
-			return ec2Target{}, xerrors.Wrap(errPrecondition, name+" が ACTIVE で在りません")
-		}
-
-		return ec2Target{id: a.ID, label: "アカウント " + name, expected: 1}, nil
+		return ec2Target{id: id, label: "アカウント " + name, expected: 1}, nil
 	}
 
 	if strings.Contains(o.ou, "/") {
@@ -349,6 +345,20 @@ func resolveEc2Target(o options, c *client, org organization) (ec2Target, error)
 	}
 
 	return ec2Target{id: id, label: "OU " + o.ou, expected: n}, nil
+}
+
+// activeAccountID は、accounts のうち ACTIVE の name のアカウントの ID。
+func activeAccountID(accounts []orgAccount, name string) (string, error) {
+	a, found, err := accountNamed(accounts, name)
+	if err != nil {
+		return "", err
+	}
+
+	if !found || a.State != "ACTIVE" {
+		return "", xerrors.Wrap(errPrecondition, name+" が ACTIVE で在りません")
+	}
+
+	return a.ID, nil
 }
 
 // countActiveAccounts は、parent の下（入れ子の OU を含む）の ACTIVE のアカウントの数。
