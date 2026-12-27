@@ -169,37 +169,9 @@ func putMemberEmails(o options, c *client, t *terminal, org organization) error 
 		}
 	}
 
-	desired := map[string]string{}
-
-	for _, m := range org.members {
-		prompt := m.env + " のメール: "
-		if cur := current[m.env]; cur != "" {
-			prompt = fmt.Sprintf("%s のメール（空なら今の %s）: ", m.env, cur)
-		}
-
-		v, err := t.ask(prompt)
-		if err != nil {
-			return err
-		}
-
-		if v == "" {
-			v = current[m.env]
-		}
-
-		if !validEmail(org, v) {
-			return xerrors.Wrap(errEmailShape, m.env+": "+v)
-		}
-
-		a, ok, err := accountNamed(accounts, accountName(o.project, m.env))
-		if err != nil {
-			return err
-		}
-
-		if ok && a.Email != v {
-			return xerrors.Wrap(errEmailChangeNeedsUpdate, m.env)
-		}
-
-		desired[m.env] = v
+	desired, err := askMemberEmails(o.project, t, org, current, accounts)
+	if err != nil {
+		return err
 	}
 
 	if err := checkEmailUse(o.project, desired, accounts); err != nil {
@@ -229,6 +201,45 @@ func putMemberEmails(o options, c *client, t *terminal, org organization) error 
 	fmt.Fprintf(t.out, "✅ %s を置き、読み直して一致を確かめました\n", emailsParameter(o.project))
 
 	return nil
+}
+
+// askMemberEmails は、env ごとのメールを端末から受ける。空の入力は current の値にする。accounts に在るアカウントのメールと
+// 違えば errEmailChangeNeedsUpdate を返す。
+func askMemberEmails(project string, t *terminal, org organization, current map[string]string, accounts []orgAccount) (map[string]string, error) {
+	desired := map[string]string{}
+
+	for _, m := range org.members {
+		prompt := m.env + " のメール: "
+		if cur := current[m.env]; cur != "" {
+			prompt = fmt.Sprintf("%s のメール（空なら今の %s）: ", m.env, cur)
+		}
+
+		v, err := t.ask(prompt)
+		if err != nil {
+			return nil, err
+		}
+
+		if v == "" {
+			v = current[m.env]
+		}
+
+		if !validEmail(org, v) {
+			return nil, xerrors.Wrap(errEmailShape, m.env+": "+v)
+		}
+
+		a, ok, err := accountNamed(accounts, accountName(project, m.env))
+		if err != nil {
+			return nil, err
+		}
+
+		if ok && a.Email != v {
+			return nil, xerrors.Wrap(errEmailChangeNeedsUpdate, m.env)
+		}
+
+		desired[m.env] = v
+	}
+
+	return desired, nil
 }
 
 const noOrgEmailNote = "組織がまだ無いので、在るアカウントのメールとは照らしていません。管理アカウントのメールと重ならないことは、人が確かめてください"

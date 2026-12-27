@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -1010,4 +1011,33 @@ func Test_checkMemberEmails_beforeOrg(t *testing.T) {
 
 	out.Reset()
 	require.ErrorIs(t, checkMemberEmails(testOptions(), testClient(noOrgWorld(t, `{"security":"sec@x.y"}`)), &out, testOrg(t)), errNG)
+}
+
+func Test_askMemberEmails(t *testing.T) {
+	t.Parallel()
+
+	org := organization{emailPattern: regexp.MustCompile(`^[^@\s]+@[^@\s]+$`), members: []memberAccount{{env: "log-archive"}, {env: "security"}}}
+	accounts := []orgAccount{{ID: ec2Member, Name: "tabp-security", Email: "sec@x.y"}}
+	current := map[string]string{"log-archive": "la@x.y", "security": "sec@x.y"}
+
+	for name, tc := range map[string]struct {
+		current map[string]string
+		input   string
+		want    map[string]string
+		err     error
+	}{
+		"入力を env ごとに返す":           {nil, "new@x.y\nsec@x.y\n", map[string]string{"log-archive": "new@x.y", "security": "sec@x.y"}, nil},
+		"空なら今の値にする":               {current, "\n\n", current, nil},
+		"今の値が無く空なら errEmailShape": {nil, "\n", nil, errEmailShape},
+		"在るアカウントのメールと大文字小文字が違えば errEmailChangeNeedsUpdate": {current, "\nSec@x.y\n", nil, errEmailChangeNeedsUpdate},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			term, _ := tty(tc.input)
+			got, err := askMemberEmails("tabp", term, org, tc.current, accounts)
+			require.ErrorIs(t, err, tc.err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
