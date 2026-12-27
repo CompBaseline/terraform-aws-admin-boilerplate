@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,26 +25,27 @@ import (
 
 // verdictWorld は、確認のコマンドが読むもの一式。どの欄も、読むたびに今の値を返す。
 type verdictWorld struct {
-	git      fakeGit
-	info     pullInfo
-	pull     pullState
-	tip      string
-	parents  []string
-	tools    []string
-	runs     []wfRun
-	jobs     map[int64][]runJob
-	unread   int // jobs の総数のうち、読めなかった件数
-	fetched  []string
-	infos    int
-	onSecond func(w *verdictWorld) // 合格の直前の読み直しの前に、世界を変える
-	errs     map[string]error
+	git        fakeGit
+	info       pullInfo
+	pull       pullState
+	tip        string
+	parents    []string
+	tools      []string
+	runs       []wfRun
+	jobs       map[int64][]runJob
+	unread     int // jobs の総数のうち、読めなかった件数
+	fetched    []string
+	infos      int
+	onSecond   func(w *verdictWorld) // 合格の直前の読み直しの前に、世界を変える
+	errs       map[string]error
+	lists      int
+	onLastList func(w *verdictWorld) // 2回目の run の一覧を読む間に、世界を変える
 	// sample:begin
 
 	allowed bool
 	// sample:end
 }
 
-// newVerdictWorld は、走るべき検査 always と go が成功した、線を宛先とする Pull Request の世界を返す。
 func newVerdictWorld() *verdictWorld {
 	g := repoOf(repoDecl, map[string]string{"a/b.go": "package b\n"})
 	g.trees["m"] = maps.Clone(g.trees["head"])
@@ -93,6 +95,10 @@ func (w *verdictWorld) reader() gitReader {
 func (w *verdictWorld) api() runsAPI {
 	return runsAPI{
 		list: func(context.Context, runsQuery) ([]wfRun, rateInfo, error) {
+			w.lists++
+			if w.lists == 2 && w.onLastList != nil {
+				w.onLastList(w)
+			}
 			return w.runs, rateInfo{remaining: 900}, w.errs["list"]
 		},
 		jobs: func(_ context.Context, id int64, _ int) ([]runJob, int, error) {
@@ -126,7 +132,7 @@ func (w *verdictWorld) api() runsAPI {
 	}
 }
 
-// run は、make の入口と同じ引数で判定を走らせ、出力と誤りを返す。
+// run は、make ci-verdict と同じ引数で走らせる。
 func (w *verdictWorld) run() (string, error) {
 	var out bytes.Buffer
 	err := runWith([]string{"verdict", "--pr", "7"}, w.reader(), envOf(map[string]string{"GITHUB_REPOSITORY": "o/r"}), &out, w.api(), newFakeClock().clock())
@@ -146,7 +152,7 @@ func Test_runVerdict(t *testing.T) {
 		assert.Contains(t, out, mergeCommand)
 		assert.Contains(t, out, "head head、宛先 "+prTarget+"（base）")
 		assert.Equal(t, []string{"base", "m"}, w.fetched)
-		assert.Equal(t, 2, w.infos, "合格の直前に読み直す")
+		assert.Equal(t, 3, w.infos, "合格の直前に、run の一覧の前後で読み直す")
 	})
 
 	t.Run("必須でない検査の失敗・作成の直後・読めない題は、表に出すだけで合否に数えない", func(t *testing.T) {
@@ -168,7 +174,6 @@ func Test_runVerdict(t *testing.T) {
 	})
 }
 
-// 検査の結果と Pull Request の状態のうち、merge してはならないもの。
 func Test_runVerdict_rejects(t *testing.T) {
 	t.Parallel()
 	no := false
@@ -256,8 +261,6 @@ const groupedDecl = `{"checks": [
 	{"name": "plan-qa", "workflow": "plan-qa.yaml", "paths": ["env/**"], "scope": "tree", "required": true, "plan_env": "qa", "contexts": ["plan-qa-identity"]}
 ]}`
 
-// まとめて起動する workflow は、選ばれた検査が無くても成功する。宛先が進んで走るべき検査が増えた後の、増える前の run の成功で
-// 通さない。
 func Test_groupedChecksRan(t *testing.T) {
 	t.Parallel()
 	ok := func(name string) runJob { return runJob{Name: name, Conclusion: "success"} }
@@ -322,6 +325,17 @@ func Test_groupedChecksRan(t *testing.T) {
 	})
 }
 
+func Test_allJobs(t *testing.T) {
+	t.Parallel()
+	list := func(_ context.Context, id int64, attempt int) ([]runJob, int, error) {
+		assert.Equal(t, int64(5), id)
+		return []runJob{{Name: "try-" + strconv.Itoa(attempt)}}, 1, nil
+	}
+	got, err := allJobs(context.Background(), list, wfRun{ID: 5, RunAttempt: 2})
+	require.NoError(t, err)
+	assert.Equal(t, []runJob{{Name: "try-1"}, {Name: "try-2"}}, got, "前の試行の job も読む")
+}
+
 func Test_provesCheck(t *testing.T) {
 	t.Parallel()
 	assert.True(t, provesCheck(runJob{Name: "call-a / call-b / b", Conclusion: "success"}, "a"))
@@ -329,7 +343,6 @@ func Test_provesCheck(t *testing.T) {
 	assert.False(t, provesCheck(runJob{Name: "call-a / call-b / b", Conclusion: "failure"}, "a"))
 }
 
-// 1回目の読み取りでは合格で、合格の直前の読み直しまでに変わったもの。
 func Test_confirm(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -366,12 +379,30 @@ func Test_confirm(t *testing.T) {
 			w.runs = append([]wfRun{}, w.runs...)
 			w.onSecond = c.edit
 			out, err := w.run()
-			require.Equal(t, 2, w.infos, out)
+			require.GreaterOrEqual(t, w.infos, 2, out)
 			if c.want == nil {
 				require.NoError(t, err)
 				return
 			}
 			require.ErrorIs(t, err, c.want, out)
+			assert.NotContains(t, out, "gh pr merge")
+		})
+	}
+}
+
+// 最後の run の一覧を読む間に変わったもの。
+func Test_sameSnapshot(t *testing.T) {
+	t.Parallel()
+	for name, edit := range map[string]func(w *verdictWorld){
+		"宛先が進んだ":    func(w *verdictWorld) { w.tip = "newer" },
+		"head が動いた": func(w *verdictWorld) { w.info.headSHA, w.pull.headSHA = "newer", "newer" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newVerdictWorld()
+			w.onLastList = edit
+			out, err := w.run()
+			require.ErrorIs(t, err, errMoved, out)
 			assert.NotContains(t, out, "gh pr merge")
 		})
 	}
@@ -449,7 +480,6 @@ func Test_ghAutoMerge(t *testing.T) {
 
 // sample:end
 
-// bodyServer は、path への問い合わせに status と body を返すサーバを立てる。
 func bodyServer(t *testing.T, path string, status int, body string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -528,7 +558,7 @@ func replaceOnce(t *testing.T, s, from, to string) string {
 	return string(bytes.Replace([]byte(s), []byte(from), []byte(to), 1))
 }
 
-// originRepo は、mergeRepo を origin とし、その main と Pull Request 7 の merge の結果を持つ、別の実物のリポジトリを返す。
+// originRepo は、宛先の先端と Pull Request 7 の merge の結果を origin から取り寄せられるリポジトリを返す。
 func originRepo(t *testing.T) (clone, tip, merge string) {
 	t.Helper()
 	origin, _, merge, _ := mergeRepo(t)
@@ -561,7 +591,6 @@ func Test_hostGit_fetch(t *testing.T) {
 	assert.Equal(t, strings.Fields(want), got, "手元の置き換えに従わない")
 }
 
-// toolDiff の2つの読み取りのうち、後の読み取りだけが落ちたとき。
 func Test_toolDiff_untracked(t *testing.T) {
 	bin, dir := t.TempDir(), t.TempDir()
 	stub := "#!/bin/sh\ncase \" $* \" in *' ls-files '*) exit 1 ;; *' --local-env-vars '*) echo GIT_DIR ;; esac\n"

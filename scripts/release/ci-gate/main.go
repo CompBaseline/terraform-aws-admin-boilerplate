@@ -146,7 +146,6 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 	}
 }
 
-// orEnvRuns は、api が零なら [envRuns] で作る。
 func orEnvRuns(api runsAPI, getenv func(string) string) (runsAPI, error) {
 	if api.list != nil {
 		return api, nil
@@ -354,7 +353,6 @@ func report(summary, title string, rows []row, verdict error, out io.Writer, not
 	return reportWith(summary, title, rows, verdict, advice(rows), out, notes...)
 }
 
-// reportWith は、次の一手の案内 next を渡す report。
 func reportWith(summary, title string, rows []row, verdict error, next []string, out io.Writer, notes ...string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## %s\n\n", title)

@@ -31,7 +31,6 @@ var (
 	errMoved       = xerrors.New("読んでいる間に Pull Request か検査の run が変わりました。打ち直してください")
 )
 
-// snapshot は、ある時点の Pull Request と、宛先の先端 tip。
 type snapshot struct {
 	info    pullInfo
 	changed time.Time // 最後の base の変更。無ければ零
@@ -89,8 +88,8 @@ func checkRepo(ctx context.Context, api runsAPI) error {
 
 // sample:end
 
-// runVerdict は、verdict のサブコマンドの判定を行う。番号 number の Pull Request が、いまの head と base のまま merge してよいかを、
-// poll と同じ規則で決めた検査の run を1回読んで答える。待たず、GitHub へ書き込まない。
+// runVerdict は、番号 number の Pull Request を merge してよいかを、poll と同じ規則で選んだ検査から判定する。完了を待たず、GitHub へ
+// 書き込まない。合格なら、head を固定した merge のコマンドを out へ書く。
 func runVerdict(number int, g gitReader, api runsAPI, repo string, out io.Writer) error {
 	ctx := context.Background()
 	s, err := readSnapshot(ctx, api, number)
@@ -132,7 +131,7 @@ func runVerdict(number int, g gitReader, api runsAPI, repo string, out io.Writer
 
 const verdictTitle = "ci-verdict"
 
-// planVerdict は、宛先の先端と merge の結果を取り寄せ、手元の道具が宛先の先端のものであることを確かめて、走るべき検査を決める。
+// planVerdict は、GitHub の merge の結果が宛先の先端と head からできているときに、その木で走るべき検査を決める。
 func planVerdict(g gitReader, s snapshot) (prPlan, error) {
 	if s.info.merge == "" {
 		return prPlan{}, xerrors.Wrap(errStaleMerge, "merge の結果がありません")
@@ -175,7 +174,6 @@ func sameTools(g gitReader, rev string) error {
 	return xerrors.Wrapf(errToolDiffers, "%d 件（%s）", len(files), names)
 }
 
-// ownPull は、s の Pull Request を、run を選ぶための形にする。
 func (s snapshot) ownPull() ownPull {
 	return ownPull{number: s.info.number, headSHA: s.info.headSHA, headRef: s.info.headRef, headRepo: s.info.headRepo, base: s.info.base}
 }
@@ -212,12 +210,9 @@ func groupedChecksRan(ctx context.Context, list jobsLister, p prPlan, seen map[s
 		}
 		r := seen[".github/workflows/"+file]
 		if _, ok := jobs[r.ID]; !ok {
-			got, total, err := list(ctx, r.ID, r.RunAttempt)
+			got, err := allJobs(ctx, list, r)
 			if err != nil {
 				return err
-			}
-			if total != len(got) {
-				return xerrors.Wrapf(errRunsAPI, "run %d の job %d 件のうち %d 件しか読めません", r.ID, total, len(got))
 			}
 			jobs[r.ID] = got
 		}
@@ -228,13 +223,29 @@ func groupedChecksRan(ctx context.Context, list jobsLister, p prPlan, seen map[s
 	return nil
 }
 
+// allJobs は、run r の全試行の job を返す。失敗した job だけを再実行すると、成功済みの job は前の試行の一覧にだけ在りうる。試行は
+// どれも同じ commit で走り、失敗が残れば run の結論が成功にならない。
+func allJobs(ctx context.Context, list jobsLister, r wfRun) ([]runJob, error) {
+	var out []runJob
+	for attempt := 1; attempt <= r.RunAttempt; attempt++ {
+		got, total, err := list(ctx, r.ID, attempt)
+		if err != nil {
+			return nil, err
+		}
+		if total != len(got) {
+			return nil, xerrors.Wrapf(errRunsAPI, "run %d の job %d 件のうち %d 件しか読めません", r.ID, total, len(got))
+		}
+		out = append(out, got...)
+	}
+	return out, nil
+}
+
 // provesCheck は、job j が、検査 check の呼び出しの中で成功した job かを返す。結果を Pull Request へ書くだけの job は数えない。
 func provesCheck(j runJob, check string) bool {
 	rest, ok := strings.CutPrefix(j.Name, checksdecl.CallerPrefix+check+" / ")
 	return ok && j.Conclusion == "success" && rest != "comment" && !strings.HasSuffix(rest, " / comment")
 }
 
-// countedRuns は、latest のうち、合否に数える検査の run だけを返す。
 func countedRuns(exps []expectation, latest map[string]wfRun) map[string]wfRun {
 	out := map[string]wfRun{}
 	for _, e := range exps {
@@ -304,9 +315,30 @@ func settledAt(s snapshot, latest map[string]wfRun, now time.Time) error {
 	return nil
 }
 
-// confirm は、合格の前に Pull Request と run を読み直し、判定に使った s と seen から変わっていないことを確かめる。run は最後に
-// 読む —— 再実行は、Pull Request の値にも run の総数と ID にも出ない。
+// confirm は、合格の前に読み直し、判定に使った s と seen から変わっていないことを確かめる。Pull Request と宛先は、run の一覧の
+// 前後で読む —— 一覧を読む間に宛先が進めば、走るべき検査が増えていることがある。
 func confirm(ctx context.Context, api runsAPI, s snapshot, exps []expectation, seen map[string]wfRun) error {
+	if err := sameSnapshot(ctx, api, s); err != nil {
+		return err
+	}
+	latest, err := readLatest(ctx, api, s, exps)
+	if err != nil {
+		return err
+	}
+	latest = countedRuns(exps, latest)
+	if len(latest) != len(seen) {
+		return xerrors.Wrapf(errMoved, "検査の run %d 件 → %d 件", len(seen), len(latest))
+	}
+	for p, r := range latest {
+		if was := seen[p]; r.ID != was.ID || r.RunAttempt != was.RunAttempt || r.Status != was.Status || r.Conclusion != was.Conclusion {
+			return xerrors.Wrapf(errMoved, "%s: %s → %s", p, runResult(was, true), runResult(r, true))
+		}
+	}
+	return sameSnapshot(ctx, api, s)
+}
+
+// sameSnapshot は、Pull Request と宛先を読み直し、merge できる状態のまま s から変わっていないことを確かめる。
+func sameSnapshot(ctx context.Context, api runsAPI, s snapshot) error {
 	now, err := readSnapshot(ctx, api, s.info.number)
 	if err != nil {
 		return err
@@ -321,19 +353,6 @@ func confirm(ctx context.Context, api runsAPI, s snapshot, exps []expectation, s
 	// sample:end
 	if now.id() != s.id() {
 		return xerrors.Wrapf(errMoved, "%s → %s", s.id(), now.id())
-	}
-	latest, err := readLatest(ctx, api, s, exps)
-	if err != nil {
-		return err
-	}
-	latest = countedRuns(exps, latest)
-	if len(latest) != len(seen) {
-		return xerrors.Wrapf(errMoved, "検査の run %d 件 → %d 件", len(seen), len(latest))
-	}
-	for p, r := range latest {
-		if was := seen[p]; r.ID != was.ID || r.RunAttempt != was.RunAttempt || r.Status != was.Status || r.Conclusion != was.Conclusion {
-			return xerrors.Wrapf(errMoved, "%s: %s → %s", p, runResult(was, true), runResult(r, true))
-		}
 	}
 	return nil
 }

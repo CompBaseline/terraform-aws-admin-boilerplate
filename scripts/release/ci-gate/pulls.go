@@ -248,7 +248,7 @@ func (own ownPull) runsAfter(runs []wfRun, changed time.Time) []wfRun {
 	return out
 }
 
-// pullInfo は、確認のコマンドが REST から読む Pull Request の値。mergeable が nil なら、GitHub が競合の有無を計算中。
+// pullInfo の mergeable が nil なら、GitHub は競合の有無を計算中。
 type pullInfo struct {
 	number    int
 	state     string
@@ -263,7 +263,6 @@ type pullInfo struct {
 	base      string
 }
 
-// infoReader は、番号の Pull Request の pullInfo を返す。
 type infoReader func(ctx context.Context, number int) (pullInfo, error)
 
 // ghPullInfo は、root（/repos/<owner>/<name>）の Pull Request number を読む。要る値を欠く応答は errRunsAPI。head のリポジトリだけは、
