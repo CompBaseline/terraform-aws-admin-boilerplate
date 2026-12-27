@@ -342,6 +342,43 @@ func localWorkflow(p, id, uses string) (string, error) {
 	return called, nil
 }
 
+// expandJob は、workflow（called）の job id を、matrix と、呼ぶ workflow の job に展開する。callers は、called までの呼び出し元の
+// workflow（called を含む）。
+func expandJob(fsys fs.FS, called, id string, w workflowJobs, callers []string) ([]CheckJob, error) {
+	j := w.Jobs[id]
+	var m *yaml.Node
+	if j.Strategy != nil && !j.Strategy.Matrix.IsZero() {
+		m = &j.Strategy.Matrix
+	}
+	names, err := jobNames(called, id, j.Name, m)
+	if err != nil {
+		return nil, err
+	}
+	var out []CheckJob
+	if j.Uses == "" {
+		for _, n := range names {
+			out = append(out, CheckJob{Name: n, CommentOnly: w.commentOnly[id]})
+		}
+
+		return out, nil
+	}
+	p, err := localWorkflow(called, id, j.Uses)
+	if err != nil {
+		return nil, err
+	}
+	inner, err := calledJobs(fsys, p, callers...)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range names {
+		for _, in := range inner {
+			out = append(out, CheckJob{Name: n + " / " + in.Name, CommentOnly: in.CommentOnly})
+		}
+	}
+
+	return out, nil
+}
+
 // calledJobs は、workflow（called）の job を、名前（jobNames）の辞書順で返す。reusable workflow を呼ぶ job は、GitHub が
 // 付けるとおり、`<呼ぶ job> / <呼ばれる job>` に展開し、書くだけの job かは、呼ばれる job の定義で決める。読めない、job が無い、名前を決められない、2つの job が同じ名前に
 // なる、呼び出しが輪になる、は ErrTargets。callers は、called に至る呼び出し元の workflow。
@@ -354,34 +391,12 @@ func calledJobs(fsys fs.FS, called string, callers ...string) ([]CheckJob, error
 		return nil, err
 	}
 	var want []CheckJob
-	for id, j := range w.Jobs {
-		var m *yaml.Node
-		if j.Strategy != nil && !j.Strategy.Matrix.IsZero() {
-			m = &j.Strategy.Matrix
-		}
-		names, err := jobNames(called, id, j.Name, m)
+	for id := range w.Jobs {
+		jobs, err := expandJob(fsys, called, id, w, append(slices.Clone(callers), called))
 		if err != nil {
 			return nil, err
 		}
-		if j.Uses == "" {
-			for _, n := range names {
-				want = append(want, CheckJob{Name: n, CommentOnly: w.commentOnly[id]})
-			}
-			continue
-		}
-		p, err := localWorkflow(called, id, j.Uses)
-		if err != nil {
-			return nil, err
-		}
-		inner, err := calledJobs(fsys, p, append(slices.Clone(callers), called)...)
-		if err != nil {
-			return nil, err
-		}
-		for _, n := range names {
-			for _, in := range inner {
-				want = append(want, CheckJob{Name: n + " / " + in.Name, CommentOnly: in.CommentOnly})
-			}
-		}
+		want = append(want, jobs...)
 	}
 	slices.SortFunc(want, func(a, b CheckJob) int { return strings.Compare(a.Name, b.Name) })
 	for i := 1; i < len(want); i++ {

@@ -16,29 +16,28 @@ import (
 func file(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s)} }
 
 // commentFlow は、検査の job go と、その結果を Pull Request へ書くだけの job を持つ workflow。
-const commentFlow = `on:
-  workflow_call:
-jobs:
-  go:
-    runs-on: x
-    steps:
-      - run: make go
-  comment:
-    needs: [go]
-    if: always() && github.event_name == 'pull_request'
-    runs-on: x
-    continue-on-error: true
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ needs.go.outputs.body }}
-          path: ${{ runner.temp }}/comment
-          merge-multiple: true
-      - uses: ./.github/actions/upsert-pr-comment
-`
+const commentFlow = "on:\n" +
+	"  workflow_call:\n" +
+	"jobs:\n" +
+	"  go:\n" +
+	"    runs-on: x\n" +
+	"    steps:\n" +
+	"      - run: make go\n" +
+	"  comment:\n" +
+	"    needs: [go]\n" +
+	"    if: always() && github.event_name == 'pull_request'\n" +
+	"    runs-on: x\n" +
+	"    continue-on-error: true\n" +
+	"    permissions:\n" +
+	"      contents: read\n" +
+	"      pull-requests: write\n" +
+	"    steps:\n" +
+	"      - uses: actions/download-artifact@v8\n" +
+	"        with:\n" +
+	"          artifact-ids: ${{ needs.go.outputs.body }}\n" +
+	"          path: ${{ runner.temp }}/comment\n" +
+	"          merge-multiple: true\n" +
+	"      - uses: ./.github/actions/upsert-pr-comment\n"
 
 // treeFS は、finops を env/admin と env/prd/identity が呼ぶ木を返す。
 func treeFS() fstest.MapFS {
@@ -469,6 +468,38 @@ func Test_localWorkflow(t *testing.T) {
 			assert.Contains(t, err.Error(), "p.yaml の a が")
 		})
 	}
+}
+
+func Test_expandJob(t *testing.T) {
+	t.Parallel()
+
+	w := func(t *testing.T, src string) workflowJobs {
+		t.Helper()
+		got, err := readJobs(fstest.MapFS{"w.yaml": file(src)}, "w.yaml")
+		require.NoError(t, err)
+
+		return got
+	}
+
+	t.Run("matrix の job は、値ごとの名前に展開する", func(t *testing.T) {
+		t.Parallel()
+		got, err := expandJob(treeFS(), "w.yaml", "r", w(t, "jobs:\n  r:\n    strategy:\n      matrix:\n        shard: [1, 2]\n"), nil)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, checks("r (1)", "r (2)"), got)
+	})
+
+	t.Run("呼ぶ job は、呼ばれる job の名前を後ろに付ける", func(t *testing.T) {
+		t.Parallel()
+		got, err := expandJob(treeFS(), "w.yaml", "c", w(t, "jobs:\n  c:\n    uses: ./.github/workflows/checkov.yaml\n"), nil)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, checks("c / checkov", "c / named"), got)
+	})
+
+	t.Run("呼び出し元の workflow を呼べば ErrTargets", func(t *testing.T) {
+		t.Parallel()
+		_, err := expandJob(treeFS(), "w.yaml", "c", w(t, "jobs:\n  c:\n    uses: ./.github/workflows/checkov.yaml\n"), []string{".github/workflows/checkov.yaml"})
+		require.ErrorIs(t, err, ErrTargets)
+	})
 }
 
 func Test_calledJobs(t *testing.T) {
