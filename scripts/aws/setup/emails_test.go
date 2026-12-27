@@ -1013,6 +1013,28 @@ func Test_checkMemberEmails_beforeOrg(t *testing.T) {
 	require.ErrorIs(t, checkMemberEmails(testOptions(), testClient(noOrgWorld(t, `{"security":"sec@x.y"}`)), &out, testOrg(t)), errNG)
 }
 
+func Test_confirmBeforeOrg(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		input string
+		want  error
+	}{
+		"資格情報のアカウントの ID を打てば nil":     {sbAccount, nil},
+		"違う ID なら errAccountMismatch": {ec2Member, errAccountMismatch},
+	} {
+		t.Run(name+"、照らしていないことを出す", func(t *testing.T) {
+			t.Parallel()
+
+			term, out := tty("")
+			term.hidden = hiddenLines(tc.input)
+			require.ErrorIs(t, confirmBeforeOrg(testClient(newFakeAWS(t, map[string]awsResult{"sts get-caller-identity": ok(callerUser)})), term), tc.want)
+			assert.Contains(t, out.String(), noOrgEmailNote)
+			assert.NotContains(t, out.String(), sbAccount)
+		})
+	}
+}
+
 func Test_askMemberEmails(t *testing.T) {
 	t.Parallel()
 

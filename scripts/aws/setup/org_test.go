@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/xerrors"
 )
 
 const accountsJSON = `{"Accounts":[
@@ -436,4 +438,44 @@ func Test_callerAccount(t *testing.T) {
 		_, err := callerAccount(testClient(newFakeAWS(t, map[string]awsResult{"sts get-caller-identity": ok(`{"Account":"1"}`)})))
 		require.ErrorIs(t, err, errAWSResponse)
 	})
+}
+
+func Test_isNoOrg(t *testing.T) {
+	t.Parallel()
+
+	const message = "An error occurred (AWSOrganizationsNotInUseException) when calling the DescribeOrganization operation"
+
+	assert.True(t, isNoOrg(xerrors.Wrap(errAWSFailed, message), "DescribeOrganization"))
+
+	for name, err := range map[string]error{
+		"誤りが無い":            nil,
+		"errAWSFailed でない": xerrors.Wrap(errAWSResponse, message),
+		"ほかの code":         xerrors.Wrap(errAWSFailed, "An error occurred (AccessDeniedException) when calling the DescribeOrganization operation"),
+		"ほかの操作":            xerrors.Wrap(errAWSFailed, "An error occurred (AWSOrganizationsNotInUseException) when calling the ListAccounts operation"),
+	} {
+		t.Run(name+"なら false", func(t *testing.T) {
+			t.Parallel()
+
+			assert.False(t, isNoOrg(err, "DescribeOrganization"))
+		})
+	}
+}
+
+func Test_requireNoOrg(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		org  awsResult
+		want error
+	}{
+		"組織が無ければ nil":               {noOrg(t, "DescribeOrganization"), nil},
+		"組織が在れば errPrecondition":    {ok(`{"Organization":{}}`), errPrecondition},
+		"権限の不足で読めなければ errAWSFailed": {fail(t, "An error occurred (AccessDeniedException) when calling the DescribeOrganization operation"), errAWSFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.ErrorIs(t, requireNoOrg(testClient(newFakeAWS(t, map[string]awsResult{describeOrg: tc.org}))), tc.want)
+		})
+	}
 }

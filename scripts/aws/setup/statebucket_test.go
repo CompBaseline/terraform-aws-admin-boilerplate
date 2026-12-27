@@ -421,3 +421,181 @@ func Test_writeStateBucket(t *testing.T) {
 		assert.ElementsMatch(t, want, got)
 	})
 }
+
+func Test_stateBucket_done(t *testing.T) {
+	t.Parallel()
+
+	full := stateBucket{exists: true, publicBlock: true, versioning: statusEnabled}
+	assert.True(t, full.done())
+
+	for name, change := range map[string]func(*stateBucket){
+		"Bucket が無い":              func(b *stateBucket) { b.exists = false },
+		"Public Access Block が無い": func(b *stateBucket) { b.publicBlock = false },
+		"版管理が止まっている":              func(b *stateBucket) { b.versioning = "Suspended" },
+		"段1 に無いものが在る":             func(b *stateBucket) { b.foreign = "tag が在る" },
+	} {
+		t.Run(name+"なら false", func(t *testing.T) {
+			t.Parallel()
+
+			b := full
+			change(&b)
+			assert.False(t, b.done())
+		})
+	}
+}
+
+func Test_optionalS3(t *testing.T) {
+	t.Parallel()
+
+	const call = "s3api get-bucket-policy"
+
+	for name, tc := range map[string]struct {
+		response awsResult
+		found    bool
+		policy   string
+		want     error
+	}{
+		"JSON の object なら読む":           {ok(`{"Policy":"p"}`), true, "p", nil},
+		"本文が空なら v に触れず true":           {ok("\n"), true, "", nil},
+		"名指した code なら false":           {s3Error(t, "NoSuchBucketPolicy"), false, "", nil},
+		"ほかの code なら errAWSFailed":     {s3Error(t, "AccessDenied"), false, "", errAWSFailed},
+		"null なら errAWSResponse":       {ok("null"), false, "", errAWSResponse},
+		"壊れた object なら errAWSResponse": {ok(`{"Policy":`), false, "", errAWSResponse},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var v struct {
+				Policy string `json:"Policy"`
+			}
+
+			found, err := optionalS3(testClient(newFakeAWS(t, map[string]awsResult{call: tc.response})), "NoSuchBucketPolicy", &v, "get-bucket-policy")
+			require.ErrorIs(t, err, tc.want)
+			assert.Equal(t, tc.found, found)
+			assert.Equal(t, tc.policy, v.Policy)
+		})
+	}
+}
+
+func Test_readStateBucket(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		state sbState
+		want  stateBucket
+	}{
+		"作った直後":                  {sbCreated, stateBucket{exists: true}},
+		"Public Access Block まで": {sbBlocked, stateBucket{exists: true, publicBlock: true}},
+		"段1 が済んだ形":               {sbDone, stateBucket{exists: true, publicBlock: true, versioning: statusEnabled}},
+	} {
+		t.Run(name+"を読む", func(t *testing.T) {
+			t.Parallel()
+
+			got, err := readStateBucket(testClient(newFakeAWS(t, stateBucketReads(t, tc.state))), sbName, sbAccount)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("無ければゼロ値で、ほかの設定を読まない", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFakeAWS(t, stateBucketReads(t, sbAbsent))
+		got, err := readStateBucket(testClient(f), sbName, sbAccount)
+		require.NoError(t, err)
+		assert.Equal(t, stateBucket{}, got)
+		assert.Equal(t, []string{"s3api get-bucket-versioning"}, f.ops())
+	})
+
+	t.Run("段1 に無いものは、すべて名指す", func(t *testing.T) {
+		t.Parallel()
+
+		m := stateBucketReads(t, sbDone)
+		m["s3api get-bucket-versioning"+sbTarget] = ok(`{"Status":"Suspended","MFADelete":"Enabled"}`)
+		m["s3api get-bucket-tagging"+sbTarget] = ok(`{"TagSet":[]}`)
+		m[sbContents] = ok(`{"Versions":[{"Key":"k"}]}`)
+		got, err := readStateBucket(testClient(newFakeAWS(t, m)), sbName, sbAccount)
+		require.NoError(t, err)
+		assert.Equal(t, "版管理が Suspended・MFA Delete が有効である・tag が在る・object か版が在る", got.foreign)
+	})
+
+	t.Run("途中で読めなければ、ゼロ値と errAWSFailed", func(t *testing.T) {
+		t.Parallel()
+
+		m := stateBucketReads(t, sbDone)
+		m["s3api get-bucket-policy"+sbTarget] = s3Error(t, "AccessDenied")
+		got, err := readStateBucket(testClient(newFakeAWS(t, m)), sbName, sbAccount)
+		require.ErrorIs(t, err, errAWSFailed)
+		assert.Equal(t, stateBucket{}, got)
+	})
+}
+
+func Test_stateBucketDefaults(t *testing.T) {
+	t.Parallel()
+
+	at := func(operation string) []string {
+		return append([]string{operation}, strings.Fields(sbTarget)...)
+	}
+
+	for name, tc := range map[string]struct {
+		call     string
+		response awsResult
+		want     []string
+	}{
+		"作ったばかりの形なら空":        {sbContents, ok(""), nil},
+		"所有権の設定が無い":          {"s3api get-bucket-ownership-controls" + sbTarget, s3Error(t, "OwnershipControlsNotFoundError"), []string{"所有権が BucketOwnerEnforced でない"}},
+		"暗号化が SSE-C を拒んでいない": {"s3api get-bucket-encryption" + sbTarget, ok(`{"ServerSideEncryptionConfiguration":{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}}`), []string{"既定の暗号化が、SSE-C を拒む AES256 でない"}},
+		"削除の印だけが在る":          {sbContents, ok(`{"DeleteMarkers":[{"Key":"k"}]}`), []string{"object か版が在る"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			m := stateBucketReads(t, sbCreated)
+			m[tc.call] = tc.response
+			got, err := stateBucketDefaults(testClient(newFakeAWS(t, m)), at)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("読む間に Bucket が消えれば、空と読まずに errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		m := stateBucketReads(t, sbCreated)
+		m[sbContents] = s3Error(t, noSuchBucketCode)
+		_, err := stateBucketDefaults(testClient(newFakeAWS(t, m)), at)
+		require.ErrorIs(t, err, errAWSResponse)
+	})
+}
+
+func Test_printStateBucketPlan(t *testing.T) {
+	t.Parallel()
+
+	const (
+		create  = "+ Bucket（"
+		warn    = "自分の作りかけでなければ"
+		block   = "+ Public Access Block"
+		version = "+ 版管理を Enabled"
+	)
+
+	for name, tc := range map[string]struct {
+		bucket stateBucket
+		want   []string
+	}{
+		"無ければ3つとも":            {stateBucket{}, []string{create, block, version}},
+		"空の Bucket が在れば警告と残り": {stateBucket{exists: true}, []string{warn, block, version}},
+		"残りが版管理だけ":            {stateBucket{exists: true, publicBlock: true}, []string{warn, version}},
+	} {
+		t.Run(name+"を出す", func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+			printStateBucketPlan(&out, "b", testRegion, tc.bucket)
+			assert.Contains(t, out.String(), "b（region "+testRegion+"）")
+
+			for _, line := range []string{create, warn, block, version} {
+				assert.Equal(t, slices.Contains(tc.want, line), strings.Contains(out.String(), line), line)
+			}
+		})
+	}
+}
