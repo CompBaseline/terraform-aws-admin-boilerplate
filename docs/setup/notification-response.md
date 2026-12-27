@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-Each account delivers platform notifications to a Slack channel ([`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md)). This document lists every kind of notification that reaches Slack, and says who does what after one arrives. Where another runbook already owns the procedure, this document only points to it.
+Each account delivers platform notifications to a Slack channel ([`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md)). This document lists every kind of notification the declarations send to Slack, and says who does what after one arrives. Where another runbook already owns the procedure, this document only points to it.
 
 | Role | Responsibility |
 | --- | --- |
@@ -45,30 +45,32 @@ Each account delivers platform notifications to a Slack channel ([`usecases/ops-
 | Budget `<project>-<env>-monthly-cost`, actual over 85% | Every account | Same week | 3.6 |
 | Budget `<project>-<env>-monthly-cost`, actual over 100% | Every account | Same week | 3.6 |
 | Budget `<project>-<env>-monthly-cost`, forecast over 100% | Every account | Same week | 3.6 |
-| Cost anomaly (subscription `<project>-<env>-immediate`) | Every account | Same day | 3.7 |
+| Cost anomaly (subscription `<project>-<env>-immediate`), impact at or over the declared USD amount and 40% | Every account | Same day | 3.7 |
 | Heartbeat `<project>-<env>-ops-heartbeat`, daily at 09:00 (Asia/Tokyo) | Every account | Same day, when it does **not** arrive | 3.8 |
 
-- The alarms of security and log-archive also notify `OK` and `INSUFFICIENT_DATA`. `OK` says that the metric went back. It does not say that the cause is gone or that the response is finished. Close the response on what you read in 3, not on `OK`. For `INSUFFICIENT_DATA`, do the same reading as for `ALARM`
+- The alarms of security and log-archive also notify `OK` and `INSUFFICIENT_DATA`. `OK` says that the alarm's condition no longer holds, which for some alarms includes missing data. It does not say that the cause is gone or that the response is finished. Close the response on what you read in 3, not on `OK`. For `INSUFFICIENT_DATA`, do the same reading as for `ALARM`
 - While an alarm stays in `ALARM`, a second event does not add a notification. Read the whole period, not only the time of the notification
-- In the organization used to develop this repository, GuardDuty findings and the replication alarms of the GuardDuty landing Bucket do not arrive while the enablement policy stops GuardDuty (3.2 of [`security-tooling.md`](security-tooling.md)). <!-- sample:line -->
+- In the organization used to develop this repository, no new GuardDuty finding is created or exported while the enablement policy stops GuardDuty, so the GuardDuty rows do not fire for new findings (3.2 of [`security-tooling.md`](security-tooling.md)). <!-- sample:line -->
+- Arrival and display in Slack are confirmed only for what the other runbooks test. A row says that the declaration sends it, not that it was seen
 - The bootstrap leaves a cost anomaly subscription in the management account that sends email, not Slack ([`bootstrap.md`](bootstrap.md)). Treat its email as in 3.7
 
 ## 3. What to do per notification
 
-Read with the `read_only` profile of the account in "Sent from", unless the step names another one.
+Read with the `read_only` profile of the account in "Sent from", unless the step names another one. A confirmation entry point that ends with `❌` because the alarm is firing has not failed. Read its other lines and go on.
 
 ### 3.1 Root, break-glass or `sts:AssumeRoot` was used
 
-The notification carries only the kind of event. Who did it, where and what they did is in CloudTrail.
+The notification carries only the kind of event. Who did it, where and what they did is in CloudTrail. The same alarm fires for a use that failed.
 
-1. In the security account's Log Group `<project>-security-sec-cloudtrail-logs`, read the principal, account, source IP, time and operation of the event. Read back from the time of the notification. Delivery from CloudTrail takes time
-2. Look for a record of this use: the monthly test (3.6 of [`organization-baseline.md`](organization-baseline.md)), a confirmation that uses the break-glass role ([`security-tooling.md`](security-tooling.md), [`audit-evidence.md`](audit-evidence.md)), or a planned emergency use
-3. If the principal, the time and the operation all match the record, add the notification to that record and finish
-4. If there is no record, or one of the three does not match, go to 4. Do not wait for an answer from the person who may have used it
+1. In the security account's Log Group `<project>-security-sec-cloudtrail-logs`, read every event of that kind in the period the alarm covers. Read back from the time of the notification, because delivery from CloudTrail takes time. For each event, read the principal, the target account and role, the time, the operation, the source IP and the result
+2. If there is no event, look for a record of the alarm test (3.9 of [`security-tooling.md`](security-tooling.md)), which changes the alarm's state directly. The alarm's history holds the reason of the change. If the history and the record match, finish. If they do not, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
+3. Look for a record of each event: the monthly test (3.6 of [`organization-baseline.md`](organization-baseline.md)), a confirmation that uses the break-glass role ([`security-tooling.md`](security-tooling.md), [`audit-evidence.md`](audit-evidence.md)), or a planned emergency use
+4. If every event matches a record in its principal, target account and role, time, operation and result, add the notification to that record and finish
+5. If even one event does not match, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise). Do not wait for an answer from the person who may have used it
 
 ### 3.2 A GuardDuty finding arrived
 
-The rule does not filter by severity, so every finding of the provider region arrives. The levels and their meanings are those of the GuardDuty User Guide ("Severity levels of GuardDuty findings"). The urgency is this repository's choice.
+The rule does not filter by severity. A finding that a suppression rule archives does not arrive. The levels and their meanings are those of the GuardDuty User Guide ("Severity levels of GuardDuty findings"). The urgency is this repository's choice.
 
 | Severity | Urgency |
 | --- | --- |
@@ -79,71 +81,74 @@ The rule does not filter by severity, so every finding of the provider region ar
 
 1. Read the type, severity, account, resource and time of the finding. If the notification is not readable, open the finding in the GuardDuty console of the security account
 2. If it is the sample finding of the monthly test, add it to that record and finish
-3. For Critical and High, go to 4
-4. For Medium, find out what caused it and whether it was authorized. If you cannot tell either, treat the resource as compromised and go to 4
+3. For Critical and High, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
+4. For Medium, find out what caused it and whether it was authorized. If you cannot tell either, treat the resource as compromised and go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
 5. If the resource belongs to a service, tell the service side the type, resource, time and account. If it belongs to the platform, the platform owner decides the fix, and the fix goes through Git
 6. For Low, look for repetition of the same type or the same resource in the weekly review
 
 ### 3.3 A finding could not be delivered
 
-These four say that the path is broken, not what the finding was.
+These four say that the path from EventBridge to the Topic is broken, not what the finding was. They do not see a failure after the Topic, in Chatbot or Slack.
 
-1. Run 3.1 of [`security-tooling.md`](security-tooling.md). It reads the whole path and the number of messages in the dead-letter queue
-2. Read the findings that did not arrive, as follows
+1. Do not wait for the fix. In the GuardDuty console of the security account, provider region, read the findings of the period and compare their IDs with the ones that reached Slack. Handle each one that did not arrive with 3.2. This works whichever of the four fired
+2. Run 3.1 of [`security-tooling.md`](security-tooling.md) to find where the path is broken. It is `❌` for an alarm that is in `ALARM`
+3. If it reports messages in the dead-letter queue, read them with 3.3 of [`security-tooling.md`](security-tooling.md) as additional evidence. This needs the temporary `terraform_plan` profile. One run reads at most 10 messages and does not delete them, so the same message can appear again. Do not take what you read as all of them
+4. If the cause is in the declaration, fix it in a Pull Request. If someone changed the path by hand, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
 
-   | Alarm | Where the finding is |
-   | --- | --- |
-   | `-dlq-sent` | In the dead-letter queue. Read it with 3.3 of [`security-tooling.md`](security-tooling.md) |
-   | `-dlq-failed` | Not in the queue. Read the findings of that period in the GuardDuty console of the security account |
-   | `-failed` | If `-dlq-sent` also fired, as in its row. Otherwise, as in the row of `-dlq-failed` |
-   | `-success-rate` | An attempt failed, but a retry may have delivered it. Compare the findings of that period in the GuardDuty console with the ones that reached Slack |
-
-3. Handle each finding you found with 3.2
-4. If the cause is in the declaration, fix it in a Pull Request. If someone changed the path by hand, go to 4
+`-success-rate` counts attempts, so a retry may have delivered the finding. `-dlq-failed` says that the finding is not in the queue either.
 
 ### 3.4 Delivery to the evidence vault stopped
 
-The alarm says that nothing was written under `AWSLogs/` of the vault for one hour. It does not say which side stopped.
+The alarm says that nothing was written under `AWSLogs/` of the vault for one hour, or that the metric is missing. It does not say which side stopped.
 
-1. Look for a promotion to security or log-archive, or a change to `protect-log-vault`, just before the hour. For `protect-log-vault`, follow the end of 3.7 of [`organization-baseline.md`](organization-baseline.md)
-2. Read the trail side: in the CloudTrail console of the security account, whether the organization trail is logging, and its latest delivery error
-3. Read the vault side: run the confirmation of section 3 of [`audit-evidence.md`](audit-evidence.md), and read the Bucket Policy of the vault and the state of its key
+1. Look for a promotion to security or log-archive, or a change to the SCP `protect-log-vault`, just before the hour. Only when that SCP changed, follow the end of 3.7 of [`organization-baseline.md`](organization-baseline.md)
+2. Read the trail side: in the CloudTrail console of the security account, whether the organization trail is logging, and its latest delivery error and delivery time
+3. Read the vault side: the Bucket Policy of the vault and the state of its key. Section 3 of [`audit-evidence.md`](audit-evidence.md) also reads the vault, and its alarm line is `❌` while the alarm fires
 4. If a change of this repository caused it, promote a change that returns it
-5. If no change explains it, go to 4. Stopping the trail is also a way to hide other operations
-6. After the fix, wait for the next hourly evaluation, run section 3 of [`audit-evidence.md`](audit-evidence.md) again, and confirm that the alarm is `OK`
-7. Record the period with no delivery. This document has no step that recovers the records of that period
+5. If no change explains it, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise). Stopping the trail is also a way to hide other operations
+6. After the fix, confirm in the CloudTrail console that the trail's latest delivery time is after the fix, and in the vault that an object of the organization trail with a `LastModified` after the fix exists. Section 3 of [`audit-evidence.md`](audit-evidence.md) does not show this, because for the trail it reads one object of any age and `SINCE` does not apply to it
+7. Wait for the next hourly evaluation, and confirm that the alarm is `OK`
+8. Record the period with no delivery. This document has no step that recovers the records of that period
 
 ### 3.5 Replication to the vault failed or is late
 
-- `-failed`: do section 4 of [`audit-evidence.md`](audit-evidence.md)
+Each replication rule has its own pair of alarms. The GuardDuty landing Bucket has one rule per finding account, so match the alarm by its name down to `<account>`, not by the Bucket.
+
+- `-failed`: do section 4 of [`audit-evidence.md`](audit-evidence.md). It starts from fixing the cause
 - `-delayed`: replication is more than one hour behind
-  1. Read whether `-failed` of the same landing Bucket fired. If it did, do section 4 of [`audit-evidence.md`](audit-evidence.md)
-  2. If it did not, read the replication status of the objects of that period in the landing Bucket. Go to section 4 of [`audit-evidence.md`](audit-evidence.md) only when you find `FAILED`
+  1. Read whether `-failed` of the same rule is in `ALARM` or was in that period. If it was, do section 4 of [`audit-evidence.md`](audit-evidence.md)
+  2. If it was not, read the replication status of the versions of that period under the rule's prefix, current and noncurrent
   3. If they are `PENDING`, wait and read again. If they are still `PENDING` the next day, the platform owner decides whether to contact AWS Support
+  4. If you find `FAILED` with no `-failed` alarm, do not create the job. Tell the platform owner, because the alarm did not see the failure, and the job's entry point does not check for `FAILED` versions
 
 ### 3.6 The budget was exceeded
 
-Use the `billing` profile of the account in the name.
-
-1. In Cost Explorer, split the month by service and by day, and find the service and the day the cost rose
-2. Find the reason: a planned change, growth in use, a resource left behind, or use nobody knows
-3. For use nobody knows, go to 4
-4. If the service side's resources caused it, tell the service side the service, the day and the amount
-5. For a planned change or growth, the platform owner decides whether to change the budget. The value is an input of [`usecases/finops/README.md`](../../usecases/finops/README.md), so change it in a Pull Request
+1. Open Cost Explorer with the `billing` profile of the account in the name. The budget of the management account covers the whole organization, so split it by linked account first, and then read that account's services
+2. Split the month by service and by day, and find the service and the day the cost rose
+3. Find the reason: a planned change, growth in use, a resource left behind, or use nobody knows
+4. For use nobody knows, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
+5. If the service side's resources caused it, tell the service side the service, the day and the amount
+6. For a planned change or growth, the platform owner decides whether to change the budget. The value is an input of [`usecases/finops/README.md`](../../usecases/finops/README.md), so change it in a Pull Request
 
 The budget only notifies. It does not stop anything. A forecast can go over because of a one-time cost at the start of the month, so read the breakdown before you act.
 
 ### 3.7 A cost anomaly was detected
 
-Use the `billing` profile of the account in the name. The management account's monitor watches by account, and the other accounts' monitors watch by service.
+Use the `billing` profile of the account that sent it, and read the anomaly in the Cost Anomaly Detection console.
 
-1. Read the service or account, the start date and the amount of the anomaly in the Cost Anomaly Detection console
-2. When it came from the management account, open Cost Explorer for the account it names
-3. Continue from step 2 of 3.6
+| Arrived as | What the monitor splits by | First step |
+| --- | --- | --- |
+| Slack, from the management account | Linked account | Read which account it names, then that account's services in Cost Explorer |
+| Slack, from another account | Service | Read which service it names |
+| Email, from the management account | Service, over the whole organization | Read which service it names, then split that service by linked account in Cost Explorer |
+
+After the first step, continue from step 2 of 3.6. The cost data of every account can be read from the management account. Switch to the member account's `billing` profile only when you need its own view.
 
 ### 3.8 The heartbeat did not arrive
 
-Compare the env in the bodies of the heartbeats with the six accounts, and do "What to check when the heartbeat does not arrive" of [`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md) for the missing one. While the heartbeat is missing, the other notifications of that account may be missing too. After it is back, read the state of that account's alarms for the missing period.
+1. Compare the env in the bodies of the heartbeats with the six accounts, and find the missing one
+2. Do "What to check when the heartbeat does not arrive" of [`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md) for that account. Its checks only read. Reattaching the subscription is a write, so hand it to a person who holds `organization_admin` in the management account, or that account's break-glass role in a member account (3.4 of [`ops-notification.md`](ops-notification.md))
+3. While the heartbeat is missing, the other notifications of that account may be missing too, and they are not sent again. For the missing period, read the sources: the history of that account's alarms, the budget and the cost anomalies with the `billing` profile, and in the security account the GuardDuty findings as in step 1 of 3.3
 
 ## 4. When you suspect a compromise
 
@@ -151,23 +156,25 @@ Do these in order.
 
 1. **Keep the evidence.** Note the time and the name of the notification. Do not delete or stop resources, and do not delete records
 2. **Tell the platform owner at once.** If they do not answer, tell the person your organization decided
-3. **Identify the target by reading only.** Read the account, the principal, the kind of credential and the operations since it was first used. The organization trail is in the security account's Log Group `<project>-security-sec-cloudtrail-logs`. Records older than its retention are in the vault, and the `audit_reader` profile of the security account reads them ([security-tooling/ADR-0501](../../usecases/security-tooling/docs/adr/0501-audit-evidence-reader-role.md))
-4. **The platform owner decides the containment, and a person who holds the permission carries it out.** Use the table below
+3. **Identify the target by reading only.** Read the account, the principal, the kind of credential and the operations since it was first used. Read the organization trail with the `read_only` profile of the security account, in the Log Group `<project>-security-sec-cloudtrail-logs`. Only when you need the body of the vault, use the `audit_reader` profile of the security account to assume `<project>-security-sec-audit-reader` ([security-tooling/ADR-0501](../../usecases/security-tooling/docs/adr/0501-audit-evidence-reader-role.md)). Both keep records for the number of days their env root declares, so the vault does not necessarily hold older ones
+4. **The platform owner decides the containment, and a person who holds the permission carries it out.** Use the table below. Before stopping a role that several people or jobs share, read who else has a session and what stops with it
 5. **Keep reading the scope.** Read whether the principal created or changed other credentials, roles or trust policies. If it did, return to 3 for each of them
 6. **Make the lasting fix through Git.** A change made by hand to a declared resource appears as drift. Declare it or return it in a Pull Request ([ADR-0601](../adr/0601-change-delivery-path.md) decision 13)
 
-| Credential | How to stop it | Note |
-| --- | --- | --- |
-| Session of an IAM role | "Revoke active sessions" of the role in the IAM console | It denies every session issued before that time, including legitimate ones. New sessions are not stopped, so also stop whatever obtains them |
-| IAM Identity Center user | In the management account, remove the user's assignments and groups, delete the active sessions, and disable the user | Sessions of permission set roles that were already issued keep working. The IAM console cannot revoke them, because these roles cannot be edited there. The IAM Identity Center User Guide ("Revoke user access") stops them with a Deny in an SCP that names the user. An SCP does not affect the management account |
-| Break-glass IAM user | In the management account, remove the user's console password and MFA devices | Use the other break-glass user for the work. How to end the sessions it already has is not confirmed |
-| Root of the management account | The root owner changes the password and checks the MFA devices and the email | Contact AWS Support if you cannot sign in |
-| Service resource (instance role, application key) | The service side stops it | Tell the service side at once. The platform owner decides whether the platform side stops it first |
+| Credential | How to stop it | Who | What remains |
+| --- | --- | --- | --- |
+| IAM role in a member account, except the rows below | "Revoke active sessions" of the role in the IAM console | That account's break-glass role | It denies every session issued before that time, including legitimate ones. New sessions are not stopped, so also stop whatever obtains them |
+| CI role of the management account | The same | Break-glass role of the management account. `organization_admin` is denied | The same. CI of the management account stops |
+| Break-glass role of a member account | Stop the break-glass user that assumed it (the row below) | As in that row | The SCP `protect-governance-roles` denies revoking its sessions from inside the account. A session lasts at most one hour |
+| Break-glass IAM user | Remove the user's console password and MFA devices in the management account | `organization_admin`, or the other break-glass user | The sessions it already has. How to end them is not confirmed |
+| IAM Identity Center user | In the management account, remove the user's assignments and groups, delete the active sessions, and disable the user | `organization_admin`, or break-glass | Sessions of permission set roles that were already issued keep working until they expire. In a member account, the IAM Identity Center User Guide ("Revoke user access") stops them with a Deny in an SCP that names the user, which is a change through Git. An SCP does not affect the management account, and how to stop a session there is not confirmed |
+| Root of the management account | Change the password, and check the MFA devices and the email | The root owner | Contact AWS Support if you cannot sign in |
+| Service resource (instance role, application key) | The service side decides how | The service side. The platform owner decides whether the platform side stops it first | Tell the service side at once |
 
-- In the management account, use `organization_admin`. If it cannot be used, or if it is the credential in question, use break-glass
-- In a member account, use that account's break-glass role. Identity Center gives no write permission there. The SCPs still deny changing the account's safe-side settings, the evidence vault, the break-glass role and the Identity Center roles ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decision 5)
+- Do not use the credential in question for the work. If it is `organization_admin`, use break-glass
+- In a member account, Identity Center gives no write permission. The break-glass role is used, and the SCPs still deny it changing the account's safe-side settings, the evidence vault, and the break-glass and Identity Center roles ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decision 5)
 - Root and `sts:AssumeRoot` are the last resort ([ADR-0301](../adr/0301-least-privilege-policy.md) decision 19)
-- Record each use of break-glass with its time and purpose. It fires the alarms of 3.1, and the record is what closes them
+- Record each use of break-glass with its time, target account and purpose. It fires the alarms of 3.1, and the record is what closes them
 - The steps in the table have not been tried in this repository's accounts
 
 ## 5. Record

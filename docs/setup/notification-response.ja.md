@@ -4,7 +4,7 @@
 
 ## 1. 概要
 
-アカウントごとに、基盤系の通知を Slack の channel へ届ける（[`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md)）。この文書は、Slack に届く通知の種類をすべて並べ、届いた後に誰が何をするかを書く。ほかの手順書が持つ手順は、書き写さずに指す。
+アカウントごとに、基盤系の通知を Slack の channel へ届ける（[`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md)）。この文書は、宣言が Slack へ送る通知の種類をすべて並べ、届いた後に誰が何をするかを書く。ほかの手順書が持つ手順は、書き写さずに指す。
 
 | 役 | 担当 |
 | --- | --- |
@@ -13,7 +13,7 @@
 | サービス側 | 自分のサービスの資源を直す |
 
 - 名前と、管理基盤の所有者が答えないときの連絡先は、このリポジトリを使う組織が決める。この文書は持たない
-- 管理基盤の側は、何が・どこで・いつ起きたかをサービス側へ伝える。直し方は求めない
+- 管理基盤の側は、何が・どこで・いつ起きたかをサービス側へ伝える。管理基盤の側から直し方は指示しない
 - 急ぎは、見る人が通知を見つけた時から数える。この文書は当番の体制を約束しない
 
 | 急ぎ | 意味 |
@@ -47,30 +47,32 @@
 | 予算 `<project>-<env>-monthly-cost`、実績が85%を超えた | 全アカウント | その週 | 3.6 |
 | 予算 `<project>-<env>-monthly-cost`、実績が100%を超えた | 全アカウント | その週 | 3.6 |
 | 予算 `<project>-<env>-monthly-cost`、予測が100%を超えた | 全アカウント | その週 | 3.6 |
-| 費用の異常（subscription `<project>-<env>-immediate`） | 全アカウント | その日 | 3.7 |
+| 費用の異常（subscription `<project>-<env>-immediate`）、影響が宣言した USD の額以上かつ40%以上 | 全アカウント | その日 | 3.7 |
 | heartbeat `<project>-<env>-ops-heartbeat`、毎日 09:00（Asia/Tokyo） | 全アカウント | **届かない**とき、その日 | 3.8 |
 
-- security と log-archive の alarm は、`OK` と `INSUFFICIENT_DATA` も通知する。`OK` は、metric が戻ったことを言う。原因が無くなったことも、対応が終わったことも言わない。対応は `OK` でなく、3 で読んだことで閉じる。`INSUFFICIENT_DATA` では、`ALARM` と同じ読み取りをする
+- security と log-archive の alarm は、`OK` と `INSUFFICIENT_DATA` も通知する。`OK` は、alarm の条件に当たらなくなったことを言い、alarm によっては欠測も含む。原因が無くなったことも、対応が終わったことも言わない。対応は `OK` でなく、3 で読んだことで閉じる。`INSUFFICIENT_DATA` では、`ALARM` と同じ読み取りをする
 - alarm が `ALARM` の間は、2つ目の事象が起きても通知は増えない。通知の時刻だけでなく、その期間の全体を読む
-- このリポジトリの開発に使う組織では、有効化の policy が GuardDuty を止める間、GuardDuty の finding と、GuardDuty の受けの Bucket の複製の alarm は届かない（[`security-tooling.md`](security-tooling.md) の 3.2）。 <!-- sample:line -->
+- このリポジトリの開発に使う組織では、有効化の policy が GuardDuty を止める間、新しい finding は作られず、書き出されない。GuardDuty の行は、新しい finding では鳴らない（[`security-tooling.md`](security-tooling.md) の 3.2）。 <!-- sample:line -->
+- Slack への到達と表示を確かめたのは、ほかの手順書が試すものだけである。表の行は、宣言が送ることを言い、見えたことを言わない
 - bootstrap は、管理アカウントに、Slack でなくメールを送る費用の異常の subscription を残す（[`bootstrap.md`](bootstrap.md)）。そのメールは 3.7 と同じに扱う
 
 ## 3. 通知ごとにすること
 
-手順がほかを名指さない限り、「送り元」のアカウントの `read_only` の profile で読む。
+手順がほかを名指さない限り、「送り元」のアカウントの `read_only` の profile で読む。alarm が鳴っているために確認の入口が `❌` で終わるのは、確認の失敗ではない。ほかの行を読んで先へ進む。
 
 ### 3.1 root・break-glass・`sts:AssumeRoot` が使われた
 
-通知が運ぶのは事象の種類だけである。誰が・どこで・何をしたかは CloudTrail に在る。
+通知が運ぶのは事象の種類だけである。誰が・どこで・何をしたかは CloudTrail に在る。失敗した使用でも同じ alarm が鳴る。
 
-1. security のアカウントの Log Group `<project>-security-sec-cloudtrail-logs` で、事象の主体・アカウント・送信元の IP・時刻・操作を読む。通知の時刻から遡って読む。CloudTrail からの配信には時間が掛かる
-2. この使用の記録を探す。毎月の試験（[`organization-baseline.md`](organization-baseline.md) の 3.6）、break-glass の role を使う確かめ（[`security-tooling.md`](security-tooling.md)、[`audit-evidence.md`](audit-evidence.md)）、予定した緊急の使用のどれか
-3. 主体・時刻・操作の3つとも記録に合えば、その記録に通知を書き足して終える
-4. 記録が無いか、3つのうち1つでも合わなければ、4 へ進む。使ったかもしれない人の答えを待たない
+1. security のアカウントの Log Group `<project>-security-sec-cloudtrail-logs` で、alarm の対象の期間に在る、その種類の事象をすべて読む。CloudTrail からの配信には時間が掛かるので、通知の時刻から遡って読む。事象ごとに、主体、対象のアカウントと role、時刻、操作、送信元の IP、結果を読む
+2. 事象が無ければ、alarm の状態を直接変える試験（[`security-tooling.md`](security-tooling.md) の 3.9）の記録を探す。alarm の履歴に、変えた理由が在る。履歴と記録が合えば終える。合わなければ [4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
+3. 事象ごとに記録を探す。毎月の試験（[`organization-baseline.md`](organization-baseline.md) の 3.6）、break-glass の role を使う確かめ（[`security-tooling.md`](security-tooling.md)、[`audit-evidence.md`](audit-evidence.md)）、予定した緊急の使用のどれか
+4. すべての事象が、主体、対象のアカウントと role、時刻、操作、結果で記録に合えば、その記録に通知を書き足して終える
+5. 1つでも合わなければ、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む。使ったかもしれない人の答えを待たない
 
 ### 3.2 GuardDuty の finding が届いた
 
-rule は重さで絞らないので、provider の region の finding はすべて届く。重さの段とその意味は GuardDuty User Guide（"Severity levels of GuardDuty findings"）のものである。急ぎは、このリポジトリが選んだ。
+rule は重さで絞らない。抑制の rule が archive した finding は届かない。重さの段とその意味は GuardDuty User Guide（"Severity levels of GuardDuty findings"）のものである。急ぎは、このリポジトリが選んだ。
 
 | 重さ | 急ぎ |
 | --- | --- |
@@ -81,71 +83,74 @@ rule は重さで絞らないので、provider の region の finding はすべ�
 
 1. finding の種類・重さ・アカウント・資源・時刻を読む。通知から読めなければ、security のアカウントの GuardDuty のコンソールで開く
 2. 毎月の試験の sample finding なら、その記録に書き足して終える
-3. Critical と High は、4 へ進む
-4. Medium は、何が起こしたかと、許された操作かを調べる。どちらかが分からなければ、その資源は侵害されたものとして扱い、4 へ進む
+3. Critical と High は、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
+4. Medium は、何が起こしたかと、許された操作かを調べる。どちらかが分からなければ、その資源は侵害されたものとして扱い、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
 5. 資源がサービスのものなら、種類・資源・時刻・アカウントをサービス側へ伝える。管理基盤のものなら、直し方を管理基盤の所有者が決め、Git を通して直す
 6. Low は、週の見直しで、同じ種類か同じ資源の繰り返しを見る
 
 ### 3.3 finding を届けられなかった
 
-この4つは、経路が壊れたことを言う。finding が何だったかは言わない。
+この4つは、EventBridge から Topic までの経路が壊れたことを言う。finding が何だったかは言わない。Topic より後の、Chatbot と Slack での失敗は見ない。
 
-1. [`security-tooling.md`](security-tooling.md) の 3.1 を行う。経路の全体と、dead-letter queue の message の数を読む
-2. 届かなかった finding を、次のとおり読む
+1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の、その期間の finding を読み、Slack に届いたものと ID で照らす。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
+2. [`security-tooling.md`](security-tooling.md) の 3.1 を行い、経路のどこが壊れたかを見つける。`ALARM` の alarm の行は `❌` になる
+3. dead-letter queue に message が在ると出たら、[`security-tooling.md`](security-tooling.md) の 3.3 で、補助の証拠として読む。一時の `terraform_plan` の profile が要る。1回に読むのは最大10件で、消さないので、同じ message がまた出ることがある。読んだものを全部だと思わない
+4. 原因が宣言に在れば、Pull Request で直す。誰かが経路を手で変えていたら、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
 
-   | alarm | finding の在りか |
-   | --- | --- |
-   | `-dlq-sent` | dead-letter queue に在る。[`security-tooling.md`](security-tooling.md) の 3.3 で読む |
-   | `-dlq-failed` | queue には無い。その期間の finding を、security のアカウントの GuardDuty のコンソールで読む |
-   | `-failed` | `-dlq-sent` も鳴っていれば、その行のとおり。鳴っていなければ、`-dlq-failed` の行のとおり |
-   | `-success-rate` | 試行は失敗したが、再試行で届いたかもしれない。その期間の GuardDuty のコンソールの finding と、Slack に届いたものを比べる |
-
-3. 見つけた finding を、それぞれ 3.2 で扱う
-4. 原因が宣言に在れば、Pull Request で直す。誰かが経路を手で変えていたら、4 へ進む
+`-success-rate` は試行を数えるので、再試行で届いたかもしれない。`-dlq-failed` は、finding が queue にも無いことを言う。
 
 ### 3.4 証跡の保管庫への配信が止まった
 
-この alarm は、保管庫の `AWSLogs/` の下に1時間書き込みが無かったことを言う。どちらの側で止まったかは言わない。
+この alarm は、保管庫の `AWSLogs/` の下に1時間書き込みが無かったか、metric が欠けていることを言う。どちらの側で止まったかは言わない。
 
-1. その1時間の直前に、security か log-archive への昇格か、`protect-log-vault` の変更が在ったかを見る。`protect-log-vault` なら、[`organization-baseline.md`](organization-baseline.md) の 3.7 の終わりに従う
-2. trail の側を読む。security のアカウントの CloudTrail のコンソールで、組織の trail が記録中かと、最後の配信のエラーを見る
-3. 保管庫の側を読む。[`audit-evidence.md`](audit-evidence.md) の 3 の確認を行い、保管庫の Bucket Policy と鍵の状態を読む
+1. その1時間の直前に、security か log-archive への昇格か、SCP `protect-log-vault` の変更が在ったかを見る。その SCP が変わったときだけ、[`organization-baseline.md`](organization-baseline.md) の 3.7 の終わりに従う
+2. trail の側を読む。security のアカウントの CloudTrail のコンソールで、組織の trail が記録中かと、最後の配信のエラーと配信の時刻を見る
+3. 保管庫の側を読む。保管庫の Bucket Policy と鍵の状態を見る。[`audit-evidence.md`](audit-evidence.md) の 3 も保管庫を読む。alarm が鳴っている間、その alarm の行は `❌` になる
 4. このリポジトリの変更が原因なら、それを戻す変更を昇格する
-5. 説明のつく変更が無ければ、4 へ進む。trail を止めることは、ほかの操作を隠す手でもある
-6. 直した後、次の1時間ごとの評価を待ち、[`audit-evidence.md`](audit-evidence.md) の 3 をもう1度行い、alarm が `OK` であることを確かめる
-7. 配信の無かった期間を記録する。この文書は、その期間の記録を取り戻す手順を持たない
+5. 説明のつく変更が無ければ、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む。trail を止めることは、ほかの操作を隠す手でもある
+6. 直した後、CloudTrail のコンソールで trail の最後の配信の時刻が直した後であることと、保管庫に、`LastModified` が直した後の、組織の trail の object が在ることを確かめる。[`audit-evidence.md`](audit-evidence.md) の 3 ではこれが分からない。trail については古さを問わず object を1つ読むだけで、`SINCE` も当たらない
+7. 次の1時間ごとの評価を待ち、alarm が `OK` であることを確かめる
+8. 配信の無かった期間を記録する。この文書は、その期間の記録を取り戻す手順を持たない
 
 ### 3.5 保管庫への複製が失敗したか、遅れている
 
-- `-failed`: [`audit-evidence.md`](audit-evidence.md) の 4 を行う
+複製のルールごとに、alarm が1組在る。GuardDuty の受けの Bucket は finding のアカウントごとにルールを持つので、Bucket でなく、alarm の名前の `<account>` までで照らす。
+
+- `-failed`: [`audit-evidence.md`](audit-evidence.md) の 4 を行う。原因を直すことから始まる
 - `-delayed`: 複製が1時間を超えて遅れている
-  1. 同じ受けの Bucket の `-failed` が鳴ったかを見る。鳴っていれば、[`audit-evidence.md`](audit-evidence.md) の 4 を行う
-  2. 鳴っていなければ、受けの Bucket で、その期間の object の複製の状態を読む。`FAILED` を見つけたときだけ、[`audit-evidence.md`](audit-evidence.md) の 4 へ進む
+  1. 同じルールの `-failed` が、いま `ALARM` か、その期間に `ALARM` だったかを見る。そうなら、[`audit-evidence.md`](audit-evidence.md) の 4 を行う
+  2. そうでなければ、ルールの prefix の下で、その期間の版の複製の状態を、現行も非現行も読む
   3. `PENDING` なら、待って読み直す。翌日も `PENDING` なら、AWS Support に問い合わせるかを管理基盤の所有者が決める
+  4. `-failed` の alarm が無いのに `FAILED` を見つけたら、job を作らない。管理基盤の所有者へ知らせる。alarm が失敗を見ておらず、job の入口も `FAILED` の版が在るかを確かめないからである
 
 ### 3.6 予算を超えた
 
-名前に在るアカウントの `billing` の profile を使う。
-
-1. Cost Explorer で、その月をサービス別と日別に分け、費用が上がったサービスと日を見つける
-2. 理由を見つける。予定した変更、使用の増加、残った資源、誰にも覚えの無い使用のどれか
-3. 誰にも覚えの無い使用なら、4 へ進む
-4. サービス側の資源が原因なら、サービス・日・金額をサービス側へ伝える
-5. 予定した変更か使用の増加なら、予算を変えるかを管理基盤の所有者が決める。値は [`usecases/finops/README.md`](../../usecases/finops/README.md) の入力なので、Pull Request で変える
+1. 名前に在るアカウントの `billing` の profile で Cost Explorer を開く。管理アカウントの予算は組織の全体を見るので、先に連結アカウント別に分け、それからそのアカウントのサービスを読む
+2. その月をサービス別と日別に分け、費用が上がったサービスと日を見つける
+3. 理由を見つける。予定した変更、使用の増加、残った資源、誰にも覚えの無い使用のどれか
+4. 誰にも覚えの無い使用なら、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
+5. サービス側の資源が原因なら、サービス・日・金額をサービス側へ伝える
+6. 予定した変更か使用の増加なら、予算を変えるかを管理基盤の所有者が決める。値は [`usecases/finops/README.md`](../../usecases/finops/README.md) の入力なので、Pull Request で変える
 
 予算は知らせるだけで、何も止めない。月の初めの1回限りの費用で予測が超えることもあるので、動く前に内訳を読む。
 
 ### 3.7 費用の異常が見つかった
 
-名前に在るアカウントの `billing` の profile を使う。管理アカウントの monitor はアカウント別に、ほかのアカウントの monitor はサービス別に見る。
+送ったアカウントの `billing` の profile を使い、Cost Anomaly Detection のコンソールで異常を読む。
 
-1. Cost Anomaly Detection のコンソールで、異常のサービスかアカウント、始まった日、金額を読む
-2. 管理アカウントから届いたときは、名指されたアカウントの Cost Explorer を開く
-3. 3.6 の手順 2 から続ける
+| 届き方 | monitor の分け方 | 最初にすること |
+| --- | --- | --- |
+| Slack、管理アカウントから | 連結アカウント別 | 名指されたアカウントを読み、Cost Explorer でそのアカウントのサービスを読む |
+| Slack、ほかのアカウントから | サービス別 | 名指されたサービスを読む |
+| メール、管理アカウントから | サービス別。組織の全体 | 名指されたサービスを読み、Cost Explorer でそのサービスを連結アカウント別に分ける |
+
+その後、3.6 の手順 2 から続ける。どのアカウントの費用も管理アカウントから読める。メンバーアカウントの `billing` の profile に切り替えるのは、そのアカウント自身の見え方が要るときだけである。
 
 ### 3.8 heartbeat が届かない
 
-届いた heartbeat の本文の env を6つのアカウントと照らし、欠けたものについて、[`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md) の「心拍が来なかったときに見るもの」を行う。heartbeat が欠けている間は、そのアカウントのほかの通知も欠けているかもしれない。戻った後に、欠けていた期間のそのアカウントの alarm の状態を読む。
+1. 届いた heartbeat の本文の env を6つのアカウントと照らし、欠けたものを見つける
+2. そのアカウントについて、[`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md) の "What to check when the heartbeat does not arrive"（心拍が来なかったときに見るもの）を行う。確かめは読むだけである。購読の付け直しは書き込みなので、管理アカウントでは `organization_admin` を、メンバーアカウントではそのアカウントの break-glass の role を持つ人に渡す（[`ops-notification.md`](ops-notification.md) の 3.4）
+3. heartbeat が欠けている間は、そのアカウントのほかの通知も欠けているかもしれず、後から送り直されない。欠けていた期間について、元を読む。そのアカウントの alarm の履歴、`billing` の profile で予算と費用の異常、security のアカウントでは 3.3 の手順 1 のとおり GuardDuty の finding
 
 ## 4. 侵害を疑うとき
 
@@ -153,23 +158,25 @@ rule は重さで絞らないので、provider の region の finding はすべ�
 
 1. **証拠を残す。** 通知の時刻と名前を控える。資源を消さず、止めず、記録を消さない
 2. **管理基盤の所有者へすぐ知らせる。** 答えが無ければ、組織が決めた相手へ知らせる
-3. **読み取りだけで対象を特定する。** アカウント、主体、資格情報の種類、最初に使われてからの操作を読む。組織の trail は、security のアカウントの Log Group `<project>-security-sec-cloudtrail-logs` に在る。その保持期間より古い記録は保管庫に在り、security のアカウントの `audit_reader` の profile で読む（[security-tooling/ADR-0501](../../usecases/security-tooling/docs/adr/0501-audit-evidence-reader-role.md)）
-4. **封じ込めは管理基盤の所有者が決め、その権限を持つ人が行う。** 下の表を使う
+3. **読み取りだけで対象を特定する。** アカウント、主体、資格情報の種類、最初に使われてからの操作を読む。組織の trail は、security のアカウントの `read_only` の profile で、Log Group `<project>-security-sec-cloudtrail-logs` を読む。保管庫の本文が要るときだけ、security のアカウントの `audit_reader` の profile から `<project>-security-sec-audit-reader` を引き受ける（[security-tooling/ADR-0501](../../usecases/security-tooling/docs/adr/0501-audit-evidence-reader-role.md)）。どちらも、それぞれの env の root が宣言した日数だけ記録を持つ。保管庫により古い記録が在るとは限らない
+4. **封じ込めは管理基盤の所有者が決め、その権限を持つ人が行う。** 下の表を使う。複数の人か job が共有する role を止める前に、ほかに誰がセッションを持ち、何が一緒に止まるかを読む
 5. **範囲を読み続ける。** その主体が、ほかの資格情報・role・信頼の policy を作ったか変えたかを読む。していれば、それぞれについて 3 へ戻る
 6. **恒久の直しは Git を通す。** 宣言した資源への手での変更は drift として出る。Pull Request で宣言するか、戻す（[ADR-0601](../adr/0601-change-delivery-path.md) 決定13）
 
-| 資格情報 | 止め方 | 注意 |
-| --- | --- | --- |
-| IAM role のセッション | IAM のコンソールで、その role の "Revoke active sessions" | その時刻より前に出したセッションを、正当なものも含めてすべて拒む。新しいセッションは止まらないので、それを得ている元も止める |
-| IAM Identity Center の user | 管理アカウントで、その user の割当と group を外し、有効なセッションを消し、user を無効にする | 発行済みの permission set の role のセッションは動き続ける。この role は IAM のコンソールで編集できないので、そこからは取り消せない。IAM Identity Center User Guide（"Revoke user access"）は、user を名指す SCP の Deny で止める。SCP は管理アカウントに効かない |
-| break-glass の IAM user | 管理アカウントで、その user のコンソールのパスワードと MFA の装置を外す | 作業には、もう1つの break-glass の user を使う。その user が既に持つセッションの終わらせ方は確かめていない |
-| 管理アカウントの root | root の所有者がパスワードを変え、MFA の装置とメールを確かめる | サインインできなければ AWS Support に連絡する |
-| サービスの資源（instance の role、アプリケーションの鍵） | サービス側が止める | サービス側へすぐ知らせる。管理基盤の側が先に止めるかは、管理基盤の所有者が決める |
+| 資格情報 | 止め方 | 行う人 | 残るもの |
+| --- | --- | --- | --- |
+| メンバーアカウントの IAM role（下の行のものを除く） | IAM のコンソールで、その role の "Revoke active sessions" | そのアカウントの break-glass の role | その時刻より前に出したセッションを、正当なものも含めてすべて拒む。新しいセッションは止まらないので、それを得ている元も止める |
+| 管理アカウントの CI の role | 同じ | 管理アカウントの break-glass の role。`organization_admin` は拒まれる | 同じ。管理アカウントの CI が止まる |
+| メンバーアカウントの break-glass の role | 引き受けた break-glass の user を止める（下の行） | その行のとおり | SCP `protect-governance-roles` が、アカウントの中からのセッションの取り消しを拒む。セッションは最長1時間である |
+| break-glass の IAM user | 管理アカウントで、その user のコンソールのパスワードと MFA の装置を外す | `organization_admin` か、もう1つの break-glass の user | その user が既に持つセッション。終わらせ方は確かめていない |
+| IAM Identity Center の user | 管理アカウントで、その user の割当と group を外し、有効なセッションを消し、user を無効にする | `organization_admin` か break-glass | 発行済みの permission set の role のセッションは、期限まで動き続ける。メンバーアカウントでは、IAM Identity Center User Guide（"Revoke user access"）が、user を名指す SCP の Deny で止める。これは Git を通す変更である。SCP は管理アカウントに効かず、そこでのセッションの止め方は確かめていない |
+| 管理アカウントの root | パスワードを変え、MFA の装置とメールを確かめる | root の所有者 | サインインできなければ AWS Support に連絡する |
+| サービスの資源（instance の role、アプリケーションの鍵） | サービス側が決める | サービス側。管理基盤の側が先に止めるかは、管理基盤の所有者が決める | サービス側へすぐ知らせる |
 
-- 管理アカウントでは `organization_admin` を使う。使えないか、それ自体が疑わしい資格情報なら、break-glass を使う
-- メンバーアカウントでは、そのアカウントの break-glass の role を使う。Identity Center は、そこに書き込みの権限を与えない。アカウントの安全側の設定、証跡の保管庫、break-glass の role、Identity Center の role を変えることは、SCP が拒み続ける（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定5）
+- 疑わしい資格情報を作業に使わない。それが `organization_admin` なら break-glass を使う
+- メンバーアカウントでは、Identity Center は書き込みの権限を与えない。break-glass の role を使うが、アカウントの安全側の設定、証跡の保管庫、break-glass の role と Identity Center の role を変えることは、SCP が拒み続ける（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定5）
 - root と `sts:AssumeRoot` は最後の手段である（[ADR-0301](../adr/0301-least-privilege-policy.md) 決定19）
-- break-glass を使うたびに、時刻と目的を記録する。使えば 3.1 の alarm が鳴り、それを閉じるのはこの記録である
+- break-glass を使うたびに、時刻・対象のアカウント・目的を記録する。使えば 3.1 の alarm が鳴り、それを閉じるのはこの記録である
 - 表の手順は、このリポジトリのアカウントで試していない
 
 ## 5. 記録
