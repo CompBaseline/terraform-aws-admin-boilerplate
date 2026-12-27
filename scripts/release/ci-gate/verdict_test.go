@@ -327,6 +327,36 @@ func Test_runVerdict_grouped(t *testing.T) {
 		out, err := w.run()
 		require.NoError(t, err, out)
 	})
+	handover := func(t *testing.T, head string) *verdictWorld {
+		t.Helper()
+		w := world(t)
+		w.git.trees["base"][checksdecl.File] = strings.Replace(groupedDecl, `"select": "removal"`, `"select": "removal", "removable": "使わない", "successor": "next"`, 1)
+		w.git.trees["m"][checksdecl.File] = head
+		maps.Copy(w.git.trees["m"], callTree(checktriggers.RemovalWorkflow, "next"))
+		return w
+	}
+	next := strings.NewReplacer(`"removed"`, `"next"`, "removed.yaml", "next.yaml").Replace(groupedDecl)
+	t.Run("引き継ぐ検査が無いまま検査を外せば、run を読まずに errHandover", func(t *testing.T) {
+		t.Parallel()
+		w := handover(t, strings.NewReplacer(`"removed"`, `"other"`, "removed.yaml", "other.yaml").Replace(groupedDecl))
+		out, err := w.run()
+		require.ErrorIs(t, err, errHandover)
+		require.ErrorContains(t, err, "removed → next: 宣言に無い")
+		assert.Equal(t, 0, w.lists)
+		assert.NotContains(t, out, "gh pr merge")
+	})
+	t.Run("引き継いだ検査の job がそろえば合格し、飛ばされていれば errNotGrouped", func(t *testing.T) {
+		t.Parallel()
+		w := handover(t, next)
+		w.jobs[runKey{2, 1}] = []runJob{ok("select"), ok("call-next / next")}
+		out, err := w.run()
+		require.NoError(t, err, out)
+		w = handover(t, next)
+		w.jobs[runKey{2, 1}] = []runJob{ok("select"), {Name: "call-next", Conclusion: "skipped"}}
+		out, err = w.run()
+		require.ErrorIs(t, err, errNotGrouped)
+		assert.NotContains(t, out, "gh pr merge")
+	})
 	t.Run("宛先が進んで、走るべき検査の job が増えた", func(t *testing.T) {
 		t.Parallel()
 		w := world(t)

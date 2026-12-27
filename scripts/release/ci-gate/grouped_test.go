@@ -244,6 +244,9 @@ func Test_pollGrouped(t *testing.T) {
 		}
 		jobs := func(_ context.Context, _ int64, n int) ([]runJob, error) {
 			read = append(read, n)
+			if n == 1 {
+				return []runJob{{Name: "call-a", Conclusion: "skipped"}}, nil
+			}
 			return jobsOfA(), nil
 		}
 		tree := func(p string) ([]byte, error) {
@@ -254,6 +257,7 @@ func Test_pollGrouped(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []int{1, 2}, read)
 		assert.Equal(t, 2, rows[0].Attempt)
+		assert.Empty(t, rows[0].Failed)
 	})
 	t.Run("まとめない検査の行は、最後に判定した試行を返す", func(t *testing.T) {
 		t.Parallel()

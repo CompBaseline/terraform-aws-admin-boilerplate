@@ -78,7 +78,8 @@ only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../s
   without the mark, first land a Pull Request that adds `removable`. When another check takes over the inspection, name it in `successor`; the gate then
   also fails when the named check is absent from the merge result or runs under narrower conditions
 - **Reverting the gate to a version that does not know `removable` takes two Pull Requests.** The gate runs the code of the merge result and reads base's `checks.json`, and it rejects unknown
-  keys, so a single revert fails while base still has the key. First land a Pull Request that removes every `removable`, then revert the rest. The same holds for `successor`
+  keys, so a single revert fails while base still has the key. First land a Pull Request that removes every `removable`, together with the `successor` of the same check, then revert the rest.
+  To revert to a version that does not know `successor` only, removing every `successor` first is enough
 - **The gate decides the checks that must run once and queries their runs.** Job `ci-gate` (`make ci-gate-poll`) decides, once at start, the checks that must run with the same
   rules as `make ci-changes`, and then every 20 seconds queries the `pull_request` workflow runs for the Pull Request's head SHA. It judges by the conclusion
   of the newest run (its latest attempt) per workflow file. It reads no commit statuses or check runs. The job's `permissions` are only `actions: read`, `contents: read`,
