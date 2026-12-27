@@ -1,6 +1,7 @@
 package checksdecl
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -72,6 +73,9 @@ func TestHandoverGaps(t *testing.T) {
 		"どちらも取り除きに関わる変更で走る": {
 			check(func(c *Check) { c.Paths, c.Select = []string{}, SelectRemoval }), next(func(c *Check) { c.Paths, c.Select = []string{}, SelectRemoval }),
 		},
+		"取り除きの機構を変える変更で走る検査を、取り除きに関わる変更で走る検査が引き継ぐ": {
+			check(func(c *Check) { c.Paths, c.Select = []string{}, SelectRemovalTool }), next(func(c *Check) { c.Paths, c.Select = []string{}, SelectRemoval }),
+		},
 		"どちらも常に走る": {check(func(c *Check) { c.Paths = []string{} }), next(func(c *Check) { c.Paths = []string{} })},
 		"合否に数えない検査を、数える検査が引き継ぐ": {check(func(c *Check) { c.Required = &no }), next(nil)},
 		"base の役割が広い": {check(func(c *Check) { c.Bases = []string{BaseLine} }), next(nil)},
@@ -94,6 +98,12 @@ func TestHandoverGaps(t *testing.T) {
 		"合否に数えない":      {check(nil), next(func(c *Check) { c.Required = &no }), "required が true でない"},
 		"scope が違う":    {check(nil), next(func(c *Check) { c.Scope = ScopeChange }), `scope が "tree" でない`},
 		"plan_env を持つ": {check(nil), next(func(c *Check) { c.PlanEnv = "dev" }), "plan_env を持つ"},
+		"取り除きに関わる変更で走る検査を、機構を変える変更でしか走らない検査が引き継ぐ": {
+			check(func(c *Check) { c.Paths, c.Select = []string{}, SelectRemoval }), next(func(c *Check) { c.Paths, c.Select = []string{}, SelectRemovalTool }), `select が "removal-tool"`,
+		},
+		"常に走る検査を、機構を変える変更でしか走らない検査が引き継ぐ": {
+			check(func(c *Check) { c.Paths = []string{} }), next(func(c *Check) { c.Paths, c.Select = []string{}, SelectRemovalTool }), `select が "removal-tool"`,
+		},
 		"取り除きに関わる変更でしか走らない": {check(func(c *Check) { c.Paths = []string{} }), next(func(c *Check) { c.Paths, c.Select = []string{}, SelectRemoval }), `select が "removal"`},
 		"線で走らない":  {check(nil), next(func(c *Check) { c.Bases = []string{BaseDeploy} }), `bases に "line" が無い`},
 		"昇格で走らない": {check(nil), next(func(c *Check) { c.Bases = []string{BaseLine} }), `bases に "deploy" が無い`},
@@ -152,4 +162,18 @@ func Test_pathGaps(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, pathGaps(c, Check{Name: "next", Paths: []string{}, Parts: []Part{{Name: "old", Paths: []string{}}}}))
 	})
+}
+
+func Test_selectCovers(t *testing.T) {
+	t.Parallel()
+	values := []string{"", SelectRemoval, SelectRemovalTool}
+	for i, next := range values {
+		for j, old := range values {
+			t.Run(fmt.Sprintf("%q の検査を %q の検査が引き継ぐ", old, next), func(t *testing.T) {
+				t.Parallel()
+				// values は、選ばれる変更の広い順に並ぶ。
+				assert.Equal(t, i <= j, selectCovers(next, old))
+			})
+		}
+	}
 }
