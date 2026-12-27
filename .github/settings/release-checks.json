@@ -37,6 +37,7 @@
     "account-baseline": {
       "packages": [
         "plan.account_baseline",
+        "plan.ecs_account_defaults",
         "plan.registry_scanning"
       ]
     },

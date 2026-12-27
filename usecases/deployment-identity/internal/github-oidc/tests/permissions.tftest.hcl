@@ -357,7 +357,7 @@ run "policies" {
       {
         Sid       = "DenyBaselineOutsideUsedRegions"
         Effect    = "Deny"
-        Action    = ["config:DescribeConfigurationRecorderStatus", "config:DescribeConfigurationRecorders", "config:DescribeDeliveryChannels", "config:DescribeRetentionConfigurations"]
+        Action    = ["config:DescribeConfigurationRecorderStatus", "config:DescribeConfigurationRecorders", "config:DescribeDeliveryChannels", "config:DescribeRetentionConfigurations", "ecs:ListAccountSettings"]
         Resource  = "*"
         Condition = { StringNotEquals = { "aws:RequestedRegion" = ["ap-northeast-1", "us-east-1"] } }
       },
@@ -543,7 +543,7 @@ run "policies" {
       {
         Sid       = "DenyBaselineOutsideUsedRegions"
         Effect    = "Deny"
-        Action    = ["config:DescribeConfigurationRecorderStatus", "config:DescribeConfigurationRecorders", "config:DescribeDeliveryChannels", "config:DescribeRetentionConfigurations", "config:PutConfigurationRecorder", "config:PutDeliveryChannel", "config:PutRetentionConfiguration", "config:StartConfigurationRecorder"]
+        Action    = ["config:DescribeConfigurationRecorderStatus", "config:DescribeConfigurationRecorders", "config:DescribeDeliveryChannels", "config:DescribeRetentionConfigurations", "config:PutConfigurationRecorder", "config:PutDeliveryChannel", "config:PutRetentionConfiguration", "config:StartConfigurationRecorder", "ecs:ListAccountSettings", "ecs:PutAccountSettingDefault"]
         Resource  = "*"
         Condition = { StringNotEquals = { "aws:RequestedRegion" = ["ap-northeast-1", "us-east-1"] } }
       },
@@ -981,6 +981,7 @@ run "policies" {
       { Sid = "ReadVpcBlockPublicAccess", Effect = "Allow", Action = "ec2:DescribeVpcBlockPublicAccessOptions", Resource = "*", Condition = { StringEquals = { "ec2:Region" = ["ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-southeast-1", "ap-southeast-2", "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3", "sa-east-1", "us-east-1", "us-east-2", "us-west-1", "us-west-2"] } } },
       { Sid = "ReadDefaultVpcs", Effect = "Allow", Action = "ec2:DescribeVpcs", Resource = "*", Condition = { StringEquals = { "ec2:Region" = ["ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-southeast-1", "ap-southeast-2", "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3", "sa-east-1", "us-east-1", "us-east-2", "us-west-1", "us-west-2"] } } },
       { Sid = "ReadEmrBlockPublicAccess", Effect = "Allow", Action = "elasticmapreduce:GetBlockPublicAccessConfiguration", Resource = "*" },
+      { Sid = "ReadEcsAccountSettings", Effect = "Allow", Action = "ecs:ListAccountSettings", Resource = "*" },
     ]
     error_message = "workload の読み取りの policy が、workload の usecase と account-baseline の読み取りの文になっていません。"
   }
@@ -1005,7 +1006,7 @@ run "policies" {
 
   # 決定21 で文を同じ role の同じ役割の policy へ移しても、workload-read と workload-read-2 を合わせた文の集合は変えない。
   assert {
-    condition     = sort(concat([for s in jsondecode(aws_iam_policy.workload_read.policy).Statement : s.Sid], [for s in jsondecode(aws_iam_policy.workload_read_2.policy).Statement : s.Sid])) == tolist(["DescribeChatConfigurations", "DescribeLogGroups", "DescribeLogResourcePolicies", "DescribeRegions", "ReadAccountIdsParameterForWorkload", "ReadAccountPublicAccessBlock", "ReadAlternateContact", "ReadAnalyzers", "ReadAnomalyDetection", "ReadChatbotServiceLinkedRole", "ReadConfigRecorders", "ReadConfigServiceLinkedRole", "ReadDefaultVpcs", "ReadDeliveryChannels", "ReadEbsEncryptionByDefault", "ReadEmrBlockPublicAccess", "ReadPasswordPolicy", "ReadRetentionConfigurations", "ReadSecurityContactParameter", "ReadSsmServiceSettings", "ReadVpcBlockPublicAccess", "ReadWorkloadBudgets", "ReadWorkloadKeys", "ReadWorkloadPolicies", "ReadWorkloadRoles", "ReadWorkloadSchedules", "ReadWorkloadTopics"])
+    condition     = sort(concat([for s in jsondecode(aws_iam_policy.workload_read.policy).Statement : s.Sid], [for s in jsondecode(aws_iam_policy.workload_read_2.policy).Statement : s.Sid])) == tolist(["DescribeChatConfigurations", "DescribeLogGroups", "DescribeLogResourcePolicies", "DescribeRegions", "ReadAccountIdsParameterForWorkload", "ReadAccountPublicAccessBlock", "ReadAlternateContact", "ReadAnalyzers", "ReadAnomalyDetection", "ReadChatbotServiceLinkedRole", "ReadConfigRecorders", "ReadConfigServiceLinkedRole", "ReadDefaultVpcs", "ReadDeliveryChannels", "ReadEbsEncryptionByDefault", "ReadEcsAccountSettings", "ReadEmrBlockPublicAccess", "ReadPasswordPolicy", "ReadRetentionConfigurations", "ReadSecurityContactParameter", "ReadSsmServiceSettings", "ReadVpcBlockPublicAccess", "ReadWorkloadBudgets", "ReadWorkloadKeys", "ReadWorkloadPolicies", "ReadWorkloadRoles", "ReadWorkloadSchedules", "ReadWorkloadTopics"])
     error_message = "workload-read と workload-read-2 を合わせた文の Sid が、決めた集合（重複なし）になっていません。"
   }
 
@@ -1074,6 +1075,7 @@ run "policies" {
       { Sid = "EnableEbsEncryptionByDefault", Effect = "Allow", Action = "ec2:EnableEbsEncryptionByDefault", Resource = "*", Condition = { StringEquals = { "ec2:Region" = ["ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-southeast-1", "ap-southeast-2", "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3", "sa-east-1", "us-east-1", "us-east-2", "us-west-1", "us-west-2"] } } },
       { Sid = "ModifyVpcBlockPublicAccess", Effect = "Allow", Action = "ec2:ModifyVpcBlockPublicAccessOptions", Resource = "*", Condition = { StringEquals = { "ec2:Region" = ["ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-southeast-1", "ap-southeast-2", "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3", "sa-east-1", "us-east-1", "us-east-2", "us-west-1", "us-west-2"] } } },
       { Sid = "PutEmrBlockPublicAccess", Effect = "Allow", Action = "elasticmapreduce:PutBlockPublicAccessConfiguration", Resource = "*" },
+      { Sid = "PutContainerInsightsDefault", Effect = "Allow", Action = "ecs:PutAccountSettingDefault", Resource = "*", Condition = { StringEquals = { "ecs:account-setting" = "containerInsights" } } },
       {
         Sid      = "ManageWorkloadBudgets"
         Effect   = "Allow"
@@ -1221,7 +1223,7 @@ run "policies" {
 
   # 決定21 で文を同じ role の同じ役割の policy へ移しても、workload と workload-2 を合わせた文の集合は変えない。
   assert {
-    condition     = sort(concat([for s in jsondecode(aws_iam_policy.workload.policy).Statement : s.Sid], [for s in jsondecode(aws_iam_policy.workload_2.policy).Statement : s.Sid])) == tolist(["AttachWorkloadPolicies", "CreateAnalyzerServiceLinkedRole", "CreateAnalyzers", "CreateAnomalyMonitors", "CreateAnomalySubscriptions", "CreateChatConfigurations", "CreateChatbotServiceLinkedRole", "CreateConfigServiceLinkedRole", "CreateWorkloadKeys", "EnableEbsEncryptionByDefault", "ListWorkloadRoleInstanceProfiles", "ManageAnomalyDetection", "ManageBoundedRoles", "ManageChatConfigurations", "ManageConfigRecorders", "ManageWorkloadBudgets", "ManageWorkloadKeyAliasTargets", "ManageWorkloadKeyAliases", "ManageWorkloadKeys", "ManageWorkloadPolicies", "ManageWorkloadSchedules", "ManageWorkloadTopics", "ModifyVpcBlockPublicAccess", "PassConfigServiceLinkedRole", "PassWorkloadRoles", "PutAccountPublicAccessBlock", "PutAlternateContact", "PutDeliveryChannels", "PutEmrBlockPublicAccess", "PutRetentionConfigurations", "UpdateSsmServiceSettings"])
+    condition     = sort(concat([for s in jsondecode(aws_iam_policy.workload.policy).Statement : s.Sid], [for s in jsondecode(aws_iam_policy.workload_2.policy).Statement : s.Sid])) == tolist(["AttachWorkloadPolicies", "CreateAnalyzerServiceLinkedRole", "CreateAnalyzers", "CreateAnomalyMonitors", "CreateAnomalySubscriptions", "CreateChatConfigurations", "CreateChatbotServiceLinkedRole", "CreateConfigServiceLinkedRole", "CreateWorkloadKeys", "EnableEbsEncryptionByDefault", "ListWorkloadRoleInstanceProfiles", "ManageAnomalyDetection", "ManageBoundedRoles", "ManageChatConfigurations", "ManageConfigRecorders", "ManageWorkloadBudgets", "ManageWorkloadKeyAliasTargets", "ManageWorkloadKeyAliases", "ManageWorkloadKeys", "ManageWorkloadPolicies", "ManageWorkloadSchedules", "ManageWorkloadTopics", "ModifyVpcBlockPublicAccess", "PassConfigServiceLinkedRole", "PassWorkloadRoles", "PutAccountPublicAccessBlock", "PutAlternateContact", "PutContainerInsightsDefault", "PutDeliveryChannels", "PutEmrBlockPublicAccess", "PutRetentionConfigurations", "UpdateSsmServiceSettings"])
     error_message = "apply の role の workload と workload-2 を合わせた文の Sid が、決めた集合（重複なし）になっていません。"
   }
 
@@ -1888,8 +1890,8 @@ run "policies" {
       [for s in jsondecode(aws_iam_policy.workload_3.policy).Statement : s.Sid if s.Resource == "*"],
       ] == [
       ["CreateWorkloadKeys", "CreateChatConfigurations"],
-      ["DescribeChatConfigurations", "ReadAccountPublicAccessBlock", "ReadPasswordPolicy", "ReadDeliveryChannels", "ReadRetentionConfigurations", "ReadEbsEncryptionByDefault", "DescribeRegions", "ReadVpcBlockPublicAccess", "ReadDefaultVpcs", "ReadEmrBlockPublicAccess"],
-      ["PutAccountPublicAccessBlock", "PutDeliveryChannels", "PutRetentionConfigurations", "EnableEbsEncryptionByDefault", "ModifyVpcBlockPublicAccess", "PutEmrBlockPublicAccess", "CreateAnomalyMonitors", "CreateAnomalySubscriptions"],
+      ["DescribeChatConfigurations", "ReadAccountPublicAccessBlock", "ReadPasswordPolicy", "ReadDeliveryChannels", "ReadRetentionConfigurations", "ReadEbsEncryptionByDefault", "DescribeRegions", "ReadVpcBlockPublicAccess", "ReadDefaultVpcs", "ReadEmrBlockPublicAccess", "ReadEcsAccountSettings"],
+      ["PutAccountPublicAccessBlock", "PutDeliveryChannels", "PutRetentionConfigurations", "EnableEbsEncryptionByDefault", "ModifyVpcBlockPublicAccess", "PutEmrBlockPublicAccess", "PutContainerInsightsDefault", "CreateAnomalyMonitors", "CreateAnomalySubscriptions"],
       ["DescribeLogGroups", "DescribeLogResourcePolicies"],
       ["PutLogResourcePolicies", "DeleteLogResourcePolicies"],
     ]

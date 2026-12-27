@@ -79,6 +79,8 @@
       "ecr:GetAuthorizationToken",
       "ecr:GetRegistryScanningConfiguration",
       "ecr:PutRegistryScanningConfiguration",
+      "ecs:ListAccountSettings",
+      "ecs:PutAccountSettingDefault",
       "elasticmapreduce:GetBlockPublicAccessConfiguration",
       "elasticmapreduce:PutBlockPublicAccessConfiguration",
       "guardduty:CreatePublishingDestination",
@@ -204,6 +206,7 @@
       "used_region_services": [
         "config",
         "ecr",
+        "ecs",
         "guardduty",
         "inspector2",
         "macie2",
@@ -873,8 +876,8 @@
           {"roots": ["env-admin-identity", "env-security-identity", "env-log-archive-identity", "env-dev-identity", "env-stg-identity", "env-prd-identity"], "actions": ["iam:GetOpenIDConnectProvider", "iam:GetPolicy", "iam:GetPolicyVersion", "iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListOpenIDConnectProviderTags", "iam:ListPolicyTags", "iam:ListPolicyVersions", "iam:ListRolePolicies", "iam:ListRoleTags", "iam:SimulateCustomPolicy", "kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListAliases", "kms:ListResourceTags", "s3:GetAccelerateConfiguration", "s3:GetBucketAcl", "s3:GetBucketCORS", "s3:GetBucketLogging", "s3:GetBucketObjectLockConfiguration", "s3:GetBucketOwnershipControls", "s3:GetBucketPolicy", "s3:GetBucketPublicAccessBlock", "s3:GetBucketRequestPayment", "s3:GetBucketTagging", "s3:GetBucketVersioning", "s3:GetBucketWebsite", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:GetObject", "s3:GetReplicationConfiguration", "s3:ListBucket", "s3:ListTagsForResource", "s3:PutObject"]}
         ],
         "aws_iam_policy.workload_read": [
-          {"roots": ["env-admin-identity"], "actions": ["access-analyzer:GetAnalyzer", "account:GetAlternateContact", "chatbot:DescribeSlackChannelConfigurations", "config:DescribeConfigurationRecorders", "config:DescribeConfigurationRecorderStatus", "config:DescribeDeliveryChannels", "config:DescribeRetentionConfigurations", "ec2:DescribeRegions", "ec2:DescribeVpcBlockPublicAccessOptions", "ec2:DescribeVpcs", "ec2:GetEbsEncryptionByDefault", "elasticmapreduce:GetBlockPublicAccessConfiguration", "iam:GetAccountPasswordPolicy", "iam:GetPolicy", "iam:GetPolicyVersion", "iam:GetRole", "kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags", "s3:GetAccountPublicAccessBlock", "scheduler:GetSchedule", "scheduler:GetScheduleGroup", "scheduler:ListTagsForResource", "sns:GetTopicAttributes", "sns:ListTagsForResource", "ssm:GetServiceSetting"]},
-          {"roots": ["env-security-identity", "env-log-archive-identity", "env-dev-identity", "env-stg-identity", "env-prd-identity"], "actions": ["access-analyzer:GetAnalyzer", "account:GetAlternateContact", "chatbot:DescribeSlackChannelConfigurations", "config:DescribeConfigurationRecorders", "config:DescribeConfigurationRecorderStatus", "config:DescribeDeliveryChannels", "config:DescribeRetentionConfigurations", "ec2:DescribeRegions", "ec2:DescribeVpcBlockPublicAccessOptions", "ec2:DescribeVpcs", "ec2:GetEbsEncryptionByDefault", "ecr:GetRegistryScanningConfiguration", "elasticmapreduce:GetBlockPublicAccessConfiguration", "iam:GetAccountPasswordPolicy", "iam:GetPolicy", "iam:GetPolicyVersion", "iam:GetRole", "kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags", "s3:GetAccountPublicAccessBlock", "scheduler:GetSchedule", "scheduler:GetScheduleGroup", "scheduler:ListTagsForResource", "sns:GetTopicAttributes", "sns:ListTagsForResource", "ssm:GetServiceSetting"]}
+          {"roots": ["env-admin-identity"], "actions": ["access-analyzer:GetAnalyzer", "account:GetAlternateContact", "chatbot:DescribeSlackChannelConfigurations", "config:DescribeConfigurationRecorders", "config:DescribeConfigurationRecorderStatus", "config:DescribeDeliveryChannels", "config:DescribeRetentionConfigurations", "ec2:DescribeRegions", "ec2:DescribeVpcBlockPublicAccessOptions", "ec2:DescribeVpcs", "ec2:GetEbsEncryptionByDefault", "ecs:ListAccountSettings", "elasticmapreduce:GetBlockPublicAccessConfiguration", "iam:GetAccountPasswordPolicy", "iam:GetPolicy", "iam:GetPolicyVersion", "iam:GetRole", "kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags", "s3:GetAccountPublicAccessBlock", "scheduler:GetSchedule", "scheduler:GetScheduleGroup", "scheduler:ListTagsForResource", "sns:GetTopicAttributes", "sns:ListTagsForResource", "ssm:GetServiceSetting"]},
+          {"roots": ["env-security-identity", "env-log-archive-identity", "env-dev-identity", "env-stg-identity", "env-prd-identity"], "actions": ["access-analyzer:GetAnalyzer", "account:GetAlternateContact", "chatbot:DescribeSlackChannelConfigurations", "config:DescribeConfigurationRecorders", "config:DescribeConfigurationRecorderStatus", "config:DescribeDeliveryChannels", "config:DescribeRetentionConfigurations", "ec2:DescribeRegions", "ec2:DescribeVpcBlockPublicAccessOptions", "ec2:DescribeVpcs", "ec2:GetEbsEncryptionByDefault", "ecr:GetRegistryScanningConfiguration", "ecs:ListAccountSettings", "elasticmapreduce:GetBlockPublicAccessConfiguration", "iam:GetAccountPasswordPolicy", "iam:GetPolicy", "iam:GetPolicyVersion", "iam:GetRole", "kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags", "s3:GetAccountPublicAccessBlock", "scheduler:GetSchedule", "scheduler:GetScheduleGroup", "scheduler:ListTagsForResource", "sns:GetTopicAttributes", "sns:ListTagsForResource", "ssm:GetServiceSetting"]}
         ],
         "aws_iam_policy.workload_read_2": [
           {"roots": ["env-admin-identity"], "actions": ["budgets:ListTagsForResource", "budgets:ViewBudget", "ce:GetAnomalyMonitors", "ce:GetAnomalySubscriptions", "ce:ListTagsForResource", "iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "kms:DescribeKey", "logs:DescribeLogGroups", "logs:DescribeResourcePolicies", "ssm:GetParameter"]},
@@ -1245,6 +1248,7 @@
         "aws_ecr_repository",
         "aws_ecr_lifecycle_policy",
         "aws_ecr_registry_scanning_configuration",
+        "aws_ecs_account_setting_default",
         "aws_s3_bucket_object_lock_configuration",
         "aws_sns_topic",
         "aws_cloudtrail",
@@ -1760,6 +1764,18 @@
       },
       "public_access_block": "aws_s3_account_public_access_block",
       "password_policy_keys": ["minimum_password_length", "password_reuse_prevention", "require_lowercase_characters", "require_uppercase_characters", "require_numbers", "require_symbols", "allow_users_to_change_password", "max_password_age", "hard_expiry"]
+    },
+    "ecs_account_defaults": {
+      "type": "aws_ecs_account_setting_default",
+      "name": "containerInsights",
+      "value": "enhanced",
+      "reference": {
+        "root": "account-baseline",
+        "instances": {
+          "module.account_baseline_dev": "dev",
+          "module.account_baseline_admin": "admin"
+        }
+      }
     },
     "registry_scanning": {
       "type": "aws_ecr_registry_scanning_configuration",

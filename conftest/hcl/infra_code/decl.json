@@ -50,6 +50,7 @@
       "resource.aws_ecr_registry_scanning_configuration": {"executes_code": false},
       "resource.aws_ecr_repository": {"executes_code": false},
       "resource.aws_ecr_repository_policy": {"executes_code": false},
+      "resource.aws_ecs_account_setting_default": {"executes_code": false},
       "resource.aws_emr_block_public_access_configuration": {"executes_code": false},
       "resource.aws_flow_log": {"executes_code": false},
       "resource.aws_guardduty_organization_admin_account": {"executes_code": false},

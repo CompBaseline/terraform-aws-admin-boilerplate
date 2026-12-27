@@ -72,6 +72,11 @@ run "workload_account" {
     condition     = length(module.registry_scanning) == 1 && sort(keys(module.registry_scanning[0].configurations)) == tolist(["ap-northeast-1", "us-east-1"])
     error_message = "registry のスキャンの設定が、使うリージョン（provider のリージョンと us-east-1）のちょうど2つに置かれていません（account-baseline/ADR-0104 決定2）。"
   }
+
+  assert {
+    condition     = jsonencode(module.ecs_account_defaults.settings) == jsonencode({ for r in ["ap-northeast-1", "us-east-1"] : r => { name = "containerInsights", value = "enhanced" } })
+    error_message = "ECS の containerInsights の既定値が、使うリージョン（provider のリージョンと us-east-1）のちょうど2つに enhanced で置かれていません（account-baseline/ADR-0106 決定1・2）。"
+  }
 }
 
 run "management_account_has_no_password_policy" {
@@ -94,6 +99,11 @@ run "management_account_has_no_password_policy" {
   assert {
     condition     = length(module.registry_scanning) == 0
     error_message = "管理アカウントに registry のスキャンの設定を置いています（Inspector の範囲の外。account-baseline/ADR-0104 決定2）。"
+  }
+
+  assert {
+    condition     = jsonencode(module.ecs_account_defaults.settings) == jsonencode({ for r in ["ap-northeast-1", "us-east-1"] : r => { name = "containerInsights", value = "enhanced" } })
+    error_message = "管理アカウントの使うリージョンに、ECS の containerInsights の既定値が enhanced で置かれていません（account-baseline/ADR-0106 決定2）。"
   }
 }
 
@@ -123,6 +133,11 @@ run "every_other_env_has_config_and_password_policy" {
   assert {
     condition     = length(module.registry_scanning) == 1 && sort(keys(module.registry_scanning[0].configurations)) == tolist(["ap-northeast-1", "us-east-1"])
     error_message = "security の使うリージョン（ap-northeast-1 と us-east-1）に、registry のスキャンの設定が置かれていません。"
+  }
+
+  assert {
+    condition     = jsonencode(module.ecs_account_defaults.settings) == jsonencode({ for r in ["ap-northeast-1", "us-east-1"] : r => { name = "containerInsights", value = "enhanced" } })
+    error_message = "security の使うリージョンに、ECS の containerInsights の既定値が enhanced で置かれていません。"
   }
 }
 
@@ -159,5 +174,10 @@ run "recorder_follows_provider_region" {
   assert {
     condition     = sort(keys(module.registry_scanning[0].configurations)) == tolist(["eu-west-1", "us-east-1"])
     error_message = "provider のリージョンが eu-west-1 のとき、registry のスキャンの設定が eu-west-1 と us-east-1 だけに置かれていません。"
+  }
+
+  assert {
+    condition     = jsonencode(module.ecs_account_defaults.settings) == jsonencode({ for r in ["eu-west-1", "us-east-1"] : r => { name = "containerInsights", value = "enhanced" } })
+    error_message = "provider のリージョンが eu-west-1 のとき、ECS の containerInsights の既定値が eu-west-1 と us-east-1 だけに置かれていません。"
   }
 }

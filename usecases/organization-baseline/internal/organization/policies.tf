@@ -380,6 +380,16 @@ locals {
           ArnNotLike = { "aws:PrincipalArn" = local.baseline_apply_role_patterns }
         }
         }, {
+        # 条件が無いと、account-baseline が持たない ECS のアカウント設定まで拒む（account-baseline/ADR-0201 決定8）。
+        Sid      = "DenyContainerInsightsDefaultChange"
+        Effect   = "Deny"
+        Action   = ["ecs:DeleteAccountSetting", "ecs:PutAccountSetting", "ecs:PutAccountSettingDefault"]
+        Resource = "*"
+        Condition = {
+          ArnNotLike   = { "aws:PrincipalArn" = local.baseline_apply_role_patterns }
+          StringEquals = { "ecs:account-setting" = "containerInsights" }
+        }
+        }, {
         # 既定の VPC は消したまま置く。作り直しは CI の apply の role にも開けない（account-baseline/ADR-0105 決定4）。
         Sid      = "DenyDefaultVpcCreation"
         Effect   = "Deny"

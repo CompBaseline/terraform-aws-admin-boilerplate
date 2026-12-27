@@ -43,6 +43,13 @@ module "registry_scanning" {
   regions = module.default_regions.used_by_partition[data.aws_partition.current.partition]
 }
 
+# クラスタの無いアカウントでは費用が出ないので、管理アカウントも外さない（account-baseline/ADR-0106 決定2）。
+module "ecs_account_defaults" {
+  source = "./internal/ecs-account-defaults"
+
+  regions = module.default_regions.used_by_partition[data.aws_partition.current.partition]
+}
+
 module "config_recorder" {
   source = "./internal/config-recorder"
 

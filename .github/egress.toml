@@ -201,6 +201,7 @@ hosts = [
   "api.ecr.{used-regions}.amazonaws.com",
   "config.{used-regions}.amazonaws.com",
   "ec2.{default-regions}.amazonaws.com",
+  "ecs.{used-regions}.amazonaws.com",
   "elasticmapreduce.{default-regions}.amazonaws.com",
   "ssm.{default-regions}.amazonaws.com",
   "account.us-east-1.amazonaws.com",
@@ -325,6 +326,9 @@ hosts = ["api.ecr.ap-northeast-1.amazonaws.com"]
 # aws_ecr_ の東京固定の宛先を流用できないため、型名で分ける。
 [type.aws_ecr_registry_scanning_configuration]
 hosts = ["api.ecr.{used-regions}.amazonaws.com"]
+
+[type.aws_ecs_account_setting_default]
+hosts = ["ecs.{used-regions}.amazonaws.com"]
 
 [type.aws_iam_]
 hosts = ["iam.amazonaws.com"]

@@ -210,7 +210,16 @@ baseline_statement(sid, actions, exceptions) := {"Sid": sid, "Effect": "Deny", "
 # policies.tf と同じ順。Statement[0] が安全側の設定の停止と変更の Action。
 stop_statement := baseline_statement("DenyBaselineStop", baseline_actions, apply_roles("tabp"))
 
-# 既定の VPC と既定の subnet の作成は、主体の例外を持たない2つ目の文で拒む（account-baseline/ADR-0201 決定7）。
+# ECS の Container Insights の既定値の変更は、設定の名前の条件を足した別の文で拒む（account-baseline/ADR-0201 決定8）。
+ecs_statement := {
+	"Sid": "DenyContainerInsightsDefaultChange",
+	"Effect": "Deny",
+	"Action": ["ecs:DeleteAccountSetting", "ecs:PutAccountSetting", "ecs:PutAccountSettingDefault"],
+	"Resource": "*",
+	"Condition": {"ArnNotLike": {"aws:PrincipalArn": apply_roles("tabp")}, "StringEquals": {"ecs:account-setting": "containerInsights"}},
+}
+
+# 既定の VPC と既定の subnet の作成は、主体の例外を持たない別の文で拒む（account-baseline/ADR-0201 決定7）。
 default_vpc_statement := {"Sid": "DenyDefaultVpcCreation", "Effect": "Deny", "Action": ["ec2:CreateDefaultSubnet", "ec2:CreateDefaultVpc"], "Resource": "*"}
 
 change(address, type, after) := {"address": address, "type": type, "change": {"actions": ["create"], "after": after, "after_unknown": {}}}
@@ -224,7 +233,7 @@ valid_docs := {
 	"deny-root-user": {"Type": "SERVICE_CONTROL_POLICY", "Statement": [{"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {"ArnLike": {"aws:PrincipalArn": "arn:aws:iam::*:root"}, "Null": {"aws:AssumedRoot": "true"}}}]},
 	"deny-state-write": {"Type": "SERVICE_CONTROL_POLICY", "Statement": [{"Effect": "Deny", "Action": ["s3:PutObject*"], "Resource": "arn:aws:s3:::tabp-*-tfstate-*/*", "Condition": {"ArnNotLike": {"aws:PrincipalArn": ["arn:aws:iam::*:role/tabp-dev-ci-apply", bg_pattern]}}}]},
 	"protect-governance-roles": {"Type": "SERVICE_CONTROL_POLICY", "Statement": array.concat([governance_roles_base], identity_center_statements)},
-	"deny-baseline-stop": {"Type": "SERVICE_CONTROL_POLICY", "Statement": [stop_statement, default_vpc_statement]},
+	"deny-baseline-stop": {"Type": "SERVICE_CONTROL_POLICY", "Statement": [stop_statement, ecs_statement, default_vpc_statement]},
 	"deny-enable-region": {"Type": "SERVICE_CONTROL_POLICY", "Statement": [enable_region_statement, unused_statement]},
 	"protect-log-vault": {"Type": "SERVICE_CONTROL_POLICY", "Statement": vault_statements},
 	"data-perimeter-prod-resources": {"Type": "SERVICE_CONTROL_POLICY", "Statement": [{"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {"ForAnyValue:StringLike": {"aws:ResourceOrgPaths": concat("", [prod_path, "*"])}}}]},
@@ -1219,9 +1228,9 @@ test_violation_enable_region_other_action if {
 	fixture.has("[PLAN-ORG-09] deny-enable-region", p.deny) with input as plan_with(docs, valid_attachments) with data.policy_plan as pp(decl)
 }
 
-# deny-baseline-stop の負例は、例外を持つ正しい文の1箇所だけを変え、PLAN-ORG-09 の deny-baseline-stop の違反の集合を完全一致で
+# deny-baseline-stop の負例は、例外を持つ2つの正しい文の1箇所だけを変え、PLAN-ORG-09 の deny-baseline-stop の違反の集合を完全一致で
 # 見る。既定の VPC の作成の文は、文書を組むときに後ろへ足す（その文の負例は baseline_raw で組む）。
-valid_statements := [stop_statement]
+valid_statements := [stop_statement, ecs_statement]
 
 baseline_docs(statements) := baseline_raw_docs(array.concat(statements, [default_vpc_statement]))
 
@@ -1238,7 +1247,7 @@ set_key(s, k, v) := object.union(object.remove(s, [k]), {k: v})
 
 with_actions(s, actions) := set_key(s, "Action", actions)
 
-with_exceptions(s, values) := set_key(s, "Condition", {"ArnNotLike": {"aws:PrincipalArn": values}})
+with_exceptions(s, values) := set_key(s, "Condition", set_key(s.Condition, "ArnNotLike", {"aws:PrincipalArn": values}))
 
 swap(i, statement) := [x | some j, s in valid_statements; x := {true: statement, false: s}[i == j]]
 
@@ -1265,9 +1274,14 @@ lower_set(xs) := {lower(x) | some x in xs}
 
 stop_label := "安全側の設定の停止と変更"
 
-expected_exceptions := [{v | some v in apply_roles("tabp")}]
+ecs_label := "ECS の Container Insights の既定値の変更"
 
-r1(n) := sprintf("[PLAN-ORG-09] deny-baseline-stop の文が %d つです。安全側の設定の停止と変更の文と、既定の VPC の作成の文の2つだけにしてください", [n])
+# valid_statements と同じ順。
+statement_labels := [stop_label, ecs_label]
+
+expected_exceptions := {v | some v in apply_roles("tabp")}
+
+r1(n) := sprintf("[PLAN-ORG-09] deny-baseline-stop の文が %d つです。安全側の設定の停止と変更の文と、ECS の Container Insights の既定値の変更の文と、既定の VPC の作成の文の3つだけにしてください", [n])
 
 r2(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の key が Sid・Effect・Action・Resource・Condition の5つではありません", [i])
 
@@ -1275,7 +1289,7 @@ r3(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] が Effect 
 
 r4(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の Action に、文字列でない要素か、同じ Action の重複が在ります", [i])
 
-r5(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の Action が、安全側の設定の停止と変更の Action と既定の VPC の作成の Action の両方に跨るか、どちらも含みません", [i])
+r5(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の Action が、安全側の設定の停止と変更・ECS の Container Insights の既定値の変更・既定の VPC の作成のうち2つ以上に跨るか、どれも含みません", [i])
 
 r6(i, extra, missing) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d]（%s の Action）の Action が、account-baseline/ADR-0201 決定1 の一覧と一致しません（余分 %v、不足 %v）", [i, stop_label, extra, missing])
 
@@ -1285,30 +1299,41 @@ r8(a) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Action %s が2つ以上�
 
 r9(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の条件が、ArnNotLike の aws:PrincipalArn だけではありません", [i])
 
+r9_ecs(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の条件が、ArnNotLike の aws:PrincipalArn と、StringEquals の ecs:account-setting = containerInsights だけではありません", [i])
+
+# valid_statements の i 番目の文の、条件の形の違反。
+r_condition(i) := [r9(0), r9_ecs(1)][i]
+
+# 種類の決まらない文は、主体の例外だけの条件を期待する。ECS の文から Action を失わせると、設定の名前の条件が余る。
+r_kindless_condition := [set(), {r9(1)}]
+
 r10(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の例外に、文字列でない要素か、同じ値の重複が在ります", [i])
 
-# 安全側の設定の停止と変更の Action を持つ i 番目の文の例外を got にしたときの違反。
+# valid_statements の i 番目の文の例外を got にしたときの違反。
 r_exceptions(i, got) := sprintf(
 	"[PLAN-ORG-09] deny-baseline-stop の Statement[%d]（%s の Action）の例外が、メンバーの env の CI の apply の role の集合と一致しません（余分 %v、不足 %v）",
-	[i, stop_label, got - expected_exceptions[0], expected_exceptions[0] - got],
+	[i, statement_labels[i], got - expected_exceptions, expected_exceptions - got],
 )
 
 r14 := "[PLAN-ORG-09] deny-baseline-stop の policy の name から project が決まりません（<project>-deny-baseline-stop の形ではありません）"
 
 test_pass_baseline_stop_action_case if {
 	n := count(baseline_actions)
-	baseline_clean(baseline_rcs([with_actions(stop_statement, array.concat(
-		[upper(a) | some a in array.slice(baseline_actions, 0, 10)],
-		[lower(a) | some a in array.slice(baseline_actions, 10, n)],
-	))]))
+	baseline_clean(baseline_rcs([
+		with_actions(stop_statement, array.concat(
+			[upper(a) | some a in array.slice(baseline_actions, 0, 10)],
+			[lower(a) | some a in array.slice(baseline_actions, 10, n)],
+		)),
+		ecs_statement,
+	]))
 }
 
 test_pass_baseline_stop_exception_order if {
-	baseline_clean(baseline_rcs([with_exceptions(stop_statement, array.reverse(apply_roles("tabp")))]))
+	baseline_clean(baseline_rcs([with_exceptions(stop_statement, array.reverse(apply_roles("tabp"))), ecs_statement]))
 }
 
 test_pass_baseline_stop_follows_project if {
-	statements := [with_exceptions(stop_statement, apply_roles("other"))]
+	statements := [with_exceptions(s, apply_roles("other")) | some s in valid_statements]
 	after := set_key(baseline_after(statements), "name", "other-deny-baseline-stop")
 	baseline_clean(replace_rc(baseline_rcs(statements), change(baseline_address, "aws_organizations_policy", after)))
 }
@@ -1317,14 +1342,13 @@ test_pass_baseline_stop_follows_project if {
 # 1つのテストの時間を抑えるため、一覧の前半と後半に分ける。
 baseline_stop_missing_action(actions) if {
 	every a in actions {
-		got := baseline_violations([with_actions(stop_statement, [x | some x in stop_statement.Action; x != a])])
+		got := baseline_violations([with_actions(stop_statement, [x | some x in stop_statement.Action; x != a]), ecs_statement])
 		got == {r6(0, set(), {lower(a)}), r7(lower(a))}
 	}
 }
 
 test_violation_baseline_stop_missing_action if {
-	count(valid_statements) == 1
-	valid_statements[0].Sid == "DenyBaselineStop"
+	[s.Sid | some s in valid_statements] == ["DenyBaselineStop", "DenyContainerInsightsDefaultChange"]
 	baseline_stop_missing_action(array.slice(stop_statement.Action, 0, 11))
 }
 
@@ -1335,7 +1359,7 @@ test_violation_baseline_stop_missing_action_rest if {
 # 例外の無い既定の VPC の作成の文に、安全側の設定の Action を重ねると、CI の apply の role まで拒む。
 test_violation_baseline_stop_action_also_in_default_vpc_statement if {
 	a := "config:StopConfigurationRecorder"
-	got := baseline_raw_violations([stop_statement, with_actions(default_vpc_statement, array.concat(default_vpc_statement.Action, [a]))])
+	got := baseline_raw_violations([stop_statement, with_actions(default_vpc_statement, array.concat(default_vpc_statement.Action, [a])), ecs_statement])
 	got == {r2(1), r5(1), r8(lower(a)), r9(1)}
 }
 
@@ -1345,12 +1369,13 @@ test_violation_baseline_stop_action_moved_to_default_vpc_statement if {
 	got := baseline_raw_violations([
 		with_actions(stop_statement, [a | some a in baseline_actions; a != moved]),
 		with_actions(default_vpc_statement, array.concat(default_vpc_statement.Action, [moved])),
+		ecs_statement,
 	])
 	got == {r2(1), r5(1), r6(0, set(), {lower(moved)}), r9(1)}
 }
 
 test_violation_baseline_stop_extra_action if {
-	got := baseline_violations([with_actions(stop_statement, array.concat(baseline_actions, ["config:StartConfigurationRecorder"]))])
+	got := baseline_violations([with_actions(stop_statement, array.concat(baseline_actions, ["config:StartConfigurationRecorder"])), ecs_statement])
 	got == {r6(0, {"config:startconfigurationrecorder"}, set())}
 }
 
@@ -1359,7 +1384,7 @@ test_violation_baseline_stop_apply_role_missing if {
 	every i, s in valid_statements {
 		values := [v | some v in s.Condition.ArnNotLike["aws:PrincipalArn"]; v != prd]
 		got := baseline_violations(swap(i, with_exceptions(s, values)))
-		got == {r_exceptions(i, expected_exceptions[i] - {prd})}
+		got == {r_exceptions(i, expected_exceptions - {prd})}
 	}
 }
 
@@ -1368,7 +1393,7 @@ test_violation_baseline_stop_extra_exception if {
 	every i, s in valid_statements {
 		every v in extras {
 			got := baseline_violations(swap(i, with_exceptions(s, array.concat(s.Condition.ArnNotLike["aws:PrincipalArn"], [v]))))
-			got == {r_exceptions(i, expected_exceptions[i] | {v})}
+			got == {r_exceptions(i, expected_exceptions | {v})}
 		}
 	}
 }
@@ -1376,22 +1401,22 @@ test_violation_baseline_stop_extra_exception if {
 # 退役した sandbox の role は、例外の集合に戻さない。
 test_violation_baseline_stop_retired_sandbox_roles if {
 	every v in ["arn:aws:iam::*:role/tabp-sandbox-ci-apply", "arn:aws:iam::444444444444:role/tabp-sandbox-ci-integration-config"] {
-		got := baseline_violations([with_exceptions(stop_statement, array.concat(apply_roles("tabp"), [v]))])
-		got == {r_exceptions(0, expected_exceptions[0] | {v})}
+		got := baseline_violations([with_exceptions(stop_statement, array.concat(apply_roles("tabp"), [v])), ecs_statement])
+		got == {r_exceptions(0, expected_exceptions | {v})}
 	}
 }
 
 test_violation_baseline_stop_without_condition if {
 	every i, s in valid_statements {
 		got := baseline_violations(swap(i, object.remove(s, ["Condition"])))
-		got == {r2(i), r9(i), r_exceptions(i, set())}
+		got == {r2(i), r_condition(i), r_exceptions(i, set())}
 	}
 }
 
 test_violation_baseline_stop_empty_operator if {
 	every i, s in valid_statements {
 		got := baseline_violations(swap(i, set_key(s, "Condition", {"ArnNotLike": {}})))
-		got == {r9(i), r_exceptions(i, set())}
+		got == {r_condition(i), r_exceptions(i, set())}
 	}
 }
 
@@ -1399,7 +1424,7 @@ test_violation_baseline_stop_other_operator if {
 	every i, s in valid_statements {
 		condition := {"ArnNotLike": s.Condition.ArnNotLike, "StringNotEquals": {"aws:PrincipalAccount": "111111111111"}}
 		got := baseline_violations(swap(i, set_key(s, "Condition", condition)))
-		got == {r9(i)}
+		got == {r_condition(i)}
 	}
 }
 
@@ -1407,14 +1432,14 @@ test_violation_baseline_stop_other_condition_key if {
 	every i, s in valid_statements {
 		condition := {"ArnNotLike": {"aws:PrincipalArn": s.Condition.ArnNotLike["aws:PrincipalArn"], "aws:SourceArn": "arn:aws:iam::*:role/x"}}
 		got := baseline_violations(swap(i, set_key(s, "Condition", condition)))
-		got == {r9(i)}
+		got == {r_condition(i)}
 	}
 }
 
 test_violation_baseline_stop_replaced_operator if {
 	every i, s in valid_statements {
 		got := baseline_violations(swap(i, set_key(s, "Condition", {"ArnNotEquals": s.Condition.ArnNotLike})))
-		got == {r9(i), r_exceptions(i, set())}
+		got == {r_condition(i), r_exceptions(i, set())}
 	}
 }
 
@@ -1461,17 +1486,17 @@ test_violation_baseline_stop_exception_elements if {
 	}
 }
 
-# 同じ例外の同じ文を3つ目に足すと、文の数と、両方の文に在る Action を落とす。
-test_violation_baseline_stop_third_statement if {
-	third := baseline_statement("DenyBaselineStopAgain", baseline_actions, apply_roles("tabp"))
-	got := baseline_violations([stop_statement, third])
-	got == {r1(3)} | {r8(a) | some a in lower_set(baseline_actions)}
+# 同じ例外の同じ文をもう1つ足すと、文の数と、両方の文に在る Action を落とす。
+test_violation_baseline_stop_extra_statement if {
+	extra := baseline_statement("DenyBaselineStopAgain", baseline_actions, apply_roles("tabp"))
+	got := baseline_violations([stop_statement, ecs_statement, extra])
+	got == {r1(4)} | {r8(a) | some a in lower_set(baseline_actions)}
 }
 
 # 2つの種類の Action を1つの文に合わせると、既定の VPC の作成も CI の apply の role の例外を持つ。
 test_violation_baseline_stop_single_statement if {
-	got := baseline_raw_violations([baseline_statement("DenyBaselineStop", array.concat(baseline_actions, default_vpc_statement.Action), apply_roles("tabp"))])
-	got == {r1(1), r5(0)}
+	got := baseline_raw_violations([baseline_statement("DenyBaselineStop", array.concat(baseline_actions, default_vpc_statement.Action), apply_roles("tabp")), ecs_statement])
+	got == {r1(2), r5(0)}
 }
 
 test_violation_baseline_stop_policy_name if {
@@ -1505,7 +1530,7 @@ test_violation_baseline_stop_no_statements if {
 	every content in [json.marshal({"Version": "2012-10-17", "Statement": []}), json.marshal({"Version": "2012-10-17"})] {
 		got := baseline_deny(baseline_content_rcs(content), decl)
 		"[PLAN-ORG-00] policy deny-baseline-stop が文を持ちません" in got
-		baseline_subset(got) == ({r1(0)} | {r7(a) | some a in lower_set(baseline_actions)}) | {r7(a) | some a in lower_set(default_vpc_statement.Action)}
+		baseline_subset(got) == {r1(0)} | {r7(a) | some s in [stop_statement, ecs_statement, default_vpc_statement]; some a in lower_set(s.Action)}
 	}
 }
 
@@ -1536,27 +1561,27 @@ test_violation_baseline_stop_missing_from_declaration if {
 }
 
 test_violation_baseline_stop_apply_roles_other_project_in_document if {
-	got := baseline_violations([with_exceptions(stop_statement, apply_roles("other"))])
+	got := baseline_violations([with_exceptions(stop_statement, apply_roles("other")), ecs_statement])
 	got == {r_exceptions(0, {v | some v in apply_roles("other")})}
 }
 
 test_violation_baseline_stop_action_empty if {
-	got := baseline_violations([with_actions(stop_statement, [])])
+	got := baseline_violations([with_actions(stop_statement, []), ecs_statement])
 	got == {r5(0)} | {r7(a) | some a in lower_set(baseline_actions)}
 }
 
 test_violation_baseline_stop_action_unknown_only if {
-	got := baseline_violations([with_actions(stop_statement, ["ec2:StartInstances"])])
+	got := baseline_violations([with_actions(stop_statement, ["ec2:StartInstances"]), ecs_statement])
 	got == {r5(0)} | {r7(a) | some a in lower_set(baseline_actions)}
 }
 
 test_violation_baseline_stop_other_extra_action if {
-	got := baseline_violations([with_actions(stop_statement, array.concat(baseline_actions, ["ec2:StartInstances"]))])
+	got := baseline_violations([with_actions(stop_statement, array.concat(baseline_actions, ["ec2:StartInstances"])), ecs_statement])
 	got == {r6(0, {"ec2:startinstances"}, set())}
 }
 
 test_violation_baseline_stop_action_in_both_case if {
-	got := baseline_violations([with_actions(stop_statement, array.concat(baseline_actions, ["EC2:CREATEDEFAULTVPC"]))])
+	got := baseline_violations([with_actions(stop_statement, array.concat(baseline_actions, ["EC2:CREATEDEFAULTVPC"])), ecs_statement])
 	got == {r5(0), r8("ec2:createdefaultvpc")}
 }
 
@@ -1569,15 +1594,15 @@ test_violation_baseline_stop_policy_name_prefixed if {
 test_violation_baseline_stop_not_action if {
 	every i, s in valid_statements {
 		got := baseline_violations(swap(i, object.union(object.remove(s, ["Action"]), {"NotAction": s.Action})))
-		got == {r2(i), r5(i)} | {r7(a) | some a in lower_set(s.Action)}
+		got == ({r2(i), r5(i)} | r_kindless_condition[i]) | {r7(a) | some a in lower_set(s.Action)}
 	}
 }
 
 test_violation_baseline_stop_wildcard_action if {
-	got := baseline_violations([with_actions(stop_statement, array.concat(baseline_actions, ["config:*"]))])
+	got := baseline_violations([with_actions(stop_statement, array.concat(baseline_actions, ["config:*"])), ecs_statement])
 	got == {r6(0, {"config:*"}, set())}
 	every i, s in valid_statements {
-		baseline_violations(swap(i, with_actions(s, ["*"]))) == {r5(i)} | {r7(a) | some a in lower_set(s.Action)}
+		baseline_violations(swap(i, with_actions(s, ["*"]))) == ({r5(i)} | r_kindless_condition[i]) | {r7(a) | some a in lower_set(s.Action)}
 	}
 }
 
@@ -1585,7 +1610,7 @@ test_violation_baseline_stop_condition_not_object if {
 	every i, s in valid_statements {
 		every condition in ["x", ["x"]] {
 			got := baseline_violations(swap(i, set_key(s, "Condition", condition)))
-			got == {r9(i), r_exceptions(i, set())}
+			got == {r_condition(i), r_exceptions(i, set())}
 		}
 	}
 }
@@ -3180,41 +3205,103 @@ test_violation_extra_raw_name_target_kept_with_mark if {
 	}
 }
 
+# --- ECS の Container Insights の既定値の変更の文（account-baseline/ADR-0201 決定8） ---
+
+r6_ecs(extra, missing) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[1]（%s の Action）の Action が、account-baseline/ADR-0201 決定8 の一覧と一致しません（余分 %v、不足 %v）", [ecs_label, extra, missing])
+
+test_violation_ecs_statement_missing if {
+	got := baseline_violations([stop_statement])
+	got == {r1(2)} | {r7(a) | some a in lower_set(ecs_statement.Action)}
+}
+
+test_violation_ecs_statement_missing_action if {
+	every a in ecs_statement.Action {
+		got := baseline_violations([stop_statement, with_actions(ecs_statement, [x | some x in ecs_statement.Action; x != a])])
+		got == {r6_ecs(set(), {lower(a)}), r7(lower(a))}
+	}
+}
+
+# クラスタごとの設定は拒まない（同 決定8）。
+test_violation_ecs_statement_extra_action if {
+	every a in ["ecs:CreateCluster", "ecs:UpdateClusterSettings", "ecs:*"] {
+		got := baseline_violations([stop_statement, with_actions(ecs_statement, array.concat(ecs_statement.Action, [a]))])
+		got == {r6_ecs({lower(a)}, set())}
+	}
+}
+
+test_violation_ecs_statement_setting_condition if {
+	principal := {"aws:PrincipalArn": apply_roles("tabp")}
+	every condition in [
+		{"ArnNotLike": principal},
+		{"ArnNotLike": principal, "StringEquals": {}},
+		{"ArnNotLike": principal, "StringEquals": {"ecs:account-setting": "awsvpcTrunking"}},
+		{"ArnNotLike": principal, "StringEquals": {"ecs:account-setting": ["containerInsights", "awsvpcTrunking"]}},
+		{"ArnNotLike": principal, "StringEquals": {"ecs:account-setting": "containerInsights", "aws:PrincipalOrgID": "o-exampleorg1"}},
+		{"ArnNotLike": principal, "StringEquals": {"ecs:cluster": "containerInsights"}},
+		{"ArnNotLike": principal, "StringLike": {"ecs:account-setting": "containerInsights"}},
+		{"ArnNotLike": principal, "StringNotEquals": {"ecs:account-setting": "containerInsights"}},
+		{"ArnNotLike": principal, "StringEqualsIfExists": {"ecs:account-setting": "containerInsights"}},
+	] {
+		got := baseline_violations([stop_statement, set_key(ecs_statement, "Condition", condition)])
+		got == {r9_ecs(1)}
+	}
+}
+
+# ECS の Action を、設定の名前の条件が無い安全側の設定の文へ移すと、ほかの ECS のアカウント設定まで拒む。
+test_violation_ecs_action_moved_to_stop_statement if {
+	moved := "ecs:PutAccountSetting"
+	got := baseline_violations([
+		with_actions(stop_statement, array.concat(baseline_actions, [moved])),
+		with_actions(ecs_statement, [a | some a in ecs_statement.Action; a != moved]),
+	])
+	got == {r5(0), r6_ecs(set(), {lower(moved)})}
+}
+
+# 安全側の設定の Action を ECS の文へ移すと、設定の名前の条件が付いて拒まれなくなる。
+test_violation_stop_action_moved_to_ecs_statement if {
+	moved := "ecr:PutRegistryScanningConfiguration"
+	got := baseline_violations([
+		with_actions(stop_statement, [a | some a in baseline_actions; a != moved]),
+		with_actions(ecs_statement, array.concat(ecs_statement.Action, [moved])),
+	])
+	got == {r5(1), r6(0, set(), {lower(moved)}), r9(1)}
+}
+
 # --- 既定の VPC の作成の文（account-baseline/ADR-0201 決定7） ---
 
 r_dv_keys(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d]（既定の VPC の作成）の key が Sid・Effect・Action・Resource の4つではありません。条件で主体を外さないでください", [i])
 
 test_violation_default_vpc_statement_missing if {
 	got := baseline_raw_violations(valid_statements)
-	got == {r1(1), r7("ec2:createdefaultsubnet"), r7("ec2:createdefaultvpc")}
+	got == {r1(2), r7("ec2:createdefaultsubnet"), r7("ec2:createdefaultvpc")}
 }
 
 test_violation_default_vpc_statement_with_exception if {
 	excepted := object.union(default_vpc_statement, {"Condition": {"ArnNotLike": {"aws:PrincipalArn": apply_roles("tabp")}}})
 	got := baseline_raw_violations(array.concat(valid_statements, [excepted]))
-	got == {r_dv_keys(1)}
+	got == {r_dv_keys(2)}
 }
 
 test_violation_default_vpc_statement_action_missing if {
 	got := baseline_raw_violations(array.concat(valid_statements, [set_key(default_vpc_statement, "Action", ["ec2:CreateDefaultVpc"])]))
 	got == {
-		sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[1]（既定の VPC の作成 の Action）の Action が、account-baseline/ADR-0201 決定7 の一覧と一致しません（余分 %v、不足 %v）", [set(), {"ec2:createdefaultsubnet"}]),
+		sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[2]（既定の VPC の作成 の Action）の Action が、account-baseline/ADR-0201 決定7 の一覧と一致しません（余分 %v、不足 %v）", [set(), {"ec2:createdefaultsubnet"}]),
 		r7("ec2:createdefaultsubnet"),
 	}
 }
 
 test_violation_default_vpc_action_in_excepted_statement if {
-	got := baseline_raw_violations([with_actions(stop_statement, array.concat(baseline_actions, ["ec2:CreateDefaultVpc"])), default_vpc_statement])
+	got := baseline_raw_violations([with_actions(stop_statement, array.concat(baseline_actions, ["ec2:CreateDefaultVpc"])), ecs_statement, default_vpc_statement])
 	got == {r5(0), r8("ec2:createdefaultvpc")}
 }
 
 test_pass_default_vpc_statement_first if {
-	baseline_clean(baseline_raw_rcs([default_vpc_statement, stop_statement]))
+	baseline_clean(baseline_raw_rcs([default_vpc_statement, ecs_statement, stop_statement]))
 }
 
 test_violation_default_vpc_statement_keys if {
-	baseline_raw_violations(array.concat(valid_statements, [object.remove(default_vpc_statement, ["Sid"])])) == {r_dv_keys(1)}
-	baseline_raw_violations(array.concat(valid_statements, [object.union(default_vpc_statement, {"Principal": "*"})])) == {r_dv_keys(1)}
+	baseline_raw_violations(array.concat(valid_statements, [object.remove(default_vpc_statement, ["Sid"])])) == {r_dv_keys(2)}
+	baseline_raw_violations(array.concat(valid_statements, [object.union(default_vpc_statement, {"Principal": "*"})])) == {r_dv_keys(2)}
 }
 
 test_violation_vault_exception_any_account if {

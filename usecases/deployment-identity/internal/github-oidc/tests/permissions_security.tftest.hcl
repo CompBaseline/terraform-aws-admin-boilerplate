@@ -346,7 +346,7 @@ run "role_arns_follow_data_sources" {
   # 集合を持たない partition では、リージョンごとの文も Deny も置かない（repository-wide/ADR-0209 決定4）。アカウントに1つの設定の文は残す。
   assert {
     condition = [for p in [aws_iam_policy.workload_2.policy, aws_iam_policy.workload_read.policy, aws_iam_role_policy.this["plan"].policy, aws_iam_role_policy.this["apply"].policy] : [
-      for st in [for x in jsondecode(p).Statement : x if contains(keys(x), "Sid")] : st.Sid if contains(["ReadConfigRecorders", "ReadAnalyzers", "ReadSsmServiceSettings", "ReadDeliveryChannels", "ReadRetentionConfigurations", "ReadEbsEncryptionByDefault", "DescribeRegions", "ReadVpcBlockPublicAccess", "ReadDefaultVpcs", "ReadEmrBlockPublicAccess", "ManageConfigRecorders", "CreateAnalyzers", "UpdateSsmServiceSettings", "PutDeliveryChannels", "PutRetentionConfigurations", "EnableEbsEncryptionByDefault", "ModifyVpcBlockPublicAccess", "PutEmrBlockPublicAccess", "ReadRegistryScanningConfiguration", "PutRegistryScanningConfiguration", "DenyBaselineOutsideRegions", "DenyBaselineOutsideUsedRegions"], st.Sid)
+      for st in [for x in jsondecode(p).Statement : x if contains(keys(x), "Sid")] : st.Sid if contains(["ReadConfigRecorders", "ReadAnalyzers", "ReadSsmServiceSettings", "ReadDeliveryChannels", "ReadRetentionConfigurations", "ReadEbsEncryptionByDefault", "DescribeRegions", "ReadVpcBlockPublicAccess", "ReadDefaultVpcs", "ReadEmrBlockPublicAccess", "ReadEcsAccountSettings", "ManageConfigRecorders", "CreateAnalyzers", "UpdateSsmServiceSettings", "PutDeliveryChannels", "PutRetentionConfigurations", "EnableEbsEncryptionByDefault", "ModifyVpcBlockPublicAccess", "PutEmrBlockPublicAccess", "PutContainerInsightsDefault", "ReadRegistryScanningConfiguration", "PutRegistryScanningConfiguration", "DenyBaselineOutsideRegions", "DenyBaselineOutsideUsedRegions"], st.Sid)
     ]] == [[], [], [], []]
     error_message = "集合を持たない partition に、account-baseline のリージョンごとの文か DenyBaselineOutsideRegions があります。"
   }
@@ -354,7 +354,7 @@ run "role_arns_follow_data_sources" {
   assert {
     condition = alltrue([for p in [aws_iam_role_policy.this["plan"].policy, aws_iam_role_policy.this["apply"].policy] : length([
       for st in jsondecode(p).Statement : st
-      if st.Effect == "Deny" && anytrue([for op, kv in try(st.Condition, {}) : contains(keys(kv), "aws:RequestedRegion")]) && length([for a in flatten([try(st.Action, [])]) : a if startswith(a, "config:") || startswith(a, "access-analyzer:") || startswith(a, "ssm:") || startswith(a, "ec2:") || startswith(a, "elasticmapreduce:") || startswith(a, "ecr:")]) > 0
+      if st.Effect == "Deny" && anytrue([for op, kv in try(st.Condition, {}) : contains(keys(kv), "aws:RequestedRegion")]) && length([for a in flatten([try(st.Action, [])]) : a if startswith(a, "config:") || startswith(a, "access-analyzer:") || startswith(a, "ssm:") || startswith(a, "ec2:") || startswith(a, "elasticmapreduce:") || startswith(a, "ecr:") || startswith(a, "ecs:")]) > 0
     ]) == 0])
     error_message = "集合を持たない partition の plan か apply の role に、account-baseline の Action をリージョンで拒む Deny が（Sid の有無と条件の演算子によらず）あります。"
   }

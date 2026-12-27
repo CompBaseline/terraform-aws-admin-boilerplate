@@ -427,6 +427,7 @@ locals {
     # 既定の VPC が無いことの検査（account-baseline/ADR-0105 決定3）。削除の権限は与えない（同 決定5）。
     { Sid = "ReadDefaultVpcs", Effect = "Allow", Action = "ec2:DescribeVpcs", Resource = "*", Condition = local.ec2_region_condition },
     { Sid = "ReadEmrBlockPublicAccess", Effect = "Allow", Action = "elasticmapreduce:GetBlockPublicAccessConfiguration", Resource = "*" },
+    { Sid = "ReadEcsAccountSettings", Effect = "Allow", Action = "ecs:ListAccountSettings", Resource = "*" },
   ], local.registry_scanning_read_statements)
   baseline_read_statements       = concat(local.baseline_account_read_statements, [for s in local.baseline_regional_read_statements : s if local.baseline_supported])
   security_contact_parameter_arn = "arn:${data.aws_partition.current.partition}:ssm:${local.regional_arn_suffix}:parameter/${trimsuffix(var.name_prefix, "-${var.env}")}/account-baseline/security-contact"
@@ -547,11 +548,13 @@ locals {
     { Sid = "EnableEbsEncryptionByDefault", Effect = "Allow", Action = "ec2:EnableEbsEncryptionByDefault", Resource = "*", Condition = local.ec2_region_condition },
     { Sid = "ModifyVpcBlockPublicAccess", Effect = "Allow", Action = "ec2:ModifyVpcBlockPublicAccessOptions", Resource = "*", Condition = local.ec2_region_condition },
     { Sid = "PutEmrBlockPublicAccess", Effect = "Allow", Action = "elasticmapreduce:PutBlockPublicAccessConfiguration", Resource = "*" },
+    # Provider の削除も同じ Action で disabled を PUT する。
+    { Sid = "PutContainerInsightsDefault", Effect = "Allow", Action = "ecs:PutAccountSettingDefault", Resource = "*", Condition = { StringEquals = { "ecs:account-setting" = "containerInsights" } } },
   ], local.registry_scanning_manage_statements)
   baseline_manage_statements = concat(local.baseline_account_manage_statements, [for s in local.baseline_regional_manage_statements : s if local.baseline_supported])
   # aws:RequestedRegion は要求が呼んだ endpoint の region で、常に要求の文脈に在る（IAM User Guide）。StringNotEquals は key が
   # 無い要求も拒む。
-  used_region_action_prefixes = ["config:", "ecr:"]
+  used_region_action_prefixes = ["config:", "ecr:", "ecs:"]
   baseline_region_deny = { for role, statements in {
     plan  = local.baseline_regional_read_statements
     apply = concat(local.baseline_regional_read_statements, local.baseline_regional_manage_statements)

@@ -577,8 +577,8 @@ deny contains msg if {
 	msg := sprintf("[PLAN-ORG-07] RCP %s が %s を拒みます", [key, action])
 }
 
-# account-baseline の設定を止める Action（account-baseline/ADR-0201 決定1）。既定の VPC と既定の subnet の作成は、主体の例外を
-# 持たない2つ目の文で拒む（同 決定7、account-baseline/ADR-0105 決定4）。
+# account-baseline の設定を止める Action（account-baseline/ADR-0201 決定1）。ECS の分は、設定の名前の条件を持つ別の文で拒む
+# （同 決定8）。既定の VPC と既定の subnet の作成は、主体の例外を持たない別の文で拒む（同 決定7、account-baseline/ADR-0105 決定4）。
 baseline_actions := {
 	"stop": {
 		"access-analyzer:createarchiverule", "access-analyzer:deleteanalyzer", "access-analyzer:updatearchiverule",
@@ -592,18 +592,23 @@ baseline_actions := {
 		"s3:putaccountpublicaccessblock",
 		"ssm:resetservicesetting", "ssm:updateservicesetting",
 	},
+	"ecs": {"ecs:deleteaccountsetting", "ecs:putaccountsetting", "ecs:putaccountsettingdefault"},
 	"default_vpc": {"ec2:createdefaultsubnet", "ec2:createdefaultvpc"},
 }
 
-baseline_kind_labels := {"stop": "安全側の設定の停止と変更", "default_vpc": "既定の VPC の作成"}
+baseline_kind_labels := {
+	"stop": "安全側の設定の停止と変更",
+	"ecs": "ECS の Container Insights の既定値の変更",
+	"default_vpc": "既定の VPC の作成",
+}
 
 baseline_default_vpc(s) if baseline_kind(s) == "default_vpc"
 
 # 種類ごとの Action の一覧を持つ account-baseline/ADR-0201 の決定。
-baseline_decisions := {"stop": "決定1", "default_vpc": "決定7"}
+baseline_decisions := {"stop": "決定1", "ecs": "決定8", "default_vpc": "決定7"}
 
 # 主体の例外（ArnNotLike の aws:PrincipalArn）を持つ文の種類。
-baseline_excepted_kinds := {"stop"}
+baseline_excepted_kinds := {"stop", "ecs"}
 
 baseline_statements := lib.as_array(object.get(content("deny-baseline-stop"), "Statement", []))
 
@@ -631,14 +636,12 @@ baseline_apply_roles := {sprintf("arn:aws:iam::*:role/%s-%s-ci-apply", [baseline
 	baseline_project
 }
 
-baseline_exception_labels := {"stop": "メンバーの env の CI の apply の role"}
-
-baseline_expected_exceptions("stop") := baseline_apply_roles
+baseline_exception_label := "メンバーの env の CI の apply の role"
 
 deny contains msg if {
 	n := count(baseline_statements)
-	n != 2
-	msg := sprintf("[PLAN-ORG-09] deny-baseline-stop の文が %d つです。安全側の設定の停止と変更の文と、既定の VPC の作成の文の2つだけにしてください", [n])
+	n != 3
+	msg := sprintf("[PLAN-ORG-09] deny-baseline-stop の文が %d つです。安全側の設定の停止と変更の文と、ECS の Container Insights の既定値の変更の文と、既定の VPC の作成の文の3つだけにしてください", [n])
 }
 
 deny contains msg if {
@@ -682,7 +685,7 @@ baseline_distinct_strings(strings, xs) if {
 deny contains msg if {
 	some i, s in baseline_statements
 	not baseline_kind(s)
-	msg := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の Action が、安全側の設定の停止と変更の Action と既定の VPC の作成の Action の両方に跨るか、どちらも含みません", [i])
+	msg := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の Action が、安全側の設定の停止と変更・ECS の Container Insights の既定値の変更・既定の VPC の作成のうち2つ以上に跨るか、どれも含みません", [i])
 }
 
 deny contains msg if {
@@ -701,7 +704,8 @@ deny contains msg if {
 deny contains msg if {
 	content("deny-baseline-stop")
 	denied := {a | some s in baseline_statements; some a in baseline_action_set(s)}
-	some a in ((baseline_actions.stop | baseline_actions.default_vpc) - denied)
+	some actions in baseline_actions
+	some a in (actions - denied)
 	msg := sprintf("[PLAN-ORG-09] deny-baseline-stop が %s を拒んでいません", [a])
 }
 
@@ -717,6 +721,7 @@ deny contains msg if {
 deny contains msg if {
 	some i, s in baseline_statements
 	not baseline_default_vpc(s)
+	not baseline_ecs(s)
 	not baseline_condition_shape(s)
 	msg := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の条件が、ArnNotLike の aws:PrincipalArn だけではありません", [i])
 }
@@ -724,6 +729,22 @@ deny contains msg if {
 baseline_condition_shape(s) if {
 	object.keys(s.Condition) == {"ArnNotLike"}
 	object.keys(s.Condition.ArnNotLike) == {"aws:PrincipalArn"}
+}
+
+baseline_ecs(s) if baseline_kind(s) == "ecs"
+
+# 設定の名前の条件が無いか広いと、account-baseline が持たない ECS のアカウント設定まで拒む（account-baseline/ADR-0201 決定8）。
+deny contains msg if {
+	some i, s in baseline_statements
+	baseline_ecs(s)
+	not baseline_ecs_condition_shape(s)
+	msg := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の条件が、ArnNotLike の aws:PrincipalArn と、StringEquals の ecs:account-setting = containerInsights だけではありません", [i])
+}
+
+baseline_ecs_condition_shape(s) if {
+	object.keys(s.Condition) == {"ArnNotLike", "StringEquals"}
+	object.keys(s.Condition.ArnNotLike) == {"aws:PrincipalArn"}
+	s.Condition.StringEquals == {"ecs:account-setting": "containerInsights"}
 }
 
 deny contains msg if {
@@ -736,12 +757,12 @@ deny contains msg if {
 	some i, s in baseline_statements
 	kind := baseline_kind(s)
 	kind in baseline_excepted_kinds
-	want := baseline_expected_exceptions(kind)
+	want := baseline_apply_roles
 	got := {v | some v in baseline_exception_list(s); is_string(v)}
 	got != want
 	msg := sprintf(
 		"[PLAN-ORG-09] deny-baseline-stop の Statement[%d]（%s の Action）の例外が、%s の集合と一致しません（余分 %v、不足 %v）",
-		[i, baseline_kind_labels[kind], baseline_exception_labels[kind], got - want, want - got],
+		[i, baseline_kind_labels[kind], baseline_exception_label, got - want, want - got],
 	)
 }
 

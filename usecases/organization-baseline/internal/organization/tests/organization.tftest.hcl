@@ -668,13 +668,29 @@ run "baseline_scps" {
         ] } }
       },
       {
+        Sid      = "DenyContainerInsightsDefaultChange"
+        Effect   = "Deny"
+        Action   = ["ecs:DeleteAccountSetting", "ecs:PutAccountSetting", "ecs:PutAccountSettingDefault"]
+        Resource = "*"
+        Condition = {
+          ArnNotLike = { "aws:PrincipalArn" = [
+            "arn:aws:iam::*:role/tabp-security-ci-apply",
+            "arn:aws:iam::*:role/tabp-log-archive-ci-apply",
+            "arn:aws:iam::*:role/tabp-dev-ci-apply",
+            "arn:aws:iam::*:role/tabp-stg-ci-apply",
+            "arn:aws:iam::*:role/tabp-prd-ci-apply",
+          ] }
+          StringEquals = { "ecs:account-setting" = "containerInsights" }
+        }
+      },
+      {
         Sid      = "DenyDefaultVpcCreation"
         Effect   = "Deny"
         Action   = ["ec2:CreateDefaultSubnet", "ec2:CreateDefaultVpc"]
         Resource = "*"
       },
     ]
-    error_message = "deny-baseline-stop が、安全側の設定の停止と変更の文（例外は CI の apply の role）と、既定の VPC の作成の文（例外なし）の2つになっていません（account-baseline/ADR-0201。break-glass は例外にしない。PLAN-ORG-05）。"
+    error_message = "deny-baseline-stop が、安全側の設定の停止と変更の文（例外は CI の apply の role）と、ECS の Container Insights の既定値の文（同じ例外と設定の名前の条件）と、既定の VPC の作成の文（例外なし）の3つになっていません（account-baseline/ADR-0201。break-glass は例外にしない。PLAN-ORG-05）。"
   }
 
   assert {
@@ -727,6 +743,22 @@ run "baseline_scps_project" {
           "arn:aws:iam::*:role/other-stg-ci-apply",
           "arn:aws:iam::*:role/other-prd-ci-apply",
         ] } }
+      },
+      {
+        Sid      = "DenyContainerInsightsDefaultChange"
+        Effect   = "Deny"
+        Action   = ["ecs:DeleteAccountSetting", "ecs:PutAccountSetting", "ecs:PutAccountSettingDefault"]
+        Resource = "*"
+        Condition = {
+          ArnNotLike = { "aws:PrincipalArn" = [
+            "arn:aws:iam::*:role/other-security-ci-apply",
+            "arn:aws:iam::*:role/other-log-archive-ci-apply",
+            "arn:aws:iam::*:role/other-dev-ci-apply",
+            "arn:aws:iam::*:role/other-stg-ci-apply",
+            "arn:aws:iam::*:role/other-prd-ci-apply",
+          ] }
+          StringEquals = { "ecs:account-setting" = "containerInsights" }
+        }
       },
       {
         Sid      = "DenyDefaultVpcCreation"
