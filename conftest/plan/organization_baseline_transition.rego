@@ -264,8 +264,10 @@ fewer(xs, ys) if {
 }
 
 # pattern y に当たる文字列が、pattern x に当たる文字列をすべて含む。x の * は、y の * にだけ含まれる。
+# policy 変数（${...}）の値は要求の時に決まるので、含むと言わない。
 within(x, y) if {
 	contains(y, "*")
+	not contains(concat(" ", [x, y]), "${")
 	parts := [replace(regex.replace(part, `[^A-Za-z0-9?]`, `\$0`), "?", "[^*]") | some part in split(y, "*")]
 	regex.match(sprintf("^%s$", [concat(".*", parts)]), x)
 }
@@ -278,7 +280,8 @@ condition_no_wider(d, c, exempt) if {
 	negated(c[0])
 	every v in c[2] - d[2] {
 		d[1] == "aws:principalarn"
-		split(v, ":")[4] in exempt
+		some account in exempt
+		regex.match(sprintf(`^arn:[a-z-]+:iam::%s:`, [account]), v)
 	}
 }
 
@@ -306,20 +309,39 @@ previewed(f, type, when) := {s.form |
 }
 
 # NonProd の主体と resource には当たらない文。NonProd に付けても、何も予告しない（organization-baseline/ADR-0101 決定4）。
-# 対象の側（Resource と、否定でない条件の値）が、アカウント・OU・組織の path の ID か、Prod のアカウントの env の名前を持つ文をそう読む。
+# 対象の側（Resource か、否定でない条件の1つ）の値が、どれも NonProd の外の場所を名指す文をそう読む。
+bound_to_prod(f, form) if all_elsewhere(f, form.resource)
+
 bound_to_prod(f, form) if {
-	some v in (form.resource | {v | some c in form.condition; not negated(c[0]); some v in c[2]})
-	names_place(f, v)
+	some c in form.condition
+	not negated(c[0])
+	all_elsewhere(f, c[2])
 }
 
-names_place(f, v) if {
+all_elsewhere(f, values) if {
+	is_set(values)
+	every v in values {
+		elsewhere(f, v)
+	}
+}
+
+elsewhere(f, v) if {
 	some rc in changes(f, "aws_organizations_account")
+	side(rc, "after").parent_id != id_of(f, "after", ou_addresses.NonProd)
 	contains(v, side(rc, "after").id)
 }
 
-names_place(_, v) if regex.match(`\b(ou-[a-z0-9]+-|o-[a-z0-9]+/)`, v)
+elsewhere(f, v) if {
+	some id in management_ids(f)
+	contains(v, id)
+}
 
-names_place(_, v) if {
+elsewhere(f, v) if {
+	some id in regex.find_n(`\bou-[a-z0-9]+-[a-z0-9]+`, v, -1)
+	not id in ou_id_set(f, "after", {"Workloads", "NonProd"})
+}
+
+elsewhere(_, v) if {
 	some env, a in object.get(cfg, "accounts", {})
 	a.ou == "Prod"
 	env in regex.split(`[^A-Za-z0-9]+`, v)
