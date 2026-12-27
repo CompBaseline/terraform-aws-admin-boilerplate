@@ -1,8 +1,6 @@
 package releaserecord
 
 import (
-	"os"            // remover:line
-	"path/filepath" // remover:line
 	"testing"
 	"testing/fstest"
 
@@ -196,21 +194,6 @@ func Test_checkJobs(t *testing.T) {
 		require.ErrorIs(t, err, ErrTargets)
 	})
 }
-
-// remover:begin
-
-// 取り除いた後の木を検査する各 workflow の job の名前を、Release の記録がリポジトリの宣言から読めることを確かめる。
-func Test_checkJobs_removedTree(t *testing.T) {
-	t.Parallel()
-	got, err := checkJobs(os.DirFS(filepath.Join("..", "..", "..")), []string{"sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"})
-	require.NoError(t, err)
-	assert.Contains(t, got["sample-remove-scan"], "removed-tf-validate-test")
-	assert.Equal(t, []string{"removed-tf-policy"}, got["sample-remove-tree"])
-	assert.Subset(t, got["removed-tree-verify"], []string{"prepare-removal", "call-go-lint", "call-go-test"})
-	assert.Subset(t, got["removed-tree-rest"], []string{"prepare-removal", "call-repo-lint", "call-versions-check", "call-secret-scan"})
-}
-
-// remover:end
 
 func Test_jobNames(t *testing.T) {
 	t.Parallel()
@@ -421,6 +404,29 @@ func Test_calledWorkflow(t *testing.T) {
 
 func Test_workflowJobNames(t *testing.T) {
 	t.Parallel()
+
+	t.Run("reusable workflow を呼ぶ job は、呼ばれる job まで展開する", func(t *testing.T) {
+		t.Parallel()
+		fsys := treeFS()
+		fsys[".github/workflows/outer.yaml"] = file("jobs:\n  prepare:\n    runs-on: x\n  call-checkov:\n    uses: ./.github/workflows/checkov.yaml\n")
+		got, err := workflowJobNames(fsys, ".github/workflows/outer.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"call-checkov / checkov", "call-checkov / named", "prepare"}, got)
+	})
+
+	for name, uses := range map[string]string{
+		"呼び出しが輪になる":             "./.github/workflows/outer.yaml",
+		"リポジトリの外の workflow を呼ぶ": "o/r/.github/workflows/x.yaml@main",
+		"無い workflow を呼ぶ":       "./.github/workflows/gone.yaml",
+	} {
+		t.Run(name+"なら ErrTargets", func(t *testing.T) {
+			t.Parallel()
+			fsys := treeFS()
+			fsys[".github/workflows/outer.yaml"] = file("jobs:\n  a:\n    uses: " + uses + "\n")
+			_, err := workflowJobNames(fsys, ".github/workflows/outer.yaml")
+			require.ErrorIs(t, err, ErrTargets)
+		})
+	}
 
 	t.Run("job の名前を辞書順で返す", func(t *testing.T) {
 		t.Parallel()

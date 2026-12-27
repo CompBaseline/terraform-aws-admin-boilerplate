@@ -47,20 +47,22 @@ func TestParseScope(t *testing.T) {
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 		for name, body := range map[string]string{
-			"JSON として読めない":          `{`,
-			"未知のキー":                 `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "x": 1}`,
-			"namespaces が無い":        `{"terms": ["a"], "paths": ["b"]}`,
-			"terms が空":              `{"namespaces": ["s"], "terms": [], "paths": ["b"]}`,
-			"paths が空":              `{"namespaces": ["s"], "terms": ["a"], "paths": []}`,
-			"空の値":                   `{"namespaces": [""], "terms": ["a"], "paths": ["b"]}`,
-			"前後に空白のある値":             `{"namespaces": ["s"], "terms": ["a "], "paths": ["b"]}`,
-			"解釈できない glob":           `{"namespaces": ["s"], "terms": ["a"], "paths": ["!b"]}`,
-			"tool_paths が空":         `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "tool_paths": []}`,
-			"tool_paths が null":     `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "tool_paths": null}`,
-			"tool_paths が配列でない":     `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "tool_paths": "b"}`,
-			"tool_paths が paths の外": `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "tool_paths": ["c"]}`,
-			"宣言のあとに値がある":            `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"]} {}`,
-			"宣言のあとに閉じ括弧がある":         `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"]}]`,
+			"JSON として読めない":                `{`,
+			"未知のキー":                       `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "x": 1}`,
+			"namespaces が無い":              `{"terms": ["a"], "paths": ["b"]}`,
+			"terms が空":                    `{"namespaces": ["s"], "terms": [], "paths": ["b"]}`,
+			"paths が空":                    `{"namespaces": ["s"], "terms": ["a"], "paths": []}`,
+			"空の値":                         `{"namespaces": [""], "terms": ["a"], "paths": ["b"]}`,
+			"前後に空白のある値":                   `{"namespaces": ["s"], "terms": ["a "], "paths": ["b"]}`,
+			"解釈できない glob":                 `{"namespaces": ["s"], "terms": ["a"], "paths": ["!b"]}`,
+			"tool_paths が空":               `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "tool_paths": []}`,
+			"tool_paths が null":           `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "tool_paths": null}`,
+			"tool_paths が配列でない":           `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "tool_paths": "b"}`,
+			"tool_paths の綴りの大小が違う":        `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "TOOL_PATHS": []}`,
+			"tool_paths の2つ目だけが paths の外": `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "tool_paths": ["b", "c"]}`,
+			"tool_paths が paths の外":       `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"], "tool_paths": ["c"]}`,
+			"宣言のあとに値がある":                  `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"]} {}`,
+			"宣言のあとに閉じ括弧がある":               `{"namespaces": ["s"], "terms": ["a"], "paths": ["b"]}]`,
 		} {
 			t.Run(name+"なら誤りにする", func(t *testing.T) {
 				t.Parallel()
@@ -73,7 +75,7 @@ func TestParseScope(t *testing.T) {
 
 func TestScope_ToolTouched(t *testing.T) {
 	t.Parallel()
-	withTool, err := ParseScope([]byte(`{"namespaces": ["s"], "terms": ["a"], "paths": ["decl.json", "tool/**"], "tool_paths": ["tool/**"]}`))
+	withTool, err := ParseScope([]byte(`{"namespaces": ["s"], "terms": ["a"], "paths": ["decl.json", "tool/**", "tool.yaml"], "tool_paths": ["tool/**", "tool.yaml"]}`))
 	require.NoError(t, err)
 	old, err := ParseScope([]byte(`{"namespaces": ["s"], "terms": ["a"], "paths": ["decl.json", "tool/**"]}`))
 	require.NoError(t, err)
@@ -85,6 +87,7 @@ func TestScope_ToolTouched(t *testing.T) {
 		want    bool
 	}{
 		"機構のファイルを1つでも変えれば真":           {withTool, []string{"a.md", "tool/x.go"}, true, true},
+		"機構の2つ目のパスだけに当たっても真":          {withTool, []string{"tool.yaml"}, true, true},
 		"取り除きに関わるだけなら偽":               {withTool, []string{"decl.json"}, true, false},
 		"変更が0件なら偽":                    {withTool, nil, false, false},
 		"tool_paths の無い宣言では、関わる変更なら真": {old, []string{"decl.json"}, true, true},

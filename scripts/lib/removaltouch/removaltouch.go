@@ -87,6 +87,12 @@ func validToolPaths(raw []byte, s Scope) error {
 	if err := json.Unmarshal(raw, &keys); err != nil {
 		return xerrors.Wrapf(ErrScope, "%v", err)
 	}
+	// 構造体への読み込みは大文字と小文字を区別しない。綴りの違う鍵を無いものとして通すと、空の一覧が検めずに入る。
+	for k := range keys {
+		if k != "tool_paths" && strings.EqualFold(k, "tool_paths") {
+			return xerrors.Wrapf(ErrScope, "鍵 %q は tool_paths と書きます", k)
+		}
+	}
 	if _, ok := keys["tool_paths"]; !ok {
 		return nil
 	}

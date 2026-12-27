@@ -304,17 +304,31 @@ func calledWorkflow(verify workflowJobs, c string) (string, error) {
 	if !ok {
 		return "", xerrors.Wrapf(ErrTargets, "%s に検査 %s を呼ぶ job call-%s がありません", VerifyWorkflow, c, c)
 	}
-	called, ok := strings.CutPrefix(caller.Uses, "./")
+
+	return localWorkflow(VerifyWorkflow, "call-"+c, caller.Uses)
+}
+
+// localWorkflow は、workflow p の job id の uses が指すリポジトリの中の workflow の位置を返す。中を指さなければ ErrTargets。
+func localWorkflow(p, id, uses string) (string, error) {
+	called, ok := strings.CutPrefix(uses, "./")
 	if !ok || !strings.HasPrefix(called, ".github/workflows/") {
-		return "", xerrors.Wrapf(ErrTargets, "%s の call-%s がリポジトリの中の workflow を呼びません（%q）", VerifyWorkflow, c, caller.Uses)
+		return "", xerrors.Wrapf(ErrTargets, "%s の %s がリポジトリの中の workflow を呼びません（%q）", p, id, uses)
 	}
 
 	return called, nil
 }
 
-// workflowJobNames は、workflow（called）の job の名前（jobNames）を辞書順で返す。読めない、job が無い、名前を
-// 決められない、2つの job が同じ名前になる、は ErrTargets。
+// workflowJobNames は、workflow（called）の job の名前（jobNames）を辞書順で返す。reusable workflow を呼ぶ job は、GitHub が
+// 付けるとおり、`<呼ぶ job> / <呼ばれる job>` に展開する。読めない、job が無い、名前を決められない、2つの job が同じ名前に
+// なる、呼び出しが輪になる、は ErrTargets。
 func workflowJobNames(fsys fs.FS, called string) ([]string, error) {
+	return nestedJobNames(fsys, called, nil)
+}
+
+func nestedJobNames(fsys fs.FS, called string, callers []string) ([]string, error) {
+	if slices.Contains(callers, called) {
+		return nil, xerrors.Wrapf(ErrTargets, "%s の呼び出しが輪になっています", called)
+	}
 	w, err := readJobs(fsys, called)
 	if err != nil {
 		return nil, err
@@ -329,7 +343,23 @@ func workflowJobNames(fsys fs.FS, called string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		want = append(want, names...)
+		if j.Uses == "" {
+			want = append(want, names...)
+			continue
+		}
+		p, err := localWorkflow(called, id, j.Uses)
+		if err != nil {
+			return nil, err
+		}
+		inner, err := nestedJobNames(fsys, p, append(slices.Clone(callers), called))
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range names {
+			for _, in := range inner {
+				want = append(want, n+" / "+in)
+			}
+		}
 	}
 	slices.Sort(want)
 	for i := 1; i < len(want); i++ {

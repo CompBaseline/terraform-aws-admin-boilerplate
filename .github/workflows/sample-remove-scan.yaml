@@ -186,9 +186,11 @@ jobs:
         run: |
           read -ra sample <<< "$SAMPLE_PATHS"
           read -ra licensed <<< "$LICENSED_PATHS"
-          if [ -z "$ALONE" ]; then echo "no list of the classes to remove alone"; exit 1; fi
+          read -ra alone <<< "$ALONE"
+          if [ "${#alone[@]}" -eq 0 ]; then echo "no list of the classes to remove alone"; exit 1; fi
+          if [ "${#sample[@]}" -gt 0 ] && [ "${#licensed[@]}" -gt 0 ] && [ "$ALONE" != "sample licensed" ]; then echo "both classes are left, but the list is: $ALONE"; exit 1; fi
           if [ "$ALONE" = none ]; then echo "no class can be removed alone: the last one takes the tool with it"; exit 0; fi
-          for class in $ALONE; do
+          for class in "${alone[@]}"; do
             case "$class" in
               sample) target=setup-remove-samples; gone=("${sample[@]}"); kept=("${licensed[@]}") ;;
               licensed) target=setup-remove-licensed; gone=("${licensed[@]}"); kept=("${sample[@]}") ;;
