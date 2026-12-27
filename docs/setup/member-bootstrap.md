@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 This runbook places the prerequisites of each member account's identity root (`state-backend` and `deployment-identity`) in the member accounts (security and log-archive in the first wave, dev, stg and prd in the second wave). The management account's identity root (`env/admin/identity`) creates the resources through a provider for each account under bootstrap, and the CI apply-identity role applies them on promotion to admin ([organization-baseline/ADR-0203](../../usecases/organization-baseline/docs/adr/0203-member-bootstrap-read-role.md), [deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) decision 22).
 
 Only while an account is under bootstrap does `env/admin/identity/providers.tf` hold that account's provider and the mechanism that selects the role to assume. While no account is under bootstrap, neither the provider nor the mechanism exists. The change that bootstraps a new account restores them under the following rules.
@@ -130,7 +132,7 @@ Perform this after 5 (the lock release trial) and 6 (the default VPC deletion) o
 
 ### 3.5 The workload root path
 
-The member account's workload root (`env/<env>`) calls `ops-notification`. `chat.slack` points to the same workspace and channel as `env/admin/main.tf`, and notifications reach the same channel as the management account. Preparing the channel and noting its ID (3.1 and 3.3 of [`ops-notification.md`](ops-notification.md)) are already done in the management account, so do not perform them. `<env>` is each of `security`, `log-archive`, `dev`, `stg` and `prd`, and `<branch>` is that env's deploy branch (`.github/settings/branches.json`; `develop`, `staging` and `production` for dev, stg and prd). Promote dev, stg and prd one at a time in the order dev -> stg -> prd, and open the next env's promotion only after confirming steps 7-9 of the previous env. The procedure keeps this order; no check enforces it.
+The member account's workload root (`env/<env>`) calls `ops-notification`, `finops`, `account-baseline` and the other use cases that `env/<env>/main.tf` lists. `chat.slack` points to the same workspace and channel as `env/admin/main.tf`, and notifications reach the same channel as the management account. Preparing the channel and noting its ID (3.1 and 3.3 of [`ops-notification.md`](ops-notification.md)) are already done in the management account, so do not perform them. `<env>` is each of `security`, `log-archive`, `dev`, `stg` and `prd`, and `<branch>` is that env's deploy branch (`.github/settings/branches.json`; `develop`, `staging` and `production` for dev, stg and prd). Promote dev, stg and prd one at a time in the order dev -> stg -> prd, and open the next env's promotion only after confirming steps 7-9 of the previous env. The procedure keeps this order. A check enforces only one part of it: a promotion to prd is accepted only when dev or stg already succeeded with the same commit ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 43).
 
 The assignments to a member account have no write permission, so manual write operations in that account are performed with that account's break-glass role. Switch to the break-glass role with steps 1 and 2 of 3.6 of [`organization-baseline.md`](organization-baseline.md) (the CLI profile is in 3.10 of the same). Each time you use it, record the date, the account and the purpose, and keep the record together with the output of step 5 of 3.6 of the same. Use the break-glass role only for the following.
 
@@ -164,15 +166,15 @@ After that Pull Request is merged into release, the repository administrator doe
 
 On promotion to `<branch>`, do the following.
 
-6. Confirm that `plan-<env>-workload` of the promotion Pull Request shows only the creation of `ops-notification`, then merge
+6. Confirm that `plan-<env>-workload` of the promotion Pull Request shows only creations from the modules that `env/<env>/main.tf` calls and the imports that `env/<env>/imports.tf` declares, if that file exists, then merge
 7. After the merge, confirm that `apply-<env>-identity` and `apply-<env>-workload` succeeded in this order
-8. Check the subscriptions of the two Topics (step 1 of 3.4 of [`ops-notification.md`](ops-notification.md)). If a Topic has no subscription, re-create it with the break-glass role's profile and record the use
+8. Check the subscription of each placed Topic (step 1 of 3.4 of [`ops-notification.md`](ops-notification.md)). If a Topic has no subscription, re-create it with the break-glass role's profile and record the use
 
    ```sh
    make setup-ops-notification-subscriptions-check PROFILE=<そのアカウントの profile> ENV=<env>
    make setup-ops-notification-resubscribe PROFILE=<break-glass の role の profile> ENV=<env>
    ```
 
-9. At the next 9:00 (Asia/Tokyo), confirm that two heartbeats from that account reach the channel, and write the result in the Pull Request. They are distinguished from the management account's heartbeats by `env:` in the body
+9. At the next 9:00 (Asia/Tokyo), confirm that as many heartbeats as that account has placed Topics reach the channel (one, unless `env/<env>/main.tf` passes `notify_global_metric_alarms = true`), and write the result in the Pull Request. They are distinguished from the management account's heartbeats by `env:` in the body
 10. Try the lock release once. After the run of `gh workflow run terraform-lock-hold-<env>.yaml --ref <branch>` finishes, run `gh workflow run terraform-unlock-<env>.yaml --ref <branch>`, and confirm that `hold-<env>-workload` and `unlock-<env>-workload` succeed and that the next apply run succeeds with no changes
 11. In the next drift run, confirm that `drift-<env>-workload` finishes with no drift
