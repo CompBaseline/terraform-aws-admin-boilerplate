@@ -40,7 +40,6 @@ type gitReader struct {
 // toolPaths は、確認のコマンドの判定を決めるファイルの置き場。
 var toolPaths = []string{"Makefile", ".makefiles", "scripts"}
 
-// files は、版 rev の木のファイルを読む関数を返す。
 func (g gitReader) files(rev string) workflowjobs.Read {
 	return func(p string) ([]byte, error) { return g.show(rev, p) }
 }

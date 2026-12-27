@@ -14,7 +14,6 @@ import (
 // errNotGrouped は、検査をまとめて起動した run が成功していても、走るべき検査の job が1つずつ成功してはいないことを表す。
 var errNotGrouped = xerrors.New("検査をまとめて起動した run が、走るべき検査の job をすべては成功させていません。base を取り込むか、その run の job をすべて走り直してください")
 
-// runKey は、run の試行1つ。
 type runKey struct {
 	id      int64
 	attempt int
@@ -32,10 +31,8 @@ func groupedRuns(exps []expectation, rows []row) []runKey {
 	return out
 }
 
-// counts は、走るべきで、合否に数える検査かを返す。
 func (e expectation) counts() bool { return e.should && e.required }
 
-// readJobs は、run runs の job をすべて読む。
 func readJobs(ctx context.Context, list jobsLister, runs []runKey) (map[runKey][]runJob, error) {
 	out := map[runKey][]runJob{}
 	for _, k := range runs {
@@ -118,8 +115,8 @@ func callGaps(want workflowjobs.Rows, jobs []runJob) []string {
 	return append(out, extra...)
 }
 
-// pollGrouped は、[pollRuns] の判定が合格なら、まとめて起動した run の job を [judgeGrouped] で確かめる。run の一覧の
-// 読み直しを最後に置き、その前に走り直されていれば、照合の結果を捨てて始めからやり直す。
+// pollGrouped は、[pollRuns] に合格した、まとめて起動した run の job を [judgeGrouped] で確かめる。合否を返す直前に run を判定し直し、
+// 不合格ならそれを返す。合格でも、run か試行が変わっていれば、照合の結果を捨てて始めからやり直す。
 func pollGrouped(ctx context.Context, list runsLister, jobs jobsLister, read workflowjobs.Read, c clock, exps []expectation, q runsQuery, w window, out io.Writer) ([]row, error) {
 	for {
 		rows, err := pollRuns(ctx, list, c, exps, q, w, out)
@@ -143,7 +140,12 @@ func pollGrouped(ctx context.Context, list runsLister, jobs jobsLister, read wor
 			return again, err
 		}
 		if slices.Equal(runs, groupedRuns(exps, again)) {
-			return rows, verdict
+			for i, e := range exps {
+				if e.counts() && e.call != "" {
+					again[i] = rows[i]
+				}
+			}
+			return again, verdict
 		}
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// files は、位置ごとの本文を持つ偽の木。
 type files map[string]string
 
 func (f files) read(p string) ([]byte, error) {
@@ -113,7 +112,6 @@ func Test_jobNames(t *testing.T) {
 	})
 }
 
-// matrixNode は、src の YAML の最上位の node を返す。
 func matrixNode(t *testing.T, src string) *yaml.Node {
 	t.Helper()
 	var doc yaml.Node
@@ -396,9 +394,9 @@ func TestCallRows(t *testing.T) {
 		"名前を決められない":                        {groupFile: call, aFile: "jobs:\n  a:\n    name: ${{ inputs.x }}\n"},
 		"呼び出しの名前を決められない":                   {groupFile: call + "    name: ${{ inputs.x }}\n", aFile: "jobs:\n  a:\n    runs-on: x\n"},
 		"matrix が空の map":                   {groupFile: call, aFile: "jobs:\n  a:\n    strategy:\n      matrix: {}\n"},
-		"正常な job の隣の、入れ子の呼び出し先が無い":         {groupFile: call, aFile: "jobs:\n  ok:\n    runs-on: x\n  call-b:\n    uses: ./.github/workflows/b.yaml\n"},
-		"正常な job の隣の、入れ子の呼び出しが matrix を持つ": {groupFile: call, aFile: "jobs:\n  ok:\n    runs-on: x\n  call-b:\n    uses: ./.github/workflows/b.yaml\n    strategy:\n      matrix:\n        s: [1]\n", bFile: "jobs:\n  b:\n    runs-on: x\n"},
-		"正常な job の隣の job の名前を決められない":       {groupFile: call, aFile: "jobs:\n  ok:\n    runs-on: x\n  a:\n    name: ${{ inputs.x }}\n"},
+		"正常な job の隣の、入れ子の呼び出し先が無い":         {groupFile: call, aFile: "jobs:\n  a-ok:\n    runs-on: x\n  z-call:\n    uses: ./.github/workflows/b.yaml\n"},
+		"正常な job の隣の、入れ子の呼び出しが matrix を持つ": {groupFile: call, aFile: "jobs:\n  a-ok:\n    runs-on: x\n  z-call:\n    uses: ./.github/workflows/b.yaml\n    strategy:\n      matrix:\n        s: [1]\n", bFile: "jobs:\n  b:\n    runs-on: x\n"},
+		"正常な job の隣の job の名前を決められない":       {groupFile: call, aFile: "jobs:\n  a-ok:\n    runs-on: x\n  z:\n    name: ${{ inputs.x }}\n"},
 	} {
 		t.Run(name+"なら ErrJobs", func(t *testing.T) {
 			t.Parallel()

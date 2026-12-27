@@ -32,7 +32,7 @@ type verdictWorld struct {
 	tools      []string
 	runs       []wfRun
 	jobs       map[runKey][]runJob
-	onJobs     func(w *verdictWorld) // job の一覧を読む間に、世界を変える
+	onShow     func(w *verdictWorld, p string) // 木のファイル p を読む間に、世界を変える
 	fetched    []string
 	infos      int
 	onSecond   func(w *verdictWorld) // 合格の直前の読み直しの前に、世界を変える
@@ -68,6 +68,13 @@ func verdictRun(id int64, name, conclusion string) wfRun {
 
 func (w *verdictWorld) reader() gitReader {
 	g := w.git.reader()
+	show := g.show
+	g.show = func(rev, p string) ([]byte, error) {
+		if w.onShow != nil {
+			w.onShow(w, p)
+		}
+		return show(rev, p)
+	}
 	g.patch = func(string) ([]byte, error) {
 		var b strings.Builder
 		for _, f := range w.git.files {
@@ -101,9 +108,6 @@ func (w *verdictWorld) api() runsAPI {
 			return w.runs, rateInfo{remaining: 900}, w.errs["list"]
 		},
 		jobs: func(_ context.Context, id int64, attempt int) ([]runJob, error) {
-			if w.onJobs != nil {
-				w.onJobs(w)
-			}
 			return w.jobs[runKey{id, attempt}], w.errs["jobs"]
 		},
 		pull: func(_ context.Context, number int) (pullState, error) {
@@ -331,10 +335,14 @@ func Test_runVerdict_grouped(t *testing.T) {
 		require.ErrorIs(t, err, errNotGrouped)
 		assert.Contains(t, out, "added: run に無い")
 	})
-	t.Run("job を読む間に run が走り直された", func(t *testing.T) {
+	t.Run("照合する workflow を読む間に run が走り直された", func(t *testing.T) {
 		t.Parallel()
 		w := world(t)
-		w.onJobs = func(w *verdictWorld) { w.runs[1].RunAttempt, w.runs[1].Status = 2, "in_progress" }
+		w.onShow = func(w *verdictWorld, p string) {
+			if p == ".github/workflows/removed.yaml" {
+				w.runs[1].RunAttempt, w.runs[1].Status = 2, "in_progress"
+			}
+		}
 		out, err := w.run()
 		require.ErrorIs(t, err, errMoved)
 		assert.NotContains(t, out, "gh pr merge")

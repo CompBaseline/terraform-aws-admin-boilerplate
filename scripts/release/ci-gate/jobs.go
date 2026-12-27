@@ -60,7 +60,7 @@ func ghJobs(ctx context.Context, client *http.Client, root, token string, id int
 	}
 }
 
-// ghJobsPage は、run の試行 k の job の一覧の API の頁 page と、job の総数を読む。判定に要る値を欠く job が在れば errRunsAPI にする。
+// ghJobsPage は、run の試行 k の job の一覧の頁 page と、job の総数を読む。ID・名前・試行の番号のどれかを欠く job が在れば errRunsAPI にする。
 func ghJobsPage(ctx context.Context, client *http.Client, root, token string, k runKey, page int) ([]runJob, int, error) {
 	body, _, err := ghGet(ctx, client, fmt.Sprintf("%s/%d/attempts/%d/jobs?per_page=%d&page=%d", root, k.id, k.attempt, runsPerPage, page), token)
 	if err != nil {
@@ -108,7 +108,7 @@ func addFailedJobs(ctx context.Context, list jobsLister, rows []row, out io.Writ
 	}
 }
 
-// failedJobs は、jobs のうち失敗した job と、その中で失敗した step を1行ずつにする。
+// failedJobs は、jobs のうち失敗した job を1行ずつにし、その中で失敗した step を同じ行に添える。
 func failedJobs(jobs []runJob) []string {
 	var out []string
 	for _, j := range jobs {

@@ -15,7 +15,6 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// groupPath は、groupTree の、検査をまとめて起動する workflow の位置。
 const groupPath = ".github/workflows/group.yaml"
 
 // groupTree は、groupPath が検査 a と b を呼ぶ木。a は、matrix の2つと、入れ子の呼び出し、結果を書くだけの job を持つ。
@@ -236,6 +235,37 @@ func Test_pollGrouped(t *testing.T) {
 		_, err := poll(t, jobs, a, runs(ok), runs(attempt(2, "in_progress", "")), runs(again), runs(again), runs(again))
 		require.ErrorIs(t, err, errNotGrouped)
 		assert.Equal(t, []int{1, 2}, read)
+	})
+	t.Run("workflow を読む間に走り直されたら、照合の結果を捨てて新しい試行の job を読む", func(t *testing.T) {
+		t.Parallel()
+		cur, read := ok, []int{}
+		list := func(context.Context, runsQuery) ([]wfRun, rateInfo, error) {
+			return []wfRun{cur}, rateInfo{remaining: 900}, nil
+		}
+		jobs := func(_ context.Context, _ int64, n int) ([]runJob, error) {
+			read = append(read, n)
+			return jobsOfA(), nil
+		}
+		tree := func(p string) ([]byte, error) {
+			cur = attempt(2, "completed", "success")
+			return readGroup(p)
+		}
+		rows, err := pollGrouped(context.Background(), list, jobs, tree, newFakeClock().clock(), a, prQuery, w, io.Discard)
+		require.NoError(t, err)
+		assert.Equal(t, []int{1, 2}, read)
+		assert.Equal(t, 2, rows[0].Attempt)
+	})
+	t.Run("まとめない検査の行は、最後に判定した試行を返す", func(t *testing.T) {
+		t.Parallel()
+		single := func(n int) wfRun {
+			r := done(2, "always.yaml", "success")
+			r.Path, r.RunAttempt = ".github/workflows/always.yaml", n
+			return r
+		}
+		both := []expectation{groupExp("a", true, true), exp("always", ".github/workflows/always.yaml", true, true)}
+		rows, err := poll(t, func(context.Context, int64, int) ([]runJob, error) { return jobsOfA(), nil }, both, runs(ok, single(1)), runs(ok, single(2)))
+		require.NoError(t, err)
+		assert.Equal(t, 2, rows[1].Attempt)
 	})
 	t.Run("job を読んだ後に走り直されて失敗したら、失敗", func(t *testing.T) {
 		t.Parallel()

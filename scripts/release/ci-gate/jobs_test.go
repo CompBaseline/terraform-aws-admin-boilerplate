@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// jobsJSON は、ID が from から to までの、試行 2 の job を持つ頁。
 func jobsJSON(total, from, to int) string {
 	var rows []string
 	for id := from; id <= to; id++ {

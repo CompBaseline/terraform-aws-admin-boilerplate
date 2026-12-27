@@ -24,7 +24,7 @@ const (
 	workflowsDir = ".github/workflows"
 	// commentJob は、検査の結果を Pull Request へ書くだけの job の id。形は scripts/workflow/required-check-lint が見る。
 	commentJob = "comment"
-	// maxDepth は、呼び出しの入れ子をたどる深さの上限。互いに呼び合う workflow で止まらなくなるのを防ぐ。
+	// maxDepth は、互いに呼び合う workflow で止まらなくなるのを防ぐ。
 	maxDepth = 10
 )
 
@@ -41,7 +41,6 @@ type workflowJob struct {
 	} `yaml:"strategy"`
 }
 
-// names は、workflow p の job id の名前を返す（[jobNames]）。
 func (j workflowJob) names(p, id string) ([]string, error) {
 	if j.Strategy == nil {
 		return jobNames(p, id, j.Name, nil)
@@ -49,7 +48,6 @@ func (j workflowJob) names(p, id string) ([]string, error) {
 	return jobNames(p, id, j.Name, &j.Strategy.Matrix)
 }
 
-// matrixExpr は、job の名前の中の、matrix の値か job の数を指す式。
 var matrixExpr = regexp.MustCompile(`\$\{\{\s*(?:matrix\.([A-Za-z0-9_-]+)|(strategy\.job-total))\s*\}\}`)
 
 // jobNames は、job id の、GitHub が付ける名前を返す。matrix を持たなければ1つで、名前（無ければ id）。matrix を
@@ -87,7 +85,6 @@ func jobNames(p, id, name string, m *yaml.Node) ([]string, error) {
 	return out, nil
 }
 
-// plainJobName は、matrix を持たない job id の名前（無ければ id）を1つ返す。名前が式を持てば ErrJobs。
 func plainJobName(p, id, name string) ([]string, error) {
 	if strings.Contains(name, "${{") {
 		return nil, xerrors.Wrapf(ErrJobs, "%s の %s の名前 %q の式を決められません（matrix を持たない job の名前に式は使えません）", p, id, name)
@@ -110,7 +107,7 @@ func matrixValues(p, id string, m *yaml.Node) ([]string, map[string][]string, er
 			return nil, nil, xerrors.Wrapf(ErrJobs, "%s の %s の matrix の %s から展開を決められません", p, id, key)
 		}
 		for _, v := range val.Content {
-			// 名前に出る字面が決まる、整数と文字列に限る（小数や真偽値は、名前での表し方が変わりうる）。
+			// 小数や真偽値は、名前での表し方が YAML の字面と変わりうる。
 			if v.Kind != yaml.ScalarNode || (v.Tag != "!!int" && v.Tag != "!!str") || strings.Contains(v.Value, "${{") {
 				return nil, nil, xerrors.Wrapf(ErrJobs, "%s の %s の matrix の %s に、整数か文字列の字面でない値 %q があります", p, id, key, v.Value)
 			}
@@ -200,7 +197,6 @@ func Called(read Read, p, id string) (string, error) {
 	return calledPath(p, id, j.Uses)
 }
 
-// calledPath は、workflow p の job id の uses の値から、呼ばれる workflow の位置を返す。
 func calledPath(p, id, uses string) (string, error) {
 	called, ok := strings.CutPrefix(uses, "./")
 	if !ok || path.Dir(called) != workflowsDir {
@@ -227,7 +223,7 @@ func Names(read Read, p string) ([]string, error) {
 	return sortedUnique(p, out)
 }
 
-// sortedUnique は、names を辞書順で返す。同じ名前が2つ在れば ErrJobs（1つの job の結果を2つに数えてしまう）。
+// sortedUnique が同じ名前を ErrJobs にするのは、1つの job の結果を2つに数えないため。
 func sortedUnique(p string, names []string) ([]string, error) {
 	slices.Sort(names)
 	for i := 1; i < len(names); i++ {
@@ -257,7 +253,7 @@ func (r Rows) Owns(name string) bool {
 const separator = " / "
 
 // CallRows は、workflow p の呼び出しの job id が持つ行を、呼ばれる workflow を入れ子までたどって返す。呼び出しが
-// matrix を持つ、Checks が0件になる、名前を決められない、入れ子が [maxDepth] を超える、は ErrJobs。
+// strategy を持つ、Checks が0件になる、名前を決められない、入れ子が [maxDepth] を超える、は ErrJobs。
 func CallRows(read Read, p, id string) (Rows, error) {
 	w, err := readJobs(read, p)
 	if err != nil {
@@ -286,7 +282,6 @@ func CallRows(read Read, p, id string) (Rows, error) {
 	return rows, nil
 }
 
-// callName は、呼び出しの job の名前を返す。
 func callName(p, id string, j workflowJob) (string, error) {
 	if j.Strategy != nil {
 		return "", xerrors.Wrapf(ErrJobs, "%s の呼び出しの job %s が strategy を持ちます", p, id)
@@ -328,7 +323,7 @@ func (r *Rows) add(read Read, p, id string, j workflowJob, prefix string, depth 
 			return err
 		}
 		to := &r.Checks
-		// 落ちても run が落ちない形の comment だけを外す。検査の step を持つ同じ名前の job は、この形を取れない。
+		// この名前の job が検査の step を持たないことは、scripts/workflow/required-check-lint が見る。
 		if cid == commentJob && cj.ContinueOnError == "true" {
 			to = &r.Comments
 		}

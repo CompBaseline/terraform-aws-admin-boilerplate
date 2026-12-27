@@ -222,7 +222,7 @@ type prPlan struct {
 	files  []string
 
 	removed []checksdecl.Check
-	// tree は、検査の宣言と workflow を読む、merge の結果の木の版。
+	// tree は、検査の宣言と workflow を読む木の版。merge の結果の版が渡されなければ head。
 	tree string
 }
 
