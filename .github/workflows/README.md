@@ -68,7 +68,8 @@ only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../s
   `removal-gate.yaml`, and the plan checks (those with `plan_env`) by `plan-gate.yaml`.
   Job `select` (`make ci-changes`) judges with the same rules as the gate, and the per-check job `call-<name>` calls only the selected ones via `workflow_call`.
   `plan-gate.yaml` calls plan only after `detect-infra-code` succeeds ("Dependency on infra-code detection"). The gate receives those checks
-  through the run of the grouping workflow. If `select` does not succeed, the calls are skipped and that run does not end in success
+  through the run of the grouping workflow. If `select` does not succeed, the calls are skipped and that run does not end in success.
+  A call that was not selected does not make the run fail, so when the run is `success` the gate also reads its jobs and fails unless every job of each check that must run is there and succeeded
 - **The declaration is read from the base commit and from the merge result.** The gate and job `select` read `checks.json` and `branches.json` from the tree of the Pull Request's
   base commit (the first parent of the merge commit `github.sha`) and from the tree of that merge commit, which the workflow definitions come from. A check that must run by either declaration
   must run, and a check that either counts toward pass/fail is counted. Changing one line of the declaration does not let a Pull Request skip its own check
@@ -114,7 +115,7 @@ that grouping workflow). `line-verify.yaml` (marker `# branch-set: lines`) queri
 `line-gate` (`make ci-line-poll`) reports in one context (ADR-0603 decisions 37 and 38). The declaration is read from the tree of the pushed
 commit.
 
-- It passes only when the run of every one of those checks is `success`. It fails on events other than push and on refs that are not lines
+- It passes only when the run of every one of those checks is `success`, and, for a grouping workflow, every job of those checks succeeded in that run. It fails on events other than push and on refs that are not lines
 - When a later push arrives at the same line, the earlier push's runs of each check and of `line-verify.yaml` are cancelled
 - The ruleset of each deploy branch (`<branch>`) requires `line-gate` and does not require
   `ci-gate`. The head of a promotion Pull Request is the tip commit of the line, and it waits for the `line-gate` of that push. A commit that did not become

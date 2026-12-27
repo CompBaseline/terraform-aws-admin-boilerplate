@@ -99,6 +99,7 @@ func Test_expectations(t *testing.T) {
 		require.Len(t, got, 2)
 		assert.Equal(t, ".github/workflows/"+checktriggers.RemovalWorkflow, got[0].path)
 		assert.Equal(t, ".github/workflows/"+checktriggers.PlanWorkflow, got[1].path)
+		assert.Equal(t, []string{"call-r", "call-p"}, []string{got[0].call, got[1].call})
 	})
 
 	yes := true
@@ -705,7 +706,7 @@ func fakeAPI(list runsLister) (runsAPI, *int64) {
 			got = id
 			return t0, nil
 		},
-		jobs: func(context.Context, int64, int) ([]runJob, int, error) { return nil, 0, nil },
+		jobs: func(context.Context, int64, int) ([]runJob, error) { return nil, nil },
 		pull: func(context.Context, int) (pullState, error) { return pullState{headSHA: head, base: prTarget}, nil },
 	}, &got
 }
@@ -966,9 +967,9 @@ func Test_runPoll(t *testing.T) {
 		r.HeadSHA, r.HTMLURL = "head", "https://example.com/runs/5"
 		list, _ := listSeq(t, runsQuery{headSHA: "head", event: "pull_request"}, runs(r))
 		api, _ := fakeAPI(list)
-		api.jobs = func(_ context.Context, id int64, _ int) ([]runJob, int, error) {
+		api.jobs = func(_ context.Context, id int64, _ int) ([]runJob, error) {
 			assert.Equal(t, int64(5), id)
-			return []runJob{{Name: "lint", Conclusion: "failure", Steps: []jobStep{{Name: "Run", Conclusion: "failure"}}}}, 1, nil
+			return []runJob{{Name: "lint", Conclusion: "failure", Steps: []jobStep{{Name: "Run", Conclusion: "failure"}}}}, nil
 		}
 		summary := filepath.Join(t.TempDir(), "summary")
 		require.ErrorIs(t, runWith(append(slices.Clone(prArgv), "--summary", summary), g.reader(), prEnv(t, "head"), &bytes.Buffer{}, api, newFakeClock().clock()), errFailed)
@@ -1271,7 +1272,7 @@ func Test_runLinePoll(t *testing.T) {
 	{"name": "go", "workflow": "go.yaml", "paths": ["**/*.go"], "scope": "tree", "required": true},
 	{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"},
 	{"name": "scan", "workflow": "scan.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"}
-]}`, nil)
+]}`, callTree(checktriggers.RemovalWorkflow, "removed", "scan"))
 	linePush := func(id int64, path, conclusion string) wfRun {
 		r := done(id, path, conclusion)
 		r.Event, r.HeadSHA, r.HeadBranch = "push", "head", "release/v0.2.0"
@@ -1284,10 +1285,27 @@ func Test_runLinePoll(t *testing.T) {
 		t.Parallel()
 		list, _ := listSeq(t, lineQuery, runs(linePush(1, ".github/workflows/go.yaml", "success"), linePush(2, removalWf, "success")))
 		api, _ := fakeAPI(list)
+		api.jobs = func(context.Context, int64, int) ([]runJob, error) {
+			return []runJob{okJob("call-removed / removed"), okJob("call-scan / scan")}, nil
+		}
 		var out bytes.Buffer
 		require.NoError(t, runWith(lineArgs, withRemoval.reader(), ciEnv, &out, api, newFakeClock().clock()))
 		assert.Contains(t, out.String(), "| removed | はい | はい | success（試行 1） | ✅ |")
 		assert.Contains(t, out.String(), "| scan | はい | はい | success（試行 1） | ✅ |")
+	})
+
+	t.Run("取り除きで選ぶ検査の呼び出しが飛ばされていれば、まとめる workflow の run が success でも errNotGrouped", func(t *testing.T) {
+		t.Parallel()
+		list, _ := listSeq(t, lineQuery, runs(linePush(1, ".github/workflows/go.yaml", "success"), linePush(2, removalWf, "success")))
+		api, _ := fakeAPI(list)
+		api.jobs = func(context.Context, int64, int) ([]runJob, error) {
+			return []runJob{okJob("call-removed / removed"), {Name: "call-scan", Conclusion: "skipped"}}, nil
+		}
+		var out bytes.Buffer
+		require.ErrorIs(t, runWith(lineArgs, withRemoval.reader(), ciEnv, &out, api, newFakeClock().clock()), errNotGrouped)
+		assert.Contains(t, out.String(), "| removed | はい | はい | success（試行 1） | ✅ |")
+		assert.Contains(t, out.String(), "| scan | はい | はい | success（試行 1） | ❌ |")
+		assert.Contains(t, out.String(), "\n- scan\n  - ")
 	})
 
 	for _, conclusion := range []string{"cancelled", "skipped", "failure"} {
@@ -1319,8 +1337,8 @@ func Test_runLinePoll(t *testing.T) {
 		r.HTMLURL = "https://example.com/runs/5"
 		list, _ := listSeq(t, lineQuery, runs(r, linePush(2, removalWf, "success")))
 		api, _ := fakeAPI(list)
-		api.jobs = func(context.Context, int64, int) ([]runJob, int, error) {
-			return []runJob{{Name: "lint", Conclusion: "failure", Steps: []jobStep{{Name: "Run", Conclusion: "failure"}}}}, 1, nil
+		api.jobs = func(context.Context, int64, int) ([]runJob, error) {
+			return []runJob{{Name: "lint", Conclusion: "failure", Steps: []jobStep{{Name: "Run", Conclusion: "failure"}}}}, nil
 		}
 		summary := filepath.Join(t.TempDir(), "summary")
 		require.ErrorIs(t, runWith(append(slices.Clone(lineArgs), "--summary", summary), withRemoval.reader(), ciEnv, &bytes.Buffer{}, api, newFakeClock().clock()), errFailed)

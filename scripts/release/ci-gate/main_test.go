@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -112,6 +113,19 @@ func repoOf(declBody string, files map[string]string) fakeGit {
 	head := maps.Clone(base)
 	maps.Copy(head, files)
 	return fakeGit{trees: map[string]map[string]string{"base": base, "head": head}, rng: "base...head", files: slices.Sorted(maps.Keys(files))}
+}
+
+// callTree は、検査 checks をまとめて起動する workflow file と、同じ名前の job を1つ持つ、呼ばれる workflow のファイルを返す。
+func callTree(file string, checks ...string) map[string]string {
+	var group strings.Builder
+	group.WriteString("jobs:\n")
+	out := map[string]string{}
+	for _, c := range checks {
+		fmt.Fprintf(&group, "  call-%s:\n    uses: ./.github/workflows/%s.yaml\n", c, c)
+		out[".github/workflows/"+c+".yaml"] = "jobs:\n  " + c + ":\n    runs-on: x\n"
+	}
+	out[".github/workflows/"+file] = group.String()
+	return out
 }
 
 var removableDecl = strings.Replace(repoDecl, `"scope": "tree", "required": true}`, `"scope": "tree", "required": true, "removable": "使わない"}`, 1)

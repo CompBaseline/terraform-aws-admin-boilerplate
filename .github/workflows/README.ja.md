@@ -70,7 +70,8 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
   `removal-gate.yaml` が、plan の検査（`plan_env` を持つ）は `plan-gate.yaml` がまとめて起動する。
   job `select`（`make ci-changes`）が gate と同じ規則で判定し、検査ごとの job `call-<name>` が選ばれたものだけを `workflow_call` で呼ぶ。
   `plan-gate.yaml` は `detect-infra-code` の成功の後にだけ plan を呼ぶ（「インフラ内コードの検出への依存」）。gate はそれらの検査を、
-  束ねる workflow の run で受け取る。`select` が成功しなければ、呼び出しは飛ばされ、その run は成功で終わらない
+  束ねる workflow の run で受け取る。`select` が成功しなければ、呼び出しは飛ばされ、その run は成功で終わらない。
+  選ばれなかった呼び出しは run を失敗にしないので、gate は、run が `success` ならその job も読み、走るべき検査の job がすべて在って成功していなければ落とす
 - **宣言は base の commit と merge の結果から読む。** gate と job `select` は、`checks.json` と `branches.json` を、Pull Request の
   base の commit（merge commit `github.sha` の第1の親）の木と、workflow の定義の木であるその merge commit の木から読む。どちらかの宣言で走るべき検査は
   走るべきとし、どちらかが合否に数える検査は数える。宣言を1行変えるだけで、Pull Request が自分の検査を省くことはできない
@@ -115,7 +116,7 @@ workflow から走る）。`line-verify.yaml`（印 `# branch-set: lines`）は�
 `line-gate`（`make ci-line-poll`）が1つの context で報告する（ADR-0603 決定37・38）。宣言は push した commit の
 木から読む。
 
-- 合格は、それらの検査の run がすべて `success` のときだけである。push 以外のイベントと、線でない ref では失敗する
+- 合格は、それらの検査の run がすべて `success` で、束ねる workflow では、その run の中でそれらの検査の job がすべて成功したときだけである。push 以外のイベントと、線でない ref では失敗する
 - 同じ線へ後の push が来ると、前の push の各検査の run と `line-verify.yaml` の run は取り消される
 - デプロイブランチごとの ruleset（`<branch>`）は `line-gate` を required とし、`ci-gate` を required と
   しない。昇格の Pull Request の head は線の先頭の commit で、その push の `line-gate` を待つ。線の先頭に
