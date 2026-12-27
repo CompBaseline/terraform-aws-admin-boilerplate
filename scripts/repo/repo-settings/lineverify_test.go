@@ -565,3 +565,14 @@ func Test_verifyLine_sources(t *testing.T) {
 		require.ErrorIs(t, githubLineVerifier(c, repo)(testLine, testHead, lineshape.Stripped), errLineVerify)
 	})
 }
+
+func Test_removalContract_separable(t *testing.T) {
+	t.Parallel()
+
+	t.Run("取り除きの検証の行は、別に持つ木を見分けられる受付だけが出す", func(t *testing.T) {
+		t.Parallel()
+		lines := strings.Join(removalContract(), "\n")
+		assert.Contains(t, lines, "job line-gate.yaml line-gate")
+		assert.Equal(t, lineshape.Separable(), strings.Contains(lines, lineshape.RemovalWorkflow))
+	})
+}

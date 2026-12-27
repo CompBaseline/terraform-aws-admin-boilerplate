@@ -110,12 +110,11 @@ func Test_Of(t *testing.T) {
 	t.Run("取り除きの検証の blob だけを読めなくても、形を決めない", func(t *testing.T) {
 		t.Parallel()
 		run, sha := treeOf(t, map[string]string{gatePath: "x", removalPath: dispatchOn, checksdecl.File: selecting})
-		reads := 0
+		oid, err := run("rev-parse", sha+":"+removalPath)
+		require.NoError(t, err)
 		got, err := Of(func(args ...string) (string, error) {
-			if args[0] == "cat-file" {
-				if reads++; reads == 1 {
-					return "", xerrors.New("壊れた object")
-				}
+			if args[0] == "cat-file" && args[len(args)-1] == strings.TrimSpace(oid) {
+				return "", xerrors.New("壊れた object")
 			}
 			return run(args...)
 		}, sha)
@@ -279,13 +278,21 @@ func Test_hasSelect(t *testing.T) {
 		assert.True(t, got)
 	})
 	for name, src := range map[string]string{
-		"値が null": `{"checks": [{"select": null}]}`, "綴りの大小が違う": `{"checks": [{"Select": "removal"}]}`,
+		"知らない値": `{"checks": [{"select": "x"}]}`, "文字列でない値": `{"checks": [{"select": 1}]}`, "綴りの大小が違う": `{"checks": [{"Select": "removal"}]}`,
 	} {
 		t.Run(name+"でも、鍵が在れば検査が在ると読む", func(t *testing.T) {
 			t.Parallel()
 			got, err := hasSelect(src)
 			require.NoError(t, err)
 			assert.True(t, got)
+		})
+	}
+	for name, src := range map[string]string{"null": `{"checks": [{"select": null}]}`, "空の文字列": `{"checks": [{"select": ""}]}`} {
+		t.Run("select が"+name+"なら、宣言が無いと読む", func(t *testing.T) {
+			t.Parallel()
+			got, err := hasSelect(src)
+			require.NoError(t, err)
+			assert.False(t, got)
 		})
 	}
 	for name, src := range map[string]string{

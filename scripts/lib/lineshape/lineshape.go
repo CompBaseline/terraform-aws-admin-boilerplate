@@ -187,8 +187,8 @@ func events(src string) ([]string, error) {
 }
 
 // hasSelect は、知らない鍵を拒まない（[checksdecl.Parse] は拒む）。受付はデプロイブランチの先頭のコードで動くので、拒むと、宣言に鍵を
-// 足した commit を昇格できなくなる。重複した鍵は拒む（encoding/json は後の値だけを採るので、YAML として読む）。値と大文字小文字は
-// 問わず、鍵が在れば検査が在ると読む。
+// 足した commit を昇格できなくなる。重複した鍵は拒む（encoding/json は後の値だけを採るので、YAML として読む）。null と空の
+// 文字列は [checksdecl.Parse] と同じく宣言が無いと読み、鍵の大文字小文字とほかの値は問わない。
 func hasSelect(src string) (bool, error) {
 	var d struct {
 		Checks []map[string]any `yaml:"checks"`
@@ -207,8 +207,8 @@ func hasSelect(src string) (bool, error) {
 		if len(c) == 0 {
 			return false, xerrors.Wrapf(ErrRead, "%s の %d 番目の検査が空です", checksdecl.File, i+1)
 		}
-		for k := range c {
-			selects = selects || strings.EqualFold(k, "select")
+		for k, v := range c {
+			selects = selects || strings.EqualFold(k, "select") && v != nil && v != ""
 		}
 	}
 	return selects, nil
