@@ -175,6 +175,14 @@ func Test_run(t *testing.T) {
 			map[string]string{docFile: doc(validIDs...) + "\n| a | <!-- notification: " + validIDs[0] + " --> |\n| --- | --- |\n"},
 			docFile + ":23: 識別子の印が、節 2 の表の行の外に在ります",
 		},
+		"区切り行の無い `|` の行に印が在る": {
+			map[string]string{docFile: doc(validIDs...) + "\n| a | b |\n| c | d |\n| x | <!-- notification: " + validIDs[0] + " --> |\n"},
+			docFile + ":25: 識別子の印が、節 2 の表の行の外に在ります",
+		},
+		"印がインラインコードの中に在る": {
+			map[string]string{docFile: strings.Replace(doc(validIDs...), "<!-- notification: "+validIDs[4]+" -->", "`<!-- notification: "+validIDs[4]+" -->` <!-- notification: "+validIDs[0]+" -->", 1)},
+			"通知 " + validIDs[4] + " の行がありません",
+		},
 		"印がコードの例の中に在る": {
 			map[string]string{docFile: doc(validIDs...) + "\n```text\n| a | b |\n| --- | --- |\n| x | <!-- notification: " + validIDs[0] + " --> |\n```\n"},
 			docFile + ":26: 識別子の印が、節 2 の表の行の外に在ります",
@@ -227,10 +235,13 @@ func Test_run(t *testing.T) {
 		"module の呼び出しが輪になる":        {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"../a\"\n}\n"}, errShape},
 		"for_each の key が式":        {map[string]string{module: alarm("  for_each = { (var.k) = 1 }\n  alarm_actions = [var.notify_topic_arn]")}, errShape},
 		"Budgets の dynamic":        {map[string]string{module: strings.Replace(mainTF, "  notification {", "  dynamic \"notification\" {", 1)}, errShape},
-		"構文の木だけが見つける送り手":           {map[string]string{module: mainTF + "\n/**/ resource \"aws_scheduler_schedule\" \"x\" {\n  a = var.topic_arn\n}\n"}, errCount},
-		"構文の木だけが見つける env の呼び出し":    {map[string]string{"env/dev/main.tf": "module \"a\" {\n  source = (\"../../usecases/a\")\n}\n"}, errCount},
-		"行の走査だけが数える resource":      {map[string]string{module: mainTF + "\nlocals {\n  doc = <<-EOT\nresource \"aws_cloudwatch_metric_alarm\" \"x\" {\nEOT\n}\n"}, errCount},
-		"同じ address が2つ在る":         {map[string]string{module: mainTF + "\nresource \"aws_scheduler_schedule\" \"s\" {\n  target {\n    arn = var.topic_arn\n  }\n}\n"}, errShape},
+		"構文の木だけが見つける送り手":           {map[string]string{module: mainTF + "\nresource aws_scheduler_schedule \"x\" {\n  a = var.topic_arn\n}\n"}, errCount},
+		"構文の木だけが見つける env の呼び出し":    {map[string]string{"env/dev/main.tf": "module \"a\" {\n  source = \"${\"../../usecases/a\"}\"\n}\n"}, errCount},
+		"字句だけが見つける env の呼び出し":      {map[string]string{"env/dev/main.tf": envMain + "locals {\n  x = { source = \"../../usecases/b\" }\n}\n"}, errCount},
+		"件数は同じで、2つの経路の行が違う":        {map[string]string{module: mainTF + "\nresource aws_scheduler_schedule \"x\" {\n  a = var.topic_arn\n}\nx {\n  resource \"aws_scheduler_schedule\" \"y\" {}\n}\n"}, errCount},
+		"字句だけが見つける送り手":             {map[string]string{module: mainTF + "\nx {\n  resource \"aws_scheduler_schedule\" \"y\" {}\n}\n"}, errCount},
+		"呼び出した module の直下に .tf が無く、下の階層にだけ在る": {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"./internal/x\"\n}\n", "usecases/a/internal/x/y/main.tf": "locals {}\n"}, errNone},
+		"同じ address が2つ在る": {map[string]string{module: mainTF + "\nresource \"aws_scheduler_schedule\" \"s\" {\n  target {\n    arn = var.topic_arn\n  }\n}\n"}, errShape},
 	}
 	for name, tc := range broken {
 		t.Run("成功で終えない: "+name, func(t *testing.T) {
@@ -241,10 +252,14 @@ func Test_run(t *testing.T) {
 		})
 	}
 
-	t.Run("字下げした宣言も、2つの経路が同じ行を見つける", func(t *testing.T) {
+	t.Run("字下げ・コメント・括弧・ヒアドキュメントが在っても、2つの経路が同じ行を見つける", func(t *testing.T) {
 		t.Parallel()
-		tf := strings.Replace(mainTF, `resource "aws_scheduler_schedule"`, `  resource "aws_scheduler_schedule"`, 1)
-		require.NoError(t, run(nil, tree(t, map[string]string{module: tf}), &bytes.Buffer{}))
+		tf := strings.Replace(mainTF, `resource "aws_scheduler_schedule"`, `  /* x */ resource "aws_scheduler_schedule"`, 1)
+		tf += "\nlocals {\n  doc = <<-EOT\nresource \"aws_cloudwatch_metric_alarm\" \"x\" {\nEOT\n}\n"
+		require.NoError(t, run(nil, tree(t, map[string]string{
+			module:            tf,
+			"env/dev/main.tf": "module \"a\" {\n  source = (\"../../usecases/a\")\n}\n",
+		}), &bytes.Buffer{}))
 	})
 
 	t.Run("呼び出しを外した module の通知は、残った行が違反になる", func(t *testing.T) {
@@ -282,8 +297,8 @@ func Test_run(t *testing.T) {
 	})
 }
 
-// kindLocals に載る resource は、for_each の式でなく、名指した locals の key で数える。呼び出しごとに別の通知である。
-func Test_run_kindLocals(t *testing.T) {
+// expansions に載る resource は、for_each の式でなく、名指した locals の key で数える。呼び出しごとに別の通知である。
+func Test_run_expansions(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -302,9 +317,12 @@ func Test_run_kindLocals(t *testing.T) {
 	}
 	const replication = `locals {
   replication_alarms = { failed = {}, delayed = {} }
+  rule_alarms = merge([for r in local.replication_rules : {
+    for kind, a in local.replication_alarms : (local.guardduty == null ? kind : "${trimprefix(r.id, "guardduty-to-vault-")}-${kind}") => merge(a, { rule_id = r.id })
+  }]...)
 }
 resource "aws_cloudwatch_metric_alarm" "replication" {
-  for_each      = merge([for r in var.rules : { (r) = 1 }]...)
+  for_each      = local.rule_alarms
   alarm_actions = [var.notify_topic_arn]
 }
 `
@@ -323,18 +341,23 @@ resource "aws_cloudwatch_metric_alarm" "replication" {
 		assert.Contains(t, out.String(), "通知 "+all[3]+" の行がありません")
 	})
 
-	t.Run("locals が無ければ失敗する", func(t *testing.T) {
-		t.Parallel()
-		tf := strings.Replace(replication, "replication_alarms", "other", 1)
-		require.ErrorIs(t, run(nil, tree(t, files(tf, all...)), &bytes.Buffer{}), errShape)
-	})
-
-	t.Run("当たる resource が無ければ失敗する", func(t *testing.T) {
-		t.Parallel()
-		tf := strings.Replace(replication, `"replication"`, `"renamed"`, 1)
-		tf = strings.Replace(tf, "merge([for r in var.rules : { (r) = 1 }]...)", "local.replication_alarms", 1)
-		require.ErrorIs(t, run(nil, tree(t, files(tf, all...)), &bytes.Buffer{}), errShape)
-	})
+	broken := map[string][2]string{
+		"種類の locals が無い":   {"  replication_alarms = {", "  other = {"},
+		"展開の locals が無い":   {"  rule_alarms = merge", "  other = merge"},
+		"展開の式にだけ種類が足されている": {"a in local.replication_alarms", "a in merge(local.replication_alarms, { extra = {} })"},
+		"for_each の式が違う":   {"= local.rule_alarms", "= local.replication_alarms"},
+		"当たる resource が無い": {`"replication" {`, `"renamed" {`},
+	}
+	for name, edit := range broken {
+		t.Run("数え方の前提が崩れれば失敗する: "+name, func(t *testing.T) {
+			t.Parallel()
+			require.Contains(t, replication, edit[0])
+			tf := strings.Replace(replication, edit[0], edit[1], 1)
+			err := run(nil, tree(t, files(tf, all...)), &bytes.Buffer{})
+			require.ErrorIs(t, err, errShape)
+			assert.Equal(t, 2, exitCode(err))
+		})
+	}
 }
 
 // gates に載る resource は、env の入力が true の呼び出しが在るときだけ数える。
@@ -343,11 +366,19 @@ func Test_run_gates(t *testing.T) {
 
 	const (
 		id    = "ops-notification/heartbeat/aws_scheduler_schedule.us_east_1"
-		sched = "resource \"aws_scheduler_schedule\" \"us_east_1\" {\n  count = local.n\n  a     = var.us_east_1_topic_arn\n}\n"
-		on    = "notify_global_metric_alarms = true"
-		off   = "notify_global_metric_alarms = false"
+		sched = `locals {
+  us_east_1_count = var.us_east_1_name == null ? 0 : 1
+}
+resource "aws_scheduler_schedule" "us_east_1" {
+  count = local.us_east_1_count
+  a     = var.us_east_1_topic_arn
+}
+`
+		on  = "notify_global_metric_alarms = true"
+		off = "notify_global_metric_alarms = false"
 	)
-	files := func(tf string, inputs []string, ids ...string) map[string]string {
+	const input = "var.notify_global_metric_alarms ? local.heartbeat_args.us_east_1_name : null"
+	build := func(arg, tf string, inputs []string, ids ...string) map[string]string {
 		env := envMain
 		for i, in := range inputs {
 			env += fmt.Sprintf("module \"o%d\" {\n  source = \"../../usecases/ops-notification\"\n  %s\n}\n", i, in)
@@ -355,16 +386,23 @@ func Test_run_gates(t *testing.T) {
 
 		return map[string]string{
 			"env/dev/main.tf":                                      env,
-			"usecases/ops-notification/main.tf":                    "module \"heartbeat\" {\n  source = \"./internal/heartbeat\"\n}\n",
+			"usecases/ops-notification/main.tf":                    "module \"heartbeat\" {\n  source = \"./internal/heartbeat\"\n  us_east_1_name = " + arg + "\n}\n",
 			"usecases/ops-notification/internal/heartbeat/main.tf": tf,
 			docFile: doc(slices.Concat(ids, validIDs)...),
 		}
+	}
+
+	files := func(tf string, inputs []string, ids ...string) map[string]string {
+		return build(input, tf, inputs, ids...)
 	}
 
 	cases := map[string]struct {
 		files map[string]string
 		want  error
 	}{
+		"count がリテラルに変われば失敗する":   {files(strings.Replace(sched, "= local.us_east_1_count", "= 1", 1), []string{off}), errShape},
+		"locals の式が変われば失敗する":     {files(strings.Replace(sched, "? 0 : 1", "? 1 : 0", 1), []string{off}), errShape},
+		"呼び出しの引数が変われば失敗する":       {build("local.heartbeat_args.us_east_1_name", sched, []string{off}), errShape},
 		"どの env も置かなければ、行は要らない":  {files(sched, []string{off, off}), nil},
 		"どの env も置かないのに行が在る":     {files(sched, []string{off, off}, id), errViolations},
 		"1つの env が置けば、行が要る":      {files(sched, []string{off, on}), errViolations},

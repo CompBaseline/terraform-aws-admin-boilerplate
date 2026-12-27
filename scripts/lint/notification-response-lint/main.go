@@ -11,7 +11,7 @@
 // 同じものを置けます。手順書と同じ名前で始まる文書（訳）が在れば、それにも同じ検査を当てます。
 //
 // Topic の変数を参照する resource の型が、送り手でも受け手でもなければ落ちます。知らない経路の通知を黙って外さない
-// ためです。解釈できない式、0件、構文の木と行の走査で見つけた宣言の食い違いも、落ちます（ADR-0702 決定13-15）。
+// ためです。解釈できない式、0件、構文の木と字句の走査で見つけた宣言の食い違いも、落ちます（ADR-0702 決定13-15）。
 // Topic は変数の名前（`topic_arn` で終わる）で見分けます。locals か module の出力から Topic の ARN を取る、senders に無い型の
 // resource は見つけず、どの Topic へ送るかも見分けません。
 //
@@ -63,15 +63,45 @@ var senders = []string{
 // receivers は、Topic の変数を参照するが、通知を送らない resource の型です。
 var receivers = []string{"aws_chatbot_slack_channel_configuration"}
 
-// kindLocals は、for_each の key に環境ごとの値（アカウントなど）が混ざる resource と、通知の種類を key に持つ locals の名前です。
-var kindLocals = map[string]string{
-	"audit-evidence/config_landing/aws_cloudwatch_metric_alarm.replication":    "replication_alarms",
-	"audit-evidence/guardduty_landing/aws_cloudwatch_metric_alarm.replication": "replication_alarms",
+// pin は、宣言の式 where（resource の属性、`local.<名前>`、module の呼び出しの引数なら `arg.<名前>`）が、text のとおりで
+// あることです。式を計算せずに数えるので、数え方の前提の式が変われば落とします。空白の違いは見ません。
+type pin struct{ where, text string }
+
+// expansion は、for_each の key に環境ごとの値（アカウントなど）が混ざる resource の、通知の種類を key に持つ locals です。
+type expansion struct {
+	kinds string
+	pins  []pin
 }
 
-// gates は、count で置くか決まる resource と、それを決める env の module の入力（bool のリテラル）です。
-var gates = map[string]string{
-	"ops-notification/heartbeat/aws_scheduler_schedule.us_east_1": "notify_global_metric_alarms",
+// gate は、count で置くか決まる resource の、それを決める env の module の入力（bool のリテラル）です。
+type gate struct {
+	input string
+	pins  []pin
+}
+
+var replication = expansion{
+	kinds: "replication_alarms",
+	pins: []pin{
+		{"for_each", "local.rule_alarms"},
+		{"local.rule_alarms", `merge([for r in local.replication_rules : { for kind, a in local.replication_alarms : ` +
+			`(local.guardduty == null ? kind : "${trimprefix(r.id, "guardduty-to-vault-")}-${kind}") => merge(a, { rule_id = r.id }) }]...)`},
+	},
+}
+
+var expansions = map[string]expansion{
+	"audit-evidence/config_landing/aws_cloudwatch_metric_alarm.replication":    replication,
+	"audit-evidence/guardduty_landing/aws_cloudwatch_metric_alarm.replication": replication,
+}
+
+var gates = map[string]gate{
+	"ops-notification/heartbeat/aws_scheduler_schedule.us_east_1": {
+		input: "notify_global_metric_alarms",
+		pins: []pin{
+			{"count", "local.us_east_1_count"},
+			{"local.us_east_1_count", "var.us_east_1_name == null ? 0 : 1"},
+			{"arg.us_east_1_name", "var.notify_global_metric_alarms ? local.heartbeat_args.us_east_1_name : null"},
+		},
+	},
 }
 
 var (
@@ -80,15 +110,15 @@ var (
 	errShape      = xerrors.New("宣言の形を解釈できません")
 	errUnknown    = xerrors.New("Topic の変数を参照する resource の型が、送り手にも受け手にもありません")
 	errNone       = xerrors.New("対象が0件です")
-	errCount      = xerrors.New("構文の木と行の走査で、見つけた宣言が合いません")
+	errCount      = xerrors.New("構文の木と字句の走査で、見つけた宣言が合いません")
 	errViolations = xerrors.New("通知と手順書の表が対応していません")
 
-	senderLine = regexp.MustCompile(`^\s*resource\s+"?(` + strings.Join(senders, "|") + `)"?\s`)
-	callLine   = regexp.MustCompile(`^\s*source\s*=\s*"(?:\.\./)+usecases/`)
 	markerRe   = regexp.MustCompile(`<!-- notification: (\S+) -->`)
 	topicVarRe = regexp.MustCompile(`(^|_)topic_arn$`)
 	usecaseRe  = regexp.MustCompile(`^(?:\.\./)+usecases/([a-z0-9-]+)$`)
 	localRe    = regexp.MustCompile(`^\.\.?/`)
+	codeRe     = regexp.MustCompile("`[^`]*`")
+	ruleRe     = regexp.MustCompile(`^\|(?: *:?-+:? *\|)+ *$`)
 )
 
 func main() {
@@ -174,19 +204,21 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 	}
 	var problems, rows, bare []string
 	var sc mdscan.Scanner
-	inSection, sections, tableLine, marked := false, 0, 0, false
+	inSection, sections, tableLine, table, marked := false, 0, 0, false, false
 	flush := func() {
 		if marked {
 			problems = append(problems, bare...)
 		}
-		tableLine, marked, bare = 0, false, nil
+		tableLine, table, marked, bare = 0, false, false, nil
 	}
 	// mdscan.Lines はフェンスの中の行を返さないので、そこに置かれた印を見つけるために、全部の行を渡す。
 	for i, line := range strings.Split(string(src), "\n") {
 		l := mdscan.Line{Number: i + 1, Text: line}
 		at := sc.Next(l)
-		ids := markerRe.FindAllStringSubmatch(line, -1)
-		if strings.Count(line, markerStart) != len(ids) {
+		// インラインコードの中の印は、印の説明であって印ではない。
+		shown := codeRe.ReplaceAllString(line, "")
+		ids := markerRe.FindAllStringSubmatch(shown, -1)
+		if strings.Count(shown, markerStart) != len(ids) {
 			return nil, xerrors.Wrapf(errShape, "%s:%d の識別子の印", rel, l.Number)
 		}
 		text := !at.Fence && !at.Comment
@@ -197,11 +229,14 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 		}
 		if text && strings.HasPrefix(line, "|") {
 			tableLine++
+			if tableLine == 2 {
+				table = ruleRe.MatchString(line)
+			}
 		} else {
 			flush()
 		}
 		// 表の最初の2行は、見出しと区切り。
-		if !inSection || tableLine <= 2 {
+		if !inSection || !table || tableLine <= 2 {
 			if len(ids) > 0 {
 				problems = append(problems, fmt.Sprintf("%s:%d: 識別子の印が、節 2 の表の行の外に在ります", rel, l.Number))
 			}
@@ -257,10 +292,10 @@ func usedUsecases(base string) (map[string][]*hclsyntax.Block, error) {
 			}
 			if m := usecaseRe.FindStringSubmatch(source); m != nil {
 				used[m[1]] = append(used[m[1]], b)
-				found = append(found, b.Body.Attributes["source"].SrcRange.Start.Line)
+				found = append(found, b.Body.Attributes["source"].NameRange.Start.Line)
 			}
 		}
-		if err := sameLines(f, found, src, callLine); err != nil {
+		if err := sameLines(f, found, tokenLines(src, isCall)); err != nil {
 			return nil, err
 		}
 	}
@@ -271,17 +306,40 @@ func usedUsecases(base string) (map[string][]*hclsyntax.Block, error) {
 	return used, nil
 }
 
-// sameLines は、構文の木で見つけた宣言の行 found が、src を re で走査した行と同じかを確かめます。
-func sameLines(file string, found []int, src []byte, re *regexp.Regexp) error {
-	var scanned []int
-	for i, l := range strings.Split(string(src), "\n") {
-		if re.MatchString(l) {
-			scanned = append(scanned, i+1)
+// tokenLines は、構文の木を使わずに字句の列だけを読み、match に当たる字句の行を返します。
+func tokenLines(src []byte, match func(hclsyntax.Tokens) bool) []int {
+	// 字句の誤りは、同じファイルを構文の木にする parse が報告する。
+	tokens, _ := hclsyntax.LexConfig(src, "", hcl.InitialPos)
+	tokens = slices.DeleteFunc(tokens, func(t hclsyntax.Token) bool {
+		return t.Type == hclsyntax.TokenComment || t.Type == hclsyntax.TokenOParen
+	})
+	var lines []int
+	for i := range tokens {
+		if match(tokens[i:]) {
+			lines = append(lines, tokens[i].Range.Start.Line)
 		}
 	}
+
+	return lines
+}
+
+// isSender は、ts が `resource "<送り手の型>"` で始まるかを返します。
+func isSender(ts hclsyntax.Tokens) bool {
+	return len(ts) > 2 && ts[0].Type == hclsyntax.TokenIdent && string(ts[0].Bytes) == "resource" &&
+		ts[1].Type == hclsyntax.TokenOQuote && slices.Contains(senders, string(ts[2].Bytes))
+}
+
+// isCall は、ts が `source = "<ユースケース>"` で始まるかを返します。
+func isCall(ts hclsyntax.Tokens) bool {
+	return len(ts) > 3 && string(ts[0].Bytes) == "source" && ts[1].Type == hclsyntax.TokenEqual &&
+		ts[2].Type == hclsyntax.TokenOQuote && usecaseRe.Match(ts[3].Bytes)
+}
+
+// sameLines は、構文の木で見つけた宣言の行 found が、字句だけで見つけた行 scanned と同じかを確かめます。
+func sameLines(file string, found, scanned []int) error {
 	slices.Sort(found)
 	if !slices.Equal(found, scanned) {
-		return xerrors.Wrapf(errCount, "%s: 構文の木 %v 行目、行の走査 %v 行目", file, found, scanned)
+		return xerrors.Wrapf(errCount, "%s: 構文の木 %v 行目、字句の走査 %v 行目", file, found, scanned)
 	}
 
 	return nil
@@ -293,6 +351,8 @@ type module struct {
 	resources map[string]*hclsyntax.Block
 	locals    map[string]hclsyntax.Expression
 	calls     []*hclsyntax.Block
+	call      *hclsyntax.Block  // この module の呼び出し。root なら nil
+	srcs      map[string][]byte // 読んだファイルの中身。全部の module で共有する
 }
 
 // notifications は、ユースケース used が送る通知の識別子を、辞書順に返します。
@@ -300,7 +360,7 @@ func notifications(base string, used map[string][]*hclsyntax.Block) ([]string, e
 	all := map[string]bool{}
 	seen := map[string]bool{}
 	for _, u := range slices.Sorted(maps.Keys(used)) {
-		mods, err := modules(base, path.Join(usecasesDir, u), u, 0)
+		mods, err := modules(base, path.Join(usecasesDir, u), &module{id: u, srcs: map[string][]byte{}}, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -318,9 +378,9 @@ func notifications(base string, used map[string][]*hclsyntax.Block) ([]string, e
 				}
 			}
 		}
-		for id := range maps.Keys(kindLocals) {
+		for id := range maps.Keys(expansions) {
 			if strings.HasPrefix(id, u+"/") && !seen[id] {
-				return nil, xerrors.Wrapf(errShape, "kindLocals の %s に当たる resource がありません", id)
+				return nil, xerrors.Wrapf(errShape, "expansions の %s に当たる resource がありません", id)
 			}
 		}
 		for id := range maps.Keys(gates) {
@@ -336,25 +396,27 @@ func notifications(base string, used map[string][]*hclsyntax.Block) ([]string, e
 	return slices.Sorted(maps.Keys(all)), nil
 }
 
-// modules は、dir の module と、そこから呼び出しを辿って届く module を返します。
-func modules(base, dir, id string, depth int) ([]*module, error) {
+// modules は、dir の `.tf` を読んだ m と、そこから呼び出しを辿って届く module を返します。
+func modules(base, dir string, m *module, depth int) ([]*module, error) {
 	// 呼び出しが輪になっていれば止める。Terraform の module は輪を持てない。
 	if depth > 10 {
-		return nil, xerrors.Wrapf(errShape, "%s の module の呼び出しが輪になっています", id)
+		return nil, xerrors.Wrapf(errShape, "%s の module の呼び出しが輪になっています", m.id)
 	}
 	files, err := listTF(base, dir)
 	if err != nil {
 		return nil, err
 	}
-	m := &module{id: id, resources: map[string]*hclsyntax.Block{}, locals: map[string]hclsyntax.Expression{}}
+	files = slices.DeleteFunc(files, func(f string) bool { return path.Dir(f) != dir })
+	if len(files) == 0 {
+		return nil, xerrors.Wrapf(errNone, "%s の直下の .tf", dir)
+	}
+	m.resources, m.locals = map[string]*hclsyntax.Block{}, map[string]hclsyntax.Expression{}
 	for _, f := range files {
-		if path.Dir(f) != dir {
-			continue
-		}
 		body, src, err := parse(base, f)
 		if err != nil {
 			return nil, err
 		}
+		m.srcs[f] = src
 		if err := m.add(body); err != nil {
 			return nil, xerrors.Wrap(err, f)
 		}
@@ -364,7 +426,7 @@ func modules(base, dir, id string, depth int) ([]*module, error) {
 				found = append(found, b.TypeRange.Start.Line)
 			}
 		}
-		if err := sameLines(f, found, src, senderLine); err != nil {
+		if err := sameLines(f, found, tokenLines(src, isSender)); err != nil {
 			return nil, err
 		}
 	}
@@ -372,12 +434,12 @@ func modules(base, dir, id string, depth int) ([]*module, error) {
 	for _, c := range m.calls {
 		source, err := literal(c, "source")
 		if err != nil {
-			return nil, xerrors.Wrap(err, id)
+			return nil, xerrors.Wrap(err, m.id)
 		}
 		if len(c.Labels) != 1 || !localRe.MatchString(source) {
-			return nil, xerrors.Wrapf(errShape, "%s の module の source %q が、このリポジトリの中を指しません", id, source)
+			return nil, xerrors.Wrapf(errShape, "%s の module の source %q が、このリポジトリの中を指しません", m.id, source)
 		}
-		sub, err := modules(base, path.Join(dir, source), id+"/"+c.Labels[0], depth+1)
+		sub, err := modules(base, path.Join(dir, source), &module{id: m.id + "/" + c.Labels[0], call: c, srcs: m.srcs}, depth+1)
 		if err != nil {
 			return nil, err
 		}
@@ -414,7 +476,7 @@ func (m *module) add(body *hclsyntax.Body) error {
 func resourceType(addr string) string { t, _, _ := strings.Cut(addr, "."); return t }
 
 // expand は、resource addr が送る通知の識別子を返します。送り手でないか、どの呼び出し callers でも置かれなければ空です。
-// kindLocals と gates の項目を使ったら、seen に記します。
+// expansions と gates の項目を使ったら、seen に記します。
 func (m *module) expand(addr string, callers []*hclsyntax.Block, seen map[string]bool) ([]string, error) {
 	b := m.resources[addr]
 	id := m.id + "/" + addr
@@ -429,7 +491,7 @@ func (m *module) expand(addr string, callers []*hclsyntax.Block, seen map[string
 		return nil, xerrors.Wrap(errShape, "送り先の Topic の変数を参照していません")
 	}
 	if b.Body.Attributes["count"] != nil {
-		placed, err := gated(id, callers)
+		placed, err := m.gated(id, b, callers)
 		if err != nil {
 			return nil, err
 		}
@@ -446,10 +508,13 @@ func (m *module) expand(addr string, callers []*hclsyntax.Block, seen map[string
 		return []string{id}, nil
 	}
 	expr := hclsyntax.Expression(each.Expr)
-	if name, ok := kindLocals[id]; ok {
+	if e, ok := expansions[id]; ok {
 		seen[id] = true
-		if expr = m.locals[name]; expr == nil {
-			return nil, xerrors.Wrapf(errShape, "locals の %s がありません", name)
+		if err := m.check(b, e.pins); err != nil {
+			return nil, err
+		}
+		if expr = m.locals[e.kinds]; expr == nil {
+			return nil, xerrors.Wrapf(errShape, "locals の %s がありません", e.kinds)
 		}
 	}
 	keys, err := m.keys(expr, 0)
@@ -465,24 +530,55 @@ func (m *module) expand(addr string, callers []*hclsyntax.Block, seen map[string
 }
 
 // gated は、count を持つ resource id を、callers のどれかが置くかを返します。
-func gated(id string, callers []*hclsyntax.Block) (bool, error) {
-	input, ok := gates[id]
+func (m *module) gated(id string, b *hclsyntax.Block, callers []*hclsyntax.Block) (bool, error) {
+	g, ok := gates[id]
 	if !ok {
 		return false, xerrors.Wrap(errShape, "count を持つ送り手が gates にありません")
 	}
+	if err := m.check(b, g.pins); err != nil {
+		return false, err
+	}
 	placed := false
 	for _, c := range callers {
-		v, err := literal(c, input)
+		v, err := literal(c, g.input)
 		if err != nil {
 			return false, err
 		}
 		if v != "true" && v != "false" {
-			return false, xerrors.Wrapf(errShape, "%s が bool ではありません", input)
+			return false, xerrors.Wrapf(errShape, "%s が bool ではありません", g.input)
 		}
 		placed = placed || v == "true"
 	}
 
 	return placed, nil
+}
+
+// check は、resource b の式が pins のとおりかを確かめます。
+func (m *module) check(b *hclsyntax.Block, pins []pin) error {
+	for _, p := range pins {
+		var expr hclsyntax.Expression
+		if name, ok := strings.CutPrefix(p.where, "local."); ok {
+			expr = m.locals[name]
+		} else {
+			from, name := b, p.where
+			if arg, ok := strings.CutPrefix(p.where, "arg."); ok {
+				from, name = m.call, arg
+			}
+			if from != nil && from.Body.Attributes[name] != nil {
+				expr = from.Body.Attributes[name].Expr
+			}
+		}
+		if expr == nil {
+			return xerrors.Wrapf(errShape, "%s がありません", p.where)
+		}
+		rng := expr.Range()
+		got := strings.Join(strings.Fields(string(rng.SliceBytes(m.srcs[rng.Filename]))), " ")
+		if got != p.text {
+			return xerrors.Wrapf(errShape, "%s の式が、数え方の前提と違います（前提 %q、実際 %q）", p.where, p.text, got)
+		}
+	}
+
+	return nil
 }
 
 // keys は、for_each の式の key を返します。object のリテラルと、同じ module の locals か resource への参照だけを読みます。
