@@ -338,3 +338,34 @@ func (f *failAfter) Write(p []byte) (int, error) {
 
 	return len(p), nil
 }
+
+func Test_terminal_confirmAccount(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		input string
+		want  error
+	}{
+		"一致すれば nil":                    {" " + sbAccount + " ", nil},
+		"違う ID なら errAccountMismatch":  {ec2Member, errAccountMismatch},
+		"末尾の4桁だけなら errAccountMismatch": {"1111", errAccountMismatch},
+		"空なら errAccountMismatch":       {"", errAccountMismatch},
+	} {
+		t.Run(name+"、打ち込みを出さない", func(t *testing.T) {
+			t.Parallel()
+
+			term, out := tty("")
+			term.hidden = hiddenLines(tc.input)
+			require.ErrorIs(t, term.confirmAccount(sbAccount), tc.want)
+			assert.NotContains(t, out.String(), sbAccount)
+		})
+	}
+
+	t.Run("端末でなければ errNotTerminal", func(t *testing.T) {
+		t.Parallel()
+
+		term := newTerminal(strings.NewReader(""), &bytes.Buffer{}, false)
+		term.hidden = hiddenLines(sbAccount)
+		require.ErrorIs(t, term.confirmAccount(sbAccount), errNotTerminal)
+	})
+}

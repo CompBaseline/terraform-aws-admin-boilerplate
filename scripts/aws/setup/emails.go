@@ -73,14 +73,20 @@ func readEmails(c *client, project string) (map[string]string, bool, error) {
 	return emails, true, nil
 }
 
-// writeEmails は、parameter を emails の JSON で置き、読み直して一致を確かめる。
-func writeEmails(c *client, project string, emails map[string]string) error {
+// writeEmails は、parameter を emails の JSON で置き、読み直して一致を確かめる。overwrite が false なら、既に在る parameter を
+// 書き換えずに失敗する。
+func writeEmails(c *client, project string, emails map[string]string, overwrite bool) error {
 	value, err := json.Marshal(emails)
 	if err != nil {
 		return err
 	}
 
-	if err := c.write("ssm", "put-parameter", "--name", emailsParameter(project), "--type", "String", "--overwrite", "--value", string(value)); err != nil {
+	args := []string{"ssm", "put-parameter", "--name", emailsParameter(project), "--type", "String"}
+	if overwrite {
+		args = append(args, "--overwrite")
+	}
+
+	if err := c.write(append(args, "--value", string(value))...); err != nil {
 		return err
 	}
 
@@ -124,25 +130,38 @@ func checkEmailUse(project string, emails map[string]string, accounts []orgAccou
 
 // putMemberEmails は、3.8 手順3 の手順の実行。env の一覧を対応表から取り、メールを端末から受けて parameter を置く。
 // 在るアカウントのメールとは、大文字小文字まで一致させる（Terraform の email は文字列で比べ、違えば作り直しになる）。
+// 組織がまだ無ければ（bootstrap の段4 より前）、アカウントとの照合を省き、parameter が無いときだけ新しく置く。
 func putMemberEmails(o options, c *client, t *terminal, org organization) error {
 	current, found, err := readEmails(c, o.project)
 	if err != nil && !xerrors.Is(err, errParameterUnreadable) {
 		return err
 	}
 
-	if xerrors.Is(err, errParameterUnreadable) {
+	unreadable := xerrors.Is(err, errParameterUnreadable)
+
+	accounts, hasOrg, err := listAccountsBeforeOrg(c)
+	if err != nil {
+		return err
+	}
+
+	if unreadable && !hasOrg {
+		return xerrors.Wrap(errPrecondition, emailsParameter(o.project)+" が在りますが、値を読めません。組織がまだ無い間は上書きしません")
+	}
+
+	if unreadable {
 		fmt.Fprintln(t.out, "⚠️ 今の parameter の値を読めないので、すべての env を入れ直します")
 
 		current = nil
 	}
 
-	accounts, err := listAccounts(c)
-	if err != nil {
+	if err := t.requireTTY(); err != nil {
 		return err
 	}
 
-	if err := t.requireTTY(); err != nil {
-		return err
+	if !hasOrg {
+		if err := confirmBeforeOrg(c, t); err != nil {
+			return err
+		}
 	}
 
 	desired := map[string]string{}
@@ -188,19 +207,37 @@ func putMemberEmails(o options, c *client, t *terminal, org organization) error 
 		return nil
 	}
 
+	if found && !hasOrg {
+		return xerrors.Wrap(errPrecondition, emailsParameter(o.project)+" が入力と違う値で既に在ります。組織がまだ無い間は上書きしません")
+	}
+
 	printEmailDiff(t.out, emailsParameter(o.project), current, desired)
 
 	if err := t.confirm(o.project); err != nil {
 		return err
 	}
 
-	if err := writeEmails(c, o.project, desired); err != nil {
+	if err := writeEmails(c, o.project, desired, hasOrg); err != nil {
 		return err
 	}
 
 	fmt.Fprintf(t.out, "✅ %s を置き、読み直して一致を確かめました\n", emailsParameter(o.project))
 
 	return nil
+}
+
+// noOrgEmailNote は、組織がまだ無いときに照合できないこと。
+const noOrgEmailNote = "組織がまだ無いので、在るアカウントのメールとは照らしていません。管理アカウントのメールと重ならないことは、人が確かめてください"
+
+func confirmBeforeOrg(c *client, t *terminal) error {
+	account, err := callerAccount(c)
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintln(t.out, "⚠️ "+noOrgEmailNote)
+
+	return t.confirmAccount(account)
 }
 
 func printEmailDiff(w io.Writer, name string, current, desired map[string]string) {
@@ -252,9 +289,13 @@ func checkMemberEmails(o options, c *client, w io.Writer, org organization) erro
 		return r.result()
 	}
 
-	accounts, err := listAccounts(c)
+	accounts, hasOrg, err := listAccountsBeforeOrg(c)
 	if err != nil {
 		return err
+	}
+
+	if !hasOrg {
+		fmt.Fprintln(w, "⚠️ "+noOrgEmailNote)
 	}
 
 	want := envs(org.members)
@@ -383,7 +424,7 @@ func updateMemberEmail(o options, c *client, t *terminal, org organization) erro
 		}
 	}
 
-	if err := writeEmails(c, o.project, desired); err != nil {
+	if err := writeEmails(c, o.project, desired, true); err != nil {
 		return err
 	}
 

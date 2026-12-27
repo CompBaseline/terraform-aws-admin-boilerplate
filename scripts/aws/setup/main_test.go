@@ -100,6 +100,7 @@ func Test_entries(t *testing.T) {
 	}
 
 	runHidden := map[string]func() ([]byte, error){
+		"bootstrap-state-bucket":            hiddenLines(sbAccount),
 		"account-baseline-security-contact": contactHidden(contactValues()...),
 	}
 
@@ -160,6 +161,7 @@ func assertEntryWrites(t *testing.T) {
 		"break-glass-check":                          nil,
 		"break-glass-usage-check":                    nil,
 		"bootstrap-contacts":                         {"account put-contact-information", "account put-alternate-contact"},
+		"bootstrap-state-bucket":                     {"s3api create-bucket", "s3api put-public-access-block", "s3api put-bucket-versioning"},
 		"bootstrap-anomaly-tag":                      {"ce tag-resource"},
 		"bootstrap-env-secrets":                      {"gh secret set"},
 		"member-env-secrets":                         {"gh secret set"},
@@ -410,6 +412,9 @@ func entryRuns() map[string]entryRun {
 			return usageWorld(t, daysAgo(1), daysAgo(1), daysAgo(1))
 		}, "", "iam get-role --role-name tabp-break-glass"},
 		"bootstrap-contacts": {nil, contactsWorld, contactInput + alternateInput + "tabp\n", putContact},
+		"bootstrap-state-bucket": {nil, func(t *testing.T) *fakeAWS {
+			return stateBucketWorld(t, sbAbsent)
+		}, "tabp\n", sbCreate},
 		"bootstrap-anomaly-tag": {nil, func(t *testing.T) *fakeAWS {
 			return anomalyWorld(t, map[string]bool{monitorARN: true})
 		}, "tabp\n", tagResource(subARN)},

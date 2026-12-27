@@ -183,7 +183,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 #### 2-5. メンバーアカウントのメールを置く
 
-段4 の apply は、メンバーアカウント（security・log-archive・dev・stg・prd）も作る。`env/admin/identity` が立ち上げの中のメンバーアカウントの module を呼んでいる間（[メンバーアカウントの立ち上げ 手順書](member-bootstrap.md)）は、新しいアカウントの段2-4 を行えない。その provider がまだ無いアカウントの ID を読むためである（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定8）。`make setup-bootstrap-check-account` の最後の確認の行（`段2-4 の前提 …`）が、木がその間でないことを確かめる。段2 の plan はそのメールを管理アカウントの parameter から読むので、parameter が無いと落ちる。[organization-baseline 手順書](organization-baseline.md#38-create-member-accounts) の手順1-3 を行う。
+段4 の apply は、メンバーアカウント（security・log-archive・dev・stg・prd）も作る。`env/admin/identity` が立ち上げの中のメンバーアカウントの module を呼んでいる間（[メンバーアカウントの立ち上げ 手順書](member-bootstrap.md)）は、新しいアカウントの段2-4 を行えない。その provider がまだ無いアカウントの ID を読むためである（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定8）。`make setup-bootstrap-check-account` の最後の確認の行（`段2-4 の前提 …`）が、木がその間でないことを確かめる。段2 の plan はそのメールを管理アカウントの parameter から読むので、parameter が無いと落ちる。[organization-baseline 手順書](organization-baseline.md#38-create-member-accounts) の手順1-3 を、`PROFILE=tabp-bootstrap` で行う。組織はまだ無いので、コマンドは同じ節がこの場合について書くとおりに動く。
 
 ### 段1. state Bucket を作る
 
@@ -206,15 +206,10 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 2. Bucket を作り、Public Access Block と版管理を設定する
 
    ```bash
-   aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \
-     --bucket-namespace account-regional \
-     --create-bucket-configuration "LocationConstraint=${REGION}" \
-     --object-ownership BucketOwnerEnforced
-   aws s3api put-public-access-block --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT_ID" \
-     --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-   aws s3api put-bucket-versioning --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT_ID" \
-     --versioning-configuration Status=Enabled
+   make setup-bootstrap-state-bucket
    ```
+
+   書き込むものを示してから、12桁のアカウント ID（表示しない）と project の名前の入力を受ける。途中で止まったら、もう一度実行する。今の状態を読み、足りないものだけを書く。その名前の Bucket がほかの形で在れば、書かずに止まる
 
 3. 確かめる
 
@@ -605,7 +600,7 @@ IAM Identity Center を有効にした後（[organization-baseline.md](organizat
 
 ### 段1 で NG が出た
 
-- Public Access Block・所有権・版管理の NG: 段1 の手順2 の `put-public-access-block` と `put-bucket-versioning` をやり直す。すべて `ok` になるまで段2 へ進まない
+- Public Access Block・所有権・版管理の NG: `make setup-bootstrap-state-bucket` をもう一度実行する。書かずに止まれば、Bucket は段1 の形ではない。示された理由に従う。すべて `ok` になるまで段2 へ進まない
 - 暗号化の行（`AES256` と `SSE-C` の拒否）の NG: **段2 へ進まず、出力を Pull Request に記録して止まる**（[state-backend/ADR-0101](../../usecases/state-backend/docs/adr/0101-sse-kms-with-state-key.md) の見直し条件）
 - 名前や namespace の誤り: 空のうちに `aws s3api delete-bucket --bucket "$BUCKET"` で消し、段1 をやり直す
 

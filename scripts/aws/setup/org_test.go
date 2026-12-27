@@ -338,3 +338,100 @@ func Test_requireManagementAccount(t *testing.T) {
 		require.ErrorIs(t, err, errAWSFailed)
 	})
 }
+
+// noOrg は、組織に入っていないアカウントの、operation の失敗。
+func noOrg(t *testing.T, operation string) awsResult {
+	t.Helper()
+
+	return fail(t, "An error occurred (AWSOrganizationsNotInUseException) when calling the "+operation+" operation: Your account is not a member of an organization.")
+}
+
+func Test_listAccountsBeforeOrg(t *testing.T) {
+	t.Parallel()
+
+	t.Run("組織が在ればアカウントと true", func(t *testing.T) {
+		t.Parallel()
+
+		got, hasOrg, err := listAccountsBeforeOrg(testClient(newFakeAWS(t, map[string]awsResult{"organizations list-accounts": ok(accountsJSON)})))
+		require.NoError(t, err)
+		assert.True(t, hasOrg)
+		assert.Len(t, got, 2)
+	})
+
+	t.Run("組織が無ければ false", func(t *testing.T) {
+		t.Parallel()
+
+		got, hasOrg, err := listAccountsBeforeOrg(testClient(newFakeAWS(t, map[string]awsResult{"organizations list-accounts": noOrg(t, "ListAccounts")})))
+		require.NoError(t, err)
+		assert.False(t, hasOrg)
+		assert.Empty(t, got)
+	})
+
+	for name, stderr := range map[string]string{
+		"権限の不足":         "An error occurred (AccessDeniedException) when calling the ListAccounts operation",
+		"ほかの操作の同じ code": "An error occurred (AWSOrganizationsNotInUseException) when calling the DescribeOrganization operation",
+		"code の無い通信の失敗": "Could not connect to the endpoint URL: AWSOrganizationsNotInUseException",
+	} {
+		t.Run(name+"は、組織が無いと読まずに errAWSFailed", func(t *testing.T) {
+			t.Parallel()
+
+			_, hasOrg, err := listAccountsBeforeOrg(testClient(newFakeAWS(t, map[string]awsResult{"organizations list-accounts": fail(t, stderr)})))
+			require.ErrorIs(t, err, errAWSFailed)
+			assert.False(t, hasOrg)
+		})
+	}
+}
+
+func Test_requireManagementOrBootstrapUser(t *testing.T) {
+	t.Parallel()
+
+	world := func(t *testing.T, caller string, org awsResult) *client {
+		t.Helper()
+
+		return testClient(newFakeAWS(t, map[string]awsResult{"sts get-caller-identity": ok(caller), describeOrg: org}))
+	}
+
+	t.Run("組織が在れば、管理アカウントであることを求める", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+		require.NoError(t, requireManagementOrBootstrapUser(testClient(newFakeAWS(t, managementWorld(sbAccount, sbAccount))), "p", &out))
+		assert.Contains(t, out.String(), "組織の管理アカウント")
+		require.ErrorIs(t, requireManagementOrBootstrapUser(testClient(newFakeAWS(t, managementWorld(ec2Member, sbAccount))), "p", &out), errPrecondition)
+	})
+
+	t.Run("組織が無ければ、IAM user であることを求める", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+		require.NoError(t, requireManagementOrBootstrapUser(world(t, callerUser, noOrg(t, "DescribeOrganization")), "p", &out))
+		assert.Contains(t, out.String(), "IAM user bootstrap-temp")
+		require.ErrorIs(t, requireManagementOrBootstrapUser(world(t, `{"Account":"`+sbAccount+`","Arn":"arn:aws:iam::`+sbAccount+`:root"}`, noOrg(t, "DescribeOrganization")), "p", &out), errPrecondition)
+	})
+
+	t.Run("組織を権限の不足で読めなければ、IAM user でも errAWSFailed", func(t *testing.T) {
+		t.Parallel()
+
+		err := requireManagementOrBootstrapUser(world(t, callerUser, fail(t, "An error occurred (AccessDeniedException) when calling the DescribeOrganization operation")), "p", &bytes.Buffer{})
+		require.ErrorIs(t, err, errAWSFailed)
+	})
+}
+
+func Test_callerAccount(t *testing.T) {
+	t.Parallel()
+
+	t.Run("資格情報のアカウントの ID を返す", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := callerAccount(testClient(newFakeAWS(t, map[string]awsResult{"sts get-caller-identity": ok(callerUser)})))
+		require.NoError(t, err)
+		assert.Equal(t, sbAccount, got)
+	})
+
+	t.Run("12桁でなければ errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := callerAccount(testClient(newFakeAWS(t, map[string]awsResult{"sts get-caller-identity": ok(`{"Account":"1"}`)})))
+		require.ErrorIs(t, err, errAWSResponse)
+	})
+}

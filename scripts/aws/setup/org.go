@@ -44,6 +44,52 @@ func listAccounts(c *client) ([]orgAccount, error) {
 	return resp.Accounts, nil
 }
 
+// noOrgCode は、資格情報のアカウントがどの組織にも入っていないことを表す error code。
+const noOrgCode = "AWSOrganizationsNotInUseException"
+
+// isNoOrg は、err が operation の noOrgCode の失敗か。
+func isNoOrg(err error, operation string) bool {
+	return xerrors.Is(err, errAWSFailed) && errorCode(err.Error(), operation) == noOrgCode
+}
+
+// listAccountsBeforeOrg は listAccounts と同じだが、組織がまだ無ければ false を返す（bootstrap の段4 より前）。
+func listAccountsBeforeOrg(c *client) ([]orgAccount, bool, error) {
+	accounts, err := listAccounts(c)
+	if isNoOrg(err, "ListAccounts") {
+		return nil, false, nil
+	}
+
+	return accounts, err == nil, err
+}
+
+// requireManagementOrBootstrapUser は requireManagementAccount と同じだが、組織がまだ無ければ、代わりに
+// requireBootstrapUser を求める。
+func requireManagementOrBootstrapUser(c *client, profile string, w io.Writer) error {
+	err := requireManagementAccount(c, profile, w)
+	if isNoOrg(err, "DescribeOrganization") {
+		return requireBootstrapUser(c, profile, w)
+	}
+
+	return err
+}
+
+// callerAccount は、資格情報のアカウントの ID。
+func callerAccount(c *client) (string, error) {
+	var caller struct {
+		Account string `json:"Account"`
+	}
+
+	if err := c.read(&caller, "sts", "get-caller-identity"); err != nil {
+		return "", err
+	}
+
+	if !accountID.MatchString(caller.Account) {
+		return "", xerrors.Wrap(errAWSResponse, "資格情報のアカウント ID を読めません")
+	}
+
+	return caller.Account, nil
+}
+
 // validAccounts は、ID・名前・State の欠けたアカウントを読めない応答として扱う。
 func validAccounts(accounts []orgAccount) error {
 	for _, a := range accounts {
