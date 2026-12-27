@@ -310,6 +310,28 @@ func Test_run(t *testing.T) {
 			})
 		}
 
+		// 部分の paths は、判定では base の paths との和に広げる。照らすのは広げる前の、merge の結果の木の宣言。
+		for name, c := range map[string]struct{ head, want string }{
+			"木に無い": {removedGoHead[checksdecl.File], "go → next: 宣言に無い"},
+			"部分の paths を狭めた": {`{"checks": [{"name": "always", "workflow": "always.yaml", "paths": [], "scope": "change", "required": true},
+				{"name": "next", "workflow": "next.yaml", "paths": [], "scope": "tree", "required": true, "parts": [{"name": "go", "paths": ["x.txt"]}, {"name": "rest", "paths": []}]}]}`, "go → next: paths に"},
+		} {
+			t.Run("poll は引き継ぐ検査が"+name+"まま検査を外せば、問い合わせずに errHandover で名指す", func(t *testing.T) {
+				t.Parallel()
+				base := strings.Replace(removableDecl, `"removable": "使わない"`, `"removable": "使わない", "successor": "next"`, 1)
+				list, n := listSeq(t, runsQuery{}, runs())
+				api, created := fakeAPI(list)
+				var out bytes.Buffer
+				err := runWith(prArgs("poll"), repoOf(base, map[string]string{checksdecl.File: c.head}).reader(), prEnv(t, "head"), &out, api, newFakeClock().clock())
+				require.ErrorIs(t, err, errHandover)
+				require.ErrorContains(t, err, c.want)
+				assert.Equal(t, 0, *n)
+				assert.Empty(t, *created)
+				assert.Contains(t, out.String(), "検査 go を外します（base の宣言の理由: 使わない）")
+				assert.Contains(t, out.String(), c.want)
+			})
+		}
+
 		t.Run("changes は Pull Request の木の分岐の宣言の JSON が壊れていれば ErrDeclaration を返し、出力を作らない", func(t *testing.T) {
 			t.Parallel()
 			head := maps.Clone(newDeployHead)

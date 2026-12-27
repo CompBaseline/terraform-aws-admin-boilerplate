@@ -75,9 +75,10 @@ only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../s
   must run, and a check that either counts toward pass/fail is counted. Changing one line of the declaration does not let a Pull Request skip its own check
 - **Removing a check needs a mark that is already in base.** A check present in base and absent from the merge result fails the gate unless the base declaration has
   `removable` (the reason it may be removed) for that check. With the mark, the gate does not wait for the check and names it in a warning. To remove a check
-  without the mark, first land a Pull Request that adds `removable`
+  without the mark, first land a Pull Request that adds `removable`. When another check takes over the inspection, name it in `successor`; the gate then
+  also fails when the named check is absent from the merge result or runs under narrower conditions
 - **Reverting the gate to a version that does not know `removable` takes two Pull Requests.** The gate runs the code of the merge result and reads base's `checks.json`, and it rejects unknown
-  keys, so a single revert fails while base still has the key. First land a Pull Request that removes every `removable`, then revert the rest
+  keys, so a single revert fails while base still has the key. First land a Pull Request that removes every `removable`, then revert the rest. The same holds for `successor`
 - **The gate decides the checks that must run once and queries their runs.** Job `ci-gate` (`make ci-gate-poll`) decides, once at start, the checks that must run with the same
   rules as `make ci-changes`, and then every 20 seconds queries the `pull_request` workflow runs for the Pull Request's head SHA. It judges by the conclusion
   of the newest run (its latest attempt) per workflow file. It reads no commit statuses or check runs. The job's `permissions` are only `actions: read`, `contents: read`,
