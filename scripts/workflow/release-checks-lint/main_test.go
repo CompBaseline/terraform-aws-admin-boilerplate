@@ -86,12 +86,12 @@ func Test_run(t *testing.T) {
 		{"対象の usecase を呼ぶ env の root が無い", map[string]string{
 			"env/dev/identity/main.tf": "module \"s\" {\n  source = \"../../../usecases/dns-zone\"\n}\n",
 		}, "対象の usecase state-backend を module の source に名指す env の root がありません"},
-		{"線の検証の検査が宣言のどちらにも無い", map[string]string{".github/settings/checks.json": `{"checks": [
+		{"木だけで決まる必須の検査が宣言のどちらにも無い", map[string]string{".github/settings/checks.json": `{"checks": [
 	{"name": "terraform-gates", "workflow": "terraform-gates.yaml", "paths": [], "scope": "tree", "required": true},
 	{"name": "go-lint", "workflow": "go-lint.yaml", "paths": [], "scope": "tree", "required": true},
 	{"name": "md-lint", "workflow": "md-lint.yaml", "paths": [], "scope": "tree", "required": true}
-]}`}, "検査 md-lint（線の検証が走らせる検査）が common_checks にも other_checks にもありません"},
-		{"宣言の検査が線の検証の検査でない（plan・required でない・change）", map[string]string{".github/settings/release-checks.json": `{
+]}`}, "検査 md-lint（木だけで決まる必須の検査）が common_checks にも other_checks にもありません"},
+		{"宣言の検査が木だけで決まる必須の検査でない（plan・required でない・change）", map[string]string{".github/settings/release-checks.json": `{
 	"common_checks": ["terraform-gates", "terraform-plan-dev", "sonarcloud"],
 	"other_checks": {"go-lint": "運用機構の Go", "commitlint": "変更の検査"},
 	"common_packages": ["plan.input"],
@@ -114,7 +114,7 @@ func Test_run(t *testing.T) {
 		})
 	}
 
-	t.Run("宣言の required でない検査と change の検査も、線の検証の検査でないと落とす", func(t *testing.T) {
+	t.Run("宣言の required でない検査と change の検査も、木だけで決まる必須の検査でないと落とす", func(t *testing.T) {
 		t.Parallel()
 		var out bytes.Buffer
 		err := run(nil, &out, tree(t, map[string]string{".github/settings/release-checks.json": `{
@@ -154,9 +154,9 @@ func Test_run(t *testing.T) {
 			"usecase state-backend のディレクトリ usecases/state-backend がありません"},
 		{"共通の package が Policy の木に無い", map[string]string{"conftest/plan/input.rego": ""}, "package plan.input が conftest/plan の規則を持つ package にありません"},
 		{"usecase の package が Policy の木に無い", map[string]string{"conftest/plan/state_backend.rego": ""}, "package plan.state_backend が conftest/plan の規則を持つ package にありません"},
-		{"線の検証が走らせる検査が1つも無い", map[string]string{".github/settings/checks.json": `{"checks": [
+		{"木だけで決まる必須の検査が1つも無い", map[string]string{".github/settings/checks.json": `{"checks": [
 	{"name": "commitlint", "workflow": "commitlint.yaml", "paths": [], "scope": "change", "required": true}
-]}`}, "検査 terraform-gates は .github/settings/checks.json の、線の検証が走らせる検査"},
+]}`}, "検査 terraform-gates は .github/settings/checks.json の、木だけで決まる必須の検査"},
 	}
 	for _, c := range missing {
 		t.Run(c.name+"なら違反を出して落ちる", func(t *testing.T) {
@@ -297,20 +297,20 @@ func Test_checkChecks(t *testing.T) {
 		return d
 	}
 
-	t.Run("線の検証の検査がちょうど宣言にあれば違反を返さない", func(t *testing.T) {
+	t.Run("木だけで決まる必須の検査がちょうど宣言にあれば違反を返さない", func(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, checkChecks(decl(t), parse(t, checksJSON)))
 	})
 
-	t.Run("振られていない検査と、線の検証の検査でない宣言をそれぞれ返す", func(t *testing.T) {
+	t.Run("振られていない検査と、木だけで決まる必須の検査でない宣言をそれぞれ返す", func(t *testing.T) {
 		t.Parallel()
 		got := messages(checkChecks(decl(t), parse(t, `{"checks": [
 	{"name": "terraform-gates", "workflow": "terraform-gates.yaml", "paths": [], "scope": "tree", "required": true},
 	{"name": "md-lint", "workflow": "md-lint.yaml", "paths": [], "scope": "tree", "required": true}
 ]}`)))
 		assert.ElementsMatch(t, []string{
-			"検査 md-lint（線の検証が走らせる検査）が common_checks にも other_checks にもありません",
-			"検査 go-lint は .github/settings/checks.json の、線の検証が走らせる検査（scope が tree で required、plan_env を持たない）にありません",
+			"検査 md-lint（木だけで決まる必須の検査）が common_checks にも other_checks にもありません",
+			"検査 go-lint は .github/settings/checks.json の、木だけで決まる必須の検査（scope が tree で required、plan_env を持たない）にありません",
 		}, got)
 	})
 }

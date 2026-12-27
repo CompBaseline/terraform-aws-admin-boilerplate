@@ -508,7 +508,7 @@ func pollOwn(ctx context.Context, api runsAPI, own ownPull, c clock, exps []expe
 	return rows, own.unchanged(s, counted)
 }
 
-// runLinePoll は、line-poll のサブコマンドの判定を行う。線への push でだけ、push した commit（--decl-rev）の木の検査の、
+// runLinePoll は、line-poll のサブコマンドの判定を行う。線への push でだけ、push した commit（--decl-rev）の宣言で線の検証が待つ検査（[checksdecl.Decl.LineCheckDecls]）の、
 // その線への push の run を問い合わせて判定する。
 func runLinePoll(o options, d checksdecl.Decl, b branchdecl.Branches, api runsAPI, getenv func(string) string, c clock, out io.Writer) error {
 	if o.event != "push" {
@@ -524,7 +524,7 @@ func runLinePoll(o options, d checksdecl.Decl, b branchdecl.Branches, api runsAP
 	if err != nil {
 		return err
 	}
-	tree := checksdecl.Decl{Checks: d.TreeCheckDecls()}
+	tree := checksdecl.Decl{Checks: d.LineCheckDecls()}
 	rows, verdict := pollRuns(ctx, api.list, c, expectations(tree, tree.Names()), runsQuery{headSHA: o.declRev, event: "push", branch: branch}, window{since: created.Add(-staleMargin), start: o.start, deadline: deadline}, out)
 	addFailedJobs(ctx, api.jobs, rows, out)
 	return report(o.summary, "line-gate", rows, verdict, out)

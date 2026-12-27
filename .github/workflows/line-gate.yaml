@@ -1,7 +1,8 @@
-name: Line Verify
+name: Line Gate
 
-# 線へ入った commit について、その push で起動した required の木の検査（plan を除く）の run を待つ。まとめて起動する検査は、
-# まとめる workflow の run で判定する（ADR-0603 決定37・38）。昇格は、その commit の line-gate を待つ。
+# 線へ入った commit について、その push で起動した required の木の検査の run を待つ（ADR-0603 決定37・38）。plan は待たない。
+# 昇格は、その commit の line-gate を待つ。
+# 取り除いた後の木の検査も待たない。昇格の前に removal-gate.yaml を手で起動して走らせる。 # remover:line
 
 on:
   push:
@@ -15,7 +16,7 @@ permissions:
 # 同じ線へ後の push が来たら、前の run を取り消す。取り消された commit は line-gate の成功を持たないので
 # デプロイブランチへ入らない（ADR-0603 決定37）。昇格する commit は line-gate の成功の後に固定する（docs/setup/release.md）。
 concurrency:
-  group: line-verify-${{ github.ref }}
+  group: line-gate-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

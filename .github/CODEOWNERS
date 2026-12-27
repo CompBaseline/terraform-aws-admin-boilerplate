@@ -62,7 +62,7 @@ scripts/lib/checksdecl/               @Tomy-ch
 scripts/release/ci-gate/                      @Tomy-ch
 .github/workflows/ci-gate.yaml        @Tomy-ch
 .github/workflows/plan-gate.yaml      @Tomy-ch
-.github/workflows/line-verify.yaml    @Tomy-ch
+.github/workflows/line-gate.yaml      @Tomy-ch
 .github/workflows/deploy-gate.yaml    @Tomy-ch
 .github/workflows/deploy-gate-admin.yaml @Tomy-ch
 .github/workflows/deploy-gate-security.yaml @Tomy-ch

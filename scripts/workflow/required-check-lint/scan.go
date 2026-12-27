@@ -56,7 +56,7 @@ type uploadSite struct {
 // たびに更新されることを検査します。actions は composite action の定義（[readUploadActions]）。
 //
 // 送る workflow は、自身の push が線を path で絞らずに含み（[pushCoversLines]）、送る step が送信の失敗を隠してはならない
-// （[hidesUploadFailure]）。ほかの workflow から呼ばれて線で走ることは数えない。線の検証が結果を受け取る検査（[treeChecks]）
+// （[hidesUploadFailure]）。ほかの workflow から呼ばれて線で走ることは数えない。木だけで決まる必須の検査（[treeChecks]）
 // では、さらに送信へ至る step と job の if: の形（[uploadIfAllowed]）と、job の実効の送信の権限を求める —— どちらかを欠くと、
 // 線への push の run は送らないまま成功する。送る step をリポジトリの中の reusable workflow へ移すことも拒む。呼ばれる側には、
 // この追加の規則が当たらない。

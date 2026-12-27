@@ -198,7 +198,7 @@ func Test_run(t *testing.T) {
 			require.ErrorIs(t, err, errLeftover)
 		})
 
-		t.Run("check は取り除いた後の木の線の検証の検査の paths が導いたものと違えば落とす", func(t *testing.T) {
+		t.Run("check は取り除いた後の木の検査の paths が導いたものと違えば落とす", func(t *testing.T) {
 			t.Parallel()
 			root, list, p := fixturePlan(t)
 			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, without("README.md")))
@@ -914,8 +914,8 @@ func Test_dropChecks(t *testing.T) {
 			assert.Empty(t, p.droppedChecks)
 		})
 
-		// required-check-lint と ci-gate line は、線の検証の検査が無い宣言を ErrNoChecks で落とす。
-		t.Run("外すと線の検証が走らせる検査が0件になるなら誤りにする", func(t *testing.T) {
+		// required-check-lint と ci-gate line は、木だけで決まる必須の検査が無い宣言を ErrNoChecks で落とす。
+		t.Run("外すと木だけで決まる必須の検査が0件になるなら誤りにする", func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			writeTree(t, root, map[string]string{checksdecl.File: `{"checks": [

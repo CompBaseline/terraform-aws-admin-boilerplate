@@ -227,12 +227,12 @@ func Test_checkSteps_job(t *testing.T) {
 
 		for name, src := range map[string]string{
 			"required の検査の reusable workflow を呼ぶ job": "on: workflow_call\njobs:\n  a:\n    uses: ./.github/workflows/b.yaml\n",
-			"if: の無い本体":                    stepsSrc(stepsBody),
-			"!cancelled() の本体":             stepsSrc("      - run: make scan\n        if: " + harden.Guard + " && !cancelled()\n"),
-			"部分の本体":                        stepsSrc("      - run: make scan\n        if: ${{ !cancelled() && " + checksdecl.PartSelection("a", "p") + " }}\n"),
-			"前の step の成功を求める step":         stepsSrc(stepsBody + "      - run: make x\n        if: steps.scan.outcome == 'success'\n"),
-			"前の step の出力で落とすだけの step":      stepsSrc(stepsBody + "      - run: exit 1\n        if: always() && steps.scan.outputs.status != 'success'\n"),
-			"線の検証の検査の SARIF を送る step は見ない": stepsSrc(stepsBody + "      - if: hashFiles('a') != ''\n        continue-on-error: true\n" + stepsSarif),
+			"if: の無い本体":               stepsSrc(stepsBody),
+			"!cancelled() の本体":        stepsSrc("      - run: make scan\n        if: " + harden.Guard + " && !cancelled()\n"),
+			"部分の本体":                   stepsSrc("      - run: make scan\n        if: ${{ !cancelled() && " + checksdecl.PartSelection("a", "p") + " }}\n"),
+			"前の step の成功を求める step":    stepsSrc(stepsBody + "      - run: make x\n        if: steps.scan.outcome == 'success'\n"),
+			"前の step の出力で落とすだけの step": stepsSrc(stepsBody + "      - run: exit 1\n        if: always() && steps.scan.outputs.status != 'success'\n"),
+			"木だけで決まる必須の検査の SARIF を送る step は見ない": stepsSrc(stepsBody + "      - if: hashFiles('a') != ''\n        continue-on-error: true\n" + stepsSarif),
 			// remover:begin
 			"inputs.remove_samples で差分を当てる": stepsSrc("      - if: inputs.remove_samples\n        uses: ./.github/actions/apply-sample-removal\n" + stepsBody),
 			// remover:end

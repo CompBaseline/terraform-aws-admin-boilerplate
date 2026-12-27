@@ -38,7 +38,7 @@ func TestChecks(t *testing.T) {
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("線の検証の検査から除外を引いたものを、宣言の順に返す", func(t *testing.T) {
+		t.Run("木だけで決まる必須の検査から除外を引いたものを、宣言の順に返す", func(t *testing.T) {
 			t.Parallel()
 			b := checksdecl.Check{Name: "b", Workflow: "b.yaml", Scope: checksdecl.ScopeTree, Required: &yes}
 			a := checksdecl.Check{Name: "a", Workflow: "a.yaml", Scope: checksdecl.ScopeTree, Required: &yes}
@@ -49,7 +49,7 @@ func TestChecks(t *testing.T) {
 			assert.Equal(t, []string{"go-lint", "go-test", "b", "a"}, names(got))
 		})
 
-		t.Run("除外と組のほかに線の検証の検査が無ければ、組の検査だけを返す", func(t *testing.T) {
+		t.Run("除外と組のほかに木だけで決まる必須の検査が無ければ、組の検査だけを返す", func(t *testing.T) {
 			t.Parallel()
 			got, err := Checks(withAllExcluded())
 			require.NoError(t, err)
@@ -60,7 +60,7 @@ func TestChecks(t *testing.T) {
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("除外の名前が線の検証の検査に無ければ落とす", func(t *testing.T) {
+		t.Run("除外の名前が木だけで決まる必須の検査に無ければ落とす", func(t *testing.T) {
 			t.Parallel()
 			d := withAllExcluded()
 			d.Checks = slices.DeleteFunc(d.Checks, func(c checksdecl.Check) bool { return c.Name == "kics" })
@@ -70,7 +70,7 @@ func TestChecks(t *testing.T) {
 			assert.Contains(t, err.Error(), "kics")
 		})
 
-		t.Run("組が名指す検査が線の検証の検査に無ければ落とす", func(t *testing.T) {
+		t.Run("組が名指す検査が木だけで決まる必須の検査に無ければ落とす", func(t *testing.T) {
 			t.Parallel()
 			d := withAllExcluded()
 			d.Checks = slices.DeleteFunc(d.Checks, func(c checksdecl.Check) bool { return c.Name == "go-test" })

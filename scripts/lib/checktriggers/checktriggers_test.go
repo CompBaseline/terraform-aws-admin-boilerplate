@@ -36,7 +36,7 @@ const prHead = "  pull_request:\n    types: [opened, synchronize, reopened]\n"
 
 func TestEvents(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []Event{PullRequest, Push}, Events())
+	assert.Equal(t, []Event{PullRequest, Push, Manual}, Events())
 }
 
 func TestRender(t *testing.T) {
@@ -91,16 +91,37 @@ func TestRender(t *testing.T) {
 		assert.Equal(t, "concurrency:\n  group: always-${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.ref || github.run_id }}\n  cancel-in-progress: true\n", got["always.yaml"].Concurrency)
 	})
 
-	t.Run("push は木の検査だけを、bases でも path でも絞らずに、どの線でも起動する", func(t *testing.T) {
+	t.Run("push は線の検証が待つ検査だけを、bases でも path でも絞らずに、どの線でも起動する", func(t *testing.T) {
 		t.Parallel()
 		got, err := Render(all, branches(), []Event{Push})
 		require.NoError(t, err)
 		assert.Equal(t, map[string]string{
-			"always.yaml":   "  push:\n" + bothLines,
-			"paths.yaml":    "  push:\n" + bothLines,
-			"deploy.yaml":   "  push:\n" + bothLines,
-			RemovalWorkflow: "  push:\n" + bothLines,
+			"always.yaml": "  push:\n" + bothLines,
+			"paths.yaml":  "  push:\n" + bothLines,
+			"deploy.yaml": "  push:\n" + bothLines,
 		}, on(got))
+	})
+
+	t.Run("手動の起動は、取り除きの検証の workflow だけに、入力なしで置く", func(t *testing.T) {
+		t.Parallel()
+		got, err := Render(all, branches(), []Event{Manual})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{RemovalWorkflow: "  workflow_dispatch:\n"}, on(got))
+	})
+
+	t.Run("取り除きの検証の workflow は、Pull Request と手動だけで起動し、手動の run を取り消さない", func(t *testing.T) {
+		t.Parallel()
+		got, err := Render(all, branches(), Events())
+		require.NoError(t, err)
+		assert.Equal(t, prHead+bothLines+"  workflow_dispatch:\n", got[RemovalWorkflow].On)
+		assert.Contains(t, got[RemovalWorkflow].Concurrency, "|| github.run_id }}")
+	})
+
+	t.Run("取り除きで選ぶ検査が無ければ、手動の起動を置かずに成功する", func(t *testing.T) {
+		t.Parallel()
+		got, err := Render(decl(check("a", nil)), branches(), Events())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"a.yaml": prHead + bothLines + "  push:\n" + bothLines}, on(got))
 	})
 
 	t.Run("2つのイベントは、渡した順に同じ区間へ並ぶ", func(t *testing.T) {

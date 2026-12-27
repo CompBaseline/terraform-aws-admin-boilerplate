@@ -26,7 +26,7 @@ const (
 	uploadArtifactAction = "actions/upload-artifact"
 )
 
-// removedFindings は、取り除いた後の木で線の検証の検査を走らせる workflow が、組（[removedtree.Groups]）ごとに、その検査を
+// removedFindings は、取り除いた後の木で検査を走らせる workflow が、組（[removedtree.Groups]）ごとに、その検査を
 // ちょうど call-<name> で呼び、取り除きの差分を組の artifact に上げ、呼ばれる workflow がそれを当てた木で検査することを
 // 確かめます。宣言に組の検査が無ければその組は見ない —— 検査が宣言から消えたことは、manifest に名を持つ sample-remove の
 // check が落とす。

@@ -25,7 +25,7 @@ import (
 // gate・線の検証・手動の検証の workflow の形（ADR-0603 決定17・19・37・38）。
 const (
 	ciGateFile          = "ci-gate.yaml"
-	lineVerifyFile      = "line-verify.yaml"
+	lineVerifyFile      = "line-gate.yaml"
 	scheduledVerifyFile = "scheduled-verify.yaml"
 	gateJob             = "ci-gate"
 	lineGateJob         = "line-gate"
@@ -343,7 +343,7 @@ func (d wfDoc) event(name string) (wfEvent, bool) {
 
 func (j wfJob) get(key string) (*yaml.Node, *yaml.Node) { return lookup(j.node, key) }
 
-// treeChecks は、線への push で起動し、手動の検証が呼ぶ検査を宣言の順に返します。どれかは checksdecl の TreeChecks が決めます。
+// treeChecks は、手動の検証が呼ぶ検査を宣言の順に返します。どれかは checksdecl の TreeChecks が決めます。
 func treeChecks(d checksdecl.Decl) []checksdecl.Check {
 	names := map[string]bool{}
 	for _, n := range d.TreeChecks() {

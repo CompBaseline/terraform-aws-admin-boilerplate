@@ -8,7 +8,7 @@
 // 理由を付けた対象外）にちょうど1回ずつ振っていることを確かめます。
 //
 //   - `usecases/` の下のディレクトリ
-//   - `checks.json` の、線の検証が走らせる検査（scope が tree で required、plan_env を持たない。checksdecl.TreeChecks）
+//   - `checks.json` の、木だけで決まる必須の検査（scope が tree で required、plan_env を持たない。checksdecl.TreeChecks）
 //   - `conftest/plan` の、規則（行頭の `deny contains`）を持つ package
 //
 // あわせて、対象の usecase がそれぞれ env の root から呼ばれていることを確かめます。
@@ -194,13 +194,13 @@ func checkChecks(d releasecheckdecl.Decl, checks checksdecl.Decl) []lintreport.F
 	for _, c := range tree {
 		_, other := d.OtherChecks[c]
 		if !slices.Contains(d.CommonChecks, c) && !other {
-			out = append(out, finding("検査 %s（線の検証が走らせる検査）が common_checks にも other_checks にもありません", c))
+			out = append(out, finding("検査 %s（木だけで決まる必須の検査）が common_checks にも other_checks にもありません", c))
 		}
 	}
 
 	for _, c := range slices.Concat(d.CommonChecks, slices.Sorted(maps.Keys(d.OtherChecks))) {
 		if !slices.Contains(tree, c) {
-			out = append(out, finding("検査 %s は %s の、線の検証が走らせる検査（scope が tree で required、plan_env を持たない）にありません", c, checksdecl.File))
+			out = append(out, finding("検査 %s は %s の、木だけで決まる必須の検査（scope が tree で required、plan_env を持たない）にありません", c, checksdecl.File))
 		}
 	}
 

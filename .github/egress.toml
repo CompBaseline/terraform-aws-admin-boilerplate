@@ -599,6 +599,10 @@ classes = ["trivy", "docker-hub"]
 # 宣言と差分を git から読み、取り除きに関わるかで選ぶ検査を呼ぶかを決める。scripts/release/ci-gate は setup-go の Go で建てる。
 [job."removal-gate.yaml:select"]
 classes = ["mise"]
+
+# 呼んだ検査の結果だけを読んで判定する。scripts/release/ci-gate は setup-go の Go で建てる。
+[job."removal-gate.yaml:removed-tree-gate"]
+classes = ["mise"]
 # remover:end
 
 # terraform 本体は releases.hashicorp.com から入る（aqua registry の hashicorp/terraform）。ruleset は GitHub Release から取る。層の検査は lock した AWS Provider の schema を取る（provider の取得）。
@@ -639,7 +643,7 @@ classes = ["mise"]
 [job."repo-lint.yaml:comment"]
 classes = []
 
-[job."line-verify.yaml:line-gate"]
+[job."line-gate.yaml:line-gate"]
 classes = ["mise"]
 
 [job."deploy-gate-admin.yaml:deploy-source-check-admin"]
