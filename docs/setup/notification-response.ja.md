@@ -58,7 +58,7 @@
 
 ## 3. 通知ごとにすること
 
-手順がほかを名指さない限り、「送り元」のアカウントの `read_only` の profile で読む。alarm が鳴っているために確認の入口が `❌` で終わるのは、確認の失敗ではない。ほかの行を読んで先へ進む。
+手順がほかを名指さない限り、「送り元」のアカウントの `read_only` の profile で読む。確認の入口は、鳴っている alarm の行を `❌` にし、0 でない終了コードで終わる。ここでは想定どおりなので、ほかの行を読んで先へ進む。
 
 ### 3.1 root・break-glass・`sts:AssumeRoot` が使われた
 
@@ -92,7 +92,7 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 この4つは、EventBridge から Topic までの経路が壊れたことを言う。finding が何だったかは言わない。Topic より後の、Chatbot と Slack での失敗は見ない。
 
-1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の、その期間の finding を読み、Slack に届いたものと ID で照らす。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
+1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の finding を読み、Slack に届いたものと ID で照らす。EventBridge は最大24時間再試行するので、finding は alarm より古いことがある。最初の alarm の24時間前から読み、dead-letter queue の事象の時刻がそれより早ければ、そこから読む。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
 2. [`security-tooling.md`](security-tooling.md) の 3.1 を行い、経路のどこが壊れたかを見つける。`ALARM` の alarm の行は `❌` になる
 3. dead-letter queue に message が在ると出たら、[`security-tooling.md`](security-tooling.md) の 3.3 で、補助の証拠として読む。一時の `terraform_plan` の profile が要る。1回に読むのは最大10件で、消さないので、同じ message がまた出ることがある。読んだものを全部だと思わない
 4. 原因が宣言に在れば、Pull Request で直す。誰かが経路を手で変えていたら、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
@@ -118,10 +118,10 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 - `-failed`: [`audit-evidence.md`](audit-evidence.md) の 4 を行う。原因を直すことから始まる
 - `-delayed`: 複製が1時間を超えて遅れている
-  1. 同じルールの `-failed` が、いま `ALARM` か、その期間に `ALARM` だったかを見る。そうなら、[`audit-evidence.md`](audit-evidence.md) の 4 を行う
-  2. そうでなければ、ルールの prefix の下で、その期間の版の複製の状態を、現行も非現行も読む
+  1. 同じルールの `-failed` の alarm の履歴か metric で、その期間に失敗が在ったかを見る。在れば、[`audit-evidence.md`](audit-evidence.md) の 4 を行う。欠測の間、alarm は最後の状態のままなので、いまの状態だけでは分からない
+  2. その期間に失敗が無ければ、ルールの prefix の下で、その期間の版の複製の状態を、現行も非現行も読む
   3. `PENDING` なら、待って読み直す。翌日も `PENDING` なら、AWS Support に問い合わせるかを管理基盤の所有者が決める
-  4. `-failed` の alarm が無いのに `FAILED` を見つけたら、job を作らない。管理基盤の所有者へ知らせる。alarm が失敗を見ておらず、job の入口も `FAILED` の版が在るかを確かめないからである
+  4. 履歴にも metric にも失敗が無いのに `FAILED` を見つけたら、job を作らない。管理基盤の所有者へ知らせる。alarm が失敗を見ておらず、job の入口も `FAILED` の版が在るかを確かめないからである
 
 ### 3.6 予算を超えた
 
@@ -158,25 +158,26 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 1. **証拠を残す。** 通知の時刻と名前を控える。資源を消さず、止めず、記録を消さない
 2. **管理基盤の所有者へすぐ知らせる。** 答えが無ければ、組織が決めた相手へ知らせる
-3. **読み取りだけで対象を特定する。** アカウント、主体、資格情報の種類、最初に使われてからの操作を読む。組織の trail は、security のアカウントの `read_only` の profile で、Log Group `<project>-security-sec-cloudtrail-logs` を読む。保管庫の本文が要るときだけ、security のアカウントの `audit_reader` の profile から `<project>-security-sec-audit-reader` を引き受ける（[security-tooling/ADR-0501](../../usecases/security-tooling/docs/adr/0501-audit-evidence-reader-role.md)）。どちらも、それぞれの env の root が宣言した日数だけ記録を持つ。保管庫により古い記録が在るとは限らない
+3. **読み取りだけで対象を特定する。** アカウント、主体、資格情報の種類、最初に使われてからの操作を読む。組織の trail は、security のアカウントの `read_only` の profile で、Log Group `<project>-security-sec-cloudtrail-logs` を読む。保管庫の本文が要るときだけ、security のアカウントの `audit_reader` の profile から `<project>-security-sec-audit-reader` を引き受ける（[security-tooling/ADR-0501](../../usecases/security-tooling/docs/adr/0501-audit-evidence-reader-role.md)）。どちらも、それぞれの env の root が宣言した日数だけ記録を持つ。保管庫により古い記録が在るとは限らず、在るのは配信されたものだけである。人が保管庫の本文を読めることは、実環境で確かめていない
 4. **封じ込めは管理基盤の所有者が決め、その権限を持つ人が行う。** 下の表を使う。複数の人か job が共有する role を止める前に、ほかに誰がセッションを持ち、何が一緒に止まるかを読む
 5. **範囲を読み続ける。** その主体が、ほかの資格情報・role・信頼の policy を作ったか変えたかを読む。していれば、それぞれについて 3 へ戻る
 6. **恒久の直しは Git を通す。** 宣言した資源への手での変更は drift として出る。Pull Request で宣言するか、戻す（[ADR-0601](../adr/0601-change-delivery-path.md) 決定13）
 
 | 資格情報 | 止め方 | 行う人 | 残るもの |
 | --- | --- | --- | --- |
-| メンバーアカウントの IAM role（下の行のものを除く） | IAM のコンソールで、その role の "Revoke active sessions" | そのアカウントの break-glass の role | その時刻より前に出したセッションを、正当なものも含めてすべて拒む。新しいセッションは止まらないので、それを得ている元も止める |
+| メンバーアカウントの IAM role のうち、SCP が守らないもの | IAM のコンソールで、その role の "Revoke active sessions" | そのアカウントの break-glass の role | その時刻より前に出したセッションを、正当なものも含めてすべて拒む。新しいセッションは止まらないので、それを得ている元も止める |
 | 管理アカウントの CI の role | 同じ | 管理アカウントの break-glass の role。`organization_admin` は拒まれる | 同じ。管理アカウントの CI が止まる |
-| メンバーアカウントの break-glass の role | 引き受けた break-glass の user を止める（下の行） | その行のとおり | SCP `protect-governance-roles` が、アカウントの中からのセッションの取り消しを拒む。セッションは最長1時間である |
-| break-glass の IAM user | 管理アカウントで、その user のコンソールのパスワードと MFA の装置を外す | `organization_admin` か、もう1つの break-glass の user | その user が既に持つセッション。終わらせ方は確かめていない |
-| IAM Identity Center の user | 管理アカウントで、その user の割当と group を外し、有効なセッションを消し、user を無効にする | `organization_admin` か break-glass | 発行済みの permission set の role のセッションは、期限まで動き続ける。メンバーアカウントでは、IAM Identity Center User Guide（"Revoke user access"）が、user を名指す SCP の Deny で止める。これは Git を通す変更である。SCP は管理アカウントに効かず、そこでのセッションの止め方は確かめていない |
+| メンバーアカウントの break-glass の role | 引き受けた break-glass の user を止める（break-glass の IAM user の行） | その行のとおり | SCP `protect-governance-roles` が、アカウントの中からのセッションの取り消しを拒む。セッションは最長1時間である |
+| メンバーアカウントの bootstrap の読み取りの role と StackSets の実行の role | ここに手順は無い。管理基盤の所有者が決める | - | 同じ SCP が、アカウントの中からの変更を拒む |
+| break-glass の IAM user | 管理アカウントで、その user のコンソールのパスワードと MFA の装置を外す | `organization_admin` か、もう1つの break-glass の user が引き受けた、管理アカウントの break-glass の role | その user が既に持つセッション。終わらせ方は確かめていない |
+| IAM Identity Center の user | 管理アカウントで、その user の割当と group を外し、有効なセッションを消し、user を無効にする | `organization_admin` か、管理アカウントの break-glass の role | 発行済みの permission set の role のセッションは、期限まで動き続ける。どれが残るかを管理基盤の所有者へ知らせ、期限まで何をするかを読み続ける。IAM Identity Center User Guide（"Revoke user access"）は、user を名指す SCP の Deny で止める。ここの SCP にその文は無いので、Git を通す新しい変更になる。条件と効き目は確かめておらず、管理アカウントには効かない |
 | 管理アカウントの root | パスワードを変え、MFA の装置とメールを確かめる | root の所有者 | サインインできなければ AWS Support に連絡する |
 | サービスの資源（instance の role、アプリケーションの鍵） | サービス側が決める | サービス側。管理基盤の側が先に止めるかは、管理基盤の所有者が決める | サービス側へすぐ知らせる |
 
 - 疑わしい資格情報を作業に使わない。それが `organization_admin` なら break-glass を使う
 - メンバーアカウントでは、Identity Center は書き込みの権限を与えない。break-glass の role を使うが、アカウントの安全側の設定、証跡の保管庫、break-glass の role と Identity Center の role を変えることは、SCP が拒み続ける（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定5）
 - root と `sts:AssumeRoot` は最後の手段である（[ADR-0301](../adr/0301-least-privilege-policy.md) 決定19）
-- break-glass を使うたびに、時刻・対象のアカウント・目的を記録する。使えば 3.1 の alarm が鳴り、それを閉じるのはこの記録である
+- break-glass を使うたびに、user、対象のアカウントと role、時刻、操作、結果、目的を記録する。使えば 3.1 の alarm が鳴り、3.1 の手順 4 がこれらを事象と照らす。毎月の試験とほかの確かめでも、同じ項目をその記録に足す。alarm の試験では、alarm の名前と、状態を変えた時刻を記録する
 - 表の手順は、このリポジトリのアカウントで試していない
 
 ## 5. 記録

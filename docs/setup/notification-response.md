@@ -56,7 +56,7 @@ Each account delivers platform notifications to a Slack channel ([`usecases/ops-
 
 ## 3. What to do per notification
 
-Read with the `read_only` profile of the account in "Sent from", unless the step names another one. A confirmation entry point that ends with `❌` because the alarm is firing has not failed. Read its other lines and go on.
+Read with the `read_only` profile of the account in "Sent from", unless the step names another one. A confirmation entry point prints `❌` for an alarm that is firing and exits with a non-zero code. That is expected here, so read its other lines and go on.
 
 ### 3.1 Root, break-glass or `sts:AssumeRoot` was used
 
@@ -90,7 +90,7 @@ The rule does not filter by severity. A finding that a suppression rule archives
 
 These four say that the path from EventBridge to the Topic is broken, not what the finding was. They do not see a failure after the Topic, in Chatbot or Slack.
 
-1. Do not wait for the fix. In the GuardDuty console of the security account, provider region, read the findings of the period and compare their IDs with the ones that reached Slack. Handle each one that did not arrive with 3.2. This works whichever of the four fired
+1. Do not wait for the fix. In the GuardDuty console of the security account, provider region, read the findings and compare their IDs with the ones that reached Slack. EventBridge retries for up to 24 hours, so a finding can be older than the alarm. Start from 24 hours before the first alarm, or from the event time in the dead-letter queue if that is earlier. Handle each one that did not arrive with 3.2. This works whichever of the four fired
 2. Run 3.1 of [`security-tooling.md`](security-tooling.md) to find where the path is broken. It is `❌` for an alarm that is in `ALARM`
 3. If it reports messages in the dead-letter queue, read them with 3.3 of [`security-tooling.md`](security-tooling.md) as additional evidence. This needs the temporary `terraform_plan` profile. One run reads at most 10 messages and does not delete them, so the same message can appear again. Do not take what you read as all of them
 4. If the cause is in the declaration, fix it in a Pull Request. If someone changed the path by hand, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
@@ -116,10 +116,10 @@ Each replication rule has its own pair of alarms. The GuardDuty landing Bucket h
 
 - `-failed`: do section 4 of [`audit-evidence.md`](audit-evidence.md). It starts from fixing the cause
 - `-delayed`: replication is more than one hour behind
-  1. Read whether `-failed` of the same rule is in `ALARM` or was in that period. If it was, do section 4 of [`audit-evidence.md`](audit-evidence.md)
-  2. If it was not, read the replication status of the versions of that period under the rule's prefix, current and noncurrent
+  1. In the alarm history or the metric of `-failed` of the same rule, read whether a failure happened in that period. If it did, do section 4 of [`audit-evidence.md`](audit-evidence.md). The present state alone does not tell, because the alarm keeps its last state while data is missing
+  2. If there is no failure in that period, read the replication status of the versions of that period under the rule's prefix, current and noncurrent
   3. If they are `PENDING`, wait and read again. If they are still `PENDING` the next day, the platform owner decides whether to contact AWS Support
-  4. If you find `FAILED` with no `-failed` alarm, do not create the job. Tell the platform owner, because the alarm did not see the failure, and the job's entry point does not check for `FAILED` versions
+  4. If you find `FAILED` with no failure in the history or the metric, do not create the job. Tell the platform owner, because the alarm did not see the failure, and the job's entry point does not check for `FAILED` versions
 
 ### 3.6 The budget was exceeded
 
@@ -156,25 +156,26 @@ Do these in order.
 
 1. **Keep the evidence.** Note the time and the name of the notification. Do not delete or stop resources, and do not delete records
 2. **Tell the platform owner at once.** If they do not answer, tell the person your organization decided
-3. **Identify the target by reading only.** Read the account, the principal, the kind of credential and the operations since it was first used. Read the organization trail with the `read_only` profile of the security account, in the Log Group `<project>-security-sec-cloudtrail-logs`. Only when you need the body of the vault, use the `audit_reader` profile of the security account to assume `<project>-security-sec-audit-reader` ([security-tooling/ADR-0501](../../usecases/security-tooling/docs/adr/0501-audit-evidence-reader-role.md)). Both keep records for the number of days their env root declares, so the vault does not necessarily hold older ones
+3. **Identify the target by reading only.** Read the account, the principal, the kind of credential and the operations since it was first used. Read the organization trail with the `read_only` profile of the security account, in the Log Group `<project>-security-sec-cloudtrail-logs`. Only when you need the body of the vault, use the `audit_reader` profile of the security account to assume `<project>-security-sec-audit-reader` ([security-tooling/ADR-0501](../../usecases/security-tooling/docs/adr/0501-audit-evidence-reader-role.md)). Both keep records for the number of days their env root declares, so the vault does not necessarily hold older ones, and it holds only what was delivered. That a person can read a body there has not been confirmed in the real environment
 4. **The platform owner decides the containment, and a person who holds the permission carries it out.** Use the table below. Before stopping a role that several people or jobs share, read who else has a session and what stops with it
 5. **Keep reading the scope.** Read whether the principal created or changed other credentials, roles or trust policies. If it did, return to 3 for each of them
 6. **Make the lasting fix through Git.** A change made by hand to a declared resource appears as drift. Declare it or return it in a Pull Request ([ADR-0601](../adr/0601-change-delivery-path.md) decision 13)
 
 | Credential | How to stop it | Who | What remains |
 | --- | --- | --- | --- |
-| IAM role in a member account, except the rows below | "Revoke active sessions" of the role in the IAM console | That account's break-glass role | It denies every session issued before that time, including legitimate ones. New sessions are not stopped, so also stop whatever obtains them |
+| IAM role in a member account that no SCP protects | "Revoke active sessions" of the role in the IAM console | That account's break-glass role | It denies every session issued before that time, including legitimate ones. New sessions are not stopped, so also stop whatever obtains them |
 | CI role of the management account | The same | Break-glass role of the management account. `organization_admin` is denied | The same. CI of the management account stops |
-| Break-glass role of a member account | Stop the break-glass user that assumed it (the row below) | As in that row | The SCP `protect-governance-roles` denies revoking its sessions from inside the account. A session lasts at most one hour |
-| Break-glass IAM user | Remove the user's console password and MFA devices in the management account | `organization_admin`, or the other break-glass user | The sessions it already has. How to end them is not confirmed |
-| IAM Identity Center user | In the management account, remove the user's assignments and groups, delete the active sessions, and disable the user | `organization_admin`, or break-glass | Sessions of permission set roles that were already issued keep working until they expire. In a member account, the IAM Identity Center User Guide ("Revoke user access") stops them with a Deny in an SCP that names the user, which is a change through Git. An SCP does not affect the management account, and how to stop a session there is not confirmed |
+| Break-glass role of a member account | Stop the break-glass user that assumed it (the break-glass IAM user row) | As in that row | The SCP `protect-governance-roles` denies revoking its sessions from inside the account. A session lasts at most one hour |
+| Bootstrap read role and StackSets execution role of a member account | No step here. The platform owner decides | - | The same SCP denies changing them from inside the account |
+| Break-glass IAM user | Remove the user's console password and MFA devices in the management account | `organization_admin`, or the management account's break-glass role assumed by the other break-glass user | The sessions it already has. How to end them is not confirmed |
+| IAM Identity Center user | In the management account, remove the user's assignments and groups, delete the active sessions, and disable the user | `organization_admin`, or the management account's break-glass role | Sessions of permission set roles that were already issued keep working until they expire. Tell the platform owner which ones remain, and keep reading what they do until then. The IAM Identity Center User Guide ("Revoke user access") stops them with a Deny in an SCP that names the user. No SCP here has that statement, so it is a new change through Git whose condition and effect are not confirmed, and it does not affect the management account |
 | Root of the management account | Change the password, and check the MFA devices and the email | The root owner | Contact AWS Support if you cannot sign in |
 | Service resource (instance role, application key) | The service side decides how | The service side. The platform owner decides whether the platform side stops it first | Tell the service side at once |
 
 - Do not use the credential in question for the work. If it is `organization_admin`, use break-glass
 - In a member account, Identity Center gives no write permission. The break-glass role is used, and the SCPs still deny it changing the account's safe-side settings, the evidence vault, and the break-glass and Identity Center roles ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decision 5)
 - Root and `sts:AssumeRoot` are the last resort ([ADR-0301](../adr/0301-least-privilege-policy.md) decision 19)
-- Record each use of break-glass with its time, target account and purpose. It fires the alarms of 3.1, and the record is what closes them
+- Record each use of break-glass with the user, the target account and role, the time, the operation, the result and the purpose. It fires the alarms of 3.1, and step 4 of 3.1 compares these with the event. For the monthly test and the other confirmations, add the same items to their records. For the alarm test, record the name of the alarm and the time of the change
 - The steps in the table have not been tried in this repository's accounts
 
 ## 5. Record
