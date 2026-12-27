@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 Place the ops-migrate record Bucket and key ([`usecases/ops-ledger/README.md`](../../usecases/ops-ledger/README.md)) in the log-archive account, and bring each env's ops-migrate roles to a state where they can read and write records ([ADR-0606](../adr/0606-out-of-band-aws-operations.md) decisions 12 and 16). The log-archive workload root (`env/log-archive`) creates the record Bucket. Each env's identity root (deployment-identity) creates that env's ops-migrate roles ([deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) decision 24).
 
 The key's Key Policy names the ops-migrate roles, and the IAM policies of the roles in the envs other than log-archive name the key's full ARN. The apply is therefore split into the following order.

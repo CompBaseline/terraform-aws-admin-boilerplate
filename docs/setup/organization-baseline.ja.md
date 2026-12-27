@@ -4,6 +4,8 @@
 
 ## 1. 設定の概要
 
+手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
+
 管理アカウントに AWS Organizations の組織と OU、SCP・RCP・declarative policy、root の資格情報の中央管理、break-glass、IAM Identity Center の permission set と割当を置く（[`usecases/organization-baseline/README.md`](../../usecases/organization-baseline/README.md)）。resource は bootstrap の段4 が管理アカウントの identity root の apply で作り（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定1）、以後の変更は CI の apply-identity の role が apply する。人が行うのは、Terraform が持たない有効化と資格情報の設定、apply の後の確認である。
 
 | 実施者 | 担当 |

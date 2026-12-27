@@ -4,6 +4,8 @@
 
 ## 1. 設定の概要
 
+手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
+
 dev・stg・prd の workload root が `image-registry` を呼び、CI の apply が repository と push の role を作る（[`usecases/image-registry/README.md`](../../usecases/image-registry/README.md)）。push の role の信頼条件は、発火側のリポジトリ（`Tomy-ch/go-boilerplate`）の environment `<env>-publish` の名前までしか見ない。そのため、environment の保護は発火側のリポジトリで人が置く（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定19）。
 
 | 実施者 | 担当 |

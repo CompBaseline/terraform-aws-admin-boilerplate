@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 Place the values that the dev, stg and prd identity roots provisioned as secrets in the protected environments of the service platform repository (repository-wide/ADR-0605 decision 7). The entry point reads the values from that env's provisioning contract parameter (`/<project>/deployment-identity/service-contract`; decision 8 of the same). A human does not copy the values.
 
 | Performed by | Responsibility |

@@ -95,6 +95,10 @@ differences between execution environments are expressed only by the launch pref
 make setup-repo    # タグ・ブランチ・ラベル・ルールセット・environment・Private Vulnerability Reporting を初期化する
 ```
 
+**A new AWS organization cannot be brought up today by following the runbooks.** [`docs/setup/admin.md`](docs/setup/admin.md)
+lists where the work stops. The list comes from reading the code and the declarations, and has not been tried in a real
+organization.
+
 **It includes irreversible operations** (bulk tag deletion, moving the default branch). Before running it, read what
 [`scripts/repo/repo-setup/`](scripts/repo/repo-setup/) does.
 
