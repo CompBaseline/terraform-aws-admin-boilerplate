@@ -9,6 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"scripts/lib/checksdecl"
 	"scripts/lib/harden"
 	"scripts/lib/lintreport"
 	"scripts/lib/removedtree" // remover:line
@@ -180,12 +181,26 @@ func (s checkSteps) commentConditions(d wfDoc, j wfJob) []lintreport.Finding {
 		}
 		ref := bodyRef(st)
 		for _, t := range terms {
-			if t != harden.Guard && t != alwaysTerm && !s.parts[t] && (ref == "" || t != ref+" != ''") {
+			if t != harden.Guard && t != alwaysTerm && !s.commentPart(d, t) && (ref == "" || t != ref+" != ''") {
 				add(k.Line, "の step の if: に、項 `%s` を置けません。書くはずの結果が黙って落ちます", t)
 			}
 		}
 	}
 	return findings
+}
+
+// commentPart は、commentJob の step の if: の項 t が、選びの step の出力を渡す job（[passesSelection]）の出力 run で読んだ、
+// 検査の部分の選びの式かを返します。
+func (s checkSteps) commentPart(d wfDoc, t string) bool {
+	for _, j := range d.jobs {
+		if !passesSelection(j) {
+			continue
+		}
+		if from := "needs." + j.id + ".outputs.run"; strings.Contains(t, from) && s.parts[strings.ReplaceAll(t, from, checksdecl.PartsRun)] {
+			return true
+		}
+	}
+	return false
 }
 
 // comments は、検査の workflow d の commentJob の形と、ほかの job が書き込みの権限（[writeGrantFindings]）も
