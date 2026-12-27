@@ -47,7 +47,6 @@ func listAccounts(c *client) ([]orgAccount, error) {
 // noOrgCode は、資格情報のアカウントがどの組織にも入っていないことを表す error code。
 const noOrgCode = "AWSOrganizationsNotInUseException"
 
-// isNoOrg は、err が operation の noOrgCode の失敗か。
 func isNoOrg(err error, operation string) bool {
 	return xerrors.Is(err, errAWSFailed) && errorCode(err.Error(), operation) == noOrgCode
 }
@@ -67,13 +66,29 @@ func listAccountsBeforeOrg(c *client) ([]orgAccount, bool, error) {
 func requireManagementOrBootstrapUser(c *client, profile string, w io.Writer) error {
 	err := requireManagementAccount(c, profile, w)
 	if isNoOrg(err, "DescribeOrganization") {
+		c.beforeOrg = true
+
 		return requireBootstrapUser(c, profile, w)
 	}
 
 	return err
 }
 
-// callerAccount は、資格情報のアカウントの ID。
+// requireNoOrg は、組織が既に在れば errPrecondition。組織を持つアカウントは bootstrap の対象の外（organization-baseline の
+// README.md の Unsupported）。
+func requireNoOrg(c *client) error {
+	err := c.read(&struct{}{}, "organizations", "describe-organization")
+	if isNoOrg(err, "DescribeOrganization") {
+		return nil
+	}
+
+	if err != nil {
+		return quietAWS("organizations describe-organization", err)
+	}
+
+	return xerrors.Wrap(errPrecondition, "アカウントが既に組織に入っています。bootstrap は、組織の無いアカウントから始めます")
+}
+
 func callerAccount(c *client) (string, error) {
 	var caller struct {
 		Account string `json:"Account"`

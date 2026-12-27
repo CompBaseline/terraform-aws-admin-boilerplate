@@ -844,12 +844,11 @@ func Test_changePrimaryEmail(t *testing.T) {
 	})
 }
 
-// createParam は、上書きを求めない put-parameter。
 func createParam(value string) string {
 	return strings.Replace(putParam(value), " --overwrite", "", 1)
 }
 
-// noOrgWorld は、組織がまだ無く、parameter が current（空なら無い）である状態。
+// current が空なら、parameter は存在しない。
 func noOrgWorld(t *testing.T, current string) *fakeAWS {
 	t.Helper()
 
@@ -865,16 +864,68 @@ func noOrgWorld(t *testing.T, current string) *fakeAWS {
 func Test_putMemberEmails_beforeOrg(t *testing.T) {
 	t.Parallel()
 
-	const input = "la@x.y\nsec@x.y\ntabp\n"
+	const emails = "la@x.y\nsec@x.y\n"
 
-	put := func(t *testing.T, f *fakeAWS, account string) (string, error) {
+	putInput := func(t *testing.T, f *fakeAWS, account, input string) (string, error) {
 		t.Helper()
 
 		term, out := tty(input)
 		term.hidden = hiddenLines(account)
-		err := putMemberEmails(testOptions(), testClient(f, "ssm put-parameter"), term, testOrg(t))
+		c := testClient(f, "ssm put-parameter")
+		c.beforeOrg = true
+		err := putMemberEmails(testOptions(), c, term, testOrg(t))
 
 		return out.String(), err
+	}
+
+	put := func(t *testing.T, f *fakeAWS, account string) (string, error) {
+		t.Helper()
+
+		return putInput(t, f, account, emails+"tabp\n")
+	}
+
+	for name, tc := range map[string]struct {
+		input string
+		want  error
+	}{
+		"project の名前が違えば errNotConfirmed":  {emails + "x\n", errNotConfirmed},
+		"project の名前の前で入力が尽きれば errNoInput": {emails, errNoInput},
+	} {
+		t.Run(name+"、書かない", func(t *testing.T) {
+			t.Parallel()
+
+			f := noOrgWorld(t, "")
+			_, err := putInput(t, f, sbAccount, tc.input)
+			require.ErrorIs(t, err, tc.want)
+			assert.Empty(t, f.writes())
+		})
+	}
+
+	t.Run("読めない値で在れば、アカウントの ID もメールも求めずに止まる", func(t *testing.T) {
+		t.Parallel()
+
+		out, err := putInput(t, noOrgWorld(t, "broken"), "", "")
+		require.ErrorIs(t, err, errPrecondition)
+		assert.Empty(t, out)
+	})
+
+	for name, tc := range map[string]struct {
+		reread awsResult
+		want   error
+	}{
+		"読み直した値が違えば errVerify":                 {paramResponse(`{"security":"sec@x.y"}`), errVerify},
+		"読み直して無ければ errVerify":                  {fail(t, notFound), errVerify},
+		"読み直した値が読めなければ errParameterUnreadable": {paramResponse("broken"), errParameterUnreadable},
+	} {
+		t.Run(name+"、済んだと出さない", func(t *testing.T) {
+			t.Parallel()
+
+			f := noOrgWorld(t, "")
+			f.onWrite(createParam(desiredValue), map[string]awsResult{"ssm get-parameter --name " + paramName: tc.reread})
+			out, err := put(t, f, sbAccount)
+			require.ErrorIs(t, err, tc.want)
+			assert.NotContains(t, out, "✅")
+		})
 	}
 
 	t.Run("parameter が無ければ、照合を省いたと出し、上書きを求めずに置く", func(t *testing.T) {
@@ -915,6 +966,16 @@ func Test_putMemberEmails_beforeOrg(t *testing.T) {
 		})
 	}
 
+	t.Run("前提の確認の後に組織が作られていれば、上書きの経路に入らず errPrecondition で書かない", func(t *testing.T) {
+		t.Parallel()
+
+		f := noOrgWorld(t, updatedValue)
+		f.responses["organizations list-accounts"] = ok(accountsJSON)
+		_, err := put(t, f, sbAccount)
+		require.ErrorIs(t, err, errPrecondition)
+		assert.Empty(t, f.writes())
+	})
+
 	t.Run("読んだ後に作られていれば、上書きせずに errAWSFailed", func(t *testing.T) {
 		t.Parallel()
 
@@ -923,6 +984,7 @@ func Test_putMemberEmails_beforeOrg(t *testing.T) {
 		out, err := put(t, f, sbAccount)
 		require.ErrorIs(t, err, errAWSFailed)
 		assert.NotContains(t, out, "✅")
+		assert.Equal(t, []string{createParam(desiredValue)}, f.writes())
 	})
 }
 
@@ -932,6 +994,8 @@ func Test_checkMemberEmails_beforeOrg(t *testing.T) {
 	var out bytes.Buffer
 	require.NoError(t, checkMemberEmails(testOptions(), testClient(noOrgWorld(t, desiredValue)), &out, testOrg(t)))
 	assert.Contains(t, out.String(), noOrgEmailNote)
+	assert.Contains(t, out.String(), "✅ メールが env の間で重ならない\n")
+	assert.NotContains(t, out.String(), "ほかのアカウントで使われていない")
 	assert.NotContains(t, out.String(), "❌")
 
 	out.Reset()

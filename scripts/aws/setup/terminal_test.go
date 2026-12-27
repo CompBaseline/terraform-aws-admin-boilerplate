@@ -358,6 +358,7 @@ func Test_terminal_confirmAccount(t *testing.T) {
 			term.hidden = hiddenLines(tc.input)
 			require.ErrorIs(t, term.confirmAccount(sbAccount), tc.want)
 			assert.NotContains(t, out.String(), sbAccount)
+			assert.NotContains(t, out.String(), ec2Member)
 		})
 	}
 

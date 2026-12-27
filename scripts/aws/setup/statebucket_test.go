@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,13 +20,24 @@ const (
 	sbName     = "tabp-admin-tfstate-" + sbAccount + "-" + testRegion + "-an"
 	sbTarget   = " --bucket " + sbName + " --expected-bucket-owner " + sbAccount
 	sbCreate   = "s3api create-bucket --bucket " + sbName + " --bucket-namespace account-regional --object-ownership BucketOwnerEnforced --create-bucket-configuration LocationConstraint=" + testRegion
-	sbBlock    = "s3api put-public-access-block" + sbTarget + " --public-access-block-configuration " + publicBlockArg
+	sbBlock    = "s3api put-public-access-block" + sbTarget + " --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
 	sbVersion  = "s3api put-bucket-versioning" + sbTarget + " --versioning-configuration Status=Enabled"
 	sbContents = "s3api list-object-versions" + sbTarget + " --max-keys 1 --no-paginate"
 	sbInput    = "tabp\n"
 )
 
-// sbState は、段1 のどこまで済んだか。
+// hookReader は、読まれる直前に hook を呼ぶ。人が入力している間の変化を表す。
+type hookReader struct {
+	hook func()
+	in   io.Reader
+}
+
+func (h hookReader) Read(p []byte) (int, error) {
+	h.hook()
+
+	return h.in.Read(p)
+}
+
 type sbState int
 
 const (
@@ -39,7 +53,6 @@ func s3Error(t *testing.T, code string) awsResult {
 	return fail(t, "An error occurred ("+code+") when calling the X operation: x")
 }
 
-// stateBucketReads は、state の段階の Bucket の、読み取りの応答。
 func stateBucketReads(t *testing.T, state sbState) map[string]awsResult {
 	t.Helper()
 
@@ -49,6 +62,7 @@ func stateBucketReads(t *testing.T, state sbState) map[string]awsResult {
 		"s3api get-bucket-policy" + sbTarget:                  s3Error(t, "NoSuchBucketPolicy"),
 		"s3api get-bucket-tagging" + sbTarget:                 s3Error(t, "NoSuchTagSet"),
 		"s3api get-bucket-lifecycle-configuration" + sbTarget: s3Error(t, "NoSuchLifecycleConfiguration"),
+		"s3api get-object-lock-configuration" + sbTarget:      s3Error(t, "ObjectLockConfigurationNotFoundError"),
 		"s3api get-bucket-ownership-controls" + sbTarget:      ok(`{"OwnershipControls":{"Rules":[{"ObjectOwnership":"BucketOwnerEnforced"}]}}`),
 		"s3api get-bucket-encryption" + sbTarget:              ok(`{"ServerSideEncryptionConfiguration":{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"},"BlockedEncryptionTypes":{"EncryptionType":["SSE-C"]}}]}}`),
 		sbContents:                                            ok(""),
@@ -69,12 +83,11 @@ func stateBucketReads(t *testing.T, state sbState) map[string]awsResult {
 	return m
 }
 
-// stateBucketWorld は、Bucket が state の段階に在り、書き込みごとに次の段階へ進む状態。
 func stateBucketWorld(t *testing.T, state sbState) *fakeAWS {
 	t.Helper()
 
 	m := stateBucketReads(t, state)
-	maps.Copy(m, map[string]awsResult{"sts get-caller-identity": ok(callerUser), sbCreate: ok(`{}`), sbBlock: ok(""), sbVersion: ok("")})
+	maps.Copy(m, map[string]awsResult{"sts get-caller-identity": ok(callerUser), describeOrg: noOrg(t, "DescribeOrganization"), sbCreate: ok(`{}`), sbBlock: ok(""), sbVersion: ok("")})
 
 	f := newFakeAWS(t, m)
 	f.onWrite(sbCreate, stateBucketReads(t, sbCreated))
@@ -113,8 +126,40 @@ func Test_createStateBucket(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, f.writes())
 			assert.Equal(t, tc.state != sbAbsent, strings.Contains(out, "自分の作りかけでなければ"))
+
+			plan, _, _ := strings.Cut(out, "✅")
+			assert.Contains(t, plan, sbName+"（region "+testRegion+"）")
+
+			for line, write := range map[string]string{"+ Bucket（": sbCreate, "+ Public Access Block": sbBlock, "+ 版管理を Enabled": sbVersion} {
+				assert.Equal(t, slices.Contains(tc.want, write), strings.Contains(plan, line), line)
+			}
 		})
 	}
+
+	const blockOn = `{"PublicAccessBlockConfiguration":{"BlockPublicAcls":true,"IgnorePublicAcls":true,"BlockPublicPolicy":true,"RestrictPublicBuckets":true}}`
+
+	for _, item := range []string{"BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets"} {
+		t.Run("版管理が済み、"+item+" だけが false なら、Public Access Block だけを書く", func(t *testing.T) {
+			t.Parallel()
+
+			f := stateBucketWorld(t, sbDone)
+			f.responses["s3api get-public-access-block"+sbTarget] = ok(strings.Replace(blockOn, `"`+item+`":true`, `"`+item+`":false`, 1))
+			f.onWrite(sbBlock, stateBucketReads(t, sbDone))
+			_, err := runStateBucket(t, f, sbAccount, sbInput)
+			require.NoError(t, err)
+			assert.Equal(t, []string{sbBlock}, f.writes())
+		})
+	}
+
+	t.Run("端末でなければ errNotTerminal で書かない", func(t *testing.T) {
+		t.Parallel()
+
+		f := stateBucketWorld(t, sbAbsent)
+		term := newTerminal(strings.NewReader(sbInput), &bytes.Buffer{}, false)
+		term.hidden = hiddenLines(sbAccount)
+		require.ErrorIs(t, createStateBucket(testOptionsUC(nil), testClient(f, stateBucketWrites...), term), errNotTerminal)
+		assert.Empty(t, f.writes())
+	})
 
 	t.Run("済んでいれば、入力を求めずに書かない", func(t *testing.T) {
 		t.Parallel()
@@ -151,8 +196,14 @@ func Test_createStateBucket(t *testing.T) {
 		"Bucket Policy が在れば": {"get-bucket-policy" + sbTarget, `{"Policy":"{}"}`, "Bucket Policy が在る"},
 		"tag が在れば":           {"get-bucket-tagging" + sbTarget, `{"TagSet":[]}`, "tag が在る"},
 		"lifecycle が在れば":     {"get-bucket-lifecycle-configuration" + sbTarget, `{"Rules":[]}`, "lifecycle が在る"},
+		"Object Lock が有効なら":  {"get-object-lock-configuration" + sbTarget, `{"ObjectLockConfiguration":{"ObjectLockEnabled":"Enabled"}}`, "Object Lock が有効である"},
+		"MFA Delete が有効なら":   {"get-bucket-versioning" + sbTarget, `{"Status":"Enabled","MFADelete":"Enabled"}`, "MFA Delete が有効である"},
 		"版管理が Suspended なら":  {"get-bucket-versioning" + sbTarget, `{"Status":"Suspended"}`, "版管理が Suspended"},
 		"所有権が違えば":            {"get-bucket-ownership-controls" + sbTarget, `{"OwnershipControls":{"Rules":[{"ObjectOwnership":"ObjectWriter"}]}}`, "所有権が"},
+		"所有権の設定が0件なら":        {"get-bucket-ownership-controls" + sbTarget, `{"OwnershipControls":{"Rules":[]}}`, "所有権が"},
+		"所有権の設定が2件なら":        {"get-bucket-ownership-controls" + sbTarget, `{"OwnershipControls":{"Rules":[{"ObjectOwnership":"BucketOwnerEnforced"},{"ObjectOwnership":"ObjectWriter"}]}}`, "所有権が"},
+		"暗号化の設定が0件なら":        {"get-bucket-encryption" + sbTarget, `{"ServerSideEncryptionConfiguration":{"Rules":[]}}`, "既定の暗号化が"},
+		"暗号化の設定が2件なら":        {"get-bucket-encryption" + sbTarget, `{"ServerSideEncryptionConfiguration":{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"},"BlockedEncryptionTypes":{"EncryptionType":["SSE-C"]}},{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"aws:kms"}}]}}`, "既定の暗号化が"},
 		"SSE-KMS なら":         {"get-bucket-encryption" + sbTarget, `{"ServerSideEncryptionConfiguration":{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"aws:kms"},"BlockedEncryptionTypes":{"EncryptionType":["SSE-C"]}}]}}`, "既定の暗号化が"},
 		"SSE-C を拒んでいなければ":    {"get-bucket-encryption" + sbTarget, `{"ServerSideEncryptionConfiguration":{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}}`, "既定の暗号化が"},
 		"object が在れば":        {strings.TrimPrefix(sbContents, "s3api "), `{"Versions":[{"Key":"k"}]}`, "object か版が在る"},
@@ -170,26 +221,92 @@ func Test_createStateBucket(t *testing.T) {
 		})
 	}
 
-	for call := range stateBucketReads(t, sbCreated) {
-		t.Run(strings.Fields(call)[1]+" を権限の不足で読めなければ、無いと読まずに errAWSFailed で書かない", func(t *testing.T) {
+	for name, tc := range map[string]struct{ call, code, line string }{
+		"所有権の設定が無ければ": {"get-bucket-ownership-controls", "OwnershipControlsNotFoundError", "所有権が"},
+		"暗号化の設定が無ければ": {"get-bucket-encryption", "ServerSideEncryptionConfigurationNotFoundError", "既定の暗号化が"},
+	} {
+		t.Run(name+"、errPrecondition で書かない", func(t *testing.T) {
 			t.Parallel()
 
 			f := stateBucketWorld(t, sbCreated)
-			f.responses[call] = s3Error(t, "AccessDenied")
+			f.responses["s3api "+tc.call+sbTarget] = s3Error(t, tc.code)
 			_, err := runStateBucket(t, f, sbAccount, sbInput)
-			require.ErrorIs(t, err, errAWSFailed)
+			require.ErrorIs(t, err, errPrecondition)
+			require.ErrorContains(t, err, tc.line)
 			assert.Empty(t, f.writes())
 		})
 	}
+
+	for call := range stateBucketReads(t, sbCreated) {
+		for name, tc := range map[string]struct {
+			resp awsResult
+			want error
+		}{
+			"権限の不足なら errAWSFailed":              {s3Error(t, "AccessDenied"), errAWSFailed},
+			"不在の code に似た code なら errAWSFailed": {s3Error(t, noSuchBucketCode+"Extra"), errAWSFailed},
+			"code の無い失敗なら errAWSFailed":         {fail(t, "Could not connect to the endpoint URL: "+noSuchBucketCode), errAWSFailed},
+			"JSON でなければ errAWSResponse":         {ok("{"), errAWSResponse},
+			"null なら errAWSResponse":            {ok("null"), errAWSResponse},
+			"配列なら errAWSResponse":               {ok("[]"), errAWSResponse},
+		} {
+			t.Run(strings.Fields(call)[1]+" の応答が、"+name+"、書かない", func(t *testing.T) {
+				t.Parallel()
+
+				f := stateBucketWorld(t, sbCreated)
+				f.responses[call] = tc.resp
+				_, err := runStateBucket(t, f, sbAccount, sbInput)
+				require.ErrorIs(t, err, tc.want)
+				assert.Empty(t, f.writes())
+			})
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		resp awsResult
+		want error
+	}{
+		"組織が既に在れば errPrecondition":  {ok(`{"Organization":{"Id":"o-1"}}`), errPrecondition},
+		"組織の有無を読めなければ errAWSFailed": {fail(t, "An error occurred (AccessDeniedException) when calling the DescribeOrganization operation: x"), errAWSFailed},
+	} {
+		t.Run(name+"、書かない", func(t *testing.T) {
+			t.Parallel()
+
+			f := stateBucketWorld(t, sbAbsent)
+			f.responses[describeOrg] = tc.resp
+			_, err := runStateBucket(t, f, sbAccount, sbInput)
+			require.ErrorIs(t, err, tc.want)
+			assert.Empty(t, f.writes())
+		})
+	}
+
+	t.Run("アカウントの ID が違えば、ID を含む Bucket の名前を出さない", func(t *testing.T) {
+		t.Parallel()
+
+		out, err := runStateBucket(t, stateBucketWorld(t, sbAbsent), ec2Member, sbInput)
+		require.ErrorIs(t, err, errAccountMismatch)
+		assert.NotContains(t, out, sbAccount)
+	})
+
+	t.Run("読んでいる間に Bucket が消えれば、段1 の形と読まずに errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		f := stateBucketWorld(t, sbDone)
+		f.responses[sbContents] = s3Error(t, noSuchBucketCode)
+		out, err := runStateBucket(t, f, sbAccount, sbInput)
+		require.ErrorIs(t, err, errAWSResponse)
+		assert.NotContains(t, out, "✅")
+		assert.Empty(t, f.writes())
+	})
 
 	t.Run("確認の間に状態が変われば errPrecondition で書かない", func(t *testing.T) {
 		t.Parallel()
 
 		f := stateBucketWorld(t, sbCreated)
-		versioning := "s3api get-bucket-versioning" + sbTarget
-		f.seq = map[string][]awsResult{versioning: {s3Error(t, noSuchBucketCode)}}
-		_, err := runStateBucket(t, f, sbAccount, sbInput)
-		require.ErrorIs(t, err, errPrecondition)
+		term := newTerminal(hookReader{func() {
+			f.responses["s3api get-bucket-policy"+sbTarget] = ok(`{"Policy":"{}"}`)
+		}, strings.NewReader(sbInput)}, &bytes.Buffer{}, true)
+		term.hidden = hiddenLines(sbAccount)
+		require.ErrorIs(t, createStateBucket(testOptionsUC(nil), testClient(f, stateBucketWrites...), term), errPrecondition)
 		assert.Empty(t, f.writes())
 	})
 
@@ -222,6 +339,18 @@ func Test_createStateBucket(t *testing.T) {
 		require.ErrorIs(t, err, errAWSResponse)
 		assert.NotContains(t, out, "✅")
 	})
+
+	t.Run("書いている間に object が置かれれば、済んだと出さない", func(t *testing.T) {
+		t.Parallel()
+
+		f := stateBucketWorld(t, sbBlocked)
+		after := stateBucketReads(t, sbDone)
+		after[sbContents] = ok(`{"Versions":[{"Key":"k"}]}`)
+		f.onWrite(sbVersion, after)
+		out, err := runStateBucket(t, f, sbAccount, sbInput)
+		require.ErrorIs(t, err, errAWSResponse)
+		assert.NotContains(t, out, "✅")
+	})
 }
 
 func Test_writeStateBucket(t *testing.T) {
@@ -249,14 +378,29 @@ func Test_writeStateBucket(t *testing.T) {
 		src, err := os.ReadFile(filepath.Join("..", "..", "..", "env", "admin", "identity", "imports.tf"))
 		require.NoError(t, err)
 
-		var got []string
-		for _, m := range regexp.MustCompile(`to = module\.state_backend\.module\.s3\.(\S+)`).FindAllStringSubmatch(string(src), -1) {
-			got = append(got, m[1])
+		// create-bucket は、--object-ownership で所有権の設定も置く。
+		addresses := map[string][]string{
+			"s3api create-bucket":           {"aws_s3_bucket.this", "aws_s3_bucket_ownership_controls.this"},
+			"s3api put-public-access-block": {"aws_s3_bucket_public_access_block.this"},
+			"s3api put-bucket-versioning":   {"aws_s3_bucket_versioning.this"},
 		}
 
-		assert.ElementsMatch(t, []string{
-			"aws_s3_bucket.this", "aws_s3_bucket_ownership_controls.this",
-			"aws_s3_bucket_public_access_block.this", "aws_s3_bucket_versioning.this",
-		}, got)
+		var want []string
+
+		for _, w := range stateBucketWrites {
+			require.Contains(t, addresses, w)
+
+			for _, a := range addresses[w] {
+				want = append(want, "module.state_backend.module.s3."+a+" local.state_bucket_name")
+			}
+		}
+
+		var got []string
+		for _, m := range regexp.MustCompile(`(?m)^import \{\n  to = (\S+)\n  id = (\S+)\n\}$`).FindAllStringSubmatch(string(src), -1) {
+			got = append(got, m[1]+" "+m[2])
+		}
+
+		assert.Len(t, got, strings.Count(string(src), "import {"))
+		assert.ElementsMatch(t, want, got)
 	})
 }

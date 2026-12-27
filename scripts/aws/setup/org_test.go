@@ -339,7 +339,6 @@ func Test_requireManagementAccount(t *testing.T) {
 	})
 }
 
-// noOrg は、組織に入っていないアカウントの、operation の失敗。
 func noOrg(t *testing.T, operation string) awsResult {
 	t.Helper()
 
@@ -406,7 +405,10 @@ func Test_requireManagementOrBootstrapUser(t *testing.T) {
 		var out bytes.Buffer
 		require.NoError(t, requireManagementOrBootstrapUser(world(t, callerUser, noOrg(t, "DescribeOrganization")), "p", &out))
 		assert.Contains(t, out.String(), "IAM user bootstrap-temp")
-		require.ErrorIs(t, requireManagementOrBootstrapUser(world(t, `{"Account":"`+sbAccount+`","Arn":"arn:aws:iam::`+sbAccount+`:root"}`, noOrg(t, "DescribeOrganization")), "p", &out), errPrecondition)
+
+		for _, arn := range []string{"arn:aws:iam::" + sbAccount + ":root", roleCaller} {
+			require.ErrorIs(t, requireManagementOrBootstrapUser(world(t, `{"Account":"`+sbAccount+`","Arn":"`+arn+`"}`, noOrg(t, "DescribeOrganization")), "p", &out), errPrecondition, arn)
+		}
 	})
 
 	t.Run("組織を権限の不足で読めなければ、IAM user でも errAWSFailed", func(t *testing.T) {

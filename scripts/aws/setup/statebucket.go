@@ -21,10 +21,9 @@ const (
 	publicBlockArg   = "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
 )
 
-// stateBucketWrites は、段1 が起動する書き込みの操作。暗号化・policy・lifecycle・tag は段4 の apply が置く。
+// 暗号化・policy・lifecycle・tag は段4 の apply が置く（docs/setup/bootstrap.md の段1）。
 var stateBucketWrites = []string{"s3api create-bucket", "s3api put-public-access-block", "s3api put-bucket-versioning"}
 
-// stateBucket は、段1 の対象の Bucket の今の状態。
 type stateBucket struct {
 	exists      bool
 	publicBlock bool
@@ -37,8 +36,8 @@ func (b stateBucket) done() bool {
 	return b.exists && b.publicBlock && b.versioning == statusEnabled && b.foreign == ""
 }
 
-// optionalS3 は、s3api の読み取りの応答を v に読む。notFound の error code なら false。応答の無い成功（一度も設定して
-// いない版管理、空の Bucket の版の一覧）は、v をゼロ値のまま true で返す。
+// optionalS3 は、notFound の error code なら false, nil を返す。未設定の版管理や空の Bucket の版の一覧など、応答の本文が
+// 空の成功では v に触れず true, nil を返す。
 func optionalS3(c *client, notFound string, v any, args ...string) (bool, error) {
 	r, err := c.call("", append([]string{s3apiService}, args...)...)
 	if err != nil {
@@ -49,11 +48,17 @@ func optionalS3(c *client, notFound string, v any, args ...string) (bool, error)
 		return false, err
 	}
 
-	if len(bytes.TrimSpace(r.stdout)) == 0 {
+	body := bytes.TrimSpace(r.stdout)
+	if len(body) == 0 {
 		return true, nil
 	}
 
-	if err := json.Unmarshal(r.stdout, v); err != nil {
+	// null は v をゼロ値のまま成功させ、設定が無いと読み違える。
+	if body[0] != '{' {
+		return false, xerrors.Wrap(errAWSResponse, "aws "+s3apiService+" "+args[0]+": JSON の object ではありません")
+	}
+
+	if err := json.Unmarshal(body, v); err != nil {
 		return false, xerrors.Join(errAWSResponse, xerrors.Wrap(err, "aws "+s3apiService+" "+args[0]))
 	}
 
@@ -65,7 +70,8 @@ func readStateBucket(c *client, bucket, account string) (stateBucket, error) {
 		b          stateBucket
 		foreign    []string
 		versioning struct {
-			Status string `json:"Status"`
+			Status    string `json:"Status"`
+			MFADelete string `json:"MFADelete"`
 		}
 		block struct {
 			Config struct {
@@ -90,6 +96,10 @@ func readStateBucket(c *client, bucket, account string) (stateBucket, error) {
 		foreign = append(foreign, "版管理が "+b.versioning)
 	}
 
+	if versioning.MFADelete == statusEnabled {
+		foreign = append(foreign, "MFA Delete が有効である")
+	}
+
 	if _, err := optionalS3(c, "NoSuchPublicAccessBlockConfiguration", &block, at("get-public-access-block")...); err != nil {
 		return stateBucket{}, err
 	}
@@ -100,6 +110,7 @@ func readStateBucket(c *client, bucket, account string) (stateBucket, error) {
 		{"get-bucket-policy", "NoSuchBucketPolicy", "Bucket Policy が在る"},
 		{"get-bucket-tagging", "NoSuchTagSet", "tag が在る"},
 		{"get-bucket-lifecycle-configuration", "NoSuchLifecycleConfiguration", "lifecycle が在る"},
+		{"get-object-lock-configuration", "ObjectLockConfigurationNotFoundError", "Object Lock が有効である"},
 	} {
 		found, err := optionalS3(c, s.notFound, &struct{}{}, at(s.operation)...)
 		if err != nil {
@@ -166,8 +177,14 @@ func stateBucketDefaults(c *client, at func(string) []string) ([]string, error) 
 		foreign = append(foreign, "既定の暗号化が、SSE-C を拒む AES256 でない")
 	}
 
-	if _, err := optionalS3(c, noSuchBucketCode, &contents, append(at("list-object-versions"), "--max-keys", "1", flagNoPaginate)...); err != nil {
+	found, err := optionalS3(c, noSuchBucketCode, &contents, append(at("list-object-versions"), "--max-keys", "1", flagNoPaginate)...)
+	if err != nil {
 		return nil, err
+	}
+
+	// 読んでいる間に消えた Bucket を、空の Bucket と読み違えない。
+	if !found {
+		return nil, xerrors.Wrap(errAWSResponse, "state Bucket が、読んでいる間に無くなりました")
 	}
 
 	if len(contents.Versions)+len(contents.DeleteMarkers) > 0 {
@@ -202,6 +219,11 @@ func createStateBucket(o options, c *client, t *terminal) error {
 		return nil
 	}
 
+	if err := requireNoOrg(c); err != nil {
+		return err
+	}
+
+	// Bucket の名前はアカウントの ID を含むので、ID の入力より先に見せない。
 	if err := t.confirmAccount(account); err != nil {
 		return err
 	}

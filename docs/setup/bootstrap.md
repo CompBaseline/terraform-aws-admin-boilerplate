@@ -207,7 +207,7 @@ Run the following in bash (if you use fish or another shell, start `bash` first)
    make setup-bootstrap-state-bucket
    ```
 
-   It shows what it will write, then takes the 12-digit account ID (not displayed) and the project name as input. If it stops midway, run it again: it reads the current state and writes only what is missing. If a Bucket of that name exists in any other form, it stops without writing
+   It takes the 12-digit account ID as input (not displayed), shows what it will write, and then takes the project name. If it stops midway, run it again: it reads the current state and writes only what is missing. If a Bucket of that name exists in any other form, or the account already belongs to an organization, it stops without writing
 
 3. Check
 

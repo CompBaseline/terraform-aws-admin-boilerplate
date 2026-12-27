@@ -144,6 +144,11 @@ func putMemberEmails(o options, c *client, t *terminal, org organization) error 
 		return err
 	}
 
+	// 前提の確認と組織の有無が食い違えば、一時 IAM user のまま上書きの経路に入りうる。
+	if hasOrg == c.beforeOrg {
+		return xerrors.Wrap(errPrecondition, "確認の間に組織の有無が変わりました。もう一度起動してください")
+	}
+
 	if unreadable && !hasOrg {
 		return xerrors.Wrap(errPrecondition, emailsParameter(o.project)+" が在りますが、値を読めません。組織がまだ無い間は上書きしません")
 	}
@@ -226,7 +231,6 @@ func putMemberEmails(o options, c *client, t *terminal, org organization) error 
 	return nil
 }
 
-// noOrgEmailNote は、組織がまだ無いときに照合できないこと。
 const noOrgEmailNote = "組織がまだ無いので、在るアカウントのメールとは照らしていません。管理アカウントのメールと重ならないことは、人が確かめてください"
 
 func confirmBeforeOrg(c *client, t *terminal) error {
@@ -316,7 +320,12 @@ func checkMemberEmails(o options, c *client, w io.Writer, org organization) erro
 		}
 	}
 
-	r.check(checkEmailUse(o.project, emails, accounts) == nil, "メールが env の間で重ならず、組織のほかのアカウントで使われていない")
+	use := "メールが env の間で重ならず、組織のほかのアカウントで使われていない"
+	if !hasOrg {
+		use = "メールが env の間で重ならない"
+	}
+
+	r.check(checkEmailUse(o.project, emails, accounts) == nil, use)
 
 	return r.result()
 }

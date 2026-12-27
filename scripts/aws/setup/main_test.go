@@ -316,7 +316,6 @@ type entryRun struct {
 	want  string
 }
 
-// entryRuns は、入口ごとの run から起動する例。
 func entryRuns() map[string]entryRun {
 	return map[string]entryRun{
 		"member-emails": {[]string{"-usecase", testUsecase}, func(t *testing.T) *fakeAWS {
@@ -1260,6 +1259,28 @@ func Test_run(t *testing.T) {
 		assert.ElementsMatch(t, []string{"uc/main.tf", "uc/internal/organization/main.tf", "uc/internal/organization/accounts.tf"}, read)
 		assert.Equal(t, []string{putParam(desiredValue)}, f.writes())
 		assert.True(t, strings.HasPrefix(out.String(), "# 書き込む先: profile p、region ap-northeast-1、組織の管理アカウント\n"))
+	})
+
+	t.Run("member-emails は、組織がまだ無ければ、一時 IAM user で parameter を新しく置く", func(t *testing.T) {
+		t.Parallel()
+
+		f := noOrgWorld(t, "")
+		f.responses[describeOrg] = noOrg(t, "DescribeOrganization")
+		d := testDeps(f, "la@x.y\nsec@x.y\ntabp\n", nil)
+		d.hidden = hiddenLines(sbAccount)
+		require.NoError(t, run(args, &bytes.Buffer{}, d))
+		assert.Equal(t, []string{createParam(desiredValue)}, f.writes())
+	})
+
+	t.Run("bootstrap-state-bucket は、引き受けた role の資格情報なら、入口を走らせずに errPrecondition", func(t *testing.T) {
+		t.Parallel()
+
+		f := stateBucketWorld(t, sbAbsent)
+		maps.Copy(f.responses, callerResult(sbAccount, roleCaller))
+		d := testDeps(f, sbInput, nil)
+		d.hidden = hiddenLines(sbAccount)
+		require.ErrorIs(t, run([]string{"bootstrap-state-bucket", "-project", testProject, "-region", testRegion}, &bytes.Buffer{}, d), errPrecondition)
+		assert.Equal(t, []string{"sts get-caller-identity"}, f.ops())
 	})
 
 	t.Run("管理アカウントの資格情報でなければ、入口を走らせずに errPrecondition", func(t *testing.T) {
