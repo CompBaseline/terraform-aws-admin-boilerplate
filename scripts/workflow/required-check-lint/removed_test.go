@@ -197,6 +197,7 @@ func Test_removedFindings(t *testing.T) {
 		t.Run("一方の workflow を読めなくても、もう一方は検査する", func(t *testing.T) {
 			t.Parallel()
 			in, byName := removedInput(t, removedDecl(), map[string]string{"a.yaml": removedCalledSrc})
+			delete(byName, removedtree.Verify.Workflow)
 			got := removedFindings(in, byName, map[string]bool{removedtree.Verify.Workflow: true})
 			require.Len(t, got, 1, messages(got))
 			assert.Contains(t, got[0].Message, removedtree.Rest.Workflow+" がありません")

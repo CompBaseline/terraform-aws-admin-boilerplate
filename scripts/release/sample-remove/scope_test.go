@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -212,7 +211,7 @@ func Test_checkScope(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, s.ToolPaths, 2)
 			s.ToolPaths = s.ToolPaths[:1]
-			b, err := json.Marshal(s)
+			b, err := renderScope(s)
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(f, b, 0o600))
 			require.ErrorIs(t, checkScope(root, ds, p), errScopeDrift)
