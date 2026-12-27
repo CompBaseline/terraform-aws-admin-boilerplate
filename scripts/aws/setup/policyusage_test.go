@@ -21,7 +21,7 @@ const (
 	puMetric    = "cloudwatch get-metric-statistics"
 	puCoverage  = "logs get-query-results --query-id q-coverage"
 	puUsage     = "logs get-query-results --query-id q-usage"
-	puRole      = "arn:aws:iam::222222222222:role/app"
+	puRole      = "arn:aws:iam::" + ec2Member + ":role/app"
 	puStatsJSON = `"statistics":{"recordsMatched":1.0,"recordsScanned":2.0,"bytesScanned":1500000000.0}`
 )
 
@@ -56,7 +56,7 @@ func puDay(region, day, source string) string {
 }
 
 func puRow(kv ...string) string {
-	row := map[string]string{"eventSource": "ec2.amazonaws.com", "eventName": "RunInstances", "awsRegion": testRegion, "placed": "222222222222",
+	row := map[string]string{"eventSource": "ec2.amazonaws.com", "eventName": "RunInstances", "awsRegion": testRegion, "placed": ec2Member,
 		"principal": puRole, "events": "3", "errors": "2", "scpDenied": "1", "rcpDenied": "0", "last": "2026-11-25 01:02:03.456"}
 	for i := 0; i < len(kv); i += 2 {
 		row[kv[i]] = kv[i+1]
@@ -77,7 +77,7 @@ func puStart(t *testing.T, o options, query func(string, policyUsageInput) strin
 	require.NoError(t, err)
 
 	return strings.Join([]string{"logs", "start-query", "--log-group-name", puGroup, "--start-time", strconv.FormatInt(in.start.Unix(), 10),
-		"--end-time", strconv.FormatInt(in.end.Unix()-1, 10), "--query-string", query("222222222222", in)}, " ")
+		"--end-time", strconv.FormatInt(in.end.Unix()-1, 10), "--query-string", query(ec2Member, in)}, " ")
 }
 
 // puWorld は、o の調べが通る世界。
@@ -244,16 +244,16 @@ func Test_policySources(t *testing.T) {
 func Test_policyCoverageQuery(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, `filter recipientAccountId = "222222222222" and awsRegion in ["ap-northeast-1", "us-east-1"]`+
+	assert.Equal(t, `filter recipientAccountId = "`+ec2Member+`" and awsRegion in ["ap-northeast-1", "us-east-1"]`+
 		` | fields strcontains(concat("|", eventSource), "|ec2.amazonaws.com") as s0, strcontains(concat("|", eventSource), "|iam.amazonaws.com") as s1`+
 		` | stats count(*) as events, sum(s0) as source0, sum(s1) as source1 by awsRegion, bin(1d) as day | limit 10000`,
-		policyCoverageQuery("222222222222", puQueryInput()))
+		policyCoverageQuery(ec2Member, puQueryInput()))
 }
 
 func Test_policyUsageQuery(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, `filter awsRegion in ["ap-northeast-1", "us-east-1"] and (recipientAccountId = "222222222222" or not ispresent(recipientAccountId))`+
+	assert.Equal(t, `filter awsRegion in ["ap-northeast-1", "us-east-1"] and (recipientAccountId = "`+ec2Member+`" or not ispresent(recipientAccountId))`+
 		` and ((eventSource = "ec2.amazonaws.com" and eventName like /^RunInstances([0-9]{8}(v[0-9]+)?)?$/)`+
 		` or (eventSource = "ec2.amazonaws.com" and eventName like /^StopInstances([0-9]{8}(v[0-9]+)?)?$/)`+
 		` or (eventSource = "iam.amazonaws.com" and eventName like /^CreateUser([0-9]{8}(v[0-9]+)?)?$/))`+
@@ -261,7 +261,7 @@ func Test_policyUsageQuery(t *testing.T) {
 		` coalesce(recipientAccountId, "-") as placed,`+
 		` strcontains(errorMessage, "explicit deny in a service control policy") as scp, strcontains(errorMessage, "explicit deny in a resource control policy") as rcp`+
 		` | stats count(*) as events, count(errorCode) as errors, sum(scp) as scpDenied, sum(rcp) as rcpDenied, max(@timestamp) as last by eventSource, eventName, awsRegion, placed, principal`+
-		` | limit 10000`, policyUsageQuery("222222222222", puQueryInput()))
+		` | limit 10000`, policyUsageQuery(ec2Member, puQueryInput()))
 }
 
 func Test_policyRow_count(t *testing.T) {
@@ -419,7 +419,7 @@ func Test_policyUse_add(t *testing.T) {
 
 	var u policyUse
 
-	u.add("222222222222", "a", 2)
+	u.add(ec2Member, "a", 2)
 	u.add("-", "b", 3)
 	assert.Equal(t, policyUse{lines: []string{"a"}, total: 2, unplaced: 3}, u)
 }
@@ -430,7 +430,7 @@ func Test_policyUses(t *testing.T) {
 	in := policyUsageInput{actions: []policyAction{
 		{"s3:PutLifecycleConfiguration", "s3.amazonaws.com", "PutBucketLifecycle"}, {"s3:PutBucketLifecycle", "s3.amazonaws.com", "PutBucketLifecycle"}, {"s3:DeleteBucket", "s3.amazonaws.com", "DeleteBucket"},
 	}}
-	row := policyRow{"eventSource": "s3.amazonaws.com", "eventName": "PutBucketLifecycle", "awsRegion": "us-east-1", "placed": "222222222222", "principal": "p", "events": "2", "last": "2026-11-25 01:02:03.456"}
+	row := policyRow{"eventSource": "s3.amazonaws.com", "eventName": "PutBucketLifecycle", "awsRegion": "us-east-1", "placed": ec2Member, "principal": "p", "events": "2", "last": "2026-11-25 01:02:03.456"}
 
 	got, err := policyUses(in, []policyRow{row})
 
@@ -472,7 +472,7 @@ func Test_printPolicyUsage(t *testing.T) {
 	var out bytes.Buffer
 
 	r := newReport(&out, "x")
-	base := policyRow{"eventSource": "ec2.amazonaws.com", "eventName": "StopInstances", "awsRegion": "us-east-1", "placed": "222222222222", "principal": "b", "events": "2", "last": "2026-11-25 01:02:03.456"}
+	base := policyRow{"eventSource": "ec2.amazonaws.com", "eventName": "StopInstances", "awsRegion": "us-east-1", "placed": ec2Member, "principal": "b", "events": "2", "last": "2026-11-25 01:02:03.456"}
 	other := maps.Clone(base)
 	other["principal"], other["events"] = "a", "5"
 
@@ -512,15 +512,15 @@ func Test_policyUsageAccount(t *testing.T) {
 	}
 
 	const (
-		security = `{"Id":"222222222222","Name":"tabp-security","State":"ACTIVE"}`
-		archive  = `{"Id":"111111111111","Name":"tabp-log-archive","State":"ACTIVE"}`
+		security = `{"Id":"` + ec2Member + `","Name":"tabp-security","State":"ACTIVE"}`
+		archive  = `{"Id":"` + ec2Mgmt + `","Name":"tabp-log-archive","State":"ACTIVE"}`
 	)
 
 	id, _, err := run(t, "log-archive", security+","+archive, ec2SecurityCaller)
 	require.NoError(t, err)
-	assert.Equal(t, "111111111111", id, "資格情報の security ではなく、調べる env のアカウントを返す")
+	assert.Equal(t, ec2Mgmt, id, "資格情報の security ではなく、調べる env のアカウントを返す")
 
-	_, _, err = run(t, "log-archive", security+","+archive, `{"Account":"111111111111"}`)
+	_, _, err = run(t, "log-archive", security+","+archive, `{"Account":"`+ec2Mgmt+`"}`)
 	require.ErrorIs(t, err, errPrecondition, "調べる env の資格情報では、組織の trail を読めない")
 
 	_, f, err := run(t, "nope", security, ec2SecurityCaller)
@@ -664,8 +664,8 @@ func Test_checkPolicyUsage(t *testing.T) {
 		resp string
 		want error
 	}{
-		"資格情報が security でない": {strings.Join(ec2CallerArgs, " "), `{"Account":"111111111111"}`, errPrecondition},
-		"env のアカウントが組織に無い":   {strings.Join(ec2OrgArgs, " "), `{"Accounts":[{"Id":"111111111111","Name":"mgmt","State":"ACTIVE"}]}`, errPrecondition},
+		"資格情報が security でない": {strings.Join(ec2CallerArgs, " "), `{"Account":"` + ec2Mgmt + `"}`, errPrecondition},
+		"env のアカウントが組織に無い":   {strings.Join(ec2OrgArgs, " "), `{"Accounts":[{"Id":"` + ec2Mgmt + `","Name":"mgmt","State":"ACTIVE"}]}`, errPrecondition},
 		"資格情報の ID を読めない":     {strings.Join(ec2CallerArgs, " "), `{}`, errAWSResponse},
 		"Log Group が無い":      {puDescribe, `{"logGroups":[{"logGroupName":"` + puGroup + `-2","creationTime":1}]}`, errPrecondition},
 		"作った時刻が無い":           {puDescribe, `{"logGroups":[{"logGroupName":"` + puGroup + `"}]}`, errAWSResponse},
@@ -712,7 +712,7 @@ func Test_checkPolicyUsage(t *testing.T) {
 			_, _, err := runPolicyUsage(t, o, w)
 
 			require.ErrorIs(t, err, errAWSFailed, key)
-			assert.NotContains(t, err.Error(), "222222222222", key)
+			assert.NotContains(t, err.Error(), ec2Member, key)
 		}
 	})
 
@@ -752,7 +752,7 @@ func Test_runPolicyQuery(t *testing.T) {
 		in, err := parsePolicyUsageInput(o)
 		require.NoError(t, err)
 
-		return runPolicyQuery(o, namedClient(f, startQueryRead), puGroup, in, policyUsageQuery("222222222222", in))
+		return runPolicyQuery(o, namedClient(f, startQueryRead), puGroup, in, policyUsageQuery(ec2Member, in))
 	}
 
 	t.Run("終わるまで待ち、途中の行を結果にしない", func(t *testing.T) {
