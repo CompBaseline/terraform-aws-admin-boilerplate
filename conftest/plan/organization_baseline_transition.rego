@@ -1,0 +1,370 @@
+# Prod に新しく届く SCP・RCP の Deny の文が、変更の前から予告の policy で NonProd に効いていること（organization-baseline/ADR-0101
+# 決定4）。予告を通らない文は、宣言 organization_baseline.prod_without_preview に理由と issue を添えて名指しする。
+# 既に在る組織への変更だけを見る。組織を作る変更は、変更の前の state に組織が無い。
+package plan.organization_baseline_transition
+
+import data.plan.lib
+
+raw_cfg := object.get(data.policy_plan, "organization_baseline", {})
+
+cfg := raw_cfg if is_object(raw_cfg)
+
+cfg := {} if not is_object(raw_cfg)
+
+policy_addresses := object.get(cfg, "policies", {})
+
+ou_addresses := object.get(cfg, "organizational_units", {})
+
+exceptions := object.get(cfg, "prod_without_preview", null)
+
+preview_policies := {"SERVICE_CONTROL_POLICY": "preview-scp", "RESOURCE_CONTROL_POLICY": "preview-rcp"}
+
+required_ous := {"Security", "Workloads", "Prod", "NonProd"}
+
+# 付いた文が Prod に届く OU。Root は組織の値から足す。
+prod_path_ous := {"Workloads", "Prod"}
+
+# 付いた文が Prod に届かない OU。
+outside_ous := {"Security", "NonProd"}
+
+files contains f if {
+	some f in input
+	some r in prior_resources(f)
+	r.type == "aws_organizations_organization"
+}
+
+# 変更の前の state の managed resource（子の module を含む）。
+prior_resources(f) := {r |
+	walk(object.get(object.get(f.contents, "prior_state", {}), "values", {}), [_, r])
+	is_object(r)
+	is_string(object.get(r, "address", null))
+	is_string(object.get(r, "type", null))
+	object.get(r, "mode", "") == "managed"
+}
+
+changes(f, type) := [rc |
+	some rc in object.get(f.contents, "resource_changes", [])
+	rc.type == type
+	object.get(rc, "mode", "managed") == "managed"
+]
+
+# rc の、変更の前（before）か後（after）の値。無い側は空の object にする。
+side(rc, when) := v if {
+	v := object.get(rc.change, when, null)
+	is_object(v)
+}
+
+side(rc, when) := {} if not is_object(object.get(rc.change, when, null))
+
+exists(rc, when) if is_object(object.get(rc.change, when, null))
+
+id_of(f, when, address) := id if {
+	some rc in f.contents.resource_changes
+	rc.address == address
+	id := side(rc, when).id
+	is_string(id)
+}
+
+root_ids(f) := {root.id |
+	some r in prior_resources(f)
+	r.type == "aws_organizations_organization"
+	some root in object.get(r.values, "roots", [])
+}
+
+management_ids(f) := {id |
+	some r in prior_resources(f)
+	r.type == "aws_organizations_organization"
+	id := object.get(r.values, "master_account_id", null)
+	is_string(id)
+}
+
+ou_id_set(f, when, names) := {id_of(f, when, ou_addresses[n]) | some n in names}
+
+prod_path_ids(f, when) := root_ids(f) | ou_id_set(f, when, prod_path_ous)
+
+# Prod に届かないと言い切れる付け先。ここに無い付け先は、ID が plan で決まらないものも含めて、Prod に届くと読む。
+outside_ids(f, when) := (ou_id_set(f, when, outside_ous) | management_ids(f)) | {id |
+	some rc in changes(f, "aws_organizations_account")
+	v := side(rc, when)
+	v.parent_id in ou_id_set(f, when, outside_ous)
+	id := v.id
+	is_string(id)
+}
+
+policy_key(address) := key if {
+	some key, a in policy_addresses
+	a == address
+}
+
+policy_key(address) := address if {
+	every _, a in policy_addresses {
+		a != address
+	}
+}
+
+policies(f) := [rc |
+	some rc in changes(f, "aws_organizations_policy")
+	some when in ["before", "after"]
+	side(rc, when).type in object.keys(preview_policies)
+]
+
+body(rc, when) := json.unmarshal(side(rc, when).content) if {
+	is_string(side(rc, when).content)
+	json.is_valid(side(rc, when).content)
+}
+
+deny_statements(rc, when) := {{"sid": object.get(s, "Sid", ""), "form": form(s)} |
+	some s in lib.statements(body(rc, when))
+	s.Effect == "Deny"
+}
+
+# 並び順、1つだけの値の書き方、Action と条件の演算子・key の大文字小文字、Sid の違いを消した、文の意味の形。
+form(s) := object.union(
+	{k: v | some k, v in s; not k in {"Sid", "Action", "NotAction", "Resource", "NotResource", "Condition"}},
+	{
+		"action": lowered(s, "Action"),
+		"not_action": lowered(s, "NotAction"),
+		"resource": listed(s, "Resource"),
+		"not_resource": listed(s, "NotResource"),
+		"condition": {[lower(op), lower(key), {v | some v in lib.as_array(values)}] |
+			some op, keys in object.get(s, "Condition", {})
+			some key, values in keys
+		},
+	},
+)
+
+listed(s, k) := {v | some v in lib.as_array(s[k])} if k in object.keys(s)
+
+listed(s, k) := null if not k in object.keys(s)
+
+lowered(s, k) := {lower(v) | some v in lib.as_array(s[k])} if k in object.keys(s)
+
+lowered(s, k) := null if not k in object.keys(s)
+
+# rc が作る policy を付ける変更の後の付け。policy の ID が plan で決まらない付けは、この plan が作るどの policy の付けとも読む。
+attaches(a, rc, when) if {
+	is_string(side(a, when).policy_id)
+	side(a, when).policy_id == side(rc, when).id
+}
+
+attaches(a, rc, "after") if {
+	exists(a, "after")
+	not is_string(object.get(side(a, "after"), "policy_id", null))
+	not is_string(object.get(side(rc, "after"), "id", null))
+}
+
+target_of(a, when) := object.get(side(a, when), "target_id", null)
+
+# 変更の前に、付け先 target で効いていた文。
+reached_before(f, type, targets) := {s.form |
+	some rc in policies(f)
+	side(rc, "before").type == type
+	some a in changes(f, "aws_organizations_policy_attachment")
+	attaches(a, rc, "before")
+	target_of(a, "before") in targets
+	some s in deny_statements(rc, "before")
+}
+
+# 変更の後に Prod に届く付け先で効く文。
+reaching contains {"path": f.path, "policy": policy_key(rc.address), "type": side(rc, "after").type, "sid": s.sid, "form": s.form, "target": target_of(a, "after")} if {
+	some f in files
+	some rc in policies(f)
+	exists(rc, "after")
+	some a in changes(f, "aws_organizations_policy_attachment")
+	attaches(a, rc, "after")
+	not target_of(a, "after") in outside_ids(f, "after")
+	some s in deny_statements(rc, "after")
+}
+
+# そのうち、変更の前に同じ付け先か Prod へ続く OU で、同じか、より広い文が効いていなかったもの。
+added contains r if {
+	some r in reaching
+	f := file_of(r.path)
+	before := reached_before(f, r.type, prod_path_ids(f, "before") | {r.target})
+	not covered(r.form, before)
+}
+
+file_of(path) := f if {
+	some f in files
+	f.path == path
+}
+
+covered(form_after, before) if {
+	some b in before
+	no_wider(form_after, b)
+}
+
+# n が拒む要求は、すべて b も拒む。Action と Resource を減らす、NotAction と NotResource を足す、条件を足す、
+# 否定の条件の値（例外）を足す変更だけをそう読む。ほかの違いは広がったと読む。
+no_wider(n, b) if {
+	object.remove(n, narrowable) == object.remove(b, narrowable)
+	fewer(n.action, b.action)
+	fewer(n.resource, b.resource)
+	fewer(b.not_action, n.not_action)
+	fewer(b.not_resource, n.not_resource)
+	every c in b.condition {
+		some d in n.condition
+		condition_no_wider(d, c)
+	}
+}
+
+narrowable := {"action", "not_action", "resource", "not_resource", "condition"}
+
+fewer(null, null) := true
+
+fewer(xs, ys) if {
+	is_set(xs)
+	is_set(ys)
+	count(xs - ys) == 0
+}
+
+condition_no_wider(d, c) if d == c
+
+condition_no_wider(d, c) if {
+	d[0] == c[0]
+	d[1] == c[1]
+	negated(c[0])
+	count(c[2] - d[2]) == 0
+}
+
+# 値を1つ足すほど当たる要求が減る演算子（StringNotEquals・ArnNotLike など）。
+negated(op) if contains(op, "not")
+
+# 変更の前か後に、NonProd に付いた予告の policy が持つ文。
+previewed(f, type, when) := {s.form |
+	some rc in policies(f)
+	rc.address == policy_addresses[preview_policies[type]]
+	some a in changes(f, "aws_organizations_policy_attachment")
+	attaches(a, rc, when)
+	target_of(a, when) == id_of(f, when, ou_addresses.NonProd)
+	some s in deny_statements(rc, when)
+}
+
+unpreviewed contains r if {
+	some r in added
+	not r.form in previewed(file_of(r.path), r.type, "before")
+}
+
+excepted(r) if {
+	some e in exceptions
+	e.policy == r.policy
+	e.statement == r.sid
+}
+
+exceptions_ok if {
+	is_array(exceptions)
+	every e in exceptions {
+		is_object(e)
+		object.keys(e) == {"policy", "statement", "reason", "issue"}
+		nonempty(e.policy)
+		nonempty(e.statement)
+		nonempty(e.reason)
+		is_number(e.issue)
+		e.issue > 0
+	}
+	count({[e.policy, e.statement] | some e in exceptions}) == count(exceptions)
+}
+
+nonempty(x) if {
+	is_string(x)
+	trim_space(x) != ""
+}
+
+deny contains msg if {
+	count(files) > 0
+	not exceptions_ok
+	msg := "[PLAN-OBT-00] 宣言 organization_baseline.prod_without_preview が、policy・statement・reason（空でない文字列）と issue（正の番号）だけを持つ、policy と statement の組の重ならない並びではありません"
+}
+
+deny contains msg if {
+	count(files) > 0
+	some _, key in preview_policies
+	not nonempty(object.get(policy_addresses, key, null))
+	msg := sprintf("[PLAN-OBT-00] 宣言の policies に %s がありません", [key])
+}
+
+deny contains msg if {
+	some f in files
+	some name in required_ous
+	some when in ["before", "after"]
+	not id_of(f, when, object.get(ou_addresses, name, ""))
+	msg := sprintf("[PLAN-OBT-00] %s: OU %s の変更の%sの ID を読めません", [f.path, name, side_label[when]])
+}
+
+side_label := {"before": "前", "after": "後"}
+
+deny contains msg if {
+	some f in files
+	count(root_ids(f)) != 1
+	msg := sprintf("[PLAN-OBT-00] %s: 変更の前の state から、組織の Root の ID を1つに決められません", [f.path])
+}
+
+# 変更の前の state に在る policy と付けは、変更の一覧にも変更の前の値を持って現れる。欠ければ、変更の前を読み違える。
+deny contains msg if {
+	some f in files
+	some r in prior_resources(f)
+	r.type in {"aws_organizations_policy", "aws_organizations_policy_attachment"}
+	not in_changes(f, r)
+	msg := sprintf("[PLAN-OBT-00] %s: 変更の前の state の %s を、resource_changes の変更の前の値から読めません", [f.path, r.address])
+}
+
+in_changes(f, r) if {
+	some rc in changes(f, r.type)
+	object.get(rc, "previous_address", rc.address) == r.address
+	exists(rc, "before")
+}
+
+deny contains msg if {
+	some f in files
+	some rc in changes(f, "aws_organizations_policy")
+	exists(rc, "after")
+	not is_string(object.get(side(rc, "after"), "type", null))
+	msg := sprintf("[PLAN-OBT-00] %s: policy %s の種類が plan で決まりません", [f.path, rc.address])
+}
+
+deny contains msg if {
+	some f in files
+	some rc in policies(f)
+	some when in ["before", "after"]
+	exists(rc, when)
+	not readable(rc, when)
+	msg := sprintf("[PLAN-OBT-00] %s: policy %s の変更の%sの文書が plan で決まらないか、JSON の文の並びとして読めません", [f.path, rc.address, side_label[when]])
+}
+
+readable(rc, when) if {
+	is_object(body(rc, when))
+	count(lib.statements(body(rc, when))) > 0
+	every s in lib.statements(body(rc, when)) {
+		is_object(s)
+		s.Effect in {"Allow", "Deny"}
+		is_object(object.get(s, "Condition", {}))
+	}
+}
+
+deny contains msg if {
+	some r in unpreviewed
+	not excepted(r)
+	msg := sprintf("[PLAN-OBT-01] %s: %s の文 %q は Prod に新しく届きますが、変更の前に NonProd の %s に在りません。先の昇格で予告するか、予告できない文なら宣言 prod_without_preview に理由と issue を足してください", [r.path, r.policy, r.sid, preview_policies[r.type]])
+}
+
+deny contains msg if {
+	some r in added
+	f := file_of(r.path)
+	r.form in previewed(f, r.type, "before")
+	not r.form in previewed(f, r.type, "after")
+	msg := sprintf("[PLAN-OBT-02] %s: %s の文 %q を足す変更が、同じ文を %s から外しています。外すのは、足した後の別の昇格にしてください", [r.path, r.policy, r.sid, preview_policies[r.type]])
+}
+
+deny contains msg if {
+	some f in files
+	some e in exceptions
+	not exception_used(f, e)
+	msg := sprintf("[PLAN-OBT-03] %s: 宣言 prod_without_preview の %s の文 %q が、この plan で予告を通らずに Prod へ届く文に当たりません。当て終えた宣言なら取り除いてください", [f.path, e.policy, e.statement])
+}
+
+exception_used(f, e) if {
+	some r in unpreviewed
+	r.path == f.path
+	r.policy == e.policy
+	r.sid == e.statement
+}

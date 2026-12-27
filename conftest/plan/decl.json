@@ -1288,6 +1288,7 @@
     "organization_baseline": {
       "organization": "module.organization_baseline.module.organization.aws_organizations_organization.this",
       "governance_policy": "module.deployment_identity.module.github_oidc.aws_iam_policy.governance_5[0]",
+      "prod_without_preview": [],
       "organizational_units": {
         "Security": "module.organization_baseline.module.organization.aws_organizations_organizational_unit.top[\"Security\"]",
         "Workloads": "module.organization_baseline.module.organization.aws_organizations_organizational_unit.top[\"Workloads\"]",
