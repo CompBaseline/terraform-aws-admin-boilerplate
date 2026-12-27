@@ -63,10 +63,10 @@ Read with the `read_only` profile of the account in "Sent from", unless the step
 The notification carries only the kind of event. Who did it, where and what they did is in CloudTrail. The same alarm fires for a use that failed.
 
 1. In the security account's Log Group `<project>-security-sec-cloudtrail-logs`, read every event of that kind in the period the alarm covers. Read back from the time of the notification, because delivery from CloudTrail takes time. For each event, read the principal, the target account and role, the time, the operation, the source IP and the result
-2. If there is no event, look for a record of the alarm test (3.9 of [`security-tooling.md`](security-tooling.md)), which changes the alarm's state directly. The alarm's history holds the reason of the change. If the history and the record match, finish. If they do not, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
+2. If there is no event, look for a record of the alarm test (3.9 of [`security-tooling.md`](security-tooling.md)), which changes the alarm's state directly. The alarm's history holds the reason of the change. If the history and the record match, finish. If they do not, go to section 4 of this document
 3. Look for a record of each event: the monthly test (3.6 of [`organization-baseline.md`](organization-baseline.md)), a confirmation that uses the break-glass role ([`security-tooling.md`](security-tooling.md), [`audit-evidence.md`](audit-evidence.md)), or a planned emergency use
 4. If every event matches a record in its principal, target account and role, time, operation and result, add the notification to that record and finish
-5. If even one event does not match, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise). Do not wait for an answer from the person who may have used it
+5. If even one event does not match, go to section 4 of this document. Do not wait for an answer from the person who may have used it
 
 ### 3.2 A GuardDuty finding arrived
 
@@ -81,8 +81,8 @@ The rule does not filter by severity. A finding that a suppression rule archives
 
 1. Read the type, severity, account, resource and time of the finding. If the notification is not readable, open the finding in the GuardDuty console of the security account
 2. If it is the sample finding of the monthly test, add it to that record and finish
-3. For Critical and High, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
-4. For Medium, find out what caused it and whether it was authorized. If you cannot tell either, treat the resource as compromised and go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
+3. For Critical and High, go to section 4 of this document
+4. For Medium, find out what caused it and whether it was authorized. If you cannot tell either, treat the resource as compromised and go to section 4 of this document
 5. If the resource belongs to a service, tell the service side the type, resource, time and account. If it belongs to the platform, the platform owner decides the fix, and the fix goes through Git
 6. For Low, look for repetition of the same type or the same resource in the weekly review
 
@@ -93,7 +93,7 @@ These four say that the path from EventBridge to the Topic is broken, not what t
 1. Do not wait for the fix. In the GuardDuty console of the security account, provider region, read the findings and compare their IDs with the ones that reached Slack. Start from two days before the first notification of this failure. EventBridge retries for up to 24 hours, so a finding can be older than the alarm. Handle each one that did not arrive with 3.2. This works whichever of the four fired
 2. Run 3.1 of [`security-tooling.md`](security-tooling.md) to find where the path is broken. It is `❌` for an alarm that is in `ALARM`
 3. If it reports messages in the dead-letter queue, read them with 3.3 of [`security-tooling.md`](security-tooling.md) as additional evidence. This needs the temporary `terraform_plan` profile. One run reads at most 10 messages and does not delete them, so the same message can appear again. Do not take what you read as all of them. If a message holds an event older than where you started in step 1, compare again from that time
-4. If the cause is in the declaration, fix it in a Pull Request. If someone changed the path by hand, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
+4. If the cause is in the declaration, fix it in a Pull Request. If someone changed the path by hand, go to section 4 of this document
 
 `-success-rate` counts attempts, so a retry may have delivered the finding. `-dlq-failed` says that the finding is not in the queue either.
 
@@ -105,7 +105,7 @@ The alarm says that nothing was written under `AWSLogs/` of the vault for one ho
 2. Read the trail side: in the CloudTrail console of the security account, whether the organization trail is logging, and its latest delivery error and delivery time
 3. Read the vault side: the Bucket Policy of the vault and the state of its key. Section 3 of [`audit-evidence.md`](audit-evidence.md) also reads the vault, and its alarm line is `❌` while the alarm fires
 4. If a change of this repository caused it, promote a change that returns it
-5. If no change explains it, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise). Stopping the trail is also a way to hide other operations
+5. If no change explains it, go to section 4 of this document. Stopping the trail is also a way to hide other operations
 6. After the fix, confirm in the CloudTrail console that the trail's latest delivery time is after the fix, and in the vault that an object of the organization trail with a `LastModified` after the fix exists. Section 3 of [`audit-evidence.md`](audit-evidence.md) does not show this, because for the trail it reads one object of any age and `SINCE` does not apply to it
 7. Wait for the next hourly evaluation, and confirm that the alarm is `OK`
 8. Record the period with no delivery. This document has no step that recovers the records of that period
@@ -126,7 +126,7 @@ Each replication rule has its own pair of alarms. The GuardDuty landing Bucket h
 1. Open Cost Explorer with the `billing` profile of the account in the name. The budget of the management account covers the whole organization, so split it by linked account first, and then read that account's services
 2. Split the month by service and by day, and find the service and the day the cost rose
 3. Find the reason: a planned change, growth in use, a resource left behind, or use nobody knows
-4. For use nobody knows, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
+4. For use nobody knows, go to section 4 of this document
 5. If the service side's resources caused it, tell the service side the service, the day and the amount
 6. For a planned change or growth, the platform owner decides whether to change the budget. The value is an input of [`usecases/finops/README.md`](../../usecases/finops/README.md), so change it in a Pull Request
 

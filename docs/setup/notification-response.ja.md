@@ -65,10 +65,10 @@
 通知が運ぶのは事象の種類だけである。誰が・どこで・何をしたかは CloudTrail に在る。失敗した使用でも同じ alarm が鳴る。
 
 1. security のアカウントの Log Group `<project>-security-sec-cloudtrail-logs` で、alarm の対象の期間に在る、その種類の事象をすべて読む。CloudTrail からの配信には時間が掛かるので、通知の時刻から遡って読む。事象ごとに、主体、対象のアカウントと role、時刻、操作、送信元の IP、結果を読む
-2. 事象が無ければ、alarm の状態を直接変える試験（[`security-tooling.md`](security-tooling.md) の 3.9）の記録を探す。alarm の履歴に、変えた理由が在る。履歴と記録が合えば終える。合わなければ [4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
+2. 事象が無ければ、alarm の状態を直接変える試験（[`security-tooling.md`](security-tooling.md) の 3.9）の記録を探す。alarm の履歴に、変えた理由が在る。履歴と記録が合えば終える。合わなければこの文書の 4 へ進む
 3. 事象ごとに記録を探す。毎月の試験（[`organization-baseline.md`](organization-baseline.md) の 3.6）、break-glass の role を使う確かめ（[`security-tooling.md`](security-tooling.md)、[`audit-evidence.md`](audit-evidence.md)）、予定した緊急の使用のどれか
 4. すべての事象が、主体、対象のアカウントと role、時刻、操作、結果で記録に合えば、その記録に通知を書き足して終える
-5. 1つでも合わなければ、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む。使ったかもしれない人の答えを待たない
+5. 1つでも合わなければ、この文書の 4 へ進む。使ったかもしれない人の答えを待たない
 
 ### 3.2 GuardDuty の finding が届いた
 
@@ -83,8 +83,8 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 1. finding の種類・重さ・アカウント・資源・時刻を読む。通知から読めなければ、security のアカウントの GuardDuty のコンソールで開く
 2. 毎月の試験の sample finding なら、その記録に書き足して終える
-3. Critical と High は、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
-4. Medium は、何が起こしたかと、許された操作かを調べる。どちらかが分からなければ、その資源は侵害されたものとして扱い、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
+3. Critical と High は、この文書の 4 へ進む
+4. Medium は、何が起こしたかと、許された操作かを調べる。どちらかが分からなければ、その資源は侵害されたものとして扱い、この文書の 4 へ進む
 5. 資源がサービスのものなら、種類・資源・時刻・アカウントをサービス側へ伝える。管理基盤のものなら、直し方を管理基盤の所有者が決め、Git を通して直す
 6. Low は、週の見直しで、同じ種類か同じ資源の繰り返しを見る
 
@@ -95,7 +95,7 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の finding を読み、Slack に届いたものと ID で照らす。この失敗の最初の通知の2日前から読む。EventBridge は最大24時間再試行するので、finding は alarm より古いことがある。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
 2. [`security-tooling.md`](security-tooling.md) の 3.1 を行い、経路のどこが壊れたかを見つける。`ALARM` の alarm の行は `❌` になる
 3. dead-letter queue に message が在ると出たら、[`security-tooling.md`](security-tooling.md) の 3.3 で、補助の証拠として読む。一時の `terraform_plan` の profile が要る。1回に読むのは最大10件で、消さないので、同じ message がまた出ることがある。読んだものを全部だと思わない。手順 1 の始まりより古い事象が message に在れば、その時刻から照らし直す
-4. 原因が宣言に在れば、Pull Request で直す。誰かが経路を手で変えていたら、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
+4. 原因が宣言に在れば、Pull Request で直す。誰かが経路を手で変えていたら、この文書の 4 へ進む
 
 `-success-rate` は試行を数えるので、再試行で届いたかもしれない。`-dlq-failed` は、finding が queue にも無いことを言う。
 
@@ -107,7 +107,7 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 2. trail の側を読む。security のアカウントの CloudTrail のコンソールで、組織の trail が記録中かと、最後の配信のエラーと配信の時刻を見る
 3. 保管庫の側を読む。保管庫の Bucket Policy と鍵の状態を見る。[`audit-evidence.md`](audit-evidence.md) の 3 も保管庫を読む。alarm が鳴っている間、その alarm の行は `❌` になる
 4. このリポジトリの変更が原因なら、それを戻す変更を昇格する
-5. 説明のつく変更が無ければ、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む。trail を止めることは、ほかの操作を隠す手でもある
+5. 説明のつく変更が無ければ、この文書の 4 へ進む。trail を止めることは、ほかの操作を隠す手でもある
 6. 直した後、CloudTrail のコンソールで trail の最後の配信の時刻が直した後であることと、保管庫に、`LastModified` が直した後の、組織の trail の object が在ることを確かめる。[`audit-evidence.md`](audit-evidence.md) の 3 ではこれが分からない。trail については古さを問わず object を1つ読むだけで、`SINCE` も当たらない
 7. 次の1時間ごとの評価を待ち、alarm が `OK` であることを確かめる
 8. 配信の無かった期間を記録する。この文書は、その期間の記録を取り戻す手順を持たない
@@ -128,7 +128,7 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 1. 名前に在るアカウントの `billing` の profile で Cost Explorer を開く。管理アカウントの予算は組織の全体を見るので、先に連結アカウント別に分け、それからそのアカウントのサービスを読む
 2. その月をサービス別と日別に分け、費用が上がったサービスと日を見つける
 3. 理由を見つける。予定した変更、使用の増加、残った資源、誰にも覚えの無い使用のどれか
-4. 誰にも覚えの無い使用なら、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
+4. 誰にも覚えの無い使用なら、この文書の 4 へ進む
 5. サービス側の資源が原因なら、サービス・日・金額をサービス側へ伝える
 6. 予定した変更か使用の増加なら、予算を変えるかを管理基盤の所有者が決める。値は [`usecases/finops/README.md`](../../usecases/finops/README.md) の入力なので、Pull Request で変える
 
