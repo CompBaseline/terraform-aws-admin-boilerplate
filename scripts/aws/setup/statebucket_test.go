@@ -306,13 +306,15 @@ func Test_createStateBucket(t *testing.T) {
 			t.Parallel()
 
 			var (
-				out   bytes.Buffer
-				shown string
+				out    bytes.Buffer
+				shown  string
+				before []string
 			)
 
 			f := stateBucketWorld(t, sbCreated)
 			term := newTerminal(hookReader{func() {
 				shown = out.String()
+				before = f.ops()
 
 				change(f)
 			}, strings.NewReader(sbInput)}, &out, true)
@@ -320,6 +322,8 @@ func Test_createStateBucket(t *testing.T) {
 			require.ErrorIs(t, createStateBucket(testOptionsUC(nil), testClient(f, stateBucketWrites...), term), errPrecondition)
 			assert.Empty(t, f.writes())
 			assert.Contains(t, shown, "+ Public Access Block")
+			assert.Contains(t, shown, "+ 版管理を Enabled")
+			assert.Contains(t, before, describeOrg)
 		})
 	}
 
