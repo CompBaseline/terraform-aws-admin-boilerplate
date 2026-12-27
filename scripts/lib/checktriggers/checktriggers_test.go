@@ -36,7 +36,11 @@ const prHead = "  pull_request:\n    types: [opened, synchronize, reopened]\n"
 
 func TestEvents(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []Event{PullRequest, Push, Manual}, Events())
+
+	t.Run("Pull Request・push・手動の順に返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []Event{PullRequest, Push, Manual}, Events())
+	})
 }
 
 func TestRender(t *testing.T) {
@@ -114,7 +118,22 @@ func TestRender(t *testing.T) {
 		got, err := Render(all, branches(), Events())
 		require.NoError(t, err)
 		assert.Equal(t, prHead+bothLines+"  workflow_dispatch:\n", got[RemovalWorkflow].On)
-		assert.Contains(t, got[RemovalWorkflow].Concurrency, "|| github.run_id }}")
+		assert.Equal(t, "concurrency:\n  group: removal-gate-${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.ref || github.run_id }}\n  cancel-in-progress: true\n", got[RemovalWorkflow].Concurrency)
+	})
+
+	for _, sel := range []string{checksdecl.SelectRemoval, checksdecl.SelectRemovalTool} {
+		t.Run("取り除きで選ぶ検査が "+sel+" の1件だけでも、手動の起動を置く", func(t *testing.T) {
+			t.Parallel()
+			got, err := Render(decl(check("a", nil), check("s", func(c *checksdecl.Check) { c.Select = sel })), branches(), []Event{Manual})
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{RemovalWorkflow: "  workflow_dispatch:\n"}, on(got))
+		})
+	}
+
+	t.Run("手動の起動だけを求めて対象が0件なら ErrEmpty", func(t *testing.T) {
+		t.Parallel()
+		_, err := Render(decl(check("a", nil)), branches(), []Event{Manual})
+		require.ErrorIs(t, err, ErrEmpty)
 	})
 
 	t.Run("取り除きで選ぶ検査が無ければ、手動の起動を置かずに成功する", func(t *testing.T) {

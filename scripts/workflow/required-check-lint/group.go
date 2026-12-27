@@ -39,10 +39,9 @@ var selectSpec = pollSpec{
 	perms: map[string]string{"contents": "read"},
 }
 
-// removalGateIf は、取り除きの検証の判定の job の if: の字面。呼んだ検査が落ちても走り、ブランチを選んだ手動の起動でだけ走る。
+// removalGateIf の always() は、呼んだ検査が落ちても判定を走らせるため。
 const removalGateIf = "${{ always() && github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' }}"
 
-// removalGateSpec は、取り除きの検証の判定の job の step の形。
 var removalGateSpec = pollSpec{
 	job:      "removed-tree-gate",
 	checkout: map[string]string{"persist-credentials": "false"},
@@ -136,7 +135,6 @@ func groupJobsFindings(g checkGroup, d wfDoc, byName map[string]wfDoc, checksPat
 	return findings
 }
 
-// ownJobs は、検査を呼ぶ job のほかに置ける job の id を返します。
 func (g checkGroup) ownJobs(fixed []string) []string {
 	if !g.manual {
 		return fixed
@@ -175,8 +173,7 @@ func removalGateFindings(g checkGroup, d wfDoc, download gomodules.Download) []l
 	return findings
 }
 
-// removalGateKeyFindings は、判定の job j が決めた key だけを持ち、g の検査の呼び出しのすべてをちょうど待ち、if: が
-// [removalGateIf] であることを検査します。待たない呼び出しの失敗は、判定に現れない。
+// removalGateKeyFindings は、判定の job j の key と needs と if: を検査します。needs から漏れた呼び出しの失敗は、判定に現れない。
 func removalGateKeyFindings(g checkGroup, j wfJob, add func(int, string, ...any)) {
 	allowed := []string{"needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"}
 	for i := 0; i+1 < len(j.node.Content); i += 2 {

@@ -4,8 +4,8 @@ run-name: ${{ github.event.pull_request && format('pr={0} base={1} action={2}', 
 # check-triggers-title:end
 
 # 取り除きに関わるかで選ぶ検査（checks.json の select）をまとめて起動する（ADR-0603 決定17）。GitHub の paths では表せない選び方
-# なので、線への Pull Request で常に起動し、gate と同じ判定で、関わるときだけ呼ぶ。手動の起動では絞らずに呼び、昇格する commit の
-# 取り除きの検証になる（ADR-0603 決定37。打つ人と順は docs/setup/release.md）。
+# なので、線への Pull Request で常に起動し、gate と同じ判定で、関わるときだけ呼ぶ。手動の起動では絞らずに
+# すべてを呼ぶ（ADR-0603 決定37。昇格の手順は docs/setup/release.md）。
 
 on:
   # check-triggers:begin

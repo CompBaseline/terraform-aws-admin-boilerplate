@@ -806,6 +806,13 @@ func Test_runLinePoll_removal(t *testing.T) {
 		_, err := poll(t, []string{removed, always}, done(1, ".github/workflows/always.yaml", "failure"))
 		require.ErrorIs(t, err, errFailed)
 	})
+	t.Run("取り除きの検査を挟んだ2件目の検査が失敗しても落ちる", func(t *testing.T) {
+		t.Parallel()
+		second := strings.ReplaceAll(always, "always", "second")
+		_, err := poll(t, []string{always, removed, second, rest}, done(1, ".github/workflows/always.yaml", "success"), done(2, ".github/workflows/second.yaml", "failure"))
+		require.ErrorIs(t, err, errFailed)
+		assert.ErrorContains(t, err, "second")
+	})
 	t.Run("待つ検査が1つも無ければ、合格にしない", func(t *testing.T) {
 		t.Parallel()
 		_, err := poll(t, []string{removed, rest})

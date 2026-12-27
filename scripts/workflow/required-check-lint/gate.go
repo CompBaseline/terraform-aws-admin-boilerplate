@@ -343,7 +343,7 @@ func (d wfDoc) event(name string) (wfEvent, bool) {
 
 func (j wfJob) get(key string) (*yaml.Node, *yaml.Node) { return lookup(j.node, key) }
 
-// treeChecks は、手動の検証が呼ぶ検査を宣言の順に返します。どれかは checksdecl の TreeChecks が決めます。
+// treeChecks は、手動の検証が呼ぶ検査を宣言の順に返します。
 func treeChecks(d checksdecl.Decl) []checksdecl.Check {
 	names := map[string]bool{}
 	for _, n := range d.TreeChecks() {

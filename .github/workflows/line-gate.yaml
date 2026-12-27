@@ -1,8 +1,7 @@
 name: Line Gate
 
 # 線へ入った commit について、その push で起動した required の木の検査の run を待つ（ADR-0603 決定37・38）。plan は待たない。
-# 昇格は、その commit の line-gate を待つ。
-# 取り除いた後の木の検査も待たない。昇格の前に removal-gate.yaml を手で起動して走らせる。 # remover:line
+# select を持つ検査は、removal-gate.yaml の手動の起動が走らせる（docs/setup/release.md）。 # remover:line
 
 on:
   push:

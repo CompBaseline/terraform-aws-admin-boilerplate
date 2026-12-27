@@ -27,11 +27,11 @@ The drift check plans the head of each env's deploy branch. The record counts a 
 Promote the same commit of the release line to all six envs, and tag only after all the promotion Pull Requests are merged. Pin the commit to promote only after that commit's line verification (`line-gate`) succeeds. If the next commit lands on the same line before that success, the line verification run of the previous commit is cancelled, and a promotion Pull Request whose head is that commit cannot satisfy required (ADR-0603 decision 37).
 
 <!-- remover:begin -->
-The checks on the tree after removal do not run on the push. Start them for the commit to promote, before opening the promotion Pull Requests. One run serves all six envs.
+The checks on the tree after removal do not run on the push. Start them for the commit to promote, before opening the promotion Pull Requests. One run serves all six envs. Do not merge into the line from the start of that run until the promotion Pull Requests are merged: their head follows the line, and a new tip has no success of its own.
 
 1. While that commit is the tip of the line, run `gh workflow run removal-gate.yaml --ref <line>`, and confirm that the run it created has that commit as its SHA. If the line moved first, start over from the new tip
 2. Wait for both `line-gate` and that run to succeed. They run at the same time
-3. Open the promotion Pull Requests. If one was opened earlier, re-run its `deploy-source-check-<env>` after the success
+3. Confirm the line is still at that commit, and open the promotion Pull Requests. Open the one to `production` after the apply of `develop` or `staging` succeeded for that commit (ADR-0603 decision 43). If one was opened earlier, re-run its `deploy-source-check-<env>` after the success
 4. If the run fails, merge a Pull Request that fixes the cause into the line, and start over from the new tip. To check the fix before the merge, start the same workflow with the work branch as `--ref`; that run does not count for a promotion
 
 <!-- remover:end -->

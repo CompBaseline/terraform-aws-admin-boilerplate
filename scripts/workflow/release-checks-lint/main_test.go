@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -300,6 +301,17 @@ func Test_checkChecks(t *testing.T) {
 	t.Run("木だけで決まる必須の検査がちょうど宣言にあれば違反を返さない", func(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, checkChecks(decl(t), parse(t, checksJSON)))
+	})
+
+	t.Run("取り除きで選ぶ検査も、宣言へ振ることを求める", func(t *testing.T) {
+		t.Parallel()
+		selected := func(name string) string {
+			from := `{"name": "go-lint", "workflow": "go-lint.yaml", "paths": [], "scope": "tree", "required": true}`
+			require.Contains(t, checksJSON, from)
+			return strings.Replace(checksJSON, from, `{"name": "`+name+`", "workflow": "`+name+`.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"}`, 1)
+		}
+		assert.Empty(t, checkChecks(decl(t), parse(t, selected("go-lint"))))
+		assert.Contains(t, messages(checkChecks(decl(t), parse(t, selected("removed")))), "検査 removed（木だけで決まる必須の検査）が common_checks にも other_checks にもありません")
 	})
 
 	t.Run("振られていない検査と、木だけで決まる必須の検査でない宣言をそれぞれ返す", func(t *testing.T) {

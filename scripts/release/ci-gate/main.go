@@ -508,8 +508,8 @@ func pollOwn(ctx context.Context, api runsAPI, own ownPull, c clock, exps []expe
 	return rows, own.unchanged(s, counted)
 }
 
-// runLinePoll は、line-poll のサブコマンドの判定を行う。線への push でだけ、push した commit（--decl-rev）の宣言で線の検証が待つ検査（[checksdecl.Decl.LineCheckDecls]）の、
-// その線への push の run を問い合わせて判定する。
+// runLinePoll は、線への push でだけ、push した commit（--decl-rev）の宣言の [checksdecl.Decl.LineCheckDecls] の検査を、その
+// commit とその線への push の run で判定する。
 func runLinePoll(o options, d checksdecl.Decl, b branchdecl.Branches, api runsAPI, getenv func(string) string, c clock, out io.Writer) error {
 	if o.event != "push" {
 		return xerrors.Wrapf(errEvent, "event=%q", o.event)

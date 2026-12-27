@@ -169,8 +169,8 @@ func Parse(raw []byte) (Decl, error) {
 	return d, nil
 }
 
-// validSelect は、select を持つ検査 c の形を検めます。select の検査は、昇格の前に絞らずに走らせる検査（scope が tree で
-// required）に限る —— 取り除きの検証に無い検査を規則で省くと、省いた変更で誰も走らせない。
+// validSelect は、select を持つ検査 c の形を検めます。Pull Request で省いた検査も昇格の前に走るよう、select は scope が tree で
+// required の検査に限る。
 func validSelect(c Check, at func(string, ...any) error) error {
 	switch {
 	case c.Select == "":
@@ -330,7 +330,7 @@ const CallerPrefix = "call-"
 func CallerJob(name string) string { return CallerPrefix + name }
 
 // TreeChecks は、木だけで決まる検査（scope が tree で required、かつ plan_env を持たないもの）の名前を宣言の
-// 順に返す。線の検証はこのうち [Decl.LineCheckDecls] を、取り除きの検証は残りを走らせ、手動の検証は全部を呼ぶ。plan の扱いは ADR-0603 決定13・35 が持つ。
+// 順に返す。plan を外す根拠は ADR-0603 決定13 が持つ。
 func (d Decl) TreeChecks() []string {
 	decls := d.TreeCheckDecls()
 	out := make([]string, 0, len(decls))

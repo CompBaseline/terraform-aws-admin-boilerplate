@@ -206,6 +206,48 @@ func Test_gateFindings(t *testing.T) {
 		assert.Contains(t, messages(gateFindings(grouped, srcs)), "job `call-r1` は 1 件必要です（実際: 0）")
 	})
 
+	removal := with(groupDecl().Checks[0], groupDecl().Checks[3])
+	const manual = "  workflow_dispatch:\n"
+	// removalMessages は、生成した起動条件を持つ removal-gate.yaml を edit で変えた木の、そのファイルへの違反。edit が nil なら置かない。
+	removalMessages := func(t *testing.T, edit func(string) string) string {
+		t.Helper()
+		srcs := append(valid(), Source{File: "wf/r1.yaml", Source: calledR1}, Source{File: "wf/r2.yaml", Source: calledR2})
+		if edit != nil {
+			base := swap(t, removalSrc, "on:\n  pull_request:\n  workflow_dispatch:\n", "on:\n  workflow_call:\n")
+			src := swap(t, withTriggers(removal.decl, adminOnly, checktriggers.RemovalWorkflow, base), "  workflow_call:\n", "")
+			srcs = append(srcs, Source{File: "wf/removal-gate.yaml", Source: edit(src)})
+		}
+		var own []lintreport.Finding
+		for _, f := range gateFindings(removal, srcs) {
+			if f.File == "wf/removal-gate.yaml" {
+				own = append(own, f)
+			}
+		}
+		return messages(own)
+	}
+
+	t.Run("取り除きの検証の workflow が決めた形なら、そのファイルに違反は無い", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, removalMessages(t, func(s string) string { return s }))
+	})
+
+	t.Run("取り除きで選ぶ検査が在るのに removal-gate.yaml が無ければ違反にする", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, removalMessages(t, nil), "removal-gate.yaml がありません")
+	})
+
+	for name, c := range map[string]struct{ from, to, want string }{
+		"手動の起動を削る":             {manual, "", "検査の宣言から生成したものと違います"},
+		"手動の起動に入力を足す":          {manual, manual + "    inputs:\n      a:\n        type: string\n", "検査の宣言から生成したものと違います"},
+		"手動の起動の key を引用符で囲む":   {manual, "  'workflow_dispatch':\n", "印の間に置けるのは pull_request・push・workflow_dispatch だけです"},
+		"判定の job が呼び出しを1つ待たない": {"      - call-r1\n", "", "job `removed-tree-gate` の needs: は call-r1, call-r2 だけにします"},
+	} {
+		t.Run("取り除きの検証で"+name+"と違反にする", func(t *testing.T) {
+			t.Parallel()
+			assert.Contains(t, removalMessages(t, func(s string) string { return swap(t, s, c.from, c.to) }), c.want)
+		})
+	}
+
 	t.Run("部分を持つ検査の workflow が部分を選ばなければ違反にする", func(t *testing.T) {
 		t.Parallel()
 		parted := in

@@ -914,7 +914,7 @@ func Test_dropChecks(t *testing.T) {
 			assert.Empty(t, p.droppedChecks)
 		})
 
-		// required-check-lint と ci-gate line は、木だけで決まる必須の検査が無い宣言を ErrNoChecks で落とす。
+		// required-check-lint は、木だけで決まる必須の検査が無い宣言を ErrNoChecks で落とす。
 		t.Run("外すと木だけで決まる必須の検査が0件になるなら誤りにする", func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()

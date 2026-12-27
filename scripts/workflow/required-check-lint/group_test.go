@@ -63,7 +63,6 @@ const removalSrc = "on:\n  pull_request:\n  workflow_dispatch:\njobs:\n" + selec
     uses: ./.github/workflows/r2.yaml
 ` + removalGateSrc
 
-// removalGateSrc は、決めた形の、取り除きの検証の判定の job。
 const removalGateSrc = `  removed-tree-gate:
     needs:
       - call-r2
@@ -144,7 +143,6 @@ func Test_checkGroups(t *testing.T) {
 	assert.Equal(t, checktriggers.RemovalWorkflow, got[0].file)
 	assert.Equal(t, []string{"r1", "r2"}, []string{got[0].checks[0].Name, got[0].checks[1].Name})
 	assert.False(t, got[0].detect)
-	assert.Equal(t, []bool{true, false}, []bool{got[0].manual, got[1].manual}, "手動で起動するのは取り除きの検証だけ")
 	assert.Equal(t, checktriggers.PlanWorkflow, got[1].file)
 	require.Len(t, got[1].checks, 1)
 	assert.True(t, got[1].detect, "資格情報を取る plan だけが、検出の成功を待つ")
@@ -158,6 +156,17 @@ func Test_checkGroups(t *testing.T) {
 	assert.Equal(t, []string{"p1", "p2"}, []string{plans[0].Name, plans[1].Name})
 
 	assert.Empty(t, checkGroups(checksdecl.Decl{Checks: []checksdecl.Check{declCheck("a", "a.yaml", checksdecl.ScopeTree, true)}}))
+}
+
+func Test_checkGroups_manual(t *testing.T) {
+	t.Parallel()
+
+	t.Run("手動で起動するのは、取り除きの検証の組だけ", func(t *testing.T) {
+		t.Parallel()
+		got := checkGroups(groupDecl())
+		require.Len(t, got, 2)
+		assert.Equal(t, []bool{true, false}, []bool{got[0].manual, got[1].manual})
+	})
 }
 
 func Test_groupFindings(t *testing.T) {
@@ -265,6 +274,12 @@ func Test_removalGateFindings(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, find(t, removalSrc))
 	})
+	t.Run("宣言の順が名前の順と違っても、待つ集合が同じなら違反は無い", func(t *testing.T) {
+		t.Parallel()
+		reversed := g
+		reversed.checks = []checksdecl.Check{g.checks[1], g.checks[0]}
+		assert.Empty(t, removalGateFindings(reversed, parsed(t, "wf/x.yaml", removalSrc), gomodules.Download{}))
+	})
 	t.Run("判定の job が2件なら、実際の件数を挙げる", func(t *testing.T) {
 		t.Parallel()
 		d := parsed(t, "wf/x.yaml", removalSrc)
@@ -277,6 +292,8 @@ func Test_removalGateFindings(t *testing.T) {
 		"判定の job が無い":       {"  removed-tree-gate:\n", "  other:\n", "job `removed-tree-gate` は 1 件必要です（実際: 0）"},
 		"呼び出しを1つ待たない":       {"      - call-r1\n", "", "の needs: は call-r1, call-r2 だけにします"},
 		"needs が無い":         {"    needs:\n      - call-r2\n      - call-r1\n", "", "の needs: は call-r1, call-r2 だけにします"},
+		"needs がマッピング":      {"    needs:\n      - call-r2\n      - call-r1\n", "    needs:\n      call-r1: call-r2\n", "の needs: は call-r1, call-r2 だけにします"},
+		"needs にスカラーでない要素":  {"      - call-r1\n", "      - call-r1\n      - [call-r2]\n", "の needs: は call-r1, call-r2 だけにします"},
 		"呼び出しでない job を待つ":   {"      - call-r1\n", "      - call-r1\n      - select\n", "の needs: は call-r1, call-r2 だけにします"},
 		"落ちたら走らない":          {"always() && ", "", "の if: は"},
 		"タグでも走る":            {" && github.ref_type == 'branch'", "", "の if: は"},
