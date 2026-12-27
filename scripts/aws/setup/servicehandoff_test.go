@@ -223,7 +223,8 @@ func Test_isCostTagKey(t *testing.T) {
 	}{
 		"project の key を受ける":   {json.RawMessage(`"tabp:service"`), true},
 		"別の project の key を拒む": {json.RawMessage(`"other:service"`), false},
-		"前後の余分を拒む":             {json.RawMessage(`"xtabp:services"`), false},
+		"前の余分を拒む":              {json.RawMessage(`"xtabp:service"`), false},
+		"後ろの余分を拒む":             {json.RawMessage(`"tabp:services"`), false},
 		"空の文字列を拒む":             {json.RawMessage(`""`), false},
 		"null を拒む":             {json.RawMessage(`null`), false},
 		"文字列でない値を拒む":           {json.RawMessage(`["tabp:service"]`), false},
