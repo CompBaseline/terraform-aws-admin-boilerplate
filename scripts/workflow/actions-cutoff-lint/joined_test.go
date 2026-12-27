@@ -15,24 +15,34 @@ import (
 
 const goLintFile = "../../../.github/workflows/go-lint.yaml"
 
-// joinedJobs は、複数の検査を選びなしで1つの job に束ねた workflow と、その検査の step の id を走る順に並べたもの。
-var joinedJobs = []struct {
-	file, job string
-	checks    []string
-}{
-	{goLintFile, "go-lint", []string{"golangci", "gofmt"}},
-	// test-mapping はテストの前に走る。テストが作業木に書いたファイルを、対応するテストとして数えない。
-	{"../../../.github/workflows/go-test.yaml", "go-test", []string{"test-mapping", "cover-test", "cover-gate"}},
-	{"../../../.github/workflows/terraform-gates.yaml", "tf-lint", []string{"tf-static-check", "tf-fmt-check", "moved-detect"}},
+// joinedCheck は、束ねた検査の step。status は、落ちを出力の status に書いて成功で終わる step か。
+type joinedCheck struct {
+	id     string
+	status bool
 }
 
-// evalRows は、行 rows の実物の結果の欄を、step ごとの結果 step で評価した RESULTS の本文を返します。
-func evalRows(t *testing.T, rows []judgeRow, step func(judgeRow) stepRun) string {
+// joinedJobs は、複数の検査を選びなしで1つの job に束ねた workflow と、その検査の step を走る順に並べたもの。
+var joinedJobs = []struct {
+	file, job string
+	checks    []joinedCheck
+}{
+	{goLintFile, "go-lint", []joinedCheck{{"golangci", true}, {"gofmt", true}}},
+	// test-mapping はテストの前に走る。テストが作業木に書いたファイルを、対応するテストとして数えない。
+	{"../../../.github/workflows/go-test.yaml", "go-test", []joinedCheck{{"test-mapping", true}, {"cover-test", true}, {"cover-gate", true}}},
+	{"../../../.github/workflows/terraform-gates.yaml", "tf-lint", []joinedCheck{{"tf-static-check", false}, {"tf-fmt-check", false}, {"moved-detect", false}}},
+}
+
+// evalRows は、行 rows の実物の結果の欄を、欄が名指す step の結果 runs で評価した RESULTS の本文を返します。
+func evalRows(t *testing.T, rows []judgeRow, runs map[string]stepRun) string {
 	t.Helper()
 	var b strings.Builder
 	for _, r := range rows {
 		require.Empty(t, r.sel, "選びを持たない job の行が選びの欄を持っています")
-		b.WriteString(r.name + " " + evalResult(t, r.value, step(r)) + "\n")
+		ref, _, ok := resultRef(r.value)
+		require.True(t, ok, r.value)
+		run, ok := runs[ref]
+		require.True(t, ok, "行 %s が検査でない step %s の結果を読んでいます", r.name, ref)
+		b.WriteString(r.name + " " + evalResult(t, r.value, run) + "\n")
 	}
 	return b.String()
 }
@@ -43,29 +53,36 @@ func Test_joinedJudge(t *testing.T) {
 		t.Run(filepath.Base(c.file), func(t *testing.T) {
 			t.Parallel()
 			script, rows := realJudge(t, c.file, c.job)
-			passed := stepRun{"success", "success"}
+			// with は、検査 id の結果を run に替え、ほかを成功にした、step ごとの結果。
+			with := func(id string, run stepRun) map[string]stepRun {
+				out := map[string]stepRun{}
+				for _, k := range c.checks {
+					out[k.id] = stepRun{"success", ""}
+					if k.status {
+						out[k.id] = stepRun{"success", "success"}
+					}
+				}
+				if id != "" {
+					out[id] = run
+				}
+				return out
+			}
 
-			ok, out := runRaw(t, script, evalRows(t, rows, func(judgeRow) stepRun { return passed }))
+			ok, out := runRaw(t, script, evalRows(t, rows, with("", stepRun{})))
 			assert.True(t, ok, out)
 			ok, out = runRaw(t, script, "\n")
 			assert.False(t, ok, "判定する行が無い")
 			assert.Contains(t, out, "判定する step が1つもありません")
-			for _, bad := range rows {
-				_, kind, _ := resultRef(bad.value)
+			for _, bad := range c.checks {
 				runs := []stepRun{{"failure", ""}, {"skipped", ""}, {"cancelled", ""}}
-				if kind == kindStatus || kind == kindSkipStatus {
-					// 落ちを status に書いて成功で終わる step と、status を書かずに終わった step。
+				if bad.status {
+					// 落ちを status に書いて成功で終わった step と、status を書かずに終わった step。
 					runs = append(runs, stepRun{"success", "failure"}, stepRun{"success", ""})
 				}
 				for _, run := range runs {
-					ok, out := runRaw(t, script, evalRows(t, rows, func(r judgeRow) stepRun {
-						if r == bad {
-							return run
-						}
-						return passed
-					}))
-					assert.False(t, ok, "%s が %+v でも緑になった", bad.name, run)
-					assert.Contains(t, out, "success でない step: "+bad.name)
+					ok, out := runRaw(t, script, evalRows(t, rows, with(bad.id, run)))
+					assert.False(t, ok, "%s が %+v でも緑になった", bad.id, run)
+					assert.Contains(t, out, "success でない step: "+bad.id)
 				}
 			}
 		})
@@ -81,11 +98,14 @@ func Test_joinedJudge_order(t *testing.T) {
 			from := slices.IndexFunc(steps, func(st *yaml.Node) bool { return scalar(st, "id") == setupID })
 			to := slices.IndexFunc(steps, func(st *yaml.Node) bool { return scalar(st, "name") == judgeStep })
 			require.Less(t, from, to)
-			var ids []string
+			var want, ids []string
+			for _, k := range c.checks {
+				want = append(want, k.id)
+			}
 			for _, st := range steps[from+1 : to] {
 				ids = append(ids, scalar(st, "id"))
 			}
-			assert.Equal(t, c.checks, ids)
+			assert.Equal(t, want, ids)
 		})
 	}
 }
@@ -102,11 +122,14 @@ func Test_joinedJudge_comment(t *testing.T) {
 	assert.Equal(t, "${{ job.status }}", scalar(env, "JOB_STATUS"))
 
 	for name, c := range map[string]struct{ lint, fmt, job, want string }{
-		"全部が成功":             {"success", "success", "success", "PASS"},
-		"検査は成功で job が失敗":    {"success", "success", "failure", "FAIL"},
-		"golangci-lint が失敗": {"failure", "success", "failure", "FAIL"},
-		"gofmt が失敗":         {"success", "failure", "failure", "FAIL"},
-		"打ち切り":              {"success", "", "cancelled", ""},
+		"全部が成功":                   {"success", "success", "success", "PASS"},
+		"検査は成功で job が失敗":          {"success", "success", "failure", "FAIL"},
+		"golangci-lint が失敗":       {"failure", "success", "failure", "FAIL"},
+		"gofmt が失敗":               {"success", "failure", "failure", "FAIL"},
+		"検査は成功で job が打ち切り":        {"success", "success", "cancelled", ""},
+		"golangci-lint が失敗して打ち切り": {"failure", "", "cancelled", "FAIL"},
+		"gofmt が失敗して打ち切り":         {"success", "failure", "cancelled", "FAIL"},
+		"打ち切り":                    {"success", "", "cancelled", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

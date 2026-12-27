@@ -251,7 +251,13 @@ func Test_jobJudgeMessages(t *testing.T) {
 		assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, {id: id, run: writes}}, 2), "報告の step %s は判定の後ろに置ける", id)
 	}
 	assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, {uses: "actions/upload-artifact@x"}}, 2), "run: を持たない step は判定の後ろに置ける")
-	assert.Empty(t, jobJudgeMessages([]judgeStepNode{{id: "early", run: "x\n"}, setup, one, judge}, 3), "status を書かない準備の step は setup の前に置ける")
+	for _, run := range []string{"x\n", "echo \"status=ready\"\n"} {
+		assert.Empty(t, jobJudgeMessages([]judgeStepNode{{id: "early", run: run}, setup, one, judge}, 3), "出力の status を書かない準備の step は setup の前に置ける: %s", run)
+	}
+	hiding := judge
+	hiding.run = "make late || " + writes
+	assert.Equal(t, []string{"判定の step は GITHUB_OUTPUT へ書きません。判定の step の中の失敗を出力に残しても、合否に数える相手がいません"},
+		jobJudgeMessages([]judgeStepNode{setup, one, hiding}, 2))
 }
 
 func Test_selectionMessages(t *testing.T) {

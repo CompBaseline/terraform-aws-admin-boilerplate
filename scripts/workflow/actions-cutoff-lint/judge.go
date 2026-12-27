@@ -20,6 +20,7 @@ const (
 	setupID    = "setup"
 	statusID   = "status"
 	commentID  = "comment"
+	outputFile = "GITHUB_OUTPUT"
 )
 
 var (
@@ -96,7 +97,8 @@ type resultRow struct {
 //   - status の step は判定の step より後ろに置く
 //   - 判定の step より後ろで run: を持てるのは、結果を報告する step（id が status か comment）だけ。検査を後ろへ移すと、
 //     落ちを status に書いて成功で終わっても、判定が読めない。報告の step が中で何を走らせるかは見ない
-//   - 判定の step より前で status を書く step は、setup と判定の間に id を付けて置く
+//   - 判定の step は出力を書かない。中で走らせた検査の落ちを出力に残して成功で終わる形を置かせない
+//   - 判定の step より前で出力の status を書く step は、setup と判定の間に id を付けて置く
 //   - 判定の step は job に1つで、if: は [judgeIf] か always()。部分の step を持つ job は判定の step を持つ。
 //     部分の結果を Pull Request へ書くだけの step は、部分の step に数えない
 //
@@ -174,7 +176,9 @@ func jobJudgeMessages(steps []judgeStepNode, j int) []string {
 		switch {
 		case k > j && st.run != "" && st.id != statusID && st.id != commentID:
 			out = append(out, fmt.Sprintf("%d 行目の step は判定の後ろで run: を持っています。判定の後ろに置けるのは、id が %s か %s の報告の step だけです。検査は setup と判定の間に id を付けて置いてください", st.line, statusID, commentID))
-		case k < j && !ok && st.id != statusID && writesStatus.MatchString(st.run):
+		case k == j && strings.Contains(st.run, outputFile):
+			out = append(out, "判定の step は "+outputFile+" へ書きません。判定の step の中の失敗を出力に残しても、合否に数える相手がいません")
+		case k < j && !ok && st.id != statusID && writesStatus.MatchString(st.run) && strings.Contains(st.run, outputFile):
 			out = append(out, fmt.Sprintf("%d 行目の step は出力の status を書くのに、判定が結果を読めません。setup と判定の間に id を付けて置いてください", st.line))
 		}
 	}
