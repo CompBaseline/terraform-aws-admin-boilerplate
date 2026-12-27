@@ -101,6 +101,7 @@ unsupported:
 - permission set の一覧・中身・セッションを入力で変えること。管理アカウントへ group で割り当てること（[organization-baseline/ADR-0204](docs/adr/0204-identity-center-permission-sets.md) 決定1・4）
 - 主体の ID を plan から隠すこと。parameter の値は plan の JSON と state に平文で入る。どちらも暗号化した Bucket にだけ置く
 - 管理アカウントの root による変更。SCP が効かない（[ADR-0602](../../docs/adr/0602-bootstrap-and-ci-authentication.md) 決定11）
+- メンバーアカウントの閉鎖。閉じるのに要る部品は無く、順序と部品の一覧は [`docs/setup/account-closure.md`](../../docs/setup/account-closure.md) が持つ。security と log-archive のアカウントの閉鎖は、そこでも対象にしない
 - メンバーアカウントの名前の変更。apply-identity の role に `account:PutAccountName` を与えないので、名前が変わる変更は apply で拒まれる
 - メンバーアカウントのメールを Terraform で変えること。メールの変更は作り直しになり、`prevent_destroy` が止める。AWS の側で変えてから parameter を合わせる（[`docs/setup/organization-baseline.md`](../../docs/setup/organization-baseline.md)）
 - メールを plan から隠すこと。parameter の値は plan の JSON に平文で入る。plan の JSON は暗号化した tfplan の Bucket にだけ置く

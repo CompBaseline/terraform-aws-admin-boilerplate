@@ -99,6 +99,7 @@ unsupported:
 - Changing the list, content, or sessions of permission sets through input. Assigning to the management account by group ([organization-baseline/ADR-0204](docs/adr/0204-identity-center-permission-sets.md) decisions 1 and 4)
 - Hiding principal IDs from the plan. Parameter values enter the plan JSON and the state in plaintext. Both are placed only in encrypted Buckets
 - Changes made by the management account root. SCPs do not apply to it ([ADR-0602](../../docs/adr/0602-bootstrap-and-ci-authentication.md) decision 11)
+- Closing member accounts. The parts that closing needs do not exist, and [`docs/setup/account-closure.md`](../../docs/setup/account-closure.md) holds the order and the list of them. Closing the accounts of security and log-archive is not covered even there
 - Renaming member accounts. The apply-identity role is not given `account:PutAccountName`, so a change that renames is rejected at apply
 - Changing member account emails with Terraform. An email change means recreation, and `prevent_destroy` stops it. Change it on the AWS side, then align the parameter ([`docs/setup/organization-baseline.md`](../../docs/setup/organization-baseline.md))
 - Hiding emails from the plan. Parameter values enter the plan JSON in plaintext. The plan JSON is placed only in the encrypted tfplan Bucket
