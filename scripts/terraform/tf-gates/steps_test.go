@@ -342,7 +342,7 @@ func Test_runEachN(t *testing.T) {
 		// 止めが記録されている。
 		w := &signalWriter{sub: "a の診断", ch: make(chan struct{})}
 		var cCalled atomic.Bool
-		err := runEachN("tf-x", targets, w, detectLint, 2, func(tg target) *exec.Cmd {
+		err := runEachN("tf-x", targets, w, detectLint, 2, after(func(tg target) *exec.Cmd {
 			switch tg.rel {
 			case "b":
 				<-w.ch
@@ -350,7 +350,7 @@ func Test_runEachN(t *testing.T) {
 				cCalled.Store(true)
 			}
 			return cmdOf(tg)
-		})
+		}, "a", "b"))
 		require.ErrorIs(t, err, errToolFailed)
 		assert.False(t, cCalled.Load(), "打ち切った後の対象を配らない")
 		assert.Equal(t, "a の診断\nb\n", w.buf.String())
