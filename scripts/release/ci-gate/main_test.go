@@ -296,6 +296,18 @@ func Test_run(t *testing.T) {
 			})
 		}
 
+		t.Run("poll は引き継ぐ検査が木に無いまま検査を外せば、問い合わせずに errHandover で名指す", func(t *testing.T) {
+			t.Parallel()
+			base := strings.Replace(removableDecl, `"removable": "使わない"`, `"removable": "使わない", "successor": "next"`, 1)
+			list, n := listSeq(t, runsQuery{}, runs())
+			api, _ := fakeAPI(list)
+			var out bytes.Buffer
+			err := runWith(prArgs("poll"), repoOf(base, removedGoHead).reader(), prEnv(t, "head"), &out, api, newFakeClock().clock())
+			require.ErrorIs(t, err, errHandover)
+			require.ErrorContains(t, err, "go → next")
+			assert.Equal(t, 0, *n)
+		})
+
 		t.Run("changes は Pull Request の木の分岐の宣言の JSON が壊れていれば ErrDeclaration を返し、出力を作らない", func(t *testing.T) {
 			t.Parallel()
 			head := maps.Clone(newDeployHead)

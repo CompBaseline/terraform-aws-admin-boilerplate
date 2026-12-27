@@ -239,7 +239,9 @@
         "scripts/go.sum"
       ],
       "scope": "change",
-      "required": true
+      "required": true,
+      "removable": "cooldown の job が同じ検査を走らせる",
+      "successor": "cooldown"
     },
     {
       "name": "go-cooldown",
@@ -257,7 +259,9 @@
         "scripts/go.sum"
       ],
       "scope": "change",
-      "required": true
+      "required": true,
+      "removable": "cooldown の job が同じ検査を走らせる",
+      "successor": "cooldown"
     },
     {
       "name": "aws-cli-signature",
@@ -774,7 +778,9 @@
         "env/**"
       ],
       "scope": "tree",
-      "required": true
+      "required": true,
+      "removable": "iac-scan の job が同じ検査を走らせる",
+      "successor": "iac-scan"
     },
     {
       "name": "kics",
@@ -801,7 +807,9 @@
         "env/**"
       ],
       "scope": "tree",
-      "required": true
+      "required": true,
+      "removable": "iac-scan の job が同じ検査を走らせる",
+      "successor": "iac-scan"
     },
     {
       "name": "semgrep",
@@ -828,7 +836,9 @@
         "env/**"
       ],
       "scope": "tree",
-      "required": true
+      "required": true,
+      "removable": "iac-scan の job が同じ検査を走らせる",
+      "successor": "iac-scan"
     },
     {
       "name": "trivy-config",

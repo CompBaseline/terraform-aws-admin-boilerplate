@@ -43,7 +43,7 @@ var (
 
 	declKeys = map[string]bool{
 		"checks": true, "name": true, "workflow": true, "paths": true, "scope": true, "required": true, "plan_env": true,
-		"bases": true, "contexts": true, "parts": true, "select": true, "removable": true,
+		"bases": true, "contexts": true, "parts": true, "select": true, "removable": true, "successor": true,
 	}
 )
 
@@ -67,6 +67,9 @@ type Check struct {
 	// Removable は、この検査を宣言から外す Pull Request を gate が通してよい理由（ADR-0603 決定18）。無ければ通さない。gate は
 	// base の宣言の値を読むので、印を足す Pull Request と外す Pull Request は分かれる。
 	Removable Reason `json:"removable,omitempty"`
+	// Successor は、この検査を外した後に同じ検査を走らせる検査の名前。Removable と一緒にだけ置く。外す Pull Request の木で
+	// [HandoverGaps] が1つでも在れば、gate は通さない。まだ宣言に無い名前も置ける —— 引き継ぐ検査は、外す Pull Request で足す。
+	Successor string `json:"successor,omitempty"`
 }
 
 // Part は、検査の job の中の、自分の入力が変わったときだけ走る step の組1つ。Name は宣言の中で検査の名前とも他の部分の
@@ -147,6 +150,9 @@ func Parse(raw []byte) (Decl, error) {
 			return Decl{}, at("bases は %q と %q の重複の無い空でない配列にします", BaseLine, BaseDeploy)
 		}
 		if err := validSelect(c, at); err != nil {
+			return Decl{}, err
+		}
+		if err := validSuccessor(c, at); err != nil {
 			return Decl{}, err
 		}
 		for _, p := range c.Paths {

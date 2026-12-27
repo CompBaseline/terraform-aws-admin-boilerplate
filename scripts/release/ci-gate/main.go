@@ -186,7 +186,7 @@ type prPlan struct {
 	notes  []string
 	files  []string
 
-	removed []checksdecl.Check
+	removed []removedCheck
 }
 
 // planPR は、base の宣言 d・b、merge の結果の木の宣言、変更したファイルから、Pull Request で走るべき検査を決める。
