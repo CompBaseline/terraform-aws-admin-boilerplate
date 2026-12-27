@@ -101,7 +101,10 @@ func (w *verdictWorld) api() runsAPI {
 			}
 			return w.runs, rateInfo{remaining: 900}, w.errs["list"]
 		},
-		jobs: func(_ context.Context, id int64, _ int) ([]runJob, int, error) {
+		jobs: func(_ context.Context, id int64, attempt int) ([]runJob, int, error) {
+			if attempt > 1 {
+				return nil, 0, w.errs["jobs"]
+			}
 			return w.jobs[id], len(w.jobs[id]) + w.unread, w.errs["jobs"]
 		},
 		pull: func(_ context.Context, number int) (pullState, error) {
@@ -309,6 +312,13 @@ func Test_groupedChecksRan(t *testing.T) {
 			assert.NotContains(t, out, "gh pr merge")
 		})
 	}
+	t.Run("失敗した job だけの再実行で、検査の成功が前の試行にだけ在っても通す", func(t *testing.T) {
+		t.Parallel()
+		w := world(t)
+		w.runs[1].RunAttempt = 2
+		out, err := w.run()
+		require.NoError(t, err, out)
+	})
 	t.Run("job の一覧の一部しか読めない", func(t *testing.T) {
 		t.Parallel()
 		w := world(t)
