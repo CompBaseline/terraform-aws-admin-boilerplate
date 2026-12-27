@@ -573,3 +573,46 @@ func Test_lastLines(t *testing.T) {
 	assert.Equal(t, "a", lastLines("a", 5))
 	assert.Empty(t, lastLines("\n", 1))
 }
+
+func Test_judge_shape(t *testing.T) {
+	t.Parallel()
+
+	stripped := baseTree().with(".github/workflows/line-verify.yaml", "").with(".github/workflows/line-gate.yaml", lineGateYAML)
+	merges := map[string]tree{"道具を外した木": stripped}
+	// remover:begin
+	merges["取り除きの検証を別に持つ木"] = stripped.with(".github/workflows/removal-gate.yaml", removalGateYAML).
+		with("scripts/release/sample-remove/main.go", "package main\n")
+	// remover:end
+	run := func(t *testing.T, merge tree, removal *result) (string, error) {
+		t.Helper()
+		r, base, sha := world(t, baseTree(), merge, baseTree())
+		f := okTools()
+		f.outputs["repo-settings contract-removal"] = result{out: "usage: repo-settings <apply>\n", code: 1}
+		if removal != nil {
+			f.outputs["repo-settings contract-removal"] = *removal
+		}
+		return check(f.deps(), r.dir, t.TempDir(), base, sha)
+	}
+
+	t.Run("前の形の木は、入口を持たない先頭でも通す", func(t *testing.T) {
+		t.Parallel()
+		_, err := run(t, baseTree(), nil)
+		require.NoError(t, err)
+	})
+	for name, merge := range merges {
+		t.Run(name+"は、入口を持たない先頭では落とし、持つ先頭では通す", func(t *testing.T) {
+			t.Parallel()
+			out, err := run(t, merge, nil)
+			require.ErrorIs(t, err, errCompat)
+			assert.Contains(t, out, "contract-removal の入口を持ちません")
+			_, err = run(t, merge, &result{out: removalOK})
+			require.NoError(t, err)
+		})
+	}
+	t.Run("どの形でもない木は落とす", func(t *testing.T) {
+		t.Parallel()
+		out, err := run(t, stripped.with(".github/workflows/line-verify.yaml", lineVerifyYAML), &result{out: removalOK})
+		require.ErrorIs(t, err, errCompat)
+		assert.Contains(t, out, "形を決められない木です")
+	})
+}

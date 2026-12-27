@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 
 	"scripts/lib/checksdecl"
 	"scripts/lib/ghactions"
+	"scripts/lib/lineshape"
 	"scripts/lib/workflow"
 )
 
@@ -660,3 +662,36 @@ func Test_writeNew(t *testing.T) {
 }
 
 // editorconfig-checker-enable
+
+func Test_mergedReporters_shape(t *testing.T) {
+	t.Parallel()
+
+	const gate = workflowsDir + "/line-gate.yaml"
+	renamed := func(dir string) {
+		require.NoError(t, os.Remove(filepath.Join(dir, workflowsDir, lineshape.VerifyWorkflow)))
+		writeFile(t, dir, gate, lineVerifyFixture)
+	}
+	suites := map[int64]string{100: gate, 101: workflowsDir + "/line-verify.yaml", 200: workflowsDir + "/deploy-gate-admin.yaml"}
+
+	t.Run("前の名前の先頭から新しい形へ昇格した後は、新しい名前の線の検証が報告していれば通る", func(t *testing.T) {
+		t.Parallel()
+		r := newReporterRepo(t, renamed)
+		_, c := newFakeGitHub(t, reporterRoutes(t, r, expectedRuns, suites))
+		require.NoError(t, mergedReporters(r.dir, c, repo, "7", r.head, realGit, &bytes.Buffer{}))
+	})
+	t.Run("前の名前の workflow が同じ context を報告していれば、正しいものと混ざっていても落ちる", func(t *testing.T) {
+		t.Parallel()
+		r := newReporterRepo(t, renamed)
+		runs := append(slices.Clone(expectedRuns), checkRunFixture{5, "line-gate", githubActionsAppID, 101})
+		_, c := newFakeGitHub(t, reporterRoutes(t, r, runs, suites))
+		var out bytes.Buffer
+		require.ErrorIs(t, mergedReporters(r.dir, c, repo, "7", r.head, realGit, &out), errReporter)
+		assert.Contains(t, out.String(), "check run 5（line-gate）を .github/workflows/line-verify.yaml が報告しています")
+	})
+	t.Run("どの形でもない head なら、期待を決めずに落ちる", func(t *testing.T) {
+		t.Parallel()
+		r := newReporterRepo(t, func(dir string) { writeFile(t, dir, gate, lineVerifyFixture) })
+		_, c := newFakeGitHub(t, reporterRoutes(t, r, expectedRuns, suites))
+		require.ErrorIs(t, mergedReporters(r.dir, c, repo, "7", r.head, realGit, &bytes.Buffer{}), lineshape.ErrShape)
+	})
+}
