@@ -92,7 +92,7 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 この4つは、EventBridge から Topic までの経路が壊れたことを言う。finding が何だったかは言わない。Topic より後の、Chatbot と Slack での失敗は見ない。
 
-1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の finding を読み、Slack に届いたものと ID で照らす。EventBridge は最大24時間再試行するので、finding は alarm より古いことがある。最初の alarm の24時間前から読み、dead-letter queue の事象の時刻がそれより早ければ、そこから読む。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
+1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の finding を読み、Slack に届いたものと ID で照らす。通知の2日前から読む。EventBridge は最大24時間再試行するので、finding は alarm より古いことがある。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
 2. [`security-tooling.md`](security-tooling.md) の 3.1 を行い、経路のどこが壊れたかを見つける。`ALARM` の alarm の行は `❌` になる
 3. dead-letter queue に message が在ると出たら、[`security-tooling.md`](security-tooling.md) の 3.3 で、補助の証拠として読む。一時の `terraform_plan` の profile が要る。1回に読むのは最大10件で、消さないので、同じ message がまた出ることがある。読んだものを全部だと思わない
 4. 原因が宣言に在れば、Pull Request で直す。誰かが経路を手で変えていたら、[4. 侵害を疑うとき](notification-response.md#4-when-you-suspect-a-compromise) へ進む
@@ -118,10 +118,10 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 - `-failed`: [`audit-evidence.md`](audit-evidence.md) の 4 を行う。原因を直すことから始まる
 - `-delayed`: 複製が1時間を超えて遅れている
-  1. 同じルールの `-failed` の alarm の履歴か metric で、その期間に失敗が在ったかを見る。在れば、[`audit-evidence.md`](audit-evidence.md) の 4 を行う。欠測の間、alarm は最後の状態のままなので、いまの状態だけでは分からない
-  2. その期間に失敗が無ければ、ルールの prefix の下で、その期間の版の複製の状態を、現行も非現行も読む
+  1. 同じルールの metric `OperationsFailedReplication` を、その期間について読む。失敗が在れば、[`audit-evidence.md`](audit-evidence.md) の 4 を行い、alarm が鳴ったことという条件は満たしたものとして扱う。`-failed` の状態と通知では分からない。alarm は、欠測の間は最後の状態のままで、`ALARM` の間は通知し直さない
+  2. 失敗が無ければ、ルールの prefix の下で、その期間の版の複製の状態を、現行も非現行も読む
   3. `PENDING` なら、待って読み直す。翌日も `PENDING` なら、AWS Support に問い合わせるかを管理基盤の所有者が決める
-  4. 履歴にも metric にも失敗が無いのに `FAILED` を見つけたら、job を作らない。管理基盤の所有者へ知らせる。alarm が失敗を見ておらず、job の入口も `FAILED` の版が在るかを確かめないからである
+  4. metric に失敗が無いのに `FAILED` を見つけたら、job を作らない。管理基盤の所有者へ知らせる。metric に失敗が出ておらず、job の入口も `FAILED` の版が在るかを確かめないからである
 
 ### 3.6 予算を超えた
 
@@ -150,7 +150,7 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 1. 届いた heartbeat の本文の env を6つのアカウントと照らし、欠けたものを見つける
 2. そのアカウントについて、[`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md) の "What to check when the heartbeat does not arrive"（心拍が来なかったときに見るもの）を行う。確かめは読むだけである。購読の付け直しは書き込みなので、管理アカウントでは `organization_admin` を、メンバーアカウントではそのアカウントの break-glass の role を持つ人に渡す（[`ops-notification.md`](ops-notification.md) の 3.4）
-3. heartbeat が欠けている間は、そのアカウントのほかの通知も欠けているかもしれず、後から送り直されない。欠けていた期間について、元を読む。そのアカウントの alarm の履歴、`billing` の profile で予算と費用の異常、security のアカウントでは 3.3 の手順 1 のとおり GuardDuty の finding
+3. heartbeat が欠けている間は、そのアカウントのほかの通知も欠けているかもしれず、後から送り直されない。欠けていた期間について、元を読む。そのアカウントの alarm の履歴、`billing` の profile で予算と費用の異常、security のアカウントでは 3.3 の手順 1 のとおり、最後に届いた heartbeat の2日前からの GuardDuty の finding
 
 ## 4. 侵害を疑うとき
 
@@ -165,10 +165,10 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 | 資格情報 | 止め方 | 行う人 | 残るもの |
 | --- | --- | --- | --- |
-| メンバーアカウントの IAM role のうち、SCP が守らないもの | IAM のコンソールで、その role の "Revoke active sessions" | そのアカウントの break-glass の role | その時刻より前に出したセッションを、正当なものも含めてすべて拒む。新しいセッションは止まらないので、それを得ている元も止める |
+| メンバーアカウントの IAM role のうち、ほかの行が名指さないもの | IAM のコンソールで、その role の "Revoke active sessions" | そのアカウントの break-glass の role | その時刻より前に出したセッションを、正当なものも含めてすべて拒む。新しいセッションは止まらないので、それを得ている元も止める |
 | 管理アカウントの CI の role | 同じ | 管理アカウントの break-glass の role。`organization_admin` は拒まれる | 同じ。管理アカウントの CI が止まる |
 | メンバーアカウントの break-glass の role | 引き受けた break-glass の user を止める（break-glass の IAM user の行） | その行のとおり | SCP `protect-governance-roles` が、アカウントの中からのセッションの取り消しを拒む。セッションは最長1時間である |
-| メンバーアカウントの bootstrap の読み取りの role と StackSets の実行の role | ここに手順は無い。管理基盤の所有者が決める | - | 同じ SCP が、アカウントの中からの変更を拒む |
+| メンバーアカウントの bootstrap の読み取りの role と StackSets の実行の role | ここに手順は無い。管理基盤の所有者が決める | - | 同じ SCP が、そのアカウントの break-glass の role による変更を拒む |
 | break-glass の IAM user | 管理アカウントで、その user のコンソールのパスワードと MFA の装置を外す | `organization_admin` か、もう1つの break-glass の user が引き受けた、管理アカウントの break-glass の role | その user が既に持つセッション。終わらせ方は確かめていない |
 | IAM Identity Center の user | 管理アカウントで、その user の割当と group を外し、有効なセッションを消し、user を無効にする | `organization_admin` か、管理アカウントの break-glass の role | 発行済みの permission set の role のセッションは、期限まで動き続ける。どれが残るかを管理基盤の所有者へ知らせ、期限まで何をするかを読み続ける。IAM Identity Center User Guide（"Revoke user access"）は、user を名指す SCP の Deny で止める。ここの SCP にその文は無いので、Git を通す新しい変更になる。条件と効き目は確かめておらず、管理アカウントには効かない |
 | 管理アカウントの root | パスワードを変え、MFA の装置とメールを確かめる | root の所有者 | サインインできなければ AWS Support に連絡する |

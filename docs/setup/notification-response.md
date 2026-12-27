@@ -90,7 +90,7 @@ The rule does not filter by severity. A finding that a suppression rule archives
 
 These four say that the path from EventBridge to the Topic is broken, not what the finding was. They do not see a failure after the Topic, in Chatbot or Slack.
 
-1. Do not wait for the fix. In the GuardDuty console of the security account, provider region, read the findings and compare their IDs with the ones that reached Slack. EventBridge retries for up to 24 hours, so a finding can be older than the alarm. Start from 24 hours before the first alarm, or from the event time in the dead-letter queue if that is earlier. Handle each one that did not arrive with 3.2. This works whichever of the four fired
+1. Do not wait for the fix. In the GuardDuty console of the security account, provider region, read the findings and compare their IDs with the ones that reached Slack. Start from two days before the notification. EventBridge retries for up to 24 hours, so a finding can be older than the alarm. Handle each one that did not arrive with 3.2. This works whichever of the four fired
 2. Run 3.1 of [`security-tooling.md`](security-tooling.md) to find where the path is broken. It is `❌` for an alarm that is in `ALARM`
 3. If it reports messages in the dead-letter queue, read them with 3.3 of [`security-tooling.md`](security-tooling.md) as additional evidence. This needs the temporary `terraform_plan` profile. One run reads at most 10 messages and does not delete them, so the same message can appear again. Do not take what you read as all of them
 4. If the cause is in the declaration, fix it in a Pull Request. If someone changed the path by hand, go to [4. When you suspect a compromise](notification-response.md#4-when-you-suspect-a-compromise)
@@ -116,10 +116,10 @@ Each replication rule has its own pair of alarms. The GuardDuty landing Bucket h
 
 - `-failed`: do section 4 of [`audit-evidence.md`](audit-evidence.md). It starts from fixing the cause
 - `-delayed`: replication is more than one hour behind
-  1. In the alarm history or the metric of `-failed` of the same rule, read whether a failure happened in that period. If it did, do section 4 of [`audit-evidence.md`](audit-evidence.md). The present state alone does not tell, because the alarm keeps its last state while data is missing
-  2. If there is no failure in that period, read the replication status of the versions of that period under the rule's prefix, current and noncurrent
+  1. Read the metric `OperationsFailedReplication` of the same rule for that period. If it has a failure, do section 4 of [`audit-evidence.md`](audit-evidence.md), and treat its condition that the alarm fired as met. The state and the notifications of `-failed` do not tell, because the alarm keeps its last state while data is missing and does not notify again while it is in `ALARM`
+  2. If it has none, read the replication status of the versions of that period under the rule's prefix, current and noncurrent
   3. If they are `PENDING`, wait and read again. If they are still `PENDING` the next day, the platform owner decides whether to contact AWS Support
-  4. If you find `FAILED` with no failure in the history or the metric, do not create the job. Tell the platform owner, because the alarm did not see the failure, and the job's entry point does not check for `FAILED` versions
+  4. If you find `FAILED` with no failure in the metric, do not create the job. Tell the platform owner, because the metric did not show the failure, and the job's entry point does not check for `FAILED` versions
 
 ### 3.6 The budget was exceeded
 
@@ -148,7 +148,7 @@ After the first step, continue from step 2 of 3.6. The cost data of every accoun
 
 1. Compare the env in the bodies of the heartbeats with the six accounts, and find the missing one
 2. Do "What to check when the heartbeat does not arrive" of [`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md) for that account. Its checks only read. Reattaching the subscription is a write, so hand it to a person who holds `organization_admin` in the management account, or that account's break-glass role in a member account (3.4 of [`ops-notification.md`](ops-notification.md))
-3. While the heartbeat is missing, the other notifications of that account may be missing too, and they are not sent again. For the missing period, read the sources: the history of that account's alarms, the budget and the cost anomalies with the `billing` profile, and in the security account the GuardDuty findings as in step 1 of 3.3
+3. While the heartbeat is missing, the other notifications of that account may be missing too, and they are not sent again. For the missing period, read the sources: the history of that account's alarms, the budget and the cost anomalies with the `billing` profile, and in the security account the GuardDuty findings as in step 1 of 3.3, from two days before the last heartbeat that arrived
 
 ## 4. When you suspect a compromise
 
@@ -163,10 +163,10 @@ Do these in order.
 
 | Credential | How to stop it | Who | What remains |
 | --- | --- | --- | --- |
-| IAM role in a member account that no SCP protects | "Revoke active sessions" of the role in the IAM console | That account's break-glass role | It denies every session issued before that time, including legitimate ones. New sessions are not stopped, so also stop whatever obtains them |
+| IAM role in a member account that no other row names | "Revoke active sessions" of the role in the IAM console | That account's break-glass role | It denies every session issued before that time, including legitimate ones. New sessions are not stopped, so also stop whatever obtains them |
 | CI role of the management account | The same | Break-glass role of the management account. `organization_admin` is denied | The same. CI of the management account stops |
 | Break-glass role of a member account | Stop the break-glass user that assumed it (the break-glass IAM user row) | As in that row | The SCP `protect-governance-roles` denies revoking its sessions from inside the account. A session lasts at most one hour |
-| Bootstrap read role and StackSets execution role of a member account | No step here. The platform owner decides | - | The same SCP denies changing them from inside the account |
+| Bootstrap read role and StackSets execution role of a member account | No step here. The platform owner decides | - | The same SCP denies that account's break-glass role changing them |
 | Break-glass IAM user | Remove the user's console password and MFA devices in the management account | `organization_admin`, or the management account's break-glass role assumed by the other break-glass user | The sessions it already has. How to end them is not confirmed |
 | IAM Identity Center user | In the management account, remove the user's assignments and groups, delete the active sessions, and disable the user | `organization_admin`, or the management account's break-glass role | Sessions of permission set roles that were already issued keep working until they expire. Tell the platform owner which ones remain, and keep reading what they do until then. The IAM Identity Center User Guide ("Revoke user access") stops them with a Deny in an SCP that names the user. No SCP here has that statement, so it is a new change through Git whose condition and effect are not confirmed, and it does not affect the management account |
 | Root of the management account | Change the password, and check the MFA devices and the email | The root owner | Contact AWS Support if you cannot sign in |
