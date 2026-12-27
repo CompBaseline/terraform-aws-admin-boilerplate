@@ -194,7 +194,7 @@ StackSet と stack instance を作るのは、新しい管理アカウントの�
    make setup-organization-baseline-policy-usage PROFILE=<security の read-only の profile> ORG_PROFILE=<管理アカウントの read-only の profile> MEMBER_ENV=<env> ACTIONS=<service>:<Action>,...
    ```
 
-   1回目は、期間と走査の量の見積もりを出し、検索せずに終わる。その量でよければ、`MAX_GB` を足して実行し直す。失敗は、範囲を読み切れなかったことを示し、答えではない。出力は、判断できないものを並べる。それと、条件と、`NotAction` で書いた文は、人が別に影響を確かめる
+   1回目は、期間と走査の量の見積もりを出し、検索せずに終わる。その量でよければ、`MAX_GB` を足して実行し直す。終わりの日が配信の遅れだけで欠けないように、`UNTIL` に UTC の 0 時を渡す。失敗は、範囲を読み切れなかったことを示し、答えではない。出力は、判断できないものを並べる。それと、条件と、`NotAction` で書いた文は、人が別に影響を確かめる
 2. 使われていれば、例外を足すか、変更をやめるか、そのまま進めるかを所有者が決める。読んだ結果（role の名前・時刻・件数）は、issue にも Pull Request にも書かない。読んだことと、決めたことだけを書く
 3. テンプレート `policy-notice` で issue を開き、その URL を、それらの env でサービスを動かす人に渡す。相手のリポジトリには書かない
 4. 予告の間隔を経た後に、`usecases/organization-baseline/internal/organization/policies.tf` の `preview_scp_statements` か `preview_rcp_statements` に文を足す変更を昇格する。3.7 の手順2 のとおり確かめる。止めてはならないものが止まれば、その文を外す変更を昇格し、ここで終える
