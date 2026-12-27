@@ -110,7 +110,7 @@ func puWorld(t *testing.T, o options) map[string]awsResult {
 		strings.Join(ec2OrgArgs, " "):      ok(ec2OrgAccounts),
 		strings.Join(ec2CallerArgs, " "):   ok(ec2SecurityCaller),
 		puDescribe:                         ok(`{"logGroups":[{"logGroupName":"` + puGroup + `","creationTime":1764547200000,"retentionInDays":365}]}`),
-		puMetric:                           ok(`{"Datapoints":[{"Sum":1000000000.0},{"Sum":500000000.0}]}`),
+		puMetric:                           ok(`{"Datapoints":[{"Timestamp":"2026-11-24T00:00:00Z","Sum":1000000000.0},{"Timestamp":"2026-11-25T00:00:00Z","Sum":500000000.0}]}`),
 		puStart(t, o, policyCoverageQuery): ok(`{"queryId":"q-coverage"}`),
 		puStart(t, o, policyUsageQuery):    ok(`{"queryId":"q-usage"}`),
 		puCoverage:                         puResults(puDay(testRegion, "2026-11-24", "0"), puDay(testRegion, "2026-11-25", "4")),
@@ -282,7 +282,7 @@ func Test_policyUsageQuery(t *testing.T) {
 		` and ((eventSource = "ec2.amazonaws.com" and eventName like /^RunInstances([0-9]{8}(v[0-9]+)?)?$/)`+
 		` or (eventSource = "ec2.amazonaws.com" and eventName like /^StopInstances([0-9]{8}(v[0-9]+)?)?$/)`+
 		` or (eventSource = "iam.amazonaws.com" and eventName like /^CreateUser([0-9]{8}(v[0-9]+)?)?$/)`+
-		` or ((not ispresent(awsRegion) or not ispresent(eventSource) or not ispresent(eventName)) and @message like /"eventVersion"/))`+
+		` or ((not ispresent(awsRegion) or not ispresent(eventSource) or not ispresent(eventName)) and (eventSource in ["ec2.amazonaws.com", "iam.amazonaws.com"] or not ispresent(eventSource)) and @message like /"eventVersion"/))`+
 		` | fields coalesce(userIdentity.sessionContext.sessionIssuer.arn, userIdentity.invokedBy, userIdentity.arn, userIdentity.type, "-") as principal,`+
 		` coalesce(recipientAccountId, "-") as placed,`+
 		` strcontains(errorMessage, "explicit deny in a service control policy") as scp, strcontains(errorMessage, "explicit deny in a resource control policy") as rcp`+
@@ -378,7 +378,7 @@ func Test_policyUsageEstimate(t *testing.T) {
 	in, err := parsePolicyUsageInput(puOptions())
 	require.NoError(t, err)
 
-	f := newFakeAWS(t, map[string]awsResult{puMetric: ok(`{"Datapoints":[{"Sum":1000000000.0},{"Sum":250000000.0}]}`)})
+	f := newFakeAWS(t, map[string]awsResult{puMetric: ok(`{"Datapoints":[{"Timestamp":"2026-11-24T00:00:00Z","Sum":1000000000.0},{"Timestamp":"2026-11-25T00:00:00Z","Sum":250000000.0}]}`)})
 	got, err := policyUsageEstimate(testClient(f), puGroup, in)
 
 	require.NoError(t, err)
@@ -710,9 +710,11 @@ func Test_checkPolicyUsage(t *testing.T) {
 		"Log Group が無い":      {puDescribe, `{"logGroups":[{"logGroupName":"` + puGroup + `-2","creationTime":1}]}`, errPrecondition},
 		"作った時刻が無い":           {puDescribe, `{"logGroups":[{"logGroupName":"` + puGroup + `"}]}`, errAWSResponse},
 		"取り込んだ量の点が無い":        {puMetric, `{"Datapoints":[]}`, errPrecondition},
-		"取り込んだ量の点が日の数に足りない":  {puMetric, `{"Datapoints":[{"Sum":1}]}`, errPrecondition},
-		"取り込んだ量が 0":          {puMetric, `{"Datapoints":[{"Sum":0},{"Sum":0}]}`, errPrecondition},
-		"取り込んだ量の点に値が無い":      {puMetric, `{"Datapoints":[{},{}]}`, errAWSResponse},
+		"取り込んだ量の点が日の数に足りない":  {puMetric, `{"Datapoints":[{"Timestamp":"2026-11-24T00:00:00Z","Sum":1}]}`, errPrecondition},
+		"取り込んだ量の同じ日の点が重なる":   {puMetric, `{"Datapoints":[{"Timestamp":"2026-11-24T00:00:00Z","Sum":1},{"Timestamp":"2026-11-24T00:00:00Z","Sum":1}]}`, errPrecondition},
+		"取り込んだ量の点に時刻が無い":     {puMetric, `{"Datapoints":[{"Sum":1},{"Sum":1}]}`, errAWSResponse},
+		"取り込んだ量が 0":          {puMetric, `{"Datapoints":[{"Timestamp":"2026-11-24T00:00:00Z","Sum":0},{"Timestamp":"2026-11-25T00:00:00Z","Sum":0}]}`, errPrecondition},
+		"取り込んだ量の点に値が無い":      {puMetric, `{"Datapoints":[{"Timestamp":"2026-11-24T00:00:00Z"},{"Timestamp":"2026-11-25T00:00:00Z"}]}`, errAWSResponse},
 		"検索が Failed":         {puUsage, `{"status":"Failed","results":[],` + puStatsJSON + `}`, errAWSResponse},
 		"検索が Cancelled":      {puUsage, `{"status":"Cancelled","results":[],` + puStatsJSON + `}`, errAWSResponse},
 		"検索が Timeout":        {puCoverage, `{"status":"Timeout","results":[],` + puStatsJSON + `}`, errAWSResponse},
@@ -725,6 +727,7 @@ func Test_checkPolicyUsage(t *testing.T) {
 		"サービスの件数を読めない":       {puCoverage, string(puResults(puDay(testRegion, "2026-11-24", "x")).stdout), errAWSResponse},
 		"頼んでいない Action の行":   {puUsage, string(puResults(puRow("eventName", "StopInstances")).stdout), errAWSResponse},
 		"別のアカウントの行":          {puUsage, string(puResults(puRow("placed", ec2Mgmt)).stdout), errAWSResponse},
+		"別のアカウントの、操作の欄の無い行":  {puUsage, string(puResults(puRow("placed", ec2Mgmt, "eventName", "")).stdout), errAWSResponse},
 		"主体の欄が無い":            {puUsage, string(puResults(puRow("principal", "")).stdout), errAWSResponse},
 		"受けたアカウントの欄が無い":      {puUsage, string(puResults(puRow("placed", "")).stdout), errAWSResponse},
 		"最後の時刻を読めない":         {puUsage, string(puResults(puRow("last", "1766797323")).stdout), errAWSResponse},

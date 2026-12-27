@@ -310,7 +310,8 @@ func policyUsageReadable(c *client, group string, now time.Time) (time.Time, err
 func policyUsageEstimate(c *client, group string, in policyUsageInput) (float64, error) {
 	var resp struct {
 		Datapoints []struct {
-			Sum *float64 `json:"Sum"`
+			Timestamp string   `json:"Timestamp"`
+			Sum       *float64 `json:"Sum"`
 		} `json:"Datapoints"`
 	}
 
@@ -322,19 +323,20 @@ func policyUsageEstimate(c *client, group string, in policyUsageInput) (float64,
 		return 0, quietAWS(what, err)
 	}
 
-	// 点は1日に1つなので、足りなければ、見積もりが実際より小さい。
-	if days := int(in.end.Sub(in.start) / policyUsageDay); len(resp.Datapoints) < days {
-		return 0, xerrors.Wrapf(errPrecondition, "期間に Log Group %s へ取り込んだ量の点が %d 日ぶんしか無く、%d 日の走査の量を見積もれません", group, len(resp.Datapoints), days)
-	}
-
-	sum := 0.0
+	sum, points := 0.0, map[string]bool{}
 
 	for _, p := range resp.Datapoints {
-		if p.Sum == nil {
-			return 0, xerrors.Wrap(errAWSResponse, what+": Sum の無い点があります")
+		if p.Sum == nil || p.Timestamp == "" {
+			return 0, xerrors.Wrap(errAWSResponse, what+": Sum か Timestamp の無い点があります")
 		}
 
 		sum += *p.Sum
+		points[p.Timestamp] = true
+	}
+
+	// 点は1日に1つなので、足りなければ、見積もりが実際より小さい。
+	if days := int(in.end.Sub(in.start) / policyUsageDay); len(points) < days {
+		return 0, xerrors.Wrapf(errPrecondition, "期間に Log Group %s へ取り込んだ量の点が %d 日ぶんしか無く、%d 日の走査の量を見積もれません", group, len(points), days)
 	}
 
 	if sum <= 0 {
@@ -384,12 +386,12 @@ func policyUsageQuery(in policyUsageInput) string {
 	}
 
 	return fmt.Sprintf(`filter (awsRegion in %s or not ispresent(awsRegion)) and (recipientAccountId = "%s" or not ispresent(recipientAccountId))`+
-		` and (%s or ((not ispresent(awsRegion) or not ispresent(eventSource) or not ispresent(eventName)) and @message like /"eventVersion"/))`+
+		` and (%s or ((not ispresent(awsRegion) or not ispresent(eventSource) or not ispresent(eventName)) and (eventSource in %s or not ispresent(eventSource)) and @message like /"eventVersion"/))`+
 		` | fields coalesce(userIdentity.sessionContext.sessionIssuer.arn, userIdentity.invokedBy, userIdentity.arn, userIdentity.type, "-") as principal,`+
 		` coalesce(recipientAccountId, "-") as placed,`+
 		` strcontains(errorMessage, "explicit deny in a service control policy") as scp, strcontains(errorMessage, "explicit deny in a resource control policy") as rcp`+
 		` | stats count(*) as events, count(errorCode) as errors, sum(scp) as scpDenied, sum(rcp) as rcpDenied, max(@timestamp) as last by eventSource, eventName, awsRegion, placed, principal`+
-		` | limit %d`, quotedList(in.regions), in.account, strings.Join(conds, " or "), policyUsageLimit)
+		` | limit %d`, quotedList(in.regions), in.account, strings.Join(conds, " or "), quotedList(policySources(in)), policyUsageLimit)
 }
 
 // policyRow は、検索の1行。欄の名前から値への対応。
@@ -624,6 +626,10 @@ func policyUses(in policyUsageInput, rows []policyRow) (uses map[string]*policyU
 			return nil, 0, err
 		}
 
+		if row["placed"] != in.account && row["placed"] != "-" {
+			return nil, 0, xerrors.Wrap(errAWSResponse, "logs get-query-results: 頼んだアカウントに当たらない行があります")
+		}
+
 		if row["awsRegion"] == "" || row["eventSource"] == "" || row["eventName"] == "" {
 			unclassified += n
 
@@ -631,8 +637,8 @@ func policyUses(in policyUsageInput, rows []policyRow) (uses map[string]*policyU
 		}
 
 		matched := slices.DeleteFunc(slices.Clone(in.actions), func(a policyAction) bool { return !a.matches(row["eventSource"], row["eventName"]) })
-		if len(matched) == 0 || (row["placed"] != in.account && row["placed"] != "-") || row["principal"] == "" {
-			return nil, 0, xerrors.Wrap(errAWSResponse, "logs get-query-results: 頼んだ Action かアカウントに当たらないか、欄の欠けた行があります")
+		if len(matched) == 0 || row["principal"] == "" {
+			return nil, 0, xerrors.Wrap(errAWSResponse, "logs get-query-results: 頼んだ Action に当たらないか、欄の欠けた行があります")
 		}
 
 		for _, a := range matched {
