@@ -918,7 +918,7 @@ run "registry_scanning_in_member" {
 
   assert {
     condition = jsonencode([for p in [aws_iam_policy.workload_read.policy, aws_iam_policy.workload_2.policy] : [
-      for st in jsondecode(p).Statement : st if anytrue([for a in flatten([st.Action]) : startswith(a, "ecs:")])
+      for st in jsondecode(p).Statement : st if anytrue([for a in flatten([st.Action]) : startswith(lower(a), "ecs:")])
       ]]) == jsonencode([
       [{ Sid = "ReadEcsAccountSettings", Effect = "Allow", Action = "ecs:ListAccountSettings", Resource = "*" }],
       [{ Sid = "PutContainerInsightsDefault", Effect = "Allow", Action = "ecs:PutAccountSettingDefault", Resource = "*", Condition = { StringEquals = { "ecs:account-setting" = "containerInsights" } } }],

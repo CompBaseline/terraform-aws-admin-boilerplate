@@ -121,9 +121,9 @@ The first apply of the ECS Container Insights default PUTs the declared value (`
    aws ecs list-account-settings --name containerInsights --region <リージョン> --profile <そのアカウントの read-only の profile>
    ```
 
-   If it returns a value, the account default cannot be read with that principal. Redo this with another principal that has no override. If there is none, write in step 3 that the previous value could not be read
+   If it returns a value, the account default cannot be read with that principal. Redo this with another principal that has no override. If there is none, skip step 2 for that Region, and write in step 3 that the previous value could not be read
 
-2. In the same Regions, read the account default. This does not write
+2. In each Region, read the account default with the principal (profile) that step 1 confirmed to have no override there. This does not write
 
    ```sh
    aws ecs list-account-settings --effective-settings --name containerInsights --region <リージョン> --profile <そのアカウントの read-only の profile>

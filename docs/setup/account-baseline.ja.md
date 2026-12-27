@@ -123,9 +123,9 @@ ECS の Container Insights の既定値の最初の apply は、宣言の値（`
    aws ecs list-account-settings --name containerInsights --region <リージョン> --profile <そのアカウントの read-only の profile>
    ```
 
-   値が返れば、その主体ではアカウントの既定を読めない。上書きの無い別の主体でやり直す。そういう主体が無ければ、前の値を読めなかったことを手順3 で書く
+   値が返れば、その主体ではアカウントの既定を読めない。上書きの無い別の主体でやり直す。そういう主体が無ければ、そのリージョンの手順2 を飛ばし、前の値を読めなかったことを手順3 で書く
 
-2. 同じリージョンで、アカウントの既定を読む。書き込みはしない
+2. リージョンごとに、そこで上書きが無いことを手順1 で確かめた主体（profile）で、アカウントの既定を読む。書き込みはしない
 
    ```sh
    aws ecs list-account-settings --effective-settings --name containerInsights --region <リージョン> --profile <そのアカウントの read-only の profile>
