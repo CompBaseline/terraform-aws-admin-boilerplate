@@ -1,9 +1,11 @@
 // Package main は、boilerplate のサンプルと費用の掛かる道具を、区分ごとに派生リポジトリから取り除くツール。
 //
 //	check            印の形と manifest と、取り除いた後の木の検査の paths と取り除きの範囲の宣言と、取り除いたものの名前が残らないことを確かめる（書き換えなし・CI 用）
-//	apply [--class=sample|licensed] [--only=a,b] [--dry-run]
+//	apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]
 //	                 選んだ区分の印の区間を取り除き、manifest のパスを消し、使われなくなった pin を外す
 //	paths-apply      取り除いた後の木で線の検証の検査を走らせる検査の paths と取り除きの範囲の宣言を、manifest と印から導いて書く
+//
+// 文書の言語（language）は、取り除くかどうかではなく、残す言語を --lang で選ぶ区分である（language.go）。
 //
 // 取り除くものは区分に分かれる。サンプルは派生リポジトリが自分の構成に差し替えるもの、licensed は private の
 // リポジトリで費用が掛かる道具で、派生リポジトリは区分ごとに取り除くかを決める。ファイルごと消すものは manifest が、
@@ -61,8 +63,13 @@ type domain struct {
 	checks []string
 	// jsonKeys は、この domain が JSON の宣言へ持ち込んだ object のキー。取り除くと、そのキーの項を外す。
 	jsonKeys []jsonKey
+	// words は、名前とパスのほかに、取り除いた後の木に残ってはならない言葉。取り除きの範囲の宣言には入れない —— 訳に触れる
+	// 変更のたびに、取り除いた木の重い検査を走らせない（ADR-0603 決定17）。
+	words []string
 	// leftovers は、取り除いた後の木で、取り除いたものの名前が残ってよいファイルと、その理由。
 	leftovers []leftover
+	// choice は、言語の区分で選んだ言語（[withChoice]）。
+	choice choice
 }
 
 // pathOfDomain は、パスか action と、それを持つ domain の名前を並べる書式です。
@@ -73,6 +80,12 @@ const translationSuffix = ".ja.md"
 
 // makefilesReadme は、make の入口の表の生成物のパス。
 const makefilesReadme = ".makefiles/README.md"
+
+// makeRules は、make の入口ごとの許しの生成物。入口の名前が文書の言語の区分の名前を含む。
+const makeRules = ".codex/rules/make-targets.rules"
+
+// releaseNotes は、リリースノートの glob。過去のノートは派生リポジトリでは repo-setup が消すので、この許しは当たりが無くてもよい。
+const releaseNotes = ".github/release/**"
 
 // makefilesReadmeLeftover は、make の入口の表の生成物を許す理由。印を持てず、取り除く道具が残る木では、その入口の行が
 // licensed の domain の名前を持つ。
@@ -101,7 +114,7 @@ var manifest = []domain{
 		checks:  []string{"dependency-review"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{".github/release/**", "過去のリリースノートで、派生リポジトリでは repo-setup の prune-release-notes が v0.0.0.md のほかを消す"},
+			{releaseNotes, "過去のリリースノートで、派生リポジトリでは repo-setup の prune-release-notes が v0.0.0.md と README.md のほかを消す"},
 			{".codex/skills/dep-vuln-upgrade/SKILL.md", "保護されたエージェントの設定の description で、印を置けない（YAML の折り返しの値の中）"},
 		},
 	},
@@ -117,6 +130,19 @@ var manifest = []domain{
 		jsonKeys: []jsonKey{
 			{file: "conftest/hcl/infra_code/decl.json", object: []string{"infra_code_decl", "types"}, key: "resource.aws_securityhub_standards_subscription"},
 			{file: "conftest/hcl/layer/decl.json", object: []string{"layer_decl", "not_attachments"}, key: "aws_securityhub_standards_subscription"},
+		},
+	},
+	{
+		// 文書の言語。消すパスは、片方の言語に畳むときだけ消す。
+		name:  nsLanguage,
+		class: classLanguage,
+		paths: []string{"scripts/lint/doc-pair-lint", ".agents/doc-pair", ".claude/skills/canonicalize-doc", ".codex/skills/canonicalize-doc"},
+		words: append([]string{nsPair, "canonicalize-doc", translationSuffix, "Japanese translation", "English canonical", "日本語の訳", "英語の正本"}, languageEntry...),
+		leftovers: []leftover{
+			{makefilesReadme, makefilesReadmeLeftover},
+			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
+			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
+			{"scripts/lib/mddoc/**", "リンクの読み取りのテストの入力で、名前が .ja.md で終わるファイルを例に使う"},
 		},
 	},
 	{
@@ -141,14 +167,17 @@ var manifest = []domain{
 			".makefiles/github/operation/sample-remove.mk",
 		},
 		checks: []string{"sample-remove-check", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify"},
+		words:  []string{"setup-remove-"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
+			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
+			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
 		},
 	},
 }
 
 var (
-	errUsage   = xerrors.New("❌ usage: sample-remove <check|paths-apply|apply [--class=sample|licensed] [--only=a,b] [--dry-run]>")
+	errUsage   = xerrors.New("❌ usage: sample-remove <check|paths-apply|apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]>")
 	errNoFiles = xerrors.New("❌ git ls-files が1件も返しませんでした")
 	// errNoTargets は、印が1つも無いことを表す。manifest のパスだけでは、印の解釈が壊れて何も拾わなく
 	// なった状態と区別できない。
@@ -167,8 +196,10 @@ var (
 // plan は、apply が書き換えるものを書く前にすべて決めたもの。
 type plan struct {
 	// writes は、パス→新しい内容。
-	writes        map[string]string
-	deletes       []string
+	writes  map[string]string
+	deletes []string
+	// translations は、言語を選んで消す訳。消すパスと違い、取り除きの範囲の宣言に入れない（ADR-0603 決定17）。
+	translations  []string
 	markerCount   int
 	markedFiles   []string
 	droppedPins   []string
@@ -178,15 +209,61 @@ type plan struct {
 	droppedJSONKeys      []string
 }
 
+// gone は、f を消すかを返します。
+func (p plan) gone(f string) bool { return under(f, p.deletes) || slices.Contains(p.translations, f) }
+
 func main() {
 	log.SetFlags(0)
 	root, err := os.Getwd()
 	if err != nil {
 		log.Fatalf("❌ 作業ディレクトリを取得できません: %v", err)
 	}
-	if err := run(os.Args[1:], root, manifest, gitLsFiles, os.Stdout); err != nil {
+	if err := start(os.Args[1:], root, manifest, gitLsFiles, gitStatus, os.Stdout); err != nil {
 		log.Fatalf("%v", err)
 	}
+}
+
+// start は、作業ツリーを確かめてから run を走らせます。
+func start(args []string, root string, ds []domain, list, status func(string) ([]string, error), w io.Writer) error {
+	if err := requireClean(args, root, status); err != nil {
+		return err
+	}
+	return run(args, root, ds, list, w)
+}
+
+// dirtyShown は、作業ツリーの変更を誤りに並べる件数の上限です。
+const dirtyShown = 10
+
+// requireClean は、言語だけを選んで木を書き換える起動なら、作業ツリーに変更が無いことを確かめます。make の入口が、その後の
+// 変更をすべてこの道具の結果として commit に積むため。
+func requireClean(args []string, root string, status func(string) ([]string, error)) error {
+	if len(args) == 0 || args[0] != "apply" || !slices.Contains(args, "--class="+classLanguage) || slices.Contains(args, "--dry-run") {
+		return nil
+	}
+	lines, err := status(root)
+	if err != nil {
+		return err
+	}
+	if n := len(lines); n > 0 {
+		if n > dirtyShown {
+			lines = append(lines[:dirtyShown:dirtyShown], fmt.Sprintf("ほか %d 件", n-dirtyShown))
+		}
+		return xerrors.Wrap(errDirty, "\n"+strings.Join(lines, "\n"))
+	}
+	return nil
+}
+
+// gitStatus は、作業ツリーの変更を、追跡していないファイルも含めて返します。
+func gitStatus(root string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "status", "--porcelain", "--untracked-files=all")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, xerrors.Wrap(err, "git status")
+	}
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' }), nil
 }
 
 func gitLsFiles(root string) ([]string, error) {
@@ -220,11 +297,11 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 	case args[0] == "check" && len(args) == 1:
 		return runCheck(root, ds, list, w)
 	case args[0] == "paths-apply" && len(args) == 1:
-		rest, err := remaining(root, ds, list)
+		rest, err := remaining(root, ds, list, "")
 		if err != nil {
 			return err
 		}
-		p, err := build(root, rest, list)
+		p, err := build(root, withChoice(rest, choiceEn), list)
 		if err != nil {
 			return err
 		}
@@ -246,17 +323,29 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 		if err != nil {
 			return err
 		}
-		rest, err := remaining(root, ds, list)
+		rest, err := remaining(root, ds, list, a.lang)
 		if err != nil {
 			return err
+		}
+		if !slices.ContainsFunc(rest, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang != "" {
+			if err := checkDecided(root, a.lang); err != nil {
+				return err
+			}
 		}
 		sel := selection(rest, a)
 		if len(sel) == 0 {
 			fmt.Fprintln(w, "取り除くものはありません（選んだ区分は取り除き済みです）")
 			return nil
 		}
+		if slices.ContainsFunc(sel, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang == "" {
+			return errLanguageChoice
+		}
+		sel = withChoice(sel, a.lang)
 		p, err := buildKeeping(root, sel, list, removerPaths(rest, sel), nsWithout(namespaces(rest), namespaces(sel)))
 		if err != nil {
+			return err
+		}
+		if err := checkUntracked(root, sel, list); err != nil {
 			return err
 		}
 		reportSelection(w, sel)
@@ -272,7 +361,7 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 }
 
 // remaining は、追跡されているファイルを一覧し、まだ取り除かれていない domain を返します。
-func remaining(root string, ds []domain, list func(string) ([]string, error)) ([]domain, error) {
+func remaining(root string, ds []domain, list func(string) ([]string, error), lang choice) ([]domain, error) {
 	files, err := list(root)
 	if err != nil {
 		return nil, err
@@ -280,17 +369,17 @@ func remaining(root string, ds []domain, list func(string) ([]string, error)) ([
 	if len(files) == 0 {
 		return nil, errNoFiles
 	}
-	return present(root, ds, files)
+	return present(root, ds, files, lang)
 }
 
 // runCheck は、残っている domain をすべて取り除く木で印・manifest・取り除いた後の木の検査の paths・取り除きの範囲の宣言を
 // 確かめ、[scenarios] の取り除き方ごとに名前の残りを照らします。何も書き換えない。
 func runCheck(root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
-	rest, err := remaining(root, ds, list)
+	rest, err := remaining(root, ds, list, "")
 	if err != nil {
 		return err
 	}
-	p, err := build(root, rest, list)
+	p, err := build(root, withChoice(rest, choiceEn), list)
 	if err != nil {
 		return err
 	}
@@ -301,17 +390,8 @@ func runCheck(root string, ds []domain, list func(string) ([]string, error), w i
 	if err != nil {
 		return err
 	}
-	for _, sc := range scenarios(rest) {
-		sp := p
-		if len(sc.removed) != len(rest) {
-			others := nsWithout(namespaces(rest), namespaces(sc.removed))
-			if sp, err = buildKeeping(root, sc.removed, list, nil, others); err != nil {
-				return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
-			}
-		}
-		if err := checkLeftovers(root, sc.terms, files, sp); err != nil {
-			return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
-		}
+	if err := checkScenarios(root, rest, list, files, p); err != nil {
+		return err
 	}
 	if err := checkDerivedPaths(root, p); err != nil {
 		return err
@@ -324,11 +404,33 @@ func runCheck(root string, ds []domain, list func(string) ([]string, error), w i
 	return nil
 }
 
+// checkScenarios は、rest の取り除き方ごとの木に、名前が残らないことを照らします。英語だけを残して全部取り除く木は、計画 p を使う。
+func checkScenarios(root string, rest []domain, list func(string) ([]string, error), files []string, p plan) error {
+	var err error
+	for _, sc := range scenarios(rest) {
+		sp := p
+		if len(sc.removed) != len(rest) || choiceOf(sc.removed) != choiceEn {
+			others := nsWithout(namespaces(rest), namespaces(sc.removed))
+			if sp, err = buildKeeping(root, sc.removed, list, nil, others); err != nil {
+				return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
+			}
+		}
+		if err := checkLeftovers(root, sc.terms, files, sp); err != nil {
+			return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
+		}
+	}
+	return nil
+}
+
 // reportSelection は、取り除く domain と区分を書きます。
 func reportSelection(w io.Writer, sel []domain) {
 	names := make([]string, 0, len(sel))
 	for _, d := range sel {
-		names = append(names, d.name+"（"+d.classOf()+"）")
+		class := d.classOf()
+		if d.choice != "" {
+			class += "=" + string(d.choice)
+		}
+		names = append(names, d.name+"（"+class+"）")
 	}
 	fmt.Fprintf(w, "取り除く domain: %s\n", strings.Join(names, "、"))
 }
@@ -346,7 +448,8 @@ func build(root string, ds []domain, list func(string) ([]string, error)) (plan,
 	return buildKeeping(root, ds, list, nil, nil)
 }
 
-// removerPaths は、取り除く道具が残る（sel が取り除く道具の domain を含まない）とき、その消すパスを返します。
+// removerPaths は、取り除く道具が残る（sel が取り除く道具の domain を含まない）とき、その消すパスのうち印を解釈しないもの
+// （[uninterpreted]）を返します。
 func removerPaths(rest, sel []domain) []string {
 	if slices.ContainsFunc(sel, func(d domain) bool { return d.classOf() == classRemover }) {
 		return nil
@@ -354,10 +457,22 @@ func removerPaths(rest, sel []domain) []string {
 	var out []string
 	for _, d := range rest {
 		if d.classOf() == classRemover {
-			out = append(out, withTranslations(d.paths)...)
+			out = append(out, uninterpreted(d)...)
 		}
 	}
 	return out
+}
+
+// uninterpreted は、domain d の消すパスのうち、残っている間に印を解釈しないものを返します。道具の workflow と make の入口は、
+// 言語を選ぶ操作の記述を印で囲むので解釈する。
+func uninterpreted(d domain) []string {
+	paths := withTranslations(d.paths)
+	if d.classOf() != classRemover {
+		return paths
+	}
+	return slices.DeleteFunc(paths, func(p string) bool {
+		return strings.HasPrefix(p, ".github/") || strings.HasPrefix(p, ".makefiles/")
+	})
 }
 
 // withTranslations は、paths に、そのうちの文書 X.md の訳 X.ja.md（ADR-0701 決定7）を足して返します。消す文書の訳は
@@ -373,7 +488,7 @@ func withTranslations(paths []string) []string {
 }
 
 // buildKeeping は、build と同じだが、keep の下（残る取り除く道具のパス）の印を解釈しない。道具のテストは、解釈できない印を
-// 例として持つ。書き換えたファイルは、残る名前空間 others の印もまだ解釈できることを確かめる —— 名前空間をまたいで交差する
+// 例として持つ。書き換えるファイルは、残る名前空間 others の区間も含めて交差しないことを確かめる —— 名前空間をまたいで交差する
 // 区間（sample:begin、sonarcloud:begin、sample:end、sonarcloud:end）は、片方を取り除くと他方の印を壊す。
 func buildKeeping(root string, ds []domain, list func(string) ([]string, error), keep, others []string) (plan, error) {
 	deletes, err := deletePaths(root, ds)
@@ -389,11 +504,23 @@ func buildKeeping(root string, ds []domain, list func(string) ([]string, error),
 		return plan{}, errNoFiles
 	}
 	nss := namespaces(ds)
+	lang := choiceOf(ds)
+	var fold folding
+	if lang != "" {
+		if fold, err = seedLanguage(root, lang, files, &p); err != nil {
+			return plan{}, err
+		}
+	}
+	// 両方の言語を残すなら、訳を述べる文は中身を残して印だけを外す。
+	var kept []string
+	if lang == choiceBoth {
+		kept = []string{nsPair}
+	}
 	for _, f := range files {
-		if under(f, p.deletes) || under(f, keep) {
+		if p.gone(f) || under(f, keep) {
 			continue
 		}
-		content, n, err := stripFile(root, f, nss, others)
+		content, n, err := stripFile(root, f, nss, others, kept, &p)
 		if err != nil {
 			return plan{}, err
 		}
@@ -406,6 +533,11 @@ func buildKeeping(root string, ds []domain, list func(string) ([]string, error),
 	}
 	if p.markerCount == 0 {
 		return plan{}, errNoTargets
+	}
+	if lang != "" {
+		if err := finishLanguage(root, fold, nss, files, &p); err != nil {
+			return plan{}, err
+		}
 	}
 	if err := dropDerived(root, ds, files, &p); err != nil {
 		return plan{}, err
@@ -446,24 +578,23 @@ func existingTranslation(root, path string) (string, bool) {
 	return ja, true
 }
 
-// stripFile は、root の下のファイル f から nss の名前空間の印の区間を取り除いた内容と印の数を返します。印があれば、取り除いた
-// 内容で、残る名前空間 others の印をまだ解釈できることを確かめる。解釈できない印は errBadMarker。
-func stripFile(root, f string, nss, others []string) (string, int, error) {
-	b, err := os.ReadFile(filepath.Clean(filepath.Join(root, f)))
+// stripFile は、root の下のファイル f から nss の名前空間の印の区間を取り除いた内容と印の数を返します。印があれば、
+// 残る名前空間 others の区間も含めて交差しないことを確かめる。解釈できない印と交差は errBadMarker。p が f を書き換えていれば、その
+// 上に重ねる。kept の名前空間は、区間の中身を残して印だけを外す。
+func stripFile(root, f string, nss, others, kept []string, p *plan) (string, int, error) {
+	b, err := plannedContent(root, f, p)
 	if err != nil {
-		return "", 0, readErr(f, err)
+		return "", 0, err
 	}
-	content, n, err := stripAll(string(b), nss)
+	content, n, err := stripAll(string(b), nss, kept...)
 	if err != nil {
 		return "", 0, xerrors.Join(errBadMarker, xerrors.Wrap(err, f))
 	}
 	if n == 0 {
 		return content, 0, nil
 	}
-	for _, ns := range others {
-		if _, err := markers.New(ns).Strip(content); err != nil {
-			return "", 0, xerrors.Join(errBadMarker, xerrors.Wrapf(err, "%s（%s の印を取り除いた後の %s の印）", f, strings.Join(nss, "・"), ns))
-		}
+	if err := checkCrossing(f, string(b), slices.Concat(nss, others)); err != nil {
+		return "", 0, err
 	}
 	return content, n, nil
 }
@@ -485,7 +616,8 @@ func dropDerived(root string, ds []domain, files []string, p *plan) error {
 
 // stripAll は、content から nss の名前空間の印の区間を順に取り除き、取り除いた内容と印の数を返します。名前空間の
 // 違う区間は入れ子にしてよく、外側を先に取り除いても内側を先に取り除いても同じ内容になる。
-func stripAll(content string, nss []string) (string, int, error) {
+// kept の名前空間は、区間の中身を残す。
+func stripAll(content string, nss []string, kept ...string) (string, int, error) {
 	total := 0
 	for _, ns := range nss {
 		m := markers.New(ns)
@@ -496,7 +628,11 @@ func stripAll(content string, nss []string) (string, int, error) {
 		if n == 0 {
 			continue
 		}
-		if content, err = m.Strip(content); err != nil {
+		rewrite := m.Strip
+		if slices.Contains(kept, ns) {
+			rewrite = m.Keep
+		}
+		if content, err = rewrite(content); err != nil {
 			return "", 0, err
 		}
 		total += n
@@ -583,7 +719,7 @@ func pinReferenced(root, action string, files []string, p *plan) (bool, error) {
 		if !strings.HasPrefix(f, ".github/workflows/") && !strings.HasPrefix(f, ".github/actions/") {
 			continue
 		}
-		if under(f, p.deletes) {
+		if p.gone(f) {
 			continue
 		}
 		content, ok := p.writes[f]
@@ -849,6 +985,9 @@ func report(w io.Writer, p plan) {
 	for _, d := range p.deletes {
 		fmt.Fprintf(w, "  - %s\n", d)
 	}
+	if len(p.translations) > 0 {
+		fmt.Fprintf(w, "消す訳: %d 件\n", len(p.translations))
+	}
 	files := append([]string(nil), p.markedFiles...)
 	sort.Strings(files)
 	fmt.Fprintf(w, "印を取り除くファイル（%d 件、印 %d 個）:\n", len(files), p.markerCount)
@@ -888,9 +1027,9 @@ func apply(root string, p plan) error {
 	if err := atomicwrite.Apply(changes, 0o644); err != nil {
 		return xerrors.Wrap(err, "❌ 書き換えに失敗しました")
 	}
-	for _, d := range p.deletes {
+	for _, d := range slices.Concat(p.deletes, p.translations) {
 		if err := r.RemoveAll(d); err != nil {
-			return xerrors.Wrapf(err, "❌ %s を消せません", d)
+			return xerrors.Wrapf(err, "❌ %s を消せません。書き換えは済んでいるので、始める前に変更が無かった木なら git reset --hard HEAD で戻ります", d)
 		}
 	}
 	return nil

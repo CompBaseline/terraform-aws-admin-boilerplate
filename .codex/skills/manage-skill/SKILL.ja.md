@@ -95,17 +95,27 @@ improve）で続けてよいかを訊く。**「公式の手順に従った」�
 
 ### 3. 言語の規則
 
+<!-- doc-pair:replace-begin -->
 - 新しく書く `SKILL.md` の本体は英語で書く。未訳の猶予は `.agents/doc-pair/doc-pair.toml` を参照する。
   猶予の対象で英語と日本語が混在する既存スキルは、通常の手直しのついでに全訳しない。
   英語の正本への移行は `$canonicalize-doc` の `migrate` で区分ごとに行う。
+<!-- doc-pair:replace-with -->
+<!-- = - 新しく書く `SKILL.md` の本体は日本語で書く。 -->
+<!-- doc-pair:replace-end -->
 - ただしスキルの*実行時の振る舞い*は [ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md)
   決定6-11 に従う。文書の外の利用者向け出力（応答、コードコメント、`variable` / `output` の
+  <!-- doc-pair:replace-begin -->
   `description`、commit message、Pull Request）は**日本語**で、文書は英語の正本と日本語の訳の対とする。
   スキルの指示にもこの言語の割当を反映する。
-- **`SKILL.md` は英語の正本とし、日本語の訳 SKILL.ja.md を隣に置く**（ADR-0701 決定6・7）。
-  スキルを加える・変えるときは、同じ変更で `$canonicalize-doc` を使って訳を合わせる。訳に frontmatter は置かない。
-  ただし未訳の猶予の対象で、まだ対になっていないスキルの手直しでは訳を作らない。対にするのは区分ごとの `migrate` で行う。
-  references/ と prompts/ の Markdown も対にする。
+  <!-- doc-pair:replace-with -->
+  <!-- = `description`、commit message、Pull Request）も、文書も**日本語**である。 -->
+  <!-- = スキルの指示にもこの言語の割当を反映する。 -->
+  <!-- doc-pair:replace-end -->
+- **`SKILL.md` は英語の正本とし、日本語の訳 SKILL.ja.md を隣に置く**（ADR-0701 決定6・7）。 <!-- doc-pair:line -->
+  スキルを加える・変えるときは、同じ変更で `$canonicalize-doc` を使って訳を合わせる。 <!-- doc-pair:line -->
+  訳に frontmatter は置かない。 <!-- doc-pair:line -->
+  ただし未訳の猶予の対象で、まだ対になっていないスキルの手直しでは訳を作らない。対にするのは区分ごとの `migrate` で行う。 <!-- doc-pair:line -->
+  references/ と prompts/ の Markdown も対にする。 <!-- doc-pair:line -->
 
 ### 4. 存在しないものを名指ししない
 
@@ -221,8 +231,9 @@ gitignore された `tmp/` の下（例 `tmp/skills/manage-skill/<skill-name>-wo
 - 答えを知らない実際の問題で1度通し、契約に欄が無かった場所・埋められなかった欄をすべて直した。
 - ユーザーが出力を確認し、納得している（公式のループ）。
 - 最後に `MD_GLOBS` で書いたファイルに絞り、`make ai-md-lint` を1回走らせて終了コードを記録した。その後の修正は「CI で確かめる」と報告した。
-- §3 で訳の作成・更新が必要な `SKILL.md` と references/・prompts/ の Markdown は、`$canonicalize-doc` で訳を合わせた。
-  `doc-pair-lint` は §4 の走査と同じ方法で報告する。
+- §3 で訳の作成・更新が必要な `SKILL.md` と references/・prompts/ の Markdown は、 <!-- doc-pair:line -->
+  `$canonicalize-doc` で訳を合わせた。 <!-- doc-pair:line -->
+  `doc-pair-lint` は §4 の走査と同じ方法で報告する。 <!-- doc-pair:line -->
 - 新設・実質変更したスキルや役が片側専用でなければ、検証後に Claude セッションでの同期を
   follow-up に記す。受け手として実行中なら結果を返して終了する。同期の方向は
   `.claude/skills/sync-ai/SKILL.md` が定める。片側専用なら理由を添えて

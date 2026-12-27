@@ -12,6 +12,8 @@
 //  4. 節が `Adopted findings:` の行をちょうど1つ持ち、本文が空でない項目が1件以上続く
 //  5. 節が `Findings not adopted and reasons:` の行をちょうど1つ持ち、`<知見>: <理由>` の両側が空でない項目が1件以上続く
 //
+// 字面は英語の文書のもので、日本語の文書では japanese の組を読みます。どちらで読むかは doclang.Current が決めます。
+//
 // `Reference date:` の行と2つのラベルの行は、字下げせず行頭から書き、一覧の項目にしません。`- Reference date:` や字下げした行は、
 // その行として数えません。
 //
@@ -39,7 +41,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
+	"scripts/lib/doclang"
 	"scripts/lib/gitenv"
 	"scripts/lib/lintreport"
 	"scripts/lib/mdscan"
@@ -49,21 +53,49 @@ import (
 const (
 	toolName         = "ref-record-lint"
 	readme           = "README.md"
-	headingText      = "Official implementation reference"
-	heading          = "## " + headingText
-	datePrefix       = "Reference date: "
-	adoptedLabel     = "Adopted findings:"
-	rejectedLabel    = "Findings not adopted and reasons:"
 	itemPrefix       = "- "
 	reasonSep        = ": "
 	dateLayout       = "2006-01-02"
 	dateLayoutSize   = len(dateLayout)
 	dateShape        = "YYYY-MM-DD"
 	frontMatterFence = "---"
-	followupLabel    = "Follow-up review"
-	// followupLabelJa は、訳 README.ja.md の追従レビューの札。正本へ紛れたら候補として拾う。
-	followupLabelJa = "追従レビュー"
 )
+
+// words は、参照記録の節で名指す字面の、文書の言語ごとの組です。
+type words struct {
+	// headingText は見出しの文字、headingTails と dateTails は見出しと日付の直後に続いてよいもの（行末も許す）。
+	headingText             string
+	headingTails, dateTails []string
+	datePrefix              string
+	adopted, rejected       string
+	// followup は追従レビューの行の札。otherFollowup はもう一方の言語の札で、紛れたら候補として拾う。
+	followup, otherFollowup string
+	// followupMalformed は、字下げ・引用・一覧の印（入れ子を含む）の後に置いた追従レビューの行。
+	followupMalformed *regexp.Regexp
+}
+
+const (
+	followupEn = "Follow-up review"
+	followupJa = "追従レビュー"
+	// malformedLead は、followupMalformed の、札の前の部分。
+	malformedLead = `^(?:[ \t]|>|[-+*][ \t]|[0-9]{1,9}[.)][ \t])+`
+)
+
+var (
+	english = words{
+		headingText: "Official implementation reference", headingTails: []string{" ", "\t", "("}, dateTails: []string{"(", ",", " "},
+		datePrefix: "Reference date: ", adopted: "Adopted findings:", rejected: "Findings not adopted and reasons:",
+		followup: followupEn, otherFollowup: followupJa, followupMalformed: regexp.MustCompile(malformedLead + followupEn),
+	}
+	japanese = words{
+		headingText: "公式実装の参照", headingTails: []string{" ", "\t", "（", "("}, dateTails: []string{"（", "、", " "},
+		datePrefix: "参照日: ", adopted: "採用した知見:", rejected: "採用しなかった知見と理由:",
+		followup: followupJa, otherFollowup: followupEn, followupMalformed: regexp.MustCompile(malformedLead + followupJa),
+	}
+)
+
+// heading は、参照記録の見出しの行です。
+func (w words) heading() string { return "## " + w.headingText }
 
 // 読まない形の違反。走査がこれらを読めば、後ろの行の意味が変わる。
 const (
@@ -87,14 +119,6 @@ var (
 	// followupVersion は、追従レビューの versions read の頭。版の後ろは欄の終わりか、区切りの字（`;`・`,`・空白・`(`）。
 	followupVersion = regexp.MustCompile(`^Provider [0-9]+\.[0-9]+\.[0-9]+(?:$|[;, (])`)
 	followupCount   = regexp.MustCompile(`^[0-9]+$`)
-	// followupMalformed は、字下げ・引用・一覧の印（入れ子を含む）の後に置いた追従レビューの行。
-	followupMalformed = regexp.MustCompile(`^(?:[ \t]|>|[-+*][ \t]|[0-9]{1,9}[.)][ \t])+` + followupLabel)
-)
-
-// headingTails と dateTails は、見出しと日付の直後に続いてよいもの。行末も許します。
-var (
-	headingTails = []string{" ", "\t", "("}
-	dateTails    = []string{"(", ",", " "}
 )
 
 var (
@@ -108,7 +132,7 @@ var (
 
 func main() {
 	log.SetFlags(0)
-	if err := run(os.Args[1:], os.Stdout, func(dir string) ([]string, error) { return gitFiles(dir, gitEnv) }); err != nil {
+	if err := run(os.Args[1:], os.Stdout, func(dir string) ([]string, error) { return gitFiles(dir, gitEnv) }, doclang.Current); err != nil {
 		log.Printf("❌ %s: %v", toolName, err)
 		os.Exit(exitCode(err))
 	}
@@ -130,7 +154,8 @@ func exitCode(err error) int {
 // listFunc は、dir のリポジトリの追跡ファイルを、dir からの相対パスで返します。テストは差し替えます。
 type listFunc func(dir string) ([]string, error)
 
-func run(args []string, out io.Writer, lister listFunc) error {
+func run(args []string, out io.Writer, lister listFunc, lang doclang.Lang) error {
+	w := doclang.Pick(lang, english, japanese)
 	fset := flag.NewFlagSet(toolName, flag.ContinueOnError)
 	fset.SetOutput(out)
 	root := fset.String("root", ".", "リポジトリのルート")
@@ -157,7 +182,7 @@ func run(args []string, out io.Writer, lister listFunc) error {
 			return err
 		}
 		for _, name := range dirs {
-			f, err := checkTarget(*root, filepath.ToSlash(filepath.Join(scanRoot, name, readme)))
+			f, err := w.checkTarget(*root, filepath.ToSlash(filepath.Join(scanRoot, name, readme)))
 			if err != nil {
 				return err
 			}
@@ -277,7 +302,7 @@ func difference(a, b []string) []string {
 	return out
 }
 
-func checkTarget(root, path string) ([]lintreport.Finding, error) {
+func (w words) checkTarget(root, path string) ([]lintreport.Finding, error) {
 	full := filepath.Join(root, filepath.FromSlash(path))
 	info, err := os.Lstat(full)
 	if xerrors.Is(err, fs.ErrNotExist) {
@@ -293,19 +318,19 @@ func checkTarget(root, path string) ([]lintreport.Finding, error) {
 	if err != nil {
 		return nil, xerrors.Wrapf(errUnreadable, causeFormat, path, err)
 	}
-	return checkReadme(path, content)
+	return w.checkReadme(path, content)
 }
 
 // checkReadme は、README の参照記録の節を検査します。見出しの形をした生の行の数と、scanReadme が見出しとして
 // 読んだ数が一致しなければ、読まなかった行とその理由を名指して errCountMismatch を返します。この食い違いは
 // ほかのどの違反より先に返すので、閉じないコメントが見出しを隠したときも、その見出しの行を名指す食い違いに
 // なります。次に、読まない形と閉じないコメントの違反を、在ればそれだけ返します。
-func checkReadme(path string, content []byte) ([]lintreport.Finding, error) {
+func (w words) checkReadme(path string, content []byte) ([]lintreport.Finding, error) {
 	content = bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n"))
-	sc := scanReadme(content)
+	sc := w.scanReadme(content)
 	raw := 0
 	for _, l := range rawLines(content) {
-		if isHeading(l.Text) {
+		if w.isHeading(l.Text) {
 			raw++
 		}
 	}
@@ -315,7 +340,7 @@ func checkReadme(path string, content []byte) ([]lintreport.Finding, error) {
 			where = append(where, fmt.Sprintf("%d 行目（%s）", h.Line, h.Reason))
 		}
 		return nil, xerrors.Wrapf(errCountMismatch, "%s: 見出し %q が生の行に %d 件、見出しとして読める位置に %d 件。読まなかった行: %s",
-			path, heading, raw, len(sc.headings), strings.Join(where, "、"))
+			path, w.heading(), raw, len(sc.headings), strings.Join(where, "、"))
 	}
 
 	var unreadable []lintreport.Finding
@@ -332,9 +357,9 @@ func checkReadme(path string, content []byte) ([]lintreport.Finding, error) {
 	lines, at := sc.lines, sc.headings
 	switch {
 	case len(at) == 0:
-		return []lintreport.Finding{{File: path, Line: 1, Message: fmt.Sprintf("%q の見出しがありません", heading)}}, nil
+		return []lintreport.Finding{{File: path, Line: 1, Message: fmt.Sprintf("%q の見出しがありません", w.heading())}}, nil
 	case len(at) > 1:
-		return []lintreport.Finding{{File: path, Line: lines[at[1]].Number, Message: fmt.Sprintf("%q の見出しが %d 件あります。1つにまとめます", heading, len(at))}}, nil
+		return []lintreport.Finding{{File: path, Line: lines[at[1]].Number, Message: fmt.Sprintf("%q の見出しが %d 件あります。1つにまとめます", w.heading(), len(at))}}, nil
 	}
 	orig := strings.Split(string(content), "\n")
 	body := section(lines, at[0])
@@ -342,7 +367,7 @@ func checkReadme(path string, content []byte) ([]lintreport.Finding, error) {
 	if next := at[0] + 1 + len(body); next < len(lines) {
 		end = lines[next].Number - 1
 	}
-	return checkSection(path, lines[at[0]].Number, body, orig, end)
+	return w.checkSection(path, lines[at[0]].Number, body, orig, end)
 }
 
 // 見出しの形をした行を、見出しとして読まなかった理由。
@@ -381,7 +406,7 @@ type scanned struct {
 // 行頭がコメントの行と、コメントの中で始まる行は、参照記録の見出しとしても、節と一覧の終わりとしても見出しに
 // しません。フェンスとコメントの外の HTML ブロックの開始行と setext 見出しの下線は、読み違えずに読む方法を
 // 持たないので unsupported に挙げます。
-func scanReadme(content []byte) scanned {
+func (w words) scanReadme(content []byte) scanned {
 	var sc scanned
 	var s mdscan.Scanner
 	// paragraph は直前の行が段落の行か、inlineComment は開いているコメントが段落の中で開いたか（行頭で開いた
@@ -392,14 +417,14 @@ func scanReadme(content []byte) scanned {
 	for i, text := range texts {
 		number := i + 1
 		if i <= frontEnd && frontEnd > 0 {
-			sc.hideHeading(text, number, reasonFrontMatter)
+			sc.hideHeading(w, text, number, reasonFrontMatter)
 			sc.lines = append(sc.lines, scanLine{Number: number, Text: text})
 			continue
 		}
 		r := s.Next(mdscan.Line{Number: number, Text: text})
 		if r.Fence {
 			paragraph = false
-			sc.hideHeading(text, number, reasonFence)
+			sc.hideHeading(w, text, number, reasonFence)
 			continue
 		}
 		inComment := r.Comment
@@ -409,7 +434,7 @@ func scanReadme(content []byte) scanned {
 			sc.flagUnsupported(text, number, paragraph)
 		}
 		paragraph, inlineComment = nextParagraph(text, inComment, paragraph, inlineComment)
-		sc.recordHeading(text, number, inComment)
+		sc.recordHeading(w, text, number, inComment)
 		sc.lines = append(sc.lines, scanLine{Number: number, Text: r.Visible, Level: level})
 	}
 	sc.openedAt = s.Unclosed()
@@ -417,8 +442,8 @@ func scanReadme(content []byte) scanned {
 }
 
 // hideHeading は、text が見出しの形なら、reason で読まなかった行として hidden に足します。
-func (sc *scanned) hideHeading(text string, number int, reason string) {
-	if isHeading(text) {
+func (sc *scanned) hideHeading(w words, text string, number int, reason string) {
+	if w.isHeading(text) {
 		sc.hidden = append(sc.hidden, hiddenLine{Line: number, Reason: reason})
 	}
 }
@@ -436,8 +461,8 @@ func (sc *scanned) flagUnsupported(text string, number int, paragraph bool) {
 
 // recordHeading は、text が見出しの形なら、コメントの中（inComment）では hidden に、外では次に足す lines の添字を
 // headings に足します。lines に足す前に呼びます。
-func (sc *scanned) recordHeading(text string, number int, inComment bool) {
-	if !isHeading(text) {
+func (sc *scanned) recordHeading(w words, text string, number int, inComment bool) {
+	if !w.isHeading(text) {
 		return
 	}
 	if inComment {
@@ -513,13 +538,13 @@ func rawLines(content []byte) []mdscan.Line {
 
 // isHeading は、text が参照記録の見出し（2段目、字下げは3つまで）かを返します。`## Official implementation reference notes` のように
 // 語が続くものは見出しではありません。
-func isHeading(text string) bool {
+func (w words) isHeading(text string) bool {
 	if headingLevel(text) != 2 {
 		return false
 	}
 	rest := strings.TrimLeft(strings.TrimLeft(text, " ")[len("##"):], " \t")
-	rest, ok := strings.CutPrefix(rest, headingText)
-	return ok && hasTail(rest, headingTails)
+	rest, ok := strings.CutPrefix(rest, w.headingText)
+	return ok && hasTail(rest, w.headingTails)
 }
 
 // hasTail は、rest が空か、tails のどれかで始まるかを返します。
@@ -551,20 +576,20 @@ func section(lines []scanLine, start int) []scanLine {
 // 行の前の空行と、その後ろの行を、フェンスとコメントを除かずに見るのに使います。追従レビューの行とその崩れた形は、
 // 版と一覧の検査から外し、checkFollowups だけが見ます。end は節の最後の元の行の番号です（次の1段目か2段目の
 // 見出しの手前、無ければ末尾）。
-func checkSection(path string, headingLine int, body []scanLine, orig []string, end int) ([]lintreport.Finding, error) {
+func (w words) checkSection(path string, headingLine int, body []scanLine, orig []string, end int) ([]lintreport.Finding, error) {
 	var findings []lintreport.Finding
 	add := func(line int, msg string) {
 		findings = append(findings, lintreport.Finding{File: path, Line: line, Message: msg})
 	}
 
-	line, msg, dateOK := checkDate(body)
+	line, msg, dateOK := w.checkDate(body)
 	if !dateOK {
 		if line == 0 {
 			line = headingLine
 		}
 		add(line, msg)
 	}
-	follow, err := checkFollowups(body, orig, end, referenceDate(body, dateOK))
+	follow, err := w.checkFollowups(body, orig, end, w.referenceDate(body, dateOK))
 	if err != nil {
 		return nil, xerrors.Wrapf(err, "%s", path)
 	}
@@ -575,8 +600,8 @@ func checkSection(path string, headingLine int, body []scanLine, orig []string, 
 	if !hasProviderVersion(body) {
 		add(headingLine, "節に AWS Provider の version（`AWS Provider v6.70.0` の形）がありません")
 	}
-	for _, label := range []string{adoptedLabel, rejectedLabel} {
-		for _, f := range checkList(body, label, label == rejectedLabel) {
+	for _, label := range []string{w.adopted, w.rejected} {
+		for _, f := range w.checkList(body, label, label == w.rejected) {
 			if f.Line == 0 {
 				f.Line = headingLine
 			}
@@ -587,13 +612,13 @@ func checkSection(path string, headingLine int, body []scanLine, orig []string, 
 }
 
 // referenceDate は、dateOK なら節の `Reference date: ` の行の日付を返します。dateOK でないときと、読めないときは nil です。
-func referenceDate(body []scanLine, dateOK bool) *time.Time {
+func (w words) referenceDate(body []scanLine, dateOK bool) *time.Time {
 	if !dateOK {
 		return nil
 	}
 	var refDate *time.Time
 	for _, l := range body {
-		if v, found := strings.CutPrefix(l.Text, datePrefix); found {
+		if v, found := strings.CutPrefix(l.Text, w.datePrefix); found {
 			if d, err := time.Parse(dateLayout, v[:dateLayoutSize]); err == nil {
 				refDate = &d
 			}
@@ -612,13 +637,13 @@ type followups struct {
 // 違反ではありません。行を形で拾う経路（元の行が行頭から `Follow-up review` で始まる行と、followupMalformed の崩れた
 // 形）と、isFollowupCandidate で印を外して拾う経路の2つで拾い、行の番号の集合が食い違えば、片方が拾い損ねた形が
 // あるので errCountMismatch を返します。end は節の最後の元の行の番号で、置き場はそこまでの元の行で見ます。
-func checkFollowups(body []scanLine, orig []string, end int, refDate *time.Time) (followups, error) {
-	res, wellFormed, candidates := classifyFollowups(body, orig)
+func (w words) checkFollowups(body []scanLine, orig []string, end int, refDate *time.Time) (followups, error) {
+	res, wellFormed, candidates := w.classifyFollowups(body, orig)
 	if err := matchCandidates(candidates, res.lines); err != nil {
 		return res, err
 	}
 	for _, l := range wellFormed {
-		for _, msg := range checkFollowupLine(l.Text, refDate) {
+		for _, msg := range w.checkFollowupLine(l.Text, refDate) {
 			res.findings = append(res.findings, lintreport.Finding{Line: l.Number, Message: msg})
 		}
 	}
@@ -629,23 +654,23 @@ func checkFollowups(body []scanLine, orig []string, end int, refDate *time.Time)
 // classifyFollowups は、body の行を2つの経路で拾います。res.lines は形で拾った行（行頭から `Follow-up review` で始まる
 // 行と崩れた形）の番号、res.findings は崩れた形の違反、wellFormed は行頭から書いた行、candidates は
 // isFollowupCandidate で拾った行の番号です。
-func classifyFollowups(body []scanLine, orig []string) (res followups, wellFormed []scanLine, candidates map[int]bool) {
+func (w words) classifyFollowups(body []scanLine, orig []string) (res followups, wellFormed []scanLine, candidates map[int]bool) {
 	res = followups{lines: map[int]bool{}}
 	candidates = map[int]bool{}
 	for _, l := range body {
-		if isFollowupCandidate(l.Text) {
+		if w.isFollowupCandidate(l.Text) {
 			candidates[l.Number] = true
 		}
 		raw := orig[l.Number-1]
 		switch {
-		case strings.HasPrefix(raw, followupLabel) && strings.HasPrefix(l.Text, followupLabel):
+		case strings.HasPrefix(raw, w.followup) && strings.HasPrefix(l.Text, w.followup):
 			wellFormed = append(wellFormed, l)
 			res.lines[l.Number] = true
-		case followupMalformed.MatchString(l.Text), strings.HasPrefix(l.Text, followupLabel):
+		case w.followupMalformed.MatchString(l.Text), strings.HasPrefix(l.Text, w.followup):
 			res.lines[l.Number] = true
 			res.findings = append(res.findings, lintreport.Finding{
 				Line:    l.Number,
-				Message: "字下げした行・一覧の項目・前にコメントを置いた行の `Follow-up review:` は読みません。行頭から書きます",
+				Message: fmt.Sprintf("字下げした行・一覧の項目・前にコメントを置いた行の `%s:` は読みません。行頭から書きます", w.followup),
 			})
 		}
 	}
@@ -710,10 +735,10 @@ func lineDiff(candidates, found map[int]bool) string {
 
 // checkFollowupLine は、行頭が `Follow-up review` の1行の形・日付・件数・版を検査し、違反の文を返します。refDate は
 // 参照日で、参照日の検査が通ったときだけ渡ります。
-func checkFollowupLine(text string, refDate *time.Time) []string {
-	f, ok := parseFollowup(text)
+func (w words) checkFollowupLine(text string, refDate *time.Time) []string {
+	f, ok := w.parseFollowup(text)
 	if !ok {
-		return []string{"追従レビューの行が `Follow-up review: YYYY-MM-DD (trigger: …; scope: …; versions read: Provider <版>…): items <n>; no difference <n>; deviation declared <n>; difference <n>; unjudged <n>` の形ではありません"}
+		return []string{"追従レビューの行が `" + w.followup + ": YYYY-MM-DD (trigger: …; scope: …; versions read: Provider <版>…): items <n>; no difference <n>; deviation declared <n>; difference <n>; unjudged <n>` の形ではありません"}
 	}
 	var msgs []string
 	date, err := time.Parse(dateLayout, f.date)
@@ -774,9 +799,9 @@ type followupFields struct {
 
 // parseFollowup は、追従レビューの1行を欄に分けます。欄の区切りは括弧の外の字面だけで読み、括弧の中の
 // `; scope: ` や `; unjudged` は欄の中身として扱います。区切りが無い・重なる・順が違うときは ok が false です。
-func parseFollowup(text string) (followupFields, bool) {
+func (w words) parseFollowup(text string) (followupFields, bool) {
 	var f followupFields
-	rest, ok := strings.CutPrefix(text, followupLabel+": ")
+	rest, ok := strings.CutPrefix(text, w.followup+": ")
 	if !ok || len(rest) < dateLayoutSize {
 		return f, false
 	}
@@ -922,8 +947,14 @@ func splitOutside(s string) []string {
 // ダッシュを含む）・空白（NBSP や全角の空白を含む）・下線の揺れ（`**Follow-up Review**`・`Follow‑up review`）と、
 // 訳の側の札 `追従レビュー` で始まる行も候補にします。どれも形の経路は拾わないので食い違いになり、散文として
 // 黙って検査を逃れずに止まります。
-func isFollowupCandidate(text string) bool {
-	t := text
+func (w words) isFollowupCandidate(text string) bool {
+	// 空白の種類を揃えてから外す。揃えないと、全角の空白の後ろの `>` や一覧の印が残る。
+	t := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		return r
+	}, text)
 	for {
 		next := stripMarkers(t)
 		if next == t {
@@ -931,15 +962,15 @@ func isFollowupCandidate(text string) bool {
 		}
 		t = next
 	}
-	t = strings.TrimLeft(t, "*_`")
+	t = strings.TrimLeftFunc(t, func(r rune) bool { return strings.ContainsRune(" *_`", r) })
 	folded := foldLabel(t)
-	if strings.HasPrefix(folded, foldLabel(followupLabelJa)) {
+	if strings.HasPrefix(folded, foldLabel(w.otherFollowup)) {
 		return true
 	}
-	if t == "" || (t[0] != 'F' && t[0] != 'f') {
+	if first, _ := utf8.DecodeRuneInString(w.followup); !strings.HasPrefix(strings.ToLower(t), string(unicode.ToLower(first))) {
 		return false
 	}
-	return strings.HasPrefix(folded, foldLabel(followupLabel))
+	return strings.HasPrefix(folded, foldLabel(w.followup))
 }
 
 // foldLabel は、s を小文字にし、ダッシュ・空白・下線・`*`・バッククォートを除いたものを返します。
@@ -980,21 +1011,21 @@ func withoutLines(body []scanLine, drop map[int]bool) []scanLine {
 
 // checkDate は、節の `Reference date: ` の行が1つだけ在り、日付として読めるかを返します。違反のとき、行が無ければ
 // line は 0 です。
-func checkDate(body []scanLine) (line int, msg string, ok bool) {
+func (w words) checkDate(body []scanLine) (line int, msg string, ok bool) {
 	var found []scanLine
 	for _, l := range body {
-		if strings.HasPrefix(l.Text, datePrefix) {
+		if strings.HasPrefix(l.Text, w.datePrefix) {
 			found = append(found, l)
 		}
 	}
 	switch {
 	case len(found) == 0:
-		return 0, fmt.Sprintf("節に %q の行がありません", datePrefix+dateShape), false
+		return 0, fmt.Sprintf("節に %q の行がありません", w.datePrefix+dateShape), false
 	case len(found) > 1:
-		return found[1].Number, fmt.Sprintf("%q の行が %d 件あります", strings.TrimSpace(datePrefix), len(found)), false
+		return found[1].Number, fmt.Sprintf("%q の行が %d 件あります", strings.TrimSpace(w.datePrefix), len(found)), false
 	}
-	value := strings.TrimPrefix(found[0].Text, datePrefix)
-	if len(value) < dateLayoutSize || !hasTail(value[dateLayoutSize:], dateTails) {
+	value := strings.TrimPrefix(found[0].Text, w.datePrefix)
+	if len(value) < dateLayoutSize || !hasTail(value[dateLayoutSize:], w.dateTails) {
 		return found[0].Number, fmt.Sprintf("参照日 %q を日付（%s）として読めません", value, dateShape), false
 	}
 	if _, err := time.Parse(dateLayout, value[:dateLayoutSize]); err != nil {
@@ -1018,7 +1049,7 @@ func hasProviderVersion(body []scanLine) bool {
 // 一覧は label の行の次から、次の label の行か見出しの手前までです。その中で `- ` で始まる行が項目で、`-` だけの行は
 // 本文が空の項目です。字下げした行は直前の項目の続き、空行は読み飛ばします。それ以外の行は、後ろに項目が続けば
 // 違反で、続かなければ一覧の後の文です。
-func checkList(body []scanLine, label string, needReason bool) []lintreport.Finding {
+func (w words) checkList(body []scanLine, label string, needReason bool) []lintreport.Finding {
 	at := labelLines(body, label)
 	switch {
 	case len(at) == 0:
@@ -1031,7 +1062,7 @@ func checkList(body []scanLine, label string, needReason bool) []lintreport.Find
 	items := 0
 	for _, l := range body[at[0]+1:] {
 		text := l.Text
-		if isLabel(text, adoptedLabel) || isLabel(text, rejectedLabel) || l.Level > 0 {
+		if isLabel(text, w.adopted) || isLabel(text, w.rejected) || l.Level > 0 {
 			break
 		}
 		if strings.TrimSpace(text) == "" || strings.HasPrefix(text, " ") || strings.HasPrefix(text, "\t") {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 
+	"scripts/lib/doclang"
 	"scripts/lib/ownedattrs"
 	"scripts/lib/xerrors"
 )
@@ -17,7 +18,7 @@ func ownedAttrsJSON(d deps) (string, error) {
 		return "", xerrors.Wrap(ownedattrs.ErrRead, err.Error())
 	}
 
-	pairs, err := ownedattrs.Parse(src)
+	pairs, err := ownedattrs.Parse(doclang.Current, src)
 	if err != nil {
 		return "", err
 	}

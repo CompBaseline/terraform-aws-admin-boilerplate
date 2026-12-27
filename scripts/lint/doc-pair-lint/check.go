@@ -5,6 +5,8 @@ import (
 	"path"
 	"strings"
 	"unicode/utf8"
+
+	"scripts/lib/mddoc"
 )
 
 // maxShown は、食い違いの説明に載せる値の最大の文字数。
@@ -12,11 +14,11 @@ const maxShown = 80
 
 // checkPair は、対 p の問題を返します。どちらかを読めなければエラー。
 func checkPair(root string, p pair) ([]string, error) {
-	doc, err := readRegular(root, p.doc)
+	doc, err := mddoc.ReadRegular(root, p.doc)
 	if err != nil {
 		return nil, err
 	}
-	ja, err := readRegular(root, p.ja)
+	ja, err := mddoc.ReadRegular(root, p.ja)
 	if err != nil {
 		return nil, err
 	}
@@ -36,8 +38,8 @@ func comparePair(p pair, doc, ja string) []string {
 		problems = append(problems, problem)
 	}
 
-	a := extract(doc, frontMatterEnd(strings.Split(doc, "\n")))
-	b := extract(ja, skipJa)
+	a := mddoc.Extract(doc, mddoc.FrontMatterEnd(strings.Split(doc, "\n")))
+	b := mddoc.Extract(ja, skipJa)
 	// 定まらない読みの構造は、読み直しの回数で変わる。比べても意味が無いので、定まらないことだけを挙げる。
 	if unsettled := unsettledSides(a, b); len(unsettled) > 0 {
 		problems = append(problems, unsettled...)
@@ -53,13 +55,13 @@ func comparePair(p pair, doc, ja string) []string {
 }
 
 // unsettledSides は、正本の構造 a と訳の構造 b のうち、参照の定義が定まらなかった側ごとの問題を返します。
-func unsettledSides(a, b structure) []string {
+func unsettledSides(a, b mddoc.Structure) []string {
 	var out []string
 	for _, side := range []struct {
 		name string
-		s    structure
+		s    mddoc.Structure
 	}{{"正本", a}, {"訳", b}} {
-		if side.s.unsettled {
+		if side.s.Unsettled {
 			out = append(out, side.name+"の参照の定義が定まりません（リンクの文字かラベルの中の <!-- がコメントの境界を動かします）")
 		}
 	}
@@ -68,56 +70,56 @@ func unsettledSides(a, b structure) []string {
 }
 
 // diffStructure は、正本の構造 a と訳の構造 b の食い違いを、見出し・コードフェンス・リンク・印・生成区間の順に返します。
-func diffStructure(a, b structure) []string {
+func diffStructure(a, b mddoc.Structure) []string {
 	var out []string
 	for _, s := range []string{
-		diffSeq("見出しの階層の並び", a.headings, b.headings),
-		diffFences(a.fences, b.fences),
-		diffSeq("リンクの指し先の並び", a.links, b.links),
+		diffSeq("見出しの階層の並び", a.Headings, b.Headings),
+		diffFences(a.Fences, b.Fences),
+		diffSeq("リンクの指し先の並び", a.Links, b.Links),
 		diffFragments(a, b),
-		diffSeq("印の HTML コメントの並び", pluck(a.markers, func(m marker) string { return m.text }), pluck(b.markers, func(m marker) string { return m.text })),
+		diffSeq("印の HTML コメントの並び", pluck(a.Markers, func(m mddoc.Marker) string { return m.Text }), pluck(b.Markers, func(m mddoc.Marker) string { return m.Text })),
 	} {
 		if s != "" {
 			out = append(out, s)
 		}
 	}
 
-	return append(out, diffRegions(a.regions, b.regions)...)
+	return append(out, diffRegions(a.Regions, b.Regions)...)
 }
 
 // diffFragments は、リンクの `#` の後ろの並びの食い違いを返します。訳のリンクは正本と同じ指し先を持つ（ADR-0701 決定7）。
 // ほかのファイルを指すリンクは `#` の後ろの字面を比べる。同じ文書の中のアンカーだけのリンクは、字面が見出しの言語で
 // 変わるので、それぞれの文書の中で当たる場所（何番目の見出しか、どの明示のアンカーか）を比べる（fragmentKey）。
 // 指し先の並びが食い違うときは、その食い違いだけを挙げる。
-func diffFragments(a, b structure) string {
-	if diffSeq("", a.links, b.links) != "" {
+func diffFragments(a, b mddoc.Structure) string {
+	if diffSeq("", a.Links, b.Links) != "" {
 		return ""
 	}
-	key := func(s structure) []string {
-		anchors := structureAnchors(s)
+	key := func(s mddoc.Structure) []string {
+		anchors := mddoc.Anchors(s)
 
-		return pluck(s.refs, func(r ref) string { return fragmentKey(r, anchors) })
+		return pluck(s.Refs, func(r mddoc.Ref) string { return fragmentKey(r, anchors) })
 	}
 
 	return diffSeq("リンクのアンカーの並び", key(a), key(b))
 }
 
 // fragmentKey は、リンク r の `#` の後ろを比べる形です。ほかのファイルを指せば字面、同じ文書の中のアンカーだけなら、
-// その文書のアンカー anchors で当たる場所（当たらなければ "?" と字面。解決は checkLinks が挙げる）。`#` が無ければ空。
-func fragmentKey(r ref, anchors anchorSet) string {
-	target, frag, ok := strings.Cut(r.raw, "#")
-	target, _, _ = strings.Cut(target, "?") // `?` の後ろは指し先を変えない（checkLinks と同じ）
+// その文書のアンカー anchors で当たる場所（当たらなければ "?" と字面。解決は doc-link-lint が挙げる）。`#` が無ければ空。
+func fragmentKey(r mddoc.Ref, anchors mddoc.AnchorSet) string {
+	target, frag, ok := strings.Cut(r.Raw, "#")
+	target, _, _ = strings.Cut(target, "?") // `?` の後ろは指し先を変えない（doc-link-lint と同じ）
 	switch {
 	case !ok:
 		return ""
 	case target != "":
 		return "#" + frag
 	}
-	f, ok := unescape(frag)
+	f, ok := mddoc.Unescape(frag)
 	if !ok {
 		return "同じ文書の ?" + frag
 	}
-	if at, found := anchors.find(f); found {
+	if at, found := anchors.Find(f); found {
 		return "同じ文書の " + at
 	}
 
@@ -126,12 +128,12 @@ func fragmentKey(r ref, anchors anchorSet) string {
 
 // diffFences は、コードフェンスの info string の並びの食い違いを返します。並びが一致すれば、中身の最初の食い違いを返す。
 // 食い違いが無ければ空。
-func diffFences(a, b []fence) string {
-	if s := diffSeq("コードフェンスの info string の並び", pluck(a, func(f fence) string { return f.info }), pluck(b, func(f fence) string { return f.info })); s != "" {
+func diffFences(a, b []mddoc.Fence) string {
+	if s := diffSeq("コードフェンスの info string の並び", pluck(a, func(f mddoc.Fence) string { return f.Info }), pluck(b, func(f mddoc.Fence) string { return f.Info })); s != "" {
 		return s
 	}
 	for i := range a {
-		if s := diffLines(fmt.Sprintf("%d 番目のコードフェンスの中身", i+1), a[i].body, b[i].body); s != "" {
+		if s := diffLines(fmt.Sprintf("%d 番目のコードフェンスの中身", i+1), a[i].Body, b[i].Body); s != "" {
 			return s
 		}
 	}
@@ -140,32 +142,18 @@ func diffFences(a, b []fence) string {
 }
 
 // diffRegions は、生成区間の名前の並びの食い違いを返します。並びが一致すれば、中身の食い違う区間ごとの食い違いを返す。
-func diffRegions(a, b []region) []string {
-	if s := diffSeq("生成区間の名前の並び", pluck(a, func(r region) string { return r.name }), pluck(b, func(r region) string { return r.name })); s != "" {
+func diffRegions(a, b []mddoc.Region) []string {
+	if s := diffSeq("生成区間の名前の並び", pluck(a, func(r mddoc.Region) string { return r.Name }), pluck(b, func(r mddoc.Region) string { return r.Name })); s != "" {
 		return []string{s}
 	}
 	var out []string
 	for i := range a {
-		if s := diffLines(fmt.Sprintf("生成区間 %s の中身", a[i].name), a[i].body, b[i].body); s != "" {
+		if s := diffLines(fmt.Sprintf("生成区間 %s の中身", a[i].Name), a[i].Body, b[i].Body); s != "" {
 			out = append(out, s)
 		}
 	}
 
 	return out
-}
-
-// frontMatterEnd は、頭の行が `---` なら、次の `---` か `...` の行までの行の数を返します。無ければ 0。
-func frontMatterEnd(lines []string) int {
-	if len(lines) == 0 || strings.TrimSpace(strings.TrimPrefix(lines[0], "\xef\xbb\xbf")) != "---" {
-		return 0
-	}
-	for i := 1; i < len(lines); i++ {
-		if t := strings.TrimSpace(lines[i]); t == "---" || t == "..." {
-			return i + 1
-		}
-	}
-
-	return 0
 }
 
 // noteEnd は、訳の頭の注記（最初の空でない行から続く `>` の行）の後ろの行の番号（0始まり）を返します。注記が無いか、

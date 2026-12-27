@@ -194,9 +194,9 @@ Pass both the reviewer model chosen in Step 0, and send their findings through t
 In addition to the common content, give `doc-accuracy` the list of target documents, the line policy (for a diff scope, the sentences
 that contain changed lines; for explicit paths, the whole document), and the tree to check against (the working tree by default; the
 tree at that commit when a commit is named). Give the Codex of Step 2a the same conditions.
-Put only the English canonicals in the list of target documents, not the Japanese translations (`*.ja.md`) — `make doc-pair-lint`
-checks mechanically that a translation's structure matches its canonical (ADR-0701 decision 7). Semantic drift in a translation's
-sentences is owned by the side-by-side reading of `/canonicalize-doc` within the change that altered the translation.
+Put only the English canonicals in the list of target documents, not the Japanese translations (`*.ja.md`) — `make doc-pair-lint` <!-- doc-pair:line -->
+checks mechanically that a translation's structure matches its canonical (ADR-0701 decision 7). Semantic drift in a translation's <!-- doc-pair:line -->
+sentences is owned by the side-by-side reading of `/canonicalize-doc` within the change that altered the translation. <!-- doc-pair:line -->
 **In the same message, start the Codex of Step 2a in the background.**
 
 | Finder | Tier | Run when | What it looks at |
