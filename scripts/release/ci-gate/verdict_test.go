@@ -276,7 +276,7 @@ func Test_groupedChecksRan(t *testing.T) {
 		g := repoOf(groupedDecl, map[string]string{"env/qa/main.tf": "# x\n", "tool/a.go": "package a\n"})
 		for _, rev := range []string{"base", "head"} {
 			g.trees[rev][branchdecl.File] = newDeployHead[branchdecl.File]
-			g.trees[rev][removaltouch.File] = scopeDecl
+			g.trees[rev][removaltouch.File] = scopeDecl // remover:line
 		}
 		g.trees["m"] = maps.Clone(g.trees["head"])
 		w := newVerdictWorld()
