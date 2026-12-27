@@ -92,7 +92,7 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 この4つは、EventBridge から Topic までの経路が壊れたことを言う。finding が何だったかは言わない。Topic より後の、Chatbot と Slack での失敗は見ない。
 
-1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の finding を読み、Slack に届いたものと ID で照らす。時刻は Slack でなく CloudWatch の alarm の履歴から取る。通知そのものが欠けることがあるからである。この失敗で、4つの alarm のどれかが最初に `OK` を離れた時刻（1度も `OK` になっていなければ、`ALARM` に入った時刻）の、2日前から読む。EventBridge は最大24時間再試行するので、finding は alarm より古いことがある。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
+1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の finding を読み、Slack に届いたものと ID で照らす。時刻は Slack でなく CloudWatch の alarm の履歴から取る。通知そのものが欠けることがあるからである。この失敗で、4つの alarm のどれかが最初に `ALARM` か `INSUFFICIENT_DATA` に入った時刻の、2日前から読む。EventBridge は最大24時間再試行するので、finding は alarm より古いことがある。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
 2. [`security-tooling.md`](security-tooling.md) の 3.1 を行い、経路のどこが壊れたかを見つける。`ALARM` の alarm の行は `❌` になる
 3. dead-letter queue に message が在ると出たら、[`security-tooling.md`](security-tooling.md) の 3.3 で、補助の証拠として読む。一時の `terraform_plan` の profile が要る。1回に読むのは最大10件で、消さないので、同じ message がまた出ることがある。読んだものを全部だと思わない。手順 1 の始まりより古い事象が message に在れば、その時刻から照らし直す
 4. 原因が宣言に在れば、Pull Request で直す。誰かが経路を手で変えていたら、この文書の 4 へ進む
@@ -165,12 +165,13 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 | 資格情報 | 止め方 | 行う人 | 残るもの |
 | --- | --- | --- | --- |
-| メンバーアカウントに在る、管理基盤が持つ IAM role（例: CI の role）。サービスの role、Identity Center の role、次の行の role、SCP が守る role は含まない | IAM のコンソールで、その role の "Revoke active sessions" | そのアカウントの break-glass の role | その時刻より前に出したセッションを、正当なものも含めてすべて拒む。新しいセッションは止まらないので、それを得ている元も止める。検知か配信が使う role なら、それも止まる |
+| メンバーアカウントに在る、管理基盤が持つ IAM role（例: CI の role）。アプリケーションの role、Identity Center の role、次の行の role は含まない | IAM のコンソールで、その role の "Revoke active sessions" | そのアカウントの break-glass の role | その時刻より前に出したセッションを、正当なものも含めてすべて拒む。新しいセッションは止まらないので、それを得ている元も止める |
 | 管理アカウントの CI の role | 同じ | 管理アカウントの break-glass の role。`organization_admin` は拒まれる | 同じ。管理アカウントの CI が止まる |
 | 管理アカウントの break-glass の role | 先に、引き受けた break-glass の user を止める（break-glass の IAM user の行）。それから、その role の "Revoke active sessions" | `organization_admin` | もう1つの break-glass の user のセッションも拒まれ、その user は引き受け直す。この手順をしなければ、前に得たセッションは1時間以内に切れる |
 | メンバーアカウントの break-glass の role | 引き受けた break-glass の user を止める（break-glass の IAM user の行） | その行のとおり | SCP `protect-governance-roles` が、アカウントの中からのセッションの取り消しを拒む。user を止める前に得たセッションは、1時間以内に切れる |
 | SCP が守るほかの role: メンバーアカウントの bootstrap の読み取りの role と StackSets の実行の role、log-archive の証跡の保管庫の role | ここに手順は無い。管理基盤の所有者が決める | - | SCP `protect-governance-roles` と `protect-log-vault` が、そのアカウントの break-glass の role による変更を拒む |
-| break-glass の IAM user | 管理アカウントで、先に AWS 管理の policy `AWSDenyAll` をその user に付ける。それから、コンソールのパスワードと MFA の装置を外す | `organization_admin` か、もう1つの break-glass の user が引き受けた、管理アカウントの break-glass の role | IAM は policy を要求ごとに評価するので、user 自身のセッションと、新しい role のセッションは、数分で止まる見込みである。確かめてはいない。封じ込めたと言う前に、変更の後のその user の要求で、エラーが identity-based policy の explicit deny を示すものを trail で読む。拒まれただけでは足りない。MFA の無いサインインも拒まれるからである。user が要求を出さなければ、見続ける。既に得た role のセッションは動き続ける。その role の行を見る |
+| AWS のサービスが検知と配信のために引き受ける role（security の CloudTrail と Config の role など） | ここに手順は無い。管理基盤の所有者が決める | - | セッションの取り消しは、サービスが role を引き受け直すまで、検知か配信を途切れさせることがある。信頼の policy の変更は、戻すまで止める。これらの role を守るために書かれた SCP `deny-detection-stop` は付いていないので、当てにしない |
+| break-glass の IAM user | 管理アカウントで、先に AWS 管理の policy `AWSDenyAll` をその user に付ける。それから、コンソールのパスワードと MFA の装置を外す | `organization_admin` か、もう1つの break-glass の user が引き受けた、管理アカウントの break-glass の role | IAM は policy を要求ごとに評価するので、user 自身のセッションと、新しい role のセッションは、数分で止まる見込みである。確かめてはいない。封じ込めたと言う前に、管理アカウントの break-glass の role の行も行う。その role のセッションは、付けた policy を外せるからである。その後、`AWSDenyAll` がまだ付いていることを確かめる。trail の証拠に使うのは、その user の `AssumeRole` で、エラーが identity-based policy の explicit deny を示すものだけである。ほかの要求は、別の理由で拒まれることがある。無ければ、見続ける。既に得た role のセッションは動き続ける。その role の行を見る |
 | IAM Identity Center の user と、その permission set の role のセッション | 管理アカウントで、その user への直接の割当を外し、group から抜き、user を無効にし、有効なセッションを消す。外部の IdP を使うなら、group の変更と user の無効化は IdP で行う。そうしないと、次の同期で戻る | `organization_admin` か、管理アカウントの break-glass の role。外部の IdP を使うなら、それを管理する人も | 発行済みの permission set の role のセッションは、期限まで動き続ける。どれが残るかを管理基盤の所有者へ知らせ、期限まで何をするかを読み続ける。IAM Identity Center User Guide（"Revoke user access"）は、user を名指す SCP の Deny で止める。ここの SCP にその文は無いので、Git を通す新しい変更になる。条件と効き目は確かめておらず、管理アカウントには効かない |
 | 管理アカウントの root | パスワードを変え、MFA の装置とメールを確かめる | root の所有者 | サインインできなければ AWS Support に連絡する |
 | サービスの資源（instance の role、アプリケーションの鍵） | サービス側が決める | サービス側。管理基盤の側が先に止めるかは、管理基盤の所有者が決める | サービス側へすぐ知らせる |
