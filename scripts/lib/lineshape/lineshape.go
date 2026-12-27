@@ -50,6 +50,9 @@ var ErrShape = xerrors.New("線の検証と取り除きの検証の形を決め�
 // ErrRead は、形を決めるファイルを木から読めないことを表す。
 var ErrRead = xerrors.New("線の検証の形を決めるファイルを読めません")
 
+// readFormat は、[ErrRead] に、読めなかったファイルの名前と原因を添える書式。
+const readFormat = "%s: %v"
+
 // LineWorkflow は、形 s の木の線の検証の workflow のファイル名を返す。どの形でもなければ空。
 func (s Shape) LineWorkflow() string {
 	switch s {
@@ -101,7 +104,7 @@ func Of(run func(args ...string) (string, error), sha string) (Shape, error) {
 	read := func(p string) (string, error) {
 		body, err := run("cat-file", "blob", blobs[p])
 		if err != nil {
-			return "", xerrors.Wrapf(ErrRead, "%s: %v", p, err)
+			return "", xerrors.Wrapf(ErrRead, readFormat, p, err)
 		}
 		return body, nil
 	}
@@ -158,7 +161,7 @@ func events(src string) ([]string, error) {
 		On yaml.Node `yaml:"on"`
 	}
 	if err := yaml.Unmarshal([]byte(src), &w); err != nil {
-		return nil, xerrors.Wrapf(ErrRead, "%s: %v", RemovalWorkflow, err)
+		return nil, xerrors.Wrapf(ErrRead, readFormat, RemovalWorkflow, err)
 	}
 	var nodes []*yaml.Node
 	switch w.On.Kind {
@@ -197,7 +200,7 @@ func hasSelect(src string) (bool, error) {
 		return false, xerrors.Wrapf(ErrRead, "%s が JSON ではありません", checksdecl.File)
 	}
 	if err := yaml.Unmarshal([]byte(src), &d); err != nil {
-		return false, xerrors.Wrapf(ErrRead, "%s: %v", checksdecl.File, err)
+		return false, xerrors.Wrapf(ErrRead, readFormat, checksdecl.File, err)
 	}
 	if len(d.Checks) == 0 {
 		return false, xerrors.Wrapf(ErrRead, "%s に検査がありません", checksdecl.File)
