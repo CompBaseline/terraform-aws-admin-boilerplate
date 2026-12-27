@@ -52,12 +52,11 @@ func parseNeeds(raw string) (map[string]need, error) {
 
 var (
 	// errRemoved は、base の宣言に在る検査を、外してよい印の無いまま Pull Request が外すことを表す。
-	errRemoved = xerrors.New("検査の宣言から外してよい印の無い検査が外れています")
-	// errHandover は、外す検査を引き継ぐ検査が、外す検査より狭い条件でしか走らないことを表す。
+	errRemoved  = xerrors.New("検査の宣言から外してよい印の無い検査が外れています")
 	errHandover = xerrors.New("外す検査を引き継ぐ検査が足りません")
 )
 
-// removedCheck は、Pull Request が外す検査。gaps は、引き継ぐ検査を持つときの [checksdecl.HandoverGaps]。
+// removedCheck の gaps は、base の宣言が引き継ぐ検査を名指すときだけの [checksdecl.HandoverGaps]。
 type removedCheck struct {
 	checksdecl.Check
 
@@ -80,9 +79,8 @@ func removedChecks(base, tree checksdecl.Decl) []removedCheck {
 	return out
 }
 
-// judgeRemoved は、外れた検査 removed のそれぞれに添える行と、外してよい印の無いものが在れば errRemoved を、引き継ぐ検査が
-// 足りないものが在れば errHandover を返す。印と引き継ぐ検査の名前は base の宣言のものなので、同じ Pull Request で足しても
-// 変えても効かない。
+// judgeRemoved は、外してよい印の在る検査に添える行を、エラーのときも返す。印の無いものが在れば errRemoved、引き継ぎに不足が
+// 在れば errHandover で、両方在れば両方を返す。
 func judgeRemoved(removed []removedCheck) ([]string, error) {
 	var notes, unmarked, short []string
 	for _, c := range removed {
@@ -90,19 +88,19 @@ func judgeRemoved(removed []removedCheck) ([]string, error) {
 			unmarked = append(unmarked, c.Name)
 			continue
 		}
+		notes = append(notes, fmt.Sprintf("⚠️ この Pull Request は検査 %s を外します（base の宣言の理由: %s）", c.Name, c.Removable))
 		if len(c.gaps) > 0 {
 			short = append(short, fmt.Sprintf("%s → %s: %s", c.Name, c.Successor, strings.Join(c.gaps, "、")))
-			continue
 		}
-		notes = append(notes, fmt.Sprintf("⚠️ この Pull Request は検査 %s を外します（base の宣言の理由: %s）", c.Name, c.Removable))
 	}
+	var errs []error
 	if len(unmarked) > 0 {
-		return notes, xerrors.Wrapf(errRemoved, "%s（removable を足す Pull Request を先に入れてください）", checksdecl.JoinNames(unmarked))
+		errs = append(errs, xerrors.Wrapf(errRemoved, "%s（removable を足す Pull Request を先に入れてください）", checksdecl.JoinNames(unmarked)))
 	}
 	if len(short) > 0 {
-		return notes, xerrors.Wrapf(errHandover, "%s", strings.Join(short, " / "))
+		errs = append(errs, xerrors.Wrapf(errHandover, "%s", strings.Join(short, " / ")))
 	}
-	return notes, nil
+	return notes, xerrors.Join(errs...)
 }
 
 // mergeDecls は、base の commit の宣言 base と merge の結果の木の宣言 tree から、その Pull Request で判定する検査を、tree の順に

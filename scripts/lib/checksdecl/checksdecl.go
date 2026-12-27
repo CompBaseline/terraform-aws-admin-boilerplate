@@ -67,9 +67,9 @@ type Check struct {
 	// Removable は、この検査を宣言から外す Pull Request を gate が通してよい理由（ADR-0603 決定18）。無ければ通さない。gate は
 	// base の宣言の値を読むので、印を足す Pull Request と外す Pull Request は分かれる。
 	Removable Reason `json:"removable,omitempty"`
-	// Successor は、この検査を外した後に同じ検査を走らせる検査の名前。Removable と一緒にだけ置く。外す Pull Request の木で
-	// [HandoverGaps] が1つでも在れば、gate は通さない。まだ宣言に無い名前も置ける —— 引き継ぐ検査は、外す Pull Request で足す。
-	Successor string `json:"successor,omitempty"`
+	// Successor は、Removable と一緒にだけ置く、同じ検査を引き継ぐ検査の名前。gate は base の値を読み、外す Pull Request の木で
+	// [HandoverGaps] が空であることを求める。引き継ぐ検査は、その Pull Request で足してよい。
+	Successor CheckName `json:"successor,omitempty"`
 }
 
 // Part は、検査の job の中の、自分の入力が変わったときだけ走る step の組1つ。Name は宣言の中で検査の名前とも他の部分の
