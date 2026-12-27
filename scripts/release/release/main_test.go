@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/fakeexec"
@@ -483,6 +485,33 @@ func Test_step_String(t *testing.T) {
 	})
 }
 
+func Test_step_timeout(t *testing.T) {
+	t.Parallel()
+
+	for name, s := range map[string]step{
+		"タグの push": {name: "git", args: []string{"push", "origin", "v1.0.0"}},
+		"線の push":  {name: "git", args: []string{"push", "origin", "release/v1.1.0"}},
+	} {
+		t.Run(name+"は、hook を含む長い上限", func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, pushTimeout, s.timeout())
+			assert.Greater(t, pushTimeout, commandTimeout)
+		})
+	}
+
+	for name, s := range map[string]step{
+		"push でない git":         {name: "git", args: []string{"fetch", "origin", "production"}},
+		"push という名前を引数に持つ git": {name: "git", args: []string{"switch", "-c", "push"}},
+		"git でない push":         {name: "gh", args: []string{"push"}},
+		"引数の無い git":            {name: "git"},
+	} {
+		t.Run(name+"は、1コマンドの上限", func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, commandTimeout, s.timeout())
+		})
+	}
+}
+
 func Test_run(t *testing.T) {
 	t.Parallel()
 
@@ -506,6 +535,25 @@ func Test_run(t *testing.T) {
 			assert.Contains(t, err.Error(), "failed: git no-such-subcommand")
 		})
 	})
+}
+
+func Test_runWith(t *testing.T) {
+	t.Parallel()
+
+	for sub, want := range map[string]time.Duration{"push": pushTimeout, "fetch": commandTimeout} {
+		t.Run("git "+sub+" は "+want.String()+" で打ち切る", func(t *testing.T) {
+			t.Parallel()
+			start := time.Now()
+			var deadline time.Time
+			require.NoError(t, runWith(step{name: "git", args: []string{sub, "origin"}}, func(ctx context.Context, name string, args ...string) *exec.Cmd {
+				deadline, _ = ctx.Deadline()
+				assert.Equal(t, []string{"git", sub, "origin"}, append([]string{name}, args...))
+
+				return exec.CommandContext(ctx, "true")
+			}))
+			assert.WithinDuration(t, start.Add(want), deadline, 30*time.Second)
+		})
+	}
 }
 
 func Test_runner_runAll(t *testing.T) {
@@ -1535,7 +1583,6 @@ func Test_runTag(t *testing.T) {
 			assert.NotContains(t, f.calls, "git reset --hard origin/production")
 		})
 
-		// 公開の段が失敗すれば、線の段へ進まない。
 		publishFails := map[string]struct {
 			setup  func(f *fakeRunner)
 			want   error
