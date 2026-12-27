@@ -48,7 +48,7 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 1. 作業ツリーに変更が無いことを確かめ、`production` を origin の先頭へ合わせ、リリースノートを確かめる。同じ版の別の実行が無いことを確かめ（`tmp/release/<版>.lock` を作る。10 の確かめまで持つ）
 2. git の `origin` と `gh` の対象が同じリポジトリであることと、利用者がそこへ書き込めて管理者であることを確かめる。`NEXT` が線を切る種別なら、記録の workflow を起動する前に、次の線を切れること（6 の確かめを、固定する前の `production` の先頭について）も確かめる
 3. `production` の先頭の commit と木を固定し、6つのデプロイブランチの先頭の木を照らす。宣言と対象とノートは、作業ツリーでなく、固定した commit の木から読む（`git archive` で取り出し、`git ls-tree` の通常のファイルと path と中身を照らす）
-4. scheduled-verify を `production` で、drift を既定のブランチ（リリース線）で起動し、`gh` が返した run を、workflow・event・ref（scheduled-verify は commit も）を照らしてから完了まで待つ。scheduled-verify の所要は約10〜20分。drift は多くが10分未満だが、job が runner を待つと1時間近く掛かることがある。run を90分待っても完了していなければ止まる
+4. scheduled-verify を `production` で、drift を既定のブランチ（リリース線）で起動し、`gh` が返した run を、workflow・event・ref（scheduled-verify は commit も）を照らしてから完了まで待つ。scheduled-verify の所要は約10〜20分。drift は多くが10分未満だが、job が runner を待つと1時間近く掛かることがある。run ごとに、待ち始めから90分以上経った照会でまだ完了していなければ止まる
 5. scheduled-verify の job と、対象の単位ごとの結果の artifact と、drift の記録の artifact を集め、宣言と突き合わせる。記録と表を `tmp/release/<版>/` に書く。未達なら止まる
 6. `NEXT` が線を切る種別なら、次の線を切れることを確かめる。既定のブランチがリリース線で、予定の線より古いこと、旧い線に固定した commit から辿れない commit（未昇格の commit）が無いこと、予定の線が origin に無いこと。どれかが満たされなければタグを打たずに止まる
 7. `production` の先頭が固定した commit から動いていないことを確かめ、その commit に手元でタグを作って push する。push で止まったときは、`git ls-remote --exit-code --tags origin refs/tags/<版>` で origin にタグが在るかを確かめる。終了コードが 0（在る。通信が切れても push は届いていることがある）なら 5 の手順で Release を足す。2（無い）なら、手元のタグを `git tag -d <版>` で消して、同じ版を `make tag-version VERSION=<版> NEXT=<最初に指定した種別>` で打ち直す（`make tag-patch` などは次の版へ進む）。それ以外（照会できない）なら、手元のタグを消さず、照会できるようになってから確かめ直す
