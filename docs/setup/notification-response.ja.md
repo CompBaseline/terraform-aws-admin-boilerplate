@@ -29,26 +29,26 @@
 
 | 通知 | 送り元 | 急ぎ | すること |
 | --- | --- | --- | --- |
-| `<project>-security-sec-cloudtrail-logs-root-usage` | security | すぐ | 3.1 |
-| `<project>-security-sec-cloudtrail-logs-break-glass-sign-in` | security | すぐ | 3.1 |
-| `<project>-security-sec-cloudtrail-logs-break-glass-assume-role` | security | すぐ | 3.1 |
-| `<project>-security-sec-cloudtrail-logs-break-glass-switch-role` | security | すぐ | 3.1 |
-| `<project>-security-sec-cloudtrail-logs-assume-root` | security | すぐ | 3.1 |
-| GuardDuty の finding（rule `<project>-security-sec-guardduty`） | security。provider の region だけ | 重さによる（3.2） | 3.2 |
-| `<project>-security-sec-guardduty-failed` | security | その日 | 3.3 |
-| `<project>-security-sec-guardduty-dlq-sent` | security | その日 | 3.3 |
-| `<project>-security-sec-guardduty-dlq-failed` | security | その日 | 3.3 |
-| `<project>-security-sec-guardduty-success-rate` | security | その日 | 3.3 |
-| `<vault-bucket-name>-delivery-stalled` | log-archive | すぐ | 3.4 |
-| `<project>-log-archive-audit-cfg-replication-failed` | log-archive | その日 | 3.5 |
-| `<project>-log-archive-audit-cfg-replication-delayed` | log-archive | その日 | 3.5 |
-| `<project>-log-archive-audit-gd-replication-<account>-failed` | log-archive | その日 | 3.5 |
-| `<project>-log-archive-audit-gd-replication-<account>-delayed` | log-archive | その日 | 3.5 |
-| 予算 `<project>-<env>-monthly-cost`、実績が85%を超えた | 全アカウント | その週 | 3.6 |
-| 予算 `<project>-<env>-monthly-cost`、実績が100%を超えた | 全アカウント | その週 | 3.6 |
-| 予算 `<project>-<env>-monthly-cost`、予測が100%を超えた | 全アカウント | その週 | 3.6 |
-| 費用の異常（subscription `<project>-<env>-immediate`）、影響が宣言した USD の額以上かつ40%以上 | 全アカウント | その日 | 3.7 |
-| heartbeat `<project>-<env>-ops-heartbeat`、毎日 09:00（Asia/Tokyo） | 全アカウント | **届かない**とき、その日 | 3.8 |
+| `<project>-security-sec-cloudtrail-logs-root-usage` | security | すぐ | 3.1 <!-- notification: security-tooling/log_group/aws_cloudwatch_metric_alarm.this[root-usage] --> |
+| `<project>-security-sec-cloudtrail-logs-break-glass-sign-in` | security | すぐ | 3.1 <!-- notification: security-tooling/log_group/aws_cloudwatch_metric_alarm.this[break-glass-sign-in] --> |
+| `<project>-security-sec-cloudtrail-logs-break-glass-assume-role` | security | すぐ | 3.1 <!-- notification: security-tooling/log_group/aws_cloudwatch_metric_alarm.this[break-glass-assume-role] --> |
+| `<project>-security-sec-cloudtrail-logs-break-glass-switch-role` | security | すぐ | 3.1 <!-- notification: security-tooling/log_group/aws_cloudwatch_metric_alarm.this[break-glass-switch-role] --> |
+| `<project>-security-sec-cloudtrail-logs-assume-root` | security | すぐ | 3.1 <!-- notification: security-tooling/log_group/aws_cloudwatch_metric_alarm.this[assume-root] --> |
+| GuardDuty の finding（rule `<project>-security-sec-guardduty`） | security。provider の region だけ | 重さによる（3.2） | 3.2 <!-- notification: security-tooling/finding_notification/aws_cloudwatch_event_target.this --> |
+| `<project>-security-sec-guardduty-failed` | security | その日 | 3.3 <!-- notification: security-tooling/finding_notification/aws_cloudwatch_metric_alarm.count[failed] --> |
+| `<project>-security-sec-guardduty-dlq-sent` | security | その日 | 3.3 <!-- notification: security-tooling/finding_notification/aws_cloudwatch_metric_alarm.count[dlq-sent] --> |
+| `<project>-security-sec-guardduty-dlq-failed` | security | その日 | 3.3 <!-- notification: security-tooling/finding_notification/aws_cloudwatch_metric_alarm.count[dlq-failed] --> |
+| `<project>-security-sec-guardduty-success-rate` | security | その日 | 3.3 <!-- notification: security-tooling/finding_notification/aws_cloudwatch_metric_alarm.success_rate --> |
+| `<vault-bucket-name>-delivery-stalled` | log-archive | すぐ | 3.4 <!-- notification: audit-evidence/archive/aws_cloudwatch_metric_alarm.delivery_stalled --> |
+| `<project>-log-archive-audit-cfg-replication-failed` | log-archive | その日 | 3.5 <!-- notification: audit-evidence/config_landing/aws_cloudwatch_metric_alarm.replication[failed] --> |
+| `<project>-log-archive-audit-cfg-replication-delayed` | log-archive | その日 | 3.5 <!-- notification: audit-evidence/config_landing/aws_cloudwatch_metric_alarm.replication[delayed] --> |
+| `<project>-log-archive-audit-gd-replication-<account>-failed` | log-archive | その日 | 3.5 <!-- notification: audit-evidence/guardduty_landing/aws_cloudwatch_metric_alarm.replication[failed] --> |
+| `<project>-log-archive-audit-gd-replication-<account>-delayed` | log-archive | その日 | 3.5 <!-- notification: audit-evidence/guardduty_landing/aws_cloudwatch_metric_alarm.replication[delayed] --> |
+| 予算 `<project>-<env>-monthly-cost`、実績が85%を超えた | 全アカウント | その週 | 3.6 <!-- notification: finops/budget/aws_budgets_budget.this[ACTUAL-85] --> |
+| 予算 `<project>-<env>-monthly-cost`、実績が100%を超えた | 全アカウント | その週 | 3.6 <!-- notification: finops/budget/aws_budgets_budget.this[ACTUAL-100] --> |
+| 予算 `<project>-<env>-monthly-cost`、予測が100%を超えた | 全アカウント | その週 | 3.6 <!-- notification: finops/budget/aws_budgets_budget.this[FORECASTED-100] --> |
+| 費用の異常（subscription `<project>-<env>-immediate`）、影響が宣言した USD の額以上かつ40%以上 | 全アカウント | その日 | 3.7 <!-- notification: finops/cost_anomaly/aws_ce_anomaly_subscription.this --> |
+| heartbeat `<project>-<env>-ops-heartbeat`、毎日 09:00（Asia/Tokyo） | 全アカウント | **届かない**とき、その日 | 3.8 <!-- notification: ops-notification/heartbeat/aws_scheduler_schedule.this --> |
 
 - security と log-archive の alarm は、`OK` と `INSUFFICIENT_DATA` も通知する。`OK` は、alarm の条件に当たらなくなったことを言い、alarm によっては欠測も含む。原因が無くなったことも、対応が終わったことも言わない。対応は `OK` でなく、3 で読んだことで閉じる。`INSUFFICIENT_DATA` では、`ALARM` と同じ読み取りをする
 - alarm が `ALARM` の間は、2つ目の事象が起きても通知は増えない。通知の時刻だけでなく、その期間の全体を読む
@@ -92,7 +92,7 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 この4つは、EventBridge から Topic までの経路が壊れたことを言う。finding が何だったかは言わない。Topic より後の、Chatbot と Slack での失敗は見ない。
 
-1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の finding を読み、Slack に届いたものと ID で照らす。時刻は Slack でなく CloudWatch の alarm の履歴から取る。通知そのものが欠けることがあるからである。この失敗で、4つの alarm のどれかが最初に `ALARM` か `INSUFFICIENT_DATA` に入った時刻の、2日前から読む。EventBridge は最大24時間再試行するので、finding は alarm より古いことがある。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
+1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の finding を読み、Slack に届いたものと ID で照らす。時刻は Slack でなく CloudWatch の alarm の履歴から取る。通知そのものが欠けることがあるからである。この失敗で、4つの alarm のいずれかが `ALARM` か `INSUFFICIENT_DATA` に入った時刻のうち、最も早い時刻の2日前から読む。EventBridge は最大24時間再試行するので、finding は alarm より古いことがある。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
 2. [`security-tooling.md`](security-tooling.md) の 3.1 を行い、経路のどこが壊れたかを見つける。`ALARM` の alarm の行は `❌` になる
 3. dead-letter queue に message が在ると出たら、[`security-tooling.md`](security-tooling.md) の 3.3 で、補助の証拠として読む。一時の `terraform_plan` の profile が要る。1回に読むのは最大10件で、消さないので、同じ message がまた出ることがある。読んだものを全部だと思わない。手順 1 の始まりより古い事象が message に在れば、その時刻から照らし直す
 4. 原因が宣言に在れば、Pull Request で直す。誰かが経路を手で変えていたら、この文書の 4 へ進む
@@ -195,4 +195,4 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 ## 6. 通知を足すとき
 
-alarm、EventBridge の rule、予算の通知など、ops-notification の Topic への送り手を足す変更は、同じ変更で 2 に行を足す。外す変更は、その行を外す。
+alarm、EventBridge の rule、予算の通知など、ops-notification の Topic への送り手を足す変更は、同じ変更で 2 に行を足す。外す変更は、その行を外す。行の印は、それを送る resource を名指し、`make notification-response-lint` が行と宣言を照らす。

@@ -27,26 +27,26 @@ Each account delivers platform notifications to a Slack channel ([`usecases/ops-
 
 | Notification | Sent from | Urgency | What to do |
 | --- | --- | --- | --- |
-| `<project>-security-sec-cloudtrail-logs-root-usage` | security | At once | 3.1 |
-| `<project>-security-sec-cloudtrail-logs-break-glass-sign-in` | security | At once | 3.1 |
-| `<project>-security-sec-cloudtrail-logs-break-glass-assume-role` | security | At once | 3.1 |
-| `<project>-security-sec-cloudtrail-logs-break-glass-switch-role` | security | At once | 3.1 |
-| `<project>-security-sec-cloudtrail-logs-assume-root` | security | At once | 3.1 |
-| GuardDuty finding (rule `<project>-security-sec-guardduty`) | security, provider region only | By severity (3.2) | 3.2 |
-| `<project>-security-sec-guardduty-failed` | security | Same day | 3.3 |
-| `<project>-security-sec-guardduty-dlq-sent` | security | Same day | 3.3 |
-| `<project>-security-sec-guardduty-dlq-failed` | security | Same day | 3.3 |
-| `<project>-security-sec-guardduty-success-rate` | security | Same day | 3.3 |
-| `<vault-bucket-name>-delivery-stalled` | log-archive | At once | 3.4 |
-| `<project>-log-archive-audit-cfg-replication-failed` | log-archive | Same day | 3.5 |
-| `<project>-log-archive-audit-cfg-replication-delayed` | log-archive | Same day | 3.5 |
-| `<project>-log-archive-audit-gd-replication-<account>-failed` | log-archive | Same day | 3.5 |
-| `<project>-log-archive-audit-gd-replication-<account>-delayed` | log-archive | Same day | 3.5 |
-| Budget `<project>-<env>-monthly-cost`, actual over 85% | Every account | Same week | 3.6 |
-| Budget `<project>-<env>-monthly-cost`, actual over 100% | Every account | Same week | 3.6 |
-| Budget `<project>-<env>-monthly-cost`, forecast over 100% | Every account | Same week | 3.6 |
-| Cost anomaly (subscription `<project>-<env>-immediate`), impact at or over the declared USD amount and 40% | Every account | Same day | 3.7 |
-| Heartbeat `<project>-<env>-ops-heartbeat`, daily at 09:00 (Asia/Tokyo) | Every account | Same day, when it does **not** arrive | 3.8 |
+| `<project>-security-sec-cloudtrail-logs-root-usage` | security | At once | 3.1 <!-- notification: security-tooling/log_group/aws_cloudwatch_metric_alarm.this[root-usage] --> |
+| `<project>-security-sec-cloudtrail-logs-break-glass-sign-in` | security | At once | 3.1 <!-- notification: security-tooling/log_group/aws_cloudwatch_metric_alarm.this[break-glass-sign-in] --> |
+| `<project>-security-sec-cloudtrail-logs-break-glass-assume-role` | security | At once | 3.1 <!-- notification: security-tooling/log_group/aws_cloudwatch_metric_alarm.this[break-glass-assume-role] --> |
+| `<project>-security-sec-cloudtrail-logs-break-glass-switch-role` | security | At once | 3.1 <!-- notification: security-tooling/log_group/aws_cloudwatch_metric_alarm.this[break-glass-switch-role] --> |
+| `<project>-security-sec-cloudtrail-logs-assume-root` | security | At once | 3.1 <!-- notification: security-tooling/log_group/aws_cloudwatch_metric_alarm.this[assume-root] --> |
+| GuardDuty finding (rule `<project>-security-sec-guardduty`) | security, provider region only | By severity (3.2) | 3.2 <!-- notification: security-tooling/finding_notification/aws_cloudwatch_event_target.this --> |
+| `<project>-security-sec-guardduty-failed` | security | Same day | 3.3 <!-- notification: security-tooling/finding_notification/aws_cloudwatch_metric_alarm.count[failed] --> |
+| `<project>-security-sec-guardduty-dlq-sent` | security | Same day | 3.3 <!-- notification: security-tooling/finding_notification/aws_cloudwatch_metric_alarm.count[dlq-sent] --> |
+| `<project>-security-sec-guardduty-dlq-failed` | security | Same day | 3.3 <!-- notification: security-tooling/finding_notification/aws_cloudwatch_metric_alarm.count[dlq-failed] --> |
+| `<project>-security-sec-guardduty-success-rate` | security | Same day | 3.3 <!-- notification: security-tooling/finding_notification/aws_cloudwatch_metric_alarm.success_rate --> |
+| `<vault-bucket-name>-delivery-stalled` | log-archive | At once | 3.4 <!-- notification: audit-evidence/archive/aws_cloudwatch_metric_alarm.delivery_stalled --> |
+| `<project>-log-archive-audit-cfg-replication-failed` | log-archive | Same day | 3.5 <!-- notification: audit-evidence/config_landing/aws_cloudwatch_metric_alarm.replication[failed] --> |
+| `<project>-log-archive-audit-cfg-replication-delayed` | log-archive | Same day | 3.5 <!-- notification: audit-evidence/config_landing/aws_cloudwatch_metric_alarm.replication[delayed] --> |
+| `<project>-log-archive-audit-gd-replication-<account>-failed` | log-archive | Same day | 3.5 <!-- notification: audit-evidence/guardduty_landing/aws_cloudwatch_metric_alarm.replication[failed] --> |
+| `<project>-log-archive-audit-gd-replication-<account>-delayed` | log-archive | Same day | 3.5 <!-- notification: audit-evidence/guardduty_landing/aws_cloudwatch_metric_alarm.replication[delayed] --> |
+| Budget `<project>-<env>-monthly-cost`, actual over 85% | Every account | Same week | 3.6 <!-- notification: finops/budget/aws_budgets_budget.this[ACTUAL-85] --> |
+| Budget `<project>-<env>-monthly-cost`, actual over 100% | Every account | Same week | 3.6 <!-- notification: finops/budget/aws_budgets_budget.this[ACTUAL-100] --> |
+| Budget `<project>-<env>-monthly-cost`, forecast over 100% | Every account | Same week | 3.6 <!-- notification: finops/budget/aws_budgets_budget.this[FORECASTED-100] --> |
+| Cost anomaly (subscription `<project>-<env>-immediate`), impact at or over the declared USD amount and 40% | Every account | Same day | 3.7 <!-- notification: finops/cost_anomaly/aws_ce_anomaly_subscription.this --> |
+| Heartbeat `<project>-<env>-ops-heartbeat`, daily at 09:00 (Asia/Tokyo) | Every account | Same day, when it does **not** arrive | 3.8 <!-- notification: ops-notification/heartbeat/aws_scheduler_schedule.this --> |
 
 - The alarms of security and log-archive also notify `OK` and `INSUFFICIENT_DATA`. `OK` says that the alarm's condition no longer holds, which for some alarms includes missing data. It does not say that the cause is gone or that the response is finished. Close the response on what you read in 3, not on `OK`. For `INSUFFICIENT_DATA`, do the same reading as for `ALARM`
 - While an alarm stays in `ALARM`, a second event does not add a notification. Read the whole period, not only the time of the notification
@@ -193,4 +193,4 @@ If the same notification comes repeatedly and needs no action each time, fix its
 
 ## 6. When you add a notification
 
-A change that adds an alarm, an EventBridge rule, a budget notification or another sender to the ops-notification Topic adds its row to 2 in the same change. A change that removes one removes its row.
+A change that adds an alarm, an EventBridge rule, a budget notification or another sender to the ops-notification Topic adds its row to 2 in the same change. A change that removes one removes its row. The marker in a row names the resource that sends it, and `make notification-response-lint` compares the rows with the declarations.
