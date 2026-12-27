@@ -91,18 +91,17 @@ type partProblem struct {
 // 限り、前の step が選びの結果を変えられないようにする。
 // remover:replace-begin
 func selectStepSpec(d wfDoc) pollSpec {
-	// remover:replace-with
-	// = func selectStepSpec(wfDoc) pollSpec {
-	// remover:replace-end
 	s := selectSpec
-	// remover:begin
 	// 取り除いた後の木で走らせる入力が真なら選ばない。選べば、その木を一部の部分しか見ない。
 	if inputFinding(d) == "" {
 		s.cond += " && !inputs." + removedtree.Input
 	}
-	// remover:end
 	return s
 }
+
+// remover:replace-with
+// = func selectStepSpec(wfDoc) pollSpec { return selectSpec }
+// remover:replace-end
 
 // selectStepFindings は、選びを読む job j が、[selectStepSpec] の step で始まり、その出力をそのまま job の出力 run に渡すことを
 // 検査します。job [commentJob] は、書く結果をその出力で選ぶ。
