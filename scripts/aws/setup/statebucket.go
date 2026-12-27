@@ -234,6 +234,11 @@ func createStateBucket(o options, c *client, t *terminal) error {
 		return err
 	}
 
+	// 入力を待つ間に組織ができることも在る。
+	if err := requireNoOrg(c); err != nil {
+		return err
+	}
+
 	now, err := readStateBucket(c, bucket, account)
 	if err != nil {
 		return err

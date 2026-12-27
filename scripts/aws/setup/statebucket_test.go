@@ -298,17 +298,30 @@ func Test_createStateBucket(t *testing.T) {
 		assert.Empty(t, f.writes())
 	})
 
-	t.Run("確認の間に状態が変われば errPrecondition で書かない", func(t *testing.T) {
-		t.Parallel()
+	for name, change := range map[string]func(*fakeAWS){
+		"Bucket の状態が変われば": func(f *fakeAWS) { f.responses["s3api get-bucket-policy"+sbTarget] = ok(`{"Policy":"{}"}`) },
+		"組織ができれば":         func(f *fakeAWS) { f.responses[describeOrg] = ok(`{"Organization":{"Id":"o-1"}}`) },
+	} {
+		t.Run("project の名前を待つ間に"+name+" errPrecondition で書かない。差分はその前に出ている", func(t *testing.T) {
+			t.Parallel()
 
-		f := stateBucketWorld(t, sbCreated)
-		term := newTerminal(hookReader{func() {
-			f.responses["s3api get-bucket-policy"+sbTarget] = ok(`{"Policy":"{}"}`)
-		}, strings.NewReader(sbInput)}, &bytes.Buffer{}, true)
-		term.hidden = hiddenLines(sbAccount)
-		require.ErrorIs(t, createStateBucket(testOptionsUC(nil), testClient(f, stateBucketWrites...), term), errPrecondition)
-		assert.Empty(t, f.writes())
-	})
+			var (
+				out   bytes.Buffer
+				shown string
+			)
+
+			f := stateBucketWorld(t, sbCreated)
+			term := newTerminal(hookReader{func() {
+				shown = out.String()
+
+				change(f)
+			}, strings.NewReader(sbInput)}, &out, true)
+			term.hidden = hiddenLines(sbAccount)
+			require.ErrorIs(t, createStateBucket(testOptionsUC(nil), testClient(f, stateBucketWrites...), term), errPrecondition)
+			assert.Empty(t, f.writes())
+			assert.Contains(t, shown, "+ Public Access Block")
+		})
+	}
 
 	for name, tc := range map[string]struct {
 		failed string

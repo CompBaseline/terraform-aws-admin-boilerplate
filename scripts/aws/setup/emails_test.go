@@ -976,6 +976,16 @@ func Test_putMemberEmails_beforeOrg(t *testing.T) {
 		assert.Empty(t, f.writes())
 	})
 
+	t.Run("管理アカウントと確かめた後に組織が無くなっていれば、errPrecondition で書かない", func(t *testing.T) {
+		t.Parallel()
+
+		f := noOrgWorld(t, "")
+		term, _ := tty(emails + "tabp\n")
+		term.hidden = hiddenLines(sbAccount)
+		require.ErrorIs(t, putMemberEmails(testOptions(), testClient(f, "ssm put-parameter"), term, testOrg(t)), errPrecondition)
+		assert.Empty(t, f.writes())
+	})
+
 	t.Run("読んだ後に作られていれば、上書きせずに errAWSFailed", func(t *testing.T) {
 		t.Parallel()
 
