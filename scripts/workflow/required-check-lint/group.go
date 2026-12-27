@@ -7,12 +7,13 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"scripts/lib/checkcallers"
 	"scripts/lib/checksdecl"
 	"scripts/lib/checktriggers"
 	"scripts/lib/gomodules"
 	"scripts/lib/lintreport"
-	"scripts/lib/removedtree" // remover:line
 )
 
 const (
@@ -23,7 +24,7 @@ const (
 	pullRequestOnly = "github.event_name == 'pull_request'"
 )
 
-// selectSpec は、変更から走らせる検査か部分を選ぶ job（[checksdecl.SelectJob]）の step の形。
+// selectSpec は、変更から走らせる検査を選ぶ job（[checksdecl.SelectJob]）の step の形。
 var selectSpec = pollSpec{
 	job:      checksdecl.SelectJob,
 	checkout: fullCheckout,
@@ -33,7 +34,7 @@ var selectSpec = pollSpec{
 		"HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
 		"BASE_REF: ${{ github.base_ref }}",
 	}),
-	id:    "changes",
+	id:    checksdecl.SelectStep,
 	cond:  pullRequestOnly,
 	perms: map[string]string{"contents": "read"},
 }
@@ -178,17 +179,13 @@ func groupCallIf(c checksdecl.Check, fixed []string) string {
 }
 
 // selectJobFindings は、workflow d の選びの job がちょうど1つ在り、[selectSpec] の step だけを走らせて、その出力をそのまま
-// 渡すことを検査します。出力が選びと違えば、どの検査も部分も走らないまま緑になる。
+// 渡すことを検査します。出力が選びと違えば、どの検査も走らないまま緑になる。
 func selectJobFindings(d wfDoc, download gomodules.Download) []lintreport.Finding {
 	var findings []lintreport.Finding
 	add := func(line int, format string, args ...any) {
 		findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: fmt.Sprintf(format, args...)})
 	}
-	for _, key := range []string{"env", "defaults"} {
-		if k, _ := lookup(d.root, key); k != nil {
-			add(k.Line, "最上位に %s: を置けません。選びの step の環境・shell・場所を替えます", key)
-		}
-	}
+	selectEnvFindings(d.root, add)
 	var jobs []wfJob
 	for _, j := range d.jobs {
 		if j.id == selectSpec.job {
@@ -203,26 +200,34 @@ func selectJobFindings(d wfDoc, download gomodules.Download) []lintreport.Findin
 	jobAdd := func(line int, format string, args ...any) {
 		add(line, "job `%s` "+format, append([]any{j.id}, args...)...)
 	}
-	allowed := []string{"runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
-	for i := 0; i+1 < len(j.node.Content); i += 2 {
-		if k := j.node.Content[i]; !slices.Contains(allowed, k.Value) {
-			jobAdd(k.Line, "に %s: を置けません。置ける key は %s です", k.Value, strings.Join(allowed, ", "))
-		}
-	}
-	if _, p := j.get("permissions"); !scalarMap(p, selectSpec.perms) {
-		jobAdd(j.line, "の permissions は %s だけにします", joinPairs(selectSpec.perms))
-	}
+	selectKeyFindings(j, jobAdd)
 	outputs := map[string]string{"run": "${{ steps." + selectSpec.id + ".outputs.run }}"}
 	if _, o := j.get("outputs"); !scalarMap(o, outputs) {
 		jobAdd(j.line, "の outputs は %s だけにします", joinPairs(outputs))
 	}
-	spec := selectSpec
-	// remover:begin
-	// 取り除いた後の木で走らせる入力が真なら選ばない。選べば、その木を一部の部分しか見ない。
-	if inputFinding(d) == "" {
-		spec.cond += " && !inputs." + removedtree.Input
-	}
-	// remover:end
-	pollStepsFindings(d, j, spec, download, jobAdd)
+	pollStepsFindings(d, j, selectSpec, download, jobAdd)
 	return findings
+}
+
+// selectKeyFindings は、選びの step を持つ job j が、選びを飛ばすか環境を替える key と、[selectSpec] のほかの権限を持たないことを
+// 検査します。
+func selectKeyFindings(j wfJob, add func(int, string, ...any)) {
+	allowed := []string{"runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
+	for i := 0; i+1 < len(j.node.Content); i += 2 {
+		if k := j.node.Content[i]; !slices.Contains(allowed, k.Value) {
+			add(k.Line, "に %s: を置けません。置ける key は %s です", k.Value, strings.Join(allowed, ", "))
+		}
+	}
+	if _, p := j.get("permissions"); !scalarMap(p, selectSpec.perms) {
+		add(j.line, "の permissions は %s だけにします", joinPairs(selectSpec.perms))
+	}
+}
+
+// selectEnvFindings は、選びの step の環境・shell・場所を替える key を、workflow の最上位 root が持たないことを検査します。
+func selectEnvFindings(root *yaml.Node, add func(int, string, ...any)) {
+	for _, key := range []string{"env", "defaults"} {
+		if k, _ := lookup(root, key); k != nil {
+			add(k.Line, "最上位に %s: を置けません。選びの step の環境・shell・場所を替えます", key)
+		}
+	}
 }

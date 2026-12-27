@@ -204,10 +204,27 @@ jobs:
       # shellcheck: mise.toml holds the pinned version actions-shellcheck's tests are checked
       # against, so the runner's own build is not enough (scripts/README.md, Test Strategy).
       - name: Setup mise and required tools
+        id: setup
         uses: ./.github/actions/setup-mise
         with:
           tools: shellcheck
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 何を見るかは scripts/README.md の test-mapping 行が持つ。作業木の .go を読むので、テストがファイルを書く前に走らせる。
+      - name: Run the 1:1 test mapping gate
+        id: test-mapping
+        shell: bash
+        run: |
+          set +e
+          make test-mapping RUNNER_MODE=host 2>&1 | tee /tmp/test-mapping.log
+          code=${PIPESTATUS[0]}
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+          fi
+          exit 0
 
       # The console gets the filtered stream, not the raw one: most of a passing run's output is
       # lines that say only "this package passed".
@@ -222,6 +239,7 @@ jobs:
       # leave the run green while checking less than it reports.
       - name: Run Tests with Coverage
         id: cover-test
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
         shell: bash
         env:
           REQUIRE_SHELLCHECK: '1'
@@ -232,7 +250,10 @@ jobs:
           code=${PIPESTATUS[0]}
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
           if [ "$code" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
             echo "$(grep -ac '^ok' /tmp/go-test-cover.log) packages passed"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
           fi
           exit 0
 
@@ -249,15 +270,53 @@ jobs:
         env:
           COVER_CODE: ${{ steps.cover-test.outputs.exit_code }}
         run: |
-          # No exit_code is written here, and the last step reads an empty one as a failure.
+          # No status is written here, and the judging step reads a missing one as a failure.
           if [ "${COVER_CODE-}" != "0" ]; then
             echo "the tests did not pass, so the coverage gate did not run"
             exit 0
           fi
           set +e
           make cover-gate RUNNER_MODE=host 2>&1 | tee /tmp/go-test-gate.log
-          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          code=${PIPESTATUS[0]}
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+          fi
           exit 0
+
+      # 検査を足したら RESULTS にも載せる。走らなかった step（skipped）と、結果を書かずに終わった step（missing）も落とす。
+      - name: Judge the checks
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always()
+        shell: bash
+        env:
+          RESULTS: |
+            test-mapping ${{ steps.test-mapping.outputs.status || 'missing' }}
+            cover-test ${{ steps.cover-test.outputs.status || 'missing' }}
+            cover-gate ${{ steps.cover-gate.outputs.status || 'missing' }}
+        run: |
+          failed=""
+          n=0
+          {
+            echo "| step | 結果 |"
+            echo "| --- | --- |"
+            while read -r name result; do
+              [ -n "$name" ] || continue
+              n=$((n + 1))
+              echo "| ${name} | ${result:-missing} |"
+              [ "${result:-}" = success ] || failed="${failed} ${name}"
+            done <<< "$RESULTS"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$n" -eq 0 ]; then
+            echo "::error::判定する step が1つもありません"
+            exit 1
+          fi
+          if [ -n "$failed" ]; then
+            echo "::error::success でない step:${failed}"
+            exit 1
+          fi
+          echo "${n} 個の step がすべて success です"
 
       # always() rather than the implicit `success() &&`: a step failing outright before the run
       # is an ordinary path here, not only a cut-off. Skipping would answer it with the action's
@@ -270,6 +329,7 @@ jobs:
         env:
           COVER_CODE: ${{ steps.cover-test.outputs.exit_code }}
           GATE_CODE: ${{ steps.cover-gate.outputs.exit_code }}
+          MAPPING_CODE: ${{ steps.test-mapping.outputs.exit_code }}
           JOB_STATUS: ${{ job.status }}
         run: |
           set -euo pipefail
@@ -278,16 +338,17 @@ jobs:
           # rather than an empty one, so every read carries the fallback.
           cover_code="${COVER_CODE-}"
           gate_code="${GATE_CODE-}"
+          mapping_code="${MAPPING_CODE-}"
 
-          # The two steps above always exit 0 and every other step that can fail
-          # sits before this one, so `success` here means nothing else went wrong — a
-          # `mise install`. Reading it keeps the verdict from claiming a pass on a job that is
-          # already red, without enumerating steps whose only report is having failed.
+          # Every other step that can fail sits before this one, so `success` here means nothing
+          # else went wrong — a `mise install`. Reading it keeps the verdict from claiming a pass
+          # on a job that is already red, without enumerating steps whose only report is having
+          # failed.
           job_status="${JOB_STATUS-}"
 
           # Derived from the clean signal, so a step that never ran leaves an empty value that is
           # not `0` and therefore reports, rather than reading as a pass.
-          if [ "$cover_code" = "0" ] && [ "$gate_code" = "0" ] \
+          if [ "$cover_code" = "0" ] && [ "$gate_code" = "0" ] && [ "$mapping_code" = "0" ] \
             && [ "$job_status" = "success" ]; then
             status=success
           else
@@ -308,19 +369,19 @@ jobs:
           # Each opening answers the question its own case raises. Sections that are all clean on a
           # failing run otherwise read as the comment contradicting the check, and sections that all
           # say "not run" read as the comment having lost them.
-          if [ -z "$cover_code" ] && [ -z "$gate_code" ]; then
+          if [ -z "$cover_code" ] && [ -z "$gate_code" ] && [ -z "$mapping_code" ]; then
             echo 'No test run was reached: the job failed before it got there — see the run log.' > "$out"
-          elif [ "$cover_code" = "0" ] && [ "$gate_code" = "0" ]; then
+          elif [ "$cover_code" = "0" ] && [ "$gate_code" = "0" ] && [ "$mapping_code" = "0" ]; then
             echo 'Every run captured below came back clean, so the failure is in a step this comment does not capture — see the run log.' > "$out"
           else
             echo 'Passing packages are omitted; the full output is in the run log.' > "$out"
           fi
           echo "" >> "$out"
 
-          # Two sections share the action's 45000 character default, which it applies before
+          # Three sections share the action's 45000 character default, which it applies before
           # building the fence on the details-summary path, so a trim here cannot leave the block
-          # unclosed. The cap keeps one runaway section from crowding the other out.
-          section_limit=18000
+          # unclosed. The cap keeps one runaway section from crowding the others out.
+          section_limit=14000
 
           write_section() {
             local label="$1" src="$2" code="$3"
@@ -376,6 +437,7 @@ jobs:
 
           write_section 'make go-test-cover RUNNER_MODE=host' /tmp/go-test-cover.log "$cover_code"
           write_section 'make cover-gate RUNNER_MODE=host' /tmp/go-test-gate.log "$gate_code"
+          write_section 'make test-mapping RUNNER_MODE=host' /tmp/test-mapping.log "$mapping_code"
 
       - name: Upload the comment body
         id: comment-body
@@ -390,165 +452,8 @@ jobs:
           path: /tmp/go-test-comment.md
           if-no-files-found: ignore
 
-      # The verdict is re-derived from the exit codes rather than read off the comment step, whose
-      # status also reflects the rest of the job.
-      - name: Fail if Go tests failed
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always()
-        shell: bash
-        # Read as environment for the same reason as the step above.
-        env:
-          COVER_CODE: ${{ steps.cover-test.outputs.exit_code }}
-          GATE_CODE: ${{ steps.cover-gate.outputs.exit_code }}
-        run: |
-          cover_code="${COVER_CODE-}"
-          gate_code="${GATE_CODE-}"
-
-          # An empty gate code also covers failed tests: the coverage gate then writes none.
-          if [ -z "$cover_code" ] || [ -z "$gate_code" ]; then
-            echo "a test step produced no exit code; see the steps above for how far the job got"
-            exit 1
-          fi
-          if [ "$cover_code" != "0" ]; then
-            echo "make go-test-cover RUNNER_MODE=host failed with exit code $cover_code"
-          fi
-          if [ "$gate_code" != "0" ]; then
-            echo "make cover-gate RUNNER_MODE=host failed with exit code $gate_code"
-          fi
-          if [ "$cover_code" != "0" ] || [ "$gate_code" != "0" ]; then
-            exit 1
-          fi
-
-  # 何を見るかと、なぜ go-test と別に要るかは scripts/README.md の test-mapping 行が持つ。
-  test-mapping:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-
-    steps:
-      - name: Harden the runner
-        id: harden-runner
-        continue-on-error: true
-        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
-        with:
-          egress-policy: block
-          dns-policy: allowed-domains-only
-          enable-sudo: false
-          allowed-ips: |
-            127.0.0.100
-          allowed-domains: |
-            api.github.com
-            github.com
-            codeload.github.com
-            objects.githubusercontent.com
-            raw.githubusercontent.com
-            release-assets.githubusercontent.com
-            *.actions.githubusercontent.com
-            productionresultssa30.blob.core.windows.net
-            productionresultssa31.blob.core.windows.net
-            productionresultssa32.blob.core.windows.net
-            mise.jdx.dev
-            mise-versions.jdx.dev
-            mise.en.dev
-            aquaproj.github.io
-            proxy.golang.org
-            sum.golang.org
-            index.golang.org
-            storage.googleapis.com
-            dl.google.com
-            go.dev
-            golang.org
-            nodejs.org
-            registry.npmjs.org
-            tuf-repo-cdn.sigstore.dev
-            rekor.sigstore.dev
-            fulcio.sigstore.dev
-            awscli.amazonaws.com
-      - name: Prepare to retry hardening the runner
-        if: steps.harden-runner.outcome != 'success'
-        continue-on-error: true
-        timeout-minutes: 2
-        run: |
-          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
-          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
-          list=/etc/apt/apt-mirrors.txt
-          sources=/etc/apt/sources.list.d/ubuntu.sources
-          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
-          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
-            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
-          else
-            fallback=https://azure.archive.ubuntu.com/ubuntu/
-          fi
-          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
-          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
-          for wait in 0 10 15 20; do
-            sleep "$wait"
-            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
-              exit 0
-            fi
-          done
-          echo "::warning::the agent download source did not respond; retrying anyway"
-          exit 1
-      - name: Harden the runner (retry)
-        id: harden-runner-retry
-        if: steps.harden-runner.outcome != 'success'
-        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
-        with:
-          egress-policy: block
-          dns-policy: allowed-domains-only
-          enable-sudo: false
-          allowed-ips: |
-            127.0.0.100
-          allowed-domains: |
-            api.github.com
-            github.com
-            codeload.github.com
-            objects.githubusercontent.com
-            raw.githubusercontent.com
-            release-assets.githubusercontent.com
-            *.actions.githubusercontent.com
-            productionresultssa30.blob.core.windows.net
-            productionresultssa31.blob.core.windows.net
-            productionresultssa32.blob.core.windows.net
-            mise.jdx.dev
-            mise-versions.jdx.dev
-            mise.en.dev
-            aquaproj.github.io
-            proxy.golang.org
-            sum.golang.org
-            index.golang.org
-            storage.googleapis.com
-            dl.google.com
-            go.dev
-            golang.org
-            nodejs.org
-            registry.npmjs.org
-            tuf-repo-cdn.sigstore.dev
-            rekor.sigstore.dev
-            fulcio.sigstore.dev
-            awscli.amazonaws.com
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # remover:begin
-      - name: Apply the sample removal
-        if: inputs.remove_samples
-        uses: ./.github/actions/apply-sample-removal
-      # remover:end
-
-      - name: Setup mise and required tools
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: go
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Run the 1:1 test mapping gate
-        run: make test-mapping RUNNER_MODE=host
-
   comment:
-    needs: [go-test, test-mapping]
+    needs: [go-test]
     # remover:replace-begin
     if: always() && github.event_name == 'pull_request' && !inputs.remove_samples
     # remover:replace-with

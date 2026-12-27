@@ -190,9 +190,14 @@ func TestSelection(t *testing.T) {
 	assert.Equal(t, "needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b')", Selection("b"), "選びが空なら真")
 }
 
+func Test_selectionIn(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "x.run == '' || contains(fromJSON(x.run), 'b')", selectionIn("x.run", "b"))
+}
+
 func TestPartSelection(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "(needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b:p'))", PartSelection("b", "p"))
+	assert.Equal(t, "(steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'b:p'))", PartSelection("b", "p"))
 }
 
 func Test_validParts(t *testing.T) {

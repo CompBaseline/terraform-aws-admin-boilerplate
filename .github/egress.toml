@@ -447,9 +447,6 @@ classes = ["mise"]
 [job."go-test.yaml:go-test"]
 classes = ["mise"]
 
-[job."go-test.yaml:test-mapping"]
-classes = ["mise"]
-
 [job."go-test.yaml:comment"]
 classes = []
 
@@ -458,9 +455,6 @@ classes = []
 classes = ["mise"]
 
 [job."go-lint.yaml:go-lint"]
-classes = ["mise"]
-
-[job."go-lint.yaml:go-fmt-check"]
 classes = ["mise"]
 
 [job."go-lint.yaml:comment"]
@@ -604,11 +598,7 @@ classes = ["trivy", "docker-hub"]
 classes = ["mise"]
 # remover:end
 
-# terraform 本体は releases.hashicorp.com から入る（aqua registry の hashicorp/terraform）。
-[job."terraform-gates.yaml:tf-fmt-check"]
-classes = ["terraform"]
-
-# ruleset は GitHub Release から取る。層の検査は lock した AWS Provider の schema を取る（provider の取得）。
+# terraform 本体は releases.hashicorp.com から入る（aqua registry の hashicorp/terraform）。ruleset は GitHub Release から取る。層の検査は lock した AWS Provider の schema を取る（provider の取得）。
 [job."terraform-gates.yaml:tf-lint"]
 classes = ["terraform"]
 
@@ -641,9 +631,6 @@ classes = ["mise"]
 
 # plan の workflow を呼ぶ前のインフラ内コードの検出（ADR-0601 決定9）。conftest と opa と go を mise で入れる。
 [job."plan-gate.yaml:detect-infra-code"]
-classes = ["mise"]
-
-[job."repo-lint.yaml:select"]
 classes = ["mise"]
 
 [job."repo-lint.yaml:comment"]

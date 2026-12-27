@@ -108,7 +108,7 @@ func Test_removedFindings(t *testing.T) {
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("部分を持たない検査では、select の job にも取り除きを当てなければ落とす", func(t *testing.T) {
+		t.Run("select の job にも取り除きを当てなければ落とす", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "  select:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@x\n"
 			in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Workflow: removedCallerSrc, "a.yaml": src})
@@ -202,34 +202,19 @@ func Test_removedCalledFindings(t *testing.T) {
 
 		t.Run("入力を持ち、checkout の直後に取り除きを当てれば通す", func(t *testing.T) {
 			t.Parallel()
-			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", removedCalledSrc), false))
+			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", removedCalledSrc)))
 		})
 
 		t.Run("artifact の名前が入力で分かれていれば通す", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "      - uses: actions/upload-artifact@x\n        with:\n          name: report${{ inputs.remove_samples && '-removed' || '' }}\n"
-			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", src), false))
-		})
-
-		t.Run("部分を持つ検査の workflow でだけ、選びの job の checkout を見ない", func(t *testing.T) {
-			t.Parallel()
-			src := removedCalledSrc + "  select:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@x\n"
-			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", src), true))
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), false)), "の job `select` の checkout の直後に")
-		})
-
-		t.Run("部分を持つ検査で、select だけが checkout すれば落とす", func(t *testing.T) {
-			t.Parallel()
-			head, _, ok := strings.Cut(removedCalledSrc, "jobs:\n")
-			require.True(t, ok)
-			src := head + "jobs:\n  select:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@x\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), true)), "に checkout する job が1つもありません")
+			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", src)))
 		})
 
 		t.Run("checkout しない job は見ない", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "  b:\n    runs-on: x\n    steps:\n      - run: make b\n"
-			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", src), false))
+			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", src)))
 		})
 	})
 
@@ -239,13 +224,13 @@ func Test_removedCalledFindings(t *testing.T) {
 		t.Run("checkout の直後でない位置に当てれば落とす", func(t *testing.T) {
 			t.Parallel()
 			src := strings.Replace(removedCalledSrc, "      - uses: actions/checkout@x\n", "      - uses: actions/checkout@x\n      - run: make prep\n", 1)
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), false)), "の job `a` の checkout の直後に")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "の job `a` の checkout の直後に")
 		})
 
 		t.Run("呼ばれる側に checkout する job が1つも無ければ落とす", func(t *testing.T) {
 			t.Parallel()
 			src := "on:\n  workflow_call:\n    inputs:\n      remove_samples:\n        type: boolean\n        default: false\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: make a\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), false)), "に checkout する job が1つもありません")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "に checkout する job が1つもありません")
 		})
 
 		t.Run("結果を書く job だけが checkout すれば、checkout する検査の job が無いものとして落とす", func(t *testing.T) {
@@ -254,7 +239,7 @@ func Test_removedCalledFindings(t *testing.T) {
 				strings.Replace(commentSrc("a"), " == 'pull_request'\n", " == 'pull_request' && !inputs.remove_samples\n", 1)
 			d := parsed(t, "a.yaml", src)
 			require.True(t, isCommentJob(d, d.jobs[1]))
-			got := removedCalledFindings(d, false)
+			got := removedCalledFindings(d)
 			require.Len(t, got, 1, messages(got))
 			assert.Contains(t, got[0].Message, "に checkout する job が1つもありません")
 		})
@@ -262,31 +247,31 @@ func Test_removedCalledFindings(t *testing.T) {
 		t.Run("steps が step の並びでなければ落とす", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "  b:\n    runs-on: x\n    steps: x\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), false)), "の job `b` の steps を step の並びとして読めません")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "の job `b` の steps を step の並びとして読めません")
 		})
 
 		t.Run("job が reusable workflow を呼べば落とす", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "  b:\n    uses: ./.github/workflows/b.yaml\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), false)), "の job `b` が reusable workflow を呼びます")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "の job `b` が reusable workflow を呼びます")
 		})
 
 		t.Run("artifact の名前が入力で分かれていなければ落とす", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "      - uses: actions/upload-artifact@x\n        with:\n          name: report\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), false)), "の job `a` の artifact の名前が入力 `remove_samples` で分かれていません")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "の job `a` の artifact の名前が入力 `remove_samples` で分かれていません")
 		})
 
 		t.Run("checkout が最後の step なら落とす", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "  b:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@x\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), false)), "の job `b` の checkout の直後に")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "の job `b` の checkout の直後に")
 		})
 
 		t.Run("入力が無ければ落とす", func(t *testing.T) {
 			t.Parallel()
 			src := strings.Replace(removedCalledSrc, "    inputs:\n      remove_samples:\n        type: boolean\n        default: false\n", "", 1)
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), false)), "入力 `remove_samples` がありません")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "入力 `remove_samples` がありません")
 		})
 	})
 }
