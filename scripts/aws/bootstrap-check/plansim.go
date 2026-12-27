@@ -44,7 +44,7 @@ type planPermOptions struct {
 	project string
 	region  string
 	detail  string
-	// allowDeferral は -allow-deferral。この道具は経路を確かめない。許すかを決めるのは tf-local の deferralAllowed。
+	// この道具は呼び出しの経路を確かめない。CI で延期を許すかは tf-local の deferralAllowed が決める。
 	allowDeferral bool
 }
 
@@ -235,7 +235,7 @@ type rolePolicies struct {
 	docs       []string
 	managed    []string
 	unresolved string
-	// pending は、構造（structure.go）から本文を組んだときに除いた、作る組織の資源の ARN の要素の数。key は policy の address。
+	// pending は planDocResolver が数えた、除いた要素の数。
 	pending map[string]int
 }
 

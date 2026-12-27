@@ -174,6 +174,25 @@ func Test_planRouteOf(t *testing.T) {
 	}
 }
 
+// splitLines は、env ごとに変更を運ぶ線が違う分岐の宣言。
+const splitLines = `{"deploy": [{"branch": "admin", "env": "admin", "from": ["hotfix/"]}, {"branch": "log-archive", "env": "log-archive", "from": ["release/"]}, {"branch": "production", "release_base": true}], "lines": {"release": "release/", "hotfix": "hotfix/"}, "line_version": "v<major>.<minor>.<patch>", "revert": "revert/"}`
+
+func Test_planRouteOf_lines(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeRepo(t, root, map[string]string{branchdecl.File: splitLines})
+	d := deps{root: root, environ: []string{"GITHUB_EVENT_NAME=pull_request", "GITHUB_BASE_REF=release/v1.0.0"}}
+
+	got, err := planRouteOf(d, "log-archive", "release/v1.0.0", lockValues{})
+	require.NoError(t, err)
+	assert.Equal(t, planRoute{pullRequest: true}, got)
+
+	got, err = planRouteOf(d, "admin", "release/v1.0.0", lockValues{})
+	require.NoError(t, err)
+	assert.Equal(t, planRoute{}, got, "release/ が変更を運ばない env")
+}
+
 func Test_pullRequestToLine(t *testing.T) {
 	t.Parallel()
 
@@ -188,7 +207,7 @@ func Test_deployTarget(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeRepo(t, root, map[string]string{branchdecl.File: `{"deploy": [{"branch": "admin", "env": "admin", "from": ["hotfix/"]}, {"branch": "log-archive", "env": "log-archive", "from": ["release/"]}, {"branch": "production", "release_base": true}], "lines": {"release": "release/", "hotfix": "hotfix/"}, "line_version": "v<major>.<minor>.<patch>", "revert": "revert/"}`})
+	writeRepo(t, root, map[string]string{branchdecl.File: splitLines})
 
 	dep, err := deployTarget(root, "admin")
 	require.NoError(t, err)
@@ -202,7 +221,7 @@ func Test_deployTarget(t *testing.T) {
 	require.ErrorIs(t, err, errDriftTarget)
 }
 
-// 昇格の判定の全部の組。昇格でない plan の条件を変えても、この表の真偽は変えない。
+// 昇格の延期の判定は、昇格でない Pull Request の印に左右されない。
 func Test_deferralAllowed_promotion(t *testing.T) {
 	t.Parallel()
 
@@ -1102,7 +1121,6 @@ func Test_ciLivePermissions_finish(t *testing.T) {
 	})
 }
 
-// deferredOut は、延期を許した bootstrap-check plan-permissions の出力。
 const deferredOut = "# 作る組織の資源の ARN の要素 2 個を、apply の後と次の plan の確かめへ送った\n# 結果: 209 件のうち NG 0 件\n"
 
 func Test_ciPrepareStep_pullRequestPlan(t *testing.T) {

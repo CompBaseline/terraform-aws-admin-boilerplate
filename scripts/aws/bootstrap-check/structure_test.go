@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -483,24 +484,34 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 		return slices.DeleteFunc(strings.Split(out, "\n"), func(l string) bool { return !strings.HasPrefix(l, prefix) })
 	}
 
-	t.Run("延期した本文でも、本文がすべて決まるときと同じ数の行を評価する", func(t *testing.T) {
+	// 本文を渡す後ろの4つの引数を除いた、評価の呼び出しの種類の数。落ちるべき文書の1回を含む。
+	simulated := func(calls [][]string) int {
+		seen := map[string]bool{}
+		for _, args := range calls {
+			if slices.Contains(args, "simulate-custom-policy") {
+				seen[strings.Join(args[:len(args)-4], " ")] = true
+			}
+		}
+
+		return len(seen)
+	}
+
+	t.Run("延期した本文でも、表のすべての行を評価する", func(t *testing.T) {
 		t.Parallel()
 
-		deferred, _, err := run(t, deferredChanges(), declared)
-		require.NoError(t, err)
-		determined, _, err := run(t, determinedChanges(), declared)
-		require.NoError(t, err)
+		out, calls, err := run(t, deferredChanges(), declared)
 
-		require.Len(t, linesWith(determined, "# 結果: "), 1)
-		assert.Equal(t, linesWith(determined, "# 結果: "), linesWith(deferred, "# 結果: "))
-		assert.Len(t, linesWith(deferred, "# 作る組織の資源の ARN の要素 1 個を、"), 1, "件数の行は1つだけ")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"# 結果: " + strconv.Itoa(planPermTotal) + " 件のうち NG 0 件"}, linesWith(out, "# 結果: "))
+		assert.Equal(t, planPermTotal+1, simulated(calls))
+		assert.Len(t, linesWith(out, "# 作る組織の資源の ARN の要素 1 個を、"), 1, "件数の行は1つだけ")
 	})
 
 	t.Run("延期した本文で1行だけ期待と違えば、件数を出したうえで、その1行を NG にする", func(t *testing.T) {
 		t.Parallel()
 
 		flipped := false
-		out, _, err := runWith(t, deferredChanges(), declared, func(r simRow) string {
+		out, calls, err := runWith(t, deferredChanges(), declared, func(r simRow) string {
 			if flipped || r.role != n.plan || r.want != "allowed" {
 				return ""
 			}
@@ -513,7 +524,8 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 		require.ErrorIs(t, err, errMismatch)
 		assert.Len(t, linesWith(out, "# 作る組織の資源の ARN の要素 1 個を、"), 1)
 		assert.Len(t, linesWith(out, "NG  "), 1)
-		assert.Len(t, slices.DeleteFunc(linesWith(out, "# 結果: "), func(l string) bool { return !strings.HasSuffix(l, "のうち NG 1 件") }), 1)
+		assert.Equal(t, []string{"# 結果: " + strconv.Itoa(planPermTotal) + " 件のうち NG 1 件"}, linesWith(out, "# 結果: "))
+		assert.Equal(t, planPermTotal+1, simulated(calls), "NG の後も残りの行を評価する")
 	})
 
 	t.Run("-allow-deferral が無ければ、作る OU の ARN だけが決まらない本文も評価できない", func(t *testing.T) {

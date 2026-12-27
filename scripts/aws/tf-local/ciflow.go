@@ -1057,7 +1057,7 @@ func ciPermissionsStep(args []string, d deps, stdout io.Writer) (string, error) 
 	return "✅ CI の role の権限が表と一致しました", s.save(statePath)
 }
 
-// deferredLine は、延期を許した bootstrap-check plan-permissions が必ず出す、除いた要素の数の行の頭。
+// deferredLine は、bootstrap-check plan-permissions が報告する、延期で除いた要素の数の行の頭。
 var deferredLine = regexp.MustCompile(`(?m)^# 作る組織の資源の ARN の要素 [0-9]+ 個を、`)
 
 // ciRunPermissions は、plan の JSON と Policy Test の宣言（policy_structures の宣言を bootstrap-check が読む）を作業ディレクトリへ

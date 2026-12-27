@@ -1182,7 +1182,6 @@ func Test_ciPermissionsStep(t *testing.T) {
 	})
 }
 
-// failOn は、値の文字列を含む書き込みだけを errWrite で失敗させる。
 type failOn string
 
 func (f failOn) Write(p []byte) (int, error) {
