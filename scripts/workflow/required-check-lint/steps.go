@@ -50,7 +50,7 @@ type checkSteps struct {
 //
 // Pull Request へ書く job と権限は、required でない検査の workflow も含めて [checkSteps.comments] が見る。
 //
-// egress が生成した三つ組と、[selectJobFindings] が形を決める選びの job は見ない。run: の中の shell の条件と、composite action
+// egress が生成した三つ組と、[selectStepFindings] が形を決める選びの step は見ない。run: の中の shell の条件と、composite action
 // の中の step も見ない。
 func checkStepFindings(in gateInput, byName map[string]wfDoc, failed map[string]bool) []lintreport.Finding {
 	tree := map[string]bool{}
@@ -80,12 +80,11 @@ func checkStepFindings(in gateInput, byName map[string]wfDoc, failed map[string]
 	return findings
 }
 
-// jobs は、検査の workflow d の job の step を検査します。部分を持つ検査の選びの job と、[checkSteps.comments] が見る
-// commentJob は見ない。
+// jobs は、検査の workflow d の job の step を検査します。[checkSteps.comments] が見る commentJob は見ない。
 func (s checkSteps) jobs(d wfDoc) []lintreport.Finding {
 	var findings []lintreport.Finding
 	for _, j := range d.jobs {
-		if j.id != commentJob && (len(s.parts) == 0 || j.id != checksdecl.SelectJob) {
+		if j.id != commentJob {
 			findings = append(findings, s.job(d, j)...)
 		}
 	}
@@ -114,6 +113,9 @@ func (s checkSteps) job(d wfDoc, j wfJob) []lintreport.Finding {
 	body := false
 	ran := map[string]bool{}
 	for _, st := range steps.Content[generatedTriple(d, j, steps):] {
+		if len(s.parts) > 0 && pollStep(st, selectStepSpec(d)) {
+			continue
+		}
 		runs, isBody := s.step(st, ran, add)
 		body = body || isBody
 		if _, id := lookup(st, "id"); runs && id != nil {

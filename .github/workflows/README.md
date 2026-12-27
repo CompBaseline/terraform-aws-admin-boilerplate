@@ -94,10 +94,10 @@ only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../s
   with links to the runs, and, for counted checks only, the failed jobs and steps and the next step when a check failed or was not created
 - **Rerun the gate after rerunning a failed check.** A rerun of a check does not start the gate. Once the check has succeeded, rerun the gate. Its 5 and 60 minutes are counted anew
 - **A check with parts selects steps within its job.** A check whose `checks.json` entry has `parts` (`repo-lint`)
-  has one or more steps per part within one job. Its leading job `select` (`make ci-changes`) adds the parts to run to its output as the literal `<check>:<part>`.
+  has one or more steps per part within one job. Its leading step `changes` (`make ci-changes`) adds the parts to run to its output as the literal `<check>:<part>`.
   Each part step's `if:` ends with
-  `(needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), '<check>:<part>'))` and runs everything when the output is empty —
-  `select` judges only on Pull Requests and not on the removed tree, so line verification, manual verification, and the removed tree run every part.
+  `(steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), '<check>:<part>'))` and runs everything when the output is empty —
+  `changes` judges only on Pull Requests and not on the removed tree, so line verification, manual verification, and the removed tree run every part.
   The judgment step counts as success only steps skipped because they were not selected, and fails when no step of a selected part exists. The gate
   reads only the conclusion of that run. The shape is checked by `make required-check-lint` and `make actions-cutoff-lint`
 - **A new head cancels the gate of the earlier head.** The `concurrency` of `ci-gate.yaml` is a fixed group with `cancel-in-progress: true`, and the gate of the new head
@@ -206,8 +206,8 @@ are in the `required-check-lint/` row of [`scripts/README.md`](../../scripts/REA
   The gate reads only the conclusion of the grouped run, so a call skipped on a condition that differs from the declaration would turn green without the check running.
   The `call-<name>` of a plan check has `needs: [select, detect-infra-code]` and an `if:` with `needs.detect-infra-code.result == 'success'` as one term of the conjunction
   ("Dependency on infra-code detection")
-- `select` (which the workflow of a check with parts also has) has the fixed shape that passes the output of `make ci-changes` through unchanged; the `if:` of each part's step
-  ends with the selection expression that reads that output; and the job holding that step has `select` directly in `needs`
+- `select` has the fixed shape that passes the output of `make ci-changes` through unchanged. The job of a check with parts begins with a fixed sequence of steps that ends in the step `changes`,
+  which runs the same command, and passes its output through unchanged as the job output `run`; the `if:` of each part's step ends with the selection expression that reads that step's output
 - The content between the check-callers markers of `scheduled-verify.yaml` (the `call-<name>` jobs) is the same as what `make check-callers-apply` writes from the declaration,
   and there is no `call-<name>` outside the markers
 - A `call-<name>` job between the markers has no `with:`, has in `permissions` the union of the permissions of the called jobs, and in `secrets:`
@@ -1025,18 +1025,17 @@ yet gets 15 minutes.
 
 | job | Minutes | Reason it departs from the formula |
 | --- | --- | --- |
-| `go-test.yaml:go-test` | 20 | Measured about 5 minutes |
+| `go-test.yaml:go-test` | 20 | Runs test-mapping, the tests and the coverage gate in sequence. The sum of the 95th percentiles is 9.2 minutes (7.6 + 1.6) |
 | `terraform-gates.yaml:tf-validate-test` | 45 | Measured about 15 minutes. One run was cut off at 15 minutes, and its duration is not included in the measurement |
 | `terraform-gates.yaml:tf-policy-rego`, `terraform-gates.yaml:tf-policy-plan` | 45 | Measured about 14 minutes when the Rego tests and plan ran in one job |
 | `terraform-gates.yaml:tf-policy` | 15 | No completed run yet (a job that only gathers shard reports) |
-| `terraform-gates.yaml:tf-lint` | 15 | Measured about 4 minutes |
-| `terraform-gates.yaml:tf-fmt-check`, `infra-code-gate.yaml:infra-code-gate` | 10 | Measured under 3 minutes |
+| `terraform-gates.yaml:tf-lint` | 25 | Runs TFLint, the static Conftest checks and the formatting check in sequence. The sum of the 95th percentiles (4.4 + 1.8 minutes) with the margin of the value before they were merged (15 / 4.4), rounded up to a multiple of 5 |
+| `infra-code-gate.yaml:infra-code-gate` | 10 | Measured under 3 minutes |
 | `notify.yaml:notify`, `tool-outdated-report.yaml:report`, `partitions-drift-report.yaml:report`, `closed-loop-weekly.yaml:weekly` | 15 | No measurable completed run |
-| `go-test.yaml:test-mapping` | 15 | Same as above (new) |
 | `repo-lint.yaml:repo-lint` | 30 | No completed run yet. Runs in sequence, in one job, the light checks that read the whole tree or the declarations (the parts are the repo-lint parts in `.github/settings/checks.json`). Set to the sum of the recent durations (1-2 minutes) of each job before they were bundled, allowing for preparation reduced to once |
-| `go-lint.yaml:go-lint`, `go-lint.yaml:go-fmt-check` | 15 | Same as above (new) |
-| `deploy-gate-<env>.yaml:detect-infra-code`, `plan-gate.yaml:detect-infra-code`, `terraform-apply.yaml:apply-infra-code-gate`, `terraform-apply.yaml:apply-resource-order-check`, `terraform-apply.yaml:apply-layer-check`, `terraform-apply.yaml:apply-root-check` | 15 | Same as above (new) |
-| `removal-gate.yaml:select`, `plan-gate.yaml:select`, `repo-lint.yaml:select` | 10 | No measurable completed run (new). Runs only the change judgment (`make ci-changes`) |
+| `go-lint.yaml:go-lint` | 25 | Runs golangci-lint and gofmt in sequence. Computed as for `tf-lint` (3.1 + 1.8 minutes, margin 15 / 3.1) |
+| `deploy-gate-<env>.yaml:detect-infra-code`, `plan-gate.yaml:detect-infra-code`, `terraform-apply.yaml:apply-infra-code-gate`, `terraform-apply.yaml:apply-resource-order-check`, `terraform-apply.yaml:apply-layer-check`, `terraform-apply.yaml:apply-root-check` | 15 | No measurable completed run (new) |
+| `removal-gate.yaml:select`, `plan-gate.yaml:select` | 10 | No measurable completed run (new). Runs only the change judgment (`make ci-changes`) |
 | The job `comment` of each check | 10 | Measured at most 94 seconds. Only downloads the body and posts it |
 | `ci-gate.yaml:ci-gate` | 70 | Longer than the 60-minute polling limit of `make ci-gate-poll`, so that the gate reaches its own verdict before the job is cut off |
 | The 3 jobs of `terraform-unlock.yaml` | 15 | Same as above (new). Unlike the apply job, does not call terraform |
