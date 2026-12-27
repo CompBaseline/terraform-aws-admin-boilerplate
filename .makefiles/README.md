@@ -347,6 +347,7 @@ Markdown style, ADR structure, existence of skill references, and this document'
 | `makefiles-readme-check` | .makefiles/README.md のターゲットの表が make target の宣言どおりか検証（書き換えなし） |
 | `md-fix` | Markdown の体裁を自動修正 |
 | `md-lint` | Markdown の体裁を検査 |
+| `notification-response-lint` | Slack へ送る通知と、通知を受けた後の手順書の表が対応するかを検査 |
 | `plan-ref-lint` | 計画文書の外の追跡ファイルが、v1.0.0 で消す計画文書を参照しないかを検査 |
 | `ref-record-lint` | ユースケースと一般 module の README が公式実装の参照記録を持つかを検査 |
 | `skill-lint` | スキルと役が名指しした make target と、スキルが名指ししたスキル / パスの実在を検査 |
@@ -652,6 +653,15 @@ they are passed literally as environment variables via `literal_value`.
 `IDS` and `REPLACE` take effect only when `1`. Pre-write checks, diffs, confirmation input, and invoking aws and gh are owned by `scripts/aws/setup`
 (0702 decisions 26 and 27). Because they read input from the terminal, they are invoked on the host.
 
+The following entry points serve a one-time move of an organization that existed before the move. A new organization does not run them.
+
+| Entry point | Can be removed when |
+| --- | --- |
+| `setup-ops-notification-us-east-1-retire` | It ends in success for all six accounts, and a record shows that the deletion of each old key completed. Record the key IDs before both the old Topic and the alias are gone: after that the entry point cannot find the key |
+| `setup-state-backend-output-key-versions`, `setup-state-backend-output-key-retire` | A record shows that the deletion of the nine retired keys completed, and no identity root names a retired key. The entry points confirm only that the deletion is scheduled. When it is scheduled, record each key's ID, account and Region. After the scheduled date, run `aws kms describe-key` with those values and record `NotFoundException` for all nine |
+
+The change that removes an entry point also removes the runbook steps that call it.
+
 <!-- BEGIN_MAKE_TARGETS setup/ -->
 
 | Target | Description |
@@ -674,6 +684,7 @@ they are passed literally as environment variables via `literal_value`.
 | `setup-bootstrap-anomaly-tag` | 2-4: AWS services monitor とその通知に tag &lt;project&gt;:bootstrap を付ける |
 | `setup-bootstrap-contacts` | 2-1: 主の連絡先と、BILLING・OPERATIONS・SECURITY の代替連絡先を入力して置く |
 | `setup-bootstrap-env-secrets` | 段4・段5: admin の environment に secret AWS_ACCOUNT_ID（資格情報のアカウントの ID）を置く。在れば書かない（ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
+| `setup-bootstrap-state-bucket` | 段1: state Bucket を作り、Public Access Block と版管理を置く。途中で止まった後は、足りないものだけを置く |
 | `setup-dns-zone-delegation-values` | 3.2: 子の zone の NS と DS を、prd の delegations に書く形で出す（PROFILE=&lt;そのアカウントの profile&gt; ENV=&lt;dev か stg&gt; ZONE=&lt;zone の名前&gt;、DS に12桁続く数字が在れば IDS=1） |
 | `setup-dns-zone-ksk-activate` | 4 手順3: ACTION_NEEDED の KSK を、KMS の鍵が要件に合うときだけ有効に戻す（PROFILE=&lt;profile&gt; ENV=&lt;env&gt; ZONE=&lt;zone&gt;） |
 | `setup-dns-zone-registrar-ds` | 3.4: registrar の NS の切り替えが行き渡った後に、Route 53 Domains の registrar に KSK の DS を足す（PROFILE=&lt;prd の profile&gt; ENV=prd ZONE=&lt;apex_domain&gt;） |

@@ -494,7 +494,7 @@ jobs:
           if [ "$n" = 0 ]; then echo "no front matter was compared"; exit 1; fi
 
       - name: The checks pass on the tree with the chosen language
-        run: make -k commitlint md-lint doc-link-lint adr-lint skill-lint ref-record-lint makefiles-readme-check agent-rules-check doc-router-lint required-check-lint release-checks-lint check-paths-lint actions-cutoff-lint egress-check pin-actions-check identity-wildcard-allows-check go-lint RUNNER_MODE=host
+        run: make -k commitlint md-lint doc-link-lint adr-lint skill-lint ref-record-lint notification-response-lint makefiles-readme-check agent-rules-check doc-router-lint required-check-lint release-checks-lint check-paths-lint actions-cutoff-lint egress-check pin-actions-check identity-wildcard-allows-check go-lint RUNNER_MODE=host
 
       - name: The check of the removal passes when the tool is left
         shell: bash

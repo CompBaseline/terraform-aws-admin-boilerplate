@@ -1242,7 +1242,7 @@ var wantTerminalTargets = []string{
 	"setup-account-baseline-default-vpc-delete", "setup-account-baseline-security-contact",
 	"setup-audit-evidence-config-replication-retry", "setup-audit-evidence-guardduty-replication-backfill",
 	"setup-audit-evidence-guardduty-replication-retry", "setup-bootstrap-anomaly-tag", "setup-bootstrap-contacts",
-	"setup-bootstrap-env-secrets", "setup-dns-zone-ksk-activate", "setup-dns-zone-registrar-ds",
+	"setup-bootstrap-env-secrets", "setup-bootstrap-state-bucket", "setup-dns-zone-ksk-activate", "setup-dns-zone-registrar-ds",
 	"setup-dns-zone-registrar-ns", "setup-ops-ledger-env-secrets", "setup-ops-notification-resubscribe",
 	"setup-organization-baseline-account-ids-restore", "setup-organization-baseline-break-glass-login",
 	"setup-organization-baseline-identity-center-principals", "setup-organization-baseline-member-email-update",

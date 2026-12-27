@@ -12,7 +12,7 @@
 //
 // 入口（organization-baseline の手順書。-usecase は usecases/organization-baseline）:
 //
-//	member-emails          3.8 手順3: メンバーアカウントのメールの parameter を置く（-usecase）
+//	member-emails          3.8 手順3: メンバーアカウントのメールの parameter を置く。組織がまだ無ければ、無いときだけ置く（-usecase）
 //	member-emails-check    3.8 手順3 の確認（-usecase）
 //	member-email-update    3.8 末尾: アカウントのメールを AWS の側で変え、parameter を合わせる（-usecase・-env）
 //	account-quota-check    3.8 手順2: アカウント数の上限の確認（-usecase）
@@ -81,6 +81,7 @@
 // 入口（bootstrap の手順書。資格情報は bootstrap の一時 IAM user）:
 //
 //	bootstrap-contacts     2-1: 主の連絡先と、BILLING・OPERATIONS・SECURITY の代替連絡先を置く
+//	bootstrap-state-bucket 段1: state Bucket を作り、Public Access Block と版管理を置く。途中なら足りないものだけを置く
 //	bootstrap-anomaly-tag  2-4: AWS services monitor とその subscription に tag <project>:bootstrap を付ける
 //	bootstrap-env-secrets  段4・段5: admin の environment に secret AWS_ACCOUNT_ID を gh で置く（-environments・-repo。在れば -replace のときだけ置き直す）
 //
@@ -350,6 +351,8 @@ type entry struct {
 	requireSwitched bool
 	// bootstrap は、組織より前の bootstrap の手順で、資格情報が一時 IAM user であることを書き込みの前提にするか。
 	bootstrap bool
+	// beforeOrg は、組織がまだ無いときも、資格情報が一時 IAM user であることを前提に起動してよいか。
+	beforeOrg bool
 	// account は、各アカウントで行う手順で、資格情報の主体とアカウントを出すことだけを書き込みの前提にするか
 	// （組織の管理アカウントであることを求めない）。
 	account bool
@@ -361,7 +364,7 @@ type entry struct {
 
 var entries = map[string]entry{
 	"member-emails": {
-		writes: []string{putParameterWrite}, usecase: true,
+		writes: []string{putParameterWrite}, usecase: true, beforeOrg: true,
 		run: putMemberEmails,
 	},
 	"member-emails-check": {
@@ -518,6 +521,12 @@ var entries = map[string]entry{
 		writes: []string{"account put-contact-information", "account put-alternate-contact"}, bootstrap: true,
 		run: func(o options, c *client, t *terminal, _ organization) error {
 			return setContacts(o, c, t)
+		},
+	},
+	"bootstrap-state-bucket": {
+		writes: stateBucketWrites, bootstrap: true,
+		run: func(o options, c *client, t *terminal, _ organization) error {
+			return createStateBucket(o, c, t)
 		},
 	},
 	"bootstrap-anomaly-tag": {
@@ -1159,6 +1168,8 @@ func runEntry(e entry, o options, profile string, out io.Writer, d deps) error {
 		switch {
 		case e.ec2Report:
 			check = func(c *client, profile string, w io.Writer) error { return requireEc2ReportRole(o, c, profile, w) }
+		case e.beforeOrg:
+			check = requireManagementOrBootstrapUser
 		case e.bootstrap:
 			check = requireBootstrapUser
 		case e.account:

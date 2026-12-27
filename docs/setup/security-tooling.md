@@ -2,7 +2,11 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 A person confirms the path that delivers GuardDuty findings in the security account to the `ops-notification` Slack channel ([`usecases/security-tooling/README.md`](../../usecases/security-tooling/README.md), [security-tooling/ADR-0103](../../usecases/security-tooling/docs/adr/0103-guardduty-finding-notification.md)). The rule, dead-letter queue, key, and alarms are created when CI applies the security workload root. What a person does is the confirmation after the apply, the monthly delivery confirmation, and the reading when a notification did not arrive.
+
+What to do after a notification arrives is in the [notification response runbook](notification-response.md).
 
 | Performed by | Responsibility |
 | --- | --- |

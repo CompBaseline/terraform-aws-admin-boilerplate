@@ -34,9 +34,10 @@ The responsibilities of this repository are the following.
 **This repository does not directly request changes to individual services.** This is a limit it places on itself, not a lack of ability:
 organization policies and permission boundaries also take effect on the service side.
 
-A setting that can exist only once per account or region, and its initialization, belong here. Individual resources built on top of it
-belong to the service platform. The three network use cases `network-foundation`, `private-aws-access`, and `dns-zone`, together with `modules/vpc/`, are
-declared here but belong to the service platform side of this line.
+Among the settings that can exist only once per account or region, those needed whatever service runs on the account belong here, together
+with their initialization. A setting needed only when a particular AWS service is used belongs to the service platform, even if it exists once
+per account. Individual resources built on top of them also belong to the service platform. The three network use cases
+`network-foundation`, `private-aws-access`, and `dns-zone`, together with `modules/vpc/`, are declared here but belong to the service platform side of this line.
 
 ## Current state
 
@@ -93,6 +94,10 @@ differences between execution environments are expressed only by the launch pref
 ```sh
 make setup-repo    # タグ・ブランチ・ラベル・ルールセット・environment・Private Vulnerability Reporting を初期化する
 ```
+
+**A new AWS organization cannot be brought up today by following the runbooks.** [`docs/setup/admin.md`](docs/setup/admin.md)
+lists where the work stops. The list comes from reading the code and the declarations, and has not been tried in a real
+organization.
 
 **It includes irreversible operations** (bulk tag deletion, moving the default branch). Before running it, read what
 [`scripts/repo/repo-setup/`](scripts/repo/repo-setup/) does.

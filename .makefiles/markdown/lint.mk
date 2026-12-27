@@ -38,6 +38,10 @@ doc-pair-lint:
 ref-record-lint:
 	@$(call RUN_SCRIPT,lint/ref-record-lint,)
 
+.PHONY: notification-response-lint ## Slack へ送る通知と、通知を受けた後の手順書の表が対応するかを検査
+notification-response-lint:
+	@$(call RUN_SCRIPT,lint/notification-response-lint,)
+
 # v1.0.0 で削除: #141
 .PHONY: plan-ref-lint ## 計画文書の外の追跡ファイルが、v1.0.0 で消す計画文書を参照しないかを検査
 plan-ref-lint:

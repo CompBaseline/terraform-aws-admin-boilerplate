@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 Each account keeps a resident monthly budget and cost anomaly detection ([`usecases/finops/README.md`](../../usecases/finops/README.md)). The configuration is created when the account's workload root calls finops and CI applies it. A person does two things: a check before applying the change that makes a member account's root call finops, and the activation and the ending of the tag key that tells service costs apart, in the management account.
 
 | Performed by | Responsibility |
