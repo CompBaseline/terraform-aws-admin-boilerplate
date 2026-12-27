@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"scripts/lib/harden"
+	"scripts/lib/removedtree" // remover:line
 )
 
 type files map[string]string
@@ -305,8 +306,9 @@ func Test_calledPath(t *testing.T) {
 	} {
 		t.Run(name+"は ErrJobs", func(t *testing.T) {
 			t.Parallel()
-			_, err := calledPath("w", "j", uses)
+			_, err := calledPath("p.yaml", "job-a", uses)
 			require.ErrorIs(t, err, ErrJobs)
+			assert.Contains(t, err.Error(), "p.yaml の job-a が")
 		})
 	}
 }
@@ -458,6 +460,32 @@ func TestJobs_commentOnly(t *testing.T) {
 		})
 	}
 }
+
+// remover:begin
+
+func TestCallRows_removedTree(t *testing.T) {
+	t.Parallel()
+
+	const term = " && !inputs." + removedtree.Input
+	called := strings.Replace(commentFlow, "  workflow_call:\n", "  workflow_call:\n    inputs:\n      "+removedtree.Input+":\n        type: boolean\n        default: false\n", 1)
+	withTerm := strings.Replace(called, "'pull_request'\n", "'pull_request'"+term+"\n", 1)
+	rows := func(t *testing.T, src string) Rows {
+		t.Helper()
+		got, err := CallRows(files{groupFile: "jobs:\n  call-a:\n    uses: ./.github/workflows/a.yaml\n", aFile: src}.read, groupFile, "call-a")
+		require.NoError(t, err)
+		return got
+	}
+
+	t.Run("取り除いた後の木の入力を持つ workflow では、その入力の項を持つ job だけが、書くだけの job", func(t *testing.T) {
+		t.Parallel()
+		require.NotEqual(t, commentFlow, called)
+		require.NotEqual(t, called, withTerm)
+		assert.Equal(t, Rows{Call: "call-a", Checks: []string{"call-a / go"}, Comments: []string{"call-a / comment"}}, rows(t, withTerm))
+		assert.Equal(t, Rows{Call: "call-a", Checks: []string{"call-a / comment", "call-a / go"}}, rows(t, called))
+	})
+}
+
+// remover:end
 
 func Test_sortedUnique(t *testing.T) {
 	t.Parallel()
