@@ -1029,7 +1029,7 @@ yet gets 15 minutes.
 | `terraform-gates.yaml:tf-validate-test` | 45 | Measured about 15 minutes. One run was cut off at 15 minutes, and its duration is not included in the measurement |
 | `terraform-gates.yaml:tf-policy-rego`, `terraform-gates.yaml:tf-policy-plan` | 45 | Measured about 14 minutes when the Rego tests and plan ran in one job |
 | `terraform-gates.yaml:tf-policy` | 15 | No completed run yet (a job that only gathers shard reports) |
-| `terraform-gates.yaml:tf-lint` | 25 | Runs the formatting check, TFLint and the static Conftest checks in sequence. The sum of the 95th percentiles (4.4 + 1.8 minutes) with the margin of the value before they were merged (15 / 4.4), rounded up to a multiple of 5 |
+| `terraform-gates.yaml:tf-lint` | 25 | Runs TFLint, the static Conftest checks and the formatting check in sequence. The sum of the 95th percentiles (4.4 + 1.8 minutes) with the margin of the value before they were merged (15 / 4.4), rounded up to a multiple of 5 |
 | `infra-code-gate.yaml:infra-code-gate` | 10 | Measured under 3 minutes |
 | `notify.yaml:notify`, `tool-outdated-report.yaml:report`, `partitions-drift-report.yaml:report`, `closed-loop-weekly.yaml:weekly` | 15 | No measurable completed run |
 | `repo-lint.yaml:repo-lint` | 30 | No completed run yet. Runs in sequence, in one job, the light checks that read the whole tree or the declarations (the parts are the repo-lint parts in `.github/settings/checks.json`). Set to the sum of the recent durations (1-2 minutes) of each job before they were bundled, allowing for preparation reduced to once |

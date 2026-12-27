@@ -1033,7 +1033,7 @@ truthy 側へ置く。
 | `terraform-gates.yaml:tf-validate-test` | 45 | 実測 約15分。15 分で打ち切られた run があり、その所要は実測に含まない |
 | `terraform-gates.yaml:tf-policy-rego`、`terraform-gates.yaml:tf-policy-plan` | 45 | Rego のテストと plan を1つの job で走らせていたときの実測 約14分 |
 | `terraform-gates.yaml:tf-policy` | 15 | 完了した run がまだ無い（shard の報告を集めるだけの job） |
-| `terraform-gates.yaml:tf-lint` | 25 | 書式の検査と TFLint と静的な Conftest の検査を順に走らせる。95 パーセンタイルの和（4.4 + 1.8 分）に、束ねる前の値の余裕（15 / 4.4）を掛け、5分の倍数へ切り上げた |
+| `terraform-gates.yaml:tf-lint` | 25 | TFLint と静的な Conftest の検査と書式の検査を順に走らせる。95 パーセンタイルの和（4.4 + 1.8 分）に、束ねる前の値の余裕（15 / 4.4）を掛け、5分の倍数へ切り上げた |
 | `infra-code-gate.yaml:infra-code-gate` | 10 | 実測 3分未満 |
 | `notify.yaml:notify`、`tool-outdated-report.yaml:report`、`partitions-drift-report.yaml:report`、`closed-loop-weekly.yaml:weekly` | 15 | 実測できる完了 run が無い |
 | `repo-lint.yaml:repo-lint` | 30 | 完了 run がまだ無い。木の全体か宣言を読む軽い検査（部分は `.github/settings/checks.json` の repo-lint の parts）を1つの job で順に走らせる。束ねる前の各 job の直近の所要（1〜2分）の和に、準備を1回に減らした分を見込んで置く |
