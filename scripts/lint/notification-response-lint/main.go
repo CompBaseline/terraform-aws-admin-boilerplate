@@ -201,7 +201,7 @@ func docFiles(base string) ([]string, error) {
 
 // checkDoc は、手順書 rel の表と通知 declared の対応の崩れを返します。
 func checkDoc(base, rel string, declared []string) ([]string, error) {
-	src, err := os.ReadFile(filepath.Join(base, rel))
+	src, err := os.ReadFile(filepath.Clean(filepath.Join(base, rel)))
 	if err != nil {
 		return nil, xerrors.Wrapf(errRead, "%s: %v", rel, err)
 	}
@@ -592,7 +592,7 @@ func (m *module) expand(addr string, callers []*hclsyntax.Block, seen map[string
 	if each == nil {
 		return []string{id}, nil
 	}
-	expr := hclsyntax.Expression(each.Expr)
+	expr := each.Expr
 	if e, ok := expansions[id]; ok {
 		seen[id] = true
 		if err := m.check(b, e.pins); err != nil {
@@ -842,7 +842,7 @@ func listTF(base, dir string) ([]string, error) {
 }
 
 func parse(base, rel string) (*hclsyntax.Body, []byte, error) {
-	src, err := os.ReadFile(filepath.Join(base, filepath.FromSlash(rel)))
+	src, err := os.ReadFile(filepath.Clean(filepath.Join(base, filepath.FromSlash(rel))))
 	if err != nil {
 		return nil, nil, xerrors.Wrapf(errRead, "%s: %v", rel, err)
 	}

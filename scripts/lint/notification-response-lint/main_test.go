@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -443,13 +445,14 @@ resource "aws_scheduler_schedule" "us_east_1" {
 	const args = "locals {\n  heartbeat_args = {\n    us_east_1_name = \"${local.name_prefix}-ops-us-east-1\"\n  }\n}\n"
 	const input = "var.notify_global_metric_alarms ? local.heartbeat_args.us_east_1_name : null"
 	build := func(caller, arg, tf string, inputs []string, ids ...string) map[string]string {
-		env := envMain
+		var env strings.Builder
+		env.WriteString(envMain)
 		for i, in := range inputs {
-			env += fmt.Sprintf("module \"o%d\" {\n  source = \"../../usecases/ops-notification\"\n  %s\n}\n", i, in)
+			fmt.Fprintf(&env, "module \"o%d\" {\n  source = \"../../usecases/ops-notification\"\n  %s\n}\n", i, in)
 		}
 
 		return map[string]string{
-			"env/dev/main.tf":                                      env,
+			"env/dev/main.tf":                                      env.String(),
 			"usecases/ops-notification/main.tf":                    caller + "module \"heartbeat\" {\n  source = \"./internal/heartbeat\"\n  us_east_1_name = " + arg + "\n}\n",
 			"usecases/ops-notification/internal/heartbeat/main.tf": tf,
 			docFile: doc(slices.Concat(ids, validIDs)...),
@@ -519,6 +522,424 @@ func Test_sameLines(t *testing.T) {
 			}
 			require.ErrorIs(t, err, tc.want)
 		})
+	}
+}
+
+// body は、HCL の src を x.tf という名前で構文の木にする。
+func body(t *testing.T, src string) *hclsyntax.Body {
+	t.Helper()
+	f, diags := hclsyntax.ParseConfig([]byte(src), "x.tf", hcl.InitialPos)
+	require.False(t, diags.HasErrors(), diags)
+	b, ok := f.Body.(*hclsyntax.Body)
+	require.True(t, ok)
+
+	return b
+}
+
+// mod は、HCL の src を読んだ、識別子が id の module を返す。
+func mod(t *testing.T, id, src string) *module {
+	t.Helper()
+	m := &module{id: id, resources: map[string]*hclsyntax.Block{}, locals: map[string]hclsyntax.Expression{}, srcs: map[string][]byte{"x.tf": []byte(src)}}
+	require.NoError(t, m.add(body(t, src)))
+
+	return m
+}
+
+func Test_exitCode(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, 0, exitCode(nil))
+	assert.Equal(t, 1, exitCode(xerrors.Wrap(errViolations, "x")))
+	assert.Equal(t, 2, exitCode(errNone))
+	assert.Equal(t, 2, exitCode(errWriteFixture))
+}
+
+func Test_docFiles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("同じ名前で始まる Markdown だけを足す", func(t *testing.T) {
+		t.Parallel()
+		got, err := docFiles(tree(t, map[string]string{
+			otherDoc: "x",
+			"docs/setup/notification-response.xx.txt": "x",
+			"docs/setup/notification-response-old.md": "x",
+			"docs/setup/other.md":                     "x",
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, []string{docFile, otherDoc}, got)
+	})
+
+	t.Run("ディレクトリが無ければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		_, err := docFiles(t.TempDir())
+		require.ErrorIs(t, err, errRead)
+	})
+}
+
+func Test_checkDoc(t *testing.T) {
+	t.Parallel()
+
+	base := tree(t, nil)
+
+	t.Run("対応していれば崩れは無い", func(t *testing.T) {
+		t.Parallel()
+		got, err := checkDoc(base, docFile, validIDs)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("宣言だけに在る通知と、表だけに在る通知を返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := checkDoc(base, docFile, append([]string{"a/x.y"}, validIDs[1:]...))
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		assert.Contains(t, got[0], validIDs[0]+" は、env から使うユースケースが送る通知ではありません")
+		assert.Contains(t, got[1], "通知 a/x.y の行がありません")
+	})
+
+	t.Run("文書が無ければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		_, err := checkDoc(base, "docs/none.md", validIDs)
+		require.ErrorIs(t, err, errRead)
+	})
+}
+
+func Test_markers(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		line string
+		want []string
+		ok   bool
+	}{
+		"印が無い":         {"| a | <!-- x --> |", nil, true},
+		"2つ在る":         {"<!-- notification: a --> x <!-- notification: b -->", []string{"a", "b"}, true},
+		"コードの中の印は数えない": {"`<!-- notification: a -->` <!-- notification: b -->", []string{"b"}, true},
+		"コードの中なら崩れていてもよい": {"`<!-- notification:a -->`", nil, true},
+		"崩れた印":    {"<!-- notification: b --> <!-- notification:a -->", nil, false},
+		"閉じていない印": {"<!-- notification: a", nil, false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := markers(tc.line)
+			assert.Equal(t, tc.ok, ok)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func Test_cells(t *testing.T) {
+	t.Parallel()
+
+	for row, want := range map[string]int{"| a | b |": 2, "| a | b": 2, "| a |": 1, `| a \| b | c |`: 2, "| `a|b` | c |": 3} {
+		assert.Equal(t, want, cells(row), row)
+	}
+}
+
+func Test_usedUsecases(t *testing.T) {
+	t.Parallel()
+
+	t.Run("同じユースケースの呼び出しをまとめ、ほかの module を除く", func(t *testing.T) {
+		t.Parallel()
+		got, err := usedUsecases(tree(t, map[string]string{
+			"env/stg/main.tf": "module \"x\" {\n  source = \"../../usecases/./a\"\n}\nmodule \"y\" {\n  source = \"../../modules/s3\"\n}\n",
+		}))
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Len(t, got["a"], 2)
+	})
+
+	t.Run("1つも使わなければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		_, err := usedUsecases(tree(t, map[string]string{"env/dev/main.tf": "locals {}\n"}))
+		require.ErrorIs(t, err, errNone)
+	})
+}
+
+func Test_scanTokens(t *testing.T) {
+	t.Parallel()
+
+	var got []string
+	scanTokens([]byte("a \"b\" { x = ( # c\n 1 )\n  y { z = 2 } // d\n}\n/* e */ f = 3\n"), func(ts hclsyntax.Tokens, depth int, top string) {
+		if ts[0].Type == hclsyntax.TokenIdent {
+			got = append(got, fmt.Sprintf("%s:%d:%s", ts[0].Bytes, depth, top))
+		}
+	})
+	assert.Equal(t, []string{"a:0:a", "x:1:a", "y:1:a", "z:2:a", "f:0:f"}, got)
+}
+
+func Test_senderLines(t *testing.T) {
+	t.Parallel()
+
+	src := "resource \"aws_scheduler_schedule\" \"a\" {\n}\nresource aws_budgets_budget \"b\" {\n}\nresource \"aws_sqs_queue\" \"c\" {\n}\nx {\n  resource \"aws_budgets_budget\" \"d\" {}\n}\ndata \"aws_budgets_budget\" \"e\" {\n}\n"
+	assert.Equal(t, []int{1, 3}, senderLines([]byte(src)))
+	assert.Empty(t, senderLines(nil))
+}
+
+func Test_callLines(t *testing.T) {
+	t.Parallel()
+
+	src := "module \"a\" {\n  source = \"../../usecases/a\"\n  x = {\n    source = \"../../usecases/b\"\n  }\n}\nmodule \"c\" {\n  source = \"../../modules/s3\"\n}\nlocals {\n  source = \"../../usecases/d\"\n}\n"
+	assert.Equal(t, []int{2}, callLines([]byte(src), "env/dev"))
+	assert.Empty(t, callLines([]byte(src), "env"))
+}
+
+func Test_notifications(t *testing.T) {
+	t.Parallel()
+
+	t.Run("識別子を辞書順に返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := notifications(tree(t, nil), map[string][]*hclsyntax.Block{"a": nil})
+		require.NoError(t, err)
+		assert.Equal(t, validIDs, got)
+	})
+
+	t.Run("送る通知が無ければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		_, err := notifications(tree(t, map[string]string{"usecases/b/main.tf": "locals {}\n"}), map[string][]*hclsyntax.Block{"b": nil})
+		require.ErrorIs(t, err, errNone)
+	})
+}
+
+func Test_modules(t *testing.T) {
+	t.Parallel()
+
+	got, err := modules(tree(t, nil), "usecases/a", &module{id: "a", srcs: map[string][]byte{}}, 0)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "a", got[0].id)
+	assert.Nil(t, got[0].caller)
+	assert.Equal(t, "a/m", got[1].id)
+	assert.Same(t, got[0], got[1].caller)
+	assert.Contains(t, got[1].resources, "aws_scheduler_schedule.s")
+	assert.Contains(t, got[1].srcs, "usecases/a/main.tf")
+}
+
+func Test_module_add(t *testing.T) {
+	t.Parallel()
+
+	m := mod(t, "a", "resource \"t\" \"n\" {}\nmodule \"c\" {}\nlocals {\n  l = 1\n}\nvariable \"v\" {}\n")
+	assert.Len(t, m.resources, 1)
+	assert.Contains(t, m.resources, "t.n")
+	assert.Len(t, m.calls, 1)
+	assert.Contains(t, m.locals, "l")
+	require.ErrorIs(t, m.add(body(t, "resource \"t\" \"n\" {}\n")), errShape)
+	require.ErrorIs(t, m.add(body(t, "resource \"t\" {}\n")), errShape)
+}
+
+func Test_resourceType(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "aws_sqs_queue", resourceType("aws_sqs_queue.q"))
+}
+
+func Test_module_expand(t *testing.T) {
+	t.Parallel()
+
+	m := mod(t, "a", mainTF+"\nresource \"aws_unknown\" \"u\" {\n  x = var.topic_arn\n}\nresource \"aws_scheduler_schedule\" \"none\" {}\n")
+	cases := map[string]struct {
+		addr string
+		want []string
+		err  error
+	}{
+		"for_each の key ごと": {"aws_cloudwatch_metric_alarm.many", []string{"a/aws_cloudwatch_metric_alarm.many[failed]", "a/aws_cloudwatch_metric_alarm.many[sent]"}, nil},
+		"1つだけ送る":            {"aws_scheduler_schedule.s", []string{"a/aws_scheduler_schedule.s"}, nil},
+		"受け手":               {"aws_chatbot_slack_channel_configuration.c", nil, nil},
+		"Topic に関わらない":      {"aws_sqs_queue.q", nil, nil},
+		"知らない型":             {"aws_unknown.u", nil, errUnknown},
+		"Topic を参照しない送り手":   {"aws_scheduler_schedule.none", nil, errShape},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := m.expand(tc.addr, nil, map[string]bool{})
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func Test_module_gated(t *testing.T) {
+	t.Parallel()
+
+	const id = "ops-notification/heartbeat/aws_scheduler_schedule.us_east_1"
+	m := mod(t, "ops-notification/heartbeat", `locals {
+  us_east_1_count = var.us_east_1_name == null ? 0 : 1
+  heartbeat_args  = { us_east_1_name = "${local.name_prefix}-ops-us-east-1" }
+}
+module "heartbeat" {
+  us_east_1_name = var.notify_global_metric_alarms ? local.heartbeat_args.us_east_1_name : null
+}
+resource "aws_scheduler_schedule" "us_east_1" {
+  count = local.us_east_1_count
+}
+resource "aws_scheduler_schedule" "other" {
+  count = 1
+}
+`)
+	m.caller, m.call = m, m.calls[0]
+	b := m.resources["aws_scheduler_schedule.us_east_1"]
+	envs := body(t, "on {\n  notify_global_metric_alarms = true\n}\noff {\n  notify_global_metric_alarms = false\n}\ntext {\n  notify_global_metric_alarms = \"yes\"\n}\nnone {}\n").Blocks
+	on, off, text, none := envs[0], envs[1], envs[2], envs[3]
+
+	for name, tc := range map[string]struct {
+		callers []*hclsyntax.Block
+		want    bool
+	}{
+		"true の呼び出しが在る": {[]*hclsyntax.Block{on, off}, true},
+		"false の呼び出しだけ": {[]*hclsyntax.Block{off, off}, false},
+	} {
+		got, err := m.gated(id, b, tc.callers)
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, got, name)
+	}
+	for _, c := range []*hclsyntax.Block{text, none} {
+		_, err := m.gated(id, b, []*hclsyntax.Block{on, c})
+		require.ErrorIs(t, err, errShape, c.Type)
+	}
+	_, err := m.gated("a/b.c", b, []*hclsyntax.Block{on})
+	require.ErrorIs(t, err, errShape)
+	_, err = m.gated(id, m.resources["aws_scheduler_schedule.other"], []*hclsyntax.Block{on})
+	require.ErrorIs(t, err, errShape)
+}
+
+func Test_module_check(t *testing.T) {
+	t.Parallel()
+
+	m := mod(t, "a", "locals {\n  l = [\n    1,\n  ]\n}\nresource \"t\" \"n\" {\n  count = local.l\n}\n")
+	b := m.resources["t.n"]
+	require.NoError(t, m.check(b, []pin{{"count", "local.l"}, {"local.l", "[ 1, ]"}}))
+	for _, p := range []pin{{"count", "local.m"}, {"for_each", "local.l"}, {"local.none", "1"}, {"arg.x", "1"}, {"caller.x.y", "1"}} {
+		require.ErrorIs(t, m.check(b, []pin{p}), errShape, p.where)
+	}
+}
+
+func Test_objectValue(t *testing.T) {
+	t.Parallel()
+
+	locals := mod(t, "a", "locals {\n  one = { a = 1, \"b\" = 2 }\n  two = { a = 1, a = 2 }\n  unread = { a = 1, (var.k) = 2 }\n  list = [1]\n}\n").locals
+	assert.NotNil(t, objectValue(locals["one"], "a"))
+	assert.NotNil(t, objectValue(locals["one"], "b"))
+	assert.Nil(t, objectValue(locals["one"], "c"))
+	for _, name := range []string{"two", "unread", "list"} {
+		assert.Nil(t, objectValue(locals[name], "a"), name)
+	}
+}
+
+func Test_module_keys(t *testing.T) {
+	t.Parallel()
+
+	m := mod(t, "a", "locals {\n  o = { a = 1, \"b\" = 2 }\n  ref = local.o\n  loop = local.loop\n  empty = {}\n  set = toset([\"a\"])\n  deep = local.o.a\n}\nresource \"t\" \"n\" {\n  for_each = local.ref\n}\nlocals {\n  viares = t.n\n}\n")
+	for _, name := range []string{"o", "ref", "viares"} {
+		got, err := m.keys(m.locals[name], 0)
+		require.NoError(t, err, name)
+		assert.Equal(t, []string{"a", "b"}, got, name)
+	}
+	for name, want := range map[string]error{"loop": errShape, "empty": errNone, "set": errShape, "deep": errShape} {
+		_, err := m.keys(m.locals[name], 0)
+		require.ErrorIs(t, err, want, name)
+	}
+}
+
+func Test_budgetIDs(t *testing.T) {
+	t.Parallel()
+
+	got, err := budgetIDs("x", mod(t, "a", mainTF).resources["aws_budgets_budget.b"])
+	require.NoError(t, err)
+	assert.Equal(t, []string{"x[ACTUAL-85]", "x[FORECASTED-100]"}, got)
+
+	const topic = "    a = var.topic_arn\n"
+	for name, tc := range map[string]struct {
+		body string
+		want error
+	}{
+		"notification が無い": {"", errNone},
+		"dynamic":          {"  dynamic \"notification\" {}\n", errShape},
+		"Topic を参照しない":     {"  notification {\n    notification_type = \"ACTUAL\"\n    threshold = 1\n  }\n", errShape},
+		"種類が無い":            {"  notification {\n" + topic + "    threshold = 1\n  }\n", errShape},
+		"しきい値が式":           {"  notification {\n" + topic + "    notification_type = \"ACTUAL\"\n    threshold = var.x\n  }\n", errShape},
+	} {
+		_, err := budgetIDs("x", mod(t, "a", "resource \"t\" \"n\" {\n"+tc.body+"}\n").resources["t.n"])
+		require.ErrorIs(t, err, tc.want, name)
+	}
+}
+
+func Test_refersTopic(t *testing.T) {
+	t.Parallel()
+
+	for src, want := range map[string]bool{
+		"a = [var.topic_arn]\n":                       true,
+		"a = var.x.notify_topic_arn\n":                true,
+		"b {\n  c {\n    a = var.topic_arn\n  }\n}\n": true,
+		"lifecycle {\n  a = var.topic_arn\n}\n":       false,
+		"a = var.topic_arns\n":                        false,
+		"a = local.topic_arn\n":                       false,
+	} {
+		assert.Equal(t, want, refersTopic(body(t, src)), src)
+	}
+}
+
+func Test_literal(t *testing.T) {
+	t.Parallel()
+
+	b := body(t, "x {\n  s = \"a\"\n  n = 85.5\n  b = true\n  v = var.x\n  z = null\n  l = [1]\n}\n").Blocks[0]
+	for name, want := range map[string]string{"s": "a", "n": "85.5", "b": "true"} {
+		got, err := literal(b, name)
+		require.NoError(t, err, name)
+		assert.Equal(t, want, got)
+	}
+	for _, name := range []string{"v", "z", "l", "none"} {
+		_, err := literal(b, name)
+		require.ErrorIs(t, err, errShape, name)
+	}
+}
+
+func Test_listTF(t *testing.T) {
+	t.Parallel()
+
+	t.Run("テストと参照用の root と .terraform を除く", func(t *testing.T) {
+		t.Parallel()
+		got, err := listTF(tree(t, map[string]string{
+			"usecases/a/reference/main.tf":    "x",
+			"usecases/a/.terraform/m/main.tf": "x",
+			"usecases/a/README.md":            "x",
+		}), "usecases/a")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"usecases/a/internal/m/main.tf", "usecases/a/main.tf"}, got)
+	})
+
+	t.Run(".tf が無ければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		_, err := listTF(tree(t, nil), "docs")
+		require.ErrorIs(t, err, errNone)
+	})
+
+	t.Run("symlink は失敗する", func(t *testing.T) {
+		t.Parallel()
+		base := tree(t, nil)
+		require.NoError(t, os.Symlink("main.tf", filepath.Join(base, "env", "dev", "link.tf")))
+		_, err := listTF(base, "env")
+		require.ErrorIs(t, err, errRead)
+	})
+}
+
+func Test_parse(t *testing.T) {
+	t.Parallel()
+
+	base := tree(t, map[string]string{"env/bad.tf": "x {"})
+	b, src, err := parse(base, "env/dev/main.tf")
+	require.NoError(t, err)
+	assert.Equal(t, envMain, string(src))
+	assert.Equal(t, "env/dev/main.tf", b.Blocks[0].TypeRange.Filename)
+	for _, rel := range []string{"env/bad.tf", "env/none.tf"} {
+		_, _, err := parse(base, rel)
+		require.ErrorIs(t, err, errRead, rel)
 	}
 }
 
