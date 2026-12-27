@@ -183,26 +183,48 @@ func pollStepsFindings(d wfDoc, j wfJob, s pollSpec, download gomodules.Download
 		add(j.line, "に steps の一覧がありません")
 		return
 	}
+	rest := steps.Content[generatedTriple(d, j, steps):]
+	shapes := pollShapes(s, goCache, download)
+	leadingStepFindings(j, rest, shapes, add)
+	for _, st := range rest[min(len(rest), len(shapes)):] {
+		add(st.Line, "に余分な step があります。判定の結果を変えられます")
+	}
+}
+
+// stepShape は、決まった位置に置く step の形と、その説明。
+type stepShape struct {
+	what string
+	ok   func(*yaml.Node) bool
+}
+
+var (
+	goCache   = map[string]string{"go-version-file": "scripts/go.mod", "cache": "true", "cache-dependency-path": "scripts/go.sum"}
+	goNoCache = map[string]string{"go-version-file": "scripts/go.mod", "cache": "false"}
+)
+
+// pollShapes は、s の checkout から判定の step までの形を、置く順に返します。setupGo は setup-go の with の全体。
+func pollShapes(s pollSpec, setupGo map[string]string, download gomodules.Download) []stepShape {
 	judge := "env が " + joinPairs(s.env) + " だけの `" + s.run + "`"
 	if s.id != "" {
 		judge = "id が " + s.id + "、if: が `" + s.cond + "`、" + judge
 	}
-	shapes := []struct {
-		what string
-		ok   func(*yaml.Node) bool
-	}{
+	return []stepShape{
 		{"with が " + joinPairs(s.checkout) + " だけの " + checkoutAction, func(st *yaml.Node) bool {
 			return usesStep(st, checkoutAction, s.checkout)
 		}},
 		{setupGoAction, func(st *yaml.Node) bool {
-			return usesStep(st, setupGoAction, map[string]string{"go-version-file": "scripts/go.mod", "cache": "true", "cache-dependency-path": "scripts/go.sum"})
+			return usesStep(st, setupGoAction, setupGo)
 		}},
 		{fetchModulesAction + "（か、それと同じ download）", func(st *yaml.Node) bool {
 			return download.MatchNode(st) || usesStep(st, fetchModulesAction, map[string]string{"cache": "false"})
 		}},
 		{judge, func(st *yaml.Node) bool { return pollStep(st, s) }},
 	}
-	rest := steps.Content[generatedTriple(d, j, steps):]
+}
+
+// leadingStepFindings は、job j の step の並び rest（egress の生成した三つ組を除く）が、shapes の順の step で始まることを
+// 検査します。
+func leadingStepFindings(j wfJob, rest []*yaml.Node, shapes []stepShape, add func(int, string, ...any)) {
 	for i, want := range shapes {
 		if i >= len(rest) {
 			add(j.line, "に %d 番目の step（%s）がありません（egress の生成した三つ組を除く）", i+1, want.what)
@@ -211,9 +233,6 @@ func pollStepsFindings(d wfDoc, j wfJob, s pollSpec, download gomodules.Download
 		if !want.ok(rest[i]) {
 			add(rest[i].Line, "の %d 番目の step は %s にします（egress の生成した三つ組を除く）", i+1, want.what)
 		}
-	}
-	for _, st := range rest[min(len(rest), len(shapes)):] {
-		add(st.Line, "に余分な step があります。判定の結果を変えられます")
 	}
 }
 
