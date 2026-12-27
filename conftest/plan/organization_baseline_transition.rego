@@ -193,7 +193,6 @@ reaching contains {"path": f.path, "policy": policy_key(rc.address), "type": sid
 	some s in denials(rc, "after")
 }
 
-# そのうち、変更の前に同じ付け先か Prod へ続く OU で、同じか、より広い文が効いていなかったもの。
 added contains r if {
 	some r in reaching
 	f := file_of(r.path)
@@ -328,6 +327,7 @@ names_place(f, form) if {
 names_place(_, form) if {
 	some c in form.condition
 	not negated(c[0])
+	c[0] != "null"
 	regex.match(`^aws:(principal|resource|source)(account|orgpaths)$`, c[1])
 }
 
@@ -341,7 +341,7 @@ place(f, v) if {
 	contains(v, id)
 }
 
-place(_, v) if regex.match(`\b(ou-[a-z0-9]+-|o-[a-z0-9]+/)`, v)
+place(_, v) if regex.match(`\b(ou-[a-z0-9]{4,32}-[a-z0-9]{8,32}|o-[a-z0-9]{10,32}/)`, v)
 
 place(_, v) if {
 	some env, a in object.get(cfg, "accounts", {})

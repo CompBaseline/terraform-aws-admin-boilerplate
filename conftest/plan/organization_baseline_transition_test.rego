@@ -205,7 +205,7 @@ test_violation_previewed_statement_names_a_place if {
 		{"Condition": {"StringEquals": {"aws:ResourceTag/path": "o-exampleorg1/x"}}},
 		{"Condition": {"StringLike": {"s3:prefix": "*/ou-ab12-prd00001/*"}}},
 		{"Condition": {"StringLike": {"aws:PrincipalOrgPaths": "*prd00001/*"}}},
-		{"Condition": {"StringEquals": {"aws:ResourceAccount": "x"}}},
+		{"Condition": {"StringLike": {"aws:ResourceAccount": "66*"}}},
 		{"Resource": ["*", "arn:aws:iam::*:role/x-prd-y"]},
 		{"Resource": "arn:aws:iam::dev-account:role/x"},
 	]
@@ -218,6 +218,10 @@ test_violation_previewed_statement_names_a_place if {
 		{"Condition": {"ArnNotLike": {"aws:PrincipalArn": "arn:aws:iam::prd-account:role/x"}}},
 		{"Condition": {"StringNotEquals": {"aws:PrincipalAccount": "x"}}},
 		{"Condition": {"StringEquals": {"aws:PrincipalOrgID": "o-exampleorg1"}}},
+		{"Condition": {"Null": {"aws:PrincipalAccount": "false"}}},
+		{"Condition": {"Null": {"aws:PrincipalAccount": "true"}}},
+		{"Condition": {"StringLike": {"s3:prefix": "o-reports/*"}}},
+		{"Condition": {"StringEquals": {"aws:ResourceTag/team": "ou-sales-east"}}},
 		{"Resource": "arn:aws:iam::*:role/x-prdx-dev"},
 	]
 	every part in common {
