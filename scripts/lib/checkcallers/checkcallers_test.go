@@ -107,6 +107,25 @@ func TestTarget_Applies(t *testing.T) {
 	// remover:end
 }
 
+// remover:begin
+func Test_removedTarget(t *testing.T) {
+	t.Parallel()
+
+	for _, g := range removedtree.Groups() {
+		t.Run(g.Check+" の workflow を、取り除きを待ち、取り除いた木を選ぶ入力を渡す対象にする", func(t *testing.T) {
+			t.Parallel()
+			got := removedTarget(g)
+			assert.Equal(t, g.Workflow, got.File)
+			assert.Equal(t, []string{"prepare-removal"}, got.Needs)
+			require.Len(t, got.Inputs, 1)
+			assert.Equal(t, "{remove_samples true}", fmt.Sprint(got.Inputs[0]))
+			assert.True(t, got.NoSecrets)
+		})
+	}
+}
+
+// remover:end
+
 func TestTarget_Checks(t *testing.T) {
 	t.Parallel()
 

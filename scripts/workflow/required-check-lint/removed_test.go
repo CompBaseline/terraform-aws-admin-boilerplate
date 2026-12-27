@@ -283,6 +283,29 @@ func Test_removedFindings(t *testing.T) {
 	})
 }
 
+func Test_removedGroupFindings(t *testing.T) {
+	t.Parallel()
+
+	for _, g := range removedtree.Groups() {
+		t.Run(g.Check+" の workflow が合格の形なら通し、取り除きの job が無ければその workflow を挙げて落とす", func(t *testing.T) {
+			t.Parallel()
+			in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Rest.Workflow: removedCallerSrc, "a.yaml": removedCalledSrc})
+			checks, err := g.Checks(in.decl)
+			require.NoError(t, err)
+			assert.Empty(t, removedGroupFindings(in, byName, g, checks))
+
+			d := byName[g.Workflow]
+			d.jobs = slices.DeleteFunc(slices.Clone(d.jobs), func(j wfJob) bool { return j.id == prepareRemovalJob })
+			byName[g.Workflow] = d
+			got := removedGroupFindings(in, byName, g, checks)
+			assert.Contains(t, messages(got), "artifact `"+g.Artifact()+"` へ上げる step がありません")
+			for _, f := range got {
+				assert.Equal(t, "wf/"+g.Workflow, f.File)
+			}
+		})
+	}
+}
+
 func Test_uploadsRemoval(t *testing.T) {
 	t.Parallel()
 	const (

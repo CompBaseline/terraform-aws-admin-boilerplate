@@ -402,6 +402,30 @@ func Test_calledWorkflow(t *testing.T) {
 	}
 }
 
+func Test_localWorkflow(t *testing.T) {
+	t.Parallel()
+
+	t.Run("リポジトリの中の workflow の位置を返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := localWorkflow("p.yaml", "a", "./.github/workflows/checkov.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, ".github/workflows/checkov.yaml", got)
+	})
+
+	for name, uses := range map[string]string{
+		"リポジトリの外の workflow": "o/r/.github/workflows/checkov.yaml@main",
+		"workflows の外のファイル": "./scripts/checkov.yaml",
+		"空":                 "",
+	} {
+		t.Run(name+"なら、呼ぶ workflow と job を挙げて ErrTargets", func(t *testing.T) {
+			t.Parallel()
+			_, err := localWorkflow("p.yaml", "a", uses)
+			require.ErrorIs(t, err, ErrTargets)
+			assert.Contains(t, err.Error(), "p.yaml の a が")
+		})
+	}
+}
+
 func Test_workflowJobNames(t *testing.T) {
 	t.Parallel()
 

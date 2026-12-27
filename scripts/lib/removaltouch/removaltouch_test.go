@@ -100,6 +100,27 @@ func TestScope_ToolTouched(t *testing.T) {
 	}
 }
 
+func Test_validToolPaths(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		raw   string
+		tools []string
+		want  error
+	}{
+		"鍵が無ければ通す":            {`{}`, nil, nil},
+		"どれも paths に在れば通す":    {`{"tool_paths": ["b", "a"]}`, []string{"b", "a"}, nil},
+		"鍵が在って空なら ErrScope":   {`{"tool_paths": []}`, []string{}, ErrScope},
+		"綴りの大小が違えば ErrScope":  {`{"Tool_Paths": ["a"]}`, []string{"a"}, ErrScope},
+		"paths の外なら ErrScope": {`{"tool_paths": ["a", "c"]}`, []string{"a", "c"}, ErrScope},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			require.ErrorIs(t, validToolPaths([]byte(c.raw), Scope{Paths: []string{"a", "b"}, ToolPaths: c.tools}), c.want)
+		})
+	}
+}
+
 func TestJudge(t *testing.T) {
 	t.Parallel()
 	s := testScope()

@@ -383,17 +383,6 @@ func Test_checkDerivedPaths(t *testing.T) {
 			assert.Contains(t, err.Error(), "足りない: README.md / 余分: zz/**")
 		})
 
-		for _, g := range removedtree.Groups() {
-			t.Run(g.Check+" の paths だけが違っても、その組を挙げて落とす", func(t *testing.T) {
-				t.Parallel()
-				root, _, p := fixturePlan(t)
-				writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), g.Check, func(ps []string) []string { return append(ps, "zz/**") }))
-				err := checkDerivedPaths(root, p)
-				require.ErrorIs(t, err, errDerivedPaths)
-				assert.Contains(t, err.Error(), g.Check+": 足りない: なし / 余分: zz/**")
-			})
-		}
-
 		t.Run("宣言の paths が重なっていれば落とす", func(t *testing.T) {
 			t.Parallel()
 			root, _, p := fixturePlan(t)
@@ -497,6 +486,33 @@ func Test_readChecksDecl(t *testing.T) {
 			require.ErrorIs(t, err, errRead)
 		})
 	})
+}
+
+func Test_checkGroupPaths(t *testing.T) {
+	t.Parallel()
+
+	for _, g := range removedtree.Groups() {
+		t.Run(g.Check+" の paths だけが違えば、その組を挙げて落とす", func(t *testing.T) {
+			t.Parallel()
+			root, _, p := fixturePlan(t)
+			good := withDerived(t, root, p, treeFixture())
+			for _, other := range removedtree.Groups() {
+				require.NoError(t, checkGroupPaths(root, p, good, other))
+			}
+			bad := withTree(good, g.Check, func(ps []string) []string { return append(ps, "zz/**") })
+			writeChecks(t, root, bad)
+			for _, err := range []error{checkGroupPaths(root, p, bad, g), checkDerivedPaths(root, p)} {
+				require.ErrorIs(t, err, errDerivedPaths)
+				assert.Contains(t, err.Error(), g.Check+": 足りない: なし / 余分: zz/**")
+			}
+		})
+
+		t.Run(g.Check+" が宣言に無ければ errMissingCheck", func(t *testing.T) {
+			t.Parallel()
+			root, _, p := fixturePlan(t)
+			require.ErrorIs(t, checkGroupPaths(root, p, treeFixture(), g), errMissingCheck)
+		})
+	}
 }
 
 func Test_writeDerivedPaths(t *testing.T) {

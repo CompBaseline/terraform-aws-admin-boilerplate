@@ -320,12 +320,8 @@ func localWorkflow(p, id, uses string) (string, error) {
 
 // workflowJobNames は、workflow（called）の job の名前（jobNames）を辞書順で返す。reusable workflow を呼ぶ job は、GitHub が
 // 付けるとおり、`<呼ぶ job> / <呼ばれる job>` に展開する。読めない、job が無い、名前を決められない、2つの job が同じ名前に
-// なる、呼び出しが輪になる、は ErrTargets。
-func workflowJobNames(fsys fs.FS, called string) ([]string, error) {
-	return nestedJobNames(fsys, called, nil)
-}
-
-func nestedJobNames(fsys fs.FS, called string, callers []string) ([]string, error) {
+// なる、呼び出しが輪になる、は ErrTargets。callers は、called に至る呼び出し元の workflow。
+func workflowJobNames(fsys fs.FS, called string, callers ...string) ([]string, error) {
 	if slices.Contains(callers, called) {
 		return nil, xerrors.Wrapf(ErrTargets, "%s の呼び出しが輪になっています", called)
 	}
@@ -351,7 +347,7 @@ func nestedJobNames(fsys fs.FS, called string, callers []string) ([]string, erro
 		if err != nil {
 			return nil, err
 		}
-		inner, err := nestedJobNames(fsys, p, append(slices.Clone(callers), called))
+		inner, err := workflowJobNames(fsys, p, append(slices.Clone(callers), called)...)
 		if err != nil {
 			return nil, err
 		}
