@@ -71,7 +71,7 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
   job `select`（`make ci-changes`）が gate と同じ規則で判定し、検査ごとの job `call-<name>` が選ばれたものだけを `workflow_call` で呼ぶ。
   `plan-gate.yaml` は `detect-infra-code` の成功の後にだけ plan を呼ぶ（「インフラ内コードの検出への依存」）。gate はそれらの検査を、
   束ねる workflow の run で受け取る。`select` が成功しなければ、呼び出しは飛ばされ、その run は成功で終わらない。
-  選ばれなかった呼び出しは run を失敗にしないので、gate は、run が `success` ならその job も読み、走るべき検査の job（結果を Pull Request へ書くだけの `comment` を除く）がすべて在って成功していなければ落とす
+  選ばれなかった呼び出しは run を失敗にしないので、gate は、run が `success` ならその job も読み、走るべきで合否に数える検査の job（結果を Pull Request へ書くだけの `comment` を除く）がすべて在って成功していなければ落とす
 - **宣言は base の commit と merge の結果から読む。** gate と job `select` は、`checks.json` と `branches.json` を、Pull Request の
   base の commit（merge commit `github.sha` の第1の親）の木と、workflow の定義の木であるその merge commit の木から読む。どちらかの宣言で走るべき検査は
   走るべきとし、どちらかが合否に数える検査は数える。宣言を1行変えるだけで、Pull Request が自分の検査を省くことはできない

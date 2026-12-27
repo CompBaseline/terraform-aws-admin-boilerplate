@@ -69,7 +69,7 @@ only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../s
   Job `select` (`make ci-changes`) judges with the same rules as the gate, and the per-check job `call-<name>` calls only the selected ones via `workflow_call`.
   `plan-gate.yaml` calls plan only after `detect-infra-code` succeeds ("Dependency on infra-code detection"). The gate receives those checks
   through the run of the grouping workflow. If `select` does not succeed, the calls are skipped and that run does not end in success.
-  A call that was not selected does not make the run fail, so when the run is `success` the gate also reads its jobs and fails unless every job of each check that must run is there and succeeded (except `comment`, which only writes to the Pull Request)
+  A call that was not selected does not make the run fail, so when the run is `success` the gate also reads its jobs and fails unless every job of each check that must run and counts toward pass or fail is there and succeeded (except `comment`, which only writes to the Pull Request)
 - **The declaration is read from the base commit and from the merge result.** The gate and job `select` read `checks.json` and `branches.json` from the tree of the Pull Request's
   base commit (the first parent of the merge commit `github.sha`) and from the tree of that merge commit, which the workflow definitions come from. A check that must run by either declaration
   must run, and a check that either counts toward pass/fail is counted. Changing one line of the declaration does not let a Pull Request skip its own check

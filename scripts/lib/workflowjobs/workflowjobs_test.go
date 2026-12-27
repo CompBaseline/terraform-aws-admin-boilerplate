@@ -319,6 +319,16 @@ func TestNames(t *testing.T) {
 	}
 }
 
+func TestNames_cycle(t *testing.T) {
+	t.Parallel()
+	_, err := Names(files{
+		aFile: "jobs:\n  a:\n    uses: ./.github/workflows/b.yaml\n",
+		bFile: "jobs:\n  b:\n    uses: ./.github/workflows/a.yaml\n",
+	}.read, aFile)
+	require.ErrorIs(t, err, ErrJobs)
+	assert.Contains(t, err.Error(), "輪になっています")
+}
+
 func TestNames_missingFile(t *testing.T) {
 	t.Parallel()
 	_, err := Names(files{}.read, aFile)
@@ -438,13 +448,15 @@ func Test_callName(t *testing.T) {
 func TestRows_add(t *testing.T) {
 	t.Parallel()
 
-	t.Run("深さを使い切れば ErrJobs", func(t *testing.T) {
+	t.Run("呼び出し元に在る workflow を足せば、輪として ErrJobs", func(t *testing.T) {
 		t.Parallel()
 		tree := files{aFile: "jobs:\n  a:\n    runs-on: x\n"}
 		var r Rows
-		require.NoError(t, r.add(tree.read, aFile, "p / ", 1))
+		require.NoError(t, r.add(tree.read, aFile, "p / ", bFile))
 		assert.Equal(t, []string{"p / a"}, r.Checks)
-		require.ErrorIs(t, r.add(tree.read, aFile, "p / ", 0), ErrJobs)
+		err := r.add(tree.read, aFile, "p / ", bFile, aFile)
+		require.ErrorIs(t, err, ErrJobs)
+		assert.Contains(t, err.Error(), "輪になっています")
 	})
 }
 
@@ -455,8 +467,8 @@ func TestRows_addCall(t *testing.T) {
 		t.Parallel()
 		tree := files{aFile: "jobs:\n  a:\n    runs-on: x\n"}
 		var r Rows
-		require.NoError(t, r.addCall(tree.read, "w", "j", workflowJob{Uses: "./" + aFile}, "p / ", 1))
+		require.NoError(t, r.addCall(tree.read, "w", "j", workflowJob{Uses: "./" + aFile}, "p / "))
 		assert.Equal(t, []string{"p / j / a"}, r.Checks)
-		require.ErrorIs(t, r.addCall(tree.read, "w", "j", workflowJob{Uses: "o/r/x.yaml@v1"}, "p / ", 1), ErrJobs)
+		require.ErrorIs(t, r.addCall(tree.read, "w", "j", workflowJob{Uses: "o/r/x.yaml@v1"}, "p / "), ErrJobs)
 	})
 }

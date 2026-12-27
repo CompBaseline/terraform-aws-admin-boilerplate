@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -827,6 +828,47 @@ func Test_runLinePoll_removal(t *testing.T) {
 				return
 			}
 			require.ErrorIs(t, err, c.want)
+		})
+	}
+}
+
+func Test_removalTool_grouped(t *testing.T) {
+	t.Parallel()
+	const decl = `{"checks": [
+	{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"},
+	{"name": "rest", "workflow": "rest.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal-tool"}
+]}`
+	for name, c := range map[string]struct {
+		file string
+		want error
+	}{
+		"機構を変えたのに removal-tool の検査が飛ばされていれば落ちる":      {"tool/a.go", errNotGrouped},
+		"取り除きに関わるだけの変更なら、removal-tool の検査は飛ばされていてよい": {"decl.json", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			world := func() *verdictWorld {
+				w := newVerdictWorld()
+				w.git = repoOf(decl, map[string]string{c.file: "x\n"})
+				for _, rev := range []string{"base", "head"} {
+					w.git.trees[rev][removaltouch.File] = toolScope
+				}
+				w.git.trees["m"] = maps.Clone(w.git.trees["head"])
+				maps.Copy(w.git.trees["m"], callTree(checktriggers.RemovalWorkflow, "removed", "rest"))
+				w.runs = []wfRun{verdictRun(1, strings.TrimSuffix(checktriggers.RemovalWorkflow, ".yaml"), "success")}
+				w.jobs = map[runKey][]runJob{{1, 1}: {okJob("call-removed / removed"), {Name: "call-rest", Conclusion: "skipped"}}}
+				return w
+			}
+			out, err := world().run()
+			require.ErrorIs(t, err, c.want, out)
+
+			w := world()
+			api := w.api()
+			base, _ := fakeAPI(nil)
+			api.created = base.created
+			var b bytes.Buffer
+			err = runWith([]string{"poll", "--merge", "m", "--head", "head", "--base-ref", prTarget}, w.reader(), prEnv(t, "head"), &b, api, newFakeClock().clock())
+			require.ErrorIs(t, err, c.want, b.String())
 		})
 	}
 }

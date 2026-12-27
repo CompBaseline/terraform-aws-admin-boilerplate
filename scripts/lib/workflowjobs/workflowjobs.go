@@ -24,8 +24,6 @@ const (
 	workflowsDir = ".github/workflows"
 	// commentJob は、検査の結果を Pull Request へ書くだけの job の id。形は scripts/workflow/required-check-lint が見る。
 	commentJob = "comment"
-	// maxDepth は、互いに呼び合う workflow で止まらなくなるのを防ぐ。
-	maxDepth = 10
 )
 
 type workflowJobs struct {
@@ -206,11 +204,11 @@ func calledPath(p, id, uses string) (string, error) {
 }
 
 // Names は、workflow p の job の名前を辞書順で返す。別の workflow を呼ぶ job は、呼ばれる job まで `<呼び出し> / <job>` に
-// 展開する。job が無い、呼び出しが strategy を持つ、名前を決められない、2つの job が同じ名前になる、入れ子が [maxDepth] を
-// 超える、は ErrJobs。
+// 展開する。job が無い、呼び出しが strategy を持つ、名前を決められない、2つの job が同じ名前になる、呼び出しが
+// 輪になる、は ErrJobs。
 func Names(read Read, p string) ([]string, error) {
 	var r Rows
-	if err := r.add(read, p, "", maxDepth); err != nil {
+	if err := r.add(read, p, ""); err != nil {
 		return nil, err
 	}
 	return sortedUnique(p, slices.Concat(r.Checks, r.Comments))
@@ -246,7 +244,7 @@ func (r Rows) Owns(name string) bool {
 const separator = " / "
 
 // CallRows は、workflow p の呼び出しの job id が持つ行を、呼ばれる workflow を入れ子までたどって返す。呼び出しが
-// strategy を持つ、Checks が0件になる、名前を決められない、入れ子が [maxDepth] を超える、は ErrJobs。
+// strategy を持つ、Checks が0件になる、名前を決められない、呼び出しが輪になる、は ErrJobs。
 func CallRows(read Read, p, id string) (Rows, error) {
 	w, err := readJobs(read, p)
 	if err != nil {
@@ -265,7 +263,7 @@ func CallRows(read Read, p, id string) (Rows, error) {
 	if err != nil {
 		return Rows{}, err
 	}
-	if err := rows.add(read, called, call+separator, maxDepth); err != nil {
+	if err := rows.add(read, called, call+separator); err != nil {
 		return Rows{}, err
 	}
 	if len(rows.Checks) == 0 {
@@ -290,10 +288,11 @@ func callName(p, id string, j workflowJob) (string, error) {
 	return names[0], nil
 }
 
-// add は、workflow p の job を、呼び出しを入れ子までたどって、接頭辞 prefix で r に足す。
-func (r *Rows) add(read Read, p, prefix string, depth int) error {
-	if depth == 0 {
-		return xerrors.Wrapf(ErrJobs, "%s までの呼び出しの入れ子が %d 段を超えます（互いに呼び合っていませんか）", p, maxDepth)
+// add は、workflow p の job を、呼び出しを入れ子までたどって、接頭辞 prefix で r に足す。callers は、p に至る呼び出し元の
+// workflow。
+func (r *Rows) add(read Read, p, prefix string, callers ...string) error {
+	if slices.Contains(callers, p) {
+		return xerrors.Wrapf(ErrJobs, "%s の呼び出しが輪になっています", p)
 	}
 	w, err := readJobs(read, p)
 	if err != nil {
@@ -302,7 +301,7 @@ func (r *Rows) add(read Read, p, prefix string, depth int) error {
 	for _, id := range slices.Sorted(maps.Keys(w.Jobs)) {
 		j := w.Jobs[id]
 		if j.Uses != "" {
-			if err := r.addCall(read, p, id, j, prefix, depth-1); err != nil {
+			if err := r.addCall(read, p, id, j, prefix, callers...); err != nil {
 				return err
 			}
 			continue
@@ -323,7 +322,7 @@ func (r *Rows) add(read Read, p, prefix string, depth int) error {
 	return nil
 }
 
-func (r *Rows) addCall(read Read, p, id string, j workflowJob, prefix string, depth int) error {
+func (r *Rows) addCall(read Read, p, id string, j workflowJob, prefix string, callers ...string) error {
 	name, err := callName(p, id, j)
 	if err != nil {
 		return err
@@ -332,5 +331,5 @@ func (r *Rows) addCall(read Read, p, id string, j workflowJob, prefix string, de
 	if err != nil {
 		return err
 	}
-	return r.add(read, called, prefix+name+separator, depth)
+	return r.add(read, called, prefix+name+separator, append(slices.Clone(callers), p)...)
 }
