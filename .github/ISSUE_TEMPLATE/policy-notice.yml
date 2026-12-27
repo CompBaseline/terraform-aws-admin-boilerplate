@@ -1,5 +1,5 @@
 name: policy-notice
-description: 組織のポリシー（SCP・RCP）で拒む範囲を広げることを、適用の前に予告する
+description: 組織のポリシー（SCP・RCP）で拒む範囲を広げることを予告する
 title: "[policy-notice] "
 labels:
   - type:cross-cutting
