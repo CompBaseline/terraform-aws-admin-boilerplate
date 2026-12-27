@@ -102,6 +102,16 @@ deny contains msg if {
 	msg := sprintf("[PLAN-ECSD-01] %s: %s（env %s）の ECS のアカウント設定の既定値のリージョン %v が、使うリージョンのそれぞれにちょうど1つではありません（期待 %v。account-baseline/ADR-0106 決定2）", [i.path, i.instance, env, found, sort(used_regions)])
 }
 
+# 件数は instance ごとに数えるので、1つの root が account-baseline を2回呼ぶと、同じ設定が2つ在っても上の規則は通る。
+deny contains msg if {
+	well_formed_decl
+	some f in input
+	lib.root_name(f.path) != decl.reference.root
+	found := {i.instance | some i in instances; i.path == f.path}
+	count(found) > 1
+	msg := sprintf("[PLAN-ECSD-01] %s: account-baseline の instance が %v の %d つ在ります。1つの root では1回だけ呼んでください（account-baseline/ADR-0106 決定2）", [f.path, sort(found), count(found)])
+}
+
 # 設定は在るが、同じ file と instance の analyzer が無い。instance の env を読めないので、期待に当てられない。
 deny contains msg if {
 	well_formed_decl
@@ -126,6 +136,14 @@ deny contains msg if {
 	some instance, env in decl.reference.instances
 	not reference_instance(f.path, instance, env)
 	msg := sprintf("[PLAN-ECSD-05] %s: 宣言した reference の instance %s（env %s）の analyzer がありません", [f.path, instance, env])
+}
+
+deny contains msg if {
+	well_formed_decl
+	some i in instances
+	lib.root_name(i.path) == decl.reference.root
+	not i.instance in object.keys(decl.reference.instances)
+	msg := sprintf("[PLAN-ECSD-05] %s: reference の instance %s が宣言に在りません", [i.path, i.instance])
 }
 
 reference_instance(path, instance, env) if {

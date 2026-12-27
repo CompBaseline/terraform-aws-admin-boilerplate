@@ -183,7 +183,7 @@ KICS の e592a0c5（IAM Access Analyzer）は、analyzer を宣言しない `int
 - 代替の連絡先（Account.1）、password policy（IAM.7・15・16）、VPC Block Public Access（EC2.172）、document の公開共有の無効化（SSM.7）、Automation のログの CloudWatch Logs への出力（SSM.6）、EMR の block public access（EMR.2）
 - 既定のリージョンは無効にできず、opt-in のリージョンだけが集合を広げる（リージョンの管理の文書）
 - ECR の registry のスキャンの設定を、Inspector が有効な範囲（管理アカウントの外、使うリージョン）に、ENHANCED・継続スキャン・全 repository で置く（Amazon Inspector User Guide「Scanning Amazon ECR container images」、Amazon ECR User Guide「Enhanced scanning」、Security Hub の ECR.1・Inspector.2。参照日 2026-12-10。[account-baseline/ADR-0104](docs/adr/0104-registry-scanning-in-member-used-regions.md)）
-- Container Insights のアカウントの既定を `enhanced` にする（Amazon ECS Developer Guide「Access Amazon ECS features with account settings」、ECS API Reference の `PutAccountSettingDefault`・`ListAccountSettings`、Service Authorization Reference。参照日 2026-12-27。[account-baseline/ADR-0106](docs/adr/0106-ecs-container-insights-default.md)）
+- Container Insights のアカウントの既定を `enhanced` にする（Amazon ECS Developer Guide「Access Amazon ECS features with account settings」、ECS API Reference の `PutAccountSettingDefault`・`ListAccountSettings`、Service Authorization Reference、AWS Provider 6.75.0。参照日 2026-12-27。[account-baseline/ADR-0106](docs/adr/0106-ecs-container-insights-default.md)）
 
 採用しなかった知見と理由:
 

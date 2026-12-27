@@ -115,12 +115,20 @@ In the management account, perform it with a profile that can write to EC2.
 
 The first apply of the ECS Container Insights default PUTs the declared value (`enhanced`), and the previous value does not appear in the plan ([account-baseline/ADR-0106](../../usecases/account-baseline/docs/adr/0106-ecs-container-insights-default.md) decision 6). Perform this in each account, right before the first promotion that creates the setting, and again right before retrying that promotion.
 
-1. In each of the Regions in use (the provider Region and us-east-1), read the value. This does not write
+1. In each of the Regions in use (the provider Region and us-east-1), confirm that the calling principal has no override of its own. This does not write. If `settings` in the output is empty, there is none
+
+   ```sh
+   aws ecs list-account-settings --name containerInsights --region <リージョン> --profile <そのアカウントの read-only の profile>
+   ```
+
+   If it returns a value, the account default cannot be read with that principal. Redo this with another principal that has no override. If there is none, write in step 3 that the previous value could not be read
+
+2. In the same Regions, read the account default. This does not write
 
    ```sh
    aws ecs list-account-settings --effective-settings --name containerInsights --region <リージョン> --profile <そのアカウントの read-only の profile>
    ```
 
-2. Write the date and the value per Region in the promotion Pull Request. Do not write the principal ARN in the output. If the value differs from `enhanced`, the apply aligns it to the declared value
+3. Write the date and the value per Region in the promotion Pull Request. Do not write the principal ARN in the output. If the value differs from `enhanced`, the apply aligns it to the declared value
 
-The value read is the one that applies to the calling principal. If that principal has an override of its own, the account default is not visible. Overrides of other principals cannot be read; only the root user and the principal itself can read them.
+`--effective-settings` returns the value that applies to the calling principal, so with an override the account default is not visible. Overrides of other principals cannot be read; only the root user and the principal itself can read them.

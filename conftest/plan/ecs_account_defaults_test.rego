@@ -97,6 +97,22 @@ test_violation_member_duplicate_region if {
 	only("[PLAN-ECSD-01]", denies(ref_with(array.concat(member("module.account_baseline_dev", "dev"), [dup]))))
 }
 
+# 件数が合っていても、リージョンの集合が違えば落ちる。
+test_violation_member_wrong_regions_same_count if {
+	dup := object.union(good("module.account_baseline_dev", "us-east-1"), {"address": "module.account_baseline_dev.module.other.aws_ecs_account_setting_default.container_insights[\"us-east-1\"]"})
+	every other in [dup, good("module.account_baseline_dev", "eu-west-1")] {
+		only("[PLAN-ECSD-01]", denies(ref_with([analyzer("module.account_baseline_dev", "dev"), good("module.account_baseline_dev", "us-east-1"), other])))
+	}
+}
+
+# 別の plan の同じ名前の instance の設定を、足りない分に数えない。
+test_violation_member_zero_with_same_instance_in_other_file if {
+	files := array.concat(ref_with([analyzer("module.account_baseline", "dev")]), plan_of("tmp/ci-policy/stg-workload.json", member("module.account_baseline", "stg")))
+	msgs := denies(files)
+	only("[PLAN-ECSD-01] tmp/tf-policy/x.json:", msgs)
+	count(msgs) == 1
+}
+
 test_violation_values if {
 	every after in [
 		{"name": "containerInsights", "value": "enabled"},
@@ -110,6 +126,34 @@ test_violation_values if {
 		rcs := [analyzer("module.account_baseline_dev", "dev"), setting("module.account_baseline_dev", "ap-northeast-1", after), good("module.account_baseline_dev", "us-east-1")]
 		msgs := denies(ref_with(rcs))
 		only("[PLAN-ECSD-02]", msgs)
+		count(msgs) == 1
+	}
+}
+
+# 在る設定の更新も、値を見る。
+test_violation_update if {
+	updated := object.union(good("module.account_baseline", "us-east-1"), {"change": {"actions": ["update"], "after": {"name": "containerInsights", "value": "disabled", "region": "us-east-1"}, "after_unknown": {}}})
+	unknown := json.patch(updated, [{"op": "remove", "path": "/change/after/value"}, {"op": "add", "path": "/change/after_unknown/value", "value": true}])
+	rest := [noop(analyzer("module.account_baseline", "dev")), noop(good("module.account_baseline", "ap-northeast-1"))]
+	only("[PLAN-ECSD-02]", denies(plan_of("tmp/ci-policy/dev-workload.json", array.concat(rest, [updated]))))
+	only("[PLAN-ECSD-03]", denies(plan_of("tmp/ci-policy/dev-workload.json", array.concat(rest, [unknown]))))
+}
+
+# 期待するリージョンは宣言から読む。
+test_regions_follow_declaration if {
+	moved := {"unused_regions": {"used_regions": ["eu-west-1", "us-east-1"]}}
+	rcs := [analyzer("module.account_baseline", "dev"), good("module.account_baseline", "eu-west-1"), good("module.account_baseline", "us-east-1")]
+	files := plan_of("tmp/ci-policy/dev-workload.json", rcs)
+	msgs := p.deny with input as files with data.policy_plan.organization_baseline as moved with data.policy_plan.account_baseline as ab_decl with data.policy_plan.ecs_account_defaults as es_decl
+	count(msgs) == 0
+	only("[PLAN-ECSD-01]", denies(files))
+}
+
+# 1つの root が account-baseline を2回呼ぶと、それぞれが正しくても落ちる。
+test_violation_two_instances_in_one_root if {
+	every env in ["dev", "stg"] {
+		msgs := denies(plan_of("tmp/ci-policy/dev-workload.json", array.concat(member("module.account_baseline", "dev"), member("module.account_baseline_again", env))))
+		only("[PLAN-ECSD-01]", msgs)
 		count(msgs) == 1
 	}
 }
@@ -137,6 +181,14 @@ test_violation_config_without_instance if {
 	contains(m, orphan.address)
 }
 
+# 別の plan の同じ名前の instance の analyzer を、相手に数えない。
+test_violation_config_with_same_instance_in_other_file if {
+	orphan := setting("module.account_baseline", "us-east-1", {"name": "containerInsights", "value": "disabled"})
+	msgs := denies(array.concat(plan_of("tmp/ci-policy/dev-workload.json", [orphan]), plan_of("tmp/ci-policy/stg-workload.json", member("module.account_baseline", "stg"))))
+	only("[PLAN-ECSD-04] tmp/ci-policy/dev-workload.json:", msgs)
+	count(msgs) == 1
+}
+
 # reference の plan は、宣言した instance と env の組がすべて在る。1つ欠けると落ちる。
 test_violation_reference_instance_missing if {
 	every missing in ["module.account_baseline_dev", "module.account_baseline_admin"] {
@@ -146,6 +198,24 @@ test_violation_reference_instance_missing if {
 		some m in msgs
 		contains(m, missing)
 	}
+}
+
+# 欠けた instance を、別の plan の同じ名前の instance で埋めない。
+test_violation_reference_instance_only_in_other_file if {
+	files := array.concat(
+		reference_with(member("module.account_baseline_admin", "admin")),
+		ref_with(member("module.account_baseline_dev", "dev")),
+	)
+	msgs := denies(files)
+	only("[PLAN-ECSD-05]", msgs)
+	count(msgs) == 1
+}
+
+# 宣言に無い instance は、正しい設定を持っていても落ちる。
+test_violation_reference_undeclared_instance if {
+	msgs := denies(reference_with(array.concat(reference[0].contents.resource_changes, member("module.account_baseline_stg", "stg"))))
+	only("[PLAN-ECSD-05]", msgs)
+	count(msgs) == 1
 }
 
 # reference の instance の env が宣言と違えば落ちる。
@@ -163,14 +233,20 @@ test_violation_no_instance if {
 
 # env を analyzer の名前から読めない instance は、どちらの期待にも当てない。
 test_violation_env_unreadable if {
-	bad := object.union(analyzer("module.account_baseline_dev", "dev"), {"change": {"actions": ["create"], "after": {"analyzer_name": "other"}, "after_unknown": {}}})
-	only("[PLAN-ECSD-04]", denies(ref_with([bad, good("module.account_baseline_dev", "ap-northeast-1"), good("module.account_baseline_dev", "us-east-1")])))
+	every name in [{"analyzer_name": "other"}, {"analyzer_name": "tabp-qa-external"}, {"analyzer_name": 1}, {"analyzer_name": null}] {
+		bad := object.union(analyzer("module.account_baseline_dev", "dev"), {"change": {"actions": ["create"], "after": object.union({"type": "ACCOUNT"}, name), "after_unknown": {}}})
+		msgs := denies(ref_with([bad, good("module.account_baseline_dev", "ap-northeast-1"), good("module.account_baseline_dev", "us-east-1")]))
+		only("[PLAN-ECSD-04] tmp/tf-policy/x.json: module.account_baseline_dev の analyzer の名前", msgs)
+		count(msgs) == 1
+	}
 }
 
 test_violation_decl_malformed if {
 	every bad in [
 		null, {"type": ""}, {"type": "aws_ecs_account_setting_default"},
+		object.union(es_decl, {"type": ""}),
 		object.union(es_decl, {"name": ""}),
+		object.union(es_decl, {"name": 1}),
 		object.union(es_decl, {"value": ""}),
 		object.union(es_decl, {"value": 1}),
 		object.remove(es_decl, ["reference"]),
@@ -181,9 +257,13 @@ test_violation_decl_malformed if {
 		msgs := p.deny with input as reference with data.policy_plan.organization_baseline as ob_decl with data.policy_plan.account_baseline as ab_decl with data.policy_plan.ecs_account_defaults as bad
 		fixture_has("[PLAN-ECSD-00]", msgs)
 	}
-	every bad_ob in [null, {"unused_regions": {"used_regions": []}}, {"unused_regions": {"used_regions": "us-east-1"}}] {
+	every bad_ob in [null, {"unused_regions": {"used_regions": []}}, {"unused_regions": {"used_regions": "us-east-1"}}, {"unused_regions": {"used_regions": ["us-east-1", 1]}}] {
 		msgs := p.deny with input as reference with data.policy_plan.organization_baseline as bad_ob with data.policy_plan.account_baseline as ab_decl with data.policy_plan.ecs_account_defaults as es_decl
 		fixture_has("[PLAN-ECSD-00]", msgs)
+	}
+	every bad_ab in [null, {"regional": {}}, {"regional": {"analyzer": ""}}, {"regional": {"analyzer": 1}}] {
+		msgs := p.deny with input as reference with data.policy_plan.organization_baseline as ob_decl with data.policy_plan.account_baseline as bad_ab with data.policy_plan.ecs_account_defaults as es_decl
+		only("[PLAN-ECSD-00]", msgs)
 	}
 }
 

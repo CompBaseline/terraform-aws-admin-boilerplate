@@ -3214,6 +3214,11 @@ test_violation_ecs_statement_missing if {
 	got == {r1(2)} | {r7(a) | some a in lower_set(ecs_statement.Action)}
 }
 
+test_violation_stop_statement_only if {
+	got := baseline_raw_violations([stop_statement])
+	got == {r1(1)} | {r7(lower(a)) | some a in array.concat(ecs_statement.Action, default_vpc_statement.Action)}
+}
+
 test_violation_ecs_statement_missing_action if {
 	every a in ecs_statement.Action {
 		got := baseline_violations([stop_statement, with_actions(ecs_statement, [x | some x in ecs_statement.Action; x != a])])
@@ -3241,6 +3246,8 @@ test_violation_ecs_statement_setting_condition if {
 		{"ArnNotLike": principal, "StringLike": {"ecs:account-setting": "containerInsights"}},
 		{"ArnNotLike": principal, "StringNotEquals": {"ecs:account-setting": "containerInsights"}},
 		{"ArnNotLike": principal, "StringEqualsIfExists": {"ecs:account-setting": "containerInsights"}},
+		{"ArnNotLike": principal, "StringEquals": {"ecs:account-setting": "containerInsights"}, "StringNotEquals": {"aws:PrincipalOrgID": "o-exampleorg1"}},
+		{"ArnNotLike": object.union(principal, {"aws:SourceArn": "arn:aws:iam::*:role/x"}), "StringEquals": {"ecs:account-setting": "containerInsights"}},
 	] {
 		got := baseline_violations([stop_statement, set_key(ecs_statement, "Condition", condition)])
 		got == {r9_ecs(1)}

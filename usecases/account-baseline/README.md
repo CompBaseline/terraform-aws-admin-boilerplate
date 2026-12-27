@@ -181,7 +181,7 @@ Adopted findings:
 - Alternate contact (Account.1), password policy (IAM.7, 15, 16), VPC Block Public Access (EC2.172), disabling public sharing of documents (SSM.7), Automation log output to CloudWatch Logs (SSM.6), EMR block public access (EMR.2)
 - Default regions cannot be disabled, and only opt-in regions widen the set (region management documentation)
 - Place the ECR registry scanning configuration, within the range where Inspector is enabled (outside the management account, in the used regions), with ENHANCED, continuous scanning and all repositories (Amazon Inspector User Guide "Scanning Amazon ECR container images", Amazon ECR User Guide "Enhanced scanning", Security Hub ECR.1 and Inspector.2; reference date 2026-12-10; [account-baseline/ADR-0104](docs/adr/0104-registry-scanning-in-member-used-regions.md))
-- Set the account default of Container Insights to `enhanced` (Amazon ECS Developer Guide "Access Amazon ECS features with account settings", ECS API Reference `PutAccountSettingDefault` and `ListAccountSettings`, Service Authorization Reference; reference date 2026-12-27; [account-baseline/ADR-0106](docs/adr/0106-ecs-container-insights-default.md))
+- Set the account default of Container Insights to `enhanced` (Amazon ECS Developer Guide "Access Amazon ECS features with account settings", ECS API Reference `PutAccountSettingDefault` and `ListAccountSettings`, Service Authorization Reference, AWS Provider 6.75.0; reference date 2026-12-27; [account-baseline/ADR-0106](docs/adr/0106-ecs-container-insights-default.md))
 
 Findings not adopted and reasons:
 
