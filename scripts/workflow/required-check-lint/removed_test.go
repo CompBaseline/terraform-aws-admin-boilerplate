@@ -118,11 +118,11 @@ func Test_removedFindings(t *testing.T) {
 		t.Run("除外の名前が線の検証の検査に無ければ落とす", func(t *testing.T) {
 			t.Parallel()
 			decl := removedDecl()
-			decl.Checks = slices.DeleteFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == "kics" })
+			decl.Checks = slices.DeleteFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == "iac-scan" })
 			in, byName := removedInput(t, decl, files)
 			got := removedFindings(in, byName, map[string]bool{})
 			require.Len(t, got, 1)
-			assert.Contains(t, got[0].Message, "kics")
+			assert.Contains(t, got[0].Message, "iac-scan")
 			assert.Contains(t, got[0].Message, removedtree.ErrStaleExclusion.Error())
 		})
 

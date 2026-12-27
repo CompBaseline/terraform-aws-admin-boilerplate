@@ -441,9 +441,6 @@ classes = ["go"]
 # 署名を照らす AWS CLI の配布物と署名の配布元。
 extra = ["awscli.amazonaws.com"]
 
-[job."go-cooldown.yaml:go-cooldown"]
-classes = ["mise"]
-
 [job."go-test.yaml:go-test"]
 classes = ["mise"]
 
@@ -504,7 +501,7 @@ classes = ["mise"]
 [job."trivy-secret.yaml:comment"]
 classes = []
 
-[job."tool-cooldown.yaml:tool-cooldown"]
+[job."cooldown.yaml:cooldown"]
 classes = ["mise"]
 # provider の版の公開時刻と一覧を Terraform Registry の API から引く。PyPI の道具の版と Python の版の
 # 公開時刻と一覧を、PyPI と python.org の API から引く。
@@ -1248,23 +1245,11 @@ classes = ["trivy"]
 [job."trivy-config.yaml:comment"]
 classes = []
 
-[job."checkov.yaml:checkov"]
+# Semgrep の rule は codeload.github.com（base）から commit を固定して取る。走査そのものは network を持たない。
+[job."iac-scan.yaml:iac-scan"]
 classes = ["go", "docker-hub"]
 
-[job."checkov.yaml:comment"]
-classes = []
-
-[job."kics.yaml:kics"]
-classes = ["go", "docker-hub"]
-
-[job."kics.yaml:comment"]
-classes = []
-
-# rule は codeload.github.com（base）から commit を固定して取る。走査そのものは network を持たない。
-[job."semgrep.yaml:semgrep"]
-classes = ["go", "docker-hub"]
-
-[job."semgrep.yaml:comment"]
+[job."iac-scan.yaml:comment"]
 classes = []
 
 [job."trivy-fs.yaml:trivy-fs"]

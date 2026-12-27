@@ -180,9 +180,9 @@ that of a deploy branch.
 | Group | Checks (`name` in `checks.json`) |
 | --- | --- |
 | Check configuration and definitions | `repo-lint` (parts: `actions-lint`, `docker-lint`, `egress-check`, `pin-actions-check`, `pin-images-check`, `pin-runners-check`, `repo-settings-check`, `md-lint`, `hygiene`, `tidy-check`), `commitlint`, `zizmor` |
-| Drift between declaration and implementation | `tool-cooldown`, `go-cooldown`, `aws-cli-signature`, `versions-check` |
+| Drift between declaration and implementation | `cooldown`, `aws-cli-signature`, `versions-check` |
 | Sample removal | `sample-remove-check`, and `sample-remove-scan`, `sample-remove-tree`, `removed-tree-verify` (`select` is `removal`) <!-- remover:line --> |
-| Code and configuration | `secret-scan`, `go-lint`, `go-test`, `terraform-gates`, `checkov`, `kics`, `semgrep`, `trivy-config` |
+| Code and configuration | `secret-scan`, `go-lint`, `go-test`, `terraform-gates`, `iac-scan`, `trivy-config` |
 | plan (the exception of ADR-0603 decisions 12-14) | `terraform-plan-admin` |
 | Not counted toward the verdict (`required` is `false`) | `govulncheck`, `trivy-fs`, `trivy-secret`, `trivy-release-gate` |
 | Not counted toward the verdict (requires GitHub Code Security) | `dependency-review` <!-- github-code-security:line --> |

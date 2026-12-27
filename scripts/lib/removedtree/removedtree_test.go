@@ -59,11 +59,11 @@ func TestChecks(t *testing.T) {
 		t.Run("除外の名前が線の検証の検査に無ければ落とす", func(t *testing.T) {
 			t.Parallel()
 			d := withAllExcluded()
-			d.Checks = slices.DeleteFunc(d.Checks, func(c checksdecl.Check) bool { return c.Name == "kics" })
+			d.Checks = slices.DeleteFunc(d.Checks, func(c checksdecl.Check) bool { return c.Name == "iac-scan" })
 
 			_, err := Checks(d)
 			require.ErrorIs(t, err, ErrStaleExclusion)
-			assert.Contains(t, err.Error(), "kics")
+			assert.Contains(t, err.Error(), "iac-scan")
 		})
 
 		t.Run("除外の名前が required でない検査なら落とす", func(t *testing.T) {
@@ -71,7 +71,7 @@ func TestChecks(t *testing.T) {
 			no := false
 			d := withAllExcluded()
 			for i := range d.Checks {
-				if d.Checks[i].Name == "semgrep" {
+				if d.Checks[i].Name == "trivy-config" {
 					d.Checks[i].Required = &no
 				}
 			}
