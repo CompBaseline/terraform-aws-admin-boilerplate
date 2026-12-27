@@ -18,7 +18,7 @@ SCP と RCP は管理アカウントに効かない。SCP はメンバーの roo
 1. OU の木を内部で固定する。Root の直下に Security・Workloads、Workloads の下に Prod・NonProd を置く。管理アカウントは OU に入れない。
 2. policy の中身と付け先は内部で生成し、入力にしない（repository-wide/ADR-0204 (no-generic-escape-hatch) 決定1、repository-wide/ADR-0301 決定6）。`FullAWSAccess` と `RCPFullAWSAccess` に触らない（deny-list の方式）。
 3. Root に付ける policy は、組織からの離脱とアカウントの閉鎖の拒否（`deny-leave-and-close`）だけとする。AWS が API で作った組織には付かない既定の統制と同じ文である。
-4. policy の文書と付け先を、Unit Test と Policy Test と plan で確かめる。実環境で効き目を試すためだけの OU とアカウントを置かない（公式推奨からの逸脱）。SCP か RCP が拒む範囲を広げる変更は、Prod より先に NonProd へ届ける。やり方は下の表が決める。付けた後は、止めてはならない経路が止まらないことを、付け先か文を変えた apply の後に走った各 env の CI の plan と apply の成功で確かめる。拒否そのものは確かめない（決定11）。有効化の policy（決定13・14）は、付けた後に、範囲のアカウントの実効の policy とサービスの側の状態が宣言どおりであることを読み取りで確かめる。確かめるのはその時点の状態で、policy が状態を変えたことではない。RCP は、付けた直後に読み取りで確かめ、付け先を変える変更を他の変更と同じ昇格に混ぜない。混ぜると、RCP が止めた到達と他の変更が壊した到達を見分けられない。`deny-detection-stop` は本体だけを置き、どこにも付けない。付けるのは、security の CI の apply の例外が効くことを確かめる手順を持つ別の変更とする（security-tooling/ADR-0201 (detection-stop-denied-by-scp) 決定7）。
+4. policy の文書と付け先を、Unit Test と Policy Test と plan で確かめる。実環境で効き目を試すためだけの OU とアカウントを置かない（公式推奨からの逸脱）。SCP か RCP が拒む範囲を広げる変更は、Prod より先に NonProd へ届ける。やり方は下の表が決める。付けた後は、止めてはならない経路が止まらないことを、付け先か文を変えた apply の後に走った各 env の CI の plan と apply の成功で確かめる。拒否そのものは確かめない（決定11）。有効化の policy（決定13・14）は、付けた後に、範囲のアカウントの実効の policy とサービスの側の状態が宣言どおりであることを読み取りで確かめる。確かめるのはその時点の状態で、policy が状態を変えたことではない。RCP は、付けた直後に読み取りで確かめ、付け先を変える変更を他の変更と同じ昇格に混ぜない。混ぜると、RCP が止めた到達と他の変更が壊した到達を見分けられない。付け先に親から既に効いている文だけを持つ付けは、新しく何も拒まないので、この変更に当たらない。`deny-detection-stop` は本体だけを置き、どこにも付けない。付けるのは、security の CI の apply の例外が効くことを確かめる手順を持つ別の変更とする（security-tooling/ADR-0201 (detection-stop-denied-by-scp) 決定7）。
 
    | 変更 | 適用の仕方 |
    | --- | --- |
@@ -166,6 +166,7 @@ Root へ付けると、誤りが組織のすべてのアカウントを止める
 - 保証しないこと: 宣言した理由が本当であること、予告を出したこと、7日と14日が過ぎたこと。昇格の前に人が確かめる
 - 保証しないこと: AWS が変更を反映する間、拒否が途切れないこと
 - 保証しないこと: NonProd で支障の無かった拒否が、Prod でも支障を起こさないこと
+- 保証しないこと: アカウントを Prod へ移したときに、移った先の OU から受ける文。`plan.organization_baseline_transition` が見るのは文で、移動は見ない
 - 保証しないこと: SCP・RCP が実際に要求を拒むこと。実環境では試さず、文書と付け先の形だけを見る（決定11）
 - 保証しないこと: 管理アカウントの主体の操作。SCP と RCP は管理アカウントに効かない
 - 保証しないこと: service-linked role の操作。SCP と RCP は service-linked role に効かない
