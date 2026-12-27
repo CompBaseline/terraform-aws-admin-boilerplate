@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        - この issue は公開されます。書くのは、拒む機能・対象の env・効く日・連絡先だけです。
+        - この issue は公開されます。書くのは、拒む機能・対象の env・効く日・連絡先だけです。急ぎの対応では、適用の後に、拒否を保つか、狭めるか、外すかの判断も書きます。
         - 使われ方を読んだ結果（role の名前・時刻・件数）と、急ぎの対応の根拠は書かないでください。
         - 脆弱性は公開の issue で報告しないでください。報告の経路は Security タブの Security policy（`SECURITY.md`）が案内します。
         - アカウント ID、実際の ARN、内部の CIDR は書かないでください。
@@ -23,7 +23,7 @@ body:
     id: schedule
     attributes:
       label: 対象の env と効く日
-      description: env ごとに、早くて何日から効くかを書きます。付け先でない env の行は消します。
+      description: env ごとに、早くて何日から効くかを書きます。付け先の OU の下に在る env は残し、効かない env の行だけを消します。
       value: |
         | env | 効く日（これより前には効きません） |
         | --- | --- |
