@@ -255,6 +255,14 @@ deny contains msg if {
 	msg := sprintf("[PLAN-IDC-03] AdministratorAccess を付ける permission set %s に、Resource \"*\" で条件なしの %s の Deny がありません", [arn, action])
 }
 
+# permission set が持てる inline policy は1つで、2つ目の resource は前の文書を上書きする。
+deny contains msg if {
+	some arn in admin_set_arns
+	n := count([rc | some rc in inline_policies; rc.change.after.permission_set_arn == arn])
+	n > 1
+	msg := sprintf("[PLAN-IDC-03] AdministratorAccess を付ける permission set %s に、inline policy が %d つあります", [arn, n])
+}
+
 unconditional_denies := {"sts:AssumeRoot", "organizations:CloseAccount"}
 
 denies_action(arn, action) if {

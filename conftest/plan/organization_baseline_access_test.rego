@@ -984,7 +984,7 @@ test_violation_assume_role_account_in_two_inputs if {
 # 03: アカウントの閉鎖の Deny の形。
 close_account_message := sprintf("[PLAN-IDC-03] AdministratorAccess を付ける permission set %s に、Resource \"*\" で条件なしの organizations:CloseAccount の Deny がありません", [admin_arn])
 
-with_close_account(statements) := rcs_with(base_sets, base_exclusives, [inline(array.concat(statements, [s | some s in valid_statements; s.Sid != "DenyCloseAccount"]))], valid_assignments)
+with_close_account(statements) := rcs_with(base_sets, base_exclusives, [inline(array.concat(statements, [s | some s in valid_statements; s.Sid != "DenyCloseAccount"])), audit_inline(audit_statements)], valid_assignments)
 
 test_violation_no_close_account_deny if {
 	msgs := messages(with_close_account([]))
@@ -1010,4 +1010,11 @@ test_violation_close_account_with_null_action if {
 
 test_violation_close_account_with_not_resource if {
 	fixture.has(close_account_message, messages(with_close_account([{"Sid": "DenyCloseAccount", "Effect": "Deny", "Action": "organizations:CloseAccount", "Resource": "*", "NotResource": "arn:aws:organizations::111111111111:account/*"}])))
+}
+
+test_violation_denies_split_into_two_inline_policies if {
+	other := object.union(inline([{"Sid": "DenyCloseAccount", "Effect": "Deny", "Action": "organizations:CloseAccount", "Resource": "*"}]), {"address": "module.organization_baseline.module.access.aws_ssoadmin_permission_set_inline_policy.other"})
+	msgs := messages(array.concat(with_close_account([]), [other]))
+	fixture.has(sprintf("[PLAN-IDC-03] AdministratorAccess を付ける permission set %s に、inline policy が 2 つあります", [admin_arn]), msgs)
+	not fixture.has(close_account_message, msgs)
 }
