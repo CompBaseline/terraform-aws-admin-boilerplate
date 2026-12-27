@@ -275,15 +275,19 @@ func Test_checkSteps_commentConditions(t *testing.T) {
 
 	part := checksdecl.PartSelection("a", "p")
 	s := checkSteps{parts: map[string]bool{part: true}}
+	doc := strings.Replace(stepsSrc(selectStepSrc+stepsBody), "    steps:\n", "    outputs:\n      run: ${{ steps.changes.outputs.run }}\n    steps:\n", 1) + commentSrc("a")
+	fromJob := func(sel string) string {
+		return strings.ReplaceAll(sel, checksdecl.PartsRun, "needs.a.outputs.run")
+	}
 	find := func(t *testing.T, step string) []lintreport.Finding {
 		t.Helper()
-		d, j := commentOf(t, commentDoc()+step)
+		d, j := commentOf(t, doc+step)
 		return s.commentConditions(d, j)
 	}
 
 	for name, step := range map[string]string{
 		"決まった項だけ":  "",
-		"自身の部分の選び": "      - uses: ./.github/actions/upsert-pr-comment\n        if: always() && " + part + "\n",
+		"自身の部分の選び": "      - uses: ./.github/actions/upsert-pr-comment\n        if: always() && " + fromJob(part) + "\n",
 	} {
 		t.Run(name+"なら違反0件", func(t *testing.T) {
 			t.Parallel()
@@ -293,16 +297,17 @@ func Test_checkSteps_commentConditions(t *testing.T) {
 	}
 
 	for name, c := range map[string]struct{ cond, want string }{
-		"結果で絞る":           {"needs.a.outputs.status == 'failure'", "項 `needs.a.outputs.status == 'failure'` を置けません"},
-		"artifact の有無で絞る": {"needs.a.outputs.body != ''", "項 `needs.a.outputs.body != ''` を置けません"},
-		"別の検査の部分で絞る":      {checksdecl.PartSelection("b", "p"), "を置けません"},
-		"括弧の外の ||":        {"always() || x", "の step の if: を、項の `&&` の積として読めません"},
+		"結果で絞る":                {"needs.a.outputs.status == 'failure'", "項 `needs.a.outputs.status == 'failure'` を置けません"},
+		"artifact の有無で絞る":      {"needs.a.outputs.body != ''", "項 `needs.a.outputs.body != ''` を置けません"},
+		"別の検査の部分で絞る":           {fromJob(checksdecl.PartSelection("b", "p")), "を置けません"},
+		"自分の job に無い step で絞る": {part, "を置けません"},
+		"括弧の外の ||":             {"always() || x", "の step の if: を、項の `&&` の積として読めません"},
 	} {
 		t.Run("書く step を"+name+"と違反", func(t *testing.T) {
 			t.Parallel()
 			got := find(t, "      - uses: ./.github/actions/upsert-pr-comment\n        if: "+c.cond+"\n")
 			require.Len(t, got, 1, messages(got))
-			assert.Equal(t, 30, got[0].Line)
+			assert.Equal(t, strings.Count(doc, "\n")+2, got[0].Line)
 			assert.Contains(t, got[0].Message, c.want)
 		})
 	}

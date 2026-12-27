@@ -34,9 +34,9 @@ var (
 	// 出力の status を書く step か。検査の失敗を status=failure に書いて exit 0 する step は、outcome では落ちを読めない。
 	writesStatus = regexp.MustCompile(`(?m)echo "status=`)
 	// 選びの欄の形。step の if: の末尾の選びの式をそのまま写し、選ばれたかを selected・unselected で返す。
-	selection = regexp.MustCompile(`^\$\{\{ (\(needs\.select\.outputs\.run == '' \|\| contains\(fromJSON\(needs\.select\.outputs\.run\), '[a-z0-9-]+:[a-z0-9-]+'\)\)) && 'selected' \|\| 'unselected' \}\}$`)
+	selection = regexp.MustCompile(`^\$\{\{ (\(steps\.changes\.outputs\.run == '' \|\| contains\(fromJSON\(steps\.changes\.outputs\.run\), '[a-z0-9-]+:[a-z0-9-]+'\)\)) && 'selected' \|\| 'unselected' \}\}$`)
 	// step の if: の中の選びの式。
-	stepSelection = regexp.MustCompile(`\(needs\.select\.outputs\.run == '' \|\| contains\(fromJSON\(needs\.select\.outputs\.run\), '[a-z0-9-]+:[a-z0-9-]+'\)\)`)
+	stepSelection = regexp.MustCompile(`\(steps\.changes\.outputs\.run == '' \|\| contains\(fromJSON\(steps\.changes\.outputs\.run\), '[a-z0-9-]+:[a-z0-9-]+'\)\)`)
 )
 
 // guard は、runner の封じ込めが成ったことの条件。

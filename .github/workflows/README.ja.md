@@ -95,10 +95,10 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
   run へのリンクと、合否に数える検査に限り、失敗した job と step と、失敗した・作られなかったときの次の一手を添える
 - **失敗した検査を走り直したら、gate も走り直す。** 検査の走り直しでは gate は起動しない。検査が成功した後に gate を走り直す。5分と60分は数え直す
 - **部分を持つ検査は、job の中の step を選ぶ。** `checks.json` の項目が `parts` を持つ検査（`repo-lint`）は、
-  1つの job の中に部分ごとに1つ以上の step を持つ。先頭の job `select`（`make ci-changes`）が、走る部分を `<検査>:<部分>` の字面で出力に足す。
+  1つの job の中に部分ごとに1つ以上の step を持つ。先頭の step `changes`（`make ci-changes`）が、走る部分を `<検査>:<部分>` の字面で出力に足す。
   部分の step の `if:` は末尾に
-  `(needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), '<検査>:<部分>'))` を持ち、出力が空なら全部を走らせる ——
-  `select` は Pull Request でだけ、取り除いた後の木でないときだけ判定するので、線の検証・手動の検証・取り除いた後の木は全部の部分を走らせる。
+  `(steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), '<検査>:<部分>'))` を持ち、出力が空なら全部を走らせる ——
+  `changes` は Pull Request でだけ、取り除いた後の木でないときだけ判定するので、線の検証・手動の検証・取り除いた後の木は全部の部分を走らせる。
   判定の step は、選ばれずに飛ばした step だけを成功に数え、選ばれた部分の step が1つも無ければ落とす。gate は
   その run の結論だけを読む。形は `make required-check-lint` と `make actions-cutoff-lint` が見る
 - **新しい head は、前の head の gate を取り消す。** `ci-gate.yaml` の `concurrency` は決まった group と `cancel-in-progress: true` で、新しい head の
@@ -207,8 +207,8 @@ ruleset が直接 required とする context は、merge の前に**報告され
   gate は束ねた run の結論だけを読むので、宣言と違う条件で飛ばされた呼び出しは、検査が走らないまま緑になる。
   plan の検査の `call-<name>` は、`needs: [select, detect-infra-code]` と、`needs.detect-infra-code.result == 'success'` を積の1項に持つ `if:` を持つ
   （「インフラ内コードの検出への依存」）
-- `select`（部分を持つ検査の workflow も持つ）が `make ci-changes` の出力をそのまま渡す決まった形で、部分の step の `if:` が
-  その出力を読む選びの式で終わり、その step を持つ job が `needs` に `select` を直接持つこと
+- `select` が `make ci-changes` の出力をそのまま渡す決まった形であること。部分を持つ検査の job が、同じコマンドを走らせる step `changes` で
+  終わる決まった並びの step で始まり、その出力をそのまま job の出力 `run` に渡し、部分の step の `if:` がその step の出力を読む選びの式で終わること
 - `scheduled-verify.yaml` の check-callers の印の間（`call-<name>` の job）が、`make check-callers-apply` が宣言から書くものと
   同じで、印の間の外に `call-<name>` が無いこと
 - 印の間の `call-<name>` の job は、`with:` を持たず、`permissions` に呼ばれる側の job の permissions の和を、`secrets:`
@@ -1029,18 +1029,17 @@ truthy 側へ置く。
 
 | job | 分 | 式から外れる理由 |
 | --- | --- | --- |
-| `go-test.yaml:go-test` | 20 | 実測 約5分 |
+| `go-test.yaml:go-test` | 20 | テストとカバレッジの判定と test-mapping を順に走らせる。95 パーセンタイルの和は 9.2 分（7.6 + 1.6） |
 | `terraform-gates.yaml:tf-validate-test` | 45 | 実測 約15分。15 分で打ち切られた run があり、その所要は実測に含まない |
 | `terraform-gates.yaml:tf-policy-rego`、`terraform-gates.yaml:tf-policy-plan` | 45 | Rego のテストと plan を1つの job で走らせていたときの実測 約14分 |
 | `terraform-gates.yaml:tf-policy` | 15 | 完了した run がまだ無い（shard の報告を集めるだけの job） |
-| `terraform-gates.yaml:tf-lint` | 15 | 実測 約4分 |
-| `terraform-gates.yaml:tf-fmt-check`、`infra-code-gate.yaml:infra-code-gate` | 10 | 実測 3分未満 |
+| `terraform-gates.yaml:tf-lint` | 25 | 書式の検査と TFLint と静的な Conftest の検査を順に走らせる。95 パーセンタイルの和（4.4 + 1.8 分）に、束ねる前の値の余裕（15 / 4.4）を掛け、5分の倍数へ切り上げた |
+| `infra-code-gate.yaml:infra-code-gate` | 10 | 実測 3分未満 |
 | `notify.yaml:notify`、`tool-outdated-report.yaml:report`、`partitions-drift-report.yaml:report`、`closed-loop-weekly.yaml:weekly` | 15 | 実測できる完了 run が無い |
-| `go-test.yaml:test-mapping` | 15 | 同上（新設） |
 | `repo-lint.yaml:repo-lint` | 30 | 完了 run がまだ無い。木の全体か宣言を読む軽い検査（部分は `.github/settings/checks.json` の repo-lint の parts）を1つの job で順に走らせる。束ねる前の各 job の直近の所要（1〜2分）の和に、準備を1回に減らした分を見込んで置く |
-| `go-lint.yaml:go-lint`、`go-lint.yaml:go-fmt-check` | 15 | 同上（新設） |
-| `deploy-gate-<env>.yaml:detect-infra-code`、`plan-gate.yaml:detect-infra-code`、`terraform-apply.yaml:apply-infra-code-gate`、`terraform-apply.yaml:apply-resource-order-check`、`terraform-apply.yaml:apply-layer-check`、`terraform-apply.yaml:apply-root-check` | 15 | 同上（新設） |
-| `removal-gate.yaml:select`、`plan-gate.yaml:select`、`repo-lint.yaml:select` | 10 | 実測できる完了 run が無い（新設）。変更の判定（`make ci-changes`）だけを走らせる |
+| `go-lint.yaml:go-lint` | 25 | golangci-lint と gofmt を順に走らせる。`tf-lint` と同じ式（3.1 + 1.8 分、余裕は 15 / 3.1） |
+| `deploy-gate-<env>.yaml:detect-infra-code`、`plan-gate.yaml:detect-infra-code`、`terraform-apply.yaml:apply-infra-code-gate`、`terraform-apply.yaml:apply-resource-order-check`、`terraform-apply.yaml:apply-layer-check`、`terraform-apply.yaml:apply-root-check` | 15 | 実測できる完了 run が無い（新設） |
+| `removal-gate.yaml:select`、`plan-gate.yaml:select` | 10 | 実測できる完了 run が無い（新設）。変更の判定（`make ci-changes`）だけを走らせる |
 | 各検査の job `comment` | 10 | 実測の最大は94秒。本文を取って投稿するだけである |
 | `ci-gate.yaml:ci-gate` | 70 | `make ci-gate-poll` の問い合わせの上限の60分より長くし、job が切られる前に gate が自身の判定に届くようにする |
 | `terraform-unlock.yaml` の3 job | 15 | 同上（新設）。apply の job と違い terraform を呼ばない |

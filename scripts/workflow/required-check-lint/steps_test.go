@@ -59,10 +59,9 @@ func Test_checkStepFindings(t *testing.T) {
 			assert.Empty(t, checkStepFindings(in, map[string]wfDoc{"a.yaml": parsed(t, "wf/a.yaml", prOnly)}, map[string]bool{"a.yaml": true}))
 		})
 
-		t.Run("部分を持つ検査の選びの job は見ない", func(t *testing.T) {
+		t.Run("部分を持つ検査の選びの step は見ない", func(t *testing.T) {
 			t.Parallel()
-			src := strings.Replace(prOnly, "  a:\n", "  select:\n", 1)
-			assert.Empty(t, stepFindingsOf(t, "a.yaml", src))
+			assert.Empty(t, stepFindingsOf(t, "a.yaml", stepsSrc(selectStepSrc+stepsBody)))
 		})
 
 		t.Run("egress が生成した三つ組は見ない", func(t *testing.T) {
@@ -85,7 +84,7 @@ func Test_checkStepFindings(t *testing.T) {
 			}
 		})
 
-		t.Run("部分を持たない検査の job `select` は見る", func(t *testing.T) {
+		t.Run("job `select` も見る", func(t *testing.T) {
 			t.Parallel()
 			got := stepFindingsOf(t, "c.yaml", strings.Replace(prOnly, "  a:\n", "  select:\n", 1))
 			require.Len(t, got, 2, messages(got))
@@ -176,13 +175,14 @@ func Test_checkSteps_jobs(t *testing.T) {
 	t.Parallel()
 
 	const bad = "      - run: make x\n        if: github.actor == 'x'\n"
-	selecting := strings.Replace(stepsSrc(bad), "  a:\n", "  select:\n", 1)
-
-	t.Run("部分を持つ検査でだけ、選びの job を見ない", func(t *testing.T) {
+	t.Run("部分を持つ検査でだけ、決めた形の選びの step を見ない", func(t *testing.T) {
 		t.Parallel()
-		d := parsed(t, "a.yaml", selecting)
-		assert.Empty(t, checkSteps{parts: map[string]bool{"p": true}}.jobs(d))
+		parted := checkSteps{parts: map[string]bool{"p": true}}
+		d := parsed(t, "a.yaml", stepsSrc(selectStepSrc+"      - run: make a\n"))
+		assert.Empty(t, parted.jobs(d))
 		assert.NotEmpty(t, checkSteps{}.jobs(d))
+		other := swap(t, selectStepSrc, "make ci-changes", "make ci-other")
+		assert.NotEmpty(t, parted.jobs(parsed(t, "a.yaml", stepsSrc(other+"      - run: make a\n"))), "id だけが同じ step")
 	})
 
 	t.Run("結果を書く job は見ない", func(t *testing.T) {

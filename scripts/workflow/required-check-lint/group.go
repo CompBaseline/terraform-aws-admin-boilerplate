@@ -7,12 +7,13 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"scripts/lib/checkcallers"
 	"scripts/lib/checksdecl"
 	"scripts/lib/checktriggers"
 	"scripts/lib/gomodules"
 	"scripts/lib/lintreport"
-	"scripts/lib/removedtree" // remover:line
 )
 
 const (
@@ -23,7 +24,7 @@ const (
 	pullRequestOnly = "github.event_name == 'pull_request'"
 )
 
-// selectSpec は、変更から走らせる検査か部分を選ぶ job（[checksdecl.SelectJob]）の step の形。
+// selectSpec は、変更から走らせる検査を選ぶ job（[checksdecl.SelectJob]）の step の形。
 var selectSpec = pollSpec{
 	job:      checksdecl.SelectJob,
 	checkout: fullCheckout,
@@ -33,7 +34,7 @@ var selectSpec = pollSpec{
 		"HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
 		"BASE_REF: ${{ github.base_ref }}",
 	}),
-	id:    "changes",
+	id:    checksdecl.SelectStep,
 	cond:  pullRequestOnly,
 	perms: map[string]string{"contents": "read"},
 }
@@ -178,17 +179,13 @@ func groupCallIf(c checksdecl.Check, fixed []string) string {
 }
 
 // selectJobFindings は、workflow d の選びの job がちょうど1つ在り、[selectSpec] の step だけを走らせて、その出力をそのまま
-// 渡すことを検査します。出力が選びと違えば、どの検査も部分も走らないまま緑になる。
+// 渡すことを検査します。出力が選びと違えば、どの検査も走らないまま緑になる。
 func selectJobFindings(d wfDoc, download gomodules.Download) []lintreport.Finding {
 	var findings []lintreport.Finding
 	add := func(line int, format string, args ...any) {
 		findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: fmt.Sprintf(format, args...)})
 	}
-	for _, key := range []string{"env", "defaults"} {
-		if k, _ := lookup(d.root, key); k != nil {
-			add(k.Line, "最上位に %s: を置けません。選びの step の環境・shell・場所を替えます", key)
-		}
-	}
+	selectEnvFindings(d.root, "最上位", add)
 	var jobs []wfJob
 	for _, j := range d.jobs {
 		if j.id == selectSpec.job {
@@ -216,13 +213,15 @@ func selectJobFindings(d wfDoc, download gomodules.Download) []lintreport.Findin
 	if _, o := j.get("outputs"); !scalarMap(o, outputs) {
 		jobAdd(j.line, "の outputs は %s だけにします", joinPairs(outputs))
 	}
-	spec := selectSpec
-	// remover:begin
-	// 取り除いた後の木で走らせる入力が真なら選ばない。選べば、その木を一部の部分しか見ない。
-	if inputFinding(d) == "" {
-		spec.cond += " && !inputs." + removedtree.Input
-	}
-	// remover:end
-	pollStepsFindings(d, j, spec, download, jobAdd)
+	pollStepsFindings(d, j, selectSpec, download, jobAdd)
 	return findings
+}
+
+// selectEnvFindings は、選びの step の環境・shell・場所を替える key を、mapping m（where）が持たないことを検査します。
+func selectEnvFindings(m *yaml.Node, where string, add func(int, string, ...any)) {
+	for _, key := range []string{"env", "defaults"} {
+		if k, _ := lookup(m, key); k != nil {
+			add(k.Line, "%sに %s: を置けません。選びの step の環境・shell・場所を替えます", where, key)
+		}
+	}
 }

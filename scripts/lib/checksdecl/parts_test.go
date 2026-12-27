@@ -192,7 +192,7 @@ func TestSelection(t *testing.T) {
 
 func TestPartSelection(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "(needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b:p'))", PartSelection("b", "p"))
+	assert.Equal(t, "(steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'b:p'))", PartSelection("b", "p"))
 }
 
 func Test_validParts(t *testing.T) {

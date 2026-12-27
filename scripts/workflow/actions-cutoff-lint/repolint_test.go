@@ -19,7 +19,7 @@ import (
 const repoLintFile = "../../../.github/workflows/repo-lint.yaml"
 
 // selectionRef は、選びの欄の式から部分の字面を取る。
-var selectionRef = regexp.MustCompile(`^\$\{\{ \(needs\.select\.outputs\.run == '' \|\| contains\(fromJSON\(needs\.select\.outputs\.run\), '([^']+)'\)\) && 'selected' \|\| 'unselected' \}\}$`)
+var selectionRef = regexp.MustCompile(`^\$\{\{ \(steps\.changes\.outputs\.run == '' \|\| contains\(fromJSON\(steps\.changes\.outputs\.run\), '([^']+)'\)\) && 'selected' \|\| 'unselected' \}\}$`)
 
 // judgeRow は、実物の RESULTS の1行。value は結果の欄の、sel は選びの欄の字面。
 type judgeRow struct{ name, value, sel string }

@@ -16,6 +16,17 @@ import (
 
 // editorconfig-checker-disable -- raw string の fixture は埋め込んだ YAML の字下げを持つ。撤回: fixture を外部ファイルへ移したとき
 
+// selectStepSrc は、決めた形の選びの step。
+const selectStepSrc = `      - name: Select
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          MERGE_SHA: ${{ github.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: make ci-changes RUNNER_MODE=host
+`
+
 // selectJobSrc は、決めた形の選びの job。
 const selectJobSrc = `  select:
     runs-on: x
@@ -37,15 +48,7 @@ const selectJobSrc = `  select:
       - uses: ./.github/actions/go-modules
         with:
           cache: "false"
-      - name: Select
-        id: changes
-        if: github.event_name == 'pull_request'
-        env:
-          MERGE_SHA: ${{ github.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_REF: ${{ github.base_ref }}
-        run: make ci-changes RUNNER_MODE=host
-`
+` + selectStepSrc
 
 const removalSrc = "on:\n  pull_request:\njobs:\n" + selectJobSrc + `  call-r1:
     needs: select
@@ -285,15 +288,6 @@ func Test_selectJobFindings(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, find(t, removalSrc))
 	})
-
-	// remover:begin
-	t.Run("取り除いた後の木でも走る workflow は、そのときに選ばない式だけを置ける", func(t *testing.T) {
-		t.Parallel()
-		src := swap(t, removalSrc, "  pull_request:\n", "  workflow_call:\n    inputs:\n      remove_samples:\n        type: boolean\n        default: false\n")
-		assert.Contains(t, find(t, src), "の 4 番目の step は")
-		assert.Empty(t, find(t, swap(t, src, "if: github.event_name == 'pull_request'\n", "if: github.event_name == 'pull_request' && !inputs.remove_samples\n")))
-	})
-	// remover:end
 
 	t.Run("選びの job が2件なら、実際の件数を挙げる", func(t *testing.T) {
 		t.Parallel()
