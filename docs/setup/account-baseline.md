@@ -110,3 +110,17 @@ In the management account, perform it with a profile that can write to EC2.
    - It does nothing in Regions already deleted. Recreating does not restore the original VPC and subnet IDs
 
 4. Run 1 again and confirm that every Region is 「無い」
+
+### 3.7 Read the current ECS Container Insights default before its first apply
+
+The first apply of the ECS Container Insights default PUTs the declared value (`enhanced`), and the previous value does not appear in the plan ([account-baseline/ADR-0106](../../usecases/account-baseline/docs/adr/0106-ecs-container-insights-default.md) decision 6). Perform this in each account, right before the first promotion that creates the setting, and again right before retrying that promotion.
+
+1. In each of the Regions in use (the provider Region and us-east-1), read the value. This does not write
+
+   ```sh
+   aws ecs list-account-settings --effective-settings --name containerInsights --region <リージョン> --profile <そのアカウントの read-only の profile>
+   ```
+
+2. Write the date and the value per Region in the promotion Pull Request. Do not write the principal ARN in the output. If the value differs from `enhanced`, the apply aligns it to the declared value
+
+The value read is the one that applies to the calling principal. If that principal has an override of its own, the account default is not visible. Overrides of other principals cannot be read; only the root user and the principal itself can read them.

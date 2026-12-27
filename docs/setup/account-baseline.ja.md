@@ -112,3 +112,17 @@
    - 消してあるリージョンは何もしない。作り直しても、元の VPC と subnet の ID には戻らない
 
 4. 1 をもう一度打ち、すべてのリージョンが「無い」ことを確かめる
+
+### 3.7 ECS の Container Insights の既定値を、最初の apply の前に読む
+
+ECS の Container Insights の既定値の最初の apply は、宣言の値（`enhanced`）を PUT し、前の値は plan に出ない（[account-baseline/ADR-0106](../../usecases/account-baseline/docs/adr/0106-ecs-container-insights-default.md) 決定6）。各アカウントで、この設定を作る最初の昇格の直前と、その昇格をやり直す直前に行う。
+
+1. 使うリージョン（provider のリージョンと us-east-1）のそれぞれで、値を読む。書き込みはしない
+
+   ```sh
+   aws ecs list-account-settings --effective-settings --name containerInsights --region <リージョン> --profile <そのアカウントの read-only の profile>
+   ```
+
+2. 日付とリージョンごとの値を、昇格の Pull Request に書く。出力の主体の ARN は書かない。値が `enhanced` と違えば、apply が宣言の値に揃える
+
+読める値は、呼んだ主体に効く値である。その主体が自分の上書きを持っていれば、アカウントの既定は見えない。ほかの主体の上書きは読めない。読めるのは root とその主体だけである。
