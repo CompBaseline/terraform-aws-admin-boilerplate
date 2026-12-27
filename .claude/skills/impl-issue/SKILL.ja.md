@@ -634,9 +634,13 @@ until [ "$(gh pr checks <n> --json bucket --jq '[.[]|select(.bucket=="pending")]
 gh pr checks <n>
 ```
 
+CI が落ち着いたら、宛先の先端の木で `make ci-verdict PR=<n>` を打つ（道具が違えば断る）。0 で終わらなければ、merge を尋ねない。落ちた検査と
+理由を報告する。
+
 そのうえで、merge の前に訊く。停止の一覧の行5 は merge そのものをユーザーに置くので、緑の検査は問いへの答えでは
-なく、問いの前提である。CI が何と言ったかと実行時の確認が何を見つけたかを報告し、承認されたら
-`gh pr merge <n> --merge` で merge する。merge が成功した後に:
+なく、問いの前提である。CI が何と言ったかと実行時の確認が何を見つけたかを報告する。承認の後、merge の直前に
+もう一度 `make ci-verdict PR=<n>` を打ち、0 で終わったら、表示された head を指定して
+`gh pr merge <n> --merge --match-head-commit <SHA>` で merge する。merge が成功した後に:
 
 ```bash
 make -s closed-loop-mark NAME=mergedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
