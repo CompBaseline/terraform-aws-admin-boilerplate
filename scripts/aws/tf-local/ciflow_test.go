@@ -1182,6 +1182,17 @@ func Test_ciPermissionsStep(t *testing.T) {
 	})
 }
 
+// failOn は、値の文字列を含む書き込みだけを errWrite で失敗させる。
+type failOn string
+
+func (f failOn) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(f)) {
+		return 0, errWrite
+	}
+
+	return len(p), nil
+}
+
 func Test_ciRunPermissions(t *testing.T) {
 	t.Parallel()
 
@@ -1223,14 +1234,15 @@ func Test_ciRunPermissions(t *testing.T) {
 		assert.Empty(t, readKnob(t, k, "calls.log"))
 	})
 
-	t.Run("件数の行を stdout へ転送できなければ落ちる", func(t *testing.T) {
+	t.Run("件数の行を stdout へ転送できなければ、評価器が一致で終わっても落ちる", func(t *testing.T) {
 		t.Parallel()
-		tool, _ := fakeFlow(t, map[string]string{stepCIPermissions + ".out": deferredOut})
+		tool, k := fakeFlow(t, map[string]string{stepCIPermissions + ".out": deferredOut})
 		s := state(t)
 		s.Mode, s.Permissions, s.PullRequestPlan = ciModePlan, true, true
-		err := ciRunPermissions(s, deps{tool: tool, stderr: &bytes.Buffer{}, root: t.TempDir()}, failingWriter{}, "tmp/ci-permissions", decl(t))
-		require.Error(t, err)
+		err := ciRunPermissions(s, deps{tool: tool, stderr: &bytes.Buffer{}, root: t.TempDir()}, failOn("# 作る組織の資源の ARN の要素 "), "tmp/ci-permissions", decl(t))
+		require.ErrorIs(t, err, errWrite)
 		assert.Equal(t, 2, exitCode(err))
+		assert.NotEmpty(t, readKnob(t, k, "permissions.args"), "評価器は起動した")
 	})
 
 	t.Run("静的な資格情報を外し、plan の role の profile だけを渡す", func(t *testing.T) {

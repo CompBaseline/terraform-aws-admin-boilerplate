@@ -1115,7 +1115,7 @@ func ciRunPermissions(s ciState, d deps, stdout io.Writer, parent, decl string) 
 		if derr != nil {
 			return errors.Join(errCIPermissionsRun, derr)
 		}
-		// 昇格の判定は変えない。
+		// 昇格の合否は、この行では決めない。
 		if n := len(deferredLine.FindAll(out.Bytes(), -1)); deferral && !s.Promotion && n != 1 {
 			return xerrors.Wrapf(errCIPermissionsRun, "延期で除いた要素の数の行が %d 個（1個を期待）", n)
 		}

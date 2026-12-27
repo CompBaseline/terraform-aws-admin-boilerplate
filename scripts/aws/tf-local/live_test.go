@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"scripts/lib/branchdecl"
 	"scripts/lib/toolrun"
 
 	"github.com/stretchr/testify/assert"
@@ -158,12 +159,19 @@ func Test_planRouteOf(t *testing.T) {
 		})
 	}
 
-	t.Run("分岐の宣言を読めなければ errRoute", func(t *testing.T) {
-		t.Parallel()
+	for name, body := range map[string]string{"無い": "", "JSON でない": "{", "空の object": "{}"} {
+		t.Run("分岐の宣言が"+name+"なら errRoute で、どちらの plan とも決めない", func(t *testing.T) {
+			t.Parallel()
 
-		_, err := planRouteOf(deps{root: t.TempDir(), environ: pr("release/v1.0.0")}, "admin", "release/v1.0.0", lockValues{})
-		require.ErrorIs(t, err, errRoute)
-	})
+			root := t.TempDir()
+			if body != "" {
+				writeRepo(t, root, map[string]string{branchdecl.File: body})
+			}
+			got, err := planRouteOf(deps{root: root, environ: pr("release/v1.0.0")}, "admin", "release/v1.0.0", lockValues{})
+			require.ErrorIs(t, err, errRoute)
+			assert.Equal(t, planRoute{}, got)
+		})
+	}
 }
 
 func Test_pullRequestToLine(t *testing.T) {
@@ -171,16 +179,27 @@ func Test_pullRequestToLine(t *testing.T) {
 
 	environ := []string{"GITHUB_EVENT_NAME=pull_request", "GITHUB_BASE_REF=release/v1.0.0"}
 
-	got, err := pullRequestToLine(deps{root: closeRepo(t, ""), environ: environ}, "admin", "release/v1.0.0")
-	require.NoError(t, err)
-	assert.True(t, got)
+	assert.True(t, pullRequestToLine(environ, branchdecl.DeployBranch{From: []string{"release/"}}, "release/v1.0.0"))
+	assert.False(t, pullRequestToLine(environ, branchdecl.DeployBranch{From: []string{"hotfix/"}}, "release/v1.0.0"), "線は、宣言の from で決める")
+	assert.False(t, pullRequestToLine(environ, branchdecl.DeployBranch{}, "release/v1.0.0"), "from が無い")
+}
 
-	got, err = pullRequestToLine(deps{root: closeRepo(t, ""), environ: environ}, "none", "release/v1.0.0")
-	require.NoError(t, err)
-	assert.False(t, got, "宣言に無い env")
+func Test_deployTarget(t *testing.T) {
+	t.Parallel()
 
-	_, err = pullRequestToLine(deps{root: t.TempDir(), environ: environ}, "admin", "release/v1.0.0")
-	require.Error(t, err, "宣言を読めない")
+	root := t.TempDir()
+	writeRepo(t, root, map[string]string{branchdecl.File: `{"deploy": [{"branch": "admin", "env": "admin", "from": ["hotfix/"]}, {"branch": "log-archive", "env": "log-archive", "from": ["release/"]}, {"branch": "production", "release_base": true}], "lines": {"release": "release/", "hotfix": "hotfix/"}, "line_version": "v<major>.<minor>.<patch>", "revert": "revert/"}`})
+
+	dep, err := deployTarget(root, "admin")
+	require.NoError(t, err)
+	assert.Equal(t, "admin", dep.Branch)
+	assert.Equal(t, []string{"hotfix/"}, dep.From, "その env の線を返す")
+
+	_, err = deployTarget(root, "none")
+	require.ErrorIs(t, err, errDriftTargetEnv)
+
+	_, err = deployTarget(t.TempDir(), "admin")
+	require.ErrorIs(t, err, errDriftTarget)
 }
 
 // 昇格の判定の全部の組。昇格でない plan の条件を変えても、この表の真偽は変えない。
@@ -1039,8 +1058,17 @@ func Test_ciLivePermissions_finish(t *testing.T) {
 		assert.Contains(t, f.stdout.String(), deferredOut)
 	})
 
+	t.Run("リリース線への Pull Request で、除いた要素が 0 個でも通る", func(t *testing.T) {
+		t.Parallel()
+		f := newFlow(t, map[string]string{stepCIPermissions + ".out": strings.Replace(deferredOut, " 2 個", " 0 個", 1)}, pullRequest...)
+
+		require.NoError(t, steps(t, f, "release/v0.2.0", true))
+	})
+
 	for name, knobs := range map[string]map[string]string{
 		"件数の行が無い":   {stepCIPermissions + ".out": "# 結果: 209 件のうち NG 0 件\n"},
+		"件数が負の数":    {stepCIPermissions + ".out": strings.Replace(deferredOut, " 2 個", " -1 個", 1)},
+		"件数が数でない":   {stepCIPermissions + ".out": strings.Replace(deferredOut, " 2 個", " 不明 個", 1)},
 		"件数の行が2つ在る": {stepCIPermissions + ".out": deferredOut + deferredOut},
 	} {
 		t.Run("リリース線への Pull Request で"+name+"なら、評価できないとして finish が終了コード 2 で落とす", func(t *testing.T) {
