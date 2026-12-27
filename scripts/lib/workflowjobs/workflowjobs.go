@@ -11,6 +11,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"scripts/lib/commentjob"
 	"scripts/lib/xerrors"
 )
 
@@ -20,21 +21,19 @@ var ErrJobs = xerrors.New("workflow の job の名前を決められません")
 // Read は、リポジトリ直下からの位置 p のファイルを読む。
 type Read func(p string) ([]byte, error)
 
-const (
-	workflowsDir = ".github/workflows"
-	// commentJob は、検査の結果を Pull Request へ書くだけの job の id。形は scripts/workflow/required-check-lint が見る。
-	commentJob = "comment"
-)
+const workflowsDir = ".github/workflows"
 
 type workflowJobs struct {
+	// commentOnly は、結果を Pull Request へ書くだけの job（[commentjob.Is]）の id の集合。
+	commentOnly map[string]bool
+
 	Jobs map[string]workflowJob `yaml:"jobs"`
 }
 
 type workflowJob struct {
-	Uses            string `yaml:"uses"`
-	Name            string `yaml:"name"`
-	ContinueOnError string `yaml:"continue-on-error"`
-	Strategy        *struct {
+	Uses     string `yaml:"uses"`
+	Name     string `yaml:"name"`
+	Strategy *struct {
 		Matrix yaml.Node `yaml:"matrix"`
 	} `yaml:"strategy"`
 }
@@ -170,9 +169,16 @@ func readJobs(read Read, p string) (workflowJobs, error) {
 	if err != nil {
 		return workflowJobs{}, xerrors.Wrapf(ErrJobs, "%s: %v", p, err)
 	}
-	var w workflowJobs
-	if err := yaml.Unmarshal(raw, &w); err != nil {
+	src, err := commentjob.Read(p, string(raw))
+	if err != nil {
 		return workflowJobs{}, xerrors.Wrapf(ErrJobs, "%s: %v", p, err)
+	}
+	w := workflowJobs{commentOnly: map[string]bool{}}
+	if err := src.Root.Decode(&w); err != nil {
+		return workflowJobs{}, xerrors.Wrapf(ErrJobs, "%s: %v", p, err)
+	}
+	for _, j := range src.Jobs {
+		w.commentOnly[j.ID] = commentjob.Is(src, j)
 	}
 	if len(w.Jobs) == 0 {
 		return workflowJobs{}, xerrors.Wrapf(ErrJobs, "%s に job がありません", p)
@@ -203,15 +209,47 @@ func calledPath(p, id, uses string) (string, error) {
 	return called, nil
 }
 
-// Names は、workflow p の job の名前を辞書順で返す。別の workflow を呼ぶ job は、呼ばれる job まで `<呼び出し> / <job>` に
+// Renamed は、workflow p の job のうち、name か strategy を持つものの id を辞書順で返す。どちらも持たない job だけが、
+// GitHub の一覧に id のまま載る。
+func Renamed(read Read, p string) ([]string, error) {
+	w, err := readJobs(read, p)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, id := range slices.Sorted(maps.Keys(w.Jobs)) {
+		if j := w.Jobs[id]; j.Name != "" || j.Strategy != nil {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// Job は、run の job の一覧に載る job。
+type Job struct {
+	Name string
+	// CommentOnly は、結果を Pull Request へ書くだけの job（[commentjob.Is]）かどうか。Pull Request の外の run では必ず
+	// 飛ぶので、飛んでも検査は欠けない。
+	CommentOnly bool
+}
+
+// Jobs は、workflow p の job を名前の辞書順で返す。別の workflow を呼ぶ job は、呼ばれる job まで `<呼び出し> / <job>` に
 // 展開する。job が無い、呼び出しが strategy を持つ、名前を決められない、2つの job が同じ名前になる、呼び出しが
 // 輪になる、は ErrJobs。
-func Names(read Read, p string) ([]string, error) {
+func Jobs(read Read, p string) ([]Job, error) {
 	var r Rows
 	if err := r.add(read, p, ""); err != nil {
 		return nil, err
 	}
-	return sortedUnique(p, slices.Concat(r.Checks, r.Comments))
+	names, err := sortedUnique(p, slices.Concat(r.Checks, r.Comments))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Job, 0, len(names))
+	for _, n := range names {
+		out = append(out, Job{Name: n, CommentOnly: slices.Contains(r.Comments, n)})
+	}
+	return out, nil
 }
 
 // sortedUnique が同じ名前を ErrJobs にするのは、1つの job の結果を2つに数えないため。
@@ -311,8 +349,7 @@ func (r *Rows) add(read Read, p, prefix string, callers ...string) error {
 			return err
 		}
 		to := &r.Checks
-		// この名前の job が検査の step を持たないことは、scripts/workflow/required-check-lint が見る。
-		if id == commentJob && j.ContinueOnError == "true" {
+		if w.commentOnly[id] {
 			to = &r.Comments
 		}
 		for _, n := range names {

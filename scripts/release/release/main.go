@@ -82,9 +82,11 @@ const lineHeadFormat = "%s の先頭 期待 %s・観測 %s"
 
 const (
 	releaseNoteDir = ".github/release"
-	// commandTimeout は、git / gh 1 コマンドあたりの上限。push や Release 作成は
+	// commandTimeout は、git push を除く git / gh 1 コマンドあたりの上限。Release 作成などは
 	// ネットワーク越しのため、対話が無い前提で余裕を持たせる。
 	commandTimeout = 120 * time.Second
+	// pushTimeout は、git push の上限。pre-push hook の検査をすべて含むので、混んだ端末でも走り切る長さにする。
+	pushTimeout = 10 * time.Minute
 
 	// lsRemoteNotFound は `git ls-remote --exit-code` が「一致が無い」ときに返す終了コード。
 	// それ以外の非ゼロの扱いは remoteBranchExists を参照。
@@ -148,6 +150,14 @@ type version = branchdecl.Version
 type step struct {
 	name string
 	args []string
+}
+
+func (s step) timeout() time.Duration {
+	if s.name == "git" && len(s.args) > 0 && s.args[0] == "push" {
+		return pushTimeout
+	}
+
+	return commandTimeout
 }
 
 // runner は、手順を実際に走らせる実行層。テストが差し替える継ぎ目（scripts/README.md の Test Strategy）。
@@ -502,8 +512,8 @@ func runTag(r runner, decl branchdecl.Branches, args []string) error {
 		return err
 	}
 
-	// 記録の workflow を起動する前に、固定する前の基点の先頭で線を切れる見込みを確かめる。線を切れない実行に約20〜30分を
-	// 使わない。固定した commit での確かめは、記録の後とタグの後に行う。
+	// 記録の workflow を起動する前に、固定する前の基点の先頭で線を切れる見込みを確かめる。線を切れない実行で run を
+	// 待たない。固定した commit での確かめは、記録の後とタグの後に行う。
 	if line != "" {
 		repo, err := resolveRepo(r.output)
 		if err != nil {
@@ -1557,11 +1567,14 @@ func remoteBranchExists(branch string) (bool, error) {
 	return false, xerrors.Wrap(err, "git ls-remote origin "+branch+"（origin へ照会できません）")
 }
 
-func run(s step) error {
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+func run(s step) error { return runWith(s, exec.CommandContext) }
+
+// runWith は、手順を、その上限の付いた context で command が作るコマンドとして走らせる。
+func runWith(s step, command func(ctx context.Context, name string, args ...string) *exec.Cmd) error {
+	ctx, cancel := context.WithTimeout(context.Background(), s.timeout())
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, s.name, s.args...) //nolint:gosec // 引数は本ファイル内で組み立てた固定手順
+	cmd := command(ctx, s.name, s.args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 

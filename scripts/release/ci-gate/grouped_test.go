@@ -17,11 +17,28 @@ import (
 
 const groupPath = ".github/workflows/group.yaml"
 
+// commentJob は、検査 a のほかの job を待って、結果を Pull Request へ書くだけの job。
+const commentJob = "  comment:\n" +
+	"    needs: [prepare, part, call-b]\n" +
+	"    if: always() && github.event_name == 'pull_request'\n" +
+	"    runs-on: x\n" +
+	"    continue-on-error: true\n" +
+	"    permissions:\n" +
+	"      contents: read\n" +
+	"      pull-requests: write\n" +
+	"    steps:\n" +
+	"      - uses: actions/download-artifact@v8\n" +
+	"        with:\n" +
+	"          artifact-ids: ${{ needs.part.outputs.body }}\n" +
+	"          path: ${{ runner.temp }}/comment\n" +
+	"          merge-multiple: true\n" +
+	"      - uses: ./.github/actions/upsert-pr-comment\n"
+
 // groupTree は、groupPath が検査 a と b を呼ぶ木。a は、matrix の2つと、入れ子の呼び出し、結果を書くだけの job を持つ。
 var groupTree = map[string]string{
 	groupPath: "jobs:\n  select:\n    runs-on: x\n  call-a:\n    uses: ./.github/workflows/a.yaml\n  call-b:\n    uses: ./.github/workflows/b.yaml\n",
 	".github/workflows/a.yaml": "jobs:\n  prepare:\n    runs-on: x\n  part:\n    strategy:\n      matrix:\n        lang: [en, ja]\n" +
-		"  call-b:\n    uses: ./.github/workflows/b.yaml\n  comment:\n    continue-on-error: true\n",
+		"  call-b:\n    uses: ./.github/workflows/b.yaml\n" + commentJob,
 	".github/workflows/b.yaml": "jobs:\n  b:\n    runs-on: x\n",
 }
 

@@ -12,6 +12,30 @@ import (
 
 func file(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s)} }
 
+// commentFlow は、検査の job go と、その結果を Pull Request へ書くだけの job を持つ workflow。
+const commentFlow = "on:\n" +
+	"  workflow_call:\n" +
+	"jobs:\n" +
+	"  go:\n" +
+	"    runs-on: x\n" +
+	"    steps:\n" +
+	"      - run: make go\n" +
+	"  comment:\n" +
+	"    needs: [go]\n" +
+	"    if: always() && github.event_name == 'pull_request'\n" +
+	"    runs-on: x\n" +
+	"    continue-on-error: true\n" +
+	"    permissions:\n" +
+	"      contents: read\n" +
+	"      pull-requests: write\n" +
+	"    steps:\n" +
+	"      - uses: actions/download-artifact@v8\n" +
+	"        with:\n" +
+	"          artifact-ids: ${{ needs.go.outputs.body }}\n" +
+	"          path: ${{ runner.temp }}/comment\n" +
+	"          merge-multiple: true\n" +
+	"      - uses: ./.github/actions/upsert-pr-comment\n"
+
 // treeFS は、finops を env/admin と env/prd/identity が呼ぶ木を返す。
 func treeFS() fstest.MapFS {
 	return fstest.MapFS{
@@ -49,7 +73,7 @@ func TestReadTargets(t *testing.T) {
 			TestDirs:  map[string][]string{"finops": {"usecases/finops", "usecases/finops/reference"}},
 			Roots:     map[string][]string{"finops": {"env/admin", "env/prd/identity"}},
 			RootTests: map[string]bool{"env/admin": true, "env/prd/identity": false},
-			CheckJobs: map[string][]string{"checkov": {"checkov", "named"}},
+			CheckJobs: map[string][]CheckJob{"checkov": checks("checkov", "named")},
 		}, got)
 	})
 
@@ -128,7 +152,7 @@ func Test_checkJobs(t *testing.T) {
 		t.Parallel()
 		got, err := checkJobs(treeFS(), []string{"checkov"})
 		require.NoError(t, err)
-		assert.Equal(t, map[string][]string{"checkov": {"checkov", "named"}}, got)
+		assert.Equal(t, map[string][]CheckJob{"checkov": checks("checkov", "named")}, got)
 	})
 
 	t.Run("matrix の job は展開した名前を返す", func(t *testing.T) {
@@ -137,7 +161,16 @@ func Test_checkJobs(t *testing.T) {
 		fsys[".github/workflows/checkov.yaml"] = file("jobs:\n  r:\n    name: r (${{ matrix.shard }}/${{ strategy.job-total }})\n    strategy:\n      fail-fast: false\n      matrix:\n        shard: [1, 2]\n")
 		got, err := checkJobs(fsys, []string{"checkov"})
 		require.NoError(t, err)
-		assert.Equal(t, map[string][]string{"checkov": {"r (1/2)", "r (2/2)"}}, got)
+		assert.Equal(t, map[string][]CheckJob{"checkov": checks("r (1/2)", "r (2/2)")}, got)
+	})
+
+	t.Run("結果を書くだけの job を、検査の job と分けて返す", func(t *testing.T) {
+		t.Parallel()
+		fsys := treeFS()
+		fsys[".github/workflows/checkov.yaml"] = file(commentFlow)
+		got, err := checkJobs(fsys, []string{"checkov"})
+		require.NoError(t, err)
+		assert.Equal(t, map[string][]CheckJob{"checkov": {{Name: "comment", CommentOnly: true}, {Name: "go"}}}, got)
 	})
 
 	t.Run("2つの job が同じ名前になれば ErrTargets", func(t *testing.T) {
@@ -147,6 +180,21 @@ func Test_checkJobs(t *testing.T) {
 		_, err := checkJobs(fsys, []string{"checkov"})
 		require.ErrorIs(t, err, ErrTargets)
 	})
+
+	for name, job := range map[string]string{
+		"呼び出しの job が名前を持つ":         "  call-kics:\n    name: x\n    uses: ./.github/workflows/checkov.yaml\n",
+		"呼び出しの job が matrix を持つ":   "  call-kics:\n    uses: ./.github/workflows/checkov.yaml\n    strategy:\n      matrix:\n        a: [1]\n",
+		"ほかの job が検査の job の名前を名乗る": "  other:\n    name: call-checkov / checkov\n    runs-on: x\n",
+	} {
+		t.Run(name+"なら、結果の出所を決められないので ErrTargets", func(t *testing.T) {
+			t.Parallel()
+			fsys := treeFS()
+			fsys[VerifyWorkflow] = file(string(fsys[VerifyWorkflow].Data) + job)
+			_, err := checkJobs(fsys, []string{"checkov"})
+			require.ErrorIs(t, err, ErrTargets)
+			assert.Contains(t, err.Error(), "name と strategy を持てません")
+		})
+	}
 
 	t.Run("検査を呼ぶ job が無ければ ErrTargets", func(t *testing.T) {
 		t.Parallel()

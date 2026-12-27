@@ -10,6 +10,7 @@ import (
 	"scripts/lib/checksdecl"
 	"scripts/lib/harden"
 	"scripts/lib/lintreport"
+	"scripts/lib/yamlnode"
 )
 
 // stepsSrc の最初の step は 7 行目。
@@ -423,43 +424,6 @@ func Test_checkSteps_term(t *testing.T) {
 	}
 }
 
-func Test_ifTerms(t *testing.T) {
-	t.Parallel()
-
-	for name, c := range map[string]struct {
-		src  string
-		want []string
-		ok   bool
-	}{
-		"式の囲みを外して分ける":  {"${{ a && b }}\n", []string{"a", "b"}, true},
-		"外側の || は読めない": {"a || b\n", nil, false},
-		"スカラーでない":      {"[a]\n", nil, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			got, ok := ifTerms(yamlNode(t, c.src))
-			assert.Equal(t, c.ok, ok)
-			assert.Equal(t, c.want, got)
-		})
-	}
-}
-
-func Test_stepUses(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("uses: の値を返し、無いか mapping でなければ空を返す", func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, "actions/checkout@x", stepUses(yamlNode(t, "uses: actions/checkout@x\n")))
-			assert.Empty(t, stepUses(yamlNode(t, "run: make a\n")))
-			assert.Empty(t, stepUses(yamlNode(t, "- a\n")))
-			assert.Empty(t, stepUses(yamlNode(t, "uses: [a]\n")))
-		})
-	})
-}
-
 func Test_failsOnly(t *testing.T) {
 	t.Parallel()
 
@@ -481,31 +445,6 @@ func Test_failsOnly(t *testing.T) {
 	}
 }
 
-func Test_topLevelAnd(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("括弧と引用符の中を除いて && で分ける", func(t *testing.T) {
-			t.Parallel()
-			got, ok := topLevelAnd("(a && b) && c == 'x && y' && d")
-			require.True(t, ok)
-			assert.Equal(t, []string{"(a && b)", "c == 'x && y'", "d"}, got)
-		})
-	})
-
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("括弧の外に || があれば偽", func(t *testing.T) {
-			t.Parallel()
-			_, ok := topLevelAnd("a || b && c")
-			assert.False(t, ok)
-		})
-	})
-}
-
 // FuzzTopLevelAnd は、読めた式の項をつなぐと、空白を除いて元の式に戻ることを見る（項を落とすと、許していない条件を見逃す）。
 func FuzzTopLevelAnd(f *testing.F) {
 	for _, seed := range []string{harden.Guard + " && always()", "(a && b) && c == 'x && y'", "a || b", "'", ")&&(", "&&"} {
@@ -513,7 +452,7 @@ func FuzzTopLevelAnd(f *testing.F) {
 	}
 	squeeze := func(s string) string { return strings.Join(strings.Fields(s), "") }
 	f.Fuzz(func(t *testing.T, expr string) {
-		terms, ok := topLevelAnd(expr)
+		terms, ok := yamlnode.TopLevelAnd(expr)
 		if got := strings.Join(terms, "&&"); ok && squeeze(got) != squeeze(expr) {
 			t.Fatalf("項 %q をつないでも元の式 %q に戻りません", terms, expr)
 		}

@@ -4,7 +4,7 @@
 //
 // 読む結果は2つの run に限る。固定した commit で起動した scheduled-verify の run（job の結論と、対象の単位ごとの
 // 結果）と、drift の run（root ごとに実際に plan した commit と木と判定）である。読めない・欠けた・重なった結果、
-// 未実行・スキップ・中断・失敗は、どれも未達に数える。
+// 未実行・スキップ・中断・失敗は、どれも未達に数える。結果を Pull Request へ書くだけの job のスキップだけは数えない。
 package releaserecord
 
 import (
@@ -98,13 +98,13 @@ type DriftFile struct {
 //   - TestDirs: そのうち terraform test を持つもの（tf-test の単位）
 //   - Roots: usecase を呼ぶ env の root（drift の単位。tf-validate・tf-lint・tf-test の単位にも足す）
 //   - RootTests: Roots のうち terraform test を持つもの
-//   - CheckJobs: 宣言の検査ごとに、scheduled-verify が呼ぶ workflow の job の名前（matrix の job は展開した名前）
+//   - CheckJobs: 宣言の検査ごとに、scheduled-verify が呼ぶ workflow の job（matrix の job は展開した名前）
 type Targets struct {
 	Dirs      map[string][]string
 	TestDirs  map[string][]string
 	Roots     map[string][]string
 	RootTests map[string]bool
-	CheckJobs map[string][]string
+	CheckJobs map[string][]CheckJob
 }
 
 // Input は、記録の材料。
@@ -153,7 +153,8 @@ type Record struct {
 }
 
 // Judge は、in から記録を作る。宣言の対象が0件、usecase に行が0件、run が固定した commit のものでない、結果の欠け・
-// 重複・読めない、未実行・スキップ・中断・失敗、drift の木の不一致・clean でない、のどれか1つで Met は偽になる。
+// 重複・読めない、検査の未実行・スキップ・中断・失敗、drift の木の不一致・clean でない、のどれか1つで Met は偽になる。
+// 結果を Pull Request へ書くだけの job は、スキップでもよい。
 func Judge(in Input) Record {
 	rec := Record{
 		Version: version, Release: in.Release, SHA: in.SHA, Tree: in.Tree, Verify: in.Verify, Drift: in.Drift,
@@ -318,8 +319,9 @@ func judgeUsecase(in Input, name string, stages map[string]map[string]unitresult
 }
 
 // jobRow は、宣言の検査 check の job（scheduled-verify の `call-<check> / <job>`）の行。want の名前の job がそれぞれ
-// ちょうど1つ在り、`call-<check> / ` で始まるすべての job が success のときに限り満たす。
-func jobRow(check string, want []string, jobs []Job) Row {
+// ちょうど1つ在り、`call-<check> / ` で始まるすべての job が success のときに限り満たす。結果を Pull Request へ書くだけの
+// job（[CheckJob].CommentOnly）は、skipped でもよい。
+func jobRow(check string, want []CheckJob, jobs []Job) Row {
 	prefix := "call-" + check + " / "
 	row := Row{Check: check, Unit: wholeUnit, Status: Unmet}
 	if len(want) == 0 {
@@ -334,17 +336,22 @@ func jobRow(check string, want []string, jobs []Job) Row {
 	}
 
 	var reasons []string
+	skippable := map[string]bool{}
 	for _, w := range want {
-		switch n := count[prefix+w]; {
+		skippable[prefix+w.Name] = w.CommentOnly
+		switch n := count[prefix+w.Name]; {
 		case n == 0:
-			reasons = append(reasons, "job "+prefix+w+" がありません")
+			reasons = append(reasons, "job "+prefix+w.Name+" がありません")
 		case n > 1:
-			reasons = append(reasons, fmt.Sprintf("job %s%s が %d 件あります", prefix, w, n))
+			reasons = append(reasons, fmt.Sprintf("job %s%s が %d 件あります", prefix, w.Name, n))
 		}
 	}
 
 	for _, j := range jobs {
 		if !strings.HasPrefix(j.Name, prefix) || j.Conclusion == "success" {
+			continue
+		}
+		if j.Conclusion == "skipped" && skippable[j.Name] {
 			continue
 		}
 		c := j.Conclusion

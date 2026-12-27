@@ -14,7 +14,6 @@ import (
 // ErrTargets は、木から対象を数えられないこと。
 var ErrTargets = xerrors.New("固定した commit の木から対象を数えられません")
 
-// pathErrFormat は、誤りに対象の位置と下の誤りを添える書式。
 const pathErrFormat = "%s: %v"
 
 // VerifyWorkflow は、記録が読む検査の run の workflow（リポジトリ直下からの位置）。宣言の検査ごとに `call-<検査>` の
@@ -122,17 +121,29 @@ func hasTests(fsys fs.FS, dir string) (bool, error) {
 	return false, nil
 }
 
-// checkJobs は、検査ごとに、scheduled-verify の `call-<検査>` が呼ぶ workflow の job の名前（[workflowjobs.Names]）を
-// 辞書順で返す。呼び出しの job が無いか、名前を決められなければ ErrTargets。
-func checkJobs(fsys fs.FS, checks []string) (map[string][]string, error) {
+// CheckJob は、宣言の検査の job。
+type CheckJob = workflowjobs.Job
+
+// checkJobs は、検査ごとに、scheduled-verify の `call-<検査>` が呼ぶ workflow の job（[workflowjobs.Jobs]）を返す。
+// scheduled-verify の job が name か strategy を持つ、呼び出しの job が無い、名前を決められない、は ErrTargets。
+func checkJobs(fsys fs.FS, checks []string) (map[string][]CheckJob, error) {
 	read := func(p string) ([]byte, error) { return fs.ReadFile(fsys, p) }
-	out := map[string][]string{}
+	// 名前か matrix を持つ job は、ほかの検査の `call-<検査> / <job>` を名乗れる。
+	renamed, err := workflowjobs.Renamed(read, VerifyWorkflow)
+	if err != nil {
+		return nil, xerrors.Wrapf(ErrTargets, "%v", err)
+	}
+	if len(renamed) > 0 {
+		return nil, xerrors.Wrapf(ErrTargets, "%s の %s は、name と strategy を持てません", VerifyWorkflow, strings.Join(renamed, "・"))
+	}
+
+	out := map[string][]CheckJob{}
 	for _, c := range checks {
 		called, err := workflowjobs.Called(read, VerifyWorkflow, "call-"+c)
 		if err != nil {
 			return nil, xerrors.Wrapf(ErrTargets, "検査 %s: %v", c, err)
 		}
-		if out[c], err = workflowjobs.Names(read, called); err != nil {
+		if out[c], err = workflowjobs.Jobs(read, called); err != nil {
 			return nil, xerrors.Wrapf(ErrTargets, "検査 %s: %v", c, err)
 		}
 	}
