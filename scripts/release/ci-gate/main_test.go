@@ -313,6 +313,8 @@ func Test_run(t *testing.T) {
 				require.ErrorContains(t, err, c.want)
 				assert.Equal(t, 0, *n)
 				assert.Empty(t, *created)
+				assert.Contains(t, out.String(), "検査 go を外します（base の宣言の理由: 使わない）")
+				assert.Contains(t, out.String(), c.want)
 			})
 		}
 
