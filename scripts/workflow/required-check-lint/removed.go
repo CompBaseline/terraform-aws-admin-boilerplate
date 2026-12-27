@@ -71,7 +71,6 @@ func removedGroupFindings(in gateInput, byName map[string]wfDoc, g removedtree.G
 	return append(findings, gateWorkflowFindings(spec, d, in.checksPath, byName)...)
 }
 
-// uploadsRemoval は、取り除きの job が artifact を name で上げる step を持つかを返します。
 func uploadsRemoval(d wfDoc, name string) bool {
 	for _, j := range d.jobs {
 		if j.id != prepareRemovalJob {
@@ -88,7 +87,7 @@ func uploadsRemoval(d wfDoc, name string) bool {
 	return false
 }
 
-// withValue は、step の with: の key の値を返します。無ければ空。
+// withValue は、step の with: に key が無いか、値がスカラーでなければ空を返します。
 func withValue(st *yaml.Node, key string) string {
 	_, with := lookup(st, "with")
 	if with == nil || with.Kind != yaml.MappingNode {

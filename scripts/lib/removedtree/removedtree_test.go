@@ -12,7 +12,6 @@ import (
 	"scripts/lib/checksdecl"
 )
 
-// withAllExcluded は、除外と [Verify] の名前をすべて線の検証の検査として持ち、その後ろに extra を足した宣言を返す。
 func withAllExcluded(extra ...checksdecl.Check) checksdecl.Decl {
 	yes := true
 	var names []string

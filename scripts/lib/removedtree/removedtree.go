@@ -20,7 +20,6 @@ const Input = "remove_samples"
 // byRemovedIaCScan は、取り除いた後の木で IaC の走査の4つを既に持つ job を名指す理由。
 const byRemovedIaCScan = "sample-remove-scan の removed-iac-scan が取り除いた後の木で持つ"
 
-// byItself は、取り除いた後の木で検査を走らせる検査を名指す理由。
 const byItself = "取り除いた後の木で検査を走らせる検査そのもの"
 
 // Excluded は、取り除いた後の木で呼ばない線の検証の検査と、その理由。
@@ -78,11 +77,11 @@ type Group struct {
 var (
 	// Verify は、落ちたときに直すのに元の作業の文脈が要る検査の組。変更が取り除きに関わるときに走る。
 	Verify = Group{Check: "removed-tree-verify", Workflow: "removed-tree-verify.yaml", names: []string{"go-lint", "go-test"}}
-	// Rest は、残りの検査の組。検査を足すとここに入る。
+	// Rest は、取り除いた後の木で走らせる検査のうち、[Verify] が名指さない検査の組。
 	Rest = Group{Check: "removed-tree-rest", Workflow: "removed-tree-rest.yaml"}
 )
 
-// Groups は、組の一覧を返します。
+// Groups は、組を [Verify]、[Rest] の順に返します。
 func Groups() []Group { return []Group{Verify, Rest} }
 
 // Names は、組が名指す検査の名前を返します。[Rest] は空を返す。

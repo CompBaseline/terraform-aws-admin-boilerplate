@@ -199,8 +199,7 @@ func Test_checkJobs(t *testing.T) {
 
 // remover:begin
 
-// Release の記録は、検査が呼ぶ workflow の job の結果を数える。取り除いた後の木の検査を分けても、terraform の検証が1つの
-// 検査にだけ在り、2つの組の呼び手がどちらも読めることを、リポジトリの workflow で固定する。
+// 取り除いた後の木を検査する各 workflow の job の名前を、Release の記録がリポジトリの宣言から読めることを確かめる。
 func Test_checkJobs_removedTree(t *testing.T) {
 	t.Parallel()
 	got, err := checkJobs(os.DirFS(filepath.Join("..", "..", "..")), []string{"sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"})

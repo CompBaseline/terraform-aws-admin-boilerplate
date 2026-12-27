@@ -191,7 +191,6 @@ func writeScope(root string, s removaltouch.Scope) error {
 	return nil
 }
 
-// checkSelectChecks は、宣言で select を持つ検査とその値が、ちょうど [selectChecks] であることを確かめます。
 func checkSelectChecks(decl checksdecl.Decl) error {
 	var got []string
 	for _, c := range decl.Checks {

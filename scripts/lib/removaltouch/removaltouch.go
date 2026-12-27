@@ -82,7 +82,6 @@ func ParseScope(raw []byte) (Scope, error) {
 	return s, validToolPaths(raw, s)
 }
 
-// validToolPaths は、tool_paths の鍵が在るなら、空でなく、値がどれも paths に在ることを確かめます。
 func validToolPaths(raw []byte, s Scope) error {
 	var keys map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &keys); err != nil {

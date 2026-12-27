@@ -1,13 +1,10 @@
 name: Sample Remove Scan
 
-# 取り除いた後の木で、取り除きの検査の重い部分を走らせる。一方の区分だけを取り除いた木（partial-removal）、両方を取り除いた木の
-# TFLint・静的な Conftest の検査・インフラ内コードの検出（removed-tf-lint）と、terraform validate・terraform test
-# （removed-tf-validate-test）と、Security の道具（removed-iac-scan）である。
+# 一方の区分だけを取り除いた木と、すべてを取り除いた後の木を検査する。後の木の Policy は sample-remove-tree.yaml が持つ。
 # doc-language:begin
 # 文書の言語だけを選んだ木（folded-language）と、残りの区分も取り除いた木（folded-language-tree）の検査も持つ。
 # doc-language:end
-# gate は、変更が取り除きの機構を変えるときだけ呼ぶ（検査の宣言の select。ADR-0603 決定17）。
-# 取り除いた後の木の Policy は sample-remove-tree.yaml が持つ。
+# Pull Request では、変更が取り除きの機構を変えるときに選ばれる（ADR-0603 決定17）。
 
 on:
   workflow_call:
@@ -143,7 +140,7 @@ jobs:
           tools: go node aqua:pnpm/pnpm
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # 取り除き済みの区分を除いて、残っている区分のパスと、一方だけを取り除いて確かめる区分を決める。一部だけ欠けた木は落ちる。
+      # 区分のパスが一部だけ欠けた木では、一覧を渡さずに落ちる。
       - name: List what is left to remove
         id: left
         shell: bash
@@ -177,8 +174,8 @@ jobs:
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           git reset --quiet --hard HEAD
 
-      # 一方の区分だけを取り除いた木を、残っている区分ごとに確かめる。最後の1区分だけを取り除くと道具も消えるので、その区分は
-      # 対象にならない（none）。対象を受け取れなければ、何も確かめずに成功しないよう落とす。
+      # 最後の区分を取り除くと検査に使う道具も消えるので、対象が無ければ none を受け取る。空は受け渡しの失敗で、何も確かめずに
+      # 成功しないよう落とす。
       - name: Remove each class alone and check the tree
         shell: bash
         env:

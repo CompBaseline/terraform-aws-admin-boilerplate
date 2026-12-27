@@ -1,7 +1,6 @@
 name: Sample Remove Tree
 
-# サンプルを取り除いた後の木で、Policy を走らせる。gate は、変更が取り除きに関わるときだけ呼ぶ（検査の宣言の select。
-# ADR-0603 決定17）。
+# 取り除く区分をすべて取り除いた後の木で、Policy を走らせる。Pull Request では、変更が取り除きに関わるときに選ばれる（ADR-0603 決定17）。
 
 on:
   workflow_call:
