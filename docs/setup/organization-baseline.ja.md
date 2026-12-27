@@ -204,6 +204,8 @@ StackSet と stack instance を作るのは、新しい管理アカウントの�
 
 アカウントは `env/admin/identity/main.tf` の `bootstrapping` に入れずに作る。作る変更で入れると、CI の plan の role の policy に、まだ ID の決まらないアカウントへの引き受けが入り、作成の plan で文書が決まらず Policy Test が落ちる。作ったアカウントには作成の時から `deny-bootstrap-role` が付き、`OrganizationAccountAccessRole` と立ち上げの読み取りの role が使えない。
 
+SCP の文のうち2つは、作るアカウントに左右される。作る変更では、その env を `deny-enable-region` の例外（`usecases/organization-baseline/internal/organization/policies.tf` の `unused_region_exception_patterns`）に足さない。例外はアカウントの ID を持つので、作成の plan で文書が決まらず Policy Test が落ちる。次の変更で足す。Prod に置くアカウントなら、作る変更が `conftest/plan/decl.json` の `organization_baseline.prod_without_preview` に、`deny-bootstrap-role` の文 `DenyOrganizationAccountAccessRole` を理由と issue の番号を添えて足す。アカウントそのものに付くので、予告の policy を通せない。項目は apply の直後の変更で取り除く。
+
 立ち上げるアカウントは、作った後の別の Pull Request で `bootstrapping` に足して開く。立ち上げと、立ち上げを閉じる手順は [メンバーアカウントの立ち上げ 手順書](member-bootstrap.md) が持つ。
 
 アカウントを廃止して閉じる順序は、[アカウントの閉鎖の手順書](account-closure.md)に在る。閉じると決める前に読む。
