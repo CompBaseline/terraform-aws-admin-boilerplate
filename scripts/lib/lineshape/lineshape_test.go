@@ -38,7 +38,6 @@ func gitT(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// treeOf は、files だけを持つ commit を作り、git を起動する関数と SHA を返します。
 func treeOf(t *testing.T, files map[string]string) (func(args ...string) (string, error), string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -85,12 +84,13 @@ func Test_Of(t *testing.T) {
 		files map[string]string
 		want  error
 	}{
-		"別に持つ形で、道具だけが無い木":        {map[string]string{gatePath: "x", removalPath: dispatchOn, checksdecl.File: selecting}, ErrShape},
-		"どの形でもない木（線の検証が無い）":      {map[string]string{checksdecl.File: plain}, ErrShape},
-		"検査の宣言が無い木":              {map[string]string{gatePath: "x"}, ErrRead},
-		"検査の宣言が JSON でない木":       {map[string]string{gatePath: "x", checksdecl.File: "{"}, ErrRead},
-		"取り除きの検証の on: を読めない木":    {map[string]string{gatePath: "x", removalPath: "jobs: {}\n", checksdecl.File: selecting}, ErrRead},
-		"取り除きの検証が YAML として読めない木": {map[string]string{gatePath: "x", removalPath: "on: [\n", checksdecl.File: selecting}, ErrRead},
+		"別に持つ形で、道具だけが無い木":           {map[string]string{gatePath: "x", removalPath: dispatchOn, checksdecl.File: selecting}, ErrShape},
+		"どの形でもない木（線の検証が無い）":         {map[string]string{checksdecl.File: plain}, ErrShape},
+		"道具も取り除きの検証も無いのに、検査の宣言が残る木": {map[string]string{gatePath: "x", checksdecl.File: selecting}, ErrShape},
+		"検査の宣言が無い木":                 {map[string]string{gatePath: "x"}, ErrRead},
+		"検査の宣言が JSON でない木":          {map[string]string{gatePath: "x", checksdecl.File: "{"}, ErrRead},
+		"取り除きの検証の on: を読めない木":       {map[string]string{gatePath: "x", removalPath: "jobs: {}\n", checksdecl.File: selecting}, ErrRead},
+		"取り除きの検証が YAML として読めない木":    {map[string]string{gatePath: "x", removalPath: "on: [\n", checksdecl.File: selecting}, ErrRead},
 	} {
 		t.Run(name+"は落とす", func(t *testing.T) {
 			t.Parallel()
@@ -106,6 +106,21 @@ func Test_Of(t *testing.T) {
 		run, _ := treeOf(t, map[string]string{checksdecl.File: plain})
 		_, err := Of(run, strings.Repeat("0", 40))
 		require.ErrorIs(t, err, ErrRead)
+	})
+	t.Run("取り除きの検証の blob だけを読めなくても、形を決めない", func(t *testing.T) {
+		t.Parallel()
+		run, sha := treeOf(t, map[string]string{gatePath: "x", removalPath: dispatchOn, checksdecl.File: selecting})
+		reads := 0
+		got, err := Of(func(args ...string) (string, error) {
+			if args[0] == "cat-file" {
+				if reads++; reads == 1 {
+					return "", xerrors.New("壊れた object")
+				}
+			}
+			return run(args...)
+		}, sha)
+		require.ErrorIs(t, err, ErrRead)
+		assert.Zero(t, got)
 	})
 	t.Run("blob を読めなければ、形を決めない", func(t *testing.T) {
 		t.Parallel()
@@ -124,6 +139,11 @@ func Test_facts_shape(t *testing.T) {
 	t.Parallel()
 
 	for name, f := range map[string]facts{
+		"線の検証が2つとも在り、ほかは新しい形":      {verify: true, gate: true, removal: true, tool: true, selects: true, dispatch: true},
+		"線の検証が2つとも在り、ほかは旧い形":       {verify: true, gate: true, removal: true, tool: true, selects: true, push: true},
+		"旧い線の検証で、取り除きの検証がどちらでもない":  {verify: true, removal: true, tool: true, selects: true},
+		"新しい線の検証で、取り除きの検査の宣言が無い":   {gate: true, removal: true, tool: true, dispatch: true},
+		"旧い線の検証で、取り除きの検査の宣言だけが無い":  {verify: true, removal: true, tool: true, push: true},
 		"線の検証が2つとも在る":              {verify: true, gate: true},
 		"旧い線の検証で、取り除きの検証が手動":       {verify: true, removal: true, tool: true, selects: true, dispatch: true},
 		"旧い線の検証で、取り除きの検証が両方で起動":    {verify: true, removal: true, tool: true, selects: true, push: true, dispatch: true},
@@ -148,10 +168,21 @@ func Test_facts_shape(t *testing.T) {
 
 func Test_Shape_LineWorkflow(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, VerifyWorkflow, Bundled.LineWorkflow())
-	assert.Equal(t, GateWorkflow, Separate.LineWorkflow())
-	assert.Equal(t, GateWorkflow, Stripped.LineWorkflow())
-	assert.Empty(t, Shape(0).LineWorkflow())
+
+	for name, c := range map[string]struct {
+		shape Shape
+		want  string
+	}{
+		"取り除きの結果も受け取る形":  {Bundled, VerifyWorkflow},
+		"別に持つ形":          {Separate, GateWorkflow},
+		"別に持つ形から道具を外した木": {Stripped, GateWorkflow},
+		"どの形でもなければ空":     {0, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, c.shape.LineWorkflow())
+		})
+	}
 }
 
 func Test_entries(t *testing.T) {
@@ -178,6 +209,12 @@ func Test_entries(t *testing.T) {
 		assert.False(t, tool)
 	})
 	// remover:end
+	t.Run("実行権の付いた通常のファイルも読む", func(t *testing.T) {
+		t.Parallel()
+		blobs, _, err := entries("100755 blob aa\t" + gatePath + "\x00")
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{gatePath: "aa"}, blobs)
+	})
 	for name, listing := range map[string]string{
 		"空の一覧":               "",
 		"欄の足りない項目":           "100644 blob\t" + gatePath + "\x00",
@@ -198,9 +235,9 @@ func Test_events(t *testing.T) {
 		src  string
 		want []string
 	}{
-		"文字列":     {"on: push\n", []string{"push"}},
-		"列":       {bothOn, []string{"push", "workflow_dispatch"}},
-		"mapping": {dispatchOn, []string{"pull_request", "workflow_dispatch"}},
+		"文字列": {"on: push\n", []string{"push"}},
+		"列":   {bothOn, []string{"push", "workflow_dispatch"}},
+		"イベントの名前を鍵に持つ対応": {dispatchOn, []string{"pull_request", "workflow_dispatch"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -212,6 +249,8 @@ func Test_events(t *testing.T) {
 	for name, src := range map[string]string{
 		"on: が無い":       "jobs: {}\n",
 		"on: が空":        "on:\njobs: {}\n",
+		"列が0件":          "on: []\n",
+		"対応が0件":         "on: {}\n",
 		"列の要素が文字列でない":   "on: [[push]]\n",
 		"on: を2つ持つ":     "on: push\non: workflow_dispatch\n",
 		"別名（alias）で書いた": "x: &e [push]\non: *e\n",
@@ -219,7 +258,7 @@ func Test_events(t *testing.T) {
 		t.Run(name+"なら誤り", func(t *testing.T) {
 			t.Parallel()
 			_, err := events(src)
-			require.Error(t, err)
+			require.ErrorIs(t, err, ErrRead)
 		})
 	}
 }
@@ -227,13 +266,33 @@ func Test_events(t *testing.T) {
 func Test_hasSelect(t *testing.T) {
 	t.Parallel()
 
-	got, err := hasSelect(plain)
-	require.NoError(t, err, "知らない鍵が在っても読む")
-	assert.False(t, got)
-	got, err = hasSelect(selecting)
-	require.NoError(t, err)
-	assert.True(t, got)
-	for name, src := range map[string]string{"JSON でない": "x", "検査が0件": `{"checks": []}`, "checks が無い": `{}`} {
+	t.Run("知らない鍵だけの宣言には、取り除きの検査が無い", func(t *testing.T) {
+		t.Parallel()
+		got, err := hasSelect(plain)
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+	t.Run("select を持つ検査が在る", func(t *testing.T) {
+		t.Parallel()
+		got, err := hasSelect(selecting)
+		require.NoError(t, err)
+		assert.True(t, got)
+	})
+	for name, src := range map[string]string{
+		"値が null": `{"checks": [{"select": null}]}`, "綴りの大小が違う": `{"checks": [{"Select": "removal"}]}`,
+	} {
+		t.Run(name+"でも、鍵が在れば検査が在ると読む", func(t *testing.T) {
+			t.Parallel()
+			got, err := hasSelect(src)
+			require.NoError(t, err)
+			assert.True(t, got)
+		})
+	}
+	for name, src := range map[string]string{
+		"検査が null だけ": `{"checks": [null]}`, "select を持つ検査の後に空の検査": `{"checks": [{"select": "removal"}, {}]}`,
+		"JSON でない": "x", "検査が0件": `{"checks": []}`, "checks が無い": `{}`, "YAML としてだけ読める": "checks: [{name: a}]",
+		"検査の鍵が重複": `{"checks": [{"name": "a", "select": "removal", "select": null}]}`, "checks が重複": `{"checks": [{"select": "removal"}], "checks": [{"name": "a"}]}`,
+	} {
 		t.Run(name+"なら読めない", func(t *testing.T) {
 			t.Parallel()
 			_, err := hasSelect(src)
@@ -241,3 +300,16 @@ func Test_hasSelect(t *testing.T) {
 		})
 	}
 }
+
+// remover:begin
+
+func Test_Separable(t *testing.T) {
+	t.Parallel()
+
+	t.Run("取り除く道具の置き場を持てば、別に持つ形を見分けられる", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, Separable())
+	})
+}
+
+// remover:end

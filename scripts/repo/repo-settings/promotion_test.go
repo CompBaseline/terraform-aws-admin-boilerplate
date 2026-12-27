@@ -273,9 +273,18 @@ type reporterRepo struct {
 
 func newReporterRepo(t *testing.T, candidate func(dir string)) reporterRepo {
 	t.Helper()
+	return newReporterRepoFrom(t, nil, candidate)
+}
+
+// newReporterRepoFrom は、[newReporterRepo] の base の木を、trusted で変えてから作る。
+func newReporterRepoFrom(t *testing.T, trusted, candidate func(dir string)) reporterRepo {
+	t.Helper()
 	dir := t.TempDir()
 	gitT(t, dir, "init", "-q", "-b", "admin")
 	writeReporterTree(t, dir)
+	if trusted != nil {
+		trusted(dir)
+	}
 	gitT(t, dir, "add", "-A")
 	gitT(t, dir, "commit", "-q", "-m", "base")
 	r := reporterRepo{dir: dir, base: gitT(t, dir, "rev-parse", "HEAD")}
@@ -679,6 +688,13 @@ func Test_mergedReporters_shape(t *testing.T) {
 		_, c := newFakeGitHub(t, reporterRoutes(t, r, expectedRuns, suites))
 		require.NoError(t, mergedReporters(r.dir, c, repo, "7", r.head, realGit, &bytes.Buffer{}))
 	})
+	t.Run("checkout している木ではなく、昇格した head の形で決める", func(t *testing.T) {
+		t.Parallel()
+		r := newReporterRepo(t, renamed)
+		gitT(t, r.dir, "switch", "-q", "--detach", r.base)
+		_, c := newFakeGitHub(t, reporterRoutes(t, r, expectedRuns, suites))
+		require.NoError(t, mergedReporters(r.dir, c, repo, "7", r.head, realGit, &bytes.Buffer{}))
+	})
 	t.Run("前の名前の workflow が同じ context を報告していれば、正しいものと混ざっていても落ちる", func(t *testing.T) {
 		t.Parallel()
 		r := newReporterRepo(t, renamed)
@@ -688,6 +704,15 @@ func Test_mergedReporters_shape(t *testing.T) {
 		require.ErrorIs(t, mergedReporters(r.dir, c, repo, "7", r.head, realGit, &out), errReporter)
 		assert.Contains(t, out.String(), "check run 5（line-gate）を .github/workflows/line-verify.yaml が報告しています")
 	})
+	t.Run("新しい名前の先頭へ前の形の木を昇格した後は、前の名前の線の検証を期待する", func(t *testing.T) {
+		t.Parallel()
+		r := newReporterRepoFrom(t, renamed, func(dir string) {
+			require.NoError(t, os.Remove(filepath.Join(dir, gate)))
+			writeFile(t, dir, workflowsDir+"/line-verify.yaml", lineVerifyFixture)
+		})
+		_, c := newFakeGitHub(t, reporterRoutes(t, r, expectedRuns, expectedSuites))
+		require.NoError(t, mergedReporters(r.dir, c, repo, "7", r.head, realGit, &bytes.Buffer{}))
+	})
 	t.Run("どの形でもない head なら、期待を決めずに落ちる", func(t *testing.T) {
 		t.Parallel()
 		r := newReporterRepo(t, func(dir string) { writeFile(t, dir, gate, lineVerifyFixture) })
@@ -695,3 +720,55 @@ func Test_mergedReporters_shape(t *testing.T) {
 		require.ErrorIs(t, mergedReporters(r.dir, c, repo, "7", r.head, realGit, &bytes.Buffer{}), lineshape.ErrShape)
 	})
 }
+
+// remover:begin
+
+func Test_mergeSource_separate(t *testing.T) {
+	t.Parallel()
+
+	r := newSourceRepo(t)
+	head := shapedHead(t, r, func(dir string) { writeShape(t, dir, lineshape.Separate) })
+	merge := func(t *testing.T, removal ...lineRun) (string, error) {
+		t.Helper()
+		routes := mergeSourceRoutes(t, head, r.base)
+		delete(routes, lineRunsTarget(testLine, head))
+		for k, v := range sourceRoutes(t, gateSource, testLine, head, lineRun{id: 11}) {
+			routes[k] = v
+		}
+		for k, v := range sourceRoutes(t, removalSource, testLine, head, removal...) {
+			routes[k] = v
+		}
+		_, c := newFakeGitHub(t, routes)
+		var out bytes.Buffer
+		err := mergeSource(r.dir, c, repo, "7", head, realGit, &out)
+		return out.String(), err
+	}
+
+	t.Run("取り除きの検証を別に持つ head は、両方の run が成功していれば通る", func(t *testing.T) {
+		t.Parallel()
+		out, err := merge(t, lineRun{id: 21})
+		require.NoError(t, err)
+		assert.Contains(t, out, "手動で起動した取り除きの検証が成功しています")
+	})
+	t.Run("取り除きの検証の run が無ければ、merge のコマンドを出さずに落ちる", func(t *testing.T) {
+		t.Parallel()
+		out, err := merge(t)
+		require.ErrorIs(t, err, errRemovalVerify)
+		assert.NotContains(t, out, "gh pr merge")
+	})
+	t.Run("source も、head の木の形で求める run を決める", func(t *testing.T) {
+		t.Parallel()
+		source := func(removal ...lineRun) error {
+			routes := sourceRoutes(t, gateSource, testLine, head, lineRun{id: 11})
+			for k, v := range sourceRoutes(t, removalSource, testLine, head, removal...) {
+				routes[k] = v
+			}
+			_, c := newFakeGitHub(t, routes)
+			return run([]string{"source", "-repo=o/r", "-base", "admin", "-base-sha", r.base, "-head-sha", head, "-default", testLine}, fixedWD(r.dir), c, &bytes.Buffer{})
+		}
+		require.NoError(t, source(lineRun{id: 21}))
+		require.ErrorIs(t, source(), errRemovalVerify)
+	})
+}
+
+// remover:end

@@ -196,6 +196,7 @@ func Test_run(t *testing.T) {
 		assert.Equal(t, "repo-settings: contract event line-verify.yaml push\nrepo-settings: contract job line-verify.yaml line-gate\n", out.String())
 	})
 
+	// remover:begin
 	t.Run("contract-removal も、同じ条件で、取り除きの検証を別に持つ木の契約の行だけを出す", func(t *testing.T) {
 		t.Parallel()
 		var out bytes.Buffer
@@ -204,6 +205,7 @@ func Test_run(t *testing.T) {
 		assert.Equal(t, "repo-settings: contract event line-gate.yaml push\nrepo-settings: contract job line-gate.yaml line-gate\n"+
 			"repo-settings: contract event removal-gate.yaml workflow_dispatch\nrepo-settings: contract job removal-gate.yaml removed-tree-gate\n", out.String())
 	})
+	// remover:end
 
 	t.Run("create-deploy-branch は -env が無ければ errDeployEnvArg", func(t *testing.T) {
 		t.Parallel()

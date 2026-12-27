@@ -169,7 +169,6 @@ func parseFlags(sub string, rest []string) (runFlags, error) {
 	return f, nil
 }
 
-// dispatch は、契約を出すもの（subContract・subContractRemoval）のほかのサブコマンド sub を、flag の検査を済ませてから呼びます。
 func dispatch(ctx context.Context, sub, root string, f runFlags, c githubClient, out io.Writer) error {
 	switch sub {
 	case "apply":

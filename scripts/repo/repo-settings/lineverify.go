@@ -11,8 +11,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// lineSource は、出所の検査が線の commit に成功を求める run の1種類。workflow のファイル・起動のイベント・成功を決める job と、
-// 成功が無いときの誤りを持つ。
+// lineSource は、出所の検査が線の commit に成功を求める run の1種類です。
 type lineSource struct {
 	workflow, event, job string
 	missing              error
@@ -20,7 +19,6 @@ type lineSource struct {
 
 func (s lineSource) path() string { return workflowsDir + "/" + s.workflow }
 
-// contract は、s の探し方を `<種類> <workflow> <値>` の行で返します。
 func (s lineSource) contract() []string {
 	return []string{"event " + s.workflow + " " + s.event, "job " + s.workflow + " " + s.job}
 }
@@ -58,25 +56,27 @@ func sourcesOf(s lineshape.Shape) ([]lineSource, error) {
 	}
 }
 
-// headShape は、root の clone の git の object から、commit sha の木の形を読みます。
 func headShape(run func(dir string, args ...string) (string, error), root, sha string) (lineshape.Shape, error) {
 	return lineshape.Of(func(args ...string) (string, error) { return run(root, args...) }, sha)
 }
 
-// lineVerifyContract は、取り除きの検証を別に持たない木について、出所の検査が GitHub で探す線の検証の形を、`<種類> <workflow>
-// <値>` の行で返します（ADR-0603 決定50 の互換の検査が読む）。値は [verifySource] が照らすものから取り、探し方と別に持たない。
+// lineVerifyContract は、[lineshape.Bundled] の木について、出所の検査が探す run の契約を返します（ADR-0603 決定50 の互換の検査が
+// 読む）。[verifySource] と同じ定義を使います。
 func lineVerifyContract() []string { return bundledSource.contract() }
 
-// removalContract は、取り除きの検証を別に持つ木について、[lineVerifyContract] と同じ形の行を返します。
+// removalContract は、取り除きの検証を別に持つ形の木について、[lineVerifyContract] と同じ形の行を返します。[lineshape.Separate] の木を
+// 見分けられない受付は、その木を拒むので、取り除きの検証の行を出さない。
 func removalContract() []string {
+	if !lineshape.Separable() {
+		return gateSource.contract()
+	}
 	return append(gateSource.contract(), removalSource.contract()...)
 }
 
 // lineVerifyBudget は、線の検証の run を読む GitHub の REST への要求全体の上限。出所の検査の job の timeout-minutes より短くする。
 const lineVerifyBudget = 4 * time.Minute
 
-// lineVerifier は、形 shape の木の commit sha に求める run（[sourcesOf]）が、線 line について在り、成功しているかを確かめる。
-// テストが差し替える継ぎ目である。
+// lineVerifier は、形 shape の木の commit sha に求める run（[sourcesOf]）が、線 line について在り、成功しているかを確かめます。
 type lineVerifier func(line, sha string, shape lineshape.Shape) error
 
 // githubLineVerifier は、c の REST の根と token で、repo の線の検証の run を読む [lineVerifier] を返します。repo か token が
@@ -117,8 +117,8 @@ func verifyLine(a ghactions.API, line, sha string, shape lineshape.Shape) error 
 // 同じ attempt の s の job が success であることを確かめます。check の名前は見ない —— 名前は、head の木の workflow の同じ名前の
 // job でも満たせる（ADR-0603 決定31・38）。
 //
-// run が無いか、どれも成功と数えられなければ s.missing。一覧か、どれか1つの run の記録を読み切れなければ、ほかの run が
-// 成功していても [ghactions.ErrAPI]（すべての run を読んでから決める）。
+// run が無いか、どれも成功と数えられなければ s.missing。成功を見つけても残りの run を確かめ、一覧か run の記録を読み切れなければ
+// [ghactions.ErrAPI]。
 func verifySource(a ghactions.API, s lineSource, line, sha string) error {
 	runs, err := ghactions.Runs(a, s.workflow, url.Values{"event": {s.event}, "branch": {line}, "head_sha": {sha}})
 	if err != nil {

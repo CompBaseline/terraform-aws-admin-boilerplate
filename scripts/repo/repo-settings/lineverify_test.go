@@ -368,22 +368,38 @@ func Test_lineVerifyContract(t *testing.T) {
 	})
 }
 
+// remover:begin
+
 func Test_removalContract(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []string{
-		"event line-gate.yaml push", "job line-gate.yaml line-gate",
-		"event removal-gate.yaml workflow_dispatch", "job removal-gate.yaml removed-tree-gate",
-	}, removalContract())
+
+	t.Run("線の検証と取り除きの検証の event と job を、字面の値で出す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{
+			"event line-gate.yaml push", "job line-gate.yaml line-gate",
+			"event removal-gate.yaml workflow_dispatch", "job removal-gate.yaml removed-tree-gate",
+		}, removalContract())
+	})
 }
+
+// remover:end
 
 func Test_lineSource_contract(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []string{"event a.yaml push", "job a.yaml b"}, lineSource{workflow: "a.yaml", event: "push", job: "b"}.contract())
+
+	t.Run("event と job を1行ずつ出す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"event a.yaml push", "job a.yaml b"}, lineSource{workflow: "a.yaml", event: "push", job: "b"}.contract())
+	})
 }
 
 func Test_lineSource_path(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, ".github/workflows/a.yaml", lineSource{workflow: "a.yaml"}.path())
+
+	t.Run("リポジトリ直下からの位置を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, ".github/workflows/a.yaml", lineSource{workflow: "a.yaml"}.path())
+	})
 }
 
 func Test_sourcesOf(t *testing.T) {
@@ -453,6 +469,7 @@ func Test_verifySource(t *testing.T) {
 			err := verify(t, c.run)
 			require.ErrorIs(t, err, errRemovalVerify)
 			assert.Contains(t, err.Error(), c.want)
+			assert.Contains(t, err.Error(), "gh workflow run removal-gate.yaml --ref "+testLine)
 		})
 	}
 	t.Run("run が0件なら、起動するコマンドを挙げて失敗する", func(t *testing.T) {
@@ -495,7 +512,31 @@ func Test_verifyLine_sources(t *testing.T) {
 		err := verify(t, lineshape.Separate, nil, removal, nil)
 		require.ErrorIs(t, err, errLineVerify)
 		require.NotErrorIs(t, err, errRemovalVerify)
+		assert.NotContains(t, err.Error(), "gh workflow run", "push で起動する検証に、手動の起動を案内しない")
 	})
+	t.Run("どの形でもなければ、何も問わずに落ちる", func(t *testing.T) {
+		t.Parallel()
+		f, c := newFakeGitHub(t, nil)
+		require.ErrorIs(t, githubLineVerifier(c, repo)(testLine, testHead, 0), lineshape.ErrShape)
+		assert.Zero(t, requestCount(f))
+	})
+	truncated := map[string]string{
+		"run の一覧": runsTarget(removalSource, testLine, testHead),
+		"job の一覧": "GET /repos/o/r/actions/runs/21/attempts/1/jobs?per_page=100",
+	}
+	for name, target := range truncated {
+		t.Run("取り除きの検証の"+name+"が total_count に届かなければ、成功が見えていても落ちる", func(t *testing.T) {
+			t.Parallel()
+			err := verify(t, lineshape.Separate, gate, removal, func(r map[string]fakeResponse) {
+				require.Contains(t, r, target)
+				var body map[string]any
+				require.NoError(t, json.Unmarshal([]byte(r[target].body), &body))
+				body["total_count"] = 9
+				r[target] = ok(mustJSON(t, body))
+			})
+			require.ErrorIs(t, err, ghactions.ErrAPI)
+		})
+	}
 	t.Run("別に持つ形で、どちらも無ければ、両方を挙げる", func(t *testing.T) {
 		t.Parallel()
 		err := verify(t, lineshape.Separate, nil, nil, nil)

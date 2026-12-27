@@ -67,7 +67,8 @@ func newSourceRepo(t *testing.T) sourceRepo {
 	return r
 }
 
-// writeShape は、root の木を、形 s の線の検証・取り除きの検証・取り除く道具・検査の宣言だけを持つものにします。
+// writeShape は、root の線の検証の workflow と検査の宣言を、形 s のものに差し替えます。[lineshape.Separate] では、取り除きの検証の
+// workflow と道具も足します。
 func writeShape(t *testing.T, root string, s lineshape.Shape) {
 	t.Helper()
 	for _, name := range []string{lineshape.VerifyWorkflow, lineshape.GateWorkflow} {
@@ -366,7 +367,7 @@ func Test_git(t *testing.T) {
 	})
 }
 
-// shapedHead は、[newSourceRepo] の線の先頭に、木を edit で変えた commit を積み、origin の線の ref も進めて、その SHA を返します。
+// shapedHead は、edit で変えた線の commit を積み、origin/release/v1 もそこへ進めます。
 func shapedHead(t *testing.T, r sourceRepo, edit func(dir string)) string {
 	t.Helper()
 	gitT(t, r.dir, "switch", "-q", "rel")
@@ -415,8 +416,12 @@ func Test_checkSource_shape(t *testing.T) {
 
 func Test_headShape(t *testing.T) {
 	t.Parallel()
-	r := newSourceRepo(t)
-	got, err := headShape(git, r.dir, r.head)
-	require.NoError(t, err)
-	assert.Equal(t, lineshape.Bundled, got)
+
+	t.Run("head の木の形を、作業ツリーではなく object から読む", func(t *testing.T) {
+		t.Parallel()
+		r := newSourceRepo(t)
+		got, err := headShape(git, r.dir, r.head)
+		require.NoError(t, err)
+		assert.Equal(t, lineshape.Bundled, got)
+	})
 }

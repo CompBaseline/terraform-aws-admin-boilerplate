@@ -13,7 +13,6 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// 形を決めるファイルの位置。
 const (
 	workflows = ".github/workflows/"
 	// VerifyWorkflow は、取り除きの検査の結果も受け取る線の検証。
@@ -26,7 +25,6 @@ const (
 
 // remover:replace-begin
 
-// toolDirs は、取り除く道具の置き場。
 var toolDirs = []string{"scripts/release/sample-remove/"}
 
 // remover:replace-with
@@ -64,19 +62,17 @@ func (s Shape) LineWorkflow() string {
 	}
 }
 
-// facts は、木から読んだ、形を決める事実。
 type facts struct {
 	verify, gate, removal, tool, selects bool
 	push, dispatch                       bool
 }
 
-// shape は、事実の組から形を決める。どの形でもなければ ErrShape。
 func (f facts) shape() (Shape, error) {
 	bare := !f.tool && !f.removal && !f.selects
 	switch {
-	case f.verify && !f.gate && (bare || f.tool && f.removal && f.push && !f.dispatch):
+	case f.verify && !f.gate && (bare || f.tool && f.selects && f.removal && f.push && !f.dispatch):
 		return Bundled, nil
-	case f.gate && !f.verify && f.tool && f.removal && f.dispatch && !f.push:
+	case f.gate && !f.verify && f.tool && f.selects && f.removal && f.dispatch && !f.push:
 		return Separate, nil
 	case f.gate && !f.verify && bare:
 		return Stripped, nil
@@ -84,6 +80,9 @@ func (f facts) shape() (Shape, error) {
 	return 0, xerrors.Wrapf(ErrShape, "%s %t・%s %t・%s %t（push %t・workflow_dispatch %t）・取り除く道具 %t・取り除きの検査の宣言 %t",
 		VerifyWorkflow, f.verify, GateWorkflow, f.gate, RemovalWorkflow, f.removal, f.push, f.dispatch, f.tool, f.selects)
 }
+
+// Separable は、[Separate] の木を見分けられるかを返す。取り除く道具を外したリポジトリでは偽。
+func Separable() bool { return len(toolDirs) > 0 }
 
 // Of は、commit sha の木の形を返す。run は git を起動して標準出力を返す。木か、形を決めるファイルを読めなければ ErrRead、
 // どの形でもなければ ErrShape。
@@ -113,7 +112,7 @@ func Of(run func(args ...string) (string, error), sha string) (Shape, error) {
 		}
 		names, err := events(body)
 		if err != nil {
-			return 0, xerrors.Wrapf(ErrRead, "%s: %v", RemovalWorkflow, err)
+			return 0, err
 		}
 		f.push, f.dispatch = slices.Contains(names, "push"), slices.Contains(names, "workflow_dispatch")
 	}
@@ -154,13 +153,12 @@ func entries(listing string) (map[string]string, bool, error) {
 	return blobs, tool, nil
 }
 
-// events は、workflow の本文 src の on: のイベントの名前を返す。on: の3つの書き方のどれでもなければ誤り。
 func events(src string) ([]string, error) {
 	var w struct {
 		On yaml.Node `yaml:"on"`
 	}
 	if err := yaml.Unmarshal([]byte(src), &w); err != nil {
-		return nil, err
+		return nil, xerrors.Wrapf(ErrRead, "%s: %v", RemovalWorkflow, err)
 	}
 	var nodes []*yaml.Node
 	switch w.On.Kind {
@@ -173,36 +171,45 @@ func events(src string) ([]string, error) {
 			nodes = append(nodes, w.On.Content[i])
 		}
 	default:
-		return nil, xerrors.New("on: を読めません")
+		return nil, xerrors.Wrapf(ErrRead, "%s の on: を読めません", RemovalWorkflow)
+	}
+	if len(nodes) == 0 {
+		return nil, xerrors.Wrapf(ErrRead, "%s の on: にイベントがありません", RemovalWorkflow)
 	}
 	names := make([]string, 0, len(nodes))
 	for _, n := range nodes {
 		if n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
-			return nil, xerrors.Newf("on: の %d 行目をイベントの名前として読めません", n.Line)
+			return nil, xerrors.Wrapf(ErrRead, "%s の %d 行目をイベントの名前として読めません", RemovalWorkflow, n.Line)
 		}
 		names = append(names, n.Value)
 	}
 	return names, nil
 }
 
-// hasSelect は、検査の宣言の本文 src に、取り除きに関わるかで選ぶ検査が在るかを返す。[checksdecl.Parse] を使わない。受付は
-// デプロイブランチの先頭のコードで動くので、知らない鍵を拒むと、宣言に鍵を足した commit を昇格できなくなる。
+// hasSelect は、知らない鍵を拒まない（[checksdecl.Parse] は拒む）。受付はデプロイブランチの先頭のコードで動くので、拒むと、宣言に鍵を
+// 足した commit を昇格できなくなる。重複した鍵は拒む（encoding/json は後の値だけを採るので、YAML として読む）。値と大文字小文字は
+// 問わず、鍵が在れば検査が在ると読む。
 func hasSelect(src string) (bool, error) {
 	var d struct {
-		Checks []struct {
-			Select *json.RawMessage `json:"select"`
-		} `json:"checks"`
+		Checks []map[string]any `yaml:"checks"`
 	}
-	if err := json.Unmarshal([]byte(src), &d); err != nil {
+	if !json.Valid([]byte(src)) {
+		return false, xerrors.Wrapf(ErrRead, "%s が JSON ではありません", checksdecl.File)
+	}
+	if err := yaml.Unmarshal([]byte(src), &d); err != nil {
 		return false, xerrors.Wrapf(ErrRead, "%s: %v", checksdecl.File, err)
 	}
 	if len(d.Checks) == 0 {
 		return false, xerrors.Wrapf(ErrRead, "%s に検査がありません", checksdecl.File)
 	}
-	for _, c := range d.Checks {
-		if c.Select != nil {
-			return true, nil
+	selects := false
+	for i, c := range d.Checks {
+		if len(c) == 0 {
+			return false, xerrors.Wrapf(ErrRead, "%s の %d 番目の検査が空です", checksdecl.File, i+1)
+		}
+		for k := range c {
+			selects = selects || strings.EqualFold(k, "select")
 		}
 	}
-	return false, nil
+	return selects, nil
 }

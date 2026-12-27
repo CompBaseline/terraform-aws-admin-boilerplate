@@ -451,6 +451,30 @@ func Test_removalReasons(t *testing.T) {
 			r: result{out: "❌ repo-settings: usage: repo-settings <apply|check>\n", code: 1}, files: both, shape: lineshape.Separate,
 			want: []string{"先頭の repo-settings が contract-removal の入口を持ちません。先に、取り除きの検証を求める受付を、このデプロイブランチへ昇格してください"},
 		},
+		"道具を外した木でも、線の検証の job が違えば理由": {
+			r: result{out: removalOK}, files: map[string]string{"line-gate.yaml": strings.Replace(lineGateYAML, "  line-gate:", "  x:", 1)}, shape: lineshape.Stripped,
+			want: []string{"merge の木の line-gate.yaml に、出所の検査が探す job line-gate がありません"},
+		},
+		"道具を外した木でも、線の検証が push で起動しなければ理由": {
+			r: result{out: removalOK}, files: map[string]string{"line-gate.yaml": strings.Replace(lineGateYAML, "on: push", "on: workflow_dispatch", 1)}, shape: lineshape.Stripped,
+			want: []string{"merge の木の line-gate.yaml が、出所の検査が探す push で起動しません"},
+		},
+		"event が重複して job が欠ければ、行数が揃っても理由": {
+			r: result{out: strings.Replace(removalOK, "job removal-gate.yaml removed-tree-gate", "event removal-gate.yaml workflow_dispatch", 1)}, files: both, shape: lineshape.Separate,
+			want: []string{"先頭の repo-settings contract-removal が、removal-gate.yaml の job の行を出しません"},
+		},
+		"job が重複して event が欠ければ、行数が揃っても理由": {
+			r: result{out: strings.Replace(removalOK, "event removal-gate.yaml workflow_dispatch", "job removal-gate.yaml removed-tree-gate", 1)}, files: both, shape: lineshape.Separate,
+			want: []string{"先頭の repo-settings contract-removal が、removal-gate.yaml の event の行を出しません"},
+		},
+		"契約が指す線の検証が merge の木に無ければ理由": {
+			r: result{out: removalOK}, files: map[string]string{"removal-gate.yaml": removalGateYAML}, shape: lineshape.Separate,
+			want: []string{"merge の木に workflow line-gate.yaml がありません: " + assert.AnError.Error(), "merge の木に workflow line-gate.yaml がありません: " + assert.AnError.Error()},
+		},
+		"読めない契約の行は捨てずに理由": {
+			r: result{out: removalOK + "repo-settings: contract job line-gate.yaml line-gate x\n"}, files: both, shape: lineshape.Separate,
+			want: []string{`repo-settings の契約の行 "job line-gate.yaml line-gate x" を読めません`},
+		},
 		"入口が失敗すれば理由": {
 			r: result{out: "boom\n", code: 1}, files: both, shape: lineshape.Separate, want: []string{"先頭の repo-settings contract-removal が失敗しました: boom"},
 		},
@@ -481,13 +505,32 @@ func Test_removalReasons(t *testing.T) {
 func Test_contractReasons_shape(t *testing.T) {
 	t.Parallel()
 
-	bins := map[string]string{"promotion-order": "promotion-order", "promotion-lock": "promotion-lock", "repo-settings": "repo-settings"}
-	f := okTools()
-	f.outputs["repo-settings contract-removal"] = result{out: removalOK}
-	files := okFiles()
-	delete(files, "line-verify.yaml")
-	files["line-gate.yaml"], files["removal-gate.yaml"] = lineGateYAML, removalGateYAML
-	assert.Empty(t, contractReasons(f.deps(), "tip", bins, wfOf(files), lineshape.Separate))
-	assert.Contains(t, f.calls, "repo-settings contract-removal")
-	assert.NotContains(t, f.calls, "repo-settings contract", "前の形の入口は求めない")
+	t.Run("別に持つ木では、先頭の宣言を置いた木で contract-removal だけを引数に起動する", func(t *testing.T) {
+		t.Parallel()
+		bins := map[string]string{"promotion-order": "promotion-order", "promotion-lock": "promotion-lock", "repo-settings": "repo-settings"}
+		f := okTools()
+		f.outputs["repo-settings contract-removal"] = result{out: removalOK}
+		files := okFiles()
+		delete(files, "line-verify.yaml")
+		files["line-gate.yaml"], files["removal-gate.yaml"] = lineGateYAML, removalGateYAML
+		assert.Empty(t, contractReasons(f.deps(), "tip", bins, wfOf(files), lineshape.Separate))
+		assert.Contains(t, f.calls, "repo-settings contract-removal")
+		assert.NotContains(t, f.calls, "repo-settings contract", "前の形の入口は求めない")
+		last := f.runs[len(f.runs)-1]
+		assert.Equal(t, "tip", last.cwd)
+		assert.Equal(t, []string{"contract-removal"}, last.args)
+	})
+}
+
+func Test_removalReasons_exec(t *testing.T) {
+	t.Parallel()
+
+	t.Run("起動できなければ理由にする", func(t *testing.T) {
+		t.Parallel()
+		d := okTools().deps()
+		d.exec = func(string, string, []string, ...string) (string, int, error) { return "", 0, os.ErrPermission }
+		got := removalReasons(d, "tip", "repo-settings", wfOf(nil), lineshape.Separate)
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0], "repo-settings を起動できません")
+	})
 }

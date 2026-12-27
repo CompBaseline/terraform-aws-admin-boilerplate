@@ -220,9 +220,8 @@ const entryRemoval = "contract-removal"
 // settingsUsage は、repo-settings が知らない入口に返す文の頭。
 const settingsUsage = "usage: repo-settings <"
 
-// contractReasons は、先頭の受付の道具（[contractTools]）の contract を tipDir（先頭の宣言を置いた木）で起動し、
-// その行を merge の木の workflow と照らします。merge の木の形 shape が [lineshape.Bundled] でなければ、repo-settings には
-// 代わりに [entryRemoval] を求める。
+// contractReasons は、先頭の受付の道具（[contractTools]）を tipDir（先頭の宣言を置いた木）で起動し、契約の行を merge の木の workflow と
+// 照らします。
 func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape) []string {
 	var reasons []string
 	for _, ct := range contractTools {
@@ -253,8 +252,8 @@ func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflow
 	return reasons
 }
 
-// removalReasons は、先頭の repo-settings（bin）の [entryRemoval] を tipDir で起動し、その行を merge の木の workflow と照らします。
-// shape が [lineshape.Stripped] なら、取り除きの検証の行は照らさない。残る行が線の検証の workflow を挙げなければ理由にする。
+// removalReasons は、先頭の repo-settings の [entryRemoval] の行を照らします。線の検証の event と job を必須とし、[lineshape.Separate] では
+// 取り除きの検証にも同じ2行を求め、[lineshape.Stripped] では取り除きの検証の行を照らさない。
 func removalReasons(d deps, tipDir, bin string, wf *workflows, shape lineshape.Shape) []string {
 	out, code, err := d.exec(bin, tipDir, nil, entryRemoval)
 	switch {
