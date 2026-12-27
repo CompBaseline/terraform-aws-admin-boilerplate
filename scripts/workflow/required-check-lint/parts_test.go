@@ -198,6 +198,13 @@ func Test_selectStepFindings(t *testing.T) {
 		return swap(t, src, "      - uses: actions/setup-go@x\n", "      - if: inputs.remove_samples\n        uses: ./.github/actions/apply-sample-removal\n        with:\n          artifact: sample-removal-removed-tree-rest\n      - uses: actions/setup-go@x\n")
 	}
 
+	t.Run("Verify の組の差分を当てる workflow も、取り除いた後の木で走る workflow として見る", func(t *testing.T) {
+		t.Parallel()
+		src := swap(t, called(t), "sample-removal-removed-tree-rest", "sample-removal-removed-tree-verify")
+		assert.Contains(t, find(t, src), "の 4 番目の step は")
+		assert.Empty(t, find(t, swap(t, src, "if: github.event_name == 'pull_request'\n", "if: github.event_name == 'pull_request' && !inputs.remove_samples\n")))
+	})
+
 	t.Run("取り除いた後の木でも走る workflow は、そのときに選ばない式だけを置ける", func(t *testing.T) {
 		t.Parallel()
 		src := called(t)

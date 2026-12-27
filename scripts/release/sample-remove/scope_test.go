@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -121,6 +122,28 @@ func Test_deriveScope(t *testing.T) {
 	})
 }
 
+func Test_toolPaths(t *testing.T) {
+	t.Parallel()
+	rest := []domain{
+		{name: "sample", paths: []string{"sample.txt"}},
+		{name: "paid", class: classLicensed, paths: []string{"paid.yaml"}},
+		{name: "tool", class: classRemover, paths: []string{"scripts/tool", "tool.yaml"}},
+		{name: "tool2", class: classRemover, paths: []string{"scripts/tool2"}},
+		{name: nsLanguage, class: classLanguage, paths: []string{"scripts/pair", "pair.yaml"}},
+	}
+
+	t.Run("取り除く道具と言語を選ぶ道具のファイルとディレクトリだけを、paths の順に返す", func(t *testing.T) {
+		t.Parallel()
+		paths := []string{"decl.json", "pair.yaml", "paid.yaml", "sample.txt", "scripts/lib/a/**", "scripts/pair/**", "scripts/tool/**", "scripts/tool2/**", "tool.yaml"}
+		assert.Equal(t, []string{"pair.yaml", "scripts/pair/**", "scripts/tool/**", "scripts/tool2/**", "tool.yaml"}, toolPaths(rest, paths))
+	})
+
+	t.Run("道具の domain が無ければ空", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, toolPaths(rest[:2], []string{"paid.yaml", "tool.yaml"}))
+	})
+}
+
 func Test_toolPackages(t *testing.T) {
 	t.Parallel()
 	root, ds, _ := scopeFixture(t)
@@ -175,6 +198,23 @@ func Test_checkScope(t *testing.T) {
 			root, ds, p := scopeFixture(t)
 			deriveAndWrite(t, root, ds, p)
 			writeTree(t, root, map[string]string{"scripts/lib/b/b.go": "package b\n\nimport _ \"scripts/lib/a2\"\n", "scripts/lib/a2/a.go": "package a2\n"})
+			require.ErrorIs(t, checkScope(root, ds, p), errScopeDrift)
+		})
+
+		t.Run("tool_paths だけが違っても errScopeDrift", func(t *testing.T) {
+			t.Parallel()
+			root, ds, p := scopeFixture(t)
+			deriveAndWrite(t, root, ds, p)
+			f := filepath.Join(root, removaltouch.File)
+			raw, err := os.ReadFile(f)
+			require.NoError(t, err)
+			s, err := removaltouch.ParseScope(raw)
+			require.NoError(t, err)
+			require.Len(t, s.ToolPaths, 2)
+			s.ToolPaths = s.ToolPaths[:1]
+			b, err := json.Marshal(s)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(f, b, 0o600))
 			require.ErrorIs(t, checkScope(root, ds, p), errScopeDrift)
 		})
 

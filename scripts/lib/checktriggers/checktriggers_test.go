@@ -232,10 +232,21 @@ func Test_put(t *testing.T) {
 
 func TestGroupWorkflow(t *testing.T) {
 	t.Parallel()
-	assert.Empty(t, GroupWorkflow(check("a", nil)))
-	assert.Equal(t, RemovalWorkflow, GroupWorkflow(checksdecl.Check{Select: checksdecl.SelectRemoval}))
-	assert.Equal(t, RemovalWorkflow, GroupWorkflow(checksdecl.Check{Select: checksdecl.SelectRemovalTool}))
-	assert.Equal(t, PlanWorkflow, GroupWorkflow(checksdecl.Check{PlanEnv: "dev"}))
+
+	for name, c := range map[string]struct {
+		check checksdecl.Check
+		want  string
+	}{
+		"束ねない検査は空":                  {check("a", nil), ""},
+		"select が removal の検査":      {checksdecl.Check{Select: checksdecl.SelectRemoval}, RemovalWorkflow},
+		"select が removal-tool の検査": {checksdecl.Check{Select: checksdecl.SelectRemovalTool}, RemovalWorkflow},
+		"plan_env を持つ検査":            {checksdecl.Check{PlanEnv: "dev"}, PlanWorkflow},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, GroupWorkflow(c.check))
+		})
+	}
 }
 
 func Test_layout_topKey(t *testing.T) {

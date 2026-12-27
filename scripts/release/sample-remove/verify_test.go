@@ -283,20 +283,22 @@ func Test_derivedPaths(t *testing.T) {
 			assert.Equal(t, slices.Compact(want), got)
 		})
 
-		t.Run("取り除いた後の木の線の検証の検査が select を持てば、呼ぶ検査を問わず空を返す", func(t *testing.T) {
-			t.Parallel()
-			root, _, p := fixturePlan(t)
-			d := withExcluded(treeFixture())
-			for i := range d.Checks {
-				if d.Checks[i].Name == removedtree.Rest.Check {
-					d.Checks[i].Select = checksdecl.SelectRemoval
+		for _, sel := range []string{checksdecl.SelectRemoval, checksdecl.SelectRemovalTool} {
+			t.Run("取り除いた後の木の線の検証の検査が select に "+sel+" を持てば、呼ぶ検査を問わず空を返す", func(t *testing.T) {
+				t.Parallel()
+				root, _, p := fixturePlan(t)
+				d := withExcluded(treeFixture())
+				for i := range d.Checks {
+					if d.Checks[i].Name == removedtree.Rest.Check {
+						d.Checks[i].Select = sel
+					}
 				}
-			}
-			d.Checks = append(d.Checks, lint("a/**"))
-			got, err := derivedPaths(root, p, d, removedtree.Rest)
-			require.NoError(t, err)
-			assert.Equal(t, []string{}, got)
-		})
+				d.Checks = append(d.Checks, lint("a/**"))
+				got, err := derivedPaths(root, p, d, removedtree.Rest)
+				require.NoError(t, err)
+				assert.Equal(t, []string{}, got)
+			})
+		}
 
 		t.Run("先の無いリンクの消すパスは、リンクの名前そのままで返す", func(t *testing.T) {
 			t.Parallel()
@@ -380,6 +382,17 @@ func Test_checkDerivedPaths(t *testing.T) {
 			require.ErrorIs(t, err, errDerivedPaths)
 			assert.Contains(t, err.Error(), "足りない: README.md / 余分: zz/**")
 		})
+
+		for _, g := range removedtree.Groups() {
+			t.Run(g.Check+" の paths だけが違っても、その組を挙げて落とす", func(t *testing.T) {
+				t.Parallel()
+				root, _, p := fixturePlan(t)
+				writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), g.Check, func(ps []string) []string { return append(ps, "zz/**") }))
+				err := checkDerivedPaths(root, p)
+				require.ErrorIs(t, err, errDerivedPaths)
+				assert.Contains(t, err.Error(), g.Check+": 足りない: なし / 余分: zz/**")
+			})
+		}
 
 		t.Run("宣言の paths が重なっていれば落とす", func(t *testing.T) {
 			t.Parallel()
@@ -492,10 +505,13 @@ func Test_writeDerivedPaths(t *testing.T) {
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("導いた paths を書き、checkDerivedPaths が通るようになる", func(t *testing.T) {
+		t.Run("両方の組の paths を一度に書き直し、checkDerivedPaths が通るようになる", func(t *testing.T) {
 			t.Parallel()
 			root, _, p := fixturePlan(t)
-			d := withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func([]string) []string { return []string{} })
+			d := withDerived(t, root, p, treeFixture())
+			for _, g := range removedtree.Groups() {
+				d = withTree(d, g.Check, func([]string) []string { return []string{"zz/**"} })
+			}
 			writeChecks(t, root, d)
 			require.ErrorIs(t, checkDerivedPaths(root, p), errDerivedPaths)
 			require.NoError(t, writeDerivedPaths(root, p))

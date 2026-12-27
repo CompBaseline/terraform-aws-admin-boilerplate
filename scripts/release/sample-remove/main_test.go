@@ -173,7 +173,7 @@ func Test_run(t *testing.T) {
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 
-		for _, args := range [][]string{nil, {"bogus"}, {"check", "x"}, {"paths-apply", "x"}, {"apply", "--force"}, {"apply", "--dry-run", "x"}} {
+		for _, args := range [][]string{nil, {"bogus"}, {"check", "x"}, {"paths-apply", "x"}, {"remaining", "x"}, {"apply", "--force"}, {"apply", "--dry-run", "x"}} {
 			t.Run("引数 "+strings.Join(args, " ")+" は使い方のエラーにする", func(t *testing.T) {
 				t.Parallel()
 				err := run(args, t.TempDir(), fixtureDomains, noList, &bytes.Buffer{})

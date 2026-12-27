@@ -126,10 +126,21 @@ func Test_validSelect(t *testing.T) {
 		require.ErrorIs(t, validSelect(c, at), ErrDecl)
 	})
 
-	t.Run("required でない select の検査は誤りにする", func(t *testing.T) {
-		t.Parallel()
-		c := base
-		c.Select, c.Required = SelectRemoval, boolp(false)
-		require.ErrorIs(t, validSelect(c, at), ErrDecl)
-	})
+	for _, sel := range []string{SelectRemoval, SelectRemovalTool} {
+		for name, change := range map[string]func(*Check){
+			"required でない":     func(c *Check) { c.Required = boolp(false) },
+			"scope が tree でない": func(c *Check) { c.Scope = ScopeChange },
+			"paths を持つ":        func(c *Check) { c.Paths = []string{"x/**"} },
+			"parts を持つ":        func(c *Check) { c.Parts = []Part{{Name: "p"}} },
+			"plan_env を持つ":     func(c *Check) { c.PlanEnv = "dev" },
+		} {
+			t.Run("select が "+sel+" で、"+name+"検査は誤りにする", func(t *testing.T) {
+				t.Parallel()
+				c := base
+				c.Select = sel
+				change(&c)
+				require.ErrorIs(t, validSelect(c, at), ErrDecl)
+			})
+		}
+	}
 }

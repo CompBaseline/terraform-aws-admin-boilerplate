@@ -152,6 +152,56 @@ func Test_removedFindings(t *testing.T) {
 			assert.Contains(t, got[0].Message, removedtree.Rest.Workflow+" がありません")
 		})
 
+		// 先に見る組の指摘が、後の組の指摘に置き換わらずに残ることも確かめる。
+		for name, c := range map[string]struct {
+			change func(byName map[string]wfDoc)
+			want   []string
+		}{
+			"Verify の workflow が無ければ落とす": {
+				func(byName map[string]wfDoc) { delete(byName, removedtree.Verify.Workflow) },
+				[]string{removedtree.Verify.Workflow + " がありません"},
+			},
+			"両方の workflow が無ければ、組ごとに落とす": {
+				func(byName map[string]wfDoc) {
+					delete(byName, removedtree.Verify.Workflow)
+					delete(byName, removedtree.Rest.Workflow)
+				},
+				[]string{removedtree.Verify.Workflow + " がありません", removedtree.Rest.Workflow + " がありません"},
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				in, byName := removedInput(t, removedDecl(), files)
+				c.change(byName)
+				got := removedFindings(in, byName, map[string]bool{})
+				require.Len(t, got, len(c.want), messages(got))
+				for i, w := range c.want {
+					assert.Contains(t, got[i].Message, w)
+				}
+			})
+		}
+
+		t.Run("Verify の検査を呼ぶ job が欠ければ、件数の差で落とす", func(t *testing.T) {
+			t.Parallel()
+			in, byName := removedInput(t, removedDecl(), files)
+			d := byName[removedtree.Verify.Workflow]
+			d.jobs = slices.DeleteFunc(slices.Clone(d.jobs), func(j wfJob) bool { return j.id == "call-go-test" })
+			byName[removedtree.Verify.Workflow] = d
+			got := removedFindings(in, byName, map[string]bool{})
+			assert.Contains(t, messages(got), "call-* の job は 1 件、checks.json の検査は 2 件です")
+			for _, f := range got {
+				assert.Equal(t, "wf/"+removedtree.Verify.Workflow, f.File)
+			}
+		})
+
+		t.Run("一方の workflow を読めなくても、もう一方は検査する", func(t *testing.T) {
+			t.Parallel()
+			in, byName := removedInput(t, removedDecl(), map[string]string{"a.yaml": removedCalledSrc})
+			got := removedFindings(in, byName, map[string]bool{removedtree.Verify.Workflow: true})
+			require.Len(t, got, 1, messages(got))
+			assert.Contains(t, got[0].Message, removedtree.Rest.Workflow+" がありません")
+		})
+
 		t.Run("走らせる検査が0件なら落とす", func(t *testing.T) {
 			t.Parallel()
 			decl := removedDecl()
@@ -202,6 +252,7 @@ func Test_removedFindings(t *testing.T) {
 			got := removedFindings(in, byName, map[string]bool{})
 			require.Len(t, got, 1, messages(got))
 			assert.Contains(t, got[0].Message, "artifact `"+removedtree.Rest.Artifact()+"` へ上げる step がありません")
+			assert.Equal(t, "wf/"+removedtree.Rest.Workflow, got[0].File)
 		})
 
 		t.Run("呼ばれる側がもう一方の組の差分を当てれば落とす", func(t *testing.T) {
@@ -211,6 +262,7 @@ func Test_removedFindings(t *testing.T) {
 			got := removedFindings(in, byName, map[string]bool{})
 			require.Len(t, got, 1, messages(got))
 			assert.Contains(t, got[0].Message, "artifact `"+removedtree.Rest.Artifact()+"` を渡す step がありません")
+			assert.Equal(t, "wf/a.yaml", got[0].File)
 		})
 
 		t.Run("取り除きの job が無ければ落とす", func(t *testing.T) {
@@ -228,6 +280,49 @@ func Test_removedFindings(t *testing.T) {
 			assert.Contains(t, messages(removedFindings(in, byName, map[string]bool{})), "checkout の直後に")
 		})
 	})
+}
+
+func Test_uploadsRemoval(t *testing.T) {
+	t.Parallel()
+	const (
+		upload = "      - uses: actions/upload-artifact@x\n        with:\n          name: d\n"
+		job    = "  prepare-removal:\n    runs-on: x\n"
+		other  = "  other:\n    runs-on: x\n    steps:\n"
+	)
+
+	for name, c := range map[string]struct {
+		jobs string
+		want bool
+	}{
+		"取り除きの job がその名前で上げれば真":      {job + "    steps:\n      - run: x\n" + upload, true},
+		"別の job だけが上げれば偽":            {job + "    steps:\n      - run: x\n" + other + upload, false},
+		"上げる action でない step の名前なら偽": {job + "    steps:\n" + strings.Replace(upload, "actions/upload-artifact@x", "actions/download-artifact@x", 1), false},
+		"with の無い upload なら偽":        {job + "    steps:\n      - uses: actions/upload-artifact@x\n", false},
+		"取り除きの job に step が無ければ偽":    {job + other + upload, false},
+		"取り除きの job が無ければ偽":           {other + upload, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, uploadsRemoval(parsed(t, "wf/x.yaml", "on:\n  workflow_call:\njobs:\n"+c.jobs), "d"))
+		})
+	}
+}
+
+func Test_withValue(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct{ src, want string }{
+		"値を返す":            {"with:\n  name: d\n", "d"},
+		"with が無ければ空":     {"uses: x\n", ""},
+		"with が対応表でなければ空": {"with: [name]\n", ""},
+		"鍵が無ければ空":         {"with:\n  path: d\n", ""},
+		"値がスカラーでなければ空":    {"with:\n  name: [d]\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, withValue(yamlNode(t, c.src), "name"))
+		})
+	}
 }
 
 func Test_removedCalledFindings(t *testing.T) {

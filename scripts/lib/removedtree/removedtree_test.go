@@ -1,8 +1,6 @@
 package removedtree
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -104,14 +102,14 @@ func TestGroup_Checks(t *testing.T) {
 	t.Run("組は重ならず、合わせると走らせる検査のすべてになる", func(t *testing.T) {
 		t.Parallel()
 		yes := true
-		d := withAllExcluded(checksdecl.Check{Name: "a", Scope: checksdecl.ScopeTree, Required: &yes})
+		d := withAllExcluded(checksdecl.Check{Name: "b", Scope: checksdecl.ScopeTree, Required: &yes}, checksdecl.Check{Name: "a", Scope: checksdecl.ScopeTree, Required: &yes})
 
 		verify, err := Verify.Checks(d)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"go-lint", "go-test"}, names(verify))
 		rest, err := Rest.Checks(d)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"a"}, names(rest), "名指されない検査は Rest に入る")
+		assert.Equal(t, []string{"b", "a"}, names(rest), "名指されない検査は、宣言の順に Rest に入る")
 	})
 
 	t.Run("除外が古ければ落とす", func(t *testing.T) {
@@ -123,21 +121,60 @@ func TestGroup_Checks(t *testing.T) {
 
 func TestGroup_Artifact(t *testing.T) {
 	t.Parallel()
-	assert.NotEqual(t, Verify.Artifact(), Rest.Artifact(), "1つの run が両方を呼ぶので、同じ名前なら後から上げた側が落ちる")
+
+	t.Run("組ごとに違う名前を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "sample-removal-removed-tree-verify", Verify.Artifact())
+		assert.Equal(t, "sample-removal-removed-tree-rest", Rest.Artifact())
+	})
 }
 
-// 検査を足すと黙って [Rest] に入る。どちらの組に入れるかを決めさせるため、リポジトリの宣言での中身を固定する。
-func TestGroup_repository(t *testing.T) {
+func TestGroup_Names(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(checksdecl.File)))
-	require.NoError(t, err)
-	d, err := checksdecl.Parse(raw)
-	require.NoError(t, err)
 
-	verify, err := Verify.Checks(d)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"go-lint", "go-test"}, names(verify))
-	rest, err := Rest.Checks(d)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"repo-lint", "versions-check", "secret-scan"}, names(rest))
+	t.Run("名指す検査の写しを返す", func(t *testing.T) {
+		t.Parallel()
+		got := Verify.Names()
+		assert.Equal(t, []string{"go-lint", "go-test"}, got)
+		got[0] = "x"
+		assert.Equal(t, []string{"go-lint", "go-test"}, Verify.Names())
+	})
+
+	t.Run("残りを受ける組は空を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, Rest.Names())
+	})
+}
+
+func TestGroups(t *testing.T) {
+	t.Parallel()
+
+	t.Run("2つの組を Verify、Rest の順に返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []Group{Verify, Rest}, Groups())
+	})
+}
+
+func TestGroup_In(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		checks       []string
+		verify, rest bool
+	}{
+		"Verify の検査だけの宣言": {[]string{"removed-tree-verify"}, true, false},
+		"Rest の検査だけの宣言":   {[]string{"removed-tree-rest"}, false, true},
+		"両方を持つ宣言":         {[]string{"removed-tree-verify", "removed-tree-rest"}, true, true},
+		"どちらも無い宣言":        {[]string{"go-lint"}, false, false},
+	} {
+		t.Run(name+"を組ごとに判定する", func(t *testing.T) {
+			t.Parallel()
+			var d checksdecl.Decl
+			for _, n := range c.checks {
+				d.Checks = append(d.Checks, checksdecl.Check{Name: n})
+			}
+			assert.Equal(t, c.verify, Verify.In(d))
+			assert.Equal(t, c.rest, Rest.In(d))
+		})
+	}
 }

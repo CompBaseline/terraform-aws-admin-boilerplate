@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/markers"
+	"scripts/lib/xerrors"
 )
 
 // classDomains は、区分を持つテスト用の manifest。sample は自分のパスとサンプルの印を、paid と vendor は licensed の
@@ -709,6 +710,16 @@ func Test_runRemaining(t *testing.T) {
 		assert.Contains(t, out.String(), "alone=none\n", "言語を選ぶと、サンプルが最後の区分になる")
 	})
 
+	t.Run("訳の対を持つ文書のパスは、訳も並べる", func(t *testing.T) {
+		t.Parallel()
+		root, list := classTree(t)
+		writeTree(t, root, map[string]string{"guide.md": "g\n", "guide.ja.md": "g\n"})
+		ds := append([]domain{{name: "guide", paths: []string{"guide.md"}}}, classDomains...)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"remaining"}, root, ds, list, &out))
+		assert.Contains(t, out.String(), "sample_paths=guide.md guide.ja.md sample.txt\n")
+	})
+
 	t.Run("言語だけが残る木は、どちらの段も走らせずに成功する", func(t *testing.T) {
 		t.Parallel()
 		root := langTree(t, nil)
@@ -733,21 +744,50 @@ func Test_runRemaining(t *testing.T) {
 			assert.Empty(t, out.String())
 		})
 
+		boom := xerrors.New("boom")
+		for name, c := range map[string]struct {
+			list  func(root string) func(string) ([]string, error)
+			files map[string]string
+			want  error
+		}{
+			"一覧が0件なら errNoFiles": {func(string) func(string) ([]string, error) { return func(string) ([]string, error) { return nil, nil } }, nil, errNoFiles},
+			"一覧の取得の失敗はそのまま返す": {func(string) func(string) ([]string, error) {
+				return func(string) ([]string, error) { return nil, boom }
+			}, nil, boom},
+			"読めないファイルは errRead": {func(string) func(string) ([]string, error) {
+				return func(string) ([]string, error) { return []string{"gone.md"}, nil }
+			}, nil, errRead},
+			"解釈できない印は errBadMarker": {listTree, map[string]string{"bad.md": "<!-- sample:bogus -->\n"}, errBadMarker},
+		} {
+			t.Run(name+"で、何も書かない", func(t *testing.T) {
+				t.Parallel()
+				root, _ := classTree(t)
+				writeTree(t, root, c.files)
+				var out bytes.Buffer
+				require.ErrorIs(t, run([]string{"remaining"}, root, classDomains, c.list(root), &out), c.want)
+				assert.Empty(t, out.String())
+			})
+		}
+
 		t.Run("区分のパスが1つだけ欠けた木は errMissingPath", func(t *testing.T) {
 			t.Parallel()
 			root, list := classTree(t)
 			ds := append([]domain{{name: "pair", class: classLicensed, paths: []string{"a.yaml", "b.yaml"}}}, classDomains...)
 			writeTree(t, root, map[string]string{"a.yaml": "a\n"})
-			err := run([]string{"remaining"}, root, ds, list, &bytes.Buffer{})
+			var out bytes.Buffer
+			err := run([]string{"remaining"}, root, ds, list, &out)
 			require.ErrorIs(t, err, errMissingPath)
 			assert.Contains(t, err.Error(), "b.yaml")
+			assert.Empty(t, out.String())
 		})
 
 		t.Run("パスを消しても印が残る木は errMissingPath", func(t *testing.T) {
 			t.Parallel()
 			root, list := classTree(t)
 			require.NoError(t, os.Remove(filepath.Join(root, "paid.yaml")))
-			require.ErrorIs(t, run([]string{"remaining"}, root, classDomains, list, &bytes.Buffer{}), errMissingPath)
+			var out bytes.Buffer
+			require.ErrorIs(t, run([]string{"remaining"}, root, classDomains, list, &out), errMissingPath)
+			assert.Empty(t, out.String())
 		})
 	})
 }
