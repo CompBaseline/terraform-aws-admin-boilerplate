@@ -241,7 +241,7 @@ inline_statements(rc) := ss if {
 	}
 }
 
-# 03: AdministratorAccess の permission set だけが inline を持ち、それは Deny だけで、AssumeRoot と bootstrap の構成物の書き込みを拒む。
+# 03: AdministratorAccess の permission set だけが inline を持ち、それは Deny だけで、AssumeRoot・アカウントの閉鎖と、bootstrap の構成物の書き込みを拒む。
 deny contains msg if {
 	some rc in inline_policies
 	not inline_statements(rc)
@@ -250,16 +250,19 @@ deny contains msg if {
 
 deny contains msg if {
 	some arn in admin_set_arns
-	not denies_assume_root(arn)
-	msg := sprintf("[PLAN-IDC-03] AdministratorAccess を付ける permission set %s に、Resource \"*\" で条件なしの sts:AssumeRoot の Deny がありません", [arn])
+	some action in unconditional_denies
+	not denies_action(arn, action)
+	msg := sprintf("[PLAN-IDC-03] AdministratorAccess を付ける permission set %s に、Resource \"*\" で条件なしの %s の Deny がありません", [arn, action])
 }
 
-denies_assume_root(arn) if {
+unconditional_denies := {"sts:AssumeRoot", "organizations:CloseAccount"}
+
+denies_action(arn, action) if {
 	some rc in inline_policies
 	rc.change.after.permission_set_arn == arn
 	some s in inline_statements(rc)
 	s.Effect == "Deny"
-	lib.lower_all(object.get(s, "Action", [])) == ["sts:assumeroot"]
+	lib.lower_all(object.get(s, "Action", [])) == [lower(action)]
 	lib.as_array(object.get(s, "Resource", [])) == ["*"]
 	not "Condition" in object.keys(s)
 }

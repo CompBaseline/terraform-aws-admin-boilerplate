@@ -88,6 +88,7 @@ exclusive(k, policies) := change(ex_address(k), "aws_ssoadmin_managed_policy_att
 
 valid_statements := [
 	{"Sid": "DenyAssumeRoot", "Effect": "Deny", "Action": "sts:AssumeRoot", "Resource": "*"},
+	{"Sid": "DenyCloseAccount", "Effect": "Deny", "Action": "organizations:CloseAccount", "Resource": "*"},
 	{"Sid": "DenyCiIdentityChange", "Effect": "Deny", "NotAction": ["iam:Get*", "iam:List*"], "Resource": ["arn:aws:iam::111111111111:role/tabp-admin-ci-*", "arn:aws:iam::111111111111:policy/tabp-admin-ci-*", "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com"]},
 	{"Sid": "DenyBootstrapBucketChange", "Effect": "Deny", "NotAction": ["s3:Get*", "s3:List*"], "Resource": ["arn:aws:s3:::state", "arn:aws:s3:::state/*"]},
 	{"Sid": "DenyStateKeyChange", "Effect": "Deny", "NotAction": ["kms:Describe*", "kms:Get*", "kms:List*"], "Resource": "arn:aws:kms:ap-northeast-1:111111111111:key/k"},
@@ -978,4 +979,27 @@ test_violation_assume_role_inline_in_two_inputs if {
 test_violation_assume_role_account_in_two_inputs if {
 	inp := array.concat(fixture.plan(valid_rcs), [{"path": "q.json", "contents": {"resource_changes": [security_account]}}])
 	fixture.has("[PLAN-IDC-06] 宣言 organization_baseline.accounts の security のアカウントの ID が、aws_organizations_account の1つとして plan で決まりません", p.deny) with input as inp with data.policy_plan as decl
+}
+
+# 03: アカウントの閉鎖の Deny の形。
+close_account_message := sprintf("[PLAN-IDC-03] AdministratorAccess を付ける permission set %s に、Resource \"*\" で条件なしの organizations:CloseAccount の Deny がありません", [admin_arn])
+
+with_close_account(statements) := rcs_with(base_sets, base_exclusives, [inline(array.concat(statements, [s | some s in valid_statements; s.Sid != "DenyCloseAccount"]))], valid_assignments)
+
+test_violation_no_close_account_deny if {
+	msgs := messages(with_close_account([]))
+	fixture.has(close_account_message, msgs)
+	not fixture.has(assume_root_message, msgs)
+}
+
+test_violation_conditional_close_account_deny if {
+	fixture.has(close_account_message, messages(with_close_account([{"Sid": "DenyCloseAccount", "Effect": "Deny", "Action": "organizations:CloseAccount", "Resource": "*", "Condition": {"StringEquals": {"aws:RequestedRegion": "us-east-1"}}}])))
+}
+
+test_violation_close_account_narrowed_resource if {
+	fixture.has(close_account_message, messages(with_close_account([{"Sid": "DenyCloseAccount", "Effect": "Deny", "Action": "organizations:CloseAccount", "Resource": "arn:aws:organizations::111111111111:account/*"}])))
+}
+
+test_violation_close_account_other_action if {
+	fixture.has(close_account_message, messages(with_close_account([{"Sid": "DenyCloseAccount", "Effect": "Deny", "Action": "organizations:LeaveOrganization", "Resource": "*"}])))
 }
