@@ -45,7 +45,7 @@ func jobsOfA() []runJob {
 }
 
 func groupExp(name string, required, should bool) expectation {
-	return expectation{name: name, path: groupPath, required: required, should: should, call: "call-" + name}
+	return expectation{name: name, path: groupPath, required: required, should: should, call: "call-" + name, called: ".github/workflows/" + name + ".yaml"}
 }
 
 func Test_groupedRuns(t *testing.T) {
@@ -98,6 +98,9 @@ func Test_callGaps(t *testing.T) {
 		"matrix の1つが欠ける":     {slices.Delete(jobsOfA(), 3, 4), []string{"part \\(ja\\): run に無い"}},
 		"入れ子の job が skip した": {with(4, "skipped"), []string{"call\\-b \\/ b: 成功していない（skipped）"}},
 		"job の結論が無い":         {with(1, ""), []string{"prepare: 成功していない（）"}},
+		"job が failure":      {with(1, "failure"), []string{"prepare: 成功していない（failure）"}},
+		"job が cancelled":    {with(1, "cancelled"), []string{"prepare: 成功していない（cancelled）"}},
+		"job が neutral":      {with(1, "neutral"), []string{"prepare: 成功していない（neutral）"}},
 		"同じ名前が2つ在る":          {append(jobsOfA(), okJob("call-a / prepare")), []string{"prepare: run に 2 件ある"}},
 		"workflow に無い job":   {append(jobsOfA(), okJob("call-a / old")), []string{"call\\-a \\/ old: workflow から決まる job に無い（success）"}},
 	} {
@@ -114,6 +117,23 @@ func Test_callGaps(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, callGaps(want, append(with(5, "failure"), runJob{Name: "call-a2 / prepare", Conclusion: "failure"})))
 	})
+}
+
+func Test_checkGaps(t *testing.T) {
+	t.Parallel()
+	got, err := checkGaps(readGroup, groupExp("a", true, true), jobsOfA())
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	other := groupExp("a", true, true)
+	other.called = ".github/workflows/other.yaml"
+	got, err = checkGaps(readGroup, other, jobsOfA())
+	require.NoError(t, err)
+	require.Len(t, got, 1, "宣言と違う workflow の成功は、job がそろっていても数えない")
+	assert.Contains(t, got[0], "を呼んでいる")
+
+	_, err = checkGaps(readGroup, groupExp("gone", true, true), jobsOfA())
+	require.ErrorIs(t, err, workflowjobs.ErrJobs)
 }
 
 func Test_judgeGrouped(t *testing.T) {

@@ -114,15 +114,14 @@ func runVerdict(number int, g gitReader, api runsAPI, repo string, out io.Writer
 	}
 	exps := expectations(p.judged, p.should)
 	rows, seen, verdict := judgeOnce(ctx, api, s, exps)
-	var jobs map[runKey][]runJob
 	if verdict == nil {
-		jobs, verdict = readJobs(ctx, api.jobs, groupedRuns(exps, rows))
+		var jobs map[runKey][]runJob
+		if jobs, verdict = readJobs(ctx, api.jobs, groupedRuns(exps, rows)); verdict == nil {
+			verdict = judgeGrouped(g.files(p.tree), exps, rows, jobs)
+		}
 	}
 	if verdict == nil {
 		verdict = confirm(ctx, api, s, exps, seen)
-	}
-	if verdict == nil {
-		verdict = judgeGrouped(g.files(p.tree), exps, rows, jobs)
 	}
 	addFailedJobs(ctx, api.jobs, rows, out)
 	if err := reportWith("", verdictTitle, rows, verdict, nil, out, notes...); err != nil {

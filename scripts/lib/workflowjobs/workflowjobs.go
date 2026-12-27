@@ -90,7 +90,7 @@ func jobNames(p, id, name string, m *yaml.Node) ([]string, error) {
 // plainJobName は、matrix を持たない job id の名前（無ければ id）を1つ返す。名前が式を持てば ErrJobs。
 func plainJobName(p, id, name string) ([]string, error) {
 	if strings.Contains(name, "${{") {
-		return nil, xerrors.Wrapf(ErrJobs, "%s の %s の名前 %q の式を決められません", p, id, name)
+		return nil, xerrors.Wrapf(ErrJobs, "%s の %s の名前 %q の式を決められません（使えるのは ${{ matrix.<キー> }} と ${{ strategy.job-total }} だけです）", p, id, name)
 	}
 	if name == "" {
 		name = id
@@ -164,7 +164,7 @@ func expandJobName(p, id, name string, keys, c []string, total string) (string, 
 		return "", bad
 	}
 	if strings.Contains(got, "${{") {
-		return "", xerrors.Wrapf(ErrJobs, "%s の %s の名前 %q の式を決められません", p, id, name)
+		return "", xerrors.Wrapf(ErrJobs, "%s の %s の名前 %q の式を決められません（使えるのは ${{ matrix.<キー> }} と ${{ strategy.job-total }} だけです）", p, id, name)
 	}
 
 	return got, nil

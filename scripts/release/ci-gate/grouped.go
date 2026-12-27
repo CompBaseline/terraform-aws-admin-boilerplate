@@ -57,12 +57,12 @@ func judgeGrouped(read workflowjobs.Read, exps []expectation, rows []row, jobs m
 		if !e.counts() || e.call == "" {
 			continue
 		}
-		want, err := workflowjobs.CallRows(read, e.path, e.call)
+		r := &rows[i]
+		gaps, err := checkGaps(read, e, jobs[runKey{r.RunID, r.Attempt}])
 		if err != nil {
 			return xerrors.Wrap(err, e.name)
 		}
-		r := &rows[i]
-		if gaps := callGaps(want, jobs[runKey{r.RunID, r.Attempt}]); len(gaps) > 0 {
+		if len(gaps) > 0 {
 			r.State, r.Failed = stateFailed, gaps
 			bad = append(bad, e.name)
 		}
@@ -71,6 +71,22 @@ func judgeGrouped(read workflowjobs.Read, exps []expectation, rows []row, jobs m
 		return xerrors.Wrapf(errNotGrouped, "%s", checksdecl.JoinNames(bad))
 	}
 	return nil
+}
+
+// checkGaps は、検査 e の呼び出しが、宣言の workflow を呼ばないか、run の job の一覧 jobs と合わない点を1行ずつ返す。
+func checkGaps(read workflowjobs.Read, e expectation, jobs []runJob) ([]string, error) {
+	called, err := workflowjobs.Called(read, e.path, e.call)
+	if err != nil {
+		return nil, err
+	}
+	if called != e.called {
+		return []string{fmt.Sprintf("%s: 宣言の %s でなく %s を呼んでいる", plainText(e.call), plainText(e.called), plainText(called))}, nil
+	}
+	want, err := workflowjobs.CallRows(read, e.path, e.call)
+	if err != nil {
+		return nil, err
+	}
+	return callGaps(want, jobs), nil
 }
 
 // callGaps は、run の job の一覧 jobs が、呼び出し1つの行 want と違う点を1行ずつ返す。結果を Pull Request へ書くだけの job は
@@ -102,8 +118,8 @@ func callGaps(want workflowjobs.Rows, jobs []runJob) []string {
 	return append(out, extra...)
 }
 
-// pollGrouped は、[pollRuns] の判定が合格なら、まとめて起動した run の job を [judgeGrouped] で確かめる。job を読んだ後に run の
-// 一覧を読み直し、読む間に走り直されていれば始めからやり直す。
+// pollGrouped は、[pollRuns] の判定が合格なら、まとめて起動した run の job を [judgeGrouped] で確かめる。run の一覧の
+// 読み直しを最後に置き、その前に走り直されていれば、照合の結果を捨てて始めからやり直す。
 func pollGrouped(ctx context.Context, list runsLister, jobs jobsLister, read workflowjobs.Read, c clock, exps []expectation, q runsQuery, w window, out io.Writer) ([]row, error) {
 	for {
 		rows, err := pollRuns(ctx, list, c, exps, q, w, out)
@@ -121,12 +137,13 @@ func pollGrouped(ctx context.Context, list runsLister, jobs jobsLister, read wor
 		if err != nil {
 			return rows, err
 		}
-		rows, err = pollRuns(ctx, list, c, exps, q, w, out)
+		verdict := judgeGrouped(read, exps, rows, got)
+		again, err := pollRuns(ctx, list, c, exps, q, w, out)
 		if err != nil {
-			return rows, err
+			return again, err
 		}
-		if slices.Equal(runs, groupedRuns(exps, rows)) {
-			return rows, judgeGrouped(read, exps, rows, got)
+		if slices.Equal(runs, groupedRuns(exps, again)) {
+			return rows, verdict
 		}
 	}
 }

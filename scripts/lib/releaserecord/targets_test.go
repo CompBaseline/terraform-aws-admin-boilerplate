@@ -162,6 +162,14 @@ func Test_checkJobs(t *testing.T) {
 		require.ErrorIs(t, err, ErrTargets)
 	})
 
+	t.Run("呼ばれる workflow が無ければ ErrTargets", func(t *testing.T) {
+		t.Parallel()
+		fsys := treeFS()
+		delete(fsys, ".github/workflows/checkov.yaml")
+		_, err := checkJobs(fsys, []string{"checkov"})
+		require.ErrorIs(t, err, ErrTargets)
+	})
+
 	t.Run("scheduled-verify が無ければ ErrTargets", func(t *testing.T) {
 		t.Parallel()
 		fsys := treeFS()

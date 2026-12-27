@@ -29,6 +29,7 @@ func Test_ghJobs(t *testing.T) {
 		t.Helper()
 		srv := runsServer(t, nil, func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, "/5/attempts/2/jobs", r.URL.Path)
+			assert.Equal(t, "100", r.URL.Query().Get("per_page"))
 			page, err := strconv.Atoi(r.URL.Query().Get("page"))
 			if !assert.NoError(t, err) || !assert.LessOrEqual(t, page, len(pages)) {
 				w.WriteHeader(http.StatusNotFound)
@@ -65,6 +66,21 @@ func Test_ghJobs(t *testing.T) {
 			require.ErrorIs(t, err, errRunsChanged)
 		})
 	}
+}
+
+func Test_ghJobs_brokenPage(t *testing.T) {
+	t.Parallel()
+	srv := runsServer(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "1" {
+			_, _ = w.Write([]byte(jobsJSON(101, 1, 100)))
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	jobs, err := ghJobs(context.Background(), srv.Client(), srv.URL, "tok", 5, 2)
+	require.ErrorIs(t, err, errRunsAPI)
+	require.ErrorIs(t, err, errTransient)
+	assert.Empty(t, jobs, "読めた頁だけを返さない")
 }
 
 func Test_ghJobsPage(t *testing.T) {
@@ -214,5 +230,11 @@ func Test_writeFailedJobs(t *testing.T) {
 			{Name: "c", RunID: 3, Failed: []string{"z"}},
 		})
 		assert.Equal(t, "\n- a, b\n  - x\n  - y\n\n- c\n  - z\n", b.String())
+	})
+	t.Run("同じ run でも、一覧の違う検査は別の項目にする", func(t *testing.T) {
+		t.Parallel()
+		var b strings.Builder
+		writeFailedJobs(&b, []row{{Name: "a", RunID: 1, Failed: []string{"x"}}, {Name: "b", RunID: 1, Failed: []string{"y"}}})
+		assert.Equal(t, "\n- a\n  - x\n\n- b\n  - y\n", b.String())
 	})
 }

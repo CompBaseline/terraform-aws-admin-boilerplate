@@ -307,6 +307,12 @@ func TestNames(t *testing.T) {
 	}
 }
 
+func TestNames_missingFile(t *testing.T) {
+	t.Parallel()
+	_, err := Names(files{}.read, aFile)
+	require.ErrorIs(t, err, ErrJobs)
+}
+
 func Test_sortedUnique(t *testing.T) {
 	t.Parallel()
 
@@ -365,18 +371,34 @@ func TestCallRows(t *testing.T) {
 		assert.Empty(t, got.Comments)
 	})
 
+	t.Run("呼び出しに名前が在れば、接頭辞に名前を使う", func(t *testing.T) {
+		t.Parallel()
+		got, err := CallRows(files{
+			groupFile: "jobs:\n  call-a:\n    name: outer\n    uses: ./.github/workflows/a.yaml\n",
+			aFile:     "jobs:\n  call-b:\n    name: inner\n    uses: ./.github/workflows/b.yaml\n",
+			bFile:     "jobs:\n  b:\n    runs-on: x\n",
+		}.read, groupFile, "call-a")
+		require.NoError(t, err)
+		assert.Equal(t, Rows{Call: "outer", Checks: []string{"outer / inner / b"}}, got)
+	})
+
 	call := "jobs:\n  call-a:\n    uses: ./.github/workflows/a.yaml\n"
 	for name, tree := range map[string]files{
-		"呼び出しの job が無い":        {groupFile: "jobs:\n  x:\n    runs-on: x\n"},
-		"まとめる workflow が無い":    {},
-		"呼ばれる workflow が無い":    {groupFile: call},
-		"呼び出しでない job":          {groupFile: "jobs:\n  call-a:\n    runs-on: x\n"},
-		"検査の job が0件":          {groupFile: call, aFile: "jobs:\n" + commentYAML},
-		"呼び出しが matrix を持つ":     {groupFile: call + "    strategy:\n      matrix:\n        s: [1]\n", aFile: "jobs:\n  a:\n    runs-on: x\n"},
-		"入れ子の呼び出しが matrix を持つ": {groupFile: call, aFile: "jobs:\n  call-b:\n    uses: ./.github/workflows/b.yaml\n    strategy:\n      matrix:\n        s: [1]\n", bFile: "jobs:\n  b:\n    runs-on: x\n"},
-		"互いに呼び合う":              {groupFile: call, aFile: "jobs:\n  call-a:\n    uses: ./.github/workflows/a.yaml\n"},
-		"名前が重なる":               {groupFile: call, aFile: "jobs:\n  a:\n    name: x\n  b:\n    name: x\n"},
-		"名前を決められない":            {groupFile: call, aFile: "jobs:\n  a:\n    name: ${{ inputs.x }}\n"},
+		"呼び出しの job が無い":                    {groupFile: "jobs:\n  x:\n    runs-on: x\n"},
+		"まとめる workflow が無い":                {},
+		"呼ばれる workflow が無い":                {groupFile: call},
+		"呼び出しでない job":                      {groupFile: "jobs:\n  call-a:\n    runs-on: x\n"},
+		"検査の job が0件":                      {groupFile: call, aFile: "jobs:\n" + commentYAML},
+		"呼び出しが matrix を持つ":                 {groupFile: call + "    strategy:\n      matrix:\n        s: [1]\n", aFile: "jobs:\n  a:\n    runs-on: x\n"},
+		"入れ子の呼び出しが matrix を持つ":             {groupFile: call, aFile: "jobs:\n  call-b:\n    uses: ./.github/workflows/b.yaml\n    strategy:\n      matrix:\n        s: [1]\n", bFile: "jobs:\n  b:\n    runs-on: x\n"},
+		"互いに呼び合う":                          {groupFile: call, aFile: "jobs:\n  call-a:\n    uses: ./.github/workflows/a.yaml\n"},
+		"名前が重なる":                           {groupFile: call, aFile: "jobs:\n  a:\n    name: x\n  b:\n    name: x\n"},
+		"名前を決められない":                        {groupFile: call, aFile: "jobs:\n  a:\n    name: ${{ inputs.x }}\n"},
+		"呼び出しの名前を決められない":                   {groupFile: call + "    name: ${{ inputs.x }}\n", aFile: "jobs:\n  a:\n    runs-on: x\n"},
+		"matrix が空の map":                   {groupFile: call, aFile: "jobs:\n  a:\n    strategy:\n      matrix: {}\n"},
+		"正常な job の隣の、入れ子の呼び出し先が無い":         {groupFile: call, aFile: "jobs:\n  ok:\n    runs-on: x\n  call-b:\n    uses: ./.github/workflows/b.yaml\n"},
+		"正常な job の隣の、入れ子の呼び出しが matrix を持つ": {groupFile: call, aFile: "jobs:\n  ok:\n    runs-on: x\n  call-b:\n    uses: ./.github/workflows/b.yaml\n    strategy:\n      matrix:\n        s: [1]\n", bFile: "jobs:\n  b:\n    runs-on: x\n"},
+		"正常な job の隣の job の名前を決められない":       {groupFile: call, aFile: "jobs:\n  ok:\n    runs-on: x\n  a:\n    name: ${{ inputs.x }}\n"},
 	} {
 		t.Run(name+"なら ErrJobs", func(t *testing.T) {
 			t.Parallel()

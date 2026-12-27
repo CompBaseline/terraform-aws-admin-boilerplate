@@ -100,6 +100,7 @@ func Test_expectations(t *testing.T) {
 		assert.Equal(t, ".github/workflows/"+checktriggers.RemovalWorkflow, got[0].path)
 		assert.Equal(t, ".github/workflows/"+checktriggers.PlanWorkflow, got[1].path)
 		assert.Equal(t, []string{"call-r", "call-p"}, []string{got[0].call, got[1].call})
+		assert.Equal(t, []string{".github/workflows/r.yaml", ".github/workflows/terraform-plan.yaml"}, []string{got[0].called, got[1].called})
 	})
 
 	yes := true
