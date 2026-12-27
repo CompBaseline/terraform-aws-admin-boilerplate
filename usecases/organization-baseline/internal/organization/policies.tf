@@ -42,15 +42,26 @@ locals {
   # 例外は名前だけでなく security のアカウントの ID で限る（security-tooling/ADR-0201 決定2）。
   detection_exception = { ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::${aws_organizations_account.this["security"].id}:role/${var.project}-security-ci-apply" } }
 
+  leave_and_close_statements = [{
+    Sid      = "DenyLeaveOrganizationAndCloseAccount"
+    Effect   = "Deny"
+    Action   = ["account:CloseAccount", "organizations:LeaveOrganization"]
+    Resource = "*"
+  }]
+
+  # Prod より先に NonProd にだけ効かせる文（organization-baseline/ADR-0101 決定4）。文は local に1つだけ書き、ここと、後の昇格で
+  # それを足す policy の両方から参照する。字面が違えば、別の文として plan.organization_baseline_transition が落とす。
+  preview_scp_statements = []
+  preview_rcp_statements = []
+
   service_control_policies = {
     deny-leave-and-close = {
       description = "メンバーが組織から離脱することと、アカウントを閉じることを拒む。"
-      statements = [{
-        Sid      = "DenyLeaveOrganizationAndCloseAccount"
-        Effect   = "Deny"
-        Action   = ["account:CloseAccount", "organizations:LeaveOrganization"]
-        Resource = "*"
-      }]
+      statements  = local.leave_and_close_statements
+    }
+    preview-scp = {
+      description = "Prod へ広げる前の SCP の文を NonProd にだけ効かせる。無いときは離脱と閉鎖の拒否と同じ文を持つ。"
+      statements  = concat(local.preview_scp_statements, [for s in local.leave_and_close_statements : s if length(local.preview_scp_statements) == 0])
     }
     deny-bootstrap-role = {
       description = "立ち上げの後、メンバーの OrganizationAccountAccessRole と立ち上げの読み取りの role の使用を拒む。"
@@ -598,21 +609,26 @@ locals {
 
   # RCP は STS の Web Identity と SAML の引き受けを対象にしない。GitHub の OIDC と Identity Center の到達がそれを使う。
   data_perimeter_actions = ["kms:*", "s3:*", "secretsmanager:*"]
+  org_principals_statements = [{
+    Sid       = "DenyPrincipalsOutsideOrganization"
+    Effect    = "Deny"
+    Principal = "*"
+    Action    = concat(local.data_perimeter_actions, ["sts:AssumeRole"])
+    Resource  = "*"
+    Condition = {
+      StringNotEqualsIfExists = { "aws:PrincipalOrgID" = local.organization_id }
+      BoolIfExists            = { "aws:PrincipalIsAWSService" = "false" }
+    }
+  }]
 
   resource_control_policies = {
     data-perimeter-org-principals = {
       description = "組織の外の主体が、S3・KMS・Secrets Manager の resource と role の引き受けに届くことを拒む。"
-      statements = [{
-        Sid       = "DenyPrincipalsOutsideOrganization"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = concat(local.data_perimeter_actions, ["sts:AssumeRole"])
-        Resource  = "*"
-        Condition = {
-          StringNotEqualsIfExists = { "aws:PrincipalOrgID" = local.organization_id }
-          BoolIfExists            = { "aws:PrincipalIsAWSService" = "false" }
-        }
-      }]
+      statements  = local.org_principals_statements
+    }
+    preview-rcp = {
+      description = "Prod へ広げる前の RCP の文を NonProd にだけ効かせる。無いときは組織の外の主体の拒否と同じ文を持つ。"
+      statements  = concat(local.preview_rcp_statements, [for s in local.org_principals_statements : s if length(local.preview_rcp_statements) == 0])
     }
     data-perimeter-prod-principals = {
       description = "Prod の OU の外の主体が、Prod の S3・KMS・Secrets Manager に届くことと、管理アカウント以外から Prod の role を引き受けることを拒む。"
@@ -772,6 +788,8 @@ locals {
     data-perimeter-org-principals  = ["Security", "Workloads"]
     data-perimeter-prod-principals = ["Prod"]
     data-perimeter-prod-resources  = ["NonProd"]
+    preview-scp                    = ["NonProd"]
+    preview-rcp                    = ["NonProd"]
     ec2-defaults                   = ["Security", "Workloads"]
     inspector-scans                = ["Security", "Workloads"]
     guardduty-enablement           = ["Security", "Workloads"]

@@ -33,6 +33,8 @@ decl := {
 		"data-perimeter-prod-resources": ["NonProd"],
 		"data-perimeter-org-principals": ["Security", "Workloads"],
 		"data-perimeter-prod-principals": ["Prod"],
+		"preview-scp": ["NonProd"],
+		"preview-rcp": ["NonProd"],
 		"ec2-defaults": ["Security", "Workloads"],
 		"deny-detection-stop": [],
 		"inspector-scans": ["Security", "Workloads"],
@@ -49,7 +51,7 @@ policy_keys := [
 	"deny-leave-and-close", "deny-root-user", "deny-state-write", "protect-governance-roles",
 	"deny-baseline-stop", "deny-enable-region", "protect-log-vault",
 	"data-perimeter-prod-resources", "data-perimeter-org-principals", "data-perimeter-prod-principals", "ec2-defaults",
-	"deny-detection-stop", "inspector-scans", "guardduty-enablement",
+	"deny-detection-stop", "inspector-scans", "guardduty-enablement", "preview-scp", "preview-rcp",
 ]
 
 # Lambda code の除外を見るため、テストのリージョンの集合に提供の無い us-west-1 を混ぜる。
@@ -219,6 +221,8 @@ bg_pattern := "arn:aws:iam::*:role/break-glass/tabp-break-glass"
 
 prod_path := "o-exampleorg1/r-exam/ou-exam-workload/ou-exam-prodprod/"
 
+preview_statement := {"Sid": "Preview", "Effect": "Deny", "Action": "account:CloseAccount", "Resource": "*"}
+
 valid_docs := {
 	"deny-leave-and-close": {"Type": "SERVICE_CONTROL_POLICY", "Statement": [{"Effect": "Deny", "Action": ["account:CloseAccount", "organizations:LeaveOrganization"], "Resource": "*"}]},
 	"deny-root-user": {"Type": "SERVICE_CONTROL_POLICY", "Statement": [{"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {"ArnLike": {"aws:PrincipalArn": "arn:aws:iam::*:root"}, "Null": {"aws:AssumedRoot": "true"}}}]},
@@ -231,6 +235,8 @@ valid_docs := {
 	"data-perimeter-org-principals": {"Type": "RESOURCE_CONTROL_POLICY", "Statement": [{"Sid": "Org", "Effect": "Deny", "Principal": "*", "Action": ["s3:*", "sts:AssumeRole"], "Resource": "*", "Condition": {"StringNotEqualsIfExists": {"aws:PrincipalOrgID": "o-exampleorg1"}, "BoolIfExists": {"aws:PrincipalIsAWSService": "false"}}}]},
 	"deny-detection-stop": {"Type": "SERVICE_CONTROL_POLICY", "Statement": detection_statements},
 	"data-perimeter-prod-principals": {"Type": "RESOURCE_CONTROL_POLICY", "Statement": [{"Sid": "Prod", "Effect": "Deny", "Principal": "*", "Action": ["s3:*"], "Resource": "*", "Condition": {"ForAllValues:StringNotLike": {"aws:PrincipalOrgPaths": concat("", [prod_path, "*"])}, "BoolIfExists": {"aws:PrincipalIsAWSService": "false"}}}]},
+	"preview-scp": {"Type": "SERVICE_CONTROL_POLICY", "Statement": [preview_statement]},
+	"preview-rcp": {"Type": "RESOURCE_CONTROL_POLICY", "Statement": [object.union(preview_statement, {"Principal": "*", "Condition": {"BoolIfExists": {"aws:PrincipalIsAWSService": "false"}}})]},
 }
 
 ou(name, key, id) := change(sprintf("module.o.aws_organizations_organizational_unit.%s[%q]", [key, name]), "aws_organizations_organizational_unit", {"id": id, "name": name})
@@ -3255,4 +3261,39 @@ test_violation_vault_ledger_key_missing_action if {
 	)
 	docs := object.union(valid_docs, {"protect-log-vault": {"Type": "SERVICE_CONTROL_POLICY", "Statement": array.concat([s | some i, s in vault_statements; i != 1], [audit_key, ledger_key])}})
 	vault_has(docs, "[PLAN-ORG-11] protect-log-vault が、鍵の変更を alias alias/tabp-log-archive-ops-ledger* の鍵について拒んでいません")
+}
+
+test_violation_preview_declared_elsewhere if {
+	every key in ["preview-scp", "preview-rcp"] {
+		every targets in [["Workloads"], ["NonProd", "Security"], []] {
+			fixture.has(sprintf("[PLAN-ORG-17] 宣言の attachments の %s", [key]), p.deny) with input as valid with data.policy_plan as pp(with_targets(key, targets))
+		}
+	}
+}
+
+test_violation_preview_type if {
+	every key, other in {"preview-scp": "RESOURCE_CONTROL_POLICY", "preview-rcp": "SERVICE_CONTROL_POLICY"} {
+		docs := object.union(valid_docs, {key: {"Type": other, "Statement": valid_docs[key].Statement}})
+		fixture.has(sprintf("[PLAN-ORG-17] %s の種類", [key]), p.deny) with input as plan_with(docs, valid_attachments) with data.policy_plan as pp(decl)
+	}
+}
+
+test_violation_preview_statement_shape if {
+	every key in ["preview-scp", "preview-rcp"] {
+		valid_statement := valid_docs[key].Statement[0]
+		every s in [
+			object.union(valid_statement, {"Effect": "Allow"}), object.remove(valid_statement, {"Sid"}), object.union(valid_statement, {"Sid": ""}),
+			object.union(object.remove(valid_statement, {"Action"}), {"NotAction": ["iam:*"]}),
+		] {
+			fixture.has(sprintf("[PLAN-ORG-17] %s の Statement[0]", [key]), p.deny) with input as plan_with(with_doc(key, s), valid_attachments) with data.policy_plan as pp(decl)
+		}
+	}
+}
+
+# 予告の policy の文にも、SCP と RCP のほかの規則が掛かる。
+test_violation_preview_read_by_shared_rules if {
+	except_break_glass := object.union(preview_statement, {"Condition": {"ArnNotLike": {"aws:PrincipalArn": [bg_pattern]}}})
+	fixture.has("[PLAN-ORG-05] SCP preview-scp", p.deny) with input as plan_with(with_doc("preview-scp", except_break_glass), valid_attachments) with data.policy_plan as pp(decl)
+	without_service := object.union(preview_statement, {"Principal": "*"})
+	fixture.has("[PLAN-ORG-07] RCP preview-rcp", p.deny) with input as plan_with(with_doc("preview-rcp", without_service), valid_attachments) with data.policy_plan as pp(decl)
 }

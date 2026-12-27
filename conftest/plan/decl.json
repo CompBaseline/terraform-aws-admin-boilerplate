@@ -1330,6 +1330,8 @@
         "data-perimeter-prod-resources": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"data-perimeter-prod-resources\"]",
         "data-perimeter-org-principals": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"data-perimeter-org-principals\"]",
         "data-perimeter-prod-principals": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"data-perimeter-prod-principals\"]",
+        "preview-scp": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"preview-scp\"]",
+        "preview-rcp": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"preview-rcp\"]",
         "ec2-defaults": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"ec2-defaults\"]",
         "inspector-scans": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"inspector-scans\"]",
         "guardduty-enablement": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"guardduty-enablement\"]"
@@ -1376,6 +1378,12 @@
         ],
         "data-perimeter-prod-principals": [
           "Prod"
+        ],
+        "preview-scp": [
+          "NonProd"
+        ],
+        "preview-rcp": [
+          "NonProd"
         ],
         "ec2-defaults": [
           "Security",
