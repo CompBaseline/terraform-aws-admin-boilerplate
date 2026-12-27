@@ -217,7 +217,15 @@ jobs:
         with:
           cache: "false"
 
-      # Runs before mise is set up: it does not need mise, so a failure there must not hide its result.
+      # `mise registry` is what resolves a short name to its backend, so mise has to be present
+      # even though no tool is installed here.
+      - name: Setup mise
+        id: mise
+        uses: ./.github/actions/setup-mise
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Does not wait for mise to succeed: it does not need mise, so a failure there must not hide its result.
       # The summary body is written by the tool, which fences every value it did not author itself: a module path
       # comes out of `go.mod`, which the pull request controls, and the step summary renders Markdown.
       - name: Check Go module cooldown
@@ -242,15 +250,6 @@ jobs:
 
           cat go-cooldown-summary.md >> "${GITHUB_STEP_SUMMARY}"
           exit "${status}"
-
-      # `mise registry` is what resolves a short name to its backend, so mise has to be present
-      # even though no tool is installed here.
-      - name: Setup mise
-        id: mise
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
-        uses: ./.github/actions/setup-mise
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # The unauthenticated GitHub API allows 60 requests an hour per IP, which one run of this
       # check does not fit into. The summary body is written by the tool, which fences every
@@ -286,8 +285,8 @@ jobs:
         shell: bash
         env:
           RESULTS: |
-            go-cooldown ${{ steps.go-cooldown.outcome }}
             mise ${{ steps.mise.outcome }}
+            go-cooldown ${{ steps.go-cooldown.outcome }}
             tool-cooldown ${{ steps.tool-cooldown.outcome }}
         run: |
           failed=""
