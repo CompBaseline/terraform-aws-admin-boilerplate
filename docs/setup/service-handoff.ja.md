@@ -4,6 +4,8 @@
 
 ## 1. 設定の概要
 
+手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
+
 dev・stg・prd の identity root が払い出した値を、サービス基盤のリポジトリの保護された environment に secret として置く（repository-wide/ADR-0605 決定7）。値は、その env の払い出しの契約の parameter（`/<project>/deployment-identity/service-contract`。同 決定8）から入口が読む。人は値を写さない。
 
 | 実施者 | 担当 |

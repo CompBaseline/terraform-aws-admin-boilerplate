@@ -655,6 +655,15 @@ ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone �
 `IDS` と `REPLACE` は `1` のときだけ効く。書き込みの前の確かめ・差分・確認の入力と aws・gh の起動は `scripts/aws/setup` が持つ
 （0702 決定26・27）。端末からの入力を読むので、ホストで起動する。
 
+次の入口は、移行より前から在る組織の、一度きりの移行のためのものである。新しい組織では起動しない。
+
+| 入口 | 外してよい条件 |
+| --- | --- |
+| `setup-ops-notification-us-east-1-retire` | 6つのアカウントすべてで成功で終わり、旧い鍵それぞれの削除が完了した記録が在る。鍵の ID は、旧い Topic と alias の両方が無くなる前に控える。両方が無くなると、この入口からは鍵を辿れない |
+| `setup-state-backend-output-key-versions`、`setup-state-backend-output-key-retire` | 退役した9本の鍵の削除が完了した記録が在り、どの identity root も退役した鍵を名指していない。入口が確かめるのは削除の予約までである。予約のときに鍵ごとの ID・アカウント・リージョンを控え、予定日の後にその値で `aws kms describe-key` を走らせて、9本とも `NotFoundException` になったことを記録する |
+
+入口を外す変更は、それを呼ぶ手順書の手順も一緒に外す。
+
 <!-- BEGIN_MAKE_TARGETS setup/ -->
 
 | Target | Description |

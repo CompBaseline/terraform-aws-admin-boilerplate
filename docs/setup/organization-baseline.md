@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 Place the AWS Organizations organization and OUs, SCPs, RCPs and declarative policies, centralized root credential management, break-glass, and the IAM Identity Center permission sets and assignments in the management account ([`usecases/organization-baseline/README.md`](../../usecases/organization-baseline/README.md)). Stage 4 of the bootstrap creates the resources by applying the management account's identity root ([ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) decision 1). The CI apply-identity role applies every later change. Humans perform the enablement and credential setup that Terraform does not own, and the post-apply checks.
 
 | Performed by | Responsibility |

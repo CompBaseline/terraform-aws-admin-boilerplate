@@ -4,6 +4,8 @@
 
 ## 1. 設定の概要
 
+手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
+
 アカウントごとに、月次の予算と費用の異常検知を常駐させる（[`usecases/finops/README.md`](../../usecases/finops/README.md)）。設定は、そのアカウントの workload root が finops を呼び、CI が apply して作る。人が行うのは、メンバーアカウントの root が finops を呼ぶ変更を apply するより前の、確認1つである。
 
 | 実施者 | 担当 |

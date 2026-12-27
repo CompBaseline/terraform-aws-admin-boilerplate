@@ -653,6 +653,15 @@ they are passed literally as environment variables via `literal_value`.
 `IDS` and `REPLACE` take effect only when `1`. Pre-write checks, diffs, confirmation input, and invoking aws and gh are owned by `scripts/aws/setup`
 (0702 decisions 26 and 27). Because they read input from the terminal, they are invoked on the host.
 
+The following entry points serve a one-time move of an organization that existed before the move. A new organization does not run them.
+
+| Entry point | Can be removed when |
+| --- | --- |
+| `setup-ops-notification-us-east-1-retire` | It ends in success for all six accounts, and a record shows that the deletion of each old key completed. Record the key IDs before both the old Topic and the alias are gone: after that the entry point cannot find the key |
+| `setup-state-backend-output-key-versions`, `setup-state-backend-output-key-retire` | A record shows that the deletion of the nine retired keys completed, and no identity root names a retired key. The entry points confirm only that the deletion is scheduled. When it is scheduled, record each key's ID, account and Region. After the scheduled date, run `aws kms describe-key` with those values and record `NotFoundException` for all nine |
+
+The change that removes an entry point also removes the runbook steps that call it.
+
 <!-- BEGIN_MAKE_TARGETS setup/ -->
 
 | Target | Description |
