@@ -13,6 +13,7 @@ import (
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/checksdecl"
+	"scripts/lib/requiredchecks"
 	"scripts/lib/testenv"
 )
 
@@ -82,14 +83,14 @@ var (
 
 	mainContexts = []string{"deploy-source-check-x", "plan-x-identity", "plan-x-workload", contextLineGate}
 
-	releaseFixture = rulesetFixture("release", "refs/heads/release/**/*", true, contextGate)
-	hotfixFixture  = rulesetFixture("hotfix", "refs/heads/hotfix/**/*", true, contextGate)
+	releaseFixture = rulesetFixture("release", "refs/heads/release/**/*", true, requiredchecks.LineContexts()...)
+	hotfixFixture  = rulesetFixture("hotfix", "refs/heads/hotfix/**/*", true, requiredchecks.LineContexts()...)
 	mainFixture    = rulesetFixture("main", "refs/heads/main", false, mainContexts...)
-	staleRelease   = rulesetFixture("release", "refs/heads/old", true, contextGate)
-	staleHotfix    = rulesetFixture("hotfix", "refs/heads/old", true, contextGate)
+	staleRelease   = rulesetFixture("release", "refs/heads/old", true, requiredchecks.LineContexts()...)
+	staleHotfix    = rulesetFixture("hotfix", "refs/heads/old", true, requiredchecks.LineContexts()...)
 
-	releaseSpec = rulesetSpec{path: releaseFile, name: "release", role: roleLine, include: "refs/heads/release/**/*", contexts: []string{contextGate}}
-	hotfixSpec  = rulesetSpec{path: hotfixFile, name: "hotfix", role: roleLine, include: "refs/heads/hotfix/**/*", contexts: []string{contextGate}}
+	releaseSpec = rulesetSpec{path: releaseFile, name: "release", role: roleLine, include: "refs/heads/release/**/*", contexts: requiredchecks.LineContexts()}
+	hotfixSpec  = rulesetSpec{path: hotfixFile, name: "hotfix", role: roleLine, include: "refs/heads/hotfix/**/*", contexts: requiredchecks.LineContexts()}
 	mainSpec    = rulesetSpec{path: mainFile, name: "main", role: roleDeploy, include: "refs/heads/main", contexts: mainContexts}
 )
 

@@ -174,3 +174,12 @@ func TestReadDir(t *testing.T) {
 		require.ErrorIs(t, err, ErrRead)
 	})
 }
+
+func Test_LineContexts(t *testing.T) {
+	t.Parallel()
+
+	got := LineContexts()
+	assert.Equal(t, []string{"ci-gate", "promotion-compat", "commitlint"}, got)
+	got[0] = "x"
+	assert.Equal(t, "ci-gate", LineContexts()[0], "返した一覧を書き換えても、次の呼び出しに残らない")
+}

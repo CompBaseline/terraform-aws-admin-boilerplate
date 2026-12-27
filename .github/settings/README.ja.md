@@ -88,7 +88,7 @@
 
 | ファイル | 対象（include） | required の context | `do_not_enforce_on_create` |
 | --- | --- | --- | --- |
-| `<線の役割>.json`（`release.json`・`hotfix.json`） | その役割の線（`<接頭辞>**/*`） | `ci-gate` | `true` |
+| `<線の役割>.json`（`release.json`・`hotfix.json`） | その役割の線（`<接頭辞>**/*`） | 順に `ci-gate`、`promotion-compat`、`commitlint` | `true` |
 | `<branch>.json`（デプロイブランチごとに1つ） | そのデプロイブランチ | `deploy-source-check-<env>`、`checks.json` でその env を `plan_env` に持つ検査の `contexts`、`line-gate` の順 | `false` |
 
 ファイルは人が書きます。`make repo-settings-apply` は、include と、required の context の一覧（`integration_id` を含む）の2つの区間だけを `branches.json` と `checks.json` から生成し、この区間を手で書き換えると `repo-settings-check` が落ちます。`repo-settings-check` はあわせて次を落とします。
@@ -167,12 +167,13 @@ GitHub の案内は、ruleset に Code Quality の閾値を宣言する**前に*
 required とする context は、その赤が変更そのものについての事実であるものに限ります
 （ADR-0603 決定9-11）。継承した状態を報告するチェックは入れません。固定した版の道具の
 取得（TFLint の ruleset と、`providers/` の正本が固定する provider を含む）は、取得先の障害で赤になっても
-再実行で消え、判定を変えません。例外は次の表の「例外」の行で、どれも required を置く ruleset をデプロイブランチの
-ものに限ります。
+再実行で消え、判定を変えません。例外は、次の表の「例外」に決定を挙げた行です。
 
 | ruleset | required の context | 例外 |
 | --- | --- | --- |
 | 線（`release`・`hotfix`） | `ci-gate`。gate が `checks.json` の検査を呼んで判定する（[`.github/workflows/README.md`](../workflows/README.md) の「Pull Request の gate」） | 無し |
+| 線（`release`・`hotfix`） | `commitlint`。Pull Request の commit を確かめる。commit は履歴に残り、merge の後は直せない。線の検証は走らせない | 無し |
+| 線（`release`・`hotfix`） | `promotion-compat`。線の検証は走らせない（ADR-0603 決定51） | ADR-0603 決定51。デプロイブランチの先頭に依り、変更に誤りが無くても赤になりうる |
 | デプロイブランチ（`<branch>`） | `deploy-source-check-<env>`（`<env>` はそのデプロイブランチの `env`） | ADR-0603 決定32。デフォルトブランチの名前と到達性、デプロイブランチの今の木に依り、変更に誤りが無くても赤になりうる。検査のコードと宣言は Pull Request の base の commit のものを使う。`deploy-source-check-<env>` はその宛先宛の Pull Request でだけ報告されるので、同じ head の commit のほかの宛先の結果がその宛先の required を満たさない。宛先を区別しない共通の `deploy-source-check` は required にしない（[`.github/workflows/README.md`](../workflows/README.md) の「デプロイブランチへの経路」） |
 | デプロイブランチ（`<branch>`） | その env の root ごとの plan の判定（`plan-<env>-identity`・`plan-<env>-workload`） | ADR-0603 決定12-14。AWS の状態と資格情報の取得に依存し、変更に誤りが無くても赤になりうる。fork と Dependabot の Pull Request では拒否の step で失敗するので、それらは merge できない |
 | デプロイブランチ（`<branch>`） | `line-gate` | ADR-0603 決定39。線への push ごとに、その commit の木で木だけで決まる検査をすべて走らせた結果で、変更の外の理由で赤になると昇格が止まる |

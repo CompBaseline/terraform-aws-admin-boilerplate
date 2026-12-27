@@ -57,8 +57,8 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
 ## Pull Request の gate
 
 線（印 `# branch-set: gate`）宛の Pull Request の検査は、`ci-gate.yaml` の job `ci-gate` が1つの context で
-判定する（ADR-0603 決定17・18）。線の ruleset（`release`・`hotfix`）が required とするのは
-`ci-gate` だけである。どの検査をどの path で走らせるかは [`checks.json`](../settings/checks.json) が持つ（キーの意味は
+判定する（ADR-0603 決定17・18）。線の ruleset（`release`・`hotfix`）は
+`ci-gate` と、gate も判定する `promotion-compat`・`commitlint` を直接 required とする（ADR-0603 決定35）。どの検査をどの path で走らせるかは [`checks.json`](../settings/checks.json) が持つ（キーの意味は
 [`.github/settings/README.md`](../settings/README.md) の「checks.json」）。判定は `scripts/release/ci-gate`（`poll`）が持つ。
 
 - **走らせる条件は宣言だけが持つ。** 各検査の workflow は、束ねる workflow が起動するもの（次の項）を除き、`pull_request` で自身を起動する。その `types`・`branches`・`paths`
@@ -172,7 +172,7 @@ Pull Request はコードの検査を走らせ直さず、線の検証の `line-
   コードが知らない形（`ci.mk` の入口の種別や入口でないターゲット、egress の宣言の欄、workflow の job・artifact・run-name の名前、
   受付の出力の鍵、base の commit で呼ぶ make の入口）を線へ入れると、その変更を運ぶ昇格はどの宛先でも止まる。先に受付のコードの
   変更だけを入れて env を持つすべてのデプロイブランチへ昇格し、その後に形を足す（ADR-0603 決定52）。その間に登録簿と入口の対応の
-  テストが要る除外は、形を足す変更で外す。順を逆にした線の Pull Request は、gate が判定する `promotion-compat.yaml` が落とす
+  テストが要る除外は、形を足す変更で外す。順を逆にした線の Pull Request は、線の ruleset が直接 required とする `promotion-compat.yaml` が落とす
   （ADR-0603 決定50）。この検査は各デプロイブランチの先頭（`refs/remotes/origin/<branch>`）の `scripts` から受付の道具を
   build し、merge の木を読ませる。`checks.json` の `scope` が `pr` なので、線の検証は待たない（決定51）
 - `call-trivy-release-gate` は `trivy-release-gate.yaml` を条件なしで呼ぶ。起動の `branches:` が base を
@@ -182,18 +182,18 @@ Pull Request はコードの検査を走らせ直さず、線の検証の `line-
 
 ruleset が直接 required とする context は、merge の前に**報告されなければならない。** GitHub は報告の無い check を
 「該当しない」とは読まず、待ち続ける —— その Pull Request は恒久的に merge 可能にならない。そこで、その context を
-報告する workflow の `pull_request` に `paths:` を置かず、`branches:` は印 `# branch-set: <集合>` で `branches.json`
-から生成した一覧に限る（ADR-0603 決定16）。`line-gate` は push で報告する。
+報告する workflow の `pull_request` に `paths:` を置かず、`branches:` は、印 `# branch-set: <集合>` か check-triggers の印の間で、
+`branches.json` から生成した一覧に限る（ADR-0603 決定16）。`line-gate` は push で報告する。
 
 `make required-check-lint` が、`rulesets/` の宣言と `checks.json` と `branches.json` を入力に次を見る（ADR-0603 決定19・20。規則の
 全体は [`scripts/README.md`](../../scripts/README.md) の `required-check-lint/` の行）。
 
 - 直接 required とする各 context を報告する job がちょうど1つあり、reusable workflow を呼ばず、`name:` を持たず、
-  その workflow が `workflow_call` を持たず、`pull_request` が上の形であること。`branches:` を置くなら、その印の
+  その workflow が `workflow_call` を持たず、`pull_request` が上の形であること。`branches:` を置くなら、線の ruleset が required とする検査の check-triggers の印の間を除き、その印の
   集合は context を required とする ruleset の対象と同じもの（線の ruleset は `gate`、デプロイブランチの ruleset のすべてが required と
   するなら `deploy-env`、1つだけなら `deploy-env:<その env>`）であること。デプロイブランチの ruleset が required とする context の workflow は、`pull_request` の `types` に
   `opened`・`synchronize`・`reopened`・`edited` を持つこと
-- 線の ruleset の required が `ci-gate` の1つだけであること
+- 線の ruleset の required が `ci-gate`・`promotion-compat`・`commitlint` ちょうどであること
 - 自身で起動する検査の workflow と、`removal-gate.yaml`・`plan-gate.yaml` の check-triggers の印の間（起動の条件・run の題・workflow の
   `concurrency`）が、`make check-triggers-apply` が宣言から書くものと同じであること。ほかの workflow が印を持たず、2つの検査が1つの workflow を共有せず、
   検査が束ねる workflow の名前を使わず、宣言に無い workflow が線への Pull Request で起動しないこと

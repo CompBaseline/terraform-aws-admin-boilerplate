@@ -15,6 +15,10 @@ import (
 // Dir は、ruleset の宣言の置き場の、リポジトリ直下からの位置。
 const Dir = ".github/settings/rulesets"
 
+// LineContexts は、線の役割ごとの ruleset が required とする context を、宣言に書く順に返します（ADR-0603 決定35）。gate のほかの2つは、
+// 線へ入った後に確かめ直せない検査である —— 昇格の受付の互換（決定50）と、履歴に残る commit の検査。
+func LineContexts() []string { return []string{"ci-gate", "promotion-compat", "commitlint"} }
+
 // pathErrFormat は、誤りに対象の位置と下の誤りを添える書式。
 const pathErrFormat = "%s: %v"
 

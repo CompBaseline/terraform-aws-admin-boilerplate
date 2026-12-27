@@ -86,7 +86,7 @@ The declarations of branch rulesets. Place one file per kind of protected target
 
 | File | Target (include) | Required contexts | `do_not_enforce_on_create` |
 | --- | --- | --- | --- |
-| `<line role>.json` (`release.json`, `hotfix.json`) | The line of that role (`<prefix>**/*`) | `ci-gate` | `true` |
+| `<line role>.json` (`release.json`, `hotfix.json`) | The line of that role (`<prefix>**/*`) | In order: `ci-gate`, `promotion-compat`, `commitlint` | `true` |
 | `<branch>.json`, one per deploy branch | That deploy branch | In order: `deploy-source-check-<env>`, the `contexts` of the checks in `checks.json` that have that env as `plan_env`, `line-gate` | `false` |
 
 A person writes the files. `make repo-settings-apply` generates only two regions, the include and the list of required contexts (with their `integration_id`), from `branches.json` and `checks.json`; editing these regions by hand makes `repo-settings-check` fail. `repo-settings-check` also fails on the following.
@@ -165,12 +165,13 @@ GitHub's guidance is to confirm, **before** declaring a Code Quality threshold i
 A context made required is limited to one whose red is a fact about the change itself
 (ADR-0603 decisions 9-11). Checks that report inherited state are not included. Fetching a tool at a pinned version
 (including the TFLint ruleset and the providers pinned by the canonical in `providers/`) can go red on an outage at the source, but
-a rerun clears it and it does not change the verdict. The exceptions are the "Exception" rows of the next table, and all of them limit the ruleset carrying the required check to
-that of a deploy branch.
+a rerun clears it and it does not change the verdict. The exceptions are the rows of the next table that name a decision under "Exception".
 
 | ruleset | Required context | Exception |
 | --- | --- | --- |
 | Each line (`release`, `hotfix`) | `ci-gate`. The gate calls the checks in `checks.json` and judges ("Pull Request gate" in [`.github/workflows/README.md`](../workflows/README.md)) | None |
+| Each line (`release`, `hotfix`) | `commitlint`. It checks the commits of the Pull Request, which stay in history and cannot be corrected after the merge, and the line verification does not run it | None |
+| Each line (`release`, `hotfix`) | `promotion-compat`. The line verification does not run it (ADR-0603 decision 51) | ADR-0603 decision 51. It depends on the tips of the deploy branches, and can go red even when the change has no error |
 | Each deploy branch (`<branch>`) | `deploy-source-check-<env>` (`<env>` is that deploy branch's `env`) | ADR-0603 decision 32. It depends on the default branch's name and reachability and on the current tree of the deploy branch, and can go red even when the change has no error. The check code and declaration used are those of the Pull Request's base commit. `deploy-source-check-<env>` is reported only on Pull Requests to that destination, so a result for another destination on the same head commit does not satisfy that destination's required check. The shared `deploy-source-check` that does not distinguish destinations is not made required ("Path to deploy branches" in [`.github/workflows/README.md`](../workflows/README.md)) |
 | Each deploy branch (`<branch>`) | The plan verdicts per root of that env (`plan-<env>-identity`, `plan-<env>-workload`) | ADR-0603 decisions 12-14. They depend on AWS state and on obtaining credentials, and can go red even when the change has no error. On fork and Dependabot Pull Requests they fail at the refusal step, so those cannot be merged |
 | Each deploy branch (`<branch>`) | `line-gate` | ADR-0603 decision 39. The result of running, on each push to a line, every check decided by the tree alone on that commit's tree; if it goes red for a reason outside the change, promotion stops |

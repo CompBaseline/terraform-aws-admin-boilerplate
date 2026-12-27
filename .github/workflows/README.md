@@ -56,7 +56,7 @@ the `repo-settings/` row). Comparisons of values moved into `env:` or step / job
 
 The checks of Pull Requests targeting a line (marker `# branch-set: gate`) are judged in one context by job `ci-gate` of `ci-gate.yaml`
 (ADR-0603 decisions 17 and 18). The line rulesets (`release`, `hotfix`) require
-only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../settings/checks.json) (key semantics are in
+`ci-gate`, and directly `promotion-compat` and `commitlint`, which the gate judges too (ADR-0603 decision 35). Which checks run on which paths is owned by [`checks.json`](../settings/checks.json) (key semantics are in
 "checks.json" of [`.github/settings/README.md`](../settings/README.md)). The judgment is owned by `scripts/release/ci-gate` (`poll`).
 
 - **Only the declaration holds the conditions for running.** Each check's workflow, other than those a grouping workflow starts (next item), starts itself on `pull_request`. Its `types`, `branches`, and `paths`
@@ -171,7 +171,7 @@ Pull Request does not rerun the code checks; it waits for line verification's `l
   if a shape the admission code does not know (a kind of `ci.mk` entry point or a non-entry target, a field of the egress declaration, the names of workflow jobs, artifacts, or run-names,
   keys of the admission output, a make entry point called on the base commit) enters a line, promotions carrying that change stop at every target. First land only the admission code
   change and promote it to every deploy branch that has an env, then add the shape (ADR-0603 decision 52). Exclusions that the registry-to-entry-point correspondence
-  tests need during that time are removed in the change that adds the shape. A line Pull Request with the order reversed is failed by `promotion-compat.yaml`, judged by the gate
+  tests need during that time are removed in the change that adds the shape. A line Pull Request with the order reversed is failed by `promotion-compat.yaml`, which the line rulesets require directly
   (ADR-0603 decision 50). This check builds the admission tool from `scripts` at the tip of each deploy branch (`refs/remotes/origin/<branch>`)
   and has it read the merge tree. The `scope` in `checks.json` is `pr`, so line verification does not wait for it (decision 51)
 - `call-trivy-release-gate` calls `trivy-release-gate.yaml` unconditionally, because the trigger's `branches:` limits base
@@ -181,18 +181,18 @@ Pull Request does not rerun the code checks; it waits for line verification's `l
 
 A context that a ruleset directly requires **must be reported** before merge. GitHub does not read a check with no report
 as "not applicable"; it keeps waiting — the Pull Request never becomes mergeable. Therefore the `pull_request` of the workflow that reports that context
-has no `paths:`, and `branches:` is limited to a list generated from `branches.json` with the marker `# branch-set: <set>`
-(ADR-0603 decision 16). `line-gate` reports on push.
+has no `paths:`, and `branches:` is limited to a list generated from `branches.json`, either with the marker `# branch-set: <set>`
+or between the check-triggers markers (ADR-0603 decision 16). `line-gate` reports on push.
 
 `make required-check-lint` takes the `rulesets/` declarations, `checks.json`, and `branches.json` as input and checks the following (ADR-0603 decisions 19 and 20; the full rules
 are in the `required-check-lint/` row of [`scripts/README.md`](../../scripts/README.md)).
 
 - Exactly one job reports each directly required context; it does not call a reusable workflow and has no `name:`;
-  its workflow has no `workflow_call`; and `pull_request` has the shape above. If `branches:` is placed, its marker's
+  its workflow has no `workflow_call`; and `pull_request` has the shape above. If `branches:` is placed, except between the check-triggers markers of a check the line rulesets require, its marker's
   set is the same as the target of the ruleset that requires the context (`gate` for the line rulesets; `deploy-env` if the ruleset of every deploy branch requires it;
   `deploy-env:<that env>` if only one does). The workflow of a context required by the ruleset of a deploy branch has, in `pull_request` `types`,
   `opened`, `synchronize`, `reopened`, `edited`
-- The line ruleset's required checks are exactly the one `ci-gate`
+- The line ruleset's required checks are exactly `ci-gate`, `promotion-compat` and `commitlint`
 - Between the check-triggers markers of the workflows of checks that start themselves and of `removal-gate.yaml` and `plan-gate.yaml` (the triggers, the run title, and the workflow's
   `concurrency`), the text is the same as what `make check-triggers-apply` writes from the declaration. No other workflow has the markers, no two checks share one workflow,
   no check uses the name of a grouping workflow, and no workflow absent from the declaration starts on a Pull Request to a line
