@@ -283,7 +283,7 @@ apply を起動し、リリース線へ merge した commit はそのままそ�
     - 各線の接頭辞の ruleset は、gate と、昇格の受付の互換の検査（決定50）と、commit の検査（commitlint）を required とする。作成には、どれも求めない（`do_not_enforce_on_create`）。リリースと hotfix の手順（scripts/release/release）は線を宣言の基点の先頭から切り、その commit は gate を持たないためである。作成の後の更新は、gate を経る。作成時の gate は、決定34 のとおり同じ名前の context の報告で満たせるので、作成の主体や作成元を限る守りにならない。デプロイブランチへの経路は決定31 が守る。
     - デプロイブランチごとの ruleset は、その宛先の `deploy-source-check-<宛先>`（決定31）、その宛先の env の plan、線の検証を直接 required とする。prd の宛先の受付（決定43・44）と、各宛先の egress の許可の受付（決定46・48）は `deploy-source-check-<宛先>` の中で行い、context を増やさない。`<宛先>` は決定1 の宣言でそのデプロイブランチに対応する env 名とする。出所の検査と plan の各 context は、対応する宛先の検査結果だけを報告する。これらはブランチの作成にも課す。宛先の先頭への追従（strict）は求めない（案I）。
 
-    どの ruleset の対象も、決定1 の宣言から生成する。required の context の一覧は、その宣言、検査の宣言（決定17）、gate・出所の検査・線の検証の名前から生成する。保護対象に ruleset が無いとき、2つの ruleset が同じ対象を持つとき、必ず持つ規則がどれか1つの ruleset に無いとき、宣言の検査が落とす。ruleset を分けるか置き換えるときは、その間だけ実態で新旧が重なる。新しいものが宣言どおりに在ることを確かめてから、古いものを消す。消す手段は、それを確かめられなければ断る。
+    どの ruleset の対象も、決定1 の宣言から生成する。required の context の一覧は、その宣言、検査の宣言（決定17）、gate・互換の検査・commit の検査・出所の検査・線の検証の名前から生成する。保護対象に ruleset が無いとき、2つの ruleset が同じ対象を持つとき、必ず持つ規則がどれか1つの ruleset に無いとき、宣言の検査が落とす。ruleset を分けるか置き換えるときは、その間だけ実態で新旧が重なる。新しいものが宣言どおりに在ることを確かめてから、古いものを消す。消す手段は、それを確かめられなければ断る。
 36. デプロイブランチはどれも env を持つ。決定31 の検査は env を持つデプロイブランチの ruleset が required と
     する check で行うので、env を持たないデプロイブランチには、それを課す場所が無い。宣言（決定1）の検査が、
     env を持たないデプロイブランチを落とす。
@@ -615,7 +615,8 @@ push から取り直しの run が作られるまで以前の成功が数えら�
   - build できない先頭
   - 入口を持たない先頭
   - merge の結果の木に無い job・artifact・run-name・出力の鍵と、merge の結果の木の workflow が持たない起動のイベントと、その先頭の Makefile に無い make の入口
-- `make required-check-lint` で、互換の検査が線の Pull Request の gate から呼ばれ、線の検証から呼ばれないことを確かめる（決定50・51）。
+- `make required-check-lint` で、互換の検査が、線へ入る Pull Request で起動して線の ruleset の直接の必須になり、線の検証から呼ばれないことを確かめる（決定50・51）。
+- Static Analysis（make repo-settings-check）: 線の ruleset が、gate と互換の検査と commitlint をちょうど required とすること（決定35・50）
 
 ## 影響
 
