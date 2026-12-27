@@ -23,13 +23,15 @@ body:
     id: schedule
     attributes:
       label: 対象の env と効く日
-      description: env ごとに、早くて何日から効くかを書きます。
+      description: env ごとに、早くて何日から効くかを書きます。付け先でない env の行は消します。
       value: |
         | env | 効く日（これより前には効きません） |
         | --- | --- |
         | dev |  |
         | stg |  |
         | prd |  |
+        | security |  |
+        | log-archive |  |
     validations:
       required: true
   - type: textarea
