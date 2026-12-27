@@ -69,6 +69,10 @@
 //	ec2-defaults-check     3.15 手順5: ec2-defaults を付けた後に、-env のメンバーアカウントの資格情報で、使えるすべてのリージョンの、
 //	                       ec2-defaults が値を課す項目のそれぞれが、課した値であり declarative policy の管理であることを確かめる。
 //	                       資格情報のアカウントは ec2-impact と同じく比べる（-usecase・-env・-org-profile）
+//	policy-usage           SCP・RCP で拒む範囲を広げる前の調べ: security のアカウントの資格情報で、組織の trail の Log Group を Logs Insights
+//	                       で読み、-env のアカウントが受けた、拒む予定の Action（-actions）の事象を出す。先に期間と走査の量の
+//	                       見積もりを出し、-max-gb がそれを覆わなければ検索を始めない（-usecase・-env・-org-profile・-actions。
+//	                       -days・-until・-regions・-max-gb は省ける）
 //	output-read-check      3.12 手順9: -env のアカウントで、plan と apply の出力の全文を、読み手の permission set
 //	                       （terraform_plan）の role が取り出せ、-deny-profiles の permission set の role（read_only。
 //	                       管理アカウントでは organization_admin も）が AccessDenied で読めず、読み手が identity root の
@@ -201,8 +205,8 @@
 // Root が決まらない、同じ名前のアカウント、使われているメール、在るアカウントのメールの変更、Chatbot の構成や
 // zone や KSK や registrar の状態、String でない代替の連絡先の parameter、Config の受けの Bucket と複製のルールと
 // Batch Replication の role の状態、ec2-impact・ec2-defaults-check の
-// -env のアカウントでない資格情報、output-read-check の permission set の role でない資格情報と足りない -deny-profiles、
-// member-email-update・ec2-report・ec2-impact・ec2-defaults-check の対応表に無い env）、2 がそれ以外（引数の誤り、ほかの入口の宣言に無い
+// -env のアカウントでない資格情報、policy-usage の security でない資格情報と、渡していないか足りない -max-gb、output-read-check の permission set の role でない資格情報と足りない -deny-profiles、
+// member-email-update・ec2-report・ec2-impact・ec2-defaults-check・policy-usage の対応表に無い env）、2 がそれ以外（引数の誤り、ほかの入口の宣言に無い
 // env や zone の名前、Config を置かない env、入力したメールや連絡先や確認コードの形の誤り、伏せた2回の入力の
 // 不一致、確認の入力の不一致、aws の失敗、読めない応答、stack-instance-region-probe が作ったものの消し残り・削除の
 // 失敗・消した後の読み直しの失敗。これらは確認の NG より先に立つ）。-ids を付けない限り、12桁の数字（アカウント ID）は伏せる。
@@ -233,7 +237,7 @@ const (
 var (
 	accountPattern = regexp.MustCompile(`[0-9]{12}`)
 
-	errUsage = xerrors.New("使い方: setup <入口> -project <project> -region <region> [-usecase <dir>] [-env <env>] [-user <user>] [-users <label>=<名前>,...] [-groups <label>=<名前>,...] [-zone <zone>] [-ou <OU 名>] [-report-id <ReportId>] [-org-profile <profile>] [-deny-profiles <profile>,...] [-kind <種類>] [-ids]（入口は scripts/aws/setup/main.go の冒頭）")
+	errUsage = xerrors.New("使い方: setup <入口> -project <project> -region <region> [-usecase <dir>] [-env <env>] [-user <user>] [-users <label>=<名前>,...] [-groups <label>=<名前>,...] [-zone <zone>] [-ou <OU 名>] [-report-id <ReportId>] [-org-profile <profile>] [-deny-profiles <profile>,...] [-kind <種類>] [-actions <Action>,...] [-days <日数>] [-until <UTC の時刻>] [-regions <region>,...] [-max-gb <GB>] [-ids]（入口は scripts/aws/setup/main.go の冒頭）")
 )
 
 type deps struct {
@@ -291,6 +295,9 @@ type options struct {
 	since string
 	// kind は、sectool-alarm-notify が状態を倒す使用の alarm の種類。空なら宣言の先頭。
 	kind string
+	// actions・days・until・regions・maxGB は、policy-usage が受ける調べの範囲と、走査してよい量（GB）。actions のほかは、空なら
+	// 省いたもの（parsePolicyUsageInput）。
+	actions, days, until, regions, maxGB string
 
 	environments string
 	repo         string
@@ -339,6 +346,8 @@ type entry struct {
 	since bool
 	// kind は、その入口が -kind（省ける）を受けるか。
 	kind bool
+	// policyUsage は、その入口が -actions（必須）と -days・-until・-regions・-max-gb（省ける）を受けるか。
+	policyUsage bool
 	// apply は、その入口が -apply（省ける。無ければ書かない）を受けるか。
 	apply bool
 	// perProfile は、-env・-region と make の AWS_PROFILE の代わりに、-profiles（<env>=<profile> の並び）を必ず受け、入口が
@@ -777,6 +786,12 @@ var entries = map[string]entry{
 			return checkEc2Defaults(o, c, t.out, org)
 		},
 	},
+	"policy-usage": {
+		namedReads: []string{startQueryRead}, usecase: true, needsEnv: true, needsOrgProfile: true, policyUsage: true,
+		run: func(o options, c *client, t *terminal, org organization) error {
+			return checkPolicyUsage(o, c, t.out, org)
+		},
+	},
 	"output-read-check": {
 		terraform: true, needsEnv: true, needsDenyProfiles: true,
 		run: func(o options, c *client, t *terminal, _ organization) error {
@@ -1008,6 +1023,14 @@ func parseArgs(args []string) (options, entry, error) {
 		fs.StringVar(&o.kind, "kind", "", "")
 	}
 
+	if e.policyUsage {
+		fs.StringVar(&o.actions, "actions", "", "")
+		fs.StringVar(&o.days, "days", "", "")
+		fs.StringVar(&o.until, "until", "", "")
+		fs.StringVar(&o.regions, "regions", "", "")
+		fs.StringVar(&o.maxGB, "max-gb", "", "")
+	}
+
 	if err := fs.Parse(args[1:]); err != nil {
 		return options{}, entry{}, xerrors.Wrap(errUsage, err.Error())
 	}
@@ -1067,13 +1090,15 @@ func checkEntryArgs(o options, e entry, given map[string]bool) error {
 	case e.needsTarget && (o.env == "") == (o.ou == ""):
 		return xerrors.Wrap(errUsage, "ec2-report と ec2-report-check には -env か -ou のちょうど1つを渡します")
 	case !e.needsTarget && !e.perProfile && e.needsEnv != (o.env != ""):
-		return xerrors.Wrap(errUsage, "-env は member-email-update と ops-・account-baseline-・finops-・dns-・ec2-report・ec2-impact・ec2-defaults-check・output-read-check・inspector-member-status・guardduty-member-check・service-handoff-・audit-guardduty-retire- の入口にだけ渡します")
+		return xerrors.Wrap(errUsage, "-env は member-email-update と ops-・account-baseline-・finops-・dns-・ec2-report・ec2-impact・ec2-defaults-check・policy-usage・output-read-check・inspector-member-status・guardduty-member-check・service-handoff-・audit-guardduty-retire- の入口にだけ渡します")
 	case !e.needsTarget && o.ou != "":
 		return xerrors.Wrap(errUsage, "-ou は ec2-report と ec2-report-check にだけ渡します")
 	case e.needsReportID != (o.reportID != ""):
 		return xerrors.Wrap(errUsage, "-report-id は ec2-report-check にだけ必ず渡します")
 	case e.needsOrgProfile != (o.orgProfile != ""):
-		return xerrors.Wrap(errUsage, "-org-profile は ec2-impact・ec2-defaults-check・inspector-status・inspector-check・sectool-macie-members にだけ必ず渡します")
+		return xerrors.Wrap(errUsage, "-org-profile は ec2-impact・ec2-defaults-check・policy-usage・inspector-status・inspector-check・sectool-macie-members にだけ必ず渡します")
+	case e.policyUsage && o.actions == "":
+		return xerrors.Wrap(errUsage, "-actions は policy-usage に必ず渡します")
 	case e.needsDenyProfiles != (o.denyProfiles != ""):
 		return xerrors.Wrap(errUsage, "-deny-profiles は output-read-check にだけ必ず渡します")
 	case e.needsUser != (o.user != ""):

@@ -271,6 +271,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0603 決定17・18） |
 | `ci-line-poll` | [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0603 決定37・38） |
 | `ci-needs-judge` | [CI] needs のすべての job が success であることの判定 |
+| `ci-verdict` | 線へ merge する前に、Pull Request（PR=）の走るべき検査がすべて成功しているかを1回読み、head を固定した merge のコマンドを出す（GitHub へは書き込まない。宛先の先端の木で打つ） |
 | `deploy-branch-exists` | DEPLOY_ENV のデプロイブランチが在ることを確かめる（読み取りのみ。bootstrap の段4 の apply の前） |
 | `deploy-source-check` | [CI] デプロイブランチへ入る Pull Request の head を検査する（ADR-0603 決定31） |
 | `promotion-compat-check` | [CI] 線の Pull Request の merge の木を、各デプロイブランチの先頭の昇格の受付が読めるかを確かめる（ADR-0603 決定50） |
@@ -644,7 +645,7 @@ aws の起動は bootstrap-check が持つ。
 workload root（`env/<ENV>`）の provider の region とし（`account-baseline.mk` の既定の VPC の2つの入口だけは、立ち上げの間に在る identity root（`env/<ENV>/identity`））、`ENV` を `-env` にも渡す。`finops.mk` は `-usecase` に、アカウントの確かめに使う Topic の名前を持つ `usecases/ops-notification` を渡す。`audit-evidence.mk` は log-archive の保管庫と Config の受けの Bucket の読み取りだけの確認と、複製に失敗した版を運ぶ job の作成で、
 region と確認の `-usecase` を log-archive の workload root（`env/log-archive`）とし、`PROFILE` を入口ごとに log-archive か管理アカウントの profile にする。
 `ops-ledger.mk` は log-archive の記録の鍵と Bucket の読み取りだけの確認と、その値を ops の environment の secret に置く手順（`env-secrets`）で、region と `-usecase` を `audit-evidence.mk` と同じ `env/log-archive` とし、log-archive の profile を `PROFILE` で、`env-secrets` は加えて `ENVIRONMENTS`・`REPO` と省ける `REPLACE` を受ける。
-人が渡す値（organization-baseline の `PROFILE`・`ORG_PROFILE`・`DENY_PROFILES`・`MEMBER_ENV`・`OU`・`REPORT_ID`・`IDC_USER`・`ENVIRONMENTS`・`REPO`、bootstrap の `ENVIRONMENTS`・`REPO`、
+人が渡す値（organization-baseline の `PROFILE`・`ORG_PROFILE`・`DENY_PROFILES`・`MEMBER_ENV`・`OU`・`ACTIONS`・`DAYS`・`UNTIL`・`REGIONS`・`MAX_GB`・`REPORT_ID`・`IDC_USER`・`ENVIRONMENTS`・`REPO`、bootstrap の `ENVIRONMENTS`・`REPO`、
 ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone の `PROFILE`・`ENV`・`ZONE`、audit-evidence の `PROFILE`・`SINCE`、ops-ledger の `PROFILE`・`ENVIRONMENTS`・`REPO`）はレシピの本文に埋めず、
 `literal_value` で字面のまま環境変数にして渡す。
 `security-tooling.mk` は security のアカウントで行う手順で、region と `-usecase` を security の workload root（`env/security`）と `usecases/security-tooling` に固定し、`PROFILE` を受ける（`notification-check` は security を読める profile、`sample-findings` と `alarm-notify` は security の break-glass の role の profile、`dlq-read` は読み手の permission set の profile）。`macie-members` は加えて管理アカウントの `ORG_PROFILE` を、`alarm-notify` は省ける `KIND` を受ける。
@@ -653,6 +654,7 @@ ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone �
 `ec2-report` と `-check` は `MEMBER_ENV` か `OU` のちょうど1つを、`-check` は加えて `ec2-report` が出した ReportId を `REPORT_ID` で受ける。
 3.15 の手順3 の `ec2-impact` は、`MEMBER_ENV` のメンバーアカウントの read-only の permission set の profile を `PROFILE` で、資格情報のアカウントの ID を組織から引く管理アカウントの read-only の permission set の profile を `ORG_PROFILE` で、`MEMBER_ENV` と受ける。
 3.15 の手順5 の `ec2-defaults-check` は、`ec2-impact` と同じ `PROFILE`・`ORG_PROFILE`・`MEMBER_ENV` を受け、`IDS` を受けない。
+SCP・RCP で拒む範囲を広げる前の調べの `policy-usage` は、security のアカウントの read-only の permission set の profile を `PROFILE` で、管理アカウントのものを `ORG_PROFILE` で、調べる env を `MEMBER_ENV` で、拒む予定の Action をコンマ区切りの `ACTIONS` で受ける。`DAYS`（省けば90）・`UNTIL`（終わりの時刻。UTC）・`REGIONS`（省けば使うリージョン）・`MAX_GB` は省ける。料金は走査した量に掛かるので、見積もりを覆う `MAX_GB` が無ければ、見積もりを出し、検索せずに失敗で終える。出力は role の名前と時刻を含むので、公開しない。
 3.12 の手順9 の `output-read-check` は、`MEMBER_ENV` のアカウントの `terraform-plan` の permission set の一時の profile を `PROFILE` で、全文を読めないことを確かめる相手の profile をコンマ区切りの `DENY_PROFILES` で受け、region を `MEMBER_ENV` の identity root（`env/<MEMBER_ENV>/identity`）の provider の region にする。
 `IDS` と `REPLACE` は `1` のときだけ効く。書き込みの前の確かめ・差分・確認の入力と aws・gh の起動は `scripts/aws/setup` が持つ
 （0702 決定26・27）。端末からの入力を読むので、ホストで起動する。
@@ -729,6 +731,7 @@ ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone �
 | `setup-organization-baseline-member-env-secrets` | メンバーの立ち上げ: メンバーの environment に secret AWS_ACCOUNT_ID（組織の &lt;project&gt;-&lt;env&gt; のアカウントの ID。admin の environment は組織の管理アカウントの ID）を置く。在れば書かない（PROFILE=&lt;管理アカウントの profile&gt; ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
 | `setup-organization-baseline-organization-check` | 3.2: 組織の機能、Root の policy の種類、Root の直下の OU、IAM の組織の機能が宣言どおりである（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-output-read-check` | 3.12 手順9: MEMBER_ENV のアカウントで、plan と apply の出力の全文を terraform-plan の role が取り出せ、DENY_PROFILES の role が AccessDenied で読めず、terraform-plan の role が identity root の state を読めない（PROFILE=&lt;terraform-plan の一時の profile&gt;、DENY_PROFILES=&lt;そのアカウントの read-only の profile&gt;[,&lt;管理アカウントでは organization_admin の一時の profile&gt;]、MEMBER_ENV=&lt;env&gt;） |
+| `setup-organization-baseline-policy-usage` | SCP・RCP で拒む範囲を広げる前の調べ: MEMBER_ENV のアカウントが受けた、拒む予定の Action の事象を、組織の trail の記録から読む。走査の量の見積もりを出し、MAX_GB がそれ以上のときだけ調べる（PROFILE=&lt;security の read-only の profile&gt;、ORG_PROFILE=&lt;管理アカウントの read-only の profile&gt;、MEMBER_ENV=&lt;env&gt;、ACTIONS=&lt;service&gt;:&lt;Action&gt;,...、省ける DAYS・UNTIL・REGIONS・MAX_GB） |
 | `setup-organization-baseline-ram-sharing` | 3.11: RAM の組織との共有を有効にする（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-ram-sharing-check` | 3.11 の確認: RAM の組織との共有が有効で、その service-linked role が在る（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-service-access` | 3.9: サービスの信頼アクセス（CloudTrail・Config・Access Analyzer・EC2）を有効にする（PROFILE=&lt;profile&gt;） |

@@ -209,6 +209,7 @@
 - **ブランチ名と保護対象のパターンは単一の宣言が持つ**（[0603](docs/adr/0603-branch-protection-and-required-checks.md) 決定1-3）。同じパターンを2箇所へ書かない。宣言は `.github/settings/branches.json` である。
 - **Pull Request の title と body は日本語**（[0701](docs/adr/0701-documentation-ownership-and-language.md) 決定9）。body には *手を止めてよい場所* の「それ以外」で下した決定を書く。
 - **デプロイブランチへの merge の可否は、実環境への適用の可否と同義である。リリース線へ merge した commit も、昇格でそのまま適用される**（[0601](docs/adr/0601-change-delivery-path.md) 決定10）。検証が失敗している Pull Request を merge しない。
+- **線へ merge する前に、`make ci-verdict PR=<番号>` で確かめる。** 終了コードが 0 のときだけ、表示された head を指定して merge する。0 でないとき、読めないときは merge しない。auto-merge を使わない（ADR-0603 決定18）。 <!-- sample:line -->
 
 ## 言語
 

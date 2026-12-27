@@ -100,6 +100,8 @@ func Test_ghRuns(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got, len(all))
 		assert.Equal(t, all[len(all)-1].ID, got[len(got)-1].ID)
+		assert.WithinDuration(t, time.Now(), rate.at, time.Minute)
+		rate.at = time.Time{}
 		assert.Equal(t, rateInfo{remaining: 321, reset: time.Unix(2000000, 0)}, rate)
 	})
 
