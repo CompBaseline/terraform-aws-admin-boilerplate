@@ -8,12 +8,21 @@
 
 渡された引数から次の任意の flag を読み取る。flag が無いか不正なら、それぞれ Codex の会話で確かめる。
 
+<!-- doc-pair:replace-begin -->
 | flag | 値 | 既定値 |
 | --- | --- | --- |
 | `--lang` | `en` / `ja` | `ja` |
 | `--output` | `inline` / `file` | `inline` |
 | `--output-path` | 任意の相対パス | `./TOOL_MAP.md` —— `--output=file` のときだけ使う。**訳は作らない**（生成するファイルであり、ADR-0701 決定7 は生成するファイルを訳の対象から外す） |
 | `--include` | `commands,skills,agents` のカンマ区切りの部分集合 | `commands,skills,agents`（3つすべて） |
+<!-- doc-pair:replace-with -->
+<!-- = | flag | 値 | 既定値 | -->
+<!-- = | --- | --- | --- | -->
+<!-- = | `--lang` | `en` / `ja` | `ja` | -->
+<!-- = | `--output` | `inline` / `file` | `inline` | -->
+<!-- = | `--output-path` | 任意の相対パス | `./TOOL_MAP.md` —— `--output=file` のときだけ生成する | -->
+<!-- = | `--include` | `commands,skills,agents` のカンマ区切りの部分集合 | `commands,skills,agents`（3つすべて） | -->
+<!-- doc-pair:replace-end -->
 
 確定していない選択肢について、ユーザーに訊く。
 
@@ -33,7 +42,11 @@
 | skills | `.codex/skills/` | `SKILL.md` ごとに直下の子ディレクトリ1つ |
 | agents | `.codex/agents/` | 直下の子の TOML ファイル |
 
+<!-- doc-pair:replace-begin -->
 在るディレクトリを `rg --files --hidden` で列挙する。隠れた項目、訳のファイル、項目のファイルを持たないスキルのディレクトリは飛ばす。無い種類は 0 と報告する。
+<!-- doc-pair:replace-with -->
+<!-- = 在るディレクトリを `rg --files --hidden` で列挙する。隠れた項目と、項目のファイルを持たないスキルのディレクトリは飛ばす。無い種類は 0 と報告する。 -->
+<!-- doc-pair:replace-end -->
 
 ## 手順 3. メタデータを取り出す
 
@@ -136,7 +149,7 @@ graph LR
 
 - [ ] 必要な入力がすべて確定した（渡された引数か Codex の会話で）
 - [ ] プロジェクトの単位の .codex/{commands,skills,agents}/ だけを走査した
-- [ ] スキルの走査から `*.ja.md` のファイルを除いた
+- [ ] スキルの走査から `*.ja.md` のファイルを除いた <!-- doc-pair:line -->
 - [ ] 項目ごとに Markdown のメタデータか TOML を読み取った（name、description、種類に固有の欄）
 - [ ] 文書にした規則に沿って依存を検出した（自己参照を除き、壊れた辺を記録した）
 - [ ] 報告が Summary、Inventory Tables、Dependency Graph（Mermaid）、Notes を持つ

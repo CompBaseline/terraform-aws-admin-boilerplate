@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/doclang"
+	"scripts/lib/mdscan"
 	"scripts/lib/xerrors"
 )
 
@@ -20,21 +22,30 @@ var (
 )
 
 var (
-	// readmeHeadRe は role の表の見出しの行。先頭の2つの列で見分ける。
-	readmeHeadRe = regexp.MustCompile(`^\|\s*Role\s*\|\s*Role name\s*\|`)
-	readmeSepRe  = regexp.MustCompile(`^\|(?:\s*:?-+:?\s*\|)+$`)
+	// readmeHeadRe と readmeHeadReJa は、英語と日本語の文書での role の表の見出しの行。先頭の2つの列で見分ける。
+	readmeHeadRe    = regexp.MustCompile(`^\|\s*Role\s*\|\s*Role name\s*\|`)
+	readmeHeadReJa  = regexp.MustCompile(`^\|\s*役割\s*\|\s*role 名\s*\|`)
+	closedCommentRe = regexp.MustCompile(`<!--(?:-?>|.*?-->)`)
+	readmeSepRe     = regexp.MustCompile(`^\|(?:\s*:?-+:?\s*\|)+$`)
 )
 
-// parseReadmeRoles は Markdown のソース src の、先頭の2つの列が `Role` と `Role name` の表から、Role の列の role を
+// ParseReadmeRoles は、言語 lang で書いた Markdown のソース src の、先頭の2つの列が role と role の名前の表から、Role の列の role を
 // 書かれた順で返します。
 //
-// コードフェンスの中の行は見ません。見出しの行はちょうど1つで、その次の行は見出しと同じ列の数の区切りの行に限ります。表の行は区切りの行に続く `|` で始まる行で、
+// コードフェンスの中の行は見ません。HTML コメントは1行の中で閉じるものだけを許し、行をまたぐものは [ErrReadmeParse] です。
+// この制限は文書の全文の字面に掛け、コードフェンスとインラインコードの中の `<!--` も数えます。フェンスとコメントのどちらが先に開いたかを、インラインコードまで含めて読み分けることはせず、読み違えて別の表を読む形を
+// 初めから無くします。表の行にコメントを置くこともできません。
+//
+// 見出しの行はちょうど1つで、その次の行は見出しと同じ列の数の区切りの行に限ります。表の行は区切りの行に続く `|` で始まる行で、
 // `|` で終わり、列の数が見出しと同じものに限ります。Role の列は role の形で、重複してはいけません。これ以外の形と
 // 0行は [ErrReadmeParse] です。読めた行数は、区切りの行から最初の空行までの行の数と突き合わせます（ADR-0702
 // 決定15）。
-func parseReadmeRoles(src []byte) ([]string, error) {
-	lines := strings.Split(string(src), "\n")
-	heads := readmeHeads(lines)
+func ParseReadmeRoles(lang doclang.Lang, src []byte) ([]string, error) {
+	if at := openComment(src); at != 0 {
+		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("%d 行目: HTML コメントは1行の中で閉じてください（コードの例の中も同じ）", at))
+	}
+	lines := outsideFence(src)
+	heads := readmeHeads(lines, doclang.Pick(lang, readmeHeadRe, readmeHeadReJa))
 	if len(heads) != 1 {
 		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("role の表の見出しの行が %d 行です（1行を期待）", len(heads)))
 	}
@@ -59,19 +70,36 @@ func parseReadmeRoles(src []byte) ([]string, error) {
 	if n := linesUntilBlank(lines[h+2:]); n != len(roles) {
 		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("区切りの行から空行までの行 %d 個 / 読めた role %d 個", n, len(roles)))
 	}
+	if n := slices.IndexFunc(lines[h:h+2+len(roles)], func(l string) bool { return strings.Contains(l, "<!--") }); n >= 0 {
+		return nil, xerrors.Wrap(ErrReadmeParse, fmt.Sprintf("%d 行目: role の表の行に HTML コメントがあります", h+n+1))
+	}
 	return roles, nil
 }
 
-// readmeHeads は、コードフェンスの外の、role の表の見出しの行の位置（0始まり）を返します。
-func readmeHeads(lines []string) []int {
-	var heads []int
-	fenced := false
-	for i, l := range lines {
-		if strings.HasPrefix(strings.TrimSpace(l), "```") {
-			fenced = !fenced
-			continue
+// openComment は、HTML コメントを開いてその行の中で閉じない最初の行の番号（1始まり）を返します。無ければ 0。
+func openComment(src []byte) int {
+	for i, l := range strings.Split(string(src), "\n") {
+		if strings.Contains(closedCommentRe.ReplaceAllString(l, ""), "<!--") {
+			return i + 1
 		}
-		if !fenced && readmeHeadRe.MatchString(l) {
+	}
+	return 0
+}
+
+// outsideFence は、src の行を、コードフェンスの行と中身を空の行にして返します。
+func outsideFence(src []byte) []string {
+	out := make([]string, strings.Count(string(src), "\n")+1)
+	for _, l := range mdscan.Lines(src) {
+		out[l.Number-1] = l.Text
+	}
+	return out
+}
+
+// readmeHeads は、role の表の見出しの行（head に当たる行）の位置（0始まり）を返します。
+func readmeHeads(lines []string, head *regexp.Regexp) []int {
+	var heads []int
+	for i, l := range lines {
+		if head.MatchString(l) {
 			heads = append(heads, i)
 		}
 	}

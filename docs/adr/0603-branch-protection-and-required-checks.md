@@ -149,6 +149,10 @@ than in an ordinary repository.
     A change to a file whose regions cannot be interpreted is treated as concerning the removal. When the diff cannot be taken, the set
     of checks that must run is treated as undeterminable (decision 18). The checks skipped for a change that does not concern the removal
     are run by the line verification (decision 37).
+
+    <!-- doc-pair:begin -->
+    A translation (`<name>.ja.md`) is not counted as a path to be removed. A required check that always runs builds the tree of each language in memory and inspects it, and the line verification runs the checks skipped here.
+    <!-- doc-pair:end -->
 18. The gate treats each of the following as a failure.
 
     - the run of a check that must run is not created within 5 minutes of the gate starting (the check is named)

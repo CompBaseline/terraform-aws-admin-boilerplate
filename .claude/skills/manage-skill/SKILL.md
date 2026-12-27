@@ -109,20 +109,29 @@ not fit this repository.
 
 ### 3. Language rules
 
+<!-- doc-pair:replace-begin -->
 - Write the body of a new `SKILL.md` in English (see the pair rule below). Skills not yet paired (those in the
   untranslated grace of the doc-pair declaration) mix English and Japanese, but **do not translate them fully
   as a side effect of an edit** — move them to the English canonical area by area with the `migrate` direction
   of `/canonicalize-doc`.
+<!-- doc-pair:replace-with -->
+<!-- = - Write the body of a new `SKILL.md` in English. -->
+<!-- doc-pair:replace-end -->
 - The skill's *runtime behavior*, however, follows
   [ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decisions 6-11: the user-facing
   output the skill produces outside documents (responses, code comments, the `description` of `variable` /
+  <!-- doc-pair:replace-begin -->
   `output`, commit messages, Pull Requests) is in **Japanese**, and documents are a pair of an English
   canonical and a Japanese translation. When you write a skill, bake that requirement into its instructions.
-- **`SKILL.md` is the English canonical, with the Japanese translation `SKILL.ja.md` beside it** (ADR-0701
-  decisions 6 and 7). A change that adds or changes a skill runs `/canonicalize-doc` in the same change to sync
-  the translation. The translation has no frontmatter. A change that edits a skill still in the untranslated
-  grace and not yet paired, however, does not create a translation (pairing is done by the area-wide
-  `migrate`). Markdown under `references/` and `prompts/` is paired the same way.
+  <!-- doc-pair:replace-with -->
+  <!-- = `output`, commit messages, Pull Requests) is in **Japanese**, and documents are in English. -->
+  <!-- = When you write a skill, bake that requirement into its instructions. -->
+  <!-- doc-pair:replace-end -->
+- **`SKILL.md` is the English canonical, with the Japanese translation `SKILL.ja.md` beside it** (ADR-0701 <!-- doc-pair:line -->
+  decisions 6 and 7). A change that adds or changes a skill runs `/canonicalize-doc` in the same change to sync <!-- doc-pair:line -->
+  the translation. The translation has no frontmatter. A change that edits a skill still in the untranslated <!-- doc-pair:line -->
+  grace and not yet paired, however, does not create a translation (pairing is done by the area-wide <!-- doc-pair:line -->
+  `migrate`). Markdown under `references/` and `prompts/` is paired the same way. <!-- doc-pair:line -->
 
 ### 4. Do not name what does not exist
 
@@ -251,8 +260,8 @@ judgment matches real use.
   no field and every field you could not fill.
 - The user has reviewed the output and is satisfied (the official loop).
 - Ran `make ai-md-lint` once at the end with `MD_GLOBS` limited to the written files and recorded its exit code. Report fixes made after that run as 「CI で確かめる」.
-- For every `SKILL.md`, `references/`, and `prompts/` file (those that are paired) whose translation §3 requires
-  syncing, you synced the translation with `/canonicalize-doc`, and `doc-pair-lint` is reported the same way as the §4 sweep.
+- For every `SKILL.md`, `references/`, and `prompts/` file (those that are paired) whose translation §3 requires <!-- doc-pair:line -->
+  syncing, you synced the translation with `/canonicalize-doc`, and `doc-pair-lint` is reported the same way as the §4 sweep. <!-- doc-pair:line -->
 - If a skill or role you newly added or changed in content is not Claude-only, you invoked `/sync-ai` after
   verification, with this environment as the source. `make skill-lint` checks half of that existence — a skill
   or role present on only one side fails. To keep one as Claude-only, list it with the reason in the exception

@@ -106,6 +106,7 @@ func Test_collectAgents(t *testing.T) {
 			assert.Equal(t, set("a"), agents)
 		})
 
+		// doc-pair:begin
 		t.Run("Claude Code の側の訳は役に数えない", func(t *testing.T) {
 			t.Parallel()
 			root := fixture(t, map[string]string{
@@ -118,6 +119,7 @@ func Test_collectAgents(t *testing.T) {
 			assert.Equal(t, set("a"), agents)
 		})
 
+		// doc-pair:end
 		t.Run("置き場所が無ければ空の集合", func(t *testing.T) {
 			t.Parallel()
 			agents, err := collectAgents(t.TempDir(), codexAgentsDir, codexAgentExt)

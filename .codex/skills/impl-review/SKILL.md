@@ -162,10 +162,10 @@ Every prompt must include: the lens name and its definition, the base ref, the c
 Also give `doc-accuracy` the target documents and the line policy. For a diff target, it looks at the sentences that
 contain changed lines; for explicit paths, at the whole document. The tree to check against is the working tree by
 default; when a commit is specified, hand over the tree at that commit.
-Limit the list of target documents to the English canonicals, and exclude the Japanese translations (`*.ja.md`) from the
-list and from the diff handed to this lens.
-`make doc-pair-lint` checks that the structure of a pair matches
-(ADR-0701 decision 7). Semantic drift in a translation is checked by the side-by-side reading of `$canonicalize-doc` within the change that altered the translation.
+Limit the list of target documents to the English canonicals, and exclude the Japanese translations (`*.ja.md`) from the <!-- doc-pair:line -->
+list and from the diff handed to this lens. <!-- doc-pair:line -->
+`make doc-pair-lint` checks that the structure of a pair matches <!-- doc-pair:line -->
+(ADR-0701 decision 7). Semantic drift in a translation is checked by the side-by-side reading of `$canonicalize-doc` within the change that altered the translation. <!-- doc-pair:line -->
 
 ### `adr-placement` lens definition
 

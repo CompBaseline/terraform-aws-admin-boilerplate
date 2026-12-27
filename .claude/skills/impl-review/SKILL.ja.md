@@ -181,8 +181,9 @@ make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に
 どちらにも手順 0 で選んだ reviewer のモデルを渡し、所見は同じく手順 3 の `review-verifier` を通す。
 `doc-accuracy` には、共通の中身に加えて、対象の文書の一覧と行の方針（diff の範囲なら変わった行を含む文、明示のパスなら
 文書の全体）と、照合に使う木（既定は作業ツリー、commit を名指すならその時点の木）を渡す。手順 2a の Codex にも同じ条件を渡す。
-対象の文書の一覧には英語の正本だけを入れ、日本語の訳（`*.ja.md`）は入れない —— 訳と正本の構造の一致は `make doc-pair-lint` が
-機械で見る（ADR-0701 決定7）。訳の文の意味のずれは、訳を変えた変更の中で `/canonicalize-doc` の読み合わせが持つ。
+対象の文書の一覧には英語の正本だけを入れ、日本語の訳（`*.ja.md`）は入れない —— 訳と正本の構造の一致は `make doc-pair-lint` が <!-- doc-pair:line -->
+機械で見る（ADR-0701 決定7）。 <!-- doc-pair:line -->
+訳の文の意味のずれは、訳を変えた変更の中で `/canonicalize-doc` の読み合わせが持つ。 <!-- doc-pair:line -->
 **同じメッセージで手順 2a の Codex を background で起動する。**
 
 | Finder | Tier | 走らせるとき | 見るもの |

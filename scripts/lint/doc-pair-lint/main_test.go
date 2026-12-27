@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"scripts/lib/gitenv"
-	"scripts/lib/xerrors"
-
+	"scripts/lib/doclang"
+	"scripts/lib/mddoc"
 	"scripts/lib/testenv"
+	"scripts/lib/xerrors"
 )
 
 const goodDecl = `[[exempt]]
@@ -89,10 +89,10 @@ func Test_run(t *testing.T) {
 		gitInit(t, root, keys(files)...)
 		write(t, root, "untracked/y.md", "# 未追跡は問わない\n")
 		var out bytes.Buffer
-		err := run([]string{"-root", root}, &out, gitLsFiles, parseDecl, today)
+		err := run([]string{"-root", root}, &out, mddoc.TrackedFiles, parseDecl, today, nil)
 		require.NoError(t, err)
 		assert.Equal(t, 0, exitCode(err))
-		assert.Equal(t, "✅ doc-pair-lint: 文書 5 件のうち、対 3 組を照らし、免除 1 件・未訳の猶予 1 件に問題はありません。リポジトリの中を指すリンク 4 本が解決します\n", out.String())
+		assert.Equal(t, "✅ doc-pair-lint: 文書 5 件のうち、対 3 組を照らし、免除 1 件・未訳の猶予 1 件に問題はありません\n", out.String())
 	})
 
 	t.Run("追跡されているのに作業ツリーに無い猶予の文書は、読めないものとして 2", func(t *testing.T) {
@@ -101,8 +101,8 @@ func Test_run(t *testing.T) {
 		root := repo(t, goodDecl, files)
 		gitInit(t, root, keys(files)...)
 		require.NoError(t, os.Remove(filepath.Join(root, "todo", "x.md")))
-		err := run([]string{"-root", root}, io.Discard, gitLsFiles, parseDecl, today)
-		require.ErrorIs(t, err, errRead)
+		err := run([]string{"-root", root}, io.Discard, mddoc.TrackedFiles, parseDecl, today, nil)
+		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
 	})
 
@@ -112,8 +112,8 @@ func Test_run(t *testing.T) {
 		root := repo(t, goodDecl, files)
 		require.NoError(t, os.Remove(filepath.Join(root, "todo", "x.md")))
 		require.NoError(t, os.Symlink("../CLAUDE.md", filepath.Join(root, "todo", "x.md")))
-		err := run([]string{"-root", root}, io.Discard, fixed(append(keys(files), declFile)...), parseDecl, today)
-		require.ErrorIs(t, err, errRead)
+		err := run([]string{"-root", root}, io.Discard, fixed(append(keys(files), declFile)...), parseDecl, today, nil)
+		require.ErrorIs(t, err, mddoc.ErrRead)
 	})
 
 	for name, tc := range map[string]struct {
@@ -162,34 +162,6 @@ func Test_run(t *testing.T) {
 			edit: func(f map[string]string) { f["a/SKILL.ja.md"] = strings.SplitN(pairJa, "\n\n", 2)[1] },
 			want: "a/SKILL.ja.md: 訳の最初の空でない行が、正本 SKILL.md を名指す引用",
 		},
-		"ほかのファイルの無いアンカーへのリンク": {
-			edit: func(f map[string]string) { f["todo/x.md"] = "# x\n\n[a](../b/README.md#nope)\n" },
-			want: "todo/x.md:3: リンク \"../b/README.md#nope\" のアンカー \"#nope\" が、\"b/README.md\" の見出しにも明示のアンカーにもありません",
-		},
-		"同じ文書の無いアンカーへのリンク": {
-			edit: func(f map[string]string) { f["todo/x.md"] = "# x\n\n[a](#nope)\n" },
-			want: "todo/x.md:3: リンク \"#nope\" のアンカー \"#nope\" が、\"todo/x.md\" の見出しにも明示のアンカーにもありません",
-		},
-		"パスの無いリンク": {
-			edit: func(f map[string]string) { f["todo/x.md"] = "# x\n\n[a](gone.md#x)\n" },
-			want: "todo/x.md:3: リンク \"gone.md#x\" の指し先 \"todo/gone.md\" が、追跡されたファイルにもディレクトリにもありません",
-		},
-		"リポジトリの外へ出るリンク": {
-			edit: func(f map[string]string) { f["todo/x.md"] = "# x\n\n[a](../../x.md)\n" },
-			want: "todo/x.md:3: リンク \"../../x.md\" の指し先がリポジトリの外へ出ます",
-		},
-		"%xx を戻せない指し先": {
-			edit: func(f map[string]string) { f["todo/x.md"] = "# x\n\n[a](%zz.md)\n" },
-			want: "todo/x.md:3: リンク \"%zz.md\" の指し先の %xx を戻せません",
-		},
-		"%xx を戻せないアンカー": {
-			edit: func(f map[string]string) { f["todo/x.md"] = "# x\n\n[a](../b/README.md#%zz)\n" },
-			want: "todo/x.md:3: リンク \"../b/README.md#%zz\" のアンカーの %xx を戻せません",
-		},
-		"参照の定義の定まらない文書": {
-			edit: func(f map[string]string) { f["todo/x.md"] = "[x][<!-- a]\n[y][<!-- a]\n~~~\n-->\n[<!-- a]: a.md\n" },
-			want: "todo/x.md: 参照の定義が定まらないので、リンクを照らせません",
-		},
 		"訳の残した日本語のアンカー": {
 			edit: func(f map[string]string) {
 				f["a/SKILL.ja.md"] = strings.Replace(pairJa, "(../b/README.md#usage)", "(../b/README.md#使い方)", 1)
@@ -218,7 +190,7 @@ func Test_run(t *testing.T) {
 				clock = tc.clock
 			}
 			root := repo(t, d, files)
-			err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, clock)
+			err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, clock, nil)
 			require.ErrorIs(t, err, errFindings)
 			assert.Equal(t, 1, exitCode(err))
 			assert.Contains(t, err.Error(), tc.want)
@@ -230,86 +202,28 @@ func Test_run(t *testing.T) {
 		files := goodFiles()
 		files["d/README.md"] = "# d\n"
 		files["c/README.ja.md"] = "> README.md\n"
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
+		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today, nil)
 		require.ErrorIs(t, err, errFindings)
 		assert.Contains(t, err.Error(), "2 件")
 		assert.Contains(t, err.Error(), "d/README.md: 訳")
 		assert.Contains(t, err.Error(), "c/README.ja.md: 正本")
 	})
 
-	t.Run("解決するリンクの形は、問題にしない", func(t *testing.T) {
+	t.Run("機械が読む表の食い違いは、ほかの問題と一緒に errFindings", func(t *testing.T) {
 		t.Parallel()
 		files := goodFiles()
-		files["todo/x.md"] = "# x\n\n## Dup\n\n## Dup\n\n<a id=\"pin\"></a>\n\n" +
-			"[a](#dup-1) [b](#pin) [c](../b/README.md#USAGE) [d](../b) [e](/todo/x.md#x) [f](https://e.example/#z) " +
-			"[g](../other.txt#L1) [h](%2E%2E/b/README.md) [i](//e.example/a) [j](../b/README.md?plain=1#usage)\n\n" +
-			"`[k](gone.md)` <!-- [l](gone.md) -->\n\n```md\n[m](gone.md)\n```\n"
-		var out bytes.Buffer
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &out, fixed(keys(files)...), parseDecl, today)
-		require.NoError(t, err)
-		assert.Contains(t, out.String(), "リポジトリの中を指すリンク 12 本が解決します")
-	})
-
-	t.Run("作業ツリーに在っても追跡されていない指し先は、解決しない", func(t *testing.T) {
-		t.Parallel()
-		files := goodFiles()
-		files["todo/x.md"] = "# x\n\n[a](../tmp/out.md)\n"
-		root := repo(t, goodDecl, files)
-		write(t, root, "tmp/out.md", "# 生成物\n")
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
+		files["x/orphan.ja.md"] = "# x\n"
+		read := func(lang doclang.Lang, _ []byte) ([]string, error) { return []string{string(lang)}, nil }
+		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today,
+			[]machineTable{{doc: "a/SKILL.md", read: read}})
 		require.ErrorIs(t, err, errFindings)
-		assert.Contains(t, err.Error(), "todo/x.md:3: リンク \"../tmp/out.md\" の指し先 \"tmp/out.md\" が、追跡されたファイルにもディレクトリにもありません")
-	})
-
-	t.Run("リンクの抽出の件数が素朴な数えと食い違えば、ほかの問題と一緒に errLinkCount（終了コード 2）", func(t *testing.T) {
-		t.Parallel()
-		files := goodFiles()
-		files["todo/x.md"] = "# x\n\n[長い\n文字](gone.md)\n"
-		files["d/README.md"] = "# d\n"
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
-		require.ErrorIs(t, err, errLinkCount)
-		assert.Equal(t, 2, exitCode(err))
-		assert.Contains(t, err.Error(), "todo/x.md: 抽出したリンクの数 0 が、素朴な数え（`](` と参照の定義の形の行と href・src）1 と食い違います")
-		assert.Contains(t, err.Error(), "ほかに見つけた問題 1 件:\n  d/README.md: 訳")
-	})
-
-	t.Run("パスを持つ使用が無く、同じ文書のアンカーと参照の定義だけなら errNoLinks（終了コード 2）", func(t *testing.T) {
-		t.Parallel()
-		files := map[string]string{"CLAUDE.md": "@AGENTS.md\n", "todo/x.md": "# x\n\n[a](#x)\n\n[r]: x.md\n"}
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
-		require.ErrorIs(t, err, errNoLinks)
-		assert.Equal(t, 2, exitCode(err))
-		assert.Contains(t, err.Error(), "照らしたリンク 2 本")
-	})
-
-	t.Run("パスを持つ使用が1本あれば、errNoLinks にしない", func(t *testing.T) {
-		t.Parallel()
-		files := map[string]string{"CLAUDE.md": "@AGENTS.md\n", "todo/x.md": "# x\n\n[a](#x) [b](x.md)\n\n[r]: x.md\n"}
-		var out bytes.Buffer
-		require.NoError(t, run([]string{"-root", repo(t, goodDecl, files)}, &out, fixed(keys(files)...), parseDecl, today))
-		assert.Contains(t, out.String(), "リポジトリの中を指すリンク 3 本が解決します")
-	})
-
-	t.Run("免除の文書のリンクも照らす", func(t *testing.T) {
-		t.Parallel()
-		files := goodFiles()
-		files["CLAUDE.md"] = "@AGENTS.md\n\n[参照](gone.md)\n"
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
-		require.ErrorIs(t, err, errFindings)
-		assert.Contains(t, err.Error(), `CLAUDE.md:3: リンク "gone.md" の指し先 "gone.md" が`)
-	})
-
-	t.Run("リポジトリの中を指すリンクが0件なら errNoLinks（終了コード 2）", func(t *testing.T) {
-		t.Parallel()
-		files := map[string]string{"CLAUDE.md": "@AGENTS.md\n", "todo/x.md": "# x\n\n<https://e.example/a>\n"}
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
-		require.ErrorIs(t, err, errNoLinks)
-		assert.Equal(t, 2, exitCode(err))
+		assert.Contains(t, err.Error(), "a/SKILL.ja.md: 機械が読む表の項目が正本と食い違います（正本にだけ在る: en。訳にだけ在る: ja）")
+		assert.Contains(t, err.Error(), "x/orphan.ja.md")
 	})
 
 	t.Run("文書が0件なら errNoDocs（終了コード 2）", func(t *testing.T) {
 		t.Parallel()
-		err := run([]string{"-root", repo(t, goodDecl, nil)}, &bytes.Buffer{}, fixed("other.txt", "x.ja.md"), parseDecl, today)
+		err := run([]string{"-root", repo(t, goodDecl, nil)}, &bytes.Buffer{}, fixed("other.txt", "x.ja.md"), parseDecl, today, nil)
 		require.ErrorIs(t, err, errNoDocs)
 		assert.Equal(t, 2, exitCode(err))
 	})
@@ -323,7 +237,7 @@ func Test_run(t *testing.T) {
 			return d, err
 		}
 		files := goodFiles()
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), dropPending, today)
+		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), dropPending, today, nil)
 		require.ErrorIs(t, err, errCount)
 		assert.Equal(t, 2, exitCode(err))
 		assert.Contains(t, err.Error(), "見出し exempt 1・pending 1、読んだ表 exempt 1・pending 0")
@@ -332,19 +246,19 @@ func Test_run(t *testing.T) {
 	t.Run("宣言に読めない行があれば errDecl（終了コード 2）", func(t *testing.T) {
 		t.Parallel()
 		files := goodFiles()
-		err := run([]string{"-root", repo(t, goodDecl+"broken\n", files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
+		err := run([]string{"-root", repo(t, goodDecl+"broken\n", files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today, nil)
 		require.ErrorIs(t, err, errDecl)
 		assert.Equal(t, 2, exitCode(err))
 	})
 
-	t.Run("宣言が無ければ errRead（終了コード 2）", func(t *testing.T) {
+	t.Run("宣言が無ければ mddoc.ErrRead（終了コード 2）", func(t *testing.T) {
 		t.Parallel()
-		err := run([]string{"-root", t.TempDir()}, &bytes.Buffer{}, fixed("a.md"), parseDecl, today)
-		require.ErrorIs(t, err, errRead)
+		err := run([]string{"-root", t.TempDir()}, &bytes.Buffer{}, fixed("a.md"), parseDecl, today, nil)
+		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
 	})
 
-	t.Run("宣言が symlink なら errRead", func(t *testing.T) {
+	t.Run("宣言が symlink なら mddoc.ErrRead", func(t *testing.T) {
 		t.Parallel()
 		root := repo(t, goodDecl, nil)
 		outside := filepath.Join(t.TempDir(), "d.toml")
@@ -352,18 +266,18 @@ func Test_run(t *testing.T) {
 		p := filepath.Join(root, filepath.FromSlash(declFile))
 		require.NoError(t, os.Remove(p))
 		require.NoError(t, os.Symlink(outside, p))
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed("a.md"), parseDecl, today)
-		require.ErrorIs(t, err, errRead)
+		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed("a.md"), parseDecl, today, nil)
+		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Contains(t, err.Error(), "通常のファイルではありません")
 	})
 
-	t.Run("追跡された対の片方が作業ツリーに無ければ errRead（終了コード 2）", func(t *testing.T) {
+	t.Run("追跡された対の片方が作業ツリーに無ければ mddoc.ErrRead（終了コード 2）", func(t *testing.T) {
 		t.Parallel()
 		files := goodFiles()
 		root := repo(t, goodDecl, files)
 		require.NoError(t, os.Remove(filepath.Join(root, "a", "SKILL.ja.md")))
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
-		require.ErrorIs(t, err, errRead)
+		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today, nil)
+		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
 		assert.Contains(t, err.Error(), "a/SKILL.ja.md")
 	})
@@ -372,13 +286,13 @@ func Test_run(t *testing.T) {
 		t.Parallel()
 		files := goodFiles()
 		root := repo(t, goodDecl, files)
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(append(keys(files), "c/README.ja.md")...), parseDecl, today)
-		require.ErrorIs(t, err, errRead)
+		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(append(keys(files), "c/README.ja.md")...), parseDecl, today, nil)
+		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
 		assert.Contains(t, err.Error(), "c/README.ja.md")
 	})
 
-	t.Run("在るが読めない訳は、対を照らすところで errRead（終了コード 2）", func(t *testing.T) {
+	t.Run("在るが読めない訳は、対を照らすところで mddoc.ErrRead（終了コード 2）", func(t *testing.T) {
 		t.Parallel()
 		files := goodFiles()
 		root := repo(t, goodDecl, files)
@@ -386,8 +300,8 @@ func Test_run(t *testing.T) {
 		testenv.RequireNonRoot(t, "読めないファイルを root は読めてしまう")
 		require.NoError(t, os.Chmod(ja, 0o000))
 		t.Cleanup(func() { _ = os.Chmod(ja, 0o600) })
-		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
-		require.ErrorIs(t, err, errRead)
+		err := run([]string{"-root", root}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today, nil)
+		require.ErrorIs(t, err, mddoc.ErrRead)
 		assert.Equal(t, 2, exitCode(err))
 		assert.Contains(t, err.Error(), "a/SKILL.ja.md")
 	})
@@ -399,7 +313,7 @@ func Test_run(t *testing.T) {
 		files["b/SKILL.ja.md"] = strings.Replace(pairJa, "## 使い方", "### 使い方", 1)
 		files["b/c.md"] = files["a/c.md"]
 		files["b/c.ja.md"] = files["a/c.ja.md"]
-		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today)
+		err := run([]string{"-root", repo(t, goodDecl, files)}, &bytes.Buffer{}, fixed(keys(files)...), parseDecl, today, nil)
 		require.ErrorIs(t, err, errFindings)
 		assert.True(t, strings.HasPrefix(err.Error(), "1 件\n"), err.Error())
 		assert.Contains(t, err.Error(), "b/SKILL.ja.md: 見出しの階層の並びが食い違います")
@@ -408,15 +322,15 @@ func Test_run(t *testing.T) {
 	t.Run("追跡の列挙が失敗すればそのエラー", func(t *testing.T) {
 		t.Parallel()
 		boom := xerrors.New("git の失敗")
-		err := run([]string{"-root", repo(t, goodDecl, nil)}, &bytes.Buffer{}, func(string) ([]string, error) { return nil, boom }, parseDecl, today)
+		err := run([]string{"-root", repo(t, goodDecl, nil)}, &bytes.Buffer{}, func(string) ([]string, error) { return nil, boom }, parseDecl, today, nil)
 		require.ErrorIs(t, err, boom)
 		assert.Equal(t, 2, exitCode(err))
 	})
 
 	t.Run("知らない引数は errUsage", func(t *testing.T) {
 		t.Parallel()
-		require.ErrorIs(t, run([]string{"-x"}, &bytes.Buffer{}, fixed(), parseDecl, today), errUsage)
-		require.ErrorIs(t, run([]string{"extra"}, &bytes.Buffer{}, fixed(), parseDecl, today), errUsage)
+		require.ErrorIs(t, run([]string{"-x"}, &bytes.Buffer{}, fixed(), parseDecl, today, nil), errUsage)
+		require.ErrorIs(t, run([]string{"extra"}, &bytes.Buffer{}, fixed(), parseDecl, today, nil), errUsage)
 	})
 }
 
@@ -498,7 +412,7 @@ func Test_exitCode(t *testing.T) {
 		"nil は 0":  {err: nil, want: 0},
 		"問題は 1":    {err: xerrors.Wrapf(errFindings, "x"), want: 1},
 		"番兵は 2":    {err: errCount, want: 2},
-		"読めないのは 2": {err: errRead, want: 2},
+		"読めないのは 2": {err: mddoc.ErrRead, want: 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -531,39 +445,6 @@ func cleanEnv() []string {
 	return env
 }
 
-// Test_gitLsFiles は、t.Setenv を使うケースを持つので並行にしない。
-func Test_gitLsFiles(t *testing.T) {
-	t.Run("git のリポジトリでなければ、git の終了のエラーを包んで返す", func(t *testing.T) {
-		t.Parallel()
-		_, err := gitLsFiles(t.TempDir())
-		var exitErr *exec.ExitError
-		require.ErrorAs(t, err, &exitErr)
-		assert.Contains(t, err.Error(), "git ls-files")
-	})
-
-	t.Run("外側のgit環境", func(t *testing.T) {
-		t.Run("外側の GIT_DIR と GIT_INDEX_FILE があっても、root の追跡ファイルを返す", func(t *testing.T) {
-			root := repo(t, goodDecl, map[string]string{"a.md": "x\n"})
-			gitInit(t, root, "a.md")
-			outer := repo(t, goodDecl, map[string]string{"outer.md": "x\n"})
-			gitInit(t, outer, "outer.md")
-			t.Setenv("GIT_DIR", filepath.Join(outer, ".git"))
-			t.Setenv("GIT_INDEX_FILE", filepath.Join(outer, ".git", "index"))
-			got, err := gitLsFiles(root)
-			require.NoError(t, err)
-			assert.Equal(t, []string{"a.md"}, got)
-		})
-
-		t.Run("外す変数の一覧を git から得られなければ、継いだ env へ戻らず gitenv.ErrNames", func(t *testing.T) {
-			root := repo(t, goodDecl, map[string]string{"a.md": "x\n"})
-			gitInit(t, root, "a.md")
-			t.Setenv("PATH", t.TempDir())
-			_, err := gitLsFiles(root)
-			require.ErrorIs(t, err, gitenv.ErrNames)
-		})
-	})
-}
-
 func Test_jaOf(t *testing.T) {
 	t.Parallel()
 
@@ -578,67 +459,6 @@ func Test_matchExempt(t *testing.T) {
 	assert.Equal(t, 1, matchExempt(d, "docs/x.md"), "形の読めない glob を飛ばし、最初に当たる位置")
 	assert.Equal(t, 2, matchExempt(d, "docs/a/x.md"))
 	assert.Equal(t, -1, matchExempt(d, "x.md"))
-}
-
-func Test_readRegular(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	write(t, root, "a/b.md", "x")
-	got, err := readRegular(root, "a/b.md")
-	require.NoError(t, err)
-	assert.Equal(t, "x", string(got))
-
-	require.NoError(t, os.Symlink(filepath.Join(root, "a", "b.md"), filepath.Join(root, "link.md")))
-	outside := filepath.Join(t.TempDir(), "o.md")
-	require.NoError(t, os.WriteFile(outside, []byte("o"), 0o600))
-	require.NoError(t, os.Symlink(filepath.Dir(outside), filepath.Join(root, "out")))
-	for name, rel := range map[string]string{
-		"無い":                "none.md",
-		"ディレクトリ":            "a",
-		"symlink":           "link.md",
-		"木の外へ出る symlink の下": "out/o.md",
-		"木の外を指す ..":         "../x.md",
-	} {
-		_, err := readRegular(root, rel)
-		require.ErrorIs(t, err, errRead, name)
-	}
-
-	write(t, root, "locked.md", "x")
-	locked := filepath.Join(root, "locked.md")
-	testenv.RequireNonRoot(t, "読めないファイルを root は読めてしまう")
-	require.NoError(t, os.Chmod(locked, 0o000))
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o600) })
-	_, err = readRegular(root, "locked.md")
-	require.ErrorIs(t, err, errRead, "在るが読めない")
-}
-
-func Test_statRegular(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	write(t, root, "a/b.md", "x")
-	require.NoError(t, statRegular(root, "a/b.md"))
-
-	locked := filepath.Join(root, "locked.md")
-	// 中身を読まないので、root でも root でなくても nil になる。RequireNonRoot で打ち切らない。
-	require.NoError(t, os.WriteFile(locked, []byte("x"), 0o000))
-	require.NoError(t, statRegular(root, "locked.md"), "中身を読まないので、読めなくても在れば nil")
-
-	require.NoError(t, os.Symlink(filepath.Join(root, "a", "b.md"), filepath.Join(root, "link.md")))
-	outside := filepath.Join(t.TempDir(), "o.md")
-	require.NoError(t, os.WriteFile(outside, []byte("o"), 0o600))
-	require.NoError(t, os.Symlink(filepath.Dir(outside), filepath.Join(root, "out")))
-	for name, rel := range map[string]string{
-		"無い":                "none.md",
-		"ディレクトリ":            "a",
-		"symlink":           "link.md",
-		"木の外へ出る symlink の下": "out/o.md",
-		"木の外を指す ..":         "../x.md",
-	} {
-		require.ErrorIs(t, statRegular(root, rel), errRead, name)
-	}
-	require.ErrorIs(t, statRegular(filepath.Join(root, "none"), "a.md"), errRead, "root を開けない")
 }
 
 func Test_result_classify(t *testing.T) {
@@ -748,18 +568,5 @@ func Test_staleDecls(t *testing.T) {
 		t.Parallel()
 		h := hits{exempt: []int{1, 1, 0}, pending: [][]int{{1, 1, 0}}}
 		assert.Nil(t, staleDecls(d, nil, h))
-	})
-}
-
-func Test_withFindings(t *testing.T) {
-	t.Parallel()
-
-	t.Run("問題が無ければ空", func(t *testing.T) {
-		t.Parallel()
-		assert.Empty(t, withFindings(nil))
-	})
-	t.Run("問題を件数と一緒に並べる", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, "\nほかに見つけた問題 2 件:\n  a\n  b", withFindings([]string{"a", "b"}))
 	})
 }

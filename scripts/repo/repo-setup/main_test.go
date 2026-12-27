@@ -417,6 +417,12 @@ func Test_releaseNotesToDelete(t *testing.T) {
 			assert.Equal(t, []string{"v1.0.0.md", "v1.1.0.md"}, got)
 		})
 
+		t.Run("置き場の説明の README.md を残す", func(t *testing.T) {
+			t.Parallel()
+			got := releaseNotesToDelete([]string{"README.md", "README.md.bak", "v0.0.0.md", "v1.0.0.md"})
+			assert.Equal(t, []string{"README.md.bak", "v1.0.0.md"}, got)
+		})
+
 		t.Run("初期タグのノートしか無ければ削除対象は空", func(t *testing.T) {
 			t.Parallel()
 			assert.Empty(t, releaseNotesToDelete([]string{"v0.0.0.md"}))
@@ -1052,6 +1058,7 @@ func writeReleaseNotes(t *testing.T) string {
 	noteDir := filepath.Join(dir, releaseNoteDir)
 	require.NoError(t, os.MkdirAll(noteDir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(noteDir, initialTag+".md"), []byte("keep"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(noteDir, "README.md"), []byte("keep"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(noteDir, "v1.0.0.md"), []byte("drop"), 0o600))
 	t.Chdir(dir)
 
@@ -1077,12 +1084,13 @@ func Test_execute(t *testing.T) {
 			assert.Contains(t, f.calls, linePushCall)
 		})
 
-		t.Run("prune-release-notes は初期タグ以外のノートを消す", func(t *testing.T) {
+		t.Run("prune-release-notes は初期タグのノートと README.md を残して消す", func(t *testing.T) {
 			noteDir := writeReleaseNotes(t)
 			f := bootstrappableRunner()
 
 			require.NoError(t, execute(f.runner(), testSetup, []string{"prune-release-notes"}))
 			assert.FileExists(t, filepath.Join(noteDir, initialTag+".md"))
+			assert.FileExists(t, filepath.Join(noteDir, "README.md"))
 			assert.NoFileExists(t, filepath.Join(noteDir, "v1.0.0.md"))
 			assert.Empty(t, f.calls)
 		})
