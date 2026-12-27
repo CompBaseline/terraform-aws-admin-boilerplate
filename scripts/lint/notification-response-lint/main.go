@@ -63,7 +63,8 @@ var senders = []string{
 // receivers は、Topic の変数を参照するが、通知を送らない resource の型です。
 var receivers = []string{"aws_chatbot_slack_channel_configuration"}
 
-// pin は、宣言の式 where（resource の属性、`local.<名前>`、module の呼び出しの引数なら `arg.<名前>`）が、text のとおりで
+// pin は、宣言の式 where（resource の属性、`local.<名前>`、module の呼び出しの引数なら
+// `arg.<名前>`、呼び出し元の object の locals の値なら `caller.<名前>.<key>`）が、text のとおりで
 // あることです。式を計算せずに数えるので、数え方の前提の式が変われば落とします。空白の違いは見ません。
 type pin struct{ where, text string }
 
@@ -83,6 +84,8 @@ var replication = expansion{
 	kinds: "replication_alarms",
 	pins: []pin{
 		{"for_each", "local.rule_alarms"},
+		{"local.replication_rules", `local.guardduty == null ? [{ id = "config-to-vault", prefix = "AWSLogs/" }] : ` +
+			`[ for a in local.finding_accounts : { id = "guardduty-to-vault-${a}", prefix = "AWSLogs/${a}/GuardDuty/" } ]`},
 		{"local.rule_alarms", `merge([for r in local.replication_rules : { for kind, a in local.replication_alarms : ` +
 			`(local.guardduty == null ? kind : "${trimprefix(r.id, "guardduty-to-vault-")}-${kind}") => merge(a, { rule_id = r.id }) }]...)`},
 	},
@@ -100,6 +103,7 @@ var gates = map[string]gate{
 			{"count", "local.us_east_1_count"},
 			{"local.us_east_1_count", "var.us_east_1_name == null ? 0 : 1"},
 			{"arg.us_east_1_name", "var.notify_global_metric_alarms ? local.heartbeat_args.us_east_1_name : null"},
+			{"caller.heartbeat_args.us_east_1_name", `"${local.name_prefix}-ops-us-east-1"`},
 		},
 	},
 }
@@ -115,7 +119,6 @@ var (
 
 	markerRe   = regexp.MustCompile(`<!-- notification: (\S+) -->`)
 	topicVarRe = regexp.MustCompile(`(^|_)topic_arn$`)
-	usecaseRe  = regexp.MustCompile(`^(?:\.\./)+usecases/([a-z0-9-]+)$`)
 	localRe    = regexp.MustCompile(`^\.\.?/`)
 	codeRe     = regexp.MustCompile("`[^`]*`")
 	ruleRe     = regexp.MustCompile(`^\|(?: *:?-+:? *\|)+ *$`)
@@ -204,7 +207,7 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 	}
 	var problems, rows, bare []string
 	var sc mdscan.Scanner
-	inSection, sections, tableLine, table, marked := false, 0, 0, false, false
+	inSection, sections, tableLine, columns, table, marked := false, 0, 0, 0, false, false
 	flush := func() {
 		if marked {
 			problems = append(problems, bare...)
@@ -215,8 +218,11 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 	for i, line := range strings.Split(string(src), "\n") {
 		l := mdscan.Line{Number: i + 1, Text: line}
 		at := sc.Next(l)
-		// インラインコードの中の印は、印の説明であって印ではない。
-		shown := codeRe.ReplaceAllString(line, "")
+		// インラインコードの中の印は、印の説明であって印ではない。消した跡に印ができないよう、文字を残す。
+		if strings.Contains(line, markerStart) && strings.Contains(line, "``") {
+			return nil, xerrors.Wrapf(errShape, "%s:%d の、重ねたバッククォートと並ぶ識別子の印", rel, l.Number)
+		}
+		shown := codeRe.ReplaceAllString(line, "`")
 		ids := markerRe.FindAllStringSubmatch(shown, -1)
 		if strings.Count(shown, markerStart) != len(ids) {
 			return nil, xerrors.Wrapf(errShape, "%s:%d の識別子の印", rel, l.Number)
@@ -229,8 +235,11 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 		}
 		if text && strings.HasPrefix(line, "|") {
 			tableLine++
-			if tableLine == 2 {
-				table = ruleRe.MatchString(line)
+			switch tableLine {
+			case 1:
+				columns = cells(shown)
+			case 2:
+				table = ruleRe.MatchString(line) && cells(line) == columns
 			}
 		} else {
 			flush()
@@ -269,6 +278,11 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 	return problems, nil
 }
 
+// cells は、表の行 row の列の数を返します。
+func cells(row string) int {
+	return strings.Count(strings.TrimSuffix(strings.TrimSpace(row), "|"), "|") - strings.Count(row, `\|`)
+}
+
 // usedUsecases は、env/ の `.tf` の module が source に指すユースケースの名前と、その呼び出しを返します。
 func usedUsecases(base string) (map[string][]*hclsyntax.Block, error) {
 	files, err := listTF(base, envDir)
@@ -290,12 +304,16 @@ func usedUsecases(base string) (map[string][]*hclsyntax.Block, error) {
 			if err != nil {
 				return nil, xerrors.Wrap(err, f)
 			}
-			if m := usecaseRe.FindStringSubmatch(source); m != nil {
-				used[m[1]] = append(used[m[1]], b)
+			// `./` を挟むなど、同じ場所を指す別の書き方も同じユースケースとして読む。
+			if u, ok := strings.CutPrefix(path.Join(path.Dir(f), source), usecasesDir+"/"); ok {
+				if strings.Contains(u, "/") {
+					return nil, xerrors.Wrapf(errShape, "%s: source %q が、ユースケースの中の module を指しています", f, source)
+				}
+				used[u] = append(used[u], b)
 				found = append(found, b.Body.Attributes["source"].NameRange.Start.Line)
 			}
 		}
-		if err := sameLines(f, found, tokenLines(src, isCall)); err != nil {
+		if err := sameLines(f, found, callLines(src, path.Dir(f))); err != nil {
 			return nil, err
 		}
 	}
@@ -306,33 +324,63 @@ func usedUsecases(base string) (map[string][]*hclsyntax.Block, error) {
 	return used, nil
 }
 
-// tokenLines は、構文の木を使わずに字句の列だけを読み、match に当たる字句の行を返します。
-func tokenLines(src []byte, match func(hclsyntax.Tokens) bool) []int {
+// scanTokens は、構文の木を使わずに字句の列だけを読み、visit に、残りの字句と、それを囲む波括弧の数と、いちばん外の
+// block の種類を渡します。コメントと丸括弧は渡しません。
+func scanTokens(src []byte, visit func(ts hclsyntax.Tokens, depth int, top string)) {
 	// 字句の誤りは、同じファイルを構文の木にする parse が報告する。
 	tokens, _ := hclsyntax.LexConfig(src, "", hcl.InitialPos)
 	tokens = slices.DeleteFunc(tokens, func(t hclsyntax.Token) bool {
-		return t.Type == hclsyntax.TokenComment || t.Type == hclsyntax.TokenOParen
+		return t.Type == hclsyntax.TokenComment || t.Type == hclsyntax.TokenOParen || t.Type == hclsyntax.TokenCParen
 	})
-	var lines []int
-	for i := range tokens {
-		if match(tokens[i:]) {
-			lines = append(lines, tokens[i].Range.Start.Line)
+	depth, top, lineHead := 0, "", true
+	for i, t := range tokens {
+		if depth == 0 && lineHead && t.Type == hclsyntax.TokenIdent {
+			top = string(t.Bytes)
 		}
+		if lineHead {
+			visit(tokens[i:], depth, top)
+		}
+		switch t.Type {
+		case hclsyntax.TokenOBrace:
+			depth++
+		case hclsyntax.TokenCBrace:
+			depth--
+		}
+		// 1行で書いた block の中の属性は、波括弧の直後から始まる。
+		lineHead = t.Type == hclsyntax.TokenNewline || t.Type == hclsyntax.TokenOBrace
 	}
+}
+
+// senderLines は、送り手の resource の行を、字句の列から返します。
+func senderLines(src []byte) []int {
+	var lines []int
+	scanTokens(src, func(ts hclsyntax.Tokens, depth int, _ string) {
+		if depth != 0 || len(ts) < 3 || string(ts[0].Bytes) != "resource" {
+			return
+		}
+		label := ts[1]
+		if label.Type == hclsyntax.TokenOQuote {
+			label = ts[2]
+		}
+		if slices.Contains(senders, string(label.Bytes)) {
+			lines = append(lines, ts[0].Range.Start.Line)
+		}
+	})
 
 	return lines
 }
 
-// isSender は、ts が `resource "<送り手の型>"` で始まるかを返します。
-func isSender(ts hclsyntax.Tokens) bool {
-	return len(ts) > 2 && ts[0].Type == hclsyntax.TokenIdent && string(ts[0].Bytes) == "resource" &&
-		ts[1].Type == hclsyntax.TokenOQuote && slices.Contains(senders, string(ts[2].Bytes))
-}
+// callLines は、ディレクトリ dir のファイルの、ユースケースを指す module の source の行を、字句の列から返します。
+func callLines(src []byte, dir string) []int {
+	var lines []int
+	scanTokens(src, func(ts hclsyntax.Tokens, depth int, top string) {
+		if depth == 1 && top == "module" && len(ts) > 3 && string(ts[0].Bytes) == "source" && ts[1].Type == hclsyntax.TokenEqual &&
+			strings.HasPrefix(path.Join(dir, string(ts[3].Bytes)), usecasesDir+"/") {
+			lines = append(lines, ts[0].Range.Start.Line)
+		}
+	})
 
-// isCall は、ts が `source = "<ユースケース>"` で始まるかを返します。
-func isCall(ts hclsyntax.Tokens) bool {
-	return len(ts) > 3 && string(ts[0].Bytes) == "source" && ts[1].Type == hclsyntax.TokenEqual &&
-		ts[2].Type == hclsyntax.TokenOQuote && usecaseRe.Match(ts[3].Bytes)
+	return lines
 }
 
 // sameLines は、構文の木で見つけた宣言の行 found が、字句だけで見つけた行 scanned と同じかを確かめます。
@@ -351,6 +399,7 @@ type module struct {
 	resources map[string]*hclsyntax.Block
 	locals    map[string]hclsyntax.Expression
 	calls     []*hclsyntax.Block
+	caller    *module           // この module を呼び出す module。root なら nil
 	call      *hclsyntax.Block  // この module の呼び出し。root なら nil
 	srcs      map[string][]byte // 読んだファイルの中身。全部の module で共有する
 }
@@ -426,7 +475,7 @@ func modules(base, dir string, m *module, depth int) ([]*module, error) {
 				found = append(found, b.TypeRange.Start.Line)
 			}
 		}
-		if err := sameLines(f, found, tokenLines(src, isSender)); err != nil {
+		if err := sameLines(f, found, senderLines(src)); err != nil {
 			return nil, err
 		}
 	}
@@ -439,7 +488,7 @@ func modules(base, dir string, m *module, depth int) ([]*module, error) {
 		if len(c.Labels) != 1 || !localRe.MatchString(source) {
 			return nil, xerrors.Wrapf(errShape, "%s の module の source %q が、このリポジトリの中を指しません", m.id, source)
 		}
-		sub, err := modules(base, path.Join(dir, source), &module{id: m.id + "/" + c.Labels[0], call: c, srcs: m.srcs}, depth+1)
+		sub, err := modules(base, path.Join(dir, source), &module{id: m.id + "/" + c.Labels[0], caller: m, call: c, srcs: m.srcs}, depth+1)
 		if err != nil {
 			return nil, err
 		}
@@ -559,6 +608,11 @@ func (m *module) check(b *hclsyntax.Block, pins []pin) error {
 		var expr hclsyntax.Expression
 		if name, ok := strings.CutPrefix(p.where, "local."); ok {
 			expr = m.locals[name]
+		} else if ref, ok := strings.CutPrefix(p.where, "caller."); ok {
+			name, key, _ := strings.Cut(ref, ".")
+			if m.caller != nil {
+				expr = objectValue(m.caller.locals[name], key)
+			}
 		} else {
 			from, name := b, p.where
 			if arg, ok := strings.CutPrefix(p.where, "arg."); ok {
@@ -575,6 +629,21 @@ func (m *module) check(b *hclsyntax.Block, pins []pin) error {
 		got := strings.Join(strings.Fields(string(rng.SliceBytes(m.srcs[rng.Filename]))), " ")
 		if got != p.text {
 			return xerrors.Wrapf(errShape, "%s の式が、数え方の前提と違います（前提 %q、実際 %q）", p.where, p.text, got)
+		}
+	}
+
+	return nil
+}
+
+// objectValue は、object のリテラル expr の key の値を返します。無ければ nil です。
+func objectValue(expr hclsyntax.Expression, key string) hclsyntax.Expression {
+	obj, ok := expr.(*hclsyntax.ObjectConsExpr)
+	if !ok {
+		return nil
+	}
+	for _, item := range obj.Items {
+		if v, diags := item.KeyExpr.Value(nil); !diags.HasErrors() && v.Type() == cty.String && v.AsString() == key {
+			return item.ValueExpr
 		}
 	}
 

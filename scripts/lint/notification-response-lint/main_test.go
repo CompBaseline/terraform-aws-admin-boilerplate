@@ -179,6 +179,25 @@ func Test_run(t *testing.T) {
 			map[string]string{docFile: doc(validIDs...) + "\n| a | b |\n| c | d |\n| x | <!-- notification: " + validIDs[0] + " --> |\n"},
 			docFile + ":25: 識別子の印が、節 2 の表の行の外に在ります",
 		},
+		"列の数が見出しと区切りで違う": {
+			map[string]string{docFile: doc(validIDs...) + "\n| a | b |\n| --- |\n| x | <!-- notification: " + validIDs[0] + " --> |\n"},
+			docFile + ":25: 識別子の印が、節 2 の表の行の外に在ります",
+		},
+		"コードを除くと印になる文字列が在る": {
+			map[string]string{docFile: strings.Replace(doc(validIDs...), "<!-- notification: "+validIDs[4]+" -->", "<`x`!-- notification: "+validIDs[4]+" --> <!-- notification: "+validIDs[0]+" -->", 1)},
+			"通知 " + validIDs[4] + " の行がありません",
+		},
+		"別の書き方で指すユースケースの通知の行が無い": {
+			map[string]string{
+				"env/dev/more.tf":    "module \"b\" {\n  source = \"../../usecases/./b\"\n}\n",
+				"usecases/b/main.tf": "resource \"aws_scheduler_schedule\" \"x\" {\n  a = var.topic_arn\n}\n",
+			},
+			"通知 b/aws_scheduler_schedule.x の行がありません",
+		},
+		"引用符の無いラベルの送り手の行が無い": {
+			map[string]string{module: mainTF + "\nresource aws_scheduler_schedule \"x\" {\n  a = var.topic_arn\n}\n"},
+			"通知 a/m/aws_scheduler_schedule.x の行がありません",
+		},
 		"印がインラインコードの中に在る": {
 			map[string]string{docFile: strings.Replace(doc(validIDs...), "<!-- notification: "+validIDs[4]+" -->", "`<!-- notification: "+validIDs[4]+" -->` <!-- notification: "+validIDs[0]+" -->", 1)},
 			"通知 " + validIDs[4] + " の行がありません",
@@ -211,35 +230,33 @@ func Test_run(t *testing.T) {
 		files map[string]string
 		want  error
 	}{
-		"印が1つも無い":                  {map[string]string{docFile: "# 手順書\n\n## 2. 通知\n"}, errNone},
-		"節 2 が無い":                  {map[string]string{docFile: strings.Replace(doc(validIDs...), "## 2. ", "## 4. ", 1)}, errShape},
-		"印の形が崩れている":                {map[string]string{docFile: doc(validIDs...) + "| x | <!-- notification:a --> |\n"}, errShape},
-		"手順書が無い":                   {map[string]string{docFile: ""}, errRead},
-		"env の .tf が無い":            {map[string]string{"env/dev/main.tf": "", "env/dev/README.md": "x"}, errNone},
-		"env が無い":                  {map[string]string{"env/dev/main.tf": ""}, errRead},
-		"env がユースケースを使わない":         {map[string]string{"env/dev/main.tf": "module \"m\" {\n  source = \"../../modules/s3\"\n}\n"}, errNone},
-		"module の source がリテラルでない": {map[string]string{"env/dev/main.tf": "module \"m\" {\n  source = var.s\n}\n"}, errShape},
-		"送る通知が1つも無い":               {map[string]string{module: "locals {}\n"}, errNone},
-		"HCL として読めない":              {map[string]string{module: "resource {"}, errRead},
-		"JSON の構文の Terraform":      {map[string]string{"usecases/a/x.tf.json": "{}"}, errRead},
-		"知らない型が Topic の変数を参照する":    {map[string]string{module: mainTF + "\nresource \"aws_config_delivery_channel\" \"x\" {\n  sns_topic_arn = var.notify_topic_arn\n}\n"}, errUnknown},
-		"送り手が Topic の変数を参照しない":     {map[string]string{module: alarm("  alarm_actions = [local.topic]")}, errShape},
-		"for_each を読めない":           {map[string]string{module: alarm("  for_each = toset(var.x)\n  alarm_actions = [var.notify_topic_arn]")}, errShape},
-		"for_each の参照が輪になる":        {map[string]string{module: alarm("  for_each = aws_cloudwatch_metric_alarm.new\n  alarm_actions = [var.notify_topic_arn]")}, errShape},
-		"for_each の object が空":     {map[string]string{module: alarm("  for_each = {}\n  alarm_actions = [var.notify_topic_arn]")}, errNone},
-		"count を持つ送り手が gates に無い":  {map[string]string{module: alarm("  count = 1\n  alarm_actions = [var.notify_topic_arn]")}, errShape},
-		"Budgets の2つの通知が同じ識別子になる":  {map[string]string{module: strings.Replace(strings.Replace(mainTF, "FORECASTED", "ACTUAL", 1), "= 100", "= 85", 1)}, errShape},
-		"呼び出した module が無い":         {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"./internal/x\"\n}\n"}, errRead},
-		"呼び出した module に .tf が無い":   {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"./internal/x\"\n}\n", "usecases/a/internal/x/README.md": "x"}, errNone},
-		"外の module を呼ぶ":            {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"example/x/aws\"\n}\n"}, errShape},
-		"module の呼び出しが輪になる":        {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"../a\"\n}\n"}, errShape},
-		"for_each の key が式":        {map[string]string{module: alarm("  for_each = { (var.k) = 1 }\n  alarm_actions = [var.notify_topic_arn]")}, errShape},
-		"Budgets の dynamic":        {map[string]string{module: strings.Replace(mainTF, "  notification {", "  dynamic \"notification\" {", 1)}, errShape},
-		"構文の木だけが見つける送り手":           {map[string]string{module: mainTF + "\nresource aws_scheduler_schedule \"x\" {\n  a = var.topic_arn\n}\n"}, errCount},
-		"構文の木だけが見つける env の呼び出し":    {map[string]string{"env/dev/main.tf": "module \"a\" {\n  source = \"${\"../../usecases/a\"}\"\n}\n"}, errCount},
-		"字句だけが見つける env の呼び出し":      {map[string]string{"env/dev/main.tf": envMain + "locals {\n  x = { source = \"../../usecases/b\" }\n}\n"}, errCount},
-		"件数は同じで、2つの経路の行が違う":        {map[string]string{module: mainTF + "\nresource aws_scheduler_schedule \"x\" {\n  a = var.topic_arn\n}\nx {\n  resource \"aws_scheduler_schedule\" \"y\" {}\n}\n"}, errCount},
-		"字句だけが見つける送り手":             {map[string]string{module: mainTF + "\nx {\n  resource \"aws_scheduler_schedule\" \"y\" {}\n}\n"}, errCount},
+		"印が1つも無い":                   {map[string]string{docFile: "# 手順書\n\n## 2. 通知\n"}, errNone},
+		"節 2 が無い":                   {map[string]string{docFile: strings.Replace(doc(validIDs...), "## 2. ", "## 4. ", 1)}, errShape},
+		"印の形が崩れている":                 {map[string]string{docFile: doc(validIDs...) + "| x | <!-- notification:a --> |\n"}, errShape},
+		"手順書が無い":                    {map[string]string{docFile: ""}, errRead},
+		"env の .tf が無い":             {map[string]string{"env/dev/main.tf": "", "env/dev/README.md": "x"}, errNone},
+		"env が無い":                   {map[string]string{"env/dev/main.tf": ""}, errRead},
+		"env がユースケースを使わない":          {map[string]string{"env/dev/main.tf": "module \"m\" {\n  source = \"../../modules/s3\"\n}\n"}, errNone},
+		"module の source がリテラルでない":  {map[string]string{"env/dev/main.tf": "module \"m\" {\n  source = var.s\n}\n"}, errShape},
+		"送る通知が1つも無い":                {map[string]string{module: "locals {}\n"}, errNone},
+		"HCL として読めない":               {map[string]string{module: "resource {"}, errRead},
+		"JSON の構文の Terraform":       {map[string]string{"usecases/a/x.tf.json": "{}"}, errRead},
+		"知らない型が Topic の変数を参照する":     {map[string]string{module: mainTF + "\nresource \"aws_config_delivery_channel\" \"x\" {\n  sns_topic_arn = var.notify_topic_arn\n}\n"}, errUnknown},
+		"送り手が Topic の変数を参照しない":      {map[string]string{module: alarm("  alarm_actions = [local.topic]")}, errShape},
+		"for_each を読めない":            {map[string]string{module: alarm("  for_each = toset(var.x)\n  alarm_actions = [var.notify_topic_arn]")}, errShape},
+		"for_each の参照が輪になる":         {map[string]string{module: alarm("  for_each = aws_cloudwatch_metric_alarm.new\n  alarm_actions = [var.notify_topic_arn]")}, errShape},
+		"for_each の object が空":      {map[string]string{module: alarm("  for_each = {}\n  alarm_actions = [var.notify_topic_arn]")}, errNone},
+		"count を持つ送り手が gates に無い":   {map[string]string{module: alarm("  count = 1\n  alarm_actions = [var.notify_topic_arn]")}, errShape},
+		"Budgets の2つの通知が同じ識別子になる":   {map[string]string{module: strings.Replace(strings.Replace(mainTF, "FORECASTED", "ACTUAL", 1), "= 100", "= 85", 1)}, errShape},
+		"呼び出した module が無い":          {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"./internal/x\"\n}\n"}, errRead},
+		"呼び出した module に .tf が無い":    {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"./internal/x\"\n}\n", "usecases/a/internal/x/README.md": "x"}, errNone},
+		"外の module を呼ぶ":             {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"example/x/aws\"\n}\n"}, errShape},
+		"module の呼び出しが輪になる":         {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"../a\"\n}\n"}, errShape},
+		"for_each の key が式":         {map[string]string{module: alarm("  for_each = { (var.k) = 1 }\n  alarm_actions = [var.notify_topic_arn]")}, errShape},
+		"Budgets の dynamic":         {map[string]string{module: strings.Replace(mainTF, "  notification {", "  dynamic \"notification\" {", 1)}, errShape},
+		"env がユースケースの中の module を呼ぶ": {map[string]string{"env/dev/main.tf": envMain + "module \"b\" {\n  source = \"../../usecases/a/internal/m\"\n}\n"}, errShape},
+		"印と重ねたバッククォートが同じ行に在る":       {map[string]string{docFile: doc(validIDs...) + "| ``x`` | <!-- notification: " + validIDs[0] + " --> |\n"}, errShape},
+		"構文の木だけが見つける env の呼び出し":     {map[string]string{"env/dev/main.tf": "module \"a\" {\n  source = \"${\"../../usecases/a\"}\"\n}\n"}, errCount},
 		"呼び出した module の直下に .tf が無く、下の階層にだけ在る": {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"./internal/x\"\n}\n", "usecases/a/internal/x/y/main.tf": "locals {}\n"}, errNone},
 		"同じ address が2つ在る": {map[string]string{module: mainTF + "\nresource \"aws_scheduler_schedule\" \"s\" {\n  target {\n    arn = var.topic_arn\n  }\n}\n"}, errShape},
 	}
@@ -258,7 +275,7 @@ func Test_run(t *testing.T) {
 		tf += "\nlocals {\n  doc = <<-EOT\nresource \"aws_cloudwatch_metric_alarm\" \"x\" {\nEOT\n}\n"
 		require.NoError(t, run(nil, tree(t, map[string]string{
 			module:            tf,
-			"env/dev/main.tf": "module \"a\" {\n  source = (\"../../usecases/a\")\n}\n",
+			"env/dev/main.tf": "module \"a\" { source = (\"../../usecases/a\") }\nlocals {\n  x = { source = \"../../usecases/b\" }\n}\n",
 		}), &bytes.Buffer{}))
 	})
 
@@ -317,6 +334,9 @@ func Test_run_expansions(t *testing.T) {
 	}
 	const replication = `locals {
   replication_alarms = { failed = {}, delayed = {} }
+  replication_rules = local.guardduty == null ? [{ id = "config-to-vault", prefix = "AWSLogs/" }] : [
+    for a in local.finding_accounts : { id = "guardduty-to-vault-${a}", prefix = "AWSLogs/${a}/GuardDuty/" }
+  ]
   rule_alarms = merge([for r in local.replication_rules : {
     for kind, a in local.replication_alarms : (local.guardduty == null ? kind : "${trimprefix(r.id, "guardduty-to-vault-")}-${kind}") => merge(a, { rule_id = r.id })
   }]...)
@@ -345,6 +365,7 @@ resource "aws_cloudwatch_metric_alarm" "replication" {
 		"種類の locals が無い":   {"  replication_alarms = {", "  other = {"},
 		"展開の locals が無い":   {"  rule_alarms = merge", "  other = merge"},
 		"展開の式にだけ種類が足されている": {"a in local.replication_alarms", "a in merge(local.replication_alarms, { extra = {} })"},
+		"規則の ID の接頭辞が違う":   {`id = "guardduty-to-vault-`, `id = "gd-to-vault-`},
 		"for_each の式が違う":   {"= local.rule_alarms", "= local.replication_alarms"},
 		"当たる resource が無い": {`"replication" {`, `"renamed" {`},
 	}
@@ -377,8 +398,9 @@ resource "aws_scheduler_schedule" "us_east_1" {
 		on  = "notify_global_metric_alarms = true"
 		off = "notify_global_metric_alarms = false"
 	)
+	const args = "locals {\n  heartbeat_args = {\n    us_east_1_name = \"${local.name_prefix}-ops-us-east-1\"\n  }\n}\n"
 	const input = "var.notify_global_metric_alarms ? local.heartbeat_args.us_east_1_name : null"
-	build := func(arg, tf string, inputs []string, ids ...string) map[string]string {
+	build := func(caller, arg, tf string, inputs []string, ids ...string) map[string]string {
 		env := envMain
 		for i, in := range inputs {
 			env += fmt.Sprintf("module \"o%d\" {\n  source = \"../../usecases/ops-notification\"\n  %s\n}\n", i, in)
@@ -386,14 +408,14 @@ resource "aws_scheduler_schedule" "us_east_1" {
 
 		return map[string]string{
 			"env/dev/main.tf":                                      env,
-			"usecases/ops-notification/main.tf":                    "module \"heartbeat\" {\n  source = \"./internal/heartbeat\"\n  us_east_1_name = " + arg + "\n}\n",
+			"usecases/ops-notification/main.tf":                    caller + "module \"heartbeat\" {\n  source = \"./internal/heartbeat\"\n  us_east_1_name = " + arg + "\n}\n",
 			"usecases/ops-notification/internal/heartbeat/main.tf": tf,
 			docFile: doc(slices.Concat(ids, validIDs)...),
 		}
 	}
 
 	files := func(tf string, inputs []string, ids ...string) map[string]string {
-		return build(input, tf, inputs, ids...)
+		return build(args, input, tf, inputs, ids...)
 	}
 
 	cases := map[string]struct {
@@ -402,7 +424,9 @@ resource "aws_scheduler_schedule" "us_east_1" {
 	}{
 		"count がリテラルに変われば失敗する":   {files(strings.Replace(sched, "= local.us_east_1_count", "= 1", 1), []string{off}), errShape},
 		"locals の式が変われば失敗する":     {files(strings.Replace(sched, "? 0 : 1", "? 1 : 0", 1), []string{off}), errShape},
-		"呼び出しの引数が変われば失敗する":       {build("local.heartbeat_args.us_east_1_name", sched, []string{off}), errShape},
+		"渡す名前が null に変われば失敗する":   {build("locals {\n  heartbeat_args = { us_east_1_name = null }\n}\n", input, sched, []string{on}, id), errShape},
+		"渡す名前の定義が無ければ失敗する":       {build("", input, sched, []string{on}, id), errShape},
+		"呼び出しの引数が変われば失敗する":       {build(args, "local.heartbeat_args.us_east_1_name", sched, []string{off}), errShape},
 		"どの env も置かなければ、行は要らない":  {files(sched, []string{off, off}), nil},
 		"どの env も置かないのに行が在る":     {files(sched, []string{off, off}, id), errViolations},
 		"1つの env が置けば、行が要る":      {files(sched, []string{off, on}), errViolations},
@@ -416,6 +440,33 @@ resource "aws_scheduler_schedule" "us_east_1" {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			err := run(nil, tree(t, tc.files), &bytes.Buffer{})
+			if tc.want == nil {
+				require.NoError(t, err)
+
+				return
+			}
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+}
+
+func Test_sameLines(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		found, scanned []int
+		want           error
+	}{
+		"順が違っても同じ行なら通る":   {[]int{3, 1}, []int{1, 3}, nil},
+		"どちらも無ければ通る":      {nil, nil, nil},
+		"構文の木だけが見つけた行が在る": {[]int{1, 3}, []int{1}, errCount},
+		"字句だけが見つけた行が在る":   {[]int{1}, []int{1, 3}, errCount},
+		"件数は同じで行が違う":      {[]int{1, 3}, []int{1, 4}, errCount},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			err := sameLines("x.tf", tc.found, tc.scanned)
 			if tc.want == nil {
 				require.NoError(t, err)
 
