@@ -2289,7 +2289,37 @@ run "no_cost_allocation_tag_actions_while_inactive" {
   command = apply
 
   assert {
-    condition     = alltrue([for p in concat([aws_iam_policy.workload_2.policy, aws_iam_policy.workload_read_2.policy], [for r in values(aws_iam_role_policy.this) : r.policy]) : !strcontains(p, "CostAllocationTag")])
+    condition = length(regexall("costallocationtag", lower(join("\n", [for p in flatten([
+      [aws_iam_policy.manage, aws_iam_policy.workload, aws_iam_policy.workload_2, aws_iam_policy.workload_3, aws_iam_policy.workload_read, aws_iam_policy.workload_read_2],
+      aws_iam_policy.audit_evidence,
+      aws_iam_policy.audit_evidence_2,
+      aws_iam_policy.audit_evidence_read,
+      aws_iam_policy.audit_evidence_read_2,
+      aws_iam_policy.boundary_read,
+      aws_iam_policy.governance,
+      aws_iam_policy.governance_2,
+      aws_iam_policy.governance_3,
+      aws_iam_policy.governance_4,
+      aws_iam_policy.governance_5,
+      aws_iam_policy.governance_6,
+      aws_iam_policy.governance_read,
+      aws_iam_policy.governance_read_2,
+      aws_iam_policy.governance_read_3,
+      aws_iam_policy.image_registry,
+      aws_iam_policy.image_registry_read,
+      aws_iam_policy.manage_2,
+      aws_iam_policy.members,
+      aws_iam_policy.security_tooling,
+      aws_iam_policy.security_tooling_read,
+      aws_iam_policy.service_manage,
+      aws_iam_policy.service_read,
+      values(aws_iam_policy.boundary),
+      values(aws_iam_policy.image_registry_roles),
+      values(aws_iam_policy.service_boundary),
+      [aws_iam_role_policy.apply_identity],
+      values(aws_iam_role_policy.this),
+      values(aws_iam_role_policy.service),
+    ]) : p.policy])))) == 0
     error_message = "service_cost_tag_active が false なのに、コスト配分タグの Action があります。"
   }
 }
@@ -2316,7 +2346,38 @@ run "cost_allocation_tag_actions_while_active" {
   }
 
   assert {
-    condition     = alltrue([for r in values(aws_iam_role_policy.this) : !strcontains(r.policy, "CostAllocationTag")])
+    # 上の2文の Sid と Action の4か所だけに在る。
+    condition = length(regexall("costallocationtag", lower(join("\n", [for p in flatten([
+      [aws_iam_policy.manage, aws_iam_policy.workload, aws_iam_policy.workload_2, aws_iam_policy.workload_3, aws_iam_policy.workload_read, aws_iam_policy.workload_read_2],
+      aws_iam_policy.audit_evidence,
+      aws_iam_policy.audit_evidence_2,
+      aws_iam_policy.audit_evidence_read,
+      aws_iam_policy.audit_evidence_read_2,
+      aws_iam_policy.boundary_read,
+      aws_iam_policy.governance,
+      aws_iam_policy.governance_2,
+      aws_iam_policy.governance_3,
+      aws_iam_policy.governance_4,
+      aws_iam_policy.governance_5,
+      aws_iam_policy.governance_6,
+      aws_iam_policy.governance_read,
+      aws_iam_policy.governance_read_2,
+      aws_iam_policy.governance_read_3,
+      aws_iam_policy.image_registry,
+      aws_iam_policy.image_registry_read,
+      aws_iam_policy.manage_2,
+      aws_iam_policy.members,
+      aws_iam_policy.security_tooling,
+      aws_iam_policy.security_tooling_read,
+      aws_iam_policy.service_manage,
+      aws_iam_policy.service_read,
+      values(aws_iam_policy.boundary),
+      values(aws_iam_policy.image_registry_roles),
+      values(aws_iam_policy.service_boundary),
+      [aws_iam_role_policy.apply_identity],
+      values(aws_iam_role_policy.this),
+      values(aws_iam_role_policy.service),
+    ]) : p.policy])))) == 4
     error_message = "コスト配分タグの Action が、workload-2 と workload-read-2 の外にあります。"
   }
 }

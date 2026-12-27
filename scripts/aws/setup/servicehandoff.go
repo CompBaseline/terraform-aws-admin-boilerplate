@@ -7,7 +7,6 @@ import (
 	"io"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -61,11 +60,18 @@ var (
 	handoffRolePat  = regexp.MustCompile(`^arn:(aws[a-z-]*):iam::([0-9]{12}):role/([A-Za-z0-9+=,.@_-]+)$`)
 	handoffKeyPat   = regexp.MustCompile(`^arn:(aws[a-z-]*):kms:([a-z0-9-]+):([0-9]{12}):key/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	handoffVersions = regexp.MustCompile(`^[1-9][0-9]*$`)
-	handoffCostTag  = regexp.MustCompile(`^[a-z0-9]+:service$`)
 )
 
-// handoffCostTagVersion は、契約が cost_tag_key を必ず持つ最初の版（repository-wide/ADR-0605 決定8）。
-const handoffCostTagVersion = 4
+// costTagRequired は、正の整数の文字列 version の契約が cost_tag_key を必ず持つ版（4 以上。docs/setup/service-handoff.md）か。
+// 版に上限は無いので、整数へ直さず桁で比べる。
+func costTagRequired(version string) bool { return len(version) > 1 || version >= "4" }
+
+// isCostTagKey は、raw が project の費用の tag の key（<project>:service）か。
+func isCostTagKey(raw json.RawMessage, project string) bool {
+	var key string
+
+	return json.Unmarshal(raw, &key) == nil && key == project+":service"
+}
 
 // serviceHandoff は、払い出しの契約の parameter（repository-wide/ADR-0605 決定8）の値の形。role_arns は4つの役割の固定の
 // キー。引き渡しに使わない項目（OIDC provider・push の role の boundary・出力の Bucket・image-registry・費用の tag の key）は、在ることだけを
@@ -81,8 +87,9 @@ type serviceHandoff struct {
 	PushRoleBoundaryARN json.RawMessage `json:"push_role_boundary_arn"`
 	OutputBuckets       json.RawMessage `json:"output_buckets"`
 	ImageRegistry       json.RawMessage `json:"image_registry"`
-	// CostTagKey は、サービスの費用を見分ける tag の key。引き渡しの secret には置かず、版との組だけを検める。
-	CostTagKey *string `json:"cost_tag_key"`
+	// CostTagKey は、サービスの費用を見分ける tag の key。引き渡しの secret には置かず、版と project との組だけを検める。
+	// null と項目の欠けを区別するので、文字列にしない。
+	CostTagKey json.RawMessage `json:"cost_tag_key"`
 }
 
 // handoffParameterName は、払い出しの契約の parameter の名前（deployment-identity の policies_service.tf と同じ）。
@@ -90,9 +97,9 @@ func handoffParameterName(project string) string {
 	return "/" + project + "/deployment-identity/service-contract"
 }
 
-// parseHandoff は、b を env の引き渡しの値として読み、形と互いの一致を検める。role の名前の末尾が役割と合うことを見るので、
+// parseHandoff は、b を project の env の引き渡しの値として読み、形と互いの一致を検める。role の名前の末尾が役割と合うことを見るので、
 // 同じアカウントの中で役割を入れ替えた値は受けない。
-func parseHandoff(b []byte, env string) (serviceHandoff, error) {
+func parseHandoff(b []byte, project, env string) (serviceHandoff, error) {
 	var h serviceHandoff
 
 	if !handoffEnv.MatchString(env) {
@@ -158,15 +165,11 @@ func parseHandoff(b []byte, env string) (serviceHandoff, error) {
 		return h, xerrors.Wrap(errHandoff, "contract_version が正の整数ではありません")
 	}
 
-	version, err := strconv.Atoi(h.ContractVersion)
-
 	switch {
-	case err != nil:
-		return h, xerrors.Wrap(errHandoff, "contract_version が大きすぎます")
-	case version < handoffCostTagVersion && h.CostTagKey != nil:
+	case !costTagRequired(h.ContractVersion) && h.CostTagKey != nil:
 		return h, xerrors.Wrap(errHandoff, "contract_version が 4 より前の契約に cost_tag_key があります")
-	case version >= handoffCostTagVersion && (h.CostTagKey == nil || !handoffCostTag.MatchString(*h.CostTagKey)):
-		return h, xerrors.Wrap(errHandoff, "contract_version が 4 以上の契約に、<project>:service の形の cost_tag_key がありません")
+	case costTagRequired(h.ContractVersion) && !isCostTagKey(h.CostTagKey, project):
+		return h, xerrors.Wrap(errHandoff, "contract_version が 4 以上の契約の cost_tag_key が "+project+":service ではありません")
 	}
 
 	return h, nil
@@ -408,7 +411,7 @@ func setServiceHandoffEntry(o options, c *client, t *terminal) error {
 		return xerrors.Wrap(errHandoff, "払い出しの契約の parameter が String ではありません")
 	}
 
-	h, err := parseHandoff([]byte(p.Parameter.Value), o.env)
+	h, err := parseHandoff([]byte(p.Parameter.Value), o.project, o.env)
 	if err != nil {
 		return err
 	}

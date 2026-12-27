@@ -44,7 +44,7 @@ dev・stg・prd の identity root が払い出した値を、サービス基盤�
    make setup-service-handoff-set PROFILE=<その env のアカウントの profile> ENV=<env> REPO=<owner>/<受け側のリポジトリ>
    ```
 
-   - 入口は、資格情報のアカウントの契約の parameter を読み、値の形と互いの一致を検める。アカウント ID が12桁であること、4つの role（plan・backend・resource・unlock）の ARN が同じアカウントと partition の IAM role で、名前がそれぞれ `-<env>-ci-service-<役割>` で終わること、鍵の ARN が同じアカウントの KMS の鍵であること、Bucket の名前がその env の払い出しの state Bucket の名前（鍵と同じアカウントと region、63 字以内）であること、版が正の整数であること、`cost_tag_key` が版 4 からは `<project>:service` の形で在り、それより前の版には無いこと。parameter のアカウントが資格情報のアカウントと違えば、書かずに止まる
+   - 入口は、資格情報のアカウントの契約の parameter を読み、値の形と互いの一致を検める。アカウント ID が12桁であること、4つの role（plan・backend・resource・unlock）の ARN が同じアカウントと partition の IAM role で、名前がそれぞれ `-<env>-ci-service-<役割>` で終わること、鍵の ARN が同じアカウントの KMS の鍵であること、Bucket の名前がその env の払い出しの state Bucket の名前（鍵と同じアカウントと region、63 字以内）であること、版が正の整数であること、`cost_tag_key` が版 4 からは設定する project の `<project>:service` で在り、それより前の版には無いこと。parameter のアカウントが資格情報のアカウントと違えば、書かずに止まる
    - 書く前に、宛先のリポジトリと environment と secret の名前、アカウント ID の末尾4桁を出し、project の名前の入力を求める
    - 16 件を1件ずつ置き、置くたびに更新の時刻が進んだことを読み直して `✅`・`❌` で出す。1件が落ちても残りを試し、落ちた件数で失敗する。出すのは environment と secret の名前と成否だけで、値と gh の出力を出さない
    - 16 件すべてを確かめられたときだけ、最後に確認の基準の時刻を出す。置いた secret の GitHub の側の更新の時刻のうち最も早いもので、手元の時計に依らない。3.2 で使う。1件でも落ちたら基準の時刻を出さないので、原因を直して 3.1 をやり直す

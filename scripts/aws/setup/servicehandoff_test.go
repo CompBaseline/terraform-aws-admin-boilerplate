@@ -56,7 +56,7 @@ func hoValue(t *testing.T, edit func(m map[string]any)) []byte {
 func hoParsed(t *testing.T) serviceHandoff {
 	t.Helper()
 
-	h, err := parseHandoff(hoValue(t, nil), "dev")
+	h, err := parseHandoff(hoValue(t, nil), "tabp", "dev")
 	require.NoError(t, err)
 
 	return h
@@ -209,7 +209,7 @@ func Test_parseHandoff(t *testing.T) {
 	t.Run("正しい値を読み、5つの項目を返す", func(t *testing.T) {
 		t.Parallel()
 
-		h, err := parseHandoff(hoValue(t, nil), "dev")
+		h, err := parseHandoff(hoValue(t, nil), "tabp", "dev")
 		require.NoError(t, err)
 		assert.Equal(t, serviceHandoff{
 			AccountID:       hoAccount,
@@ -228,7 +228,7 @@ func Test_parseHandoff(t *testing.T) {
 			delete(m, "push_role_boundary_arn")
 			delete(m, "output_buckets")
 			delete(m, "image_registry")
-		}), "dev")
+		}), "tabp", "dev")
 		require.NoError(t, err)
 	})
 
@@ -238,10 +238,20 @@ func Test_parseHandoff(t *testing.T) {
 		h, err := parseHandoff(hoValue(t, func(m map[string]any) {
 			m["contract_version"] = "3"
 			delete(m, "cost_tag_key")
-		}), "dev")
+		}), "tabp", "dev")
 		require.NoError(t, err)
 		assert.Equal(t, "3", h.ContractVersion)
 	})
+
+	for _, v := range []string{"10", "99999999999999999999"} {
+		t.Run("版 "+v+" は cost_tag_key があれば読む", func(t *testing.T) {
+			t.Parallel()
+
+			h, err := parseHandoff(hoValue(t, func(m map[string]any) { m["contract_version"] = v }), "tabp", "dev")
+			require.NoError(t, err)
+			assert.Equal(t, v, h.ContractVersion)
+		})
+	}
 
 	roles := func(plan, backend, resource, unlock string) func(m map[string]any) {
 		return func(m map[string]any) {
@@ -291,21 +301,28 @@ func Test_parseHandoff(t *testing.T) {
 		"state_bucket が 64 字": func(m map[string]any) {
 			m["state_bucket"] = "tabpxxxxxxxxxxxxx-svc-dev-tfstate-111111111111-ap-northeast-1-an"
 		},
-		"contract_version が 0":         func(m map[string]any) { m["contract_version"] = "0" },
-		"contract_version が v1":        func(m map[string]any) { m["contract_version"] = "v1" },
-		"contract_version が数値型":        func(m map[string]any) { m["contract_version"] = 4 },
-		"contract_version が int に入らない": func(m map[string]any) { m["contract_version"] = "99999999999999999999" },
-		"版 4 に cost_tag_key が無い":       func(m map[string]any) { delete(m, "cost_tag_key") },
-		"版 3 に cost_tag_key がある":       func(m map[string]any) { m["contract_version"] = "3" },
-		"cost_tag_key が service でない":   func(m map[string]any) { m["cost_tag_key"] = "tabp:registry-owner" },
-		"cost_tag_key が文字列でない":         func(m map[string]any) { m["cost_tag_key"] = 1 },
+		"contract_version が 0":       func(m map[string]any) { m["contract_version"] = "0" },
+		"contract_version が v1":      func(m map[string]any) { m["contract_version"] = "v1" },
+		"contract_version が数値型":      func(m map[string]any) { m["contract_version"] = 4 },
+		"contract_version が 04":      func(m map[string]any) { m["contract_version"] = "04" },
+		"版 4 に cost_tag_key が無い":     func(m map[string]any) { delete(m, "cost_tag_key") },
+		"版 3 に cost_tag_key がある":     func(m map[string]any) { m["contract_version"] = "3" },
+		"cost_tag_key が service でない": func(m map[string]any) { m["cost_tag_key"] = "tabp:registry-owner" },
+		"版 3 の cost_tag_key が null":  func(m map[string]any) { m["contract_version"], m["cost_tag_key"] = "3", nil },
+		"版 4 の cost_tag_key が null":  func(m map[string]any) { m["cost_tag_key"] = nil },
+		"版 10 に cost_tag_key が無い": func(m map[string]any) {
+			m["contract_version"] = "10"
+			delete(m, "cost_tag_key")
+		},
+		"cost_tag_key がほかの project": func(m map[string]any) { m["cost_tag_key"] = "other:service" },
+		"cost_tag_key が文字列でない":      func(m map[string]any) { m["cost_tag_key"] = 1 },
 	}
 
 	for name, edit := range bad {
 		t.Run(name+" なら errHandoff", func(t *testing.T) {
 			t.Parallel()
 
-			_, err := parseHandoff(hoValue(t, edit), "dev")
+			_, err := parseHandoff(hoValue(t, edit), "tabp", "dev")
 			require.ErrorIs(t, err, errHandoff)
 		})
 	}
@@ -316,7 +333,7 @@ func Test_parseHandoff(t *testing.T) {
 		b := "tabpxxxxxxxxxxxx-svc-dev-tfstate-111111111111-ap-northeast-1-an"
 		require.Len(t, b, 63)
 
-		_, err := parseHandoff(hoValue(t, func(m map[string]any) { m["state_bucket"] = b }), "dev")
+		_, err := parseHandoff(hoValue(t, func(m map[string]any) { m["state_bucket"] = b }), "tabp", "dev")
 		require.NoError(t, err)
 	})
 
@@ -324,7 +341,7 @@ func Test_parseHandoff(t *testing.T) {
 		t.Run("JSON の後ろに "+tail+" があれば errHandoff", func(t *testing.T) {
 			t.Parallel()
 
-			_, err := parseHandoff(append(hoValue(t, nil), []byte(tail)...), "dev")
+			_, err := parseHandoff(append(hoValue(t, nil), []byte(tail)...), "tabp", "dev")
 			require.ErrorIs(t, err, errHandoff)
 		})
 	}
@@ -332,7 +349,7 @@ func Test_parseHandoff(t *testing.T) {
 	t.Run("知らない項目があっても、その名前をエラーに出さない", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := parseHandoff(hoValue(t, func(m map[string]any) { m["LEAK_FIELD"] = "x" }), "dev")
+		_, err := parseHandoff(hoValue(t, func(m map[string]any) { m["LEAK_FIELD"] = "x" }), "tabp", "dev")
 		require.ErrorIs(t, err, errHandoff)
 		assert.NotContains(t, err.Error(), "LEAK_FIELD")
 	})
@@ -340,28 +357,28 @@ func Test_parseHandoff(t *testing.T) {
 	t.Run("JSON でなければ errHandoff", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := parseHandoff([]byte("not json"), "dev")
+		_, err := parseHandoff([]byte("not json"), "tabp", "dev")
 		require.ErrorIs(t, err, errHandoff)
 	})
 
 	t.Run("空なら errHandoff", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := parseHandoff(nil, "dev")
+		_, err := parseHandoff(nil, "tabp", "dev")
 		require.ErrorIs(t, err, errHandoff)
 	})
 
 	t.Run("env が英小文字・数字・- の形でなければ errUsage", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := parseHandoff(hoValue(t, nil), "Dev")
+		_, err := parseHandoff(hoValue(t, nil), "tabp", "Dev")
 		require.ErrorIs(t, err, errUsage)
 	})
 
 	t.Run("値の env と違う env を渡せば errHandoff", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := parseHandoff(hoValue(t, nil), "stg")
+		_, err := parseHandoff(hoValue(t, nil), "tabp", "stg")
 		require.ErrorIs(t, err, errHandoff)
 	})
 }

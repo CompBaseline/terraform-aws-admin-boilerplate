@@ -230,3 +230,36 @@ run "rejects_active_service_cost_tag_in_security" {
 
   expect_failures = [var.service_cost_tag_active]
 }
+
+run "rejects_active_service_cost_tag_in_log_archive" {
+  command = plan
+
+  variables {
+    env                     = "log-archive"
+    service_cost_tag_active = true
+  }
+
+  expect_failures = [var.service_cost_tag_active]
+}
+
+run "rejects_active_service_cost_tag_in_stg" {
+  command = plan
+
+  variables {
+    env                     = "stg"
+    service_cost_tag_active = true
+  }
+
+  expect_failures = [var.service_cost_tag_active]
+}
+
+run "rejects_active_service_cost_tag_in_prd" {
+  command = plan
+
+  variables {
+    env                     = "prd"
+    service_cost_tag_active = true
+  }
+
+  expect_failures = [var.service_cost_tag_active]
+}

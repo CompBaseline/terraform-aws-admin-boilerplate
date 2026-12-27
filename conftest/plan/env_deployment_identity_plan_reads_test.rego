@@ -555,12 +555,34 @@ test_violation_paired_policy_unreadable if {
 	has(msgs_under(with_a(array.concat(valid_a, [unknown])), paired_reads([tag_pair])), msg)
 	gone := object.union(apply_policy([]), {"change": {"actions": ["delete"]}})
 	has(msgs_under(with_a(array.concat(valid_a, [gone])), paired_reads([tag_pair])), msg)
+	# 同じ address の文書が2件（片方だけが読める形を含む）。
+	has(msgs_under(with_a(array.concat(valid_a, [apply_policy([]), apply_policy([update_tags])])), paired_reads([tag_pair])), msg)
+	has(msgs_under(with_a(array.concat(valid_a, [apply_policy([]), unknown])), paired_reads([tag_pair])), msg)
+	# 読めるが、Statement が無いか、Allow の Action を読めない。
+	every body in [{}, {"Statement": []}, {"Statement": ["x"]}, {"Statement": [{"Effect": "Allow", "Action": ["ce:UpdateCostAllocationTagsStatus", 1]}]}, {"Statement": [{"Effect": "Allow", "NotAction": "s3:GetObject"}]}, {"Statement": [{"Action": "s3:GetObject"}]}] {
+		bad := object.union(apply_policy([]), {"change": {"after": {"policy": json.marshal(body)}}})
+		has(msgs_under(with_a(array.concat(valid_a, [bad])), paired_reads([tag_pair])), msg)
+	}
+}
+
+# 対は、その variant の roots にだけ効く。ほかの root の対は、余分な読み取りを通さない。
+test_violation_paired_action_of_another_root if {
+	other := replacing("policies", object.union(reads.policies, {managed_address: array.concat(reads.policies[managed_address], [{"roots": ["env-b-identity"], "actions": ["s3:GetObject"], "paired_actions": [tag_pair]}])}))
+	has(msgs_under(paired_input([list_tags], [update_tags]), other), "[PLAN-PREAD-01] tmp/tf-policy/env/inputs/env-a-identity.json: aws_iam_policy.read[0] の Action ce:listcostallocationtags")
+}
+
+# 宣言（decl.json）を差し替えずに読む。管理アカウントの対が別の Action や文書を指すと、有効にしたときに正しい権限が落ちる。
+test_declared_cost_allocation_tag_pair if {
+	pairs := {[v.roots, x] | some v in data.policy_plan.deployment_identity_plan_reads.policies["aws_iam_policy.workload_read_2"]; some x in object.get(v, "paired_actions", [])}
+	pairs == {[["env-admin-identity"], tag_pair]}
 }
 
 test_violation_paired_declaration_shape if {
 	every pairs in [
 		"x",
 		["x"],
+		{"k": tag_pair},
+		[object.union(tag_pair, {"with_address": 1})],
 		[object.remove(tag_pair, ["with_action"])],
 		[object.union(tag_pair, {"extra": 1})],
 		[object.union(tag_pair, {"action": "ce:*"})],

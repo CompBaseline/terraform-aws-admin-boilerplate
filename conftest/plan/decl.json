@@ -860,7 +860,8 @@
       "cost_allocation_tag": {
         "type": "aws_ce_cost_allocation_tag",
         "key": "tabp:service",
-        "roots": ["finops", "admin-workload"]
+        "roots": ["finops", "admin-workload"],
+        "required_roots": ["finops"]
       }
     },
     "env_mock_roots": {

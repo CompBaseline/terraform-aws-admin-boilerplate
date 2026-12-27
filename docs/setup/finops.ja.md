@@ -56,15 +56,15 @@ finops を配線するメンバーアカウント（security・log-archive・dev
    aws ce list-cost-allocation-tags --profile <管理アカウントの読み取りの profile> --tag-keys <project>:service
    ```
 
-2. 空きが在ることを確かめる。組織で有効にできる key は500までである
+2. 空きが在ることを確かめる。組織で有効にできる key は500までである。コマンドが失敗して数字が出なければ、先へ進まない
 
    ```sh
-   aws ce list-cost-allocation-tags --profile <管理アカウントの読み取りの profile> --status Active --query 'CostAllocationTags[].TagKey' --output text | wc -w
+   aws ce list-cost-allocation-tags --profile <管理アカウントの読み取りの profile> --status Active --output json --query 'length(CostAllocationTags)'
    ```
 
 3. `env/admin/identity/main.tf`（deployment-identity）と `env/admin/main.tf`（finops）の両方で `service_cost_tag_active` を `true` にする Pull Request を1つ作り、管理アカウントへ1回で昇格する。identity root が先に apply されるので、workload root が使う前に権限が付く
 4. 昇格の plan で、workload root が `aws_ce_cost_allocation_tag` を1つ作るだけであること、identity root が `ce:ListCostAllocationTags` と `ce:UpdateCostAllocationTagsStatus` を足すだけであることを確かめる
-5. apply の後に 1 のコマンドをもう一度実行し、`Status` が `Active` であることを確かめる。Provider は、成功した応答の中で API が返す誤りを報せないので、apply が緑であるだけでは有効になったと言えない。`Inactive` のままなら次の plan に差分が出る。1 と 2 を確かめてから apply をやり直す
+5. apply の後に 1 のコマンドをもう一度実行し、`Status` が `Active` であることを確かめる。Provider は、成功した応答の中で API が返す誤りを報せないので、apply が緑であるだけでは有効になったと言えない。`Inactive` のままなら次の plan に差分が出る。1 と 2 を確かめてから apply をやり直す。`Active` になってから24時間以内を目安に、管理アカウントの Cost Explorer でこの tag を group by に選び、新しい費用が分かれて見えることを確かめる
 6. identity root が権限を付けた直後に workload root が `AccessDenied` で落ちたなら、伝播の遅れが疑わしい。落ちた job を1回だけ再実行する
 7. 有効にする前の費用は、この key で分かれない。要るなら、人が管理アカウントの Billing のコンソールで遡っての反映（backfill）を1回依頼する。CI はその権限を持たない
 
@@ -77,9 +77,9 @@ resource を削除すると key に `Inactive` が送られ、Cost Explorer は�
 1. 1つ目の Pull Request で resource を削除する
    - `env/admin/main.tf` の finops の `service_cost_tag_active` を `false` にする。deployment-identity の側は `true` のまま残す
    - `usecases/finops/internal/cost-allocation/main.tf` から `prevent_destroy` を外す
-   - `conftest/plan/decl.json` の `stateful_protection.allow` で、root `admin-workload` の address `module.finops.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]` だけを、理由を添えて許す。型を `protected_types` から外さない
-2. 管理アカウントへ昇格し、apply の後に 3.2 の 1 のコマンドで `Status` が `Inactive` であることを確かめる
+   - `conftest/plan/decl.json` の `stateful_protection.allow` で、root `admin-workload` の address `module.finops.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]` だけを、理由と `"actions": ["delete"]` を添えて許す。`actions` を書かないと、置換と管理からの除外も通る。型を `protected_types` から外さない
+2. 管理アカウントへ昇格し、apply の後に 3.2 の 1 のコマンドで `Status` が `Inactive` であることを確かめる。`Active` のままなら 3 へ進まない。Provider は成功した応答の中の誤りを報せないので、key が有効なまま resource だけが state から消えていることがある。finops の入力を `true` に戻し、`prevent_destroy` を戻し、`stateful_protection.allow` の項目を消す Pull Request を作って apply し、1 からやり直す
 3. 2つ目の Pull Request で権限を外し、例外を閉じる
    - `env/admin/identity/main.tf` の deployment-identity の `service_cost_tag_active` を `false` にする
    - `stateful_protection.allow` に足した項目を消し、`prevent_destroy` を戻す
-4. 管理アカウントへ昇格し、identity root が2つの Action を外すだけであることを plan で確かめる
+4. 管理アカウントへ昇格し、identity root が2つの Action を外すだけであることを plan で確かめる。`stateful_protection.allow` に項目を残せば次の plan が落ちるが（`PLAN-STATE-11`）、deployment-identity の入力と `prevent_destroy` の戻し忘れを落とす検査は無い。入力を忘れると、すべてのコスト配分タグの状態を変えられる権限が残る

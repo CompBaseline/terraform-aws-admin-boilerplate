@@ -416,7 +416,7 @@ variable "service" {
     error_message = "service.contract_version は正の整数の文字列にしてください。"
   }
 
-  # 契約の parameter は cost_tag_key を必ず持ち、その形は版 4 からである（repository-wide/ADR-0605 決定8）。
+  # 契約の parameter は cost_tag_key を必ず持つ（repository-wide/ADR-0605 決定8）。この項目は版 4 で足した（docs/setup/service-handoff.md）。
   validation {
     condition     = var.service == null ? true : try(tonumber(var.service.contract_version) >= 4, true)
     error_message = "service.contract_version は 4 以上にしてください（cost_tag_key を持つ契約の形は版 4 からです）。"

@@ -113,6 +113,22 @@ run "outputs" {
   }
 }
 
+# 入力 true が内部の module の2つの policy まで届く。実物の plan の Policy は2つの Action の対だけを見るので、両方とも付かない形を落とせない。
+run "service_cost_tag_active_wiring" {
+  command = apply
+
+  variables {
+    service_cost_tag_active = true
+  }
+
+  assert {
+    condition = [for n in ["apply-workload-2", "apply-workload-read-2"] : [
+      for s in jsondecode(module.github_oidc.workload_policies[n]).Statement : s.Action if strcontains(lower(jsonencode(s)), "costallocationtag")
+    ]] == [["ce:UpdateCostAllocationTagsStatus"], ["ce:ListCostAllocationTags"]]
+    error_message = "service_cost_tag_active が内部の module の権限へ渡っていません。"
+  }
+}
+
 run "identity_center_wiring" {
   command = apply
 

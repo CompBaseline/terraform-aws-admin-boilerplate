@@ -748,4 +748,6 @@ test_plan_reads_union_includes_paired_actions if {
 	not "ce:updatecostallocationtagsstatus" in p.declared_plan_actions with p.plan_reads as r
 	bad := {"roots": ["r"], "policies": {"a": [{"roots": ["r"], "actions": ["s3:GetObject"], "paired_actions": [{"action": "ce:*"}]}]}}
 	not "s3:getobject" in p.declared_plan_actions with p.plan_reads as bad
+	keyed := {"roots": ["r"], "policies": {"a": [{"roots": ["r"], "actions": ["s3:GetObject"], "paired_actions": {"k": pair}}]}}
+	not "s3:getobject" in p.declared_plan_actions with p.plan_reads as keyed
 }

@@ -41,3 +41,13 @@ run "rejects_project_with_separator" {
 
   expect_failures = [var.project]
 }
+
+run "rejects_project_empty" {
+  command = plan
+
+  variables {
+    project = ""
+  }
+
+  expect_failures = [var.project]
+}

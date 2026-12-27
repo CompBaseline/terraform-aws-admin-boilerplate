@@ -16,13 +16,17 @@ well_formed_decl if {
 }
 
 well_formed_tag(t) if {
-	object.keys(t) == {"type", "key", "roots"}
+	object.keys(t) == {"type", "key", "roots", "required_roots"}
 	is_string(t.type)
+	regex.match(`^aws_[a-z0-9_]+$`, t.type)
 	is_string(t.key)
 	regex.match(`^[a-z0-9]+:service$`, t.key)
 	is_array(t.roots)
 	count(t.roots) > 0
 	every r in t.roots { is_string(r) }
+	is_array(t.required_roots)
+	count(t.required_roots) > 0
+	every r in t.required_roots { r in t.roots }
 }
 
 changes_of(type) := [c | some c in lib.changes; c.rc.type == type]
@@ -172,6 +176,31 @@ deny contains msg if {
 
 # コスト配分タグは組織に1つの設定で、管理アカウントの workload root だけが持つ（finops/ADR-0002 決定5）。
 tag_changes := changes_of(decl.cost_allocation_tag.type)
+
+# reference は管理アカウント用の instance とメンバー用の instance を1つの入力に持つので、root の名前だけでは置き場を見分けられない。
+# 件数で、メンバー用の instance が作る形と、型の名前が変わって何も見なくなる形を落とす。
+deny contains msg if {
+	some path in {c.path | some c in tag_changes}
+	n := count([c | some c in tag_changes; c.path == path])
+	n > 1
+	msg := sprintf("[PLAN-FINOPS-06] %s: コスト配分タグが %d 件あります（組織に1件）", [path, n])
+}
+
+deny contains msg if {
+	some f in input
+	lib.root_name(f.path) in decl.cost_allocation_tag.required_roots
+	count([c | some c in tag_changes; c.path == f.path]) == 0
+	msg := sprintf("[PLAN-FINOPS-06] %s: コスト配分タグがありません（この root では必ず作る）", [f.path])
+}
+
+# Provider は tag_key の変更を置換にせず、前の key は有効なまま管理から外れる。
+deny contains msg if {
+	some c in tag_changes
+	before := object.get(c.rc.change, "before", null)
+	is_object(before)
+	object.get(before, "tag_key", null) != after(c, "tag_key")
+	msg := sprintf("[PLAN-FINOPS-06] %s: %s の tag_key を %v から変えています。前の key を終える手順を先に通してください", [c.path, c.rc.address, object.get(before, "tag_key", null)])
+}
 
 deny contains msg if {
 	some c in tag_changes

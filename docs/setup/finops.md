@@ -54,15 +54,15 @@ Do this in the management account after a resource with the tag `<project>:servi
    aws ce list-cost-allocation-tags --profile <管理アカウントの読み取りの profile> --tag-keys <project>:service
    ```
 
-2. Confirm that there is room. An organization can have at most 500 active keys
+2. Confirm that there is room. An organization can have at most 500 active keys. If the command fails and prints no number, do not go on
 
    ```sh
-   aws ce list-cost-allocation-tags --profile <管理アカウントの読み取りの profile> --status Active --query 'CostAllocationTags[].TagKey' --output text | wc -w
+   aws ce list-cost-allocation-tags --profile <管理アカウントの読み取りの profile> --status Active --output json --query 'length(CostAllocationTags)'
    ```
 
 3. Make one Pull Request that sets `service_cost_tag_active` to `true` in both `env/admin/identity/main.tf` (deployment-identity) and `env/admin/main.tf` (finops). Promote it once to the management account. The identity root is applied first, so the permissions are attached before the workload root uses them
 4. In the plan of the promotion, confirm that the workload root only creates one `aws_ce_cost_allocation_tag`, and that the identity root only adds `ce:ListCostAllocationTags` and `ce:UpdateCostAllocationTagsStatus`
-5. After the apply, run the command of 1 again and confirm that `Status` is `Active`. The Provider does not report an error the API returns inside a successful response, so a green apply alone does not show the activation. If it is still `Inactive`, the next plan shows the difference; confirm 1 and 2, then apply again
+5. After the apply, run the command of 1 again and confirm that `Status` is `Active`. The Provider does not report an error the API returns inside a successful response, so a green apply alone does not show the activation. If it is still `Inactive`, the next plan shows the difference; confirm 1 and 2, then apply again. Up to 24 hours after `Active`, open Cost Explorer in the management account, group by this tag, and confirm that new costs are split by it
 6. If the workload root failed with `AccessDenied` right after the identity root attached the permissions, a propagation delay is likely. Re-run the failed job once
 7. Costs before the activation are not split by the key. If they are needed, a person requests a backfill once in the management account's Billing console. CI has no permission for it
 
@@ -75,9 +75,9 @@ Deleting the resource sends `Inactive` for the key, and Cost Explorer stops spli
 1. The first Pull Request deletes the resource
    - Set `service_cost_tag_active` of finops to `false` in `env/admin/main.tf`. Leave the one of deployment-identity `true`
    - Remove `prevent_destroy` from `usecases/finops/internal/cost-allocation/main.tf`
-   - In `stateful_protection.allow` of `conftest/plan/decl.json`, allow only the address `module.finops.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]` of the root `admin-workload`, with the reason. Do not remove the type from `protected_types`
-2. Promote it to the management account, and after the apply confirm with the command of 3.2 step 1 that `Status` is `Inactive`
+   - In `stateful_protection.allow` of `conftest/plan/decl.json`, allow only the address `module.finops.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]` of the root `admin-workload`, with the reason and `"actions": ["delete"]`. Without `actions`, a replacement and a removal from management pass too. Do not remove the type from `protected_types`
+2. Promote it to the management account, and after the apply confirm with the command of 3.2 step 1 that `Status` is `Inactive`. If it is still `Active`, do not go on to 3: the Provider does not report an error inside a successful response, so the resource can be gone from the state while the key stays active. Make a Pull Request that sets the input of finops back to `true`, puts `prevent_destroy` back and removes the entry of `stateful_protection.allow`, apply it, and start again from 1
 3. The second Pull Request removes the permissions and closes the exception
    - Set `service_cost_tag_active` of deployment-identity to `false` in `env/admin/identity/main.tf`
    - Remove the entry added to `stateful_protection.allow`, and put `prevent_destroy` back
-4. Promote it to the management account, and confirm in the plan that the identity root only removes the two Actions
+4. Promote it to the management account, and confirm in the plan that the identity root only removes the two Actions. An entry left in `stateful_protection.allow` fails the next plan (`PLAN-STATE-11`), but no check fails when the input of deployment-identity or `prevent_destroy` is not put back. If the input is forgotten, the permission to change the status of every cost allocation tag stays

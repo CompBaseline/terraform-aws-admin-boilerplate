@@ -49,6 +49,14 @@ test_pass_data_source_is_not_a_removal if {
 	count(msgs) == 0
 }
 
+# 宣言（decl.json）を差し替えずに読む。コスト配分タグの削除は key を無効にする（finops/ADR-0002 決定8）。
+test_violation_removal_of_cost_allocation_tag_under_declaration if {
+	every actions in [["delete"], ["delete", "create"], ["forget"]] {
+		msgs := stateful_protection.deny with input as fixture.plan([change("module.finops.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]", "aws_ce_cost_allocation_tag", actions)])
+		fixture.has("[PLAN-STATE-01]", msgs)
+	}
+}
+
 # 宣言（decl.json）を差し替えずに読む。state の鍵の2型が保護の対象から外れると、ここが落ちる。
 test_violation_delete_of_state_key_under_declaration if {
 	msgs := stateful_protection.deny with input as plan_at("tmp/ci-plan/admin-identity.json", [

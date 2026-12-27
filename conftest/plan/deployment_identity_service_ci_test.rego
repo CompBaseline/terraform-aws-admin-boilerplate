@@ -73,7 +73,7 @@ valid := array.concat(
 		policy("plan", plan_statements), policy("backend", backend_statements), policy("unlock", unlock_statements), policy("resource", [manage_push]),
 		boundary("plan", [{"Effect": "Allow", "Action": "s3:GetObject", "Resource": state}, own_refusal, governance_refusal]),
 	],
-	[known_role(k) | some k in ["plan", "backend", "resource", "unlock"]],
+	array.concat([known_role(k) | some k in ["plan", "backend", "resource", "unlock"]], [contract_parameter]),
 )
 
 test_pass_valid if {
@@ -214,7 +214,7 @@ created_boundary(address) := {"address": address, "type": "aws_iam_policy", "cha
 
 test_pass_unknown_boundary_created_together if {
 	b := created_boundary("module.deployment_identity.module.github_oidc.aws_iam_policy.service_boundary[\"unlock\"]")
-	count(p.deny) == 0 with input as fixture.plan([role("unlock", {}, {"permissions_boundary": true}), b])
+	count(p.deny) == 0 with input as fixture.plan([role("unlock", {}, {"permissions_boundary": true}), b, contract_parameter])
 }
 
 test_violation_unknown_boundary_of_other_role_or_instance if {
@@ -441,6 +441,22 @@ test_pass_policy_and_boundary_of_other_module if {
 }
 
 # SCI-11
+# 払い出しの role があれば、同じファイルの同じ instance に契約がちょうど1つ在る。
+test_violation_service_roles_without_one_contract if {
+	msg := "[PLAN-SCI-11] p.json: module.deployment_identity.module.github_oidc. に払い出しの role があるのに、契約の parameter が"
+	no_contract := [x | some x in valid; x.type != "aws_ssm_parameter"]
+	renamed := object.union(contract_parameter, {"address": "module.deployment_identity.module.github_oidc.aws_ssm_parameter.other[0]"})
+	other_instance := object.union(contract_parameter, {"address": "module.deployment_identity_stg.module.github_oidc.aws_ssm_parameter.service_contract[0]"})
+	second := object.union(contract_parameter, {"address": "module.deployment_identity.module.github_oidc.aws_ssm_parameter.service_contract[1]"})
+	forgotten := object.union(contract_parameter, {"change": {"actions": ["forget"]}})
+	every rcs in [no_contract, array.concat(no_contract, [renamed]), array.concat(no_contract, [other_instance]), array.concat(valid, [second]), array.concat(no_contract, [forgotten])] {
+		msgs := p.deny with input as fixture.plan(rcs)
+		count(msgs) == 1
+		fixture.has(msg, msgs)
+	}
+	fixture.has("[PLAN-SCI-11] a.json:", p.deny) with input as two_files(no_contract, [contract_parameter])
+}
+
 contract_with(after, unknown) := object.union(object.remove(contract_parameter, ["change"]), {"change": {"actions": ["update"], "after": after, "after_unknown": unknown}})
 
 contract_value(v) := contract_with({"value": json.marshal(v)}, {})
@@ -458,6 +474,10 @@ test_pass_contract_cost_tag_key if {
 test_violation_contract_cost_tag_key if {
 	every v in [
 		{"contract_version": "4", "cost_tag_key": "tabp:registry-owner"},
+		{"contract_version": "4", "cost_tag_key": "other:service"},
+		{"contract_version": "3", "cost_tag_key": null},
+		{"contract_version": "0"},
+		{"contract_version": "04", "cost_tag_key": "tabp:service"},
 		{"contract_version": "4"},
 		{"contract_version": "3", "cost_tag_key": "tabp:service"},
 		{"contract_version": 4, "cost_tag_key": "tabp:service"},
@@ -470,7 +490,7 @@ test_violation_contract_cost_tag_key if {
 }
 
 test_violation_contract_unreadable if {
-	every c in [contract_with({}, {"value": true}), contract_with({"value": "x"}, {}), contract_with({"value": "[]"}, {})] {
+	every c in [contract_with({"value": json.marshal({"contract_version": "4", "cost_tag_key": "tabp:service"})}, {"value": true}), contract_with({}, {}), contract_with({"value": "x"}, {}), contract_with({"value": "[]"}, {})] {
 		msgs := p.deny with input as fixture.plan([c])
 		count(msgs) == 1
 		fixture.has("[PLAN-SCI-11] p.json: module.deployment_identity.module.github_oidc.aws_ssm_parameter.service_contract[0] の値が", msgs)
@@ -478,5 +498,5 @@ test_violation_contract_unreadable if {
 }
 
 test_violation_contract_without_key_declaration if {
-	fixture.has("[PLAN-SCI-11]", p.deny) with input as fixture.plan([contract_parameter]) with p.cost_tag_key as null
+	fixture.has("[PLAN-SCI-11] p.json: module.deployment_identity.module.github_oidc.aws_ssm_parameter.service_contract[0] の cost_tag_key を照らす宣言", p.deny) with input as fixture.plan([contract_parameter]) with p.cost_tag_key as null
 }

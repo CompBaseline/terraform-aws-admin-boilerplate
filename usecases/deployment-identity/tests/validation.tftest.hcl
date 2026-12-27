@@ -2016,6 +2016,38 @@ run "service_contract_version_zero" {
   expect_failures = [var.service]
 }
 
+run "service_contract_version_not_a_number" {
+  command = plan
+
+  variables {
+    env                          = "prd"
+    organization                 = null
+    bootstrap_read_role          = null
+    bootstrap_member_account_ids = {}
+    provision_service            = true
+    service                      = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "svc-state", plan = "svc-plan", apply = "svc-apply" }, key_alias_names = { state = "alias/a" }, contract_version = "v4", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
+    service_state_key_arn        = "arn:aws:kms:ap-northeast-1:123456789012:key/aaaa1111-12ab-34cd-56ef-1234567890ab"
+  }
+
+  expect_failures = [var.service]
+}
+
+run "service_contract_version_leading_zero" {
+  command = plan
+
+  variables {
+    env                          = "prd"
+    organization                 = null
+    bootstrap_read_role          = null
+    bootstrap_member_account_ids = {}
+    provision_service            = true
+    service                      = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "svc-state", plan = "svc-plan", apply = "svc-apply" }, key_alias_names = { state = "alias/a" }, contract_version = "04", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
+    service_state_key_arn        = "arn:aws:kms:ap-northeast-1:123456789012:key/aaaa1111-12ab-34cd-56ef-1234567890ab"
+  }
+
+  expect_failures = [var.service]
+}
+
 run "service_contract_version_before_cost_tag_key" {
   command = plan
 
@@ -2030,6 +2062,25 @@ run "service_contract_version_before_cost_tag_key" {
   }
 
   expect_failures = [var.service]
+}
+
+run "service_contract_version_two_digits" {
+  command = plan
+
+  variables {
+    env                          = "prd"
+    organization                 = null
+    bootstrap_read_role          = null
+    bootstrap_member_account_ids = {}
+    provision_service            = true
+    service                      = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "svc-state", plan = "svc-plan", apply = "svc-apply" }, key_alias_names = { state = "alias/a" }, contract_version = "10", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
+    service_state_key_arn        = "arn:aws:kms:ap-northeast-1:123456789012:key/aaaa1111-12ab-34cd-56ef-1234567890ab"
+  }
+
+  assert {
+    condition     = var.service.contract_version == "10"
+    error_message = "2桁の contract_version を受けていません。"
+  }
 }
 
 run "service_registry_project_malformed" {
@@ -2673,11 +2724,39 @@ run "rejects_identity_center_account_for_retired_sandbox" {
   expect_failures = [var.identity_center_member_account_ids]
 }
 
-run "rejects_active_service_cost_tag_outside_admin" {
+run "rejects_active_service_cost_tag_in_prd" {
   command = plan
 
   variables {
     env                          = "prd"
+    organization                 = null
+    bootstrap_read_role          = null
+    bootstrap_member_account_ids = {}
+    service_cost_tag_active      = true
+  }
+
+  expect_failures = [var.service_cost_tag_active]
+}
+
+run "rejects_active_service_cost_tag_in_dev" {
+  command = plan
+
+  variables {
+    env                          = "dev"
+    organization                 = null
+    bootstrap_read_role          = null
+    bootstrap_member_account_ids = {}
+    service_cost_tag_active      = true
+  }
+
+  expect_failures = [var.service_cost_tag_active]
+}
+
+run "rejects_active_service_cost_tag_in_stg" {
+  command = plan
+
+  variables {
+    env                          = "stg"
     organization                 = null
     bootstrap_read_role          = null
     bootstrap_member_account_ids = {}
