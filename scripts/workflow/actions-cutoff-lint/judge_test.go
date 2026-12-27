@@ -231,20 +231,27 @@ func Test_jobJudgeMessages(t *testing.T) {
 		jobJudgeMessages([]judgeStepNode{setup, one, {id: "two"}, judge}, 3))
 	assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, {id: "after"}}, 2), "判定の後ろの step は対象にしない")
 
-	check := judgeStepNode{line: 9, id: "late", run: "set +e\nmake late | tee x\necho \"status=failure\" >> \"$GITHUB_OUTPUT\"\n"}
-	noID := check
-	noID.id = ""
-	for name, steps := range map[string][]judgeStepNode{
-		"判定の後ろ":    {setup, one, judge, check},
-		"setup の前": {check, setup, one, judge},
-		"id が無い":   {setup, noID, one, judge},
+	after := "9 行目の step は判定の後ろで run: を持っています。判定の後ろに置けるのは、id が status か comment の報告の step だけです。検査は setup と判定の間に id を付けて置いてください"
+	before := "9 行目の step は出力の status を書くのに、判定が結果を読めません。setup と判定の間に id を付けて置いてください"
+	const writes = "echo \"status=$s\" >> \"$GITHUB_OUTPUT\"\n"
+	for name, c := range map[string]struct {
+		steps []judgeStepNode
+		want  string
+	}{
+		"判定の後ろの検査":                      {[]judgeStepNode{setup, one, judge, {line: 9, id: "late", run: "make late\n"}}, after},
+		"判定の後ろの検査が make を直に呼ばない":        {[]judgeStepNode{setup, one, judge, {line: 9, id: "late", run: "command make late || " + writes}}, after},
+		"判定の後ろの検査に id が無い":              {[]judgeStepNode{setup, one, judge, {line: 9, run: "x\n"}}, after},
+		"setup の前で status を書く":          {[]judgeStepNode{{line: 9, id: "early", run: writes}, setup, one, judge}, before},
+		"setup の後で id の無いまま status を書く": {[]judgeStepNode{setup, {line: 9, run: writes}, one, judge}, before},
 	} {
-		j := slices.IndexFunc(steps, func(st judgeStepNode) bool { return st.name == judgeStep })
-		assert.Equal(t, []string{"9 行目の step は make の落ちを出力の status に書くだけなのに、判定が結果を読めません。setup と判定の間に id を付けて置いてください"},
-			jobJudgeMessages(steps, j), name)
+		j := slices.IndexFunc(c.steps, func(st judgeStepNode) bool { return st.name == judgeStep })
+		assert.Equal(t, []string{c.want}, jobJudgeMessages(c.steps, j), name)
 	}
-	body := judgeStepNode{id: "comment", run: "echo \"status=failure\" >> \"$GITHUB_OUTPUT\"\n"}
-	assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, body}, 2), "make を呼ばずに見出しの status だけを書く step は検査ではない")
+	for _, id := range []string{statusID, commentID} {
+		assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, {id: id, run: writes}}, 2), "報告の step %s は判定の後ろに置ける", id)
+	}
+	assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, {uses: "actions/upload-artifact@x"}}, 2), "run: を持たない step は判定の後ろに置ける")
+	assert.Empty(t, jobJudgeMessages([]judgeStepNode{{id: "early", run: "x\n"}, setup, one, judge}, 3), "status を書かない準備の step は setup の前に置ける")
 }
 
 func Test_selectionMessages(t *testing.T) {

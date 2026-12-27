@@ -491,6 +491,13 @@ func Test_checkSteps_commentPart(t *testing.T) {
 	assert.True(t, s.commentPart(d, from("b")))
 	assert.False(t, s.commentPart(d, from("other")), "選びを読まない job の出力")
 	assert.False(t, s.commentPart(d, from("none")), "無い job の出力")
+	// 選びの step も出力も正しい形で持つが、その前に任意の run を置き、選びを読む step を持たない job。
+	forged := strings.Replace(strings.Replace(bundleHead, "  b:\n", "  other:\n", 1), "    steps:\n", "    steps:\n      - run: y\n", 1)
+	require.Contains(t, forged, "  other:\n")
+	require.Contains(t, forged, "      - run: y\n")
+	d2 := parsed(t, "wf/b.yaml", bundleSrc+forged)
+	assert.True(t, s.commentPart(d2, from("b")))
+	assert.False(t, s.commentPart(d2, from("other")), "選びの step は在るが、形を検査していない job の出力")
 	assert.False(t, s.commentPart(d, part), "自分の job の step の出力")
 	assert.False(t, s.commentPart(d, strings.Replace(from("b"), "b:one", "b:two", 1)), "検査が選ばない部分")
 }
