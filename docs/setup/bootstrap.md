@@ -426,6 +426,7 @@ Stage 5 consists of three phases.
       ```
 
    3. Authorize the Slack workspace in the management account, and have the change that writes the team ID and channel ID into `env/admin/main.tf` merged into the release line beforehand. This is because the first run applies the workload root. The procedure is in [`ops-notification.md`](ops-notification.md)
+   4. Start the removal verification on the tip of the release line, and wait for it to succeed (section 2 of [`release.md`](release.md)). `deploy-source-check-admin` fails without it <!-- remover:line -->
 
 2. Open the first Pull Request from the release line to `admin`, and merge it after the required checks, including `deploy-source-check-admin`, plan, and `line-gate`, turn green (the same operation as item 2 of step 3 in [Apply the stage 5 changes](#apply-the-stage-5-changes)). Treat the run of that merge as the first run of `admin`, and confirm all of the following. The run of the push that created `admin` in the stage 4 preparation (the one that failed for lack of the secret) does not count. Leave the run URL in the issue (do not include the account ID)
    - `apply-infra-code-gate`, `apply-resource-order-check`, `apply-layer-check`, `apply-root-check`, `apply-admin-identity`, and `apply-admin-workload` are green
@@ -439,6 +440,7 @@ The targets are the changes in the stage 5 row of [`usecases/state-backend/READM
 
 3. Apply the changes one at a time. For each one, do the following
    1. Merge the change's Pull Request into the release line
+      Then start the removal verification on the tip of the line, and wait for it to succeed (section 2 of [`release.md`](release.md)) <!-- remover:line -->
    2. Open a Pull Request from the release line to `admin`. Merge it after the required checks, including `deploy-source-check-admin`, plan, and `line-gate`, turn green, and wait for the CI apply of `admin` to turn green
 
       ```bash

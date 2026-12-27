@@ -428,6 +428,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
       ```
 
    3. 管理アカウントで Slack の workspace を認可し、team ID と channel ID を `env/admin/main.tf` に書いた変更をリリース線へ merge しておく。最初の run が workload root を apply するからである。手順は [`ops-notification.md`](ops-notification.md)
+   4. リリース線の先頭で取り除きの検証を起動し、成功を待つ（[`release.md`](release.md) の2節）。これが無いと `deploy-source-check-admin` が落ちる <!-- remover:line -->
 
 2. リリース線から `admin` への最初の Pull Request を開き、`deploy-source-check-admin`・plan・`line-gate` を含む必須検査が緑になってから merge する（[段5 の変更を適用する](#段5-の変更を適用する)の手順3 の 2 と同じ操作）。その merge の run を `admin` の最初の run とし、次をすべて確かめる。段4 の準備で `admin` を作った push の run（secret の不在で落ちたもの）はこれに当たらない。run の URL を issue に残す（アカウント ID を載せない）
    - `apply-infra-code-gate`・`apply-resource-order-check`・`apply-layer-check`・`apply-root-check`・`apply-admin-identity`・`apply-admin-workload` が緑
@@ -441,6 +442,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 3. 変更を1つずつ当てる。1つごとに次を行う
    1. 変更の Pull Request をリリース線へ merge する
+      続けて、線の先頭で取り除きの検証を起動し、成功を待つ（[`release.md`](release.md) の2節） <!-- remover:line -->
    2. リリース線から `admin` への Pull Request を開く。`deploy-source-check-admin`・plan・`line-gate` を含む必須検査が緑になってから merge し、`admin` の CI の apply が緑になるのを待つ
 
       ```bash

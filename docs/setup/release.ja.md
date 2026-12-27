@@ -26,7 +26,18 @@ Release のタグを打ち、同じ実行の中で次のリリース線を切っ
 
 drift の検査は、各 env のデプロイブランチの先頭を plan する。記録は、各 root が実際に plan した commit の木が、固定した commit の木と同じときに限り、その root を満たしたとする。そのため、打つ前に6つのデプロイブランチ（`admin`・`security`・`log-archive`・`develop`・`staging`・`production`）の先頭を同じ木に揃える。
 
-リリース線の同じ commit を、6つの env すべてへ昇格し、昇格の Pull Request がすべて merge されてから打つ。昇格する commit は、その commit の線の検証（`line-gate`）が成功してから固定する。成功の前に同じ線へ次の commit が入ると、前の commit の線の検証の run は取り消され、その commit を head とする昇格の Pull Request は required を満たせなくなる（ADR-0603 決定37）。`make tag-*` は起動の前に、6つのデプロイブランチの先頭の木を固定した commit の木と照らし、違うブランチを名指して止まる。
+リリース線の同じ commit を、6つの env すべてへ昇格し、昇格の Pull Request がすべて merge されてから打つ。昇格する commit は、その commit の線の検証（`line-gate`）が成功してから固定する。成功の前に同じ線へ次の commit が入ると、前の commit の線の検証の run は取り消され、その commit を head とする昇格の Pull Request は required を満たせなくなる（ADR-0603 決定37）。
+
+<!-- remover:begin -->
+取り除いた後の木の検査は、push では走らない。昇格の Pull Request を開く前に、昇格する commit に対して起動する。1つの run が6つの env すべてに使える。
+
+1. その commit が線の先頭に在るうちに `gh workflow run removal-gate.yaml --ref <線>` を打ち、出来た run の SHA がその commit であることを確かめる。先に線が動いていたら、新しい先頭からやり直す
+2. `line-gate` とその run の両方の成功を待つ。2つは同時に走る
+3. 昇格の Pull Request を開く。先に開いていたものは、成功の後にその `deploy-source-check-<env>` を再実行する
+4. run が落ちたら、原因を直す Pull Request を線へ merge し、新しい先頭からやり直す。直しを merge の前に確かめるには、作業ブランチを `--ref` に渡して同じ workflow を起動する。その run は昇格には数えない
+
+<!-- remover:end -->
+`make tag-*` は起動の前に、6つのデプロイブランチの先頭の木を固定した commit の木と照らし、違うブランチを名指して止まる。
 
 ## 3. タグを打つ
 
@@ -50,7 +61,8 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 9. `NEXT` が線を切る種別なら、6 の確かめを、基点の先頭が固定した commit のままであることと合わせてもう一度行い、固定した commit を指す次の線を GitHub の refs の API で作り（既に在れば失敗する作成で、手元のブランチを作らない）、既定のブランチをその線へ切り替える。作成が「既に在る」で失敗したときは、その線の先頭を読み、固定した commit と同じなら作成済みとして進み、違えば止まる。線を作った後は、切り替えまで確かめ直さずに進む（どこかの段が失敗すれば、そこで止まる）
 10. 既定のブランチと、origin の線の先頭を読み直し、予定の線と固定した commit であることを確かめる。違えば、期待と実際を出して止まる（自動では戻さない）
 
-線の作成は、その線の `line-verify` を起動する（API で作った ref も push の workflow を起こす。`docs/setup/bootstrap.md` の段4 と同じ）。新しい線から昇格するのは、その最初の `line-gate` が成功してからにする。
+線の作成は、その線の `line-gate.yaml` を起動する（API で作った ref も push の workflow を起こす。`docs/setup/bootstrap.md` の段4 と同じ）。新しい線から昇格するのは、その最初の `line-gate` が成功してからにする。
+2節の取り除きの検証も、昇格する commit に対して改めて起動する。 <!-- remover:line -->
 
 <!-- sonarcloud:begin -->
 線を切ったら、新しい線へ最初の Pull Request を merge する前に、SonarCloud の main branch を新しい線の名前へ改名し、改名の後に新しい線の解析を `workflow_dispatch` で起動する。

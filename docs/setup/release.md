@@ -24,7 +24,18 @@ Prerequisites:
 
 The drift check plans the head of each env's deploy branch. The record counts a root as met only when the tree of the commit that root actually planned equals the tree of the pinned commit. Therefore, before tagging, align the heads of the six deploy branches (`admin`, `security`, `log-archive`, `develop`, `staging`, `production`) to the same tree.
 
-Promote the same commit of the release line to all six envs, and tag only after all the promotion Pull Requests are merged. Pin the commit to promote only after that commit's line verification (`line-gate`) succeeds. If the next commit lands on the same line before that success, the line verification run of the previous commit is cancelled, and a promotion Pull Request whose head is that commit cannot satisfy required (ADR-0603 decision 37). Before starting, `make tag-*` compares the head trees of the six deploy branches with the tree of the pinned commit, and stops naming the branches that differ.
+Promote the same commit of the release line to all six envs, and tag only after all the promotion Pull Requests are merged. Pin the commit to promote only after that commit's line verification (`line-gate`) succeeds. If the next commit lands on the same line before that success, the line verification run of the previous commit is cancelled, and a promotion Pull Request whose head is that commit cannot satisfy required (ADR-0603 decision 37).
+
+<!-- remover:begin -->
+The checks on the tree after removal do not run on the push. Start them for the commit to promote, before opening the promotion Pull Requests. One run serves all six envs.
+
+1. While that commit is the tip of the line, run `gh workflow run removal-gate.yaml --ref <line>`, and confirm that the run it created has that commit as its SHA. If the line moved first, start over from the new tip
+2. Wait for both `line-gate` and that run to succeed. They run at the same time
+3. Open the promotion Pull Requests. If one was opened earlier, re-run its `deploy-source-check-<env>` after the success
+4. If the run fails, merge a Pull Request that fixes the cause into the line, and start over from the new tip. To check the fix before the merge, start the same workflow with the work branch as `--ref`; that run does not count for a promotion
+
+<!-- remover:end -->
+Before starting, `make tag-*` compares the head trees of the six deploy branches with the tree of the pinned commit, and stops naming the branches that differ.
 
 ## 3. Push the tag
 
@@ -48,7 +59,8 @@ Promote the same commit of the release line to all six envs, and tag only after 
 9. If `NEXT` is a kind that cuts a line, run the check in 6 again together with confirming the base head is still the pinned commit, create the next line pointing at the pinned commit through GitHub's refs API (a create that fails if the line already exists; no local branch is created), and switch the default branch to that line. If the create fails with "already exists", read that line's head; if it equals the pinned commit, proceed as already created, otherwise stop. After creating the line, proceed to the switch without re-checking (if any step fails, the run stops there)
 10. Re-read the default branch and the head of the line on origin, and confirm they are the planned line and the pinned commit. If not, print expected and actual and stop (nothing is rolled back automatically)
 
-Creating the line starts that line's `line-verify` (a ref created through the API also triggers push workflows; the same as step 4 of `docs/setup/bootstrap.md`). Promote from the new line only after its first `line-gate` succeeds.
+Creating the line starts that line's `line-gate.yaml` (a ref created through the API also triggers push workflows; the same as step 4 of `docs/setup/bootstrap.md`). Promote from the new line only after its first `line-gate` succeeds.
+Start the removal verification of section 2 again for the commit to promote. <!-- remover:line -->
 
 <!-- sonarcloud:begin -->
 After cutting the line, and before merging the first Pull Request into the new line, rename the SonarCloud main branch to the new line's name, then start analysis of the new line with `workflow_dispatch` after the rename.
