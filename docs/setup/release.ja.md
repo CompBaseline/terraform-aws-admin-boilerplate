@@ -18,6 +18,7 @@ Release のタグを打ち、同じ実行の中で次のリリース線を切っ
 - git の `origin` の fetch と push のすべての URL と、`gh` の対象（`GH_REPO` の上書きを含む）が、同じ GitHub のリポジトリであること。違えば、起動の前に止まる
 - `gh workflow run` が、起動した run の URL を出すこと。出さなければ、どの run が自分の起動かを決められないので、起動の後に止まる（起動した run は残る）
 - 版のリリースノート `.github/release/<版>.md` が、`production` の先頭に在ること（`release-notes` のスキルで作る）
+- 手元で Docker が動いていて、pre-push hook が通ること。タグの push と、`make branch-<種別>` の線の push は、ほかの push と同じく pre-push hook を起動する（`make tag-*` の線の作成は API なので起動しない）。push は10分で打ち切り、hook に掛かる時間もその中に数える。同じ端末のほかの重い作業は hook を遅くするので、始める前に止める
 - 手元の作業ツリーに未コミットの変更が無いこと。`make tag-*` は `production` を origin の先頭へ `reset --hard` するので、変更があれば何もせずに止まる
 - 既定のブランチがリリース線（`release/vX.Y.Z`）であること。hotfix の線が既定のままなら、閉じてリリース線へ戻してから打つ
 - `make tag-*` の開始から既定のブランチの切り替えまで、旧いリリース線への merge を止めること。待つ間に入った commit は新しい線に入らないので、タグの後に見つかると線を切らずに止まる（5 を見よ）
@@ -26,7 +27,10 @@ Release のタグを打ち、同じ実行の中で次のリリース線を切っ
 
 drift の検査は、各 env のデプロイブランチの先頭を plan する。記録は、各 root が実際に plan した commit の木が、固定した commit の木と同じときに限り、その root を満たしたとする。そのため、打つ前に6つのデプロイブランチ（`admin`・`security`・`log-archive`・`develop`・`staging`・`production`）の先頭を同じ木に揃える。
 
-リリース線の同じ commit を、6つの env すべてへ昇格し、昇格の Pull Request がすべて merge されてから打つ。`production` へのものは、その commit の `develop` か `staging` の apply が成功してから開く（ADR-0603 決定43）。昇格する commit は、その commit の線の検証（`line-gate`）が成功してから固定する。成功の前に同じ線へ次の commit が入ると、前の commit の線の検証の run は取り消され、その commit を head とする昇格の Pull Request は required を満たせなくなる（ADR-0603 決定37）。
+リリース線の同じ commit を、6つの env すべてへ昇格し、昇格の Pull Request がすべて merge されてから打つ。昇格する commit は、その commit の線の検証（`line-gate`）が成功してから固定する。成功の前に同じ線へ次の commit が入ると、前の commit の線の検証の run は取り消され、その commit を head とする昇格の Pull Request は required を満たせなくなる（ADR-0603 決定37）。次の2つの宛先は、さらに条件を満たした昇格だけを受け付ける。条件は [`.github/workflows/README.md`](../../.github/workflows/README.md) が持つ。
+
+- `admin`: `admin` 宛の open な Pull Request が、その昇格1つだけであること。merge の直前に `make promotion-lock-merge-check PR=<番号> HEAD=<SHA>` を打ち、0 のときだけ merge する
+- `production`: `develop` か `staging` の後に昇格し、その昇格の apply が identity と workload とも成功していること。merge の直前に `make promotion-order-check PR=<番号> HEAD=<SHA>` を打ち、最後の行が `promotion-order: verdict accept` のときだけ merge する
 
 <!-- remover:begin -->
 取り除いた後の木の検査は、push では走らない。昇格の Pull Request を開く前に、昇格する commit に対して起動する。1つの run が6つの env すべてに使える。その run の起動から昇格の Pull Request の merge まで、線へ merge しない。Pull Request の head は線に付いて動き、新しい先頭は自分の成功を持たないからである。
@@ -53,7 +57,7 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 1. 作業ツリーに変更が無いことを確かめ、`production` を origin の先頭へ合わせ、リリースノートを確かめる。同じ版の別の実行が無いことを確かめ（`tmp/release/<版>.lock` を作る。10 の確かめまで持つ）
 2. git の `origin` と `gh` の対象が同じリポジトリであることと、利用者がそこへ書き込めて管理者であることを確かめる。`NEXT` が線を切る種別なら、記録の workflow を起動する前に、次の線を切れること（6 の確かめを、固定する前の `production` の先頭について）も確かめる
 3. `production` の先頭の commit と木を固定し、6つのデプロイブランチの先頭の木を照らす。宣言と対象とノートは、作業ツリーでなく、固定した commit の木から読む（`git archive` で取り出し、`git ls-tree` の通常のファイルと path と中身を照らす）
-4. scheduled-verify を `production` で、drift を既定のブランチ（リリース線）で起動し、`gh` が返した run を、workflow・event・ref（scheduled-verify は commit も）を照らしてから完了まで待つ。所要は約20〜30分（scheduled-verify が最も長い）
+4. scheduled-verify を `production` で、drift を既定のブランチ（リリース線）で起動し、`gh` が返した run を、workflow・event・ref（scheduled-verify は commit も）を照らしてから完了まで待つ。scheduled-verify の所要は約10〜20分。drift は多くが10分未満だが、job が runner を待つと1時間近く掛かることがある。run ごとに、待ち始めから90分以上経った照会でまだ完了していなければ止まる
 5. scheduled-verify の job と、対象の単位ごとの結果の artifact と、drift の記録の artifact を集め、宣言と突き合わせる。記録と表を `tmp/release/<版>/` に書く。未達なら止まる
 6. `NEXT` が線を切る種別なら、次の線を切れることを確かめる。既定のブランチがリリース線で、予定の線より古いこと、旧い線に固定した commit から辿れない commit（未昇格の commit）が無いこと、予定の線が origin に無いこと。どれかが満たされなければタグを打たずに止まる
 7. `production` の先頭が固定した commit から動いていないことを確かめ、その commit に手元でタグを作って push する。push で止まったときは、`git ls-remote --exit-code --tags origin refs/tags/<版>` で origin にタグが在るかを確かめる。終了コードが 0（在る。通信が切れても push は届いていることがある）なら 5 の手順で Release を足す。2（無い）なら、手元のタグを `git tag -d <版>` で消して、同じ版を `make tag-version VERSION=<版> NEXT=<最初に指定した種別>` で打ち直す（`make tag-patch` などは次の版へ進む）。それ以外（照会できない）なら、手元のタグを消さず、照会できるようになってから確かめ直す
@@ -110,7 +114,7 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 
 | 理由 | 対処 |
 | --- | --- |
-| job が success でない、単位が `failure`・`not-run` | scheduled-verify の run のログを読み、原因を直す。直した commit を昇格してから打ち直す |
+| job が success でない（結果を Pull Request へ書くだけの job は `skipped` でもよい）、単位が `failure`・`not-run` | scheduled-verify の run のログを読み、原因を直す。直した commit を昇格してから打ち直す |
 | 単位の結果・artifact が無い | 固定した commit の木に、単位の結果を上げる terraform-gates の workflow が入っているかを確かめる |
 | drift の木が違う | 2 の手順でデプロイブランチを揃えてから打ち直す |
 | drift の判定が `drift`・`inconclusive`・`failed` | drift の run のログを読む。`inconclusive`（apply と重なった）なら、apply が終わってから打ち直す |
@@ -125,7 +129,7 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 
 **Release の公開の後に、線の段だけが止まったとき**は、`make tag-line-resume VERSION=vX.Y.Z NEXT=<種別>` で欠けた段を足す。止まったときの出力が、打つべきコマンドを名指す。`make tag-*` を打ち直さない —— 次の版のタグへ進む。
 
-`tag-line-resume` は手元の記録を使わない。origin のタグの commit と、Release（draft でないこと）の記録の asset を照らし、書き込みの前に利用者が書き込めて管理者であることを確かめ、`NEXT` から予定の線を決めて、origin の状態から欠けた段を決める。
+`tag-line-resume` は手元の記録を使わない。origin のタグの commit と、Release（draft でないこと）の記録の asset を照らし、書き込みの前に利用者が書き込めて管理者であることを確かめ、`NEXT` から予定の線を決めて、origin の状態から欠けた段を決める。`make tag-*` と同じく、作業ツリーに変更があれば止まり、走る間は `tmp/release/<版>.lock` を持つ。
 
 | origin の状態 | すること |
 | --- | --- |
@@ -134,7 +138,8 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 | 予定の線がタグの commit で、既定のブランチがその線 | 読み直すだけ |
 | 予定の線が無く、基点が動いたか未昇格の commit がある | 止まる（下の `make branch-<種別>` の道） |
 | 予定の線が在り、先頭がタグの commit と違う | 止まる。期待と実際の commit を出す。同じ名前の線は `make branch-*` でも作れないので、どうするかは人が決める |
-| それ以外（既定のブランチがリリース線でないか、予定の線より新しい） | 止まる（`make branch-<種別>` の道） |
+| 予定の線が無く、既定のブランチがリリース線でないか、予定の線より新しい | 止まる（下の `make branch-<種別>` の道） |
+| 予定の線がタグの commit で、既定のブランチがリリース線でないか、予定の線より新しい | 止まる。線は既に在り、`make branch-*` では作れないので、どうするかは人が決める |
 
 **タグの後に基点か旧い線が動いて止まったとき**（出力が `make branch-<種別>` を名指す）は、タグの commit からは線を切れない。旧い線の commit を昇格して6つのデプロイブランチを揃えたうえで、`make branch-<種別>` で基点の先頭から線を切る（`branch-*` は最新のタグ、つまり打ったばかりのタグから次の版を決める）。
 

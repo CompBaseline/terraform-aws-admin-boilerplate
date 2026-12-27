@@ -690,7 +690,7 @@ Only the default output (lines of only the fields that fit the allowed grammar. 
 
 | What left the lock | Action |
 | --- | --- |
-| CI apply | Start `Terraform Unlock` from `admin` (`gh workflow run terraform-unlock.yaml --ref admin`), and re-run the failed apply run with "Re-run failed jobs". It fails on a lock that is too new, so wait and start it again ("Unlock job" of [`.github/workflows/README.md`](../../.github/workflows/README.md#unlock-job)) |
+| CI apply | Start `Terraform Unlock` from `admin` (`gh workflow run terraform-unlock.yaml --ref admin`), and re-run the failed apply run with "Re-run all jobs". It fails on a lock that is too new, so wait and start it again ("Unlock job" of [`.github/workflows/README.md`](../../.github/workflows/README.md#unlock-job)) |
 | `Terraform Lock Hold` | After the time in the run log's `Terraform Unlock が消せるのは <時刻> より後` has passed, start `Terraform Unlock` from `admin` (`gh workflow run terraform-unlock.yaml --ref admin`) |
 | A human's local apply | The person who ran it releases it with `terraform force-unlock <ID>` |
 | `Terraform Unlock` does not release it | Before the temporary IAM user's writes are denied, [delete the lock file with the temporary IAM user](#delete-the-lock-file-with-the-temporary-iam-user). After the denial, humans cannot delete it |

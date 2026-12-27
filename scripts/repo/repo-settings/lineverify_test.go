@@ -368,21 +368,17 @@ func Test_lineVerifyContract(t *testing.T) {
 	})
 }
 
-// remover:begin
-
 func Test_removalContract(t *testing.T) {
 	t.Parallel()
 
-	t.Run("線の検証と取り除きの検証の event と job を、字面の値で出す", func(t *testing.T) {
+	t.Run("木を見分けられる検証の event と job を、字面の値で出す", func(t *testing.T) {
 		t.Parallel()
 		assert.Equal(t, []string{
 			"event line-gate.yaml push", "job line-gate.yaml line-gate",
-			"event removal-gate.yaml workflow_dispatch", "job removal-gate.yaml removed-tree-gate",
+			"event removal-gate.yaml workflow_dispatch", "job removal-gate.yaml removed-tree-gate", // remover:line
 		}, removalContract())
 	})
 }
-
-// remover:end
 
 func Test_lineSource_contract(t *testing.T) {
 	t.Parallel()

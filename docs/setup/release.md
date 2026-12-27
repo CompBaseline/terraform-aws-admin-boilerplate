@@ -16,6 +16,7 @@ Prerequisites:
 - Every fetch and push URL of git's `origin` and the target of `gh` (including a `GH_REPO` override) are the same GitHub repository. If they differ, the run stops before starting
 - `gh workflow run` prints the URL of the run it started. If it does not, the run cannot tell which run it started, so it stops after starting (the started run remains)
 - The release notes for the version, `.github/release/<version>.md`, are at the head of `production` (create them with the `release-notes` skill)
+- Docker is running locally, and the pre-push hook passes. Pushing the tag, and pushing the line with `make branch-<kind>`, start the pre-push hook like any other push (creating the line in `make tag-*` goes through the API and does not start it). A push is cut off after 10 minutes, and the time the hook takes counts toward that limit. Other heavy work on the same machine slows the hook, so stop it before starting
 - The local working tree has no uncommitted changes. `make tag-*` runs `reset --hard` on `production` to the origin head, so if there are changes it stops without doing anything
 - The default branch is a release line (`release/vX.Y.Z`). If a hotfix line is still the default, close it and return to the release line before tagging
 - Stop merges into the old release line from the start of `make tag-*` until the default branch is switched. Commits that land while waiting do not enter the new line, so if one is found after the tag, the run stops without cutting the line (see 5)
@@ -24,7 +25,10 @@ Prerequisites:
 
 The drift check plans the head of each env's deploy branch. The record counts a root as met only when the tree of the commit that root actually planned equals the tree of the pinned commit. Therefore, before tagging, align the heads of the six deploy branches (`admin`, `security`, `log-archive`, `develop`, `staging`, `production`) to the same tree.
 
-Promote the same commit of the release line to all six envs, and tag only after all the promotion Pull Requests are merged. Open the one to `production` after the apply of `develop` or `staging` succeeded for that commit (ADR-0603 decision 43). Pin the commit to promote only after that commit's line verification (`line-gate`) succeeds. If the next commit lands on the same line before that success, the line verification run of the previous commit is cancelled, and a promotion Pull Request whose head is that commit cannot satisfy required (ADR-0603 decision 37).
+Promote the same commit of the release line to all six envs, and tag only after all the promotion Pull Requests are merged. Pin the commit to promote only after that commit's line verification (`line-gate`) succeeds. If the next commit lands on the same line before that success, the line verification run of the previous commit is cancelled, and a promotion Pull Request whose head is that commit cannot satisfy required (ADR-0603 decision 37). Two destinations accept a promotion only under more conditions. [`.github/workflows/README.md`](../../.github/workflows/README.md) owns them.
+
+- `admin`: the promotion must be the only open Pull Request targeting `admin`. Run `make promotion-lock-merge-check PR=<number> HEAD=<SHA>` just before the merge, and merge only when it returns 0
+- `production`: promote after `develop` or `staging`, once both the identity and workload applies of that promotion have succeeded. Run `make promotion-order-check PR=<number> HEAD=<SHA>` just before the merge, and merge only when its last line is `promotion-order: verdict accept`
 
 <!-- remover:begin -->
 The checks on the tree after removal do not run on the push. Start them for the commit to promote, before opening the promotion Pull Requests. One run serves all six envs. Do not merge into the line from the start of that run until the promotion Pull Requests are merged: their head follows the line, and a new tip has no success of its own.
@@ -51,7 +55,7 @@ Before starting, `make tag-*` compares the head trees of the six deploy branches
 1. Confirm the working tree has no changes, align `production` to the origin head, and check the release notes. Confirm no other run for the same version exists (create `tmp/release/<version>.lock`, held until the check in 10)
 2. Confirm git's `origin` and the target of `gh` are the same repository, and that the user can write to it and is an administrator. If `NEXT` is a kind that cuts a line, also confirm, before starting the record workflows, that the next line can be cut (the check in 6, against the head of `production` before pinning)
 3. Pin the head commit and tree of `production`, and compare the head trees of the six deploy branches. Read the declaration, the targets, and the notes from the tree of the pinned commit, not from the working tree (extract with `git archive`, and compare regular files, paths, and contents against `git ls-tree`)
-4. Start scheduled-verify on `production` and drift on the default branch (the release line). Compare the runs `gh` returned against workflow, event, and ref (and the commit for scheduled-verify), then wait for completion. This takes about 20-30 minutes (scheduled-verify is the longest)
+4. Start scheduled-verify on `production` and drift on the default branch (the release line). Compare the runs `gh` returned against workflow, event, and ref (and the commit for scheduled-verify), then wait for completion. scheduled-verify takes about 10-20 minutes. Drift usually takes under 10 minutes, but it can take close to an hour when its jobs wait for a runner. The command stops if a run is still not complete when it is checked 90 minutes or more after the wait for it began
 5. Collect the scheduled-verify jobs, the per-unit result artifacts, and the drift record artifact, and match them against the declaration. Write the record and the table to `tmp/release/<version>/`. Stop if anything is unmet
 6. If `NEXT` is a kind that cuts a line, confirm the next line can be cut: the default branch is a release line older than the planned line, the old line has no commit unreachable from the pinned commit (an unpromoted commit), and the planned line does not exist on origin. If any of these fails, stop without pushing the tag
 7. Confirm the head of `production` has not moved from the pinned commit, create the tag locally on that commit, and push it. If the push stops, check whether the tag exists on origin with `git ls-remote --exit-code --tags origin refs/tags/<version>`. If the exit code is 0 (it exists; the push can arrive even if the connection drops), add the Release with the procedure in 5. If it is 2 (it does not exist), delete the local tag with `git tag -d <version>` and push the same version again with `make tag-version VERSION=<version> NEXT=<kind-first-specified>` (`make tag-patch` and the like advance to the next version). Otherwise (the query fails), do not delete the local tag; check again once the query works
@@ -108,7 +112,7 @@ Read "未達の理由" in `tmp/release/<version>/table.md` and `reason` on each 
 
 | Reason | Action |
 | --- | --- |
-| A job is not success, a unit is `failure` or `not-run` | Read the scheduled-verify run's log and fix the cause. Promote the fixing commit, then tag again |
+| A job is not success (a job that only writes results to the Pull Request may be `skipped`), a unit is `failure` or `not-run` | Read the scheduled-verify run's log and fix the cause. Promote the fixing commit, then tag again |
 | A unit's result or artifact is missing | Check whether the tree of the pinned commit contains the terraform-gates workflow that uploads unit results |
 | The drift tree differs | Align the deploy branches with the procedure in 2, then tag again |
 | The drift verdict is `drift`, `inconclusive`, or `failed` | Read the drift run's log. If `inconclusive` (it overlapped an apply), tag again after the apply finishes |
@@ -123,7 +127,7 @@ If creating the Release or attaching the asset fails after the tag is pushed, ad
 
 **When only the line steps stopped after the Release was published**, add the missing steps with `make tag-line-resume VERSION=vX.Y.Z NEXT=<kind>`. The output at the stop names the command to run. Do not rerun `make tag-*` —— it advances to the next version's tag.
 
-`tag-line-resume` does not use the local record. It compares the tag's commit on origin with the record asset of the Release (which must not be a draft), confirms before writing that the user can write and is an administrator, determines the planned line from `NEXT`, and determines the missing steps from the state of origin.
+`tag-line-resume` does not use the local record. It compares the tag's commit on origin with the record asset of the Release (which must not be a draft), confirms before writing that the user can write and is an administrator, determines the planned line from `NEXT`, and determines the missing steps from the state of origin. Like `make tag-*`, it stops if the working tree has changes, and it holds `tmp/release/<version>.lock` while it runs.
 
 | State of origin | What it does |
 | --- | --- |
@@ -132,7 +136,8 @@ If creating the Release or attaching the asset fails after the tag is pushed, ad
 | The planned line is at the tag's commit, and the default branch is that line | Only re-reads |
 | The planned line does not exist, and the base has moved or there is an unpromoted commit | Stops (the `make branch-<kind>` path below) |
 | The planned line exists, and its head differs from the tag's commit | Stops. Prints the expected and actual commits. `make branch-*` cannot create a line with the same name either, so a human decides what to do |
-| Anything else (the default branch is not a release line, or is newer than the planned line) | Stops (the `make branch-<kind>` path) |
+| The planned line does not exist, and the default branch is not a release line or is newer than the planned line | Stops (the `make branch-<kind>` path below) |
+| The planned line is at the tag's commit, and the default branch is not a release line or is newer than the planned line | Stops. The line already exists, so `make branch-*` cannot create it, and a human decides what to do |
 
 **When the run stopped because the base or the old line moved after the tag** (the output names `make branch-<kind>`), the line cannot be cut from the tag's commit. Promote the old line's commits to align the six deploy branches, then cut the line from the base head with `make branch-<kind>` (`branch-*` determines the next version from the latest tag, that is, the tag just pushed).
 

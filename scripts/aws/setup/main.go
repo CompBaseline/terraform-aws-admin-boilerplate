@@ -106,7 +106,7 @@
 //	state-backend-output-key-retire   6つの env の break-glass の role の資格情報（-profiles）と読み取りの資格情報（-read-profiles）で、
 //	                         全 env の前提を読み取りだけで確かめてから、-apply なら旧の出力の鍵9本の削除を予約し alias を消す。
 //	                         払い出しの3本は、今の Key Policy を tmp/owner/b3-retire/ に控えてから BreakGlassKeyRetire の文を足す。
-//	                         -evidence の統括の記録は、形と揃いだけを確かめ、記録が事実であることは確かめない（gh を起動しない）
+//	                         -evidence の記録は、形と揃いだけを確かめ、記録が事実であることは確かめない（gh を起動しない）
 //
 // 入口（security-tooling の手順書。資格情報は security のアカウントのもの、-region はその workload root の provider の region、
 // -usecase は usecases/security-tooling）:
@@ -283,7 +283,7 @@ type options struct {
 	// profiles は、perProfile の入口が受ける「<env>=<profile>」の空白区切りの並び。
 	profiles string
 	// readProfiles は、state-backend-output-key-retire が版の照合と読み取りに使う「<env>=<profile>」の並び（read_only の
-	// permission set）。evidence は、その入口が受ける統括の記録の file。
+	// permission set）。evidence は、その入口が受ける記録の file。
 	readProfiles string
 	evidence     string
 	// requireSwitched は、state-backend-output-key-versions が「予約の前」の判定をするか。

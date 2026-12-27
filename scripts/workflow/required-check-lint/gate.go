@@ -20,6 +20,7 @@ import (
 	"scripts/lib/requiredchecks"
 	"scripts/lib/workflow"
 	"scripts/lib/xerrors"
+	"scripts/lib/yamlnode"
 )
 
 // gate・線の検証・手動の検証の workflow の形（ADR-0603 決定17・19・37・38）。
@@ -45,8 +46,6 @@ const (
 	setGate      = "gate"
 	setDeployEnv = workflow.SetDeployEnv
 )
-
-const nullTag = "!!null"
 
 // continueOnErrorKey は、job と step の失敗を成功へ変える key。
 const continueOnErrorKey = "continue-on-error"
@@ -216,19 +215,12 @@ func parseWorkflow(src Source) (wfDoc, *lintreport.Finding) {
 		return wfDoc{}, &lintreport.Finding{File: src.File, Line: line, Message: "workflow を解釈できません: " + fmt.Sprintf(format, args...)}
 	}
 
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(src.Source), &doc); err != nil {
-		return fail(1, "%v", err)
-	}
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return fail(1, "最上位が mapping ではありません")
-	}
-	root := doc.Content[0]
-	if line, what := opaqueNode(root); line != 0 {
-		return fail(line, "%sは使えません", what)
+	root, line, err := yamlnode.Document(src.Source)
+	if err != nil {
+		return fail(line, "%v", err)
 	}
 
-	onKey, on := lookup(root, "on")
+	onKey, on := yamlnode.Lookup(root, "on")
 	if on == nil {
 		return fail(1, "on: がありません")
 	}
@@ -237,7 +229,7 @@ func parseWorkflow(src Source) (wfDoc, *lintreport.Finding) {
 		return fail(onKey.Line, "%v", err)
 	}
 
-	jobsKey, jobs := lookup(root, "jobs")
+	jobsKey, jobs := yamlnode.Lookup(root, "jobs")
 	if jobs == nil {
 		return fail(1, "jobs: がありません")
 	}
@@ -254,19 +246,6 @@ func parseWorkflow(src Source) (wfDoc, *lintreport.Finding) {
 	}
 
 	return wfDoc{file: src.File, lines: strings.Split(src.Source, "\n"), root: root, events: events, jobs: out}, nil
-}
-
-// lookup は mapping の key の node と値の node を返します。無ければ両方 nil です。
-func lookup(m *yaml.Node, key string) (*yaml.Node, *yaml.Node) {
-	if m == nil || m.Kind != yaml.MappingNode {
-		return nil, nil
-	}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if k := m.Content[i]; k.Kind == yaml.ScalarNode && k.Value == key {
-			return k, m.Content[i+1]
-		}
-	}
-	return nil, nil
 }
 
 func readEvents(on *yaml.Node) ([]wfEvent, error) {
@@ -299,37 +278,7 @@ func readEvents(on *yaml.Node) ([]wfEvent, error) {
 // emptyEvent は、イベントの値が無い（配列や単一値の記法か、値が空か null）かを返します。マッピングでもなく空でも
 // ない値は中身を読めないので、呼び出し側は違反にする。
 func emptyEvent(v *yaml.Node) bool {
-	return v == nil || (v.Kind == yaml.ScalarNode && (v.Value == "" || v.ShortTag() == nullTag))
-}
-
-// mergeTag は、yaml のマージキー（<<）の解決後の tag です。
-const mergeTag = "!!merge"
-
-// opaqueNode は、n の下を文書の順に辿り、1通りに読めない最初の node（マージキー、別名、スカラーでない mapping の
-// キー、同じ mapping の2つ目の同じキー）の行とその種類を返します。無ければ行は 0 です。[lookup] は同じキーの先頭だけを返すので、
-// 2つ目を許すと検査しない値が残る。
-func opaqueNode(n *yaml.Node) (int, string) {
-	if n.Kind == yaml.AliasNode {
-		return n.Line, "別名（*）"
-	}
-	keys := map[string]bool{}
-	for i, c := range n.Content {
-		if n.Kind == yaml.MappingNode && i%2 == 0 {
-			switch {
-			case c.Kind != yaml.ScalarNode:
-				return c.Line, "スカラーでないキー"
-			case c.ShortTag() == mergeTag:
-				return c.Line, "マージキー（<<）"
-			case keys[c.Value]:
-				return c.Line, "同じキー（" + c.Value + "）の2つ目"
-			}
-			keys[c.Value] = true
-		}
-		if line, what := opaqueNode(c); line != 0 {
-			return line, what
-		}
-	}
-	return 0, ""
+	return v == nil || (v.Kind == yaml.ScalarNode && (v.Value == "" || v.ShortTag() == yamlnode.NullTag))
 }
 
 func (d wfDoc) event(name string) (wfEvent, bool) {
@@ -341,7 +290,7 @@ func (d wfDoc) event(name string) (wfEvent, bool) {
 	return wfEvent{}, false
 }
 
-func (j wfJob) get(key string) (*yaml.Node, *yaml.Node) { return lookup(j.node, key) }
+func (j wfJob) get(key string) (*yaml.Node, *yaml.Node) { return yamlnode.Lookup(j.node, key) }
 
 // treeChecks は、手動の検証が呼ぶ検査を宣言の順に返します。
 func treeChecks(d checksdecl.Decl) []checksdecl.Check {
@@ -669,7 +618,7 @@ func gateWorkflowFindings(s gateSpec, d wfDoc, checksPath string, byName map[str
 	}
 
 	for _, key := range []string{"env", "defaults"} {
-		if k, _ := lookup(d.root, key); k != nil {
+		if k, _ := yamlnode.Lookup(d.root, key); k != nil {
 			add(k.Line, "%s の最上位に %s: を置けません。この workflow の job の step の環境・shell・場所を替えます", s.file, key)
 		}
 	}
@@ -862,36 +811,9 @@ func fixedJobFindings(s gateSpec, d wfDoc, g gateJobs) []lintreport.Finding {
 	return []lintreport.Finding{{File: d.file, Line: 1, Message: fmt.Sprintf(oneJobFormat, s.setup, len(g.setups))}}
 }
 
-// generatedTriple は、job j の steps の先頭の3つが egress の生成した三つ組なら 3 を、そうでなければ 0 を返します。三つ組の
-// 検出（harden.GeneratedLines）は行で step を分けるので、YAML の先頭の3つの step が、行で分けた先頭の3つと同じ行から
-// 始まるときだけ飛ばす —— 行で分けると見えない書き方の step を三つ組の前に置くと、飛ばす step がずれる。
+// generatedTriple は、job j の steps の先頭の、飛ばしてよい生成した三つ組の数（[harden.LeadingTriple]）を返します。
 func generatedTriple(d wfDoc, j wfJob, steps *yaml.Node) int {
-	if len(hardenLines(d, j.id)) == 0 || len(steps.Content) < 3 {
-		return 0
-	}
-	for _, wj := range workflow.SplitJobs(strings.Join(d.lines, "\n")).Jobs {
-		if wj.ID != j.id {
-			continue
-		}
-		split := workflow.SplitSteps(wj)
-		for i := range 3 {
-			if len(split[i].Lines) == 0 || split[i].Lines[0].Number != steps.Content[i].Line {
-				return 0
-			}
-		}
-		return 3
-	}
-	return 0
-}
-
-// onlyKeys は、mapping m の key が keys のどれかだけであるかを返します。
-func onlyKeys(m *yaml.Node, keys ...string) bool {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if !slices.Contains(keys, m.Content[i].Value) {
-			return false
-		}
-	}
-	return true
+	return harden.LeadingTriple(strings.Join(d.lines, "\n"), j.id, yamlnode.Lines(steps))
 }
 
 // callerJobFindings は、call-* の job 1つの uses: が宣言の workflow を名指し、job と呼ばれる workflow が s の callerShape と
@@ -916,9 +838,9 @@ func callerJobFindings(s gateSpec, file string, j wfJob, c checksdecl.Check, byN
 func manualTriggerFindings(d wfDoc) []lintreport.Finding {
 	var findings []lintreport.Finding
 	if e, ok := d.event("workflow_dispatch"); ok {
-		if k, _ := lookup(e.value, "inputs"); k != nil {
+		if k, _ := yamlnode.Lookup(e.value, "inputs"); k != nil {
 			findings = append(findings, lintreport.Finding{File: d.file, Line: k.Line, Message: scheduledVerifyFile + " の workflow_dispatch に inputs は置けません。Release の記録は入力を渡さずに起動します"})
-		} else if e.value != nil && e.value.Kind != yaml.MappingNode && e.value.ShortTag() != nullTag {
+		} else if e.value != nil && e.value.Kind != yaml.MappingNode && e.value.ShortTag() != yamlnode.NullTag {
 			findings = append(findings, lintreport.Finding{File: d.file, Line: e.line, Message: scheduledVerifyFile + " の workflow_dispatch の設定を mapping として読めません"})
 		}
 	} else {
@@ -942,7 +864,7 @@ func typesFindings(d wfDoc, types []string) []lintreport.Finding {
 	got := map[string]bool{}
 	if pr, ok := d.event("pull_request"); ok {
 		line = pr.line
-		if k, v := lookup(pr.value, "types"); k != nil {
+		if k, v := yamlnode.Lookup(pr.value, "types"); k != nil {
 			line = k.Line
 			switch v.Kind {
 			case yaml.ScalarNode:
@@ -1014,7 +936,7 @@ func judgeJobKeyFindings(j wfJob, add func(int, string, ...any)) {
 func judgeStepIndex(steps []*yaml.Node) (at, n int) {
 	at = -1
 	for i, st := range steps {
-		if _, r := lookup(st, "run"); r != nil && r.Kind == yaml.ScalarNode && makeTarget.MatchString(r.Value) {
+		if _, r := yamlnode.Lookup(st, "run"); r != nil && r.Kind == yaml.ScalarNode && makeTarget.MatchString(r.Value) {
 			at = i
 			n++
 		}
@@ -1029,7 +951,7 @@ func preJudgeRunFindings(generated map[int]bool, steps []*yaml.Node, inline gomo
 		if inline.MatchNode(st) {
 			continue
 		}
-		if k, _ := lookup(st, "run"); k != nil && !generated[k.Line] {
+		if k, _ := yamlnode.Lookup(st, "run"); k != nil && !generated[k.Line] {
 			add(k.Line, "の判定の step より前の step に run: を置けません。$GITHUB_ENV などで判定の step の環境を替えます")
 		}
 	}
@@ -1038,7 +960,7 @@ func preJudgeRunFindings(generated map[int]bool, steps []*yaml.Node, inline gomo
 // judgeStepFindings は、判定の step st の run: が s.run と一致し、st が s.keys の key だけを持つことを検査し、env を
 // [judgeEnvFindings] で検査します。
 func judgeStepFindings(st *yaml.Node, s stepSpec, add func(int, string, ...any)) {
-	if _, r := lookup(st, "run"); strings.TrimSpace(r.Value) != s.run {
+	if _, r := yamlnode.Lookup(st, "run"); strings.TrimSpace(r.Value) != s.run {
 		add(r.Line, "の判定の step の run: は `%s` にします。後続のコマンドや別の入口は、判定の結果を変えます", s.run)
 	}
 	for i := 0; i+1 < len(st.Content); i += 2 {
@@ -1051,7 +973,7 @@ func judgeStepFindings(st *yaml.Node, s stepSpec, add func(int, string, ...any))
 
 // judgeEnvFindings は、判定の step st の env が s.env の key だけを持ち、NEEDS に needs を渡すことを検査します。
 func judgeEnvFindings(st *yaml.Node, s stepSpec, add func(int, string, ...any)) {
-	envKey, env := lookup(st, "env")
+	envKey, env := yamlnode.Lookup(st, "env")
 	switch {
 	case env == nil:
 	case env.Kind != yaml.MappingNode:
@@ -1063,7 +985,7 @@ func judgeEnvFindings(st *yaml.Node, s stepSpec, add func(int, string, ...any)) 
 			}
 		}
 	}
-	_, v := lookup(env, "NEEDS")
+	_, v := yamlnode.Lookup(env, "NEEDS")
 	if v == nil || v.Kind != yaml.ScalarNode || strings.TrimSpace(v.Value) != needsEnv {
 		add(st.Line, "の判定の step の env の NEEDS は `%s` にします", needsEnv)
 	}
@@ -1097,7 +1019,7 @@ func judgeFindings(id, file string, j wfJob, want []string) []lintreport.Finding
 		add(j.line, "に needs: がありません")
 		return findings
 	}
-	needs, ok := needsOf(v)
+	needs, ok := yamlnode.Needs(v)
 	if !ok {
 		add(k.Line, "の needs: を job の id の一覧として読めません")
 		return findings
@@ -1129,37 +1051,7 @@ func isAlways(v *yaml.Node) bool {
 	if v == nil || v.Kind != yaml.ScalarNode {
 		return false
 	}
-	return unwrapExpr(v.Value) == "always()"
-}
-
-// unwrapExpr は、if: の値の前後の空白と、全体を囲む ${{ }} を除きます。
-func unwrapExpr(v string) string {
-	s := strings.TrimSpace(v)
-	if strings.HasPrefix(s, "${{") && strings.HasSuffix(s, "}}") {
-		s = strings.TrimSpace(s[3 : len(s)-2])
-	}
-	return s
-}
-
-// needsOf は needs: の単一値と配列を読みます。どちらでもないか、要素がスカラーでなければ false を返します。
-func needsOf(v *yaml.Node) ([]string, bool) {
-	switch v.Kind {
-	case yaml.ScalarNode:
-		if v.ShortTag() == nullTag {
-			return []string{}, true // check-callers の区間が空のときの、印のコメントだけの needs:
-		}
-		return []string{v.Value}, true
-	case yaml.SequenceNode:
-		out := make([]string, 0, len(v.Content))
-		for _, e := range v.Content {
-			if e.Kind != yaml.ScalarNode {
-				return nil, false
-			}
-			out = append(out, e.Value)
-		}
-		return out, true
-	}
-	return nil, false
+	return yamlnode.UnwrapExpr(v.Value) == "always()"
 }
 
 // lineVerifyTriggerFindings は、線の検証の workflow の push が、接頭辞 prefixes の各線へのすべての push で起動することを検査します
@@ -1245,7 +1137,7 @@ func calledWorkflowFindings(d wfDoc, called bool) []lintreport.Finding {
 // calledConcurrencyFindings は、workflow_call だけで起動する検査の workflow d が、最上位に concurrency を持たないことを検査します。
 // 呼び出しどうしが、別の Pull Request や線の run を取り消し合う。
 func calledConcurrencyFindings(d wfDoc) []lintreport.Finding {
-	k, _ := lookup(d.root, "concurrency")
+	k, _ := yamlnode.Lookup(d.root, "concurrency")
 	if k == nil || slices.ContainsFunc(d.events, func(e wfEvent) bool { return e.name != "workflow_call" }) {
 		return nil
 	}
@@ -1420,7 +1312,7 @@ func envOfLines(lines []string) map[string]string {
 func sourceEnvFindings(file, id string, st *yaml.Node) []lintreport.Finding {
 	got := map[string]string{}
 	line := st.Line
-	if k, env := lookup(st, "env"); env != nil && env.Kind == yaml.MappingNode {
+	if k, env := yamlnode.Lookup(st, "env"); env != nil && env.Kind == yaml.MappingNode {
 		line = k.Line
 		for i := 0; i+1 < len(env.Content); i += 2 {
 			got[env.Content[i].Value] = env.Content[i+1].Value
@@ -1447,14 +1339,14 @@ func planEntries(j wfJob) []string {
 	}
 	var out []string
 	for _, st := range steps.Content {
-		_, r := lookup(st, "run")
+		_, r := yamlnode.Lookup(st, "run")
 		if r == nil || r.Kind != yaml.ScalarNode {
 			continue
 		}
-		if k, _ := lookup(st, "if"); k != nil {
+		if k, _ := yamlnode.Lookup(st, "if"); k != nil {
 			continue
 		}
-		if k, _ := lookup(st, continueOnErrorKey); k != nil {
+		if k, _ := yamlnode.Lookup(st, continueOnErrorKey); k != nil {
 			continue
 		}
 		if m := planRun.FindStringSubmatch(strings.TrimSpace(r.Value)); m != nil && (m[1] != "" || m[3] != "") {
@@ -1506,7 +1398,7 @@ func sourceJobShapeFindings(d wfDoc, j wfJob) []lintreport.Finding {
 			checkouts++
 		}
 		base = base || baseRef
-		_, r := lookup(st, "run")
+		_, r := yamlnode.Lookup(st, "run")
 		if r == nil || strings.TrimSpace(r.Value) != sourceRun {
 			continue
 		}
@@ -1536,7 +1428,7 @@ func sourceJobKeyFindings(d wfDoc, j wfJob, add func(int, string, ...any)) {
 		if k, _ := j.get(key); k != nil {
 			add(k.Line, "に %s: を置けません。判定の step の make の振る舞いを替えます", key)
 		}
-		if k, _ := lookup(d.root, key); k != nil && key != "container" {
+		if k, _ := yamlnode.Lookup(d.root, key); k != nil && key != "container" {
 			add(k.Line, "の workflow の最上位に %s: を置けません。判定の step の make の振る舞いを替えます", key)
 		}
 	}
@@ -1544,7 +1436,7 @@ func sourceJobKeyFindings(d wfDoc, j wfJob, add func(int, string, ...any)) {
 
 func sourceRunStepFindings(st *yaml.Node, add func(int, string, ...any)) {
 	for _, key := range []string{"if", continueOnErrorKey} {
-		if k, _ := lookup(st, key); k != nil {
+		if k, _ := yamlnode.Lookup(st, key); k != nil {
 			add(k.Line, "の `%s` の step に %s: を置けません", sourceRun, key)
 		}
 	}
@@ -1553,12 +1445,12 @@ func sourceRunStepFindings(st *yaml.Node, add func(int, string, ...any)) {
 // sourceCheckout は、step st が actions/checkout か（checkout）と、それが beforeCheck（判定の step より前）で、
 // with.ref が [sourceBaseRef] で、if: も continue-on-error: も持たないか（base）を返します。
 func sourceCheckout(st *yaml.Node, beforeCheck bool) (checkout, base bool) {
-	if _, u := lookup(st, "uses"); u == nil || !strings.HasPrefix(u.Value, "actions/checkout@") {
+	if _, u := yamlnode.Lookup(st, "uses"); u == nil || !strings.HasPrefix(u.Value, "actions/checkout@") {
 		return false, false
 	}
-	_, with := lookup(st, "with")
-	_, ref := lookup(with, "ref")
-	k, _ := lookup(st, "if")
-	c, _ := lookup(st, continueOnErrorKey)
+	_, with := yamlnode.Lookup(st, "with")
+	_, ref := yamlnode.Lookup(with, "ref")
+	k, _ := yamlnode.Lookup(st, "if")
+	c, _ := yamlnode.Lookup(st, continueOnErrorKey)
 	return true, ref != nil && strings.TrimSpace(ref.Value) == sourceBaseRef && k == nil && c == nil && beforeCheck
 }

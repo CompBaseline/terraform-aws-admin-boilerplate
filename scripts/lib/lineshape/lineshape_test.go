@@ -308,15 +308,18 @@ func Test_hasSelect(t *testing.T) {
 	}
 }
 
-// remover:begin
-
 func Test_Separable(t *testing.T) {
 	t.Parallel()
 
+	// remover:replace-begin
 	t.Run("取り除く道具の置き場を持てば、別に持つ形を見分けられる", func(t *testing.T) {
 		t.Parallel()
 		assert.True(t, Separable())
 	})
+	// remover:replace-with
+	// = t.Run("取り除く道具の置き場を持たなければ、別に持つ形を見分けられない", func(t *testing.T) {
+	// = 	t.Parallel()
+	// = 	assert.False(t, Separable())
+	// = })
+	// remover:replace-end
 }
-
-// remover:end

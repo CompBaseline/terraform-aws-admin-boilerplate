@@ -10,8 +10,10 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"scripts/lib/checksdecl"
+	"scripts/lib/commentjob"
 	"scripts/lib/lintreport"
 	"scripts/lib/removedtree"
+	"scripts/lib/yamlnode"
 )
 
 // inputSplit は、入力で artifact の名前を分ける式。1つ目と2つ目の部分一致が、入力が真と偽のときの字面。
@@ -81,7 +83,7 @@ func uploadsRemoval(d wfDoc, name string) bool {
 			return false
 		}
 		return slices.ContainsFunc(steps.Content, func(st *yaml.Node) bool {
-			return uploadsArtifact(stepUses(st)) && withValue(st, "name") == name
+			return uploadsArtifact(yamlnode.StepUses(st)) && withValue(st, "name") == name
 		})
 	}
 	return false
@@ -89,11 +91,11 @@ func uploadsRemoval(d wfDoc, name string) bool {
 
 // withValue は、step の with: に key が無いか、値がスカラーでなければ空を返します。
 func withValue(st *yaml.Node, key string) string {
-	_, with := lookup(st, "with")
+	_, with := yamlnode.Lookup(st, "with")
 	if with == nil || with.Kind != yaml.MappingNode {
 		return ""
 	}
-	_, v := lookup(with, key)
+	_, v := yamlnode.Lookup(with, key)
 	if v == nil || v.Kind != yaml.ScalarNode {
 		return ""
 	}
@@ -111,7 +113,7 @@ func removedCalledFindings(d wfDoc, artifact string) []lintreport.Finding {
 		findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: "取り除いた後の木で呼ばれる workflow " + fmt.Sprintf(format, args...)})
 	}
 
-	if f := inputFinding(d); f != "" {
+	if f := commentjob.InputFinding(d.root); f != "" {
 		add(1, "%s", f)
 	}
 	checkouts := 0
@@ -141,7 +143,7 @@ func calledJobFindings(j wfJob, artifact string, add func(line int, format strin
 	}
 	checkouts := 0
 	for i, st := range steps.Content {
-		uses := stepUses(st)
+		uses := yamlnode.StepUses(st)
 		if uploadsArtifact(uses) && !splitByInput(st) {
 			add(st.Line, "の job `%s` の artifact の名前が入力 `%s` で分かれていません。同じ run の2つの呼び出しで名前が重なります", j.id, removedtree.Input)
 		}
@@ -174,41 +176,19 @@ func splitByInput(st *yaml.Node) bool {
 // skipsWhenRemoved は、step の if: が `!inputs.remove_samples` を最も外側の `&&` の項に持つかを返します。括弧の外に
 // `||` があれば偽 —— `&&` は `||` より強く結び付くので、項に持っても全体は入力で止まらない。
 func skipsWhenRemoved(st *yaml.Node) bool {
-	_, v := lookup(st, "if")
+	_, v := yamlnode.Lookup(st, "if")
 	if v == nil || v.Kind != yaml.ScalarNode {
 		return false
 	}
-	terms, ok := topLevelAnd(unwrapExpr(v.Value))
+	terms, ok := yamlnode.TopLevelAnd(yamlnode.UnwrapExpr(v.Value))
 	return ok && slices.Contains(terms, "!inputs."+removedtree.Input)
-}
-
-// inputFinding は、workflow_call の入力 [removedtree.Input] が boolean で既定が false でなければ、その理由を返します。
-func inputFinding(d wfDoc) string {
-	e, ok := d.event("workflow_call")
-	if !ok || e.value == nil {
-		return fmt.Sprintf("の workflow_call に入力 `%s` がありません", removedtree.Input)
-	}
-	_, inputs := lookup(e.value, "inputs")
-	if inputs == nil || inputs.Kind != yaml.MappingNode {
-		return fmt.Sprintf("の workflow_call に入力 `%s` がありません", removedtree.Input)
-	}
-	_, in := lookup(inputs, removedtree.Input)
-	if in == nil || in.Kind != yaml.MappingNode {
-		return fmt.Sprintf("の workflow_call に入力 `%s` がありません", removedtree.Input)
-	}
-	_, typ := lookup(in, "type")
-	_, def := lookup(in, "default")
-	if typ == nil || typ.Value != "boolean" || def == nil || def.Value != "false" {
-		return fmt.Sprintf("の入力 `%s` は `type: boolean` と `default: false` にします", removedtree.Input)
-	}
-	return ""
 }
 
 // applyStep は、step が入力の真のときだけ、artifact の取り除きの差分を当てる形かを返します。
 func applyStep(st *yaml.Node, artifact string) bool {
-	if stepUses(st) != applyRemovalAction || withValue(st, "artifact") != artifact {
+	if yamlnode.StepUses(st) != applyRemovalAction || withValue(st, "artifact") != artifact {
 		return false
 	}
-	_, v := lookup(st, "if")
-	return v != nil && v.Kind == yaml.ScalarNode && unwrapExpr(v.Value) == "inputs."+removedtree.Input
+	_, v := yamlnode.Lookup(st, "if")
+	return v != nil && v.Kind == yaml.ScalarNode && yamlnode.UnwrapExpr(v.Value) == "inputs."+removedtree.Input
 }

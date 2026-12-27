@@ -587,8 +587,8 @@ environment `admin-unlock` の下で unlock の role を assume して、workloa
 - **自動では起動しない。** 残った lock は apply が途中で止まった信号であり、外す前に人が止まった run の
   ログを見る。push でも起動しない —— merge のたびに lock を消す経路になる
 - **外した後、lock で落ちた apply の run を「Re-run all jobs」で再実行する。** `admin` の先頭の
-  commit のままなら `refuse-stale` を通る。「Re-run failed jobs」では成功した identity root の job が新しい attempt に
-  入らず、次の昇格の受付（ADR-0603 決定40）が、最新の attempt で identity と workload の両方の成功を見つけられない
+  commit のままなら `refuse-stale` を通る。「Re-run failed jobs」では成功した identity root の job は走り直さない。
+  新しい attempt の一覧には元の開始時刻と結果のまま載るので、最新の attempt に identity の成功が在っても、その attempt で適用したことを示さない
 - **`admin` から起動する**（`gh workflow run terraform-unlock.yaml --ref admin`）。hotfix の間も同じである。
   古い commit の拒否（`refuse-stale`）と検出への依存（`unlock-infra-code-gate`）は、apply の job と同じで
   ある。job の `if:` は ref で絞らず、起動できるブランチは environment `admin-unlock-identity` と `admin-unlock` が `admin` だけに
@@ -1053,7 +1053,7 @@ truthy 側へ置く。
 | `terraform-gates.yaml:tf-lint` | 25 | TFLint と静的な Conftest の検査と書式の検査を順に走らせる。95 パーセンタイルの和（4.4 + 1.8 分）に、束ねる前の値の余裕（15 / 4.4）を掛け、5分の倍数へ切り上げた |
 | `infra-code-gate.yaml:infra-code-gate` | 10 | 実測 3分未満 |
 | `notify.yaml:notify`、`tool-outdated-report.yaml:report`、`partitions-drift-report.yaml:report`、`closed-loop-weekly.yaml:weekly` | 15 | 実測できる完了 run が無い |
-| `repo-lint.yaml:repo-lint` | 30 | 完了 run がまだ無い。木の全体か宣言を読む軽い検査（部分は `.github/settings/checks.json` の repo-lint の parts）を1つの job で順に走らせる。束ねる前の各 job の直近の所要（1〜2分）の和に、準備を1回に減らした分を見込んで置く |
+| `repo-lint.yaml:repo-lint` | 30 | 実測は最大 168 秒。軽い検査はこの job の部分として足すので、その分の余裕を置く。木の全体か宣言を読む軽い検査（部分は `.github/settings/checks.json` の repo-lint の parts）を1つの job で順に走らせる |
 | `go-lint.yaml:go-lint` | 25 | golangci-lint と gofmt を順に走らせる。`tf-lint` と同じ式（3.1 + 1.8 分、余裕は 15 / 3.1） |
 | `deploy-gate-<env>.yaml:detect-infra-code`、`plan-gate.yaml:detect-infra-code`、`terraform-apply.yaml:apply-infra-code-gate`、`terraform-apply.yaml:apply-resource-order-check`、`terraform-apply.yaml:apply-layer-check`、`terraform-apply.yaml:apply-root-check` | 15 | 実測できる完了 run が無い（新設） |
 | `removal-gate.yaml:select`、`plan-gate.yaml:select` | 10 | 実測できる完了 run が無い（新設）。変更の判定（`make ci-changes`）だけを走らせる |
