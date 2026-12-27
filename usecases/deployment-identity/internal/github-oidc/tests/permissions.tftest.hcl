@@ -1422,6 +1422,8 @@ run "policies" {
           "arn:aws:organizations::123456789012:policy/o-exampleorg/declarative_policy_ec2/p-00000013",
           "arn:aws:organizations::123456789012:policy/o-exampleorg/guardduty_policy/p-00000014",
           "arn:aws:organizations::123456789012:policy/o-exampleorg/inspector_policy/p-00000015",
+          "arn:aws:organizations::123456789012:policy/o-exampleorg/resource_control_policy/p-00000018",
+          "arn:aws:organizations::123456789012:policy/o-exampleorg/service_control_policy/p-00000019",
           "arn:aws:organizations::123456789012:policy/o-exampleorg/service_control_policy/p-00000016",
           "arn:aws:organizations::123456789012:policy/o-exampleorg/resource_control_policy/p-00000017",
         ]

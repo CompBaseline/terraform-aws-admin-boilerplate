@@ -15,7 +15,7 @@ ou_addrs := {
 	"NonProd": concat("", [base, "aws_organizations_organizational_unit.workloads[\"NonProd\"]"]),
 }
 
-ou_ids := {"Security": "ou-ab12-sec00001", "Workloads": "ou-ab12-wrk00001", "Prod": "ou-ab12-prd00001", "NonProd": "ou-ab12-npd00001"}
+ou_ids := {"Security": "ou-ab12-sec00001", "Workloads": "ou-ab12-top00001", "Prod": "ou-ab12-prd00001", "NonProd": "ou-ab12-npd00001"}
 
 decl := {"organization_baseline": {
 	"organization": org_addr,
