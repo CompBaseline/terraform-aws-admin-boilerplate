@@ -553,3 +553,37 @@ func Test_usesBullfrog(t *testing.T) {
 		})
 	}
 }
+
+func TestLeadingTriple(t *testing.T) {
+	t.Parallel()
+
+	triple := strings.Join(Render("        uses: bullfrogsec/bullfrog@x # v0.11.1", nil), "\n") + "\n"
+	const head = "on:\n  push:\njobs:\n  a:\n    runs-on: x\n    steps:\n"
+	starts := func(src string) []int {
+		var out []int
+		for i, l := range strings.Split(src, "\n") {
+			if strings.HasPrefix(l, "      -") {
+				out = append(out, i+1)
+			}
+		}
+		return out
+	}
+
+	for name, c := range map[string]struct {
+		id, steps string
+		want      int
+	}{
+		"先頭が三つ組なら3つ飛ばす":               {"a", triple + "      - run: sleep 60\n", 3},
+		"三つ組が無ければ飛ばさない":               {"a", "      - run: sleep 60\n      - run: sleep 1\n      - run: sleep 2\n", 0},
+		"step が3つに満たなければ飛ばさない":        {"a", "      - run: sleep 60\n", 0},
+		"job が無ければ飛ばさない":              {"b", triple, 0},
+		"行で分けると見えない step が前に在れば飛ばさない": {"a", "      -\n        run: echo x\n" + triple, 0},
+		"行で分けると見えない step が間に在れば飛ばさない": {"a", strings.Replace(triple, "# v0.11.1\n", "# v0.11.1\n      -\n        run: echo x\n", 1), 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src := head + c.steps
+			assert.Equal(t, c.want, LeadingTriple(src, c.id, starts(src)))
+		})
+	}
+}

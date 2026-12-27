@@ -132,6 +132,30 @@ func GeneratedLines(job workflow.Job) map[int]bool {
 	return out
 }
 
+// LeadingTriple は、workflow の全文 source の job id の先頭の3つの step が生成した三つ組なら 3 を、そうでなければ 0 を返します。
+// 三つ組の検出（[GeneratedLines]）は行で step を分けるので、lines（YAML として読んだ step の行）の先頭の3つが、行で分けた先頭の
+// 3つと同じ行のときだけ 3 を返す —— 行で分けると見えない書き方の step を三つ組の前に置くと、飛ばす step がずれる。
+func LeadingTriple(source, id string, lines []int) int {
+	if len(lines) < 3 {
+		return 0
+	}
+	for _, j := range workflow.SplitJobs(source).Jobs {
+		if j.ID != id {
+			continue
+		}
+		if len(GeneratedLines(j)) == 0 {
+			return 0
+		}
+		for i, st := range workflow.SplitSteps(j)[:3] {
+			if len(st.Lines) == 0 || st.Lines[0].Number != lines[i] {
+				return 0
+			}
+		}
+		return 3
+	}
+	return 0
+}
+
 // IsRecovery は、step が Recovery と一字一句同じ行だけを持つかを返します。後ろの空行とコメントも許さない。
 func IsRecovery(st workflow.Step) bool {
 	want := Recovery()

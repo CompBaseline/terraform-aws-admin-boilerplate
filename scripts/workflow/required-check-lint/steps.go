@@ -8,15 +8,17 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"scripts/lib/checksdecl"
+	"scripts/lib/commentjob"
 	"scripts/lib/harden"
 	"scripts/lib/lintreport"
 	"scripts/lib/removedtree" // remover:line
+	"scripts/lib/yamlnode"
 )
 
 const (
-	prEvent = "github.event_name == 'pull_request'"
+	prEvent = commentjob.PullRequest
 	// alwaysTerm は、前の step の落ちと取り消しでも step を走らせる項。
-	alwaysTerm  = "always()"
+	alwaysTerm  = commentjob.Always
 	failOnlyRun = "exit 1"
 )
 
@@ -99,7 +101,7 @@ func (s checkSteps) job(d wfDoc, j wfJob) []lintreport.Finding {
 	}
 	if k, v := j.get("uses"); k != nil {
 		if name, ok := localWorkflow(j); !ok || !s.required[name] {
-			add(k.Line, "が、required の検査でない reusable workflow `%s` を呼びます。その中の step が検査を飛ばしても、run は成功します", scalarValue(v))
+			add(k.Line, "が、required の検査でない reusable workflow `%s` を呼びます。その中の step が検査を飛ばしても、run は成功します", yamlnode.Scalar(v))
 		}
 	}
 	k, steps := j.get("steps")
@@ -118,7 +120,7 @@ func (s checkSteps) job(d wfDoc, j wfJob) []lintreport.Finding {
 		}
 		runs, isBody := s.step(st, ran, add)
 		body = body || isBody
-		if _, id := lookup(st, "id"); runs && id != nil {
+		if _, id := yamlnode.Lookup(st, "id"); runs && id != nil {
 			ran[id.Value] = true
 		}
 	}
@@ -135,25 +137,25 @@ func (s checkSteps) job(d wfDoc, j wfJob) []lintreport.Finding {
 //   - body: 検査の本体になりうる step。run: を持ち、if: が無いか、always() を除く [termRuns] と [termPart] の項だけの step。
 //     always() の step は、前の step が落ちた後の集計と報告に使うので数えない
 func (s checkSteps) step(st *yaml.Node, ran map[string]bool, add func(line int, format string, args ...any)) (runs, body bool) {
-	uses := stepUses(st)
+	uses := yamlnode.StepUses(st)
 	upload := uploadsVia(uses, s.uploads)
 	tolerated := false
-	if k, _ := lookup(st, continueOnErrorKey); k != nil {
+	if k, _ := yamlnode.Lookup(st, continueOnErrorKey); k != nil {
 		tolerated = true
 		if !uploadsVia(uses, nil) {
 			add(k.Line, "の step が %s を持っています。step が落ちても run が成功し、gate が緑になります。置けるのは、upload-sarif を直接使う step だけです", continueOnErrorKey)
 		}
 	}
-	_, run := lookup(st, "run")
+	_, run := yamlnode.Lookup(st, "run")
 	runs, body = !tolerated, !tolerated && run != nil
-	k, v := lookup(st, "if")
+	k, v := yamlnode.Lookup(st, "if")
 	if k == nil {
 		return runs, body
 	}
 	if upload && s.scanned {
 		return false, false
 	}
-	terms, ok := ifTerms(v)
+	terms, ok := yamlnode.IfTerms(v)
 	if !ok {
 		add(k.Line, "の step の if: を、項の `&&` の積として読めません。検査が飛んだまま run が成功しえます")
 		return false, false
@@ -189,7 +191,7 @@ func (s checkSteps) term(t string, st *yaml.Node, ran map[string]bool) termKind 
 		return termRuns
 	// remover:begin
 	case "inputs." + removedtree.Input:
-		if stepUses(st) == applyRemovalAction {
+		if yamlnode.StepUses(st) == applyRemovalAction {
 			return termSkips
 		}
 		return termUnknown
@@ -207,53 +209,8 @@ func (s checkSteps) term(t string, st *yaml.Node, ran map[string]bool) termKind 
 	return termUnknown
 }
 
-// ifTerms は、if: の値 v を項に分けます。スカラーでないか、項の `&&` の積として読めなければ偽を返す。
-func ifTerms(v *yaml.Node) ([]string, bool) {
-	if v.Kind != yaml.ScalarNode {
-		return nil, false
-	}
-	return topLevelAnd(unwrapExpr(v.Value))
-}
-
-// stepUses は、step の uses: の値を返します。無ければ空。
-func stepUses(st *yaml.Node) string {
-	if st.Kind != yaml.MappingNode {
-		return ""
-	}
-	if _, v := lookup(st, "uses"); v != nil && v.Kind == yaml.ScalarNode {
-		return v.Value
-	}
-	return ""
-}
-
 // failsOnly は、step の run: が、前後の空白を除いて `exit 1` だけかを返します。
 func failsOnly(st *yaml.Node) bool {
-	_, run := lookup(st, "run")
+	_, run := yamlnode.Lookup(st, "run")
 	return run != nil && run.Kind == yaml.ScalarNode && strings.TrimSpace(run.Value) == failOnlyRun
-}
-
-// topLevelAnd は、式 expr を括弧の外の `&&` で分けた項を、前後の空白を除いて返します。括弧の外に `||` があれば偽を返す。
-// 引用符の中は見ない。
-func topLevelAnd(expr string) ([]string, bool) {
-	var terms []string
-	depth, start := 0, 0
-	inQuote := false
-	for i := 0; i < len(expr); i++ {
-		switch c := expr[i]; {
-		case c == '\'':
-			inQuote = !inQuote
-		case inQuote:
-		case c == '(':
-			depth++
-		case c == ')':
-			depth--
-		case depth == 0 && strings.HasPrefix(expr[i:], "||"):
-			return nil, false
-		case depth == 0 && strings.HasPrefix(expr[i:], "&&"):
-			terms = append(terms, strings.TrimSpace(expr[start:i]))
-			start = i + 2
-			i++
-		}
-	}
-	return append(terms, strings.TrimSpace(expr[start:])), true
 }

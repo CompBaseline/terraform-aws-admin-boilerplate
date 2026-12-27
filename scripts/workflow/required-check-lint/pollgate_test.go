@@ -10,6 +10,7 @@ import (
 
 	"scripts/lib/gomodules"
 	"scripts/lib/lintreport"
+	"scripts/lib/yamlnode"
 )
 
 const pollGateSrc = "on:\n" +
@@ -355,41 +356,6 @@ func Test_pollStep(t *testing.T) {
 	}
 }
 
-func Test_scalarValue(t *testing.T) {
-	t.Parallel()
-
-	t.Run("スカラーの値だけを返す", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, "a", scalarValue(yamlNode(t, "a")))
-		assert.Empty(t, scalarValue(yamlNode(t, "[a]")))
-		assert.Empty(t, scalarValue(nil))
-	})
-}
-
-func Test_scalarMap(t *testing.T) {
-	t.Parallel()
-
-	t.Run("値がすべてスカラーで、過不足なく同じときだけ真", func(t *testing.T) {
-		t.Parallel()
-		want := map[string]string{"a": "1"}
-		assert.True(t, scalarMap(yamlNode(t, "a: 1"), want))
-		assert.False(t, scalarMap(yamlNode(t, "a: 1\nb: 2"), want))
-		assert.False(t, scalarMap(yamlNode(t, "a: [1]"), want))
-		assert.False(t, scalarMap(yamlNode(t, "[a]"), want))
-		assert.False(t, scalarMap(nil, want))
-		assert.False(t, scalarMap(nil, nil), "無いことを、空の mapping と同じとは読まない")
-	})
-}
-
-func Test_joinPairs(t *testing.T) {
-	t.Parallel()
-
-	t.Run("名前の順に並べる", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, "`a: 1`、`b: 2`", joinPairs(map[string]string{"b": "2", "a": "1"}))
-	})
-}
-
 func Test_pollShapes(t *testing.T) {
 	t.Parallel()
 	shapes := pollShapes(gatePoll, goCache, gomodules.Download{})
@@ -404,8 +370,8 @@ func Test_leadingStepFindings(t *testing.T) {
 	t.Parallel()
 	named := func(name string) stepShape {
 		return stepShape{what: name, ok: func(st *yaml.Node) bool {
-			_, v := lookup(st, "name")
-			return scalarValue(v) == name
+			_, v := yamlnode.Lookup(st, "name")
+			return yamlnode.Scalar(v) == name
 		}}
 	}
 	shapes := []stepShape{named("one"), named("two")}

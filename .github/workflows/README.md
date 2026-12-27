@@ -568,8 +568,8 @@ runner failure, the lock file remains and later applies fail to acquire the lock
 - **It is not triggered automatically.** A remaining lock is a signal that an apply stopped midway, and before removing it a human looks at the stopped run's
   log. It does not trigger on push either — that would become a path that deletes the lock on every merge
 - **After removing it, rerun the apply run that failed on the lock with "Re-run all jobs".** If `admin`'s tip
-  commit is unchanged, it passes `refuse-stale`. With "Re-run failed jobs", the succeeded identity root job does not enter the new attempt,
-  and the next promotion admission (ADR-0603 decision 40) cannot find success of both identity and workload in the latest attempt
+  commit is unchanged, it passes `refuse-stale`. With "Re-run failed jobs", the succeeded identity root job does not run again.
+  The new attempt lists it with its original start time and result, so an identity success in the latest attempt does not show that identity was applied in that attempt
 - **Dispatch from `admin`** (`gh workflow run terraform-unlock.yaml --ref admin`). The same holds during a hotfix.
   Refusal of old commits (`refuse-stale`) and the dependency on detection (`unlock-infra-code-gate`) are the same as the apply job.
   The job `if:` does not filter by ref; the branches it can be dispatched from are limited to `admin` only by environments `admin-unlock-identity` and `admin-unlock`.
@@ -1032,7 +1032,7 @@ yet gets 15 minutes.
 | `terraform-gates.yaml:tf-lint` | 25 | Runs TFLint, the static Conftest checks and the formatting check in sequence. The sum of the 95th percentiles (4.4 + 1.8 minutes) with the margin of the value before they were merged (15 / 4.4), rounded up to a multiple of 5 |
 | `infra-code-gate.yaml:infra-code-gate` | 10 | Measured under 3 minutes |
 | `notify.yaml:notify`, `tool-outdated-report.yaml:report`, `partitions-drift-report.yaml:report`, `closed-loop-weekly.yaml:weekly` | 15 | No measurable completed run |
-| `repo-lint.yaml:repo-lint` | 30 | No completed run yet. Runs in sequence, in one job, the light checks that read the whole tree or the declarations (the parts are the repo-lint parts in `.github/settings/checks.json`). Set to the sum of the recent durations (1-2 minutes) of each job before they were bundled, allowing for preparation reduced to once |
+| `repo-lint.yaml:repo-lint` | 30 | Measured at most 168 seconds. Light checks are added to this job as parts, so the limit leaves room for them. Runs in sequence, in one job, the light checks that read the whole tree or the declarations (the parts are the repo-lint parts in `.github/settings/checks.json`). |
 | `go-lint.yaml:go-lint` | 25 | Runs golangci-lint and gofmt in sequence. Computed as for `tf-lint` (3.1 + 1.8 minutes, margin 15 / 3.1) |
 | `deploy-gate-<env>.yaml:detect-infra-code`, `plan-gate.yaml:detect-infra-code`, `terraform-apply.yaml:apply-infra-code-gate`, `terraform-apply.yaml:apply-resource-order-check`, `terraform-apply.yaml:apply-layer-check`, `terraform-apply.yaml:apply-root-check` | 15 | No measurable completed run (new) |
 | `removal-gate.yaml:select`, `plan-gate.yaml:select` | 10 | No measurable completed run (new). Runs only the change judgment (`make ci-changes`) |
