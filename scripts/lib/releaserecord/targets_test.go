@@ -1,6 +1,7 @@
 package releaserecord
 
 import (
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -8,10 +9,36 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"scripts/lib/harden"
 	"scripts/lib/releasecheckdecl"
 )
 
 func file(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s)} }
+
+// commentFlow は、検査の job go と、その結果を Pull Request へ書くだけの job を持つ workflow。
+const commentFlow = `on:
+  workflow_call:
+jobs:
+  go:
+    runs-on: x
+    steps:
+      - run: make go
+  comment:
+    needs: [go]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: x
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.go.outputs.body }}
+          path: ${{ runner.temp }}/comment
+          merge-multiple: true
+      - uses: ./.github/actions/upsert-pr-comment
+`
 
 // treeFS は、finops を env/admin と env/prd/identity が呼ぶ木を返す。
 func treeFS() fstest.MapFS {
@@ -50,7 +77,7 @@ func TestReadTargets(t *testing.T) {
 			TestDirs:  map[string][]string{"finops": {"usecases/finops", "usecases/finops/reference"}},
 			Roots:     map[string][]string{"finops": {"env/admin", "env/prd/identity"}},
 			RootTests: map[string]bool{"env/admin": true, "env/prd/identity": false},
-			CheckJobs: map[string][]string{"checkov": {"checkov", "named"}},
+			CheckJobs: map[string][]CheckJob{"checkov": checks("checkov", "named")},
 		}, got)
 	})
 
@@ -126,9 +153,13 @@ func Test_readJobs(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]string{
-		"job が無い":     "on: push\n",
-		"YAML でない":    "jobs: [\n",
-		"job が重なっている": "jobs:\n  a:\n    name: x\n  a:\n    name: y\n",
+		"job が無い":         "on: push\n",
+		"jobs が空":         "jobs: {}\n",
+		"1つの job だけ型が違う":  "jobs:\n  a: {}\n  b:\n    name: [x]\n",
+		"YAML でない":        "jobs: [\n",
+		"step に同じキーが2つ在る": "jobs:\n  a:\n    steps:\n      - run: x\n        run: y\n",
+		"別名を持つ":           "jobs:\n  a: &a\n    name: x\n  b: *a\n",
+		"job が重なっている":     "jobs:\n  a:\n    name: x\n  a:\n    name: y\n",
 	}
 	for name, body := range cases {
 		t.Run(name+"なら ErrTargets", func(t *testing.T) {
@@ -152,7 +183,7 @@ func Test_checkJobs(t *testing.T) {
 		t.Parallel()
 		got, err := checkJobs(treeFS(), []string{"checkov"})
 		require.NoError(t, err)
-		assert.Equal(t, map[string][]string{"checkov": {"checkov", "named"}}, got)
+		assert.Equal(t, map[string][]CheckJob{"checkov": checks("checkov", "named")}, got)
 	})
 
 	t.Run("matrix の job は展開した名前を返す", func(t *testing.T) {
@@ -161,7 +192,7 @@ func Test_checkJobs(t *testing.T) {
 		fsys[".github/workflows/checkov.yaml"] = file("jobs:\n  r:\n    name: r (${{ matrix.shard }}/${{ strategy.job-total }})\n    strategy:\n      fail-fast: false\n      matrix:\n        shard: [1, 2]\n")
 		got, err := checkJobs(fsys, []string{"checkov"})
 		require.NoError(t, err)
-		assert.Equal(t, map[string][]string{"checkov": {"r (1/2)", "r (2/2)"}}, got)
+		assert.Equal(t, map[string][]CheckJob{"checkov": checks("r (1/2)", "r (2/2)")}, got)
 	})
 
 	t.Run("2つの job が同じ名前になれば ErrTargets", func(t *testing.T) {
@@ -171,6 +202,21 @@ func Test_checkJobs(t *testing.T) {
 		_, err := checkJobs(fsys, []string{"checkov"})
 		require.ErrorIs(t, err, ErrTargets)
 	})
+
+	for name, job := range map[string]string{
+		"呼び出しの job が名前を持つ":         "  call-kics:\n    name: x\n    uses: ./.github/workflows/checkov.yaml\n",
+		"呼び出しの job が matrix を持つ":   "  call-kics:\n    uses: ./.github/workflows/checkov.yaml\n    strategy:\n      matrix:\n        a: [1]\n",
+		"ほかの job が検査の job の名前を名乗る": "  other:\n    name: call-checkov / checkov\n    runs-on: x\n",
+	} {
+		t.Run(name+"なら、結果の出所を決められないので ErrTargets", func(t *testing.T) {
+			t.Parallel()
+			fsys := treeFS()
+			fsys[VerifyWorkflow] = file(string(fsys[VerifyWorkflow].Data) + job)
+			_, err := checkJobs(fsys, []string{"checkov"})
+			require.ErrorIs(t, err, ErrTargets)
+			assert.Contains(t, err.Error(), "name と strategy を持てません")
+		})
+	}
 
 	t.Run("検査を呼ぶ job が無ければ ErrTargets", func(t *testing.T) {
 		t.Parallel()
@@ -257,7 +303,6 @@ func Test_jobNames(t *testing.T) {
 	})
 }
 
-// matrixNode は、src の YAML の最上位の node を返す。
 func matrixNode(t *testing.T, src string) *yaml.Node {
 	t.Helper()
 	var doc yaml.Node
@@ -426,16 +471,88 @@ func Test_localWorkflow(t *testing.T) {
 	}
 }
 
-func Test_workflowJobNames(t *testing.T) {
+func Test_calledJobs(t *testing.T) {
 	t.Parallel()
 
 	t.Run("reusable workflow を呼ぶ job は、呼ばれる job まで展開する", func(t *testing.T) {
 		t.Parallel()
 		fsys := treeFS()
 		fsys[".github/workflows/outer.yaml"] = file("jobs:\n  prepare:\n    runs-on: x\n  call-checkov:\n    uses: ./.github/workflows/checkov.yaml\n")
-		got, err := workflowJobNames(fsys, ".github/workflows/outer.yaml")
+		got, err := calledJobs(fsys, ".github/workflows/outer.yaml")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"call-checkov / checkov", "call-checkov / named", "prepare"}, got)
+		assert.Equal(t, checks("call-checkov / checkov", "call-checkov / named", "prepare"), got)
+	})
+
+	t.Run("結果を書くだけの job は、直接でも入れ子でも、その形で決める", func(t *testing.T) {
+		t.Parallel()
+		fsys := treeFS()
+		fsys[".github/workflows/go.yaml"] = file(commentFlow)
+		fsys[".github/workflows/outer.yaml"] = file("jobs:\n  call-go:\n    uses: ./.github/workflows/go.yaml\n")
+		got, err := calledJobs(fsys, ".github/workflows/go.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, []CheckJob{{Name: "comment", CommentOnly: true}, {Name: "go"}}, got)
+		got, err = calledJobs(fsys, ".github/workflows/outer.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, []CheckJob{{Name: "call-go / comment", CommentOnly: true}, {Name: "call-go / go"}}, got)
+	})
+
+	for name, src := range map[string]string{
+		"id が comment で、検査の step を持つ job":   commentFlow + "      - run: make x\n",
+		"Pull Request の外でも走るはずの job":        strings.Replace(commentFlow, " && github.event_name == 'pull_request'", "", 1),
+		"検査の job が comment を名乗り、id は違う job": strings.Replace(commentFlow, "  comment:\n", "  other:\n    name: comment\n", 1),
+	} {
+		t.Run(name+"は、書くだけの job でない", func(t *testing.T) {
+			t.Parallel()
+			require.NotEqual(t, commentFlow, src)
+			fsys := treeFS()
+			fsys[".github/workflows/go.yaml"] = file(src)
+			got, err := calledJobs(fsys, ".github/workflows/go.yaml")
+			require.NoError(t, err)
+			assert.Equal(t, checks("comment", "go"), got)
+		})
+	}
+
+	t.Run("書くだけの job と検査の job が同じ名前になれば ErrTargets", func(t *testing.T) {
+		t.Parallel()
+		fsys := treeFS()
+		fsys[".github/workflows/go.yaml"] = file(strings.Replace(commentFlow, "  go:\n", "  go:\n    name: comment\n", 1))
+		fsys[".github/workflows/outer.yaml"] = file("jobs:\n  call-go:\n    uses: ./.github/workflows/go.yaml\n")
+		_, err := calledJobs(fsys, ".github/workflows/outer.yaml")
+		require.ErrorIs(t, err, ErrTargets)
+	})
+
+	t.Run("入れ子を展開した後で、別の job が書くだけの job の名前を名乗れば ErrTargets", func(t *testing.T) {
+		t.Parallel()
+		fsys := treeFS()
+		fsys[".github/workflows/go.yaml"] = file(commentFlow)
+		fsys[".github/workflows/outer.yaml"] = file("jobs:\n  call-go:\n    uses: ./.github/workflows/go.yaml\n  other:\n    name: call-go / comment\n    runs-on: x\n")
+		_, err := calledJobs(fsys, ".github/workflows/outer.yaml")
+		require.ErrorIs(t, err, ErrTargets)
+	})
+
+	t.Run("三つ組の前に、行で分けると見えない検査の step を置いた job は、書くだけの job でない", func(t *testing.T) {
+		t.Parallel()
+		triple := strings.Join(harden.Render("        uses: "+harden.Action+"@x", nil), "\n") + "\n"
+		with := func(head string) []CheckJob {
+			fsys := treeFS()
+			i := strings.LastIndex(commentFlow, "    steps:\n") + len("    steps:\n")
+			fsys[".github/workflows/go.yaml"] = file(commentFlow[:i] + head + commentFlow[i:])
+			got, err := calledJobs(fsys, ".github/workflows/go.yaml")
+			require.NoError(t, err)
+
+			return got
+		}
+		assert.Equal(t, []CheckJob{{Name: "comment", CommentOnly: true}, {Name: "go"}}, with(triple))
+		assert.Equal(t, checks("comment", "go"), with("      -\n        run: echo x\n"+triple))
+	})
+
+	t.Run("reusable workflow を呼ぶ job の id が comment でも、呼ばれる job で決める", func(t *testing.T) {
+		t.Parallel()
+		fsys := treeFS()
+		fsys[".github/workflows/outer.yaml"] = file("jobs:\n  comment:\n    uses: ./.github/workflows/checkov.yaml\n")
+		got, err := calledJobs(fsys, ".github/workflows/outer.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, checks("comment / checkov", "comment / named"), got)
 	})
 
 	t.Run("2つの workflow が互いを呼べば ErrTargets", func(t *testing.T) {
@@ -443,7 +560,7 @@ func Test_workflowJobNames(t *testing.T) {
 		fsys := treeFS()
 		fsys[".github/workflows/x.yaml"] = file("jobs:\n  a:\n    uses: ./.github/workflows/y.yaml\n")
 		fsys[".github/workflows/y.yaml"] = file("jobs:\n  b:\n    uses: ./.github/workflows/x.yaml\n")
-		_, err := workflowJobNames(fsys, ".github/workflows/x.yaml")
+		_, err := calledJobs(fsys, ".github/workflows/x.yaml")
 		require.ErrorIs(t, err, ErrTargets)
 		assert.Contains(t, err.Error(), "輪になっています")
 	})
@@ -457,32 +574,32 @@ func Test_workflowJobNames(t *testing.T) {
 			t.Parallel()
 			fsys := treeFS()
 			fsys[".github/workflows/outer.yaml"] = file("jobs:\n  a:\n    uses: " + uses + "\n")
-			_, err := workflowJobNames(fsys, ".github/workflows/outer.yaml")
+			_, err := calledJobs(fsys, ".github/workflows/outer.yaml")
 			require.ErrorIs(t, err, ErrTargets)
 		})
 	}
 
 	t.Run("job の名前を辞書順で返す", func(t *testing.T) {
 		t.Parallel()
-		got, err := workflowJobNames(treeFS(), ".github/workflows/checkov.yaml")
+		got, err := calledJobs(treeFS(), ".github/workflows/checkov.yaml")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"checkov", "named"}, got)
+		assert.Equal(t, checks("checkov", "named"), got)
 	})
 
 	t.Run("matrix の job を展開する", func(t *testing.T) {
 		t.Parallel()
 		fsys := treeFS()
 		fsys[".github/workflows/checkov.yaml"] = file("jobs:\n  r:\n    strategy:\n      matrix:\n        shard: [2, 1]\n")
-		got, err := workflowJobNames(fsys, ".github/workflows/checkov.yaml")
+		got, err := calledJobs(fsys, ".github/workflows/checkov.yaml")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"r (1)", "r (2)"}, got)
+		assert.Equal(t, checks("r (1)", "r (2)"), got)
 	})
 
 	t.Run("2つの job が同じ名前になれば ErrTargets", func(t *testing.T) {
 		t.Parallel()
 		fsys := treeFS()
 		fsys[".github/workflows/checkov.yaml"] = file("jobs:\n  a:\n    name: x\n  b:\n    name: x\n")
-		_, err := workflowJobNames(fsys, ".github/workflows/checkov.yaml")
+		_, err := calledJobs(fsys, ".github/workflows/checkov.yaml")
 		require.ErrorIs(t, err, ErrTargets)
 	})
 
@@ -490,13 +607,13 @@ func Test_workflowJobNames(t *testing.T) {
 		t.Parallel()
 		fsys := treeFS()
 		fsys[".github/workflows/checkov.yaml"] = file("jobs:\n  a:\n    name: ${{ github.ref }}\n")
-		_, err := workflowJobNames(fsys, ".github/workflows/checkov.yaml")
+		_, err := calledJobs(fsys, ".github/workflows/checkov.yaml")
 		require.ErrorIs(t, err, ErrTargets)
 	})
 
 	t.Run("workflow が無ければ ErrTargets", func(t *testing.T) {
 		t.Parallel()
-		_, err := workflowJobNames(treeFS(), ".github/workflows/absent.yaml")
+		_, err := calledJobs(treeFS(), ".github/workflows/absent.yaml")
 		require.ErrorIs(t, err, ErrTargets)
 	})
 }

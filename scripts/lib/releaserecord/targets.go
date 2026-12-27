@@ -2,6 +2,7 @@ package releaserecord
 
 import (
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"scripts/lib/commentjob"
 	"scripts/lib/releasecheckdecl"
 	"scripts/lib/xerrors"
 )
@@ -17,7 +19,6 @@ import (
 // ErrTargets は、木から対象を数えられないこと。
 var ErrTargets = xerrors.New("固定した commit の木から対象を数えられません")
 
-// pathErrFormat は、誤りに対象の位置と下の誤りを添える書式。
 const pathErrFormat = "%s: %v"
 
 // VerifyWorkflow は、記録が読む検査の run の workflow（リポジトリ直下からの位置）。宣言の検査ごとに `call-<検査>` の
@@ -125,8 +126,17 @@ func hasTests(fsys fs.FS, dir string) (bool, error) {
 	return false, nil
 }
 
+// CheckJob は、宣言の検査の job。Name は展開した名前、CommentOnly は、結果を Pull Request へ書くだけの job
+// （[commentjob.Is]）かどうか。Pull Request の外の run では必ず飛ぶので、飛んでも検査は欠けない。
+type CheckJob struct {
+	Name        string
+	CommentOnly bool
+}
+
 type workflowJobs struct {
-	Jobs map[string]struct {
+	// commentOnly は、結果を Pull Request へ書くだけの job の id の集合。名前では決めない。
+	commentOnly map[string]bool
+	Jobs        map[string]struct {
 		Uses     string `yaml:"uses"`
 		Name     string `yaml:"name"`
 		Strategy *struct {
@@ -261,9 +271,16 @@ func readJobs(fsys fs.FS, p string) (workflowJobs, error) {
 	if err != nil {
 		return workflowJobs{}, xerrors.Wrapf(ErrTargets, pathErrFormat, p, err)
 	}
-	var w workflowJobs
-	if err := yaml.Unmarshal(raw, &w); err != nil {
+	src, err := commentjob.Read(p, string(raw))
+	if err != nil {
 		return workflowJobs{}, xerrors.Wrapf(ErrTargets, pathErrFormat, p, err)
+	}
+	w := workflowJobs{commentOnly: map[string]bool{}}
+	if err := src.Root.Decode(&w); err != nil {
+		return workflowJobs{}, xerrors.Wrapf(ErrTargets, pathErrFormat, p, err)
+	}
+	for _, j := range src.Jobs {
+		w.commentOnly[j.ID] = commentjob.Is(src, j)
 	}
 	if len(w.Jobs) == 0 {
 		return workflowJobs{}, xerrors.Wrapf(ErrTargets, "%s に job がありません", p)
@@ -273,21 +290,28 @@ func readJobs(fsys fs.FS, p string) (workflowJobs, error) {
 }
 
 // checkJobs は、検査ごとに、scheduled-verify の `call-<検査>` が呼ぶ workflow の job の名前（jobNames）を辞書順で返す。
-// 呼び出しの job が無い、リポジトリの中の workflow を呼ばない、呼ばれる workflow に job が無い、名前を決められない、
+// scheduled-verify の job が name か strategy を持つ、呼び出しの job が無い、リポジトリの中の workflow を呼ばない、呼ばれる workflow に job が無い、名前を決められない、
 // 2つの job が同じ名前になる（1つの job の結果を2つに数えてしまう）、は ErrTargets。
-func checkJobs(fsys fs.FS, checks []string) (map[string][]string, error) {
+func checkJobs(fsys fs.FS, checks []string) (map[string][]CheckJob, error) {
 	verify, err := readJobs(fsys, VerifyWorkflow)
 	if err != nil {
 		return nil, err
 	}
 
-	out := map[string][]string{}
+	// 名前か matrix を持つ job は、ほかの検査の `call-<検査> / <job>` を名乗れる。持たなければ、GitHub が付ける名前は id である。
+	for _, id := range slices.Sorted(maps.Keys(verify.Jobs)) {
+		if j := verify.Jobs[id]; j.Name != "" || j.Strategy != nil {
+			return nil, xerrors.Wrapf(ErrTargets, "%s の %s は、name と strategy を持てません", VerifyWorkflow, id)
+		}
+	}
+
+	out := map[string][]CheckJob{}
 	for _, c := range checks {
 		called, err := calledWorkflow(verify, c)
 		if err != nil {
 			return nil, err
 		}
-		want, err := workflowJobNames(fsys, called)
+		want, err := calledJobs(fsys, called)
 		if err != nil {
 			return nil, err
 		}
@@ -318,10 +342,10 @@ func localWorkflow(p, id, uses string) (string, error) {
 	return called, nil
 }
 
-// workflowJobNames は、workflow（called）の job の名前（jobNames）を辞書順で返す。reusable workflow を呼ぶ job は、GitHub が
-// 付けるとおり、`<呼ぶ job> / <呼ばれる job>` に展開する。読めない、job が無い、名前を決められない、2つの job が同じ名前に
+// calledJobs は、workflow（called）の job を、名前（jobNames）の辞書順で返す。reusable workflow を呼ぶ job は、GitHub が
+// 付けるとおり、`<呼ぶ job> / <呼ばれる job>` に展開し、書くだけの job かは、呼ばれる job の定義で決める。読めない、job が無い、名前を決められない、2つの job が同じ名前に
 // なる、呼び出しが輪になる、は ErrTargets。callers は、called に至る呼び出し元の workflow。
-func workflowJobNames(fsys fs.FS, called string, callers ...string) ([]string, error) {
+func calledJobs(fsys fs.FS, called string, callers ...string) ([]CheckJob, error) {
 	if slices.Contains(callers, called) {
 		return nil, xerrors.Wrapf(ErrTargets, "%s の呼び出しが輪になっています", called)
 	}
@@ -329,7 +353,7 @@ func workflowJobNames(fsys fs.FS, called string, callers ...string) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	var want []string
+	var want []CheckJob
 	for id, j := range w.Jobs {
 		var m *yaml.Node
 		if j.Strategy != nil && !j.Strategy.Matrix.IsZero() {
@@ -340,27 +364,29 @@ func workflowJobNames(fsys fs.FS, called string, callers ...string) ([]string, e
 			return nil, err
 		}
 		if j.Uses == "" {
-			want = append(want, names...)
+			for _, n := range names {
+				want = append(want, CheckJob{Name: n, CommentOnly: w.commentOnly[id]})
+			}
 			continue
 		}
 		p, err := localWorkflow(called, id, j.Uses)
 		if err != nil {
 			return nil, err
 		}
-		inner, err := workflowJobNames(fsys, p, append(slices.Clone(callers), called)...)
+		inner, err := calledJobs(fsys, p, append(slices.Clone(callers), called)...)
 		if err != nil {
 			return nil, err
 		}
 		for _, n := range names {
 			for _, in := range inner {
-				want = append(want, n+" / "+in)
+				want = append(want, CheckJob{Name: n + " / " + in.Name, CommentOnly: in.CommentOnly})
 			}
 		}
 	}
-	slices.Sort(want)
+	slices.SortFunc(want, func(a, b CheckJob) int { return strings.Compare(a.Name, b.Name) })
 	for i := 1; i < len(want); i++ {
-		if want[i] == want[i-1] {
-			return nil, xerrors.Wrapf(ErrTargets, "%s の2つの job が同じ名前 %q になります", called, want[i])
+		if want[i].Name == want[i-1].Name {
+			return nil, xerrors.Wrapf(ErrTargets, "%s の2つの job が同じ名前 %q になります", called, want[i].Name)
 		}
 	}
 

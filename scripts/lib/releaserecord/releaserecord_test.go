@@ -21,6 +21,16 @@ var (
 	otherTr  = strings.Repeat("d", 40)
 )
 
+// checks は、検査の job（書くだけでない job）の並び。
+func checks(names ...string) []CheckJob {
+	out := make([]CheckJob, 0, len(names))
+	for _, n := range names {
+		out = append(out, CheckJob{Name: n})
+	}
+
+	return out
+}
+
 // goodInput は、すべての行を満たす材料を返す。usecase は finops 1つで、env/admin と env/prd/identity から呼ばれる。
 func goodInput() Input {
 	return Input{
@@ -35,9 +45,9 @@ func goodInput() Input {
 			TestDirs:  map[string][]string{"finops": {"usecases/finops"}},
 			Roots:     map[string][]string{"finops": {"env/admin", "env/prd/identity"}},
 			RootTests: map[string]bool{"env/admin": true},
-			CheckJobs: map[string][]string{
-				"terraform-gates": {"tf-lint", "tf-validate-test"},
-				"checkov":         {"checkov"},
+			CheckJobs: map[string][]CheckJob{
+				"terraform-gates": checks("tf-lint", "tf-validate-test"),
+				"checkov":         checks("checkov"),
 			},
 		},
 		Verify: Run{Workflow: "scheduled-verify.yaml", ID: 1, Attempt: 1, Event: Event, Branch: "production", SHA: sha, Status: "completed"},
@@ -81,7 +91,6 @@ func units(stage string, names ...string) []unitresult.Unit {
 	return out
 }
 
-// unmet は、記録の未達の行を「検査 単位: 理由」の形で返す。
 func unmet(r Record) []string {
 	var out []string
 	for _, u := range r.Usecases {
@@ -122,7 +131,6 @@ func TestJudge(t *testing.T) {
 		in.Targets.Roots["zeta"] = []string{"env/admin"}
 		in.Units[1].Units = append(in.Units[1].Units, unitresult.Unit{Stage: StageValidate, Unit: "usecases/zeta", Status: unitresult.Success})
 		in.Units[2].Units = append(in.Units[2].Units, unitresult.Unit{Stage: StageTest, Unit: "usecases/zeta", Status: unitresult.Success})
-		// zeta の lint だけが欠ける。
 		r := Judge(in)
 		require.Len(t, r.Usecases, 2)
 		assert.True(t, r.Usecases[0].Met, "finops: %v", unmet(r))
@@ -423,38 +431,76 @@ func Test_jobRow(t *testing.T) {
 
 	t.Run("期待する job がそれぞれ1つ在り、すべて success なら満たす", func(t *testing.T) {
 		t.Parallel()
-		row := jobRow("s", []string{"a", "b (1/2)"}, []Job{ok("call-s / a"), ok("call-s / b (1/2)"), ok("call-x / a")})
+		row := jobRow("s", checks("a", "b (1/2)"), []Job{ok("call-s / a"), ok("call-s / b (1/2)"), ok("call-x / a")})
 		assert.Equal(t, Row{Check: "s", Unit: "全体", Status: Met}, row)
 	})
 
 	t.Run("接頭辞の違う検査の job を数えない", func(t *testing.T) {
 		t.Parallel()
-		row := jobRow("kics", []string{"kics"}, []Job{ok("call-kics-extra / kics")})
+		row := jobRow("kics", checks("kics"), []Job{ok("call-kics-extra / kics")})
 		assert.Equal(t, "job call-kics / kics がありません", row.Reason)
 	})
 
 	t.Run("同じ検査の job のどれか1つが落ちれば未達", func(t *testing.T) {
 		t.Parallel()
-		row := jobRow("go", []string{"a", "b"}, []Job{ok("call-go / a"), {Name: "call-go / b", Conclusion: "cancelled"}})
+		row := jobRow("go", checks("a", "b"), []Job{ok("call-go / a"), {Name: "call-go / b", Conclusion: "cancelled"}})
 		assert.Equal(t, Row{Check: "go", Unit: "全体", Status: Unmet, Reason: "call-go / b: cancelled"}, row)
 	})
 
 	t.Run("期待の外の job も落ちていれば未達", func(t *testing.T) {
 		t.Parallel()
-		row := jobRow("go", []string{"a"}, []Job{ok("call-go / a"), {Name: "call-go / z", Conclusion: "failure"}})
+		row := jobRow("go", checks("a"), []Job{ok("call-go / a"), {Name: "call-go / z", Conclusion: "failure"}})
 		assert.Equal(t, Row{Check: "go", Unit: "全体", Status: Unmet, Reason: "call-go / z: failure"}, row)
 	})
 
 	t.Run("同じ名前の job が2つあれば未達", func(t *testing.T) {
 		t.Parallel()
-		row := jobRow("go", []string{"a"}, []Job{ok("call-go / a"), ok("call-go / a")})
+		row := jobRow("go", checks("a"), []Job{ok("call-go / a"), ok("call-go / a")})
 		assert.Equal(t, "job call-go / a が 2 件あります", row.Reason)
 	})
 
 	t.Run("matrix の展開の1つが別の名前に替わっていれば未達", func(t *testing.T) {
 		t.Parallel()
-		row := jobRow("g", []string{"rego (1/2)", "rego (2/2)"}, []Job{ok("call-g / rego (1/2)"), ok("call-g / rego (3/2)")})
+		row := jobRow("g", checks("rego (1/2)", "rego (2/2)"), []Job{ok("call-g / rego (1/2)"), ok("call-g / rego (3/2)")})
 		assert.Equal(t, "job call-g / rego (2/2) がありません", row.Reason)
+	})
+
+	want := append(checks("go"), CheckJob{Name: "comment", CommentOnly: true})
+	for _, c := range []string{"success", "skipped"} {
+		t.Run("結果を書くだけの job が "+c+" なら満たす", func(t *testing.T) {
+			t.Parallel()
+			row := jobRow("go", want, []Job{ok("call-go / go"), {Name: "call-go / comment", Conclusion: c}})
+			assert.Equal(t, Row{Check: "go", Unit: "全体", Status: Met}, row)
+		})
+	}
+
+	for name, c := range map[string]struct {
+		jobs []Job
+		want string
+	}{
+		"書くだけの job が落ちた":                   {[]Job{ok("call-go / go"), {Name: "call-go / comment", Conclusion: "failure"}}, "call-go / comment: failure"},
+		"書くだけの job が取り消された":                {[]Job{ok("call-go / go"), {Name: "call-go / comment", Conclusion: "cancelled"}}, "call-go / comment: cancelled"},
+		"書くだけの job が終わっていない":               {[]Job{ok("call-go / go"), {Name: "call-go / comment"}}, "call-go / comment: 未完了"},
+		"書くだけの job が無い":                    {[]Job{ok("call-go / go")}, "job call-go / comment がありません"},
+		"飛んだ書くだけの job が2つ在る":               {[]Job{ok("call-go / go"), {Name: "call-go / comment", Conclusion: "skipped"}, {Name: "call-go / comment", Conclusion: "skipped"}}, "job call-go / comment が 2 件あります"},
+		"書くだけの job と並ぶ検査の job が飛んだ":        {[]Job{{Name: "call-go / go", Conclusion: "skipped"}, {Name: "call-go / comment", Conclusion: "skipped"}}, "call-go / go: skipped"},
+		"書くだけの job が飛び、検査の job が落ちた":       {[]Job{{Name: "call-go / go", Conclusion: "failure"}, {Name: "call-go / comment", Conclusion: "skipped"}}, "call-go / go: failure"},
+		"書くだけの job が飛び、検査の job が取り消された":    {[]Job{{Name: "call-go / go", Conclusion: "cancelled"}, {Name: "call-go / comment", Conclusion: "skipped"}}, "call-go / go: cancelled"},
+		"先に並ぶ書くだけの job が飛び、後の検査の job も飛んだ": {[]Job{{Name: "call-go / comment", Conclusion: "skipped"}, {Name: "call-go / go", Conclusion: "skipped"}}, "call-go / go: skipped"},
+		"先に並ぶ書くだけの job が飛び、後の検査の job が落ちた": {[]Job{{Name: "call-go / comment", Conclusion: "skipped"}, {Name: "call-go / go", Conclusion: "failure"}}, "call-go / go: failure"},
+		"木に無い、名前だけが似た job が飛んだ":            {[]Job{ok("call-go / go"), ok("call-go / comment"), {Name: "call-go / x / comment", Conclusion: "skipped"}}, "call-go / x / comment: skipped"},
+	} {
+		t.Run(name+"なら未達", func(t *testing.T) {
+			t.Parallel()
+			row := jobRow("go", want, c.jobs)
+			assert.Equal(t, Row{Check: "go", Unit: "全体", Status: Unmet, Reason: c.want}, row)
+		})
+	}
+
+	t.Run("名前が comment でも、書くだけの job の形でなければ、飛べば未達", func(t *testing.T) {
+		t.Parallel()
+		row := jobRow("go", checks("comment", "go"), []Job{ok("call-go / go"), {Name: "call-go / comment", Conclusion: "skipped"}})
+		assert.Equal(t, Row{Check: "go", Unit: "全体", Status: Unmet, Reason: "call-go / comment: skipped"}, row)
 	})
 }
 
