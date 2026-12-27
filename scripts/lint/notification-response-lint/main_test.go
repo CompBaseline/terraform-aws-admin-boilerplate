@@ -21,56 +21,56 @@ import (
 const (
 	otherDoc = "docs/setup/notification-response.xx.md"
 	envMain  = `module "a" {
-  source = "../../usecases/a"
+	source = "../../usecases/a"
 }
 `
 	mainTF = `locals {
-  kinds = {
-    failed = { metric = "x" }
-    "sent" = { metric = "y" }
-  }
+	kinds = {
+		failed = { metric = "x" }
+		"sent" = { metric = "y" }
+	}
 }
 
 resource "aws_cloudwatch_log_metric_filter" "f" {
-  for_each = local.kinds
+	for_each = local.kinds
 }
 
 resource "aws_cloudwatch_metric_alarm" "many" {
-  for_each      = aws_cloudwatch_log_metric_filter.f
-  alarm_actions = [var.notify_topic_arn]
+	for_each      = aws_cloudwatch_log_metric_filter.f
+	alarm_actions = [var.notify_topic_arn]
 }
 
 resource "aws_budgets_budget" "b" {
-  notification {
-    notification_type         = "ACTUAL"
-    threshold                 = 85
-    subscriber_sns_topic_arns = [var.notification_topic_arn]
-  }
-  notification {
-    notification_type         = "FORECASTED"
-    threshold                 = 100
-    subscriber_sns_topic_arns = [var.notification_topic_arn]
-  }
+	notification {
+		notification_type         = "ACTUAL"
+		threshold                 = 85
+		subscriber_sns_topic_arns = [var.notification_topic_arn]
+	}
+	notification {
+		notification_type         = "FORECASTED"
+		threshold                 = 100
+		subscriber_sns_topic_arns = [var.notification_topic_arn]
+	}
 }
 
 resource "aws_scheduler_schedule" "s" {
-  target {
-    arn = var.topic_arn
-  }
+	target {
+		arn = var.topic_arn
+	}
 }
 
 resource "aws_chatbot_slack_channel_configuration" "c" {
-  sns_topic_arns = [var.topic_arn]
+	sns_topic_arns = [var.topic_arn]
 }
 
 resource "aws_sqs_queue" "q" {
-  name = "q"
-  lifecycle {
-    precondition {
-      condition     = var.notify_topic_arn != ""
-      error_message = "x"
-    }
-  }
+	name = "q"
+	lifecycle {
+		precondition {
+			condition     = var.notify_topic_arn != ""
+			error_message = "x"
+		}
+	}
 }
 `
 )
@@ -150,7 +150,7 @@ func Test_run(t *testing.T) {
 			docFile + ": 通知 a/m/aws_cloudwatch_metric_alarm.new の行がありません",
 		},
 		"for_each の key を足して行を足さない": {
-			map[string]string{module: strings.Replace(mainTF, "    failed =", "    late = {}\n    failed =", 1)},
+			map[string]string{module: strings.Replace(mainTF, "\t\tfailed =", "\t\tlate = {}\n\t\tfailed =", 1)},
 			"通知 a/m/aws_cloudwatch_metric_alarm.many[late] の行がありません",
 		},
 		"通知の無い行が残る": {
@@ -264,7 +264,7 @@ func Test_run(t *testing.T) {
 		"外の module を呼ぶ":             {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"example/x/aws\"\n}\n"}, errShape},
 		"module の呼び出しが輪になる":         {map[string]string{"usecases/a/more.tf": "module \"x\" {\n  source = \"../a\"\n}\n"}, errShape},
 		"for_each の key が式":         {map[string]string{module: alarm("  for_each = { (var.k) = 1 }\n  alarm_actions = [var.notify_topic_arn]")}, errShape},
-		"Budgets の dynamic":         {map[string]string{module: strings.Replace(mainTF, "  notification {", "  dynamic \"notification\" {", 1)}, errShape},
+		"Budgets の dynamic":         {map[string]string{module: strings.Replace(mainTF, "\tnotification {", "\tdynamic \"notification\" {", 1)}, errShape},
 		"env がユースケースの中の module を呼ぶ": {map[string]string{"env/dev/main.tf": envMain + "module \"b\" {\n  source = \"../../usecases/a/internal/m\"\n}\n"}, errShape},
 		"構文の木だけが見つける送り手":            {map[string]string{module: mainTF + "\nresource \"aws_scheduler\\u005fschedule\" \"x\" {\n  a = var.topic_arn\n}\n"}, errCount},
 		"構文の木だけが見つける env の呼び出し":     {map[string]string{"env/dev/main.tf": "module \"a\" {\n  source = \"${\"../../usecases/a\"}\"\n}\n"}, errCount},
@@ -377,17 +377,17 @@ func Test_run_expansions(t *testing.T) {
 		}
 	}
 	const replication = `locals {
-  replication_alarms = { failed = {}, delayed = {} }
-  replication_rules = local.guardduty == null ? [{ id = "config-to-vault", prefix = "AWSLogs/" }] : [
-    for a in local.finding_accounts : { id = "guardduty-to-vault-${a}", prefix = "AWSLogs/${a}/GuardDuty/" }
-  ]
-  rule_alarms = merge([for r in local.replication_rules : {
-    for kind, a in local.replication_alarms : (local.guardduty == null ? kind : "${trimprefix(r.id, "guardduty-to-vault-")}-${kind}") => merge(a, { rule_id = r.id })
-  }]...)
+	replication_alarms = { failed = {}, delayed = {} }
+	replication_rules = local.guardduty == null ? [{ id = "config-to-vault", prefix = "AWSLogs/" }] : [
+		for a in local.finding_accounts : { id = "guardduty-to-vault-${a}", prefix = "AWSLogs/${a}/GuardDuty/" }
+	]
+	rule_alarms = merge([for r in local.replication_rules : {
+		for kind, a in local.replication_alarms : (local.guardduty == null ? kind : "${trimprefix(r.id, "guardduty-to-vault-")}-${kind}") => merge(a, { rule_id = r.id })
+	}]...)
 }
 resource "aws_cloudwatch_metric_alarm" "replication" {
-  for_each      = local.rule_alarms
-  alarm_actions = [var.notify_topic_arn]
+	for_each      = local.rule_alarms
+	alarm_actions = [var.notify_topic_arn]
 }
 `
 	all := []string{config + "[failed]", config + "[delayed]", guard + "[failed]", guard + "[delayed]"}
@@ -406,8 +406,8 @@ resource "aws_cloudwatch_metric_alarm" "replication" {
 	})
 
 	broken := map[string][2]string{
-		"種類の locals が無い":   {"  replication_alarms = {", "  other = {"},
-		"展開の locals が無い":   {"  rule_alarms = merge", "  other = merge"},
+		"種類の locals が無い":   {"\treplication_alarms = {", "\tother = {"},
+		"展開の locals が無い":   {"\trule_alarms = merge", "\tother = merge"},
 		"展開の式にだけ種類が足されている": {"a in local.replication_alarms", "a in merge(local.replication_alarms, { extra = {} })"},
 		"規則の ID の接頭辞が違う":   {`id = "guardduty-to-vault-`, `id = "gd-to-vault-`},
 		"for_each の式が違う":   {"= local.rule_alarms", "= local.replication_alarms"},
@@ -432,11 +432,11 @@ func Test_run_gates(t *testing.T) {
 	const (
 		id    = "ops-notification/heartbeat/aws_scheduler_schedule.us_east_1"
 		sched = `locals {
-  us_east_1_count = var.us_east_1_name == null ? 0 : 1
+	us_east_1_count = var.us_east_1_name == null ? 0 : 1
 }
 resource "aws_scheduler_schedule" "us_east_1" {
-  count = local.us_east_1_count
-  a     = var.us_east_1_topic_arn
+	count = local.us_east_1_count
+	a     = var.us_east_1_topic_arn
 }
 `
 		on  = "notify_global_metric_alarms = true"
@@ -853,17 +853,17 @@ func Test_module_gated(t *testing.T) {
 
 	const id = "ops-notification/heartbeat/aws_scheduler_schedule.us_east_1"
 	m := mod(t, "ops-notification/heartbeat", `locals {
-  us_east_1_count = var.us_east_1_name == null ? 0 : 1
-  heartbeat_args  = { us_east_1_name = "${local.name_prefix}-ops-us-east-1" }
+	us_east_1_count = var.us_east_1_name == null ? 0 : 1
+	heartbeat_args  = { us_east_1_name = "${local.name_prefix}-ops-us-east-1" }
 }
 module "heartbeat" {
-  us_east_1_name = var.notify_global_metric_alarms ? local.heartbeat_args.us_east_1_name : null
+	us_east_1_name = var.notify_global_metric_alarms ? local.heartbeat_args.us_east_1_name : null
 }
 resource "aws_scheduler_schedule" "us_east_1" {
-  count = local.us_east_1_count
+	count = local.us_east_1_count
 }
 resource "aws_scheduler_schedule" "other" {
-  count = 1
+	count = 1
 }
 `)
 	m.caller, m.call = m, m.calls[0]
