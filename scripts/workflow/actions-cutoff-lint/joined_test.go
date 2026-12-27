@@ -47,45 +47,56 @@ func evalRows(t *testing.T, rows []judgeRow, runs map[string]stepRun) string {
 	return b.String()
 }
 
+// runsWith は、検査 id の結果を run に替え、ほかの検査 checks を成功にした、step ごとの結果を返します。id が空なら全部を成功にする。
+func runsWith(checks []joinedCheck, id string, run stepRun) map[string]stepRun {
+	out := map[string]stepRun{}
+	for _, k := range checks {
+		out[k.id] = stepRun{"success", ""}
+		if k.status {
+			out[k.id] = stepRun{"success", "success"}
+		}
+	}
+	if id != "" {
+		out[id] = run
+	}
+	return out
+}
+
+// badRuns は、検査 k の、判定が落とすべき結果を返します。
+func badRuns(k joinedCheck) []stepRun {
+	runs := []stepRun{{"failure", ""}, {"skipped", ""}, {"cancelled", ""}}
+	if k.status {
+		// 落ちを status に書いて成功で終わった step と、status を書かずに終わった step。
+		runs = append(runs, stepRun{"success", "failure"}, stepRun{"success", ""})
+	}
+	return runs
+}
+
 func Test_joinedJudge(t *testing.T) {
 	t.Parallel()
 	for _, c := range joinedJobs {
 		t.Run(filepath.Base(c.file), func(t *testing.T) {
 			t.Parallel()
 			script, rows := realJudge(t, c.file, c.job)
-			// with は、検査 id の結果を run に替え、ほかを成功にした、step ごとの結果。
-			with := func(id string, run stepRun) map[string]stepRun {
-				out := map[string]stepRun{}
-				for _, k := range c.checks {
-					out[k.id] = stepRun{"success", ""}
-					if k.status {
-						out[k.id] = stepRun{"success", "success"}
-					}
-				}
-				if id != "" {
-					out[id] = run
-				}
-				return out
-			}
-
-			ok, out := runRaw(t, script, evalRows(t, rows, with("", stepRun{})))
+			ok, out := runRaw(t, script, evalRows(t, rows, runsWith(c.checks, "", stepRun{})))
 			assert.True(t, ok, out)
 			ok, out = runRaw(t, script, "\n")
 			assert.False(t, ok, "判定する行が無い")
 			assert.Contains(t, out, "判定する step が1つもありません")
 			for _, bad := range c.checks {
-				runs := []stepRun{{"failure", ""}, {"skipped", ""}, {"cancelled", ""}}
-				if bad.status {
-					// 落ちを status に書いて成功で終わった step と、status を書かずに終わった step。
-					runs = append(runs, stepRun{"success", "failure"}, stepRun{"success", ""})
-				}
-				for _, run := range runs {
-					ok, out := runRaw(t, script, evalRows(t, rows, with(bad.id, run)))
-					assert.False(t, ok, "%s が %+v でも緑になった", bad.id, run)
-					assert.Contains(t, out, "success でない step: "+bad.id)
-				}
+				assertRejected(t, script, rows, c.checks, bad)
 			}
 		})
+	}
+}
+
+// assertRejected は、検査 bad だけが成功でない結果のどれでも、判定の run が bad を名指して落ちることを確かめます。
+func assertRejected(t *testing.T, script string, rows []judgeRow, checks []joinedCheck, bad joinedCheck) {
+	t.Helper()
+	for _, run := range badRuns(bad) {
+		ok, out := runRaw(t, script, evalRows(t, rows, runsWith(checks, bad.id, run)))
+		assert.False(t, ok, "%s が %+v でも緑になった", bad.id, run)
+		assert.Contains(t, out, "success でない step: "+bad.id)
 	}
 }
 
