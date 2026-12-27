@@ -59,10 +59,9 @@ func Test_checkStepFindings(t *testing.T) {
 			assert.Empty(t, checkStepFindings(in, map[string]wfDoc{"a.yaml": parsed(t, "wf/a.yaml", prOnly)}, map[string]bool{"a.yaml": true}))
 		})
 
-		t.Run("部分を持つ検査の選びの job は見ない", func(t *testing.T) {
+		t.Run("部分を持つ検査の選びの step は見ない", func(t *testing.T) {
 			t.Parallel()
-			src := strings.Replace(prOnly, "  a:\n", "  select:\n", 1)
-			assert.Empty(t, stepFindingsOf(t, "a.yaml", src))
+			assert.Empty(t, stepFindingsOf(t, "a.yaml", stepsSrc(selectStepSrc+stepsBody)))
 		})
 
 		t.Run("egress が生成した三つ組は見ない", func(t *testing.T) {
@@ -85,11 +84,15 @@ func Test_checkStepFindings(t *testing.T) {
 			}
 		})
 
-		t.Run("部分を持たない検査の job `select` は見る", func(t *testing.T) {
+		t.Run("job `select` も見る", func(t *testing.T) {
 			t.Parallel()
 			got := stepFindingsOf(t, "c.yaml", strings.Replace(prOnly, "  a:\n", "  select:\n", 1))
 			require.Len(t, got, 2, messages(got))
 			assert.Contains(t, got[0].Message, "job `select` の step の if: の項")
+			got = stepFindingsOf(t, "a.yaml", strings.Replace(prOnly, "  a:\n", "  select:\n", 1))
+			require.Len(t, got, 2, messages(got), "部分を持つ検査でも見る")
+			assert.Contains(t, got[0].Message, "job `select` の step の if: の項")
+			assert.Contains(t, got[1].Message, "job `select` に、検査の本体になる step")
 		})
 
 		t.Run("reusable workflow を呼ぶ job は、required の検査の workflow なら違反0件、required でない検査の workflow なら違反", func(t *testing.T) {
@@ -176,13 +179,30 @@ func Test_checkSteps_jobs(t *testing.T) {
 	t.Parallel()
 
 	const bad = "      - run: make x\n        if: github.actor == 'x'\n"
-	selecting := strings.Replace(stepsSrc(bad), "  a:\n", "  select:\n", 1)
-
-	t.Run("部分を持つ検査でだけ、選びの job を見ない", func(t *testing.T) {
+	t.Run("部分を持つ検査でだけ、決めた形の選びの step を見ない", func(t *testing.T) {
 		t.Parallel()
-		d := parsed(t, "a.yaml", selecting)
-		assert.Empty(t, checkSteps{parts: map[string]bool{"p": true}}.jobs(d))
-		assert.NotEmpty(t, checkSteps{}.jobs(d))
+		parted := checkSteps{parts: map[string]bool{"p": true}}
+		d := parsed(t, "a.yaml", stepsSrc(selectStepSrc+"      - run: make a\n"))
+		assert.Empty(t, parted.jobs(d))
+		const cond = "項 `github.event_name == 'pull_request'` を、この step には置けません"
+		got := checkSteps{}.jobs(d)
+		require.Len(t, got, 1, messages(got))
+		assert.Contains(t, got[0].Message, cond)
+		other := swap(t, selectStepSrc, "make ci-changes", "make ci-other")
+		got = parted.jobs(parsed(t, "a.yaml", stepsSrc(other+"      - run: make a\n")))
+		require.Len(t, got, 1, "id だけが同じ step: "+messages(got))
+		assert.Contains(t, got[0].Message, cond)
+	})
+
+	t.Run("選びの step の後ろの step は見て、選びの step を検査の本体に数えない", func(t *testing.T) {
+		t.Parallel()
+		parted := checkSteps{parts: map[string]bool{"p": true}}
+		got := parted.jobs(parsed(t, "a.yaml", stepsSrc(selectStepSrc+"      - run: make a\n"+bad)))
+		require.Len(t, got, 1, messages(got))
+		assert.Contains(t, got[0].Message, "項 `github.actor == 'x'`")
+		got = parted.jobs(parsed(t, "a.yaml", stepsSrc(selectStepSrc)))
+		require.Len(t, got, 1, messages(got))
+		assert.Contains(t, got[0].Message, "検査の本体になる step")
 	})
 
 	t.Run("結果を書く job は見ない", func(t *testing.T) {
