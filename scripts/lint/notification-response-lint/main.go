@@ -19,6 +19,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"io/fs"
@@ -120,7 +121,6 @@ var (
 	markerRe   = regexp.MustCompile(`<!-- notification: (\S+) -->`)
 	topicVarRe = regexp.MustCompile(`(^|_)topic_arn$`)
 	localRe    = regexp.MustCompile(`^\.\.?/`)
-	codeRe     = regexp.MustCompile("`[^`]*`")
 	ruleRe     = regexp.MustCompile(`^\|(?: *:?-+:? *\|)+ *$`)
 )
 
@@ -218,13 +218,8 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 	for i, line := range strings.Split(string(src), "\n") {
 		l := mdscan.Line{Number: i + 1, Text: line}
 		at := sc.Next(l)
-		// インラインコードの中の印は、印の説明であって印ではない。消した跡に印ができないよう、文字を残す。
-		if strings.Contains(line, markerStart) && strings.Contains(line, "``") {
-			return nil, xerrors.Wrapf(errShape, "%s:%d の、重ねたバッククォートと並ぶ識別子の印", rel, l.Number)
-		}
-		shown := codeRe.ReplaceAllString(line, "`")
-		ids := markerRe.FindAllStringSubmatch(shown, -1)
-		if strings.Count(shown, markerStart) != len(ids) {
+		ids, ok := markers(line, at.Visible)
+		if !ok {
 			return nil, xerrors.Wrapf(errShape, "%s:%d の識別子の印", rel, l.Number)
 		}
 		text := !at.Fence && !at.Comment
@@ -237,7 +232,7 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 			tableLine++
 			switch tableLine {
 			case 1:
-				columns = cells(shown)
+				columns = cells(line)
 			case 2:
 				table = ruleRe.MatchString(line) && cells(line) == columns
 			}
@@ -251,10 +246,10 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 			}
 			continue
 		}
-		for _, m := range ids {
-			rows = append(rows, m[1])
-			if !slices.Contains(declared, m[1]) {
-				problems = append(problems, fmt.Sprintf("%s:%d: %s は、env から使うユースケースが送る通知ではありません", rel, l.Number, m[1]))
+		for _, id := range ids {
+			rows = append(rows, id)
+			if !slices.Contains(declared, id) {
+				problems = append(problems, fmt.Sprintf("%s:%d: %s は、env から使うユースケースが送る通知ではありません", rel, l.Number, id))
 			}
 		}
 		marked = marked || len(ids) > 0
@@ -278,7 +273,22 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 	return problems, nil
 }
 
-// cells は、表の行 row の列の数を返します。
+// markers は、行 line の識別子の印の識別子を返します。形の崩れた印が在れば、ok は偽です。visible は、line から HTML
+// コメントを除いた文字です。そこにも残る印は、インラインコードの中に在る説明で、印ではありません。
+func markers(line, visible string) (ids []string, ok bool) {
+	for _, m := range markerRe.FindAllStringSubmatch(line, -1) {
+		ids = append(ids, m[1])
+	}
+	for _, m := range markerRe.FindAllStringSubmatch(visible, -1) {
+		if i := slices.Index(ids, m[1]); i >= 0 {
+			ids = slices.Delete(ids, i, i+1)
+		}
+	}
+
+	return ids, strings.Count(line, markerStart)-strings.Count(visible, markerStart) == len(ids)
+}
+
+// cells は、表の行 row の列の数を返します。インラインコードの中の `|` も、逃がしていなければ列を分けます。
 func cells(row string) int {
 	return strings.Count(strings.TrimSuffix(strings.TrimSpace(row), "|"), "|") - strings.Count(row, `\|`)
 }
@@ -329,6 +339,12 @@ func usedUsecases(base string) (map[string][]*hclsyntax.Block, error) {
 func scanTokens(src []byte, visit func(ts hclsyntax.Tokens, depth int, top string)) {
 	// 字句の誤りは、同じファイルを構文の木にする parse が報告する。
 	tokens, _ := hclsyntax.LexConfig(src, "", hcl.InitialPos)
+	for i, t := range tokens {
+		// 行末のコメントの字句は、改行を含む。
+		if t.Type == hclsyntax.TokenComment && bytes.HasSuffix(t.Bytes, []byte("\n")) {
+			tokens[i].Type = hclsyntax.TokenNewline
+		}
+	}
 	tokens = slices.DeleteFunc(tokens, func(t hclsyntax.Token) bool {
 		return t.Type == hclsyntax.TokenComment || t.Type == hclsyntax.TokenOParen || t.Type == hclsyntax.TokenCParen
 	})
@@ -635,19 +651,29 @@ func (m *module) check(b *hclsyntax.Block, pins []pin) error {
 	return nil
 }
 
-// objectValue は、object のリテラル expr の key の値を返します。無ければ nil です。
+// objectValue は、object のリテラル expr の key の値を返します。無いか、2つ以上在るか、
+// 読めない key が在って決められなければ nil です。
 func objectValue(expr hclsyntax.Expression, key string) hclsyntax.Expression {
 	obj, ok := expr.(*hclsyntax.ObjectConsExpr)
 	if !ok {
 		return nil
 	}
+	var value hclsyntax.Expression
 	for _, item := range obj.Items {
-		if v, diags := item.KeyExpr.Value(nil); !diags.HasErrors() && v.Type() == cty.String && v.AsString() == key {
-			return item.ValueExpr
+		v, diags := item.KeyExpr.Value(nil)
+		if diags.HasErrors() || v.Type() != cty.String {
+			return nil
 		}
+		if v.AsString() != key {
+			continue
+		}
+		if value != nil {
+			return nil
+		}
+		value = item.ValueExpr
 	}
 
-	return nil
+	return value
 }
 
 // keys は、for_each の式の key を返します。object のリテラルと、同じ module の locals か resource への参照だけを読みます。
