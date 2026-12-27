@@ -26,6 +26,9 @@ var errBaseChange = xerrors.New("gate を起動した base の変更が Pull Req
 // changeTolerance は、履歴の変更の時刻が、payload の Pull Request の更新の時刻より前でも同じ変更とみなす幅。
 const changeTolerance = time.Minute
 
+// pullErrFormat は、Pull Request の番号と、読めない理由を示す文の形。
+const pullErrFormat = "Pull Request %d: %v"
+
 // ownPull は、gate を起動した Pull Request。headRepo は head のリポジトリの ID（消えていれば零）。baseFrom は、base の変更で
 // 起動したときの前の base（ほかのイベントでは空）で、updatedAt はそのときの Pull Request の更新の時刻。gateCreated は、gate の run の作成の時刻。
 type ownPull struct {
@@ -134,7 +137,7 @@ func ghPull(ctx context.Context, client *http.Client, u, repo, token string, num
 	owner, name, _ := strings.Cut(repo, "/")
 	query, err := json.Marshal(map[string]any{"query": pullQuery, "variables": map[string]any{"owner": owner, "name": name, "number": number}})
 	if err != nil {
-		return pullState{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d: %v", number, err)
+		return pullState{}, xerrors.Wrapf(errRunsAPI, pullErrFormat, number, err)
 	}
 	body, rate, err := ghSend(ctx, client, http.MethodPost, u, token, query)
 	if err != nil {
@@ -158,7 +161,7 @@ func ghPull(ctx context.Context, client *http.Client, u, repo, token string, num
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
-		return pullState{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d: %v", number, err)
+		return pullState{}, xerrors.Wrapf(errRunsAPI, pullErrFormat, number, err)
 	}
 	for _, e := range res.Errors {
 		if e.Type == "RATE_LIMITED" {
@@ -289,7 +292,7 @@ func ghPullInfo(ctx context.Context, client *http.Client, root, token string, nu
 		} `json:"base"`
 	}
 	if err := json.Unmarshal(body, &p); err != nil {
-		return pullInfo{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d: %v", number, err)
+		return pullInfo{}, xerrors.Wrapf(errRunsAPI, pullErrFormat, number, err)
 	}
 	if p.Number != number || p.State == "" || p.UpdatedAt.IsZero() || rate.at.IsZero() || p.Head.SHA == "" || p.Head.Ref == "" || p.Base.Ref == "" || p.AutoMerge == nil {
 		return pullInfo{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d の応答に、番号・状態・auto-merge・更新と応答の時刻・head・base のどれかがありません", number)
