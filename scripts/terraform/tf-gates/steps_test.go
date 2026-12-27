@@ -338,11 +338,11 @@ func Test_runEachN(t *testing.T) {
 	t.Run("並列で打ち切ったら、新しい対象を配らない", func(t *testing.T) {
 		t.Parallel()
 		targets, cmdOf := shTargets(t, map[string]string{"a": "echo a の診断; exit 1", "b": "echo b", "c": "echo c"}, "a", "b", "c")
-		// b は、a の打ち切りの出力が流れるまで待つ。a は止めを配る側へ伝えてから出力するので、b が枠を返す時には
-		// 止めが記録されている。
+		// a は、b が配られるまで待つ（先に打ち切ると b も配られない）。b は、a の打ち切りの出力が流れるまで待つ。a は止めを
+		// 配る側へ伝えてから出力するので、b が枠を返す時には止めが記録されている。
 		w := &signalWriter{sub: "a の診断", ch: make(chan struct{})}
 		var cCalled atomic.Bool
-		err := runEachN("tf-x", targets, w, detectLint, 2, func(tg target) *exec.Cmd {
+		err := runEachN("tf-x", targets, w, detectLint, 2, after(func(tg target) *exec.Cmd {
 			switch tg.rel {
 			case "b":
 				<-w.ch
@@ -350,7 +350,7 @@ func Test_runEachN(t *testing.T) {
 				cCalled.Store(true)
 			}
 			return cmdOf(tg)
-		})
+		}, "a", "b"))
 		require.ErrorIs(t, err, errToolFailed)
 		assert.False(t, cCalled.Load(), "打ち切った後の対象を配らない")
 		assert.Equal(t, "a の診断\nb\n", w.buf.String())
