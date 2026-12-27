@@ -139,6 +139,18 @@ jobs:
           # doc-language:replace-end
           git add -A
 
+      # sample:begin
+      # 派生リポジトリの初期化の直後の木を、呼ぶ検査に見せる。派生リポジトリは自分のノートを持つので、サンプルと一緒に外す。
+      - name: Remove the release notes as the initialization does
+        run: |
+          bin="$RUNNER_TEMP/repo-setup"
+          GOWORK=off go -C scripts build -mod=readonly -o "$bin" ./repo/repo-setup
+          "$bin" prune-release-notes
+          git add -A
+          left="$(git ls-files -- .github/release ':(exclude).github/release/README.md' ':(exclude).github/release/v0.0.0.md')"
+          test -z "$left" || { echo "release notes remain: $left"; exit 1; }
+      # sample:end
+
       - name: No mention of the removal remains
         shell: bash
         run: |
