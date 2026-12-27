@@ -50,8 +50,8 @@ does not exclude them, and they rank the same as the canonical.
 **Identifying the canonical is a separate step from reading it** — and that step is the one that
 decides whether the answer is correct.
 
-Each canonical has its Japanese translation `X.ja.md` beside it (ADR-0701 decision 7). The translation
-follows the canonical, so read the canonical `X.md`, not the translation.
+Each canonical has its Japanese translation `X.ja.md` beside it (ADR-0701 decision 7). The translation <!-- doc-pair:line -->
+follows the canonical, so read the canonical `X.md`, not the translation. <!-- doc-pair:line -->
 
 That is why this skill's output separates Evidence from Interpretation. The point is not politeness
 about uncertainty; it is that a reader can only overturn a claim whose basis is visible.
@@ -121,8 +121,12 @@ Rationale question, and they resolve in different corpora.
 This is the step the skill exists for, and the one that decides whether the answer is trustworthy.
 
 **You cannot conclude anything from a file you never opened, and this corpus is too large to have
+<!-- doc-pair:replace-begin -->
 opened it by accident.** 518 canonical Markdown files (after excluding 495 `*.ja.md` mirrors and 144
 generated copies), 110 ADRs, 150 package READMEs, 52 `.mk` files — plus the code. Whatever you read,
+<!-- doc-pair:replace-with -->
+<!-- = opened it by accident.** 518 canonical Markdown files (after excluding 144 generated copies), 110 ADRs, 150 package READMEs, 52 `.mk` files — plus the code. Whatever you read, -->
+<!-- doc-pair:replace-end -->
 most of it stayed unread, so *absence of a hit is not absence of an answer*.
 
 Grep does not rescue this, and `AGENTS.md` says why in as many words: **a document is named for the
@@ -329,7 +333,11 @@ in this skill's judgment would then silently redirect every flow that passed thr
 - [ ] Question classified; what an absence would mean is settled before searching.
 - [ ] Indexes read by concern before any keyword search; `repo-ops` section 0 read at runtime.
 - [ ] Frontier recorded — which indexes in full, which README chain, which globs.
+<!-- doc-pair:replace-begin -->
 - [ ] No `*.ja.md` read; generated trees excluded from search.
+<!-- doc-pair:replace-with -->
+<!-- = - [ ] Generated trees excluded from search. -->
+<!-- doc-pair:replace-end -->
 - [ ] Every cited source actually opened; symbols and paths, no line numbers.
 - [ ] Evidence and Interpretation separated; scope claims backed by exhaustive search.
 - [ ] Currency checked where the answer depends on it; conflicts reported with both sources.

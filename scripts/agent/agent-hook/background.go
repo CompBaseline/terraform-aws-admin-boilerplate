@@ -228,13 +228,23 @@ func tryLock(path string) (func(), bool) {
 	if err != nil {
 		return nil, false
 	}
+
+	return lockOpened(f)
+}
+
+// lockOpened は、開いた f に tryLock の flock を取ります。取れなければ f を閉じる。
+func lockOpened(f *os.File) (func(), bool) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 
 		return nil, false
 	}
 
-	return func() { _ = f.Close() }, true
+	// 並行に起動した子プロセスが fd の写しを exec まで持つので、閉じるだけではすぐに外れない。
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, true
 }
 
 // buildTree は、木 root で `make -s agent-hook-build` を rebuildTimeout の内で走らせ、出力をログへ書きます。make を新しい

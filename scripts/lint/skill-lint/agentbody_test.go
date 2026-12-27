@@ -2,15 +2,14 @@ package main
 
 import (
 	"os"
-	"path/filepath"
+	"path/filepath" // doc-pair:line
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/lintreport"
-
-	"scripts/lib/testenv"
+	"scripts/lib/testenv" // doc-pair:line
 )
 
 func Test_collectAgentBodies(t *testing.T) {
@@ -40,6 +39,7 @@ func Test_collectAgentBodies(t *testing.T) {
 			}, got)
 		})
 
+		// doc-pair:begin
 		t.Run("Claude Code の側の役の隣に訳が在れば、正本の後ろに訳の本文も返す", func(t *testing.T) {
 			t.Parallel()
 			root := fixture(t, map[string]string{
@@ -56,6 +56,7 @@ func Test_collectAgentBodies(t *testing.T) {
 			}, got)
 		})
 
+		// doc-pair:end
 		// 欠けは checkAgentDecl が違反として返す。後ろに続く役の本文は読み続ける。
 		t.Run("developer_instructions を持たないか文字列でない宣言は飛ばし、後ろの役は読む", func(t *testing.T) {
 			t.Parallel()
@@ -115,6 +116,7 @@ func Test_collectAgentBodies(t *testing.T) {
 			require.ErrorIs(t, err, os.ErrNotExist)
 		})
 
+		// doc-pair:begin
 		t.Run("Claude Code の役の訳が在るのに読めなければ、不在とせずに訳を名指してエラーを返す", func(t *testing.T) {
 			t.Parallel()
 			root := fixture(t, map[string]string{".claude/agents/a.md": "A\n", ".claude/agents/a.ja.md": "> 訳\n", ".codex/agents/a.toml": toml})
@@ -127,6 +129,7 @@ func Test_collectAgentBodies(t *testing.T) {
 			assert.Contains(t, err.Error(), ".claude/agents/a.ja.md")
 		})
 
+		// doc-pair:end
 		t.Run("Codex の役の宣言が読めなければエラーを返す", func(t *testing.T) {
 			t.Parallel()
 			root := fixture(t, map[string]string{".claude/agents/a.md": "A\n"})

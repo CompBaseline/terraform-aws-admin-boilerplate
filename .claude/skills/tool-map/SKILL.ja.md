@@ -44,7 +44,7 @@ test -d .claude/agents   && find .claude/agents   -maxdepth 1 -type f -name '*.m
 
 飛ばすもの:
 
-- `*.ja.md` の訳のファイル（項目としては読み込まれない）。
+- `*.ja.md` の訳のファイル（項目としては読み込まれない）。 <!-- doc-pair:line -->
 - `.claude/skills/` の下の、`SKILL.md` を持たないディレクトリ。
 - 隠しファイル（`.DS_Store` など）。
 
@@ -169,7 +169,7 @@ make ai-md-lint MD_GLOBS=<output path>
 
 - [ ] 必要な入力がすべて確定した（`$ARGUMENTS` か `AskUserQuestion` で）
 - [ ] プロジェクトの単位の .claude/{commands,skills,agents}/ だけを走査した
-- [ ] スキルの走査から `*.ja.md` のファイルを除いた
+- [ ] スキルの走査から `*.ja.md` のファイルを除いた <!-- doc-pair:line -->
 - [ ] 項目ごとに frontmatter を読み取った（name、description、種類に固有の欄）
 - [ ] 文書にした規則に沿って依存を検出した（自己参照を除き、壊れた辺を記録した）
 - [ ] 報告が Summary、Inventory Tables、Dependency Graph（Mermaid）、Notes を持つ

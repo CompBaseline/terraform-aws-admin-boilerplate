@@ -9,7 +9,7 @@ import (
 	"scripts/lib/lintreport"
 )
 
-const refHeading = "## " + headingText
+const refHeading = "## Official implementation reference"
 
 func Test_scanned_hideHeading(t *testing.T) {
 	t.Parallel()
@@ -18,7 +18,7 @@ func Test_scanned_hideHeading(t *testing.T) {
 		t.Parallel()
 
 		var sc scanned
-		sc.hideHeading(refHeading, 4, reasonFence)
+		sc.hideHeading(english, refHeading, 4, reasonFence)
 		assert.Equal(t, []hiddenLine{{Line: 4, Reason: reasonFence}}, sc.hidden)
 	})
 
@@ -26,7 +26,7 @@ func Test_scanned_hideHeading(t *testing.T) {
 		t.Parallel()
 
 		var sc scanned
-		sc.hideHeading("## 別の見出し", 4, reasonFence)
+		sc.hideHeading(english, "## 別の見出し", 4, reasonFence)
 		assert.Empty(t, sc.hidden)
 	})
 }
@@ -74,7 +74,7 @@ func Test_scanned_recordHeading(t *testing.T) {
 		t.Parallel()
 
 		sc := scanned{lines: []scanLine{{Number: 1}, {Number: 2}}}
-		sc.recordHeading(refHeading, 3, false)
+		sc.recordHeading(english, refHeading, 3, false)
 		assert.Equal(t, []int{2}, sc.headings)
 		assert.Empty(t, sc.hidden)
 	})
@@ -83,7 +83,7 @@ func Test_scanned_recordHeading(t *testing.T) {
 		t.Parallel()
 
 		var sc scanned
-		sc.recordHeading(refHeading, 3, true)
+		sc.recordHeading(english, refHeading, 3, true)
 		assert.Equal(t, []hiddenLine{{Line: 3, Reason: reasonComment}}, sc.hidden)
 		assert.Empty(t, sc.headings)
 	})
@@ -92,7 +92,7 @@ func Test_scanned_recordHeading(t *testing.T) {
 		t.Parallel()
 
 		var sc scanned
-		sc.recordHeading("本文", 3, false)
+		sc.recordHeading(english, "本文", 3, false)
 		assert.Empty(t, sc.headings)
 		assert.Empty(t, sc.hidden)
 	})

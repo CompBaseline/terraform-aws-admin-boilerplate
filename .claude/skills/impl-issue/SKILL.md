@@ -487,7 +487,7 @@ What the instructions contain:
 
 - That the current working directory is the base tree with no `.git`, and that the canonical
   conventions are `AGENTS.md` and `docs/adr/README.md` at the root of the tree.
-- That the role is defined by `### 3b — Research and draft` in `.claude/skills/impl-issue/SKILL.md` inside
+- That the role is defined by `### 3b` in `.claude/skills/impl-issue/SKILL.md` inside
   the tree. These instructions replace the subagent launch and the plan-file write that it describes —
   on a conflict these instructions win, and Codex only drafts and returns the body. The absolute paths
   of the files outside the tree above, and the paths already read (relative paths inside the tree). The
@@ -495,7 +495,7 @@ What the instructions contain:
 - The two items of `.claude/skills/impl-review/references/codex-run.md` §4 (make no changes; the reading
   scope).
 - **The output shape**: return only the plan body, in Markdown, in Japanese. It has every section the
-  `### 3b — Research and draft` table lists — Files to touch, Per-step deliverables, Chosen options and
+  `### 3b` table lists — Files to touch, Per-step deliverables, Chosen options and
   rejected ones (with reasons), Gate table, and the official check (only for a plan that creates or
   changes an AWS resource). That table defines what each section holds; do not copy it into the
   instructions. Under `full`, answer each 3a question with how it was decided, or that it does not

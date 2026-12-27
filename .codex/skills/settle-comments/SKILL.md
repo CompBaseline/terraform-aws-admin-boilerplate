@@ -495,9 +495,10 @@ For each non-`維持` finding, in descending impact order:
    decision is a repository-policy call, not a comment-cleanup call.
    Ask: 「root ADR を新規に起こす」 / 「use-case ADR（`usecases/<use-case>/docs/adr/`）として起こす」 /
    「既存 ADR-NNNN を改訂する」 / 「ADR ではなく README へ」 / 「今回は移設しない」.
-   An ADR is a pair of an English canonical and a Japanese translation (ADR-0701 decisions 6 and 7). Write the
-   relocated prose in the canonical, and in the same change align the translation with the `sync` of
-   `$canonicalize-doc`. If you chose an ADR,
+   An ADR is a pair of an English canonical and a Japanese translation (ADR-0701 decisions 6 and 7). Write the <!-- doc-pair:line -->
+   relocated prose in the canonical, and in the same change align the translation with the `sync` of <!-- doc-pair:line -->
+   `$canonicalize-doc`. <!-- doc-pair:line -->
+   If you chose an ADR,
    update the index of the chosen scope (`docs/adr/README.md` for root, `usecases/<use-case>/docs/adr/README.md`
    for a use case) in the same change — the index is the only place where the list of that scope's ADRs
    exists, and when it drifts, readers cannot reach the decision. `make adr-lint` checks that consistency.

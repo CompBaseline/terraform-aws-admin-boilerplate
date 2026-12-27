@@ -781,6 +781,11 @@ func Test_staleAllows(t *testing.T) {
 			assert.Equal(t, []string{"b.md"}, staleAllows(allows, []bool{true, false}))
 			assert.Empty(t, staleAllows(allows, []bool{true, true}))
 		})
+
+		t.Run("リリースノートの許しは、ノートが消えた派生リポジトリでも返さない", func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, []string{"a"}, staleAllows([]leftover{{releaseNotes, "x"}, {"a", "y"}}, []bool{false, false}))
+		})
 	})
 }
 

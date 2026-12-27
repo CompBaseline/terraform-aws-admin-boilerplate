@@ -1,12 +1,12 @@
-package main
+package mddoc
 
 import (
 	"strings"
 	"testing"
 )
 
-// FuzzExtractLinks は、文書の読み手（extract・naiveLinkCount）が任意の入力で panic せずに返り、リンクの行の番号が入力の
-// 行の中にあり、件数が負にならないことを固定します。
+// FuzzExtractLinks は、文書の読み手（Extract）が任意の入力で panic せずに返り、リンクの行の番号が入力の行の中にあることを
+// 固定します。
 func FuzzExtractLinks(f *testing.F) {
 	for _, seed := range []string{
 		"# T\n\n[a](x.md#y) ![b](c.png) <a href=\"d.md\" id='e'>f</a>\n\n[r]: g.md\n",
@@ -21,17 +21,14 @@ func FuzzExtractLinks(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, content string) {
 		lines := strings.Count(content, "\n") + 1
-		s := extract(content, 0)
-		for _, r := range s.refs {
-			if r.line < 1 || r.line > lines {
-				t.Fatalf("リンクの行 %d が入力の行の数 %d の外です", r.line, lines)
+		s := Extract(content, 0)
+		for _, r := range s.Refs {
+			if r.Line < 1 || r.Line > lines {
+				t.Fatalf("リンクの行 %d が入力の行の数 %d の外です", r.Line, lines)
 			}
 		}
-		if len(s.refs) != len(s.links) {
-			t.Fatalf("refs %d と links %d の数が違います", len(s.refs), len(s.links))
-		}
-		if n := naiveLinkCount(content, 0); n < 0 {
-			t.Fatalf("素朴な数えが負です: %d", n)
+		if len(s.Refs) != len(s.Links) {
+			t.Fatalf("refs %d と links %d の数が違います", len(s.Refs), len(s.Links))
 		}
 	})
 }
