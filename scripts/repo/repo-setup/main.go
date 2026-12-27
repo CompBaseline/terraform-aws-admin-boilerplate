@@ -224,8 +224,7 @@ func originalBranchCleanupSteps(decl branchdecl.Branches, original string) []ste
 	}
 }
 
-// releaseNotesToDelete は、初期タグのノートと、置き場の説明の README.md を残し、ほかを返します。
-// README.md は、スキルと文書の宣言が名指すので、消すと初期化した後の最初の Pull Request の検査が落ちる。
+// README.md を残すのは、置き場ごと消えると、そこを名指すスキルの参照（skill-lint）と訳の免除（doc-pair-lint）が落ちるため。
 func releaseNotesToDelete(entries []string) []string {
 	keep := []string{initialTag + ".md", releaseNoteReadme}
 	targets := make([]string, 0, len(entries))

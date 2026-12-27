@@ -419,8 +419,8 @@ func Test_releaseNotesToDelete(t *testing.T) {
 
 		t.Run("置き場の説明の README.md を残す", func(t *testing.T) {
 			t.Parallel()
-			got := releaseNotesToDelete([]string{"README.md", "v0.0.0.md", "v1.0.0.md"})
-			assert.Equal(t, []string{"v1.0.0.md"}, got)
+			got := releaseNotesToDelete([]string{"README.md", "README.md.bak", "v0.0.0.md", "v1.0.0.md"})
+			assert.Equal(t, []string{"README.md.bak", "v1.0.0.md"}, got)
 		})
 
 		t.Run("初期タグのノートしか無ければ削除対象は空", func(t *testing.T) {
