@@ -50,9 +50,10 @@ run "sender" {
   }
 
   variables {
-    provision_service = false
-    project           = "tabp"
-    env               = "log-archive"
+    provision_service       = false
+    service_cost_tag_active = false
+    project                 = "tabp"
+    env                     = "log-archive"
     github = {
       owner         = "Tomy-ch"
       owner_id      = "182787471"

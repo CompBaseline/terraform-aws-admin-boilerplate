@@ -23,6 +23,8 @@ module "deployment_identity" {
 
   provision_service = false
 
+  service_cost_tag_active = false
+
   project = "tabp"
   env     = "admin"
   github = {

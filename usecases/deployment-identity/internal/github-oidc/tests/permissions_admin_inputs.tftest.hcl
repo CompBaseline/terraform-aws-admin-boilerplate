@@ -65,6 +65,8 @@ variables {
     policy_types = ["DECLARATIVE_POLICY_EC2", "GUARDDUTY_POLICY", "INSPECTOR_POLICY", "RESOURCE_CONTROL_POLICY", "SERVICE_CONTROL_POLICY"]
   }
   provision_service = false
+
+  service_cost_tag_active = false
 }
 
 run "break_glass_in_other_account" {
@@ -2280,5 +2282,102 @@ run "ci_policies_keep_image_registry_names_without_repositories" {
         "boundary-ops-notification",
     ] : "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:policy/tabp-stg-ci-${n}"]])
     error_message = "repository の論理名が無く払い出しの無い stg の CI の policy の一覧が、image-registry の名前を含む env で決まる一覧になっていないか、払い出し専用の boundary の名前を含みます。"
+  }
+}
+
+run "no_cost_allocation_tag_actions_while_inactive" {
+  command = apply
+
+  assert {
+    condition = length(regexall("costallocationtag", lower(join("\n", [for p in flatten([
+      [aws_iam_policy.manage, aws_iam_policy.workload, aws_iam_policy.workload_2, aws_iam_policy.workload_3, aws_iam_policy.workload_read, aws_iam_policy.workload_read_2],
+      aws_iam_policy.audit_evidence,
+      aws_iam_policy.audit_evidence_2,
+      aws_iam_policy.audit_evidence_read,
+      aws_iam_policy.audit_evidence_read_2,
+      aws_iam_policy.boundary_read,
+      aws_iam_policy.governance,
+      aws_iam_policy.governance_2,
+      aws_iam_policy.governance_3,
+      aws_iam_policy.governance_4,
+      aws_iam_policy.governance_5,
+      aws_iam_policy.governance_6,
+      aws_iam_policy.governance_read,
+      aws_iam_policy.governance_read_2,
+      aws_iam_policy.governance_read_3,
+      aws_iam_policy.image_registry,
+      aws_iam_policy.image_registry_read,
+      aws_iam_policy.manage_2,
+      aws_iam_policy.members,
+      aws_iam_policy.security_tooling,
+      aws_iam_policy.security_tooling_read,
+      aws_iam_policy.service_manage,
+      aws_iam_policy.service_read,
+      values(aws_iam_policy.boundary),
+      values(aws_iam_policy.image_registry_roles),
+      values(aws_iam_policy.service_boundary),
+      [aws_iam_role_policy.apply_identity],
+      values(aws_iam_role_policy.this),
+      values(aws_iam_role_policy.service),
+    ]) : p.policy])))) == 0
+    error_message = "service_cost_tag_active が false なのに、コスト配分タグの Action があります。"
+  }
+}
+
+run "cost_allocation_tag_actions_while_active" {
+  command = apply
+
+  variables {
+    service_cost_tag_active = true
+  }
+
+  assert {
+    condition = [for s in jsondecode(aws_iam_policy.workload_2.policy).Statement : s if strcontains(jsonencode(s), "CostAllocationTag")] == [
+      { Sid = "UpdateCostAllocationTagsStatus", Effect = "Allow", Action = "ce:UpdateCostAllocationTagsStatus", Resource = "*" },
+    ]
+    error_message = "apply の role に、コスト配分タグの状態の更新の文がちょうど1つありません。"
+  }
+
+  assert {
+    condition = [for s in jsondecode(aws_iam_policy.workload_read_2.policy).Statement : s if strcontains(jsonencode(s), "CostAllocationTag")] == [
+      { Sid = "ListCostAllocationTags", Effect = "Allow", Action = "ce:ListCostAllocationTags", Resource = "*" },
+    ]
+    error_message = "apply と plan の role に、コスト配分タグの一覧の文がちょうど1つありません。"
+  }
+
+  assert {
+    # 上の2文の Sid と Action の4か所だけに在る。
+    condition = length(regexall("costallocationtag", lower(join("\n", [for p in flatten([
+      [aws_iam_policy.manage, aws_iam_policy.workload, aws_iam_policy.workload_2, aws_iam_policy.workload_3, aws_iam_policy.workload_read, aws_iam_policy.workload_read_2],
+      aws_iam_policy.audit_evidence,
+      aws_iam_policy.audit_evidence_2,
+      aws_iam_policy.audit_evidence_read,
+      aws_iam_policy.audit_evidence_read_2,
+      aws_iam_policy.boundary_read,
+      aws_iam_policy.governance,
+      aws_iam_policy.governance_2,
+      aws_iam_policy.governance_3,
+      aws_iam_policy.governance_4,
+      aws_iam_policy.governance_5,
+      aws_iam_policy.governance_6,
+      aws_iam_policy.governance_read,
+      aws_iam_policy.governance_read_2,
+      aws_iam_policy.governance_read_3,
+      aws_iam_policy.image_registry,
+      aws_iam_policy.image_registry_read,
+      aws_iam_policy.manage_2,
+      aws_iam_policy.members,
+      aws_iam_policy.security_tooling,
+      aws_iam_policy.security_tooling_read,
+      aws_iam_policy.service_manage,
+      aws_iam_policy.service_read,
+      values(aws_iam_policy.boundary),
+      values(aws_iam_policy.image_registry_roles),
+      values(aws_iam_policy.service_boundary),
+      [aws_iam_role_policy.apply_identity],
+      values(aws_iam_role_policy.this),
+      values(aws_iam_role_policy.service),
+    ]) : p.policy])))) == 4
+    error_message = "コスト配分タグの Action が、workload-2 と workload-read-2 の外にあります。"
   }
 }
