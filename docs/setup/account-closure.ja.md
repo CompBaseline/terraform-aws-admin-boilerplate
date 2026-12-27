@@ -56,14 +56,14 @@ AWS Organizations User Guide（"Close a member account"、"Reopen a member accou
 1. サービス側へ日付を知らせる。残すデータはサービス側が決めて写す
 2. そのアカウントに頼るものを読む。委任管理者、契約と利用の約束（Reserved Instances、Savings Plans）、AWS Marketplace の購読、ドメイン、ほかのアカウントが参照する鍵・リポジトリ・role、証跡の保管庫へ送るもの。閉鎖の上限も読む
 3. そのアカウントの中からしか読めないものを写し、ほかのアカウントから読めることを確かめる。管理基盤とサービス側の state、操作の記録である。凍結か閉鎖の後は、そのアカウントの中の role で読めなくなることがある
-4. env を昇格の経路から外し、変えた宣言のもとで、残る env の昇格を1回行う。それが受け付けられて適用されたときにだけ進む。それから、必須の検査、workflow、root の順に外し、資源と state は残す。env の plan が必須の検査である間にアカウントを凍らせると、その plan が落ち、凍結を戻す Pull Request も merge できない
-5. 停止した OU と、アカウントを移す権限を先に昇格し、次にその policy を昇格する。RCP は、それだけの昇格で付ける（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4）、その後に走った各 env の CI の plan と apply が成功したときにだけ進む。アカウントは、その後の昇格で、検査の宣言と一緒に移す。その後、2つの StackSet の結果を読む
+4. env を昇格の経路から外し、変えた宣言のもとで、残る env をすべて1回ずつ昇格する。prd が残るなら、先行になった env の後に、prd 自身も昇格する。どれも受け付けられて適用されたときにだけ進む。それから、必須の検査、workflow、root の順に外し、資源と state は残す。env の plan が必須の検査である間にアカウントを凍らせると、その plan が落ち、凍結を戻す Pull Request も merge できない
+5. 停止した OU と、アカウントを移す権限を先に昇格し、次にその policy を昇格する。RCP は、それだけの昇格で付ける（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4）、直後に policy と付け先を読み、その後に、残る env すべてで CI の plan と apply が成功したときにだけ進む。アカウントは、その後の昇格で、検査の宣言と一緒に移す。その後、2つの StackSet の結果を読む
 6. アカウントが finding と記録を出すのを止め、止まったことを確かめる。確かめられなければここで止まり、受け口、複製の規則、ID をそのまま残す。それから、ID が共有の一覧に在る間に、アカウントを証跡の送り元から外す。GuardDuty は、[`audit-evidence.md`](audit-evidence.md) の 6 を最後まで行う。最後の配信が届いただけでは足りない。複製されなかった版が残りうるからである。Config には同じ手順が無いので、閉じると決める変更が作る。組織の trail は変えなくてよい
 7. 割当と、アカウントに直接付けた policy を外し、消えたことを読む。ID を要するものがすべて、残した ID を読むことを確かめる。別の昇格で、アカウントを Terraform の管理から外す。単独の address への `moved` block、`destroy = false` の `removed` block、`conftest/plan/decl.json` の許可の項目を使う。項目には、新しい address、`previous_address`、`actions = ["forget"]` を揃える。address だけの項目は、削除も通してしまう。**閉じる前に行う。** Provider は閉じたアカウントを無いものと読むので、管理したままだと、次の plan が新しいアカウントの作成を示す
 8. 次の plan にアカウントの作成が無いことを確かめる。在る間は進まない
-9. 管理基盤の所有者が、4 の経路の計画を承認し、その経路で閉じる。計画は、このアカウントの ID と閉鎖だけを名指す。結果が分からなければ、要求を送り直さない。アカウントの `State` と操作の記録を読み、要求が受け付けられたかが分かるまで止まる。受け付けられていないと分かったときにだけ、計画し直して承認を取り直す
+9. 管理基盤の所有者が、4 の経路の計画を承認し、承認した計画そのものを、その経路で実行して閉じる。計画は、このアカウントの ID と閉鎖だけを名指す。結果が分からなければ、要求を送り直さない。アカウントの `State` と操作の記録を読み、要求が受け付けられたかが分かるまで止まる。受け付けられていないと分かったときにだけ、計画し直して承認を取り直す
 10. `State` が `CLOSED` になるまで `DescribeAccount` で読む。日付、再開できる最後の日、もう使えないメールを、公開でない場所に記録する
-11. このために開けたものを外す。`removed` block の許可は 7 の直後に、メールの parameter の余る key、残した ID、閉じる許可も外す。残した ID は、何も参照しなくなってから最後に外す。参照するのは、Config、`ops_envs`、`deny-enable-region` の例外、log-archive の2つの root の退役の一覧である。ID が共有されたまま退役の一覧から env を消すと、その env は finding のアカウントに戻り、ID を先に消すと、2つの root の plan が止まる。2つの一覧は別のアカウントの root に在るので、いまの宣言では、どちらの順も通らない。4 の ID を残す部品が、finding のアカウントの集合を、残した ID から切り離す。それまでは、ID と退役の一覧を残す
+11. このために開けたものを外す。`removed` block の許可は 7 の直後に、メールの parameter の余る key、残した ID、閉じる許可も外す。残した ID は、何も参照しなくなってから最後に外す。参照するのは、Config、`ops_envs`、`deny-enable-region` の例外、log-archive の2つの root の退役の一覧である。ID が共有されたまま退役の一覧から env を消すと、その env は finding のアカウントに戻り、ID を先に消すと、2つの root の plan が止まる。そのため、いまの宣言では、どちらの順も通らない。4 の ID を残す部品が、finding のアカウントの集合を、残した ID から切り離す。それまでは、ID と退役の一覧を残す。外す前に、log-archive の2つの root の plan が、アカウントを足し直さないことを確かめる
 
 戻すときは、次の順に行い、まだ進んでいなかった段は飛ばす。
 
