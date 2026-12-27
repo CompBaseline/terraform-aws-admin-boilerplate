@@ -143,7 +143,7 @@ import が読み戻さない属性（`deletion_window_in_days` と `bypass_polic
 - account-baseline の代替の連絡先の parameter を置くこと（[`account-baseline.md`](account-baseline.md) の 3.2。アカウントごとに、workload root が account-baseline を呼ぶ変更の merge の前に1回と、連絡先を変えるとき）
 - 鍵と Topic の人手の削除。CI の apply の role はそれらの削除の権限を持たず、`plan.stateful_protection` も削除の plan を落とす。戻すときは、`conftest/plan/decl.json` の `stateful_protection.allow` に address と理由を足す Pull Request を経てから消す（鍵は削除の予約で、30日待つ）
 
-workload root を足す Pull Request の release への merge の前に行う。
+workload root を足す Pull Request の release への merge の前に行う。`env/<env>/imports.tf` が在れば、先に、それぞれの取り込みが名指すものが在ることを確かめる。その Pull Request の最初の plan が、もうそれを読むためである。`env/security/imports.tf` が取り込む組織の trail は管理アカウントが持つもので、新しい組織には無い。
 
 1. そのメンバーアカウントの break-glass の role で、Chatbot に Slack の workspace を認可する（[`ops-notification.md`](ops-notification.md) の 3.2）。workspace は管理アカウントと同じものを選ぶ。使ったことを記録する
 2. workspace と Chatbot の service-linked role を確かめる。workspace-check が出す team ID が、`env/<env>/main.tf` の `chat.slack` の `team_id` と同じであること。2つの入口は region を `env/<env>` の provider から読むので、`env/<env>` が在る木（workload root を足す Pull Request の branch）で走らせる。`ops-notification` は Chatbot の service-linked role を data source で読むので、手順1・2 はその Pull Request の CI の plan より前に済ませる（role が無いと `<env>-workload` の plan が落ちる）
@@ -168,7 +168,7 @@ workload root を足す Pull Request の release への merge の前に行う。
 
 `<branch>` への昇格で、次を行う。
 
-6. 昇格の Pull Request の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ module の作成と、`env/<env>/imports.tf` が在ればそれが宣言する取り込みだけであることを確かめてから merge する。その前に、それぞれの取り込みが名指すものがアカウントに在ることを確かめる。`env/security/imports.tf` の組織の trail の取り込みは、trail が既に在る組織のためのものである
+6. 昇格の Pull Request の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ module の作成と、`env/<env>/imports.tf` が在ればそれが宣言する取り込みだけであることを確かめてから merge する
 7. merge の後に、`apply-<env>-identity` と `apply-<env>-workload` がこの順に成功したことを確かめる
 8. 置いた Topic それぞれの購読を確かめる（[`ops-notification.md`](ops-notification.md) の 3.4 の手順1）。購読の無い Topic があれば、break-glass の role の profile で張り直し、使ったことを記録する
 
@@ -178,5 +178,5 @@ workload root を足す Pull Request の release への merge の前に行う。
    ```
 
 9. 次の 9時（Asia/Tokyo）に、channel に、そのアカウントが置いた Topic と同じ数の心拍が届くことを確かめ（`env/<env>/main.tf` が `notify_global_metric_alarms = true` を渡していなければ1通）、結果を Pull Request に書く。管理アカウントの心拍とは、本文の `env:` で区別する
-10. lock の解除を、3.3 の手順5 と同じ形で一度試す。job は `hold-<env>-workload` と `unlock-<env>-workload` に読み替える。hold の job のログに出た時刻を過ぎるまで待ってから解除を起動し、2つのログの lock の ID が同じで、再実行した apply が `No changes.` を示すことを確かめる
+10. lock の解除を、3.3 の手順5 と同じ形で一度試す。ここでは2つの workflow が両方の root の lock を取って外すので、`hold-<env>-workload`・`unlock-<env>-workload` に加えて `hold-<env>-identity`・`unlock-<env>-identity` も見る。2つの hold の job がどちらも成功したことを確かめ、ログに出た2つの時刻の遅い方を過ぎるまで待ってから解除を起動する。root ごとに hold と unlock の lock の ID が同じで、再実行した apply が `No changes.` を示すことを確かめる
 11. 次の drift の run で、`drift-<env>-workload` が drift なしで終わることを確かめる

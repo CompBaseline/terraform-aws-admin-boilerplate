@@ -141,7 +141,7 @@ The assignments to a member account have no write permission, so manual write op
 - Placing the account-baseline alternate contact parameters (3.2 of [`account-baseline.md`](account-baseline.md); once per account before merging the change in which the workload root calls account-baseline, and whenever the contacts change)
 - Manually deleting keys and Topics. The CI apply role has no permission to delete them, and `plan.stateful_protection` also fails a deletion plan. To remove one, delete it only after a Pull Request that adds the address and a reason to `stateful_protection.allow` in `conftest/plan/decl.json` (a key goes through scheduled deletion and waits 30 days)
 
-Before merging the Pull Request that adds the workload root into release, do the following.
+Before merging the Pull Request that adds the workload root into release, do the following. If `env/<env>/imports.tf` exists, first confirm that what each import names exists, because the first plan of that Pull Request already reads it. The organization trail that `env/security/imports.tf` imports is owned by the management account, and a new organization does not have it.
 
 1. With that member account's break-glass role, authorize the Slack workspace for Chatbot (3.2 of [`ops-notification.md`](ops-notification.md)). Choose the same workspace as the management account. Record the use
 2. Check the workspace and the Chatbot service-linked role. The team ID that workspace-check outputs must equal `team_id` of `chat.slack` in `env/<env>/main.tf`. The two entry points read the region from the provider of `env/<env>`, so run them in a tree that has `env/<env>` (the branch of the Pull Request that adds the workload root). `ops-notification` reads the Chatbot service-linked role through a data source, so finish steps 1 and 2 before that Pull Request's CI plan (without the role, the `<env>-workload` plan fails)
@@ -166,7 +166,7 @@ After that Pull Request is merged into release, the repository administrator doe
 
 On promotion to `<branch>`, do the following.
 
-6. Confirm that `plan-<env>-workload` of the promotion Pull Request shows only creations from the modules that `env/<env>/main.tf` calls and the imports that `env/<env>/imports.tf` declares, if that file exists, then merge. Before that, confirm that what each import names exists in the account. The import of the organization trail in `env/security/imports.tf` is for an organization that already has the trail
+6. Confirm that `plan-<env>-workload` of the promotion Pull Request shows only creations from the modules that `env/<env>/main.tf` calls and the imports that `env/<env>/imports.tf` declares, if that file exists, then merge
 7. After the merge, confirm that `apply-<env>-identity` and `apply-<env>-workload` succeeded in this order
 8. Check the subscription of each placed Topic (step 1 of 3.4 of [`ops-notification.md`](ops-notification.md)). If a Topic has no subscription, re-create it with the break-glass role's profile and record the use
 
@@ -176,5 +176,5 @@ On promotion to `<branch>`, do the following.
    ```
 
 9. At the next 9:00 (Asia/Tokyo), confirm that as many heartbeats as that account has placed Topics reach the channel (one, unless `env/<env>/main.tf` passes `notify_global_metric_alarms = true`), and write the result in the Pull Request. They are distinguished from the management account's heartbeats by `env:` in the body
-10. Try the lock release once, in the same way as step 5 of 3.3. Read the jobs as `hold-<env>-workload` and `unlock-<env>-workload`. Wait until the time in the log of the hold job has passed before you start the unlock, and confirm that both logs show the same lock ID and that the rerun apply shows `No changes.`
+10. Try the lock release once, in the same way as step 5 of 3.3. The two workflows now hold and unlock both roots, so look at `hold-<env>-identity` and `unlock-<env>-identity` as well as `hold-<env>-workload` and `unlock-<env>-workload`. Confirm that both hold jobs succeeded, and wait until the later of the two times in their logs has passed before you start the unlock. Confirm for each root that the hold and the unlock show the same lock ID, and that the rerun apply shows `No changes.`
 11. In the next drift run, confirm that `drift-<env>-workload` finishes with no drift

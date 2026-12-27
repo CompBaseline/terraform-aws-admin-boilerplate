@@ -659,8 +659,8 @@ ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone �
 
 | 入口 | 外してよい条件 |
 | --- | --- |
-| `setup-ops-notification-us-east-1-retire` | 6つのアカウントすべてで成功で終わり、旧い鍵それぞれの削除が完了した記録が在る。alias が無くなった後は、この入口は鍵を見ない |
-| `setup-state-backend-output-key-versions`、`setup-state-backend-output-key-retire` | 退役した9本の鍵を ID で読み、削除の完了を確かめた（入口が確かめるのは予約まで）。どの identity root も退役した鍵を名指していない |
+| `setup-ops-notification-us-east-1-retire` | 6つのアカウントすべてで成功で終わり、旧い鍵それぞれの削除が完了した記録が在る。鍵の ID は、旧い Topic と alias の両方が無くなる前に控える。両方が無くなると、この入口からは鍵を辿れない |
+| `setup-state-backend-output-key-versions`、`setup-state-backend-output-key-retire` | 退役した9本の鍵の削除が完了した記録が在り、どの identity root も退役した鍵を名指していない。入口が確かめるのは削除の予約までである。予約のときに鍵ごとの ID・アカウント・リージョンを控え、予定日の後にその値で `aws kms describe-key` を走らせて、9本とも `NotFoundException` になったことを記録する |
 
 入口を外す変更は、それを呼ぶ手順書の手順も一緒に外す。
 

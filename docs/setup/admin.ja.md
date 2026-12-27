@@ -24,7 +24,7 @@
 | 4 の前 | デプロイブランチ `admin` の作成 | `make setup-repo` は、デプロイブランチが1つも無いうちに ruleset を適用する。デプロイブランチの ruleset は、作成時にも検査を求める（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定35）。GitHub は作成を拒む見込みである |
 | 4 | 手元の apply の前（[段4](bootstrap.md#plan-and-approval) の手順5） | plan 以外の required の検査が、すべて成功している必要がある。`promotion-compat` は6つのデプロイブランチすべての先頭を読むが、この時点で在るのは `admin` だけである（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定50）。`env/admin/identity` のテストは Identity Center が有効であることを期待するが、段2 はそれを無効にする |
 | 5 | Slack の認可 | [ops-notification の手順書の 3.2](ops-notification.md#32-authorize-the-slack-workspace-for-chatbot) は `organization_admin` を求めるが、それは手順10 まで無い |
-| 5 | 段4 の Pull Request の merge | CI の plan が、2つの理由で落ちる。state Bucket の policy が一時 IAM user を名指し、`PLAN-SBW-01`・`02`・`04`・`05`・`07` がそれを許さない。workload root は、log-archive のアカウントの鍵を読む。その鍵を作るのは log-archive の workload root で、この手順書より後に来るので、2つは互いを待つ。手順5 の一覧では解けない |
+| 5 | 段4 の Pull Request の merge | CI の plan が、2つの理由で落ちる。state Bucket の policy が一時 IAM user を名指し、`PLAN-SBW-01`・`02`・`04`・`05`・`07` がそれを許さない。workload root は、log-archive のアカウントの鍵を読む。その鍵を作るのは log-archive の workload root で、始めるのは手順10 の後なので、2つは互いを待つ。手順5 の一覧では解けない |
 | 6 | `admin` への最初の昇格 | 昇格が受け付けられるのは、`admin` の前の apply が成功したか、所有者が回復を承認したときだけである。`admin` を作って始まった apply は、secret がまだ無いので失敗する。回復の承認は、失敗の後にコードの直しを運ぶ昇格のためのもので、最初の昇格がそれに当たるかは決まっていない（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定40・41） |
 
 順が食い違う所も1つ在る。[organization-baseline の手順書の 3.4](organization-baseline.md#34-set-up-break-glass-credentials) は、メンバーアカウントを作る前に break-glass の資格情報を求めるが、手順4 の apply は両方を作る。
