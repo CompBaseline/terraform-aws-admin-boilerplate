@@ -51,7 +51,11 @@ This section is about **recommendations**, not about what you may change. That i
 
 ## Canonical documents
 
+<!-- doc-pair:replace-begin -->
 **Rules are not restated here.** Every document the table names refers to the English canonical. `*.ja.md` is a translation, not a canonical document. Open the index that owns the area your change touches, and read the items it names. Searching an index by feature name is not enough —— documents are placed under the name of the concern they own, not under the name of what you are looking for.
+<!-- doc-pair:replace-with -->
+<!-- = **Rules are not restated here.** Open the index that owns the area your change touches, and read the items it names. Searching an index by feature name is not enough —— documents are placed under the name of the concern they own, not under the name of what you are looking for. -->
+<!-- doc-pair:replace-end -->
 
 | What you need | Where to read |
 | --- | --- |
@@ -206,7 +210,11 @@ This covers every surface of `install` —— package managers, toolchain manage
 
 ## Language
 
+<!-- doc-pair:replace-begin -->
 **[0701](docs/adr/0701-documentation-ownership-and-language.md) decisions 6-11 hold the assignment.** The canonical of a document (Markdown) is in English, with a Japanese translation beside it as `<name>.ja.md`. **Do not read `*.ja.md`** —— read only canonicals; the one exception is that `/canonicalize-doc` reads the single pair it was pointed at, for the duration of that run. When fixing a document, fix the canonical first and sync the translation with `/canonicalize-doc` in the same change. Internal processing may be in English. **What you write back outside documents is in Japanese** —— responses to the user, code comments, the `description` of `variable` / `output`, commit messages, Pull Requests. If the user explicitly asks for another language, follow that for as long as the instruction stands.
+<!-- doc-pair:replace-with -->
+<!-- = **[0701](docs/adr/0701-documentation-ownership-and-language.md) decisions 6-11 hold the assignment.** Documents (Markdown) are in English. Internal processing may be in English. **What you write back outside documents is in Japanese** —— responses to the user, code comments, the `description` of `variable` / `output`, commit messages, Pull Requests. If the user explicitly asks for another language, follow that for as long as the instruction stands. -->
+<!-- doc-pair:replace-end -->
 
 ## Response discipline
 
@@ -222,7 +230,11 @@ This covers every surface of `install` —— package managers, toolchain manage
 
 The following are changed only after human judgment. Offer a proposal, and edit after approval.
 
+<!-- doc-pair:replace-begin -->
 - `AGENTS.md` (this document) and its translation `AGENTS.ja.md`
+<!-- doc-pair:replace-with -->
+<!-- = - `AGENTS.md` (this document) -->
+<!-- doc-pair:replace-end -->
 - The bodies of Accepted ADRs (`docs/adr/0001-*.md` onward whose Status is Accepted)
 - `LICENSE`
 

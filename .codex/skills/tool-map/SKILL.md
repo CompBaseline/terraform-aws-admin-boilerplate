@@ -12,12 +12,21 @@ This command inventories every customization entry under the **project-level** `
 
 Parse the supplied arguments for the following optional flags. For each flag missing or invalid, fall back to the Codex conversation to confirm.
 
+<!-- doc-pair:replace-begin -->
 | Flag | Values | Default |
 | --- | --- | --- |
 | `--lang` | `en` / `ja` | `ja` |
 | `--output` | `inline` / `file` | `inline` |
 | `--output-path` | any relative path | `./TOOL_MAP.md` — only used if `--output=file`. **Do not create a translation pair** (it is a generated file; ADR-0701 decision 7 exempts generated files from translation) |
 | `--include` | comma-separated subset of `commands,skills,agents` | `commands,skills,agents` (all three) |
+<!-- doc-pair:replace-with -->
+<!-- = | Flag | Values | Default | -->
+<!-- = | --- | --- | --- | -->
+<!-- = | `--lang` | `en` / `ja` | `ja` | -->
+<!-- = | `--output` | `inline` / `file` | `inline` | -->
+<!-- = | `--output-path` | any relative path | `./TOOL_MAP.md` — generated only if `--output=file` | -->
+<!-- = | `--include` | comma-separated subset of `commands,skills,agents` | `commands,skills,agents` (all three) | -->
+<!-- doc-pair:replace-end -->
 
 For unresolved options, ask the user:
 
@@ -37,7 +46,11 @@ Scan only project-level paths under the current working directory:
 | skills | `.codex/skills/` | One direct child directory per `SKILL.md` |
 | agents | `.codex/agents/` | Direct child TOML files |
 
+<!-- doc-pair:replace-begin -->
 List existing directories with `rg --files --hidden`. Skip hidden entries, translation files and skill directories without an entry file. Report an absent type as zero.
+<!-- doc-pair:replace-with -->
+<!-- = List existing directories with `rg --files --hidden`. Skip hidden entries and skill directories without an entry file. Report an absent type as zero. -->
+<!-- doc-pair:replace-end -->
 
 ## Step 3. Extract Metadata
 
@@ -140,7 +153,7 @@ Before reporting completion, confirm:
 
 - [ ] All required inputs resolved (via the supplied arguments or the Codex conversation)
 - [ ] Only project-level .codex/{commands,skills,agents}/ scanned
-- [ ] `*.ja.md` files excluded from the skills scan
+- [ ] `*.ja.md` files excluded from the skills scan <!-- doc-pair:line -->
 - [ ] Markdown metadata or TOML parsed for each entry (name, description, type-specific fields)
 - [ ] Dependencies detected per the documented rules (self-refs excluded; broken edges recorded)
 - [ ] Report contains Summary, Inventory Tables, Dependency Graph (Mermaid), Notes

@@ -123,7 +123,7 @@ func Test_regionScan_heading(t *testing.T) {
 		t.Parallel()
 
 		s := goSection(nil)
-		require.NoError(t, s.heading(0, "## "+translationHeadings.area, "##", translationHeadings.area, false))
+		require.NoError(t, s.heading(0, "## "+japaneseHeadings.area, "##", japaneseHeadings.area, false))
 		assert.False(t, s.inArea)
 	})
 }

@@ -28,9 +28,14 @@ Conventions (no check enforces them; review of the Pull Request that adds a `.mk
 - Declare a target that appears in the list with the single line `.PHONY: <name> ## <description>`. A line not in this form appears neither in `make help`
   nor in the per-area section tables ("Notes" below).
 - **When you add a target, run `make makefiles-readme-apply` and `make agent-rules-apply` in the same change.**
+  <!-- doc-pair:replace-begin -->
   When you add a new directory under `.makefiles/`, place a `###` section and the generated-region markers for it in the per-area sections of both this file
   and the translation `README.ja.md`. apply writes only inside regions; it does not add sections or markers, and it writes neither file while
   either one lacks the region.
+  <!-- doc-pair:replace-with -->
+  <!-- = When you add a new directory under `.makefiles/`, place a `###` section and the generated-region markers for it in the per-area sections of this file. -->
+  <!-- = apply writes only inside regions; it does not add sections or markers, and it does not write the file while it lacks the region. -->
+  <!-- doc-pair:replace-end -->
 - Pair a target that writes a declaration into various places with the target that fails on their drift, as `-apply` and `-check`
   (0702 decisions 10 and 11).
 - **Do not give a target a name starting with `ai-`.** It is reserved for the `make ai-<target>` entry point ("Notes" below).
@@ -216,6 +221,13 @@ Operations on release branches, release tags, and repository initialization, ope
 Because these perform irreversible operations with the host's credentials, `RELEASE_TOOL` / `REPO_SETUP` are invoked with `RUN_SCRIPT_HOST`
 and do not go through `RUNNER_MODE`. The reasons are in each `.mk`'s comments.
 
+<!-- doc-language:begin -->
+`setup-remove-doc-language` commits its result, regenerated files included; the other `setup-remove-*` targets do not commit. It starts only from a clean working tree,
+so when it stops midway, `git reset --hard HEAD` followed by `git clean -fd` returns the tree to where it started. `git clean -fd` does not delete ignored files.
+Do not edit the working tree until it finishes: a tracked file changed during the run goes into the same commit.
+The target itself disappears in that commit, because the language is chosen once.
+<!-- doc-language:end -->
+
 <!-- BEGIN_MAKE_TARGETS github/operation/ -->
 
 | Target | Description |
@@ -230,9 +242,10 @@ and do not go through `RUNNER_MODE`. The reasons are in each `.mk`'s comments.
 | `pr-plan` | Pull Request（PR=）の plan の検査（CHECK=）の job のログから、変わる resource と件数の行を出す（読み取りのみ） |
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
 | `sample-remove-paths-apply` | 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify）の paths を、manifest と印から導いて checks.json へ書く |
-| `setup-remove-all` | 残っている区分（サンプルと費用の掛かる道具）をすべて取り除き、取り除く道具も消して、生成物を作り直す。DRY_RUN=1 で計画だけを表示 |
-| `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |
-| `setup-remove-samples` | サンプルを取り除き、生成物を作り直す。DRY_RUN=1 で計画だけを表示 |
+| `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
+| `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |
+| `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。commit はしない。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |
+| `setup-remove-samples` | サンプルを取り除き、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示 |
 | `setup-repo` | リポジトリの初期化 |
 | `tag-line-resume` | 公開したタグの次の線の欠けた段を足す (VERSION=vX.Y.Z NEXT=patch\|minor\|major。タグは打ち直さない) |
 | `tag-major` | 必須の検査の記録が達成ならリリースタグ(vX+1.0.0)を作成し、次の線を切る (NEXT=patch\|minor\|major\|none) |
@@ -327,6 +340,7 @@ Markdown style, ADR structure, existence of skill references, and this document'
 | Target | Description |
 | --- | --- |
 | `adr-lint` | ADR の構造と、外から ADR を指すリンクを検査 |
+| `doc-link-lint` | Markdown の文書の、リポジトリの中を指すリンクのパスとアンカーが解決するかを検査 |
 | `doc-pair-lint` | Markdown の文書が英語の正本と日本語の訳（X.ja.md）の対として揃い、構造が一致するかを検査 |
 | `doc-router-lint` | 編集先を統べる文書を引く表（.agents/doc-router/routes.conf）の行が壊れていないかを検査 |
 | `makefiles-readme-apply` | .makefiles/README.md のターゲットの表を make target の宣言から生成 |

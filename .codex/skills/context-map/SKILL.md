@@ -10,8 +10,9 @@ Produces `docs/context-map.md`: one page that places every candidate `make conta
 and characterises the places this repository touches something it does not own — the candidates judged
 external, and the consumers found by looking for the inbound direction — using Evans's relationship
 vocabulary for the edges. The map's ownership is
-[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decision 2. It is an English canonical with a Japanese translation (the `.ja.md` beside it)
-(decisions 6 and 7), and both are written or synced through `$canonicalize-doc` in the same change.
+[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decision 2.
+It is an English canonical with a Japanese translation (the `.ja.md` beside it) <!-- doc-pair:line -->
+(decisions 6 and 7), and both are written or synced through `$canonicalize-doc` in the same change. <!-- doc-pair:line -->
 
 ## Contract
 
@@ -146,8 +147,12 @@ edge as `undecided` rather than answering on their behalf.
 
 ## Step 5. Write the map
 
+<!-- doc-pair:replace-begin -->
 Write `docs/context-map.md` as the English canonical, with the H1 "Context map", and produce its Japanese
 translation (the `.ja.md` beside it) with `$canonicalize-doc` in the same change. The canonical has these sections:
+<!-- doc-pair:replace-with -->
+<!-- = Write `docs/context-map.md` with the H1 "Context map". It has these sections: -->
+<!-- doc-pair:replace-end -->
 
 - **`Nodes`** — this repository, and each external counterpart, with one line on what it is.
 - **`Edges`** — counterpart / direction (`upstream` / `downstream`) / label or `undecided` / candidates and the open question
@@ -176,7 +181,11 @@ placed as `internal`. No commit, no push.
 
 - Read: the `make contact-points` output, the files it cites, `usecases/*/README.md`,
   `usecases/*/docs/adr/**`, `docs/adr/**`, `docs/setup/**`, `providers/providers.toml`
+<!-- doc-pair:replace-begin -->
 - Write: `docs/context-map.md` and its translation (the `.ja.md` beside it) only
+<!-- doc-pair:replace-with -->
+<!-- = - Write: `docs/context-map.md` only -->
+<!-- doc-pair:replace-end -->
 - Never touch: ADRs, source code, generated files, `AGENTS.md`
 
 ## Constraints
@@ -188,7 +197,7 @@ placed as `internal`. No commit, no push.
 - ❌ commit / push
 - ✅ For each edge, `file:line` evidence and an explicit statement of what the structure cannot settle
 - ✅ Place every `(kind, counterpart)` of the enumeration either on an edge or under `internal`
-- ✅ The map is an English canonical with its Japanese translation, both written or synced through `$canonicalize-doc` in the same change
+- ✅ The map is an English canonical with its Japanese translation, both written or synced through `$canonicalize-doc` in the same change <!-- doc-pair:line -->
 
 ## Checklist
 
@@ -197,4 +206,4 @@ placed as `internal`. No commit, no push.
 - [ ] For each edge, gather the structural evidence as `file:line` and put into words what cannot be settled
 - [ ] Present the candidates → a human confirms each edge (keep `保留` selectable)
 - [ ] Write `docs/context-map.md` and place every `(kind, counterpart)` in `Candidate mapping`
-- [ ] Write or sync the translation (the `.ja.md` beside the map) with `$canonicalize-doc` in the same change
+- [ ] Write or sync the translation (the `.ja.md` beside the map) with `$canonicalize-doc` in the same change <!-- doc-pair:line -->

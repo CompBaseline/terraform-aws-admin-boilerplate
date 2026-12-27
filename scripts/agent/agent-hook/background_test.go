@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -389,6 +390,26 @@ func Test_tryLock(t *testing.T) {
 			_, ok := tryLock(filepath.Join(t.TempDir(), "missing", "lock"))
 			assert.False(t, ok)
 		})
+	})
+}
+
+func Test_lockOpened(t *testing.T) {
+	t.Parallel()
+
+	t.Run("fd の写しが残っていても、外した直後に取り直せる", func(t *testing.T) {
+		t.Parallel()
+		p := filepath.Join(t.TempDir(), "lock")
+		f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o600)
+		require.NoError(t, err)
+		unlock, ok := lockOpened(f)
+		require.True(t, ok)
+		dup, err := syscall.Dup(int(f.Fd()))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = syscall.Close(dup) })
+		unlock()
+		unlock, ok = tryLock(p)
+		require.True(t, ok)
+		unlock()
 	})
 }
 
