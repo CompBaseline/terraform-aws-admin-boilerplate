@@ -71,6 +71,7 @@ root_ids(f) := {root.id |
 	some r in prior_resources(f)
 	r.type == "aws_organizations_organization"
 	some root in object.get(r.values, "roots", [])
+	nonempty(root.id)
 }
 
 management_ids(f) := {id |
@@ -312,6 +313,49 @@ nonempty(x) if {
 	trim_space(x) != ""
 }
 
+read_types := {"aws_organizations_organization", "aws_organizations_policy", "aws_organizations_policy_attachment"}
+
+# 変更の前の値が在るのに、変更の前の state に組織が無い plan。読む対象から外すと、何も見ずに通す。
+deny contains msg if {
+	some f in input
+	not f in files
+	some type in read_types
+	some rc in changes(f, type)
+	exists(rc, "before")
+	msg := sprintf("[PLAN-OBT-00] %s: %s に変更の前の値が在りますが、変更の前の state に組織がありません", [f.path, rc.address])
+}
+
+# actions が在ると言う側の値が無ければ、消える・新しく在ると読み違える。
+deny contains msg if {
+	some f in files
+	some type in read_types
+	some rc in changes(f, type)
+	some when, absent in {"before": {["create"]}, "after": {["delete"], ["forget"]}}
+	not rc.change.actions in absent
+	not exists(rc, when)
+	msg := sprintf("[PLAN-OBT-00] %s: %s の変更の%sの値がありません", [f.path, rc.address, side_label[when]])
+}
+
+deny contains msg if {
+	some f in files
+	some a in changes(f, "aws_organizations_policy_attachment")
+	exists(a, "before")
+	some key in ["policy_id", "target_id"]
+	not nonempty(object.get(side(a, "before"), key, null))
+	msg := sprintf("[PLAN-OBT-00] %s: %s の変更の前の %s を読めません", [f.path, a.address, key])
+}
+
+# 2つの OU が同じ ID なら、Prod の外の付け先に Prod が混ざる。
+deny contains msg if {
+	some f in files
+	some when in ["before", "after"]
+	every name in required_ous {
+		id_of(f, when, object.get(ou_addresses, name, ""))
+	}
+	count(ou_id_set(f, when, required_ous)) != count(required_ous)
+	msg := sprintf("[PLAN-OBT-00] %s: 宣言の organizational_units の %v が、変更の%sに同じ OU を指しています", [f.path, sort(required_ous), side_label[when]])
+}
+
 deny contains msg if {
 	count(files) > 0
 	not exceptions_ok
@@ -390,6 +434,9 @@ readable(rc, when) if {
 		is_object(s)
 		s.Effect in {"Allow", "Deny"}
 		is_object(object.get(s, "Condition", {}))
+		every _, keys in object.get(s, "Condition", {}) {
+			is_object(keys)
+		}
 	}
 }
 
