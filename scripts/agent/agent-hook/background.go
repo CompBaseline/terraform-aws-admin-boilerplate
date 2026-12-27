@@ -228,6 +228,12 @@ func tryLock(path string) (func(), bool) {
 	if err != nil {
 		return nil, false
 	}
+
+	return lockOpened(f)
+}
+
+// lockOpened は、開いた f に tryLock の flock を取ります。取れなければ f を閉じる。
+func lockOpened(f *os.File) (func(), bool) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 
