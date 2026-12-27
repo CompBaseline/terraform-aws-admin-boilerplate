@@ -53,7 +53,7 @@ func checkGroups(d checksdecl.Decl) []checkGroup {
 	plan := checkGroup{file: checktriggers.PlanWorkflow, detect: true}
 	for _, c := range d.Checks {
 		switch {
-		case c.Select == checksdecl.SelectRemoval:
+		case c.Select != "":
 			removal.checks = append(removal.checks, c)
 		case c.PlanEnv != "":
 			plan.checks = append(plan.checks, c)

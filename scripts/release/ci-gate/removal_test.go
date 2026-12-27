@@ -23,6 +23,13 @@ const selectDecl = `{"checks": [
 	{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"}
 ]}`
 
+const bothDecl = `{"checks": [
+	{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"},
+	{"name": "rest", "workflow": "rest.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal-tool"}
+]}`
+
+const toolScope = `{"namespaces": ["sample"], "terms": ["x-term"], "paths": ["decl.json", "tool/**"], "tool_paths": ["tool/**"]}`
+
 const scopeDecl = `{"namespaces": ["sample"], "terms": ["securityhub-standards"], "paths": ["tool/**"]}`
 
 // selectRepo は、select の検査と範囲の宣言を置いた base の commit を持つ実物のリポジトリを作り、head の commit で
@@ -93,6 +100,14 @@ func Test_run_changes_removal(t *testing.T) {
 			"印を持つファイルを消せば select の検査を走らせる": {
 				map[string]string{"doc.md": doc}, map[string]string{"doc.md": ""},
 				`run=["always","removed"]`, "doc.md",
+			},
+			"取り除きの機構を変えれば、どちらの印の検査も走らせる": {
+				map[string]string{"tool/a.go": "x\n", checksdecl.File: bothDecl, removaltouch.File: toolScope}, map[string]string{"tool/a.go": "y\n"},
+				`run=["removed","rest"]`, "取り除きの機構を変える",
+			},
+			"取り除きに関わるだけなら、removal の検査だけを走らせる": {
+				map[string]string{"decl.json": "x\n", checksdecl.File: bothDecl, removaltouch.File: toolScope}, map[string]string{"decl.json": "y\n"},
+				`run=["removed"]`, "取り除きに関わる: はい",
 			},
 			"空白を含むパスのファイルも読む": {
 				map[string]string{"a b.md": doc}, map[string]string{"a b.md": strings.Replace(doc, "f\n", "F\n", 1)},
@@ -207,21 +222,21 @@ func Test_removalTouched(t *testing.T) {
 	t.Run("merge-base を取れなければ誤りにする", func(t *testing.T) {
 		t.Parallel()
 		g := gitReader{show: scope, mergeBase: func(_, _ string) (string, error) { return "", errBoom }}
-		_, err := removalTouched(g, true, "base", "base", "head", nil)
+		_, _, err := removalTouched(g, true, "base", "base", "head", nil)
 		require.ErrorIs(t, err, errBoom)
 	})
 
 	t.Run("差分を取れなければ誤りにする", func(t *testing.T) {
 		t.Parallel()
 		g := gitReader{show: scope, mergeBase: func(_, _ string) (string, error) { return "mb", nil }, patch: func(string) ([]byte, error) { return nil, errBoom }}
-		_, err := removalTouched(g, true, "base", "base", "head", nil)
+		_, _, err := removalTouched(g, true, "base", "base", "head", nil)
 		require.ErrorIs(t, err, errBoom)
 	})
 
 	t.Run("差分のファイルが変更したファイルと食い違えば errPatch", func(t *testing.T) {
 		t.Parallel()
 		g := gitReader{show: scope, mergeBase: func(_, _ string) (string, error) { return "mb", nil }, patch: func(string) ([]byte, error) { return []byte("diff --git a/x b/x\n"), nil }}
-		_, err := removalTouched(g, true, "base", "base", "head", []string{"x", "y"})
+		_, _, err := removalTouched(g, true, "base", "base", "head", []string{"x", "y"})
 		require.ErrorIs(t, err, errPatch)
 	})
 
@@ -237,14 +252,14 @@ func Test_removalTouched(t *testing.T) {
 			return nil, errBoom
 		}
 		g := gitReader{show: show, mergeBase: func(_, _ string) (string, error) { return "mb", nil }, patch: func(string) ([]byte, error) { return []byte("diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n"), nil }}
-		_, err := removalTouched(g, true, "base", "base", "head", []string{"x"})
+		_, _, err := removalTouched(g, true, "base", "base", "head", []string{"x"})
 		require.ErrorIs(t, err, errBoom)
 	})
 
 	t.Run("実物の git が merge-base を返せなければ errGit", func(t *testing.T) {
 		t.Parallel()
 		dir, base := commitRepo(t, map[string]string{removaltouch.File: scopeDecl})
-		_, err := removalTouched(hostGit(dir), true, base, "0000000000000000000000000000000000000001", base, nil)
+		_, _, err := removalTouched(hostGit(dir), true, base, "0000000000000000000000000000000000000001", base, nil)
 		require.ErrorIs(t, err, errGit)
 	})
 
@@ -257,7 +272,7 @@ func Test_removalTouched(t *testing.T) {
 			return nil, errBoom
 		}
 		g := gitReader{show: show, mergeBase: func(_, _ string) (string, error) { return "mb", nil }, patch: func(string) ([]byte, error) { return []byte("diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n"), nil }}
-		_, err := removalTouched(g, true, "base", "base", "head", []string{"x"})
+		_, _, err := removalTouched(g, true, "base", "base", "head", []string{"x"})
 		require.ErrorIs(t, err, errBoom)
 	})
 }
@@ -324,13 +339,13 @@ func Test_removalNote(t *testing.T) {
 
 	t.Run("理由が無ければいいえ", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, "取り除きに関わる: いいえ", removalNote(nil))
+		assert.Equal(t, "取り除きに関わる: いいえ", removalNote(nil, false))
 	})
 
 	t.Run("理由があれば件数と最初の理由", func(t *testing.T) {
 		t.Parallel()
 		assert.Equal(t, "取り除きに関わる: はい（2 ファイル。最初: 取り除きの道具・宣言・消すパス: a（a））",
-			removalNote([]removaltouch.Reason{{Rule: removaltouch.RulePath, File: "a", Detail: "a"}, {Rule: removaltouch.RuleTerm, File: "b"}}))
+			removalNote([]removaltouch.Reason{{Rule: removaltouch.RulePath, File: "a", Detail: "a"}, {Rule: removaltouch.RuleTerm, File: "b"}}, false))
 	})
 }
 
@@ -342,10 +357,12 @@ func Test_hasSelect(t *testing.T) {
 		assert.False(t, hasSelect(checksdecl.Decl{Checks: []checksdecl.Check{{Name: "a"}}}))
 	})
 
-	t.Run("select の検査が1つでもあれば真", func(t *testing.T) {
-		t.Parallel()
-		assert.True(t, hasSelect(checksdecl.Decl{Checks: []checksdecl.Check{{Name: "a"}, {Name: "b", Select: checksdecl.SelectRemoval}}}))
-	})
+	for _, sel := range []string{checksdecl.SelectRemoval, checksdecl.SelectRemovalTool} {
+		t.Run("select が "+sel+" の検査が1つでもあれば真", func(t *testing.T) {
+			t.Parallel()
+			assert.True(t, hasSelect(checksdecl.Decl{Checks: []checksdecl.Check{{Name: "a"}, {Name: "b", Select: sel}}}))
+		})
+	}
 }
 
 func Test_headerPath(t *testing.T) {
@@ -727,6 +744,25 @@ func Test_prChange(t *testing.T) {
 		assert.Contains(t, notes[0], "取り除きに関わる: はい")
 	})
 
+	for name, c := range map[string]struct {
+		file string
+		want bool
+	}{
+		"機構のファイルを変えれば、取り除きの機構を変える":       {"tool/a.go", true},
+		"取り除きに関わるだけのファイルなら、取り除きの機構を変えない": {"decl.json", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "removed", Select: checksdecl.SelectRemoval}, {Name: "rest", Select: checksdecl.SelectRemovalTool}}}
+			dir, base, head := selectRepo(t, map[string]string{c.file: "x\n", removaltouch.File: toolScope}, map[string]string{c.file: "y\n"})
+			ch, notes, err := prChange(hostGit(dir), d, d, options{declRev: base, base: base, head: head}, []string{c.file})
+			require.NoError(t, err)
+			assert.True(t, ch.RemovalTouched)
+			assert.Equal(t, c.want, ch.RemovalToolTouched)
+			assert.Equal(t, c.want, strings.Contains(notes[0], "取り除きの機構を変える"))
+		})
+	}
+
 	t.Run("判定に失敗すれば誤りを返す", func(t *testing.T) {
 		t.Parallel()
 		d := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "removed", Select: checksdecl.SelectRemoval}}}
@@ -734,4 +770,54 @@ func Test_prChange(t *testing.T) {
 		_, _, err := prChange(g, d, d, options{declRev: "base"}, nil)
 		require.ErrorIs(t, err, errNoScope)
 	})
+}
+
+// 選びの印を持つ検査は、束ねる workflow の run で受け取る。線では選ばずにすべてを待つので、どちらの印でも、run が来ないか
+// 落ちれば線の検証も落ちる。
+func Test_runLinePoll_removal(t *testing.T) {
+	t.Parallel()
+	const (
+		removed = `{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"}`
+		rest    = `{"name": "rest", "workflow": "rest.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal-tool"}`
+	)
+	for name, c := range map[string]struct {
+		checks     []string
+		conclusion string
+		want       error
+	}{
+		"束ねる run が success なら合格する":          {[]string{removed, rest}, "success", nil},
+		"束ねる run が失敗なら落ちる":                  {[]string{removed, rest}, "failure", errFailed},
+		"束ねる run が作られなければ落ちる":               {[]string{removed, rest}, "", errNotStarted},
+		"removal の検査だけでも、run の失敗で落ちる":       {[]string{removed}, "failure", errFailed},
+		"removal-tool の検査だけでも、run の失敗で落ちる":  {[]string{rest}, "failure", errFailed},
+		"removal の検査だけでも、run が無ければ落ちる":      {[]string{removed}, "", errNotStarted},
+		"removal-tool の検査だけでも、run が無ければ落ちる": {[]string{rest}, "", errNotStarted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var rs []wfRun
+			if c.conclusion != "" {
+				r := done(1, ".github/workflows/"+checktriggers.RemovalWorkflow, c.conclusion)
+				r.Event, r.HeadSHA, r.HeadBranch = "push", "head", "release/v0.2.0"
+				rs = append(rs, r)
+			}
+			list, _ := listSeq(t, runsQuery{headSHA: "head", event: "push", branch: "release/v0.2.0"}, runs(rs...))
+			api, _ := fakeAPI(list)
+			g := repoOf(`{"checks": [`+strings.Join(c.checks, ",")+`]}`, nil)
+			var out bytes.Buffer
+			err := runWith([]string{"line-poll", "--decl-rev", "head", "--event", "push", "--ref", "refs/heads/release/v0.2.0"}, g.reader(), ciEnv, &out, api, newFakeClock().clock())
+			for _, ch := range c.checks {
+				name := "removed"
+				if ch == rest {
+					name = "rest"
+				}
+				assert.Contains(t, out.String(), "| "+name+" | "+yesNo(true)+" | "+yesNo(true)+" |")
+			}
+			if c.want == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, c.want)
+		})
+	}
 }

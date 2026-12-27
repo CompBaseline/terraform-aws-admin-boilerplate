@@ -102,21 +102,30 @@ func Test_run(t *testing.T) {
 	})
 
 	// remover:begin
-	t.Run("2つ目の workflow の印が読めなければ、1つ目も書き換えない", func(t *testing.T) {
-		t.Parallel()
-		names := append(slices.Sorted(maps.Keys(removedtree.Excluded)), "a")
-		decl := make([]string, 0, len(names))
-		for _, name := range names {
-			decl = append(decl, fmt.Sprintf(`{"name": %q, "workflow": "a.yaml", "paths": [], "scope": "tree", "required": true}`, name))
-		}
-		root := tree(t, map[string]string{".github/settings/checks.json": `{"checks": [` + strings.Join(decl, ",") + "]}", ".github/workflows/" + removedtree.Workflow: "jobs:\n"})
-		before := read(t, root, "scheduled-verify.yaml")
-		err := run([]string{"apply"}, root, &bytes.Buffer{})
-		require.ErrorIs(t, err, checkcallers.ErrMarkers)
-		require.ErrorContains(t, err, removedtree.Workflow)
-		assert.Equal(t, "jobs:\n", read(t, root, removedtree.Workflow))
-		assert.Equal(t, before, read(t, root, "scheduled-verify.yaml"))
-	})
+	for i, broken := range removedtree.Groups() {
+		t.Run(fmt.Sprintf("%d つ目の workflow の印が読めなければ、ほかも書き換えない", i+2), func(t *testing.T) {
+			t.Parallel()
+			names := append(append(slices.Sorted(maps.Keys(removedtree.Excluded)), removedtree.Verify.Names()...), "a")
+			decl := make([]string, 0, len(names))
+			for _, name := range names {
+				decl = append(decl, fmt.Sprintf(`{"name": %q, "workflow": "a.yaml", "paths": [], "scope": "tree", "required": true}`, name))
+			}
+			files := map[string]string{".github/settings/checks.json": `{"checks": [` + strings.Join(decl, ",") + "]}"}
+			for _, g := range removedtree.Groups() {
+				files[".github/workflows/"+g.Workflow] = "jobs:\n  # check-callers:begin jobs\n  # check-callers:end\n"
+			}
+			files[".github/workflows/"+broken.Workflow] = "jobs:\n"
+			root := tree(t, files)
+			before := read(t, root, "scheduled-verify.yaml")
+			err := run([]string{"apply"}, root, &bytes.Buffer{})
+			require.ErrorIs(t, err, checkcallers.ErrMarkers)
+			require.ErrorContains(t, err, broken.Workflow)
+			assert.Equal(t, before, read(t, root, "scheduled-verify.yaml"))
+			for _, g := range removedtree.Groups() {
+				assert.Equal(t, files[".github/workflows/"+g.Workflow], read(t, root, g.Workflow))
+			}
+		})
+	}
 	// remover:end
 
 	t.Run("workflow が無ければ失敗する", func(t *testing.T) {

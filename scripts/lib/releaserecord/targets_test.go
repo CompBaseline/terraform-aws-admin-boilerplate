@@ -402,8 +402,65 @@ func Test_calledWorkflow(t *testing.T) {
 	}
 }
 
+func Test_localWorkflow(t *testing.T) {
+	t.Parallel()
+
+	t.Run("リポジトリの中の workflow の位置を返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := localWorkflow("p.yaml", "a", "./.github/workflows/checkov.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, ".github/workflows/checkov.yaml", got)
+	})
+
+	for name, uses := range map[string]string{
+		"リポジトリの外の workflow": "o/r/.github/workflows/checkov.yaml@main",
+		"workflows の外のファイル": "./scripts/checkov.yaml",
+		"空":                 "",
+	} {
+		t.Run(name+"なら、呼ぶ workflow と job を挙げて ErrTargets", func(t *testing.T) {
+			t.Parallel()
+			_, err := localWorkflow("p.yaml", "a", uses)
+			require.ErrorIs(t, err, ErrTargets)
+			assert.Contains(t, err.Error(), "p.yaml の a が")
+		})
+	}
+}
+
 func Test_workflowJobNames(t *testing.T) {
 	t.Parallel()
+
+	t.Run("reusable workflow を呼ぶ job は、呼ばれる job まで展開する", func(t *testing.T) {
+		t.Parallel()
+		fsys := treeFS()
+		fsys[".github/workflows/outer.yaml"] = file("jobs:\n  prepare:\n    runs-on: x\n  call-checkov:\n    uses: ./.github/workflows/checkov.yaml\n")
+		got, err := workflowJobNames(fsys, ".github/workflows/outer.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"call-checkov / checkov", "call-checkov / named", "prepare"}, got)
+	})
+
+	t.Run("2つの workflow が互いを呼べば ErrTargets", func(t *testing.T) {
+		t.Parallel()
+		fsys := treeFS()
+		fsys[".github/workflows/x.yaml"] = file("jobs:\n  a:\n    uses: ./.github/workflows/y.yaml\n")
+		fsys[".github/workflows/y.yaml"] = file("jobs:\n  b:\n    uses: ./.github/workflows/x.yaml\n")
+		_, err := workflowJobNames(fsys, ".github/workflows/x.yaml")
+		require.ErrorIs(t, err, ErrTargets)
+		assert.Contains(t, err.Error(), "輪になっています")
+	})
+
+	for name, uses := range map[string]string{
+		"呼び出しが輪になる":             "./.github/workflows/outer.yaml",
+		"リポジトリの外の workflow を呼ぶ": "o/r/.github/workflows/x.yaml@main",
+		"無い workflow を呼ぶ":       "./.github/workflows/gone.yaml",
+	} {
+		t.Run(name+"なら ErrTargets", func(t *testing.T) {
+			t.Parallel()
+			fsys := treeFS()
+			fsys[".github/workflows/outer.yaml"] = file("jobs:\n  a:\n    uses: " + uses + "\n")
+			_, err := workflowJobNames(fsys, ".github/workflows/outer.yaml")
+			require.ErrorIs(t, err, ErrTargets)
+		})
+	}
 
 	t.Run("job の名前を辞書順で返す", func(t *testing.T) {
 		t.Parallel()

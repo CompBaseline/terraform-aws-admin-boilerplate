@@ -135,19 +135,22 @@ than in an ordinary repository.
     The gate succeeds only when all the checks that must run succeed and the head and the base of the Pull Request have not changed since the gate started. A base that was changed and then changed back counts as changed. Until 2 minutes after the gate starts, it does not decide pass or fail from the conclusions of runs. A check whose required is false is not counted in the gate's pass or fail, and appears only in the table of the judgment.
 
     A check that inspects the tree after the samples are removed is marked in the declaration, and is selected not by path but by
-    whether the change concerns the removal. A change that meets any of the following concerns the removal.
+    whether the change concerns the removal. There are two marks. One is for a check whose failure takes the context of the original work to fix; it is
+    selected when the change concerns the removal. The other is for a check whose failure is expected to be fixable later in one batch; it is selected only when the change
+    alters the removal mechanism (the removal tool, the tool that chooses the language, and the workflows that run them). The declaration of the removal's scope holds the list of
+    the mechanism's files, and it is generated from the declaration of the removal tool. A change that meets any of the following concerns the removal.
 
     - A changed line is inside a removal region, or within 3 lines of a region marker (checked against both the base and the head versions)
     - A region marker line is added or deleted
     - A file declared as the removal tool, a declaration the removal rewrites, or a path to be removed is changed
     - An added line contains the name of something to be removed
 
-    The checks selected by whether the change concerns the removal are started together by one workflow, which judges by the same rule inside it and calls them only when
-    the change concerns the removal. The plan checks are called together by one workflow after it waits for the detection of in-infrastructure code (ADR-0601 decision 9).
+    The checks selected by whether the change concerns the removal are started together by one workflow, which judges by the same rule inside it and calls only the checks
+    selected. The plan checks are called together by one workflow after it waits for the detection of in-infrastructure code (ADR-0601 decision 9).
     The gate receives the checks one workflow calls together through that workflow's run.
 
     A change to a file whose regions cannot be interpreted is treated as concerning the removal. When the diff cannot be taken, the set
-    of checks that must run is treated as undeterminable (decision 18). The checks skipped for a change that does not concern the removal
+    of checks that must run is treated as undeterminable (decision 18). The checks skipped because they were not selected
     are run by the line verification (decision 37).
 
     <!-- doc-pair:begin -->
@@ -552,6 +555,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
 - Unit Test (scripts/release/ci-gate and the judgment of whether a change concerns the removal): for each of the four ways of matching in decision 17,
   confirm a change that concerns the removal and one that does not. Confirm the distance from a marker with the boundary pair of 3 and 4 lines.
   Confirm that a change whose regions cannot be interpreted concerns the removal, and that the gate fails when the diff cannot be taken.
+  Confirm that a change that alters the removal mechanism selects the checks of both marks, and that a change that concerns the removal without altering the mechanism selects only the checks of the first mark.
 - Unit Test (the queries of scripts/release/ci-gate): confirm an expected set of zero checks, a run not created within 5 minutes, a conclusion that is not success, the 60-minute timeout,
   a conclusion that is not success on a check that must not run, a run whose title shows a different Pull Request number or base and a run whose title cannot be read (neither is counted), a run created before or at the time of the last change of the base (not counted), the presence and absence of the mark that a check may be removed,
   the 2-minute boundary, a change of the head or the base right before passing (including a base changed and changed back), the wait until the change of the base appears in the history and its 5-minute boundary, several runs and attempts of the same workflow (the latest attempt of the newest run is used), and the wait on the rate limit.
