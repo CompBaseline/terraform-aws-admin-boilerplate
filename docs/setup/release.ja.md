@@ -26,14 +26,14 @@ Release のタグを打ち、同じ実行の中で次のリリース線を切っ
 
 drift の検査は、各 env のデプロイブランチの先頭を plan する。記録は、各 root が実際に plan した commit の木が、固定した commit の木と同じときに限り、その root を満たしたとする。そのため、打つ前に6つのデプロイブランチ（`admin`・`security`・`log-archive`・`develop`・`staging`・`production`）の先頭を同じ木に揃える。
 
-リリース線の同じ commit を、6つの env すべてへ昇格し、昇格の Pull Request がすべて merge されてから打つ。昇格する commit は、その commit の線の検証（`line-gate`）が成功してから固定する。成功の前に同じ線へ次の commit が入ると、前の commit の線の検証の run は取り消され、その commit を head とする昇格の Pull Request は required を満たせなくなる（ADR-0603 決定37）。
+リリース線の同じ commit を、6つの env すべてへ昇格し、昇格の Pull Request がすべて merge されてから打つ。`production` へのものは、その commit の `develop` か `staging` の apply が成功してから開く（ADR-0603 決定43）。昇格する commit は、その commit の線の検証（`line-gate`）が成功してから固定する。成功の前に同じ線へ次の commit が入ると、前の commit の線の検証の run は取り消され、その commit を head とする昇格の Pull Request は required を満たせなくなる（ADR-0603 決定37）。
 
 <!-- remover:begin -->
 取り除いた後の木の検査は、push では走らない。昇格の Pull Request を開く前に、昇格する commit に対して起動する。1つの run が6つの env すべてに使える。その run の起動から昇格の Pull Request の merge まで、線へ merge しない。Pull Request の head は線に付いて動き、新しい先頭は自分の成功を持たないからである。
 
 1. その commit が線の先頭に在るうちに `gh workflow run removal-gate.yaml --ref <線>` を打ち、出来た run の SHA がその commit であることを確かめる。先に線が動いていたら、新しい先頭からやり直す
 2. `line-gate` とその run の両方の成功を待つ。2つは同時に走る
-3. 線がまだその commit に在ることを確かめ、昇格の Pull Request を開く。`production` へのものは、その commit の `develop` か `staging` の apply が成功してから開く（ADR-0603 決定43）。先に開いていたものは、成功の後にその `deploy-source-check-<env>` を再実行する
+3. 線がまだその commit に在ることを確かめ、昇格の Pull Request を開く。先に開いていたものは、成功の後にその `deploy-source-check-<env>` を再実行する
 4. run が落ちたら、原因を直す Pull Request を線へ merge し、新しい先頭からやり直す。直しを merge の前に確かめるには、作業ブランチを `--ref` に渡して同じ workflow を起動する。その run は昇格には数えない
 
 <!-- remover:end -->
