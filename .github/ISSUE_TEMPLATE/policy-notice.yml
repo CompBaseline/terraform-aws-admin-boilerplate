@@ -1,0 +1,43 @@
+name: policy-notice
+description: 組織のポリシー（SCP・RCP）で拒む範囲を広げることを予告する
+title: "[policy-notice] "
+labels:
+  - type:cross-cutting
+body:
+  - type: markdown
+    attributes:
+      value: |
+        - この issue は公開されます。書くのは、拒む機能・対象の env・効く日・連絡先だけです。急ぎの対応では、適用の後に、拒否を保つか、狭めるか、外すかの判断も書きます。
+        - 使われ方を読んだ結果（role の名前・時刻・件数）と、急ぎの対応の根拠は書かないでください。
+        - 脆弱性は公開の issue で報告しないでください。報告の経路は Security タブの Security policy（`SECURITY.md`）が案内します。
+        - アカウント ID、実際の ARN、内部の CIDR は書かないでください。
+        - 手順は `docs/setup/organization-baseline.md` 3.7、間隔は `usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md` 決定4 が決めます。
+  - type: textarea
+    id: function
+    attributes:
+      label: 拒む機能
+      description: 効いた後にできなくなる操作を、サービスと機能の名前で書きます。例外が在れば、できるままの操作も書きます。
+    validations:
+      required: true
+  - type: textarea
+    id: schedule
+    attributes:
+      label: 対象の env と効く日
+      description: env ごとに、早くて何日から効くかを書きます。付け先の OU の下に在る env は残し、効かない env の行だけを消します。
+      value: |
+        | env | 効く日（これより前には効きません） |
+        | --- | --- |
+        | dev |  |
+        | stg |  |
+        | prd |  |
+        | security |  |
+        | log-archive |  |
+    validations:
+      required: true
+  - type: textarea
+    id: contact
+    attributes:
+      label: 連絡先
+      description: 影響が在るときの連絡の仕方です。影響の中身（使っている role や時刻）を、この issue に書かずに伝えられる経路にします。
+    validations:
+      required: true
