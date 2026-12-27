@@ -175,7 +175,7 @@ StackSet と stack instance を作るのは、新しい管理アカウントの�
 
 ### 3.7 policy を足す、付け先か文を変える
 
-付ける前に実環境で試さない。拒否そのものも実環境では確かめない（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4・11）。
+試すためだけの OU とアカウントを置かない。SCP・RCP で拒む範囲を広げる変更は、下の「SCP・RCP で拒む範囲を広げる」に従う。拒否そのものは実環境で確かめない（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4・11）。
 
 1. Pull Request で、Unit Test と Policy Test（`make tf-policy`）と、管理アカウントの identity root の plan で、文書と付け先を確かめる
 2. 昇格の apply の後に走った、付け先の下の各 env の CI の plan と apply が成功することを確かめ、確かめた run を Pull Request に書く。付け先か文を変えた apply の後にそれらの run が無いうちは、確かめは済んでいない。通らなければ外す変更を昇格する。差分の無い apply の成功は、例外の経路が通った証拠にしない
@@ -183,6 +183,28 @@ StackSet と stack instance を作るのは、新しい管理アカウントの�
 4. RCP の付け先を変える変更は、他の変更と同じ昇格に混ぜない。付けた直後に読み取りで確かめ、通らなければ外す変更を昇格する
 
 `protect-log-vault` の文か付け先を変える変更の後は、昇格の apply から配信の途絶の alarm の評価（1時間）を経た後に、その apply の時刻を `SINCE` に UTC で渡して、[audit-evidence 手順書](audit-evidence.md) 3節の書き手の後の確認を行う。その時刻以後の Config の object か replica がまだ無いことだけを示す `❌` は、取り外しの根拠にせず、時間を置いて実行し直す（同 3節。Config の履歴は6時間ごとに届く）。ほかの行に `❌` があるか alarm が鳴れば、`protect-log-vault` を外す変更を昇格する（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定11）。
+
+#### SCP・RCP で拒む範囲を広げる
+
+拒む範囲を広げる変更は、Prod より先に NonProd に届ける。変更がどの種類に当たるか、間隔、間隔を縮めてよい人は、[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4 の表が決める。許す範囲を広げるだけの変更は、この節を使わない。何が許されるようになるかを Pull Request に書く。
+
+1. 付け先の下の env ごとに、拒む予定の Action が使われているかを読む。
+
+   ```sh
+   make setup-organization-baseline-policy-usage PROFILE=<security の read-only の profile> ORG_PROFILE=<管理アカウントの read-only の profile> MEMBER_ENV=<env> ACTIONS=<service>:<Action>,...
+   ```
+
+   1回目は、期間と走査の量の見積もりを出し、検索せずに終わる。その量でよければ、`MAX_GB` を足して実行し直す。失敗は、範囲を読み切れなかったことを示し、答えではない。出力は、判断できないものを並べる。それと、条件と、`NotAction` で書いた文は、人が別に影響を確かめる
+2. 使われていれば、例外を足すか、変更をやめるか、そのまま進めるかを所有者が決める。読んだ結果（role の名前・時刻・件数）は、issue にも Pull Request にも書かない。読んだことと、決めたことだけを書く
+3. テンプレート `policy-notice` で issue を開き、その URL を、それらの env でサービスを動かす人に渡す。相手のリポジトリには書かない
+4. 予告の間隔を経た後に、`usecases/organization-baseline/internal/organization/policies.tf` の `preview_scp_statements` か `preview_rcp_statements` に文を足す変更を昇格する。3.7 の手順2 のとおり確かめる。止めてはならないものが止まれば、その文を外す変更を昇格し、ここで終える
+5. 先行の間隔を経た後に、同じ文を、それを持つ policy に足し、先行にも残す変更を昇格する。止まるものがあれば、それを持つ policy からだけ外す変更を昇格する
+6. その apply の後に走った管理アカウントの identity root の plan に、それを持つ policy と付け先の差分が無いことを確かめる。その後に、文を先行から外す変更を昇格する
+7. 手順1 の入口を、apply の後の期間と、その前の同じ長さの期間について実行し（`DAYS` と、終わりの時刻の `UNTIL`）、明示の拒否の件数を比べる。拒否の文言を記録しないサービスが在るので、0件は成功の条件にしない
+
+先行を通せない変更は、手順1〜3 の後に、ほかの変更を含まない1回の昇格で入れる。その変更で、policy・文・理由・issue を `conftest/plan/decl.json` の `organization_baseline.prod_without_preview` に書く。文が Prod に新しく届くのにこの宣言が無ければ、Policy Test（`plan.organization_baseline_transition`）が落ちる。どの差分にも当たらない宣言でも落ちるので、apply の直後の変更で宣言を外す。
+
+決定4 が挙げる急ぎのときは、所有者が決め、同じ宣言を使う。予告は apply と同時に出す。急ぎの根拠は予告に書かない。
 
 ### 3.8 メンバーアカウントを作る
 

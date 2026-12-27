@@ -173,7 +173,7 @@ Perform this at intervals shorter than 45 days, and once more after creating the
 
 ### 3.7 Add a policy, or change its targets or statements
 
-Do not test before attaching in a real environment. Do not confirm the denial itself in a real environment either ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decisions 4 and 11).
+Do not keep an OU or accounts used only for testing. A change that widens what an SCP or an RCP denies follows "Widen what an SCP or an RCP denies" below. Do not confirm the denial itself in a real environment ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decisions 4 and 11).
 
 1. In the Pull Request, confirm the document and targets with Unit Tests, Policy Tests (`make tf-policy`) and the plan of the management account's identity root
 2. Confirm that the CI plans and applies of each env under the targets, run after the promotion apply, succeed, and write the confirmed runs in the Pull Request. Until such runs exist after an apply that changed targets or statements, the confirmation is not done. If they do not pass, promote a change that detaches it. A successful apply with no diff is not evidence that the exception path passed
@@ -181,6 +181,28 @@ Do not test before attaching in a real environment. Do not confirm the denial it
 4. Do not mix a change of RCP targets into the same promotion as other changes. Confirm by reading right after attaching, and if it does not pass, promote a change that detaches it
 
 After a change to the statements or targets of `protect-log-vault`, once the delivery-gap alarm's evaluation period (one hour) has passed since the promotion apply, pass that apply's time in UTC as `SINCE` and perform the post-writer check in section 3 of the [audit-evidence runbook](audit-evidence.md). A `❌` that only shows that no Config object or replica exists yet since that time is not grounds for detaching; wait and run it again (section 3 of the same; Config history arrives every six hours). If another line shows `❌` or the alarm fires, promote a change that detaches `protect-log-vault` ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decision 11).
+
+#### Widen what an SCP or an RCP denies
+
+A change that widens the denial reaches NonProd before Prod. The table of [organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decision 4 decides which kind a change is, the intervals, and who may shorten them. A change that only widens what is allowed does not use this section; it states what becomes allowed in the Pull Request.
+
+1. For each env under the targets, read whether the Actions to be denied are used.
+
+   ```sh
+   make setup-organization-baseline-policy-usage PROFILE=<security の read-only の profile> ORG_PROFILE=<管理アカウントの read-only の profile> MEMBER_ENV=<env> ACTIONS=<service>:<Action>,...
+   ```
+
+   The first run prints the period and the estimated scan, and finishes without searching. If the amount is acceptable, run it again with `MAX_GB`. A failure means the range was not fully read; it is not an answer. The output lists what it cannot judge. For those, for conditions, and for statements written with `NotAction`, a person checks the effect separately
+2. If the Actions are used, the owner decides whether to add an exception, stop the change, or go on. Do not write the result of the reading (role names, times, counts) in an issue or a Pull Request. Write only that it was read, and the decision
+3. Open an issue with the template `policy-notice`, and hand its URL to the people who run the services in those envs. Do not write to their repositories
+4. After the notice interval has passed, promote a change that adds the statement to `preview_scp_statements` or `preview_rcp_statements` in `usecases/organization-baseline/internal/organization/policies.tf`. Confirm as in step 2 of 3.7. If something that must not stop has stopped, promote a change that removes the statement, and end here
+5. After the preview interval has passed, promote a change that adds the same statement to the policy that owns it, and keeps it in the preview. If something stops, promote a change that removes it only from the owning policy
+6. Confirm that a plan of the management account's identity root, run after that apply, shows no change to the owning policy or its attachments. Then promote a change that removes the statement from the preview
+7. Run the entry point of step 1 for a period after the apply and for a period of the same length before it (`DAYS`, and `UNTIL` for the end), and compare the counts of explicit denials. A count of 0 is not a condition of success, because some services do not record the wording of the denial
+
+A change that cannot go through the preview takes steps 1 to 3, and then one promotion that holds no other change. In that change, name the policy, the statement, the reason and the issue in `organization_baseline.prod_without_preview` of `conftest/plan/decl.json`. The Policy Test (`plan.organization_baseline_transition`) fails without the entry when the statement newly reaches Prod, and it fails when an entry matches nothing, so remove the entry in the change right after the apply.
+
+In an emergency that decision 4 names, the owner decides, and the same declaration is used. Give the notice at the same time as the apply. Do not write the grounds of the emergency in the notice.
 
 ### 3.8 Create member accounts
 
