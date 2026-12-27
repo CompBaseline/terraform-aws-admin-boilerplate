@@ -5,8 +5,9 @@
 `docs/context-map.md` を作る: `make contact-points` が列挙するすべての候補を置き、このリポジトリが自分の持たない
 ものに触れる場所 —— 外と判断した候補と、内向きの向きを探して見つけた利用者 —— を、辺に Evans の関係の語彙を使って
 特徴づける1枚の文書である。地図の所有は
-[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) 決定2 である。英語の正本と日本語の訳（隣の `.ja.md`）の対であり
-（決定6・7）、どちらも同じ変更の中で `$canonicalize-doc` で書く・合わせる。
+[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) 決定2 である。
+英語の正本と日本語の訳（隣の `.ja.md`）の対であり <!-- doc-pair:line -->
+（決定6・7）、どちらも同じ変更の中で `$canonicalize-doc` で書く・合わせる。 <!-- doc-pair:line -->
 
 ## 契約
 
@@ -128,8 +129,12 @@ make contact-points
 
 ## Step 5. 地図を書く
 
+<!-- doc-pair:replace-begin -->
 `docs/context-map.md` を英語の正本として、H1 を「Context map」にして書き、その日本語の訳
 （隣の `.ja.md`）を同じ変更の中で `$canonicalize-doc` で作る。正本は次の節を持つ:
+<!-- doc-pair:replace-with -->
+<!-- = `docs/context-map.md` を、H1 を「Context map」にして書く。次の節を持つ: -->
+<!-- doc-pair:replace-end -->
 
 - **`Nodes`** —— このリポジトリと、外の相手のそれぞれ。何であるかを1行で。
 - **`Edges`** —— 相手 / 向き（`upstream`・`downstream`）/ ラベルか `undecided` / 未定のときは候補と未解決の問い / 根拠の `file:line` と
@@ -157,7 +162,11 @@ make contact-points
 
 - 読む: `make contact-points` の出力、それが引用するファイル、`usecases/*/README.md`、
   `usecases/*/docs/adr/**`、`docs/adr/**`、`docs/setup/**`、`providers/providers.toml`
+<!-- doc-pair:replace-begin -->
 - 書く: `docs/context-map.md` とその訳（隣の `.ja.md`）だけ
+<!-- doc-pair:replace-with -->
+<!-- = - 書く: `docs/context-map.md` だけ -->
+<!-- doc-pair:replace-end -->
 - 決して触れない: ADR、ソースコード、生成ファイル、`AGENTS.md`
 
 ## 制約
@@ -169,7 +178,7 @@ make contact-points
 - ❌ commit / push
 - ✅ 辺ごとに `file:line` の根拠と、構造からは判別できないことの明示
 - ✅ 列挙のすべての `(kind, counterpart)` を、辺か `internal` のどちらかに置く
-- ✅ 地図は英語の正本と日本語の訳の対で、どちらも同じ変更の中で `$canonicalize-doc` で書く・合わせる
+- ✅ 地図は英語の正本と日本語の訳の対で、どちらも同じ変更の中で `$canonicalize-doc` で書く・合わせる <!-- doc-pair:line -->
 
 ## Checklist
 
@@ -178,4 +187,4 @@ make contact-points
 - [ ] 辺ごとに構造の根拠を `file:line` で集め、判別できないことを言葉にした
 - [ ] 候補の提示 → 辺ごとに人が確定（保留を選べる状態を保つ）
 - [ ] `docs/context-map.md` を書き、すべての `(kind, counterpart)` を `Candidate mapping` の節に置いた
-- [ ] 訳（地図の隣の `.ja.md`）を同じ変更の中で `$canonicalize-doc` で書いた・合わせた
+- [ ] 訳（地図の隣の `.ja.md`）を同じ変更の中で `$canonicalize-doc` で書いた・合わせた <!-- doc-pair:line -->

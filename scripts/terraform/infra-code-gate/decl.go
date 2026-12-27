@@ -20,6 +20,7 @@ import (
 
 	"scripts/lib/adrdoc"
 	"scripts/lib/checksdecl"
+	"scripts/lib/doclang"
 	"scripts/lib/lintreport"
 	"scripts/lib/mdscan"
 	"scripts/lib/xerrors"
@@ -57,12 +58,19 @@ var codeownerTargets = []string{
 
 const goModPath = "scripts/go.mod"
 
-// requiredHeadings は、本リポジトリ所有の項目が参照する ADR が持つ見出しです（ADR-0103 決定13）。
-var requiredHeadings = []string{
-	"Why native integration cannot solve it",
-	"Inputs and outputs",
-	"Failure handling",
-	"Why business requirement changes do not require modification",
+// requiredHeadings は、本リポジトリ所有の項目が参照する ADR が、言語 lang の文書で持つ見出しです（ADR-0103 決定13）。
+func requiredHeadings(lang doclang.Lang) []string {
+	return doclang.Pick(lang, []string{
+		"Why native integration cannot solve it",
+		"Inputs and outputs",
+		"Failure handling",
+		"Why business requirement changes do not require modification",
+	}, []string{
+		"ネイティブ統合で解けない理由",
+		"入出力",
+		"失敗時の扱い",
+		"業務要件の変更で修正が必要にならない理由",
+	})
 }
 
 var (
@@ -475,7 +483,7 @@ func repositoryItemMessages(repo string, languages map[string]language, it item)
 	if _, ok := languages[it.Language]; !ok {
 		msgs = append(msgs, fmt.Sprintf("項目 %s の言語 %s が言語の対応にありません（ADR-0103 決定18）", it.ID, it.Language))
 	}
-	adrMsgs, err := checkADR(repo, it.ADR)
+	adrMsgs, err := checkADR(repo, it.ADR, doclang.Current)
 	if err != nil {
 		return nil, err
 	}
@@ -592,7 +600,7 @@ func sourceEntry(realSrc, p, rel string, e fs.DirEntry) (bool, string) {
 	return code, ""
 }
 
-func checkADR(repo, id string) ([]string, error) {
+func checkADR(repo, id string, lang doclang.Lang) ([]string, error) {
 	p, err := adrdoc.Find(repo, id)
 	if err != nil {
 		if xerrors.Is(err, adrdoc.ErrIdentity) || xerrors.Is(err, adrdoc.ErrNotFound) || xerrors.Is(err, adrdoc.ErrAmbiguous) {
@@ -620,7 +628,7 @@ func checkADR(repo, id string) ([]string, error) {
 		}
 		return append(msgs, fmt.Sprintf("ADR %s: %v。見出しを読めません（ADR-0103 決定13）", id, err)), nil
 	}
-	for _, h := range requiredHeadings {
+	for _, h := range requiredHeadings(lang) {
 		if !slices.Contains(headings, h) {
 			msgs = append(msgs, fmt.Sprintf("ADR %s に見出し「%s」がありません（ADR-0103 決定13）", id, h))
 		}

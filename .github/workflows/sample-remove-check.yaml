@@ -30,6 +30,12 @@ concurrency:
   cancel-in-progress: true
 # check-triggers-concurrency:end
 
+# doc-language:begin
+env:
+  # 言語を選んでいない木の setup-remove-all は、LANG_CHOICE が無ければ何も書かずに止まる。
+  LANG_CHOICE: both
+# doc-language:end
+
 jobs:
   sample-remove-check:
     runs-on: ubuntu-24.04
@@ -171,7 +177,7 @@ jobs:
         shell: bash
         run: |
           rc=0
-          git grep -n -i -E '(sample|remover|sonarcloud|github-code-security)[[:space:]]*:[a-z]' || rc=$?
+          git grep -n -i -E '(sample|remover|sonarcloud|github-code-security|doc-pair|doc-language)[[:space:]]*:[a-z]' || rc=$?
           case "$rc" in
             0) echo "removal markers remain after the removal"; exit 1 ;;
             1) ;;

@@ -1,7 +1,8 @@
-package main
+// Package mddoc は、Markdown の文書から、見出し・コードフェンス・リンク・印・生成区間とアンカーを取り出します。
+package mddoc
 
-// 対で照らす構造を、Markdown から行ごとの状態機械で取り出す。CommonMark のすべては読まない —— 正本と訳を同じ読み方で
-// 読むことが要るのであって、描画と同じであることは要らない。
+// 構造を、Markdown から行ごとの状態機械で取り出す。CommonMark のすべては読まない —— どの文書も
+// 同じ読み方で読むことが要るのであって、描画と同じであることは要らない。
 //
 //   - コードフェンス: 字下げ（一覧の中を含む）の後ろに ``` か ~~~ を3つ以上置いた行で開き、同じ文字を開き以上の長さで
 //     並べただけの行で閉じる。閉じなければ文書の末尾まで。フェンスの中は見出しにもリンクにも印にもならない。
@@ -72,15 +73,17 @@ var (
 	htmlAttrRe = regexp.MustCompile(`(?:^|\s)([A-Za-z][A-Za-z0-9-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+))`)
 )
 
-// fence は、コードフェンス1つの info string（前後の空白を除く）と中身の行です。
-type fence struct {
-	info string
-	body string
+// Fence は、コードフェンス1つの info string（前後の空白を除く）と中身の行です。
+type Fence struct {
+	Info string
+	Body string
 }
 
-// marker は、印の HTML コメント1つの、`<!--` から `-->` までの字面と、文書の中のバイトの位置です。
-type marker struct {
-	text       string
+// Marker は、印の HTML コメント1つです。Text は対の照合に使う文字列で、`<!--` から `-->` までの字面。replace の区間の `=` の
+// 行だけは、本文が印の形を含まなければ、本文を有無だけに置き換えた形になる。
+type Marker struct {
+	Text string
+	// start と end は、文書の中のバイトの位置。
 	start, end int
 	// restore は、replace の区間の `=` の行（取り除いた後に戻る行）であることです。戻る行の本文は正本では英語、訳では日本語に
 	// なるので、字面ではなく本文の有無（restoreText・restoreBlank）だけを照らす。
@@ -97,51 +100,57 @@ const (
 	restoreBlank = "<!-- = (空行) -->"
 )
 
-// region は、BEGIN_<NAME> の印と、それに続く最初の END_<NAME> の印の間のバイト列です。
-type region struct {
-	name string
-	body string
+// Region は、BEGIN_<NAME> の印と、それに続く最初の END_<NAME> の印の間のバイト列です。
+type Region struct {
+	Name string
+	Body string
 }
 
-// linkKind は、リンクの書き方です。
-type linkKind int
+// LinkKind は、リンクの書き方です。
+type LinkKind int
 
+// リンクの書き方。
 const (
-	kindInline linkKind = iota // `[t](dest)` と画像 `![t](dest)`
-	kindDef                    // 参照の定義 `[x]: dest`
-	kindUse                    // 参照の使用 `[t][x]`・`[x][]`
-	kindAuto                   // autolink `<scheme:...>`
-	kindHTML                   // HTML の `<a href>`・`<img src>`
+	KindInline LinkKind = iota // `[t](dest)` と画像 `![t](dest)`
+	KindDef                    // 参照の定義 `[x]: dest`
+	KindUse                    // 参照の使用 `[t][x]`・`[x][]`
+	KindAuto                   // autolink `<scheme:...>`
+	KindHTML                   // HTML の `<a href>`・`<img src>`
 )
 
-// ref は、リンク1つの、正規化する前の指し先と、それが在る行の番号（1始まり）と、書き方です。
-type ref struct {
-	raw  string
-	line int
-	kind linkKind
+// Ref は、リンク1つの、正規化する前の指し先と、それが在る行の番号（1始まり）と、書き方です。
+type Ref struct {
+	Raw  string
+	Line int
+	Kind LinkKind
 }
 
-// structure は、1つの文書から取り出した、対で照らす構造です。
-type structure struct {
-	headings []string
-	// anchorTexts は、アンカーを作る見出しの文字を、文書の中の順に並べたものです（ATX は `#` と閉じの `#` を除いたもの、
+// NestedHeading は、引用と一覧の中の見出しの、[Structure.AnchorLevels] での値です。
+const NestedHeading = ">"
+
+// Structure は、1つの文書から取り出した構造です。
+type Structure struct {
+	Headings []string
+	// AnchorTexts は、アンカーを作る見出しの文字を、文書の中の順に並べたものです（ATX は `#` と閉じの `#` を除いたもの、
 	// setext は下線の上の段落の行を空白でつないだもの）。引用と一覧の中の ATX 見出しも含むので、headings とは並びが揃わない。
-	anchorTexts []string
-	// anchors は、HTML の `<a>` の id と name の属性の値（明示のアンカー）です。
-	anchors []string
-	fences  []fence
-	links   []string
-	// refs は、links と同じ並びのリンクの、正規化する前の指し先と行です。
-	refs    []ref
-	markers []marker
-	regions []region
-	// unsettled は、参照の定義が読み直しで定まらなかったことです。リンクの並びを信じられない。
-	unsettled bool
+	AnchorTexts []string
+	// AnchorLevels は、AnchorTexts と同じ並びの、見出しの階層です。引用と一覧の中の見出しは NestedHeading。
+	AnchorLevels []string
+	// Anchors は、HTML の `<a>` の id と name の属性の値（明示のアンカー）です。
+	Anchors []string
+	Fences  []Fence
+	Links   []string
+	// Refs は、links と同じ並びのリンクの、正規化する前の指し先と行です。
+	Refs    []Ref
+	Markers []Marker
+	Regions []Region
+	// Unsettled は、参照の定義が読み直しで定まらなかったことです。リンクの並びを信じられない。
+	Unsettled bool
 }
 
 // extractor は、行を読み進めるあいだの状態です。
 type extractor struct {
-	s structure
+	s Structure
 
 	inFence    bool
 	fenceChar  byte
@@ -168,11 +177,11 @@ func refLabel(l string) string {
 	return strings.ToLower(strings.Join(strings.Fields(l), " "))
 }
 
-// extract は content の skip 行目より後ろ（skip は読み飛ばす頭の行の数）から構造を取り出します。参照の定義は使用より
+// Extract は content の skip 行目より後ろ（skip は読み飛ばす頭の行の数）から構造を取り出します。参照の定義は使用より
 // 後ろに置けるので、まず定義を集める読みをし、その定義で読み直す。どのラベルを参照とみなすかでコメントの境界が動き、
 // 見える定義も動くので、読んだ定義が知っている定義と同じになるまで読み直す。文書の行の数を上限に読み直しても
 // 定まらなければ（定義が振動する）、どの読みも信じず unsettled を立てる。
-func extract(content string, skip int) structure {
+func Extract(content string, skip int) Structure {
 	defs := read(content, skip, nil).defs
 	var x extractor
 	settled := false
@@ -188,7 +197,7 @@ func extract(content string, skip int) structure {
 		}
 		defs = x.defs
 	}
-	x.s.unsettled = !settled
+	x.s.Unsettled = !settled
 
 	return x.s
 }
@@ -207,13 +216,13 @@ func read(content string, skip int, known map[string]string) extractor {
 		off += len(line) + 1
 	}
 	if x.inFence {
-		x.s.fences = append(x.s.fences, fence{info: x.fenceInfo, body: strings.Join(x.fenceBody, "\n")})
+		x.s.Fences = append(x.s.Fences, Fence{Info: x.fenceInfo, Body: strings.Join(x.fenceBody, "\n")})
 	}
-	nss := markerNamespaces(content, x.s.markers)
-	for i := range x.s.markers {
-		x.s.markers[i].text = markerText(content, x.s.markers[i], nss)
+	nss := markerNamespaces(content, x.s.Markers)
+	for i := range x.s.Markers {
+		x.s.Markers[i].Text = markerText(content, x.s.Markers[i], nss)
 	}
-	x.s.regions = regions(content, x.s.markers)
+	x.s.Regions = regions(content, x.s.Markers)
 
 	return x
 }
@@ -241,7 +250,7 @@ func (x *extractor) paragraph(l string, commented bool) {
 	if !x.prevPara {
 		x.paraLines = nil
 		if m := nestedAtxRe.FindStringSubmatch(l); m != nil && !commented {
-			x.s.anchorTexts = append(x.s.anchorTexts, atxText(m[1]))
+			x.anchor(NestedHeading, atxText(m[1]))
 		}
 
 		return
@@ -254,10 +263,16 @@ func (x *extractor) paragraph(l string, commented bool) {
 	x.paraLines = append(x.paraLines, strings.TrimSpace(l))
 }
 
+// anchor は、アンカーを作る見出しの階層 level と文字 text を並べます。
+func (x *extractor) anchor(level, text string) {
+	x.s.AnchorLevels = append(x.s.AnchorLevels, level)
+	x.s.AnchorTexts = append(x.s.AnchorTexts, text)
+}
+
 // fenceLine は、コードフェンスの中の1行 l を読みます。l がフェンスを閉じればフェンスを並べ、閉じなければ中身に足す。
 func (x *extractor) fenceLine(l string) {
 	if closesFence(l, x.fenceChar, x.fenceLen) {
-		x.s.fences = append(x.s.fences, fence{info: x.fenceInfo, body: strings.Join(x.fenceBody, "\n")})
+		x.s.Fences = append(x.s.Fences, Fence{Info: x.fenceInfo, Body: strings.Join(x.fenceBody, "\n")})
 		x.inFence, x.fenceBody = false, nil
 		x.prevPara, x.paraLines = false, nil
 
@@ -276,8 +291,8 @@ func (x *extractor) block(l string, off int) bool {
 		return true
 	}
 	if m := atxRe.FindStringSubmatch(l); m != nil {
-		x.s.headings = append(x.s.headings, m[1])
-		x.s.anchorTexts = append(x.s.anchorTexts, atxText(l[len(m[0]):]))
+		x.s.Headings = append(x.s.Headings, m[1])
+		x.anchor(m[1], atxText(l[len(m[0]):]))
 		x.scan(l, off, true)
 		x.prevPara, x.paraLines = false, nil
 
@@ -288,8 +303,8 @@ func (x *extractor) block(l string, off int) bool {
 		if m[1][0] == '-' {
 			level = "##"
 		}
-		x.s.headings = append(x.s.headings, level)
-		x.s.anchorTexts = append(x.s.anchorTexts, strings.Join(x.paraLines, " "))
+		x.s.Headings = append(x.s.Headings, level)
+		x.anchor(level, strings.Join(x.paraLines, " "))
 		x.prevPara, x.paraLines = false, nil
 
 		return true
@@ -305,9 +320,9 @@ func (x *extractor) block(l string, off int) bool {
 }
 
 // addLink は、書き方 kind の、正規化する前の指し先 raw のリンクを、いまの行のものとして並べます。
-func (x *extractor) addLink(raw string, kind linkKind) {
-	x.s.links = append(x.s.links, normalizeDest(raw))
-	x.s.refs = append(x.s.refs, ref{raw: raw, line: x.lineNo, kind: kind})
+func (x *extractor) addLink(raw string, kind LinkKind) {
+	x.s.Links = append(x.s.Links, normalizeDest(raw))
+	x.s.Refs = append(x.s.Refs, Ref{Raw: raw, Line: x.lineNo, Kind: kind})
 }
 
 // atxText は、ATX 見出しの `#` の後ろの s から、閉じの `#` の並び（前に空白のあるもの）と前後の空白を除いた文字を返します。
@@ -323,7 +338,7 @@ func atxText(s string) string {
 // define は、参照の定義 label の指し先 dest（正規化する前）をリンクとして並べ、この読みの定義に加えます。同じラベルは最初の
 // 定義が勝つ。
 func (x *extractor) define(label, dest string) {
-	x.addLink(dest, kindDef)
+	x.addLink(dest, KindDef)
 	if x.defs == nil {
 		x.defs = map[string]string{}
 	}
@@ -360,7 +375,7 @@ func (x *extractor) scan(s string, off int, comments bool) {
 		case c == '\\':
 			i += 2
 		case c == '`':
-			i = skipCode(s, i)
+			i = SkipCode(s, i)
 		case comments && strings.HasPrefix(s[i:], "<!--"):
 			x.inComment, x.commentAt = true, off+i
 			x.commentBuf.Reset()
@@ -390,7 +405,7 @@ func (x *extractor) commentEnd(s string, i, off int) int {
 	body := strings.TrimSpace(x.commentBuf.String())
 	restore := strings.HasPrefix(body, "=") // marker は、replace の区間の外の `=` の行を印にしない
 	if x.marker(body) {
-		x.s.markers = append(x.s.markers, marker{start: x.commentAt, end: off + i + j + 3, restore: restore})
+		x.s.Markers = append(x.s.Markers, Marker{start: x.commentAt, end: off + i + j + 3, restore: restore})
 	}
 
 	return i + j + 3
@@ -408,9 +423,9 @@ func (x *extractor) htmlOrAutolink(s string, i int) int {
 		name, val := strings.ToLower(a[1]), unescapeAttr(a[2]+a[3]+a[4])
 		switch {
 		case tag == "a" && name == "href", tag == "img" && name == "src":
-			x.addLink(val, kindHTML)
+			x.addLink(val, KindHTML)
 		case tag == "a" && (name == "id" || name == "name"):
-			x.s.anchors = append(x.s.anchors, val)
+			x.s.Anchors = append(x.s.Anchors, val)
 		}
 	}
 
@@ -428,7 +443,7 @@ func unescapeAttr(v string) string {
 // autolink は、s[i] の `<` が autolink を開くなら指し先をリンクとして並べてその後ろの位置を、開かなければ i+1 を返します。
 func (x *extractor) autolink(s string, i int) int {
 	if m := autolinkRe.FindStringSubmatch(s[i:]); m != nil {
-		x.addLink(m[1], kindAuto)
+		x.addLink(m[1], KindAuto)
 
 		return i + len(m[0])
 	}
@@ -447,7 +462,7 @@ func (x *extractor) link(s string, i, off int) int {
 	if !ok {
 		return x.refUse(s, start, off)
 	}
-	x.addLink(dest, kindInline)
+	x.addLink(dest, KindInline)
 	x.scan(s[start+1:textEnd], off+start+1, false)
 
 	return end
@@ -466,7 +481,7 @@ func (x *extractor) refUse(s string, start, off int) int {
 		return start + 1
 	}
 	if defined {
-		x.addLink(dest, kindUse)
+		x.addLink(dest, KindUse)
 	}
 	x.scan(s[start+1:textEnd], off+start+1, false)
 
@@ -492,9 +507,9 @@ func parseRefUse(s string, open int) (label string, textEnd, end int, ok bool) {
 	return refLabel(label), textEnd, labelEnd + 1, true
 }
 
-// skipCode は、位置 i で始まるバッククォートの並びが開く inline code span の後ろの位置を返します。同じ長さの閉じが
+// SkipCode は、位置 i で始まるバッククォートの並びが開く inline code span の後ろの位置を返します。同じ長さの閉じが
 // 行に無ければ、並びはただの文字で、並びの後ろを返します。
-func skipCode(s string, i int) int {
+func SkipCode(s string, i int) int {
 	run := func(at int) int { return len(s[at:]) - len(strings.TrimLeft(s[at:], "`")) }
 	n := run(i)
 	for j := i + n; j < len(s); {
@@ -606,7 +621,7 @@ func matchBracket(s string, open int) int {
 
 			continue
 		case '`':
-			i = skipCode(s, i)
+			i = SkipCode(s, i)
 
 			continue
 		case '[':
@@ -632,7 +647,8 @@ func skipSpaces(s string, i int) int {
 }
 
 // normalizeDest は、指し先から `#` の後ろを除きます（アンカーは diffFragments が別に比べる）。ページの中のアンカーだけの
-// 指し先は "#" として残し、件数を保ちます。訳は正本と同じ指し先を持つ（ADR-0701 決定7）ので、*.ja.md は読み替えない。
+// 指し先は "#" として残し、件数を保ちます。
+// 訳は正本と同じ指し先を持つ（ADR-0701 決定7）ので、*.ja.md は読み替えない。 // doc-pair:line
 func normalizeDest(d string) string {
 	if i := strings.IndexByte(d, '#'); i >= 0 {
 		d = d[:i]
@@ -648,7 +664,7 @@ func normalizeDest(d string) string {
 // BEGIN_ は区間を作りません（印の並びの比較が食い違いを挙げる）。
 // markerText は、印 m の照らす字面を返します。replace の区間の `=` の行は、本文の有無だけを表す形にする。
 // markerNamespaces は、文書の取り除きの印の名前空間の集合を返します（戻る行は `=` で始まるので数えない）。
-func markerNamespaces(content string, ms []marker) map[string]bool {
+func markerNamespaces(content string, ms []Marker) map[string]bool {
 	nss := map[string]bool{}
 	for _, m := range ms {
 		body := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(content[m.start:m.end], "<!--"), "-->"))
@@ -672,7 +688,7 @@ func embedsMarker(body string, nss map[string]bool) bool {
 	return false
 }
 
-func markerText(content string, m marker, nss map[string]bool) string {
+func markerText(content string, m Marker, nss map[string]bool) string {
 	text := content[m.start:m.end]
 	if !m.restore {
 		return text
@@ -689,16 +705,16 @@ func markerText(content string, m marker, nss map[string]bool) string {
 	return restoreText
 }
 
-func regions(content string, ms []marker) []region {
-	var out []region
+func regions(content string, ms []Marker) []Region {
+	var out []Region
 	for i, m := range ms {
-		name, ok := markerName(m.text, "BEGIN_")
+		name, ok := markerName(m.Text, "BEGIN_")
 		if !ok {
 			continue
 		}
 		for _, e := range ms[i+1:] {
-			if n, ok := markerName(e.text, "END_"); ok && n == name {
-				out = append(out, region{name: name, body: content[m.end:e.start]})
+			if n, ok := markerName(e.Text, "END_"); ok && n == name {
+				out = append(out, Region{Name: name, Body: content[m.end:e.start]})
 
 				break
 			}

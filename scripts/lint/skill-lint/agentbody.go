@@ -1,8 +1,8 @@
 package main
 
 import (
-	"errors"
-	"io/fs"
+	"errors" // doc-pair:line
+	"io/fs"  // doc-pair:line
 	"os"
 	"path/filepath"
 
@@ -15,7 +15,6 @@ import (
 // 実在することと、静かに走らせる入口の対象外を接頭辞つきで呼んでいないことを照らします。パス・スキル・見出しの
 // 参照は照らしません。
 
-// codexInstructionsKey は、Codex の役の宣言のうち、役が読む本文を持つキーです。
 const codexInstructionsKey = "developer_instructions"
 
 // errNoAgentBody は、片方の環境で照らす役の本文を1件も読めないことを表します。
@@ -29,8 +28,10 @@ type agentBody struct {
 	body []byte
 }
 
-// collectAgentBodies は、2つの環境の役の本文を集めます。Claude Code の側は `.md` の全体（隣に訳が在ればその全体も）、Codex の側は
-// `.toml` の developer_instructions です。developer_instructions を持たないか文字列でない宣言は本文に
+// collectAgentBodies は、2つの環境の役の本文を集めます。Claude Code の側は `.md` の全体、Codex の側は `.toml` の
+//
+//	developer_instructions です。developer_instructions を持たないか文字列でない宣言は本文に
+//
 // 入れません（欠けは checkAgentDecl が違反として報告します）。
 //
 // 取り出せた本文が環境ごとに0件なら番兵で返します。合算で見ると、片方の置き場所が動いた日や、本文の
@@ -44,6 +45,8 @@ func collectAgentBodies(root string, agents pair) ([]agentBody, error) {
 			return nil, xerrors.Wrapf(err, readFailure, file)
 		}
 		bodies = append(bodies, agentBody{dir: claudeAgentsDir, file: file, body: content})
+		// doc-pair:begin
+		// 隣に訳が在れば、その全体も照らす。
 		ja := claudeAgentsDir + "/" + name + translationExt
 		content, err = os.ReadFile(filepath.Clean(filepath.Join(root, filepath.FromSlash(ja))))
 		switch {
@@ -53,6 +56,7 @@ func collectAgentBodies(root string, agents pair) ([]agentBody, error) {
 		default:
 			bodies = append(bodies, agentBody{dir: claudeAgentsDir, file: ja, body: content})
 		}
+		// doc-pair:end
 	}
 	if len(bodies) == 0 {
 		return nil, xerrors.Wrapf(errNoAgentBody, "%s", claudeAgentsDir)

@@ -30,8 +30,13 @@ make が持つのは、運用機構（`scripts/`）と道具を呼び出す**順
 - 一覧に出すターゲットは `.PHONY: <名前> ## <説明>` の1行で宣言する。この形でない行は `make help` にも
   領域ごとの節の表にも出ない（下の「補足」）。
 - **ターゲットを足したら、同じ変更で `make makefiles-readme-apply` と `make agent-rules-apply` を走らせる。**
+  <!-- doc-pair:replace-begin -->
   `.makefiles/` に新しいディレクトリを足したら、正本 `README.md` と本書の両方の領域ごとの節に `###` の節と生成区間の印を
   置く。apply は区間の中だけを書き、節と印を足さず、どちらかに区間が欠けていれば、どちらのファイルも書かない。
+  <!-- doc-pair:replace-with -->
+  <!-- = `.makefiles/` に新しいディレクトリを足したら、本書の領域ごとの節に `###` の節と生成区間の印を置く。 -->
+  <!-- = apply は区間の中だけを書き、節と印を足さず、区間が欠けていればファイルを書かない。 -->
+  <!-- doc-pair:replace-end -->
 - 宣言を各所へ書き込むターゲットと、そのずれを落とすターゲットは `-apply` と `-check` の対にする
   （0702 決定10・11）。
 - **`ai-` で始まる名前はターゲットに付けない。** `make ai-<target>` の入口に予約している（下の「補足」）。
@@ -217,6 +222,13 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 取り消しの効かない操作をホストの資格情報で行うので、`RELEASE_TOOL` / `REPO_SETUP` は `RUN_SCRIPT_HOST` で
 起動し、`RUNNER_MODE` を経由しない。理由は各 `.mk` のコメントが持つ。
 
+<!-- doc-language:begin -->
+`setup-remove-doc-language` は、作り直した生成物まで含めた結果を commit する。ほかの `setup-remove-*` は commit しない。変更の無い作業ツリーからだけ始まるので、
+途中で止まったら `git reset --hard HEAD` と、続けて `git clean -fd` で始める前の木に戻る。`git clean -fd` は、無視されているファイルを消さない。
+終わるまで作業ツリーを触らない。走っている間に変えた追跡ファイルは、同じ commit に入る。
+言語は1度だけ選ぶので、この target 自身もその commit の中で消える。
+<!-- doc-language:end -->
+
 <!-- BEGIN_MAKE_TARGETS github/operation/ -->
 
 | Target | Description |
@@ -231,9 +243,10 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `pr-plan` | Pull Request（PR=）の plan の検査（CHECK=）の job のログから、変わる resource と件数の行を出す（読み取りのみ） |
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
 | `sample-remove-paths-apply` | 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify）の paths を、manifest と印から導いて checks.json へ書く |
-| `setup-remove-all` | 残っている区分（サンプルと費用の掛かる道具）をすべて取り除き、取り除く道具も消して、生成物を作り直す。DRY_RUN=1 で計画だけを表示 |
-| `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |
-| `setup-remove-samples` | サンプルを取り除き、生成物を作り直す。DRY_RUN=1 で計画だけを表示 |
+| `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
+| `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |
+| `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。commit はしない。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |
+| `setup-remove-samples` | サンプルを取り除き、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示 |
 | `setup-repo` | リポジトリの初期化 |
 | `tag-line-resume` | 公開したタグの次の線の欠けた段を足す (VERSION=vX.Y.Z NEXT=patch\|minor\|major。タグは打ち直さない) |
 | `tag-major` | 必須の検査の記録が達成ならリリースタグ(vX+1.0.0)を作成し、次の線を切る (NEXT=patch\|minor\|major\|none) |
@@ -328,6 +341,7 @@ Markdown の体裁、ADR の構造、スキルの参照の実在、この文書�
 | Target | Description |
 | --- | --- |
 | `adr-lint` | ADR の構造と、外から ADR を指すリンクを検査 |
+| `doc-link-lint` | Markdown の文書の、リポジトリの中を指すリンクのパスとアンカーが解決するかを検査 |
 | `doc-pair-lint` | Markdown の文書が英語の正本と日本語の訳（X.ja.md）の対として揃い、構造が一致するかを検査 |
 | `doc-router-lint` | 編集先を統べる文書を引く表（.agents/doc-router/routes.conf）の行が壊れていないかを検査 |
 | `makefiles-readme-apply` | .makefiles/README.md のターゲットの表を make target の宣言から生成 |

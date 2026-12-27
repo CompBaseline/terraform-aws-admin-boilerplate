@@ -50,7 +50,7 @@ test -d .claude/agents   && find .claude/agents   -maxdepth 1 -type f -name '*.m
 
 Skip:
 
-- `*.ja.md` translation files (they are not loaded as entries).
+- `*.ja.md` translation files (they are not loaded as entries). <!-- doc-pair:line -->
 - Any directory under `.claude/skills/` that lacks a `SKILL.md`.
 - Hidden files (`.DS_Store` etc.).
 
@@ -175,7 +175,7 @@ Before reporting completion, confirm:
 
 - [ ] All required inputs resolved (via `$ARGUMENTS` or `AskUserQuestion`)
 - [ ] Only project-level .claude/{commands,skills,agents}/ scanned
-- [ ] `*.ja.md` files excluded from the skills scan
+- [ ] `*.ja.md` files excluded from the skills scan <!-- doc-pair:line -->
 - [ ] Frontmatter parsed for each entry (name, description, type-specific fields)
 - [ ] Dependencies detected per the documented rules (self-refs excluded; broken edges recorded)
 - [ ] Report contains Summary, Inventory Tables, Dependency Graph (Mermaid), Notes
