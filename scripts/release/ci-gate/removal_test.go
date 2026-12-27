@@ -207,21 +207,21 @@ func Test_removalTouched(t *testing.T) {
 	t.Run("merge-base を取れなければ誤りにする", func(t *testing.T) {
 		t.Parallel()
 		g := gitReader{show: scope, mergeBase: func(_, _ string) (string, error) { return "", errBoom }}
-		_, err := removalTouched(g, true, "base", "base", "head", nil)
+		_, _, err := removalTouched(g, true, "base", "base", "head", nil)
 		require.ErrorIs(t, err, errBoom)
 	})
 
 	t.Run("差分を取れなければ誤りにする", func(t *testing.T) {
 		t.Parallel()
 		g := gitReader{show: scope, mergeBase: func(_, _ string) (string, error) { return "mb", nil }, patch: func(string) ([]byte, error) { return nil, errBoom }}
-		_, err := removalTouched(g, true, "base", "base", "head", nil)
+		_, _, err := removalTouched(g, true, "base", "base", "head", nil)
 		require.ErrorIs(t, err, errBoom)
 	})
 
 	t.Run("差分のファイルが変更したファイルと食い違えば errPatch", func(t *testing.T) {
 		t.Parallel()
 		g := gitReader{show: scope, mergeBase: func(_, _ string) (string, error) { return "mb", nil }, patch: func(string) ([]byte, error) { return []byte("diff --git a/x b/x\n"), nil }}
-		_, err := removalTouched(g, true, "base", "base", "head", []string{"x", "y"})
+		_, _, err := removalTouched(g, true, "base", "base", "head", []string{"x", "y"})
 		require.ErrorIs(t, err, errPatch)
 	})
 
@@ -237,14 +237,14 @@ func Test_removalTouched(t *testing.T) {
 			return nil, errBoom
 		}
 		g := gitReader{show: show, mergeBase: func(_, _ string) (string, error) { return "mb", nil }, patch: func(string) ([]byte, error) { return []byte("diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n"), nil }}
-		_, err := removalTouched(g, true, "base", "base", "head", []string{"x"})
+		_, _, err := removalTouched(g, true, "base", "base", "head", []string{"x"})
 		require.ErrorIs(t, err, errBoom)
 	})
 
 	t.Run("実物の git が merge-base を返せなければ errGit", func(t *testing.T) {
 		t.Parallel()
 		dir, base := commitRepo(t, map[string]string{removaltouch.File: scopeDecl})
-		_, err := removalTouched(hostGit(dir), true, base, "0000000000000000000000000000000000000001", base, nil)
+		_, _, err := removalTouched(hostGit(dir), true, base, "0000000000000000000000000000000000000001", base, nil)
 		require.ErrorIs(t, err, errGit)
 	})
 
@@ -257,7 +257,7 @@ func Test_removalTouched(t *testing.T) {
 			return nil, errBoom
 		}
 		g := gitReader{show: show, mergeBase: func(_, _ string) (string, error) { return "mb", nil }, patch: func(string) ([]byte, error) { return []byte("diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n"), nil }}
-		_, err := removalTouched(g, true, "base", "base", "head", []string{"x"})
+		_, _, err := removalTouched(g, true, "base", "base", "head", []string{"x"})
 		require.ErrorIs(t, err, errBoom)
 	})
 }
@@ -324,13 +324,13 @@ func Test_removalNote(t *testing.T) {
 
 	t.Run("理由が無ければいいえ", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, "取り除きに関わる: いいえ", removalNote(nil))
+		assert.Equal(t, "取り除きに関わる: いいえ", removalNote(nil, false))
 	})
 
 	t.Run("理由があれば件数と最初の理由", func(t *testing.T) {
 		t.Parallel()
 		assert.Equal(t, "取り除きに関わる: はい（2 ファイル。最初: 取り除きの道具・宣言・消すパス: a（a））",
-			removalNote([]removaltouch.Reason{{Rule: removaltouch.RulePath, File: "a", Detail: "a"}, {Rule: removaltouch.RuleTerm, File: "b"}}))
+			removalNote([]removaltouch.Reason{{Rule: removaltouch.RulePath, File: "a", Detail: "a"}, {Rule: removaltouch.RuleTerm, File: "b"}}, false))
 	})
 }
 
@@ -725,6 +725,20 @@ func Test_prChange(t *testing.T) {
 		assert.True(t, ch.RemovalTouched)
 		require.Len(t, notes, 1)
 		assert.Contains(t, notes[0], "取り除きに関わる: はい")
+	})
+
+	t.Run("取り除きの機構を変えるかは、機構のパスで決める", func(t *testing.T) {
+		t.Parallel()
+		scope := `{"namespaces": ["sample"], "terms": ["x-term"], "paths": ["decl.json", "tool/**"], "tool_paths": ["tool/**"]}`
+		d := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "removed", Select: checksdecl.SelectRemoval}, {Name: "rest", Select: checksdecl.SelectRemovalTool}}}
+		for file, want := range map[string]bool{"tool/a.go": true, "decl.json": false} {
+			dir, base, head := selectRepo(t, map[string]string{file: "x\n", removaltouch.File: scope}, map[string]string{file: "y\n"})
+			ch, notes, err := prChange(hostGit(dir), d, d, options{declRev: base, base: base, head: head}, []string{file})
+			require.NoError(t, err)
+			assert.True(t, ch.RemovalTouched, file)
+			assert.Equal(t, want, ch.RemovalToolTouched, file)
+			assert.Equal(t, want, strings.Contains(notes[0], "取り除きの機構を変える"), file)
+		}
 	})
 
 	t.Run("判定に失敗すれば誤りを返す", func(t *testing.T) {

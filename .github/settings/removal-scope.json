@@ -98,5 +98,27 @@
     "usecases/security-tooling/internal/securityhub-standards/**",
     "usecases/security-tooling/securityhub-standards.tf",
     "usecases/security-tooling/tests/securityhub_standards.tftest.hcl"
+  ],
+  "tool_paths": [
+    ".agents/doc-pair/**",
+    ".claude/skills/canonicalize-doc/**",
+    ".codex/skills/canonicalize-doc/**",
+    ".github/actions/apply-sample-removal/**",
+    ".github/settings/removal-scope.json",
+    ".github/workflows/removal-gate.yaml",
+    ".github/workflows/removed-tree-verify.yaml",
+    ".github/workflows/sample-remove-check.yaml",
+    ".github/workflows/sample-remove-scan.yaml",
+    ".github/workflows/sample-remove-tree.yaml",
+    ".makefiles/github/operation/sample-remove.mk",
+    "scripts/lib/markers/**",
+    "scripts/lib/removaltouch/**",
+    "scripts/lib/removedtree/**",
+    "scripts/lint/doc-pair-lint/**",
+    "scripts/release/ci-gate/removal.go",
+    "scripts/release/ci-gate/removal_test.go",
+    "scripts/release/sample-remove/**",
+    "scripts/workflow/required-check-lint/removed.go",
+    "scripts/workflow/required-check-lint/removed_test.go"
   ]
 }

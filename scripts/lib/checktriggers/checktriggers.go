@@ -46,7 +46,7 @@ const (
 	workflowsDir = ".github/workflows"
 	jobsLine     = "jobs:"
 
-	// RemovalWorkflow は、取り除きに関わるかで選ぶ検査（[checksdecl.SelectRemoval]）をまとめて起動する workflow。GitHub の
+	// RemovalWorkflow は、取り除きに関わるかで選ぶ検査（select を持つ検査）をまとめて起動する workflow。GitHub の
 	// paths では表せない選び方なので、線への Pull Request で常に起動し、その中で判定する。
 	RemovalWorkflow = "removal-gate.yaml"
 	// PlanWorkflow は、plan の検査をまとめて起動する workflow。資格情報を取る job は、インフラ内コードの検出の後にだけ呼ぶので
@@ -279,7 +279,7 @@ func put(out map[string]trigger, c checksdecl.Check, t trigger) {
 // GroupWorkflow は、検査 c をほかの検査とまとめて起動する workflow のファイル名を返します。自身で起動する検査では空。
 func GroupWorkflow(c checksdecl.Check) string {
 	switch {
-	case c.Select == checksdecl.SelectRemoval:
+	case c.Select != "":
 		return RemovalWorkflow
 	case c.PlanEnv != "":
 		return PlanWorkflow

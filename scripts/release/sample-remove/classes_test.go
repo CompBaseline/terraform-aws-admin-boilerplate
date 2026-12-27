@@ -661,6 +661,97 @@ func Test_stripAll(t *testing.T) {
 	})
 }
 
+func Test_runRemaining(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		for name, c := range map[string]struct {
+			apply []string
+			want  string
+		}{
+			"何も取り除いていない木は、両方の区分のパスを返し、どちらの段も走らせる": {
+				nil, "sample_paths=sample.txt\nlicensed_paths=paid.yaml vendor.yaml\nalone=sample licensed\n",
+			},
+			"サンプルだけを取り除いた木は、最後の区分なので道具の段も走らせない": {
+				[]string{"--class=sample"}, "sample_paths=\nlicensed_paths=paid.yaml vendor.yaml\nalone=none\n",
+			},
+			"道具だけを取り除いた木は、最後の区分なのでサンプルの段も走らせない": {
+				[]string{"--class=licensed"}, "sample_paths=sample.txt\nlicensed_paths=\nalone=none\n",
+			},
+			"道具の1つだけを取り除いた木は、残りの道具のパスを返し、どちらの段も走らせる": {
+				[]string{"--class=licensed", "--only=vendor"}, "sample_paths=sample.txt\nlicensed_paths=paid.yaml\nalone=sample licensed\n",
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				root, list := classTree(t)
+				if c.apply != nil {
+					require.NoError(t, run(append([]string{"apply"}, c.apply...), root, classDomains, list, &bytes.Buffer{}))
+				}
+				var out bytes.Buffer
+				require.NoError(t, run([]string{"remaining"}, root, classDomains, list, &out))
+				assert.Equal(t, c.want, out.String())
+			})
+		}
+	})
+
+	t.Run("言語を選んでいなければ、最後の1区分でもその段を走らせる", func(t *testing.T) {
+		t.Parallel()
+		root := langTree(t, nil)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"remaining"}, root, langDomains, listTree(root), &out))
+		assert.Contains(t, out.String(), "alone=sample\n")
+
+		require.NoError(t, applyLang(root, "--class=language", "--lang=both"))
+		out.Reset()
+		require.NoError(t, run([]string{"remaining"}, root, langDomains, listTree(root), &out))
+		assert.Contains(t, out.String(), "alone=none\n", "言語を選ぶと、サンプルが最後の区分になる")
+	})
+
+	t.Run("言語だけが残る木は、どちらの段も走らせずに成功する", func(t *testing.T) {
+		t.Parallel()
+		root := langTree(t, nil)
+		require.NoError(t, applyLang(root, "--class=sample"))
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"remaining"}, root, langDomains, listTree(root), &out))
+		assert.Equal(t, "sample_paths=\nlicensed_paths=\nalone=none\n", out.String())
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("取り除く道具だけが残る木は errNoRemaining で、何も書かない", func(t *testing.T) {
+			t.Parallel()
+			root, list := classTree(t)
+			// 道具の入口は最後の区分と一緒に道具も消すので、手で消した木を作る。
+			for _, f := range []string{"sample.txt", "paid.yaml", "vendor.yaml", "README.md"} {
+				require.NoError(t, os.Remove(filepath.Join(root, f)))
+			}
+			var out bytes.Buffer
+			require.ErrorIs(t, run([]string{"remaining"}, root, classDomains, list, &out), errNoRemaining)
+			assert.Empty(t, out.String())
+		})
+
+		t.Run("区分のパスが1つだけ欠けた木は errMissingPath", func(t *testing.T) {
+			t.Parallel()
+			root, list := classTree(t)
+			ds := append([]domain{{name: "pair", class: classLicensed, paths: []string{"a.yaml", "b.yaml"}}}, classDomains...)
+			writeTree(t, root, map[string]string{"a.yaml": "a\n"})
+			err := run([]string{"remaining"}, root, ds, list, &bytes.Buffer{})
+			require.ErrorIs(t, err, errMissingPath)
+			assert.Contains(t, err.Error(), "b.yaml")
+		})
+
+		t.Run("パスを消しても印が残る木は errMissingPath", func(t *testing.T) {
+			t.Parallel()
+			root, list := classTree(t)
+			require.NoError(t, os.Remove(filepath.Join(root, "paid.yaml")))
+			require.ErrorIs(t, run([]string{"remaining"}, root, classDomains, list, &bytes.Buffer{}), errMissingPath)
+		})
+	})
+}
+
 func Test_run_classes(t *testing.T) {
 	t.Parallel()
 

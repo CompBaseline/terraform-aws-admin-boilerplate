@@ -215,7 +215,7 @@ func planPR(o options, g gitReader, d checksdecl.Decl, b branchdecl.Branches) (p
 	}
 	// remover:replace-with
 	// = // 取り除いた後の木には取り除きの判定が無いので、select の検査は省かずに走らせる。
-	// = ch, notes := checksdecl.Change{Files: files, RemovalTouched: true}, []string(nil)
+	// = ch, notes := checksdecl.Change{Files: files, RemovalTouched: true, RemovalToolTouched: true}, []string(nil)
 	// remover:replace-end
 	should, err := selectChecks(judged, ch, o.baseRef, selector{d, b}, selector{judged, tb})
 	if err != nil {

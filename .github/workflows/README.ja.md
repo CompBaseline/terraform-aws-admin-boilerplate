@@ -66,7 +66,7 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
   `# check-triggers-title:end` の間）、最上位の `concurrency`（`# check-triggers-concurrency:begin` と
   `# check-triggers-concurrency:end` の間）は、`make check-triggers-apply` が `checks.json` と `branches.json` から書き、`make check-triggers-check`
   がずれで落とす（[`scripts/README.md`](../../scripts/README.md) の `check-triggers/`・`lib/checktriggers/` の行）。検査は自身の条件で job を飛ばさない
-- **GitHub の起動の条件で選べない検査は、束ねる workflow が起動する。** `select` が `removal` の検査は
+- **GitHub の起動の条件で選べない検査は、束ねる workflow が起動する。** `select` を持つ検査は
   `removal-gate.yaml` が、plan の検査（`plan_env` を持つ）は `plan-gate.yaml` がまとめて起動する。
   job `select`（`make ci-changes`）が gate と同じ規則で判定し、検査ごとの job `call-<name>` が選ばれたものだけを `workflow_call` で呼ぶ。
   `plan-gate.yaml` は `detect-infra-code` の成功の後にだけ plan を呼ぶ（「インフラ内コードの検出への依存」）。gate はそれらの検査を、
@@ -1053,10 +1053,10 @@ truthy 側へ置く。
 | `sonarcloud.yaml:sonarcloud`、`sonarcloud.yaml:findings` | 15 | 同上（新設） <!-- sonarcloud:line --> |
 | `sonarcloud-branch.yaml:scan` | 15 | `sonarcloud.yaml:sonarcloud` の走査と解析の待ちと同じ（新設） <!-- sonarcloud:line --> |
 | `sample-remove-check.yaml:sample-remove-check` | 15 | 実測 約2分 <!-- remover:line --> |
-| `sample-remove-scan.yaml:partial-removal` | 25 | 完了 run の実測が無い（新設）。取り除きを5回と、一方の区分だけを取り除いた木2つでの宣言と生成物の検査を順に走らせる <!-- remover:line --> |
+| `sample-remove-scan.yaml:partial-removal` | 25 | 完了 run の実測が無い（新設）。取り除きを5回と、一方の区分だけを取り除いた木2つでの宣言と生成物の検査を順に走らせる。取り除き済みの区分がある木では、その区分の段を省く <!-- remover:line --> |
 | `sample-remove-scan.yaml:folded-language` | 25 | 完了 run の実測が無い（新設）。選択ごとの脚で文書の言語を選び、その木で、文書と宣言を読む検査と Go の lint を走らせる <!-- doc-language:line --> |
 | `sample-remove-scan.yaml:folded-language-tree` | 25 | 完了 run の実測が無い（新設）。言語ごとの脚で、すべての区分を4通りの順で取り除いて木を比べ、最後の木で Go のテストを走らせる <!-- doc-language:line --> |
-| `sample-remove-tree.yaml:removed-tf-validate-test`、`sample-remove-tree.yaml:removed-tf-policy` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、`terraform-gates.yaml:tf-validate-test` と同じ範囲、`tf-policy-rego` と `tf-policy-plan` を1つの job にした範囲を走らせる。上限はそれぞれの job と同じに置く <!-- remover:line --> |
+| `sample-remove-scan.yaml:removed-tf-validate-test`、`sample-remove-tree.yaml:removed-tf-policy` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、`terraform-gates.yaml:tf-validate-test` と同じ範囲、`tf-policy-rego` と `tf-policy-plan` を1つの job にした範囲を走らせる。上限はそれぞれの job と同じに置く <!-- remover:line --> |
 | `sample-remove-scan.yaml:removed-tf-lint` | 15 | 完了 run の実測が無い（新設）。取り除いた後の木で、`terraform-gates.yaml:tf-lint`（最初の親と比べる moved-detect を除く）と `infra-code-gate.yaml:infra-code-gate` と同じ検査を走らせる <!-- remover:line --> |
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、Security の4つの道具（それぞれの job の上限は 15）を1つの job で順に走らせる <!-- remover:line --> |
 | `checkov.yaml:checkov`、`kics.yaml:kics`、`semgrep.yaml:semgrep`、`trivy-secret.yaml:trivy-secret` | 15 | 実測できる完了 run が無い（新設） |

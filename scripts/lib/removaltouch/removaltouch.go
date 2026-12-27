@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"scripts/lib/checksdecl"
@@ -46,10 +47,13 @@ type Scope struct {
 	// Paths は、変えると取り除きに関わるファイルの glob（取り除きの道具とそれが import する package、取り除きが書き換える
 	// 宣言、消すパス）。
 	Paths []string `json:"paths"`
+	// ToolPaths は、Paths のうち、変えると取り除きの機構（取り除く道具・言語を選ぶ道具・それらを動かす workflow）を変える
+	// もの。鍵の無い宣言では nil で、[Scope.ToolTouched] は関わる変更をすべて機構の変更とみなす。
+	ToolPaths []string `json:"tool_paths,omitempty"`
 }
 
 // ParseScope は、宣言を読み、形を検める。未知のキー、欠けたキー、空の一覧、解釈できない glob はどれも誤りとする ——
-// 空の一覧を読むと、その当たり方が黙って何も拾わなくなる。
+// 空の一覧を読むと、その当たり方が黙って何も拾わなくなる。tool_paths だけは欠けてよく、在るなら値はどれも paths に在る。
 func ParseScope(raw []byte) (Scope, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -75,7 +79,38 @@ func ParseScope(raw []byte) (Scope, error) {
 			return Scope{}, xerrors.Wrapf(ErrScope, "paths: %v", err)
 		}
 	}
-	return s, nil
+	return s, validToolPaths(raw, s)
+}
+
+// validToolPaths は、tool_paths の鍵が在るなら、空でなく、値がどれも paths に在ることを確かめます。
+func validToolPaths(raw []byte, s Scope) error {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return xerrors.Wrapf(ErrScope, "%v", err)
+	}
+	if _, ok := keys["tool_paths"]; !ok {
+		return nil
+	}
+	if len(s.ToolPaths) == 0 {
+		return xerrors.Wrap(ErrScope, "tool_paths が空です")
+	}
+	for _, p := range s.ToolPaths {
+		if !slices.Contains(s.Paths, p) {
+			return xerrors.Wrapf(ErrScope, "tool_paths の %q が paths にありません", p)
+		}
+	}
+	return nil
+}
+
+// ToolTouched は、変更したファイル files が取り除きの機構を変えるかを返します。宣言が ToolPaths を持たなければ touched
+// （変更が取り除きに関わるか）を返す。
+func (s Scope) ToolTouched(files []string, touched bool) bool {
+	if s.ToolPaths == nil {
+		return touched
+	}
+	return slices.ContainsFunc(files, func(f string) bool {
+		return slices.ContainsFunc(s.ToolPaths, func(g string) bool { return checksdecl.MatchGlob(g, f) })
+	})
 }
 
 // Range は、差分の hunk が変えた行の範囲。Start から Count 行。Count が0の範囲は行を変えていない（反対の側の追加か削除）。

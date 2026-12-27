@@ -234,6 +234,7 @@ func TestGroupWorkflow(t *testing.T) {
 	t.Parallel()
 	assert.Empty(t, GroupWorkflow(check("a", nil)))
 	assert.Equal(t, RemovalWorkflow, GroupWorkflow(checksdecl.Check{Select: checksdecl.SelectRemoval}))
+	assert.Equal(t, RemovalWorkflow, GroupWorkflow(checksdecl.Check{Select: checksdecl.SelectRemovalTool}))
 	assert.Equal(t, PlanWorkflow, GroupWorkflow(checksdecl.Check{PlanEnv: "dev"}))
 }
 

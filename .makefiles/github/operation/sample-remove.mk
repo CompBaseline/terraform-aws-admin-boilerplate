@@ -10,6 +10,10 @@ sample-remove-check:
 sample-remove-paths-apply:
 	@$(call RUN_SCRIPT,release/sample-remove,paths-apply)
 
+.PHONY: sample-remove-remaining ## [CI] 残っているサンプルと費用の掛かる道具のパスと、一方だけを取り除いて確かめる区分を、GITHUB_OUTPUT の行の形で出す
+sample-remove-remaining:
+	@$(call RUN_SCRIPT,release/sample-remove,remaining)
+
 # 以下の取り除きの入口は、取り除いた後に、印を持てない生成物を作り直す。子の make は取り除いた後の木を読み直す。
 # 取り除く道具が残る（区分が残っている）木では、取り除いた後の木の検査の paths も導き直す。作り直しが落ちたら、取り除いた
 # 後の木で make check-triggers-apply check-callers-apply egress-apply makefiles-readme-apply agent-rules-apply を打ち直し、道具が残る木では

@@ -1,12 +1,13 @@
 name: Sample Remove Scan
 
 # 取り除いた後の木で、取り除きの検査の重い部分を走らせる。一方の区分だけを取り除いた木（partial-removal）、両方を取り除いた木の
-# TFLint・静的な Conftest の検査・インフラ内コードの検出（removed-tf-lint）と Security の道具（removed-iac-scan）である。
+# TFLint・静的な Conftest の検査・インフラ内コードの検出（removed-tf-lint）と、terraform validate・terraform test
+# （removed-tf-validate-test）と、Security の道具（removed-iac-scan）である。
 # doc-language:begin
 # 文書の言語だけを選んだ木（folded-language）と、残りの区分も取り除いた木（folded-language-tree）の検査も持つ。
 # doc-language:end
-# gate は、変更が取り除きに関わるときだけ呼ぶ（検査の宣言の select。ADR-0603 決定17）。
-# 取り除いた後の木の terraform validate・terraform test・Policy は sample-remove-tree.yaml が持つ。
+# gate は、変更が取り除きの機構を変えるときだけ呼ぶ（検査の宣言の select。ADR-0603 決定17）。
+# 取り除いた後の木の Policy は sample-remove-tree.yaml が持つ。
 
 on:
   workflow_call:
@@ -142,10 +143,18 @@ jobs:
           tools: go node aqua:pnpm/pnpm
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # 取り除き済みの区分を除いて、残っている区分のパスと、一方だけを取り除いて確かめる区分を決める。一部だけ欠けた木は落ちる。
+      - name: List what is left to remove
+        id: left
+        shell: bash
+        run: |
+          make -s sample-remove-remaining RUNNER_MODE=host > "$RUNNER_TEMP/left"
+          cat "$RUNNER_TEMP/left"
+          cat "$RUNNER_TEMP/left" >> "$GITHUB_OUTPUT"
+
       - name: A dry run writes nothing
         shell: bash
         run: |
-          for p in usecases/security-tooling/securityhub-standards.tf .github/workflows/sonarcloud.yaml .github/workflows/codeql.yaml scripts/release/sample-remove; do test -e "$p" || { echo "$p is missing"; exit 1; }; done
           make setup-remove-samples DRY_RUN=1 RUNNER_MODE=host
           make setup-remove-licensed DRY_RUN=1 RUNNER_MODE=host
           make setup-remove-all DRY_RUN=1 RUNNER_MODE=host
@@ -155,74 +164,66 @@ jobs:
       - name: Remove every class at once for the comparison
         id: full
         shell: bash
+        env:
+          SAMPLE_PATHS: ${{ steps.left.outputs.sample_paths }}
+          LICENSED_PATHS: ${{ steps.left.outputs.licensed_paths }}
         run: |
+          read -ra sample <<< "$SAMPLE_PATHS"
+          read -ra licensed <<< "$LICENSED_PATHS"
           make setup-remove-all RUNNER_MODE=host
           git add -A
-          for p in usecases/security-tooling/securityhub-standards.tf .github/workflows/sonarcloud.yaml .github/workflows/codeql.yaml scripts/release/sample-remove; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
+          for p in "${sample[@]}" "${licensed[@]}" scripts/release/sample-remove; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
           tree=$(git write-tree)
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           git reset --quiet --hard HEAD
 
-      - name: Remove only the samples
-        shell: bash
-        run: |
-          make setup-remove-samples RUNNER_MODE=host
-          git add -A
-          for p in .github/workflows/sonarcloud.yaml .github/workflows/codeql.yaml scripts/release/sample-remove; do test -e "$p" || { echo "$p is missing"; exit 1; }; done
-          for p in usecases/security-tooling/securityhub-standards.tf; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
-
-      - name: A second removal of the samples changes nothing
-        shell: bash
-        run: |
-          before=$(git write-tree)
-          make setup-remove-samples RUNNER_MODE=host
-          git add -A
-          if [ "$(git write-tree)" != "$before" ]; then git diff --cached --stat; echo "the second removal changed the tree"; exit 1; fi
-
-      - name: The checks pass on the tree without the samples
-        run: make -k sample-remove-check egress-check pin-actions-check required-check-lint release-checks-lint check-paths-lint makefiles-readme-check agent-rules-check notify-channel-lint md-lint RUNNER_MODE=host
-
-      - name: Removing the rest after the samples gives the tree without every class
+      # 一方の区分だけを取り除いた木を、残っている区分ごとに確かめる。最後の1区分だけを取り除くと道具も消えるので、その区分は
+      # 対象にならない（none）。対象を受け取れなければ、何も確かめずに成功しないよう落とす。
+      - name: Remove each class alone and check the tree
         shell: bash
         env:
+          ALONE: ${{ steps.left.outputs.alone }}
+          SAMPLE_PATHS: ${{ steps.left.outputs.sample_paths }}
+          LICENSED_PATHS: ${{ steps.left.outputs.licensed_paths }}
           FULL_TREE: ${{ steps.full.outputs.tree }}
         run: |
-          make setup-remove-all RUNNER_MODE=host
-          git add -A
-          tree=$(git write-tree)
-          if [ -z "$FULL_TREE" ] || [ "$tree" != "$FULL_TREE" ]; then echo "the tree differs from the one without every class"; exit 1; fi
+          read -ra sample <<< "$SAMPLE_PATHS"
+          read -ra licensed <<< "$LICENSED_PATHS"
+          if [ -z "$ALONE" ]; then echo "no list of the classes to remove alone"; exit 1; fi
+          if [ "$ALONE" = none ]; then echo "no class can be removed alone: the last one takes the tool with it"; exit 0; fi
+          for class in $ALONE; do
+            case "$class" in
+              sample) target=setup-remove-samples; gone=("${sample[@]}"); kept=("${licensed[@]}") ;;
+              licensed) target=setup-remove-licensed; gone=("${licensed[@]}"); kept=("${sample[@]}") ;;
+              *) echo "unknown class: $class"; exit 1 ;;
+            esac
 
-      - name: Restore the tree before the removal
-        run: git reset --quiet --hard HEAD
+            echo "::group::$class: remove only this class"
+            make "$target" RUNNER_MODE=host
+            git add -A
+            for p in "${kept[@]}" scripts/release/sample-remove; do test -e "$p" || { echo "$p is missing"; exit 1; }; done
+            for p in "${gone[@]}"; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
+            echo "::endgroup::"
 
-      - name: Remove only the licensed tools
-        shell: bash
-        run: |
-          make setup-remove-licensed RUNNER_MODE=host
-          git add -A
-          for p in usecases/security-tooling/securityhub-standards.tf scripts/release/sample-remove; do test -e "$p" || { echo "$p is missing"; exit 1; }; done
-          for p in .github/workflows/sonarcloud.yaml .github/workflows/codeql.yaml; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
+            echo "::group::$class: a second removal changes nothing"
+            before=$(git write-tree)
+            make "$target" RUNNER_MODE=host
+            git add -A
+            if [ "$(git write-tree)" != "$before" ]; then git diff --cached --stat; echo "the second removal changed the tree"; exit 1; fi
+            echo "::endgroup::"
 
-      - name: A second removal of the licensed tools changes nothing
-        shell: bash
-        run: |
-          before=$(git write-tree)
-          make setup-remove-licensed RUNNER_MODE=host
-          git add -A
-          if [ "$(git write-tree)" != "$before" ]; then git diff --cached --stat; echo "the second removal changed the tree"; exit 1; fi
+            echo "::group::$class: the checks pass"
+            make -k sample-remove-check egress-check pin-actions-check required-check-lint release-checks-lint check-paths-lint makefiles-readme-check agent-rules-check notify-channel-lint md-lint RUNNER_MODE=host
+            echo "::endgroup::"
 
-      - name: The checks pass on the tree without the licensed tools
-        run: make -k sample-remove-check egress-check pin-actions-check required-check-lint release-checks-lint check-paths-lint makefiles-readme-check agent-rules-check notify-channel-lint md-lint RUNNER_MODE=host
-
-      - name: Removing the rest after the licensed tools gives the tree without every class
-        shell: bash
-        env:
-          FULL_TREE: ${{ steps.full.outputs.tree }}
-        run: |
-          make setup-remove-all RUNNER_MODE=host
-          git add -A
-          tree=$(git write-tree)
-          if [ -z "$FULL_TREE" ] || [ "$tree" != "$FULL_TREE" ]; then echo "the tree differs from the one without every class"; exit 1; fi
+            echo "::group::$class: removing the rest gives the tree without every class"
+            make setup-remove-all RUNNER_MODE=host
+            git add -A
+            tree=$(git write-tree)
+            if [ -z "$FULL_TREE" ] || [ "$tree" != "$FULL_TREE" ]; then echo "the tree differs from the one without every class"; exit 1; fi
+            git reset --quiet --hard HEAD
+            echo "::endgroup::"
+          done
 
   # doc-language:begin
   # 文書の言語だけを選んだ木。選んだ結果の commit と、残った文書を読む検査を確かめる。
@@ -846,6 +847,140 @@ jobs:
       # -k: 静的な検査が落ちても、インフラ内コードの検出の結果を出す。
       - name: Run TFLint, the static Conftest checks and the infrastructure code detection after the removal
         run: make -k tf-static-check infra-code-gate RUNNER_MODE=host
+
+  removed-tf-validate-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        id: harden-runner
+        continue-on-error: true
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+      - name: Prepare to retry hardening the runner
+        if: steps.harden-runner.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
+          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
+          list=/etc/apt/apt-mirrors.txt
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
+          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
+            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+          else
+            fallback=https://azure.archive.ubuntu.com/ubuntu/
+          fi
+          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
+          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
+          for wait in 0 10 15 20; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
+              exit 0
+            fi
+          done
+          echo "::warning::the agent download source did not respond; retrying anyway"
+          exit 1
+      - name: Harden the runner (retry)
+        id: harden-runner-retry
+        if: steps.harden-runner.outcome != 'success'
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: aqua:hashicorp/terraform go
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # git ls-files で数える検査が、取り除いた後に commit した木と同じものを見るよう、index だけを合わせる。
+      - name: Remove the samples and the licensed tools
+        run: |
+          make setup-remove-all RUNNER_MODE=host
+          git add -A
+
+      - name: Run terraform validate, terraform test and the bootstrap plan expectation check after the removal
+        run: make tf-validate-test RUNNER_MODE=host
 
   removed-iac-scan:
     runs-on: ubuntu-24.04

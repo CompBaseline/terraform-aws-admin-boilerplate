@@ -588,7 +588,7 @@ classes = ["mise"]
 [job."sample-remove-scan.yaml:removed-tf-lint"]
 classes = ["terraform"]
 
-[job."sample-remove-tree.yaml:removed-tf-validate-test"]
+[job."sample-remove-scan.yaml:removed-tf-validate-test"]
 classes = ["terraform"]
 
 [job."sample-remove-tree.yaml:removed-tf-policy"]
