@@ -89,7 +89,11 @@ type partProblem struct {
 
 // selectStepSpec は、束の job の中で、変更から走らせる部分を選ぶ step の形。checkout から選びの step までを決めた並びに
 // 限り、前の step が選びの結果を変えられないようにする。
+// remover:replace-begin
 func selectStepSpec(d wfDoc) pollSpec {
+	// remover:replace-with
+	// = func selectStepSpec(wfDoc) pollSpec {
+	// remover:replace-end
 	s := selectSpec
 	// remover:begin
 	// 取り除いた後の木で走らせる入力が真なら選ばない。選べば、その木を一部の部分しか見ない。
