@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
+	"scripts/lib/yamlnode"
 )
 
 // editorconfig-checker-disable -- raw string の fixture は埋め込んだ YAML の字下げを持つ。撤回: fixture を外部ファイルへ移したとき
@@ -314,7 +315,7 @@ func Test_lockRunStepFindings(t *testing.T) {
 	check := func(t *testing.T, src, file string) (string, []string) {
 		t.Helper()
 		st := yamlNode(t, src)
-		_, r := lookup(st, "run")
+		_, r := yamlnode.Lookup(st, "run")
 		add, got := recordAdd()
 		return lockRunStepFindings(st, r, file, add), *got
 	}
@@ -365,7 +366,7 @@ func Test_lockUploadFindings(t *testing.T) {
 	check := func(t *testing.T, src, file string) []string {
 		t.Helper()
 		st := yamlNode(t, src)
-		_, u := lookup(st, "uses")
+		_, u := yamlnode.Lookup(st, "uses")
 		add, got := recordAdd()
 		lockUploadFindings(st, u, file, add)
 		return *got
