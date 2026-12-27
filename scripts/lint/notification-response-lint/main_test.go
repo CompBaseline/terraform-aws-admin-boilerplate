@@ -604,6 +604,61 @@ func Test_checkDoc(t *testing.T) {
 	})
 }
 
+func Test_docTable_enter(t *testing.T) {
+	t.Parallel()
+
+	d := &docTable{}
+	for _, tc := range []struct {
+		line      string
+		text      bool
+		inSection bool
+		at        int
+		table     bool
+	}{
+		{"## 1. x", true, false, 0, false},
+		{sectionStart + "x", false, false, 0, false},
+		{sectionStart + "x", true, true, 0, false},
+		{"| a | b |", true, true, 1, false},
+		{"| - | - |", true, true, 2, true},
+		{"| 1 | 2 |", true, true, 3, true},
+		{"| 1 | 2 |", false, true, 0, false},
+		{"| a | b |", true, true, 1, false},
+		{"| - |", true, true, 2, false},
+		{"## 3. x", true, false, 0, false},
+	} {
+		d.enter(tc.line, tc.text)
+		assert.Equal(t, []any{tc.inSection, tc.at, tc.table}, []any{d.inSection, d.line, d.table}, tc.line)
+	}
+	assert.Equal(t, 1, d.sections)
+}
+
+func Test_docTable_read(t *testing.T) {
+	t.Parallel()
+
+	d := &docTable{rel: "x.md", declared: []string{"a"}, inSection: true, table: true, line: 2}
+	d.read(4, []string{"a"})
+	assert.Equal(t, []string{"x.md:4: 識別子の印が、節 2 の表の行の外に在ります"}, d.problems)
+	assert.Empty(t, d.rows)
+	d.line, d.problems = 3, nil
+	d.read(5, nil)
+	assert.False(t, d.marked)
+	d.read(6, []string{"a", "b"})
+	assert.True(t, d.marked)
+	assert.Equal(t, []string{"a", "b"}, d.rows)
+	assert.Equal(t, []string{"x.md:5: 通知の表の行に、識別子の印がありません"}, d.bare)
+	assert.Equal(t, []string{"x.md:6: b は、env から使うユースケースが送る通知ではありません"}, d.problems)
+}
+
+func Test_docTable_flush(t *testing.T) {
+	t.Parallel()
+
+	for marked, want := range map[bool][]string{true: {"bare"}, false: nil} {
+		d := &docTable{line: 3, table: true, marked: marked, bare: []string{"bare"}}
+		d.flush()
+		assert.Equal(t, &docTable{problems: want}, d)
+	}
+}
+
 func Test_markers(t *testing.T) {
 	t.Parallel()
 
@@ -700,6 +755,34 @@ func Test_notifications(t *testing.T) {
 		_, err := notifications(tree(t, map[string]string{"usecases/b/main.tf": "locals {}\n"}), map[string][]*hclsyntax.Block{"b": nil})
 		require.ErrorIs(t, err, errNone)
 	})
+}
+
+func Test_module_collect(t *testing.T) {
+	t.Parallel()
+
+	m := mod(t, "a", mainTF)
+	all := map[string]bool{}
+	require.NoError(t, m.collect(nil, map[string]bool{}, all))
+	assert.Len(t, all, 5)
+	require.ErrorIs(t, m.collect(nil, map[string]bool{}, all), errShape)
+	require.ErrorIs(t, mod(t, "a", "resource \"aws_scheduler_schedule\" \"none\" {}\n").collect(nil, map[string]bool{}, all), errShape)
+}
+
+func Test_unseen(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, unseen("a", nil))
+	for _, u := range []string{"audit-evidence", "ops-notification"} {
+		require.ErrorIs(t, unseen(u, nil), errShape)
+		seen := map[string]bool{}
+		for id := range expansions {
+			seen[id] = true
+		}
+		for id := range gates {
+			seen[id] = true
+		}
+		require.NoError(t, unseen(u, seen))
+	}
 }
 
 func Test_modules(t *testing.T) {
@@ -820,6 +903,25 @@ func Test_module_check(t *testing.T) {
 	}
 }
 
+func Test_module_lookup(t *testing.T) {
+	t.Parallel()
+
+	const src = "locals {\n  o = { k = 1 }\n}\nresource \"t\" \"n\" {\n  count = 1\n}\n"
+	caller := mod(t, "a", src+"module \"m\" {\n  source = \"./m\"\n  arg    = 1\n}\n")
+	m := mod(t, "a/m", src)
+	b := m.resources["t.n"]
+	for _, where := range []string{"arg.arg", "caller.o.k"} {
+		assert.Nil(t, m.lookup(b, where), where)
+	}
+	m.caller, m.call = caller, caller.calls[0]
+	for _, where := range []string{"count", "local.o", "arg.arg", "caller.o.k"} {
+		assert.NotNil(t, m.lookup(b, where), where)
+	}
+	for _, where := range []string{"for_each", "local.x", "arg.count", "caller.o.x", "caller.x.k"} {
+		assert.Nil(t, m.lookup(b, where), where)
+	}
+}
+
 func Test_objectValue(t *testing.T) {
 	t.Parallel()
 
@@ -844,6 +946,29 @@ func Test_module_keys(t *testing.T) {
 	for name, want := range map[string]error{"loop": errShape, "empty": errNone, "set": errShape, "deep": errShape} {
 		_, err := m.keys(m.locals[name], 0)
 		require.ErrorIs(t, err, want, name)
+	}
+}
+
+func Test_literalKeys(t *testing.T) {
+	t.Parallel()
+
+	locals := mod(t, "a", "locals {\n  ok = { a = 1, \"b\" = 2 }\n  none = {}\n  blank = { \"\" = 1 }\n  unread = { (var.k) = 1 }\n}\n").locals
+	got, err := literalKeys(locals["ok"].(*hclsyntax.ObjectConsExpr))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, got)
+	for name, want := range map[string]error{"none": errNone, "blank": errShape, "unread": errShape} {
+		_, err := literalKeys(locals[name].(*hclsyntax.ObjectConsExpr))
+		require.ErrorIs(t, err, want, name)
+	}
+}
+
+func Test_module_referred(t *testing.T) {
+	t.Parallel()
+
+	m := mod(t, "a", "locals {\n  o = {}\n  a = local.o\n  b = t.n\n  c = t.bare\n  d = local.o.x\n  e = local.x\n}\nresource \"t\" \"n\" {\n  for_each = {}\n}\nresource \"t\" \"bare\" {}\n")
+	for name, want := range map[string]bool{"a": true, "b": true, "c": false, "d": false, "e": false} {
+		got := m.referred(m.locals[name].(*hclsyntax.ScopeTraversalExpr).Traversal)
+		assert.Equal(t, want, got != nil, name)
 	}
 }
 
@@ -882,6 +1007,18 @@ func Test_refersTopic(t *testing.T) {
 		"a = local.topic_arn\n":                       false,
 	} {
 		assert.Equal(t, want, refersTopic(body(t, src)), src)
+	}
+}
+
+func Test_isTopic(t *testing.T) {
+	t.Parallel()
+
+	for src, want := range map[string]bool{
+		"var.topic_arn": true, "var.notify.notify_topic_arn": true, "var.topic_arns": false, "local.topic_arn": false, "var.x[0]": false,
+	} {
+		expr, diags := hclsyntax.ParseExpression([]byte(src), "x", hcl.InitialPos)
+		require.False(t, diags.HasErrors(), src)
+		assert.Equal(t, want, isTopic(expr.Variables()[0]), src)
 	}
 }
 

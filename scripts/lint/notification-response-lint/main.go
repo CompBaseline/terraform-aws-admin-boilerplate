@@ -50,6 +50,8 @@ const (
 	markerStart = "<!-- notification:"
 	// sectionStart は、通知の表を持つ節の見出しの頭です。
 	sectionStart = "## 2. "
+	// readFormat は、読めなかったものの名前と理由を errRead に添える書式です。
+	readFormat = "%s: %v"
 )
 
 // senders は、通知を送る resource の型です。
@@ -186,7 +188,7 @@ func docFiles(base string) ([]string, error) {
 	dir := path.Dir(docFile)
 	entries, err := os.ReadDir(filepath.Join(base, dir))
 	if err != nil {
-		return nil, xerrors.Wrapf(errRead, "%s: %v", dir, err)
+		return nil, xerrors.Wrapf(errRead, readFormat, dir, err)
 	}
 	stem := strings.TrimSuffix(path.Base(docFile), "md")
 	docs := []string{docFile}
@@ -203,17 +205,10 @@ func docFiles(base string) ([]string, error) {
 func checkDoc(base, rel string, declared []string) ([]string, error) {
 	src, err := os.ReadFile(filepath.Clean(filepath.Join(base, rel)))
 	if err != nil {
-		return nil, xerrors.Wrapf(errRead, "%s: %v", rel, err)
+		return nil, xerrors.Wrapf(errRead, readFormat, rel, err)
 	}
-	var problems, rows, bare []string
+	d := &docTable{rel: rel, declared: declared}
 	var sc mdscan.Scanner
-	inSection, sections, tableLine, columns, table, marked := false, 0, 0, 0, false, false
-	flush := func() {
-		if marked {
-			problems = append(problems, bare...)
-		}
-		tableLine, table, marked, bare = 0, false, false, nil
-	}
 	// mdscan.Lines はフェンスの中の行を返さないので、そこに置かれた印を見つけるために、全部の行を渡す。
 	for i, line := range strings.Split(string(src), "\n") {
 		l := mdscan.Line{Number: i + 1, Text: line}
@@ -222,55 +217,91 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 		if !ok {
 			return nil, xerrors.Wrapf(errShape, "%s:%d の識別子の印", rel, l.Number)
 		}
-		text := !at.Fence && !at.Comment
-		if text && strings.HasPrefix(line, "## ") {
-			if inSection = strings.HasPrefix(line, sectionStart); inSection {
-				sections++
-			}
-		}
-		if text && strings.HasPrefix(line, "|") {
-			tableLine++
-			switch tableLine {
-			case 1:
-				columns = cells(line)
-			case 2:
-				table = ruleRe.MatchString(line) && cells(line) == columns
-			}
-		} else {
-			flush()
-		}
-		// 表の最初の2行は、見出しと区切り。
-		if !inSection || !table || tableLine <= 2 {
-			if len(ids) > 0 {
-				problems = append(problems, fmt.Sprintf("%s:%d: 識別子の印が、節 2 の表の行の外に在ります", rel, l.Number))
-			}
-			continue
-		}
-		for _, id := range ids {
-			rows = append(rows, id)
-			if !slices.Contains(declared, id) {
-				problems = append(problems, fmt.Sprintf("%s:%d: %s は、env から使うユースケースが送る通知ではありません", rel, l.Number, id))
-			}
-		}
-		marked = marked || len(ids) > 0
-		if len(ids) == 0 {
-			bare = append(bare, fmt.Sprintf("%s:%d: 通知の表の行に、識別子の印がありません", rel, l.Number))
-		}
+		d.enter(line, !at.Fence && !at.Comment)
+		d.read(l.Number, ids)
 	}
-	flush()
-	if sections != 1 {
-		return nil, xerrors.Wrapf(errShape, "%s の見出し「%s」が %d 個", rel, strings.TrimSpace(sectionStart), sections)
+	d.flush()
+	if d.sections != 1 {
+		return nil, xerrors.Wrapf(errShape, "%s の見出し「%s」が %d 個", rel, strings.TrimSpace(sectionStart), d.sections)
 	}
-	if len(rows) == 0 {
+	if len(d.rows) == 0 {
 		return nil, xerrors.Wrapf(errNone, "%s の識別子の印", rel)
 	}
-	for _, d := range declared {
-		if !slices.Contains(rows, d) {
-			problems = append(problems, fmt.Sprintf("%s: 通知 %s の行がありません", rel, d))
+	for _, id := range declared {
+		if !slices.Contains(d.rows, id) {
+			d.problems = append(d.problems, fmt.Sprintf("%s: 通知 %s の行がありません", rel, id))
 		}
 	}
 
-	return problems, nil
+	return d.problems, nil
+}
+
+// docTable は、手順書を上から読むときの、今の行の位置と、見つけた印と崩れです。
+type docTable struct {
+	rel       string
+	declared  []string
+	inSection bool
+	sections  int
+	line      int      // 続いている `|` の行の、何行目か
+	columns   int      // 見出しの行の列の数
+	table     bool     // 2行目が区切りで、表である
+	marked    bool     // 今の表に、印の在る行が在る
+	bare      []string // 今の表の、印の無い行
+	rows      []string // 印の識別子
+	problems  []string
+}
+
+// enter は、行 line を読んだ後の位置へ進めます。text は、行がフェンスとコメントの外に在ることです。
+func (d *docTable) enter(line string, text bool) {
+	if text && strings.HasPrefix(line, "## ") {
+		if d.inSection = strings.HasPrefix(line, sectionStart); d.inSection {
+			d.sections++
+		}
+	}
+	if !text || !strings.HasPrefix(line, "|") {
+		d.flush()
+
+		return
+	}
+	d.line++
+	switch d.line {
+	case 1:
+		d.columns = cells(line)
+	case 2:
+		d.table = ruleRe.MatchString(line) && cells(line) == d.columns
+	}
+}
+
+// read は、今の行 number の印 ids を、通知の表の行のものとして読みます。
+func (d *docTable) read(number int, ids []string) {
+	// 表の最初の2行は、見出しと区切り。
+	if !d.inSection || !d.table || d.line <= 2 {
+		if len(ids) > 0 {
+			d.problems = append(d.problems, fmt.Sprintf("%s:%d: 識別子の印が、節 2 の表の行の外に在ります", d.rel, number))
+		}
+
+		return
+	}
+	if len(ids) == 0 {
+		d.bare = append(d.bare, fmt.Sprintf("%s:%d: 通知の表の行に、識別子の印がありません", d.rel, number))
+
+		return
+	}
+	d.marked = true
+	for _, id := range ids {
+		d.rows = append(d.rows, id)
+		if !slices.Contains(d.declared, id) {
+			d.problems = append(d.problems, fmt.Sprintf("%s:%d: %s は、env から使うユースケースが送る通知ではありません", d.rel, number, id))
+		}
+	}
+}
+
+// flush は、今の表を閉じます。印の無い行は、印の在る行を持つ表のものだけを崩れにします。
+func (d *docTable) flush() {
+	if d.marked {
+		d.problems = append(d.problems, d.bare...)
+	}
+	d.line, d.table, d.marked, d.bare = 0, false, false, nil
 }
 
 // markers は、行 line の識別子の印の識別子を返します。形の崩れた印が在れば、ok は偽です。インラインコードの中の印は、
@@ -450,28 +481,12 @@ func notifications(base string, used map[string][]*hclsyntax.Block) ([]string, e
 			return nil, err
 		}
 		for _, m := range mods {
-			for _, addr := range slices.Sorted(maps.Keys(m.resources)) {
-				ids, err := m.expand(addr, used[u], seen)
-				if err != nil {
-					return nil, xerrors.Wrapf(err, "%s/%s", m.id, addr)
-				}
-				for _, id := range ids {
-					if all[id] {
-						return nil, xerrors.Wrapf(errShape, "2つの通知が同じ識別子 %s になります", id)
-					}
-					all[id] = true
-				}
+			if err := m.collect(used[u], seen, all); err != nil {
+				return nil, err
 			}
 		}
-		for id := range maps.Keys(expansions) {
-			if strings.HasPrefix(id, u+"/") && !seen[id] {
-				return nil, xerrors.Wrapf(errShape, "expansions の %s に当たる resource がありません", id)
-			}
-		}
-		for id := range maps.Keys(gates) {
-			if strings.HasPrefix(id, u+"/") && !seen[id] {
-				return nil, xerrors.Wrapf(errShape, "gates の %s に当たる resource がありません", id)
-			}
+		if err := unseen(u, seen); err != nil {
+			return nil, err
 		}
 	}
 	if len(all) == 0 {
@@ -479,6 +494,40 @@ func notifications(base string, used map[string][]*hclsyntax.Block) ([]string, e
 	}
 
 	return slices.Sorted(maps.Keys(all)), nil
+}
+
+// collect は、m の resource が送る通知の識別子を all に足します。
+func (m *module) collect(callers []*hclsyntax.Block, seen, all map[string]bool) error {
+	for _, addr := range slices.Sorted(maps.Keys(m.resources)) {
+		ids, err := m.expand(addr, callers, seen)
+		if err != nil {
+			return xerrors.Wrapf(err, "%s/%s", m.id, addr)
+		}
+		for _, id := range ids {
+			if all[id] {
+				return xerrors.Wrapf(errShape, "2つの通知が同じ識別子 %s になります", id)
+			}
+			all[id] = true
+		}
+	}
+
+	return nil
+}
+
+// unseen は、ユースケース u の expansions と gates の項目が、どれも seen に在ることを確かめます。
+func unseen(u string, seen map[string]bool) error {
+	for name, ids := range map[string][]string{
+		"expansions": slices.Collect(maps.Keys(expansions)),
+		"gates":      slices.Collect(maps.Keys(gates)),
+	} {
+		for _, id := range ids {
+			if strings.HasPrefix(id, u+"/") && !seen[id] {
+				return xerrors.Wrapf(errShape, "%s の %s に当たる resource がありません", name, id)
+			}
+		}
+	}
+
+	return nil
 }
 
 // modules は、dir の `.tf` を読んだ m と、そこから呼び出しを辿って届く module を返します。
@@ -641,23 +690,7 @@ func (m *module) gated(id string, b *hclsyntax.Block, callers []*hclsyntax.Block
 // check は、resource b の式が pins のとおりかを確かめます。
 func (m *module) check(b *hclsyntax.Block, pins []pin) error {
 	for _, p := range pins {
-		var expr hclsyntax.Expression
-		if name, ok := strings.CutPrefix(p.where, "local."); ok {
-			expr = m.locals[name]
-		} else if ref, ok := strings.CutPrefix(p.where, "caller."); ok {
-			name, key, _ := strings.Cut(ref, ".")
-			if m.caller != nil {
-				expr = objectValue(m.caller.locals[name], key)
-			}
-		} else {
-			from, name := b, p.where
-			if arg, ok := strings.CutPrefix(p.where, "arg."); ok {
-				from, name = m.call, arg
-			}
-			if from != nil && from.Body.Attributes[name] != nil {
-				expr = from.Body.Attributes[name].Expr
-			}
-		}
+		expr := m.lookup(b, p.where)
 		if expr == nil {
 			return xerrors.Wrapf(errShape, "%s がありません", p.where)
 		}
@@ -669,6 +702,29 @@ func (m *module) check(b *hclsyntax.Block, pins []pin) error {
 	}
 
 	return nil
+}
+
+// lookup は、pin の where が指す式を返します。無ければ nil です。
+func (m *module) lookup(b *hclsyntax.Block, where string) hclsyntax.Expression {
+	if name, ok := strings.CutPrefix(where, "local."); ok {
+		return m.locals[name]
+	}
+	if ref, ok := strings.CutPrefix(where, "caller."); ok {
+		if m.caller == nil {
+			return nil
+		}
+		name, key, _ := strings.Cut(ref, ".")
+
+		return objectValue(m.caller.locals[name], key)
+	}
+	if arg, ok := strings.CutPrefix(where, "arg."); ok {
+		b, where = m.call, arg
+	}
+	if b == nil || b.Body.Attributes[where] == nil {
+		return nil
+	}
+
+	return b.Body.Attributes[where].Expr
 }
 
 // objectValue は、object のリテラル expr の key の値を返します。無いか、2つ以上在るか、
@@ -704,33 +760,47 @@ func (m *module) keys(expr hclsyntax.Expression, depth int) ([]string, error) {
 	}
 	switch e := expr.(type) {
 	case *hclsyntax.ObjectConsExpr:
-		var keys []string
-		for _, item := range e.Items {
-			v, diags := item.KeyExpr.Value(nil)
-			if diags.HasErrors() || !v.IsKnown() || v.IsNull() || v.Type() != cty.String || v.AsString() == "" {
-				return nil, xerrors.Wrap(errShape, "for_each の key が文字列のリテラルではありません")
-			}
-			keys = append(keys, v.AsString())
-		}
-		if len(keys) == 0 {
-			return nil, xerrors.Wrap(errNone, "for_each の key")
-		}
-		return keys, nil
+		return literalKeys(e)
 	case *hclsyntax.ScopeTraversalExpr:
-		if len(e.Traversal) != 2 {
-			break
-		}
-		name := e.Traversal[1].(hcl.TraverseAttr).Name
-		if root := e.Traversal.RootName(); root != "local" {
-			if b := m.resources[root+"."+name]; b != nil && b.Body.Attributes["for_each"] != nil {
-				return m.keys(b.Body.Attributes["for_each"].Expr, depth+1)
-			}
-		} else if l := m.locals[name]; l != nil {
-			return m.keys(l, depth+1)
+		if next := m.referred(e.Traversal); next != nil {
+			return m.keys(next, depth+1)
 		}
 	}
 
 	return nil, xerrors.Wrap(errShape, "for_each の式から key を読めません")
+}
+
+// literalKeys は、object のリテラル e の key を返します。
+func literalKeys(e *hclsyntax.ObjectConsExpr) ([]string, error) {
+	keys := make([]string, 0, len(e.Items))
+	for _, item := range e.Items {
+		v, diags := item.KeyExpr.Value(nil)
+		if diags.HasErrors() || !v.IsKnown() || v.IsNull() || v.Type() != cty.String || v.AsString() == "" {
+			return nil, xerrors.Wrap(errShape, "for_each の key が文字列のリテラルではありません")
+		}
+		keys = append(keys, v.AsString())
+	}
+	if len(keys) == 0 {
+		return nil, xerrors.Wrap(errNone, "for_each の key")
+	}
+
+	return keys, nil
+}
+
+// referred は、参照 t が指す locals の式か、resource の for_each の式を返します。無ければ nil です。
+func (m *module) referred(t hcl.Traversal) hclsyntax.Expression {
+	if len(t) != 2 {
+		return nil
+	}
+	name := t[1].(hcl.TraverseAttr).Name
+	if t.RootName() == "local" {
+		return m.locals[name]
+	}
+	if b := m.resources[t.RootName()+"."+name]; b != nil && b.Body.Attributes["for_each"] != nil {
+		return b.Body.Attributes["for_each"].Expr
+	}
+
+	return nil
 }
 
 // budgetIDs は、Budgets の notification block ごとの識別子を返します。key は種類としきい値です。
@@ -765,15 +835,8 @@ func budgetIDs(id string, b *hclsyntax.Block) ([]string, error) {
 // refersTopic は、b の属性（入れ子の block を含み、lifecycle を除く）が Topic の ARN の変数を参照するかを返します。
 func refersTopic(b *hclsyntax.Body) bool {
 	for _, a := range b.Attributes {
-		for _, t := range a.Expr.Variables() {
-			if t.RootName() != "var" {
-				continue
-			}
-			for _, step := range t[1:] {
-				if attr, ok := step.(hcl.TraverseAttr); ok && topicVarRe.MatchString(attr.Name) {
-					return true
-				}
-			}
+		if slices.ContainsFunc(a.Expr.Variables(), isTopic) {
+			return true
 		}
 	}
 	for _, c := range b.Blocks {
@@ -783,6 +846,15 @@ func refersTopic(b *hclsyntax.Body) bool {
 	}
 
 	return false
+}
+
+// isTopic は、参照 t が Topic の ARN の変数か、変数の中の Topic の ARN を指すかを返します。
+func isTopic(t hcl.Traversal) bool {
+	return t.RootName() == "var" && slices.ContainsFunc(t[1:], func(step hcl.Traverser) bool {
+		attr, ok := step.(hcl.TraverseAttr)
+
+		return ok && topicVarRe.MatchString(attr.Name)
+	})
 }
 
 // literal は、b の属性 name のリテラルの値を、文字列で返します。
@@ -832,7 +904,7 @@ func listTF(base, dir string) ([]string, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, xerrors.Wrapf(errRead, "%s: %v", dir, err)
+		return nil, xerrors.Wrapf(errRead, readFormat, dir, err)
 	}
 	if len(files) == 0 {
 		return nil, xerrors.Wrapf(errNone, "%s の .tf", dir)
@@ -844,11 +916,11 @@ func listTF(base, dir string) ([]string, error) {
 func parse(base, rel string) (*hclsyntax.Body, []byte, error) {
 	src, err := os.ReadFile(filepath.Clean(filepath.Join(base, filepath.FromSlash(rel))))
 	if err != nil {
-		return nil, nil, xerrors.Wrapf(errRead, "%s: %v", rel, err)
+		return nil, nil, xerrors.Wrapf(errRead, readFormat, rel, err)
 	}
 	f, diags := hclsyntax.ParseConfig(src, rel, hcl.InitialPos)
 	if diags.HasErrors() {
-		return nil, nil, xerrors.Wrapf(errRead, "%s: %v", rel, diags)
+		return nil, nil, xerrors.Wrapf(errRead, readFormat, rel, diags)
 	}
 
 	return f.Body.(*hclsyntax.Body), src, nil
