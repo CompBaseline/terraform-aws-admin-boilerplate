@@ -2,20 +2,22 @@
 
 ## 1. Overview
 
-Each account keeps a resident monthly budget and cost anomaly detection ([`usecases/finops/README.md`](../../usecases/finops/README.md)). The configuration is created when the account's workload root calls finops and CI applies it. The one thing a person does is a single check, before applying the change that makes a member account's root call finops.
+Each account keeps a resident monthly budget and cost anomaly detection ([`usecases/finops/README.md`](../../usecases/finops/README.md)). The configuration is created when the account's workload root calls finops and CI applies it. A person does two things: a check before applying the change that makes a member account's root call finops, and the activation and the ending of the tag key that tells service costs apart, in the management account.
 
 | Performed by | Responsibility |
 | --- | --- |
 | A person who holds the account's read-only profile | The check before wiring |
-| The repository administrator | The Pull Request that makes the root call finops |
+| The repository administrator | The Pull Request that makes the root call finops, and those that activate and end the key |
+| A person who holds the management account's read-only profile | The checks around activation (3.2, 3.3) |
 
-Perform it in each member account that wires finops (security, log-archive, dev, stg, prd), with that account's read-only profile. The management account is out of scope. It is correct for the management account to hold the AWS services monitor and subscription as bootstrap artifacts ([`bootstrap.md`](bootstrap.md) 2-4, finops/ADR-0001 decision 4).
+Perform 3.1 in each member account that wires finops (security, log-archive, dev, stg, prd), with that account's read-only profile. The management account is out of scope of 3.1. It is correct for the management account to hold the AWS services monitor and subscription as bootstrap artifacts ([`bootstrap.md`](bootstrap.md) 2-4, finops/ADR-0001 decision 4).
 
 The account's workload root must already call ops-notification and be applied. finops notifies the ops-notification Topic in the same account, and the entry point of this runbook also uses that Topic to confirm which account it is looking at. The entry point reads the region from the provider region of the `ENV` workload root (`env/<ENV>`). It does not work for an env that has no such root.
 
 ## 2. State after setup
 
 - At the point before wiring, a member account that wires finops has no anomaly monitor, no anomaly subscription, and no budget. The later finops apply creates all of them
+- After 3.2, the key `<project>:service` is `Active` as a cost allocation tag in the management account, and Cost Explorer can group costs by it
 
 ## 3. Procedure
 
@@ -41,3 +43,41 @@ In a member account, do this before the merge into its deploy branch.
 2. If the heading line (`# env <env> のアカウントの…`) and the item lines are not printed, and the entry point ends after printing only a single diagnostic line starting with `❌`, nothing has been confirmed. When you pass the management account (`admin`) as `ENV`, the diagnostic says it is out of scope. When you pass a name that has no workload root (`env/<ENV>`), the entry point cannot read the region and stops with a diagnostic that the root's `backend.tf` is missing. When a list cannot be read or interpreted, check the credentials' expiry, the read permissions (`sns:GetTopicAttributes`, `ce:GetAnomalyMonitors`, `ce:GetAnomalySubscriptions`, `budgets:ViewBudget`), and that Cost Explorer is available in the account, then redo 1
 
 3. If NG, do not wire. If the Topic line is NG, either the profile belongs to another account or ops-notification has not been applied yet. If the monitor, subscription, or budget line is NG, confirm what created it, decide whether to delete or keep it, then redo 1. finops does not import existing monitors, subscriptions, or budgets
+
+### 3.2 Activate the key that tells service costs apart
+
+Do this in the management account after a resource with the tag `<project>:service` exists in some account of the organization. Until the key appears in the billing data (up to 24 hours), the activation API fails ([finops/ADR-0002](../../usecases/finops/docs/adr/0002-separate-service-costs-by-one-tag-key.md) decision 6).
+
+1. Confirm that the key has appeared. Exactly one entry comes back, `TagKey` matches including case, and `Status` is `Inactive`. If the list is empty, wait and repeat. If it is already `Active`, find out who activated it before going on. The profile needs `ce:ListCostAllocationTags`
+
+   ```sh
+   aws ce list-cost-allocation-tags --profile <管理アカウントの読み取りの profile> --tag-keys <project>:service
+   ```
+
+2. Confirm that there is room. An organization can have at most 500 active keys
+
+   ```sh
+   aws ce list-cost-allocation-tags --profile <管理アカウントの読み取りの profile> --status Active --query 'CostAllocationTags[].TagKey' --output text | wc -w
+   ```
+
+3. Make one Pull Request that sets `service_cost_tag_active` to `true` in both `env/admin/identity/main.tf` (deployment-identity) and `env/admin/main.tf` (finops). Promote it once to the management account. The identity root is applied first, so the permissions are attached before the workload root uses them
+4. In the plan of the promotion, confirm that the workload root only creates one `aws_ce_cost_allocation_tag`, and that the identity root only adds `ce:ListCostAllocationTags` and `ce:UpdateCostAllocationTagsStatus`
+5. After the apply, run the command of 1 again and confirm that `Status` is `Active`. The Provider does not report an error the API returns inside a successful response, so a green apply alone does not show the activation. If it is still `Inactive`, the next plan shows the difference; confirm 1 and 2, then apply again
+6. If the workload root failed with `AccessDenied` right after the identity root attached the permissions, a propagation delay is likely. Re-run the failed job once
+7. Costs before the activation are not split by the key. If they are needed, a person requests a backfill once in the management account's Billing console. CI has no permission for it
+
+While `service_cost_tag_active` is `true`, the management account's apply role can also change the status of other cost allocation tags. The update Action cannot be narrowed by key.
+
+### 3.3 End the key
+
+Deleting the resource sends `Inactive` for the key, and Cost Explorer stops splitting new costs by it. Never set both inputs to `false` in one Pull Request: the identity root is applied first, so the permissions would be gone before the workload root deletes the resource.
+
+1. The first Pull Request deletes the resource
+   - Set `service_cost_tag_active` of finops to `false` in `env/admin/main.tf`. Leave the one of deployment-identity `true`
+   - Remove `prevent_destroy` from `usecases/finops/internal/cost-allocation/main.tf`
+   - In `stateful_protection.allow` of `conftest/plan/decl.json`, allow only the address `module.finops.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]` of the root `admin-workload`, with the reason. Do not remove the type from `protected_types`
+2. Promote it to the management account, and after the apply confirm with the command of 3.2 step 1 that `Status` is `Inactive`
+3. The second Pull Request removes the permissions and closes the exception
+   - Set `service_cost_tag_active` of deployment-identity to `false` in `env/admin/identity/main.tf`
+   - Remove the entry added to `stateful_protection.allow`, and put `prevent_destroy` back
+4. Promote it to the management account, and confirm in the plan that the identity root only removes the two Actions

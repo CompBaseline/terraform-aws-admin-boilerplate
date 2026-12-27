@@ -20,6 +20,7 @@ It lets people notice cost increases caused by leftover resources or unexpected 
 | `notification_topic_arn` | `string` (ARN of an SNS Topic. A FIFO Topic is not accepted) | The `topic_arn` of `ops-notification` in the same account. If the partition or account differs from the provider's, plan fails. Budgets cannot notify a Topic in another account |
 | `monthly_budget_usd` | `number` (greater than 0, at most 2 decimal places) | The monthly budget amount (USD) of this account. In the management account it is a budget for the cost of the whole organization |
 | `anomaly_threshold_usd` | `number` (greater than 0, at most 10000000000) | The lower bound (USD) of the impact of an anomaly to notify. Anomalies whose impact is at least this amount and at least 40% of the expected value are notified |
+| `service_cost_tag_active` | `bool` (no default, not null) | Whether to activate the tag key that tells service costs apart (`<project>:service`) as a cost allocation tag. `true` is limited to when `env` is `admin`. `false` means "not managed here" and does not say that the key is inactive on the AWS side ([finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md) decision 6). Set the input of the same name of `deployment-identity` in the same account to `true` first |
 
 There are no outputs.
 
@@ -32,6 +33,7 @@ Names are determined by the inputs. The budget is `<project>-<env>-monthly-cost`
 
 - One budget: cost, monthly, USD. It covers all costs of the account and has no filter. It notifies the Topic when actual spend exceeds 85% and 100%, and when the forecast exceeds 100% ([finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md))
 - One AWS managed monitor and one subscription pointing at it. The subscription notifies the Topic immediately (`IMMEDIATE`)
+- In the management account, while `service_cost_tag_active` is `true`: the activation of the key `<project>:service` as a cost allocation tag. It is one setting for the whole organization ([finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md) decision 5)
 
 ## supported / unsupported
 
@@ -39,12 +41,15 @@ supported:
 
 - A configuration that places one in each of the six accounts and notifies that account's Topic
 - A configuration that holds, in the management account, a budget for the whole organization and anomaly detection per member account
+- Telling the costs of the services inside one account apart in Cost Explorer by the value of the tag `<project>:service`. The service side attaches the tag, and `shared` is the value for resources the services share ([finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md) decisions 1 and 2)
 
 unsupported:
 
 - Stopping with a budget (budget actions). The budget is used to detect leftovers ([finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) decision 3)
 - Email recipients, and daily or weekly anomaly summaries
 - Narrowing the budget with a filter (service, tag, account, etc.), and budgets per workload cut by tags
+- Stopping a resource from being created without the tag `<project>:service`. **No check stops an omission.** The cost of an untagged resource appears in Cost Explorer as having no value for the key, and a person notices it there
+- Holding the list of service names and values. The service side owns it
 - Tag, cost category, and customer managed monitors
 - Choosing the set of budget and threshold notifications. The threshold percentages (85%, 100%, forecast 100%, and 40% for anomalies) are fixed
 - Notifying a Topic in another account
@@ -54,21 +59,22 @@ unsupported:
 
 ## Owners
 
-- This use case owns the budget, the monitor, and the subscription
+- This use case owns the budget, the monitor, the subscription, and the activation of the cost allocation tag
+- The service platform repository owns attaching the tag. It receives the key as `cost_tag_key` of the provisioning contract ([ADR-0605](../../docs/adr/0605-cross-account-values-via-shared-parameter.md) decision 8)
 - `ops-notification` owns the notification Topic, its Topic Policy, and its key. This use case only sends to the Topic and has no Topic Policy
 
 ## Dependent use cases and decision Issues
 
 - Use case: receives `topic_arn` of `ops-notification` in `notification_topic_arn`. The Topic Policy and the Key Policy of the key must allow sending from `budgets.amazonaws.com` and `costalerts.amazonaws.com` with `aws:SourceAccount` of the same account (a declaration on the `ops-notification` side). The Topic Policy refuses notifications from budgets whose names do not start with `<project>-`, so the budget name (`<project>-<env>-monthly-cost`) starts with that prefix (`PLAN-SNSNAME-01` of `conftest/plan` checks it on the same plan)
-- The CI apply role must receive Budgets and Cost Explorer permissions from `deployment-identity`
+- The CI apply role must receive Budgets and Cost Explorer permissions from `deployment-identity`. The permissions for the cost allocation tag are attached only while `service_cost_tag_active` of `deployment-identity` is `true`
 - Decision Issues: #97 (account placement of the notification Topic), #98 (completion criteria of the resident layer), #109 (where alarms live). All are closed
 - Cost Explorer is enabled in the management account (`docs/setup/bootstrap.md` 2-2). Member accounts can see their own costs by default
 
 ## Verification
 
-- Unit Test (mock): `internal/budget/tests/` checks by exact match the budget type, period, unit, amount string, the three notification thresholds, and the derivation of recipients, plus the preconditions on the Topic partition and account. `internal/cost-anomaly/tests/` checks the monitor type and dimension, and the subscription's recipient, threshold, wiring to the monitor, and preconditions. `tests/validation.tftest.hcl` checks the validation of public variables
-- Contract Test: it has no public output, so `tests/contract.tftest.hcl` pins where each public input arrives (the Topic as the recipient of budget and anomaly notifications, the amount in the budget, the threshold as the anomaly threshold, `env` as the monitor dimension)
-- Policy Test (`make tf-policy`): against the plan of `reference/tests/policy-input.tftest.hcl`, it checks that no budget action is created or updated, that the budget has notifications, that the recipients of budget notifications and of the anomaly subscription are the same single Topic with no email, that the frequency is `IMMEDIATE`, that the budget does not narrow costs with a filter, and that there is exactly one budget and one subscription per usecase instance. Values not determined at plan time fail at 02-04 (`PLAN-FINOPS-*`. The list is in [`conftest/plan/README.md`](../../conftest/plan/README.md))
+- Unit Test (mock): `internal/budget/tests/` checks by exact match the budget type, period, unit, amount string, the three notification thresholds, and the derivation of recipients, plus the preconditions on the Topic partition and account. `internal/cost-anomaly/tests/` checks the monitor type and dimension, and the subscription's recipient, threshold, wiring to the monitor, and preconditions. `internal/cost-allocation/tests/` checks the key and status of the cost allocation tag, and that nothing is created while it is not active. `tests/validation.tftest.hcl` checks the validation of public variables
+- Contract Test: it has no public output, so `tests/contract.tftest.hcl` pins where each public input arrives (the Topic as the recipient of budget and anomaly notifications, the amount in the budget, the threshold as the anomaly threshold, `env` as the monitor dimension, `service_cost_tag_active` as the cost allocation tag)
+- Policy Test (`make tf-policy`): against the plan of `reference/tests/policy-input.tftest.hcl`, it checks that no budget action is created or updated, that the budget has notifications, that the recipients of budget notifications and of the anomaly subscription are the same single Topic with no email, that the frequency is `IMMEDIATE`, that the budget does not narrow costs with a filter, and that there is exactly one budget and one subscription per usecase instance, and that a cost allocation tag is only in the management account's workload root with the declared key and status `Active`. Values not determined at plan time fail at 02-04 and 06. The same package applies to the real plan of the management account's workload root, and the protected types fail deletion of the cost allocation tag (`PLAN-FINOPS-*`. The list is in [`conftest/plan/README.md`](../../conftest/plan/README.md))
 - Static Analysis (`make layer-check`, `make infra-code-gate`): checks the layer rules and the classification of resource types on the HCL source. `RT106` of `make root-check` checks that every workload root not in the declaration `required_callers.finops.except` calls finops exactly once, without `count` or `for_each`
 - Real-environment tests (Integration / E2E): none ([ADR-0401](../../docs/adr/0401-testing-policy.md)).
 
@@ -80,6 +86,7 @@ The workload roots of the six accounts (`env/admin`, `env/security`, `env/log-ar
 - That the management account's budget and the `LINKED_ACCOUNT` monitor include the management account's own costs
 - That member account budgets and monitors can see costs when "linked account access" of Cost Explorer is removed in the management account
 - That the CI role's permissions cover the Provider's actual calls
+- That the activated key appears in Cost Explorer. After the apply, a person reads it by 3.2 of [`docs/setup/finops.md`](../../docs/setup/finops.md)
 
 ## Official implementation reference ([ADR-0206](../../docs/adr/0206-official-implementations-as-reference.md) decisions 7 and 8)
 
