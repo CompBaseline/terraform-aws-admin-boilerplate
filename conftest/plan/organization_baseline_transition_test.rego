@@ -196,30 +196,32 @@ test_violation_preview_detached_with_owner_change if {
 
 previewed_change(statement) := plan([scp("preview-scp", [statement], [statement]), previews_idle[1], scp("owner-scp", [kept], [kept, statement]), owners_same[1]])
 
-# NonProd の主体と resource に当たらない文は、予告の policy に在っても予告されていない。
-test_violation_previewed_statement_bound_to_prod if {
-	bound := [
-		{"Condition": {"StringEquals": {"aws:PrincipalAccount": "prd-account"}}},
-		{"Condition": {"StringEquals": {"aws:PrincipalAccount": ["prd-account", "management-account"]}}},
-		{"Condition": {"StringLike": {"aws:PrincipalOrgPaths": "*/ou-ab12-prd00001/*"}}},
-		{"Resource": "arn:aws:iam::*:role/x-prd-y"},
-		{"Resource": "arn:aws:iam::prd-account:role/x"},
+with_target(part) := object.union(object.remove(new_statement, {"Resource"}), object.union({"Resource": "*"}, part))
+
+# 場所を名指す文は、NonProd に当たるかを決められないので、予告の policy に在っても予告されていない。
+test_violation_previewed_statement_names_a_place if {
+	named := [
+		{"Condition": {"StringEquals": {"aws:ResourceTag/owner": "management-account"}}},
+		{"Condition": {"StringEquals": {"aws:ResourceTag/path": "o-exampleorg1/x"}}},
+		{"Condition": {"StringLike": {"s3:prefix": "*/ou-ab12-prd00001/*"}}},
+		{"Condition": {"StringLike": {"aws:PrincipalOrgPaths": "*prd00001/*"}}},
+		{"Condition": {"StringEquals": {"aws:ResourceAccount": "x"}}},
+		{"Resource": ["*", "arn:aws:iam::*:role/x-prd-y"]},
+		{"Resource": "arn:aws:iam::dev-account:role/x"},
 	]
-	every part in bound {
-		only(p.deny, "[PLAN-OBT-01]") with input as previewed_change(object.union(object.remove(new_statement, {"Resource"}), object.union({"Resource": "*"}, part))) with data.policy_plan as decl
+	every part in named {
+		only(p.deny, "[PLAN-OBT-01]") with input as previewed_change(with_target(part)) with data.policy_plan as decl
 	}
-	except_resource := object.union(object.remove(new_statement, {"Resource"}), {"NotResource": "x", "Condition": bound[0].Condition})
+	except_resource := object.union(object.remove(new_statement, {"Resource"}), {"NotResource": "x", "Condition": named[0].Condition})
 	only(p.deny, "[PLAN-OBT-01]") with input as previewed_change(except_resource) with data.policy_plan as decl
-	free := [
+	common := [
 		{"Condition": {"ArnNotLike": {"aws:PrincipalArn": "arn:aws:iam::prd-account:role/x"}}},
+		{"Condition": {"StringNotEquals": {"aws:PrincipalAccount": "x"}}},
 		{"Condition": {"StringEquals": {"aws:PrincipalOrgID": "o-exampleorg1"}}},
-		{"Condition": {"StringLike": {"aws:PrincipalOrgPaths": "o-exampleorg1/r-ab12/ou-ab12-wrk00001/*"}}},
-		{"Condition": {"StringEquals": {"aws:PrincipalAccount": ["dev-account", "prd-account"]}}},
-		{"Resource": ["arn:aws:iam::*:role/x-prd-y", "arn:aws:iam::*:role/x-dev-y"]},
 		{"Resource": "arn:aws:iam::*:role/x-prdx-dev"},
 	]
-	every part in free {
-		count(p.deny) == 0 with input as previewed_change(object.union(new_statement, part)) with data.policy_plan as decl
+	every part in common {
+		count(p.deny) == 0 with input as previewed_change(with_target(part)) with data.policy_plan as decl
 	}
 }
 
@@ -336,10 +338,10 @@ only_for(xs) := object.union(new_statement, {"Condition": {"StringEquals": {"aws
 pattern(x) := object.union(new_statement, {"Resource": x})
 
 test_pattern_reading if {
-	every pair in [["a.b*", "a.bc"], ["a?c*", "abcd"], ["a?c*", "a?c*"], ["*", "a*b"], ["a*c", "abc"], ["a*", "a?"]] {
+	every pair in [["a.b*", "a.bc"], ["a?c*", "abcd"], ["a?c*", "a?c*"], ["*", "a*b"], ["a*c", "abc"], ["a*", "a?"], ["a/*", "a/${aws:PrincipalTag/team}/*"]] {
 		count(p.deny) == 0 with input as owner_change([pattern(pair[0])], [pattern(pair[1])]) with data.policy_plan as decl
 	}
-	every pair in [["a.b*", "aXbc"], ["a?c*", "a*c"], ["a?c*", "abbc"], ["a*c", "abcd"], ["a?", "ab"], ["b*", "ab"], ["??????????*", "${aws:PrincipalTag/team}"], ["${aws:PrincipalTag/a}*", "${aws:PrincipalTag/a}b"]] {
+	every pair in [["a.b*", "aXbc"], ["a?c*", "a*c"], ["a?c*", "abbc"], ["a*c", "abcd"], ["a?", "ab"], ["b*", "ab"], ["??????????*", "${aws:PrincipalTag/team}"], ["${aws:PrincipalTag/a}*", "${aws:PrincipalTag/a}b"], ["a*", "${aws:PrincipalTag/a}"]] {
 		only(p.deny, "[PLAN-OBT-01]") with input as owner_change([pattern(pair[0])], [pattern(pair[1])]) with data.policy_plan as decl
 	}
 }
@@ -356,17 +358,18 @@ by_source(xs) := object.union(new_statement, {"Condition": {"ArnNotLike": {"aws:
 test_exception_removed_for_an_account_outside_prod if {
 	all_roles := [role_of("dev-account"), role_of("prd-account"), "arn:aws:iam::*:role/any", "arn:aws:iam:*:dev-account:*/x"]
 	count(p.deny) == 0 with input as owner_change([except_principals(all_roles)], [except_principals([all_roles[1], all_roles[2], all_roles[3]])]) with data.policy_plan as decl
-	every i in [1, 2, 3] {
+	count(p.deny) == 0 with input as owner_change([except_principals(all_roles)], [except_principals(array.slice(all_roles, 0, 3))]) with data.policy_plan as decl
+	every i in [1, 2] {
 		only(p.deny, "[PLAN-OBT-01]") with input as owner_change([except_principals(all_roles)], [except_principals([r | some j, r in all_roles; j != i])]) with data.policy_plan as decl
 	}
-	only(p.deny, "[PLAN-OBT-01]") with input as owner_change([by_source(all_roles)], [by_source([all_roles[1], all_roles[2]])]) with data.policy_plan as decl
+	only(p.deny, "[PLAN-OBT-01]") with input as owner_change([by_source(all_roles)], [by_source(array.slice(all_roles, 1, 4))]) with data.policy_plan as decl
 
 	# 文字列の演算子の * は ARN の区切りを越えるが、アカウントまでが字面で決まる値は、ほかのアカウントの主体に当たらない。
 	count(p.deny) == 0 with input as owner_change([by_string(all_roles)], [by_string([all_roles[1], all_roles[2], all_roles[3]])]) with data.policy_plan as decl
 	only(p.deny, "[PLAN-OBT-01]") with input as owner_change([by_string(all_roles)], [by_string([all_roles[0], all_roles[1], all_roles[2]])]) with data.policy_plan as decl
 
 	# RCP は、外のアカウントの主体が Prod の resource へ出す要求を新しく拒む。
-	rcp_plan := plan([previews_idle[0], previews_idle[1], owners_same[0], rcp("owner-rcp", [except_principals(all_roles)], [except_principals([all_roles[1], all_roles[2]])])])
+	rcp_plan := plan([previews_idle[0], previews_idle[1], owners_same[0], rcp("owner-rcp", [except_principals(all_roles)], [except_principals(array.slice(all_roles, 1, 4))])])
 	only(p.deny, "[PLAN-OBT-01]") with input as rcp_plan with data.policy_plan as decl
 }
 

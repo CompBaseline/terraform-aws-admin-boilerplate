@@ -24,7 +24,6 @@ required_ous := {"Security", "Workloads", "Prod", "NonProd"}
 # 付いた文が Prod に届く OU。Root は組織の値から足す。
 prod_path_ous := {"Workloads", "Prod"}
 
-# 付いた文が Prod に届かない OU。
 outside_ous := {"Security", "NonProd"}
 
 files contains f if {
@@ -50,7 +49,6 @@ changes(f, type) := [rc |
 	not is_string(object.get(rc, "deposed", null))
 ]
 
-# rc の、変更の前（before）か後（after）の値。無い側は空の object にする。
 side(rc, when) := v if {
 	v := object.get(rc.change, when, null)
 	is_object(v)
@@ -118,7 +116,7 @@ body(rc, when) := json.unmarshal(side(rc, when).content) if {
 	json.is_valid(side(rc, when).content)
 }
 
-deny_statements(rc, when) := {{"sid": object.get(s, "Sid", ""), "form": form(s)} |
+denials(rc, when) := {{"sid": object.get(s, "Sid", ""), "form": form(s)} |
 	some s in lib.statements(body(rc, when))
 	s.Effect == "Deny"
 }
@@ -165,7 +163,6 @@ key_part(a, i) := split(a.index, "/")[i] if {
 
 target_of(a, when) := object.get(side(a, when), "target_id", null)
 
-# 変更の後の付け a が、Prod に届かないと言い切れること。
 outside(f, a) if target_of(a, "after") in outside_ids(f, "after")
 
 # この plan が作るアカウントは ID が決まらない。付けの key が名指す宣言のアカウントの、親の OU で読む。
@@ -177,17 +174,15 @@ outside(f, a) if {
 	side(rc, "after").parent_id in ou_id_set(f, "after", outside_ous)
 }
 
-# 変更の前に、付け先 target で効いていた文。
 reached_before(f, type, targets) := {s.form |
 	some rc in policies(f)
 	side(rc, "before").type == type
 	some a in changes(f, "aws_organizations_policy_attachment")
 	attaches(a, rc, "before")
 	target_of(a, "before") in targets
-	some s in deny_statements(rc, "before")
+	some s in denials(rc, "before")
 }
 
-# 変更の後に Prod に届く付け先で効く文。
 reaching contains {"path": f.path, "policy": policy_key(rc.address), "type": side(rc, "after").type, "sid": s.sid, "form": s.form, "target": target_of(a, "after")} if {
 	some f in files
 	some rc in policies(f)
@@ -195,7 +190,7 @@ reaching contains {"path": f.path, "policy": policy_key(rc.address), "type": sid
 	some a in changes(f, "aws_organizations_policy_attachment")
 	attaches(a, rc, "after")
 	not outside(f, a)
-	some s in deny_statements(rc, "after")
+	some s in denials(rc, "after")
 }
 
 # そのうち、変更の前に同じ付け先か Prod へ続く OU で、同じか、より広い文が効いていなかったもの。
@@ -264,12 +259,11 @@ fewer(xs, ys) if {
 }
 
 # pattern y に当たる文字列が、pattern x に当たる文字列をすべて含む。x の * は、y の * にだけ含まれる。
-# policy 変数（${...}）の値は要求の時に決まるので、含むと言わない。
+# policy 変数（${...}）の値は要求の時に決まるので、x の中のものは * と読む。y の中のものには何も当たらない。
 within(x, y) if {
 	contains(y, "*")
-	not contains(concat(" ", [x, y]), "${")
 	parts := [replace(regex.replace(part, `[^A-Za-z0-9?]`, `\$0`), "?", "[^*]") | some part in split(y, "*")]
-	regex.match(sprintf("^%s$", [concat(".*", parts)]), x)
+	regex.match(sprintf("^%s$", [concat(".*", parts)]), regex.replace(x, `\$\{[^}]*\}`, "*"))
 }
 
 condition_no_wider(d, c, _) if d == c
@@ -281,9 +275,17 @@ condition_no_wider(d, c, exempt) if {
 	every v in c[2] - d[2] {
 		d[1] == "aws:principalarn"
 		some account in exempt
-		regex.match(sprintf(`^arn:[a-z-]+:iam::%s:`, [account]), v)
+		names_account(c[0], v, account)
 	}
 }
+
+# ARN の演算子の * は区切りを越えない。文字列の演算子の * は越えるので、アカウントまでが字面で決まる値だけを読む。
+names_account(op, v, account) if {
+	startswith(op, "arnnot")
+	split(v, ":")[4] == account
+}
+
+names_account(_, v, account) if regex.match(sprintf(`^arn:[a-z-]+:iam::%s:`, [account]), v)
 
 condition_no_wider(d, c, _) if {
 	d[0] == c[0]
@@ -304,44 +306,44 @@ previewed(f, type, when) := {s.form |
 	attaches(a, rc, when)
 	target_of(a, when) == id_of(f, when, ou_addresses.NonProd)
 	not interrupted([rc, a], when)
-	some s in deny_statements(rc, when)
-	not bound_to_prod(f, s.form)
+	some s in denials(rc, when)
+	not names_place(f, s.form)
 }
 
-# NonProd の主体と resource には当たらない文。NonProd に付けても、何も予告しない（organization-baseline/ADR-0101 決定4）。
-# 対象の側（Resource か、否定でない条件の1つ）の値が、どれも NonProd の外の場所を名指す文をそう読む。
-bound_to_prod(f, form) if all_elsewhere(f, form.resource)
+# アカウントか OU の場所を名指す文。NonProd の主体と resource に当たるかを決められないので、NonProd に付いていても予告と読まない
+# （organization-baseline/ADR-0101 決定4 の、条件の意味が両方で同じ文に当たらない）。例外（否定の条件の値）の中の名指しは、
+# NonProd でより広く拒むだけなので見ない。
+names_place(f, form) if {
+	some v in form.resource
+	place(f, v)
+}
 
-bound_to_prod(f, form) if {
+names_place(f, form) if {
 	some c in form.condition
 	not negated(c[0])
-	all_elsewhere(f, c[2])
+	some v in c[2]
+	place(f, v)
 }
 
-all_elsewhere(f, values) if {
-	is_set(values)
-	every v in values {
-		elsewhere(f, v)
-	}
+names_place(_, form) if {
+	some c in form.condition
+	not negated(c[0])
+	regex.match(`^aws:(principal|resource|source)(account|orgpaths)$`, c[1])
 }
 
-elsewhere(f, v) if {
+place(f, v) if {
 	some rc in changes(f, "aws_organizations_account")
-	side(rc, "after").parent_id != id_of(f, "after", ou_addresses.NonProd)
 	contains(v, side(rc, "after").id)
 }
 
-elsewhere(f, v) if {
+place(f, v) if {
 	some id in management_ids(f)
 	contains(v, id)
 }
 
-elsewhere(f, v) if {
-	some id in regex.find_n(`\bou-[a-z0-9]+-[a-z0-9]+`, v, -1)
-	not id in ou_id_set(f, "after", {"Workloads", "NonProd"})
-}
+place(_, v) if regex.match(`\b(ou-[a-z0-9]+-|o-[a-z0-9]+/)`, v)
 
-elsewhere(_, v) if {
+place(_, v) if {
 	some env, a in object.get(cfg, "accounts", {})
 	a.ou == "Prod"
 	env in regex.split(`[^A-Za-z0-9]+`, v)
