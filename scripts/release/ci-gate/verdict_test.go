@@ -24,22 +24,23 @@ import (
 
 // verdictWorld は、確認のコマンドが読むもの一式。どの欄も、読むたびに今の値を返す。
 type verdictWorld struct {
-	git     fakeGit
-	info    pullInfo
-	pull    pullState
-	tip     string
-	parents []string
-	tools   []string
-	runs    []wfRun
-	jobs    map[int64][]runJob
-	unread  int // jobs の総数のうち、読めなかった件数
-	// sample:begin
-	allowed bool
-	// sample:end
+	git      fakeGit
+	info     pullInfo
+	pull     pullState
+	tip      string
+	parents  []string
+	tools    []string
+	runs     []wfRun
+	jobs     map[int64][]runJob
+	unread   int // jobs の総数のうち、読めなかった件数
 	fetched  []string
 	infos    int
 	onSecond func(w *verdictWorld) // 合格の直前の読み直しの前に、世界を変える
 	errs     map[string]error
+	// sample:begin
+
+	allowed bool
+	// sample:end
 }
 
 // newVerdictWorld は、走るべき検査 always と go が成功した、線を宛先とする Pull Request の世界を返す。
