@@ -3,6 +3,8 @@ package checkcallers
 import (
 	"errors"
 	"fmt"
+	"maps"   // remover:line
+	"slices" // remover:line
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"scripts/lib/checksdecl"
+	"scripts/lib/removedtree" // remover:line
 )
 
 var yes = true
@@ -69,6 +72,7 @@ func TestTargets(t *testing.T) {
 			"scheduled-verify.yaml": "|[]|false",
 		}
 		want["removed-tree-verify.yaml"] = "prepare-removal|[{remove_samples true}]|true" // remover:line
+		want["removed-tree-rest.yaml"] = "prepare-removal|[{remove_samples true}]|true"   // remover:line
 		assert.Equal(t, want, got)
 	})
 }
@@ -90,22 +94,34 @@ func TestTarget_Applies(t *testing.T) {
 	// remover:begin
 	t.Run("取り除いた後の木の workflow は、宣言がその検査を持つときだけ対象にする", func(t *testing.T) {
 		t.Parallel()
-		tg := target(t, "removed-tree-verify.yaml")
-		assert.False(t, tg.Applies(decl()))
-		with := decl()
-		with.Checks = append(with.Checks, checksdecl.Check{Name: "removed-tree-verify", Workflow: "removed-tree-verify.yaml", Scope: "tree", Required: &yes})
-		assert.True(t, tg.Applies(with))
+		for _, g := range removedtree.Groups() {
+			tg := target(t, g.Workflow)
+			assert.False(t, tg.Applies(decl()), g.Check)
+			with := decl()
+			with.Checks = append(with.Checks, checksdecl.Check{Name: g.Check, Workflow: g.Workflow, Scope: "tree", Required: &yes})
+			for _, other := range removedtree.Groups() {
+				assert.Equal(t, other.Check == g.Check, target(t, other.Workflow).Applies(with), other.Check)
+			}
+		}
 	})
 	// remover:end
 }
 
 // remover:begin
-func Test_hasRemovedCheck(t *testing.T) {
+func Test_removedTarget(t *testing.T) {
 	t.Parallel()
-	assert.False(t, hasRemovedCheck(decl()))
-	with := decl()
-	with.Checks = append(with.Checks, checksdecl.Check{Name: "removed-tree-verify", Workflow: "removed-tree-verify.yaml", Scope: "tree", Required: &yes})
-	assert.True(t, hasRemovedCheck(with))
+
+	for _, g := range removedtree.Groups() {
+		t.Run(g.Check+" の workflow を、取り除きを待ち、取り除いた木を選ぶ入力を渡す対象にする", func(t *testing.T) {
+			t.Parallel()
+			got := removedTarget(g)
+			assert.Equal(t, g.Workflow, got.File)
+			assert.Equal(t, []string{"prepare-removal"}, got.Needs)
+			require.Len(t, got.Inputs, 1)
+			assert.Equal(t, "{remove_samples true}", fmt.Sprint(got.Inputs[0]))
+			assert.True(t, got.NoSecrets)
+		})
+	}
 }
 
 // remover:end
@@ -113,9 +129,9 @@ func Test_hasRemovedCheck(t *testing.T) {
 func TestTarget_Checks(t *testing.T) {
 	t.Parallel()
 
-	names := func(t *testing.T, tg Target) []string {
+	names := func(t *testing.T, d checksdecl.Decl, tg Target) []string {
 		t.Helper()
-		cs, err := tg.Checks(decl())
+		cs, err := tg.Checks(d)
 		require.NoError(t, err)
 		out := make([]string, 0, len(cs))
 		for _, c := range cs {
@@ -125,8 +141,19 @@ func TestTarget_Checks(t *testing.T) {
 	}
 	t.Run("手動の検証は、required で plan_env を持たない tree の検査だけを呼ぶ", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, []string{"a"}, names(t, target(t, "scheduled-verify.yaml")))
+		assert.Equal(t, []string{"a"}, names(t, decl(), target(t, "scheduled-verify.yaml")))
 	})
+	// remover:begin
+	t.Run("取り除いた後の木の workflow は、自分の組の検査だけを呼ぶ", func(t *testing.T) {
+		t.Parallel()
+		d := decl()
+		for _, n := range append(slices.Sorted(maps.Keys(removedtree.Excluded)), removedtree.Verify.Names()...) {
+			d.Checks = append(d.Checks, checksdecl.Check{Name: n, Workflow: n + ".yaml", Scope: "tree", Required: &yes})
+		}
+		assert.Equal(t, []string{"go-lint", "go-test"}, names(t, d, target(t, removedtree.Verify.Workflow)))
+		assert.Equal(t, []string{"a"}, names(t, d, target(t, removedtree.Rest.Workflow)))
+	})
+	// remover:end
 }
 
 func Test_treeChecks(t *testing.T) {

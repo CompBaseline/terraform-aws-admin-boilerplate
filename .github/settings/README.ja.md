@@ -183,7 +183,7 @@ gate が呼ぶ検査の一覧は `checks.json` が持ちます。群に分ける
 | --- | --- |
 | 検査の設定と定義 | `repo-lint`（部分は `actions-lint`・`docker-lint`・`egress-check`・`pin-actions-check`・`pin-images-check`・`pin-runners-check`・`repo-settings-check`・`md-lint`・`hygiene`・`tidy-check`）、`commitlint`、`zizmor` |
 | 宣言と実体のずれ | `tool-cooldown`、`go-cooldown`、`aws-cli-signature`、`versions-check` |
-| サンプルの除去 | `sample-remove-check`、`sample-remove-scan`・`sample-remove-tree`・`removed-tree-verify`（`select` が `removal`） <!-- remover:line --> |
+| サンプルの除去 | `sample-remove-check`、`sample-remove-tree`・`removed-tree-verify`（`select` が `removal`）、`sample-remove-scan`・`removed-tree-rest`（`select` が `removal-tool`） <!-- remover:line --> |
 | コードと構成 | `secret-scan`、`go-lint`、`go-test`、`terraform-gates`、`checkov`、`kics`、`semgrep`、`trivy-config` |
 | plan（ADR-0603 決定12-14 の例外） | `terraform-plan-admin` |
 | 合否に数えない（`required` が `false`） | `govulncheck`、`trivy-fs`、`trivy-secret`、`trivy-release-gate` |
@@ -222,7 +222,7 @@ Pull Request の gate と線の検証が待つ検査と、その path の対応�
 | `plan_env` | plan の検査が plan する env。持つ検査は、base がその env のデプロイブランチの `from` の線である Pull Request でだけ走り、線の検証では走りません |
 | `contexts` | `plan_env` を持つ検査だけが1つ以上持ちます。その env のデプロイブランチの ruleset（`rulesets/<branch>.json`）が直接 required とする context で、`deploy-gate-<env>.yaml` の同名の判定の job が報告します |
 | `bases` | その検査が走る Pull Request の base の役割（`line`・`deploy`）。省略すると両方で走ります |
-| `select` | `removal` だけを受けます。持つ検査は、`paths` ではなく、変更がサンプルの取り除きに関わるかで走ります（ADR-0603 決定17）。`paths` を空にし、`parts` と `plan_env` を持たず、`scope` が `tree` で `required` が `true` の検査に限ります。判定の入力は [`removal-scope.json`](#removal-scopejson) です <!-- remover:line --> |
+| `select` | `removal` と `removal-tool` を受けます。持つ検査は、`paths` ではなく、変更がサンプルの取り除きに関わるか（`removal`）、取り除きの機構を変えるか（`removal-tool`）で走ります（ADR-0603 決定17）。`paths` を空にし、`parts` と `plan_env` を持たず、`scope` が `tree` で `required` が `true` の検査に限ります。判定の入力は [`removal-scope.json`](#removal-scopejson) です <!-- remover:line --> |
 | `removable` | その検査を宣言から外してよい理由。空でない1行。省略すると、その検査を外す Pull Request は gate が失敗にします。gate は base の commit の宣言の印を読むので、印を足すことと検査を外すことは別の Pull Request になります（ADR-0603 決定18） |
 | `successor` | この検査を外した後に、同じ検査を走らせる検査の名前。`removable` と一緒にだけ置き、`parts` か `plan_env` を持つ検査には置けません。この検査を外す Pull Request は、merge の結果の宣言に名指した検査が在り、`required`・`scope`・`select`・`bases`・`paths` が元と同じかそれより広い条件で走る（字面で比べ、この検査の workflow の path は、名指した検査の workflow の path に読み替える）ときだけ gate を通ります。名指した検査が `parts` を持つなら、この検査と同じ名前の部分が要り、その部分の `paths` を比べます。名指した検査も `plan_env` を持てません。名指した検査は、その Pull Request まで無くてかまいません。その workflow が同じ道具を走らせるかは gate は確かめません |
 | `parts` | 1つの job の中で、自分の入力が変わったときだけ走る step の組（部分）の一覧。各部分は `name`（検査の名前とも他の部分の名前とも重ならない）と `paths`（意味は検査の `paths` と同じ）を持ちます。持つ検査の `paths` は部分の `paths` の和にします（どれかの部分が空なら空）。`plan_env` を持つ検査は持てません。選び方は [`.github/workflows/README.md`](../workflows/README.md) の「Pull Request の gate」 |
@@ -233,7 +233,7 @@ Pull Request の gate と線の検証が待つ検査と、その path の対応�
 <!-- remover:begin -->
 ## removal-scope.json
 
-`checks.json` の `select` が `removal` の検査（サンプルを取り除いた後の木を検査する検査）を、gate が選ぶときの範囲です。
+`checks.json` で `select` を持つ検査（サンプルを取り除いた後の木を検査する検査）を、gate が選ぶときの範囲です。
 `make sample-remove-paths-apply` が `scripts/release/sample-remove` の manifest と取り除く道具の import から書き、
 `make sample-remove-check` が字面の一致を確かめます。手で書き換えません。読み手は `scripts/lib/removaltouch` で、
 `scripts/release/ci-gate` が base の commit の宣言を読みます（base の `checks.json` が `select` の検査を持たないときだけ、Pull Request の木の宣言）。
@@ -243,6 +243,7 @@ Pull Request の gate と線の検証が待つ検査と、その path の対応�
 | `namespaces` | 取り除きの印の名前空間 |
 | `terms` | 取り除く対象の名前（領域の名前・消すパス・外す検査の名前） |
 | `paths` | 変えると取り除きに関わるファイル（消すパス、取り除く道具とそれが import する `scripts/lib` の package、取り除きが書き換える宣言） |
+| `tool_paths` | 取り除きの機構のファイルで、`paths` の一部（取り除く道具、言語を選ぶ道具、それらを動かす workflow）。これを変えると、`select` が `removal-tool` の検査も選ばれる。鍵が無ければ、取り除きに関わる変更のすべてで選ばれる |
 
 gate は、変更したファイルが次のどれかに当たれば、変更が取り除きに関わるとします（ADR-0603 決定17）。
 
@@ -252,7 +253,7 @@ gate は、変更したファイルが次のどれかに当たれば、変更が
 - 足した行が、`terms` のどれかを大文字小文字とハイフン・アンダースコアの違いを問わずに含む
 
 印を解釈できないファイルと、行の差分を取れないファイルの変更は、関わるものとします。差分を読めないときは gate が失敗します。
-関わらない変更で省いた検査は、線の検証が線への push で走らせます。
+選ばれずに省いた検査は、線の検証が線への push で走らせます。
 
 <!-- remover:end -->
 ## release-checks.json

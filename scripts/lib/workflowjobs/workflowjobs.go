@@ -205,22 +205,15 @@ func calledPath(p, id, uses string) (string, error) {
 	return called, nil
 }
 
-// Names は、workflow p の直下の job の名前を辞書順で返す。job が無い、名前を決められない、2つの job が同じ名前に
-// なる、は ErrJobs。
+// Names は、workflow p の job の名前を辞書順で返す。別の workflow を呼ぶ job は、呼ばれる job まで `<呼び出し> / <job>` に
+// 展開する。job が無い、呼び出しが strategy を持つ、名前を決められない、2つの job が同じ名前になる、入れ子が [maxDepth] を
+// 超える、は ErrJobs。
 func Names(read Read, p string) ([]string, error) {
-	w, err := readJobs(read, p)
-	if err != nil {
+	var r Rows
+	if err := r.add(read, p, "", maxDepth); err != nil {
 		return nil, err
 	}
-	var out []string
-	for id, j := range w.Jobs {
-		names, err := j.names(p, id)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, names...)
-	}
-	return sortedUnique(p, out)
+	return sortedUnique(p, slices.Concat(r.Checks, r.Comments))
 }
 
 // sortedUnique が同じ名前を ErrJobs にするのは、1つの job の結果を2つに数えないため。
@@ -268,7 +261,11 @@ func CallRows(read Read, p, id string) (Rows, error) {
 		return Rows{}, err
 	}
 	rows := Rows{Call: call}
-	if err := rows.add(read, p, id, j, call, maxDepth); err != nil {
+	called, err := calledPath(p, id, j.Uses)
+	if err != nil {
+		return Rows{}, err
+	}
+	if err := rows.add(read, called, call+separator, maxDepth); err != nil {
 		return Rows{}, err
 	}
 	if len(rows.Checks) == 0 {
@@ -293,43 +290,47 @@ func callName(p, id string, j workflowJob) (string, error) {
 	return names[0], nil
 }
 
-// add は、workflow p の呼び出しの job id（j）が呼ぶ workflow の job を、接頭辞 prefix で r に足す。
-func (r *Rows) add(read Read, p, id string, j workflowJob, prefix string, depth int) error {
+// add は、workflow p の job を、呼び出しを入れ子までたどって、接頭辞 prefix で r に足す。
+func (r *Rows) add(read Read, p, prefix string, depth int) error {
 	if depth == 0 {
-		return xerrors.Wrapf(ErrJobs, "%s の %s の呼び出しの入れ子が %d 段を超えます", p, id, maxDepth)
+		return xerrors.Wrapf(ErrJobs, "%s までの呼び出しの入れ子が %d 段を超えます（互いに呼び合っていませんか）", p, maxDepth)
 	}
-	called, err := calledPath(p, id, j.Uses)
+	w, err := readJobs(read, p)
 	if err != nil {
 		return err
 	}
-	w, err := readJobs(read, called)
-	if err != nil {
-		return err
-	}
-	for _, cid := range slices.Sorted(maps.Keys(w.Jobs)) {
-		cj := w.Jobs[cid]
-		if cj.Uses != "" {
-			name, err := callName(called, cid, cj)
-			if err != nil {
-				return err
-			}
-			if err := r.add(read, called, cid, cj, prefix+separator+name, depth-1); err != nil {
+	for _, id := range slices.Sorted(maps.Keys(w.Jobs)) {
+		j := w.Jobs[id]
+		if j.Uses != "" {
+			if err := r.addCall(read, p, id, j, prefix, depth-1); err != nil {
 				return err
 			}
 			continue
 		}
-		names, err := cj.names(called, cid)
+		names, err := j.names(p, id)
 		if err != nil {
 			return err
 		}
 		to := &r.Checks
 		// この名前の job が検査の step を持たないことは、scripts/workflow/required-check-lint が見る。
-		if cid == commentJob && cj.ContinueOnError == "true" {
+		if id == commentJob && j.ContinueOnError == "true" {
 			to = &r.Comments
 		}
 		for _, n := range names {
-			*to = append(*to, prefix+separator+n)
+			*to = append(*to, prefix+n)
 		}
 	}
 	return nil
+}
+
+func (r *Rows) addCall(read Read, p, id string, j workflowJob, prefix string, depth int) error {
+	name, err := callName(p, id, j)
+	if err != nil {
+		return err
+	}
+	called, err := calledPath(p, id, j.Uses)
+	if err != nil {
+		return err
+	}
+	return r.add(read, called, prefix+name+separator, depth)
 }

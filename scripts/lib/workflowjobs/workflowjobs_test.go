@@ -285,17 +285,31 @@ func Test_calledPath(t *testing.T) {
 func TestNames(t *testing.T) {
 	t.Parallel()
 
-	t.Run("直下の job の名前を辞書順で返す", func(t *testing.T) {
+	t.Run("job の名前を辞書順で返す", func(t *testing.T) {
 		t.Parallel()
 		got, err := Names(files{aFile: "jobs:\n  z:\n    strategy:\n      matrix:\n        s: [2, 1]\n  b:\n    name: n\n" + commentYAML}.read, aFile)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"comment", "n", "z (1)", "z (2)"}, got)
 	})
 
+	t.Run("別の workflow を呼ぶ job は、呼ばれる job まで展開する", func(t *testing.T) {
+		t.Parallel()
+		got, err := Names(files{
+			aFile: "jobs:\n  prepare:\n    runs-on: x\n  call-b:\n    uses: ./.github/workflows/b.yaml\n",
+			bFile: "jobs:\n  b:\n    runs-on: x\n" + commentYAML,
+		}.read, aFile)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"call-b / b", "call-b / comment", "prepare"}, got)
+	})
+
 	for name, body := range map[string]string{
-		"2つの job が同じ名前になる": "jobs:\n  a:\n    name: x\n  b:\n    name: x\n",
-		"名前を決められない":        "jobs:\n  a:\n    name: ${{ github.ref }}\n",
-		"job が無い":          "on: push\n",
+		"2つの job が同じ名前になる":  "jobs:\n  a:\n    name: x\n  b:\n    name: x\n",
+		"自分を呼ぶ":             "jobs:\n  a:\n    uses: ./.github/workflows/a.yaml\n",
+		"呼ばれる workflow が無い": "jobs:\n  ok:\n    runs-on: x\n  z:\n    uses: ./.github/workflows/b.yaml\n",
+		"リポジトリの外を呼ぶ":        "jobs:\n  ok:\n    runs-on: x\n  z:\n    uses: o/r/.github/workflows/b.yaml@main\n",
+		"展開した名前が重なる":        "jobs:\n  a:\n    name: c / b\n  b:\n    name: c / b\n",
+		"名前を決められない":         "jobs:\n  a:\n    name: ${{ github.ref }}\n",
+		"job が無い":           "on: push\n",
 	} {
 		t.Run(name+"なら ErrJobs", func(t *testing.T) {
 			t.Parallel()
@@ -426,11 +440,23 @@ func TestRows_add(t *testing.T) {
 
 	t.Run("深さを使い切れば ErrJobs", func(t *testing.T) {
 		t.Parallel()
-		var r Rows
 		tree := files{aFile: "jobs:\n  a:\n    runs-on: x\n"}
-		j := workflowJob{Uses: "./" + aFile}
-		require.NoError(t, r.add(tree.read, "w", "j", j, "p", 1))
+		var r Rows
+		require.NoError(t, r.add(tree.read, aFile, "p / ", 1))
 		assert.Equal(t, []string{"p / a"}, r.Checks)
-		require.ErrorIs(t, r.add(tree.read, "w", "j", j, "p", 0), ErrJobs)
+		require.ErrorIs(t, r.add(tree.read, aFile, "p / ", 0), ErrJobs)
+	})
+}
+
+func TestRows_addCall(t *testing.T) {
+	t.Parallel()
+
+	t.Run("呼び出しの名前を接頭辞に足して、呼ばれる job を加える", func(t *testing.T) {
+		t.Parallel()
+		tree := files{aFile: "jobs:\n  a:\n    runs-on: x\n"}
+		var r Rows
+		require.NoError(t, r.addCall(tree.read, "w", "j", workflowJob{Uses: "./" + aFile}, "p / ", 1))
+		assert.Equal(t, []string{"p / j / a"}, r.Checks)
+		require.ErrorIs(t, r.addCall(tree.read, "w", "j", workflowJob{Uses: "o/r/x.yaml@v1"}, "p / ", 1), ErrJobs)
 	})
 }
