@@ -818,6 +818,7 @@ var makeRules = []MakeRule{
 	{Target: "setup-bootstrap-anomaly-tag", Claude: None, Confirm: true, Entry: "bootstrap-anomaly-tag", Args: ``, Reason: confirmOnTerminal},
 	{Target: "setup-bootstrap-contacts", Claude: None, Confirm: true, Entry: "bootstrap-contacts", Args: ``, Reason: confirmOnTerminal},
 	{Target: "setup-bootstrap-env-secrets", Claude: None, Confirm: true, Entry: "bootstrap-env-secrets", Args: `-environments "$$SETUP_ENVIRONMENTS" -repo "$$SETUP_REPO"$(if $(REPLACE),$(if $(filter 1,$(REPLACE)), -replace,$(error REPLACE は 1 のときだけ効きます)))`, Reason: confirmOnTerminal},
+	{Target: "setup-bootstrap-state-bucket", Claude: None, Confirm: true, Entry: "bootstrap-state-bucket", Args: ``, Reason: confirmOnTerminal},
 	{Target: "setup-branch-protection-apply", Claude: Ask},
 	{Target: "setup-deploy-branch-create", Claude: Ask},
 	{Target: "setup-dns-zone-ksk-activate", Claude: None, Confirm: true, Entry: "dns-ksk-activate", Args: ``, Reason: confirmOnTerminal},

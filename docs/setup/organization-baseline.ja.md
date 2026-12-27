@@ -187,8 +187,8 @@ StackSet と stack instance を作るのは、新しい管理アカウントの�
 メンバーアカウントを作る変更（[organization-baseline の README](../../usecases/organization-baseline/README.md) の対応表に行を足す変更）は取り消せない。手順1-3 は、その変更の merge より前に行う。
 
 1. 各アカウントのメールを用意し、受信できること（グループの受信箱へ届くこと）を確かめる。メールは他の AWS アカウントで使われていないものにする
-2. `make setup-organization-baseline-account-quota-check PROFILE=<管理アカウントの profile>` で、AWS Organizations のアカウント数の上限が、在るアカウントと作るアカウントの計以上であることを確かめる
-3. `make setup-organization-baseline-member-emails PROFILE=<管理アカウントの profile>` で、メールの parameter を置く。env の一覧は対応表から取り、env ごとにメールを入力させ、形・env の間の重複・組織のほかのアカウントとの重複を確かめてから、project の名前の入力を受けて置く。その後に `make setup-organization-baseline-member-emails-check PROFILE=<管理アカウントの profile>` の出力を Pull Request に書く
+2. `make setup-organization-baseline-account-quota-check PROFILE=<管理アカウントの profile>` で、AWS Organizations のアカウント数の上限が、在るアカウントと作るアカウントの計以上であることを確かめる。組織がまだ無い間は、管理アカウントを在るアカウント1つとして数える。その時点で上限を読めなければ、Service Quotas の console（us-east-1、AWS Organizations）を見て、手で確かめる
+3. `make setup-organization-baseline-member-emails PROFILE=<管理アカウントの profile>` で、メールの parameter を置く。env の一覧は対応表から取り、env ごとにメールを入力させ、形・env の間の重複・組織のほかのアカウントとの重複を確かめてから、project の名前の入力を受けて置く。その後に `make setup-organization-baseline-member-emails-check PROFILE=<管理アカウントの profile>` の出力を Pull Request に書く。組織がまだ無い間（[bootstrap 手順書](bootstrap.md#2-5-place-the-member-account-emails) の段2-5）は、12桁のアカウント ID（表示しない）の入力も受け、parameter が無いときだけ置き、ほかのアカウントとは照らさない。どのメールも管理アカウント自身のものでないことを、手で確かめる
 4. 変更を昇格した後、次を確かめて Pull Request に書く
    1. `make setup-organization-baseline-member-accounts-check PROFILE=<管理アカウントの profile>` で、作ったアカウントが対応表の OU の直下に `ACTIVE` で在り、組織へ共有するアカウントの ID の parameter の env ごとの ID がそのアカウントを指す。parameter が対応表に無い env を持つか、読めなければ `❌` になる。ID は `IDS=1` のときだけ出す
    2. 3.5 の「メンバーアカウントを作る変更が昇格した後」の2つ（stack instance が `CURRENT`、break-glass の role への切り替え）

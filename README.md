@@ -34,9 +34,10 @@ The responsibilities of this repository are the following.
 **This repository does not directly request changes to individual services.** This is a limit it places on itself, not a lack of ability:
 organization policies and permission boundaries also take effect on the service side.
 
-A setting that can exist only once per account or region, and its initialization, belong here. Individual resources built on top of it
-belong to the service platform. The three network use cases `network-foundation`, `private-aws-access`, and `dns-zone`, together with `modules/vpc/`, are
-declared here but belong to the service platform side of this line.
+Among the settings that can exist only once per account or region, those needed whatever service runs on the account belong here, together
+with their initialization. A setting needed only when a particular AWS service is used belongs to the service platform, even if it exists once
+per account. Individual resources built on top of them also belong to the service platform. The three network use cases
+`network-foundation`, `private-aws-access`, and `dns-zone`, together with `modules/vpc/`, are declared here but belong to the service platform side of this line.
 
 ## Current state
 

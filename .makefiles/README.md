@@ -347,6 +347,7 @@ Markdown style, ADR structure, existence of skill references, and this document'
 | `makefiles-readme-check` | .makefiles/README.md のターゲットの表が make target の宣言どおりか検証（書き換えなし） |
 | `md-fix` | Markdown の体裁を自動修正 |
 | `md-lint` | Markdown の体裁を検査 |
+| `notification-response-lint` | Slack へ送る通知と、通知を受けた後の手順書の表が対応するかを検査 |
 | `plan-ref-lint` | 計画文書の外の追跡ファイルが、v1.0.0 で消す計画文書を参照しないかを検査 |
 | `ref-record-lint` | ユースケースと一般 module の README が公式実装の参照記録を持つかを検査 |
 | `skill-lint` | スキルと役が名指しした make target と、スキルが名指ししたスキル / パスの実在を検査 |
@@ -494,9 +495,11 @@ identity root, and applies every row of the table to the actual body of the CI r
 `tf-local ci-prepare` decides by whether the Pull Request's base (`GITHUB_BASE_REF`) is the management account's deployment branch (per the branch declaration); for a promotion it requires the `CI_LOCK_*`
 promotion-lock values and confirms that the version equals the Pull Request's base (`CI_PR_BASE_SHA`). For a version from before the evaluator was introduced, whose tree has no
 evaluator, it first confirms with `bootstrap-check live-drift` of the Pull Request's tree that the version's plan has no CI changes,
-and evaluates with that version's `plan-permissions`. Only when this stage passes in a normal promotion (mode `normal`) does the stage `ci-permissions` allow deferring policies whose body
+and evaluates with that version's `plan-permissions`. In a promotion, only when this stage passes with mode `normal` does the stage `ci-permissions` allow deferring policies whose body
 is undetermined. A recovery promotion (mode `recovery`) only checks the promotion-lock, is exempt from evaluating the preceding version,
-and does not allow deferral. The identity root plan entry points
+and does not allow deferral. For a plan that is not a promotion, deferral is allowed only when `ci-prepare` confirmed a Pull Request to a line that carries changes
+to that deployment branch (`GITHUB_EVENT_NAME`, `GITHUB_BASE_REF` and the branch declaration); if `bootstrap-check` does not report the number of removed elements, the stage fails.
+It does not replace the checks required at the promotion (deployment-identity/ADR-0201 decision 23). The identity root plan entry points
 (`ci-plan-<env>-identity`) and apply entry points (`ci-apply-<env>-identity`)
 then invoke the stage `ci-bootstrap-close` to judge the order of closing the bootstrap. Whether the stage is needed is likewise decided by `tf-local ci-prepare`
 from the entry point's values (plan or apply, env, identity), and an apply entry point applies only a plan that passed that stage. The member identity root plan entry points
@@ -674,6 +677,7 @@ they are passed literally as environment variables via `literal_value`.
 | `setup-bootstrap-anomaly-tag` | 2-4: AWS services monitor とその通知に tag &lt;project&gt;:bootstrap を付ける |
 | `setup-bootstrap-contacts` | 2-1: 主の連絡先と、BILLING・OPERATIONS・SECURITY の代替連絡先を入力して置く |
 | `setup-bootstrap-env-secrets` | 段4・段5: admin の environment に secret AWS_ACCOUNT_ID（資格情報のアカウントの ID）を置く。在れば書かない（ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
+| `setup-bootstrap-state-bucket` | 段1: state Bucket を作り、Public Access Block と版管理を置く。途中で止まった後は、足りないものだけを置く |
 | `setup-dns-zone-delegation-values` | 3.2: 子の zone の NS と DS を、prd の delegations に書く形で出す（PROFILE=&lt;そのアカウントの profile&gt; ENV=&lt;dev か stg&gt; ZONE=&lt;zone の名前&gt;、DS に12桁続く数字が在れば IDS=1） |
 | `setup-dns-zone-ksk-activate` | 4 手順3: ACTION_NEEDED の KSK を、KMS の鍵が要件に合うときだけ有効に戻す（PROFILE=&lt;profile&gt; ENV=&lt;env&gt; ZONE=&lt;zone&gt;） |
 | `setup-dns-zone-registrar-ds` | 3.4: registrar の NS の切り替えが行き渡った後に、Route 53 Domains の registrar に KSK の DS を足す（PROFILE=&lt;prd の profile&gt; ENV=prd ZONE=&lt;apex_domain&gt;） |

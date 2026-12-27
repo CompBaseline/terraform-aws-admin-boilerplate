@@ -1182,6 +1182,16 @@ func Test_ciPermissionsStep(t *testing.T) {
 	})
 }
 
+type failOn string
+
+func (f failOn) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(f)) {
+		return 0, errWrite
+	}
+
+	return len(p), nil
+}
+
 func Test_ciRunPermissions(t *testing.T) {
 	t.Parallel()
 
@@ -1210,6 +1220,28 @@ func Test_ciRunPermissions(t *testing.T) {
 		assert.NoDirExists(t, pwd, "作業ディレクトリは消す")
 		assert.Contains(t, readKnob(t, k, "calls.log"), stepCIPermissions+" "+filepath.Base(pwd)+" profile=tabp-admin-ci-plan ")
 		assert.Equal(t, "# S3 と IAM: ok 28 件、NG 0 件\n", out.String())
+	})
+
+	t.Run("昇格の plan と昇格でない Pull Request の plan の両方を名乗る state は、起動せずに評価できないとする", func(t *testing.T) {
+		t.Parallel()
+		tool, k := fakeFlow(t, nil)
+		s := state(t)
+		s.Promotion, s.PullRequestPlan = true, true
+		err := ciRunPermissions(s, deps{tool: tool, stderr: &bytes.Buffer{}, root: t.TempDir()}, &bytes.Buffer{}, "tmp/ci-permissions", decl(t))
+		require.ErrorIs(t, err, errCIPermissionsRun)
+		assert.Equal(t, 2, exitCode(err))
+		assert.Empty(t, readKnob(t, k, "calls.log"))
+	})
+
+	t.Run("件数の行を stdout へ転送できなければ、評価器が一致で終わっても落ちる", func(t *testing.T) {
+		t.Parallel()
+		tool, k := fakeFlow(t, map[string]string{stepCIPermissions + ".out": deferredOut})
+		s := state(t)
+		s.Mode, s.Permissions, s.PullRequestPlan = ciModePlan, true, true
+		err := ciRunPermissions(s, deps{tool: tool, stderr: &bytes.Buffer{}, root: t.TempDir()}, failOn("# 作る組織の資源の ARN の要素 "), "tmp/ci-permissions", decl(t))
+		require.ErrorIs(t, err, errWrite)
+		assert.Equal(t, 2, exitCode(err))
+		assert.NotEmpty(t, readKnob(t, k, "permissions.args"), "評価器は起動した")
 	})
 
 	t.Run("静的な資格情報を外し、plan の role の profile だけを渡す", func(t *testing.T) {
