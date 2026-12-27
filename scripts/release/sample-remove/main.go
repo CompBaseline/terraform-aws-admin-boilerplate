@@ -114,7 +114,7 @@ var manifest = []domain{
 		checks:  []string{"dependency-review"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{releaseNotes, "過去のリリースノートで、派生リポジトリでは repo-setup の prune-release-notes が v0.0.0.md のほかを消す"},
+			{releaseNotes, "過去のリリースノートで、派生リポジトリでは repo-setup の prune-release-notes が v0.0.0.md と README.md のほかを消す"},
 			{".codex/skills/dep-vuln-upgrade/SKILL.md", "保護されたエージェントの設定の description で、印を置けない（YAML の折り返しの値の中）"},
 		},
 	},

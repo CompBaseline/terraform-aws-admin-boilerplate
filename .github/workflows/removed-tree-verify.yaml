@@ -1,6 +1,6 @@
 name: Removed Tree Verify
 
-# 取り除く区分（サンプルと費用の掛かる道具）をすべて取り除いた後の木で、線の検証の検査を走らせる。走らせる検査と除外の理由は scripts/lib/removedtree が、
+# 取り除く区分（サンプルと費用の掛かる道具）をすべて取り除き、派生リポジトリの初期化と同じくリリースノートを消した後の木で、線の検証の検査を走らせる。走らせる検査と除外の理由は scripts/lib/removedtree が、
 # 取り除きの渡し方と呼び方の形は scripts/README.md の lib/removedtree/ の行が持つ。
 
 on:
@@ -137,7 +137,17 @@ jobs:
           # doc-language:replace-with
           # = make setup-remove-all RUNNER_MODE=host
           # doc-language:replace-end
+
+      # make setup-repo がノートを消した木で、ノートの置き場を名指す記述と宣言の検査が通ることを、呼ぶ検査に見せる。
+      - name: Remove the release notes as the initialization does
+        run: |
+          bin="$RUNNER_TEMP/repo-setup"
+          GOWORK=off go -C scripts build -mod=readonly -o "$bin" ./repo/repo-setup
+          "$bin" prune-release-notes
           git add -A
+          git ls-files --error-unmatch .github/release/README.md
+          left="$(git ls-files -- .github/release ':(exclude).github/release/README.md' ':(exclude).github/release/v0.0.0.md')"
+          test -z "$left" || { echo "release notes remain: $left"; exit 1; }
 
       - name: No mention of the removal remains
         shell: bash
@@ -145,7 +155,7 @@ jobs:
           pattern='sample-remove|setup-remove-'
           pattern="$pattern|LANG_CHOICE|DOC_LANG|folded-language|doc-language" # doc-language:line
           rc=0
-          git grep --cached -n -E "$pattern" -- . ':(exclude).github/release' || rc=$?
+          git grep --cached -n -E "$pattern" -- . || rc=$?
           case "$rc" in
             0) echo "mentions of the removal remain"; exit 1 ;;
             1) ;;

@@ -9,7 +9,7 @@
 // （ADR-0603 決定36。持たないものがある宣言は、書き込みの前に落とす）、そこへの merge が apply を起動するので、
 // make setup-deploy-branch-create が作る。
 //
-//	prune-release-notes v0.0.0.md 以外のリリースノートを削除する
+//	prune-release-notes v0.0.0.md と README.md を残して、リリースノートを削除する
 //
 // ラベル・ルールセット・ワークフローの初期化と全体の連鎖は setup-repository.mk が持ち、
 // ここが持つのは git / gh の手順だけ。取り消しの効かない操作（タグの一括削除 / デフォルト
@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,10 +35,11 @@ import (
 
 const (
 	// initialTag は、初期化後に唯一残るタグ。
-	initialTag     = "v0.0.0"
-	releaseNoteDir = ".github/release"
-	stepsPerTag    = 2
-	commandTimeout = 120 * time.Second
+	initialTag        = "v0.0.0"
+	releaseNoteDir    = ".github/release"
+	releaseNoteReadme = "README.md"
+	stepsPerTag       = 2
+	commandTimeout    = 120 * time.Second
 )
 
 // initialLine は、初期化後のデフォルトブランチのリリース線の版。initialTag の次の minor。
@@ -222,12 +224,14 @@ func originalBranchCleanupSteps(decl branchdecl.Branches, original string) []ste
 	}
 }
 
+// releaseNotesToDelete は、初期タグのノートと、置き場の説明の README.md を残し、ほかを返します。
+// README.md は、スキルと文書の宣言が名指すので、消すと初期化した後の最初の Pull Request の検査が落ちる。
 func releaseNotesToDelete(entries []string) []string {
-	keep := initialTag + ".md"
+	keep := []string{initialTag + ".md", releaseNoteReadme}
 	targets := make([]string, 0, len(entries))
 
 	for _, e := range entries {
-		if e != keep {
+		if !slices.Contains(keep, e) {
 			targets = append(targets, e)
 		}
 	}
@@ -412,7 +416,7 @@ func runPruneReleaseNotes() error {
 		}
 	}
 
-	log.Printf("🧹 %s.md 以外のリリースノートを削除しました。", initialTag)
+	log.Printf("🧹 %s.md と %s を残して、リリースノートを削除しました。", initialTag, releaseNoteReadme)
 	log.Printf("✅ リリースノートの初期化を終了します。")
 
 	return nil
