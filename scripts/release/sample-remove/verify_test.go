@@ -32,6 +32,7 @@ func withExcluded(d checksdecl.Decl) checksdecl.Decl {
 	for n := range removedtree.Excluded {
 		names = append(names, n)
 	}
+	names = append(names, removedtree.Verify.Names()...)
 	slices.Sort(names)
 	for _, n := range names {
 		if !slices.ContainsFunc(out.Checks, func(c checksdecl.Check) bool { return c.Name == n }) {
@@ -44,9 +45,12 @@ func withExcluded(d checksdecl.Decl) checksdecl.Decl {
 func withDerived(t *testing.T, root string, p plan, d checksdecl.Decl) checksdecl.Decl {
 	t.Helper()
 	out := withExcluded(d)
-	paths, err := derivedPaths(root, p, out)
-	require.NoError(t, err)
-	return withTree(out, removedtree.Check, func([]string) []string { return paths })
+	for _, g := range removedtree.Groups() {
+		paths, err := derivedPaths(root, p, out, g)
+		require.NoError(t, err)
+		out = withTree(out, g.Check, func([]string) []string { return paths })
+	}
+	return out
 }
 
 func Test_leftoverTerms(t *testing.T) {
@@ -262,7 +266,7 @@ func Test_derivedPaths(t *testing.T) {
 	fixed := func() []string {
 		return slices.Concat([]string{
 			".github/egress.toml", ".github/workflows/scan.yaml", "README.md", "scan.properties", "tool/**",
-			".github/workflows/" + removedtree.Workflow, checksdecl.File, pinFile, releasecheckdecl.File,
+			".github/workflows/" + removedtree.Rest.Workflow, checksdecl.File, pinFile, releasecheckdecl.File,
 		}, treeExtras)
 	}
 
@@ -272,7 +276,7 @@ func Test_derivedPaths(t *testing.T) {
 		t.Run("呼ぶ検査が無ければ、自身の workflow・消すパス（ディレクトリは配下）・印を持つファイル・追加の path と宣言を字の順に重ねずに返す", func(t *testing.T) {
 			t.Parallel()
 			root, _, p := fixturePlan(t)
-			got, err := derivedPaths(root, p, withExcluded(treeFixture()))
+			got, err := derivedPaths(root, p, withExcluded(treeFixture()), removedtree.Rest)
 			require.NoError(t, err)
 			want := fixed()
 			slices.Sort(want)
@@ -284,12 +288,12 @@ func Test_derivedPaths(t *testing.T) {
 			root, _, p := fixturePlan(t)
 			d := withExcluded(treeFixture())
 			for i := range d.Checks {
-				if d.Checks[i].Name == removedtree.Check {
+				if d.Checks[i].Name == removedtree.Rest.Check {
 					d.Checks[i].Select = checksdecl.SelectRemoval
 				}
 			}
 			d.Checks = append(d.Checks, lint("a/**"))
-			got, err := derivedPaths(root, p, d)
+			got, err := derivedPaths(root, p, d, removedtree.Rest)
 			require.NoError(t, err)
 			assert.Equal(t, []string{}, got)
 		})
@@ -299,7 +303,7 @@ func Test_derivedPaths(t *testing.T) {
 			root, _, p := fixturePlan(t)
 			require.NoError(t, os.Symlink(filepath.Join(root, "nowhere"), filepath.Join(root, "dangling")))
 			p.deletes = append(p.deletes, "dangling")
-			got, err := derivedPaths(root, p, withExcluded(treeFixture()))
+			got, err := derivedPaths(root, p, withExcluded(treeFixture()), removedtree.Rest)
 			require.NoError(t, err)
 			assert.Contains(t, got, "dangling")
 			assert.NotContains(t, got, "dangling/**")
@@ -310,7 +314,7 @@ func Test_derivedPaths(t *testing.T) {
 			root, _, p := fixturePlan(t)
 			d := withExcluded(treeFixture())
 			d.Checks = append(d.Checks, lint("lint/**", "README.md"))
-			got, err := derivedPaths(root, p, d)
+			got, err := derivedPaths(root, p, d, removedtree.Rest)
 			require.NoError(t, err)
 			want := append(fixed(), "lint/**")
 			slices.Sort(want)
@@ -322,7 +326,7 @@ func Test_derivedPaths(t *testing.T) {
 			root, _, p := fixturePlan(t)
 			d := withExcluded(treeFixture())
 			d.Checks = append(d.Checks, lint("lint/**"), checksdecl.Check{Name: "always", Workflow: "always.yaml", Paths: []string{}, Scope: checksdecl.ScopeTree, Required: &yes})
-			got, err := derivedPaths(root, p, d)
+			got, err := derivedPaths(root, p, d, removedtree.Rest)
 			require.NoError(t, err)
 			assert.NotNil(t, got)
 			assert.Empty(t, got)
@@ -334,14 +338,14 @@ func Test_derivedPaths(t *testing.T) {
 
 		t.Run("消すパスが無ければ errMissingPath にする", func(t *testing.T) {
 			t.Parallel()
-			_, err := derivedPaths(t.TempDir(), plan{deletes: []string{"gone"}}, withExcluded(treeFixture()))
+			_, err := derivedPaths(t.TempDir(), plan{deletes: []string{"gone"}}, withExcluded(treeFixture()), removedtree.Rest)
 			require.ErrorIs(t, err, errMissingPath)
 		})
 
 		t.Run("除外の名前が線の検証の検査に無ければ ErrStaleExclusion にする", func(t *testing.T) {
 			t.Parallel()
 			root, _, p := fixturePlan(t)
-			_, err := derivedPaths(root, p, treeFixture())
+			_, err := derivedPaths(root, p, treeFixture(), removedtree.Rest)
 			require.ErrorIs(t, err, removedtree.ErrStaleExclusion)
 		})
 	})
@@ -368,7 +372,7 @@ func Test_checkDerivedPaths(t *testing.T) {
 			t.Parallel()
 			root, _, p := fixturePlan(t)
 			d := withDerived(t, root, p, treeFixture())
-			d = withTree(d, removedtree.Check, func(ps []string) []string {
+			d = withTree(d, removedtree.Rest.Check, func(ps []string) []string {
 				return append(slices.DeleteFunc(ps, func(x string) bool { return x == "README.md" }), "zz/**")
 			})
 			writeChecks(t, root, d)
@@ -380,7 +384,7 @@ func Test_checkDerivedPaths(t *testing.T) {
 		t.Run("宣言の paths が重なっていれば落とす", func(t *testing.T) {
 			t.Parallel()
 			root, _, p := fixturePlan(t)
-			d := withTree(withDerived(t, root, p, treeFixture()), removedtree.Check, func(ps []string) []string { return append(ps, ps[0]) })
+			d := withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func(ps []string) []string { return append(ps, ps[0]) })
 			writeChecks(t, root, d)
 			require.ErrorIs(t, checkDerivedPaths(root, p), errDerivedPaths)
 		})
@@ -399,7 +403,7 @@ func Test_checkDerivedPaths(t *testing.T) {
 			root, _, p := fixturePlan(t)
 			d := withExcluded(treeFixture())
 			d.Checks = append(d.Checks, checksdecl.Check{Name: "always", Workflow: "always.yaml", Paths: []string{}, Scope: checksdecl.ScopeTree, Required: &yes})
-			writeChecks(t, root, withTree(d, removedtree.Check, func([]string) []string { return []string{"README.md"} }))
+			writeChecks(t, root, withTree(d, removedtree.Rest.Check, func([]string) []string { return []string{"README.md"} }))
 			err := checkDerivedPaths(root, p)
 			require.ErrorIs(t, err, errDerivedPaths)
 			assert.Contains(t, err.Error(), "余分: README.md")
@@ -408,7 +412,7 @@ func Test_checkDerivedPaths(t *testing.T) {
 		t.Run("同じ集合でも字の順でなければ落とす", func(t *testing.T) {
 			t.Parallel()
 			root, _, p := fixturePlan(t)
-			d := withTree(withDerived(t, root, p, treeFixture()), removedtree.Check, func(ps []string) []string {
+			d := withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func(ps []string) []string {
 				slices.Reverse(ps)
 				return ps
 			})
@@ -491,7 +495,7 @@ func Test_writeDerivedPaths(t *testing.T) {
 		t.Run("導いた paths を書き、checkDerivedPaths が通るようになる", func(t *testing.T) {
 			t.Parallel()
 			root, _, p := fixturePlan(t)
-			d := withTree(withDerived(t, root, p, treeFixture()), removedtree.Check, func([]string) []string { return []string{} })
+			d := withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func([]string) []string { return []string{} })
 			writeChecks(t, root, d)
 			require.ErrorIs(t, checkDerivedPaths(root, p), errDerivedPaths)
 			require.NoError(t, writeDerivedPaths(root, p))
@@ -531,7 +535,7 @@ func Test_writeDerivedPaths(t *testing.T) {
 			t.Parallel()
 			testenv.RequireNonRoot(t, "root は書き込みの拒否を受けない")
 			root, _, p := fixturePlan(t)
-			d := withTree(withDerived(t, root, p, treeFixture()), removedtree.Check, func([]string) []string { return []string{} })
+			d := withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func([]string) []string { return []string{} })
 			writeChecks(t, root, d)
 			dir := filepath.Dir(filepath.Join(root, checksdecl.File))
 			before, err := os.ReadFile(filepath.Join(root, checksdecl.File))

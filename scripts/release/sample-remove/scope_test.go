@@ -217,12 +217,12 @@ func Test_checkSelectChecks(t *testing.T) {
 	yes := true
 	declOf := func(sel map[string]string) checksdecl.Decl {
 		var d checksdecl.Decl
-		for _, n := range []string{"repo-lint", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify"} {
+		for _, n := range []string{"repo-lint", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"} {
 			d.Checks = append(d.Checks, checksdecl.Check{Name: n, Scope: checksdecl.ScopeTree, Required: &yes, Select: sel[n]})
 		}
 		return d
 	}
-	all := map[string]string{"sample-remove-scan": checksdecl.SelectRemovalTool, "sample-remove-tree": checksdecl.SelectRemoval, "removed-tree-verify": checksdecl.SelectRemoval}
+	all := map[string]string{"sample-remove-scan": checksdecl.SelectRemovalTool, "sample-remove-tree": checksdecl.SelectRemoval, "removed-tree-verify": checksdecl.SelectRemoval, "removed-tree-rest": checksdecl.SelectRemovalTool}
 
 	t.Run("取り除いた後の木を検査する検査だけが select を持てば通す", func(t *testing.T) {
 		t.Parallel()

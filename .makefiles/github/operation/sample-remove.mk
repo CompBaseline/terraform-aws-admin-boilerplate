@@ -6,7 +6,7 @@
 sample-remove-check:
 	@$(call RUN_SCRIPT,release/sample-remove,check)
 
-.PHONY: sample-remove-paths-apply ## 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify）の paths を、manifest と印から導いて checks.json へ書く
+.PHONY: sample-remove-paths-apply ## 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く
 sample-remove-paths-apply:
 	@$(call RUN_SCRIPT,release/sample-remove,paths-apply)
 

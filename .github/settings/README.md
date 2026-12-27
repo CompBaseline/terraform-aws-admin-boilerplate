@@ -181,7 +181,7 @@ that of a deploy branch.
 | --- | --- |
 | Check configuration and definitions | `repo-lint` (parts: `actions-lint`, `docker-lint`, `egress-check`, `pin-actions-check`, `pin-images-check`, `pin-runners-check`, `repo-settings-check`, `md-lint`, `hygiene`, `tidy-check`), `commitlint`, `zizmor` |
 | Drift between declaration and implementation | `tool-cooldown`, `go-cooldown`, `aws-cli-signature`, `versions-check` |
-| Sample removal | `sample-remove-check`, and `sample-remove-tree`, `removed-tree-verify` (`select` is `removal`), `sample-remove-scan` (`select` is `removal-tool`) <!-- remover:line --> |
+| Sample removal | `sample-remove-check`, and `sample-remove-tree`, `removed-tree-verify` (`select` is `removal`), `sample-remove-scan`, `removed-tree-rest` (`select` is `removal-tool`) <!-- remover:line --> |
 | Code and configuration | `secret-scan`, `go-lint`, `go-test`, `terraform-gates`, `checkov`, `kics`, `semgrep`, `trivy-config` |
 | plan (the exception of ADR-0603 decisions 12-14) | `terraform-plan-admin` |
 | Not counted toward the verdict (`required` is `false`) | `govulncheck`, `trivy-fs`, `trivy-secret`, `trivy-release-gate` |

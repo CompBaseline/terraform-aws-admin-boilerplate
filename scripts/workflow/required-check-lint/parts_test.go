@@ -195,7 +195,7 @@ func Test_selectStepFindings(t *testing.T) {
 	called := func(t *testing.T) string {
 		t.Helper()
 		src := swap(t, bundleSrc, "  workflow_call:\n", "  workflow_call:\n    inputs:\n      remove_samples:\n        type: boolean\n        default: false\n")
-		return swap(t, src, "      - uses: actions/setup-go@x\n", "      - if: inputs.remove_samples\n        uses: ./.github/actions/apply-sample-removal\n      - uses: actions/setup-go@x\n")
+		return swap(t, src, "      - uses: actions/setup-go@x\n", "      - if: inputs.remove_samples\n        uses: ./.github/actions/apply-sample-removal\n        with:\n          artifact: sample-removal-removed-tree-rest\n      - uses: actions/setup-go@x\n")
 	}
 
 	t.Run("取り除いた後の木でも走る workflow は、そのときに選ばない式だけを置ける", func(t *testing.T) {

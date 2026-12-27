@@ -154,6 +154,7 @@ var manifest = []domain{
 			".github/workflows/sample-remove-check.yaml",
 			".github/workflows/sample-remove-tree.yaml",
 			".github/workflows/removed-tree-verify.yaml",
+			".github/workflows/removed-tree-rest.yaml",
 			".github/actions/apply-sample-removal",
 			"scripts/lib/removedtree",
 			"scripts/lib/removaltouch",
@@ -166,7 +167,7 @@ var manifest = []domain{
 			"scripts/workflow/required-check-lint/removed_test.go",
 			".makefiles/github/operation/sample-remove.mk",
 		},
-		checks: []string{"sample-remove-check", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify"},
+		checks: []string{"sample-remove-check", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"},
 		words:  []string{"setup-remove-"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
@@ -317,7 +318,7 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 		if err := writeScope(root, scope); err != nil {
 			return err
 		}
-		fmt.Fprintf(w, "✅ sample-remove paths-apply: %s の %s の paths と、%s を書きました\n", checksdecl.File, removedtree.Check, removaltouch.File)
+		fmt.Fprintf(w, "✅ sample-remove paths-apply: %s の %s の paths と、%s を書きました\n", checksdecl.File, removedtree.Verify.Check+"・"+removedtree.Rest.Check, removaltouch.File)
 		return nil
 	case args[0] == "remaining" && len(args) == 1:
 		return runRemaining(root, ds, list, w)

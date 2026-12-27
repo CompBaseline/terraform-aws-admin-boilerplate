@@ -69,6 +69,7 @@ func TestTargets(t *testing.T) {
 			"scheduled-verify.yaml": "|[]|false",
 		}
 		want["removed-tree-verify.yaml"] = "prepare-removal|[{remove_samples true}]|true" // remover:line
+		want["removed-tree-rest.yaml"] = "prepare-removal|[{remove_samples true}]|true"   // remover:line
 		assert.Equal(t, want, got)
 	})
 }
@@ -98,17 +99,6 @@ func TestTarget_Applies(t *testing.T) {
 	})
 	// remover:end
 }
-
-// remover:begin
-func Test_hasRemovedCheck(t *testing.T) {
-	t.Parallel()
-	assert.False(t, hasRemovedCheck(decl()))
-	with := decl()
-	with.Checks = append(with.Checks, checksdecl.Check{Name: "removed-tree-verify", Workflow: "removed-tree-verify.yaml", Scope: "tree", Required: &yes})
-	assert.True(t, hasRemovedCheck(with))
-}
-
-// remover:end
 
 func TestTarget_Checks(t *testing.T) {
 	t.Parallel()

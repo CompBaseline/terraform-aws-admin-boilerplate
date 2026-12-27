@@ -139,10 +139,10 @@ func Test_run(t *testing.T) {
 		t.Run("paths-apply は導いた paths を宣言へ書く", func(t *testing.T) {
 			t.Parallel()
 			root, list, p := fixturePlan(t)
-			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Check, func([]string) []string { return []string{} }))
+			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func([]string) []string { return []string{} }))
 			var w bytes.Buffer
 			require.NoError(t, run([]string{"paths-apply"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
-			assert.Equal(t, "✅ sample-remove paths-apply: "+checksdecl.File+" の "+removedtree.Check+" の paths と、"+removaltouch.File+" を書きました\n", w.String())
+			assert.Equal(t, "✅ sample-remove paths-apply: "+checksdecl.File+" の "+removedtree.Verify.Check+"・"+removedtree.Rest.Check+" の paths と、"+removaltouch.File+" を書きました\n", w.String())
 			require.NoError(t, checkDerivedPaths(root, p))
 			require.NoError(t, checkScope(root, fixtureDomains, p))
 		})
@@ -201,7 +201,7 @@ func Test_run(t *testing.T) {
 		t.Run("check は取り除いた後の木の線の検証の検査の paths が導いたものと違えば落とす", func(t *testing.T) {
 			t.Parallel()
 			root, list, p := fixturePlan(t)
-			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Check, without("README.md")))
+			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, without("README.md")))
 			err := run([]string{"check"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &bytes.Buffer{})
 			require.ErrorIs(t, err, errDerivedPaths)
 		})
@@ -219,7 +219,7 @@ func Test_run(t *testing.T) {
 		t.Run("paths-apply は範囲の宣言を導けなければ、検査の宣言も範囲の宣言も書かない", func(t *testing.T) {
 			t.Parallel()
 			root, list := fixtureTree(t)
-			writeChecks(t, root, withTree(treeFixture(), removedtree.Check, func([]string) []string { return []string{} }))
+			writeChecks(t, root, withTree(treeFixture(), removedtree.Rest.Check, func([]string) []string { return []string{} }))
 			writeTree(t, root, map[string]string{"scripts/tool/main.go": "package main\n\nimport _ \"scripts/lib/none\"\n"})
 			list = append(list, "scripts/tool/main.go")
 			ds := append(slices.Clone(fixtureDomains), domain{name: "tool", class: classRemover, paths: []string{"scripts/tool"}})

@@ -173,15 +173,17 @@ func concurrency(file, variant string) string {
 
 // addVariants は、1つの run が入力の値を変えて2度呼びうる workflow のファイル名と、その入力の名前を out へ足します。
 func addVariants(out map[string]string, d checksdecl.Decl) error {
-	if !slices.Contains(d.Names(), removedtree.Check) {
-		return nil
-	}
-	checks, err := removedtree.Checks(d)
-	if err != nil {
-		return err
-	}
-	for _, c := range checks {
-		out[c.Workflow] = removedtree.Input
+	for _, g := range removedtree.Groups() {
+		if !g.In(d) {
+			continue
+		}
+		checks, err := g.Checks(d)
+		if err != nil {
+			return err
+		}
+		for _, c := range checks {
+			out[c.Workflow] = removedtree.Input
+		}
 	}
 	return nil
 }

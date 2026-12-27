@@ -30,6 +30,8 @@ jobs:
       - uses: actions/checkout@x
       - if: inputs.remove_samples
         uses: ./.github/actions/apply-sample-removal
+        with:
+          artifact: sample-removal-removed-tree-rest
       - run: make a
 `
 
@@ -40,6 +42,9 @@ jobs:
     runs-on: x
     steps:
       - run: make setup-remove-samples
+      - uses: actions/upload-artifact@x
+        with:
+          name: sample-removal-removed-tree-rest
   # check-callers:begin jobs
   call-a:
     needs: [prepare-removal]
@@ -58,6 +63,7 @@ func removedDecl(extra ...checksdecl.Check) checksdecl.Decl {
 	for n := range removedtree.Excluded {
 		names = append(names, n)
 	}
+	names = append(names, removedtree.Verify.Names()...)
 	slices.Sort(names)
 	var cs []checksdecl.Check
 	for _, n := range names {
@@ -67,9 +73,19 @@ func removedDecl(extra ...checksdecl.Check) checksdecl.Decl {
 	return checksdecl.Decl{Checks: append(cs, extra...)}
 }
 
+// removedInput は、files に、もう一方の組（[removedtree.Verify]）の合格する workflow を足した入力を返す。
 func removedInput(t *testing.T, decl checksdecl.Decl, files map[string]string) (gateInput, map[string]wfDoc) {
 	t.Helper()
+	const callA = "  call-a:\n    needs: [prepare-removal]\n    uses: ./.github/workflows/a.yaml\n    with:\n      remove_samples: true\n    permissions:\n      contents: read\n"
+	require.Contains(t, removedCallerSrc, callA)
+	var calls []string
 	byName := map[string]wfDoc{}
+	for _, n := range removedtree.Verify.Names() {
+		calls = append(calls, strings.ReplaceAll(strings.ReplaceAll(callA, "call-a:", "call-"+n+":"), "/a.yaml", "/"+n+".yaml"))
+		byName[n+".yaml"] = parsed(t, "wf/"+n+".yaml", strings.ReplaceAll(removedCalledSrc, removedtree.Rest.Artifact(), removedtree.Verify.Artifact()))
+	}
+	caller := strings.ReplaceAll(strings.Replace(removedCallerSrc, callA, strings.Join(calls, "\n"), 1), removedtree.Rest.Artifact(), removedtree.Verify.Artifact())
+	byName[removedtree.Verify.Workflow] = parsed(t, "wf/"+removedtree.Verify.Workflow, caller)
 	for name, src := range files {
 		byName[name] = parsed(t, "wf/"+name, src)
 	}
@@ -79,7 +95,7 @@ func removedInput(t *testing.T, decl checksdecl.Decl, files map[string]string) (
 func Test_removedFindings(t *testing.T) {
 	t.Parallel()
 
-	files := map[string]string{removedtree.Workflow: removedCallerSrc, "a.yaml": removedCalledSrc}
+	files := map[string]string{removedtree.Rest.Workflow: removedCallerSrc, "a.yaml": removedCalledSrc}
 
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
@@ -93,7 +109,9 @@ func Test_removedFindings(t *testing.T) {
 		t.Run("宣言に取り除いた後の木の検査が無ければ何も見ない", func(t *testing.T) {
 			t.Parallel()
 			decl := removedDecl()
-			decl.Checks = slices.DeleteFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == removedtree.Check })
+			decl.Checks = slices.DeleteFunc(decl.Checks, func(c checksdecl.Check) bool {
+				return c.Name == removedtree.Verify.Check || c.Name == removedtree.Rest.Check
+			})
 			in, byName := removedInput(t, decl, nil)
 			assert.Empty(t, removedFindings(in, byName, map[string]bool{}))
 		})
@@ -101,7 +119,7 @@ func Test_removedFindings(t *testing.T) {
 		t.Run("workflow を読めなかったときは、ほかの検査が返すので何もしない", func(t *testing.T) {
 			t.Parallel()
 			in, byName := removedInput(t, removedDecl(), nil)
-			assert.Empty(t, removedFindings(in, byName, map[string]bool{removedtree.Workflow: true}))
+			assert.Empty(t, removedFindings(in, byName, map[string]bool{removedtree.Rest.Workflow: true}))
 		})
 	})
 
@@ -111,7 +129,7 @@ func Test_removedFindings(t *testing.T) {
 		t.Run("select の job にも取り除きを当てなければ落とす", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "  select:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@x\n"
-			in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Workflow: removedCallerSrc, "a.yaml": src})
+			in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Rest.Workflow: removedCallerSrc, "a.yaml": src})
 			assert.Contains(t, messages(removedFindings(in, byName, map[string]bool{})), "の job `select` の checkout の直後に")
 		})
 
@@ -131,23 +149,23 @@ func Test_removedFindings(t *testing.T) {
 			in, byName := removedInput(t, removedDecl(), map[string]string{"a.yaml": removedCalledSrc})
 			got := removedFindings(in, byName, map[string]bool{})
 			require.Len(t, got, 1)
-			assert.Contains(t, got[0].Message, removedtree.Workflow+" がありません")
+			assert.Contains(t, got[0].Message, removedtree.Rest.Workflow+" がありません")
 		})
 
 		t.Run("走らせる検査が0件なら落とす", func(t *testing.T) {
 			t.Parallel()
 			decl := removedDecl()
 			decl.Checks = slices.DeleteFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == "a" })
-			in, byName := removedInput(t, decl, map[string]string{removedtree.Workflow: withoutJob(removedCallerSrc, "call-a")})
+			in, byName := removedInput(t, decl, map[string]string{removedtree.Rest.Workflow: withoutJob(removedCallerSrc, "call-a")})
 			assert.Contains(t, messages(removedFindings(in, byName, map[string]bool{})), "取り除いた後の木で走らせる検査が0件です")
 		})
 
 		t.Run("走らせる検査を呼ぶ job が無ければ、区間の違いと件数の差で落とす", func(t *testing.T) {
 			t.Parallel()
-			files := map[string]string{removedtree.Workflow: removedCallerSrc, "a.yaml": removedCalledSrc, "b.yaml": removedCalledSrc}
+			files := map[string]string{removedtree.Rest.Workflow: removedCallerSrc, "a.yaml": removedCalledSrc, "b.yaml": removedCalledSrc}
 			in, byName := removedInput(t, removedDecl(declCheck("b", "b.yaml", checksdecl.ScopeTree, true)), files)
 			msgs := messages(removedFindings(in, byName, map[string]bool{}))
-			assert.Contains(t, msgs, removedtree.Workflow+" の check-callers の区間が、checks.json から作ったものと違います")
+			assert.Contains(t, msgs, removedtree.Rest.Workflow+" の check-callers の区間が、checks.json から作ったものと違います")
 			assert.Contains(t, msgs, "call-* の job は 1 件、checks.json の検査は 2 件です")
 		})
 
@@ -161,34 +179,52 @@ func Test_removedFindings(t *testing.T) {
 				t.Parallel()
 				src := strings.Replace(removedCallerSrc, c.old, c.new, 1)
 				require.NotEqual(t, removedCallerSrc, src)
-				in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Workflow: src, "a.yaml": removedCalledSrc})
+				in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Rest.Workflow: src, "a.yaml": removedCalledSrc})
 				got := removedFindings(in, byName, map[string]bool{})
 				require.Len(t, got, 1, messages(got))
-				assert.Equal(t, removedtree.Workflow+" の check-callers の区間が、checks.json から作ったものと違います。make check-callers-apply で書き直します", got[0].Message)
+				assert.Equal(t, removedtree.Rest.Workflow+" の check-callers の区間が、checks.json から作ったものと違います。make check-callers-apply で書き直します", got[0].Message)
 			})
 		}
 
 		t.Run("呼ばれる側を、区間の照合の後も呼び出しごとに検査する", func(t *testing.T) {
 			t.Parallel()
 			called := strings.Replace(removedCalledSrc, "        default: false\n", "        default: true\n", 1)
-			in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Workflow: removedCallerSrc, "a.yaml": called})
+			in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Rest.Workflow: removedCallerSrc, "a.yaml": called})
 			got := removedFindings(in, byName, map[string]bool{})
 			require.Len(t, got, 1, messages(got))
 			assert.Equal(t, "wf/a.yaml", got[0].File)
 		})
 
+		t.Run("取り除きの差分を別の名前で上げれば落とす", func(t *testing.T) {
+			t.Parallel()
+			src := strings.Replace(removedCallerSrc, removedtree.Rest.Artifact(), removedtree.Verify.Artifact(), 1)
+			in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Rest.Workflow: src, "a.yaml": removedCalledSrc})
+			got := removedFindings(in, byName, map[string]bool{})
+			require.Len(t, got, 1, messages(got))
+			assert.Contains(t, got[0].Message, "artifact `"+removedtree.Rest.Artifact()+"` へ上げる step がありません")
+		})
+
+		t.Run("呼ばれる側がもう一方の組の差分を当てれば落とす", func(t *testing.T) {
+			t.Parallel()
+			called := strings.Replace(removedCalledSrc, removedtree.Rest.Artifact(), removedtree.Verify.Artifact(), 1)
+			in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Rest.Workflow: removedCallerSrc, "a.yaml": called})
+			got := removedFindings(in, byName, map[string]bool{})
+			require.Len(t, got, 1, messages(got))
+			assert.Contains(t, got[0].Message, "artifact `"+removedtree.Rest.Artifact()+"` を渡す step がありません")
+		})
+
 		t.Run("取り除きの job が無ければ落とす", func(t *testing.T) {
 			t.Parallel()
 			in, byName := removedInput(t, removedDecl(), map[string]string{
-				removedtree.Workflow: withoutJob(removedCallerSrc, prepareRemovalJob), "a.yaml": removedCalledSrc,
+				removedtree.Rest.Workflow: withoutJob(removedCallerSrc, prepareRemovalJob), "a.yaml": removedCalledSrc,
 			})
 			assert.Contains(t, messages(removedFindings(in, byName, map[string]bool{})), "job `prepare-removal` は 1 件必要です（実際: 0）")
 		})
 
 		t.Run("呼ばれる側が取り除きを当てなければ落とす", func(t *testing.T) {
 			t.Parallel()
-			called := strings.Replace(removedCalledSrc, "      - if: inputs.remove_samples\n        uses: ./.github/actions/apply-sample-removal\n", "", 1)
-			in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Workflow: removedCallerSrc, "a.yaml": called})
+			called := strings.Replace(removedCalledSrc, "      - if: inputs.remove_samples\n        uses: ./.github/actions/apply-sample-removal\n        with:\n          artifact: sample-removal-removed-tree-rest\n", "", 1)
+			in, byName := removedInput(t, removedDecl(), map[string]string{removedtree.Rest.Workflow: removedCallerSrc, "a.yaml": called})
 			assert.Contains(t, messages(removedFindings(in, byName, map[string]bool{})), "checkout の直後に")
 		})
 	})
@@ -202,19 +238,19 @@ func Test_removedCalledFindings(t *testing.T) {
 
 		t.Run("入力を持ち、checkout の直後に取り除きを当てれば通す", func(t *testing.T) {
 			t.Parallel()
-			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", removedCalledSrc)))
+			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", removedCalledSrc), removedtree.Rest.Artifact()))
 		})
 
 		t.Run("artifact の名前が入力で分かれていれば通す", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "      - uses: actions/upload-artifact@x\n        with:\n          name: report${{ inputs.remove_samples && '-removed' || '' }}\n"
-			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", src)))
+			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", src), removedtree.Rest.Artifact()))
 		})
 
 		t.Run("checkout しない job は見ない", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "  b:\n    runs-on: x\n    steps:\n      - run: make b\n"
-			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", src)))
+			assert.Empty(t, removedCalledFindings(parsed(t, "a.yaml", src), removedtree.Rest.Artifact()))
 		})
 	})
 
@@ -224,13 +260,13 @@ func Test_removedCalledFindings(t *testing.T) {
 		t.Run("checkout の直後でない位置に当てれば落とす", func(t *testing.T) {
 			t.Parallel()
 			src := strings.Replace(removedCalledSrc, "      - uses: actions/checkout@x\n", "      - uses: actions/checkout@x\n      - run: make prep\n", 1)
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "の job `a` の checkout の直後に")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), removedtree.Rest.Artifact())), "の job `a` の checkout の直後に")
 		})
 
 		t.Run("呼ばれる側に checkout する job が1つも無ければ落とす", func(t *testing.T) {
 			t.Parallel()
 			src := "on:\n  workflow_call:\n    inputs:\n      remove_samples:\n        type: boolean\n        default: false\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: make a\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "に checkout する job が1つもありません")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), removedtree.Rest.Artifact())), "に checkout する job が1つもありません")
 		})
 
 		t.Run("結果を書く job だけが checkout すれば、checkout する検査の job が無いものとして落とす", func(t *testing.T) {
@@ -239,7 +275,7 @@ func Test_removedCalledFindings(t *testing.T) {
 				strings.Replace(commentSrc("a"), " == 'pull_request'\n", " == 'pull_request' && !inputs.remove_samples\n", 1)
 			d := parsed(t, "a.yaml", src)
 			require.True(t, isCommentJob(d, d.jobs[1]))
-			got := removedCalledFindings(d)
+			got := removedCalledFindings(d, removedtree.Rest.Artifact())
 			require.Len(t, got, 1, messages(got))
 			assert.Contains(t, got[0].Message, "に checkout する job が1つもありません")
 		})
@@ -247,31 +283,31 @@ func Test_removedCalledFindings(t *testing.T) {
 		t.Run("steps が step の並びでなければ落とす", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "  b:\n    runs-on: x\n    steps: x\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "の job `b` の steps を step の並びとして読めません")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), removedtree.Rest.Artifact())), "の job `b` の steps を step の並びとして読めません")
 		})
 
 		t.Run("job が reusable workflow を呼べば落とす", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "  b:\n    uses: ./.github/workflows/b.yaml\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "の job `b` が reusable workflow を呼びます")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), removedtree.Rest.Artifact())), "の job `b` が reusable workflow を呼びます")
 		})
 
 		t.Run("artifact の名前が入力で分かれていなければ落とす", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "      - uses: actions/upload-artifact@x\n        with:\n          name: report\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "の job `a` の artifact の名前が入力 `remove_samples` で分かれていません")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), removedtree.Rest.Artifact())), "の job `a` の artifact の名前が入力 `remove_samples` で分かれていません")
 		})
 
 		t.Run("checkout が最後の step なら落とす", func(t *testing.T) {
 			t.Parallel()
 			src := removedCalledSrc + "  b:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@x\n"
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "の job `b` の checkout の直後に")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), removedtree.Rest.Artifact())), "の job `b` の checkout の直後に")
 		})
 
 		t.Run("入力が無ければ落とす", func(t *testing.T) {
 			t.Parallel()
 			src := strings.Replace(removedCalledSrc, "    inputs:\n      remove_samples:\n        type: boolean\n        default: false\n", "", 1)
-			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src))), "入力 `remove_samples` がありません")
+			assert.Contains(t, messages(removedCalledFindings(parsed(t, "a.yaml", src), removedtree.Rest.Artifact())), "入力 `remove_samples` がありません")
 		})
 	})
 }
@@ -317,7 +353,7 @@ func Test_applyStep(t *testing.T) {
 		for _, cond := range []string{"inputs.remove_samples", "${{ inputs.remove_samples }}"} {
 			t.Run("if: が "+cond+" で取り除きの action を使えば真", func(t *testing.T) {
 				t.Parallel()
-				assert.True(t, applyStep(yamlNode(t, "if: "+cond+"\nuses: ./.github/actions/apply-sample-removal\n")))
+				assert.True(t, applyStep(yamlNode(t, "if: "+cond+"\nuses: ./.github/actions/apply-sample-removal\nwith:\n  artifact: x\n"), "x"))
 			})
 		}
 	})
@@ -326,13 +362,15 @@ func Test_applyStep(t *testing.T) {
 		t.Parallel()
 
 		for _, c := range []struct{ name, src string }{
-			{"if: が無ければ偽", "uses: ./.github/actions/apply-sample-removal\n"},
-			{"if: がほかの条件なら偽", "if: always()\nuses: ./.github/actions/apply-sample-removal\n"},
+			{"if: が無ければ偽", "uses: ./.github/actions/apply-sample-removal\nwith:\n  artifact: x\n"},
+			{"artifact を渡さなければ偽", "if: inputs.remove_samples\nuses: ./.github/actions/apply-sample-removal\n"},
+			{"別の artifact を渡せば偽", "if: inputs.remove_samples\nuses: ./.github/actions/apply-sample-removal\nwith:\n  artifact: y\n"},
+			{"if: がほかの条件なら偽", "if: always()\nuses: ./.github/actions/apply-sample-removal\nwith:\n  artifact: x\n"},
 			{"ほかの action なら偽", "if: inputs.remove_samples\nuses: ./.github/actions/other\n"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()
-				assert.False(t, applyStep(yamlNode(t, c.src)))
+				assert.False(t, applyStep(yamlNode(t, c.src), "x"))
 			})
 		}
 	})
@@ -344,7 +382,7 @@ func Test_calledJobFindings(t *testing.T) {
 	collect := func(t *testing.T, src string) (int, []string) {
 		t.Helper()
 		var msgs []string
-		n := calledJobFindings(parsed(t, "a.yaml", src).jobs[0], func(_ int, format string, args ...any) {
+		n := calledJobFindings(parsed(t, "a.yaml", src).jobs[0], removedtree.Rest.Artifact(), func(_ int, format string, args ...any) {
 			msgs = append(msgs, fmt.Sprintf(format, args...))
 		})
 		return n, msgs

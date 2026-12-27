@@ -37,7 +37,7 @@ on:
     # remover:begin
     inputs:
       remove_samples:
-        description: サンプルを取り除いた後の木で走らせるか（removed-tree-verify が true で渡す）
+        description: サンプルを取り除いた後の木で走らせるか（removed-tree-rest が true で渡す）
         type: boolean
         default: false
     # remover:end
@@ -192,6 +192,8 @@ jobs:
       - name: Apply the sample removal
         if: inputs.remove_samples
         uses: ./.github/actions/apply-sample-removal
+        with:
+          artifact: sample-removal-removed-tree-rest
       # remover:end
 
       - name: Setup Go

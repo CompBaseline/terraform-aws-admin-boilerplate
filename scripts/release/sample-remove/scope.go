@@ -23,9 +23,10 @@ const egressFile = ".github/egress.toml"
 // selectChecks は、select で選ぶ検査（取り除いた後の木を検査する検査）と、その値。ほかの検査に select を付けると、取り除きと
 // 関わらない入力の変更でその検査を省く。値を取り違えると、直すのに元の作業の文脈が要る検査を、機構を変えない変更で省く。
 var selectChecks = map[string]string{
-	"sample-remove-scan": checksdecl.SelectRemovalTool,
-	"sample-remove-tree": checksdecl.SelectRemoval,
-	removedtree.Check:    checksdecl.SelectRemoval,
+	"sample-remove-scan":     checksdecl.SelectRemovalTool,
+	"sample-remove-tree":     checksdecl.SelectRemoval,
+	removedtree.Verify.Check: checksdecl.SelectRemoval,
+	removedtree.Rest.Check:   checksdecl.SelectRemovalTool,
 }
 
 var (

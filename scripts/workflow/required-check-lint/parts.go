@@ -118,8 +118,8 @@ func selectStepFindings(d wfDoc, j wfJob, download gomodules.Download, add func(
 	rest := steps.Content[generatedTriple(d, j, steps):]
 	shapes := pollShapes(selectStepSpec(d), goNoCache, download)
 	// remover:begin
-	// checkout の直後の step は、取り除きを当てる形かを [removedCalledFindings] が見る。
-	if len(rest) > 1 && applyStep(rest[1]) {
+	// checkout の直後の step が、呼ばれる組の artifact を当てるかは [removedCalledFindings] が見る。
+	if len(rest) > 1 && slices.ContainsFunc(removedtree.Groups(), func(g removedtree.Group) bool { return applyStep(rest[1], g.Artifact()) }) {
 		rest = slices.Concat(rest[:1], rest[2:])
 	}
 	// remover:end

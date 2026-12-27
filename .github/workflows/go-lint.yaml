@@ -170,6 +170,8 @@ jobs:
       - name: Apply the sample removal
         if: inputs.remove_samples
         uses: ./.github/actions/apply-sample-removal
+        with:
+          artifact: sample-removal-removed-tree-verify
       # remover:end
 
       - name: Setup mise and required tools

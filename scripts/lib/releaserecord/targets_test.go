@@ -1,6 +1,8 @@
 package releaserecord
 
 import (
+	"os"            // remover:line
+	"path/filepath" // remover:line
 	"testing"
 	"testing/fstest"
 
@@ -194,6 +196,22 @@ func Test_checkJobs(t *testing.T) {
 		require.ErrorIs(t, err, ErrTargets)
 	})
 }
+
+// remover:begin
+
+// Release の記録は、検査が呼ぶ workflow の job の結果を数える。取り除いた後の木の検査を分けても、terraform の検証が1つの
+// 検査にだけ在り、2つの組の呼び手がどちらも読めることを、リポジトリの workflow で固定する。
+func Test_checkJobs_removedTree(t *testing.T) {
+	t.Parallel()
+	got, err := checkJobs(os.DirFS(filepath.Join("..", "..", "..")), []string{"sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"})
+	require.NoError(t, err)
+	assert.Contains(t, got["sample-remove-scan"], "removed-tf-validate-test")
+	assert.Equal(t, []string{"removed-tf-policy"}, got["sample-remove-tree"])
+	assert.Subset(t, got["removed-tree-verify"], []string{"prepare-removal", "call-go-lint", "call-go-test"})
+	assert.Subset(t, got["removed-tree-rest"], []string{"prepare-removal", "call-repo-lint", "call-versions-check", "call-secret-scan"})
+}
+
+// remover:end
 
 func Test_jobNames(t *testing.T) {
 	t.Parallel()

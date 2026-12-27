@@ -749,3 +749,39 @@ func Test_prChange(t *testing.T) {
 		require.ErrorIs(t, err, errNoScope)
 	})
 }
+
+// 選びの印を持つ検査は、束ねる workflow の run で受け取る。線では選ばずにすべてを待つので、どちらの印でも、run が来ないか
+// 落ちれば線の検証も落ちる。
+func Test_runLinePoll_removal(t *testing.T) {
+	t.Parallel()
+	const decl = `{"checks": [
+		{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"},
+		{"name": "rest", "workflow": "rest.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal-tool"}]}`
+	g := repoOf(decl, nil)
+	for name, c := range map[string]struct {
+		conclusion string
+		want       error
+	}{
+		"束ねる run が success なら合格する": {"success", nil},
+		"束ねる run が失敗なら落ちる":         {"failure", errFailed},
+		"束ねる run が作られなければ落ちる":      {"", errNotStarted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var rs []wfRun
+			if c.conclusion != "" {
+				r := done(1, ".github/workflows/"+checktriggers.RemovalWorkflow, c.conclusion)
+				r.Event, r.HeadSHA, r.HeadBranch = "push", "head", "release/v0.2.0"
+				rs = append(rs, r)
+			}
+			list, _ := listSeq(t, runsQuery{headSHA: "head", event: "push", branch: "release/v0.2.0"}, runs(rs...))
+			api, _ := fakeAPI(list)
+			err := runWith([]string{"line-poll", "--decl-rev", "head", "--event", "push", "--ref", "refs/heads/release/v0.2.0"}, g.reader(), ciEnv, &bytes.Buffer{}, api, newFakeClock().clock())
+			if c.want == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, c.want)
+		})
+	}
+}

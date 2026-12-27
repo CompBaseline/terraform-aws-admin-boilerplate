@@ -104,17 +104,17 @@ func Test_run(t *testing.T) {
 	// remover:begin
 	t.Run("2つ目の workflow の印が読めなければ、1つ目も書き換えない", func(t *testing.T) {
 		t.Parallel()
-		names := append(slices.Sorted(maps.Keys(removedtree.Excluded)), "a")
+		names := append(append(slices.Sorted(maps.Keys(removedtree.Excluded)), removedtree.Verify.Names()...), "a")
 		decl := make([]string, 0, len(names))
 		for _, name := range names {
 			decl = append(decl, fmt.Sprintf(`{"name": %q, "workflow": "a.yaml", "paths": [], "scope": "tree", "required": true}`, name))
 		}
-		root := tree(t, map[string]string{".github/settings/checks.json": `{"checks": [` + strings.Join(decl, ",") + "]}", ".github/workflows/" + removedtree.Workflow: "jobs:\n"})
+		root := tree(t, map[string]string{".github/settings/checks.json": `{"checks": [` + strings.Join(decl, ",") + "]}", ".github/workflows/" + removedtree.Verify.Workflow: "jobs:\n"})
 		before := read(t, root, "scheduled-verify.yaml")
 		err := run([]string{"apply"}, root, &bytes.Buffer{})
 		require.ErrorIs(t, err, checkcallers.ErrMarkers)
-		require.ErrorContains(t, err, removedtree.Workflow)
-		assert.Equal(t, "jobs:\n", read(t, root, removedtree.Workflow))
+		require.ErrorContains(t, err, removedtree.Verify.Workflow)
+		assert.Equal(t, "jobs:\n", read(t, root, removedtree.Verify.Workflow))
 		assert.Equal(t, before, read(t, root, "scheduled-verify.yaml"))
 	})
 	// remover:end
