@@ -57,6 +57,26 @@ test_violation_removal_of_cost_allocation_tag_under_declaration if {
 	}
 }
 
+# docs/setup/finops.md 3.3 が足す許可の項目。actions を削除だけに絞ると、置換と管理からの除外は落ちたままになる。
+cost_tag_address := "module.finops.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]"
+
+cost_tag_removal(actions, entry) := {m |
+	d := object.union(data.policy_plan.stateful_protection, {"allow": {"admin-workload": [entry]}})
+	some m in stateful_protection.deny with input as plan_at("tmp/ci-plan/admin-workload.json", [change(cost_tag_address, "aws_ce_cost_allocation_tag", actions)])
+		with data.policy_plan.stateful_protection as d
+	contains(m, "[PLAN-STATE-01]")
+}
+
+test_pass_cost_allocation_tag_removal_allowed_for_delete_only if {
+	count(cost_tag_removal(["delete"], {"address": cost_tag_address, "reason": "key を終える", "actions": ["delete"]})) == 0
+}
+
+test_violation_cost_allocation_tag_removal_allowed_for_delete_only if {
+	every actions in [["delete", "create"], ["create", "delete"], ["forget"]] {
+		count(cost_tag_removal(actions, {"address": cost_tag_address, "reason": "key を終える", "actions": ["delete"]})) == 1
+	}
+}
+
 # 宣言（decl.json）を差し替えずに読む。state の鍵の2型が保護の対象から外れると、ここが落ちる。
 test_violation_delete_of_state_key_under_declaration if {
 	msgs := stateful_protection.deny with input as plan_at("tmp/ci-plan/admin-identity.json", [

@@ -82,6 +82,8 @@ global_alarms := object.get(decl, "global_metric_alarms", null)
 
 uncalled := object.get(decl, "uncalled_usecases", null)
 
+cost_tag := object.get(decl, "cost_allocation_tag", null)
+
 provisioning_envs := {e | some e in provisioning.envs} if {
 	is_object(provisioning)
 	is_array(provisioning.envs)
@@ -110,8 +112,8 @@ deny contains msg if {
 deny contains msg if {
 	is_object(raw_decl)
 	some k, _ in decl
-	not k in {"management_env", "usecases", "workload_bound", "required_callers", "shared_locals", "local_arguments", "retired_envs", "service_provisioning", "global_metric_alarms", "uncalled_usecases"}
-	msg := sprintf("RT001 [宣言の形] data.root_decl が未知の鍵 %s を持ちます（management_env と usecases と workload_bound と required_callers と shared_locals と local_arguments と retired_envs と service_provisioning と global_metric_alarms と uncalled_usecases だけ）", [k])
+	not k in {"management_env", "usecases", "workload_bound", "required_callers", "shared_locals", "local_arguments", "retired_envs", "service_provisioning", "global_metric_alarms", "uncalled_usecases", "cost_allocation_tag"}
+	msg := sprintf("RT001 [宣言の形] data.root_decl が未知の鍵 %s を持ちます（management_env と usecases と workload_bound と required_callers と shared_locals と local_arguments と retired_envs と service_provisioning と global_metric_alarms と uncalled_usecases と cost_allocation_tag だけ）", [k])
 }
 
 deny contains msg if {
@@ -411,6 +413,23 @@ uncalled_ok if {
 		is_string(u)
 		regex.match(`^[a-z0-9-]+$`, u)
 	}
+}
+
+# 任意の鍵。実際の宣言に在ることは env/admin/tests/finops_wiring.tftest.hcl が見る。
+deny contains msg if {
+	is_object(raw_decl)
+	"cost_allocation_tag" in object.keys(decl)
+	not cost_tag_ok
+	msg := "RT001 [宣言の形] data.root_decl.cost_allocation_tag が、input（英小文字で始まる英小文字・数字・_ の名前）と permission（usecases の bootstrap の usecase）と resource（required_callers の usecase）だけを持つオブジェクトではありません"
+}
+
+cost_tag_ok if {
+	is_object(cost_tag)
+	object.keys(cost_tag) == {"input", "permission", "resource"}
+	is_string(cost_tag.input)
+	regex.match(`^[a-z][a-z0-9_]*$`, cost_tag.input)
+	declared[cost_tag.permission] == "bootstrap"
+	is_object(required[cost_tag.resource])
 }
 
 # --- 対象と件数 ---
@@ -1065,4 +1084,64 @@ global_alarm_literal(c, want) if {
 	e := hcl.direct_attr(call_scope(c), global_alarms.input)
 	hcl.is_literal(e)
 	e.value == want
+}
+
+# --- コスト配分タグを有効にする段階の入力（finops/ADR-0002 決定6・7） ---
+#
+# 権限を付ける usecase（identity root が呼ぶ）と resource を作る usecase（workload root が呼ぶ）は、別の state に在り、同じ名前の
+# 入力を別々に受ける。plan は入力の値を持たないので、2つの root の組はここでだけ見える。
+#
+# identity root だけが true の組は通す。有効にする前と終えた後の途中の形で、置き去りになってもソースからは見分けられない。
+
+cost_tag_side := {"identity": "permission", "workload": "resource"}
+
+cost_tag_calls := [c |
+	cost_tag_ok
+	some c in root_calls
+	not terraform_ignored(base_name(c.path))
+	usecase_of(hcl.module_target(c.dir, c.source)) == cost_tag[cost_tag_side[root_kind(c.dir)]]
+]
+
+cost_tag_expr(c) := hcl.direct_attr(call_scope(c), cost_tag.input)
+
+cost_tag_literal(c) if {
+	e := cost_tag_expr(c)
+	hcl.is_literal(e)
+	is_boolean(e.value)
+}
+
+cost_tag_true(c) if {
+	cost_tag_literal(c)
+	cost_tag_expr(c).value == true
+}
+
+deny contains msg if {
+	some c in cost_tag_calls
+	not cost_tag_literal(c)
+	msg := sprintf("RT501 [コスト配分タグの入力] %s の module.%s の %s が無いか、参照や関数の呼び出しを含まない true か false ではありません（宣言 cost_allocation_tag）", [c.path, c.name, cost_tag.input])
+}
+
+deny contains msg if {
+	some c in cost_tag_calls
+	env_of(c.dir) != management_env
+	cost_tag_true(c)
+	msg := sprintf("RT501 [コスト配分タグの入力] %s の module.%s の %s が true です。true にできるのは管理アカウント（%s）の root だけです（宣言 cost_allocation_tag）", [c.path, c.name, cost_tag.input, management_env])
+}
+
+deny contains msg if {
+	some c in cost_tag_calls
+	c.dir == sprintf("env/%s", [management_env])
+	cost_tag_true(c)
+	count([i | some i in cost_tag_calls; i.dir == sprintf("env/%s/identity", [management_env]); cost_tag_true(i)]) == 0
+	msg := sprintf("RT501 [コスト配分タグの入力] %s の module.%s の %s が true なのに、env/%s/identity の %s の呼び出しが true ではありません。apply の role が権限を持たないまま、作成か削除に進みます", [c.path, c.name, cost_tag.input, management_env, cost_tag.permission])
+}
+
+# 管理アカウントの root か呼び出しが無いと、上の規則は組を照らせない。
+deny contains msg if {
+	hcl.input_ok
+	cost_tag_ok
+	some d, side in {sprintf("env/%s/identity", [management_env]): "permission", sprintf("env/%s", [management_env]): "resource"}
+	n := count([c | some c in cost_tag_calls; c.dir == d])
+	n != 1
+	msg := sprintf("RT501 [コスト配分タグの入力] 管理アカウントの root %s が usecases/%s を %d 回呼びます（1回を期待。宣言 cost_allocation_tag）", [d, cost_tag[side], n])
 }
