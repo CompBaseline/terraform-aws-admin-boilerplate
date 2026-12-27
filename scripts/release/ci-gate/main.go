@@ -5,6 +5,7 @@
 //	needs:   needs のすべての job が success であることの判定。宣言を読まない。
 //	poll:    Pull Request の gate の判定を、走るべき検査の workflow の run を問い合わせて行う（changes と同じ規則で集合を決める）。
 //	line-poll: 線の検証の判定を、線への push の木の検査の workflow の run を問い合わせて行う。
+//	verdict: 線を宛先とする Pull Request を merge してよいかを、poll と同じ規則の判定を1回だけ行って答える。人が merge の前に打つ。
 //
 // 宣言（checks.json と branches.json）は、引数の rev の木から読む。changes と poll は、Pull Request の base の commit と merge の
 // 結果の木の両方の宣言を読み、どちらかで走るべき検査を走るべきとする —— Pull Request の側の宣言だけで判定すると、その
@@ -63,6 +64,7 @@ type options struct {
 	ref     string
 	output  string
 	summary string
+	pr      int
 	start   time.Time // このプログラムの起動
 }
 
@@ -70,10 +72,10 @@ func run(args []string, g gitReader, getenv func(string) string, out io.Writer) 
 	return runWith(args, g, getenv, out, runsAPI{}, realClock())
 }
 
-// runWith は、run に、workflow runs の API（零なら [envRuns] で作る）と時計を渡す形。api と c を使うのは poll と line-poll だけ。
+// runWith は、run に、workflow runs の API（零なら [envRuns] で作る）と時計を渡す形。api と c を使うのは poll・line-poll・verdict だけ。
 func runWith(args []string, g gitReader, getenv func(string) string, out io.Writer, api runsAPI, c clock) error {
 	if len(args) == 0 {
-		return xerrors.Wrap(errUsage, "ci-gate <changes|needs|poll|line-poll> [flags]")
+		return xerrors.Wrap(errUsage, "ci-gate <changes|needs|poll|line-poll|verdict> [flags]")
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet(sub, flag.ContinueOnError)
@@ -88,8 +90,22 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 	fs.StringVar(&o.ref, "ref", "", "line-poll: 起動した ref")
 	fs.StringVar(&o.output, "output", "", "changes: 出力を追記するファイル（GITHUB_OUTPUT）")
 	fs.StringVar(&o.summary, "summary", "", "needs・poll・line-poll: 判定の表を追記するファイル（GITHUB_STEP_SUMMARY）")
+	fs.IntVar(&o.pr, "pr", 0, "verdict: Pull Request の番号")
 	if err := fs.Parse(args[1:]); err != nil {
 		return xerrors.Wrapf(errUsage, "%v", err)
+	}
+	if sub == "verdict" {
+		if err := onlyPR(o); err != nil {
+			return err
+		}
+		api, err := orEnvRuns(api, getenv)
+		if err != nil {
+			return err
+		}
+		return runVerdict(o, g, api, getenv("GITHUB_REPOSITORY"), c, out)
+	}
+	if o.pr != 0 {
+		return xerrors.Wrap(errUsage, "--pr は verdict で渡します")
 	}
 	if sub == "needs" {
 		return runNeeds(o, getenv, out)
@@ -116,12 +132,9 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 	case "changes":
 		return runPR(o, g, d, b, out)
 	case "poll", "line-poll":
-		if api.list == nil {
-			a, err := envRuns(getenv)
-			if err != nil {
-				return err
-			}
-			api = a
+		api, err := orEnvRuns(api, getenv)
+		if err != nil {
+			return err
 		}
 		if sub == "poll" {
 			return runPoll(o, g, d, b, api, getenv, c, out)
@@ -130,6 +143,22 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 	default:
 		return xerrors.Wrapf(errUsage, "未知のサブコマンド %q", sub)
 	}
+}
+
+// orEnvRuns は、api が零なら [envRuns] で作る。
+func orEnvRuns(api runsAPI, getenv func(string) string) (runsAPI, error) {
+	if api.list != nil {
+		return api, nil
+	}
+	return envRuns(getenv)
+}
+
+// onlyPR は、verdict が受け取る flag を --pr だけに限る。宣言や差分の基点を渡せると、違う木の宣言で答えられる。
+func onlyPR(o options) error {
+	if o.declRev != "" || o.merge != "" || o.base != "" || o.head != "" || o.baseRef != "" || o.event != "" || o.ref != "" || o.output != "" || o.summary != "" {
+		return xerrors.Wrap(errUsage, "verdict が受け取るのは --pr だけです")
+	}
+	return nil
 }
 
 // errMerge は、--merge の commit が、Pull Request の head を第2の親に持つ merge commit でないことを表す。
@@ -316,6 +345,11 @@ func writeChanges(output string, should []string, nFiles int, notes []string, ou
 // report は判定の表を out と summary へ全件書き、verdict を返す。notes は表の前に1行ずつ書く。不合格なら、失敗した job と step、
 // 次の一手の案内（[advice]）を表の後に書く。
 func report(summary, title string, rows []row, verdict error, out io.Writer, notes ...string) error {
+	return reportWith(summary, title, rows, verdict, advice(rows), out, notes...)
+}
+
+// reportWith は、次の一手の案内 next を渡す report。
+func reportWith(summary, title string, rows []row, verdict error, next []string, out io.Writer, notes ...string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## %s\n\n", title)
 	for _, n := range notes {
@@ -328,7 +362,7 @@ func report(summary, title string, rows []row, verdict error, out io.Writer, not
 	if verdict != nil {
 		fmt.Fprintf(&b, "\n❌ %v\n", verdict)
 		writeFailedJobs(&b, rows)
-		for _, line := range advice(rows) {
+		for _, line := range next {
 			fmt.Fprintf(&b, "\n💡 %s\n", line)
 		}
 	} else {
@@ -400,7 +434,7 @@ func yesNo(v bool) string {
 func envRuns(getenv func(string) string) (runsAPI, error) {
 	repo, token := getenv("GITHUB_REPOSITORY"), getenv("GITHUB_TOKEN")
 	if repo == "" || token == "" {
-		return runsAPI{}, xerrors.Wrap(errUsage, "poll と line-poll には GITHUB_REPOSITORY と GITHUB_TOKEN が要ります")
+		return runsAPI{}, xerrors.Wrap(errUsage, "poll・line-poll・verdict には GITHUB_REPOSITORY と GITHUB_TOKEN が要ります")
 	}
 	base := getenv("GITHUB_API_URL")
 	if base == "" {

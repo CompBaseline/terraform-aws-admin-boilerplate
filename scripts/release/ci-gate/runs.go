@@ -90,11 +90,16 @@ type runsAPI struct {
 	created runCreated
 	pull    pullReader
 	jobs    jobsLister
+	info    infoReader
+	// sample:begin
+	autoMerge func(ctx context.Context) (bool, error)
+	// sample:end
 }
 
 // ghAPI は、GitHub の API を読む runsAPI を返す。base は REST の、graphql は GraphQL の URL、repo は owner/name。
 func ghAPI(client *http.Client, base, graphql, repo, token string) runsAPI {
-	root := strings.TrimSuffix(base, "/") + "/repos/" + repo + "/actions/runs"
+	repoRoot := strings.TrimSuffix(base, "/") + "/repos/" + repo
+	root := repoRoot + "/actions/runs"
 	return runsAPI{
 		list: func(ctx context.Context, q runsQuery) ([]wfRun, rateInfo, error) {
 			return ghRuns(ctx, client, root, token, q)
@@ -108,6 +113,12 @@ func ghAPI(client *http.Client, base, graphql, repo, token string) runsAPI {
 		jobs: func(ctx context.Context, id int64, attempt int) ([]runJob, int, error) {
 			return ghJobs(ctx, client, root, token, id, attempt)
 		},
+		info: func(ctx context.Context, number int) (pullInfo, error) {
+			return ghPullInfo(ctx, client, repoRoot, token, number)
+		},
+		// sample:begin
+		autoMerge: func(ctx context.Context) (bool, error) { return ghAutoMerge(ctx, client, repoRoot, token) },
+		// sample:end
 	}
 }
 

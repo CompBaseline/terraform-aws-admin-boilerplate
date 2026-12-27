@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -231,15 +232,92 @@ func ownRuns(list runsLister, own ownPull, changed time.Time) runsLister {
 		if err != nil {
 			return nil, rate, err
 		}
-		var out []wfRun
-		for _, r := range runs {
-			if own.started(r) && r.CreatedAt.After(changed) {
-				out = append(out, r)
-			}
-		}
-		return out, rate, nil
+		return own.runsAfter(runs, changed), rate, nil
 	}
 }
+
+// runsAfter は、runs のうち、own が起動し、最後の base の変更 changed より後に作られたものを返す。
+func (own ownPull) runsAfter(runs []wfRun, changed time.Time) []wfRun {
+	var out []wfRun
+	for _, r := range runs {
+		if own.started(r) && r.CreatedAt.After(changed) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// pullInfo は、確認のコマンドが REST から読む Pull Request の値。mergeable が nil なら、GitHub が競合の有無を計算中。
+type pullInfo struct {
+	number    int
+	state     string
+	mergeable *bool
+	autoMerge bool
+	updatedAt time.Time
+	headSHA   string
+	headRef   string
+	headRepo  int64
+	base      string
+}
+
+// infoReader は、番号の Pull Request の pullInfo を返す。
+type infoReader func(ctx context.Context, number int) (pullInfo, error)
+
+// ghPullInfo は、root（/repos/<owner>/<name>）の Pull Request number を読む。要る値を欠く応答は errRunsAPI。head のリポジトリだけは、
+// fork が消えると無くなるので、無くても誤りにしない。
+func ghPullInfo(ctx context.Context, client *http.Client, root, token string, number int) (pullInfo, error) {
+	body, _, err := ghGet(ctx, client, root+"/pulls/"+strconv.Itoa(number), token)
+	if err != nil {
+		return pullInfo{}, err
+	}
+	var p struct {
+		Number    int             `json:"number"`
+		State     string          `json:"state"`
+		Mergeable *bool           `json:"mergeable"`
+		AutoMerge json.RawMessage `json:"auto_merge"`
+		UpdatedAt time.Time       `json:"updated_at"`
+		Head      struct {
+			SHA  string  `json:"sha"`
+			Ref  string  `json:"ref"`
+			Repo repoRef `json:"repo"`
+		} `json:"head"`
+		Base struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
+	}
+	if err := json.Unmarshal(body, &p); err != nil {
+		return pullInfo{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d: %v", number, err)
+	}
+	if p.Number != number || p.State == "" || p.UpdatedAt.IsZero() || p.Head.SHA == "" || p.Head.Ref == "" || p.Base.Ref == "" || p.AutoMerge == nil {
+		return pullInfo{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d の応答に、番号・状態・auto-merge・更新の時刻・head・base のどれかがありません", number)
+	}
+	return pullInfo{
+		number: p.Number, state: p.State, mergeable: p.Mergeable, autoMerge: string(p.AutoMerge) != "null", updatedAt: p.UpdatedAt,
+		headSHA: p.Head.SHA, headRef: p.Head.Ref, headRepo: p.Head.Repo.ID, base: p.Base.Ref,
+	}, nil
+}
+
+// sample:begin
+// ghAutoMerge は、root のリポジトリの設定が auto-merge を許すかを読む。書き込みの権限の無い token の応答は値を持たないので
+// errRunsAPI にする。
+func ghAutoMerge(ctx context.Context, client *http.Client, root, token string) (bool, error) {
+	body, _, err := ghGet(ctx, client, root, token)
+	if err != nil {
+		return false, err
+	}
+	var r struct {
+		Allow *bool `json:"allow_auto_merge"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		return false, xerrors.Wrapf(errRunsAPI, "リポジトリの設定: %v", err)
+	}
+	if r.Allow == nil {
+		return false, xerrors.Wrap(errRunsAPI, "リポジトリの応答に allow_auto_merge がありません。書き込みの権限を持つ資格情報で打ってください")
+	}
+	return *r.Allow, nil
+}
+
+// sample:end
 
 // started は、run r の題が own の番号といまの base を示すかを返す。題は Pull Request の側の workflow が決めるので、head の
 // リポジトリかブランチが own と違うと分かる run は、題が合っても own のものにしない。
