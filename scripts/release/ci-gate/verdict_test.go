@@ -19,7 +19,7 @@ import (
 	"scripts/lib/branchdecl"
 	"scripts/lib/checksdecl"
 	"scripts/lib/checktriggers"
-	"scripts/lib/removaltouch"
+	"scripts/lib/removaltouch" // remover:line
 	"scripts/lib/xerrors"
 )
 
