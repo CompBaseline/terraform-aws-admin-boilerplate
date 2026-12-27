@@ -495,9 +495,11 @@ identity root, and applies every row of the table to the actual body of the CI r
 `tf-local ci-prepare` decides by whether the Pull Request's base (`GITHUB_BASE_REF`) is the management account's deployment branch (per the branch declaration); for a promotion it requires the `CI_LOCK_*`
 promotion-lock values and confirms that the version equals the Pull Request's base (`CI_PR_BASE_SHA`). For a version from before the evaluator was introduced, whose tree has no
 evaluator, it first confirms with `bootstrap-check live-drift` of the Pull Request's tree that the version's plan has no CI changes,
-and evaluates with that version's `plan-permissions`. Only when this stage passes in a normal promotion (mode `normal`) does the stage `ci-permissions` allow deferring policies whose body
+and evaluates with that version's `plan-permissions`. In a promotion, only when this stage passes with mode `normal` does the stage `ci-permissions` allow deferring policies whose body
 is undetermined. A recovery promotion (mode `recovery`) only checks the promotion-lock, is exempt from evaluating the preceding version,
-and does not allow deferral. The identity root plan entry points
+and does not allow deferral. For a plan that is not a promotion, deferral is allowed only when `ci-prepare` confirmed a Pull Request to a line that carries changes
+to that deployment branch (`GITHUB_EVENT_NAME`, `GITHUB_BASE_REF` and the branch declaration); if `bootstrap-check` does not report the number of removed elements, the stage fails.
+It does not replace the checks required at the promotion (deployment-identity/ADR-0201 decision 23). The identity root plan entry points
 (`ci-plan-<env>-identity`) and apply entry points (`ci-apply-<env>-identity`)
 then invoke the stage `ci-bootstrap-close` to judge the order of closing the bootstrap. Whether the stage is needed is likewise decided by `tf-local ci-prepare`
 from the entry point's values (plan or apply, env, identity), and an apply entry point applies only a plan that passed that stage. The member identity root plan entry points

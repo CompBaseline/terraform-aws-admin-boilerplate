@@ -147,19 +147,26 @@ func catFileBlob(out []byte) ([]byte, error) {
 
 // deployBranch は env のデプロイブランチの名前を、分岐の宣言から返します。
 func deployBranch(root, env string) (string, error) {
+	dep, err := deployTarget(root, env)
+
+	return dep.Branch, err
+}
+
+// deployTarget は、分岐の宣言の、env のデプロイブランチ。名前の形も確かめる。
+func deployTarget(root, env string) (branchdecl.DeployBranch, error) {
 	b, err := branchdecl.Read(filepath.Join(root, branchdecl.File))
 	if err != nil {
-		return "", xerrors.Wrap(errDriftTarget, err.Error())
+		return branchdecl.DeployBranch{}, xerrors.Wrap(errDriftTarget, err.Error())
 	}
 	dep, ok := b.DeployForEnv(env)
 	if !ok {
-		return "", xerrors.Wrapf(errDriftTargetEnv, "env %s", env)
+		return branchdecl.DeployBranch{}, xerrors.Wrapf(errDriftTargetEnv, "env %s", env)
 	}
 	if !branchPattern.MatchString(dep.Branch) {
-		return "", xerrors.Wrap(errDriftTarget, "デプロイブランチの名前の形が不正です")
+		return branchdecl.DeployBranch{}, xerrors.Wrap(errDriftTarget, "デプロイブランチの名前の形が不正です")
 	}
 
-	return dep.Branch, nil
+	return dep, nil
 }
 
 // ciDriftTargetStep は ci-drift-target です。env のデプロイブランチの先頭を取り、デフォルトブランチの木（d.root）の ci.mk の
