@@ -190,6 +190,13 @@ jobs:
           if [ "${#alone[@]}" -eq 0 ]; then echo "no list of the classes to remove alone"; exit 1; fi
           if [ "${#sample[@]}" -gt 0 ] && [ "${#licensed[@]}" -gt 0 ] && [ "$ALONE" != "sample licensed" ]; then echo "both classes are left, but the list is: $ALONE"; exit 1; fi
           if [ "$ALONE" = none ]; then echo "no class can be removed alone: the last one takes the tool with it"; exit 0; fi
+          remove() {
+            case "$1" in
+              sample) make setup-remove-samples RUNNER_MODE=host ;;
+              licensed) make setup-remove-licensed RUNNER_MODE=host ;;
+              *) echo "unknown class: $1"; exit 1 ;;
+            esac
+          }
           for class in "${alone[@]}"; do
             case "$class" in
               sample) gone=("${sample[@]}"); kept=("${licensed[@]}") ;;
@@ -198,10 +205,7 @@ jobs:
             esac
 
             echo "::group::$class: remove only this class"
-            case "$class" in
-              sample) make setup-remove-samples RUNNER_MODE=host ;;
-              licensed) make setup-remove-licensed RUNNER_MODE=host ;;
-            esac
+            remove "$class"
             git add -A
             for p in "${kept[@]}" scripts/release/sample-remove; do test -e "$p" || { echo "$p is missing"; exit 1; }; done
             for p in "${gone[@]}"; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
@@ -209,10 +213,7 @@ jobs:
 
             echo "::group::$class: a second removal changes nothing"
             before=$(git write-tree)
-            case "$class" in
-              sample) make setup-remove-samples RUNNER_MODE=host ;;
-              licensed) make setup-remove-licensed RUNNER_MODE=host ;;
-            esac
+            remove "$class"
             git add -A
             if [ "$(git write-tree)" != "$before" ]; then git diff --cached --stat; echo "the second removal changed the tree"; exit 1; fi
             echo "::endgroup::"

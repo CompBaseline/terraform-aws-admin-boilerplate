@@ -438,6 +438,16 @@ func Test_workflowJobNames(t *testing.T) {
 		assert.Equal(t, []string{"call-checkov / checkov", "call-checkov / named", "prepare"}, got)
 	})
 
+	t.Run("2つの workflow が互いを呼べば ErrTargets", func(t *testing.T) {
+		t.Parallel()
+		fsys := treeFS()
+		fsys[".github/workflows/x.yaml"] = file("jobs:\n  a:\n    uses: ./.github/workflows/y.yaml\n")
+		fsys[".github/workflows/y.yaml"] = file("jobs:\n  b:\n    uses: ./.github/workflows/x.yaml\n")
+		_, err := workflowJobNames(fsys, ".github/workflows/x.yaml")
+		require.ErrorIs(t, err, ErrTargets)
+		assert.Contains(t, err.Error(), "輪になっています")
+	})
+
 	for name, uses := range map[string]string{
 		"呼び出しが輪になる":             "./.github/workflows/outer.yaml",
 		"リポジトリの外の workflow を呼ぶ": "o/r/.github/workflows/x.yaml@main",
