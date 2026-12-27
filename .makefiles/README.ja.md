@@ -659,8 +659,10 @@ ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone �
 
 | 入口 | 外してよい条件 |
 | --- | --- |
-| `setup-ops-notification-us-east-1-retire` | 6つのアカウントすべてで成功で終わる |
-| `setup-state-backend-output-key-versions`、`setup-state-backend-output-key-retire` | 退役した出力の鍵の予約した削除がすべてのアカウントで完了し、どの identity root も退役した鍵を名指していない |
+| `setup-ops-notification-us-east-1-retire` | 6つのアカウントすべてで成功で終わり、旧い鍵それぞれの削除が完了した記録が在る。alias が無くなった後は、この入口は鍵を見ない |
+| `setup-state-backend-output-key-versions`、`setup-state-backend-output-key-retire` | 退役した9本の鍵を ID で読み、削除の完了を確かめた（入口が確かめるのは予約まで）。どの identity root も退役した鍵を名指していない |
+
+入口を外す変更は、それを呼ぶ手順書の手順も一緒に外す。
 
 <!-- BEGIN_MAKE_TARGETS setup/ -->
 

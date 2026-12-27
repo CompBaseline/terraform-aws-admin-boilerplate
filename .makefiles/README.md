@@ -657,8 +657,10 @@ The following entry points serve a one-time move of an organization that existed
 
 | Entry point | Can be removed when |
 | --- | --- |
-| `setup-ops-notification-us-east-1-retire` | It ends in success for all six accounts |
-| `setup-state-backend-output-key-versions`, `setup-state-backend-output-key-retire` | The scheduled deletion of the retired output keys has completed in every account, and no identity root names a retired key |
+| `setup-ops-notification-us-east-1-retire` | It ends in success for all six accounts, and a record shows that the deletion of each old key completed. Once the alias is gone, the entry point does not look at the key |
+| `setup-state-backend-output-key-versions`, `setup-state-backend-output-key-retire` | Reading the nine retired keys by ID shows that their deletion completed (the entry point confirms only that it is scheduled), and no identity root names a retired key |
+
+The change that removes an entry point also removes the runbook steps that call it.
 
 <!-- BEGIN_MAKE_TARGETS setup/ -->
 

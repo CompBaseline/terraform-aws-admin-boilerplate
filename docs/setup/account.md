@@ -16,7 +16,14 @@ Take one member account from creation to the state where CI applies its workload
 
 > **Important**: A new organization cannot be brought up today by following the runbooks, and no member account can be reached that way.
 
-The [management account runbook](admin.md#2-known-limitation-a-new-organization) lists where it stops first. In a new organization the accounts also depend on each other: the other workload roots read a key in log-archive, and log-archive names roles in the other accounts. The order that resolves this is not decided yet.
+The [management account runbook](admin.md#2-known-limitation-a-new-organization) lists where it stops first. In a new organization the workload roots stop too:
+
+- The accounts depend on each other. The other workload roots read a key in log-archive, and log-archive names roles in the other accounts
+- The first plan of log-archive fails. `env/log-archive/main.tf` holds the GuardDuty detector IDs of an existing security account, and the policy of the Bucket that receives GuardDuty findings needs the ARN of a key that the same apply creates, so `PLAN-AUDIT-07` cannot read it
+- The checks of [2 of the audit-evidence runbook](audit-evidence.md#2-confirmation-before-the-writers) have to pass before any account starts to deliver, but the declaration turns on the vault and the delivery together
+- The first plan of security fails. `env/security/imports.tf` imports an organization trail that a new organization does not have
+
+The order that resolves these is not decided yet.
 
 This comes from reading the code and the declarations. It has not been tried in a real organization.
 
@@ -41,7 +48,7 @@ Work from top to bottom. Do not start a step until the previous step's completio
 | --- | --- | --- | --- |
 | 1 | Create the account | [3.8](organization-baseline.md#38-create-member-accounts) | The account is `ACTIVE` in its declared OU. The first apply of the management account creates all five |
 | 2 | Open the bootstrap | [3.1](member-bootstrap.md#31-before-merging-the-bootstrap-pull-request) | `make repo-settings-drift` shows no difference other than the approver-count exception, and the Pull Request is promoted to `admin` |
-| 3 | Confirm the creation | [3.2](member-bootstrap.md#32-after-promotion-to-admin) | The stack instances are `CURRENT`, and the Pull Request that removes `creating` shows no changes |
+| 3 | Confirm the creation | [3.2](member-bootstrap.md#32-after-promotion-to-admin) | The stack instances are `CURRENT`, and the Pull Request that removes `creating` shows no changes and is merged. If `creating` stays, `PLAN-SBW-11` stops the plan of the management account |
 | 4 | Import into the account's own root | [3.3](member-bootstrap.md#33-importing-into-the-member-accounts-identity-root) | The next plan shows no changes, the lock release was tried, and no default VPC remains |
 | 5 | Close the bootstrap | [3.4](member-bootstrap.md#34-closing-the-bootstrap) | The cleanup Pull Request is promoted, and `OrganizationAccountAccessRole` is denied |
 | 6 | Prepare what the workload root reads | The list below | Every item of the list holds |

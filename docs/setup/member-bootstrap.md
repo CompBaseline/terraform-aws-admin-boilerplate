@@ -166,7 +166,7 @@ After that Pull Request is merged into release, the repository administrator doe
 
 On promotion to `<branch>`, do the following.
 
-6. Confirm that `plan-<env>-workload` of the promotion Pull Request shows only creations from the modules that `env/<env>/main.tf` calls and the imports that `env/<env>/imports.tf` declares, if that file exists, then merge
+6. Confirm that `plan-<env>-workload` of the promotion Pull Request shows only creations from the modules that `env/<env>/main.tf` calls and the imports that `env/<env>/imports.tf` declares, if that file exists, then merge. Before that, confirm that what each import names exists in the account. The import of the organization trail in `env/security/imports.tf` is for an organization that already has the trail
 7. After the merge, confirm that `apply-<env>-identity` and `apply-<env>-workload` succeeded in this order
 8. Check the subscription of each placed Topic (step 1 of 3.4 of [`ops-notification.md`](ops-notification.md)). If a Topic has no subscription, re-create it with the break-glass role's profile and record the use
 
@@ -176,5 +176,5 @@ On promotion to `<branch>`, do the following.
    ```
 
 9. At the next 9:00 (Asia/Tokyo), confirm that as many heartbeats as that account has placed Topics reach the channel (one, unless `env/<env>/main.tf` passes `notify_global_metric_alarms = true`), and write the result in the Pull Request. They are distinguished from the management account's heartbeats by `env:` in the body
-10. Try the lock release once. After the run of `gh workflow run terraform-lock-hold-<env>.yaml --ref <branch>` finishes, run `gh workflow run terraform-unlock-<env>.yaml --ref <branch>`, and confirm that `hold-<env>-workload` and `unlock-<env>-workload` succeed and that the next apply run succeeds with no changes
+10. Try the lock release once, in the same way as step 5 of 3.3. Read the jobs as `hold-<env>-workload` and `unlock-<env>-workload`. Wait until the time in the log of the hold job has passed before you start the unlock, and confirm that both logs show the same lock ID and that the rerun apply shows `No changes.`
 11. In the next drift run, confirm that `drift-<env>-workload` finishes with no drift

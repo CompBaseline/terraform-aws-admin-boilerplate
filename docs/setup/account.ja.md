@@ -18,7 +18,14 @@
 
 > **重要**: いまは、手順書どおりに進めても新しい組織を立ち上げられず、その道ではどのメンバーアカウントにも届かない。
 
-最初に止まる所は、[管理アカウントの手順書](admin.md#2-known-limitation-a-new-organization)が並べる。新しい組織では、アカウントどうしも互いに依存する。ほかの workload root は log-archive の鍵を読み、log-archive はほかのアカウントの role を名指す。これを解く順は、まだ決まっていない。
+最初に止まる所は、[管理アカウントの手順書](admin.md#2-known-limitation-a-new-organization)が並べる。新しい組織では、workload root も止まる。
+
+- アカウントどうしが互いに依存する。ほかの workload root は log-archive の鍵を読み、log-archive はほかのアカウントの role を名指す
+- log-archive の最初の plan が落ちる。`env/log-archive/main.tf` は、既に在る security のアカウントの GuardDuty の detector の ID を持つ。加えて、GuardDuty の finding を受ける Bucket の policy は、同じ apply が作る鍵の ARN を要るので、`PLAN-AUDIT-07` が読めない
+- [audit-evidence の手順書の 2](audit-evidence.md#2-confirmation-before-the-writers) の確認は、どのアカウントが配信を始めるより前に通る必要があるが、宣言は保管庫と配信を一度に有効にする
+- security の最初の plan が落ちる。`env/security/imports.tf` は、新しい組織には無い組織の trail を取り込む
+
+これらを解く順は、まだ決まっていない。
 
 これは、コードと宣言を読んだ結果である。実際の組織では試していない。
 
@@ -43,7 +50,7 @@ CI の role が無いのにアカウントの state Bucket が在るか、role �
 | --- | --- | --- | --- |
 | 1 | アカウントを作る | [3.8](organization-baseline.md#38-create-member-accounts) | アカウントが、宣言した OU で `ACTIVE` である。管理アカウントの最初の apply が5つとも作る |
 | 2 | 立ち上げを開く | [3.1](member-bootstrap.md#31-before-merging-the-bootstrap-pull-request) | `make repo-settings-drift` が承認者数の例外のほかに差を示さず、Pull Request が `admin` へ昇格されている |
-| 3 | 作成を確かめる | [3.2](member-bootstrap.md#32-after-promotion-to-admin) | stack instance が `CURRENT` で、`creating` を外す Pull Request が変更なしを示す |
+| 3 | 作成を確かめる | [3.2](member-bootstrap.md#32-after-promotion-to-admin) | stack instance が `CURRENT` で、`creating` を外す Pull Request が変更なしを示して merge されている。`creating` が残ると、管理アカウントの plan が `PLAN-SBW-11` で止まる |
 | 4 | アカウント自身の root へ取り込む | [3.3](member-bootstrap.md#33-importing-into-the-member-accounts-identity-root) | 次の plan が変更なしを示し、lock の解除を試し、既定の VPC が残っていない |
 | 5 | 立ち上げを閉じる | [3.4](member-bootstrap.md#34-closing-the-bootstrap) | 片付けの Pull Request が昇格され、`OrganizationAccountAccessRole` が拒まれる |
 | 6 | workload root が読むものを用意する | 下の一覧 | 一覧のすべてが成り立つ |

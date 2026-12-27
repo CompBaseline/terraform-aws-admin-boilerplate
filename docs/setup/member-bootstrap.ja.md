@@ -168,7 +168,7 @@ workload root を足す Pull Request の release への merge の前に行う。
 
 `<branch>` への昇格で、次を行う。
 
-6. 昇格の Pull Request の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ module の作成と、`env/<env>/imports.tf` が在ればそれが宣言する取り込みだけであることを確かめてから merge する
+6. 昇格の Pull Request の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ module の作成と、`env/<env>/imports.tf` が在ればそれが宣言する取り込みだけであることを確かめてから merge する。その前に、それぞれの取り込みが名指すものがアカウントに在ることを確かめる。`env/security/imports.tf` の組織の trail の取り込みは、trail が既に在る組織のためのものである
 7. merge の後に、`apply-<env>-identity` と `apply-<env>-workload` がこの順に成功したことを確かめる
 8. 置いた Topic それぞれの購読を確かめる（[`ops-notification.md`](ops-notification.md) の 3.4 の手順1）。購読の無い Topic があれば、break-glass の role の profile で張り直し、使ったことを記録する
 
@@ -178,5 +178,5 @@ workload root を足す Pull Request の release への merge の前に行う。
    ```
 
 9. 次の 9時（Asia/Tokyo）に、channel に、そのアカウントが置いた Topic と同じ数の心拍が届くことを確かめ（`env/<env>/main.tf` が `notify_global_metric_alarms = true` を渡していなければ1通）、結果を Pull Request に書く。管理アカウントの心拍とは、本文の `env:` で区別する
-10. lock の解除を一度試す。`gh workflow run terraform-lock-hold-<env>.yaml --ref <branch>` の run が終わった後に `gh workflow run terraform-unlock-<env>.yaml --ref <branch>` を走らせ、`hold-<env>-workload`・`unlock-<env>-workload` が成功し、次の apply の run が変更なしで成功することを確かめる
+10. lock の解除を、3.3 の手順5 と同じ形で一度試す。job は `hold-<env>-workload` と `unlock-<env>-workload` に読み替える。hold の job のログに出た時刻を過ぎるまで待ってから解除を起動し、2つのログの lock の ID が同じで、再実行した apply が `No changes.` を示すことを確かめる
 11. 次の drift の run で、`drift-<env>-workload` が drift なしで終わることを確かめる
