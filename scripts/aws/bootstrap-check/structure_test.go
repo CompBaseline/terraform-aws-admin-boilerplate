@@ -423,6 +423,75 @@ func Test_declaredAttachment(t *testing.T) {
 		"宣言のどの role も照らす")
 }
 
+func linesWith(out, prefix string) []string {
+	return slices.DeleteFunc(strings.Split(out, "\n"), func(l string) bool { return !strings.HasPrefix(l, prefix) })
+}
+
+// simulatedKinds は、本文を渡す後ろの4つの引数を除いた、評価の呼び出しの種類の数。落ちるべき文書の1回を含む。
+func simulatedKinds(calls [][]string) int {
+	seen := map[string]bool{}
+
+	for _, args := range calls {
+		if slices.Contains(args, "simulate-custom-policy") {
+			seen[strings.Join(args[:len(args)-4], " ")] = true
+		}
+	}
+
+	return len(seen)
+}
+
+// denyFirstAllowed は、role の許可を期待する最初の1行だけを拒否にする、応答の差し替え。
+func denyFirstAllowed(role string) func(simRow) string {
+	flipped := false
+
+	return func(r simRow) string {
+		if flipped || r.role != role || r.want != "allowed" {
+			return ""
+		}
+
+		flipped = true
+
+		return implicitDeny
+	}
+}
+
+// planRoleInputs は、評価の呼び出しのうち、先頭の文書が plan の role のもの（Sid が plan）に渡した本文の並び。
+func planRoleInputs(t *testing.T, calls [][]string) [][]string {
+	t.Helper()
+
+	var out [][]string
+
+	for _, args := range calls {
+		i := slices.Index(args, "--policy-input-list")
+		if i < 0 || i+1 >= len(args) {
+			continue
+		}
+
+		var docs []string
+		require.NoError(t, json.Unmarshal([]byte(args[i+1]), &docs))
+
+		if len(docs) > 0 && strings.Contains(docs[0], `"Sid":"plan"`) {
+			out = append(out, docs)
+		}
+	}
+
+	return out
+}
+
+// assertStructureReason は、意図した理由で落ちたことを確かめる。role の行の理由（「の」で始まる）は、宣言の role（plan）の行に
+// 在ることを求める。apply の role の同じ理由の行では足りない。
+func assertStructureReason(t *testing.T, out string, err error, reason string) {
+	t.Helper()
+
+	if !strings.HasPrefix(reason, "の") {
+		assert.Contains(t, out+err.Error(), reason, "意図した理由で落ちる")
+
+		return
+	}
+
+	assert.True(t, slices.ContainsFunc(linesWith(out, "NG  plan:"), func(l string) bool { return strings.Contains(l, reason) }), "plan の role の NG の行に理由がある")
+}
+
 func Test_checkPlanPermissions_structure(t *testing.T) {
 	t.Parallel()
 
@@ -480,22 +549,6 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 
 		return append(identityPlanChanges(), structure(doc, `{}`))
 	}
-	linesWith := func(out, prefix string) []string {
-		return slices.DeleteFunc(strings.Split(out, "\n"), func(l string) bool { return !strings.HasPrefix(l, prefix) })
-	}
-
-	// 本文を渡す後ろの4つの引数を除いた、評価の呼び出しの種類の数。落ちるべき文書の1回を含む。
-	simulated := func(calls [][]string) int {
-		seen := map[string]bool{}
-		for _, args := range calls {
-			if slices.Contains(args, "simulate-custom-policy") {
-				seen[strings.Join(args[:len(args)-4], " ")] = true
-			}
-		}
-
-		return len(seen)
-	}
-
 	t.Run("延期した本文でも、表のすべての行を評価する", func(t *testing.T) {
 		t.Parallel()
 
@@ -503,29 +556,20 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"# 結果: " + strconv.Itoa(planPermTotal) + " 件のうち NG 0 件"}, linesWith(out, "# 結果: "))
-		assert.Equal(t, planPermTotal+1, simulated(calls))
+		assert.Equal(t, planPermTotal+1, simulatedKinds(calls))
 		assert.Len(t, linesWith(out, "# 作る組織の資源の ARN の要素 1 個を、"), 1, "件数の行は1つだけ")
 	})
 
 	t.Run("延期した本文で1行だけ期待と違えば、件数を出したうえで、その1行を NG にする", func(t *testing.T) {
 		t.Parallel()
 
-		flipped := false
-		out, calls, err := runWith(t, deferredChanges(), declared, func(r simRow) string {
-			if flipped || r.role != n.plan || r.want != "allowed" {
-				return ""
-			}
-
-			flipped = true
-
-			return implicitDeny
-		})
+		out, calls, err := runWith(t, deferredChanges(), declared, denyFirstAllowed(n.plan))
 
 		require.ErrorIs(t, err, errMismatch)
 		assert.Len(t, linesWith(out, "# 作る組織の資源の ARN の要素 1 個を、"), 1)
 		assert.Len(t, linesWith(out, "NG  "), 1)
 		assert.Equal(t, []string{"# 結果: " + strconv.Itoa(planPermTotal) + " 件のうち NG 1 件"}, linesWith(out, "# 結果: "))
-		assert.Equal(t, planPermTotal+1, simulated(calls), "NG の後も残りの行を評価する")
+		assert.Equal(t, planPermTotal+1, simulatedKinds(calls), "NG の後も残りの行を評価する")
 	})
 
 	t.Run("-allow-deferral が無ければ、作る OU の ARN だけが決まらない本文も評価できない", func(t *testing.T) {
@@ -560,30 +604,15 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, out, "# 作る組織の資源の ARN の要素 1 個を、apply の後と次の plan の確かめへ送った")
 
-		// plan の role の評価に渡す本文は、決まる Resource を残し、決まらない要素だけを除いたもの（期待は planDocuments から
-		// 作らない）。plan の role の文書は、先頭の Sid が plan の文書で見分ける。
+		// 決まる Resource を残し、決まらない要素だけを除いた本文。期待は planDocuments から作らない。
 		want := map[string]any{"Version": "2012-10-17", "Statement": []any{map[string]any{"Sid": "workloadread", "Effect": "Allow", "Action": "s3:GetObject", "Resource": []any{"*"}}}}
-		planCalls := 0
+		planCalls := planRoleInputs(t, calls)
 
-		for _, args := range calls {
-			i := slices.Index(args, "--policy-input-list")
-			if i < 0 || i+1 >= len(args) {
-				continue
-			}
-
-			var docs []string
-			require.NoError(t, json.Unmarshal([]byte(args[i+1]), &docs))
-
-			if len(docs) == 0 || !strings.Contains(docs[0], `"Sid":"plan"`) {
-				continue
-			}
-
-			planCalls++
-
+		for _, docs := range planCalls {
 			assert.True(t, slices.ContainsFunc(docs, func(d string) bool { return sameDocument(d, want) }), "plan の role の評価に、決まる部分の本文が載る")
 		}
 
-		assert.Positive(t, planCalls, "plan の role の評価が走る")
+		assert.NotEmpty(t, planCalls, "plan の role の評価が走る")
 	})
 
 	t.Run("延期を許す入口は、除いた要素が無くても、0 個と1行だけ出す", func(t *testing.T) {
@@ -623,16 +652,7 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 			out, _, err := run(t, tc.changes, tc.decl)
 
 			require.ErrorIs(t, err, tc.want)
-			if strings.HasPrefix(strings.TrimSpace(tc.reason), "の") {
-				// 宣言の role（plan）の行で落ちる。apply の role の同じ理由の行では足りない。
-				assert.True(t, slices.ContainsFunc(strings.Split(out, "\n"), func(l string) bool {
-					return strings.HasPrefix(l, "NG  plan:") && strings.Contains(l, tc.reason)
-				}), "plan の role の NG の行に理由がある")
-
-				return
-			}
-
-			assert.Contains(t, out+err.Error(), tc.reason, "意図した理由で落ちる")
+			assertStructureReason(t, out, err, tc.reason)
 		})
 	}
 }

@@ -222,7 +222,7 @@ func Test_deployTarget(t *testing.T) {
 }
 
 // 昇格の延期の判定は、昇格でない Pull Request の印に左右されない。
-func Test_deferralAllowed_promotion(t *testing.T) {
+func Test_deferralAllowed(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
