@@ -78,13 +78,13 @@ same(address, type, values) := change(address, type, values, values)
 frame := array.concat(
 	[
 		same(org_addr, "aws_organizations_organization", org_values),
-		account("prd", "210987654321", "Prod"),
-		account("dev", "123456789012", "NonProd"),
+		account("prd", "prd-account", "Prod"),
+		account("dev", "dev-account", "NonProd"),
 	],
 	[same(a, "aws_organizations_organizational_unit", {"id": ou_ids[n]}) | some n, a in ou_addrs],
 )
 
-org_values := {"id": "o-exampleorg1", "master_account_id": "111122223333", "roots": [{"id": "r-ab12"}]}
+org_values := {"id": "o-exampleorg1", "master_account_id": "management-account", "roots": [{"id": "r-ab12"}]}
 
 account(env, id, ou) := same(sprintf("%saws_organizations_account.this[%q]", [base, env]), "aws_organizations_account", {"id": id, "parent_id": ou_ids[ou]})
 
@@ -250,20 +250,20 @@ attachment_plan(attachments, policies) := file(array.concat(array.concat(frame, 
 owner_new := scp("owner-scp", [new_statement], [new_statement])
 
 test_violation_attached_to_prod_path if {
-	every target in ["r-ab12", "Workloads", "Prod", "210987654321", "ou-ab12-unknown1"] {
+	every target in ["r-ab12", "Workloads", "Prod", "prd-account", "ou-ab12-unknown1"] {
 		only(p.deny, "[PLAN-OBT-01]") with input as attachment_plan([attach("owner-scp", "NonProd"), attach_change("owner-scp", target, false, true)], [owner_new]) with data.policy_plan as decl
 	}
 }
 
 test_pass_attached_outside_prod if {
-	every target in ["Security", "NonProd", "123456789012", "111122223333"] {
+	every target in ["Security", "NonProd", "dev-account", "management-account"] {
 		count(p.deny) == 0 with input as attachment_plan([attach_change("owner-scp", target, false, true)], [owner_new]) with data.policy_plan as decl
 	}
 }
 
 test_pass_already_on_the_same_target_or_above if {
-	count(p.deny) == 0 with input as attachment_plan([attach("owner-scp", "210987654321")], [owner_new]) with data.policy_plan as decl
-	count(p.deny) == 0 with input as attachment_plan([attach("owner-scp", "Workloads"), attach_change("owner-scp", "210987654321", false, true)], [owner_new]) with data.policy_plan as decl
+	count(p.deny) == 0 with input as attachment_plan([attach("owner-scp", "prd-account")], [owner_new]) with data.policy_plan as decl
+	count(p.deny) == 0 with input as attachment_plan([attach("owner-scp", "Workloads"), attach_change("owner-scp", "prd-account", false, true)], [owner_new]) with data.policy_plan as decl
 	count(p.deny) == 0 with input as attachment_plan([attach_change("owner-scp", "Workloads", true, false), attach_change("owner-scp", "Prod", false, true)], [owner_new]) with data.policy_plan as decl
 }
 
