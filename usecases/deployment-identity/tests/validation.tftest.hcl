@@ -2078,8 +2078,8 @@ run "service_contract_version_two_digits" {
   }
 
   assert {
-    condition     = var.service.contract_version == "10"
-    error_message = "2桁の contract_version を受けていません。"
+    condition     = output.service_handoff.contract_version == "10"
+    error_message = "2桁の contract_version が、引き渡しの値に届いていません。"
   }
 }
 
@@ -2760,6 +2760,37 @@ run "rejects_active_service_cost_tag_in_stg" {
     organization                 = null
     bootstrap_read_role          = null
     bootstrap_member_account_ids = {}
+    service_cost_tag_active      = true
+  }
+
+  expect_failures = [var.service_cost_tag_active]
+}
+
+run "rejects_active_service_cost_tag_in_security" {
+  command = plan
+
+  variables {
+    env                          = "security"
+    organization                 = null
+    bootstrap_read_role          = null
+    bootstrap_member_account_ids = {}
+    management_account_id        = "444444444444"
+    organization_id              = "o-contract0123"
+    service_cost_tag_active      = true
+  }
+
+  expect_failures = [var.service_cost_tag_active]
+}
+
+run "rejects_active_service_cost_tag_in_log_archive" {
+  command = plan
+
+  variables {
+    env                          = "log-archive"
+    organization                 = null
+    bootstrap_read_role          = null
+    bootstrap_member_account_ids = {}
+    audit_evidence_sources       = { config_account_ids = ["111111111111"], guardduty_finding_account_ids = ["111111111111"] }
     service_cost_tag_active      = true
   }
 

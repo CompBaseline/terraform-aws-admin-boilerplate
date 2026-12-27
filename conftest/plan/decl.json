@@ -861,7 +861,7 @@
         "type": "aws_ce_cost_allocation_tag",
         "key": "tabp:service",
         "roots": ["finops", "admin-workload"],
-        "required_roots": ["finops"]
+        "required_instances": { "finops": "module.finops_admin" }
       }
     },
     "env_mock_roots": {

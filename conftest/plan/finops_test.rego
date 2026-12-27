@@ -327,8 +327,35 @@ test_violation_two_cost_allocation_tags if {
 
 test_violation_reference_without_cost_allocation_tag if {
 	msgs := p.deny with input as in_root("finops", [])
-	msgs == {"[PLAN-FINOPS-06] tmp/finops.json: コスト配分タグがありません（この root では必ず作る）"}
+	msgs == {"[PLAN-FINOPS-06] tmp/finops.json: module.finops_admin にコスト配分タグがありません（この root では必ず作る）"}
 	count(p.deny) == 0 with input as in_root("admin-workload", [])
+}
+
+# メンバー用の instance だけが作る形。件数・root・値の検査は通る。
+test_violation_reference_with_tag_only_in_member_instance if {
+	member := object.union(ok_tag, {"address": "module.finops_dev.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]"})
+	msgs := p.deny with input as in_root("finops", [member])
+	msgs == {"[PLAN-FINOPS-06] tmp/finops.json: module.finops_admin にコスト配分タグがありません（この root では必ず作る）"}
+}
+
+test_violation_cost_allocation_tag_recreated_at_another_address if {
+	old := object.union(existing_tag(["delete"], object.union(active, {"tag_key": "old:service"}), null), {"address": "module.finops.module.cost_allocation.aws_ce_cost_allocation_tag.old[0]"})
+	msgs := p.deny with input as in_root("admin-workload", [old, ok_tag])
+	count(msgs) == 1
+	fixture.has(sprintf("[PLAN-FINOPS-06] tmp/admin-workload.json: %s を削除する plan に、%s が残っています", [old.address, tag_address]), msgs)
+}
+
+# key を終える plan。削除を許すかは plan.stateful_protection が見る。
+test_pass_cost_allocation_tag_deleted if {
+	count(p.deny) == 0 with input as in_root("admin-workload", [existing_tag(["delete"], active, null)])
+}
+
+test_violation_cost_allocation_tag_without_after if {
+	every c in [{"actions": ["create"]}, {"actions": ["create"], "after": null}, {"actions": ["update"], "before": active, "after": []}] {
+		rc := object.union(object.remove(ok_tag, ["change"]), {"change": c})
+		msgs := p.deny with input as in_root("admin-workload", [rc])
+		fixture.has(sprintf("[PLAN-FINOPS-06] tmp/admin-workload.json: %s の変更後の値を読めません", [tag_address]), msgs)
+	}
 }
 
 test_violation_cost_allocation_tag_declaration_shape if {
@@ -339,9 +366,12 @@ test_violation_cost_allocation_tag_declaration_shape if {
 		object.union(t, {"roots": []}),
 		object.union(t, {"roots": {"a": "finops"}}),
 		object.union(t, {"roots": ["finops", 1]}),
-		object.remove(t, ["required_roots"]),
-		object.union(t, {"required_roots": []}),
-		object.union(t, {"required_roots": ["other"]}),
+		object.remove(t, ["required_instances"]),
+		object.union(object.remove(t, ["required_instances"]), {"required_instances": {}}),
+		object.union(t, {"required_instances": ["finops"]}),
+		object.union(t, {"required_instances": {"other": "module.finops_admin"}}),
+		object.union(t, {"required_instances": {"finops": 1}}),
+		object.union(t, {"required_instances": {"finops": "finops_admin"}}),
 		object.union(t, {"type": 1}),
 		object.union(t, {"type": ""}),
 		object.union(t, {"key": "service"}),

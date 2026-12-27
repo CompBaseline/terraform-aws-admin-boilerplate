@@ -203,6 +203,39 @@ func Test_handoffEnvironment(t *testing.T) {
 	})
 }
 
+func Test_costTagRequired(t *testing.T) {
+	t.Parallel()
+	for version, want := range map[string]bool{
+		"1": false, "3": false, "4": true, "9": true, "10": true, "30": true, "99999999999999999999": true,
+	} {
+		t.Run("版 "+version, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, want, costTagRequired(version))
+		})
+	}
+}
+
+func Test_isCostTagKey(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		raw  json.RawMessage
+		want bool
+	}{
+		"project の key を受ける":   {json.RawMessage(`"tabp:service"`), true},
+		"別の project の key を拒む": {json.RawMessage(`"other:service"`), false},
+		"前後の余分を拒む":             {json.RawMessage(`"xtabp:services"`), false},
+		"空の文字列を拒む":             {json.RawMessage(`""`), false},
+		"null を拒む":             {json.RawMessage(`null`), false},
+		"文字列でない値を拒む":           {json.RawMessage(`["tabp:service"]`), false},
+		"欠けを拒む":                {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, isCostTagKey(tc.raw, "tabp"))
+		})
+	}
+}
+
 func Test_parseHandoff(t *testing.T) {
 	t.Parallel()
 
