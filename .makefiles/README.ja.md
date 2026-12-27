@@ -497,9 +497,11 @@ identity root を plan して、その木の評価器で表の全行を CI の r
 `tf-local ci-prepare` が Pull Request の base（`GITHUB_BASE_REF`）が管理アカウントのデプロイブランチ（分岐の宣言）かで決め、昇格なら `CI_LOCK_*` の
 promotion-lock の値を要り、その版が Pull Request の base（`CI_PR_BASE_SHA`）と同じことを確かめる。版の木が評価器を
 持たない導入前の版は、Pull Request の木の `bootstrap-check live-drift` で版の plan に CI の変更が無いことを先に確かめ、
-その版の `plan-permissions` で評価する。通常の昇格（mode が `normal`）でこの段が通ったときだけ、段 `ci-permissions` は本文の
+その版の `plan-permissions` で評価する。昇格では、mode が `normal` でこの段が通ったときだけ、段 `ci-permissions` は本文の
 決まらない policy の延期を許す。回復の昇格（mode が `recovery`）は、promotion-lock を確かめるだけで先行する版の評価を
-免除し、延期を許さない。identity root の plan の入口
+免除し、延期を許さない。昇格でない plan では、そのデプロイブランチへ変更を運ぶ線への Pull Request だと `ci-prepare` が
+確かめたとき（`GITHUB_EVENT_NAME`・`GITHUB_BASE_REF`・分岐の宣言）だけ延期を許し、`bootstrap-check` が除いた要素の数を報告しなければ
+段が落ちる。昇格で要る検査の代わりにはならない（deployment-identity/ADR-0201 決定23）。identity root の plan の入口
 （`ci-plan-<env>-identity`）と apply の入口（`ci-apply-<env>-identity`）は、
 その後に段 `ci-bootstrap-close` を起動して、立ち上げを閉じる順序を判定する。段が要るかは同じく `tf-local ci-prepare` が
 入口の値（plan か apply・env・identity）から決め、apply の入口はその段を通った plan だけを当てる。メンバーの identity root の plan の入口は、

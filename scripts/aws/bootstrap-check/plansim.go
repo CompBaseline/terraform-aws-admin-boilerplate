@@ -44,7 +44,7 @@ type planPermOptions struct {
 	project string
 	region  string
 	detail  string
-	// allowDeferral は -allow-deferral。structureDecl.allowDeferral へ渡す。
+	// allowDeferral は -allow-deferral。この道具は経路を確かめない。許すかを決めるのは tf-local の deferralAllowed。
 	allowDeferral bool
 }
 
@@ -235,8 +235,8 @@ type rolePolicies struct {
 	docs       []string
 	managed    []string
 	unresolved string
-	// pending は、構造（structure.go）から本文を組んだときに除いた、作る組織の資源の ARN の要素の数。
-	pending int
+	// pending は、構造（structure.go）から本文を組んだときに除いた、作る組織の資源の ARN の要素の数。key は policy の address。
+	pending map[string]int
 }
 
 func planDocuments(changes []planChange, n names, structures structureDecl) map[string]rolePolicies {
@@ -325,12 +325,12 @@ func roleDocuments(changes []planChange, n names, roleName string, structures st
 }
 
 // planDocResolver は、plan の変更 changes から policy の文書を決める。created は plan で作る組織の資源の数、pending は
-// 構造から本文を組んだときに除いた、作る組織の資源の ARN の要素の数の合計。
+// 構造から本文を組んだときに除いた、作る組織の資源の ARN の要素の、policy の address ごとの数。
 type planDocResolver struct {
 	changes    []planChange
 	structures structureDecl
 	created    int
-	pending    int
+	pending    map[string]int
 }
 
 // document は、policy の変更 c の文書。決められなければ理由を返す。構造を持つと宣言した policy は、本文が構造と同じ値で
@@ -380,7 +380,11 @@ func (d *planDocResolver) document(c planChange) (string, string) {
 		return "", c.address + " の文書が plan で決まらないのに、構造（" + s.address + "）はすべて決まる（本文と構造が別の値から作られている）"
 	}
 
-	d.pending += n
+	if d.pending == nil {
+		d.pending = map[string]int{}
+	}
+
+	d.pending[c.address] = n
 
 	return built, ""
 }
@@ -757,7 +761,8 @@ func checkPlanPermissions(o planPermOptions, out io.Writer, d deps) (err error) 
 
 	policies := planDocuments(changes, n, structures)
 
-	if pending := pendingElements(policies, n); pending > 0 {
+	// 0 でも出す。tf-local が、延期が無かったことと報告の欠落を見分ける。
+	if pending := pendingElements(policies, n); o.allowDeferral {
 		fmt.Fprintf(out, "# 作る組織の資源の ARN の要素 %d 個を、apply の後と次の plan の確かめへ送った（本文の決まる部分は、この plan で確かめる）\n", pending)
 	}
 

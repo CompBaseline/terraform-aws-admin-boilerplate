@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,23 +115,131 @@ func Test_promotionRoute(t *testing.T) {
 	})
 }
 
-func Test_deferralAllowed(t *testing.T) {
+func Test_planRouteOf(t *testing.T) {
 	t.Parallel()
 
-	ok := ciState{Promotion: true, Lock: goodLock(), Done: []string{stageLivePermissions}}
+	root := closeRepo(t, "")
+	pr := func(base string) []string {
+		return []string{"GITHUB_EVENT_NAME=pull_request", "GITHUB_BASE_REF=" + base}
+	}
+
+	for name, tc := range map[string]struct {
+		environ []string
+		base    string
+		lock    lockValues
+		want    planRoute
+		err     error
+	}{
+		"昇格の宛先への Pull Request は昇格":         {pr("admin"), "admin", goodLock(), planRoute{promotion: true}, nil},
+		"event が無くても、昇格の宛先なら昇格":            {nil, "admin", goodLock(), planRoute{promotion: true}, nil},
+		"リリース線への Pull Request は昇格でないと確かめる": {pr("release/v1.0.0"), "release/v1.0.0", lockValues{}, planRoute{pullRequest: true}, nil},
+		"event が push":              {[]string{"GITHUB_EVENT_NAME=push", "GITHUB_BASE_REF=release/v1.0.0"}, "release/v1.0.0", lockValues{}, planRoute{}, nil},
+		"event が workflow_dispatch": {[]string{"GITHUB_EVENT_NAME=workflow_dispatch", "GITHUB_BASE_REF=release/v1.0.0"}, "release/v1.0.0", lockValues{}, planRoute{}, nil},
+		"event が無い":                 {[]string{"GITHUB_BASE_REF=release/v1.0.0"}, "release/v1.0.0", lockValues{}, planRoute{}, nil},
+		"event の base が無い":          {[]string{"GITHUB_EVENT_NAME=pull_request"}, "release/v1.0.0", lockValues{}, planRoute{}, nil},
+		"event の base が昇格の宛先で、渡された base が線": {pr("admin"), "release/v1.0.0", lockValues{}, planRoute{}, nil},
+		"base が ref の形の昇格の宛先":               {pr("refs/heads/admin"), "refs/heads/admin", lockValues{}, planRoute{}, nil},
+		"base が空白つきの昇格の宛先":                  {pr("admin "), "admin ", lockValues{}, planRoute{}, nil},
+		"base がほかの env のデプロイブランチ":           {pr("log-archive"), "log-archive", lockValues{}, planRoute{}, nil},
+		"base が変更を運ばない線":                    {pr("hotfix/v1.0.1"), "hotfix/v1.0.1", lockValues{}, planRoute{}, nil},
+		"base が線の頭だけ":                       {pr("release/"), "release/", lockValues{}, planRoute{}, nil},
+		"base が作業ブランチ":                      {pr("feature/x"), "feature/x", lockValues{}, planRoute{}, nil},
+		"昇格で lock が無ければ落とす":                 {pr("admin"), "admin", lockValues{}, planRoute{promotion: true}, errLockInput},
+		"昇格でないのに lock があれば落とす":              {pr("release/v1.0.0"), "release/v1.0.0", goodLock(), planRoute{}, errRoute},
+		"base が空なら落とす":                      {pr(""), "", lockValues{}, planRoute{}, errRoute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := planRouteOf(deps{root: root, environ: tc.environ}, "admin", tc.base, tc.lock)
+
+			require.ErrorIs(t, err, tc.err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("分岐の宣言を読めなければ errRoute", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := planRouteOf(deps{root: t.TempDir(), environ: pr("release/v1.0.0")}, "admin", "release/v1.0.0", lockValues{})
+		require.ErrorIs(t, err, errRoute)
+	})
+}
+
+func Test_pullRequestToLine(t *testing.T) {
+	t.Parallel()
+
+	environ := []string{"GITHUB_EVENT_NAME=pull_request", "GITHUB_BASE_REF=release/v1.0.0"}
+
+	got, err := pullRequestToLine(deps{root: closeRepo(t, ""), environ: environ}, "admin", "release/v1.0.0")
+	require.NoError(t, err)
+	assert.True(t, got)
+
+	got, err = pullRequestToLine(deps{root: closeRepo(t, ""), environ: environ}, "none", "release/v1.0.0")
+	require.NoError(t, err)
+	assert.False(t, got, "宣言に無い env")
+
+	_, err = pullRequestToLine(deps{root: t.TempDir(), environ: environ}, "admin", "release/v1.0.0")
+	require.Error(t, err, "宣言を読めない")
+}
+
+// 昇格の判定の全部の組。昇格でない plan の条件を変えても、この表の真偽は変えない。
+func Test_deferralAllowed_promotion(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		evaluated bool
+		mode      string
+		want      bool
+	}{
+		{true, lockModeNormal, true},
+		{true, lockModeRecovery, false},
+		{true, "", false},
+		{true, "force", false},
+		{false, lockModeNormal, false},
+		{false, lockModeRecovery, false},
+		{false, "", false},
+		{false, "force", false},
+	} {
+		for _, pullRequest := range []bool{false, true} {
+			t.Run(fmt.Sprintf("版の評価 %t、mode %q、昇格でない Pull Request の印 %t", tc.evaluated, tc.mode, pullRequest), func(t *testing.T) {
+				t.Parallel()
+
+				s := ciState{Mode: ciModePlan, Permissions: true, Promotion: true, PullRequestPlan: pullRequest, Lock: goodLock()}
+				s.Lock.Mode = tc.mode
+				if tc.evaluated {
+					s.Done = []string{stageLivePermissions}
+				}
+				assert.Equal(t, tc.want, deferralAllowed(s))
+			})
+		}
+	}
+}
+
+func Test_deferralAllowed_pullRequest(t *testing.T) {
+	t.Parallel()
+
+	ok := ciState{Mode: ciModePlan, Permissions: true, PullRequestPlan: true}
 	assert.True(t, deferralAllowed(ok))
 
 	for name, mutate := range map[string]func(*ciState){
-		"昇格の plan でない":    func(s *ciState) { s.Promotion = false },
-		"版の評価が終わっていない":    func(s *ciState) { s.Done = nil },
-		"mode が recovery": func(s *ciState) { s.Lock.Mode = lockModeRecovery },
-		"mode が空":         func(s *ciState) { s.Lock.Mode = "" },
+		"昇格でない Pull Request だと確かめていない": func(s *ciState) { s.PullRequestPlan = false },
+		"版の評価だけが終わっている":                func(s *ciState) { s.PullRequestPlan = false; s.Done = []string{stageLivePermissions} },
+		"権限の段を要らない":                    func(s *ciState) { s.Permissions = false },
+		"入口が drift":                    func(s *ciState) { s.Mode = ciModeDrift },
+		"入口が apply":                    func(s *ciState) { s.Mode = ciModeApply },
+		"入口が hold":                     func(s *ciState) { s.Mode = ciModeHold },
+		"入口が reimport":                 func(s *ciState) { s.Mode = ciModeReimport },
+		"lock の run の ID が残る":          func(s *ciState) { s.Lock.RunID = "42" },
+		"lock の試行が残る":                  func(s *ciState) { s.Lock.RunAttempt = "1" },
+		"lock の版が残る":                   func(s *ciState) { s.Lock.HeadSHA = liveSHA },
+		"lock の mode が残る":              func(s *ciState) { s.Lock.Mode = lockModeNormal },
+		"lock の base が残る":              func(s *ciState) { s.Lock.PRBaseSHA = liveSHA },
 	} {
 		t.Run(name+"なら許さない", func(t *testing.T) {
 			t.Parallel()
 
 			s := ok
-			s.Done = append([]string(nil), ok.Done...)
 			mutate(&s)
 			assert.False(t, deferralAllowed(s))
 		})
@@ -143,6 +253,8 @@ func Test_liveNote(t *testing.T) {
 		liveNote(ciState{Promotion: true, Lock: goodLock(), Done: []string{stageLivePermissions}}))
 	assert.Equal(t, `延期を許さない（昇格 true、版の評価 true、mode "recovery"）`,
 		liveNote(ciState{Promotion: true, Lock: lockValues{Mode: lockModeRecovery}, Done: []string{stageLivePermissions}}))
+	assert.Equal(t, "昇格でない Pull Request の plan なので、作る組織の資源の ARN の延期を許す。昇格で要る検査の代わりにはならない",
+		liveNote(ciState{Mode: ciModePlan, Permissions: true, PullRequestPlan: true}))
 }
 
 func Test_liveToolCommand(t *testing.T) {
@@ -914,12 +1026,98 @@ func Test_ciLivePermissions_finish(t *testing.T) {
 		assert.NotContains(t, f.calls(), stepGitFetch, "版の木を取り出さない")
 	})
 
-	t.Run("昇格でない plan は、先行する版の評価の段を要らず、権限の段に延期を許さない", func(t *testing.T) {
+	pullRequest := []string{"GITHUB_EVENT_NAME=pull_request", "GITHUB_BASE_REF=release/v0.2.0"}
+
+	t.Run("リリース線への Pull Request は、先行する版の評価を走らせず、延期を許して件数を出し、finish まで通る", func(t *testing.T) {
+		t.Parallel()
+		f := newFlow(t, map[string]string{stepCIPermissions + ".out": deferredOut}, pullRequest...)
+
+		require.NoError(t, steps(t, f, "release/v0.2.0", true))
+		assert.Equal(t, "tabp ap-northeast-1 "+permissionsAllowDeferral+"\n", readKnob(t, f.k, "permissions.args"))
+		assert.NotContains(t, f.calls(), stepGitFetch, "版の木を取り出さない")
+		assert.Contains(t, f.stdout.String(), "# 昇格でない Pull Request の plan なので、")
+		assert.Contains(t, f.stdout.String(), deferredOut)
+	})
+
+	for name, knobs := range map[string]map[string]string{
+		"件数の行が無い":   {stepCIPermissions + ".out": "# 結果: 209 件のうち NG 0 件\n"},
+		"件数の行が2つ在る": {stepCIPermissions + ".out": deferredOut + deferredOut},
+	} {
+		t.Run("リリース線への Pull Request で"+name+"なら、評価できないとして finish が終了コード 2 で落とす", func(t *testing.T) {
+			t.Parallel()
+			f := newFlow(t, knobs, pullRequest...)
+
+			err := steps(t, f, "release/v0.2.0", true)
+
+			require.ErrorIs(t, f.errs["ci-permissions"], errCIPermissionsRun)
+			assert.Equal(t, 2, exitCode(err))
+			assert.Contains(t, err.Error(), "失敗の段: "+stagePermissions)
+		})
+	}
+
+	t.Run("リリース線への Pull Request で権限が表と違えば、延期を許しても落ちる", func(t *testing.T) {
+		t.Parallel()
+		f := newFlow(t, map[string]string{stepCIPermissions + ".out": deferredOut, stepCIPermissions + ".rc": "1"}, pullRequest...)
+
+		err := steps(t, f, "release/v0.2.0", true)
+
+		require.ErrorIs(t, f.errs["ci-permissions"], errCIPermissions)
+		assert.Equal(t, 1, exitCode(err))
+	})
+
+	t.Run("Pull Request の event だと確かめられない plan は、先行する版の評価の段を要らず、権限の段に延期を許さない", func(t *testing.T) {
 		t.Parallel()
 		f := newFlow(t, nil)
 
 		require.NoError(t, steps(t, f, "release/v0.2.0", true))
 		assert.Equal(t, "tabp ap-northeast-1\n", readKnob(t, f.k, "permissions.args"))
+	})
+}
+
+// deferredOut は、延期を許した bootstrap-check plan-permissions の出力。
+const deferredOut = "# 作る組織の資源の ARN の要素 2 個を、apply の後と次の plan の確かめへ送った\n# 結果: 209 件のうち NG 0 件\n"
+
+func Test_ciPrepareStep_pullRequestPlan(t *testing.T) {
+	t.Parallel()
+
+	environ := []string{"GITHUB_EVENT_NAME=pull_request", "GITHUB_BASE_REF=release/v0.2.0"}
+	route := []string{"-promotion-route", "-pr-base-ref", "release/v0.2.0"}
+
+	for name, tc := range map[string]struct {
+		mode, root string
+		environ    []string
+		extra      []string
+		want       bool
+	}{
+		"リリース線への Pull Request の、管理アカウントの identity root の plan": {ciModePlan, "identity", environ, route, true},
+		"event が無い plan":       {ciModePlan, "identity", nil, route, false},
+		"workload root の plan": {ciModePlan, "workload", environ, nil, false},
+		"apply の入口":            {ciModeApply, "identity", environ, nil, false},
+		"drift の入口":            {ciModeDrift, "identity", environ, nil, false},
+		"hold の入口":             {ciModeHold, "identity", environ, nil, false},
+		"reimport の入口":         {ciModeReimport, "identity", environ, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFlow(t, nil, tc.environ...)
+
+			require.NoError(t, f.step("ci-prepare", append([]string{"-mode", tc.mode, "-project", "tabp", "-env", "admin", "-root", tc.root,
+				"-profile", "tabp-admin-ci-plan", "-base", f.base, "-header", f.header, "-state", f.state}, tc.extra...)...))
+			s, err := loadCIState(f.state)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, s.PullRequestPlan)
+			assert.False(t, s.Promotion)
+			assert.Equal(t, tc.want, deferralAllowed(s))
+			assert.Equal(t, permissionsRequired(tc.mode, "admin", tc.root), slices.Contains(ciRequired(s), stagePermissions), "権限の段の要否は Pull Request の環境変数で変わらない")
+		})
+	}
+
+	t.Run("前の道具が書いた印の無い state は、延期を許さない", func(t *testing.T) {
+		t.Parallel()
+
+		s, err := loadCIState(fileWith(t, `{"mode":"plan","dir":"d","out":"o","permissions":true}`))
+		require.NoError(t, err)
+		assert.False(t, deferralAllowed(s))
 	})
 }
 
@@ -940,6 +1138,7 @@ func Test_ciPrepareStep_lock(t *testing.T) {
 		s, err := loadCIState(f.state)
 		require.NoError(t, err)
 		assert.True(t, s.Promotion)
+		assert.False(t, s.PullRequestPlan)
 		assert.Equal(t, goodLock(), s.Lock)
 		assert.Contains(t, ciRequired(s), stageLivePermissions)
 	})

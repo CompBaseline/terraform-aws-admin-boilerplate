@@ -1212,6 +1212,27 @@ func Test_ciRunPermissions(t *testing.T) {
 		assert.Equal(t, "# S3 と IAM: ok 28 件、NG 0 件\n", out.String())
 	})
 
+	t.Run("昇格の plan と昇格でない Pull Request の plan の両方を名乗る state は、起動せずに評価できないとする", func(t *testing.T) {
+		t.Parallel()
+		tool, k := fakeFlow(t, nil)
+		s := state(t)
+		s.Promotion, s.PullRequestPlan = true, true
+		err := ciRunPermissions(s, deps{tool: tool, stderr: &bytes.Buffer{}, root: t.TempDir()}, &bytes.Buffer{}, "tmp/ci-permissions", decl(t))
+		require.ErrorIs(t, err, errCIPermissionsRun)
+		assert.Equal(t, 2, exitCode(err))
+		assert.Empty(t, readKnob(t, k, "calls.log"))
+	})
+
+	t.Run("件数の行を stdout へ転送できなければ落ちる", func(t *testing.T) {
+		t.Parallel()
+		tool, _ := fakeFlow(t, map[string]string{stepCIPermissions + ".out": deferredOut})
+		s := state(t)
+		s.Mode, s.Permissions, s.PullRequestPlan = ciModePlan, true, true
+		err := ciRunPermissions(s, deps{tool: tool, stderr: &bytes.Buffer{}, root: t.TempDir()}, failingWriter{}, "tmp/ci-permissions", decl(t))
+		require.Error(t, err)
+		assert.Equal(t, 2, exitCode(err))
+	})
+
 	t.Run("静的な資格情報を外し、plan の role の profile だけを渡す", func(t *testing.T) {
 		t.Parallel()
 		tool, k := fakeFlow(t, nil)

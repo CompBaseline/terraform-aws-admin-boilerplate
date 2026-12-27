@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/branchdecl"
 	"scripts/lib/gitenv"
 	"scripts/lib/gittree"
 	"scripts/lib/toolrun"
@@ -115,9 +116,52 @@ func promotionRoute(baseRef, promotionRef string, lock lockValues) (bool, error)
 	return true, lock.validate()
 }
 
-// deferralAllowed は、権限の段に延期を許すこと。通常の昇格で、先行する apply の版の評価が通ったときだけ。
+// planRoute は、権限の段を要る入口が、昇格の plan か、昇格でない Pull Request の plan だと確かめられたか。どちらでもなければ
+// 両方が偽。
+type planRoute struct {
+	promotion, pullRequest bool
+}
+
+// planRouteOf は、env のデプロイブランチと Pull Request の base から planRoute を決める。昇格かを先に決める（promotionRoute）。
+func planRouteOf(d deps, env, baseRef string, lock lockValues) (planRoute, error) {
+	ref, err := deployBranch(d.root, env)
+	if err != nil {
+		return planRoute{}, errors.Join(errRoute, err)
+	}
+	promotion, err := promotionRoute(baseRef, ref, lock)
+	if err != nil || promotion {
+		return planRoute{promotion: promotion}, err
+	}
+	pullRequest, err := pullRequestToLine(d, env, baseRef)
+	if err != nil {
+		return planRoute{}, errors.Join(errRoute, err)
+	}
+
+	return planRoute{pullRequest: pullRequest}, nil
+}
+
+// pullRequestToLine は、起動が、env のデプロイブランチへ変更を運ぶ線（branchdecl）への Pull Request の event で、その base が
+// baseRef と同じこと。event と base は起動の側が渡す環境変数で、手元の起動が偽ることまでは防がない。
+func pullRequestToLine(d deps, env, baseRef string) (bool, error) {
+	if envValue(d.environ, "GITHUB_EVENT_NAME") != "pull_request" || envValue(d.environ, "GITHUB_BASE_REF") != baseRef {
+		return false, nil
+	}
+	branches, err := branchdecl.Read(filepath.Join(d.root, branchdecl.File))
+	if err != nil {
+		return false, err
+	}
+	dep, ok := branches.DeployForEnv(env)
+
+	return ok && dep.FromLine(baseRef), nil
+}
+
+// deferralAllowed は、権限の段に延期を許すこと。条件は deployment-identity/ADR-0201 決定23 の6。
 func deferralAllowed(s ciState) bool {
-	return s.Promotion && slices.Contains(s.Done, stageLivePermissions) && s.Lock.Mode == lockModeNormal
+	if s.Promotion {
+		return slices.Contains(s.Done, stageLivePermissions) && s.Lock.Mode == lockModeNormal
+	}
+
+	return s.PullRequestPlan && s.Mode == ciModePlan && s.Permissions && !s.Lock.present()
 }
 
 // ciLivePermissionsStep は、昇格の plan で前の段が終わっているときだけ評価します。期待と違う失敗と、評価できない失敗を
@@ -500,8 +544,11 @@ func errorCommand(ctx context.Context, err error) *exec.Cmd {
 	return cmd
 }
 
-// liveNote は、昇格の plan の権限の段に足す、延期の許可の行。
+// liveNote は、昇格の plan と昇格でない Pull Request の plan の権限の段に足す、延期の許可の行。
 func liveNote(s ciState) string {
+	if !s.Promotion && deferralAllowed(s) {
+		return "昇格でない Pull Request の plan なので、作る組織の資源の ARN の延期を許す。昇格で要る検査の代わりにはならない"
+	}
 	if deferralAllowed(s) {
 		return "通常の昇格で先行する apply の版の評価が通ったので、作る組織の資源の ARN の延期を許す"
 	}
