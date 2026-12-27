@@ -14,6 +14,7 @@ import (
 	"scripts/lib/checktriggers"
 	"scripts/lib/gomodules"
 	"scripts/lib/lintreport"
+	"scripts/lib/yamlnode"
 )
 
 const (
@@ -130,16 +131,16 @@ func groupCallFindings(j wfJob, c checksdecl.Check, fixed []string, add func(int
 	}
 	var ids []string
 	if _, needs := j.get("needs"); needs != nil {
-		ids, _ = needsOf(needs)
+		ids, _ = yamlnode.Needs(needs)
 	}
 	slices.Sort(ids)
 	if !slices.Equal(ids, slices.Sorted(slices.Values(fixed))) {
 		add(j.line, "job `%s` の needs: は %s だけにします", j.id, strings.Join(fixed, ", "))
 	}
-	if _, v := j.get("if"); strings.TrimSpace(scalarValue(v)) != groupCallIf(c, fixed) {
+	if _, v := j.get("if"); strings.TrimSpace(yamlnode.Scalar(v)) != groupCallIf(c, fixed) {
 		add(j.line, "job `%s` の if: は `%s` にします", j.id, groupCallIf(c, fixed))
 	}
-	if _, v := j.get("uses"); scalarValue(v) != localWorkflowPrefix+c.Workflow {
+	if _, v := j.get("uses"); yamlnode.Scalar(v) != localWorkflowPrefix+c.Workflow {
 		add(j.line, "job `%s` の uses: は `%s` にします", j.id, localWorkflowPrefix+c.Workflow)
 	}
 }
@@ -152,8 +153,8 @@ func groupGrantFindings(j wfJob, called wfDoc, add func(int, string, ...any)) {
 		add(j.line, "job `%s` に渡す権限を、呼ばれる workflow から作れません: %v", j.id, err)
 		return
 	}
-	if _, p := j.get("permissions"); !scalarMap(p, perms) {
-		add(j.line, "job `%s` の permissions は、呼ばれる workflow の job の和（%s）だけにします", j.id, cmp.Or(joinPairs(perms), "`{}`"))
+	if _, p := j.get("permissions"); !yamlnode.IsScalarMap(p, perms) {
+		add(j.line, "job `%s` の permissions は、呼ばれる workflow の job の和（%s）だけにします", j.id, cmp.Or(yamlnode.JoinPairs(perms), "`{}`"))
 	}
 	secrets := map[string]string{}
 	for _, n := range names {
@@ -163,8 +164,8 @@ func groupGrantFindings(j wfJob, called wfDoc, add func(int, string, ...any)) {
 	if len(secrets) == 0 && k != nil {
 		add(k.Line, "job `%s` に secrets: を置けません。呼ばれる workflow は secret を宣言していません", j.id)
 	}
-	if len(secrets) > 0 && !scalarMap(s, secrets) {
-		add(j.line, "job `%s` の secrets は、呼ばれる workflow が宣言する %s だけにします", j.id, joinPairs(secrets))
+	if len(secrets) > 0 && !yamlnode.IsScalarMap(s, secrets) {
+		add(j.line, "job `%s` の secrets は、呼ばれる workflow が宣言する %s だけにします", j.id, yamlnode.JoinPairs(secrets))
 	}
 }
 
@@ -202,8 +203,8 @@ func selectJobFindings(d wfDoc, download gomodules.Download) []lintreport.Findin
 	}
 	selectKeyFindings(j, jobAdd)
 	outputs := map[string]string{"run": "${{ steps." + selectSpec.id + ".outputs.run }}"}
-	if _, o := j.get("outputs"); !scalarMap(o, outputs) {
-		jobAdd(j.line, "の outputs は %s だけにします", joinPairs(outputs))
+	if _, o := j.get("outputs"); !yamlnode.IsScalarMap(o, outputs) {
+		jobAdd(j.line, "の outputs は %s だけにします", yamlnode.JoinPairs(outputs))
 	}
 	pollStepsFindings(d, j, selectSpec, download, jobAdd)
 	return findings
@@ -218,15 +219,15 @@ func selectKeyFindings(j wfJob, add func(int, string, ...any)) {
 			add(k.Line, "に %s: を置けません。置ける key は %s です", k.Value, strings.Join(allowed, ", "))
 		}
 	}
-	if _, p := j.get("permissions"); !scalarMap(p, selectSpec.perms) {
-		add(j.line, "の permissions は %s だけにします", joinPairs(selectSpec.perms))
+	if _, p := j.get("permissions"); !yamlnode.IsScalarMap(p, selectSpec.perms) {
+		add(j.line, "の permissions は %s だけにします", yamlnode.JoinPairs(selectSpec.perms))
 	}
 }
 
 // selectEnvFindings は、選びの step の環境・shell・場所を替える key を、workflow の最上位 root が持たないことを検査します。
 func selectEnvFindings(root *yaml.Node, add func(int, string, ...any)) {
 	for _, key := range []string{"env", "defaults"} {
-		if k, _ := lookup(root, key); k != nil {
+		if k, _ := yamlnode.Lookup(root, key); k != nil {
 			add(k.Line, "最上位に %s: を置けません。選びの step の環境・shell・場所を替えます", key)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"scripts/lib/harden"
+	"scripts/lib/yamlnode"
 )
 
 func Test_uploadSites(t *testing.T) {
@@ -23,10 +24,10 @@ func Test_uploadSites(t *testing.T) {
 	got := uploadSites(parsed(t, "wf/x.yaml", src), map[string]bool{".github/actions/up": true})
 	require.Len(t, got, 2)
 	assert.Equal(t, "a", got[0].job.id)
-	_, u := lookup(got[0].step, "uses")
+	_, u := yamlnode.Lookup(got[0].step, "uses")
 	assert.Contains(t, u.Value, uploadSarifAction)
 	assert.Equal(t, "c", got[1].job.id)
-	_, u = lookup(got[1].step, "uses")
+	_, u = yamlnode.Lookup(got[1].step, "uses")
 	assert.Equal(t, "./.github/actions/up", u.Value)
 	assert.Empty(t, uploadSites(parsed(t, "wf/y.yaml", "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: make x\n"), nil))
 }

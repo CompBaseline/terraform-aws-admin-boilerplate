@@ -683,7 +683,7 @@ func checkOutputKeyVersions(o options, c *client, t *terminal) error {
 	return r.result()
 }
 
-// retireEvidence は、統括の記録の1行（1つの identity root）。入口は形と揃いだけを確かめ、記録が事実であることは確かめない。
+// retireEvidence は、-evidence の記録の1行（1つの identity root）。入口は形と揃いだけを確かめ、記録が事実であることは確かめない。
 type retireEvidence struct {
 	Root           string `json:"root"`
 	PR1Revision    string `json:"pr1_revision"`
@@ -700,17 +700,17 @@ type retireEvidence struct {
 	PR2PlanChanges *int   `json:"pr2_plan_changes"`
 }
 
-// readRetireEvidence は、-evidence の統括の記録（retireEvidence の JSON の配列）を読み、行が6つの identity root とちょうど
+// readRetireEvidence は、-evidence の記録（retireEvidence の JSON の配列）を読み、行が6つの identity root とちょうど
 // 一致し、2つの revision がそれぞれ6行で同じで、apply が success、PR-1 の plan の照合が pass で forget の数がその root の
 // 組の数、PR-2 の実 plan の変更が0件であることを確かめて、行を出す。読めない・欠け・重複・不一致は、書く前に errPrecondition。
 func readRetireEvidence(o options, w io.Writer) ([]retireEvidence, error) {
 	b, err := o.readFile(o.evidence)
 	if err != nil {
-		return nil, xerrors.Join(errPrecondition, xerrors.Wrap(err, "統括の記録を読めません"))
+		return nil, xerrors.Join(errPrecondition, xerrors.Wrap(err, "-evidence の記録を読めません"))
 	}
 
 	if err := noDuplicateKeys(b); err != nil {
-		return nil, xerrors.Join(errPrecondition, xerrors.Wrap(err, "統括の記録に、同じ行の同じ欄が2つあります"))
+		return nil, xerrors.Join(errPrecondition, xerrors.Wrap(err, "-evidence の記録に、同じ行の同じ欄が2つあります"))
 	}
 
 	dec := json.NewDecoder(strings.NewReader(string(b)))
@@ -718,15 +718,15 @@ func readRetireEvidence(o options, w io.Writer) ([]retireEvidence, error) {
 
 	var rows []retireEvidence
 	if err := dec.Decode(&rows); err != nil {
-		return nil, xerrors.Join(errPrecondition, xerrors.Wrap(err, "統括の記録が、行の JSON の配列ではありません"))
+		return nil, xerrors.Join(errPrecondition, xerrors.Wrap(err, "-evidence の記録が、行の JSON の配列ではありません"))
 	}
 
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, xerrors.Wrap(errPrecondition, "統括の記録の配列の後ろに余分なものがあります")
+		return nil, xerrors.Wrap(errPrecondition, "-evidence の記録の配列の後ろに余分なものがあります")
 	}
 
 	if len(rows) != len(outputKeyRetireEnvs) {
-		return nil, xerrors.Wrapf(errPrecondition, "統括の記録の行が %d です。6つの identity root の %d 行が要ります", len(rows), len(outputKeyRetireEnvs))
+		return nil, xerrors.Wrapf(errPrecondition, "-evidence の記録の行が %d です。6つの identity root の %d 行が要ります", len(rows), len(outputKeyRetireEnvs))
 	}
 
 	seen := map[string]bool{}
@@ -734,7 +734,7 @@ func readRetireEvidence(o options, w io.Writer) ([]retireEvidence, error) {
 	for _, row := range rows {
 		env, ok := strings.CutSuffix(row.Root, "-"+identityRootDir)
 		if !ok || !slices.Contains(outputKeyRetireEnvs, env) || seen[row.Root] {
-			return nil, xerrors.Wrapf(errPrecondition, "統括の記録の root %q が、6つの identity root のどれでもないか重なっています", row.Root)
+			return nil, xerrors.Wrapf(errPrecondition, "-evidence の記録の root %q が、6つの identity root のどれでもないか重なっています", row.Root)
 		}
 
 		seen[row.Root] = true
@@ -747,18 +747,18 @@ func readRetireEvidence(o options, w io.Writer) ([]retireEvidence, error) {
 		switch {
 		case !gitRevision.MatchString(row.PR1Revision), row.PR1Revision != rows[0].PR1Revision,
 			!gitRevision.MatchString(row.PR2Revision), row.PR2Revision != rows[0].PR2Revision:
-			return nil, xerrors.Wrapf(errPrecondition, "統括の記録の %s の revision が、40桁の commit でないか、ほかの行と違います", row.Root)
+			return nil, xerrors.Wrapf(errPrecondition, "-evidence の記録の %s の revision が、40桁の commit でないか、ほかの行と違います", row.Root)
 		case !tfoutput.ValidCounter(row.ApplyRun), !tfoutput.ValidCounter(row.ApplyAttempt), row.ApplyResult != "success":
-			return nil, xerrors.Wrapf(errPrecondition, "統括の記録の %s のデプロイの apply が、成功した run と attempt ではありません", row.Root)
+			return nil, xerrors.Wrapf(errPrecondition, "-evidence の記録の %s のデプロイの apply が、成功した run と attempt ではありません", row.Root)
 		case !tfoutput.ValidCounter(row.PR1PlanRun), !tfoutput.ValidCounter(row.PR1PlanAttempt), row.PR1PlanResult != "pass",
 			row.PR1PlanForgets == nil, *row.PR1PlanForgets != forgets:
-			return nil, xerrors.Wrapf(errPrecondition, "統括の記録の %s の PR-1 の plan の照合が、合格で forget が %d 件ではありません", row.Root, forgets)
+			return nil, xerrors.Wrapf(errPrecondition, "-evidence の記録の %s の PR-1 の plan の照合が、合格で forget が %d 件ではありません", row.Root, forgets)
 		case !tfoutput.ValidCounter(row.PR2PlanRun), !tfoutput.ValidCounter(row.PR2PlanAttempt), row.PR2PlanChanges == nil, *row.PR2PlanChanges != 0:
-			return nil, xerrors.Wrapf(errPrecondition, "統括の記録の %s の PR-2 の実 plan の変更が0件ではありません", row.Root)
+			return nil, xerrors.Wrapf(errPrecondition, "-evidence の記録の %s の PR-2 の実 plan の変更が0件ではありません", row.Root)
 		}
 	}
 
-	fmt.Fprintf(w, "# 統括の記録（形と揃いだけを確かめた。事実であることは確かめていない）: PR-1 %s、PR-2 %s\n", rows[0].PR1Revision, rows[0].PR2Revision)
+	fmt.Fprintf(w, "# -evidence の記録（形と揃いだけを確かめた。事実であることは確かめていない）: PR-1 %s、PR-2 %s\n", rows[0].PR1Revision, rows[0].PR2Revision)
 
 	for _, row := range rows {
 		fmt.Fprintf(w, "  %s: apply run %s attempt %s %s、PR-1 の plan run %s attempt %s %s（forget %d）、PR-2 の plan run %s attempt %s（変更 %d）\n",
@@ -939,7 +939,7 @@ func describeOutputKey(c *client, id string) (keyMeta, error) {
 	}
 
 	if !found {
-		return keyMeta{}, xerrors.Wrapf(errPrecondition, "鍵 %s が NotFound です。済みとは読みません。統括へ返します", id)
+		return keyMeta{}, xerrors.Wrapf(errPrecondition, "鍵 %s が NotFound です。済みとは読みません。人が確かめてください", id)
 	}
 
 	m := resp.KeyMetadata
@@ -1301,7 +1301,7 @@ type keyRetireTarget struct {
 	policy servicePolicyStep
 }
 
-// prepareOutputKeyRetire は、段A。どの env にも書く前に、6つの env のすべてで、資格情報の組、統括の記録、PR-1 の apply の
+// prepareOutputKeyRetire は、段A。どの env にも書く前に、6つの env のすべてで、資格情報の組、-evidence の記録、PR-1 の apply の
 // 副作用、alias と ID の一致と現役の鍵との重なり、9本の鍵の状態（Enabled か PendingDeletion）、払い出しの Enabled の鍵の
 // Key Policy の読み分け、予約の前の版の判定を、読み取りだけで確かめる。1つでも欠ければ、何も書かずに止める。
 func prepareOutputKeyRetire(o options, c *client, t *terminal) ([]*keyRetireTarget, error) {

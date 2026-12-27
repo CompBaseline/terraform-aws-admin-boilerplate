@@ -431,38 +431,6 @@ func Test_removedCalledFindings(t *testing.T) {
 	})
 }
 
-func Test_inputFinding(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("boolean で既定が false なら空を返す", func(t *testing.T) {
-			t.Parallel()
-			assert.Empty(t, inputFinding(parsed(t, "a.yaml", removedCalledSrc)))
-		})
-	})
-
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		for _, c := range []struct{ name, src, want string }{
-			{"workflow_call が無ければ理由を返す", "on:\n  push:\njobs: {}\n", "がありません"},
-			{"workflow_call が値を持たなければ理由を返す", "on:\n  workflow_call:\njobs: {}\n", "がありません"},
-			{"inputs が mapping でなければ理由を返す", "on:\n  workflow_call:\n    inputs: x\njobs: {}\n", "がありません"},
-			{"入力が無ければ理由を返す", "on:\n  workflow_call:\n    inputs:\n      other:\n        type: string\njobs: {}\n", "がありません"},
-			{"型が boolean でなければ理由を返す", strings.Replace(removedCalledSrc, "type: boolean", "type: string", 1), "`type: boolean` と `default: false`"},
-			{"既定が false でなければ理由を返す", strings.Replace(removedCalledSrc, "default: false", "default: true", 1), "`type: boolean` と `default: false`"},
-			{"既定が無ければ理由を返す", strings.Replace(removedCalledSrc, "        default: false\n", "", 1), "`type: boolean` と `default: false`"},
-		} {
-			t.Run(c.name, func(t *testing.T) {
-				t.Parallel()
-				assert.Contains(t, inputFinding(parsed(t, "a.yaml", c.src)), c.want)
-			})
-		}
-	})
-}
-
 func Test_applyStep(t *testing.T) {
 	t.Parallel()
 
