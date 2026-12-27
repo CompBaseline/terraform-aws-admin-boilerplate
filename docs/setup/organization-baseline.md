@@ -204,6 +204,8 @@ To change an email, run `make setup-organization-baseline-member-email-update PR
 
 Create accounts without putting them in `bootstrapping` in `env/admin/identity/main.tf`. If the creating change puts them in, the CI plan role's policy includes assumption into accounts whose IDs are not yet decided, the document is not determined in the creation plan, and the Policy Test fails. Created accounts carry `deny-bootstrap-role` from creation, and `OrganizationAccountAccessRole` and the bootstrap read role cannot be used.
 
+Two statements of the SCPs depend on the created account. Do not add its env to the exceptions of `deny-enable-region` (`unused_region_exception_patterns` in `usecases/organization-baseline/internal/organization/policies.tf`) in the creating change: the exception holds the account ID, so the document is not determined in the creation plan and the Policy Test fails. Add it in the next change. If the account goes in Prod, the creating change adds the statement `DenyOrganizationAccountAccessRole` of `deny-bootstrap-role` to `organization_baseline.prod_without_preview` in `conftest/plan/decl.json`, with a reason and an issue number. It attaches to the account itself and cannot go through the preview policy. Remove the entry in the change right after the apply.
+
 Open an account for bootstrap by adding it to `bootstrapping` in a separate Pull Request after creation. The [member account bootstrap runbook](member-bootstrap.md) owns the bootstrap and the procedure that closes it.
 
 The order for retiring and closing an account is in the [account closure runbook](account-closure.md). Read it before you decide to close one.
