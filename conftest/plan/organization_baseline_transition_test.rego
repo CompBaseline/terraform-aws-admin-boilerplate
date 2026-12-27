@@ -99,7 +99,6 @@ previews_idle := [scp("preview-scp", [kept], [kept]), rcp("preview-rcp", [kept],
 
 owners_same := [scp("owner-scp", [kept], [kept]), rcp("owner-rcp", [kept], [kept])]
 
-# 変更の前の state は、変更の一覧の変更の前の値から組む。
 prior_of(changes) := {"values": {"root_module": {"child_modules": [{"resources": [
 {"address": rc.address, "type": rc.type, "mode": "managed", "values": rc.change.before} |
 	some rc in changes
@@ -108,7 +107,6 @@ prior_of(changes) := {"values": {"root_module": {"child_modules": [{"resources":
 
 file(changes) := [{"path": "admin-identity.json", "contents": {"resource_changes": changes, "prior_state": prior_of(changes)}}]
 
-# frame と付けに、policy の変更を足した plan。
 plan(policies) := file(array.concat(array.concat(frame, attached), policies))
 
 has(msgs, id) if {
@@ -140,7 +138,7 @@ test_pass_previewed_statement_added_to_owner if {
 	count(p.deny) == 0 with input as in_plan with data.policy_plan as decl
 }
 
-# Sid・並び順・1つだけの値の書き方・Action の大文字小文字が違っても、同じ文と読む。
+# Sid・1つだけの値の書き方・Action の大文字小文字が違っても、同じ文と読む。
 test_pass_previewed_statement_in_another_spelling if {
 	spelled := {"Sid": "Other", "Effect": "Deny", "Action": ["B:stop"], "Resource": ["*"]}
 	in_plan := plan([scp("preview-scp", [spelled], [spelled]), previews_idle[1], scp("owner-scp", [kept], [new_statement, kept]), owners_same[1]])
@@ -165,7 +163,6 @@ test_violation_rcp_statement_without_preview if {
 	only(p.deny, "[PLAN-OBT-01]") with input as in_plan with data.policy_plan as decl
 }
 
-# SCP の予告は、RCP の文の予告にならない。
 test_violation_previewed_in_the_other_type if {
 	in_plan := plan([scp("preview-scp", [new_statement], [new_statement]), previews_idle[1], owners_same[0], rcp("owner-rcp", [kept], [kept, new_statement])])
 	only(p.deny, "[PLAN-OBT-01]") with input as in_plan with data.policy_plan as decl
@@ -181,7 +178,6 @@ test_violation_moved_from_preview_to_owner if {
 	only(p.deny, "[PLAN-OBT-02]") with input as in_plan with data.policy_plan as decl
 }
 
-# 予告の policy が NonProd に付いていなければ、文は予告されていない。
 test_violation_preview_not_attached_to_nonprod if {
 	detached := [attach("preview-scp", "Security"), attach("preview-rcp", "NonProd"), attach("owner-scp", "Workloads"), attach("owner-rcp", "Workloads")]
 	policies := [scp("preview-scp", [new_statement], [new_statement]), previews_idle[1], scp("owner-scp", [kept], [kept, new_statement]), owners_same[1]]
@@ -288,7 +284,6 @@ test_pass_statements_merged if {
 	count(p.deny) == 0 with input as owner_change([two[1], two[2]], [by_resource]) with data.policy_plan as decl
 }
 
-# 併せた文が、どの文も拒んでいなかった Action と Resource の組を拒む。
 test_violation_merge_adds_a_pair if {
 	merged := {"Sid": "M", "Effect": "Deny", "Action": ["c:One", "c:Two"], "Resource": ["r1", "r2"]}
 	only(p.deny, "[PLAN-OBT-01]") with input as owner_change(two, [merged]) with data.policy_plan as decl
@@ -397,7 +392,6 @@ test_pass_allow_statement_added if {
 	count(p.deny) == 0 with input as owner_change([kept], [kept, object.union(new_statement, {"Effect": "Allow"})]) with data.policy_plan as decl
 }
 
-# 付け先だけを変えて Prod に届かせる変更。
 attachment_plan(attachments, policies) := file(array.concat(array.concat(frame, array.concat([attach("preview-scp", "NonProd"), attach("preview-rcp", "NonProd")], attachments)), array.concat(previews_idle, policies)))
 
 owner_new := scp("owner-scp", [new_statement], [new_statement])
@@ -420,7 +414,6 @@ test_pass_already_on_the_same_target_or_above if {
 	count(p.deny) == 0 with input as attachment_plan([attach_change("owner-scp", "Workloads", true, false), attach_change("owner-scp", "Prod", false, true)], [owner_new]) with data.policy_plan as decl
 }
 
-# 変更の前に Root か Prod だけで効いていた文も、Prod に届いていた文と読む。
 test_pass_already_on_root_or_prod if {
 	every above in ["r-ab12", "Prod"] {
 		count(p.deny) == 0 with input as attachment_plan([attach("owner-scp", above), attach_change("owner-scp", "prd-account", false, true)], [owner_new]) with data.policy_plan as decl
@@ -433,7 +426,6 @@ test_violation_attached_to_account_moving_to_prod if {
 	only(p.deny, "[PLAN-OBT-01]") with input as attachment_plan([moving, attach_change("owner-scp", "new-account", false, true)], [owner_new]) with data.policy_plan as decl
 }
 
-# アカウントに直に付いた文は、アカウントが Prod へ移る変更で、Prod に新しく届く。
 test_violation_attached_account_moves_to_prod if {
 	moving := change(account_addr("new"), "aws_organizations_account", {"id": "new-account", "parent_id": ou_ids.NonProd}, {"id": "new-account", "parent_id": ou_ids.Prod})
 	only(p.deny, "[PLAN-OBT-01]") with input as attachment_plan([moving, attach("owner-scp", "new-account")], [owner_new]) with data.policy_plan as decl
@@ -509,7 +501,6 @@ test_new_account_read_by_its_ou if {
 	only(p.deny, "[PLAN-OBT-01]") with input as attachment_plan([account_attachment("dev")], [bootstrap]) with data.policy_plan as decl
 }
 
-# 予告の policy を初めて足す変更。
 test_pass_previews_created if {
 	changes := array.concat(
 		array.concat(frame, [attach("owner-scp", "Workloads"), created_attachment("preview-scp", "NonProd"), created_attachment("preview-rcp", "NonProd")]),
@@ -652,7 +643,6 @@ test_violation_policy_type_unknown if {
 	has(p.deny, "[PLAN-OBT-00]") with input as plan([previews_idle[0], previews_idle[1], untyped, owners_same[1]]) with data.policy_plan as decl
 }
 
-# 変更の前の state に在る policy か付けが、変更の一覧に無い plan。
 test_violation_prior_missing_from_changes if {
 	full := array.concat(array.concat(frame, attached), array.concat(previews_idle, owners_same))
 	every address in [policy_addr("owner-scp"), attached[3].address] {
@@ -687,7 +677,6 @@ test_violation_root_unreadable if {
 	}
 }
 
-# 組織を作る plan は、変更の前の state に組織が無い。
 test_pass_new_organization if {
 	changes := [change(org_addr, "aws_organizations_organization", null, org_values), created("owner-scp", new_statement), created_attachment("owner-scp", "Workloads")]
 	count(p.deny) == 0 with input as [{"path": "admin-identity.json", "contents": {"resource_changes": changes}}] with data.policy_plan as decl

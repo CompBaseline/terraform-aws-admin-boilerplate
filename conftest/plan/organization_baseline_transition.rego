@@ -83,7 +83,7 @@ ou_id_set(f, when, names) := {id_of(f, when, ou_addresses[n]) | some n in names}
 
 prod_path_ids(f, when) := root_ids(f) | ou_id_set(f, when, prod_path_ous)
 
-# Prod に届かないと言い切れる付け先。ここに無い付け先は、ID が plan で決まらないものも含めて、Prod に届くと読む。
+# ID か、新規アカウントの付け先 key と親 OU で Prod の外と確認できなければ、Prod に届くと読む。
 outside_ids(f, when) := (ou_id_set(f, when, outside_ous) | management_ids(f)) | outside_accounts(f, when)
 
 outside_accounts(f, when) := {id |
@@ -144,7 +144,7 @@ lowered(s, k) := {lower(v) | some v in lib.as_array(s[k])} if k in object.keys(s
 
 lowered(s, k) := null if not k in object.keys(s)
 
-# 付け a が policy rc を付けること。ID が plan で決まらない付けは、付けの key（<policy>/<付け先>）が名指す宣言の policy と読む。
+# 変更後の policy_id が plan で決まらない付けは、付けの key（<policy>/<付け先>）が名指す宣言の policy と読む。
 attaches(a, rc, when) if {
 	is_string(side(a, when).policy_id)
 	side(a, when).policy_id == side(rc, when).id
