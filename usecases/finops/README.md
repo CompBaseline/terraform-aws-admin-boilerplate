@@ -94,6 +94,7 @@ Reference date: 2026-11-19
 
 - No Registry module for Budgets or Cost Anomaly Detection published by AWS or HashiCorp was found (the results of querying `https://registry.terraform.io/v1/modules/search` with `q` = `budgets` / `cost anomaly` and `provider=aws` contain no namespace `aws`, `aws-ia`, or `hashicorp`)
 - Primary sources consulted: AWS Well-Architected COST02-BP05 and COST01-BP05 (the Cost Optimization Pillar edition. The same BPs in the Framework body could not be opened by URL, and their wording has not been checked), the Cost Anomaly Detection User Guide's "Getting started", "Quotas and restrictions", "Creating an Amazon SNS topic for anomaly notifications", and "Using EventBridge with Cost Anomaly Detection", the AWS Budgets User Guide's "Creating an Amazon SNS topic for budget notifications" and "Using budget templates", the Budgets and Cost Explorer API References, Cost Management's "Controlling access to Cost Explorer", AWS Organizations' "Best practices for the management account", the management account section of AWS SRA, the control lists of Security Hub FSBP and CIS AWS Foundations Benchmark, and the AWS Provider 6.70.0 documentation for `aws_budgets_budget`, `aws_ce_anomaly_monitor`, and `aws_ce_anomaly_subscription`
+- Primary sources consulted on the cost allocation tag (reference date: 2026-12-27): the AWS Billing User Guide on user-defined cost allocation tags, the AWS Organizations User Guide on tag policies, the Cost Explorer API Reference (`UpdateCostAllocationTagsStatus`, `ListCostAllocationTags`), the AWS Cost Explorer Service page of the Service Authorization Reference, and the source of `aws_ce_cost_allocation_tag` in AWS Provider 6.75.0
 
 Adopted findings:
 
@@ -101,16 +102,17 @@ Adopted findings:
 - Hold an AWS managed monitor on the organization's primary dimension alongside an AWS services monitor. Monitors per member account can only be placed in the management account (Getting started, Quotas)
 - The Budgets notification Topic is placed in the same account (the Budgets SNS documentation)
 - Only immediate notifications of Cost Anomaly Detection are received through SNS, and a subscription can hold one Topic
-- Place in the management account only what can be done only in the management account (the organization-wide budget, monitors per member account)
+- Place in the management account only what can be done only in the management account (the organization-wide budget, monitors per member account, the activation of the cost allocation tag)
 
 Findings not adopted and reasons:
 
+- Tag policies for the key `<project>:service`: their basic rules do not stop a creation without the tag, so they would not close the omission ([finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md))
 - Budget actions (COST02-BP05): [finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) decision 3 does not make the budget a stopping mechanism
 - Budgets per workload cut by tags (COST01-BP05): it would mean receiving the budget filter in the Provider and API representation as is ([ADR-0204](../../docs/adr/0204-no-generic-escape-hatch.md))
 - Receiving anomalies through EventBridge: a subscription is required either way, and events are emitted in the home region of Cost Anomaly Detection, so delivering them to the Topic requires a cross-region rule and role. The documentation does not say whether events are emitted without a subscription
 - The statement in the Provider's SNS example that opens Topic operations to all principals in the same account: `ops-notification` holds the Topic Policy, and this use case does not copy it
 
-Security Hub FSBP and CIS AWS Foundations Benchmark have no control targeting Budgets, Cost Explorer, or Cost Anomaly Detection. `make trivy-config`, `checkov`, `kics`, and `semgrep` report no findings for these three resource types. KICS e592a0c5 (IAM Access Analyzer) is a finding raised regardless of type, and it is suppressed in the two files under `internal/` for the same reason as in other modules.
+Security Hub FSBP and CIS AWS Foundations Benchmark have no control targeting Budgets, Cost Explorer, or Cost Anomaly Detection. `make trivy-config`, `checkov`, `kics`, and `semgrep` report no findings specific to the types of the budget, monitor, and subscription, and `kics` reports none specific to the cost allocation tag. KICS e592a0c5 (IAM Access Analyzer) is a finding raised regardless of type, and it is suppressed in the three `main.tf` files under `internal/` for the same reason as in other modules.
 
 ## Deviations from official recommendations ([ADR-0207](../../docs/adr/0207-default-value-policy.md) decision 11)
 

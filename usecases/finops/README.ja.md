@@ -96,6 +96,7 @@ unsupported:
 
 - AWS / HashiCorp が publisher の Budgets と Cost Anomaly Detection の Registry module は見つからなかった（`https://registry.terraform.io/v1/modules/search` を `q` = `budgets` / `cost anomaly`、`provider=aws` で引いた結果に、namespace `aws`・`aws-ia`・`hashicorp` が無い）
 - 参照した一次資料: AWS Well-Architected の COST02-BP05 と COST01-BP05（Cost Optimization Pillar の版。Framework の本体の同じ BP は URL を開けず、文言を確かめていない）、Cost Anomaly Detection User Guide の「Getting started」「Quotas and restrictions」「Creating an Amazon SNS topic for anomaly notifications」「Using EventBridge with Cost Anomaly Detection」、AWS Budgets User Guide の「Creating an Amazon SNS topic for budget notifications」「Using budget templates」、Budgets と Cost Explorer の API Reference、Cost Management の「Controlling access to Cost Explorer」、AWS Organizations の「Best practices for the management account」、AWS SRA の管理アカウントの節、Security Hub の FSBP と CIS AWS Foundations Benchmark のコントロールの一覧、AWS Provider 6.70.0 の `aws_budgets_budget`・`aws_ce_anomaly_monitor`・`aws_ce_anomaly_subscription` の文書
+- コスト配分タグについて参照した一次資料（参照日: 2026-12-27）: AWS Billing User Guide の user-defined cost allocation tags、AWS Organizations User Guide の tag policies、Cost Explorer の API Reference（`UpdateCostAllocationTagsStatus`・`ListCostAllocationTags`）、Service Authorization Reference の AWS Cost Explorer Service のページ、AWS Provider 6.75.0 の `aws_ce_cost_allocation_tag` のソース
 
 採用した知見:
 
@@ -103,16 +104,17 @@ unsupported:
 - 組織の主たる次元の AWS managed monitor と、AWS services monitor を並べて持つ。メンバーアカウントごとの monitor は管理アカウントだけに置ける（Getting started、Quotas）
 - Budgets の通知の Topic は同じアカウントに置く（budgets の SNS の文書）
 - Cost Anomaly Detection を SNS で受けるのは即時の通知だけで、subscription が持てる Topic は1つ
-- 管理アカウントには、管理アカウントでしかできないもの（組織全体の予算、メンバーアカウントごとの monitor）だけを置く
+- 管理アカウントには、管理アカウントでしかできないもの（組織全体の予算、メンバーアカウントごとの monitor、コスト配分タグの有効化）だけを置く
 
 採用しなかった知見と理由:
 
+- key `<project>:service` への tag policy: 基本の規則は tag の無い作成を止めないので、付け忘れを塞がない（[finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md)）
 - 予算の action（COST02-BP05）: [finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) 決定3 が予算を停止機構にしない
 - タグで切ったワークロードの単位の予算（COST01-BP05）: 予算の filter を Provider と API の表現のまま受けることになる（[ADR-0204](../../docs/adr/0204-no-generic-escape-hatch.md)）
 - EventBridge で異常を受ける経路: subscription はどちらでも要り、event は Cost Anomaly Detection の home region に出るので、Topic へ届けるにはリージョンをまたぐ rule と role が要る。subscription が無いときに event が出るかは文書に無い
 - Provider の SNS の例の、同じアカウントの全主体へ Topic の操作を開く文: Topic Policy は `ops-notification` が持ち、このユースケースは写さない
 
-Security Hub の FSBP と CIS AWS Foundations Benchmark に、Budgets・Cost Explorer・Cost Anomaly Detection を対象にするコントロールは無い。`make trivy-config`・`checkov`・`kics`・`semgrep` は、この3つの resource の型に所見を出さない。KICS の e592a0c5（IAM Access Analyzer）は型によらず出る所見で、ほかの module と同じ理由で `internal/` の2つのファイルで抑止している。
+Security Hub の FSBP と CIS AWS Foundations Benchmark に、Budgets・Cost Explorer・Cost Anomaly Detection を対象にするコントロールは無い。`make trivy-config`・`checkov`・`kics`・`semgrep` は、予算・monitor・subscription の型に固有の所見を出さず、`kics` はコスト配分タグの型に固有の所見を出さない。KICS の e592a0c5（IAM Access Analyzer）は型によらず出る所見で、ほかの module と同じ理由で `internal/` の3つの `main.tf` で抑止している。
 
 ## 公式推奨からの逸脱（[ADR-0207](../../docs/adr/0207-default-value-policy.md) 決定11）
 
