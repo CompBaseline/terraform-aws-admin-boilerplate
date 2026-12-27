@@ -56,6 +56,8 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
 
 ## Pull Request の gate
 
+**このリポジトリの `ci-gate` は、検査の宣言が無断で外されていないことだけを確かめ、検査の結果を読まずに終わる**（ADR-0603 決定18 の例外）。この節の残りは、`make ci-verdict` の判定と、取り除いた後の木の gate の説明である。 <!-- sample:line -->
+
 線（印 `# branch-set: gate`）宛の Pull Request の検査は、`ci-gate.yaml` の job `ci-gate` が1つの context で
 判定する（ADR-0603 決定17・18）。線の ruleset（`release`・`hotfix`）は
 `ci-gate` と、gate も判定する `promotion-compat`・`commitlint` を直接 required とする（ADR-0603 決定35）。どの検査をどの path で走らせるかは [`checks.json`](../settings/checks.json) が持つ（キーの意味は

@@ -54,6 +54,8 @@ the `repo-settings/` row). Comparisons of values moved into `env:` or step / job
 
 ## Pull Request gate
 
+**The `ci-gate` of this repository only confirms that no check was removed from the declaration without permission, and finishes without reading the results of the checks** (the exception of ADR-0603 decision 18). The rest of this section describes the judgment of `make ci-verdict` and the gate of the tree after the removal. <!-- sample:line -->
+
 The checks of Pull Requests targeting a line (marker `# branch-set: gate`) are judged in one context by job `ci-gate` of `ci-gate.yaml`
 (ADR-0603 decisions 17 and 18). The line rulesets (`release`, `hotfix`) require
 `ci-gate`, and directly `promotion-compat` and `commitlint`, which the gate judges too (ADR-0603 decision 35). Which checks run on which paths is owned by [`checks.json`](../settings/checks.json) (key semantics are in
