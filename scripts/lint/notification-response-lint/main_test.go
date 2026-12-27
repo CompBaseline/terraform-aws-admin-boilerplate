@@ -238,9 +238,10 @@ func Test_run(t *testing.T) {
 		files map[string]string
 		want  error
 	}{
-		"印が1つも無い":                   {map[string]string{docFile: "# 手順書\n\n## 2. 通知\n"}, errNone},
-		"節 2 が無い":                   {map[string]string{docFile: strings.Replace(doc(validIDs...), "## 2. ", "## 4. ", 1)}, errShape},
-		"印の形が崩れている":                 {map[string]string{docFile: doc(validIDs...) + "| x | <!-- notification:a --> |\n"}, errShape},
+		"印が1つも無い":   {map[string]string{docFile: "# 手順書\n\n## 2. 通知\n"}, errNone},
+		"節 2 が無い":   {map[string]string{docFile: strings.Replace(doc(validIDs...), "## 2. ", "## 4. ", 1)}, errShape},
+		"印の形が崩れている": {map[string]string{docFile: doc(validIDs...) + "| x | <!-- notification:a --> |\n"}, errShape},
+		"崩れた印と、コメントを除くと同じ形になる文字列が在る": {map[string]string{docFile: doc(validIDs...) + "| x | <!-- notification: " + validIDs[0] + " --> <!-- notification:a --> <<!-- x -->!-- notification:a --> |\n"}, errShape},
 		"手順書が無い":                    {map[string]string{docFile: ""}, errRead},
 		"env の .tf が無い":             {map[string]string{"env/dev/main.tf": "", "env/dev/README.md": "x"}, errNone},
 		"env が無い":                   {map[string]string{"env/dev/main.tf": ""}, errRead},
@@ -294,6 +295,21 @@ func Test_run(t *testing.T) {
 		require.NoError(t, run(nil, tree(t, map[string]string{
 			module:            tf,
 			"env/dev/main.tf": "module \"a\" {\n  x = 1 // x\n  source = \"../../usecases/a\"\n}\n",
+		}), &bytes.Buffer{}))
+	})
+
+	t.Run("括弧の中で改行した source を、2つの経路が見つける", func(t *testing.T) {
+		t.Parallel()
+		require.NoError(t, run(nil, tree(t, map[string]string{
+			"env/dev/main.tf": "module \"a\" {\n  source = ( # x\n    \"../../usecases/a\"\n  )\n}\n",
+		}), &bytes.Buffer{}))
+	})
+
+	t.Run("コメントを除くとできる印の形は、同じ行の印を打ち消さない", func(t *testing.T) {
+		t.Parallel()
+		marker := "<!-- notification: " + validIDs[4] + " -->"
+		require.NoError(t, run(nil, tree(t, map[string]string{
+			docFile: strings.Replace(doc(validIDs...), marker, "<<!-- x -->!-- notification: "+validIDs[4]+" --> "+marker, 1),
 		}), &bytes.Buffer{}))
 	})
 
@@ -448,21 +464,22 @@ resource "aws_scheduler_schedule" "us_east_1" {
 		files map[string]string
 		want  error
 	}{
-		"count がリテラルに変われば失敗する":         {files(strings.Replace(sched, "= local.us_east_1_count", "= 1", 1), []string{off}), errShape},
-		"locals の式が変われば失敗する":           {files(strings.Replace(sched, "? 0 : 1", "? 1 : 0", 1), []string{off}), errShape},
-		"渡す名前が null に変われば失敗する":         {build("locals {\n  heartbeat_args = { us_east_1_name = null }\n}\n", input, sched, []string{on}, id), errShape},
-		"渡す名前が2つ在れば失敗する":               {build(strings.Replace(args, "\n  }\n}", "\n    us_east_1_name = null\n  }\n}", 1), input, sched, []string{on}, id), errShape},
-		"渡す object に読めない key が在れば失敗する": {build(strings.Replace(args, "\n  }\n}", "\n    (var.k) = null\n  }\n}", 1), input, sched, []string{on}, id), errShape},
-		"渡す名前の定義が無ければ失敗する":             {build("", input, sched, []string{on}, id), errShape},
-		"呼び出しの引数が変われば失敗する":             {build(args, "local.heartbeat_args.us_east_1_name", sched, []string{off}), errShape},
-		"どの env も置かなければ、行は要らない":        {files(sched, []string{off, off}), nil},
-		"どの env も置かないのに行が在る":           {files(sched, []string{off, off}, id), errViolations},
-		"1つの env が置けば、行が要る":            {files(sched, []string{off, on}), errViolations},
-		"1つの env が置き、行が在る":             {files(sched, []string{off, on}, id), nil},
-		"入力が無ければ失敗する":                  {files(sched, []string{off, ""}), errShape},
-		"入力が bool でなければ失敗する":           {files(sched, []string{`notify_global_metric_alarms = "yes"`}), errShape},
-		"入力がリテラルでなければ失敗する":             {files(sched, []string{"notify_global_metric_alarms = var.x"}), errShape},
-		"当たる resource が無ければ失敗する":       {files("locals {}\n", []string{off}), errShape},
+		"count がリテラルに変われば失敗する":          {files(strings.Replace(sched, "= local.us_east_1_count", "= 1", 1), []string{off}), errShape},
+		"locals の式が変われば失敗する":            {files(strings.Replace(sched, "? 0 : 1", "? 1 : 0", 1), []string{off}), errShape},
+		"渡す名前が null に変われば失敗する":          {build("locals {\n  heartbeat_args = { us_east_1_name = null }\n}\n", input, sched, []string{on}, id), errShape},
+		"渡す名前が2つ在れば失敗する":                {build(strings.Replace(args, "\n  }\n}", "\n    us_east_1_name = null\n  }\n}", 1), input, sched, []string{on}, id), errShape},
+		"渡す object に読めない key が在れば失敗する":  {build(strings.Replace(args, "\n  }\n}", "\n    (var.k) = null\n  }\n}", 1), input, sched, []string{on}, id), errShape},
+		"渡す object の key が null なら失敗する": {build(strings.Replace(args, "\n  }\n}", "\n    (true ? null : \"x\") = 0\n  }\n}", 1), input, sched, []string{on}, id), errShape},
+		"渡す名前の定義が無ければ失敗する":              {build("", input, sched, []string{on}, id), errShape},
+		"呼び出しの引数が変われば失敗する":              {build(args, "local.heartbeat_args.us_east_1_name", sched, []string{off}), errShape},
+		"どの env も置かなければ、行は要らない":         {files(sched, []string{off, off}), nil},
+		"どの env も置かないのに行が在る":            {files(sched, []string{off, off}, id), errViolations},
+		"1つの env が置けば、行が要る":             {files(sched, []string{off, on}), errViolations},
+		"1つの env が置き、行が在る":              {files(sched, []string{off, on}, id), nil},
+		"入力が無ければ失敗する":                   {files(sched, []string{off, ""}), errShape},
+		"入力が bool でなければ失敗する":            {files(sched, []string{`notify_global_metric_alarms = "yes"`}), errShape},
+		"入力がリテラルでなければ失敗する":              {files(sched, []string{"notify_global_metric_alarms = var.x"}), errShape},
+		"当たる resource が無ければ失敗する":        {files("locals {}\n", []string{off}), errShape},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

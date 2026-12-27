@@ -218,7 +218,7 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 	for i, line := range strings.Split(string(src), "\n") {
 		l := mdscan.Line{Number: i + 1, Text: line}
 		at := sc.Next(l)
-		ids, ok := markers(line, at.Visible)
+		ids, ok := markers(line)
 		if !ok {
 			return nil, xerrors.Wrapf(errShape, "%s:%d の識別子の印", rel, l.Number)
 		}
@@ -273,19 +273,27 @@ func checkDoc(base, rel string, declared []string) ([]string, error) {
 	return problems, nil
 }
 
-// markers は、行 line の識別子の印の識別子を返します。形の崩れた印が在れば、ok は偽です。visible は、line から HTML
-// コメントを除いた文字です。そこにも残る印は、インラインコードの中に在る説明で、印ではありません。
-func markers(line, visible string) (ids []string, ok bool) {
-	for _, m := range markerRe.FindAllStringSubmatch(line, -1) {
-		ids = append(ids, m[1])
-	}
-	for _, m := range markerRe.FindAllStringSubmatch(visible, -1) {
-		if i := slices.Index(ids, m[1]); i >= 0 {
-			ids = slices.Delete(ids, i, i+1)
+// markers は、行 line の識別子の印の識別子を返します。形の崩れた印が在れば、ok は偽です。インラインコードの中の印は、
+// 説明であって印ではないので数えません。
+func markers(line string) (ids []string, ok bool) {
+	for at := 0; ; at += len(markerStart) {
+		n := strings.Index(line[at:], markerStart)
+		if n < 0 {
+			return ids, true
 		}
+		at += n
+		// 印の頭を、ほかに現れない文字を持つコメントに替える。コメントを除いてもその文字が残れば、印はコードの中に在る。
+		var sc mdscan.Scanner
+		probe := line[:at] + "<!-- \x00" + line[at+len(markerStart):]
+		if strings.Contains(sc.Next(mdscan.Line{Number: 1, Text: probe}).Visible, "\x00") {
+			continue
+		}
+		m := markerRe.FindStringSubmatchIndex(line[at:])
+		if m == nil || m[0] != 0 {
+			return nil, false
+		}
+		ids = append(ids, line[at+m[2]:at+m[3]])
 	}
-
-	return ids, strings.Count(line, markerStart)-strings.Count(visible, markerStart) == len(ids)
 }
 
 // cells は、表の行 row の列の数を返します。インラインコードの中の `|` も、逃がしていなければ列を分けます。
@@ -335,18 +343,30 @@ func usedUsecases(base string) (map[string][]*hclsyntax.Block, error) {
 }
 
 // scanTokens は、構文の木を使わずに字句の列だけを読み、visit に、残りの字句と、それを囲む波括弧の数と、いちばん外の
-// block の種類を渡します。コメントと丸括弧は渡しません。
+// block の種類を渡します。丸括弧と、その中の改行と、行の途中のコメントは渡しません。
 func scanTokens(src []byte, visit func(ts hclsyntax.Tokens, depth int, top string)) {
 	// 字句の誤りは、同じファイルを構文の木にする parse が報告する。
 	tokens, _ := hclsyntax.LexConfig(src, "", hcl.InitialPos)
-	for i, t := range tokens {
-		// 行末のコメントの字句は、改行を含む。
-		if t.Type == hclsyntax.TokenComment && bytes.HasSuffix(t.Bytes, []byte("\n")) {
-			tokens[i].Type = hclsyntax.TokenNewline
-		}
-	}
+	parens := 0
 	tokens = slices.DeleteFunc(tokens, func(t hclsyntax.Token) bool {
-		return t.Type == hclsyntax.TokenComment || t.Type == hclsyntax.TokenOParen || t.Type == hclsyntax.TokenCParen
+		switch t.Type {
+		case hclsyntax.TokenOParen:
+			parens++
+
+			return true
+		case hclsyntax.TokenCParen:
+			parens--
+
+			return true
+		case hclsyntax.TokenNewline:
+			// 丸括弧の中の改行は、式を区切らない。
+			return parens > 0
+		case hclsyntax.TokenComment:
+			// 行末のコメントの字句は、改行を含む。
+			return parens > 0 || !bytes.HasSuffix(t.Bytes, []byte("\n"))
+		}
+
+		return false
 	})
 	depth, top, lineHead := 0, "", true
 	for i, t := range tokens {
@@ -363,7 +383,7 @@ func scanTokens(src []byte, visit func(ts hclsyntax.Tokens, depth int, top strin
 			depth--
 		}
 		// 1行で書いた block の中の属性は、波括弧の直後から始まる。
-		lineHead = t.Type == hclsyntax.TokenNewline || t.Type == hclsyntax.TokenOBrace
+		lineHead = t.Type == hclsyntax.TokenNewline || t.Type == hclsyntax.TokenComment || t.Type == hclsyntax.TokenOBrace
 	}
 }
 
@@ -661,7 +681,7 @@ func objectValue(expr hclsyntax.Expression, key string) hclsyntax.Expression {
 	var value hclsyntax.Expression
 	for _, item := range obj.Items {
 		v, diags := item.KeyExpr.Value(nil)
-		if diags.HasErrors() || v.Type() != cty.String {
+		if diags.HasErrors() || v.Type() != cty.String || !v.IsKnown() || v.IsNull() {
 			return nil
 		}
 		if v.AsString() != key {

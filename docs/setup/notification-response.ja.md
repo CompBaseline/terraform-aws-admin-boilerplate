@@ -92,7 +92,7 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 この4つは、EventBridge から Topic までの経路が壊れたことを言う。finding が何だったかは言わない。Topic より後の、Chatbot と Slack での失敗は見ない。
 
-1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の finding を読み、Slack に届いたものと ID で照らす。時刻は Slack でなく CloudWatch の alarm の履歴から取る。通知そのものが欠けることがあるからである。この失敗で4つの alarm のそれぞれが `ALARM` か `INSUFFICIENT_DATA` に入った時刻を比べ、そのうち最も早い時刻の、2日前から読む。EventBridge は最大24時間再試行するので、finding は alarm より古いことがある。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
+1. 直るのを待たない。security のアカウントの GuardDuty のコンソールで、provider の region の finding を読み、Slack に届いたものと ID で照らす。時刻は Slack でなく CloudWatch の alarm の履歴から取る。通知そのものが欠けることがあるからである。この失敗で、4つの alarm のいずれかが `ALARM` か `INSUFFICIENT_DATA` に入った時刻のうち、最も早い時刻の2日前から読む。EventBridge は最大24時間再試行するので、finding は alarm より古いことがある。届かなかったものを、それぞれ 3.2 で扱う。4つのどれが鳴っても、この方法で足りる
 2. [`security-tooling.md`](security-tooling.md) の 3.1 を行い、経路のどこが壊れたかを見つける。`ALARM` の alarm の行は `❌` になる
 3. dead-letter queue に message が在ると出たら、[`security-tooling.md`](security-tooling.md) の 3.3 で、補助の証拠として読む。一時の `terraform_plan` の profile が要る。1回に読むのは最大10件で、消さないので、同じ message がまた出ることがある。読んだものを全部だと思わない。手順 1 の始まりより古い事象が message に在れば、その時刻から照らし直す
 4. 原因が宣言に在れば、Pull Request で直す。誰かが経路を手で変えていたら、この文書の 4 へ進む
