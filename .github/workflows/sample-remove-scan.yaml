@@ -191,10 +191,11 @@ jobs:
           if [ "${#sample[@]}" -gt 0 ] && [ "${#licensed[@]}" -gt 0 ] && [ "$ALONE" != "sample licensed" ]; then echo "both classes are left, but the list is: $ALONE"; exit 1; fi
           if [ "$ALONE" = none ]; then echo "no class can be removed alone: the last one takes the tool with it"; exit 0; fi
           remove() {
-            case "$1" in
+            local target="$1"
+            case "$target" in
               sample) make setup-remove-samples RUNNER_MODE=host ;;
               licensed) make setup-remove-licensed RUNNER_MODE=host ;;
-              *) echo "unknown class: $1"; exit 1 ;;
+              *) echo "unknown class: $target"; exit 1 ;;
             esac
           }
           for class in "${alone[@]}"; do
