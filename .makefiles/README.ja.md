@@ -676,6 +676,7 @@ ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone �
 | `setup-bootstrap-anomaly-tag` | 2-4: AWS services monitor とその通知に tag &lt;project&gt;:bootstrap を付ける |
 | `setup-bootstrap-contacts` | 2-1: 主の連絡先と、BILLING・OPERATIONS・SECURITY の代替連絡先を入力して置く |
 | `setup-bootstrap-env-secrets` | 段4・段5: admin の environment に secret AWS_ACCOUNT_ID（資格情報のアカウントの ID）を置く。在れば書かない（ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
+| `setup-bootstrap-state-bucket` | 段1: state Bucket を作り、Public Access Block と版管理を置く。途中で止まった後は、足りないものだけを置く |
 | `setup-dns-zone-delegation-values` | 3.2: 子の zone の NS と DS を、prd の delegations に書く形で出す（PROFILE=&lt;そのアカウントの profile&gt; ENV=&lt;dev か stg&gt; ZONE=&lt;zone の名前&gt;、DS に12桁続く数字が在れば IDS=1） |
 | `setup-dns-zone-ksk-activate` | 4 手順3: ACTION_NEEDED の KSK を、KMS の鍵が要件に合うときだけ有効に戻す（PROFILE=&lt;profile&gt; ENV=&lt;env&gt; ZONE=&lt;zone&gt;） |
 | `setup-dns-zone-registrar-ds` | 3.4: registrar の NS の切り替えが行き渡った後に、Route 53 Domains の registrar に KSK の DS を足す（PROFILE=&lt;prd の profile&gt; ENV=prd ZONE=&lt;apex_domain&gt;） |

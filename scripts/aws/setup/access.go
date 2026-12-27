@@ -291,6 +291,7 @@ func accountsQuota(c *client) (int, error) {
 }
 
 // checkAccountQuota は、3.8 手順2 の確認。組織のアカウントの数に、まだ無いメンバーアカウントの数を足したものが quota 以下である。
+// 組織がまだ無ければ、組織を作ると入る管理アカウントの1つを、在るアカウントとして数える。
 func checkAccountQuota(o options, c *client, w io.Writer, org organization) error {
 	r := newReport(w, "Organizations のアカウント数の上限")
 
@@ -299,9 +300,14 @@ func checkAccountQuota(o options, c *client, w io.Writer, org organization) erro
 		return err
 	}
 
-	accounts, err := listAccounts(c)
+	accounts, hasOrg, err := listAccountsBeforeOrg(c)
 	if err != nil {
 		return err
+	}
+
+	existing := len(accounts)
+	if !hasOrg {
+		existing = 1
 	}
 
 	var adding []string
@@ -317,8 +323,8 @@ func checkAccountQuota(o options, c *client, w io.Writer, org organization) erro
 		}
 	}
 
-	total := len(accounts) + len(adding)
-	r.check(total <= quota, fmt.Sprintf("在るアカウント %d と作るアカウント %d（%s）の計 %d が、上限 %d 以下である", len(accounts), len(adding), strings.Join(adding, "・"), total, quota))
+	total := existing + len(adding)
+	r.check(total <= quota, fmt.Sprintf("在るアカウント %d と作るアカウント %d（%s）の計 %d が、上限 %d 以下である", existing, len(adding), strings.Join(adding, "・"), total, quota))
 
 	return r.result()
 }
