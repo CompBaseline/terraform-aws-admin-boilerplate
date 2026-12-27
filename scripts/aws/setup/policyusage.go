@@ -14,8 +14,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// organization-baseline の、SCP・RCP で拒む範囲を広げる前の調べ（organization-baseline/ADR-0101 決定4）の入口。security の
-// アカウントに在る、組織の trail の Log Group を Logs Insights で読む。
+// SCP・RCP で拒む範囲を広げる前に、security のアカウントに在る組織の trail の Log Group を Logs Insights で読む入口。
 
 const (
 	// startQueryRead は、既定の読み取りの動詞に当たらないので、使う入口の namedReads に完全一致で名指す。access level は Read。
@@ -23,12 +22,12 @@ const (
 
 	policyUsageDefaultDays = 90
 	policyUsageMaxDays     = 365
-	// policyUsageLimit は、1回の検索が返す行の上限。get-query-results の1回が返す行の上限（10,000）でもあるので、続きを読まない。
+	// get-query-results の1回が返す行の上限に合わせる。上限に達した結果や、続きの在る結果は採らない。
 	policyUsageLimit = 10000
-	// policyUsageQueries は、1回の起動が走らせる検索の数。どれも期間の全部を走査する。
+	// どの検索も期間の全部を走査するので、走査の見積もりにこの回数を掛ける。
 	policyUsageQueries = 2
 	policyUsagePoll    = 5 * time.Second
-	// policyUsageWait は、検索を待つ上限。Logs Insights は 60 分で時間切れ（Timeout）にするので、それを読めるだけ待つ。
+	// Logs Insights が60分で返す Timeout を読めるように、余裕を持たせる。
 	policyUsageWait = 65 * time.Minute
 	policyUsageDay  = 24 * time.Hour
 	bytesPerGB      = 1e9
@@ -81,8 +80,9 @@ func parsePolicyActions(s string) ([]policyAction, error) {
 	return out, nil
 }
 
-// policyUsageInput は、引数から決めた調べの範囲。
 type policyUsageInput struct {
+	// account は、-env のアカウントの ID。組織を読んでから決まる。
+	account    string
 	actions    []policyAction
 	regions    []string
 	start, end time.Time
@@ -153,17 +153,16 @@ func policyUsageRegions(o options) ([]string, error) {
 	return slices.Compact(regions), nil
 }
 
-// checkPolicyUsage は、-env のアカウントが受けた、拒む予定の Action の事象を、組織の trail の記録から読む。使われているかの
-// 判断はしない。先に期間と走査の量の見積もりを出し、-max-gb がそれを覆わなければ検索を始めずに止める。検索の失敗・途中・
-// 行の上限・読めた範囲の欠けは NG にする。
+// checkPolicyUsage は、-env のアカウントが受けた、拒む予定の Action の事象を、組織の trail の記録から出す。使われていないとは
+// 判断しない。先に期間と走査の量の見積もりを出し、-max-gb が足りなければ NG で止める。結果を取れない検索はエラーを返す。
+// 事象の無いリージョンと日、受けたアカウントや操作の分からない事象は NG にする。
 func checkPolicyUsage(o options, c *client, w io.Writer, org organization) error {
 	in, err := parsePolicyUsageInput(o)
 	if err != nil {
 		return err
 	}
 
-	id, err := policyUsageAccount(o, c, org)
-	if err != nil {
+	if in.account, err = policyUsageAccount(o, c, org); err != nil {
 		return err
 	}
 
@@ -189,7 +188,10 @@ func checkPolicyUsage(o options, c *client, w io.Writer, org organization) error
 		return err
 	}
 
-	fmt.Fprintf(w, "# 走査の見積もり: 約 %.1f GB（期間に取り込んだ量 × 検索 %d 回）。料金は走査した量に掛かる\n", gb, policyUsageQueries)
+	// 見積もりを見せられなければ、料金の掛かる検索を始めない。
+	if _, err := fmt.Fprintf(w, "# 走査の見積もり: 約 %.1f GB（期間に取り込んだ量 × 検索 %d 回）。料金は走査した量に掛かる\n", gb, policyUsageQueries); err != nil {
+		return xerrors.Wrap(err, "走査の見積もりを出せません")
+	}
 
 	if in.maxGB < gb {
 		r.ng(fmt.Sprintf("まだ調べていない。この量を走査してよければ、MAX_GB に %d 以上を渡して起動し直す", int(math.Ceil(gb))))
@@ -197,7 +199,7 @@ func checkPolicyUsage(o options, c *client, w io.Writer, org organization) error
 		return r.result()
 	}
 
-	coverage, err := runPolicyQuery(o, c, group, in, policyCoverageQuery(id, in))
+	coverage, err := runPolicyQuery(o, c, group, in, policyCoverageQuery(in))
 	if err != nil {
 		return err
 	}
@@ -209,7 +211,7 @@ func checkPolicyUsage(o options, c *client, w io.Writer, org organization) error
 		return r.result()
 	}
 
-	usage, err := runPolicyQuery(o, c, group, in, policyUsageQuery(id, in))
+	usage, err := runPolicyQuery(o, c, group, in, policyUsageQuery(in))
 	if err != nil {
 		return err
 	}
@@ -249,26 +251,23 @@ func policyUsageAccount(o options, c *client, org organization) (string, error) 
 		return "", err
 	}
 
-	var caller struct {
-		Account string `json:"Account"`
+	if !accountID.MatchString(target) {
+		return "", xerrors.Wrap(errAWSResponse, "env "+o.env+" のアカウント ID を読めません")
 	}
 
-	if err := c.read(&caller, "sts", "get-caller-identity"); err != nil {
+	caller, err := callerAccount(c)
+	if err != nil {
 		return "", quietAWS("sts get-caller-identity", err)
 	}
 
-	if !accountID.MatchString(target) || !accountID.MatchString(caller.Account) {
-		return "", xerrors.Wrap(errAWSResponse, "アカウント ID を読めません")
-	}
-
-	if caller.Account != security {
+	if caller != security {
 		return "", xerrors.Wrap(errPrecondition, "資格情報のアカウントは、組織の "+accountName(o.project, securityEnv)+" と同じ ID ではありません。そのアカウントの read-only の profile を渡してください")
 	}
 
 	return target, nil
 }
 
-// policyUsageReadable は、Log Group が事象を持つ最も古い時刻。作った時刻と、保持の始まりの遅い方。
+// policyUsageReadable は、期間の始まりに使える最も古い時刻。Log Group を作った時刻と、保持の始まりの遅い方。
 func policyUsageReadable(c *client, group string, now time.Time) (time.Time, error) {
 	var resp struct {
 		LogGroups []struct {
@@ -323,6 +322,11 @@ func policyUsageEstimate(c *client, group string, in policyUsageInput) (float64,
 		return 0, quietAWS(what, err)
 	}
 
+	// 点は1日に1つなので、足りなければ、見積もりが実際より小さい。
+	if days := int(in.end.Sub(in.start) / policyUsageDay); len(resp.Datapoints) < days {
+		return 0, xerrors.Wrapf(errPrecondition, "期間に Log Group %s へ取り込んだ量の点が %d 日ぶんしか無く、%d 日の走査の量を見積もれません", group, len(resp.Datapoints), days)
+	}
+
 	sum := 0.0
 
 	for _, p := range resp.Datapoints {
@@ -359,7 +363,7 @@ func policySources(in policyUsageInput) []string {
 
 // policyCoverageQuery は、読めた範囲の検索。日とリージョンごとの事象の数と、そのうち対象の eventSource のものの数を返す。
 // strcontains は途中の一致も数えるので、名前の頭に区切りを付ける（ds.amazonaws.com は rds.amazonaws.com の一部である）。
-func policyCoverageQuery(id string, in policyUsageInput) string {
+func policyCoverageQuery(in policyUsageInput) string {
 	fields, sums := make([]string, 0, len(in.actions)), make([]string, 0, len(in.actions))
 
 	for i, s := range policySources(in) {
@@ -368,23 +372,24 @@ func policyCoverageQuery(id string, in policyUsageInput) string {
 	}
 
 	return fmt.Sprintf(`filter recipientAccountId = "%s" and awsRegion in %s | fields %s | stats count(*) as events, %s by awsRegion, bin(1d) as day | limit %d`,
-		id, quotedList(in.regions), strings.Join(fields, ", "), strings.Join(sums, ", "), policyUsageLimit)
+		in.account, quotedList(in.regions), strings.Join(fields, ", "), strings.Join(sums, ", "), policyUsageLimit)
 }
 
-// policyUsageQuery は、使われ方の検索。Logs Insights が JSON から取り出す欄の数には上限が在り、大きな事象は
-// recipientAccountId を持たない形で読めるので、それも受け、placed で分ける。
-func policyUsageQuery(id string, in policyUsageInput) string {
+// policyUsageQuery は、使われ方の検索。Logs Insights が JSON から取り出す欄の数には上限が在り、大きな事象は欄の欠けた形で
+// 読める。欠けた事象を黙って落とさないように、それも受けて policyUses が分ける。
+func policyUsageQuery(in policyUsageInput) string {
 	conds := make([]string, 0, len(in.actions))
 	for _, a := range in.actions {
 		conds = append(conds, fmt.Sprintf(`(eventSource = "%s" and eventName like /^%s%s$/)`, a.source, a.event, policyEventVersion))
 	}
 
-	return fmt.Sprintf(`filter awsRegion in %s and (recipientAccountId = "%s" or not ispresent(recipientAccountId)) and (%s)`+
+	return fmt.Sprintf(`filter (awsRegion in %s or not ispresent(awsRegion)) and (recipientAccountId = "%s" or not ispresent(recipientAccountId))`+
+		` and (%s or ((not ispresent(awsRegion) or not ispresent(eventSource) or not ispresent(eventName)) and @message like /"eventVersion"/))`+
 		` | fields coalesce(userIdentity.sessionContext.sessionIssuer.arn, userIdentity.invokedBy, userIdentity.arn, userIdentity.type, "-") as principal,`+
 		` coalesce(recipientAccountId, "-") as placed,`+
 		` strcontains(errorMessage, "explicit deny in a service control policy") as scp, strcontains(errorMessage, "explicit deny in a resource control policy") as rcp`+
 		` | stats count(*) as events, count(errorCode) as errors, sum(scp) as scpDenied, sum(rcp) as rcpDenied, max(@timestamp) as last by eventSource, eventName, awsRegion, placed, principal`+
-		` | limit %d`, quotedList(in.regions), id, strings.Join(conds, " or "), policyUsageLimit)
+		` | limit %d`, quotedList(in.regions), in.account, strings.Join(conds, " or "), policyUsageLimit)
 }
 
 // policyRow は、検索の1行。欄の名前から値への対応。
@@ -420,8 +425,8 @@ type policyQueryResult struct {
 	scanned float64
 }
 
-// runPolicyQuery は、検索を1つ始め、終わるまで待って結果を読む。Complete のほかの終わり方と、上限に達した行の数は、
-// 結果の一部しか無いのでエラーにする。
+// runPolicyQuery は、検索を1つ始め、終わるまで待って結果を読む。Complete のほかの終わり方と待つ上限、
+// 上限に達した行の数と続きの在る結果は、エラーにする。
 func runPolicyQuery(o options, c *client, group string, in policyUsageInput, query string) (policyQueryResult, error) {
 	var started struct {
 		QueryID string `json:"queryId"`
@@ -437,7 +442,10 @@ func runPolicyQuery(o options, c *client, group string, in policyUsageInput, que
 		return policyQueryResult{}, xerrors.Wrap(errAWSResponse, "logs start-query: queryId がありません")
 	}
 
-	for waited := time.Duration(0); waited <= policyUsageWait; waited += policyUsagePoll {
+	start := o.now()
+
+	// aws の応答に掛かる時間は waited に入らないので、時計も見る。
+	for waited := time.Duration(0); max(waited, o.now().Sub(start)) <= policyUsageWait; waited += policyUsagePoll {
 		res, done, err := readPolicyQuery(c, started.QueryID)
 		if err != nil || done {
 			return res, err
@@ -453,10 +461,10 @@ func runPolicyQuery(o options, c *client, group string, in policyUsageInput, que
 func readPolicyQuery(c *client, id string) (policyQueryResult, bool, error) {
 	var resp struct {
 		Status  string `json:"status"`
-		Results []([]struct {
+		Results *[][]struct {
 			Field string `json:"field"`
 			Value string `json:"value"`
-		}) `json:"results"`
+		} `json:"results"`
 		Statistics *struct {
 			BytesScanned *json.Number `json:"bytesScanned"`
 		} `json:"statistics"`
@@ -477,7 +485,11 @@ func readPolicyQuery(c *client, id string) (policyQueryResult, bool, error) {
 		return policyQueryResult{}, false, xerrors.Wrap(errAWSResponse, what+": 検索が "+strconv.Quote(resp.Status)+" で終わりました")
 	}
 
-	if len(resp.Results) >= policyUsageLimit || resp.NextToken != "" {
+	if resp.Results == nil {
+		return policyQueryResult{}, false, xerrors.Wrap(errAWSResponse, what+": results がありません")
+	}
+
+	if len(*resp.Results) >= policyUsageLimit || resp.NextToken != "" {
 		return policyQueryResult{}, false, xerrors.Wrapf(errAWSResponse, "%s: 結果が上限の %d 行に達しました。DAYS か ACTIONS か REGIONS を減らしてください", what, policyUsageLimit)
 	}
 
@@ -492,7 +504,7 @@ func readPolicyQuery(c *client, id string) (policyQueryResult, bool, error) {
 
 	res := policyQueryResult{scanned: scanned}
 
-	for _, fields := range resp.Results {
+	for _, fields := range *resp.Results {
 		row := policyRow{}
 		for _, f := range fields {
 			row[f.Field] = f.Value
@@ -510,7 +522,6 @@ type policyCoverage struct {
 	seen map[string]int
 }
 
-// add は、読めた範囲の検索の1行を足す。
 func (p policyCoverage) add(in policyUsageInput, row policyRow) error {
 	if _, err := row.events(); err != nil {
 		return err
@@ -541,25 +552,21 @@ func (p policyCoverage) add(in policyUsageInput, row policyRow) error {
 	return nil
 }
 
-// policyMissingDays は、期間の UTC の日のうち、have に無いもの。edges は、期間の端の、丸1日でない日。
-func policyMissingDays(in policyUsageInput, have map[string]bool) (missing, edges []string) {
-	for day := in.start.Truncate(policyUsageDay); day.Before(in.end); day = day.Add(policyUsageDay) {
-		name := day.Format(time.DateOnly)
+// policyMissingDays は、期間に掛かる UTC の日のうち、have に無いもの。
+func policyMissingDays(in policyUsageInput, have map[string]bool) []string {
+	var missing []string
 
-		switch {
-		case have[name]:
-		case day.Before(in.start) || day.Add(policyUsageDay).After(in.end):
-			edges = append(edges, name)
-		default:
+	for day := in.start.Truncate(policyUsageDay); day.Before(in.end); day = day.Add(policyUsageDay) {
+		if name := day.Format(time.DateOnly); !have[name] {
 			missing = append(missing, name)
 		}
 	}
 
-	return missing, edges
+	return missing
 }
 
 // judgePolicyCoverage は、リージョンごとに、期間の日のそれぞれに事象が在るかを判定し、対象の eventSource ごとの事象の数を
-// 返す。期間の端の、丸1日でない日の欠けは、注記に留める。
+// 返す。
 func judgePolicyCoverage(r *report, w io.Writer, in policyUsageInput, rows []policyRow) (map[string]int, error) {
 	fmt.Fprintln(w, "# 1. 読めた範囲（事象が在ることは、その日の記録が欠けていない証拠ではない）")
 
@@ -578,26 +585,21 @@ func judgePolicyCoverage(r *report, w io.Writer, in policyUsageInput, rows []pol
 			continue
 		}
 
-		missing, edges := policyMissingDays(in, c.days[region])
-		if len(missing) > 0 {
-			r.ng(fmt.Sprintf("%s: 事象の無い日が %d 日在る（%s）", region, len(missing), strings.Join(missing, "・")))
+		if missing := policyMissingDays(in, c.days[region]); len(missing) > 0 {
+			r.ng(fmt.Sprintf("%s: 事象の無い日が %d 日在る（%s）。期間の端の日は配信の遅れでも欠けるので、UNTIL に UTC の 0 時を渡して起動し直す", region, len(missing), strings.Join(missing, "・")))
 		} else {
 			r.check(true, region+": 期間のどの日にも事象が在る")
-		}
-
-		if len(edges) > 0 {
-			fmt.Fprintf(w, "  %s: 期間の端の、丸1日でない日に事象が無い（%s）\n", region, strings.Join(edges, "・"))
 		}
 	}
 
 	return c.seen, nil
 }
 
-// policyUnjudged は、結果の中身によらず、この入口が判断しないもの。
 var policyUnjudged = []string{
 	"データイベント（S3 の GetObject など）: 組織の trail が記録しない",
 	"256 KB を超える事象: CloudTrail が CloudWatch Logs へ送らない",
-	"eventSource と eventName が Action の名前と違うもの: ACTIONS に <service>:<Action>=<eventSource>/<eventName> で渡す",
+	"eventSource と eventName が Action の名前と違うもの: ACTIONS に <service>:<Action>=<eventSource>/<eventName> で渡す。対応が2つ以上在れば、分けて起動する",
+	"ほかの API に伴って評価される Action（iam:PassRole など）: その名前の事象が無いので、一致は 0 件になる",
 	"文の Condition・Resource・NotAction: 評価しない。件数には、拒否の文に当たらない事象と、SCP が掛からない service-linked role の事象も入る",
 	"拒否の件数: 拒否の文言を errorMessage に出さないサービスが在るので、0件は、拒まれていない証拠ではない",
 }
@@ -609,8 +611,9 @@ type policyUse struct {
 }
 
 // policyUses は、使われ方の検索の行を Action ごとに分ける。1つの事象が2つの Action に当たれば、どちらにも数える。
-func policyUses(in policyUsageInput, rows []policyRow) (map[string]*policyUse, error) {
-	uses := map[string]*policyUse{}
+// unclassified は、リージョンか操作の欄が無く、どの Action にも分けられない事象の数。
+func policyUses(in policyUsageInput, rows []policyRow) (uses map[string]*policyUse, unclassified int, err error) {
+	uses = map[string]*policyUse{}
 	for _, a := range in.actions {
 		uses[a.action] = &policyUse{}
 	}
@@ -618,12 +621,18 @@ func policyUses(in policyUsageInput, rows []policyRow) (map[string]*policyUse, e
 	for _, row := range rows {
 		line, n, err := policyUsageLine(row)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
+		}
+
+		if row["awsRegion"] == "" || row["eventSource"] == "" || row["eventName"] == "" {
+			unclassified += n
+
+			continue
 		}
 
 		matched := slices.DeleteFunc(slices.Clone(in.actions), func(a policyAction) bool { return !a.matches(row["eventSource"], row["eventName"]) })
-		if len(matched) == 0 || row["placed"] == "" || row["principal"] == "" {
-			return nil, xerrors.Wrap(errAWSResponse, "logs get-query-results: 頼んだ Action に当たらないか、欄の欠けた行があります")
+		if len(matched) == 0 || (row["placed"] != in.account && row["placed"] != "-") || row["principal"] == "" {
+			return nil, 0, xerrors.Wrap(errAWSResponse, "logs get-query-results: 頼んだ Action かアカウントに当たらないか、欄の欠けた行があります")
 		}
 
 		for _, a := range matched {
@@ -631,7 +640,7 @@ func policyUses(in policyUsageInput, rows []policyRow) (map[string]*policyUse, e
 		}
 	}
 
-	return uses, nil
+	return uses, unclassified, nil
 }
 
 func (u *policyUse) add(placed, line string, n int) {
@@ -645,14 +654,18 @@ func (u *policyUse) add(placed, line string, n int) {
 	u.lines = append(u.lines, line)
 }
 
-// printPolicyUsage は、Action ごとの使われ方と、判断できないものを出す。どのアカウントが受けたか分からない事象が在れば NG。
+// printPolicyUsage は、Action ごとの使われ方と、判断できないものを出す。アカウントか操作の分からない事象が在れば NG。
 func printPolicyUsage(r *report, w io.Writer, in policyUsageInput, seen map[string]int, rows []policyRow) error {
-	uses, err := policyUses(in, rows)
+	uses, unclassified, err := policyUses(in, rows)
 	if err != nil {
 		return err
 	}
 
 	fmt.Fprintln(w, "# 2. 使われ方（読めた範囲についてだけ言う）")
+
+	if unclassified > 0 {
+		r.ng(fmt.Sprintf("リージョンか操作の欄を読めない事象が %d 件在り、どの Action のものか分けられない", unclassified))
+	}
 
 	var unknown []string
 
@@ -681,7 +694,6 @@ func printPolicyUsage(r *report, w io.Writer, in policyUsageInput, seen map[stri
 	return nil
 }
 
-// policyUsageLine は、使われ方の1行と、その事象の数。
 func policyUsageLine(row policyRow) (string, int, error) {
 	n, err := row.events()
 	if err != nil {

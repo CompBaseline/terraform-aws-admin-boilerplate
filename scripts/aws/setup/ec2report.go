@@ -237,7 +237,6 @@ func addEc2PolicyItems(out map[string]string, name string, items cty.Value) bool
 	return true
 }
 
-// keysOf は、m の key を整列して返す。
 func keysOf[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
@@ -347,7 +346,7 @@ func resolveEc2Target(o options, c *client, org organization) (ec2Target, error)
 	return ec2Target{id: id, label: "OU " + o.ou, expected: n}, nil
 }
 
-// activeAccountID は、accounts のうち ACTIVE の name のアカウントの ID。
+// activeAccountID は、accountNamed が選んだ name のアカウントの ID。ACTIVE でなければ errPrecondition。
 func activeAccountID(accounts []orgAccount, name string) (string, error) {
 	a, found, err := accountNamed(accounts, name)
 	if err != nil {
@@ -451,7 +450,6 @@ func describeEc2Reports(c *client, ids ...string) ([]ec2Report, error) {
 	return *resp.Reports, nil
 }
 
-// runningEc2Reports は、reports のうち running のもの。
 func runningEc2Reports(reports []ec2Report) []ec2Report {
 	return slices.DeleteFunc(slices.Clone(reports), func(r ec2Report) bool { return r.Status != ec2Running })
 }
@@ -670,7 +668,6 @@ type ec2RegionSummary struct {
 	NumberOfUnmatchedAccounts *int   `json:"NumberOfUnmatchedAccounts"`
 }
 
-// zeroCount は、n が在って 0 か。
 func zeroCount(n *int) bool {
 	return n != nil && *n == 0
 }

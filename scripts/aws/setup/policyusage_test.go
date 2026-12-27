@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,6 +26,25 @@ const (
 	puRole      = "arn:aws:iam::" + ec2Member + ":role/app"
 	puStatsJSON = `"statistics":{"recordsMatched":1.0,"recordsScanned":2.0,"bytesScanned":1500000000.0}`
 )
+
+// puReport は、puWorld の調べの出力の全文。
+const puReport = "# env security のアカウントが受けた、拒む予定の Action の事象（組織の trail の記録）\n" +
+	"# 期間: 2026-11-24T00:00:00Z から 2026-11-26T00:00:00Z まで（2日）\n" +
+	"# リージョン: ap-northeast-1\n" +
+	"# 走査の見積もり: 約 3.0 GB（期間に取り込んだ量 × 検索 2 回）。料金は走査した量に掛かる\n" +
+	"# 走査した量: 3.0 GB\n" +
+	"# 1. 読めた範囲（事象が在ることは、その日の記録が欠けていない証拠ではない）\n" +
+	"✅ ap-northeast-1: 期間のどの日にも事象が在る\n" +
+	"# 2. 使われ方（読めた範囲についてだけ言う）\n" +
+	"ec2:RunInstances: 一致 3 件\n" +
+	"  ap-northeast-1 " + puRole + " RunInstances: 3 件（うちエラー 2、SCP の明示の拒否 1、RCP の明示の拒否 0）、最後 2026-11-25T01:02:03Z\n" +
+	"# 3. 判断できないもの\n" +
+	"  データイベント（S3 の GetObject など）: 組織の trail が記録しない\n" +
+	"  256 KB を超える事象: CloudTrail が CloudWatch Logs へ送らない\n" +
+	"  eventSource と eventName が Action の名前と違うもの: ACTIONS に <service>:<Action>=<eventSource>/<eventName> で渡す。対応が2つ以上在れば、分けて起動する\n" +
+	"  ほかの API に伴って評価される Action（iam:PassRole など）: その名前の事象が無いので、一致は 0 件になる\n" +
+	"  文の Condition・Resource・NotAction: 評価しない。件数には、拒否の文に当たらない事象と、SCP が掛からない service-linked role の事象も入る\n" +
+	"  拒否の件数: 拒否の文言を errorMessage に出さないサービスが在るので、0件は、拒まれていない証拠ではない\n"
 
 var puNow = time.Date(2026, 11, 26, 5, 6, 7, 0, time.UTC)
 
@@ -70,17 +91,18 @@ func puRow(kv ...string) string {
 	return puFields(flat...)
 }
 
-func puStart(t *testing.T, o options, query func(string, policyUsageInput) string) string {
+func puStart(t *testing.T, o options, query func(policyUsageInput) string) string {
 	t.Helper()
 
 	in, err := parsePolicyUsageInput(o)
 	require.NoError(t, err)
 
+	in.account = ec2Member
+
 	return strings.Join([]string{"logs", "start-query", "--log-group-name", puGroup, "--start-time", strconv.FormatInt(in.start.Unix(), 10),
-		"--end-time", strconv.FormatInt(in.end.Unix()-1, 10), "--query-string", query(ec2Member, in)}, " ")
+		"--end-time", strconv.FormatInt(in.end.Unix()-1, 10), "--query-string", query(in)}, " ")
 }
 
-// puWorld は、o の調べが通る世界。
 func puWorld(t *testing.T, o options) map[string]awsResult {
 	t.Helper()
 
@@ -110,7 +132,10 @@ func runPolicyUsage(t *testing.T, o options, world map[string]awsResult) (string
 	return out.String(), f, err
 }
 
-// puRan は、f が操作 name を起動した回数。
+type puBrokenWriter struct{}
+
+func (puBrokenWriter) Write([]byte) (int, error) { return 0, io.ErrShortWrite }
+
 func puRan(f *fakeAWS, name string) int {
 	n := 0
 
@@ -223,7 +248,7 @@ func Test_parsePolicyUsageInput(t *testing.T) {
 }
 
 func puQueryInput() policyUsageInput {
-	return policyUsageInput{regions: []string{"ap-northeast-1", "us-east-1"}, actions: []policyAction{
+	return policyUsageInput{account: ec2Member, regions: []string{"ap-northeast-1", "us-east-1"}, actions: []policyAction{
 		{"ec2:RunInstances", "ec2.amazonaws.com", "RunInstances"}, {"ec2:StopInstances", "ec2.amazonaws.com", "StopInstances"}, {"iam:CreateUser", "iam.amazonaws.com", "CreateUser"},
 	}}
 }
@@ -247,21 +272,22 @@ func Test_policyCoverageQuery(t *testing.T) {
 	assert.Equal(t, `filter recipientAccountId = "`+ec2Member+`" and awsRegion in ["ap-northeast-1", "us-east-1"]`+
 		` | fields strcontains(concat("|", eventSource), "|ec2.amazonaws.com") as s0, strcontains(concat("|", eventSource), "|iam.amazonaws.com") as s1`+
 		` | stats count(*) as events, sum(s0) as source0, sum(s1) as source1 by awsRegion, bin(1d) as day | limit 10000`,
-		policyCoverageQuery(ec2Member, puQueryInput()))
+		policyCoverageQuery(puQueryInput()))
 }
 
 func Test_policyUsageQuery(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, `filter awsRegion in ["ap-northeast-1", "us-east-1"] and (recipientAccountId = "`+ec2Member+`" or not ispresent(recipientAccountId))`+
+	assert.Equal(t, `filter (awsRegion in ["ap-northeast-1", "us-east-1"] or not ispresent(awsRegion)) and (recipientAccountId = "`+ec2Member+`" or not ispresent(recipientAccountId))`+
 		` and ((eventSource = "ec2.amazonaws.com" and eventName like /^RunInstances([0-9]{8}(v[0-9]+)?)?$/)`+
 		` or (eventSource = "ec2.amazonaws.com" and eventName like /^StopInstances([0-9]{8}(v[0-9]+)?)?$/)`+
-		` or (eventSource = "iam.amazonaws.com" and eventName like /^CreateUser([0-9]{8}(v[0-9]+)?)?$/))`+
+		` or (eventSource = "iam.amazonaws.com" and eventName like /^CreateUser([0-9]{8}(v[0-9]+)?)?$/)`+
+		` or ((not ispresent(awsRegion) or not ispresent(eventSource) or not ispresent(eventName)) and @message like /"eventVersion"/))`+
 		` | fields coalesce(userIdentity.sessionContext.sessionIssuer.arn, userIdentity.invokedBy, userIdentity.arn, userIdentity.type, "-") as principal,`+
 		` coalesce(recipientAccountId, "-") as placed,`+
 		` strcontains(errorMessage, "explicit deny in a service control policy") as scp, strcontains(errorMessage, "explicit deny in a resource control policy") as rcp`+
 		` | stats count(*) as events, count(errorCode) as errors, sum(scp) as scpDenied, sum(rcp) as rcpDenied, max(@timestamp) as last by eventSource, eventName, awsRegion, placed, principal`+
-		` | limit 10000`, policyUsageQuery(ec2Member, puQueryInput()))
+		` | limit 10000`, policyUsageQuery(puQueryInput()))
 }
 
 func Test_policyRow_count(t *testing.T) {
@@ -376,10 +402,20 @@ func Test_readPolicyQuery(t *testing.T) {
 		assert.False(t, done, status)
 	}
 
+	for _, status := range []string{"Failed", "Cancelled", "Timeout", ""} {
+		_, _, err := read(t, `{"status":"`+status+`","results":[],`+puStatsJSON+`}`)
+		require.ErrorIs(t, err, errAWSResponse, "待ち続けずに落とす: "+status)
+	}
+
 	res, done, err := read(t, `{"status":"Complete","results":[`+puFields("a", "1", "b", "2")+`],`+puStatsJSON+`}`)
 	require.NoError(t, err)
 	assert.True(t, done)
 	assert.Equal(t, policyQueryResult{rows: []policyRow{{"a": "1", "b": "2"}}, scanned: 1.5e9}, res)
+
+	for _, body := range []string{`{"status":"Complete",` + puStatsJSON + `}`, `{"status":"Complete","results":null,` + puStatsJSON + `}`} {
+		_, _, err := read(t, body)
+		require.ErrorIs(t, err, errAWSResponse, "結果の欄が無い応答を0件と読まない")
+	}
 
 	_, done, err = read(t, `{"status":"Complete","results":[],"statistics":{}}`)
 	require.ErrorIs(t, err, errAWSResponse)
@@ -405,13 +441,10 @@ func Test_policyMissingDays(t *testing.T) {
 
 	at := func(day, hour int) time.Time { return time.Date(2026, 11, day, hour, 0, 0, 0, time.UTC) }
 
-	missing, edges := policyMissingDays(policyUsageInput{start: at(20, 0), end: at(23, 0)}, map[string]bool{"2026-11-21": true})
-	assert.Equal(t, []string{"2026-11-20", "2026-11-22"}, missing, "丸1日の日は、端でも欠けに数える")
-	assert.Empty(t, edges)
-
-	missing, edges = policyMissingDays(policyUsageInput{start: at(20, 1), end: at(23, 1)}, nil)
-	assert.Equal(t, []string{"2026-11-21", "2026-11-22"}, missing)
-	assert.Equal(t, []string{"2026-11-20", "2026-11-23"}, edges)
+	assert.Equal(t, []string{"2026-11-20", "2026-11-22"},
+		policyMissingDays(policyUsageInput{start: at(20, 0), end: at(23, 0)}, map[string]bool{"2026-11-21": true}), "終わりの時刻の日は、期間に掛からない")
+	assert.Equal(t, []string{"2026-11-20", "2026-11-21", "2026-11-22", "2026-11-23"},
+		policyMissingDays(policyUsageInput{start: at(20, 1), end: at(23, 1)}, nil), "端の、丸1日でない日も数える")
 }
 
 func Test_policyUse_add(t *testing.T) {
@@ -427,14 +460,22 @@ func Test_policyUse_add(t *testing.T) {
 func Test_policyUses(t *testing.T) {
 	t.Parallel()
 
-	in := policyUsageInput{actions: []policyAction{
+	in := policyUsageInput{account: ec2Member, actions: []policyAction{
 		{"s3:PutLifecycleConfiguration", "s3.amazonaws.com", "PutBucketLifecycle"}, {"s3:PutBucketLifecycle", "s3.amazonaws.com", "PutBucketLifecycle"}, {"s3:DeleteBucket", "s3.amazonaws.com", "DeleteBucket"},
 	}}
 	row := policyRow{"eventSource": "s3.amazonaws.com", "eventName": "PutBucketLifecycle", "awsRegion": "us-east-1", "placed": ec2Member, "principal": "p", "events": "2", "last": "2026-11-25 01:02:03.456"}
 
-	got, err := policyUses(in, []policyRow{row})
+	broken := func(name string) policyRow {
+		r := maps.Clone(row)
+		delete(r, name)
+
+		return r
+	}
+
+	got, unclassified, err := policyUses(in, []policyRow{row, broken("awsRegion"), broken("eventSource"), broken("eventName")})
 
 	require.NoError(t, err)
+	assert.Equal(t, 6, unclassified, "欄の欠けた事象は、当たらない行ではなく、分けられない事象に数える")
 	assert.Equal(t, 2, got["s3:PutLifecycleConfiguration"].total)
 	assert.Equal(t, 2, got["s3:PutBucketLifecycle"].total, "同じ事象に当たる後ろの Action を0件にしない")
 	assert.Equal(t, &policyUse{}, got["s3:DeleteBucket"])
@@ -482,6 +523,11 @@ func Test_printPolicyUsage(t *testing.T) {
 	assert.Contains(t, out.String(), "ec2:RunInstances: 一致 0 件\nec2:StopInstances: 一致 7 件\n  us-east-1 a StopInstances: 5 件")
 	assert.Contains(t, out.String(), "\n  us-east-1 b StopInstances: 2 件")
 	assert.NotContains(t, out.String(), "iam:CreateUser: 一致")
+
+	var counted bytes.Buffer
+
+	require.NoError(t, printPolicyUsage(r, &counted, in, map[string]int{}, []policyRow{base}))
+	assert.Contains(t, counted.String(), "ec2:StopInstances: 一致 2 件", "一致が在れば、判断できないものに入れない")
 	assert.Contains(t, out.String(), "  iam:CreateUser: iam.amazonaws.com の事象が期間に1件も無く")
 }
 
@@ -530,6 +576,9 @@ func Test_policyUsageAccount(t *testing.T) {
 	_, _, err = run(t, "log-archive", security, ec2SecurityCaller)
 	require.ErrorIs(t, err, errPrecondition, "調べる env のアカウントが組織に無い")
 
+	_, _, err = run(t, "log-archive", security+`,{"Id":"x","Name":"tabp-log-archive","State":"ACTIVE"}`, ec2SecurityCaller)
+	require.ErrorIs(t, err, errAWSResponse, "調べる env の ID を読めなければ、検索の文に入れない")
+
 	_, _, err = run(t, "log-archive", archive, ec2SecurityCaller)
 	require.ErrorIs(t, err, errPrecondition, "security のアカウントが組織に無い")
 }
@@ -544,17 +593,7 @@ func Test_checkPolicyUsage(t *testing.T) {
 		out, f, err := runPolicyUsage(t, o, puWorld(t, o))
 
 		require.NoError(t, err)
-		assert.Contains(t, out, "# 期間: 2026-11-24T00:00:00Z から 2026-11-26T00:00:00Z まで（2日）\n")
-		assert.Contains(t, out, "# 走査の見積もり: 約 3.0 GB")
-		assert.Contains(t, out, "# 走査した量: 3.0 GB\n")
-		assert.Contains(t, out, "✅ "+testRegion+": 期間のどの日にも事象が在る\n")
-		assert.Contains(t, out, "ec2:RunInstances: 一致 3 件\n  "+testRegion+" "+puRole+" RunInstances: 3 件（うちエラー 2、SCP の明示の拒否 1、RCP の明示の拒否 0）、最後 2026-11-25T01:02:03Z\n")
-
-		for _, l := range policyUnjudged {
-			assert.Contains(t, out, "  "+l+"\n")
-		}
-
-		assert.Less(t, strings.Index(out, "# 走査の見積もり"), strings.Index(out, "# 1. 読めた範囲"))
+		assert.Equal(t, puReport, out)
 		assert.Empty(t, f.writes())
 	})
 
@@ -584,7 +623,7 @@ func Test_checkPolicyUsage(t *testing.T) {
 		world  func(map[string]awsResult)
 		want   string
 	}{
-		"走査してよい量を渡さなければ、見積もりだけを出す": {func(o *options) { o.maxGB = "" }, nil, "❌ まだ調べていない。この量を走査してよければ、MAX_GB に 3 以上を渡して起動し直す"},
+		"走査してよい量を渡さなければ、見積もりだけを出す": {func(o *options) { o.maxGB = "" }, nil, "約 3.0 GB（期間に取り込んだ量 × 検索 2 回）。料金は走査した量に掛かる\n❌ まだ調べていない。この量を走査してよければ、MAX_GB に 3 以上を渡して起動し直す"},
 		"走査してよい量が見積もりに足りなければ、始めない": {func(o *options) { o.maxGB = "2.9" }, nil, "❌ まだ調べていない。"},
 		"保持の始まりが期間の始まりより後なら、始めない": {nil, func(w map[string]awsResult) {
 			w[puDescribe] = ok(`{"logGroups":[{"logGroupName":"` + puGroup + `","creationTime":1764547200000,"retentionInDays":1}]}`)
@@ -644,6 +683,7 @@ func Test_checkPolicyUsage(t *testing.T) {
 	}{
 		"期間の中の日が欠ける":           {puCoverage, puResults(puDay(testRegion, "2026-11-24", "1")), "❌ " + testRegion + ": 事象の無い日が 1 日在る（2026-11-25）"},
 		"事象が1件も無い":             {puCoverage, puResults(), "❌ " + testRegion + ": 期間に事象が1件も無い"},
+		"操作の欄を読めない事象が在る":       {puUsage, puResults(puRow("eventName", "")), "❌ リージョンか操作の欄を読めない事象が 3 件在り"},
 		"受けたアカウントの欄を読めない事象が在る": {puUsage, puResults(puRow("placed", "-")), "❌ ec2:RunInstances: 受けたアカウントの欄を読めない事象が 3 件在り"},
 	} {
 		t.Run(name+"なら NG", func(t *testing.T) {
@@ -670,7 +710,9 @@ func Test_checkPolicyUsage(t *testing.T) {
 		"Log Group が無い":      {puDescribe, `{"logGroups":[{"logGroupName":"` + puGroup + `-2","creationTime":1}]}`, errPrecondition},
 		"作った時刻が無い":           {puDescribe, `{"logGroups":[{"logGroupName":"` + puGroup + `"}]}`, errAWSResponse},
 		"取り込んだ量の点が無い":        {puMetric, `{"Datapoints":[]}`, errPrecondition},
-		"取り込んだ量の点に値が無い":      {puMetric, `{"Datapoints":[{}]}`, errAWSResponse},
+		"取り込んだ量の点が日の数に足りない":  {puMetric, `{"Datapoints":[{"Sum":1}]}`, errPrecondition},
+		"取り込んだ量が 0":          {puMetric, `{"Datapoints":[{"Sum":0},{"Sum":0}]}`, errPrecondition},
+		"取り込んだ量の点に値が無い":      {puMetric, `{"Datapoints":[{},{}]}`, errAWSResponse},
 		"検索が Failed":         {puUsage, `{"status":"Failed","results":[],` + puStatsJSON + `}`, errAWSResponse},
 		"検索が Cancelled":      {puUsage, `{"status":"Cancelled","results":[],` + puStatsJSON + `}`, errAWSResponse},
 		"検索が Timeout":        {puCoverage, `{"status":"Timeout","results":[],` + puStatsJSON + `}`, errAWSResponse},
@@ -682,6 +724,7 @@ func Test_checkPolicyUsage(t *testing.T) {
 		"件数の無い日":             {puCoverage, string(puResults(puFields("awsRegion", testRegion, "day", "2026-11-24 00:00:00.000")).stdout), errAWSResponse},
 		"サービスの件数を読めない":       {puCoverage, string(puResults(puDay(testRegion, "2026-11-24", "x")).stdout), errAWSResponse},
 		"頼んでいない Action の行":   {puUsage, string(puResults(puRow("eventName", "StopInstances")).stdout), errAWSResponse},
+		"別のアカウントの行":          {puUsage, string(puResults(puRow("placed", ec2Mgmt)).stdout), errAWSResponse},
 		"主体の欄が無い":            {puUsage, string(puResults(puRow("principal", "")).stdout), errAWSResponse},
 		"受けたアカウントの欄が無い":      {puUsage, string(puResults(puRow("placed", "")).stdout), errAWSResponse},
 		"最後の時刻を読めない":         {puUsage, string(puResults(puRow("last", "1766797323")).stdout), errAWSResponse},
@@ -716,6 +759,49 @@ func Test_checkPolicyUsage(t *testing.T) {
 		}
 	})
 
+	t.Run("検索は、資格情報の security ではなく、調べる env のアカウントで絞る", func(t *testing.T) {
+		t.Parallel()
+
+		o := puOptions()
+		o.env = "log-archive"
+		w := puWorld(t, o)
+		w[strings.Join(ec2OrgArgs, " ")] = ok(`{"Accounts":[{"Id":"` + ec2Member + `","Name":"tabp-security","State":"ACTIVE"},{"Id":"` + ec2Mgmt + `","Name":"tabp-log-archive","State":"ACTIVE"}]}`)
+
+		for _, query := range []func(policyUsageInput) string{policyCoverageQuery, policyUsageQuery} {
+			key := puStart(t, o, query)
+			w[strings.ReplaceAll(key, ec2Member, ec2Mgmt)] = w[key]
+			delete(w, key)
+		}
+
+		w[puUsage] = puResults(puRow("placed", ec2Mgmt))
+		out, _, err := runPolicyUsage(t, o, w)
+
+		require.NoError(t, err)
+		assert.Contains(t, out, "ec2:RunInstances: 一致 3 件\n")
+	})
+
+	t.Run("期間の端の、丸1日でない日の欠けも NG", func(t *testing.T) {
+		t.Parallel()
+
+		o := puOptions()
+		o.until = "2026-11-26T05:00:00Z"
+		out, _, err := runPolicyUsage(t, o, puWorld(t, o))
+
+		require.ErrorIs(t, err, errNG)
+		assert.Contains(t, out, "❌ "+testRegion+": 事象の無い日が 1 日在る（2026-11-26）")
+	})
+
+	t.Run("見積もりを出力できなければ、検索を始めない", func(t *testing.T) {
+		t.Parallel()
+
+		o := puOptions()
+		f := newFakeAWS(t, puWorld(t, o))
+		o.orgAWS = &client{aws: f.fn(), region: testRegion, profile: o.orgProfile}
+
+		require.ErrorIs(t, checkPolicyUsage(o, namedClient(f, startQueryRead), puBrokenWriter{}, testOrg(t)), io.ErrShortWrite)
+		assert.Zero(t, puRan(f, startQueryRead))
+	})
+
 	t.Run("検索の ID が無ければ、待たずにエラーにする", func(t *testing.T) {
 		t.Parallel()
 
@@ -729,19 +815,6 @@ func Test_checkPolicyUsage(t *testing.T) {
 	})
 }
 
-func Test_checkPolicyUsage_edges(t *testing.T) {
-	t.Parallel()
-
-	o := puOptions()
-	o.until = "2026-11-26T05:00:00Z"
-	w := puWorld(t, o)
-	w[puCoverage] = puResults(puDay(testRegion, "2026-11-25", "1"))
-	out, _, err := runPolicyUsage(t, o, w)
-
-	require.NoError(t, err, "丸1日でない日の欠けは NG にしない")
-	assert.Contains(t, out, "  "+testRegion+": 期間の端の、丸1日でない日に事象が無い（2026-11-24・2026-11-26）\n")
-}
-
 func Test_runPolicyQuery(t *testing.T) {
 	t.Parallel()
 
@@ -752,7 +825,9 @@ func Test_runPolicyQuery(t *testing.T) {
 		in, err := parsePolicyUsageInput(o)
 		require.NoError(t, err)
 
-		return runPolicyQuery(o, namedClient(f, startQueryRead), puGroup, in, policyUsageQuery(ec2Member, in))
+		in.account = ec2Member
+
+		return runPolicyQuery(o, namedClient(f, startQueryRead), puGroup, in, policyUsageQuery(in))
 	}
 
 	t.Run("終わるまで待ち、途中の行を結果にしない", func(t *testing.T) {
@@ -783,7 +858,33 @@ func Test_runPolicyQuery(t *testing.T) {
 		_, err := run(o, newFakeAWS(t, map[string]awsResult{start(o): ok(`{"queryId":"q-usage"}`), puUsage: running}))
 
 		require.ErrorIs(t, err, errAWSResponse)
-		assert.Greater(t, waited, 60*time.Minute, "Logs Insights の時間切れを読めるだけ待つ")
+		assert.Equal(t, 65*time.Minute+5*time.Second, waited, "Logs Insights が60分で返す時間切れを読んでから打ち切る")
+	})
+
+	t.Run("最後の1回で終わっていれば、結果を返す", func(t *testing.T) {
+		t.Parallel()
+
+		o := puOptions()
+		f := newFakeAWS(t, map[string]awsResult{start(o): ok(`{"queryId":"q-usage"}`), puUsage: puResults(puRow())})
+		f.seq = map[string][]awsResult{puUsage: slices.Repeat([]awsResult{running}, 780)}
+		res, err := run(o, f)
+
+		require.NoError(t, err)
+		assert.Len(t, res.rows, 1)
+	})
+
+	t.Run("aws の応答が遅ければ、待った回数でなく時計で打ち切る", func(t *testing.T) {
+		t.Parallel()
+
+		o := puOptions()
+		now := puNow
+		f := newFakeAWS(t, map[string]awsResult{start(o): ok(`{"queryId":"q-usage"}`), puUsage: running})
+		o.now = func() time.Time { return now }
+		o.sleep = func(time.Duration) { now = now.Add(policyUsageWait/2 + time.Second) }
+		_, err := run(o, f)
+
+		require.ErrorIs(t, err, errAWSResponse)
+		assert.Equal(t, 2, puRan(f, "logs get-query-results"))
 	})
 
 	t.Run("行の上限の1つ手前は受け、上限に達したら一部とみなしてエラーにする", func(t *testing.T) {

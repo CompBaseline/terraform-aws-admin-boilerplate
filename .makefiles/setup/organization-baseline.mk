@@ -164,7 +164,7 @@ setup-organization-baseline-ec2-impact:
 setup-organization-baseline-ec2-defaults-check:
 	$(call SETUP_RUN,ec2-defaults-check,-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -org-profile "$$SETUP_ORG_PROFILE")
 
-.PHONY: setup-organization-baseline-policy-usage ## SCP・RCP で拒む範囲を広げる前の調べ: MEMBER_ENV のアカウントが受けた、拒む予定の Action の事象を、組織の trail の記録から読む。先に走査の量の見積もりだけを出し、MAX_GB を渡すと調べる（PROFILE=<security の read-only の profile>、ORG_PROFILE=<管理アカウントの read-only の profile>、MEMBER_ENV=<env>、ACTIONS=<service>:<Action>,...、省ける DAYS・UNTIL・REGIONS・MAX_GB）
+.PHONY: setup-organization-baseline-policy-usage ## SCP・RCP で拒む範囲を広げる前の調べ: MEMBER_ENV のアカウントが受けた、拒む予定の Action の事象を、組織の trail の記録から読む。走査の量の見積もりを出し、MAX_GB がそれ以上のときだけ調べる（PROFILE=<security の read-only の profile>、ORG_PROFILE=<管理アカウントの read-only の profile>、MEMBER_ENV=<env>、ACTIONS=<service>:<Action>,...、省ける DAYS・UNTIL・REGIONS・MAX_GB）
 setup-organization-baseline-policy-usage:
 	$(call SETUP_RUN,policy-usage,-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -org-profile "$$SETUP_ORG_PROFILE" -actions "$$SETUP_ACTIONS" -days "$$SETUP_DAYS" -until "$$SETUP_UNTIL" -regions "$$SETUP_REGIONS" -max-gb "$$SETUP_MAX_GB")
 
