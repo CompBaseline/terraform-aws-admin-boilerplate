@@ -69,10 +69,8 @@ func Checks(d checksdecl.Decl) ([]checksdecl.Check, error) {
 
 // Group は、取り除いた後の木で走らせる検査の組。組ごとに、呼び手の workflow と、gate がそれを選ぶ印（宣言の select）が違う。
 type Group struct {
-	// Check は、組の検査を走らせる検査の名前。
-	Check string
-	// Workflow は、その呼び手の workflow のファイル名。
-	Workflow string
+	// Check は、組の検査を走らせる検査の名前で、Workflow はその呼び手のファイル名。
+	Check, Workflow string
 	// names は、組が走らせる検査の名前。空なら、ほかの組が名指さない検査のすべて。
 	names []string
 }

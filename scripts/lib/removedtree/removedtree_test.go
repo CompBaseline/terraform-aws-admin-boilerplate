@@ -127,7 +127,7 @@ func TestGroup_Artifact(t *testing.T) {
 	assert.NotEqual(t, Verify.Artifact(), Rest.Artifact(), "1つの run が両方を呼ぶので、同じ名前なら後から上げた側が落ちる")
 }
 
-// リポジトリの宣言で、組の検査が今の5つと一致することを固定する。検査を足したら、どちらの組に入れるかを決めてここを直す。
+// 検査を足すと黙って [Rest] に入る。どちらの組に入れるかを決めさせるため、リポジトリの宣言での中身を固定する。
 func TestGroup_repository(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(checksdecl.File)))
