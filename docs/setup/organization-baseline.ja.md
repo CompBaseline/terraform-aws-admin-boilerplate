@@ -175,7 +175,7 @@ StackSet と stack instance を作るのは、新しい管理アカウントの�
 
 ### 3.7 policy を足す、付け先か文を変える
 
-付ける前に実環境で試さない。拒否そのものも実環境では確かめない（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4・11）。
+試すためだけの OU とアカウントを置かない。SCP・RCP で拒む範囲を広げる変更は、下の「SCP・RCP で拒む範囲を広げる」に従う。拒否そのものは実環境で確かめない（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4・11）。
 
 1. Pull Request で、Unit Test と Policy Test（`make tf-policy`）と、管理アカウントの identity root の plan で、文書と付け先を確かめる
 2. 昇格の apply の後に走った、付け先の下の各 env の CI の plan と apply が成功することを確かめ、確かめた run を Pull Request に書く。付け先か文を変えた apply の後にそれらの run が無いうちは、確かめは済んでいない。通らなければ外す変更を昇格する。差分の無い apply の成功は、例外の経路が通った証拠にしない
@@ -183,6 +183,32 @@ StackSet と stack instance を作るのは、新しい管理アカウントの�
 4. RCP の付け先を変える変更は、他の変更と同じ昇格に混ぜない。付けた直後に読み取りで確かめ、通らなければ外す変更を昇格する
 
 `protect-log-vault` の文か付け先を変える変更の後は、昇格の apply から配信の途絶の alarm の評価（1時間）を経た後に、その apply の時刻を `SINCE` に UTC で渡して、[audit-evidence 手順書](audit-evidence.md) 3節の書き手の後の確認を行う。その時刻以後の Config の object か replica がまだ無いことだけを示す `❌` は、取り外しの根拠にせず、時間を置いて実行し直す（同 3節。Config の履歴は6時間ごとに届く）。ほかの行に `❌` があるか alarm が鳴れば、`protect-log-vault` を外す変更を昇格する（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定11）。
+
+#### SCP・RCP で拒む範囲を広げる
+
+拒む範囲を広げる変更は、Prod より先に NonProd に届ける。変更がどの種類に当たるか、間隔、間隔を縮めてよい人は、[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4 の表が決める。許す範囲を広げるだけの変更は、この節を使わない。何が許されるようになるかを Pull Request に書く。
+
+1. 付け先の下の env ごとに、拒む予定の Action が使われているかを読む。
+
+   ```sh
+   make setup-organization-baseline-policy-usage PROFILE=<security の read-only の profile> ORG_PROFILE=<管理アカウントの read-only の profile> MEMBER_ENV=<env> ACTIONS=<service>:<Action>,... UNTIL=<YYYY-MM-DD>T00:00:00Z
+   ```
+
+   1回目は、期間と走査の量の見積もりを出し、検索の前に、`まだ調べていない` の行と 0 でない終了コードで止まる。終わりの日が配信の遅れだけで欠けないように、`UNTIL` には、1回目から、過ぎた UTC の 0 時を渡す。その量でよければ、`DAYS` と `UNTIL` を変えずに、その行が示す `MAX_GB` だけを足して実行し直す。2回目の失敗は、範囲を読み切れなかったことを示し、答えではない。文の wildcard は、それが覆う Action に展開して渡す。事象の送り元が `<service>.amazonaws.com` でないか、事象の名前が Action の名前と違えば、`<service>:<Action>=<eventSource>/<eventName>` を渡す
+
+   入口が読むのは、`MEMBER_ENV` のアカウントが、使うリージョンで受けた事象である。出力が判断できないものとして並べるもの、条件、`NotAction` で書いた文、ほかのリージョン（`REGIONS`）、SCP ではその env の role からほかのアカウントの resource への要求は、人が別に確かめる
+2. 使われていれば、例外を足すか、変更をやめるか、そのまま進めるかを所有者が決める。読んだ結果（role の名前・時刻・件数）は、issue にも Pull Request にも宣言にも書かない。読んだことと、決めたことだけを書く
+3. 文が先行を通るかを、決定4 の表で決める。アカウントや OU などの場所を名指す文の一部を、Policy Test は先行した文と読まない。その条件は `conftest/plan/organization_baseline_transition.rego` の `names_place` が持つ。それに当たる文は、先行を通せない。テンプレート `policy-notice` で issue を開き、文を持つ policy の付け先の下の env を全部（Security のものも含めて）書いて、その URL を、それらの env でサービスを動かす人に渡す。相手のリポジトリには書かない
+4. 予告の間隔を経た後に、`usecases/organization-baseline/internal/organization/policies.tf` の `preview_scp_statements` か `preview_rcp_statements` から、local に1つだけ書いた文を参照する変更を昇格する。同じ変更で、`internal/organization/tests/organization.tftest.hcl` の先行の policy の期待値をその文に直す。3.7 の手順2 のとおり確かめる。止めてはならないものが止まれば、その文を外して期待値を戻す変更を昇格し、ここで終える
+5. 先行の間隔を経た後に、同じ local を、文を持つ policy からも参照し、先行にも残す変更を昇格する。同じ変更で、同じテストの、それを持つ policy の期待値も直す。その policy の付け先の下の全部の env について、3.7 の手順2 のとおり確かめる。NonProd の外でだけ止まるものがあれば、それを持つ policy から文を外して期待値を戻す変更を昇格し、手順6 へ進まない。NonProd で止まるものがあれば、先行も拒んでいるので、両方から文を外して期待値を戻し、ここで終える
+6. その apply の後に走った管理アカウントの identity root の plan に、それを持つ policy と付け先の差分が無いことを確かめる。Terraform の外で付いた付け先は plan に出ないので、管理アカウントの read-only の profile で `aws organizations list-targets-for-policy` を使って付け先も読み、`policies.tf` がその policy を付ける先だけであり（ID で比べる）、ほかの付け先が無いことを確かめる。`deny-bootstrap-role` では、立ち上げを終えたメンバーアカウントである。その後に、文を先行から外し、テストの期待値を戻す変更を昇格する
+7. env ごとに、拒否が初めて効いた apply を基準にする。NonProd は手順4、ほかは手順5 の apply である。手順1 の入口を、その apply の日を除いて、後の丸ごとの UTC の日と、前の同じ日数の丸ごとの UTC の日について実行し（`DAYS` と、終わりの時刻の `UNTIL`）、明示の拒否の件数を比べる。拒否の文言を記録しないサービスが在るので、0件は成功の条件にしない
+
+先行を通せない変更は、手順1〜3 を行う。予告の間隔を経た後に、ほかの変更を含まない1回の昇格で入れる。同じ変更で、テストの期待値と、付け先が変わるなら `conftest/plan/decl.json` の `attachments` も直す。RCP の付け先を変えるなら、3.7 の手順4 のとおり、apply の直後に付け先を読む。3.7 の手順2 のとおり確かめ、その apply を基準に手順7 を行う。
+
+文が先行を通らずに Prod へ新しく届くときは、その変更で `conftest/plan/decl.json` の `policy_plan.organization_baseline.prod_without_preview` に宣言を足さなければ、Policy Test（`plan.organization_baseline_transition`）が落ちる。この検査は、文が Prod に届くかを、文の条件でなく policy の付け先で決める。宣言が持つのは、`policy`（接頭辞を除いた policy の名前）、`statement`（Sid）、`reason`、`issue`（予告の issue の番号）だけである。そういう文に当たらない宣言でも落ちるので、Prod に届かない変更には足さず、apply の直後の変更で外す。宣言は公開されるので、`reason` には、先行を通せない理由だけを書く。
+
+決定4 が挙げる急ぎのときは、所有者が決める。間隔を待たない。先行を縮めるなら、手順4・5・6 は別々の昇格のままにする。まとめると Policy Test が落ちるためである。先行を飛ばすなら、文を持つ policy に入れる。Prod に新しく届く文なら上の宣言が要り、その `issue` に Pull Request の番号を書く。予告の issue は apply と同時に開いて、その URL を渡す。急ぎの根拠（侵害や弱点が分かる内容）は、issue にも Pull Request にも宣言にも書かず、決定4 の急ぎであることだけを書く。apply の後に所有者が決めたこと（拒否を保つか、狭めるか、外すか）を、決定4 の日数のうちに予告の issue へ書く。
 
 ### 3.8 メンバーアカウントを作る
 
@@ -205,6 +231,8 @@ StackSet と stack instance を作るのは、新しい管理アカウントの�
 メールを変えるときは、`make setup-organization-baseline-member-email-update PROFILE=<管理アカウントの profile> MEMBER_ENV=<env>` を実行する。AWS の側で先に変え（新しいメールに届く確認コードを入力する）、その後に parameter を同じ値に合わせる。parameter だけを変えると、plan が作り直しを求め、`prevent_destroy` で止まる。`make setup-organization-baseline-member-emails` は、在るアカウントのメールを変える入力を拒む。
 
 アカウントは `env/admin/identity/main.tf` の `bootstrapping` に入れずに作る。作る変更で入れると、CI の plan の role の policy に、まだ ID の決まらないアカウントへの引き受けが入り、作成の plan で文書が決まらず Policy Test が落ちる。作ったアカウントには作成の時から `deny-bootstrap-role` が付き、`OrganizationAccountAccessRole` と立ち上げの読み取りの role が使えない。
+
+SCP の文のうち2つは、作るアカウントに左右される。作る変更では、その env を `deny-enable-region` の例外（`usecases/organization-baseline/internal/organization/policies.tf` の `unused_region_exception_patterns`）に足さない。例外はアカウントの ID を持つので、作成の plan で文書が決まらず Policy Test が落ちる。次の変更で足す。Prod に置くアカウントなら、作る変更が `conftest/plan/decl.json` の `organization_baseline.prod_without_preview` に、`deny-bootstrap-role` の文 `DenyOrganizationAccountAccessRole` を理由と issue の番号を添えて足す。アカウントそのものに付くので、予告の policy を通せない。項目は apply の直後の変更で取り除く。
 
 立ち上げるアカウントは、作った後の別の Pull Request で `bootstrapping` に足して開く。立ち上げと、立ち上げを閉じる手順は [メンバーアカウントの立ち上げ 手順書](member-bootstrap.md) が持つ。
 
