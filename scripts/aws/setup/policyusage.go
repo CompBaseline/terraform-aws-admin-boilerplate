@@ -127,7 +127,7 @@ func parsePolicyUsageInput(o options) (policyUsageInput, error) {
 	}
 
 	if o.maxGB != "" {
-		if in.maxGB, err = strconv.ParseFloat(o.maxGB, 64); err != nil || !(in.maxGB > 0) || math.IsInf(in.maxGB, 0) {
+		if in.maxGB, err = strconv.ParseFloat(o.maxGB, 64); err != nil || in.maxGB <= 0 || math.IsNaN(in.maxGB) || math.IsInf(in.maxGB, 0) {
 			return policyUsageInput{}, xerrors.Wrap(errUsage, "-max-gb は 0 より大きい数です")
 		}
 	}
