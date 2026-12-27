@@ -27,8 +27,11 @@ statement_policies := {
 	"deny-leave-and-close", "deny-root-user", "deny-state-write", "protect-governance-roles",
 	"deny-baseline-stop", "deny-enable-region", "protect-log-vault",
 	"data-perimeter-prod-resources", "data-perimeter-org-principals", "data-perimeter-prod-principals",
-	"deny-detection-stop",
+	"deny-detection-stop", "preview-scp", "preview-rcp",
 }
+
+# Prod へ広げる前の文を NonProd にだけ効かせる policy と、その種類（organization-baseline/ADR-0101 決定4）。
+preview_policies := {"preview-scp": "SERVICE_CONTROL_POLICY", "preview-rcp": "RESOURCE_CONTROL_POLICY"}
 
 # Inspector の policy の宣言（organization-baseline/ADR-0101 決定13、security-tooling/ADR-0401 決定2）。
 inspector_decl := object.get(ob, "inspector", null)
@@ -327,6 +330,35 @@ leave_and_close_shape if {
 	{a | some a in lib.lower_all(s.Action)} == {"organizations:leaveorganization", "account:closeaccount"}
 	s.Resource == "*"
 	not s.Condition
+}
+
+deny contains msg if {
+	some key, _ in preview_policies
+	is_array(declared_targets[key])
+	declared_targets[key] != ["NonProd"]
+	msg := sprintf("[PLAN-ORG-17] 宣言の attachments の %s の付け先 %v が、NonProd だけではありません", [key, declared_targets[key]])
+}
+
+deny contains msg if {
+	some key, type in preview_policies
+	content(key)
+	after(policy_addresses[key]).type != type
+	msg := sprintf("[PLAN-ORG-17] %s の種類が %s ではありません", [key, type])
+}
+
+# Allow の文と NotAction の文（PLAN-ORG-04）は、予告して広げる文ではない。Sid は、宣言 prod_without_preview と失敗の表示が文を名指す名前である。
+deny contains msg if {
+	some key, _ in preview_policies
+	some i, s in statements(key)
+	not preview_statement(s)
+	msg := sprintf("[PLAN-ORG-17] %s の Statement[%d] が、Sid と Action を持つ Deny ではありません", [key, i])
+}
+
+preview_statement(s) if {
+	s.Effect == "Deny"
+	is_string(s.Sid)
+	s.Sid != ""
+	"Action" in object.keys(s)
 }
 
 deny contains msg if {
