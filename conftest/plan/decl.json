@@ -1288,6 +1288,7 @@
     "organization_baseline": {
       "organization": "module.organization_baseline.module.organization.aws_organizations_organization.this",
       "governance_policy": "module.deployment_identity.module.github_oidc.aws_iam_policy.governance_5[0]",
+      "prod_without_preview": [],
       "organizational_units": {
         "Security": "module.organization_baseline.module.organization.aws_organizations_organizational_unit.top[\"Security\"]",
         "Workloads": "module.organization_baseline.module.organization.aws_organizations_organizational_unit.top[\"Workloads\"]",
@@ -1330,6 +1331,8 @@
         "data-perimeter-prod-resources": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"data-perimeter-prod-resources\"]",
         "data-perimeter-org-principals": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"data-perimeter-org-principals\"]",
         "data-perimeter-prod-principals": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"data-perimeter-prod-principals\"]",
+        "preview-scp": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"preview-scp\"]",
+        "preview-rcp": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"preview-rcp\"]",
         "ec2-defaults": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"ec2-defaults\"]",
         "inspector-scans": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"inspector-scans\"]",
         "guardduty-enablement": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"guardduty-enablement\"]"
@@ -1376,6 +1379,12 @@
         ],
         "data-perimeter-prod-principals": [
           "Prod"
+        ],
+        "preview-scp": [
+          "NonProd"
+        ],
+        "preview-rcp": [
+          "NonProd"
         ],
         "ec2-defaults": [
           "Security",

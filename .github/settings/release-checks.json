@@ -94,7 +94,8 @@
         "plan.organization_baseline_break_glass",
         "plan.organization_baseline_ec2_report",
         "plan.organization_baseline_parent",
-        "plan.organization_baseline_scp"
+        "plan.organization_baseline_scp",
+        "plan.organization_baseline_transition"
       ]
     },
     "security-tooling": {

@@ -242,6 +242,18 @@ override_resource {
 }
 
 override_resource {
+  target          = module.organization_baseline.module.organization.aws_organizations_policy.this["preview-scp"]
+  override_during = plan
+  values          = { id = "p-previewscp" }
+}
+
+override_resource {
+  target          = module.organization_baseline.module.organization.aws_organizations_policy.this["preview-rcp"]
+  override_during = plan
+  values          = { id = "p-previewrcp" }
+}
+
+override_resource {
   target          = module.organization_baseline.module.organization.aws_organizations_policy.this["ec2-defaults"]
   override_during = plan
   values          = { id = "p-ec2defaults" }
