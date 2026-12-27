@@ -18,7 +18,20 @@ SCP と RCP は管理アカウントに効かない。SCP はメンバーの roo
 1. OU の木を内部で固定する。Root の直下に Security・Workloads、Workloads の下に Prod・NonProd を置く。管理アカウントは OU に入れない。
 2. policy の中身と付け先は内部で生成し、入力にしない（repository-wide/ADR-0204 (no-generic-escape-hatch) 決定1、repository-wide/ADR-0301 決定6）。`FullAWSAccess` と `RCPFullAWSAccess` に触らない（deny-list の方式）。
 3. Root に付ける policy は、組織からの離脱とアカウントの閉鎖の拒否（`deny-leave-and-close`）だけとする。AWS が API で作った組織には付かない既定の統制と同じ文である。
-4. 新しい policy は、Unit Test と Policy Test と plan で文書と付け先を確かめ、付け先へ直に付ける。付ける前に実環境で効き目を試す OU とアカウントを置かない（公式推奨からの逸脱）。付けた後は、止めてはならない経路が止まらないことを、付け先か文を変えた apply の後に走った各 env の CI の plan と apply の成功で確かめる。拒否そのものは確かめない（決定11）。有効化の policy（決定13・14）は、付けた後に、範囲のアカウントの実効の policy とサービスの側の状態が宣言どおりであることを読み取りで確かめる。確かめるのはその時点の状態で、policy が状態を変えたことではない。RCP は、付けた直後に読み取りで確かめ、付け先を変える変更を他の変更と同じ昇格に混ぜない。混ぜると、RCP が止めた到達と他の変更が壊した到達を見分けられない。`deny-detection-stop` は本体だけを置き、どこにも付けない。付けるのは、security の CI の apply の例外が効くことを確かめる手順を持つ別の変更とする（security-tooling/ADR-0201 (detection-stop-denied-by-scp) 決定7）。
+4. policy の文書と付け先を、Unit Test と Policy Test と plan で確かめる。実環境で効き目を試すためだけの OU とアカウントを置かない（公式推奨からの逸脱）。SCP か RCP が拒む範囲を広げる変更は、Prod より先に NonProd へ届ける。やり方は下の表が決める。付けた後は、止めてはならない経路が止まらないことを、付け先か文を変えた apply の後に走った各 env の CI の plan と apply の成功で確かめる。拒否そのものは確かめない（決定11）。有効化の policy（決定13・14）は、付けた後に、範囲のアカウントの実効の policy とサービスの側の状態が宣言どおりであることを読み取りで確かめる。確かめるのはその時点の状態で、policy が状態を変えたことではない。RCP は、付けた直後に読み取りで確かめ、付け先を変える変更を他の変更と同じ昇格に混ぜない。混ぜると、RCP が止めた到達と他の変更が壊した到達を見分けられない。`deny-detection-stop` は本体だけを置き、どこにも付けない。付けるのは、security の CI の apply の例外が効くことを確かめる手順を持つ別の変更とする（security-tooling/ADR-0201 (detection-stop-denied-by-scp) 決定7）。
+
+   | 変更 | 適用の仕方 |
+   | --- | --- |
+   | `Action` で書き、条件の意味が NonProd と Prod で同じで、policy が両方に届く Deny の文を足す | 先行の policy を通す3回の昇格（下） |
+   | 許す範囲を広げるだけ（例外を足す、拒む Action を外す、文を外す） | 1回の昇格。何が許されるようになるかを Pull Request に書く |
+   | 拒む範囲のそれ以外の変更（例外を入れ替える、`NotAction` の文か Prod に固有の境界を変える、Security だけに届く policy を変える） | 使われ方を読み、予告した後の、ほかの変更を混ぜない1回の昇格 |
+
+   3回の昇格は次のとおり。(1) NonProd だけに付く先行の policy（`preview-scp` か `preview-rcp`）に文を足し、14日以上置く。(2) 先行の policy に残したまま、その文を持つ本体の policy に同じ文を足す。(3) 本体の文書と付け先を読み戻してから、先行の policy から外す。どちらの policy が先に更新されるかを Terraform が保証しないので、(2) と (3) を1つの昇格にしない。
+
+   拒む範囲を広げる変更の最初の昇格の前に、その Action の使われ方を組織の trail で読み、NonProd の7日以上前に予告する。予告は、拒む機能・env・日・連絡先を書く、このリポジトリの公開の issue である。読んだ結果は書かない。
+
+   所有者が7日と14日を縮め、先行の policy を省けるのは、進行中の侵害か、公表済みで悪用できる弱点をその拒否が止めるときだけである。Unit Test・Policy Test・plan・CI からの apply は省かない。予告は apply と同時に出し、7日以内に、拒否を残す・狭める・外すを所有者が決める。
+
 5. SCP の一覧と付け先を次とする。
 
    | policy | 拒むもの | 付け先 |
@@ -34,17 +47,21 @@ SCP と RCP は管理アカウントに効かない。SCP はメンバーの roo
    | `protect-log-vault` | log-archive の証跡の保管庫（audit-evidence）の Bucket・鍵と alias・CloudWatch Logs の配送と Log Group・alarm・複製の role の変更と、ops-migrate の記録（ops-ledger）の Bucket・鍵と alias・CloudWatch Logs の配送と Log Group の変更。log-archive の CI の apply の role を除く（保管庫の Bucket の inventory の設定は Batch Replication の role も除く）。中身は audit-evidence/ADR-0105 と ops-ledger/ADR-0105 が持つ | Security |
    | `deny-enable-region` | opt-in のリージョンの有効化（account:EnableRegion）と、使うリージョン（repository-wide/ADR-0209）の外への要求。後者は、決定12 の `NotAction` の Action（AWS の例の一覧と `chatbot:*`）と、メンバーの env の CI の plan・apply の role（その env のアカウントの ID で限る）と、立ち上げの中のメンバーアカウントの break-glass の role（そのアカウントの ID で限る。決定9）と、`sts:AssumeRoot` の特権のセッションを除く | Security・Workloads |
    | `data-perimeter-prod-resources` | Prod の OU に在る resource への操作（role の引き受けを含む） | NonProd |
+   | `preview-scp` | 先行させている文（決定4）。無いときは `deny-leave-and-close` と同じ文 | NonProd |
+
+   先行の policy は常に付けておく。CI から policy を消すことは拒まれる。それを外す apply が、消す role の権限を先に縮めるからである。先行させている文が無いときは、親を通して既に NonProd に効いている文を持つので、新しく拒むものは無い。
 
    IAM Identity Center の role と SAML provider の文は、state の鍵の Key Policy が出力の読み手を permission set の role の名前の pattern で名指すので（state-backend/ADR-0201 決定10）、その pattern に当たる role と、その role の信頼が指す SAML provider を、メンバーの主体に作らせず書き換えさせないためのものである。メンバーで Identity Center がそれらを置くのは service-linked role で、SCP を受けない。Action は、ほかの文と同じ書き込みの動詞（`iam:Attach*`・`Create*`・`Delete*`・`Detach*`・`PassRole`・`Put*`・`Tag*`・`Untag*`・`Update*`）に限り、`*` にしない。`*` は role の ARN を Resource に持つ引き受けの Action まで含むからである。
 
    アカウント単位の安全側の設定の停止の拒否と、opt-in のリージョンの有効化の拒否（Security・Workloads）の中身は `account-baseline` が決める。使うリージョンの集合と、その外への要求を拒むことは repository-wide/ADR-0209 が決め、この usecase が文の形を決める。組織の検知（組織の trail とその CloudWatch Logs への配送、GuardDuty とその通知、Inspector、Security Hub、Config の集約）を止める操作と有効にする操作の拒否（`deny-detection-stop`）の中身は `security-tooling` が決める。監査ログの保管庫と鍵を守る拒否（Security）の中身は `audit-evidence` が決める。この usecase はそれらを付ける。
 
-6. RCP の一覧と付け先を次とする。どちらも S3・KMS・Secrets Manager の resource と role の引き受け（`sts:AssumeRole`）を対象とし、AWS のサービスの主体（`aws:PrincipalIsAWSService`）を外す。Web Identity と SAML の引き受けは対象にしない。GitHub の OIDC と Identity Center の到達がそれを使う。
+6. RCP の一覧と付け先を次とする。いずれも S3・KMS・Secrets Manager の resource と role の引き受け（`sts:AssumeRole`）を対象とし、AWS のサービスの主体（`aws:PrincipalIsAWSService`）を外す。Web Identity と SAML の引き受けは対象にしない。GitHub の OIDC と Identity Center の到達がそれを使う。
 
    | policy | 拒むもの | 付け先 |
    | --- | --- | --- |
    | `data-perimeter-org-principals` | 組織の外の主体 | Security・Workloads |
    | `data-perimeter-prod-principals` | Prod の OU の外の主体。role の引き受けだけは管理アカウントの主体に開ける | Prod |
+   | `preview-rcp` | 先行させている文（決定4）。無いときは `data-perimeter-org-principals` と同じ文 | NonProd |
 
 7. EC2 の declarative policy（`ec2-defaults`）で、serial console の無効、AMI の公開共有の新規の拒否（`block_new_sharing`）、EBS snapshot の公開の拒否（`block_all_sharing`）、IMDSv2 の強制（`http_tokens = required`、hop の上限 2、`http_tokens_enforced = enabled`）を固定する。VPC Block Public Access、許す AMI、VPC の暗号化の制御、費用の配分は付けない。付け先は Security・Workloads で、付ける前に人が account status report で影響を見る。ただし、新しい組織の立ち上げで作るアカウントは resource を持たないので、付けた後に report を取り、その後に `ec2-defaults` の値か付け先を変える変更の前の確かめに使う。付け先へは、段階に分けて付けてよい。
 8. `deny-root-user` は、IAM の条件キーの文書が示す形（`ArnLike aws:PrincipalArn = arn:aws:iam::*:root` と `Null aws:AssumedRoot = true`）で書く。`sts:AssumeRoot` の特権のセッションは break-glass が使えないときの回復の経路（repository-wide/ADR-0301 決定19）であり、どの SCP も、その task policy（S3UnlockBucketPolicy・SQSUnlockQueuePolicy）の Action を root のセッションに拒まない。
@@ -75,7 +92,7 @@ repository-wide/ADR-0207 (default-value-policy) 決定11 の記録。
 次は、新しい policy を付ける前に試す範囲（決定4・11）の記録である。
 
 - 外れる公式推奨: 新しい policy を、試し用の OU（Policy Staging）に置いた少数のアカウントで試してから広げること（Context の whitepaper の Policy Staging の OU と、小さな範囲で試す AWS の推奨）
-- 外れる理由: 試し用のアカウントを持たない。試しの器にできるのは守る env のアカウントだけで、拒まれなければ検知や安全側の設定を実際に変える要求を、そこで打つことになる
+- 外れる理由: 試し用のアカウントを持たない。試しの器にできるのは守る env のアカウントだけで、拒まれなければ検知や安全側の設定を実際に変える要求を、そこで打つことになる。先行させられる文は、Prod の14日以上前に NonProd へ付けるので（決定4）、範囲は env で狭まるが、NonProd は実際に使う env であり、試し用の OU ではない
 - ユースケース上の制約: policy は内部で生成し（決定2）、文書と付け先は Unit Test と Policy Test が固定する。付けた後に止まった経路は、各 env の CI の plan と apply の失敗で現れる
 - 影響
   - security: 文の誤りで拒むべき要求を拒まないとき、付けた後も気づかない（保証しないこと）
@@ -84,6 +101,8 @@ repository-wide/ADR-0207 (default-value-policy) 決定11 の記録。
 - 代替案
   - dev のアカウントを試し用の OU へ移して試す: その間 dev の apply と ops-migrate の受け入れを止め、検知を止める要求を dev で打つ
   - 試し専用のアカウントを置く: アカウントと、その中の CI の経路の費用と運用が増える
+  - env ごとに文書を分けて持つ: 例外の入れ替えも段に分けられるが、policy の数がほぼ倍になり、既に付いている policy を親から移すことになる
+- 7日と14日は、このリポジトリが選んだ値である。公式の値は見つからなかった。14日は週次の処理が2回通る長さで、月次の処理は収まらない
 - 見直し条件: 試し専用のアカウントを置くと決めたとき
 
 `NotAction` の一覧は、例の一覧に `chatbot:*` を足したもので、`config:*`・`kms:*`・`sts:*` を含む。例がそれらを外す理由は原文に無い。`chatbot:*` を足すことは、例の README が求める置き換えであり、Chatbot の文書の求めと Control Tower の control の一覧に従うので、公式推奨からの逸脱として記録しない（決定12）。
@@ -143,6 +162,10 @@ Root へ付けると、誤りが組織のすべてのアカウントを止める
 
 - 保証すること: policy の文書の形、reference の plan で、Root と各 OU と管理アカウントへの付け先が宣言と一致すること（`plan.organization_baseline_scp`）
 - 保証すること: どの SCP も、`sts:AssumeRoot` の回復の Action を root のセッションに拒まないこと（同）
+- 保証すること: Prod に新しく届く Deny の文が、変更の前に、NonProd に付いた先行の policy に在ったか、理由と issue を持つ宣言に名指されていること。文を本体の policy に足すことと、先行の policy から外すことが、同じ変更に無いこと（`plan.organization_baseline_transition`。管理アカウントの実 plan に掛ける）
+- 保証しないこと: 宣言した理由が本当であること、予告を出したこと、7日と14日が過ぎたこと。昇格の前に人が確かめる
+- 保証しないこと: AWS が変更を反映する間、拒否が途切れないこと
+- 保証しないこと: NonProd で支障の無かった拒否が、Prod でも支障を起こさないこと
 - 保証しないこと: SCP・RCP が実際に要求を拒むこと。実環境では試さず、文書と付け先の形だけを見る（決定11）
 - 保証しないこと: 管理アカウントの主体の操作。SCP と RCP は管理アカウントに効かない
 - 保証しないこと: service-linked role の操作。SCP と RCP は service-linked role に効かない
@@ -170,13 +193,14 @@ Root へ付けると、誤りが組織のすべてのアカウントを止める
 - Policy Test: `PLAN-ORG-04` が、`NotAction` を、文の形のすべてを専用の規則が閉じる文（使うリージョンの外への要求の拒否。`deny-enable-region` の `NotAction` の文）にだけ許し、その文が `Action` と `NotResource` を持たない Resource `"*"` の Deny であることを見る。拒む範囲は一覧に当たらない Action と読み、回復の Action を root のセッションに拒まないことも同じ規則で見る
 - Policy Test: `PLAN-ORG-15` が、使うリージョンの外への要求の拒否の文（`deny-enable-region` の `NotAction` の文）が1つで、`deny-enable-region` の文がそれと opt-in のリージョンの有効化の拒否の2つだけで、key が Sid・Effect・NotAction・Resource・Condition だけで、`NotAction` が宣言（AWS の例の一覧と `chatbot:*`）と件数まで一致し、条件が使うリージョン・例外・`Null aws:AssumedRoot` の3つだけであることを見る。例外は、CI の role の10（宣言のアカウントの ID と policy の名前の project から組む）と、立ち上げの中の env ごとの break-glass の role（宣言のアカウントの ID と、plan の break-glass の role の path と名前から組む）の和集合と、重複なく一致する。立ち上げの中の env は、宣言のメンバーの env のうち、plan に `deny-bootstrap-role` の付与が無い env とする
 - Policy Test: `PLAN-ORG-00`・`PLAN-ORG-01` が、`deny-detection-stop` に限って付け先の空の並びを受け、plan のどの付けもそれに当たらないことを見る
+- Policy Test: `conftest/plan/organization_baseline_transition.rego` が、管理アカウントの実 plan で、変更の前と後の policy を比べる。Pull Request と apply の前の両方で掛ける。変更の前の状態が読めないときと、宣言した例外が何にも当たらないときは落ちる。新しい組織を作る plan は対象にしない
 - 実環境: 付け先か文を変えた apply の後、止めてはならない経路が止まらないことを、各 env の CI の plan と apply の成功で見る。拒否そのものは確かめない（決定11）
 - 有効化の policy: Unit Test（文書の完全一致と付け先）、Contract Test（リージョンの集合を差し替える run）、`plan.organization_baseline_scp`（`PLAN-ORG-13`・`PLAN-ORG-14`）、`conftest/hcl/resource_order`（付けが委任管理者の指定に明示の依存を持つこと。管理アカウントへの GuardDuty の policy の付けは、GuardDuty の service-linked role にも明示の依存を持つこと）。実環境は、Inspector は `make setup-organization-baseline-inspector-check` で、範囲のアカウントの実効の policy と、Inspector の API で読んだ scan type ごとの状態を、scan type ごとに分けて見る。GuardDuty は `make setup-organization-baseline-guardduty-check` で付け先（管理アカウントへの直の付けを含む）・覆うアカウント・実効の policy（管理アカウントを含む）を、`make setup-organization-baseline-guardduty-member-check` で対象のアカウント（管理アカウントを含む）自身の detector と保護プランを見る。範囲が空のときは成功で終えない。付けた後に確認が通るまで待つ上限は、手順書が持つ
   - このリポジトリの開発に使う組織では、3つの入口は、宣言の形（Inspector は点検の間か止める間か、GuardDuty は止める形）に合わせて、実効の policy と状態を見る <!-- sample:line -->
 
 ## 影響
 
-policy を足す、付け先か文を変える変更は、この usecase の変更になる。RCP の付け先を変える変更は、他の変更と同じ昇格に混ぜない（決定4）。
+policy を足す、付け先か文を変える変更は、この usecase の変更になる。Deny の文を足す変更は、3回の昇格と21日以上を要する（決定4）。RCP の付け先を変える変更は、他の変更と同じ昇格に混ぜない（決定4）。
 
 ## 見直し条件
 
@@ -187,5 +211,6 @@ policy を足す、付け先か文を変える変更は、この usecase の変�
 - 公開の経路を持つユースケースが VPC Block Public Access の除外を設計したとき
 - AWS が SCP・RCP の評価の対象（管理アカウント、service-linked role、AssumeRoot のセッション）を変えたとき
 - 試し専用のアカウントを置くと決めたとき（決定4・11）
+- AWS が、SCP か RCP を広げるときの間隔の推奨を公開したとき（決定4）
 - Inspector が Lambda code scanning を、提供の無いリージョンで提供したとき
 - Inspector の policy の quota を AWS が公開したとき
