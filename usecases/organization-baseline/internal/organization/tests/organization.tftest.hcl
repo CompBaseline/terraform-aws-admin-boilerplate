@@ -142,6 +142,18 @@ run "policies" {
     error_message = "離脱と閉鎖の拒否の文書が違います。"
   }
 
+  # plan.organization_baseline_transition は、ID が plan で決まらない付けを、key の policy と付け先の名前で読む。
+  assert {
+    condition = alltrue([
+      for k, a in aws_organizations_policy_attachment.this :
+      a.policy_id == aws_organizations_policy.this[split("/", k)[0]].id && a.target_id == (
+        startswith(k, "deny-bootstrap-role/") ? aws_organizations_account.this[split("/", k)[1]].id :
+        k == "deny-leave-and-close/root" ? local.root_id : { for n, id in local.ou_ids : lower(n) => id }[split("/", k)[1]]
+      )
+    ])
+    error_message = "付けの key（<policy>/<付け先>）が、付ける policy と付け先を名指していません。"
+  }
+
   # 予告する文を足した変更は、この2つの期待値をその文に直す。
   assert {
     condition     = aws_organizations_policy.this["preview-scp"].content == aws_organizations_policy.this["deny-leave-and-close"].content

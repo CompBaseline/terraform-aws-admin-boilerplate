@@ -86,7 +86,9 @@ ou_id_set(f, when, names) := {id_of(f, when, ou_addresses[n]) | some n in names}
 prod_path_ids(f, when) := root_ids(f) | ou_id_set(f, when, prod_path_ous)
 
 # Prod に届かないと言い切れる付け先。ここに無い付け先は、ID が plan で決まらないものも含めて、Prod に届くと読む。
-outside_ids(f, when) := (ou_id_set(f, when, outside_ous) | management_ids(f)) | {id |
+outside_ids(f, when) := (ou_id_set(f, when, outside_ous) | management_ids(f)) | outside_accounts(f, when)
+
+outside_accounts(f, when) := {id |
 	some rc in changes(f, "aws_organizations_account")
 	v := side(rc, when)
 	v.parent_id in ou_id_set(f, when, outside_ous)
@@ -200,8 +202,8 @@ reaching contains {"path": f.path, "policy": policy_key(rc.address), "type": sid
 added contains r if {
 	some r in reaching
 	f := file_of(r.path)
-	before := reached_before(f, r.type, prod_path_ids(f, "before") | {r.target})
-	not covered(r.form, before)
+	before := reached_before(f, r.type, prod_path_ids(f, "before") | ({r.target} - outside_ids(f, "before")))
+	not covered(r.form, before, exempt_accounts(f, r.type))
 }
 
 file_of(path) := f if {
@@ -209,17 +211,23 @@ file_of(path) := f if {
 	f.path == path
 }
 
-covered(form_after, before) if {
+# SCP が拒むのは、主体のアカウントの要求だけである。変更の前も後も Prod の外に在るアカウントの主体を例外から外しても、Prod の要求は
+# 新しく拒まれない。RCP は、外のアカウントの主体が Prod の resource へ出す要求を拒むので、そう読まない。
+exempt_accounts(f, "SERVICE_CONTROL_POLICY") := outside_accounts(f, "before") & outside_accounts(f, "after")
+
+exempt_accounts(_, "RESOURCE_CONTROL_POLICY") := set()
+
+covered(form_after, before, exempt) if {
 	form_after in before
 } else if {
 	some b in before
-	no_wider(form_after, b)
+	no_wider(form_after, b, exempt)
 } else if {
 	# 文を併せただけの変更。Action と Resource の組ごとに、それを拒んでいた文が在る。
 	every action in pieces(form_after.action) {
 		every resource in pieces(form_after.resource) {
 			some b in before
-			no_wider(object.union(form_after, {"action": action, "resource": resource}), b)
+			no_wider(object.union(form_after, {"action": action, "resource": resource}), b, exempt)
 		}
 	}
 }
@@ -228,9 +236,9 @@ pieces(null) := {null}
 
 pieces(xs) := {{x} | some x in xs} if is_set(xs)
 
-# n が拒む要求は、すべて b も拒む。Action と Resource を減らす、NotAction と NotResource を足す、条件を足す、
-# 否定の条件の値（例外）を足す変更だけをそう読む。ほかの違いは広がったと読む。
-no_wider(n, b) if {
+# n が拒む要求は、すべて b も拒む。Action と Resource を減らすか狭い pattern にする、NotAction と NotResource を足す、条件を足す、
+# 否定の条件の値（例外）を足す、ほかの条件の値を減らす変更だけをそう読む。ほかの違いは広がったと読む。
+no_wider(n, b, exempt) if {
 	object.remove(n, narrowable) == object.remove(b, narrowable)
 	fewer(n.action, b.action)
 	fewer(n.resource, b.resource)
@@ -238,7 +246,7 @@ no_wider(n, b) if {
 	fewer(b.not_resource, n.not_resource)
 	every c in b.condition {
 		some d in n.condition
-		condition_no_wider(d, c)
+		condition_no_wider(d, c, exempt)
 	}
 }
 
@@ -249,16 +257,37 @@ fewer(null, null) := true
 fewer(xs, ys) if {
 	is_set(xs)
 	is_set(ys)
-	count(xs - ys) == 0
+	every x in xs - ys {
+		some y in ys
+		within(x, y)
+	}
 }
 
-condition_no_wider(d, c) if d == c
+# pattern y に当たる文字列が、pattern x に当たる文字列をすべて含む。x の * は、y の * にだけ含まれる。
+within(x, y) if {
+	contains(y, "*")
+	parts := [replace(regex.replace(part, `[^A-Za-z0-9?]`, `\$0`), "?", "[^*]") | some part in split(y, "*")]
+	regex.match(sprintf("^%s$", [concat(".*", parts)]), x)
+}
 
-condition_no_wider(d, c) if {
+condition_no_wider(d, c, _) if d == c
+
+condition_no_wider(d, c, exempt) if {
 	d[0] == c[0]
 	d[1] == c[1]
 	negated(c[0])
-	count(c[2] - d[2]) == 0
+	every v in c[2] - d[2] {
+		d[1] == "aws:principalarn"
+		split(v, ":")[4] in exempt
+	}
+}
+
+condition_no_wider(d, c, _) if {
+	d[0] == c[0]
+	d[1] == c[1]
+	not negated(c[0])
+	count(d[2]) > 0
+	count(d[2] - c[2]) == 0
 }
 
 # 値を1つ足すほど当たる要求が減る演算子（StringNotEquals・ArnNotLike など）。
@@ -273,11 +302,38 @@ previewed(f, type, when) := {s.form |
 	target_of(a, when) == id_of(f, when, ou_addresses.NonProd)
 	not interrupted([rc, a], when)
 	some s in deny_statements(rc, when)
+	not bound_to_prod(f, s.form)
+}
+
+# NonProd の主体と resource には当たらない文。NonProd に付けても、何も予告しない（organization-baseline/ADR-0101 決定4）。
+# 対象の側（Resource と、否定でない条件の値）が、アカウント・OU・組織の path の ID か、Prod のアカウントの env の名前を持つ文をそう読む。
+bound_to_prod(f, form) if {
+	some v in (form.resource | {v | some c in form.condition; not negated(c[0]); some v in c[2]})
+	names_place(f, v)
+}
+
+names_place(f, v) if {
+	some rc in changes(f, "aws_organizations_account")
+	contains(v, side(rc, "after").id)
+}
+
+names_place(_, v) if regex.match(`\b(ou-[a-z0-9]+-|o-[a-z0-9]+/)`, v)
+
+names_place(_, v) if {
+	some env, a in object.get(cfg, "accounts", {})
+	a.ou == "Prod"
+	env in regex.split(`[^A-Za-z0-9]+`, v)
 }
 
 interrupted(rcs, "after") if {
 	some rc in rcs
 	"delete" in rc.change.actions
+}
+
+# 別の address に作り直した policy か付け。前のものが先に消えうる。
+interrupted(rcs, "after") if {
+	some rc in rcs
+	not exists(rc, "before")
 }
 
 unpreviewed contains r if {
@@ -290,7 +346,7 @@ excepted(r) if {
 	some e in exceptions
 	e.policy == r.policy
 	e.statement == r.sid
-	count({u.form | some u in unpreviewed; u.path == r.path; u.policy == r.policy; u.sid == r.sid}) == 1
+	count({u.form | some u in added; u.path == r.path; u.policy == r.policy; u.sid == r.sid}) == 1
 }
 
 exceptions_ok if {
@@ -334,6 +390,15 @@ deny contains msg if {
 	not rc.change.actions in absent
 	not exists(rc, when)
 	msg := sprintf("[PLAN-OBT-00] %s: %s の変更の%sの値がありません", [f.path, rc.address, side_label[when]])
+}
+
+# 管理から外した policy と付けは AWS に残って効き続けるが、変更の後の値には現れない。
+deny contains msg if {
+	some f in files
+	some type in read_types
+	some rc in changes(f, type)
+	"forget" in rc.change.actions
+	msg := sprintf("[PLAN-OBT-00] %s: %s を、消さずに管理から外しています。残る付けが拒むものを読めなくなります", [f.path, rc.address])
 }
 
 deny contains msg if {
@@ -452,6 +517,26 @@ deny contains msg if {
 	r.form in previewed(f, r.type, "before")
 	not r.form in previewed(f, r.type, "after")
 	msg := sprintf("[PLAN-OBT-02] %s: %s の文 %q を足す変更が、同じ文を %s から外しています。外すのは、足した後の別の昇格にしてください", [r.path, r.policy, r.sid, preview_policies[r.type]])
+}
+
+# 昇格の外で書き換わった予告の policy と付けは、先の昇格で予告した証拠にならない。
+deny contains msg if {
+	some r in added
+	f := file_of(r.path)
+	r.form in previewed(f, r.type, "before")
+	some rc in array.concat(changes(f, "aws_organizations_policy"), changes(f, "aws_organizations_policy_attachment"))
+	previews(f, rc, r.type)
+	some d in object.get(f.contents, "resource_drift", [])
+	d.address == rc.address
+	msg := sprintf("[PLAN-OBT-02] %s: %s の文 %q の予告を持つ %s が、Terraform の外で変わっています。宣言の値に戻す昇格を先にしてください", [r.path, r.policy, r.sid, rc.address])
+}
+
+previews(_, rc, type) if rc.address == policy_addresses[preview_policies[type]]
+
+previews(f, a, type) if {
+	some rc in changes(f, "aws_organizations_policy")
+	rc.address == policy_addresses[preview_policies[type]]
+	attaches(a, rc, "before")
 }
 
 deny contains msg if {

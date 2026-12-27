@@ -21,7 +21,7 @@ decl := {"organization_baseline": {
 	"organization": org_addr,
 	"organizational_units": ou_addrs,
 	"policies": {k: policy_addr(k) | some k in ["preview-scp", "preview-rcp", "owner-scp", "owner-rcp", "deny-bootstrap-role"]},
-	"accounts": {env: {"address": account_addr(env)} | some env in ["prd", "dev", "new"]},
+	"accounts": {env: {"address": account_addr(env), "ou": ou} | some env, ou in {"prd": "Prod", "dev": "NonProd", "new": "NonProd"}},
 	"prod_without_preview": [],
 }}
 
@@ -194,6 +194,50 @@ test_violation_preview_detached_with_owner_change if {
 	only(p.deny, "[PLAN-OBT-02]") with input as file(array.concat(array.concat(frame, detached), policies)) with data.policy_plan as decl
 }
 
+previewed_change(statement) := plan([scp("preview-scp", [statement], [statement]), previews_idle[1], scp("owner-scp", [kept], [kept, statement]), owners_same[1]])
+
+# NonProd の主体と resource に当たらない文は、予告の policy に在っても予告されていない。
+test_violation_previewed_statement_bound_to_prod if {
+	bound := [
+		{"Condition": {"StringEquals": {"aws:PrincipalAccount": "prd-account"}}},
+		{"Condition": {"StringLike": {"aws:PrincipalOrgPaths": "o-exampleorg1/r-ab12/x/*"}}},
+		{"Condition": {"StringLike": {"aws:PrincipalOrgPaths": "*/ou-ab12-prd00001/*"}}},
+		{"Resource": "arn:aws:iam::*:role/x-prd-y"},
+		{"Resource": "arn:aws:iam::prd-account:role/x"},
+	]
+	every part in bound {
+		only(p.deny, "[PLAN-OBT-01]") with input as previewed_change(object.union(object.remove(new_statement, {"Resource"}), object.union({"Resource": "*"}, part))) with data.policy_plan as decl
+	}
+	free := [
+		{"Condition": {"ArnNotLike": {"aws:PrincipalArn": "arn:aws:iam::prd-account:role/x"}}},
+		{"Condition": {"StringEquals": {"aws:PrincipalOrgID": "o-exampleorg1"}}},
+		{"Resource": "arn:aws:iam::*:role/x-prdx-dev"},
+	]
+	every part in free {
+		count(p.deny) == 0 with input as previewed_change(object.union(new_statement, part)) with data.policy_plan as decl
+	}
+}
+
+# 予告の policy か付けを別の address に作り直す変更は、前のものが先に消えうる。
+test_violation_preview_recreated_at_another_address if {
+	renamed := object.union(attach_change("preview-scp", "NonProd", false, true), {"address": "x.aws_organizations_policy_attachment.renamed"})
+	others := [attach_change("preview-scp", "NonProd", true, false), renamed, attach("preview-rcp", "NonProd"), attach("owner-scp", "Workloads"), attach("owner-rcp", "Workloads")]
+	policies := [scp("preview-scp", [new_statement], [new_statement]), previews_idle[1], scp("owner-scp", [kept], [kept, new_statement]), owners_same[1]]
+	only(p.deny, "[PLAN-OBT-02]") with input as file(array.concat(array.concat(frame, others), policies)) with data.policy_plan as decl
+}
+
+# 昇格の外で書き換わった予告は、予告の証拠にならない。
+drifted(address) := json.patch(previewed_change(new_statement), [{"op": "add", "path": "/0/contents/resource_drift", "value": [{"address": address}]}])
+
+test_violation_preview_drifted if {
+	every address in [policy_addr("preview-scp"), attached[0].address] {
+		only(p.deny, "[PLAN-OBT-02]") with input as drifted(address) with data.policy_plan as decl
+	}
+	every address in [policy_addr("preview-rcp"), policy_addr("owner-scp"), attached[1].address] {
+		count(p.deny) == 0 with input as drifted(address) with data.policy_plan as decl
+	}
+}
+
 replaced(rc) := object.union(rc, {"change": {"actions": ["delete", "create"]}})
 
 # 予告の policy か付けを置き換える変更は、予告が途切れる。
@@ -210,6 +254,7 @@ narrowed := {
 	"removes_action": object.union(kept, {"Action": "a:One"}),
 	"adds_exception": object.union(kept, {"Condition": {"ArnNotLike": {"aws:PrincipalArn": ["arn:x", "arn:y", "arn:z"]}}}),
 	"other_case": object.union(object.remove(kept, {"Condition"}), {"Action": ["A:one", "a:TWO"], "Condition": {"arnnotlike": {"AWS:principalarn": ["arn:x", "arn:y"]}}}),
+	"narrows_resource": object.union(kept, {"Resource": "arn:aws:s3:::x"}),
 	"adds_condition": object.union(kept, {"Condition": {"Null": {"aws:AssumedRoot": "true"}}}),
 }
 
@@ -247,7 +292,8 @@ widened := {
 	"replaces_exception": object.union(kept, {"Condition": {"ArnNotLike": {"aws:PrincipalArn": ["arn:x", "arn:z"]}}}),
 	"changes_condition_key": object.union(object.remove(kept, {"Condition"}), {"Condition": {"ArnNotLike": {"aws:SourceArn": ["arn:x", "arn:y"]}}}),
 	"removes_condition": object.remove(kept, {"Condition"}),
-	"changes_resource": object.union(kept, {"Resource": "arn:aws:s3:::x"}),
+	"widens_pattern": object.union(kept, {"Action": ["a:O*", "a:Two"]}),
+	"pattern_dot_is_literal": object.union(kept, {"Action": ["aXOne", "a:Two"]}),
 	"changes_principal": object.union(kept, {"Principal": "*"}),
 	"changes_operator": object.union(object.remove(kept, {"Condition"}), {"Condition": {"StringNotEquals": {"aws:PrincipalArn": ["arn:x", "arn:y"]}}}),
 	"action_to_not_action": object.union(object.remove(kept, {"Action"}), {"NotAction": ["a:One", "a:Two"]}),
@@ -281,6 +327,49 @@ test_not_resource_reads_the_other_way if {
 }
 
 only_for(xs) := object.union(new_statement, {"Condition": {"StringEquals": {"aws:RequestedRegion": xs}}})
+
+# pattern の中の記号と ? を、文字どおりか1字と読む。
+pattern(x) := object.union(new_statement, {"Resource": x})
+
+test_pattern_reading if {
+	every pair in [["a.b*", "a.bc"], ["a?c*", "abcd"], ["a?c*", "a?c*"], ["*", "a*b"], ["a*c", "abc"], ["a*", "a?"]] {
+		count(p.deny) == 0 with input as owner_change([pattern(pair[0])], [pattern(pair[1])]) with data.policy_plan as decl
+	}
+	every pair in [["a.b*", "aXbc"], ["a?c*", "a*c"], ["a?c*", "abbc"], ["a*c", "abcd"], ["a?", "ab"], ["b*", "ab"]] {
+		only(p.deny, "[PLAN-OBT-01]") with input as owner_change([pattern(pair[0])], [pattern(pair[1])]) with data.policy_plan as decl
+	}
+}
+
+# 例外から外した主体が、Prod の外に居続けるアカウントのものなら、Prod の要求は新しく拒まれない。
+except_principals(xs) := object.union(new_statement, {"Condition": {"ArnNotLike": {"aws:PrincipalArn": xs}}})
+
+role_of(id) := sprintf("arn:aws:iam::%s:role/x", [id])
+
+by_source(xs) := object.union(new_statement, {"Condition": {"ArnNotLike": {"aws:SourceArn": xs}}})
+
+test_exception_removed_for_an_account_outside_prod if {
+	all_roles := [role_of("dev-account"), role_of("prd-account"), role_of("*")]
+	count(p.deny) == 0 with input as owner_change([except_principals(all_roles)], [except_principals([all_roles[1], all_roles[2]])]) with data.policy_plan as decl
+	every i in [1, 2] {
+		only(p.deny, "[PLAN-OBT-01]") with input as owner_change([except_principals(all_roles)], [except_principals([r | some j, r in all_roles; j != i])]) with data.policy_plan as decl
+	}
+	only(p.deny, "[PLAN-OBT-01]") with input as owner_change([by_source(all_roles)], [by_source([all_roles[1], all_roles[2]])]) with data.policy_plan as decl
+
+	# RCP は、外のアカウントの主体が Prod の resource へ出す要求を新しく拒む。
+	rcp_plan := plan([previews_idle[0], previews_idle[1], owners_same[0], rcp("owner-rcp", [except_principals(all_roles)], [except_principals([all_roles[1], all_roles[2]])])])
+	only(p.deny, "[PLAN-OBT-01]") with input as rcp_plan with data.policy_plan as decl
+}
+
+test_exception_removed_while_the_account_moves if {
+	moving := change(account_addr("new"), "aws_organizations_account", {"id": "new-account", "parent_id": ou_ids.NonProd}, {"id": "new-account", "parent_id": ou_ids.Prod})
+	policies := [scp("owner-scp", [except_principals([role_of("new-account"), "x"])], [except_principals(["x"])])]
+	only(p.deny, "[PLAN-OBT-01]") with input as attachment_plan([attach("owner-scp", "Workloads"), moving], policies) with data.policy_plan as decl
+}
+
+test_pass_positive_condition_value_removed if {
+	count(p.deny) == 0 with input as owner_change([only_for(["r1", "r2"])], [only_for(["r1"])]) with data.policy_plan as decl
+	only(p.deny, "[PLAN-OBT-01]") with input as owner_change([only_for(["r1"])], [only_for([])]) with data.policy_plan as decl
+}
 
 # 肯定の条件の値を足すと、当たる要求が増える。
 test_violation_positive_condition_value_added if {
@@ -325,6 +414,12 @@ test_pass_already_on_root_or_prod if {
 test_violation_attached_to_account_moving_to_prod if {
 	moving := change(account_addr("new"), "aws_organizations_account", {"id": "new-account", "parent_id": ou_ids.NonProd}, {"id": "new-account", "parent_id": ou_ids.Prod})
 	only(p.deny, "[PLAN-OBT-01]") with input as attachment_plan([moving, attach_change("owner-scp", "new-account", false, true)], [owner_new]) with data.policy_plan as decl
+}
+
+# アカウントに直に付いた文は、アカウントが Prod へ移る変更で、Prod に新しく届く。
+test_violation_attached_account_moves_to_prod if {
+	moving := change(account_addr("new"), "aws_organizations_account", {"id": "new-account", "parent_id": ou_ids.NonProd}, {"id": "new-account", "parent_id": ou_ids.Prod})
+	only(p.deny, "[PLAN-OBT-01]") with input as attachment_plan([moving, attach("owner-scp", "new-account")], [owner_new]) with data.policy_plan as decl
 }
 
 # 文を別の policy へ移しても、Prod に届く文は増えない。
@@ -419,6 +514,8 @@ test_pass_excepted_statement if {
 test_violation_exception_matches_two_statements if {
 	second := object.union(new_statement, {"Action": "b:Delete"})
 	only(p.deny, "[PLAN-OBT-01]") with input as owner_change([kept], [kept, new_statement, second]) with data.policy_plan as with_exceptions([exception])
+	one_previewed := plan([scp("preview-scp", [new_statement], [new_statement]), previews_idle[1], scp("owner-scp", [kept], [kept, new_statement, second]), owners_same[1]])
+	only(p.deny, "[PLAN-OBT-01]") with input as one_previewed with data.policy_plan as with_exceptions([exception])
 }
 
 test_violation_exception_names_another_statement if {
@@ -496,10 +593,17 @@ test_violation_side_missing if {
 	}
 }
 
-test_pass_policy_deleted_or_forgotten if {
-	every actions in [["delete"], ["forget"]] {
-		gone := [object.union(rc, {"change": {"actions": actions}}) | some rc in [attach_change("deny-bootstrap-role", "Workloads", true, false), scp("deny-bootstrap-role", [new_statement], null)]]
-		count(p.deny) == 0 with input as plan(array.concat(array.concat(previews_idle, owners_same), gone)) with data.policy_plan as decl
+gone := [attach_change("deny-bootstrap-role", "Workloads", true, false), scp("deny-bootstrap-role", [new_statement], null)]
+
+test_pass_policy_deleted if {
+	count(p.deny) == 0 with input as plan(array.concat(array.concat(previews_idle, owners_same), gone)) with data.policy_plan as decl
+}
+
+# 管理から外しただけの付けと policy は、AWS に残って効き続ける。
+test_violation_forgotten if {
+	every i in [0, 1] {
+		forgotten := json.patch(gone, [{"op": "replace", "path": sprintf("/%d/change/actions", [i]), "value": ["forget"]}])
+		only(p.deny, sprintf("[PLAN-OBT-00] admin-identity.json: %s を、消さずに", [gone[i].address])) with input as plan(array.concat(array.concat(previews_idle, owners_same), forgotten)) with data.policy_plan as decl
 	}
 }
 
