@@ -540,7 +540,7 @@ func Test_run(t *testing.T) {
 func Test_runWith(t *testing.T) {
 	t.Parallel()
 
-	for sub, want := range map[string]time.Duration{"push": pushTimeout, "fetch": commandTimeout} {
+	for sub, want := range map[string]time.Duration{"push": 10 * time.Minute, "fetch": 120 * time.Second} {
 		t.Run("git "+sub+" は "+want.String()+" で打ち切る", func(t *testing.T) {
 			t.Parallel()
 			start := time.Now()

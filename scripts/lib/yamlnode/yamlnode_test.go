@@ -1,7 +1,6 @@
 package yamlnode
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,7 +32,7 @@ func TestDocument(t *testing.T) {
 		want error
 		msg  string
 	}{
-		"YAML として読めない": {"a: [\n", 1, ErrSyntax, "yaml: "},
+		"YAML として読めない": {"a: [\n", 1, ErrSyntax, "yaml: .+"},
 		"空の文書":         {"", 1, ErrRoot, "最上位が mapping ではありません"},
 		"最上位が並び":       {"- a\n", 1, ErrRoot, "最上位が mapping ではありません"},
 		"同じキーの2つ目を持つ":  {"a:\n  b: 1\n  b: 2\n", 3, ErrOpaque, "同じキー（b）の2つ目は使えません"},
@@ -44,7 +43,7 @@ func TestDocument(t *testing.T) {
 			require.ErrorIs(t, err, c.want)
 			assert.Equal(t, c.line, line)
 			assert.Nil(t, root)
-			assert.True(t, strings.HasPrefix(err.Error(), c.msg), err.Error())
+			assert.Regexp(t, "^"+c.msg+"$", err.Error())
 		})
 	}
 }
