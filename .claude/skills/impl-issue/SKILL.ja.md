@@ -639,7 +639,7 @@ CI が落ち着いたら、宛先の先端の木で `make ci-verdict PR=<n>` を
 
 そのうえで、merge の前に訊く。停止の一覧の行5 は merge そのものをユーザーに置くので、緑の検査は問いへの答えでは
 なく、問いの前提である。CI が何と言ったかと実行時の確認が何を見つけたかを報告する。承認の後、merge の直前に
-もう一度 `make ci-verdict PR=<n>` を打ち、0 で終わったら、表示された head を指定して
+もう一度 `make ci-verdict PR=<n>` を打ち、0 で終わり、表示された head が承認されたものと同じなら、その head を指定して
 `gh pr merge <n> --merge --match-head-commit <SHA>` で merge する。merge が成功した後に:
 
 ```bash

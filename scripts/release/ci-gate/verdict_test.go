@@ -3,8 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,22 +17,27 @@ import (
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/checksdecl"
+	"scripts/lib/checktriggers"
+	"scripts/lib/removaltouch"
 	"scripts/lib/xerrors"
 )
 
 // verdictWorld は、確認のコマンドが読むもの一式。どの欄も、読むたびに今の値を返す。
 type verdictWorld struct {
-	git      fakeGit
-	info     pullInfo
-	pull     pullState
-	tip      string
-	merge    string
-	parents  []string
-	tools    []string
-	runs     []wfRun
-	allowed  bool
+	git     fakeGit
+	info    pullInfo
+	pull    pullState
+	tip     string
+	parents []string
+	tools   []string
+	runs    []wfRun
+	jobs    map[int64][]runJob
+	unread  int // jobs の総数のうち、読めなかった件数
+	// sample:begin
+	allowed bool
+	// sample:end
 	fetched  []string
-	lists    int
+	infos    int
 	onSecond func(w *verdictWorld) // 合格の直前の読み直しの前に、世界を変える
 	errs     map[string]error
 }
@@ -36,14 +45,14 @@ type verdictWorld struct {
 // newVerdictWorld は、走るべき検査 always と go が成功した、線を宛先とする Pull Request の世界を返す。
 func newVerdictWorld() *verdictWorld {
 	g := repoOf(repoDecl, map[string]string{"a/b.go": "package b\n"})
-	g.trees["m"] = g.trees["head"]
+	g.trees["m"] = maps.Clone(g.trees["head"])
+	delete(g.trees["head"], checksdecl.File) // head だけの木の宣言は読まない
 	ok := true
 	return &verdictWorld{
 		git:     g,
-		info:    pullInfo{number: 7, state: "open", mergeable: &ok, updatedAt: t0.Add(-time.Hour), headSHA: "head", headRef: "feature/x", headRepo: 100, base: prTarget},
+		info:    pullInfo{number: 7, state: "open", mergeable: &ok, updatedAt: t0.Add(-time.Hour), readAt: t0, merge: "m", headSHA: "head", headRef: "feature/x", headRepo: 100, base: prTarget},
 		pull:    pullState{headSHA: "head", base: prTarget},
 		tip:     "base",
-		merge:   "m",
 		parents: []string{"base", "head"},
 		runs:    []wfRun{verdictRun(1, "always", "success"), verdictRun(2, "go", "success")},
 		errs:    map[string]error{},
@@ -57,25 +66,59 @@ func verdictRun(id int64, name, conclusion string) wfRun {
 
 func (w *verdictWorld) reader() gitReader {
 	g := w.git.reader()
-	g.parents = func(string) ([]string, error) { return w.parents, w.errs["parents"] }
-	g.tips = func(string, int) (string, string, error) { return w.tip, w.merge, w.errs["tips"] }
+	g.patch = func(string) ([]byte, error) {
+		var b strings.Builder
+		for _, f := range w.git.files {
+			b.WriteString("diff --git a/" + f + " b/" + f + "\nnew file mode 100644\n--- /dev/null\n+++ b/" + f + "\n@@ -0,0 +1 @@\n+x\n")
+		}
+		return []byte(b.String()), nil
+	}
+	g.parents = func(rev string) ([]string, error) {
+		if rev != w.info.merge {
+			return nil, xerrors.Wrapf(errGit, "偽の git: %s の親は読みません", rev)
+		}
+		return w.parents, w.errs["parents"]
+	}
 	g.fetch = func(revs ...string) error { w.fetched = append(w.fetched, revs...); return w.errs["fetch"] }
-	g.toolDiff = func(string) ([]string, error) { return w.tools, w.errs["tools"] }
+	g.toolDiff = func(rev string) ([]string, error) {
+		if rev != w.tip {
+			return nil, xerrors.Wrapf(errGit, "偽の git: %s の道具とは比べません", rev)
+		}
+		return w.tools, w.errs["tools"]
+	}
 	return g
 }
 
 func (w *verdictWorld) api() runsAPI {
 	return runsAPI{
 		list: func(context.Context, runsQuery) ([]wfRun, rateInfo, error) {
-			w.lists++
-			if w.lists == 2 && w.onSecond != nil {
-				w.onSecond(w)
-			}
 			return w.runs, rateInfo{remaining: 900}, w.errs["list"]
 		},
-		jobs: func(context.Context, int64, int) ([]runJob, int, error) { return nil, 0, nil },
-		pull: func(context.Context, int) (pullState, error) { return w.pull, w.errs["pull"] },
-		info: func(context.Context, int) (pullInfo, error) { return w.info, w.errs["info"] },
+		jobs: func(_ context.Context, id int64, _ int) ([]runJob, int, error) {
+			return w.jobs[id], len(w.jobs[id]) + w.unread, w.errs["jobs"]
+		},
+		pull: func(_ context.Context, number int) (pullState, error) {
+			if number != 7 {
+				return pullState{}, xerrors.Wrapf(errRunsAPI, "偽の API: Pull Request %d は読みません", number)
+			}
+			return w.pull, w.errs["pull"]
+		},
+		info: func(_ context.Context, number int) (pullInfo, error) {
+			if number != 7 {
+				return pullInfo{}, xerrors.Wrapf(errRunsAPI, "偽の API: Pull Request %d は読みません", number)
+			}
+			w.infos++
+			if w.infos == 2 && w.onSecond != nil {
+				w.onSecond(w)
+			}
+			return w.info, w.errs["info"]
+		},
+		tip: func(_ context.Context, branch string) (string, error) {
+			if branch != w.info.base {
+				return "", xerrors.Wrapf(errRunsAPI, "偽の API: ブランチ %s は読みません", branch)
+			}
+			return w.tip, w.errs["tips"]
+		},
 		// sample:begin
 		autoMerge: func(context.Context) (bool, error) { return w.allowed, w.errs["auto"] },
 		// sample:end
@@ -102,13 +145,25 @@ func Test_runVerdict(t *testing.T) {
 		assert.Contains(t, out, mergeCommand)
 		assert.Contains(t, out, "head head、宛先 "+prTarget+"（base）")
 		assert.Equal(t, []string{"base", "m"}, w.fetched)
-		assert.Equal(t, 2, w.lists, "合格の直前に読み直す")
+		assert.Equal(t, 2, w.infos, "合格の直前に読み直す")
 	})
 
-	t.Run("番号が無ければ使い方の誤り", func(t *testing.T) {
+	t.Run("必須でない検査の失敗・作成の直後・読めない題は、表に出すだけで合否に数えない", func(t *testing.T) {
 		t.Parallel()
 		w := newVerdictWorld()
-		require.ErrorIs(t, runVerdict(options{}, w.reader(), w.api(), "o/r", newFakeClock().clock(), &bytes.Buffer{}), errUsage)
+		decl := strings.Replace(repoDecl, `"checks": [`, `"checks": [
+	{"name": "extra", "workflow": "extra.yaml", "paths": [], "scope": "change", "required": false},
+	{"name": "other", "workflow": "other.yaml", "paths": [], "scope": "change", "required": false},`, 1)
+		w.git.trees["base"][checksdecl.File], w.git.trees["m"][checksdecl.File] = decl, decl
+		extra, other := verdictRun(3, "extra", "failure"), verdictRun(4, "other", "failure")
+		extra.CreatedAt, other.DisplayTitle = t0, "読めない題"
+		w.runs = append(w.runs, extra, other)
+		w.onSecond = func(w *verdictWorld) { w.runs[2].RunAttempt = 2 }
+		out, err := w.run()
+		require.NoError(t, err, out)
+		assert.Contains(t, out, mergeCommand)
+		assert.Regexp(t, `(?m)^\| extra \| いいえ .*failure.* - \|$`, out)
+		assert.Regexp(t, `(?m)^\| go \| はい .*success.* ✅ \|$`, out)
 	})
 }
 
@@ -127,17 +182,21 @@ func Test_runVerdict_rejects(t *testing.T) {
 		edit func(w *verdictWorld)
 		want error
 	}{
-		"走るべき検査が失敗":             {func(w *verdictWorld) { w.runs[1] = verdictRun(2, "go", "failure") }, errFailed},
-		"走るべき検査が取り消し":           {func(w *verdictWorld) { w.runs[1] = verdictRun(2, "go", "cancelled") }, errFailed},
-		"走るべき検査が skipped":       {func(w *verdictWorld) { w.runs[1] = verdictRun(2, "go", "skipped") }, errFailed},
-		"成功の後の新しい run が失敗":      {func(w *verdictWorld) { w.runs = append(w.runs, verdictRun(3, "go", "failure")) }, errFailed},
-		"走るべき検査が未完了":            {func(w *verdictWorld) { w.runs[1] = running }, errUnfinished},
-		"走るべき検査の run が無い":       {func(w *verdictWorld) { w.runs = w.runs[:1] }, errNoRun},
-		"run が1件も無い":            {func(w *verdictWorld) { w.runs = nil }, errNoRun},
-		"別の Pull Request の run": {func(w *verdictWorld) { w.runs[1] = other }, errNoRun},
-		"題を読めない、より新しい run":      {func(w *verdictWorld) { w.runs = append(w.runs, unread) }, errUnreadTitle},
-		"run の作成の直後":            {func(w *verdictWorld) { w.runs[1].CreatedAt = t0.Add(-settleTime + time.Second) }, errUnsettled},
-		"Pull Request の更新の直後":   {func(w *verdictWorld) { w.info.updatedAt = t0.Add(-historyLag + time.Second) }, errUnsettled},
+		"走るべき検査が失敗":                    {func(w *verdictWorld) { w.runs[1] = verdictRun(2, "go", "failure") }, errFailed},
+		"走るべき検査が取り消し":                  {func(w *verdictWorld) { w.runs[1] = verdictRun(2, "go", "cancelled") }, errFailed},
+		"走るべき検査が skipped":              {func(w *verdictWorld) { w.runs[1] = verdictRun(2, "go", "skipped") }, errFailed},
+		"成功の後の新しい run が失敗":             {func(w *verdictWorld) { w.runs = append(w.runs, verdictRun(3, "go", "failure")) }, errFailed},
+		"走るべき検査が未完了":                   {func(w *verdictWorld) { w.runs[1] = running }, errUnfinished},
+		"走るべき検査の run が無い":              {func(w *verdictWorld) { w.runs = w.runs[:1] }, errNoRun},
+		"run が1件も無い":                   {func(w *verdictWorld) { w.runs = nil }, errNoRun},
+		"別の Pull Request の run":        {func(w *verdictWorld) { w.runs[1] = other }, errNoRun},
+		"題を読めない、より新しい run":             {func(w *verdictWorld) { w.runs = append(w.runs, unread) }, errUnreadTitle},
+		"run の作成の直後":                   {func(w *verdictWorld) { w.runs[1].CreatedAt = t0.Add(-settleTime + time.Second) }, errUnsettled},
+		"Pull Request の更新の直後":          {func(w *verdictWorld) { w.info.updatedAt = t0.Add(-historyLag + time.Second) }, errUnsettled},
+		"merge の結果の木だけが求める検査の run が無い": {func(w *verdictWorld) { w.git.trees["m"][checksdecl.File] = addedDecl }, errNoRun},
+		"merge の結果の宣言を読めない":            {func(w *verdictWorld) { delete(w.git.trees["m"], checksdecl.File) }, errGit},
+		"merge の結果が無い":                 {func(w *verdictWorld) { w.info.merge = "" }, errStaleMerge},
+		"2つの API の base が違う":           {func(w *verdictWorld) { w.pull.base = "hotfix/v0.2.1" }, errMoved},
 		"base を変えて戻した後に走っていない": {func(w *verdictWorld) {
 			w.pull.changes = []baseChange{{At: t0.Add(-30 * time.Minute), From: "x", To: prTarget}}
 		}, errNoRun},
@@ -151,9 +210,8 @@ func Test_runVerdict_rejects(t *testing.T) {
 		"merge の結果の head が違う": {func(w *verdictWorld) { w.parents = []string{"base", "old"} }, errStaleMerge},
 		"2つの API の head が違う":  {func(w *verdictWorld) { w.pull.headSHA = "newer" }, errMoved},
 		"検査の宣言を無断で外す": {func(w *verdictWorld) {
-			g := repoOf(repoDecl, removedGoHead)
-			g.trees["m"] = g.trees["head"]
-			w.git = g
+			w.git = repoOf(repoDecl, removedGoHead)
+			w.git.trees["m"] = w.git.trees["head"]
 		}, errRemoved},
 		"合否に数える検査が無い": {func(w *verdictWorld) {
 			g := repoOf(`{"checks": [{"name": "go", "workflow": "go.yaml", "paths": ["**/*.go"], "scope": "tree", "required": false}]}`, map[string]string{"a/b.go": "package b\n"})
@@ -172,6 +230,104 @@ func Test_runVerdict_rejects(t *testing.T) {
 	}
 }
 
+// 文書だけを変えた Pull Request では go は走るべきでないが、合否には数える。
+func Test_runVerdict_notSelected(t *testing.T) {
+	t.Parallel()
+	world := func(rs ...wfRun) *verdictWorld {
+		w := newVerdictWorld()
+		w.git.files = []string{"docs/a.md"}
+		w.runs = append([]wfRun{verdictRun(1, "always", "success")}, rs...)
+		return w
+	}
+	out, err := world().run()
+	require.NoError(t, err, out)
+	_, err = world(verdictRun(2, "go", "failure")).run()
+	require.ErrorIs(t, err, errFailed)
+	unread := verdictRun(2, "go", "failure")
+	unread.DisplayTitle = "読めない題"
+	_, err = world(unread).run()
+	require.ErrorIs(t, err, errUnreadTitle)
+}
+
+const groupedDecl = `{"checks": [
+	{"name": "always", "workflow": "always.yaml", "paths": [], "scope": "change", "required": true},
+	{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"},
+	{"name": "plan-qa", "workflow": "plan-qa.yaml", "paths": ["env/**"], "scope": "tree", "required": true, "plan_env": "qa", "contexts": ["plan-qa-identity"]}
+]}`
+
+// まとめて起動する workflow は、選ばれた検査が無くても成功する。宛先が進んで走るべき検査が増えた後の、増える前の run の成功で
+// 通さない。
+func Test_groupedChecksRan(t *testing.T) {
+	t.Parallel()
+	ok := func(name string) runJob { return runJob{Name: name, Conclusion: "success"} }
+	full := map[int64][]runJob{
+		2: {ok("select"), ok("call-removed / tree"), {Name: "call-removed / comment", Conclusion: "skipped"}},
+		3: {ok("select"), ok("call-plan-qa / plan-qa")},
+	}
+	world := func(t *testing.T) *verdictWorld {
+		t.Helper()
+		g := repoOf(groupedDecl, map[string]string{"env/qa/main.tf": "# x\n", "tool/a.go": "package a\n"})
+		for _, rev := range []string{"base", "head"} {
+			g.trees[rev][branchdecl.File] = newDeployHead[branchdecl.File]
+			g.trees[rev][removaltouch.File] = scopeDecl
+		}
+		g.trees["m"] = maps.Clone(g.trees["head"])
+		w := newVerdictWorld()
+		w.git, w.jobs = g, maps.Clone(full)
+		w.runs = []wfRun{
+			verdictRun(1, "always", "success"),
+			verdictRun(2, strings.TrimSuffix(checktriggers.RemovalWorkflow, ".yaml"), "success"),
+			verdictRun(3, strings.TrimSuffix(checktriggers.PlanWorkflow, ".yaml"), "success"),
+		}
+		return w
+	}
+	out, err := world(t).run()
+	require.NoError(t, err, out)
+	assert.Contains(t, out, mergeCommand)
+
+	for name, c := range map[string]struct {
+		id   int64
+		jobs []runJob
+	}{
+		"取り除きの検査を選ばずに成功した run": {2, []runJob{ok("select"), {Name: "call-removed", Conclusion: "skipped"}}},
+		"plan を選ばずに成功した run":   {3, []runJob{ok("select"), {Name: "call-plan-qa", Conclusion: "skipped"}}},
+		"結果を書く job だけが成功":      {2, []runJob{ok("call-removed / comment"), ok("call-removed / call-x / comment")}},
+		"名前の先が同じ別の検査":          {3, []runJob{ok("call-plan-qa-2 / plan-qa")}},
+		"job が skipped":        {3, []runJob{{Name: "call-plan-qa / plan-qa", Conclusion: "skipped"}}},
+		"job が0件":              {2, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := world(t)
+			w.jobs[c.id] = c.jobs
+			out, err := w.run()
+			require.ErrorIs(t, err, errNotGrouped, out)
+			assert.NotContains(t, out, "gh pr merge")
+		})
+	}
+	t.Run("job の一覧の一部しか読めない", func(t *testing.T) {
+		t.Parallel()
+		w := world(t)
+		w.unread = 1
+		_, err := w.run()
+		require.ErrorIs(t, err, errRunsAPI)
+	})
+	t.Run("job の一覧を読めない", func(t *testing.T) {
+		t.Parallel()
+		w := world(t)
+		w.errs["jobs"] = errRunsAPI
+		_, err := w.run()
+		require.ErrorIs(t, err, errRunsAPI)
+	})
+}
+
+func Test_provesCheck(t *testing.T) {
+	t.Parallel()
+	assert.True(t, provesCheck(runJob{Name: "call-a / call-b / b", Conclusion: "success"}, "a"))
+	assert.False(t, provesCheck(runJob{Name: "call-a / call-b / b", Conclusion: "success"}, "b"))
+	assert.False(t, provesCheck(runJob{Name: "call-a / call-b / b", Conclusion: "failure"}, "a"))
+}
+
 // 1回目の読み取りでは合格で、合格の直前の読み直しまでに変わったもの。
 func Test_confirm(t *testing.T) {
 	t.Parallel()
@@ -182,12 +338,19 @@ func Test_confirm(t *testing.T) {
 		"検査が再実行された": {func(w *verdictWorld) {
 			w.runs[1].RunAttempt, w.runs[1].Status, w.runs[1].Conclusion = 2, "in_progress", ""
 		}, errMoved},
-		"再実行がまた成功した":   {func(w *verdictWorld) { w.runs[1].RunAttempt = 2 }, errMoved},
-		"run が増えた":     {func(w *verdictWorld) { w.runs = append(w.runs, verdictRun(3, "new", "success")) }, nil},
-		"新しい run ができた": {func(w *verdictWorld) { w.runs = append(w.runs, verdictRun(3, "go", "success")) }, errMoved},
-		"run が消えた":     {func(w *verdictWorld) { w.runs = w.runs[:1] }, errMoved},
-		"head が動いた":    {func(w *verdictWorld) { w.info.headSHA, w.pull.headSHA = "newer", "newer" }, errMoved},
-		"宛先の先端が動いた":    {func(w *verdictWorld) { w.tip = "newer" }, errMoved},
+		"同じ試行の結論だけが変わった": {func(w *verdictWorld) { w.runs[1].Conclusion = "failure" }, errMoved},
+		"同じ試行の状態だけが変わった": {func(w *verdictWorld) { w.runs[1].Status = "in_progress" }, errMoved},
+		"再実行がまた成功した":     {func(w *verdictWorld) { w.runs[1].RunAttempt = 2 }, errMoved},
+		"run が増えた":       {func(w *verdictWorld) { w.runs = append(w.runs, verdictRun(3, "new", "success")) }, nil},
+		"新しい run ができた":   {func(w *verdictWorld) { w.runs = append(w.runs, verdictRun(3, "go", "success")) }, errMoved},
+		"run が消えた":       {func(w *verdictWorld) { w.runs = w.runs[:1] }, errMoved},
+		"宛先が別の線に変わった": {func(w *verdictWorld) {
+			w.info.base, w.pull.base = "hotfix/v0.2.1", "hotfix/v0.2.1"
+		}, errMoved},
+		"merge の結果が作り直された": {func(w *verdictWorld) { w.info.merge = "m2" }, errMoved},
+		"更新の時刻が動いた":        {func(w *verdictWorld) { w.info.updatedAt = t0 }, errMoved},
+		"head が動いた":        {func(w *verdictWorld) { w.info.headSHA, w.pull.headSHA = "newer", "newer" }, errMoved},
+		"宛先の先端が動いた":        {func(w *verdictWorld) { w.tip = "newer" }, errMoved},
 		"base を変えて戻した": {func(w *verdictWorld) {
 			w.pull.changes = []baseChange{{At: t0, From: "x", To: prTarget}}
 		}, errMoved},
@@ -202,7 +365,7 @@ func Test_confirm(t *testing.T) {
 			w.runs = append([]wfRun{}, w.runs...)
 			w.onSecond = c.edit
 			out, err := w.run()
-			require.Equal(t, 2, w.lists, out)
+			require.Equal(t, 2, w.infos, out)
 			if c.want == nil {
 				require.NoError(t, err)
 				return
@@ -227,15 +390,39 @@ func Test_readSnapshot(t *testing.T) {
 	}
 }
 
-// sample:begin
 func Test_checkPull(t *testing.T) {
 	t.Parallel()
+	info := newVerdictWorld().info
+	require.NoError(t, checkPull(info))
+	info.autoMerge = true
+	require.ErrorIs(t, checkPull(info), errAutoMerge)
+}
+
+// sample:begin
+func Test_checkRepo(t *testing.T) {
+	t.Parallel()
 	w := newVerdictWorld()
-	require.NoError(t, checkPull(context.Background(), w.api(), w.info))
+	require.NoError(t, checkRepo(context.Background(), w.api()))
 	w.allowed = true
-	require.ErrorIs(t, checkPull(context.Background(), w.api(), w.info), errAutoMerge, "リポジトリの設定が許すだけでも落とす")
+	require.ErrorIs(t, checkRepo(context.Background(), w.api()), errAutoMerge, "リポジトリの設定が許すだけでも落とす")
 	w.errs["auto"] = errRunsAPI
-	require.ErrorIs(t, checkPull(context.Background(), w.api(), w.info), errRunsAPI)
+	require.ErrorIs(t, checkRepo(context.Background(), w.api()), errRunsAPI)
+
+	w = newVerdictWorld()
+	w.allowed = true
+	out, err := w.run()
+	require.ErrorIs(t, err, errAutoMerge)
+	assert.NotContains(t, out, "gh pr merge")
+
+	w = newVerdictWorld()
+	w.onSecond = func(w *verdictWorld) { w.allowed = true }
+	_, err = w.run()
+	require.ErrorIs(t, err, errAutoMerge, "読み直しでも見る")
+
+	w = newVerdictWorld()
+	w.onSecond = func(w *verdictWorld) { w.errs["auto"] = errRunsAPI }
+	_, err = w.run()
+	require.ErrorIs(t, err, errRunsAPI)
 }
 
 func Test_ghAutoMerge(t *testing.T) {
@@ -256,7 +443,7 @@ func Test_ghAutoMerge(t *testing.T) {
 	}
 	srv := bodyServer(t, "/repos/o/r", http.StatusNotFound, "")
 	_, err := ghAutoMerge(context.Background(), srv.Client(), srv.URL+"/repos/o/r", "tok")
-	require.ErrorIs(t, err, errRunsAPI)
+	require.ErrorContains(t, err, "HTTP 404")
 }
 
 // sample:end
@@ -276,7 +463,7 @@ func bodyServer(t *testing.T, path string, status int, body string) *httptest.Se
 
 func Test_ghPullInfo(t *testing.T) {
 	t.Parallel()
-	const full = `{"number": 7, "state": "open", "mergeable": true, "auto_merge": null, "updated_at": "2026-01-01T00:00:00Z",
+	const full = `{"number": 7, "state": "open", "mergeable": true, "auto_merge": null, "updated_at": "2026-01-01T00:00:00Z", "merge_commit_sha": "m",
 		"head": {"sha": "h", "ref": "feature/x", "repo": {"id": 100}}, "base": {"ref": "release/v0.2.0"}}`
 	read := func(t *testing.T, status int, body string) (pullInfo, error) {
 		t.Helper()
@@ -289,7 +476,9 @@ func Test_ghPullInfo(t *testing.T) {
 	require.NotNil(t, got.mergeable)
 	assert.True(t, *got.mergeable)
 	assert.False(t, got.autoMerge)
-	assert.Equal(t, []any{7, "open", "h", "feature/x", int64(100), prTarget}, []any{got.number, got.state, got.headSHA, got.headRef, got.headRepo, got.base})
+	assert.Equal(t, []any{7, "open", "h", "feature/x", int64(100), prTarget, "m"}, []any{got.number, got.state, got.headSHA, got.headRef, got.headRepo, got.base, got.merge})
+	assert.Equal(t, "2026-01-01T00:00:00Z", got.updatedAt.Format(time.RFC3339))
+	assert.WithinDuration(t, time.Now(), got.readAt, time.Minute, "応答の Date を読む")
 
 	got, err = read(t, http.StatusOK, replaceOnce(t, replaceOnce(t, full, `"mergeable": true`, `"mergeable": null`), `"auto_merge": null`, `"auto_merge": {"merge_method": "merge"}`))
 	require.NoError(t, err)
@@ -304,7 +493,32 @@ func Test_ghPullInfo(t *testing.T) {
 		require.ErrorIs(t, err, errRunsAPI, c[1])
 	}
 	_, err = read(t, http.StatusNotFound, "")
-	require.ErrorIs(t, err, errRunsAPI)
+	require.ErrorContains(t, err, "HTTP 404")
+
+	noDate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header()["Date"] = nil
+		_, _ = w.Write([]byte(full))
+	}))
+	t.Cleanup(noDate.Close)
+	_, err = ghPullInfo(context.Background(), noDate.Client(), noDate.URL, "tok", 7)
+	require.ErrorIs(t, err, errRunsAPI, "GitHub の時刻が無い")
+}
+
+func Test_ghTip(t *testing.T) {
+	t.Parallel()
+	read := func(status int, body string) (string, error) {
+		srv := bodyServer(t, "/repos/o/r/git/ref/heads/release/v0.2.0", status, body)
+		return ghAPI(srv.Client(), srv.URL, srv.URL, "o/r", "tok").tip(context.Background(), "release/v0.2.0")
+	}
+	got, err := read(http.StatusOK, `{"ref": "refs/heads/release/v0.2.0", "object": {"sha": "abc"}}`)
+	require.NoError(t, err)
+	assert.Equal(t, "abc", got)
+	for _, body := range []string{`{}`, `x`} {
+		_, err = read(http.StatusOK, body)
+		require.ErrorIs(t, err, errRunsAPI, body)
+	}
+	_, err = read(http.StatusNotFound, "")
+	require.ErrorContains(t, err, "HTTP 404")
 }
 
 func replaceOnce(t *testing.T, s, from, to string) string {
@@ -325,26 +539,34 @@ func originRepo(t *testing.T) (clone, tip, merge string) {
 	return clone, tip, merge
 }
 
-func Test_originTips(t *testing.T) {
+func Test_hostGit_fetch(t *testing.T) {
 	t.Parallel()
 	clone, tip, merge := originRepo(t)
 	g := hostGit(clone)
 
-	gotTip, gotMerge, err := g.tips("release/v0.2.0", 7)
-	require.NoError(t, err)
-	assert.Equal(t, []string{tip, merge}, []string{gotTip, gotMerge})
-	require.NoError(t, g.fetch(gotTip, gotMerge))
+	require.NoError(t, g.fetch(tip, merge))
 	raw, err := g.show(merge, branchdecl.File)
 	require.NoError(t, err)
 	assert.Equal(t, branchesFixture, string(raw), "取り寄せた commit の木を読める")
 	assert.NotContains(t, gitIn(t, clone, "for-each-ref"), merge, "ref を書かない")
-
-	_, _, err = g.tips("release/v0.2.0", 8)
-	require.ErrorIs(t, err, errGit, "merge の結果が無い")
-	_, _, err = g.tips("release/v9.9.9", 7)
-	require.ErrorIs(t, err, errGit, "宛先が無い")
 	require.ErrorIs(t, g.fetch("0000000000000000000000000000000000000001"), errGit)
-	_, _, err = hostGit(t.TempDir()).tips("release/v0.2.0", 7)
+
+	assert.NoFileExists(t, filepath.Join(clone, ".git", "FETCH_HEAD"))
+
+	want := gitIn(t, clone, "rev-parse", merge+"^@")
+	gitIn(t, clone, "replace", merge, tip)
+	got, err := g.parents(merge)
+	require.NoError(t, err)
+	assert.Equal(t, strings.Fields(want), got, "手元の置き換えに従わない")
+}
+
+// toolDiff の2つの読み取りのうち、後の読み取りだけが落ちたとき。
+func Test_toolDiff_untracked(t *testing.T) {
+	bin, dir := t.TempDir(), t.TempDir()
+	stub := "#!/bin/sh\ncase \" $* \" in *' ls-files '*) exit 1 ;; *' --local-env-vars '*) echo GIT_DIR ;; esac\n"
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o700)) //nolint:gosec // 起動する偽の git
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, err := toolDiff(dir, "HEAD")
 	require.ErrorIs(t, err, errGit)
 }
 
@@ -365,6 +587,14 @@ func Test_toolDiff(t *testing.T) {
 	got, err = g.toolDiff(rev)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Makefile", ".makefiles/new.mk"}, got, "commit していない変更と、追跡していないファイルを数える")
+
+	gitIn(t, clone, "checkout", "-q", "Makefile")
+	require.NoError(t, os.Remove(filepath.Join(clone, ".makefiles/new.mk")))
+	writeFile(t, clone, "scripts/a.go", "changed\n")
+	writeFile(t, clone, "scripts/new.go", "x\n")
+	got, err = g.toolDiff(rev)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"scripts/a.go", "scripts/new.go"}, got)
 
 	_, err = g.toolDiff("no-such-rev")
 	require.ErrorIs(t, err, errGit)
@@ -401,21 +631,21 @@ func Test_settledAt(t *testing.T) {
 	require.NoError(t, at(settleTime, historyLag))
 	require.ErrorIs(t, at(settleTime-time.Second, historyLag), errUnsettled)
 	require.ErrorIs(t, at(settleTime, historyLag-time.Second), errUnsettled)
-	require.ErrorIs(t, at(-time.Hour, historyLag), errUnsettled, "手元の時計が遅れていれば決めない")
+	require.ErrorIs(t, at(-time.Hour, historyLag), errUnsettled, "作成が今より後なら決めない")
 }
 
 func Test_planVerdict(t *testing.T) {
 	t.Parallel()
 	w := newVerdictWorld()
-	s, err := readSnapshot(context.Background(), w.reader(), w.api(), 7)
+	s, err := readSnapshot(context.Background(), w.api(), 7)
 	require.NoError(t, err)
-	p, err := planVerdict(options{pr: 7}, w.reader(), s)
+	p, err := planVerdict(w.reader(), s)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"always", "go"}, p.should)
 	assert.Equal(t, []string{"a/b.go"}, p.files)
 
 	delete(w.git.trees, "base")
-	_, err = planVerdict(options{pr: 7}, w.reader(), s)
+	_, err = planVerdict(w.reader(), s)
 	require.ErrorIs(t, err, errGit, "宛先の宣言を読めない")
 }
 
@@ -448,19 +678,24 @@ func Test_readLatest(t *testing.T) {
 	require.NoError(t, err, "題を読めない run でも、選んだ run より古ければ判定を変えない")
 	assert.Len(t, got, 1, "待つ検査の workflow だけを返す")
 	assert.Equal(t, int64(2), got[".github/workflows/go.yaml"].ID)
+
+	old.ID, old.HeadBranch = 9, "feature/other"
+	w.runs = append(w.runs, old)
+	_, err = readLatest(context.Background(), w.api(), s, exps)
+	require.NoError(t, err, "別のブランチの run は、題を読めなくても別の Pull Request のもの")
 }
 
 func Test_judgeOnce(t *testing.T) {
 	t.Parallel()
 	w := newVerdictWorld()
 	exps := []expectation{exp("go", ".github/workflows/go.yaml", true, true), exp("new", ".github/workflows/new.yaml", true, false)}
-	rows, seen, err := judgeOnce(context.Background(), w.api(), snapshot{info: w.info}, exps, t0)
+	rows, seen, err := judgeOnce(context.Background(), w.api(), snapshot{info: w.info}, exps)
 	require.NoError(t, err, "走るべきでない検査は、run が無ければ合格")
 	assert.Len(t, rows, 2)
 	assert.Len(t, seen, 1)
 
 	w.runs = append(w.runs, verdictRun(3, "new", "failure"))
-	_, _, err = judgeOnce(context.Background(), w.api(), snapshot{info: w.info}, exps, t0)
+	_, _, err = judgeOnce(context.Background(), w.api(), snapshot{info: w.info}, exps)
 	require.ErrorIs(t, err, errFailed, "走るべきでない検査でも、失敗した run が在れば落とす")
 }
 
@@ -476,17 +711,63 @@ func Test_reportWith(t *testing.T) {
 func Test_onlyPR(t *testing.T) {
 	t.Parallel()
 	w := newVerdictWorld()
-	for _, flag := range []string{"--decl-rev", "--merge", "--base", "--head", "--base-ref", "--event", "--ref", "--output", "--summary"} {
-		err := runWith([]string{"verdict", "--pr", "7", flag, "x"}, w.reader(), envOf(nil), &bytes.Buffer{}, w.api(), newFakeClock().clock())
-		require.ErrorIs(t, err, errUsage, flag)
+	run := func(args ...string) error {
+		return runWith(args, w.reader(), envOf(nil), &bytes.Buffer{}, w.api(), newFakeClock().clock())
 	}
-	require.ErrorIs(t, runWith([]string{"changes", "--pr", "7"}, w.reader(), envOf(nil), &bytes.Buffer{}, w.api(), newFakeClock().clock()), errUsage, "ほかの部分コマンドは --pr を受け取らない")
+	require.NoError(t, run("verdict", "--pr", "7"))
+	for _, flag := range []string{"--decl-rev", "--merge", "--base", "--head", "--base-ref", "--event", "--ref", "--output", "--summary"} {
+		require.ErrorIs(t, run("verdict", "--pr", "7", flag, "x"), errUsage, flag)
+	}
+	for _, pr := range []string{"", "0", "-7", "+7", "07", "010", "0x7", "7a", "99999999999"} {
+		require.ErrorIs(t, run("verdict", "--pr", pr), errUsage, pr)
+	}
+	require.ErrorIs(t, run("verdict", "--pr", "7", "8"), errUsage, "余分な引数")
+
+	changes := []string{"changes", "--output", filepath.Join(t.TempDir(), "out"), "--decl-rev", "base", "--base", "base", "--head", "m", "--base-ref", prTarget}
+	w.git.rng = "base...m"
+	require.NoError(t, run(changes...))
+	require.ErrorIs(t, run(append(changes, "--pr", "7")...), errUsage, "ほかの部分コマンドは --pr を受け取らない")
+}
+
+func Test_countedRuns(t *testing.T) {
+	t.Parallel()
+	latest := map[string]wfRun{"a": {ID: 1}, "b": {ID: 2}, "c": {ID: 3}}
+	exps := []expectation{exp("a", "a", true, true), exp("b1", "b", false, true), exp("b2", "b", true, false), exp("c", "c", false, true), exp("d", "d", true, true)}
+	assert.Equal(t, map[string]wfRun{"a": {ID: 1}, "b": {ID: 2}}, countedRuns(exps, latest), "同じ workflow の1つでも数えるなら数える")
+}
+
+func Test_snapshot_id(t *testing.T) {
+	t.Parallel()
+	base := snapshot{info: newVerdictWorld().info, tip: "base"}
+	seen := map[string]bool{base.id(): true}
+	for _, edit := range []func(s *snapshot){
+		func(s *snapshot) { s.info.headSHA = "x" }, func(s *snapshot) { s.info.base = "x" }, func(s *snapshot) { s.tip = "x" },
+		func(s *snapshot) { s.info.merge = "x" }, func(s *snapshot) { s.info.updatedAt = t0 }, func(s *snapshot) { s.changed = t0 },
+	} {
+		s := base
+		edit(&s)
+		assert.False(t, seen[s.id()], s.id())
+		seen[s.id()] = true
+	}
+}
+
+func Test_ownPull_sameHead(t *testing.T) {
+	t.Parallel()
+	own := ownPull{headRef: "feature/x", headRepo: 100}
+	assert.True(t, own.sameHead(wfRun{}), "無い値は違いとしない")
+	assert.False(t, own.sameHead(wfRun{HeadBranch: "feature/y"}))
+	other := wfRun{HeadBranch: "feature/x"}
+	other.HeadRepository.ID = 999
+	assert.False(t, own.sameHead(other))
 }
 
 func Test_orEnvRuns(t *testing.T) {
 	t.Parallel()
-	_, err := orEnvRuns(runsAPI{}, envOf(nil))
-	require.ErrorIs(t, err, errUsage)
+	for _, env := range []map[string]string{nil, {"GITHUB_REPOSITORY": "o/r"}, {"GITHUB_TOKEN": "t"}} {
+		_, err := orEnvRuns(runsAPI{}, envOf(env))
+		require.ErrorIs(t, err, errUsage)
+		require.ErrorIs(t, run([]string{"verdict", "--pr", "7"}, newVerdictWorld().reader(), envOf(env), &bytes.Buffer{}), errUsage)
+	}
 	got, err := orEnvRuns(newVerdictWorld().api(), envOf(nil))
 	require.NoError(t, err)
 	assert.NotNil(t, got.list)

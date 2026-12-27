@@ -707,7 +707,7 @@ exit 0, do not ask to merge: report the checks that failed and why.
 Then ask before merging. Row 5 of the stopping list puts the merge itself with the user, so green
 checks are the precondition for the question rather than the answer to it: report what CI said and
 what runtime verification found. Once that is approved, run `make ci-verdict PR=<n>` again right before the merge, and when it
-exits 0, merge the head it prints with `gh pr merge <n> --merge --match-head-commit <SHA>`.
+exits 0 and prints the head the approval was for, merge it with `gh pr merge <n> --merge --match-head-commit <SHA>`.
 After the merge succeeds:
 
 ```bash

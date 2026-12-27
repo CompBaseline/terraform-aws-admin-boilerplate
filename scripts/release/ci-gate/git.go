@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -31,8 +30,6 @@ type gitReader struct {
 	mergeBase func(a, b string) (string, error)
 	patch     func(rng string) ([]byte, error)
 	parents   func(rev string) ([]string, error)
-	// tips は、origin のいまの、ブランチ base の先端と、GitHub が作った Pull Request number の merge の結果の commit を返す。
-	tips func(base string, number int) (tip, merge string, err error)
 	// fetch は、commit revs を origin から取り寄せる。ref を書かない。
 	fetch func(revs ...string) error
 	// toolDiff は、toolPaths のうち、作業木と rev で違うファイルを返す。
@@ -67,32 +64,12 @@ func hostGit(dir string) gitReader {
 			return strings.TrimSpace(string(out)), err
 		},
 		patch: func(rng string) ([]byte, error) { return git(dir, patchArgs(rng)...) },
-		tips:  func(base string, number int) (string, string, error) { return originTips(dir, base, number) },
 		fetch: func(revs ...string) error {
 			_, err := git(dir, append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "origin"}, revs...)...)
 			return err
 		},
 		toolDiff: func(rev string) ([]string, error) { return toolDiff(dir, rev) },
 	}
-}
-
-// originTips は、2つの ref を1度の問い合わせで読む。どちらかが無ければ errGit。
-func originTips(dir, base string, number int) (tip, merge string, err error) {
-	baseRef, mergeRef := "refs/heads/"+base, fmt.Sprintf("refs/pull/%d/merge", number)
-	out, err := git(dir, "ls-remote", "origin", baseRef, mergeRef)
-	if err != nil {
-		return "", "", err
-	}
-	refs := map[string]string{}
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if sha, name, ok := strings.Cut(l, "\t"); ok {
-			refs[name] = sha
-		}
-	}
-	if refs[baseRef] == "" || refs[mergeRef] == "" {
-		return "", "", xerrors.Wrapf(errGit, "origin に %s か %s がありません", baseRef, mergeRef)
-	}
-	return refs[baseRef], refs[mergeRef], nil
 }
 
 // toolDiff は、追跡していないファイルも違いに数える。無視するファイルは数えない。
@@ -116,6 +93,8 @@ func git(dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // 引数はこの道具が組み立てる git の部分コマンド
+	// 手元の refs/replace は、SHA で指した commit の木と親を別のものに替える。
+	env = append(env, "GIT_NO_REPLACE_OBJECTS=1")
 	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

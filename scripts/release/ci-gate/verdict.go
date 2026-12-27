@@ -25,21 +25,21 @@ var (
 	errStaleMerge  = xerrors.New("GitHub の merge の結果が、いまの宛先の先端のものではありません。少し待って打ち直しても変わらなければ、base を取り込んでください")
 	errUnfinished  = xerrors.New("走るべき検査が完了していません")
 	errNoRun       = xerrors.New("走るべき検査の run がありません。作られるのを待つか、push するか、Pull Request を閉じて開き直してください")
+	errNotGrouped  = xerrors.New("検査をまとめて起動した run が、いま走るべき検査を走らせていません。宛先が進んで走るべき検査が増えています。base を取り込んでください")
 	errUnsettled   = xerrors.New("Pull Request か検査の run が動いた直後なので、まだ決めません。少し待って打ち直してください")
 	errUnreadTitle = xerrors.New("どの Pull Request の run かを題から読めない、より新しい run があります")
 	errMoved       = xerrors.New("読んでいる間に Pull Request か検査の run が変わりました。打ち直してください")
 )
 
-// snapshot は、ある時点の Pull Request と、宛先の先端 tip、GitHub が作った merge の結果 merge。
+// snapshot は、ある時点の Pull Request と、宛先の先端 tip。
 type snapshot struct {
 	info    pullInfo
 	changed time.Time // 最後の base の変更。無ければ零
 	tip     string
-	merge   string
 }
 
 // readSnapshot は、番号 number の Pull Request のいまの状態を読む。head と base を2つの API から読み、食い違えば errMoved。
-func readSnapshot(ctx context.Context, g gitReader, api runsAPI, number int) (snapshot, error) {
+func readSnapshot(ctx context.Context, api runsAPI, number int) (snapshot, error) {
 	info, err := api.info(ctx, number)
 	if err != nil {
 		return snapshot{}, err
@@ -51,15 +51,15 @@ func readSnapshot(ctx context.Context, g gitReader, api runsAPI, number int) (sn
 	if s.headSHA != info.headSHA || s.base != info.base {
 		return snapshot{}, xerrors.Wrapf(errMoved, "head %s → %s、base %s → %s", info.headSHA, s.headSHA, info.base, s.base)
 	}
-	tip, merge, err := g.tips(info.base, number)
+	tip, err := api.tip(ctx, info.base)
 	if err != nil {
 		return snapshot{}, err
 	}
-	return snapshot{info: info, changed: s.lastChange(), tip: tip, merge: merge}, nil
+	return snapshot{info: info, changed: s.lastChange(), tip: tip}, nil
 }
 
 // checkPull は、検査の結果によらず merge してはならない状態を誤りにする。
-func checkPull(ctx context.Context, api runsAPI, info pullInfo) error {
+func checkPull(info pullInfo) error {
 	switch {
 	case info.state != "open":
 		return xerrors.Wrapf(errPullState, "状態が %s です", info.state)
@@ -70,9 +70,13 @@ func checkPull(ctx context.Context, api runsAPI, info pullInfo) error {
 	case info.autoMerge:
 		return errAutoMerge
 	}
-	// sample:begin
-	// gate が結果を読まずに成功すると、auto-merge はその時点で merge する。リポジトリで許しているだけでも、確認の後に
-	// 誰かが有効にできる。
+	return nil
+}
+
+// sample:begin
+// checkRepo は、リポジトリの設定が auto-merge を許していれば誤りにする。gate が結果を読まずに成功すると、auto-merge はその時点で
+// merge する。許しているだけでも、確認の後に誰かが有効にできる。
+func checkRepo(ctx context.Context, api runsAPI) error {
 	allowed, err := api.autoMerge(ctx)
 	if err != nil {
 		return err
@@ -80,51 +84,60 @@ func checkPull(ctx context.Context, api runsAPI, info pullInfo) error {
 	if allowed {
 		return xerrors.Wrap(errAutoMerge, "リポジトリの設定が auto-merge を許しています")
 	}
-	// sample:end
 	return nil
 }
 
-// runVerdict は、verdict のサブコマンドの判定を行う。番号 o.pr の Pull Request が、いまの head と base のまま merge してよいかを、
-// poll と同じ規則で決めた検査の run を1回読んで答える。待たず、書き込みをしない。
-func runVerdict(o options, g gitReader, api runsAPI, repo string, c clock, out io.Writer) error {
-	if o.pr <= 0 {
-		return xerrors.Wrap(errUsage, "verdict には、Pull Request の番号 --pr が要ります")
-	}
+// sample:end
+
+// runVerdict は、verdict のサブコマンドの判定を行う。番号 number の Pull Request が、いまの head と base のまま merge してよいかを、
+// poll と同じ規則で決めた検査の run を1回読んで答える。待たず、GitHub へ書き込まない。
+func runVerdict(number int, g gitReader, api runsAPI, repo string, out io.Writer) error {
 	ctx := context.Background()
-	s, err := readSnapshot(ctx, g, api, o.pr)
+	s, err := readSnapshot(ctx, api, number)
 	if err != nil {
 		return err
 	}
-	if err := checkPull(ctx, api, s.info); err != nil {
+	if err := checkPull(s.info); err != nil {
 		return err
 	}
-	p, err := planVerdict(o, g, s)
+	// sample:begin
+	if err := checkRepo(ctx, api); err != nil {
+		return err
+	}
+	// sample:end
+	p, err := planVerdict(g, s)
 	if err != nil {
 		return err
 	}
 	removed, err := judgeRemoved(p.removed)
 	notes := append(slices.Concat(p.notes, removed), fmt.Sprintf("head %s、宛先 %s（%s）", s.info.headSHA, s.info.base, s.tip))
 	if err != nil {
-		return reportWith(o.summary, verdictTitle, nil, err, nil, out, notes...)
+		return reportWith("", verdictTitle, nil, err, nil, out, notes...)
 	}
 	exps := expectations(p.judged, p.should)
-	rows, seen, verdict := judgeOnce(ctx, api, s, exps, c.now())
+	rows, seen, verdict := judgeOnce(ctx, api, s, exps)
 	if verdict == nil {
-		verdict = confirm(ctx, g, api, s, exps, seen)
+		verdict = groupedChecksRan(ctx, api.jobs, p, seen)
+	}
+	if verdict == nil {
+		verdict = confirm(ctx, api, s, exps, seen)
 	}
 	addFailedJobs(ctx, api.jobs, rows, out)
-	if err := reportWith(o.summary, verdictTitle, rows, verdict, nil, out, notes...); err != nil {
+	if err := reportWith("", verdictTitle, rows, verdict, nil, out, notes...); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "\nmerge のコマンド（この head だけを merge します）:\n\n  gh pr merge %d --repo %s --merge --match-head-commit %s\n", o.pr, repo, s.info.headSHA)
+	fmt.Fprintf(out, "\nmerge のコマンド（この head だけを merge します）:\n\n  gh pr merge %d --repo %s --merge --match-head-commit %s\n", number, repo, s.info.headSHA)
 	return nil
 }
 
 const verdictTitle = "ci-verdict"
 
 // planVerdict は、宛先の先端と merge の結果を取り寄せ、手元の道具が宛先の先端のものであることを確かめて、走るべき検査を決める。
-func planVerdict(o options, g gitReader, s snapshot) (prPlan, error) {
-	if err := g.fetch(s.tip, s.merge); err != nil {
+func planVerdict(g gitReader, s snapshot) (prPlan, error) {
+	if s.info.merge == "" {
+		return prPlan{}, xerrors.Wrap(errStaleMerge, "merge の結果がありません")
+	}
+	if err := g.fetch(s.tip, s.info.merge); err != nil {
 		return prPlan{}, err
 	}
 	d, b, err := readDecls(g, s.tip)
@@ -137,15 +150,14 @@ func planVerdict(o options, g gitReader, s snapshot) (prPlan, error) {
 	if err := sameTools(g, s.tip); err != nil {
 		return prPlan{}, err
 	}
-	base, err := prBase(g, s.merge, s.info.headSHA)
+	base, err := prBase(g, s.info.merge, s.info.headSHA)
 	if xerrors.Is(err, errMerge) || (err == nil && base != s.tip) {
-		return prPlan{}, xerrors.Wrapf(errStaleMerge, "merge の結果 %s、宛先の先端 %s、head %s", s.merge, s.tip, s.info.headSHA)
+		return prPlan{}, xerrors.Wrapf(errStaleMerge, "merge の結果 %s、宛先の先端 %s、head %s", s.info.merge, s.tip, s.info.headSHA)
 	}
 	if err != nil {
 		return prPlan{}, err
 	}
-	o.declRev, o.base, o.merge, o.head, o.baseRef = base, base, s.merge, s.info.headSHA, s.info.base
-	return planPR(o, g, d, b)
+	return planPR(options{declRev: base, base: base, merge: s.info.merge, head: s.info.headSHA, baseRef: s.info.base}, g, d, b)
 }
 
 // sameTools は、手元の判定の道具（toolPaths）が rev のものと同じであることを確かめる。違う道具で打てば、Pull Request の側が
@@ -168,43 +180,92 @@ func (s snapshot) ownPull() ownPull {
 	return ownPull{number: s.info.number, headSHA: s.info.headSHA, headRef: s.info.headRef, headRepo: s.info.headRepo, base: s.info.base}
 }
 
-// judgeOnce は、検査 exps の run を1回読んで、now の時点で判定する。表の行と、判定に使った run を返す。
-func judgeOnce(ctx context.Context, api runsAPI, s snapshot, exps []expectation, now time.Time) ([]row, map[string]wfRun, error) {
+// judgeOnce は、検査 exps の run を1回読んで判定する。表の行と、判定に使った、合否に数える run を返す。いまの時刻は GitHub の
+// 時計で読む —— 手元の時計が進んでいれば、作られた直後の run を落ち着いたものと数える。
+func judgeOnce(ctx context.Context, api runsAPI, s snapshot, exps []expectation) ([]row, map[string]wfRun, error) {
 	latest, err := readLatest(ctx, api, s, exps)
 	if err != nil {
 		return nil, nil, err
 	}
+	now := s.info.readAt
 	// 起動をちょうど notStarted だけ前とみなす。無い run を待たずに未起動とし、在る run を起動の遅れとしない。
 	rows, _, err := evaluate(exps, latest, now.Add(-notStarted), now)
 	if xerrors.Is(err, checksdecl.ErrNoChecks) {
-		return rows, latest, err
+		return rows, nil, err
 	}
 	if err := onceVerdict(rows); err != nil {
-		return rows, latest, err
+		return rows, nil, err
 	}
-	return rows, latest, settledAt(s, latest, now)
+	counted := countedRuns(exps, latest)
+	return rows, counted, settledAt(s, counted, now)
 }
 
-// readLatest は、検査 exps の workflow ごとの最も新しい run を読む。題からどの Pull Request のものか読めない run が、選んだ run より
-// 新しければ errUnreadTitle —— 除いて選ぶと、古い成功が残る。
+// groupedChecksRan は、走るべき検査のうち、ほかの検査とまとめて起動するもの（[checktriggers.GroupWorkflow]）が、run の中で
+// 実際に走ったことを確かめる。まとめる workflow は選ばれなかった検査を起動せずに成功するので、宛先が進んで走るべき検査が増えた
+// 後も、増える前の run の結論は成功のままである。
+func groupedChecksRan(ctx context.Context, list jobsLister, p prPlan, seen map[string]wfRun) error {
+	jobs := map[int64][]runJob{}
+	for _, c := range p.judged.Checks {
+		file := checktriggers.GroupWorkflow(c)
+		if file == "" || !c.IsRequired() || !slices.Contains(p.should, c.Name) {
+			continue
+		}
+		r := seen[".github/workflows/"+file]
+		if _, ok := jobs[r.ID]; !ok {
+			got, total, err := list(ctx, r.ID, r.RunAttempt)
+			if err != nil {
+				return err
+			}
+			if total != len(got) {
+				return xerrors.Wrapf(errRunsAPI, "run %d の job %d 件のうち %d 件しか読めません", r.ID, total, len(got))
+			}
+			jobs[r.ID] = got
+		}
+		if !slices.ContainsFunc(jobs[r.ID], func(j runJob) bool { return provesCheck(j, c.Name) }) {
+			return xerrors.Wrapf(errNotGrouped, "%s（%s の run %d）", c.Name, file, r.ID)
+		}
+	}
+	return nil
+}
+
+// provesCheck は、job j が、検査 check の呼び出しの中で成功した job かを返す。結果を Pull Request へ書くだけの job は数えない。
+func provesCheck(j runJob, check string) bool {
+	rest, ok := strings.CutPrefix(j.Name, checksdecl.CallerPrefix+check+" / ")
+	return ok && j.Conclusion == "success" && rest != "comment" && !strings.HasSuffix(rest, " / comment")
+}
+
+// countedRuns は、latest のうち、合否に数える検査の run だけを返す。
+func countedRuns(exps []expectation, latest map[string]wfRun) map[string]wfRun {
+	out := map[string]wfRun{}
+	for _, e := range exps {
+		if r, ok := latest[e.path]; ok && e.required {
+			out[e.path] = r
+		}
+	}
+	return out
+}
+
+// readLatest は、検査 exps の workflow ごとの最も新しい run を読む。合否に数える検査に、題からどの Pull Request のものか
+// 読めない run が、選んだ run より新しく在れば errUnreadTitle —— 除いて選ぶと、古い成功が残る。
 func readLatest(ctx context.Context, api runsAPI, s snapshot, exps []expectation) (map[string]wfRun, error) {
 	q := runsQuery{headSHA: s.info.headSHA, event: "pull_request"}
 	all, _, err := api.list(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	paths := map[string]bool{}
+	required := map[string]bool{}
 	for _, e := range exps {
-		paths[e.path] = true
+		required[e.path] = required[e.path] || e.required
 	}
-	latest := latestRuns(s.ownPull().runsAfter(all, s.changed), q, time.Time{})
+	own := s.ownPull()
+	latest := latestRuns(own.runsAfter(all, s.changed), q, time.Time{})
 	for p := range latest {
-		if !paths[p] {
+		if _, ok := required[p]; !ok {
 			delete(latest, p)
 		}
 	}
 	for _, r := range all {
-		if _, _, ok := checktriggers.ParseTitle(r.DisplayTitle); !ok && paths[r.Path] && r.ID > latest[r.Path].ID {
+		if _, _, ok := checktriggers.ParseTitle(r.DisplayTitle); !ok && required[r.Path] && own.sameHead(r) && r.ID > latest[r.Path].ID {
 			return nil, xerrors.Wrapf(errUnreadTitle, "%s の run %d", r.Path, r.ID)
 		}
 	}
@@ -243,13 +304,29 @@ func settledAt(s snapshot, latest map[string]wfRun, now time.Time) error {
 	return nil
 }
 
-// confirm は、合格の前に Pull Request と run を読み直し、判定に使った s と seen から変わっていないことを確かめる。頁を読む間の
-// 再実行は、run の総数と ID を変えない。
-func confirm(ctx context.Context, g gitReader, api runsAPI, s snapshot, exps []expectation, seen map[string]wfRun) error {
+// confirm は、合格の前に Pull Request と run を読み直し、判定に使った s と seen から変わっていないことを確かめる。run は最後に
+// 読む —— 再実行は、Pull Request の値にも run の総数と ID にも出ない。
+func confirm(ctx context.Context, api runsAPI, s snapshot, exps []expectation, seen map[string]wfRun) error {
+	now, err := readSnapshot(ctx, api, s.info.number)
+	if err != nil {
+		return err
+	}
+	if err := checkPull(now.info); err != nil {
+		return err
+	}
+	// sample:begin
+	if err := checkRepo(ctx, api); err != nil {
+		return err
+	}
+	// sample:end
+	if now.id() != s.id() {
+		return xerrors.Wrapf(errMoved, "%s → %s", s.id(), now.id())
+	}
 	latest, err := readLatest(ctx, api, s, exps)
 	if err != nil {
 		return err
 	}
+	latest = countedRuns(exps, latest)
 	if len(latest) != len(seen) {
 		return xerrors.Wrapf(errMoved, "検査の run %d 件 → %d 件", len(seen), len(latest))
 	}
@@ -258,15 +335,11 @@ func confirm(ctx context.Context, g gitReader, api runsAPI, s snapshot, exps []e
 			return xerrors.Wrapf(errMoved, "%s: %s → %s", p, runResult(was, true), runResult(r, true))
 		}
 	}
-	now, err := readSnapshot(ctx, g, api, s.info.number)
-	if err != nil {
-		return err
-	}
-	if err := checkPull(ctx, api, now.info); err != nil {
-		return err
-	}
-	if now.info.headSHA != s.info.headSHA || now.info.base != s.info.base || now.tip != s.tip || !now.changed.Equal(s.changed) {
-		return xerrors.Wrapf(errMoved, "head %s → %s、宛先 %s（%s） → %s（%s）", s.info.headSHA, now.info.headSHA, s.info.base, s.tip, now.info.base, now.tip)
-	}
 	return nil
+}
+
+// id は、判定の前提になる値をすべて並べた文字列。
+func (s snapshot) id() string {
+	return fmt.Sprintf("head %s・宛先 %s（%s）・merge の結果 %s・更新 %s・base の変更 %s",
+		s.info.headSHA, s.info.base, s.tip, s.info.merge, s.info.updatedAt.UTC().Format(time.RFC3339), s.changed.UTC().Format(time.RFC3339))
 }

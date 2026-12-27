@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -254,6 +255,8 @@ type pullInfo struct {
 	mergeable *bool
 	autoMerge bool
 	updatedAt time.Time
+	readAt    time.Time // GitHub の時計で、この値を読んだ時刻
+	merge     string    // GitHub が作った merge の結果の commit。無ければ空
 	headSHA   string
 	headRef   string
 	headRepo  int64
@@ -266,7 +269,7 @@ type infoReader func(ctx context.Context, number int) (pullInfo, error)
 // ghPullInfo は、root（/repos/<owner>/<name>）の Pull Request number を読む。要る値を欠く応答は errRunsAPI。head のリポジトリだけは、
 // fork が消えると無くなるので、無くても誤りにしない。
 func ghPullInfo(ctx context.Context, client *http.Client, root, token string, number int) (pullInfo, error) {
-	body, _, err := ghGet(ctx, client, root+"/pulls/"+strconv.Itoa(number), token)
+	body, rate, err := ghGet(ctx, client, root+"/pulls/"+strconv.Itoa(number), token)
 	if err != nil {
 		return pullInfo{}, err
 	}
@@ -276,6 +279,7 @@ func ghPullInfo(ctx context.Context, client *http.Client, root, token string, nu
 		Mergeable *bool           `json:"mergeable"`
 		AutoMerge json.RawMessage `json:"auto_merge"`
 		UpdatedAt time.Time       `json:"updated_at"`
+		Merge     string          `json:"merge_commit_sha"`
 		Head      struct {
 			SHA  string  `json:"sha"`
 			Ref  string  `json:"ref"`
@@ -288,13 +292,33 @@ func ghPullInfo(ctx context.Context, client *http.Client, root, token string, nu
 	if err := json.Unmarshal(body, &p); err != nil {
 		return pullInfo{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d: %v", number, err)
 	}
-	if p.Number != number || p.State == "" || p.UpdatedAt.IsZero() || p.Head.SHA == "" || p.Head.Ref == "" || p.Base.Ref == "" || p.AutoMerge == nil {
-		return pullInfo{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d の応答に、番号・状態・auto-merge・更新の時刻・head・base のどれかがありません", number)
+	if p.Number != number || p.State == "" || p.UpdatedAt.IsZero() || rate.at.IsZero() || p.Head.SHA == "" || p.Head.Ref == "" || p.Base.Ref == "" || p.AutoMerge == nil {
+		return pullInfo{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d の応答に、番号・状態・auto-merge・更新と応答の時刻・head・base のどれかがありません", number)
 	}
 	return pullInfo{
-		number: p.Number, state: p.State, mergeable: p.Mergeable, autoMerge: string(p.AutoMerge) != "null", updatedAt: p.UpdatedAt,
+		number: p.Number, state: p.State, mergeable: p.Mergeable, autoMerge: string(p.AutoMerge) != "null", updatedAt: p.UpdatedAt, readAt: rate.at, merge: p.Merge,
 		headSHA: p.Head.SHA, headRef: p.Head.Ref, headRepo: p.Head.Repo.ID, base: p.Base.Ref,
 	}, nil
+}
+
+// ghTip は、root のリポジトリの、ブランチ branch の先端の commit を返す。
+func ghTip(ctx context.Context, client *http.Client, root, token, branch string) (string, error) {
+	body, _, err := ghGet(ctx, client, root+"/git/ref/heads/"+(&url.URL{Path: branch}).EscapedPath(), token)
+	if err != nil {
+		return "", err
+	}
+	var r struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		return "", xerrors.Wrapf(errRunsAPI, "ブランチ %s: %v", branch, err)
+	}
+	if r.Object.SHA == "" {
+		return "", xerrors.Wrapf(errRunsAPI, "ブランチ %s の応答に commit がありません", branch)
+	}
+	return r.Object.SHA, nil
 }
 
 // sample:begin
@@ -323,7 +347,12 @@ func ghAutoMerge(ctx context.Context, client *http.Client, root, token string) (
 // リポジトリかブランチが own と違うと分かる run は、題が合っても own のものにしない。
 func (own ownPull) started(r wfRun) bool {
 	number, base, ok := checktriggers.ParseTitle(r.DisplayTitle)
+	return ok && number == own.number && base == own.base && own.sameHead(r)
+}
+
+// sameHead は、run r の head のリポジトリとブランチが own のものと違わないかを返す。run か own に無い値は違いとしない。
+func (own ownPull) sameHead(r wfRun) bool {
 	otherRepo := own.headRepo != 0 && r.HeadRepository.ID != 0 && r.HeadRepository.ID != own.headRepo
 	otherBranch := r.HeadBranch != "" && r.HeadBranch != own.headRef
-	return ok && number == own.number && base == own.base && !otherRepo && !otherBranch
+	return !otherRepo && !otherBranch
 }

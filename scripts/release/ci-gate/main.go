@@ -64,7 +64,7 @@ type options struct {
 	ref     string
 	output  string
 	summary string
-	pr      int
+	pr      string
 	start   time.Time // このプログラムの起動
 }
 
@@ -90,21 +90,22 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 	fs.StringVar(&o.ref, "ref", "", "line-poll: 起動した ref")
 	fs.StringVar(&o.output, "output", "", "changes: 出力を追記するファイル（GITHUB_OUTPUT）")
 	fs.StringVar(&o.summary, "summary", "", "needs・poll・line-poll: 判定の表を追記するファイル（GITHUB_STEP_SUMMARY）")
-	fs.IntVar(&o.pr, "pr", 0, "verdict: Pull Request の番号")
+	fs.StringVar(&o.pr, "pr", "", "verdict: Pull Request の番号")
 	if err := fs.Parse(args[1:]); err != nil {
 		return xerrors.Wrapf(errUsage, "%v", err)
 	}
 	if sub == "verdict" {
-		if err := onlyPR(o); err != nil {
+		number, err := onlyPR(o, fs.NArg())
+		if err != nil {
 			return err
 		}
 		api, err := orEnvRuns(api, getenv)
 		if err != nil {
 			return err
 		}
-		return runVerdict(o, g, api, getenv("GITHUB_REPOSITORY"), c, out)
+		return runVerdict(number, g, api, getenv("GITHUB_REPOSITORY"), out)
 	}
-	if o.pr != 0 {
+	if o.pr != "" {
 		return xerrors.Wrap(errUsage, "--pr は verdict で渡します")
 	}
 	if sub == "needs" {
@@ -153,12 +154,17 @@ func orEnvRuns(api runsAPI, getenv func(string) string) (runsAPI, error) {
 	return envRuns(getenv)
 }
 
-// onlyPR は、verdict が受け取る flag を --pr だけに限る。宣言や差分の基点を渡せると、違う木の宣言で答えられる。
-func onlyPR(o options) error {
-	if o.declRev != "" || o.merge != "" || o.base != "" || o.head != "" || o.baseRef != "" || o.event != "" || o.ref != "" || o.output != "" || o.summary != "" {
-		return xerrors.Wrap(errUsage, "verdict が受け取るのは --pr だけです")
+// onlyPR は、verdict が受け取る引数を --pr だけに限り、その番号を返す。宣言や差分の基点を渡せると、違う木の宣言で答えられる。
+func onlyPR(o options, rest int) (int, error) {
+	if o.declRev != "" || o.merge != "" || o.base != "" || o.head != "" || o.baseRef != "" || o.event != "" || o.ref != "" || o.output != "" || o.summary != "" || rest != 0 {
+		return 0, xerrors.Wrap(errUsage, "verdict が受け取るのは --pr だけです")
 	}
-	return nil
+	// 基数を自動で決める読み方では、010 が 8 になる。
+	n, err := strconv.ParseInt(o.pr, 10, 32)
+	if err != nil || n <= 0 || strconv.FormatInt(n, 10) != o.pr {
+		return 0, xerrors.Wrapf(errUsage, "verdict には、Pull Request の番号 --pr が要ります: %q", o.pr)
+	}
+	return int(n), nil
 }
 
 // errMerge は、--merge の commit が、Pull Request の head を第2の親に持つ merge commit でないことを表す。
