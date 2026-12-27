@@ -137,6 +137,8 @@ variables {
     "sts:AssumeRoot",
   ]
   provision_service = false
+
+  service_cost_tag_active = false
 }
 
 run "image_registry_in_dev" {

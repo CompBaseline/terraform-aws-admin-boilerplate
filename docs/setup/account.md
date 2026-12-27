@@ -22,6 +22,9 @@ The [management account runbook](admin.md#2-known-limitation-a-new-organization)
 - The first plan of log-archive fails. `env/log-archive/main.tf` holds the GuardDuty detector IDs of an existing security account, and the policy of the Bucket that receives GuardDuty findings needs the ARN of a key that the same apply creates, so `PLAN-AUDIT-07` cannot read it
 - The checks of [2 of the audit-evidence runbook](audit-evidence.md#2-confirmation-before-the-writers) have to pass before any account starts to deliver, but the declaration turns on the vault and the delivery together
 - The first plan of security fails. `env/security/imports.tf` imports an organization trail that a new organization does not have
+- The Pull Request of step 2 of section 4 cannot pass. The CI plan reads the member account, but `admin` has to apply `bootstrapping` for that account first, and the runbook does not separate the two promotions. `root-check` also expects the management account's identity root to call `state-backend` and `deployment-identity` once each (`RT402`), and the member's modules are a second call
+- The import of an account's own root is incomplete. `env/<env>/identity/imports.tf` lists what the existing organization imported, and lacks resources that the modules create now, such as the three ops-migrate roles. Step 4 does not allow an addition
+- The first promotion of an account needs both of its roots in the deploy branch already ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 46), but steps 4 to 7 add the workload root after the identity root is promoted
 
 The order that resolves these is not decided yet.
 

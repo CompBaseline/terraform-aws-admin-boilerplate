@@ -85,6 +85,9 @@ variables {
     "aws-us-gov" = ["us-gov-east-1", "us-gov-west-1"]
   }
   provision_service = false
+
+  # 管理アカウントだけの文も数えて、最も長い policy を測る。
+  service_cost_tag_active = true
 }
 
 # mock の ARN は実物より短いので、入力が許す最も長い値（33文字の project と log-archive、63文字の Bucket、

@@ -11,6 +11,7 @@
 | ID | タイトル | Status |
 | --- | --- | --- |
 | [0001](0001-monitor-dimension-by-account.md) | 予算と異常の検知を全アカウントに置き、monitor の次元を管理アカウントとメンバーアカウントで分ける | Accepted |
+| [0002](0002-separate-service-costs-by-one-tag-key.md) | 1つのアカウントに載る複数のサービスの費用を、1つの tag の key で見分ける。予算は分けない | Accepted |
 
 ### 01 通知
 
