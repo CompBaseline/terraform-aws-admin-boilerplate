@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -470,12 +471,14 @@ func Test_requireNoOrg(t *testing.T) {
 	}{
 		"組織が無ければ nil":               {noOrg(t, "DescribeOrganization"), nil},
 		"組織が在れば errPrecondition":    {ok(`{"Organization":{}}`), errPrecondition},
-		"権限の不足で読めなければ errAWSFailed": {fail(t, "An error occurred (AccessDeniedException) when calling the DescribeOrganization operation"), errAWSFailed},
+		"権限の不足で読めなければ errAWSFailed": {fail(t, "An error occurred (AccessDeniedException) when calling the DescribeOrganization operation: User: secret-arn"), errAWSFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			require.ErrorIs(t, requireNoOrg(testClient(newFakeAWS(t, map[string]awsResult{describeOrg: tc.org}))), tc.want)
+			err := requireNoOrg(testClient(newFakeAWS(t, map[string]awsResult{describeOrg: tc.org})))
+			require.ErrorIs(t, err, tc.want)
+			assert.NotContains(t, fmt.Sprint(err), "secret-arn")
 		})
 	}
 }

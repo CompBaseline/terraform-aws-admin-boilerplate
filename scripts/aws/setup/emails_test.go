@@ -1047,19 +1047,21 @@ func Test_askMemberEmails(t *testing.T) {
 		input   string
 		want    map[string]string
 		err     error
+		prompts string
 	}{
-		"入力を env ごとに返す":           {nil, "new@x.y\nsec@x.y\n", map[string]string{"log-archive": "new@x.y", "security": "sec@x.y"}, nil},
-		"空なら今の値にする":               {current, "\n\n", current, nil},
-		"今の値が無く空なら errEmailShape": {nil, "\n", nil, errEmailShape},
-		"在るアカウントのメールと大文字小文字が違えば errEmailChangeNeedsUpdate": {current, "\nSec@x.y\n", nil, errEmailChangeNeedsUpdate},
+		"入力を env ごとに返す":           {nil, "new@x.y\nsec@x.y\n", map[string]string{"log-archive": "new@x.y", "security": "sec@x.y"}, nil, `^log-archive のメール: security のメール: $`},
+		"空なら今の値にする":               {current, "\n\n", map[string]string{"log-archive": "la@x.y", "security": "sec@x.y"}, nil, `^log-archive のメール（空なら今の la@x\.y）: security のメール（空なら今の sec@x\.y）: $`},
+		"今の値が無く空なら errEmailShape": {nil, "\n", nil, errEmailShape, `^log-archive のメール: $`},
+		"在るアカウントのメールと大文字小文字が違えば errEmailChangeNeedsUpdate": {current, "\nSec@x.y\n", nil, errEmailChangeNeedsUpdate, `^log-archive のメール（空なら今の la@x\.y）: security のメール（空なら今の sec@x\.y）: $`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			term, _ := tty(tc.input)
+			term, out := tty(tc.input)
 			got, err := askMemberEmails("tabp", term, org, tc.current, accounts)
 			require.ErrorIs(t, err, tc.err)
 			assert.Equal(t, tc.want, got)
+			assert.Regexp(t, tc.prompts, out.String())
 		})
 	}
 }

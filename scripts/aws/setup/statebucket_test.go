@@ -456,11 +456,11 @@ func Test_optionalS3(t *testing.T) {
 		want     error
 	}{
 		"JSON の object なら読む":           {ok(`{"Policy":"p"}`), true, "p", nil},
-		"本文が空なら v に触れず true":           {ok("\n"), true, "", nil},
-		"名指した code なら false":           {s3Error(t, "NoSuchBucketPolicy"), false, "", nil},
-		"ほかの code なら errAWSFailed":     {s3Error(t, "AccessDenied"), false, "", errAWSFailed},
-		"null なら errAWSResponse":       {ok("null"), false, "", errAWSResponse},
-		"壊れた object なら errAWSResponse": {ok(`{"Policy":`), false, "", errAWSResponse},
+		"本文が空なら v に触れず true":           {ok("\n"), true, "before", nil},
+		"名指した code なら false":           {s3Error(t, "NoSuchBucketPolicy"), false, "before", nil},
+		"ほかの code なら errAWSFailed":     {s3Error(t, "AccessDenied"), false, "before", errAWSFailed},
+		"null なら errAWSResponse":       {ok("null"), false, "before", errAWSResponse},
+		"壊れた object なら errAWSResponse": {ok(`{"Policy":`), false, "before", errAWSResponse},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -468,6 +468,8 @@ func Test_optionalS3(t *testing.T) {
 			var v struct {
 				Policy string `json:"Policy"`
 			}
+
+			v.Policy = "before"
 
 			found, err := optionalS3(testClient(newFakeAWS(t, map[string]awsResult{call: tc.response})), "NoSuchBucketPolicy", &v, "get-bucket-policy")
 			require.ErrorIs(t, err, tc.want)
@@ -512,11 +514,14 @@ func Test_readStateBucket(t *testing.T) {
 
 		m := stateBucketReads(t, sbDone)
 		m["s3api get-bucket-versioning"+sbTarget] = ok(`{"Status":"Suspended","MFADelete":"Enabled"}`)
+		m["s3api get-bucket-policy"+sbTarget] = ok(`{"Policy":"{}"}`)
 		m["s3api get-bucket-tagging"+sbTarget] = ok(`{"TagSet":[]}`)
+		m["s3api get-bucket-lifecycle-configuration"+sbTarget] = ok(`{"Rules":[]}`)
+		m["s3api get-object-lock-configuration"+sbTarget] = ok(`{"ObjectLockConfiguration":{"ObjectLockEnabled":"Enabled"}}`)
 		m[sbContents] = ok(`{"Versions":[{"Key":"k"}]}`)
 		got, err := readStateBucket(testClient(newFakeAWS(t, m)), sbName, sbAccount)
 		require.NoError(t, err)
-		assert.Equal(t, "版管理が Suspended・MFA Delete が有効である・tag が在る・object か版が在る", got.foreign)
+		assert.Equal(t, "版管理が Suspended・MFA Delete が有効である・Bucket Policy が在る・tag が在る・lifecycle が在る・Object Lock が有効である・object か版が在る", got.foreign)
 	})
 
 	t.Run("途中で読めなければ、ゼロ値と errAWSFailed", func(t *testing.T) {
@@ -582,9 +587,10 @@ func Test_printStateBucketPlan(t *testing.T) {
 		bucket stateBucket
 		want   []string
 	}{
-		"無ければ3つとも":            {stateBucket{}, []string{create, block, version}},
-		"空の Bucket が在れば警告と残り": {stateBucket{exists: true}, []string{warn, block, version}},
-		"残りが版管理だけ":            {stateBucket{exists: true, publicBlock: true}, []string{warn, version}},
+		"無ければ3つとも":                   {stateBucket{}, []string{create, block, version}},
+		"空の Bucket が在れば警告と残り":        {stateBucket{exists: true}, []string{warn, block, version}},
+		"残りが版管理だけ":                   {stateBucket{exists: true, publicBlock: true}, []string{warn, version}},
+		"残りが Public Access Block だけ": {stateBucket{exists: true, versioning: statusEnabled}, []string{warn, block}},
 	} {
 		t.Run(name+"を出す", func(t *testing.T) {
 			t.Parallel()
