@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-24
 - Scope: account-baseline
-- Related: repository-wide/ADR-0204, repository-wide/ADR-0207, repository-wide/ADR-0208, repository-wide/ADR-0209, account-baseline/ADR-0001, account-baseline/ADR-0102, account-baseline/ADR-0104
+- Related: repository-wide/ADR-0204, repository-wide/ADR-0207, repository-wide/ADR-0208, repository-wide/ADR-0209, account-baseline/ADR-0001, account-baseline/ADR-0102, account-baseline/ADR-0104, account-baseline/ADR-0106
 
 ## Context
 
@@ -17,7 +17,7 @@ EC2.7, IAM.28, Config.1, EC2.172, SSM.6, SSM.7 and EMR.2 evaluate per region. AW
 2. In a partition for which `modules/default-regions` has no key, a postcondition of `data.aws_partition` stops the plan.
 3. If the regions enabled in the account include one outside the set, a precondition of a per-region setting resource that reads `data.aws_regions` (without arguments) stops the plan. The settings cannot be placed in an account where an opt-in region is enabled.
 4. Enabling opt-in regions is denied by an SCP attached to the member OUs. `organization-baseline` owns where SCPs are attached. SCPs do not apply to the management account, so for opt-in regions in the management account there is only the after-the-fact detection of decision 3.
-5. The internal modules group the per-region settings placed in every region into `internal/regional-controls` and the once-per-account settings into `internal/account-controls`. The module boundary separates the place that receives the set and expands it with `for_each` from the place that does not receive the set. Config recording is placed in the regions in use, so it is separated into `internal/config-recorder` (account-baseline/ADR-0102 (config-recorder-in-every-account) decision 1). The ECR registry scanning configuration also changes presence by `env` and is placed in the regions in use, so it is separated into `internal/registry-scanning` (account-baseline/ADR-0104).
+5. The internal modules group the per-region settings placed in every region into `internal/regional-controls` and the once-per-account settings into `internal/account-controls`. The module boundary separates the place that receives the set and expands it with `for_each` from the place that does not receive the set. Config recording is placed in the regions in use, so it is separated into `internal/config-recorder` (account-baseline/ADR-0102 (config-recorder-in-every-account) decision 1). The ECR registry scanning configuration also changes presence by `env` and is placed in the regions in use, so it is separated into `internal/registry-scanning` (account-baseline/ADR-0104). The ECS Container Insights default is also placed in the regions in use, so it is separated into `internal/ecs-account-defaults` (account-baseline/ADR-0106).
 
 ## Alternatives considered
 

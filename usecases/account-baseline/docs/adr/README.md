@@ -19,6 +19,7 @@ Design decisions that apply only to the `account-baseline` use case. [`docs/adr/
 | [0103](0103-service-linked-roles-by-arn-reference.md) | This use case holds only the service-linked role that AWS Config recording needs | Accepted |
 | [0104](0104-registry-scanning-in-member-used-regions.md) | Place the ECR registry scanning configuration in the regions in use outside the management account, with ENHANCED, continuous scanning and all repositories | Accepted |
 | [0105](0105-no-default-vpc.md) | Delete the default VPC in every region enabled by default in the six accounts, and stop the plan if one exists | Accepted |
+| [0106](0106-ecs-container-insights-default.md) | Place the ECS Container Insights default as `enhanced` in the regions in use of the six accounts | Accepted |
 
 ### 02 Organization denials
 

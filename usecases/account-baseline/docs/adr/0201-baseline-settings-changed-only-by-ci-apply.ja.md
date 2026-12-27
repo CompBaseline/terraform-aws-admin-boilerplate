@@ -5,7 +5,7 @@
 - Status: Accepted
 - Date: 2026-11-24
 - Scope: account-baseline
-- Related: repository-wide/ADR-0101, account-baseline/ADR-0101, organization-baseline/ADR-0101
+- Related: repository-wide/ADR-0101, account-baseline/ADR-0101, account-baseline/ADR-0106, organization-baseline/ADR-0101
 
 ## Context
 
@@ -35,13 +35,15 @@ SCP は管理アカウントに効かない。break-glass の role を SCP の�
    | `ssm:UpdateServiceSetting`・`ssm:ResetServiceSetting` | SSM document の公開共有と Automation のログの出力先 |
    | `iam:CreateAccountAlias`・`iam:DeleteAccountAlias` | account alias（作成と削除） |
    | `ecr:PutRegistryScanningConfiguration` | ECR の registry のスキャンの設定（BASIC への変更、規則と filter の変更、削除。account-baseline/ADR-0104） |
+   | `ecs:PutAccountSettingDefault`・`ecs:PutAccountSetting`・`ecs:DeleteAccountSetting`（`ecs:account-setting` が `containerInsights` のときだけ） | ECS の Container Insights の既定値（変更、主体ごとの上書き、削除。account-baseline/ADR-0106） |
 
-2. `deny-baseline-stop` の例外は、メンバーの env（security・log-archive・dev・stg・prd）ごとの CI の apply の role（`<project>-<env>-ci-apply`）とし、名前を env を固定して名指す。このユースケースを apply するのはその role であり、設定を戻す経路もそれである。決定1 の Action は、この例外を持つ1つの文で拒む。
+2. `deny-baseline-stop` の例外は、メンバーの env（security・log-archive・dev・stg・prd）ごとの CI の apply の role（`<project>-<env>-ci-apply`）とし、名前を env を固定して名指す。このユースケースを apply するのはその role であり、設定を戻す経路もそれである。決定1 の Action は、この例外を持つ1つの文で拒む。ただし ECS の Action は、決定8 が別の文に置く。
 3. break-glass の role を `deny-baseline-stop` の例外にしない。break-glass を例外にする SCP を `deny-state-write` と立ち上げの中の使うリージョンの外への要求の拒否に限る決定（organization-baseline/ADR-0101 (organizational-units-and-policies) 決定9）と、それを守る `PLAN-ORG-05` に揃える。設定が壊れたときの回復は、CI の apply の経路で行う。CI の経路が使えないときは、break-glass で state と CI の経路を直してから、CI の apply で戻す。
 4. opt-in のリージョンの有効化（`account:EnableRegion`）を、`organization-baseline` の SCP `deny-enable-region` で、例外なしに拒む。opt-in のリージョンを使うときは、account-baseline/ADR-0101 (default-regions-per-partition) の集合を変える変更と同じ変更で、この SCP の文を改める。CI の apply の role にも開けると、集合を変える前にリージョンが有効になり、account-baseline/ADR-0101 (default-regions-per-partition) 決定3 の検出でそのアカウントの plan が止まる。
 5. どちらの SCP も、organization-baseline/ADR-0101 (organizational-units-and-policies) 決定4 に従い、Security・Workloads に付ける。
 6. 管理アカウントには SCP が効かない。管理アカウントの設定の停止と opt-in のリージョンの有効化は、どちらの SCP も拒めない。opt-in のリージョンは account-baseline/ADR-0101 (default-regions-per-partition) 決定3 の plan の検出だけが事後に見る。
 7. 既定の VPC と既定の subnet の作成（`ec2:CreateDefaultVpc`・`ec2:CreateDefaultSubnet`）を、`deny-baseline-stop` の、主体の例外を持たない別の文（Resource `"*"`）で拒む（account-baseline/ADR-0105 (no-default-vpc) 決定4）。決定2 の CI の apply の role の例外は、この文に置かない。このユースケースは既定の VPC を作らず、作り直しは CI の apply の経路でも戻す設定ではないからである。管理アカウントでは、決定6 のとおり拒めない。
+8. ECS の3つの Action は、`deny-baseline-stop` の別の文で、決定2 と同じ例外と、条件 `StringEquals` の `ecs:account-setting` = `containerInsights` を付けて拒む。条件が無いと、このユースケースが持たない ECS のアカウント設定（account-baseline/ADR-0106 決定3）まで拒む。個別のクラスタの設定（`ecs:CreateCluster`・`ecs:UpdateClusterSettings`）は拒まない。
 
 ## 検討した代替案
 
@@ -85,8 +87,8 @@ CI の経路が使えないときにも、break-glass で設定を直せる。�
 
 ## 検証方法
 
-- Unit Test: `usecases/organization-baseline/internal/organization/tests/organization.tftest.hcl` の `baseline_scps` が、`deny-baseline-stop` の2つの文（決定1 の Action の文と、既定の VPC の作成の文）と、`deny-enable-region` の `DenyEnableRegion` の文を固定する
-- Policy Test（`make tf-policy`）: `PLAN-ORG-09` が、`deny-baseline-stop` が決定1 の Action の文と既定の VPC の作成の文の2つだけを持ち、それぞれの文の key が決まった形で、決定1 の Action のすべてを Resource `*` について拒むことを見る。決定1 の文の例外が `ArnNotLike` の `aws:PrincipalArn` だけで、メンバーの env の CI の apply の role に一致することを見る。`deny-enable-region` が条件なしに拒むことを見る。`PLAN-ORG-05` が、`deny-state-write` が break-glass の role の、どのアカウントにも当たる ARN を例外に持ち、ほかの SCP がその ARN に当たりうる値を、`deny-enable-region` の立ち上げの中のアカウントの ID を書いた例外のほかに、`aws:PrincipalArn` の否定の条件の例外に置かないことを見る。立ち上げの中の env の、アカウントの ID で限った break-glass の role の例外は、`PLAN-ORG-15` が `deny-enable-region` の、使うリージョンの外への要求の拒否の例外として見る。`PLAN-ORG-01` が付け先を見る
+- Unit Test: `usecases/organization-baseline/internal/organization/tests/organization.tftest.hcl` の `baseline_scps` が、`deny-baseline-stop` の3つの文（決定1 の Action の文と、決定8 の ECS の文と、既定の VPC の作成の文）と、`deny-enable-region` の `DenyEnableRegion` の文を固定する
+- Policy Test（`make tf-policy`）: `PLAN-ORG-09` が、`deny-baseline-stop` が決定1 の Action の文と決定8 の ECS の文と既定の VPC の作成の文の3つだけを持ち、それぞれの文の key が決まった形で、決定1 の Action のすべてを Resource `*` について拒むことを見る。決定1 の文の例外が `ArnNotLike` の `aws:PrincipalArn` だけで、メンバーの env の CI の apply の role に一致することを見る。ECS の文が、同じ例外と、そのほかには決定8 の条件だけを持つことを見る。`deny-enable-region` が条件なしに拒むことを見る。`PLAN-ORG-05` が、`deny-state-write` が break-glass の role の、どのアカウントにも当たる ARN を例外に持ち、ほかの SCP がその ARN に当たりうる値を、`deny-enable-region` の立ち上げの中のアカウントの ID を書いた例外のほかに、`aws:PrincipalArn` の否定の条件の例外に置かないことを見る。立ち上げの中の env の、アカウントの ID で限った break-glass の role の例外は、`PLAN-ORG-15` が `deny-enable-region` の、使うリージョンの外への要求の拒否の例外として見る。`PLAN-ORG-01` が付け先を見る
 - 実環境: 拒否は確かめない。CI の apply の role の例外は、Unit Test と Policy Test が文書で見る。例外が欠けていれば、その後に決定1 の Action を呼ぶメンバーの CI の apply が拒まれ、その run の失敗で気づく
 
 ## 未確認

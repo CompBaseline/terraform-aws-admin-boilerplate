@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-24
 - Scope: account-baseline
-- Related: repository-wide/ADR-0102, repository-wide/ADR-0204, repository-wide/ADR-0604, account-baseline/ADR-0101, account-baseline/ADR-0102, account-baseline/ADR-0103, account-baseline/ADR-0104, security-tooling/ADR-0401
+- Related: repository-wide/ADR-0102, repository-wide/ADR-0204, repository-wide/ADR-0604, account-baseline/ADR-0101, account-baseline/ADR-0102, account-baseline/ADR-0103, account-baseline/ADR-0104, account-baseline/ADR-0106, security-tooling/ADR-0401
 
 ## Context
 
@@ -19,7 +19,7 @@ There are six accounts: management, security, log-archive, dev, stg and prd (rep
 2. It holds only the safe-side settings that can be placed only once per account or per region.
    - Once per account: S3 Public Access Block (4 items), the security alternate contact, the IAM password policy
    - Per region: EBS default encryption, the external access analyzer (type `ACCOUNT`), AWS Config recording, VPC Block Public Access (`block-bidirectional`), `Disable` for public sharing of SSM documents, `CloudWatch` as the log destination of SSM Automation, EMR block public access (permitting only 22)
-   - Per region (only the regions in use): the ECR registry scanning configuration (account-baseline/ADR-0104)
+   - Per region (only the regions in use): the ECR registry scanning configuration (account-baseline/ADR-0104), the ECS Container Insights default (account-baseline/ADR-0106)
 3. It does not hold organization-side detection (the organization trail, GuardDuty, Config aggregation, the organization analyzer, Inspector, Security Hub, detection notifications). The owner of detection settings, findings and notifications is `security-tooling`. The Organizations policies that distribute the enabling and disabling of detection to accounts and regions are held by `organization-baseline`, and `security-tooling` decides their content. It does not hold the enabling of Inspector. It holds only the ECR registry scanning configuration (frequency and filter) of member accounts. Frequency and filter can be changed only on the ECR side, and enabling Inspector does not pin them (account-baseline/ADR-0104).
 4. Differences by env are derived from the `env` token. Feature flags are not placed in the inputs (repository-wide/ADR-0204 (no-generic-escape-hatch)).
    - `admin`: does not place the IAM password policy. The management account's password policy is held by the break-glass of `organization-baseline`. Does not place the ECR registry scanning configuration. The management account is outside Inspector's scope (security-tooling/ADR-0401 decision 6)
