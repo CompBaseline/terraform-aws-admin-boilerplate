@@ -21,7 +21,10 @@ var ErrJobs = xerrors.New("workflow の job の名前を決められません")
 // Read は、リポジトリ直下からの位置 p のファイルを読む。
 type Read func(p string) ([]byte, error)
 
-const workflowsDir = ".github/workflows"
+const (
+	workflowsDir  = ".github/workflows"
+	pathErrFormat = "%s: %v"
+)
 
 type workflowJobs struct {
 	// commentOnly は、結果を Pull Request へ書くだけの job（[commentjob.Is]）の id の集合。
@@ -167,15 +170,15 @@ func expandJobName(p, id, name string, keys, c []string, total string) (string, 
 func readJobs(read Read, p string) (workflowJobs, error) {
 	raw, err := read(p)
 	if err != nil {
-		return workflowJobs{}, xerrors.Wrapf(ErrJobs, "%s: %v", p, err)
+		return workflowJobs{}, xerrors.Wrapf(ErrJobs, pathErrFormat, p, err)
 	}
 	src, err := commentjob.Read(p, string(raw))
 	if err != nil {
-		return workflowJobs{}, xerrors.Wrapf(ErrJobs, "%s: %v", p, err)
+		return workflowJobs{}, xerrors.Wrapf(ErrJobs, pathErrFormat, p, err)
 	}
 	w := workflowJobs{commentOnly: map[string]bool{}}
 	if err := src.Root.Decode(&w); err != nil {
-		return workflowJobs{}, xerrors.Wrapf(ErrJobs, "%s: %v", p, err)
+		return workflowJobs{}, xerrors.Wrapf(ErrJobs, pathErrFormat, p, err)
 	}
 	for _, j := range src.Jobs {
 		w.commentOnly[j.ID] = commentjob.Is(src, j)
