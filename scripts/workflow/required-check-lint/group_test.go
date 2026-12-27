@@ -200,6 +200,12 @@ func Test_groupFindings(t *testing.T) {
 		assert.Contains(t, got, "job `call-r1` の uses: は `./.github/workflows/r1.yaml` にします")
 		assert.Contains(t, got, "job `select` の 4 番目の step は")
 	})
+
+	t.Run("手動で起動する組では、判定の job の違反も挙げる", func(t *testing.T) {
+		t.Parallel()
+		got := messages(groupFindings(in, nil, docs(t, swap(t, removalSrc, "always() && ", ""), planSrc), nil))
+		assert.Contains(t, got, "job `removed-tree-gate` の if: は")
+	})
 }
 
 func Test_groupJobsFindings(t *testing.T) {
@@ -282,6 +288,15 @@ func Test_removalGateFindings(t *testing.T) {
 		t.Run(name+"なら違反", func(t *testing.T) {
 			t.Parallel()
 			assert.Contains(t, find(t, swap(t, removalSrc, tc.from, tc.to)), tc.want)
+		})
+	}
+	for key, value := range map[string]string{
+		"env": "\n      MAKEFLAGS: -i", "defaults": "\n      run:\n        shell: true {0}", "strategy": "\n      matrix:\n        a: [1]",
+		"environment": " x", "services": " {}", "container": " x", "outputs": "\n      a: b", "concurrency": " x",
+	} {
+		t.Run("job に "+key+" を置けば違反", func(t *testing.T) {
+			t.Parallel()
+			assert.Contains(t, find(t, swap(t, removalSrc, "  removed-tree-gate:\n", "  removed-tree-gate:\n    "+key+":"+value+"\n")), "に "+key+": を置けません")
 		})
 	}
 	t.Run("広い権限は違反", func(t *testing.T) {

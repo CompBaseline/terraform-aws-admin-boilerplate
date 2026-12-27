@@ -681,6 +681,15 @@ func Test_treeChecks(t *testing.T) {
 		assert.Equal(t, "t2", got[1].Name)
 	})
 
+	t.Run("取り除きで選ぶ検査も、どちらの印でも返す", func(t *testing.T) {
+		t.Parallel()
+		removal, tool := declCheck("r", "r.yaml", checksdecl.ScopeTree, true), declCheck("rt", "rt.yaml", checksdecl.ScopeTree, true)
+		removal.Select, tool.Select = checksdecl.SelectRemoval, checksdecl.SelectRemovalTool
+		got := treeChecks(checksdecl.Decl{Checks: []checksdecl.Check{removal, tool}})
+		require.Len(t, got, 2)
+		assert.Equal(t, []string{"r", "rt"}, []string{got[0].Name, got[1].Name})
+	})
+
 	t.Run("検査の無い宣言からは何も返さない", func(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, treeChecks(checksdecl.Decl{}))

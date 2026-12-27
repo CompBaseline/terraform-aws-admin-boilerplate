@@ -524,6 +524,22 @@ func Test_locate(t *testing.T) {
 	}
 }
 
+func TestExtract_manual(t *testing.T) {
+	t.Parallel()
+
+	t.Run("手動の起動を含む生成した区間を書き込み、同じ区間として読み直せる", func(t *testing.T) {
+		t.Parallel()
+		want, err := Render(decl(check("a", nil), check("r", func(c *checksdecl.Check) { c.Select = checksdecl.SelectRemoval })), branches(), Events())
+		require.NoError(t, err)
+		require.Contains(t, want[RemovalWorkflow].On, "workflow_dispatch:")
+		src, err := Replace([]byte(bare), want[RemovalWorkflow])
+		require.NoError(t, err)
+		got, err := Extract(src)
+		require.NoError(t, err)
+		assert.Equal(t, want[RemovalWorkflow], got)
+	})
+}
+
 func Test_span_mark(t *testing.T) {
 	t.Parallel()
 	s := span{-1, -1}
