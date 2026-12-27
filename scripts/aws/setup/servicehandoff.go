@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,11 +61,15 @@ var (
 	handoffRolePat  = regexp.MustCompile(`^arn:(aws[a-z-]*):iam::([0-9]{12}):role/([A-Za-z0-9+=,.@_-]+)$`)
 	handoffKeyPat   = regexp.MustCompile(`^arn:(aws[a-z-]*):kms:([a-z0-9-]+):([0-9]{12}):key/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	handoffVersions = regexp.MustCompile(`^[1-9][0-9]*$`)
+	handoffCostTag  = regexp.MustCompile(`^[a-z0-9]+:service$`)
 )
 
+// handoffCostTagVersion は、契約が cost_tag_key を必ず持つ最初の版（repository-wide/ADR-0605 決定8）。
+const handoffCostTagVersion = 4
+
 // serviceHandoff は、払い出しの契約の parameter（repository-wide/ADR-0605 決定8）の値の形。role_arns は4つの役割の固定の
-// キー。引き渡しに使わない項目（OIDC provider・push の role の boundary・出力の Bucket・image-registry）は、在ることだけを
-// 許して読まない。
+// キー。引き渡しに使わない項目（OIDC provider・push の role の boundary・出力の Bucket・image-registry・費用の tag の key）は、在ることだけを
+// 許し、secret に置かない。
 type serviceHandoff struct {
 	AccountID       string            `json:"account_id"`
 	RoleARNs        map[string]string `json:"role_arns"`
@@ -76,6 +81,8 @@ type serviceHandoff struct {
 	PushRoleBoundaryARN json.RawMessage `json:"push_role_boundary_arn"`
 	OutputBuckets       json.RawMessage `json:"output_buckets"`
 	ImageRegistry       json.RawMessage `json:"image_registry"`
+	// CostTagKey は、サービスの費用を見分ける tag の key。引き渡しの secret には置かず、版との組だけを検める。
+	CostTagKey *string `json:"cost_tag_key"`
 }
 
 // handoffParameterName は、払い出しの契約の parameter の名前（deployment-identity の policies_service.tf と同じ）。
@@ -149,6 +156,17 @@ func parseHandoff(b []byte, env string) (serviceHandoff, error) {
 		return h, xerrors.Wrap(errHandoff, "state_bucket が、"+env+" の払い出しの state Bucket の名前（鍵と同じアカウントと region）ではありません")
 	case !handoffVersions.MatchString(h.ContractVersion):
 		return h, xerrors.Wrap(errHandoff, "contract_version が正の整数ではありません")
+	}
+
+	version, err := strconv.Atoi(h.ContractVersion)
+
+	switch {
+	case err != nil:
+		return h, xerrors.Wrap(errHandoff, "contract_version が大きすぎます")
+	case version < handoffCostTagVersion && h.CostTagKey != nil:
+		return h, xerrors.Wrap(errHandoff, "contract_version が 4 より前の契約に cost_tag_key があります")
+	case version >= handoffCostTagVersion && (h.CostTagKey == nil || !handoffCostTag.MatchString(*h.CostTagKey)):
+		return h, xerrors.Wrap(errHandoff, "contract_version が 4 以上の契約に、<project>:service の形の cost_tag_key がありません")
 	}
 
 	return h, nil

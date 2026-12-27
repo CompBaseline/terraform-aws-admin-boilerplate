@@ -234,7 +234,7 @@ test_violation_unknown_boundary_not_created if {
 # SCI-05
 ram(after, unknown) := {"address": "module.deployment_identity.aws_ram_resource_association.x", "type": "aws_ram_resource_association", "change": {"actions": ["create"], "after": after, "after_unknown": unknown}}
 
-contract_parameter := {"address": "module.deployment_identity.module.github_oidc.aws_ssm_parameter.service_contract[0]", "type": "aws_ssm_parameter", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}}
+contract_parameter := {"address": "module.deployment_identity.module.github_oidc.aws_ssm_parameter.service_contract[0]", "type": "aws_ssm_parameter", "change": {"actions": ["create"], "after": {"value": json.marshal({"contract_version": "4", "cost_tag_key": "tabp:service"})}, "after_unknown": {}}}
 
 test_violation_contract_parameter_shared if {
 	fixture.has("[PLAN-SCI-05]", p.deny) with input as fixture.plan([ram({"resource_arn": contract}, {})])
@@ -438,4 +438,45 @@ test_pass_policy_and_boundary_of_other_module if {
 	moved := [replace(x, "111111111111", "222222222222") | some x in own_refusal.Resource]
 	other := json.patch(boundary("unlock", [object.union(own_refusal, {"Resource": moved}), governance_refusal]), [{"op": "replace", "path": "/address", "value": "module.deployment_identity_prd.module.github_oidc.aws_iam_policy.service_boundary[\"unlock\"]"}])
 	count([m | some m in p.deny; startswith(m, "[PLAN-SCI-10]")]) == 0 with input as fixture.plan([policy("unlock", unlock_statements), other])
+}
+
+# SCI-11
+contract_with(after, unknown) := object.union(object.remove(contract_parameter, ["change"]), {"change": {"actions": ["update"], "after": after, "after_unknown": unknown}})
+
+contract_value(v) := contract_with({"value": json.marshal(v)}, {})
+
+test_pass_contract_cost_tag_key if {
+	every v in [
+		{"contract_version": "4", "cost_tag_key": "tabp:service"},
+		{"contract_version": "10", "cost_tag_key": "tabp:service"},
+		{"contract_version": "3"},
+	] {
+		count(p.deny) == 0 with input as fixture.plan([contract_value(v)])
+	}
+}
+
+test_violation_contract_cost_tag_key if {
+	every v in [
+		{"contract_version": "4", "cost_tag_key": "tabp:registry-owner"},
+		{"contract_version": "4"},
+		{"contract_version": "3", "cost_tag_key": "tabp:service"},
+		{"contract_version": 4, "cost_tag_key": "tabp:service"},
+		{"cost_tag_key": "tabp:service"},
+	] {
+		msgs := p.deny with input as fixture.plan([contract_value(v)])
+		count(msgs) == 1
+		fixture.has("[PLAN-SCI-11] p.json: module.deployment_identity.module.github_oidc.aws_ssm_parameter.service_contract[0] の contract_version", msgs)
+	}
+}
+
+test_violation_contract_unreadable if {
+	every c in [contract_with({}, {"value": true}), contract_with({"value": "x"}, {}), contract_with({"value": "[]"}, {})] {
+		msgs := p.deny with input as fixture.plan([c])
+		count(msgs) == 1
+		fixture.has("[PLAN-SCI-11] p.json: module.deployment_identity.module.github_oidc.aws_ssm_parameter.service_contract[0] の値が", msgs)
+	}
+}
+
+test_violation_contract_without_key_declaration if {
+	fixture.has("[PLAN-SCI-11]", p.deny) with input as fixture.plan([contract_parameter]) with p.cost_tag_key as null
 }

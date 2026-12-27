@@ -508,3 +508,68 @@ test_violation_sample_action_also_declared if {
 	has(p.deny, "[PLAN-PREAD-00] 宣言の aws_iam_policy.read[0] の sqs:GETQUEUEATTRIBUTES（root env-a-identity）は、サンプルの宣言") with input as valid with data.policy_plan as decl_of(r) with p.management_root as "env-a-identity" with data.plan.lib.sample_plan_read_actions_for as sample_for
 }
 # sample:end
+
+apply_address := "aws_iam_policy.workload_2"
+
+paired_reads(pairs) := replacing("policies", object.union(reads.policies, {managed_address: [object.union(reads.policies[managed_address][0], {"paired_actions": pairs})]}))
+
+tag_pair := {"action": "ce:ListCostAllocationTags", "with_address": apply_address, "with_action": "ce:UpdateCostAllocationTagsStatus"}
+
+update_tags := {"Sid": "UpdateTags", "Effect": "Allow", "Action": "ce:UpdateCostAllocationTagsStatus", "Resource": "*"}
+
+list_tags := {"Sid": "ListTags", "Effect": "Allow", "Action": "ce:ListCostAllocationTags", "Resource": "*"}
+
+apply_policy(statements) := rc(apply_address, "aws_iam_policy", "tabp-a-workload-2", array.concat([get_role], statements))
+
+paired_input(plan_statements, apply_statements) := with_a([valid_a[0], a_managed(array.concat([folders, topics], plan_statements)), apply_policy(apply_statements)])
+
+# paired_actions が空か無ければ、判定は変わらない。
+test_paired_actions_empty_changes_nothing if {
+	inputs := [valid, paired_input([list_tags], []), paired_input([], [update_tags]), with_a([valid_a[0], a_managed([folders])])]
+	every inp in inputs {
+		msgs_under(inp, paired_reads([])) == msgs_under(inp, reads)
+	}
+	count(msgs_under(valid, paired_reads([]))) == 0
+	count(msgs_under(paired_input([list_tags], []), paired_reads([]))) > 0
+}
+
+test_pass_paired_action_follows_apply_policy if {
+	count(msgs_under(paired_input([], []), paired_reads([tag_pair]))) == 0
+	count(msgs_under(paired_input([list_tags], [update_tags]), paired_reads([tag_pair]))) == 0
+}
+
+test_violation_paired_action_while_inactive if {
+	has(msgs_under(paired_input([list_tags], []), paired_reads([tag_pair])), "[PLAN-PREAD-01] tmp/tf-policy/env/inputs/env-a-identity.json: aws_iam_policy.read[0] の Action ce:listcostallocationtags")
+	denied := object.union(update_tags, {"Effect": "Deny"})
+	has(msgs_under(paired_input([list_tags], [denied]), paired_reads([tag_pair])), "[PLAN-PREAD-01]")
+}
+
+test_violation_paired_action_missing_while_active if {
+	has(msgs_under(paired_input([], [update_tags]), paired_reads([tag_pair])), "[PLAN-PREAD-02] 宣言の aws_iam_policy.read[0] の Action ce:listcostallocationtags が、root env-a-identity")
+}
+
+test_violation_paired_policy_unreadable if {
+	msg := "[PLAN-PREAD-00] 宣言の aws_iam_policy.read[0] の paired_actions の ce:ListCostAllocationTags が対にする"
+	has(msgs_under(valid, paired_reads([tag_pair])), msg)
+	unknown := object.union(apply_policy([]), {"change": {"after": {"policy": null}}})
+	has(msgs_under(with_a(array.concat(valid_a, [unknown])), paired_reads([tag_pair])), msg)
+	gone := object.union(apply_policy([]), {"change": {"actions": ["delete"]}})
+	has(msgs_under(with_a(array.concat(valid_a, [gone])), paired_reads([tag_pair])), msg)
+}
+
+test_violation_paired_declaration_shape if {
+	every pairs in [
+		"x",
+		["x"],
+		[object.remove(tag_pair, ["with_action"])],
+		[object.union(tag_pair, {"extra": 1})],
+		[object.union(tag_pair, {"action": "ce:*"})],
+		[object.union(tag_pair, {"with_action": "ce:*"})],
+		[object.union(tag_pair, {"with_address": ""})],
+		[object.union(tag_pair, {"with_address": managed_address})],
+		[object.union(tag_pair, {"action": "s3:getobject"})],
+		[tag_pair, tag_pair],
+	] {
+		has(msgs_under(paired_input([], []), paired_reads(pairs)), "[PLAN-PREAD-00] 宣言 data.policy_plan.deployment_identity_plan_reads が無いか")
+	}
+}

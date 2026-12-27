@@ -28,6 +28,8 @@ variables {
   bootstrap_read_role          = { name = "tabp-bootstrap-read", path = "/bootstrap/" }
   bootstrap_member_account_ids = { dev = "111111111111" }
   provision_service            = false
+
+  service_cost_tag_active = false
   organization = {
     id                       = "o-exampleorg"
     root_arn                 = "arn:aws:organizations::123456789012:root/o-exampleorg/r-ab12"

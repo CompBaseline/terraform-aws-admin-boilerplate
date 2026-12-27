@@ -13,6 +13,8 @@ variables {
   notification_topic_arn = "arn:aws:sns:ap-northeast-1:123456789012:tabp-dev-ops-notification"
   monthly_budget_usd     = 70
   anomaly_threshold_usd  = 20
+
+  service_cost_tag_active = false
 }
 
 run "accepts_security_env" {
@@ -205,4 +207,26 @@ run "rejects_project_with_upper_case" {
   }
 
   expect_failures = [var.project]
+}
+
+run "rejects_active_service_cost_tag_in_dev" {
+  command = plan
+
+  variables {
+    env                     = "dev"
+    service_cost_tag_active = true
+  }
+
+  expect_failures = [var.service_cost_tag_active]
+}
+
+run "rejects_active_service_cost_tag_in_security" {
+  command = plan
+
+  variables {
+    env                     = "security"
+    service_cost_tag_active = true
+  }
+
+  expect_failures = [var.service_cost_tag_active]
 }

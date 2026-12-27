@@ -135,6 +135,8 @@ variables {
     "sts:AssumeRoot",
   ]
   provision_service = false
+
+  service_cost_tag_active = false
 }
 
 run "role_arns_follow_data_sources" {

@@ -65,6 +65,8 @@ variables {
     policy_types = ["DECLARATIVE_POLICY_EC2", "GUARDDUTY_POLICY", "INSPECTOR_POLICY", "RESOURCE_CONTROL_POLICY", "SERVICE_CONTROL_POLICY"]
   }
   provision_service = false
+
+  service_cost_tag_active = false
 }
 
 run "break_glass_in_other_account" {
@@ -2280,5 +2282,41 @@ run "ci_policies_keep_image_registry_names_without_repositories" {
         "boundary-ops-notification",
     ] : "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:policy/tabp-stg-ci-${n}"]])
     error_message = "repository の論理名が無く払い出しの無い stg の CI の policy の一覧が、image-registry の名前を含む env で決まる一覧になっていないか、払い出し専用の boundary の名前を含みます。"
+  }
+}
+
+run "no_cost_allocation_tag_actions_while_inactive" {
+  command = apply
+
+  assert {
+    condition     = alltrue([for p in concat([aws_iam_policy.workload_2.policy, aws_iam_policy.workload_read_2.policy], [for r in values(aws_iam_role_policy.this) : r.policy]) : !strcontains(p, "CostAllocationTag")])
+    error_message = "service_cost_tag_active が false なのに、コスト配分タグの Action があります。"
+  }
+}
+
+run "cost_allocation_tag_actions_while_active" {
+  command = apply
+
+  variables {
+    service_cost_tag_active = true
+  }
+
+  assert {
+    condition = [for s in jsondecode(aws_iam_policy.workload_2.policy).Statement : s if strcontains(jsonencode(s), "CostAllocationTag")] == [
+      { Sid = "UpdateCostAllocationTagsStatus", Effect = "Allow", Action = "ce:UpdateCostAllocationTagsStatus", Resource = "*" },
+    ]
+    error_message = "apply の role に、コスト配分タグの状態の更新の文がちょうど1つありません。"
+  }
+
+  assert {
+    condition = [for s in jsondecode(aws_iam_policy.workload_read_2.policy).Statement : s if strcontains(jsonencode(s), "CostAllocationTag")] == [
+      { Sid = "ListCostAllocationTags", Effect = "Allow", Action = "ce:ListCostAllocationTags", Resource = "*" },
+    ]
+    error_message = "apply と plan の role に、コスト配分タグの一覧の文がちょうど1つありません。"
+  }
+
+  assert {
+    condition     = alltrue([for r in values(aws_iam_role_policy.this) : !strcontains(r.policy, "CostAllocationTag")])
+    error_message = "コスト配分タグの Action が、workload-2 と workload-read-2 の外にあります。"
   }
 }

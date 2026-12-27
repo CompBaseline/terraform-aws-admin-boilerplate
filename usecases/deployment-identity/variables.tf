@@ -348,6 +348,17 @@ variable "provision_service" {
   }
 }
 
+variable "service_cost_tag_active" {
+  description = "コスト配分タグを有効にする権限（apply の role の `ce:UpdateCostAllocationTagsStatus` と、plan と apply の role の `ce:ListCostAllocationTags`）を付けるか（finops/ADR-0002 決定7）。true は env が admin のときに限る。更新の Action は key で絞れないので、true の間、apply の role はほかのコスト配分タグの状態も変えられる。管理アカウントの finops の `service_cost_tag_active` を true にする前に true にし、false に戻した後に false に戻す。"
+  type        = bool
+  nullable    = false
+
+  validation {
+    condition     = !var.service_cost_tag_active || var.env == "admin"
+    error_message = "service_cost_tag_active を true にできるのは、env が admin のときだけです。"
+  }
+}
+
 variable "service" {
   description = "払い出しの入力（deployment-identity/ADR-0003）。github はサービス基盤のリポジトリと所有者の名前と ID（ワイルドカードを含めない）、bucket_names と key_alias_names は state-backend の出力 service_bucket_names・service_key_alias_names、contract_version は払い出しの契約の版（正の整数の文字列）、registry_project はサービス基盤のリポジトリが新しく作る image-registry の project の token（所有者が割り当てる。英小文字と数字の1〜20文字で、本リポジトリの project と異なる。deployment-identity/ADR-0003 決定7）、state_keys は払い出しの契約の state の object の key（state-backend の service.state_keys と同じ値）。provision_service が true なら必ず渡し、false なら渡さない。"
   type = object({
@@ -403,6 +414,12 @@ variable "service" {
   validation {
     condition     = var.service == null ? true : can(regex("^[1-9][0-9]*$", var.service.contract_version))
     error_message = "service.contract_version は正の整数の文字列にしてください。"
+  }
+
+  # 契約の parameter は cost_tag_key を必ず持ち、その形は版 4 からである（repository-wide/ADR-0605 決定8）。
+  validation {
+    condition     = var.service == null ? true : try(tonumber(var.service.contract_version) >= 4, true)
+    error_message = "service.contract_version は 4 以上にしてください（cost_tag_key を持つ契約の形は版 4 からです）。"
   }
 
   # 名前と key は IAM の Resource へそのまま展開するので、ワイルドカードと policy 変数の文字を受けない。

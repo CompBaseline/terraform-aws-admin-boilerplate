@@ -36,7 +36,8 @@ func hoValue(t *testing.T, edit func(m map[string]any)) []byte {
 		"role_arns":              map[string]any{"plan": hoRole("plan"), "backend": hoRole("backend"), "resource": hoRole("resource"), "unlock": hoRole("unlock")},
 		"state_bucket":           hoBucket,
 		"state_key_arn":          hoKeyARN,
-		"contract_version":       "1",
+		"contract_version":       "4",
+		"cost_tag_key":           "tabp:service",
 		"oidc_provider_arn":      "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com",
 		"push_role_boundary_arn": "arn:aws:iam::111111111111:policy/tabp-dev-ci-service-boundary",
 		"output_buckets":         map[string]any{"plan": "p", "apply": "a"},
@@ -215,7 +216,7 @@ func Test_parseHandoff(t *testing.T) {
 			RoleARNs:        map[string]string{"plan": hoRole("plan"), "backend": hoRole("backend"), "resource": hoRole("resource"), "unlock": hoRole("unlock")},
 			StateBucket:     hoBucket,
 			StateKeyARN:     hoKeyARN,
-			ContractVersion: "1",
+			ContractVersion: "4",
 		}, serviceHandoff{AccountID: h.AccountID, RoleARNs: h.RoleARNs, StateBucket: h.StateBucket, StateKeyARN: h.StateKeyARN, ContractVersion: h.ContractVersion})
 	})
 
@@ -229,6 +230,17 @@ func Test_parseHandoff(t *testing.T) {
 			delete(m, "image_registry")
 		}), "dev")
 		require.NoError(t, err)
+	})
+
+	t.Run("版 3 は cost_tag_key が無ければ読む", func(t *testing.T) {
+		t.Parallel()
+
+		h, err := parseHandoff(hoValue(t, func(m map[string]any) {
+			m["contract_version"] = "3"
+			delete(m, "cost_tag_key")
+		}), "dev")
+		require.NoError(t, err)
+		assert.Equal(t, "3", h.ContractVersion)
 	})
 
 	roles := func(plan, backend, resource, unlock string) func(m map[string]any) {
@@ -279,9 +291,14 @@ func Test_parseHandoff(t *testing.T) {
 		"state_bucket が 64 字": func(m map[string]any) {
 			m["state_bucket"] = "tabpxxxxxxxxxxxxx-svc-dev-tfstate-111111111111-ap-northeast-1-an"
 		},
-		"contract_version が 0":  func(m map[string]any) { m["contract_version"] = "0" },
-		"contract_version が v1": func(m map[string]any) { m["contract_version"] = "v1" },
-		"contract_version が数値型": func(m map[string]any) { m["contract_version"] = 1 },
+		"contract_version が 0":         func(m map[string]any) { m["contract_version"] = "0" },
+		"contract_version が v1":        func(m map[string]any) { m["contract_version"] = "v1" },
+		"contract_version が数値型":        func(m map[string]any) { m["contract_version"] = 4 },
+		"contract_version が int に入らない": func(m map[string]any) { m["contract_version"] = "99999999999999999999" },
+		"版 4 に cost_tag_key が無い":       func(m map[string]any) { delete(m, "cost_tag_key") },
+		"版 3 に cost_tag_key がある":       func(m map[string]any) { m["contract_version"] = "3" },
+		"cost_tag_key が service でない":   func(m map[string]any) { m["cost_tag_key"] = "tabp:registry-owner" },
+		"cost_tag_key が文字列でない":         func(m map[string]any) { m["cost_tag_key"] = 1 },
 	}
 
 	for name, edit := range bad {
@@ -377,7 +394,7 @@ func Test_handoffSecrets(t *testing.T) {
 		t.Parallel()
 
 		common := func(extra map[string]string) map[string]string {
-			m := map[string]string{"AWS_ACCOUNT_ID": hoAccount, "TF_STATE_BUCKET": hoBucket, "TF_STATE_KEY_ARN": hoKeyARN, "SERVICE_CONTRACT_VERSION": "1"}
+			m := map[string]string{"AWS_ACCOUNT_ID": hoAccount, "TF_STATE_BUCKET": hoBucket, "TF_STATE_KEY_ARN": hoKeyARN, "SERVICE_CONTRACT_VERSION": "4"}
 			maps.Copy(m, extra)
 
 			return m

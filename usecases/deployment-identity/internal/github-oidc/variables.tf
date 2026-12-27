@@ -160,6 +160,12 @@ variable "provision_service" {
   nullable    = false
 }
 
+variable "service_cost_tag_active" {
+  description = "コスト配分タグを有効にする権限を plan と apply の role に付けるか（finops/ADR-0002 決定7、deployment-identity/ADR-0201 決定13）。管理アカウントだけで true にする。"
+  type        = bool
+  nullable    = false
+}
+
 variable "service" {
   description = "払い出しの入力（deployment-identity/ADR-0003）。github はサービス基盤のリポジトリと所有者の名前と ID、bucket_names と key_alias_names は state-backend が払い出した Bucket と鍵の alias の名前、contract_version は払い出しの契約の版、state_keys は払い出しの契約の state の object の key（lock の key はそれぞれに `.tflock` を付けたもの）、registry_project はサービス基盤のリポジトリが新しく作る image-registry の project の token。provision_service が true のときだけ渡す。"
   type = object({

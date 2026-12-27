@@ -12,6 +12,17 @@ well_formed_decl if {
 	is_string(decl.budget)
 	is_string(decl.budget_action)
 	is_string(decl.anomaly_subscription)
+	well_formed_tag(decl.cost_allocation_tag)
+}
+
+well_formed_tag(t) if {
+	object.keys(t) == {"type", "key", "roots"}
+	is_string(t.type)
+	is_string(t.key)
+	regex.match(`^[a-z0-9]+:service$`, t.key)
+	is_array(t.roots)
+	count(t.roots) > 0
+	every r in t.roots { is_string(r) }
 }
 
 changes_of(type) := [c | some c in lib.changes; c.rc.type == type]
@@ -32,7 +43,7 @@ one(x) if {
 
 deny contains msg if {
 	not well_formed_decl
-	msg := "[PLAN-FINOPS-00] 宣言 finops の budget・budget_action・anomaly_subscription が無いか、文字列ではありません"
+	msg := "[PLAN-FINOPS-00] 宣言 finops の budget・budget_action・anomaly_subscription が文字列でないか、cost_allocation_tag が type・key（<project>:service）・roots の形ではありません"
 }
 
 deny contains msg if {
@@ -157,4 +168,28 @@ deny contains msg if {
 	some type in [decl.budget, decl.anomaly_subscription]
 	count([c | some c in changes_of(type); c.path == i.path; instance_of(c.rc.address) == i.instance]) != 1
 	msg := sprintf("[PLAN-FINOPS-05] %s: %s が %s をちょうど1つ持ちません", [i.path, i.instance, type])
+}
+
+# コスト配分タグは組織に1つの設定で、管理アカウントの workload root だけが持つ（finops/ADR-0002 決定5）。
+tag_changes := changes_of(decl.cost_allocation_tag.type)
+
+deny contains msg if {
+	some c in tag_changes
+	not lib.root_name(c.path) in decl.cost_allocation_tag.roots
+	msg := sprintf("[PLAN-FINOPS-06] %s: %s を、管理アカウントの workload root（%v）の外に置いています", [c.path, c.rc.address, decl.cost_allocation_tag.roots])
+}
+
+deny contains msg if {
+	some c in tag_changes
+	some key, want in {"tag_key": decl.cost_allocation_tag.key, "status": "Active"}
+	not unknown(c, key)
+	after(c, key) != want
+	msg := sprintf("[PLAN-FINOPS-06] %s: %s の %s が %v です（%s を期待）", [c.path, c.rc.address, key, after(c, key), want])
+}
+
+deny contains msg if {
+	some c in tag_changes
+	some key in ["tag_key", "status"]
+	unknown(c, key)
+	msg := sprintf("[PLAN-FINOPS-06] %s: %s の %s が plan で決まりません", [c.path, c.rc.address, key])
 }

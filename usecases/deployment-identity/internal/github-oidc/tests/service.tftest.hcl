@@ -60,9 +60,11 @@ variables {
     StringEquals = { "kms:KeySpec" = "SYMMETRIC_DEFAULT", "kms:KeyUsage" = "ENCRYPT_DECRYPT", "kms:KeyOrigin" = "AWS_KMS" }
     Bool         = { "kms:MultiRegion" = "false" }
   }
-  provision_service     = true
-  service               = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "tabp-svc-dev-tfstate-111111111111-ap-northeast-1-an", plan = "tabp-svc-dev-tfplan-111111111111-ap-northeast-1-an", apply = "tabp-svc-dev-tfapply-111111111111-ap-northeast-1-an" }, key_alias_names = { state = "alias/tabp-svc-dev-tfstate" }, contract_version = "2", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
-  service_state_key_arn = "arn:aws:kms:ap-northeast-1:111111111111:key/9999abcd-12ab-34cd-56ef-1234567890ab"
+  provision_service = true
+
+  service_cost_tag_active = false
+  service                 = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "tabp-svc-dev-tfstate-111111111111-ap-northeast-1-an", plan = "tabp-svc-dev-tfplan-111111111111-ap-northeast-1-an", apply = "tabp-svc-dev-tfapply-111111111111-ap-northeast-1-an" }, key_alias_names = { state = "alias/tabp-svc-dev-tfstate" }, contract_version = "2", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
+  service_state_key_arn   = "arn:aws:kms:ap-northeast-1:111111111111:key/9999abcd-12ab-34cd-56ef-1234567890ab"
 }
 
 run "service_in_dev" {
@@ -803,6 +805,7 @@ run "service_ci_roles" {
         key_alias_name    = "alias/acmesvc-dev-ecr"
         owner_tag         = { key = "tabp:registry-owner", value = "acmesvc" }
       }
+      cost_tag_key = "tabp:service"
     }
     error_message = "契約の parameter の値が期待と違います。"
   }
