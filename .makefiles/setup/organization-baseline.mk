@@ -10,6 +10,11 @@ setup-organization-baseline-%: export SETUP_ORG_PROFILE = $(call literal_value,O
 setup-organization-baseline-%: export SETUP_MEMBER_ENV = $(call literal_value,MEMBER_ENV)
 setup-organization-baseline-%: export SETUP_DENY_PROFILES = $(call literal_value,DENY_PROFILES)
 setup-organization-baseline-%: export SETUP_OU = $(call literal_value,OU)
+setup-organization-baseline-%: export SETUP_ACTIONS = $(call literal_value,ACTIONS)
+setup-organization-baseline-%: export SETUP_DAYS = $(call literal_value,DAYS)
+setup-organization-baseline-%: export SETUP_UNTIL = $(call literal_value,UNTIL)
+setup-organization-baseline-%: export SETUP_REGIONS = $(call literal_value,REGIONS)
+setup-organization-baseline-%: export SETUP_MAX_GB = $(call literal_value,MAX_GB)
 setup-organization-baseline-%: export SETUP_REPORT_ID = $(call literal_value,REPORT_ID)
 setup-organization-baseline-%: export SETUP_IDC_USER = $(call literal_value,IDC_USER)
 setup-organization-baseline-%: export SETUP_IDC_USERS = $(call literal_value,IDC_USERS)
@@ -158,6 +163,10 @@ setup-organization-baseline-ec2-impact:
 .PHONY: setup-organization-baseline-ec2-defaults-check ## 3.15 手順5: ec2-defaults を付けた後に、課した値と管理主体を、メンバーアカウントの使えるリージョンのうち使うリージョンで確かめる（PROFILE=<そのアカウントの read-only の profile>、ORG_PROFILE=<管理アカウントの read-only の profile>、MEMBER_ENV=<env>）
 setup-organization-baseline-ec2-defaults-check:
 	$(call SETUP_RUN,ec2-defaults-check,-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -org-profile "$$SETUP_ORG_PROFILE")
+
+.PHONY: setup-organization-baseline-policy-usage ## SCP・RCP で拒む範囲を広げる前の調べ: MEMBER_ENV のアカウントが受けた、拒む予定の Action の事象を、組織の trail の記録から読む。走査の量の見積もりを出し、MAX_GB がそれ以上のときだけ調べる（PROFILE=<security の read-only の profile>、ORG_PROFILE=<管理アカウントの read-only の profile>、MEMBER_ENV=<env>、ACTIONS=<service>:<Action>,...、省ける DAYS・UNTIL・REGIONS・MAX_GB）
+setup-organization-baseline-policy-usage:
+	$(call SETUP_RUN,policy-usage,-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -org-profile "$$SETUP_ORG_PROFILE" -actions "$$SETUP_ACTIONS" -days "$$SETUP_DAYS" -until "$$SETUP_UNTIL" -regions "$$SETUP_REGIONS" -max-gb "$$SETUP_MAX_GB")
 
 # 3.12 の手順9 は MEMBER_ENV のアカウントで行うので、region はそのアカウントの identity root の provider の region にする。
 # $(1)=入口 $(2)=入口に足す引数

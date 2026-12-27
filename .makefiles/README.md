@@ -642,7 +642,7 @@ invoke `scripts/aws/setup`. `ops-notification.mk`, `dns-zone.mk`, `account-basel
 workload root (`env/<ENV>`) (except the two default-VPC entry points of `account-baseline.mk`, which use the identity root that exists during bootstrap (`env/<ENV>/identity`)), and they also pass `ENV` as `-env`. `finops.mk` passes to `-usecase` `usecases/ops-notification`, which holds the name of the Topic used to verify the account. `audit-evidence.mk` covers read-only checks of log-archive's vault and the Config receiving Bucket, and creating the job that carries versions whose replication failed;
 it sets region and the check's `-usecase` to log-archive's workload root (`env/log-archive`), and sets `PROFILE` per entry point to the log-archive or the management account profile.
 `ops-ledger.mk` covers read-only checks of log-archive's ledger key and Bucket, and the step that places those values into secrets of the ops environments (`env-secrets`); it sets region and `-usecase` to `env/log-archive`, as `audit-evidence.mk` does, takes the log-archive profile in `PROFILE`, and `env-secrets` additionally takes `ENVIRONMENTS`, `REPO`, and the optional `REPLACE`.
-Values a person passes (organization-baseline's `PROFILE`, `ORG_PROFILE`, `DENY_PROFILES`, `MEMBER_ENV`, `OU`, `REPORT_ID`, `IDC_USER`, `ENVIRONMENTS`, `REPO`; bootstrap's `ENVIRONMENTS`, `REPO`;
+Values a person passes (organization-baseline's `PROFILE`, `ORG_PROFILE`, `DENY_PROFILES`, `MEMBER_ENV`, `OU`, `ACTIONS`, `DAYS`, `UNTIL`, `REGIONS`, `MAX_GB`, `REPORT_ID`, `IDC_USER`, `ENVIRONMENTS`, `REPO`; bootstrap's `ENVIRONMENTS`, `REPO`;
 ops-notification's, account-baseline's, and finops's `PROFILE`, `ENV`; dns-zone's `PROFILE`, `ENV`, `ZONE`; audit-evidence's `PROFILE`, `SINCE`; ops-ledger's `PROFILE`, `ENVIRONMENTS`, `REPO`) are not embedded in the recipe body;
 they are passed literally as environment variables via `literal_value`.
 `security-tooling.mk` covers steps performed in the security account; it fixes region and `-usecase` to security's workload root (`env/security`) and `usecases/security-tooling`, and takes `PROFILE` (`notification-check` takes a profile that can read security, `sample-findings` and `alarm-notify` take the profile of security's break-glass role, and `dlq-read` takes the profile of the reader permission set). `macie-members` additionally takes the management account's `ORG_PROFILE`, and `alarm-notify` the optional `KIND`.
@@ -651,9 +651,19 @@ they are passed literally as environment variables via `literal_value`.
 `ec2-report` and `-check` take exactly one of `MEMBER_ENV` or `OU`, and `-check` additionally takes in `REPORT_ID` the ReportId that `ec2-report` printed.
 `ec2-impact` of step 3 of 3.15 takes, in `PROFILE`, the profile of the read-only permission set of the `MEMBER_ENV` member account; in `ORG_PROFILE`, the profile of the management account's read-only permission set, which looks up the credentials' account ID from the organization; and `MEMBER_ENV`.
 `ec2-defaults-check` of step 5 of 3.15 takes the same `PROFILE`, `ORG_PROFILE`, and `MEMBER_ENV` as `ec2-impact`, and does not take `IDS`.
+`policy-usage`, the survey before widening what an SCP or RCP denies, takes in `PROFILE` the profile of the security account's read-only permission set, in `ORG_PROFILE` the management account's, in `MEMBER_ENV` the env to survey, and in the comma-separated `ACTIONS` the Actions to be denied. `DAYS` (90 when omitted), `UNTIL` (the end in UTC), `REGIONS` (the used regions when omitted), and `MAX_GB` are optional. It costs by the amount scanned, so without a `MAX_GB` that covers the estimate it prints the estimate and finishes as a failure without searching. Its output contains role names and times; do not publish it.
 `output-read-check` of step 9 of 3.12 takes, in `PROFILE`, a temporary profile of the `terraform-plan` permission set of the `MEMBER_ENV` account, and in the comma-separated `DENY_PROFILES`, the profiles that must be confirmed unable to read the full text, and uses as region the provider region of `MEMBER_ENV`'s identity root (`env/<MEMBER_ENV>/identity`).
 `IDS` and `REPLACE` take effect only when `1`. Pre-write checks, diffs, confirmation input, and invoking aws and gh are owned by `scripts/aws/setup`
 (0702 decisions 26 and 27). Because they read input from the terminal, they are invoked on the host.
+
+The following entry points serve a one-time move of an organization that existed before the move. A new organization does not run them.
+
+| Entry point | Can be removed when |
+| --- | --- |
+| `setup-ops-notification-us-east-1-retire` | It ends in success for all six accounts, and a record shows that the deletion of each old key completed. Record the key IDs before both the old Topic and the alias are gone: after that the entry point cannot find the key |
+| `setup-state-backend-output-key-versions`, `setup-state-backend-output-key-retire` | A record shows that the deletion of the nine retired keys completed, and no identity root names a retired key. The entry points confirm only that the deletion is scheduled. When it is scheduled, record each key's ID, account and Region. After the scheduled date, run `aws kms describe-key` with those values and record `NotFoundException` for all nine |
+
+The change that removes an entry point also removes the runbook steps that call it.
 
 <!-- BEGIN_MAKE_TARGETS setup/ -->
 
@@ -718,6 +728,7 @@ they are passed literally as environment variables via `literal_value`.
 | `setup-organization-baseline-member-env-secrets` | メンバーの立ち上げ: メンバーの environment に secret AWS_ACCOUNT_ID（組織の &lt;project&gt;-&lt;env&gt; のアカウントの ID。admin の environment は組織の管理アカウントの ID）を置く。在れば書かない（PROFILE=&lt;管理アカウントの profile&gt; ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
 | `setup-organization-baseline-organization-check` | 3.2: 組織の機能、Root の policy の種類、Root の直下の OU、IAM の組織の機能が宣言どおりである（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-output-read-check` | 3.12 手順9: MEMBER_ENV のアカウントで、plan と apply の出力の全文を terraform-plan の role が取り出せ、DENY_PROFILES の role が AccessDenied で読めず、terraform-plan の role が identity root の state を読めない（PROFILE=&lt;terraform-plan の一時の profile&gt;、DENY_PROFILES=&lt;そのアカウントの read-only の profile&gt;[,&lt;管理アカウントでは organization_admin の一時の profile&gt;]、MEMBER_ENV=&lt;env&gt;） |
+| `setup-organization-baseline-policy-usage` | SCP・RCP で拒む範囲を広げる前の調べ: MEMBER_ENV のアカウントが受けた、拒む予定の Action の事象を、組織の trail の記録から読む。走査の量の見積もりを出し、MAX_GB がそれ以上のときだけ調べる（PROFILE=&lt;security の read-only の profile&gt;、ORG_PROFILE=&lt;管理アカウントの read-only の profile&gt;、MEMBER_ENV=&lt;env&gt;、ACTIONS=&lt;service&gt;:&lt;Action&gt;,...、省ける DAYS・UNTIL・REGIONS・MAX_GB） |
 | `setup-organization-baseline-ram-sharing` | 3.11: RAM の組織との共有を有効にする（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-ram-sharing-check` | 3.11 の確認: RAM の組織との共有が有効で、その service-linked role が在る（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-service-access` | 3.9: サービスの信頼アクセス（CloudTrail・Config・Access Analyzer・EC2）を有効にする（PROFILE=&lt;profile&gt;） |

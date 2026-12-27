@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 Create, in the management account, the place for the Terraform state (`state-backend`) and the role CI uses to enter AWS (`deployment-identity`). CI cannot create these itself, so a human creates them once, at the very start. The same apply also creates the governance components the management account's identity root owns (the organization, OUs, SCPs, and so on of `organization-baseline`, plus break-glass) ([ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) decision 1). The identity root also creates the Chatbot service-linked role (`AWSServiceRoleForAWSChatbot`) in the same apply (stage 4) ([deployment-identity/ADR-0002](../../usecases/deployment-identity/docs/adr/0002-account-prerequisite-service-linked-roles.md) decision 1). The [organization-baseline runbook](organization-baseline.md) owns the setup that follows.
 
 | Performed by | Responsibility |

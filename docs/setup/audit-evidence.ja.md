@@ -4,6 +4,8 @@
 
 ## 1. 設定の概要
 
+手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
+
 log-archive のアカウントの証跡の保管庫と Config の受けの Bucket（[`usecases/audit-evidence/README.md`](../../usecases/audit-evidence/README.md)）は、log-archive の workload root（`env/log-archive`）を CI が apply して作る。人が行うのは、Plan と Unit Test が見られない実 API の応答の確認と、受けの Bucket から保管庫への複製に失敗した版を運ぶ job（4）と、GuardDuty の複製の状態を持たない版を運ぶ job（5）の作成である。確認は、書き手（組織の trail と Config）が配信を始める前と後に1回ずつ行う。4 の job は複製の失敗の alarm が鳴ったときに、5 の job は複製のルールが無い間に届いた版や、finding のアカウントを外す前に複製の状態を持たない版が見つかったときに作る。
 
 通知が届いた後にすることは、[通知を受けた後の手順書](notification-response.md)に在る。

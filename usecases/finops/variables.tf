@@ -65,3 +65,14 @@ variable "anomaly_threshold_usd" {
     error_message = "anomaly_threshold_usd は0より大きく、10000000000 以下にしてください。"
   }
 }
+
+variable "service_cost_tag_active" {
+  description = "サービスの費用を見分ける tag の key（`<project>:service`）を、コスト配分タグとして有効にするか（finops/ADR-0002 決定6）。true は env が admin のときに限る。key が請求のデータに現れるまでは有効化の API が失敗するので false にする。false は「ここでは管理していない」の意味で、AWS の側で無効とは限らない。同じアカウントの deployment-identity の `service_cost_tag_active` を先に true にする。"
+  type        = bool
+  nullable    = false
+
+  validation {
+    condition     = !var.service_cost_tag_active || var.env == "admin"
+    error_message = "service_cost_tag_active を true にできるのは、env が admin のときだけです。"
+  }
+}

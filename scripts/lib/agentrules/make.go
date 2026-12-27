@@ -781,6 +781,7 @@ var makeRules = []MakeRule{
 	{Target: "setup-organization-baseline-ec2-report-check", Claude: None, Entry: "ec2-report-check", Args: `-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -ou "$$SETUP_OU" -report-id "$$SETUP_REPORT_ID"$(if $(filter 1,$(IDS)), -ids)`, Reason: readSetup},
 	{Target: "setup-organization-baseline-ec2-impact", Claude: None, Entry: "ec2-impact", Args: `-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -org-profile "$$SETUP_ORG_PROFILE"$(if $(filter 1,$(IDS)), -ids)`, Reason: readSetup},
 	{Target: "setup-organization-baseline-ec2-defaults-check", Claude: None, Entry: "ec2-defaults-check", Args: `-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -org-profile "$$SETUP_ORG_PROFILE"`, Reason: readSetup},
+	{Target: "setup-organization-baseline-policy-usage", Claude: None, Entry: "policy-usage", Args: `-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -org-profile "$$SETUP_ORG_PROFILE" -actions "$$SETUP_ACTIONS" -days "$$SETUP_DAYS" -until "$$SETUP_UNTIL" -regions "$$SETUP_REGIONS" -max-gb "$$SETUP_MAX_GB"`, Reason: readSetup},
 	{Target: "setup-organization-baseline-output-read-check", Claude: None, Entry: "output-read-check", Args: `-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -deny-profiles "$$SETUP_DENY_PROFILES"`, Reason: readSetup},
 	{Target: "setup-security-tooling-notification-check", Claude: None, Entry: "sectool-notification-check", Args: ``, Reason: readSetup},
 	{Target: "setup-security-tooling-aggregator-check", Claude: None, Entry: "sectool-aggregator-check", Args: ``, Reason: readSetup},

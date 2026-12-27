@@ -57,10 +57,25 @@ wired_root(r) if {
 
 well_formed_variant(v) if {
 	is_object(v)
-	object.keys(v) == {"roots", "actions"}
+	object.keys(v) - {"paired_actions"} == {"roots", "actions"}
 	strings_set(v.roots)
 	every r in v.roots { r in decl.roots }
 	action_set_shaped(v.actions)
+	pairs := object.get(v, "paired_actions", [])
+	is_array(pairs)
+	every x in pairs { well_formed_pair(x) }
+	action_set_shaped(array.concat(v.actions, [x.action | some x in pairs]))
+}
+
+# 段階の入力が true のときだけ付く Action。plan には入力の値が載らないので、同じ入力で apply の role の policy（with_address）に
+# 付く Action（with_action）が在るかで、付くはずかを決める。
+well_formed_pair(x) if {
+	is_object(x)
+	object.keys(x) == {"action", "with_address", "with_action"}
+	is_string(x.with_address)
+	x.with_address != ""
+	not x.with_address in plan_role_addresses
+	action_shaped(x.with_action)
 }
 
 well_formed_policy(variants) if {
@@ -251,12 +266,60 @@ readable_actions(s) if {
 
 actions_of(s) := {lower(x) | some x in lib.as_array(s.Action)}
 
+pairs_of(root, address) := {x | some v in decl.policies[address]; root in v.roots; some x in object.get(v, "paired_actions", [])}
+
+# 対になる文書の行。読めない行も数え、読める行との重複を1件に見せない。
+pair_changes(root, address) := [rc |
+	some f in files_of(root)
+	well_formed_file(f)
+	some rc in f.contents.resource_changes
+	relative(rc.address) == address
+	not removing(rc)
+]
+
+# Statement が無いか、Allow の Action を読めない文書は、付いていないと読まずに未定義にする。
+pair_statements(root, address) := xs if {
+	[rc] := pair_changes(root, address)
+	xs := statements_of(parsed({"after": change_of(rc).after}))
+	every s in xs { pair_statement_readable(s) }
+}
+
+pair_statement_readable(s) if {
+	is_object(s)
+	s.Effect == "Deny"
+}
+
+pair_statement_readable(s) if {
+	is_object(s)
+	s.Effect == "Allow"
+	readable_actions(s)
+}
+
+pair_granted(root, x) if {
+	some s in pair_statements(root, x.with_address)
+	s.Effect == "Allow"
+	lower(x.with_action) in actions_of(s)
+}
+
+paired_actions(root, address) := {lower(x.action) | some x in pairs_of(root, address); pair_granted(root, x)}
+
+# 対になる文書を読めなければ、付くはずかを決められない。
+deny contains msg if {
+	well_formed_decl
+	some address, _ in decl.policies
+	some root in declared_roots(address)
+	some x in pairs_of(root, address)
+	count(files_of(root)) == 1
+	not pair_statements(root, x.with_address)
+	msg := sprintf("[PLAN-PREAD-00] 宣言の %s の paired_actions の %s が対にする %s の文書が、root %s の入力にちょうど1件ないか（%d 件）、その文の Action を読めません", [address, x.action, x.with_address, root, count(pair_changes(root, x.with_address))])
+}
+
 found_actions(root, address) := {x | some a in allow_statements; a.root == root; a.address == address; readable_actions(a.statement); some x in actions_of(a.statement)}
 
 # sample:replace-begin
-declared_actions(root, address) := {lower(x) | some v in decl.policies[address]; root in v.roots; some x in v.actions} | lib.sample_plan_read_actions_for(address, root)
+declared_actions(root, address) := {lower(x) | some v in decl.policies[address]; root in v.roots; some x in v.actions} | paired_actions(root, address) | lib.sample_plan_read_actions_for(address, root)
 # sample:replace-with
-# = declared_actions(root, address) := {lower(x) | some v in decl.policies[address]; root in v.roots; some x in v.actions}
+# = declared_actions(root, address) := {lower(x) | some v in decl.policies[address]; root in v.roots; some x in v.actions} | paired_actions(root, address)
 # sample:replace-end
 
 # sample:begin

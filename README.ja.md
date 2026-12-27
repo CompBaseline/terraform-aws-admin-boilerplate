@@ -96,6 +96,9 @@ make md-lint RUNNER_MODE=host  # ホストで実行する（npm の道具は起�
 make setup-repo    # タグ・ブランチ・ラベル・ルールセット・environment・Private Vulnerability Reporting を初期化する
 ```
 
+**いまは、手順書どおりに進めても新しい AWS の組織を立ち上げられない。** 止まる所は [`docs/setup/admin.md`](docs/setup/admin.md) が
+並べる。その一覧はコードと宣言を読んで作ったもので、実際の組織では試していない。
+
 **取り消しの効かない操作を含む**（タグの一括削除、デフォルトブランチの移動）。実行前に
 [`scripts/repo/repo-setup/`](scripts/repo/repo-setup/) が何をするかを読むこと。
 

@@ -67,6 +67,8 @@ variables {
     policy_types = ["DECLARATIVE_POLICY_EC2", "GUARDDUTY_POLICY", "INSPECTOR_POLICY", "RESOURCE_CONTROL_POLICY", "SERVICE_CONTROL_POLICY"]
   }
   provision_service = false
+
+  service_cost_tag_active = false
 }
 
 # provider の ARN は plan では決まらないので、mock の apply で確かめる。
