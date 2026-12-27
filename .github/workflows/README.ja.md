@@ -1058,8 +1058,8 @@ truthy 側へ置く。
 | `sample-remove-scan.yaml:folded-language-tree` | 25 | 完了 run の実測が無い（新設）。言語ごとの脚で、すべての区分を4通りの順で取り除いて木を比べ、最後の木で Go のテストを走らせる <!-- doc-language:line --> |
 | `sample-remove-tree.yaml:removed-tf-validate-test`、`sample-remove-tree.yaml:removed-tf-policy` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、`terraform-gates.yaml:tf-validate-test` と同じ範囲、`tf-policy-rego` と `tf-policy-plan` を1つの job にした範囲を走らせる。上限はそれぞれの job と同じに置く <!-- remover:line --> |
 | `sample-remove-scan.yaml:removed-tf-lint` | 15 | 完了 run の実測が無い（新設）。取り除いた後の木で、`terraform-gates.yaml:tf-lint`（最初の親と比べる moved-detect を除く）と `infra-code-gate.yaml:infra-code-gate` と同じ検査を走らせる <!-- remover:line --> |
-| `sample-remove-scan.yaml:removed-iac-scan` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、Security の4つの道具（それぞれの job の上限は 15）を1つの job で順に走らせる <!-- remover:line --> |
-| `iac-scan.yaml:iac-scan` | 40 | Checkov・KICS・Semgrep を順に走らせる。`tf-lint` と同じ式（4.4 + 2.8 + 3.2 分、余裕は 15 / 4.4） |
+| `sample-remove-scan.yaml:removed-iac-scan` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、Security の4つの道具を1つの job で順に走らせる（`make iac-scan`） <!-- remover:line --> |
+| `iac-scan.yaml:iac-scan` | 40 | Checkov・KICS・Semgrep を順に走らせる。`tf-lint` と同じ式（4.4 + 2.8 + 3.2 分、余裕は 15 / 4.4）。走査の step の上限は1つ10分で、残りを報告の時間に残す |
 | `cooldown.yaml:cooldown` | 20 | 道具の版と Go モジュールを順に検査する。`tf-lint` と同じ式（2.1 + 2.0 分、余裕は 10 / 2.1） |
 | `trivy-secret.yaml:trivy-secret` | 15 | 実測できる完了 run が無い（新設） |
 | `image-scan.yaml:scan` | 45 | 実測できる完了 run が無い（新設）。go_tools の段は mise で道具を20近く入れてからイメージを組む |

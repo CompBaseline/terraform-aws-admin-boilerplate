@@ -1054,8 +1054,8 @@ yet gets 15 minutes.
 | `sample-remove-scan.yaml:folded-language-tree` | 25 | No measurement of a completed run (new). Removes every area in four orders in one leg per language, compares the trees, and runs the Go tests on the last one <!-- doc-language:line --> |
 | `sample-remove-tree.yaml:removed-tf-validate-test`, `sample-remove-tree.yaml:removed-tf-policy` | 45 | No measurement of a completed run (new). On the removed tree, runs the same scope as `terraform-gates.yaml:tf-validate-test`, and the scope of `tf-policy-rego` and `tf-policy-plan` combined into one job. Each limit is set the same as the corresponding job <!-- remover:line --> |
 | `sample-remove-scan.yaml:removed-tf-lint` | 15 | No measurement of a completed run (new). On the removed tree, runs the same checks as `terraform-gates.yaml:tf-lint` (excluding moved-detect, which compares against the first parent) and `infra-code-gate.yaml:infra-code-gate` <!-- remover:line --> |
-| `sample-remove-scan.yaml:removed-iac-scan` | 45 | No measurement of a completed run (new). On the removed tree, runs the four Security tools (each job's limit is 15) in sequence in one job <!-- remover:line --> |
-| `iac-scan.yaml:iac-scan` | 40 | Runs Checkov, KICS and Semgrep in sequence. Computed as for `tf-lint` (4.4 + 2.8 + 3.2 minutes, margin 15 / 4.4) |
+| `sample-remove-scan.yaml:removed-iac-scan` | 45 | No measurement of a completed run (new). On the removed tree, runs the four Security tools in sequence in one job (`make iac-scan`) <!-- remover:line --> |
+| `iac-scan.yaml:iac-scan` | 40 | Runs Checkov, KICS and Semgrep in sequence. Computed as for `tf-lint` (4.4 + 2.8 + 3.2 minutes, margin 15 / 4.4). Each scan step is limited to 10 minutes, which leaves the rest of the job time to report |
 | `cooldown.yaml:cooldown` | 20 | Checks the tool versions and the Go modules in sequence. Computed as for `tf-lint` (2.1 + 2.0 minutes, margin 10 / 2.1) |
 | `trivy-secret.yaml:trivy-secret` | 15 | No measurable completed run (new) |
 | `image-scan.yaml:scan` | 45 | No measurable completed run (new). The go_tools stage installs nearly 20 tools with mise before building the image |

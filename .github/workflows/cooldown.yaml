@@ -189,11 +189,6 @@ jobs:
           cache: true
           cache-dependency-path: scripts/go.sum
 
-      - name: Fetch Go modules
-        uses: ./.github/actions/go-modules
-        with:
-          cache: "false"
-
       # The default checkout is shallow, so the base commit is absent and `git show
       # <base>:mise.toml` fails. Fetching the base ref explicitly is what makes the diff
       # resolvable; without it the gates cannot tell an added pin from an existing one.
@@ -216,10 +211,43 @@ jobs:
           git fetch --no-tags --depth=200 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
           echo "base=origin/${BASE_REF}" >> "$GITHUB_OUTPUT"
 
+      - name: Fetch Go modules
+        id: setup
+        uses: ./.github/actions/go-modules
+        with:
+          cache: "false"
+
+      # Runs before mise is set up: it does not need mise, so a failure there must not hide its result.
+      # The summary body is written by the tool, which fences every value it did not author itself: a module path
+      # comes out of `go.mod`, which the pull request controls, and the step summary renders Markdown.
+      - name: Check Go module cooldown
+        id: go-cooldown
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
+        timeout-minutes: 5
+        shell: bash
+        env:
+          GATE_BASE: ${{ steps.base.outputs.base }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "${GATE_BASE}" ]; then
+            make go-cooldown-gate RUNNER_MODE=host \
+              BASE="${GATE_BASE}" SUMMARY_OUT=go-cooldown-summary.md \
+              && status=0 || status=$?
+          else
+            make go-cooldown-audit RUNNER_MODE=host \
+              SUMMARY_OUT=go-cooldown-summary.md \
+              && status=0 || status=$?
+          fi
+
+          cat go-cooldown-summary.md >> "${GITHUB_STEP_SUMMARY}"
+          exit "${status}"
+
       # `mise registry` is what resolves a short name to its backend, so mise has to be present
       # even though no tool is installed here.
       - name: Setup mise
-        id: setup
+        id: mise
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
         uses: ./.github/actions/setup-mise
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -230,7 +258,8 @@ jobs:
       # request controls, and the step summary renders Markdown.
       - name: Check tool cooldown
         id: tool-cooldown
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && steps.mise.outcome == 'success'
+        timeout-minutes: 5
         shell: bash
         env:
           GATE_BASE: ${{ steps.base.outputs.base }}
@@ -251,37 +280,15 @@ jobs:
           cat tool-cooldown-summary.md >> "${GITHUB_STEP_SUMMARY}"
           exit "${status}"
 
-      # A module path comes out of `go.mod`, which the pull request controls too; the tool fences it the same way.
-      - name: Check Go module cooldown
-        id: go-cooldown
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
-        shell: bash
-        env:
-          GATE_BASE: ${{ steps.base.outputs.base }}
-        run: |
-          set -euo pipefail
-
-          if [ -n "${GATE_BASE}" ]; then
-            make go-cooldown-gate RUNNER_MODE=host \
-              BASE="${GATE_BASE}" SUMMARY_OUT=go-cooldown-summary.md \
-              && status=0 || status=$?
-          else
-            make go-cooldown-audit RUNNER_MODE=host \
-              SUMMARY_OUT=go-cooldown-summary.md \
-              && status=0 || status=$?
-          fi
-
-          cat go-cooldown-summary.md >> "${GITHUB_STEP_SUMMARY}"
-          exit "${status}"
-
       # 検査を足したら RESULTS にも載せる。走らなかった step（skipped）と、結果を書かずに終わった step（missing）も落とす。
       - name: Judge the checks
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always()
         shell: bash
         env:
           RESULTS: |
-            tool-cooldown ${{ steps.tool-cooldown.outcome }}
             go-cooldown ${{ steps.go-cooldown.outcome }}
+            mise ${{ steps.mise.outcome }}
+            tool-cooldown ${{ steps.tool-cooldown.outcome }}
         run: |
           failed=""
           n=0

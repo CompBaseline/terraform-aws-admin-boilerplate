@@ -176,9 +176,11 @@ jobs:
 
       # A gate exits non-zero on a finding. Its exit code is recorded instead of failing the step, so that the
       # summary and the other tools still run; Judge the checks collects every result.
+      # Each scan has its own limit, so that one that hangs leaves time for the others and for the reports.
       - name: Checkov scan
         id: checkov
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
+        timeout-minutes: 10
         run: |
           set +e
           make -s checkov
@@ -231,6 +233,7 @@ jobs:
       - name: KICS scan
         id: kics
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
+        timeout-minutes: 10
         run: |
           set +e
           make -s kics
@@ -283,6 +286,7 @@ jobs:
       - name: Semgrep scan
         id: semgrep
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
+        timeout-minutes: 10
         run: |
           set +e
           make -s semgrep
