@@ -217,8 +217,7 @@ jobs:
 
           exit 0
 
-      # 検査の step の結果を job summary に並べ、success でないものが1つでもあれば名前を挙げて落とす。走らなかった
-      # step（skipped）と、結果を書かずに終わった step（missing）も success ではないので落とす。
+      # 検査を足したら RESULTS にも載せる。走らなかった step（skipped）と、結果を書かずに終わった step（missing）も落とす。
       - name: Judge the checks
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always()
         shell: bash
@@ -249,7 +248,7 @@ jobs:
           fi
           echo "${n} 個の step がすべて success です"
 
-      # 落ちた検査が無いのに結果の無い検査があれば、status と title を書かない。コメントの見出しは打ち切りになる。
+      # 結果の無い検査があり、落ちた step も無ければ（打ち切り）、status と title を書かない。見出しは打ち切りになる。
       - name: Build PR comment body
         id: comment
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always()
@@ -257,6 +256,7 @@ jobs:
         env:
           LINT: ${{ steps.golangci.outputs.status }}
           FMT: ${{ steps.gofmt.outputs.status }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           {
             echo "golangci-lint: ${LINT:-not run}"
@@ -267,10 +267,10 @@ jobs:
               cat "$log"
             done
           } > /tmp/go-lint-comment.log
-          if [ "$LINT" = success ] && [ "$FMT" = success ]; then
+          if [ "$LINT" = success ] && [ "$FMT" = success ] && [ "$JOB_STATUS" = success ]; then
             echo "status=success" >> "$GITHUB_OUTPUT"
             echo "title=## ✅ Go lint: PASS (golangci-lint + gofmt)" >> "$GITHUB_OUTPUT"
-          elif [ "$LINT" = failure ] || [ "$FMT" = failure ]; then
+          elif [ "$LINT" = failure ] || [ "$FMT" = failure ] || [ "$JOB_STATUS" = failure ]; then
             echo "status=failure" >> "$GITHUB_OUTPUT"
             echo "title=## ❌ Go lint: FAIL (golangci-lint + gofmt)" >> "$GITHUB_OUTPUT"
           fi

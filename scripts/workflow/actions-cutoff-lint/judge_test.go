@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -113,7 +114,7 @@ func Test_judgeFindings(t *testing.T) {
 		},
 		"選びの欄が step の if: と別の部分を指せば落とす": {
 			edit: edit("second ${{ steps.second.outcome }} ${{ "+sel("two"), "second ${{ steps.second.outcome }} ${{ "+sel("one")),
-			want: "選びの欄",
+			want: "行 `second` の選びの欄 `" + sel("one") + "` が、step `second` の if: の選びの式 `" + sel("two") + "` と違います",
 		},
 		"部分の step の行が選びの欄を selected の字面にすれば落とす": {
 			edit: edit("second ${{ steps.second.outcome }} ${{ "+sel("two")+" && 'selected' || 'unselected' }}", "second ${{ steps.second.outcome }} selected"),
@@ -229,6 +230,21 @@ func Test_jobJudgeMessages(t *testing.T) {
 	assert.Equal(t, []string{"step `two` の結果を RESULTS の行が読んでいません"},
 		jobJudgeMessages([]judgeStepNode{setup, one, {id: "two"}, judge}, 3))
 	assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, {id: "after"}}, 2), "判定の後ろの step は対象にしない")
+
+	check := judgeStepNode{line: 9, id: "late", run: "set +e\nmake late | tee x\necho \"status=failure\" >> \"$GITHUB_OUTPUT\"\n"}
+	noID := check
+	noID.id = ""
+	for name, steps := range map[string][]judgeStepNode{
+		"判定の後ろ":    {setup, one, judge, check},
+		"setup の前": {check, setup, one, judge},
+		"id が無い":   {setup, noID, one, judge},
+	} {
+		j := slices.IndexFunc(steps, func(st judgeStepNode) bool { return st.name == judgeStep })
+		assert.Equal(t, []string{"9 行目の step は make の落ちを出力の status に書くだけなのに、判定が結果を読めません。setup と判定の間に id を付けて置いてください"},
+			jobJudgeMessages(steps, j), name)
+	}
+	body := judgeStepNode{id: "comment", run: "echo \"status=failure\" >> \"$GITHUB_OUTPUT\"\n"}
+	assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, body}, 2), "make を呼ばずに見出しの status だけを書く step は検査ではない")
 }
 
 func Test_selectionMessages(t *testing.T) {

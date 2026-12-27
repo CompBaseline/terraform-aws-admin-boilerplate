@@ -1025,7 +1025,7 @@ yet gets 15 minutes.
 
 | job | Minutes | Reason it departs from the formula |
 | --- | --- | --- |
-| `go-test.yaml:go-test` | 20 | Runs the tests, the coverage gate and test-mapping in sequence. The sum of the 95th percentiles is 9.2 minutes (7.6 + 1.6) |
+| `go-test.yaml:go-test` | 20 | Runs test-mapping, the tests and the coverage gate in sequence. The sum of the 95th percentiles is 9.2 minutes (7.6 + 1.6) |
 | `terraform-gates.yaml:tf-validate-test` | 45 | Measured about 15 minutes. One run was cut off at 15 minutes, and its duration is not included in the measurement |
 | `terraform-gates.yaml:tf-policy-rego`, `terraform-gates.yaml:tf-policy-plan` | 45 | Measured about 14 minutes when the Rego tests and plan ran in one job |
 | `terraform-gates.yaml:tf-policy` | 15 | No completed run yet (a job that only gathers shard reports) |

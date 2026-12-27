@@ -1029,7 +1029,7 @@ truthy 側へ置く。
 
 | job | 分 | 式から外れる理由 |
 | --- | --- | --- |
-| `go-test.yaml:go-test` | 20 | テストとカバレッジの判定と test-mapping を順に走らせる。95 パーセンタイルの和は 9.2 分（7.6 + 1.6） |
+| `go-test.yaml:go-test` | 20 | test-mapping とテストとカバレッジの判定を順に走らせる。95 パーセンタイルの和は 9.2 分（7.6 + 1.6） |
 | `terraform-gates.yaml:tf-validate-test` | 45 | 実測 約15分。15 分で打ち切られた run があり、その所要は実測に含まない |
 | `terraform-gates.yaml:tf-policy-rego`、`terraform-gates.yaml:tf-policy-plan` | 45 | Rego のテストと plan を1つの job で走らせていたときの実測 約14分 |
 | `terraform-gates.yaml:tf-policy` | 15 | 完了した run がまだ無い（shard の報告を集めるだけの job） |

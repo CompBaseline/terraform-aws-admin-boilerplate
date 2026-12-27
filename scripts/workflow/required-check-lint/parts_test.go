@@ -17,6 +17,8 @@ import (
 // bundleHead は、選びの step までの決めた並びを持つ job の先頭。
 const bundleHead = `  b:
     runs-on: x
+    permissions:
+      contents: read
     outputs:
       run: ${{ steps.changes.outputs.run }}
     steps:
@@ -205,16 +207,21 @@ func Test_selectStepFindings(t *testing.T) {
 	// remover:end
 
 	for name, tc := range map[string]struct{ from, to, want string }{
-		"最上位の env":        {"on:\n", "env:\n  A: b\non:\n", "最上位に env: を置けません"},
-		"最上位の defaults":   {"on:\n", "defaults:\n  run:\n    shell: x\non:\n", "最上位に defaults: を置けません"},
-		"job の env":       {"  b:\n", "  b:\n    env:\n      A: b\n", "job `b` に env: を置けません"},
-		"job の defaults":  {"  b:\n", "  b:\n    defaults:\n      run:\n        shell: x\n", "job `b` に defaults: を置けません"},
-		"出力 run が無い":      {"    outputs:\n      run: ${{ steps.changes.outputs.run }}\n", "", "の outputs の run は"},
-		"ほかの commit":      {"          fetch-depth: 0\n", "          ref: main\n          fetch-depth: 0\n", "の 1 番目の step は"},
-		"履歴を取らない":         {"          fetch-depth: 0\n", "", "の 1 番目の step は"},
-		"選びの前に別の step":    {"      - name: Select\n", "      - run: echo x\n      - name: Select\n", "の 4 番目の step は"},
-		"起動を限らない選びの step": {"        if: github.event_name == 'pull_request'\n", "", "の 4 番目の step は"},
-		"別の env":          {"${{ github.sha }}", "${{ github.event.pull_request.head.sha }}", "の 4 番目の step は"},
+		"最上位の env":          {"on:\n", "env:\n  A: b\non:\n", "最上位に env: を置けません"},
+		"最上位の defaults":     {"on:\n", "defaults:\n  run:\n    shell: x\non:\n", "最上位に defaults: を置けません"},
+		"job の env":         {"  b:\n", "  b:\n    env:\n      A: b\n", "job `b` に env: を置けません"},
+		"job の defaults":    {"  b:\n", "  b:\n    defaults:\n      run:\n        shell: x\n", "job `b` に defaults: を置けません"},
+		"書ける権限":             {"      contents: read\n", "      contents: write\n", "の permissions は `contents: read` だけにします"},
+		"job の if":          {"    runs-on: x\n", "    runs-on: x\n    if: x\n", "job `b` に if: を置けません"},
+		"job の needs":       {"    runs-on: x\n", "    runs-on: x\n    needs: a\n", "job `b` に needs: を置けません"},
+		"job の container":   {"    runs-on: x\n", "    runs-on: x\n    container: y\n", "job `b` に container: を置けません"},
+		"出力 run が無い":        {"    outputs:\n      run: ${{ steps.changes.outputs.run }}\n", "", "の outputs の run は"},
+		"ほかの commit":        {"          fetch-depth: 0\n", "          ref: main\n          fetch-depth: 0\n", "の 1 番目の step は"},
+		"履歴を取らない":           {"          fetch-depth: 0\n", "", "の 1 番目の step は"},
+		"checkout の直後の run": {"      - uses: actions/setup-go@x\n", "      - run: echo x\n      - uses: actions/setup-go@x\n", "の 2 番目の step は"},
+		"選びの前に別の step":      {"      - name: Select\n", "      - run: echo x\n      - name: Select\n", "の 4 番目の step は"},
+		"起動を限らない選びの step":   {"        if: github.event_name == 'pull_request'\n", "", "の 4 番目の step は"},
+		"別の env":            {"${{ github.sha }}", "${{ github.event.pull_request.head.sha }}", "の 4 番目の step は"},
 	} {
 		t.Run(name+"は違反", func(t *testing.T) {
 			t.Parallel()
@@ -223,17 +230,29 @@ func Test_selectStepFindings(t *testing.T) {
 	}
 }
 
+func Test_selectStepFindings_jobs(t *testing.T) {
+	t.Parallel()
+	find := func(src string) string {
+		return messages(workflowPartsFindings(bundleCheck("one", "two"), parsed(t, "wf/b.yaml", src), gomodules.Download{}))
+	}
+	assert.Empty(t, find(swap(t, bundleSrc, "    steps:\n", "    steps:\n"+stepsTriple())), "egress の生成した三つ組は数えない")
+
+	other := "  other:\n    runs-on: x\n    steps:\n      - uses: y\n        if: \"x && " + checksdecl.PartSelection("b", "one") + "\"\n"
+	got := find(bundleSrc + other)
+	assert.Contains(t, got, "job `other` の outputs の run は", "部分を uses: だけで読む job も見る")
+	assert.Contains(t, got, "job `other` に 4 番目の step（")
+}
+
 func Test_passesSelection(t *testing.T) {
 	t.Parallel()
 	passes := func(src string) bool {
-		d := parsed(t, "wf/b.yaml", src)
-		return passesSelection(d, d.jobs[0])
+		return passesSelection(parsed(t, "wf/b.yaml", src).jobs[0])
 	}
 	assert.True(t, passes(bundleSrc))
-	assert.False(t, passes(swap(t, bundleSrc, selectStepSrc, "")), "選びの step が無い")
-	assert.False(t, passes(swap(t, bundleSrc, "make ci-changes", "make ci-other")), "id だけが同じ step")
+	assert.False(t, passes("on: push\njobs:\n"+bundleHead), "選びを読む step が無く、選びの step の形を誰も見ない job")
 	assert.False(t, passes(swap(t, bundleSrc, "      run: ${{ steps.changes.outputs.run }}\n", "      run: '[]'\n")), "選びでない出力")
-	assert.False(t, passes("on: push\njobs:\n  b:\n    uses: ./.github/workflows/x.yaml\n"), "steps が無い")
+	assert.False(t, passes("on: push\njobs:\n  b:\n    outputs:\n      run: ${{ steps.changes.outputs.run }}\n"), "steps が無い")
+	assert.False(t, passes("on: push\njobs:\n  b:\n    outputs:\n      run: ${{ steps.changes.outputs.run }}\n    steps: []\n"))
 }
 
 func Test_runStep(t *testing.T) {
@@ -318,4 +337,27 @@ func Test_stepPartRef(t *testing.T) {
 	assert.Contains(t, msg, "の if: の末尾に", "選びの式の否定は、選びが空のときに走らない")
 	_, _, msg = stepPartRef(yamlNode(t, "if: \"x || "+checksdecl.PartSelection("b", "one")+"\"\n"), want)
 	assert.Contains(t, msg, "の if: の末尾に")
+}
+
+func Test_selectStepSpec(t *testing.T) {
+	t.Parallel()
+	s := selectStepSpec(parsed(t, "wf/b.yaml", bundleSrc))
+	assert.Equal(t, selectSpec, s, "選びの job と同じ make の入口と env")
+	// remover:begin
+	d := parsed(t, "wf/b.yaml", "on:\n  workflow_call:\n    inputs:\n      remove_samples:\n        type: boolean\n        default: false\njobs: {}\n")
+	assert.Equal(t, selectSpec.cond+" && !inputs.remove_samples", selectStepSpec(d).cond)
+	// remover:end
+}
+
+func Test_selectionOutput(t *testing.T) {
+	t.Parallel()
+	output := func(outputs string) bool {
+		return selectionOutput(parsed(t, "wf/b.yaml", "on: push\njobs:\n  b:\n    runs-on: x\n"+outputs).jobs[0])
+	}
+	assert.True(t, output("    outputs:\n      run: ${{ steps.changes.outputs.run }}\n"))
+	assert.True(t, output("    outputs:\n      detail: x\n      run: ${{ steps.changes.outputs.run }}\n"), "ほかの出力は妨げない")
+	assert.False(t, output("    outputs:\n      run: ${{ steps.other.outputs.run }}\n"))
+	assert.False(t, output("    outputs:\n      run: ${{ steps.changes.outputs.run || '[]' }}\n"))
+	assert.False(t, output("    outputs:\n      detail: ${{ steps.changes.outputs.run }}\n"))
+	assert.False(t, output(""))
 }

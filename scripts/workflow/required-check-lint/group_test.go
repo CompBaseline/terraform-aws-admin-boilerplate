@@ -319,3 +319,39 @@ func Test_selectJobFindings(t *testing.T) {
 		})
 	}
 }
+
+// collected は、find が add へ渡した所見の文を1つにつないで返します。
+func collected(find func(add func(int, string, ...any))) string {
+	var b strings.Builder
+	find(func(_ int, format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) })
+	return b.String()
+}
+
+func Test_selectKeyFindings(t *testing.T) {
+	t.Parallel()
+	find := func(body string) string {
+		j := parsed(t, "wf/a.yaml", "on: push\njobs:\n  a:\n"+body).jobs[0]
+		return collected(func(add func(int, string, ...any)) { selectKeyFindings(j, add) })
+	}
+	const ok = "    runs-on: x\n    timeout-minutes: 5\n    permissions:\n      contents: read\n    outputs: {}\n    steps: []\n"
+	assert.Empty(t, find(ok))
+	for _, key := range []string{"if", "needs", "env", "defaults", "container", "continue-on-error"} {
+		assert.Contains(t, find(ok+"    "+key+": x\n"), "に "+key+": を置けません")
+	}
+	const perms = "の permissions は `contents: read` だけにします"
+	assert.Contains(t, find(strings.Replace(ok, "contents: read", "contents: write", 1)), perms)
+	assert.Contains(t, find(strings.Replace(ok, "contents: read", "contents: read\n      issues: read", 1)), perms)
+	assert.Contains(t, find("    runs-on: x\n    steps: []\n"), perms, "permissions が無い")
+}
+
+func Test_selectEnvFindings(t *testing.T) {
+	t.Parallel()
+	find := func(src string) string {
+		root := parsed(t, "wf/a.yaml", src).root
+		return collected(func(add func(int, string, ...any)) { selectEnvFindings(root, add) })
+	}
+	const src = "on: push\njobs:\n  a:\n    env:\n      A: b\n"
+	assert.Empty(t, find(src), "job の env は selectKeyFindings が見る")
+	assert.Contains(t, find("env:\n  A: b\n"+src), "最上位に env: を置けません")
+	assert.Contains(t, find("defaults:\n  run:\n    shell: x\n"+src), "最上位に defaults: を置けません")
+}

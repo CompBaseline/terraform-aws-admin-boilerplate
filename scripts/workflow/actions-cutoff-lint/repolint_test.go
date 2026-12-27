@@ -30,13 +30,18 @@ type stepRun struct{ outcome, status string }
 // repoLintJudge は、実物の repo-lint の判定の step の run と、RESULTS の行を返します。
 func repoLintJudge(t *testing.T) (string, []judgeRow) {
 	t.Helper()
-	raw, err := os.ReadFile(repoLintFile)
+	return realJudge(t, repoLintFile, "repo-lint")
+}
+
+// realJudge は、実物の workflow file の job id の、判定の step の run と、RESULTS の行を返します。
+func realJudge(t *testing.T, file, id string) (string, []judgeRow) {
+	t.Helper()
+	raw, err := os.ReadFile(file) //nolint:gosec // リポジトリの中の固定のファイル
 	require.NoError(t, err)
 	var doc yaml.Node
 	require.NoError(t, yaml.Unmarshal(raw, &doc))
 	jobs := mapValue(doc.Content[0], "jobs")
-	job := mapValue(jobs, "repo-lint")
-	steps := mapValue(job, "steps")
+	steps := mapValue(mapValue(jobs, id), "steps")
 	require.NotNil(t, steps)
 	for _, st := range steps.Content {
 		if scalar(st, "name") != judgeStep {
@@ -54,7 +59,7 @@ func repoLintJudge(t *testing.T) (string, []judgeRow) {
 		}
 		return scalar(st, "run"), rows
 	}
-	t.Fatal("repo-lint に判定の step がありません")
+	t.Fatalf("%s の job %s に判定の step がありません", file, id)
 	return "", nil
 }
 

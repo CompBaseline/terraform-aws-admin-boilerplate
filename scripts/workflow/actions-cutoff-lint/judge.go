@@ -33,6 +33,9 @@ var (
 	resultSkipSuccess = regexp.MustCompile(`^\$\{\{ steps\.([a-z0-9-]+)\.outcome == 'skipped' && 'success' \|\| steps\.([a-z0-9-]+)\.outcome \}\}$`)
 	// 出力の status を書く step か。検査の失敗を status=failure に書いて exit 0 する step は、outcome では落ちを読めない。
 	writesStatus = regexp.MustCompile(`(?m)echo "status=`)
+	// make の入口を走らせる行と、落ちを status に書く行。両方を持つ step は、落ちを status にだけ残す検査とみなす。
+	runsMake      = regexp.MustCompile(`(?m)^\s*make\s`)
+	writesFailure = regexp.MustCompile(`(?m)echo "status=failure"`)
 	// 選びの欄の形。step の if: の末尾の選びの式をそのまま写し、選ばれたかを selected・unselected で返す。
 	selection = regexp.MustCompile(`^\$\{\{ (\(steps\.changes\.outputs\.run == '' \|\| contains\(fromJSON\(steps\.changes\.outputs\.run\), '[a-z0-9-]+:[a-z0-9-]+'\)\)) && 'selected' \|\| 'unselected' \}\}$`)
 	// step の if: の中の選びの式。
@@ -93,6 +96,7 @@ type resultRow struct {
 //   - 選びの欄は、その step の if: の選びの式と同じ式であり、if: に選びの式を持つ step の行は選びの欄を持つ
 //   - 結果の欄の形が step に合う（[kindMessages]）
 //   - status の step は判定の step より後ろに置く
+//   - make の落ちを status に書いて成功で終わる step は、setup と判定の間に id を付けて置く
 //   - 判定の step は job に1つで、if: は [judgeIf] か always()。部分の step を持つ job は判定の step を持つ。
 //     部分の結果を Pull Request へ書くだけの step は、部分の step に数えない
 //
@@ -163,6 +167,11 @@ func jobJudgeMessages(steps []judgeStepNode, j int) []string {
 	for k, st := range steps {
 		if st.id == statusID && k < j {
 			out = append(out, "id が "+statusID+" の step を判定の step より後ろに置いてください")
+		}
+	}
+	for k, st := range steps {
+		if _, ok := judged[st.id]; (k > j || !ok) && runsMake.MatchString(st.run) && writesFailure.MatchString(st.run) {
+			out = append(out, fmt.Sprintf("%d 行目の step は make の落ちを出力の status に書くだけなのに、判定が結果を読めません。setup と判定の間に id を付けて置いてください", st.line))
 		}
 	}
 	rows, msgs := parseResults(steps[j].results)

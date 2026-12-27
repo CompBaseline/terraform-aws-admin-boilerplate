@@ -110,8 +110,8 @@ func selectStepFindings(d wfDoc, j wfJob, download gomodules.Download, add func(
 	jobAdd := func(line int, format string, args ...any) {
 		add(line, "job `%s` "+format, append([]any{j.id}, args...)...)
 	}
-	selectEnvFindings(d.root, "最上位", add)
-	selectEnvFindings(j.node, "job `"+j.id+"` ", add)
+	selectEnvFindings(d.root, add)
+	selectKeyFindings(j, jobAdd)
 	if !selectionOutput(j) {
 		jobAdd(j.line, "の outputs の run は `${{ %s }}` にします", checksdecl.PartsRun)
 	}
@@ -127,10 +127,14 @@ func selectStepFindings(d wfDoc, j wfJob, download gomodules.Download, add func(
 	leadingStepFindings(j, rest, shapes, jobAdd)
 }
 
-// passesSelection は、job j が選びの step（[selectStepSpec]）を持ち、その出力をそのまま出力 run に渡すかを返します。
-func passesSelection(d wfDoc, j wfJob) bool {
+// passesSelection は、job j が、選びを読む step を持ち（[selectStepFindings] が形を見る job）、選びの step の出力をそのまま出力 run に
+// 渡すかを返します。
+func passesSelection(j wfJob) bool {
 	_, steps := j.get("steps")
-	return selectionOutput(j) && steps != nil && slices.ContainsFunc(steps.Content, func(st *yaml.Node) bool { return pollStep(st, selectStepSpec(d)) })
+	return selectionOutput(j) && steps != nil && slices.ContainsFunc(steps.Content, func(st *yaml.Node) bool {
+		_, v := lookup(st, "if")
+		return strings.Contains(scalarValue(v), checksdecl.PartsRun)
+	})
 }
 
 // selectionOutput は、job j の出力 run が、選びの step の出力そのものかを返します。

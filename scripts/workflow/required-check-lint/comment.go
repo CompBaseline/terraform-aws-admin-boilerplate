@@ -193,7 +193,7 @@ func (s checkSteps) commentConditions(d wfDoc, j wfJob) []lintreport.Finding {
 // 検査の部分の選びの式かを返します。
 func (s checkSteps) commentPart(d wfDoc, t string) bool {
 	for _, j := range d.jobs {
-		if !passesSelection(d, j) {
+		if !passesSelection(j) {
 			continue
 		}
 		if from := "needs." + j.id + ".outputs.run"; strings.Contains(t, from) && s.parts[strings.ReplaceAll(t, from, checksdecl.PartsRun)] {

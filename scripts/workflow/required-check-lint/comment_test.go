@@ -275,7 +275,7 @@ func Test_checkSteps_commentConditions(t *testing.T) {
 
 	part := checksdecl.PartSelection("a", "p")
 	s := checkSteps{parts: map[string]bool{part: true}}
-	doc := strings.Replace(stepsSrc(selectStepSrc+stepsBody), "    steps:\n", "    outputs:\n      run: ${{ steps.changes.outputs.run }}\n    steps:\n", 1) + commentSrc("a")
+	doc := strings.Replace(stepsSrc(selectStepSrc+stepsBody+"      - run: make p\n        if: always() && "+part+"\n"), "    steps:\n", "    outputs:\n      run: ${{ steps.changes.outputs.run }}\n    steps:\n", 1) + commentSrc("a")
 	fromJob := func(sel string) string {
 		return strings.ReplaceAll(sel, checksdecl.PartsRun, "needs.a.outputs.run")
 	}
@@ -311,6 +311,15 @@ func Test_checkSteps_commentConditions(t *testing.T) {
 			assert.Contains(t, got[0].Message, c.want)
 		})
 	}
+
+	t.Run("選びの出力をそのまま渡さない job の出力で絞ると違反", func(t *testing.T) {
+		t.Parallel()
+		src := swap(t, doc, "      run: ${{ steps.changes.outputs.run }}\n", "      run: '[]'\n")
+		d, j := commentOf(t, src+"      - uses: ./.github/actions/upsert-pr-comment\n        if: always() && "+fromJob(part)+"\n")
+		got := s.commentConditions(d, j)
+		require.Len(t, got, 1, messages(got))
+		assert.Contains(t, got[0].Message, "を置けません")
+	})
 
 	t.Run("取る step の if: が、artifact-ids と別の出力を問えば違反", func(t *testing.T) {
 		t.Parallel()
@@ -469,4 +478,19 @@ func Test_bodyRef(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, bodyRef(yamlNode(t, "uses: x\n")))
 	})
+}
+
+func Test_checkSteps_commentPart(t *testing.T) {
+	t.Parallel()
+	part := checksdecl.PartSelection("b", "one")
+	s := checkSteps{parts: map[string]bool{part: true}}
+	from := func(job string) string {
+		return strings.ReplaceAll(part, checksdecl.PartsRun, "needs."+job+".outputs.run")
+	}
+	d := parsed(t, "wf/b.yaml", bundleSrc+"  other:\n    runs-on: x\n    outputs:\n      run: ${{ steps.changes.outputs.run }}\n    steps:\n      - run: y\n")
+	assert.True(t, s.commentPart(d, from("b")))
+	assert.False(t, s.commentPart(d, from("other")), "選びを読まない job の出力")
+	assert.False(t, s.commentPart(d, from("none")), "無い job の出力")
+	assert.False(t, s.commentPart(d, part), "自分の job の step の出力")
+	assert.False(t, s.commentPart(d, strings.Replace(from("b"), "b:one", "b:two", 1)), "検査が選ばない部分")
 }

@@ -185,7 +185,7 @@ func selectJobFindings(d wfDoc, download gomodules.Download) []lintreport.Findin
 	add := func(line int, format string, args ...any) {
 		findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: fmt.Sprintf(format, args...)})
 	}
-	selectEnvFindings(d.root, "最上位", add)
+	selectEnvFindings(d.root, add)
 	var jobs []wfJob
 	for _, j := range d.jobs {
 		if j.id == selectSpec.job {
@@ -200,15 +200,7 @@ func selectJobFindings(d wfDoc, download gomodules.Download) []lintreport.Findin
 	jobAdd := func(line int, format string, args ...any) {
 		add(line, "job `%s` "+format, append([]any{j.id}, args...)...)
 	}
-	allowed := []string{"runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
-	for i := 0; i+1 < len(j.node.Content); i += 2 {
-		if k := j.node.Content[i]; !slices.Contains(allowed, k.Value) {
-			jobAdd(k.Line, "に %s: を置けません。置ける key は %s です", k.Value, strings.Join(allowed, ", "))
-		}
-	}
-	if _, p := j.get("permissions"); !scalarMap(p, selectSpec.perms) {
-		jobAdd(j.line, "の permissions は %s だけにします", joinPairs(selectSpec.perms))
-	}
+	selectKeyFindings(j, jobAdd)
 	outputs := map[string]string{"run": "${{ steps." + selectSpec.id + ".outputs.run }}"}
 	if _, o := j.get("outputs"); !scalarMap(o, outputs) {
 		jobAdd(j.line, "の outputs は %s だけにします", joinPairs(outputs))
@@ -217,11 +209,25 @@ func selectJobFindings(d wfDoc, download gomodules.Download) []lintreport.Findin
 	return findings
 }
 
-// selectEnvFindings は、選びの step の環境・shell・場所を替える key を、mapping m（where）が持たないことを検査します。
-func selectEnvFindings(m *yaml.Node, where string, add func(int, string, ...any)) {
+// selectKeyFindings は、選びの step を持つ job j が、選びを飛ばすか環境を替える key と、[selectSpec] のほかの権限を持たないことを
+// 検査します。
+func selectKeyFindings(j wfJob, add func(int, string, ...any)) {
+	allowed := []string{"runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
+	for i := 0; i+1 < len(j.node.Content); i += 2 {
+		if k := j.node.Content[i]; !slices.Contains(allowed, k.Value) {
+			add(k.Line, "に %s: を置けません。置ける key は %s です", k.Value, strings.Join(allowed, ", "))
+		}
+	}
+	if _, p := j.get("permissions"); !scalarMap(p, selectSpec.perms) {
+		add(j.line, "の permissions は %s だけにします", joinPairs(selectSpec.perms))
+	}
+}
+
+// selectEnvFindings は、選びの step の環境・shell・場所を替える key を、workflow の最上位 root が持たないことを検査します。
+func selectEnvFindings(root *yaml.Node, add func(int, string, ...any)) {
 	for _, key := range []string{"env", "defaults"} {
-		if k, _ := lookup(m, key); k != nil {
-			add(k.Line, "%sに %s: を置けません。選びの step の環境・shell・場所を替えます", where, key)
+		if k, _ := lookup(root, key); k != nil {
+			add(k.Line, "最上位に %s: を置けません。選びの step の環境・shell・場所を替えます", key)
 		}
 	}
 }

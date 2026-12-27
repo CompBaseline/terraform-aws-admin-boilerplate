@@ -315,8 +315,7 @@ jobs:
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
         run: make moved-detect RUNNER_MODE=host
 
-      # 検査の step の結果を job summary に並べ、success でないものが1つでもあれば名前を挙げて落とす。走らなかった
-      # step（skipped）と、結果を書かずに終わった step（missing）も success ではないので落とす。
+      # 検査を足したら RESULTS にも載せる。走らなかった step（skipped）と、結果を書かずに終わった step（missing）も落とす。
       - name: Judge the checks
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always()
         shell: bash

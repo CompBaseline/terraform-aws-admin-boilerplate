@@ -210,6 +210,22 @@ jobs:
           tools: shellcheck
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # 何を見るかは scripts/README.md の test-mapping 行が持つ。作業木の .go を読むので、テストがファイルを書く前に走らせる。
+      - name: Run the 1:1 test mapping gate
+        id: test-mapping
+        shell: bash
+        run: |
+          set +e
+          make test-mapping RUNNER_MODE=host 2>&1 | tee /tmp/test-mapping.log
+          code=${PIPESTATUS[0]}
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 0 ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+          fi
+          exit 0
+
       # The console gets the filtered stream, not the raw one: most of a passing run's output is
       # lines that say only "this package passed".
       #
@@ -223,6 +239,7 @@ jobs:
       # leave the run green while checking less than it reports.
       - name: Run Tests with Coverage
         id: cover-test
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
         shell: bash
         env:
           REQUIRE_SHELLCHECK: '1'
@@ -269,33 +286,15 @@ jobs:
           fi
           exit 0
 
-      # 何を見るかは scripts/README.md の test-mapping 行が持つ。テストが落ちても走らせる。
-      - name: Run the 1:1 test mapping gate
-        id: test-mapping
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success'
-        shell: bash
-        run: |
-          set +e
-          make test-mapping RUNNER_MODE=host 2>&1 | tee /tmp/test-mapping.log
-          code=${PIPESTATUS[0]}
-          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          if [ "$code" -eq 0 ]; then
-            echo "status=success" >> "$GITHUB_OUTPUT"
-          else
-            echo "status=failure" >> "$GITHUB_OUTPUT"
-          fi
-          exit 0
-
-      # 検査の step の結果を job summary に並べ、success でないものが1つでもあれば名前を挙げて落とす。走らなかった
-      # step（skipped）と、結果を書かずに終わった step（missing）も success ではないので落とす。
+      # 検査を足したら RESULTS にも載せる。走らなかった step（skipped）と、結果を書かずに終わった step（missing）も落とす。
       - name: Judge the checks
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always()
         shell: bash
         env:
           RESULTS: |
+            test-mapping ${{ steps.test-mapping.outputs.status || 'missing' }}
             cover-test ${{ steps.cover-test.outputs.status || 'missing' }}
             cover-gate ${{ steps.cover-gate.outputs.status || 'missing' }}
-            test-mapping ${{ steps.test-mapping.outputs.status || 'missing' }}
         run: |
           failed=""
           n=0
