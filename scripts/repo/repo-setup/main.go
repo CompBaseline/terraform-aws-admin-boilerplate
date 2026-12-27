@@ -224,7 +224,7 @@ func originalBranchCleanupSteps(decl branchdecl.Branches, original string) []ste
 	}
 }
 
-// README.md を残すのは、置き場ごと消えると、そこを名指すスキルの参照（skill-lint）と訳の免除（doc-pair-lint）が落ちるため。
+// README.md を残すのは、置き場ごと消えると、そこを名指すスキルの参照の検査（skill-lint）が落ちるため。
 func releaseNotesToDelete(entries []string) []string {
 	keep := []string{initialTag + ".md", releaseNoteReadme}
 	targets := make([]string, 0, len(entries))
