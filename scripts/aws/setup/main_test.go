@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"scripts/lib/agentrules"
+	"scripts/lib/orgdecl"
 	"scripts/lib/tfoutput"
 	"scripts/lib/xerrors"
 
@@ -1394,7 +1395,7 @@ func Test_run(t *testing.T) {
 		d := testDeps(f, "", nil)
 		d.readFile = readFiles(fixtureFiles(usecaseMainTF, ouMainTF, "locals {\n  member_accounts = {}\n}\n"))
 
-		require.ErrorIs(t, run(args, &bytes.Buffer{}, d), errNoMemberAccounts)
+		require.ErrorIs(t, run(args, &bytes.Buffer{}, d), orgdecl.ErrNoMembers)
 		assert.Empty(t, f.calls)
 	})
 
