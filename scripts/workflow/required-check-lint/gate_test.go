@@ -147,72 +147,43 @@ func gateSpecAB() gateSpec {
 	}
 }
 
-func Test_gateFindings(t *testing.T) {
-	t.Parallel()
+// gateBaseDecl は、gateFindings のテストの基準の宣言（木の検査 a と、変更の検査 b）。
+func gateBaseDecl() checksdecl.Decl {
+	return checksdecl.Decl{Checks: []checksdecl.Check{declCheck("a", "a.yaml", checksdecl.ScopeTree, true), declCheck("b", "b.yaml", checksdecl.ScopeChange, true)}}
+}
 
-	decl := checksdecl.Decl{Checks: []checksdecl.Check{declCheck("a", "a.yaml", checksdecl.ScopeTree, true), declCheck("b", "b.yaml", checksdecl.ScopeChange, true)}}
-	valid := func() []Source {
-		return []Source{
-			{File: "wf/ci-gate.yaml", Source: pollGateSrc},
-			{File: "wf/line-gate.yaml", Source: lineVerifySrc},
-			{File: "wf/a.yaml", Source: withTriggers(decl, adminOnly, "a.yaml", "on:\n  workflow_call:\njobs:\n  a:\n    runs-on: x\n    permissions:\n      contents: read\n")},
-			{File: "wf/b.yaml", Source: withTriggers(decl, adminOnly, "b.yaml", "on:\n  workflow_call:\njobs:\n  b:\n    runs-on: x\n    permissions:\n      contents: read\n")},
-			{File: "wf/deploy-gate-admin.yaml", Source: validTree()["wf/deploy-gate-admin.yaml"]},
-			{File: "wf/scheduled-verify.yaml", Source: scheduledVerifySrc},
-		}
+// gateBaseSources は、gateBaseDecl と一致する workflow。
+func gateBaseSources() []Source {
+	decl := gateBaseDecl()
+	return []Source{
+		{File: "wf/ci-gate.yaml", Source: pollGateSrc},
+		{File: "wf/line-gate.yaml", Source: lineVerifySrc},
+		{File: "wf/a.yaml", Source: withTriggers(decl, adminOnly, "a.yaml", "on:\n  workflow_call:\njobs:\n  a:\n    runs-on: x\n    permissions:\n      contents: read\n")},
+		{File: "wf/b.yaml", Source: withTriggers(decl, adminOnly, "b.yaml", "on:\n  workflow_call:\njobs:\n  b:\n    runs-on: x\n    permissions:\n      contents: read\n")},
+		{File: "wf/deploy-gate-admin.yaml", Source: validTree()["wf/deploy-gate-admin.yaml"]},
+		{File: "wf/scheduled-verify.yaml", Source: scheduledVerifySrc},
 	}
-	in := gateInput{
+}
+
+// gateInputWith は、gateBaseDecl に checks を足した宣言の入力。
+func gateInputWith(checks ...checksdecl.Check) gateInput {
+	decl := gateBaseDecl()
+	decl.Checks = append(decl.Checks, checks...)
+	return gateInput{
 		contexts: []requiredchecks.Context{{Name: "ci-gate", File: "r/release.json"}, {Name: "ci-gate", File: "r/hotfix.json"}, {Name: "line-gate", File: "r/admin.json"}},
 		decl:     decl, branches: adminOnly, checksPath: "checks.json", workflowsDir: "wf", rulesetsDir: "r",
 	}
+}
 
-	t.Run("宣言と workflow が一致すれば違反0件", func(t *testing.T) {
-		t.Parallel()
-		assert.Empty(t, gateFindings(in, valid()))
-	})
+func Test_gateFindings_removalGate(t *testing.T) {
+	t.Parallel()
 
-	with := func(checks ...checksdecl.Check) gateInput {
-		out := in
-		out.decl = checksdecl.Decl{Checks: append(slices.Clone(decl.Checks), checks...)}
-		return out
-	}
-
-	t.Run("起動条件を作れない宣言は、宣言のファイルへの違反にする", func(t *testing.T) {
-		t.Parallel()
-		c := declCheck("c", "c.yaml", checksdecl.ScopeChange, true)
-		c.Paths = []string{"x/**"}
-		assert.Contains(t, messages(gateFindings(with(c), valid())), "検査の workflow の起動条件を作れません")
-	})
-
-	t.Run("1つの workflow を2つの検査が持てば違反にする", func(t *testing.T) {
-		t.Parallel()
-		assert.Contains(t, messages(gateFindings(with(declCheck("c", "a.yaml", checksdecl.ScopeChange, true)), valid())), "検査 `a` と `c` が同じ workflow `a.yaml` を持っています")
-	})
-
-	t.Run("検査がまとめる workflow の名前を使えば違反にする", func(t *testing.T) {
-		t.Parallel()
-		for _, file := range []string{checktriggers.RemovalWorkflow, checktriggers.PlanWorkflow} {
-			got := messages(gateFindings(with(declCheck("c", file, checksdecl.ScopeChange, true)), valid()))
-			assert.Contains(t, got, "検査 `c` の workflow `"+file+"` は、検査をまとめる workflow の名前です")
-		}
-	})
-
-	t.Run("まとめる workflow が宣言の検査を呼ばなければ違反にする", func(t *testing.T) {
-		t.Parallel()
-		r := declCheck("r1", "r1.yaml", checksdecl.ScopeTree, true)
-		r.Select = checksdecl.SelectRemoval
-		grouped := with(r)
-		src := withTriggers(grouped.decl, adminOnly, checktriggers.RemovalWorkflow, "on:\n  workflow_call:\njobs:\n"+selectJobSrc)
-		srcs := append(valid(), Source{File: "wf/removal-gate.yaml", Source: src})
-		assert.Contains(t, messages(gateFindings(grouped, srcs)), "job `call-r1` は 1 件必要です（実際: 0）")
-	})
-
-	removal := with(groupDecl().Checks[0], groupDecl().Checks[3])
+	removal := gateInputWith(groupDecl().Checks[0], groupDecl().Checks[3])
 	const manual = "  workflow_dispatch:\n"
 	// removalMessages は、生成した起動条件を持つ removal-gate.yaml を edit で変えた木の、そのファイルへの違反。edit が nil なら置かない。
 	removalMessages := func(t *testing.T, edit func(string) string) string {
 		t.Helper()
-		srcs := append(valid(), Source{File: "wf/r1.yaml", Source: calledR1}, Source{File: "wf/r2.yaml", Source: calledR2})
+		srcs := append(gateBaseSources(), Source{File: "wf/r1.yaml", Source: calledR1}, Source{File: "wf/r2.yaml", Source: calledR2})
 		if edit != nil {
 			base := swap(t, removalSrc, "on:\n  pull_request:\n  workflow_dispatch:\n", "on:\n  workflow_call:\n")
 			src := swap(t, withTriggers(removal.decl, adminOnly, checktriggers.RemovalWorkflow, base), "  workflow_call:\n", "")
@@ -248,6 +219,47 @@ func Test_gateFindings(t *testing.T) {
 			assert.Contains(t, removalMessages(t, func(s string) string { return swap(t, s, c.from, c.to) }), c.want)
 		})
 	}
+}
+
+func Test_gateFindings(t *testing.T) {
+	t.Parallel()
+
+	decl, valid, in, with := gateBaseDecl(), gateBaseSources, gateInputWith(), gateInputWith
+
+	t.Run("宣言と workflow が一致すれば違反0件", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, gateFindings(in, valid()))
+	})
+
+	t.Run("起動条件を作れない宣言は、宣言のファイルへの違反にする", func(t *testing.T) {
+		t.Parallel()
+		c := declCheck("c", "c.yaml", checksdecl.ScopeChange, true)
+		c.Paths = []string{"x/**"}
+		assert.Contains(t, messages(gateFindings(with(c), valid())), "検査の workflow の起動条件を作れません")
+	})
+
+	t.Run("1つの workflow を2つの検査が持てば違反にする", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, messages(gateFindings(with(declCheck("c", "a.yaml", checksdecl.ScopeChange, true)), valid())), "検査 `a` と `c` が同じ workflow `a.yaml` を持っています")
+	})
+
+	t.Run("検査がまとめる workflow の名前を使えば違反にする", func(t *testing.T) {
+		t.Parallel()
+		for _, file := range []string{checktriggers.RemovalWorkflow, checktriggers.PlanWorkflow} {
+			got := messages(gateFindings(with(declCheck("c", file, checksdecl.ScopeChange, true)), valid()))
+			assert.Contains(t, got, "検査 `c` の workflow `"+file+"` は、検査をまとめる workflow の名前です")
+		}
+	})
+
+	t.Run("まとめる workflow が宣言の検査を呼ばなければ違反にする", func(t *testing.T) {
+		t.Parallel()
+		r := declCheck("r1", "r1.yaml", checksdecl.ScopeTree, true)
+		r.Select = checksdecl.SelectRemoval
+		grouped := with(r)
+		src := withTriggers(grouped.decl, adminOnly, checktriggers.RemovalWorkflow, "on:\n  workflow_call:\njobs:\n"+selectJobSrc)
+		srcs := append(valid(), Source{File: "wf/removal-gate.yaml", Source: src})
+		assert.Contains(t, messages(gateFindings(grouped, srcs)), "job `call-r1` は 1 件必要です（実際: 0）")
+	})
 
 	t.Run("部分を持つ検査の workflow が部分を選ばなければ違反にする", func(t *testing.T) {
 		t.Parallel()
