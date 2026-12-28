@@ -215,7 +215,7 @@ func Test_mergeSource(t *testing.T) {
 }
 
 const reporterChecks = `{"checks": [
-  {"name": "plan-admin", "workflow": "plan.yaml", "paths": [], "scope": "tree", "required": true, "plan_env": "admin", "contexts": ["plan-admin-identity"]}
+  {"name": "plan-admin", "workflow": "plan.yaml", "paths": [], "scope": "tree", "required": true, "plan_env": "admin", "contexts": ["plan-admin-identity", "plan-admin-workload"]}
 ]}`
 
 const (
@@ -227,6 +227,8 @@ jobs:
   run-plan-admin-identity:
     runs-on: x
   plan-admin-identity:
+    runs-on: x
+  plan-admin-workload:
     runs-on: x
 `
 	lineVerifyFixture = `on:
@@ -246,7 +248,7 @@ jobs:
 `
 )
 
-// writeReporterTree は、admin の ruleset が required とする3つの context（deploy-source-check-admin・plan-admin-identity・
+// writeReporterTree は、admin の ruleset が required とする4つの context（deploy-source-check-admin・plan-admin-identity・plan-admin-workload・
 // line-gate）を、それぞれ1つの workflow の job が持つ木を root に書く。
 func writeReporterTree(t *testing.T, root string) {
 	t.Helper()
@@ -341,11 +343,12 @@ func reporterRoutes(t *testing.T, r reporterRepo, runs []checkRunFixture, suites
 	return routes
 }
 
-// expectedRuns は、3つの context をそれぞれ期待する workflow が報告し、関係の無い check run も1つ持つ一覧。
+// expectedRuns は、4つの context をそれぞれ期待する workflow が報告し、関係の無い check run も1つ持つ一覧。
 var expectedRuns = []checkRunFixture{
 	{1, "line-gate", githubActionsAppID, 100},
 	{2, "deploy-source-check-admin", githubActionsAppID, 200},
 	{3, "plan-admin-identity", githubActionsAppID, 200},
+	{11, "plan-admin-workload", githubActionsAppID, 200},
 	{4, "hygiene", githubActionsAppID, 300},
 }
 
@@ -367,7 +370,7 @@ func Test_mergedReporters(t *testing.T) {
 		t.Parallel()
 		out, f, err := check(t, r, reporterRoutes(t, r, expectedRuns, expectedSuites))
 		require.NoError(t, err)
-		assert.Contains(t, out, "required の名前の check 3 件は、どれも期待する workflow（merge の前の先頭 "+r.base[:7]+" の木）が報告しています")
+		assert.Contains(t, out, "required の名前の check 4 件は、どれも期待する workflow（merge の前の先頭 "+r.base[:7]+" の木）が報告しています")
 		for _, req := range f.requests {
 			assert.NotEqual(t, strings.TrimPrefix(suiteTarget(300), "GET "), req.target, "required でない名前の check の報告元は読まない")
 		}
@@ -377,7 +380,7 @@ func Test_mergedReporters(t *testing.T) {
 	moved := newReporterRepo(t, func(dir string) {
 		writeFile(t, dir, workflowsDir+"/line-verify.yaml", strings.Replace(lineVerifyFixture, "  line-gate:\n", "  other:\n", 1))
 		writeFile(t, dir, workflowsDir+"/evil.yaml", "on:\n  pull_request:\njobs:\n  line-gate:\n    runs-on: x\n")
-		writeFile(t, dir, checksdecl.File, strings.Replace(reporterChecks, `"contexts": ["plan-admin-identity"]`, `"contexts": ["plan-admin-x"]`, 1))
+		writeFile(t, dir, checksdecl.File, strings.Replace(reporterChecks, `"contexts": ["plan-admin-identity", `, `"contexts": ["plan-admin-x", `, 1))
 		writeFile(t, dir, branchesFile, strings.Replace(sourceBranches, `{"branch": "admin", "env": "admin", "from": ["release/"]}, `, "", 1))
 	})
 	t.Run("候補の木が workflow と宣言を動かしても、merge の前の先頭の木の期待で照らす", func(t *testing.T) {
@@ -385,7 +388,7 @@ func Test_mergedReporters(t *testing.T) {
 		require.FileExists(t, filepath.Join(moved.dir, workflowsDir, "evil.yaml"), "作業ツリーは候補の木である")
 		out, _, err := check(t, moved, reporterRoutes(t, moved, expectedRuns, expectedSuites))
 		require.NoError(t, err)
-		assert.Contains(t, out, "3 件")
+		assert.Contains(t, out, "4 件")
 	})
 	t.Run("候補の木で line-gate を名乗る workflow の報告は、期待する workflow のほかとして落とす", func(t *testing.T) {
 		t.Parallel()
@@ -479,7 +482,7 @@ func Test_mergedReporters(t *testing.T) {
 	t.Run("check run の一覧を読み切れなければ失敗する", func(t *testing.T) {
 		t.Parallel()
 		routes := reporterRoutes(t, r, expectedRuns, expectedSuites)
-		routes[checkRunsTarget(r.head)] = ok(strings.Replace(routes[checkRunsTarget(r.head)].body, `"total_count":4`, `"total_count":5`, 1))
+		routes[checkRunsTarget(r.head)] = ok(strings.Replace(routes[checkRunsTarget(r.head)].body, `"total_count":5`, `"total_count":6`, 1))
 		_, _, err := check(t, r, routes)
 		require.ErrorIs(t, err, ghactions.ErrAPI)
 	})
@@ -625,7 +628,7 @@ func Test_expectedReporters(t *testing.T) {
 	})
 	t.Run("どの workflow にも無い context は失敗する", func(t *testing.T) {
 		t.Parallel()
-		_, err := expectedReporters(reporterRoot(t), []string{"plan-admin-workload"})
+		_, err := expectedReporters(reporterRoot(t), []string{"plan-admin-none"})
 		require.ErrorIs(t, err, errNoReporter)
 	})
 	t.Run("workflow の置き場が無ければ失敗する", func(t *testing.T) {

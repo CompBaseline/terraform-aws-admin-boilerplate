@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"scripts/lib/branchdecl"
+	"scripts/lib/bringup"
 	"scripts/lib/cientry"
 	"scripts/lib/workflow"
 	"scripts/lib/xerrors"
@@ -40,6 +41,8 @@ type environment struct {
 	// Reviewers は承認者（ADR-0603 決定49）。省略と空の一覧を分けるためにポインタで受ける。値は記号
 	// [reviewerRepositoryOwner] だけで、適用と突合がリポジトリの所有者の ID に解く。
 	Reviewers *[]string `json:"reviewers"`
+	// BringingUpReviewers は、env を足している間だけの承認者（ADR-0603 決定49）。[rejectBringingUpReviewers] が拒む。
+	BringingUpReviewers json.RawMessage `json:"bringing_up_reviewers"`
 }
 
 const reviewerRepositoryOwner = "repository-owner"
@@ -63,7 +66,7 @@ var (
 	errEmptyDeclaration = branchdecl.ErrEmpty
 )
 
-var environmentKeys = map[string]bool{"name": true, "deploy_from": true, "can_admins_bypass": true, "reviewers": true}
+var environmentKeys = map[string]bool{"name": true, "deploy_from": true, "can_admins_bypass": true, "reviewers": true, bringup.ReviewersKey: true}
 
 func opsApplyRole() string {
 	k, _ := cientry.Lookup(cientry.OpsApply)
@@ -178,6 +181,9 @@ func readEnvironments(path string) ([]environment, error) {
 		return nil, err
 	}
 	if err := rejectNullReviewers(path); err != nil {
+		return nil, err
+	}
+	if err := rejectBringingUpReviewers(path); err != nil {
 		return nil, err
 	}
 	if err := validateEnvironments(envs); err != nil {

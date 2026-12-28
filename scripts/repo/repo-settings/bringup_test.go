@@ -1,0 +1,214 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"scripts/lib/branchdecl"
+	"scripts/lib/checksdecl"
+	"scripts/lib/testenv"
+)
+
+// planRow は、env dev の plan の検査を、線の Pull Request が必須とする形で返します。
+func planRow() checksdecl.Check {
+	yes := true
+	return checksdecl.Check{
+		Name: "terraform-plan-dev", Workflow: "terraform-plan-dev.yaml", Paths: []string{"env/**"}, Scope: checksdecl.ScopeTree,
+		Required: &yes, PlanEnv: "dev", Contexts: []string{"plan-dev-identity", "plan-dev-workload"},
+	}
+}
+
+func Test_checkPlanRows(t *testing.T) {
+	t.Parallel()
+	b := lineBranches(branchdecl.DeployBranch{Branch: "develop", Env: "dev", From: []string{"release/", "hotfix/"}})
+	row := func(edit func(*checksdecl.Check)) []checksdecl.Check {
+		c := planRow()
+		edit(&c)
+		return []checksdecl.Check{c}
+	}
+	same := func(*checksdecl.Check) {}
+	no := false
+
+	for name, c := range map[string]struct {
+		rows     []checksdecl.Check
+		unplaced string
+		want     string
+	}{
+		"必須の検査が在れば通る":                 {row(same), "", ""},
+		"paths が空（常に走る）なら通る":          {row(func(c *checksdecl.Check) { c.Paths = nil }), "", ""},
+		"その env の下だけを覆う paths でも通る":   {row(func(c *checksdecl.Check) { c.Paths = []string{"env/dev/**"} }), "", ""},
+		"検査が無ければ落ちる":                  {nil, "", "検査が 0 件"},
+		"検査が2件なら落ちる":                  {append(row(same), row(func(c *checksdecl.Check) { c.Name = "other" })...), "", "検査が 2 件"},
+		"required が偽なら落ちる":            {row(func(c *checksdecl.Check) { c.Required = &no }), "", "required が true ではありません"},
+		"デプロイブランチの base だけなら落ちる":      {row(func(c *checksdecl.Check) { c.Bases = []string{checksdecl.BaseDeploy} }), "", "線 release/ への Pull Request で"},
+		"取り除きの変更だけで選ばれるなら落ちる":         {row(func(c *checksdecl.Check) { c.Select = checksdecl.SelectRemoval }), "", "選ばれません"},
+		"片方の root だけを覆う paths なら落ちる":  {row(func(c *checksdecl.Check) { c.Paths = []string{"env/dev/identity/**"} }), "", "全部を覆いません"},
+		"代表のファイルにだけ当たる paths なら落ちる":   {row(func(c *checksdecl.Check) { c.Paths = []string{"env/dev/main.tf", "env/dev/identity/main.tf"} }), "", "全部を覆いません"},
+		"context が1つ足りなければ落ちる":        {row(func(c *checksdecl.Check) { c.Contexts = c.Contexts[:1] }), "", "contexts は"},
+		"root の無い印つきの env は、検査が無くてよい": {nil, "dev", ""},
+		"root の無い印つきの env に検査が在れば落ちる": {row(same), "dev", "足している途中で root が無い"},
+		"ほかの env の例外は使えない":            {nil, "stg", "検査が 0 件"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			err := checkPlanRows(b, checksdecl.Decl{Checks: c.rows}, c.unplaced)
+			if c.want == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, errPlanRow)
+			assert.ErrorContains(t, err, c.want)
+		})
+	}
+
+	t.Run("from のどれか1つの線で選ばれなければ落ちる", func(t *testing.T) {
+		t.Parallel()
+		only := lineBranches(branchdecl.DeployBranch{Branch: "develop", Env: "dev", From: []string{"release/", "other/"}})
+		require.Error(t, checkPlanRows(only, checksdecl.Decl{Checks: row(same)}, ""))
+	})
+}
+
+func Test_unplacedMarked(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		marked bool
+		files  []string
+		want   string
+	}{
+		"印が在り、root がどちらも無い":          {true, nil, "dev"},
+		"印が在っても、.tf の無い場所は root でない": {true, []string{"env/dev/README.md"}, "dev"},
+		"identity root だけが在る":        {true, []string{"env/dev/identity/main.tf"}, ""},
+		"workload root だけが在る":        {true, []string{"env/dev/main.tf"}, ""},
+		"印が無ければ、root が無くても例外でない":     {false, nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for _, f := range c.files {
+				writeFile(t, root, f, "x")
+			}
+			got, err := unplacedMarked(root, lineBranches(branchdecl.DeployBranch{Branch: "develop", Env: "dev", BringingUp: c.marked}))
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+
+	t.Run("root の有無を確かめられなければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeFile(t, root, "env/dev", "x")
+		_, err := unplacedMarked(root, lineBranches(branchdecl.DeployBranch{Branch: "develop", Env: "dev", BringingUp: true}))
+		require.Error(t, err)
+	})
+}
+
+func Test_rejectBringingUpReviewers(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ body, want string }{
+		"鍵が無ければ通す":  {`[{"name": "dev-apply"}]`, ""},
+		"正しい名指しも拒む": {`[{"name": "dev-apply", "bringing_up_reviewers": ["repository-owner"]}]`, "適用する道具がありません"},
+		"形の誤りも拒む":   {`[{"name": "dev-apply", "bringing_up_reviewers": null}]`, "bringing_up_reviewers"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeFile(t, root, "e.json", c.body)
+			err := rejectBringingUpReviewers(filepath.Join(root, "e.json"))
+			if c.want == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, errDeclaration)
+			assert.ErrorContains(t, err, c.want)
+		})
+	}
+}
+
+func Test_readEnvironments_bringingUpReviewers(t *testing.T) {
+	t.Parallel()
+	p := writeFile(t, t.TempDir(), "e.json", `[{"name": "dev-apply", "deploy_from": "deploy-branch", "can_admins_bypass": false, "bringing_up_reviewers": ["repository-owner"]}]`)
+	_, err := readEnvironments(p)
+	require.ErrorIs(t, err, errDeclaration)
+	assert.ErrorContains(t, err, "適用する道具がありません")
+}
+
+// Test_bringingUpTrees は、env stg を足す段の木ごとに、check の結果と、stg の ruleset が plan を求め続けることを確かめます。
+func Test_bringingUpTrees(t *testing.T) {
+	t.Parallel()
+	setMark := func(t *testing.T, root string) {
+		t.Helper()
+		writeFile(t, root, branchesFile, mustReplace(t, requirementBranches, `{"branch": "staging", "env": "stg", "from": ["release/"]}`, `{"branch": "staging", "env": "stg", "from": ["release/"], "bringing_up": true}`))
+	}
+	dropRow := func(t *testing.T, root string) {
+		t.Helper()
+		checks, err := readChecks(root)
+		require.NoError(t, err)
+		checks.Checks = slices.DeleteFunc(checks.Checks, func(c checksdecl.Check) bool { return c.PlanEnv == "stg" })
+		src, err := json.Marshal(checks)
+		require.NoError(t, err)
+		writeFile(t, root, checksdecl.File, string(src))
+	}
+	dropRoot := func(t *testing.T, root string) {
+		t.Helper()
+		testenv.RemoveUnder(t, root, "env/stg")
+	}
+
+	for name, c := range map[string]struct {
+		edits []func(*testing.T, string)
+		want  error
+	}{
+		"土台（印・root なし・検査なし）":    {[]func(*testing.T, string){setMark, dropRow, dropRoot}, nil},
+		"root を足した後（印・root・検査）": {[]func(*testing.T, string){setMark}, nil},
+		"印を外した後":                {nil, nil},
+		"土台で印を忘れる":              {[]func(*testing.T, string){dropRow, dropRoot}, errEnvironmentMismatch},
+		"root を足して検査を忘れる":       {[]func(*testing.T, string){setMark, dropRow}, errPlanRow},
+		"印を外した後に検査が無い":          {[]func(*testing.T, string){dropRow}, errPlanRow},
+		"土台に検査だけ在る":             {[]func(*testing.T, string){setMark, dropRoot}, errPlanRow},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := writeRequirementRepo(t)
+			for _, e := range c.edits {
+				e(t, root)
+			}
+			err := applyOrCheck(root, true, &bytes.Buffer{})
+			if c.want != nil {
+				require.ErrorIs(t, err, c.want)
+				return
+			}
+			require.NoError(t, err)
+			got, err := os.ReadFile(filepath.Join(root, ".github/settings/rulesets/staging.json")) //nolint:gosec // テストの一時ディレクトリ
+			require.NoError(t, err)
+			for _, ctx := range []string{"plan-stg-identity", "plan-stg-workload"} {
+				assert.Equal(t, 1, strings.Count(string(got), `"`+ctx+`"`))
+			}
+		})
+	}
+}
+
+func Test_checkPlanRow(t *testing.T) {
+	t.Parallel()
+	d := branchdecl.DeployBranch{Branch: "develop", Env: "dev", From: []string{"release/"}}
+	require.NoError(t, checkPlanRow(lineBranches(d), d, planRow()))
+
+	c := planRow()
+	c.Required = nil
+	require.ErrorIs(t, checkPlanRow(lineBranches(d), d, c), errPlanRow, "required の無い検査は必須でない")
+
+	c = planRow()
+	c.Contexts = []string{"plan-dev-workload", "plan-dev-identity"}
+	require.ErrorIs(t, checkPlanRow(lineBranches(d), d, c), errPlanRow, "順も ruleset と同じ")
+}
+
+func Test_planContextNames(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, []string{"plan-log-archive-identity", "plan-log-archive-workload"}, planContextNames("log-archive"))
+}

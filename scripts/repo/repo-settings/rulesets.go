@@ -67,6 +67,16 @@ func readRulesets(root string, b branches) ([]rulesetDecl, error) {
 	if err != nil {
 		return nil, err
 	}
+	unplaced, err := unplacedMarked(root, b)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkPlanEnvs(b, checks); err != nil {
+		return nil, err
+	}
+	if err := checkPlanRows(b, checks, unplaced); err != nil {
+		return nil, err
+	}
 	specs, err := rulesetSpecs(b, checks)
 	if err != nil {
 		return nil, err
@@ -95,9 +105,6 @@ func readRulesets(root string, b branches) ([]rulesetDecl, error) {
 // rulesetSpecs は、保護対象の種類ごとの ruleset を、線の役割、デプロイブランチの宣言の順に返します。線の役割と同じ名前の
 // デプロイブランチは、ファイルが1つに重なるので拒みます。
 func rulesetSpecs(b branches, checks checksdecl.Decl) ([]rulesetSpec, error) {
-	if err := checkPlanEnvs(b, checks); err != nil {
-		return nil, err
-	}
 	var out []rulesetSpec
 	seen := map[string]bool{}
 	for _, role := range branchdecl.Roles() {
@@ -186,7 +193,8 @@ func renderRuleset(spec rulesetSpec, src []byte) (rulesetDecl, error) {
 }
 
 // deployContexts は、env のデプロイブランチの ruleset が required とする context を、その宛先の決定31 の検査、
-// checks.json の宣言の順のその env の plan、線の検証の順に返します（ADR-0603 決定12・35）。plan の
+// その env の2つの root の plan、線の検証の順に返します（ADR-0603 決定12・35）。plan は、checks.json の検査の有無に依らず
+// 名前から組む —— 足している途中で plan の検査が無い env でも、デプロイブランチへの merge は plan を求める。checks.json の plan の
 // context が出所の検査の名前（接頭辞だけのものを含む）か線の検証と同じ名前か、2つの plan の検査が同じ context を名指す
 // ときは失敗します —— 1つの check が2つの required を満たし、片方の検査が走らなくても ruleset は通る。
 func deployContexts(env string, checks checksdecl.Decl) ([]string, error) {
@@ -202,12 +210,7 @@ func deployContexts(env string, checks checksdecl.Decl) ([]string, error) {
 			owner[ctx] = c.Name
 		}
 	}
-	out := []string{deploySourceContext(env)}
-	for _, c := range checks.Checks {
-		if c.PlanEnv == env {
-			out = append(out, c.Contexts...)
-		}
-	}
+	out := append([]string{deploySourceContext(env)}, planContextNames(env)...)
 	return append(out, contextLineGate), nil
 }
 

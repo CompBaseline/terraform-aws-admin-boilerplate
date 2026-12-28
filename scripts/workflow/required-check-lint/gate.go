@@ -183,6 +183,8 @@ func gateFindings(in gateInput, sources []Source) []lintreport.Finding {
 	findings = append(findings, sharedWorkflowFindings(in.decl, in.checksPath)...)
 	findings = append(findings, undeclaredStartFindings(docs, prStarters(in.decl, want), in.branches)...)
 	findings = append(findings, planJudgeFindings(in.decl, in.checksPath, docs, in.download)...)
+	findings = append(findings, planBodyFindings(in, byName)...)
+	findings = append(findings, absentRootFindings(in, docs)...)
 	findings = append(findings, sourceJobFindings(in.contexts, docs)...)
 	findings = append(findings, lockFindings(docs)...)
 	findings = append(findings, orderFindings(in.branches, in.workflowsDir, byName, failed)...)

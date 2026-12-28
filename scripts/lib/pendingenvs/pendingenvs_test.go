@@ -204,3 +204,38 @@ func Test_declared(t *testing.T) {
 		})
 	}
 }
+
+func TestPlacedRoots(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		files []string
+		want  int
+	}{
+		"無い":              {nil, 0},
+		".tf の無いディレクトリ":   {[]string{"env/dev/README.md"}, 0},
+		"workload だけ":     {[]string{"env/dev/main.tf"}, 1},
+		"identity だけ":     {[]string{"env/dev/identity/main.tf"}, 1},
+		"両方":              {[]string{"env/dev/main.tf", "env/dev/identity/main.tf"}, 2},
+		"ほかの env は数えない":   {[]string{"env/stg/main.tf"}, 0},
+		"名前が .tf のディレクトリ": {[]string{"env/dev/x.tf/a"}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for _, f := range c.files {
+				p := filepath.Join(root, f)
+				require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
+				require.NoError(t, os.WriteFile(p, []byte("x"), 0o600))
+			}
+			got, err := PlacedRoots(os.ReadDir, root, "dev")
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+
+	t.Run("在るかを確かめられなければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		_, err := PlacedRoots(func(string) ([]fs.DirEntry, error) { return nil, fs.ErrPermission }, "r", "dev")
+		require.ErrorIs(t, err, fs.ErrPermission)
+	})
+}

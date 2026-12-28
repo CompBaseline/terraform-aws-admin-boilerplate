@@ -324,6 +324,13 @@ func readDeclarations(root string) (declarations, error) {
 	if err != nil {
 		return declarations{}, err
 	}
+	unplaced, err := unplacedMarked(root, b)
+	if err != nil {
+		return declarations{}, err
+	}
+	if unplaced != "" && !slices.Contains(identity, unplaced) {
+		identity = append(identity, unplaced)
+	}
 	if err := checkIdentityEnvironments(identity, envs); err != nil {
 		return declarations{}, xerrors.Wrapf(err, "%s", environmentsFile)
 	}
