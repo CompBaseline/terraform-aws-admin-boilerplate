@@ -38,8 +38,6 @@ type account struct {
 // placement は、アカウントと usecase の対応です。accounts の先頭が管理アカウントで、残りは env の昇順。
 type placement struct {
 	accounts []account
-	// calls は、usecase の名前から、それを呼ぶ root への写し。
-	calls map[string][]string
 }
 
 // readPlacement は、env/ の module の呼び出しと、organization-baseline のアカウントの宣言から、対応を作ります。宣言の
@@ -83,7 +81,7 @@ func readPlacement(root string) (placement, error) {
 		}
 	}
 
-	return placement{accounts: accounts, calls: calls}, nil
+	return placement{accounts: accounts}, nil
 }
 
 // splitRoot は、root のディレクトリ（`env/<名前>` か `env/<名前>/identity`）を、env の名前と identity の root かに分けます。
