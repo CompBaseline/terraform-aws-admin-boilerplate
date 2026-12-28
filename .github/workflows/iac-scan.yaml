@@ -204,9 +204,10 @@ jobs:
           out=tmp/checkov/out/results_json.json
           # A framework yields an object; several yield an array.
           COUNT=$(jq '[(if type == "array" then .[] else . end) | .results.failed_checks // [] | .[]] | length' "$out")
-          case "$COUNT" in
-            ''|*[!0-9]*) echo "::error::Checkov の結果を数えられません"; exit 1 ;;
-          esac
+          if [[ ! "$COUNT" =~ ^[0-9]+$ ]]; then
+            echo "::error::Checkov の結果を数えられません"
+            exit 1
+          fi
           echo "count=${COUNT}" >> "$GITHUB_OUTPUT"
 
           # make can fail with no finding (the canary, the zero-target check, a parse failure).
@@ -256,9 +257,10 @@ jobs:
           set -euo pipefail
           out=tmp/kics/out/results.json
           COUNT=$(jq '[(.queries // [])[] | .files // [] | .[]] | length' "$out")
-          case "$COUNT" in
-            ''|*[!0-9]*) echo "::error::KICS の結果を数えられません"; exit 1 ;;
-          esac
+          if [[ ! "$COUNT" =~ ^[0-9]+$ ]]; then
+            echo "::error::KICS の結果を数えられません"
+            exit 1
+          fi
           echo "count=${COUNT}" >> "$GITHUB_OUTPUT"
 
           # make can fail with no finding (a canary, the coverage check, a parse failure).
@@ -309,9 +311,10 @@ jobs:
           set -euo pipefail
           out=tmp/semgrep/out/results.json
           COUNT=$(jq '(.results // []) | length' "$out")
-          case "$COUNT" in
-            ''|*[!0-9]*) echo "::error::Semgrep の結果を数えられません"; exit 1 ;;
-          esac
+          if [[ ! "$COUNT" =~ ^[0-9]+$ ]]; then
+            echo "::error::Semgrep の結果を数えられません"
+            exit 1
+          fi
           echo "count=${COUNT}" >> "$GITHUB_OUTPUT"
 
           # make can fail with no finding (the canary, the coverage check, a parse failure).
