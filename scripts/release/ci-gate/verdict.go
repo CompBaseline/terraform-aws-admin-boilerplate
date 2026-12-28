@@ -22,7 +22,9 @@ var (
 	errAutoMerge   = xerrors.New("auto-merge が有効です。無効にしてから確かめ直してください")
 	errNotLine     = xerrors.New("線を宛先とする Pull Request だけを確かめます。デプロイブランチへは昇格の手順を使ってください")
 	errToolDiffers = xerrors.New("手元の判定の道具が、宛先の先端のものと違います。宛先の先端の木で打ち直してください")
-	errStaleMerge  = xerrors.New("GitHub の merge の結果が、いまの宛先の先端のものではありません。少し待って打ち直しても変わらなければ、base を取り込んでください")
+	// 宛先が進んだだけでは、GitHub は12時間は merge の結果を作り直さない。
+	// https://github.blog/changelog/2026-02-19-changes-to-test-merge-commit-generation-for-pull-requests/
+	errStaleMerge  = xerrors.New("GitHub の merge の結果が、いまの宛先の先端のものではありません。結果は作られてから12時間は待っても作り直されないので、base を取り込んで push してください")
 	errUnfinished  = xerrors.New("走るべき検査が完了していません")
 	errNoRun       = xerrors.New("走るべき検査の run がありません。作られるのを待つか、push するか、Pull Request を閉じて開き直してください")
 	errUnsettled   = xerrors.New("Pull Request か検査の run が動いた直後なので、まだ決めません。少し待って打ち直してください")
