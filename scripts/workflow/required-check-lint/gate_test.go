@@ -209,6 +209,7 @@ func Test_gateFindings_removalGate(t *testing.T) {
 	})
 
 	for name, c := range map[string]struct{ from, to, want string }{
+		"workflow の name を変える": {"name: Removal Gate\n", "name: Other\n", "name: は `Removal Gate` にします"},
 		"手動の起動を削る":             {manual, "", "検査の宣言から生成したものと違います"},
 		"手動の起動に入力を足す":          {manual, manual + "    inputs:\n      a:\n        type: string\n", "検査の宣言から生成したものと違います"},
 		"手動の起動の key を引用符で囲む":   {manual, "  'workflow_dispatch':\n", "印の間に置けるのは pull_request・push・workflow_dispatch だけです"},
@@ -229,15 +230,6 @@ func Test_gateFindings(t *testing.T) {
 	t.Run("宣言と workflow が一致すれば違反0件", func(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, gateFindings(in, valid()))
-	})
-
-	t.Run("式が比べる workflow の名前が木に無ければ違反にし、解釈できない workflow が在る間は判定しない", func(t *testing.T) {
-		t.Parallel()
-		const want = "式が比べる名前 `Renamed Gate` を name に持つ workflow がありません"
-		srcs := append(valid(), Source{File: "wf/called.yaml", Source: "on:\n  workflow_call:\njobs:\n  a:\n    runs-on: x\n    env:\n      E: ${{ github.workflow == 'Renamed Gate' }}\n"})
-		assert.Contains(t, messages(gateFindings(in, srcs)), want)
-		srcs = append(srcs, Source{File: "wf/broken.yaml", Source: "on: [\n"})
-		assert.NotContains(t, messages(gateFindings(in, srcs)), want)
 	})
 
 	t.Run("起動条件を作れない宣言は、宣言のファイルへの違反にする", func(t *testing.T) {

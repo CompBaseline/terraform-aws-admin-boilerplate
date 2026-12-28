@@ -43,6 +43,9 @@ var selectSpec = pollSpec{
 // removalGateIf の always() は、呼んだ検査が落ちても判定を走らせるため。
 const removalGateIf = "${{ always() && github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' }}"
 
+// removalGateName は、secret-scan.yaml が、起動元が取り除きの検証であることを github.workflow で見分ける名前。
+const removalGateName = "Removal Gate"
+
 var removalGateSpec = pollSpec{
 	job:      "removed-tree-gate",
 	checkout: map[string]string{"persist-credentials": "false"},
@@ -143,12 +146,15 @@ func (g checkGroup) ownJobs(fixed []string) []string {
 	return append(slices.Clone(fixed), removalGateSpec.job)
 }
 
-// removalGateFindings は、取り除きの検証の workflow d が Pull Request と手動でだけ起動し、判定の job がちょうど1つ在って、
-// g の検査の呼び出しのすべてを待ち、[removalGateSpec] の step だけでその成功を判定することを検査します（ADR-0603 決定19）。
+// removalGateFindings は、取り除きの検証の workflow d が [removalGateName] の名前を持ち、Pull Request と手動でだけ起動し、
+// 判定の job がちょうど1つ在って、g の検査の呼び出しのすべてを待ち、[removalGateSpec] の step だけでその成功を判定することを検査します（ADR-0603 決定19）。
 func removalGateFindings(g checkGroup, d wfDoc, download gomodules.Download) []lintreport.Finding {
 	var findings []lintreport.Finding
 	add := func(line int, format string, args ...any) {
 		findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: fmt.Sprintf(format, args...)})
+	}
+	if _, v := yamlnode.Lookup(d.root, "name"); yamlnode.Scalar(v) != removalGateName {
+		add(1, "name: は `%s` にします。secret-scan.yaml が、走査の範囲をこの名前で選びます", removalGateName)
 	}
 	for _, e := range d.events {
 		if e.name != string(checktriggers.PullRequest) && e.name != string(checktriggers.Manual) {

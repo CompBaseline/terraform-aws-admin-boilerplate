@@ -50,7 +50,7 @@ const selectJobSrc = `  select:
           cache: "false"
 ` + selectStepSrc
 
-const removalSrc = "on:\n  pull_request:\n  workflow_dispatch:\njobs:\n" + selectJobSrc + `  call-r1:
+const removalSrc = "name: Removal Gate\non:\n  pull_request:\n  workflow_dispatch:\njobs:\n" + selectJobSrc + `  call-r1:
     needs: select
     if: ${{ needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'r1') }}
     permissions:
