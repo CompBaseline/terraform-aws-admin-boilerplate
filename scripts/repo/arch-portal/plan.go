@@ -120,25 +120,29 @@ func (r resource) eachValue(name string) (string, bool) {
 	return v, ok && v != ""
 }
 
-// leaves は、r の属性を `.` 区切りの path でたどった先の文字列をすべて返します。途中の配列は要素をすべてたどる。
+// leaves は、r の属性を `.` 区切りの path でたどった先の文字列をすべて返します。途中の配列は要素をすべてたどる。無いか
+// 文字列でない所は、何も名指さない空の字面で返す —— 読めない値が在ることを、呼ぶ側から隠さない。
 func (r resource) leaves(path string) []string {
 	var out []string
 	var walk func(v any, keys []string)
 	walk = func(v any, keys []string) {
-		switch x := v.(type) {
-		case []any:
-			for _, e := range x {
+		if list, ok := v.([]any); ok {
+			for _, e := range list {
 				walk(e, keys)
 			}
-		case map[string]any:
-			if len(keys) > 0 {
-				walk(x[keys[0]], keys[1:])
-			}
-		case string:
-			if len(keys) == 0 && x != "" {
-				out = append(out, x)
-			}
+
+			return
 		}
+		if m, ok := v.(map[string]any); ok && len(keys) > 0 {
+			walk(m[keys[0]], keys[1:])
+
+			return
+		}
+		s, _ := v.(string)
+		if len(keys) > 0 {
+			s = ""
+		}
+		out = append(out, s)
 	}
 	walk(r.After, strings.Split(path, "."))
 

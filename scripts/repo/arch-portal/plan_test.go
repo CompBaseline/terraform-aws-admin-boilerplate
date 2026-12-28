@@ -202,11 +202,12 @@ func Test_resource_leaves(t *testing.T) {
 		r := resource{After: map[string]any{
 			"name": "n", "empty": "", "num": 1.0,
 			"list":  []any{"a", "b"},
+			"no":    []any{},
 			"block": []any{map[string]any{"id": "x"}, map[string]any{"id": "y", "ids": []any{"z"}}},
 		}}
 		for path, want := range map[string][]string{
-			"name": {"n"}, "list": {"a", "b"}, "block.id": {"x", "y"}, "block.ids": {"z"},
-			"empty": nil, "num": nil, "none": nil, "block": nil, "name.more": nil,
+			"name": {"n"}, "list": {"a", "b"}, "block.id": {"x", "y"},
+			"empty": {""}, "num": {""}, "none": {""}, "block": {"", ""}, "name.more": {""}, "block.ids": {"", "z"}, "no": nil,
 		} {
 			t.Run(path, func(t *testing.T) {
 				t.Parallel()

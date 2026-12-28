@@ -343,26 +343,29 @@ func readImages(dir string, lines map[string]int) (map[string]string, error) {
 	return out, nil
 }
 
-// countEdges は、SVG svg の中の線の要素を数えます。最後まで読めないか、最上位が svg でなければ誤り。
+// countEdges は、SVG svg の中の線の要素を数えます。最後まで読めないか、最上位が svg の1つでなければ誤り。
 func countEdges(svg []byte) (int, error) {
-	n, root := 0, ""
+	n, depth, done := 0, 0, false
 	for dec := xml.NewDecoder(bytes.NewReader(svg)); ; {
 		tok, err := dec.Token()
-		if xerrors.Is(err, io.EOF) && root == "svg" {
+		if xerrors.Is(err, io.EOF) && done {
 			return n, nil
 		}
 		if err != nil {
 			return 0, err
 		}
-		el, ok := tok.(xml.StartElement)
-		if !ok {
-			continue
-		}
-		if root == "" {
-			root = el.Name.Local
-		}
-		if slices.ContainsFunc(el.Attr, func(a xml.Attr) bool { return a.Name.Local == "class" && a.Value == edgeClass }) {
-			n++
+		switch el := tok.(type) {
+		case xml.StartElement:
+			if depth == 0 && (done || el.Name.Local != "svg") {
+				return 0, xerrors.Wrapf(errDraw, "最上位に <%s> があります", el.Name.Local)
+			}
+			depth++
+			if slices.Contains(el.Attr, xml.Attr{Name: xml.Name{Local: "class"}, Value: edgeClass}) {
+				n++
+			}
+		case xml.EndElement:
+			depth--
+			done = depth == 0
 		}
 	}
 }

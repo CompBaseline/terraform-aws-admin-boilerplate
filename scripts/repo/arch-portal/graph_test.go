@@ -67,6 +67,22 @@ func Test_draw(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+		t.Run("読まない呼び出しにだけ在る部品は、線の根拠にならない", func(t *testing.T) {
+			t.Parallel()
+			d := rawDecl(t, "tab", "tab")
+			policy := resource{Address: "module.net_other.aws_iam_role_policy.x", Type: "aws_iam_role_policy", After: map[string]any{"role": "writer", "policy": "/net/logs"}}
+			var p problems
+			draw(&p, d.Usecases[0], append(resources(t, goodNet), policy), d.Omit, map[string]bool{})
+			assert.Equal(t, problems{"net: module.net_other.aws_iam_role_policy.x を、描くとも描かないとも宣言していません"}, p)
+		})
+		t.Run("every の線は、通知先が1つでも違えば足す", func(t *testing.T) {
+			t.Parallel()
+			d := rawDecl(t, `"text": "ops-topic"`, `"text": "ops-topic", "every": true`)
+			var p problems
+			draw(&p, d.Usecases[0], resources(t, swap(t, goodNet, `["arn:aws:sns:r:a:ops-topic"]`, `["arn:aws:sns:r:a:ops-topic", "x"]`)), d.Omit, map[string]bool{})
+			require.Len(t, p, 1)
+			assert.Contains(t, p[0], "を plan で確かめられません")
+		})
 		t.Run("読まない呼び出しにだけ在る部品を、どこにも宣言していなければ足す", func(t *testing.T) {
 			t.Parallel()
 			d := rawDecl(t, "tab", "tab")
@@ -368,6 +384,7 @@ func Test_prove(t *testing.T) {
 			assert.Empty(t, prove(all, map[string][]resource{endFrom: {alarm("a", "ops", "ops")}}, nil))
 			assert.Contains(t, prove(all, map[string][]resource{endFrom: {alarm("a", "ops", "off")}}, nil), "を名指していません")
 			assert.Contains(t, prove(all, map[string][]resource{endFrom: {alarm("a")}}, nil), "を名指していません")
+			assert.Contains(t, prove(all, map[string][]resource{endFrom: {alarm("a", "ops", nil)}}, nil), "を名指していません")
 		})
 		reader := resource{Address: "role.b", Type: "role", After: map[string]any{"name": "reader"}}
 		for _, c := range []struct {

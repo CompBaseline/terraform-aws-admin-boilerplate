@@ -108,6 +108,7 @@ func draw(p *problems, u usecase, all []resource, common []omission, used map[st
 
 // scope は、all のうち、宣言した呼び出しの中の resource in と、その外に在って in に同じ物が無い resource unread を返します。
 // unread は、描かないと宣言しない限り食い違いになる —— 読まない呼び出しにだけ在る部品を、黙って落とさない。
+// in に同じ物が在る resource は in の分類が代表し、omit の重なりを照らさない。
 func scope(p *problems, u usecase, all []resource) (in, unread []resource) {
 	var out []resource
 	hit := map[string]bool{}

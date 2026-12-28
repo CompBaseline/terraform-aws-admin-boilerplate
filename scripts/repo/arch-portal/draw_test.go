@@ -299,8 +299,9 @@ func Test_readLines(t *testing.T) {
 			require.ErrorIs(t, err, errInput)
 		})
 		for name, body := range map[string]string{
-			"途中で切れている": `[{"name": "a", "form": "diagram"}`,
-			"同じ図が2つ在る": `[{"name": "a", "form": "diagram", "lines": 1}, {"name": "a", "form": "diagram"}]`,
+			"途中で切れている":     `[{"name": "a", "form": "diagram"}`,
+			"線の無い同じ図が2つ在る": `[{"name": "a", "form": "diagram"}, {"name": "a", "form": "diagram", "lines": 1}]`,
+			"同じ図が2つ在る":     `[{"name": "a", "form": "diagram", "lines": 1}, {"name": "a", "form": "diagram"}]`,
 		} {
 			t.Run(name+"なら落ちる", func(t *testing.T) {
 				t.Parallel()
@@ -522,7 +523,7 @@ func Test_countEdges(t *testing.T) {
 		t.Parallel()
 		t.Run("線の要素だけを数え、コメントと文字とほかの class は数えない", func(t *testing.T) {
 			t.Parallel()
-			n, err := countEdges([]byte(`<?xml version="1.0"?><svg><!-- <g class="edge"/> --><g class="node"/><g id="edge"/><g class="edge"><g class="edge"/></g>class="edge"</svg>`))
+			n, err := countEdges([]byte(`<?xml version="1.0"?><svg><!-- <g class="edge"/> --><g class="node"/><g id="edge"/><g xmlns:m="urn:m" m:class="edge"/><g class="edge"><g class="edge"/></g>class="edge"</svg>`))
 			require.NoError(t, err)
 			assert.Equal(t, 2, n)
 		})
@@ -530,7 +531,7 @@ func Test_countEdges(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
-		for name, body := range map[string]string{"空": "", "文字だけ": "x", "閉じていない": "<svg><g>", "最上位が svg でない": "<html><svg/></html>"} {
+		for name, body := range map[string]string{"空": "", "文字だけ": "x", "閉じていない": "<svg><g>", "最上位が svg でない": "<html><svg/></html>", "svg の外に線が在る": `<svg/><g class="edge"/>`, "svg が2つ在る": "<svg/><svg/>"} {
 			t.Run(name+"なら落ちる", func(t *testing.T) {
 				t.Parallel()
 				_, err := countEdges([]byte(body))
