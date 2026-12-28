@@ -81,7 +81,7 @@ func renderGraph(d drawing) (graph, notes string, err error) {
 	return graph, notes, err
 }
 
-// fillSubnets は、中に部品が無い subnet へ、空の部品を1つずつ入れます。
+// fillSubnets は、g に子も線の行き先も無い subnet へ、空の部品を1つずつ入れます。
 func fillSubnets(g map[string][]string, nodes []node) {
 	blank := 0
 	for _, n := range nodes {

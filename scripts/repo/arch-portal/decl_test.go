@@ -443,6 +443,16 @@ func Test_checkID(t *testing.T) {
 				assert.Contains(t, p[0], c.msg)
 			})
 		}
+		t.Run("id と名前の両方が違えば、その順にどちらも足し、id は ids に残す", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			ids := map[string]bool{}
+			checkID(&p, "u", "aws_eip", "", true, ids)
+			require.Len(t, p, 2)
+			assert.Contains(t, p[0], "の形ではありません")
+			assert.Contains(t, p[1], "ASCII の1字以上")
+			assert.Equal(t, map[string]bool{"aws_eip": true}, ids)
+		})
 	})
 }
 
@@ -467,10 +477,11 @@ func Test_checkFrames(t *testing.T) {
 		t.Run("宣言に無い枠を、入れ子の内側でも名指して足す", func(t *testing.T) {
 			t.Parallel()
 			var p problems
-			checkFrames(&p, inFrames("aws_vpc.main", "aws_vpc.other", frameType+"s.az1"), map[string]bool{"aws_vpc.main": true})
-			require.Len(t, p, 2)
+			checkFrames(&p, inFrames("aws_vpc.main", "aws_vpc.other", frameType+"s.az1", "other."+frameType+".az1"), map[string]bool{"aws_vpc.main": true})
+			require.Len(t, p, 3)
 			assert.Contains(t, p[0], "aws_eip.b を入れる枠 aws_vpc.other が")
 			assert.Contains(t, p[1], "枠 "+frameType+"s.az1 が")
+			assert.Contains(t, p[2], "枠 other."+frameType+".az1 が")
 		})
 	})
 }
@@ -496,13 +507,20 @@ func Test_checkClause(t *testing.T) {
 		t.Run("誤りが複数在れば、どれも足す", func(t *testing.T) {
 			t.Parallel()
 			var p problems
-			checkClause(&p, "u", l, clause{In: endTo, Names: endTo, Every: true}, inPlan)
+			checkClause(&p, "u", l, clause{In: "left", Names: "right", Every: true}, inPlan)
 			require.Len(t, p, 5)
 			assert.Contains(t, p[0], "in か match")
 			assert.Contains(t, p[1], "names と attr の組か、text")
 			assert.Contains(t, p[2], "text と一緒に")
-			assert.Contains(t, p[3], "usecase の中の部品にします")
-			assert.Contains(t, p[4], "usecase の中の部品にします")
+			assert.Contains(t, p[3], `端 "left" は`)
+			assert.Contains(t, p[4], `端 "right" は`)
+		})
+		t.Run("text と attr だけを持てば、足す", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			checkClause(&p, "u", l, clause{In: endFrom, Path: "p", Text: "x", Attr: "arn"}, inPlan)
+			require.Len(t, p, 1)
+			assert.Contains(t, p[0], "names と attr の組か、text")
 		})
 	})
 }

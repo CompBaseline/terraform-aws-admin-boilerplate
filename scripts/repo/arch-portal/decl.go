@@ -300,7 +300,7 @@ func checkID(p *problems, name, id, label string, needLabel bool, ids map[string
 	}
 }
 
-// checkFrames は、部品を入れる枠が、宣言した部品 ids か [frameType] の枠であることを確かめます。
+// checkFrames は、部品を入れる枠が、宣言した部品 ids か、種類が [frameType] の id であることを確かめます。
 func checkFrames(p *problems, u usecase, ids map[string]bool) {
 	for _, t := range u.Parts {
 		for _, f := range t.In {

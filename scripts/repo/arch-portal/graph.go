@@ -97,7 +97,8 @@ func draw(p *problems, u usecase, all []resource, common []omission, used map[st
 	return d
 }
 
-// checkOwners は、resource rs のどれもが、宣言 owners のちょうど1つか、線の根拠 evidence に当たることを確かめます。
+// checkOwners は、resource rs のどれもが、宣言 owners か線の根拠 evidence に当たることを確かめます。2つ以上の宣言に当たる物と、
+// 根拠なのに描かないと宣言した物も p に足す。
 func checkOwners(p *problems, name string, rs []resource, owners map[string][]string, evidence map[string]bool) {
 	for _, r := range rs {
 		switch who := owners[r.Address]; {
@@ -231,7 +232,7 @@ func lineEdges(p *problems, name string, l line, groups map[string][]node, rs []
 	return out
 }
 
-// markEvidence は、線 l の根拠が種類で選ぶ resource を evidence に足します。1つも当たらない根拠は p に足す。
+// markEvidence は、線 l の根拠が種類と address で選ぶ resource を evidence に足します。1つも当たらない根拠は p に足す。
 func markEvidence(p *problems, name string, l line, rs []resource, evidence map[string]bool) {
 	for _, c := range l.Proof {
 		if c.Match == nil {

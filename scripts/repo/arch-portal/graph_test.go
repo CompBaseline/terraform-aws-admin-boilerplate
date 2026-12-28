@@ -441,9 +441,10 @@ func Test_checkOwners(t *testing.T) {
 			evidence map[string]bool
 			msg      string
 		}{
-			"どの宣言にも当たらない":     {nil, map[string]bool{"r.b": true}, "r.a を、描くとも描かないとも"},
-			"2つの宣言に当たる":       {map[string][]string{"r.a": {"部品 x", "omit y"}}, nil, "2つ以上の宣言に当たります（部品 x、omit y）"},
-			"描かない宣言と線の根拠に当たる": {map[string][]string{"r.a": {"omit x"}}, map[string]bool{"r.a": true}, "omit x でも描かない"},
+			"どの宣言にも当たらない":         {nil, map[string]bool{"r.b": true}, "r.a を、描くとも描かないとも"},
+			"2つの宣言に当たる":           {map[string][]string{"r.a": {"部品 x", "omit y"}}, nil, "2つ以上の宣言に当たります（部品 x、omit y）"},
+			"線の根拠でも在る物が2つの宣言に当たる": {map[string][]string{"r.a": {"部品 x", "omit y"}}, map[string]bool{"r.a": true}, "2つ以上の宣言に当たります"},
+			"描かない宣言と線の根拠に当たる":     {map[string][]string{"r.a": {"omit x"}}, map[string]bool{"r.a": true}, "omit x でも描かない"},
 		} {
 			t.Run(name+"なら、誤りを1つ足す", func(t *testing.T) {
 				t.Parallel()
@@ -469,6 +470,14 @@ func Test_markEvidence(t *testing.T) {
 			markEvidence(&p, "u", line{Proof: []clause{{In: endFrom}, {Match: &selector{Type: "l"}}}}, rs, evidence)
 			assert.Empty(t, p)
 			assert.Equal(t, map[string]bool{"l.a": true, "l.b": true}, evidence)
+		})
+		t.Run("address も持つ根拠は、その resource だけを足す", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			evidence := map[string]bool{}
+			markEvidence(&p, "u", line{Proof: []clause{{Match: &selector{Type: "l", Address: "l.a"}}}}, rs, evidence)
+			assert.Empty(t, p)
+			assert.Equal(t, map[string]bool{"l.a": true}, evidence)
 		})
 	})
 
@@ -517,6 +526,13 @@ func Test_markNamed(t *testing.T) {
 			named := map[string]bool{"role.z": true}
 			assert.True(t, markNamed(named, targets, "name", []string{"a", "c"}))
 			assert.Equal(t, map[string]bool{"role.z": true, "role.a": true, "role.c": true}, named)
+		})
+		t.Run("属性が並びなら、2つ目の値でも名指しとみなす", func(t *testing.T) {
+			t.Parallel()
+			named := map[string]bool{}
+			many := resource{Address: "role.many", After: map[string]any{"name": []any{"off", "ops"}}}
+			assert.True(t, markNamed(named, []resource{many}, "name", []string{"ops"}))
+			assert.Equal(t, map[string]bool{"role.many": true}, named)
 		})
 		t.Run("1つも名指されなければ、足さずに false", func(t *testing.T) {
 			t.Parallel()
