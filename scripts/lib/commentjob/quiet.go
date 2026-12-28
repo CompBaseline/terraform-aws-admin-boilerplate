@@ -25,6 +25,8 @@ const (
 	outputsOf    = ".outputs."
 
 	permissionsKey = "permissions"
+	tempPrefix     = "${{ runner.temp }}/"
+	stepOutput     = `steps\.[A-Za-z0-9_-]+\.outputs\.[A-Za-z0-9_-]+`
 	statusName     = `comment-status(?:-[a-z0-9-]+)?|[a-z0-9-]+-comment-status`
 )
 
@@ -33,6 +35,8 @@ var (
 	// 検出が在っても success になる。
 	statusRef    = regexp.MustCompile(`^\$\{\{ needs\.([A-Za-z0-9_-]+)\.outputs\.(` + statusName + `) \}\}$`)
 	statusOutput = regexp.MustCompile(`^(?:` + statusName + `)$`)
+	// statusExpr は、掲載の判定の出力の値。ほかの式は、[QuietAction] の step と job の出力とで、評価の時点による違いが出うる。
+	statusExpr = regexp.MustCompile(`^\$\{\{ ` + stepOutput + `(?: == '[^']*'(?: && ` + stepOutput + ` == '[^']*')* && 'success' \|\| '[a-z]+')? \}\}$`)
 	// uploadRef の捕獲グループは、本文を送った step の id。
 	uploadRef = regexp.MustCompile(`^\$\{\{ steps\.([A-Za-z0-9_-]+)\.outputs\.artifact-id \}\}$`)
 	// literalMarker に式を含めない。式は job ごとに別の値になり、探す印と書く印が分かれる。
@@ -211,7 +215,11 @@ func quietInputs(j Job, st *yaml.Node, s source, add func(line int, format strin
 	}
 	statuses := make([]string, 0, len(s.statuses))
 	for _, n := range s.statuses {
-		statuses = append(statuses, output(j, n))
+		v := output(j, n)
+		statuses = append(statuses, v)
+		if v != "" && !statusExpr.MatchString(v) {
+			add(j.Line, "job `%s` の出力 `%s` は、`${{ steps.<id>.outputs.<名前> }}` か、その比較の `&&` の後に `&& 'success' || '<ほかの語>'` を続けた式にします", j.ID, n)
+		}
 	}
 	if !sameSet(lines(withValue(st, "statuses")), statuses) {
 		add(st.Line, "%s の statuses が、job `%s` の書く step が読む出力の値（%s）と違います", QuietAction, ID, strings.Join(statuses, "、"))
@@ -247,11 +255,11 @@ func uploads(j Job, artifacts []string) [][]string {
 }
 
 // atRoot は、path: が paths の artifact で、file f が直下に置かれるかを返します。upload-artifact は、すべての行に共通の親
-// ディレクトリを根にする。
+// ディレクトリを根にする。式は展開で行や階層が増えうるので、先頭の runner.temp だけを受ける。
 func atRoot(paths []string, f string) bool {
 	dir := path.Dir(f)
 	for _, p := range paths {
-		if strings.ContainsAny(p, "*?[!") || strings.Contains(p, "..") {
+		if rest := strings.TrimPrefix(p, tempPrefix); strings.ContainsAny(p, "*?[!") || strings.Contains(p, "..") || strings.Contains(rest, "${{") {
 			return false
 		}
 		under := strings.HasPrefix(p, dir+"/")

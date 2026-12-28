@@ -173,6 +173,14 @@ func Test_checkSteps_comments(t *testing.T) {
 		assert.Contains(t, got[0].Message, "job `a` の step が Pull Request へ書きます。書く step は job `comment` だけに置きます")
 	})
 
+	t.Run("宣言の検査でない reusable workflow へ read-all を渡せば違反", func(t *testing.T) {
+		t.Parallel()
+		got := find(t, "on: workflow_call\njobs:\n  a:\n    uses: ./.github/workflows/x.yaml\n    permissions: read-all\n")
+		require.Len(t, got, 1, messages(got))
+		assert.Equal(t, 4, got[0].Line)
+		assert.Contains(t, got[0].Message, "へ `pull-requests` の権限を渡します")
+	})
+
 	t.Run("書くことが無いときに飛ばす形を一部だけ持てば違反", func(t *testing.T) {
 		t.Parallel()
 		got := find(t, swap(t, commentDoc(), "    steps:\n", "    outputs:\n      "+commentjob.QuietOutput+": 'true'\n    steps:\n"))
