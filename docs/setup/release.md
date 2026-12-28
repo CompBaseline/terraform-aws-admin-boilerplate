@@ -158,6 +158,8 @@ If creating the Release or attaching the asset fails after the tag is pushed, ad
 
 **Once, before the first publication**: create the environment `github-pages` from the declaration with `make setup-environments-apply`, and confirm with `make repo-settings-drift` that it has no difference. Only then set the source of Pages to "GitHub Actions" in the repository's Settings > Pages. In the other order, GitHub can create the environment without protection.
 
+After enabling Pages, run `make repo-settings-drift` again. Enabling it can add a branch pattern to `github-pages`. If the drift reports a pattern of `github-pages` that is not in the declaration, remove it with `make setup-environments-apply`, and confirm that the difference is gone.
+
 For each release:
 
 1. After the promotion to `production` and before the tag, start a preview and look at the page in the artifact `portal-preview`.
