@@ -1,0 +1,78 @@
+package main
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func Test_renderGraph(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("枠・線・空の subnet を graph に、名前と属性を注釈に書く", func(t *testing.T) {
+			t.Parallel()
+			subnet := []resource{{Type: subnetType}}
+			graph, notes, err := renderGraph(drawing{
+				usecase: usecase{Name: "net"},
+				nodes: []node{
+					{id: "aws_vpc.main", attrs: map[string]string{"cidr_block": "10.0.0.0/16"}},
+					{id: "aws_subnet.a", in: []string{"aws_vpc.main", "tv_aws_az.az1"}, from: subnet},
+					{id: "aws_subnet.b", in: []string{"aws_vpc.main", "tv_aws_az.az1"}, from: subnet},
+					{id: "aws_nat_gateway.n", label: "NAT", in: []string{"aws_subnet.b"}},
+					{id: "aws_sns_topic.ops", label: "Topic"},
+				},
+				edges: []edge{{"aws_nat_gateway.n", "aws_sns_topic.ops", "Sends"}, {"aws_vpc.main", "aws_sns_topic.ops", ""}},
+			})
+			require.NoError(t, err)
+
+			var g map[string][]string
+			require.NoError(t, json.Unmarshal([]byte(graph), &g))
+			assert.Equal(t, map[string][]string{
+				"aws_vpc.main":      {"tv_aws_az.az1", "aws_sns_topic.ops"},
+				"tv_aws_az.az1":     {"aws_subnet.a", "aws_subnet.b"},
+				"aws_subnet.a":      {"tv_blank.empty~1"},
+				"aws_subnet.b":      {"aws_nat_gateway.n"},
+				"aws_nat_gateway.n": {"aws_sns_topic.ops"},
+				"aws_sns_topic.ops": {},
+			}, g)
+
+			var a annotation
+			require.NoError(t, json.Unmarshal([]byte(notes), &a))
+			assert.Equal(t, annotation{
+				Format: "0.3", Title: "net",
+				Connect: map[string][]map[string]string{"aws_nat_gateway.n": {{"aws_sns_topic.ops": "Sends"}}},
+				Update: map[string]map[string]string{
+					"aws_vpc.main": {"cidr_block": "10.0.0.0/16"}, "aws_nat_gateway.n": {"label": "NAT"}, "aws_sns_topic.ops": {"label": "Topic"},
+				},
+			}, a)
+		})
+	})
+}
+
+func Test_jsonText(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("字下げし、改行で終える", func(t *testing.T) {
+			t.Parallel()
+			got, err := jsonText(map[string]int{"a": 1})
+			require.NoError(t, err)
+			assert.Equal(t, "{\n  \"a\": 1\n}\n", got)
+		})
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("JSON にできない値なら落ちる", func(t *testing.T) {
+			t.Parallel()
+			_, err := jsonText(make(chan int))
+			var want *json.UnsupportedTypeError
+			require.ErrorAs(t, err, &want)
+		})
+	})
+}

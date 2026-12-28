@@ -1,0 +1,1602 @@
+{
+  "omit": [
+    {
+      "type": "aws_kms_alias",
+      "reason": "鍵の別名で、構成を変えない"
+    },
+    {
+      "type": "aws_kms_key_policy",
+      "reason": "鍵の設定"
+    },
+    {
+      "type": "aws_iam_role_policies_exclusive",
+      "reason": "role の設定が宣言どおりであることを保つ"
+    },
+    {
+      "type": "aws_iam_role_policy_attachments_exclusive",
+      "reason": "role の設定が宣言どおりであることを保つ"
+    },
+    {
+      "type": "aws_iam_role_policy_attachment",
+      "reason": "role の設定"
+    },
+    {
+      "type": "aws_s3_bucket_lifecycle_configuration",
+      "reason": "bucket の設定"
+    },
+    {
+      "type": "aws_s3_bucket_ownership_controls",
+      "reason": "bucket の設定"
+    },
+    {
+      "type": "aws_s3_bucket_policy",
+      "reason": "bucket の設定"
+    },
+    {
+      "type": "aws_s3_bucket_public_access_block",
+      "reason": "bucket の設定"
+    },
+    {
+      "type": "aws_s3_bucket_server_side_encryption_configuration",
+      "reason": "bucket の設定"
+    },
+    {
+      "type": "aws_s3_bucket_versioning",
+      "reason": "bucket の設定"
+    },
+    {
+      "type": "terraform_data",
+      "reason": "Terraform の中だけの値で、AWS に作られない"
+    }
+  ],
+  "usecases": [
+    {
+      "name": "account-baseline",
+      "form": "table",
+      "calls": [
+        "account_baseline_dev"
+      ],
+      "other_calls": "env ごとに同じ構成の呼び出しで、1つで代表する",
+      "parts": [
+        {
+          "label": "AWS Config の recorder",
+          "match": {
+            "type": "aws_config_configuration_recorder"
+          }
+        },
+        {
+          "label": "AWS Config の配信",
+          "match": {
+            "type": "aws_config_delivery_channel"
+          }
+        },
+        {
+          "label": "IAM Access Analyzer",
+          "match": {
+            "type": "aws_accessanalyzer_analyzer"
+          }
+        },
+        {
+          "label": "EBS の既定の暗号化",
+          "match": {
+            "type": "aws_ebs_encryption_by_default"
+          }
+        },
+        {
+          "label": "EMR の公開の遮断",
+          "match": {
+            "type": "aws_emr_block_public_access_configuration"
+          }
+        },
+        {
+          "label": "VPC の公開の遮断",
+          "match": {
+            "type": "aws_vpc_block_public_access_options"
+          }
+        },
+        {
+          "label": "SSM の設定",
+          "match": {
+            "type": "aws_ssm_service_setting"
+          }
+        },
+        {
+          "label": "ECR の走査の設定",
+          "match": {
+            "type": "aws_ecr_registry_scanning_configuration"
+          }
+        },
+        {
+          "label": "S3 の公開の遮断（アカウント）",
+          "match": {
+            "type": "aws_s3_account_public_access_block"
+          }
+        },
+        {
+          "label": "IAM のパスワードの方針",
+          "match": {
+            "type": "aws_iam_account_password_policy"
+          }
+        },
+        {
+          "label": "代わりの連絡先",
+          "match": {
+            "type": "aws_account_alternate_contact"
+          }
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_config_configuration_recorder_status",
+          "reason": "recorder の起動の状態"
+        },
+        {
+          "type": "aws_config_retention_configuration",
+          "reason": "AWS Config の記録の保持の設定"
+        },
+        {
+          "type": "aws_iam_service_linked_role",
+          "reason": "AWS Config が使う role"
+        }
+      ]
+    },
+    {
+      "name": "audit-evidence",
+      "form": "diagram",
+      "calls": [
+        "audit_evidence"
+      ],
+      "parts": [
+        {
+          "id": "aws_s3_bucket.vault_object_lock",
+          "label": "S3 Vault (Object Lock)",
+          "match": {
+            "type": "aws_s3_bucket",
+            "address": ".archive."
+          }
+        },
+        {
+          "id": "aws_s3_bucket.config_landing",
+          "label": "S3 Config Landing",
+          "match": {
+            "type": "aws_s3_bucket",
+            "address": ".config_landing["
+          }
+        },
+        {
+          "id": "aws_s3_bucket.guardduty_landing",
+          "label": "S3 GuardDuty Landing",
+          "match": {
+            "type": "aws_s3_bucket",
+            "address": ".guardduty_landing["
+          }
+        }
+      ],
+      "outside": [
+        {
+          "id": "aws_cloudtrail.organization_trail",
+          "label": "Organization Trail",
+          "reason": "security-tooling が置く"
+        },
+        {
+          "id": "aws_config_configuration_recorder.each_account",
+          "label": "AWS Config",
+          "reason": "account-baseline が各アカウントに置く"
+        },
+        {
+          "id": "aws_guardduty_detector.each_account",
+          "label": "GuardDuty",
+          "reason": "organization-baseline の有効化の方針で、対象のアカウントに置かれる"
+        }
+      ],
+      "lines": [
+        {
+          "from": "aws_cloudtrail.organization_trail",
+          "to": "aws_s3_bucket.vault_object_lock",
+          "label": "Writes",
+          "unverified": "書く側が usecase の外に在る"
+        },
+        {
+          "from": "aws_config_configuration_recorder.each_account",
+          "to": "aws_s3_bucket.config_landing",
+          "label": "Delivers",
+          "unverified": "書く側が usecase の外に在る"
+        },
+        {
+          "from": "aws_guardduty_detector.each_account",
+          "to": "aws_s3_bucket.guardduty_landing",
+          "label": "Exports",
+          "unverified": "書く側が usecase の外に在る"
+        },
+        {
+          "from": "aws_s3_bucket.config_landing",
+          "to": "aws_s3_bucket.vault_object_lock",
+          "label": "Replicates",
+          "proof": [
+            {
+              "match": {
+                "type": "aws_s3_bucket_replication_configuration",
+                "address": ".config_landing["
+              },
+              "path": "bucket",
+              "names": "from",
+              "attr": "bucket"
+            },
+            {
+              "match": {
+                "type": "aws_s3_bucket_replication_configuration",
+                "address": ".config_landing["
+              },
+              "path": "rule.destination.bucket",
+              "names": "to",
+              "attr": "bucket"
+            }
+          ]
+        },
+        {
+          "from": "aws_s3_bucket.guardduty_landing",
+          "to": "aws_s3_bucket.vault_object_lock",
+          "label": "Replicates",
+          "proof": [
+            {
+              "match": {
+                "type": "aws_s3_bucket_replication_configuration",
+                "address": ".guardduty_landing["
+              },
+              "path": "bucket",
+              "names": "from",
+              "attr": "bucket"
+            },
+            {
+              "match": {
+                "type": "aws_s3_bucket_replication_configuration",
+                "address": ".guardduty_landing["
+              },
+              "path": "rule.destination.bucket",
+              "names": "to",
+              "attr": "bucket"
+            }
+          ]
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_kms_key",
+          "reason": "TerraVision は鍵への線を描かない。暗号化は usecase の README が持つ"
+        },
+        {
+          "type": "aws_s3_bucket_object_lock_configuration",
+          "address": ".archive.",
+          "reason": "Vault の名前に書く"
+        },
+        {
+          "type": "aws_s3_bucket_metric",
+          "reason": "bucket の計測の設定"
+        },
+        {
+          "type": "aws_s3_object",
+          "reason": "bucket の中の置き場の印"
+        },
+        {
+          "type": "aws_iam_role",
+          "reason": "S3 が複製に使う role"
+        },
+        {
+          "type": "aws_iam_role_policy",
+          "reason": "S3 が複製に使う role の設定"
+        },
+        {
+          "type": "aws_cloudwatch_metric_alarm",
+          "reason": "届け先と中身の流れに現れない監視"
+        },
+        {
+          "type": "aws_cloudwatch_log_group",
+          "reason": "bucket へのアクセスの記録で、証跡の流れに現れない"
+        },
+        {
+          "type": "aws_cloudwatch_log_resource_policy",
+          "reason": "bucket へのアクセスの記録で、証跡の流れに現れない"
+        },
+        {
+          "type": "aws_cloudwatch_log_delivery",
+          "reason": "bucket へのアクセスの記録で、証跡の流れに現れない"
+        },
+        {
+          "type": "aws_cloudwatch_log_delivery_destination",
+          "reason": "bucket へのアクセスの記録で、証跡の流れに現れない"
+        },
+        {
+          "type": "aws_cloudwatch_log_delivery_source",
+          "reason": "bucket へのアクセスの記録で、証跡の流れに現れない"
+        }
+      ]
+    },
+    {
+      "name": "deployment-identity",
+      "form": "diagram",
+      "calls": [
+        "deployment_identity_dev"
+      ],
+      "other_calls": "env ごとに同じ構成の呼び出しで、1つで代表する",
+      "parts": [
+        {
+          "id": "aws_iam_openid_connect_provider.github",
+          "label": "OIDC Provider",
+          "match": {
+            "type": "aws_iam_openid_connect_provider"
+          },
+          "in": [
+            "aws_account.dev"
+          ]
+        },
+        {
+          "id": "aws_iam_role.apply",
+          "label": "Role apply",
+          "match": {
+            "type": "aws_iam_role",
+            "address": "aws_iam_role.this[\"apply\"]"
+          },
+          "in": [
+            "aws_account.dev"
+          ]
+        },
+        {
+          "id": "aws_iam_role.plan",
+          "label": "Role plan",
+          "match": {
+            "type": "aws_iam_role",
+            "address": "aws_iam_role.this[\"plan\"]"
+          },
+          "in": [
+            "aws_account.dev"
+          ]
+        },
+        {
+          "id": "aws_iam_role.unlock",
+          "label": "Role unlock",
+          "match": {
+            "type": "aws_iam_role",
+            "address": "aws_iam_role.this[\"unlock\"]"
+          },
+          "in": [
+            "aws_account.dev"
+          ]
+        },
+        {
+          "id": "aws_iam_role.apply_identity",
+          "label": "Role apply-identity",
+          "match": {
+            "type": "aws_iam_role",
+            "address": "aws_iam_role.apply_identity"
+          },
+          "in": [
+            "aws_account.dev"
+          ]
+        },
+        {
+          "id": "aws_iam_role.unlock_identity",
+          "label": "Role unlock-identity",
+          "match": {
+            "type": "aws_iam_role",
+            "address": "aws_iam_role.this[\"unlock_identity\"]"
+          },
+          "in": [
+            "aws_account.dev"
+          ]
+        }
+      ],
+      "outside": [
+        {
+          "id": "aws_account.dev",
+          "label": "AWS Account (dev)",
+          "reason": "role を置くアカウントの枠で、アカウントは organization-baseline が作る"
+        },
+        {
+          "id": "tv_aws_internet.github_actions",
+          "label": "GitHub Actions",
+          "reason": "AWS の外に在る"
+        }
+      ],
+      "lines": [
+        {
+          "from": "tv_aws_internet.github_actions",
+          "to": "aws_iam_openid_connect_provider.github",
+          "label": "OIDC token",
+          "proof": [
+            {
+              "in": "to",
+              "path": "url",
+              "text": "https://token.actions.githubusercontent.com"
+            }
+          ]
+        },
+        {
+          "from": "aws_iam_openid_connect_provider.github",
+          "to": "aws_iam_role.apply",
+          "proof": [
+            {
+              "in": "to",
+              "path": "assume_role_policy",
+              "names": "from",
+              "attr": "arn"
+            }
+          ]
+        },
+        {
+          "from": "aws_iam_openid_connect_provider.github",
+          "to": "aws_iam_role.plan",
+          "proof": [
+            {
+              "in": "to",
+              "path": "assume_role_policy",
+              "names": "from",
+              "attr": "arn"
+            }
+          ]
+        },
+        {
+          "from": "aws_iam_openid_connect_provider.github",
+          "to": "aws_iam_role.unlock",
+          "proof": [
+            {
+              "in": "to",
+              "path": "assume_role_policy",
+              "names": "from",
+              "attr": "arn"
+            }
+          ]
+        },
+        {
+          "from": "aws_iam_openid_connect_provider.github",
+          "to": "aws_iam_role.apply_identity",
+          "proof": [
+            {
+              "in": "to",
+              "path": "assume_role_policy",
+              "names": "from",
+              "attr": "arn"
+            }
+          ]
+        },
+        {
+          "from": "aws_iam_openid_connect_provider.github",
+          "to": "aws_iam_role.unlock_identity",
+          "proof": [
+            {
+              "in": "to",
+              "path": "assume_role_policy",
+              "names": "from",
+              "attr": "arn"
+            }
+          ]
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_iam_role",
+          "address": ".this[\"ops_",
+          "reason": "運用の道具が使う role"
+        },
+        {
+          "type": "aws_iam_role",
+          "address": ".service[",
+          "reason": "サービスの基盤のリポジトリへ渡す role"
+        },
+        {
+          "type": "aws_iam_role_policy",
+          "reason": "role の設定"
+        },
+        {
+          "type": "aws_iam_policy",
+          "reason": "role の設定"
+        },
+        {
+          "type": "aws_iam_service_linked_role",
+          "reason": "AWS の service が使う role"
+        },
+        {
+          "type": "aws_ssm_parameter",
+          "reason": "サービスの基盤のリポジトリへ渡す値"
+        }
+      ]
+    },
+    {
+      "name": "dns-zone",
+      "form": "diagram",
+      "calls": [
+        "dns_zone"
+      ],
+      "parts": [
+        {
+          "id": "aws_route53_zone.apex",
+          "label": "Zone prd (apex)",
+          "match": {
+            "type": "aws_route53_zone"
+          }
+        }
+      ],
+      "outside": [
+        {
+          "id": "tv_aws_users.dns_clients",
+          "label": "DNS Clients",
+          "reason": "AWS の外に在る"
+        },
+        {
+          "id": "aws_route53_zone.dev",
+          "label": "Zone dev",
+          "reason": "dev のアカウントの別の呼び出しが置く"
+        },
+        {
+          "id": "aws_route53_zone.stg",
+          "label": "Zone stg",
+          "reason": "stg のアカウントの別の呼び出しが置く"
+        }
+      ],
+      "lines": [
+        {
+          "from": "tv_aws_users.dns_clients",
+          "to": "aws_route53_zone.apex",
+          "label": "Queries",
+          "unverified": "問い合わせる側が AWS の外に在る"
+        },
+        {
+          "from": "aws_route53_zone.apex",
+          "to": "aws_route53_zone.dev",
+          "label": "Delegates",
+          "proof": [
+            {
+              "match": {
+                "type": "aws_route53_record",
+                "address": ".delegation_ns[\"dev\"]"
+              },
+              "path": "name",
+              "text": "dev.example.com"
+            }
+          ]
+        },
+        {
+          "from": "aws_route53_zone.apex",
+          "to": "aws_route53_zone.stg",
+          "label": "Delegates",
+          "proof": [
+            {
+              "match": {
+                "type": "aws_route53_record",
+                "address": ".delegation_ns[\"stg\"]"
+              },
+              "path": "name",
+              "text": "stg.example.com"
+            }
+          ]
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_kms_key",
+          "reason": "TerraVision は鍵への線を描かない。暗号化は usecase の README が持つ"
+        },
+        {
+          "type": "aws_route53_record",
+          "address": ".delegation_ds[",
+          "reason": "委任の線に含まれる DNSSEC の値"
+        },
+        {
+          "type": "aws_route53_hosted_zone_dnssec",
+          "reason": "zone の設定"
+        },
+        {
+          "type": "aws_route53_key_signing_key",
+          "reason": "zone の設定"
+        },
+        {
+          "type": "aws_route53_query_log",
+          "reason": "TerraVision は query log への線を描かない"
+        },
+        {
+          "type": "aws_cloudwatch_log_group",
+          "reason": "TerraVision は query log への線を描かない"
+        },
+        {
+          "type": "aws_cloudwatch_log_resource_policy",
+          "reason": "query log の設定"
+        },
+        {
+          "type": "aws_cloudwatch_metric_alarm",
+          "reason": "届け先と中身の流れに現れない監視"
+        }
+      ]
+    },
+    {
+      "name": "finops",
+      "form": "table",
+      "calls": [
+        "finops_admin"
+      ],
+      "other_calls": "管理アカウントの呼び出しが、ほかのアカウントの呼び出しの部品をすべて含む",
+      "parts": [
+        {
+          "label": "月の予算",
+          "match": {
+            "type": "aws_budgets_budget"
+          }
+        },
+        {
+          "label": "費用の異常の検知",
+          "match": {
+            "type": "aws_ce_anomaly_monitor"
+          }
+        },
+        {
+          "label": "異常の通知",
+          "match": {
+            "type": "aws_ce_anomaly_subscription"
+          }
+        },
+        {
+          "label": "費用の配分のタグ",
+          "match": {
+            "type": "aws_ce_cost_allocation_tag"
+          }
+        }
+      ]
+    },
+    {
+      "name": "image-registry",
+      "form": "diagram",
+      "calls": [
+        "image_registry"
+      ],
+      "parts": [
+        {
+          "id": "aws_iam_role.push_foundation",
+          "label": "Role push (foundation)",
+          "match": {
+            "type": "aws_iam_role",
+            "address": ".repository["
+          }
+        },
+        {
+          "id": "aws_ecr_repository.foundation",
+          "label": "ECR (foundation)",
+          "match": {
+            "type": "aws_ecr_repository",
+            "address": ".repository["
+          }
+        },
+        {
+          "id": "aws_iam_role.push_service_project",
+          "label": "Role push (service project)",
+          "match": {
+            "type": "aws_iam_role",
+            "address": ".project_repository["
+          }
+        },
+        {
+          "id": "aws_ecr_repository.service_project",
+          "label": "ECR (service project)",
+          "match": {
+            "type": "aws_ecr_repository",
+            "address": ".project_repository["
+          }
+        }
+      ],
+      "outside": [
+        {
+          "id": "tv_aws_internet.application_ci",
+          "label": "Application CI",
+          "reason": "アプリケーションのリポジトリの CI で、AWS の外に在る"
+        }
+      ],
+      "lines": [
+        {
+          "from": "tv_aws_internet.application_ci",
+          "to": "aws_iam_role.push_foundation",
+          "label": "OIDC",
+          "proof": [
+            {
+              "in": "to",
+              "path": "assume_role_policy",
+              "text": "sts:AssumeRoleWithWebIdentity"
+            }
+          ]
+        },
+        {
+          "from": "aws_iam_role.push_foundation",
+          "to": "aws_ecr_repository.foundation",
+          "label": "Pushes",
+          "proof": [
+            {
+              "match": {
+                "type": "aws_iam_role_policy",
+                "address": ".repository["
+              },
+              "path": "role",
+              "names": "from",
+              "attr": "name"
+            },
+            {
+              "match": {
+                "type": "aws_iam_role_policy",
+                "address": ".repository["
+              },
+              "path": "policy",
+              "names": "to",
+              "attr": "name"
+            }
+          ]
+        },
+        {
+          "from": "tv_aws_internet.application_ci",
+          "to": "aws_iam_role.push_service_project",
+          "label": "OIDC",
+          "proof": [
+            {
+              "in": "to",
+              "path": "assume_role_policy",
+              "text": "sts:AssumeRoleWithWebIdentity"
+            }
+          ]
+        },
+        {
+          "from": "aws_iam_role.push_service_project",
+          "to": "aws_ecr_repository.service_project",
+          "label": "Pushes",
+          "proof": [
+            {
+              "match": {
+                "type": "aws_iam_role_policy",
+                "address": ".project_repository["
+              },
+              "path": "role",
+              "names": "from",
+              "attr": "name"
+            },
+            {
+              "match": {
+                "type": "aws_iam_role_policy",
+                "address": ".project_repository["
+              },
+              "path": "policy",
+              "names": "to",
+              "attr": "name"
+            }
+          ]
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_kms_key",
+          "reason": "TerraVision は鍵への線を描かない。暗号化は usecase の README が持つ"
+        },
+        {
+          "type": "aws_ecr_lifecycle_policy",
+          "reason": "repository の設定"
+        },
+        {
+          "type": "aws_ecr_repository_policy",
+          "reason": "repository の設定"
+        }
+      ]
+    },
+    {
+      "name": "network-foundation",
+      "form": "diagram",
+      "calls": [
+        "network_foundation"
+      ],
+      "parts": [
+        {
+          "id": "aws_vpc.main",
+          "match": {
+            "type": "aws_vpc"
+          },
+          "attrs": [
+            "cidr_block"
+          ]
+        },
+        {
+          "id": "aws_subnet.private_${az}",
+          "match": {
+            "type": "aws_subnet",
+            "address": ".this[\"private-"
+          },
+          "each": {
+            "value": "key",
+            "pattern": "^private-(?P<az>.+)$"
+          },
+          "in": [
+            "aws_vpc.main",
+            "tv_aws_az.${az}"
+          ],
+          "attrs": [
+            "cidr_block"
+          ]
+        },
+        {
+          "id": "aws_subnet.isolated_${az}",
+          "match": {
+            "type": "aws_subnet",
+            "address": ".this[\"isolated-"
+          },
+          "each": {
+            "value": "key",
+            "pattern": "^isolated-(?P<az>.+)$"
+          },
+          "in": [
+            "aws_vpc.main",
+            "tv_aws_az.${az}"
+          ],
+          "attrs": [
+            "cidr_block"
+          ]
+        },
+        {
+          "id": "aws_flow_log.vpc",
+          "label": "VPC Flow Log",
+          "match": {
+            "type": "aws_flow_log"
+          }
+        },
+        {
+          "id": "aws_iam_role.flow_logs",
+          "label": "Role for Flow Logs",
+          "match": {
+            "type": "aws_iam_role"
+          }
+        },
+        {
+          "id": "aws_cloudwatch_log_group.flow_logs",
+          "label": "Flow Log Group",
+          "match": {
+            "type": "aws_cloudwatch_log_group"
+          }
+        }
+      ],
+      "lines": [
+        {
+          "from": "aws_flow_log.vpc",
+          "to": "aws_iam_role.flow_logs",
+          "label": "Assumes",
+          "unverified": "role の ARN は apply の後に決まり、plan に値が無い"
+        },
+        {
+          "from": "aws_iam_role.flow_logs",
+          "to": "aws_cloudwatch_log_group.flow_logs",
+          "label": "Writes",
+          "proof": [
+            {
+              "match": {
+                "type": "aws_iam_role_policy",
+                "address": ".flow_logs"
+              },
+              "path": "role",
+              "names": "from",
+              "attr": "name"
+            },
+            {
+              "match": {
+                "type": "aws_iam_role_policy",
+                "address": ".flow_logs"
+              },
+              "path": "policy",
+              "names": "to",
+              "attr": "name"
+            }
+          ]
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_kms_key",
+          "reason": "TerraVision は鍵への線を描かない。暗号化は usecase の README が持つ"
+        },
+        {
+          "type": "aws_route_table",
+          "reason": "subnet ごとに1つ在る。TerraVision は、中に route table が在る subnet の枠を潰す"
+        },
+        {
+          "type": "aws_route_table_association",
+          "reason": "subnet と route table の対応"
+        },
+        {
+          "type": "aws_default_route_table",
+          "reason": "使わない既定の設定を空にする"
+        },
+        {
+          "type": "aws_default_security_group",
+          "reason": "使わない既定の設定を空にする"
+        }
+      ]
+    },
+    {
+      "name": "ops-ledger",
+      "form": "table",
+      "calls": [
+        "ops_ledger"
+      ],
+      "parts": [
+        {
+          "label": "台帳の bucket",
+          "match": {
+            "type": "aws_s3_bucket"
+          }
+        },
+        {
+          "label": "Object Lock の設定",
+          "match": {
+            "type": "aws_s3_bucket_object_lock_configuration"
+          }
+        },
+        {
+          "label": "暗号化の鍵",
+          "match": {
+            "type": "aws_kms_key"
+          }
+        },
+        {
+          "label": "アクセスの記録の Log Group",
+          "match": {
+            "type": "aws_cloudwatch_log_group"
+          }
+        },
+        {
+          "label": "アクセスの記録の配信",
+          "match": {
+            "type": "aws_cloudwatch_log_delivery"
+          }
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_cloudwatch_log_delivery_destination",
+          "reason": "アクセスの記録の配信の設定"
+        },
+        {
+          "type": "aws_cloudwatch_log_delivery_source",
+          "reason": "アクセスの記録の配信の設定"
+        },
+        {
+          "type": "aws_cloudwatch_log_resource_policy",
+          "reason": "アクセスの記録の配信の設定"
+        }
+      ]
+    },
+    {
+      "name": "ops-notification",
+      "form": "diagram",
+      "calls": [
+        "ops_notification"
+      ],
+      "other_calls": "us-east-1 の topic を置かない呼び出しで、部品は読む呼び出しに含まれる",
+      "parts": [
+        {
+          "id": "aws_sns_topic.provider_region",
+          "label": "SNS Topic",
+          "match": {
+            "type": "aws_sns_topic",
+            "address": ".sns."
+          }
+        },
+        {
+          "id": "aws_sns_topic.us_east_1",
+          "label": "SNS Topic us-east-1",
+          "match": {
+            "type": "aws_sns_topic",
+            "address": ".us_east_1_alarm_topic["
+          }
+        },
+        {
+          "id": "aws_scheduler_schedule.heartbeat_provider_region",
+          "label": "Heartbeat",
+          "match": {
+            "type": "aws_scheduler_schedule",
+            "address": "aws_scheduler_schedule.this"
+          }
+        },
+        {
+          "id": "aws_scheduler_schedule.heartbeat_us_east_1",
+          "label": "Heartbeat us-east-1",
+          "match": {
+            "type": "aws_scheduler_schedule",
+            "address": "aws_scheduler_schedule.us_east_1["
+          }
+        },
+        {
+          "id": "aws_chatbot_slack_channel_configuration.chat",
+          "label": "Chatbot",
+          "match": {
+            "type": "aws_chatbot_slack_channel_configuration"
+          }
+        }
+      ],
+      "outside": [
+        {
+          "id": "aws_cloudwatch_metric_alarm.other_usecases",
+          "label": "Alarms of other use cases",
+          "reason": "ほかの usecase が置く"
+        },
+        {
+          "id": "tv_aws_internet.slack",
+          "label": "Slack",
+          "reason": "AWS の外に在る"
+        }
+      ],
+      "lines": [
+        {
+          "from": "aws_cloudwatch_metric_alarm.other_usecases",
+          "to": "aws_sns_topic.provider_region",
+          "label": "Alarms",
+          "unverified": "警報が usecase の外に在る"
+        },
+        {
+          "from": "aws_scheduler_schedule.heartbeat_provider_region",
+          "to": "aws_sns_topic.provider_region",
+          "label": "Daily",
+          "proof": [
+            {
+              "in": "from",
+              "path": "target.arn",
+              "names": "to",
+              "attr": "arn"
+            }
+          ]
+        },
+        {
+          "from": "aws_scheduler_schedule.heartbeat_us_east_1",
+          "to": "aws_sns_topic.us_east_1",
+          "label": "Daily",
+          "proof": [
+            {
+              "in": "from",
+              "path": "target.arn",
+              "names": "to",
+              "attr": "arn"
+            }
+          ]
+        },
+        {
+          "from": "aws_sns_topic.provider_region",
+          "to": "aws_chatbot_slack_channel_configuration.chat",
+          "label": "Notifies",
+          "proof": [
+            {
+              "in": "to",
+              "path": "sns_topic_arns",
+              "names": "from",
+              "attr": "arn"
+            }
+          ]
+        },
+        {
+          "from": "aws_sns_topic.us_east_1",
+          "to": "aws_chatbot_slack_channel_configuration.chat",
+          "label": "Notifies",
+          "proof": [
+            {
+              "in": "to",
+              "path": "sns_topic_arns",
+              "names": "from",
+              "attr": "arn"
+            }
+          ]
+        },
+        {
+          "from": "aws_chatbot_slack_channel_configuration.chat",
+          "to": "tv_aws_internet.slack",
+          "label": "Posts",
+          "unverified": "届け先が AWS の外に在る"
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_kms_key",
+          "reason": "TerraVision は鍵への線を描かない。暗号化は usecase の README が持つ"
+        },
+        {
+          "type": "aws_sns_topic_policy",
+          "reason": "topic の設定"
+        },
+        {
+          "type": "aws_scheduler_schedule_group",
+          "reason": "schedule の入れ物"
+        },
+        {
+          "type": "aws_iam_role",
+          "reason": "Chatbot と Scheduler が使う role"
+        },
+        {
+          "type": "aws_iam_role_policy",
+          "reason": "role の設定"
+        },
+        {
+          "type": "aws_iam_policy",
+          "reason": "role の設定"
+        }
+      ]
+    },
+    {
+      "name": "organization-baseline",
+      "form": "table",
+      "calls": [
+        "organization_baseline"
+      ],
+      "parts": [
+        {
+          "label": "組織",
+          "match": {
+            "type": "aws_organizations_organization"
+          }
+        },
+        {
+          "label": "OU",
+          "match": {
+            "type": "aws_organizations_organizational_unit"
+          }
+        },
+        {
+          "label": "アカウント",
+          "match": {
+            "type": "aws_organizations_account"
+          }
+        },
+        {
+          "label": "組織の方針（SCP など）",
+          "match": {
+            "type": "aws_organizations_policy"
+          }
+        },
+        {
+          "label": "方針の割り当て",
+          "match": {
+            "type": "aws_organizations_policy_attachment"
+          }
+        },
+        {
+          "label": "IAM Identity Center の権限の組",
+          "match": {
+            "type": "aws_ssoadmin_permission_set"
+          }
+        },
+        {
+          "label": "権限の割り当て",
+          "match": {
+            "type": "aws_ssoadmin_account_assignment"
+          }
+        },
+        {
+          "label": "CloudTrail の委任",
+          "match": {
+            "type": "aws_cloudtrail_organization_delegated_admin_account"
+          }
+        },
+        {
+          "label": "GuardDuty の委任",
+          "match": {
+            "type": "aws_guardduty_organization_admin_account"
+          }
+        },
+        {
+          "label": "Security Hub の委任",
+          "match": {
+            "type": "aws_securityhub_organization_admin_account"
+          }
+        },
+        {
+          "label": "Inspector の委任",
+          "match": {
+            "type": "aws_inspector2_delegated_admin_account"
+          }
+        },
+        {
+          "label": "Macie の委任",
+          "match": {
+            "type": "aws_macie2_organization_admin_account"
+          }
+        },
+        {
+          "label": "そのほかの service の委任",
+          "match": {
+            "type": "aws_organizations_delegated_administrator"
+          }
+        },
+        {
+          "label": "全アカウントへ配る StackSet",
+          "match": {
+            "type": "aws_cloudformation_stack_set"
+          }
+        },
+        {
+          "label": "RAM の共有",
+          "match": {
+            "type": "aws_ram_resource_share"
+          }
+        },
+        {
+          "label": "報告の bucket",
+          "match": {
+            "type": "aws_s3_bucket"
+          }
+        },
+        {
+          "label": "暗号化の鍵",
+          "match": {
+            "type": "aws_kms_key"
+          }
+        },
+        {
+          "label": "break-glass の IAM user",
+          "match": {
+            "type": "aws_iam_user"
+          }
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_cloudformation_stack_instances",
+          "reason": "StackSet の配る先"
+        },
+        {
+          "type": "aws_organizations_aws_service_access",
+          "reason": "組織の設定"
+        },
+        {
+          "type": "aws_ram_principal_association",
+          "reason": "共有の相手"
+        },
+        {
+          "type": "aws_ram_resource_association",
+          "reason": "共有する物"
+        },
+        {
+          "type": "aws_ssoadmin_managed_policy_attachments_exclusive",
+          "reason": "権限の組の設定"
+        },
+        {
+          "type": "aws_ssoadmin_permission_set_inline_policy",
+          "reason": "権限の組の設定"
+        },
+        {
+          "type": "aws_iam_account_password_policy",
+          "reason": "管理アカウントの設定"
+        },
+        {
+          "type": "aws_iam_organizations_features",
+          "reason": "root の資格情報の管理の設定"
+        },
+        {
+          "type": "aws_iam_service_linked_role",
+          "reason": "AWS の service が使う role"
+        },
+        {
+          "type": "aws_iam_role",
+          "reason": "緊急用と、EC2 の報告が使う role"
+        },
+        {
+          "type": "aws_iam_role_policy",
+          "reason": "role の設定"
+        },
+        {
+          "type": "aws_ssm_parameter",
+          "reason": "ほかの root へ渡す値"
+        },
+        {
+          "type": "aws_iam_group",
+          "reason": "break-glass の IAM user の設定"
+        },
+        {
+          "type": "aws_iam_group_membership",
+          "reason": "break-glass の IAM user の設定"
+        },
+        {
+          "type": "aws_iam_group_policy",
+          "reason": "break-glass の IAM user の設定"
+        }
+      ]
+    },
+    {
+      "name": "private-aws-access",
+      "form": "diagram",
+      "calls": [
+        "private_aws_access"
+      ],
+      "parts": [
+        {
+          "id": "aws_vpc_endpoint.${service}_interface",
+          "label": "${service} (Interface)",
+          "match": {
+            "type": "aws_vpc_endpoint",
+            "address": ".interface_endpoints."
+          },
+          "each": {
+            "value": "service_name",
+            "pattern": "^com\\.amazonaws\\.[a-z0-9-]+\\.(?P<service>.+)$"
+          },
+          "in": [
+            "aws_vpc.network_foundation"
+          ]
+        },
+        {
+          "id": "aws_vpc_endpoint.${service}_gateway",
+          "label": "${service} (Gateway)",
+          "match": {
+            "type": "aws_vpc_endpoint",
+            "address": ".gateway_endpoint["
+          },
+          "each": {
+            "value": "service_name",
+            "pattern": "^com\\.amazonaws\\.[a-z0-9-]+\\.(?P<service>.+)$"
+          },
+          "in": [
+            "aws_vpc.network_foundation"
+          ]
+        }
+      ],
+      "outside": [
+        {
+          "id": "aws_vpc.network_foundation",
+          "label": "VPC (network-foundation)",
+          "reason": "network-foundation が置き、入力で受け取る"
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_security_group",
+          "reason": "endpoint を使う側に付ける通信の許可"
+        },
+        {
+          "type": "aws_vpc_security_group_ingress_rule",
+          "reason": "通信の許可の中身"
+        },
+        {
+          "type": "aws_cloudwatch_metric_alarm",
+          "reason": "届け先と中身の流れに現れない監視"
+        }
+      ]
+    },
+    {
+      "name": "security-tooling",
+      "form": "diagram",
+      "calls": [
+        "security_tooling"
+      ],
+      "parts": [
+        {
+          "id": "aws_cloudtrail.organization_trail",
+          "label": "Organization Trail",
+          "match": {
+            "type": "aws_cloudtrail"
+          }
+        },
+        {
+          "id": "aws_iam_role.cloudtrail_logs",
+          "label": "Role for Trail Logs",
+          "match": {
+            "type": "aws_iam_role",
+            "address": ".cloudtrail_logs."
+          }
+        },
+        {
+          "id": "aws_cloudwatch_log_group.trail",
+          "label": "Trail Log Group",
+          "match": {
+            "type": "aws_cloudwatch_log_group"
+          }
+        },
+        {
+          "id": "aws_cloudwatch_metric_alarm.root_and_break_glass",
+          "label": "CloudWatch Alarms",
+          "match": {
+            "type": "aws_cloudwatch_metric_alarm",
+            "address": ".log_group."
+          }
+        },
+        {
+          "id": "aws_cloudwatch_event_rule.guardduty_findings",
+          "label": "GuardDuty Findings Rule",
+          "match": {
+            "type": "aws_cloudwatch_event_rule"
+          }
+        },
+        {
+          "id": "aws_sqs_queue.undelivered",
+          "label": "SQS Dead-letter Queue",
+          "match": {
+            "type": "aws_sqs_queue"
+          }
+        }
+      ],
+      "outside": [
+        {
+          "id": "aws_s3_bucket.audit_evidence_vault",
+          "label": "S3 Vault (audit-evidence)",
+          "reason": "audit-evidence が置く"
+        },
+        {
+          "id": "aws_sns_topic.ops_notification",
+          "label": "SNS Topic (ops-notification)",
+          "reason": "ops-notification が置く"
+        }
+      ],
+      "lines": [
+        {
+          "from": "aws_cloudtrail.organization_trail",
+          "to": "aws_s3_bucket.audit_evidence_vault",
+          "label": "Writes",
+          "unverified": "bucket の名前がアカウントの ID を含み、宣言に書けない"
+        },
+        {
+          "from": "aws_cloudtrail.organization_trail",
+          "to": "aws_iam_role.cloudtrail_logs",
+          "label": "Assumes",
+          "proof": [
+            {
+              "in": "from",
+              "path": "cloud_watch_logs_role_arn",
+              "names": "to",
+              "attr": "name"
+            }
+          ]
+        },
+        {
+          "from": "aws_iam_role.cloudtrail_logs",
+          "to": "aws_cloudwatch_log_group.trail",
+          "label": "Writes",
+          "proof": [
+            {
+              "match": {
+                "type": "aws_iam_role_policy",
+                "address": ".cloudtrail_logs."
+              },
+              "path": "role",
+              "names": "from",
+              "attr": "name"
+            },
+            {
+              "match": {
+                "type": "aws_iam_role_policy",
+                "address": ".cloudtrail_logs."
+              },
+              "path": "policy",
+              "names": "to",
+              "attr": "name"
+            }
+          ]
+        },
+        {
+          "from": "aws_cloudwatch_metric_alarm.root_and_break_glass",
+          "to": "aws_sns_topic.ops_notification",
+          "label": "Alarms",
+          "proof": [
+            {
+              "in": "from",
+              "path": "alarm_actions",
+              "text": "tabp-security-ops-notification"
+            }
+          ]
+        },
+        {
+          "from": "aws_cloudwatch_event_rule.guardduty_findings",
+          "to": "aws_sns_topic.ops_notification",
+          "label": "Sends",
+          "proof": [
+            {
+              "match": {
+                "type": "aws_cloudwatch_event_target"
+              },
+              "path": "rule",
+              "names": "from",
+              "attr": "name"
+            },
+            {
+              "match": {
+                "type": "aws_cloudwatch_event_target"
+              },
+              "path": "arn",
+              "text": "tabp-security-ops-notification"
+            }
+          ]
+        },
+        {
+          "from": "aws_cloudwatch_event_rule.guardduty_findings",
+          "to": "aws_sqs_queue.undelivered",
+          "label": "If failed",
+          "proof": [
+            {
+              "match": {
+                "type": "aws_cloudwatch_event_target"
+              },
+              "path": "rule",
+              "names": "from",
+              "attr": "name"
+            },
+            {
+              "match": {
+                "type": "aws_cloudwatch_event_target"
+              },
+              "path": "dead_letter_config.arn",
+              "names": "to",
+              "attr": "name"
+            }
+          ]
+        }
+      ],
+      "omit": [
+        {
+          "type": "aws_kms_key",
+          "reason": "TerraVision は鍵への線を描かない。暗号化は usecase の README が持つ"
+        },
+        {
+          "type": "aws_cloudwatch_log_metric_filter",
+          "reason": "Log Group と警報の間に在る。TerraVision は Log Group から警報への線を描かない"
+        },
+        {
+          "type": "aws_cloudwatch_metric_alarm",
+          "address": ".finding_notification.",
+          "reason": "検知の通知が届いているかの監視"
+        },
+        {
+          "type": "aws_iam_role",
+          "address": ".audit_reader[",
+          "reason": "監査で読む role"
+        },
+        {
+          "type": "aws_iam_role",
+          "address": ".config_aggregator.",
+          "reason": "AWS Config の集約が使う role"
+        },
+        {
+          "type": "aws_iam_role_policy",
+          "address": ".audit_reader[",
+          "reason": "role の設定"
+        },
+        {
+          "type": "aws_iam_role_policy",
+          "address": ".config_aggregator.",
+          "reason": "role の設定"
+        },
+        {
+          "type": "aws_sqs_queue_policy",
+          "reason": "queue の設定"
+        },
+        {
+          "type": "aws_config_configuration_aggregator",
+          "reason": "各アカウントの記録を集めて見る口で、流れに現れない"
+        },
+        {
+          "type": "aws_accessanalyzer_analyzer",
+          "reason": "組織の全体を見る設定で、流れに現れない"
+        },
+        {
+          "type": "aws_macie2_account",
+          "reason": "組織の全体を見る設定で、流れに現れない"
+        },
+        {
+          "type": "aws_macie2_organization_configuration",
+          "reason": "組織の全体を見る設定で、流れに現れない"
+        }
+      ]
+    },
+    {
+      "name": "state-backend",
+      "form": "table",
+      "calls": [
+        "state_backend"
+      ],
+      "other_calls": "アカウントごとの呼び出しで、管理アカウントの1つで代表する",
+      "parts": [
+        {
+          "label": "state の bucket",
+          "match": {
+            "type": "aws_s3_bucket"
+          }
+        },
+        {
+          "label": "暗号化の鍵",
+          "match": {
+            "type": "aws_kms_key"
+          }
+        }
+      ]
+    }
+  ]
+}

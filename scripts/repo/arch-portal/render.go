@@ -1,0 +1,96 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+
+	"scripts/lib/xerrors"
+)
+
+// 図の材料のファイル名の接尾辞。TerraVision は、graph を .tvg.json の名前で見分ける。
+const (
+	graphSuffix      = ".tvg.json"
+	annotationSuffix = ".annotation.json"
+	pagesFile        = "pages.json"
+)
+
+// subnetType は、中に部品が無いと TerraVision が描かない枠の種類です。
+const subnetType = "aws_subnet"
+
+// annotation は、TerraVision の注釈です。YAML として読まれるので、JSON で書く。
+type annotation struct {
+	Format  string                         `json:"format"`
+	Title   string                         `json:"title"`
+	Connect map[string][]map[string]string `json:"connect,omitempty"`
+	Update  map[string]map[string]string   `json:"update,omitempty"`
+}
+
+// page は、図の外でページが使う、usecase 1つの材料です。
+type page struct {
+	Name string `json:"name"`
+	Form string `json:"form"`
+	Rows []row  `json:"rows,omitempty"`
+	// Omitted は、図にも表にも載せなかった resource の種類。
+	Omitted []string `json:"omitted"`
+}
+
+// renderGraph は、描く物 d を TerraVision の graph と注釈の字面にします。
+func renderGraph(d drawing) (graph, notes string, err error) {
+	g := map[string][]string{}
+	link := func(parent, child string) {
+		if !slices.Contains(g[parent], child) {
+			g[parent] = append(g[parent], child)
+		}
+	}
+	update := map[string]map[string]string{}
+	for _, n := range d.nodes {
+		if g[n.id] == nil {
+			g[n.id] = []string{}
+		}
+		chain := append(slices.Clone(n.in), n.id)
+		for i := 1; i < len(chain); i++ {
+			link(chain[i-1], chain[i])
+		}
+		u := map[string]string{}
+		if n.label != "" {
+			u["label"] = n.label
+		}
+		for k, v := range n.attrs {
+			u[k] = v
+		}
+		if len(u) > 0 {
+			update[n.id] = u
+		}
+	}
+	connect := map[string][]map[string]string{}
+	for _, e := range d.edges {
+		link(e.from, e.to)
+		if e.label == "" {
+			continue
+		}
+		connect[e.from] = append(connect[e.from], map[string]string{e.to: e.label})
+	}
+	blank := 0
+	for _, n := range d.nodes {
+		if len(n.from) > 0 && n.from[0].Type == subnetType && len(g[n.id]) == 0 {
+			blank++
+			g[n.id] = []string{fmt.Sprintf("tv_blank.empty~%d", blank)}
+		}
+	}
+	if graph, err = jsonText(g); err != nil {
+		return "", "", err
+	}
+	notes, err = jsonText(annotation{Format: "0.3", Title: d.usecase.Name, Connect: connect, Update: update})
+
+	return graph, notes, err
+}
+
+func jsonText(v any) (string, error) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return "", xerrors.Wrap(err, "JSON の組み立て")
+	}
+
+	return string(b) + "\n", nil
+}
