@@ -53,7 +53,7 @@ type deps struct {
 func main() {
 	log.SetFlags(0)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], deps{root: ".", out: os.Stdout, log: os.Stderr, tool: command, environ: os.Environ(), release: publishedrelease.Host()})
+	err := run(ctx, os.Args[1:], deps{root: ".", out: os.Stdout, log: os.Stderr, tool: command, environ: os.Environ(), release: publishedrelease.Host("")})
 	stop()
 	if err != nil {
 		log.Fatalf("%s: %v", toolName, err)

@@ -151,7 +151,7 @@ type runner struct {
 	run                func(s step) error
 	output             func(name string, args ...string) (string, error)
 	remoteBranchExists func(branch string) (bool, error)
-	// remoteRef は、origin の ref（完全名）の commit を返す（publishedrelease.RemoteRef）。無ければ found は偽。
+	// remoteRef は、origin の ref（完全名）の commit を返す（publishedrelease.Host の返すもの）。無ければ found は偽。
 	remoteRef func(ref string) (sha string, found bool, err error)
 	// record は、タグの前の記録を作る（recorder.record）。未達なら errUnmet。
 	record func(decl branchdecl.Branches, base, next string) (recordOut, error)
@@ -1298,7 +1298,7 @@ func runBranch(r runner, decl branchdecl.Branches, args []string) error {
 }
 
 func hostRunner() runner {
-	return runner{run: run, output: publishedrelease.Output, remoteBranchExists: remoteBranchExists, remoteRef: publishedrelease.RemoteRef, record: hostRecord}
+	return runner{run: run, output: publishedrelease.Output, remoteBranchExists: remoteBranchExists, remoteRef: publishedrelease.Host("").RemoteRef, record: hostRecord}
 }
 
 // remoteBranchExists は、origin に同名ブランチが既にあるかを返します。

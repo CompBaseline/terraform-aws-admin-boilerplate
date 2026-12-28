@@ -2,7 +2,6 @@ package publishedrelease
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,16 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// gitIn は、一時リポジトリに対して git を実行します。ホストの設定に左右されないよう
+// gitIn は、一時リポジトリに対して git を実行し、標準出力の前後の空白を除いて返します。ホストの設定に左右されないよう
 // 著者と署名を固定します。
-func gitIn(t *testing.T, dir string, args ...string) {
+func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 
-	base := []string{"-C", dir, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"}
+	base := []string{"-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}
+	out, err := output(dir, "git", append(base, args...)...)
+	require.NoError(t, err, ExitStderr(err))
 
-	//nolint:gosec // 引数は本ファイル内のリテラルと t.TempDir のパス
-	out, err := exec.CommandContext(t.Context(), "git", append(base, args...)...).CombinedOutput()
-	require.NoError(t, err, "git %v: %s", args, out)
+	return strings.TrimSpace(out)
 }
 
 // newRepo は、origin を自分自身へ向けた production ブランチ 1 本のリポジトリを用意します。
@@ -39,55 +38,42 @@ func newRepo(t *testing.T) string {
 	return dir
 }
 
-// gitOut は、一時リポジトリに対して git を実行し、標準出力の前後の空白を除いて返します。
-func gitOut(t *testing.T, dir string, args ...string) string {
-	t.Helper()
+func Test_remoteRef(t *testing.T) {
+	t.Parallel()
 
-	//nolint:gosec // 引数は本ファイル内のリテラルと t.TempDir のパス
-	out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...).Output()
-	require.NoError(t, err)
-
-	return strings.TrimSpace(string(out))
-}
-
-//nolint:paralleltest // t.Chdir でプロセスの作業ディレクトリを変えるため並列化不可
-func TestRemoteRef(t *testing.T) {
-	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
 	t.Run("origin のブランチの先頭を返す", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
-		t.Chdir(dir)
-		got, found, err := RemoteRef("refs/heads/production")
+		got, found, err := Host(dir).RemoteRef("refs/heads/production")
 		require.NoError(t, err)
 		assert.True(t, found)
-		assert.Equal(t, gitOut(t, dir, "rev-parse", "HEAD"), got)
+		assert.Equal(t, gitIn(t, dir, "rev-parse", "HEAD"), got)
 	})
 
-	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
 	t.Run("annotated tag は commit まで剥がして返す", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
-		gitIn(t, dir, "-c", "tag.gpgsign=false", "tag", "-a", "v9.9.9", "-m", "x")
-		t.Chdir(dir)
-		got, found, err := RemoteRef("refs/tags/v9.9.9")
+		gitIn(t, dir, "tag", "-a", "v9.9.9", "-m", "x")
+		got, found, err := Host(dir).RemoteRef("refs/tags/v9.9.9")
 		require.NoError(t, err)
 		assert.True(t, found)
-		assert.Equal(t, gitOut(t, dir, "rev-parse", "HEAD"), got)
+		assert.Equal(t, gitIn(t, dir, "rev-parse", "HEAD"), got)
 	})
 
-	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
 	t.Run("無い ref は誤りでなく無いと返す", func(t *testing.T) {
-		t.Chdir(newRepo(t))
-		_, found, err := RemoteRef("refs/heads/release/v9.9.9")
+		t.Parallel()
+		dir := newRepo(t)
+		_, found, err := Host(dir).RemoteRef("refs/heads/release/v9.9.9")
 		require.NoError(t, err)
 		assert.False(t, found)
 	})
 
 	// **exit code 2 だけが「無い」である。** 照会の失敗を「無い」と読むと、在る線へ向かって進む。
-	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
 	t.Run("origin を解決できなければ無いと読まずに ErrRemoteRef", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
-		t.Chdir(dir)
 		gitIn(t, dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-repo"))
-		_, found, err := RemoteRef("refs/heads/production")
+		_, found, err := Host(dir).RemoteRef("refs/heads/production")
 		require.ErrorIs(t, err, ErrRemoteRef)
 		assert.False(t, found)
 	})
@@ -208,6 +194,20 @@ func TestOutput(t *testing.T) {
 	})
 }
 
+func Test_output(t *testing.T) {
+	t.Parallel()
+
+	t.Run("渡したディレクトリで走らせる", func(t *testing.T) {
+		t.Parallel()
+		dir := newRepo(t)
+		got, err := output(dir, "git", "rev-parse", "--show-prefix", "--is-inside-work-tree")
+		require.NoError(t, err)
+		assert.Equal(t, "\ntrue\n", got)
+		_, err = output(t.TempDir(), "git", "rev-parse", "--is-inside-work-tree")
+		require.Error(t, err)
+	})
+}
+
 func TestExitStderr(t *testing.T) {
 	t.Parallel()
 
@@ -223,30 +223,29 @@ func TestExitStderr(t *testing.T) {
 	})
 }
 
-//nolint:paralleltest // t.Chdir でプロセスの作業ディレクトリを変えるため並列化不可
 func TestHost(t *testing.T) {
-	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
+	t.Parallel()
+
 	t.Run("ホストの git で、origin のタグを取り寄せて読む", func(t *testing.T) {
+		t.Parallel()
 		origin := newRepo(t)
-		gitIn(t, origin, "-c", "tag.gpgsign=false", "tag", "-a", "v9.9.9", "-m", "x")
+		gitIn(t, origin, "tag", "-a", "v9.9.9", "-m", "x")
 		dir := newRepo(t)
 		gitIn(t, dir, "remote", "set-url", "origin", origin)
-		t.Chdir(dir)
 
-		require.NoError(t, Host().FetchTags())
-		out, err := Host().Output("git", "tag")
+		require.NoError(t, Host(dir).FetchTags())
+		out, err := Host(dir).Output("git", "tag")
 		require.NoError(t, err)
 		assert.Equal(t, "v9.9.9\n", out)
-		_, found, err := Host().RemoteRef("refs/tags/v9.9.9")
+		_, found, err := Host(dir).RemoteRef("refs/tags/v9.9.9")
 		require.NoError(t, err)
 		assert.True(t, found)
 	})
 
-	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
 	t.Run("取り寄せられなければ誤り", func(t *testing.T) {
+		t.Parallel()
 		dir := newRepo(t)
 		gitIn(t, dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-repo"))
-		t.Chdir(dir)
-		require.Error(t, Host().FetchTags())
+		require.Error(t, Host(dir).FetchTags())
 	})
 }

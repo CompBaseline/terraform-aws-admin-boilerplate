@@ -41,7 +41,7 @@ var githubRemote = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:
 type Runner struct {
 	// Output は、コマンドの標準出力を返す（Output 関数）。
 	Output func(name string, args ...string) (string, error)
-	// RemoteRef は、origin の ref（完全名）の commit を返す（RemoteRef 関数）。無ければ found は偽。
+	// RemoteRef は、origin の ref（完全名）の commit を返す（[Host] の返すもの）。無ければ found は偽。
 	RemoteRef func(ref string) (sha string, found bool, err error)
 	// FetchTags は、origin のタグを手元へ取り寄せる。
 	FetchTags func() error
