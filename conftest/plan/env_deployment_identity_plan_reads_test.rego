@@ -595,3 +595,48 @@ test_violation_paired_declaration_shape if {
 		has(msgs_under(paired_input([], []), paired_reads(pairs)), "[PLAN-PREAD-00] 宣言 data.policy_plan.deployment_identity_plan_reads が無いか")
 	}
 }
+
+# b の env を置いていない木。宣言は両方の root を持ったまま、plan を取る root だけが減る。
+only_a(d) := object.union(object.remove(d, ["env_mock_roots"]), {"env_mock_roots": object.remove(env_roots, ["env-b-identity"])})
+
+without_b(inp, r) := msgs if {
+	msgs := p.deny with input as inp with data.policy_plan as only_a(decl_of(r)) with p.management_root as "env-a-identity" with data.policy_env as {"unplaced_envs": ["b"]}
+}
+
+test_pass_unplaced_root_is_not_matched if {
+	count(without_b([file_a(valid_a)], reads)) == 0
+}
+
+# 置いていない root と同じ行に並ぶ、置いた root は照らす。
+test_violation_placed_root_in_a_mixed_row if {
+	rest := [write_output, get_role]
+	msgs := without_b([file_a([a_inline(rest), a_managed([folders, topics])])], reads)
+	has(msgs, sprintf("[PLAN-PREAD-04] data_statements の %s の ReadState が、root env-a-identity の入力に", [inline_address]))
+	has(msgs, sprintf("[PLAN-PREAD-02] 宣言の %s の Action s3:getobject が、root env-a-identity", [inline_address]))
+	has(without_b([], reads), "[PLAN-PREAD-00] identity root env-a-identity の入力が 0 件です")
+}
+
+test_violation_undeclared_action_in_placed_root if {
+	extra := {"Sid": "Extra", "Effect": "Allow", "Action": "iam:ListRoles", "Resource": "*"}
+	has(without_b([file_a([a_inline([state(root_values["env-a-identity"].account_id, "a"), write_output, get_role, extra]), a_managed([folders, topics])])], reads), "[PLAN-PREAD-01]")
+}
+
+# 置いてある env の root を、plan を取る宣言か、この宣言の片方だけから外すと落ちる。
+test_violation_root_dropped_from_one_declaration if {
+	msgs := p.deny with input as [file_a(valid_a)] with data.policy_plan as only_a(decl_of(reads)) with p.management_root as "env-a-identity"
+	has(msgs, "[PLAN-PREAD-00] 宣言")
+	has(msgs_under(valid, replacing("roots", ["env-a-identity"])), "[PLAN-PREAD-00] 宣言")
+}
+
+test_violation_no_placed_root if {
+	d := object.union(object.remove(decl_of(reads), ["env_mock_roots"]), {"env_mock_roots": {}})
+	msgs := p.deny with input as [] with data.policy_plan as d with data.policy_env as {"unplaced_envs": ["a", "b"]}
+	has(msgs, "[PLAN-PREAD-00] 宣言")
+}
+
+# 置いていない env の root も、ARN の記号の値は持つ。
+test_violation_unplaced_root_without_values if {
+	d := object.union(object.remove(only_a(decl_of(reads)), ["deployment_identity_wildcard_allows"]), {"deployment_identity_wildcard_allows": {"root_values": object.remove(root_values, ["env-b-identity"])}})
+	msgs := p.deny with input as [file_a(valid_a)] with data.policy_plan as d with p.management_root as "env-a-identity" with data.policy_env as {"unplaced_envs": ["b"]}
+	has(msgs, "[PLAN-PREAD-00] 宣言")
+}

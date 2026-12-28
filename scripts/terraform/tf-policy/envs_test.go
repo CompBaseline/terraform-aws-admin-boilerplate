@@ -1,0 +1,189 @@
+package main
+
+import (
+	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// stageTree は、members の env の両方の root と、残りを pending_envs に名指す宣言を持つ木を建てる。members がすべてなら鍵を置かない。
+func stageTree(t *testing.T, members ...string) string {
+	t.Helper()
+	files := map[string]string{"env/admin/main.tf": "", "env/admin/identity/main.tf": ""}
+	for _, e := range members {
+		files["env/"+e+"/main.tf"], files["env/"+e+"/identity/main.tf"] = "", ""
+	}
+	decl := map[string]any{"management_env": "admin"}
+	if pending := slices.DeleteFunc([]string{"security", "log-archive", "dev", "stg", "prd"}, func(e string) bool { return slices.Contains(members, e) }); len(pending) > 0 {
+		decl["pending_envs"] = pending
+	}
+	raw, err := json.Marshal(map[string]any{"root_decl": decl})
+	require.NoError(t, err)
+	files["conftest/hcl/root/decl.json"] = string(raw)
+
+	return tree(t, files)
+}
+
+var allEnvs = []string{"admin", "security", "log-archive", "dev", "stg", "prd"}
+
+func identityRootsOf(envs ...string) []string {
+	var out []string
+	for _, e := range envs {
+		out = append(out, "env-"+e+"-identity")
+	}
+
+	return out
+}
+
+// planDecl は、mock の root を env_mock_roots に、reads と wildcard を2つの宣言の roots に持つ Policy の宣言を返す。
+func planDecl(t *testing.T, mock map[string]string, reads, wildcard []string) []byte {
+	t.Helper()
+	roots := map[string]any{}
+	for name, dir := range mock {
+		roots[name] = map[string]any{"dir": dir, "namespaces": []string{"plan.env_x"}}
+	}
+	raw, err := json.Marshal(map[string]any{"policy_plan": map[string]any{
+		"env_mock_roots":                      roots,
+		"deployment_identity_plan_reads":      map[string]any{"roots": reads},
+		"deployment_identity_wildcard_allows": map[string]any{"roots": wildcard},
+	}})
+	require.NoError(t, err)
+
+	return raw
+}
+
+// mockRoots は、envs の identity root と、security・log-archive が在ればその workload root を返す。
+func mockRoots(envs ...string) map[string]string {
+	out := map[string]string{}
+	for _, e := range envs {
+		out["env-"+e+"-identity"] = "env/" + e + "/identity"
+		if e == "security" || e == "log-archive" {
+			out["env-"+e] = "env/" + e
+		}
+	}
+
+	return out
+}
+
+func Test_readCheckedEnvRoots(t *testing.T) {
+	t.Parallel()
+
+	for name, members := range map[string][]string{
+		"admin だけ":                       nil,
+		"admin と log-archive":            {"log-archive"},
+		"admin と log-archive と security": {"log-archive", "security"},
+		"完成の木":                           {"security", "log-archive", "dev", "stg", "prd"},
+	} {
+		t.Run(name+"を置いた木で、全部の env を並べた宣言が通り、root の無い env を返す", func(t *testing.T) {
+			t.Parallel()
+			placed := append([]string{"admin"}, members...)
+			roots, envs, err := readCheckedEnvRoots(stageTree(t, members...), planDecl(t, mockRoots(placed...), identityRootsOf(allEnvs...), identityRootsOf(allEnvs...)))
+			require.NoError(t, err)
+			assert.ElementsMatch(t, slices.Collect(maps.Keys(mockRoots(placed...))), slices.Collect(maps.Keys(roots)))
+			assert.ElementsMatch(t, placed, envs.placed)
+			assert.ElementsMatch(t, slices.DeleteFunc(slices.Clone(allEnvs), func(e string) bool { return slices.Contains(placed, e) }), envs.unplaced)
+		})
+	}
+
+	complete := []string{"security", "log-archive", "dev", "stg", "prd"}
+	without := func(m map[string]string, name string) map[string]string {
+		delete(m, name)
+
+		return m
+	}
+	with := func(m map[string]string, name, dir string) map[string]string {
+		m[name] = dir
+
+		return m
+	}
+	all, noPrd := identityRootsOf(allEnvs...), identityRootsOf("admin", "security", "log-archive", "dev", "stg")
+	for name, c := range map[string]struct {
+		members         []string
+		mock            map[string]string
+		reads, wildcard []string
+		want            []string
+	}{
+		"木に在る identity root を、すべての宣言から揃って落とした": {complete, without(mockRoots(allEnvs...), "env-prd-identity"), noPrd, noPrd, []string{
+			"env_mock_roots に無い env-prd-identity", "deployment_identity_plan_reads の roots に無い env-prd-identity", "deployment_identity_wildcard_allows の roots に無い env-prd-identity",
+		}},
+		"env_mock_roots だけから落とした":                  {complete, without(mockRoots(allEnvs...), "env-prd-identity"), all, all, []string{"env_mock_roots に無い env-prd-identity"}},
+		"plan_reads だけから落とした":                      {complete, mockRoots(allEnvs...), noPrd, all, []string{"deployment_identity_plan_reads の roots に無い env-prd-identity"}},
+		"wildcard_allows だけから落とした":                 {complete, mockRoots(allEnvs...), all, noPrd, []string{"deployment_identity_wildcard_allows の roots に無い env-prd-identity"}},
+		"root の無い env の root を env_mock_roots が持つ": {nil, mockRoots("admin", "dev"), all, all, []string{"env_mock_roots の env-dev-identity（env/dev/identity"}},
+		"名前と dir が食い違う":                            {complete, with(mockRoots(allEnvs...), "env-dev-identity", "env/stg/identity"), all, all, []string{"env_mock_roots の env-dev-identity（env/stg/identity"}},
+		"知らない env の root を宣言が持つ":                   {nil, mockRoots("admin"), append(identityRootsOf("qa"), all...), all, []string{"deployment_identity_plan_reads の roots の env-qa-identity"}},
+	} {
+		t.Run(name+"なら、名指して errFailed", func(t *testing.T) {
+			t.Parallel()
+			_, _, err := readCheckedEnvRoots(stageTree(t, c.members...), planDecl(t, c.mock, c.reads, c.wildcard))
+			require.ErrorIs(t, err, errFailed)
+			for _, want := range c.want {
+				assert.Contains(t, err.Error(), want)
+			}
+		})
+	}
+
+	t.Run("宣言 pending_envs を読めなければ errRead", func(t *testing.T) {
+		t.Parallel()
+		root := stageTree(t)
+		require.NoError(t, os.Remove(filepath.Join(root, "conftest", "hcl", "root", "decl.json")))
+		_, _, err := readCheckedEnvRoots(root, planDecl(t, mockRoots("admin"), all, all))
+		require.ErrorIs(t, err, errRead)
+	})
+
+	t.Run("roots が文字列の配列でなければ errRead", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := readCheckedEnvRoots(stageTree(t), []byte(`{"policy_plan":{"env_mock_roots":{"env-admin-identity":{"dir":"env/admin/identity","namespaces":["plan.env_x"]}},"deployment_identity_plan_reads":{"roots":"x"}}}`))
+		require.ErrorIs(t, err, errRead)
+	})
+
+	t.Run("宣言が無ければ、木の root を欠くものとして errFailed", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := readCheckedEnvRoots(stageTree(t), []byte(`{"policy_plan":{"env_mock_roots":{"env-admin-identity":{"dir":"env/admin/identity","namespaces":["plan.env_x"]}}}}`))
+		require.ErrorIs(t, err, errFailed)
+	})
+}
+
+func Test_checkEnvInputs(t *testing.T) {
+	t.Parallel()
+
+	roots := map[string]envMockRoot{"env-admin-identity": {}, "env-dev-identity": {}}
+
+	t.Run("宣言の root とちょうど同じなら通る", func(t *testing.T) {
+		t.Parallel()
+		require.NoError(t, checkEnvInputs(tree(t, map[string]string{"env-admin-identity.json": "", "env-dev-identity.json": "", "README.md": ""}), roots))
+	})
+
+	for name, files := range map[string]map[string]string{
+		"欠ける": {"env-admin-identity.json": ""},
+		"余る":  {"env-admin-identity.json": "", "env-dev-identity.json": "", "env-prd-identity.json": ""},
+	} {
+		t.Run("入力が"+name+"なら errFailed", func(t *testing.T) {
+			t.Parallel()
+			require.ErrorIs(t, checkEnvInputs(tree(t, files), roots), errFailed)
+		})
+	}
+
+	t.Run("0件なら errNoInput、置き場が無ければ errRead", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, checkEnvInputs(t.TempDir(), roots), errNoInput)
+		require.ErrorIs(t, checkEnvInputs(filepath.Join(t.TempDir(), "none"), roots), errRead)
+	})
+}
+
+func Test_writeEnvData(t *testing.T) {
+	t.Parallel()
+
+	t.Run("0件でも空の配列を書く", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, writeEnvData(dir, nil))
+		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":[]}}`, readText(t, filepath.Join(dir, "env.json")))
+	})
+}

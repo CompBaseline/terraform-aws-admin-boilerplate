@@ -41,9 +41,11 @@ const (
 const canaryTestTimeout = "60s"
 
 const (
-	// layoutDeclFile と layoutLayerFile は、Conftest の配置の中の Policy の宣言と層の宣言のファイルの名前です。
+	// layoutDeclFile・layoutLayerFile・layoutEnvFile は、Conftest の配置の中の Policy の宣言、層の宣言、root の無い env の一覧の
+	// ファイルの名前です。
 	layoutDeclFile  = "data.json"
 	layoutLayerFile = "layer.json"
+	layoutEnvFile   = "env.json"
 	// conftestDataFlag は、Conftest に data の文書を渡す引数です。
 	conftestDataFlag = "--data"
 )
@@ -52,7 +54,7 @@ const (
 const policyInput = "tests/policy-input.tftest.hcl"
 
 // opa と provider-schema の段は canary だけが使い、buildCase が建てた配置を読みます。Conftest の段は canary と conftest
-// サブコマンド（runApply）が使い、どちらも同じ配置（rego・data.json・layer.json・out/）を建てます。Rego のテストは宣言そのもの
+// サブコマンド（runApply）が使い、どちらも同じ配置（rego・data.json・layer.json・env.json・out/）を建てます。Rego のテストは宣言そのもの
 // （rego/decl.json・layer-decl.json）に対して走り、canary が差し替えるのは適用の段の宣言（data.json・layer.json）だけです。
 // opa test は木の直下の decl.json を data の root に読むので、make の起動と同じ形になります。
 func command(ctx context.Context, dir string, env []string, step string, _ ...string) *exec.Cmd {
@@ -70,7 +72,7 @@ func command(ctx context.Context, dir string, env []string, step string, _ ...st
 		cmd = exec.CommandContext(ctx, "opa", "test", "rego", "layer-decl.json", "-f", "json", "--timeout", "1ns")
 	default:
 		cmd = exec.CommandContext(ctx, "conftest", "test", "--combine", "--all-namespaces", "--no-color", "-o", "json",
-			"--policy", "rego", conftestDataFlag, layoutDeclFile, conftestDataFlag, layoutLayerFile, conftestDataFlag, "out/provider-schema.json", "out/inputs")
+			"--policy", "rego", conftestDataFlag, layoutDeclFile, conftestDataFlag, layoutLayerFile, conftestDataFlag, layoutEnvFile, conftestDataFlag, "out/provider-schema.json", "out/inputs")
 	}
 	cmd.Dir = dir
 	cmd.Env = env
@@ -270,7 +272,7 @@ func planRoots(roots []root, data, out string, w io.Writer, tool toolFunc) error
 type canaryFunc func(args []string, w io.Writer, tool toolFunc) error
 
 // runPlan は、canary を走らせてから、-base の下の reference の root と、宣言（-decl の env_mock_roots）の env の root で
-// planRoots を走らせます。env の root の出力は <out>/env の下に置きます。片方の root が落ちても、もう片方を走らせてから
+// planRoots を走らせます。宣言の env の root は、先に木の env の root と照らします（checkEnvRoots）。env の root の出力は <out>/env の下に置きます。片方の root が落ちても、もう片方を走らせてから
 // 両方を名指します。root はリポジトリ直下です。
 func runPlan(args []string, w io.Writer, tool toolFunc, canary canaryFunc, root string) error {
 	fset := flag.NewFlagSet("tf-policy plan", flag.ContinueOnError)
@@ -309,7 +311,7 @@ func runPlan(args []string, w io.Writer, tool toolFunc, canary canaryFunc, root 
 	if err != nil {
 		return xerrors.Wrapf(errRead, subjectCauseFormat, *planDecl, err)
 	}
-	envDecl, err := readEnvMockRoots(decl)
+	envDecl, _, err := readCheckedEnvRoots(*base, decl)
 	if err != nil {
 		return err
 	}

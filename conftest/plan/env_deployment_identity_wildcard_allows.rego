@@ -38,6 +38,12 @@ well_formed_statement(s) if {
 	is_string(s.basis)
 }
 
+# 宣言の root のうち、照らすもの。置いていない env の root だけを外し、宣言の形は全部の root で見る。
+placed_roots := {r | some r in decl.roots; not lib.unplaced_root(r)}
+
+# env_mock_roots に在る identity root は、すべて数える（宣言から外した root の plan を黙って読まないことを防ぐ）。
+identity_roots := {r | some r, v in env_roots; regex.match(`^env/[a-z]+(?:-[a-z]+)*/identity$`, object.get(v, "dir", ""))}
+
 # 入力のファイルの名前は宣言のキーから付く。名前と plan するディレクトリが食い違うと、1つの構成を2つの root として数える。
 wired_root(r) if {
 	m := regex.find_all_string_submatch_n(`^env-([a-z]+(?:-[a-z]+)*)-identity$`, r, 1)[0]
@@ -91,7 +97,9 @@ well_formed_decl if {
 	is_object(decl)
 	object.keys(decl) == {"roots", "root_values", "exception_rows", "exception_rows_without_combos", "s3_object_statements", "groups_in_progress", "statements"}
 	strings_set(decl.roots)
-	every r in decl.roots { wired_root(r) }
+	every r in placed_roots { wired_root(r) }
+	count(placed_roots) > 0
+	placed_roots == identity_roots
 	well_formed_root_values
 	is_object(decl.exception_rows)
 	every e, cs in decl.exception_rows {
@@ -111,7 +119,7 @@ well_formed_decl if {
 	is_string(want_version)
 }
 
-deny contains "[PLAN-WCA-00] 宣言 data.policy_plan.deployment_identity_wildcard_allows が無いか、roots・root_values・exception_rows・exception_rows_without_combos・s3_object_statements・groups_in_progress・statements の形が違います。roots の各 root は env-<env>-identity の名前で、env_mock_roots に dir env/<env>/identity とこの package の namespaces を持つこと" if {
+deny contains "[PLAN-WCA-00] 宣言 data.policy_plan.deployment_identity_wildcard_allows が無いか、roots・root_values・exception_rows・exception_rows_without_combos・s3_object_statements・groups_in_progress・statements の形が違います。roots は、置いていない env の root を除いて env_mock_roots の identity root（dir が env/<env>/identity）とちょうど同じで、各 root は env-<env>-identity の名前で、この package の namespaces を持つこと" if {
 	not well_formed_decl
 }
 
@@ -119,7 +127,7 @@ files_of(root) := [f | some f in input; lib.root_name(f.path) == root]
 
 deny contains msg if {
 	well_formed_decl
-	some root in decl.roots
+	some root in placed_roots
 	n := count(files_of(root))
 	n != 1
 	msg := sprintf("[PLAN-WCA-00] identity root %s の入力が %d 件です（1件を期待）", [root, n])
@@ -127,7 +135,7 @@ deny contains msg if {
 
 deny contains msg if {
 	well_formed_decl
-	some root in decl.roots
+	some root in placed_roots
 	some f in files_of(root)
 	not well_formed_file(f)
 	msg := sprintf("[PLAN-WCA-00] %s: plan_format_version が宣言の %v でないか、resource_changes が配列ではありません", [f.path, want_version])
@@ -149,7 +157,7 @@ relative(address) := trim_prefix(address, github_oidc_prefix) if {
 
 policy_changes contains {"root": root, "path": f.path, "address": relative(rc.address), "rc": rc} if {
 	well_formed_decl
-	some root in decl.roots
+	some root in placed_roots
 	some f in files_of(root)
 	well_formed_file(f)
 	some rc in f.contents.resource_changes
@@ -282,6 +290,7 @@ declared contains {"root": r, "address": s.address, "sid": s.sid} if {
 	well_formed_decl
 	some s in decl.statements
 	some r in s.roots
+	r in placed_roots
 }
 
 deny contains msg if {
@@ -392,6 +401,7 @@ deny contains msg if {
 	c.sid == s.sid
 	some r in c.resources
 	some root in s.roots
+	root in placed_roots
 	contains(expand(r, root), "{")
 	msg := sprintf("[PLAN-WCA-04] %s の %s の組の Resource %s の記号を、root %s の root_values で置き換えられません", [s.address, s.sid, r, root])
 }
@@ -401,6 +411,7 @@ deny contains msg if {
 	some s in decl.statements
 	confirmed(s)
 	some root in s.roots
+	root in placed_roots
 	n := count(statements_with_sid(root, s.address, s.sid))
 	n != 1
 	msg := sprintf("[PLAN-WCA-04] %s: %s の %s の文が %d 件です（1件を期待）", [root, s.address, s.sid, n])
@@ -414,6 +425,7 @@ deny contains msg if {
 	c.address == s.address
 	c.sid == s.sid
 	some root in s.roots
+	root in placed_roots
 	sts := statements_with_sid(root, s.address, s.sid)
 	count(sts) == 1
 	not combo_matches(sts[0], c, root)
@@ -441,7 +453,7 @@ deny contains msg if {
 	well_formed_decl
 	some s in decl.statements
 	confirmed(s)
-	some root in decl.roots
+	some root in placed_roots
 	not root in s.roots
 	some st in statements_with_sid(root, s.address, s.sid)
 	st.Effect == "Allow"
