@@ -54,6 +54,19 @@ func Test_openTree(t *testing.T) {
 		})
 		require.ErrorIs(t, err, boom)
 	})
+
+	t.Run("git が追跡していないファイルを出さない設定でも errDirty", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, map[string]string{"a.md": "a"})
+		git := runGit(root)
+		_, err := git("config", "status.showUntrackedFiles", "no")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(root, "b.md"), nil, 0o600))
+
+		_, err = openTree(root, git)
+		require.ErrorIs(t, err, errDirty)
+	})
 }
 
 func Test_settled(t *testing.T) {

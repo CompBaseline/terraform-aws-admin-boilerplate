@@ -27,7 +27,7 @@ type tree struct {
 // openTree は、作業ツリーに変更も追跡していないファイルも無いことを確かめて木を開きます。在ると、失敗した後に戻せません。後の作り直しは、
 // 追跡していない生成物（.codex/rules/ の下など）を消しうる。
 func openTree(root string, git gitFunc) (*tree, error) {
-	status, err := git("status", "--porcelain")
+	status, err := git("status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func openTree(root string, git gitFunc) (*tree, error) {
 // settled は、開始の木が、作り直しで書き換えても失うものの無い木かを確かめます。index に載っていない変更か追跡していないファイルが在れば
 // errDirty、消したはずのファイルが残っていれば errState です。
 func settled(git gitFunc, members []string) error {
-	status, err := git("status", "--porcelain")
+	status, err := git("status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
 		return err
 	}

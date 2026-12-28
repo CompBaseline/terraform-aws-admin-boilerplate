@@ -95,10 +95,12 @@ func Test_editDeclarations(t *testing.T) {
 func Test_environmentNames(t *testing.T) {
 	t.Parallel()
 
-	t.Run("env ごとに全部の種類の名前を組む", func(t *testing.T) {
+	t.Run("env ごとに全部の種類の名前を組み、merge を承認とする env の承認の environment だけを除く", func(t *testing.T) {
 		t.Parallel()
 		got := environmentNames([]string{"dev", "stg"})
-		assert.Len(t, got, 2*len(environmentKinds))
+		assert.Len(t, got, 2*len(environmentKinds)-1)
+		assert.NotContains(t, got, "dev-ops-approve")
+		assert.Contains(t, got, "stg-ops-approve")
 		assert.Contains(t, got, "stg-ops-verify")
 	})
 }

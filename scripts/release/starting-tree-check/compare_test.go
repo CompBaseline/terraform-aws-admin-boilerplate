@@ -314,6 +314,11 @@ func Test_compareWorkflow(t *testing.T) {
 		assert.Len(t, compareWorkflow("f", before, after, []string{"z"}, false), 1)
 		assert.Len(t, compareWorkflow("f", before, "a: [", []string{"a"}, false), 1)
 	})
+
+	t.Run("前後が同じなら所見は無い", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, compareWorkflow("f", before, before, nil, true))
+	})
 }
 
 func Test_dropFilters(t *testing.T) {

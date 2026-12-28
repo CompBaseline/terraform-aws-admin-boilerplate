@@ -595,4 +595,34 @@ func Test_bringingUp(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
+
+	t.Run("同じ鍵が1つの行に2つ在れば errStage", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		place(t, dir, withRow(t, `{"branch": "develop", "env": "dev", "bringing_up": false, "bringing_up": true}`))
+		_, err := bringingUp(dir, nil)
+		require.ErrorIs(t, err, errStage)
+		assert.ErrorContains(t, err, "bringing_up")
+	})
+}
+
+func Test_rowOf(t *testing.T) {
+	t.Parallel()
+
+	t.Run("鍵ごとの値を、入れ子のまま返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := rowOf([]byte(`{"a": {"b": 1}, "c": true}`))
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		assert.JSONEq(t, `{"b": 1}`, string(got["a"]))
+	})
+
+	for name, src := range map[string]string{"object でない": `[1]`, "同じ鍵が2つ在る": `{"a": 1, "\u0061": 2}`} {
+		t.Run(name+"なら errStage", func(t *testing.T) {
+			t.Parallel()
+			_, err := rowOf([]byte(src))
+			require.ErrorIs(t, err, errStage)
+		})
+	}
 }

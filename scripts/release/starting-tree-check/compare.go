@@ -439,8 +439,11 @@ func wordsOf(rows []string) []string {
 func compareWorkflow(file, before, after string, jobs []string, generated bool) []string {
 	var was, is map[string]any
 
-	for src, v := range map[string]*map[string]any{before: &was, after: &is} {
-		if err := yaml.Unmarshal([]byte(src), v); err != nil {
+	for _, side := range []struct {
+		src string
+		to  *map[string]any
+	}{{before, &was}, {after, &is}} {
+		if err := yaml.Unmarshal([]byte(side.src), side.to); err != nil {
 			return []string{fmt.Sprintf("%s: 読めません: %v", file, err)}
 		}
 	}

@@ -128,6 +128,11 @@ var kinds = []Kind{
 		mocks = append(mocks, fmt.Sprintf(`      "env-%s-identity": { "dir": "env/%s/identity" }`, env, env))
 
 		for _, k := range environmentKinds {
+			// dev は merge を承認とするので、承認の environment を持たない。
+			if env == "dev" && k == "ops-approve" {
+				continue
+			}
+
 			envs = append(envs, fmt.Sprintf(`  { "name": "%s-%s" }`, env, k))
 		}
 

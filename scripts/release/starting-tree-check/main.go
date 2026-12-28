@@ -9,6 +9,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -375,7 +376,7 @@ func bringingUp(dir string, unplaced []string) (string, error) {
 
 	// struct で受けると、大文字と小文字だけが違う鍵も印に読む。
 	var decl struct {
-		Deploy []map[string]json.RawMessage `json:"deploy"`
+		Deploy []json.RawMessage `json:"deploy"`
 	}
 	if err := json.Unmarshal(raw, &decl); err != nil {
 		return "", xerrors.Wrapf(errStage, "%s: 読めません: %v", branchesFile, err)
@@ -383,7 +384,12 @@ func bringingUp(dir string, unplaced []string) (string, error) {
 
 	marked := ""
 
-	for _, row := range decl.Deploy {
+	for _, src := range decl.Deploy {
+		row, err := rowOf(src)
+		if err != nil {
+			return "", err
+		}
+
 		var env string
 		if err := json.Unmarshal(row["env"], &env); err != nil {
 			return "", xerrors.Wrapf(errStage, "%s: env を読めない行が在ります: %v", branchesFile, err)
@@ -406,4 +412,35 @@ func bringingUp(dir string, unplaced []string) (string, error) {
 	}
 
 	return marked, nil
+}
+
+// rowOf は、object の鍵と値を返します。object でないか、同じ鍵が2つ在れば errStage です。json.Unmarshal は、重なった鍵の後の値だけを残す。
+func rowOf(src []byte) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(src))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, xerrors.Wrapf(errStage, "%s: object でない行が在ります", branchesFile)
+	}
+
+	out := map[string]json.RawMessage{}
+
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, xerrors.Join(errStage, err)
+		}
+
+		key, _ := tok.(string)
+		if _, ok := out[key]; ok {
+			return nil, xerrors.Wrapf(errStage, "%s: 同じ鍵 %s が1つの行に2つ在ります", branchesFile, key)
+		}
+
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, xerrors.Join(errStage, err)
+		}
+
+		out[key] = v
+	}
+
+	return out, nil
 }

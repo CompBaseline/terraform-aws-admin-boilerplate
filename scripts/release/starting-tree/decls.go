@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/cientry"
 	"scripts/lib/pendingenvs"
 	"scripts/lib/xerrors"
 )
@@ -123,6 +124,10 @@ func environmentNames(members []string) []string {
 
 	for _, env := range members {
 		for _, k := range environmentKinds {
+			if k == "ops-approve" && cientry.OpsMergeApproved(env) {
+				continue
+			}
+
 			out = append(out, env+"-"+k)
 		}
 	}
