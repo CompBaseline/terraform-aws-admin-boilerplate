@@ -22,6 +22,8 @@ const (
 	pagesEnvironment = "github-pages"
 	// pinnedSHA は、pagesShape の uses: の、commit の SHA の位置。SHA の値は pin の検査が持つ。
 	pinnedSHA = "@<SHA>"
+	// pinnedRunner は、pagesShape の runs-on: の値。版は .github/runners-pin.toml と pin-runners が持つ。
+	pinnedRunner = "ubuntu-<版>"
 )
 
 // 各 job の先頭の三つ組は [harden.LeadingTriple] で別に検査するので、pages-shape.yaml に書かない。
@@ -30,8 +32,8 @@ const (
 var pagesShape string
 
 var (
-	pinnedUses = regexp.MustCompile(`@[0-9a-f]{40}$`)
-	pagesWrite = regexp.MustCompile(`(?:^|[\s{,])["']?pages["']?[ \t]*:[ \t]*["']?write\b`)
+	pinnedUses  = regexp.MustCompile(`@[0-9a-f]{40}$`)
+	runnerLabel = regexp.MustCompile(`^ubuntu-[0-9]{2}\.[0-9]{2}$`)
 )
 
 // isPagesDeploy は、job id が、形を [pagesShape] で固定する公開の job かを返します。AWS の role を取る job の規則を外すのは、
@@ -65,16 +67,36 @@ func checkPages(files []string, sources map[string]string, names []string) []lin
 	return findings
 }
 
-// pagesWriteFindings は、source のコメントでない行のうち、pages: write を持つ行ごとの違反を返します。
+// pagesWriteFindings は、source を YAML として読み、pages: write の組ごとの違反を返します。読めなければ、それを違反にする。
 func pagesWriteFindings(file, source string) []lintreport.Finding {
+	doc, line, err := yamlnode.Document(source)
+	if err != nil {
+		return []lintreport.Finding{{File: file, Line: line, Message: "pages: write の有無を読めません（ADR-0704）: " + err.Error()}}
+	}
 	var findings []lintreport.Finding
-	for i, text := range strings.Split(source, "\n") {
-		if !commentLine.MatchString(text) && pagesWrite.MatchString(text) {
-			findings = append(findings, lintreport.Finding{File: file, Line: i + 1,
-				Message: fmt.Sprintf("pages: write を置けるのは %s の job %s だけです（ADR-0704）", pagesFile, pagesJob)})
-		}
+	for _, at := range pagesWrites(doc) {
+		findings = append(findings, lintreport.Finding{File: file, Line: at,
+			Message: fmt.Sprintf("pages: write を置けるのは %s の job %s だけです（ADR-0704）", pagesFile, pagesJob)})
 	}
 	return findings
+}
+
+// pagesWrites は、n とその中の mapping の、解いた後の値が pages: write になる組の行を返します。
+func pagesWrites(n *yaml.Node) []int {
+	var lines []int
+	for i, c := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 1 {
+			key, value := n.Content[i-1], c
+			if value.Kind == yaml.AliasNode {
+				value = value.Alias
+			}
+			if key.Value == "pages" && value.Value == "write" {
+				lines = append(lines, key.Line)
+			}
+		}
+		lines = append(lines, pagesWrites(c)...)
+	}
+	return lines
 }
 
 func pagesShapeFindings(file, source string) []lintreport.Finding {
@@ -155,8 +177,12 @@ func diffMappings(at string, want, got *yaml.Node, add func(int, string)) {
 	}
 }
 
-// sameScalar は、[pinnedSHA] の位置だけ任意の小文字16進の40桁を許し、残りは完全一致で比べます。
+// sameScalar は、[pinnedSHA] の位置に任意の小文字16進の40桁を、[pinnedRunner] に任意の版の label を許し、残りは完全一致で
+// 比べます。
 func sameScalar(want, got string) bool {
+	if want == pinnedRunner {
+		return runnerLabel.MatchString(got)
+	}
 	name, pinned := strings.CutSuffix(want, pinnedSHA)
 	if !pinned {
 		return want == got

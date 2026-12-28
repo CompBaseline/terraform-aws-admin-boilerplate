@@ -21,7 +21,7 @@ var pagesNames = []string{pagesEnvironment}
 func pagesSource() string {
 	sha := "@" + strings.Repeat("ab", 20)
 	triple := strings.Join(harden.Render("        uses: bullfrogsec/bullfrog"+sha+" # v1", []string{"        with:", "          egress-policy: block"}), "\n")
-	src := strings.ReplaceAll(pagesShape, pinnedSHA, sha)
+	src := strings.ReplaceAll(strings.ReplaceAll(pagesShape, pinnedSHA, sha), pinnedRunner, "ubuntu-26.04")
 	return strings.ReplaceAll(src, "    steps:\n", "    steps:\n"+triple+"\n")
 }
 
@@ -84,6 +84,7 @@ func Test_checkPages(t *testing.T) {
 		"確認用の artifact を公開の名前にする":    {"          name: portal-preview\n", "          name: github-pages\n", ".steps[4].with.name は"},
 		"upload の上書き":                {"          retention-days: 1\n  deploy:", "          retention-days: 1\n          overwrite: true\n  deploy:", ".steps[5].with.overwrite は置けません"},
 		"upload のパス":                 {artifact + "          if-no-files-found: error\n          retention-days: 1\n", "          path: tmp\n          if-no-files-found: error\n          retention-days: 1\n", ".steps[5].with.path は"},
+		"self-hosted の runner":       {"    runs-on: ubuntu-26.04\n    timeout-minutes: 15\n", "    runs-on: self-hosted\n    timeout-minutes: 15\n", ".jobs.deploy.runs-on は"},
 		"deploy の needs の削除":         {"    needs: build\n", "", ".jobs.deploy.needs がありません"},
 		"attempt の条件を外す":             {"    if: inputs.publish && github.run_attempt == 1\n", "    if: inputs.publish\n", ".jobs.deploy.if は"},
 		"publish の条件を外す":             {"    if: inputs.publish && github.run_attempt == 1\n", "    if: github.run_attempt == 1\n", ".jobs.deploy.if は"},
@@ -167,6 +168,13 @@ func Test_run_pages(t *testing.T) {
 		require.ErrorIs(t, err, errNoTarget, out)
 	})
 
+	t.Run("公開の job の起動の条件だけが違っても落ちる", func(t *testing.T) {
+		t.Parallel()
+		out, err := lint(t, map[string]string{pagesFile: strings.Replace(pagesSource(), " && github.run_attempt == 1", "", 1)})
+		require.ErrorIs(t, err, errViolations)
+		assert.Contains(t, out, ".jobs.deploy.if は")
+	})
+
 	t.Run("別のファイルの job に deploy と付けても、AWS の job の規則で落ちる", func(t *testing.T) {
 		t.Parallel()
 		out, err := lint(t, map[string]string{pagesFile: pagesSource(), "other.yaml": pagesSource()})
@@ -187,9 +195,20 @@ func noTargets(string) ([]string, error) { return nil, nil }
 
 func Test_isPagesDeploy(t *testing.T) {
 	t.Parallel()
-	assert.True(t, isPagesDeploy(pagesPath, "deploy"))
-	assert.False(t, isPagesDeploy(pagesPath, "build"))
-	assert.False(t, isPagesDeploy("wf/other.yaml", "deploy"))
+
+	for name, c := range map[string]struct {
+		file, id string
+		want     bool
+	}{
+		"公開の job":       {pagesPath, "deploy", true},
+		"同じファイルの別の job": {pagesPath, "build", false},
+		"別のファイルの同じ名前":   {"wf/other.yaml", "deploy", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, isPagesDeploy(c.file, c.id))
+		})
+	}
 }
 
 func Test_pagesWriteFindings(t *testing.T) {
@@ -203,6 +222,10 @@ func Test_pagesWriteFindings(t *testing.T) {
 		"workflow 全体の permissions": {"  pages: write", 1},
 		"引用符":                      {`      "pages": 'write'`, 1},
 		"1行の mapping":              {"    permissions: {pages: write}", 1},
+		"逃がした字面":                   {`      pages: "w\u0072ite"`, 1},
+		"キーの逃がした字面":                {`      "p\u0061ges": write`, 1},
+		"alias":                    {"      x: &w write\n      pages: *w", 1},
+		"文字列の中":                    {"      run: 'pages: write'", 0},
 		"read":                     {"      pages: read", 0},
 		"コメント":                     {"      # pages: write", 0},
 		"ほかの権限":                    {"      packages: write", 0},
@@ -212,10 +235,28 @@ func Test_pagesWriteFindings(t *testing.T) {
 			got := pagesWriteFindings("wf/a.yaml", "jobs:\n"+c.line+"\n")
 			require.Len(t, got, c.want)
 			if c.want > 0 {
-				assert.Equal(t, 2, got[0].Line)
+				assert.Equal(t, 2+strings.Count(c.line, "\n"), got[0].Line)
 			}
 		})
 	}
+
+	t.Run("YAML として読めなければ、無いと読まずに違反", func(t *testing.T) {
+		t.Parallel()
+		got := pagesWriteFindings("wf/a.yaml", "jobs: [\n")
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0].Message, "読めません")
+	})
+}
+
+func Test_pagesWrites(t *testing.T) {
+	t.Parallel()
+
+	t.Run("深さによらず、全部の行を返す", func(t *testing.T) {
+		t.Parallel()
+		doc, _, err := yamlnode.Document("pages: write\na:\n  - {pages: write}\nwrite: pages\n")
+		require.NoError(t, err)
+		assert.Equal(t, []int{1, 3}, pagesWrites(doc))
+	})
 }
 
 func Test_pagesShapeFindings(t *testing.T) {
@@ -231,17 +272,33 @@ func Test_pagesShapeFindings(t *testing.T) {
 
 	t.Run("jobs と steps の種類が違っても、読み飛ばさずに違反にする", func(t *testing.T) {
 		t.Parallel()
-		assert.NotEmpty(t, pagesShapeFindings(pagesPath, "jobs: x\n"))
-		assert.NotEmpty(t, pagesShapeFindings(pagesPath, "jobs:\n  build:\n    steps: x\n"))
+		src := pagesSource()
+		head, _, ok := strings.Cut(src, "jobs:\n")
+		require.True(t, ok)
+		got := pagesShapeFindings(pagesPath, head+"jobs: x\n")
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0].Message, ".jobs の値の種類が")
+		i, j := strings.LastIndex(src, "    steps:\n"), len(src)
+		got = pagesShapeFindings(pagesPath, src[:i]+"    steps: x\n"+src[j:])
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0].Message, ".jobs.deploy.steps の値の種類が")
 	})
 }
 
 func Test_pagesJobs(t *testing.T) {
 	t.Parallel()
-	doc, _, err := yamlnode.Document("b: 1\na: 2\n")
-	require.NoError(t, err)
-	assert.Equal(t, []string{"b", "a"}, pagesJobs(doc))
-	assert.Empty(t, pagesJobs(nil))
+
+	t.Run("書かれた順で返す", func(t *testing.T) {
+		t.Parallel()
+		doc, _, err := yamlnode.Document("b: 1\na: 2\n")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"b", "a"}, pagesJobs(doc))
+	})
+
+	t.Run("jobs が無ければ空", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, pagesJobs(nil))
+	})
 }
 
 // nodeDiffs は、YAML を読み、diffNodes が報告した文を集めます。
@@ -259,24 +316,56 @@ func nodeDiffs(t *testing.T, want, got string) []string {
 func Test_diffNodes(t *testing.T) {
 	t.Parallel()
 
-	assert.Empty(t, nodeDiffs(t, "a: 1\nb: [x, y]\n", "b: [x, y]\na: 1\n"), "キーの順は問わない")
-	assert.Equal(t, []string{`.b[0] は "x" にしてください（実際: "y"）`, `.b[1] は "y" にしてください（実際: "x"）`}, nodeDiffs(t, "b: [x, y]\n", "b: [y, x]\n"))
-	assert.Equal(t, []string{`.a の値の種類が、決めた形と違います`}, nodeDiffs(t, "a: 1\n", "a: [1]\n"))
-	assert.Len(t, nodeDiffs(t, "a: true\n", "a: 'true'\n"), 1, "型の違いも違いに数える")
+	for name, c := range map[string]struct {
+		want, got string
+		diffs     []string
+	}{
+		"キーの順は問わない":   {"a: 1\nb: [x, y]\n", "b: [x, y]\na: 1\n", nil},
+		"並びの順は問う":     {"b: [x, y]\n", "b: [y, x]\n", []string{`.b[0] は "x" にしてください（実際: "y"）`, `.b[1] は "y" にしてください（実際: "x"）`}},
+		"種類の違い":       {"a: 1\n", "a: [1]\n", []string{`.a の値の種類が、決めた形と違います`}},
+		"型の違いも違いに数える": {"a: true\n", "a: 'true'\n", []string{`.a は "true" にしてください（実際: "true"）`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.diffs, nodeDiffs(t, c.want, c.got))
+		})
+	}
 }
 
 func Test_diffMappings(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []string{".a がありません", ".b は置けません"}, nodeDiffs(t, "a: 1\n", "b: 1\n"))
+
+	t.Run("欠けたキーと余りのキーを分けて並べる", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{".a がありません", ".b は置けません"}, nodeDiffs(t, "a: 1\n", "b: 1\n"))
+	})
 }
 
 func Test_sameScalar(t *testing.T) {
 	t.Parallel()
+
 	sha := strings.Repeat("0a", 20)
-	assert.True(t, sameScalar("x", "x"))
-	assert.False(t, sameScalar("x", "y"))
-	assert.True(t, sameScalar("o/a"+pinnedSHA, "o/a@"+sha))
-	assert.False(t, sameScalar("o/a"+pinnedSHA, "o/b@"+sha))
-	assert.False(t, sameScalar("o/a"+pinnedSHA, "o/a@v1"))
-	assert.False(t, sameScalar("o/a"+pinnedSHA, "o/a@"+sha+" x"))
+	uses := "o/a" + pinnedSHA
+	for name, c := range map[string]struct {
+		want, got string
+		same      bool
+	}{
+		"同じ値":             {"x", "x", true},
+		"違う値":             {"x", "y", false},
+		"SHA が40桁":        {uses, "o/a@" + sha, true},
+		"SHA が39桁":        {uses, "o/a@" + sha[1:], false},
+		"SHA が41桁":        {uses, "o/a@" + sha + "0", false},
+		"SHA が大文字":        {uses, "o/a@" + strings.ToUpper(sha), false},
+		"版のタグ":            {uses, "o/a@v1", false},
+		"SHA の後に余り":       {uses, "o/a@" + sha + " x", false},
+		"別の action":       {uses, "o/b@" + sha, false},
+		"runner の版":       {pinnedRunner, "ubuntu-26.04", true},
+		"runner の latest": {pinnedRunner, "ubuntu-latest", false},
+		"別の runner":       {pinnedRunner, "ubuntu-26.04-arm", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.same, sameScalar(c.want, c.got))
+		})
+	}
 }
