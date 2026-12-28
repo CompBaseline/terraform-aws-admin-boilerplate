@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,7 +20,7 @@ type quietRun struct {
 	ghExit                       string // gh の終了コード。空なら 0
 	outputDir                    bool   // GITHUB_OUTPUT に、書けないディレクトリを渡すか
 	unset                        bool   // 入力の環境変数を1つも渡さないか
-	grepFails                    bool   // 印を探す grep が、終了コード2で失敗するか
+	grepExit                     string // 空でなければ、印を探す grep が、読まずに返す終了コード
 }
 
 type actionStep struct {
@@ -65,10 +66,10 @@ func runQuiet(t *testing.T, r quietRun) (output, stdout, calls string) {
 	record := "#!/bin/bash\n{ printf '%s' \"${0##*/}\"; printf ' [%s]' \"$@\"; echo; } >> \"$LOG\"\n"
 	fakeexec.Write(t, filepath.Join(bin, "timeout"), record+"shift 2; exec \"$@\"\n", 0o755)
 	fakeexec.Write(t, filepath.Join(bin, "gh"), record+"[ \"$GH_TOKEN\" = token ] || exit 4\ncat \"$BODIES\"\nexit ${GH_EXIT:-0}\n", 0o755)
-	if r.grepFails {
+	if r.grepExit != "" {
 		grep, err := exec.LookPath("grep")
 		require.NoError(t, err)
-		fakeexec.Write(t, filepath.Join(bin, "grep"), "#!/bin/bash\n[ \"$1\" = -qF ] && exit 2\nexec "+grep+" \"$@\"\n", 0o755)
+		fakeexec.Write(t, filepath.Join(bin, "grep"), "#!/bin/bash\n[ \"$1\" = -F ] && exit "+r.grepExit+"\nexec "+grep+" \"$@\"\n", 0o755)
 	}
 
 	cmd := exec.CommandContext(t.Context(), "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step.Run)
@@ -118,7 +119,7 @@ func TestQuietAction_配線(t *testing.T) {
 	t.Run("gh に --paginate を、timeout に期限を、それぞれ別の引数で渡す", func(t *testing.T) {
 		t.Parallel()
 		_, _, calls := runQuiet(t, quietRunOf(nil))
-		gh := `[api] [--paginate] [--jq] [.[] | .body // ""] [repos/o/r/issues/7/comments?per_page=100]` + "\n"
+		gh := `[api] [--paginate] [--jq] [if type == "array" then .[] | .body // "" else error("not a list") end] [repos/o/r/issues/7/comments?per_page=100]` + "\n"
 		assert.Equal(t, "timeout [--kill-after=5] [20] [gh] "+gh+"gh "+gh, calls)
 	})
 }
@@ -180,7 +181,8 @@ func TestQuietAction_書くことが在るか確かめられない(t *testing.T)
 		"印を渡さない":                 {func(r *quietRun) { r.markers, r.statuses, r.files = "", "", "" }, "no marker was given"},
 		"Pull Request でない":       {func(r *quietRun) { r.pr = "" }, "not a pull request"},
 		"環境変数が1つも無い":             {func(r *quietRun) { r.unset = true }, "not a pull request"},
-		"印を探せない":                 {func(r *quietRun) { r.grepFails = true }, earlier},
+		"印を探す grep に本文を渡し切れない":   {func(r *quietRun) { r.bodies, r.grepExit = strings.Repeat("LGTM\n", 200000), "1" }, earlier},
+		"印を探せない":                 {func(r *quietRun) { r.grepExit = "2" }, earlier},
 		"gh が、途中まで書き出して失敗する":     {func(r *quietRun) { r.ghExit = "1" }, "the comments could not be read"},
 		"timeout が期限切れの 124 を返す": {func(r *quietRun) { r.ghExit = "124" }, "the comments could not be read"},
 	} {

@@ -64,11 +64,12 @@ runs:
           [ -f "${file}" ] || speak "${file} does not exist"
         done <<< "${file_list}"
 
-        bodies=$(timeout --kill-after=5 20 gh api --paginate --jq '.[] | .body // ""' "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100") \
+        bodies=$(timeout --kill-after=5 20 gh api --paginate --jq 'if type == "array" then .[] | .body // "" else error("not a list") end' "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100") \
           || speak "the comments could not be read"
-        grep -qF -e "${marker_list}" <<< "${bodies}"
-        # 1 is the only code that means "no match"; 2 is an error.
-        [ "$?" = 1 ] || speak "an earlier comment exists, or the search failed"
+        printf '%s\n' "${bodies}" | grep -F -e "${marker_list}" > /dev/null
+        # Only "0 1" means the whole text was searched and nothing matched. A here-string that
+        # cannot be set up also ends in 1.
+        [ "${PIPESTATUS[*]}" = "0 1" ] || speak "an earlier comment exists, or the search failed"
 
         echo "nothing to post and no earlier comment"
         echo "quiet=true" >> "${GITHUB_OUTPUT}"
