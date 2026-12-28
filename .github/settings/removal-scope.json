@@ -30,7 +30,6 @@
     "arch-portal",
     "dependency-review",
     "doc-language",
-    "docs/adr/0704-architecture-portal.ja.md",
     "docs/adr/0704-architecture-portal.md",
     "docs/portal",
     "github-code-security",

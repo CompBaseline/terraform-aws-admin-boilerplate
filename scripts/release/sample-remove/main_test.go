@@ -1254,6 +1254,14 @@ func Test_withTranslations(t *testing.T) {
 func Test_deletePaths(t *testing.T) {
 	t.Parallel()
 
+	t.Run("manifest は訳を名指さない（言語を片方に畳むと、訳は先に消える）", func(t *testing.T) {
+		t.Parallel()
+		for _, d := range manifest {
+			for _, path := range d.paths {
+				assert.False(t, strings.HasSuffix(path, translationSuffix), "%s の %s", d.name, path)
+			}
+		}
+	})
 	t.Run("消すパスと、在る訳を manifest の順に返す", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()

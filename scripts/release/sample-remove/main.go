@@ -133,7 +133,6 @@ var manifest = []domain{
 		name: "arch-portal",
 		paths: []string{
 			"docs/adr/0704-architecture-portal.md",
-			"docs/adr/0704-architecture-portal.ja.md",
 			"docs/portal",
 			"scripts/repo/arch-portal",
 			"python/terravision.in",
