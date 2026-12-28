@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -19,6 +18,7 @@ import (
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/fakeexec"
+	"scripts/lib/publishedrelease"
 	"scripts/lib/releaserecord"
 	"scripts/lib/reporoot"
 	"scripts/lib/testenv"
@@ -102,7 +102,7 @@ func pop[T any](seq map[string][]T, key string) (T, bool) {
 func (f *fakeRunner) remoteRef(ref string) (string, bool, error) {
 	f.calls = append(f.calls, "ls-remote "+ref)
 	if ref == f.refFailOn {
-		return "", false, errRemoteRef
+		return "", false, publishedrelease.ErrRemoteRef
 	}
 
 	if sha, ok := pop(f.refSeq, ref); ok {
@@ -126,7 +126,7 @@ func (f *fakeRunner) record(_ branchdecl.Branches, base, next string) (recordOut
 		return recordOut{}, err
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, recordAsset), []byte(fakeRecord), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, publishedrelease.RecordAsset), []byte(fakeRecord), 0o600); err != nil {
 		return recordOut{}, err
 	}
 
@@ -137,7 +137,7 @@ func (f *fakeRunner) record(_ branchdecl.Branches, base, next string) (recordOut
 
 	notes, err := writeNotes(dir, string(note), fakeTable)
 
-	return recordOut{SHA: fakeSHA, Record: filepath.Join(dir, recordAsset), Notes: notes, Body: []byte(fakeRecord), Repo: "o/r"}, err
+	return recordOut{SHA: fakeSHA, Record: filepath.Join(dir, publishedrelease.RecordAsset), Notes: notes, Body: []byte(fakeRecord), Repo: "o/r"}, err
 }
 
 // fails は、call が failOn で、成功させる回数 failSkip を使い切っていれば真を返す。
@@ -495,7 +495,7 @@ func Test_step_timeout(t *testing.T) {
 		t.Run(name+"は、hook を含む長い上限", func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, pushTimeout, s.timeout())
-			assert.Greater(t, pushTimeout, commandTimeout)
+			assert.Greater(t, pushTimeout, publishedrelease.CommandTimeout)
 		})
 	}
 
@@ -507,7 +507,7 @@ func Test_step_timeout(t *testing.T) {
 	} {
 		t.Run(name+"は、1コマンドの上限", func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, commandTimeout, s.timeout())
+			assert.Equal(t, publishedrelease.CommandTimeout, s.timeout())
 		})
 	}
 }
@@ -635,43 +635,6 @@ func Test_hostRunner(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, found)
 			assert.Equal(t, gitOut(t, dir, "rev-parse", "HEAD"), got)
-		})
-	})
-}
-
-func Test_output(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		// 出力はタグ一覧と作業ツリーの汚れ判定の入力になるため、加工せずに渡す。
-		t.Run("標準出力をそのまま返す", func(t *testing.T) {
-			t.Parallel()
-			got, err := output("echo", "hello")
-			require.NoError(t, err)
-			assert.Equal(t, "hello\n", got)
-		})
-	})
-
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("失敗したコマンドは引数まで含めて返す", func(t *testing.T) {
-			t.Parallel()
-			got, err := output("git", "no-such-subcommand")
-			require.Error(t, err)
-			assert.Empty(t, got)
-			assert.Contains(t, err.Error(), "failed: git no-such-subcommand")
-		})
-
-		// `gh api --include` は失敗しても状態行を標準出力に出す。それを読めないと 422 を見分けられない。
-		t.Run("失敗しても、それまでの標準出力を誤りと一緒に返し、標準エラー出力は誤りが持つ", func(t *testing.T) {
-			t.Parallel()
-			got, err := output("sh", "-c", "echo HTTP/2.0 422 x; echo boom >&2; exit 1")
-			require.Error(t, err)
-			assert.Equal(t, "HTTP/2.0 422 x\n", got)
-			assert.Equal(t, "boom\n", exitStderr(err))
 		})
 	})
 }
@@ -1495,7 +1458,7 @@ func Test_runTag(t *testing.T) {
 			"デフォルトブランチが切る線より新しい線":  {func(f *fakeRunner) { f.outputSeq[defaultReadCall] = []string{"release/v1.4.0\n"} }, errNewerLine},
 			"デフォルトブランチを読めない":       {func(f *fakeRunner) { f.outputSeq[defaultReadCall] = []string{"\n"} }, errDefaultBranch},
 			"origin へ照会できない":       {func(f *fakeRunner) { f.lsRemoteFails = true }, errLsRemote},
-			"origin と gh の対象が違う":   {func(f *fakeRunner) { f.outputs[ghRepoCall] = "other/r\n" }, errRepo},
+			"origin と gh の対象が違う":   {func(f *fakeRunner) { f.outputs[ghRepoCall] = "other/r\n" }, publishedrelease.ErrRepo},
 		}
 		for name, tc := range preDispatch {
 			//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
@@ -1619,7 +1582,7 @@ func Test_runTag(t *testing.T) {
 			"タグの後に origin に線が現れた":     {func(f *fakeRunner) { f.remoteBranchSeq = map[string][]bool{"release/v1.3.0": {false, false, true}} }, errBranchExists, lineExistsCall, published},
 			"読み直したデフォルトブランチが古い線のまま":   {func(f *fakeRunner) { f.outputSeq[defaultReadCall] = []string{oldLine + "\n"} }, errLineMismatch, lineRefCall, append(slices.Clone(published), lineCreateCall, lineDefaultCall)},
 			"読み直した線が origin に無い":      {func(f *fakeRunner) { delete(f.refs, lineRef) }, errLineMismatch, lineRefCall, append(slices.Clone(published), lineCreateCall, lineDefaultCall)},
-			"読み直す線を origin へ照会できない":   {func(f *fakeRunner) { f.refFailOn = lineRef }, errRemoteRef, lineRefCall, append(slices.Clone(published), lineCreateCall, lineDefaultCall)},
+			"読み直す線を origin へ照会できない":   {func(f *fakeRunner) { f.refFailOn = lineRef }, publishedrelease.ErrRemoteRef, lineRefCall, append(slices.Clone(published), lineCreateCall, lineDefaultCall)},
 		}
 		for name, tc := range postTag {
 			//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
@@ -1740,7 +1703,7 @@ func Test_runTag(t *testing.T) {
 			f.refFailOn = lineRef
 
 			err := run(f)
-			require.ErrorIs(t, err, errRemoteRef)
+			require.ErrorIs(t, err, publishedrelease.ErrRemoteRef)
 			require.ErrorIs(t, err, errLineIncomplete)
 			require.NotErrorIs(t, err, errLineStale)
 			assert.Equal(t, published, writes(f.calls))
@@ -2438,7 +2401,7 @@ func resumeFixture(t *testing.T, body []byte) *fakeRunner {
 	t.Chdir(t.TempDir())
 	dir := filepath.Join(recordDir, "v1.2.4")
 	require.NoError(t, os.MkdirAll(dir, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, recordAsset), body, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, publishedrelease.RecordAsset), body, 0o600))
 	f := taggableRunner()
 	f.outputs[tagListCall] = "v1.2.3\nv1.2.4\n"
 	f.outputs["git rev-parse --verify v1.2.4^{commit}"] = fakeSHA + "\n"
@@ -2499,22 +2462,22 @@ func Test_resumeTag(t *testing.T) {
 		//nolint:paralleltest // t.Chdir を使うため並列化不可
 		t.Run(name+"ならタグにも Release にも asset にも触れない", func(t *testing.T) {
 			f := resumeFixture(t, recordWith(t, mutate))
-			require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), errResumeRecord)
+			require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), publishedrelease.ErrRecord)
 			assert.Equal(t, []string{fetchTagsCall, tagListCall, "git rev-parse --verify v1.2.4^{commit}", "git rev-parse --verify v1.2.4^{tree}"}, f.calls)
 		})
 	}
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
-	t.Run("手元の記録が JSON でなければ errResumeRecord", func(t *testing.T) {
+	t.Run("手元の記録が JSON でなければ publishedrelease.ErrRecord", func(t *testing.T) {
 		f := resumeFixture(t, []byte("not json"))
-		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), errResumeRecord)
+		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), publishedrelease.ErrRecord)
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
-	t.Run("達成の記録の後ろに余分な値があれば、照会の前に errResumeRecord", func(t *testing.T) {
+	t.Run("達成の記録の後ろに余分な値があれば、照会の前に publishedrelease.ErrRecord", func(t *testing.T) {
 		f := resumeFixture(t, append(metRecord(t, true, "v1.2.4", fakeSHA), []byte("{}\n")...))
 		err := resumeTag(f.runner(), "v1.2.4")
-		require.ErrorIs(t, err, errResumeRecord)
+		require.ErrorIs(t, err, publishedrelease.ErrRecord)
 		assert.Contains(t, err.Error(), "余分な値")
 		assert.Equal(t, []string{fetchTagsCall, tagListCall, "git rev-parse --verify v1.2.4^{commit}", "git rev-parse --verify v1.2.4^{tree}"}, f.calls)
 	})
@@ -2530,21 +2493,21 @@ func Test_resumeTag(t *testing.T) {
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
-	t.Run("Release が下書きなら作らず、添えず、errReleaseDraft で止まる", func(t *testing.T) {
+	t.Run("Release が下書きなら作らず、添えず、publishedrelease.ErrDraft で止まる", func(t *testing.T) {
 		f := resumeFixture(t, metRecord(t, true, "v1.2.4", fakeSHA))
 		delete(f.errOn, releaseViewCall)
 		f.outputs[releaseViewCall] = strings.Replace(releaseViewBody, `"isDraft":false`, `"isDraft":true`, 1)
-		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), errReleaseDraft)
+		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), publishedrelease.ErrDraft)
 		assert.NotContains(t, f.calls, releaseCreateCall)
 		assert.NotContains(t, f.calls, assetUploadCall)
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
-	t.Run("asset に名前の無いものがあれば、作らず添えずに errReleaseResponse", func(t *testing.T) {
+	t.Run("asset に名前の無いものがあれば、作らず添えずに publishedrelease.ErrResponse", func(t *testing.T) {
 		f := resumeFixture(t, metRecord(t, true, "v1.2.4", fakeSHA))
 		delete(f.errOn, releaseViewCall)
 		f.outputs[releaseViewCall] = `{"tagName":"v1.2.4","isDraft":false,"assets":[{"name":""}]}`
-		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), errReleaseResponse)
+		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), publishedrelease.ErrResponse)
 		assert.NotContains(t, f.calls, releaseCreateCall)
 		assert.NotContains(t, f.calls, assetUploadCall)
 	})
@@ -2601,7 +2564,7 @@ func Test_resumeTag(t *testing.T) {
 	t.Run("origin と gh の対象が違えば Release に触れない", func(t *testing.T) {
 		f := resumeFixture(t, metRecord(t, true, "v1.2.4", fakeSHA))
 		f.outputs[ghRepoCall] = "other/r\n"
-		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), errRepo)
+		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), publishedrelease.ErrRepo)
 		assert.NotContains(t, f.calls, releaseViewCall)
 	})
 
@@ -2616,10 +2579,10 @@ func Test_resumeTag(t *testing.T) {
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
-	t.Run("タグが無ければ errResumeNoTag", func(t *testing.T) {
+	t.Run("タグが無ければ publishedrelease.ErrNoTag", func(t *testing.T) {
 		f := resumeFixture(t, metRecord(t, true, "v1.2.4", fakeSHA))
 		f.outputs[tagListCall] = "v1.2.3\n"
-		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), errResumeNoTag)
+		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), publishedrelease.ErrNoTag)
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
@@ -2630,51 +2593,11 @@ func Test_resumeTag(t *testing.T) {
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
-	t.Run("記録が無ければ errResumeRecord", func(t *testing.T) {
+	t.Run("記録が無ければ publishedrelease.ErrRecord", func(t *testing.T) {
 		f := resumeFixture(t, metRecord(t, true, "v1.2.4", fakeSHA))
-		require.NoError(t, os.Remove(filepath.Join(recordDir, "v1.2.4", recordAsset)))
-		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), errResumeRecord)
+		require.NoError(t, os.Remove(filepath.Join(recordDir, "v1.2.4", publishedrelease.RecordAsset)))
+		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), publishedrelease.ErrRecord)
 	})
-}
-
-func Test_checkResumeRecord(t *testing.T) {
-	t.Parallel()
-
-	good := func() releaserecord.Record {
-		var rec releaserecord.Record
-		require.NoError(t, json.Unmarshal(metRecord(t, true, "v1.2.4", fakeSHA), &rec))
-		return rec
-	}
-
-	t.Run("達成で欠けの無い記録なら通す", func(t *testing.T) {
-		t.Parallel()
-		require.NoError(t, checkResumeRecord(good(), "v1.2.4", fakeSHA, resumeTree))
-	})
-
-	cases := map[string]func(r *releaserecord.Record){
-		"記録の形の版が違う":        func(r *releaserecord.Record) { r.Version = 2 },
-		"検査の run が無い":      func(r *releaserecord.Record) { r.Verify.ID = 0 },
-		"drift の run が無い":  func(r *releaserecord.Record) { r.Drift.ID = 0 },
-		"問題が残っている":         func(r *releaserecord.Record) { r.Problems = []string{"x"} },
-		"usecase が無い":      func(r *releaserecord.Record) { r.Usecases = nil },
-		"行が未達":             func(r *releaserecord.Record) { r.Usecases[0].Rows[0].Status = releaserecord.Unmet },
-		"usecase が未達":      func(r *releaserecord.Record) { r.Usecases[0].Met = false },
-		"usecase に行が無い":    func(r *releaserecord.Record) { r.Usecases[0].Rows = nil },
-		"検査の run が再実行":     func(r *releaserecord.Record) { r.Verify.Attempt = 2 },
-		"drift の run が再実行": func(r *releaserecord.Record) { r.Drift.Attempt = 2 },
-		"木がタグと違う":          func(r *releaserecord.Record) { r.Tree = strings.Repeat("9", 40) },
-		"行の検査の名前が空":        func(r *releaserecord.Record) { r.Usecases[0].Rows[0].Check = "" },
-		"行の単位が空":           func(r *releaserecord.Record) { r.Usecases[0].Rows[0].Unit = "" },
-		"usecase の名前が空":    func(r *releaserecord.Record) { r.Usecases[0].Name = "" },
-	}
-	for name, mutate := range cases {
-		t.Run(name+"なら errResumeRecord", func(t *testing.T) {
-			t.Parallel()
-			rec := good()
-			mutate(&rec)
-			require.ErrorIs(t, checkResumeRecord(rec, "v1.2.4", fakeSHA, resumeTree), errResumeRecord)
-		})
-	}
 }
 
 func Test_checkNext(t *testing.T) {
@@ -2850,7 +2773,7 @@ func Test_checkBase(t *testing.T) {
 		f := lineRunner()
 		f.refFailOn = baseRef
 		err := checkBase(f.runner(), "production", fakeSHA)
-		require.ErrorIs(t, err, errRemoteRef)
+		require.ErrorIs(t, err, publishedrelease.ErrRemoteRef)
 		require.NotErrorIs(t, err, errLineBaseMoved)
 	})
 }
@@ -2900,7 +2823,7 @@ func Test_verifyLine(t *testing.T) {
 		f := verified()
 		f.refFailOn = lineRef
 		err := verifyLine(f.runner(), "o/r", "release/v1.3.0", fakeSHA)
-		require.ErrorIs(t, err, errRemoteRef)
+		require.ErrorIs(t, err, publishedrelease.ErrRemoteRef)
 		require.NotErrorIs(t, err, errLineMismatch)
 	})
 
@@ -3202,21 +3125,6 @@ func ghExit(msg string) error {
 	return xerrors.Wrap(&exec.ExitError{Stderr: []byte(msg + "\n")}, "failed: gh")
 }
 
-func Test_exitStderr(t *testing.T) {
-	t.Parallel()
-
-	t.Run("終了したコマンドの誤りなら標準エラー出力を返す", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, "gh: x (HTTP 422)\n", exitStderr(ghExit("gh: x (HTTP 422)")))
-	})
-
-	t.Run("ほかの誤りなら空を返す", func(t *testing.T) {
-		t.Parallel()
-		assert.Empty(t, exitStderr(errFakeCommand))
-		assert.Empty(t, exitStderr(nil))
-	})
-}
-
 func Test_httpStatus(t *testing.T) {
 	t.Parallel()
 
@@ -3287,7 +3195,7 @@ func Test_createLine(t *testing.T) {
 		f.refFailOn = lineRef
 		err := createLine(f.runner(), "o/r", "release/v1.3.0", fakeSHA)
 		require.ErrorIs(t, err, injected)
-		require.ErrorIs(t, err, errRemoteRef)
+		require.ErrorIs(t, err, publishedrelease.ErrRemoteRef)
 	})
 
 	t.Run("状態 422 でない失敗は線を照会せずにその誤り", func(t *testing.T) {
@@ -3352,84 +3260,6 @@ func Test_cutLine(t *testing.T) {
 	})
 }
 
-func Test_parseLsRemote(t *testing.T) {
-	t.Parallel()
-
-	two := strings.Repeat("2", 40)
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("名前がちょうど ref の行の commit を返す", func(t *testing.T) {
-			t.Parallel()
-			got, found, err := parseLsRemote(fakeSHA+"\t"+lineRef+"\n", lineRef)
-			require.NoError(t, err)
-			assert.True(t, found)
-			assert.Equal(t, fakeSHA, got)
-		})
-
-		t.Run("annotated tag は剥がす前の行と剥がした行から commit を返す", func(t *testing.T) {
-			t.Parallel()
-			got, found, err := parseLsRemote(two+"\t"+tagRef+"\n"+fakeSHA+"\t"+tagRef+"^{}\n", tagRef)
-			require.NoError(t, err)
-			assert.True(t, found)
-			assert.Equal(t, fakeSHA, got)
-		})
-
-		t.Run("同じ ref が同じ commit で繰り返しても受け付ける", func(t *testing.T) {
-			t.Parallel()
-			got, _, err := parseLsRemote(fakeSHA+"\t"+lineRef+"\n"+fakeSHA+"\t"+lineRef+"\n", lineRef)
-			require.NoError(t, err)
-			assert.Equal(t, fakeSHA, got)
-		})
-
-		t.Run("空の出力なら無いと返す", func(t *testing.T) {
-			t.Parallel()
-			_, found, err := parseLsRemote("", lineRef)
-			require.NoError(t, err)
-			assert.False(t, found)
-		})
-
-		t.Run("形の正しい別の ref だけなら無いと返す", func(t *testing.T) {
-			t.Parallel()
-			_, found, err := parseLsRemote(fakeSHA+"\trefs/heads/x/refs/heads/release/v1.3.0\n", lineRef)
-			require.NoError(t, err)
-			assert.False(t, found)
-		})
-	})
-
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		for name, out := range map[string]string{
-			"改行だけ":                  "\n",
-			"空白だけの行":                " \n",
-			"タブだけの行":                "\t\n",
-			"途中の空行":                 fakeSHA + "\t" + lineRef + "\n\n",
-			"commit の形でない値":         "abc\t" + lineRef + "\n",
-			"タブの無い行":                fakeSHA + " " + lineRef + "\n",
-			"名前の無い行":                fakeSHA + "\t\n",
-			"名前の末尾に CR":             fakeSHA + "\t" + lineRef + "\r\n",
-			"名前の末尾に空白":              fakeSHA + "\t" + lineRef + " \n",
-			"関係の無い ref の名前の末尾に CR":  fakeSHA + "\trefs/heads/other\r\n" + fakeSHA + "\t" + lineRef + "\n",
-			"関係の無い ref の壊れた行":       "zzz\trefs/heads/other\n" + fakeSHA + "\t" + lineRef + "\n",
-			"同じ ref が違う commit で2つ": fakeSHA + "\t" + lineRef + "\n" + two + "\t" + lineRef + "\n",
-			"剥がした行が違う commit で2つ":   two + "\t" + tagRef + "\n" + fakeSHA + "\t" + tagRef + "^{}\n" + two + "\t" + tagRef + "^{}\n",
-			"剥がす前の行の無い剥がした行":        fakeSHA + "\t" + tagRef + "^{}\n",
-		} {
-			t.Run(name+"なら errRemoteRef", func(t *testing.T) {
-				t.Parallel()
-				ref := lineRef
-				if strings.Contains(out, tagRef) {
-					ref = tagRef
-				}
-				_, _, err := parseLsRemote(out, ref)
-				require.ErrorIs(t, err, errRemoteRef)
-			})
-		}
-	})
-}
-
 // gitOut は、一時リポジトリに対して git を実行し、標準出力の前後の空白を除いて返します。
 func gitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()
@@ -3439,49 +3269,6 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 	require.NoError(t, err)
 
 	return strings.TrimSpace(string(out))
-}
-
-//nolint:paralleltest // t.Chdir でプロセスの作業ディレクトリを変えるため並列化不可
-func Test_remoteRef(t *testing.T) {
-	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
-	t.Run("origin のブランチの先頭を返す", func(t *testing.T) {
-		dir := newRepo(t)
-		t.Chdir(dir)
-		got, found, err := remoteRef("refs/heads/production")
-		require.NoError(t, err)
-		assert.True(t, found)
-		assert.Equal(t, gitOut(t, dir, "rev-parse", "HEAD"), got)
-	})
-
-	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
-	t.Run("annotated tag は commit まで剥がして返す", func(t *testing.T) {
-		dir := newRepo(t)
-		gitIn(t, dir, "-c", "tag.gpgsign=false", "tag", "-a", "v9.9.9", "-m", "x")
-		t.Chdir(dir)
-		got, found, err := remoteRef("refs/tags/v9.9.9")
-		require.NoError(t, err)
-		assert.True(t, found)
-		assert.Equal(t, gitOut(t, dir, "rev-parse", "HEAD"), got)
-	})
-
-	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
-	t.Run("無い ref は誤りでなく無いと返す", func(t *testing.T) {
-		t.Chdir(newRepo(t))
-		_, found, err := remoteRef("refs/heads/release/v9.9.9")
-		require.NoError(t, err)
-		assert.False(t, found)
-	})
-
-	// **exit code 2 だけが「無い」である。** 照会の失敗を「無い」と読むと、在る線へ向かって進む。
-	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
-	t.Run("origin を解決できなければ無いと読まずに errRemoteRef", func(t *testing.T) {
-		dir := newRepo(t)
-		t.Chdir(dir)
-		gitIn(t, dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-repo"))
-		_, found, err := remoteRef("refs/heads/production")
-		require.ErrorIs(t, err, errRemoteRef)
-		assert.False(t, found)
-	})
 }
 
 const (
@@ -3514,203 +3301,34 @@ func ghNotFound() error {
 	return xerrors.Wrap(&exec.ExitError{Stderr: []byte("release not found\n")}, "failed: gh release view")
 }
 
-func Test_releaseNotFound(t *testing.T) {
+func Test_runner_published(t *testing.T) {
 	t.Parallel()
 
-	t.Run("gh が release not found と答えて終わったなら真", func(t *testing.T) {
+	t.Run("照合の口は runner の出力・ref の照会・タグの取り寄せを使う", func(t *testing.T) {
 		t.Parallel()
-		assert.True(t, releaseNotFound(ghNotFound()))
-	})
+		f := lineRunner()
+		f.outputs["gh x"] = "y"
+		f.refs = map[string]string{tagRef: fakeSHA}
+		r := f.runner().published()
 
-	for name, stderr := range map[string]string{"末尾の改行が CRLF": "release not found\r\n", "末尾に改行が無い": "release not found"} {
-		t.Run(name+"でも真", func(t *testing.T) {
-			t.Parallel()
-			assert.True(t, releaseNotFound(&exec.ExitError{Stderr: []byte(stderr)}))
-		})
-	}
+		out, err := r.Output("gh", "x")
+		require.NoError(t, err)
+		assert.Equal(t, "y", out)
 
-	t.Run("ほかの stderr で終わったなら偽", func(t *testing.T) {
-		t.Parallel()
-		assert.False(t, releaseNotFound(&exec.ExitError{Stderr: []byte("HTTP 502\n")}))
-	})
-
-	// 文言を含むだけのほかの失敗を「無い」と読むと、在る Release に重ねて作ろうとする。
-	for name, stderr := range map[string]string{
-		"文言の前に別の文":        "error: release not found in cache; HTTP 502\n",
-		"文言の後に別の行":        "release not found\nHTTP 502\n",
-		"別の名前の not found": "asset release not found\n",
-		"前に改行、後に改行2つ":     "\nrelease not found\n\n",
-		"前後に空白":           " release not found \n",
-		"改行の無い文言の後に空白":    "release not found ",
-		"後に改行2つ":          "release not found\n\n",
-	} {
-		t.Run(name+"なら偽", func(t *testing.T) {
-			t.Parallel()
-			assert.False(t, releaseNotFound(&exec.ExitError{Stderr: []byte(stderr)}))
-		})
-	}
-
-	t.Run("終了の誤りでなければ偽", func(t *testing.T) {
-		t.Parallel()
-		assert.False(t, releaseNotFound(errFakeCommand))
-		assert.False(t, releaseNotFound(nil))
-	})
-}
-
-func Test_lookupRelease(t *testing.T) {
-	t.Parallel()
-
-	t.Run("公開済みの Release なら在ると返し、asset の名前を返す", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		found, assets, err := lookupRelease(f.runner(), "o/r", "v1.2.4")
+		sha, found, err := r.RemoteRef(tagRef)
 		require.NoError(t, err)
 		assert.True(t, found)
-		assert.Equal(t, []string{recordAsset}, assets)
-		assert.Equal(t, []string{releaseViewCall}, f.calls)
-	})
-
-	t.Run("gh が Release を見つけられなければ、誤りでなく無いと返す", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		f.errOn = map[string]error{releaseViewCall: ghNotFound()}
-		found, _, err := lookupRelease(f.runner(), "o/r", "v1.2.4")
-		require.NoError(t, err)
-		assert.False(t, found)
-	})
-
-	t.Run("下書きなら errReleaseDraft", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		f.outputs[releaseViewCall] = `{"tagName":"v1.2.4","isDraft":true,"assets":[{"name":"release-record.json"}]}`
-		_, _, err := lookupRelease(f.runner(), "o/r", "v1.2.4")
-		require.ErrorIs(t, err, errReleaseDraft)
-	})
-
-	for name, body := range map[string]string{
-		"タグが違う":           `{"tagName":"v1.2.3","isDraft":false,"assets":[{"name":"release-record.json"}]}`,
-		"assets が無い":      `{"tagName":"v1.2.4","isDraft":false}`,
-		"isDraft が無い":     `{"tagName":"v1.2.4","assets":[{"name":"release-record.json"}]}`,
-		"tagName が無い":     `{"isDraft":false,"assets":[{"name":"release-record.json"}]}`,
-		"名前の無い asset":     `{"tagName":"v1.2.4","isDraft":false,"assets":[{"name":"release-record.json"},{"name":""}]}`,
-		"name の欠けた asset": `{"tagName":"v1.2.4","isDraft":false,"assets":[{"name":"release-record.json"},{}]}`,
-		"JSON でない":        "not json",
-	} {
-		t.Run(name+"なら errReleaseResponse", func(t *testing.T) {
-			t.Parallel()
-			f := publishedRunner(t)
-			f.outputs[releaseViewCall] = body
-			_, _, err := lookupRelease(f.runner(), "o/r", "v1.2.4")
-			require.ErrorIs(t, err, errReleaseResponse)
-		})
-	}
-
-	// 読めないことを「無い」と読むと、在る Release に重ねて作ろうとする。
-	t.Run("ほかの理由で読めなければ無いと読まずにその誤り", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		f.errOn = map[string]error{releaseViewCall: ghExit("HTTP 502")}
-		found, _, err := lookupRelease(f.runner(), "o/r", "v1.2.4")
-		require.Error(t, err)
-		assert.False(t, found)
-	})
-}
-
-func Test_checkRelease(t *testing.T) {
-	t.Parallel()
-
-	t.Run("そのタグの公開済みの Release に記録の asset があれば通す", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		require.NoError(t, checkRelease(f.runner(), "o/r", "v1.2.4"))
-		assert.Equal(t, []string{releaseViewCall}, f.calls)
-	})
-
-	t.Run("記録の asset が無ければ errResumeLineRelease", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		f.outputs[releaseViewCall] = `{"tagName":"v1.2.4","isDraft":false,"assets":[{"name":"other.json"}]}`
-		require.ErrorIs(t, checkRelease(f.runner(), "o/r", "v1.2.4"), errResumeLineRelease)
-	})
-
-	t.Run("Release が無ければ errResumeLineRelease", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		f.errOn = map[string]error{releaseViewCall: ghNotFound()}
-		require.ErrorIs(t, checkRelease(f.runner(), "o/r", "v1.2.4"), errResumeLineRelease)
-	})
-
-	t.Run("下書きなら errReleaseDraft", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		f.outputs[releaseViewCall] = `{"tagName":"v1.2.4","isDraft":true,"assets":[{"name":"release-record.json"}]}`
-		err := checkRelease(f.runner(), "o/r", "v1.2.4")
-		require.ErrorIs(t, err, errReleaseDraft)
-		require.NotErrorIs(t, err, errResumeLineRelease)
-	})
-
-	t.Run("isDraft だけが欠けた応答なら errReleaseResponse", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		f.outputs[releaseViewCall] = `{"tagName":"v1.2.4","assets":[{"name":"release-record.json"}]}`
-		require.ErrorIs(t, checkRelease(f.runner(), "o/r", "v1.2.4"), errReleaseResponse)
-	})
-
-	// 読めないことを「無い」と読むと、tag-resume へ誤って案内する。
-	t.Run("Release を読めなければ無いと読まずにその誤り", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		f.failOn = releaseViewCall
-		err := checkRelease(f.runner(), "o/r", "v1.2.4")
-		require.ErrorIs(t, err, errFakeCommand)
-		require.NotErrorIs(t, err, errResumeLineRelease)
-	})
-}
-
-func Test_checkPublished(t *testing.T) {
-	t.Parallel()
-
-	t.Run("origin のタグと公開済みの Release の達成の記録を確かめ、リポジトリとタグの commit を返す", func(t *testing.T) {
-		t.Parallel()
-		f := publishedRunner(t)
-		repo, sha, err := checkPublished(f.runner(), "v1.2.4")
-		require.NoError(t, err)
-		assert.Equal(t, "o/r", repo)
 		assert.Equal(t, fakeSHA, sha)
-		assert.Equal(t, []string{
-			ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagsCall, tagCommitCall, tagTreeCall,
-			releaseViewCall, assetGetCall,
-		}, f.calls)
+
+		require.NoError(t, r.FetchTags())
+		assert.Equal(t, []string{"gh x", tagRefCall, fetchTagsCall}, f.calls)
 	})
 
-	cases := map[string]struct {
-		setup func(f *fakeRunner)
-		want  error
-	}{
-		"origin にタグが無い":         {func(f *fakeRunner) { delete(f.refs, tagRef) }, errResumeNoTag},
-		"origin のタグを照会できない":     {func(f *fakeRunner) { f.refFailOn = tagRef }, errRemoteRef},
-		"手元のタグが origin と違う":     {func(f *fakeRunner) { f.outputs[tagCommitCall] = resumeTree + "\n" }, errResumeNoTag},
-		"Release が無い":           {func(f *fakeRunner) { f.errOn = map[string]error{releaseViewCall: ghNotFound()} }, errResumeLineRelease},
-		"Release が下書き":          {func(f *fakeRunner) { f.outputs[releaseViewCall] = strings.Replace(releaseViewBody, "false", "true", 1) }, errReleaseDraft},
-		"origin と gh の対象が違う":    {func(f *fakeRunner) { f.outputs[ghRepoCall] = "other/r\n" }, errRepo},
-		"Release の記録が JSON でない": {func(f *fakeRunner) { f.outputs[assetGetCall] = "not json" }, errResumeRecord},
-	}
-	for name, tc := range cases {
-		t.Run(name+"なら止まる", func(t *testing.T) {
-			t.Parallel()
-			f := publishedRunner(t)
-			tc.setup(f)
-			_, _, err := checkPublished(f.runner(), "v1.2.4")
-			require.ErrorIs(t, err, tc.want)
-		})
-	}
-
-	t.Run("Release の記録が未達なら errResumeRecord", func(t *testing.T) {
+	t.Run("タグを取り寄せられなければその誤り", func(t *testing.T) {
 		t.Parallel()
-		f := publishedRunner(t)
-		f.outputs[assetGetCall] = string(metRecord(t, false, "v1.2.4", fakeSHA))
-		_, _, err := checkPublished(f.runner(), "v1.2.4")
-		require.ErrorIs(t, err, errResumeRecord)
+		f := lineRunner()
+		f.failOn = fetchTagsCall
+		require.ErrorIs(t, f.runner().published().FetchTags(), errFakeCommand)
 	})
 }
 
@@ -3760,7 +3378,7 @@ func Test_advanceLine(t *testing.T) {
 		t.Parallel()
 		f := publishedRunner(t)
 		f.refFailOn = lineRef
-		require.ErrorIs(t, advanceLine(f.runner(), testDecl, testLine, true), errRemoteRef)
+		require.ErrorIs(t, advanceLine(f.runner(), testDecl, testLine, true), publishedrelease.ErrRemoteRef)
 		assert.Equal(t, []string{lineRefCall}, f.calls)
 	})
 
@@ -3986,7 +3604,7 @@ func Test_resumeLine(t *testing.T) {
 	t.Run("Release か記録が揃っていなければ線に触れない", func(t *testing.T) {
 		f := fixture(t)
 		f.errOn = map[string]error{releaseViewCall: ghNotFound()}
-		require.ErrorIs(t, resumeLine(f.runner(), testDecl, "production", "v1.2.4", "minor"), errResumeLineRelease)
+		require.ErrorIs(t, resumeLine(f.runner(), testDecl, "production", "v1.2.4", "minor"), publishedrelease.ErrNoRelease)
 		assert.NotContains(t, f.calls, lineRefCall)
 	})
 
@@ -4147,7 +3765,7 @@ func Test_isStale(t *testing.T) {
 		})
 	}
 
-	for _, other := range []error{errLineHead, errLineBlocked, errRemoteRef, errFakeCommand} {
+	for _, other := range []error{errLineHead, errLineBlocked, publishedrelease.ErrRemoteRef, errFakeCommand} {
 		t.Run(other.Error()+" は偽", func(t *testing.T) {
 			t.Parallel()
 			assert.False(t, isStale(other))
@@ -4241,7 +3859,7 @@ func Test_settleLine(t *testing.T) {
 		f := publishedRunner(t)
 		f.refFailOn = lineRef
 		err := settle(f, errLineBaseMoved)
-		require.ErrorIs(t, err, errRemoteRef)
+		require.ErrorIs(t, err, publishedrelease.ErrRemoteRef)
 		require.ErrorIs(t, err, errLineBaseMoved)
 		require.ErrorIs(t, err, errLineIncomplete)
 		require.NotErrorIs(t, err, errLineStale)

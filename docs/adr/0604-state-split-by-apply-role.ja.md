@@ -55,7 +55,7 @@ state を細かく分ける利点は、誤った apply と state の破損の範
 
 ### サービス基盤のリポジトリとの境界
 
-14. dev・stg・prd の各 identity root は、サービス基盤のリポジトリ（本リポジトリとは別に、それらのアカウントのサービス資源を持つリポジトリ）のために、state Bucket・plan の出力の Bucket・apply の出力の Bucket を1つずつと、3つの Bucket が共有する state の鍵を1本払い出す。本リポジトリ（管理基盤のリポジトリ）の2つの root と固定の key は決定2-13 に従う。サービス基盤のリポジトリの root の構成と state の分け方は、サービス基盤のリポジトリが決める。
+14. dev・stg・prd の各 identity root は、サービス基盤のリポジトリ（本リポジトリとは別に、それらのアカウントのサービス資源を持つリポジトリ）のために、state Bucket・plan の出力の Bucket・apply の出力の Bucket を1つずつと、3つの Bucket が共有する state の鍵を1本払い出す。本リポジトリ（管理基盤のリポジトリ）の2つの root と固定の key は決定2-13 に従う。サービス基盤のリポジトリの root の構成と state の分け方は、サービス基盤のリポジトリが決める。dev・stg・prd では、env を決定6 で立ち上げるとき、払い出しは、管理アカウントの identity root がその env の構成物を手放した `removed` block を消す変更から始まる。それまでは、どちらの identity root も払い出しのどの部分も作らず、払い出しに関わるほかの決定の義務は、その env に当たらない。始まった払い出しは、立ち上げの module か `removed` block を再び置くことでは止めない。
 15. 払い出す Bucket と鍵は bootstrap の構成物（ADR-0602 (bootstrap-and-ci-authentication) 決定1）として identity root が持ち、apply-identity の role で apply する。サービス基盤のリポジトリの state と plan と apply の出力は、払い出した Bucket と鍵に置き、本リポジトリの state Bucket と state の鍵（決定7）と、plan と apply の出力の Bucket（ADR-0602 (bootstrap-and-ci-authentication) 決定13）を使わない。
 16. サービス基盤のリポジトリの CI の4つの role（ADR-0602 (bootstrap-and-ci-authentication) 決定20）に付ける boundary は、本リポジトリの state Bucket・plan の出力の Bucket・apply の出力の Bucket とその object、state の鍵と出力の鍵の ARN を対象とする操作を明示的に拒否する。本リポジトリの鍵の Key Policy は、サービス基盤のリポジトリの CI に暗号の操作を許さない。逆向きにも、本リポジトリの CI の role に、払い出した Bucket の object の読み書きと払い出した鍵の復号を与えない。CI のうち、払い出した Bucket と鍵の設定を管理するのは、本リポジトリの apply-identity の role とする。
 
@@ -117,6 +117,7 @@ identity root を bootstrap の構成物に限ったまま、統制を workload 
   - 宣言した引数に、実体から読み戻す値と同じ値を書くこと（差分が出ない）と、作成と置換で plan で決まらない値を書くこと。後者は、書かない引数も作成では plan で決まらないので区別できず、apply の後は前者として残る。module が書く引数は、reference の plan で書かないときの値でなければ ADR-0402 決定18 の Policy Test が落とす
   - 管理アカウントの identity root の state にだけ在り、メンバーアカウントの identity root の設定に無い構成物のうち、resource の block の単位で import block に書かれたものの instance の欠けと、メンバーアカウントの identity root を足す前のもの。手放すと、どちらの state も持たない（メンバーの設定に在って取り込みが漏れた構成物は、作成として plan に出るので検査が止める）
   - 決定14-16 の払い出しと拒否（検証方法）。検査が見るのは reference の plan の policy・対象の ARN・role への付与であり、サービス基盤のリポジトリの CI の role が、boundary の拒否のほかの経路で本リポジトリの state に届かないことは保証しない
+  - 払い出しを始める変更が行われることと、始まった払い出しが、`removed` block を再び置くことで止められないこと。検査が読むのは結果の木だけである
   - サービス基盤のリポジトリの root の構成、state の分け方、lock、stateful な resource の保護（決定14。サービス基盤のリポジトリが持つ）
 
 ## 検証方法

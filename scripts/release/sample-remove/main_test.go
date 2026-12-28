@@ -1370,16 +1370,18 @@ func Test_dropDerived(t *testing.T) {
 	t.Run("pin・gate の検査・必須の検査・JSON のキーを外す書き換えを加える", func(t *testing.T) {
 		t.Parallel()
 		root, list := fixtureTree(t)
-		writeTree(t, root, map[string]string{checksdecl.File: fixtureChecks, releasecheckdecl.File: fixtureReleaseChecks, "d.json": declFixture})
+		writeTree(t, root, map[string]string{checksdecl.File: fixtureChecks, releasecheckdecl.File: fixtureReleaseChecks, "d.json": declFixture, "e.json": elementsFixture})
 		ds := append(slices.Clone(fixtureDomains),
 			domain{name: "scan-check", checks: []string{"scan-check"}},
+			domain{name: "list", jsonElements: []jsonElement{{file: "e.json", name: "b"}}},
 			domain{name: "decl", jsonKeys: []jsonKey{{file: "d.json", object: []string{"decl", "types"}, key: "b"}}})
 		p := plan{writes: map[string]string{}, deletes: []string{".github/workflows/scan.yaml", "scan.properties", "tool"}}
 		require.NoError(t, dropDerived(root, ds, list, &p))
 		assert.Equal(t, []string{"acme/scan@v1"}, p.droppedPins)
 		assert.Equal(t, []string{"scan-check"}, p.droppedChecks)
 		assert.Equal(t, []string{"scan-check"}, p.droppedReleaseChecks)
-		assert.Equal(t, []string{"d.json: decl > types > b"}, p.droppedJSONKeys)
+		assert.Equal(t, []string{"d.json: decl > types > b", "e.json: b"}, p.droppedJSONKeys)
+		assert.Equal(t, "[\n  { \"name\": \"a\", \"x\": [1, 2] },\n  { \"name\": \"c\" }\n]\n", p.writes["e.json"])
 	})
 
 	t.Run("先の書き換えが誤れば後の書き換えを加えない", func(t *testing.T) {

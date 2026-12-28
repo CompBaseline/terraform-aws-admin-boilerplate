@@ -232,6 +232,7 @@ func validateEnvironments(envs []environment) error {
 func validateEnvironment(e environment) error {
 	switch e.DeployFrom {
 	case deployFromProtected, deployFromProtectedPR, deployFromAny:
+	case deployFromReleaseBase: // sample:line
 	case deployFromDeployBranch:
 		if _, ok := envBase(e.Name); !ok {
 			return xerrors.Wrapf(errDeclaration, "environment %q は deployment-identity の env の名前ではないので deploy_from %q を使えません", e.Name, e.DeployFrom)
@@ -245,6 +246,11 @@ func validateEnvironment(e environment) error {
 	if want, ok := requiredDeployFrom(e.Name); ok && e.DeployFrom != want {
 		return xerrors.Wrapf(errDeclaration, "environment %q の deploy_from は %q でなければなりません", e.Name, want)
 	}
+	// sample:begin
+	if err := validatePagesEnvironment(e); err != nil {
+		return err
+	}
+	// sample:end
 	return validateReviewers(e)
 }
 
@@ -361,6 +367,8 @@ func environmentPatterns(b branches, e environment) []string {
 	switch e.DeployFrom {
 	case deployFromAny:
 		return nil
+	case deployFromReleaseBase: // sample:line
+		return pagesPatterns(b) // sample:line
 	case deployFromDeployBranch:
 		env, _ := envBase(e.Name)
 		if d, ok := b.DeployForEnv(env); ok {

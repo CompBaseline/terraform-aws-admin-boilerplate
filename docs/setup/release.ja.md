@@ -148,3 +148,34 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 - 記録は、固定した commit の木の実環境への apply の成功を示さない。apply の結果は、各 env の apply の run で確かめる
 - drift の行の達成は、plan の時点で差が無いことだけを示す。drift の plan は Policy を掛けないので、Policy の結果は tf-policy の行（mock の plan）による
 - 記録が読むのは、`make tag-*` が起動した scheduled-verify と drift の run だけである。定期の run や Pull Request の run の結果は読まない
+
+<!-- sample:begin -->
+## 7. 構成図を公開する
+
+`.github/workflows/portal.yaml` が、構成図のページを作り、GitHub Pages へ公開する（[ADR-0704](../adr/0704-architecture-portal.md)）。自動では起動しない。
+
+| 行う人 | 担うこと |
+| --- | --- |
+| 所有者 | Pages を1度だけ有効にし、リリースごとに公開を起動する |
+
+**最初の公開の前に1度だけ**: `make setup-environments-apply` で environment `github-pages` を宣言から作り、`make repo-settings-drift` でずれが無いことを確かめる。その後で、リポジトリの Settings > Pages の出どころを「GitHub Actions」にする。逆の順では、GitHub が保護の無い environment を作りうる。
+
+リリースごとに:
+
+1. `production` への昇格の後、タグの前に、確認用の起動をし、artifact `portal-preview` のページを見る。
+
+   ```sh
+   gh workflow run portal.yaml --ref production
+   ```
+
+2. `make tag-*` が終わった後、`production` への次の昇格の前に、公開する。
+
+   ```sh
+   gh workflow run portal.yaml --ref production -f publish=true
+   ```
+
+- 版を公開できるのは、`production` の先頭がそのタグの commit である間だけである。次の昇格が入ると、その版はもう公開できない。次のリリースを待つ。タグそのものを指した起動は、environment が拒む
+- 公開が失敗したら、同じコマンドで新しく起動する。失敗した run の再実行では公開しない
+- 公開をやめるときは、先に Settings > Pages で公開を取り下げ、その後で environment `github-pages` を消す。見本の取り除きが消すのはこのリポジトリのファイルだけで、公開済みのページと environment は、こうして消すまで残る
+
+<!-- sample:end -->

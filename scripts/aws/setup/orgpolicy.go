@@ -229,8 +229,8 @@ func readOrgMembers(orgc *client, project string, org organization) (orgMembers,
 		m.names[a.ID] = "宣言に無いアカウント " + a.Name
 
 		for _, d := range org.members {
-			if a.Name == accountName(project, d.env) {
-				m.names[a.ID] = d.env
+			if a.Name == accountName(project, d.Env) {
+				m.names[a.ID] = d.Env
 			}
 		}
 	}
@@ -257,8 +257,8 @@ func scopeWant(targets []string, org organization) []string {
 
 	for _, m := range org.members {
 		for _, t := range targets {
-			if slices.Contains(m.ouPath, t) && !slices.Contains(want, m.env) {
-				want = append(want, m.env)
+			if slices.Contains(m.OUPath, t) && !slices.Contains(want, m.Env) {
+				want = append(want, m.Env)
 			}
 		}
 	}
@@ -271,8 +271,8 @@ func scopeWant(targets []string, org organization) []string {
 // targetOUPath は、付け先の OU の名前の Root からの path。メンバーの置き場の path から取り、無ければ Root の直下と読む。
 func targetOUPath(t string, org organization) []string {
 	for _, m := range org.members {
-		if i := slices.Index(m.ouPath, t); i >= 0 {
-			return m.ouPath[:i+1]
+		if i := slices.Index(m.OUPath, t); i >= 0 {
+			return m.OUPath[:i+1]
 		}
 	}
 
@@ -447,8 +447,8 @@ func checkMembersPlaced(orgc *client, r *report, m orgMembers, org organization,
 		var path []string
 
 		for _, d := range org.members {
-			if d.env == env {
-				path = d.ouPath
+			if d.Env == env {
+				path = d.OUPath
 			}
 		}
 

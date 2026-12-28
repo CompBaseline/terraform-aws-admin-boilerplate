@@ -156,19 +156,54 @@ func Test_run(t *testing.T) {
 			t.Parallel()
 			root := drawRoot(t)
 			require.NoError(t, run(t.Context(), []string{"draw", "-graphs", "tmp/graphs", "-iidfile", "tmp/image.iid", "-out", "tmp/images"},
-				deps{root: root, out: io.Discard, log: io.Discard, tool: goodTool().command}))
+				deps{root: root, out: io.Discard, log: io.Discard, tool: goodTool().command, samples: samples()}))
 			assert.FileExists(t, filepath.Join(root, "tmp/images/a.svg"))
+		})
+		t.Run("page と check の旗がそろえば、公開の tar を書く", func(t *testing.T) {
+			t.Parallel()
+			root, d := siteRoot(t)
+			require.NoError(t, run(t.Context(), []string{"page", "-graphs", "tmp/graphs", "-images", "tmp/images", "-usecases", "usecases",
+				"-publish", "false", "-release", siteReleaseFile, "-out", "tmp/site"}, d))
+			require.NoError(t, run(t.Context(), []string{"check", "-decl", "decl.json", "-site", "tmp/site",
+				"-publish", "false", "-release", siteReleaseFile, "-out", siteTar}, d))
+			assert.FileExists(t, filepath.Join(root, siteTar))
+		})
+		t.Run("page と check に公開の指定を渡せば、照合した版と commit のページを tar に入れる", func(t *testing.T) {
+			t.Parallel()
+			root, d := siteRoot(t)
+			require.NoError(t, run(t.Context(), []string{"page", "-graphs", "tmp/graphs", "-images", "tmp/images", "-usecases", "usecases",
+				"-publish", "true", "-release", siteReleaseFile, "-out", "tmp/site"}, d))
+			check := []string{"check", "-decl", "decl.json", "-site", "tmp/site", "-publish", "true", "-release", siteReleaseFile, "-out", siteTar}
+			require.NoError(t, run(t.Context(), check, d))
+			raw, err := os.ReadFile(filepath.Join(root, siteTar))
+			require.NoError(t, err)
+			page := string(untarPage(t, raw))
+			assert.Contains(t, page, "v1.2.4")
+			assert.Contains(t, page, relSHA)
+			assert.NotContains(t, page, previewWord)
+			require.NoError(t, os.Remove(filepath.Join(root, siteReleaseFile)))
+			require.ErrorIs(t, run(t.Context(), check, d), errRelease)
+		})
+		t.Run("released の旗がそろえば、版と commit を書く", func(t *testing.T) {
+			t.Parallel()
+			root, _, d := releasedDeps(t, goodRelease(t))
+			require.NoError(t, run(t.Context(), []string{"released", "-out", relOut}, d))
+			raw, err := os.ReadFile(filepath.Join(root, relOut))
+			require.NoError(t, err)
+			assert.Contains(t, string(raw), "v1.2.4")
 		})
 	})
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 		for name, args := range map[string][]string{
-			"引数が無い":    nil,
-			"知らない操作":   {"publish"},
-			"知らない旗":    {"draw", "-x", "1"},
-			"旗が足りない":   {"draw", "-graphs", "a", "-out", "b"},
-			"余分な引数がある": {"draw", "-graphs", "a", "-iidfile", "b", "-out", "c", "d"},
+			"引数が無い":          nil,
+			"知らない操作":         {"publish"},
+			"知らない旗":          {"draw", "-x", "1"},
+			"旗が足りない":         {"draw", "-graphs", "a", "-out", "b"},
+			"commit を引数で渡した": {"released", "-out", "tmp/a.json", "-commit", relSHA},
+			"公開の指定が無い":       {"check", "-decl", "a", "-site", "b", "-release", "c", "-out", "tmp/d"},
+			"余分な引数がある":       {"draw", "-graphs", "a", "-iidfile", "b", "-out", "c", "d"},
 		} {
 			t.Run(name+"なら、使い方を返す", func(t *testing.T) {
 				t.Parallel()
@@ -255,7 +290,10 @@ func Test_buildAll(t *testing.T) {
 			var ps []page
 			require.NoError(t, json.Unmarshal([]byte(files[pagesFile]), &ps))
 			assert.Equal(t, []page{
-				{Name: "net", Form: formDiagram, Lines: 3, Omitted: []string{"aws_kms_alias", "aws_kms_key"}},
+				{Name: "net", Form: formDiagram, Lines: 3,
+					Parts:   []string{"main", "isolated_az1", "private_az1", "Role", "Alarms x2", "Logs", "Topic"},
+					Links:   []string{"Role → Logs（Writes）", "Alarms x2 → Topic", "Topic → Role（Assumes）"},
+					Omitted: []string{"aws_kms_alias", "aws_kms_key"}},
 				{Name: "tab", Form: formTable, Rows: []row{{Label: "予算", Count: 2}}},
 			}, ps)
 		})
