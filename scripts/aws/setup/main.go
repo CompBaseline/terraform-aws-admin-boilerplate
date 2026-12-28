@@ -217,6 +217,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"io/fs"
 	"os"
 	"regexp"
 	"sync"
@@ -244,6 +245,7 @@ type deps struct {
 	aws      awsFunc
 	getenv   func(string) string
 	readFile func(string) ([]byte, error)
+	readDir  func(string) ([]fs.DirEntry, error)
 	// writeFile は、入口が後の確認のために残す記録を、setupRecordDir の下の名前へ書く。
 	writeFile func(string, []byte) error
 	stdin     io.Reader
@@ -306,6 +308,7 @@ type options struct {
 	apply bool
 
 	readFile  func(string) ([]byte, error)
+	readDir   func(string) ([]fs.DirEntry, error)
 	writeFile func(string, []byte) error
 	getenv    func(string) string
 	gh        ghFunc
@@ -859,7 +862,7 @@ func main() {
 	begin, hidden := passwordReader(os.Stdin)
 
 	os.Exit(execute(os.Args[1:], os.Stdout, deps{
-		aws: hostAWS("aws"), getenv: os.Getenv, readFile: os.ReadFile, writeFile: writeSetupRecord, stdin: os.Stdin, isTTY: isTerminal(os.Stdin),
+		aws: hostAWS("aws"), getenv: os.Getenv, readFile: os.ReadFile, readDir: os.ReadDir, writeFile: writeSetupRecord, stdin: os.Stdin, isTTY: isTerminal(os.Stdin),
 		hidden: hidden, begin: begin, now: time.Now, sleep: time.Sleep, gh: hostGH("gh"), awsAs: func(env []string) awsFunc { return hostAWSEnv("aws", env) }, nonce: probeNonce,
 		readBackup: readRetireBackup, writeBackup: writeRetireBackup,
 	}))
@@ -1168,7 +1171,7 @@ func run(args []string, out io.Writer, d deps) error {
 func runEntry(e entry, o options, profile string, out io.Writer, d deps) error {
 	var err error
 
-	o.readFile, o.writeFile, o.getenv, o.gh, o.now, o.sleep, o.awsAs, o.nonce = d.readFile, d.writeFile, d.getenv, d.gh, d.now, d.sleep, d.awsAs, d.nonce
+	o.readFile, o.readDir, o.writeFile, o.getenv, o.gh, o.now, o.sleep, o.awsAs, o.nonce = d.readFile, d.readDir, d.writeFile, d.getenv, d.gh, d.now, d.sleep, d.awsAs, d.nonce
 	o.readBackup, o.writeBackup = d.readBackup, d.writeBackup
 
 	var org organization
