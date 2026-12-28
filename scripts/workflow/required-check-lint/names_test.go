@@ -24,6 +24,7 @@ func Test_workflowNameFindings(t *testing.T) {
 	for name, expr := range map[string]string{
 		"等しいかの比較":    "github.workflow == 'Renamed Gate'",
 		"違うかの比較":     "github.workflow!='Renamed Gate'",
+		"名前を左に置く比較":  "'Renamed Gate' == github.workflow",
 		"同じ行の2つ目の比較": "github.workflow == 'Caller Gate' || github.workflow == 'Renamed Gate'",
 	} {
 		t.Run(name+"が、どの workflow の name でもない名前を持てば、その行を違反にする", func(t *testing.T) {
@@ -36,8 +37,28 @@ func Test_workflowNameFindings(t *testing.T) {
 		})
 	}
 
-	t.Run("コメントの行の比較は見ない", func(t *testing.T) {
+	t.Run("折り返した値の比較も、値の始まる行の違反にする", func(t *testing.T) {
 		t.Parallel()
-		assert.Empty(t, workflowNameFindings([]wfDoc{parsed(t, "wf/a.yaml", "# github.workflow == 'Renamed Gate'\n"+jobs)}))
+		got := workflowNameFindings([]wfDoc{parsed(t, "wf/a.yaml", jobs+"    if: >-\n      github.workflow\n      == 'Renamed Gate'\n")})
+		require.Len(t, got, 1)
+		assert.Equal(t, 6, got[0].Line)
 	})
+
+	t.Run("コメントの比較と、workflow_ref の比較は見ない", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, workflowNameFindings([]wfDoc{
+			parsed(t, "wf/a.yaml", "# github.workflow == 'Renamed Gate'\nname: A # github.workflow == 'Renamed Gate'\n"+jobs),
+			called("github.workflow_ref == 'Renamed Gate' || 'Renamed Gate' == github.workflow_ref"),
+		}))
+	})
+}
+
+func Test_scalarNodes(t *testing.T) {
+	t.Parallel()
+
+	var got []string
+	for _, n := range scalarNodes(yamlNode(t, "a: [b, {c: d}]\ne: f\n")) {
+		got = append(got, n.Value)
+	}
+	assert.Equal(t, []string{"a", "b", "c", "d", "e", "f"}, got)
 }
