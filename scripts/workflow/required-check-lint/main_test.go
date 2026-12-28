@@ -54,7 +54,6 @@ var treeBranches = branchdecl.Branches{
 	Lines:  branchdecl.Lines{Release: "release/", Hotfix: "hotfix/"},
 }
 
-// lineRuleset は、線の ruleset の宣言。
 const lineRuleset = `{"rules": [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci-gate"}, {"context": "promotion-compat"}, {"context": "commitlint"}]}}]}`
 
 // directSrc は、宣言 decl の検査 name の、線の ruleset が直接 required とする形の workflow を返す。

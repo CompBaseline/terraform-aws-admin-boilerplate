@@ -141,7 +141,6 @@ const otherJob = "  other:\n    runs-on: x\n    permissions:\n      contents: re
 
 func withoutJob(src, id string) string { return strings.Replace(src, jobOf(src, id), "", 1) }
 
-// lineContexts は、線の役割 role の ruleset が required とする context。
 func lineContexts(role string) []requiredchecks.Context {
 	var out []requiredchecks.Context
 	for _, n := range []string{"ci-gate", "promotion-compat", "commitlint"} {
@@ -2711,6 +2710,15 @@ func Test_directShapeFindings(t *testing.T) {
 		assert.Contains(t, (*got)[1], "workflow_call を持っています")
 		assert.Contains(t, (*got)[2], "name: を置かないでください")
 		assert.Contains(t, (*got)[3], "strategy: を置かないでください")
+	})
+
+	t.Run("ほかに違反の無い job に matrix だけを足しても報せる", func(t *testing.T) {
+		t.Parallel()
+		d := parsed(t, "wf/a.yaml", "on:\n  pull_request:\njobs:\n  x:\n    runs-on: u\n    strategy:\n      matrix:\n        shard: [1]\n    steps:\n      - run: y\n")
+		add, got := recordAdd()
+		directShapeFindings(d, d.jobs[0], add)
+		require.Len(t, *got, 1)
+		assert.Contains(t, (*got)[0], "strategy: を置かないでください")
 	})
 
 	t.Run("どれも無ければ違反なし", func(t *testing.T) {
