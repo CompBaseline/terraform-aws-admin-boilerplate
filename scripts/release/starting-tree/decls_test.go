@@ -92,6 +92,26 @@ func Test_editDeclarations(t *testing.T) {
 	})
 }
 
+func Test_editEnvironments(t *testing.T) {
+	t.Parallel()
+
+	t.Run("merge を承認とする env に承認の environment の行が在れば、何行でも errShape", func(t *testing.T) {
+		t.Parallel()
+
+		const row = `  { "name": "dev-ops-approve" },` + "\n"
+
+		src := completeFiles()[environmentsFile]
+		_, err := editEnvironments(src, pendingenvs.Members())
+		require.NoError(t, err)
+
+		for _, n := range []int{1, 2} {
+			_, err := editEnvironments(strings.Replace(src, "[\n", "[\n"+strings.Repeat(row, n), 1), pendingenvs.Members())
+			require.ErrorIs(t, err, errShape)
+			assert.ErrorContains(t, err, "dev-ops-approve")
+		}
+	})
+}
+
 func Test_environmentNames(t *testing.T) {
 	t.Parallel()
 

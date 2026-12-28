@@ -84,6 +84,17 @@ func Test_settled(t *testing.T) {
 		require.NoError(t, settled(runGit(root), members))
 	})
 
+	t.Run("git が追跡していないファイルを出さない設定でも errDirty", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, map[string]string{"a.md": "a"})
+		git := runGit(root)
+		_, err := git("config", "status.showUntrackedFiles", "no")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(root, "b.md"), nil, 0o600))
+		require.ErrorIs(t, settled(git, members), errDirty)
+	})
+
 	for name, c := range map[string]struct {
 		files map[string]string
 		write string

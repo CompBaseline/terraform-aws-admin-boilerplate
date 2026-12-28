@@ -100,7 +100,7 @@ func editDeclarations(t *tree, members []string) error {
 		{checksFile, func(s string) (string, error) {
 			return dropByField(s, "plan_env", members, "checks")
 		}},
-		{environmentsFile, func(s string) (string, error) { return dropByField(s, "name", environmentNames(members)) }},
+		{environmentsFile, func(s string) (string, error) { return editEnvironments(s, members) }},
 		{policyDeclFile, func(s string) (string, error) { return editMockRoots(s, members) }},
 		{pendingenvs.DeclFile, func(s string) (string, error) { return editRootDecl(s, members) }},
 	} {
@@ -117,6 +117,32 @@ func editDeclarations(t *tree, members []string) error {
 	}
 
 	return nil
+}
+
+// editEnvironments は、members の env の environment の行を外します。env の environment の名前の行が残れば errShape です。merge を承認とする
+// env の承認の environment は、行が無いのが正しいので、外す側では数えません。
+func editEnvironments(src string, members []string) (string, error) {
+	out, err := dropByField(src, "name", environmentNames(members))
+	if err != nil {
+		return "", err
+	}
+
+	var rows []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		return "", xerrors.Join(errShape, err)
+	}
+
+	for _, r := range rows {
+		for _, k := range environmentKinds {
+			if env, ok := strings.CutSuffix(r.Name, "-"+k); ok && slices.Contains(members, env) {
+				return "", xerrors.Wrapf(errShape, "%s の行が在ります。%s は merge を承認とするので、持たないはずです", r.Name, env)
+			}
+		}
+	}
+
+	return out, nil
 }
 
 func environmentNames(members []string) []string {
