@@ -65,7 +65,7 @@ func OUHierarchy(body *hclsyntax.Body) (map[string]map[string][]string, error) {
 }
 
 // readOUResources は、OU の resource の名前から、その for_each の OU の名前と parent_id の式への写像を返す。
-// OU の resource が1つも無いか、for_each か parent_id が読めなければ errOUShape。
+// OU の resource が1つも無いか、for_each か parent_id が読めなければ ErrOUShape。
 func readOUResources(body *hclsyntax.Body) (map[string]ouResource, error) {
 	resources := map[string]ouResource{}
 
