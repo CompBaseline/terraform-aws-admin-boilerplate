@@ -91,19 +91,24 @@ func draw(p *problems, u usecase, all []resource, common []omission, used map[st
 			used[o.Type], omit[o.Type] = true, true
 		}
 	}
-	for _, r := range known {
-		switch who := owners[r.Address]; {
-		case len(who) == 0 && !evidence[r.Address]:
-			p.add("%s: %s を、描くとも描かないとも宣言していません", u.Name, r.Address)
-		case len(who) > 1:
-			p.add("%s: %s が、2つ以上の宣言に当たります（%s）", u.Name, r.Address, strings.Join(who, "、"))
-		case len(who) == 1 && evidence[r.Address] && strings.Contains(who[0], "omit "):
-			p.add("%s: %s を、線の根拠として描き、%s でも描かないと宣言しています", u.Name, r.Address, who[0])
-		}
-	}
+	checkOwners(p, u.Name, known, owners, evidence)
 	d.omitted = slices.Sorted(maps.Keys(omit))
 
 	return d
+}
+
+// checkOwners は、resource rs のどれもが、宣言 owners のちょうど1つか、線の根拠 evidence に当たることを確かめます。
+func checkOwners(p *problems, name string, rs []resource, owners map[string][]string, evidence map[string]bool) {
+	for _, r := range rs {
+		switch who := owners[r.Address]; {
+		case len(who) == 0 && !evidence[r.Address]:
+			p.add("%s: %s を、描くとも描かないとも宣言していません", name, r.Address)
+		case len(who) > 1:
+			p.add("%s: %s が、2つ以上の宣言に当たります（%s）", name, r.Address, strings.Join(who, "、"))
+		case len(who) == 1 && evidence[r.Address] && strings.Contains(who[0], "omit "):
+			p.add("%s: %s を、線の根拠として描き、%s でも描かないと宣言しています", name, r.Address, who[0])
+		}
+	}
 }
 
 // scope は、all のうち、宣言した呼び出しの中の resource in と、その外に在って in に同じ物が無い resource unread を返します。
@@ -211,18 +216,7 @@ func checkNodeIDs(p *problems, name string, ns []node) {
 // lineEdges は、線の宣言 l を部品の組ごとの線に広げ、根拠を plan と照らします。根拠の resource は evidence に足す。
 func lineEdges(p *problems, name string, l line, groups map[string][]node, rs []resource, evidence map[string]bool) []edge {
 	out := make([]edge, 0, len(groups[l.From])*len(groups[l.To]))
-	for _, c := range l.Proof {
-		if c.Match == nil {
-			continue
-		}
-		hit := selectAll(rs, *c.Match)
-		if len(hit) == 0 {
-			p.add("%s: 線 %s の根拠 %s が plan にありません", name, l, c.Match)
-		}
-		for _, r := range hit {
-			evidence[r.Address] = true
-		}
-	}
+	markEvidence(p, name, l, rs, evidence)
 	for _, f := range groups[l.From] {
 		for _, t := range groups[l.To] {
 			for _, c := range l.Proof {
@@ -237,6 +231,22 @@ func lineEdges(p *problems, name string, l line, groups map[string][]node, rs []
 	return out
 }
 
+// markEvidence は、線 l の根拠が種類で選ぶ resource を evidence に足します。1つも当たらない根拠は p に足す。
+func markEvidence(p *problems, name string, l line, rs []resource, evidence map[string]bool) {
+	for _, c := range l.Proof {
+		if c.Match == nil {
+			continue
+		}
+		hit := selectAll(rs, *c.Match)
+		if len(hit) == 0 {
+			p.add("%s: 線 %s の根拠 %s が plan にありません", name, l, c.Match)
+		}
+		for _, r := range hit {
+			evidence[r.Address] = true
+		}
+	}
+}
+
 // prove は、条件 c が成り立たなければ理由を返します。根拠の resource はどれも端の resource のどれかを名指し、端の resource は
 // どれも名指されていなければならない。
 func prove(c clause, ends map[string][]resource, rs []resource) string {
@@ -247,25 +257,14 @@ func prove(c clause, ends map[string][]resource, rs []resource) string {
 	named := map[string]bool{}
 	for _, r := range from {
 		texts := r.leaves(c.Path)
-		names := func(v string) bool {
-			return slices.ContainsFunc(texts, func(s string) bool { return namesValue(s, v) })
-		}
 		if c.Text != "" {
-			if !names(c.Text) || c.Every && slices.ContainsFunc(texts, func(s string) bool { return !namesValue(s, c.Text) }) {
+			if !anyNames(texts, c.Text) || c.Every && slices.ContainsFunc(texts, func(s string) bool { return !namesValue(s, c.Text) }) {
 				return fmt.Sprintf("%s の %s が、%q を名指していません", r.Address, c.Path, c.Text)
 			}
 
 			continue
 		}
-		ok := false
-		for _, target := range ends[c.Names] {
-			for _, v := range target.leaves(c.Attr) {
-				if names(v) {
-					named[target.Address], ok = true, true
-				}
-			}
-		}
-		if !ok {
+		if !markNamed(named, ends[c.Names], c.Attr, texts) {
 			return fmt.Sprintf("%s の %s が、端の %s を名指していません", r.Address, c.Path, c.Attr)
 		}
 	}
@@ -276,4 +275,21 @@ func prove(c clause, ends map[string][]resource, rs []resource) string {
 	}
 
 	return ""
+}
+
+// anyNames は、texts のどれかが v を名指すかを返します。
+func anyNames(texts []string, v string) bool {
+	return slices.ContainsFunc(texts, func(s string) bool { return namesValue(s, v) })
+}
+
+// markNamed は、targets のうち、属性 attr の値を texts が名指すものを named に足し、1つでも在ったかを返します。
+func markNamed(named map[string]bool, targets []resource, attr string, texts []string) bool {
+	ok := false
+	for _, t := range targets {
+		if slices.ContainsFunc(t.leaves(attr), func(v string) bool { return anyNames(texts, v) }) {
+			named[t.Address], ok = true, true
+		}
+	}
+
+	return ok
 }

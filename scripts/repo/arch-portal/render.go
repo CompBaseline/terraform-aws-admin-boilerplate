@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"scripts/lib/xerrors"
@@ -58,9 +59,7 @@ func renderGraph(d drawing) (graph, notes string, err error) {
 		if n.label != "" {
 			u["label"] = n.label
 		}
-		for k, v := range n.attrs {
-			u[k] = v
-		}
+		maps.Copy(u, n.attrs)
 		if len(u) > 0 {
 			update[n.id] = u
 		}
@@ -73,19 +72,24 @@ func renderGraph(d drawing) (graph, notes string, err error) {
 		}
 		connect[e.from] = append(connect[e.from], map[string]string{e.to: e.label})
 	}
-	blank := 0
-	for _, n := range d.nodes {
-		if len(n.from) > 0 && n.from[0].Type == subnetType && len(g[n.id]) == 0 {
-			blank++
-			g[n.id] = []string{fmt.Sprintf("tv_blank.empty~%d", blank)}
-		}
-	}
+	fillSubnets(g, d.nodes)
 	if graph, err = jsonText(g); err != nil {
 		return "", "", err
 	}
 	notes, err = jsonText(annotation{Format: "0.3", Title: d.usecase.Name, Connect: connect, Update: update})
 
 	return graph, notes, err
+}
+
+// fillSubnets は、中に部品が無い subnet へ、空の部品を1つずつ入れます。
+func fillSubnets(g map[string][]string, nodes []node) {
+	blank := 0
+	for _, n := range nodes {
+		if len(n.from) > 0 && n.from[0].Type == subnetType && len(g[n.id]) == 0 {
+			blank++
+			g[n.id] = []string{fmt.Sprintf("tv_blank.empty~%d", blank)}
+		}
+	}
 }
 
 func jsonText(v any) (string, error) {

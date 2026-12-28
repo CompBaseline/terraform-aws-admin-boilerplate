@@ -409,3 +409,121 @@ func Test_prove(t *testing.T) {
 		}
 	})
 }
+
+func Test_checkOwners(t *testing.T) {
+	t.Parallel()
+	rs := []resource{{Address: "r.a"}}
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		for name, c := range map[string]struct {
+			owners   map[string][]string
+			evidence map[string]bool
+		}{
+			"宣言1つに当たる":     {map[string][]string{"r.a": {"部品 x"}}, nil},
+			"線の根拠にだけ当たる":   {nil, map[string]bool{"r.a": true}},
+			"部品と線の根拠に当たる":  {map[string][]string{"r.a": {"部品 x"}}, map[string]bool{"r.a": true}},
+			"描かない宣言1つに当たる": {map[string][]string{"r.a": {"omit x"}}, nil},
+		} {
+			t.Run(name+"なら、何も足さない", func(t *testing.T) {
+				t.Parallel()
+				var p problems
+				checkOwners(&p, "u", rs, c.owners, c.evidence)
+				assert.Empty(t, p)
+			})
+		}
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+		for name, c := range map[string]struct {
+			owners   map[string][]string
+			evidence map[string]bool
+			msg      string
+		}{
+			"どの宣言にも当たらない":     {nil, map[string]bool{"r.b": true}, "r.a を、描くとも描かないとも"},
+			"2つの宣言に当たる":       {map[string][]string{"r.a": {"部品 x", "omit y"}}, nil, "2つ以上の宣言に当たります（部品 x、omit y）"},
+			"描かない宣言と線の根拠に当たる": {map[string][]string{"r.a": {"omit x"}}, map[string]bool{"r.a": true}, "omit x でも描かない"},
+		} {
+			t.Run(name+"なら、誤りを1つ足す", func(t *testing.T) {
+				t.Parallel()
+				var p problems
+				checkOwners(&p, "u", rs, c.owners, c.evidence)
+				require.Len(t, p, 1)
+				assert.Contains(t, p[0], c.msg)
+			})
+		}
+	})
+}
+
+func Test_markEvidence(t *testing.T) {
+	t.Parallel()
+	rs := []resource{{Address: "l.a", Type: "l"}, {Address: "l.b", Type: "l"}, {Address: "r.a", Type: "r"}}
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("種類で選ぶ根拠に当たる resource をすべて足し、端で選ぶ根拠は飛ばす", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			evidence := map[string]bool{}
+			markEvidence(&p, "u", line{Proof: []clause{{In: endFrom}, {Match: &selector{Type: "l"}}}}, rs, evidence)
+			assert.Empty(t, p)
+			assert.Equal(t, map[string]bool{"l.a": true, "l.b": true}, evidence)
+		})
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("1つも当たらない根拠を足し、残りの根拠も見る", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			evidence := map[string]bool{}
+			markEvidence(&p, "u", line{Proof: []clause{{Match: &selector{Type: "none"}}, {Match: &selector{Type: "r"}}}}, rs, evidence)
+			require.Len(t, p, 1)
+			assert.Contains(t, p[0], "の根拠 none が plan にありません")
+			assert.Equal(t, map[string]bool{"r.a": true}, evidence)
+		})
+	})
+}
+
+func Test_anyNames(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("2つ目の値だけが名指していても true", func(t *testing.T) {
+			t.Parallel()
+			assert.True(t, anyNames([]string{"off", "arn:ops"}, "ops"))
+		})
+		t.Run("どれも名指さないか、値が無ければ false", func(t *testing.T) {
+			t.Parallel()
+			assert.False(t, anyNames([]string{"off", "ops2"}, "ops"))
+			assert.False(t, anyNames(nil, "ops"))
+		})
+	})
+}
+
+func Test_markNamed(t *testing.T) {
+	t.Parallel()
+	role := func(name string) resource {
+		return resource{Address: "role." + name, After: map[string]any{"name": name}}
+	}
+	targets := []resource{role("a"), role("b"), role("c")}
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("名指されたものをすべて足し、前の印を残す", func(t *testing.T) {
+			t.Parallel()
+			named := map[string]bool{"role.z": true}
+			assert.True(t, markNamed(named, targets, "name", []string{"a", "c"}))
+			assert.Equal(t, map[string]bool{"role.z": true, "role.a": true, "role.c": true}, named)
+		})
+		t.Run("1つも名指されなければ、足さずに false", func(t *testing.T) {
+			t.Parallel()
+			named := map[string]bool{}
+			assert.False(t, markNamed(named, targets, "name", []string{"x"}))
+			assert.False(t, markNamed(named, targets, "arn", []string{"a"}))
+			assert.Empty(t, named)
+		})
+	})
+}

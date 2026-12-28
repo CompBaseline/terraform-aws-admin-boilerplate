@@ -84,3 +84,23 @@ func Test_jsonText(t *testing.T) {
 		})
 	})
 }
+
+func Test_fillSubnets(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("中に部品の無い subnet だけへ、番号の違う空の部品を入れる", func(t *testing.T) {
+			t.Parallel()
+			subnet := []resource{{Type: subnetType}}
+			g := map[string][]string{"s.a": {}, "s.full": {"n.n"}, "s.b": {}, "v.v": {}, "o.o": {}}
+			fillSubnets(g, []node{
+				{id: "s.a", from: subnet}, {id: "s.full", from: subnet}, {id: "s.b", from: subnet},
+				{id: "v.v", from: []resource{{Type: "aws_vpc"}}}, {id: "o.o"},
+			})
+			assert.Equal(t, map[string][]string{
+				"s.a": {"tv_blank.empty~1"}, "s.full": {"n.n"}, "s.b": {"tv_blank.empty~2"}, "v.v": {}, "o.o": {},
+			}, g)
+		})
+	})
+}

@@ -407,3 +407,102 @@ func Test_oddKey(t *testing.T) {
 		})
 	}
 }
+
+func Test_checkID(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("形の合う id を ids に足し、要らない名前は空でも通す", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			ids := map[string]bool{"aws_vpc.main": true}
+			checkID(&p, "u", "aws_eip.a", "", false, ids)
+			assert.Empty(t, p)
+			assert.Equal(t, map[string]bool{"aws_vpc.main": true, "aws_eip.a": true}, ids)
+		})
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			name, id, label string
+			needLabel       bool
+			msg             string
+		}{
+			{"id の形が違う", "aws_eip", "A", true, "の形ではありません"},
+			{"id が既に在る", "aws_vpc.main", "A", true, "2つあります"},
+			{"要る名前が無い", "aws_eip.a", "", true, "ASCII の1字以上"},
+			{"要らない名前が日本語", "aws_eip.a", "役", false, "ASCII の1字以上"},
+		} {
+			t.Run(c.name+"なら、誤りを1つ足す", func(t *testing.T) {
+				t.Parallel()
+				var p problems
+				checkID(&p, "u", c.id, c.label, c.needLabel, map[string]bool{"aws_vpc.main": true})
+				require.Len(t, p, 1)
+				assert.Contains(t, p[0], c.msg)
+			})
+		}
+	})
+}
+
+func Test_checkFrames(t *testing.T) {
+	t.Parallel()
+	inFrames := func(frames ...string) usecase {
+		return usecase{Name: "u", Parts: []part{{ID: "aws_eip.a"}, {ID: "aws_eip.b", In: frames}}}
+	}
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("宣言した部品と、枠の種類の枠を通す", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			checkFrames(&p, inFrames("aws_vpc.main", frameType+".az1"), map[string]bool{"aws_vpc.main": true})
+			assert.Empty(t, p)
+		})
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("宣言に無い枠を、入れ子の内側でも名指して足す", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			checkFrames(&p, inFrames("aws_vpc.main", "aws_vpc.other", frameType+"s.az1"), map[string]bool{"aws_vpc.main": true})
+			require.Len(t, p, 2)
+			assert.Contains(t, p[0], "aws_eip.b を入れる枠 aws_vpc.other が")
+			assert.Contains(t, p[1], "枠 "+frameType+"s.az1 が")
+		})
+	})
+}
+
+func Test_checkClause(t *testing.T) {
+	t.Parallel()
+	l := line{From: "a", To: "out"}
+	inPlan := map[string]bool{"a": true}
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("根拠と名指しを一通りだけ持てば、何も足さない", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			checkClause(&p, "u", l, clause{In: endFrom, Path: "p", Text: "x", Every: true}, inPlan)
+			checkClause(&p, "u", l, clause{Match: &selector{Type: "t"}, Path: "p", Names: endFrom, Attr: "arn"}, inPlan)
+			assert.Empty(t, p)
+		})
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("誤りが複数在れば、どれも足す", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			checkClause(&p, "u", l, clause{In: endTo, Names: endTo, Every: true}, inPlan)
+			require.Len(t, p, 5)
+			assert.Contains(t, p[0], "in か match")
+			assert.Contains(t, p[1], "names と attr の組か、text")
+			assert.Contains(t, p[2], "text と一緒に")
+			assert.Contains(t, p[3], "usecase の中の部品にします")
+			assert.Contains(t, p[4], "usecase の中の部品にします")
+		})
+	})
+}

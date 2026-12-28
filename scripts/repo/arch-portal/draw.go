@@ -157,6 +157,8 @@ func readImage(file string) (string, error) {
 	return id, nil
 }
 
+const inputTar = "材料の tar"
+
 // drawInput は、dir の図の材料の usecase の名前と、コンテナへ渡す tar を返します。graph と注釈が対になっていなければ落とす。
 func drawInput(dir string) (lines map[string]int, input []byte, err error) {
 	found, err := filepath.Glob(filepath.Join(dir, "*"+graphSuffix))
@@ -188,15 +190,15 @@ func drawInput(dir string) (lines map[string]int, input []byte, err error) {
 			}
 			h := &tar.Header{Typeflag: tar.TypeReg, Name: name + suffix, Uid: nobody, Gid: nobody, Mode: 0o400, Size: int64(len(raw))}
 			if err := tw.WriteHeader(h); err != nil {
-				return nil, nil, xerrors.Wrap(err, "材料の tar")
+				return nil, nil, xerrors.Wrap(err, inputTar)
 			}
 			if _, err := tw.Write(raw); err != nil {
-				return nil, nil, xerrors.Wrap(err, "材料の tar")
+				return nil, nil, xerrors.Wrap(err, inputTar)
 			}
 		}
 	}
 
-	return lines, buf.Bytes(), xerrors.Wrap(tw.Close(), "材料の tar")
+	return lines, buf.Bytes(), xerrors.Wrap(tw.Close(), inputTar)
 }
 
 // commitEpoch は、図に出る時刻を HEAD の commit の時刻に固定するための値です。

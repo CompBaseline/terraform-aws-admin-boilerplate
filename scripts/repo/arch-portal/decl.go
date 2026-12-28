@@ -256,20 +256,8 @@ func checkTable(p *problems, u usecase) {
 func checkDiagram(p *problems, u usecase) {
 	inPlan := map[string]bool{}
 	ids := map[string]bool{}
-	addID := func(id, label string, needLabel bool) {
-		if !idPattern.MatchString(id) {
-			p.add("%s: 部品の id %q は `<種類>.<名前>` の形ではありません", u.Name, id)
-		}
-		if ids[id] {
-			p.add("%s: 部品の id %s が2つあります", u.Name, id)
-		}
-		ids[id] = true
-		if label == "" && needLabel || label != "" && !asciiLabel.MatchString(label) {
-			p.add("%s: %s の label %q は、ASCII の1字以上にします（描くイメージは日本語の字形を持たない）", u.Name, id, label)
-		}
-	}
 	for _, t := range u.Parts {
-		addID(t.ID, t.Label, len(t.Attrs) == 0)
+		checkID(p, u.Name, t.ID, t.Label, len(t.Attrs) == 0, ids)
 		inPlan[t.ID] = true
 		if kind, _, _ := strings.Cut(t.ID, "."); kind != t.Match.Type {
 			p.add("%s: %s の種類が、選ぶ resource の種類 %q と違います", u.Name, t.ID, t.Match.Type)
@@ -282,18 +270,12 @@ func checkDiagram(p *problems, u usecase) {
 		}
 	}
 	for _, o := range u.Outside {
-		addID(o.ID, o.Label, true)
+		checkID(p, u.Name, o.ID, o.Label, true, ids)
 		if strings.TrimSpace(o.Reason) == "" {
 			p.add("%s: usecase の外の部品 %s に、理由がありません", u.Name, o.ID)
 		}
 	}
-	for _, t := range u.Parts {
-		for _, f := range t.In {
-			if !ids[f] && !strings.HasPrefix(f, frameType+".") {
-				p.add("%s: %s を入れる枠 %s が、宣言にありません", u.Name, t.ID, f)
-			}
-		}
-	}
+	checkFrames(p, u, ids)
 	seen := map[string]bool{}
 	for _, l := range u.Lines {
 		checkLine(p, u.Name, l, ids, inPlan)
@@ -301,6 +283,31 @@ func checkDiagram(p *problems, u usecase) {
 			p.add("%s: 線 %s が2つあります", u.Name, l)
 		}
 		seen[l.From+" "+l.To] = true
+	}
+}
+
+// checkID は、部品の id と名前の形と、id が ids に無いことを確かめ、id を ids に足します。
+func checkID(p *problems, name, id, label string, needLabel bool, ids map[string]bool) {
+	if !idPattern.MatchString(id) {
+		p.add("%s: 部品の id %q は `<種類>.<名前>` の形ではありません", name, id)
+	}
+	if ids[id] {
+		p.add("%s: 部品の id %s が2つあります", name, id)
+	}
+	ids[id] = true
+	if label == "" && needLabel || label != "" && !asciiLabel.MatchString(label) {
+		p.add("%s: %s の label %q は、ASCII の1字以上にします（描くイメージは日本語の字形を持たない）", name, id, label)
+	}
+}
+
+// checkFrames は、部品を入れる枠が、宣言した部品 ids か [frameType] の枠であることを確かめます。
+func checkFrames(p *problems, u usecase, ids map[string]bool) {
+	for _, t := range u.Parts {
+		for _, f := range t.In {
+			if !ids[f] && !strings.HasPrefix(f, frameType+".") {
+				p.add("%s: %s を入れる枠 %s が、宣言にありません", u.Name, t.ID, f)
+			}
+		}
 	}
 }
 
@@ -363,21 +370,26 @@ func checkLine(p *problems, name string, l line, ids, inPlan map[string]bool) {
 	if (len(l.Proof) == 0) == (strings.TrimSpace(l.Unverified) == "") {
 		p.add("%s: 線 %s は、proof か unverified（理由）のちょうど一方を持ちます", name, l)
 	}
-	end := map[string]string{endFrom: l.From, endTo: l.To}
 	for _, c := range l.Proof {
-		if (c.In == "") == (c.Match == nil) || c.Path == "" || c.Match != nil && c.Match.Type == "" {
-			p.add("%s: 線 %s の proof は、in か match のちょうど一方と、path を要します", name, l)
-		}
-		if (c.Text == "") == (c.Names == "") || (c.Names == "") != (c.Attr == "") {
-			p.add("%s: 線 %s の proof は、names と attr の組か、text のちょうど一方を要します", name, l)
-		}
-		if c.Every && c.Text == "" {
-			p.add("%s: 線 %s の proof の every は、text と一緒に書きます", name, l)
-		}
-		for _, e := range []string{c.In, c.Names} {
-			if e != "" && !inPlan[end[e]] {
-				p.add("%s: 線 %s の proof の端 %q は、%s か %s で、usecase の中の部品にします", name, l, e, endFrom, endTo)
-			}
+		checkClause(p, name, l, c, inPlan)
+	}
+}
+
+// checkClause は、線 l の根拠の条件 c が、根拠と名指しの選び方をちょうど一通りだけ持つことを確かめます。
+func checkClause(p *problems, name string, l line, c clause, inPlan map[string]bool) {
+	if (c.In == "") == (c.Match == nil) || c.Path == "" || c.Match != nil && c.Match.Type == "" {
+		p.add("%s: 線 %s の proof は、in か match のちょうど一方と、path を要します", name, l)
+	}
+	if (c.Text == "") == (c.Names == "") || (c.Names == "") != (c.Attr == "") {
+		p.add("%s: 線 %s の proof は、names と attr の組か、text のちょうど一方を要します", name, l)
+	}
+	if c.Every && c.Text == "" {
+		p.add("%s: 線 %s の proof の every は、text と一緒に書きます", name, l)
+	}
+	end := map[string]string{endFrom: l.From, endTo: l.To}
+	for _, e := range []string{c.In, c.Names} {
+		if e != "" && !inPlan[end[e]] {
+			p.add("%s: 線 %s の proof の端 %q は、%s か %s で、usecase の中の部品にします", name, l, e, endFrom, endTo)
 		}
 	}
 }
