@@ -451,7 +451,7 @@ func Test_pollOwn(t *testing.T) {
 			}
 			return pullState{headSHA: headSHA, base: prTarget, changes: second}, nil
 		}
-		return pollOwn(context.Background(), api, nil, self, newFakeClock().clock(), exps, w, io.Discard)
+		return pollOwn(context.Background(), api, awaited{exps: exps}, self, newFakeClock().clock(), w, io.Discard)
 	}
 	before := []baseChange{{At: t0.Add(-time.Minute), From: "x", To: prTarget}}
 
@@ -480,7 +480,7 @@ func Test_pollOwn(t *testing.T) {
 		}
 		own := self
 		own.gateCreated = t0.Add(-time.Minute)
-		_, err := pollOwn(context.Background(), api, nil, own, newFakeClock().clock(), exps, w, io.Discard)
+		_, err := pollOwn(context.Background(), api, awaited{exps: exps}, own, newFakeClock().clock(), w, io.Discard)
 		require.ErrorIs(t, err, errPullMoved)
 	})
 	t.Run("問い合わせの間に base が変わって戻れば、表と errPullMoved を返す", func(t *testing.T) {

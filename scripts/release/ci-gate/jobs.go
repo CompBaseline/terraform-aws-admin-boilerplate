@@ -44,11 +44,8 @@ func ghJobs(ctx context.Context, client *http.Client, root, token string, id int
 			return nil, xerrors.Wrapf(errRunsChanged, "run %d の job の総数 %d → %d", id, total, n)
 		}
 		total = n
-		for _, j := range jobs {
-			if seen[j.ID] || j.RunAttempt != attempt {
-				return nil, xerrors.Wrapf(errRunsChanged, "run %d の試行 %d の job %d が2度現れたか、別の試行 %d のものです", id, attempt, j.ID, j.RunAttempt)
-			}
-			seen[j.ID] = true
+		if err := markJobs(seen, jobs, runKey{id, attempt}); err != nil {
+			return nil, err
 		}
 		all = append(all, jobs...)
 		if len(jobs) < runsPerPage || len(all) >= total {
@@ -58,6 +55,17 @@ func ghJobs(ctx context.Context, client *http.Client, root, token string, id int
 			return all, nil
 		}
 	}
+}
+
+// markJobs は、run の試行 k の job を読んだ印を seen に付ける。印の付いた job か、別の試行の job が在れば errRunsChanged にする。
+func markJobs(seen map[int64]bool, jobs []runJob, k runKey) error {
+	for _, j := range jobs {
+		if seen[j.ID] || j.RunAttempt != k.attempt {
+			return xerrors.Wrapf(errRunsChanged, "run %d の試行 %d の job %d が2度現れたか、別の試行 %d のものです", k.id, k.attempt, j.ID, j.RunAttempt)
+		}
+		seen[j.ID] = true
+	}
+	return nil
 }
 
 // ghJobsPage は、run の試行 k の job の一覧の頁 page と、job の総数を読む。ID・名前・試行の番号のどれかを欠く job が在れば errRunsAPI にする。

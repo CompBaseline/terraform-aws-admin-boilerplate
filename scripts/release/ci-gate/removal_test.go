@@ -782,6 +782,7 @@ func Test_runLinePoll_removal(t *testing.T) {
 		removed = `{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"}`
 		rest    = `{"name": "rest", "workflow": "rest.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal-tool"}`
 	)
+	names := map[string]string{removed: "removed", rest: "rest"}
 	for name, c := range map[string]struct {
 		checks     []string
 		conclusion string
@@ -807,28 +808,26 @@ func Test_runLinePoll_removal(t *testing.T) {
 			}
 			list, _ := listSeq(t, runsQuery{headSHA: "head", event: "push", branch: "release/v0.2.0"}, runs(rs...), runs(rs...))
 			api, _ := fakeAPI(list)
-			api.jobs = func(context.Context, int64, int) ([]runJob, error) {
-				if c.skipped {
-					return []runJob{okJob("call-removed / removed"), {Name: "call-rest", Conclusion: "skipped"}}, nil
-				}
-				return []runJob{okJob("call-removed / removed"), okJob("call-rest / rest")}, nil
-			}
+			api.jobs = removalJobs(c.skipped)
 			g := repoOf(`{"checks": [`+strings.Join(c.checks, ",")+`]}`, callTree(checktriggers.RemovalWorkflow, "removed", "rest"))
 			var out bytes.Buffer
 			err := runWith([]string{"line-poll", "--decl-rev", "head", "--event", "push", "--ref", "refs/heads/release/v0.2.0"}, g.reader(), ciEnv, &out, api, newFakeClock().clock())
 			for _, ch := range c.checks {
-				name := "removed"
-				if ch == rest {
-					name = "rest"
-				}
-				assert.Contains(t, out.String(), "| "+name+" | "+yesNo(true)+" | "+yesNo(true)+" |")
-			}
-			if c.want == nil {
-				require.NoError(t, err)
-				return
+				assert.Contains(t, out.String(), "| "+names[ch]+" | "+yesNo(true)+" | "+yesNo(true)+" |")
 			}
 			require.ErrorIs(t, err, c.want)
 		})
+	}
+}
+
+// removalJobs は、束ねる run の job の一覧を返す。skipped なら、removal-tool の検査の呼び出しが飛ばされている。
+func removalJobs(skipped bool) jobsLister {
+	rest := okJob("call-rest / rest")
+	if skipped {
+		rest = runJob{Name: "call-rest", Conclusion: "skipped"}
+	}
+	return func(context.Context, int64, int) ([]runJob, error) {
+		return []runJob{okJob("call-removed / removed"), rest}, nil
 	}
 }
 

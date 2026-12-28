@@ -115,32 +115,38 @@ func callGaps(want workflowjobs.Rows, jobs []runJob) []string {
 	return append(out, extra...)
 }
 
+// awaited は、gate が結果を待つ検査 exps と、その workflow を読む木 read。
+type awaited struct {
+	read workflowjobs.Read
+	exps []expectation
+}
+
 // pollGrouped は、[pollRuns] に合格した、まとめて起動した run の job を [judgeGrouped] で確かめる。合否を返す直前に run を判定し直し、
 // 不合格ならそれを返す。合格でも、run か試行が変わっていれば、照合の結果を捨てて始めからやり直す。
-func pollGrouped(ctx context.Context, list runsLister, jobs jobsLister, read workflowjobs.Read, c clock, exps []expectation, q runsQuery, w window, out io.Writer) ([]row, error) {
+func pollGrouped(ctx context.Context, api runsAPI, want awaited, c clock, q runsQuery, w window, out io.Writer) ([]row, error) {
 	for {
-		rows, err := pollRuns(ctx, list, c, exps, q, w, out)
+		rows, err := pollRuns(ctx, api.list, c, want.exps, q, w, out)
 		if err != nil {
 			return rows, err
 		}
-		runs := groupedRuns(exps, rows)
+		runs := groupedRuns(want.exps, rows)
 		if len(runs) == 0 {
 			return rows, nil
 		}
-		got, err := readWithRetry(ctx, c, w.deadline, out, "まとめて起動した run の job", func(ctx context.Context) (map[runKey][]runJob, error) { return readJobs(ctx, jobs, runs) })
+		got, err := readWithRetry(ctx, c, w.deadline, out, "まとめて起動した run の job", func(ctx context.Context) (map[runKey][]runJob, error) { return readJobs(ctx, api.jobs, runs) })
 		if xerrors.Is(err, errRunsChanged) {
 			continue
 		}
 		if err != nil {
 			return rows, err
 		}
-		verdict := judgeGrouped(read, exps, rows, got)
-		again, err := pollRuns(ctx, list, c, exps, q, w, out)
+		verdict := judgeGrouped(want.read, want.exps, rows, got)
+		again, err := pollRuns(ctx, api.list, c, want.exps, q, w, out)
 		if err != nil {
 			return again, err
 		}
-		if slices.Equal(runs, groupedRuns(exps, again)) {
-			for i, e := range exps {
+		if slices.Equal(runs, groupedRuns(want.exps, again)) {
+			for i, e := range want.exps {
 				if e.counts() && e.call != "" {
 					again[i] = rows[i]
 				}

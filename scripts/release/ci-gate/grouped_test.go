@@ -207,7 +207,7 @@ func Test_pollGrouped(t *testing.T) {
 	poll := func(t *testing.T, jobs jobsLister, exps []expectation, seq ...func() ([]wfRun, rateInfo, error)) ([]row, error) {
 		t.Helper()
 		list, _ := listSeq(t, prQuery, seq...)
-		return pollGrouped(context.Background(), list, jobs, readGroup, newFakeClock().clock(), exps, prQuery, w, io.Discard)
+		return pollGrouped(context.Background(), runsAPI{list: list, jobs: jobs}, awaited{readGroup, exps}, newFakeClock().clock(), prQuery, w, io.Discard)
 	}
 	a := []expectation{groupExp("a", true, true)}
 	never := func(context.Context, int64, int) ([]runJob, error) {
@@ -270,7 +270,7 @@ func Test_pollGrouped(t *testing.T) {
 			cur = attempt(2, "completed", "success")
 			return readGroup(p)
 		}
-		rows, err := pollGrouped(context.Background(), list, jobs, tree, newFakeClock().clock(), a, prQuery, w, io.Discard)
+		rows, err := pollGrouped(context.Background(), runsAPI{list: list, jobs: jobs}, awaited{tree, a}, newFakeClock().clock(), prQuery, w, io.Discard)
 		require.NoError(t, err)
 		assert.Equal(t, []int{1, 2}, read)
 		assert.Equal(t, 2, rows[0].Attempt)
@@ -312,7 +312,8 @@ func Test_pollGrouped(t *testing.T) {
 		list := func(context.Context, runsQuery) ([]wfRun, rateInfo, error) {
 			return []wfRun{ok}, rateInfo{remaining: -1}, nil
 		}
-		_, err := pollGrouped(context.Background(), list, func(context.Context, int64, int) ([]runJob, error) { return nil, errRunsChanged }, readGroup, newFakeClock().clock(), a, prQuery, w, &bytes.Buffer{})
+		jobs := func(context.Context, int64, int) ([]runJob, error) { return nil, errRunsChanged }
+		_, err := pollGrouped(context.Background(), runsAPI{list: list, jobs: jobs}, awaited{readGroup, a}, newFakeClock().clock(), prQuery, w, &bytes.Buffer{})
 		require.ErrorIs(t, err, errTimeout)
 	})
 }
