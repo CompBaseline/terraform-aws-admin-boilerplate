@@ -1,6 +1,7 @@
 package releaserecord
 
 import (
+	"strings"
 	"testing"
 	"testing/fstest"
 
