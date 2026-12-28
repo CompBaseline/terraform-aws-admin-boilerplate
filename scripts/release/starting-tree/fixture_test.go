@@ -112,7 +112,7 @@ var kinds = []Kind{
 
 	var (
 		deploy, checks, envs, mocks  []string
-		drift, gate, make_, channels strings.Builder
+		drift, gate, makes, channels strings.Builder
 		egressRoots, egressJobs      strings.Builder
 		driftNeeds                   []string
 	)
@@ -148,7 +148,7 @@ var kinds = []Kind{
 		fmt.Fprintf(&gate, "  call-terraform-plan-%s:\n    needs: [select]\n    uses: ./x\n\n", env)
 
 		upper := strings.ToUpper(strings.ReplaceAll(env, "-", "_"))
-		fmt.Fprintf(&make_, "POLICY_NAMESPACES_%s_IDENTITY := plan.a\nPOLICY_NAMESPACES_%s_WORKLOAD := plan.b\n\n", upper, upper)
+		fmt.Fprintf(&makes, "POLICY_NAMESPACES_%s_IDENTITY := plan.a\nPOLICY_NAMESPACES_%s_WORKLOAD := plan.b\n\n", upper, upper)
 
 		for kind, perRoot := range makeKinds {
 			names := []string{env}
@@ -157,11 +157,11 @@ var kinds = []Kind{
 			}
 
 			for _, n := range names {
-				fmt.Fprintf(&make_, ".PHONY: ci-%s-%s ## 説明\nci-%s-%s: X := y\n# 注\nci-%s-%s:\n\t@$(call CI_X,%s)\n\n", kind, n, kind, n, kind, n, env)
+				fmt.Fprintf(&makes, ".PHONY: ci-%s-%s ## 説明\nci-%s-%s: X := y\n# 注\nci-%s-%s:\n\t@$(call CI_X,%s)\n\n", kind, n, kind, n, kind, n, env)
 			}
 		}
 
-		fmt.Fprintf(&make_, ".PHONY: ci-reimport-%s-workload ## 説明\nci-reimport-%s-workload:\n\t@$(call CI_X,%s,workload)\n\n", env, env, env)
+		fmt.Fprintf(&makes, ".PHONY: ci-reimport-%s-workload ## 説明\nci-reimport-%s-workload:\n\t@$(call CI_X,%s,workload)\n\n", env, env, env)
 
 		apply := "terraform-apply-" + env + ".yaml:apply"
 		if env == "admin" {
@@ -181,7 +181,7 @@ var kinds = []Kind{
 	f[policyDeclFile] = "{\n  \"policy_plan\": {\n    \"env_mock_roots\": {\n" + strings.Join(mocks, ",\n") + "\n    }\n  }\n}\n"
 	f[driftFile] = "on: {}\njobs:\n" + drift.String() + "  report:\n    needs: [" + strings.Join(driftNeeds, ", ") + "]\n    runs-on: x\n"
 	f[planGateFile] = "on: {}\njobs:\n  select:\n    runs-on: x\n\n" + gate.String()
-	f[makeFile] = make_.String()
+	f[makeFile] = makes.String()
 	f[channelsFile] = "[channels]\n" + channels.String()
 	f[".github/egress.toml"] = `[class.base]
 hosts = ["github.test"]

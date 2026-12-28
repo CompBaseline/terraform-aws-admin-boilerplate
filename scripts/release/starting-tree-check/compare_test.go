@@ -221,6 +221,8 @@ func Test_compareEgress(t *testing.T) {
 		assert.Empty(t, compareEgress(before, strings.Replace(before, `, "aws-baseline"`, "", 1)))
 		assert.Contains(t, joined(compareEgress(before, strings.Replace(before, `"a"]`, `"a", "evil"]`, 1))), "class.aws")
 		assert.Contains(t, joined(compareEgress(before, strings.Replace(before, `classes = ["aws", `, `classes = [`, 1))), "job.a.yaml:b")
+		assert.Contains(t, joined(compareEgress(before, before)), "job.a.yaml:b", "外し忘れ")
+		assert.Contains(t, joined(compareEgress(before+"n = 1\n", strings.Replace(before, `, "aws-baseline"`, "", 1)+"n = 2\n")), "type.aws_iam_")
 		assert.Contains(t, joined(compareEgress(before, strings.Split(before, "[type.")[0])), "type.aws_iam_ がありません")
 	})
 }
@@ -237,7 +239,7 @@ func Test_wordsOf(t *testing.T) {
 func Test_compareWorkflow(t *testing.T) {
 	t.Parallel()
 
-	const before = "on: {push: {}}\njobs:\n  a: {}\n  b:\n    needs: [a, c]\n    steps:\n      - run: x\n        with: {allowed-domains: d}\n  c: {}\n"
+	const before = "on: {push: {paths: [p]}, workflow_dispatch: {}}\njobs:\n  a: {}\n  b:\n    needs: [a, c]\n    steps:\n      - run: x\n        with: {allowed-domains: d}\n  c: {}\n"
 
 	after := strings.Replace(strings.Replace(before, "  a: {}\n", "", 1), "[a, c]", "[c]", 1)
 
@@ -251,11 +253,14 @@ func Test_compareWorkflow(t *testing.T) {
 		assert.Len(t, compareWorkflow("f", before, strings.Replace(after, "run: x", "run: y", 1), []string{"a"}, true), 1)
 	})
 
-	t.Run("起動条件と宛先の変更は、作り直しの後だけ通す", func(t *testing.T) {
+	t.Run("起動条件の絞り込みの変更と宛先の減りは、作り直しの後だけ通し、足された宛先と消えた起動は落とす", func(t *testing.T) {
 		t.Parallel()
-		got := strings.Replace(strings.Replace(after, "push: {}", "", 1), "domains: d", "domains: e", 1)
-		assert.Empty(t, compareWorkflow("f", before, got, []string{"a"}, true))
-		assert.Len(t, compareWorkflow("f", before, got, []string{"a"}, false), 1)
+		wide := strings.Replace(before, "domains: d", "domains: d e", 1)
+		got := strings.Replace(after, "paths: [p]", "", 1)
+		assert.Empty(t, compareWorkflow("f", wide, got, []string{"a"}, true))
+		assert.Len(t, compareWorkflow("f", wide, got, []string{"a"}, false), 1)
+		assert.Len(t, compareWorkflow("f", before, strings.Replace(got, "domains: d", "domains: d e", 1), []string{"a"}, true), 1)
+		assert.Len(t, compareWorkflow("f", before, strings.Replace(after, ", workflow_dispatch: {}", "", 1), []string{"a"}, true), 1)
 	})
 
 	t.Run("消えるはずの job が完成の木に無いか、読めなければ所見になる", func(t *testing.T) {
@@ -265,13 +270,44 @@ func Test_compareWorkflow(t *testing.T) {
 	})
 }
 
-func Test_dropKey(t *testing.T) {
+func Test_dropFilters(t *testing.T) {
 	t.Parallel()
 
-	t.Run("入れ子のどこに在っても外す", func(t *testing.T) {
+	t.Run("絞り込みだけを外し、起動の種類とほかの欄は残す", func(t *testing.T) {
 		t.Parallel()
-		v := map[string]any{"k": 1, "a": []any{map[string]any{"k": 1, "b": 2}}}
-		dropKey(v, "k")
-		assert.Equal(t, map[string]any{"a": []any{map[string]any{"b": 2}}}, v)
+
+		on := map[string]any{"push": map[string]any{"branches": 1, "paths": 1, "tags": 1}, "workflow_dispatch": nil}
+		dropFilters(on)
+		dropFilters("push")
+		assert.Equal(t, map[string]any{"push": map[string]any{"tags": 1}, "workflow_dispatch": nil}, on)
+	})
+}
+
+func Test_narrow(t *testing.T) {
+	t.Parallel()
+
+	in := func(domains string) map[string]any {
+		return map[string]any{"steps": []any{map[string]any{"with": map[string]any{"allowed-domains": domains}}}}
+	}
+
+	t.Run("狭まった宛先だけを揃え、足された宛先は揃えない", func(t *testing.T) {
+		t.Parallel()
+
+		was := in("a\nb\n")
+		narrow(was, in("b\n"))
+		assert.Equal(t, in("b\n"), was)
+
+		was = in("a\nb\n")
+		narrow(was, in("b\nevil\n"))
+		assert.Equal(t, in("a\nb\n"), was)
+	})
+
+	t.Run("形が違えば何もしない", func(t *testing.T) {
+		t.Parallel()
+
+		was := in("a")
+		narrow(was, map[string]any{"steps": []any{}})
+		narrow(was, "x")
+		assert.Equal(t, in("a"), was)
 	})
 }

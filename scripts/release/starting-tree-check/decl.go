@@ -1,6 +1,9 @@
 package main
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // ここは、開始の木に残るべきものと、完成の木から変わってよいものの一覧です。人が書き、道具（starting-tree）とは共有しません。
 // 道具の側の一覧を直したら落ちるので、落ちたときに、消えてよいものかを人が決めてから、こちらも直します。
@@ -16,7 +19,7 @@ var (
 	wantRulesets     = []string{"admin", "hotfix", "release"}
 	wantEnvironments = []string{
 		"admin-apply", "admin-apply-identity", "admin-ops-apply", "admin-ops-approve", "admin-ops-plan", "admin-ops-verify",
-		"admin-plan", "admin-unlock", "admin-unlock-identity", "copilot",
+		"admin-plan", "admin-unlock", "admin-unlock-identity", "copilot", "github-pages",
 	}
 	wantMockRoots = []string{"env-admin-identity"}
 	wantMockDir   = "env/admin/identity"
@@ -96,15 +99,10 @@ const (
 
 // changed は、道具が中身を変えるファイルです。どれも、変わり方を compare が見ます。
 func changed() []string {
-	out := []string{
+	return slices.AppendSeq([]string{
 		branchesFile, checksFile, environmentsFile, driftFile, planGateFile, egressFile, channelsFile, makeFile, rootDeclFile,
 		policyDeclFile, registryFile, identityFile,
-	}
-	for f := range goneBlocks {
-		out = append(out, f)
-	}
-
-	return out
+	}, maps.Keys(goneBlocks))
 }
 
 // regenerated は、作り直しの段が中身を変えるファイルです。中身は、それぞれの生成の検査（*-check）が見ます。

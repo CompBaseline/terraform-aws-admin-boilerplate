@@ -42,7 +42,7 @@ func compare(before, after tree, generated bool) []string {
 
 	for _, f := range touched {
 		if !slices.Contains(may, f) {
-			out = append(out, fmt.Sprintf("%s: 変わってよいファイルの一覧にありません", f))
+			out = append(out, f+": 変わってよいファイルの一覧にありません")
 		}
 	}
 
@@ -53,7 +53,16 @@ func compare(before, after tree, generated bool) []string {
 	out = append(out, compareChannels(before[channelsFile], after[channelsFile])...)
 	out = append(out, compareEgress(before[egressFile], after[egressFile])...)
 
-	for f, jobs := range goneJobs() {
+	workflows := goneJobs()
+	if generated {
+		for _, f := range regenerated {
+			if strings.HasPrefix(f, workflowDir) {
+				workflows[f] = nil
+			}
+		}
+	}
+
+	for f, jobs := range workflows {
 		out = append(out, compareWorkflow(f, before[f], after[f], jobs, generated)...)
 	}
 
@@ -239,7 +248,7 @@ func compareBlocks(before, after tree) []string {
 		}
 
 		if !slices.Equal(kept, got) {
-			out = append(out, fmt.Sprintf("%s: 残るブロックの中身か順が変わっています", f))
+			out = append(out, f+": 残るブロックの中身か順が変わっています")
 		}
 	}
 
@@ -384,10 +393,6 @@ func compareEgress(before, after string) []string {
 	out := sameSet(egressFile+" の表", want, got)
 
 	for _, n := range want {
-		if strings.Join(was[n], "\n") == strings.Join(is[n], "\n") {
-			continue
-		}
-
 		lost := func(w string) bool { return strings.HasPrefix(n, "root.") && goneRef(w) }
 		if strings.HasPrefix(n, "job.") {
 			// 管理アカウントの workload root は account-baseline を呼ばなくなるので、その宛先のクラスが要らない。
@@ -395,7 +400,13 @@ func compareEgress(before, after string) []string {
 		}
 
 		words := slices.DeleteFunc(wordsOf(was[n]), lost)
-		if !slices.Equal(words, wordsOf(is[n])) || len(words) == 0 {
+
+		same := slices.Equal(was[n], is[n])
+		if len(words) != len(wordsOf(was[n])) {
+			same = len(words) != 0 && slices.Equal(words, wordsOf(is[n]))
+		}
+
+		if !same {
 			out = append(out, fmt.Sprintf("%s: 残る表 %s の中身が変わっています", egressFile, n))
 		}
 	}
@@ -404,8 +415,10 @@ func compareEgress(before, after string) []string {
 }
 
 func wordsOf(rows []string) []string {
-	var out []string
-	for _, m := range wordRow.FindAllStringSubmatch(strings.Join(rows, "\n"), -1) {
+	words := wordRow.FindAllStringSubmatch(strings.Join(rows, "\n"), -1)
+	out := make([]string, 0, len(words))
+
+	for _, m := range words {
 		out = append(out, m[1])
 	}
 
@@ -413,7 +426,7 @@ func wordsOf(rows []string) []string {
 }
 
 // compareWorkflow は、jobs だけが消え、残る job が、消えた job への needs のほかは同じかを見ます。作り直しの後は、
-// 起動条件（on）と egress の宛先が変わる。その中身は check-triggers-check と egress-check が見ます。
+// 起動条件の絞り込み（branches・paths）が変わり、egress の宛先が狭まる。その中身は check-triggers-check と egress-check が見ます。
 func compareWorkflow(file, before, after string, jobs []string, generated bool) []string {
 	var was, is map[string]any
 
@@ -445,9 +458,10 @@ func compareWorkflow(file, before, after string, jobs []string, generated bool) 
 
 	if generated {
 		for _, w := range []map[string]any{was, is} {
-			delete(w, "on")
-			dropKey(w, "allowed-domains")
+			dropFilters(w["on"])
 		}
+
+		narrow(was, is)
 	}
 
 	if !reflect.DeepEqual(was, is) {
@@ -457,17 +471,43 @@ func compareWorkflow(file, before, after string, jobs []string, generated bool) 
 	return nil
 }
 
-func dropKey(v any, key string) {
-	switch x := v.(type) {
-	case map[string]any:
-		delete(x, key)
+// dropFilters は、workflow の起動条件から、作り直しの段が書き換える絞り込み（branches・paths）だけを外します。
+func dropFilters(on any) {
+	events, _ := on.(map[string]any)
+	for _, e := range events {
+		if event, ok := e.(map[string]any); ok {
+			delete(event, "branches")
+			delete(event, "paths")
+		}
+	}
+}
 
-		for _, e := range x {
-			dropKey(e, key)
+// narrow は、was と is の同じ位置の egress の宛先（allowed-domains）を、is が was の一部なら is に揃えます。広がった宛先は差に出ます。
+func narrow(was, is any) {
+	const key = "allowed-domains"
+
+	switch w := was.(type) {
+	case map[string]any:
+		i, ok := is.(map[string]any)
+		if !ok {
+			return
+		}
+
+		from, okFrom := w[key].(string)
+		to, okTo := i[key].(string)
+
+		if okFrom && okTo && !slices.ContainsFunc(strings.Fields(to), func(d string) bool { return !slices.Contains(strings.Fields(from), d) }) {
+			w[key] = to
+		}
+
+		for k := range w {
+			narrow(w[k], i[k])
 		}
 	case []any:
-		for _, e := range x {
-			dropKey(e, key)
+		if i, ok := is.([]any); ok && len(i) == len(w) {
+			for n := range w {
+				narrow(w[n], i[n])
+			}
 		}
 	}
 }

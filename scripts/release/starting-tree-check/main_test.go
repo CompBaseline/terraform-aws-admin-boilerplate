@@ -164,6 +164,25 @@ func Test_runCheck(t *testing.T) {
 		require.ErrorIs(t, err, boom)
 	})
 
+	t.Run("environments.json にだけメンバーの行を足した開始の木は、名指して落ちる", func(t *testing.T) {
+		t.Parallel()
+
+		files := swap(t, sample(t, true), environmentsFile, "[", `[{"name": "security-plan"},`)
+		err := runCheck(commitTree(t, files), command, &bytes.Buffer{})
+		require.ErrorIs(t, err, errDiffers)
+		assert.ErrorContains(t, err, "security-plan")
+	})
+
+	t.Run("足している途中の印の在る木は、一覧と照らさずに段を述べて通る", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+
+		files := swap(t, withRow(t, `{"branch": "security", "env": "security", "bringing_up": true}`), environmentsFile, "[", `[{"name": "security-plan"},`)
+		require.NoError(t, runCheck(commitTree(t, files), command, &out))
+		assert.Contains(t, out.String(), "立ち上げの途中の木です")
+	})
+
 	t.Run("開始の木は、道具を起動せずに一覧だけを見る", func(t *testing.T) {
 		t.Parallel()
 
@@ -186,6 +205,7 @@ func Test_runCheck(t *testing.T) {
 		delete(files, "env/dev/main.tf")
 		delete(files, "env/dev/identity/main.tf")
 		files[rootDeclFile] = `{"root_decl": {"pending_envs": ["dev", "stg"]}}`
+		files = swap(t, files, branchesFile, `"env": "dev"`, `"env": "dev", "bringing_up": true`)
 
 		var out bytes.Buffer
 		require.NoError(t, runCheck(commitTree(t, files), command, &out))
@@ -391,5 +411,76 @@ func Test_stage(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, stageStarting, got)
 		assert.ElementsMatch(t, members, envs)
+	})
+}
+
+// withRow は、開始の木の branches.json に行を足した木を返す。
+func withRow(t *testing.T, rows ...string) tree {
+	t.Helper()
+
+	out := sample(t, true)
+	for _, row := range rows {
+		out = swap(t, out, branchesFile, `"deploy": [`, `"deploy": [`+row+`,`)
+	}
+
+	return out
+}
+
+func Test_stage_足している途中の印(t *testing.T) {
+	t.Parallel()
+
+	const security = `{"branch": "security", "env": "security", "bringing_up": true}`
+
+	for name, c := range map[string]struct {
+		files tree
+		want  stageKind
+		err   error
+	}{
+		"印の在る行が1つ在れば、root がまだ無くても途中の木":  {withRow(t, security), stagePartial, nil},
+		"印の無いメンバーの行が在って root が無ければ落ちる":  {withRow(t, `{"branch": "security", "env": "security"}`), "", errStage},
+		"印の在る行のほかに、印も root も無い行が在れば落ちる": {withRow(t, security, `{"branch": "develop", "env": "dev"}`), "", errStage},
+		"印が false なら落ちる":              {withRow(t, `{"branch": "security", "env": "security", "bringing_up": false}`), "", errStage},
+		"印が文字列の true なら落ちる":           {withRow(t, `{"branch": "security", "env": "security", "bringing_up": "true"}`), "", errStage},
+		"印の鍵の大文字小文字が違えば落ちる":           {withRow(t, `{"branch": "security", "env": "security", "Bringing_Up": true}`), "", errStage},
+		"印が2つ在れば落ちる":                  {withRow(t, security, `{"branch": "develop", "env": "dev", "bringing_up": true}`), "", errStage},
+		"admin の行に在れば落ちる":             {swap(t, sample(t, true), branchesFile, `"env": "admin"`, `"env": "admin", "bringing_up": true`), "", errStage},
+		"完成の木でも、admin の行に在れば落ちる":      {swap(t, sample(t, false), branchesFile, `"env": "admin"`, `"env": "admin", "bringing_up": true`), "", errStage},
+		"完成の木に、最後の env の印が残っていても完成の木": {swap(t, sample(t, false), branchesFile, `"env": "prd"`, `"env": "prd", "bringing_up": true`), stageComplete, nil},
+		"env の無い行が在れば落ちる":             {withRow(t, `{"branch": "x"}`), "", errStage},
+		"branches.json が無ければ落ちる":      {without(sample(t, true), branchesFile), "", errStage},
+		"branches.json を読めなければ落ちる":    {swap(t, sample(t, true), branchesFile, "{", ""), "", errStage},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			place(t, dir, c.files)
+
+			got, _, err := stage(dir)
+			require.ErrorIs(t, err, c.err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+}
+
+func Test_bringingUp(t *testing.T) {
+	t.Parallel()
+
+	t.Run("印の在る行の env を返し、無ければ空を返す", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		place(t, dir, withRow(t, `{"branch": "develop", "env": "dev", "bringing_up": true}`))
+
+		got, err := bringingUp(dir, members)
+		require.NoError(t, err)
+		assert.Equal(t, "dev", got)
+
+		dir = t.TempDir()
+		place(t, dir, sample(t, true))
+
+		got, err = bringingUp(dir, members)
+		require.NoError(t, err)
+		assert.Empty(t, got)
 	})
 }

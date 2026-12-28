@@ -2,7 +2,7 @@
 ##
 ## 何を外し、何を残すかは scripts/README.md の starting-tree 行と starting-tree-check 行が持つ。
 
-# 道具の後に作り直す生成物。
+# 道具の後に作り直す生成物。前の結果を読むものが在るので、-j でも1つずつ、この順に作る。
 # remover:replace-begin
 STARTING_TREE_REGENERATE = check-triggers-apply check-callers-apply repo-settings-apply sample-remove-paths-apply egress-apply makefiles-readme-apply agent-rules-apply
 # remover:replace-with
@@ -13,7 +13,7 @@ STARTING_TREE_FAILED = { echo "❌ 生成物を作り直せませんでした。
 .PHONY: setup-starting-tree ## 完成の木から、メンバーのアカウントの環境の root と宣言を外し、管理アカウントだけの開始の木を作って、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示
 setup-starting-tree:
 	@$(call RUN_SCRIPT,release/starting-tree,apply$(if $(DRY_RUN), -dry-run,))
-	@$(if $(DRY_RUN),,$(MAKE) --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED))
+	@$(if $(DRY_RUN),,$(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED))
 
 .PHONY: starting-tree-check ## 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では、残るべきものだけを見る
 starting-tree-check:

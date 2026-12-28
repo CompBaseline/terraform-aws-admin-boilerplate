@@ -110,7 +110,7 @@ func editDeclarations(t *tree, members []string) error {
 }
 
 func environmentNames(members []string) []string {
-	var out []string
+	out := make([]string, 0, len(environmentKinds)*len(members))
 
 	for _, env := range members {
 		for _, k := range environmentKinds {
@@ -121,15 +121,32 @@ func environmentNames(members []string) []string {
 	return out
 }
 
-// dropByField は、path の指す array から、field の値が values のどれかである行を外します。
+// dropByField は、path の指す array か object から、field の値が values のどれかである行を外します。values のそれぞれに当たる行が、ちょうど
+// 1つでなければ errShape です。
 func dropByField(src, field string, values []string, path ...string) (string, error) {
+	hits := map[string]int{}
+
 	out, _, err := dropChildren(src, func(_, value string) (bool, error) {
 		v, ok, err := stringField(value, field)
+		if err != nil || !ok || !slices.Contains(values, v) {
+			return false, err
+		}
 
-		return ok && slices.Contains(values, v), err
+		hits[v]++
+
+		return true, nil
 	}, path...)
+	if err != nil {
+		return "", err
+	}
 
-	return out, err
+	for _, v := range values {
+		if hits[v] != 1 {
+			return "", xerrors.Wrapf(errShape, "%s が %s の行が %d 個です", field, v, hits[v])
+		}
+	}
+
+	return out, nil
 }
 
 func stringField(value, field string) (string, bool, error) {
@@ -186,14 +203,27 @@ func editBranches(src string, members []string) (string, error) {
 	return out[:rows[0].value] + row + out[rows[0].end:], nil
 }
 
-// editMockRoots は、env の Policy に掛ける mock の plan の一覧から、メンバーの env の root を外します。
+// editMockRoots は、env の Policy に掛ける mock の plan の一覧から、メンバーの env の root を外します。identity root は env ごとにちょうど1つ在るはずのもの。
 func editMockRoots(src string, members []string) (string, error) {
-	var dirs []string
+	path := []string{"policy_plan", "env_mock_roots"}
+	workload, identity := map[string]bool{}, make([]string, 0, len(members))
+
 	for _, env := range members {
-		dirs = append(dirs, rootDirs(env)...)
+		workload["env/"+env] = true
+		identity = append(identity, "env/"+env+"/identity")
 	}
 
-	return dropByField(src, "dir", dirs, "policy_plan", "env_mock_roots")
+	// workload root は、mock の plan を持たない env が在ってよい。
+	out, _, err := dropChildren(src, func(_, value string) (bool, error) {
+		dir, _, err := stringField(value, "dir")
+
+		return workload[dir], err
+	}, path...)
+	if err != nil {
+		return "", err
+	}
+
+	return dropByField(out, "dir", identity, path...)
 }
 
 // editRootDecl は、メンバーの env をすべて pending_envs に載せ、account-baseline を呼ばない env に管理アカウントを足します。

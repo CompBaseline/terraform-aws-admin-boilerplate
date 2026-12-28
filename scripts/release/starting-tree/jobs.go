@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"scripts/lib/egressdecl"
+	"scripts/lib/workdir"
 	"scripts/lib/xerrors"
 )
 
@@ -92,12 +93,12 @@ func editJobDeclarations(t *tree, members []string) error {
 // usedTypes は、残る root ごとに、使う型の表の名前を返します。egressdecl は木をディスクから読むので、変更を当てた .tf だけの
 // 写しを読ませます。
 func usedTypes(t *tree) (map[string][]string, error) {
-	dir, err := os.MkdirTemp("", "starting-tree-")
+	dir, cleanup, err := workdir.Temp("", "starting-tree-")
 	if err != nil {
 		return nil, err
 	}
 
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer cleanup()
 
 	for _, f := range t.files(func(f string) bool { return strings.HasSuffix(f, ".tf") || f == egressdecl.File }) {
 		s, err := t.read(f)
@@ -140,13 +141,17 @@ func splitParts(src string) ([]string, []part) {
 		parts         []part
 	)
 
-	flush := func() {
+	attach := func(lines ...string) {
 		if len(parts) == 0 {
-			head = append(head, pending...)
+			head = append(head, lines...)
 		} else {
 			last := &parts[len(parts)-1]
-			last.body = append(last.body, pending...)
+			last.body = append(last.body, lines...)
 		}
+	}
+
+	flush := func() {
+		attach(pending...)
 
 		pending = nil
 	}
@@ -159,12 +164,10 @@ func splitParts(src string) ([]string, []part) {
 			parts = append(parts, part{kind: m[1], name: m[2] + m[3], lead: pending, body: []string{line}})
 			pending = nil
 		case strings.HasPrefix(line, "#"):
-			pending = append(pending, line)
+			pending = slices.Concat(pending, []string{line})
 		default:
 			flush()
-
-			pending = []string{line}
-			flush()
+			attach(line)
 		}
 	}
 
@@ -177,7 +180,7 @@ func splitParts(src string) ([]string, []part) {
 func editEgress(src string, members []string, gone func(string) bool, used map[string][]string) (string, error) {
 	head, parts := splitParts(src)
 
-	var goneRoots []string
+	goneRoots := make([]string, 0, 2*len(members)) //nolint:mnd // env ごとに workload と identity の2つ
 	for _, env := range members {
 		goneRoots = append(goneRoots, rootDirs(env)...)
 	}

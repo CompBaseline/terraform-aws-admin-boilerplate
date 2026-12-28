@@ -73,7 +73,7 @@ func sample(t *testing.T, starting bool) tree {
 
 	mocks, drift, gate := map[string]any{}, map[string]any{}, map[string]any{"select": map[string]any{"runs-on": "x"}}
 	checks = append(checks, map[string]any{"name": "go-test", "paths": []string{"scripts/**"}})
-	environments = append(environments, map[string]any{"name": "copilot"})
+	environments = append(environments, map[string]any{"name": "copilot"}, map[string]any{"name": "github-pages"})
 
 	egress.WriteString("[class.aws]\nhosts = [\"a\"]\n[region_set.r]\nmatches = \"z\"\n")
 

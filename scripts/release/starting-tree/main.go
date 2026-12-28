@@ -95,6 +95,10 @@ func run(args []string, root string, git gitFunc, w io.Writer) error {
 	}
 
 	if created {
+		if err := settled(git, pendingenvs.Members()); err != nil {
+			return err
+		}
+
 		_, _ = fmt.Fprintln(w, "✅ 外すものはありません（管理アカウントだけの木です）")
 
 		return nil

@@ -165,7 +165,7 @@ check-run を、昇格が待つ `line-gate` の context に混ぜないためで
 できた木に検査を掛ける。宣言と文書の検査と Go のテスト、残る root の `terraform validate`・`terraform test`・TFLint と
 Security の道具、Policy Test である。完成の木でなければ作るものが無いので、各 job はそう述べて残りを省く。
 
-`repo-lint` の部分 `starting-tree-check` は、どの Pull Request でも走る。一時ディレクトリで木を作り、残るべきものの一覧と
+`repo-lint` の部分 `starting-tree-check` は、線に入るどの Pull Request でも走る。一時ディレクトリで木を作り、残るべきものの一覧と
 照らす。道具と一覧はコードも宣言も共有しないので、外し過ぎが期待も一緒に縮めることはない。
 
 `starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが2つある。

@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -27,6 +28,7 @@ import (
 	"scripts/lib/gitenv"
 	"scripts/lib/gittree"
 	"scripts/lib/pendingenvs"
+	"scripts/lib/workdir"
 	"scripts/lib/xerrors"
 )
 
@@ -106,12 +108,12 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 }
 
 func runCheck(root string, exe runner, w io.Writer) error {
-	work, err := os.MkdirTemp("", "starting-tree-check-")
+	work, cleanup, err := workdir.Temp("", "starting-tree-check-")
 	if err != nil {
 		return xerrors.Join(errRead, err)
 	}
 
-	defer func() { _ = os.RemoveAll(work) }()
+	defer cleanup()
 
 	dir := filepath.Join(work, "tree")
 	if err := writeIndex(root, dir, exe); err != nil {
@@ -188,12 +190,12 @@ func writeIndex(root, dir string, exe runner) error {
 var stageNames = map[stageKind]string{stageComplete: "complete", stagePartial: "partial", stageStarting: "starting"}
 
 func runStage(root string, exe runner, w io.Writer) error {
-	dir, err := os.MkdirTemp("", "starting-tree-check-")
+	dir, cleanup, err := workdir.Temp("", "starting-tree-check-")
 	if err != nil {
 		return xerrors.Join(errRead, err)
 	}
 
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer cleanup()
 
 	if err := writeIndex(root, dir, exe); err != nil {
 		return err
@@ -231,12 +233,12 @@ func runCompare(root, base string, exe runner, w io.Writer) error {
 
 // loadStage は、commit の木（空なら index の木）を写しに書き出して読みます。段が want でなければ errStage。
 func loadStage(root, commit string, want stageKind, exe runner) (tree, error) {
-	dir, err := os.MkdirTemp("", "starting-tree-check-")
+	dir, cleanup, err := workdir.Temp("", "starting-tree-check-")
 	if err != nil {
 		return nil, xerrors.Join(errRead, err)
 	}
 
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer cleanup()
 
 	if commit == "" {
 		err = writeIndex(root, dir, exe)
@@ -348,12 +350,60 @@ func stage(dir string) (stageKind, []string, error) {
 		}
 	}
 
+	marked, err := bringingUp(dir, envs.Unplaced)
+	if err != nil {
+		return "", nil, err
+	}
+
 	switch {
 	case len(envs.Pending) == 0:
 		return stageComplete, nil, nil
-	case len(envs.Unplaced) == len(members):
+	case len(envs.Unplaced) == len(members) && marked == "":
 		return stageStarting, envs.Unplaced, nil
 	default:
 		return stagePartial, slices.Clone(envs.Unplaced), nil
 	}
+}
+
+// bringingUp は、branches.json の行のうち、足している途中の印（bringing_up。ADR-0603 決定50）の在る行の env を返します。無ければ空。
+// 印が true でない、2つ以上在る、メンバーの env の行でない、root の無い env（unplaced）の行に印が無い（同 決定12）のは errStage です。
+func bringingUp(dir string, unplaced []string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, branchesFile)) //nolint:gosec // 自分が書き出した写しの下だけを読む
+	if err != nil {
+		return "", xerrors.Join(errStage, err)
+	}
+
+	// struct で受けると、大文字と小文字だけが違う鍵も印に読む。
+	var decl struct {
+		Deploy []map[string]json.RawMessage `json:"deploy"`
+	}
+	if err := json.Unmarshal(raw, &decl); err != nil {
+		return "", xerrors.Wrapf(errStage, "%s: 読めません: %v", branchesFile, err)
+	}
+
+	marked := ""
+
+	for _, row := range decl.Deploy {
+		var env string
+		if err := json.Unmarshal(row["env"], &env); err != nil {
+			return "", xerrors.Wrapf(errStage, "%s: env を読めない行が在ります: %v", branchesFile, err)
+		}
+
+		mark, ok := row["bringing_up"]
+
+		switch {
+		case !ok && slices.Contains(unplaced, env):
+			return "", xerrors.Wrapf(errStage, "%s: root の無い %s の行に、足している途中の印（bringing_up）がありません", branchesFile, env)
+		case !ok:
+			continue
+		case string(mark) != "true" || !slices.Contains(members, env):
+			return "", xerrors.Wrapf(errStage, "%s: %s の行の bringing_up が %s です。書けるのは、メンバーの env の行の true だけです", branchesFile, env, mark)
+		case marked != "":
+			return "", xerrors.Wrapf(errStage, "%s: bringing_up が %s と %s の2つの行に在ります", branchesFile, marked, env)
+		}
+
+		marked = env
+	}
+
+	return marked, nil
 }

@@ -51,8 +51,16 @@ func Test_run(t *testing.T) {
 
 		first := changedFiles(t, root)
 
-		require.NoError(t, run([]string{"apply"}, root, runGit(root), &out))
+		// 1回目の変更を index に載せる前は、2回目を始めない。作り直しが、書きかけを上書きする。
+		require.ErrorIs(t, run([]string{"apply"}, root, runGit(root), &out), errDirty)
 		assert.Equal(t, first, changedFiles(t, root))
+
+		_, err := runGit(root)("add", "-A")
+		require.NoError(t, err)
+		staged := changedFiles(t, root)
+
+		require.NoError(t, run([]string{"apply"}, root, runGit(root), &out))
+		assert.Equal(t, staged, changedFiles(t, root))
 		assert.Contains(t, out.String(), "外すものはありません")
 	})
 
@@ -74,6 +82,9 @@ func Test_run(t *testing.T) {
 		"知らない種類の workflow が在る":   func(f map[string]string) { f[workflowDir+"terraform-new-dev.yaml"] = "on: {}\n" },
 		"ruleset が足りない":          func(f map[string]string) { delete(f, rulesetDir+"develop.json") },
 		"JSON を読めない":             func(f map[string]string) { f[checksFile] = "{" },
+		"environment の行が1つ足りない": func(f map[string]string) {
+			f[environmentsFile] = strings.Replace(f[environmentsFile], "dev-ops-plan", "other", 1)
+		},
 	} {
 		t.Run(name+"なら、何も書かずに落ちる", func(t *testing.T) {
 			t.Parallel()

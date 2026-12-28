@@ -165,7 +165,7 @@ complete tree, and `starting-tree.yaml` runs the checks on the result: the check
 `terraform validate`, `terraform test`, TFLint and the Security tools on the remaining roots, and the Policy Tests. On a tree that is not
 complete, there is nothing to make, so each job says so and skips the rest.
 
-The part `starting-tree-check` of `repo-lint` runs on every Pull Request. It makes the tree in a temporary directory and compares it
+The part `starting-tree-check` of `repo-lint` runs on every Pull Request into a line. It makes the tree in a temporary directory and compares it
 with a list of what must remain. The tool and the list share neither code nor declarations, so removing too much cannot also shrink what is expected.
 
 `starting-tree.yaml` is not required (`required: false` in `checks.json`), because it repeats the longest checks on a second tree. This gives up two things.

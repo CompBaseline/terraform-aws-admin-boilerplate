@@ -106,6 +106,18 @@ func Test_dropByField(t *testing.T) {
 		assert.JSONEq(t, `[{"n": "develop"}, {"m": "dev"}]`, got)
 	})
 
+	for name, src := range map[string]string{
+		"当たる行の無い値が在る": `[{"n": "dev"}]`,
+		"同じ値の行が2つ在る":  `[{"n": "dev"}, {"n": "stg"}, {"n": "stg"}]`,
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			_, err := dropByField(src, "n", []string{"dev", "stg"})
+			require.ErrorIs(t, err, errShape)
+			assert.ErrorContains(t, err, "stg の行が")
+		})
+	}
+
 	t.Run("行が object でなければ errShape", func(t *testing.T) {
 		t.Parallel()
 		_, err := dropByField(`[1]`, "n", nil)
@@ -164,6 +176,12 @@ func Test_editMockRoots(t *testing.T) {
 		got, err := editMockRoots(`{"policy_plan": {"env_mock_roots": {"a": {"dir": "env/admin/identity"}, "b": {"dir": "env/dev"}, "c": {"dir": "env/dev/identity"}}}}`, []string{"dev"})
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"policy_plan": {"env_mock_roots": {"a": {"dir": "env/admin/identity"}}}}`, got)
+	})
+
+	t.Run("identity root の行が無ければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := editMockRoots(`{"policy_plan": {"env_mock_roots": {"a": {"dir": "env/admin/identity"}, "b": {"dir": "env/dev"}}}}`, []string{"dev"})
+		require.ErrorIs(t, err, errShape)
 	})
 }
 

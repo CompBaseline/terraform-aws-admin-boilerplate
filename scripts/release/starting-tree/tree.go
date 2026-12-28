@@ -24,9 +24,10 @@ type tree struct {
 	removed map[string]bool
 }
 
-// openTree は、追跡するファイルに変更の無いことを確かめて木を開きます。変更が在ると、失敗した後に戻せません。
+// openTree は、作業ツリーに変更も追跡していないファイルも無いことを確かめて木を開きます。在ると、失敗した後に戻せません。後の作り直しは、
+// 追跡していない生成物（.codex/rules/ の下など）を消しうる。
 func openTree(root string, git gitFunc) (*tree, error) {
-	status, err := git("status", "--porcelain", "--untracked-files=no")
+	status, err := git("status", "--porcelain")
 	if err != nil {
 		return nil, err
 	}
@@ -46,6 +47,41 @@ func openTree(root string, git gitFunc) (*tree, error) {
 	}
 
 	return t, nil
+}
+
+// settled は、開始の木が、作り直しで書き換えても失うものの無い木かを確かめます。index に載っていない変更か追跡していないファイルが在れば
+// errDirty、消したはずのファイルが残っていれば errState です。
+func settled(git gitFunc, members []string) error {
+	status, err := git("status", "--porcelain")
+	if err != nil {
+		return err
+	}
+
+	for line := range strings.Lines(status) {
+		if len(line) < 2 || line[1] != ' ' {
+			return xerrors.Wrapf(errDirty, "%s（index に載せるか、%s で始める前の木に戻す）", strings.TrimSpace(line), restore)
+		}
+	}
+
+	args := []string{"ls-files", "-z", "--"}
+
+	for _, env := range members {
+		args = append(args, "env/"+env)
+		for _, k := range workflowKinds {
+			args = append(args, workflowDir+k+"-"+env+".yaml")
+		}
+	}
+
+	left, err := git(args...)
+	if err != nil {
+		return err
+	}
+
+	if files := split0(left); len(files) != 0 {
+		return xerrors.Wrapf(errState, "root は無いのに %s が残っています。%s で始める前の木に戻す", files[0], restore)
+	}
+
+	return nil
 }
 
 func split0(s string) []string {

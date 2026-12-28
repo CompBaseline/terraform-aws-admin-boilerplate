@@ -372,9 +372,10 @@ jobs:
           done
         shell: bash
 
-      - name: Run the Security tools on the remaining roots
+      # env の root は module を呼ぶだけなので、呼ぶ先も渡す。env だけでは、Checkov が見る resource が0件になって落ちる。
+      - name: Run the Security tools on the remaining tree
         if: steps.tree.outputs.stage == 'complete'
-        run: make -k checkov kics semgrep trivy-config TF_ROOTS=env RUNNER_MODE=host
+        run: make -k checkov kics semgrep trivy-config RUNNER_MODE=host
 
   # Policy のテストと、plan への適用。
   policy:
@@ -523,9 +524,11 @@ jobs:
         if: steps.tree.outputs.stage == 'complete'
         run: make tf-policy TF_UNITS_DIR="$RUNNER_TEMP/units" RUNNER_MODE=host
 
-      - name: The admin root was among the plans
+      # 結果の単位は Policy の package。plan の入力が管理アカウントの root だけであることは、tf-policy が木と照らす。
+      - name: The five env policies were applied
         if: steps.tree.outputs.stage == 'complete'
         run: |
           got=$(jq -r '[.units[].unit] | sort | join(" ")' "$RUNNER_TEMP/units/tf-policy-env.json")
-          if [ "$got" != 'env-admin-identity' ]; then echo "::error::tf-policy-env が見た対象が違います: $got"; exit 1; fi
+          want='plan.env_deployment_identity_plan_reads plan.env_deployment_identity_wildcard_allows plan.env_guardduty_wiring plan.env_ops_ledger plan.env_state_backend_bucket'
+          if [ "$got" != "$want" ]; then echo "::error::tf-policy-env が見た対象が違います: $got"; exit 1; fi
         shell: bash

@@ -17,12 +17,23 @@ func Test_openTree(t *testing.T) {
 	t.Run("追跡するファイルだけを載せる", func(t *testing.T) {
 		t.Parallel()
 
-		root := repo(t, map[string]string{"a.md": "a"})
-		require.NoError(t, os.WriteFile(filepath.Join(root, "b.md"), nil, 0o600))
+		root := repo(t, map[string]string{"a.md": "a", ".gitignore": "tmp\n"})
+		require.NoError(t, os.WriteFile(filepath.Join(root, "tmp"), nil, 0o600))
 
 		tr, err := openTree(root, runGit(root))
 		require.NoError(t, err)
-		assert.Equal(t, map[string]bool{"a.md": true}, tr.tracked)
+		assert.Equal(t, map[string]bool{"a.md": true, ".gitignore": true}, tr.tracked)
+	})
+
+	t.Run("追跡していないファイルが在れば errDirty", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, map[string]string{"a.md": "a"})
+		require.NoError(t, os.WriteFile(filepath.Join(root, "b.md"), nil, 0o600))
+
+		_, err := openTree(root, runGit(root))
+		require.ErrorIs(t, err, errDirty)
+		assert.ErrorContains(t, err, "b.md")
 	})
 
 	t.Run("git が落ちれば、その誤りを返す", func(t *testing.T) {
@@ -31,6 +42,58 @@ func Test_openTree(t *testing.T) {
 		boom := errors.New("boom")
 		_, err := openTree(t.TempDir(), func(...string) (string, error) { return "", boom })
 		require.ErrorIs(t, err, boom)
+	})
+}
+
+func Test_settled(t *testing.T) {
+	t.Parallel()
+
+	members := []string{"dev"}
+
+	t.Run("変更がすべて index に載っていれば通す", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, map[string]string{"a.md": "a"})
+		require.NoError(t, os.WriteFile(filepath.Join(root, "a.md"), []byte("b"), 0o600))
+		_, err := runGit(root)("add", "-A")
+		require.NoError(t, err)
+		require.NoError(t, settled(runGit(root), members))
+	})
+
+	for name, c := range map[string]struct {
+		files map[string]string
+		write string
+		want  error
+	}{
+		"index に載っていない変更が在る":    {map[string]string{"a.md": "a"}, "a.md", errDirty},
+		"追跡していないファイルが在る":        {map[string]string{"a.md": "a"}, "b.md", errDirty},
+		"env のファイルが残っている":       {map[string]string{"env/dev/tests/x.tftest.hcl": ""}, "", errState},
+		"env の workflow が残っている": {map[string]string{workflowDir + "terraform-plan-dev.yaml": ""}, "", errState},
+	} {
+		t.Run(name+"なら落ちる", func(t *testing.T) {
+			t.Parallel()
+
+			root := repo(t, c.files)
+			if c.write != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(root, c.write), []byte("書きかけ"), 0o600))
+			}
+
+			require.ErrorIs(t, settled(runGit(root), members), c.want)
+		})
+	}
+
+	t.Run("git が落ちれば、その誤りを返す", func(t *testing.T) {
+		t.Parallel()
+
+		boom := errors.New("boom")
+		require.ErrorIs(t, settled(func(...string) (string, error) { return "", boom }, members), boom)
+		require.ErrorIs(t, settled(func(args ...string) (string, error) {
+			if args[0] == "status" {
+				return "", nil
+			}
+
+			return "", boom
+		}, members), boom)
 	})
 }
 

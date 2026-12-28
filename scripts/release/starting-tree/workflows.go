@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -75,7 +76,7 @@ func dropWorkflows(t *tree, members []string) error {
 }
 
 func driftJobs(members []string) []string {
-	var out []string
+	out := make([]string, 0, 4*len(members)) //nolint:mnd // 下で足す4つ
 	for _, env := range members {
 		out = append(out, "drift-target-"+env, "drift-infra-code-gate-"+env, "drift-"+env+"-identity", "drift-"+env+"-workload")
 	}
@@ -84,7 +85,7 @@ func driftJobs(members []string) []string {
 }
 
 func planGateJobs(members []string) []string {
-	var out []string
+	out := make([]string, 0, len(members))
 	for _, env := range members {
 		out = append(out, "call-terraform-plan-"+env)
 	}
@@ -262,18 +263,10 @@ func dropMakeTargets(t *tree, members []string) error {
 }
 
 func missing(targets map[string]string, lists map[string]bool) string {
-	var out []string
-	for n := range targets {
-		out = append(out, n)
-	}
+	names := slices.AppendSeq(slices.Collect(maps.Keys(targets)), maps.Keys(lists))
+	slices.Sort(names)
 
-	for n := range lists {
-		out = append(out, n)
-	}
-
-	slices.Sort(out)
-
-	return strings.Join(out, ", ")
+	return strings.Join(names, ", ")
 }
 
 func makeNames(members []string) (map[string]string, map[string]bool) {
