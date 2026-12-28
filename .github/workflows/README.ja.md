@@ -191,7 +191,7 @@ ruleset が直接 required とする context は、merge の前に**報告され
 `make required-check-lint` が、`rulesets/` の宣言と `checks.json` と `branches.json` を入力に次を見る（ADR-0603 決定19・20。規則の
 全体は [`scripts/README.md`](../../scripts/README.md) の `required-check-lint/` の行）。
 
-- 直接 required とする各 context を報告する job がちょうど1つあり、reusable workflow を呼ばず、`name:` を持たず、
+- 直接 required とする各 context を報告する job がちょうど1つあり、reusable workflow を呼ばず、`name:` と `strategy:` を持たず、
   その workflow が `workflow_call` を持たず、`pull_request` が上の形であること。`branches:` を置くなら、線の ruleset が required とする検査の check-triggers の印の間を除き、その印の
   集合は context を required とする ruleset の対象と同じもの（線の ruleset は `gate`、デプロイブランチの ruleset のすべてが required と
   するなら `deploy-env`、1つだけなら `deploy-env:<その env>`）であること。デプロイブランチの ruleset が required とする context の workflow は、`pull_request` の `types` に

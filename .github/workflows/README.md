@@ -190,7 +190,7 @@ or between the check-triggers markers (ADR-0603 decision 16). `line-gate` report
 `make required-check-lint` takes the `rulesets/` declarations, `checks.json`, and `branches.json` as input and checks the following (ADR-0603 decisions 19 and 20; the full rules
 are in the `required-check-lint/` row of [`scripts/README.md`](../../scripts/README.md)).
 
-- Exactly one job reports each directly required context; it does not call a reusable workflow and has no `name:`;
+- Exactly one job reports each directly required context; it does not call a reusable workflow and has no `name:` or `strategy:`;
   its workflow has no `workflow_call`; and `pull_request` has the shape above. If `branches:` is placed, except between the check-triggers markers of a check the line rulesets require, its marker's
   set is the same as the target of the ruleset that requires the context (`gate` for the line rulesets; `deploy-env` if the ruleset of every deploy branch requires it;
   `deploy-env:<that env>` if only one does). The workflow of a context required by the ruleset of a deploy branch has, in `pull_request` `types`,

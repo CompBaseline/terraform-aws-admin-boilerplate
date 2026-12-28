@@ -542,7 +542,7 @@ func directJobFindings(context, set string, one bool, d wfDoc, j wfJob, canon fu
 	return findings
 }
 
-// directShapeFindings は、直接 required の context を報告する job j が reusable workflow を呼ばず、name: を持たず、
+// directShapeFindings は、直接 required の context を報告する job j が reusable workflow を呼ばず、name: と strategy: を持たず、
 // その workflow d が workflow_call を持たないことを検査します。どれも、報告される context の名前を job の ID から変える。
 func directShapeFindings(d wfDoc, j wfJob, add func(int, string, ...any)) {
 	if k, _ := j.get("uses"); k != nil {
@@ -553,6 +553,9 @@ func directShapeFindings(d wfDoc, j wfJob, add func(int, string, ...any)) {
 	}
 	if k, _ := j.get("name"); k != nil {
 		add(k.Line, "を報告する job に name: を置かないでください。報告される context が job の ID と違う名前になります")
+	}
+	if k, _ := j.get("strategy"); k != nil {
+		add(k.Line, "を報告する job に strategy: を置かないでください。matrix の job は、値を付けた名前で報告されます")
 	}
 }
 

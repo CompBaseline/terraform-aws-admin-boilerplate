@@ -1463,6 +1463,8 @@ func Test_linesRulesetFindings(t *testing.T) {
 			"promotion-compat を欠く": {named("ci-gate", "commitlint"), "（実際: [ci-gate, commitlint]）"},
 			"commitlint を欠く":       {named("ci-gate", "promotion-compat"), "（実際: [ci-gate, promotion-compat]）"},
 			"ほかの context も持つ":      {named("ci-gate", "promotion-compat", "commitlint", "x"), "（実際: [ci-gate, promotion-compat, commitlint, x]）"},
+			"1つを欠き、ほかを重ねて3つにする":    {named("ci-gate", "promotion-compat", "promotion-compat"), "（実際: [ci-gate, promotion-compat, promotion-compat]）"},
+			"1つをほかの名前に替えて3つにする":    {named("ci-gate", "promotion-compat", "x"), "（実際: [ci-gate, promotion-compat, x]）"},
 			"同じ context を2つ持つ":     {named("ci-gate", "promotion-compat", "commitlint", "commitlint"), "（実際: [ci-gate, promotion-compat, commitlint, commitlint]）"},
 		} {
 			t.Run(role+" の ruleset が "+name+"なら、そのファイルの違反", func(t *testing.T) {
@@ -2699,15 +2701,16 @@ func Test_directReporterFindings(t *testing.T) {
 func Test_directShapeFindings(t *testing.T) {
 	t.Parallel()
 
-	t.Run("uses・workflow_call・name を、この順に報せる", func(t *testing.T) {
+	t.Run("uses・workflow_call・name・strategy を、この順に報せる", func(t *testing.T) {
 		t.Parallel()
-		d := parsed(t, "wf/a.yaml", "on:\n  workflow_call:\njobs:\n  x:\n    name: X\n    uses: ./a.yaml\n")
+		d := parsed(t, "wf/a.yaml", "on:\n  workflow_call:\njobs:\n  x:\n    name: X\n    strategy:\n      matrix:\n        shard: [1]\n    uses: ./a.yaml\n")
 		add, got := recordAdd()
 		directShapeFindings(d, d.jobs[0], add)
-		require.Len(t, *got, 3)
+		require.Len(t, *got, 4)
 		assert.Contains(t, (*got)[0], "reusable workflow を呼んでいます")
 		assert.Contains(t, (*got)[1], "workflow_call を持っています")
 		assert.Contains(t, (*got)[2], "name: を置かないでください")
+		assert.Contains(t, (*got)[3], "strategy: を置かないでください")
 	})
 
 	t.Run("どれも無ければ違反なし", func(t *testing.T) {
@@ -2842,6 +2845,7 @@ func Test_branchMarkerFindings(t *testing.T) {
 		want     int
 	}{
 		"check-triggers の区間の中なら、線の集合では印を求めない":    {region, setGate, 0},
+		"check-triggers の区間の中でも、違う集合の印なら違反":      {strings.Replace(region, "branches:\n", "branches: # branch-set: other\n", 1), setGate, 1},
 		"check-triggers の区間の中でも、線でない集合なら違反":      {region, setDeployEnv, 1},
 		"check-triggers の区間の中でも、集合を決められなければ違反":   {region, setAny, 1},
 		"check-triggers の区間の外なら、線の集合でも違反":        {outside, setGate, 1},
@@ -2875,7 +2879,7 @@ func Test_inTriggers(t *testing.T) {
 
 	const src = "on:\n  # check-triggers:begin\n  pull_request:\n    branches:\n  # check-triggers:end\njobs:\n  x:\n    runs-on: u\n"
 	for line, want := range map[int]bool{1: false, 2: false, 3: true, 4: true, 5: false, 6: false} {
-		t.Run("印の行と区間の外は偽（"+strconv.Itoa(line)+" 行目）", func(t *testing.T) {
+		t.Run("区間の中の行だけが真（"+strconv.Itoa(line)+" 行目）", func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, want, inTriggers(parsed(t, "wf/a.yaml", src), line))
 		})

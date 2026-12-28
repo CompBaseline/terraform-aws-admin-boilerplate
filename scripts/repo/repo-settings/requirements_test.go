@@ -175,6 +175,7 @@ func Test_rulesetRequirements(t *testing.T) {
 				writeFile(t, root, s.path, rulesetFixture(s.name, s.include, s.role == roleLine, contexts...))
 			}
 		}
+		fails("required を空にする", errRulesetDrift, rewrite(nil))
 		for j, ctx := range s.contexts {
 			fails("required の "+ctx+" を外す", errRulesetDrift, rewrite(slices.Delete(slices.Clone(s.contexts), j, j+1)))
 			fails("required の "+ctx+" を重ねる", errRulesetDrift, rewrite(append(slices.Clone(s.contexts), ctx)))
