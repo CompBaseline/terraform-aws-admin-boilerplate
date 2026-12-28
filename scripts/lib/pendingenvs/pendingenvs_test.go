@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -67,9 +66,9 @@ func TestEnvs_Placed(t *testing.T) {
 	t.Run("root の無い env だけを、順を変えずに除く", func(t *testing.T) {
 		t.Parallel()
 
-		in := []string{"prd", "admin", "dev"}
-		assert.Equal(t, []string{"admin", "dev"}, Envs{Pending: []string{"dev", "prd"}, Unplaced: []string{"prd"}}.Placed(in))
-		assert.Equal(t, []string{"prd", "admin", "dev"}, in, "渡した一覧を書き換えない")
+		in := []string{"prd", "dev", "admin"}
+		assert.Equal(t, []string{"dev", "admin"}, Envs{Pending: []string{"dev", "prd"}, Unplaced: []string{"prd"}}.Placed(in))
+		assert.Equal(t, []string{"prd", "dev", "admin"}, in, "渡した一覧を書き換えない")
 	})
 
 	t.Run("何も名指さなければ、渡した一覧のまま返す", func(t *testing.T) {
@@ -78,60 +77,76 @@ func TestEnvs_Placed(t *testing.T) {
 	})
 }
 
+// tree は、宣言 value と、空のファイル paths を持つ木を作り、その root を返す。
+func tree(t *testing.T, value string, paths ...string) string {
+	t.Helper()
+
+	root := t.TempDir()
+	write := func(name, src string) {
+		require.NoError(t, os.MkdirAll(filepath.Join(root, filepath.Dir(name)), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(src), 0o600))
+	}
+	write(DeclFile, `{"root_decl": {"management_env": "admin"`+value+`}}`)
+
+	for _, name := range paths {
+		write(name, "")
+	}
+
+	return root
+}
+
 func TestRead(t *testing.T) {
 	t.Parallel()
+
+	const dev = `, "pending_envs": ["dev"]`
 
 	t.Run("名指した env を、root の無いものと、両方在るものに分ける", func(t *testing.T) {
 		t.Parallel()
 
-		m := decl(`["dev", "log-archive", "prd"]`)
-		m["r/env/log-archive/backend.tf"], m["r/env/log-archive/identity/backend.tf"] = "", ""
-
-		got, err := Read(files(m), "r")
+		root := tree(t, `, "pending_envs": ["dev", "log-archive", "prd"]`, "env/log-archive/main.tf", "env/log-archive/identity/providers.tf")
+		got, err := Read(os.ReadFile, os.ReadDir, root)
 		require.NoError(t, err)
 		assert.Equal(t, Envs{Pending: []string{"dev", "log-archive", "prd"}, Unplaced: []string{"dev", "prd"}}, got)
+	})
+
+	t.Run("鍵が無ければ、root の無い env が在っても空", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := Read(os.ReadFile, os.ReadDir, tree(t, ""))
+		require.NoError(t, err)
+		assert.Equal(t, Envs{}, got)
 	})
 
 	t.Run("名指していない env は、root が無くても返さない", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := Read(files(decl(`["dev"]`)), "r")
+		got, err := Read(os.ReadFile, os.ReadDir, tree(t, dev))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"dev"}, got.Unplaced)
 	})
 
-	t.Run("リポジトリの宣言を読める", func(t *testing.T) {
+	t.Run("直下に .tf の無いディレクトリは、root と数えない", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := Read(os.ReadFile, repo)
+		got, err := Read(os.ReadFile, os.ReadDir, tree(t, dev, "env/dev/README.md", "env/dev/tests/a.tf", "env/dev/x.tf/keep"))
 		require.NoError(t, err)
+		assert.Equal(t, []string{"dev"}, got.Unplaced)
 	})
 
-	t.Run("名指した env の root が片方だけなら ErrDecl", func(t *testing.T) {
-		t.Parallel()
+	for _, dir := range []string{"env/dev", "env/dev/identity"} {
+		t.Run("名指した env の root が "+dir+" だけなら ErrDecl", func(t *testing.T) {
+			t.Parallel()
 
-		for _, dir := range []string{"env/dev", "env/dev/identity"} {
-			m := decl(`["dev"]`)
-			m["r/"+dir+"/backend.tf"] = ""
-
-			_, err := Read(files(m), "r")
-			require.ErrorIs(t, err, ErrDecl, dir)
-		}
-	})
+			_, err := Read(os.ReadFile, os.ReadDir, tree(t, dev, dir+"/main.tf"))
+			require.ErrorIs(t, err, ErrDecl)
+		})
+	}
 
 	t.Run("root の有無を確かめられなければ ErrDecl で、無いとは読まない", func(t *testing.T) {
 		t.Parallel()
 
 		denied := errors.New("permission denied")
-		base := files(decl(`["dev"]`))
-
-		_, err := Read(func(name string) ([]byte, error) {
-			if strings.HasSuffix(name, "backend.tf") {
-				return nil, denied
-			}
-
-			return base(name)
-		}, "r")
+		_, err := Read(os.ReadFile, func(string) ([]fs.DirEntry, error) { return nil, denied }, tree(t, dev))
 		require.ErrorIs(t, err, ErrDecl)
 		require.ErrorIs(t, err, denied)
 	})
@@ -156,6 +171,8 @@ func Test_declared(t *testing.T) {
 		"配列でない":         decl(`"dev"`),
 		"空の配列":          decl(`[]`),
 		"重複":            decl(`["dev", "dev"]`),
+		"離れた重複":         decl(`["dev", "stg", "dev"]`),
+		"鍵の大文字が違う宣言":    {"r/" + DeclFile: `{"ROOT_DECL": {"pending_envs": ["dev"]}}`},
 		"管理アカウントの env":  decl(`["admin"]`),
 		"メンバーに無い env":   decl(`["dev", "ghost"]`),
 		"文字列でない要素":      decl(`["dev", 1]`),

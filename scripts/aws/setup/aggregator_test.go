@@ -245,7 +245,7 @@ func Test_expectedAggregation(t *testing.T) {
 
 		root := filepath.Join(filepath.Dir(self), "..", "..", "..")
 		o := testOptions()
-		o.usecase, o.readFile = filepath.Join(root, "usecases", "security-tooling"), os.ReadFile
+		o.usecase, o.readFile, o.readDir = filepath.Join(root, "usecases", "security-tooling"), os.ReadFile, os.ReadDir
 
 		ids := map[string]string{}
 		for i, env := range []string{"admin", "security", "log-archive", "dev", "stg", "prd"} {
@@ -255,7 +255,7 @@ func Test_expectedAggregation(t *testing.T) {
 		sources, regions, err := expectedAggregation(o, ids, "aws")
 		require.NoError(t, err)
 
-		pending, err := pendingenvs.Read(os.ReadFile, root)
+		pending, err := pendingenvs.Read(os.ReadFile, os.ReadDir, root)
 		require.NoError(t, err)
 
 		envs := []string{}
@@ -327,30 +327,29 @@ func Test_expectedAggregation(t *testing.T) {
 	})
 }
 
+// aggPendingFiles は、security までを立ち上げ、dev は引き渡し中で、stg と prd の root がまだ無い木。gone は、そこから除くファイル。
+func aggPendingFiles(gone ...string) map[string]string {
+	m := withFile(aggFiles(), "../../"+pendingenvs.DeclFile, `{"root_decl": {"pending_envs": ["dev", "stg", "prd"]}}`)
+
+	for _, env := range []string{"stg", "prd"} {
+		delete(m, path.Join(testUsecase, envRootsFromSectool, env, "providers.tf"))
+	}
+
+	m[path.Join(testUsecase, envRootsFromSectool, "dev/identity/main.tf")] = ""
+
+	for _, f := range gone {
+		delete(m, path.Join(testUsecase, envRootsFromSectool, f))
+	}
+
+	return m
+}
+
 func runExpectedAggregationPendingCases(t *testing.T) {
 	t.Helper()
 
-	// security までを立ち上げ、dev は引き渡し中で、stg と prd の root がまだ無い木。
-	files := func(gone ...string) map[string]string {
-		m := withFile(aggFiles(), "../../"+pendingenvs.DeclFile, `{"root_decl": {"pending_envs": ["dev", "stg", "prd"]}}`)
-		for _, env := range []string{"stg", "prd"} {
-			delete(m, path.Join(testUsecase, envRootsFromSectool, env, "providers.tf"))
-		}
-
-		for _, dir := range []string{"dev", "dev/identity"} {
-			m[path.Join(testUsecase, envRootsFromSectool, dir, "backend.tf")] = ""
-		}
-
-		for _, f := range gone {
-			delete(m, path.Join(testUsecase, envRootsFromSectool, f))
-		}
-
-		return m
-	}
-
 	run := func(m, ids map[string]string) ([]aggregatorSource, error) {
 		o := aggOptions()
-		o.readFile = readFiles(m)
+		o.readFile, o.readDir = readFiles(m), readDirs(m)
 		sources, _, err := expectedAggregation(o, ids, "aws")
 
 		return sources, err
@@ -363,7 +362,7 @@ func runExpectedAggregationPendingCases(t *testing.T) {
 		delete(ids, "stg")
 		delete(ids, "prd")
 
-		got, err := run(files(), ids)
+		got, err := run(aggPendingFiles(), ids)
 		require.NoError(t, err)
 		assert.Equal(t, []aggregatorSource{{"admin", auditAdmin}, {"dev", aggDev()}, {"log-archive", aggAccount("7")}, {"security", aggSecurity()}}, got)
 	})
@@ -373,37 +372,54 @@ func runExpectedAggregationPendingCases(t *testing.T) {
 
 		ids := aggIDs()
 		ids["prd"] = ids["dev"]
-		_, err := run(files(), ids)
+		_, err := run(aggPendingFiles(), ids)
 		require.ErrorIs(t, err, errAWSResponse)
 	})
 
 	t.Run("引き渡し中の env の providers.tf が無ければ errDeclShape", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := run(files("dev/providers.tf"), aggIDs())
+		m := aggPendingFiles("dev/providers.tf")
+		m[path.Join(testUsecase, envRootsFromSectool, "dev/main.tf")] = ""
+		_, err := run(m, aggIDs())
 		require.ErrorIs(t, err, errDeclShape)
+		require.NotErrorIs(t, err, pendingenvs.ErrDecl)
 	})
 
+	// 次の2件は、root の provider をすべて読める木で、宣言の誤りだけが止める。
 	t.Run("名指した env の root が片方だけなら errDeclShape", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := run(files("dev/identity/backend.tf"), aggIDs())
+		m := withFile(aggFiles(), "../../"+pendingenvs.DeclFile, `{"root_decl": {"pending_envs": ["dev"]}}`)
+		_, err := run(m, aggIDs())
 		require.ErrorIs(t, err, errDeclShape)
+		require.ErrorIs(t, err, pendingenvs.ErrDecl)
 	})
 
 	t.Run("名指していない env の root が無ければ errDeclShape", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := run(withFile(files(), "../../"+pendingenvs.DeclFile, `{"root_decl": {"pending_envs": ["dev", "stg"]}}`), aggIDs())
+		_, err := run(withFile(aggPendingFiles(), "../../"+pendingenvs.DeclFile, `{"root_decl": {"pending_envs": ["dev", "stg"]}}`), aggIDs())
 		require.ErrorIs(t, err, errDeclShape)
 	})
 
 	t.Run("宣言を読めなければ errDeclShape", func(t *testing.T) {
 		t.Parallel()
 
-		m := files()
+		m := aggFiles()
 		delete(m, aggDecl())
 		_, err := run(m, aggIDs())
+		require.ErrorIs(t, err, errDeclShape)
+		require.ErrorIs(t, err, pendingenvs.ErrDecl)
+	})
+
+	t.Run("root の無い env を除いた期待が空なら errDeclShape", func(t *testing.T) {
+		t.Parallel()
+
+		m := aggPendingFiles()
+		ab := path.Join(testUsecase, accountBaselineFromSectool)
+		m[path.Join(ab, abVariablesFile)] = strings.Replace(abVariablesTF, `contains(["admin", "security", "log-archive", "dev", "stg", "prd"], var.env)`, `contains(["stg"], var.env)`, 1)
+		_, err := run(m, map[string]string{"stg": aggAccount("8")})
 		require.ErrorIs(t, err, errDeclShape)
 	})
 }
@@ -1244,6 +1260,33 @@ func Test_checkAggregator_exitCode(t *testing.T) {
 		code, out := run(t, okAggregatorResponses())
 		assert.Equal(t, 0, code, out)
 		assert.NotContains(t, out, "❌")
+	})
+
+	t.Run("途中の木では、root の無い env が集まっていなくても 0", func(t *testing.T) {
+		t.Parallel()
+
+		stg, prd := aggIDs()["stg"], aggIDs()["prd"]
+		responses := okAggregatorResponses()
+		delete(responses, aggByRegion(stg))
+		delete(responses, aggByRegion(prd))
+
+		groups := []string{}
+		for _, id := range aggPlaced() {
+			if id != stg && id != prd {
+				groups = append(groups, group(id, "15"))
+			}
+		}
+
+		responses[aggByAccount] = counts(groupByAccount, groups...)
+
+		d := testDeps(newFakeAWS(t, responses), "", nil)
+		d.readFile, d.readDir = readFiles(aggPendingFiles()), readDirs(aggPendingFiles())
+
+		var out bytes.Buffer
+
+		code := execute([]string{"sectool-aggregator-check", "-project", testProject, "-region", testRegion, "-usecase", testUsecase}, &out, d)
+		assert.Equal(t, 0, code, out.String())
+		assert.NotContains(t, out.String(), "❌")
 	})
 
 	t.Run("aggregator が0件なら、その行の ❌ と 1", func(t *testing.T) {

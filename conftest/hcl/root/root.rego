@@ -484,6 +484,9 @@ bootstrapping_value := e.value if {
 	e := hcl.direct_attr(hcl.scope_of(bootstrapping_calls[0]), "bootstrapping")
 	hcl.is_literal(e)
 	is_array(e.value)
+	every a in ["count", "for_each"] {
+		not hcl.direct_attr(hcl.scope_of(bootstrapping_calls[0]), a)
+	}
 }
 
 bootstrapping_ok if {
@@ -498,7 +501,7 @@ deny contains msg if {
 	hcl.input_ok
 	pending_ok
 	not bootstrapping_ok
-	msg := sprintf("RT601 [立ち上げの段] env/%v/identity が %s に渡す bootstrapping が、ちょうど1つの、参照や関数の呼び出しを含まない、宣言 pending_envs の env だけの配列ではありません", [management_env, bootstrapping_usecase])
+	msg := sprintf("RT601 [立ち上げの段] env/%v/identity が %s に渡す bootstrapping が、ちょうど1つの count・for_each の無い呼び出しの、参照や関数の呼び出しを含まない、宣言 pending_envs の env だけの配列ではありません", [management_env, bootstrapping_usecase])
 }
 
 deny contains msg if {
@@ -522,7 +525,10 @@ deny contains msg if {
 early_stage if {
 	pending_ok
 	every e in member_envs - {"log-archive"} {
-		e in unplaced_envs
+		e in pending_envs
+	}
+	every d in roots {
+		env_of(d) in {management_env, "log-archive"}
 	}
 }
 
@@ -1118,17 +1124,33 @@ temporary_call_of(c, e) if {
 	}
 }
 
-temporary_usecases(e) := {usecase_of(hcl.module_target(c.dir, c.source)) | some c in provisioning_calls; temporary_call_of(c, e)}
+# 同じ module を別のファイルに重ねた木を見落とさないよう、集合にせず数を残す。
+temporary_usecases(e) := sort([usecase_of(hcl.module_target(c.dir, c.source)) | some c in provisioning_calls; temporary_call_of(c, e)])
 
 deny contains msg if {
 	hcl.input_ok
 	provisioning_envs_ok
 	some e in bootstrapping_envs
 	got := temporary_usecases(e)
-	got != provisioning_usecases
+	got != sort(provisioning_usecases)
 	not not_started(e, got)
-	msg := sprintf("RT402 [払い出しの名前の出所] %s が、立ち上げ中の %s の一時の module の組（%v の <usecase>_<env>。env はリテラル、count・for_each 無し）を持ちません（在るのは %v）。立ち上げが終わったなら bootstrapping と宣言 pending_envs から外す", [management_identity, e, sort(provisioning_usecases), sort(got)])
+	msg := sprintf("RT402 [払い出しの名前の出所] %s が、立ち上げ中の %s の一時の module の組（%v の <usecase>_<env>。env はリテラル、count・for_each 無し）を持ちません（在るのは %v）。立ち上げが終わったなら bootstrapping と宣言 pending_envs から外す", [management_identity, e, sort(provisioning_usecases), got])
 }
+
+# 立ち上げ中でない env の一時の module が残ると、管理アカウント自身の呼び出しが消えても、RT402 と RT501 の件数が1のまま合う。
+deny contains msg if {
+	hcl.input_ok
+	pending_ok
+	some c in provisioning_calls
+	c.dir == management_identity
+	some e in (member_envs - bootstrapping_envs)
+	names_env(c, e)
+	msg := sprintf("RT402 [払い出しの名前の出所] %s の module.%s は %s の一時の module ですが、%s は bootstrapping にありません → 消す", [c.path, c.name, e, e])
+}
+
+names_env(c, e) if c.name == replace(sprintf("%s_%s", [usecase_of(hcl.module_target(c.dir, c.source)), e]), "-", "_")
+
+names_env(c, e) if hcl.literal_string(hcl.direct_attr(call_scope(c), "env")) == e
 
 not_started(e, got) if {
 	e in unplaced_envs
@@ -1292,13 +1314,12 @@ deny contains msg if {
 	some d, side in {sprintf("env/%s/identity", [management_env]): "permission", sprintf("env/%s", [management_env]): "resource"}
 	n := count([c | some c in cost_tag_own_calls; c.dir == d])
 	n != 1
-	not cost_tag_uncalled_yet(d, n)
+	not cost_tag_uncalled_yet(d)
 	msg := sprintf("RT501 [コスト配分タグの入力] 管理アカウントの root %s が usecases/%s を %d 回呼びます（1回を期待。宣言 cost_allocation_tag）", [d, cost_tag[side], n])
 }
 
-cost_tag_uncalled_yet(d, n) if {
-	early_stage
-	n == 0
+cost_tag_uncalled_yet(d) if {
+	uncalled_yet(cost_tag.resource)
 	d == sprintf("env/%s", [management_env])
 	d in roots
 	management_env in required[cost_tag.resource].except

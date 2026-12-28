@@ -50,7 +50,7 @@ func bpaValues(region, id, mode string) map[string]any {
 // placedReimportEnvs は、reimportEnvs から、pending_envs が名指す、どちらの root も無い env を除く。
 func placedReimportEnvs(t *testing.T) []string {
 	t.Helper()
-	pending, err := pendingenvs.Read(os.ReadFile, repoTop)
+	pending, err := pendingenvs.Read(os.ReadFile, os.ReadDir, repoTop)
 	require.NoError(t, err)
 	envs := pending.Placed(reimportEnvs)
 	require.NotEmpty(t, envs)
@@ -59,11 +59,11 @@ func placedReimportEnvs(t *testing.T) []string {
 
 const repoTop = "../../.."
 
-// callsNoAccountBaseline は、pending_envs が空でなく、account-baseline の except に env が在り、その workload root の直下のどの .tf にも
-// usecases/account-baseline が現れないときに真を返す。
+// callsNoAccountBaseline は、pending_envs が空でなく、account-baseline の except に env が在り、その workload root の直下のどの .tf も
+// usecases/account-baseline を source にしないときに真を返す。
 func callsNoAccountBaseline(t *testing.T, root, env string) bool {
 	t.Helper()
-	pending, err := pendingenvs.Read(os.ReadFile, root)
+	pending, err := pendingenvs.Read(os.ReadFile, os.ReadDir, root)
 	require.NoError(t, err)
 	raw, err := os.ReadFile(filepath.Join(root, pendingenvs.DeclFile))
 	require.NoError(t, err)
@@ -84,7 +84,7 @@ func callsNoAccountBaseline(t *testing.T, root, env string) bool {
 	return !slices.ContainsFunc(files, func(f string) bool {
 		src, err := os.ReadFile(f)
 		require.NoError(t, err)
-		return strings.Contains(string(src), "usecases/account-baseline")
+		return regexp.MustCompile(`(?m)^\s*source\s*=\s*"\.\./\.\./usecases/account-baseline"`).Match(src)
 	})
 }
 
@@ -129,6 +129,7 @@ func Test_bpaAddress_まだ呼ばない木の見分け(t *testing.T) {
 		"完成の木では、except に在っても飛ばさない":  {``, `["admin"]`, "", false},
 		"except に無ければ飛ばさない":         {`"pending_envs": ["dev"],`, `[]`, "", false},
 		"main.tf でない .tf が呼べば飛ばさない": {`"pending_envs": ["dev"],`, `["admin"]`, called, false},
+		"コメントに path が在るだけなら飛ばす":     {`"pending_envs": ["dev"],`, `["admin"]`, "# ../../usecases/account-baseline はまだ呼ばない\n", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

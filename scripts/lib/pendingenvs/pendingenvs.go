@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"strings"
 
 	"scripts/lib/xerrors"
 )
@@ -15,9 +16,8 @@ import (
 const (
 	// DeclFile は、宣言の、リポジトリ直下からの位置。
 	DeclFile = "conftest/hcl/root/decl.json"
+	rootKey  = "root_decl"
 	declKey  = "pending_envs"
-	// backendFile は、どの root も持つファイル（root.rego の RT201）。root が在るかは、これが在るかで見る。
-	backendFile = "backend.tf"
 )
 
 // ErrDecl は、宣言を読めないか、宣言の形か root の組が誤っていること。
@@ -39,10 +39,10 @@ func (e Envs) Placed(envs []string) []string {
 	return slices.DeleteFunc(slices.Clone(envs), func(env string) bool { return slices.Contains(e.Unplaced, env) })
 }
 
-// Read は、リポジトリ直下 root の宣言を readFile で読む。宣言を読めない、鍵が在るのに Members の名前の重複の無い空でない配列で
+// Read は、リポジトリ直下 root の宣言を readFile で読み、env の root の有無を readDir で見る。直下に .tf が在れば、root が在る（root.rego と同じ）。宣言を読めない、鍵が在るのに Members の名前の重複の無い空でない配列で
 // ない、名指した env の root が片方だけ在る、root の有無を確かめられない —— はどれも [ErrDecl]。黙って空に読むと、root の無い env を
 // 呼び出し元が落とし、黙って広く読むと、在るはずの env が検査から外れる。
-func Read(readFile func(string) ([]byte, error), root string) (Envs, error) {
+func Read(readFile func(string) ([]byte, error), readDir func(string) ([]fs.DirEntry, error), root string) (Envs, error) {
 	pending, err := declared(readFile, root)
 	if err != nil {
 		return Envs{}, err
@@ -54,13 +54,13 @@ func Read(readFile func(string) ([]byte, error), root string) (Envs, error) {
 		placed := 0
 
 		for _, dir := range []string{path.Join("env", env), path.Join("env", env, "identity")} {
-			_, err := readFile(path.Join(root, dir, backendFile))
-
-			switch {
-			case err == nil:
-				placed++
-			case !errors.Is(err, fs.ErrNotExist):
+			entries, err := readDir(path.Join(root, dir))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return Envs{}, xerrors.Join(ErrDecl, err)
+			}
+
+			if slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return !e.IsDir() && strings.HasSuffix(e.Name(), ".tf") }) {
+				placed++
 			}
 		}
 
@@ -81,18 +81,17 @@ func declared(readFile func(string) ([]byte, error), root string) ([]string, err
 		return nil, xerrors.Join(ErrDecl, err)
 	}
 
-	var v struct {
-		RootDecl map[string]json.RawMessage `json:"root_decl"`
-	}
+	// struct で受けると、大文字と小文字だけが違う鍵も読む。
+	var v map[string]map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return nil, xerrors.Join(ErrDecl, err)
 	}
 
-	if len(v.RootDecl) == 0 {
-		return nil, xerrors.Wrap(ErrDecl, DeclFile+" に root_decl がありません")
+	if len(v[rootKey]) == 0 {
+		return nil, xerrors.Wrapf(ErrDecl, "%s に %s がありません", DeclFile, rootKey)
 	}
 
-	value, given := v.RootDecl[declKey]
+	value, given := v[rootKey][declKey]
 	if !given {
 		return nil, nil
 	}

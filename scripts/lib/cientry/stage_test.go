@@ -92,7 +92,7 @@ func TestOpsStageRepo(t *testing.T) {
 			t.Parallel()
 			got, err := OpsStageRepo(repoRoot)
 			require.NoError(t, err)
-			pending, err := pendingenvs.Read(os.ReadFile, repoRoot)
+			pending, err := pendingenvs.Read(os.ReadFile, os.ReadDir, repoRoot)
 			require.NoError(t, err)
 			assert.ElementsMatch(t, pending.Placed([]string{"admin", "security", "dev", "stg", "prd"}), slices.Collect(maps.Keys(got)))
 		})

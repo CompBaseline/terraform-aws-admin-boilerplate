@@ -91,7 +91,7 @@ func expectedAggregation(o options, ids map[string]string, partition string) ([]
 		return nil, nil, err
 	}
 
-	pending, err := pendingenvs.Read(o.readFile, path.Join(o.usecase, repoFromSectool))
+	pending, err := pendingenvs.Read(o.readFile, o.readDir, path.Join(o.usecase, repoFromSectool))
 	if err != nil {
 		return nil, nil, xerrors.Join(errDeclShape, err)
 	}

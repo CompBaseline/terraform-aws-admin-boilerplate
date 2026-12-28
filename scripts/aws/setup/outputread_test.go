@@ -855,7 +855,7 @@ func Test_outputTargets(t *testing.T) {
 		src, err := os.ReadFile(path.Join("..", "..", "..", cientry.Makefile))
 		require.NoError(t, err)
 
-		pending, err := pendingenvs.Read(os.ReadFile, path.Join("..", "..", ".."))
+		pending, err := pendingenvs.Read(os.ReadFile, os.ReadDir, path.Join("..", "..", ".."))
 		require.NoError(t, err)
 
 		for _, env := range pending.Placed([]string{"admin", "security", "log-archive", "dev", "stg", "prd"}) {

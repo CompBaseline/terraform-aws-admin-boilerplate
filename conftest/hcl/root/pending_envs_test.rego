@@ -84,6 +84,19 @@ is_module(b, file, name) if {
 	b.labels == [name]
 }
 
+without_argument(doc, file, name, argument) := object.union(doc, {"blocks": array.concat(
+	[b | some b in doc.blocks; not is_module(b, file, name)],
+	[object.union(b, {"attributes": [a | some a in b.attributes; a.path != argument]}) | some b in doc.blocks; is_module(b, file, name)],
+)})
+
+# renamed_block は、module 1つだけを、新しいファイル to に移す。
+renamed_block(doc, file, name, to) := {"files": array.concat(doc.files, [{"path": to, "parsed": true}]), "blocks": array.concat(
+	[b | some b in doc.blocks; not is_module(b, file, name)],
+	[object.union(b, {"file": to}) | some b in doc.blocks; is_module(b, file, name)],
+)}
+
+duplicated_module(doc, file, name, to) := object.union(renamed_block(doc, file, name, to), {"blocks": array.concat(doc.blocks, [object.union(b, {"file": to}) | some b in doc.blocks; is_module(b, file, name)])})
+
 without_module(doc, file, name) := object.union(doc, {"blocks": [b | some b in doc.blocks; not is_module(b, file, name)]})
 
 renamed_module(doc, file, from, to) := object.union(doc, {"blocks": array.concat(
@@ -153,7 +166,7 @@ test_RT001_allow_pending_envs if {
 }
 
 test_RT001_deny_pending_envs_shapes if {
-	every v in [null, "dev", {}, [], ["dev", "dev"], ["admin"], ["ghost"], ["dev", 1], ["dev", "ghost"]] {
+	every v in [null, "dev", {}, {"a": "prd"}, [], ["dev", "dev"], ["admin"], ["ghost"], ["dev", 1], ["dev", "ghost"]] {
 		msgs := with_id(pending_denies(complete, object.union(object.remove(full_decl, ["pending_envs"]), {"pending_envs": v})), "RT001")
 		some m in msgs
 		contains(m, "pending_envs が、メンバーの env")
@@ -176,13 +189,25 @@ test_RT601_deny_half_placed if {
 	}
 }
 
+test_RT601_deny_half_placed_before_bootstrapping if {
+	every gone in [["env/security/main.tf", "env/security/backend.tf"], ["env/security/identity/main.tf", "env/security/identity/backend.tf"]] {
+		doc := without_file(without_file(stage({"placed": members}), gone[0]), gone[1])
+		"RT601 [立ち上げの段] security の root が片方だけ在ります。workload root（env/security）と identity root（env/security/identity）は同じ変更で足す（宣言 pending_envs）" in pending_denies(doc, pending_decl(["security"]))
+	}
+}
+
+test_RT004_deny_only_identity_root if {
+	doc := without_file(without_file(stage({"placed": members, "boot": ["security"], "temps": ["security"]}), "env/security/main.tf"), "env/security/backend.tf")
+	"RT004 [宣言が実体を指さない] workload_bound.security-tooling の workload root（env/security）に .tf がありません" in pending_denies(doc, pending_decl(["security"]))
+}
+
 # 片方だけの root を「無い」と読むと、その env の実体の検査が外れる。
 test_RT004_deny_half_placed if {
 	doc := without_file(without_file(prd_handover, "env/prd/identity/main.tf"), "env/prd/identity/backend.tf")
 	"RT004 [宣言が実体を指さない] service_provisioning.envs の prd の identity root（env/prd/identity）に .tf がありません" in pending_denies(doc, pending_decl(["prd"]))
 }
 
-bootstrapping_msg := "RT601 [立ち上げの段] env/admin/identity が organization-baseline に渡す bootstrapping が、ちょうど1つの、参照や関数の呼び出しを含まない、宣言 pending_envs の env だけの配列ではありません"
+bootstrapping_msg := "RT601 [立ち上げの段] env/admin/identity が organization-baseline に渡す bootstrapping が、ちょうど1つの count・for_each の無い呼び出しの、参照や関数の呼び出しを含まない、宣言 pending_envs の env だけの配列ではありません"
 
 test_RT601_deny_unreadable_bootstrapping if {
 	second := {"file": "env/admin/identity/other.tf", "line": 1, "type": "module", "labels": ["other"], "blocks": [], "attributes": [{"path": "source", "parent": -1, "line": 2, "expr": lit("../../../usecases/organization-baseline"), "refs": []}]}
@@ -190,6 +215,11 @@ test_RT601_deny_unreadable_bootstrapping if {
 		edit(admin_only, admin_identity, "organization_baseline", "bootstrapping", local_ref("bootstrapping")),
 		edit(admin_only, admin_identity, "organization_baseline", "bootstrapping", lit("dev")),
 		edit(admin_only, admin_identity, "organization_baseline", "bootstrapping", lit(null)),
+		edit(admin_only, admin_identity, "organization_baseline", "bootstrapping", lit({"a": "log-archive"})),
+		without_argument(admin_only, admin_identity, "organization_baseline", "bootstrapping"),
+		edit(admin_only, admin_identity, "organization_baseline", "count", lit(0)),
+		edit(admin_only, admin_identity, "organization_baseline", "for_each", lit({"a": "a"})),
+		renamed_block(admin_only, admin_identity, "organization_baseline", "env/admin/identity/.organization.tf"),
 		without_module(admin_only, admin_identity, "organization_baseline"),
 		{"files": array.concat(admin_only.files, [{"path": second.file, "parsed": true}]), "blocks": array.concat(admin_only.blocks, [second])},
 	] {
@@ -268,6 +298,32 @@ test_RT302_deny_in_handover if {
 	count(with_id(pending_denies(doc, pending_decl(["prd"])), "RT302")) == 1
 }
 
+# 名指した env でも、root が在れば、値の違いだけでなく、定義の欠けも落とす。
+without_local(doc, file, name) := object.union(doc, {"blocks": [object.union(b, {"attributes": [a | some a in b.attributes; not is_local(b, a, file, name)]}) | some b in doc.blocks]})
+
+test_RT301_deny_missing_local_in_handover if {
+	doc := without_local(log_archive_handover, "env/log-archive/main.tf", "config_source_envs")
+	count(with_id(pending_denies(doc, log_archive_decl), "RT301")) > 0
+}
+
+test_RT302_deny_missing_module_in_handover if {
+	doc := without_module(prd_handover, "env/prd/identity/main.tf", "deployment_identity")
+	count(with_id(pending_denies(doc, pending_decl(["prd"])), "RT302")) > 0
+}
+
+test_RT303_deny_missing_local_in_handover if {
+	every file in ["env/log-archive/main.tf", "env/log-archive/identity/main.tf"] {
+		doc := without_local(log_archive_handover, file, "guardduty_retired_envs")
+		count(with_id(pending_denies(doc, log_archive_decl), "RT303")) > 0
+	}
+}
+
+# 途中の木でも、読み漏れの検査は弱まらない。
+test_RT002_deny_unread_in_pending if {
+	listed_more := array.concat([p | some p in listed_of(admin_only)], ["env/admin/unread.tf"])
+	count(with_id(denies_with(admin_only, listed_more, counts_of(admin_only), admin_only_decl), "RT002")) > 0
+}
+
 # --- まだ誰も呼ばない usecase ---
 
 zero_callers(u) := sprintf("RT106 [求める呼び出し] required_callers.%s が見る workload root が0件です（except がすべてを外しているか、workload root が無い）", [u])
@@ -295,6 +351,28 @@ test_RT106_deny_uncalled_after_early_stage if {
 	}
 }
 
+# 境目のすぐ後の、security の root を足した木。
+test_RT106_deny_uncalled_at_first_later_root if {
+	doc := stage({"placed": ["log-archive", "security"], "boot": ["security"], "temps": ["security"], "uncalled": ["account-baseline", "finops"]})
+	except := {"account-baseline": ["admin", "log-archive", "security"], "finops": ["admin", "log-archive", "security"]}
+	pending_denies(doc, excepting(pending_decl(["dev", "prd", "security", "stg"]), except)) == {zero_callers("account-baseline"), zero_callers("finops"), admin_finops_zero}
+}
+
+test_RT106_deny_uncalled_with_unknown_root if {
+	base := stage({"placed": ["log-archive"], "uncalled": ["account-baseline", "finops"]})
+	doc := json.unmarshal(replace(json.marshal(base), "env/log-archive", "env/sandbox"))
+	msgs := pending_denies(doc, excepting(pending_decl(members), {"account-baseline": ["admin", "sandbox"], "finops": ["admin", "sandbox"]}))
+	zero_callers("account-baseline") in msgs
+	admin_finops_zero in msgs
+}
+
+test_RT106_deny_uncalled_with_unnamed_env if {
+	every gone in ["dev", "prd", "security", "stg"] {
+		named := [e | some e in members; e != gone]
+		zero_callers("account-baseline") in pending_denies(admin_only, excepting(pending_decl(named), {"account-baseline": ["admin"], "finops": ["admin"]}))
+	}
+}
+
 test_RT106_deny_uncalled_without_workload_root if {
 	doc := without_file(without_file(admin_only, "env/admin/main.tf"), "env/admin/backend.tf")
 	msgs := pending_denies(doc, admin_only_decl)
@@ -318,6 +396,8 @@ prd_bootstrap := "env/admin/identity/bootstrap_prd.tf"
 
 own_calls(u, n) := sprintf("RT402 [払い出しの名前の出所] env/admin/identity が %s を %d 回呼びます（1回を期待）", [u, n])
 
+stray_msg(file, name, e) := sprintf("RT402 [払い出しの名前の出所] %s の module.%s は %s の一時の module ですが、%s は bootstrapping にありません → 消す", [file, name, e, e])
+
 temporary_msg(e, got) := sprintf("RT402 [払い出しの名前の出所] env/admin/identity が、立ち上げ中の %s の一時の module の組（[\"deployment-identity\", \"state-backend\"] の <usecase>_<env>。env はリテラル、count・for_each 無し）を持ちません（在るのは %v）。立ち上げが終わったなら bootstrapping と宣言 pending_envs から外す", [e, got])
 
 test_RT402_deny_temporary_module_without_pending if {
@@ -340,12 +420,41 @@ test_RT402_deny_malformed_temporary_module if {
 	every doc in [
 		edit(prd_handover, prd_bootstrap, "state_backend_prd", "count", lit(1)),
 		edit(prd_handover, prd_bootstrap, "state_backend_prd", "for_each", lit({"a": "a"})),
-		edit(prd_handover, prd_bootstrap, "state_backend_prd", "env", lit("stg")),
 		edit(prd_handover, prd_bootstrap, "state_backend_prd", "env", local_ref("env")),
 		renamed_module(prd_handover, prd_bootstrap, "state_backend_prd", "state_backend_production"),
 	] {
 		pending_denies(doc, pending_decl(["prd"])) == {own_calls("state-backend", 2), temporary_msg("prd", ["deployment-identity"])}
 	}
+}
+
+test_RT402_deny_temporary_module_with_other_env if {
+	doc := edit(prd_handover, prd_bootstrap, "state_backend_prd", "env", lit("stg"))
+	pending_denies(doc, pending_decl(["prd"])) == {own_calls("state-backend", 2), temporary_msg("prd", ["deployment-identity"]), stray_msg(prd_bootstrap, "state_backend_prd", "stg")}
+}
+
+test_RT402_deny_duplicated_temporary_module if {
+	doc := duplicated_module(prd_handover, prd_bootstrap, "state_backend_prd", "env/admin/identity/again.tf")
+	temporary_msg("prd", ["deployment-identity", "state-backend", "state-backend"]) in pending_denies(doc, pending_decl(["prd"]))
+}
+
+# 管理アカウント自身の呼び出しを消し、終わった env の一時の module を残すと、件数だけは1で合う。
+test_RT402_deny_finished_temporary_module_standing_in if {
+	doc := without_module(without_module(stage({"placed": ["log-archive", "security"], "boot": ["security"], "temps": ["log-archive", "security"]}), admin_identity, "state_backend"), admin_identity, "deployment_identity")
+	file := "env/admin/identity/bootstrap_log-archive.tf"
+	with_id(pending_denies(doc, pending_decl(["dev", "prd", "security", "stg"])), "RT402") == {stray_msg(file, "state_backend_log_archive", "log-archive"), stray_msg(file, "deployment_identity_log_archive", "log-archive")}
+	renamed := edit(renamed_module(doc, file, "state_backend_log_archive", "state_backend"), file, "deployment_identity_log_archive", "env", local_ref("env"))
+	with_id(pending_denies(renamed, pending_decl(["dev", "prd", "security", "stg"])), "RT402") == {stray_msg(file, "state_backend", "log-archive"), stray_msg(file, "deployment_identity_log_archive", "log-archive")}
+}
+
+test_RT402_deny_temporary_module_before_bootstrapping if {
+	doc := stage({"boot": ["log-archive"], "temps": ["log-archive", "dev"], "uncalled": ["account-baseline", "finops"]})
+	file := "env/admin/identity/bootstrap_dev.tf"
+	with_id(pending_denies(doc, admin_only_decl), "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), stray_msg(file, "state_backend_dev", "dev"), stray_msg(file, "deployment_identity_dev", "dev")}
+}
+
+test_RT402_deny_only_temporary_modules if {
+	doc := without_module(without_module(prd_handover, admin_identity, "state_backend"), admin_identity, "deployment_identity")
+	with_id(pending_denies(doc, pending_decl(["prd"])), "RT402") == {own_calls("state-backend", 0), own_calls("deployment-identity", 0)}
 }
 
 test_RT402_deny_temporary_module_in_ignored_file if {
@@ -355,7 +464,8 @@ test_RT402_deny_temporary_module_in_ignored_file if {
 
 test_RT402_deny_temporary_module_of_other_env if {
 	doc := stage({"placed": members, "boot": ["prd"], "temps": ["prd", "stg"]})
-	with_id(pending_denies(doc, pending_decl(["prd"])), "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2)}
+	file := "env/admin/identity/bootstrap_stg.tf"
+	with_id(pending_denies(doc, pending_decl(["prd"])), "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), stray_msg(file, "state_backend_stg", "stg"), stray_msg(file, "deployment_identity_stg", "stg")}
 }
 
 test_RT402_deny_temporary_module_in_member_root if {
@@ -390,6 +500,16 @@ test_RT501_deny_uncalled_in_complete_tree if {
 test_RT501_deny_uncalled_after_early_stage if {
 	doc := without_module(prd_handover, "env/admin/main.tf", "finops")
 	pending_denies(doc, excepting(pending_decl(["prd"]), {"finops": ["admin"]})) == {admin_finops_zero}
+}
+
+test_RT501_deny_uncalled_after_log_archive_calls if {
+	doc := without_module(stage({"placed": ["log-archive"]}), "env/admin/main.tf", "finops")
+	pending_denies(doc, excepting(pending_decl(["dev", "prd", "security", "stg"]), {"finops": ["admin"]})) == {admin_finops_zero}
+}
+
+test_RT501_deny_missing_identity_call_in_early_stage if {
+	doc := without_module(admin_only, admin_identity, "deployment_identity")
+	with_id(pending_denies(doc, admin_only_decl), "RT501") == {"RT501 [コスト配分タグの入力] 管理アカウントの root env/admin/identity が usecases/deployment-identity を 0 回呼びます（1回を期待。宣言 cost_allocation_tag）"}
 }
 
 test_RT501_deny_uncalled_without_except if {
