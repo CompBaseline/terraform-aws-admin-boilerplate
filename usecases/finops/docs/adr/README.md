@@ -9,6 +9,7 @@ Design decisions that apply only to the `finops` use case. [`docs/adr/`](../../.
 | ID | Title | Status |
 | --- | --- | --- |
 | [0001](0001-monitor-dimension-by-account.md) | Place budget and anomaly detection in every account, and split the monitor dimension between the management account and member accounts | Accepted |
+| [0002](0002-separate-service-costs-by-one-tag-key.md) | Tell apart the costs of several services in one account by one tag key, and do not split budgets | Accepted |
 
 ### 01 Notification
 

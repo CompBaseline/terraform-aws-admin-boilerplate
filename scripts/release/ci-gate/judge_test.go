@@ -101,7 +101,7 @@ func Test_removedChecks(t *testing.T) {
 			}
 			return d
 		}
-		assert.Equal(t, decl("z", "a").Checks, removedChecks(decl("z", "kept", "a"), decl("added", "kept")))
+		assert.Equal(t, []removedCheck{{Check: checksdecl.Check{Name: "z"}}, {Check: checksdecl.Check{Name: "a"}}}, removedChecks(decl("z", "kept", "a"), decl("added", "kept")))
 		assert.Empty(t, removedChecks(decl("kept"), decl("kept", "added")))
 	})
 }
@@ -119,7 +119,9 @@ func Test_judgeRemoved(t *testing.T) {
 
 	t.Run("印のある検査は理由を添えて通し、印の無い検査だけを名指して errRemoved", func(t *testing.T) {
 		t.Parallel()
-		notes, err := judgeRemoved([]checksdecl.Check{{Name: "marked", Removable: checksdecl.Reason(why)}, {Name: "lost"}, {Name: "gone"}})
+		notes, err := judgeRemoved([]removedCheck{
+			{Check: checksdecl.Check{Name: "marked", Removable: checksdecl.Reason(why)}}, {Check: checksdecl.Check{Name: "lost"}}, {Check: checksdecl.Check{Name: "gone"}},
+		})
 		require.ErrorIs(t, err, errRemoved)
 		require.ErrorContains(t, err, "lost")
 		require.ErrorContains(t, err, "gone")
@@ -127,6 +129,76 @@ func Test_judgeRemoved(t *testing.T) {
 		require.Len(t, notes, 1)
 		assert.Contains(t, notes[0], "marked")
 		assert.Contains(t, notes[0], why)
+	})
+}
+
+func Test_removedChecks_successor(t *testing.T) {
+	t.Parallel()
+	yes := true
+	check := func(name string, paths ...string) checksdecl.Check {
+		return checksdecl.Check{Name: name, Workflow: name + ".yaml", Paths: paths, Scope: checksdecl.ScopeTree, Required: &yes}
+	}
+	old := check("old", "a/**")
+	old.Removable, old.Successor = "next が走らせる", "next"
+	base := checksdecl.Decl{Checks: []checksdecl.Check{old}}
+
+	t.Run("引き継ぐ検査が同じ変更で走るなら、理由を添えて通す", func(t *testing.T) {
+		t.Parallel()
+		notes, err := judgeRemoved(removedChecks(base, checksdecl.Decl{Checks: []checksdecl.Check{check("next", "a/**", "b/**")}}))
+		require.NoError(t, err)
+		require.Len(t, notes, 1)
+		assert.Contains(t, notes[0], "next が走らせる")
+	})
+	loose := check("next", "b/**")
+	loose.Required = new(bool)
+	for name, c := range map[string]struct {
+		tree checksdecl.Decl
+		want string
+	}{
+		"木に無ければ":    {checksdecl.Decl{Checks: []checksdecl.Check{check("other", "a/**")}}, "old → next: 宣言に無い"},
+		"狭ければ":      {checksdecl.Decl{Checks: []checksdecl.Check{check("next", "b/**")}}, "old → next: paths に a/** が無い"},
+		"2つの点で狭ければ": {checksdecl.Decl{Checks: []checksdecl.Check{loose}}, "old → next: required が true でない、paths に a/** が無い"},
+	} {
+		t.Run("引き継ぐ検査が"+name+"、狭い所を挙げて errHandover にし、外すことも名指す", func(t *testing.T) {
+			t.Parallel()
+			notes, err := judgeRemoved(removedChecks(base, c.tree))
+			require.ErrorIs(t, err, errHandover)
+			require.NotErrorIs(t, err, errRemoved)
+			require.ErrorContains(t, err, c.want)
+			require.Len(t, notes, 1)
+			assert.Contains(t, notes[0], "検査 old を外します")
+		})
+	}
+
+	t.Run("base に在る引き継ぐ検査を、同じ変更で合否から外しても通さない", func(t *testing.T) {
+		t.Parallel()
+		weak := check("next", "a/**")
+		weak.Required = new(bool)
+		_, err := judgeRemoved(removedChecks(checksdecl.Decl{Checks: []checksdecl.Check{old, check("next", "a/**")}}, checksdecl.Decl{Checks: []checksdecl.Check{weak}}))
+		require.ErrorIs(t, err, errHandover)
+		require.ErrorContains(t, err, "required が true でない")
+	})
+	t.Run("scope が change の検査も照らす", func(t *testing.T) {
+		t.Parallel()
+		from, to := old, check("next", "b/**")
+		from.Scope, to.Scope = checksdecl.ScopeChange, checksdecl.ScopeChange
+		_, err := judgeRemoved(removedChecks(checksdecl.Decl{Checks: []checksdecl.Check{from}}, checksdecl.Decl{Checks: []checksdecl.Check{to}}))
+		require.ErrorIs(t, err, errHandover)
+		require.ErrorContains(t, err, "paths に a/** が無い")
+	})
+
+	t.Run("同じ検査へ引き継ぐ2つと、印の無い検査を一緒に外せば、足りない側と印の無い側を両方名指す", func(t *testing.T) {
+		t.Parallel()
+		second := old
+		second.Name, second.Paths = "second", []string{"b/**"}
+		notes, err := judgeRemoved(removedChecks(checksdecl.Decl{Checks: []checksdecl.Check{old, second, check("lost")}},
+			checksdecl.Decl{Checks: []checksdecl.Check{check("next", "a/**")}}))
+		require.ErrorIs(t, err, errHandover)
+		require.ErrorIs(t, err, errRemoved)
+		require.ErrorContains(t, err, "second → next: paths に b/** が無い")
+		require.ErrorContains(t, err, "lost")
+		assert.NotContains(t, err.Error(), "old")
+		assert.Len(t, notes, 2)
 	})
 }
 

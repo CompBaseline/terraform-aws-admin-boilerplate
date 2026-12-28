@@ -18,6 +18,7 @@ import (
 	"scripts/lib/harden"
 	"scripts/lib/lintreport"
 	"scripts/lib/requiredchecks"
+	"scripts/lib/yamlnode"
 )
 
 func parsed(t *testing.T, file, src string) wfDoc {
@@ -56,7 +57,7 @@ func jobNode(t *testing.T, src string) wfJob {
 
 func stepsOf(t *testing.T, src string) []*yaml.Node {
 	t.Helper()
-	_, steps := lookup(yamlNode(t, "steps:\n"+src), "steps")
+	_, steps := yamlnode.Lookup(yamlNode(t, "steps:\n"+src), "steps")
 	require.NotNil(t, steps)
 	return steps.Content
 }
@@ -484,37 +485,6 @@ func Test_parseWorkflow(t *testing.T) {
 	}
 }
 
-func Test_lookup(t *testing.T) {
-	t.Parallel()
-
-	m := yamlNode(t, "a: 1\nb:\n  c: 2\n")
-
-	t.Run("key と値の node を返す", func(t *testing.T) {
-		t.Parallel()
-		k, v := lookup(m, "b")
-		require.NotNil(t, k)
-		assert.Equal(t, 2, k.Line)
-		assert.Equal(t, yaml.MappingNode, v.Kind)
-	})
-
-	t.Run("無い key は両方 nil", func(t *testing.T) {
-		t.Parallel()
-		k, v := lookup(m, "c")
-		assert.Nil(t, k)
-		assert.Nil(t, v)
-	})
-
-	t.Run("mapping でなければ両方 nil", func(t *testing.T) {
-		t.Parallel()
-		k, v := lookup(yamlNode(t, "- a\n"), "a")
-		assert.Nil(t, k)
-		assert.Nil(t, v)
-		k, v = lookup(nil, "a")
-		assert.Nil(t, k)
-		assert.Nil(t, v)
-	})
-}
-
 func Test_readEvents(t *testing.T) {
 	t.Parallel()
 
@@ -567,32 +537,6 @@ func Test_readEvents(t *testing.T) {
 	})
 }
 
-func Test_opaqueNode(t *testing.T) {
-	t.Parallel()
-
-	for name, c := range map[string]struct {
-		src  string
-		line int
-		what string
-	}{
-		"マージキーも別名も無ければ0":            {"a: &x [b]\nc:\n  - d: e\n", 0, ""},
-		"深い mapping のマージキーの行を返す":    {"a:\n  b:\n    - c: 1\n      <<: {d: 2}\n", 4, "マージキー（<<）"},
-		"配列の要素の別名の行を返す":             {"a: &x 1\nb:\n  - *x\n", 3, "別名（*）"},
-		"スカラーでないキーの行を返す":            {"? [a]\n: x\n", 1, "スカラーでないキー"},
-		"文書の順で最初のものを返す":             {"a: &x 1\nb: *x\n<<: {c: 1}\n", 2, "別名（*）"},
-		"引用符付きの << はマージキーではない":      {"'<<': x\n", 0, ""},
-		"深い mapping の2つ目の同じキーの行を返す": {"a:\n  - b: 1\n    c: 2\n    b: 3\n", 4, "同じキー（b）の2つ目"},
-		"別の mapping の同じキーは2つ目ではない":  {"a:\n  b: 1\nc:\n  b: 2\n", 0, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			line, what := opaqueNode(yamlNode(t, c.src))
-			assert.Equal(t, c.line, line)
-			assert.Equal(t, c.what, what)
-		})
-	}
-}
-
 func Test_emptyEvent(t *testing.T) {
 	t.Parallel()
 
@@ -615,7 +559,7 @@ func Test_emptyEvent(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, v := lookup(yamlNode(t, c.src), "e")
+			_, v := yamlnode.Lookup(yamlNode(t, c.src), "e")
 			require.NotNil(t, v)
 			assert.Equal(t, c.want, emptyEvent(v))
 		})
@@ -1268,13 +1212,6 @@ func Test_generatedTriple(t *testing.T) {
 	assert.Equal(t, 0, generatedTriple(d, j, s), "行で分けると見えない step が前に在れば飛ばさない")
 }
 
-func Test_onlyKeys(t *testing.T) {
-	t.Parallel()
-	m := yamlNode(t, "name: a\nrun: b\n")
-	assert.True(t, onlyKeys(m, "name", "run"))
-	assert.False(t, onlyKeys(m, "run"))
-}
-
 func Test_regionCallerFindings(t *testing.T) {
 	t.Parallel()
 
@@ -1525,31 +1462,6 @@ func Test_linesRulesetFindings(t *testing.T) {
 	}
 }
 
-func Test_unwrapExpr(t *testing.T) {
-	t.Parallel()
-
-	for name, c := range map[string]struct {
-		in, want string
-	}{
-		"前後の空白を除く":         {"  always()  ", "always()"},
-		"全体を囲む ${{ }} を除く": {"${{ always() }}", "always()"},
-		"囲みの内側の空白が無くても除く":  {" ${{a}} ", "a"},
-		"空の値は空のまま":         {"", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, c.want, unwrapExpr(c.in))
-		})
-	}
-
-	t.Run("2つの式を繋いだ値は、どちらか一方の式に縮めない", func(t *testing.T) {
-		t.Parallel()
-		got := unwrapExpr("${{ always() }} && ${{ failure() }}")
-		assert.NotEqual(t, "always()", got)
-		assert.NotEqual(t, "failure()", got)
-	})
-}
-
 func Test_stepFindings(t *testing.T) {
 	t.Parallel()
 
@@ -1732,30 +1644,6 @@ func Test_isAlways(t *testing.T) {
 		t.Parallel()
 		assert.False(t, isAlways(nil))
 	})
-}
-
-func Test_needsOf(t *testing.T) {
-	t.Parallel()
-
-	for name, c := range map[string]struct {
-		src    string
-		want   []string
-		wantOK bool
-	}{
-		"単一値":         {"a", []string{"a"}, true},
-		"配列":          {"[a, b]", []string{"a", "b"}, true},
-		"空の配列":        {"[]", []string{}, true},
-		"空（印のコメントだけ）": {"\n  # check-callers:begin needs\n  # check-callers:end\n", []string{}, true},
-		"配列の要素が配列":    {"[[a]]", nil, false},
-		"マッピング":       {"{a: b}", nil, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			got, ok := needsOf(yamlNode(t, "v: "+c.src).Content[1])
-			assert.Equal(t, c.wantOK, ok)
-			assert.Equal(t, c.want, got)
-		})
-	}
 }
 
 func Test_lineVerifyTriggerFindings(t *testing.T) {
@@ -2901,7 +2789,7 @@ func Test_branchMarkerFindings(t *testing.T) {
 		d := parsed(t, "wf/a.yaml", "on:\n  pull_request:\n    branches:"+line+"\n      - main\njobs:\n  x:\n    runs-on: u\n")
 		e, ok := d.event("pull_request")
 		require.True(t, ok)
-		k, _ := lookup(e.value, "branches")
+		k, _ := yamlnode.Lookup(e.value, "branches")
 		require.NotNil(t, k)
 		return d, k
 	}

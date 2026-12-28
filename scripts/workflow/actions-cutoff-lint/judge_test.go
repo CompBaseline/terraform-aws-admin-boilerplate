@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,8 +22,8 @@ func Test_judgeFindings(t *testing.T) {
 
 	t.Run("部分の step の if: に封じ込めの条件を前置しても所見なし", func(t *testing.T) {
 		t.Parallel()
-		src := strings.Replace(judged, "if: \"!cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b:two'))\"",
-			"if: \""+guard+" && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b:two'))\"", 1)
+		src := strings.Replace(judged, "if: \"!cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'b:two'))\"",
+			"if: \""+guard+" && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'b:two'))\"", 1)
 		require.NotEqual(t, judged, src)
 		got, n := judgeFindings("w.yaml", src)
 		assert.Empty(t, got)
@@ -49,7 +50,7 @@ func Test_judgeFindings(t *testing.T) {
 
 	t.Run("部分の結果を Pull Request へ書くだけの job には、判定の step を求めない", func(t *testing.T) {
 		t.Parallel()
-		const cond = "        if: always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b:one'))\n"
+		const cond = "        if: always() && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'b:one'))\n"
 		src := "jobs:\n  comment:\n    steps:\n      - uses: " + commentAction + "\n" + cond
 		got, n := judgeFindings("w.yaml", src)
 		assert.Empty(t, got)
@@ -81,7 +82,7 @@ func Test_judgeFindings(t *testing.T) {
 		return func(s string) string { return strings.Replace(s, from, to, 1) }
 	}
 	sel := func(part string) string {
-		return "(needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b:" + part + "'))"
+		return "(steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'b:" + part + "'))"
 	}
 	cases := map[string]struct {
 		edit func(string) string
@@ -113,7 +114,7 @@ func Test_judgeFindings(t *testing.T) {
 		},
 		"選びの欄が step の if: と別の部分を指せば落とす": {
 			edit: edit("second ${{ steps.second.outcome }} ${{ "+sel("two"), "second ${{ steps.second.outcome }} ${{ "+sel("one")),
-			want: "選びの欄",
+			want: "行 `second` の選びの欄 `" + sel("one") + "` が、step `second` の if: の選びの式 `" + sel("two") + "` と違います",
 		},
 		"部分の step の行が選びの欄を selected の字面にすれば落とす": {
 			edit: edit("second ${{ steps.second.outcome }} ${{ "+sel("two")+" && 'selected' || 'unselected' }}", "second ${{ steps.second.outcome }} selected"),
@@ -136,7 +137,7 @@ func Test_judgeFindings(t *testing.T) {
 			want: "選びが空でも走らないことがあります",
 		},
 		"部分の step の if: に入力が空なら偽の条件を前に足せば落とす": {
-			edit: edit("if: \"!cancelled() && steps.setup.outcome == 'success' && "+sel("two"), "if: \"needs.select.outputs.run != '' && !cancelled() && steps.setup.outcome == 'success' && "+sel("two")),
+			edit: edit("if: \"!cancelled() && steps.setup.outcome == 'success' && "+sel("two"), "if: \"steps.changes.outputs.run != '' && !cancelled() && steps.setup.outcome == 'success' && "+sel("two")),
 			want: "選びが空でも走らないことがあります",
 		},
 		"選びの式が if: の末尾に無ければ落とす": {
@@ -229,11 +230,39 @@ func Test_jobJudgeMessages(t *testing.T) {
 	assert.Equal(t, []string{"step `two` の結果を RESULTS の行が読んでいません"},
 		jobJudgeMessages([]judgeStepNode{setup, one, {id: "two"}, judge}, 3))
 	assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, {id: "after"}}, 2), "判定の後ろの step は対象にしない")
+
+	after := "9 行目の step は判定の後ろで run: を持っています。判定の後ろに置けるのは、id が status か comment の報告の step だけです。検査は setup と判定の間に id を付けて置いてください"
+	before := "9 行目の step は出力の status を書くのに、判定が結果を読めません。setup と判定の間に id を付けて置いてください"
+	const writes = "echo \"status=$s\" >> \"$GITHUB_OUTPUT\"\n"
+	for name, c := range map[string]struct {
+		steps []judgeStepNode
+		want  string
+	}{
+		"判定の後ろの検査":                      {[]judgeStepNode{setup, one, judge, {line: 9, id: "late", run: "make late\n"}}, after},
+		"判定の後ろの検査が make を直に呼ばない":        {[]judgeStepNode{setup, one, judge, {line: 9, id: "late", run: "command make late || " + writes}}, after},
+		"判定の後ろの検査に id が無い":              {[]judgeStepNode{setup, one, judge, {line: 9, run: "x\n"}}, after},
+		"setup の前で status を書く":          {[]judgeStepNode{{line: 9, id: "early", run: writes}, setup, one, judge}, before},
+		"setup の後で id の無いまま status を書く": {[]judgeStepNode{setup, {line: 9, run: writes}, one, judge}, before},
+	} {
+		j := slices.IndexFunc(c.steps, func(st judgeStepNode) bool { return st.name == judgeStep })
+		assert.Equal(t, []string{c.want}, jobJudgeMessages(c.steps, j), name)
+	}
+	for _, id := range []string{statusID, commentID} {
+		assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, {id: id, run: writes}}, 2), "報告の step %s は判定の後ろに置ける", id)
+	}
+	assert.Empty(t, jobJudgeMessages([]judgeStepNode{setup, one, judge, {uses: "actions/upload-artifact@x"}}, 2), "run: を持たない step は判定の後ろに置ける")
+	for _, run := range []string{"x\n", "echo \"status=ready\"\n"} {
+		assert.Empty(t, jobJudgeMessages([]judgeStepNode{{id: "early", run: run}, setup, one, judge}, 3), "出力の status を書かない準備の step は setup の前に置ける: %s", run)
+	}
+	hiding := judge
+	hiding.run = "make late || " + writes
+	assert.Equal(t, []string{"判定の step は GITHUB_OUTPUT へ書きません。判定の step の中の失敗を出力に残しても、合否に数える相手がいません"},
+		jobJudgeMessages([]judgeStepNode{setup, one, hiding}, 2))
 }
 
 func Test_selectionMessages(t *testing.T) {
 	t.Parallel()
-	sel := "(needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b:one'))"
+	sel := "(steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'b:one'))"
 	part := judgeStepNode{id: "one", cond: "!cancelled() && " + sel}
 
 	assert.Empty(t, selectionMessages(resultRow{label: "one", selection: sel, hasSel: true}, part))
@@ -293,7 +322,7 @@ func Test_kindMessages(t *testing.T) {
 	t.Parallel()
 	status := judgeStepNode{id: "s", run: "echo \"status=success\" >> \"$GITHUB_OUTPUT\""}
 	plain := judgeStepNode{id: "p", run: "make p"}
-	sel := "(needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b:one'))"
+	sel := "(steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'b:one'))"
 
 	assert.Empty(t, kindMessages(resultRow{label: "s", kind: kindStatus}, status), "選びの無い job は status の素の形でよい")
 	assert.Empty(t, kindMessages(resultRow{label: "s", kind: kindSkipStatus, selection: sel, hasSel: true}, status))
@@ -368,7 +397,7 @@ func Test_judgedSteps(t *testing.T) {
 
 func Test_partIfMessages(t *testing.T) {
 	t.Parallel()
-	sel := "(needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b:one'))"
+	sel := "(steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'b:one'))"
 	assert.Empty(t, partIfMessages(judgeStepNode{id: "s", cond: partPrefix + sel}))
 	assert.Empty(t, partIfMessages(judgeStepNode{id: "s", cond: guard + " && " + partPrefix + sel}))
 	assert.Empty(t, partIfMessages(judgeStepNode{id: "s", cond: "always()"}), "選びの式を持たない step は見ない")
@@ -388,7 +417,7 @@ func Test_rowMessages(t *testing.T) {
 
 func Test_parseRow(t *testing.T) {
 	t.Parallel()
-	sel := "(needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'b:one'))"
+	sel := "(steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'b:one'))"
 	r, msg := parseRow("a ${{ steps.a.outcome }} ${{ " + sel + " && 'selected' || 'unselected' }}")
 	assert.Empty(t, msg)
 	assert.Equal(t, resultRow{label: "a", ref: "a", kind: kindOutcome, selection: sel, hasSel: true}, r)

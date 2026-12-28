@@ -7,6 +7,8 @@ module "deployment_identity" {
 
   provision_service = false
 
+  service_cost_tag_active = true
+
   project = "tabp"
   env     = "admin"
   github = {
@@ -54,6 +56,8 @@ module "deployment_identity_security" {
   source = "../"
 
   provision_service = false
+
+  service_cost_tag_active = false
   providers = {
     aws = aws.security
   }
@@ -85,6 +89,8 @@ module "deployment_identity_log_archive" {
   source = "../"
 
   provision_service = false
+
+  service_cost_tag_active = false
   providers = {
     aws = aws.log_archive
   }
@@ -115,9 +121,11 @@ provider "aws" {
 module "deployment_identity_dev" {
   source = "../"
 
-  provision_service     = true
-  service               = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "tabp-svc-dev-tfstate-444444444444-ap-northeast-1-an", plan = "tabp-svc-dev-tfplan-444444444444-ap-northeast-1-an", apply = "tabp-svc-dev-tfapply-444444444444-ap-northeast-1-an" }, key_alias_names = { state = "alias/tabp-svc-dev-tfstate" }, contract_version = "3", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
-  service_state_key_arn = "arn:aws:kms:ap-northeast-1:444444444444:key/aaaa1111-12ab-34cd-56ef-1234567890ab"
+  provision_service = true
+
+  service_cost_tag_active = false
+  service                 = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "tabp-svc-dev-tfstate-444444444444-ap-northeast-1-an", plan = "tabp-svc-dev-tfplan-444444444444-ap-northeast-1-an", apply = "tabp-svc-dev-tfapply-444444444444-ap-northeast-1-an" }, key_alias_names = { state = "alias/tabp-svc-dev-tfstate" }, contract_version = "4", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
+  service_state_key_arn   = "arn:aws:kms:ap-northeast-1:444444444444:key/aaaa1111-12ab-34cd-56ef-1234567890ab"
   providers = {
     aws = aws.dev
   }
@@ -151,9 +159,11 @@ provider "aws" {
 module "deployment_identity_stg" {
   source = "../"
 
-  provision_service     = true
-  service               = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "tabp-svc-stg-tfstate-555555555555-ap-northeast-1-an", plan = "tabp-svc-stg-tfplan-555555555555-ap-northeast-1-an", apply = "tabp-svc-stg-tfapply-555555555555-ap-northeast-1-an" }, key_alias_names = { state = "alias/tabp-svc-stg-tfstate" }, contract_version = "3", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
-  service_state_key_arn = "arn:aws:kms:ap-northeast-1:555555555555:key/aaaa1111-12ab-34cd-56ef-1234567890ab"
+  provision_service = true
+
+  service_cost_tag_active = false
+  service                 = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "tabp-svc-stg-tfstate-555555555555-ap-northeast-1-an", plan = "tabp-svc-stg-tfplan-555555555555-ap-northeast-1-an", apply = "tabp-svc-stg-tfapply-555555555555-ap-northeast-1-an" }, key_alias_names = { state = "alias/tabp-svc-stg-tfstate" }, contract_version = "4", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
+  service_state_key_arn   = "arn:aws:kms:ap-northeast-1:555555555555:key/aaaa1111-12ab-34cd-56ef-1234567890ab"
   providers = {
     aws = aws.stg
   }
@@ -184,9 +194,11 @@ provider "aws" {
 module "deployment_identity_prd" {
   source = "../"
 
-  provision_service     = true
-  service               = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "tabp-svc-prd-tfstate-666666666666-ap-northeast-1-an", plan = "tabp-svc-prd-tfplan-666666666666-ap-northeast-1-an", apply = "tabp-svc-prd-tfapply-666666666666-ap-northeast-1-an" }, key_alias_names = { state = "alias/tabp-svc-prd-tfstate" }, contract_version = "3", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
-  service_state_key_arn = "arn:aws:kms:ap-northeast-1:666666666666:key/aaaa1111-12ab-34cd-56ef-1234567890ab"
+  provision_service = true
+
+  service_cost_tag_active = false
+  service                 = { github = { owner = "acme", owner_id = "182787471", repository = "service", repository_id = "1494671082" }, bucket_names = { state = "tabp-svc-prd-tfstate-666666666666-ap-northeast-1-an", plan = "tabp-svc-prd-tfplan-666666666666-ap-northeast-1-an", apply = "tabp-svc-prd-tfapply-666666666666-ap-northeast-1-an" }, key_alias_names = { state = "alias/tabp-svc-prd-tfstate" }, contract_version = "4", state_keys = ["service/terraform.tfstate"], registry_project = "acmesvc" }
+  service_state_key_arn   = "arn:aws:kms:ap-northeast-1:666666666666:key/aaaa1111-12ab-34cd-56ef-1234567890ab"
   providers = {
     aws = aws.prd
   }

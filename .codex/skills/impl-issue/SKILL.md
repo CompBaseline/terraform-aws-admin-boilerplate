@@ -588,6 +588,8 @@ until [ "$(gh pr checks <n> --json bucket --jq '[.[]|select(.bucket=="pending")]
 gh pr checks <n>
 ```
 
+Once CI settles, show the user these two commands in this order: `make ci-verdict PR=<n>`, run in a tree at the tip of the base, and `gh pr merge <n> --merge --match-head-commit <the SHA it prints>`, run only when the first exits 0. When it does not exit 0, do not ask for the merge.
+
 Then ask before merging. Row 5 of the stopping list puts the merge itself with the user, so green
 checks are the precondition for the question rather than the answer to it: report what CI said and
 what runtime verification found, and ask the user to merge. Verify the PR is merged before Step 9.

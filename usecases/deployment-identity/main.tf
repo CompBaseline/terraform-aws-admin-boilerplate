@@ -30,6 +30,8 @@ module "github_oidc" {
 
   image_registry_repositories = var.image_registry_repositories
 
+  service_cost_tag_active = var.service_cost_tag_active
+
   provision_service     = var.provision_service
   service               = var.service
   service_state_key_arn = var.service_state_key_arn

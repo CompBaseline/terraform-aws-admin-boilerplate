@@ -4,6 +4,8 @@
 
 ## 1. 設定の概要
 
+手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
+
 管理アカウントに、Terraform の state の置き場（`state-backend`）と、CI が AWS に入るための role（`deployment-identity`）を作る。これらは CI 自身では作れないので、最初の一度だけ人が作る。同じ apply で、管理アカウントの identity root が持つ統制の構成物（`organization-baseline` の組織・OU・SCP などと break-glass）も作る（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定1）。Chatbot の service-linked role（`AWSServiceRoleForAWSChatbot`）も、同じ apply（段4）で identity root が作る（[deployment-identity/ADR-0002](../../usecases/deployment-identity/docs/adr/0002-account-prerequisite-service-linked-roles.md) 決定1）。その後の設定は [organization-baseline 手順書](organization-baseline.md) が持つ。
 
 | 実施者 | 担当 |
@@ -183,7 +185,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 #### 2-5. メンバーアカウントのメールを置く
 
-段4 の apply は、メンバーアカウント（security・log-archive・dev・stg・prd）も作る。`env/admin/identity` が立ち上げの中のメンバーアカウントの module を呼んでいる間（[メンバーアカウントの立ち上げ 手順書](member-bootstrap.md)）は、新しいアカウントの段2-4 を行えない。その provider がまだ無いアカウントの ID を読むためである（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定8）。`make setup-bootstrap-check-account` の最後の確認の行（`段2-4 の前提 …`）が、木がその間でないことを確かめる。段2 の plan はそのメールを管理アカウントの parameter から読むので、parameter が無いと落ちる。[organization-baseline 手順書](organization-baseline.md#38-create-member-accounts) の手順1-3 を行う。
+段4 の apply は、メンバーアカウント（security・log-archive・dev・stg・prd）も作る。`env/admin/identity` が立ち上げの中のメンバーアカウントの module を呼んでいる間（[メンバーアカウントの立ち上げ 手順書](member-bootstrap.md)）は、新しいアカウントの段2-4 を行えない。その provider がまだ無いアカウントの ID を読むためである（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定8）。`make setup-bootstrap-check-account` の最後の確認の行（`段2-4 の前提 …`）が、木がその間でないことを確かめる。段2 の plan はそのメールを管理アカウントの parameter から読むので、parameter が無いと落ちる。[organization-baseline 手順書](organization-baseline.md#38-create-member-accounts) の手順1-3 を、`PROFILE=tabp-bootstrap` で行う。組織はまだ無いので、コマンドは同じ節がこの場合について書くとおりに動く。
 
 ### 段1. state Bucket を作る
 
@@ -206,15 +208,10 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 2. Bucket を作り、Public Access Block と版管理を設定する
 
    ```bash
-   aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \
-     --bucket-namespace account-regional \
-     --create-bucket-configuration "LocationConstraint=${REGION}" \
-     --object-ownership BucketOwnerEnforced
-   aws s3api put-public-access-block --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT_ID" \
-     --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-   aws s3api put-bucket-versioning --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT_ID" \
-     --versioning-configuration Status=Enabled
+   make setup-bootstrap-state-bucket
    ```
+
+   12桁のアカウント ID の入力（表示しない）を受け、書き込むものを示してから、project の名前の入力を受ける。途中で止まったら、もう一度実行する。今の状態を読み、足りないものだけを書く。その名前の Bucket がほかの形で在るか、アカウントが既に組織に入っていれば、書かずに止まる
 
 3. 確かめる
 
@@ -605,7 +602,7 @@ IAM Identity Center を有効にした後（[organization-baseline.md](organizat
 
 ### 段1 で NG が出た
 
-- Public Access Block・所有権・版管理の NG: 段1 の手順2 の `put-public-access-block` と `put-bucket-versioning` をやり直す。すべて `ok` になるまで段2 へ進まない
+- Public Access Block・所有権・版管理の NG: `make setup-bootstrap-state-bucket` をもう一度実行する。書かずに止まれば、Bucket は段1 の形ではない。示された理由に従う。すべて `ok` になるまで段2 へ進まない
 - 暗号化の行（`AES256` と `SSE-C` の拒否）の NG: **段2 へ進まず、出力を Pull Request に記録して止まる**（[state-backend/ADR-0101](../../usecases/state-backend/docs/adr/0101-sse-kms-with-state-key.md) の見直し条件）
 - 名前や namespace の誤り: 空のうちに `aws s3api delete-bucket --bucket "$BUCKET"` で消し、段1 をやり直す
 
@@ -693,7 +690,7 @@ aws s3api list-objects-v2 --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT_I
 
 | lock を残したもの | 対処 |
 | --- | --- |
-| CI の apply | `Terraform Unlock` を `admin` から起動し（`gh workflow run terraform-unlock.yaml --ref admin`）、落ちた apply の run を「Re-run failed jobs」で再実行する。新しすぎる lock では失敗するので、時間を置いて起動し直す（[`.github/workflows/README.md`](../../.github/workflows/README.md#unlock-job) の「lock の解除の job」） |
+| CI の apply | `Terraform Unlock` を `admin` から起動し（`gh workflow run terraform-unlock.yaml --ref admin`）、落ちた apply の run を「Re-run all jobs」で再実行する。新しすぎる lock では失敗するので、時間を置いて起動し直す（[`.github/workflows/README.md`](../../.github/workflows/README.md#unlock-job) の「lock の解除の job」） |
 | `Terraform Lock Hold` | run のログの `Terraform Unlock が消せるのは <時刻> より後` の時刻を過ぎてから、`Terraform Unlock` を `admin` から起動する（`gh workflow run terraform-unlock.yaml --ref admin`） |
 | 人の手元の apply | 実行した人が `terraform force-unlock <ID>` で外す |
 | `Terraform Unlock` で外れない | 一時 IAM user の書き込みの拒否の前なら、[一時 IAM user で lock file を消す](#一時-iam-user-で-lock-file-を消す)。拒否の後は、人は消せない |

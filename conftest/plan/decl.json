@@ -51,6 +51,8 @@
     "resource_wildcard_actions": [
       "ce:CreateAnomalyMonitor",
       "ce:CreateAnomalySubscription",
+      "ce:ListCostAllocationTags",
+      "ce:UpdateCostAllocationTagsStatus",
       "chatbot:CreateSlackChannelConfiguration",
       "chatbot:DescribeSlackChannelConfigurations",
       "cloudformation:CreateStackSet",
@@ -854,7 +856,13 @@
     "finops": {
       "budget": "aws_budgets_budget",
       "budget_action": "aws_budgets_budget_action",
-      "anomaly_subscription": "aws_ce_anomaly_subscription"
+      "anomaly_subscription": "aws_ce_anomaly_subscription",
+      "cost_allocation_tag": {
+        "type": "aws_ce_cost_allocation_tag",
+        "key": "tabp:service",
+        "roots": ["finops", "admin-workload"],
+        "required_instances": { "finops": "module.finops_admin" }
+      }
     },
     "env_mock_roots": {
       "env-security": { "dir": "env/security", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket"] },
@@ -877,7 +885,7 @@
           {"roots": ["env-security-identity", "env-log-archive-identity", "env-dev-identity", "env-stg-identity", "env-prd-identity"], "actions": ["access-analyzer:GetAnalyzer", "account:GetAlternateContact", "chatbot:DescribeSlackChannelConfigurations", "config:DescribeConfigurationRecorders", "config:DescribeConfigurationRecorderStatus", "config:DescribeDeliveryChannels", "config:DescribeRetentionConfigurations", "ec2:DescribeRegions", "ec2:DescribeVpcBlockPublicAccessOptions", "ec2:DescribeVpcs", "ec2:GetEbsEncryptionByDefault", "ecr:GetRegistryScanningConfiguration", "elasticmapreduce:GetBlockPublicAccessConfiguration", "iam:GetAccountPasswordPolicy", "iam:GetPolicy", "iam:GetPolicyVersion", "iam:GetRole", "kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags", "s3:GetAccountPublicAccessBlock", "scheduler:GetSchedule", "scheduler:GetScheduleGroup", "scheduler:ListTagsForResource", "sns:GetTopicAttributes", "sns:ListTagsForResource", "ssm:GetServiceSetting"]}
         ],
         "aws_iam_policy.workload_read_2": [
-          {"roots": ["env-admin-identity"], "actions": ["budgets:ListTagsForResource", "budgets:ViewBudget", "ce:GetAnomalyMonitors", "ce:GetAnomalySubscriptions", "ce:ListTagsForResource", "iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "kms:DescribeKey", "logs:DescribeLogGroups", "logs:DescribeResourcePolicies", "ssm:GetParameter"]},
+          {"roots": ["env-admin-identity"], "actions": ["budgets:ListTagsForResource", "budgets:ViewBudget", "ce:GetAnomalyMonitors", "ce:GetAnomalySubscriptions", "ce:ListTagsForResource", "iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "kms:DescribeKey", "logs:DescribeLogGroups", "logs:DescribeResourcePolicies", "ssm:GetParameter"], "paired_actions": [{"action": "ce:ListCostAllocationTags", "with_address": "aws_iam_policy.workload_2", "with_action": "ce:UpdateCostAllocationTagsStatus"}]},
           {"roots": ["env-security-identity"], "actions": ["budgets:ListTagsForResource", "budgets:ViewBudget", "ce:GetAnomalyMonitors", "ce:GetAnomalySubscriptions", "ce:ListTagsForResource", "cloudwatch:DescribeAlarms", "cloudwatch:ListTagsForResource", "iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "kms:DescribeKey", "logs:DescribeLogGroups", "logs:DescribeMetricFilters", "logs:DescribeResourcePolicies", "logs:ListTagsForResource", "organizations:DescribeOrganization", "ssm:GetParameter"]},
           {"roots": ["env-log-archive-identity"], "actions": ["budgets:ListTagsForResource", "budgets:ViewBudget", "ce:GetAnomalyMonitors", "ce:GetAnomalySubscriptions", "ce:ListTagsForResource", "cloudwatch:DescribeAlarms", "cloudwatch:ListTagsForResource", "iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "logs:DescribeLogGroups", "logs:DescribeResourcePolicies", "logs:GetDelivery", "logs:GetDeliveryDestination", "logs:GetDeliverySource", "logs:ListTagsForResource", "organizations:DescribeOrganization", "s3:GetAccelerateConfiguration", "s3:GetBucketAcl", "s3:GetBucketCORS", "s3:GetBucketLogging", "s3:GetBucketObjectLockConfiguration", "s3:GetBucketOwnershipControls", "s3:GetBucketPolicy", "s3:GetBucketPublicAccessBlock", "s3:GetBucketRequestPayment", "s3:GetBucketTagging", "s3:GetBucketVersioning", "s3:GetBucketWebsite", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:GetReplicationConfiguration", "s3:ListBucket", "s3:ListTagsForResource", "ssm:GetParameter"]},
           {"roots": ["env-dev-identity", "env-stg-identity", "env-prd-identity"], "actions": ["budgets:ListTagsForResource", "budgets:ViewBudget", "ce:GetAnomalyMonitors", "ce:GetAnomalySubscriptions", "ce:ListTagsForResource", "iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "kms:DescribeKey", "logs:DescribeLogGroups", "logs:DescribeResourcePolicies", "organizations:DescribeOrganization", "ssm:GetParameter"]}
@@ -1269,7 +1277,8 @@
         "aws_account_alternate_contact",
         "aws_iam_account_alias",
         "aws_iam_account_password_policy",
-        "aws_ssoadmin_permission_set"
+        "aws_ssoadmin_permission_set",
+        "aws_ce_cost_allocation_tag"
       ],
       "allow": {},
       "shorten_allow": {}
@@ -1288,6 +1297,7 @@
     "organization_baseline": {
       "organization": "module.organization_baseline.module.organization.aws_organizations_organization.this",
       "governance_policy": "module.deployment_identity.module.github_oidc.aws_iam_policy.governance_5[0]",
+      "prod_without_preview": [],
       "organizational_units": {
         "Security": "module.organization_baseline.module.organization.aws_organizations_organizational_unit.top[\"Security\"]",
         "Workloads": "module.organization_baseline.module.organization.aws_organizations_organizational_unit.top[\"Workloads\"]",
@@ -1330,6 +1340,8 @@
         "data-perimeter-prod-resources": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"data-perimeter-prod-resources\"]",
         "data-perimeter-org-principals": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"data-perimeter-org-principals\"]",
         "data-perimeter-prod-principals": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"data-perimeter-prod-principals\"]",
+        "preview-scp": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"preview-scp\"]",
+        "preview-rcp": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"preview-rcp\"]",
         "ec2-defaults": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"ec2-defaults\"]",
         "inspector-scans": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"inspector-scans\"]",
         "guardduty-enablement": "module.organization_baseline.module.organization.aws_organizations_policy.this[\"guardduty-enablement\"]"
@@ -1376,6 +1388,12 @@
         ],
         "data-perimeter-prod-principals": [
           "Prod"
+        ],
+        "preview-scp": [
+          "NonProd"
+        ],
+        "preview-rcp": [
+          "NonProd"
         ],
         "ec2-defaults": [
           "Security",

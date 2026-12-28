@@ -854,7 +854,7 @@ func Test_checkLivePermissions_deferred(t *testing.T) {
 			verifyDeps(f, map[string]string{planPath: planOf(changes), declPath: declText}))
 
 		require.NoError(t, err)
-		assert.Contains(t, out.String(), "# 作る組織の資源の ARN の要素 2 個を")
+		assert.Contains(t, out.String(), "# 作る組織の資源の ARN の要素 1 個を", "2つの role に付く policy の要素も1回だけ数える")
 		require.Len(t, calls, 1, "対象の行を1回評価する")
 		assert.Contains(t, calls[0], "arn:aws:s3:::other", "対象の行に、構造の既知部分を渡す")
 		assert.NotContains(t, calls[0], determined)

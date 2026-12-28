@@ -2097,3 +2097,18 @@ func ec2NGRows(paths []string, suffix string) []string {
 
 	return out
 }
+
+func Test_activeAccountID(t *testing.T) {
+	t.Parallel()
+
+	accounts := []orgAccount{{ID: "1", Name: "a", State: "ACTIVE"}, {ID: "2", Name: "b", State: "SUSPENDED"}, {ID: "3", Name: "c", State: "ACTIVE"}, {ID: "4", Name: "c", State: "ACTIVE"}}
+
+	id, err := activeAccountID(accounts, "a")
+	require.NoError(t, err)
+	assert.Equal(t, "1", id)
+
+	for name, want := range map[string]error{"b": errPrecondition, "none": errPrecondition, "c": errAccountName} {
+		_, err := activeAccountID(accounts, name)
+		require.ErrorIs(t, err, want, name)
+	}
+}

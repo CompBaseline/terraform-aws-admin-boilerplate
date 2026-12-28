@@ -26,43 +26,44 @@ func hasSelect(d checksdecl.Decl) bool {
 	return slices.ContainsFunc(d.Checks, func(c checksdecl.Check) bool { return c.Select != "" })
 }
 
-// removalTouched は、base...head の変更が取り除きに関わるかの理由を返す（ADR-0603 決定17）。範囲の宣言は、base の宣言が
+// removalTouched は、base...head の変更が取り除きに関わるかの理由と、取り除きの機構を変えるかを返す（ADR-0603 決定17）。範囲の宣言は、base の宣言が
 // select の検査を持つ（baseSelect）なら base の commit declRev から読み、持たないとき（select の検査を足す Pull Request）
 // だけ head から読む —— base の読み取りに失敗したからといって head へ落とすと、Pull Request が範囲を狭められる。差分は
 // changedFiles が返したファイル files と1件ずつ突き合わせ、食い違えば errPatch にする。
-func removalTouched(g gitReader, baseSelect bool, declRev, base, head string, files []string) ([]removaltouch.Reason, error) {
+func removalTouched(g gitReader, baseSelect bool, declRev, base, head string, files []string) ([]removaltouch.Reason, bool, error) {
 	rev := declRev
 	if !baseSelect {
 		rev = head
 	}
 	scope, err := readScope(g, rev)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	mb, err := g.mergeBase(base, head)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	raw, err := g.patch(base + "..." + head)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	sections, err := parsePatch(string(raw))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := sameFiles(files, sections); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	changes := make([]removaltouch.FileChange, 0, len(sections))
 	for _, s := range sections {
 		fc, err := fileChange(g, scope, mb, head, s)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		changes = append(changes, fc)
 	}
-	return removaltouch.Judge(scope, changes), nil
+	reasons := removaltouch.Judge(scope, changes)
+	return reasons, scope.ToolTouched(files, len(reasons) > 0), nil
 }
 
 // prChange は、変更したファイル files の変更が取り除きに関わるかを、merge の結果の木の宣言 tree か base の commit の
@@ -72,12 +73,12 @@ func prChange(g gitReader, tree, base checksdecl.Decl, o options, files []string
 	if !hasSelect(tree) && !hasSelect(base) {
 		return ch, nil, nil
 	}
-	reasons, err := removalTouched(g, hasSelect(base), o.declRev, o.base, o.head, files)
+	reasons, tool, err := removalTouched(g, hasSelect(base), o.declRev, o.base, o.head, files)
 	if err != nil {
 		return checksdecl.Change{}, nil, err
 	}
-	ch.RemovalTouched = len(reasons) > 0
-	return ch, []string{removalNote(reasons)}, nil
+	ch.RemovalTouched, ch.RemovalToolTouched = len(reasons) > 0, tool
+	return ch, []string{removalNote(reasons, tool)}, nil
 }
 
 func readScope(g gitReader, rev string) (removaltouch.Scope, error) {
@@ -328,9 +329,13 @@ func readSide(g gitReader, rev, path string, ranges []removaltouch.Range) (strin
 }
 
 // removalNote は、判定の理由を、job の出力と表に添える1行にする。
-func removalNote(reasons []removaltouch.Reason) string {
+func removalNote(reasons []removaltouch.Reason, tool bool) string {
 	if len(reasons) == 0 {
 		return "取り除きに関わる: いいえ"
 	}
-	return fmt.Sprintf("取り除きに関わる: はい（%d ファイル。最初: %s）", len(reasons), reasons[0])
+	note := fmt.Sprintf("取り除きに関わる: はい（%d ファイル。最初: %s）", len(reasons), reasons[0])
+	if tool {
+		note += "。取り除きの機構を変える"
+	}
+	return note
 }

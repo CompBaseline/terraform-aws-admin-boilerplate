@@ -2,7 +2,11 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 CI creates the log-archive account's evidence vault and the Config landing Bucket ([`usecases/audit-evidence/README.md`](../../usecases/audit-evidence/README.md)) by applying the log-archive workload root (`env/log-archive`). A human does three things: confirms the real API responses that Plan and Unit Test cannot see, creates the job that carries versions whose replication from the landing Bucket to the vault failed (4), and creates the job that carries GuardDuty versions that have no replication status (5). The confirmation runs once before and once after the writers (the organization trail and Config) start delivering. Create the job of 4 when the replication failure alarm fires. Create the job of 5 when versions are found that arrived while no replication rule existed, or that have no replication status before a finding account is removed.
+
+What to do after a notification arrives is in the [notification response runbook](notification-response.md).
 
 | Performed by | Responsibility |
 | --- | --- |

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +25,9 @@ var errBaseChange = xerrors.New("gate を起動した base の変更が Pull Req
 
 // changeTolerance は、履歴の変更の時刻が、payload の Pull Request の更新の時刻より前でも同じ変更とみなす幅。
 const changeTolerance = time.Minute
+
+// pullErrFormat は、Pull Request の番号と、読めない理由を示す文の形。
+const pullErrFormat = "Pull Request %d: %v"
 
 // ownPull は、gate を起動した Pull Request。headRepo は head のリポジトリの ID（消えていれば零）。baseFrom は、base の変更で
 // 起動したときの前の base（ほかのイベントでは空）で、updatedAt はそのときの Pull Request の更新の時刻。gateCreated は、gate の run の作成の時刻。
@@ -132,7 +137,7 @@ func ghPull(ctx context.Context, client *http.Client, u, repo, token string, num
 	owner, name, _ := strings.Cut(repo, "/")
 	query, err := json.Marshal(map[string]any{"query": pullQuery, "variables": map[string]any{"owner": owner, "name": name, "number": number}})
 	if err != nil {
-		return pullState{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d: %v", number, err)
+		return pullState{}, xerrors.Wrapf(errRunsAPI, pullErrFormat, number, err)
 	}
 	body, rate, err := ghSend(ctx, client, http.MethodPost, u, token, query)
 	if err != nil {
@@ -156,7 +161,7 @@ func ghPull(ctx context.Context, client *http.Client, u, repo, token string, num
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
-		return pullState{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d: %v", number, err)
+		return pullState{}, xerrors.Wrapf(errRunsAPI, pullErrFormat, number, err)
 	}
 	for _, e := range res.Errors {
 		if e.Type == "RATE_LIMITED" {
@@ -231,21 +236,125 @@ func ownRuns(list runsLister, own ownPull, changed time.Time) runsLister {
 		if err != nil {
 			return nil, rate, err
 		}
-		var out []wfRun
-		for _, r := range runs {
-			if own.started(r) && r.CreatedAt.After(changed) {
-				out = append(out, r)
-			}
-		}
-		return out, rate, nil
+		return own.runsAfter(runs, changed), rate, nil
 	}
 }
+
+// runsAfter は、runs のうち、own が起動し、最後の base の変更 changed より後に作られたものを返す。
+func (own ownPull) runsAfter(runs []wfRun, changed time.Time) []wfRun {
+	var out []wfRun
+	for _, r := range runs {
+		if own.started(r) && r.CreatedAt.After(changed) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// pullInfo の mergeable が nil なら、GitHub は競合の有無を計算中。
+type pullInfo struct {
+	number    int
+	state     string
+	mergeable *bool
+	autoMerge bool
+	updatedAt time.Time
+	readAt    time.Time // GitHub の時計で、この値を読んだ時刻
+	merge     string    // GitHub が作った merge の結果の commit。無ければ空
+	headSHA   string
+	headRef   string
+	headRepo  int64
+	base      string
+}
+
+type infoReader func(ctx context.Context, number int) (pullInfo, error)
+
+// ghPullInfo は、root（/repos/<owner>/<name>）の Pull Request number を読む。要る値を欠く応答は errRunsAPI。head のリポジトリだけは、
+// fork が消えると無くなるので、無くても誤りにしない。
+func ghPullInfo(ctx context.Context, client *http.Client, root, token string, number int) (pullInfo, error) {
+	body, rate, err := ghGet(ctx, client, root+"/pulls/"+strconv.Itoa(number), token)
+	if err != nil {
+		return pullInfo{}, err
+	}
+	var p struct {
+		Number    int             `json:"number"`
+		State     string          `json:"state"`
+		Mergeable *bool           `json:"mergeable"`
+		AutoMerge json.RawMessage `json:"auto_merge"`
+		UpdatedAt time.Time       `json:"updated_at"`
+		Merge     string          `json:"merge_commit_sha"`
+		Head      struct {
+			SHA  string  `json:"sha"`
+			Ref  string  `json:"ref"`
+			Repo repoRef `json:"repo"`
+		} `json:"head"`
+		Base struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
+	}
+	if err := json.Unmarshal(body, &p); err != nil {
+		return pullInfo{}, xerrors.Wrapf(errRunsAPI, pullErrFormat, number, err)
+	}
+	if p.Number != number || p.State == "" || p.UpdatedAt.IsZero() || rate.at.IsZero() || p.Head.SHA == "" || p.Head.Ref == "" || p.Base.Ref == "" || p.AutoMerge == nil {
+		return pullInfo{}, xerrors.Wrapf(errRunsAPI, "Pull Request %d の応答に、番号・状態・auto-merge・更新と応答の時刻・head・base のどれかがありません", number)
+	}
+	return pullInfo{
+		number: p.Number, state: p.State, mergeable: p.Mergeable, autoMerge: string(p.AutoMerge) != "null", updatedAt: p.UpdatedAt, readAt: rate.at, merge: p.Merge,
+		headSHA: p.Head.SHA, headRef: p.Head.Ref, headRepo: p.Head.Repo.ID, base: p.Base.Ref,
+	}, nil
+}
+
+// ghTip は、root のリポジトリの、ブランチ branch の先端の commit を返す。
+func ghTip(ctx context.Context, client *http.Client, root, token, branch string) (string, error) {
+	body, _, err := ghGet(ctx, client, root+"/git/ref/heads/"+(&url.URL{Path: branch}).EscapedPath(), token)
+	if err != nil {
+		return "", err
+	}
+	var r struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		return "", xerrors.Wrapf(errRunsAPI, "ブランチ %s: %v", branch, err)
+	}
+	if r.Object.SHA == "" {
+		return "", xerrors.Wrapf(errRunsAPI, "ブランチ %s の応答に commit がありません", branch)
+	}
+	return r.Object.SHA, nil
+}
+
+// sample:begin
+// ghAutoMerge は、root のリポジトリの設定が auto-merge を許すかを読む。書き込みの権限の無い token の応答は値を持たないので
+// errRunsAPI にする。
+func ghAutoMerge(ctx context.Context, client *http.Client, root, token string) (bool, error) {
+	body, _, err := ghGet(ctx, client, root, token)
+	if err != nil {
+		return false, err
+	}
+	var r struct {
+		Allow *bool `json:"allow_auto_merge"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		return false, xerrors.Wrapf(errRunsAPI, "リポジトリの設定: %v", err)
+	}
+	if r.Allow == nil {
+		return false, xerrors.Wrap(errRunsAPI, "リポジトリの応答に allow_auto_merge がありません。書き込みの権限を持つ資格情報で打ってください")
+	}
+	return *r.Allow, nil
+}
+
+// sample:end
 
 // started は、run r の題が own の番号といまの base を示すかを返す。題は Pull Request の側の workflow が決めるので、head の
 // リポジトリかブランチが own と違うと分かる run は、題が合っても own のものにしない。
 func (own ownPull) started(r wfRun) bool {
 	number, base, ok := checktriggers.ParseTitle(r.DisplayTitle)
+	return ok && number == own.number && base == own.base && own.sameHead(r)
+}
+
+// sameHead は、run r の head のリポジトリとブランチが own のものと違わないかを返す。run か own に無い値は違いとしない。
+func (own ownPull) sameHead(r wfRun) bool {
 	otherRepo := own.headRepo != 0 && r.HeadRepository.ID != 0 && r.HeadRepository.ID != own.headRepo
 	otherBranch := r.HeadBranch != "" && r.HeadBranch != own.headRef
-	return ok && number == own.number && base == own.base && !otherRepo && !otherBranch
+	return !otherRepo && !otherBranch
 }

@@ -56,6 +56,27 @@ func TestCheck_Selected_select(t *testing.T) {
 	}
 }
 
+func TestCheck_Selected_removalTool(t *testing.T) {
+	t.Parallel()
+
+	tool := Check{Name: "tool", Paths: []string{}, Scope: ScopeTree, Required: boolp(true), Select: SelectRemovalTool}
+	for name, c := range map[string]struct {
+		ch   Change
+		want bool
+	}{
+		"取り除きの機構を変える変更で走る":    {Change{RemovalTouched: true, RemovalToolTouched: true}, true},
+		"取り除きに関わるだけの変更では走らない": {Change{RemovalTouched: true}, false},
+		"どちらにも当たらない変更では走らない":  {Change{Files: []string{"a.go"}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := tool.Selected(c.ch, "release/v0.0.0", testBranches())
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+}
+
 func Test_alwaysRunFindings_select(t *testing.T) {
 	t.Parallel()
 
@@ -91,10 +112,35 @@ func Test_validSelect(t *testing.T) {
 		require.NoError(t, validSelect(c, at))
 	})
 
-	t.Run("required でない select の検査は誤りにする", func(t *testing.T) {
+	t.Run("機構を変えるときだけ選ぶ印の検査も通す", func(t *testing.T) {
 		t.Parallel()
 		c := base
-		c.Select, c.Required = SelectRemoval, boolp(false)
+		c.Select = SelectRemovalTool
+		require.NoError(t, validSelect(c, at))
+	})
+
+	t.Run("知らない印は誤りにする", func(t *testing.T) {
+		t.Parallel()
+		c := base
+		c.Select = "removal-other"
 		require.ErrorIs(t, validSelect(c, at), ErrDecl)
 	})
+
+	for _, sel := range []string{SelectRemoval, SelectRemovalTool} {
+		for name, change := range map[string]func(*Check){
+			"required でない":     func(c *Check) { c.Required = boolp(false) },
+			"scope が tree でない": func(c *Check) { c.Scope = ScopeChange },
+			"paths を持つ":        func(c *Check) { c.Paths = []string{"x/**"} },
+			"parts を持つ":        func(c *Check) { c.Parts = []Part{{Name: "p"}} },
+			"plan_env を持つ":     func(c *Check) { c.PlanEnv = "dev" },
+		} {
+			t.Run("select が "+sel+" で、"+name+"検査は誤りにする", func(t *testing.T) {
+				t.Parallel()
+				c := base
+				c.Select = sel
+				change(&c)
+				require.ErrorIs(t, validSelect(c, at), ErrDecl)
+			})
+		}
+	}
 }

@@ -245,3 +245,139 @@ test_pass_usecase_as_root if {
 	s := change("aws_ce_anomaly_subscription", "module.cost_anomaly.aws_ce_anomaly_subscription.this", {"frequency": "IMMEDIATE", "subscriber": [{"type": "SNS", "address": topic}]})
 	count(p.deny) == 0 with input as fixture.plan([b, s])
 }
+
+tag_address := "module.finops_admin.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]"
+
+tag(after) := change("aws_ce_cost_allocation_tag", tag_address, after)
+
+ok_tag := tag({"tag_key": "tabp:service", "status": "Active"})
+
+in_root(root, rcs) := [{"path": sprintf("tmp/%s.json", [root]), "contents": {"plan_format_version": "1.2", "resource_changes": array.concat([ok_budget, ok_subscription], rcs)}}]
+
+test_pass_cost_allocation_tag_in_management_root if {
+	every root in ["finops", "admin-workload"] {
+		count(p.deny) == 0 with input as in_root(root, [ok_tag])
+	}
+}
+
+test_violation_cost_allocation_tag_outside_management_root if {
+	every root in ["admin-identity", "dev-workload", "p"] {
+		msgs := p.deny with input as in_root(root, [ok_tag])
+		count(msgs) == 1
+		fixture.has(sprintf("[PLAN-FINOPS-06] tmp/%s.json: %s を、", [root, tag_address]), msgs)
+	}
+}
+
+test_violation_cost_allocation_tag_value if {
+	every pair in [
+		["tag_key", {"tag_key": "tabp:registry-owner", "status": "Active"}],
+		["tag_key", {"tag_key": "other:service", "status": "Active"}],
+		["tag_key", {"tag_key": null, "status": "Active"}],
+		["tag_key", {"status": "Active"}],
+		["status", {"tag_key": "tabp:service", "status": "Inactive"}],
+		["status", {"tag_key": "tabp:service", "status": true}],
+		["status", {"tag_key": "tabp:service"}],
+	] {
+		[key, after] := pair
+		msgs := p.deny with input as in_root("admin-workload", [tag(after)])
+		count(msgs) == 1
+		fixture.has(sprintf("[PLAN-FINOPS-06] tmp/admin-workload.json: %s の %s が", [tag_address, key]), msgs)
+	}
+}
+
+test_violation_cost_allocation_tag_unknown if {
+	every key in ["tag_key", "status"] {
+		c := object.union(ok_tag, {"change": {"after_unknown": {key: true}}})
+		msgs := p.deny with input as in_root("admin-workload", [c])
+		fixture.has(sprintf("[PLAN-FINOPS-06] tmp/admin-workload.json: %s の %s が plan で決まりません", [tag_address, key]), msgs)
+	}
+}
+
+# 有効にした後の plan（before を持つ行）。
+existing_tag(actions, before, after) := object.union(ok_tag, {"change": {"actions": actions, "before": before, "after": after}})
+
+active := {"tag_key": "tabp:service", "status": "Active"}
+
+test_pass_cost_allocation_tag_unchanged_or_reactivated if {
+	every c in [existing_tag(["no-op"], active, active), existing_tag(["update"], object.union(active, {"status": "Inactive"}), active)] {
+		count(p.deny) == 0 with input as in_root("admin-workload", [c])
+	}
+}
+
+test_violation_cost_allocation_tag_deactivated if {
+	msgs := p.deny with input as in_root("admin-workload", [existing_tag(["update"], active, object.union(active, {"status": "Inactive"}))])
+	count(msgs) == 1
+	fixture.has(sprintf("[PLAN-FINOPS-06] tmp/admin-workload.json: %s の status が Inactive です", [tag_address]), msgs)
+}
+
+# 宣言の key も同時に変えた形。前の key は有効なまま管理から外れる。
+test_violation_cost_allocation_tag_key_renamed if {
+	msgs := p.deny with input as in_root("admin-workload", [existing_tag(["update"], object.union(active, {"tag_key": "old:service"}), active)])
+	count(msgs) == 1
+	fixture.has(sprintf("[PLAN-FINOPS-06] tmp/admin-workload.json: %s の tag_key を old:service から変えています", [tag_address]), msgs)
+}
+
+test_violation_two_cost_allocation_tags if {
+	other := object.union(ok_tag, {"address": "module.finops_dev.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]"})
+	every root in ["finops", "admin-workload"] {
+		msgs := p.deny with input as in_root(root, [ok_tag, other])
+		msgs == {sprintf("[PLAN-FINOPS-06] tmp/%s.json: コスト配分タグが 2 件あります（組織に1件）", [root])}
+	}
+}
+
+test_violation_reference_without_cost_allocation_tag if {
+	msgs := p.deny with input as in_root("finops", [])
+	msgs == {"[PLAN-FINOPS-06] tmp/finops.json: module.finops_admin にコスト配分タグがありません（この root では必ず作る）"}
+	count(p.deny) == 0 with input as in_root("admin-workload", [])
+}
+
+# メンバー用の instance だけが作る形。件数・root・値の検査は通る。
+test_violation_reference_with_tag_only_in_member_instance if {
+	member := object.union(ok_tag, {"address": "module.finops_dev.module.cost_allocation.aws_ce_cost_allocation_tag.service[0]"})
+	msgs := p.deny with input as in_root("finops", [member])
+	msgs == {"[PLAN-FINOPS-06] tmp/finops.json: module.finops_admin にコスト配分タグがありません（この root では必ず作る）"}
+}
+
+test_violation_cost_allocation_tag_recreated_at_another_address if {
+	old := object.union(existing_tag(["delete"], object.union(active, {"tag_key": "old:service"}), null), {"address": "module.finops.module.cost_allocation.aws_ce_cost_allocation_tag.old[0]"})
+	msgs := p.deny with input as in_root("admin-workload", [old, ok_tag])
+	count(msgs) == 1
+	fixture.has(sprintf("[PLAN-FINOPS-06] tmp/admin-workload.json: %s を削除する plan に、%s が残っています", [old.address, tag_address]), msgs)
+}
+
+# key を終える plan。削除を許すかは plan.stateful_protection が見る。
+test_pass_cost_allocation_tag_deleted if {
+	count(p.deny) == 0 with input as in_root("admin-workload", [existing_tag(["delete"], active, null)])
+}
+
+test_violation_cost_allocation_tag_without_after if {
+	every c in [{"actions": ["create"]}, {"actions": ["create"], "after": null}, {"actions": ["update"], "before": active, "after": []}] {
+		rc := object.union(object.remove(ok_tag, ["change"]), {"change": c})
+		msgs := p.deny with input as in_root("admin-workload", [rc])
+		fixture.has(sprintf("[PLAN-FINOPS-06] tmp/admin-workload.json: %s の変更後の値を読めません", [tag_address]), msgs)
+	}
+}
+
+test_violation_cost_allocation_tag_declaration_shape if {
+	t := data.policy_plan.finops.cost_allocation_tag
+	every bad in [
+		null,
+		object.remove(t, ["roots"]),
+		object.union(t, {"roots": []}),
+		object.union(t, {"roots": {"a": "finops"}}),
+		object.union(t, {"roots": ["finops", 1]}),
+		object.remove(t, ["required_instances"]),
+		object.union(object.remove(t, ["required_instances"]), {"required_instances": {}}),
+		object.union(t, {"required_instances": ["finops"]}),
+		object.union(t, {"required_instances": {"other": "module.finops_admin"}}),
+		object.union(t, {"required_instances": {"finops": 1}}),
+		object.union(t, {"required_instances": {"finops": "finops_admin"}}),
+		object.union(t, {"type": 1}),
+		object.union(t, {"type": ""}),
+		object.union(t, {"key": "service"}),
+		object.union(t, {"extra": 1}),
+	] {
+		fixture.has("[PLAN-FINOPS-00] 宣言", p.deny) with input as in_root("admin-workload", [ok_tag])
+			with data.policy_plan.finops as object.union(decl_without("cost_allocation_tag"), {"cost_allocation_tag": bad})
+	}
+}

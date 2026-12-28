@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"scripts/lib/lintreport"
+	"scripts/lib/yamlnode"
 )
 
 // admin への昇格の受付の配線（ADR-0603 決定40〜42）。受付は admin の出所の検査の job の中に置き、plan の job はその成功を
@@ -66,7 +67,7 @@ func lockNeedsFindings(jobs []wfJob, add func(int, string, ...any)) {
 		}
 		var needs []string
 		if _, n := j.get("needs"); n != nil {
-			needs, _ = needsOf(n)
+			needs, _ = yamlnode.Needs(n)
 		}
 		if !slices.Contains(needs, lockJob) {
 			add(j.line, "plan の job `%s` の needs に `%s` を置いてください。受付の前に plan を始めます", j.id, lockJob)
@@ -85,13 +86,13 @@ func lockStepFindings(job wfJob, add func(int, string, ...any)) {
 	lockAt, file := -1, ""
 	uploads := 0
 	for i, st := range steps.Content {
-		if _, r := lookup(st, "run"); r != nil && strings.TrimSpace(r.Value) == lockRun {
+		if _, r := yamlnode.Lookup(st, "run"); r != nil && strings.TrimSpace(r.Value) == lockRun {
 			lockOrderFindings(r, lockAt >= 0, uploads > 0, add)
 			lockAt = i
 			file = lockRunStepFindings(st, r, file, add)
 			continue
 		}
-		_, u := lookup(st, "uses")
+		_, u := yamlnode.Lookup(st, "uses")
 		if u == nil || !strings.HasPrefix(u.Value, "actions/upload-artifact@") {
 			continue
 		}
@@ -122,16 +123,16 @@ func lockOrderFindings(r *yaml.Node, dup, uploadBefore bool, add func(int, strin
 // lockRunStepFindings は、受付の step st（r はその run）の id・条件・出力先の env を検査し、artifact の path と照らす
 // 出力先を返します。env が文字列の出力先を持たないときは file をそのまま返し、出力先の名前が違えば空を返します。
 func lockRunStepFindings(st, r *yaml.Node, file string, add func(int, string, ...any)) string {
-	if _, id := lookup(st, "id"); id == nil || id.Value != lockStepID {
+	if _, id := yamlnode.Lookup(st, "id"); id == nil || id.Value != lockStepID {
 		add(r.Line, "`%s` の step の id を `%s` にしてください。job の outputs がこの id を読みます", lockRun, lockStepID)
 	}
 	for _, key := range []string{"if", continueOnErrorKey} {
-		if k, _ := lookup(st, key); k != nil {
+		if k, _ := yamlnode.Lookup(st, key); k != nil {
 			add(k.Line, "`%s` の step に %s: を置けません", lockRun, key)
 		}
 	}
-	_, env := lookup(st, "env")
-	if _, v := lookup(env, lockEnvFile); v != nil && v.Kind == yaml.ScalarNode && v.Tag == "!!str" {
+	_, env := yamlnode.Lookup(st, "env")
+	if _, v := yamlnode.Lookup(env, lockEnvFile); v != nil && v.Kind == yaml.ScalarNode && v.Tag == "!!str" {
 		file = strings.TrimSpace(v.Value)
 	}
 	if file == "" || filepath.Base(file) != lockJSON {
@@ -144,18 +145,18 @@ func lockRunStepFindings(st, r *yaml.Node, file string, add func(int, string, ..
 // lockUploadFindings は、受付の後の artifact を上げる step st（u はその uses）が、決まった name、受付の出力先 file と
 // 同じ path、if-no-files-found: error を持ち、条件を持たないことを検査します。
 func lockUploadFindings(st, u *yaml.Node, file string, add func(int, string, ...any)) {
-	_, with := lookup(st, "with")
-	if _, name := lookup(with, "name"); name == nil || strings.TrimSpace(name.Value) != lockArtifact {
+	_, with := yamlnode.Lookup(st, "with")
+	if _, name := yamlnode.Lookup(with, "name"); name == nil || strings.TrimSpace(name.Value) != lockArtifact {
 		add(u.Line, "受付の artifact の name は `%s` にしてください。merge の直前の照合が attempt ごとの名前で引きます", lockArtifact)
 	}
-	if _, path := lookup(with, "path"); path == nil || path.Kind != yaml.ScalarNode || path.Tag != "!!str" || file == "" || strings.TrimSpace(path.Value) != file {
+	if _, path := yamlnode.Lookup(with, "path"); path == nil || path.Kind != yaml.ScalarNode || path.Tag != "!!str" || file == "" || strings.TrimSpace(path.Value) != file {
 		add(u.Line, "受付の artifact の path は、受付の step の `%s` と同じ値にしてください", lockEnvFile)
 	}
-	if _, nf := lookup(with, "if-no-files-found"); nf == nil || strings.TrimSpace(nf.Value) != "error" {
+	if _, nf := yamlnode.Lookup(with, "if-no-files-found"); nf == nil || strings.TrimSpace(nf.Value) != "error" {
 		add(u.Line, "受付の artifact の if-no-files-found は error にしてください。組が無いまま成功させません")
 	}
 	for _, key := range []string{"if", continueOnErrorKey} {
-		if k, _ := lookup(st, key); k != nil {
+		if k, _ := yamlnode.Lookup(st, key); k != nil {
 			add(k.Line, "受付の artifact の step に %s: を置けません", key)
 		}
 	}
@@ -166,7 +167,7 @@ func lockOutputFindings(job wfJob, add func(int, string, ...any)) {
 	_, outputs := job.get("outputs")
 	for name, step := range lockOutputs {
 		want := "${{ steps." + lockStepID + ".outputs." + step + " }}"
-		if _, v := lookup(outputs, name); v == nil || strings.TrimSpace(v.Value) != want {
+		if _, v := yamlnode.Lookup(outputs, name); v == nil || strings.TrimSpace(v.Value) != want {
 			add(job.line, "job `%s` の outputs の `%s` を `%s` にしてください", lockJob, name, want)
 		}
 	}
@@ -180,7 +181,7 @@ func runsPlan(j wfJob) bool {
 		return false
 	}
 	return slices.ContainsFunc(steps.Content, func(st *yaml.Node) bool {
-		_, r := lookup(st, "run")
+		_, r := yamlnode.Lookup(st, "run")
 		if r == nil || r.Kind != yaml.ScalarNode {
 			return false
 		}
