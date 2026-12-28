@@ -69,6 +69,19 @@ func TestOUHierarchy(t *testing.T) {
 		assert.Len(t, h["workloads"], 2)
 	})
 
+	t.Run("3階層目の OU でも Root からの全部の並びを返す", func(t *testing.T) {
+		t.Parallel()
+
+		h, err := OUHierarchy(parseBody(t, ouMainTF+`
+resource "aws_organizations_organizational_unit" "team" {
+	for_each  = toset(["Core"])
+	parent_id = aws_organizations_organizational_unit.workloads["Prod"].id
+}
+`))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"Workloads", "Prod", "Core"}, h["team"]["Core"])
+	})
+
 	bad := map[string]string{
 		"OU の resource が無ければ ErrOUShape": `locals {}`,
 		"for_each が無ければ ErrOUShape": `resource "aws_organizations_organizational_unit" "a" {

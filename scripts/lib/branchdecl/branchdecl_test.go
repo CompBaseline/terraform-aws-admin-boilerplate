@@ -796,15 +796,15 @@ func TestParseTag(t *testing.T) {
 	t.Run("読んで書き戻した名前が同じなら版を返す", func(t *testing.T) {
 		t.Parallel()
 		v, ok := ParseTag("v1.10.0")
-		require.True(t, ok)
-		require.Equal(t, Version{Major: 1, Minor: 10}, v)
+		assert.True(t, ok)
+		assert.Equal(t, Version{Major: 1, Minor: 10}, v)
 	})
 
 	for _, s := range []string{"v01.2.3", "v1.02.3", "1.2.3", "v1.2", "v1.2.3-rc1", "v1.2.3 ", "", "v99999999999999999999.0.0"} {
 		t.Run(s+" は読まない", func(t *testing.T) {
 			t.Parallel()
 			_, ok := ParseTag(s)
-			require.False(t, ok)
+			assert.False(t, ok)
 		})
 	}
 }

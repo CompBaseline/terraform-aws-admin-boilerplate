@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,6 +63,15 @@ func Test_pagesPatterns(t *testing.T) {
 		assert.Equal(t, []string{"main"}, environmentPatterns(b, environment{Name: pagesEnvironment, DeployFrom: deployFromReleaseBase}))
 	})
 
+	t.Run("release_base の名前が main でなくても、その1本に展開する", func(t *testing.T) {
+		t.Parallel()
+		b := pagesBranches()
+		b.Deploy[1].Branch = "production"
+		assert.Equal(t, []string{"production"}, pagesPatterns(b))
+		require.NoError(t, checkPagesPatterns(b, []string{"production"}))
+		require.ErrorIs(t, checkPagesPatterns(b, []string{"main"}), errDeclaration)
+	})
+
 	t.Run("release_base が無ければ、制限なし（nil）でなく何も許さない", func(t *testing.T) {
 		t.Parallel()
 		got := pagesPatterns(branches{Deploy: []branchdecl.DeployBranch{{Branch: "admin"}}})
@@ -96,10 +106,29 @@ func Test_checkPagesEnvironments(t *testing.T) {
 	})
 }
 
+// github-pages を宣言に足すと、release_base の1本だけを許す形で適用へ渡す。
+func Test_loadDesired_pages(t *testing.T) {
+	t.Parallel()
+
+	t.Run("release_base のブランチだけを許す environment になる", func(t *testing.T) {
+		t.Parallel()
+		root := writeRepo(t, releaseFixture)
+		writeFile(t, root, environmentsFile, strings.TrimSuffix(environmentsFixture, "\n]")+
+			",\n  {\"name\": \"github-pages\", \"deploy_from\": \"release-base\", \"can_admins_bypass\": false}\n]")
+		want, err := loadDesired(root)
+		require.NoError(t, err)
+		last := want.Envs[len(want.Envs)-1]
+		assert.Equal(t, desiredEnv{Name: pagesEnvironment, Patterns: []string{"main"}}, last)
+	})
+}
+
 func Test_checkPagesPatterns(t *testing.T) {
 	t.Parallel()
 
-	require.NoError(t, checkPagesPatterns(pagesBranches(), []string{"main"}))
+	t.Run("release_base の1本なら通る", func(t *testing.T) {
+		t.Parallel()
+		require.NoError(t, checkPagesPatterns(pagesBranches(), []string{"main"}))
+	})
 
 	for name, patterns := range map[string][]string{
 		"制限なし":        nil,

@@ -145,6 +145,21 @@ func TestCheck(t *testing.T) {
 		})
 	}
 
+	// どの呼び出しも、出力を返しながら失敗しうる。誤りを捨てると、手元に残った物で照合が続く。
+	calls := []string{fetchTagsCall, tagCommitCall, tagTreeCall, releaseViewCall, assetGetCall}
+	for i, call := range calls {
+		t.Run("「"+call+"」が出力を返しながら失敗したら、その誤りで止まり、後を問わない", func(t *testing.T) {
+			t.Parallel()
+			f := publishedRunner(t)
+			f.errOn[call] = errFakeCommand
+			_, _, err := Check(f.runner(), "v1.2.4")
+			require.ErrorIs(t, err, errFakeCommand)
+			for _, later := range calls[i+1:] {
+				assert.NotContains(t, f.calls, later)
+			}
+		})
+	}
+
 	t.Run("Release の記録が未達なら ErrRecord", func(t *testing.T) {
 		t.Parallel()
 		f := publishedRunner(t)
@@ -322,20 +337,22 @@ func TestCheckRecord(t *testing.T) {
 	})
 
 	cases := map[string]func(r *releaserecord.Record){
-		"記録の形の版が違う":        func(r *releaserecord.Record) { r.Version = 2 },
-		"検査の run が無い":      func(r *releaserecord.Record) { r.Verify.ID = 0 },
-		"drift の run が無い":  func(r *releaserecord.Record) { r.Drift.ID = 0 },
-		"問題が残っている":         func(r *releaserecord.Record) { r.Problems = []string{"x"} },
-		"usecase が無い":      func(r *releaserecord.Record) { r.Usecases = nil },
-		"行が未達":             func(r *releaserecord.Record) { r.Usecases[0].Rows[0].Status = releaserecord.Unmet },
-		"usecase が未達":      func(r *releaserecord.Record) { r.Usecases[0].Met = false },
-		"usecase に行が無い":    func(r *releaserecord.Record) { r.Usecases[0].Rows = nil },
-		"検査の run が再実行":     func(r *releaserecord.Record) { r.Verify.Attempt = 2 },
-		"drift の run が再実行": func(r *releaserecord.Record) { r.Drift.Attempt = 2 },
-		"木がタグと違う":          func(r *releaserecord.Record) { r.Tree = strings.Repeat("9", 40) },
-		"行の検査の名前が空":        func(r *releaserecord.Record) { r.Usecases[0].Rows[0].Check = "" },
-		"行の単位が空":           func(r *releaserecord.Record) { r.Usecases[0].Rows[0].Unit = "" },
-		"usecase の名前が空":    func(r *releaserecord.Record) { r.Usecases[0].Name = "" },
+		"記録の形の版が違う":           func(r *releaserecord.Record) { r.Version = 2 },
+		"検査の run が無い":         func(r *releaserecord.Record) { r.Verify.ID = 0 },
+		"drift の run が無い":     func(r *releaserecord.Record) { r.Drift.ID = 0 },
+		"問題が残っている":            func(r *releaserecord.Record) { r.Problems = []string{"x"} },
+		"usecase が無い":         func(r *releaserecord.Record) { r.Usecases = nil },
+		"行が未達":                func(r *releaserecord.Record) { r.Usecases[0].Rows[0].Status = releaserecord.Unmet },
+		"usecase が未達":         func(r *releaserecord.Record) { r.Usecases[0].Met = false },
+		"usecase に行が無い":       func(r *releaserecord.Record) { r.Usecases[0].Rows = nil },
+		"検査の run が再実行":        func(r *releaserecord.Record) { r.Verify.Attempt = 2 },
+		"drift の run が再実行":    func(r *releaserecord.Record) { r.Drift.Attempt = 2 },
+		"検査の attempt が無い":     func(r *releaserecord.Record) { r.Verify.Attempt = 0 },
+		"drift の attempt が無い": func(r *releaserecord.Record) { r.Drift.Attempt = 0 },
+		"木がタグと違う":             func(r *releaserecord.Record) { r.Tree = strings.Repeat("9", 40) },
+		"行の検査の名前が空":           func(r *releaserecord.Record) { r.Usecases[0].Rows[0].Check = "" },
+		"行の単位が空":              func(r *releaserecord.Record) { r.Usecases[0].Rows[0].Unit = "" },
+		"usecase の名前が空":       func(r *releaserecord.Record) { r.Usecases[0].Name = "" },
 	}
 	for name, mutate := range cases {
 		t.Run(name+"なら ErrRecord", func(t *testing.T) {
