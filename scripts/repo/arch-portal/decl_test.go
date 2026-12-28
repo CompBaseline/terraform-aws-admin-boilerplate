@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/yamlnode"
 )
 
 // declCase は、goodDecl の1か所の置き換えと、そのとき出るはずの誤りです。
@@ -81,6 +83,7 @@ func Test_parseDecl(t *testing.T) {
 			{"知らないキーが在る", `"omit": [{"type": "aws_kms_alias"`, `"extra": 1, "omit": [{"type": "aws_kms_alias"`, "extra"},
 			{"後ろに字面が残る", "\n}", "\n} x", "余分な字面"},
 			{"同じキーが2つ在る", `"other_calls": "同じ構成"`, `"other_calls": "同じ構成", "lines": []`, "同じキー（lines）"},
+			{"大文字だけが違うキーが在る", `"other_calls": "同じ構成"`, `"other_calls": "同じ構成", "CALLS": ["net"]`, `キー "CALLS"`},
 			{"usecase が1つも無い", goodDecl, `{"omit": [], "usecases": []}`, "usecase が1つもありません"},
 			{"名前の無い usecase が在る", `"name": "tab"`, `"name": ""`, "名前の無い usecase"},
 			{"同じ usecase が2つ在る", `"name": "tab"`, `"name": "net"`, "usecase が2つあります"},
@@ -361,6 +364,7 @@ func Test_checkLine(t *testing.T) {
 			{"根拠に in も match も無い", proof(clause{Path: "p", Text: "x"}), onePart},
 			{"根拠に in と match の両方が在る", proof(clause{In: "from", Match: match, Path: "p", Text: "x"}), onePart},
 			{"根拠の match に種類が無い", proof(clause{Match: &selector{}, Path: "p", Text: "x"}), onePart},
+			{"every に text が無い", line{From: "a", To: "b", Proof: []clause{{In: "from", Path: "p", Names: "to", Attr: "arn", Every: true}}}, "text と一緒に"},
 			{"根拠に path が無い", proof(clause{In: "from", Text: "x"}), onePart},
 			{"根拠に names も text も無い", proof(clause{In: "from", Path: "p"}), oneNamed},
 			{"根拠に names と text の両方が在る", proof(clause{In: "from", Path: "p", Text: "x", Names: "from", Attr: "arn"}), oneNamed},
@@ -378,4 +382,28 @@ func Test_checkLine(t *testing.T) {
 			})
 		}
 	})
+}
+
+func Test_oddKey(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ src, want string }{
+		"小文字だけなら無い":   {`{"a_b": [{"c": "D"}]}`, ""},
+		"深い所のキーを返す":   {`{"a": [{"b": {"cD": 1}}]}`, "cD"},
+		"値の大文字は見ない":   {`{"a": "B"}`, ""},
+		"字形の似た字も認めない": {`{"callſ": 1}`, "callſ"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root, _, err := yamlnode.Document(c.src)
+			require.NoError(t, err)
+			k := oddKey(root)
+			if c.want == "" {
+				assert.Nil(t, k)
+
+				return
+			}
+			require.NotNil(t, k)
+			assert.Equal(t, c.want, k.Value)
+		})
+	}
 }

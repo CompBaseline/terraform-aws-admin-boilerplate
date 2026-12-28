@@ -37,6 +37,16 @@ func Test_draw(t *testing.T) {
 			assert.Equal(t, []string{"aws_kms_alias", "aws_kms_key"}, g.omitted)
 			assert.Equal(t, map[string]bool{"aws_kms_alias": true}, used)
 		})
+		t.Run("読まない呼び出しにだけ当たる omit も、使ったものに数える", func(t *testing.T) {
+			t.Parallel()
+			d := rawDecl(t, `"omit": [{"type": "aws_kms_key"`, `"omit": [{"type": "aws_eip", "reason": "x"}, {"type": "aws_kms_key"`)
+			used := map[string]bool{}
+			var p problems
+			got := draw(&p, d.Usecases[0], append(resources(t, goodNet), unreadEIP, unreadLB), append(d.Omit, omission{Type: "aws_lb"}), used)
+			assert.Empty(t, p)
+			assert.Equal(t, []string{"aws_eip", "aws_kms_alias", "aws_kms_key", "aws_lb"}, got.omitted)
+			assert.True(t, used["aws_lb"])
+		})
 		t.Run("描く部品を、線の根拠にもしてよい", func(t *testing.T) {
 			t.Parallel()
 			d := rawDecl(t, `"proof": [{"in": "from", "path": "alarm_actions"`, `"proof": [{"match": {"type": "aws_cloudwatch_metric_alarm"}, "path": "alarm_actions"`)
@@ -57,6 +67,21 @@ func Test_draw(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+		t.Run("読まない呼び出しにだけ在る部品を、どこにも宣言していなければ足す", func(t *testing.T) {
+			t.Parallel()
+			d := rawDecl(t, "tab", "tab")
+			var p problems
+			draw(&p, d.Usecases[0], append(resources(t, goodNet), unreadEIP), d.Omit, map[string]bool{})
+			assert.Equal(t, problems{"net: module.net_other.aws_eip.x を、描くとも描かないとも宣言していません"}, p)
+		})
+		t.Run("読まない呼び出しにだけ在る部品が、2つの omit に当たれば足す", func(t *testing.T) {
+			t.Parallel()
+			d := rawDecl(t, `"omit": [{"type": "aws_kms_key"`, `"omit": [{"type": "aws_eip", "reason": "x"}, {"type": "aws_kms_key"`)
+			var p problems
+			draw(&p, d.Usecases[0], append(resources(t, goodNet), unreadEIP), append(d.Omit, omission{Type: "aws_eip"}), map[string]bool{})
+			require.Len(t, p, 1)
+			assert.Contains(t, p[0], "module.net_other.aws_eip.x が、2つ以上の宣言に当たります")
+		})
 		runDeclCases(t, []declCase{
 			{"omit に当たる resource が無い", `"reason": "線を描けない"}`, `"reason": "線を描けない"}, {"type": "aws_foo", "reason": "x"}`, "omit の aws_foo に当たる"},
 			{"部品と omit の両方に当たる", `{"type": "aws_kms_key", "address"`, `{"type": "aws_vpc", "reason": "x"}, {"type": "aws_kms_key", "address"`, "2つ以上の宣言に当たります"},
@@ -70,11 +95,17 @@ func Test_draw(t *testing.T) {
 	})
 }
 
+// unreadEIP と unreadLB は、goodDecl が読まない呼び出しにだけ在る部品です。
+var (
+	unreadEIP = resource{Address: "module.net_other.aws_eip.x", Type: "aws_eip"}
+	unreadLB  = resource{Address: "module.net_other.aws_lb.x", Type: "aws_lb"}
+)
+
 func Test_scope(t *testing.T) {
 	t.Parallel()
 	in, other := resource{Address: "module.a.x.x", Type: "x"}, resource{Address: `module.b["k"].x.x`, Type: "x"}
 	extra := resource{Address: "module.b.y.y[0]", Type: "y"}
-	omit := []omission{{Type: "y"}}
+	root := resource{Address: "x.x", Type: "x"}
 
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
@@ -82,17 +113,20 @@ func Test_scope(t *testing.T) {
 			name   string
 			u      usecase
 			all    []resource
-			common []omission
+			unread []resource
 		}{
 			{"呼び出しの中だけの plan は、そのまま返す", usecase{Calls: []string{"a"}}, []resource{in}, nil},
 			{"ほかの呼び出しの同じ部品は、理由が在れば除く", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, other}, nil},
-			{"ほかの呼び出しだけの部品も、usecase の omit に当たれば除く", usecase{Calls: []string{"a"}, OtherCalls: "x", Omit: omit}, []resource{in, extra}, nil},
-			{"ほかの呼び出しだけの部品も、共通の omit に当たれば除く", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, extra}, omit},
+			{"ほかの呼び出しにだけ在る部品は、分けて返す", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, other, extra}, []resource{extra}},
+			{"同じ種類でもキーが違えば、分けて返す", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, {Address: `module.b.x.x["new"]`, Type: "x"}}, []resource{{Address: `module.b.x.x["new"]`, Type: "x"}}},
+			{"module の外の部品は、中の同じ名前の部品と別に扱う", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, root}, []resource{root}},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()
 				var p problems
-				assert.Equal(t, []resource{in}, scope(&p, c.u, c.all, c.common))
+				got, unread := scope(&p, c.u, c.all)
+				assert.Equal(t, []resource{in}, got)
+				assert.Equal(t, c.unread, unread)
 				assert.Empty(t, p)
 			})
 		}
@@ -109,13 +143,11 @@ func Test_scope(t *testing.T) {
 			{"呼び出しが plan に無い", usecase{Calls: []string{"a", "c"}}, []resource{in}, "module.c が plan にありません"},
 			{"ほかの呼び出しを読まない理由が無い", usecase{Calls: []string{"a"}}, []resource{in, other}, "calls の外の resource は 1 件"},
 			{"ほかの呼び出しが無いのに理由が在る", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in}, "calls の外の resource は 0 件"},
-			{"ほかの呼び出しだけに在る部品を、描かないと宣言していない", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, other, extra}, "読まない呼び出しの module.b.y.y[0] が"},
-			{"ほかの呼び出しの同じ種類の部品の、キーが違う", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, {Address: `module.b.x.x["new"]`, Type: "x"}}, `x.x["new"] が`},
 		} {
 			t.Run(c.name+"なら、誤りを1つ足す", func(t *testing.T) {
 				t.Parallel()
 				var p problems
-				scope(&p, c.u, c.all, nil)
+				scope(&p, c.u, c.all)
 				require.Len(t, p, 1)
 				assert.Contains(t, p[0], c.msg)
 			})
@@ -329,6 +361,14 @@ func Test_prove(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+		t.Run("every なら、値の1つだけが違っても返す", func(t *testing.T) {
+			t.Parallel()
+			all := byText
+			all.Every = true
+			assert.Empty(t, prove(all, map[string][]resource{endFrom: {alarm("a", "ops", "ops")}}, nil))
+			assert.Contains(t, prove(all, map[string][]resource{endFrom: {alarm("a", "ops", "off")}}, nil), "を名指していません")
+			assert.Contains(t, prove(all, map[string][]resource{endFrom: {alarm("a")}}, nil), "を名指していません")
+		})
 		reader := resource{Address: "role.b", Type: "role", After: map[string]any{"name": "reader"}}
 		for _, c := range []struct {
 			name string

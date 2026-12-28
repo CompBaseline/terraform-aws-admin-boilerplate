@@ -40,7 +40,8 @@ type row struct {
 // draw は、usecase u の宣言を plan の resource all と照らし、描く物を返します。食い違いは p に足す。common のうち当たった
 // 種類は used に印を付ける。
 func draw(p *problems, u usecase, all []resource, common []omission, used map[string]bool) drawing {
-	rs := scope(p, u, all, common)
+	rs, unread := scope(p, u, all)
+	known := slices.Concat(rs, unread)
 	d := drawing{usecase: u}
 	owners := map[string][]string{}
 	own := func(who string, hit []resource) {
@@ -77,7 +78,7 @@ func draw(p *problems, u usecase, all []resource, common []omission, used map[st
 	}
 	omit := map[string]bool{}
 	for _, o := range u.Omit {
-		hit := selectAll(rs, selector{Type: o.Type, Address: o.Address})
+		hit := selectAll(known, selector{Type: o.Type, Address: o.Address})
 		if len(hit) == 0 {
 			p.add("%s: omit の %s に当たる resource が plan にありません", u.Name, selector{Type: o.Type, Address: o.Address})
 		}
@@ -85,12 +86,12 @@ func draw(p *problems, u usecase, all []resource, common []omission, used map[st
 		omit[o.Type] = true
 	}
 	for _, o := range common {
-		if hit := selectAll(rs, selector{Type: o.Type}); len(hit) > 0 {
+		if hit := selectAll(known, selector{Type: o.Type}); len(hit) > 0 {
 			own("共通の omit "+o.Type, hit)
 			used[o.Type], omit[o.Type] = true, true
 		}
 	}
-	for _, r := range rs {
+	for _, r := range known {
 		switch who := owners[r.Address]; {
 		case len(who) == 0 && !evidence[r.Address]:
 			p.add("%s: %s を、描くとも描かないとも宣言していません", u.Name, r.Address)
@@ -105,10 +106,10 @@ func draw(p *problems, u usecase, all []resource, common []omission, used map[st
 	return d
 }
 
-// scope は、all のうち、宣言した呼び出しの中の resource を返します。読まない呼び出しの resource は、読む呼び出しに同じ物が
-// 在るか、描かないと宣言した種類に当たるかを確かめる —— 読まない側にだけ在る部品を、黙って落とさない。
-func scope(p *problems, u usecase, all []resource, common []omission) []resource {
-	var in, out []resource
+// scope は、all のうち、宣言した呼び出しの中の resource in と、その外に在って in に同じ物が無い resource unread を返します。
+// unread は、描かないと宣言しない限り食い違いになる —— 読まない呼び出しにだけ在る部品を、黙って落とさない。
+func scope(p *problems, u usecase, all []resource) (in, unread []resource) {
+	var out []resource
 	hit := map[string]bool{}
 	for _, r := range all {
 		i := slices.IndexFunc(u.Calls, r.inCall)
@@ -130,13 +131,12 @@ func scope(p *problems, u usecase, all []resource, common []omission) []resource
 	}
 	for _, r := range out {
 		same := func(x resource) bool { return x.pathInCall() == r.pathInCall() }
-		omitted := func(o omission) bool { return selector{Type: o.Type, Address: o.Address}.matches(r) }
-		if !slices.ContainsFunc(in, same) && !slices.ContainsFunc(slices.Concat(u.Omit, common), omitted) {
-			p.add("%s: 読まない呼び出しの %s が、読む呼び出しにも、描かない宣言にもありません", u.Name, r.Address)
+		if !slices.ContainsFunc(in, same) {
+			unread = append(unread, r)
 		}
 	}
 
-	return in
+	return in, unread
 }
 
 // partNodes は、部品の宣言 t と、当たった resource hit から、図の部品を作ります。
@@ -250,7 +250,7 @@ func prove(c clause, ends map[string][]resource, rs []resource) string {
 			return slices.ContainsFunc(texts, func(s string) bool { return namesValue(s, v) })
 		}
 		if c.Text != "" {
-			if !names(c.Text) {
+			if !names(c.Text) || c.Every && slices.ContainsFunc(texts, func(s string) bool { return !namesValue(s, c.Text) }) {
 				return fmt.Sprintf("%s の %s が、%q を名指していません", r.Address, c.Path, c.Text)
 			}
 

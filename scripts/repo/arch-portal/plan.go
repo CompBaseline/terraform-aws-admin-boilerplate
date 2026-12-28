@@ -23,7 +23,7 @@ type resource struct {
 var indexKey = regexp.MustCompile(`\["([^"]*)"\][^\["]*$`)
 
 // callPrefix は、address の先頭の、最上位の module の呼び出しです。
-var callPrefix = regexp.MustCompile(`^module\.[^.\[]+(\[("[^"]*"|\d+)\])?\.`)
+var callPrefix = regexp.MustCompile(`^module\.[^.\[]+(\[("(?:[^"\\]|\\.)*"|\d+)\])?\.`)
 
 // readPlan は、tf-policy extract が書いた見本の plan から managed resource を読みます。1つも無ければ errPlan。
 func readPlan(file string) ([]resource, error) {
@@ -78,8 +78,9 @@ func (r resource) inCall(call string) bool {
 	return ok && (strings.HasPrefix(rest, ".") || strings.HasPrefix(rest, "["))
 }
 
-// pathInCall は、最上位の module の呼び出しを除いた address です。呼び出しの間で同じ部品を見分ける。
-func (r resource) pathInCall() string { return callPrefix.ReplaceAllString(r.Address, "") }
+// pathInCall は、最上位の module の呼び出しの名前を伏せた address です。呼び出しの間で同じ部品を見分ける。module の外の
+// resource の address とは重ならない。
+func (r resource) pathInCall() string { return callPrefix.ReplaceAllString(r.Address, "module.*.") }
 
 func (s selector) matches(r resource) bool {
 	return r.Type == s.Type && strings.Contains(r.Address, s.Address)

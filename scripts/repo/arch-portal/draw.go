@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"io/fs"
@@ -47,8 +48,8 @@ const (
 	// drawnSuffix は、TerraVision が --outfile の名前に足す接尾辞。
 	drawnSuffix = ".dot.svg"
 	imageSuffix = ".svg"
-	// drawnEdge は、Graphviz の SVG の中の線1本の始まり。
-	drawnEdge = `class="edge"`
+	// edgeClass は、Graphviz の SVG の中の、線1本の要素の class。
+	edgeClass = "edge"
 	stopGrace = 10 * time.Second
 )
 
@@ -294,9 +295,13 @@ func readLines(file string) (map[string]int, error) {
 	}
 	out := map[string]int{}
 	for _, p := range pages {
-		if p.Form == formDiagram {
-			out[p.Name] = p.Lines
+		if p.Form != formDiagram {
+			continue
 		}
+		if _, ok := out[p.Name]; ok {
+			return nil, xerrors.Wrapf(errInput, "%s に、図 %s が2つあります", file, p.Name)
+		}
+		out[p.Name] = p.Lines
 	}
 
 	return out, nil
@@ -320,10 +325,11 @@ func readImages(dir string, lines map[string]int) (map[string]string, error) {
 		if err != nil {
 			return nil, xerrors.Join(errDraw, xerrors.Wrap(err, e.Name()))
 		}
-		if !bytes.Contains(raw, []byte("<svg")) || !bytes.Contains(raw, []byte("</svg>")) {
-			return nil, xerrors.Wrapf(errDraw, "%s が SVG ではありません", e.Name())
+		got, err := countEdges(raw)
+		if err != nil {
+			return nil, xerrors.Wrapf(errDraw, "%s が SVG ではありません: %v", e.Name(), err)
 		}
-		if got := bytes.Count(raw, []byte(drawnEdge)); got != want {
+		if got != want {
 			return nil, xerrors.Wrapf(errDraw, "%s の線が %d 本です（宣言から %d 本を期待）", e.Name(), got, want)
 		}
 		out[name] = string(raw)
@@ -335,4 +341,28 @@ func readImages(dir string, lines map[string]int) (map[string]string, error) {
 	}
 
 	return out, nil
+}
+
+// countEdges は、SVG svg の中の線の要素を数えます。最後まで読めないか、最上位が svg でなければ誤り。
+func countEdges(svg []byte) (int, error) {
+	n, root := 0, ""
+	for dec := xml.NewDecoder(bytes.NewReader(svg)); ; {
+		tok, err := dec.Token()
+		if xerrors.Is(err, io.EOF) && root == "svg" {
+			return n, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		el, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		if root == "" {
+			root = el.Name.Local
+		}
+		if slices.ContainsFunc(el.Attr, func(a xml.Attr) bool { return a.Name.Local == "class" && a.Value == edgeClass }) {
+			n++
+		}
+	}
 }

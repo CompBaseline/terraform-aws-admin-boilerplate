@@ -237,7 +237,8 @@
                 "address": ".config_landing["
               },
               "path": "rule.status",
-              "text": "Enabled"
+              "text": "Enabled",
+              "every": true
             }
           ]
         },
@@ -270,7 +271,8 @@
                 "address": ".guardduty_landing["
               },
               "path": "rule.status",
-              "text": "Enabled"
+              "text": "Enabled",
+              "every": true
             }
           ]
         }
@@ -333,7 +335,7 @@
       "calls": [
         "deployment_identity_dev"
       ],
-      "other_calls": "アカウントごとの呼び出しで、描く部品はどれにも在る。違うのは Role に付ける policy だけで、policy は描かない",
+      "other_calls": "アカウントごとの呼び出しで、描く部品はどれにも在る。違う部品は omit が持つ",
       "parts": [
         {
           "id": "aws_iam_openid_connect_provider.github",

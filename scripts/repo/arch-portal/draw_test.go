@@ -50,10 +50,10 @@ func (f *fakeTool) command(ctx context.Context, dir string, env []string, step s
 	return cmd
 }
 
-const drawAB = `for n in a b; do echo "<svg><g class=\"edge\"></g>$n</svg>" > out/$n.dot.svg; done`
+const drawAB = `echo '<svg><g class="edge"></g>a</svg>' > out/a.dot.svg; echo '<svg>b</svg>' > out/b.dot.svg`
 
 // pagesAB は、drawAB の図と合うページの材料です。
-const pagesAB = `[{"name": "a", "form": "diagram", "lines": 1}, {"name": "b", "form": "diagram", "lines": 1}, {"name": "c", "form": "table"}]`
+const pagesAB = `[{"name": "a", "form": "diagram", "lines": 1}, {"name": "b", "form": "diagram"}, {"name": "c", "form": "table"}]`
 
 func goodTool() *fakeTool {
 	return &fakeTool{scripts: map[string]string{stepEpoch: "echo 1798412718", stepCopyIn: "cat > in.tar", stepCopyOut: drawAB}}
@@ -173,6 +173,7 @@ func Test_runDraw(t *testing.T) {
 			{"材料が無い", "none", "tmp/image.iid", "tmp/images", "", "", errInput},
 			{"commit の時刻が読めない", "tmp/graphs", "tmp/image.iid", "tmp/images", stepEpoch, "exit 128", errInput},
 			{"描く道具が落ちる", "tmp/graphs", "tmp/image.iid", "tmp/images", stepUp, "exit 3", errDraw},
+			{"線が足りない", "tmp/graphs", "tmp/image.iid", "tmp/images", stepCopyOut, "for n in a b; do echo '<svg/>' > out/$n.dot.svg; done", errDraw},
 			{"画像が足りない", "tmp/graphs", "tmp/image.iid", "tmp/images", stepCopyOut, "true", errDraw},
 			{"出力先が tmp の外", "tmp/graphs", "tmp/image.iid", "docs", "", "", errUsage},
 		} {
@@ -231,7 +232,7 @@ func Test_drawInput(t *testing.T) {
 			t.Parallel()
 			lines, input, err := drawInput(filepath.Join(drawRoot(t), "tmp/graphs"))
 			require.NoError(t, err)
-			assert.Equal(t, map[string]int{"a": 1, "b": 1}, lines)
+			assert.Equal(t, map[string]int{"a": 1, "b": 0}, lines)
 			assert.Equal(t, map[string]string{
 				"a.tvg.json": "graph a", "a.annotation.json": "notes a", "b.tvg.json": "graph b", "b.annotation.json": "notes b",
 			}, untar(t, input))
@@ -286,7 +287,7 @@ func Test_readLines(t *testing.T) {
 			put(t, root, pagesFile, pagesAB)
 			got, err := readLines(filepath.Join(root, pagesFile))
 			require.NoError(t, err)
-			assert.Equal(t, map[string]int{"a": 1, "b": 1}, got)
+			assert.Equal(t, map[string]int{"a": 1, "b": 0}, got)
 		})
 	})
 
@@ -297,6 +298,18 @@ func Test_readLines(t *testing.T) {
 			_, err := readLines(filepath.Join(t.TempDir(), pagesFile))
 			require.ErrorIs(t, err, errInput)
 		})
+		for name, body := range map[string]string{
+			"途中で切れている": `[{"name": "a", "form": "diagram"}`,
+			"同じ図が2つ在る": `[{"name": "a", "form": "diagram", "lines": 1}, {"name": "a", "form": "diagram"}]`,
+		} {
+			t.Run(name+"なら落ちる", func(t *testing.T) {
+				t.Parallel()
+				root := t.TempDir()
+				put(t, root, pagesFile, body)
+				_, err := readLines(filepath.Join(root, pagesFile))
+				require.ErrorIs(t, err, errInput)
+			})
+		}
 	})
 }
 
@@ -472,16 +485,17 @@ func Test_readImages(t *testing.T) {
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 		for name, files := range map[string]map[string]string{
-			"1枚も無い":        nil,
-			"1枚足りない":       {"a.dot.svg": svg},
-			"材料に無い画像が在る":   {"a.dot.svg": svg, "b.dot.svg": svg, "c.dot.svg": svg},
-			"画像でないファイルが在る": {"a.dot.svg": svg, "b.dot.svg": svg, "a.txt": ""},
-			"画像の名前のディレクトリ": {"a.dot.svg": svg, "b.dot.svg/x": svg},
-			"SVG でない":      {"a.dot.svg": svg, "b.dot.svg": "x"},
-			"途中で切れている":     {"a.dot.svg": svg, "b.dot.svg": `<svg><g class="edge"></g>`},
-			"閉じるタグだけが在る":   {"a.dot.svg": svg, "b.dot.svg": `<g class="edge"></g></svg>`},
-			"線が描かれていない":    {"a.dot.svg": svg, "b.dot.svg": "<svg></svg>"},
-			"線が多い":         {"a.dot.svg": svg, "b.dot.svg": `<svg><g class="edge"></g><g class="edge"></g></svg>`},
+			"1枚も無い":         nil,
+			"1枚足りない":        {"a.dot.svg": svg},
+			"材料に無い画像が在る":    {"a.dot.svg": svg, "b.dot.svg": svg, "c.dot.svg": svg},
+			"画像でないファイルが在る":  {"a.dot.svg": svg, "b.dot.svg": svg, "a.txt": ""},
+			"画像の名前のディレクトリ":  {"a.dot.svg": svg, "b.dot.svg/x": svg},
+			"SVG でない":       {"a.dot.svg": svg, "b.dot.svg": "x"},
+			"途中で切れている":      {"a.dot.svg": svg, "b.dot.svg": `<svg><g class="edge"></g>`},
+			"閉じるタグだけが在る":    {"a.dot.svg": svg, "b.dot.svg": `<g class="edge"></g></svg>`},
+			"線が描かれていない":     {"a.dot.svg": svg, "b.dot.svg": "<svg></svg>"},
+			"線がコメントの中にだけ在る": {"a.dot.svg": svg, "b.dot.svg": `<svg><!-- class="edge" --></svg>`},
+			"線が多い":          {"a.dot.svg": svg, "b.dot.svg": `<svg><g class="edge"></g><g class="edge"></g></svg>`},
 		} {
 			t.Run(name+"なら落ちる", func(t *testing.T) {
 				t.Parallel()
@@ -498,5 +512,30 @@ func Test_readImages(t *testing.T) {
 			_, err := readImages(filepath.Join(t.TempDir(), "none"), map[string]int{"a": 1})
 			require.ErrorIs(t, err, errDraw)
 		})
+	})
+}
+
+func Test_countEdges(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("線の要素だけを数え、コメントと文字とほかの class は数えない", func(t *testing.T) {
+			t.Parallel()
+			n, err := countEdges([]byte(`<?xml version="1.0"?><svg><!-- <g class="edge"/> --><g class="node"/><g id="edge"/><g class="edge"><g class="edge"/></g>class="edge"</svg>`))
+			require.NoError(t, err)
+			assert.Equal(t, 2, n)
+		})
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+		for name, body := range map[string]string{"空": "", "文字だけ": "x", "閉じていない": "<svg><g>", "最上位が svg でない": "<html><svg/></html>"} {
+			t.Run(name+"なら落ちる", func(t *testing.T) {
+				t.Parallel()
+				_, err := countEdges([]byte(body))
+				require.Error(t, err)
+			})
+		}
 	})
 }

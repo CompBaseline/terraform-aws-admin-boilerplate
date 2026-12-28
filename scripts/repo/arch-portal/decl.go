@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"scripts/lib/xerrors"
 	"scripts/lib/yamlnode"
 )
@@ -99,6 +101,8 @@ type clause struct {
 	Names string    `json:"names,omitempty"`
 	Attr  string    `json:"attr,omitempty"`
 	Text  string    `json:"text,omitempty"`
+	// Every は、Path の値のすべてに Text を求める。書かなければ、1つでよい。
+	Every bool `json:"every,omitempty"`
 }
 
 type selector struct {
@@ -150,8 +154,12 @@ func parseDecl(raw []byte) (decl, error) {
 		return decl{}, xerrors.Wrap(errDecl, "宣言の後ろに余分な字面があります")
 	}
 	// encoding/json は同じキーの先の値を黙って捨てるので、YAML として読んで重複を落とす。
-	if _, line, err := yamlnode.Document(string(raw)); err != nil {
+	root, line, err := yamlnode.Document(string(raw))
+	if err != nil {
 		return decl{}, xerrors.Wrapf(errDecl, "%d 行目: %v", line, err)
+	}
+	if k := oddKey(root); k != nil {
+		return decl{}, xerrors.Wrapf(errDecl, "%d 行目: キー %q は小文字と `_` だけにします", k.Line, k.Value)
 	}
 	var p problems
 	if len(d.Usecases) == 0 {
@@ -296,6 +304,23 @@ func checkDiagram(p *problems, u usecase) {
 	}
 }
 
+// keyPattern は、宣言のキーの形です。encoding/json は大文字と小文字を区別せずに項へ入れるので、`CALLS` が `calls` を上書きする。
+var keyPattern = regexp.MustCompile(`^[a-z_]+$`)
+
+// oddKey は、n の中の [keyPattern] に合わない最初のキーを返します。無ければ nil。
+func oddKey(n *yaml.Node) *yaml.Node {
+	for i, c := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 && !keyPattern.MatchString(c.Value) {
+			return c
+		}
+		if k := oddKey(c); k != nil {
+			return k
+		}
+	}
+
+	return nil
+}
+
 // placeholder は、each の組の値で置き換わる字面です。
 var placeholder = regexp.MustCompile(`\$\{([^{}]*)\}`)
 
@@ -345,6 +370,9 @@ func checkLine(p *problems, name string, l line, ids, inPlan map[string]bool) {
 		}
 		if (c.Text == "") == (c.Names == "") || (c.Names == "") != (c.Attr == "") {
 			p.add("%s: 線 %s の proof は、names と attr の組か、text のちょうど一方を要します", name, l)
+		}
+		if c.Every && c.Text == "" {
+			p.add("%s: 線 %s の proof の every は、text と一緒に書きます", name, l)
 		}
 		for _, e := range []string{c.In, c.Names} {
 			if e != "" && !inPlan[end[e]] {
