@@ -314,6 +314,7 @@
       "Edit(/mise.lock)",
       "Edit(/docker/tools/node/pnpm-lock.yaml)",
       "Edit(/python/pylock.graphify.toml)",
+      "Edit(/python/pylock.terravision.toml)",
       "Edit(/scripts/go.sum)",
       "Edit(/.github/actions-pin.toml)",
       "Edit(/docker/images-pin.toml)"

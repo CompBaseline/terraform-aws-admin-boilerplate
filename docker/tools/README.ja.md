@@ -19,6 +19,8 @@
 | `uv_dist` | `ghcr.io/astral-sh/uv` | uv の単体バイナリを `python_tools_builder` へ渡すだけの段 |
 | `python_tools_builder` | `python:*-slim-bookworm` | 道具を lockfile どおりに、ハッシュ照合つきで venv へ入れる段 |
 | `python_tools` | `python:*-slim-bookworm` | 入れた venv だけを持つ提供段。uv を残さない |
+| `portal_tools_builder` | `python:*-slim-bookworm` | 構成図を描く道具を、専用の lockfile どおりに venv へ入れる段 <!-- sample:line --> |
+| `portal_tools` | `python:*-slim-bookworm` | その venv と Graphviz を持つ提供段（ADR-0704） <!-- sample:line --> |
 
 段を分けるのは、提供段に version manager 本体と install のキャッシュを残さないためである
 （ADR-0503 決定11）。ベースイメージは digest で固定する（同 決定10）—— tag だけの参照は、
@@ -37,6 +39,7 @@
 | `go_tools` | `terraform` を除く mise 管理の道具 —— `tflint` / `trivy` / `gitleaks` / `trufflehog` / `typos` / `editorconfig-checker` / `zizmor` / `conftest` / `opa` / `actionlint` / `shellcheck` / `hadolint` / `golangci-lint` / `govulncheck` / `lefthook` |
 | `node_tools` | `markdownlint-cli2` / `@commitlint/cli` |
 | `python_tools` | `graphify`（`graphifyy`。必須の検査の経路には載せない） |
+| `portal_tools` | `terravision`（必須の検査の経路には載せない） <!-- sample:line --> |
 
 **`terraform` はここに居ない。** 人と CI が最も頻繁に叩く単一の静的バイナリであり、資格情報の
 受け渡しに境界を増やさないため、mise がホストへ入れたものを直接実行する（ADR-0503 決定5）。
@@ -76,6 +79,8 @@ wheel だけでは解けない（ADR-0503 決定16）。uv は上流が配布す
 | --- | --- | --- |
 | [`python/graphify.in`](../../python/graphify.in) の道具の版 | `make versions-apply` | `make versions-check` |
 | [`python/pylock.graphify.toml`](../../python/pylock.graphify.toml)（推移的な依存の版・配布物のファイル名・ハッシュ・公開時刻） | `make py-lock` | `make py-lock-check`（wheel だけか・ハッシュ・宣言との整合・推移的な依存の窓）、`make python-tools-image-check`（ハッシュの照合） |
+| [`python/terravision.in`](../../python/terravision.in) の道具の版 | `make versions-apply` | `make versions-check` <!-- sample:line --> |
+| [`python/pylock.terravision.toml`](../../python/pylock.terravision.toml)（中身は上と同じ） | `make py-lock` | `make py-lock-check`、`portal_tools` の build（ハッシュの照合） <!-- sample:line --> |
 | Dockerfile の Python と uv のイメージの tag | `make versions-apply` | `make versions-check` |
 
 lockfile は PEP 751 の形で、配布物ごとにファイル名とハッシュと公開時刻を持つ（ADR-0503 決定15）。
@@ -91,6 +96,7 @@ lockfile だけを読む。uv と Python は `make setup-host-tools-install` が
 | `go_tool_runner` | `go_tools` | `$(GO_TOOL)` が前置きとして呼ぶ |
 | `node_tool_runner` | `node_tools` | `$(NODE_TOOL)` が前置きとして呼ぶ |
 | `python_tool_runner` | `python_tools` | `$(PY_TOOL)` が前置きとして呼ぶ |
+| `portal_tool_runner` | `portal_tools` | build の対象を名指すだけ。コンテナの起動は `scripts/repo/arch-portal` が行う <!-- sample:line --> |
 
 `go_tool_runner` は、Go の module の cache（`/tmp/go-mod`）と build の cache（`/tmp/go-build`）を、名前付きの volume で `docker compose run --rm` の間に持ち越す。volume は compose の project（既定は checkout のディレクトリ名）ごとに分かれ、同じ名前のディレクトリの checkout どうしは共有する。別の利用者（UID）と共有すると cache に書けずに落ちうるので、分けるときは `COMPOSE_PROJECT_NAME` を変える。コンテナは起動のたびに、cache が在れば `go mod verify` で展開済みの中身を取得の時のハッシュと照らしてからコマンドを起動する。cache が空なら照らさないので、go を使わない道具は通信なしで起動できる。cache に無い依存があると（依存を足した checkout で前の volume を使うときなど）、`verify` がそれを取りに行くので通信が要り、通信できなければ go を使わない道具も起動の前に落ちる。そのときは通信できる状態で一度打つか、volume を消す。テストの成功は `GOFLAGS=-count=1` で再利用させない。volume を作り直すときは `docker compose down -v` で消す。置き場の権限はイメージが持ち、volume は最初に付けたイメージの置き場から作られる。前のイメージで作られた volume は、空なら、新しいイメージで次に付けたときに置き場の権限を受け取る。
 

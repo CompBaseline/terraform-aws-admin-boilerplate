@@ -48,7 +48,6 @@ const (
 	gitTimeout = 60 * time.Second
 )
 
-// domain は、まとめて取り除く単位。
 type domain struct {
 	name string
 	// class は区分（classSample・classLicensed・classRemover）。書かなければサンプル。
@@ -70,11 +69,9 @@ type domain struct {
 	leftovers []leftover
 	// restored は、この domain を取り除く木で照らす [restoredLine] の一覧。
 	restored []restoredLine
-	// choice は、言語の区分で選んだ言語（[withChoice]）。
-	choice choice
+	choice   choice
 }
 
-// pathOfDomain は、パスか action と、それを持つ domain の名前を並べる書式です。
 const pathOfDomain = "%s（%s）"
 
 // translationSuffix は、正本の隣に置く日本語の訳の接尾辞です（ADR-0701 決定7）。
@@ -84,7 +81,6 @@ const gateWorkflow = ".github/workflows/ci-gate.yaml"
 
 const inRemovedTree = "%s を取り除く木"
 
-// makefilesReadme は、make の入口の表の生成物のパス。
 const makefilesReadme = ".makefiles/README.md"
 
 // makeRules は、make の入口ごとの許しの生成物。入口の名前が文書の言語の区分の名前を含む。
@@ -158,6 +154,23 @@ var manifest = []domain{
 		},
 	},
 	{
+		// 構成図のポータル（ADR-0704）。このリポジトリの見本の構成を公開するもので、派生リポジトリには残さない。
+		name: "arch-portal",
+		paths: []string{
+			"docs/adr/0704-architecture-portal.md",
+			"docs/portal",
+			"scripts/repo/arch-portal",
+			"python/terravision.in",
+			"python/pylock.terravision.toml",
+			".makefiles/portal.mk",
+		},
+		words: []string{"terravision", "portal_tools"},
+		leftovers: []leftover{
+			{makefilesReadme, makefilesReadmeLeftover},
+			{".claude/settings.json", "許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
+		},
+	},
+	{
 		// 文書の言語。消すパスは、片方の言語に畳むときだけ消す。
 		name:  nsLanguage,
 		class: classLanguage,
@@ -222,7 +235,6 @@ var (
 
 // plan は、apply が書き換えるものを書く前にすべて決めたもの。
 type plan struct {
-	// writes は、パス→新しい内容。
 	writes  map[string]string
 	deletes []string
 	// translations は、言語を選んで消す訳。消すパスと違い、取り除きの範囲の宣言に入れない（ADR-0603 決定17）。
@@ -236,7 +248,6 @@ type plan struct {
 	droppedJSONKeys      []string
 }
 
-// gone は、f を消すかを返します。
 func (p plan) gone(f string) bool { return under(f, p.deletes) || slices.Contains(p.translations, f) }
 
 func main() {
@@ -507,8 +518,7 @@ func uninterpreted(d domain) []string {
 	})
 }
 
-// withTranslations は、paths に、そのうちの文書 X.md の訳 X.ja.md（ADR-0701 決定7）を足して返します。消す文書の訳は
-// 正本と一緒に消えるので、消すパスの中と同じく、印を解釈しない。
+// withTranslations は、正本と一緒に消す訳を印の解釈から外すため、paths に足して返します。
 func withTranslations(paths []string) []string {
 	out := slices.Clone(paths)
 	for _, p := range paths {
@@ -901,7 +911,6 @@ func rewriteReleaseChecks(raw []byte, drop []string) ([]byte, error) {
 	return []byte("{\n" + strings.Join(lines, ",\n") + "\n}\n"), nil
 }
 
-// rawField は、object の1つのキーと、その値の元の字面。
 type rawField struct {
 	key   string
 	value json.RawMessage

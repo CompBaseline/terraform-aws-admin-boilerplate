@@ -279,32 +279,41 @@ func Test_run(t *testing.T) {
 	})
 }
 
-// assertLockCheckTail は、リポジトリ repo の本物の make -n の展開で、末尾を照らす登録 d が前置きの変化を通し、
-// lockCheckMutants の変異をどれも落とすことを確かめます。
-func assertLockCheckTail(t *testing.T, repo string, d dryRun) {
+// assertLockCheckTail は、リポジトリ repo の本物の make -n の展開で、同じ target の末尾を照らす登録 ds が前置きの変化を通し、
+// どの行の lockCheckMutants の変異も落とすことを確かめます。
+func assertLockCheckTail(t *testing.T, repo string, ds []dryRun) {
 	t.Helper()
-	require.NotEmpty(t, d.tail, d.target)
-	require.Contains(t, d.tail, " lock-check ", d.target)
-	lines, err := makeDryRun(repo, d.target)
+	target := ds[0].target
+	lines, err := makeDryRun(repo, target)
 	require.NoError(t, err)
-	require.Len(t, lines, 1, d.target)
-	expanded := lines[0]
-	e := external{check: "versions-check", dryRuns: []dryRun{d}}
-	check := func(line string) []lintreport.Finding {
-		r := writeRepo(t, map[string]string{"Makefile": d.target + ":\n\t@" + strings.ReplaceAll(line, "$", "$$") + "\n"})
-		got, err := premiseFindings(r, e)
+	require.Len(t, lines, len(ds), target)
+	e := external{check: "versions-check", dryRuns: ds}
+	check := func(i int, line string) []lintreport.Finding {
+		changed := slices.Clone(lines)
+		changed[i] = line
+		var body strings.Builder
+		body.WriteString(target + ":\n")
+		for _, l := range changed {
+			body.WriteString("\t@" + strings.ReplaceAll(l, "$", "$$") + "\n")
+		}
+		got, err := premiseFindings(writeRepo(t, map[string]string{"Makefile": body.String()}), e)
 		require.NoError(t, err)
 		return got
 	}
-	assert.Empty(t, check(expanded), "本物の展開: %s", d.target)
-	assert.Empty(t, check("echo other-prefix; "+expanded), "前置きの変化は照らさない: %s", d.target)
-	for _, mutant := range lockCheckMutants(t, expanded, d) {
-		require.NotEqual(t, expanded, mutant, d.target)
-		got := check(mutant)
-		require.Len(t, got, 1, "%s: %s", d.target, mutant)
-		assert.Equal(t, "Makefile", got[0].File)
-		assert.Contains(t, got[0].Message, "make -n "+d.target+" の展開が `…"+d.tail+"` で終わる1行ではありません")
-		assert.Contains(t, got[0].Message, "（"+mutant+"）", "実際の展開を文に出す")
+	for i, d := range ds {
+		require.NotEmpty(t, d.tail, target)
+		require.Contains(t, d.tail, " lock-check ", target)
+		expanded := lines[i]
+		assert.Empty(t, check(i, expanded), "本物の展開: %s", target)
+		assert.Empty(t, check(i, "echo other-prefix; "+expanded), "前置きの変化は照らさない: %s", target)
+		for _, mutant := range lockCheckMutants(t, expanded, d) {
+			require.NotEqual(t, expanded, mutant, target)
+			got := check(i, mutant)
+			require.Len(t, got, 1, "%s: %s", target, mutant)
+			assert.Equal(t, "Makefile", got[0].File)
+			assert.Contains(t, got[0].Message, "make -n "+target+" の展開が "+wantLines(ds)+"ではありません")
+			assert.Contains(t, got[0].Message, mutant, "実際の展開を文に出す")
+		}
 	}
 }
 
@@ -336,7 +345,6 @@ func lockCheckMutants(t *testing.T, expanded string, d dryRun) []string {
 func Test_externals(t *testing.T) {
 	t.Parallel()
 
-	// 本物の木に対して、各検査の make の字面が前提のままで、paths が入力を覆うことを確かめる。
 	repo, err := filepath.Abs("../../..")
 	require.NoError(t, err)
 	decl, err := checksdecl.ReadDecl(repo)
@@ -395,9 +403,9 @@ func Test_externals(t *testing.T) {
 		i := slices.IndexFunc(externals, func(e external) bool { return e.check == "versions-check" })
 		require.GreaterOrEqual(t, i, 0)
 		var targets []string
-		for _, d := range externals[i].dryRuns {
-			targets = append(targets, d.target)
-			assertLockCheckTail(t, repo, d)
+		for _, ds := range dryRunsByTarget(externals[i].dryRuns) {
+			targets = append(targets, ds[0].target)
+			assertLockCheckTail(t, repo, ds)
 		}
 		assert.Equal(t, []string{"py-lock-check", "node-tools-lock-check"}, targets)
 	})
@@ -567,6 +575,31 @@ func Test_expansionMatches(t *testing.T) {
 	}
 }
 
+func Test_dryRunsByTarget(t *testing.T) {
+	t.Parallel()
+	t.Run("登録が無ければ空", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, dryRunsByTarget(nil))
+	})
+	t.Run("離れた登録も、最初に現れた順に target ごとへまとめる", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, [][]dryRun{{{target: "b", line: "1"}, {target: "b", line: "3"}}, {{target: "a", line: "2"}}},
+			dryRunsByTarget([]dryRun{{target: "b", line: "1"}, {target: "a", line: "2"}, {target: "b", line: "3"}}))
+	})
+}
+
+func Test_wantLines(t *testing.T) {
+	t.Parallel()
+	t.Run("1行なら、その行を名指す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "`a` の1行", wantLines([]dryRun{{line: "a"}}))
+	})
+	t.Run("2行なら、並びの順に名指す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "`a` の行、`…b` で終わる2行", wantLines([]dryRun{{line: "a"}, {tail: "b"}}))
+	})
+}
+
 func Test_dryRun_want(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "`a b` の", dryRun{line: "a b"}.want())
@@ -645,6 +678,31 @@ func Test_premiseFindings(t *testing.T) {
 			assert.Contains(t, got[0].Message, "で終わる1行ではありません"+c.shown, name)
 		}
 	})
+
+	for name, c := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"並びの順に2行なら通す": {"\t@x in a\n\t@x in b\n", true},
+		"逆の順なら落とす":    {"\t@x in b\n\t@x in a\n", false},
+		"1行足りなければ落とす": {"\t@x in a\n", false},
+		"1行多ければ落とす":   {"\t@x in a\n\t@x in b\n\t@x in c\n", false},
+		"展開が0行なら落とす":  {"", false},
+	} {
+		t.Run("同じ target の登録が2つのとき、"+name, func(t *testing.T) {
+			t.Parallel()
+			r := writeRepo(t, map[string]string{"Makefile": "py-lock-check:\n" + c.body})
+			got, err := premiseFindings(r, external{check: "c", dryRuns: []dryRun{{target: "py-lock-check", tail: "in a"}, {target: "py-lock-check", tail: "in b"}}})
+			require.NoError(t, err)
+			if c.ok {
+				assert.Empty(t, got)
+
+				return
+			}
+			require.Len(t, got, 1)
+			assert.Contains(t, got[0].Message, "の展開が `…in a` で終わる行、`…in b` で終わる2行ではありません")
+		})
+	}
 
 	t.Run("展開が2行なら落とす", func(t *testing.T) {
 		t.Parallel()
@@ -1023,7 +1081,6 @@ func Test_envOption(t *testing.T) {
 	}
 }
 
-// strconvQuote は、語 a をケース名に出す形にします。
 func strconvQuote(a string) string {
 	return "`" + a + "`"
 }
