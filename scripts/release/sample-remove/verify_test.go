@@ -139,9 +139,13 @@ func Test_checkRestored(t *testing.T) {
 
 func Test_checkRestored_everyLine(t *testing.T) {
 	t.Parallel()
-	ds := []domain{{name: "none"}, {name: "x", restored: []restoredLine{{"gate.yaml", "one"}, {"gate.yaml", "two"}}}}
-	require.NoError(t, checkRestored(t.TempDir(), ds, plan{writes: map[string]string{"gate.yaml": "one\ntwo\n"}}))
-	err := checkRestored(t.TempDir(), ds, plan{writes: map[string]string{"gate.yaml": "one\n"}})
+	ds := []domain{
+		{name: "none"},
+		{name: "met", restored: []restoredLine{{"gate.yaml", "zero"}}},
+		{name: "x", restored: []restoredLine{{"gate.yaml", "one"}, {"gate.yaml", "two"}}},
+	}
+	require.NoError(t, checkRestored(t.TempDir(), ds, plan{writes: map[string]string{"gate.yaml": "zero\none\ntwo\n"}}))
+	err := checkRestored(t.TempDir(), ds, plan{writes: map[string]string{"gate.yaml": "zero\none\n"}})
 	require.ErrorIs(t, err, errRestored, "後の domain の、後の行も照らす")
 	assert.Contains(t, err.Error(), "gate.yaml の `two`（0 回）")
 	assert.NotContains(t, err.Error(), "`one`")

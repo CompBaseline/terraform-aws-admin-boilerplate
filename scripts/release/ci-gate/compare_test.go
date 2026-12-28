@@ -109,6 +109,14 @@ func Test_runCompare(t *testing.T) {
 		assert.Contains(t, out, "検査の結果は読んでいません。merge の前に `make ci-verdict PR=<番号>` で確かめてください")
 	})
 
+	// head の木は、分岐の後に base が足した検査を持たない。
+	t.Run("比べる先は、head でなく merge の結果の木", func(t *testing.T) {
+		t.Parallel()
+		dir, _, merge, head := mergeRepo(t)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"compare", "--merge", merge, "--head", head}, hostGit(dir), func(string) string { return "" }, &out), out.String())
+	})
+
 	t.Run("判定を summary へも書き、検査の結果を読んでいないことを述べる", func(t *testing.T) {
 		t.Parallel()
 		summary := filepath.Join(t.TempDir(), "summary.md")
