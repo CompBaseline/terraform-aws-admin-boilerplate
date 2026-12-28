@@ -80,6 +80,7 @@ func Test_parseDecl(t *testing.T) {
 			{"JSON でない", goodDecl, "x", "解釈できません"},
 			{"知らないキーが在る", `"omit": [{"type": "aws_kms_alias"`, `"extra": 1, "omit": [{"type": "aws_kms_alias"`, "extra"},
 			{"後ろに字面が残る", "\n}", "\n} x", "余分な字面"},
+			{"同じキーが2つ在る", `"other_calls": "同じ構成"`, `"other_calls": "同じ構成", "lines": []`, "同じキー（lines）"},
 			{"usecase が1つも無い", goodDecl, `{"omit": [], "usecases": []}`, "usecase が1つもありません"},
 			{"名前の無い usecase が在る", `"name": "tab"`, `"name": ""`, "名前の無い usecase"},
 			{"同じ usecase が2つ在る", `"name": "tab"`, `"name": "net"`, "usecase が2つあります"},
@@ -211,7 +212,10 @@ func Test_checkTable(t *testing.T) {
 		runDeclCases(t, []declCase{
 			{"名前が無い", `"label": "予算"`, `"label": ""`, "名前か種類"},
 			{"種類が無い", `"type": "aws_budgets_budget"`, `"type": ""`, "名前か種類"},
-			{"図だけの項が在る", `"label": "予算"`, `"label": "予算", "id": "aws_budgets_budget.a"`, "図だけの項"},
+			{"id が在る", `"label": "予算"`, `"label": "予算", "id": "aws_budgets_budget.a"`, "図だけの項"},
+			{"each が在る", `"label": "予算"`, `"label": "予算", "each": {"value": "key", "pattern": "x"}`, "図だけの項"},
+			{"枠が在る", `"label": "予算"`, `"label": "予算", "in": ["aws_vpc.main"]`, "図だけの項"},
+			{"属性が在る", `"label": "予算"`, `"label": "予算", "attrs": ["name"]`, "図だけの項"},
 			{"同じ名前が2つ在る", `{"label": "予算"`, `{"label": "予算", "match": {"type": "aws_foo"}}, {"label": "予算"`, "2つあります"},
 			{"外の部品が在る", `"calls": ["tab"]`, `"calls": ["tab"], "outside": [{"id": "aws_foo.a", "label": "A", "reason": "x"}]`, "外の部品と線は書けません"},
 			{"線が在る", `"calls": ["tab"]`, `"calls": ["tab"], "lines": [{"from": "a", "to": "b"}]`, "外の部品と線は書けません"},
@@ -245,11 +249,56 @@ func Test_checkDiagram(t *testing.T) {
 			{"each の正規表現が壊れている", `[a-z]+)-`, `[a-z+)-`, "each は"},
 			{"each の読む属性が無い", `"value": "key"`, `"value": ""`, "each は"},
 			{"each の id に置き換えが無い", `"aws_subnet.${tier}_${az}"`, `"aws_subnet.all"`, "each は"},
-			{"each が無いのに置き換えを使う", `"label": "Role"`, `"label": "Role ${x}"`, "each を持たない"},
+			{"each が無いのに名前で置き換えを使う", `"label": "Role"`, `"label": "Role ${x}"`, "each を持たない"},
+			{"each が無いのに id で置き換えを使う", `"attrs": ["cidr_block"]},`, `"attrs": ["cidr_block"]}, {"id": "aws_eip.${x}", "label": "A", "match": {"type": "aws_eip"}},`, "each を持たない"},
+			{"each が無いのに枠で置き換えを使う", `"label": "Role"`, `"label": "Role", "in": ["tv_aws_az.${x}"]`, "each を持たない"},
+			{"each の置き換えが pattern の組に無い", `"tv_aws_az.${az}"`, `"tv_aws_az.${azz}"`, "${azz} が、each の pattern の組にありません"},
+			{"外の部品に名前が無い", `"label": "Topic"`, `"label": ""`, "ASCII"},
 			{"外の部品に理由が無い", `"reason": "外に在る"`, `"reason": " "`, "理由がありません"},
-			{"同じ線が2つ在る", `"unverified": "値が無い"}`, `"unverified": "値が無い"}, {"from": "aws_vpc.main", "to": "aws_iam_role.writer", "unverified": "x"}`, "2つあります"},
+			{"同じ線が2つ在る", `"unverified": "値が無い"}`, `"unverified": "値が無い"}, {"from": "aws_sns_topic.ops", "to": "aws_iam_role.writer", "unverified": "x"}`, "2つあります"},
 			{"線が誤っている", `, "unverified": "値が無い"`, ``, "ちょうど一方を持ちます"},
 		}, func(p *problems, d decl) { checkDiagram(p, d.Usecases[0]) })
+	})
+}
+
+func Test_checkEach(t *testing.T) {
+	t.Parallel()
+	const pattern = "^(?P<z>[a-z])-(.+)$"
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("置き換えがどれも pattern の組に在れば、何も足さない", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			checkEach(&p, "u", part{ID: "x.${z}", Label: "L ${z}", In: []string{"f.${z}"}, Each: &each{Value: "key", Pattern: pattern}})
+			assert.Empty(t, p)
+		})
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			name string
+			t    part
+			msg  string
+		}{
+			{"読む属性が無い", part{ID: "x.${z}", Each: &each{Pattern: pattern}}, "読む属性"},
+			{"正規表現が壊れている", part{ID: "x.${z}", Each: &each{Value: "key", Pattern: "("}}, "解釈できる正規表現"},
+			{"id に置き換えが無い", part{ID: "x.a", Each: &each{Value: "key", Pattern: pattern}}, "id の中の"},
+			{"id の名前が組に無い", part{ID: "x.${y}", Each: &each{Value: "key", Pattern: pattern}}, "${y} が"},
+			{"label の名前が組に無い", part{ID: "x.${z}", Label: "${y}", Each: &each{Value: "key", Pattern: pattern}}, "${y} が"},
+			{"枠の名前が組に無い", part{ID: "x.${z}", In: []string{"f.${y}"}, Each: &each{Value: "key", Pattern: pattern}}, "${y} が"},
+			{"名前が空", part{ID: "x.${z}${}", Each: &each{Value: "key", Pattern: pattern}}, "${} が"},
+			{"波括弧の無い置き換えが在る", part{ID: "x.${z}", Label: "$z", Each: &each{Value: "key", Pattern: pattern}}, "の形だけにします"},
+		} {
+			t.Run(c.name+"なら、誤りを1つ足す", func(t *testing.T) {
+				t.Parallel()
+				var p problems
+				checkEach(&p, "u", c.t)
+				require.Len(t, p, 1)
+				assert.Contains(t, p[0], c.msg)
+			})
+		}
 	})
 }
 
@@ -302,11 +351,13 @@ func Test_checkLine(t *testing.T) {
 			l    line
 			msg  string
 		}{
-			{"端が宣言に無い", line{From: "a", To: "none", Unverified: "x"}, "宣言にありません"},
-			{"名前が日本語", line{From: "a", To: "b", Label: "書く", Unverified: "x"}, "ASCII"},
+			{"終点が宣言に無い", line{From: "a", To: "none", Unverified: "x"}, "宣言にありません"},
+			{"両端が usecase の中なのに確かめない", line{From: "a", To: "b", Unverified: "x"}, "unverified でなく proof"},
+			{"始点が宣言に無い", line{From: "none", To: "a", Unverified: "x"}, "宣言にありません"},
+			{"名前が日本語", line{From: "a", To: "out", Label: "書く", Unverified: "x"}, "ASCII"},
 			{"根拠も理由も無い", line{From: "a", To: "b"}, oneBasis},
-			{"理由が空白だけ", line{From: "a", To: "b", Unverified: " "}, oneBasis},
-			{"根拠と理由の両方が在る", line{From: "a", To: "b", Unverified: "x", Proof: []clause{{In: "from", Path: "p", Text: "x"}}}, oneBasis},
+			{"理由が空白だけ", line{From: "a", To: "out", Unverified: " "}, oneBasis},
+			{"根拠と理由の両方が在る", line{From: "a", To: "out", Unverified: "x", Proof: []clause{{In: "from", Path: "p", Text: "x"}}}, oneBasis},
 			{"根拠に in も match も無い", proof(clause{Path: "p", Text: "x"}), onePart},
 			{"根拠に in と match の両方が在る", proof(clause{In: "from", Match: match, Path: "p", Text: "x"}), onePart},
 			{"根拠の match に種類が無い", proof(clause{Match: &selector{}, Path: "p", Text: "x"}), onePart},

@@ -139,7 +139,7 @@ func buildAll(dc decl, inputs string) (map[string]string, error) {
 			return nil, err
 		}
 		g := draw(&p, u, rs, dc.Omit, used)
-		pages = append(pages, page{Name: u.Name, Form: u.Form, Rows: g.rows, Omitted: g.omitted})
+		pages = append(pages, page{Name: u.Name, Form: u.Form, Rows: g.rows, Lines: len(g.edges), Omitted: g.omitted})
 		if u.Form != formDiagram {
 			continue
 		}
@@ -148,6 +148,9 @@ func buildAll(dc decl, inputs string) (map[string]string, error) {
 			return nil, err
 		}
 		files[u.Name+graphSuffix], files[u.Name+annotationSuffix] = graph, notes
+	}
+	if len(files) == 0 {
+		p.add("図にする usecase が1つもありません")
 	}
 	for _, o := range dc.Omit {
 		if !used[o.Type] {

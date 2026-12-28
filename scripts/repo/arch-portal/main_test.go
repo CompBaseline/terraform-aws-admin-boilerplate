@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,7 +34,7 @@ const goodDecl = `{
 					{"match": {"type": "aws_iam_role_policy"}, "path": "role", "names": "from", "attr": "name"},
 					{"match": {"type": "aws_iam_role_policy"}, "path": "policy", "names": "to", "attr": "name"}]},
 				{"from": "aws_cloudwatch_metric_alarm.all", "to": "aws_sns_topic.ops", "proof": [{"in": "from", "path": "alarm_actions", "text": "ops-topic"}]},
-				{"from": "aws_vpc.main", "to": "aws_iam_role.writer", "label": "Assumes", "unverified": "値が無い"}
+				{"from": "aws_sns_topic.ops", "to": "aws_iam_role.writer", "label": "Assumes", "unverified": "値が無い"}
 			],
 			"omit": [{"type": "aws_kms_key", "address": ".key.", "reason": "線を描けない"}]
 		},
@@ -85,6 +86,27 @@ func resources(t *testing.T, plan string) []resource {
 	require.NoError(t, err)
 
 	return rs
+}
+
+// tree は、dir の下のファイルの相対パスと中身を返します。
+func tree(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	require.NoError(t, filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		out[rel] = string(raw)
+
+		return err
+	}))
+
+	return out
 }
 
 // gitRoot は、出力先を確かめる git のリポジトリの形をした、空の一時ディレクトリです。
@@ -174,6 +196,11 @@ func Test_runGraph(t *testing.T) {
 				names = append(names, e.Name())
 			}
 			assert.Equal(t, []string{"net.annotation.json", "net.tvg.json", "pages.json"}, names)
+			d, err := parseDecl([]byte(goodDecl))
+			require.NoError(t, err)
+			want, err := buildAll(d, filepath.Join(root, "plans"))
+			require.NoError(t, err)
+			assert.Equal(t, want, tree(t, filepath.Join(root, "tmp/graphs")))
 		})
 	})
 
@@ -199,9 +226,9 @@ func Test_runGraph(t *testing.T) {
 				}
 				put(t, root, "swapped/net.json", goodTab)
 				put(t, root, "swapped/tab.json", goodNet)
+				before := tree(t, root)
 				require.ErrorIs(t, runGraph(deps{root: root, out: io.Discard}, c.decl, c.usecases, c.plans, c.to), c.want)
-				assert.FileExists(t, filepath.Join(root, "tmp/graphs/before"))
-				assert.NoFileExists(t, filepath.Join(root, "tmp/graphs/pages.json"))
+				assert.Equal(t, before, tree(t, root))
 			})
 		}
 	})
@@ -219,12 +246,16 @@ func Test_buildAll(t *testing.T) {
 			files, err := buildAll(d, filepath.Join(graphRoot(t), "plans"))
 			require.NoError(t, err)
 			assert.Len(t, files, 3)
-			assert.Contains(t, files, "net"+graphSuffix)
-			assert.Contains(t, files, "net"+annotationSuffix)
+			var g map[string][]string
+			require.NoError(t, json.Unmarshal([]byte(files["net"+graphSuffix]), &g))
+			assert.Equal(t, []string{"aws_cloudwatch_log_group.logs"}, g["aws_iam_role.writer"])
+			var a annotation
+			require.NoError(t, json.Unmarshal([]byte(files["net"+annotationSuffix]), &a))
+			assert.Equal(t, map[string]string{"cidr_block": "10.0.0.0/16"}, a.Update["aws_vpc.main"])
 			var ps []page
 			require.NoError(t, json.Unmarshal([]byte(files[pagesFile]), &ps))
 			assert.Equal(t, []page{
-				{Name: "net", Form: formDiagram, Omitted: []string{"aws_kms_alias", "aws_kms_key"}},
+				{Name: "net", Form: formDiagram, Lines: 3, Omitted: []string{"aws_kms_alias", "aws_kms_key"}},
 				{Name: "tab", Form: formTable, Rows: []row{{Label: "予算", Count: 2}}},
 			}, ps)
 		})
@@ -232,6 +263,14 @@ func Test_buildAll(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+		t.Run("表だけで図が1つも無ければ落ちる", func(t *testing.T) {
+			t.Parallel()
+			d := rawDecl(t, `"reason": "別名"`, `"reason": "別名"`)
+			d.Omit, d.Usecases = nil, d.Usecases[1:]
+			_, err := buildAll(d, filepath.Join(graphRoot(t), "plans"))
+			require.ErrorIs(t, err, errPlan)
+			require.ErrorContains(t, err, "図にする usecase が1つもありません")
+		})
 		for _, c := range []struct {
 			name, old, repl string
 			want            error

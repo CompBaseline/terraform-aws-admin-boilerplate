@@ -29,11 +29,20 @@ func Test_draw(t *testing.T) {
 			assert.Equal(t, []edge{
 				{"aws_iam_role.writer", "aws_cloudwatch_log_group.logs", "Writes"},
 				{"aws_cloudwatch_metric_alarm.all", "aws_sns_topic.ops", ""},
-				{"aws_vpc.main", "aws_iam_role.writer", "Assumes"},
+				{"aws_sns_topic.ops", "aws_iam_role.writer", "Assumes"},
 			}, g.edges)
+			assert.Equal(t, map[string]string{"cidr_block": "10.0.0.0/16"}, g.nodes[0].attrs)
+			assert.Equal(t, map[string]string{"cidr_block": "10.0.2.0/24"}, g.nodes[1].attrs)
 			assert.Empty(t, g.rows)
 			assert.Equal(t, []string{"aws_kms_alias", "aws_kms_key"}, g.omitted)
 			assert.Equal(t, map[string]bool{"aws_kms_alias": true}, used)
+		})
+		t.Run("描く部品を、線の根拠にもしてよい", func(t *testing.T) {
+			t.Parallel()
+			d := rawDecl(t, `"proof": [{"in": "from", "path": "alarm_actions"`, `"proof": [{"match": {"type": "aws_cloudwatch_metric_alarm"}, "path": "alarm_actions"`)
+			var p problems
+			draw(&p, d.Usecases[0], resources(t, goodNet), d.Omit, map[string]bool{})
+			assert.Empty(t, p)
 		})
 		t.Run("表は、部品ごとの数を返す", func(t *testing.T) {
 			t.Parallel()
@@ -55,28 +64,35 @@ func Test_draw(t *testing.T) {
 			{"線の根拠を omit にも書く", `{"type": "aws_kms_key", "address"`, `{"type": "aws_iam_role_policy", "reason": "x"}, {"type": "aws_kms_key", "address"`, "線の根拠として描き"},
 			{"どちらとも宣言していない resource が在る", `{"type": "aws_kms_alias", "reason": "別名"}`, ``, "描くとも描かないとも宣言していません"},
 			{"部品に当たる resource が無い", `{"id": "aws_vpc.main"`, `{"id": "aws_foo.a", "label": "A", "match": {"type": "aws_foo"}}, {"id": "aws_vpc.main"`, "部品 aws_foo に当たる resource が plan にありません"},
+			{"線が plan で成り立たない", `"text": "ops-topic"`, `"text": "other-topic"`, "を plan で確かめられません"},
+			{"each が同じ id を2つ作る", `"aws_subnet.${tier}_${az}"`, `"aws_subnet.${az}"`, "部品 aws_subnet.az1 が2つできました"},
 		}, func(p *problems, d decl) { draw(p, d.Usecases[0], resources(t, goodNet), d.Omit, map[string]bool{}) })
 	})
 }
 
 func Test_scope(t *testing.T) {
 	t.Parallel()
-	in, other := resource{Address: "module.a.x.x"}, resource{Address: "module.b.x.x"}
+	in, other := resource{Address: "module.a.x.x", Type: "x"}, resource{Address: `module.b["k"].x.x`, Type: "x"}
+	extra := resource{Address: "module.b.y.y[0]", Type: "y"}
+	omit := []omission{{Type: "y"}}
 
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 		for _, c := range []struct {
-			name string
-			u    usecase
-			all  []resource
+			name   string
+			u      usecase
+			all    []resource
+			common []omission
 		}{
-			{"呼び出しの中だけの plan は、そのまま返す", usecase{Calls: []string{"a"}}, []resource{in}},
-			{"ほかの呼び出しは、理由が在れば除く", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, other}},
+			{"呼び出しの中だけの plan は、そのまま返す", usecase{Calls: []string{"a"}}, []resource{in}, nil},
+			{"ほかの呼び出しの同じ部品は、理由が在れば除く", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, other}, nil},
+			{"ほかの呼び出しだけの部品も、usecase の omit に当たれば除く", usecase{Calls: []string{"a"}, OtherCalls: "x", Omit: omit}, []resource{in, extra}, nil},
+			{"ほかの呼び出しだけの部品も、共通の omit に当たれば除く", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, extra}, omit},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()
 				var p problems
-				assert.Equal(t, []resource{in}, scope(&p, c.u, c.all))
+				assert.Equal(t, []resource{in}, scope(&p, c.u, c.all, c.common))
 				assert.Empty(t, p)
 			})
 		}
@@ -93,11 +109,13 @@ func Test_scope(t *testing.T) {
 			{"呼び出しが plan に無い", usecase{Calls: []string{"a", "c"}}, []resource{in}, "module.c が plan にありません"},
 			{"ほかの呼び出しを読まない理由が無い", usecase{Calls: []string{"a"}}, []resource{in, other}, "calls の外の resource は 1 件"},
 			{"ほかの呼び出しが無いのに理由が在る", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in}, "calls の外の resource は 0 件"},
+			{"ほかの呼び出しだけに在る部品を、描かないと宣言していない", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, other, extra}, "読まない呼び出しの module.b.y.y[0] が"},
+			{"ほかの呼び出しの同じ種類の部品の、キーが違う", usecase{Calls: []string{"a"}, OtherCalls: "x"}, []resource{in, {Address: `module.b.x.x["new"]`, Type: "x"}}, `x.x["new"] が`},
 		} {
 			t.Run(c.name+"なら、誤りを1つ足す", func(t *testing.T) {
 				t.Parallel()
 				var p problems
-				scope(&p, c.u, c.all)
+				scope(&p, c.u, c.all, nil)
 				require.Len(t, p, 1)
 				assert.Contains(t, p[0], c.msg)
 			})
@@ -143,6 +161,14 @@ func Test_partNodes(t *testing.T) {
 			require.Len(t, p, 1)
 			assert.Contains(t, p[0], `x.x["none"]`)
 			assert.Len(t, ns, 1)
+		})
+		t.Run("each の属性が読めなければ、空に当たる形でも足す", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			byAttr := perKey
+			byAttr.Each = &each{Value: "none", Pattern: `^(?P<z>[a-z]?)(?P<n>.*)$`}
+			assert.Empty(t, partNodes(&p, "u", byAttr, []resource{b}))
+			assert.Len(t, p, 1)
 		})
 	})
 }
@@ -258,6 +284,15 @@ func Test_lineEdges(t *testing.T) {
 			lineEdges(&p, "u", proof(clause{In: endTo, Path: "name", Text: "one"}), groups, []resource{one, two}, map[string]bool{})
 			require.Len(t, p, 1)
 			assert.Contains(t, p[0], "線 o.out → r.two を plan で確かめられません")
+		})
+		t.Run("根拠の2つ目だけが成り立たなくても、足す", func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			l := proof(clause{Match: &selector{Type: "l"}, Path: "to", Names: endTo, Attr: "name"})
+			l.Proof = append(l.Proof, clause{Match: &selector{Type: "l"}, Path: "status", Text: "Enabled"})
+			lineEdges(&p, "u", l, map[string][]node{"r.each": groups["r.each"][:1], "o.out": groups["o.out"]}, []resource{one, link}, map[string]bool{})
+			require.Len(t, p, 1)
+			assert.Contains(t, p[0], `"Enabled" を名指していません`)
 		})
 	})
 }

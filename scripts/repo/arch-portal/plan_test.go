@@ -243,3 +243,23 @@ func Test_namesValue(t *testing.T) {
 		}
 	})
 }
+
+func Test_resource_pathInCall(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		for address, want := range map[string]string{
+			"module.a.module.b.x.x[0]":      "module.b.x.x[0]",
+			`module.a["k.1"].x.x["p"]`:      `x.x["p"]`,
+			"module.a[0].x.x":               "x.x",
+			"x.x":                           "x.x",
+			`module.a.module.b["m"].x.this`: `module.b["m"].x.this`,
+		} {
+			t.Run(address, func(t *testing.T) {
+				t.Parallel()
+				assert.Equal(t, want, resource{Address: address}.pathInCall())
+			})
+		}
+	})
+}

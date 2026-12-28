@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -46,7 +47,9 @@ const (
 	// drawnSuffix は、TerraVision が --outfile の名前に足す接尾辞。
 	drawnSuffix = ".dot.svg"
 	imageSuffix = ".svg"
-	stopGrace   = 10 * time.Second
+	// drawnEdge は、Graphviz の SVG の中の線1本の始まり。
+	drawnEdge = `class="edge"`
+	stopGrace = 10 * time.Second
 )
 
 // drawScript は、図に出る入力のパスを短くするため、材料のディレクトリで走らせる。
@@ -102,7 +105,7 @@ func runDraw(ctx context.Context, d deps, graphs, iidfile, out string) error {
 	if err != nil {
 		return err
 	}
-	names, input, err := drawInput(filepath.Join(d.root, graphs))
+	lines, input, err := drawInput(filepath.Join(d.root, graphs))
 	if err != nil {
 		return err
 	}
@@ -120,7 +123,7 @@ func runDraw(ctx context.Context, d deps, graphs, iidfile, out string) error {
 	if err := drawInContainer(ctx, d, dir, input); err != nil {
 		return err
 	}
-	images, err := readImages(filepath.Join(dir, "out"), names)
+	images, err := readImages(filepath.Join(dir, "out"), lines)
 	if err != nil {
 		return err
 	}
@@ -154,17 +157,29 @@ func readImage(file string) (string, error) {
 }
 
 // drawInput は、dir の図の材料の usecase の名前と、コンテナへ渡す tar を返します。graph と注釈が対になっていなければ落とす。
-func drawInput(dir string) (names []string, input []byte, err error) {
+func drawInput(dir string) (lines map[string]int, input []byte, err error) {
 	found, err := filepath.Glob(filepath.Join(dir, "*"+graphSuffix))
 	if err != nil || len(found) == 0 {
 		return nil, nil, xerrors.Wrapf(errInput, "%s に、描く図の材料が1つもありません", dir)
+	}
+	notes, err := filepath.Glob(filepath.Join(dir, "*"+annotationSuffix))
+	if err != nil || len(notes) != len(found) {
+		return nil, nil, xerrors.Wrapf(errInput, "%s の graph %d 件と注釈 %d 件が、対になっていません", dir, len(found), len(notes))
+	}
+	if lines, err = readLines(filepath.Join(dir, pagesFile)); err != nil {
+		return nil, nil, err
+	}
+	if len(lines) != len(found) {
+		return nil, nil, xerrors.Wrapf(errInput, "%s の図 %d 件と graph %d 件が合いません", pagesFile, len(lines), len(found))
 	}
 	slices.Sort(found)
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	for _, g := range found {
 		name := strings.TrimSuffix(filepath.Base(g), graphSuffix)
-		names = append(names, name)
+		if _, ok := lines[name]; !ok {
+			return nil, nil, xerrors.Wrapf(errInput, "%s に、図 %s がありません", pagesFile, name)
+		}
 		for _, suffix := range []string{graphSuffix, annotationSuffix} {
 			raw, err := fs.ReadFile(os.DirFS(dir), name+suffix)
 			if err != nil {
@@ -180,7 +195,7 @@ func drawInput(dir string) (names []string, input []byte, err error) {
 		}
 	}
 
-	return names, buf.Bytes(), xerrors.Wrap(tw.Close(), "材料の tar")
+	return lines, buf.Bytes(), xerrors.Wrap(tw.Close(), "材料の tar")
 }
 
 // commitEpoch は、図に出る時刻を HEAD の commit の時刻に固定するための値です。
@@ -248,8 +263,8 @@ func drawInContainer(ctx context.Context, d deps, dir string, input []byte) (err
 	}
 	defer func() {
 		// 中断の後でも消す。
-		if derr := step(context.WithoutCancel(ctx), stepDown, nil); err == nil {
-			err = derr
+		if derr := step(context.WithoutCancel(ctx), stepDown, nil); derr != nil {
+			err = xerrors.Join(err, derr)
 		}
 	}()
 	if err := os.MkdirAll(filepath.Join(dir, "out"), 0o750); err != nil {
@@ -267,8 +282,29 @@ func drawInContainer(ctx context.Context, d deps, dir string, input []byte) (err
 	return nil
 }
 
-// readImages は、dir の画像を usecase の名前ごとに返します。names とちょうど一致しなければ落とす。
-func readImages(dir string, names []string) (map[string]string, error) {
+// readLines は、ページの材料 file から、図にする usecase ごとの線の数を返します。
+func readLines(file string) (map[string]int, error) {
+	raw, err := os.ReadFile(filepath.Clean(file))
+	if err != nil {
+		return nil, xerrors.Join(errInput, xerrors.Wrap(err, file))
+	}
+	var pages []page
+	if err := json.Unmarshal(raw, &pages); err != nil {
+		return nil, xerrors.Wrapf(errInput, "%s を解釈できません: %v", file, err)
+	}
+	out := map[string]int{}
+	for _, p := range pages {
+		if p.Form == formDiagram {
+			out[p.Name] = p.Lines
+		}
+	}
+
+	return out, nil
+}
+
+// readImages は、dir の画像を usecase の名前ごとに返します。画像の集合か、図の中の線の数が lines と違えば落とす ——
+// TerraVision は、種類の組によっては線を黙って描かない。
+func readImages(dir string, lines map[string]int) (map[string]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, xerrors.Join(errDraw, xerrors.Wrap(err, dir))
@@ -276,7 +312,8 @@ func readImages(dir string, names []string) (map[string]string, error) {
 	out := map[string]string{}
 	for _, e := range entries {
 		name, ok := strings.CutSuffix(e.Name(), drawnSuffix)
-		if !ok || !e.Type().IsRegular() || !slices.Contains(names, name) {
+		want, known := lines[name]
+		if !ok || !e.Type().IsRegular() || !known {
 			return nil, xerrors.Wrapf(errDraw, "描いた画像に、材料に無い %s があります", e.Name())
 		}
 		raw, err := fs.ReadFile(os.DirFS(dir), e.Name())
@@ -286,9 +323,12 @@ func readImages(dir string, names []string) (map[string]string, error) {
 		if !bytes.Contains(raw, []byte("<svg")) || !bytes.Contains(raw, []byte("</svg>")) {
 			return nil, xerrors.Wrapf(errDraw, "%s が SVG ではありません", e.Name())
 		}
+		if got := bytes.Count(raw, []byte(drawnEdge)); got != want {
+			return nil, xerrors.Wrapf(errDraw, "%s の線が %d 本です（宣言から %d 本を期待）", e.Name(), got, want)
+		}
 		out[name] = string(raw)
 	}
-	for _, n := range names {
+	for n := range lines {
 		if _, ok := out[n]; !ok {
 			return nil, xerrors.Wrapf(errDraw, "%s の図ができていません", n)
 		}

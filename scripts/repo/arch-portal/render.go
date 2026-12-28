@@ -31,6 +31,8 @@ type page struct {
 	Name string `json:"name"`
 	Form string `json:"form"`
 	Rows []row  `json:"rows,omitempty"`
+	// Lines は、図の線の数。描いた画像と照らす。
+	Lines int `json:"lines,omitempty"`
 	// Omitted は、図にも表にも載せなかった resource の種類。
 	Omitted []string `json:"omitted"`
 }

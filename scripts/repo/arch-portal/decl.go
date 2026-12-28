@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"scripts/lib/xerrors"
+	"scripts/lib/yamlnode"
 )
 
 const (
@@ -39,7 +41,7 @@ type usecase struct {
 	Form string `json:"form"`
 	// Calls は、見本の plan のうち読む、最上位の module の呼び出しの名前。
 	Calls []string `json:"calls"`
-	// OtherCalls は、Calls のほかの呼び出しを読まない理由。ほかの呼び出しが在るときだけ書く。
+	// OtherCalls は、Calls のほかの呼び出しを読まない理由。ほかの呼び出しが在るときだけ書く。中の resource は [scope] が照らす。
 	OtherCalls string        `json:"other_calls,omitempty"`
 	Parts      []part        `json:"parts"`
 	Outside    []outsidePart `json:"outside,omitempty"`
@@ -82,7 +84,7 @@ type line struct {
 	Label string `json:"label,omitempty"`
 	// Proof は、線が在ることを plan の値で確かめる条件。すべて成り立てば線が在るとみなす。
 	Proof []clause `json:"proof,omitempty"`
-	// Unverified は、plan の値で確かめられない理由。
+	// Unverified は、plan の値で確かめられない理由。端のどちらかが usecase の外に在る線にだけ書ける。
 	Unverified string `json:"unverified,omitempty"`
 }
 
@@ -146,6 +148,10 @@ func parseDecl(raw []byte) (decl, error) {
 	}
 	if _, err := dec.Token(); !xerrors.Is(err, io.EOF) {
 		return decl{}, xerrors.Wrap(errDecl, "宣言の後ろに余分な字面があります")
+	}
+	// encoding/json は同じキーの先の値を黙って捨てるので、YAML として読んで重複を落とす。
+	if _, line, err := yamlnode.Document(string(raw)); err != nil {
+		return decl{}, xerrors.Wrapf(errDecl, "%d 行目: %v", line, err)
 	}
 	var p problems
 	if len(d.Usecases) == 0 {
@@ -264,9 +270,7 @@ func checkDiagram(p *problems, u usecase) {
 			p.add("%s: %s は each を持たないのに `${` を使っています", u.Name, t.ID)
 		}
 		if t.Each != nil {
-			if _, err := regexp.Compile(t.Each.Pattern); err != nil || t.Each.Value == "" || !strings.Contains(t.ID, "${") {
-				p.add("%s: %s の each は、読む属性と、解釈できる正規表現と、id の中の `${名前}` を要します", u.Name, t.ID)
-			}
+			checkEach(p, u.Name, t)
 		}
 	}
 	for _, o := range u.Outside {
@@ -292,6 +296,30 @@ func checkDiagram(p *problems, u usecase) {
 	}
 }
 
+// placeholder は、each の組の値で置き換わる字面です。
+var placeholder = regexp.MustCompile(`\$\{([^{}]*)\}`)
+
+// checkEach は、部品 t の each が読め、置き換える名前がどれも pattern の組に在ることを確かめます。組に無い名前は、置き換えると
+// 黙って空になる。
+func checkEach(p *problems, name string, t part) {
+	re, err := regexp.Compile(t.Each.Pattern)
+	if err != nil || t.Each.Value == "" || !strings.Contains(t.ID, "${") {
+		p.add("%s: %s の each は、読む属性と、解釈できる正規表現と、id の中の `${名前}` を要します", name, t.ID)
+
+		return
+	}
+	for _, s := range append([]string{t.ID, t.Label}, t.In...) {
+		for _, m := range placeholder.FindAllStringSubmatch(s, -1) {
+			if m[1] == "" || !slices.Contains(re.SubexpNames(), m[1]) {
+				p.add("%s: %s の置き換え %s が、each の pattern の組にありません", name, t.ID, m[0])
+			}
+		}
+		if strings.Contains(placeholder.ReplaceAllString(s, ""), "$") {
+			p.add("%s: %s の %q の `$` は、`${名前}` の形だけにします", name, t.ID, s)
+		}
+	}
+}
+
 func (l line) String() string { return l.From + " → " + l.To }
 
 // checkLine は、線1本の両端と、根拠の書き方を確かめます。
@@ -303,6 +331,9 @@ func checkLine(p *problems, name string, l line, ids, inPlan map[string]bool) {
 	}
 	if l.Label != "" && !asciiLabel.MatchString(l.Label) {
 		p.add("%s: 線 %s の label %q は、ASCII だけにします", name, l, l.Label)
+	}
+	if l.Unverified != "" && inPlan[l.From] && inPlan[l.To] {
+		p.add("%s: 線 %s は両端とも usecase の中に在るので、unverified でなく proof を書きます", name, l)
 	}
 	if (len(l.Proof) == 0) == (strings.TrimSpace(l.Unverified) == "") {
 		p.add("%s: 線 %s は、proof か unverified（理由）のちょうど一方を持ちます", name, l)

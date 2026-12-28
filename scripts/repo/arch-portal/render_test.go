@@ -50,6 +50,14 @@ func Test_renderGraph(t *testing.T) {
 				},
 			}, a)
 		})
+		t.Run("同じ部品から出る線の名前を、どちらも残す", func(t *testing.T) {
+			t.Parallel()
+			_, notes, err := renderGraph(drawing{edges: []edge{{"a.a", "b.b", "Reads"}, {"a.a", "c.c", "Writes"}}})
+			require.NoError(t, err)
+			var a annotation
+			require.NoError(t, json.Unmarshal([]byte(notes), &a))
+			assert.Equal(t, map[string][]map[string]string{"a.a": {{"b.b": "Reads"}, {"c.c": "Writes"}}}, a.Connect)
+		})
 	})
 }
 

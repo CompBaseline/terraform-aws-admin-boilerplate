@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,7 +50,10 @@ func (f *fakeTool) command(ctx context.Context, dir string, env []string, step s
 	return cmd
 }
 
-const drawAB = `for n in a b; do echo "<svg>$n</svg>" > out/$n.dot.svg; done`
+const drawAB = `for n in a b; do echo "<svg><g class=\"edge\"></g>$n</svg>" > out/$n.dot.svg; done`
+
+// pagesAB は、drawAB の図と合うページの材料です。
+const pagesAB = `[{"name": "a", "form": "diagram", "lines": 1}, {"name": "b", "form": "diagram", "lines": 1}, {"name": "c", "form": "table"}]`
 
 func goodTool() *fakeTool {
 	return &fakeTool{scripts: map[string]string{stepEpoch: "echo 1798412718", stepCopyIn: "cat > in.tar", stepCopyOut: drawAB}}
@@ -62,7 +66,7 @@ func drawRoot(t *testing.T) string {
 		put(t, root, "tmp/graphs/"+n+graphSuffix, "graph "+n)
 		put(t, root, "tmp/graphs/"+n+annotationSuffix, "notes "+n)
 	}
-	put(t, root, "tmp/graphs/pages.json", "[]")
+	put(t, root, "tmp/graphs/pages.json", pagesAB)
 	put(t, root, "tmp/image.iid", testImage+"\n")
 	put(t, root, "tmp/images/before", "前の回の画像")
 
@@ -104,8 +108,22 @@ func Test_command(t *testing.T) {
 				assert.Equal(t, want, strings.Join(cmd.Args, " "))
 				assert.Equal(t, "d", cmd.Dir)
 				assert.Equal(t, []string{"A=1"}, cmd.Env)
+				assert.Equal(t, stopGrace, cmd.WaitDelay)
 			})
 		}
+		t.Run("中断では、SIGTERM で終わらせる", func(t *testing.T) {
+			t.Parallel()
+			cmd := command(t.Context(), "", nil, stepDown)
+			p, err := os.StartProcess("/bin/sleep", []string{"sleep", "60"}, &os.ProcAttr{})
+			require.NoError(t, err)
+			cmd.Process = p
+			require.NoError(t, cmd.Cancel())
+			state, err := p.Wait()
+			require.NoError(t, err)
+			status, ok := state.Sys().(syscall.WaitStatus)
+			require.True(t, ok)
+			assert.Equal(t, syscall.SIGTERM, status.Signal())
+		})
 	})
 
 	t.Run("異常系", func(t *testing.T) {
@@ -130,10 +148,17 @@ func Test_runDraw(t *testing.T) {
 			assert.Contains(t, out.String(), "図 2 件を描き")
 			got, err := os.ReadFile(filepath.Join(root, "tmp/images/a.svg"))
 			require.NoError(t, err)
-			assert.Equal(t, "<svg>a</svg>\n", string(got))
+			assert.Equal(t, "<svg><g class=\"edge\"></g>a</svg>\n", string(got))
 			entries, err := os.ReadDir(filepath.Join(root, "tmp/images"))
 			require.NoError(t, err)
 			assert.Len(t, entries, 2)
+			work := filepath.Join(root, drawWork)
+			s := readCompose(t, work).Services[service]
+			assert.Equal(t, testImage, s["image"])
+			assert.Equal(t, map[string]any{"SOURCE_DATE_EPOCH": "1798412718"}, s["environment"])
+			input, err := os.ReadFile(filepath.Join(work, "in.tar"))
+			require.NoError(t, err)
+			assert.Len(t, untar(t, input), 4)
 		})
 	})
 
@@ -159,8 +184,7 @@ func Test_runDraw(t *testing.T) {
 				}
 				err := runDraw(t.Context(), deps{root: root, out: io.Discard, log: io.Discard, tool: f.command}, c.graphs, c.iid, c.out)
 				require.ErrorIs(t, err, c.want)
-				assert.FileExists(t, filepath.Join(root, "tmp/images/before"))
-				assert.NoFileExists(t, filepath.Join(root, "tmp/images/a.svg"))
+				assert.Equal(t, map[string]string{"before": "前の回の画像"}, tree(t, filepath.Join(root, "tmp/images")))
 			})
 		}
 	})
@@ -205,9 +229,9 @@ func Test_drawInput(t *testing.T) {
 		t.Parallel()
 		t.Run("graph と注釈だけを、イメージの利用者の持ち物で tar にする", func(t *testing.T) {
 			t.Parallel()
-			names, input, err := drawInput(filepath.Join(drawRoot(t), "tmp/graphs"))
+			lines, input, err := drawInput(filepath.Join(drawRoot(t), "tmp/graphs"))
 			require.NoError(t, err)
-			assert.Equal(t, []string{"a", "b"}, names)
+			assert.Equal(t, map[string]int{"a": 1, "b": 1}, lines)
 			assert.Equal(t, map[string]string{
 				"a.tvg.json": "graph a", "a.annotation.json": "notes a", "b.tvg.json": "graph b", "b.annotation.json": "notes b",
 			}, untar(t, input))
@@ -223,11 +247,54 @@ func Test_drawInput(t *testing.T) {
 			_, _, err := drawInput(root)
 			require.ErrorIs(t, err, errInput)
 		})
-		t.Run("対になる注釈が無ければ落ちる", func(t *testing.T) {
+		const pageA = `[{"name": "a", "form": "diagram"}]`
+		for name, c := range map[string]struct {
+			pages string
+			extra []string
+		}{
+			"対になる注釈が無い":      {pageA, nil},
+			"対になる graph が無い": {pageA, []string{"a" + annotationSuffix, "b" + annotationSuffix}},
+			"注釈の名前が違う":       {pageA, []string{"b" + annotationSuffix}},
+			"ページの材料に図が多い":    {pagesAB, []string{"a" + annotationSuffix}},
+			"ページの材料に図が無い":    {`[{"name": "a", "form": "table"}]`, []string{"a" + annotationSuffix}},
+			"ページの材料の図の名前が違う": {`[{"name": "x", "form": "diagram"}]`, []string{"a" + annotationSuffix}},
+			"ページの材料が壊れている":   {"{", []string{"a" + annotationSuffix}},
+		} {
+			t.Run(name+"なら落ちる", func(t *testing.T) {
+				t.Parallel()
+				root := t.TempDir()
+				put(t, root, "a"+graphSuffix, "{}")
+				put(t, root, pagesFile, c.pages)
+				for _, n := range c.extra {
+					put(t, root, n, "{}")
+				}
+				_, _, err := drawInput(root)
+				require.ErrorIs(t, err, errInput)
+			})
+		}
+	})
+}
+
+func Test_readLines(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("図だけの線の数を返す", func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			put(t, root, "a"+graphSuffix, "{}")
-			_, _, err := drawInput(root)
+			put(t, root, pagesFile, pagesAB)
+			got, err := readLines(filepath.Join(root, pagesFile))
+			require.NoError(t, err)
+			assert.Equal(t, map[string]int{"a": 1, "b": 1}, got)
+		})
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+		t.Run("ファイルが無ければ落ちる", func(t *testing.T) {
+			t.Parallel()
+			_, err := readLines(filepath.Join(t.TempDir(), pagesFile))
 			require.ErrorIs(t, err, errInput)
 		})
 	})
@@ -289,11 +356,9 @@ func Test_writeCompose(t *testing.T) {
 			dir := t.TempDir()
 			require.NoError(t, writeCompose(dir, testImage, "1798412718"))
 			s := readCompose(t, dir).Services[service]
-			command, ok := s["command"].([]any)
-			require.True(t, ok)
-			assert.Contains(t, command[2], `n="$${f%.tvg.json}"`)
-			delete(s, "command")
 			assert.Equal(t, map[string]any{
+				"command": []any{"sh", "-c", "set -eu\ncd /work/in\nfor f in *.tvg.json; do\n\tn=\"$${f%.tvg.json}\"\n" +
+					"\tterravision draw --source \"$$f\" --annotate \"$$n.annotation.json\" --format svg --outfile \"/work/out/$$n\"\ndone"},
 				"image": testImage, "network_mode": "none", "cap_drop": []any{"ALL"}, "security_opt": []any{"no-new-privileges:true"},
 				"pids_limit": pidsLimit, "environment": map[string]any{"SOURCE_DATE_EPOCH": "1798412718"},
 			}, s)
@@ -361,6 +426,21 @@ func Test_drawInContainer(t *testing.T) {
 				assert.Equal(t, want, f.steps)
 			})
 		}
+		t.Run("描けず、コンテナも消せなければ、どちらの誤りも返す", func(t *testing.T) {
+			t.Parallel()
+			f := goodTool()
+			f.scripts[stepUp], f.scripts[stepDown] = "exit 1", "exit 1"
+			err := drawInContainer(t.Context(), deps{log: io.Discard, tool: f.command}, t.TempDir(), nil)
+			require.ErrorIs(t, err, errDraw)
+			require.ErrorIs(t, err, errDocker)
+		})
+		t.Run("画像を置く場所を作れなければ、描き始めない", func(t *testing.T) {
+			t.Parallel()
+			dir, f := t.TempDir(), goodTool()
+			put(t, dir, "out", "")
+			require.ErrorIs(t, drawInContainer(t.Context(), deps{log: io.Discard, tool: f.command}, dir, nil), errDocker)
+			assert.Equal(t, []string{stepDown}, f.steps)
+		})
 		t.Run("描く途中で中断されても、コンテナを消す", func(t *testing.T) {
 			t.Parallel()
 			ctx, cancel := context.WithCancel(t.Context())
@@ -375,7 +455,7 @@ func Test_drawInContainer(t *testing.T) {
 
 func Test_readImages(t *testing.T) {
 	t.Parallel()
-	const svg = "<svg></svg>"
+	const svg = `<svg><g class="edge"></g></svg>`
 
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
@@ -383,7 +463,7 @@ func Test_readImages(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			put(t, dir, "a.dot.svg", svg)
-			got, err := readImages(dir, []string{"a"})
+			got, err := readImages(dir, map[string]int{"a": 1})
 			require.NoError(t, err)
 			assert.Equal(t, map[string]string{"a": svg}, got)
 		})
@@ -398,7 +478,10 @@ func Test_readImages(t *testing.T) {
 			"画像でないファイルが在る": {"a.dot.svg": svg, "b.dot.svg": svg, "a.txt": ""},
 			"画像の名前のディレクトリ": {"a.dot.svg": svg, "b.dot.svg/x": svg},
 			"SVG でない":      {"a.dot.svg": svg, "b.dot.svg": "x"},
-			"途中で切れている":     {"a.dot.svg": svg, "b.dot.svg": "<svg>"},
+			"途中で切れている":     {"a.dot.svg": svg, "b.dot.svg": `<svg><g class="edge"></g>`},
+			"閉じるタグだけが在る":   {"a.dot.svg": svg, "b.dot.svg": `<g class="edge"></g></svg>`},
+			"線が描かれていない":    {"a.dot.svg": svg, "b.dot.svg": "<svg></svg>"},
+			"線が多い":         {"a.dot.svg": svg, "b.dot.svg": `<svg><g class="edge"></g><g class="edge"></g></svg>`},
 		} {
 			t.Run(name+"なら落ちる", func(t *testing.T) {
 				t.Parallel()
@@ -406,13 +489,13 @@ func Test_readImages(t *testing.T) {
 				for n, body := range files {
 					put(t, dir, n, body)
 				}
-				_, err := readImages(dir, []string{"a", "b"})
+				_, err := readImages(dir, map[string]int{"a": 1, "b": 1})
 				require.ErrorIs(t, err, errDraw)
 			})
 		}
 		t.Run("取り出した場所が無ければ落ちる", func(t *testing.T) {
 			t.Parallel()
-			_, err := readImages(filepath.Join(t.TempDir(), "none"), []string{"a"})
+			_, err := readImages(filepath.Join(t.TempDir(), "none"), map[string]int{"a": 1})
 			require.ErrorIs(t, err, errDraw)
 		})
 	})

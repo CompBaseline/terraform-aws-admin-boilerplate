@@ -230,6 +230,14 @@
               "path": "rule.destination.bucket",
               "names": "to",
               "attr": "bucket"
+            },
+            {
+              "match": {
+                "type": "aws_s3_bucket_replication_configuration",
+                "address": ".config_landing["
+              },
+              "path": "rule.status",
+              "text": "Enabled"
             }
           ]
         },
@@ -255,6 +263,14 @@
               "path": "rule.destination.bucket",
               "names": "to",
               "attr": "bucket"
+            },
+            {
+              "match": {
+                "type": "aws_s3_bucket_replication_configuration",
+                "address": ".guardduty_landing["
+              },
+              "path": "rule.status",
+              "text": "Enabled"
             }
           ]
         }
@@ -317,7 +333,7 @@
       "calls": [
         "deployment_identity_dev"
       ],
-      "other_calls": "env ごとに同じ構成の呼び出しで、1つで代表する",
+      "other_calls": "アカウントごとの呼び出しで、描く部品はどれにも在る。違うのは Role に付ける policy だけで、policy は描かない",
       "parts": [
         {
           "id": "aws_iam_openid_connect_provider.github",
@@ -835,7 +851,10 @@
           "label": "VPC Flow Log",
           "match": {
             "type": "aws_flow_log"
-          }
+          },
+          "in": [
+            "aws_vpc.main"
+          ]
         },
         {
           "id": "aws_iam_role.flow_logs",
@@ -853,12 +872,6 @@
         }
       ],
       "lines": [
-        {
-          "from": "aws_flow_log.vpc",
-          "to": "aws_iam_role.flow_logs",
-          "label": "Assumes",
-          "unverified": "role の ARN は apply の後に決まり、plan に値が無い"
-        },
         {
           "from": "aws_iam_role.flow_logs",
           "to": "aws_cloudwatch_log_group.flow_logs",
@@ -1580,20 +1593,50 @@
       "name": "state-backend",
       "form": "table",
       "calls": [
-        "state_backend"
+        "state_backend_dev"
       ],
-      "other_calls": "アカウントごとの呼び出しで、管理アカウントの1つで代表する",
+      "other_calls": "アカウントごとの呼び出しで、サービス基盤へ渡す置き場も持つ dev が、ほかの呼び出しの部品をすべて含む",
       "parts": [
         {
           "label": "state の bucket",
           "match": {
-            "type": "aws_s3_bucket"
+            "type": "aws_s3_bucket",
+            "address": "module.state_backend_dev.module.s3."
+          }
+        },
+        {
+          "label": "plan の出力の bucket",
+          "match": {
+            "type": "aws_s3_bucket",
+            "address": "module.state_backend_dev.module.plan_output."
+          }
+        },
+        {
+          "label": "apply の出力の bucket",
+          "match": {
+            "type": "aws_s3_bucket",
+            "address": "module.state_backend_dev.module.apply_output."
           }
         },
         {
           "label": "暗号化の鍵",
           "match": {
-            "type": "aws_kms_key"
+            "type": "aws_kms_key",
+            "address": "module.state_backend_dev.module.kms."
+          }
+        },
+        {
+          "label": "サービス基盤へ渡す bucket",
+          "match": {
+            "type": "aws_s3_bucket",
+            "address": "module.state_backend_dev.module.service_backend["
+          }
+        },
+        {
+          "label": "サービス基盤へ渡す鍵",
+          "match": {
+            "type": "aws_kms_key",
+            "address": "module.state_backend_dev.module.service_backend["
           }
         }
       ]

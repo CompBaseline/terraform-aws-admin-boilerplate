@@ -40,7 +40,7 @@ type row struct {
 // draw は、usecase u の宣言を plan の resource all と照らし、描く物を返します。食い違いは p に足す。common のうち当たった
 // 種類は used に印を付ける。
 func draw(p *problems, u usecase, all []resource, common []omission, used map[string]bool) drawing {
-	rs := scope(p, u, all)
+	rs := scope(p, u, all, common)
 	d := drawing{usecase: u}
 	owners := map[string][]string{}
 	own := func(who string, hit []resource) {
@@ -105,27 +105,35 @@ func draw(p *problems, u usecase, all []resource, common []omission, used map[st
 	return d
 }
 
-// scope は、all のうち、宣言した呼び出しの中の resource を返します。
-func scope(p *problems, u usecase, all []resource) []resource {
-	var in []resource
+// scope は、all のうち、宣言した呼び出しの中の resource を返します。読まない呼び出しの resource は、読む呼び出しに同じ物が
+// 在るか、描かないと宣言した種類に当たるかを確かめる —— 読まない側にだけ在る部品を、黙って落とさない。
+func scope(p *problems, u usecase, all []resource, common []omission) []resource {
+	var in, out []resource
 	hit := map[string]bool{}
 	for _, r := range all {
-		for _, c := range u.Calls {
-			if r.inCall(c) {
-				hit[c] = true
-				in = append(in, r)
+		i := slices.IndexFunc(u.Calls, r.inCall)
+		if i < 0 {
+			out = append(out, r)
 
-				break
-			}
+			continue
 		}
+		hit[u.Calls[i]] = true
+		in = append(in, r)
 	}
 	for _, c := range u.Calls {
 		if !hit[c] {
 			p.add("%s: 呼び出し module.%s が plan にありません", u.Name, c)
 		}
 	}
-	if others := len(all) - len(in); (others > 0) != (strings.TrimSpace(u.OtherCalls) != "") {
-		p.add("%s: calls の外の resource は %d 件です。在るときだけ、読まない理由を other_calls に書きます", u.Name, others)
+	if (len(out) > 0) != (strings.TrimSpace(u.OtherCalls) != "") {
+		p.add("%s: calls の外の resource は %d 件です。在るときだけ、読まない理由を other_calls に書きます", u.Name, len(out))
+	}
+	for _, r := range out {
+		same := func(x resource) bool { return x.pathInCall() == r.pathInCall() }
+		omitted := func(o omission) bool { return selector{Type: o.Type, Address: o.Address}.matches(r) }
+		if !slices.ContainsFunc(in, same) && !slices.ContainsFunc(slices.Concat(u.Omit, common), omitted) {
+			p.add("%s: 読まない呼び出しの %s が、読む呼び出しにも、描かない宣言にもありません", u.Name, r.Address)
+		}
 	}
 
 	return in
@@ -144,9 +152,9 @@ func partNodes(p *problems, name string, t part, hit []resource) []node {
 	re := regexp.MustCompile(t.Each.Pattern)
 	var out []node
 	for _, r := range hit {
-		v, _ := r.eachValue(t.Each.Value)
+		v, ok := r.eachValue(t.Each.Value)
 		m := re.FindStringSubmatchIndex(v)
-		if m == nil {
+		if !ok || m == nil {
 			p.add("%s: %s の %s（%q）が、部品 %s の each の形に当たりません", name, r.Address, t.Each.Value, v, t.ID)
 
 			continue
