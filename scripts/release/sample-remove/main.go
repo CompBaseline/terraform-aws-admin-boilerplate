@@ -3,7 +3,7 @@
 //	check            印の形と manifest と、取り除いた後の木の検査の paths と取り除きの範囲の宣言と、取り除いたものの名前が残らないことを確かめる（書き換えなし・CI 用）
 //	apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]
 //	                 選んだ区分の印の区間を取り除き、manifest のパスを消し、使われなくなった pin を外す
-//	paths-apply      取り除いた後の木で線の検証の検査を走らせる検査の paths と取り除きの範囲の宣言を、manifest と印から導いて書く
+//	paths-apply      取り除いた後の木を検査する検査の paths と取り除きの範囲の宣言を、manifest と印から導いて書く
 //
 // 文書の言語（language）は、取り除くかどうかではなく、残す言語を --lang で選ぶ区分である（language.go）。
 //
@@ -770,7 +770,7 @@ func pinReferenced(root, action string, files []string, p *plan) (bool, error) {
 }
 
 // dropChecks は、manifest の検査を gate の検査の宣言から外す書き換えを p へ加えます。宣言は lib/checksdecl で
-// 読み、外した後も同じ読み手で読め、線の検証が走らせる検査（TreeChecks）が残ることを確かめてから書く。宣言に
+// 読み、外した後も同じ読み手で読め、木だけで決まる必須の検査（TreeChecks）が残ることを確かめてから書く。宣言に
 // 無い名前は、外したつもりで残る経路になるのでエラーにする。複数の domain が名指す検査は1度だけ外す。
 func dropChecks(root string, ds []domain, p *plan) error {
 	targets := checkTargets(ds)
@@ -811,7 +811,7 @@ func dropChecks(root string, ds []domain, p *plan) error {
 		return xerrors.Join(errRead, xerrors.Wrapf(err, "%s を外した後", checksdecl.File))
 	}
 	if len(after.TreeChecks()) == 0 {
-		return xerrors.Wrapf(checksdecl.ErrNoChecks, "❌ %s を外した後に scope が tree で required の検査がありません（線の検証が何も見ません）", checksdecl.File)
+		return xerrors.Wrapf(checksdecl.ErrNoChecks, "❌ %s を外した後に scope が tree で required の検査がありません（木だけで決まる必須の検査が0件です）", checksdecl.File)
 	}
 	p.droppedChecks = append(p.droppedChecks, targets...)
 	p.writes[checksdecl.File] = buf.String()

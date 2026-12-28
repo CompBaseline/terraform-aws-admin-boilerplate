@@ -149,8 +149,8 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 		if sub == "poll" {
 			return runPoll(o, g, d, b, api, getenv, c, out)
 		}
-		tree := checksdecl.Decl{Checks: d.TreeCheckDecls()}
-		return runLinePoll(o, awaited{g.files(o.declRev), expectations(tree, tree.Names())}, b, api, getenv, c, out)
+		line := checksdecl.Decl{Checks: d.LineCheckDecls()}
+		return runLinePoll(o, awaited{g.files(o.declRev), expectations(line, line.Names())}, b, api, getenv, c, out)
 	default:
 		return xerrors.Wrapf(errUsage, "未知のサブコマンド %q", sub)
 	}

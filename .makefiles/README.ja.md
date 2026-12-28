@@ -242,7 +242,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `hotfix-patch` | hotfixブランチ(vX.Y.Z+1)を作成して、デフォルトブランチに設定(現在のタグ基準) |
 | `pr-plan` | Pull Request（PR=）の plan の検査（CHECK=）の job のログから、変わる resource と件数の行を出す（読み取りのみ） |
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
-| `sample-remove-paths-apply` | 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
+| `sample-remove-paths-apply` | 取り除いた後の木を検査する検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
 | `sample-remove-remaining` | [CI] 残っているサンプルと費用の掛かる道具のパスと、一方だけを取り除いて確かめる区分を、GITHUB_OUTPUT の行の形で出す |
 | `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |

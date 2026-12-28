@@ -352,7 +352,7 @@ func Test_derivedPaths(t *testing.T) {
 		})
 
 		for _, sel := range []string{checksdecl.SelectRemoval, checksdecl.SelectRemovalTool} {
-			t.Run("取り除いた後の木の線の検証の検査が select に "+sel+" を持てば、呼ぶ検査を問わず空を返す", func(t *testing.T) {
+			t.Run("取り除いた後の木の検査が select に "+sel+" を持てば、呼ぶ検査を問わず空を返す", func(t *testing.T) {
 				t.Parallel()
 				root, _, p := fixturePlan(t)
 				d := withExcluded(treeFixture())
@@ -412,7 +412,7 @@ func Test_derivedPaths(t *testing.T) {
 			require.ErrorIs(t, err, errMissingPath)
 		})
 
-		t.Run("除外の名前が線の検証の検査に無ければ ErrStaleExclusion にする", func(t *testing.T) {
+		t.Run("除外の名前が木だけで決まる必須の検査に無ければ ErrStaleExclusion にする", func(t *testing.T) {
 			t.Parallel()
 			root, _, p := fixturePlan(t)
 			_, err := derivedPaths(root, p, treeFixture(), removedtree.Rest)

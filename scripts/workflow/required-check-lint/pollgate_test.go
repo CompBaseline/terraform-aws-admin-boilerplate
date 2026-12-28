@@ -79,7 +79,7 @@ const (
 const lineVerifySrc = "on:\n" +
 	"  push:\n" +
 	"concurrency:\n" +
-	"  group: line-verify-${{ github.ref }}\n" +
+	"  group: line-gate-${{ github.ref }}\n" +
 	"  cancel-in-progress: true\n" +
 	"jobs:\n" +
 	"  line-gate:\n" +
@@ -165,7 +165,7 @@ func Test_linePollFindings(t *testing.T) {
 	in := gateInput{checksPath: "checks.json", workflowsDir: "wf", branches: scanBranches}
 	find := func(t *testing.T, src string) []lintreport.Finding {
 		t.Helper()
-		return linePollFindings(in, map[string]wfDoc{lineVerifyFile: parsed(t, "wf/line-verify.yaml", src)}, nil)
+		return linePollFindings(in, map[string]wfDoc{lineVerifyFile: parsed(t, "wf/line-gate.yaml", src)}, nil)
 	}
 
 	t.Run("決めた形なら違反は無い", func(t *testing.T) {
@@ -180,13 +180,13 @@ func Test_linePollFindings(t *testing.T) {
 		const local = "      - uses: ./.github/actions/go-modules\n        with:\n          cache: \"false\"\n"
 		require.Contains(t, lineVerifySrc, local)
 		src := strings.Replace(lineVerifySrc, local, downloadStep, 1)
-		assert.Empty(t, linePollFindings(inline, map[string]wfDoc{lineVerifyFile: parsed(t, "wf/line-verify.yaml", src)}, nil))
+		assert.Empty(t, linePollFindings(inline, map[string]wfDoc{lineVerifyFile: parsed(t, "wf/line-gate.yaml", src)}, nil))
 	})
 
 	t.Run("workflow が無ければ違反", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, []lintreport.Finding{{File: "wf/line-verify.yaml", Line: 1,
-			Message: "line-verify.yaml がありません（checks.json の tree の検査の結果を判定する workflow です）"}}, linePollFindings(in, map[string]wfDoc{}, nil))
+		assert.Equal(t, []lintreport.Finding{{File: "wf/line-gate.yaml", Line: 1,
+			Message: "line-gate.yaml がありません（checks.json の線の検証が待つ検査の結果を判定する workflow です）"}}, linePollFindings(in, map[string]wfDoc{}, nil))
 	})
 
 	t.Run("解釈できなかった workflow は、無いとは報告しない", func(t *testing.T) {
@@ -198,7 +198,7 @@ func Test_linePollFindings(t *testing.T) {
 		"push を path で絞る":          {"  push:\n", "  push:\n    paths:\n      - x\n", "の push が線（release/**・hotfix/**）を path で絞らずに含みません"},
 		"ほかのイベントでも起動する":            {"  push:\n", "  push:\n  workflow_dispatch:\n", "workflow_dispatch で起動できません。この workflow は push だけで起動します"},
 		"検査を呼ぶ job を持つ":            {"jobs:\n", "jobs:\n  call-a:\n    uses: ./.github/workflows/a.yaml\n", "job `call-a` を置けません。この workflow は判定の job `line-gate` だけを持ちます"},
-		"group が線を分けない":            {"line-verify-${{ github.ref }}", "line-verify", "concurrency は `group: line-verify-${{ github.ref }}` と `cancel-in-progress: true` だけにします"},
+		"group が線を分けない":            {"line-gate-${{ github.ref }}", "line-gate", "concurrency は `group: line-gate-${{ github.ref }}` と `cancel-in-progress: true` だけにします"},
 		"Pull Request の一覧まで読める":    {"      contents: read\n", "      contents: read\n      pull-requests: read\n", "job `line-gate` の permissions は `actions: read`、`contents: read` だけにします"},
 		"actions を読めない":            {"      actions: read\n", "", "job `line-gate` の permissions は `actions: read`、`contents: read` だけにします"},
 		"問い合わせの時間切れより先に打ち切られる":     {"timeout-minutes: 70", "timeout-minutes: 60", "job `line-gate` の timeout-minutes は 60 より大きい整数にします"},

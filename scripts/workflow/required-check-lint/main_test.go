@@ -78,7 +78,7 @@ func validTree() map[string]string {
 		"wf/commitlint.yaml":       directSrc(treeDecl, treeBranches, "commitlint"),
 		"wf/promotion-compat.yaml": directSrc(treeDecl, treeBranches, "promotion-compat"),
 		"wf/ci-gate.yaml":          strings.Replace(pollGateSrc, "edited]\n", "edited]\n    branches: # branch-set: gate\n      - 'main'\n", 1),
-		"wf/line-verify.yaml":      strings.Replace(lineVerifySrc, "  push:\n", "  push:\n    branches: # branch-set: lines\n      - 'release/**'\n      - 'hotfix/**'\n", 1),
+		"wf/line-gate.yaml":        strings.Replace(lineVerifySrc, "  push:\n", "  push:\n    branches: # branch-set: lines\n      - 'release/**'\n      - 'hotfix/**'\n", 1),
 		"wf/scheduled-verify.yaml": `on:
   workflow_dispatch:
 jobs:
@@ -291,7 +291,7 @@ func Test_run(t *testing.T) {
 	t.Run("手で書いた検査と線の検証", func(t *testing.T) {
 		t.Parallel()
 
-		lineVerify := validTree()["wf/line-verify.yaml"]
+		lineVerify := validTree()["wf/line-gate.yaml"]
 		check := func(t *testing.T, file, src string) (string, error) {
 			t.Helper()
 			files := map[string]string{"wf/a.yaml": literalTreeCheck, "wf/b.yaml": literalChangeCheck}
@@ -303,7 +303,7 @@ func Test_run(t *testing.T) {
 
 		t.Run("決めた形なら通る", func(t *testing.T) {
 			t.Parallel()
-			out, err := check(t, "wf/line-verify.yaml", lineVerify)
+			out, err := check(t, "wf/line-gate.yaml", lineVerify)
 			require.NoError(t, err, out)
 		})
 
@@ -339,16 +339,16 @@ func Test_run(t *testing.T) {
 		})
 
 		for name, c := range map[string]struct{ from, to, want string }{
-			"push を path で絞る":        {"  push:\n", "  push:\n    paths:\n      - 'x/**'\n", "line-verify.yaml の push が線（release/**・hotfix/**）を path で絞らずに含みません"},
-			"後の run が前の run を取り消さない": {"cancel-in-progress: true", "cancel-in-progress: false", "concurrency は `group: line-verify-${{ github.ref }}` と `cancel-in-progress: true` だけにします"},
+			"push を path で絞る":        {"  push:\n", "  push:\n    paths:\n      - 'x/**'\n", "line-gate.yaml の push が線（release/**・hotfix/**）を path で絞らずに含みません"},
+			"後の run が前の run を取り消さない": {"cancel-in-progress: true", "cancel-in-progress: false", "concurrency は `group: line-gate-${{ github.ref }}` と `cancel-in-progress: true` だけにします"},
 			"YAML が壊れている":            {"on:\n", "on: [\n", "workflow を解釈できません"},
 		} {
 			t.Run("線の検証の"+name+"なら、その workflow を名指して落ちる", func(t *testing.T) {
 				t.Parallel()
 				require.Contains(t, lineVerify, c.from)
-				out, err := check(t, "wf/line-verify.yaml", strings.Replace(lineVerify, c.from, c.to, 1))
+				out, err := check(t, "wf/line-gate.yaml", strings.Replace(lineVerify, c.from, c.to, 1))
 				require.ErrorIs(t, err, errViolations)
-				_, after, found := strings.Cut(out, "/wf/line-verify.yaml\n")
+				_, after, found := strings.Cut(out, "/wf/line-gate.yaml\n")
 				require.True(t, found, out)
 				assert.Contains(t, after, c.want)
 			})
@@ -632,7 +632,7 @@ func Test_run(t *testing.T) {
 			"checks.json が無ければ読めない":             {map[string]string{"checks.json": ""}, checksdecl.ErrDecl},
 			"checks.json を解釈できなければ読めない":         {map[string]string{"checks.json": "nope"}, checksdecl.ErrDecl},
 			"検査が0件なら0件":                         {map[string]string{"checks.json": `{"checks": []}`}, checksdecl.ErrNoChecks},
-			"線の検証の検査が0件なら0件":                    {map[string]string{"checks.json": `{"checks": [{"name": "b", "workflow": "b.yaml", "paths": [], "scope": "change", "required": true}]}`}, checksdecl.ErrNoChecks},
+			"木だけで決まる必須の検査が0件なら0件":               {map[string]string{"checks.json": `{"checks": [{"name": "b", "workflow": "b.yaml", "paths": [], "scope": "change", "required": true}]}`}, checksdecl.ErrNoChecks},
 			// 宛先ごとの印の集合は branches.json で展開する。読めないまま通すと、起動先と required の宛先を照らさない。
 			"branches.json を解釈できなければ読めない": {map[string]string{"branches.json": "nope"}, branchdecl.ErrDeclaration},
 		} {

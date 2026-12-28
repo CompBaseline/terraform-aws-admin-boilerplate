@@ -30,7 +30,7 @@ var (
 	errNoLeftoverTargets = xerrors.New("❌ 取り除いた後の木で、照らすファイルか取り除いたものの名前が0件です")
 	errRestored          = xerrors.New("❌ 取り除いた後の木に、元の形に戻るはずの行がちょうど1回ありません")
 	errStaleLeftover     = xerrors.New("❌ 取り除いた後の木の残りの許しが、どの残りにも当たりません")
-	errDerivedPaths      = xerrors.New("❌ 取り除いた後の木の線の検証の検査の paths が、manifest と印から導いたものと違います（make sample-remove-paths-apply で書き直します）")
+	errDerivedPaths      = xerrors.New("❌ 取り除いた後の木の検査の paths が、manifest と印から導いたものと違います（make sample-remove-paths-apply で書き直します）")
 )
 
 // leftoverTerms は、取り除いたものの名前です。manifest の領域の名前と、消すパスと、外す検査の名前。

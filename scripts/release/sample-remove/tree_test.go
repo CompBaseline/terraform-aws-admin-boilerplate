@@ -31,7 +31,7 @@ func treeFixture() checksdecl.Decl {
 	return checksdecl.Decl{Checks: []checksdecl.Check{
 		{Name: "terraform-gates", Workflow: "terraform-gates.yaml", Paths: slices.Clone(tgPaths), Scope: checksdecl.ScopeTree, Required: &yes},
 		{Name: "trivy-config", Workflow: "trivy-config.yaml", Paths: []string{}, Scope: checksdecl.ScopeTree, Required: &yes},
-		{Name: "checkov", Workflow: "checkov.yaml", Paths: []string{".makefiles/security/checkov.mk", "usecases/**"}, Scope: checksdecl.ScopeTree, Required: &yes},
+		{Name: "iac-scan", Workflow: "iac-scan.yaml", Paths: []string{".makefiles/security/checkov.mk", "usecases/**"}, Scope: checksdecl.ScopeTree, Required: &yes},
 		{Name: treeCheck, Workflow: "sample-remove-tree.yaml", Paths: slices.Concat(tgPaths, wantTreeExtras), Scope: checksdecl.ScopeTree, Required: &yes},
 	}}
 }
