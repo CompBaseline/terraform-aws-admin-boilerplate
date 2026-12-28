@@ -437,8 +437,7 @@ cost_tag_ok if {
 # 任意の鍵。名指した env がどの段に在るかは、2つの root の有無と、管理アカウントの identity root が渡す bootstrapping から決める。
 # 鍵が無ければ pending_envs は空で、下の規則は何も免除しない。
 
-# メンバーの env（ADR-0604 決定1）。organization-baseline の bootstrapping が受ける env と同じ集合であることは、
-# scripts/lib/pendingenvs のテストが見る。
+# メンバーの env（ADR-0604 決定1）。
 member_envs := {"security", "log-archive", "dev", "stg", "prd"}
 
 bootstrapping_usecase := "organization-baseline"
@@ -519,8 +518,7 @@ deny contains msg if {
 	msg := sprintf("RT601 [立ち上げの段] %s は root が在り bootstrapping にありません。立ち上げが終わっているので、宣言 pending_envs から外す", [e])
 }
 
-# 立ち上げの初めの、管理アカウントと log-archive の root しか無い木。後の env の立ち上げが、済んだ env の検査を緩めないよう、
-# すべての root が呼ぶ usecase の呼び出しが無いことを許すのは、この木に限る。
+# 後の env の立ち上げで、済んだ env の必須の呼び出しの検査を緩めないための境界。
 early_stage if {
 	pending_ok
 	every e in member_envs - {"log-archive"} {
@@ -741,7 +739,7 @@ deny contains msg if {
 	msg := sprintf("RT106 [求める呼び出し] required_callers.%s が見る workload root が0件です（except がすべてを外しているか、workload root が無い）", [u])
 }
 
-# 立ち上げの初めに、どの workload root もまだ呼ばない usecase。通知先の usecase を許すと、RT107 が何も見ない。
+# 通知先の usecase まで免除すると、RT107 が見る呼び出しが無くなる。
 uncalled_yet(u) if {
 	early_stage
 	u != global_alarms.notifier
@@ -1102,8 +1100,7 @@ deny contains msg if {
 	msg := sprintf("RT402 [払い出しの名前の出所] %s が %s を %d 回呼びます（1回を期待）", [d, provisioning[u], n])
 }
 
-# 立ち上げの間、管理アカウントの identity root が置く一時の module。その root 自身の呼び出しとは別に数える。count・for_each つきは
-# 数が決まらず、Terraform が読まないファイルの呼び出しは在っても呼ばれないので、どちらも一時の module と認めない。
+# count・for_each つきの呼び出しは評価の後に0個になりうる。Terraform が読まないファイルの呼び出しは、在っても呼ばれない。
 temporary_call(c) if {
 	some e in bootstrapping_envs
 	temporary_call_of(c, e)
@@ -1133,7 +1130,6 @@ deny contains msg if {
 	msg := sprintf("RT402 [払い出しの名前の出所] %s が、立ち上げ中の %s の一時の module の組（%v の <usecase>_<env>。env はリテラル、count・for_each 無し）を持ちません（在るのは %v）。立ち上げが終わったなら bootstrapping と宣言 pending_envs から外す", [management_identity, e, sort(provisioning_usecases), sort(got)])
 }
 
-# 一時の module を1つも置いていない、立ち上げの開始の env。
 not_started(e, got) if {
 	e in unplaced_envs
 	count(got) == 0
@@ -1253,7 +1249,6 @@ cost_tag_calls := [c |
 	usecase_of(hcl.module_target(c.dir, c.source)) == cost_tag[cost_tag_side[root_kind(c.dir)]]
 ]
 
-# 一時の module を除いた、その root 自身の呼び出し。
 cost_tag_own_calls := [c | some c in cost_tag_calls; not temporary_call(c)]
 
 cost_tag_expr(c) := hcl.direct_attr(call_scope(c), cost_tag.input)

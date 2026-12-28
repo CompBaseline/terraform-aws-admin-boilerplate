@@ -56,7 +56,6 @@ func aggByRegion(account string) string {
 	return aggCountsHead + " --group-by-key AWS_REGION --limit 1000 --filters AccountId=" + account
 }
 
-// aggDecl は、立ち上げの終わっていない env の宣言の位置。
 func aggDecl() string { return path.Join(testUsecase, repoFromSectool, pendingenvs.DeclFile) }
 
 func aggFiles() map[string]string {
@@ -328,7 +327,6 @@ func Test_expectedAggregation(t *testing.T) {
 	})
 }
 
-// runExpectedAggregationPendingCases は、expectedAggregation の、立ち上げの終わっていない env の場合を確かめる。
 func runExpectedAggregationPendingCases(t *testing.T) {
 	t.Helper()
 

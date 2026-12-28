@@ -47,7 +47,7 @@ func bpaValues(region, id, mode string) map[string]any {
 	return map[string]any{"id": id, "region": region, "aws_region": id, "internet_gateway_block_mode": mode}
 }
 
-// placedReimportEnvs は、reimportEnvs のうち、リポジトリに root の在る env。
+// placedReimportEnvs は、reimportEnvs から、pending_envs が名指す、どちらの root も無い env を除く。
 func placedReimportEnvs(t *testing.T) []string {
 	t.Helper()
 	pending, err := pendingenvs.Read(os.ReadFile, repoTop)
@@ -59,8 +59,8 @@ func placedReimportEnvs(t *testing.T) []string {
 
 const repoTop = "../../.."
 
-// callsNoAccountBaseline は、リポジトリ直下 root の env の workload root が、account-baseline をまだ呼ばないと宣言し、実際に呼ばないかを返す。
-// 立ち上げの終わっていない env が宣言に在り、required_callers の except が env を名指し、root のどの .tf にも呼び出しが無いときだけ真。
+// callsNoAccountBaseline は、pending_envs が空でなく、account-baseline の except に env が在り、その workload root の直下のどの .tf にも
+// usecases/account-baseline が現れないときに真を返す。
 func callsNoAccountBaseline(t *testing.T, root, env string) bool {
 	t.Helper()
 	pending, err := pendingenvs.Read(os.ReadFile, root)

@@ -66,7 +66,7 @@ uncalled_block(b, o) if {
 	b.labels == [replace(u, "-", "_")]
 }
 
-# edit は、module の引数を expr に替える。引数が無ければ足す。
+# 引数が無ければ足す。
 edit(doc, file, name, argument, expr) := object.union(doc, {"blocks": [edited(b, file, name, argument, expr) | some b in doc.blocks]})
 
 edited(b, file, name, argument, expr) := b if not is_module(b, file, name)
@@ -121,7 +121,6 @@ prd_handover := stage({"placed": members, "boot": ["prd"], "temps": ["prd"]})
 
 # --- 正しい途中の木は、どの規則にも当たらない ---
 
-# 立ち上げの順の、段の境目ごとの木。
 stages := {
 	"admin だけ": {"doc": admin_only, "decl": admin_only_decl},
 	"admin だけで finops を呼ぶ": {"doc": stage({"uncalled": ["account-baseline"]}), "decl": excepting(pending_decl(members), {"account-baseline": ["admin"]})},
@@ -225,7 +224,7 @@ test_RT004_deny_except_naming_unplaced_env if {
 	msgs == {"RT004 [宣言が実体を指さない] required_callers.account-baseline.except の dev の workload root（env/dev）に .tf がありません"}
 }
 
-# --- 残った env には、今の規則をすべて当てる ---
+# --- 引き渡し中の root に当てる、ほかの規則 ---
 
 local_edit(doc, file, name, v) := object.union(doc, {"blocks": [object.union(b, {"attributes": [local_attr_edit(b, a, file, name, v) | some a in b.attributes]}) | some b in doc.blocks]})
 
@@ -325,7 +324,6 @@ test_RT402_deny_temporary_module_without_pending if {
 	pending_denies(prd_handover, full_decl) == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), "RT501 [コスト配分タグの入力] 管理アカウントの root env/admin/identity が usecases/deployment-identity を 2 回呼びます（1回を期待。宣言 cost_allocation_tag）"}
 }
 
-# removed に替えながら、一覧に残した閉じ忘れ。
 test_RT402_deny_listed_without_temporary_module if {
 	doc := stage({"placed": members, "boot": ["prd"], "removed": ["prd"]})
 	pending_denies(doc, pending_decl(["prd"])) == {temporary_msg("prd", [])}
@@ -398,7 +396,6 @@ test_RT501_deny_uncalled_without_except if {
 	admin_finops_zero in pending_denies(admin_only, excepting(pending_decl(members), {"account-baseline": ["admin"]}))
 }
 
-# 完成の木の except の扱いは、pending_envs を足す前と変えない。
 test_RT501_allow_excepted_call_without_pending if {
 	count(pending_denies(complete, excepting(full_decl, {"finops": ["admin"]}))) == 0
 }

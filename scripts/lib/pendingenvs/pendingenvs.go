@@ -28,7 +28,7 @@ func Members() []string { return []string{"security", "log-archive", "dev", "stg
 
 // Envs は、宣言 pending_envs の読み取りの結果。
 type Envs struct {
-	// Pending は、宣言が名指す env。宣言に鍵が無ければ空。
+	// Pending は、宣言に鍵が無ければ空。
 	Pending []string
 	// Unplaced は、Pending のうち、workload root と identity root のどちらも無い env。
 	Unplaced []string
