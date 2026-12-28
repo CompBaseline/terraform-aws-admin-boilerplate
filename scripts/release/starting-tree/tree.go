@@ -59,7 +59,7 @@ func settled(git gitFunc, members []string) error {
 
 	for line := range strings.Lines(status) {
 		if len(line) < 2 || line[1] != ' ' {
-			return xerrors.Wrapf(errDirty, "%s（index に載せるか、%s で始める前の木に戻す）", strings.TrimSpace(line), restore)
+			return xerrors.Wrapf(errDirty, "%s（index に載せるか、%s で index の木に戻す）", strings.TrimSpace(line), restore)
 		}
 	}
 
@@ -78,7 +78,7 @@ func settled(git gitFunc, members []string) error {
 	}
 
 	if files := split0(left); len(files) != 0 {
-		return xerrors.Wrapf(errState, "root は無いのに %s が残っています。%s で始める前の木に戻す", files[0], restore)
+		return xerrors.Wrapf(errState, "root は無いのに %s が残っています。消すか、git restore --source=HEAD --staged --worktree -- . で commit の木に戻す（commit していない変更はすべて消える）", files[0])
 	}
 
 	return nil

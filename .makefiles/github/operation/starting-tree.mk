@@ -8,7 +8,7 @@ STARTING_TREE_REGENERATE = check-triggers-apply check-callers-apply repo-setting
 # remover:replace-with
 # = STARTING_TREE_REGENERATE = check-triggers-apply check-callers-apply repo-settings-apply egress-apply makefiles-readme-apply agent-rules-apply
 # remover:replace-end
-STARTING_TREE_FAILED = { echo "❌ 生成物を作り直せませんでした。git restore --source=HEAD --staged --worktree -- . で始める前の木に戻ります" >&2; exit 1; }
+STARTING_TREE_FAILED = { echo "❌ 生成物を作り直せませんでした。git restore --worktree -- . で、始める前の木（index に載せた変更を含む）に戻ります" >&2; exit 1; }
 
 .PHONY: setup-starting-tree ## 完成の木から、メンバーのアカウントの環境の root と宣言を外し、管理アカウントだけの開始の木を作って、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示
 setup-starting-tree:

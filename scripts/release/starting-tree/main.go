@@ -32,7 +32,7 @@ import (
 const (
 	keptEnv    = "admin"
 	gitTimeout = 60 * time.Second
-	restore    = "git restore --source=HEAD --staged --worktree -- ."
+	restore    = "git restore --worktree -- ."
 )
 
 var (
