@@ -83,6 +83,16 @@ func checkShape(p *problems, e element, allowed shape) {
 
 		return
 	}
+	checkAttrs(p, e, names)
+	if e.name == "style" && e.content() != pageStyle {
+		p.add("%s: <style> が、道具の持つ CSS と違います", notAllowed)
+	}
+	for _, c := range e.body {
+		checkShape(p, c, allowed)
+	}
+}
+
+func checkAttrs(p *problems, e element, names map[string]*regexp.Regexp) {
 	seen := map[string]bool{}
 	for _, a := range e.attrs {
 		re := names[a.name]
@@ -98,12 +108,6 @@ func checkShape(p *problems, e element, allowed shape) {
 	}
 	if e.name == "image" && !seen["href"] {
 		p.add("%s: <image> に href がありません", notAllowed)
-	}
-	if e.name == "style" && e.content() != pageStyle {
-		p.add("%s: <style> が、道具の持つ CSS と違います", notAllowed)
-	}
-	for _, c := range e.body {
-		checkShape(p, c, allowed)
 	}
 }
 

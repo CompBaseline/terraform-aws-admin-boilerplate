@@ -99,3 +99,25 @@ func Test_checkPNG(t *testing.T) {
 		})
 	}
 }
+
+func Test_checkAttrs(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		in   element
+		want problems
+	}{
+		"許した値":       {tag("x").with("a", "1"), nil},
+		"許さない値":      {tag("x").with("a", "secret"), problems{notAllowed + ": <x> の属性 a"}},
+		"知らない属性":     {tag("x").with("b", "secret"), problems{notAllowed + ": <x> の属性 b"}},
+		"属性の重なり":     {tag("x").with("a", "1").with("a", "secret"), problems{notAllowed + ": <x> の属性 a の重なり"}},
+		"href の無い画像": {tag("image").with("a", "1"), problems{notAllowed + ": <image> に href がありません"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var p problems
+			checkAttrs(&p, c.in, attrs("a", "^1$"))
+			assert.Equal(t, c.want, p)
+		})
+	}
+}

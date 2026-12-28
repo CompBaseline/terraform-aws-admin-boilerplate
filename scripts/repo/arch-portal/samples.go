@@ -25,6 +25,7 @@ const (
 	sampleName   = "sample-usecase"
 	sampleCommit = "0123456789012345678901234567890123456789"
 	sampleLead   = "見本の説明。"
+	sampleMain   = "<main>"
 )
 
 func checkSelf(ss []sample) error {
@@ -126,11 +127,11 @@ func samples() []sample {
 
 		lead("script", "<script>", "<script></script>"),
 		lead("iframe", "<iframe>", `<iframe src="https://example.com/"></iframe>`),
-		edit("イベントの属性", "属性 onclick", "<main>", `<main onclick="x()">`),
+		edit("イベントの属性", "属性 onclick", sampleMain, `<main onclick="x()">`),
 		edit("外へのリンク", "<a> の属性 href", `href="#`+sampleName+`"`, `href="https://example.com/"`),
 		edit("外の画像", "<image> の属性 href", `href="`+pngPrefix, `href="https://example.com/`),
 		edit("入れ子の data URI", "<image> の属性 href", `href="`+pngPrefix, `href="data:image/svg+xml;base64,`),
-		edit("style 属性", "属性 style", "<main>", `<main style="background:url(x)">`),
+		edit("style 属性", "属性 style", sampleMain, `<main style="background:url(x)">`),
 		edit("CSS の追加", "<style> が", "*{box-sizing", "@import url(x);*{box-sizing"),
 		edit("図の中の script", "<script>", "<polygon", "<script></script><polygon"),
 		edit("図の中の HTML", "<foreignObject>", "<polygon", "<foreignObject></foreignObject><polygon"),
@@ -139,8 +140,8 @@ func samples() []sample {
 		withPNG("画像の後ろの余り", "余りがあります", append(samplePNG(), "xxxxxxxxxxxxxxxx"...)),
 		withPNG("PNG でない画像", "PNG ではありません", []byte("GIF89a")),
 
-		edit("コメント", errMarkup.Error(), "<main>", "<main><!-- x -->"),
-		edit("処理命令", errMarkup.Error(), "<main>", "<main><?x y?>"),
+		edit("コメント", errMarkup.Error(), sampleMain, "<main><!-- x -->"),
+		edit("処理命令", errMarkup.Error(), sampleMain, "<main><?x y?>"),
 		edit("DOCTYPE の実体", errMarkup.Error(), "<!"+htmlDoctype+">", `<!DOCTYPE html [<!ENTITY x "y">]>`),
 		edit("CDATA", errMarkup.Error(), sampleLead, "<![CDATA["+sampleLead+"]]>"),
 		edit("文字参照", errMarkup.Error(), sampleLead, "&#97;"),

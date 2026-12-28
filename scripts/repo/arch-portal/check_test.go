@@ -244,7 +244,7 @@ func Test_checkMark(t *testing.T) {
 		"印が無い":             {tag("p"), nil, 1},
 		"印が2つ":             {tag("p", pageMark(nil), pageMark(nil)), nil, 1},
 		"両方の印":             {tag("p", pageMark(r), pageMark(nil)), r, 2},
-		"公開の commit だけが違う": {tag("p", pageMark(&release{Version: "v1.2.3", Commit: "abd"})), r, 1},
+		"公開の commit だけが違う": {tag("p", pageMark(&release{Version: "v1.2.3", Commit: "abc0"})), r, 1},
 		"公開の版が違う":          {tag("p", pageMark(&release{Version: "v1.2.4", Commit: "abc"})), r, 1},
 		"公開の本文に確認用の字が在る": {tag("p", pageMark(r), words(previewWord)), r, 1},
 	} {

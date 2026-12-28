@@ -240,6 +240,13 @@ func Test_readImage(t *testing.T) {
 	})
 }
 
+func requireNoInput(t *testing.T, root string, want error) {
+	t.Helper()
+	_, input, err := drawInput(filepath.Join(root, "tmp/graphs"))
+	require.ErrorIs(t, err, want)
+	assert.Empty(t, input)
+}
+
 func Test_drawInput(t *testing.T) {
 	t.Parallel()
 
@@ -258,40 +265,31 @@ func Test_drawInput(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
-		t.Run("材料に禁じる値が在れば、コンテナへ渡さずに落ちる", func(t *testing.T) {
-			t.Parallel()
-			for _, suffix := range []string{graphSuffix, annotationSuffix} {
-				root := drawRoot(t)
-				put(t, root, "tmp/graphs/b"+suffix, `{"arn:aws:s3:::x": []}`)
-				_, input, err := drawInput(filepath.Join(root, "tmp/graphs"))
-				require.ErrorIs(t, err, errValue)
-				assert.Empty(t, input)
-			}
-		})
-		t.Run("材料が壊れているか、確かめる値が無ければ、コンテナへ渡さずに落ちる", func(t *testing.T) {
-			t.Parallel()
-			for _, suffix := range []string{graphSuffix, annotationSuffix} {
-				for _, body := range []string{"{", "{}"} {
+		for _, suffix := range []string{graphSuffix, annotationSuffix} {
+			for name, c := range map[string]struct {
+				body string
+				want error
+			}{
+				"材料に禁じる値が在る":  {`{"arn:aws:s3:::x": []}`, errValue},
+				"材料が壊れている":    {"{", errInput},
+				"材料に確かめる値が無い": {"{}", errInput},
+			} {
+				t.Run(name+"なら、コンテナへ渡さずに落ちる（"+suffix+"）", func(t *testing.T) {
+					t.Parallel()
 					root := drawRoot(t)
-					put(t, root, "tmp/graphs/b"+suffix, body)
-					_, input, err := drawInput(filepath.Join(root, "tmp/graphs"))
-					require.ErrorIs(t, err, errInput)
-					assert.Empty(t, input)
-				}
+					put(t, root, "tmp/graphs/b"+suffix, c.body)
+					requireNoInput(t, root, c.want)
+				})
 			}
-		})
-		t.Run("名前だけ在って開けない材料なら落ちる", func(t *testing.T) {
-			t.Parallel()
-			for _, suffix := range []string{graphSuffix, annotationSuffix} {
+			t.Run("名前だけ在って開けない材料なら落ちる（"+suffix+"）", func(t *testing.T) {
+				t.Parallel()
 				root := drawRoot(t)
 				file := filepath.Join(root, "tmp/graphs/b"+suffix)
 				require.NoError(t, os.Remove(file))
 				require.NoError(t, os.Mkdir(file, 0o750))
-				_, input, err := drawInput(filepath.Join(root, "tmp/graphs"))
-				require.ErrorIs(t, err, errInput)
-				assert.Empty(t, input)
-			}
-		})
+				requireNoInput(t, root, errInput)
+			})
+		}
 		t.Run("graph が1つも無ければ落ちる", func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -315,10 +313,10 @@ func Test_drawInput(t *testing.T) {
 			t.Run(name+"なら落ちる", func(t *testing.T) {
 				t.Parallel()
 				root := t.TempDir()
-				put(t, root, "a"+graphSuffix, "{}")
+				put(t, root, "a"+graphSuffix, `"graph a"`)
 				put(t, root, pagesFile, c.pages)
 				for _, n := range c.extra {
-					put(t, root, n, "{}")
+					put(t, root, n, `"notes"`)
 				}
 				_, _, err := drawInput(root)
 				require.ErrorIs(t, err, errInput)
