@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"scripts/lib/lineshape"
 	"scripts/lib/xerrors"
 )
 
@@ -83,7 +84,8 @@ type sourceRequest struct {
 //   - デフォルトブランチがデプロイブランチでなく、その entry の from の線のどれかである
 //   - head が origin/<デフォルトブランチ> の祖先である
 //   - base と head の merge の結果の木が、衝突せず head の木と一致する
-//   - head に、デフォルトブランチへの push で起動した線の検証の成功がある（verify。[verifyLine]）
+//   - head に、その木の形（[headShape]）が求める run（線の検証と、別に持つ木では取り除きの検証）の成功が、デフォルトブランチに
+//     ついてある（verify。[verifyLine]）
 //
 // head のブランチ名とリポジトリは見ない（理由は ADR-0603 決定31）。
 // 宣言は root（base の commit を取り出した木）のものを読み、env を持たないデプロイブランチがあれば失敗する（決定36）。
@@ -132,11 +134,19 @@ func checkSource(root string, req sourceRequest, ops gitOps, verify lineVerifier
 		return xerrors.Wrapf(errSource, "merge の結果の木が %s の木と一致しません。%s が %s に無い変更を持ちます",
 			req.headSHA[:7], d.Branch, req.def)
 	}
-	if err := verify(req.def, req.headSHA); err != nil {
+	shape, err := headShape(ops.run, root, req.headSHA)
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "✅ %s: %s は %s から到達でき、%s へ merge した木が一致し、%s への push の線の検証が成功しています\n",
-		toolName, req.headSHA[:7], req.def, d.Branch, req.def)
+	if err := verify(req.def, req.headSHA, shape); err != nil {
+		return err
+	}
+	verified := "線の検証"
+	if shape == lineshape.Separate {
+		verified = "線の検証と、手動で起動した取り除きの検証"
+	}
+	fmt.Fprintf(out, "✅ %s: %s は %s から到達でき、%s へ merge した木が一致し、%s への push の%sが成功しています\n",
+		toolName, req.headSHA[:7], req.def, d.Branch, req.def, verified)
 	return nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/checksdecl"
+	"scripts/lib/lineshape"
 	"scripts/lib/xerrors"
 )
 
@@ -47,7 +50,8 @@ func newSourceRepo(t *testing.T) sourceRepo {
 		return gitT(t, dir, "rev-parse", "HEAD")
 	}
 	writeFile(t, dir, branchesFile, sourceBranches)
-	gitT(t, dir, "add", branchesFile)
+	writeShape(t, dir, lineshape.Bundled)
+	gitT(t, dir, "add", "-A")
 	r := sourceRepo{dir: dir, base: commit("main.tf", "a\n", "base")}
 	gitT(t, dir, "switch", "-q", "-c", "rel")
 	r.head = commit("main.tf", "b\n", "release")
@@ -63,14 +67,37 @@ func newSourceRepo(t *testing.T) sourceRepo {
 	return r
 }
 
+// writeShape は、root の線の検証の workflow と検査の宣言を、形 s のものに差し替えます。[lineshape.Separate] では、取り除きの検証の
+// workflow と道具も足します。
+func writeShape(t *testing.T, root string, s lineshape.Shape) {
+	t.Helper()
+	for _, name := range []string{lineshape.VerifyWorkflow, lineshape.GateWorkflow} {
+		if err := os.Remove(filepath.Join(root, workflowsDir, name)); err != nil {
+			require.ErrorIs(t, err, os.ErrNotExist)
+		}
+	}
+	if s.LineWorkflow() != "" {
+		writeFile(t, root, workflowsDir+"/"+s.LineWorkflow(), "on: push\njobs:\n  line-gate:\n    runs-on: x\n")
+	}
+	checks := `{"checks": [{"name": "a"}]}`
+	// remover:begin
+	if s == lineshape.Separate {
+		checks = `{"checks": [{"name": "a", "select": "removal"}]}`
+		writeFile(t, root, workflowsDir+"/"+lineshape.RemovalWorkflow, "on: workflow_dispatch\njobs:\n  removed-tree-gate:\n    runs-on: x\n")
+		writeFile(t, root, "scripts/release/sample-remove/main.go", "package main\n")
+	}
+	// remover:end
+	writeFile(t, root, checksdecl.File, checks)
+}
+
 // passLine は、線の検証の成功を問われたら成功を返す [lineVerifier]。
-func passLine(string, string) error { return nil }
+func passLine(string, string, lineshape.Shape) error { return nil }
 
 // recordingLine は、問われた線と commit を記録し、err を返す [lineVerifier]。
 func recordingLine(err error) (lineVerifier, *[]string) {
 	var asked []string
-	return func(line, sha string) error {
-		asked = append(asked, line+" "+sha)
+	return func(line, sha string, shape lineshape.Shape) error {
+		asked = append(asked, fmt.Sprintf("%s %s %d", line, sha, shape))
 		return err
 	}, &asked
 }
@@ -90,7 +117,7 @@ func Test_checkSource(t *testing.T) {
 		require.NoError(t, checkSource(r.dir, req("admin", r.base, r.head, "release/v1"), realGit, verify, &out))
 		assert.Contains(t, out.String(), "release/v1 から到達でき")
 		assert.Contains(t, out.String(), "線の検証が成功しています")
-		assert.Equal(t, []string{"release/v1 " + r.head}, *asked, "デフォルトブランチ（線）と head を問う")
+		assert.Equal(t, []string{fmt.Sprintf("release/v1 %s %d", r.head, lineshape.Bundled)}, *asked, "デフォルトブランチ（線）と head と、head の木の形を問う")
 	})
 	t.Run("線の検証の成功が無ければ、ほかの条件を満たしても拒む", func(t *testing.T) {
 		t.Parallel()
@@ -337,5 +364,64 @@ func Test_git(t *testing.T) {
 		var code exitCoder
 		require.ErrorAs(t, err, &code)
 		assert.Equal(t, notAncestor, code.ExitCode())
+	})
+}
+
+// shapedHead は、edit で変えた線の commit を積み、origin/release/v1 もそこへ進めます。
+func shapedHead(t *testing.T, r sourceRepo, edit func(dir string)) string {
+	t.Helper()
+	gitT(t, r.dir, "switch", "-q", "rel")
+	edit(r.dir)
+	gitT(t, r.dir, "add", "-A")
+	gitT(t, r.dir, "commit", "-q", "-m", "shape")
+	head := gitT(t, r.dir, "rev-parse", "HEAD")
+	gitT(t, r.dir, "update-ref", "refs/remotes/origin/release/v1", head)
+	gitT(t, r.dir, "switch", "-q", "admin")
+	return head
+}
+
+func Test_checkSource_shape(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		shape lineshape.Shape
+		want  string
+	}{
+		// remover:begin
+		"取り除きの検証を別に持つ木": {lineshape.Separate, "線の検証と、手動で起動した取り除きの検証が成功しています"},
+		// remover:end
+		"道具を外した木": {lineshape.Stripped, "への push の線の検証が成功しています"},
+	} {
+		t.Run(name+"は、作業ツリーではなく head の形で問う", func(t *testing.T) {
+			t.Parallel()
+			r := newSourceRepo(t)
+			head := shapedHead(t, r, func(dir string) { writeShape(t, dir, c.shape) })
+			verify, asked := recordingLine(nil)
+			var out bytes.Buffer
+			require.NoError(t, checkSource(r.dir, sourceRequest{base: "admin", baseSHA: r.base, headSHA: head, def: "release/v1"}, realGit, verify, &out))
+			assert.Equal(t, []string{fmt.Sprintf("release/v1 %s %d", head, c.shape)}, *asked)
+			assert.Contains(t, out.String(), c.want)
+		})
+	}
+	t.Run("どの形でもない head は、run を問わずに拒む", func(t *testing.T) {
+		t.Parallel()
+		r := newSourceRepo(t)
+		head := shapedHead(t, r, func(dir string) { writeShape(t, dir, 0) })
+		verify, asked := recordingLine(nil)
+		err := checkSource(r.dir, sourceRequest{base: "admin", baseSHA: r.base, headSHA: head, def: "release/v1"}, realGit, verify, &bytes.Buffer{})
+		require.ErrorIs(t, err, lineshape.ErrShape)
+		assert.Empty(t, *asked)
+	})
+}
+
+func Test_headShape(t *testing.T) {
+	t.Parallel()
+
+	t.Run("head の木の形を、作業ツリーではなく object から読む", func(t *testing.T) {
+		t.Parallel()
+		r := newSourceRepo(t)
+		got, err := headShape(git, r.dir, r.head)
+		require.NoError(t, err)
+		assert.Equal(t, lineshape.Bundled, got)
 	})
 }

@@ -193,25 +193,24 @@ var recordDecl = branchdecl.Branches{
 }
 
 // commentFlow は、検査の job tf-lint と、その結果を Pull Request へ書くだけの job を持つ workflow。
-const commentFlow = `jobs:
-  tf-lint:
-    runs-on: x
-  comment:
-    needs: [tf-lint]
-    if: always() && github.event_name == 'pull_request'
-    runs-on: x
-    continue-on-error: true
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ needs.tf-lint.outputs.body }}
-          path: ${{ runner.temp }}/comment
-          merge-multiple: true
-      - uses: ./.github/actions/upsert-pr-comment
-`
+const commentFlow = "jobs:\n" +
+	"  tf-lint:\n" +
+	"    runs-on: x\n" +
+	"  comment:\n" +
+	"    needs: [tf-lint]\n" +
+	"    if: always() && github.event_name == 'pull_request'\n" +
+	"    runs-on: x\n" +
+	"    continue-on-error: true\n" +
+	"    permissions:\n" +
+	"      contents: read\n" +
+	"      pull-requests: write\n" +
+	"    steps:\n" +
+	"      - uses: actions/download-artifact@v8\n" +
+	"        with:\n" +
+	"          artifact-ids: ${{ needs.tf-lint.outputs.body }}\n" +
+	"          path: ${{ runner.temp }}/comment\n" +
+	"          merge-multiple: true\n" +
+	"      - uses: ./.github/actions/upsert-pr-comment\n"
 
 func Test_recorder_record(t *testing.T) {
 	t.Parallel()
