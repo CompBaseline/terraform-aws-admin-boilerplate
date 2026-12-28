@@ -118,7 +118,7 @@ func Test_checkMaterial(t *testing.T) {
 	}
 
 	for name, value := range map[string]string{
-		"外の URL": "https://example.com/x.png", "scheme の無い URL": "//example.com/x", "番地が IPv6": "//[2001:db8::1]/x", "javascript": "javascript:x()",
+		"外の URL": "https://example.com/x.png", "scheme の無い URL": "//example.com/x", "番地が IPv6": "//[2001:db8::1]/x", "省いた番地": "//[::1]/x", "版の付いた番地": "//[v1.example]/x", "javascript": "javascript:x()",
 		"data URI": "data:image/png;base64,AA", "CSS の url": "url(x)", "script": "<script></script>", "閉じる要素": "</text>", "実体の宣言": "<!ENTITY x>",
 	} {
 		t.Run(name+" が在れば落ちる", func(t *testing.T) {

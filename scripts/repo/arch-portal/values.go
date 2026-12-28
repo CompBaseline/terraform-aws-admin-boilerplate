@@ -41,7 +41,7 @@ var forbidden = []valueRule{
 
 // forbiddenSource は、図の文字の元データにだけ足して禁じる形です。ページの字面では [checkShape] が構造として見る。
 var forbiddenSource = []valueRule{
-	{valueLoad, regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^a-z0-9_])(?:javascript|data|file):|(?:^|["'(=\s])//(?:[a-z0-9]|\[[0-9a-f:])|url\(`)},
+	{valueLoad, regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^a-z0-9_])(?:javascript|data|file):|(?:^|["'(=\s])//(?:[a-z0-9]|\[\S)|url\(`)},
 	{valueMarkup, regexp.MustCompile(`(?i)<[/!?]?[a-z]`)},
 }
 
