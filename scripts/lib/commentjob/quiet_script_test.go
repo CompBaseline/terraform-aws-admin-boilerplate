@@ -97,7 +97,7 @@ func quietRunOf(change func(*quietRun)) quietRun {
 	return r
 }
 
-func TestQuietAction_配線(t *testing.T) {
+func TestQuietAction_Wiring(t *testing.T) {
 	t.Parallel()
 
 	t.Run("入力とイベントを、本文が読む環境変数へ渡し、step の出力をそのまま返す", func(t *testing.T) {
@@ -124,7 +124,7 @@ func TestQuietAction_配線(t *testing.T) {
 	})
 }
 
-func TestQuietAction_書くことが無い(t *testing.T) {
+func TestQuietAction_Quiet(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(*quietRun){
 		"関係の無いコメントだけが在る": nil,
@@ -148,7 +148,7 @@ func TestQuietAction_書くことが無い(t *testing.T) {
 	})
 }
 
-func TestQuietAction_書くことが在るか確かめられない(t *testing.T) {
+func TestQuietAction_NotQuiet(t *testing.T) {
 	t.Parallel()
 	const earlier, number = "an earlier comment exists", "differ in number"
 	for name, c := range map[string]struct {

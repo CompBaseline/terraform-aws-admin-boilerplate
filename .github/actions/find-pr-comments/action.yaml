@@ -41,11 +41,18 @@ runs:
         set +e +u -o pipefail
 
         speak() {
-          echo "the posting job is needed: $1"
+          local reason=$1
+          echo "the posting job is needed: ${reason}"
           exit 0
         }
-        trimmed() { sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' <<< "$1"; }
-        count() { grep -c . <<< "$1"; }
+        trimmed() {
+          local text=$1
+          sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' <<< "${text}"
+        }
+        count() {
+          local text=$1
+          grep -c . <<< "${text}"
+        }
 
         [ -n "${PR_NUMBER}" ] || speak "not a pull request"
 
