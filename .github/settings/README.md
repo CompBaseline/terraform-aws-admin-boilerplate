@@ -265,7 +265,7 @@ The declaration of the required checks per management-side usecase. The reader i
 | `common_checks` | The checks (`name` in `checks.json`) that apply to every in-scope usecase. The result is one unit for the whole repository, not a result per usecase. Only required checks decided by the tree alone (`scope` is `tree`, `required`, and no `plan_env`) can be placed here. It cannot be empty |
 | `other_checks` | Among the required checks decided by the tree alone, those that do not inspect a usecase's Terraform, with their reasons |
 | `common_packages` | The Policy packages that apply to all resources in the input regardless of usecase. The result is one unit per input, and is not read as evidence that a particular usecase's plan was checked. Which inputs (reference, an env's mock, CI's plan) each package applies to is held per package by [`conftest/plan/README.md`](../../conftest/plan/README.md) |
-| `usecases` | For each in-scope usecase (a directory name under `usecases/`), the Policy packages that look at that usecase's components by declared address or by type (`packages`; cannot be empty) |
+| `usecases` | For each in-scope usecase (a directory name under `usecases/`), the envs whose roots call it when every env is in place (`envs`; cannot be empty), and the Policy packages that look at that usecase's components by declared address or by type (`packages`; cannot be empty) |
 | `excluded_usecases` | The out-of-scope usecases and their reasons |
 | `excluded_packages` | The out-of-scope packages and their reasons |
 
@@ -273,7 +273,8 @@ The declaration of the required checks per management-side usecase. The reader i
 - `make release-checks-lint` (called by `make actions-lint`) fails on the following.
   - A directory under `usecases/`, a required check decided by the tree alone, or a package that has rules in `conftest/plan`, that is on neither side
   - Something in the declaration that is not in the tree
-  - An in-scope usecase that no env root names as a module source
+  - An env in `envs` whose roots do not name the usecase as a module source, unless the env has no roots yet (`pending_envs`) or is in `except` of `required_callers` (both in [`conftest/hcl/root`](../../conftest/hcl/root/README.md))
+  - An env whose root names an in-scope usecase as a module source but is not in its `envs`
   - When the scan saw nothing (no directory under `usecases/`, no usecase call in the envs), it fails with exit code 2, distinguished from a violation.
 - A plan check (a check with `plan_env`) cannot be placed, because it is not decided by the tree alone.
 

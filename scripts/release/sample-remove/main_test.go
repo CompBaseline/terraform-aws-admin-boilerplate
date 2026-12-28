@@ -944,6 +944,9 @@ const fixtureReleaseChecks = "{\n" +
 	"  \"common_packages\": [],\n" +
 	"  \"usecases\": {\n" +
 	"    \"u\": {\n" +
+	"      \"envs\": [\n" +
+	"        \"dev\"\n" +
+	"      ],\n" +
 	"      \"packages\": [\n" +
 	"        \"plan.u\"\n" +
 	"      ]\n" +

@@ -267,7 +267,7 @@ gate は、変更したファイルが次のどれかに当たれば、変更が
 | `common_checks` | すべての対象の usecase に当たる検査（`checks.json` の `name`）。結果はリポジトリ全体の1つの単位で、usecase ごとの結果ではありません。木だけで決まる必須の検査（`scope` が `tree` で `required`、`plan_env` を持たない）だけを置けます。空にできません |
 | `other_checks` | 木だけで決まる必須の検査のうち、usecase の Terraform を検査しないものと、その理由 |
 | `common_packages` | usecase を問わず、入力に在る resource の全体に掛かる Policy の package。結果は入力ごとの1つの単位で、特定の usecase の plan が検査された証跡としては読みません。どの入力（reference・env の mock・CI の plan）に掛かるかは、package ごとに [`conftest/plan/README.md`](../../conftest/plan/README.md) が持ちます |
-| `usecases` | 対象の usecase（`usecases/` の下のディレクトリの名前）ごとに、その usecase の構成物を宣言の address か型で見る Policy の package（`packages`、空にできない） |
+| `usecases` | 対象の usecase（`usecases/` の下のディレクトリの名前）ごとに、すべての env が在るときに root がそれを呼ぶ env（`envs`、空にできない）と、その usecase の構成物を宣言の address か型で見る Policy の package（`packages`、空にできない） |
 | `excluded_usecases` | 対象外の usecase と、その理由 |
 | `excluded_packages` | 対象外の package と、その理由 |
 
@@ -275,7 +275,8 @@ gate は、変更したファイルが次のどれかに当たれば、変更が
 - `make release-checks-lint`（`make actions-lint` が呼ぶ）は、次を落とします。
   - `usecases/` の下のディレクトリ、木だけで決まる必須の検査、`conftest/plan` の規則を持つ package のうち、どちらの側にも無いもの
   - 宣言に在るのに木に無いもの
-  - env の root から module の source に名指されない対象の usecase
+  - `envs` の env のうち、root がその usecase を module の source に名指さないもの。まだ root の無い env（`pending_envs`）と、`required_callers` の `except` の env は除く（どちらも [`conftest/hcl/root`](../../conftest/hcl/root/README.md)）
+  - 対象の usecase を root が module の source に名指すのに、その `envs` に無い env
   - 走査が何も見なかったとき（`usecases/` の下にディレクトリが無い、env に usecase の呼び出しが無い）は、違反と区別して終了コード 2 で落ちます。
 - plan の検査（`plan_env` を持つ検査）は、木だけでは決まらないので置けません。
 

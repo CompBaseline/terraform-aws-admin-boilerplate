@@ -13,7 +13,7 @@ const valid = `{
 	"common_checks": ["terraform-gates"],
 	"other_checks": {"go-lint": "運用機構の Go を検査する"},
 	"common_packages": ["plan.input"],
-	"usecases": {"state-backend": {"packages": ["plan.state_backend_write_deny"]}},
+	"usecases": {"state-backend": {"envs": ["dev"], "packages": ["plan.state_backend_write_deny"]}},
 	"excluded_usecases": {"dns-zone": "サービス側へ移す"},
 	"excluded_packages": {"plan.dns_zone": "対象外の usecase の package"}
 }`
@@ -48,7 +48,7 @@ func TestParse(t *testing.T) {
 			CommonChecks:     []string{"terraform-gates"},
 			OtherChecks:      map[string]string{"go-lint": "運用機構の Go を検査する"},
 			CommonPackages:   []string{"plan.input"},
-			Usecases:         map[string]Usecase{"state-backend": {Packages: []string{"plan.state_backend_write_deny"}}},
+			Usecases:         map[string]Usecase{"state-backend": {Envs: []string{"dev"}, Packages: []string{"plan.state_backend_write_deny"}}},
 			ExcludedUsecases: map[string]string{"dns-zone": "サービス側へ移す"},
 			ExcludedPackages: map[string]string{"plan.dns_zone": "対象外の usecase の package"},
 		}, d)
@@ -64,7 +64,7 @@ func TestParse(t *testing.T) {
 			CommonChecks:     []string{"terraform-gates"},
 			OtherChecks:      map[string]string{},
 			CommonPackages:   []string{},
-			Usecases:         map[string]Usecase{"state-backend": {Packages: []string{"plan.state_backend_write_deny"}}},
+			Usecases:         map[string]Usecase{"state-backend": {Envs: []string{"dev"}, Packages: []string{"plan.state_backend_write_deny"}}},
 			ExcludedUsecases: map[string]string{},
 			ExcludedPackages: map[string]string{},
 		}, d)
@@ -92,7 +92,7 @@ func TestParse(t *testing.T) {
 		over map[string]any
 	}{
 		{"未知のキーを持つ", map[string]any{"extra": 1}},
-		{"usecase の未知のキーを持つ", map[string]any{"usecases": map[string]any{"u": map[string]any{"packages": []string{"p"}, "roots": []string{}}}}},
+		{"usecase の未知のキーを持つ", map[string]any{"usecases": map[string]any{"u": map[string]any{"envs": []string{"dev"}, "packages": []string{"p"}, "roots": []string{}}}}},
 		{"common_checks が無い", map[string]any{"common_checks": nil}},
 		{"other_checks が無い", map[string]any{"other_checks": nil}},
 		{"common_packages が無い", map[string]any{"common_packages": nil}},
@@ -103,8 +103,10 @@ func TestParse(t *testing.T) {
 		{"common_checks が空", map[string]any{"common_checks": []string{}}},
 		{"名前が空", map[string]any{"common_checks": []string{""}}},
 		{"common_checks が重なる", map[string]any{"common_checks": []string{"a", "a"}}},
-		{"usecase の package が空", map[string]any{"usecases": map[string]any{"u": map[string]any{"packages": []string{}}}}},
-		{"usecase の package が重なる", map[string]any{"usecases": map[string]any{"u": map[string]any{"packages": []string{"p", "p"}}}}},
+		{"usecase の env が無い", map[string]any{"usecases": map[string]any{"u": map[string]any{"packages": []string{"p"}}}}},
+		{"usecase の env が重なる", map[string]any{"usecases": map[string]any{"u": map[string]any{"envs": []string{"dev", "dev"}, "packages": []string{"p"}}}}},
+		{"usecase の package が空", map[string]any{"usecases": map[string]any{"u": map[string]any{"envs": []string{"dev"}, "packages": []string{}}}}},
+		{"usecase の package が重なる", map[string]any{"usecases": map[string]any{"u": map[string]any{"envs": []string{"dev"}, "packages": []string{"p", "p"}}}}},
 		{"理由が空", map[string]any{"excluded_usecases": map[string]any{"x": " "}}},
 		{"検査が common と other の両方に在る", map[string]any{"other_checks": map[string]any{"terraform-gates": "r"}}},
 		{"usecase が対象と対象外の両方に在る", map[string]any{"excluded_usecases": map[string]any{"state-backend": "r"}}},
@@ -149,19 +151,19 @@ func TestDecl_check(t *testing.T) {
 
 	t.Run("形の合う宣言を通す", func(t *testing.T) {
 		t.Parallel()
-		d := Decl{CommonChecks: []string{"a"}, Usecases: map[string]Usecase{"u": {Packages: []string{"p"}}}}
+		d := Decl{CommonChecks: []string{"a"}, Usecases: map[string]Usecase{"u": {Envs: []string{"dev"}, Packages: []string{"p"}}}}
 		require.NoError(t, d.check())
 	})
 
 	t.Run("空の usecase の名前を落とす", func(t *testing.T) {
 		t.Parallel()
-		d := Decl{CommonChecks: []string{"a"}, Usecases: map[string]Usecase{" ": {Packages: []string{"p"}}}}
+		d := Decl{CommonChecks: []string{"a"}, Usecases: map[string]Usecase{" ": {Envs: []string{"dev"}, Packages: []string{"p"}}}}
 		require.ErrorIs(t, d.check(), ErrShape)
 	})
 
 	t.Run("理由の空と名前の重なりが両方あれば、理由の空を先に報告する", func(t *testing.T) {
 		t.Parallel()
-		d := Decl{CommonChecks: []string{"a"}, OtherChecks: map[string]string{"a": ""}, Usecases: map[string]Usecase{"u": {Packages: []string{"p"}}}}
+		d := Decl{CommonChecks: []string{"a"}, OtherChecks: map[string]string{"a": ""}, Usecases: map[string]Usecase{"u": {Envs: []string{"dev"}, Packages: []string{"p"}}}}
 		err := d.check()
 		require.ErrorIs(t, err, ErrShape)
 		assert.Contains(t, err.Error(), `other_checks に空の名前か理由があります（"a"）`)
@@ -209,16 +211,19 @@ func Test_noDuplicateKeys(t *testing.T) {
 func TestDecl_checkUsecases(t *testing.T) {
 	t.Parallel()
 
-	t.Run("名前と packages の揃った usecase は誤りを返さない", func(t *testing.T) {
+	t.Run("名前と envs と packages の揃った usecase は誤りを返さない", func(t *testing.T) {
 		t.Parallel()
-		d := Decl{Usecases: map[string]Usecase{"a": {Packages: []string{"plan.a"}}}}
+		d := Decl{Usecases: map[string]Usecase{"a": {Envs: []string{"dev"}, Packages: []string{"plan.a"}}}}
 		require.NoError(t, d.checkUsecases())
 	})
 
 	for name, u := range map[string]map[string]Usecase{
-		"空の名前":         {" ": {Packages: []string{"plan.a"}}},
-		"空の packages":  {"a": {}},
-		"重なる packages": {"a": {Packages: []string{"plan.a", "plan.a"}}},
+		"空の名前":         {" ": {Envs: []string{"dev"}, Packages: []string{"plan.a"}}},
+		"空の envs":      {"a": {Packages: []string{"plan.a"}}},
+		"重なる envs":     {"a": {Envs: []string{"dev", "dev"}, Packages: []string{"plan.a"}}},
+		"空の名前の envs":   {"a": {Envs: []string{" "}, Packages: []string{"plan.a"}}},
+		"空の packages":  {"a": {Envs: []string{"dev"}}},
+		"重なる packages": {"a": {Envs: []string{"dev"}, Packages: []string{"plan.a", "plan.a"}}},
 	} {
 		t.Run(name+"は ErrShape", func(t *testing.T) {
 			t.Parallel()
