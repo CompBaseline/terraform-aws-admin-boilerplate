@@ -343,7 +343,7 @@ func Test_runPlan(t *testing.T) {
 		assert.Empty(t, calls())
 	})
 
-	t.Run("木に在る identity root を宣言が揃って落としていれば、本走査を起動せず名指して errFailed", func(t *testing.T) {
+	t.Run("木に在る identity root を env_mock_roots が落としていれば、本走査を起動せず名指して errFailed", func(t *testing.T) {
 		t.Parallel()
 		base := planBase(t)
 		require.NoError(t, writeText(filepath.Join(base, "env", "dev", "main.tf"), ""))
