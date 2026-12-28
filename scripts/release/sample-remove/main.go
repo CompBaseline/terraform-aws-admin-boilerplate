@@ -62,6 +62,8 @@ type domain struct {
 	checks []string
 	// jsonKeys は、この domain が JSON の宣言へ持ち込んだ object のキー。取り除くと、そのキーの項を外す。
 	jsonKeys []jsonKey
+	// jsonElements は、この domain が、最上位が配列の JSON の宣言へ持ち込んだ要素。取り除くと、その要素を外す。
+	jsonElements []jsonElement
 	// words は、名前とパスのほかに、取り除いた後の木に残ってはならない言葉。取り除きの範囲の宣言には入れない —— 訳に触れる
 	// 変更のたびに、取り除いた木の重い検査を走らせない（ADR-0603 決定17）。
 	words []string
@@ -163,8 +165,16 @@ var manifest = []domain{
 			"python/terravision.in",
 			"python/pylock.terravision.toml",
 			".makefiles/portal.mk",
+			".github/workflows/portal.yaml",
+			"scripts/repo/repo-settings/pages.go",
+			"scripts/repo/repo-settings/pages_test.go",
+			"scripts/workflow/oidc-job-lint/pages.go",
+			"scripts/workflow/oidc-job-lint/pages_test.go",
+			"scripts/workflow/oidc-job-lint/pages-shape.yaml",
 		},
-		words: []string{"terravision", "portal_tools"},
+		actions:      []string{"actions/deploy-pages"},
+		jsonElements: []jsonElement{{file: ".github/settings/environments.json", name: "github-pages"}},
+		words:        []string{"terravision", "portal_tools", "github-pages", "deploy-pages", "portal-site", "portal-released"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
 			{".claude/settings.json", "許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
@@ -653,7 +663,10 @@ func dropDerived(root string, ds []domain, files []string, p *plan) error {
 	if err := dropReleaseChecks(root, ds, p); err != nil {
 		return err
 	}
-	return dropJSONKeys(root, ds, p)
+	if err := dropJSONKeys(root, ds, p); err != nil {
+		return err
+	}
+	return dropJSONElements(root, ds, p)
 }
 
 // stripAll は、content から nss の名前空間の印の区間を順に取り除き、取り除いた内容と印の数を返します。名前空間の

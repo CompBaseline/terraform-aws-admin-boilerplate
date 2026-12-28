@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/orgdecl"
 	"scripts/lib/xerrors"
 )
 
@@ -258,7 +259,7 @@ func checkStoppedDetector(w io.Writer, r *report, region string, det guardDutyDe
 // errPrecondition。ID は出力にもエラーの文にも出さない。
 func requireGuardDutyMember(o options, c *client, org organization) (string, error) {
 	management := o.env == managementEnv
-	if !management && !slices.ContainsFunc(org.members, func(d memberAccount) bool { return d.env == o.env }) {
+	if !management && !slices.ContainsFunc(org.members, func(d orgdecl.Member) bool { return d.Env == o.env }) {
 		return "", xerrors.Wrap(errDeclShape, "-env "+o.env+" は、宣言のメンバーアカウントの env でも管理アカウントの env（"+managementEnv+"）でもありません")
 	}
 
@@ -414,12 +415,12 @@ func checkGuardDutyMember(o options, c *client, w io.Writer, org organization) e
 }
 
 // missingMemberEnvs は、宣言のメンバーのうち、アカウントの ID の対応表 ids に env が無いものの env を、宣言の順に返す。
-func missingMemberEnvs(members []memberAccount, ids map[string]string) []string {
+func missingMemberEnvs(members []orgdecl.Member, ids map[string]string) []string {
 	var missing []string
 
 	for _, m := range members {
-		if _, ok := ids[m.env]; !ok {
-			missing = append(missing, m.env)
+		if _, ok := ids[m.Env]; !ok {
+			missing = append(missing, m.Env)
 		}
 	}
 

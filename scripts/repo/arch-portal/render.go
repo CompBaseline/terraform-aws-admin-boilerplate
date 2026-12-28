@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"scripts/lib/xerrors"
 )
@@ -34,8 +36,30 @@ type page struct {
 	Rows []row  `json:"rows,omitempty"`
 	// Lines は、図の線の数。描いた画像と照らす。
 	Lines int `json:"lines,omitempty"`
+	// Parts と Links は、図の部品と線を文字にしたもの。図を見られない読み手のために、ページに並べる。
+	Parts []string `json:"parts,omitempty"`
+	Links []string `json:"links,omitempty"`
 	// Omitted は、図にも表にも載せなかった resource の種類。
 	Omitted []string `json:"omitted"`
+}
+
+func pageOf(u usecase, g drawing) page {
+	out := page{Name: u.Name, Form: u.Form, Rows: g.rows, Lines: len(g.edges), Omitted: g.omitted}
+	names := map[string]string{}
+	for _, n := range g.nodes {
+		_, id, _ := strings.Cut(n.id, ".")
+		names[n.id] = cmp.Or(n.label, id)
+		out.Parts = append(out.Parts, names[n.id])
+	}
+	for _, e := range g.edges {
+		text := names[e.from] + " → " + names[e.to]
+		if e.label != "" {
+			text += "（" + e.label + "）"
+		}
+		out.Links = append(out.Links, text)
+	}
+
+	return out
 }
 
 // renderGraph は、描く物 d を TerraVision の graph と注釈の字面にします。

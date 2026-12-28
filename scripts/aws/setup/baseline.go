@@ -13,6 +13,7 @@ import (
 	"github.com/zclconf/go-cty/cty/function"
 	"github.com/zclconf/go-cty/cty/function/stdlib"
 
+	"scripts/lib/orgdecl"
 	"scripts/lib/xerrors"
 )
 
@@ -189,7 +190,7 @@ func readOrgShape(readFile func(string) ([]byte, error), dir string) (orgShape, 
 		return orgShape{}, err
 	}
 
-	hierarchy, err := readOUHierarchy(body)
+	hierarchy, err := orgdecl.OUHierarchy(body)
 	if err != nil {
 		return orgShape{}, err
 	}
@@ -205,7 +206,7 @@ func readOrgShape(readFile func(string) ([]byte, error), dir string) (orgShape, 
 	}
 
 	if len(top) == 0 {
-		return orgShape{}, xerrors.Wrap(errOUShape, "Root の直下の OU がありません")
+		return orgShape{}, xerrors.Wrap(orgdecl.ErrOUShape, "Root の直下の OU がありません")
 	}
 
 	slices.Sort(top)
@@ -249,7 +250,7 @@ func readBreakGlassShape(readFile func(string) ([]byte, error), dir, project str
 		return breakGlassShape{}, err
 	}
 
-	users, err := literalSet(usersAttr)
+	users, err := orgdecl.LiteralSet(usersAttr)
 	if err != nil {
 		return breakGlassShape{}, xerrors.Join(errDeclShape, err)
 	}
@@ -360,7 +361,7 @@ func readDelegatedShape(readFile func(string) ([]byte, error), dir string) (dele
 		return delegatedShape{}, err
 	}
 
-	keys, err := literalSet(res.Body.Attributes["for_each"])
+	keys, err := orgdecl.LiteralSet(res.Body.Attributes["for_each"])
 	if err != nil {
 		return delegatedShape{}, xerrors.Join(errDeclShape, err)
 	}
