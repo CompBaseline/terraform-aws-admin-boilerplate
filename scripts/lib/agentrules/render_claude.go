@@ -12,7 +12,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// SettingsFile は、Claude Code の設定の生成物の path。ファイルの全体を生成器が持つ。
+// SettingsFile は、ファイルの全体を生成器が持つ、Claude Code の設定です。
 const SettingsFile = ".claude/settings.json"
 
 // agentRulesApply は、この生成器の生成物の正規の更新の入口。
@@ -30,6 +30,7 @@ var generatedPaths = []struct {
 	{rule: "/mise.lock", entry: "make mise-lock"},
 	{rule: "/docker/tools/node/pnpm-lock.yaml", entry: "make node-tools-lock"},
 	{rule: "/python/pylock.graphify.toml", entry: "make py-lock"},
+	{rule: "/python/pylock.terravision.toml", entry: "make py-lock"}, // sample:line
 	{rule: "/scripts/go.sum", entry: "go -C scripts mod tidy"},
 	{rule: "/.github/actions-pin.toml", entry: "make pin-actions-resolve"},
 	{rule: "/docker/images-pin.toml", entry: "make pin-images-resolve"},
@@ -37,8 +38,7 @@ var generatedPaths = []struct {
 
 // ClaudeInputs は、Claude の設定を作る入力。
 type ClaudeInputs struct {
-	Ops []Op
-	// Make は、make target ごとの判定（MakeVerdicts）。
+	Ops  []Op
 	Make map[string]MakeVerdict
 	// Prefix は、静かに走らせる入口の接頭辞。
 	Prefix   string
@@ -137,7 +137,6 @@ func opSpecs(op Op, branches branchdecl.Branches) []string {
 	return specs
 }
 
-// sortedMakeNames は、make の判定の target の名前を昇順で返します。
 func sortedMakeNames(verdicts map[string]MakeVerdict) []string {
 	names := make([]string, 0, len(verdicts))
 	for name := range verdicts {
@@ -148,7 +147,6 @@ func sortedMakeNames(verdicts map[string]MakeVerdict) []string {
 	return names
 }
 
-// expandPattern は、Pattern の字句の選択肢の組み合わせを、空白でつないだ綴りの並びにします。
 func expandPattern(pattern [][]string) []string {
 	out := []string{""}
 	for _, alts := range pattern {

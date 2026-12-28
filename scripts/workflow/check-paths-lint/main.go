@@ -48,8 +48,8 @@ var (
 	errFindings   = xerrors.New("検査の paths が読む入力を覆いません")
 )
 
-// dryRun は、入力の定義が前提とする make の target の展開です。`make -n -s <target> RUNNER_MODE=host` が1行だけを出し、
-// その行が line と一致すること。tail を持つものは、行が tail で終わり、tail を1度だけ含むこと —— 道具を build して
+// dryRun は、入力の定義が前提とする make の target の展開です。`make -n -s <target> RUNNER_MODE=host` が出す行が、同じ target の
+// dryRun と同じ数で、並びの順にそれぞれの line と一致すること。tail を持つものは、行が tail で終わり、tail を1度だけ含むこと —— 道具を build して
 // 起動する前置きの字面は runner-token-lint が持つので、どの入力を読むかを決める末尾の道具と引数だけを照らす。展開は make
 // 自身が行うので、変数の上書き・target ごとの代入・コメントの継続も make の読み方のまま反映される。
 type dryRun struct {
@@ -58,7 +58,31 @@ type dryRun struct {
 	tail   string
 }
 
-// expansionMatches は、make の展開の1行 l が d の前提のとおりかを返します。
+// dryRunsByTarget は、ds を target ごとに、最初に現れた順で束ねます。束の中は ds の並びのまま。
+func dryRunsByTarget(ds []dryRun) [][]dryRun {
+	var out [][]dryRun
+	at := map[string]int{}
+	for _, d := range ds {
+		i, ok := at[d.target]
+		if !ok {
+			i = len(out)
+			at[d.target] = i
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], d)
+	}
+	return out
+}
+
+// wantLines は、1つの target の前提 ds の字面を、違反の文に出す形で返します。
+func wantLines(ds []dryRun) string {
+	wants := make([]string, 0, len(ds))
+	for _, d := range ds {
+		wants = append(wants, d.want())
+	}
+	return strings.Join(wants, "行、") + fmt.Sprintf("%d行", len(ds))
+}
+
 func expansionMatches(l string, d dryRun) bool {
 	if d.tail != "" {
 		return strings.HasSuffix(l, d.tail) && strings.Count(l, d.tail) == 1
@@ -74,9 +98,7 @@ func (d dryRun) want() string {
 	return "`" + d.line + "` の"
 }
 
-// runLine は、入力の定義が前提とする、workflow の step の run の中の make の起動です。前後の空白を除いた1行が text と
-// 一致すること（target や引数を足すと一致しない）。同じ workflow の run の中で make を起動する行は、登録した runLine の
-// どれかでなければならない（make の起動を足せば落ちる）。
+// runLine は、workflow の run に許す make の起動行。前後の空白を除いて text と一致させ、登録の無い起動は拒む。
 type runLine struct {
 	file string
 	text string
@@ -185,7 +207,6 @@ var dependencyManifests = []string{
 
 // github-code-security:end
 
-// externals は、check-paths-lint が覆いを照らす検査です。
 var externals = []external{
 	{
 		// hadolint のシェルの glob `docker/*/Dockerfile` は、docker の下にディレクトリを足せば広がる。
@@ -233,6 +254,9 @@ var externals = []external{
 			"make -k versions-check mise-npm-disabled-check pin-mise-check pin-pnpm-check node-tools-lock-check node-tools-image-check py-lock-check python-tools-image-check RUNNER_MODE=host 2>&1 | tee /tmp/versions.log", ""}},
 		dryRuns: []dryRun{
 			{target: targetPyLock, tail: `python-tools" lock-check -in python/graphify.in -lockfile python/pylock.graphify.toml'`},
+			// sample:begin
+			{target: targetPyLock, tail: `python-tools" lock-check -in python/terravision.in -lockfile python/pylock.terravision.toml'`},
+			// sample:end
 			{target: targetNodeLock, tail: `node-tools" lock-check -dir docker/tools/node'`},
 		},
 		inputs: versionsCandidates,
@@ -284,7 +308,6 @@ func main() {
 // lsFunc は、リポジトリ repo の追跡しているファイルを返します。
 type lsFunc func(repo string) ([]string, error)
 
-// gitLsFiles は、`git ls-files -z` の一覧を返します。
 func gitLsFiles(repo string) ([]string, error) {
 	cmd := exec.CommandContext(context.Background(), "git", "ls-files", "-z")
 	cmd.Dir = repo
@@ -373,7 +396,6 @@ func countEmpty(decl checksdecl.Decl) int {
 // $(shell) の展開は走る）。
 var droppedEnv = []string{"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "GITHUB_TOKEN", "GH_TOKEN", "HOST_GITHUB_TOKEN"}
 
-// childEnv は、環境 environ から droppedEnv を除いたものを返します。
 func childEnv(environ []string) []string {
 	return slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
@@ -422,7 +444,6 @@ func makeDryRun(repo, target string) ([]string, error) {
 	return out, nil
 }
 
-// readRel は、リポジトリ repo の相対 path f を読みます。
 func readRel(repo, f string) (string, error) {
 	raw, err := os.ReadFile(filepath.Clean(filepath.Join(repo, filepath.FromSlash(f))))
 	if err != nil {
@@ -438,13 +459,13 @@ func premiseFindings(repo string, e external) ([]lintreport.Finding, error) {
 		out = append(out, lintreport.Finding{File: file, Line: 1, Message: fmt.Sprintf(
 			"検査 %s の入力の定義の前提が崩れています: %s。check-paths-lint の入力の定義を走査器に合わせてください", e.check, msg)})
 	}
-	for _, d := range e.dryRuns {
-		lines, err := makeDryRun(repo, d.target)
+	for _, ds := range dryRunsByTarget(e.dryRuns) {
+		lines, err := makeDryRun(repo, ds[0].target)
 		if err != nil {
 			return nil, err
 		}
-		if len(lines) != 1 || !expansionMatches(lines[0], d) {
-			finding("Makefile", fmt.Sprintf("make -n %s の展開が %s1行ではありません（%s）", d.target, d.want(), strings.Join(lines, " / ")))
+		if !slices.EqualFunc(lines, ds, expansionMatches) {
+			finding("Makefile", fmt.Sprintf("make -n %s の展開が %sではありません（%s）", ds[0].target, wantLines(ds), strings.Join(lines, " / ")))
 		}
 	}
 	type scope struct{ file, part string }
@@ -511,7 +532,6 @@ func runLineMessages(want, calls []string) []string {
 	return out
 }
 
-// countOf は、xs の中の x の個数を返します。
 func countOf(xs []string, x string) int {
 	n := 0
 	for _, v := range xs {
