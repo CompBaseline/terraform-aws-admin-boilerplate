@@ -88,7 +88,7 @@
 
 | ファイル | 対象（include） | required の context | `do_not_enforce_on_create` |
 | --- | --- | --- | --- |
-| `<線の役割>.json`（`release.json`・`hotfix.json`） | その役割の線（`<接頭辞>**/*`） | `ci-gate` | `true` |
+| `<線の役割>.json`（`release.json`・`hotfix.json`） | その役割の線（`<接頭辞>**/*`） | 順に `ci-gate`、`promotion-compat`、`commitlint` | `true` |
 | `<branch>.json`（デプロイブランチごとに1つ） | そのデプロイブランチ | `deploy-source-check-<env>`、`checks.json` でその env を `plan_env` に持つ検査の `contexts`、`line-gate` の順 | `false` |
 
 ファイルは人が書きます。`make repo-settings-apply` は、include と、required の context の一覧（`integration_id` を含む）の2つの区間だけを `branches.json` と `checks.json` から生成し、この区間を手で書き換えると `repo-settings-check` が落ちます。`repo-settings-check` はあわせて次を落とします。
@@ -167,24 +167,25 @@ GitHub の案内は、ruleset に Code Quality の閾値を宣言する**前に*
 required とする context は、その赤が変更そのものについての事実であるものに限ります
 （ADR-0603 決定9-11）。継承した状態を報告するチェックは入れません。固定した版の道具の
 取得（TFLint の ruleset と、`providers/` の正本が固定する provider を含む）は、取得先の障害で赤になっても
-再実行で消え、判定を変えません。例外は次の表の「例外」の行で、どれも required を置く ruleset をデプロイブランチの
-ものに限ります。
+再実行で消え、判定を変えません。例外は、次の表の「例外」に決定を挙げた行です。
 
 | ruleset | required の context | 例外 |
 | --- | --- | --- |
 | 線（`release`・`hotfix`） | `ci-gate`。gate が `checks.json` の検査を呼んで判定する（[`.github/workflows/README.md`](../workflows/README.md) の「Pull Request の gate」） | 無し |
+| 線（`release`・`hotfix`） | `commitlint`。Pull Request の commit を確かめる。commit は履歴に残り、merge の後は直せない。線の検証は走らせない | 無し |
+| 線（`release`・`hotfix`） | `promotion-compat`。線の検証は走らせない（ADR-0603 決定51） | ADR-0603 決定51。デプロイブランチの先頭に依り、変更に誤りが無くても赤になりうる |
 | デプロイブランチ（`<branch>`） | `deploy-source-check-<env>`（`<env>` はそのデプロイブランチの `env`） | ADR-0603 決定32。デフォルトブランチの名前と到達性、デプロイブランチの今の木に依り、変更に誤りが無くても赤になりうる。検査のコードと宣言は Pull Request の base の commit のものを使う。`deploy-source-check-<env>` はその宛先宛の Pull Request でだけ報告されるので、同じ head の commit のほかの宛先の結果がその宛先の required を満たさない。宛先を区別しない共通の `deploy-source-check` は required にしない（[`.github/workflows/README.md`](../workflows/README.md) の「デプロイブランチへの経路」） |
 | デプロイブランチ（`<branch>`） | その env の root ごとの plan の判定（`plan-<env>-identity`・`plan-<env>-workload`） | ADR-0603 決定12-14。AWS の状態と資格情報の取得に依存し、変更に誤りが無くても赤になりうる。fork と Dependabot の Pull Request では拒否の step で失敗するので、それらは merge できない |
-| デプロイブランチ（`<branch>`） | `line-gate` | ADR-0603 決定39。線への push ごとに、その commit の木で木だけで決まる検査をすべて走らせた結果で、変更の外の理由で赤になると昇格が止まる |
+| デプロイブランチ（`<branch>`） | `line-gate` | ADR-0603 決定39。線への push ごとに、その commit の木で木だけで決まる検査を、`select` を持つものを除いてすべて走らせた結果で、変更の外の理由で赤になると昇格が止まる |
 
 gate が呼ぶ検査の一覧は `checks.json` が持ちます。群に分けると次のとおりです。
 
 | 群 | 検査（`checks.json` の `name`） |
 | --- | --- |
 | 検査の設定と定義 | `repo-lint`（部分は `actions-lint`・`docker-lint`・`egress-check`・`pin-actions-check`・`pin-images-check`・`pin-runners-check`・`repo-settings-check`・`md-lint`・`hygiene`・`tidy-check`）、`commitlint`、`zizmor` |
-| 宣言と実体のずれ | `tool-cooldown`、`go-cooldown`、`aws-cli-signature`、`versions-check` |
+| 宣言と実体のずれ | `cooldown`、`aws-cli-signature`、`versions-check` |
 | サンプルの除去 | `sample-remove-check`、`sample-remove-tree`・`removed-tree-verify`（`select` が `removal`）、`sample-remove-scan`・`removed-tree-rest`（`select` が `removal-tool`） <!-- remover:line --> |
-| コードと構成 | `secret-scan`、`go-lint`、`go-test`、`terraform-gates`、`checkov`、`kics`、`semgrep`、`trivy-config` |
+| コードと構成 | `secret-scan`、`go-lint`、`go-test`、`terraform-gates`、`iac-scan`、`trivy-config` |
 | plan（ADR-0603 決定12-14 の例外） | `terraform-plan-admin` |
 | 合否に数えない（`required` が `false`） | `govulncheck`、`trivy-fs`、`trivy-secret`、`trivy-release-gate` |
 | 合否に数えない（GitHub Code Security が要る） | `dependency-review` <!-- github-code-security:line --> |
@@ -217,17 +218,19 @@ Pull Request の gate と線の検証が待つ検査と、その path の対応�
 | `name` | 検査の名前。小文字・数字・ハイフンで、重複できません。検査を呼ぶ workflow（手動の検証と、まとめる workflow）は、それを job `call-<name>` で呼びます |
 | `workflow` | 検査の workflow の `.github/workflows/` の下のファイル名（`.yaml`）。手動の検証か、まとめる workflow が呼ぶなら、`workflow_call` で起動できなければなりません |
 | `paths` | 変更したファイル（base と head の merge-base から head まで。rename は削除と追加に分ける）のどれかが当たれば走る path の一覧。空の配列は常に走ります。`/` で区切った segment の列で、segment は `path.Match` の形か segment 全体の `**`（0個以上の segment）だけを受けます。否定・波括弧・先頭と末尾の `/` は受けません |
-| `scope` | `tree`（木だけで決まる検査）、`change`（変更の範囲で決まる検査）、`pr`（デプロイブランチの先頭のような変更の外の状態で結果が変わり、Pull Request でだけ走らせる検査。ADR-0603 決定50・51）のどれか。線の検証は `tree` で `required` が `true` の検査だけを待ちます |
+| `scope` | `tree`（木だけで決まる検査）、`change`（変更の範囲で決まる検査）、`pr`（デプロイブランチの先頭のような変更の外の状態で結果が変わり、Pull Request でだけ走らせる検査。ADR-0603 決定50・51）のどれか。線の検証は `tree` で `required` が `true` の検査のうち、`select` を持たないものだけを待ちます |
 | `required` | `true` なら gate の合否に数えます。`false` の検査も走らせて判定の表に載せますが、合否に数えません。省略できません |
 | `plan_env` | plan の検査が plan する env。持つ検査は、base がその env のデプロイブランチの `from` の線である Pull Request でだけ走り、線の検証では走りません |
 | `contexts` | `plan_env` を持つ検査だけが1つ以上持ちます。その env のデプロイブランチの ruleset（`rulesets/<branch>.json`）が直接 required とする context で、`deploy-gate-<env>.yaml` の同名の判定の job が報告します |
 | `bases` | その検査が走る Pull Request の base の役割（`line`・`deploy`）。省略すると両方で走ります |
-| `select` | `removal` と `removal-tool` を受けます。持つ検査は、`paths` ではなく、変更がサンプルの取り除きに関わるか（`removal`）、取り除きの機構を変えるか（`removal-tool`）で走ります（ADR-0603 決定17）。`paths` を空にし、`parts` と `plan_env` を持たず、`scope` が `tree` で `required` が `true` の検査に限ります。判定の入力は [`removal-scope.json`](#removal-scopejson) です <!-- remover:line --> |
+| `select` | `removal` と `removal-tool` を受けます。持つ検査は、`paths` ではなく、変更がサンプルの取り除きに関わるか（`removal`）、取り除きの機構を変えるか（`removal-tool`）で走ります（ADR-0603 決定17）。`paths` を空にし、`parts` と `plan_env` を持たず、`scope` が `tree` で `required` が `true` の検査に限ります。線への push では走らず、昇格の前に取り除きの検証が走らせます（決定37）。判定の入力は [`removal-scope.json`](#removal-scopejson) です <!-- remover:line --> |
 | `removable` | その検査を宣言から外してよい理由。空でない1行。省略すると、その検査を外す Pull Request は gate が失敗にします。gate は base の commit の宣言の印を読むので、印を足すことと検査を外すことは別の Pull Request になります（ADR-0603 決定18） |
+| `successor` | この検査を外した後に、同じ検査を走らせる検査の名前。`removable` と一緒にだけ置き、`parts` か `plan_env` を持つ検査には置けません。この検査を外す Pull Request は、merge の結果の宣言に名指した検査が在り、`required`・`scope`・`select`・`bases`・`paths` が元と同じかそれより広い条件で走る（字面で比べ、この検査の workflow の path は、名指した検査の workflow の path に読み替える）ときだけ gate を通ります。名指した検査が `parts` を持つなら、この検査と同じ名前の部分が要り、その部分の `paths` を比べます。名指した検査も `plan_env` を持てません。名指した検査は、その Pull Request まで無くてかまいません。その workflow が同じ道具を走らせるかは gate は確かめません |
 | `parts` | 1つの job の中で、自分の入力が変わったときだけ走る step の組（部分）の一覧。各部分は `name`（検査の名前とも他の部分の名前とも重ならない）と `paths`（意味は検査の `paths` と同じ）を持ちます。持つ検査の `paths` は部分の `paths` の和にします（どれかの部分が空なら空）。`plan_env` を持つ検査は持てません。選び方は [`.github/workflows/README.md`](../workflows/README.md) の「Pull Request の gate」 |
 
 - 未知のキー、欠けたキー、名前の重複、形の誤った値、解釈できない path は、どの読み手でも誤りです。読み飛ばすと、その検査が「走るべきでない」と判定されて gate が黙って範囲を縮めます。検査が0件の宣言は、`ci-gate` と `required-check-lint` では合格と区別して終了コード 2 で落ちます。
-- `paths` が検査の実際の入力を覆っていることは、どの検査も見ません（ADR-0603 の保証しないこと）。ただし `terraform-gates` の `scripts/lib` の部分は、`make check-paths-apply` が道具の import から導いて書き、`make check-paths-lint` が一致を確かめます。覆っていなければ gate は Pull Request でその検査を省き、`scope` が `tree` なら線の検証が線への push で走らせます。
+- 新しいキーか値を足すときは、Pull Request を2つに分ける。先に、読む側（`scripts/lib/checksdecl` と、それを使う道具・テスト・説明）だけを線へ入れる。その後の Pull Request で、`checks.json` にその形を書く。`make ci-verdict` は宛先の先端の道具で宣言を読み、知らない形を拒むので、1つにまとめた Pull Request は確かめられず、merge できない。 <!-- sample:line -->
+- `paths` が検査の実際の入力を覆っていることは、どの検査も見ません（ADR-0603 の保証しないこと）。ただし `terraform-gates` の `scripts/lib` の部分は、`make check-paths-apply` が道具の import から導いて書き、`make check-paths-lint` が一致を確かめます。覆っていなければ gate は Pull Request でその検査を省き、`scope` が `tree` で `select` を持たなければ、線の検証が線への push で走らせます。
 
 <!-- remover:begin -->
 ## removal-scope.json
@@ -252,7 +255,7 @@ gate は、変更したファイルが次のどれかに当たれば、変更が
 - 足した行が、`terms` のどれかを大文字小文字とハイフン・アンダースコアの違いを問わずに含む
 
 印を解釈できないファイルと、行の差分を取れないファイルの変更は、関わるものとします。差分を読めないときは gate が失敗します。
-選ばれずに省いた検査は、線の検証が線への push で走らせます。
+選ばれずに省いた検査は、昇格の前に取り除きの検証が走らせます。
 
 <!-- remover:end -->
 ## release-checks.json
@@ -261,8 +264,8 @@ gate は、変更したファイルが次のどれかに当たれば、変更が
 
 | キー | 意味 |
 | --- | --- |
-| `common_checks` | すべての対象の usecase に当たる検査（`checks.json` の `name`）。結果はリポジトリ全体の1つの単位で、usecase ごとの結果ではありません。線の検証が走らせる検査（`scope` が `tree` で `required`、`plan_env` を持たない）だけを置けます。空にできません |
-| `other_checks` | 線の検証が走らせる検査のうち、usecase の Terraform を検査しないものと、その理由 |
+| `common_checks` | すべての対象の usecase に当たる検査（`checks.json` の `name`）。結果はリポジトリ全体の1つの単位で、usecase ごとの結果ではありません。木だけで決まる必須の検査（`scope` が `tree` で `required`、`plan_env` を持たない）だけを置けます。空にできません |
+| `other_checks` | 木だけで決まる必須の検査のうち、usecase の Terraform を検査しないものと、その理由 |
 | `common_packages` | usecase を問わず、入力に在る resource の全体に掛かる Policy の package。結果は入力ごとの1つの単位で、特定の usecase の plan が検査された証跡としては読みません。どの入力（reference・env の mock・CI の plan）に掛かるかは、package ごとに [`conftest/plan/README.md`](../../conftest/plan/README.md) が持ちます |
 | `usecases` | 対象の usecase（`usecases/` の下のディレクトリの名前）ごとに、その usecase の構成物を宣言の address か型で見る Policy の package（`packages`、空にできない） |
 | `excluded_usecases` | 対象外の usecase と、その理由 |
@@ -270,11 +273,11 @@ gate は、変更したファイルが次のどれかに当たれば、変更が
 
 - 未知のキー、欠けたキー（空なら `[]` か `{}` と書く）、同じ object の中の重なるキー、空の名前と理由、重複、1つの名前を2つの側に置くことは、読み手で誤りです。
 - `make release-checks-lint`（`make actions-lint` が呼ぶ）は、次を落とします。
-  - `usecases/` の下のディレクトリ、線の検証が走らせる検査、`conftest/plan` の規則を持つ package のうち、どちらの側にも無いもの
+  - `usecases/` の下のディレクトリ、木だけで決まる必須の検査、`conftest/plan` の規則を持つ package のうち、どちらの側にも無いもの
   - 宣言に在るのに木に無いもの
   - env の root から module の source に名指されない対象の usecase
   - 走査が何も見なかったとき（`usecases/` の下にディレクトリが無い、env に usecase の呼び出しが無い）は、違反と区別して終了コード 2 で落ちます。
-- plan の検査（`plan_env` を持つ検査）は、線の検証で走らないので置けません。
+- plan の検査（`plan_env` を持つ検査）は、木だけでは決まらないので置けません。
 
 ## private-vulnerability-reporting.json
 

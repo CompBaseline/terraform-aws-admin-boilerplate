@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,8 +28,9 @@ var (
 	errLeftover = xerrors.New("❌ 取り除いた後の木に、取り除いたものの名前が残ります")
 	// errNoLeftoverTargets: 何も照らさない照合は、残りが無いことと区別できない。
 	errNoLeftoverTargets = xerrors.New("❌ 取り除いた後の木で、照らすファイルか取り除いたものの名前が0件です")
+	errRestored          = xerrors.New("❌ 取り除いた後の木に、元の形に戻るはずの行がちょうど1回ありません")
 	errStaleLeftover     = xerrors.New("❌ 取り除いた後の木の残りの許しが、どの残りにも当たりません")
-	errDerivedPaths      = xerrors.New("❌ 取り除いた後の木の線の検証の検査の paths が、manifest と印から導いたものと違います（make sample-remove-paths-apply で書き直します）")
+	errDerivedPaths      = xerrors.New("❌ 取り除いた後の木の検査の paths が、manifest と印から導いたものと違います（make sample-remove-paths-apply で書き直します）")
 )
 
 // leftoverTerms は、取り除いたものの名前です。manifest の領域の名前と、消すパスと、外す検査の名前。
@@ -54,6 +56,49 @@ func afterContent(root, f string, p plan) (string, error) {
 		return "", readErr(f, err)
 	}
 	return string(b), nil
+}
+
+// restoredLine は、取り除いた後の木のファイル path に、ちょうど1回在らなければならない行。取り除くと元の形に戻る宣言が、印の誤りで
+// 戻らないことを、印を読む側と独立に落とす。
+type restoredLine struct{ path, line string }
+
+// checkRestored は、ds を取り除いた後の木に、ds の [domain.restored] の行がちょうど1回ずつ在ることを確かめます。ファイルが
+// 取り除いた後の木に無ければ、行も無いとして誤りにする。
+func checkRestored(root string, ds []domain, p plan) error {
+	var missing []string
+	for _, d := range ds {
+		for _, r := range d.restored {
+			n, err := countRestored(root, r, p)
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				missing = append(missing, fmt.Sprintf("%s の `%s`（%d 回）", r.path, strings.TrimSpace(r.line), n))
+			}
+		}
+	}
+	if len(missing) > 0 {
+		return xerrors.Wrap(errRestored, strings.Join(missing, "、"))
+	}
+	return nil
+}
+
+// countRestored は、取り除いた後の木の r.path に r.line が在る回数を返します。ファイルが取り除いた後の木に無ければ 0。
+func countRestored(root string, r restoredLine, p plan) (int, error) {
+	if p.gone(r.path) {
+		return 0, nil
+	}
+	content, err := afterContent(root, r.path, p)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for l := range strings.Lines(content) {
+		if strings.TrimSuffix(l, "\n") == r.line {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // checkLeftovers は、取り除いた後の木（消すパスを除いた files の、p の書き換えの後の中身）に、取り除いたものの名前が

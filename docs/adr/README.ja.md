@@ -82,6 +82,7 @@
 | [0701](0701-documentation-ownership-and-language.md) | 文書の所有と言語を定める | Accepted |
 | [0702](0702-repository-operations-substrate.md) | リポジトリ運用機構を独立した区分とし、Goで実装する | Accepted |
 | [0703](0703-closed-loop-feedback.md) | エージェントの作業の観測を、そのリポジトリの issue tracker で閉じる循環にする | Accepted |
+| [0704](0704-architecture-portal.md) | 見本の構成図を、手動の起動で GitHub Pages に公開する <!-- sample:line --> | Accepted |
 
 ## 読む順序
 

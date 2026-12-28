@@ -78,6 +78,19 @@ services:
     entrypoint: ""
     init: true
 
+  # sample:begin
+  # 構成図を描く道具（ADR-0704）。build の対象の宣言で、起動は scripts/repo/arch-portal が行う。ここの service を
+  # `docker compose run` では起動しない。
+  portal_tool_runner:
+    pull_policy: build
+    build:
+      context: ./tmp/run-via-make
+      dockerfile: docker/tools/Dockerfile
+      target: portal_tools
+    network_mode: none
+    entrypoint: ""
+  # sample:end
+
   # 上流がイメージとして配布する Security の道具（ADR-0503 決定4・7・10）。digest は
   # make pin-images-apply が docker/images-pin.toml から書く。起動は scripts/terraform/iac-scan が
   # 行う。ここの service を `docker compose run` では起動しない。

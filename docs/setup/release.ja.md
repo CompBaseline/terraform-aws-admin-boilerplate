@@ -32,6 +32,15 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 - `admin`: `admin` 宛の open な Pull Request が、その昇格1つだけであること。merge の直前に `make promotion-lock-merge-check PR=<番号> HEAD=<SHA>` を打ち、0 のときだけ merge する
 - `production`: `develop` か `staging` の後に昇格し、その昇格の apply が identity と workload とも成功していること。merge の直前に `make promotion-order-check PR=<番号> HEAD=<SHA>` を打ち、最後の行が `promotion-order: verdict accept` のときだけ merge する
 
+<!-- remover:begin -->
+取り除いた後の木の検査は、push では走らない。昇格の Pull Request を開く前に、昇格する commit に対して起動する。1つの run が6つの env すべてに使える。その run の起動から昇格の Pull Request の merge まで、線へ merge しない。Pull Request の head は線に付いて動き、新しい先頭は自分の成功を持たないからである。
+
+1. その commit が線の先頭に在るうちに `gh workflow run removal-gate.yaml --ref <線>` を打ち、出来た run の SHA がその commit であることを確かめる。先に線が動いていたら、新しい先頭からやり直す
+2. `line-gate` とその run の両方の成功を待つ。2つは同時に走る
+3. 線がまだその commit に在ることを確かめ、昇格の Pull Request を開く。先に開いていたものは、成功の後にその `deploy-source-check-<env>` を再実行する
+4. run が落ちたら、原因を直す Pull Request を線へ merge し、新しい先頭からやり直す。直しを merge の前に確かめるには、作業ブランチを `--ref` に渡して同じ workflow を起動する。その run は昇格には数えない
+
+<!-- remover:end -->
 `make tag-*` は起動の前に、6つのデプロイブランチの先頭の木を固定した commit の木と照らし、違うブランチを名指して止まる。
 
 ## 3. タグを打つ
@@ -56,7 +65,8 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 9. `NEXT` が線を切る種別なら、6 の確かめを、基点の先頭が固定した commit のままであることと合わせてもう一度行い、固定した commit を指す次の線を GitHub の refs の API で作り（既に在れば失敗する作成で、手元のブランチを作らない）、既定のブランチをその線へ切り替える。作成が「既に在る」で失敗したときは、その線の先頭を読み、固定した commit と同じなら作成済みとして進み、違えば止まる。線を作った後は、切り替えまで確かめ直さずに進む（どこかの段が失敗すれば、そこで止まる）
 10. 既定のブランチと、origin の線の先頭を読み直し、予定の線と固定した commit であることを確かめる。違えば、期待と実際を出して止まる（自動では戻さない）
 
-線の作成は、その線の `line-verify` を起動する（API で作った ref も push の workflow を起こす。`docs/setup/bootstrap.md` の段4 と同じ）。新しい線から昇格するのは、その最初の `line-gate` が成功してからにする。
+線の作成は、その線の `line-gate.yaml` を起動する（API で作った ref も push の workflow を起こす。`docs/setup/bootstrap.md` の段4 と同じ）。新しい線から昇格するのは、その最初の `line-gate` が成功してからにする。
+2節の取り除きの検証も、昇格する commit に対して改めて起動する。 <!-- remover:line -->
 
 <!-- sonarcloud:begin -->
 線を切ったら、新しい線へ最初の Pull Request を merge する前に、SonarCloud の main branch を新しい線の名前へ改名し、改名の後に新しい線の解析を `workflow_dispatch` で起動する。

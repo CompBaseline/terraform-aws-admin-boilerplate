@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	"scripts/lib/branchdecl"
@@ -45,7 +46,7 @@ var (
 
 	declKeys = map[string]bool{
 		"checks": true, "name": true, "workflow": true, "paths": true, "scope": true, "required": true, "plan_env": true,
-		"bases": true, "contexts": true, "parts": true, "select": true, "removable": true,
+		"bases": true, "contexts": true, "parts": true, "select": true, "removable": true, "successor": true,
 	}
 )
 
@@ -70,6 +71,9 @@ type Check struct {
 	// Removable は、この検査を宣言から外す Pull Request を gate が通してよい理由（ADR-0603 決定18）。無ければ通さない。gate は
 	// base の宣言の値を読むので、印を足す Pull Request と外す Pull Request は分かれる。
 	Removable Reason `json:"removable,omitempty"`
+	// Successor は、Removable と一緒にだけ置く、同じ検査を引き継ぐ検査の名前。gate は base の値を読み、外す Pull Request の木で
+	// [HandoverGaps] が空であることを求める。引き継ぐ検査は、その Pull Request で足してよい。
+	Successor CheckName `json:"successor,omitempty"`
 }
 
 // Part は、検査の job の中の、自分の入力が変わったときだけ走る step の組1つ。Name は宣言の中で検査の名前とも他の部分の
@@ -152,6 +156,9 @@ func Parse(raw []byte) (Decl, error) {
 		if err := validSelect(c, at); err != nil {
 			return Decl{}, err
 		}
+		if err := validSuccessor(c, at); err != nil {
+			return Decl{}, err
+		}
 		for _, p := range c.Paths {
 			if err := ValidateGlob(p); err != nil {
 				return Decl{}, at("%v", err)
@@ -168,8 +175,8 @@ func Parse(raw []byte) (Decl, error) {
 	return d, nil
 }
 
-// validSelect は、select を持つ検査 c の形を検めます。select の検査は、線の検証が絞らずに走らせる検査（scope が tree で
-// required）に限る —— 線の検証に無い検査を規則で省くと、省いた変更で誰も走らせない。
+// validSelect は、select を持つ検査 c の形を検めます。Pull Request で省いた検査も昇格の前に走るよう、select は scope が tree で
+// required の検査に限る。
 func validSelect(c Check, at func(string, ...any) error) error {
 	switch {
 	case c.Select == "":
@@ -328,8 +335,8 @@ const CallerPrefix = "call-"
 // CallerJob は、検査 name を呼ぶ caller の job の id を返す。
 func CallerJob(name string) string { return CallerPrefix + name }
 
-// TreeChecks は、線の検証が走らせる検査（scope が tree で required、かつ plan_env を持たないもの）の名前を宣言の
-// 順に返す。plan の扱いは ADR-0603 決定13・35 が持つ。
+// TreeChecks は、木だけで決まる検査（scope が tree で required、かつ plan_env を持たないもの）の名前を宣言の
+// 順に返す。plan を外す根拠は ADR-0603 決定13 が持つ。
 func (d Decl) TreeChecks() []string {
 	decls := d.TreeCheckDecls()
 	out := make([]string, 0, len(decls))
@@ -348,6 +355,12 @@ func (d Decl) TreeCheckDecls() []Check {
 		}
 	}
 	return out
+}
+
+// LineCheckDecls は、[Decl.TreeCheckDecls] のうち、線への push で走らせて線の検証が待つ検査を、宣言の順に返す。取り除いた後の木を
+// 検査するもの（select を持つもの）は、昇格の前の手動の起動で走らせるので含まない（ADR-0603 決定37）。
+func (d Decl) LineCheckDecls() []Check {
+	return slices.DeleteFunc(d.TreeCheckDecls(), func(c Check) bool { return c.Select != "" })
 }
 
 // JoinNames は、名前をコンマと空白で区切って返す。

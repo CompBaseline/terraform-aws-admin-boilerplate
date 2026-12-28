@@ -242,7 +242,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `hotfix-patch` | hotfixブランチ(vX.Y.Z+1)を作成して、デフォルトブランチに設定(現在のタグ基準) |
 | `pr-plan` | Pull Request（PR=）の plan の検査（CHECK=）の job のログから、変わる resource と件数の行を出す（読み取りのみ） |
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
-| `sample-remove-paths-apply` | 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
+| `sample-remove-paths-apply` | 取り除いた後の木を検査する検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
 | `sample-remove-remaining` | [CI] 残っているサンプルと費用の掛かる道具のパスと、一方だけを取り除いて確かめる区分を、GITHUB_OUTPUT の行の形で出す |
 | `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |
@@ -269,6 +269,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | Target | Description |
 | --- | --- |
 | `ci-changes` | [CI] Pull Request の gate で走るべき検査を決め、GITHUB_OUTPUT の run へ書く（ADR-0603 決定17） |
+| `ci-gate-compare` | [CI] Pull Request の gate の判定を、検査の宣言が無断で外されていないことだけで行う。検査の結果は読まない（ADR-0603 決定18 の例外） |
 | `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0603 決定17・18） |
 | `ci-line-poll` | [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0603 決定37・38） |
 | `ci-needs-judge` | [CI] needs のすべての job が success であることの判定 |
@@ -793,6 +794,8 @@ PATH="$d:$PATH" make mise-lock' _ <版> <OS>-<arch>
 | `mise-lock` | mise.toml の版から mise.lock を書き直す（上流の API を引くので手元で走らせる。AWS CLI の署名を照らせた lock だけを置く） |
 | `pin-mise-check` | Dockerfile と setup-mise の mise 本体の版と照合値が宣言どおりか検証（書き換えなし・CI用） |
 | `pin-mise-resolve` | mise.toml の min_version の mise 本体の版と配布物の sha256 を Dockerfile と setup-mise へ書く |
+| `portal-draw` | 構成図を描く（網につながないコンテナの中で TerraVision を起動する） |
+| `portal-graph` | reference の plan を構成図の宣言と照らし、図の材料を作る（描かない） |
 | `setup-host-tools-install` | ホストで実行する道具を mise.toml の版で導入 |
 | `tool-image-prune` | 14日使われていないツールランナーの共有のイメージを消す（使用中のものと、起動の記録が無いものは残す） |
 | `versions-apply` | mise.toml の版を Dockerfile / go.mod の写しへ反映 |

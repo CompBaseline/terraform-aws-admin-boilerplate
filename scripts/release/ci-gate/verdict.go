@@ -22,10 +22,11 @@ var (
 	errAutoMerge   = xerrors.New("auto-merge が有効です。無効にしてから確かめ直してください")
 	errNotLine     = xerrors.New("線を宛先とする Pull Request だけを確かめます。デプロイブランチへは昇格の手順を使ってください")
 	errToolDiffers = xerrors.New("手元の判定の道具が、宛先の先端のものと違います。宛先の先端の木で打ち直してください")
-	errStaleMerge  = xerrors.New("GitHub の merge の結果が、いまの宛先の先端のものではありません。少し待って打ち直しても変わらなければ、base を取り込んでください")
+	// 宛先が進んだだけでは、GitHub は12時間は merge の結果を作り直さない。
+	// https://github.blog/changelog/2026-02-19-changes-to-test-merge-commit-generation-for-pull-requests/
+	errStaleMerge  = xerrors.New("GitHub の merge の結果が、いまの宛先の先端のものではありません。結果は作られてから12時間は待っても作り直されないので、base を取り込んで push してください")
 	errUnfinished  = xerrors.New("走るべき検査が完了していません")
 	errNoRun       = xerrors.New("走るべき検査の run がありません。作られるのを待つか、push するか、Pull Request を閉じて開き直してください")
-	errNotGrouped  = xerrors.New("検査をまとめて起動した run が、いま走るべき検査を走らせていません。宛先が進んで走るべき検査が増えています。base を取り込んでください")
 	errUnsettled   = xerrors.New("Pull Request か検査の run が動いた直後なので、まだ決めません。少し待って打ち直してください")
 	errUnreadTitle = xerrors.New("どの Pull Request の run かを題から読めない、より新しい run があります")
 	errMoved       = xerrors.New("読んでいる間に Pull Request か検査の run が変わりました。打ち直してください")
@@ -108,7 +109,11 @@ func runVerdict(number int, g gitReader, api runsAPI, repo string, out io.Writer
 	if err != nil {
 		return err
 	}
-	removed, err := judgeRemoved(p.removed)
+	// sample:replace-begin
+	removed, err := judgeDeclsAt(g, s.tip, p.tree)
+	// sample:replace-with
+	// = removed, err := judgeRemoved(p.removed)
+	// sample:replace-end
 	notes := append(slices.Concat(p.notes, removed), fmt.Sprintf("head %s、宛先 %s（%s）", s.info.headSHA, s.info.base, s.tip))
 	if err != nil {
 		return reportWith("", verdictTitle, nil, err, nil, out, notes...)
@@ -116,7 +121,10 @@ func runVerdict(number int, g gitReader, api runsAPI, repo string, out io.Writer
 	exps := expectations(p.judged, p.should)
 	rows, seen, verdict := judgeOnce(ctx, api, s, exps)
 	if verdict == nil {
-		verdict = groupedChecksRan(ctx, api.jobs, p, seen)
+		var jobs map[runKey][]runJob
+		if jobs, verdict = readJobs(ctx, api.jobs, groupedRuns(exps, rows)); verdict == nil {
+			verdict = judgeGrouped(g.files(p.tree), exps, rows, jobs)
+		}
 	}
 	if verdict == nil {
 		verdict = confirm(ctx, api, s, exps, seen)
@@ -156,7 +164,11 @@ func planVerdict(g gitReader, s snapshot) (prPlan, error) {
 	if err != nil {
 		return prPlan{}, err
 	}
-	return planPR(options{declRev: base, base: base, merge: s.info.merge, head: s.info.headSHA, baseRef: s.info.base}, g, d, b)
+	p, err := planPR(options{declRev: base, base: base, merge: s.info.merge, head: s.info.headSHA, baseRef: s.info.base}, g, d, b)
+	if xerrors.Is(err, checksdecl.ErrDecl) {
+		return prPlan{}, xerrors.Wrap(err, "（宣言の新しい形は、読む側を先に線へ入れる）")
+	}
+	return p, err
 }
 
 // sameTools は、手元の判定の道具（toolPaths）が rev のものと同じであることを確かめる。違う道具で打てば、Pull Request の側が
@@ -196,54 +208,6 @@ func judgeOnce(ctx context.Context, api runsAPI, s snapshot, exps []expectation)
 	}
 	counted := countedRuns(exps, latest)
 	return rows, counted, settledAt(s, counted, now)
-}
-
-// groupedChecksRan は、走るべき検査のうち、ほかの検査とまとめて起動するもの（[checktriggers.GroupWorkflow]）が、run の中で
-// 実際に走ったことを確かめる。まとめる workflow は選ばれなかった検査を起動せずに成功するので、宛先が進んで走るべき検査が増えた
-// 後も、増える前の run の結論は成功のままである。
-func groupedChecksRan(ctx context.Context, list jobsLister, p prPlan, seen map[string]wfRun) error {
-	jobs := map[int64][]runJob{}
-	for _, c := range p.judged.Checks {
-		file := checktriggers.GroupWorkflow(c)
-		if file == "" || !c.IsRequired() || !slices.Contains(p.should, c.Name) {
-			continue
-		}
-		r := seen[".github/workflows/"+file]
-		if _, ok := jobs[r.ID]; !ok {
-			got, err := allJobs(ctx, list, r)
-			if err != nil {
-				return err
-			}
-			jobs[r.ID] = got
-		}
-		if !slices.ContainsFunc(jobs[r.ID], func(j runJob) bool { return provesCheck(j, c.Name) }) {
-			return xerrors.Wrapf(errNotGrouped, "%s（%s の run %d）", c.Name, file, r.ID)
-		}
-	}
-	return nil
-}
-
-// allJobs は、run r の全試行の job を返す。失敗した job だけを再実行すると、成功済みの job は前の試行の一覧にだけ在りうる。試行は
-// どれも同じ commit で走り、失敗が残れば run の結論が成功にならない。
-func allJobs(ctx context.Context, list jobsLister, r wfRun) ([]runJob, error) {
-	var out []runJob
-	for attempt := 1; attempt <= r.RunAttempt; attempt++ {
-		got, total, err := list(ctx, r.ID, attempt)
-		if err != nil {
-			return nil, err
-		}
-		if total != len(got) {
-			return nil, xerrors.Wrapf(errRunsAPI, "run %d の job %d 件のうち %d 件しか読めません", r.ID, total, len(got))
-		}
-		out = append(out, got...)
-	}
-	return out, nil
-}
-
-// provesCheck は、job j が、検査 check の呼び出しの中で成功した job かを返す。結果を Pull Request へ書くだけの job は数えない。
-func provesCheck(j runJob, check string) bool {
-	rest, ok := strings.CutPrefix(j.Name, checksdecl.CallerPrefix+check+" / ")
-	return ok && j.Conclusion == "success" && rest != "comment" && !strings.HasSuffix(rest, " / comment")
 }
 
 func countedRuns(exps []expectation, latest map[string]wfRun) map[string]wfRun {

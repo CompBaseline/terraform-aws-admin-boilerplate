@@ -30,6 +30,15 @@ Promote the same commit of the release line to all six envs, and tag only after 
 - `admin`: the promotion must be the only open Pull Request targeting `admin`. Run `make promotion-lock-merge-check PR=<number> HEAD=<SHA>` just before the merge, and merge only when it returns 0
 - `production`: promote after `develop` or `staging`, once both the identity and workload applies of that promotion have succeeded. Run `make promotion-order-check PR=<number> HEAD=<SHA>` just before the merge, and merge only when its last line is `promotion-order: verdict accept`
 
+<!-- remover:begin -->
+The checks on the tree after removal do not run on the push. Start them for the commit to promote, before opening the promotion Pull Requests. One run serves all six envs. Do not merge into the line from the start of that run until the promotion Pull Requests are merged: their head follows the line, and a new tip has no success of its own.
+
+1. While that commit is the tip of the line, run `gh workflow run removal-gate.yaml --ref <line>`, and confirm that the run it created has that commit as its SHA. If the line moved first, start over from the new tip
+2. Wait for both `line-gate` and that run to succeed. They run at the same time
+3. Confirm the line is still at that commit, and open the promotion Pull Requests. If one was opened earlier, re-run its `deploy-source-check-<env>` after the success
+4. If the run fails, merge a Pull Request that fixes the cause into the line, and start over from the new tip. To check the fix before the merge, start the same workflow with the work branch as `--ref`; that run does not count for a promotion
+
+<!-- remover:end -->
 Before starting, `make tag-*` compares the head trees of the six deploy branches with the tree of the pinned commit, and stops naming the branches that differ.
 
 ## 3. Push the tag
@@ -54,7 +63,8 @@ Before starting, `make tag-*` compares the head trees of the six deploy branches
 9. If `NEXT` is a kind that cuts a line, run the check in 6 again together with confirming the base head is still the pinned commit, create the next line pointing at the pinned commit through GitHub's refs API (a create that fails if the line already exists; no local branch is created), and switch the default branch to that line. If the create fails with "already exists", read that line's head; if it equals the pinned commit, proceed as already created, otherwise stop. After creating the line, proceed to the switch without re-checking (if any step fails, the run stops there)
 10. Re-read the default branch and the head of the line on origin, and confirm they are the planned line and the pinned commit. If not, print expected and actual and stop (nothing is rolled back automatically)
 
-Creating the line starts that line's `line-verify` (a ref created through the API also triggers push workflows; the same as step 4 of `docs/setup/bootstrap.md`). Promote from the new line only after its first `line-gate` succeeds.
+Creating the line starts that line's `line-gate.yaml` (a ref created through the API also triggers push workflows; the same as step 4 of `docs/setup/bootstrap.md`). Promote from the new line only after its first `line-gate` succeeds.
+Start the removal verification of section 2 again for the commit to promote. <!-- remover:line -->
 
 <!-- sonarcloud:begin -->
 After cutting the line, and before merging the first Pull Request into the new line, rename the SonarCloud main branch to the new line's name, then start analysis of the new line with `workflow_dispatch` after the rename.

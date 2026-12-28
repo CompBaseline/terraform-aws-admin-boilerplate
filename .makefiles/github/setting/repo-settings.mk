@@ -18,6 +18,9 @@
 .PHONY: promotion-egress-gate ## [CI] 昇格を、宛先の env の root が要る egress の宛先を head の job の許可が通すときだけ受け付ける判定
 .PHONY: promotion-compat-check ## [CI] 線の Pull Request の merge の木を、各デプロイブランチの先頭の昇格の受付が読めるかを確かめる（ADR-0603 決定50）
 .PHONY: ci-changes ## [CI] Pull Request の gate で走るべき検査を決め、GITHUB_OUTPUT の run へ書く（ADR-0603 決定17）
+# sample:begin
+.PHONY: ci-gate-compare ## [CI] Pull Request の gate の判定を、検査の宣言が無断で外されていないことだけで行う。検査の結果は読まない（ADR-0603 決定18 の例外）
+# sample:end
 .PHONY: ci-gate-poll ## [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0603 決定17・18）
 .PHONY: ci-verdict ## 線へ merge する前に、Pull Request（PR=）の走るべき検査がすべて成功しているかを1回読み、head を固定した merge のコマンドを出す（GitHub へは書き込まない。宛先の先端の木で打つ）
 .PHONY: ci-line-poll ## [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0603 決定37・38）
@@ -101,6 +104,12 @@ ci-changes:
 # host(release/ci-gate): ci-runner — CI の runner の環境変数から入力を取り、作業木の外の出力のファイルへ書く
 ci-gate-poll:
 	@$(call RUN_SCRIPT_HOST,release/ci-gate,poll --merge "$${MERGE_SHA:-}" --head "$${HEAD_SHA:-}" --base-ref "$${BASE_REF:-}" --summary "$${GITHUB_STEP_SUMMARY:-}")
+
+# sample:begin
+# host(release/ci-gate): ci-runner — CI の runner の環境変数から入力を取り、作業木の外の出力のファイルへ書く
+ci-gate-compare:
+	@$(call RUN_SCRIPT_HOST,release/ci-gate,compare --merge "$${MERGE_SHA:-}" --head "$${HEAD_SHA:-}" --summary "$${GITHUB_STEP_SUMMARY:-}")
+# sample:end
 
 # 成功の出力に merge のコマンドが出るので、静かな入口では包まない。
 override AI_QUIET_EXCLUDE += ci-verdict

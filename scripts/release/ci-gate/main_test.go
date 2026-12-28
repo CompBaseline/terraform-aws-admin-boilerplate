@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -112,6 +113,19 @@ func repoOf(declBody string, files map[string]string) fakeGit {
 	head := maps.Clone(base)
 	maps.Copy(head, files)
 	return fakeGit{trees: map[string]map[string]string{"base": base, "head": head}, rng: "base...head", files: slices.Sorted(maps.Keys(files))}
+}
+
+// callTree は、検査 checks をまとめて起動する workflow file と、同じ名前の job を1つ持つ、呼ばれる workflow のファイルを返す。
+func callTree(file string, checks ...string) map[string]string {
+	var group strings.Builder
+	group.WriteString("jobs:\n")
+	out := map[string]string{}
+	for _, c := range checks {
+		fmt.Fprintf(&group, "  call-%s:\n    uses: ./.github/workflows/%s.yaml\n", c, c)
+		out[".github/workflows/"+c+".yaml"] = "jobs:\n  " + c + ":\n    runs-on: x\n"
+	}
+	out[".github/workflows/"+file] = group.String()
+	return out
 }
 
 var removableDecl = strings.Replace(repoDecl, `"scope": "tree", "required": true}`, `"scope": "tree", "required": true, "removable": "使わない"}`, 1)
@@ -293,6 +307,28 @@ func Test_run(t *testing.T) {
 				require.ErrorContains(t, err, "go")
 				assert.Contains(t, out.String(), "## ci-gate")
 				assert.Equal(t, 0, *n)
+			})
+		}
+
+		// 部分の paths は、判定では base の paths との和に広げる。照らすのは広げる前の、merge の結果の木の宣言。
+		for name, c := range map[string]struct{ head, want string }{
+			"木に無い": {removedGoHead[checksdecl.File], "go → next: 宣言に無い"},
+			"部分の paths を狭めた": {`{"checks": [{"name": "always", "workflow": "always.yaml", "paths": [], "scope": "change", "required": true},
+				{"name": "next", "workflow": "next.yaml", "paths": [], "scope": "tree", "required": true, "parts": [{"name": "go", "paths": ["x.txt"]}, {"name": "rest", "paths": []}]}]}`, "go → next: paths に"},
+		} {
+			t.Run("poll は引き継ぐ検査が"+name+"まま検査を外せば、問い合わせずに errHandover で名指す", func(t *testing.T) {
+				t.Parallel()
+				base := strings.Replace(removableDecl, `"removable": "使わない"`, `"removable": "使わない", "successor": "next"`, 1)
+				list, n := listSeq(t, runsQuery{}, runs())
+				api, created := fakeAPI(list)
+				var out bytes.Buffer
+				err := runWith(prArgs("poll"), repoOf(base, map[string]string{checksdecl.File: c.head}).reader(), prEnv(t, "head"), &out, api, newFakeClock().clock())
+				require.ErrorIs(t, err, errHandover)
+				require.ErrorContains(t, err, c.want)
+				assert.Equal(t, 0, *n)
+				assert.Empty(t, *created)
+				assert.Contains(t, out.String(), "検査 go を外します（base の宣言の理由: 使わない）")
+				assert.Contains(t, out.String(), c.want)
 			})
 		}
 
@@ -928,3 +964,17 @@ func Test_patchArgs(t *testing.T) {
 // = 	assert.Equal(t, "run=[\"always\",\"removed\"]\n", string(got2))
 // = }
 // remover:replace-end
+
+func Test_appendSummary(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, appendSummary("", "x"), "渡されなければ何も書かない")
+
+	p := filepath.Join(t.TempDir(), "summary.md")
+	require.NoError(t, appendSummary(p, "a\n"))
+	require.NoError(t, appendSummary(p, "b\n"))
+	got, err := os.ReadFile(p)
+	require.NoError(t, err)
+	assert.Equal(t, "a\nb\n", string(got), "先に書かれた内容を残す")
+
+	require.ErrorIs(t, appendSummary(filepath.Join(t.TempDir(), "none", "s.md"), "x"), errWrite)
+}

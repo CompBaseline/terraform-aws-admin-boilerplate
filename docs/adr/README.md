@@ -80,6 +80,7 @@ and a new ADR enters the group of its concern at the next slot.
 | [0701](0701-documentation-ownership-and-language.md) | Decide the ownership and language of documents | Accepted |
 | [0702](0702-repository-operations-substrate.md) | Make the repository operations substrate an independent area, implemented in Go | Accepted |
 | [0703](0703-closed-loop-feedback.md) | Close the loop of observing agent work in the repository's own issue tracker | Accepted |
+| [0704](0704-architecture-portal.md) | Publish the diagrams of the reference configurations to GitHub Pages by a manual start <!-- sample:line --> | Accepted |
 
 ## Reading order
 

@@ -112,7 +112,7 @@ func ghAPI(client *http.Client, base, graphql, repo, token string) runsAPI {
 		pull: func(ctx context.Context, number int) (pullState, error) {
 			return ghPull(ctx, client, graphql, repo, token, number)
 		},
-		jobs: func(ctx context.Context, id int64, attempt int) ([]runJob, int, error) {
+		jobs: func(ctx context.Context, id int64, attempt int) ([]runJob, error) {
 			return ghJobs(ctx, client, root, token, id, attempt)
 		},
 		info: func(ctx context.Context, number int) (pullInfo, error) {

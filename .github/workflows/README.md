@@ -10,13 +10,14 @@ and the check definitions by `.makefiles/`. This directory owns **only the trigg
 
 | Group | When it runs | What it does |
 | --- | --- | --- |
-| Pull Request gate | Pull Requests targeting a line | Each check's workflow starts itself on that Pull Request, and `ci-gate.yaml` waits for the runs of the checks that must run and stops the merge on lint / tests / drift between declaration and reality |
-| Line verification | Push to a line | The workflow of each required check determined by the tree alone (for checks started as a group, the grouping workflow) starts on that push without path filtering, and `line-verify.yaml` waits for their runs. Promotion to a deploy branch waits for its success |
-| Manual verification | Manual | `scheduled-verify.yaml` runs the same checks as line verification against the chosen ref (the manual-run row of ADR-0401 decision 8). It stops no merge and no promotion, and has no notification. Creating a Release tag needs its results |
+| Pull Request gate | Pull Requests targeting a line | Each check's workflow starts itself on that Pull Request and reports lint / tests / drift between declaration and reality. How the results stop the merge is in *Pull Request gate* |
+| Line verification | Push to a line | The workflow of each required check determined by the tree alone, except those with `select`, starts on that push without path filtering, and `line-gate.yaml` waits for their runs. Promotion to a deploy branch waits for its success |
+| Removal verification | Manual, by the person who promotes, with the line selected | `removal-gate.yaml` runs every check with `select` (the checks on the tree after removal) against the tip of the line, and `removed-tree-gate` judges them. Promotion to a deploy branch waits for its success <!-- remover:line --> |
+| Manual verification | Manual | `scheduled-verify.yaml` runs every required check determined by the tree alone against the chosen ref (the manual-run row of ADR-0401 decision 8). It stops no merge and no promotion, and has no notification. Creating a Release tag needs its results |
 | Path to deploy branches | Pull Requests targeting a deploy branch | The per-target `deploy-gate-<env>.yaml` reports the source of the commit entering the deploy branch and the plan of the target env. `deploy-gate.yaml` holds the check common to all targets (`call-trivy-release-gate`) |
 | Supply-chain cooldown | Pull Request (judged by the gate) and weekly | Stops adoption of just-published versions with a window and collects expired bypasses |
 | Scanning | Pull Request (judged by the gate) and weekly (`<x>-schedule.yaml`) | Reports secrets, misconfiguration, dependency vulnerabilities, and holes in the workflows themselves |
-| Image scanning | Weekly and manual | `image-scan.yaml` builds the tool runner images (go_tools, node_tools, python_tools), checks OS packages and tools for known vulnerabilities with Trivy, and puts the findings in the job summary and an artifact. It stops nothing |
+| Image scanning | Weekly and manual | `image-scan.yaml` builds the tool runner images (such as go_tools, node_tools, python_tools), checks OS packages and tools for known vulnerabilities with Trivy, and puts the findings in the job summary and an artifact. It stops nothing |
 | Image scan upload | Same as above | The `upload` job of `image-scan.yaml` sends the findings to code scanning. The scan job has no write permission; only this job has `security-events: write` <!-- github-code-security:line --> |
 | Repository hygiene | Pull Request (judged by the gate) | Stops the merge on spelling, on drift from the `.editorconfig` declaration, and on executable blobs added by any commit of the Pull Request, including one a later commit removed (`commitlint.yaml`) |
 | Supply-chain hygiene report | Weekly and push to the default branch (one of the lines) | Puts OpenSSF Scorecard findings in an artifact. It stops nothing |
@@ -54,9 +55,11 @@ the `repo-settings/` row). Comparisons of values moved into `env:` or step / job
 
 ## Pull Request gate
 
+**The `ci-gate` of this repository only confirms that no check was removed from the declaration without permission, and finishes without reading the results of the checks** (the exception of ADR-0603 decision 18). The rest of this section describes the judgment of `make ci-verdict` and the gate of the tree after the removal. <!-- sample:line -->
+
 The checks of Pull Requests targeting a line (marker `# branch-set: gate`) are judged in one context by job `ci-gate` of `ci-gate.yaml`
 (ADR-0603 decisions 17 and 18). The line rulesets (`release`, `hotfix`) require
-only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../settings/checks.json) (key semantics are in
+`ci-gate`, and directly `promotion-compat` and `commitlint`, which the gate judges too (ADR-0603 decision 35). Which checks run on which paths is owned by [`checks.json`](../settings/checks.json) (key semantics are in
 "checks.json" of [`.github/settings/README.md`](../settings/README.md)). The judgment is owned by `scripts/release/ci-gate` (`poll`).
 
 - **Only the declaration holds the conditions for running.** Each check's workflow, other than those a grouping workflow starts (next item), starts itself on `pull_request`. Its `types`, `branches`, and `paths`
@@ -68,15 +71,18 @@ only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../s
   `removal-gate.yaml`, and the plan checks (those with `plan_env`) by `plan-gate.yaml`.
   Job `select` (`make ci-changes`) judges with the same rules as the gate, and the per-check job `call-<name>` calls only the selected ones via `workflow_call`.
   `plan-gate.yaml` calls plan only after `detect-infra-code` succeeds ("Dependency on infra-code detection"). The gate receives those checks
-  through the run of the grouping workflow. If `select` does not succeed, the calls are skipped and that run does not end in success
+  through the run of the grouping workflow. If `select` does not succeed, the calls are skipped and that run does not end in success.
+  A call that was not selected does not make the run fail, so when the run is `success` the gate also reads its jobs and fails unless every job of each check that must run and counts toward pass or fail is there and succeeded (except `comment`, which only writes to the Pull Request)
 - **The declaration is read from the base commit and from the merge result.** The gate and job `select` read `checks.json` and `branches.json` from the tree of the Pull Request's
   base commit (the first parent of the merge commit `github.sha`) and from the tree of that merge commit, which the workflow definitions come from. A check that must run by either declaration
   must run, and a check that either counts toward pass/fail is counted. Changing one line of the declaration does not let a Pull Request skip its own check
 - **Removing a check needs a mark that is already in base.** A check present in base and absent from the merge result fails the gate unless the base declaration has
   `removable` (the reason it may be removed) for that check. With the mark, the gate does not wait for the check and names it in a warning. To remove a check
-  without the mark, first land a Pull Request that adds `removable`
+  without the mark, first land a Pull Request that adds `removable`. When another check takes over the inspection, name it in `successor`; the gate then
+  also fails when the named check is absent from the merge result or runs under narrower conditions
 - **Reverting the gate to a version that does not know `removable` takes two Pull Requests.** The gate runs the code of the merge result and reads base's `checks.json`, and it rejects unknown
-  keys, so a single revert fails while base still has the key. First land a Pull Request that removes every `removable`, then revert the rest
+  keys, so a single revert fails while base still has the key. First land a Pull Request that removes every `removable`, together with the `successor` of the same check, then revert the rest.
+  To revert to a version that does not know `successor` only, removing every `successor` first is enough
 - **The gate decides the checks that must run once and queries their runs.** Job `ci-gate` (`make ci-gate-poll`) decides, once at start, the checks that must run with the same
   rules as `make ci-changes`, and then every 20 seconds queries the `pull_request` workflow runs for the Pull Request's head SHA. It judges by the conclusion
   of the newest run (its latest attempt) per workflow file. It reads no commit statuses or check runs. The job's `permissions` are only `actions: read`, `contents: read`,
@@ -109,28 +115,44 @@ only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../s
 ### Line verification
 
 On each push to a line, the workflow of every check in `checks.json` whose `scope` is `tree`, whose `required` is `true`, and that has no
-`plan_env` starts itself against that commit's tree without path filtering (checks a grouping workflow starts run from
-that grouping workflow). `line-verify.yaml` (marker `# branch-set: lines`) queries the `push` runs for that commit and that line created from 1 minute before its own run onward (the newest run per workflow file), and its only job
+`plan_env` or `select` starts itself against that commit's tree without path filtering. `line-gate.yaml` (marker `# branch-set: lines`) queries the `push` runs for that commit and that line created from 1 minute before its own run onward (the newest run per workflow file), and its only job
 `line-gate` (`make ci-line-poll`) reports in one context (ADR-0603 decisions 37 and 38). The declaration is read from the tree of the pushed
 commit.
 
 - It passes only when the run of every one of those checks is `success`. It fails on events other than push and on refs that are not lines
-- When a later push arrives at the same line, the earlier push's runs of each check and of `line-verify.yaml` are cancelled
+- When a later push arrives at the same line, the earlier push's runs of each check and of `line-gate.yaml` are cancelled
 - The ruleset of each deploy branch (`<branch>`) requires `line-gate` and does not require
   `ci-gate`. The head of a promotion Pull Request is the tip commit of the line, and it waits for the `line-gate` of that push. A commit that did not become
   the tip of the line and a commit whose run was cancelled do not have a successful line verification from a push to the line and do not enter a deploy branch.
   Required checks are matched only by name and reporting app, so `deploy-source-check-<env>` verifies by run, not by name
   ("Path to deploy branches")
 - It does not wait for plan. Plan depends on AWS state, is not determined by the tree alone, and runs only on Pull Requests ("Plan job")
-- `line-verify.yaml` triggers only on push and does not filter pushes by path. The job id `line-gate` is not placed outside this
+- `line-gate.yaml` triggers only on push and does not filter pushes by path. The job id `line-gate` is not placed outside this
   workflow — a skipped job's check satisfies a required context of the same name on the same commit as success
 
-`scheduled-verify.yaml` calls the same checks as those whose runs `line-verify.yaml` waits for, against the ref chosen on manual dispatch
+<!-- remover:begin -->
+### Removal verification
+
+The checks with `select` (those that inspect the tree after removal) do not run on a push to a line. The person who promotes starts
+`removal-gate.yaml` once on the tip of the line (`gh workflow run removal-gate.yaml --ref <line>`), and the run calls all of them without
+selecting. Its verdict job `removed-tree-gate` (`make ci-needs-judge`) waits for every call and requires their success (ADR-0603 decisions 37 and 38).
+
+- It has no `inputs`. The definition that runs is that of the selected commit's tree, so the person who starts it cannot change what is checked
+- `removed-tree-gate` runs only on a manual trigger that selected a branch and is skipped on a Pull Request, so its name is not made required. `deploy-source-check-<env>` reads the run instead ("Path to deploy branches")
+- A later push or a later start does not cancel it. When the same commit has several runs, the success of one is enough, and a success completed by re-running only the failed jobs also counts
+- Starting it with a work branch as `--ref` checks everything before the merge. That run does not count for a promotion
+- `secret-scan.yaml`, called by it on the tree after removal, scans the same range as on a push to a line
+- `make required-check-lint` holds it to this shape: it triggers only on the generated `pull_request` and `workflow_dispatch`, and `removed-tree-gate` waits for exactly the calls
+
+<!-- remover:end -->
+### Manual verification
+
+`scheduled-verify.yaml` calls every required check determined by the tree alone, those with `select` included, against the ref chosen on manual dispatch
 (the manual-run row of ADR-0401 decision 8). The `make tag-*` targets that create a new tag dispatch it by this file name on `production`,
 record the results in the Release, and stop before the tag if a required result is missing ([`docs/setup/release.md`](../../docs/setup/release.md)). It has no judgment job (`line-gate`). This keeps the manual run's
 check-runs out of the `line-gate` context that promotion waits for. It has no notification: whoever dispatches it reads the result.
 `make required-check-lint` confirms that it triggers only on `workflow_dispatch` without `inputs`
-and calls the same set of checks as line verification without conditions (`if:`, `needs:`).
+and calls that set of checks without conditions (`if:`, `needs:`).
 
 - `secret-scan.yaml` scans the entire history on the schedule trigger and on manual dispatch.
   Failures of the weekly `secret-scan-schedule.yaml` reach the security channel
@@ -142,7 +164,7 @@ and reports with native jobs the target-dependent contexts (the source check and
 plan judgment) that its ruleset (`<branch>`) directly requires. `deploy-gate.yaml` (marker `# branch-set: deploy-env`) reports what is common
 to all targets.
 The context of a job inside a reusable workflow is prefixed with the caller's name and does not match the required name. A promotion
-Pull Request does not rerun the code checks; it waits for line verification's `line-gate` ("Line verification").
+Pull Request does not rerun the code checks; it waits for line verification's `line-gate` ("Line verification"), and `deploy-source-check-<env>` also requires the removal verification where the head's tree holds it.
 
 | workflow | job | What it reports |
 | --- | --- | --- |
@@ -171,7 +193,7 @@ Pull Request does not rerun the code checks; it waits for line verification's `l
   if a shape the admission code does not know (a kind of `ci.mk` entry point or a non-entry target, a field of the egress declaration, the names of workflow jobs, artifacts, or run-names,
   keys of the admission output, a make entry point called on the base commit) enters a line, promotions carrying that change stop at every target. First land only the admission code
   change and promote it to every deploy branch that has an env, then add the shape (ADR-0603 decision 52). Exclusions that the registry-to-entry-point correspondence
-  tests need during that time are removed in the change that adds the shape. A line Pull Request with the order reversed is failed by `promotion-compat.yaml`, judged by the gate
+  tests need during that time are removed in the change that adds the shape. A line Pull Request with the order reversed is failed by `promotion-compat.yaml`, which the line rulesets require directly
   (ADR-0603 decision 50). This check builds the admission tool from `scripts` at the tip of each deploy branch (`refs/remotes/origin/<branch>`)
   and has it read the merge tree. The `scope` in `checks.json` is `pr`, so line verification does not wait for it (decision 51)
 - `call-trivy-release-gate` calls `trivy-release-gate.yaml` unconditionally, because the trigger's `branches:` limits base
@@ -181,28 +203,29 @@ Pull Request does not rerun the code checks; it waits for line verification's `l
 
 A context that a ruleset directly requires **must be reported** before merge. GitHub does not read a check with no report
 as "not applicable"; it keeps waiting — the Pull Request never becomes mergeable. Therefore the `pull_request` of the workflow that reports that context
-has no `paths:`, and `branches:` is limited to a list generated from `branches.json` with the marker `# branch-set: <set>`
-(ADR-0603 decision 16). `line-gate` reports on push.
+has no `paths:`, and `branches:` is limited to a list generated from `branches.json`, either with the marker `# branch-set: <set>`
+or between the check-triggers markers (ADR-0603 decision 16). `line-gate` reports on push.
 
 `make required-check-lint` takes the `rulesets/` declarations, `checks.json`, and `branches.json` as input and checks the following (ADR-0603 decisions 19 and 20; the full rules
 are in the `required-check-lint/` row of [`scripts/README.md`](../../scripts/README.md)).
 
-- Exactly one job reports each directly required context; it does not call a reusable workflow and has no `name:`;
-  its workflow has no `workflow_call`; and `pull_request` has the shape above. If `branches:` is placed, its marker's
+- Exactly one job reports each directly required context; it does not call a reusable workflow and has no `name:` or `strategy:`;
+  its workflow has no `workflow_call`; and `pull_request` has the shape above. If `branches:` is placed, except between the check-triggers markers of a check the line rulesets require, its marker's
   set is the same as the target of the ruleset that requires the context (`gate` for the line rulesets; `deploy-env` if the ruleset of every deploy branch requires it;
   `deploy-env:<that env>` if only one does). The workflow of a context required by the ruleset of a deploy branch has, in `pull_request` `types`,
   `opened`, `synchronize`, `reopened`, `edited`
-- The line ruleset's required checks are exactly the one `ci-gate`
+- The line ruleset's required checks are exactly `ci-gate`, `promotion-compat` and `commitlint`
 - Between the check-triggers markers of the workflows of checks that start themselves and of `removal-gate.yaml` and `plan-gate.yaml` (the triggers, the run title, and the workflow's
   `concurrency`), the text is the same as what `make check-triggers-apply` writes from the declaration. No other workflow has the markers, no two checks share one workflow,
   no check uses the name of a grouping workflow, and no workflow absent from the declaration starts on a Pull Request to a line
 - `ci-gate.yaml` triggers only on `pull_request`, its `concurrency` is only the fixed group and `cancel-in-progress: true`, and it has only job `ci-gate`.
-  That job has only `runs-on`, `timeout-minutes` (longer than the 60-minute polling limit), `permissions` (only `actions: read`, `contents: read`, and `pull-requests: read`), and `steps`,
-  and its steps, besides the egress-generated triple, are exactly a checkout without `ref`, setup-go, fetching the Go modules, and `make ci-gate-poll`
-- `line-verify.yaml` triggers only on `push`, that push includes every line without path filtering, and it has only job `line-gate`. The job has the same shape as `ci-gate`,
+  That job has only `runs-on`, `timeout-minutes`, `permissions`, and `steps`, and its steps, besides the egress-generated triple, are exactly a checkout without `ref`, setup-go,
+  fetching the Go modules, and the judgment. The judgment's `make` target and environment variables, the exact `permissions`, and the lower limit of `timeout-minutes` are those of `gatePoll` in
+  `scripts/workflow/required-check-lint/pollgate.go`
+- `line-gate.yaml` triggers only on `push`, that push includes every line without path filtering, and it has only job `line-gate`. The job has the same shape as `ci-gate`,
   with its own fixed group, `permissions` of only `actions: read` and `contents: read`, a checkout that does not fetch the history, and `make ci-line-poll`
 - `removal-gate.yaml` and `plan-gate.yaml` call each of their checks exactly once as `call-<name>`, with fixed `needs`, `if:`, and `uses:` and with the
-  `permissions` and `secrets` built from the called workflow's declaration, and their only other job is `select` (`plan-gate.yaml` also has `detect-infra-code`).
+  `permissions` and `secrets` built from the called workflow's declaration, and their only other jobs are `select`, `detect-infra-code` in `plan-gate.yaml`, and `removed-tree-gate` in `removal-gate.yaml`.
   The gate reads only the conclusion of the grouped run, so a call skipped on a condition that differs from the declaration would turn green without the check running.
   The `call-<name>` of a plan check has `needs: [select, detect-infra-code]` and an `if:` with `needs.detect-infra-code.result == 'success'` as one term of the conjunction
   ("Dependency on infra-code detection")
@@ -233,7 +256,7 @@ and the checks a grouping workflow starts are called from `removal-gate.yaml` or
 the workflow does not skip on its own conditions (ADR-0603 decisions 16, 17, and 19).
 
 - **Their `pull_request` trigger, and their `push` trigger if line verification waits for them, are only the generated ones.** The workflow of a check that starts itself places these only between the check-triggers markers ("Pull Request gate").
-  The checks a grouping workflow starts trigger on neither.
+  The checks a grouping workflow starts trigger on neither, and `removal-gate.yaml` has the generated `workflow_dispatch` in place of `push`.
   A `schedule` trigger, and the `push` trigger of a check line verification does not wait for (code scanning after a merge to a protected branch, etc.), may be held by the workflow itself
 - **A job `if:` may be placed only when its value is exactly `always()`,** except in the job `comment` below. If a check's workflow skips a job on its own condition,
   the run ends in success without checking. `always()` is a condition on the side that runs the job and creates no skip
@@ -243,7 +266,7 @@ the workflow does not skip on its own conditions (ADR-0603 decisions 16, 17, and
   inspected (such as conditions inside the shell of `run:`), are owned by the `required-check-lint/` row of [scripts/README.md](../../scripts/README.md)
 - **In a check, only the job `comment` writes to the Pull Request.** The jobs that run the check execute code fetched from outside, so their token has no `pull-requests: write`. The check job hands over
   the status and the title as job outputs and the body as an artifact, and `comment` waits for every other job, downloads the body, and calls `upsert-pr-comment`. It inspects nothing, so it is the one job that skips
-  on its own condition (it runs only on a Pull Request) and the one job with `continue-on-error` (ADR-0603 decision 17). `make required-check-lint` holds it to that shape; a job of that name with any other step is an ordinary check job.
+  on its own condition (it runs only on a Pull Request, and in most checks only when there is something to write; "Result comments") and the one job with `continue-on-error` (ADR-0603 decision 17). `make required-check-lint` holds it to that shape; a job of that name with any other step is an ordinary check job.
   A workflow that calls the check still grants `pull-requests: write`, because GitHub does not let a called job exceed its caller; the check jobs do not receive it.
   If the download itself fails, the comment reads as cut off although the check finished; the verdict of the check is unchanged.
   On a Pull Request from a fork the token is read-only, so no comment appears and the verdict is unchanged
@@ -401,16 +424,16 @@ fails on drift ("branches.json" in [`.github/settings/README.md`](../settings/RE
   `staging`) is a merge commit with the same tree that has this head as its second parent, and in the latest
   attempt of the apply for the push to that tip, the identity and workload applies succeeded. It does not add required contexts. The merge is performed only when
   `make promotion-order-check PR=<number> HEAD=<SHA>`, run just before the merge, ends with the line `promotion-order: verdict accept`
-- **Promotion carries only commits whose line verification succeeded.** The `admin` ruleset requires `deploy-source-check-admin`, plan, and
+- **Promotion carries only commits whose line verification, and removal verification where the tree holds it, succeeded.** The `admin` ruleset requires `deploy-source-check-admin`, plan, and
   `line-gate`,
   and does not require `ci-gate`. A promotion Pull Request does not rerun the code checks;
-  it waits for the head commit's `line-gate` ("Line verification") (ADR-0601 decision 10)
-- **The success of line verification is verified by run, not by name (ADR-0603 decisions 31 and 38).** Required checks are matched only by name and reporting app,
+  it waits for the head commit's `line-gate` ("Line verification"), and where the tree holds the removal verification, `deploy-source-check-<env>` fails until that succeeds too (ADR-0601 decision 10)
+- **The success of both verifications is verified by run, not by name (ADR-0603 decisions 31 and 38).** Required checks are matched only by name and reporting app,
   and can be satisfied by a `pull_request` workflow in the head tree running a job of the same name. `deploy-source-check-<env>`,
-  in addition to the three above, confirms that the head commit has a `line-verify.yaml` run triggered by a push to the default branch, that its latest
+  in addition to the three above, confirms that the head commit has a run of the line verification (the workflow file that the head's tree holds) triggered by a push to the default branch, that its latest
   attempt succeeded, and that job `line-gate` of that attempt succeeded, using the trigger event, branch,
   workflow file, and attempt and job conclusions that GitHub attaches to the run. After reading the job results it re-reads the run, and if the attempt, status, or conclusion
-  changed (a rerun started), it does not count as success. A run missing record fields is an unreadable error even if other runs succeeded
+  changed (a rerun started), it does not count as success. It requires a manually started `removal-gate.yaml` run and its job `removed-tree-gate` in the same way when the head's tree holds the removal verification. A run missing record fields is an unreadable error even if other runs succeeded
 - **Promotion merge procedure (ADR-0603 decision 31).** For every deploy branch, do the following in order. The job definition is the head tree's, so
   re-take the same verification locally and pin the merge to the verified head
   1. After `git fetch origin`, run `make promotion-source-check PR=<number> HEAD=<SHA>` and proceed only on 0. On success it
@@ -986,6 +1009,13 @@ Dependency Review is the exception: it comments on a pass too, because the comme
 overwrites its own red comment in place with the green result. The reader learns that the failure was resolved
 in the place where it was reported — not by noticing an absence.
 
+**`comment` does not start when it would write nothing.** The last step of the check job, `find-pr-comments`, answers whether every status is `success`,
+every body exists, and no comment holds one of the markers. Comments that cannot be read leave the answer empty.
+The `if:` of `comment` skips it only when the check job succeeded, that answer is `true`, every status is `success`, and every artifact ID is present;
+a failed or cut-off check job therefore still starts it. Once skipped, `comment` downloads nothing, so a failed download is not reported either.
+The step only reads (`pull-requests: read`) and ends in success whatever it finds, but its time (up to about 25 seconds) counts toward the job's `timeout-minutes`. `make required-check-lint` holds the whole shape (the `lib/commentjob/` row of
+[scripts/README.md](../../scripts/README.md)). `repo-lint` posts many comments on conditions of their own and keeps `comment` starting every time.
+
 **The verdict is derived from the positive side.** If a preceding step emits a `status`, pass it; if the clean state is expressed by a count or
 flag, test that value itself (`steps.<id>.outputs.count == '0' && 'success' || 'findings'`).
 Do not test the findings side. The difference shows **when the producing step did not run** —
@@ -1036,8 +1066,13 @@ yet gets 15 minutes.
 | `go-lint.yaml:go-lint` | 25 | Runs golangci-lint and gofmt in sequence. Computed as for `tf-lint` (3.1 + 1.8 minutes, margin 15 / 3.1) |
 | `deploy-gate-<env>.yaml:detect-infra-code`, `plan-gate.yaml:detect-infra-code`, `terraform-apply.yaml:apply-infra-code-gate`, `terraform-apply.yaml:apply-resource-order-check`, `terraform-apply.yaml:apply-layer-check`, `terraform-apply.yaml:apply-root-check` | 15 | No measurable completed run (new) |
 | `removal-gate.yaml:select`, `plan-gate.yaml:select` | 10 | No measurable completed run (new). Runs only the change judgment (`make ci-changes`) |
+| `removal-gate.yaml:removed-tree-gate` | 10 | No measurable completed run (new). Runs only the judgment of `needs` (`make ci-needs-judge`) <!-- remover:line --> |
 | The job `comment` of each check | 10 | Measured at most 94 seconds. Only downloads the body and posts it |
-| `ci-gate.yaml:ci-gate` | 70 | Longer than the 60-minute polling limit of `make ci-gate-poll`, so that the gate reaches its own verdict before the job is cut off |
+<!-- sample:replace-begin -->
+| `ci-gate.yaml:ci-gate` | 10 | No measurable completed run (new). Only compares the declarations (`make ci-gate-compare`) |
+<!-- sample:replace-with -->
+<!-- = | `ci-gate.yaml:ci-gate` | 70 | Longer than the 60-minute polling limit of `make ci-gate-poll`, so that the gate reaches its own verdict before the job is cut off | -->
+<!-- sample:replace-end -->
 | The 3 jobs of `terraform-unlock.yaml` | 15 | Same as above (new). Unlike the apply job, does not call terraform |
 | `terraform-apply.yaml:revert-plan`, `terraform-apply.yaml:revert-push` | 15 | Same as above (new). Does not call terraform |
 | The 2 plan body jobs of `deploy-gate-admin.yaml`, the 2 apply jobs of `terraform-apply.yaml`, the 2 drift jobs of `terraform-drift.yaml` | 30 | Calls the AWS API. Set shorter than the role session (3600 seconds) |
@@ -1053,8 +1088,10 @@ yet gets 15 minutes.
 | `sample-remove-scan.yaml:folded-language-tree` | 25 | No measurement of a completed run (new). Removes every area in four orders in one leg per language, compares the trees, and runs the Go tests on the last one <!-- doc-language:line --> |
 | `sample-remove-scan.yaml:removed-tf-validate-test`, `sample-remove-tree.yaml:removed-tf-policy` | 45 | No measurement of a completed run (new). On the removed tree, runs the same scope as `terraform-gates.yaml:tf-validate-test`, and the scope of `tf-policy-rego` and `tf-policy-plan` combined into one job. Each limit is set the same as the corresponding job <!-- remover:line --> |
 | `sample-remove-scan.yaml:removed-tf-lint` | 15 | No measurement of a completed run (new). On the removed tree, runs the same checks as `terraform-gates.yaml:tf-lint` (excluding moved-detect, which compares against the first parent) and `infra-code-gate.yaml:infra-code-gate` <!-- remover:line --> |
-| `sample-remove-scan.yaml:removed-iac-scan` | 45 | No measurement of a completed run (new). On the removed tree, runs the four Security tools (each job's limit is 15) in sequence in one job <!-- remover:line --> |
-| `checkov.yaml:checkov`, `kics.yaml:kics`, `semgrep.yaml:semgrep`, `trivy-secret.yaml:trivy-secret` | 15 | No measurable completed run (new) |
+| `sample-remove-scan.yaml:removed-iac-scan` | 45 | No measurement of a completed run (new). On the removed tree, runs the four Security tools in sequence in one job (`make iac-scan`) <!-- remover:line --> |
+| `iac-scan.yaml:iac-scan` | 40 | Runs Checkov, KICS and Semgrep in sequence. Computed as for `tf-lint` (4.4 + 2.8 + 3.2 minutes, margin 15 / 4.4). Each scan step is limited to 10 minutes, which leaves the rest of the job time to report |
+| `cooldown.yaml:cooldown` | 20 | Checks the tool versions and the Go modules in sequence. Computed as for `tf-lint` (2.1 + 2.0 minutes, margin 10 / 2.1) |
+| `trivy-secret.yaml:trivy-secret` | 15 | No measurable completed run (new) |
 | `image-scan.yaml:scan` | 45 | No measurable completed run (new). The go_tools stage installs nearly 20 tools with mise before building the image |
 | `image-scan.yaml:upload` | 10 | No measurable completed run (new). Only uploads SARIF |
 | `secret-scan.yaml:secret-scan` | 30 | Measured on Pull Requests only. The weekly run (called by `secret-scan-schedule.yaml`) scans the whole history and has no completed run. Runs gitleaks and trufflehog (15 each) in sequence in one job. The limit is their sum |
@@ -1166,7 +1203,7 @@ Go has no equivalent of `min-release-age`. There is no means to make `go get` sa
 This inverts the relationship between tool and gate — pnpm rejects at resolution time, so the resolver is the gate, but
 here **the check is the gate itself**, and if it only reports, the window exists nowhere.
 
-`go-cooldown.yaml` gates on Pull Requests, and its targets are only the requires the change added or updated.
+The `go-cooldown` step of `cooldown.yaml` gates on Pull Requests, and its targets are only the requires the change added or updated.
 What is already in `go.mod` is left in place, and the window applies from now on — inherited state is not allowed to hold every branch
 hostage. Only **direct** requires fail. Indirect versions are chosen by MVS and can be placed above the direct dependency's own lower bound.
 A Pull Request cannot lower those, so failing them would produce a red with no remedy.
@@ -1365,6 +1402,7 @@ Reusable composite actions are placed in [`.github/actions/`](../actions/).
 | `setup-mise` | Installs the pinned mise after verifying its digest, then installs the tools the caller names |
 | `go-modules` | Restores the Go module cache keyed on `scripts/go.sum`, downloads with retries and verifies, and saves only on a miss |
 | `upsert-pr-comment` | Upserts a PR comment by marker (detect existing → update / create). `status: success` updates an existing one but does not create a new one |
+| `find-pr-comments` | Answers `quiet: true` only when a check has nothing to post and no earlier comment to update. The markers, statuses and body files are the ones the job `comment` uses |
 | `notify-detail` | Trims a scan's Markdown summary down to the finding rows only, so detection notifications can name findings without carrying prose meant for PR comments |
 | `upsert-report-issue` | Writes a periodic report to a single issue using the title as the identity key. The caller chooses `open` (create / update), `close`, or `keep` (do nothing) |
 

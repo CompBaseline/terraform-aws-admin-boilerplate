@@ -2,17 +2,12 @@ package releaserecord
 
 import (
 	"io/fs"
-	"maps"
 	"path"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
-	"scripts/lib/commentjob"
 	"scripts/lib/releasecheckdecl"
+	"scripts/lib/workflowjobs"
 	"scripts/lib/xerrors"
 )
 
@@ -126,284 +121,32 @@ func hasTests(fsys fs.FS, dir string) (bool, error) {
 	return false, nil
 }
 
-// CheckJob は、宣言の検査の job。Name は展開した名前、CommentOnly は、結果を Pull Request へ書くだけの job
-// （[commentjob.Is]）かどうか。Pull Request の外の run では必ず飛ぶので、飛んでも検査は欠けない。
-type CheckJob struct {
-	Name        string
-	CommentOnly bool
-}
+// CheckJob は、宣言の検査の job。
+type CheckJob = workflowjobs.Job
 
-type workflowJobs struct {
-	// commentOnly は、結果を Pull Request へ書くだけの job の id の集合。名前では決めない。
-	commentOnly map[string]bool
-	Jobs        map[string]struct {
-		Uses     string `yaml:"uses"`
-		Name     string `yaml:"name"`
-		Strategy *struct {
-			Matrix yaml.Node `yaml:"matrix"`
-		} `yaml:"strategy"`
-	} `yaml:"jobs"`
-}
-
-// matrixExpr は、job の名前の中の、matrix の値か job の数を指す式。
-var matrixExpr = regexp.MustCompile(`\$\{\{\s*(?:matrix\.([A-Za-z0-9_-]+)|(strategy\.job-total))\s*\}\}`)
-
-// jobNames は、job id の、GitHub が付ける名前を返す。matrix を持たなければ1つで、名前（無ければ id）。matrix を
-// 持てば、展開ごとに1つで、名前の中の `${{ matrix.<キー> }}` と `${{ strategy.job-total }}` を値で置き換えたもの
-// （名前が無ければ `<id> (<値>, ...)`）。matrix は、キーごとに字面の列を持つ map に限る。include・exclude・式の
-// matrix、置き換えられない式を持つ名前、展開して重なる名前は ErrTargets（決めずに通すと、展開の欠けを見落とす）。
-func jobNames(p, id, name string, m *yaml.Node) ([]string, error) {
-	if m == nil || m.IsZero() {
-		return plainJobName(p, id, name)
-	}
-	if m.Kind != yaml.MappingNode || len(m.Content) == 0 {
-		return nil, xerrors.Wrapf(ErrTargets, "%s の %s の matrix は、キーごとの列を持つ map ではありません", p, id)
-	}
-	keys, values, err := matrixValues(p, id, m)
-	if err != nil {
-		return nil, err
-	}
-
-	combos := matrixCombos(keys, values)
-	total := strconv.Itoa(len(combos))
-	out := make([]string, 0, len(combos))
-	seen := map[string]bool{}
-	for _, c := range combos {
-		got, err := expandJobName(p, id, name, keys, c, total)
-		if err != nil {
-			return nil, err
-		}
-		if seen[got] {
-			return nil, xerrors.Wrapf(ErrTargets, "%s の %s の展開した名前 %q が重なります", p, id, got)
-		}
-		seen[got] = true
-		out = append(out, got)
-	}
-
-	return out, nil
-}
-
-// plainJobName は、matrix を持たない job id の名前（無ければ id）を1つ返す。名前が式を持てば ErrTargets。
-func plainJobName(p, id, name string) ([]string, error) {
-	if strings.Contains(name, "${{") {
-		return nil, xerrors.Wrapf(ErrTargets, "%s の %s の名前 %q の式を決められません", p, id, name)
-	}
-	if name == "" {
-		name = id
-	}
-
-	return []string{name}, nil
-}
-
-// matrixValues は、matrix の map の node（m）のキーを書かれた順に、キーごとの値の字面の列とともに返す。include・exclude、
-// 空か列でない値、整数か文字列の字面でない値は ErrTargets。
-func matrixValues(p, id string, m *yaml.Node) ([]string, map[string][]string, error) {
-	var keys []string
-	values := map[string][]string{}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		key, val := m.Content[i].Value, m.Content[i+1]
-		if key == "include" || key == "exclude" || val.Kind != yaml.SequenceNode || len(val.Content) == 0 {
-			return nil, nil, xerrors.Wrapf(ErrTargets, "%s の %s の matrix の %s から展開を決められません", p, id, key)
-		}
-		for _, v := range val.Content {
-			// 名前に出る字面が決まる、整数と文字列に限る（小数や真偽値は、名前での表し方が変わりうる）。
-			if v.Kind != yaml.ScalarNode || (v.Tag != "!!int" && v.Tag != "!!str") || strings.Contains(v.Value, "${{") {
-				return nil, nil, xerrors.Wrapf(ErrTargets, "%s の %s の matrix の %s に、整数か文字列の字面でない値 %q があります", p, id, key, v.Value)
-			}
-			values[key] = append(values[key], v.Value)
-		}
-		keys = append(keys, key)
-	}
-
-	return keys, values, nil
-}
-
-// matrixCombos は、keys の順に values の値を組み合わせた展開を、前のキーほど外側に回して返す。
-func matrixCombos(keys []string, values map[string][]string) [][]string {
-	combos := [][]string{{}}
-	for _, k := range keys {
-		var next [][]string
-		for _, c := range combos {
-			for _, v := range values[k] {
-				next = append(next, append(slices.Clone(c), v))
-			}
-		}
-		combos = next
-	}
-
-	return combos
-}
-
-// expandJobName は、展開 c（keys の順の値）の job の名前を返す。名前が無ければ `<id> (<値>, ...)`、在れば
-// `${{ matrix.<キー> }}` を値に、`${{ strategy.job-total }}` を展開の数 total に置き換えたもの。matrix に無いキーを
-// 指す式と、置き換えられない式は ErrTargets。
-func expandJobName(p, id, name string, keys, c []string, total string) (string, error) {
-	if name == "" {
-		return id + " (" + strings.Join(c, ", ") + ")", nil
-	}
-	var bad error
-	got := matrixExpr.ReplaceAllStringFunc(name, func(e string) string {
-		sub := matrixExpr.FindStringSubmatch(e)
-		if sub[2] != "" {
-			return total
-		}
-		i := slices.Index(keys, sub[1])
-		if i < 0 {
-			bad = xerrors.Wrapf(ErrTargets, "%s の %s の名前が matrix に無いキー %s を指します", p, id, sub[1])
-
-			return e
-		}
-
-		return c[i]
-	})
-	if bad != nil {
-		return "", bad
-	}
-	if strings.Contains(got, "${{") {
-		return "", xerrors.Wrapf(ErrTargets, "%s の %s の名前 %q の式を決められません", p, id, name)
-	}
-
-	return got, nil
-}
-
-func readJobs(fsys fs.FS, p string) (workflowJobs, error) {
-	raw, err := fs.ReadFile(fsys, p)
-	if err != nil {
-		return workflowJobs{}, xerrors.Wrapf(ErrTargets, pathErrFormat, p, err)
-	}
-	src, err := commentjob.Read(p, string(raw))
-	if err != nil {
-		return workflowJobs{}, xerrors.Wrapf(ErrTargets, pathErrFormat, p, err)
-	}
-	w := workflowJobs{commentOnly: map[string]bool{}}
-	if err := src.Root.Decode(&w); err != nil {
-		return workflowJobs{}, xerrors.Wrapf(ErrTargets, pathErrFormat, p, err)
-	}
-	for _, j := range src.Jobs {
-		w.commentOnly[j.ID] = commentjob.Is(src, j)
-	}
-	if len(w.Jobs) == 0 {
-		return workflowJobs{}, xerrors.Wrapf(ErrTargets, "%s に job がありません", p)
-	}
-
-	return w, nil
-}
-
-// checkJobs は、検査ごとに、scheduled-verify の `call-<検査>` が呼ぶ workflow の job の名前（jobNames）を辞書順で返す。
-// scheduled-verify の job が name か strategy を持つ、呼び出しの job が無い、リポジトリの中の workflow を呼ばない、呼ばれる workflow に job が無い、名前を決められない、
-// 2つの job が同じ名前になる（1つの job の結果を2つに数えてしまう）、は ErrTargets。
+// checkJobs は、検査ごとに、scheduled-verify の `call-<検査>` が呼ぶ workflow の job（[workflowjobs.Jobs]）を返す。
+// scheduled-verify の job が name か strategy を持つ、呼び出しの job が無い、名前を決められない、は ErrTargets。
 func checkJobs(fsys fs.FS, checks []string) (map[string][]CheckJob, error) {
-	verify, err := readJobs(fsys, VerifyWorkflow)
+	read := func(p string) ([]byte, error) { return fs.ReadFile(fsys, p) }
+	// 名前か matrix を持つ job は、ほかの検査の `call-<検査> / <job>` を名乗れる。
+	renamed, err := workflowjobs.Renamed(read, VerifyWorkflow)
 	if err != nil {
-		return nil, err
+		return nil, xerrors.Wrapf(ErrTargets, "%v", err)
 	}
-
-	// 名前か matrix を持つ job は、ほかの検査の `call-<検査> / <job>` を名乗れる。持たなければ、GitHub が付ける名前は id である。
-	for _, id := range slices.Sorted(maps.Keys(verify.Jobs)) {
-		if j := verify.Jobs[id]; j.Name != "" || j.Strategy != nil {
-			return nil, xerrors.Wrapf(ErrTargets, "%s の %s は、name と strategy を持てません", VerifyWorkflow, id)
-		}
+	if len(renamed) > 0 {
+		return nil, xerrors.Wrapf(ErrTargets, "%s の %s は、name と strategy を持てません", VerifyWorkflow, strings.Join(renamed, "・"))
 	}
 
 	out := map[string][]CheckJob{}
 	for _, c := range checks {
-		called, err := calledWorkflow(verify, c)
+		called, err := workflowjobs.Called(read, VerifyWorkflow, "call-"+c)
 		if err != nil {
-			return nil, err
+			return nil, xerrors.Wrapf(ErrTargets, "検査 %s: %v", c, err)
 		}
-		want, err := calledJobs(fsys, called)
-		if err != nil {
-			return nil, err
-		}
-		out[c] = want
-	}
-
-	return out, nil
-}
-
-// calledWorkflow は、scheduled-verify の `call-<c>` が呼ぶリポジトリの中の workflow の位置を返す。呼び出しの job が
-// 無いか、リポジトリの中の workflow を呼ばなければ ErrTargets。
-func calledWorkflow(verify workflowJobs, c string) (string, error) {
-	caller, ok := verify.Jobs["call-"+c]
-	if !ok {
-		return "", xerrors.Wrapf(ErrTargets, "%s に検査 %s を呼ぶ job call-%s がありません", VerifyWorkflow, c, c)
-	}
-
-	return localWorkflow(VerifyWorkflow, "call-"+c, caller.Uses)
-}
-
-// localWorkflow は、workflow p の job id の uses が指すリポジトリの中の workflow の位置を返す。中を指さなければ ErrTargets。
-func localWorkflow(p, id, uses string) (string, error) {
-	called, ok := strings.CutPrefix(uses, "./")
-	if !ok || !strings.HasPrefix(called, ".github/workflows/") {
-		return "", xerrors.Wrapf(ErrTargets, "%s の %s がリポジトリの中の workflow を呼びません（%q）", p, id, uses)
-	}
-
-	return called, nil
-}
-
-// expandJob は、workflow（called）の job id を、matrix と、呼ぶ workflow の job に展開する。callers は、called までの呼び出し元の
-// workflow（called を含む）。
-func expandJob(fsys fs.FS, called, id string, w workflowJobs, callers []string) ([]CheckJob, error) {
-	j := w.Jobs[id]
-	var m *yaml.Node
-	if j.Strategy != nil && !j.Strategy.Matrix.IsZero() {
-		m = &j.Strategy.Matrix
-	}
-	names, err := jobNames(called, id, j.Name, m)
-	if err != nil {
-		return nil, err
-	}
-	var out []CheckJob
-	if j.Uses == "" {
-		for _, n := range names {
-			out = append(out, CheckJob{Name: n, CommentOnly: w.commentOnly[id]})
-		}
-
-		return out, nil
-	}
-	p, err := localWorkflow(called, id, j.Uses)
-	if err != nil {
-		return nil, err
-	}
-	inner, err := calledJobs(fsys, p, callers...)
-	if err != nil {
-		return nil, err
-	}
-	for _, n := range names {
-		for _, in := range inner {
-			out = append(out, CheckJob{Name: n + " / " + in.Name, CommentOnly: in.CommentOnly})
+		if out[c], err = workflowjobs.Jobs(read, called); err != nil {
+			return nil, xerrors.Wrapf(ErrTargets, "検査 %s: %v", c, err)
 		}
 	}
 
 	return out, nil
-}
-
-// calledJobs は、workflow（called）の job を、名前（jobNames）の辞書順で返す。reusable workflow を呼ぶ job は、GitHub が
-// 付けるとおり、`<呼ぶ job> / <呼ばれる job>` に展開し、書くだけの job かは、呼ばれる job の定義で決める。読めない、job が無い、名前を決められない、2つの job が同じ名前に
-// なる、呼び出しが輪になる、は ErrTargets。callers は、called に至る呼び出し元の workflow。
-func calledJobs(fsys fs.FS, called string, callers ...string) ([]CheckJob, error) {
-	if slices.Contains(callers, called) {
-		return nil, xerrors.Wrapf(ErrTargets, "%s の呼び出しが輪になっています", called)
-	}
-	w, err := readJobs(fsys, called)
-	if err != nil {
-		return nil, err
-	}
-	var want []CheckJob
-	for id := range w.Jobs {
-		jobs, err := expandJob(fsys, called, id, w, append(slices.Clone(callers), called))
-		if err != nil {
-			return nil, err
-		}
-		want = append(want, jobs...)
-	}
-	slices.SortFunc(want, func(a, b CheckJob) int { return strings.Compare(a.Name, b.Name) })
-	for i := 1; i < len(want); i++ {
-		if want[i].Name == want[i-1].Name {
-			return nil, xerrors.Wrapf(ErrTargets, "%s の2つの job が同じ名前 %q になります", called, want[i].Name)
-		}
-	}
-
-	return want, nil
 }

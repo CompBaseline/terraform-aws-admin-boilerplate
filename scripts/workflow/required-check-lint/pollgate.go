@@ -31,6 +31,8 @@ type pollSpec struct {
 	group string
 	// perms は、判定の job の permissions の全体。
 	perms map[string]string
+	// over は、job の timeout-minutes がこれより長くなければならない分。
+	over int
 }
 
 // fullCheckout は、変更の範囲を読む job の checkout の with。base の commit まで取る。
@@ -43,25 +45,53 @@ var linePoll = pollSpec{
 	checkout: map[string]string{"persist-credentials": "false"},
 	run:      "make ci-line-poll RUNNER_MODE=host",
 	env:      envOfLines([]string{"GITHUB_TOKEN: ${{ github.token }}"}),
-	group:    "line-verify-${{ github.ref }}",
+	group:    "line-gate-${{ github.ref }}",
 	perms:    map[string]string{"actions": "read", "contents": "read"},
+	over:     pollMinutes,
 }
 
-// gatePoll は、gate の workflow の形。
+// sample:begin
+
+// compareMinutes は、比べる gate の job に、.github/workflows/README.md の下限（10分）を課すための値。満たないと、runner の準備の
+// やり直しだけで打ち切られうる。
+const compareMinutes = 9
+
+// sample:end
+
+// sample:replace-begin
+// gatePoll は、run を問い合わせない gate の形（ADR-0603 決定18 の例外）。
 var gatePoll = pollSpec{
 	job:      gateJob,
 	event:    "pull_request",
 	checkout: fullCheckout,
-	run:      "make ci-gate-poll RUNNER_MODE=host",
+	run:      "make ci-gate-compare RUNNER_MODE=host",
 	env: envOfLines([]string{
 		"MERGE_SHA: ${{ github.sha }}",
 		"HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
-		"BASE_REF: ${{ github.base_ref }}",
-		"GITHUB_TOKEN: ${{ github.token }}",
 	}),
 	group: "ci-gate-${{ github.ref }}",
-	perms: map[string]string{"actions": "read", "contents": "read", "pull-requests": "read"},
+	perms: map[string]string{"contents": "read"},
+	over:  compareMinutes,
 }
+
+// sample:replace-with
+// = // gatePoll は、gate の workflow の形。
+// = var gatePoll = pollSpec{
+// = 	job:      gateJob,
+// = 	event:    "pull_request",
+// = 	checkout: fullCheckout,
+// = 	run:      "make ci-gate-poll RUNNER_MODE=host",
+// = 	env: envOfLines([]string{
+// = 		"MERGE_SHA: ${{ github.sha }}",
+// = 		"HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
+// = 		"BASE_REF: ${{ github.base_ref }}",
+// = 		"GITHUB_TOKEN: ${{ github.token }}",
+// = 	}),
+// = 	group: "ci-gate-${{ github.ref }}",
+// = 	perms: map[string]string{"actions": "read", "contents": "read", "pull-requests": "read"},
+// = 	over:  pollMinutes,
+// = }
+// sample:replace-end
 
 // pollMinutes は、問い合わせの時間切れ（ADR-0603 決定18）。判定の job の timeout-minutes はこれより長くする —— 先に job が
 // 打ち切られると、未着と未完の検査を名指せない。
@@ -98,7 +128,7 @@ func linePollFindings(in gateInput, byName map[string]wfDoc, failed map[string]b
 	case !ok:
 		return []lintreport.Finding{{
 			File: filepath.Join(in.workflowsDir, lineVerifyFile), Line: 1,
-			Message: fmt.Sprintf("%s がありません（%s の tree の検査の結果を判定する workflow です）", lineVerifyFile, in.checksPath),
+			Message: fmt.Sprintf("%s がありません（%s の線の検証が待つ検査の結果を判定する workflow です）", lineVerifyFile, in.checksPath),
 		}}
 	}
 	return append(lineVerifyTriggerFindings(d, in.branches.Lines.Prefixes()), pollWorkflowFindings(d, linePoll, in.download)...)
@@ -158,7 +188,7 @@ func pollConcurrencyFindings(d wfDoc, s pollSpec, add func(int, string, ...any))
 }
 
 // pollJobKeyFindings は、判定の job j が決めた key だけを持ち、permissions が s.perms とちょうど一致し、timeout-minutes が
-// 問い合わせの時間切れより長いことを検査します。needs と if: は、判定を skip させうる。
+// s.over より長いことを検査します。needs と if: は、判定を skip させうる。
 func pollJobKeyFindings(j wfJob, s pollSpec, add func(int, string, ...any)) {
 	allowed := []string{"runs-on", "timeout-minutes", "permissions", "steps"}
 	for i := 0; i+1 < len(j.node.Content); i += 2 {
@@ -170,8 +200,8 @@ func pollJobKeyFindings(j wfJob, s pollSpec, add func(int, string, ...any)) {
 		add(j.line, "の permissions は %s だけにします", yamlnode.JoinPairs(s.perms))
 	}
 	_, t := j.get("timeout-minutes")
-	if n, err := strconv.Atoi(yamlnode.Scalar(t)); err != nil || n <= pollMinutes {
-		add(j.line, "の timeout-minutes は %d より大きい整数にします。先に打ち切られると、未着と未完の検査を名指せません", pollMinutes)
+	if n, err := strconv.Atoi(yamlnode.Scalar(t)); err != nil || n <= s.over {
+		add(j.line, "の timeout-minutes は %d より大きい整数にします。先に打ち切られると、判定の理由を残せません", s.over)
 	}
 }
 

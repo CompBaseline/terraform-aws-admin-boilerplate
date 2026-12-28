@@ -102,6 +102,7 @@ than in an ordinary repository.
 
 12. The success of `terraform plan` is included in required. In a line's ruleset, the gate (decision 17) looks at the plan of each env that has that line as
     `from`. In the ruleset of a deployment branch that has an env, the plan of that env is required directly.
+    For the gate of a line, the exception of decision 18 is excluded. <!-- sample:line -->
 13. **Decision 12 is not derived from the criterion of decision 9.** The plan depends on state on the AWS side, and is not reproduced
     by a checkout alone. Admitting that it does not meet the criterion, it is placed as an exception for the following reason.
 
@@ -128,11 +129,12 @@ than in an ordinary repository.
     base and from the tree of the merge result, and decides once, when it starts, the set of checks that must run on that Pull Request. A check that must run by either declaration is a check that must run,
     and a check that either declaration counts in pass or fail is counted in pass or fail. A check absent from the declaration of the merge result's tree is not waited for when it has the mark of decision 18.
     **Only the declaration holds the condition for whether a check runs.** The trigger conditions of each check's workflow are generated from the declaration, and a check
-    does not skip a job by its own trigger condition. The one exception is a job that inspects nothing and only writes the check's result to the Pull Request; it runs only on the Pull Request event, and its result does not change the run's conclusion. The gate receives the result of each check that must run as the conclusion of the run that the Pull Request event started
+    does not skip a job by its own trigger condition. The one exception is a job that inspects nothing and only writes the check's result to the Pull Request; it runs only on the Pull Request event, and its result does not change the run's conclusion. The verdict job of the removal verification (decision 31) is not a check, so it is outside this rule. The gate receives the result of each check that must run as the conclusion of the run that the Pull Request event started
     for that check's workflow file against the commit of the Pull Request's head (the latest attempt of the newest run). Only a run whose title shows a Pull Request number and a base that match the number
     of the Pull Request being judged and its current base is counted, and, when the base has changed, only if the run was created after the last change of the base.
     Manual and automatic changes of the base are treated alike, and their times are read from the history of the Pull Request. Any other run is treated as not yet created. It does not read commit statuses or check runs.
     The gate succeeds only when all the checks that must run succeed and the head and the base of the Pull Request have not changed since the gate started. A base that was changed and then changed back counts as changed. Until 2 minutes after the gate starts, it does not decide pass or fail from the conclusions of runs. A check whose required is false is not counted in the gate's pass or fail, and appears only in the table of the judgment.
+    The exception of decision 18 is excluded from this decision. <!-- sample:line -->
 
     A check that inspects the tree after the samples are removed is marked in the declaration, and is selected not by path but by
     whether the change concerns the removal. There are two marks. One is for a check whose failure takes the context of the original work to fix; it is
@@ -151,10 +153,10 @@ than in an ordinary repository.
 
     A change to a file whose regions cannot be interpreted is treated as concerning the removal. When the diff cannot be taken, the set
     of checks that must run is treated as undeterminable (decision 18). The checks skipped because they were not selected
-    are run by the line verification (decision 37).
+    are run by the line verification or the removal verification (decision 37).
 
     <!-- doc-pair:begin -->
-    A translation (`<name>.ja.md`) is not counted as a path to be removed. A required check that always runs builds the tree of each language in memory and inspects it, and the line verification runs the checks skipped here.
+    A translation (`<name>.ja.md`) is not counted as a path to be removed. A required check that always runs builds the tree of each language in memory and inspects it, and the removal verification runs the checks skipped here.
     <!-- doc-pair:end -->
 18. The gate treats each of the following as a failure.
 
@@ -170,6 +172,19 @@ than in an ordinary repository.
     (an error in the definition and so on), the gate is not reported, and merge stops. The absence of a report is treated not as a pass but as
     not reported. What gets fixed is the gate's definition; it is not resolved by removing the gate from required (decision 15).
 
+    <!-- sample:begin -->
+    The gate of this repository only confirms that no check was removed from the declaration without permission, and finishes without reading the results of the checks. This is an exception for this repository only, by the owner's decision. The reason is that a gate that occupies a runner while it waits blocks the slots of the checks of the Pull Requests that proceed in parallel.
+
+    - Instead, whoever merges a Pull Request into a line runs the confirmation command (`make ci-verdict`) before the merge. With the same parts as the gate's judgment, the command reads the checks that must run under decision 17 once for the current head of that Pull Request, and fails on any of the failures this decision lists, on a run that is not completed, and on anything it cannot read. Instead of waiting for a time limit, it fails at once on a run that is not created or not completed.
+    - The confirmation is made right before the merge, with the same tools as the tip of the Pull Request's base.
+    - Merge by naming the head that passed the confirmation. When the head or the base moves after the confirmation, start again from the confirmation.
+    - The success of the gate is not taken as grounds that the Pull Request may be merged.
+    - Do not enable auto-merge. It would merge at the moment the gate succeeds.
+    - This exception does not reach the path into deployment branches. The line verification (decision 37) and the promotion admissions (decisions 31, 40, 43 and 46) decide pass or fail by reading the results.
+    - The gate treats a declaration of the merge result's tree that makes a check the base's declaration requires no longer required in the same way as the removal of the check. It fails unless the base's declaration holds, for that check, the mark that it may be removed and the reason.
+    - A change that adds a new shape (a key or a value) to the declaration first lands the side that reads it on the line, and changes the declaration in a later Pull Request. The reason is that the confirmation command reads the declaration with the tools of the tip of the base, and fails on a shape it does not know as one it cannot read.
+    <!-- sample:end -->
+
 ### Consistency checks
 
 19. The repository holds a mechanism that takes the ruleset declaration and the declaration of the mapping between checks and paths as input, and checks the following (ADR-0702).
@@ -180,8 +195,10 @@ than in an ordinary repository.
     - The trigger conditions and the run title of each declared check's workflow match those generated from the declaration, and no workflow file is held by two checks.
       No workflow absent from the declaration starts on a Pull Request into the gate's target branches
     - The jobs of the gate and the line verification hold only the steps that query the runs
-    - The set of checks the line verification (decision 37) receives matches the declaration in both directions
-    - The workflows whose results the line verification receives (for checks started together, the grouping workflow) start on pushes to the lines without being narrowed by path, and the check workflows do not skip jobs by their own conditions (except the job that only writes the result to the Pull Request, decision 17)
+      (the gate of this repository holds only the step that compares the declarations) <!-- sample:line -->
+    - The checks the line verification receives and the checks the removal verification calls (decision 37), taken together, match the declaration of the required checks determined by the tree alone in both directions, and do not overlap
+    - The workflows whose results the line verification receives start on pushes to the lines without being narrowed by path, and the check workflows do not skip jobs by their own conditions (except the job that only writes the result to the Pull Request, decision 17)
+    - The workflow of the removal verification starts only on Pull Requests and on a manual trigger without inputs, skips none of the checks it calls on a manual trigger, and holds a verdict job that runs only on a manual trigger that selected a branch, waits for all of those checks, and requires their success
     - The name of the line verification's context is not present in workflows that start on other events (decision 38)
 
 20. The checks of decision 19, the gate and the line verification take the declarations themselves as input. None of them holds its own list
@@ -245,7 +262,7 @@ than in an ordinary repository.
     The tree of the merge result matches the head's tree. The head commit has a run of the line verification (decision 37) started by a push to that line,
     whose latest attempt succeeded and whose line verification job succeeded —— this is confirmed not by the name of a check but by
     the triggering event, branch, workflow file and attempt that GitHub attaches to the run, and by the job's conclusion.
-    In a tree where the checks of the tree after removal (the checks that hold the marker of decision 17) are run together not by the line verification but by one run of a manual trigger that selects the line (this run is called the removal verification), it is additionally confirmed, by the same matching, that the run exists for the head commit and that its latest attempt and its verdict job succeeded. Which shape applies is decided by the line verification and removal verification workflows the head's tree holds, their triggering events, and whether the removal tool and the declaration of the removal checks exist. A tree that is none of the following three, and a tree that cannot be read, does not meet the condition. (1) A tree whose line verification also receives the results of the removal checks, and a tree in that earlier shape from which the removal tool has been removed. (2) A tree that holds the removal verification separately. (3) A tree of (2) from which the removal tool has been removed. The success of the removal verification is required only for (2). A change that takes the checks of the tree after removal out of the line verification changes the file name of the line verification's workflow at the same time. An admission that knows only the earlier shape finds no success of the line verification for a commit after that change, and does not let it through. When the same commit has two or more runs, the success of any one of them is enough. A success completed by re-running only the failed jobs also counts, because it is a result of the same commit.
+    In a tree where the checks of the tree after removal (the checks that hold the marker of decision 17) are run together not by the line verification but by one run of a manual trigger that selects the line (this run is called the removal verification), it is additionally confirmed, by the same matching, that the run exists for the head commit and that its latest attempt and its verdict job succeeded. Which shape applies is decided by the line verification and removal verification workflows the head's tree holds, their triggering events, and whether the removal tool and the declaration of the removal checks exist. A tree that is none of the following three, and a tree that cannot be read, does not meet the condition. (1) A tree whose line verification also receives the results of the removal checks, and a tree in that earlier shape from which the removal tool has been removed. (2) A tree that holds the removal verification separately. (3) A tree of (2) from which the removal tool has been removed. The success of the removal verification is required only for (2). A change that takes the checks of the tree after removal out of the line verification changes the file name of the line verification's workflow at the same time. An admission that knows only the earlier shape finds no success of the line verification for a commit after that change, and does not let it through. When the same commit has two or more runs, the success of any one of them is enough. A success completed by re-running only the failed jobs also counts, because it is a result of the same commit. The person who promotes starts the removal verification.
     As a result, the tree of a deployment branch always matches the tree of a commit that was reviewed on that line and passed the line verification and, where it exists, the removal verification.
     It is not limited by the head's branch name —— a branch matching a protection pattern can be newly created with write permission, but only administrators
     can change the default branch. Rulesets have no rule that limits a Pull Request's head, so this is checked
@@ -276,29 +293,39 @@ than in an ordinary repository.
 35. Declare one ruleset per kind of protected target, and do not layer them in the declaration. Each line prefix is one kind, and each deployment branch is one kind.
 
     - Every ruleset holds by itself all the rules its target needs: the rules of decisions 21–26 and the required status checks. That another ruleset holds a rule is no reason to omit it. Rules and values on which this ADR and the declared path of changes do not depend may differ per kind.
-    - The ruleset of each line prefix requires the gate. Creating a branch does not require the gate (`do_not_enforce_on_create`). The release and hotfix procedure (scripts/release/release) cuts a line from the tip of the declared base point, and that commit has no gate. Updates after creation go through the gate. At creation, the gate can be satisfied by a report of a context of the same name as in decision 34, so it does not guard by limiting the creating actor or the source of creation. Decision 31 guards the path into deployment branches.
+    - The ruleset of each line prefix requires the gate, the compatibility check of the promotion admission (decision 50) and the check of the commits (commitlint). Creating a branch requires none of them (`do_not_enforce_on_create`). The release and hotfix procedure (scripts/release/release) cuts a line from the tip of the declared base point, and that commit has no gate. Updates after creation go through the gate. At creation, the gate can be satisfied by a report of a context of the same name as in decision 34, so it does not guard by limiting the creating actor or the source of creation. Decision 31 guards the path into deployment branches.
     - The ruleset of each deployment branch directly requires `deploy-source-check-<destination>` (decision 31) for that destination, the plan of that destination's env, and the line verification. The admission for the prd destination (decisions 43 and 44) and the admission of egress allowances for each destination (decisions 46 and 48) run inside `deploy-source-check-<destination>`, and do not add contexts. `<destination>` is the env name the declaration of decision 1 maps to that deployment branch. Each context of the source check and the plan reports only the check result of its corresponding destination. These are required at the creation of the branch too, and following the tip of the destination (strict) is not required (Option I).
 
-    The target of every ruleset and the list of contexts it requires are generated: the target from the declaration of decision 1, the contexts from that declaration, the declaration of the checks (decision 17), and the names of the gate, the source check and the line verification. The check of the declaration fails when a protected target has no ruleset, when two rulesets have the same target, and when any one ruleset lacks a rule it must hold. When rulesets are split or replaced, old and new overlap in the actual state for that time only. Delete the old ones after confirming that the new ones exist as declared; the means of deletion refuses when it cannot confirm this.
+    The target of every ruleset and the list of contexts it requires are generated: the target from the declaration of decision 1, the contexts from that declaration, the declaration of the checks (decision 17), and the names of the gate, the compatibility check, the check of the commits, the source check and the line verification. The check of the declaration fails when a protected target has no ruleset, when two rulesets have the same target, and when any one ruleset lacks a rule it must hold. When rulesets are split or replaced, old and new overlap in the actual state for that time only. Delete the old ones after confirming that the new ones exist as declared; the means of deletion refuses when it cannot confirm this.
 36. Every deployment branch has an env. The check of decision 31 is done by a check that the ruleset of a deployment branch that has an env requires,
     so a deployment branch without an env has no place to impose it. The check of the declaration (decision 1) fails
     a deployment branch without an env.
-37. On each push to a line, all checks determined by the tree alone run against that commit's tree without being narrowed by path or by whether the change
-    concerns the removal (decision 17), and are reported in one context (the line verification). Each check's workflow starts itself on the push to the line, and the line
+37. On each push to a line, all checks determined by the tree alone, except those that inspect the tree after the removal (those that hold a marker of decision 17), run against that commit's tree
+    without being narrowed by path, and are reported in one context (the line verification). Each check's workflow starts itself on the push to the line, and the line
     verification's job receives the conclusions of the runs of the checks that the push of that commit started, querying them in the same form as the gate. When a later push comes to the
-    same line, the runs of the earlier push of each check and of the line verification are cancelled. As a result, the checks
-    the gate skipped have also run for commits that enter a deployment branch. A commit that did not become the tip of the line
+    same line, the runs of the earlier push of each check and of the line verification are cancelled.
+
+    All the excepted checks run once before the promotion, against the commit to be promoted (the removal verification). It is started by hand with the line selected; one workflow calls all of
+    them, and a verdict job confirms the success of all. A later push does not cancel it. They do not run on a push to a line because a failure whose fix takes the context of the original
+    work is meant to be found by the gate at the time of the change (decision 17), and the rest is expected to be fixable later in one batch. The check of the markers, the check that everything can be
+    removed, and the check of the Terraform format after the removal hold neither marker, so they remain in the line verification.
+
+    As a result, the checks the gate skipped have also run for commits that enter a deployment branch. A commit that did not become the tip of the line
     and a commit whose run was cancelled have no success of a run on a push to the line, so even when reachable they do not enter a deployment
-    branch (decision 31 confirms success by the run, not by the name).
+    branch. A commit whose tree holds the removal verification separately does not enter without that success (decision 31 confirms success by the run, not by the name). A repository from which
+    the removal tool has been removed has no removal verification.
+    The exception of decision 18 is excluded from what this decision says about the gate. <!-- sample:line -->
 38. Only a line verification context from a run started by a push to the line's ref counts as success. That name is not placed on a job in a workflow
     that starts on other events. The reason is that the check of a skipped job is counted as success for the same commit.
     The name alone cannot distinguish the triggering event, so the check of a Pull Request into a deployment branch
     confirms by the run's triggering event and workflow file, not by the name (decision 31).
+    For the removal verification, only a run of a manual trigger that selected the line's ref counts as success. Its verdict job is skipped when a Pull Request starts the workflow, so its name is not made required in a ruleset. The manual trigger has no inputs, and the definition of the workflow that runs is that of the tree of the commit being promoted, so the person who starts it cannot change what the checks do.
 39. **Decision 37 is not derived from the criterion of decision 9.** The line verification reports facts not about the change of a Pull Request but about
     the merged tree. Admitting that it does not meet the criterion, it is placed as an exception on the grounds that, when a promotion Pull Request does not re-run
     the checks, there is no other place to confirm that the tree entering a deployment branch passed all checks. The hostage-taking is limited to Pull Requests
     against deployment branches. When the line verification turns red for reasons outside the change, promotion
     stops. This cost is accepted; when the cause of red lies outside the change, do not remove it from required; fix the cause (the same as decision 15).
+    The removal verification is also placed as an exception for the same reason. When it turns red, do not remove a check; take it again on a commit that fixes the cause.
 
 ### Serializing promotion to admin
 
@@ -381,7 +408,7 @@ than in an ordinary repository.
 
 ### Compatibility of the promotion admission on lines
 
-50. A Pull Request into a line (decision 1) gets a compatibility check of the promotion admission, and it is required. This check examines the tree of that Pull Request's merge result with the code of the tip, at the time of judgment, of each deployment branch that has an env, and succeeds only when it confirms all of the following.
+50. A Pull Request into a line (decision 1) gets a compatibility check of the promotion admission, and the line's ruleset requires it directly. This check examines the tree of that Pull Request's merge result with the code of the tip, at the time of judgment, of each deployment branch that has an env, and succeeds only when it confirms all of the following.
 
     - The targets are all the deployment branches that have an env in the declaration of decision 1 of the Pull Request's base commit. That set matches the declaration of the merge result's tree.
     - The admission of decision 46 in each tip's code reads both trees in full, taking that tip's tree as the baseline tree and the merge result's tree as the candidate tree, with the same extraction and reading as the admission.
@@ -498,16 +525,20 @@ The shared rules are written once, and the number of rulesets is small. But rela
 - Each check being visible on the ruleset as an individual required context (reading the gate's declaration shows it)
 - Re-running all checks in a promotion Pull Request (replaced by the line verification)
 - The gate not occupying a runner while it waits
+  (the gate of this repository does not wait, so this is not given up; the exception of decision 18) <!-- sample:line -->
+- Stopping, on GitHub's side, the failure of a check on a Pull Request into a line of this repository (the exception of decision 18) <!-- sample:line -->
 - A re-run of a check's run changing the gate's judgment without re-running the gate
 - Writing a rule shared by all protected targets in one place (decision 35; the check of the declaration catches an omission)
+- Learning at the time of the change, or right after the merge into a line, of a failure that occurs only on the tree after the removal and is expected to be fixable later in one batch (decision 37; it is known before the promotion)
 
 ## Guarantee scope
 
 - Guaranteed: for CI trigger conditions and expressions that compare refs, the branch patterns have a single source.
   The declared protection settings match the actual state at the time the reconciliation check is run. A context a ruleset requires directly
   is always reported on the Pull Requests targeted by that ruleset. When the gate succeeds, all the checks the declaration said must run
-  succeeded in the newest runs that the Pull Request's events started against its head. A commit entering a deployment branch that has an env carries a success of the line verification.
+  succeeded in the newest runs that the Pull Request's events started against its head. A commit entering a deployment branch that has an env carries a success of the line verification and, when its tree holds the removal verification, a success of that too.
   For what was merged, what gets applied was confirmed as a plan
+  The exception of decision 18 is excluded from what this item says about the success of the gate. <!-- sample:line -->
 - Guaranteed (the admin admission): the admin admission succeeds only when the conditions of decisions 40 and 41 could be confirmed in the responses read.
   The merge script checks the admission record against re-fetched responses right before requesting the merge, and on a mismatch or when the judgment cannot be made, it does not
   request the merge. This check right before merge covers only merges that go through that script
@@ -522,8 +553,8 @@ The shared rules are written once, and the number of rulesets is small. But rela
   side). Comparing ref values moved to `env:`, or variables inside a shell, with strings outside the declaration.
   That norms and explanatory documents hold branch names (the fourth reader of decision 2 is not checked).
   That the actual number of approvers matches the declaration (decisions 7 and 21). That the declaration of the mapping between checks and paths covers the actual inputs of the checks.
-  That the rule for whether a change concerns the removal catches every change that alters the result on the tree after the removal (in either case,
-  if it does not, the gate skips them, and the line verification runs them on the line's push). That the declaration's classification of "checks determined by the tree alone" is
+  That the rule for whether a change concerns the removal catches every change that alters the result on the tree after the removal (if it
+  does not, the gate skips them; the line verification runs the former on the line's push, and the removal verification runs the latter before the promotion). That the declaration's classification of "checks determined by the tree alone" is
   correct. That a Pull Request in the same repository reports a context of the same name as the gate or the line verification in its own job
   (decision 34). The required judgment when the same commit has several gate checks of the same name (cancellation and re-run). That the gate's judgment code
   (scripts/release/ci-gate) is also from the Pull Request side. That a Pull Request rewrites the title of the runs of a check's workflow
@@ -540,6 +571,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
   agent using the same credentials. The approval workflow is started by the owner (ADR-0601 decision 19)
 - Not guaranteed (the prd admission): that after the admission, the predecessor's tip moves, or the predecessor's apply run is re-run and fails. That an apply that passed on the predecessor passes on prd (env/dev and env/stg are separate roots and state from env/prd, and prd-specific inputs, permissions and AWS state are not examined). That for a merge that does not go through the merge script, the admission is re-read right before the merge.
 - Not guaranteed (the admission of egress allowances): that right after a Pull Request with the same destination is created, reopened, or has its base changed, and before that admission's run is created, a merge completes on an earlier admission success for the same head (whether GitHub counts the earlier success in that interval is not in the documentation, and has not been confirmed in practice either). That two Pull Requests with the same destination created almost at the same time do not read each other because of a delay in reading GitHub's list. That the admission workflow does not start on those events. That between the admission and the merge, the apply run is re-run and its result changes (no redo right before merge is placed). That the deletion finished in real AWS (what is examined is the conclusion of the apply job). Allowances other than destination domains (loopback IPs, DNS policy). Calls that do not go through types (the backend, credential exchange), and the destinations of jobs that run Terraform without going through the `ci.mk` entry points. That state or real resources changed outside Terraform. Allowances narrowed before the baseline tree came to start this admission, other than those that do not surface because the tip's apply succeeded. That the candidate's generator and the base's reader produce different allowances from the same declaration. That a Pull Request rewrites the definition of a check's job (the same as decision 31). How an apply of a deletion whose destinations are blocked actually fails.
+- Not guaranteed in this repository: that the checks that must run succeeded when the gate succeeded. That the confirmation command counts only the runs after the last change of the base (decision 17) for a Pull Request whose base was changed and changed back —— when the change appears in GitHub's history later than the command waits, it can count a success from before the change, for the same head and the same base. Except for the checks the line's ruleset requires directly (decision 35), GitHub's screen shows the Pull Request as mergeable while a check is red or still running. Nothing stops a merge from the screen or a merge without running the confirmation command, and nothing detects that the command was forgotten. After the merge into the line, the line verification (decision 37) runs the checks of the tree again, except those that inspect the tree after the removal, and the tree does not enter a deployment branch when one fails. The checks that inspect the tree after the removal run in the removal verification (decision 37), started by hand before the promotion, and the tree does not enter a deployment branch without its success. Neither verification re-examines the following, however: the checks of the days since a version was published (cooldown), the check of the AWS CLI signature, the plans whose destination is the line, and, for a commit that did not become the tip, the check that compares with the first parent (moved-detect). A promotion Pull Request requires the plan of its destination's env again. <!-- sample:line -->
 
 ## Verification
 
@@ -612,7 +644,13 @@ The shared rules are written once, and the number of rulesets is small. But rela
   - A tip without the entry point
   - A tip without the entry point that requires the removal verification, when the merge result's tree holds it
   - Jobs, artifacts, run-names and output keys absent from the merge result's tree, triggering events the workflows of the merge result's tree do not have, and make entry points absent from that tip's Makefile
-- `make required-check-lint` confirms that the compatibility check is called from the gate of Pull Requests into a line, and not from the line verification (decisions 50 and 51).
+- `make required-check-lint` confirms that the compatibility check starts on Pull Requests into a line and is required directly by the line's ruleset, and that it is not called from the line verification (decisions 50 and 51).
+- Static Analysis (make repo-settings-check): the line's ruleset requires exactly the gate, the compatibility check and commitlint (decisions 35 and 50)
+<!-- sample:begin -->
+- Unit Test (the confirmation command of scripts/release/ci-gate): it fails on each failure of decision 18, on a run that is not completed, on a run that is not created, on a response that cannot be read, on a change of the head or the base after reading, and when auto-merge is enabled
+- Static Analysis (make required-check-lint): the gate before the removal holds only the shape of the exception, and the gate after the removal holds only the shape that queries the runs
+- Unit Test (the comparison of declarations in scripts/release/ci-gate): it fails when a check in the base's declaration is absent from, or no longer required in, the declaration of the merge result's tree and has no mark that it may be removed. It names the check and passes when the mark exists. It fails when a declaration cannot be read and when it holds zero checks (decision 18)
+<!-- sample:end -->
 
 ## Consequences
 
@@ -620,8 +658,8 @@ The shared rules are written once, and the number of rulesets is small. But rela
 - There can be periods when Pull Requests cannot be merged because of circumstances on the AWS side (decision 14).
 - The format of commit messages is held by the check's configuration file, and ADRs are not involved.
 - A Pull Request that changes the declaration leaves a procedure for the administrator to apply it after the merge (decision 30).
-- Each merge into a line makes the line verification run all checks once.
-- A promotion Pull Request cannot be merged until the line verification finishes.
+- Each merge into a line makes the line verification run once all checks except those of the tree after the removal.
+- A promotion Pull Request cannot be merged until the line verification finishes and, when the head's tree holds the removal verification separately, until that finishes too. The person who promotes starts the removal verification.
 - Ruleset applies become several, and apply and reconciliation are done per ruleset.
 - When the gate's definition breaks, merge stops for every Pull Request (decision 18).
 - Promotion to prd waits for the completion of the apply of develop or staging.
@@ -643,3 +681,6 @@ The shared rules are written once, and the number of rulesets is small. But rela
 - When the number of plans the gate of the lines waits for increases and the wait becomes long
 - When the configurations of both develop and staging diverge from prd, and the success of a predecessor's apply no longer indicates the prospects of prd's apply (decision 43)
 - When apply comes to leave each root's success as a record the admission can read (how decision 46 reads the evidence)
+- When, in a user's repository, the minutes the gate waits exceed 20 percent of the cost of a Pull Request's checks (decide again whether to place the heavy checks in the same workflow as the gate)
+- When the checks of this repository come to fit within the number of jobs that can run at the same time (remove the exception of decision 18) <!-- sample:line -->
+- When the removal verification finds a failure whose fix takes the context of the original work (move that check to the side that holds the first marker of decision 17)
