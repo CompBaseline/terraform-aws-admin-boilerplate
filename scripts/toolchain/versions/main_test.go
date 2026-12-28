@@ -1401,19 +1401,23 @@ func Test_rules(t *testing.T) {
 			assert.Equal(t, map[string]target{
 				"golang イメージ": {file: "docker/tools/Dockerfile", version: "1", count: 2},
 				"node イメージ":   {file: "docker/tools/Dockerfile", version: "2", count: 2},
+
 				// sample:replace-begin
 				"python イメージ": {file: "docker/tools/Dockerfile", version: "8", count: 4},
 				// sample:replace-with
-				// = "python イメージ":           {file: "docker/tools/Dockerfile", version: "8", count: 2},
+				// = "python イメージ": {file: "docker/tools/Dockerfile", version: "8", count: 2},
 				// sample:replace-end
+
 				"uv イメージ":    {file: "docker/tools/Dockerfile", version: "9", count: 1},
 				"python の導入": {file: ".makefiles/host-tools.mk", version: "8", count: 1},
 				"uv の導入":     {file: ".makefiles/host-tools.mk", version: "9", count: 1},
+
 				// sample:replace-begin
 				"python の照合値": {file: "docker/tools/Dockerfile", version: "8", count: 2},
 				// sample:replace-with
-				// = "python の照合値":           {file: "docker/tools/Dockerfile", version: "8", count: 1},
+				// = "python の照合値": {file: "docker/tools/Dockerfile", version: "8", count: 1},
 				// sample:replace-end
+
 				"graphifyy の導入":         {file: "python/graphify.in", version: "10", count: 1},
 				"foo-bar の導入":           {file: "python/graphify.in", version: "11", count: 1},
 				"terravision の導入":       {file: "python/terravision.in", version: "12", count: 1}, // sample:line

@@ -69,9 +69,12 @@ const (
 )
 
 // pyOwnReqs は、pyReqsFile が使う、パッケージ名から専用の要求のファイルへの対応。
-var pyOwnReqs = map[string]string{
-	"terravision": "python/terravision.in", // sample:line
-}
+// sample:replace-begin
+var pyOwnReqs = map[string]string{"terravision": "python/terravision.in"}
+
+// sample:replace-with
+// = var pyOwnReqs = map[string]string{}
+// sample:replace-end
 
 var (
 	errUsage = xerrors.New("usage: versions <apply|check|lock|lock-check|agent-check|signature-check [base]>")
