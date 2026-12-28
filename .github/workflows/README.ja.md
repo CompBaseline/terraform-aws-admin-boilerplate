@@ -19,7 +19,7 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
 | デプロイブランチへの経路 | デプロイブランチ宛の Pull Request | 宛先ごとの `deploy-gate-<env>.yaml` が、デプロイブランチへ入る commit の出所と、その宛先の env の plan を報告する。`deploy-gate.yaml` は、すべての宛先に共通の検査（`call-trivy-release-gate`）を持つ |
 | 供給網のクールダウン | Pull Request（gate が判定する）と週次 | 公開直後のバージョンの採用を窓で止め、バイパスの期限を回収する |
 | 走査 | Pull Request（gate が判定する）と週次（`<x>-schedule.yaml`） | 秘密・誤設定・依存の脆弱性・workflow 自身の穴を報告する |
-| イメージの走査 | 週次と手動 | `image-scan.yaml` がツールランナーのイメージ（go_tools・node_tools・python_tools）を組み、OS のパッケージと道具の既知の脆弱性を Trivy で見て、所見を job の要約と artifact に置く。何も止めない |
+| イメージの走査 | 週次と手動 | `image-scan.yaml` がツールランナーのイメージ（go_tools・node_tools・python_tools など）を組み、OS のパッケージと道具の既知の脆弱性を Trivy で見て、所見を job の要約と artifact に置く。何も止めない |
 | イメージの走査の送信 | 同上 | `image-scan.yaml` の `upload` の job が所見を code scanning へ送る。走査の job は書き込みの権限を持たず、この job だけが `security-events: write` を持つ <!-- github-code-security:line --> |
 | リポジトリの衛生 | Pull Request（gate が判定する） | 綴り、`.editorconfig` の宣言とのずれ、Pull Request のどれかの commit が足した実行形式の blob（後の commit で外したものを含む。`commitlint.yaml`）で merge を止める |
 | 供給網の衛生の報告 | 週次と既定ブランチ（線のどれか）への push | OpenSSF Scorecard の所見を artifact に置く。何も止めない |

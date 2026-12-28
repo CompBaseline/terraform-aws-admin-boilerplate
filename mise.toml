@@ -133,10 +133,19 @@ lefthook = "2.3.3"
 # Terraform の構成の知識グラフ（.claude/skills/graphify/）。必須の検査の経路には載せない。
 "pypi:graphifyy" = "0.9.132"
 
+# sample:begin
+# 公開する構成図を描く道具（ADR-0704）。要求と lockfile は python/terravision.in と python/pylock.terravision.toml。
+"pypi:terravision" = "0.56.4"
+# sample:end
+
 [settings]
 # `npm:` と `pypi:` の道具は版の宣言だけを [tools] に置き、mise には入れさせない（ADR-0503 決定1）。
 # mise の npm・pypi backend はリポジトリの lockfile を読まずに推移的な依存を解決し直すので、入れるのは
 # docker/tools/node と python/ の lockfile である（決定17）。
-disable_tools = ["npm:@commitlint/cli", "npm:markdownlint-cli2", "pypi:graphifyy"]
+# sample:replace-begin
+disable_tools = ["npm:@commitlint/cli", "npm:markdownlint-cli2", "pypi:graphifyy", "pypi:terravision"]
+# sample:replace-with
+# = disable_tools = ["npm:@commitlint/cli", "npm:markdownlint-cli2", "pypi:graphifyy"]
+# sample:replace-end
 # CI のランナーと、手元とイメージのビルドの platform（ADR-0503 決定2）。
 lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64"]
