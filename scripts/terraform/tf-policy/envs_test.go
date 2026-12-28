@@ -249,3 +249,79 @@ func Test_writeEnvData(t *testing.T) {
 		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":[]}}`, readText(t, filepath.Join(dir, "env.json")))
 	})
 }
+
+func Test_readEnvSet(t *testing.T) {
+	t.Parallel()
+
+	t.Run("root の無い env を分け、admin を root の在る env の先頭に置く", func(t *testing.T) {
+		t.Parallel()
+		envs, err := readEnvSet(stageTree(t, "log-archive"))
+		require.NoError(t, err)
+		assert.Equal(t, envSet{placed: []string{"admin", "log-archive"}, unplaced: []string{"security", "dev", "stg", "prd"}}, envs)
+	})
+
+	t.Run("env の root が片方だけ在れば errRead", func(t *testing.T) {
+		t.Parallel()
+		root := stageTree(t)
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "env", "dev"), 0o750))
+		require.NoError(t, writeText(filepath.Join(root, "env", "dev", "main.tf"), ""))
+		envs, err := readEnvSet(root)
+		require.ErrorIs(t, err, errRead)
+		assert.Empty(t, envs)
+	})
+
+	t.Run("宣言が無ければ errRead", func(t *testing.T) {
+		t.Parallel()
+		_, err := readEnvSet(t.TempDir())
+		require.ErrorIs(t, err, errRead)
+	})
+}
+
+func Test_identityRoot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("env の名前から、宣言が使う identity root の名前を組む", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "env-log-archive-identity", identityRoot("log-archive"))
+	})
+}
+
+func Test_identityRootDecls(t *testing.T) {
+	t.Parallel()
+
+	t.Run("identity root を並べる宣言の2つを返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"deployment_identity_plan_reads", "deployment_identity_wildcard_allows"}, identityRootDecls())
+	})
+}
+
+func Test_checkEnvRoots(t *testing.T) {
+	t.Parallel()
+
+	placed := envSet{placed: []string{"admin"}, unplaced: []string{"dev"}}
+	mock := map[string]envMockRoot{"env-admin-identity": {Dir: "env/admin/identity"}}
+
+	t.Run("root の無い env の root を2つの宣言が持ったままでも通す", func(t *testing.T) {
+		t.Parallel()
+		both := identityRootsOf("admin", "dev")
+		require.NoError(t, checkEnvRoots(planDecl(t, nil, both, both), mock, placed))
+	})
+
+	t.Run("食い違いが複数在れば、すべて名指して errFailed", func(t *testing.T) {
+		t.Parallel()
+		err := checkEnvRoots(planDecl(t, nil, nil, identityRootsOf("admin", "qa")), nil, placed)
+		require.ErrorIs(t, err, errFailed)
+		for _, want := range []string{
+			"env_mock_roots に無い env-admin-identity",
+			"deployment_identity_plan_reads の roots に無い env-admin-identity",
+			"deployment_identity_wildcard_allows の roots の env-qa-identity",
+		} {
+			assert.Contains(t, err.Error(), want)
+		}
+	})
+
+	t.Run("宣言を解釈できなければ errRead", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, checkEnvRoots([]byte("{"), mock, placed), errRead)
+	})
+}
