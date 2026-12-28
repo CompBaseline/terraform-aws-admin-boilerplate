@@ -12,7 +12,7 @@ import (
 
 const (
 	quietTerm = "(needs.a.result != 'success' || needs.a.outputs.comment-quiet != 'true' || needs.a.outputs.x-comment-status != 'success' || needs.a.outputs.y-comment-status != 'success' || needs.a.outputs.x-artifact == '' || needs.a.outputs.y-artifact == '')"
-	quietStep = "      - id: quiet\n        uses: ./.github/actions/find-pr-comments\n        with:\n          github-token: ${{ secrets.GITHUB_TOKEN }}\n          markers: |\n            <!-- x -->\n            <!-- y -->\n          body-files: |\n            /tmp/x.log\n            y.md\n"
+	quietStep = "      - id: quiet\n        uses: ./.github/actions/find-pr-comments\n        with:\n          github-token: ${{ secrets.GITHUB_TOKEN }}\n          markers: |\n            <!-- x -->\n            <!-- y -->\n          statuses: |\n            ${{ steps.scan.outputs.x }}\n            ${{ steps.scan.outputs.y }}\n          body-files: |\n            /tmp/x.log\n            y.md\n"
 	quietIf   = "    if: always() && github.event_name == 'pull_request' && " + quietTerm + "\n"
 )
 
@@ -75,12 +75,17 @@ func TestFindings_quiet(t *testing.T) {
 	for name, to := range map[string]string{
 		"result を問わない":        strings.Replace(quietTerm, "needs.a.result != 'success' || ", "", 1),
 		"答えを問わない":             strings.Replace(quietTerm, "needs.a.outputs.comment-quiet != 'true' || ", "", 1),
-		"答えを逆に問う":             strings.Replace(quietTerm, "comment-quiet != 'true'", "comment-quiet == 'false'", 1),
+		"空の答えで飛ばす":            strings.Replace(quietTerm, "comment-quiet != 'true'", "comment-quiet == 'false'", 1),
 		"2つ目の status を問わない":   strings.Replace(quietTerm, "needs.a.outputs.y-comment-status != 'success' || ", "", 1),
 		"status を定数にする":       strings.Replace(quietTerm, "needs.a.outputs.y-comment-status", "'success'", 1),
 		"成否の出力を問う":            strings.Replace(quietTerm, "outputs.x-comment-status", "outputs.x-status", 1),
 		"1つ目の artifact を問わない": strings.Replace(quietTerm, "needs.a.outputs.x-artifact == '' || ", "", 1),
 		"2つ目の artifact を問わない": strings.Replace(quietTerm, " || needs.a.outputs.y-artifact == ''", "", 1),
+		"答えと別の出力を問う":          strings.Replace(quietTerm, "outputs.comment-quiet", "outputs.other", 1),
+		"答えの向きを反転する":          strings.Replace(quietTerm, "comment-quiet != 'true'", "comment-quiet == 'true'", 1),
+		"artifact の向きを反転する":   strings.Replace(quietTerm, "x-artifact == ''", "x-artifact != ''", 1),
+		"1つ目の status を2度問う":   strings.Replace(quietTerm, "outputs.y-comment-status", "outputs.x-comment-status", 1),
+		"artifact をどれも問わない":   strings.Replace(quietTerm, " || needs.a.outputs.x-artifact == '' || needs.a.outputs.y-artifact == ''", "", 1),
 		"&& でつなぐ":             strings.Replace(quietTerm, " || ", " && ", 1),
 		"項を重ねる":               quietTerm + " && " + quietTerm,
 		"別の job を問う":          strings.Replace(quietTerm, "needs.a.result", "needs.b.result", 1),
@@ -95,6 +100,28 @@ func TestFindings_quiet(t *testing.T) {
 			assert.False(t, Is(w, j), "飛んでよい job に数えない")
 		})
 	}
+
+	for name, c := range map[string]struct{ from, to string }{
+		"検査の step を足した job": {"      - uses: actions/checkout@v4\n", "      - uses: actions/checkout@v4\n      - run: make scan\n"},
+		"名前が違う job":         {"  comment:\n", "  report:\n"},
+	} {
+		t.Run("飛ばす項を持っても、"+name+"は、書くだけの job に数えない", func(t *testing.T) {
+			t.Parallel()
+			w, j := commentOf(t, edit(t, quietDoc(), c.from, c.to))
+			assert.False(t, Is(w, j))
+		})
+	}
+
+	t.Run("needs を持つ検査の job が渡すなら、それが飛んでいないことの項と、飛ばす項を両方持つ", func(t *testing.T) {
+		t.Parallel()
+		src := edit(t, quietDoc(), "  a:\n    runs-on: x\n", "  z:\n    runs-on: x\n  a:\n    needs: [z]\n    runs-on: x\n")
+		src = edit(t, src, "  comment:\n    needs: [a]\n", "  comment:\n    needs: [z, a]\n")
+		w, j := commentOf(t, src)
+		require.Len(t, Findings(w, j), 1)
+		w, j = commentOf(t, edit(t, src, quietTerm, "needs.a.result != 'skipped' && "+quietTerm))
+		got := append(Findings(w, j), QuietFindings(w)...)
+		assert.Empty(t, got, messages(got))
+	})
 
 	t.Run("書く step の status が成否の出力なら、飛ばす項を受けない", func(t *testing.T) {
 		t.Parallel()
@@ -143,8 +170,13 @@ func TestQuietFindings(t *testing.T) {
 		"条件だけを持つ":             {strings.Replace(noStep, "      comment-quiet: ${{ steps.quiet.outputs.quiet }}\n", "", 1), "を、最後に1つだけ持つ必要があります"},
 		"出力だけを持つ":             {strings.Replace(noStep, " && "+quietTerm, "", 1), "の if: に、項 `" + quietTerm + "` がありません"},
 		"action と出力だけを持つ":     {strings.Replace(quietDoc(), " && "+quietTerm, "", 1), "の if: に、項 `" + quietTerm + "` がありません"},
+		"action だけを持つ":        {strings.Replace(strings.Replace(quietDoc(), "      comment-quiet: ${{ steps.quiet.outputs.quiet }}\n", "", 1), " && "+quietTerm, "", 1), "の if: に、項 `" + quietTerm + "` がありません"},
+		"型の違う出力だけを持つ":         {strings.Replace(commentDoc(), "    steps:\n", "    outputs:\n      comment-quiet: []\n    steps:\n", 1), "1つの検査の job への参照として読めません"},
+		"印が足りない":              {strings.Replace(quietDoc(), "            <!-- y -->\n", "", 1), "の markers が"},
 		"書く step を読めない":       {strings.Replace(quietDoc(), "          marker: '<!-- x -->'\n", "", 1), "1つの検査の job への参照として読めません"},
 		"別の job も action を持つ": {withB(strings.Replace(other, "      - run: y\n", quietStep, 1)), "job `b` が、出力 `comment-quiet` か"},
+		"空の出力だけを持つ":           {strings.Replace(commentDoc(), "    steps:\n", "    outputs:\n      comment-quiet: ''\n    steps:\n", 1), "1つの検査の job への参照として読めません"},
+		"読む job が無い":          {strings.ReplaceAll(noStep, "needs.a.", "needs.A."), "が読む job `A` がありません"},
 		"別の job も出力を持つ":       {withB(strings.Replace(other, "    steps:\n", "    outputs:\n      comment-quiet: 'true'\n    steps:\n", 1)), "job `b` が、出力 `comment-quiet` か"},
 		"別の job が読む権限を持つ":     {withB(strings.Replace(other, "    steps:\n", "    permissions:\n      pull-requests: read\n    steps:\n", 1)), "job `b` が、Pull Request を読む権限"},
 	} {
@@ -183,6 +215,18 @@ func Test_sourceOf(t *testing.T) {
 		})
 	}
 
+	for name, uses := range map[string]string{
+		"書く step":   "      - uses: ./.github/actions/upsert-pr-comment\n",
+		"取り出す step": "      - uses: actions/download-artifact@v8\n",
+	} {
+		t.Run(name+"が無ければ読まない", func(t *testing.T) {
+			t.Parallel()
+			_, j := commentOf(t, strings.ReplaceAll(quietDoc(), uses, "      - uses: actions/checkout@v4\n"))
+			_, ok := sourceOf(j)
+			assert.False(t, ok)
+		})
+	}
+
 	t.Run("書く step も取り出す step も無ければ読まない", func(t *testing.T) {
 		t.Parallel()
 		_, ok := sourceOf(Job{Node: yamlNode(t, "steps:\n  - uses: actions/checkout@v4\n")})
@@ -192,7 +236,7 @@ func Test_sourceOf(t *testing.T) {
 
 func Test_source_addPost(t *testing.T) {
 	t.Parallel()
-	const post = "with:\n  marker: m\n  status: ${{ needs.a.outputs.comment-status }}\n  body-file: ${{ runner.temp }}/comment/x.md\n"
+	const post = "with:\n  marker: <!-- m -->\n  status: ${{ needs.a.outputs.comment-status }}\n  body-file: ${{ runner.temp }}/comment/x.md\n"
 
 	for name, c := range map[string]struct {
 		from, to string
@@ -205,7 +249,9 @@ func Test_source_addPost(t *testing.T) {
 		"名前に続きが在る出力":    {"outputs.comment-status", "outputs.comment-statuses", false},
 		"定数の status":    {"${{ needs.a.outputs.comment-status }}", "success", false},
 		"条件を足した status": {"comment-status }}", "comment-status || 'success' }}", false},
-		"印が無い":          {"  marker: m\n", "", false},
+		"印が無い":          {"  marker: <!-- m -->\n", "", false},
+		"式を含む印":         {"marker: <!-- m -->", "marker: '<!-- ${{ github.job }} -->'", false},
+		"コメントの形でない印":    {"marker: <!-- m -->", "marker: m", false},
 		"展開先の外の本文":      {"${{ runner.temp }}/comment/x.md", "x.md", false},
 		"file 名が無い本文":   {"comment/x.md", "comment/", false},
 	} {
@@ -272,12 +318,12 @@ func Test_readGrants(t *testing.T) {
 	}
 }
 
-func Test_readsPullRequests(t *testing.T) {
+func TestReadsPullRequests(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string]bool{
 		"pull-requests: read\n": true, "pull-requests: write\n": false, "contents: read\n": false, "read-all\n": true, "write-all\n": false,
 	} {
-		assert.Equal(t, want, readsPullRequests(yamlNode(t, src)), src)
+		assert.Equal(t, want, ReadsPullRequests(yamlNode(t, src)), src)
 	}
 }
 
@@ -285,16 +331,17 @@ func Test_quietJob(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct{ from, to, want string }{
-		"正しい形":           {"", "", ""},
-		"後ろに step が在る":   {quietStep, quietStep + "      - run: y\n", "を、最後に1つだけ持つ必要があります"},
-		"step を2つ持つ":     {quietStep, quietStep + strings.Replace(quietStep, "id: quiet", "id: again", 1), "を、最後に1つだけ持つ必要があります"},
-		"step が if: を持つ": {"      - id: quiet\n", "      - id: quiet\n        if: always()\n", "の step は id を持ち"},
-		"step が失敗を許す":    {"      - id: quiet\n", "      - id: quiet\n        continue-on-error: true\n", "の step は id を持ち"},
-		"出力が定数":          {"${{ steps.quiet.outputs.quiet }}", "'true'", "の出力 `comment-quiet` は"},
-		"出力が別の step":     {"${{ steps.quiet.outputs.quiet }}", "${{ steps.scan.outputs.quiet }}", "の出力 `comment-quiet` は"},
+		"正しい形":            {"", "", ""},
+		"後ろに step が在る":    {quietStep, quietStep + "      - run: y\n", "を、最後に1つだけ持つ必要があります"},
+		"step を2つ持つ":      {quietStep, quietStep + strings.Replace(quietStep, "id: quiet", "id: again", 1), "を、最後に1つだけ持つ必要があります"},
+		"step が id を持たない": {"      - id: quiet\n        uses: ./.github/actions/find-pr-comments\n", "      - uses: ./.github/actions/find-pr-comments\n", "の step は id を持ち"},
+		"権限が read-all":    {"    permissions:\n      contents: read\n      pull-requests: read\n", "    permissions: read-all\n", "に `pull-requests: read` がありません"},
+		"step が if: を持つ":  {"      - id: quiet\n", "      - id: quiet\n        if: always()\n", "の step は id を持ち"},
+		"step が失敗を許す":     {"      - id: quiet\n", "      - id: quiet\n        continue-on-error: true\n", "の step は id を持ち"},
+		"出力が定数":           {"${{ steps.quiet.outputs.quiet }}", "'true'", "の出力 `comment-quiet` は"},
+		"出力が別の step":      {"${{ steps.quiet.outputs.quiet }}", "${{ steps.scan.outputs.quiet }}", "の出力 `comment-quiet` は"},
 		"どの書く step も読まない掲載の判定が在る": {"      x-status:", "      z-comment-status:", "の掲載の判定の出力（x-comment-status、y-comment-status、z-comment-status）と"},
-		"書く step が読む出力が無い":        {"      x-comment-status: ${{ steps.scan.outputs.x }}\n", "", "の掲載の判定の出力（y-comment-status）と"},
-		"読む権限が無い":                 {"      pull-requests: read\n", "", "に `pull-requests: read` がありません"},
+		"読む権限が無い": {"      pull-requests: read\n", "", "に `pull-requests: read` がありません"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -311,6 +358,20 @@ func Test_quietJob(t *testing.T) {
 	}
 }
 
+func Test_quietJob_missingStatus(t *testing.T) {
+	t.Parallel()
+
+	t.Run("書く step が読む出力が無ければ、出力と statuses の両方に違反", func(t *testing.T) {
+		t.Parallel()
+		w := parsed(t, edit(t, quietDoc(), "      x-comment-status: ${{ steps.scan.outputs.x }}\n", ""))
+		got, add := collect()
+		quietJob(w.Jobs[0], quietSource(t), add)
+		require.Len(t, *got, 2)
+		assert.Contains(t, (*got)[0], "の掲載の判定の出力（y-comment-status）と")
+		assert.Contains(t, (*got)[1], "の statuses が")
+	})
+}
+
 func Test_quietInputs(t *testing.T) {
 	t.Parallel()
 
@@ -321,9 +382,11 @@ func Test_quietInputs(t *testing.T) {
 		"正しい形":              {"", "", nil},
 		"印が足りない":            {"            <!-- y -->\n", "", []string{"の markers が"}},
 		"別の印":               {"            <!-- y -->\n", "            <!-- z -->\n", []string{"の markers が"}},
+		"status が足りない":      {"            ${{ steps.scan.outputs.y }}\n", "", []string{"の statuses が"}},
+		"status が定数":        {"            ${{ steps.scan.outputs.y }}\n", "            success\n", []string{"の statuses が"}},
 		"本文が足りない":           {"            /tmp/x.log\n            y.md\n", "            /tmp/x.log\n", []string{"の file 名が"}},
-		"同じ名前の別の file":      {"            /tmp/x.log\n            y.md\n", "            x.log\n            y.md\n", []string{"の `x.log` は"}},
-		"artifact に無い file": {"            /tmp/x.log\n            y.md\n", "            /tmp/x.log\n            z.md\n", []string{"の `z.md` は", "の file 名が"}},
+		"同じ名前の別の file":      {"            /tmp/x.log\n            y.md\n", "            x.log\n            y.md\n", []string{"の `x.log` を"}},
+		"artifact に無い file": {"            /tmp/x.log\n            y.md\n", "            /tmp/x.log\n            z.md\n", []string{"の `z.md` を", "の file 名が"}},
 		"ほかの入力を足す":          {"          markers: |\n", "          limit: 1\n          markers: |\n", []string{"の with: は"}},
 		"別の token":          {"${{ secrets.GITHUB_TOKEN }}", "${{ secrets.OTHER }}", []string{"の with: は"}},
 	} {
@@ -343,11 +406,40 @@ func Test_quietInputs(t *testing.T) {
 func Test_uploads(t *testing.T) {
 	t.Parallel()
 	j := parsed(t, quietDoc()).Jobs[0]
-	assert.Equal(t, []string{"/tmp/x.log", "y.json", "y.md"}, uploads(j, []string{"x-artifact", "y-artifact"}))
-	assert.Equal(t, []string{"/tmp/x.log"}, uploads(j, []string{"x-artifact"}), "取り出さない artifact の path: は数えない")
+	assert.Equal(t, [][]string{{"/tmp/x.log"}, {"y.json", "y.md"}}, uploads(j, []string{"x-artifact", "y-artifact"}))
+	assert.Equal(t, [][]string{{"/tmp/x.log"}}, uploads(j, []string{"x-artifact"}), "取り出さない artifact の path: は数えない")
 	assert.Empty(t, uploads(j, []string{"x-status", "none"}))
-	j = parsed(t, edit(t, quietDoc(), "steps.up-x.outputs.artifact-id", "steps.scan.outputs.artifact-id")).Jobs[0]
+	j = parsed(t, edit(t, quietDoc(), "id: up-x\n        uses: actions/upload-artifact@v7", "id: up-x\n        uses: actions/cache@v5")).Jobs[0]
 	assert.Empty(t, uploads(j, []string{"x-artifact"}), "artifact を送らない step")
+}
+
+func Test_atRoot(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		f     string
+		paths []string
+		want  bool
+	}{
+		"1つの file": {"/tmp/x.log", []string{"/tmp/x.log"}, true},
+		"同じディレクトリの file と、その下のディレクトリ": {"x.md", []string{"tmp/out/", "x.md"}, true},
+		"式で始まる同じディレクトリ":               {"${{ runner.temp }}/x.md", []string{"${{ runner.temp }}/x.md", "${{ runner.temp }}/y"}, true},
+		"path: に無い":                  {"x.md", []string{"y.md"}, false},
+		"下のディレクトリの file":             {"reports/x.md", []string{"reports/x.md", "y.json"}, false},
+		"別のディレクトリの file が並ぶ":         {"/tmp/a/x.log", []string{"/tmp/a/x.log", "/tmp/y"}, false},
+		"名前が前方で重なる別のディレクトリ":          {"/tmp/x.log", []string{"/tmp/x.log", "/tmpy/z"}, false},
+		"相対の file と絶対の file が並ぶ":     {"x.md", []string{"x.md", "/tmp/y"}, false},
+		"相対の file と home の file が並ぶ": {"x.md", []string{"x.md", "~/y"}, false},
+		"相対の file と式の file が並ぶ":      {"x.md", []string{"x.md", "${{ runner.temp }}/y"}, false},
+		"上のディレクトリへ出る":                {"x.md", []string{"x.md", "a/../../y"}, false},
+		"除く行が在る":                     {"x.md", []string{"x.md", "!x.md"}, false},
+		"glob が在る":                   {"x.md", []string{"x.md", "*.json"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, atRoot(c.paths, c.f))
+		})
+	}
 }
 
 func Test_hasTerms(t *testing.T) {
@@ -361,6 +453,7 @@ func Test_hasTerms(t *testing.T) {
 func Test_givesQuiet(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string]bool{
+		"outputs:\n  comment-quiet: ''\n":                            true,
 		"outputs:\n  comment-quiet: x\n":                             true,
 		"steps:\n  - uses: ./.github/actions/find-pr-comments\n":     true,
 		"outputs:\n  comment-status: x\nsteps:\n  - uses: ./other\n": false,

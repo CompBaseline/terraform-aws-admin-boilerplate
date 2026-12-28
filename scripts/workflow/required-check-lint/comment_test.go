@@ -173,6 +173,13 @@ func Test_checkSteps_comments(t *testing.T) {
 		assert.Contains(t, got[0].Message, "job `a` の step が Pull Request へ書きます。書く step は job `comment` だけに置きます")
 	})
 
+	t.Run("書くことが無いときに飛ばす形を一部だけ持てば違反", func(t *testing.T) {
+		t.Parallel()
+		got := find(t, swap(t, commentDoc(), "    steps:\n", "    outputs:\n      "+commentjob.QuietOutput+": 'true'\n    steps:\n"))
+		require.Len(t, got, 1, messages(got))
+		assert.Contains(t, got[0].Message, "書くことが無いときに job `comment` を飛ばす形ですが")
+	})
+
 	t.Run("結果を書く job の形と、step の if: の違反を、どちらも返す", func(t *testing.T) {
 		t.Parallel()
 		got := find(t, commentDoc()+"      - run: make x\n        if: github.actor == 'x'\n")
@@ -185,7 +192,7 @@ func Test_checkSteps_comments(t *testing.T) {
 func Test_checkSteps_callGrantFindings(t *testing.T) {
 	t.Parallel()
 
-	t.Run("書き込みの権限を渡してよい reusable workflow は、宣言の検査だけ", func(t *testing.T) {
+	t.Run("Pull Request の権限を渡してよい reusable workflow は、宣言の検査だけ", func(t *testing.T) {
 		t.Parallel()
 		s := checkSteps{checked: map[string]bool{"b.yaml": true}}
 		find := func(uses, perm string) []lintreport.Finding {
@@ -193,12 +200,14 @@ func Test_checkSteps_callGrantFindings(t *testing.T) {
 			return s.callGrantFindings(d, d.jobs[0])
 		}
 		assert.Empty(t, find("./.github/workflows/b.yaml", "write"))
-		assert.Empty(t, find("./.github/workflows/x.yaml", "read"))
-		for _, uses := range []string{"./.github/workflows/x.yaml", "o/r/.github/workflows/b.yaml@v1"} {
-			got := find(uses, "write")
+		assert.Empty(t, find("./.github/workflows/b.yaml", "read"))
+		assert.Empty(t, find("./.github/workflows/x.yaml", "none"))
+		for _, c := range [][2]string{{"./.github/workflows/x.yaml", "write"}, {"o/r/.github/workflows/b.yaml@v1", "write"}, {"./.github/workflows/x.yaml", "read"}} {
+			uses := c[0]
+			got := find(uses, c[1])
 			require.Len(t, got, 1, messages(got))
 			assert.Equal(t, 4, got[0].Line)
-			assert.Contains(t, got[0].Message, "宣言の検査でない reusable workflow `"+uses+"` へ `pull-requests: write` を渡します")
+			assert.Contains(t, got[0].Message, "宣言の検査でない reusable workflow `"+uses+"` へ `pull-requests` の権限を渡します")
 		}
 	})
 }

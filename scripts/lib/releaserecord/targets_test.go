@@ -173,6 +173,19 @@ func Test_checkJobs(t *testing.T) {
 		assert.Equal(t, map[string][]CheckJob{"checkov": {{Name: "comment", CommentOnly: true}, {Name: "go"}}}, got)
 	})
 
+	t.Run("書くことが無いときに飛ぶ job も、結果を書くだけの job として返し、検査の step を持てば検査の job として返す", func(t *testing.T) {
+		t.Parallel()
+		src := strings.Replace(commentFlow, "== 'pull_request'", "== 'pull_request' && (needs.go.result != 'success' || needs.go.outputs.comment-quiet != 'true' || needs.go.outputs.comment-status != 'success' || needs.go.outputs.body == '')", 1) +
+			"        with:\n          marker: <!-- go -->\n          status: ${{ needs.go.outputs.comment-status }}\n          body-file: ${{ runner.temp }}/comment/go.md\n"
+		for step, only := range map[string]bool{"": true, "      - run: make x\n": false} {
+			fsys := treeFS()
+			fsys[".github/workflows/checkov.yaml"] = file(src + step)
+			got, err := checkJobs(fsys, []string{"checkov"})
+			require.NoError(t, err)
+			assert.Equal(t, map[string][]CheckJob{"checkov": {{Name: "comment", CommentOnly: only}, {Name: "go"}}}, got)
+		}
+	})
+
 	t.Run("2つの job が同じ名前になれば ErrTargets", func(t *testing.T) {
 		t.Parallel()
 		fsys := treeFS()
