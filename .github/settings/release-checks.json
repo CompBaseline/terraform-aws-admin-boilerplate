@@ -2,9 +2,7 @@
   "common_checks": [
     "terraform-gates",
     "infra-code-gate",
-    "checkov",
-    "kics",
-    "semgrep",
+    "iac-scan",
     "trivy-config",
     "sample-remove-check",
     "sample-remove-scan",

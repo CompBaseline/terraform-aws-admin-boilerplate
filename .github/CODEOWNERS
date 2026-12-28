@@ -25,7 +25,7 @@ scripts/go.sum                        @Tomy-ch
 # どの推移的な依存が新しく入ったかは review に残る。
 python/                               @Tomy-ch
 
-# CLI の道具の版の宣言の1つ。`tool-cooldown.yaml` が読む宣言のファイルは `scripts/toolchain/tool-cooldown` の `declarationPaths` が持ち、言語の runtime はこのファイル自身の宣言で対象外になる。
+# CLI の道具の版の宣言の1つ。`cooldown.yaml` が読む宣言のファイルは `scripts/toolchain/tool-cooldown` の `declarationPaths` が持ち、言語の runtime はこのファイル自身の宣言で対象外になる。
 mise.toml                             @Tomy-ch
 
 # 分岐のパターンの SSOT と、デプロイ先の environment（ADR-0603 決定1・4）。許す分岐が多い environment も、
