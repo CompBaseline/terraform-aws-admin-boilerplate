@@ -269,6 +269,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | Target | Description |
 | --- | --- |
 | `ci-changes` | [CI] Pull Request の gate で走るべき検査を決め、GITHUB_OUTPUT の run へ書く（ADR-0603 決定17） |
+| `ci-gate-compare` | [CI] Pull Request の gate の判定を、検査の宣言が無断で外されていないことだけで行う。検査の結果は読まない（ADR-0603 決定18 の例外） |
 | `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0603 決定17・18） |
 | `ci-line-poll` | [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0603 決定37・38） |
 | `ci-needs-judge` | [CI] needs のすべての job が success であることの判定 |

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 
@@ -547,6 +548,17 @@ func Test_runCheck(t *testing.T) {
 			err := runCheck(root, ds, func(string) ([]string, error) { return list, nil }, &bytes.Buffer{})
 			require.ErrorIs(t, err, errLeftover)
 			assert.Contains(t, err.Error(), "licensed だけ を取り除く木")
+		})
+
+		t.Run("取り除いた後に戻るはずの行が無ければ、その木を名指して errRestored にする", func(t *testing.T) {
+			t.Parallel()
+			root, list, p := fixturePlan(t)
+			writeChecks(t, root, withDerived(t, root, p, treeFixture()))
+			ds := slices.Clone(fixtureDomains)
+			ds[0].restored = []restoredLine{{"README.md", "戻るはずの行"}}
+			err := runCheck(root, ds, func(string) ([]string, error) { return list, nil }, &bytes.Buffer{})
+			require.ErrorIs(t, err, errRestored)
+			assert.Contains(t, err.Error(), "全部 を取り除く木")
 		})
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -97,6 +98,57 @@ func Test_afterContent(t *testing.T) {
 			require.ErrorIs(t, err, errRead)
 		})
 	})
+}
+
+func Test_checkRestored(t *testing.T) {
+	t.Parallel()
+	const line = "    run: make wait"
+	ds := []domain{{name: "x", restored: []restoredLine{{"gate.yaml", line}}}}
+	planned := func(content string) plan { return plan{writes: map[string]string{"gate.yaml": content}} }
+
+	t.Run("取り除いた後の中身に行がちょうど1回在れば通る", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{"gate.yaml": "いまの中身は見ない\n"})
+		require.NoError(t, checkRestored(root, ds, planned("a\n"+line+"\nb\n")))
+	})
+
+	for name, content := range map[string]string{
+		"行が無い":      "a\n",
+		"行が2回在る":    line + "\n" + line + "\n",
+		"字下げが違う":    "  " + line + "\n",
+		"コメントに在るだけ": "# =" + line + "\n",
+		"後ろに続く語が在る": line + " || true\n",
+		"ファイルが空":    "",
+	} {
+		t.Run(name+"なら errRestored", func(t *testing.T) {
+			t.Parallel()
+			require.ErrorIs(t, checkRestored(t.TempDir(), ds, planned(content)), errRestored)
+		})
+	}
+
+	t.Run("取り除いた後の木にファイルが無ければ errRestored", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, checkRestored(t.TempDir(), ds, plan{deletes: []string{"gate.yaml"}}), errRestored)
+	})
+
+	t.Run("ファイルを読めなければ errRead", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, checkRestored(t.TempDir(), ds, plan{}), errRead)
+	})
+}
+
+func Test_manifest_restoresWaitingGate(t *testing.T) {
+	t.Parallel()
+	var lines []string
+	for _, d := range manifest {
+		for _, r := range d.restored {
+			if r.path == gateWorkflow {
+				lines = append(lines, strings.TrimSpace(r.line))
+			}
+		}
+	}
+	assert.Contains(t, lines, "run: make ci-gate-poll RUNNER_MODE=host", "取り除いた後の gate が待つことを、manifest が求めなくなっている")
 }
 
 func Test_withoutCallerRegions(t *testing.T) {

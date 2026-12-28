@@ -107,7 +107,11 @@ func runVerdict(number int, g gitReader, api runsAPI, repo string, out io.Writer
 	if err != nil {
 		return err
 	}
-	removed, err := judgeRemoved(p.removed)
+	// sample:replace-begin
+	removed, err := judgeDeclsAt(g, s.tip, p.tree)
+	// sample:replace-with
+	// = removed, err := judgeRemoved(p.removed)
+	// sample:replace-end
 	notes := append(slices.Concat(p.notes, removed), fmt.Sprintf("head %s、宛先 %s（%s）", s.info.headSHA, s.info.base, s.tip))
 	if err != nil {
 		return reportWith("", verdictTitle, nil, err, nil, out, notes...)
@@ -158,7 +162,11 @@ func planVerdict(g gitReader, s snapshot) (prPlan, error) {
 	if err != nil {
 		return prPlan{}, err
 	}
-	return planPR(options{declRev: base, base: base, merge: s.info.merge, head: s.info.headSHA, baseRef: s.info.base}, g, d, b)
+	p, err := planPR(options{declRev: base, base: base, merge: s.info.merge, head: s.info.headSHA, baseRef: s.info.base}, g, d, b)
+	if xerrors.Is(err, checksdecl.ErrDecl) {
+		return prPlan{}, xerrors.Wrap(err, "（宣言の新しい形は、読む側を先に線へ入れる）")
+	}
+	return p, err
 }
 
 // sameTools は、手元の判定の道具（toolPaths）が rev のものと同じであることを確かめる。違う道具で打てば、Pull Request の側が

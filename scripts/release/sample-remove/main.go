@@ -68,6 +68,9 @@ type domain struct {
 	words []string
 	// leftovers は、取り除いた後の木で、取り除いたものの名前が残ってよいファイルと、その理由。
 	leftovers []leftover
+	// restored は、取り除いた後の木に、ちょうど1回ずつ在らなければならない行。取り除くと元の形に戻る宣言が、印の誤りで戻らない
+	// ことを、印を読む側と独立に落とす。
+	restored []restoredLine
 	// choice は、言語の区分で選んだ言語（[withChoice]）。
 	choice choice
 }
@@ -78,11 +81,20 @@ const pathOfDomain = "%s（%s）"
 // translationSuffix は、正本の隣に置く日本語の訳の接尾辞です（ADR-0701 決定7）。
 const translationSuffix = ".ja.md"
 
+// gateWorkflow は、Pull Request の gate の workflow のパス。
+const gateWorkflow = ".github/workflows/ci-gate.yaml"
+
+// inRemovedTree は、どの取り除き方の木で落ちたかを名指す書式です。
+const inRemovedTree = "%s を取り除く木"
+
 // makefilesReadme は、make の入口の表の生成物のパス。
 const makefilesReadme = ".makefiles/README.md"
 
 // makeRules は、make の入口ごとの許しの生成物。入口の名前が文書の言語の区分の名前を含む。
 const makeRules = ".codex/rules/make-targets.rules"
+
+// makeRulesLeftover は、[makeRules] を許す理由。
+const makeRulesLeftover = "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"
 
 // releaseNotes は、リリースノートの glob。過去のノートは派生リポジトリでは repo-setup が消すので、この許しは当たりが無くてもよい。
 const releaseNotes = ".github/release/**"
@@ -119,6 +131,22 @@ var manifest = []domain{
 		},
 	},
 	{
+		// 検査の結果を待たない gate（ADR-0603 決定18 の例外）。取り除いた後の gate は、run を問い合わせる形に戻る。
+		name:  "ci-gate-compare",
+		paths: []string{"scripts/release/ci-gate/compare.go", "scripts/release/ci-gate/compare_test.go"},
+		leftovers: []leftover{
+			{makefilesReadme, makefilesReadmeLeftover},
+			{makeRules, makeRulesLeftover},
+		},
+		restored: []restoredLine{
+			{gateWorkflow, "        run: make ci-gate-poll RUNNER_MODE=host"},
+			{gateWorkflow, "          GITHUB_TOKEN: ${{ github.token }}"},
+			{gateWorkflow, "    timeout-minutes: 70"},
+			{gateWorkflow, "      actions: read"},
+			{gateWorkflow, "      pull-requests: read"},
+		},
+	},
+	{
 		// このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読
 		// （security-tooling/ADR-0404 の「このリポジトリの運用（公式推奨からの逸脱）」）。
 		name: "securityhub-standards",
@@ -141,7 +169,7 @@ var manifest = []domain{
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
 			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
-			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
+			{makeRules, makeRulesLeftover},
 			{"scripts/lib/mddoc/**", "リンクの読み取りのテストの入力で、名前が .ja.md で終わるファイルを例に使う"},
 		},
 	},
@@ -172,7 +200,7 @@ var manifest = []domain{
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
 			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
-			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
+			{makeRules, makeRulesLeftover},
 		},
 	},
 }
@@ -416,11 +444,14 @@ func checkScenarios(root string, rest []domain, list func(string) ([]string, err
 		if len(sc.removed) != len(rest) || choiceOf(sc.removed) != choiceEn {
 			others := nsWithout(namespaces(rest), namespaces(sc.removed))
 			if sp, err = buildKeeping(root, sc.removed, list, nil, others); err != nil {
-				return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
+				return xerrors.Wrapf(err, inRemovedTree, sc.label)
 			}
 		}
 		if err := checkLeftovers(root, sc.terms, files, sp); err != nil {
-			return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
+			return xerrors.Wrapf(err, inRemovedTree, sc.label)
+		}
+		if err := checkRestored(root, sc.removed, sp); err != nil {
+			return xerrors.Wrapf(err, inRemovedTree, sc.label)
 		}
 	}
 	return nil

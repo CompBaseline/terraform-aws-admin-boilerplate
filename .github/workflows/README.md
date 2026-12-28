@@ -202,8 +202,9 @@ are in the `required-check-lint/` row of [`scripts/README.md`](../../scripts/REA
   `concurrency`), the text is the same as what `make check-triggers-apply` writes from the declaration. No other workflow has the markers, no two checks share one workflow,
   no check uses the name of a grouping workflow, and no workflow absent from the declaration starts on a Pull Request to a line
 - `ci-gate.yaml` triggers only on `pull_request`, its `concurrency` is only the fixed group and `cancel-in-progress: true`, and it has only job `ci-gate`.
-  That job has only `runs-on`, `timeout-minutes` (longer than the 60-minute polling limit), `permissions` (only `actions: read`, `contents: read`, and `pull-requests: read`), and `steps`,
-  and its steps, besides the egress-generated triple, are exactly a checkout without `ref`, setup-go, fetching the Go modules, and `make ci-gate-poll`
+  That job has only `runs-on`, `timeout-minutes`, `permissions`, and `steps`, and its steps, besides the egress-generated triple, are exactly a checkout without `ref`, setup-go,
+  fetching the Go modules, and the judgment. The judgment's `make` target and environment variables, the exact `permissions`, and the lower limit of `timeout-minutes` are those of `gatePoll` in
+  `scripts/workflow/required-check-lint/pollgate.go`
 - `line-verify.yaml` triggers only on `push`, that push includes every line without path filtering, and it has only job `line-gate`. The job has the same shape as `ci-gate`,
   with its own fixed group, `permissions` of only `actions: read` and `contents: read`, a checkout that does not fetch the history, and `make ci-line-poll`
 - `removal-gate.yaml` and `plan-gate.yaml` call each of their checks exactly once as `call-<name>`, with fixed `needs`, `if:`, and `uses:` and with the
@@ -1042,7 +1043,11 @@ yet gets 15 minutes.
 | `deploy-gate-<env>.yaml:detect-infra-code`, `plan-gate.yaml:detect-infra-code`, `terraform-apply.yaml:apply-infra-code-gate`, `terraform-apply.yaml:apply-resource-order-check`, `terraform-apply.yaml:apply-layer-check`, `terraform-apply.yaml:apply-root-check` | 15 | No measurable completed run (new) |
 | `removal-gate.yaml:select`, `plan-gate.yaml:select` | 10 | No measurable completed run (new). Runs only the change judgment (`make ci-changes`) |
 | The job `comment` of each check | 10 | Measured at most 94 seconds. Only downloads the body and posts it |
-| `ci-gate.yaml:ci-gate` | 70 | Longer than the 60-minute polling limit of `make ci-gate-poll`, so that the gate reaches its own verdict before the job is cut off |
+<!-- sample:replace-begin -->
+| `ci-gate.yaml:ci-gate` | 10 | No measurable completed run (new). Only compares the declarations (`make ci-gate-compare`) |
+<!-- sample:replace-with -->
+<!-- = | `ci-gate.yaml:ci-gate` | 70 | Longer than the 60-minute polling limit of `make ci-gate-poll`, so that the gate reaches its own verdict before the job is cut off | -->
+<!-- sample:replace-end -->
 | The 3 jobs of `terraform-unlock.yaml` | 15 | Same as above (new). Unlike the apply job, does not call terraform |
 | `terraform-apply.yaml:revert-plan`, `terraform-apply.yaml:revert-push` | 15 | Same as above (new). Does not call terraform |
 | The 2 plan body jobs of `deploy-gate-admin.yaml`, the 2 apply jobs of `terraform-apply.yaml`, the 2 drift jobs of `terraform-drift.yaml` | 30 | Calls the AWS API. Set shorter than the role session (3600 seconds) |

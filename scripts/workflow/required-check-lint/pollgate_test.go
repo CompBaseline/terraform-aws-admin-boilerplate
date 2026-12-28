@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -22,11 +23,7 @@ const pollGateSrc = "on:\n" +
 	"jobs:\n" +
 	"  ci-gate:\n" +
 	"    runs-on: x\n" +
-	"    timeout-minutes: 70\n" +
-	"    permissions:\n" +
-	"      actions: read\n" +
-	"      contents: read\n" +
-	"      pull-requests: read\n" +
+	gateLimits +
 	"    steps:\n" +
 	"      - name: Checkout\n" +
 	"        uses: actions/checkout@x\n" +
@@ -41,13 +38,40 @@ const pollGateSrc = "on:\n" +
 	"      - uses: ./.github/actions/go-modules\n" +
 	"        with:\n" +
 	"          cache: \"false\"\n" +
-	"      - name: Judge\n" +
-	"        env:\n" +
-	"          MERGE_SHA: ${{ github.sha }}\n" +
-	"          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n" +
-	"          BASE_REF: ${{ github.base_ref }}\n" +
-	"          GITHUB_TOKEN: ${{ github.token }}\n" +
-	"        run: make ci-gate-poll RUNNER_MODE=host\n"
+	gateJudge
+
+// sample:replace-begin
+// gateLimits と gateJudge は、gate の判定の job の時間切れと権限の行と、判定の step。gatePerms は、権限の違反の文が並べる権限。
+const (
+	gateLimits = "    timeout-minutes: 10\n" +
+		"    permissions:\n" +
+		"      contents: read\n"
+	gateJudge = "      - name: Judge\n" +
+		"        env:\n" +
+		"          MERGE_SHA: ${{ github.sha }}\n" +
+		"          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n" +
+		"        run: make ci-gate-compare RUNNER_MODE=host\n"
+	gatePerms = "`contents: read`"
+)
+
+// sample:replace-with
+// = // gateLimits と gateJudge は、gate の判定の job の時間切れと権限の行と、判定の step。gatePerms は、権限の違反の文が並べる権限。
+// = const (
+// = 	gateLimits = "    timeout-minutes: 70\n" +
+// = 		"    permissions:\n" +
+// = 		"      actions: read\n" +
+// = 		"      contents: read\n" +
+// = 		"      pull-requests: read\n"
+// = 	gateJudge = "      - name: Judge\n" +
+// = 		"        env:\n" +
+// = 		"          MERGE_SHA: ${{ github.sha }}\n" +
+// = 		"          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n" +
+// = 		"          BASE_REF: ${{ github.base_ref }}\n" +
+// = 		"          GITHUB_TOKEN: ${{ github.token }}\n" +
+// = 		"        run: make ci-gate-poll RUNNER_MODE=host\n"
+// = 	gatePerms = "`actions: read`、`contents: read`、`pull-requests: read`"
+// = )
+// sample:replace-end
 
 const lineVerifySrc = "on:\n" +
 	"  push:\n" +
@@ -234,12 +258,10 @@ func Test_pollJobKeyFindings(t *testing.T) {
 		"if を持てない":              {"    runs-on: x\n", "    runs-on: x\n    if: always()\n", "に if: を置けません"},
 		"job の env を持てない":       {"    runs-on: x\n", "    runs-on: x\n    env:\n      A: b\n", "に env: を置けません"},
 		"失敗を無視できない":             {"    runs-on: x\n", "    runs-on: x\n    continue-on-error: true\n", "に continue-on-error: を置けません"},
-		"権限を足せない":               {"      contents: read\n", "      contents: write\n", "の permissions は `actions: read`、`contents: read`、`pull-requests: read` だけにします"},
-		"Pull Request の一覧を読めない": {"      pull-requests: read\n", "", "の permissions は `actions: read`、`contents: read`、`pull-requests: read` だけにします"},
-		"Pull Request へ書ける":     {"      pull-requests: read\n", "      pull-requests: write\n", "の permissions は"},
-		"権限を書かない":               {"    permissions:\n      actions: read\n      contents: read\n      pull-requests: read\n", "", "の permissions は"},
-		"問い合わせの時間切れと同じ時間は短い":    {"timeout-minutes: 70", "timeout-minutes: 60", "の timeout-minutes は 60 より大きい整数にします"},
-		"timeout-minutes を書かない": {"    timeout-minutes: 70\n", "", "の timeout-minutes は 60 より大きい整数にします"},
+		"権限を足せない":               {"      contents: read\n", "      contents: write\n", "の permissions は " + gatePerms + " だけにします"},
+		"ほかの権限を並べられない":          {"      contents: read\n", "      contents: read\n      checks: read\n", "の permissions は " + gatePerms + " だけにします"},
+		"権限を書かない":               {gateLimits, "    timeout-minutes: 90\n", "の permissions は"},
+		"timeout-minutes を書かない": {gateLimits, strings.SplitAfterN(gateLimits, "\n", 2)[1], "の timeout-minutes は " + strconv.Itoa(gatePoll.over) + " より大きい整数にします"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -247,10 +269,21 @@ func Test_pollJobKeyFindings(t *testing.T) {
 		})
 	}
 
-	t.Run("時間切れを1分超えれば足りる", func(t *testing.T) {
-		t.Parallel()
-		assert.Empty(t, pollMessages(t, replaced(t, "timeout-minutes: 70", "timeout-minutes: 61")))
-	})
+	// 下限は形ごとに違う。どの形でも同じ窓で比べることを、下限を決めた形で確かめる。
+	for minutes, want := range map[string]bool{"60": false, "61": true} {
+		t.Run("下限が60分の形で "+minutes+" 分", func(t *testing.T) {
+			t.Parallel()
+			spec := gatePoll
+			spec.over = 60
+			limits := "    timeout-minutes: " + minutes + "\n" + strings.SplitAfterN(gateLimits, "\n", 2)[1]
+			got := messages(pollWorkflowFindings(parsed(t, "wf/ci-gate.yaml", replaced(t, gateLimits, limits)), spec, gomodules.Download{}))
+			if want {
+				assert.Empty(t, got)
+				return
+			}
+			assert.Contains(t, got, "の timeout-minutes は 60 より大きい整数にします")
+		})
+	}
 }
 
 func Test_pollStepsFindings(t *testing.T) {
@@ -265,8 +298,8 @@ func Test_pollStepsFindings(t *testing.T) {
 		"Pull Request の head を checkout する": {"          fetch-depth: 0\n", "          ref: ${{ github.event.pull_request.head.sha }}\n          fetch-depth: 0\n", "の 1 番目の step は with が"},
 		"checkout が別のリポジトリを取る":              {"          fetch-depth: 0\n", "          fetch-depth: 0\n          repository: a/b\n", "の 1 番目の step は with が"},
 		"checkout の後に木を替える step":            {"      - uses: actions/setup-go@x\n", "      - run: git checkout FETCH_HEAD\n      - uses: actions/setup-go@x\n", "の 2 番目の step は actions/setup-go にします"},
-		"判定の後の step":                        {"        run: make ci-gate-poll RUNNER_MODE=host\n", "        run: make ci-gate-poll RUNNER_MODE=host\n      - run: echo done\n", "に余分な step があります"},
-		"判定の step が無い":                      {"      - name: Judge\n        env:\n          MERGE_SHA: ${{ github.sha }}\n          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n          BASE_REF: ${{ github.base_ref }}\n          GITHUB_TOKEN: ${{ github.token }}\n        run: make ci-gate-poll RUNNER_MODE=host\n", "", "に 4 番目の step（"},
+		"判定の後の step":                        {gateJudge, gateJudge + "      - run: echo done\n", "に余分な step があります"},
+		"判定の step が無い":                      {gateJudge, "", "に 4 番目の step（"},
 	} {
 		t.Run(name+"は違反", func(t *testing.T) {
 			t.Parallel()
