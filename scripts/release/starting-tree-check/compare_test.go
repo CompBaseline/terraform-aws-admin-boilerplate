@@ -1,0 +1,277 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func Test_compare(t *testing.T) {
+	t.Parallel()
+
+	t.Run("一覧どおりの差に所見は無い", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, compare(sample(t, false), sample(t, true), false))
+		assert.Empty(t, compare(sample(t, false), sample(t, true), true))
+	})
+
+	for name, c := range map[string]struct {
+		change func(*testing.T, tree) tree
+		want   string
+	}{
+		"残す検査の paths を狭めた": {func(t *testing.T, s tree) tree {
+			t.Helper()
+			return swap(t, s, checksFile, "scripts/**", "scripts/a/**")
+		}, checksFile + ": 書いてよい変更のほか"},
+		"残す検査を1つ余分に外した": {func(t *testing.T, s tree) tree { t.Helper(); return swap(t, s, checksFile, `"go-test"`, `"other"`) }, checksFile},
+		"usecase を変えた": {func(_ *testing.T, s tree) tree {
+			s["usecases/finops/main.tf"] = "y\n"
+
+			return s
+		}, "usecases/finops/main.tf: 変わってよいファイルの一覧にありません"},
+		"ファイルを1つ余分に消した": {func(_ *testing.T, s tree) tree { return without(s, "README.md") }, "消えるファイル: 一覧に無い README.md が在ります"},
+		"消すファイルを残した": {func(_ *testing.T, s tree) tree {
+			s["env/dev/main.tf"] = ""
+
+			return s
+		}, "消えるファイル: env/dev/main.tf がありません"},
+		"ファイルを足した": {func(_ *testing.T, s tree) tree {
+			s["new"] = ""
+
+			return s
+		}, "足されるファイル: 一覧に無い new が在ります"},
+		"残すテストの assert を変えた": {func(t *testing.T, s tree) tree {
+			t.Helper()
+
+			return swap(t, s, "env/admin/tests/wiring.tftest.hcl", "condition = true", "condition = false")
+		}, "env/admin/tests/wiring.tftest.hcl: 残るブロックの中身か順が変わっています"},
+		"残すテストの run を消した": {func(_ *testing.T, s tree) tree {
+			s["env/admin/tests/wiring.tftest.hcl"] = ""
+
+			return s
+		}, "env/admin/tests/wiring.tftest.hcl: 残るブロック"},
+		"Policy の宣言のほかの値を変えた": {func(t *testing.T, s tree) tree {
+			t.Helper()
+			return swap(t, s, policyDeclFile, `"other": 1`, `"other": 2`)
+		}, policyDeclFile + ": 書いてよい変更のほかに、値が変わっています（policy_plan.other）"},
+		"残す job の中身を変えた": {func(t *testing.T, s tree) tree {
+			t.Helper()
+			return swap(t, s, planGateFile, `"runs-on": "x"`, `"runs-on": "y"`)
+		}, planGateFile + ": 消える job のほか"},
+		"残す target を消した": {func(t *testing.T, s tree) tree { t.Helper(); return swap(t, s, makeFile, "ci-opsplan-admin:\n", "") }, makeFile},
+		"残す root の job を減らした": {func(t *testing.T, s tree) tree {
+			t.Helper()
+
+			return swap(t, s, egressFile, `, "terraform-drift.yaml:drift-admin-identity"`, "")
+		}, egressFile + ": 残る表 root.env/admin"},
+	} {
+		t.Run(name+"木は、名指して落ちる", func(t *testing.T) {
+			t.Parallel()
+			assert.Contains(t, joined(compare(sample(t, false), c.change(t, sample(t, true)), false)), c.want)
+		})
+	}
+
+	t.Run("生成物の変更は、作り直しの後だけ通す", func(t *testing.T) {
+		t.Parallel()
+
+		before, after := sample(t, false), sample(t, true)
+		before[".makefiles/README.md"], after[".makefiles/README.md"] = "1", "2"
+		assert.Empty(t, compare(before, after, true))
+		assert.Len(t, compare(before, after, false), 1)
+	})
+}
+
+func Test_compareJSON(t *testing.T) {
+	t.Parallel()
+
+	t.Run("読めない宣言は、ファイルごとに所見になる", func(t *testing.T) {
+		t.Parallel()
+		assert.Len(t, compareJSON(tree{}, tree{}), 2*5)
+	})
+}
+
+func Test_dig(t *testing.T) {
+	t.Parallel()
+
+	t.Run("途中が object でなければ nil", func(t *testing.T) {
+		t.Parallel()
+		v := map[string]any{"a": map[string]any{"b": 1}}
+		assert.Equal(t, 1, dig(v, "a", "b"))
+		assert.Nil(t, dig(v, "a", "b", "c"))
+	})
+}
+
+func Test_firstDifference(t *testing.T) {
+	t.Parallel()
+
+	t.Run("最初に違う場所を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "（a[1].b）", firstDifference("", map[string]any{"a": []any{1, map[string]any{"b": 1}}}, map[string]any{"a": []any{1, map[string]any{"b": 2}}}))
+		assert.Equal(t, "（a）", firstDifference("", map[string]any{"a": []any{1}}, map[string]any{"a": []any{}}))
+		assert.Equal(t, "（b）", firstDifference("", map[string]any{}, map[string]any{"b": 1}))
+	})
+}
+
+func Test_compareBlocks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("消すブロックが残れば、中身の違いとして落ちる", func(t *testing.T) {
+		t.Parallel()
+		after := sample(t, true)
+		after["env/admin/outputs.tf"] += "\noutput \"config_delivery\" {}\n"
+		assert.Equal(t, "env/admin/outputs.tf: 残るブロックの中身か順が変わっています", joined(compareBlocks(sample(t, false), after)))
+	})
+
+	t.Run("完成の木に消すブロックが無ければ落ちる", func(t *testing.T) {
+		t.Parallel()
+		before := swap(t, sample(t, false), "env/admin/outputs.tf", "output \"config_delivery\" {}\n", "")
+		assert.Contains(t, joined(compareBlocks(before, sample(t, true))), "output.config_delivery がありません")
+	})
+
+	t.Run("鍵の参照のほかの値を変えれば落ちる", func(t *testing.T) {
+		t.Parallel()
+		after := swap(t, sample(t, true), identityFile, "state-backend", "state-other")
+		assert.Contains(t, joined(compareBlocks(sample(t, false), after)), identityFile)
+	})
+
+	t.Run("読めない HCL は所見になる", func(t *testing.T) {
+		t.Parallel()
+		before, after := sample(t, false), sample(t, true)
+		before[identityFile], after["env/admin/main.tf"] = "x {", "x {"
+		assert.Len(t, compareBlocks(before, after), 2)
+	})
+}
+
+func Test_compareRegistry(t *testing.T) {
+	t.Parallel()
+
+	t.Run("3種別のほかの行が変われば落ちる", func(t *testing.T) {
+		t.Parallel()
+		after := sample(t, true)
+		assert.Empty(t, compareRegistry(sample(t, false), after))
+		after[registryFile] += "x\n"
+		assert.Len(t, compareRegistry(sample(t, false), after), 1)
+	})
+}
+
+func Test_compareMake(t *testing.T) {
+	t.Parallel()
+
+	const before = ".PHONY: ci-x-dev ## a\nci-x-dev:\n\t@x\n\n# 見出し\n.PHONY: ci-x-admin ## a\nci-x-admin:\n\t@x\n"
+
+	t.Run("消える区間の次の見出しは残る", func(t *testing.T) {
+		t.Parallel()
+		_, kept, _ := strings.Cut(before, "\n\n")
+		assert.Empty(t, compareMake(before, kept))
+		assert.Len(t, compareMake(before, strings.TrimPrefix(kept, "# 見出し\n")), 1)
+	})
+}
+
+func Test_filled(t *testing.T) {
+	t.Parallel()
+
+	t.Run("空行だけを除く", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"a", " b"}, filled([]string{"a", "", " \t", " b"}))
+	})
+}
+
+func Test_goneRef(t *testing.T) {
+	t.Parallel()
+
+	t.Run("消える workflow と job だけが真", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, goneRef("deploy-gate-log-archive.yaml:x"))
+		assert.True(t, goneRef("terraform-drift.yaml:drift-prd-workload"))
+		assert.False(t, goneRef("deploy-gate-admin.yaml:x"))
+		assert.False(t, goneRef("terraform-drift.yaml:report"))
+	})
+}
+
+func Test_compareChannels(t *testing.T) {
+	t.Parallel()
+
+	t.Run("残る行の宛先が変われば落ちる", func(t *testing.T) {
+		t.Parallel()
+		before := "\"job:deploy-gate-dev.yaml:a\" = \"x\"\n\"job:a.yaml:b\" = \"x\""
+		assert.Empty(t, compareChannels(before, "\"job:a.yaml:b\" = \"x\""))
+		assert.Len(t, compareChannels(before, "\"job:a.yaml:b\" = \"y\""), 1)
+	})
+}
+
+func Test_tables(t *testing.T) {
+	t.Parallel()
+
+	t.Run("見出しの順と、注釈を除いた行を返す", func(t *testing.T) {
+		t.Parallel()
+		order, rows := tables("# 注\n[class.a]\nx = 1\n\n[job.\"b.yaml:c\"]\n  # 注\n  y = 2\n[region_set.d]\n")
+		assert.Equal(t, []string{"class.a", "job.b.yaml:c", "region_set.d"}, order)
+		assert.Equal(t, map[string][]string{"class.a": {"x = 1"}, "job.b.yaml:c": {"y = 2"}}, rows)
+	})
+}
+
+func Test_compareEgress(t *testing.T) {
+	t.Parallel()
+
+	const before = "[class.aws]\nhosts = [\"a\"]\n[job.\"a.yaml:b\"]\nclasses = [\"aws\", \"aws-baseline\"]\n[type.aws_iam_]\nhosts = [\"i\"]\n"
+
+	t.Run("宛先を足した表も、一覧に無い型を消した木も落ちる", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, compareEgress(before, strings.Replace(before, `, "aws-baseline"`, "", 1)))
+		assert.Contains(t, joined(compareEgress(before, strings.Replace(before, `"a"]`, `"a", "evil"]`, 1))), "class.aws")
+		assert.Contains(t, joined(compareEgress(before, strings.Replace(before, `classes = ["aws", `, `classes = [`, 1))), "job.a.yaml:b")
+		assert.Contains(t, joined(compareEgress(before, strings.Split(before, "[type.")[0])), "type.aws_iam_ がありません")
+	})
+}
+
+func Test_wordsOf(t *testing.T) {
+	t.Parallel()
+
+	t.Run("引用符の中だけを順に返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"a", "b"}, wordsOf([]string{`x = ["a",`, `"b"]`}))
+	})
+}
+
+func Test_compareWorkflow(t *testing.T) {
+	t.Parallel()
+
+	const before = "on: {push: {}}\njobs:\n  a: {}\n  b:\n    needs: [a, c]\n    steps:\n      - run: x\n        with: {allowed-domains: d}\n  c: {}\n"
+
+	after := strings.Replace(strings.Replace(before, "  a: {}\n", "", 1), "[a, c]", "[c]", 1)
+
+	t.Run("消える job とその needs だけの差は通す", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, compareWorkflow("f", before, after, []string{"a"}, false))
+	})
+
+	t.Run("残る step の変更は、作り直しの後でも落ちる", func(t *testing.T) {
+		t.Parallel()
+		assert.Len(t, compareWorkflow("f", before, strings.Replace(after, "run: x", "run: y", 1), []string{"a"}, true), 1)
+	})
+
+	t.Run("起動条件と宛先の変更は、作り直しの後だけ通す", func(t *testing.T) {
+		t.Parallel()
+		got := strings.Replace(strings.Replace(after, "push: {}", "", 1), "domains: d", "domains: e", 1)
+		assert.Empty(t, compareWorkflow("f", before, got, []string{"a"}, true))
+		assert.Len(t, compareWorkflow("f", before, got, []string{"a"}, false), 1)
+	})
+
+	t.Run("消えるはずの job が完成の木に無いか、読めなければ所見になる", func(t *testing.T) {
+		t.Parallel()
+		assert.Len(t, compareWorkflow("f", before, after, []string{"z"}, false), 1)
+		assert.Len(t, compareWorkflow("f", before, "a: [", []string{"a"}, false), 1)
+	})
+}
+
+func Test_dropKey(t *testing.T) {
+	t.Parallel()
+
+	t.Run("入れ子のどこに在っても外す", func(t *testing.T) {
+		t.Parallel()
+		v := map[string]any{"k": 1, "a": []any{map[string]any{"k": 1, "b": 2}}}
+		dropKey(v, "k")
+		assert.Equal(t, map[string]any{"a": []any{map[string]any{"b": 2}}}, v)
+	})
+}

@@ -1,0 +1,163 @@
+package main
+
+import "slices"
+
+// ここは、開始の木に残るべきものと、完成の木から変わってよいものの一覧です。人が書き、道具（starting-tree）とは共有しません。
+// 道具の側の一覧を直したら落ちるので、落ちたときに、消えてよいものかを人が決めてから、こちらも直します。
+
+// members は、開始の木にまだ無い env です。
+var members = []string{"security", "log-archive", "dev", "stg", "prd"}
+
+// 開始の木に在るものの集合。
+var (
+	wantRoots        = []string{"env/admin", "env/admin/identity"}
+	wantPlanChecks   = []string{"terraform-plan-admin"}
+	wantPlanContexts = []string{"plan-admin-identity", "plan-admin-workload"}
+	wantRulesets     = []string{"admin", "hotfix", "release"}
+	wantEnvironments = []string{
+		"admin-apply", "admin-apply-identity", "admin-ops-apply", "admin-ops-approve", "admin-ops-plan", "admin-ops-verify",
+		"admin-plan", "admin-unlock", "admin-unlock-identity", "copilot",
+	}
+	wantMockRoots = []string{"env-admin-identity"}
+	wantMockDir   = "env/admin/identity"
+	// env の Policy の5本は、置いていない env が在っても、管理アカウントの plan に掛け続ける。
+	wantMockPackages = []string{
+		"plan.env_deployment_identity_plan_reads", "plan.env_deployment_identity_wildcard_allows", "plan.env_guardduty_wiring",
+		"plan.env_ops_ledger", "plan.env_state_backend_bucket",
+	}
+	wantCalls = map[string][]string{
+		"env/admin":          {"finops", "ops-notification"},
+		"env/admin/identity": {"deployment-identity", "organization-baseline", "state-backend"},
+	}
+	wantPolicies = map[string][]string{
+		"ADMIN_IDENTITY": {
+			"plan.deployment_identity_organization", "plan.kms_key_policy", "plan.organization_baseline_parent",
+			"plan.organization_baseline_transition", "plan.resource_policy_exclusive", "plan.s3_bucket_namespace",
+			"plan.service_backend", "plan.state_backend_bucket", "plan.state_backend_write_deny",
+			"plan.stateful_protection",
+		},
+		"ADMIN_WORKLOAD": {
+			"plan.finops", "plan.s3_bucket_namespace", "plan.sns_sender_names", "plan.stateful_protection",
+			"plan.workload_role_boundary",
+		},
+	}
+)
+
+// 完成の木から消えるもの。
+var (
+	goneRulesets  = []string{"develop", "log-archive", "production", "security", "staging"}
+	goneChecks    = []string{"terraform-plan-dev", "terraform-plan-log-archive", "terraform-plan-prd", "terraform-plan-security", "terraform-plan-stg"}
+	goneWorkflows = []string{
+		"deploy-gate", "ops-migrate", "terraform-apply", "terraform-lock-hold", "terraform-plan", "terraform-reimport", "terraform-unlock",
+	}
+	goneTests = []string{"env/admin/tests/account_baseline_wiring.tftest.hcl"}
+	// goneTypes は、account-baseline とメンバーの env だけが使う resource の型の、egress の宣言の表です。
+	goneTypes = []string{
+		"aws_accessanalyzer_", "aws_account_", "aws_cloudtrail", "aws_cloudwatch_", "aws_cloudwatch_event_",
+		"aws_cloudwatch_metric_alarm", "aws_config_", "aws_ebs_", "aws_ecr_",
+		"aws_ecr_registry_scanning_configuration", "aws_emr_", "aws_regions", "aws_sqs_", "aws_ssm_service_setting",
+		"aws_vpc_", "aws_vpcs",
+	}
+	// goneBlocks は、env/admin のファイルごとの、消えてよいブロックです。残るブロックは、中身が1文字も変わってはならない。
+	goneBlocks = map[string][]string{
+		"env/admin/main.tf": {
+			"data.aws_kms_key.config_delivery", "data.aws_region.current", "data.aws_ssm_parameter.account_ids",
+			"data.aws_ssm_parameter.security_contact", "module.account_baseline",
+			"locals(audit_evidence_name,config_delivery,config_delivery_bucket_name,config_delivery_key_alias_arn,log_archive_account_id)",
+		},
+		"env/admin/outputs.tf":                      {"output.config_delivery"},
+		"env/admin/tests/boundary_match.tftest.hcl": goneOverrides,
+		"env/admin/tests/finops_wiring.tftest.hcl":  goneOverrides,
+		"env/admin/tests/wiring.tftest.hcl":         goneOverrides,
+		"env/admin/tests/wiring_account.tftest.hcl": goneOverrides,
+	}
+	goneOverrides = []string{
+		"override_data(data.aws_ssm_parameter.account_ids)", "override_data(data.aws_ssm_parameter.security_contact)",
+		"override_module(module.account_baseline)",
+	}
+)
+
+const (
+	branchesFile     = ".github/settings/branches.json"
+	checksFile       = ".github/settings/checks.json"
+	environmentsFile = ".github/settings/environments.json"
+	rulesetDir       = ".github/settings/rulesets/"
+	workflowDir      = ".github/workflows/"
+	driftFile        = workflowDir + "terraform-drift.yaml"
+	planGateFile     = workflowDir + "plan-gate.yaml"
+	egressFile       = ".github/egress.toml"
+	channelsFile     = ".github/notify-channels.toml"
+	makeFile         = ".makefiles/terraform/operation/ci.mk"
+	rootDeclFile     = "conftest/hcl/root/decl.json"
+	policyDeclFile   = "conftest/plan/decl.json"
+	registryFile     = "scripts/lib/cientry/cientry.go"
+	identityFile     = "env/admin/identity/main.tf"
+)
+
+// changed は、道具が中身を変えるファイルです。どれも、変わり方を compare が見ます。
+func changed() []string {
+	out := []string{
+		branchesFile, checksFile, environmentsFile, driftFile, planGateFile, egressFile, channelsFile, makeFile, rootDeclFile,
+		policyDeclFile, registryFile, identityFile,
+	}
+	for f := range goneBlocks {
+		out = append(out, f)
+	}
+
+	return out
+}
+
+// regenerated は、作り直しの段が中身を変えるファイルです。中身は、それぞれの生成の検査（*-check）が見ます。
+var regenerated = []string{
+	".claude/settings.json",
+	".codex/rules/make-targets.rules",
+	".github/workflows/deploy-gate-admin.yaml",
+	".github/workflows/deploy-gate.yaml",
+	".github/workflows/graphify.yaml",
+	".github/workflows/terraform-apply.yaml",
+	".github/workflows/terraform-lock-hold.yaml",
+	".github/workflows/terraform-plan.yaml",
+	".github/workflows/terraform-reimport.yaml",
+	".github/workflows/trivy-fs.yaml",
+	".github/workflows/trivy-release-gate.yaml",
+	".makefiles/README.ja.md",
+	".makefiles/README.md",
+}
+
+func goneFiles(before tree) []string {
+	var out []string
+
+	for f := range before {
+		for _, env := range members {
+			if len(f) > len("env/"+env+"/") && f[:len("env/"+env+"/")] == "env/"+env+"/" {
+				out = append(out, f)
+			}
+		}
+	}
+
+	for _, env := range members {
+		for _, k := range goneWorkflows {
+			out = append(out, workflowDir+k+"-"+env+".yaml")
+		}
+	}
+
+	for _, r := range goneRulesets {
+		out = append(out, rulesetDir+r+".json")
+	}
+
+	out = append(out, goneTests...)
+	slices.Sort(out)
+
+	return out
+}
+
+// goneJobs は、残る workflow から消える job です。
+func goneJobs() map[string][]string {
+	out := map[string][]string{}
+	for _, env := range members {
+		out[driftFile] = append(out[driftFile], "drift-target-"+env, "drift-infra-code-gate-"+env, "drift-"+env+"-identity", "drift-"+env+"-workload")
+		out[planGateFile] = append(out[planGateFile], "call-terraform-plan-"+env)
+	}
+
+	return out
+}

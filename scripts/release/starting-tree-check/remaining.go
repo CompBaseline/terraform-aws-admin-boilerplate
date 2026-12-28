@@ -1,0 +1,270 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var (
+	policyRow = regexp.MustCompile(`(?m)^POLICY_NAMESPACES_([A-Z_]+) := (.*)$`)
+	denyRow   = regexp.MustCompile(`EnvRole: "(ops-[a-z]+)", AssumeDeniedFrom: (\w+)\}`)
+)
+
+type checkRow struct {
+	Name     string   `json:"name"`
+	PlanEnv  string   `json:"plan_env"`
+	Contexts []string `json:"contexts"`
+}
+
+// remaining は、開始の木だけを見て、残るべきものの集合と替えた値を照らします。数ではなく名前で比べます。
+func remaining(t tree) []string {
+	var out []string
+
+	out = append(out, sameSet("env の root", wantRoots, rootsOf(t))...)
+	out = append(out, sameSet("ruleset", wantRulesets, namesIn(t, rulesetDir, ".json"))...)
+	out = append(out, remainingChecks(t)...)
+	out = append(out, remainingEnvironments(t)...)
+	out = append(out, remainingBranches(t)...)
+	out = append(out, remainingMock(t)...)
+	out = append(out, remainingCalls(t)...)
+	out = append(out, remainingPolicies(t)...)
+
+	return append(out, remainingValues(t)...)
+}
+
+func sameSet(what string, want, got []string) []string {
+	var out []string
+
+	want, got = slices.Sorted(slices.Values(want)), slices.Sorted(slices.Values(got))
+	if slices.Equal(want, got) {
+		return nil
+	}
+
+	for _, w := range want {
+		if !slices.Contains(got, w) {
+			out = append(out, fmt.Sprintf("%s: %s がありません", what, w))
+		}
+	}
+
+	for _, g := range got {
+		if !slices.Contains(want, g) {
+			out = append(out, fmt.Sprintf("%s: 一覧に無い %s が在ります", what, g))
+		}
+	}
+
+	if len(out) == 0 {
+		out = append(out, fmt.Sprintf("%s: 同じ名前が重複しています（%s）", what, strings.Join(got, ", ")))
+	}
+
+	return out
+}
+
+func rootsOf(t tree) []string {
+	dirs := map[string]bool{}
+
+	for f := range t {
+		if strings.HasPrefix(f, "env/") && strings.HasSuffix(f, ".tf") {
+			dirs[path.Dir(f)] = true
+		}
+	}
+
+	return slices.Collect(maps.Keys(dirs))
+}
+
+func namesIn(t tree, dir, suffix string) []string {
+	var out []string
+
+	for f := range t {
+		if name, ok := strings.CutPrefix(f, dir); ok && strings.HasSuffix(name, suffix) {
+			out = append(out, strings.TrimSuffix(name, suffix))
+		}
+	}
+
+	return out
+}
+
+// decode は、file の JSON を v に読み、読めなければ所見を返します。無いファイルも読めないものとして扱います。
+func decode(t tree, file string, v any) []string {
+	if err := json.Unmarshal([]byte(t[file]), v); err != nil {
+		return []string{fmt.Sprintf("%s: 読めません: %v", file, err)}
+	}
+
+	return nil
+}
+
+func remainingChecks(t tree) []string {
+	var decl struct {
+		Checks []checkRow `json:"checks"`
+	}
+
+	if bad := decode(t, checksFile, &decl); bad != nil {
+		return bad
+	}
+
+	var names, contexts []string
+
+	for _, c := range decl.Checks {
+		if c.PlanEnv != "" || strings.HasPrefix(c.Name, "terraform-plan-") {
+			names = append(names, c.Name)
+			contexts = append(contexts, c.Contexts...)
+		}
+	}
+
+	return append(sameSet("plan の検査", wantPlanChecks, names), sameSet("plan の必須の context", wantPlanContexts, contexts)...)
+}
+
+func remainingEnvironments(t tree) []string {
+	var rows []struct {
+		Name string `json:"name"`
+	}
+
+	if bad := decode(t, environmentsFile, &rows); bad != nil {
+		return bad
+	}
+
+	names := make([]string, 0, len(rows))
+
+	for _, r := range rows {
+		names = append(names, r.Name)
+	}
+
+	return sameSet("environment", wantEnvironments, names)
+}
+
+func remainingBranches(t tree) []string {
+	var decl struct {
+		Deploy []struct {
+			Branch      string   `json:"branch"`
+			Env         string   `json:"env"`
+			ReleaseBase bool     `json:"release_base"`
+			After       []string `json:"after"`
+		} `json:"deploy"`
+	}
+
+	if bad := decode(t, branchesFile, &decl); bad != nil {
+		return bad
+	}
+
+	if len(decl.Deploy) != 1 || decl.Deploy[0].Branch != "admin" || decl.Deploy[0].Env != "admin" || !decl.Deploy[0].ReleaseBase || decl.Deploy[0].After != nil {
+		return []string{fmt.Sprintf("%s: デプロイブランチが、昇格の起点の admin の1つではありません: %+v", branchesFile, decl.Deploy)}
+	}
+
+	return nil
+}
+
+func remainingMock(t tree) []string {
+	var decl struct {
+		PolicyPlan struct {
+			Roots map[string]struct {
+				Dir        string   `json:"dir"`
+				Namespaces []string `json:"namespaces"`
+			} `json:"env_mock_roots"`
+		} `json:"policy_plan"`
+	}
+
+	if bad := decode(t, policyDeclFile, &decl); bad != nil {
+		return bad
+	}
+
+	out := sameSet("mock の plan の root", wantMockRoots, slices.Collect(maps.Keys(decl.PolicyPlan.Roots)))
+
+	for name, r := range decl.PolicyPlan.Roots {
+		if r.Dir != wantMockDir {
+			out = append(out, fmt.Sprintf("mock の plan の root: %s の dir が %s です", name, r.Dir))
+		}
+
+		out = append(out, sameSet("mock の plan の "+name+" に掛ける Policy", wantMockPackages, r.Namespaces)...)
+	}
+
+	return out
+}
+
+func remainingCalls(t tree) []string {
+	got := map[string][]string{}
+
+	for f, src := range t {
+		if !strings.HasPrefix(f, "env/") || !strings.HasSuffix(f, ".tf") {
+			continue
+		}
+
+		calls, err := usecaseCalls(src)
+		if err != nil {
+			return []string{fmt.Sprintf("%s: 読めません: %v", f, err)}
+		}
+
+		got[path.Dir(f)] = append(got[path.Dir(f)], calls...)
+	}
+
+	var out []string
+
+	for _, root := range wantRoots {
+		out = append(out, sameSet(root+" が呼ぶ usecase", wantCalls[root], got[root])...)
+	}
+
+	return out
+}
+
+func remainingPolicies(t tree) []string {
+	got := map[string][]string{}
+
+	for _, m := range policyRow.FindAllStringSubmatch(t[makeFile], -1) {
+		got[m[1]] = append(got[m[1]], strings.Fields(m[2])...)
+	}
+
+	out := sameSet("ci.mk の Policy の一覧", slices.Collect(maps.Keys(wantPolicies)), slices.Collect(maps.Keys(got)))
+
+	for _, k := range slices.Sorted(maps.Keys(wantPolicies)) {
+		out = append(out, sameSet("ci.mk の "+k+" の Policy", wantPolicies[k], got[k])...)
+	}
+
+	return out
+}
+
+func remainingValues(t tree) []string {
+	var decl struct {
+		RootDecl struct {
+			Pending []string `json:"pending_envs"`
+			Callers map[string]struct {
+				Except []string `json:"except"`
+			} `json:"required_callers"`
+		} `json:"root_decl"`
+	}
+
+	if bad := decode(t, rootDeclFile, &decl); bad != nil {
+		return bad
+	}
+
+	out := sameSet("pending_envs", members, decl.RootDecl.Pending)
+
+	for _, u := range slices.Sorted(maps.Keys(decl.RootDecl.Callers)) {
+		var want []string
+		if u == "account-baseline" {
+			want = []string{"admin"}
+		}
+
+		out = append(out, sameSet("required_callers の "+u+" の except", want, decl.RootDecl.Callers[u].Except)...)
+	}
+
+	if _, ok := decl.RootDecl.Callers["account-baseline"]; !ok {
+		out = append(out, "required_callers: account-baseline がありません")
+	}
+
+	lookup, err := localValue(t[identityFile], "ops_ledger_key_lookup")
+	if err != nil || lookup != "false" {
+		out = append(out, fmt.Sprintf("%s: ops_ledger_key_lookup が false ではありません（%s、%v）", identityFile, lookup, err))
+	}
+
+	var kinds []string
+	for _, m := range denyRow.FindAllStringSubmatch(t[registryFile], -1) {
+		kinds = append(kinds, m[1]+"="+m[2])
+	}
+
+	return append(out, sameSet("運用の変更の種別が拒否を確かめ始める時点", []string{
+		"ops-apply=DeniedAfterStage2", "ops-plan=DeniedAfterStage2", "ops-verify=DeniedAfterStage2",
+	}, kinds)...)
+}

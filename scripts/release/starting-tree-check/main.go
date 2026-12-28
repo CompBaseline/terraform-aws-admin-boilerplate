@@ -1,0 +1,322 @@
+// Package main は、開始の木（管理アカウントだけの木）に、残るべきものが残り、変わってよいものだけが変わったことを確かめるツールです。
+//
+//	check -tool <starting-tree の実行ファイル>  git の index の木を読み、段を決める。完成の木なら、写しの上で道具を走らせて結果を照らす
+//	compare -base <commit>                     作り直しまで済ませて index に載せた木を、base の完成の木と照らす
+//
+// 残るべきものの一覧（decl.go）は、道具（starting-tree）と共有せず、道具のコードも import しません。共有すると、道具の外し過ぎと
+// 一緒に期待も縮みます。
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"scripts/lib/gitenv"
+	"scripts/lib/gittree"
+	"scripts/lib/pendingenvs"
+	"scripts/lib/xerrors"
+)
+
+const cmdTimeout = 3 * time.Minute
+
+var (
+	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check -tool <実行ファイル> | compare -base <commit>")
+	errStage   = xerrors.New("❌ 完成の木・開始の木・立ち上げの途中の木のどれでもありません")
+	errRead    = xerrors.New("❌ 木を読めません")
+	errDiffers = xerrors.New("❌ 開始の木が、残るべきものの一覧と食い違っています")
+
+	commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+// tree は、リポジトリ直下からのパスと、通常のファイルの中身です。
+type tree map[string]string
+
+// runner は、dir で name を起動し、標準出力を返します。
+type runner func(dir, name string, args ...string) (string, error)
+
+func main() {
+	log.SetFlags(0)
+
+	if err := run(os.Args[1:], ".", command, os.Stdout); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func command(dir, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer cancel()
+
+	env, err := gitenv.EnvContext(ctx, os.Environ())
+	if err != nil {
+		return "", err
+	}
+
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // git と、入口の make target が渡す道具だけを起動する
+	cmd.Dir, cmd.Env = dir, env
+
+	out, err := cmd.Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return "", xerrors.Wrapf(err, "%s: %s", filepath.Base(name), strings.TrimSpace(string(exit.Stderr)))
+		}
+
+		return "", xerrors.Wrap(err, filepath.Base(name))
+	}
+
+	return string(out), nil
+}
+
+func run(args []string, root string, exe runner, w io.Writer) error {
+	if len(args) == 0 {
+		return errUsage
+	}
+
+	fset := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	fset.SetOutput(io.Discard)
+
+	tool, base := fset.String("tool", "", ""), fset.String("base", "", "")
+	if err := fset.Parse(args[1:]); err != nil || fset.NArg() != 0 {
+		return errUsage
+	}
+
+	switch {
+	case args[0] == "check" && *tool != "" && *base == "":
+		path, err := filepath.Abs(*tool)
+		if err != nil {
+			return xerrors.Join(errUsage, err)
+		}
+
+		return runCheck(root, path, exe, w)
+	case args[0] == "compare" && *tool == "" && commitID.MatchString(*base):
+		return runCompare(root, *base, exe, w)
+	default:
+		return errUsage
+	}
+}
+
+func runCheck(root, tool string, exe runner, w io.Writer) error {
+	dir, err := os.MkdirTemp("", "starting-tree-check-")
+	if err != nil {
+		return xerrors.Join(errRead, err)
+	}
+
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	if _, err := exe(root, "git", "checkout-index", "--all", "--prefix="+dir+"/"); err != nil {
+		return xerrors.Join(errRead, err)
+	}
+
+	before, err := readTree(dir)
+	if err != nil {
+		return err
+	}
+
+	kind, envs, err := stage(dir)
+	if err != nil {
+		return err
+	}
+
+	switch kind {
+	case stagePartial:
+		_, _ = fmt.Fprintf(w, "✅ 立ち上げの途中の木です（まだ置いていない env: %s）\n", orNone(envs))
+
+		return nil
+	case stageStarting:
+		if err := verdict(remaining(before)); err != nil {
+			return err
+		}
+
+		_, _ = fmt.Fprintln(w, "✅ 開始の木に、残るべきものがすべて残っています")
+
+		return nil
+	case stageComplete:
+	}
+
+	for _, args := range [][]string{
+		{"init", "-q"}, {"add", "--all", "--force"},
+		{"-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "base"},
+	} {
+		if _, err := exe(dir, "git", args...); err != nil {
+			return xerrors.Join(errRead, err)
+		}
+	}
+
+	if _, err := exe(dir, tool, "apply"); err != nil {
+		return xerrors.Wrap(err, "❌ 完成の木から開始の木を作れません")
+	}
+
+	after, err := readTree(dir)
+	if err != nil {
+		return err
+	}
+
+	if err := verdict(append(remaining(after), compare(before, after, false)...)); err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(w, "✅ 完成の木から開始の木を作り、一覧と照らしました（%d ファイルから %d ファイル）\n", len(before), len(after))
+
+	return nil
+}
+
+func runCompare(root, base string, exe runner, w io.Writer) error {
+	before, err := loadStage(root, base, stageComplete, exe)
+	if err != nil {
+		return err
+	}
+
+	after, err := loadStage(root, "", stageStarting, exe)
+	if err != nil {
+		return err
+	}
+
+	if err := verdict(append(remaining(after), compare(before, after, true)...)); err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(w, "✅ 作り直しまで済ませた開始の木を、一覧と照らしました（%d ファイルから %d ファイル）\n", len(before), len(after))
+
+	return nil
+}
+
+// loadStage は、commit の木（空なら index の木）を写しに書き出して読みます。段が want でなければ errStage。
+func loadStage(root, commit string, want stageKind, exe runner) (tree, error) {
+	dir, err := os.MkdirTemp("", "starting-tree-check-")
+	if err != nil {
+		return nil, xerrors.Join(errRead, err)
+	}
+
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	if commit == "" {
+		_, err = exe(root, "git", "checkout-index", "--all", "--prefix="+dir+"/")
+	} else {
+		var tar string
+		if tar, err = exe(root, "git", "archive", "--format=tar", commit); err == nil {
+			err = gittree.Untar([]byte(tar), dir)
+		}
+	}
+
+	if err != nil {
+		return nil, xerrors.Join(errRead, err)
+	}
+
+	kind, _, err := stage(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	if kind != want {
+		return nil, xerrors.Wrapf(errStage, "%sのはずの木が%sです", want, kind)
+	}
+
+	return readTree(dir)
+}
+
+func verdict(findings []string) error {
+	if len(findings) == 0 {
+		return nil
+	}
+
+	return xerrors.Join(errDiffers, xerrors.Newf("  - %s\n合計 %d 件", strings.Join(findings, "\n  - "), len(findings)))
+}
+
+func orNone(xs []string) string {
+	if len(xs) == 0 {
+		return "無し"
+	}
+
+	return strings.Join(xs, ", ")
+}
+
+// readTree は、dir の下の .git を除く全部のファイルを読みます。リンクは、指す先の字面を中身として比べます。
+func readTree(dir string) (tree, error) {
+	out := tree{}
+
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+
+		if d.IsDir() {
+			if rel == ".git" {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
+		if d.Type()&fs.ModeSymlink != 0 {
+			to, err := os.Readlink(p)
+			out[filepath.ToSlash(rel)] = "link:" + to
+
+			return err
+		}
+
+		b, err := os.ReadFile(p) //nolint:gosec // 自分が書き出した写しの下だけを読む
+		out[filepath.ToSlash(rel)] = string(b)
+
+		return err
+	})
+	if err != nil {
+		return nil, xerrors.Join(errRead, err)
+	}
+
+	if len(out) == 0 {
+		return nil, xerrors.Wrap(errRead, "ファイルが0件です")
+	}
+
+	return out, nil
+}
+
+type stageKind string
+
+const (
+	stageComplete stageKind = "完成の木"
+	stagePartial  stageKind = "立ち上げの途中の木"
+	stageStarting stageKind = "開始の木"
+)
+
+// stage は、dir の木の段と、まだ置いていない env を返します。どの段でもなければ errStage。
+func stage(dir string) (stageKind, []string, error) {
+	envs, err := pendingenvs.Read(os.ReadFile, os.ReadDir, dir)
+	if err != nil {
+		return "", nil, xerrors.Join(errStage, err)
+	}
+
+	for _, env := range append([]string{"admin"}, envs.Placed(members)...) {
+		for _, root := range []string{"env/" + env, "env/" + env + "/identity"} {
+			found, err := filepath.Glob(filepath.Join(dir, root, "*.tf"))
+			if err != nil || len(found) == 0 {
+				return "", nil, xerrors.Wrapf(errStage, "%s に root がなく、pending_envs にも載っていません", root)
+			}
+		}
+	}
+
+	switch {
+	case len(envs.Pending) == 0:
+		return stageComplete, nil, nil
+	case len(envs.Unplaced) == len(members):
+		return stageStarting, envs.Unplaced, nil
+	default:
+		return stagePartial, slices.Clone(envs.Unplaced), nil
+	}
+}
