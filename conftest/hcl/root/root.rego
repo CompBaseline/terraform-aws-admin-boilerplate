@@ -112,8 +112,8 @@ deny contains msg if {
 deny contains msg if {
 	is_object(raw_decl)
 	some k, _ in decl
-	not k in {"management_env", "usecases", "workload_bound", "required_callers", "shared_locals", "local_arguments", "retired_envs", "service_provisioning", "global_metric_alarms", "uncalled_usecases", "cost_allocation_tag"}
-	msg := sprintf("RT001 [宣言の形] data.root_decl が未知の鍵 %s を持ちます（management_env と usecases と workload_bound と required_callers と shared_locals と local_arguments と retired_envs と service_provisioning と global_metric_alarms と uncalled_usecases と cost_allocation_tag だけ）", [k])
+	not k in {"management_env", "usecases", "workload_bound", "required_callers", "shared_locals", "local_arguments", "retired_envs", "service_provisioning", "global_metric_alarms", "uncalled_usecases", "cost_allocation_tag", "pending_envs"}
+	msg := sprintf("RT001 [宣言の形] data.root_decl が未知の鍵 %s を持ちます（management_env と usecases と workload_bound と required_callers と shared_locals と local_arguments と retired_envs と service_provisioning と global_metric_alarms と uncalled_usecases と cost_allocation_tag と pending_envs だけ）", [k])
 }
 
 deny contains msg if {
@@ -432,6 +432,102 @@ cost_tag_ok if {
 	is_object(required[cost_tag.resource])
 }
 
+# --- 立ち上げの終わっていない env（宣言 pending_envs） ---
+#
+# 任意の鍵。名指した env がどの段に在るかは、2つの root の有無と、管理アカウントの identity root が渡す bootstrapping から決める。
+# 鍵が無ければ pending_envs は空で、下の規則は何も免除しない。
+
+# メンバーの env（ADR-0604 決定1）。organization-baseline の bootstrapping が受ける env と同じ集合であることは、
+# scripts/lib/pendingenvs のテストが見る。
+member_envs := {"security", "log-archive", "dev", "stg", "prd"}
+
+bootstrapping_usecase := "organization-baseline"
+
+pending_given if "pending_envs" in object.keys(decl)
+
+pending_ok if {
+	is_array(decl.pending_envs)
+	count(decl.pending_envs) > 0
+	count({e | some e in decl.pending_envs}) == count(decl.pending_envs)
+	every e in decl.pending_envs {
+		e in member_envs
+	}
+}
+
+pending_envs := {e | pending_ok; some e in decl.pending_envs}
+
+deny contains msg if {
+	pending_given
+	not pending_ok
+	msg := "RT001 [宣言の形] data.root_decl.pending_envs が、メンバーの env（dev・log-archive・prd・security・stg）の名前の、重複の無い空でない配列ではありません（立ち上げの終わっていない env が無ければ、鍵ごと消す）"
+}
+
+management_identity := sprintf("env/%s/identity", [management_env]) if env_token(management_env)
+
+has_workload_root(e) if concat("/", ["env", e]) in dirs
+
+has_identity_root(e) if concat("/", ["env", e, "identity"]) in dirs
+
+# どちらの root も無い env。宣言が指す root が無いことを許すのは、この env だけ。
+unplaced_envs := {e | some e in pending_envs; not has_workload_root(e); not has_identity_root(e)}
+
+unplaced_root(d) if env_of(d) in unplaced_envs
+
+bootstrapping_calls := [b |
+	some b in hcl.tf_blocks(doc, "module")
+	hcl.dir(b.file) == management_identity
+	not terraform_ignored(base_name(b.file))
+	usecase_of(hcl.module_target(hcl.dir(b.file), hcl.source_value(hcl.scope_of(b)))) == bootstrapping_usecase
+]
+
+bootstrapping_value := e.value if {
+	count(bootstrapping_calls) == 1
+	e := hcl.direct_attr(hcl.scope_of(bootstrapping_calls[0]), "bootstrapping")
+	hcl.is_literal(e)
+	is_array(e.value)
+}
+
+bootstrapping_ok if {
+	every e in bootstrapping_value {
+		e in pending_envs
+	}
+}
+
+bootstrapping_envs := {e | bootstrapping_ok; some e in bootstrapping_value}
+
+deny contains msg if {
+	hcl.input_ok
+	pending_ok
+	not bootstrapping_ok
+	msg := sprintf("RT601 [立ち上げの段] env/%v/identity が %s に渡す bootstrapping が、ちょうど1つの、参照や関数の呼び出しを含まない、宣言 pending_envs の env だけの配列ではありません", [management_env, bootstrapping_usecase])
+}
+
+deny contains msg if {
+	hcl.input_ok
+	some e in pending_envs
+	count({d | some d in [sprintf("env/%s", [e]), sprintf("env/%s/identity", [e])]; d in dirs}) == 1
+	msg := sprintf("RT601 [立ち上げの段] %s の root が片方だけ在ります。workload root（env/%s）と identity root（env/%s/identity）は同じ変更で足す（宣言 pending_envs）", [e, e, e])
+}
+
+deny contains msg if {
+	hcl.input_ok
+	bootstrapping_ok
+	some e in pending_envs
+	has_workload_root(e)
+	has_identity_root(e)
+	not e in bootstrapping_envs
+	msg := sprintf("RT601 [立ち上げの段] %s は root が在り bootstrapping にありません。立ち上げが終わっているので、宣言 pending_envs から外す", [e])
+}
+
+# 立ち上げの初めの、管理アカウントと log-archive の root しか無い木。後の env の立ち上げが、済んだ env の検査を緩めないよう、
+# すべての root が呼ぶ usecase の呼び出しが無いことを許すのは、この木に限る。
+early_stage if {
+	pending_ok
+	every e in member_envs - {"log-archive"} {
+		e in unplaced_envs
+	}
+}
+
 # --- 対象と件数 ---
 
 deny contains msg if {
@@ -510,6 +606,7 @@ deny contains msg if {
 	is_object(bound)
 	some u, e in bound
 	env_token(e)
+	not e in unplaced_envs
 	not concat("/", ["env", e]) in dirs
 	msg := sprintf("RT004 [宣言が実体を指さない] workload_bound.%s の workload root（env/%s）に .tf がありません", [u, e])
 }
@@ -536,6 +633,7 @@ deny contains msg if {
 	hcl.input_ok
 	provisioning_envs_ok
 	some e in provisioning.envs
+	not e in unplaced_envs
 	not concat("/", ["env", e, "identity"]) in dirs
 	msg := sprintf("RT004 [宣言が実体を指さない] service_provisioning.envs の %s の identity root（env/%s/identity）に .tf がありません", [e, e])
 }
@@ -639,7 +737,19 @@ deny contains msg if {
 	some u, v in required
 	except_ok(v)
 	count(required_roots(v)) == 0
+	not uncalled_yet(u)
 	msg := sprintf("RT106 [求める呼び出し] required_callers.%s が見る workload root が0件です（except がすべてを外しているか、workload root が無い）", [u])
+}
+
+# 立ち上げの初めに、どの workload root もまだ呼ばない usecase。通知先の usecase を許すと、RT107 が何も見ない。
+uncalled_yet(u) if {
+	early_stage
+	u != global_alarms.notifier
+	workload_roots := {d | some d in roots; root_kind(d) == "workload"}
+	count(workload_roots) > 0
+	every d in workload_roots {
+		count(required_calls(d, u)) == 0
+	}
 }
 
 # --- backend（ADR-0604 決定7・8） ---
@@ -749,6 +859,7 @@ deny contains msg if {
 	some g in shared_locals
 	some d in g.dirs
 	some n, _ in g.names
+	not unplaced_root(d)
 	count(shared_defs(d, n)) != 1
 	msg := sprintf("RT301 [root の間の locals] %s の locals に %s がちょうど1つではありません（%d 個）（宣言 shared_locals）", [d, n, count(shared_defs(d, n))])
 }
@@ -792,6 +903,7 @@ deny contains msg if {
 	local_arguments_ok
 	some g in local_arguments
 	some d in g.dirs
+	not unplaced_root(d)
 	count(argument_modules(d, g.module)) != 1
 	msg := sprintf("RT302 [module の引数の local] %s に module \"%s\" がちょうど1つではありません（%d 個）（宣言 local_arguments）", [d, g.module, count(argument_modules(d, g.module))])
 }
@@ -842,6 +954,7 @@ retired_valid(d) if {
 deny contains msg if {
 	hcl.input_ok
 	some _, d in retired_roots
+	not unplaced_root(d)
 	count(shared_defs(d, retired_decl.name)) != 1
 	msg := sprintf("RT303 [外す env の一覧] %s の locals に %s がちょうど1つではありません（%d 個）（宣言 retired_envs）", [d, retired_decl.name, count(shared_defs(d, retired_decl.name))])
 }
@@ -929,6 +1042,7 @@ retired_for_ok(f) if {
 deny contains msg if {
 	hcl.input_ok
 	some _, d in retired_roots
+	not unplaced_root(d)
 	n := count(retired_source_blocks(d))
 	n != 1
 	msg := sprintf("RT303 [外す env の一覧] %s に %s がちょうど1つではありません（%d 個）（宣言 retired_envs.source）", [d, retired_source_label, n])
@@ -983,9 +1097,46 @@ deny contains msg if {
 	some d in roots
 	root_kind(d) == "identity"
 	some u in ["backend", "identity"]
-	n := count([c | some c in provisioning_calls; c.dir == d; usecase_of(hcl.module_target(c.dir, c.source)) == provisioning[u]])
+	n := count([c | some c in provisioning_calls; c.dir == d; not temporary_call(c); usecase_of(hcl.module_target(c.dir, c.source)) == provisioning[u]])
 	n != 1
 	msg := sprintf("RT402 [払い出しの名前の出所] %s が %s を %d 回呼びます（1回を期待）", [d, provisioning[u], n])
+}
+
+# 立ち上げの間、管理アカウントの identity root が置く一時の module。その root 自身の呼び出しとは別に数える。count・for_each つきは
+# 数が決まらず、Terraform が読まないファイルの呼び出しは在っても呼ばれないので、どちらも一時の module と認めない。
+temporary_call(c) if {
+	some e in bootstrapping_envs
+	temporary_call_of(c, e)
+}
+
+temporary_call_of(c, e) if {
+	c.dir == management_identity
+	not terraform_ignored(base_name(c.path))
+	u := usecase_of(hcl.module_target(c.dir, c.source))
+	u in provisioning_usecases
+	c.name == replace(sprintf("%s_%s", [u, e]), "-", "_")
+	hcl.literal_string(hcl.direct_attr(call_scope(c), "env")) == e
+	every a in ["count", "for_each"] {
+		not hcl.direct_attr(call_scope(c), a)
+	}
+}
+
+temporary_usecases(e) := {usecase_of(hcl.module_target(c.dir, c.source)) | some c in provisioning_calls; temporary_call_of(c, e)}
+
+deny contains msg if {
+	hcl.input_ok
+	provisioning_envs_ok
+	some e in bootstrapping_envs
+	got := temporary_usecases(e)
+	got != provisioning_usecases
+	not not_started(e, got)
+	msg := sprintf("RT402 [払い出しの名前の出所] %s が、立ち上げ中の %s の一時の module の組（%v の <usecase>_<env>。env はリテラル、count・for_each 無し）を持ちません（在るのは %v）。立ち上げが終わったなら bootstrapping と宣言 pending_envs から外す", [management_identity, e, sort(provisioning_usecases), sort(got)])
+}
+
+# 一時の module を1つも置いていない、立ち上げの開始の env。
+not_started(e, got) if {
+	e in unplaced_envs
+	count(got) == 0
 }
 
 service_refs := {
@@ -1102,6 +1253,9 @@ cost_tag_calls := [c |
 	usecase_of(hcl.module_target(c.dir, c.source)) == cost_tag[cost_tag_side[root_kind(c.dir)]]
 ]
 
+# 一時の module を除いた、その root 自身の呼び出し。
+cost_tag_own_calls := [c | some c in cost_tag_calls; not temporary_call(c)]
+
 cost_tag_expr(c) := hcl.direct_attr(call_scope(c), cost_tag.input)
 
 cost_tag_literal(c) if {
@@ -1132,7 +1286,7 @@ deny contains msg if {
 	some c in cost_tag_calls
 	c.dir == sprintf("env/%s", [management_env])
 	cost_tag_true(c)
-	count([i | some i in cost_tag_calls; i.dir == sprintf("env/%s/identity", [management_env]); cost_tag_true(i)]) == 0
+	count([i | some i in cost_tag_own_calls; i.dir == sprintf("env/%s/identity", [management_env]); cost_tag_true(i)]) == 0
 	msg := sprintf("RT501 [コスト配分タグの入力] %s の module.%s の %s が true なのに、env/%s/identity の %s の呼び出しが true ではありません。apply の role が権限を持たないまま、作成か削除に進みます", [c.path, c.name, cost_tag.input, management_env, cost_tag.permission])
 }
 
@@ -1141,7 +1295,34 @@ deny contains msg if {
 	hcl.input_ok
 	cost_tag_ok
 	some d, side in {sprintf("env/%s/identity", [management_env]): "permission", sprintf("env/%s", [management_env]): "resource"}
-	n := count([c | some c in cost_tag_calls; c.dir == d])
+	n := count([c | some c in cost_tag_own_calls; c.dir == d])
 	n != 1
+	not cost_tag_uncalled_yet(d, n)
 	msg := sprintf("RT501 [コスト配分タグの入力] 管理アカウントの root %s が usecases/%s を %d 回呼びます（1回を期待。宣言 cost_allocation_tag）", [d, cost_tag[side], n])
+}
+
+cost_tag_uncalled_yet(d, n) if {
+	early_stage
+	n == 0
+	d == sprintf("env/%s", [management_env])
+	d in roots
+	management_env in required[cost_tag.resource].except
+}
+
+deny contains msg if {
+	some c in cost_tag_calls
+	temporary_call(c)
+	cost_tag_true(c)
+	msg := sprintf("RT501 [コスト配分タグの入力] %s の一時の module.%s の %s が true です。立ち上げの間は false を渡す（宣言 cost_allocation_tag）", [c.path, c.name, cost_tag.input])
+}
+
+# 呼び始めた後に except を残すと、呼び出しを消しても RT106 が見ない。
+deny contains msg if {
+	hcl.input_ok
+	cost_tag_ok
+	pending_ok
+	management_env in required[cost_tag.resource].except
+	some c in cost_tag_own_calls
+	c.dir == sprintf("env/%s", [management_env])
+	msg := sprintf("RT501 [コスト配分タグの入力] %s が usecases/%s を呼ぶのに、required_callers.%s.except に %s が残っています → except から外す", [c.path, cost_tag.resource, cost_tag.resource, management_env])
 }
