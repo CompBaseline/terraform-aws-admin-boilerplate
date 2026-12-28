@@ -27,7 +27,11 @@ This repository is public, and Pages is also a public surface. The plan and stat
 5. The declaration (`docs/portal/`) holds whether a use case is a diagram or a table, the parts to draw, the lines and their meaning, and the types not drawn. Parts and counts are taken from the plan and are not copied into the declaration.
 6. When the declaration and the plan disagree, generation fails. Every resource of the plan falls under exactly one of "drawn" and "not drawn, with a reason". The sets of names in the list of `usecases/`, the declaration and the plan match one to one. Generation also fails when there are zero targets to draw, and when an end of an inner line does not exist.
 7. For a line that cannot be confirmed from the plan (a line to a part outside the use case), the declaration holds the reason.
+<!-- doc-pair:replace-begin -->
 8. The description of a use case quotes the first sentence of the first body paragraph of `README.ja.md` (excluding the translation note and headings). When it cannot be taken, generation fails. The page holds no description of its own. In a repository that collapsed its documents to one language, the sentence of the remaining `README.md` is quoted (when collapsed to English, that sentence is in English).
+<!-- doc-pair:replace-with -->
+<!-- = 8. The description of a use case quotes the first sentence of the first body paragraph of `README.md` (excluding headings). When it cannot be taken, generation fails. The page holds no description of its own. -->
+<!-- doc-pair:replace-end -->
 
 ### When it is published
 
@@ -68,6 +72,21 @@ This repository is public, and Pages is also a public surface. The plan and stat
 - Not guaranteed: that the meaning of lines and the supplementary text are correct. They are looked at in the review of the Pull Request.
 - Not guaranteed: that there is no secret that does not match the forms of decision 14. This is prevented by limiting the material to the references.
 - Not guaranteed: that, in a repository that removed the portal, the already published site and environment disappear. An administrator stops them by hand.
+
+## Verification
+
+- Tests of `scripts/repo/arch-portal`: generation fails for each kind of disagreement between the declaration and the plan (decisions 5-7). It fails when the sentence of the description cannot be taken (decision 8). The check fails on a missing or extra file to publish, and on a bad sample for each kind of violation (decisions 13 and 14)
+- Tests of the release match: nothing is published when any of the commit of the tag, the verification record and the commit of the start disagrees or is missing (decision 11)
+- The check of workflows (`make oidc-job-lint`): the condition of the start is manual only, and the shape and permissions of the job that builds and the job that publishes (decisions 9 and 15)
+- The check of declarations (`make repo-settings-check`): the environment allows only the one branch of `release_base` (decision 16). An administrator compares it with the actual state locally (ADR-0603 decision 4)
+- Review: the wording of the page (decisions 3 and 4), the meaning of lines, and the reasons of lines that cannot be confirmed (decision 7)
+
+## Consequences
+
+- When a new type of resource is added to a use case, the start before the next release brings work to fix the declaration of the diagram
+- The release procedure gains two manual starts (one that does not publish, and one that publishes)
+- An administrator enables Pages and applies the environment by hand
+- No job that starts automatically on a Pull Request or a push is added. The existing Go checks and the match of the lockfile take longer by the amount of the added targets
 
 ## Conditions for revisiting
 
