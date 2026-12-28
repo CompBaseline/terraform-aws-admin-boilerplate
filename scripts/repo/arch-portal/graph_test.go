@@ -70,7 +70,7 @@ func Test_draw(t *testing.T) {
 		t.Run("読まない呼び出しにだけ在る部品は、線の根拠にならない", func(t *testing.T) {
 			t.Parallel()
 			d := rawDecl(t, "tab", "tab")
-			policy := resource{Address: "module.net_other.aws_iam_role_policy.x", Type: "aws_iam_role_policy", After: map[string]any{"role": "writer", "policy": "/net/logs"}}
+			policy := resource{Address: "module.net_other.aws_iam_role_policy.x", Type: "aws_iam_role_policy", After: map[string]any{"role": "writer", "policy": "/net/other"}}
 			var p problems
 			draw(&p, d.Usecases[0], append(resources(t, goodNet), policy), d.Omit, map[string]bool{})
 			assert.Equal(t, problems{"net: module.net_other.aws_iam_role_policy.x を、描くとも描かないとも宣言していません"}, p)
@@ -385,6 +385,8 @@ func Test_prove(t *testing.T) {
 			assert.Contains(t, prove(all, map[string][]resource{endFrom: {alarm("a", "ops", "off")}}, nil), "を名指していません")
 			assert.Contains(t, prove(all, map[string][]resource{endFrom: {alarm("a")}}, nil), "を名指していません")
 			assert.Contains(t, prove(all, map[string][]resource{endFrom: {alarm("a", "ops", nil)}}, nil), "を名指していません")
+			all.In, all.Match = "", &selector{Type: "alarm"}
+			assert.Contains(t, prove(all, nil, []resource{alarm("a", "ops", "off")}), "を名指していません")
 		})
 		reader := resource{Address: "role.b", Type: "role", After: map[string]any{"name": "reader"}}
 		for _, c := range []struct {

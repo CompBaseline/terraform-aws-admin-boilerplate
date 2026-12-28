@@ -523,7 +523,7 @@ func Test_countEdges(t *testing.T) {
 		t.Parallel()
 		t.Run("線の要素だけを数え、コメントと文字とほかの class は数えない", func(t *testing.T) {
 			t.Parallel()
-			n, err := countEdges([]byte(`<?xml version="1.0"?><svg><!-- <g class="edge"/> --><g class="node"/><g id="edge"/><g xmlns:m="urn:m" m:class="edge"/><g class="edge"><g class="edge"/></g>class="edge"</svg>`))
+			n, err := countEdges([]byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><!-- <g class="edge"/> --><g class="node"/><g id="edge"/><g xmlns:m="urn:m" m:class="edge"/><g class="edge"><g class="edge"/></g>class="edge"</svg>`))
 			require.NoError(t, err)
 			assert.Equal(t, 2, n)
 		})
