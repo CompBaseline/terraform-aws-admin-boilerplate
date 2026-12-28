@@ -45,6 +45,8 @@ var errListFixture = xerrors.New("一覧を得られません")
 var treeDecl = checksdecl.Decl{Checks: []checksdecl.Check{
 	{Name: "a", Workflow: "a.yaml", Scope: checksdecl.ScopeTree, Required: boolPtr(true)},
 	{Name: "b", Workflow: "b.yaml", Paths: []string{"x/**", ".github/workflows/b.yaml"}, Scope: checksdecl.ScopeChange, Required: boolPtr(true)},
+	{Name: "commitlint", Workflow: "commitlint.yaml", Scope: checksdecl.ScopeChange, Required: boolPtr(true)},
+	{Name: "promotion-compat", Workflow: "promotion-compat.yaml", Scope: checksdecl.ScopePR, Required: boolPtr(true), Bases: []string{"line"}},
 }}
 
 var treeBranches = branchdecl.Branches{
@@ -52,20 +54,31 @@ var treeBranches = branchdecl.Branches{
 	Lines:  branchdecl.Lines{Release: "release/", Hotfix: "hotfix/"},
 }
 
+const lineRuleset = `{"rules": [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci-gate"}, {"context": "promotion-compat"}, {"context": "commitlint"}]}}]}`
+
+// directSrc は、宣言 decl の検査 name の、線の ruleset が直接 required とする形の workflow を返す。
+func directSrc(decl checksdecl.Decl, b branchdecl.Branches, name string) string {
+	return withTriggers(decl, b, name+".yaml", "on:\njobs:\n  "+name+":\n    runs-on: x\n    permissions:\n      contents: read\n")
+}
+
 // validTree は、すべての不変条件を満たす最小の木。ケースは、ここから1か所だけを差し替える。
 func validTree() map[string]string {
 	return map[string]string{
 		"branches.json": `{"deploy": [{"branch": "admin", "env": "admin", "from": ["release/"]}, {"branch": "main", "release_base": true}],
   "lines": {"release": "release/", "hotfix": "hotfix/"}, "line_version": "v<major>.<minor>.<patch>", "revert": "revert/"}`,
-		"rulesets/release.json": `{"rules": [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci-gate"}]}}]}`,
-		"rulesets/hotfix.json":  `{"rules": [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci-gate"}]}}]}`,
+		"rulesets/release.json": lineRuleset,
+		"rulesets/hotfix.json":  lineRuleset,
 		"rulesets/admin.json":   `{"rules": [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "deploy-source-check-admin"}, {"context": "line-gate"}]}}]}`,
 		"checks.json": `{"checks": [
   {"name": "a", "workflow": "a.yaml", "paths": [], "scope": "tree", "required": true},
-  {"name": "b", "workflow": "b.yaml", "paths": ["x/**", ".github/workflows/b.yaml"], "scope": "change", "required": true}
+  {"name": "b", "workflow": "b.yaml", "paths": ["x/**", ".github/workflows/b.yaml"], "scope": "change", "required": true},
+  {"name": "commitlint", "workflow": "commitlint.yaml", "paths": [], "scope": "change", "required": true},
+  {"name": "promotion-compat", "workflow": "promotion-compat.yaml", "paths": [], "scope": "pr", "required": true, "bases": ["line"]}
 ]}`,
-		"wf/ci-gate.yaml":   strings.Replace(pollGateSrc, "edited]\n", "edited]\n    branches: # branch-set: gate\n      - 'main'\n", 1),
-		"wf/line-gate.yaml": strings.Replace(lineVerifySrc, "  push:\n", "  push:\n    branches: # branch-set: lines\n      - 'release/**'\n      - 'hotfix/**'\n", 1),
+		"wf/commitlint.yaml":       directSrc(treeDecl, treeBranches, "commitlint"),
+		"wf/promotion-compat.yaml": directSrc(treeDecl, treeBranches, "promotion-compat"),
+		"wf/ci-gate.yaml":          strings.Replace(pollGateSrc, "edited]\n", "edited]\n    branches: # branch-set: gate\n      - 'main'\n", 1),
+		"wf/line-gate.yaml":        strings.Replace(lineVerifySrc, "  push:\n", "  push:\n    branches: # branch-set: lines\n      - 'release/**'\n      - 'hotfix/**'\n", 1),
 		"wf/scheduled-verify.yaml": `on:
   workflow_dispatch:
 jobs:
@@ -182,6 +195,8 @@ func planJudgeTree() map[string]string {
 	tree["checks.json"] = `{"checks": [
   {"name": "a", "workflow": "a.yaml", "paths": [], "scope": "tree", "required": true},
   {"name": "b", "workflow": "b.yaml", "paths": ["x/**", ".github/workflows/b.yaml"], "scope": "change", "required": true},
+  {"name": "commitlint", "workflow": "commitlint.yaml", "paths": [], "scope": "change", "required": true},
+  {"name": "promotion-compat", "workflow": "promotion-compat.yaml", "paths": [], "scope": "pr", "required": true, "bases": ["line"]},
   {"name": "terraform-plan-admin", "workflow": "terraform-plan-admin.yaml", "paths": [], "scope": "tree", "required": true, "plan_env": "admin", "contexts": ["plan-admin-identity"]}
 ]}`
 	d := checksdecl.Decl{Checks: append(slices.Clone(treeDecl.Checks), checksdecl.Check{
@@ -435,7 +450,7 @@ func Test_run(t *testing.T) {
 			root := writeFixture(t, validTree())
 			var out bytes.Buffer
 			require.NoError(t, run(runArgs(root), treeFiles, &out))
-			assert.Contains(t, out.String(), "ruleset の required context 4 件、検査 2 件と workflow 6 件")
+			assert.Contains(t, out.String(), "ruleset の required context 8 件、検査 4 件と workflow 8 件")
 		})
 
 		t.Run("go-modules の action が在れば、plan の判定の job は判定の step より前に正本と同じ download の step を持てる", func(t *testing.T) {
@@ -444,7 +459,7 @@ func Test_run(t *testing.T) {
 			tree["actions/go-modules/action.yaml"] = goModulesAction
 			var out bytes.Buffer
 			require.NoError(t, run(runArgs(writeFixture(t, tree)), treeFiles, &out), out.String())
-			assert.Contains(t, out.String(), "検査 3 件と workflow 8 件")
+			assert.Contains(t, out.String(), "検査 5 件と workflow 10 件")
 		})
 	})
 
@@ -551,14 +566,14 @@ func Test_run(t *testing.T) {
 		t.Run("線の ruleset の違反は、-rulesets のディレクトリの、その線のファイルへ報告する", func(t *testing.T) {
 			t.Parallel()
 			root := writeFixture(t, treeWith(map[string]string{
-				"rulesets/hotfix.json": `{"rules": [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci-gate"}, {"context": "build"}]}}]}`,
+				"rulesets/hotfix.json": `{"rules": [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci-gate"}, {"context": "promotion-compat"}, {"context": "commitlint"}, {"context": "build"}]}}]}`,
 				"wf/ci.yaml":           "on:\n  pull_request:\njobs:\n  build:\n    runs-on: x\n",
 			}))
 			var out bytes.Buffer
 			require.ErrorIs(t, run(runArgs(root), treeFiles, &out), errViolations)
 			assert.Contains(t, out.String(), "2 件の不整合", "ci.yaml が宣言に無いまま線への Pull Request で起動することも挙げる")
 			assert.Contains(t, out.String(), "  "+filepath.Join(root, "rulesets", "hotfix.json")+"\n")
-			assert.Contains(t, out.String(), "（実際: [ci-gate, build]）")
+			assert.Contains(t, out.String(), "（実際: [ci-gate, promotion-compat, commitlint, build]）")
 		})
 
 		for _, name := range []string{"release.json", "hotfix.json"} {
@@ -574,7 +589,7 @@ func Test_run(t *testing.T) {
 
 		t.Run("線の役割にもデプロイブランチにも無い名前の ruleset があれば落ちる", func(t *testing.T) {
 			t.Parallel()
-			root := writeFixture(t, treeWith(map[string]string{"rulesets/common.json": `{"rules": [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci-gate"}]}}]}`}))
+			root := writeFixture(t, treeWith(map[string]string{"rulesets/common.json": lineRuleset}))
 			var out bytes.Buffer
 			require.ErrorIs(t, run(runArgs(root), treeFiles, &out), errViolations)
 			assert.Contains(t, out.String(), "ruleset common.json の名前が、線の役割")

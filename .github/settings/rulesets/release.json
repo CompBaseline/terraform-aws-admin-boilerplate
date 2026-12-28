@@ -48,6 +48,14 @@
           {
             "context": "ci-gate",
             "integration_id": 15368
+          },
+          {
+            "context": "promotion-compat",
+            "integration_id": 15368
+          },
+          {
+            "context": "commitlint",
+            "integration_id": 15368
           }
         ]
       }
