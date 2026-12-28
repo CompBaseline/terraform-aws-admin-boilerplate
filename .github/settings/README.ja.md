@@ -182,9 +182,9 @@ gate が呼ぶ検査の一覧は `checks.json` が持ちます。群に分ける
 | 群 | 検査（`checks.json` の `name`） |
 | --- | --- |
 | 検査の設定と定義 | `repo-lint`（部分は `actions-lint`・`docker-lint`・`egress-check`・`pin-actions-check`・`pin-images-check`・`pin-runners-check`・`repo-settings-check`・`md-lint`・`hygiene`・`tidy-check`）、`commitlint`、`zizmor` |
-| 宣言と実体のずれ | `tool-cooldown`、`go-cooldown`、`aws-cli-signature`、`versions-check` |
+| 宣言と実体のずれ | `cooldown`、`aws-cli-signature`、`versions-check` |
 | サンプルの除去 | `sample-remove-check`、`sample-remove-tree`・`removed-tree-verify`（`select` が `removal`）、`sample-remove-scan`・`removed-tree-rest`（`select` が `removal-tool`） <!-- remover:line --> |
-| コードと構成 | `secret-scan`、`go-lint`、`go-test`、`terraform-gates`、`checkov`、`kics`、`semgrep`、`trivy-config` |
+| コードと構成 | `secret-scan`、`go-lint`、`go-test`、`terraform-gates`、`iac-scan`、`trivy-config` |
 | plan（ADR-0603 決定12-14 の例外） | `terraform-plan-admin` |
 | 合否に数えない（`required` が `false`） | `govulncheck`、`trivy-fs`、`trivy-secret`、`trivy-release-gate` |
 | 合否に数えない（GitHub Code Security が要る） | `dependency-review` <!-- github-code-security:line --> |

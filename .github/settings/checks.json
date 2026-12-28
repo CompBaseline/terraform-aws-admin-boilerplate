@@ -228,11 +228,11 @@
       "required": true
     },
     {
-      "name": "tool-cooldown",
-      "workflow": "tool-cooldown.yaml",
+      "name": "cooldown",
+      "workflow": "cooldown.yaml",
       "paths": [
         ".github/settings/checks.json",
-        ".github/workflows/tool-cooldown.yaml",
+        ".github/workflows/cooldown.yaml",
         "Makefile",
         ".makefiles/**",
         ".github/actions/go-modules/**",
@@ -242,35 +242,15 @@
         ".tflint.hcl",
         "providers/.terraform.lock.hcl",
         ".github/tool-cooldown-bypass.toml",
-        "scripts/toolchain/tool-cooldown/**",
-        "scripts/lib/**",
-        "scripts/go.mod",
-        "scripts/go.sum"
-      ],
-      "scope": "change",
-      "required": true,
-      "removable": "cooldown の job が同じ検査を走らせる",
-      "successor": "cooldown"
-    },
-    {
-      "name": "go-cooldown",
-      "workflow": "go-cooldown.yaml",
-      "paths": [
-        ".github/settings/checks.json",
-        ".github/workflows/go-cooldown.yaml",
-        "Makefile",
-        ".makefiles/**",
-        ".github/actions/go-modules/**",
         ".github/go-cooldown-bypass.toml",
+        "scripts/toolchain/tool-cooldown/**",
         "scripts/toolchain/go-cooldown/**",
         "scripts/lib/**",
         "scripts/go.mod",
         "scripts/go.sum"
       ],
       "scope": "change",
-      "required": true,
-      "removable": "cooldown の job が同じ検査を走らせる",
-      "successor": "cooldown"
+      "required": true
     },
     {
       "name": "aws-cli-signature",
@@ -763,69 +743,13 @@
       ]
     },
     {
-      "name": "checkov",
-      "workflow": "checkov.yaml",
+      "name": "iac-scan",
+      "workflow": "iac-scan.yaml",
       "paths": [
-        ".github/workflows/checkov.yaml",
+        ".github/workflows/iac-scan.yaml",
         ".github/settings/checks.json",
         ".makefiles/security/checkov.mk",
-        ".makefiles/runner.mk",
-        ".makefiles/terraform/gates.mk",
-        "Makefile",
-        "docker-compose.yaml",
-        "docker/images-pin.toml",
-        "scripts/terraform/iac-scan/**",
-        "scripts/lib/**",
-        "scripts/go.mod",
-        "scripts/go.sum",
-        ".github/actions/setup-mise/**",
-        ".github/actions/go-modules/**",
-        "mise.toml",
-        "mise.lock",
-        "usecases/**",
-        "modules/**",
-        "env/**"
-      ],
-      "scope": "tree",
-      "required": true,
-      "removable": "iac-scan の job が同じ検査を走らせる",
-      "successor": "iac-scan"
-    },
-    {
-      "name": "kics",
-      "workflow": "kics.yaml",
-      "paths": [
-        ".github/workflows/kics.yaml",
-        ".github/settings/checks.json",
         ".makefiles/security/kics.mk",
-        ".makefiles/runner.mk",
-        ".makefiles/terraform/gates.mk",
-        "Makefile",
-        "docker-compose.yaml",
-        "docker/images-pin.toml",
-        "scripts/terraform/iac-scan/**",
-        "scripts/lib/**",
-        "scripts/go.mod",
-        "scripts/go.sum",
-        ".github/actions/setup-mise/**",
-        ".github/actions/go-modules/**",
-        "mise.toml",
-        "mise.lock",
-        "usecases/**",
-        "modules/**",
-        "env/**"
-      ],
-      "scope": "tree",
-      "required": true,
-      "removable": "iac-scan の job が同じ検査を走らせる",
-      "successor": "iac-scan"
-    },
-    {
-      "name": "semgrep",
-      "workflow": "semgrep.yaml",
-      "paths": [
-        ".github/workflows/semgrep.yaml",
-        ".github/settings/checks.json",
         ".makefiles/security/semgrep.mk",
         ".makefiles/runner.mk",
         ".makefiles/terraform/gates.mk",
@@ -845,9 +769,7 @@
         "env/**"
       ],
       "scope": "tree",
-      "required": true,
-      "removable": "iac-scan の job が同じ検査を走らせる",
-      "successor": "iac-scan"
+      "required": true
     },
     {
       "name": "trivy-config",

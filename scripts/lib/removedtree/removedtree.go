@@ -31,9 +31,7 @@ var Excluded = map[string]string{
 	"removed-tree-rest":   byItself,
 	"terraform-gates":     "取り除いた後の木の fmt は sample-remove-check が、静的検査は sample-remove-scan の removed-tf-lint が、validate・test は同じ検査の removed-tf-validate-test が、Policy は sample-remove-tree が持つ。moved-detect は、取り除きが moved を伴わずに宣言を消すので、取り除いた後の木では落ちるのが正しい",
 	"infra-code-gate":     "sample-remove-scan の removed-tf-lint が取り除いた後の木で持つ",
-	"checkov":             byRemovedIaCScan,
-	"kics":                byRemovedIaCScan,
-	"semgrep":             byRemovedIaCScan,
+	"iac-scan":            byRemovedIaCScan,
 	"trivy-config":        byRemovedIaCScan,
 	"zizmor":              "結果を SARIF で既定ブランチの code scanning へ送る。取り除いた後の木の結果は送れず、送る workflow を木の検査から呼ぶことを required-check-lint が拒む",
 }
