@@ -76,11 +76,11 @@ func Test_run(t *testing.T) {
 	t.Run("線の検証の workflow は、印を持っていても書き換えの対象にしない", func(t *testing.T) {
 		t.Parallel()
 		lineVerify := "jobs:\n  # check-callers:begin jobs\n  call-old:\n    uses: ./.github/workflows/old.yaml\n  # check-callers:end\n"
-		root := tree(t, map[string]string{".github/workflows/line-verify.yaml": lineVerify})
+		root := tree(t, map[string]string{".github/workflows/line-gate.yaml": lineVerify})
 		var out bytes.Buffer
 		require.NoError(t, run([]string{"apply"}, root, &out))
 		assert.Equal(t, "✅ check-callers: workflow 1 件を確かめ、1 件を書き換えました\n", out.String())
-		assert.Equal(t, lineVerify, read(t, root, "line-verify.yaml"))
+		assert.Equal(t, lineVerify, read(t, root, "line-gate.yaml"))
 		assert.Contains(t, read(t, root, "scheduled-verify.yaml"), "call-a:")
 	})
 

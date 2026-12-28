@@ -43,7 +43,7 @@ var linePoll = pollSpec{
 	checkout: map[string]string{"persist-credentials": "false"},
 	run:      "make ci-line-poll RUNNER_MODE=host",
 	env:      envOfLines([]string{"GITHUB_TOKEN: ${{ github.token }}"}),
-	group:    "line-verify-${{ github.ref }}",
+	group:    "line-gate-${{ github.ref }}",
 	perms:    map[string]string{"actions": "read", "contents": "read"},
 }
 
@@ -98,7 +98,7 @@ func linePollFindings(in gateInput, byName map[string]wfDoc, failed map[string]b
 	case !ok:
 		return []lintreport.Finding{{
 			File: filepath.Join(in.workflowsDir, lineVerifyFile), Line: 1,
-			Message: fmt.Sprintf("%s がありません（%s の tree の検査の結果を判定する workflow です）", lineVerifyFile, in.checksPath),
+			Message: fmt.Sprintf("%s がありません（%s の線の検証が待つ検査の結果を判定する workflow です）", lineVerifyFile, in.checksPath),
 		}}
 	}
 	return append(lineVerifyTriggerFindings(d, in.branches.Lines.Prefixes()), pollWorkflowFindings(d, linePoll, in.download)...)

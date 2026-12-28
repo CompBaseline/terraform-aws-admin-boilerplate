@@ -156,37 +156,92 @@ func gateSpecAB() gateSpec {
 	}
 }
 
-func Test_gateFindings(t *testing.T) {
-	t.Parallel()
+// gateBaseDecl は、gateFindings のテストの基準の宣言（木の検査 a と、変更の検査 b と、線の ruleset が直接 required とする2つ）。
+func gateBaseDecl() checksdecl.Decl {
+	return checksdecl.Decl{Checks: []checksdecl.Check{declCheck("a", "a.yaml", checksdecl.ScopeTree, true), declCheck("b", "b.yaml", checksdecl.ScopeChange, true), declCheck("commitlint", "commitlint.yaml", checksdecl.ScopeChange, true), declCheck("promotion-compat", "promotion-compat.yaml", checksdecl.ScopePR, true)}}
+}
 
-	decl := checksdecl.Decl{Checks: []checksdecl.Check{declCheck("a", "a.yaml", checksdecl.ScopeTree, true), declCheck("b", "b.yaml", checksdecl.ScopeChange, true), declCheck("commitlint", "commitlint.yaml", checksdecl.ScopeChange, true), declCheck("promotion-compat", "promotion-compat.yaml", checksdecl.ScopePR, true)}}
-	valid := func() []Source {
-		return []Source{
-			{File: "wf/ci-gate.yaml", Source: pollGateSrc},
-			{File: "wf/line-verify.yaml", Source: lineVerifySrc},
-			{File: "wf/a.yaml", Source: withTriggers(decl, adminOnly, "a.yaml", "on:\n  workflow_call:\njobs:\n  a:\n    runs-on: x\n    permissions:\n      contents: read\n")},
-			{File: "wf/b.yaml", Source: withTriggers(decl, adminOnly, "b.yaml", "on:\n  workflow_call:\njobs:\n  b:\n    runs-on: x\n    permissions:\n      contents: read\n")},
-			{File: "wf/commitlint.yaml", Source: directSrc(decl, adminOnly, "commitlint")},
-			{File: "wf/promotion-compat.yaml", Source: directSrc(decl, adminOnly, "promotion-compat")},
-			{File: "wf/deploy-gate-admin.yaml", Source: validTree()["wf/deploy-gate-admin.yaml"]},
-			{File: "wf/scheduled-verify.yaml", Source: scheduledVerifySrc},
-		}
+// gateBaseSources は、gateBaseDecl と一致する workflow。
+func gateBaseSources() []Source {
+	decl := gateBaseDecl()
+	return []Source{
+		{File: "wf/ci-gate.yaml", Source: pollGateSrc},
+		{File: "wf/line-gate.yaml", Source: lineVerifySrc},
+		{File: "wf/a.yaml", Source: withTriggers(decl, adminOnly, "a.yaml", "on:\n  workflow_call:\njobs:\n  a:\n    runs-on: x\n    permissions:\n      contents: read\n")},
+		{File: "wf/b.yaml", Source: withTriggers(decl, adminOnly, "b.yaml", "on:\n  workflow_call:\njobs:\n  b:\n    runs-on: x\n    permissions:\n      contents: read\n")},
+		{File: "wf/commitlint.yaml", Source: directSrc(decl, adminOnly, "commitlint")},
+		{File: "wf/promotion-compat.yaml", Source: directSrc(decl, adminOnly, "promotion-compat")},
+		{File: "wf/deploy-gate-admin.yaml", Source: validTree()["wf/deploy-gate-admin.yaml"]},
+		{File: "wf/scheduled-verify.yaml", Source: scheduledVerifySrc},
 	}
-	in := gateInput{
+}
+
+// gateInputWith は、gateBaseDecl に checks を足した宣言の入力。
+func gateInputWith(checks ...checksdecl.Check) gateInput {
+	decl := gateBaseDecl()
+	decl.Checks = append(decl.Checks, checks...)
+	return gateInput{
 		contexts: append(append(lineContexts("release"), lineContexts("hotfix")...), requiredchecks.Context{Name: "line-gate", File: "r/admin.json"}),
 		decl:     decl, branches: adminOnly, checksPath: "checks.json", workflowsDir: "wf", rulesetsDir: "r",
 	}
+}
+
+func Test_gateFindings_removalGate(t *testing.T) {
+	t.Parallel()
+
+	removal := gateInputWith(groupDecl().Checks[0], groupDecl().Checks[3])
+	const manual = "  workflow_dispatch:\n"
+	// removalMessages は、生成した起動条件を持つ removal-gate.yaml を edit で変えた木の、そのファイルへの違反。edit が nil なら置かない。
+	removalMessages := func(t *testing.T, edit func(string) string) string {
+		t.Helper()
+		srcs := append(gateBaseSources(), Source{File: "wf/r1.yaml", Source: calledR1}, Source{File: "wf/r2.yaml", Source: calledR2})
+		if edit != nil {
+			base := swap(t, removalSrc, "on:\n  pull_request:\n  workflow_dispatch:\n", "on:\n  workflow_call:\n")
+			src := swap(t, withTriggers(removal.decl, adminOnly, checktriggers.RemovalWorkflow, base), "  workflow_call:\n", "")
+			srcs = append(srcs, Source{File: "wf/removal-gate.yaml", Source: edit(src)})
+		}
+		var own []lintreport.Finding
+		for _, f := range gateFindings(removal, srcs) {
+			if f.File == "wf/removal-gate.yaml" {
+				own = append(own, f)
+			}
+		}
+		return messages(own)
+	}
+
+	t.Run("取り除きの検証の workflow が決めた形なら、そのファイルに違反は無い", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, removalMessages(t, func(s string) string { return s }))
+	})
+
+	t.Run("取り除きで選ぶ検査が在るのに removal-gate.yaml が無ければ違反にする", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, removalMessages(t, nil), "removal-gate.yaml がありません")
+	})
+
+	for name, c := range map[string]struct{ from, to, want string }{
+		"workflow の name を変える": {"name: Removal Gate\n", "name: Other\n", "name: は `Removal Gate` にします"},
+		"手動の起動を削る":             {manual, "", "検査の宣言から生成したものと違います"},
+		"手動の起動に入力を足す":          {manual, manual + "    inputs:\n      a:\n        type: string\n", "検査の宣言から生成したものと違います"},
+		"手動の起動の key を引用符で囲む":   {manual, "  'workflow_dispatch':\n", "印の間に置けるのは pull_request・push・workflow_dispatch だけです"},
+		"判定の job が呼び出しを1つ待たない": {"      - call-r1\n", "", "job `removed-tree-gate` の needs: は call-r1, call-r2 だけにします"},
+	} {
+		t.Run("取り除きの検証で"+name+"と違反にする", func(t *testing.T) {
+			t.Parallel()
+			assert.Contains(t, removalMessages(t, func(s string) string { return swap(t, s, c.from, c.to) }), c.want)
+		})
+	}
+}
+
+func Test_gateFindings(t *testing.T) {
+	t.Parallel()
+
+	decl, valid, in, with := gateBaseDecl(), gateBaseSources, gateInputWith(), gateInputWith
 
 	t.Run("宣言と workflow が一致すれば違反0件", func(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, gateFindings(in, valid()))
 	})
-
-	with := func(checks ...checksdecl.Check) gateInput {
-		out := in
-		out.decl = checksdecl.Decl{Checks: append(slices.Clone(decl.Checks), checks...)}
-		return out
-	}
 
 	t.Run("起動条件を作れない宣言は、宣言のファイルへの違反にする", func(t *testing.T) {
 		t.Parallel()
@@ -213,7 +268,7 @@ func Test_gateFindings(t *testing.T) {
 		r := declCheck("r1", "r1.yaml", checksdecl.ScopeTree, true)
 		r.Select = checksdecl.SelectRemoval
 		grouped := with(r)
-		src := withTriggers(grouped.decl, adminOnly, checktriggers.RemovalWorkflow, "on:\n  workflow_dispatch:\njobs:\n"+selectJobSrc)
+		src := withTriggers(grouped.decl, adminOnly, checktriggers.RemovalWorkflow, "on:\n  workflow_call:\njobs:\n"+selectJobSrc)
 		srcs := append(valid(), Source{File: "wf/removal-gate.yaml", Source: src})
 		assert.Contains(t, messages(gateFindings(grouped, srcs)), "job `call-r1` は 1 件必要です（実際: 0）")
 	})
@@ -269,7 +324,7 @@ func Test_gateFindings(t *testing.T) {
 		got := gateFindings(in, valid()[2:])
 		msgs := messages(got)
 		assert.Contains(t, msgs, "ci-gate.yaml がありません")
-		assert.Contains(t, msgs, "line-verify.yaml がありません")
+		assert.Contains(t, msgs, "line-gate.yaml がありません")
 		files := map[string]bool{}
 		for _, f := range got {
 			files[f.File] = true
@@ -297,7 +352,7 @@ func Test_gateFindings(t *testing.T) {
 		srcs[1].Source = strings.Replace(lineVerifySrc, "on:\n  push:\n", "on:\n  push:\n  pull_request:\n", 1)
 		got := gateFindings(in, srcs)
 		require.Len(t, got, 2, messages(got))
-		assert.Equal(t, "wf/line-verify.yaml", got[0].File)
+		assert.Equal(t, "wf/line-gate.yaml", got[0].File)
 		assert.Contains(t, got[0].Message, "pull_request で起動できません。この workflow は push だけで起動します")
 		assert.Contains(t, got[1].Message, "検査の宣言に無い workflow が、線への Pull Request で起動しえます")
 	})
@@ -325,7 +380,7 @@ func Test_gateFindings(t *testing.T) {
 		srcs[i].Source = "on: [\n"
 		got := gateFindings(in, srcs)
 		assert.Contains(t, messages(got), "workflow を解釈できません")
-		assert.NotContains(t, messages(got), "line-verify.yaml がありません")
+		assert.NotContains(t, messages(got), "line-gate.yaml がありません")
 	})
 
 	t.Run("解釈できない手動の検証の workflow は、無いとは報告しない", func(t *testing.T) {
@@ -356,7 +411,7 @@ func Test_gateFindings(t *testing.T) {
 		require.NotEqual(t, lineVerifySrc, srcs[1].Source)
 		got := gateFindings(in, srcs)
 		require.Len(t, got, 1, messages(got))
-		assert.Equal(t, "wf/line-verify.yaml", got[0].File)
+		assert.Equal(t, "wf/line-gate.yaml", got[0].File)
 		assert.Contains(t, got[0].Message, "job `line-gate` に needs: を置けません")
 	})
 
@@ -637,6 +692,15 @@ func Test_treeChecks(t *testing.T) {
 		assert.Equal(t, "t2", got[1].Name)
 	})
 
+	t.Run("取り除きで選ぶ検査も、どちらの印でも返す", func(t *testing.T) {
+		t.Parallel()
+		removal, tool := declCheck("r", "r.yaml", checksdecl.ScopeTree, true), declCheck("rt", "rt.yaml", checksdecl.ScopeTree, true)
+		removal.Select, tool.Select = checksdecl.SelectRemoval, checksdecl.SelectRemovalTool
+		got := treeChecks(checksdecl.Decl{Checks: []checksdecl.Check{removal, tool}})
+		require.Len(t, got, 2)
+		assert.Equal(t, []string{"r", "rt"}, []string{got[0].Name, got[1].Name})
+	})
+
 	t.Run("検査の無い宣言からは何も返さない", func(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, treeChecks(checksdecl.Decl{}))
@@ -866,10 +930,10 @@ func Test_directFindings(t *testing.T) {
 		assert.Contains(t, got, "の workflow が workflow_dispatch でも起動します")
 	})
 
-	t.Run("宛先1つの ruleset の context を line-verify.yaml が報告すれば違反", func(t *testing.T) {
+	t.Run("宛先1つの ruleset の context を line-gate.yaml が報告すれば違反", func(t *testing.T) {
 		t.Parallel()
 		d := parsed(t, "wf/"+lineVerifyFile, "on:\n  push:\n    branches: # branch-set: lines\n      - 'rel/**'\njobs:\n  plan-dev-identity:\n    runs-on: x\n")
-		assert.Contains(t, messages(directFindings(onlyDev, []wfDoc{d}, devDecl)), "を line-verify.yaml が報告しています")
+		assert.Contains(t, messages(directFindings(onlyDev, []wfDoc{d}, devDecl)), "を line-gate.yaml が報告しています")
 	})
 
 	t.Run("全宛先の context の workflow は branches を省いてもよい", func(t *testing.T) {
@@ -1692,7 +1756,7 @@ func Test_lineVerifyTriggerFindings(t *testing.T) {
 		t.Run(name+"なら push の行に違反", func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, []lintreport.Finding{{File: lineVerifyFile, Line: 2,
-				Message: "line-verify.yaml の push が線（release/**・hotfix/**）を path で絞らずに含みません。検査を待たない commit が残ります"}}, find(t, on))
+				Message: "line-gate.yaml の push が線（release/**・hotfix/**）を path で絞らずに含みません。検査を待たない commit が残ります"}}, find(t, on))
 		})
 	}
 
@@ -1700,12 +1764,12 @@ func Test_lineVerifyTriggerFindings(t *testing.T) {
 		t.Parallel()
 		got := lineVerifyTriggerFindings(parsed(t, lineVerifyFile, "on:\n  push:\njobs:\n  line-gate:\n    runs-on: x\n"), nil)
 		assert.Equal(t, []lintreport.Finding{{File: branchdecl.File, Line: 1,
-			Message: "線が宣言に1件もありません。line-verify.yaml が線への push で走るかを検査しないまま通しません"}}, got)
+			Message: "線が宣言に1件もありません。line-gate.yaml が線への push で走るかを検査しないまま通しません"}}, got)
 	})
 
 	t.Run("push が無ければ1行目に違反", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, []lintreport.Finding{{File: lineVerifyFile, Line: 1, Message: "line-verify.yaml に push トリガーがありません"}}, find(t, "on:\n  workflow_dispatch:\n"))
+		assert.Equal(t, []lintreport.Finding{{File: lineVerifyFile, Line: 1, Message: "line-gate.yaml に push トリガーがありません"}}, find(t, "on:\n  workflow_dispatch:\n"))
 	})
 }
 
@@ -1919,9 +1983,9 @@ func Test_collisionFindings(t *testing.T) {
 		doc  func(t *testing.T) wfDoc
 		want string
 	}{
-		"ci-gate が ci-gate.yaml の外にある":       {func(t *testing.T) wfDoc { return jobs(t, "wf/ci.yaml", "ci-gate") }, "`ci-gate` は ci-gate.yaml の外に置けません"},
-		"line-gate が line-verify.yaml の外にある": {func(t *testing.T) wfDoc { return jobs(t, "wf/"+ciGateFile, "line-gate") }, "`line-gate` は line-verify.yaml の外に置けません"},
-		"call-* が context と同じ名前":             {func(t *testing.T) wfDoc { return jobs(t, "wf/ci.yaml", "call-x") }, "`call-x` が ruleset の required context と同じ名前です"},
+		"ci-gate が ci-gate.yaml の外にある":     {func(t *testing.T) wfDoc { return jobs(t, "wf/ci.yaml", "ci-gate") }, "`ci-gate` は ci-gate.yaml の外に置けません"},
+		"line-gate が line-gate.yaml の外にある": {func(t *testing.T) wfDoc { return jobs(t, "wf/"+ciGateFile, "line-gate") }, "`line-gate` は line-gate.yaml の外に置けません"},
+		"call-* が context と同じ名前":           {func(t *testing.T) wfDoc { return jobs(t, "wf/ci.yaml", "call-x") }, "`call-x` が ruleset の required context と同じ名前です"},
 	} {
 		t.Run(name+"なら違反", func(t *testing.T) {
 			t.Parallel()
@@ -2664,7 +2728,7 @@ func Test_directReporterFindings(t *testing.T) {
 	src := "on:\n  pull_request:\njobs:\n  x:\n    runs-on: u\n"
 	docs := func(t *testing.T) []wfDoc {
 		t.Helper()
-		return []wfDoc{parsed(t, "wf/a.yaml", src), parsed(t, "wf/b.yaml", src), parsed(t, "wf/line-verify.yaml", src)}
+		return []wfDoc{parsed(t, "wf/a.yaml", src), parsed(t, "wf/b.yaml", src), parsed(t, "wf/line-gate.yaml", src)}
 	}
 
 	t.Run("名前の job を数え、deploy-env の集合なら workflow ごとに1度 types を課す（線の検証を除く）", func(t *testing.T) {

@@ -141,7 +141,7 @@ Infrastructure as Codeでは、構文的に正しいことと、期待するイ�
 - 各サポート対象ユースケースにreferenceが存在し、テストから参照されていること
 - 各サポート対象ユースケースにContract TestおよびPolicy Testが存在すること
 - Pull Request契機のテストが、AWS credentialsなしで完了すること
-- 決定8 の手動の起動の行の Pull Request の4層は、`.github/workflows/scheduled-verify.yaml` が手動の起動で、Pull Request と線の検証（`line-verify.yaml`）と同じ tree の検査として走らせる。`make required-check-lint` が、その workflow が手動の起動だけで走ること、呼ぶ検査の集合が線の検証の tree の検査と一致し条件なしに呼ぶことを確かめる。`.github/settings/checks.json` の宣言は、呼ぶ検査の集合を持つ。その検査が4層のどれを走らせるかは呼び先の workflow と make の入口が持ち、検査は確かめない（`.github/settings/checks.json` の変更は code owner の review が見る。呼び先の workflow の変更は、CODEOWNERS が所有者を指定したものに限ってそれが見る）。
+- 決定8 の手動の起動の行の Pull Request の4層は、`.github/workflows/scheduled-verify.yaml` が手動の起動で、Pull Request と、線の検証（`line-gate.yaml`）・取り除きの検証（`removal-gate.yaml`）を合わせたものと同じ tree の検査として走らせる。`make required-check-lint` が、その workflow が手動の起動だけで走ること、呼ぶ検査の集合がその tree の検査と一致し条件なしに呼ぶことを確かめる。`.github/settings/checks.json` の宣言は、呼ぶ検査の集合を持つ。その検査が4層のどれを走らせるかは呼び先の workflow と make の入口が持ち、検査は確かめない（`.github/settings/checks.json` の変更は code owner の review が見る。呼び先の workflow の変更は、CODEOWNERS が所有者を指定したものに限ってそれが見る）。
 
 ## 影響
 
