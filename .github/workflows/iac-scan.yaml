@@ -36,6 +36,8 @@ on:
       - '.github/actions/setup-mise/**'
       - '.github/actions/go-modules'
       - '.github/actions/go-modules/**'
+      - '.github/actions/find-pr-comments'
+      - '.github/actions/find-pr-comments/**'
       - 'mise.toml'
       - 'mise.lock'
       - 'usecases'
@@ -69,7 +71,9 @@ jobs:
       contents: read
       security-events: write # github-code-security:line
       actions: read
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       comment-status-checkov: "${{ steps.checkov-summary.outputs.count == '0' && steps.checkov.outputs.status == 'success' && 'success' || 'findings' }}"
       comment-title-checkov: ${{ steps.checkov-summary.outputs.title }}
       comment-status-kics: "${{ steps.kics-summary.outputs.count == '0' && steps.kics.outputs.status == 'success' && 'success' || 'findings' }}"
@@ -412,9 +416,27 @@ jobs:
           category: semgrep
       # github-code-security:end
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- checkov-result -->
+            <!-- kics-result -->
+            <!-- semgrep-result -->
+          statuses: |
+            ${{ steps.checkov-summary.outputs.count == '0' && steps.checkov.outputs.status == 'success' && 'success' || 'findings' }}
+            ${{ steps.kics-summary.outputs.count == '0' && steps.kics.outputs.status == 'success' && 'success' || 'findings' }}
+            ${{ steps.semgrep-summary.outputs.count == '0' && steps.semgrep.outputs.status == 'success' && 'success' || 'findings' }}
+          body-files: |
+            checkov-summary.md
+            kics-summary.md
+            semgrep-summary.md
+
   comment:
     needs: [iac-scan]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && (needs.iac-scan.result != 'success' || needs.iac-scan.outputs.comment-quiet != 'true' || needs.iac-scan.outputs.comment-status-checkov != 'success' || needs.iac-scan.outputs.comment-status-kics != 'success' || needs.iac-scan.outputs.comment-status-semgrep != 'success' || needs.iac-scan.outputs.comment-artifact == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true

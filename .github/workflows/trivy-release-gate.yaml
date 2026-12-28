@@ -32,7 +32,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       comment-status: "${{ steps.summarize.outputs.count == '0' && 'success' || 'findings' }}"
       comment-title: ${{ steps.summarize.outputs.title }}
       comment-artifact: ${{ steps.report.outputs.artifact-id }}
@@ -218,9 +220,21 @@ jobs:
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && steps.summarize.outputs.count != '0'
         run: exit 1
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- trivy-fs-release-result -->
+          statuses: |
+            ${{ steps.summarize.outputs.count == '0' && 'success' || 'findings' }}
+          body-files: |
+            trivy-fs-release-summary.md
+
   comment:
     needs: [trivy-fs-release]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && (needs.trivy-fs-release.result != 'success' || needs.trivy-fs-release.outputs.comment-quiet != 'true' || needs.trivy-fs-release.outputs.comment-status != 'success' || needs.trivy-fs-release.outputs.comment-artifact == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true

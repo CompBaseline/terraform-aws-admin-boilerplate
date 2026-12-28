@@ -1,0 +1,81 @@
+name: Find PR comments
+description: Report whether a check has nothing to post and no earlier comment to update, so that the job that posts can be skipped
+
+# Every doubt answers "not quiet": the posting job then starts and decides for itself. An earlier
+# comment is matched more broadly than upsert-pr-comment matches it (anywhere in the body, any
+# author), so a comment that action would update is never missed here.
+# See .github/workflows/README.md の「Result comments」.
+
+inputs:
+  github-token:
+    required: true
+    description: Token used to read the comments of the pull request; needs read access to pull requests
+  markers:
+    required: true
+    description: The marker of every comment the posting job writes, one per line
+  statuses:
+    required: true
+    description: The `status` of every comment the posting job writes, one per line. Compared case-sensitively, as upsert-pr-comment does and a job `if:` does not
+  body-files:
+    required: true
+    description: The body file of every comment the posting job writes, one per line
+
+outputs:
+  quiet:
+    description: "`true` only when every status is `success`, every body file exists and no comment holds any of the markers; empty otherwise"
+    value: ${{ steps.find.outputs.quiet }}
+
+runs:
+  using: composite
+  steps:
+    - name: Find earlier comments
+      id: find
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPOSITORY: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        MARKERS: ${{ inputs.markers }}
+        STATUSES: ${{ inputs.statuses }}
+        BODY_FILES: ${{ inputs.body-files }}
+      run: |
+        # This step must never fail the check it reports on.
+        set +e -uo pipefail
+
+        speak() {
+          echo "the posting job is needed: $1"
+          exit 0
+        }
+        trimmed() { sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' <<< "$1"; }
+        count() { grep -c . <<< "$1"; }
+
+        [ -n "${PR_NUMBER}" ] || speak "not a pull request"
+
+        marker_list=$(trimmed "${MARKERS}")
+        status_list=$(trimmed "${STATUSES}")
+        file_list=$(trimmed "${BODY_FILES}")
+        [ -n "${marker_list}" ] || speak "no marker was given"
+        # An empty status leaves no line, so the counts differ.
+        [ "$(count "${status_list}")" = "$(count "${marker_list}")" ] || speak "a status is empty"
+        [ "$(count "${file_list}")" = "$(count "${marker_list}")" ] || speak "a body file is not named"
+
+        while IFS= read -r status; do
+          [ "${status}" = success ] || speak "a status is ${status}"
+        done <<< "${status_list}"
+        while IFS= read -r file; do
+          [ -f "${file}" ] || speak "${file} does not exist"
+        done <<< "${file_list}"
+
+        pages=$(timeout --kill-after=5 20 gh api --paginate "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100") \
+          || speak "the comments could not be read"
+        found=$(jq --slurp --arg markers "${marker_list}" '
+          if length == 0 or any(.[]; type != "array") then error("not a list of comments") else . end
+          | [.[][] | .body // ""] as $bodies
+          | [$markers | split("\n")[] as $marker | select(any($bodies[]; contains($marker)))]
+          | length
+        ' <<< "${pages}") || speak "the comments could not be parsed"
+        [ "${found}" = 0 ] || speak "an earlier comment exists"
+
+        echo "nothing to post and no earlier comment"
+        echo "quiet=true" >> "${GITHUB_OUTPUT}"
+        exit 0

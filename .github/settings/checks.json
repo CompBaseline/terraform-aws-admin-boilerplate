@@ -299,6 +299,7 @@
       "paths": [
         ".github/actions/setup-mise/**",
         ".github/actions/go-modules/**",
+        ".github/actions/find-pr-comments/**",
         ".github/workflows/go-lint.yaml",
         ".github/settings/checks.json",
         "scripts/**/*.go",
@@ -319,6 +320,7 @@
       "paths": [
         ".github/actions/setup-mise/**",
         ".github/actions/go-modules/**",
+        ".github/actions/find-pr-comments/**",
         ".github/workflows/go-test.yaml",
         ".github/settings/checks.json",
         ".github/workflows/**",
@@ -762,6 +764,7 @@
         "scripts/go.sum",
         ".github/actions/setup-mise/**",
         ".github/actions/go-modules/**",
+        ".github/actions/find-pr-comments/**",
         "mise.toml",
         "mise.lock",
         "usecases/**",
@@ -799,6 +802,7 @@
       "paths": [
         ".github/actions/setup-mise/**",
         ".github/actions/go-modules/**",
+        ".github/actions/find-pr-comments/**",
         ".github/workflows/govulncheck.yaml",
         ".github/settings/checks.json",
         ".makefiles/security/govulncheck.mk",
@@ -827,6 +831,7 @@
         ".github/settings/checks.json",
         ".github/actions/setup-mise/**",
         ".github/actions/go-modules/**",
+        ".github/actions/find-pr-comments/**",
         ".github/actions/notify-detail/**",
         ".github/actions/upsert-pr-comment/**",
         "Makefile",

@@ -301,7 +301,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       comment-status: ${{ steps.comment.outputs.status }}
       comment-title: ${{ steps.comment.outputs.title }}
       comment-artifact: ${{ steps.comment-body.outputs.artifact-id }}
@@ -504,9 +506,21 @@ jobs:
           esac
         shell: bash
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- sonarcloud-result -->
+          statuses: |
+            ${{ steps.comment.outputs.status }}
+          body-files: |
+            ${{ runner.temp }}/sonarcloud-comment.md
+
   comment:
     needs: [sonarcloud, findings]
-    if: always() && github.event_name == 'pull_request' && needs.findings.result != 'skipped'
+    if: always() && github.event_name == 'pull_request' && needs.findings.result != 'skipped' && (needs.findings.result != 'success' || needs.findings.outputs.comment-quiet != 'true' || needs.findings.outputs.comment-status != 'success' || needs.findings.outputs.comment-artifact == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true
