@@ -401,7 +401,6 @@ deny contains msg if {
 	c.sid == s.sid
 	some r in c.resources
 	some root in s.roots
-	root in placed_roots
 	contains(expand(r, root), "{")
 	msg := sprintf("[PLAN-WCA-04] %s の %s の組の Resource %s の記号を、root %s の root_values で置き換えられません", [s.address, s.sid, r, root])
 }

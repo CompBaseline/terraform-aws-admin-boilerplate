@@ -13,6 +13,7 @@
 //
 // あわせて、対象の usecase ごとに、宣言の envs と、module の source にその usecase を名指す env を両方向に照らします。宣言に在って
 // 呼ばなくてもよいのは、root の無い env（lib/pendingenvs）と、conftest/hcl/root の宣言 required_callers の except の env だけです。
+// 宣言の env の root がすべて在るのに呼び出しが0件なら、except が在っても落とします。
 package main
 
 import (
@@ -207,7 +208,7 @@ func readStage(root string) (envStage, error) {
 
 	raw, err := os.ReadFile(filepath.Clean(filepath.Join(root, filepath.FromSlash(pendingenvs.DeclFile))))
 	if err != nil {
-		return envStage{}, xerrors.Wrapf(err, readErrFormat, pendingenvs.DeclFile)
+		return envStage{}, xerrors.Join(pendingenvs.ErrDecl, err)
 	}
 
 	var decl struct {
@@ -218,7 +219,7 @@ func readStage(root string) (envStage, error) {
 		} `json:"root_decl"`
 	}
 	if err := json.Unmarshal(raw, &decl); err != nil {
-		return envStage{}, xerrors.Wrapf(err, readErrFormat, pendingenvs.DeclFile)
+		return envStage{}, xerrors.Join(pendingenvs.ErrDecl, err)
 	}
 
 	except := map[string][]string{}
@@ -249,11 +250,16 @@ func checkCallers(d releasecheckdecl.Decl, roots map[string][]string, stage envS
 			calling = append(calling, envOf(r))
 		}
 
+		var except []string
+		if len(calling) > 0 || slices.ContainsFunc(declared, func(env string) bool { return slices.Contains(stage.unplaced, env) }) {
+			except = stage.except[name]
+		}
+
 		for _, env := range declared {
 			switch {
 			case !slices.Contains(known, env):
 				out = append(out, finding("usecases.%s.envs の %s は env の名前ではありません", name, env))
-			case !slices.Contains(calling, env) && !slices.Contains(stage.unplaced, env) && !slices.Contains(stage.except[name], env):
+			case !slices.Contains(calling, env) && !slices.Contains(stage.unplaced, env) && !slices.Contains(except, env):
 				out = append(out, finding("usecases.%s.envs の %s に、usecase %s を module の source に名指す root がありません", name, env, name))
 			}
 		}

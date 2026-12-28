@@ -343,6 +343,19 @@ func Test_runPlan(t *testing.T) {
 		assert.Empty(t, calls())
 	})
 
+	t.Run("木に在る identity root を宣言が揃って落としていれば、本走査を起動せず名指して errFailed", func(t *testing.T) {
+		t.Parallel()
+		base := planBase(t)
+		require.NoError(t, writeText(filepath.Join(base, "env", "dev", "main.tf"), ""))
+		require.NoError(t, writeText(filepath.Join(base, "env", "dev", "identity", "main.tf"), ""))
+		tool, calls := fakeTool(t)
+		var canaryArgs []string
+		err := runPlan(planArgs(base, "tmp/run"), &bytes.Buffer{}, tool, passCanary(&canaryArgs), tree(t, nil))
+		require.ErrorIs(t, err, errFailed)
+		assert.Contains(t, err.Error(), "env_mock_roots に無い env-dev-identity")
+		assert.Empty(t, calls())
+	})
+
 	t.Run("宣言を読めなければ、本走査を起動せず errRead", func(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{"usecases/a/reference/tests/policy-input.tftest.hcl": ""})

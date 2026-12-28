@@ -486,6 +486,17 @@ test_violation_placed_root_in_a_mixed_row if {
 	has(without_b([], d), "[PLAN-WCA-00] identity root env-a-identity の入力が 0 件です")
 }
 
+test_violation_unresolved_symbol_of_an_unplaced_root if {
+	d := json.patch(decl_with([both_roots], []), [{"op": "remove", "path": "/deployment_identity_wildcard_allows/root_values/env-b-identity/account_id"}])
+	msgs := without_b([file("env-a-identity", [inline("cleanup", [wildcard])])], d)
+	count([m | some m in msgs; startswith(m, "[PLAN-WCA-04]"); contains(m, "root env-b-identity の root_values で置き換えられません")]) > 0
+}
+
+test_violation_placed_root_dropped_from_a_row if {
+	widened := object.union(wildcard, {"Resource": "*"})
+	has(without_b([file("env-a-identity", [inline("cleanup", [widened])])], decl_with([only_b], [])), "[PLAN-WCA-04] env-a-identity: aws_iam_role_policy.this[\"cleanup\"] の ReadKeys（basis R1）が Resource の * を持ちますが")
+}
+
 test_violation_undeclared_statement_in_placed_root if {
 	has(without_b([file("env-a-identity", [inline("cleanup", [wildcard])])], decl_with([only_b], [])), "[PLAN-WCA-01]")
 }
@@ -529,7 +540,7 @@ test_declared_plan_root_is_placed if {
 	unplaced("env-security-identity", {"unplaced_envs": ["security"]})
 }
 
-# 一覧が無いか、文字列の要素を持たなければ、どの root も外さない。
+# 一覧が無いか、文字列だけの配列でなければ、どの root も外さない。
 test_missing_or_malformed_list_excludes_nothing if {
-	every env in [{}, {"unplaced_envs": null}, {"unplaced_envs": "dev"}, {"unplaced_envs": [["dev"], 1]}] { not unplaced("env-dev", env) }
+	every env in [{}, {"unplaced_envs": null}, {"unplaced_envs": "dev"}, {"unplaced_envs": [["dev"], 1]}, {"unplaced_envs": ["dev", 1]}, {"unplaced_envs": {"x": "dev"}}] { not unplaced("env-dev", env) }
 }

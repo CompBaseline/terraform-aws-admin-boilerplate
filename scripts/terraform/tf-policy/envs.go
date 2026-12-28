@@ -126,7 +126,8 @@ func checkEnvInputs(dir string, roots map[string]envMockRoot) error {
 	}
 	var got []string
 	for _, e := range entries {
-		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok {
+		// copyInputs はディレクトリを写さない。
+		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok && !e.IsDir() {
 			got = append(got, name)
 		}
 	}

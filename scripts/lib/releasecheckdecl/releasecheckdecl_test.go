@@ -220,6 +220,7 @@ func TestDecl_checkUsecases(t *testing.T) {
 	for name, u := range map[string]map[string]Usecase{
 		"空の名前":         {" ": {Envs: []string{"dev"}, Packages: []string{"plan.a"}}},
 		"空の envs":      {"a": {Packages: []string{"plan.a"}}},
+		"2つ目の空の envs":  {"a": {Envs: []string{"dev"}, Packages: []string{"plan.a"}}, "b": {Packages: []string{"plan.b"}}},
 		"重なる envs":     {"a": {Envs: []string{"dev", "dev"}, Packages: []string{"plan.a"}}},
 		"空の名前の envs":   {"a": {Envs: []string{" "}, Packages: []string{"plan.a"}}},
 		"空の packages":  {"a": {Envs: []string{"dev"}}},

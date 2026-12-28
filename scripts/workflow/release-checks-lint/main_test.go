@@ -81,6 +81,28 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "usecase 2 件（対象 1・対象外 1）、検査 2 件、package 3 件")
 	})
 
+	twoEnvs := strings.Replace(declJSON, `"envs": ["dev"]`, `"envs": ["dev", "stg"]`, 1)
+	pendingStg := `{"root_decl": {"pending_envs": ["stg"]}}`
+
+	t.Run("root の無い env の呼び出しは求めない", func(t *testing.T) {
+		t.Parallel()
+		require.NoError(t, run(nil, &bytes.Buffer{}, tree(t, map[string]string{".github/settings/release-checks.json": twoEnvs, pendingenvs.DeclFile: pendingStg})))
+	})
+
+	t.Run("except の env の呼び出しは求めない", func(t *testing.T) {
+		t.Parallel()
+		require.NoError(t, run(nil, &bytes.Buffer{}, tree(t, map[string]string{
+			".github/settings/release-checks.json": twoEnvs, pendingenvs.DeclFile: `{"root_decl": {"required_callers": {"state-backend": {"except": ["stg"]}}}}`,
+		})))
+	})
+
+	for name, body := range map[string]string{"無い": "", "JSON でない": "{"} {
+		t.Run("root の宣言が"+name+"なら ErrDecl", func(t *testing.T) {
+			t.Parallel()
+			require.ErrorIs(t, run(nil, &bytes.Buffer{}, tree(t, map[string]string{pendingenvs.DeclFile: body})), pendingenvs.ErrDecl)
+		})
+	}
+
 	violations := []struct {
 		name string
 		over map[string]string
@@ -91,6 +113,9 @@ func Test_run(t *testing.T) {
 		{"対象の usecase を呼ぶ env の root が無い", map[string]string{
 			"env/dev/identity/main.tf": "module \"s\" {\n  source = \"../../../usecases/dns-zone\"\n}\n",
 		}, "usecases.state-backend.envs の dev に、usecase state-backend を module の source に名指す root がありません"},
+		{"pending_envs に残る env の両方の root が在るのに呼び出しが無い", map[string]string{
+			".github/settings/release-checks.json": twoEnvs, pendingenvs.DeclFile: pendingStg, "env/stg/main.tf": "locals {}\n", "env/stg/identity/main.tf": "locals {}\n",
+		}, "usecases.state-backend.envs の stg に"},
 		{"木だけで決まる必須の検査が宣言のどちらにも無い", map[string]string{".github/settings/checks.json": `{"checks": [
 	{"name": "terraform-gates", "workflow": "terraform-gates.yaml", "paths": [], "scope": "tree", "required": true},
 	{"name": "go-lint", "workflow": "go-lint.yaml", "paths": [], "scope": "tree", "required": true},
@@ -314,7 +339,15 @@ func Test_checkCallers(t *testing.T) {
 		"宣言の env の1つでも在れば、呼び出しの0件を落とす": {with("dev", "stg"), nil, envStage{unplaced: []string{"dev"}}, []string{
 			"usecases.finops.envs の stg に、usecase finops を module の source に名指す root がありません",
 		}},
-		"except の env は呼ばなくてよい": {with("admin"), nil, envStage{except: map[string][]string{"finops": {"admin"}}}, nil},
+		"except の env は呼ばなくてよい":                     {with("admin", "dev"), calls("env/admin"), envStage{except: map[string][]string{"finops": {"dev"}}}, nil},
+		"root の無い env が宣言に在る間は、except が残りをすべて外してよい": {with("admin", "dev"), nil, envStage{unplaced: []string{"dev"}, except: map[string][]string{"finops": {"admin"}}}, nil},
+		"宣言の env の root がすべて在れば、except がすべてを外しても呼び出しの0件を落とす": {with("admin"), nil, envStage{except: map[string][]string{"finops": {"admin"}}}, []string{
+			"usecases.finops.envs の admin に、usecase finops を module の source に名指す root がありません",
+		}},
+		"except の env でも、宣言に無いまま呼べば落とす": {with("admin"), calls("env/admin", "env/dev"), envStage{except: map[string][]string{"finops": {"dev"}}}, []string{"env dev が usecase finops を呼びますが、usecases.finops.envs にありません"}},
+		"2つ目の usecase の不足も落とす": {releasecheckdecl.Decl{Usecases: map[string]releasecheckdecl.Usecase{"finops": {Envs: []string{"dev"}}, "state-backend": {Envs: []string{"dev", "stg"}}}}, map[string][]string{"finops": {"env/dev"}, "state-backend": {"env/dev"}}, envStage{}, []string{
+			"usecases.state-backend.envs の stg に、usecase state-backend を module の source に名指す root がありません",
+		}},
 		"ほかの usecase の except は効かない": {with("admin"), nil, envStage{except: map[string][]string{"account-baseline": {"admin"}}}, []string{
 			"usecases.finops.envs の admin に、usecase finops を module の source に名指す root がありません",
 		}},
@@ -332,9 +365,9 @@ func Test_readStage(t *testing.T) {
 
 	t.Run("root の無い env と、usecase ごとの except を読む", func(t *testing.T) {
 		t.Parallel()
-		got, err := readStage(tree(t, map[string]string{pendingenvs.DeclFile: `{"root_decl": {"pending_envs": ["stg", "prd"], "required_callers": {"account-baseline": {"except": ["admin"]}}}}`}))
+		got, err := readStage(tree(t, map[string]string{pendingenvs.DeclFile: `{"root_decl": {"pending_envs": ["stg", "prd"], "required_callers": {"account-baseline": {"except": ["admin"]}, "finops": {"except": ["dev"]}}}}`}))
 		require.NoError(t, err)
-		assert.Equal(t, envStage{unplaced: []string{"stg", "prd"}, except: map[string][]string{"account-baseline": {"admin"}}}, got)
+		assert.Equal(t, envStage{unplaced: []string{"stg", "prd"}, except: map[string][]string{"account-baseline": {"admin"}, "finops": {"dev"}}}, got)
 	})
 
 	t.Run("宣言が無ければ ErrDecl", func(t *testing.T) {
@@ -343,10 +376,10 @@ func Test_readStage(t *testing.T) {
 		require.ErrorIs(t, err, pendingenvs.ErrDecl)
 	})
 
-	t.Run("except の形が違えば落ちる", func(t *testing.T) {
+	t.Run("except の形が違えば ErrDecl", func(t *testing.T) {
 		t.Parallel()
 		_, err := readStage(tree(t, map[string]string{pendingenvs.DeclFile: `{"root_decl": {"required_callers": {"finops": {"except": "admin"}}}}`}))
-		require.Error(t, err)
+		require.ErrorIs(t, err, pendingenvs.ErrDecl)
 	})
 }
 

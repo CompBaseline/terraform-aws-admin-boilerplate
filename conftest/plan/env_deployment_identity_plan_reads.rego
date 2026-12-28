@@ -476,7 +476,6 @@ deny contains msg if {
 	well_formed_decl
 	some s in decl.data_statements
 	some root in s.roots
-	root in placed_roots
 	some t in array.concat(s.resources, condition_values(s.condition))
 	contains(expand(t, root), "{")
 	msg := sprintf("[PLAN-PREAD-04] data_statements の %s の %s の %s を、root %s の root_values で置き換えられません", [s.address, s.sid, t, root])

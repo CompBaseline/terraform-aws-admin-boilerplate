@@ -1,6 +1,6 @@
 package plan.env_ops_ledger_test
 
-import data.plan.env_ops_ledger as p
+import data.plan.env_ops_ledger as policy
 import data.plan.fixture
 
 d := data.policy_plan.ops_ledger
@@ -25,6 +25,13 @@ lock_config := {"resources": [{"address": "aws_s3_bucket_object_lock_configurati
 configuration := {"root_module": {"module_calls": {"ops_ledger": {"module": {"module_calls": {"ledger": {"module": lock_config}, "local_ledger": {"module": lock_config}}}}}}}
 
 file(root, rcs) := {"path": sprintf("tmp/tf-policy/run/env/inputs/%s.json", [root]), "contents": {"plan_format_version": version, "resource_changes": rcs, "configuration": configuration}}
+
+# 途中の木では実物の env_mock_roots に root が無いので、照合に要る root をここで持つ。
+mock_roots := {r: {"dir": replace(r, "env-", "env/"), "namespaces": ["plan.env_ops_ledger"]} | some r in ["env-log-archive"]}
+
+p := {"deny": msgs} if {
+	msgs := policy.deny with data.policy_plan.env_mock_roots as mock_roots
+}
 
 module_of := {"ci": "module.ops_ledger.module.ledger", "local": "module.ops_ledger.module.local_ledger[0]"}
 
@@ -590,15 +597,15 @@ test_pass_env_input_without_configuration if {
 	count(p.deny) == 0 with input as [with_key(f, "contents", object.remove(f.contents, ["configuration"]))]
 }
 
-without_log_archive := json.patch(data.policy_plan, [{"op": "remove", "path": "/env_mock_roots/env-log-archive"}])
+without_log_archive := json.patch(data.policy_plan, [{"op": "replace", "path": "/env_mock_roots", "value": {}}])
 
 test_pass_log_archive_not_placed if {
-	msgs := p.deny with input as [] with data.policy_plan as without_log_archive with data.policy_env as {"unplaced_envs": ["log-archive"]}
+	msgs := policy.deny with input as [] with data.policy_plan as without_log_archive with data.policy_env as {"unplaced_envs": ["log-archive"]}
 	count(msgs) == 0
 }
 
 test_violation_placed_log_archive_dropped_from_env_mock_roots if {
-	msgs := p.deny with input as [] with data.policy_plan as without_log_archive with data.policy_env as {"unplaced_envs": ["security"]}
+	msgs := policy.deny with input as [] with data.policy_plan as without_log_archive with data.policy_env as {"unplaced_envs": ["security"]}
 	fixture.has("[PLAN-OPL-00] 宣言", msgs)
 }
 
@@ -608,15 +615,20 @@ test_violation_declared_root_without_input if {
 	fixture.has(sprintf("[PLAN-OPL-00] 入力に root %s の plan が 0 件", [d.root]), msgs)
 }
 
+test_violation_placed_root_without_the_namespace if {
+	msgs := policy.deny with input as [] with data.policy_plan.env_mock_roots as {"env-log-archive": {"dir": "env/log-archive", "namespaces": []}}
+	fixture.has("[PLAN-OPL-00] 宣言", msgs)
+}
+
 # 宣言の root を置いていない env の root へ向けて、照合を外せない。
 test_violation_declaration_points_at_another_root if {
-	moved := json.patch(data.policy_plan, [{"op": "replace", "path": "/ops_ledger/root", "value": "env-dev"}])
-	msgs := p.deny with input as [] with data.policy_plan as moved with data.policy_env as {"unplaced_envs": ["dev"]}
+	moved := json.patch(data.policy_plan, [{"op": "replace", "path": "/env_mock_roots", "value": mock_roots}, {"op": "replace", "path": "/ops_ledger/root", "value": "env-dev"}])
+	msgs := policy.deny with input as [] with data.policy_plan as moved with data.policy_env as {"unplaced_envs": ["dev"]}
 	fixture.has("[PLAN-OPL-00] 宣言", msgs)
 }
 
 test_violation_malformed_declaration_while_unplaced if {
 	broken := json.patch(without_log_archive, [{"op": "replace", "path": "/ops_ledger/retention_days", "value": 0}])
-	msgs := p.deny with input as [] with data.policy_plan as broken with data.policy_env as {"unplaced_envs": ["log-archive"]}
+	msgs := policy.deny with input as [] with data.policy_plan as broken with data.policy_env as {"unplaced_envs": ["log-archive"]}
 	fixture.has("[PLAN-OPL-00] 宣言", msgs)
 }

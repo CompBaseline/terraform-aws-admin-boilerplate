@@ -275,7 +275,7 @@ gate は、変更したファイルが次のどれかに当たれば、変更が
 - `make release-checks-lint`（`make actions-lint` が呼ぶ）は、次を落とします。
   - `usecases/` の下のディレクトリ、木だけで決まる必須の検査、`conftest/plan` の規則を持つ package のうち、どちらの側にも無いもの
   - 宣言に在るのに木に無いもの
-  - `envs` の env のうち、root がその usecase を module の source に名指さないもの。まだ root の無い env（`pending_envs`）と、`required_callers` の `except` の env は除く（どちらも [`conftest/hcl/root`](../../conftest/hcl/root/README.md)）
+  - `envs` の env のうち、root がその usecase を module の source に名指さないもの。まだ root の無い env（`pending_envs`）と、`required_callers` の `except` の env は除く（どちらも [`conftest/hcl/root`](../../conftest/hcl/root/README.md)）。`envs` のすべての env に root が在るのに、どれもその usecase を呼ばないときは、`except` は効かない
   - 対象の usecase を root が module の source に名指すのに、その `envs` に無い env
   - 走査が何も見なかったとき（`usecases/` の下にディレクトリが無い、env に usecase の呼び出しが無い）は、違反と区別して終了コード 2 で落ちます。
 - plan の検査（`plan_env` を持つ検査）は、木だけでは決まらないので置けません。

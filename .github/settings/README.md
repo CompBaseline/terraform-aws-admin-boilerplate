@@ -273,7 +273,7 @@ The declaration of the required checks per management-side usecase. The reader i
 - `make release-checks-lint` (called by `make actions-lint`) fails on the following.
   - A directory under `usecases/`, a required check decided by the tree alone, or a package that has rules in `conftest/plan`, that is on neither side
   - Something in the declaration that is not in the tree
-  - An env in `envs` whose roots do not name the usecase as a module source, unless the env has no roots yet (`pending_envs`) or is in `except` of `required_callers` (both in [`conftest/hcl/root`](../../conftest/hcl/root/README.md))
+  - An env in `envs` whose roots do not name the usecase as a module source, unless the env has no roots yet (`pending_envs`) or is in `except` of `required_callers` (both in [`conftest/hcl/root`](../../conftest/hcl/root/README.md)). `except` has no effect when every env in `envs` has its roots and none of them calls the usecase
   - An env whose root names an in-scope usecase as a module source but is not in its `envs`
   - When the scan saw nothing (no directory under `usecases/`, no usecase call in the envs), it fails with exit code 2, distinguished from a violation.
 - A plan check (a check with `plan_env`) cannot be placed, because it is not decided by the tree alone.

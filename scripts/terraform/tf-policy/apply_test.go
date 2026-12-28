@@ -150,7 +150,10 @@ func Test_applyCanary(t *testing.T) {
 		t.Parallel()
 		var got []string
 		var w bytes.Buffer
-		require.NoError(t, applyCanary(filepath.Join(t.TempDir(), "canary"), &w, conftestTool(t, &got, nil, nil)))
+		dir := filepath.Join(t.TempDir(), "canary")
+		require.NoError(t, applyCanary(dir, &w, conftestTool(t, &got, nil, nil)))
+		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":[]}}`, readText(t, filepath.Join(dir, "case-placed", "env.json")))
+		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":["canary"]}}`, readText(t, filepath.Join(dir, "case-unplaced", "env.json")))
 		assert.Equal(t, []string{"case-ok conftest", "case-violation conftest", "case-env conftest", "case-placed conftest", "case-unplaced conftest"}, got)
 		assert.Contains(t, w.String(), "✅ conftest は、一覧の package だけを評価し、違反のある入力で落ち、root の無い env の一覧を読む（5 ケース）")
 	})
@@ -304,6 +307,8 @@ func Test_runApply(t *testing.T) {
 		"宣言 pending_envs の形が違う":                {"conftest/hcl/root/decl.json", `{"root_decl":{"pending_envs":[]}}`, errRead},
 		"root の無い env を宣言 pending_envs が名指さない": {"conftest/hcl/root/decl.json", `{"root_decl":{"pending_envs":["security","log-archive","stg","prd"]}}`, errFailed},
 		"root の在る env の片方の root だけが在る":         {"env/dev/identity/main.tf", "x", errRead},
+		"Policy の宣言が無い":                        {"d.json", "", errRead},
+		"Policy の宣言が JSON でない":                 {"d.json", "x", errRead},
 		"宣言に無い root の入力が在る":                    {"run/env/inputs/env-dev-identity.json", "{}", errFailed},
 	} {
 		t.Run(name+"なら、Conftest を起動せず結果を書かない", func(t *testing.T) {
@@ -315,9 +320,12 @@ func Test_runApply(t *testing.T) {
 			} else {
 				require.NoError(t, writeText(p, c.body))
 			}
+			before := filepath.Join(root, "tmp", "w", "before.txt")
+			require.NoError(t, writeText(before, "前の配置"))
 			var got []string
 			require.ErrorIs(t, runApply(args, &bytes.Buffer{}, conftestTool(t, &got, nil, outs), root), c.want)
 			assert.Empty(t, got)
+			assert.Equal(t, "前の配置", readText(t, before), "作り直す前に落とす")
 			assert.NoFileExists(t, filepath.Join(root, "r.json"))
 			assert.NoFileExists(t, filepath.Join(root, "e.json"))
 		})
@@ -460,6 +468,16 @@ func Test_applyPolicy(t *testing.T) {
 		assert.Equal(t, "{}\n", readText(t, filepath.Join(dir, "out", "provider-schema.json")))
 		assert.Contains(t, layout, filepath.Join("rego", "lib", "input.rego"))
 		assert.NotContains(t, layout, filepath.Join("rego", "env_x.rego"))
+	})
+
+	t.Run("root の無い env の一覧を書けなければ、conftest を起動せずに落ちる", func(t *testing.T) {
+		t.Parallel()
+		src := tree(t, map[string]string{"inputs/a.json": "{}", "d.json": "D", "l.json": "L"})
+		dir := tree(t, map[string]string{"env.json/x": ""})
+		var got []string
+		_, err := applyPolicy(dir, applyShared{policy: applyTree(t), decl: filepath.Join(src, "d.json"), layer: filepath.Join(src, "l.json")}, []string{"plan.a"}, filepath.Join(src, "inputs"), "", &bytes.Buffer{}, conftestTool(t, &got, nil, nil))
+		require.ErrorContains(t, err, "env.json")
+		assert.Nil(t, got)
 	})
 
 	t.Run("宣言を読めなければ、conftest を起動せずに errRead", func(t *testing.T) {
