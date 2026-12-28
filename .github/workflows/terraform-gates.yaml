@@ -120,6 +120,8 @@ on:
       - 'scripts/lib/misetoml/**'
       - 'scripts/lib/ownedattrs'
       - 'scripts/lib/ownedattrs/**'
+      - 'scripts/lib/pendingenvs'
+      - 'scripts/lib/pendingenvs/**'
       - 'scripts/lib/policyresult'
       - 'scripts/lib/policyresult/**'
       - 'scripts/lib/publicdiag'

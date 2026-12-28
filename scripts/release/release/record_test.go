@@ -38,7 +38,7 @@ const (
 	verifyID       = 11
 	driftID        = 22
 	checksJSON     = `{"common_checks":["terraform-gates"],"other_checks":{},"common_packages":[],` +
-		`"usecases":{"finops":{"packages":["plan.finops"]}},"excluded_usecases":{},"excluded_packages":{}}`
+		`"usecases":{"finops":{"envs":["prd"],"packages":["plan.finops"]}},"excluded_usecases":{},"excluded_packages":{}}`
 )
 
 // fakeAPI は、URL ごとに応答の列を返す偽の REST。列の最後の応答は繰り返す。登録の無い URL は ErrAPI。
