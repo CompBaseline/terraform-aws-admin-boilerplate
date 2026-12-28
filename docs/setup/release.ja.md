@@ -160,6 +160,8 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 
 **最初の公開の前に1度だけ**: `make setup-environments-apply` で environment `github-pages` を宣言から作り、`make repo-settings-drift` でずれが無いことを確かめる。その後で、リポジトリの Settings > Pages の出どころを「GitHub Actions」にする。逆の順では、GitHub が保護の無い environment を作りうる。
 
+有効にした後に、もう一度 `make repo-settings-drift` を打つ。有効にすると、`github-pages` にブランチのパターンが足されることがある。`github-pages` に宣言に無いブランチのパターンが出たら、`make setup-environments-apply` で外し、ずれが消えたことを確かめる。
+
 リリースごとに:
 
 1. `production` への昇格の後、タグの前に、確認用の起動をし、artifact `portal-preview` のページを見る。
