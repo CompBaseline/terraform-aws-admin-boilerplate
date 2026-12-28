@@ -50,8 +50,8 @@ func toolPaths(rest []domain, paths []string) []string {
 
 // deriveScope は、残っている domain rest と、それをすべて取り除く plan p から、取り除きの範囲の宣言を導きます（ADR-0603
 // 決定17）。名前空間と名前は rest の印の名前空間と [leftoverTerms]。パスは、消すパス（ディレクトリは配下の全部）、取り除く
-// 道具が import する scripts の package、取り除きが書き換える宣言（検査の宣言・pin・usecase ごとの必須の検査・文書の言語・jsonKeys の
-// ファイル・取り除いた後の木の検査の job の外向きの通信の宣言）と、この宣言自身を、字の順に重ねずに並べる。機構のパスは [toolPaths]。
+// 道具が import する scripts の package、取り除きが書き換える宣言（検査の宣言・pin・usecase ごとの必須の検査・文書の言語・jsonKeys と
+// jsonElements のファイル・取り除いた後の木の検査の job の外向きの通信の宣言）と、この宣言自身を、字の順に重ねずに並べる。機構のパスは [toolPaths]。
 func deriveScope(root string, rest []domain, p plan) (removaltouch.Scope, error) {
 	var paths []string
 	for _, d := range p.deletes {
@@ -82,6 +82,9 @@ func deriveScope(root string, rest []domain, p plan) (removaltouch.Scope, error)
 	for _, d := range rest {
 		for _, k := range d.jsonKeys {
 			paths = append(paths, k.file)
+		}
+		for _, e := range d.jsonElements {
+			paths = append(paths, e.file)
 		}
 	}
 	slices.Sort(paths)

@@ -32,7 +32,7 @@ func scopeFixture(t *testing.T) (string, []domain, plan) {
 		checksdecl.File:              selectChecksDecl(slices.Collect(maps.Keys(selectChecks))...),
 	})
 	ds := []domain{
-		{name: "paid", class: classLicensed, paths: []string{"paid.yaml"}, checks: []string{"paid-check"}, jsonKeys: []jsonKey{{file: "conf/decl.json", object: []string{"a"}, key: "k"}}},
+		{name: "paid", class: classLicensed, paths: []string{"paid.yaml"}, checks: []string{"paid-check"}, jsonKeys: []jsonKey{{file: "conf/decl.json", object: []string{"a"}, key: "k"}}, jsonElements: []jsonElement{{file: "conf/list.json", name: "n"}}},
 		{name: "tool", class: classRemover, paths: []string{"scripts/tool", "docs/guide.md"}},
 	}
 	return root, ds, plan{deletes: []string{"paid.yaml", "scripts/tool", "docs/guide.md"}}
@@ -76,7 +76,7 @@ func Test_deriveScope(t *testing.T) {
 			assert.Equal(t, []string{"docs/guide.md", "paid", "paid-check", "paid.yaml", "scripts/tool", "tool"}, got.Terms)
 			assert.Equal(t, []string{
 				pinFile, egressFile, checksdecl.File, releasecheckdecl.File, removaltouch.File,
-				"conf/decl.json", "docs/guide.md", "paid.yaml", "scripts/lib/a/**", "scripts/lib/b/**", "scripts/tool/**",
+				"conf/decl.json", "conf/list.json", "docs/guide.md", "paid.yaml", "scripts/lib/a/**", "scripts/lib/b/**", "scripts/tool/**",
 			}, got.Paths)
 			assert.Equal(t, []string{"docs/guide.md", "scripts/tool/**"}, got.ToolPaths, "import する package・書き換える宣言・ほかの区分のパスは機構に入れない")
 		})
