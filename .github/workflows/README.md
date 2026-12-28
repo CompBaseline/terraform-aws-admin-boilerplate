@@ -266,7 +266,7 @@ the workflow does not skip on its own conditions (ADR-0603 decisions 16, 17, and
   inspected (such as conditions inside the shell of `run:`), are owned by the `required-check-lint/` row of [scripts/README.md](../../scripts/README.md)
 - **In a check, only the job `comment` writes to the Pull Request.** The jobs that run the check execute code fetched from outside, so their token has no `pull-requests: write`. The check job hands over
   the status and the title as job outputs and the body as an artifact, and `comment` waits for every other job, downloads the body, and calls `upsert-pr-comment`. It inspects nothing, so it is the one job that skips
-  on its own condition (it runs only on a Pull Request) and the one job with `continue-on-error` (ADR-0603 decision 17). `make required-check-lint` holds it to that shape; a job of that name with any other step is an ordinary check job.
+  on its own condition (it runs only on a Pull Request, and in most checks only when there is something to write; "Result comments") and the one job with `continue-on-error` (ADR-0603 decision 17). `make required-check-lint` holds it to that shape; a job of that name with any other step is an ordinary check job.
   A workflow that calls the check still grants `pull-requests: write`, because GitHub does not let a called job exceed its caller; the check jobs do not receive it.
   If the download itself fails, the comment reads as cut off although the check finished; the verdict of the check is unchanged.
   On a Pull Request from a fork the token is read-only, so no comment appears and the verdict is unchanged
@@ -1009,6 +1009,13 @@ Dependency Review is the exception: it comments on a pass too, because the comme
 overwrites its own red comment in place with the green result. The reader learns that the failure was resolved
 in the place where it was reported — not by noticing an absence.
 
+**`comment` does not start when it would write nothing.** The last step of the check job, `find-pr-comments`, answers whether every status is `success`,
+every body exists, and no comment holds one of the markers. Comments that cannot be read leave the answer empty.
+The `if:` of `comment` skips it only when the check job succeeded, that answer is `true`, every status is `success`, and every artifact ID is present;
+a failed or cut-off check job therefore still starts it. Once skipped, `comment` downloads nothing, so a failed download is not reported either.
+The step only reads (`pull-requests: read`) and ends in success whatever it finds, but its time (up to about 25 seconds) counts toward the job's `timeout-minutes`. `make required-check-lint` holds the whole shape (the `lib/commentjob/` row of
+[scripts/README.md](../../scripts/README.md)). `repo-lint` posts many comments on conditions of their own and keeps `comment` starting every time.
+
 **The verdict is derived from the positive side.** If a preceding step emits a `status`, pass it; if the clean state is expressed by a count or
 flag, test that value itself (`steps.<id>.outputs.count == '0' && 'success' || 'findings'`).
 Do not test the findings side. The difference shows **when the producing step did not run** —
@@ -1395,6 +1402,7 @@ Reusable composite actions are placed in [`.github/actions/`](../actions/).
 | `setup-mise` | Installs the pinned mise after verifying its digest, then installs the tools the caller names |
 | `go-modules` | Restores the Go module cache keyed on `scripts/go.sum`, downloads with retries and verifies, and saves only on a miss |
 | `upsert-pr-comment` | Upserts a PR comment by marker (detect existing → update / create). `status: success` updates an existing one but does not create a new one |
+| `find-pr-comments` | Answers `quiet: true` only when a check has nothing to post and no earlier comment to update. The markers, statuses and body files are the ones the job `comment` uses |
 | `notify-detail` | Trims a scan's Markdown summary down to the finding rows only, so detection notifications can name findings without carrying prose meant for PR comments |
 | `upsert-report-issue` | Writes a periodic report to a single issue using the title as the identity key. The caller chooses `open` (create / update), `close`, or `keep` (do nothing) |
 

@@ -266,7 +266,7 @@ workflow は自身の条件で skip しない（ADR-0603 決定16・17・19）�
   `continue-on-error` は SARIF を送る step だけに置く。許す項と、
   見ないもの（`run:` の shell の中の条件など）は、[scripts/README.md](../../scripts/README.md) の `required-check-lint/` の行が持つ
 - **検査で Pull Request へ書くのは job `comment` だけである。** 検査を走らせる job は外から取った code を動かすので、その token に `pull-requests: write` を持たせない。検査の job は、
-  status と title を job の出力で、本文を artifact で渡す。`comment` はほかの job をすべて待ち、本文を取って `upsert-pr-comment` を呼ぶ。何も検査しないので、自身の条件で skip する（Pull Request でだけ走る）
+  status と title を job の出力で、本文を artifact で渡す。`comment` はほかの job をすべて待ち、本文を取って `upsert-pr-comment` を呼ぶ。何も検査しないので、自身の条件で skip する（Pull Request でだけ走り、多くの検査では書くことがあるときだけ走る。「結果コメント」）
   ただ1つの job で、`continue-on-error` を持つただ1つの job でもある（ADR-0603 決定17）。`make required-check-lint` がその形に限る。ほかの step を持つなら、同じ名前でもふつうの検査の job として見る。
   検査を呼ぶ workflow は `pull-requests: write` を渡したままである。GitHub が、呼ばれる job の権限を呼び手以下に限るためで、検査の job には付かない。
   取得そのものが落ちると、検査は終わっているのにコメントは打ち切りと書く。検査の判定は変わらない。
@@ -1013,6 +1013,13 @@ Dependency Review は例外で、通ってもコメントする。変わった p
 落ちた検査は、自分の赤いコメントを緑の結果でその場に上書きする。読み手は、失敗が報告された場所で
 それが解決したことを知る —— 不在に気づくことによってではなく。
 
+**何も書かないときは、`comment` を起動しない。** 検査の job の最後の step `find-pr-comments` が、status がすべて `success` で、
+本文がすべて在り、印を含むコメントが1つも無いかを答える。コメントを読めなければ、答えは空のままである。
+`comment` の `if:` が飛ばすのは、検査の job が成功し、その答えが `true` で、status がすべて `success` で、artifact の ID がすべて在るときだけである。
+だから、検査の job が失敗するか打ち切られれば起動する。飛ばしたときは何も取り出さないので、取得の失敗も知らせない。
+この step は読むだけで（`pull-requests: read`）、何を見つけても成功で終わるが、掛かる時間（最大で約25秒）は job の `timeout-minutes` に入る。形の全体は `make required-check-lint` が守る（[scripts/README.md](../../scripts/README.md) の
+`lib/commentjob/` の行）。`repo-lint` は、それぞれの条件で多くのコメントを書くので、`comment` を毎回起動したままにする。
+
 **判定は肯定側から導く。** 手前のステップが `status` を出すならそれを渡し、綺麗な状態が件数や
 フラグで表されるなら、その値そのものを検査する（`steps.<id>.outputs.count == '0' && 'success' || 'findings'`）。
 所見の側を検査してはならない。差が出るのは**生成側のステップが走らなかったとき**である ——
@@ -1401,6 +1408,7 @@ label を手で書き換えない —— check が拒む。
 | `setup-mise` | digest を検証してから pin された mise を導入し、呼び出し側が名指しした道具を入れる |
 | `go-modules` | `scripts/go.sum` を鍵に Go のモジュールの cache を復元し、再試行つきで取得して検証し、外れたときだけ保存する |
 | `upsert-pr-comment` | マーカーによる PR コメントの upsert（既存を検出 → 更新 / 作成）。`status: success` は既存を更新するが新規は作らない |
+| `find-pr-comments` | 検査に書くことが無く、更新する前のコメントも無いときだけ `quiet: true` を答える。印・status・本文の file は、job `comment` が使うものと同じである |
 | `notify-detail` | 走査の Markdown 要約を所見の行だけへ削る。検出通知が、PR コメント向けの散文を運ばずに所見を名指しできる |
 | `upsert-report-issue` | 定期の報告を、title を同一性の鍵にした1件の issue へ書く。呼び出し側が `open`（作成・更新）・`close`・`keep`（何もしない）を選ぶ |
 
