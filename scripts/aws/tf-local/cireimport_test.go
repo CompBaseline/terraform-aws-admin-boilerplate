@@ -117,7 +117,7 @@ func Test_bpaAddress(t *testing.T) {
 }
 
 // 宣言か実体のどちらかだけでは、呼び出しの照合を飛ばさない。
-func Test_bpaAddress_まだ呼ばない木の見分け(t *testing.T) {
+func Test_bpaAddress_NotYetCalled(t *testing.T) {
 	t.Parallel()
 
 	const called = "module \"account_baseline\" {\n  source = \"../../usecases/account-baseline\"\n}\n"
