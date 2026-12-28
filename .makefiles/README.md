@@ -794,6 +794,8 @@ PATH="$d:$PATH" make mise-lock' _ <版> <OS>-<arch>
 | `pin-mise-resolve` | mise.toml の min_version の mise 本体の版と配布物の sha256 を Dockerfile と setup-mise へ書く |
 | `portal-draw` | 構成図を描く（網につながないコンテナの中で TerraVision を起動する） |
 | `portal-graph` | reference の plan を構成図の宣言と照らし、図の材料を作る（描かない） |
+| `portal-released` | 起動の commit が、公開済みのリリースの1つであることを確かめる（構成図の公開の前。GitHub を読むだけ） |
+| `portal-site` | 構成図のページを作り、公開前の検査をして、公開する tar に入れる（PORTAL_PUBLISH=true\|false が必須。公開はしない） |
 | `setup-host-tools-install` | ホストで実行する道具を mise.toml の版で導入 |
 | `tool-image-prune` | 14日使われていないツールランナーの共有のイメージを消す（使用中のものと、起動の記録が無いものは残す） |
 | `versions-apply` | mise.toml の版を Dockerfile / go.mod の写しへ反映 |

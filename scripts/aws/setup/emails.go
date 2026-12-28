@@ -209,9 +209,9 @@ func askMemberEmails(project string, t *terminal, org organization, current map[
 	desired := map[string]string{}
 
 	for _, m := range org.members {
-		prompt := m.env + " のメール: "
-		if cur := current[m.env]; cur != "" {
-			prompt = fmt.Sprintf("%s のメール（空なら今の %s）: ", m.env, cur)
+		prompt := m.Env + " のメール: "
+		if cur := current[m.Env]; cur != "" {
+			prompt = fmt.Sprintf("%s のメール（空なら今の %s）: ", m.Env, cur)
 		}
 
 		v, err := t.ask(prompt)
@@ -220,23 +220,23 @@ func askMemberEmails(project string, t *terminal, org organization, current map[
 		}
 
 		if v == "" {
-			v = current[m.env]
+			v = current[m.Env]
 		}
 
 		if !validEmail(org, v) {
-			return nil, xerrors.Wrap(errEmailShape, m.env+": "+v)
+			return nil, xerrors.Wrap(errEmailShape, m.Env+": "+v)
 		}
 
-		a, ok, err := accountNamed(accounts, accountName(project, m.env))
+		a, ok, err := accountNamed(accounts, accountName(project, m.Env))
 		if err != nil {
 			return nil, err
 		}
 
 		if ok && a.Email != v {
-			return nil, xerrors.Wrap(errEmailChangeNeedsUpdate, m.env)
+			return nil, xerrors.Wrap(errEmailChangeNeedsUpdate, m.Env)
 		}
 
-		desired[m.env] = v
+		desired[m.Env] = v
 	}
 
 	return desired, nil

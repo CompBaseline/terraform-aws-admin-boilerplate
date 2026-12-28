@@ -57,8 +57,7 @@ import (
 	"time"
 
 	"scripts/lib/branchdecl"
-	"scripts/lib/ghactions"
-	"scripts/lib/releaserecord"
+	"scripts/lib/publishedrelease"
 	"scripts/lib/reporoot"
 	"scripts/lib/xerrors"
 )
@@ -82,15 +81,8 @@ const lineHeadFormat = "%s の先頭 期待 %s・観測 %s"
 
 const (
 	releaseNoteDir = ".github/release"
-	// commandTimeout は、git push を除く git / gh 1 コマンドあたりの上限。Release 作成などは
-	// ネットワーク越しのため、対話が無い前提で余裕を持たせる。
-	commandTimeout = 120 * time.Second
 	// pushTimeout は、git push の上限。pre-push hook の検査をすべて含むので、混んだ端末でも走り切る長さにする。
 	pushTimeout = 10 * time.Minute
-
-	// lsRemoteNotFound は `git ls-remote --exit-code` が「一致が無い」ときに返す終了コード。
-	// それ以外の非ゼロの扱いは remoteBranchExists を参照。
-	lsRemoteNotFound = 2
 )
 
 var (
@@ -115,18 +107,14 @@ var (
 	errBaseMoved          = xerrors.New("❌ 記録を作る間に基点のブランチの先頭が動きました。タグを打たずに止めました。打ち直してください")
 	errAssetMismatch      = xerrors.New("❌ Release に添えた記録が、手元の記録と違います")
 	errResumeFlags        = xerrors.New("❌ -resume は -bump・-version・-next・-resume-line と同時に指定できません")
-	errResumeNoTag        = xerrors.New("❌ 再開するタグがありません")
-	errResumeRecord       = xerrors.New("❌ 再開に使う記録が、タグと結びつく達成の記録ではありません")
 	errNextKind           = xerrors.New("❌ -next（make の NEXT）に次の線の種別 patch / minor / major を指定してください。線を切らずにタグだけを打つなら none")
 	errResumeLineFlags    = xerrors.New("❌ -resume-line は -bump・-version と同時に指定できません")
-	errResumeLineRelease  = xerrors.New("❌ タグの Release か記録の asset がありません。先に make tag-resume で揃えてください")
 	errDefaultBranch      = xerrors.New("❌ デフォルトブランチを読めません")
 	errDefaultNotRelease  = xerrors.New("❌ デフォルトブランチが release の線ではありません")
 	errNewerLine          = xerrors.New("❌ デフォルトブランチの線が、切ろうとする線より古くありません")
 	errUnpromoted         = xerrors.New("❌ デフォルトブランチの線に、基点（タグを打つ commit）から届かない commit があります（昇格していない変更）")
 	errLineBaseMoved      = xerrors.New("❌ 基点のブランチの先頭が、タグの commit から動いています")
 	errLineHead           = xerrors.New("❌ origin の線の先頭が、タグの commit と違います")
-	errRemoteRef          = xerrors.New("❌ origin の ref を読めません")
 	errLineMismatch       = xerrors.New("❌ 線を切った後のデフォルトブランチか線の先頭が、期待と違います。自動では戻しません")
 	errLineIncomplete     = xerrors.New("❌ 次の線の段が終わっていません")
 	errLineStale          = xerrors.New("❌ 次の線を、タグの commit から予定どおりに切れない状態です")
@@ -134,8 +122,6 @@ var (
 	errLineBlocked        = xerrors.New("❌ 予定の線はタグの commit に在りますが、今のデフォルトブランチから切り替えられません")
 	errLineVanished       = xerrors.New("❌ 予定の線がタグの commit に在ると確かめた後に、origin で見えなくなりました")
 	errExtraArgs          = xerrors.New("❌ フラグの後に余分な引数があります")
-	errReleaseDraft       = xerrors.New("❌ タグの Release が下書きです。公開するか消すかを人が決めてから再開してください")
-	errReleaseResponse    = xerrors.New("❌ Release の応答を読めません")
 )
 
 // lineKinds は、-next に指定できる、次の線の版の種別。
@@ -157,7 +143,7 @@ func (s step) timeout() time.Duration {
 		return pushTimeout
 	}
 
-	return commandTimeout
+	return publishedrelease.CommandTimeout
 }
 
 // runner は、手順を実際に走らせる実行層。テストが差し替える継ぎ目（scripts/README.md の Test Strategy）。
@@ -165,10 +151,16 @@ type runner struct {
 	run                func(s step) error
 	output             func(name string, args ...string) (string, error)
 	remoteBranchExists func(branch string) (bool, error)
-	// remoteRef は、origin の ref（完全名）の commit を返す（remoteRef 関数）。無ければ found は偽。
+	// remoteRef は、origin の ref（完全名）の commit を返す（publishedrelease.Host の返すもの）。無ければ found は偽。
 	remoteRef func(ref string) (sha string, found bool, err error)
 	// record は、タグの前の記録を作る（recorder.record）。未達なら errUnmet。
 	record func(decl branchdecl.Branches, base, next string) (recordOut, error)
+}
+
+func (r runner) published() publishedrelease.Runner {
+	return publishedrelease.Runner{Output: r.output, RemoteRef: r.remoteRef, FetchTags: func() error {
+		return r.run(step{name: "git", args: []string{"fetch", flagTags, "origin"}})
+	}}
 }
 
 func main() {
@@ -336,9 +328,9 @@ func resolveNext(r runner, bumpKind string) (version, version, error) {
 // resolveExplicit は、-version で指定された版を検証して返します。形の検査はタグを取得する前に行い、
 // タグが 1 つも無ければ形だけを見ます。
 func resolveExplicit(r runner, s string) (version, error) {
-	v, ok := branchdecl.ParseVersion(s)
+	v, ok := branchdecl.ParseTag(s)
 	// 先頭の 0 を正規化して受け付けると、打たれるタグ名が指定と食い違う。
-	if !ok || v.String() != s {
+	if !ok {
 		return version{}, xerrors.Wrap(errVersionFormat, strconv.Quote(s))
 	}
 
@@ -515,7 +507,7 @@ func runTag(r runner, decl branchdecl.Branches, args []string) error {
 	// 記録の workflow を起動する前に、固定する前の基点の先頭で線を切れる見込みを確かめる。線を切れない実行で run を
 	// 待たない。固定した commit での確かめは、記録の後とタグの後に行う。
 	if line != "" {
-		repo, err := resolveRepo(r.output)
+		repo, err := publishedrelease.ResolveRepo(r.output)
 		if err != nil {
 			return err
 		}
@@ -802,16 +794,6 @@ func defaultStep(repo, line string) step {
 	return step{name: "gh", args: []string{"repo", "edit", repo, "--default-branch", line}}
 }
 
-// exitStderr は、err が終了したコマンドの誤りなら、その標準エラー出力を返す。
-func exitStderr(err error) string {
-	var exit *exec.ExitError
-	if xerrors.As(err, &exit) {
-		return string(exit.Stderr)
-	}
-
-	return ""
-}
-
 // httpStatus は、`gh api --include` の標準出力 out の先頭の状態行（`HTTP/<版> <3桁> <理由>`）から状態の番号を返す。
 // 状態行でなければ 0 を返す。
 func httpStatus(out string) int {
@@ -840,7 +822,7 @@ func createLine(r runner, repo, line, sha string) error {
 		return nil
 	}
 
-	stderr := strings.TrimSpace(exitStderr(err))
+	stderr := strings.TrimSpace(publishedrelease.ExitStderr(err))
 	if httpStatus(out) != http.StatusUnprocessableEntity {
 		return xerrors.Wrapf(err, "線 %s を作れません（状態 %d、%s）", line, httpStatus(out), stderr)
 	}
@@ -990,8 +972,8 @@ func resumeLine(r runner, decl branchdecl.Branches, base, tag, kind string) erro
 		return err
 	}
 
-	v, ok := branchdecl.ParseVersion(tag)
-	if !ok || v.String() != tag {
+	v, ok := branchdecl.ParseTag(tag)
+	if !ok {
 		return xerrors.Wrap(errVersionFormat, strconv.Quote(tag))
 	}
 
@@ -1010,7 +992,7 @@ func resumeLine(r runner, decl branchdecl.Branches, base, tag, kind string) erro
 		return err
 	}
 
-	repo, sha, err := checkPublished(r, tag)
+	repo, sha, err := publishedrelease.Check(r.published(), tag)
 	if err != nil {
 		return err
 	}
@@ -1020,137 +1002,6 @@ func resumeLine(r runner, decl branchdecl.Branches, base, tag, kind string) erro
 	t := lineTarget{repo: repo, base: base, sha: sha, line: line}
 	if err := advanceLine(r, decl, t, true); err != nil {
 		return settleLine(r, decl, t, tag, kind, err)
-	}
-
-	return nil
-}
-
-// releaseNotFound は、gh が「Release が無い」と答えて失敗したか（標準エラー出力が gh の not found の文言の1行だけか）を
-// 返す。末尾の改行1つ（\n か \r\n）だけを除いて比べ、その文言を含むほかの失敗は含めない。
-func releaseNotFound(err error) bool {
-	stderr := exitStderr(err)
-	if s, ok := strings.CutSuffix(stderr, "\r\n"); ok {
-		stderr = s
-	} else {
-		stderr = strings.TrimSuffix(stderr, "\n")
-	}
-
-	return stderr == "release not found"
-}
-
-// lookupRelease は、タグ tag の Release を名指しで読み、在るかと、添えてある asset の名前を返す。無ければ found は偽。
-// 下書きなら errReleaseDraft、別のタグの Release か形の違う応答なら errReleaseResponse、読めなければその誤りを返す。
-func lookupRelease(r runner, repo, tag string) (bool, []string, error) {
-	out, err := r.output("gh", "release", "view", tag, flagRepo, repo, "--json", "tagName,isDraft,assets")
-	if releaseNotFound(err) {
-		return false, nil, nil
-	}
-
-	if err != nil {
-		return false, nil, err
-	}
-
-	var rel struct {
-		TagName *string `json:"tagName"`
-		IsDraft *bool   `json:"isDraft"`
-		Assets  *[]struct {
-			Name string `json:"name"`
-		} `json:"assets"`
-	}
-	if err := json.Unmarshal([]byte(out), &rel); err != nil || rel.TagName == nil || rel.IsDraft == nil || rel.Assets == nil {
-		return false, nil, xerrors.Wrapf(errReleaseResponse, "%s（%q）", tag, strings.TrimSpace(out))
-	}
-
-	if *rel.TagName != tag {
-		return false, nil, xerrors.Wrapf(errReleaseResponse, "%s を読んで %s の Release が返りました", tag, *rel.TagName)
-	}
-
-	if *rel.IsDraft {
-		return false, nil, xerrors.Wrap(errReleaseDraft, tag)
-	}
-
-	names := make([]string, 0, len(*rel.Assets))
-	for _, a := range *rel.Assets {
-		if a.Name == "" {
-			return false, nil, xerrors.Wrapf(errReleaseResponse, "%s の asset に名前の無いものがあります", tag)
-		}
-
-		names = append(names, a.Name)
-	}
-
-	return true, names, nil
-}
-
-// checkPublished は、タグ tag が origin に在り、その公開済みの Release に、タグの commit と版に結びつく達成の記録が添えて
-// あることを確かめ、照らしたリポジトリとタグの commit を返す。
-func checkPublished(r runner, tag string) (string, string, error) {
-	repo, err := resolveRepo(r.output)
-	if err != nil {
-		return "", "", err
-	}
-
-	sha, found, err := r.remoteRef("refs/tags/" + tag)
-	if err != nil {
-		return "", "", err
-	}
-
-	if !found {
-		return "", "", xerrors.Wrapf(errResumeNoTag, "origin に %s がありません", tag)
-	}
-
-	if err := r.run(step{name: "git", args: []string{"fetch", flagTags, "origin"}}); err != nil {
-		return "", "", err
-	}
-
-	local, err := r.output("git", cmdRevParse, flagVerify, tag+"^{commit}")
-	if err != nil {
-		return "", "", err
-	}
-
-	if strings.TrimSpace(local) != sha {
-		return "", "", xerrors.Wrapf(errResumeNoTag, "手元の %s は %s、origin は %s", tag, strings.TrimSpace(local), sha)
-	}
-
-	tree, err := r.output("git", cmdRevParse, flagVerify, tag+"^{tree}")
-	if err != nil {
-		return "", "", err
-	}
-
-	if err := checkRelease(r, repo, tag); err != nil {
-		return "", "", err
-	}
-
-	body, err := r.output("gh", "release", "download", tag, flagRepo, repo, "--pattern", recordAsset, "--output", "-")
-	if err != nil {
-		return "", "", err
-	}
-
-	rec, err := parseRecord(tag+" の "+recordAsset, []byte(body))
-	if err != nil {
-		return "", "", err
-	}
-
-	if err := checkResumeRecord(rec, tag, sha, strings.TrimSpace(tree)); err != nil {
-		return "", "", err
-	}
-
-	return repo, sha, nil
-}
-
-// checkRelease は、タグ tag の公開済みの Release に記録の asset が添えてあることを確かめる（lookupRelease）。Release か
-// asset が無いときは errResumeLineRelease を返す。
-func checkRelease(r runner, repo, tag string) error {
-	found, assets, err := lookupRelease(r, repo, tag)
-	if err != nil {
-		return err
-	}
-
-	if !found {
-		return xerrors.Wrapf(errResumeLineRelease, "%s の Release がありません", tag)
-	}
-
-	if !slices.Contains(assets, recordAsset) {
-		return xerrors.Wrapf(errResumeLineRelease, "%s の %s", tag, recordAsset)
 	}
 
 	return nil
@@ -1225,50 +1076,22 @@ func advanceLine(r runner, decl branchdecl.Branches, t lineTarget, allowCreate b
 
 // verifyAsset は、Release に添えた記録を読み戻し、判定した記録 want と同じであることを確かめる。
 func verifyAsset(r runner, repo, tag string, want []byte) error {
-	got, err := r.output("gh", "release", "download", tag, flagRepo, repo, "--pattern", recordAsset, "--output", "-")
+	got, err := r.output("gh", "release", "download", tag, flagRepo, repo, "--pattern", publishedrelease.RecordAsset, "--output", "-")
 	if err != nil {
 		return err
 	}
 
 	if got != string(want) {
-		return xerrors.Wrapf(errAssetMismatch, "%s の %s", tag, recordAsset)
+		return xerrors.Wrapf(errAssetMismatch, "%s の %s", tag, publishedrelease.RecordAsset)
 	}
 
 	return nil
 }
 
-// checkResumeRecord は、手元の記録 rec が、版 tag の、commit sha と木 tree に結びつく達成の記録として欠けなく揃って
-// いるかを確かめる。記録の行が宣言の求めるすべての行かは、記録を作った判定が確かめている。ここでは、達成でない
-// 行と、空の行と、run・attempt・木の食い違いを落とす。
-func checkResumeRecord(rec releaserecord.Record, tag, sha, tree string) error {
-	switch {
-	case !rec.Met || rec.Release != tag || rec.SHA != sha:
-		return xerrors.Wrapf(errResumeRecord, "%s（記録の版 %s・commit %s・達成 %t、タグの commit %s）", tag, rec.Release, rec.SHA, rec.Met, sha)
-	case rec.Version != 1 || rec.Verify.ID < 1 || rec.Drift.ID < 1 || rec.Verify.Attempt != 1 || rec.Drift.Attempt != 1 ||
-		rec.Tree != tree || len(rec.Problems) > 0 || len(rec.Usecases) == 0:
-		return xerrors.Wrapf(errResumeRecord, "%s: 記録の版・run・attempt・木・usecase が欠けているかタグと合わないか、問題が残っています", tag)
-	}
-
-	for _, u := range rec.Usecases {
-		if !u.Met || u.Name == "" || len(u.Rows) == 0 {
-			return xerrors.Wrapf(errResumeRecord, "%s: usecase %q が達成でありません", tag, u.Name)
-		}
-
-		for _, row := range u.Rows {
-			if row.Status != releaserecord.Met || row.Check == "" || row.Unit == "" {
-				return xerrors.Wrapf(errResumeRecord, "%s: %s の %q・%q が達成でありません", tag, u.Name, row.Check, row.Unit)
-			}
-		}
-	}
-
-	return nil
-}
-
-// resumeTag は、打ったタグ tag の Release と記録の asset の欠けを足す。手元の記録が、そのタグの commit と版に結びつく
-// 達成の記録でなければ止まる。Release を名指しで読み（lookupRelease）、無ければタグの commit のノートと記録から作った表を
-// 本文にして作り、下書きなら止まる。asset が無ければ添え、在れば置き換えずに読み戻して確かめる。タグを打ち直さない。
+// resumeTag は、達成の記録と結びつく既存のタグについて、Release と記録の asset の欠けだけを足す。既存の asset は
+// 置き換えずに読み戻して確かめる（docs/setup/release.md の tag-resume）。
 func resumeTag(r runner, tag string) error {
-	if v, ok := branchdecl.ParseVersion(tag); !ok || v.String() != tag {
+	if _, ok := branchdecl.ParseTag(tag); !ok {
 		return xerrors.Wrap(errVersionFormat, strconv.Quote(tag))
 	}
 
@@ -1278,7 +1101,7 @@ func resumeTag(r runner, tag string) error {
 	}
 
 	if !slices.Contains(strings.Fields(out), tag) {
-		return xerrors.Wrap(errResumeNoTag, tag)
+		return xerrors.Wrap(publishedrelease.ErrNoTag, tag)
 	}
 
 	shaOut, err := r.output("git", cmdRevParse, flagVerify, tag+"^{commit}")
@@ -1293,7 +1116,7 @@ func resumeTag(r runner, tag string) error {
 
 	sha := strings.TrimSpace(shaOut)
 	dir := filepath.Join(recordDir, tag)
-	recordPath := filepath.Join(dir, recordAsset)
+	recordPath := filepath.Join(dir, publishedrelease.RecordAsset)
 
 	unlock, err := lock(dir)
 	if err != nil {
@@ -1303,24 +1126,24 @@ func resumeTag(r runner, tag string) error {
 
 	body, err := os.ReadFile(filepath.Clean(recordPath))
 	if err != nil {
-		return xerrors.Wrapf(errResumeRecord, "%s: %v", recordPath, err)
+		return xerrors.Wrapf(publishedrelease.ErrRecord, "%s: %v", recordPath, err)
 	}
 
-	rec, err := parseRecord(recordPath, body)
+	rec, err := publishedrelease.ParseRecord(recordPath, body)
 	if err != nil {
 		return err
 	}
 
-	if err := checkResumeRecord(rec, tag, sha, strings.TrimSpace(treeOut)); err != nil {
+	if err := publishedrelease.CheckRecord(rec, tag, sha, strings.TrimSpace(treeOut)); err != nil {
 		return err
 	}
 
-	repo, err := resolveRepo(r.output)
+	repo, err := publishedrelease.ResolveRepo(r.output)
 	if err != nil {
 		return err
 	}
 
-	found, assets, err := lookupRelease(r, repo, tag)
+	found, assets, err := publishedrelease.Lookup(r.published(), repo, tag)
 	if err != nil {
 		return err
 	}
@@ -1341,7 +1164,7 @@ func resumeTag(r runner, tag string) error {
 		}
 	}
 
-	if !slices.Contains(assets, recordAsset) {
+	if !slices.Contains(assets, publishedrelease.RecordAsset) {
 		if err := r.run(uploadStep(repo, tag, recordPath)); err != nil {
 			return err
 		}
@@ -1473,74 +1296,7 @@ func runBranch(r runner, decl branchdecl.Branches, args []string) error {
 }
 
 func hostRunner() runner {
-	return runner{run: run, output: output, remoteBranchExists: remoteBranchExists, remoteRef: remoteRef, record: hostRecord}
-}
-
-// remoteRef は、origin の ref（完全名）の commit を返す。annotated tag は commit まで剥がす。remoteBranchExists と同じく、
-// 「無い」（found が偽）と「確認できなかった」（エラー）を畳まない。
-func remoteRef(ref string) (string, bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-	defer cancel()
-
-	//nolint:gosec // ref は宣言とタグの版から組み立てた名前
-	out, err := exec.CommandContext(ctx, "git", "ls-remote", "--exit-code", "origin", ref, ref+"^{}").Output()
-	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == lsRemoteNotFound {
-			return "", false, nil
-		}
-
-		return "", false, xerrors.Wrapf(errRemoteRef, "git ls-remote origin %s（origin へ照会できません）: %v", ref, err)
-	}
-
-	return parseLsRemote(string(out), ref)
-}
-
-// parseLsRemote は、`git ls-remote` の出力 out から、名前がちょうど ref の行の commit を返す。剥がした行（ref^{}）が
-// あればそちらを返す。空の出力だけが「無い」。形の正しい別の ref の行は数えない。`<commit>\t<名前>` の形でない行（空白
-// だけの行、名前の末尾に CR や空白のある行を含む）、同じ名前で commit の違う行、剥がす前の行の無い剥がした行は
-// errRemoteRef。
-func parseLsRemote(out, ref string) (string, bool, error) {
-	if out == "" {
-		return "", false, nil
-	}
-
-	var direct, peeled string
-
-	for line := range strings.SplitSeq(strings.TrimSuffix(out, "\n"), "\n") {
-		sha, name, ok := strings.Cut(line, "\t")
-		if !ok || !ghactions.FullSHA.MatchString(sha) || name == "" || strings.ContainsAny(name, " \t\r\n\v\f") {
-			return "", false, xerrors.Wrapf(errRemoteRef, "git ls-remote の行 %q を読めません", line)
-		}
-
-		var slot *string
-
-		switch name {
-		case ref:
-			slot = &direct
-		case ref + "^{}":
-			slot = &peeled
-		default:
-			continue
-		}
-
-		if *slot != "" && *slot != sha {
-			return "", false, xerrors.Wrapf(errRemoteRef, "%s が違う commit で2つあります（%s・%s）", name, *slot, sha)
-		}
-
-		*slot = sha
-	}
-
-	switch {
-	case peeled != "" && direct == "":
-		return "", false, xerrors.Wrapf(errRemoteRef, "%s^{} があり %s がありません", ref, ref)
-	case peeled != "":
-		return peeled, true, nil
-	case direct != "":
-		return direct, true, nil
-	default:
-		return "", false, nil
-	}
+	return runner{run: run, output: publishedrelease.Output, remoteBranchExists: remoteBranchExists, remoteRef: publishedrelease.Host("").RemoteRef, record: hostRecord}
 }
 
 // remoteBranchExists は、origin に同名ブランチが既にあるかを返します。
@@ -1550,7 +1306,7 @@ func parseLsRemote(out, ref string) (string, bool, error) {
 // 照会が失敗しただけで「衝突なし」と判定し、取り消しの効かない手順（push・デフォルトブランチ
 // 切替）へ進む。確認できなかったときはエラーを返して止める。
 func remoteBranchExists(branch string) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), publishedrelease.CommandTimeout)
 	defer cancel()
 
 	//nolint:gosec // branch はタグ由来のバージョン文字列
@@ -1560,7 +1316,7 @@ func remoteBranchExists(branch string) (bool, error) {
 	}
 
 	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == lsRemoteNotFound {
+	if errors.As(err, &exit) && exit.ExitCode() == publishedrelease.LsRemoteNotFound {
 		return false, nil
 	}
 
@@ -1594,18 +1350,4 @@ func (r runner) runAll(steps []step) error {
 	}
 
 	return nil
-}
-
-// output は、コマンドの標準出力を返す。失敗しても、それまでの標準出力を誤りと一緒に返す（`gh api --include` の状態行を
-// 読むため）。標準エラー出力は誤りの exec.ExitError が持つ。
-func output(name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-	defer cancel()
-
-	out, err := exec.CommandContext(ctx, name, args...).Output() //nolint:gosec // 引数は本ファイル内の固定値
-	if err != nil {
-		return string(out), xerrors.Wrap(err, "failed: "+name+" "+strings.Join(args, " "))
-	}
-
-	return string(out), nil
 }

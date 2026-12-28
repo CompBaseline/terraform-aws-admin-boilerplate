@@ -100,8 +100,11 @@ func command(ctx context.Context, dir string, env []string, step string) *exec.C
 }
 
 // runDraw は、graphs の図の材料をイメージ iidfile で描き、out に `<usecase>.svg` を書きます。描けた画像の集合が材料と
-// ちょうど一致しなければ、何も書かない。
+// ちょうど一致しなければ、何も書かない。先に、材料の検査が見本を見分けられることを確かめる。
 func runDraw(ctx context.Context, d deps, graphs, iidfile, out string) error {
+	if err := checkSelf(d.samples); err != nil {
+		return err
+	}
 	image, err := readImage(filepath.Join(d.root, iidfile))
 	if err != nil {
 		return err
@@ -187,6 +190,10 @@ func drawInput(dir string) (lines map[string]int, input []byte, err error) {
 			raw, err := fs.ReadFile(os.DirFS(dir), name+suffix)
 			if err != nil {
 				return nil, nil, xerrors.Join(errInput, xerrors.Wrap(err, name))
+			}
+			// 描いた物と検査した物が同じだと言えるよう、渡すバイト列そのものを見る。
+			if err := checkMaterial(name+suffix, raw); err != nil {
+				return nil, nil, err
 			}
 			h := &tar.Header{Typeflag: tar.TypeReg, Name: name + suffix, Uid: nobody, Gid: nobody, Mode: 0o400, Size: int64(len(raw))}
 			if err := tw.WriteHeader(h); err != nil {
