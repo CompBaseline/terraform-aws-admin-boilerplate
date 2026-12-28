@@ -80,10 +80,10 @@ func (s checkSteps) commentPart(d wfDoc, t string) bool {
 	return false
 }
 
-// comments は、検査の workflow d の commentJob の形と、ほかの job が書き込みの権限（[writeGrantFindings]）も
-// prCommentAction の step も持たないことを検査します。
+// comments は、検査の workflow d の commentJob の形と、書くことが無いときにそれを飛ばす形（[commentjob.QuietFindings]）を検査し、
+// ほかの job が書き込みの権限（[writeGrantFindings]）も prCommentAction の step も持たないことを検査します。
 func (s checkSteps) comments(d wfDoc) []lintreport.Finding {
-	findings := writeGrantFindings(d)
+	findings := append(writeGrantFindings(d), commentjob.QuietFindings(d.commentShape())...)
 	for _, j := range d.jobs {
 		if j.id == commentJob {
 			findings = append(findings, commentjob.Findings(d.commentShape(), j.commentShape())...)
