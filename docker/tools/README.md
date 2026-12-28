@@ -17,6 +17,8 @@ The only source of versions is [`mise.toml`](../../mise.toml), and this director
 | `uv_dist` | `ghcr.io/astral-sh/uv` | The stage that only passes uv's standalone binary to `python_tools_builder` |
 | `python_tools_builder` | `python:*-slim-bookworm` | The stage that installs the tools into a venv exactly per the lockfile, with hash verification |
 | `python_tools` | `python:*-slim-bookworm` | The serving stage that holds only the installed venv. It does not leave uv |
+| `portal_tools_builder` | `python:*-slim-bookworm` | The stage that installs the tool that draws the architecture diagrams into a venv exactly per its own lockfile <!-- sample:line --> |
+| `portal_tools` | `python:*-slim-bookworm` | The serving stage that holds that venv and Graphviz (ADR-0704) <!-- sample:line --> |
 
 The stages are split so that the serving stages leave neither the version manager itself nor the install cache
 (ADR-0503 decision 11). Base images are pinned by digest (decision 10 of the same) —— a tag-only reference
@@ -35,6 +37,7 @@ All versions are held by `mise.toml`. Do not copy them here —— that would be
 | `go_tools` | The mise-managed tools except `terraform` —— `tflint` / `trivy` / `gitleaks` / `trufflehog` / `typos` / `editorconfig-checker` / `zizmor` / `conftest` / `opa` / `actionlint` / `shellcheck` / `hadolint` / `golangci-lint` / `govulncheck` / `lefthook` |
 | `node_tools` | `markdownlint-cli2` / `@commitlint/cli` |
 | `python_tools` | `graphify` (`graphifyy`; not put on the path of required checks) |
+| `portal_tools` | `terravision` (not put on the path of required checks) <!-- sample:line --> |
 
 **`terraform` is not here.** It is the single static binary that humans and CI invoke most often, and to avoid adding a boundary to
 credential passing, the one mise installs on the host is run directly (ADR-0503 decision 5).
@@ -73,6 +76,8 @@ and it cannot be resolved with wheels alone (ADR-0503 decision 16). uv is taken 
 | --- | --- | --- |
 | Tool versions in [`python/graphify.in`](../../python/graphify.in) | `make versions-apply` | `make versions-check` |
 | [`python/pylock.graphify.toml`](../../python/pylock.graphify.toml) (versions of transitive dependencies, file names, hashes, and publication times of distributions) | `make py-lock` | `make py-lock-check` (wheels only, hashes, consistency with the declaration, the window for transitive dependencies), `make python-tools-image-check` (hash verification) |
+| Tool version in [`python/terravision.in`](../../python/terravision.in) | `make versions-apply` | `make versions-check` <!-- sample:line --> |
+| [`python/pylock.terravision.toml`](../../python/pylock.terravision.toml) (same content as above) | `make py-lock` | `make py-lock-check`, and the build of `portal_tools` (hash verification) <!-- sample:line --> |
 | The Python and uv image tags in the Dockerfile | `make versions-apply` | `make versions-check` |
 
 The lockfile is in the PEP 751 form, with a file name, hash, and publication time per distribution (ADR-0503 decision 15).
@@ -88,6 +93,7 @@ only the lockfile without querying PyPI. uv and Python are installed by `make se
 | `go_tool_runner` | `go_tools` | Called by `$(GO_TOOL)` as a prefix |
 | `node_tool_runner` | `node_tools` | Called by `$(NODE_TOOL)` as a prefix |
 | `python_tool_runner` | `python_tools` | Called by `$(PY_TOOL)` as a prefix |
+| `portal_tool_runner` | `portal_tools` | Only names the build target. `scripts/repo/arch-portal` starts the container <!-- sample:line --> |
 
 `go_tool_runner` carries the Go module cache (`/tmp/go-mod`) and build cache (`/tmp/go-build`) across `docker compose run --rm` invocations in named volumes. The volumes are separated per compose project (by default the checkout's directory name), and checkouts in directories with the same name share them. Sharing with another user (UID) can fail because the cache cannot be written, so to separate them, change `COMPOSE_PROJECT_NAME`. On every start, if the cache exists, the container checks the extracted contents against the hashes from fetch time with `go mod verify` before starting the command. If the cache is empty, it does not check, so tools that do not use go can start without network access. If a dependency is missing from the cache (such as when a checkout that added a dependency uses the earlier volume), `verify` fetches it and network access is needed; without network access, even tools that do not use go fail before starting. In that case, run once with network access, or delete the volume. Test successes are not reused, by `GOFLAGS=-count=1`. To recreate the volumes, delete them with `docker compose down -v`. The image holds the permissions of the locations, and a volume is created from the location of the image it is first attached to. A volume created with an earlier image, if empty, receives the location's permissions the next time it is attached with a newer image.
 

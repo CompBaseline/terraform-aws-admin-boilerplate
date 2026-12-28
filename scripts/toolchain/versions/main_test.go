@@ -73,6 +73,13 @@ FROM python:3.14.1-slim-bookworm@sha256:ddd AS python_tools
 RUN set -eu; \
     declared_python="3.14.1"; \
     true
+# sample:begin
+FROM python:3.14.1-slim-bookworm@sha256:ddd AS portal_tools_builder
+FROM python:3.14.1-slim-bookworm@sha256:ddd AS portal_tools
+RUN set -eu; \
+    declared_python="3.14.1"; \
+    true
+# sample:end
 `
 
 const soundPackageJSON = `{
@@ -697,8 +704,7 @@ func Test_goDirectiveRe(t *testing.T) {
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 
-		// 桁の並びは versionPattern が持つ。3桁だけを試していると、そこが絞られても気づけない。
-		// versionPattern を使う正規表現のテストは、どれも1〜3桁を確かめる。
+		// 3桁だけを試すと、1桁・2桁を拒む退化を見逃す。
 		t.Run("1〜3桁の版に一致する", func(t *testing.T) {
 			t.Parallel()
 			assert.Len(t, goDirectiveRe.FindAllString("go 1\ngo 1.27\ngo 1.27.1\n", -1), 3)
@@ -1388,13 +1394,21 @@ func Test_rules(t *testing.T) {
 				got[r.label] = target{file: r.file, version: r.version, count: r.count}
 			}
 			assert.Equal(t, map[string]target{
-				"golang イメージ":           {file: "docker/tools/Dockerfile", version: "1", count: 2},
-				"node イメージ":             {file: "docker/tools/Dockerfile", version: "2", count: 2},
-				"python イメージ":           {file: "docker/tools/Dockerfile", version: "8", count: 2},
-				"uv イメージ":               {file: "docker/tools/Dockerfile", version: "9", count: 1},
-				"python の導入":            {file: ".makefiles/host-tools.mk", version: "8", count: 1},
-				"uv の導入":                {file: ".makefiles/host-tools.mk", version: "9", count: 1},
-				"python の照合値":           {file: "docker/tools/Dockerfile", version: "8", count: 1},
+				"golang イメージ": {file: "docker/tools/Dockerfile", version: "1", count: 2},
+				"node イメージ":   {file: "docker/tools/Dockerfile", version: "2", count: 2},
+				// sample:replace-begin
+				"python イメージ": {file: "docker/tools/Dockerfile", version: "8", count: 4},
+				// sample:replace-with
+				// = "python イメージ":           {file: "docker/tools/Dockerfile", version: "8", count: 2},
+				// sample:replace-end
+				"uv イメージ":    {file: "docker/tools/Dockerfile", version: "9", count: 1},
+				"python の導入": {file: ".makefiles/host-tools.mk", version: "8", count: 1},
+				"uv の導入":     {file: ".makefiles/host-tools.mk", version: "9", count: 1},
+				// sample:replace-begin
+				"python の照合値": {file: "docker/tools/Dockerfile", version: "8", count: 2},
+				// sample:replace-with
+				// = "python の照合値":           {file: "docker/tools/Dockerfile", version: "8", count: 1},
+				// sample:replace-end
 				"graphifyy の導入":         {file: "python/graphify.in", version: "10", count: 1},
 				"foo-bar の導入":           {file: "python/graphify.in", version: "11", count: 1},
 				"go ディレクティブ":            {file: "scripts/go.mod", version: "1", count: 1},
@@ -1736,7 +1750,7 @@ func Test_checkPyToolsReqs(t *testing.T) {
 		} {
 			t.Run(name+"を通す", func(t *testing.T) {
 				t.Parallel()
-				require.NoError(t, checkPyToolsReqs([]byte(tt.body), tt.tools))
+				require.NoError(t, checkPyToolsReqs(pyToolsReqs, []byte(tt.body), tt.tools))
 			})
 		}
 	})
@@ -1769,8 +1783,101 @@ func Test_checkPyToolsReqs(t *testing.T) {
 		} {
 			t.Run(name+"なら errShape で理由を名指す", func(t *testing.T) {
 				t.Parallel()
-				err := checkPyToolsReqs([]byte(tt.body), tt.tools)
+				err := checkPyToolsReqs(pyToolsReqs, []byte(tt.body), tt.tools)
 				require.ErrorIs(t, err, errShape)
+				assert.Contains(t, err.Error(), tt.say)
+			})
+		}
+	})
+}
+
+func Test_pyReqsFile(t *testing.T) {
+	t.Parallel()
+
+	own := map[string]string{"foo-bar": "python/foo.in"}
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("自分のファイルを持つ道具はそのファイルを、ほかは共通のファイルを返す", func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, "python/foo.in", pyReqsFile(own, "foo-bar"))
+			assert.Equal(t, pyToolsReqs, pyReqsFile(own, "graphifyy"))
+			assert.Equal(t, pyToolsReqs, pyReqsFile(nil, "foo-bar"))
+		})
+	})
+}
+
+func Test_pyReqsFiles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("共通のファイルを先頭に、ほかを重ねずに名前の順で返す", func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, []string{pyToolsReqs}, pyReqsFiles(nil))
+			assert.Equal(t, []string{pyToolsReqs, "python/a.in", "python/b.in"},
+				pyReqsFiles(map[string]string{"x": "python/b.in", "y": "python/a.in", "z": "python/b.in"}))
+		})
+	})
+}
+
+func Test_readPyReqs(t *testing.T) {
+	t.Parallel()
+
+	const ownFile = "python/foo.in"
+	own := map[string]string{"foo-bar": ownFile}
+	graphify := pypiTool{Name: "graphifyy", Version: "0.9.1"}
+	fooBar := pypiTool{Name: "foo-bar", Version: "1.0.0"}
+	repo := func(t *testing.T, files map[string]string) string {
+		t.Helper()
+		root := t.TempDir()
+		writeTree(t, root, files)
+
+		return root
+	}
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("道具をそれぞれのファイルと照らし、どちらの中身も返す", func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{pyToolsReqs: soundGraphifyIn, ownFile: "foo-bar==1.0.0\n"}
+			got, err := readPyReqs(repo(t, files), own, []pypiTool{graphify, fooBar})
+			require.NoError(t, err)
+			assert.Equal(t, files, got)
+		})
+
+		t.Run("自分のファイルを持つ道具の宣言もファイルも無ければ、共通のファイルだけを返す", func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{pyToolsReqs: soundGraphifyIn}
+			got, err := readPyReqs(repo(t, files), own, []pypiTool{graphify})
+			require.NoError(t, err)
+			assert.Equal(t, files, got)
+		})
+	})
+
+	t.Run("異常系", func(t *testing.T) {
+		t.Parallel()
+
+		for name, tt := range map[string]struct {
+			files map[string]string
+			tools []pypiTool
+			want  error
+			say   string
+		}{
+			"宣言が在るのに自分のファイルが無い": {map[string]string{pyToolsReqs: soundGraphifyIn}, []pypiTool{graphify, fooBar}, os.ErrNotExist, ownFile},
+			"自分のファイルが在るのに宣言が無い": {map[string]string{pyToolsReqs: soundGraphifyIn, ownFile: "foo-bar==1.0.0\n"}, []pypiTool{graphify}, errShape, ownFile},
+			"要求を共通のファイルへ置いた": {map[string]string{pyToolsReqs: soundGraphifyIn + "foo-bar==1.0.0\n", ownFile: "foo-bar==1.0.0\n"},
+				[]pypiTool{graphify, fooBar}, errShape, pyToolsReqs},
+			"共通のファイルが無い":         {map[string]string{ownFile: "foo-bar==1.0.0\n"}, []pypiTool{fooBar}, os.ErrNotExist, pyToolsReqs},
+			"共通のファイルへ置く道具が1つも無い": {map[string]string{pyToolsReqs: soundGraphifyIn, ownFile: "foo-bar==1.0.0\n"}, []pypiTool{fooBar}, errShape, pyToolsReqs},
+		} {
+			t.Run(name+"ならファイルを名指して落とす", func(t *testing.T) {
+				t.Parallel()
+				_, err := readPyReqs(repo(t, tt.files), own, tt.tools)
+				require.ErrorIs(t, err, tt.want)
 				assert.Contains(t, err.Error(), tt.say)
 			})
 		}
