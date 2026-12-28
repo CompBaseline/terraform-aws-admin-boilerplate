@@ -215,37 +215,43 @@ func Test_pagesWriteFindings(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
-		line string
-		want int
+		src  string
+		want []int
 	}{
-		"job の permissions":        {"      pages: write", 1},
-		"workflow 全体の permissions": {"  pages: write", 1},
-		"引用符":                      {`      "pages": 'write'`, 1},
-		"1行の mapping":              {"    permissions: {pages: write}", 1},
-		"逃がした字面":                   {`      pages: "w\u0072ite"`, 1},
-		"キーの逃がした字面":                {`      "p\u0061ges": write`, 1},
-		"alias":                    {"      x: &w write\n      pages: *w", 1},
-		"文字列の中":                    {"      run: 'pages: write'", 0},
-		"read":                     {"      pages: read", 0},
-		"コメント":                     {"      # pages: write", 0},
-		"ほかの権限":                    {"      packages: write", 0},
+		"job の permissions":        {"jobs:\n  a:\n    permissions:\n      pages: write\n", []int{4}},
+		"workflow 全体の permissions": {"permissions:\n  pages: write\n", []int{2}},
+		"引用符":                      {"permissions:\n  \"pages\": 'write'\n", []int{2}},
+		"1行の mapping":              {"permissions: {pages: write}\n", []int{1}},
+		"逃がした字面":                   {"permissions:\n  pages: \"w\\u0072ite\"\n", []int{2}},
+		"キーの逃がした字面":                {"permissions:\n  \"p\\u0061ges\": write\n", []int{2}},
+		"permissions の外":           {"env: {pages: write}\n", nil},
+		"文字列の中":                    {"run: 'permissions: {pages: write}'\n", nil},
+		"read":                     {"permissions:\n  pages: read\n", nil},
+		"コメント":                     {"permissions:\n  # pages: write\n  contents: read\n", nil},
+		"ほかの権限":                    {"permissions:\n  packages: write\n", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got := pagesWriteFindings("wf/a.yaml", "jobs:\n"+c.line+"\n")
-			require.Len(t, got, c.want)
-			if c.want > 0 {
-				assert.Equal(t, 2+strings.Count(c.line, "\n"), got[0].Line)
+			var lines []int
+			for _, f := range pagesWriteFindings("wf/a.yaml", c.src) {
+				assert.Contains(t, f.Message, "pages: write を置けるのは")
+				lines = append(lines, f.Line)
 			}
+			assert.Equal(t, c.want, lines)
 		})
 	}
 
-	t.Run("YAML として読めなければ、無いと読まずに違反", func(t *testing.T) {
-		t.Parallel()
-		got := pagesWriteFindings("wf/a.yaml", "jobs: [\n")
-		require.Len(t, got, 1)
-		assert.Contains(t, got[0].Message, "読めません")
-	})
+	for name, src := range map[string]string{
+		"壊れた YAML": "jobs: [\n",
+		"alias":    "x: &w write\npermissions:\n  pages: *w\n",
+	} {
+		t.Run(name+" なら、無いと読まずに違反", func(t *testing.T) {
+			t.Parallel()
+			got := pagesWriteFindings("wf/a.yaml", src)
+			require.Len(t, got, 1)
+			assert.Contains(t, got[0].Message, "読めません")
+		})
+	}
 }
 
 func Test_pagesWrites(t *testing.T) {
@@ -253,10 +259,34 @@ func Test_pagesWrites(t *testing.T) {
 
 	t.Run("深さによらず、全部の行を返す", func(t *testing.T) {
 		t.Parallel()
-		doc, _, err := yamlnode.Document("pages: write\na:\n  - {pages: write}\nwrite: pages\n")
+		doc, _, err := yamlnode.Document("permissions: {pages: write}\njobs:\n  - permissions: {pages: write}\npages: write\n")
 		require.NoError(t, err)
 		assert.Equal(t, []int{1, 3}, pagesWrites(doc))
 	})
+}
+
+func Test_pagesWritePairs(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		src  string
+		want []int
+	}{
+		"組の行を返す":         {"contents: read\npages: write\n", []int{2}},
+		"mapping でなければ空": {"[pages, write]\n", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			doc, _, err := yamlnode.Document("permissions:\n  " + strings.ReplaceAll(strings.TrimSpace(c.src), "\n", "\n  ") + "\n")
+			require.NoError(t, err)
+			_, permissions := yamlnode.Lookup(doc, "permissions")
+			var want []int
+			for _, l := range c.want {
+				want = append(want, l+1)
+			}
+			assert.Equal(t, want, pagesWritePairs(permissions))
+		})
+	}
 }
 
 func Test_pagesShapeFindings(t *testing.T) {

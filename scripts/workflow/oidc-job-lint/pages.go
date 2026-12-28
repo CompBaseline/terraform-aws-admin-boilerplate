@@ -81,20 +81,27 @@ func pagesWriteFindings(file, source string) []lintreport.Finding {
 	return findings
 }
 
-// pagesWrites は、n とその中の mapping の、解いた後の値が pages: write になる組の行を返します。
+// pagesWrites は、n の中の permissions: が持つ、pages: write の組の行を返します。
 func pagesWrites(n *yaml.Node) []int {
 	var lines []int
 	for i, c := range n.Content {
-		if n.Kind == yaml.MappingNode && i%2 == 1 {
-			key, value := n.Content[i-1], c
-			if value.Kind == yaml.AliasNode {
-				value = value.Alias
-			}
-			if key.Value == "pages" && value.Value == "write" {
-				lines = append(lines, key.Line)
-			}
+		if n.Kind == yaml.MappingNode && i%2 == 1 && n.Content[i-1].Value == "permissions" {
+			lines = append(lines, pagesWritePairs(c)...)
 		}
 		lines = append(lines, pagesWrites(c)...)
+	}
+	return lines
+}
+
+func pagesWritePairs(permissions *yaml.Node) []int {
+	var lines []int
+	if permissions.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 1; i < len(permissions.Content); i += 2 {
+		if key := permissions.Content[i-1]; key.Value == "pages" && permissions.Content[i].Value == "write" {
+			lines = append(lines, key.Line)
+		}
 	}
 	return lines
 }
