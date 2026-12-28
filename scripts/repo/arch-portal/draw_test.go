@@ -164,6 +164,16 @@ func Test_runDraw(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+		t.Run("見本を見分けられなければ落ち、道具を動かさず、前の画像に触らない", func(t *testing.T) {
+			t.Parallel()
+			root, f := drawRoot(t), goodTool()
+			put(t, root, "tmp/images/old.svg", "前の画像")
+			bad := []sample{{"通ってしまう悪い見本", valueAccount, func() error { return nil }}}
+			err := runDraw(t.Context(), deps{root: root, out: io.Discard, log: io.Discard, tool: f.command, samples: bad}, "tmp/graphs", "tmp/image.iid", "tmp/images")
+			require.ErrorIs(t, err, errSelf)
+			assert.FileExists(t, filepath.Join(root, "tmp/images/old.svg"))
+			assert.NoDirExists(t, filepath.Join(root, drawWork))
+		})
 		for _, c := range []struct {
 			name, graphs, iid, out string
 			step, script           string

@@ -46,6 +46,7 @@ func Test_firstParagraph(t *testing.T) {
 		"本文の前に番号付きの一覧が来れば空":   {"# a\n\n1. b。\n\n本文\n", ""},
 		"本文の前にほかの印の箇条書きが来れば空": {"# a\n\n* b。\n\n本文\n", ""},
 		"数字で始まる本文":            {"# a\n\n13個の本文\n", "13個の本文"},
+		"# の後に空きの無い本文":        {"# a\n\n#1 の本文\n", "#1 の本文"},
 		"本文の前に箇条書きが来れば空":      {"# a\n\n- b\n\n本文\n", ""},
 		"本文の前に表が来れば空":         {"# a\n\n|b|\n\n本文\n", ""},
 		"本文の前にコードが来れば空":       {"# a\n\n```\n本文\n```\n", ""},
@@ -106,6 +107,9 @@ func FuzzReadLead(f *testing.F) {
 		got, ok := firstSentence(p)
 		if ok != (strings.HasSuffix(got, "。") || strings.HasSuffix(got, ".")) {
 			t.Fatalf("文 %q（%t）が、終わりの印と合いません", got, ok)
+		}
+		if plain := strings.ReplaceAll(mdLink.ReplaceAllString(p, "$1"), "**", ""); !strings.HasPrefix(plain, got) {
+			t.Fatalf("文 %q が、段落 %q の始まりではありません", got, plain)
 		}
 		inline(got)
 	})

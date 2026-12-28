@@ -22,6 +22,7 @@ const (
 var (
 	errReadme = xerrors.New("❌ README から usecase の説明を取れません")
 	mdLink    = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	mdHeading = regexp.MustCompile(`^#{1,6}(?:\s|$)`)
 	// mdBlock は、段落でない物（箇条書き・番号付きの一覧・表・コード）の始まり。
 	mdBlock = regexp.MustCompile("^(?:[-*+] |[0-9]+[.)] |\\||```|~~~)")
 )
@@ -61,7 +62,7 @@ func firstParagraph(doc string) string {
 				return ""
 			}
 			titled = true
-		case strings.HasPrefix(line, "#"):
+		case mdHeading.MatchString(line):
 		case mdBlock.MatchString(line):
 			return ""
 		default:

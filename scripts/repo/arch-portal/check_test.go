@@ -277,7 +277,7 @@ func Test_checkSections(t *testing.T) {
 		want int
 	}{
 		"宣言どおり":    {tag("main", a, b), 0},
-		"順が違う":     {tag("main", b, a), 1},
+		"順が違う":     {tag("main", b, a), 2},
 		"節が足りない":   {tag("main", a), 1},
 		"節が余る":     {tag("main", a, b, b), 1},
 		"図が表に在る":   {tag("main", a, tag("section", tag("svg")).with("id", "b")), 1},
@@ -290,6 +290,16 @@ func Test_checkSections(t *testing.T) {
 			assert.Len(t, p, c.want, "%v", p)
 		})
 	}
+
+	t.Run("ページに在った id を文に出さない", func(t *testing.T) {
+		t.Parallel()
+		var p problems
+		checkSections(&p, tag("main", a, tag("section", tag("table")).with("id", "p-abcdwxyz")), dc)
+		if assert.Len(t, p, 1) {
+			assert.NotContains(t, p[0], "p-abcdwxyz")
+			assert.Contains(t, p[0], "2 番目の節が、宣言の b")
+		}
+	})
 }
 
 func Test_checkTargets(t *testing.T) {
@@ -301,6 +311,7 @@ func Test_checkTargets(t *testing.T) {
 		checkTargets(&p, tag("main", tag("section").with("id", "a"), tag("a").with("href", "#a"), tag("a").with("href", "#b")))
 		if assert.Len(t, p, 1) {
 			assert.Contains(t, p[0], "2 番目のリンク")
+			assert.NotContains(t, p[0], "#b")
 		}
 	})
 }

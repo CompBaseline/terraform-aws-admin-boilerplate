@@ -179,8 +179,13 @@ func checkSections(p *problems, e element, dc decl) {
 		}
 		want = append(want, u.Name+"（"+form+"）")
 	}
-	if !slices.Equal(got, want) {
-		p.add("%s: ページは %s、宣言は %s です", wrongSection, strings.Join(got, "、"), strings.Join(want, "、"))
+	if len(got) != len(want) {
+		p.add("%s: ページに %d 個、宣言に %d 個あります", wrongSection, len(got), len(want))
+	}
+	for i := range min(len(got), len(want)) {
+		if got[i] != want[i] {
+			p.add("%s: %d 番目の節が、宣言の %s と違います", wrongSection, i+1, want[i])
+		}
 	}
 	inSections := 0
 	for _, s := range sections {
