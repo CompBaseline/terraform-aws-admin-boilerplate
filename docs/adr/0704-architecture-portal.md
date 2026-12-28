@@ -18,7 +18,7 @@ This repository is public, and Pages is also a public surface. The plan and stat
 ### What is published
 
 1. What is published is one page of still images and tables only. Interactive diagrams and the contents of plans or state are not published.
-2. The only material for the diagrams and tables of use cases is the plan of the references that hold fictitious values (`usecases/*/reference`). The mapping between accounts and use cases is made from the public declarations (`env/` and organization-baseline). The plan and state of a real environment are not read. The job that builds the page is not given AWS credentials.
+2. The only material for the diagrams and tables of use cases is the plan of the references that hold fictitious values (`usecases/*/reference`). The mapping between accounts and use cases is made from the public declarations (`env/` and the account structure of the organization). The plan and state of a real environment are not read. The job that builds the page is not given AWS credentials.
 3. The page states that it is made from the references and is not the state of a real environment.
 4. The shapes and colors of the AWS icons are not changed. The page states that there is no affiliation with AWS and no endorsement by AWS.
 
