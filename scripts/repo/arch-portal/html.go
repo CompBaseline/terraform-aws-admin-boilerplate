@@ -35,14 +35,12 @@ func words(s string) element { return element{text: s} }
 
 func tag(name string, body ...element) element { return element{name: name, body: body} }
 
-// with は、属性を名前と値の順に足した要素を返します。
 func (e element) with(name, value string) element {
 	e.attrs = append(slices.Clone(e.attrs), attribute{name, value})
 
 	return e
 }
 
-// attr は、属性 name の値を返します。無ければ空。
 func (e element) attr(name string) string {
 	for _, a := range e.attrs {
 		if a.name == name {
@@ -53,7 +51,6 @@ func (e element) attr(name string) string {
 	return ""
 }
 
-// walk は、e とその中のすべての要素と文字を、字面の順に visit へ渡します。
 func (e element) walk(visit func(element)) {
 	visit(e)
 	for _, c := range e.body {
@@ -61,7 +58,6 @@ func (e element) walk(visit func(element)) {
 	}
 }
 
-// find は、e の中の match に当たる要素を、字面の順に返します。
 func (e element) find(match func(element) bool) []element {
 	var out []element
 	e.walk(func(c element) {
@@ -73,7 +69,6 @@ func (e element) find(match func(element) bool) []element {
 	return out
 }
 
-// content は、e の中の文字を、間に何も入れずにつないだものです。
 func (e element) content() string {
 	var b strings.Builder
 	e.walk(func(c element) { b.WriteString(c.text) })
@@ -86,7 +81,6 @@ var (
 	escapeValue = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
 )
 
-// renderPage は、html 要素 e を、公開する字面にします。同じ木の字面は1通りです。
 func renderPage(e element) string {
 	var b strings.Builder
 	b.WriteString("<!" + htmlDoctype + ">\n")
@@ -118,8 +112,7 @@ func (e element) render(b *strings.Builder) {
 	b.WriteString("</" + e.name + ">")
 }
 
-// parsePage は、公開する字面 raw を読みます。[renderPage] が書く字面とちょうど同じでなければ落とす —— 書き方を1通りに
-// 限ると、ここで読んだ木とブラウザが読む木が食い違わない。
+// parsePage は、[renderPage] で書き戻せない表記を落とし、後段の形の検査に渡す表記を1通りに限ります。
 func parsePage(raw []byte) (element, error) {
 	e, err := parseTree(raw, readPageToken)
 	if err != nil {
@@ -132,7 +125,6 @@ func parsePage(raw []byte) (element, error) {
 	return e, nil
 }
 
-// readPageToken は、ページの、要素でも文字でもない印 tok を読みます。許すのは先頭の DOCTYPE だけ。
 func readPageToken(tok xml.Token, first bool) error {
 	if d, ok := tok.(xml.Directive); ok && first && string(d) == htmlDoctype {
 		return nil
@@ -172,7 +164,6 @@ func readDrawingToken(tok xml.Token, _ bool) error {
 	return xerrors.Wrapf(errMarkup, "図に、読めない %T があります", tok)
 }
 
-// embeddable は、図の要素から、ページに要らない物を落とします。
 func embeddable(e element) element {
 	out := element{name: e.name, text: e.text}
 	for _, a := range e.attrs {

@@ -157,7 +157,6 @@ type runner struct {
 	record func(decl branchdecl.Branches, base, next string) (recordOut, error)
 }
 
-// published は、公開済みの Release の照合に渡す口。
 func (r runner) published() publishedrelease.Runner {
 	return publishedrelease.Runner{Output: r.output, RemoteRef: r.remoteRef, FetchTags: func() error {
 		return r.run(step{name: "git", args: []string{"fetch", flagTags, "origin"}})
@@ -1089,9 +1088,8 @@ func verifyAsset(r runner, repo, tag string, want []byte) error {
 	return nil
 }
 
-// resumeTag は、打ったタグ tag の Release と記録の asset の欠けを足す。手元の記録が、そのタグの commit と版に結びつく
-// 達成の記録でなければ止まる。Release を名指しで読み（publishedrelease.Lookup）、無ければタグの commit のノートと記録から作った表を
-// 本文にして作り、下書きなら止まる。asset が無ければ添え、在れば置き換えずに読み戻して確かめる。タグを打ち直さない。
+// resumeTag は、達成の記録と結びつく既存のタグについて、Release と記録の asset の欠けだけを足す。既存の asset は
+// 置き換えずに読み戻して確かめる（docs/setup/release.md の tag-resume）。
 func resumeTag(r runner, tag string) error {
 	if _, ok := branchdecl.ParseTag(tag); !ok {
 		return xerrors.Wrap(errVersionFormat, strconv.Quote(tag))

@@ -20,7 +20,6 @@ const startCommit = "GITHUB_SHA"
 
 var errRelease = xerrors.New("❌ 起動の commit は、公開できるリリースではありません")
 
-// release は、ページに出す版と commit です。
 type release struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`

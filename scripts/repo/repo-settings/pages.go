@@ -13,7 +13,6 @@ const (
 	deployFromReleaseBase = "release-base"
 )
 
-// validatePagesEnvironment は、pagesEnvironment と deployFromReleaseBase が必ず組であることを検証します。
 func validatePagesEnvironment(e environment) error {
 	if (e.Name == pagesEnvironment) != (e.DeployFrom == deployFromReleaseBase) {
 		return xerrors.Wrapf(errDeclaration, "environment %q の deploy_from %q: %q と deploy_from %q は、互いだけと組にしてください", e.Name, e.DeployFrom, pagesEnvironment, deployFromReleaseBase)
@@ -30,7 +29,6 @@ func pagesPatterns(b branches) []string {
 	return []string{base.Branch}
 }
 
-// checkPagesEnvironments は、envs の pagesEnvironment の展開が [checkPagesPatterns] を満たすことを確かめます。
 func checkPagesEnvironments(b branches, envs []environment) error {
 	for _, e := range envs {
 		if e.Name != pagesEnvironment {
@@ -43,7 +41,6 @@ func checkPagesEnvironments(b branches, envs []environment) error {
 	return nil
 }
 
-// checkPagesPatterns は、patterns が release_base のデプロイブランチの名前ちょうど1つであることを確かめます。
 func checkPagesPatterns(b branches, patterns []string) error {
 	var want []string
 	for _, d := range b.Deploy {

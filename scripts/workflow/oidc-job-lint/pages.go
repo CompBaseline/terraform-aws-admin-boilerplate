@@ -24,7 +24,7 @@ const (
 	pinnedSHA = "@<SHA>"
 )
 
-// pagesShape は、pagesFile の全体の形です。各 job の先頭の三つ組（[harden.LeadingTriple]）は、ここに書かない。
+// 各 job の先頭の三つ組は [harden.LeadingTriple] で別に検査するので、pages-shape.yaml に書かない。
 //
 //go:embed pages-shape.yaml
 var pagesShape string
@@ -77,7 +77,6 @@ func pagesWriteFindings(file, source string) []lintreport.Finding {
 	return findings
 }
 
-// pagesShapeFindings は、source と [pagesShape] の違いごとの違反を返します。
 func pagesShapeFindings(file, source string) []lintreport.Finding {
 	finding := func(line int, message string) lintreport.Finding {
 		return lintreport.Finding{File: file, Line: line, Message: "公開の workflow の形（ADR-0704）: " + message}
@@ -109,7 +108,6 @@ func pagesShapeFindings(file, source string) []lintreport.Finding {
 	return findings
 }
 
-// pagesJobs は、mapping jobs の job の id を、書かれた順で返します。
 func pagesJobs(jobs *yaml.Node) []string {
 	if jobs == nil || jobs.Kind != yaml.MappingNode {
 		return nil
@@ -141,7 +139,6 @@ func diffNodes(at string, want, got *yaml.Node, add func(int, string)) {
 	}
 }
 
-// diffMappings は、mapping の欠けたキー・余分なキー・値の違いを add へ渡します。
 func diffMappings(at string, want, got *yaml.Node, add func(int, string)) {
 	for i := 0; i+1 < len(want.Content); i += 2 {
 		key := want.Content[i].Value
@@ -158,7 +155,7 @@ func diffMappings(at string, want, got *yaml.Node, add func(int, string)) {
 	}
 }
 
-// sameScalar は、want が [pinnedSHA] で終わるときは、got がその位置に40桁の SHA を持つことだけを見て比べます。
+// sameScalar は、[pinnedSHA] の位置だけ任意の小文字16進の40桁を許し、残りは完全一致で比べます。
 func sameScalar(want, got string) bool {
 	name, pinned := strings.CutSuffix(want, pinnedSHA)
 	if !pinned {

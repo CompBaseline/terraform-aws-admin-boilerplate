@@ -124,8 +124,6 @@ func readPlain(f *os.File) ([]byte, error) {
 	return raw, xerrors.Wrap(err, siteFile)
 }
 
-// checkPage は、公開する字面 raw が、許す形だけでできていて、禁じる値を持たず、宣言 dc の usecase をちょうど持ち、公開の
-// 有無 r に合う印を持つことを確かめます。
 func checkPage(raw []byte, dc decl, r *release) error {
 	e, err := parsePage(raw)
 	if err != nil {
@@ -193,7 +191,6 @@ func checkSections(p *problems, e element, dc decl) {
 	}
 }
 
-// checkTargets は、ページの中のリンクの先が、どれもページに在ることを確かめます。
 func checkTargets(p *problems, e element) {
 	ids := map[string]bool{}
 	for _, s := range e.find(named("section")) {

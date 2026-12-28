@@ -34,7 +34,6 @@ var (
 	ErrRemoteRef = xerrors.New("❌ origin の ref を読めません")
 )
 
-// githubRemote は、origin の URL から GitHub の `<owner>/<repo>` を読む。
 var githubRemote = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
 // Runner は、照合が外へ問う口。
@@ -178,9 +177,8 @@ func releaseNotFound(err error) bool {
 	return stderr == "release not found"
 }
 
-// CheckRecord は、記録 rec が、版 tag の、commit sha と木 tree に結びつく達成の記録として欠けなく揃って
-// いるかを確かめる。記録の行が宣言の求めるすべての行かは、記録を作った判定が確かめている。ここでは、達成でない
-// 行と、空の行と、run・attempt・木の食い違いを落とす。
+// CheckRecord は、版・commit・木に結びつく達成の記録かを確かめる。宣言が求める全部の行が在るかは、記録を作る判定が
+// 確かめる（docs/setup/release.md の tag-resume）。
 func CheckRecord(rec releaserecord.Record, tag, sha, tree string) error {
 	switch {
 	case !rec.Met || rec.Release != tag || rec.SHA != sha:

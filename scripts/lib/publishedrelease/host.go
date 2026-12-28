@@ -47,10 +47,9 @@ func remoteRef(out func(name string, args ...string) (string, error), ref string
 	return parseLsRemote(refs, ref)
 }
 
-// parseLsRemote は、`git ls-remote` の出力 out から、名前がちょうど ref の行の commit を返す。剥がした行（ref^{}）が
-// あればそちらを返す。空の出力だけが「無い」。形の正しい別の ref の行は数えない。`<commit>\t<名前>` の形でない行（空白
-// だけの行、名前の末尾に CR や空白のある行を含む）、同じ名前で commit の違う行、剥がす前の行の無い剥がした行は
-// ErrRemoteRef。
+// parseLsRemote は、`git ls-remote` の出力から ref の commit を返す。ref^{} があればそちらを優先し、別名の行は数えない。
+// 一致する行が無ければ found は偽。空白だけの行や名前に空白・CR を含む行など、形の違う行は ErrRemoteRef。
+// 同じ対象名に異なる commit があるときや、ref の行を欠いた ref^{} があるときも ErrRemoteRef。
 func parseLsRemote(out, ref string) (string, bool, error) {
 	if out == "" {
 		return "", false, nil
@@ -98,7 +97,6 @@ func parseLsRemote(out, ref string) (string, bool, error) {
 // 読むため）。標準エラー出力は誤りの exec.ExitError が持つ。
 func Output(name string, args ...string) (string, error) { return output("", name, args...) }
 
-// output は、dir で走らせる [Output]。
 func output(dir, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), CommandTimeout)
 	defer cancel()

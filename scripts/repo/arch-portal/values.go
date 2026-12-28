@@ -20,8 +20,6 @@ const (
 
 var errValue = xerrors.New("❌ 図の材料に、公開してはいけない値があります")
 
-// forbidden は、公開する字面のどこにも在ってはいけない値の形です。資源の ID は、`vpc-` のような種類と16進の8桁か17桁、
-// 組織・OU・Root の ID、UUID（鍵など）、IAM の一意の ID、Hosted Zone の ID を見る。
 var forbidden = []struct {
 	name string
 	re   *regexp.Regexp

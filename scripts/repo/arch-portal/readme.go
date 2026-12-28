@@ -40,7 +40,7 @@ func readLead(dir, name string) (string, error) {
 }
 
 // firstParagraph は、最初の見出しの後の最初の段落を1行にして返します。その前に次の見出しか、段落でない物（箇条書き・表・
-// コード）が来れば空。引用とコメントは本文に数えない。
+// コード）が来れば空。段落の前の引用とコメントは読み飛ばす。
 func firstParagraph(doc string) string {
 	var para []string
 	titled := false
@@ -91,7 +91,6 @@ func firstSentence(s string) (string, bool) {
 	return "", false
 }
 
-// inline は、1文 s の `...` を code の要素にします。
 func inline(s string) []element {
 	var out []element
 	for i, part := range strings.Split(s, "`") {

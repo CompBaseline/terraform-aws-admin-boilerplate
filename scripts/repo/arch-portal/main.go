@@ -46,7 +46,6 @@ type deps struct {
 	log     io.Writer
 	tool    toolFunc
 	environ []string
-	// release は、公開済みの Release の照合が外へ問う口。
 	release publishedrelease.Runner
 }
 

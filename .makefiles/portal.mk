@@ -30,7 +30,7 @@ portal-site: portal-publish-arg portal-draw
 	@$(call RUN_SCRIPT_HOST,repo/arch-portal,page -graphs "$(PORTAL_OUT)/graphs" -images "$(PORTAL_OUT)/images" -usecases usecases -publish "$(PORTAL_PUBLISH)" -release "$(PORTAL_OUT)/release.json" -out "$(PORTAL_OUT)/site")
 	@$(call RUN_SCRIPT_HOST,repo/arch-portal,check -decl $(PORTAL_DECL) -site "$(PORTAL_OUT)/site" -publish "$(PORTAL_PUBLISH)" -release "$(PORTAL_OUT)/release.json" -out "$(PORTAL_OUT)/artifact/artifact.tar")
 
-# 描く前に落とす。値は recipe の中で見る —— job-tools-lint が、引数の無い形で入口を展開する。
+# 値は recipe の中で見る —— job-tools-lint が、引数の無い形で入口を展開する。
 .PHONY: portal-publish-arg
 portal-publish-arg:
 	@case "$${PORTAL_PUBLISH-}" in true|false) ;; *) echo "❌ PORTAL_PUBLISH は true か false です（公開する形のページは true）" >&2; exit 1 ;; esac

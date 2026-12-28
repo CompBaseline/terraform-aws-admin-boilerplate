@@ -55,17 +55,15 @@ table{border-collapse:collapse;min-width:100%}caption{text-align:left;padding:6p
 th,td{border-top:1px solid var(--b);padding:6px 12px;text-align:left;vertical-align:top}.count{text-align:right}
 `
 
-// pageInput は、ページ1枚の材料です。
 type pageInput struct {
 	pages     []page
 	drawings  map[string]element
 	leads     map[string]string
 	placement placement
-	// release は、公開するときの版と commit。公開しないときは nil。
+	// nil は確認用のページを表す。
 	release *release
 }
 
-// runPage は、図の材料と描いた図と宣言から、公開するページを out の index.html に書きます。
 func runPage(d deps, graphs, images, usecases, publish, releaseFile, out string) error {
 	in := pageInput{drawings: map[string]element{}, leads: map[string]string{}}
 	var err error
@@ -168,7 +166,6 @@ func scroll(label string, body ...element) element {
 	return class("scroll", body...).with("tabindex", "0").with("role", "region").with("aria-label", label)
 }
 
-// buildPage は、材料からページの木を組みます。
 func buildPage(in pageInput) element {
 	sections := make([]element, 0, len(in.pages))
 	for _, p := range in.pages {
@@ -198,7 +195,6 @@ func buildPage(in pageInput) element {
 		tag("body", tag("main", slices.Concat(body, sections)...))).with("lang", "ja")
 }
 
-// pageMark は、公開する版と commit か、公開しないページであることを書いた段落です。
 func pageMark(r *release) element {
 	if r == nil {
 		return para(previewClass, words(previewWord+"のページです。公開するものではありません。"))
@@ -207,7 +203,6 @@ func pageMark(r *release) element {
 	return para(releaseClass, words("リリース "), tag("code", words(r.Version)), words(" の commit "), tag("code", words(r.Commit)), words(" から作りました。"))
 }
 
-// organizationFrame は、管理アカウントと、OU ごとのメンバーアカウントの枠です。
 func organizationFrame(accounts []account) element {
 	management := class("row", accountFrame("管理アカウント（"+accounts[0].env+"）", accounts[0]))
 
@@ -312,7 +307,6 @@ func countTable(rows []row) element {
 	return tag("table", tag("caption", words("数は、架空の値を入れた見本の中の数です。")), tag("thead", head), tag("tbody", lines...))
 }
 
-// listing は、開くと items を並べる折り畳みです。
 func listing(title string, items []string) element {
 	lis := make([]element, 0, len(items))
 	for _, i := range items {

@@ -60,7 +60,7 @@ func Test_readPlacement(t *testing.T) {
 		}, got.accounts)
 	})
 
-	// 今のアカウントの構成を固定する。増減や移動は、公開するページの変更として見直す。
+	// アカウントの増減や OU の移動は、公開するページの変更として見直す。
 	t.Run("リポジトリの宣言から、6つのアカウントと OU を読む", func(t *testing.T) {
 		t.Parallel()
 		got, err := readPlacement(filepath.Join("..", "..", ".."))

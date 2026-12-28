@@ -43,7 +43,6 @@ type page struct {
 	Omitted []string `json:"omitted"`
 }
 
-// pageOf は、usecase u の描く物 g から、ページの材料を作ります。
 func pageOf(u usecase, g drawing) page {
 	out := page{Name: u.Name, Form: u.Form, Rows: g.rows, Lines: len(g.edges), Omitted: g.omitted}
 	names := map[string]string{}

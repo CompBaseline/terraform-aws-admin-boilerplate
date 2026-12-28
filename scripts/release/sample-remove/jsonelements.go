@@ -18,7 +18,6 @@ type jsonElement struct {
 
 var errJSONElement = xerrors.New("❌ manifest の JSON の配列の要素が、宣言にちょうど1つありません")
 
-// elementSpan は、配列の1つの要素の name と、配列の字面の中での位置。
 type elementSpan struct {
 	name       string
 	start, end int
@@ -51,7 +50,6 @@ func dropJSONElements(root string, ds []domain, p *plan) error {
 	return nil
 }
 
-// removeElement は、最上位が配列の raw から、name の要素を前後の区切りとともに外した字面を返します。
 func removeElement(raw []byte, name string) ([]byte, error) {
 	spans, err := elements(raw)
 	if err != nil {
@@ -80,7 +78,6 @@ func removeElement(raw []byte, name string) ([]byte, error) {
 	return out, nil
 }
 
-// elementTexts は、spans が指す raw の字面を返します。
 func elementTexts(raw []byte, spans []elementSpan) []string {
 	out := make([]string, 0, len(spans))
 	for _, s := range spans {
@@ -89,7 +86,8 @@ func elementTexts(raw []byte, spans []elementSpan) []string {
 	return out
 }
 
-// elements は、最上位の配列 raw の要素を書かれた順で返します。配列でないか、要素が object でなければ errJSONShape。
+// elements は、最上位の配列の各要素の name と、元の字面での位置を、書かれた順で返します。配列でないか、要素を
+// 読み取れなければ errJSONShape。
 func elements(raw []byte) ([]elementSpan, error) {
 	if !json.Valid(raw) {
 		return nil, xerrors.Wrap(errJSONShape, "JSON として読めません")

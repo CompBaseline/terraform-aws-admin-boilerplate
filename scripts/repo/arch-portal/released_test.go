@@ -30,7 +30,6 @@ const (
 
 var errFake = xerrors.New("fake command failed")
 
-// fakeRelease は、git / gh を起動せずに、決めた出力を返す照合の口です。
 type fakeRelease struct {
 	outputs map[string]string
 	refs    map[string]string

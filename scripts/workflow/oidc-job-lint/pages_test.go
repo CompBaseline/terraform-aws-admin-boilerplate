@@ -18,7 +18,6 @@ const (
 
 var pagesNames = []string{pagesEnvironment}
 
-// pagesSource は、pagesShape の各 job の先頭に三つ組を置き、uses: に SHA を入れた workflow を返す。
 func pagesSource() string {
 	sha := "@" + strings.Repeat("ab", 20)
 	triple := strings.Join(harden.Render("        uses: bullfrogsec/bullfrog"+sha+" # v1", []string{"        with:", "          egress-policy: block"}), "\n")
@@ -245,7 +244,7 @@ func Test_pagesJobs(t *testing.T) {
 	assert.Empty(t, pagesJobs(nil))
 }
 
-// nodeDiffs は、YAML の want と got に compare を掛けた違いを返す。
+// nodeDiffs は、YAML を読み、diffNodes が報告した文を集めます。
 func nodeDiffs(t *testing.T, want, got string) []string {
 	t.Helper()
 	w, _, err := yamlnode.Document(want)

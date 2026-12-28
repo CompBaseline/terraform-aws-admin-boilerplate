@@ -27,7 +27,6 @@ const (
 	sampleLead   = "見本の説明。"
 )
 
-// checkSelf は、見本 ss がどれも期待どおりに通るか落ちるかを確かめます。
 func checkSelf(ss []sample) error {
 	var p problems
 	good := 0
@@ -57,7 +56,7 @@ func checkSelf(ss []sample) error {
 	return p.err(errSelf)
 }
 
-// allMention は、err の違反の行がどれも want を含むかを返します。種類の見出しの行は数えない。
+// allMention は、want が誤りの文に現れ、problemMark を含む明細がすべて want を含むときに真を返します。
 func allMention(err error, want string) bool {
 	hit := false
 	for line := range strings.Lines(err.Error()) {
@@ -152,7 +151,6 @@ func samples() []sample {
 	}
 }
 
-// sampleInput は、図が1つだけのページの材料と、それに合う宣言です。
 func sampleInput(img []byte) (pageInput, decl) {
 	drawing := tag("svg", tag("g",
 		tag("polygon").with("fill", "none").with("points", "0,0 1,1"),
@@ -170,7 +168,6 @@ func sampleInput(img []byte) (pageInput, decl) {
 	}, decl{Usecases: []usecase{{Name: sampleName, Form: formDiagram}}}
 }
 
-// samplePNG は、1画素の PNG です。
 func samplePNG() []byte {
 	var b bytes.Buffer
 	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {

@@ -35,12 +35,10 @@ const (
 
 var errFakeCommand = xerrors.New("fake command failed")
 
-// fake は、git / gh を起動せずに呼び出しの並びを控え、決めた出力を返す。
 type fake struct {
 	calls   []string
 	outputs map[string]string
-	// errOn は、この表記の呼び出しが返す誤り。
-	errOn map[string]error
+	errOn   map[string]error
 	// refs は、origin の ref の commit（無い ref は「無い」）。
 	refs map[string]string
 }
@@ -103,7 +101,6 @@ func publishedRunner(t *testing.T) *fake {
 	}
 }
 
-// ghExit は、gh が stderr に msg を出して終わったときの誤りを返す。
 func ghExit(msg string) error {
 	return xerrors.Wrap(&exec.ExitError{Stderr: []byte(msg + "\n")}, "failed: gh")
 }

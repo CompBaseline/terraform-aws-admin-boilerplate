@@ -19,15 +19,14 @@ import (
 const (
 	envDir = "env"
 	// orgUsecase を呼ぶ root のアカウントが、管理アカウントである（ADR-0604 決定3）。
-	orgUsecase = "organization-baseline"
-	orgModule  = "usecases/" + orgUsecase + "/internal/organization"
-	// identityRoot は、アカウントの2つの root のうち、identity の root のディレクトリの名前。
+	orgUsecase   = "organization-baseline"
+	orgModule    = "usecases/" + orgUsecase + "/internal/organization"
 	identityRoot = "identity"
 )
 
 var errPlacement = xerrors.New("❌ アカウントと usecase の対応を、宣言から決められません")
 
-// account は、1つのアカウントに置く usecase です。
+// account は、1つのアカウントと、その identity・workload の root が呼ぶ usecase です。
 type account struct {
 	env string
 	// ouPath は、組織の Root からの OU の並び。管理アカウントでは空。
@@ -97,7 +96,6 @@ func splitRoot(dir string) (env string, identity bool, err error) {
 	}
 }
 
-// matchEnvs は、accounts と env/ のディレクトリの名前が、重複も過不足も無く一致することを確かめます。
 func matchEnvs(fsys fs.FS, accounts []account) error {
 	entries, err := fs.ReadDir(fsys, envDir)
 	if err != nil {
@@ -120,7 +118,6 @@ func matchEnvs(fsys fs.FS, accounts []account) error {
 	return nil
 }
 
-// readMembers は、組織のメンバーアカウントと、それぞれの OU を読みます。
 func readMembers(fsys fs.FS) ([]orgdecl.Member, error) {
 	ous, err := readHCL(fsys, path.Join(orgModule, "main.tf"))
 	if err != nil {

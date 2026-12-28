@@ -101,7 +101,6 @@ func checkShape(p *problems, e element, allowed shape) {
 	}
 }
 
-// pngChunks は、アイコンの PNG に在ってよい部分の種類です。
 var pngChunks = []string{"IHDR", "PLTE", "IDAT", "IEND", "tRNS", "bKGD", "gAMA", "cHRM", "sRGB", "pHYs", "tIME", "tEXt"}
 
 const pngHead = 8
