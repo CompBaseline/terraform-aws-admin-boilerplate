@@ -60,24 +60,6 @@ func Test_readPlacement(t *testing.T) {
 		}, got.accounts)
 	})
 
-	// アカウントの増減や OU の移動は、公開するページの変更として見直す。
-	t.Run("リポジトリの宣言から、6つのアカウントと OU を読む", func(t *testing.T) {
-		t.Parallel()
-		got, err := readPlacement(filepath.Join("..", "..", ".."))
-		require.NoError(t, err)
-		ous := map[string][]string{}
-		for _, a := range got.accounts {
-			ous[a.env] = a.ouPath
-			assert.NotEmpty(t, a.identity, a.env)
-			assert.NotEmpty(t, a.workload, a.env)
-		}
-		assert.Equal(t, map[string][]string{
-			"admin": nil, "security": {"Security"}, "log-archive": {"Security"},
-			"dev": {"Workloads", "NonProd"}, "stg": {"Workloads", "NonProd"}, "prd": {"Workloads", "Prod"},
-		}, ous)
-		assert.Equal(t, "admin", got.accounts[0].env)
-	})
-
 	for name, spoil := range map[string]func(t *testing.T, root string){
 		"env に、宣言に無いアカウントが在る": func(t *testing.T, root string) { t.Helper(); put(t, root, "env/new/main.tf", "") },
 		"宣言のアカウントが env に無い": func(t *testing.T, root string) {

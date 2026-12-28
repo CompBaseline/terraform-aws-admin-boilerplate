@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,7 +23,7 @@ func Test_readLead(t *testing.T) {
 	t.Run("文書が無いか、本文が無いか、文が終わらなければ落ちる", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
-		put(t, root, "empty/"+readmeFile, "# u\n\n## 次\n\n本文。\n")
+		put(t, root, "empty/"+readmeFile, "# u\n\n- 一覧。\n\n本文。\n")
 		put(t, root, "open/"+readmeFile, "# u\n\n終わらない文\n")
 		put(t, root, "other/README.txt", "# u\n\n本文。\n")
 		for _, u := range []string{"none", "empty", "open", "other"} {
@@ -36,13 +37,18 @@ func Test_firstParagraph(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct{ doc, want string }{
-		"引用とコメントを飛ばす":     {"> 訳\n\n# a\n\n<!-- x -->\n本文\n続き\n\n次\n", "本文 続き"},
-		"末尾の改行が無い":        {"# a\n本文", "本文"},
-		"見出しの前の本文は使わない":   {"本文\n\n# a\n", ""},
-		"本文の前に次の見出しが来れば空": {"# a\n\n## b\n\n本文\n", ""},
-		"本文の前に箇条書きが来れば空":  {"# a\n\n- b\n\n本文\n", ""},
-		"本文の前に表が来れば空":     {"# a\n\n|b|\n\n本文\n", ""},
-		"本文の前にコードが来れば空":   {"# a\n\n```\n本文\n```\n", ""},
+		"引用とコメントを飛ばす":         {"> 訳\n\n# a\n\n<!-- x -->\n本文\n続き\n\n次\n", "本文 続き"},
+		"末尾の改行が無い":            {"# a\n本文", "本文"},
+		"見出しの前の本文は使わない":       {"本文\n\n# a\n", ""},
+		"本文の前の小見出しを飛ばす":       {"# a\n\n## b\n\n本文\n", "本文"},
+		"行をまたぐコメントを飛ばす":       {"# a\n\n<!-- x。\ny。\n-->\n本文\n", "本文"},
+		"閉じないコメントなら空":         {"# a\n\n<!-- x\n本文\n", ""},
+		"本文の前に番号付きの一覧が来れば空":   {"# a\n\n1. b。\n\n本文\n", ""},
+		"本文の前にほかの印の箇条書きが来れば空": {"# a\n\n* b。\n\n本文\n", ""},
+		"数字で始まる本文":            {"# a\n\n13個の本文\n", "13個の本文"},
+		"本文の前に箇条書きが来れば空":      {"# a\n\n- b\n\n本文\n", ""},
+		"本文の前に表が来れば空":         {"# a\n\n|b|\n\n本文\n", ""},
+		"本文の前にコードが来れば空":       {"# a\n\n```\n本文\n```\n", ""},
 		"空の文書": {"", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -84,5 +90,23 @@ func Test_inline(t *testing.T) {
 	t.Run("コードだけを要素にし、空の文字を作らない", func(t *testing.T) {
 		t.Parallel()
 		assert.Equal(t, []element{tag("code", words("a")), words(" と "), tag("code", words("b"))}, inline("`a` と `b`"))
+	})
+}
+
+// 任意の字面で panic せずに終わり、返す文が段落の中の、終わりの印で閉じた1文であること。
+func FuzzReadLead(f *testing.F) {
+	for _, s := range []string{"", "# a\n本文。", "# a\n<!-- x\n-->\n`a. b` を持つ（古い。）物。次。", "# a\n[x](y) Holds. ", "# a\n))。(。", "# \xff\n\xff。"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, doc string) {
+		p := firstParagraph(doc)
+		if strings.Contains(p, "\n") {
+			t.Fatalf("段落 %q が1行ではありません", p)
+		}
+		got, ok := firstSentence(p)
+		if ok != (strings.HasSuffix(got, "。") || strings.HasSuffix(got, ".")) {
+			t.Fatalf("文 %q（%t）が、終わりの印と合いません", got, ok)
+		}
+		inline(got)
 	})
 }

@@ -22,6 +22,8 @@ const (
 var (
 	errReadme = xerrors.New("❌ README から usecase の説明を取れません")
 	mdLink    = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	// mdBlock は、段落でない物（箇条書き・番号付きの一覧・表・コード）の始まり。
+	mdBlock = regexp.MustCompile("^(?:[-*+] |[0-9]+[.)] |\\||```|~~~)")
 )
 
 // readLead は、dir の usecase name の README の、本文の最初の段落の1文目を返します。
@@ -33,17 +35,17 @@ func readLead(dir, name string) (string, error) {
 	}
 	s, ok := firstSentence(firstParagraph(string(raw)))
 	if !ok {
-		return "", xerrors.Wrapf(errReadme, "%s に、見出しの直後の本文か、その文の終わりがありません", file)
+		return "", xerrors.Wrapf(errReadme, "%s に、題の後の最初の段落か、その文の終わりがありません", file)
 	}
 
 	return s, nil
 }
 
-// firstParagraph は、最初の見出しの後の最初の段落を1行にして返します。その前に次の見出しか、段落でない物（箇条書き・表・
-// コード）が来れば空。段落の前の引用とコメントは読み飛ばす。
+// firstParagraph は、題の後の最初の段落を1行にして返します。その前に [mdBlock] が来れば空。段落の前の見出し・引用・
+// コメントは読み飛ばす。
 func firstParagraph(doc string) string {
 	var para []string
-	titled := false
+	titled, comment := false, false
 	for line := range strings.Lines(doc) {
 		line = strings.TrimSpace(line)
 		switch {
@@ -51,13 +53,16 @@ func firstParagraph(doc string) string {
 			return strings.Join(para, " ")
 		case len(para) > 0:
 			para = append(para, line)
-		case line == "", strings.HasPrefix(line, ">"), strings.HasPrefix(line, "<!--"):
+		case comment || strings.HasPrefix(line, "<!--"):
+			comment = !strings.Contains(line, "-->")
+		case line == "", strings.HasPrefix(line, ">"):
 		case !titled:
 			if !strings.HasPrefix(line, "# ") {
 				return ""
 			}
 			titled = true
-		case strings.HasPrefix(line, "#"), strings.HasPrefix(line, "- "), strings.HasPrefix(line, "|"), strings.HasPrefix(line, "```"):
+		case strings.HasPrefix(line, "#"):
+		case mdBlock.MatchString(line):
 			return ""
 		default:
 			para = append(para, line)

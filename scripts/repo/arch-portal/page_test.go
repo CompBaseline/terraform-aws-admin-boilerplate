@@ -39,7 +39,7 @@ func siteRoot(t *testing.T) (string, deps) {
 	}
 	put(t, root, "tmp/site/before", "前の回の出力")
 
-	return root, deps{root: root, out: io.Discard, release: goodRelease(t).runner()}
+	return root, deps{root: root, out: io.Discard, release: goodRelease(t).runner(), samples: samples()}
 }
 
 func makePage(d deps, publish string) error {

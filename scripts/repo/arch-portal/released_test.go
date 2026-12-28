@@ -155,8 +155,18 @@ func Test_runReleased(t *testing.T) {
 		f.outputs["git rev-parse --verify v1.2.4^{commit}"] = otherSHA + "\n"
 		f.outputs[relAsset] = strings.ReplaceAll(f.outputs[relAsset], relSHA, otherSHA)
 		root, _, d := releasedDeps(t, f)
-		require.ErrorContains(t, runReleased(d, relOut), "変わりました")
+		err := runReleased(d, relOut)
+		require.ErrorIs(t, err, errRelease)
+		assert.ErrorContains(t, err, "変わりました")
 		assert.NoFileExists(t, filepath.Join(root, relOut))
+	})
+
+	t.Run("前の回の結果を消せなければ、外へ問わずに落ちる", func(t *testing.T) {
+		t.Parallel()
+		root, _, d := releasedDeps(t, goodRelease(t))
+		put(t, root, "tmp/dir/x", "")
+		d.release = publishedrelease.Runner{}
+		require.ErrorIs(t, runReleased(d, "tmp/dir"), errRelease)
 	})
 
 	t.Run("書く先が tmp の外なら usage で落ちる", func(t *testing.T) {

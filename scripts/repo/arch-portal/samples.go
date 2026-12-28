@@ -81,6 +81,8 @@ func samples() []sample {
 	good := renderPage(buildPage(in))
 	in.release = r
 	published := renderPage(buildPage(in))
+	in.release = &release{Version: r.Version, Commit: strings.Repeat("ab", 20)}
+	otherCommit := renderPage(buildPage(in))
 	page := func(raw string, r *release) func() error {
 		return func() error { return checkPage([]byte(raw), dc, r) }
 	}
@@ -111,27 +113,31 @@ func samples() []sample {
 		lead("メールアドレス", valueMail, "a@example.com"),
 		lead("資源の ID", valueResource, "vpc-0a1b2c3d"),
 		lead("組織の ID", valueResource, "o-a1b2c3d4e5"),
+		lead("接頭辞の無い ID", valueResource, strings.Repeat("0a", 16)),
 		lead("鍵の ID", valueResource, "1a2b3c4d-0000-1111-2222-1a2b3c4d5e6f"),
 		edit("属性の中の12桁の数字", valueAccount, `aria-label="`+sampleName, `aria-label="`+account),
 		{"公開の commit のほかの12桁の数字", valueAccount, page(strings.Replace(published, sampleLead, sampleCommit[:12], 1), r)},
 		{"材料のキーの ARN", valueARN, material(`{"arn:aws:iam::x": []}`)},
 		{"材料の値の12桁の数字", valueAccount, material(`{"a": ["` + account + `"]}`)},
+		{"材料の script", valueMarkup, material(`{"a": "<script></script>"}`)},
+		{"材料の外の参照", valueLoad, material(`{"a": "https://example.com/x.png"}`)},
+		{"値の無い材料", errInput.Error(), material(`{}`)},
 		withPNG("画像の文字の ARN", valueARN, pngWithChunk("tEXt", "Comment\x00arn:aws:s3:::x")),
 
-		lead("script", notAllowed, "<script></script>"),
-		lead("iframe", notAllowed, `<iframe src="https://example.com/"></iframe>`),
-		edit("イベントの属性", notAllowed, "<main>", `<main onclick="x()">`),
-		edit("外へのリンク", notAllowed, `href="#`+sampleName+`"`, `href="https://example.com/"`),
-		edit("外の画像", notAllowed, `href="`+pngPrefix, `href="https://example.com/`),
-		edit("入れ子の data URI", notAllowed, `href="`+pngPrefix, `href="data:image/svg+xml;base64,`),
-		edit("style 属性", notAllowed, "<main>", `<main style="background:url(x)">`),
-		edit("CSS の追加", notAllowed, "*{box-sizing", "@import url(x);*{box-sizing"),
-		edit("図の中の script", notAllowed, "<polygon", "<script></script><polygon"),
-		edit("図の中の HTML", notAllowed, "<polygon", "<foreignObject></foreignObject><polygon"),
-		edit("属性の重なり", notAllowed, `<main>`, `<main class="note" class="note">`),
-		withPNG("画像の知らない部分", notAllowed, pngWithChunk("zTXt", "x")),
-		withPNG("画像の後ろの余り", notAllowed, append(samplePNG(), "xxxxxxxxxxxxxxxx"...)),
-		withPNG("PNG でない画像", notAllowed, []byte("GIF89a")),
+		lead("script", "<script>", "<script></script>"),
+		lead("iframe", "<iframe>", `<iframe src="https://example.com/"></iframe>`),
+		edit("イベントの属性", "属性 onclick", "<main>", `<main onclick="x()">`),
+		edit("外へのリンク", "<a> の属性 href", `href="#`+sampleName+`"`, `href="https://example.com/"`),
+		edit("外の画像", "<image> の属性 href", `href="`+pngPrefix, `href="https://example.com/`),
+		edit("入れ子の data URI", "<image> の属性 href", `href="`+pngPrefix, `href="data:image/svg+xml;base64,`),
+		edit("style 属性", "属性 style", "<main>", `<main style="background:url(x)">`),
+		edit("CSS の追加", "<style> が", "*{box-sizing", "@import url(x);*{box-sizing"),
+		edit("図の中の script", "<script>", "<polygon", "<script></script><polygon"),
+		edit("図の中の HTML", "<foreignObject>", "<polygon", "<foreignObject></foreignObject><polygon"),
+		edit("属性の重なり", "属性 class の重なり", `<p class="where"`, `<p class="where" class="where"`),
+		withPNG("画像の知らない部分", "PNG の部分", pngWithChunk("zTXt", "x")),
+		withPNG("画像の後ろの余り", "余りがあります", append(samplePNG(), "xxxxxxxxxxxxxxxx"...)),
+		withPNG("PNG でない画像", "PNG ではありません", []byte("GIF89a")),
 
 		edit("コメント", errMarkup.Error(), "<main>", "<main><!-- x -->"),
 		edit("処理命令", errMarkup.Error(), "<main>", "<main><?x y?>"),
@@ -147,6 +153,7 @@ func samples() []sample {
 		{"公開するのに確認用", wrongMark, page(good, r)},
 		{"公開しないのに版", wrongMark, page(strings.Replace(published, sampleCommit, "abc", 1), nil)},
 		{"ほかの版", wrongMark, page(published, &release{Version: "v9.9.9", Commit: r.Commit})},
+		{"同じ版のほかの commit", wrongMark, page(otherCommit, r)},
 		edit("行き先の無いリンク", wrongSection, `href="#`+sampleName, `href="#other`),
 	}
 }

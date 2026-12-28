@@ -68,7 +68,8 @@ func Test_samples(t *testing.T) {
 			got[s.want] = true
 		}
 		for _, want := range []string{
-			"", valueAccount, valueARN, valueMail, valueResource, notAllowed, wrongFiles, wrongSection, wrongMark, errMarkup.Error(),
+			"", valueAccount, valueARN, valueMail, valueResource, valueLoad, valueMarkup, "<script>", "<a> の属性 href", "<image> の属性 href",
+			"<style> が", "属性 onclick", "PNG の部分", wrongFiles, wrongSection, wrongMark, errMarkup.Error(), errInput.Error(),
 		} {
 			assert.True(t, got[want], want)
 		}

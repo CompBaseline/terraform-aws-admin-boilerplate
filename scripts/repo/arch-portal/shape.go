@@ -64,11 +64,12 @@ var drawingShape = shape{
 
 const notAllowed = "許していない形"
 
-// checkShape は、e とその中が allowed の形だけでできていることを確かめます。svg の中は drawingShape で見る。
+// checkShape は、e とその中が allowed の形だけでできていることを確かめます。svg の中は drawingShape で見る。落とした値は、
+// 公開される記録に出さない。
 func checkShape(p *problems, e element, allowed shape) {
 	if e.name == "" {
 		if strings.ContainsFunc(e.text, func(r rune) bool { return r < ' ' && r != '\n' }) {
-			p.add("%s: 文字に制御文字があります（%q）", notAllowed, e.text)
+			p.add("%s: 文字に制御文字があります", notAllowed)
 		}
 
 		return
@@ -85,16 +86,21 @@ func checkShape(p *problems, e element, allowed shape) {
 	seen := map[string]bool{}
 	for _, a := range e.attrs {
 		re := names[a.name]
-		if re == nil || seen[a.name] || !re.MatchString(a.value) {
-			p.add("%s: <%s> の属性 %s=%.80q", notAllowed, e.name, a.name, a.value)
+		switch {
+		case seen[a.name]:
+			p.add("%s: <%s> の属性 %s の重なり", notAllowed, e.name, a.name)
+		case re == nil || !re.MatchString(a.value):
+			p.add("%s: <%s> の属性 %s", notAllowed, e.name, a.name)
+		case e.name == "image" && a.name == "href":
+			checkPNG(p, a.value)
 		}
 		seen[a.name] = true
 	}
-	switch {
-	case e.name == "style" && e.content() != pageStyle:
+	if e.name == "image" && !seen["href"] {
+		p.add("%s: <image> に href がありません", notAllowed)
+	}
+	if e.name == "style" && e.content() != pageStyle {
 		p.add("%s: <style> が、道具の持つ CSS と違います", notAllowed)
-	case e.name == "image":
-		checkPNG(p, e.attr("href"))
 	}
 	for _, c := range e.body {
 		checkShape(p, c, allowed)

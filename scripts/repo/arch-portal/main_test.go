@@ -156,7 +156,7 @@ func Test_run(t *testing.T) {
 			t.Parallel()
 			root := drawRoot(t)
 			require.NoError(t, run(t.Context(), []string{"draw", "-graphs", "tmp/graphs", "-iidfile", "tmp/image.iid", "-out", "tmp/images"},
-				deps{root: root, out: io.Discard, log: io.Discard, tool: goodTool().command}))
+				deps{root: root, out: io.Discard, log: io.Discard, tool: goodTool().command, samples: samples()}))
 			assert.FileExists(t, filepath.Join(root, "tmp/images/a.svg"))
 		})
 		t.Run("page と check の旗がそろえば、公開の tar を書く", func(t *testing.T) {
@@ -167,6 +167,22 @@ func Test_run(t *testing.T) {
 			require.NoError(t, run(t.Context(), []string{"check", "-decl", "decl.json", "-site", "tmp/site",
 				"-publish", "false", "-release", siteReleaseFile, "-out", siteTar}, d))
 			assert.FileExists(t, filepath.Join(root, siteTar))
+		})
+		t.Run("page と check に公開の指定を渡せば、照合した版と commit のページを tar に入れる", func(t *testing.T) {
+			t.Parallel()
+			root, d := siteRoot(t)
+			require.NoError(t, run(t.Context(), []string{"page", "-graphs", "tmp/graphs", "-images", "tmp/images", "-usecases", "usecases",
+				"-publish", "true", "-release", siteReleaseFile, "-out", "tmp/site"}, d))
+			check := []string{"check", "-decl", "decl.json", "-site", "tmp/site", "-publish", "true", "-release", siteReleaseFile, "-out", siteTar}
+			require.NoError(t, run(t.Context(), check, d))
+			raw, err := os.ReadFile(filepath.Join(root, siteTar))
+			require.NoError(t, err)
+			page := string(untarPage(t, raw))
+			assert.Contains(t, page, "v1.2.4")
+			assert.Contains(t, page, relSHA)
+			assert.NotContains(t, page, previewWord)
+			require.NoError(t, os.Remove(filepath.Join(root, siteReleaseFile)))
+			require.ErrorIs(t, run(t.Context(), check, d), errRelease)
 		})
 		t.Run("released の旗がそろえば、版と commit を書く", func(t *testing.T) {
 			t.Parallel()

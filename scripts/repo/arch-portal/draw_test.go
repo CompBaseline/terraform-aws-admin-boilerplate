@@ -144,7 +144,7 @@ func Test_runDraw(t *testing.T) {
 			t.Parallel()
 			root := drawRoot(t)
 			var out bytes.Buffer
-			require.NoError(t, runDraw(t.Context(), deps{root: root, out: &out, log: io.Discard, tool: goodTool().command}, "tmp/graphs", "tmp/image.iid", "tmp/images"))
+			require.NoError(t, runDraw(t.Context(), deps{root: root, out: &out, log: io.Discard, tool: goodTool().command, samples: samples()}, "tmp/graphs", "tmp/image.iid", "tmp/images"))
 			assert.Contains(t, out.String(), "図 2 件を描き")
 			got, err := os.ReadFile(filepath.Join(root, "tmp/images/a.svg"))
 			require.NoError(t, err)
@@ -183,7 +183,7 @@ func Test_runDraw(t *testing.T) {
 				if c.step != "" {
 					f.scripts[c.step] = c.script
 				}
-				err := runDraw(t.Context(), deps{root: root, out: io.Discard, log: io.Discard, tool: f.command}, c.graphs, c.iid, c.out)
+				err := runDraw(t.Context(), deps{root: root, out: io.Discard, log: io.Discard, tool: f.command, samples: samples()}, c.graphs, c.iid, c.out)
 				require.ErrorIs(t, err, c.want)
 				assert.Equal(t, map[string]string{"before": "前の回の画像"}, tree(t, filepath.Join(root, "tmp/images")))
 			})
@@ -248,6 +248,30 @@ func Test_drawInput(t *testing.T) {
 				put(t, root, "tmp/graphs/b"+suffix, `{"arn:aws:s3:::x": []}`)
 				_, input, err := drawInput(filepath.Join(root, "tmp/graphs"))
 				require.ErrorIs(t, err, errValue)
+				assert.Empty(t, input)
+			}
+		})
+		t.Run("材料が壊れているか、確かめる値が無ければ、コンテナへ渡さずに落ちる", func(t *testing.T) {
+			t.Parallel()
+			for _, suffix := range []string{graphSuffix, annotationSuffix} {
+				for _, body := range []string{"{", "{}"} {
+					root := drawRoot(t)
+					put(t, root, "tmp/graphs/b"+suffix, body)
+					_, input, err := drawInput(filepath.Join(root, "tmp/graphs"))
+					require.ErrorIs(t, err, errInput)
+					assert.Empty(t, input)
+				}
+			}
+		})
+		t.Run("名前だけ在って開けない材料なら落ちる", func(t *testing.T) {
+			t.Parallel()
+			for _, suffix := range []string{graphSuffix, annotationSuffix} {
+				root := drawRoot(t)
+				file := filepath.Join(root, "tmp/graphs/b"+suffix)
+				require.NoError(t, os.Remove(file))
+				require.NoError(t, os.Mkdir(file, 0o750))
+				_, input, err := drawInput(filepath.Join(root, "tmp/graphs"))
+				require.ErrorIs(t, err, errInput)
 				assert.Empty(t, input)
 			}
 		})

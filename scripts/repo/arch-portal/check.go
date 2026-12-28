@@ -39,7 +39,7 @@ func runCheck(d deps, declFile, site, publish, releaseFile, out string) error {
 	if err := os.Remove(file); err != nil && !xerrors.Is(err, os.ErrNotExist) {
 		return xerrors.Join(errSite, err)
 	}
-	if err := checkSelf(samples()); err != nil {
+	if err := checkSelf(d.samples); err != nil {
 		return err
 	}
 	dc, err := readDecl(filepath.Join(d.root, declFile))
@@ -67,7 +67,7 @@ func runCheck(d deps, declFile, site, publish, releaseFile, out string) error {
 	if err := atomicwrite.Apply(map[string]string{file: string(body)}, filePerm); err != nil {
 		return err
 	}
-	fmt.Fprintf(d.out, "✅ %s check: 見本 %d 件を見分け、ページ %d バイトを確かめて %s に入れました\n", toolName, len(samples()), len(raw), out)
+	fmt.Fprintf(d.out, "✅ %s check: 見本 %d 件を見分け、ページ %d バイトを確かめて %s に入れました\n", toolName, len(d.samples), len(raw), out)
 
 	return nil
 }
@@ -196,10 +196,10 @@ func checkTargets(p *problems, e element) {
 	for _, s := range e.find(named("section")) {
 		ids["#"+s.attr("id")] = true
 	}
-	for _, a := range e.find(named("a")) {
+	for i, a := range e.find(named("a")) {
 		// `#` で始まらない参照は checkShape が落とす。
 		if h := a.attr("href"); strings.HasPrefix(h, "#") && !ids[h] {
-			p.add("%s: リンクの先 %q がページにありません", wrongSection, a.attr("href"))
+			p.add("%s: %d 番目のリンクの先がページにありません", wrongSection, i+1)
 		}
 	}
 }

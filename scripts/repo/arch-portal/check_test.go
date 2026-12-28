@@ -11,11 +11,27 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"scripts/lib/xerrors"
 )
 
 const siteTar = "tmp/artifact/artifact.tar"
+
+// untarPage は、公開の tar を読み、ディレクトリと通常のファイルの2つだけであることを確かめて、ページの中身を返します。
+func untarPage(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	r := tar.NewReader(bytes.NewReader(raw))
+	h, err := r.Next()
+	require.NoError(t, err)
+	assert.Equal(t, []any{"./", byte(tar.TypeDir), int64(0o755)}, []any{h.Name, h.Typeflag, h.Mode})
+	h, err = r.Next()
+	require.NoError(t, err)
+	assert.Equal(t, []any{"./" + siteFile, byte(tar.TypeReg), int64(filePerm)}, []any{h.Name, h.Typeflag, h.Mode})
+	body, err := io.ReadAll(r)
+	require.NoError(t, err)
+	_, err = r.Next()
+	require.ErrorIs(t, err, io.EOF)
+
+	return body
+}
 
 func Test_runCheck(t *testing.T) {
 	t.Parallel()
@@ -36,9 +52,7 @@ func Test_runCheck(t *testing.T) {
 			require.NoError(t, err)
 			page, err := os.ReadFile(filepath.Join(root, "tmp/site", siteFile))
 			require.NoError(t, err)
-			want, err := pack(page)
-			require.NoError(t, err)
-			assert.Equal(t, want, raw)
+			assert.Equal(t, page, untarPage(t, raw))
 			assert.Contains(t, out.String(), "✅")
 		})
 	}
@@ -78,6 +92,24 @@ func Test_runCheck(t *testing.T) {
 			assert.NoFileExists(t, filepath.Join(root, siteTar))
 		})
 	}
+
+	t.Run("見本を見分けられなければ、ページを見ずに落ち、前の tar も残さない", func(t *testing.T) {
+		t.Parallel()
+		root, d := siteRoot(t)
+		require.NoError(t, makePage(d, "false"))
+		put(t, root, siteTar, "前の回の tar")
+		d.samples = append(samples(), sample{"通ってしまう悪い見本", valueAccount, func() error { return nil }})
+		require.ErrorIs(t, check(d, "false"), errSelf)
+		assert.NoFileExists(t, filepath.Join(root, siteTar))
+	})
+
+	t.Run("前の回の出力を消せなければ落ちる", func(t *testing.T) {
+		t.Parallel()
+		root, d := siteRoot(t)
+		require.NoError(t, makePage(d, "false"))
+		put(t, root, siteTar+"/x", "")
+		require.ErrorIs(t, check(d, "false"), errSite)
+	})
 
 	t.Run("出力先が tmp の外なら、何も消さずに落ちる", func(t *testing.T) {
 		t.Parallel()
@@ -207,12 +239,13 @@ func Test_checkMark(t *testing.T) {
 		r    *release
 		want int
 	}{
-		"確認用":     {tag("p", pageMark(nil)), nil, 0},
-		"公開":      {tag("p", pageMark(r)), r, 0},
-		"印が無い":    {tag("p"), nil, 1},
-		"印が2つ":    {tag("p", pageMark(nil), pageMark(nil)), nil, 1},
-		"両方の印":    {tag("p", pageMark(r), pageMark(nil)), r, 2},
-		"公開の版が違う": {tag("p", pageMark(&release{Version: "v1.2.4", Commit: "abc"})), r, 1},
+		"確認用":              {tag("p", pageMark(nil)), nil, 0},
+		"公開":               {tag("p", pageMark(r)), r, 0},
+		"印が無い":             {tag("p"), nil, 1},
+		"印が2つ":             {tag("p", pageMark(nil), pageMark(nil)), nil, 1},
+		"両方の印":             {tag("p", pageMark(r), pageMark(nil)), r, 2},
+		"公開の commit だけが違う": {tag("p", pageMark(&release{Version: "v1.2.3", Commit: "abd"})), r, 1},
+		"公開の版が違う":          {tag("p", pageMark(&release{Version: "v1.2.4", Commit: "abc"})), r, 1},
 		"公開の本文に確認用の字が在る": {tag("p", pageMark(r), words(previewWord)), r, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -262,11 +295,13 @@ func Test_checkSections(t *testing.T) {
 func Test_checkTargets(t *testing.T) {
 	t.Parallel()
 
-	t.Run("行き先の無いリンクだけを数える", func(t *testing.T) {
+	t.Run("行き先の無いリンクだけを名指す", func(t *testing.T) {
 		t.Parallel()
 		var p problems
 		checkTargets(&p, tag("main", tag("section").with("id", "a"), tag("a").with("href", "#a"), tag("a").with("href", "#b")))
-		assert.Len(t, p, 1)
+		if assert.Len(t, p, 1) {
+			assert.Contains(t, p[0], "2 番目のリンク")
+		}
 	})
 }
 
@@ -280,17 +315,6 @@ func Test_pack(t *testing.T) {
 		again, err := pack([]byte("x"))
 		require.NoError(t, err)
 		assert.Equal(t, raw, again)
-		var names []string
-		for r := tar.NewReader(bytes.NewReader(raw)); ; {
-			h, err := r.Next()
-			if xerrors.Is(err, io.EOF) {
-				break
-			}
-			require.NoError(t, err)
-			body, err := io.ReadAll(r)
-			require.NoError(t, err)
-			names = append(names, h.Name+"="+string(body))
-		}
-		assert.Equal(t, []string{"./=", "./" + siteFile + "=x"}, names)
+		assert.Equal(t, "x", string(untarPage(t, raw)))
 	})
 }
