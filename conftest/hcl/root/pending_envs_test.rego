@@ -396,7 +396,7 @@ prd_bootstrap := "env/admin/identity/bootstrap_prd.tf"
 
 own_calls(u, n) := sprintf("RT402 [払い出しの名前の出所] env/admin/identity が %s を %d 回呼びます（1回を期待）", [u, n])
 
-stray_msg(file, name) := sprintf("RT402 [払い出しの名前の出所] %s の module.%s は、立ち上げ中の env の一時の module でも、env がリテラルの admin の呼び出しでもありません → 終わった env のものなら消す", [file, name])
+stray_msg(file, name) := sprintf("RT402 [払い出しの名前の出所] %s の module.%s は、立ち上げ中の env の一時の module でも、env がリテラルの admin で providers の無い呼び出しでもありません → 終わった env のものなら消す", [file, name])
 
 temporary_msg(e, got) := sprintf("RT402 [払い出しの名前の出所] env/admin/identity が、立ち上げ中の %s の一時の module の組（[\"deployment-identity\", \"state-backend\"] の <usecase>_<env>。env はリテラル、count・for_each 無し）を持ちません（在るのは %v）。立ち上げが終わったなら bootstrapping と宣言 pending_envs から外す", [e, got])
 
@@ -448,6 +448,11 @@ test_RT402_deny_finished_temporary_module_standing_in if {
 	with_id(pending_denies(renamed, pending_decl(["dev", "prd", "security", "stg"])), "RT402") == {stray_msg(file, "state_backend"), stray_msg(file, "deployment_identity_log_archive")}
 	hidden := edit(edit(renamed_module(renamed_module(doc, file, "state_backend_log_archive", "a"), file, "deployment_identity_log_archive", "b"), file, "a", "env", local_ref("x")), file, "b", "env", local_ref("x"))
 	with_id(pending_denies(hidden, pending_decl(["dev", "prd", "security", "stg"])), "RT402") == {stray_msg(file, "a"), stray_msg(file, "b")}
+}
+
+test_RT402_deny_own_call_with_providers if {
+	doc := edit(prd_handover, admin_identity, "state_backend", "providers", {"kind": "object", "items": []})
+	pending_denies(doc, pending_decl(["prd"])) == {stray_msg(admin_identity, "state_backend")}
 }
 
 test_RT402_deny_temporary_module_before_bootstrapping if {

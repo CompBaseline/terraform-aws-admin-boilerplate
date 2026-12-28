@@ -1145,10 +1145,14 @@ deny contains msg if {
 	c.dir == management_identity
 	not temporary_call(c)
 	not own_env(c)
-	msg := sprintf("RT402 [払い出しの名前の出所] %s の module.%s は、立ち上げ中の env の一時の module でも、env がリテラルの %s の呼び出しでもありません → 終わった env のものなら消す", [c.path, c.name, management_env])
+	msg := sprintf("RT402 [払い出しの名前の出所] %s の module.%s は、立ち上げ中の env の一時の module でも、env がリテラルの %s で providers の無い呼び出しでもありません → 終わった env のものなら消す", [c.path, c.name, management_env])
 }
 
-own_env(c) if hcl.literal_string(hcl.direct_attr(call_scope(c), "env")) == management_env
+# 置き先のアカウントは env でなく providers が決める。
+own_env(c) if {
+	hcl.literal_string(hcl.direct_attr(call_scope(c), "env")) == management_env
+	not hcl.direct_attr(call_scope(c), "providers")
+}
 
 not_started(e, got) if {
 	e in unplaced_envs
