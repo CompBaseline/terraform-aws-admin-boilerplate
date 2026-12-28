@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -138,17 +137,30 @@ func Test_checkRestored(t *testing.T) {
 	})
 }
 
+func Test_checkRestored_everyLine(t *testing.T) {
+	t.Parallel()
+	ds := []domain{{name: "none"}, {name: "x", restored: []restoredLine{{"gate.yaml", "one"}, {"gate.yaml", "two"}}}}
+	require.NoError(t, checkRestored(t.TempDir(), ds, plan{writes: map[string]string{"gate.yaml": "one\ntwo\n"}}))
+	err := checkRestored(t.TempDir(), ds, plan{writes: map[string]string{"gate.yaml": "one\n"}})
+	require.ErrorIs(t, err, errRestored, "後の domain の、後の行も照らす")
+	assert.Contains(t, err.Error(), "gate.yaml の `two`（0 回）")
+	assert.NotContains(t, err.Error(), "`one`")
+}
+
+// manifest が挙げる行を減らすと、待つ gate に戻らない誤りが check を通る。ほかの domain へ移すと、サンプルだけを取り除く木で照らさなくなる。
 func Test_manifest_restoresWaitingGate(t *testing.T) {
 	t.Parallel()
-	var lines []string
-	for _, d := range manifest {
-		for _, r := range d.restored {
-			if r.path == gateWorkflow {
-				lines = append(lines, strings.TrimSpace(r.line))
-			}
-		}
-	}
-	assert.Contains(t, lines, "run: make ci-gate-poll RUNNER_MODE=host", "取り除いた後の gate が待つことを、manifest が求めなくなっている")
+	i := slices.IndexFunc(manifest, func(d domain) bool { return d.name == "ci-gate-compare" })
+	require.GreaterOrEqual(t, i, 0)
+	assert.Equal(t, classSample, manifest[i].classOf())
+	assert.ElementsMatch(t, []restoredLine{
+		{".github/workflows/ci-gate.yaml", "        run: make ci-gate-poll RUNNER_MODE=host"},
+		{".github/workflows/ci-gate.yaml", "          BASE_REF: ${{ github.base_ref }}"},
+		{".github/workflows/ci-gate.yaml", "          GITHUB_TOKEN: ${{ github.token }}"},
+		{".github/workflows/ci-gate.yaml", "    timeout-minutes: 70"},
+		{".github/workflows/ci-gate.yaml", "      actions: read"},
+		{".github/workflows/ci-gate.yaml", "      pull-requests: read"},
+	}, manifest[i].restored)
 }
 
 func Test_withoutCallerRegions(t *testing.T) {

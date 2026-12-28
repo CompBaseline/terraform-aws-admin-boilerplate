@@ -140,6 +140,7 @@ var manifest = []domain{
 		},
 		restored: []restoredLine{
 			{gateWorkflow, "        run: make ci-gate-poll RUNNER_MODE=host"},
+			{gateWorkflow, "          BASE_REF: ${{ github.base_ref }}"},
 			{gateWorkflow, "          GITHUB_TOKEN: ${{ github.token }}"},
 			{gateWorkflow, "    timeout-minutes: 70"},
 			{gateWorkflow, "      actions: read"},

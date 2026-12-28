@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 
@@ -41,7 +40,8 @@ const pollGateSrc = "on:\n" +
 	gateJudge
 
 // sample:replace-begin
-// gateLimits と gateJudge は、gate の判定の job の時間切れと権限の行と、判定の step。gatePerms は、権限の違反の文が並べる権限。
+// gateLimits と gateJudge は、gate の判定の job の時間切れと権限の行と、判定の step。gatePerms は、権限の違反の文が並べる
+// 権限。gateShort と gateLong は、時間切れの窓の外と内の分。
 const (
 	gateLimits = "    timeout-minutes: 10\n" +
 		"    permissions:\n" +
@@ -52,10 +52,13 @@ const (
 		"          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n" +
 		"        run: make ci-gate-compare RUNNER_MODE=host\n"
 	gatePerms = "`contents: read`"
+	gateShort = "9"
+	gateLong  = "10"
 )
 
 // sample:replace-with
-// = // gateLimits と gateJudge は、gate の判定の job の時間切れと権限の行と、判定の step。gatePerms は、権限の違反の文が並べる権限。
+// = // gateLimits と gateJudge は、gate の判定の job の時間切れと権限の行と、判定の step。gatePerms は、権限の違反の文が並べる
+// = // 権限。gateShort と gateLong は、時間切れの窓の外と内の分。
 // = const (
 // = 	gateLimits = "    timeout-minutes: 70\n" +
 // = 		"    permissions:\n" +
@@ -70,6 +73,8 @@ const (
 // = 		"          GITHUB_TOKEN: ${{ github.token }}\n" +
 // = 		"        run: make ci-gate-poll RUNNER_MODE=host\n"
 // = 	gatePerms = "`actions: read`、`contents: read`、`pull-requests: read`"
+// = 	gateShort = "60"
+// = 	gateLong  = "61"
 // = )
 // sample:replace-end
 
@@ -254,14 +259,21 @@ func Test_pollJobKeyFindings(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct{ from, to, want string }{
-		"needs を持てない":           {"    runs-on: x\n", "    runs-on: x\n    needs: a\n", "に needs: を置けません"},
-		"if を持てない":              {"    runs-on: x\n", "    runs-on: x\n    if: always()\n", "に if: を置けません"},
-		"job の env を持てない":       {"    runs-on: x\n", "    runs-on: x\n    env:\n      A: b\n", "に env: を置けません"},
-		"失敗を無視できない":             {"    runs-on: x\n", "    runs-on: x\n    continue-on-error: true\n", "に continue-on-error: を置けません"},
-		"権限を足せない":               {"      contents: read\n", "      contents: write\n", "の permissions は " + gatePerms + " だけにします"},
-		"ほかの権限を並べられない":          {"      contents: read\n", "      contents: read\n      checks: read\n", "の permissions は " + gatePerms + " だけにします"},
+		"needs を持てない":     {"    runs-on: x\n", "    runs-on: x\n    needs: a\n", "に needs: を置けません"},
+		"if を持てない":        {"    runs-on: x\n", "    runs-on: x\n    if: always()\n", "に if: を置けません"},
+		"job の env を持てない": {"    runs-on: x\n", "    runs-on: x\n    env:\n      A: b\n", "に env: を置けません"},
+		"失敗を無視できない":       {"    runs-on: x\n", "    runs-on: x\n    continue-on-error: true\n", "に continue-on-error: を置けません"},
+		"権限を足せない":         {"      contents: read\n", "      contents: write\n", "の permissions は " + gatePerms + " だけにします"},
+		"ほかの権限を並べられない":    {"      contents: read\n", "      contents: read\n      checks: read\n", "の permissions は " + gatePerms + " だけにします"},
+
+		// sample:replace-begin
+		// sample:replace-with
+		// = "Pull Request の一覧を読めない": {"      pull-requests: read\n", "", "の permissions は " + gatePerms + " だけにします"},
+		// = "Pull Request へ書ける":     {"      pull-requests: read\n", "      pull-requests: write\n", "の permissions は " + gatePerms + " だけにします"},
+		// sample:replace-end
+
 		"権限を書かない":               {gateLimits, "    timeout-minutes: 90\n", "の permissions は"},
-		"timeout-minutes を書かない": {gateLimits, strings.SplitAfterN(gateLimits, "\n", 2)[1], "の timeout-minutes は " + strconv.Itoa(gatePoll.over) + " より大きい整数にします"},
+		"timeout-minutes を書かない": {gateLimits, strings.SplitAfterN(gateLimits, "\n", 2)[1], "の timeout-minutes は " + gateShort + " より大きい整数にします"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -269,19 +281,16 @@ func Test_pollJobKeyFindings(t *testing.T) {
 		})
 	}
 
-	// 下限は形ごとに違う。どの形でも同じ窓で比べることを、下限を決めた形で確かめる。
-	for minutes, want := range map[string]bool{"60": false, "61": true} {
-		t.Run("下限が60分の形で "+minutes+" 分", func(t *testing.T) {
+	for minutes, want := range map[string]bool{gateShort: false, gateLong: true} {
+		t.Run("timeout-minutes が "+minutes, func(t *testing.T) {
 			t.Parallel()
-			spec := gatePoll
-			spec.over = 60
 			limits := "    timeout-minutes: " + minutes + "\n" + strings.SplitAfterN(gateLimits, "\n", 2)[1]
-			got := messages(pollWorkflowFindings(parsed(t, "wf/ci-gate.yaml", replaced(t, gateLimits, limits)), spec, gomodules.Download{}))
+			got := pollMessages(t, replaced(t, gateLimits, limits))
 			if want {
 				assert.Empty(t, got)
 				return
 			}
-			assert.Contains(t, got, "の timeout-minutes は 60 より大きい整数にします")
+			assert.Contains(t, got, "の timeout-minutes は "+gateShort+" より大きい整数にします")
 		})
 	}
 }

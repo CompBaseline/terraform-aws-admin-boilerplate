@@ -11,18 +11,26 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/checksdecl"
+	"scripts/lib/xerrors"
 )
 
-// compareRepo は、base の宣言 base の木から、merge の結果の宣言が tree になる merge commit m を持つ偽の git を返す。tree が空なら、
-// merge の結果の木に宣言が無い。
+// compareRepo は、宣言 base の木から分かれ、head と merge commit m の木の宣言が tree になる偽の git を返す。空の宣言は、ファイルが
+// 無いことを表す。
 func compareRepo(base, tree string) gitReader {
 	f := repoOf(base, nil)
-	f.trees["m"] = map[string]string{}
-	if tree != "" {
-		f.trees["m"][checksdecl.File] = tree
+	for rev, decl := range map[string]string{"base": base, "head": tree, "m": tree} {
+		f.trees[rev] = map[string]string{}
+		if decl != "" {
+			f.trees[rev][checksdecl.File] = decl
+		}
 	}
 	g := f.reader()
-	g.parents = func(string) ([]string, error) { return []string{"base", "head"}, nil }
+	g.parents = func(rev string) ([]string, error) {
+		if rev != "m" {
+			return nil, xerrors.Wrapf(errGit, "親を読む版 %s", rev)
+		}
+		return []string{"base", "head"}, nil
+	}
 	return g
 }
 
@@ -50,23 +58,23 @@ func Test_runCompare(t *testing.T) {
 		want       error
 		says       string
 	}{
-		"宣言が同じなら通る":                  {decl(kept, check), decl(kept, check), nil, "2 件"},
-		"検査を足すだけなら通る":                {decl(kept), decl(kept, check), nil, "1 件"},
-		"印の無い検査を外せば落ちる":              {decl(kept, check), decl(kept), errRemoved, "c（removable を足す"},
-		"印の無い必須の検査を必須でなくすれば落ちる":      {decl(kept, check), decl(kept, optional), errWeakened, "c（removable を足す"},
-		"同じ Pull Request で印を足しても落ちる": {decl(kept, check), decl(kept, strings.Replace(marked, `"required": true`, `"required": false`, 1)), errWeakened, "c（removable を足す"},
-		"印の在る検査を外せば、名指して通る":          {decl(kept, marked), decl(kept), nil, "検査 c を外します（base の宣言の理由: 使わない）"},
-		"印の在る検査を必須でなくすれば、名指して通る":     {decl(kept, marked), decl(kept, optional), nil, "検査 c を必須でなくします（base の宣言の理由: 使わない）"},
-		"必須でない検査を必須にするのは通る":          {decl(kept, optional), decl(kept, check), nil, "2 件"},
-		"引き継ぐ検査が狭ければ落ちる":             {decl(kept, handed), decl(kept, narrow), errHandover, "c → next"},
-		"必須でなくす検査も、引き継ぐ検査が狭ければ落ちる":   {decl(kept, handed), decl(kept, optional, narrow), errHandover, "c → next"},
-		"必須でなくす検査を、引き継ぐ検査が覆えば通る":     {decl(kept, handed), decl(kept, optional, wide), nil, "検査 c を必須でなくします"},
-		"merge の結果の宣言が無ければ落ちる":       {decl(kept), "", errGit, ""},
-		"merge の結果の宣言を読めなければ落ちる":     {decl(kept), `{"checks": [`, checksdecl.ErrDecl, ""},
-		"merge の結果の宣言に知らないキーが在れば落ちる": {decl(kept), decl(strings.Replace(kept, `"scope"`, `"unknown": 1, "scope"`, 1)), checksdecl.ErrDecl, ""},
-		"merge の結果の宣言に検査が無ければ落ちる":    {decl(kept), decl(), checksdecl.ErrNoChecks, ""},
-		"base の宣言に検査が無ければ落ちる":        {decl(), decl(kept), checksdecl.ErrNoChecks, ""},
-		"base の宣言を読めなければ落ちる":         {"x", decl(kept), checksdecl.ErrDecl, ""},
+		"宣言が同じなら通る":                     {decl(kept, check), decl(kept, check), nil, "2 件"},
+		"検査を足すだけなら通る":                   {decl(kept), decl(kept, check), nil, "1 件"},
+		"印の無い検査を外せば落ちる":                 {decl(kept, check), decl(kept), errRemoved, "c（removable を足す"},
+		"印の無い必須の検査を必須でなくすれば落ちる":         {decl(kept, check), decl(kept, optional), errWeakened, "c（removable を足す"},
+		"同じ Pull Request で印を足しても落ちる":    {decl(kept, check), decl(kept, strings.Replace(marked, `"required": true`, `"required": false`, 1)), errWeakened, "c（removable を足す"},
+		"印の在る検査を外せば、名指して通る":             {decl(kept, marked), decl(kept), nil, "検査 c を外します（base の宣言の理由: 使わない）"},
+		"印の在る検査を必須でなくすれば、名指して通る":        {decl(kept, marked), decl(kept, optional), nil, "検査 c を必須でなくします（base の宣言の理由: 使わない）"},
+		"必須でない検査を必須にするのは通る":             {decl(kept, optional), decl(kept, check), nil, "2 件"},
+		"引き継ぐ検査が狭ければ落ちる":                {decl(kept, handed), decl(kept, narrow), errHandover, "c → next: paths に a/** が無い"},
+		"必須でなくす検査も、引き継ぐ検査が狭ければ落ちる":      {decl(kept, handed), decl(kept, optional, narrow), errHandover, "c → next: paths に a/** が無い"},
+		"必須でなくす検査を、引き継ぐ検査が覆えば通る":        {decl(kept, handed), decl(kept, optional, wide), nil, "検査 c を必須でなくします"},
+		"merge の結果の宣言が無ければ落ちる":          {decl(kept), "", errGit, ""},
+		"merge の結果の宣言の JSON が壊れていれば落ちる": {decl(kept), `{"checks": [`, checksdecl.ErrDecl, ""},
+		"merge の結果の宣言に知らないキーが在れば落ちる":    {decl(kept), decl(strings.Replace(kept, `"scope"`, `"unknown": 1, "scope"`, 1)), checksdecl.ErrDecl, ""},
+		"merge の結果の宣言に検査が無ければ落ちる":       {decl(kept), decl(), checksdecl.ErrNoChecks, ""},
+		"base の宣言に検査が無ければ落ちる":           {decl(), decl(kept), checksdecl.ErrNoChecks, ""},
+		"base の宣言の JSON が壊れていれば落ちる":     {"x", decl(kept), checksdecl.ErrDecl, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -75,6 +83,31 @@ func Test_runCompare(t *testing.T) {
 			assert.Contains(t, out, c.says)
 		})
 	}
+
+	t.Run("引き継ぐ検査が無ければ、必須でなくすだけでも落ちる", func(t *testing.T) {
+		t.Parallel()
+		out, err := compare(t, compareRepo(decl(kept, handed), decl(kept, optional)))
+		require.ErrorIs(t, err, errHandover)
+		assert.Contains(t, out, "c → next: 宣言に無い")
+	})
+
+	t.Run("base の宣言が無ければ落ちる", func(t *testing.T) {
+		t.Parallel()
+		_, err := compare(t, compareRepo("", decl(kept)))
+		require.ErrorIs(t, err, errGit)
+		assert.Contains(t, err.Error(), "base の宣言")
+	})
+
+	t.Run("通ったときも、検査の結果を読んでいないことと確かめ方を書く", func(t *testing.T) {
+		t.Parallel()
+		summary := filepath.Join(t.TempDir(), "summary.md")
+		out, err := compare(t, compareRepo(decl(kept), decl(kept)), "--summary", summary)
+		require.NoError(t, err)
+		got, readErr := os.ReadFile(summary)
+		require.NoError(t, readErr)
+		assert.Equal(t, out, string(got))
+		assert.Contains(t, out, "検査の結果は読んでいません。merge の前に `make ci-verdict PR=<番号>` で確かめてください")
+	})
 
 	t.Run("判定を summary へも書き、検査の結果を読んでいないことを述べる", func(t *testing.T) {
 		t.Parallel()

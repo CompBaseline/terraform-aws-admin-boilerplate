@@ -10,7 +10,7 @@ and the check definitions by `.makefiles/`. This directory owns **only the trigg
 
 | Group | When it runs | What it does |
 | --- | --- | --- |
-| Pull Request gate | Pull Requests targeting a line | Each check's workflow starts itself on that Pull Request, and `ci-gate.yaml` waits for the runs of the checks that must run and stops the merge on lint / tests / drift between declaration and reality |
+| Pull Request gate | Pull Requests targeting a line | Each check's workflow starts itself on that Pull Request and reports lint / tests / drift between declaration and reality. How the results stop the merge is in *Pull Request gate* |
 | Line verification | Push to a line | The workflow of each required check determined by the tree alone (for checks started as a group, the grouping workflow) starts on that push without path filtering, and `line-verify.yaml` waits for their runs. Promotion to a deploy branch waits for its success |
 | Manual verification | Manual | `scheduled-verify.yaml` runs the same checks as line verification against the chosen ref (the manual-run row of ADR-0401 decision 8). It stops no merge and no promotion, and has no notification. Creating a Release tag needs its results |
 | Path to deploy branches | Pull Requests targeting a deploy branch | The per-target `deploy-gate-<env>.yaml` reports the source of the commit entering the deploy branch and the plan of the target env. `deploy-gate.yaml` holds the check common to all targets (`call-trivy-release-gate`) |
