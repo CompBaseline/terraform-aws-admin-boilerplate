@@ -308,10 +308,10 @@ func Test_checkTargets(t *testing.T) {
 	t.Run("行き先の無いリンクだけを名指す", func(t *testing.T) {
 		t.Parallel()
 		var p problems
-		checkTargets(&p, tag("main", tag("section").with("id", "a"), tag("a").with("href", "#a"), tag("a").with("href", "#b")))
+		checkTargets(&p, tag("main", tag("section").with("id", "a"), tag("a").with("href", "#a"), tag("a").with("href", "#nowhere")))
 		if assert.Len(t, p, 1) {
 			assert.Contains(t, p[0], "2 番目のリンク")
-			assert.NotContains(t, p[0], "#b")
+			assert.NotContains(t, p[0], "nowhere")
 		}
 	})
 }

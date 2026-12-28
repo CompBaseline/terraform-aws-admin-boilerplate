@@ -131,7 +131,7 @@ func Test_checkMaterial(t *testing.T) {
 
 	t.Run("ふつうの字面の < と / は通す", func(t *testing.T) {
 		t.Parallel()
-		require.NoError(t, checkMaterial("a", []byte(`{"a < b": "KMS / S3", "c": "10.0.0.0/16", "metadata": "x"}`)))
+		require.NoError(t, checkMaterial("a", []byte(`{"a < b": "KMS / S3", "c": "10.0.0.0/16", "metadata": "x", "d": "Path syntax: //["}`)))
 	})
 
 	for _, raw := range []string{"null", "{}", "[]", "[true]"} {

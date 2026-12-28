@@ -70,6 +70,7 @@ func Test_firstSentence(t *testing.T) {
 		"括弧の中の句点を数えない": {"旧（古い。名前）の物。次。", "旧（古い。名前）の物。", true},
 		"コードの中の点を数えない": {"`a. b` を持つ。", "`a. b` を持つ。", true},
 		"リンクは字だけにする":   {"[ADR](a.md) の物。", "ADR の物。", true},
+		"字の無いリンクは消す":   {"[](a.md)本文。", "本文。", true},
 		"太字の印を外す":      {"**太い**物。", "太い物。", true},
 		"英語の文":         {"Holds v1.2 of it. Next.", "Holds v1.2 of it.", true},
 		"英語の文が末尾で終わる":  {"Holds it.", "Holds it.", true},
