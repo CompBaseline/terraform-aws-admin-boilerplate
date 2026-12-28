@@ -11,19 +11,19 @@ import (
 
 const (
 	orgOUs = `resource "aws_organizations_organizational_unit" "top" {
-  for_each  = toset(["Work"])
-  parent_id = local.root_id
+	for_each  = toset(["Work"])
+	parent_id = local.root_id
 }
 resource "aws_organizations_organizational_unit" "sub" {
-  for_each  = toset(["Prod"])
-  parent_id = aws_organizations_organizational_unit.top["Work"].id
+	for_each  = toset(["Prod"])
+	parent_id = aws_organizations_organizational_unit.top["Work"].id
 }
 `
 	orgAccounts = `locals {
-  member_accounts = {
-    prd = aws_organizations_organizational_unit.sub["Prod"].id
-    dev = aws_organizations_organizational_unit.top["Work"].id
-  }
+	member_accounts = {
+		prd = aws_organizations_organizational_unit.sub["Prod"].id
+		dev = aws_organizations_organizational_unit.top["Work"].id
+	}
 }
 `
 )
