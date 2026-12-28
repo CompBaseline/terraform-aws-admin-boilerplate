@@ -2,6 +2,8 @@
 //
 //	graph  図の宣言（docs/portal/diagrams.json）を plan と照らし、TerraVision の graph と注釈と、ページの材料を書く
 //	draw   graph を、網につながないコンテナへ写して描き、画像を取り出す
+//	page   図の材料、描いた図、README、アカウントの宣言から、公開するページを1枚の HTML に組む
+//	check  見本を見分けられることを確かめてから、ページの形と値を検査し、検査したバイト列を公開の tar に入れる
 //	released  起動の commit が公開済みの Release の1つであることを確かめ、版と commit を書く
 //
 // plan から部品を自動で選ぶと、線と部品が多すぎて読めない図になる。描く部品と線は人が宣言で選び、部品の数と属性は plan
@@ -35,7 +37,7 @@ const (
 	reference = "reference"
 )
 
-var errUsage = xerrors.New("usage: arch-portal graph -decl <file> -usecases <dir> -inputs <dir> -out <dir> | draw -graphs <dir> -iidfile <file> -out <dir> | released -out <file>")
+var errUsage = xerrors.New("usage: arch-portal graph -decl <file> -usecases <dir> -inputs <dir> -out <dir> | draw -graphs <dir> -iidfile <file> -out <dir> | page -graphs <dir> -images <dir> -usecases <dir> -publish true|false -release <file> -out <dir> | check -decl <file> -site <dir> -publish true|false -release <file> -out <file> | released -out <file>")
 
 // deps は、ツールの外の依存です。root はリポジトリのルート。
 type deps struct {
@@ -68,6 +70,8 @@ func run(ctx context.Context, args []string, d deps) error {
 	names := map[string][]string{
 		"graph":    {"decl", "usecases", "inputs", "out"},
 		"draw":     {"graphs", "iidfile", "out"},
+		"page":     {"graphs", "images", "usecases", "publish", "release", "out"},
+		"check":    {"decl", "site", "publish", "release", "out"},
 		"released": {"out"},
 	}[args[0]]
 	for _, n := range names {
@@ -86,6 +90,10 @@ func run(ctx context.Context, args []string, d deps) error {
 		return runGraph(d, *values["decl"], *values["usecases"], *values["inputs"], *values["out"])
 	case "draw":
 		return runDraw(ctx, d, *values["graphs"], *values["iidfile"], *values["out"])
+	case "page":
+		return runPage(d, *values["graphs"], *values["images"], *values["usecases"], *values["publish"], *values["release"], *values["out"])
+	case "check":
+		return runCheck(d, *values["decl"], *values["site"], *values["publish"], *values["release"], *values["out"])
 	default:
 		return runReleased(d, *values["out"])
 	}
@@ -147,7 +155,7 @@ func buildAll(dc decl, inputs string) (map[string]string, error) {
 			return nil, err
 		}
 		g := draw(&p, u, rs, dc.Omit, used)
-		pages = append(pages, page{Name: u.Name, Form: u.Form, Rows: g.rows, Lines: len(g.edges), Omitted: g.omitted})
+		pages = append(pages, pageOf(u, g))
 		if u.Form != formDiagram {
 			continue
 		}

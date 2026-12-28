@@ -188,6 +188,10 @@ func drawInput(dir string) (lines map[string]int, input []byte, err error) {
 			if err != nil {
 				return nil, nil, xerrors.Join(errInput, xerrors.Wrap(err, name))
 			}
+			// 描いた物と検査した物が同じだと言えるよう、渡すバイト列そのものを見る。
+			if err := checkMaterial(name+suffix, raw); err != nil {
+				return nil, nil, err
+			}
 			h := &tar.Header{Typeflag: tar.TypeReg, Name: name + suffix, Uid: nobody, Gid: nobody, Mode: 0o400, Size: int64(len(raw))}
 			if err := tw.WriteHeader(h); err != nil {
 				return nil, nil, xerrors.Wrap(err, inputTar)

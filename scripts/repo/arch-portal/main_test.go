@@ -159,6 +159,15 @@ func Test_run(t *testing.T) {
 				deps{root: root, out: io.Discard, log: io.Discard, tool: goodTool().command}))
 			assert.FileExists(t, filepath.Join(root, "tmp/images/a.svg"))
 		})
+		t.Run("page と check の旗がそろえば、公開の tar を書く", func(t *testing.T) {
+			t.Parallel()
+			root, d := siteRoot(t)
+			require.NoError(t, run(t.Context(), []string{"page", "-graphs", "tmp/graphs", "-images", "tmp/images", "-usecases", "usecases",
+				"-publish", "false", "-release", siteReleaseFile, "-out", "tmp/site"}, d))
+			require.NoError(t, run(t.Context(), []string{"check", "-decl", "decl.json", "-site", "tmp/site",
+				"-publish", "false", "-release", siteReleaseFile, "-out", siteTar}, d))
+			assert.FileExists(t, filepath.Join(root, siteTar))
+		})
 		t.Run("released の旗がそろえば、版と commit を書く", func(t *testing.T) {
 			t.Parallel()
 			root, _, d := releasedDeps(t, goodRelease(t))
@@ -177,6 +186,7 @@ func Test_run(t *testing.T) {
 			"知らない旗":          {"draw", "-x", "1"},
 			"旗が足りない":         {"draw", "-graphs", "a", "-out", "b"},
 			"commit を引数で渡した": {"released", "-out", "tmp/a.json", "-commit", relSHA},
+			"公開の指定が無い":       {"check", "-decl", "a", "-site", "b", "-release", "c", "-out", "tmp/d"},
 			"余分な引数がある":       {"draw", "-graphs", "a", "-iidfile", "b", "-out", "c", "d"},
 		} {
 			t.Run(name+"なら、使い方を返す", func(t *testing.T) {
@@ -264,7 +274,10 @@ func Test_buildAll(t *testing.T) {
 			var ps []page
 			require.NoError(t, json.Unmarshal([]byte(files[pagesFile]), &ps))
 			assert.Equal(t, []page{
-				{Name: "net", Form: formDiagram, Lines: 3, Omitted: []string{"aws_kms_alias", "aws_kms_key"}},
+				{Name: "net", Form: formDiagram, Lines: 3,
+					Parts:   []string{"main", "isolated_az1", "private_az1", "Role", "Alarms x2", "Logs", "Topic"},
+					Links:   []string{"Role → Logs（Writes）", "Alarms x2 → Topic", "Topic → Role（Assumes）"},
+					Omitted: []string{"aws_kms_alias", "aws_kms_key"}},
 				{Name: "tab", Form: formTable, Rows: []row{{Label: "予算", Count: 2}}},
 			}, ps)
 		})

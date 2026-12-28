@@ -63,8 +63,8 @@ func drawRoot(t *testing.T) string {
 	t.Helper()
 	root := gitRoot(t)
 	for _, n := range []string{"a", "b"} {
-		put(t, root, "tmp/graphs/"+n+graphSuffix, "graph "+n)
-		put(t, root, "tmp/graphs/"+n+annotationSuffix, "notes "+n)
+		put(t, root, "tmp/graphs/"+n+graphSuffix, `"graph `+n+`"`)
+		put(t, root, "tmp/graphs/"+n+annotationSuffix, `"notes `+n+`"`)
 	}
 	put(t, root, "tmp/graphs/pages.json", pagesAB)
 	put(t, root, "tmp/image.iid", testImage+"\n")
@@ -234,13 +234,23 @@ func Test_drawInput(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, map[string]int{"a": 1, "b": 0}, lines)
 			assert.Equal(t, map[string]string{
-				"a.tvg.json": "graph a", "a.annotation.json": "notes a", "b.tvg.json": "graph b", "b.annotation.json": "notes b",
+				"a.tvg.json": `"graph a"`, "a.annotation.json": `"notes a"`, "b.tvg.json": `"graph b"`, "b.annotation.json": `"notes b"`,
 			}, untar(t, input))
 		})
 	})
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+		t.Run("材料に禁じる値が在れば、コンテナへ渡さずに落ちる", func(t *testing.T) {
+			t.Parallel()
+			for _, suffix := range []string{graphSuffix, annotationSuffix} {
+				root := drawRoot(t)
+				put(t, root, "tmp/graphs/b"+suffix, `{"arn:aws:s3:::x": []}`)
+				_, input, err := drawInput(filepath.Join(root, "tmp/graphs"))
+				require.ErrorIs(t, err, errValue)
+				assert.Empty(t, input)
+			}
+		})
 		t.Run("graph が1つも無ければ落ちる", func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()

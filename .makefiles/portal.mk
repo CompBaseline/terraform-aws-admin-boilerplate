@@ -24,6 +24,17 @@ portal-draw: portal-graph
 	@$(call RUN_SCRIPT_HOST,toolchain/compose-run,check-build -target portal_tools -tag portal-tools -iidfile $(PORTAL_OUT)/image.iid portal_tool_runner)
 	@$(call RUN_SCRIPT_HOST,repo/arch-portal,draw -graphs "$(PORTAL_OUT)/graphs" -iidfile $(PORTAL_OUT)/image.iid -out "$(PORTAL_OUT)/images")
 
+.PHONY: portal-site ## 構成図のページを作り、公開前の検査をして、公開する tar に入れる（PORTAL_PUBLISH=true|false が必須。公開はしない）
+# host(repo/arch-portal): git — 公開する形（PORTAL_PUBLISH=true）で、HEAD と差分の有無を読む
+portal-site: portal-publish-arg portal-draw
+	@$(call RUN_SCRIPT_HOST,repo/arch-portal,page -graphs "$(PORTAL_OUT)/graphs" -images "$(PORTAL_OUT)/images" -usecases usecases -publish "$(PORTAL_PUBLISH)" -release "$(PORTAL_OUT)/release.json" -out "$(PORTAL_OUT)/site")
+	@$(call RUN_SCRIPT_HOST,repo/arch-portal,check -decl $(PORTAL_DECL) -site "$(PORTAL_OUT)/site" -publish "$(PORTAL_PUBLISH)" -release "$(PORTAL_OUT)/release.json" -out "$(PORTAL_OUT)/artifact/artifact.tar")
+
+# 描く前に落とす。
+.PHONY: portal-publish-arg
+portal-publish-arg:
+	@$(if $(filter _true_ _false_,_$(PORTAL_PUBLISH)_),,$(error PORTAL_PUBLISH は true か false です（公開する形のページは true）)):
+
 .PHONY: portal-released ## 起動の commit が、公開済みのリリースの1つであることを確かめる（構成図の公開の前。GitHub を読むだけ）
 # host(repo/arch-portal): git,github — origin のタグを git で、Release と記録を gh で読む
 portal-released:

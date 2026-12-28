@@ -190,6 +190,9 @@ func parseDecl(raw []byte) (decl, error) {
 	return d, p.err(errDecl)
 }
 
+// problemMark は、誤りの1件ずつの行の先頭です。
+const problemMark = "  - "
+
 // problems は、見つけた誤りを貯めて、まとめて1つのエラーにします。
 type problems []string
 
@@ -202,7 +205,7 @@ func (p problems) err(kind error) error {
 		return nil
 	}
 
-	return xerrors.Wrap(kind, "\n  - "+strings.Join(p, "\n  - "))
+	return xerrors.Wrap(kind, "\n"+problemMark+strings.Join(p, "\n"+problemMark))
 }
 
 func checkOmission(p *problems, where string, o omission) {
