@@ -1,10 +1,10 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func Test_remaining(t *testing.T) {
@@ -121,6 +121,18 @@ func Test_remainingChecks(t *testing.T) {
 		assert.Contains(t, got, "plan-admin-workload がありません")
 		assert.Len(t, remainingChecks(tree{}), 1)
 	})
+
+	t.Run("残る plan の plan_env が別の env を指すか、plan の検査が無ければ落ちる", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, joined(remainingChecks(swap(t, sample(t, true), checksFile, `"plan_env": "admin"`, `"plan_env": "dev"`))), "admin ではありません（dev）")
+		assert.Contains(t, joined(remainingChecks(tree{checksFile: `{"checks": []}`})), "terraform-plan-admin がありません")
+	})
+
+	t.Run("plan_env を持つ検査は、名前が違っても plan の検査に数える", func(t *testing.T) {
+		t.Parallel()
+		s := swap(t, sample(t, true), checksFile, `"name": "go-test"`, `"name": "other", "plan_env": "dev"`)
+		assert.Contains(t, joined(remainingChecks(s)), "一覧に無い other")
+	})
 }
 
 func Test_remainingEnvironments(t *testing.T) {
@@ -129,6 +141,7 @@ func Test_remainingEnvironments(t *testing.T) {
 	t.Run("読めなければ所見になる", func(t *testing.T) {
 		t.Parallel()
 		assert.Len(t, remainingEnvironments(tree{}), 1)
+		assert.Contains(t, joined(remainingEnvironments(tree{environmentsFile: "[]"})), "admin-plan がありません")
 		assert.Empty(t, remainingEnvironments(sample(t, true)))
 	})
 }
@@ -139,6 +152,9 @@ func Test_remainingBranches(t *testing.T) {
 	for name, body := range map[string]string{
 		"読めない":       `{`,
 		"行が無い":       `{"deploy": []}`,
+		"branch が違う": `{"deploy": [{"branch": "dev", "env": "admin", "release_base": true}]}`,
+		"env が違う":    `{"deploy": [{"branch": "admin", "env": "dev", "release_base": true}]}`,
+		"後ろに余りが在る":   `{"deploy": [{"branch": "admin", "env": "admin", "release_base": true}, {"branch": "develop", "env": "dev"}]}`,
 		"after が残った": `{"deploy": [{"branch": "admin", "env": "admin", "release_base": true, "after": ["develop"]}]}`,
 	} {
 		t.Run(name+"なら所見になる", func(t *testing.T) {
@@ -156,6 +172,11 @@ func Test_remainingMock(t *testing.T) {
 		assert.Contains(t, joined(remainingMock(swap(t, sample(t, true), policyDeclFile, "env/admin/identity", "env/admin"))), "dir が env/admin です")
 		assert.Len(t, remainingMock(tree{}), 1)
 	})
+
+	t.Run("root の key の名前だけが違っても名指す", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, joined(remainingMock(swap(t, sample(t, true), policyDeclFile, "\"env-admin-identity\"", "\"other\""))), "一覧に無い other")
+	})
 }
 
 func Test_remainingCalls(t *testing.T) {
@@ -164,6 +185,14 @@ func Test_remainingCalls(t *testing.T) {
 	t.Run("読めない root の .tf は所見になる", func(t *testing.T) {
 		t.Parallel()
 		assert.Len(t, remainingCalls(tree{"env/admin/main.tf": "a {"}), 1)
+	})
+
+	t.Run(".tf でないファイルは読まない", func(t *testing.T) {
+		t.Parallel()
+		s := sample(t, true)
+		want := remainingCalls(s)
+		s["env/admin/README.md"] = "# a {"
+		assert.Equal(t, want, remainingCalls(s))
 	})
 }
 
@@ -175,6 +204,28 @@ func Test_remainingPolicies(t *testing.T) {
 		s := sample(t, true)
 		s[makeFile] += "POLICY_NAMESPACES_DEV_IDENTITY := plan.a\n"
 		assert.Equal(t, "ci.mk の Policy の一覧: 一覧に無い DEV_IDENTITY が在ります", joined(remainingPolicies(s)))
+	})
+
+	t.Run("後ろで別の書き方で上書きすれば、2度の代入として落ちる", func(t *testing.T) {
+		t.Parallel()
+		s := sample(t, true)
+		s[makeFile] += "override POLICY_NAMESPACES_ADMIN_WORKLOAD =\n"
+		assert.Contains(t, joined(remainingPolicies(s)), "ADMIN_WORKLOAD に2度代入しています")
+	})
+
+	t.Run("一覧が1つも無ければ落ちる", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, joined(remainingPolicies(tree{})), "ADMIN_IDENTITY がありません")
+	})
+
+	t.Run("一覧を2度の代入に分ければ、後の1つだけを読んで落ちる", func(t *testing.T) {
+		t.Parallel()
+		s := sample(t, true)
+		all := wantPolicies["ADMIN_IDENTITY"]
+		s = swap(t, s, makeFile, strings.Join(all, " "), all[0]+"\nPOLICY_NAMESPACES_ADMIN_IDENTITY := "+strings.Join(all[1:], " "))
+		got := joined(remainingPolicies(s))
+		assert.Contains(t, got, "ADMIN_IDENTITY に2度代入しています")
+		assert.Contains(t, got, all[0]+" がありません")
 	})
 }
 
@@ -189,6 +240,15 @@ func Test_remainingValues(t *testing.T) {
 		assert.Contains(t, got, "pending_envs: prd がありません")
 		assert.Contains(t, got, "finops の except: 一覧に無い admin")
 		assert.Contains(t, got, "account-baseline がありません")
-		require.Len(t, remainingValues(tree{}), 1)
+		assert.Contains(t, joined(remainingValues(tree{})), rootDeclFile+": 読めません")
+	})
+
+	t.Run("拒否を確かめ始める時点が1つも読めなければ、3種別を名指す", func(t *testing.T) {
+		t.Parallel()
+		s := sample(t, true)
+		delete(s, registryFile)
+		got := joined(remainingValues(s))
+		assert.Contains(t, got, "ops-apply=DeniedAfterStage2 がありません")
+		assert.Contains(t, got, "ops-verify=DeniedAfterStage2 がありません")
 	})
 }

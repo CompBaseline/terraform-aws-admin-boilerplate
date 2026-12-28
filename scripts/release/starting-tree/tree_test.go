@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/testenv"
 )
 
 func Test_openTree(t *testing.T) {
@@ -41,6 +43,15 @@ func Test_openTree(t *testing.T) {
 
 		boom := errors.New("boom")
 		_, err := openTree(t.TempDir(), func(...string) (string, error) { return "", boom })
+		require.ErrorIs(t, err, boom)
+
+		_, err = openTree(t.TempDir(), func(args ...string) (string, error) {
+			if args[0] == "status" {
+				return "", nil
+			}
+
+			return "", boom
+		})
 		require.ErrorIs(t, err, boom)
 	})
 }
@@ -142,6 +153,32 @@ func Test_tree_read(t *testing.T) {
 		_, err = tr.read("a")
 		require.ErrorIs(t, err, errShape)
 	})
+
+	t.Run("追跡しているリンクは、読まず消さず errShape", func(t *testing.T) {
+		t.Parallel()
+		root := repo(t, map[string]string{"d/a": "1"})
+		require.NoError(t, os.Symlink("a", filepath.Join(root, "d", "l")))
+		git := runGit(root)
+		_, err := git("add", "-A")
+		require.NoError(t, err)
+
+		tr := &tree{root: root, git: git, tracked: map[string]bool{"d/a": true, "d/l": true}, edits: map[string]string{}, removed: map[string]bool{}}
+		_, err = tr.read("d/l")
+		require.ErrorIs(t, err, errShape)
+		require.ErrorIs(t, tr.remove("d/l"), errShape)
+		require.ErrorIs(t, tr.removeDir("d"), errShape)
+		assert.False(t, tr.removed["d/l"])
+	})
+
+	t.Run("通常のファイルを読めなければ、その誤りを返す", func(t *testing.T) {
+		t.Parallel()
+		testenv.RequireNonRoot(t, "root は権限の無いファイルも読める")
+
+		tr := opened(t, map[string]string{"a": "1"})
+		require.NoError(t, os.Chmod(filepath.Join(tr.root, "a"), 0))
+		_, err := tr.read("a")
+		require.ErrorIs(t, err, os.ErrPermission)
+	})
 }
 
 func Test_tree_regular(t *testing.T) {
@@ -176,6 +213,13 @@ func Test_tree_edit(t *testing.T) {
 		require.NoError(t, tr.edit("a", func(s string) (string, error) { return s + "2", nil }))
 		assert.Equal(t, "12", tr.edits["a"])
 	})
+
+	t.Run("開いた後に消えたファイルは、その誤りを返す", func(t *testing.T) {
+		t.Parallel()
+		tr := opened(t, map[string]string{"a": "1"})
+		require.NoError(t, os.Remove(filepath.Join(tr.root, "a")))
+		require.ErrorIs(t, tr.edit("a", func(s string) (string, error) { return s + "2", nil }), os.ErrNotExist)
+	})
 }
 
 func Test_tree_remove(t *testing.T) {
@@ -209,11 +253,23 @@ func Test_tree_removeDir(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Join(tr.root, "env/dev/.terraform"), 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(tr.root, "env/dev/.terraform/x"), nil, 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(tr.root, "env/dev/my.tfvars"), nil, 0o600))
-		require.ErrorContains(t, tr.removeDir("env/dev"), "my.tfvars")
+		err := tr.removeDir("env/dev")
+		require.ErrorIs(t, err, errShape)
+		require.ErrorContains(t, err, "my.tfvars")
 		assert.Empty(t, tr.removed)
 
 		require.NoError(t, os.Remove(filepath.Join(tr.root, "env/dev/my.tfvars")))
 		require.NoError(t, tr.removeDir("env/dev"))
+	})
+
+	t.Run("追跡していないファイルを数えられなければ、その誤りを返し、何も消さない", func(t *testing.T) {
+		t.Parallel()
+
+		boom := errors.New("boom")
+		tr := opened(t, map[string]string{"env/dev/a": ""})
+		tr.git = func(...string) (string, error) { return "", boom }
+		require.ErrorIs(t, tr.removeDir("env/dev"), boom)
+		assert.Empty(t, tr.removed)
 	})
 
 	t.Run("消すファイルが0件なら errShape", func(t *testing.T) {

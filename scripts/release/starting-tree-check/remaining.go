@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	policyRow = regexp.MustCompile(`(?m)^POLICY_NAMESPACES_([A-Z_]+) := (.*)$`)
+	policyRow = regexp.MustCompile(`(?m)^\s*(?:(?:override|export)\s+)*POLICY_NAMESPACES_([A-Z_]+)\s*[:+?]*=\s*(.*)$`)
 	denyRow   = regexp.MustCompile(`EnvRole: "(ops-[a-z]+)", AssumeDeniedFrom: (\w+)\}`)
 )
 
@@ -106,16 +106,20 @@ func remainingChecks(t tree) []string {
 		return bad
 	}
 
-	var names, contexts []string
+	var names, contexts, out []string
 
 	for _, c := range decl.Checks {
 		if c.PlanEnv != "" || strings.HasPrefix(c.Name, "terraform-plan-") {
 			names = append(names, c.Name)
 			contexts = append(contexts, c.Contexts...)
+
+			if c.PlanEnv != "admin" {
+				out = append(out, fmt.Sprintf("plan の検査 %s の plan_env が admin ではありません（%s）", c.Name, c.PlanEnv))
+			}
 		}
 	}
 
-	return append(sameSet("plan の検査", wantPlanChecks, names), sameSet("plan の必須の context", wantPlanContexts, contexts)...)
+	return slices.Concat(out, sameSet("plan の検査", wantPlanChecks, names), sameSet("plan の必須の context", wantPlanContexts, contexts))
 }
 
 func remainingEnvironments(t tree) []string {
@@ -210,13 +214,19 @@ func remainingCalls(t tree) []string {
 }
 
 func remainingPolicies(t tree) []string {
+	var out []string
+
 	got := map[string][]string{}
 
 	for _, m := range policyRow.FindAllStringSubmatch(t[makeFile], -1) {
-		got[m[1]] = append(got[m[1]], strings.Fields(m[2])...)
+		if _, twice := got[m[1]]; twice {
+			out = append(out, "ci.mk の "+m[1]+" に2度代入しています。効くのは後のほうだけです")
+		}
+
+		got[m[1]] = strings.Fields(m[2])
 	}
 
-	out := sameSet("ci.mk の Policy の一覧", slices.Collect(maps.Keys(wantPolicies)), slices.Collect(maps.Keys(got)))
+	out = append(out, sameSet("ci.mk の Policy の一覧", slices.Collect(maps.Keys(wantPolicies)), slices.Collect(maps.Keys(got)))...)
 
 	for _, k := range slices.Sorted(maps.Keys(wantPolicies)) {
 		out = append(out, sameSet("ci.mk の "+k+" の Policy", wantPolicies[k], got[k])...)

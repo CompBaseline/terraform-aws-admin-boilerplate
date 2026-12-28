@@ -7,6 +7,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
 )
 
 var errHCL = errors.New("HCL を読めません")
@@ -76,6 +77,10 @@ func usecaseCalls(src string) ([]string, error) {
 		v, diags := a.Expr.Value(nil)
 		if diags.HasErrors() {
 			return nil, errors.Join(errHCL, diags)
+		}
+
+		if v.IsNull() || v.Type() != cty.String {
+			return nil, errHCL
 		}
 
 		if _, u, found := strings.Cut(v.AsString(), "/usecases/"); found {

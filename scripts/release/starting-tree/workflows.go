@@ -213,6 +213,7 @@ func checkNeeds(src string, names []string) error {
 func dropMakeTargets(t *tree, members []string) error {
 	return t.edit(makeFile, func(src string) (string, error) {
 		targets, lists := makeNames(members)
+		allTargets, allLists := maps.Clone(targets), maps.Clone(lists)
 
 		var (
 			out  []string
@@ -228,6 +229,10 @@ func dropMakeTargets(t *tree, members []string) error {
 					drop, env = m[1], want
 
 					continue
+				}
+
+				if _, twice := allTargets[m[1]]; twice {
+					return "", xerrors.Wrapf(errShape, "target %s が2つ以上在ります", m[1])
 				}
 			}
 
@@ -245,7 +250,11 @@ func dropMakeTargets(t *tree, members []string) error {
 				continue
 			}
 
-			if m := policyList.FindStringSubmatch(line); m != nil && lists[m[1]+"_"+m[2]] {
+			if m := policyList.FindStringSubmatch(line); m != nil && allLists[m[1]+"_"+m[2]] {
+				if !lists[m[1]+"_"+m[2]] {
+					return "", xerrors.Wrapf(errShape, "Policy の一覧 %s_%s が2つ以上在ります", m[1], m[2])
+				}
+
 				delete(lists, m[1]+"_"+m[2])
 
 				continue

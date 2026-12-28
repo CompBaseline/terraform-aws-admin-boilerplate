@@ -56,6 +56,17 @@ func Test_childrenAt(t *testing.T) {
 		_, _, err := childrenAt(`[1`, 0)
 		require.ErrorIs(t, err, errShape)
 	})
+
+	for name, src := range map[string]string{
+		"空文字列":       "",
+		"文字列でない key": "{1:2}",
+	} {
+		t.Run(name+"は errShape", func(t *testing.T) {
+			t.Parallel()
+			_, _, err := childrenAt(src, 0)
+			require.ErrorIs(t, err, errShape)
+		})
+	}
 }
 
 func Test_skip(t *testing.T) {
@@ -116,6 +127,12 @@ func Test_dropChildren(t *testing.T) {
 		_, _, err := dropChildren(`[1]`, func(string, string) (bool, error) { return false, errShape })
 		require.ErrorIs(t, err, errShape)
 	})
+
+	t.Run("指す先が無ければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := dropChildren(`{"a": []}`, func(string, string) (bool, error) { return false, nil }, "b")
+		require.ErrorIs(t, err, errShape)
+	})
 }
 
 func Test_replaceValue(t *testing.T) {
@@ -133,6 +150,12 @@ func Test_replaceValue(t *testing.T) {
 		_, err := replaceValue(`{"a": 1}`, "2", "b")
 		require.ErrorIs(t, err, errShape)
 	})
+
+	t.Run("親が object でなければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := replaceValue(`{"a": 1}`, "2", "a", "b")
+		require.ErrorIs(t, err, errShape)
+	})
 }
 
 func Test_appendMember(t *testing.T) {
@@ -148,6 +171,12 @@ func Test_appendMember(t *testing.T) {
 	t.Run("空の object は errShape", func(t *testing.T) {
 		t.Parallel()
 		_, err := appendMember("{}", `"c": 3`)
+		require.ErrorIs(t, err, errShape)
+	})
+
+	t.Run("足す先が object でなければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := appendMember(`{"a": 1}`, `"b": 1`, "a")
 		require.ErrorIs(t, err, errShape)
 	})
 }

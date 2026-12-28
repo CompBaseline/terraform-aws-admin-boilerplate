@@ -19,6 +19,7 @@ var (
 	section    = regexp.MustCompile(`^\[([a-z_]+)\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\]\s*$`)
 	quotedWord = regexp.MustCompile(`"([^"]*)"`)
 	channelRow = regexp.MustCompile(`^"job:([^:"]+):([^"]+)"\s*=`)
+	jobKey     = regexp.MustCompile(`^\s*["']?job:`)
 )
 
 // part は、egress の宣言の1つの表です。lead は、すぐ上に続くコメントです。
@@ -58,7 +59,7 @@ func (p *part) setList(key string, values []string) error {
 	return xerrors.Wrapf(errShape, "%s の %s が1行ではありません", p.name, key)
 }
 
-// goneJob は、`<ファイル>:<job>` の形の参照が、消した workflow か消した job を指すかを返します。
+// goneJob は、`<ファイル>:<job>` の形の参照が、消した workflow か消した job を指すかを判定する関数を返します。
 func (t *tree) goneJob(members []string) func(ref string) bool {
 	jobs := map[string][]string{driftFile: driftJobs(members), planGateFile: planGateJobs(members)}
 
@@ -69,15 +70,29 @@ func (t *tree) goneJob(members []string) func(ref string) bool {
 	}
 }
 
+// dropChannels は、消した job の通知先の行を外します。job の行なのに決まった形で書かれていない行は errShape（外し損ねる）。
+func dropChannels(src string, gone func(string) bool) (string, error) {
+	var out []string
+
+	for line := range strings.SplitSeq(src, "\n") {
+		m := channelRow.FindStringSubmatch(line)
+
+		switch {
+		case m == nil && jobKey.MatchString(line):
+			return "", xerrors.Wrapf(errShape, "通知先の行を読めません: %s", line)
+		case m == nil || !gone(m[1]+":"+m[2]):
+			out = append(out, line)
+		}
+	}
+
+	return strings.Join(out, "\n"), nil
+}
+
 func editJobDeclarations(t *tree, members []string) error {
 	gone := t.goneJob(members)
 
 	if err := t.edit(channelsFile, func(src string) (string, error) {
-		return strings.Join(slices.DeleteFunc(strings.Split(src, "\n"), func(l string) bool {
-			m := channelRow.FindStringSubmatch(l)
-
-			return m != nil && gone(m[1]+":"+m[2])
-		}), "\n"), nil
+		return dropChannels(src, gone)
 	}); err != nil {
 		return err
 	}
@@ -90,7 +105,7 @@ func editJobDeclarations(t *tree, members []string) error {
 	return t.edit(egressdecl.File, func(src string) (string, error) { return editEgress(src, members, gone, used) })
 }
 
-// usedTypes は、残る root ごとに、使う型の表の名前を返します。egressdecl は木をディスクから読むので、変更を当てた .tf だけの
+// usedTypes は、残る root ごとに、使う型の表の名前を返します。egressdecl は木をディスクから読むので、変更を当てた .tf と宣言だけの
 // 写しを読ませます。
 func usedTypes(t *tree) (map[string][]string, error) {
 	dir, cleanup, err := workdir.Temp("", "starting-tree-")
@@ -178,11 +193,23 @@ func splitParts(src string) ([]string, []part) {
 
 // editEgress は、消した root と job の表を外し、残る root がどれも使わない型の表と、残る job が要らなくなったクラスを外します。
 func editEgress(src string, members []string, gone func(string) bool, used map[string][]string) (string, error) {
+	for line := range strings.SplitSeq(src, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "[") && !section.MatchString(line) {
+			return "", xerrors.Wrapf(errShape, "表の見出しを読めません: %s", line)
+		}
+	}
+
 	head, parts := splitParts(src)
 
 	goneRoots := make([]string, 0, 2*len(members)) //nolint:mnd // env ごとに workload と identity の2つ
 	for _, env := range members {
 		goneRoots = append(goneRoots, rootDirs(env)...)
+	}
+
+	for _, root := range goneRoots {
+		if !slices.ContainsFunc(parts, func(p part) bool { return p.kind == "root" && p.name == root }) {
+			return "", xerrors.Wrapf(errShape, "root %s の表がありません", root)
+		}
 	}
 
 	parts = slices.DeleteFunc(parts, func(p part) bool {

@@ -28,7 +28,9 @@ func Test_dropWorkflows(t *testing.T) {
 
 		files := completeFiles()
 		files[workflowDir+"new-kind-stg.yaml"] = ""
-		require.ErrorContains(t, dropWorkflows(opened(t, files), pendingenvs.Members()), "new-kind-stg.yaml")
+		err := dropWorkflows(opened(t, files), pendingenvs.Members())
+		require.ErrorIs(t, err, errShape)
+		assert.ErrorContains(t, err, "new-kind-stg.yaml")
 	})
 
 	t.Run("種類の1つが欠けていれば errShape", func(t *testing.T) {
@@ -36,6 +38,22 @@ func Test_dropWorkflows(t *testing.T) {
 
 		files := completeFiles()
 		delete(files, workflowDir+"terraform-unlock-prd.yaml")
+		require.ErrorIs(t, dropWorkflows(opened(t, files), pendingenvs.Members()), errShape)
+	})
+
+	t.Run("workflow の外の、env の名前で終わるファイルは見ない", func(t *testing.T) {
+		t.Parallel()
+		files := completeFiles()
+		files["docs/example-dev.yaml"] = ""
+		tr := opened(t, files)
+		require.NoError(t, dropWorkflows(tr, pendingenvs.Members()))
+		assert.False(t, tr.removed["docs/example-dev.yaml"])
+	})
+
+	t.Run("残る workflow に消す job が1つ無ければ errShape", func(t *testing.T) {
+		t.Parallel()
+		files := completeFiles()
+		files[driftFile] = strings.Replace(files[driftFile], "  drift-stg-workload:", "  other:", 1)
 		require.ErrorIs(t, dropWorkflows(opened(t, files), pendingenvs.Members()), errShape)
 	})
 }
@@ -95,6 +113,18 @@ func Test_dropJobs(t *testing.T) {
 		require.ErrorIs(t, err, errShape)
 	})
 
+	for name, bad := range map[string]string{
+		"引用符付きの job":  strings.Replace(src, "  a:\n", "  \"a\":\n", 1),
+		"flow の jobs": "jobs: {a: {}, b: {}}\n",
+	} {
+		t.Run(name+"は、行で外せず errShape", func(t *testing.T) {
+			t.Parallel()
+			_, err := dropJobs(bad, []string{"a"})
+			require.ErrorIs(t, err, errShape)
+			assert.ErrorContains(t, err, "残った job")
+		})
+	}
+
 	t.Run("書き換えられない形の needs に消す job が残れば errShape", func(t *testing.T) {
 		t.Parallel()
 		_, err := dropJobs(strings.Replace(src, "needs: [a, c]", "needs:\n      - a\n      - c", 1), []string{"a"})
@@ -106,6 +136,17 @@ func Test_dropJobs(t *testing.T) {
 		_, err := dropJobs(src, []string{"a", "c"})
 		require.ErrorIs(t, err, errShape)
 	})
+
+	for name, src := range map[string]string{
+		"YAML でない":    "jobs: [",
+		"job がすべて消える": "jobs:\n  a:\n    x: 1\n",
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			_, err := dropJobs(src, []string{"a"})
+			require.ErrorIs(t, err, errShape)
+		})
+	}
 }
 
 func Test_dropNeeds(t *testing.T) {
@@ -125,6 +166,11 @@ func Test_checkNeeds(t *testing.T) {
 		t.Parallel()
 		require.NoError(t, checkNeeds("jobs:\n  b:\n    needs: c\n", []string{"a"}))
 		require.ErrorIs(t, checkNeeds("jobs:\n  b:\n    needs: a\n", []string{"a"}), errShape)
+	})
+
+	t.Run("YAML でなければ errShape", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, checkNeeds("jobs: [", []string{"a"}), errShape)
 	})
 }
 
@@ -163,7 +209,11 @@ func Test_dropMakeTargets(t *testing.T) {
 
 			return s[:i] + strings.Replace(s[i:], "CI_X,dev)", "CI_X,admin)", 1)
 		},
-		"区間に別の行が混ざる": func(s string) string { return strings.Replace(s, "ci-opsplan-dev:\n", "ci-opsplan-dev:\nother:\n", 1) },
+		"target が2つ在る": func(s string) string {
+			return s + "\n.PHONY: ci-opsplan-dev ## x\nci-opsplan-dev:\n\t@$(call CI_X,dev)\n"
+		},
+		"Policy の一覧が2つ在る": func(s string) string { return s + "\nPOLICY_NAMESPACES_DEV_WORKLOAD := plan.b\n" },
+		"区間に別の行が混ざる":      func(s string) string { return strings.Replace(s, "ci-opsplan-dev:\n", "ci-opsplan-dev:\nother:\n", 1) },
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()

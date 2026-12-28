@@ -61,7 +61,7 @@ var (
 		"aws_ecr_registry_scanning_configuration", "aws_emr_", "aws_regions", "aws_sqs_", "aws_ssm_service_setting",
 		"aws_vpc_", "aws_vpcs",
 	}
-	// goneBlocks は、env/admin のファイルごとの、消えてよいブロックです。残るブロックは、中身が1文字も変わってはならない。
+	// goneBlocks は、env/admin のファイルごとの、消えてよいブロックです。
 	goneBlocks = map[string][]string{
 		"env/admin/main.tf": {
 			"data.aws_kms_key.config_delivery", "data.aws_region.current", "data.aws_ssm_parameter.account_ids",

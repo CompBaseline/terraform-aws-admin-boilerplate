@@ -89,6 +89,18 @@ func Test_compareJSON(t *testing.T) {
 		t.Parallel()
 		assert.Len(t, compareJSON(tree{}, tree{}), 2*5)
 	})
+
+	t.Run("残る行の、名前のほかの値が変われば落ちる", func(t *testing.T) {
+		t.Parallel()
+		for file, c := range map[string][2]string{
+			environmentsFile: {`"name": "admin-ops-approve"`, `"name": "admin-ops-approve", "reviewers": ["o"]`},
+			branchesFile:     {`"env": "admin"`, `"env": "admin", "from": ["x"]`},
+			rootDeclFile:     {`"management_env": "admin"`, `"management_env": "other"`},
+			checksFile:       {`"scripts/**"`, `"other/**"`},
+		} {
+			assert.Contains(t, joined(compareJSON(sample(t, false), swap(t, sample(t, true), file, c[0], c[1]))), file)
+		}
+	})
 }
 
 func Test_dig(t *testing.T) {
@@ -129,6 +141,11 @@ func Test_compareBlocks(t *testing.T) {
 		assert.Contains(t, joined(compareBlocks(before, sample(t, true))), "output.config_delivery がありません")
 	})
 
+	t.Run("前後とも空なら落ちる", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, joined(compareBlocks(tree{}, tree{})), identityFile+": 完成の木に、ブロックが1つもありません")
+	})
+
 	t.Run("鍵の参照のほかの値を変えれば落ちる", func(t *testing.T) {
 		t.Parallel()
 		after := swap(t, sample(t, true), identityFile, "state-backend", "state-other")
@@ -152,6 +169,7 @@ func Test_compareRegistry(t *testing.T) {
 		assert.Empty(t, compareRegistry(sample(t, false), after))
 		after[registryFile] += "x\n"
 		assert.Len(t, compareRegistry(sample(t, false), after), 1)
+		assert.Len(t, compareRegistry(tree{}, tree{}), 1, "宣言が無い")
 	})
 }
 
@@ -165,6 +183,13 @@ func Test_compareMake(t *testing.T) {
 		_, kept, _ := strings.Cut(before, "\n\n")
 		assert.Empty(t, compareMake(before, kept))
 		assert.Len(t, compareMake(before, strings.TrimPrefix(kept, "# 見出し\n")), 1)
+		assert.Len(t, compareMake("", ""), 1, "ファイルが無い")
+	})
+
+	t.Run("ci- で始まらない target は、env の名前で終わっても残す", func(t *testing.T) {
+		t.Parallel()
+		const src = ".PHONY: setup-dev ## a\nsetup-dev:\n\t@x\n"
+		assert.Empty(t, compareMake(src, src))
 	})
 }
 
@@ -197,6 +222,7 @@ func Test_compareChannels(t *testing.T) {
 		before := "\"job:deploy-gate-dev.yaml:a\" = \"x\"\n\"job:a.yaml:b\" = \"x\""
 		assert.Empty(t, compareChannels(before, "\"job:a.yaml:b\" = \"x\""))
 		assert.Len(t, compareChannels(before, "\"job:a.yaml:b\" = \"y\""), 1)
+		assert.Len(t, compareChannels("", ""), 1, "宣言が無い")
 	})
 }
 
@@ -224,6 +250,20 @@ func Test_compareEgress(t *testing.T) {
 		assert.Contains(t, joined(compareEgress(before, before)), "job.a.yaml:b", "外し忘れ")
 		assert.Contains(t, joined(compareEgress(before+"n = 1\n", strings.Replace(before, `, "aws-baseline"`, "", 1)+"n = 2\n")), "type.aws_iam_")
 		assert.Contains(t, joined(compareEgress(before, strings.Split(before, "[type.")[0])), "type.aws_iam_ がありません")
+		assert.Len(t, compareEgress("", ""), 1, "宣言が無い")
+	})
+
+	t.Run("残る root から、消えた job の参照だけが減るのは通す", func(t *testing.T) {
+		t.Parallel()
+		const src = "[root.\"env/admin\"]\njobs = [\"terraform-drift.yaml:drift-admin-workload\", \"terraform-drift.yaml:drift-dev-workload\"]\n"
+		assert.Empty(t, compareEgress(src, strings.Replace(src, ", \"terraform-drift.yaml:drift-dev-workload\"", "", 1)))
+		assert.Len(t, compareEgress(src, src), 1, "外し忘れ")
+	})
+
+	t.Run("引用符の無い値の変化も落ちる", func(t *testing.T) {
+		t.Parallel()
+		assert.Len(t, compareEgress("[class.a]\nhosts = []\n", "[class.a]\nincludes = []\n"), 1)
+		assert.Len(t, compareEgress("[class.a]\nhosts = [\"a\"]\n", "[class.a]\nhosts = [\"a\"\n"), 1)
 	})
 }
 
@@ -261,6 +301,12 @@ func Test_compareWorkflow(t *testing.T) {
 		assert.Len(t, compareWorkflow("f", wide, got, []string{"a"}, false), 1)
 		assert.Len(t, compareWorkflow("f", before, strings.Replace(got, "domains: d", "domains: d e", 1), []string{"a"}, true), 1)
 		assert.Len(t, compareWorkflow("f", before, strings.Replace(after, ", workflow_dispatch: {}", "", 1), []string{"a"}, true), 1)
+	})
+
+	t.Run("残る job の1つだけの needs が消える job を指せば落ちる", func(t *testing.T) {
+		t.Parallel()
+		one := strings.Replace(before, "[a, c]", "a", 1)
+		assert.Contains(t, joined(compareWorkflow("f", one, strings.Replace(one, "  a: {}\n", "", 1), []string{"a"}, false)), "needs")
 	})
 
 	t.Run("消えるはずの job が完成の木に無いか、読めなければ所見になる", func(t *testing.T) {

@@ -175,7 +175,6 @@ func appendMember(src, member string, path ...string) (string, error) {
 	return src[:last.end] + "," + indent + member + src[last.end:], nil
 }
 
-// valid は、書き換えた後も JSON として読めることを確かめます。
 func valid(src string) (string, error) {
 	if !json.Valid(bytes.TrimSpace([]byte(src))) {
 		return "", xerrors.Wrap(errShape, "書き換えた後の JSON を読めません")

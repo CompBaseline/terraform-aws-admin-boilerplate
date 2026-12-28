@@ -129,7 +129,7 @@ func dropBlocks(src string, want []block) (string, error) {
 			drop[i] = true
 		}
 
-		// 後ろの空行を1つ一緒に外す。残すと、terraform fmt は通るが、空行が重なる。
+		// 残すと、前後の空行が重なる。terraform fmt はそれを直さない。
 		if last+1 < len(lines) && lines[last+1] == "" {
 			drop[last+1] = true
 		}

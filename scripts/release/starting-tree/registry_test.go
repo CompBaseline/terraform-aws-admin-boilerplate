@@ -34,4 +34,23 @@ func Test_editRegistry(t *testing.T) {
 			require.ErrorIs(t, editRegistry(opened(t, files)), errShape)
 		})
 	}
+
+	t.Run("件数が同じでも種別が違えば errShape", func(t *testing.T) {
+		t.Parallel()
+		files := completeFiles()
+		files[registryFile] = strings.Replace(files[registryFile], "Name: OpsVerify", "Name: Plan", 1)
+		require.NotEqual(t, completeFiles()[registryFile], files[registryFile])
+		require.ErrorIs(t, editRegistry(opened(t, files)), errShape)
+	})
+
+	t.Run("文字列を key に持つほかの map は触らない", func(t *testing.T) {
+		t.Parallel()
+		const other = "\nvar other = map[string]string{\"x\": \"y\"}\n"
+
+		files := completeFiles()
+		files[registryFile] += other
+		tr := opened(t, files)
+		require.NoError(t, editRegistry(tr))
+		assert.Contains(t, tr.edits[registryFile], other)
+	})
 }

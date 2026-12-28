@@ -43,7 +43,7 @@ var (
 	commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
-// tree は、リポジトリ直下からのパスと、通常のファイルの中身です。
+// tree は、リポジトリ直下からのパスと、通常のファイルの中身（リンクなら link: と指す先）です。
 type tree map[string]string
 
 // runner は、dir で name を起動し、標準出力を返します。
@@ -343,8 +343,8 @@ func stage(dir string) (stageKind, []string, error) {
 
 	for _, env := range append([]string{"admin"}, envs.Placed(members)...) {
 		for _, root := range []string{"env/" + env, "env/" + env + "/identity"} {
-			found, err := filepath.Glob(filepath.Join(dir, root, "*.tf"))
-			if err != nil || len(found) == 0 {
+			entries, err := os.ReadDir(filepath.Join(dir, root))
+			if err != nil || !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".tf") }) {
 				return "", nil, xerrors.Wrapf(errStage, "%s に root がなく、pending_envs にも載っていません", root)
 			}
 		}

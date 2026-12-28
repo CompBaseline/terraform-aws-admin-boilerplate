@@ -167,7 +167,6 @@ func sample(t *testing.T, starting bool) tree {
 	return out
 }
 
-// swap は、file の中の from を to に替えた木を返す。from が無ければテストの誤り。
 func swap(t *testing.T, in tree, file, from, to string) tree {
 	t.Helper()
 	require.Contains(t, in[file], from)

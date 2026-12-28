@@ -202,7 +202,7 @@ func firstDifference(at string, want, got any) string {
 	return "（" + strings.TrimPrefix(at, ".") + "）"
 }
 
-// compareBlocks は、env/admin のファイルから、一覧のブロックだけが消え、残るブロックが順も中身も同じかを見ます。
+// compareBlocks は、一覧のブロックだけが消え、残るブロックが、ops_ledger_key_lookup の true から false への1つを除いて、順も字面も同じかを見ます。
 func compareBlocks(before, after tree) []string {
 	files := maps.Clone(goneBlocks)
 	files[identityFile] = nil
@@ -224,6 +224,12 @@ func compareBlocks(before, after tree) []string {
 			continue
 		}
 
+		if len(was) == 0 {
+			out = append(out, f+": 完成の木に、ブロックが1つもありません")
+
+			continue
+		}
+
 		var gone, kept, got []string
 
 		for _, b := range was {
@@ -241,7 +247,6 @@ func compareBlocks(before, after tree) []string {
 		out = append(out, sameSet(f+" の消えるブロック", files[f], gone)...)
 
 		if f == identityFile {
-			// 替えてよい値は1つだけなので、完成の木の側にそれを当てて比べる。
 			for i := range kept {
 				kept[i] = strings.Replace(kept[i], "ops_ledger_key_lookup = true", "ops_ledger_key_lookup = false", 1)
 			}
@@ -257,8 +262,8 @@ func compareBlocks(before, after tree) []string {
 
 func compareRegistry(before, after tree) []string {
 	want := strings.ReplaceAll(before[registryFile], "AssumeDeniedFrom: DeniedAlways}", "AssumeDeniedFrom: DeniedAfterStage2}")
-	if want != after[registryFile] {
-		return []string{registryFile + ": 運用の変更の3種別のほかが変わっています"}
+	if want != after[registryFile] || want == "" {
+		return []string{registryFile + ": 運用の変更の3種別のほかが変わったか、宣言がありません"}
 	}
 
 	return nil
@@ -266,7 +271,7 @@ func compareRegistry(before, after tree) []string {
 
 var makeBlock = regexp.MustCompile(`^\.PHONY: (\S+) ## `)
 
-// compareMake は、メンバーの env の target と Policy の一覧だけが消え、残る行が順も中身も同じかを見ます。
+// compareMake は、メンバーの env の target と Policy の一覧だけが消え、残る行が、空白だけの行を除いて、順も中身も同じかを見ます。
 func compareMake(before, after string) []string {
 	suffix := make([]string, 0, len(members)*3)
 	lists := make([]string, 0, len(members))
@@ -284,7 +289,7 @@ func compareMake(before, after string) []string {
 		if m := makeBlock.FindStringSubmatch(line); m != nil {
 			drop = strings.HasPrefix(m[1], "ci-") && slices.ContainsFunc(suffix, func(s string) bool { return strings.HasSuffix(m[1], s) })
 		} else if line == "" {
-			// target の区間は空行で終わる。その後の注釈は、次の target の見出し。
+			// 空行の後の注釈は、次の target の見出しなので残す。
 			drop = false
 		}
 
@@ -295,14 +300,14 @@ func compareMake(before, after string) []string {
 		want = append(want, line)
 	}
 
-	if !slices.Equal(filled(want), filled(strings.Split(after, "\n"))) {
-		return []string{makeFile + ": メンバーの env の target と Policy の一覧のほかが変わっています"}
+	if len(filled(want)) == 0 || !slices.Equal(filled(want), filled(strings.Split(after, "\n"))) {
+		return []string{makeFile + ": メンバーの env の target と Policy の一覧のほかが変わったか、中身がありません"}
 	}
 
 	return nil
 }
 
-// filled は、空行を除きます。区間を外すと、間の空行の数だけは変わりうる。
+// filled は、空白だけの行を除きます。区間を外すと、間の空行の数だけは変わりうる。
 func filled(lines []string) []string {
 	return slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return strings.TrimSpace(l) == "" })
 }
@@ -330,8 +335,8 @@ func compareChannels(before, after string) []string {
 		}
 	}
 
-	if !slices.Equal(want, strings.Split(after, "\n")) {
-		return []string{channelsFile + ": 消える job の行のほかが変わっています"}
+	if len(filled(want)) == 0 || !slices.Equal(want, strings.Split(after, "\n")) {
+		return []string{channelsFile + ": 消える job の行のほかが変わったか、中身がありません"}
 	}
 
 	return nil
@@ -390,6 +395,10 @@ func compareEgress(before, after string) []string {
 		}
 	})
 
+	if len(order) == 0 {
+		return []string{egressFile + ": 表を1つも読めません"}
+	}
+
 	out := sameSet(egressFile+" の表", want, got)
 
 	for _, n := range want {
@@ -445,8 +454,12 @@ func compareWorkflow(file, before, after string, jobs []string, generated bool) 
 		delete(all, j)
 	}
 
-	for _, j := range all {
+	for name, j := range all {
 		job, _ := j.(map[string]any)
+		if n, ok := job["needs"].(string); ok && slices.Contains(jobs, n) {
+			return []string{fmt.Sprintf("%s: 残る job %s の needs が、消える %s だけを指しています", file, name, n)}
+		}
+
 		if needs, ok := job["needs"].([]any); ok {
 			job["needs"] = slices.DeleteFunc(slices.Clone(needs), func(n any) bool {
 				s, _ := n.(string)

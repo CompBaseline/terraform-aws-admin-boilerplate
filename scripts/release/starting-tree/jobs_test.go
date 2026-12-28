@@ -82,6 +82,27 @@ func Test_editJobDeclarations(t *testing.T) {
 	})
 }
 
+func Test_dropChannels(t *testing.T) {
+	t.Parallel()
+
+	gone := func(ref string) bool { return ref == "a.yaml:x" }
+
+	t.Run("消した job の行だけを外し、job でない行は残す", func(t *testing.T) {
+		t.Parallel()
+		got, err := dropChannels("[channels]\n\"job:a.yaml:x\" = \"c\"\n\"job:a.yaml:y\" = \"c\"\ndefault = \"c\"", gone)
+		require.NoError(t, err)
+		assert.Equal(t, "[channels]\n\"job:a.yaml:y\" = \"c\"\ndefault = \"c\"", got)
+	})
+
+	for name, line := range map[string]string{"字下げした": `  "job:a.yaml:x" = "c"`, "一重引用符の": `'job:a.yaml:x' = "c"`, "job の無い": `"job:a.yaml" = "c"`} {
+		t.Run(name+"行は errShape", func(t *testing.T) {
+			t.Parallel()
+			_, err := dropChannels(line, gone)
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}
+
 func Test_usedTypes(t *testing.T) {
 	t.Parallel()
 
@@ -139,6 +160,8 @@ matches = "z"
 jobs = ["a.yaml:x", "a.yaml:x-dev"]
 [root."env/dev"]
 jobs = ["a.yaml:x-dev"]
+[root."env/dev/identity"]
+jobs = ["a.yaml:x-dev"]
 [type.aws_sns_]
 hosts = ["sns"]
 [type.aws_config_]
@@ -164,6 +187,28 @@ hosts = ["sns"]
 [job."a.yaml:x"]
 classes = ["aws"]
 `, got)
+	})
+
+	for name, change := range map[string]func(string) string{
+		"消す root の表が1つ無い": func(s string) string {
+			return strings.Replace(s, "[root.\"env/dev/identity\"]\njobs = [\"a.yaml:x-dev\"]\n", "", 1)
+		},
+		"表の見出しが字下げされている": func(s string) string { return strings.Replace(s, "[root.\"env/dev\"]", "  [root.\"env/dev\"]", 1) },
+		"残る root の jobs が複数行": func(s string) string {
+			return strings.Replace(s, "jobs = [\"a.yaml:x\", \"a.yaml:x-dev\"]", "jobs = [\n  \"a.yaml:x\",\n]", 1)
+		},
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			_, err := editEgress(change(src), []string{"dev"}, gone, used)
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+
+	t.Run("残る root の使う型が分からなければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := editEgress(src, []string{"dev"}, gone, map[string][]string{})
+		require.ErrorIs(t, err, errShape)
 	})
 
 	t.Run("残る root の job がすべて消えていれば errShape", func(t *testing.T) {
@@ -200,5 +245,13 @@ classes = ["aws-b"]`)
 
 		require.NoError(t, dropClasses(parts, map[string][]string{"other": {"config.{used-regions}"}}))
 		assert.Equal(t, []string{"aws-b"}, parts[5].list("classes"))
+	})
+
+	t.Run("外すクラスの一覧が複数行なら errShape", func(t *testing.T) {
+		t.Parallel()
+		_, parts := splitParts("[class.aws-b]\nincludes = [\"aws\"]\nhosts = [\"config\"]\n[job.\"a\"]\nclasses = [\n  \"aws-b\",\n]")
+		// list は、行頭の鍵から閉じ括弧までを読む。
+		require.Equal(t, []string{"aws-b"}, parts[1].list("classes"))
+		require.ErrorIs(t, dropClasses(parts, map[string][]string{"a": {"sns"}}), errShape)
 	})
 }

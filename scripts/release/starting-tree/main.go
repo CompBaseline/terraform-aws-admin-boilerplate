@@ -141,21 +141,27 @@ func classify(root string) (bool, error) {
 
 	if len(envs.Pending) > 0 {
 		if len(envs.Unplaced) == len(members) {
-			return true, nil
+			err := haveRoots(root, keptEnv)
+
+			return err == nil, err
 		}
 
 		return false, xerrors.Wrapf(errState, "立ち上げの途中の木です（pending_envs: %s）", strings.Join(envs.Pending, ", "))
 	}
 
-	for _, env := range append([]string{keptEnv}, members...) {
+	return false, haveRoots(root, append([]string{keptEnv}, members...)...)
+}
+
+func haveRoots(root string, envs ...string) error {
+	for _, env := range envs {
 		for _, dir := range rootDirs(env) {
 			if !hasTerraform(root, dir) {
-				return false, xerrors.Wrapf(errState, "%s に root がありません", dir)
+				return xerrors.Wrapf(errState, "%s に root がありません", dir)
 			}
 		}
 	}
 
-	return false, nil
+	return nil
 }
 
 func rootDirs(env string) []string { return []string{"env/" + env, "env/" + env + "/identity"} }
@@ -168,7 +174,7 @@ func hasTerraform(root, dir string) bool {
 	})
 }
 
-// plan は、外すものと替える値をすべて木の上で決めます。書き込みはしません。
+// plan は、外すものと替える値をすべて木の上で決めます。作業ツリーへは書きません。
 func plan(t *tree) error {
 	members := pendingenvs.Members()
 

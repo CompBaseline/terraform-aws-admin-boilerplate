@@ -21,10 +21,11 @@ func Test_deployBranches(t *testing.T) {
 	})
 
 	for name, body := range map[string]string{
-		"行が無い":   `{"deploy": []}`,
-		"行が2つ在る": `{"deploy": [{"branch": "a", "env": "dev"}, {"branch": "b", "env": "dev"}]}`,
-		"ブランチが空": `{"deploy": [{"branch": "", "env": "dev"}]}`,
-		"読めない":   `{`,
+		"行が無い":           `{"deploy": []}`,
+		"行が2つ在る":         `{"deploy": [{"branch": "a", "env": "dev"}, {"branch": "b", "env": "dev"}]}`,
+		"ブランチが空":         `{"deploy": [{"branch": "", "env": "dev"}]}`,
+		"残る env と同じブランチ": `{"deploy": [{"branch": "admin", "env": "admin"}, {"branch": "admin", "env": "dev"}]}`,
+		"読めない":           `{`,
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()
@@ -32,6 +33,12 @@ func Test_deployBranches(t *testing.T) {
 			require.ErrorIs(t, err, errShape)
 		})
 	}
+
+	t.Run("宣言のファイルが無ければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := deployBranches(opened(t, map[string]string{"a": ""}), []string{"dev"})
+		require.ErrorIs(t, err, errShape)
+	})
 }
 
 func Test_dropRoots(t *testing.T) {
@@ -123,6 +130,13 @@ func Test_dropByField(t *testing.T) {
 		_, err := dropByField(`[1]`, "n", nil)
 		require.ErrorIs(t, err, errShape)
 	})
+
+	t.Run("欄の無い行を、空の値の行と取り違えない", func(t *testing.T) {
+		t.Parallel()
+		got, err := dropByField(`[{"n": ""}, {}]`, "n", []string{""})
+		require.NoError(t, err)
+		assert.JSONEq(t, `[{}]`, got)
+	})
 }
 
 func Test_stringField(t *testing.T) {
@@ -202,4 +216,15 @@ func Test_editRootDecl(t *testing.T) {
 		_, err := editRootDecl(strings.Replace(completeFiles()[pendingenvs.DeclFile], `"except": []`, `"except": ["dev"]`, 1), []string{"dev"})
 		require.ErrorIs(t, err, errShape)
 	})
+
+	for name, src := range map[string]string{
+		"root_decl が空":  `{"root_decl": {}}`,
+		"except が一覧でない": `{"root_decl": {"a": 1, "required_callers": {"account-baseline": {"except": false}}}}`,
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			_, err := editRootDecl(src, []string{"dev"})
+			require.ErrorIs(t, err, errShape)
+		})
+	}
 }

@@ -171,7 +171,7 @@ func (t *tree) remove(file string) error {
 	return nil
 }
 
-// removeDir は、dir の下の追跡するファイルをすべて消します。追跡していないファイルが在れば errShape。`.terraform/` は除く。
+// removeDir は、dir の下の追跡するファイルをすべて消す予定に加えます。追跡していないファイルが（.terraform/ の下を除いて）在れば errShape。
 func (t *tree) removeDir(dir string) error {
 	out, err := t.git("ls-files", "-z", "--others", "--", dir)
 	if err != nil {

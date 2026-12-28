@@ -43,6 +43,15 @@ func deployBranches(t *tree, members []string) ([]string, error) {
 
 	var out []string
 
+	used := map[string]bool{}
+	for _, d := range decl.Deploy {
+		if used[d.Branch] {
+			return nil, xerrors.Wrapf(errShape, "%s: branch %s の行が2つ以上在ります", branchesFile, d.Branch)
+		}
+
+		used[d.Branch] = true
+	}
+
 	for _, env := range members {
 		n := 0
 

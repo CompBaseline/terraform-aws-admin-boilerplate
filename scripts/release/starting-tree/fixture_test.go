@@ -221,7 +221,6 @@ hosts = ["kms.test"]
 	return f
 }
 
-// repo は、files を commit した git の木を建て、その場所を返す。
 func repo(t *testing.T, files map[string]string) string {
 	t.Helper()
 

@@ -48,6 +48,13 @@ func Test_editAdmin(t *testing.T) {
 		files[adminTests+"other.tftest.hcl"] = "run \"x\" {}\n"
 		require.ErrorIs(t, editAdmin(opened(t, files)), errShape)
 	})
+
+	t.Run("消す専用のテストが無ければ errShape", func(t *testing.T) {
+		t.Parallel()
+		files := completeFiles()
+		delete(files, baselineTest)
+		require.ErrorIs(t, editAdmin(opened(t, files)), errShape)
+	})
 }
 
 func Test_parseHCL(t *testing.T) {
@@ -83,6 +90,19 @@ func Test_dropBlocks(t *testing.T) {
 			require.ErrorIs(t, err, errShape)
 		})
 	}
+
+	t.Run("HCL でなければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := dropBlocks("data \"x\" \"a\" {", a)
+		require.ErrorIs(t, err, errShape)
+	})
+
+	t.Run("末尾に改行の無い最後のブロックも外す", func(t *testing.T) {
+		t.Parallel()
+		got, err := dropBlocks("data \"x\" \"b\" {}\ndata \"x\" \"a\" {}", a)
+		require.NoError(t, err)
+		assert.Equal(t, "data \"x\" \"b\" {}\n", got)
+	})
 }
 
 func Test_block_matches(t *testing.T) {
@@ -115,6 +135,13 @@ func Test_block_matches(t *testing.T) {
 			assert.Equal(t, want, b.matches(src, first(t, src)), src)
 		}
 	})
+
+	t.Run("locals は、数が同じでも名前が違えば当たらない", func(t *testing.T) {
+		t.Parallel()
+		b := block{kind: "locals", attrs: []string{"a", "b"}}
+		src := "locals {\n  a = 1\n  c = 1\n}\n"
+		assert.False(t, b.matches(src, first(t, src)))
+	})
 }
 
 func Test_turnOffLedgerLookup(t *testing.T) {
@@ -141,4 +168,18 @@ func Test_turnOffLedgerLookup(t *testing.T) {
 			require.ErrorIs(t, err, errShape)
 		})
 	}
+
+	t.Run("HCL でなければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := turnOffLedgerLookup("locals {")
+		require.ErrorIs(t, err, errShape)
+	})
+
+	t.Run("locals の外の同じ名前は替えない", func(t *testing.T) {
+		t.Parallel()
+		other := "module \"m\" {\n  ops_ledger_key_lookup = true\n}\n"
+		got, err := turnOffLedgerLookup(other + src)
+		require.NoError(t, err)
+		assert.Equal(t, other+strings.Replace(src, "lookup = true", "lookup = false", 1), got)
+	})
 }

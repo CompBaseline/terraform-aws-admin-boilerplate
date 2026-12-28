@@ -57,10 +57,24 @@ func Test_run(t *testing.T) {
 
 		_, err := runGit(root)("add", "-A")
 		require.NoError(t, err)
-		staged := changedFiles(t, root)
+
+		tree := func() string {
+			out, err := runGit(root)("add", "-A")
+			require.NoError(t, err, out)
+			out, err = runGit(root)("write-tree")
+			require.NoError(t, err)
+
+			return out
+		}
+
+		before := tree()
 
 		require.NoError(t, run([]string{"apply"}, root, runGit(root), &out))
-		assert.Equal(t, staged, changedFiles(t, root))
+		assert.Equal(t, before, tree())
+
+		identity, err := os.ReadFile(filepath.Join(root, "env/admin/identity/main.tf")) //nolint:gosec // テストの木
+		require.NoError(t, err)
+		assert.Contains(t, string(identity), "ops_ledger_key_lookup = false")
 		assert.Contains(t, out.String(), "外すものはありません")
 	})
 
@@ -93,7 +107,9 @@ func Test_run(t *testing.T) {
 			broken(files)
 			root := repo(t, files)
 
-			require.Error(t, run([]string{"apply"}, root, runGit(root), &bytes.Buffer{}))
+			err := run([]string{"apply"}, root, runGit(root), &bytes.Buffer{})
+			require.Error(t, err)
+			require.NotErrorIs(t, err, errWrite)
 			assert.Empty(t, changedFiles(t, root))
 		})
 	}
@@ -104,6 +120,24 @@ func Test_run(t *testing.T) {
 		root := repo(t, completeFiles())
 		require.NoError(t, os.WriteFile(filepath.Join(root, "README.md"), []byte("書きかけ"), 0o600))
 		require.ErrorIs(t, run([]string{"apply"}, root, runGit(root), &bytes.Buffer{}), errDirty)
+
+		got, err := os.ReadFile(filepath.Join(root, "README.md")) //nolint:gosec // テストの木
+		require.NoError(t, err)
+		assert.Equal(t, "書きかけ", string(got))
+	})
+
+	t.Run("書き込めなければ、何も消さずに errWrite と戻し方を返す", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, completeFiles())
+		dir := filepath.Join(root, "conftest/hcl/root")
+		require.NoError(t, os.Chmod(dir, 0o500))       //nolint:gosec // 書けないディレクトリを作る
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // 片付けられるように戻す
+
+		err := run([]string{"apply"}, root, runGit(root), &bytes.Buffer{})
+		require.ErrorIs(t, err, errWrite)
+		require.ErrorContains(t, err, restore)
+		assert.Empty(t, changedFiles(t, root))
 	})
 
 	for _, args := range [][]string{nil, {"check"}, {"apply", "x"}, {"apply", "-force"}} {
@@ -112,6 +146,23 @@ func Test_run(t *testing.T) {
 			require.ErrorIs(t, run(args, t.TempDir(), nil, &bytes.Buffer{}), errUsage)
 		})
 	}
+
+	t.Run("段を決められなければ、何も書かずにその誤りを返す", func(t *testing.T) {
+		t.Parallel()
+		for name, c := range map[string]struct {
+			change func(map[string]string)
+			want   error
+		}{
+			"宣言が壊れている":           {func(f map[string]string) { f[pendingenvs.DeclFile] = "{" }, pendingenvs.ErrDecl},
+			"最後の env の root が片方": {func(f map[string]string) { delete(f, "env/prd/identity/main.tf") }, errState},
+		} {
+			files := completeFiles()
+			c.change(files)
+			root := repo(t, files)
+			require.ErrorIs(t, run([]string{"apply"}, root, runGit(root), &bytes.Buffer{}), c.want, name)
+			assert.Empty(t, changedFiles(t, root), name)
+		}
+	})
 }
 
 func Test_runGit(t *testing.T) {
@@ -139,6 +190,10 @@ func Test_classify(t *testing.T) {
 			dropPrefix(f, "env/security/", "env/log-archive/", "env/dev/", "env/stg/", "env/prd/")
 			f[pendingenvs.DeclFile] = pending(`"security","log-archive","dev","stg","prd"`)
 		}, true, nil},
+		"メンバーも管理アカウントも root の無い木": {func(f map[string]string) {
+			dropPrefix(f, "env/")
+			f[pendingenvs.DeclFile] = pending(`"security","log-archive","dev","stg","prd"`)
+		}, false, errState},
 		"途中の木": {func(f map[string]string) {
 			dropPrefix(f, "env/dev/")
 			f[pendingenvs.DeclFile] = pending(`"dev"`)
@@ -177,6 +232,21 @@ func Test_rootDirs(t *testing.T) {
 	})
 }
 
+func Test_haveRoots(t *testing.T) {
+	t.Parallel()
+
+	t.Run("名指した env の root の1つでも無ければ errState", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, map[string]string{"env/a/main.tf": "", "env/a/identity/main.tf": "", "env/b/main.tf": ""})
+		require.NoError(t, haveRoots(root, "a"))
+
+		err := haveRoots(root, "a", "b")
+		require.ErrorIs(t, err, errState)
+		assert.ErrorContains(t, err, "env/b/identity")
+	})
+}
+
 func Test_hasTerraform(t *testing.T) {
 	t.Parallel()
 
@@ -188,6 +258,14 @@ func Test_hasTerraform(t *testing.T) {
 		assert.False(t, hasTerraform(root, "b"))
 		assert.False(t, hasTerraform(root, "c"))
 		assert.False(t, hasTerraform(root, "無い"))
+	})
+
+	t.Run(".tf の名前のリンクとディレクトリは数えない", func(t *testing.T) {
+		t.Parallel()
+		root := repo(t, map[string]string{"a/dir.tf/x": "", "b/x.md": ""})
+		require.NoError(t, os.Symlink("x.md", filepath.Join(root, "b", "link.tf")))
+		assert.False(t, hasTerraform(root, "a"))
+		assert.False(t, hasTerraform(root, "b"))
 	})
 }
 
