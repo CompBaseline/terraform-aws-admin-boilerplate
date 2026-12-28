@@ -577,15 +577,27 @@ func Test_expansionMatches(t *testing.T) {
 
 func Test_dryRunsByTarget(t *testing.T) {
 	t.Parallel()
-	assert.Empty(t, dryRunsByTarget(nil))
-	assert.Equal(t, [][]dryRun{{{target: "b", line: "1"}, {target: "b", line: "3"}}, {{target: "a", line: "2"}}},
-		dryRunsByTarget([]dryRun{{target: "b", line: "1"}, {target: "a", line: "2"}, {target: "b", line: "3"}}))
+	t.Run("登録が無ければ空", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, dryRunsByTarget(nil))
+	})
+	t.Run("離れた登録も、最初に現れた順に target ごとへまとめる", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, [][]dryRun{{{target: "b", line: "1"}, {target: "b", line: "3"}}, {{target: "a", line: "2"}}},
+			dryRunsByTarget([]dryRun{{target: "b", line: "1"}, {target: "a", line: "2"}, {target: "b", line: "3"}}))
+	})
 }
 
 func Test_wantLines(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "`a` の1行", wantLines([]dryRun{{line: "a"}}))
-	assert.Equal(t, "`a` の行、`…b` で終わる2行", wantLines([]dryRun{{line: "a"}, {tail: "b"}}))
+	t.Run("1行なら、その行を名指す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "`a` の1行", wantLines([]dryRun{{line: "a"}}))
+	})
+	t.Run("2行なら、並びの順に名指す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "`a` の行、`…b` で終わる2行", wantLines([]dryRun{{line: "a"}, {tail: "b"}}))
+	})
 }
 
 func Test_dryRun_want(t *testing.T) {
@@ -667,26 +679,30 @@ func Test_premiseFindings(t *testing.T) {
 		}
 	})
 
-	t.Run("同じ target の登録が2つなら、並びの順に2行と照らす", func(t *testing.T) {
-		t.Parallel()
-		d := []dryRun{{target: "py-lock-check", tail: "in a"}, {target: "py-lock-check", tail: "in b"}}
-		for body, ok := range map[string]bool{
-			"\t@x in a\n\t@x in b\n":            true,
-			"\t@x in b\n\t@x in a\n":            false,
-			"\t@x in a\n":                       false,
-			"\t@x in a\n\t@x in b\n\t@x in c\n": false,
-		} {
-			r := writeRepo(t, map[string]string{"Makefile": "py-lock-check:\n" + body})
-			got, err := premiseFindings(r, external{check: "c", dryRuns: d})
+	for name, c := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"並びの順に2行なら通す": {"\t@x in a\n\t@x in b\n", true},
+		"逆の順なら落とす":    {"\t@x in b\n\t@x in a\n", false},
+		"1行足りなければ落とす": {"\t@x in a\n", false},
+		"1行多ければ落とす":   {"\t@x in a\n\t@x in b\n\t@x in c\n", false},
+		"展開が0行なら落とす":  {"", false},
+	} {
+		t.Run("同じ target の登録が2つのとき、"+name, func(t *testing.T) {
+			t.Parallel()
+			r := writeRepo(t, map[string]string{"Makefile": "py-lock-check:\n" + c.body})
+			got, err := premiseFindings(r, external{check: "c", dryRuns: []dryRun{{target: "py-lock-check", tail: "in a"}, {target: "py-lock-check", tail: "in b"}}})
 			require.NoError(t, err)
-			if ok {
-				assert.Empty(t, got, body)
-				continue
+			if c.ok {
+				assert.Empty(t, got)
+
+				return
 			}
-			require.Len(t, got, 1, body)
-			assert.Contains(t, got[0].Message, "の展開が `…in a` で終わる行、`…in b` で終わる2行ではありません", body)
-		}
-	})
+			require.Len(t, got, 1)
+			assert.Contains(t, got[0].Message, "の展開が `…in a` で終わる行、`…in b` で終わる2行ではありません")
+		})
+	}
 
 	t.Run("展開が2行なら落とす", func(t *testing.T) {
 		t.Parallel()

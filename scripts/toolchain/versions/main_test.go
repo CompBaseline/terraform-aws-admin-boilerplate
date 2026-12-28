@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1389,7 +1390,11 @@ func Test_rules(t *testing.T) {
 			got := map[string]target{}
 			for _, r := range rules(declared{
 				Go: "1", Node: "2", Terraform: "3", AWSCLI: "4", Markdownlint: "5", Commitlint: "6", Pnpm: "7",
-				Python: "8", UV: "9", Pypi: []pypiTool{{Name: "graphifyy", Version: "10"}, {Name: "foo-bar", Version: "11"}},
+				Python: "8", UV: "9", Pypi: []pypiTool{
+					{Name: "graphifyy", Version: "10"},
+					{Name: "foo-bar", Version: "11"},
+					{Name: "terravision", Version: "12"}, // sample:line
+				},
 			}) {
 				got[r.label] = target{file: r.file, version: r.version, count: r.count}
 			}
@@ -1411,6 +1416,7 @@ func Test_rules(t *testing.T) {
 				// sample:replace-end
 				"graphifyy の導入":         {file: "python/graphify.in", version: "10", count: 1},
 				"foo-bar の導入":           {file: "python/graphify.in", version: "11", count: 1},
+				"terravision の導入":       {file: "python/terravision.in", version: "12", count: 1}, // sample:line
 				"go ディレクティブ":            {file: "scripts/go.mod", version: "1", count: 1},
 				"terraform の導入":         {file: ".makefiles/host-tools.mk", version: "3", count: 1},
 				"AWS CLI の導入":           {file: ".makefiles/host-tools.mk", version: "4", count: 1},
@@ -1871,6 +1877,12 @@ func Test_readPyReqs(t *testing.T) {
 			"自分のファイルが在るのに宣言が無い": {map[string]string{pyToolsReqs: soundGraphifyIn, ownFile: "foo-bar==1.0.0\n"}, []pypiTool{graphify}, errShape, ownFile},
 			"要求を共通のファイルへ置いた": {map[string]string{pyToolsReqs: soundGraphifyIn + "foo-bar==1.0.0\n", ownFile: "foo-bar==1.0.0\n"},
 				[]pypiTool{graphify, fooBar}, errShape, pyToolsReqs},
+			"自分のファイルが空": {map[string]string{pyToolsReqs: soundGraphifyIn, ownFile: ""}, []pypiTool{graphify, fooBar}, errShape, ownFile},
+			"自分のファイルに、別のファイルを読む行が在る": {map[string]string{pyToolsReqs: soundGraphifyIn, ownFile: "foo-bar==1.0.0\n-r other.in\n"},
+				[]pypiTool{graphify, fooBar}, errShape, ownFile},
+			"自分のファイルに、宣言に無い要求が在る": {map[string]string{pyToolsReqs: soundGraphifyIn, ownFile: "foo-bar==1.0.0\nother==1.0.0\n"},
+				[]pypiTool{graphify, fooBar}, errShape, ownFile},
+			"宣言が無く、自分のファイルが読めない": {map[string]string{pyToolsReqs: soundGraphifyIn, ownFile + "/x": ""}, []pypiTool{graphify}, syscall.EISDIR, ownFile},
 			"共通のファイルが無い":         {map[string]string{ownFile: "foo-bar==1.0.0\n"}, []pypiTool{fooBar}, os.ErrNotExist, pyToolsReqs},
 			"共通のファイルへ置く道具が1つも無い": {map[string]string{pyToolsReqs: soundGraphifyIn, ownFile: "foo-bar==1.0.0\n"}, []pypiTool{fooBar}, errShape, pyToolsReqs},
 		} {
