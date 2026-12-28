@@ -71,15 +71,18 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
   `removal-gate.yaml` が、plan の検査（`plan_env` を持つ）は `plan-gate.yaml` がまとめて起動する。
   job `select`（`make ci-changes`）が gate と同じ規則で判定し、検査ごとの job `call-<name>` が選ばれたものだけを `workflow_call` で呼ぶ。
   `plan-gate.yaml` は `detect-infra-code` の成功の後にだけ plan を呼ぶ（「インフラ内コードの検出への依存」）。gate はそれらの検査を、
-  束ねる workflow の run で受け取る。`select` が成功しなければ、呼び出しは飛ばされ、その run は成功で終わらない
+  束ねる workflow の run で受け取る。`select` が成功しなければ、呼び出しは飛ばされ、その run は成功で終わらない。
+  選ばれなかった呼び出しは run を失敗にしないので、gate は、run が `success` ならその job も読み、走るべきで合否に数える検査の job（結果を Pull Request へ書くだけの `comment` を除く）がすべて在って成功していなければ落とす
 - **宣言は base の commit と merge の結果から読む。** gate と job `select` は、`checks.json` と `branches.json` を、Pull Request の
   base の commit（merge commit `github.sha` の第1の親）の木と、workflow の定義の木であるその merge commit の木から読む。どちらかの宣言で走るべき検査は
   走るべきとし、どちらかが合否に数える検査は数える。宣言を1行変えるだけで、Pull Request が自分の検査を省くことはできない
 - **検査を外すには、base に既に在る印が要る。** base に在り merge の結果に無い検査は、base の宣言がその検査に
   `removable`（外してよい理由）を持たなければ gate を失敗にする。印が在れば、gate はその検査を待たず、警告で名指す。印の無い検査を
-  外すには、先に `removable` を足す Pull Request を入れる
+  外すには、先に `removable` を足す Pull Request を入れる。別の検査が引き継ぐときは `successor` に名指す。名指した検査が merge の結果に
+  無いか、元より狭い条件で走るなら、gate はこれも失敗にする
 - **gate を `removable` を知らない版へ戻すには、Pull Request が2つ要る。** gate は merge の結果のコードで動いて base の `checks.json` を読み、知らない
-  key を拒むので、base に key が残る間は1つの取り消しでは失敗する。先に `removable` をすべて外す Pull Request を入れ、その後に残りを戻す
+  key を拒むので、base に key が残る間は1つの取り消しでは失敗する。先に `removable` をすべて、同じ検査の `successor` と一緒に外す Pull Request を入れ、その後に残りを戻す。
+  `successor` だけを知らない版へ戻すなら、先に `successor` をすべて外せば足りる
 - **gate は走るべき検査を一度だけ決め、その run を問い合わせる。** job `ci-gate`（`make ci-gate-poll`）は、起動した時に一度だけ、走るべき検査を
   `make ci-changes` と同じ規則で決め、その後20秒ごとに Pull Request の head の SHA の `pull_request` の workflow の run を問い合わせる。workflow の
   ファイルごとに最新の run（その最後の attempt）の結論で判定する。commit status と check run は読まない。job の `permissions` は `actions: read`・`contents: read`・

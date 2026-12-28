@@ -99,6 +99,8 @@ func Test_expectations(t *testing.T) {
 		require.Len(t, got, 2)
 		assert.Equal(t, ".github/workflows/"+checktriggers.RemovalWorkflow, got[0].path)
 		assert.Equal(t, ".github/workflows/"+checktriggers.PlanWorkflow, got[1].path)
+		assert.Equal(t, []string{"call-r", "call-p"}, []string{got[0].call, got[1].call})
+		assert.Equal(t, []string{".github/workflows/r.yaml", ".github/workflows/terraform-plan.yaml"}, []string{got[0].called, got[1].called})
 	})
 
 	yes := true
@@ -705,7 +707,7 @@ func fakeAPI(list runsLister) (runsAPI, *int64) {
 			got = id
 			return t0, nil
 		},
-		jobs: func(context.Context, int64, int) ([]runJob, int, error) { return nil, 0, nil },
+		jobs: func(context.Context, int64, int) ([]runJob, error) { return nil, nil },
 		pull: func(context.Context, int) (pullState, error) { return pullState{headSHA: head, base: prTarget}, nil },
 	}, &got
 }
@@ -966,9 +968,9 @@ func Test_runPoll(t *testing.T) {
 		r.HeadSHA, r.HTMLURL = "head", "https://example.com/runs/5"
 		list, _ := listSeq(t, runsQuery{headSHA: "head", event: "pull_request"}, runs(r))
 		api, _ := fakeAPI(list)
-		api.jobs = func(_ context.Context, id int64, _ int) ([]runJob, int, error) {
+		api.jobs = func(_ context.Context, id int64, _ int) ([]runJob, error) {
 			assert.Equal(t, int64(5), id)
-			return []runJob{{Name: "lint", Conclusion: "failure", Steps: []jobStep{{Name: "Run", Conclusion: "failure"}}}}, 1, nil
+			return []runJob{{Name: "lint", Conclusion: "failure", Steps: []jobStep{{Name: "Run", Conclusion: "failure"}}}}, nil
 		}
 		summary := filepath.Join(t.TempDir(), "summary")
 		require.ErrorIs(t, runWith(append(slices.Clone(prArgv), "--summary", summary), g.reader(), prEnv(t, "head"), &bytes.Buffer{}, api, newFakeClock().clock()), errFailed)
@@ -1281,8 +1283,8 @@ func Test_runLinePoll(t *testing.T) {
 		r.HTMLURL = "https://example.com/runs/5"
 		list, _ := listSeq(t, lineQuery, runs(r))
 		api, _ := fakeAPI(list)
-		api.jobs = func(context.Context, int64, int) ([]runJob, int, error) {
-			return []runJob{{Name: "lint", Conclusion: "failure", Steps: []jobStep{{Name: "Run", Conclusion: "failure"}}}}, 1, nil
+		api.jobs = func(context.Context, int64, int) ([]runJob, error) {
+			return []runJob{{Name: "lint", Conclusion: "failure", Steps: []jobStep{{Name: "Run", Conclusion: "failure"}}}}, nil
 		}
 		summary := filepath.Join(t.TempDir(), "summary")
 		require.ErrorIs(t, runWith(append(slices.Clone(lineArgs), "--summary", summary), goOnly.reader(), ciEnv, &bytes.Buffer{}, api, newFakeClock().clock()), errFailed)
