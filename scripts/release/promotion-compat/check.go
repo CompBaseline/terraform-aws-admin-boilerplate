@@ -15,6 +15,7 @@ import (
 	"scripts/lib/branchdecl"
 	"scripts/lib/gitenv"
 	"scripts/lib/gittree"
+	"scripts/lib/lineshape"
 	"scripts/lib/workdir"
 	"scripts/lib/xerrors"
 )
@@ -405,7 +406,15 @@ func judge(d deps, dir, work, merge string, t target, bt builtTools) verdict {
 		}
 	}
 	wf := workflowsAt(d, dir, merge)
-	v.reasons = append(v.reasons, contractReasons(d, tipDir, bt.bins, wf)...)
+	shape, err := lineshape.Of(func(args ...string) (string, error) {
+		b, err := d.git(dir, args...)
+		return string(b), err
+	}, merge)
+	if err != nil {
+		v.reasons = append(v.reasons, "merge の木: "+err.Error())
+	} else {
+		v.reasons = append(v.reasons, contractReasons(d, tipDir, bt.bins, wf, shape)...)
+	}
 	v.reasons = append(v.reasons, makeReasons(tipDir, t.env, wf)...)
 	return v
 }

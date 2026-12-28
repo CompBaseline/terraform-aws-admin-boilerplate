@@ -701,9 +701,13 @@ until [ "$(gh pr checks <n> --json bucket --jq '[.[]|select(.bucket=="pending")]
 gh pr checks <n>
 ```
 
+Once CI settles, run `make ci-verdict PR=<n>` in a tree at the tip of the base; it refuses when the tools differ. When it does not
+exit 0, do not ask to merge: report the checks that failed and why.
+
 Then ask before merging. Row 5 of the stopping list puts the merge itself with the user, so green
 checks are the precondition for the question rather than the answer to it: report what CI said and
-what runtime verification found, and merge with `gh pr merge <n> --merge` once that is approved.
+what runtime verification found. Once that is approved, run `make ci-verdict PR=<n>` again right before the merge, and when it
+exits 0 and prints the head the approval was for, merge it with `gh pr merge <n> --merge --match-head-commit <SHA>`.
 After the merge succeeds:
 
 ```bash

@@ -6,9 +6,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"scripts/lib/gomodules"
 	"scripts/lib/lintreport"
+	"scripts/lib/yamlnode"
 )
 
 const pollGateSrc = "on:\n" +
@@ -293,6 +295,14 @@ func Test_pollStepsFindings(t *testing.T) {
 		})
 	}
 
+	t.Run("steps が空なら、必須の step が全部足りない", func(t *testing.T) {
+		t.Parallel()
+		d := parsed(t, "wf/ci-gate.yaml", pollGateSrc)
+		_, steps := d.jobs[0].get("steps")
+		steps.Content = nil
+		assert.Len(t, pollWorkflowFindings(d, gatePoll, gomodules.Download{}), 4)
+	})
+
 	t.Run("steps が一覧でなければ違反", func(t *testing.T) {
 		t.Parallel()
 		before, _, ok := strings.Cut(pollGateSrc, "    steps:\n")
@@ -346,37 +356,34 @@ func Test_pollStep(t *testing.T) {
 	}
 }
 
-func Test_scalarValue(t *testing.T) {
+func Test_pollShapes(t *testing.T) {
 	t.Parallel()
-
-	t.Run("スカラーの値だけを返す", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, "a", scalarValue(yamlNode(t, "a")))
-		assert.Empty(t, scalarValue(yamlNode(t, "[a]")))
-		assert.Empty(t, scalarValue(nil))
-	})
+	shapes := pollShapes(gatePoll, goCache, gomodules.Download{})
+	require.Len(t, shapes, 4)
+	assert.True(t, shapes[1].ok(yamlNode(t, "uses: "+setupGoAction+"@x\nwith:\n  go-version-file: scripts/go.mod\n  cache: true\n  cache-dependency-path: scripts/go.sum\n")))
+	assert.False(t, shapes[1].ok(yamlNode(t, "uses: "+setupGoAction+"@x\nwith:\n  go-version-file: scripts/go.mod\n  cache: false\n")), "渡した setup-go の with だけを通す")
+	assert.NotContains(t, shapes[3].what, "id が", "id の無い形は id を求めない")
+	assert.Contains(t, pollShapes(selectSpec, goNoCache, gomodules.Download{})[3].what, "id が "+selectSpec.id+"、if: が `"+selectSpec.cond+"`")
 }
 
-func Test_scalarMap(t *testing.T) {
+func Test_leadingStepFindings(t *testing.T) {
 	t.Parallel()
-
-	t.Run("値がすべてスカラーで、過不足なく同じときだけ真", func(t *testing.T) {
-		t.Parallel()
-		want := map[string]string{"a": "1"}
-		assert.True(t, scalarMap(yamlNode(t, "a: 1"), want))
-		assert.False(t, scalarMap(yamlNode(t, "a: 1\nb: 2"), want))
-		assert.False(t, scalarMap(yamlNode(t, "a: [1]"), want))
-		assert.False(t, scalarMap(yamlNode(t, "[a]"), want))
-		assert.False(t, scalarMap(nil, want))
-		assert.False(t, scalarMap(nil, nil), "無いことを、空の mapping と同じとは読まない")
-	})
-}
-
-func Test_joinPairs(t *testing.T) {
-	t.Parallel()
-
-	t.Run("名前の順に並べる", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, "`a: 1`、`b: 2`", joinPairs(map[string]string{"b": "2", "a": "1"}))
-	})
+	named := func(name string) stepShape {
+		return stepShape{what: name, ok: func(st *yaml.Node) bool {
+			_, v := yamlnode.Lookup(st, "name")
+			return yamlnode.Scalar(v) == name
+		}}
+	}
+	shapes := []stepShape{named("one"), named("two")}
+	find := func(names ...string) string {
+		var rest []*yaml.Node
+		for _, n := range names {
+			rest = append(rest, yamlNode(t, "name: "+n+"\n"))
+		}
+		return collected(func(add func(int, string, ...any)) { leadingStepFindings(wfJob{line: 1}, rest, shapes, add) })
+	}
+	assert.Empty(t, find("one", "two"))
+	assert.Empty(t, find("one", "two", "three"), "後ろに続く step は見ない")
+	assert.Equal(t, "に 2 番目の step（two）がありません（egress の生成した三つ組を除く）\n", find("one"))
+	assert.Equal(t, "の 1 番目の step は one にします（egress の生成した三つ組を除く）\nの 2 番目の step は two にします（egress の生成した三つ組を除く）\n", find("two", "one"))
 }

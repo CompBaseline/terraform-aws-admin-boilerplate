@@ -83,7 +83,7 @@ func Test_entries(t *testing.T) {
 		"account-baseline-preflight-check": abFiles(), "account-baseline-security-contact": abFiles(),
 		"account-baseline-default-vpc": dvFiles(),
 		"finops-preflight-check":       opsFiles(),
-		"ec2-report":                   ec2Files(), "ec2-report-check": ec2Files(), "ec2-impact": ec2Files(), "ec2-defaults-check": ec2Files(),
+		"ec2-report":                   ec2Files(), "ec2-report-check": ec2Files(), "ec2-impact": ec2Files(), "ec2-defaults-check": ec2Files(), "policy-usage": ec2Files(),
 		"output-read-check":           orFiles(),
 		"stack-instance-region-probe": {testUsecase + "/" + accessFile: orAccessTF},
 		"inspector-preflight-check":   inspectorFiles(),
@@ -100,6 +100,7 @@ func Test_entries(t *testing.T) {
 	}
 
 	runHidden := map[string]func() ([]byte, error){
+		"bootstrap-state-bucket":            hiddenLines(sbAccount),
 		"account-baseline-security-contact": contactHidden(contactValues()...),
 	}
 
@@ -160,6 +161,7 @@ func assertEntryWrites(t *testing.T) {
 		"break-glass-check":                          nil,
 		"break-glass-usage-check":                    nil,
 		"bootstrap-contacts":                         {"account put-contact-information", "account put-alternate-contact"},
+		"bootstrap-state-bucket":                     {"s3api create-bucket", "s3api put-public-access-block", "s3api put-bucket-versioning"},
 		"bootstrap-anomaly-tag":                      {"ce tag-resource"},
 		"bootstrap-env-secrets":                      {"gh secret set"},
 		"member-env-secrets":                         {"gh secret set"},
@@ -198,6 +200,7 @@ func assertEntryWrites(t *testing.T) {
 		"ec2-report-check":                           nil,
 		"ec2-report-cancel":                          {"ec2 cancel-declarative-policies-report"},
 		"ec2-impact":                                 nil,
+		"policy-usage":                               nil,
 		"ec2-defaults-check":                         nil,
 		"output-read-check":                          nil,
 		"sectool-notification-check":                 nil,
@@ -278,6 +281,7 @@ func assertEntryNamedReads(t *testing.T) {
 	want := map[string][]string{
 		"inspector-status":                           {"inspector2 batch-get-account-status"},
 		"inspector-check":                            {"inspector2 batch-get-account-status"},
+		"policy-usage":                               {"logs start-query"},
 		"audit-guardduty-replication-backfill":       {"s3api head-object"},
 		"audit-guardduty-replication-backfill-check": {"s3api head-object"},
 		"audit-guardduty-retire-drain-check":         {"s3api head-object"},
@@ -314,7 +318,6 @@ type entryRun struct {
 	want  string
 }
 
-// entryRuns は、入口ごとの run から起動する例。
 func entryRuns() map[string]entryRun {
 	return map[string]entryRun{
 		"member-emails": {[]string{"-usecase", testUsecase}, func(t *testing.T) *fakeAWS {
@@ -410,6 +413,9 @@ func entryRuns() map[string]entryRun {
 			return usageWorld(t, daysAgo(1), daysAgo(1), daysAgo(1))
 		}, "", "iam get-role --role-name tabp-break-glass"},
 		"bootstrap-contacts": {nil, contactsWorld, contactInput + alternateInput + "tabp\n", putContact},
+		"bootstrap-state-bucket": {nil, func(t *testing.T) *fakeAWS {
+			return stateBucketWorld(t, sbAbsent)
+		}, "tabp\n", sbCreate},
 		"bootstrap-anomaly-tag": {nil, func(t *testing.T) *fakeAWS {
 			return anomalyWorld(t, map[string]bool{monitorARN: true})
 		}, "tabp\n", tagResource(subARN)},
@@ -558,6 +564,13 @@ func entryRuns() map[string]entryRun {
 		"ec2-defaults-check": {[]string{"-usecase", testUsecase, "-env", "security", "-org-profile", ec2OrgProfile}, func(t *testing.T) *fakeAWS {
 			return newFakeAWS(t, ec2DefaultsFlatWorld())
 		}, "", "ec2 get-instance-metadata-defaults"},
+		"policy-usage": {[]string{"-usecase", testUsecase, "-env", "security", "-org-profile", ec2OrgProfile, "-actions", "ec2:RunInstances", "-days", "2",
+			"-until", "2026-11-26T00:00:00Z", "-regions", testRegion, "-max-gb", "10"}, func(t *testing.T) *fakeAWS {
+			f := newFakeAWS(t, puWorld(t, puOptions()))
+			f.namedReads = []string{startQueryRead}
+
+			return f
+		}, "", puUsage},
 		"output-read-check": {[]string{"-usecase", testUsecase, "-env", "dev", "-deny-profiles", orReadOnly}, func(t *testing.T) *fakeAWS {
 			return orWorld(t, nil)
 		}, "", orGet(orState, orStateKey)},
@@ -963,6 +976,9 @@ func Test_parseArgs(t *testing.T) {
 		"ec2-report-check に -report-id が無い":         {[]string{"ec2-report-check", "-project", "p", "-region", "r", "-usecase", "a", "-ou", "Workloads"}, "-report-id は"},
 		"ec2-report に -report-id":                   {[]string{"ec2-report", "-project", "p", "-region", "r", "-usecase", "a", "-ou", "Workloads", "-report-id", "x"}, "-report-id は"},
 		"ec2-impact に -env が無い":                     {[]string{"ec2-impact", "-project", "p", "-region", "r", "-usecase", "a"}, "-env は"},
+		"policy-usage に -actions が無い":               {[]string{"policy-usage", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-org-profile", "o"}, "-actions は"},
+		"policy-usage に -org-profile が無い":           {[]string{"policy-usage", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-actions", "a:B"}, "-org-profile は"},
+		"ec2-impact に -actions":                     {[]string{"ec2-impact", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-org-profile", "o", "-actions", ""}, "-actions"},
 		"ec2-impact に -ou":                          {[]string{"ec2-impact", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-ou", "Workloads"}, "-ou は"},
 		"ec2-impact に -org-profile が無い":             {[]string{"ec2-impact", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev"}, "-org-profile は"},
 		"ec2-impact の -org-profile が空文字":            {[]string{"ec2-impact", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-org-profile", ""}, "-org-profile は"},
@@ -971,7 +987,7 @@ func Test_parseArgs(t *testing.T) {
 		"ec2-defaults-check に -org-profile が無い":     {[]string{"ec2-defaults-check", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev"}, "-org-profile は"},
 		"ec2-defaults-check に -ou":                  {[]string{"ec2-defaults-check", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-org-profile", "o", "-ou", "Workloads"}, "-ou は"},
 		"output-read-check に -deny-profiles が無い":    {[]string{"output-read-check", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev"}, "-deny-profiles は"},
-		"output-read-check に -env が無い":              {[]string{"output-read-check", "-project", "p", "-region", "r", "-usecase", "a", "-deny-profiles", "x"}, "ec2-defaults-check・output-read-check・inspector-member-status・guardduty-member-check・service-handoff-・audit-guardduty-retire- の入口"},
+		"output-read-check に -env が無い":              {[]string{"output-read-check", "-project", "p", "-region", "r", "-usecase", "a", "-deny-profiles", "x"}, "ec2-defaults-check・policy-usage・output-read-check・inspector-member-status・guardduty-member-check・service-handoff-・audit-guardduty-retire- の入口"},
 		"output-read-check に -usecase が無い":          {[]string{"output-read-check", "-project", "p", "-region", "r", "-env", "dev", "-deny-profiles", "x"}, "-usecase は"},
 		"output-read-check に -ids":                  {[]string{"output-read-check", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-deny-profiles", "x", "-ids"}, "-ids は"},
 		"ほかの入口に -deny-profiles":                     {[]string{"member-emails-check", "-project", "p", "-region", "r", "-usecase", "a", "-deny-profiles", "x"}, "-deny-profiles は"},
@@ -1255,6 +1271,28 @@ func Test_run(t *testing.T) {
 		assert.ElementsMatch(t, []string{"uc/main.tf", "uc/internal/organization/main.tf", "uc/internal/organization/accounts.tf"}, read)
 		assert.Equal(t, []string{putParam(desiredValue)}, f.writes())
 		assert.True(t, strings.HasPrefix(out.String(), "# 書き込む先: profile p、region ap-northeast-1、組織の管理アカウント\n"))
+	})
+
+	t.Run("member-emails は、組織がまだ無ければ、一時 IAM user で parameter を新しく置く", func(t *testing.T) {
+		t.Parallel()
+
+		f := noOrgWorld(t, "")
+		f.responses[describeOrg] = noOrg(t, "DescribeOrganization")
+		d := testDeps(f, "la@x.y\nsec@x.y\ntabp\n", nil)
+		d.hidden = hiddenLines(sbAccount)
+		require.NoError(t, run(args, &bytes.Buffer{}, d))
+		assert.Equal(t, []string{createParam(desiredValue)}, f.writes())
+	})
+
+	t.Run("bootstrap-state-bucket は、引き受けた role の資格情報なら、入口を走らせずに errPrecondition", func(t *testing.T) {
+		t.Parallel()
+
+		f := stateBucketWorld(t, sbAbsent)
+		maps.Copy(f.responses, callerResult(sbAccount, roleCaller))
+		d := testDeps(f, sbInput, nil)
+		d.hidden = hiddenLines(sbAccount)
+		require.ErrorIs(t, run([]string{"bootstrap-state-bucket", "-project", testProject, "-region", testRegion}, &bytes.Buffer{}, d), errPrecondition)
+		assert.Equal(t, []string{"sts get-caller-identity"}, f.ops())
 	})
 
 	t.Run("管理アカウントの資格情報でなければ、入口を走らせずに errPrecondition", func(t *testing.T) {
@@ -1777,7 +1815,7 @@ func assertEntryFirstCalls(t *testing.T, name string, f *fakeAWS, readsCaller ma
 	t.Helper()
 
 	switch {
-	case name == "ec2-impact" || name == "ec2-defaults-check":
+	case name == "ec2-impact" || name == "ec2-defaults-check" || name == "policy-usage":
 		// 組織の ID を report の role の profile で引いてから、資格情報のアカウントを読む。
 		assert.Equal(t, []string{"organizations list-accounts --profile " + ec2OrgProfile, "sts get-caller-identity"}, f.joined()[:2])
 	case name == "inspector-status" || name == "inspector-check":

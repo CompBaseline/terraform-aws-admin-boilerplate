@@ -137,7 +137,9 @@ type client struct {
 	// namedReads は、isRead に渡す、この client の閉じた一覧。Service Authorization Reference の access level が Read か List の
 	// 操作に限る。
 	namedReads []string
-	notify     notifier
+	// beforeOrg は、書き込みの前提を、組織がまだ無いときの条件（bootstrap の一時 IAM user）で通したか。
+	beforeOrg bool
+	notify    notifier
 	// profile は、空でなければ make が渡した AWS_PROFILE の代わりに使う profile（--profile）。
 	profile string
 }

@@ -739,3 +739,15 @@ test_pass_delete_only_change_is_not_a_provisioned_instance if {
 	not fixture.has("[PLAN-ROLE-00]", msgs)
 	not fixture.has("[PLAN-ROLE-07]", msgs)
 }
+
+# 段階の入力が true のときだけ付く Action も、宣言の和集合に入る。
+test_plan_reads_union_includes_paired_actions if {
+	pair := {"action": "ce:ListCostAllocationTags", "with_address": "aws_iam_policy.workload_2", "with_action": "ce:UpdateCostAllocationTagsStatus"}
+	r := {"roots": ["r"], "policies": {"a": [{"roots": ["r"], "actions": ["s3:GetObject"], "paired_actions": [pair]}]}}
+	"ce:listcostallocationtags" in p.declared_plan_actions with p.plan_reads as r
+	not "ce:updatecostallocationtagsstatus" in p.declared_plan_actions with p.plan_reads as r
+	bad := {"roots": ["r"], "policies": {"a": [{"roots": ["r"], "actions": ["s3:GetObject"], "paired_actions": [{"action": "ce:*"}]}]}}
+	not "s3:getobject" in p.declared_plan_actions with p.plan_reads as bad
+	keyed := {"roots": ["r"], "policies": {"a": [{"roots": ["r"], "actions": ["s3:GetObject"], "paired_actions": {"k": pair}}]}}
+	not "s3:getobject" in p.declared_plan_actions with p.plan_reads as keyed
+}

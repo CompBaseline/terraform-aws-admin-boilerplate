@@ -455,3 +455,73 @@ deny contains msg if {
 	h != o
 	msg := sprintf("[PLAN-SCI-10] %s: %s が名指す払い出しの Bucket の account と region %v が、同じ役割の boundary の本リポジトリの Bucket の %v と違います", [p.r.document.path, p.r.document.address, h, o])
 }
+
+# --- SCI-11: 払い出しの契約の cost_tag_key は、finops が有効にする key と同じ宣言の値で、契約が必ず持つ
+# （finops/ADR-0002 決定3、repository-wide/ADR-0605 決定8）。この項目は版 4 で足した（docs/setup/service-handoff.md） ---
+
+cost_tag_key := object.get(object.get(object.get(data.policy_plan, "finops", {}), "cost_allocation_tag", {}), "key", null)
+
+cost_tag_version := 4
+
+contracts contains c if {
+	some c in lib.changes
+	c.rc.type == "aws_ssm_parameter"
+	endswith(lib.strip_index(c.rc.address), ".aws_ssm_parameter.service_contract")
+	not c.rc.change.actions == ["forget"]
+}
+
+# 払い出しの role を持つ instance は、契約をちょうど1つ持つ。契約の address が変わると、下の照合が何も見なくなる。
+service_instances contains {"path": c.path, "prefix": prefix} if {
+	some c in lib.changes
+	regex.match(role_pattern, c.rc.address)
+	not c.rc.change.actions == ["forget"]
+	prefix := module_prefix(c.rc.address)
+}
+
+deny contains msg if {
+	some i in service_instances
+	n := count([c | some c in contracts; c.path == i.path; startswith(c.rc.address, sprintf("%saws_ssm_parameter.", [i.prefix]))])
+	n != 1
+	msg := sprintf("[PLAN-SCI-11] %s: %s に払い出しの role があるのに、契約の parameter が %d 件です（1件を期待）", [i.path, i.prefix, n])
+}
+
+contract_body(c) := body if {
+	not lib.unknown_value(object.get(c.rc.change.after_unknown, "value", false))
+	is_string(c.rc.change.after.value)
+	body := json.unmarshal(c.rc.change.after.value)
+	is_object(body)
+}
+
+contract_version(body) := to_number(body.contract_version) if {
+	is_string(body.contract_version)
+	regex.match(`^[1-9][0-9]*$`, body.contract_version)
+}
+
+deny contains msg if {
+	some c in contracts
+	not is_string(cost_tag_key)
+	msg := sprintf("[PLAN-SCI-11] %s: %s の cost_tag_key を照らす宣言 data.policy_plan.finops.cost_allocation_tag.key がありません", [c.path, c.rc.address])
+}
+
+deny contains msg if {
+	some c in contracts
+	not contract_body(c)
+	msg := sprintf("[PLAN-SCI-11] %s: %s の値が plan で決まらないか、JSON の object として読めません", [c.path, c.rc.address])
+}
+
+deny contains msg if {
+	some c in contracts
+	body := contract_body(c)
+	not contract_tag_ok(body)
+	msg := sprintf("[PLAN-SCI-11] %s: %s の contract_version %v と cost_tag_key %v の組が違います。版 %d からの契約は %v を持ち、それより前の版は持ちません", [c.path, c.rc.address, object.get(body, "contract_version", null), object.get(body, "cost_tag_key", null), cost_tag_version, cost_tag_key])
+}
+
+contract_tag_ok(body) if {
+	contract_version(body) >= cost_tag_version
+	body.cost_tag_key == cost_tag_key
+}
+
+contract_tag_ok(body) if {
+	contract_version(body) < cost_tag_version
+	not "cost_tag_key" in object.keys(body)
+}

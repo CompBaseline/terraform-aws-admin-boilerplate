@@ -14,9 +14,10 @@ import (
 
 var (
 	// errNotTerminal: 手順の実行は端末からの入力でしか書き込まない（ADR-0702 決定27）。
-	errNotTerminal  = xerrors.New("標準入力が端末ではありません。書き込みは端末から起動したときだけ行います")
-	errNoInput      = xerrors.New("入力が尽きました")
-	errNotConfirmed = xerrors.New("確認の入力が project の名前と一致しないので、書き込みません")
+	errNotTerminal     = xerrors.New("標準入力が端末ではありません。書き込みは端末から起動したときだけ行います")
+	errNoInput         = xerrors.New("入力が尽きました")
+	errAccountMismatch = xerrors.New("入力したアカウントの ID が資格情報のアカウントと一致しないので、書き込みません")
+	errNotConfirmed    = xerrors.New("確認の入力が project の名前と一致しないので、書き込みません")
 )
 
 type terminal struct {
@@ -70,6 +71,21 @@ func (t *terminal) confirm(project string) error {
 
 	if got != project {
 		return errNotConfirmed
+	}
+
+	return nil
+}
+
+// confirmAccount は、書き込む先のアカウントの ID を、表示せずに打ち込ませて account と比べる。資格情報から読んだ ID だけでは、
+// profile の取り違えに気づけない。一致しなければ errAccountMismatch。
+func (t *terminal) confirmAccount(account string) error {
+	got, err := t.secret("書き込む先のアカウントの ID（12桁。表示しません）: ")
+	if err != nil {
+		return err
+	}
+
+	if strings.TrimSpace(got) != account {
+		return errAccountMismatch
 	}
 
 	return nil

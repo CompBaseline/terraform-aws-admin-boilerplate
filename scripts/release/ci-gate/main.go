@@ -5,6 +5,7 @@
 //	needs:   needs のすべての job が success であることの判定。宣言を読まない。
 //	poll:    Pull Request の gate の判定を、走るべき検査の workflow の run を問い合わせて行う（changes と同じ規則で集合を決める）。
 //	line-poll: 線の検証の判定を、線への push の木の検査の workflow の run を問い合わせて行う。
+//	verdict: 線を宛先とする Pull Request を merge してよいかを、poll と同じ規則の判定を1回だけ行って答える。人が merge の前に打つ。
 //
 // 宣言（checks.json と branches.json）は、引数の rev の木から読む。changes と poll は、Pull Request の base の commit と merge の
 // 結果の木の両方の宣言を読み、どちらかで走るべき検査を走るべきとする —— Pull Request の側の宣言だけで判定すると、その
@@ -63,6 +64,7 @@ type options struct {
 	ref     string
 	output  string
 	summary string
+	pr      string
 	start   time.Time // このプログラムの起動
 }
 
@@ -70,10 +72,10 @@ func run(args []string, g gitReader, getenv func(string) string, out io.Writer) 
 	return runWith(args, g, getenv, out, runsAPI{}, realClock())
 }
 
-// runWith は、run に、workflow runs の API（零なら [envRuns] で作る）と時計を渡す形。api と c を使うのは poll と line-poll だけ。
+// runWith は、run に、workflow runs の API（零なら [envRuns] で作る）と時計を渡す形。api と c を使うのは poll・line-poll・verdict だけ。
 func runWith(args []string, g gitReader, getenv func(string) string, out io.Writer, api runsAPI, c clock) error {
 	if len(args) == 0 {
-		return xerrors.Wrap(errUsage, "ci-gate <changes|needs|poll|line-poll> [flags]")
+		return xerrors.Wrap(errUsage, "ci-gate <changes|needs|poll|line-poll|verdict> [flags]")
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet(sub, flag.ContinueOnError)
@@ -88,8 +90,23 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 	fs.StringVar(&o.ref, "ref", "", "line-poll: 起動した ref")
 	fs.StringVar(&o.output, "output", "", "changes: 出力を追記するファイル（GITHUB_OUTPUT）")
 	fs.StringVar(&o.summary, "summary", "", "needs・poll・line-poll: 判定の表を追記するファイル（GITHUB_STEP_SUMMARY）")
+	fs.StringVar(&o.pr, "pr", "", "verdict: Pull Request の番号")
 	if err := fs.Parse(args[1:]); err != nil {
 		return xerrors.Wrapf(errUsage, "%v", err)
+	}
+	if sub == "verdict" {
+		number, err := onlyPR(o, fs.NArg())
+		if err != nil {
+			return err
+		}
+		api, err := orEnvRuns(api, getenv)
+		if err != nil {
+			return err
+		}
+		return runVerdict(number, g, api, getenv("GITHUB_REPOSITORY"), out)
+	}
+	if o.pr != "" {
+		return xerrors.Wrap(errUsage, "--pr は verdict で渡します")
 	}
 	if sub == "needs" {
 		return runNeeds(o, getenv, out)
@@ -116,20 +133,38 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 	case "changes":
 		return runPR(o, g, d, b, out)
 	case "poll", "line-poll":
-		if api.list == nil {
-			a, err := envRuns(getenv)
-			if err != nil {
-				return err
-			}
-			api = a
+		api, err := orEnvRuns(api, getenv)
+		if err != nil {
+			return err
 		}
 		if sub == "poll" {
 			return runPoll(o, g, d, b, api, getenv, c, out)
 		}
-		return runLinePoll(o, d, b, api, getenv, c, out)
+		tree := checksdecl.Decl{Checks: d.TreeCheckDecls()}
+		return runLinePoll(o, awaited{g.files(o.declRev), expectations(tree, tree.Names())}, b, api, getenv, c, out)
 	default:
 		return xerrors.Wrapf(errUsage, "未知のサブコマンド %q", sub)
 	}
+}
+
+func orEnvRuns(api runsAPI, getenv func(string) string) (runsAPI, error) {
+	if api.list != nil {
+		return api, nil
+	}
+	return envRuns(getenv)
+}
+
+// onlyPR は、verdict が受け取る引数を --pr だけに限り、その番号を返す。宣言や差分の基点を渡せると、違う木の宣言で答えられる。
+func onlyPR(o options, rest int) (int, error) {
+	if o.declRev != "" || o.merge != "" || o.base != "" || o.head != "" || o.baseRef != "" || o.event != "" || o.ref != "" || o.output != "" || o.summary != "" || rest != 0 {
+		return 0, xerrors.Wrap(errUsage, "verdict が受け取るのは --pr だけです")
+	}
+	// 基数を自動で決める読み方では、010 が 8 になる。
+	n, err := strconv.ParseInt(o.pr, 10, 32)
+	if err != nil || n <= 0 || strconv.FormatInt(n, 10) != o.pr {
+		return 0, xerrors.Wrapf(errUsage, "verdict には、Pull Request の番号 --pr が要ります: %q", o.pr)
+	}
+	return int(n), nil
 }
 
 // errMerge は、--merge の commit が、Pull Request の head を第2の親に持つ merge commit でないことを表す。
@@ -186,7 +221,9 @@ type prPlan struct {
 	notes  []string
 	files  []string
 
-	removed []checksdecl.Check
+	removed []removedCheck
+	// tree は、検査の宣言と workflow を読む木の版。merge の結果の版が渡されなければ head。
+	tree string
 }
 
 // planPR は、base の宣言 d・b、merge の結果の木の宣言、変更したファイルから、Pull Request で走るべき検査を決める。
@@ -215,13 +252,13 @@ func planPR(o options, g gitReader, d checksdecl.Decl, b branchdecl.Branches) (p
 	}
 	// remover:replace-with
 	// = // 取り除いた後の木には取り除きの判定が無いので、select の検査は省かずに走らせる。
-	// = ch, notes := checksdecl.Change{Files: files, RemovalTouched: true}, []string(nil)
+	// = ch, notes := checksdecl.Change{Files: files, RemovalTouched: true, RemovalToolTouched: true}, []string(nil)
 	// remover:replace-end
 	should, err := selectChecks(judged, ch, o.baseRef, selector{d, b}, selector{judged, tb})
 	if err != nil {
 		return prPlan{}, err
 	}
-	return prPlan{judged: judged, should: should, run: runList(judged, files, should), notes: notes, files: files, removed: removedChecks(d, td)}, nil
+	return prPlan{judged: judged, should: should, run: runList(judged, files, should), notes: notes, files: files, removed: removedChecks(d, td), tree: rev}, nil
 }
 
 func readChecks(g gitReader, rev string) (checksdecl.Decl, error) {
@@ -316,6 +353,10 @@ func writeChanges(output string, should []string, nFiles int, notes []string, ou
 // report は判定の表を out と summary へ全件書き、verdict を返す。notes は表の前に1行ずつ書く。不合格なら、失敗した job と step、
 // 次の一手の案内（[advice]）を表の後に書く。
 func report(summary, title string, rows []row, verdict error, out io.Writer, notes ...string) error {
+	return reportWith(summary, title, rows, verdict, advice(rows), out, notes...)
+}
+
+func reportWith(summary, title string, rows []row, verdict error, next []string, out io.Writer, notes ...string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## %s\n\n", title)
 	for _, n := range notes {
@@ -328,7 +369,7 @@ func report(summary, title string, rows []row, verdict error, out io.Writer, not
 	if verdict != nil {
 		fmt.Fprintf(&b, "\n❌ %v\n", verdict)
 		writeFailedJobs(&b, rows)
-		for _, line := range advice(rows) {
+		for _, line := range next {
 			fmt.Fprintf(&b, "\n💡 %s\n", line)
 		}
 	} else {
@@ -400,7 +441,7 @@ func yesNo(v bool) string {
 func envRuns(getenv func(string) string) (runsAPI, error) {
 	repo, token := getenv("GITHUB_REPOSITORY"), getenv("GITHUB_TOKEN")
 	if repo == "" || token == "" {
-		return runsAPI{}, xerrors.Wrap(errUsage, "poll と line-poll には GITHUB_REPOSITORY と GITHUB_TOKEN が要ります")
+		return runsAPI{}, xerrors.Wrap(errUsage, "poll・line-poll・verdict には GITHUB_REPOSITORY と GITHUB_TOKEN が要ります")
 	}
 	base := getenv("GITHUB_API_URL")
 	if base == "" {
@@ -445,21 +486,23 @@ func runPoll(o options, g gitReader, d checksdecl.Decl, b branchdecl.Branches, a
 	if err != nil {
 		return err
 	}
-	rows, verdict := pollOwn(ctx, api, own, c, expectations(p.judged, p.should), w, out)
+	rows, verdict := pollOwn(ctx, api, awaited{g.files(p.tree), expectations(p.judged, p.should)}, own, c, w, out)
 	addFailedJobs(ctx, api.jobs, rows, out)
 	return report(o.summary, title, rows, verdict, out, notes...)
 }
 
-// pollOwn は、own が起動した検査 exps の run を、最後の base の変更より後のものだけで判定する。合格の直前に、gate の run の作成
+// pollOwn は、own が起動した検査 want の run を、最後の base の変更より後のものだけで判定する。合格の直前に、gate の run の作成
 // から head と base が変わっていないことを確かめる。
-func pollOwn(ctx context.Context, api runsAPI, own ownPull, c clock, exps []expectation, w window, out io.Writer) ([]row, error) {
+func pollOwn(ctx context.Context, api runsAPI, want awaited, own ownPull, c clock, w window, out io.Writer) ([]row, error) {
 	s, err := settledPull(ctx, c, api.pull, own, w, out)
 	if err != nil {
 		return nil, err
 	}
 	counted := s.lastChange()
 	q := runsQuery{headSHA: own.headSHA, event: "pull_request"}
-	rows, err := pollRuns(ctx, ownRuns(api.list, own, counted), c, exps, q, w, out)
+	counting := api
+	counting.list = ownRuns(api.list, own, counted)
+	rows, err := pollGrouped(ctx, counting, want, c, q, w, out)
 	if err != nil {
 		return rows, err
 	}
@@ -470,9 +513,9 @@ func pollOwn(ctx context.Context, api runsAPI, own ownPull, c clock, exps []expe
 	return rows, own.unchanged(s, counted)
 }
 
-// runLinePoll は、line-poll のサブコマンドの判定を行う。線への push でだけ、push した commit（--decl-rev）の木の検査の、
+// runLinePoll は、line-poll のサブコマンドの判定を行う。線への push でだけ、push した commit（--decl-rev）の木の検査 want の、
 // その線への push の run を問い合わせて判定する。
-func runLinePoll(o options, d checksdecl.Decl, b branchdecl.Branches, api runsAPI, getenv func(string) string, c clock, out io.Writer) error {
+func runLinePoll(o options, want awaited, b branchdecl.Branches, api runsAPI, getenv func(string) string, c clock, out io.Writer) error {
 	if o.event != "push" {
 		return xerrors.Wrapf(errEvent, "event=%q", o.event)
 	}
@@ -486,8 +529,7 @@ func runLinePoll(o options, d checksdecl.Decl, b branchdecl.Branches, api runsAP
 	if err != nil {
 		return err
 	}
-	tree := checksdecl.Decl{Checks: d.TreeCheckDecls()}
-	rows, verdict := pollRuns(ctx, api.list, c, expectations(tree, tree.Names()), runsQuery{headSHA: o.declRev, event: "push", branch: branch}, window{since: created.Add(-staleMargin), start: o.start, deadline: deadline}, out)
+	rows, verdict := pollGrouped(ctx, api, want, c, runsQuery{headSHA: o.declRev, event: "push", branch: branch}, window{since: created.Add(-staleMargin), start: o.start, deadline: deadline}, out)
 	addFailedJobs(ctx, api.jobs, rows, out)
 	return report(o.summary, "line-gate", rows, verdict, out)
 }

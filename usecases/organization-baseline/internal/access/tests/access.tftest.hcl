@@ -202,6 +202,7 @@ run "organization_admin_denies" {
       Version = "2012-10-17"
       Statement = [
         { Sid = "DenyAssumeRoot", Effect = "Deny", Action = "sts:AssumeRoot", Resource = "*" },
+        { Sid = "DenyCloseAccount", Effect = "Deny", Action = "organizations:CloseAccount", Resource = "*" },
         {
           Sid       = "DenyCiIdentityChange"
           Effect    = "Deny"
@@ -255,7 +256,7 @@ run "organization_admin_denies" {
         },
       ]
     }
-    error_message = "organization_admin の inline policy が、AssumeRoot と bootstrap の構成物（state の鍵と出力の鍵を含む）の書き込みと、使うリージョンの外への要求（AWS の例の SCP の形）を拒む Deny だけになっていません（organization-baseline/ADR-0204 決定3、repository-wide/ADR-0209 決定9）。"
+    error_message = "organization_admin の inline policy が、AssumeRoot・アカウントの閉鎖と bootstrap の構成物（state の鍵と出力の鍵を含む）の書き込みと、使うリージョンの外への要求（AWS の例の SCP の形）を拒む Deny だけになっていません（organization-baseline/ADR-0204 決定3、repository-wide/ADR-0209 決定9）。"
   }
 }
 
@@ -338,7 +339,8 @@ run "assignments" {
 
   assert {
     condition = output.organization_admin_deny_resources == {
-      DenyAssumeRoot = "*"
+      DenyAssumeRoot   = "*"
+      DenyCloseAccount = "*"
       DenyCiIdentityChange = [
         "arn:aws:iam::111111111111:role/tabp-admin-ci-*",
         "arn:aws:iam::111111111111:policy/tabp-admin-ci-*",

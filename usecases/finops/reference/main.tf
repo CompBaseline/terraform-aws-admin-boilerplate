@@ -11,6 +11,8 @@ module "finops_admin" {
   notification_topic_arn = "arn:aws:sns:ap-northeast-1:123456789012:tabp-admin-ops-notification"
   monthly_budget_usd     = 300
   anomaly_threshold_usd  = 50
+
+  service_cost_tag_active = true
 }
 
 module "finops_dev" {
@@ -21,4 +23,6 @@ module "finops_dev" {
   notification_topic_arn = "arn:aws:sns:ap-northeast-1:123456789012:tabp-dev-ops-notification"
   monthly_budget_usd     = 70
   anomaly_threshold_usd  = 20
+
+  service_cost_tag_active = false
 }

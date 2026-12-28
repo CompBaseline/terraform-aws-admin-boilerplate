@@ -4,6 +4,8 @@
 
 ## 1. 設定の概要
 
+手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
+
 log-archive のアカウントに、ops-migrate の記録の Bucket と鍵（[`usecases/ops-ledger/README.md`](../../usecases/ops-ledger/README.md)）を置き、各 env の ops-migrate の role が記録を読み書きできる状態にする（[ADR-0606](../adr/0606-out-of-band-aws-operations.md) 決定12・16）。記録の Bucket は log-archive の workload root（`env/log-archive`）が作る。各 env の ops-migrate の role は、その env の identity root（deployment-identity）が作る（[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定24）。
 
 鍵の Key Policy は ops-migrate の role を名指し、log-archive のほかの env の role の IAM policy は鍵の完全な ARN を名指す。そのため、apply を次の順に分ける。

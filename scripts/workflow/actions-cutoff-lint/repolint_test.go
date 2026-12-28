@@ -19,7 +19,7 @@ import (
 const repoLintFile = "../../../.github/workflows/repo-lint.yaml"
 
 // selectionRef は、選びの欄の式から部分の字面を取る。
-var selectionRef = regexp.MustCompile(`^\$\{\{ \(needs\.select\.outputs\.run == '' \|\| contains\(fromJSON\(needs\.select\.outputs\.run\), '([^']+)'\)\) && 'selected' \|\| 'unselected' \}\}$`)
+var selectionRef = regexp.MustCompile(`^\$\{\{ \(steps\.changes\.outputs\.run == '' \|\| contains\(fromJSON\(steps\.changes\.outputs\.run\), '([^']+)'\)\) && 'selected' \|\| 'unselected' \}\}$`)
 
 // judgeRow は、実物の RESULTS の1行。value は結果の欄の、sel は選びの欄の字面。
 type judgeRow struct{ name, value, sel string }
@@ -30,15 +30,13 @@ type stepRun struct{ outcome, status string }
 // repoLintJudge は、実物の repo-lint の判定の step の run と、RESULTS の行を返します。
 func repoLintJudge(t *testing.T) (string, []judgeRow) {
 	t.Helper()
-	raw, err := os.ReadFile(repoLintFile)
-	require.NoError(t, err)
-	var doc yaml.Node
-	require.NoError(t, yaml.Unmarshal(raw, &doc))
-	jobs := mapValue(doc.Content[0], "jobs")
-	job := mapValue(jobs, "repo-lint")
-	steps := mapValue(job, "steps")
-	require.NotNil(t, steps)
-	for _, st := range steps.Content {
+	return realJudge(t, repoLintFile, "repo-lint")
+}
+
+// realJudge は、実物の workflow file の job id の、判定の step の run と、RESULTS の行を返します。
+func realJudge(t *testing.T, file, id string) (string, []judgeRow) {
+	t.Helper()
+	for _, st := range realSteps(t, file, id) {
 		if scalar(st, "name") != judgeStep {
 			continue
 		}
@@ -54,8 +52,20 @@ func repoLintJudge(t *testing.T) (string, []judgeRow) {
 		}
 		return scalar(st, "run"), rows
 	}
-	t.Fatal("repo-lint に判定の step がありません")
+	t.Fatalf("%s の job %s に判定の step がありません", file, id)
 	return "", nil
+}
+
+// realSteps は、実物の workflow file の job id の steps を返します。
+func realSteps(t *testing.T, file, id string) []*yaml.Node {
+	t.Helper()
+	raw, err := os.ReadFile(file) //nolint:gosec // リポジトリの中の固定のファイル
+	require.NoError(t, err)
+	var doc yaml.Node
+	require.NoError(t, yaml.Unmarshal(raw, &doc))
+	steps := mapValue(mapValue(mapValue(doc.Content[0], "jobs"), id), "steps")
+	require.NotNil(t, steps)
+	return steps.Content
 }
 
 // evalSelection は、選びの欄 sel を、選びの値 input で GitHub Actions の式として評価した結果を返します。

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -141,6 +142,8 @@ func Test_sameDocument(t *testing.T) {
 	assert.False(t, sameDocument(`x`, doc), "JSON でなければ違う")
 }
 
+const unpairedPositions = " の構造の Statement の決まらない位置が、文と1つずつ対応する配列ではない"
+
 func Test_structuredDocument(t *testing.T) {
 	t.Parallel()
 
@@ -166,6 +169,19 @@ func Test_structuredDocument(t *testing.T) {
 		assert.Equal(t, decodeAny(t, `{"Version":"2012-10-17","Statement":[]}`), decodeAny(t, doc))
 	})
 
+	two := map[string]any{"Version": "2012-10-17", "Statement": []any{
+		map[string]any{"Sid": "First", "Resource": []any{"a"}}, map[string]any{"Sid": "Second", "Resource": []any{"b", nil}}}}
+
+	t.Run("2つの文に2つの位置が対応すれば、2つめの文から除く", func(t *testing.T) {
+		t.Parallel()
+
+		doc, pending, reason := structuredDocument(two, map[string]any{"Statement": []any{map[string]any{"Resource": []any{false}}, map[string]any{"Resource": []any{false, true}}}}, 1, addr)
+
+		require.Empty(t, reason)
+		assert.Equal(t, 1, pending)
+		assert.Equal(t, decodeAny(t, `{"Version":"2012-10-17","Statement":[{"Sid":"First","Resource":["a"]},{"Sid":"Second","Resource":["b"]}]}`), decodeAny(t, doc))
+	})
+
 	for name, tc := range map[string]struct {
 		input   map[string]any
 		unknown any
@@ -186,6 +202,11 @@ func Test_structuredDocument(t *testing.T) {
 			addr + " の構造の文 0 の決まらない Resource が 2 個で、この plan で作る組織の資源の 1 個を超える"},
 		"作る資源が無いのに決まらない": {structureDoc(nil), map[string]any{"Statement": []any{map[string]any{"Resource": []any{true}}}}, 0,
 			addr + " の構造の文 0 の決まらない Resource が 1 個で、この plan で作る組織の資源の 0 個を超える"},
+		"決まらない位置の配列が文より長い": {structureDoc("a", nil), map[string]any{"Statement": []any{map[string]any{"Resource": []any{false, true}}, map[string]any{"Resource": []any{true, true}}}}, 1,
+			addr + unpairedPositions},
+		"決まらない位置の配列が文より短い": {structureDoc("a"), map[string]any{"Statement": []any{}}, 1, addr + unpairedPositions},
+		"2つの文に位置が1つしか無い":   {two, map[string]any{"Statement": []any{map[string]any{"Resource": []any{false}}}}, 1, addr + unpairedPositions},
+		"決まらない位置が配列でない":    {structureDoc("a"), map[string]any{"Statement": map[string]any{}}, 1, addr + unpairedPositions},
 		"Statement が配列でない": {map[string]any{"Statement": "x"}, nil, 1, addr + " の構造の Statement が配列ではない"},
 		"文が object でない":    {map[string]any{"Statement": []any{"x"}}, nil, 1, addr + " の構造の文 0 が object ではない"},
 	} {
@@ -250,9 +271,10 @@ func Test_pendingElements(t *testing.T) {
 	t.Parallel()
 
 	n := newNames(verifyOptions{project: testProject, region: testRegion}, testAccount)
-	policies := map[string]rolePolicies{n.plan: {pending: 2}, n.applyIdentity: {pending: 3}, "other": {pending: 9}}
+	policies := map[string]rolePolicies{n.plan: {pending: map[string]int{"a": 2}}, n.applyIdentity: {pending: map[string]int{"a": 2, "b": 2}}, "other": {pending: map[string]int{"c": 9}}}
 
-	assert.Equal(t, 5, pendingElements(policies, n), "CI の role の分だけを足す")
+	assert.Equal(t, 4, pendingElements(policies, n), "CI の role の分だけを、2つの role に付く policy は1回だけ足す")
+	assert.Zero(t, pendingElements(map[string]rolePolicies{n.plan: {}}, n))
 }
 
 func Test_roleDocuments_structure(t *testing.T) {
@@ -278,7 +300,7 @@ func Test_roleDocuments_structure(t *testing.T) {
 		got := roleDocuments(mustChanges(t, changes), n, role, closed)
 
 		assert.Equal(t, oidcPrefix+"aws_iam_policy.workload_read の文書が plan で決まらない（この入口は延期を許さない）", got.unresolved)
-		assert.Zero(t, got.pending)
+		assert.Empty(t, got.pending)
 	})
 
 	t.Run("本文が決まらず、決まらないのが作る OU の ARN の要素だけなら、決まる部分を文書にする", func(t *testing.T) {
@@ -288,7 +310,7 @@ func Test_roleDocuments_structure(t *testing.T) {
 		got := roleDocuments(mustChanges(t, changes), n, role, decl)
 
 		require.Empty(t, got.unresolved)
-		assert.Equal(t, 1, got.pending)
+		assert.Equal(t, map[string]int{oidcPrefix + "aws_iam_policy.workload_read": 1}, got.pending)
 		assert.Contains(t, got.docs, `{"Statement":[{"Action":"organizations:DescribeOrganizationalUnit","Effect":"Allow","Resource":["a"],"Sid":"Read"}],"Version":"2012-10-17"}`)
 	})
 
@@ -401,6 +423,75 @@ func Test_declaredAttachment(t *testing.T) {
 		"宣言のどの role も照らす")
 }
 
+func linesWith(out, prefix string) []string {
+	return slices.DeleteFunc(strings.Split(out, "\n"), func(l string) bool { return !strings.HasPrefix(l, prefix) })
+}
+
+// simulatedKinds は、本文を渡す後ろの4つの引数を除いた、評価の呼び出しの種類の数。落ちるべき文書の1回を含む。
+func simulatedKinds(calls [][]string) int {
+	seen := map[string]bool{}
+
+	for _, args := range calls {
+		if slices.Contains(args, "simulate-custom-policy") {
+			seen[strings.Join(args[:len(args)-4], " ")] = true
+		}
+	}
+
+	return len(seen)
+}
+
+// denyFirstAllowed は、role の許可を期待する最初の1行だけを拒否にする、応答の差し替え。
+func denyFirstAllowed(role string) func(simRow) string {
+	flipped := false
+
+	return func(r simRow) string {
+		if flipped || r.role != role || r.want != "allowed" {
+			return ""
+		}
+
+		flipped = true
+
+		return implicitDeny
+	}
+}
+
+// planRoleInputs は、評価の呼び出しのうち、先頭の文書が plan の role のもの（Sid が plan）に渡した本文の並び。
+func planRoleInputs(t *testing.T, calls [][]string) [][]string {
+	t.Helper()
+
+	var out [][]string
+
+	for _, args := range calls {
+		i := slices.Index(args, "--policy-input-list")
+		if i < 0 || i+1 >= len(args) {
+			continue
+		}
+
+		var docs []string
+		require.NoError(t, json.Unmarshal([]byte(args[i+1]), &docs))
+
+		if len(docs) > 0 && strings.Contains(docs[0], `"Sid":"plan"`) {
+			out = append(out, docs)
+		}
+	}
+
+	return out
+}
+
+// assertStructureReason は、意図した理由で落ちたことを確かめる。role の行の理由（「の」で始まる）は、宣言の role（plan）の行に
+// 在ることを求める。apply の role の同じ理由の行では足りない。
+func assertStructureReason(t *testing.T, out string, err error, reason string) {
+	t.Helper()
+
+	if !strings.HasPrefix(reason, "の") {
+		assert.Contains(t, out+err.Error(), reason, "意図した理由で落ちる")
+
+		return
+	}
+
+	assert.True(t, slices.ContainsFunc(linesWith(out, "NG  plan:"), func(l string) bool { return strings.Contains(l, reason) }), "plan の role の NG の行に理由がある")
+}
+
 func Test_checkPlanPermissions_structure(t *testing.T) {
 	t.Parallel()
 
@@ -420,14 +511,14 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 	}
 	createdOU := planRC("x", "aws_organizations_organizational_unit", `["create"]`, `{"name":"New"}`, `{"id":true,"arn":true}`)
 	createdOU["address"] = "module.organization_baseline.module.organization.aws_organizations_organizational_unit.top[\"New\"]"
-	run := func(t *testing.T, changes []map[string]any, declText string) (string, [][]string, error) {
+	runWith := func(t *testing.T, changes []map[string]any, declText string, override func(simRow) string) (string, [][]string, error) {
 		t.Helper()
 
 		policies := planDocuments(mustChanges(t, changes), n, decl)
 		f := &fakeAWS{t: t, responses: map[string]awsResult{stsAccountKey: okResult(testAccount), jsonKey("kms", "describe-key", "--key-id", testAlias): okResult(describeKeyBody), listInstancesKey: okResult(listInstancesBody)},
 			handler: nil}
 
-		sim := planSimHandlerOf(t, n, policies, nil)
+		sim := planSimHandlerOf(t, n, policies, override)
 
 		var calls [][]string
 
@@ -443,6 +534,43 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 
 		return out.String(), calls, err
 	}
+	run := func(t *testing.T, changes []map[string]any, declText string) (string, [][]string, error) {
+		t.Helper()
+
+		return runWith(t, changes, declText, nil)
+	}
+
+	deferredChanges := func() []map[string]any {
+		return append(withChange(identityPlanChanges(), "aws_iam_policy.workload_read", unknownBody),
+			structure(structureDocWith("*", nil), `{"input":{"workload_read":{"Statement":[{"Resource":[false,true]}]}}}`), createdOU)
+	}
+	determinedChanges := func() []map[string]any {
+		doc := map[string]any{"Version": "2012-10-17", "Statement": []any{map[string]any{"Sid": "tabpadminciapplyworkloadread", "Effect": "Allow", "Action": "s3:GetObject", "Resource": "*"}}}
+
+		return append(identityPlanChanges(), structure(doc, `{}`))
+	}
+	t.Run("延期した本文でも、表のすべての行を評価する", func(t *testing.T) {
+		t.Parallel()
+
+		out, calls, err := run(t, deferredChanges(), declared)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"# 結果: " + strconv.Itoa(planPermTotal) + " 件のうち NG 0 件"}, linesWith(out, "# 結果: "))
+		assert.Equal(t, planPermTotal+1, simulatedKinds(calls))
+		assert.Len(t, linesWith(out, "# 作る組織の資源の ARN の要素 1 個を、"), 1, "件数の行は1つだけ")
+	})
+
+	t.Run("延期した本文で1行だけ期待と違えば、件数を出したうえで、その1行を NG にする", func(t *testing.T) {
+		t.Parallel()
+
+		out, calls, err := runWith(t, deferredChanges(), declared, denyFirstAllowed(n.plan))
+
+		require.ErrorIs(t, err, errMismatch)
+		assert.Len(t, linesWith(out, "# 作る組織の資源の ARN の要素 1 個を、"), 1)
+		assert.Len(t, linesWith(out, "NG  "), 1)
+		assert.Equal(t, []string{"# 結果: " + strconv.Itoa(planPermTotal) + " 件のうち NG 1 件"}, linesWith(out, "# 結果: "))
+		assert.Equal(t, planPermTotal+1, simulatedKinds(calls), "NG の後も残りの行を評価する")
+	})
 
 	t.Run("-allow-deferral が無ければ、作る OU の ARN だけが決まらない本文も評価できない", func(t *testing.T) {
 		t.Parallel()
@@ -474,32 +602,27 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 		out, calls, err := run(t, changes, declared)
 
 		require.NoError(t, err)
-		assert.Contains(t, out, "# 作る組織の資源の ARN の要素 2 個を、apply の後と次の plan の確かめへ送った")
+		assert.Contains(t, out, "# 作る組織の資源の ARN の要素 1 個を、apply の後と次の plan の確かめへ送った")
 
-		// plan の role の評価に渡す本文は、決まる Resource を残し、決まらない要素だけを除いたもの（期待は planDocuments から
-		// 作らない）。plan の role の文書は、先頭の Sid が plan の文書で見分ける。
+		// 決まる Resource を残し、決まらない要素だけを除いた本文。期待は planDocuments から作らない。
 		want := map[string]any{"Version": "2012-10-17", "Statement": []any{map[string]any{"Sid": "workloadread", "Effect": "Allow", "Action": "s3:GetObject", "Resource": []any{"*"}}}}
-		planCalls := 0
+		planCalls := planRoleInputs(t, calls)
 
-		for _, args := range calls {
-			i := slices.Index(args, "--policy-input-list")
-			if i < 0 || i+1 >= len(args) {
-				continue
-			}
-
-			var docs []string
-			require.NoError(t, json.Unmarshal([]byte(args[i+1]), &docs))
-
-			if len(docs) == 0 || !strings.Contains(docs[0], `"Sid":"plan"`) {
-				continue
-			}
-
-			planCalls++
-
+		for _, docs := range planCalls {
 			assert.True(t, slices.ContainsFunc(docs, func(d string) bool { return sameDocument(d, want) }), "plan の role の評価に、決まる部分の本文が載る")
 		}
 
-		assert.Positive(t, planCalls, "plan の role の評価が走る")
+		assert.NotEmpty(t, planCalls, "plan の role の評価が走る")
+	})
+
+	t.Run("延期を許す入口は、除いた要素が無くても、0 個と1行だけ出す", func(t *testing.T) {
+		t.Parallel()
+
+		out, _, err := run(t, determinedChanges(), declared)
+
+		require.NoError(t, err)
+		assert.Len(t, linesWith(out, "# 作る組織の資源の ARN の要素 "), 1)
+		assert.Len(t, linesWith(out, "# 作る組織の資源の ARN の要素 0 個を、"), 1)
 	})
 
 	for name, tc := range map[string]struct {
@@ -517,6 +640,9 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 		"決まらない要素が作る資源の数を超える": {append(withChange(identityPlanChanges(), "aws_iam_policy.workload_read", unknownBody),
 			structure(structureDocWith("*", nil, nil), `{"input":{"workload_read":{"Statement":[{"Resource":[false,true,true]}]}}}`), createdOU), declared, errMismatch,
 			"の構造の文 0 の決まらない Resource が 2 個で、この plan で作る組織の資源の 1 個を超える）"},
+		"決まらない位置の配列が文より長い": {append(withChange(identityPlanChanges(), "aws_iam_policy.workload_read", unknownBody),
+			structure(structureDocWith("*", nil), `{"input":{"workload_read":{"Statement":[{"Resource":[false,true]},{"Resource":[true,true]}]}}}`), createdOU), declared, errMismatch,
+			unpairedPositions + "）"},
 		"本文が決まり、構造と違う": {append(identityPlanChanges(), structure(structureDocWith("other"), `{}`)), declared, errMismatch,
 			"の本文と構造（" + structureAddress + "）が同じ値ではない）"},
 	} {
@@ -526,16 +652,7 @@ func Test_checkPlanPermissions_structure(t *testing.T) {
 			out, _, err := run(t, tc.changes, tc.decl)
 
 			require.ErrorIs(t, err, tc.want)
-			if strings.HasPrefix(tc.reason, "の") {
-				// 宣言の role（plan）の行で落ちる。apply の role の同じ理由の行では足りない。
-				assert.True(t, slices.ContainsFunc(strings.Split(out, "\n"), func(l string) bool {
-					return strings.HasPrefix(l, "NG  plan:") && strings.Contains(l, tc.reason)
-				}), "plan の role の NG の行に理由がある")
-
-				return
-			}
-
-			assert.Contains(t, out+err.Error(), tc.reason, "意図した理由で落ちる")
+			assertStructureReason(t, out, err, tc.reason)
 		})
 	}
 }
