@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,8 +31,8 @@ type verdictWorld struct {
 	parents    []string
 	tools      []string
 	runs       []wfRun
-	jobs       map[int64][]runJob
-	unread     int // jobs の総数のうち、読めなかった件数
+	jobs       map[runKey][]runJob
+	onShow     func(w *verdictWorld, p string) // 木のファイル p を読む間に、世界を変える
 	fetched    []string
 	infos      int
 	onSecond   func(w *verdictWorld) // 合格の直前の読み直しの前に、世界を変える
@@ -69,6 +68,13 @@ func verdictRun(id int64, name, conclusion string) wfRun {
 
 func (w *verdictWorld) reader() gitReader {
 	g := w.git.reader()
+	show := g.show
+	g.show = func(rev, p string) ([]byte, error) {
+		if w.onShow != nil {
+			w.onShow(w, p)
+		}
+		return show(rev, p)
+	}
 	g.patch = func(string) ([]byte, error) {
 		var b strings.Builder
 		for _, f := range w.git.files {
@@ -101,11 +107,8 @@ func (w *verdictWorld) api() runsAPI {
 			}
 			return w.runs, rateInfo{remaining: 900}, w.errs["list"]
 		},
-		jobs: func(_ context.Context, id int64, attempt int) ([]runJob, int, error) {
-			if attempt > 1 {
-				return nil, 0, w.errs["jobs"]
-			}
-			return w.jobs[id], len(w.jobs[id]) + w.unread, w.errs["jobs"]
+		jobs: func(_ context.Context, id int64, attempt int) ([]runJob, error) {
+			return w.jobs[runKey{id, attempt}], w.errs["jobs"]
 		},
 		pull: func(_ context.Context, number int) (pullState, error) {
 			if number != 7 {
@@ -264,12 +267,12 @@ const groupedDecl = `{"checks": [
 	{"name": "plan-qa", "workflow": "plan-qa.yaml", "paths": ["env/**"], "scope": "tree", "required": true, "plan_env": "qa", "contexts": ["plan-qa-identity"]}
 ]}`
 
-func Test_groupedChecksRan(t *testing.T) {
+func Test_runVerdict_grouped(t *testing.T) {
 	t.Parallel()
-	ok := func(name string) runJob { return runJob{Name: name, Conclusion: "success"} }
-	full := map[int64][]runJob{
-		2: {ok("select"), ok("call-removed / tree"), {Name: "call-removed / comment", Conclusion: "skipped"}},
-		3: {ok("select"), ok("call-plan-qa / plan-qa")},
+	ok := okJob
+	full := map[runKey][]runJob{
+		{2, 1}: {ok("select"), ok("call-removed / removed")},
+		{3, 1}: {ok("select"), ok("call-plan-qa / plan-qa")},
 	}
 	world := func(t *testing.T) *verdictWorld {
 		t.Helper()
@@ -279,6 +282,8 @@ func Test_groupedChecksRan(t *testing.T) {
 			g.trees[rev][removaltouch.File] = scopeDecl // remover:line
 		}
 		g.trees["m"] = maps.Clone(g.trees["head"])
+		maps.Copy(g.trees["m"], callTree(checktriggers.RemovalWorkflow, "removed"))
+		maps.Copy(g.trees["m"], callTree(checktriggers.PlanWorkflow, "plan-qa"))
 		w := newVerdictWorld()
 		w.git, w.jobs = g, maps.Clone(full)
 		w.runs = []wfRun{
@@ -298,7 +303,6 @@ func Test_groupedChecksRan(t *testing.T) {
 	}{
 		"取り除きの検査を選ばずに成功した run": {2, []runJob{ok("select"), {Name: "call-removed", Conclusion: "skipped"}}},
 		"plan を選ばずに成功した run":   {3, []runJob{ok("select"), {Name: "call-plan-qa", Conclusion: "skipped"}}},
-		"結果を書く job だけが成功":      {2, []runJob{ok("call-removed / comment"), ok("call-removed / call-x / comment")}},
 		"名前の先が同じ別の検査":          {3, []runJob{ok("call-plan-qa-2 / plan-qa")}},
 		"job が skipped":        {3, []runJob{{Name: "call-plan-qa / plan-qa", Conclusion: "skipped"}}},
 		"job が0件":              {2, nil},
@@ -306,25 +310,72 @@ func Test_groupedChecksRan(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := world(t)
-			w.jobs[c.id] = c.jobs
+			w.jobs[runKey{c.id, 1}] = c.jobs
 			out, err := w.run()
 			require.ErrorIs(t, err, errNotGrouped, out)
 			assert.NotContains(t, out, "gh pr merge")
 		})
 	}
-	t.Run("失敗した job だけの再実行で、検査の成功が前の試行にだけ在っても通す", func(t *testing.T) {
+	t.Run("走り直した run は、最新の試行の job だけを数える", func(t *testing.T) {
 		t.Parallel()
 		w := world(t)
 		w.runs[1].RunAttempt = 2
+		_, err := w.run()
+		require.ErrorIs(t, err, errNotGrouped)
+		w.jobs[runKey{2, 2}] = full[runKey{2, 1}]
+		w.lists, w.infos = 0, 0
 		out, err := w.run()
 		require.NoError(t, err, out)
 	})
-	t.Run("job の一覧の一部しか読めない", func(t *testing.T) {
+	handover := func(t *testing.T, head string) *verdictWorld {
+		t.Helper()
+		w := world(t)
+		w.git.trees["base"][checksdecl.File] = strings.Replace(groupedDecl, `"select": "removal"`, `"select": "removal", "removable": "使わない", "successor": "next"`, 1)
+		w.git.trees["m"][checksdecl.File] = head
+		maps.Copy(w.git.trees["m"], callTree(checktriggers.RemovalWorkflow, "next"))
+		return w
+	}
+	next := strings.NewReplacer(`"removed"`, `"next"`, "removed.yaml", "next.yaml").Replace(groupedDecl)
+	t.Run("引き継ぐ検査が無いまま検査を外せば、run を読まずに errHandover", func(t *testing.T) {
+		t.Parallel()
+		w := handover(t, strings.NewReplacer(`"removed"`, `"other"`, "removed.yaml", "other.yaml").Replace(groupedDecl))
+		out, err := w.run()
+		require.ErrorIs(t, err, errHandover)
+		require.ErrorContains(t, err, "removed → next: 宣言に無い")
+		assert.Equal(t, 0, w.lists)
+		assert.NotContains(t, out, "gh pr merge")
+	})
+	t.Run("引き継いだ検査の job がそろえば合格し、飛ばされていれば errNotGrouped", func(t *testing.T) {
+		t.Parallel()
+		w := handover(t, next)
+		w.jobs[runKey{2, 1}] = []runJob{ok("select"), ok("call-next / next")}
+		out, err := w.run()
+		require.NoError(t, err, out)
+		w = handover(t, next)
+		w.jobs[runKey{2, 1}] = []runJob{ok("select"), {Name: "call-next", Conclusion: "skipped"}}
+		out, err = w.run()
+		require.ErrorIs(t, err, errNotGrouped)
+		assert.NotContains(t, out, "gh pr merge")
+	})
+	t.Run("宛先が進んで、走るべき検査の job が増えた", func(t *testing.T) {
 		t.Parallel()
 		w := world(t)
-		w.unread = 1
-		_, err := w.run()
-		require.ErrorIs(t, err, errRunsAPI)
+		w.git.trees["m"][".github/workflows/removed.yaml"] += "  added:\n    runs-on: x\n"
+		out, err := w.run()
+		require.ErrorIs(t, err, errNotGrouped)
+		assert.Contains(t, out, "added: run に無い")
+	})
+	t.Run("照合する workflow を読む間に run が走り直された", func(t *testing.T) {
+		t.Parallel()
+		w := world(t)
+		w.onShow = func(w *verdictWorld, p string) {
+			if p == ".github/workflows/removed.yaml" {
+				w.runs[1].RunAttempt, w.runs[1].Status = 2, "in_progress"
+			}
+		}
+		out, err := w.run()
+		require.ErrorIs(t, err, errMoved)
+		assert.NotContains(t, out, "gh pr merge")
 	})
 	t.Run("job の一覧を読めない", func(t *testing.T) {
 		t.Parallel()
@@ -335,22 +386,50 @@ func Test_groupedChecksRan(t *testing.T) {
 	})
 }
 
-func Test_allJobs(t *testing.T) {
+func Test_runPoll_grouped(t *testing.T) {
 	t.Parallel()
-	list := func(_ context.Context, id int64, attempt int) ([]runJob, int, error) {
-		assert.Equal(t, int64(5), id)
-		return []runJob{{Name: "try-" + strconv.Itoa(attempt)}}, 1, nil
+	planWf := strings.TrimSuffix(checktriggers.PlanWorkflow, ".yaml")
+	poll := func(t *testing.T, edit func(g fakeGit), jobs ...runJob) (string, error) {
+		t.Helper()
+		decl := strings.Replace(groupedDecl, `"select": "removal"`, `"bases": ["deploy"]`, 1)
+		head := callTree(checktriggers.PlanWorkflow, "plan-qa")
+		head["env/qa/main.tf"] = "# x\n"
+		g := repoOf(decl, head)
+		for _, rev := range []string{"base", "head"} {
+			g.trees[rev][branchdecl.File] = newDeployHead[branchdecl.File]
+		}
+		g.trees["m"] = maps.Clone(g.trees["head"])
+		if edit != nil {
+			edit(g)
+		}
+		r := g.reader()
+		r.parents = func(string) ([]string, error) { return []string{"base", "head"}, nil }
+		list, _ := listSeq(t, runsQuery{headSHA: "head", event: "pull_request"}, runs(headRun(1, "always", "success"), headRun(2, planWf, "success")))
+		api, _ := fakeAPI(list)
+		api.jobs = func(context.Context, int64, int) ([]runJob, error) { return jobs, nil }
+		var out bytes.Buffer
+		err := runWith([]string{"poll", "--merge", "m", "--head", "head", "--base-ref", prTarget}, r, prEnv(t, "head"), &out, api, newFakeClock().clock())
+		return out.String(), err
 	}
-	got, err := allJobs(context.Background(), list, wfRun{ID: 5, RunAttempt: 2})
-	require.NoError(t, err)
-	assert.Equal(t, []runJob{{Name: "try-1"}, {Name: "try-2"}}, got, "前の試行の job も読む")
-}
 
-func Test_provesCheck(t *testing.T) {
-	t.Parallel()
-	assert.True(t, provesCheck(runJob{Name: "call-a / call-b / b", Conclusion: "success"}, "a"))
-	assert.False(t, provesCheck(runJob{Name: "call-a / call-b / b", Conclusion: "success"}, "b"))
-	assert.False(t, provesCheck(runJob{Name: "call-a / call-b / b", Conclusion: "failure"}, "a"))
+	t.Run("走るべき plan の job が、merge の結果の木の workflow のとおりに成功していれば合格", func(t *testing.T) {
+		t.Parallel()
+		out, err := poll(t, nil, okJob("select"), okJob("call-plan-qa / plan-qa"))
+		require.NoError(t, err, out)
+	})
+	t.Run("merge の結果の木にだけ在る job が足りなければ errNotGrouped", func(t *testing.T) {
+		t.Parallel()
+		add := func(g fakeGit) { g.trees["m"][".github/workflows/plan-qa.yaml"] += "  added:\n    runs-on: x\n" }
+		out, err := poll(t, add, okJob("select"), okJob("call-plan-qa / plan-qa"))
+		require.ErrorIs(t, err, errNotGrouped)
+		assert.Contains(t, out, "added: run に無い")
+	})
+	t.Run("plan の呼び出しが飛ばされていれば、run が success でも errNotGrouped", func(t *testing.T) {
+		t.Parallel()
+		out, err := poll(t, nil, okJob("select"), runJob{Name: "call-plan-qa", Conclusion: "skipped"})
+		require.ErrorIs(t, err, errNotGrouped)
+		assert.Contains(t, out, "| plan-qa | はい | はい | success（試行 1） | ❌ |")
+	})
 }
 
 func Test_confirm(t *testing.T) {
