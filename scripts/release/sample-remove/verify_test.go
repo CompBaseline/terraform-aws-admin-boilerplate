@@ -151,7 +151,7 @@ func Test_checkRestored_everyLine(t *testing.T) {
 	assert.NotContains(t, err.Error(), "`one`")
 }
 
-// manifest が挙げる行を減らすと、待つ gate に戻らない誤りが check を通る。ほかの domain へ移すと、サンプルだけを取り除く木で照らさなくなる。
+// 行を減らすと、待つ gate に戻らない木を check が通す。サンプルの区分から外すと、サンプルだけを取り除く木で照らさなくなる。
 func Test_manifest_restoresWaitingGate(t *testing.T) {
 	t.Parallel()
 	i := slices.IndexFunc(manifest, func(d domain) bool { return d.name == "ci-gate-compare" })

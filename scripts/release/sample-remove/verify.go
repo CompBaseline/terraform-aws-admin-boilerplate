@@ -58,7 +58,8 @@ func afterContent(root, f string, p plan) (string, error) {
 	return string(b), nil
 }
 
-// restoredLine は、取り除いた後の木のファイル path に、ちょうど1回在らなければならない行。
+// restoredLine は、取り除いた後の木のファイル path に、ちょうど1回在らなければならない行。取り除くと元の形に戻る宣言が、印の誤りで
+// 戻らないことを、印を読む側と独立に落とす。
 type restoredLine struct{ path, line string }
 
 // checkRestored は、ds を取り除いた後の木に、ds の [domain.restored] の行がちょうど1回ずつ在ることを確かめます。ファイルが

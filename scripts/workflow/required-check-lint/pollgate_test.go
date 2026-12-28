@@ -40,8 +40,7 @@ const pollGateSrc = "on:\n" +
 	gateJudge
 
 // sample:replace-begin
-// gateLimits と gateJudge は、gate の判定の job の時間切れと権限の行と、判定の step。gatePerms は、権限の違反の文が並べる
-// 権限。gateShort と gateLong は、時間切れの窓の外と内の分。
+// gateShort は拒まれる最大の分、gateLong は通る最小の分。
 const (
 	gateLimits = "    timeout-minutes: 10\n" +
 		"    permissions:\n" +
@@ -57,8 +56,7 @@ const (
 )
 
 // sample:replace-with
-// = // gateLimits と gateJudge は、gate の判定の job の時間切れと権限の行と、判定の step。gatePerms は、権限の違反の文が並べる
-// = // 権限。gateShort と gateLong は、時間切れの窓の外と内の分。
+// = // gateShort は拒まれる最大の分、gateLong は通る最小の分。
 // = const (
 // = 	gateLimits = "    timeout-minutes: 70\n" +
 // = 		"    permissions:\n" +

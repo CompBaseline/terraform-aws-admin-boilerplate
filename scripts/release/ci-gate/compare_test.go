@@ -14,8 +14,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// compareRepo は、宣言 base の木から分かれ、head と merge commit m の木の宣言が tree になる偽の git を返す。空の宣言は、ファイルが
-// 無いことを表す。
+// compareRepo は、空の宣言を、宣言のファイルが無いこととして扱う。
 func compareRepo(base, tree string) gitReader {
 	f := repoOf(base, nil)
 	for rev, decl := range map[string]string{"base": base, "head": tree, "m": tree} {

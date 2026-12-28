@@ -391,7 +391,7 @@ func reportWith(summary, title string, rows []row, verdict error, next []string,
 	return verdict
 }
 
-// appendSummary は、body を summary のファイルへ追記する。summary が空なら何もしない。
+// appendSummary は、summary が空なら何もしない。
 func appendSummary(summary, body string) error {
 	if summary == "" {
 		return nil

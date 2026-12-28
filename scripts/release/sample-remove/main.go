@@ -68,8 +68,7 @@ type domain struct {
 	words []string
 	// leftovers は、取り除いた後の木で、取り除いたものの名前が残ってよいファイルと、その理由。
 	leftovers []leftover
-	// restored は、取り除いた後の木に、ちょうど1回ずつ在らなければならない行。取り除くと元の形に戻る宣言が、印の誤りで戻らない
-	// ことを、印を読む側と独立に落とす。
+	// restored は、この domain を取り除く木で照らす [restoredLine] の一覧。
 	restored []restoredLine
 	// choice は、言語の区分で選んだ言語（[withChoice]）。
 	choice choice
@@ -81,10 +80,8 @@ const pathOfDomain = "%s（%s）"
 // translationSuffix は、正本の隣に置く日本語の訳の接尾辞です（ADR-0701 決定7）。
 const translationSuffix = ".ja.md"
 
-// gateWorkflow は、Pull Request の gate の workflow のパス。
 const gateWorkflow = ".github/workflows/ci-gate.yaml"
 
-// inRemovedTree は、どの取り除き方の木で落ちたかを名指す書式です。
 const inRemovedTree = "%s を取り除く木"
 
 // makefilesReadme は、make の入口の表の生成物のパス。
@@ -93,7 +90,6 @@ const makefilesReadme = ".makefiles/README.md"
 // makeRules は、make の入口ごとの許しの生成物。入口の名前が文書の言語の区分の名前を含む。
 const makeRules = ".codex/rules/make-targets.rules"
 
-// makeRulesLeftover は、[makeRules] を許す理由。
 const makeRulesLeftover = "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"
 
 // releaseNotes は、リリースノートの glob。過去のノートは派生リポジトリでは repo-setup が消すので、この許しは当たりが無くてもよい。
@@ -131,7 +127,7 @@ var manifest = []domain{
 		},
 	},
 	{
-		// 検査の結果を待たない gate（ADR-0603 決定18 の例外）。取り除いた後の gate は、run を問い合わせる形に戻る。
+		// 検査の結果を待たない gate（ADR-0603 決定18 の例外）。
 		name:  "ci-gate-compare",
 		paths: []string{"scripts/release/ci-gate/compare.go", "scripts/release/ci-gate/compare_test.go"},
 		leftovers: []leftover{

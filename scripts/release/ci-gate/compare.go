@@ -13,8 +13,8 @@ import (
 // errWeakened は、base の宣言が必須とする検査を、外してよい印の無いまま Pull Request が必須でなくすることを表す。
 var errWeakened = xerrors.New("外してよい印の無い検査が、必須でなくなっています")
 
-// runCompare は、compare のサブコマンドの判定を行う。base と merge の結果の木の検査の宣言だけを比べ、検査の run は読まない
-// （ADR-0603 決定18 の例外）。rest は flag でない引数の数。
+// runCompare は、base と merge の結果の木の検査の宣言だけを比べる。検査の run は読まない（ADR-0603 決定18 の例外）。rest は flag でない
+// 引数の数。
 func runCompare(o options, rest int, g gitReader, out io.Writer) error {
 	if o.merge == "" || o.declRev != "" || o.base != "" || o.baseRef != "" || o.event != "" || o.ref != "" || o.output != "" || o.pr != "" || rest != 0 {
 		return xerrors.Wrap(errUsage, "compare が受け取るのは --merge・--head・--summary だけで、--merge と --head が要ります")
@@ -47,7 +47,6 @@ func runCompare(o options, rest int, g gitReader, out io.Writer) error {
 	return verdict
 }
 
-// readBoth は、base の版 base と、merge の結果の版 merge の、検査の宣言を読む。
 func readBoth(g gitReader, base, merge string) (from, tree checksdecl.Decl, err error) {
 	if from, err = readChecks(g, base); err != nil {
 		return from, tree, xerrors.Wrap(err, "base の宣言")
@@ -58,7 +57,6 @@ func readBoth(g gitReader, base, merge string) (from, tree checksdecl.Decl, err 
 	return from, tree, nil
 }
 
-// judgeDeclsAt は、[judgeDecls] を、版 base と merge の宣言に当てる。
 func judgeDeclsAt(g gitReader, base, merge string) ([]string, error) {
 	from, tree, err := readBoth(g, base, merge)
 	if err != nil {
@@ -75,8 +73,7 @@ func judgeDecls(base, tree checksdecl.Decl) ([]string, error) {
 	return slices.Concat(removed, weakened), xerrors.Join(removedErr, weakenedErr)
 }
 
-// judgeWeakened は、base の宣言が必須とし、merge の結果の木の宣言 tree に在って必須でない検査を、[judgeRemoved] と同じ決まりで
-// 判定する。tree に無い検査は judgeRemoved が受け持つ。
+// judgeWeakened は、tree に残る検査の必須の解除を、[judgeRemoved] と同じ決まりで判定する。
 func judgeWeakened(base, tree checksdecl.Decl) ([]string, error) {
 	var notes, unmarked, short []string
 	for _, c := range base.Checks {

@@ -52,14 +52,14 @@ var linePoll = pollSpec{
 
 // sample:begin
 
-// compareMinutes は、宣言を比べるだけの gate の job の timeout-minutes の下限から1を引いた値。.github/workflows/README.md の下限（10分）に
-// 満たないと、runner の準備のやり直しだけで打ち切られうる。
+// compareMinutes は、比べる gate の job に、.github/workflows/README.md の下限（10分）を課すための値。満たないと、runner の準備の
+// やり直しだけで打ち切られうる。
 const compareMinutes = 9
 
 // sample:end
 
 // sample:replace-begin
-// gatePoll は、gate の workflow の形。検査の宣言を比べるだけで、run を問い合わせない（ADR-0603 決定18 の例外）。
+// gatePoll は、run を問い合わせない gate の形（ADR-0603 決定18 の例外）。
 var gatePoll = pollSpec{
 	job:      gateJob,
 	event:    "pull_request",
