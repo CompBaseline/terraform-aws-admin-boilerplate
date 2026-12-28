@@ -1,14 +1,18 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"scripts/lib/branchdecl"
 	"scripts/lib/egressdecl"
 	"scripts/lib/lineshape"
 	"scripts/lib/xerrors"
@@ -220,9 +224,40 @@ const entryRemoval = "contract-removal"
 // settingsUsage は、repo-settings が知らない入口に返す文の頭。
 const settingsUsage = "usage: repo-settings <"
 
+const (
+	// prdEnv は、先行の apply を求める受付（ADR-0603 決定43）を持つ env。
+	prdEnv = "prd"
+	// contractNone は、[prdEnv] の無い宣言で、promotion-order が照らすものが無いことを述べる値。
+	contractNone = "none"
+)
+
+// declaresPrd は、tipDir に置いた先頭の宣言が、[prdEnv] のデプロイブランチを持つかを返します。先頭の宣言の規則はその先頭の
+// コードのもので、ここの [branchdecl.Read] とは違いうるので、env だけを読む。
+func declaresPrd(tipDir string) (bool, error) {
+	src, err := os.ReadFile(filepath.Join(tipDir, filepath.FromSlash(branchdecl.File))) //nolint:gosec // 取り出した一時ディレクトリの中
+	if err != nil {
+		return false, xerrors.Wrapf(errDecl, "先頭の宣言: %v", err)
+	}
+	var decl struct {
+		Deploy []struct {
+			Env string `json:"env"`
+		} `json:"deploy"`
+	}
+	if err := json.Unmarshal(src, &decl); err != nil || len(decl.Deploy) == 0 {
+		return false, xerrors.Wrapf(errDecl, "先頭の宣言の deploy を読めません: %v", err)
+	}
+	for _, b := range decl.Deploy {
+		if b.Env == prdEnv {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // contractReasons は、先頭の受付の道具（[contractTools]）を tipDir（先頭の宣言を置いた木）で起動し、契約の行を merge の木の workflow と
-// 照らします。
-func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape) []string {
+// 照らします。prd は、その先頭の宣言が [prdEnv] のデプロイブランチを持つか。持たない先頭の promotion-order だけは、契約の行の代わりに
+// [contractNone] を求める（ADR-0603 決定50）。
+func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape, prd bool) []string {
 	var reasons []string
 	for _, ct := range contractTools {
 		tool := ct.name
@@ -245,6 +280,12 @@ func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflow
 		lines := contractLines(out, tool)
 		if len(lines) == 0 {
 			reasons = append(reasons, fmt.Sprintf("先頭の %s contract が契約の行を1つも出しません", tool))
+			continue
+		}
+		if tool == toolOrder && !prd {
+			if !slices.Equal(lines, []string{contractNone}) {
+				reasons = append(reasons, fmt.Sprintf("宣言に env %s の無い先頭の %s contract が、%q だけを述べません: %q", prdEnv, tool, contractNone, lines))
+			}
 			continue
 		}
 		reasons = append(reasons, ct.check(lines, wf)...)

@@ -93,7 +93,7 @@ promotion-egress-gate:
 # 入力と出力、終了コードの意味は scripts/release/promotion-compat/main.go の説明が持つ。
 # host(release/promotion-compat): ci-runner — CI の runner の環境変数から入力を取り、作業木の外の出力のファイルへ書く
 promotion-compat-check:
-	@$(call RUN_SCRIPT_HOST,release/promotion-compat,check)
+	@$(call RUN_SCRIPT_HOST_ARGS,release/promotion-compat) check
 
 # 判定は scripts/release/ci-gate が持つ。
 # host(release/ci-gate): ci-runner — CI の runner の環境変数から入力を取り、作業木の外の出力のファイルへ書く

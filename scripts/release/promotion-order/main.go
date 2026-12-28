@@ -125,8 +125,16 @@ func dispatch(args []string, getenv func(string) string, g ghactions.Getter, roo
 	}
 }
 
-// runContract は、先行を持つデプロイブランチごとに、受付が先行の apply を探す workflow と job の名前を出します。先行を持つ
-// デプロイブランチが1つも無ければ誤り（照らすものが0件の契約を、互換の検査に成功と読ませない）。
+const (
+	// prdEnv は、先行の apply を求める受付（ADR-0603 決定43）を持つ env。
+	prdEnv = "prd"
+	// contractNone は、宣言に [prdEnv] が無く、照らすものが無いことを述べる契約の行の値。
+	contractNone = "none"
+)
+
+// runContract は、先行を持つデプロイブランチごとに、受付が先行の apply を探す workflow と job の名前を出します。[prdEnv] の
+// デプロイブランチも先行も無い宣言では、照らすものが無いことを [contractNone] の行で述べます（ADR-0603 決定50）。[prdEnv] が
+// 在るのに先行が無ければ誤り（0件の契約を、互換の検査に成功と読ませない）。
 func runContract(dir string, args []string, out io.Writer) error {
 	if len(args) != 0 {
 		return xerrors.Wrapf(errUsage, "contract は引数を取りません: %v", args)
@@ -151,9 +159,13 @@ func runContract(dir string, args []string, out io.Writer) error {
 			}
 		}
 	}
-	if n == 0 {
-		return xerrors.Wrap(errUsage, "宣言に先行を持つデプロイブランチがありません")
+	if n > 0 {
+		return nil
 	}
+	if d, ok := b.DeployForEnv(prdEnv); ok {
+		return xerrors.Wrapf(errUsage, "宣言の %s（env %s）が先行を持ちません", d.Branch, prdEnv)
+	}
+	fmt.Fprintf(out, "promotion-order: contract %s\n", contractNone)
 	return nil
 }
 
