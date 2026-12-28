@@ -542,8 +542,8 @@ func directJobFindings(context, set string, one bool, d wfDoc, j wfJob, canon fu
 	return findings
 }
 
-// directShapeFindings は、直接 required の context を報告する job j が reusable workflow を呼ばず、name: を持たず、
-// その workflow d が workflow_call を持たないことを検査します。どれも、報告される context の名前を job の ID から変える。
+// directShapeFindings は、直接 required の context を報告する job j が reusable workflow を呼ばず、name: と strategy: を持たず、
+// その workflow d が workflow_call を持たないことを検査します。どれも、報告される context の名前を job の ID から変えうる。
 func directShapeFindings(d wfDoc, j wfJob, add func(int, string, ...any)) {
 	if k, _ := j.get("uses"); k != nil {
 		add(k.Line, "を報告する job が reusable workflow を呼んでいます。報告される context が `<caller> / <job>` になります")
@@ -553,6 +553,9 @@ func directShapeFindings(d wfDoc, j wfJob, add func(int, string, ...any)) {
 	}
 	if k, _ := j.get("name"); k != nil {
 		add(k.Line, "を報告する job に name: を置かないでください。報告される context が job の ID と違う名前になります")
+	}
+	if k, _ := j.get("strategy"); k != nil {
+		add(k.Line, "を報告する job に strategy: を置かないでください。matrix の job は、値を付けた名前で報告されます")
 	}
 }
 
@@ -595,8 +598,8 @@ func directPRFindings(set string, single bool, d wfDoc, pr wfEvent, canon func(s
 }
 
 // branchMarkerFindings は、branches のキー k の行が印 `# branch-set: <集合>` を持つことを検査します。set が [setAny]
-// でなければ、canon で正規の名前へ直した印の集合が set と一致することも検査する。set が線の集合なら、check-triggers の区間の中の
-// branches には印を求めない —— 区間は、宣言の検査が走る線の一覧を生成したもので、[triggerFindings] が字面で照らす。
+// でなければ、canon で正規の名前へ直した印の集合が set と一致することも検査する。set が [setGate] なら、[triggerFindings] が
+// 字面で照らす check-triggers の区間の中では、印を省ける。
 func branchMarkerFindings(set string, d wfDoc, k *yaml.Node, canon func(string) string, add func(int, string, ...any)) {
 	var m []string
 	if k.Line >= 1 && k.Line <= len(d.lines) {
