@@ -82,6 +82,28 @@ func Test_ghJobs_brokenPage(t *testing.T) {
 	assert.Empty(t, jobs, "読めた頁だけを返さない")
 }
 
+func Test_markJobs(t *testing.T) {
+	t.Parallel()
+	k := runKey{5, 2}
+
+	t.Run("読んだ job に印を付け、前の頁の印を残す", func(t *testing.T) {
+		t.Parallel()
+		seen := map[int64]bool{1: true}
+		require.NoError(t, markJobs(seen, []runJob{{ID: 2, RunAttempt: 2}, {ID: 3, RunAttempt: 2}}, k))
+		assert.Equal(t, map[int64]bool{1: true, 2: true, 3: true}, seen)
+	})
+	for name, jobs := range map[string][]runJob{
+		"前の頁の job が再び現れる":  {{ID: 1, RunAttempt: 2}},
+		"同じ頁に同じ job が2つ在る": {{ID: 2, RunAttempt: 2}, {ID: 2, RunAttempt: 2}},
+		"別の試行の job が在る":    {{ID: 2, RunAttempt: 1}},
+	} {
+		t.Run(name+"なら errRunsChanged", func(t *testing.T) {
+			t.Parallel()
+			require.ErrorIs(t, markJobs(map[int64]bool{1: true}, jobs, k), errRunsChanged)
+		})
+	}
+}
+
 func Test_ghJobsPage(t *testing.T) {
 	t.Parallel()
 
