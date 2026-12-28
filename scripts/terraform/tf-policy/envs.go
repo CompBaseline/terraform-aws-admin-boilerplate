@@ -48,41 +48,57 @@ func checkEnvRoots(decl []byte, roots map[string]envMockRoot, envs envSet) error
 		want[identityRoot(e)] = "env/" + e + "/identity"
 		workload["env-"+e] = "env/" + e
 	}
-	var bad []string
-	for _, name := range slices.Sorted(maps.Keys(roots)) {
-		dir := roots[name].Dir
-		if dir != want[name] && dir != workload[name] {
-			bad = append(bad, "env_mock_roots の "+name+"（"+dir+" は、root の在る env の root ではない）")
-		}
-	}
-	names := slices.Sorted(maps.Keys(want))
-	for _, name := range names {
-		if _, ok := roots[name]; !ok {
-			bad = append(bad, "env_mock_roots に無い "+name)
-		}
-	}
+	bad := mockRootDiffs(roots, want, workload)
 	for _, key := range identityRootDecls() {
 		declared, err := declaredRoots(decl, key)
 		if err != nil {
 			return err
 		}
-		for _, name := range names {
-			if !slices.Contains(declared, name) {
-				bad = append(bad, key+" の roots に無い "+name)
-			}
-		}
-		for _, name := range declared {
-			unplaced := slices.ContainsFunc(envs.unplaced, func(e string) bool { return identityRoot(e) == name })
-			if !unplaced && want[name] == "" {
-				bad = append(bad, key+" の roots の "+name+"（identity root の在る env ではない）")
-			}
-		}
+		bad = append(bad, declaredRootDiffs(key, declared, want, envs.unplaced)...)
 	}
 	if len(bad) > 0 {
 		return xerrors.Wrapf(errFailed, "env の root と Policy の宣言が食い違っています: %s", strings.Join(bad, "、"))
 	}
 
 	return nil
+}
+
+// mockRootDiffs は、env_mock_roots（roots）が、identity（identity root の名前からディレクトリへの対応）か workload（同じく workload root）の
+// root でないものを持つことと、identity の root を欠くことを、名指して返します。
+func mockRootDiffs(roots map[string]envMockRoot, identity, workload map[string]string) []string {
+	var bad []string
+	for _, name := range slices.Sorted(maps.Keys(roots)) {
+		dir := roots[name].Dir
+		if dir != identity[name] && dir != workload[name] {
+			bad = append(bad, "env_mock_roots の "+name+"（"+dir+" は、root の在る env の root ではない）")
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(identity)) {
+		if _, ok := roots[name]; !ok {
+			bad = append(bad, "env_mock_roots に無い "+name)
+		}
+	}
+
+	return bad
+}
+
+// declaredRootDiffs は、宣言 key の roots（declared）が identity の root を欠くことと、identity にも root の無い env（unplaced）にも当たらない
+// root を持つことを、名指して返します。
+func declaredRootDiffs(key string, declared []string, identity map[string]string, unplaced []string) []string {
+	var bad []string
+	for _, name := range slices.Sorted(maps.Keys(identity)) {
+		if !slices.Contains(declared, name) {
+			bad = append(bad, key+" の roots に無い "+name)
+		}
+	}
+	for _, name := range declared {
+		pending := slices.ContainsFunc(unplaced, func(e string) bool { return identityRoot(e) == name })
+		if !pending && identity[name] == "" {
+			bad = append(bad, key+" の roots の "+name+"（identity root の在る env ではない）")
+		}
+	}
+
+	return bad
 }
 
 func declaredRoots(decl []byte, key string) ([]string, error) {

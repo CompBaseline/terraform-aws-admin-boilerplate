@@ -103,6 +103,8 @@ than in an ordinary repository.
 12. The success of `terraform plan` is included in required. In a line's ruleset, the gate (decision 17) looks at the plan of each env that has that line as
     `from`. In the ruleset of a deployment branch that has an env, the plan of that env is required directly.
     For the gate of a line, the exception of decision 18 is excluded. <!-- sample:line -->
+
+    While the deployment branch of an env is marked under decision 50 and the tree holds neither root of that env, the gate of a line does not look at a plan of that env, because its plan role may not exist yet; the components that bring it up are in the management account's identity root, whose plan the gate looks at. From the change that adds a root of that env, its plan is required as usual.
 13. **Decision 12 is not derived from the criterion of decision 9.** The plan depends on state on the AWS side, and is not reproduced
     by a checkout alone. Admitting that it does not meet the criterion, it is placed as an exception for the following reason.
 
@@ -294,7 +296,9 @@ than in an ordinary repository.
 
     - Every ruleset holds by itself all the rules its target needs: the rules of decisions 21–26 and the required status checks. That another ruleset holds a rule is no reason to omit it. Rules and values on which this ADR and the declared path of changes do not depend may differ per kind.
     - The ruleset of each line prefix requires the gate, the compatibility check of the promotion admission (decision 50) and the check of the commits (commitlint). Creating a branch requires none of them (`do_not_enforce_on_create`). The release and hotfix procedure (scripts/release/release) cuts a line from the tip of the declared base point, and that commit has no gate. Updates after creation go through the gate. At creation, the gate can be satisfied by a report of a context of the same name as in decision 34, so it does not guard by limiting the creating actor or the source of creation. Decision 31 guards the path into deployment branches.
-    - The ruleset of each deployment branch directly requires `deploy-source-check-<destination>` (decision 31) for that destination, the plan of that destination's env, and the line verification. The admission for the prd destination (decisions 43 and 44) and the admission of egress allowances for each destination (decisions 46 and 48) run inside `deploy-source-check-<destination>`, and do not add contexts. `<destination>` is the env name the declaration of decision 1 maps to that deployment branch. Each context of the source check and the plan reports only the check result of its corresponding destination. These are required at the creation of the branch too, and following the tip of the destination (strict) is not required (Option I).
+    - The ruleset of each deployment branch directly requires `deploy-source-check-<destination>` (decision 31) for that destination, the plan of that destination's env, and the line verification. The admission for the prd destination (decisions 43 and 44) and the admission of egress allowances for each destination (decisions 46 and 48) run inside `deploy-source-check-<destination>`, and do not add contexts. `<destination>` is the env name the declaration of decision 1 maps to that deployment branch. Each context of the source check and the plan reports only the check result of its corresponding destination. These are required at the creation of the branch too, except in the bring-up creation below. Following the tip of the destination (strict) is not required (Option I).
+
+    A deployment branch into which no promotion has been merged may be created before its ruleset is applied, because the source check and the plan are reported only on Pull Requests into it (the bring-up creation). It is created from the tip of the default branch, which meets the conditions decision 31 sets for a head commit and whose tree holds the declaration of the branch, both roots of its env and their apply jobs. Before it is created, the approvers of the bring-up paragraph of decision 49 are in place, and every run of an earlier branch of that name is deleted and the list of runs is read in full again. The ruleset is applied right after the creation, and the following are then confirmed: the actual state of the ruleset, that the tip is the commit it was created from, that the creation started exactly one apply run, and, from a complete reading of the branch's activity, that nothing has updated the branch since. If any of these does not hold, the administrator deletes the branch and every run of it and creates it again; only for this, only while no promotion has been merged into the branch, and with those approvers kept in place, the administrator may remove its ruleset from the actual state, as an exception to decision 23. When it cannot be confirmed that no promotion has been merged, the ruleset is not removed. Until the ruleset is confirmed, the branch is not added to the patterns of the plan environments of any env (ADR-0602 decision 14). The apply run that the creation starts is rejected and kept, because the first promotion reads it. No job that uses an environment covered by the bring-up paragraph of decision 49 is approved until a promotion into the branch is merged. A branch that has received a promotion is not created this way.
 
     The target of every ruleset and the list of contexts it requires are generated: the target from the declaration of decision 1, the contexts from that declaration, the declaration of the checks (decision 17), and the names of the gate, the compatibility check, the check of the commits, the source check and the line verification. The check of the declaration fails when a protected target has no ruleset, when two rulesets have the same target, and when any one ruleset lacks a rule it must hold. When rulesets are split or replaced, old and new overlap in the actual state for that time only. Delete the old ones after confirming that the new ones exist as declared; the means of deletion refuses when it cannot confirm this.
 36. Every deployment branch has an env. The check of decision 31 is done by a check that the ruleset of a deployment branch that has an env requires,
@@ -334,7 +338,7 @@ than in an ordinary repository.
 
     - The base at start matches the tip of admin, and is still the same when the tip is re-read at the end of the judgment.
     - The latest attempt of the apply run started by the push to that tip has completed, and the apply jobs of the identity root and the workload root
-      both succeeded. In a recovery that carries a code fix, the approval of decision 41 may replace this success.
+      both succeeded. In a promotion the owner approved under decision 41, that approval may replace this success.
     - The only open Pull Request with admin as its destination is the target one, it is not a draft, and its current head matches the head being
       judged.
 
@@ -346,13 +350,15 @@ than in an ordinary repository.
     and that the only open Pull Request with admin as its destination is the target one. For a recovery admission, it also checks the approval of decision 41.
     On a mismatch or when the judgment cannot be made, it does not request the merge, does not use that plan, and starts over from a new admission.
 41. After an apply to the tip of admin fails, a new admission is done only after the latest attempt of the apply of the same tip meets the success condition of decision 40.
-    Only for a recovery promotion that carries a code fix may the owner approve that one by name. The owner starts the approval workflow and
-    specifies five things: the failed base, the failed apply run and attempt, and the recovery Pull Request and its head.
+    The owner may approve by name only one promotion, and only of two kinds: a recovery promotion that carries a code fix, and the first promotion to admin. The owner starts the approval workflow and
+    specifies five things: the failed base, the failed apply run and attempt, and the promotion Pull Request and its head.
 
-    The recovery admission passes only when those five match and it confirms exactly one successful approval run whose starter is the sole owner in CODEOWNERS.
-    The approval is valid only for the one named recovery promotion, and does not carry over to another attempt, Pull Request or head.
+    The admission of a promotion approved this way passes only when those five match and it confirms exactly one successful approval run whose starter is the sole owner in CODEOWNERS.
+    The approval is valid only for the one named promotion, and does not carry over to another attempt, Pull Request or head.
     No release by base alone is provided. The admission record keeps the fact that it is a recovery. Even where a check can be deferred on the condition of a preceding apply's success,
     the recovery admission does not meet that condition.
+
+    The first promotion to admin is one for which all of the following hold. Its base is the commit the admin branch was created from. In every attempt of every apply run since that creation (decision 35), no apply job of either root succeeded and the AWS authentication step did not start; a job rejected before it reached a runner, whose record shows no steps, counts as not started, and a missing or unreadable record does not. Its head contains the merge commit of the Pull Request that records the local apply (ADR-0602 decision 10), and in every Pull Request merged into the line after that one, up to the head, that planned the identity root of admin, that plan showed no changes. The owner confirms these before approving and writes the confirmation in the promotion Pull Request; the admission does not check them and records the promotion as a recovery. Before the merge, the owner also confirms that the promotion's own plan of the identity root shows no changes. When the base, the run, the attempt or the head changes, the owner confirms and approves again. What the approval exempts is what it exempts for a recovery; every other admission applies unchanged.
 42. The admissions of decisions 40 and 41 are exceptions to the required criterion of decision 9. The tip of admin, the apply attempts, the open Pull Requests and
     the approval records are state outside the change, but the result of the preceding apply must be judged before the next admin plan. The admission is placed in
     the existing required job of decision 31, and does not add required contexts. When the admission fails because of state, that state is resolved
@@ -368,7 +374,7 @@ than in an ordinary repository.
 
     Apply runs of other commits are not counted. When a predecessor's responses cannot be read in full, or a value cannot be identified, that predecessor does not hold. When no predecessor holds, it fails. The admission records the predecessor that held, its tip, and the apply run and attempt.
 44. **Decision 43 is not derived from the criterion of decision 9.** The tip of a predecessor and the result of its apply are state outside the change. It is placed as an exception on the grounds that there is no other place to confirm that the tree entering prd was first applied, from a tree of the same repository, to both roots of the predecessor env itself. The admission is placed in the existing required job of decision 31, and does not add required contexts. The hostage-taking is limited to Pull Requests against prd. When the cause of red lies outside the change, do not remove it from required; fix the cause (the same as decisions 15 and 32).
-45. When no predecessor's apply succeeds, fix it on the predecessor side. A transient failure of the same head retries the predecessor's apply; when a code fix is needed, the fixed head is promoted to the predecessor, and the Pull Request against prd is also updated to that head and the admission is taken again. No approval that removes decision 43, and no approval that substitutes for the predecessor's success, is provided. The approval of decision 41 exists to break the cycle where an admin failure blocks the promotion that fixes admin; the prd admission has no cycle where a predecessor's failure blocks the predecessor's fix.
+45. When no predecessor's apply succeeds, fix it on the predecessor side. A transient failure of the same head retries the predecessor's apply; when a code fix is needed, the fixed head is promoted to the predecessor, and the Pull Request against prd is also updated to that head and the admission is taken again. No approval that removes decision 43, and no approval that substitutes for the predecessor's success, is provided. The approval of decision 41 exists because admin has no predecessor: without it, a failure of admin would block the promotion that fixes it, and the first promotion would have no success to rely on; the prd admission has no cycle where a predecessor's failure blocks the predecessor's fix.
 
 ### Egress allowances in the promotion admission
 
@@ -385,21 +391,25 @@ than in an ordinary repository.
     That the actual allowances of the candidate's workflows match the candidate's declaration is not confirmed in this admission; it relies on the line verification (decision 37) imposed on the same head.
 
     No redo right before merge is placed. What connects the admission's success to the tip at the time of merge is the one-Pull-Request condition above. A deployment branch receives changes only through Pull Request merges (ADR-0601 decision 4), and that merge requires the success of `deploy-source-check-<destination>`, which the destination's ruleset requires (decision 35). While another Pull Request with the same destination is open, no admission succeeds. When, after an admission succeeded, a Pull Request with the same destination is created, reopened, or has its base changed, the admission of that Pull Request is redone and fails. A Pull Request that failed because it observed contention is closed and reopened after the others close, to take the admission and the plan again.
-47. In decision 46, the only grounds for not imposing the additional condition on a root is the success of that root's apply job from a push to the tip of the destination env itself. Neither the predecessor success of decision 43 nor the recovery approval of decision 41 substitutes for this evidence. A predecessor's success is a fact about another root and state, and a recovery approval permits carrying a fix after a failure and does not show that the apply of a deletion finished. The admin admission of decisions 40 and 41 and the prd admission of decisions 43 to 45 are imposed on top of decision 46. While the apply does not succeed, promote the fix while keeping the destinations allowed by the jobs that run that root, and carry the change that removes the allowance in a promotion after the success is confirmed. No approval that removes decision 46 is provided.
+47. In decision 46, the only grounds for not imposing the additional condition on a root is the success of that root's apply job from a push to the tip of the destination env itself. Neither the predecessor success of decision 43 nor the approval of decision 41 substitutes for this evidence. A predecessor's success is a fact about another root and state, and an approval of decision 41 permits one promotion without the preceding success and does not show that the apply of a deletion finished. The admin admission of decisions 40 and 41 and the prd admission of decisions 43 to 45 are imposed on top of decision 46. While the apply does not succeed, promote the fix while keeping the destinations allowed by the jobs that run that root, and carry the change that removes the allowance in a promotion after the success is confirmed. No approval that removes decision 46 is provided.
 48. **Decision 46 is not derived from the criterion of decision 9.** The tip of a deployment branch, the result of its apply, and the open Pull Requests with the same destination are state outside the change. The apply of a deletion is expected to call the destinations of the resource types that remain in state, and the line's tree alone cannot confirm whether the apply of a deletion finished in that root of the destination env. It is placed as an exception on the grounds that nothing besides this admission stops a promotion that narrows a job's allowances before the success of that root's apply is confirmed. The admission is placed in the existing required job of decision 31, and does not add required contexts. The hostage-taking is limited to Pull Requests against deployment branches that have an env. While two or more Pull Requests with the same destination are open, every admission that observed the contention fails. When the cause of red lies outside the change, do not remove it from required; fix the cause (the same as decisions 15 and 32).
 
 ### Environment approvers
 
-49. Environment approvers are declared only on the environment `<env>-ops-apply` for applying AWS writes outside Terraform (ADR-0606) and
+49. Except for the approvers of the bring-up paragraph below, environment approvers are declared only on the environment `<env>-ops-apply` for applying AWS writes outside Terraform (ADR-0606) and
     the environment `<env>-ops-approve` for reconfirming `approve` rows, and are not placed on other environments. However,
-    for an env whose approval is the merge into the deployment branch (ADR-0606 decision 12; the registry of CI entry points holds this), no approvers are placed on `<env>-ops-apply`, and
+    for an env whose approval is the merge into the deployment branch (ADR-0606 decision 12; the registry of CI entry points holds this), except for the approvers of the bring-up paragraph below, no approvers are placed on `<env>-ops-apply`, and
     `<env>-ops-approve` is not declared. The declaration holds not a personal ID but one element, the symbol `repository-owner`. Apply and reconciliation resolve that symbol to the ID of the repository's owner,
     and fail if the owner is not a personal account. The reason is that the owner's ID is a fact of the repository that uses the declaration, and cannot be written in the
     distributed declaration.
 
+    In this decision and in ADR-0606, an env with approvers is an env that the registry of CI entry points does not list as one whose approval is the merge into the deployment branch. The approvers of the bring-up paragraph do not change which envs these are.
+
+    While an env is being brought up, the same approver is also declared on every environment of that env whose role can be assumed only from its deployment branch, including `<env>-ops-apply` of an env whose approval is the merge into the deployment branch. The environment declaration names the one env being brought up, and the check fails when any of these environments lacks the approver. `<env>-ops-approve` of an env whose approval is the merge is not declared during the bring-up either. Only the approvers this paragraph adds are later removed; those the first paragraph places stay. They are put in place before the roles and the branch exist. They are removed only after a promotion into that branch has applied successfully in both roots and every run of a branch of that name is deleted except the runs started by the push that created the current branch and by the merges of promotions; the list of runs is read in full again after the deletion. When the bring-up is given up, they are removed only after those roles no longer exist. The owner confirms these conditions; the check does not. Removing the mark of decision 50 does not remove these approvers.
+
     The apply sets that one person as the approver, with prevention of self-review and administrator bypass disabled. In operation by a single owner, enabling prevention of
     self-review means nobody can approve (ADR-0606 decisions 12 and 15). Reconciliation checks that the set of approver IDs is exactly the one owner
-    and that prevention of self-review is disabled, and checks that environments other than the approver environments have no approvers.
+    and that prevention of self-review is disabled, and checks that environments other than the approver environments and those of the bring-up paragraph have no approvers.
     If the actual state cannot be read, it counts as drift.
 
     An approval environment has no role, and the kind of its deployment branch policy is the same as its paired `<env>-ops-apply`.
@@ -408,18 +418,29 @@ than in an ordinary repository.
 
 ### Compatibility of the promotion admission on lines
 
-50. A Pull Request into a line (decision 1) gets a compatibility check of the promotion admission, and the line's ruleset requires it directly. This check examines the tree of that Pull Request's merge result with the code of the tip, at the time of judgment, of each deployment branch that has an env, and succeeds only when it confirms all of the following.
+50. A Pull Request into a line (decision 1) gets a compatibility check of the promotion admission, and the line's ruleset requires it directly. This check examines the tree of that Pull Request's merge result with the code of the tip, at the time of judgment, of each target it examines, and succeeds only when it confirms all of the following.
 
-    - The targets are all the deployment branches that have an env in the declaration of decision 1 of the Pull Request's base commit. That set matches the declaration of the merge result's tree.
+    - Every deployment branch that has an env in the declaration of decision 1 of the base commit or of the merge result's tree gets exactly one result from the table below, no result is a refusal, and at least one is an examination. The mark is `bringing_up: true` in that declaration, and `not marked` in the table means declared without it. Across the two declarations together, at most one branch is marked, and never that of admin. In the merge result, the env of the marked branch is the env that the bring-up paragraph of decision 49 names.
     - The admission of decision 46 in each tip's code reads both trees in full, taking that tip's tree as the baseline tree and the merge result's tree as the candidate tree, with the same extraction and reading as the admission.
-    - The shapes of the workflows, jobs, artifacts, run-names and triggering events that the admissions in each tip's code (decisions 31, 40, 43 and 46) look for on GitHub, and the keys of the admission outputs that later steps use, are present in the workflows of the merge result's tree.
+    - The shapes of the workflows, jobs, artifacts, run-names and triggering events that the admissions in each tip's code (decisions 31, 40, 43 and 46) look for on GitHub, and the keys of the admission outputs that later steps use, are present in the workflows of the merge result's tree. When the declaration of a tip has no deployment branch for prd, that tip has no admission of decision 43, its code says so explicitly, and nothing is matched for that admission. No output, or this answer from a tip that declares one, fails.
     - When the merge result's tree holds the removal verification (decision 31), the admission in each tip's code has an entry point that requires it, and the workflows, triggering events and jobs of the line verification and the removal verification that the entry point lists are present in the merge result's tree. A tip without this entry point fails. For a tree from which the removal tool has been removed ((3) of decision 31), the same entry point is also required, and only the line verification is matched.
     - The make entry points called by the steps of the job that checks out the base's commit and runs the admission are present in that tip's Makefile.
 
-    The admission's reading and the list of names the admission looks for are taken from each deployment branch's tip code, and the Pull Request side's code is not used. It fails in the following cases.
+    | Base commit | Merge result | The branch exists | The branch does not exist |
+    | --- | --- | --- | --- |
+    | not declared | marked | refused | left out |
+    | not declared | not marked | refused | refused |
+    | not marked | not marked | examined | refused |
+    | not marked | marked, or not declared | refused | refused |
+    | marked | marked, or not declared | refused | left out |
+    | marked | not marked | examined | refused |
 
-    - When there are zero targets
-    - When the number of targets read in full does not match the number in the declaration
+    A branch declared in both with a different env is refused before the table is read. Whether a branch exists is decided from a complete reading of the remote's branches; when that reading is incomplete, or disagrees with the local refs, the check fails. The record names each branch left out and the reason.
+
+    The admission's reading and the list of names the admission looks for are taken from the tip code of each target it examines, and the Pull Request side's code is not used. It fails in the following cases.
+
+    - When no target is examined
+    - When any target has no result, more than one result, or a refusal
     - When the tip's code cannot be built
     - When the tip's code has no entry point for reading
 
@@ -432,7 +453,7 @@ than in an ordinary repository.
     This check is not called from the line verification of decision 37. The reason is not to stop promotion with a red on a push to a line. The hostage-taking is limited to Pull Requests into a line. When the cause of red lies outside the change, do not remove it from required; fix the cause (the same as decisions 15 and 32).
 52. A change that adds a shape of declaration the admission's code reads goes in in the following order.
 
-    1. Put in only the change to the admission's code, and promote it to each deployment branch that has an env.
+    1. Put in only the change to the admission's code, and promote it to each deployment branch that has an env and exists. A branch that decision 50 leaves out needs no promotion, because it is created later from the tip of the default branch (decision 35), which already holds that code.
     2. After that, add the shape of declaration.
 
     Exclusions that the test of the mapping between the registry and entry points needs in between are removed by the change that adds the shape of declaration. Decision 50 fails a change made in the reverse order.
@@ -539,7 +560,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
   succeeded in the newest runs that the Pull Request's events started against its head. A commit entering a deployment branch that has an env carries a success of the line verification and, when its tree holds the removal verification, a success of that too.
   For what was merged, what gets applied was confirmed as a plan
   The exception of decision 18 is excluded from what this item says about the success of the gate. <!-- sample:line -->
-- Guaranteed (the admin admission): the admin admission succeeds only when the conditions of decisions 40 and 41 could be confirmed in the responses read.
+- Guaranteed (the admin admission): the admin admission succeeds only when the conditions decisions 40 and 41 set for the admission could be confirmed in the responses read. That a promotion approved as the first one meets the conditions of decision 41 is confirmed by the owner, not by the admission.
   The merge script checks the admission record against re-fetched responses right before requesting the merge, and on a mismatch or when the judgment cannot be made, it does not
   request the merge. This check right before merge covers only merges that go through that script
 - Guaranteed (the prd admission): it admits only when it could confirm, in the responses read in the admission, that develop or staging has the head entering prd as the second parent of its tip merge commit, and that both roots succeeded in the latest attempt of the apply on the push to that tip.
@@ -604,11 +625,11 @@ The shared rules are written once, and the number of rulesets is small. But rela
 - Reconciliation check: for each ruleset, there is no difference between the declaration and the actual state. No ruleset absent from the declaration exists
 - Static Analysis: no bypass list exists in the declaration (decision 22)
 - Static Analysis: in the environment declaration, administrator bypass of protection is disabled (decisions 4 and 22)
-- Static Analysis (make repo-settings-check): approvers exist only on `<env>-ops-apply` and `<env>-ops-approve` of envs with approvers, as one element, the symbol `repository-owner`;
-  `<env>-ops-apply` of an env whose approval is the merge into the deployment branch has no approvers, and has no `<env>-ops-approve` declaration;
+- Static Analysis (make repo-settings-check): approvers exist only on `<env>-ops-apply` and `<env>-ops-approve` of envs with approvers, as one element, the symbol `repository-owner`, except the approvers of the bring-up paragraph of decision 49;
+  `<env>-ops-apply` of an env whose approval is the merge into the deployment branch has no approvers except the approvers of the bring-up paragraph of decision 49, and has no `<env>-ops-approve` declaration;
   the paired apply environment of an approval environment is in the declaration, and the kind of deployment branch policy is the same (decision 49)
 - Reconciliation check (make repo-settings-drift): the set of approver IDs is exactly the one owner, and prevention of self-review is disabled. Other environments have
-  no approvers. It fails if the owner is not a personal account (decision 49; the Unit Test is scripts/repo/repo-settings)
+  no approvers, except the approvers of the bring-up paragraph of decision 49. It fails if the owner is not a personal account (decision 49; the Unit Test is scripts/repo/repo-settings)
 - Static Analysis: each setting decision 23 lists, and the requirement for review by a code owner, exist in every ruleset of the declaration, and the declared number of approvers is 1 or more (decision 21)
 - The required check `deploy-source-check-<destination>` for each destination, using the declaration and code of that destination's base commit, checks that the default branch is one of the declared lines, that the head is reachable from the default branch, and that the tree of the merge result matches the head's tree (decisions 31 and 35).
 - A Unit Test (`scripts/repo/repo-settings`) confirms that line verification runs of the head commit whose triggering event is not push, whose branch is not a line, whose workflow file differs, whose attempt is not the latest, whose conclusion is not success, whose line verification job was skipped or failed, or with zero runs, are none counted as success and fail, and that a page that cannot be read in full fails. It confirms that the confirmation after a promotion merge fails when a check with a required name comes from a file other than the expected workflow file. It confirms that the check of the declaration fails a deployment branch without an env (decisions 31 and 36). For the removal verification too, it confirms that a run whose triggering event is not manual, whose branch is not a line, whose commit, workflow file or latest attempt differs, or whose conclusion or verdict job is not success, and zero runs, are none counted as success. It confirms each of the combinations that decide the shape of the head's tree, and that a tree that is none of them fails. It confirms that the confirmation after a promotion merge confirms that the context of the line verification came only from the one workflow file decided by the shape of the head's tree.
@@ -638,8 +659,8 @@ The shared rules are written once, and the number of rulesets is small. But rela
   - The contract of the names the admission looks for and the output keys matches how the admission's implementation looks for them.
 - The Unit Test of `scripts/repo/repo-settings` confirms that the contract of the line verification's workflow, triggering event and job that the source check (decision 31) looks for matches how the source check's implementation looks for them (decision 50).
 - The Unit Test of the compatibility check confirms that the following fail.
-  - Zero targets
-  - A mismatch in the declared set
+  - No examined target
+  - A target with no result, more than one result, or a refusal
   - A tip that cannot be built
   - A tip without the entry point
   - A tip without the entry point that requires the removal verification, when the merge result's tree holds it
@@ -664,7 +685,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
 - When the gate's definition breaks, merge stops for every Pull Request (decision 18).
 - Promotion to prd waits for the completion of the apply of develop or staging.
 - A promotion that removes the last allowance for a needed destination does not pass the admission until the tip's tree the admission read no longer needs that destination, and the success of that tip's apply of that root can be confirmed.
-- A change that alters how egress declarations are written and what they mean, the shape of workflow jobs, or the shape of CI entry points is used only after its readers are first promoted to each deployment branch. A change made in the reverse order is failed by the compatibility check at the stage of the Pull Request into the line (decisions 50 and 52).
+- A change that alters how egress declarations are written and what they mean, the shape of workflow jobs, or the shape of CI entry points is used only after its readers are first promoted to each deployment branch that decision 52 names. A change made in the reverse order is failed by the compatibility check at the stage of the Pull Request into the line (decisions 50 and 52).
 - The result of the compatibility check of a Pull Request into a line can change when the tip of a deployment branch moves. If a tip rolls back the admission's code after a green, the promotion admission stops it (decisions 31 and 46).
 - In an env whose tip, not in a form that starts the admission, has a failed apply, the change that adds the admission itself cannot be promoted. Make the apply succeed first.
 - While two or more Pull Requests with the same deployment branch as their destination are open, none passes the admission. Decide the one to keep, close the others, then reopen that one to take the admission and the plan again.

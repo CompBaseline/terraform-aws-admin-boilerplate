@@ -158,32 +158,20 @@ func Test_applyCanary(t *testing.T) {
 		assert.Contains(t, w.String(), "✅ conftest は、一覧の package だけを評価し、違反のある入力で落ち、root の無い env の一覧を読む（5 ケース）")
 	})
 
-	for name, out := range map[string]string{
-		"一覧に無い package も評価した":   `[{"namespace":"plan.a","successes":1},{"namespace":"plan.env_b","successes":1}]`,
-		"違反のある入力で違反を返さない":       `[{"namespace":"plan.a","successes":1}]`,
-		"root の無い env の一覧が届かない": `[{"namespace":"plan.env_c","successes":1}]`,
-		"結果が JSON でない":          "x",
+	// only は、出力を差し替えるケースの作業ディレクトリの名前。空なら全部。
+	for name, c := range map[string]struct{ only, out string }{
+		"一覧に無い package も評価した":   {"case-ok", `[{"namespace":"plan.a","successes":1},{"namespace":"plan.env_b","successes":1}]`},
+		"違反のある入力で違反を返さない":       {"case-violation", `[{"namespace":"plan.a","successes":1}]`},
+		"root の無い env の一覧が届かない": {"case-unplaced", `[{"namespace":"plan.env_c","successes":1}]`},
+		"結果が JSON でない":          {"", "x"},
 	} {
 		t.Run(name+"なら errCanary", func(t *testing.T) {
 			t.Parallel()
 			dir := filepath.Join(t.TempDir(), "canary")
 			tool := func(ctx context.Context, d string, _ []string, _ string, _ ...string) *exec.Cmd {
 				o := canaryOutputs[filepath.Base(d)]
-				switch name {
-				case "一覧に無い package も評価した":
-					if filepath.Base(d) == "case-ok" {
-						o = out
-					}
-				case "違反のある入力で違反を返さない":
-					if filepath.Base(d) == "case-violation" {
-						o = out
-					}
-				case "root の無い env の一覧が届かない":
-					if filepath.Base(d) == "case-unplaced" {
-						o = out
-					}
-				default:
-					o = out
+				if c.only == "" || c.only == filepath.Base(d) {
+					o = c.out
 				}
 				return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"`, "sh", o)
 			}

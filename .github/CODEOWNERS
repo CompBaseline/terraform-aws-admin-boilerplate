@@ -155,6 +155,7 @@ scripts/lib/tooldir/                       @Tomy-ch
 scripts/lib/workdir/                       @Tomy-ch
 scripts/lib/workflow/                      @Tomy-ch
 scripts/lib/xerrors/                       @Tomy-ch
+scripts/lib/yamlnode/                      @Tomy-ch
 scripts/workflow/tf-job-lint/                       @Tomy-ch
 # Rego のテストを走らせる opa の版を、検出の Conftest の内蔵の OPA と突き合わせる（tf-policy opa-parity。hcl-input.mk が起動する）。
 scripts/terraform/tf-policy/                         @Tomy-ch

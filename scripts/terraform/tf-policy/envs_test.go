@@ -295,6 +295,46 @@ func Test_identityRootDecls(t *testing.T) {
 	})
 }
 
+func Test_mockRootDiffs(t *testing.T) {
+	t.Parallel()
+
+	identity := map[string]string{"env-admin-identity": "env/admin/identity"}
+	workload := map[string]string{"env-admin": "env/admin"}
+
+	for name, c := range map[string]struct {
+		roots map[string]envMockRoot
+		want  []string
+	}{
+		"identity root と workload root がそろえば空": {map[string]envMockRoot{"env-admin-identity": {Dir: "env/admin/identity"}, "env-admin": {Dir: "env/admin"}}, nil},
+		"identity root を欠けば名指す":                {map[string]envMockRoot{"env-admin": {Dir: "env/admin"}}, []string{"env_mock_roots に無い env-admin-identity"}},
+		"名前とディレクトリが別の root なら名指す": {map[string]envMockRoot{"env-admin-identity": {Dir: "env/admin"}}, []string{
+			"env_mock_roots の env-admin-identity（env/admin は、root の在る env の root ではない）",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, mockRootDiffs(c.roots, identity, workload))
+		})
+	}
+}
+
+func Test_declaredRootDiffs(t *testing.T) {
+	t.Parallel()
+
+	identity := map[string]string{"env-admin-identity": "env/admin/identity"}
+
+	for name, c := range map[string]struct{ declared, want []string }{
+		"root の無い env の root は、持っていても持たなくても空": {[]string{"env-admin-identity", "env-dev-identity"}, nil},
+		"root の在る env の root を欠けば名指す":         {[]string{"env-dev-identity"}, []string{"k の roots に無い env-admin-identity"}},
+		"どの env の root でもなければ名指す":             {[]string{"env-admin-identity", "env-qa-identity"}, []string{"k の roots の env-qa-identity（identity root の在る env ではない）"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, declaredRootDiffs("k", c.declared, identity, []string{"dev"}))
+		})
+	}
+}
+
 func Test_checkEnvRoots(t *testing.T) {
 	t.Parallel()
 

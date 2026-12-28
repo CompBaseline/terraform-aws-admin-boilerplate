@@ -330,6 +330,11 @@ func readDeclarations(root string) (declarations, error) {
 	if err := checkDeployEnvs(identity, b); err != nil {
 		return declarations{}, xerrors.Wrapf(err, "%s", branchesFile)
 	}
+	// sample:begin
+	if err := checkPagesEnvironments(b, envs); err != nil {
+		return declarations{}, xerrors.Wrapf(err, "%s", environmentsFile)
+	}
+	// sample:end
 	workflows, err := renderApplyTriggers(root, b)
 	if err != nil {
 		return declarations{}, err

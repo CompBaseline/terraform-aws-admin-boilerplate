@@ -146,3 +146,36 @@ If creating the Release or attaching the asset fails after the tag is pushed, ad
 - The record does not show a successful apply of the pinned commit's tree to the real environments. Confirm apply results in each env's apply run
 - A met drift row shows only that there was no difference at the time of the plan. The drift plan does not apply Policy, so Policy results come from the tf-policy row (a mock plan)
 - The record reads only the scheduled-verify and drift runs that `make tag-*` started. It does not read the results of scheduled runs or Pull Request runs
+
+<!-- sample:begin -->
+## 7. Publish the architecture diagrams
+
+`.github/workflows/portal.yaml` builds the page of the architecture diagrams and publishes it to GitHub Pages ([ADR-0704](../adr/0704-architecture-portal.md)). Nothing starts it automatically.
+
+| Performed by | Responsibility |
+| --- | --- |
+| Owner | Enable Pages once, and start the publication for each release |
+
+**Once, before the first publication**: create the environment `github-pages` from the declaration with `make setup-environments-apply`, and confirm with `make repo-settings-drift` that it has no difference. Only then set the source of Pages to "GitHub Actions" in the repository's Settings > Pages. In the other order, GitHub can create the environment without protection.
+
+After enabling Pages, run `make repo-settings-drift` again. Enabling it can add a branch pattern to `github-pages`. If the drift reports a pattern of `github-pages` that is not in the declaration, remove it with `make setup-environments-apply`, and confirm that the difference is gone.
+
+For each release:
+
+1. After the promotion to `production` and before the tag, start a preview and look at the page in the artifact `portal-preview`.
+
+   ```sh
+   gh workflow run portal.yaml --ref production
+   ```
+
+2. After `make tag-*` finishes, and before the next promotion to `production`, publish.
+
+   ```sh
+   gh workflow run portal.yaml --ref production -f publish=true
+   ```
+
+- A version can be published only while the head of `production` is the commit of its tag. Once the next promotion lands, that version can no longer be published; wait for the next release. The environment refuses a start on the tag itself
+- When a publication fails, start it again with the same command. Re-running the failed run does not publish
+- To stop publishing, unpublish the site in Settings > Pages first, and then delete the environment `github-pages`. Removing the sample removes only the files of this repository; the published page and the environment remain until they are removed this way
+
+<!-- sample:end -->

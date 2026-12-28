@@ -104,3 +104,20 @@ func Test_fillSubnets(t *testing.T) {
 		})
 	})
 }
+
+func Test_pageOf(t *testing.T) {
+	t.Parallel()
+
+	t.Run("部品は名前か id で、線は両端と意味で、文字にする", func(t *testing.T) {
+		t.Parallel()
+		got := pageOf(usecase{Name: "n", Form: formDiagram}, drawing{
+			nodes:   []node{{id: "aws_vpc.main"}, {id: "aws_iam_role.w", label: "Role"}},
+			edges:   []edge{{from: "aws_iam_role.w", to: "aws_vpc.main", label: "Uses"}, {from: "aws_vpc.main", to: "aws_iam_role.w"}},
+			omitted: []string{"aws_a"},
+		})
+		assert.Equal(t, page{
+			Name: "n", Form: formDiagram, Lines: 2, Omitted: []string{"aws_a"},
+			Parts: []string{"main", "Role"}, Links: []string{"Role → main（Uses）", "main → Role"},
+		}, got)
+	})
+}

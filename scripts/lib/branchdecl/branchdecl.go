@@ -127,6 +127,15 @@ func ParseVersion(s string) (Version, bool) {
 	return Version{Major: parts[0], Minor: parts[1], Patch: parts[2]}, true
 }
 
+// ParseTag は、タグの名前 s を版として読みます。読んで書き戻した名前が s と違うもの（v01.2.3 など）は ok を false とする。
+func ParseTag(s string) (Version, bool) {
+	v, ok := ParseVersion(s)
+	if !ok || v.String() != s {
+		return Version{}, false
+	}
+	return v, true
+}
+
 // String は、[VersionForm] の形で版を返します。
 func (v Version) String() string {
 	return "v" + strconv.Itoa(v.Major) + "." + strconv.Itoa(v.Minor) + "." + strconv.Itoa(v.Patch)

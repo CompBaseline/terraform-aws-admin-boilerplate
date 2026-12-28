@@ -383,6 +383,28 @@ func Test_readStage(t *testing.T) {
 	})
 }
 
+func Test_checkDeclaredEnvs(t *testing.T) {
+	t.Parallel()
+
+	missing := []string{"usecases.finops.envs の dev に、usecase finops を module の source に名指す root がありません"}
+
+	for name, c := range map[string]struct {
+		declared, calling []string
+		stage             envStage
+		want              []string
+	}{
+		"呼ぶ env がそろえば空":     {[]string{"admin", "dev"}, []string{"dev", "admin"}, envStage{}, nil},
+		"env の名前でなければ名指す":   {[]string{"qa"}, []string{"qa"}, envStage{}, []string{"usecases.finops.envs の qa は env の名前ではありません"}},
+		"呼ばないと宣言した env は外す": {[]string{"admin", "dev"}, []string{"admin"}, envStage{except: map[string][]string{"finops": {"dev"}}}, nil},
+		"root がすべて在って呼び出しが0件なら、呼ばないと宣言した env も名指す": {[]string{"dev"}, nil, envStage{except: map[string][]string{"finops": {"dev"}}}, missing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.ElementsMatch(t, c.want, messages(checkDeclaredEnvs("finops", c.declared, c.calling, c.stage)))
+		})
+	}
+}
+
 func Test_envOf(t *testing.T) {
 	t.Parallel()
 

@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/orgdecl"
 )
 
 const (
@@ -1181,7 +1183,7 @@ func Test_checkGuardDutyEffective(t *testing.T) {
 func Test_readGuardDutyMembers(t *testing.T) {
 	t.Parallel()
 
-	org := organization{members: []memberAccount{{env: "security"}, {env: "prd"}, {env: "dev"}}}
+	org := organization{members: []orgdecl.Member{{Env: "security"}, {Env: "prd"}, {Env: "dev"}}}
 
 	t.Run("ACTIVE のアカウントを ID で env へ解き、管理アカウントを除く", func(t *testing.T) {
 		t.Parallel()
@@ -1196,7 +1198,7 @@ func Test_readGuardDutyMembers(t *testing.T) {
 	t.Run("対応表の env が宣言に無ければ、印を付けた名前にする", func(t *testing.T) {
 		t.Parallel()
 
-		m, err := readGuardDutyMembers(testClient(gdWorld(t)), "aws", testProject, organization{members: []memberAccount{{env: "prd"}}})
+		m, err := readGuardDutyMembers(testClient(gdWorld(t)), "aws", testProject, organization{members: []orgdecl.Member{{Env: "prd"}}})
 		require.NoError(t, err)
 		assert.Equal(t, "宣言に無いアカウント tabp-dev", m.names["444444444444"])
 	})

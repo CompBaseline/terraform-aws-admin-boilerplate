@@ -63,8 +63,8 @@ func drawRoot(t *testing.T) string {
 	t.Helper()
 	root := gitRoot(t)
 	for _, n := range []string{"a", "b"} {
-		put(t, root, "tmp/graphs/"+n+graphSuffix, "graph "+n)
-		put(t, root, "tmp/graphs/"+n+annotationSuffix, "notes "+n)
+		put(t, root, "tmp/graphs/"+n+graphSuffix, `"graph `+n+`"`)
+		put(t, root, "tmp/graphs/"+n+annotationSuffix, `"notes `+n+`"`)
 	}
 	put(t, root, "tmp/graphs/pages.json", pagesAB)
 	put(t, root, "tmp/image.iid", testImage+"\n")
@@ -144,7 +144,7 @@ func Test_runDraw(t *testing.T) {
 			t.Parallel()
 			root := drawRoot(t)
 			var out bytes.Buffer
-			require.NoError(t, runDraw(t.Context(), deps{root: root, out: &out, log: io.Discard, tool: goodTool().command}, "tmp/graphs", "tmp/image.iid", "tmp/images"))
+			require.NoError(t, runDraw(t.Context(), deps{root: root, out: &out, log: io.Discard, tool: goodTool().command, samples: samples()}, "tmp/graphs", "tmp/image.iid", "tmp/images"))
 			assert.Contains(t, out.String(), "図 2 件を描き")
 			got, err := os.ReadFile(filepath.Join(root, "tmp/images/a.svg"))
 			require.NoError(t, err)
@@ -164,6 +164,23 @@ func Test_runDraw(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+		t.Run("見本を見分けられなければ落ち、道具を動かさず、前の画像に触らない", func(t *testing.T) {
+			t.Parallel()
+			root := drawRoot(t)
+			put(t, root, "tmp/images/old.svg", "前の画像")
+			tool := func(context.Context, string, []string, string) *exec.Cmd {
+				t.Error("外部コマンドを動かしました")
+				return nil
+			}
+			bad := append(samples(), sample{"通ってしまう悪い見本", valueAccount, func() error { return nil }})
+			err := runDraw(t.Context(), deps{root: root, out: io.Discard, log: io.Discard, tool: tool, samples: bad}, "none", "tmp/image.iid", "tmp/images")
+			require.ErrorIs(t, err, errSelf)
+			require.ErrorContains(t, err, "通ってしまう悪い見本")
+			got, readErr := os.ReadFile(filepath.Join(root, "tmp/images/old.svg"))
+			require.NoError(t, readErr)
+			assert.Equal(t, "前の画像", string(got))
+			assert.NoDirExists(t, filepath.Join(root, drawWork))
+		})
 		for _, c := range []struct {
 			name, graphs, iid, out string
 			step, script           string
@@ -183,7 +200,7 @@ func Test_runDraw(t *testing.T) {
 				if c.step != "" {
 					f.scripts[c.step] = c.script
 				}
-				err := runDraw(t.Context(), deps{root: root, out: io.Discard, log: io.Discard, tool: f.command}, c.graphs, c.iid, c.out)
+				err := runDraw(t.Context(), deps{root: root, out: io.Discard, log: io.Discard, tool: f.command, samples: samples()}, c.graphs, c.iid, c.out)
 				require.ErrorIs(t, err, c.want)
 				assert.Equal(t, map[string]string{"before": "前の回の画像"}, tree(t, filepath.Join(root, "tmp/images")))
 			})
@@ -223,6 +240,13 @@ func Test_readImage(t *testing.T) {
 	})
 }
 
+func requireNoInput(t *testing.T, root string, want error) {
+	t.Helper()
+	_, input, err := drawInput(filepath.Join(root, "tmp/graphs"))
+	require.ErrorIs(t, err, want)
+	assert.Empty(t, input)
+}
+
 func Test_drawInput(t *testing.T) {
 	t.Parallel()
 
@@ -234,13 +258,38 @@ func Test_drawInput(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, map[string]int{"a": 1, "b": 0}, lines)
 			assert.Equal(t, map[string]string{
-				"a.tvg.json": "graph a", "a.annotation.json": "notes a", "b.tvg.json": "graph b", "b.annotation.json": "notes b",
+				"a.tvg.json": `"graph a"`, "a.annotation.json": `"notes a"`, "b.tvg.json": `"graph b"`, "b.annotation.json": `"notes b"`,
 			}, untar(t, input))
 		})
 	})
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+		for _, suffix := range []string{graphSuffix, annotationSuffix} {
+			for name, c := range map[string]struct {
+				body string
+				want error
+			}{
+				"材料に禁じる値が在る":  {`{"arn:aws:s3:::x": []}`, errValue},
+				"材料が壊れている":    {"{", errInput},
+				"材料に確かめる値が無い": {"{}", errInput},
+			} {
+				t.Run(name+"なら、コンテナへ渡さずに落ちる（"+suffix+"）", func(t *testing.T) {
+					t.Parallel()
+					root := drawRoot(t)
+					put(t, root, "tmp/graphs/b"+suffix, c.body)
+					requireNoInput(t, root, c.want)
+				})
+			}
+			t.Run("名前だけ在って開けない材料なら落ちる（"+suffix+"）", func(t *testing.T) {
+				t.Parallel()
+				root := drawRoot(t)
+				file := filepath.Join(root, "tmp/graphs/b"+suffix)
+				require.NoError(t, os.Remove(file))
+				require.NoError(t, os.Mkdir(file, 0o750))
+				requireNoInput(t, root, errInput)
+			})
+		}
 		t.Run("graph が1つも無ければ落ちる", func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -264,10 +313,10 @@ func Test_drawInput(t *testing.T) {
 			t.Run(name+"なら落ちる", func(t *testing.T) {
 				t.Parallel()
 				root := t.TempDir()
-				put(t, root, "a"+graphSuffix, "{}")
+				put(t, root, "a"+graphSuffix, `"graph a"`)
 				put(t, root, pagesFile, c.pages)
 				for _, n := range c.extra {
-					put(t, root, n, "{}")
+					put(t, root, n, `"notes"`)
 				}
 				_, _, err := drawInput(root)
 				require.ErrorIs(t, err, errInput)
