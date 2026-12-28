@@ -15,6 +15,7 @@ import (
 	"scripts/lib/branchdecl"
 	"scripts/lib/checksdecl"
 	"scripts/lib/ghactions"
+	"scripts/lib/lineshape"
 	"scripts/lib/workdir"
 	"scripts/lib/workflow"
 	"scripts/lib/xerrors"
@@ -116,7 +117,7 @@ func mergeSource(root string, c githubClient, repo, number, head string, ops git
 	if err != nil {
 		return err
 	}
-	verify := func(line, sha string) error { return verifyLine(a, line, sha) }
+	verify := func(line, sha string, shape lineshape.Shape) error { return verifyLine(a, line, sha, shape) }
 	if err := checkSource(root, sourceRequest{base: base, baseSHA: tip, headSHA: head, def: meta.DefaultBranch}, ops, verify, out); err != nil {
 		return err
 	}
@@ -131,7 +132,8 @@ func mergeSource(root string, c githubClient, repo, number, head string, ops git
 //
 // 期待（宛先・required の context・報告する workflow）は、作業ツリーではなく、merge commit の第1親（merge の前の宛先の
 // 先頭）の木を、root の clone の git の object から読んで導く（[trustedRoot]）。作業ツリーは昇格した（まだ信頼しない）木で
-// ありうる。呼び手は先に fetch しておく。
+// ありうる。呼び手は先に fetch しておく。ただし線の検証の context を報告する workflow は、head の木の形から決まる1つのファイルと
+// する（[headShape]。出所の検査が head に求めるものと同じ）。
 func mergedReporters(root string, c githubClient, repo, number, head string, ops gitOps, out io.Writer) error {
 	a, err := newPromotionAPI(c, repo)
 	if err != nil {
@@ -153,6 +155,13 @@ func mergedReporters(root string, c githubClient, repo, number, head string, ops
 	base, contexts, expected, err := trustedExpectation(tdir, pr, number)
 	if err != nil {
 		return err
+	}
+	if _, ok := expected[contextLineGate]; ok {
+		shape, err := headShape(ops.run, root, head)
+		if err != nil {
+			return err
+		}
+		expected[contextLineGate] = workflowsDir + "/" + shape.LineWorkflow()
 	}
 	runs, err := ghactions.CheckRuns(a, head)
 	if err != nil {

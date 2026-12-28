@@ -95,6 +95,7 @@ func baseTree() tree {
 		".github/workflows/terraform-apply-dev.yaml":    strings.ReplaceAll(applyYAML, "%[1]s", "dev"),
 		".github/workflows/admin-recovery-approve.yaml": recoveryYAML,
 		".github/workflows/line-verify.yaml":            lineVerifyYAML,
+		".github/settings/checks.json":                  `{"checks": [{"name": "a"}]}`,
 		"Makefile":                                      makefile,
 		".makefiles/a.mk":                               makeMK,
 		"scripts/go.mod":                                "module x\n",
