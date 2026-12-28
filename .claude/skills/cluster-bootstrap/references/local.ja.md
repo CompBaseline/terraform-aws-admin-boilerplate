@@ -59,6 +59,8 @@
   （ADR-0603 決定17）。
 - 補助のスクリプトは `/usr/bin/python3 -I` で走らせる（`.claude/skills/cluster-worker/references/local-checks.md` §8）。
 - 宣言の必須の検査は `.github/settings/checks.json` にある。
+- 確認のコマンド: `make ci-verdict PR=<番号>`。線宛ての Pull Request の CI を、宣言から決まる検査の全部について読む。デプロイブランチ
+  宛ては受け付けない（昇格の手順を使う）。宛先の先端の木で打つ。道具が違えば断る。
 - Trivy ほかの道具は、所見を PR のコメントに出す（`.github/workflows/trivy-fs.yaml`）。PR の checks の Trivy が NEUTRAL で
   「configuration not found」と出るのは、paths で trivy の走査が走らず code scanning が比べる相手を持たないという注記で、
   所見ではない。PR のコメントに所見が無いことを確かめて、そう書く。

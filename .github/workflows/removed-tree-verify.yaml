@@ -1,6 +1,7 @@
 name: Removed Tree Verify
 
-# 取り除く区分（サンプルと費用の掛かる道具）をすべて取り除いた後の木で、線の検証の検査を走らせる。走らせる検査と除外の理由は scripts/lib/removedtree が、
+# 取り除く区分（サンプルと費用の掛かる道具）をすべて取り除いた後の木で、線の検証の検査のうち、落ちたときに直すのに元の作業の文脈が要るものを走らせる。
+# Pull Request では、変更が取り除きに関わるときに選ばれる（ADR-0603 決定17）。走らせる検査と除外の理由は scripts/lib/removedtree が、
 # 取り除きの渡し方と呼び方の形は scripts/README.md の lib/removedtree/ の行が持つ。
 
 on:
@@ -132,8 +133,37 @@ jobs:
 
       - name: Remove the samples and the licensed tools
         run: |
-          make setup-remove-all RUNNER_MODE=host
+          # doc-language:replace-begin
+          make setup-remove-all LANG_CHOICE=both RUNNER_MODE=host
+          # doc-language:replace-with
+          # = make setup-remove-all RUNNER_MODE=host
+          # doc-language:replace-end
           git add -A
+
+      # sample:begin
+      # 派生リポジトリの初期化の直後の木を、呼ぶ検査に見せる。派生リポジトリは自分のノートを持つので、サンプルと一緒に外す。
+      - name: Remove the release notes as the initialization does
+        run: |
+          bin="$RUNNER_TEMP/repo-setup"
+          GOWORK=off go -C scripts build -mod=readonly -o "$bin" ./repo/repo-setup
+          "$bin" prune-release-notes
+          git add -A
+          left="$(git ls-files -- .github/release ':(exclude).github/release/README.md' ':(exclude).github/release/v0.0.0.md')"
+          test -z "$left" || { echo "release notes remain: $left"; exit 1; }
+      # sample:end
+
+      - name: No mention of the removal remains
+        shell: bash
+        run: |
+          pattern='sample-remove|setup-remove-'
+          pattern="$pattern|LANG_CHOICE|DOC_LANG|folded-language|doc-language" # doc-language:line
+          rc=0
+          git grep --cached -n -E "$pattern" -- . ':(exclude).github/release' || rc=$?
+          case "$rc" in
+            0) echo "mentions of the removal remain"; exit 1 ;;
+            1) ;;
+            *) echo "git grep failed with exit code $rc"; exit 1 ;;
+          esac
 
       - name: Write the removal as a patch
         shell: bash
@@ -144,39 +174,12 @@ jobs:
       - name: Upload the removal
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: sample-removal
+          name: sample-removal-removed-tree-verify
           path: ${{ runner.temp }}/removal.patch
           if-no-files-found: error
           retention-days: 1
 
   # check-callers:begin jobs
-  call-repo-lint:
-    needs: [prepare-removal]
-    uses: ./.github/workflows/repo-lint.yaml
-    with:
-      remove_samples: true
-    permissions:
-      contents: read
-      pull-requests: write
-
-  call-versions-check:
-    needs: [prepare-removal]
-    uses: ./.github/workflows/versions-check.yaml
-    with:
-      remove_samples: true
-    permissions:
-      contents: read
-      pull-requests: write
-
-  call-secret-scan:
-    needs: [prepare-removal]
-    uses: ./.github/workflows/secret-scan.yaml
-    with:
-      remove_samples: true
-    permissions:
-      contents: read
-      pull-requests: write
-
   call-go-lint:
     needs: [prepare-removal]
     uses: ./.github/workflows/go-lint.yaml

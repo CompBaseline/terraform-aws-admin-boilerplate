@@ -439,12 +439,12 @@ Codex が担うのは 3b の起草だけである。Codex は**読み取り専�
 
 - いまの作業ディレクトリが `.git` の無い base の木であること、規約の正本が木の直下の `AGENTS.md` と
   `docs/adr/README.md` であること。
-- 役割は木の中の `.claude/skills/impl-issue/SKILL.md` の `### 3b — Research and draft` が定めること。
+- 役割は木の中の `.claude/skills/impl-issue/SKILL.md` の `### 3b` が定めること。
   ただし、そこが述べる subagent の起動と計画のファイルの書き込みはこの指示が置き換える —— 食い違ったら
   この指示が勝ち、Codex は起草して本文を返すだけである。上の木の外のファイルの絶対パスと、読んだパス
   （木の中の相対パス）。食い違いと読んだパスは要約であり、信じずに木で確かめること。
 - `.claude/skills/impl-review/references/codex-run.md` §4 の2項（変更しない・読む範囲）。
-- **出力の形**: 計画の本文だけを Markdown で、日本語で返す。節は `### 3b — Research and draft` の表が
+- **出力の形**: 計画の本文だけを Markdown で、日本語で返す。節は `### 3b` の表が
   挙げるもの —— Files to touch、Per-step deliverables、Chosen options と rejected（理由つき）、
   Gate table、公式の確認（AWS resource を作るか変える計画に限る）—— をすべて持つ。各節が何を持つかは
   その表が定め、指示には写さない。`full` では、3a の問いのそれぞれに、どう決めたか、または当たらない
@@ -634,9 +634,13 @@ until [ "$(gh pr checks <n> --json bucket --jq '[.[]|select(.bucket=="pending")]
 gh pr checks <n>
 ```
 
+CI が落ち着いたら、宛先の先端の木で `make ci-verdict PR=<n>` を打つ（道具が違えば断る）。0 で終わらなければ、merge を尋ねない。落ちた検査と
+理由を報告する。
+
 そのうえで、merge の前に訊く。停止の一覧の行5 は merge そのものをユーザーに置くので、緑の検査は問いへの答えでは
-なく、問いの前提である。CI が何と言ったかと実行時の確認が何を見つけたかを報告し、承認されたら
-`gh pr merge <n> --merge` で merge する。merge が成功した後に:
+なく、問いの前提である。CI が何と言ったかと実行時の確認が何を見つけたかを報告する。承認の後、merge の直前に
+もう一度 `make ci-verdict PR=<n>` を打ち、0 で終わり、表示された head が承認されたものと同じなら、その head を指定して
+`gh pr merge <n> --merge --match-head-commit <SHA>` で merge する。merge が成功した後に:
 
 ```bash
 make -s closed-loop-mark NAME=mergedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない

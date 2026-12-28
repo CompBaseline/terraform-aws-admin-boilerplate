@@ -1,15 +1,22 @@
 name: Sample Remove Scan
 
-# 取り除いた後の木で、取り除きの検査の重い部分を走らせる。一方の区分だけを取り除いた木（partial-removal）、両方を取り除いた木の
-# TFLint・静的な Conftest の検査・インフラ内コードの検出（removed-tf-lint）と Security の道具（removed-iac-scan）である。
-# gate は、変更が取り除きに関わるときだけ呼ぶ（検査の宣言の select。ADR-0603 決定17）。
-# 取り除いた後の木の terraform validate・terraform test・Policy は sample-remove-tree.yaml が持つ。
+# 一方の区分だけを取り除いた木と、すべてを取り除いた後の木を検査する。後の木の Policy は sample-remove-tree.yaml が持つ。
+# doc-language:begin
+# 文書の言語だけを選んだ木（folded-language）と、残りの区分も取り除いた木（folded-language-tree）の検査も持つ。
+# doc-language:end
+# Pull Request では、変更が取り除きの機構を変えるときに選ばれる（ADR-0603 決定17）。
 
 on:
   workflow_call:
 
 permissions:
   contents: read
+
+# doc-language:begin
+env:
+  # 言語を選んでいない木の setup-remove-all は、LANG_CHOICE が無ければ何も書かずに止まる。
+  LANG_CHOICE: both
+# doc-language:end
 
 jobs:
   # 取り除く道具が残る木。取り除くたびに git add -A で index だけを合わせ、git ls-files で数える検査に、
@@ -133,10 +140,18 @@ jobs:
           tools: go node aqua:pnpm/pnpm
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # 区分のパスが一部だけ欠けた木では、一覧を渡さずに落ちる。
+      - name: List what is left to remove
+        id: left
+        shell: bash
+        run: |
+          make -s sample-remove-remaining RUNNER_MODE=host > "$RUNNER_TEMP/left"
+          cat "$RUNNER_TEMP/left"
+          cat "$RUNNER_TEMP/left" >> "$GITHUB_OUTPUT"
+
       - name: A dry run writes nothing
         shell: bash
         run: |
-          for p in usecases/security-tooling/securityhub-standards.tf .github/workflows/sonarcloud.yaml .github/workflows/codeql.yaml scripts/release/sample-remove; do test -e "$p" || { echo "$p is missing"; exit 1; }; done
           make setup-remove-samples DRY_RUN=1 RUNNER_MODE=host
           make setup-remove-licensed DRY_RUN=1 RUNNER_MODE=host
           make setup-remove-all DRY_RUN=1 RUNNER_MODE=host
@@ -146,74 +161,563 @@ jobs:
       - name: Remove every class at once for the comparison
         id: full
         shell: bash
+        env:
+          SAMPLE_PATHS: ${{ steps.left.outputs.sample_paths }}
+          LICENSED_PATHS: ${{ steps.left.outputs.licensed_paths }}
         run: |
+          read -ra sample <<< "$SAMPLE_PATHS"
+          read -ra licensed <<< "$LICENSED_PATHS"
           make setup-remove-all RUNNER_MODE=host
           git add -A
-          for p in usecases/security-tooling/securityhub-standards.tf .github/workflows/sonarcloud.yaml .github/workflows/codeql.yaml scripts/release/sample-remove; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
+          for p in "${sample[@]}" "${licensed[@]}" scripts/release/sample-remove; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
           tree=$(git write-tree)
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           git reset --quiet --hard HEAD
 
-      - name: Remove only the samples
-        shell: bash
-        run: |
-          make setup-remove-samples RUNNER_MODE=host
-          git add -A
-          for p in .github/workflows/sonarcloud.yaml .github/workflows/codeql.yaml scripts/release/sample-remove; do test -e "$p" || { echo "$p is missing"; exit 1; }; done
-          for p in usecases/security-tooling/securityhub-standards.tf; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
-
-      - name: A second removal of the samples changes nothing
-        shell: bash
-        run: |
-          before=$(git write-tree)
-          make setup-remove-samples RUNNER_MODE=host
-          git add -A
-          if [ "$(git write-tree)" != "$before" ]; then git diff --cached --stat; echo "the second removal changed the tree"; exit 1; fi
-
-      - name: The checks pass on the tree without the samples
-        run: make -k sample-remove-check egress-check pin-actions-check required-check-lint release-checks-lint check-paths-lint makefiles-readme-check agent-rules-check notify-channel-lint md-lint RUNNER_MODE=host
-
-      - name: Removing the rest after the samples gives the tree without every class
+      # 最後の区分を取り除くと検査に使う道具も消えるので、対象が無ければ none を受け取る。空は受け渡しの失敗で、何も確かめずに
+      # 成功しないよう落とす。
+      - name: Remove each class alone and check the tree
         shell: bash
         env:
+          ALONE: ${{ steps.left.outputs.alone }}
+          SAMPLE_PATHS: ${{ steps.left.outputs.sample_paths }}
+          LICENSED_PATHS: ${{ steps.left.outputs.licensed_paths }}
           FULL_TREE: ${{ steps.full.outputs.tree }}
         run: |
-          make setup-remove-all RUNNER_MODE=host
-          git add -A
-          tree=$(git write-tree)
-          if [ -z "$FULL_TREE" ] || [ "$tree" != "$FULL_TREE" ]; then echo "the tree differs from the one without every class"; exit 1; fi
+          read -ra sample <<< "$SAMPLE_PATHS"
+          read -ra licensed <<< "$LICENSED_PATHS"
+          read -ra alone <<< "$ALONE"
+          if [ "${#alone[@]}" -eq 0 ]; then echo "no list of the classes to remove alone"; exit 1; fi
+          if [ "${#sample[@]}" -gt 0 ] && [ "${#licensed[@]}" -gt 0 ] && [ "$ALONE" != "sample licensed" ]; then echo "both classes are left, but the list is: $ALONE"; exit 1; fi
+          if [ "$ALONE" = none ]; then echo "no class can be removed alone: the last one takes the tool with it"; exit 0; fi
+          remove() {
+            local target="$1"
+            case "$target" in
+              sample) make setup-remove-samples RUNNER_MODE=host ;;
+              licensed) make setup-remove-licensed RUNNER_MODE=host ;;
+              *) echo "unknown class: $target"; exit 1 ;;
+            esac
+          }
+          for class in "${alone[@]}"; do
+            case "$class" in
+              sample) gone=("${sample[@]}"); kept=("${licensed[@]}") ;;
+              licensed) gone=("${licensed[@]}"); kept=("${sample[@]}") ;;
+              *) echo "unknown class: $class"; exit 1 ;;
+            esac
 
-      - name: Restore the tree before the removal
-        run: git reset --quiet --hard HEAD
+            echo "::group::$class: remove only this class"
+            remove "$class"
+            git add -A
+            for p in "${kept[@]}" scripts/release/sample-remove; do test -e "$p" || { echo "$p is missing"; exit 1; }; done
+            for p in "${gone[@]}"; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
+            echo "::endgroup::"
 
-      - name: Remove only the licensed tools
+            echo "::group::$class: a second removal changes nothing"
+            before=$(git write-tree)
+            remove "$class"
+            git add -A
+            if [ "$(git write-tree)" != "$before" ]; then git diff --cached --stat; echo "the second removal changed the tree"; exit 1; fi
+            echo "::endgroup::"
+
+            echo "::group::$class: the checks pass"
+            make -k sample-remove-check egress-check pin-actions-check required-check-lint release-checks-lint check-paths-lint makefiles-readme-check agent-rules-check notify-channel-lint md-lint RUNNER_MODE=host
+            echo "::endgroup::"
+
+            echo "::group::$class: removing the rest gives the tree without every class"
+            make setup-remove-all RUNNER_MODE=host
+            git add -A
+            tree=$(git write-tree)
+            if [ -z "$FULL_TREE" ] || [ "$tree" != "$FULL_TREE" ]; then echo "the tree differs from the one without every class"; exit 1; fi
+            git reset --quiet --hard HEAD
+            echo "::endgroup::"
+          done
+
+  # doc-language:begin
+  # 文書の言語だけを選んだ木。選んだ結果の commit と、残った文書を読む検査を確かめる。
+  folded-language:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      # 同時に使う runner を1つに抑える。job の数は、アカウントの同時実行の上限をほかの検査と分け合う。
+      max-parallel: 1
+      matrix:
+        lang: [en, ja, both]
+    env:
+      LANG_CHOICE: ${{ matrix.lang }}
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        id: harden-runner
+        continue-on-error: true
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+      - name: Prepare to retry hardening the runner
+        if: steps.harden-runner.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
+          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
+          list=/etc/apt/apt-mirrors.txt
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
+          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
+            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+          else
+            fallback=https://azure.archive.ubuntu.com/ubuntu/
+          fi
+          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
+          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
+          for wait in 0 10 15 20; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
+              exit 0
+            fi
+          done
+          echo "::warning::the agent download source did not respond; retrying anyway"
+          exit 1
+      - name: Harden the runner (retry)
+        id: harden-runner-retry
+        if: steps.harden-runner.outcome != 'success'
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: go node aqua:pnpm/pnpm golangci-lint
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # setup-remove-doc-language は結果を commit する。
+      - name: Set the author of the commits this job makes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: A dry run and a dirty tree change nothing
         shell: bash
         run: |
-          make setup-remove-licensed RUNNER_MODE=host
-          git add -A
-          for p in usecases/security-tooling/securityhub-standards.tf scripts/release/sample-remove; do test -e "$p" || { echo "$p is missing"; exit 1; }; done
-          for p in .github/workflows/sonarcloud.yaml .github/workflows/codeql.yaml; do if [ -e "$p" ] || [ -L "$p" ]; then echo "$p survived"; exit 1; fi; done
+          head=$(git rev-parse HEAD)
+          make setup-remove-doc-language DRY_RUN=1 RUNNER_MODE=host
+          changed=$(git status --porcelain)
+          if [ -n "$changed" ]; then echo "the dry run changed the tree:"; echo "$changed"; exit 1; fi
+          echo dirty > dirty.txt
+          if make setup-remove-doc-language RUNNER_MODE=host; then echo "a dirty tree was accepted"; exit 1; fi
+          changed=$(git status --porcelain)
+          if [ "$changed" != "?? dirty.txt" ]; then echo "the refused run changed the tree:"; echo "$changed"; exit 1; fi
+          rm dirty.txt
+          if [ "$(git rev-parse HEAD)" != "$head" ]; then echo "a run that must not commit made a commit"; exit 1; fi
 
-      - name: A second removal of the licensed tools changes nothing
+      - name: The check names a planted mention of the translations
         shell: bash
         run: |
-          before=$(git write-tree)
-          make setup-remove-licensed RUNNER_MODE=host
-          git add -A
-          if [ "$(git write-tree)" != "$before" ]; then git diff --cached --stat; echo "the second removal changed the tree"; exit 1; fi
+          printf '\nSee X.ja.md.\n' >> docs/context-map.md
+          rc=0
+          make sample-remove-check RUNNER_MODE=host > "$RUNNER_TEMP/planted.log" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/planted.log"
+          if [ "$rc" = 0 ] || ! grep -qF 'docs/context-map.md' "$RUNNER_TEMP/planted.log"; then echo "the planted mention was not reported"; exit 1; fi
+          git checkout --quiet -- docs/context-map.md
 
-      - name: The checks pass on the tree without the licensed tools
-        run: make -k sample-remove-check egress-check pin-actions-check required-check-lint release-checks-lint check-paths-lint makefiles-readme-check agent-rules-check notify-channel-lint md-lint RUNNER_MODE=host
+      - name: Choosing the language makes one commit and leaves a clean tree
+        id: choose
+        shell: bash
+        run: |
+          before=$(git rev-parse HEAD)
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          make setup-remove-doc-language RUNNER_MODE=host
+          if [ "$(git rev-parse HEAD^)" != "$before" ]; then echo "not exactly one commit was made"; exit 1; fi
+          if [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$before^{tree}")" ]; then echo "the commit does not change the tree"; exit 1; fi
+          changed=$(git status --porcelain)
+          if [ -n "$changed" ]; then echo "changes remain after the commit:"; echo "$changed"; exit 1; fi
+          git log -1 --stat --format=%s | tail -n 1
 
-      - name: Removing the rest after the licensed tools gives the tree without every class
+      # 言語は1度だけ選ぶので、入口は選んだ commit の中で消える。
+      - name: The entry point for choosing is gone
+        shell: bash
+        run: |
+          pattern='setup-remove-doc-language|LANG_CHOICE|DOC_LANG|folded-language'
+          # 過去のリリースノートは、書いた時の木の形を述べる。派生リポジトリでは消えている。
+          exclude=(':(exclude).github/release')
+          # ほかの区分を取り除き済みの木では、道具も言語と一緒に消える。
+          p=scripts/release/sample-remove
+          if [ -e "$p" ]; then
+            if [ "$LANG_CHOICE" = both ]; then
+              # en と ja は folded-language-tree が最後まで取り除く。
+              make setup-remove-all RUNNER_MODE=host
+              if [ -e "$p" ]; then echo "the removal tool remains"; exit 1; fi
+              git reset --quiet --hard
+              git clean --quiet -fd
+            fi
+            git grep -q -E "$pattern" -- "$p" || { echo "$p has no mention; drop it from the exceptions"; exit 1; }
+            exclude+=(":(exclude)$p")
+          fi
+          rc=0
+          git grep -n -E "$pattern" -- . "${exclude[@]}" || rc=$?
+          case "$rc" in
+            0) echo "mentions of the entry point remain"; exit 1 ;;
+            1) ;;
+            *) echo "git grep failed with exit code $rc"; exit 1 ;;
+          esac
+
+      - name: The translations and the markers are what the choice leaves
         shell: bash
         env:
-          FULL_TREE: ${{ steps.full.outputs.tree }}
+          BEFORE: ${{ steps.choose.outputs.before }}
         run: |
-          make setup-remove-all RUNNER_MODE=host
-          git add -A
-          tree=$(git write-tree)
-          if [ -z "$FULL_TREE" ] || [ "$tree" != "$FULL_TREE" ]; then echo "the tree differs from the one without every class"; exit 1; fi
+          count() {
+            local ref=$1 names
+            names=$(git ls-tree -r --name-only "$ref") || return 1
+            grep -c '\.ja\.md$' <<< "$names" || true
+          }
+          was=$(count "$BEFORE")
+          now=$(count HEAD)
+          echo "translations: $was -> $now"
+          if [ "$was" = 0 ]; then echo "no translation before the choice; nothing was checked"; exit 1; fi
+          want=0
+          if [ "$LANG_CHOICE" = both ]; then want=$was; fi
+          if [ "$now" != "$want" ]; then echo "expected $want translations"; exit 1; fi
+          # 取り除く道具の中の字は、道具が残る木では残る。
+          rc=0
+          git grep -n -i -E '(doc-pair|doc-language)[[:space:]]*:[a-z]' -- . ':(exclude)scripts/release/sample-remove' ':(exclude)scripts/lib/markers' || rc=$?
+          case "$rc" in
+            0) echo "language markers remain after the choice"; exit 1 ;;
+            1) ;;
+            *) echo "git grep failed with exit code $rc"; exit 1 ;;
+          esac
+
+      - name: No mention of the translations remains when one language is left
+        shell: bash
+        run: |
+          if [ "$LANG_CHOICE" = both ]; then exit 0; fi
+          pattern='\.ja\.md|doc-pair|canonicalize-doc|Japanese translation|English canonical|日本語の訳|英語の正本'
+          exclude=(':(exclude).github/release')
+          for p in scripts/lib/mddoc scripts/release/sample-remove .github/workflows/sample-remove-check.yaml; do
+            if [ ! -e "$p" ] && [ ! -e scripts/release/sample-remove ]; then continue; fi
+            git grep -q -E "$pattern" -- "$p" || { echo "$p has no mention; drop it from the exceptions"; exit 1; }
+            exclude+=(":(exclude)$p")
+          done
+          rc=0
+          git grep -n -E "$pattern" -- . "${exclude[@]}" || rc=$?
+          case "$rc" in
+            0) echo "mentions of the translations remain"; exit 1 ;;
+            1) ;;
+            *) echo "git grep failed with exit code $rc"; exit 1 ;;
+          esac
+
+      # 訳は front matter を持たないので、日本語だけを残すときは正本の front matter を訳の本文に付ける。
+      - name: The front matter is kept byte for byte
+        shell: bash
+        env:
+          BEFORE: ${{ steps.choose.outputs.before }}
+        run: |
+          front() {
+            local blob=$1
+            git show "$blob" | awk 'NR == 1 && $0 != "---" { exit } { print } NR > 1 && $0 == "---" { exit }'
+          }
+          git grep -l -e '^---$' "$BEFORE" -- '*.md' > "$RUNNER_TEMP/ruled.txt"
+          n=0
+          while IFS= read -r f; do
+            f=${f#*:}
+            # 対を作るスキルは、片方の言語を残すとなくなる。
+            if [ "$LANG_CHOICE" != both ] && [[ "$f" == */canonicalize-doc/SKILL.md ]]; then continue; fi
+            want=$(front "$BEFORE:$f")
+            if [ -z "$want" ]; then continue; fi
+            if [ "$(front "HEAD:$f")" != "$want" ]; then echo "$f lost or changed its front matter"; exit 1; fi
+            n=$((n + 1))
+          done < "$RUNNER_TEMP/ruled.txt"
+          echo "front matter compared: $n"
+          if [ "$n" = 0 ]; then echo "no front matter was compared"; exit 1; fi
+
+      - name: The checks pass on the tree with the chosen language
+        run: make -k commitlint md-lint doc-link-lint adr-lint skill-lint ref-record-lint notification-response-lint makefiles-readme-check agent-rules-check doc-router-lint required-check-lint release-checks-lint check-paths-lint actions-cutoff-lint egress-check pin-actions-check identity-wildcard-allows-check go-lint RUNNER_MODE=host
+
+      - name: The check of the removal passes when the tool is left
+        shell: bash
+        run: |
+          if [ ! -e scripts/release/sample-remove ]; then exit 0; fi
+          make sample-remove-check RUNNER_MODE=host
+
+      - name: The pair check passes when both languages are left
+        shell: bash
+        run: |
+          if [ "$LANG_CHOICE" != both ]; then exit 0; fi
+          make doc-pair-lint RUNNER_MODE=host
+
+      - name: The link check names a planted broken anchor
+        shell: bash
+        run: |
+          printf '\n[x](docs/context-map.md#planted-anchor-that-does-not-exist)\n' >> README.md
+          rc=0
+          make doc-link-lint RUNNER_MODE=host > "$RUNNER_TEMP/planted.log" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/planted.log"
+          if [ "$rc" = 0 ] || ! grep -qF 'planted-anchor-that-does-not-exist' "$RUNNER_TEMP/planted.log"; then echo "the planted anchor was not reported"; exit 1; fi
+          git checkout --quiet -- README.md
+
+  # 片方の言語だけを残し、残りの区分も取り除いた最後の木。区分を選ぶ順によらず同じ木になり、テストが通ることを確かめる。
+  folded-language-tree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      # 同時に使う runner を1つに抑える。job の数は、アカウントの同時実行の上限をほかの検査と分け合う。
+      max-parallel: 1
+      matrix:
+        lang: [en, ja]
+    env:
+      LANG_CHOICE: ${{ matrix.lang }}
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        id: harden-runner
+        continue-on-error: true
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+      - name: Prepare to retry hardening the runner
+        if: steps.harden-runner.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
+          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
+          list=/etc/apt/apt-mirrors.txt
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
+          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
+            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+          else
+            fallback=https://azure.archive.ubuntu.com/ubuntu/
+          fi
+          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
+          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
+          for wait in 0 10 15 20; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
+              exit 0
+            fi
+          done
+          echo "::warning::the agent download source did not respond; retrying anyway"
+          exit 1
+      - name: Harden the runner (retry)
+        id: harden-runner-retry
+        if: steps.harden-runner.outcome != 'success'
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: go node aqua:pnpm/pnpm shellcheck aqua:open-policy-agent/conftest aqua:open-policy-agent/opa
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # setup-remove-doc-language は結果を commit する。
+      - name: Set the author of the commits this job makes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # 言語だけは結果を commit するので、ほかの区分も段ごとに commit し、最後の木を比べる。
+      - name: Every order of the removal gives the same tree
+        shell: bash
+        run: |
+          start=$(git rev-parse HEAD)
+          trees=()
+          for order in all 'doc-language samples licensed' 'samples doc-language licensed' 'samples licensed doc-language'; do
+            git reset --quiet --hard "$start"
+            for class in $order; do
+              # 残っていた最後の区分と一緒に道具が消えれば、後の区分は取り除き済みである。
+              if [ ! -e scripts/release/sample-remove ]; then break; fi
+              echo "::group::$order: $class"
+              case "$class" in
+                all) make setup-remove-all RUNNER_MODE=host ;;
+                doc-language) make setup-remove-doc-language RUNNER_MODE=host ;;
+                samples) make setup-remove-samples RUNNER_MODE=host ;;
+                licensed) make setup-remove-licensed RUNNER_MODE=host ;;
+                *) echo "unknown class $class"; exit 1 ;;
+              esac
+              if [ "$class" != doc-language ]; then
+                git add -A
+                # 取り除き済みの区分は、変えるものが無い。
+                git diff --cached --quiet || git commit --quiet -m "Chore: $class"
+              fi
+              echo "::endgroup::"
+            done
+            changed=$(git status --porcelain)
+            if [ -n "$changed" ]; then echo "$order left changes:"; echo "$changed"; exit 1; fi
+            if [ -e scripts/release/sample-remove ]; then echo "$order left the removal tool"; exit 1; fi
+            tree=$(git rev-parse 'HEAD^{tree}')
+            echo "$order: $tree"
+            trees+=("$tree")
+          done
+          if [ "$(printf '%s\n' "${trees[@]}" | sort -u | wc -l)" != 1 ]; then echo "the orders give different trees"; exit 1; fi
+
+      - name: No mention of the removal remains on the final tree
+        shell: bash
+        run: |
+          pattern='sample-remove|setup-remove-|LANG_CHOICE|DOC_LANG|folded-language|doc-language'
+          rc=0
+          git grep -n -E "$pattern" -- . ':(exclude).github/release' || rc=$?
+          case "$rc" in
+            0) echo "mentions of the removal remain"; exit 1 ;;
+            1) ;;
+            *) echo "git grep failed with exit code $rc"; exit 1 ;;
+          esac
+
+      # 木の一致だけでは、どの順でも同じように壊れた木を通す。
+      - name: The Go tests pass on the final tree
+        shell: bash
+        env:
+          REQUIRE_SHELLCHECK: '1'
+          REQUIRE_NONROOT: '1'
+        run: make go-test RUNNER_MODE=host
+
+      - name: The checks that read the tables of the documents pass on the final tree
+        run: make -k layer-owned md-lint doc-link-lint adr-lint skill-lint makefiles-readme-check agent-rules-check oidc-job-lint egress-check required-check-lint check-paths-lint infra-code-gate RUNNER_MODE=host
+  # doc-language:end
 
   removed-tf-lint:
     runs-on: ubuntu-24.04
@@ -350,6 +854,140 @@ jobs:
       # -k: 静的な検査が落ちても、インフラ内コードの検出の結果を出す。
       - name: Run TFLint, the static Conftest checks and the infrastructure code detection after the removal
         run: make -k tf-static-check infra-code-gate RUNNER_MODE=host
+
+  removed-tf-validate-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        id: harden-runner
+        continue-on-error: true
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+      - name: Prepare to retry hardening the runner
+        if: steps.harden-runner.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
+          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
+          list=/etc/apt/apt-mirrors.txt
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
+          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
+            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+          else
+            fallback=https://azure.archive.ubuntu.com/ubuntu/
+          fi
+          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
+          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
+          for wait in 0 10 15 20; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
+              exit 0
+            fi
+          done
+          echo "::warning::the agent download source did not respond; retrying anyway"
+          exit 1
+      - name: Harden the runner (retry)
+        id: harden-runner-retry
+        if: steps.harden-runner.outcome != 'success'
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: aqua:hashicorp/terraform go
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # git ls-files で数える検査が、取り除いた後に commit した木と同じものを見るよう、index だけを合わせる。
+      - name: Remove the samples and the licensed tools
+        run: |
+          make setup-remove-all RUNNER_MODE=host
+          git add -A
+
+      - name: Run terraform validate, terraform test and the bootstrap plan expectation check after the removal
+        run: make tf-validate-test RUNNER_MODE=host
 
   removed-iac-scan:
     runs-on: ubuntu-24.04

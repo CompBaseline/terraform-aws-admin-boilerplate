@@ -12,6 +12,35 @@
 （[ADR-0205](docs/adr/0205-module-dependency-policy.md)）。いずれも検査で守られており、
 規約は暗黙知にせず ADR として明文化している。
 
+## 責務の範囲
+
+**このリポジトリは管理基盤を持つ。土台の整った AWS アカウントを払い出し、それを統制する。**
+サービスを動かす資源も、業務ロジックも持たない。
+
+| 持ち主 | 持つもの |
+| --- | --- |
+| このリポジトリ（管理基盤） | 組織とアカウント、アカウント単位とリージョン単位の設定、検知、証跡、請求、CI の認証、サービス基盤への払い出し |
+| サービス基盤のリポジトリ | 環境アカウントの中のサービス資源（[ADR-0604](docs/adr/0604-state-split-by-apply-role.md) 決定14） |
+| アプリケーションのリポジトリ | 業務ロジック、画面、業務のデータ（[ADR-0103](docs/adr/0103-infrastructure-code-gate.md)） |
+
+このリポジトリの責務は次のとおりである。
+
+1. アカウントの初期設定を確定させ、サービス側がそれを基盤として構築できるようにする。
+2. CIS などのベンチマークで繰り返し挙がる問題に、先に対応する。デフォルト VPC の削除はその一例である。
+3. 払い出すアカウントの設定を IaC で管理する。
+4. セキュリティ、証跡、請求、監査を1か所で監督する。
+5. 入口と権限の上限を決める。CI の認証、人のアクセス、break-glass、サービス側へ渡す role の boundary がこれに当たる。
+6. サービス側への払い出しを、版の付いた契約として保つ（[ADR-0605](docs/adr/0605-cross-account-values-via-shared-parameter.md)）。
+7. アカウントの作成から閉鎖までを受け持つ。
+
+**このリポジトリは、個々のサービスへ直接の変更要求をしない。** できないのではなく、しないと決めている。
+組織のポリシーと権限の boundary は、サービス側にも効く。
+
+アカウントまたはリージョンに1つしか置けない設定のうち、どのサービスを載せるかに関わらず要るものは、その初期化も含めてここが持つ。
+特定の AWS サービスを使うときだけ要る設定は、アカウントに1つのものでも、サービス基盤が持つ。その上に作る個々の資源も、
+サービス基盤が持つ。ネットワーク系の3つのユースケース `network-foundation`・`private-aws-access`・`dns-zone` と `modules/vpc/` は、
+ここで宣言しているが、この線引きではサービス基盤の側に属する。
+
 ## 現在の状態
 
 **Terraform の実装は、bootstrap のユースケースの `state-backend` と `deployment-identity`、ユースケースの `finops` と `network-foundation`、VPC Endpoint の `private-aws-access`、公開の Hosted Zone の `dns-zone`、組織の証跡を保管する `audit-evidence`、通知の `ops-notification`、常駐層のユースケースの `image-registry`、アカウントとリージョンの安全側の設定の `account-baseline`、一般 module の `modules/s3/`・`modules/kms/`・`modules/log-group/`・`modules/vended-log-group/`・`modules/sns/`・`modules/vpc/`・`modules/default-regions/`・`modules/project-token/` だけである。** `state-backend` と `deployment-identity` はどちらも bootstrap の段1-4 の分だけを持ち、`modules/s3/`・`modules/kms/` は `state-backend` が呼び、`modules/kms/`・`modules/log-group/`・`modules/vpc/` は `network-foundation` が呼び、`modules/kms/`・`modules/vended-log-group/` は `audit-evidence` が、`modules/kms/`・`modules/sns/` は `ops-notification` が、`modules/kms/` は `image-registry` が呼ぶ。`modules/default-regions/` は `account-baseline` と `deployment-identity` が呼ぶ。`modules/project-token/` は、`variable "project"` を持つユースケースの root（13）のすべてが呼ぶ。`audit-evidence` は log-archive の workload root が、`finops` と `account-baseline` は管理・security・log-archive・dev・stg・prd の workload root が、`image-registry` は dev・stg・prd の workload root が呼び、`network-foundation`・`private-aws-access`・`dns-zone` を呼ぶ env は無い。そのほかに存在するのは、決定（`docs/adr/`）と、それを守るための機構である。
@@ -67,6 +96,9 @@ make md-lint RUNNER_MODE=host  # ホストで実行する（npm の道具は起�
 make setup-repo    # タグ・ブランチ・ラベル・ルールセット・environment・Private Vulnerability Reporting を初期化する
 ```
 
+**いまは、手順書どおりに進めても新しい AWS の組織を立ち上げられない。** 止まる所は [`docs/setup/admin.md`](docs/setup/admin.md) が
+並べる。その一覧はコードと宣言を読んで作ったもので、実際の組織では試していない。
+
 **取り消しの効かない操作を含む**（タグの一括削除、デフォルトブランチの移動）。実行前に
 [`scripts/repo/repo-setup/`](scripts/repo/repo-setup/) が何をするかを読むこと。
 
@@ -80,10 +112,10 @@ make setup-repo    # タグ・ブランチ・ラベル・ルールセット・en
 make setup-remove-samples DRY_RUN=1    # 取り除くものを表示するだけ（setup-remove-licensed も同じ）
 make setup-remove-samples              # サンプルを取り除く。commit はしない
 make setup-remove-licensed             # 費用の掛かる道具を取り除く。ONLY= で下の domain に絞れる
-make setup-remove-all                  # 残っている区分をすべて取り除く
+make setup-remove-all                  # 残っている区分をすべて取り除く。commit はしない
 ```
 
-一方の区分だけを取り除いた木には、もう一方を後で取り除く道具が残る。両方を取り除くと、道具そのものも消える。
+区分が残っている木には、それを後で取り除く道具が残る。すべての区分を取り除くと、道具そのものも消える。
 何がどの区分で、どう印を置くかは [`scripts/README.md`](scripts/README.md) の `sample-remove/` の行が持つ。
 
 | domain | 取り除くもの | private のリポジトリで要るもの |
@@ -96,6 +128,19 @@ make setup-remove-all                  # 残っている区分をすべて取り
 変わりうる。数字は頁を要約して読んだもので、頁の原文と一字ずつは照合していない。
 
 `SONAR_TOKEN` の secret と SonarCloud の側のプロジェクトは、取り除いても残る。人が消す。
+
+<!-- doc-language:begin -->
+派生リポジトリは、文書の言語も選ぶ。このリポジトリは、各文書を英語の正本 `X.md` と日本語の訳 `X.ja.md` の対で持つ。
+
+```sh
+make setup-remove-doc-language LANG_CHOICE=en      # 英語だけを残す。X.ja.md を消す
+make setup-remove-doc-language LANG_CHOICE=ja      # 日本語だけを残す。X.ja.md を X.md へ移す
+make setup-remove-doc-language LANG_CHOICE=both    # 両方を残すと決め、選ぶための印と道具だけを外す
+```
+
+ほかの区分の前にも後にも行える。**ほかの入口と違い、結果を1つの commit に積む**（push はしない）ので、変更の無い作業ツリーからだけ始まる。言語は1度だけ選び、この入口はその commit の中で消える。`DRY_RUN=1` は計画だけを表示する。
+`make setup-remove-all` も、言語を選んでいない間は `LANG_CHOICE` が要り、commit はしない。
+<!-- doc-language:end -->
 <!-- remover:end -->
 
 <!-- sonarcloud:begin -->

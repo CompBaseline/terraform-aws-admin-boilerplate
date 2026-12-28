@@ -139,10 +139,10 @@ func Test_run(t *testing.T) {
 		t.Run("paths-apply は導いた paths を宣言へ書く", func(t *testing.T) {
 			t.Parallel()
 			root, list, p := fixturePlan(t)
-			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Check, func([]string) []string { return []string{} }))
+			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func([]string) []string { return []string{} }))
 			var w bytes.Buffer
 			require.NoError(t, run([]string{"paths-apply"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
-			assert.Equal(t, "✅ sample-remove paths-apply: "+checksdecl.File+" の "+removedtree.Check+" の paths と、"+removaltouch.File+" を書きました\n", w.String())
+			assert.Equal(t, "✅ sample-remove paths-apply: "+checksdecl.File+" の "+removedtree.Verify.Check+"・"+removedtree.Rest.Check+" の paths と、"+removaltouch.File+" を書きました\n", w.String())
 			require.NoError(t, checkDerivedPaths(root, p))
 			require.NoError(t, checkScope(root, fixtureDomains, p))
 		})
@@ -173,7 +173,7 @@ func Test_run(t *testing.T) {
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 
-		for _, args := range [][]string{nil, {"bogus"}, {"check", "x"}, {"paths-apply", "x"}, {"apply", "--force"}, {"apply", "--dry-run", "x"}} {
+		for _, args := range [][]string{nil, {"bogus"}, {"check", "x"}, {"paths-apply", "x"}, {"remaining", "x"}, {"apply", "--force"}, {"apply", "--dry-run", "x"}} {
 			t.Run("引数 "+strings.Join(args, " ")+" は使い方のエラーにする", func(t *testing.T) {
 				t.Parallel()
 				err := run(args, t.TempDir(), fixtureDomains, noList, &bytes.Buffer{})
@@ -201,7 +201,7 @@ func Test_run(t *testing.T) {
 		t.Run("check は取り除いた後の木の線の検証の検査の paths が導いたものと違えば落とす", func(t *testing.T) {
 			t.Parallel()
 			root, list, p := fixturePlan(t)
-			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Check, without("README.md")))
+			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, without("README.md")))
 			err := run([]string{"check"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &bytes.Buffer{})
 			require.ErrorIs(t, err, errDerivedPaths)
 		})
@@ -219,7 +219,7 @@ func Test_run(t *testing.T) {
 		t.Run("paths-apply は範囲の宣言を導けなければ、検査の宣言も範囲の宣言も書かない", func(t *testing.T) {
 			t.Parallel()
 			root, list := fixtureTree(t)
-			writeChecks(t, root, withTree(treeFixture(), removedtree.Check, func([]string) []string { return []string{} }))
+			writeChecks(t, root, withTree(treeFixture(), removedtree.Rest.Check, func([]string) []string { return []string{} }))
 			writeTree(t, root, map[string]string{"scripts/tool/main.go": "package main\n\nimport _ \"scripts/lib/none\"\n"})
 			list = append(list, "scripts/tool/main.go")
 			ds := append(slices.Clone(fixtureDomains), domain{name: "tool", class: classRemover, paths: []string{"scripts/tool"}})
@@ -1313,7 +1313,7 @@ func Test_stripFile(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"a.md": "a\n<!-- sample\x3abegin -->\nx\n<!-- sample\x3aend -->\nb\n"})
-		content, n, err := stripFile(root, "a.md", []string{"sample"}, nil)
+		content, n, err := stripFile(root, "a.md", []string{"sample"}, nil, nil, &plan{})
 		require.NoError(t, err)
 		assert.Equal(t, "a\nb\n", content)
 		assert.Equal(t, 2, n)
@@ -1323,32 +1323,32 @@ func Test_stripFile(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"a.md": "<!-- paid\x3abegin -->\n"})
-		content, n, err := stripFile(root, "a.md", []string{"sample"}, []string{"paid"})
+		content, n, err := stripFile(root, "a.md", []string{"sample"}, []string{"paid"}, nil, &plan{})
 		require.NoError(t, err)
 		assert.Zero(t, n)
 		assert.Equal(t, "<!-- paid\x3abegin -->\n", content)
 	})
 
-	t.Run("取り除いた後に残る名前空間の印が壊れれば errBadMarker", func(t *testing.T) {
+	t.Run("残る名前空間の印の区間と交差すれば errBadMarker", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"a.md": "<!-- sample\x3abegin -->\n<!-- paid\x3abegin -->\n<!-- sample\x3aend -->\n<!-- paid\x3aend -->\n"})
-		_, _, err := stripFile(root, "a.md", []string{"sample"}, []string{"paid"})
+		_, _, err := stripFile(root, "a.md", []string{"sample"}, []string{"paid"}, nil, &plan{})
 		require.ErrorIs(t, err, errBadMarker)
-		assert.Contains(t, err.Error(), "a.md（sample の印を取り除いた後の paid の印）")
+		assert.Contains(t, err.Error(), "a.md: sample の 1-3 行目と paid の 2-4 行目")
 	})
 
 	t.Run("解釈できない印は errBadMarker", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"a.md": "<!-- sample\x3abegin -->\n"})
-		_, _, err := stripFile(root, "a.md", []string{"sample"}, nil)
+		_, _, err := stripFile(root, "a.md", []string{"sample"}, nil, nil, &plan{})
 		require.ErrorIs(t, err, errBadMarker)
 	})
 
 	t.Run("読めないファイルは errRead", func(t *testing.T) {
 		t.Parallel()
-		_, _, err := stripFile(t.TempDir(), "gone.md", []string{"sample"}, nil)
+		_, _, err := stripFile(t.TempDir(), "gone.md", []string{"sample"}, nil, nil, &plan{})
 		require.ErrorIs(t, err, errRead)
 	})
 }

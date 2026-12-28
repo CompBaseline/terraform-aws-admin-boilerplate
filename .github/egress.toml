@@ -447,9 +447,6 @@ classes = ["mise"]
 [job."go-test.yaml:go-test"]
 classes = ["mise"]
 
-[job."go-test.yaml:test-mapping"]
-classes = ["mise"]
-
 [job."go-test.yaml:comment"]
 classes = []
 
@@ -458,9 +455,6 @@ classes = []
 classes = ["mise"]
 
 [job."go-lint.yaml:go-lint"]
-classes = ["mise"]
-
-[job."go-lint.yaml:go-fmt-check"]
 classes = ["mise"]
 
 [job."go-lint.yaml:comment"]
@@ -571,15 +565,27 @@ classes = ["terraform"]
 [job."sample-remove-scan.yaml:partial-removal"]
 classes = ["mise"]
 
+# doc-language:begin
+# 文書の言語を選んだ木で、文書と宣言の検査と Go の lint・テストを走らせる。go・node・pnpm・golangci-lint・shellcheck を mise で入れる。
+[job."sample-remove-scan.yaml:folded-language"]
+classes = ["mise"]
+
+[job."sample-remove-scan.yaml:folded-language-tree"]
+classes = ["mise"]
+# doc-language:end
+
 # 取り除きを計算するだけで、検査の道具を取らない。go・node・pnpm を mise で入れる。
 [job."removed-tree-verify.yaml:prepare-removal"]
+classes = ["mise"]
+
+[job."removed-tree-rest.yaml:prepare-removal"]
 classes = ["mise"]
 
 # 以下の4つは、取り除いた後の木で terraform-gates.yaml と infra-code-gate.yaml と Security の道具の job と同じ検査を走らせ、同じ先から取る。
 [job."sample-remove-scan.yaml:removed-tf-lint"]
 classes = ["terraform"]
 
-[job."sample-remove-tree.yaml:removed-tf-validate-test"]
+[job."sample-remove-scan.yaml:removed-tf-validate-test"]
 classes = ["terraform"]
 
 [job."sample-remove-tree.yaml:removed-tf-policy"]
@@ -595,11 +601,7 @@ classes = ["trivy", "docker-hub"]
 classes = ["mise"]
 # remover:end
 
-# terraform 本体は releases.hashicorp.com から入る（aqua registry の hashicorp/terraform）。
-[job."terraform-gates.yaml:tf-fmt-check"]
-classes = ["terraform"]
-
-# ruleset は GitHub Release から取る。層の検査は lock した AWS Provider の schema を取る（provider の取得）。
+# terraform 本体は releases.hashicorp.com から入る（aqua registry の hashicorp/terraform）。ruleset は GitHub Release から取る。層の検査は lock した AWS Provider の schema を取る（provider の取得）。
 [job."terraform-gates.yaml:tf-lint"]
 classes = ["terraform"]
 
@@ -632,9 +634,6 @@ classes = ["mise"]
 
 # plan の workflow を呼ぶ前のインフラ内コードの検出（ADR-0601 決定9）。conftest と opa と go を mise で入れる。
 [job."plan-gate.yaml:detect-infra-code"]
-classes = ["mise"]
-
-[job."repo-lint.yaml:select"]
 classes = ["mise"]
 
 [job."repo-lint.yaml:comment"]

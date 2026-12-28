@@ -53,7 +53,11 @@
 
 ## 正典となる文書
 
+<!-- doc-pair:replace-begin -->
 **規則はここに再掲しない。** 表が名指す文書は、どれも英語の正本を指す。`*.ja.md` は訳であり、正典ではない。変更が触れる領域を所有する索引を開き、そこが名指しする項目を読む。索引を機能名で検索するだけでは足りない —— 文書は、それが所有する関心事の名前で置かれているのであって、探し物の名前では置かれていない。
+<!-- doc-pair:replace-with -->
+<!-- = **規則はここに再掲しない。** 変更が触れる領域を所有する索引を開き、そこが名指しする項目を読む。索引を機能名で検索するだけでは足りない —— 文書は、それが所有する関心事の名前で置かれているのであって、探し物の名前では置かれていない。 -->
+<!-- doc-pair:replace-end -->
 
 | 必要なもの | 読む先 |
 | --- | --- |
@@ -205,10 +209,15 @@
 - **ブランチ名と保護対象のパターンは単一の宣言が持つ**（[0603](docs/adr/0603-branch-protection-and-required-checks.md) 決定1-3）。同じパターンを2箇所へ書かない。宣言は `.github/settings/branches.json` である。
 - **Pull Request の title と body は日本語**（[0701](docs/adr/0701-documentation-ownership-and-language.md) 決定9）。body には *手を止めてよい場所* の「それ以外」で下した決定を書く。
 - **デプロイブランチへの merge の可否は、実環境への適用の可否と同義である。リリース線へ merge した commit も、昇格でそのまま適用される**（[0601](docs/adr/0601-change-delivery-path.md) 決定10）。検証が失敗している Pull Request を merge しない。
+- **線へ merge する前に、`make ci-verdict PR=<番号>` で確かめる。** 終了コードが 0 のときだけ、表示された head を指定して merge する。0 でないとき、読めないときは merge しない。auto-merge を使わない（ADR-0603 決定18）。 <!-- sample:line -->
 
 ## 言語
 
+<!-- doc-pair:replace-begin -->
 **割当は [0701](docs/adr/0701-documentation-ownership-and-language.md) 決定6-11 が持つ。** 文書（Markdown）の正本は英語で、日本語の訳を `<name>.ja.md` として隣に置く。**`*.ja.md` を読まない** —— 読むのは正本だけで、例外は `/canonicalize-doc` が指された1対を、その実行の間だけ読むこと。文書を直すときは正本を先に直し、同じ変更で訳を `/canonicalize-doc` で合わせる。内部の処理は英語でよい。**文書の外で書き戻すものは日本語である** —— ユーザーへの応答、コードコメント、`variable` / `output` の `description`、commit message、Pull Request。ユーザーが明示的に別の言語を指示した場合は、その指示が立っている限りそちらに従う。
+<!-- doc-pair:replace-with -->
+<!-- = **割当は [0701](docs/adr/0701-documentation-ownership-and-language.md) 決定6-11 が持つ。** 文書（Markdown）は日本語で書く。内部の処理は英語でよい。**文書の外で書き戻すものは日本語である** —— ユーザーへの応答、コードコメント、`variable` / `output` の `description`、commit message、Pull Request。ユーザーが明示的に別の言語を指示した場合は、その指示が立っている限りそちらに従う。 -->
+<!-- doc-pair:replace-end -->
 
 ## 応答の規律
 
@@ -224,7 +233,11 @@
 
 次は人の判断を経てから変更する。提案を差し出し、承認を得てから編集する。
 
+<!-- doc-pair:replace-begin -->
 - `AGENTS.md`（本書）と、その訳 `AGENTS.ja.md`
+<!-- doc-pair:replace-with -->
+<!-- = - `AGENTS.md`（本書） -->
+<!-- doc-pair:replace-end -->
 - Accepted ADR の本文（`docs/adr/0001-*.md` 以降で Status が Accepted のもの）
 - `LICENSE`
 

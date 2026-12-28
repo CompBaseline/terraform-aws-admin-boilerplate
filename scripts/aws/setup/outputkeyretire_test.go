@@ -96,7 +96,7 @@ func okrIdentityFile(env, file string) string {
 	return path.Join(testUsecase, envRootsFromSectool, env, identityRootDir, file)
 }
 
-// okrFiles は、6つの identity root の locals と providers.tf、organization-baseline の permission set の一覧、統括の記録。
+// okrFiles は、6つの identity root の locals と providers.tf、organization-baseline の permission set の一覧、-evidence の記録。
 func okrFiles(t *testing.T) map[string]string {
 	t.Helper()
 
@@ -113,7 +113,7 @@ func okrFiles(t *testing.T) map[string]string {
 	return files
 }
 
-// okrEvidence は、6行の揃った統括の記録。mutate で行を変える。
+// okrEvidence は、6行の揃った-evidence の記録。mutate で行を変える。
 func okrEvidence(t *testing.T, mutate func(rows []map[string]any) []map[string]any) string {
 	t.Helper()
 
@@ -1746,7 +1746,7 @@ func Test_prepareOutputKeyRetire(t *testing.T) {
 		assert.Equal(t, policyFresh, got[4].policy)
 		assert.Empty(t, f.writes())
 		assert.Empty(t, store.writes)
-		assert.Contains(t, out.String(), "# 統括の記録")
+		assert.Contains(t, out.String(), "# -evidence の記録")
 		assert.Equal(t, "sts get-caller-identity"+okrRead("admin"), f.joined()[0])
 		// 払い出しの鍵の状態と Key Policy は P で、Bucket と alias は R で読む。
 		assert.Contains(t, f.joined(), okrGetPolicy(serviceRetiringKeyIDs["dev"], "dev"))
@@ -1777,7 +1777,7 @@ func Test_prepareOutputKeyRetire(t *testing.T) {
 			aliases[okrOutputAlias("prd", false)] = okrOtherKeyID
 			f.responses["kms list-aliases"+okrRead("prd")] = okrAliasesJSON(t, aliases)
 		}, errPrecondition},
-		"統括の記録が欠ける": {okrSpec{}, func(t *testing.T, _ *fakeAWS, files map[string]string) {
+		"-evidence の記録が欠ける": {okrSpec{}, func(t *testing.T, _ *fakeAWS, files map[string]string) {
 			files[okrEvidenceFile] = okrEvidence(t, func(rows []map[string]any) []map[string]any { return rows[1:] })
 		}, errPrecondition},
 		"6つ目の env の P が別のアカウント": {okrSpec{}, func(_ *testing.T, f *fakeAWS, _ map[string]string) {
@@ -1804,7 +1804,7 @@ func Test_prepareOutputKeyRetire(t *testing.T) {
 		})
 	}
 
-	t.Run("統括の記録の誤りは、aws を起動する前に止まる", func(t *testing.T) {
+	t.Run("-evidence の記録の誤りは、aws を起動する前に止まる", func(t *testing.T) {
 		t.Parallel()
 
 		f := newFakeAWS(t, nil)

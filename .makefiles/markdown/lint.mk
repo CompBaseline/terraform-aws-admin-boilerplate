@@ -24,13 +24,23 @@ skill-lint:
 doc-router-lint:
 	@$(call RUN_SCRIPT,lint/doc-router-lint,)
 
+.PHONY: doc-link-lint ## Markdown の文書の、リポジトリの中を指すリンクのパスとアンカーが解決するかを検査
+doc-link-lint:
+	@$(call RUN_SCRIPT,lint/doc-link-lint,)
+
+# doc-pair:begin
 .PHONY: doc-pair-lint ## Markdown の文書が英語の正本と日本語の訳（X.ja.md）の対として揃い、構造が一致するかを検査
 doc-pair-lint:
 	@$(call RUN_SCRIPT,lint/doc-pair-lint,)
+# doc-pair:end
 
 .PHONY: ref-record-lint ## ユースケースと一般 module の README が公式実装の参照記録を持つかを検査
 ref-record-lint:
 	@$(call RUN_SCRIPT,lint/ref-record-lint,)
+
+.PHONY: notification-response-lint ## Slack へ送る通知と、通知を受けた後の手順書の表が対応するかを検査
+notification-response-lint:
+	@$(call RUN_SCRIPT,lint/notification-response-lint,)
 
 # v1.0.0 で削除: #141
 .PHONY: plan-ref-lint ## 計画文書の外の追跡ファイルが、v1.0.0 で消す計画文書を参照しないかを検査

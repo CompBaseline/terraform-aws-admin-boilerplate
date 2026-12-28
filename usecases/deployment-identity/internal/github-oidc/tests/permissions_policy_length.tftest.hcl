@@ -61,6 +61,8 @@ variables {
       "inspector-scans"                = "arn:aws:organizations::123456789012:policy/o-exampleorg/inspector_policy/p-00000015"
       "protect-governance-roles"       = "arn:aws:organizations::123456789012:policy/o-exampleorg/service_control_policy/p-00000016"
       "protect-log-vault"              = "arn:aws:organizations::123456789012:policy/o-exampleorg/resource_control_policy/p-00000017"
+      "preview-rcp"                    = "arn:aws:organizations::123456789012:policy/o-exampleorg/resource_control_policy/p-00000018"
+      "preview-scp"                    = "arn:aws:organizations::123456789012:policy/o-exampleorg/service_control_policy/p-00000019"
     }
     policy_types = ["DECLARATIVE_POLICY_EC2", "GUARDDUTY_POLICY", "INSPECTOR_POLICY", "RESOURCE_CONTROL_POLICY", "SERVICE_CONTROL_POLICY"]
   }
@@ -83,6 +85,9 @@ variables {
     "aws-us-gov" = ["us-gov-east-1", "us-gov-west-1"]
   }
   provision_service = false
+
+  # 管理アカウントだけの文も数えて、最も長い policy を測る。
+  service_cost_tag_active = true
 }
 
 # mock の ARN は実物より短いので、入力が許す最も長い値（33文字の project と log-archive、63文字の Bucket、

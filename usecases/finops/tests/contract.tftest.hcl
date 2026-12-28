@@ -13,6 +13,8 @@ variables {
   notification_topic_arn = "arn:aws:sns:ap-northeast-1:123456789012:tabp-dev-ops-notification"
   monthly_budget_usd     = 70
   anomaly_threshold_usd  = 20
+
+  service_cost_tag_active = false
 }
 
 run "member_account_wiring" {
@@ -105,5 +107,33 @@ run "non_management_envs_watch_services" {
   assert {
     condition     = module.cost_anomaly.monitor.dimension == "SERVICE"
     error_message = "admin 以外の env の monitor が AWS のサービスごとになっていません。"
+  }
+}
+
+run "service_cost_tag_active_reaches_the_tag" {
+  command = plan
+
+  variables {
+    project                 = "acme"
+    env                     = "admin"
+    service_cost_tag_active = true
+  }
+
+  assert {
+    condition     = module.cost_allocation.tag == { key = "acme:service", status = "Active" }
+    error_message = "service_cost_tag_active が true なのに、<project>:service を有効にしていません。"
+  }
+}
+
+run "service_cost_tag_inactive_creates_no_tag" {
+  command = plan
+
+  variables {
+    env = "admin"
+  }
+
+  assert {
+    condition     = module.cost_allocation.tag == null
+    error_message = "service_cost_tag_active が false なのに、コスト配分タグを有効にしています。"
   }
 }

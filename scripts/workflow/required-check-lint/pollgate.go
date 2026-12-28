@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 
 	"scripts/lib/gomodules"
 	"scripts/lib/lintreport"
+	"scripts/lib/yamlnode"
 )
 
 // pollSpec は、make の入口1つを決まった並びの step で走らせる job の形。gate と線の検証の判定（[gatePoll]・[linePoll]）と、
@@ -114,7 +114,7 @@ func pollWorkflowFindings(d wfDoc, s pollSpec, download gomodules.Download) []li
 	}
 
 	for _, key := range []string{"env", "defaults"} {
-		if k, _ := lookup(d.root, key); k != nil {
+		if k, _ := yamlnode.Lookup(d.root, key); k != nil {
 			add(k.Line, "最上位に %s: を置けません。判定の step の環境・shell・場所を替えます", key)
 		}
 	}
@@ -148,11 +148,11 @@ func pollWorkflowFindings(d wfDoc, s pollSpec, download gomodules.Download) []li
 // pollConcurrencyFindings は、workflow d の concurrency が、group を s.group とし、前の run を取り消すことを検査します。
 func pollConcurrencyFindings(d wfDoc, s pollSpec, add func(int, string, ...any)) {
 	line := 1
-	k, c := lookup(d.root, "concurrency")
+	k, c := yamlnode.Lookup(d.root, "concurrency")
 	if k != nil {
 		line = k.Line
 	}
-	if !scalarMap(c, map[string]string{"group": s.group, "cancel-in-progress": "true"}) {
+	if !yamlnode.IsScalarMap(c, map[string]string{"group": s.group, "cancel-in-progress": "true"}) {
 		add(line, "concurrency は `group: %s` と `cancel-in-progress: true` だけにします", s.group)
 	}
 }
@@ -166,11 +166,11 @@ func pollJobKeyFindings(j wfJob, s pollSpec, add func(int, string, ...any)) {
 			add(k.Line, "に %s: を置けません。置ける key は %s です", k.Value, strings.Join(allowed, ", "))
 		}
 	}
-	if _, p := j.get("permissions"); !scalarMap(p, s.perms) {
-		add(j.line, "の permissions は %s だけにします", joinPairs(s.perms))
+	if _, p := j.get("permissions"); !yamlnode.IsScalarMap(p, s.perms) {
+		add(j.line, "の permissions は %s だけにします", yamlnode.JoinPairs(s.perms))
 	}
 	_, t := j.get("timeout-minutes")
-	if n, err := strconv.Atoi(scalarValue(t)); err != nil || n <= pollMinutes {
+	if n, err := strconv.Atoi(yamlnode.Scalar(t)); err != nil || n <= pollMinutes {
 		add(j.line, "の timeout-minutes は %d より大きい整数にします。先に打ち切られると、未着と未完の検査を名指せません", pollMinutes)
 	}
 }
@@ -183,26 +183,48 @@ func pollStepsFindings(d wfDoc, j wfJob, s pollSpec, download gomodules.Download
 		add(j.line, "に steps の一覧がありません")
 		return
 	}
-	judge := "env が " + joinPairs(s.env) + " だけの `" + s.run + "`"
+	rest := steps.Content[generatedTriple(d, j, steps):]
+	shapes := pollShapes(s, goCache, download)
+	leadingStepFindings(j, rest, shapes, add)
+	for _, st := range rest[min(len(rest), len(shapes)):] {
+		add(st.Line, "に余分な step があります。判定の結果を変えられます")
+	}
+}
+
+// stepShape は、決まった位置に置く step の形と、その説明。
+type stepShape struct {
+	what string
+	ok   func(*yaml.Node) bool
+}
+
+var (
+	goCache   = map[string]string{"go-version-file": "scripts/go.mod", "cache": "true", "cache-dependency-path": "scripts/go.sum"}
+	goNoCache = map[string]string{"go-version-file": "scripts/go.mod", "cache": "false"}
+)
+
+// pollShapes は、s の checkout から判定の step までの形を、置く順に返します。setupGo は setup-go の with の全体。
+func pollShapes(s pollSpec, setupGo map[string]string, download gomodules.Download) []stepShape {
+	judge := "env が " + yamlnode.JoinPairs(s.env) + " だけの `" + s.run + "`"
 	if s.id != "" {
 		judge = "id が " + s.id + "、if: が `" + s.cond + "`、" + judge
 	}
-	shapes := []struct {
-		what string
-		ok   func(*yaml.Node) bool
-	}{
-		{"with が " + joinPairs(s.checkout) + " だけの " + checkoutAction, func(st *yaml.Node) bool {
+	return []stepShape{
+		{"with が " + yamlnode.JoinPairs(s.checkout) + " だけの " + checkoutAction, func(st *yaml.Node) bool {
 			return usesStep(st, checkoutAction, s.checkout)
 		}},
 		{setupGoAction, func(st *yaml.Node) bool {
-			return usesStep(st, setupGoAction, map[string]string{"go-version-file": "scripts/go.mod", "cache": "true", "cache-dependency-path": "scripts/go.sum"})
+			return usesStep(st, setupGoAction, setupGo)
 		}},
 		{fetchModulesAction + "（か、それと同じ download）", func(st *yaml.Node) bool {
 			return download.MatchNode(st) || usesStep(st, fetchModulesAction, map[string]string{"cache": "false"})
 		}},
 		{judge, func(st *yaml.Node) bool { return pollStep(st, s) }},
 	}
-	rest := steps.Content[generatedTriple(d, j, steps):]
+}
+
+// leadingStepFindings は、job j の step の並び rest（egress の生成した三つ組を除く）が、shapes の順の step で始まることを
+// 検査します。
+func leadingStepFindings(j wfJob, rest []*yaml.Node, shapes []stepShape, add func(int, string, ...any)) {
 	for i, want := range shapes {
 		if i >= len(rest) {
 			add(j.line, "に %d 番目の step（%s）がありません（egress の生成した三つ組を除く）", i+1, want.what)
@@ -212,20 +234,17 @@ func pollStepsFindings(d wfDoc, j wfJob, s pollSpec, download gomodules.Download
 			add(rest[i].Line, "の %d 番目の step は %s にします（egress の生成した三つ組を除く）", i+1, want.what)
 		}
 	}
-	for _, st := range rest[min(len(rest), len(shapes)):] {
-		add(st.Line, "に余分な step があります。判定の結果を変えられます")
-	}
 }
 
 // usesStep は、step st が action の uses: と、with だけを持つかを返します。
 func usesStep(st *yaml.Node, action string, with map[string]string) bool {
-	if st.Kind != yaml.MappingNode || !onlyKeys(st, "name", "uses", "with") {
+	if st.Kind != yaml.MappingNode || !yamlnode.OnlyKeys(st, "name", "uses", "with") {
 		return false
 	}
-	_, u := lookup(st, "uses")
-	name, _, _ := strings.Cut(scalarValue(u), "@")
-	_, w := lookup(st, "with")
-	return name == action && scalarMap(w, with)
+	_, u := yamlnode.Lookup(st, "uses")
+	name, _, _ := strings.Cut(yamlnode.Scalar(u), "@")
+	_, w := yamlnode.Lookup(st, "with")
+	return name == action && yamlnode.IsScalarMap(w, with)
 }
 
 // pollStep は、step st が s の判定の step（run: と env の全体、id と if: が一致し、ほかの key は name だけ）かを返します。
@@ -234,47 +253,15 @@ func pollStep(st *yaml.Node, s pollSpec) bool {
 	if s.id != "" {
 		keys = append(keys, "id", "if")
 	}
-	if st.Kind != yaml.MappingNode || !onlyKeys(st, keys...) {
+	if st.Kind != yaml.MappingNode || !yamlnode.OnlyKeys(st, keys...) {
 		return false
 	}
-	_, id := lookup(st, "id")
-	_, cond := lookup(st, "if")
-	if s.id != "" && (scalarValue(id) != s.id || unwrapExpr(scalarValue(cond)) != s.cond) {
+	_, id := yamlnode.Lookup(st, "id")
+	_, cond := yamlnode.Lookup(st, "if")
+	if s.id != "" && (yamlnode.Scalar(id) != s.id || yamlnode.UnwrapExpr(yamlnode.Scalar(cond)) != s.cond) {
 		return false
 	}
-	_, r := lookup(st, "run")
-	_, env := lookup(st, "env")
-	return strings.TrimSpace(scalarValue(r)) == s.run && scalarMap(env, s.env)
-}
-
-// scalarValue は、スカラーの node の値を返します。nil かスカラーでなければ空。
-func scalarValue(n *yaml.Node) string {
-	if n == nil || n.Kind != yaml.ScalarNode {
-		return ""
-	}
-	return n.Value
-}
-
-// scalarMap は、node m が、値がすべてスカラーで、want とちょうど同じ mapping かを返します。
-func scalarMap(m *yaml.Node, want map[string]string) bool {
-	if m == nil || m.Kind != yaml.MappingNode {
-		return false
-	}
-	got := map[string]string{}
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i+1].Kind != yaml.ScalarNode {
-			return false
-		}
-		got[m.Content[i].Value] = strings.TrimSpace(m.Content[i+1].Value)
-	}
-	return maps.Equal(got, want)
-}
-
-// joinPairs は、m を `名前: 値` の並びにして名前の順に連ねます。
-func joinPairs(m map[string]string) string {
-	out := make([]string, 0, len(m))
-	for _, k := range slices.Sorted(maps.Keys(m)) {
-		out = append(out, "`"+k+": "+m[k]+"`")
-	}
-	return strings.Join(out, "、")
+	_, r := yamlnode.Lookup(st, "run")
+	_, env := yamlnode.Lookup(st, "env")
+	return strings.TrimSpace(yamlnode.Scalar(r)) == s.run && yamlnode.IsScalarMap(env, s.env)
 }

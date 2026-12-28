@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 Create, in the management account, the place for the Terraform state (`state-backend`) and the role CI uses to enter AWS (`deployment-identity`). CI cannot create these itself, so a human creates them once, at the very start. The same apply also creates the governance components the management account's identity root owns (the organization, OUs, SCPs, and so on of `organization-baseline`, plus break-glass) ([ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) decision 1). The identity root also creates the Chatbot service-linked role (`AWSServiceRoleForAWSChatbot`) in the same apply (stage 4) ([deployment-identity/ADR-0002](../../usecases/deployment-identity/docs/adr/0002-account-prerequisite-service-linked-roles.md) decision 1). The [organization-baseline runbook](organization-baseline.md) owns the setup that follows.
 
 | Performed by | Responsibility |
@@ -181,7 +183,7 @@ Add the tag `tabp:bootstrap` to the AWS services monitor AWS created in 2-2 and 
 
 #### 2-5. Place the member account emails
 
-The stage 4 apply also creates the member accounts (security, log-archive, dev, stg, prd). While `env/admin/identity` calls the module of a member account under bootstrap ([member account bootstrap runbook](member-bootstrap.md)), stages 2-4 of a new account cannot be done. This is because it reads the ID of an account that has no provider yet ([ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) decision 8). The last check line of `make setup-bootstrap-check-account` (`段2-4 の前提 …`) confirms the tree is not in that period. The stage 2 plan reads those emails from a management account parameter, so it fails if the parameter is absent. Do steps 1-3 of the [organization-baseline runbook](organization-baseline.md#38-create-member-accounts).
+The stage 4 apply also creates the member accounts (security, log-archive, dev, stg, prd). While `env/admin/identity` calls the module of a member account under bootstrap ([member account bootstrap runbook](member-bootstrap.md)), stages 2-4 of a new account cannot be done. This is because it reads the ID of an account that has no provider yet ([ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) decision 8). The last check line of `make setup-bootstrap-check-account` (`段2-4 の前提 …`) confirms the tree is not in that period. The stage 2 plan reads those emails from a management account parameter, so it fails if the parameter is absent. Do steps 1-3 of the [organization-baseline runbook](organization-baseline.md#38-create-member-accounts) with `PROFILE=tabp-bootstrap`. The organization does not exist yet, so the commands behave as that section describes for this case.
 
 ### Stage 1. Create the state Bucket
 
@@ -204,15 +206,10 @@ Run the following in bash (if you use fish or another shell, start `bash` first)
 2. Create the Bucket, and set the Public Access Block and versioning
 
    ```bash
-   aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \
-     --bucket-namespace account-regional \
-     --create-bucket-configuration "LocationConstraint=${REGION}" \
-     --object-ownership BucketOwnerEnforced
-   aws s3api put-public-access-block --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT_ID" \
-     --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-   aws s3api put-bucket-versioning --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT_ID" \
-     --versioning-configuration Status=Enabled
+   make setup-bootstrap-state-bucket
    ```
+
+   It takes the 12-digit account ID as input (not displayed), shows what it will write, and then takes the project name. If it stops midway, run it again: it reads the current state and writes only what is missing. If a Bucket of that name exists in any other form, or the account already belongs to an organization, it stops without writing
 
 3. Check
 
@@ -603,7 +600,7 @@ Record the deletion in the issue tracking the bootstrap. The deletion has no Pul
 
 ### NG in stage 1
 
-- NG for Public Access Block, ownership, or versioning: redo `put-public-access-block` and `put-bucket-versioning` of stage 1, step 2. Do not proceed to stage 2 until everything is `ok`
+- NG for Public Access Block, ownership, or versioning: run `make setup-bootstrap-state-bucket` again. If it stops without writing, the Bucket is not in a stage 1 form; follow the reason it shows. Do not proceed to stage 2 until everything is `ok`
 - NG on the encryption lines (`AES256` and the refusal of `SSE-C`): **do not proceed to stage 2; record the output in the Pull Request and stop** (the review conditions of [state-backend/ADR-0101](../../usecases/state-backend/docs/adr/0101-sse-kms-with-state-key.md))
 - Wrong name or namespace: while it is empty, delete it with `aws s3api delete-bucket --bucket "$BUCKET"`, and redo stage 1
 
@@ -691,7 +688,7 @@ Only the default output (lines of only the fields that fit the allowed grammar. 
 
 | What left the lock | Action |
 | --- | --- |
-| CI apply | Start `Terraform Unlock` from `admin` (`gh workflow run terraform-unlock.yaml --ref admin`), and re-run the failed apply run with "Re-run failed jobs". It fails on a lock that is too new, so wait and start it again ("Unlock job" of [`.github/workflows/README.md`](../../.github/workflows/README.md#unlock-job)) |
+| CI apply | Start `Terraform Unlock` from `admin` (`gh workflow run terraform-unlock.yaml --ref admin`), and re-run the failed apply run with "Re-run all jobs". It fails on a lock that is too new, so wait and start it again ("Unlock job" of [`.github/workflows/README.md`](../../.github/workflows/README.md#unlock-job)) |
 | `Terraform Lock Hold` | After the time in the run log's `Terraform Unlock が消せるのは <時刻> より後` has passed, start `Terraform Unlock` from `admin` (`gh workflow run terraform-unlock.yaml --ref admin`) |
 | A human's local apply | The person who ran it releases it with `terraform force-unlock <ID>` |
 | `Terraform Unlock` does not release it | Before the temporary IAM user's writes are denied, [delete the lock file with the temporary IAM user](#delete-the-lock-file-with-the-temporary-iam-user). After the denial, humans cannot delete it |

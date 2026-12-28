@@ -42,10 +42,16 @@ scripts/repo/repo-settings/                @Tomy-ch
 # repo-settings-check は repo-lint.yaml の部分として走る。
 .github/workflows/repo-lint.yaml      @Tomy-ch
 
-# 文書の対の検査（ADR-0701 決定6・7）と、その免除と未訳の猶予の宣言。訳の無い文書を免除か猶予に足しても、検査の判定を
-# 緩めても、doc-pair-lint はその文書の訳の欠けを挙げずに通る。
+# 文書の読み取り（lib/mddoc）とリンクの検査（doc-link-lint）。緩めれば、リンク切れを挙げずに通る。
+scripts/lib/mddoc/                    @Tomy-ch
+scripts/lint/doc-link-lint/           @Tomy-ch
+# doc-pair:begin
+
+# 文書の対の検査（ADR-0701 決定6・7）と、その免除と未訳の猶予の宣言。訳の無い文書を免除か猶予に足しても、検査の判定か
+# lib/mddoc の読み取りを緩めても、doc-pair-lint はその文書の訳の欠けと対の食い違いを挙げずに通る。
 scripts/lint/doc-pair-lint/           @Tomy-ch
 .agents/doc-pair/doc-pair.toml        @Tomy-ch
+# doc-pair:end
 
 # Pull Request の gate と線の検証（ADR-0603 決定17・37）、役割ごとの ruleset の宣言（決定35）。検査の paths を狭めても、
 # required を false にしても、gate はその宣言どおりに判定して通る。deploy-gate-<env>.yaml の出所の検査は
@@ -88,7 +94,9 @@ scripts/lib/publicdiag/                   @Tomy-ch
 .github/actions/go-modules/           @Tomy-ch
 scripts/lib/gomodules/                @Tomy-ch
 # drift の判定が resource_drift から外す組（ADR-0601 決定20 の一覧）の読み方。読み違えると、外すべきでない変化が drift から消える。
+# doclang は、その表をどの言語の見出しで探すかを決める。
 scripts/lib/ownedattrs/               @Tomy-ch
+scripts/lib/doclang/                  @Tomy-ch
 
 # 手順書の人の手順の入口。管理アカウントか bootstrap の一時 IAM user の資格情報で、どの aws・gh の書き込みをどの確かめの
 # 後に起動するかを決める（ADR-0702 決定26・27）。
@@ -179,6 +187,8 @@ scripts/lib/tfregion/                      @Tomy-ch
 .github/workflows/sample-remove-check.yaml @Tomy-ch
 .github/workflows/sample-remove-scan.yaml  @Tomy-ch
 .github/workflows/sample-remove-tree.yaml  @Tomy-ch
+.github/workflows/removed-tree-verify.yaml @Tomy-ch
+.github/workflows/removed-tree-rest.yaml   @Tomy-ch
 .github/workflows/removal-gate.yaml       @Tomy-ch
 # gate が select の検査を選ぶ判定と、その範囲の宣言（ADR-0603 決定17）。判定を狭めると、取り除いた後の木の検査を省いて通る。
 scripts/lib/removaltouch/                  @Tomy-ch

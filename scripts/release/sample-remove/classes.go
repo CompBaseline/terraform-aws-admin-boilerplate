@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -22,7 +24,7 @@ const (
 )
 
 var (
-	errUnknownClass = xerrors.New("❌ --class は sample か licensed です")
+	errUnknownClass = xerrors.New("❌ --class は sample か licensed か language です")
 	errUnknownOnly  = xerrors.New("❌ --only の名前が licensed の区分の domain にありません")
 )
 
@@ -30,6 +32,7 @@ var (
 type applyArgs struct {
 	class  string
 	only   []string
+	lang   choice
 	dryRun bool
 }
 
@@ -43,7 +46,7 @@ func parseApplyArgs(args []string, ds []domain) (applyArgs, error) {
 			a.dryRun = true
 		case strings.HasPrefix(arg, "--class="):
 			a.class = strings.TrimPrefix(arg, "--class=")
-			if a.class != classSample && a.class != classLicensed {
+			if !slices.Contains([]string{classSample, classLicensed, classLanguage}, a.class) {
 				return applyArgs{}, xerrors.Wrap(errUnknownClass, a.class)
 			}
 		case strings.HasPrefix(arg, "--only="):
@@ -52,9 +55,18 @@ func parseApplyArgs(args []string, ds []domain) (applyArgs, error) {
 				return applyArgs{}, err
 			}
 			a.only = append(a.only, only...)
+		case strings.HasPrefix(arg, "--lang="):
+			lang, err := parseChoice(strings.TrimPrefix(arg, "--lang="))
+			if err != nil {
+				return applyArgs{}, err
+			}
+			a.lang = lang
 		default:
 			return applyArgs{}, errUsage
 		}
+	}
+	if err := checkLang(a); err != nil {
+		return applyArgs{}, err
 	}
 	if err := checkOnly(a, ds); err != nil {
 		return applyArgs{}, err
@@ -75,10 +87,21 @@ func parseOnly(v string) ([]string, error) {
 	return out, nil
 }
 
-// checkOnly は、--only の名前がどれも licensed の domain で、--class=sample と併せていないことを確かめます。
+// checkLang は、--lang を、言語の区分を選ぶ起動だけが持つことを確かめます。言語の区分だけを選ぶ起動は必ず持つ。
+func checkLang(a applyArgs) error {
+	switch {
+	case a.class == classLanguage && a.lang == "":
+		return errLanguageChoice
+	case a.lang != "" && (a.class == classSample || a.class == classLicensed || len(a.only) > 0):
+		return xerrors.Wrap(errUsage, "--lang は、サンプルか費用の掛かる道具だけを選ぶ起動では使えません")
+	}
+	return nil
+}
+
+// checkOnly は、--only の名前がどれも licensed の domain で、ほかの区分の --class と併せていないことを確かめます。
 func checkOnly(a applyArgs, ds []domain) error {
-	if len(a.only) > 0 && a.class == classSample {
-		return xerrors.Wrap(errUnknownOnly, "--class=sample と --only は併せられません")
+	if len(a.only) > 0 && a.class != "" && a.class != classLicensed {
+		return xerrors.Wrapf(errUnknownOnly, "--class=%s と --only は併せられません", a.class)
 	}
 	for _, n := range a.only {
 		if !slices.ContainsFunc(ds, func(d domain) bool { return d.name == n && d.class == classLicensed }) {
@@ -105,12 +128,22 @@ func (d domain) namespace() string {
 	return d.classOf()
 }
 
+// namespaces は、domain の印の名前空間をすべて返します。言語の区分だけが2つ持つ。
+func (d domain) namespaces() []string {
+	if d.classOf() == classLanguage {
+		return []string{nsLanguage, nsPair}
+	}
+	return []string{d.namespace()}
+}
+
 // namespaces は、ds の印の名前空間を、重ねずに ds の順で返します。
 func namespaces(ds []domain) []string {
 	var out []string
 	for _, d := range ds {
-		if ns := d.namespace(); !slices.Contains(out, ns) {
-			out = append(out, ns)
+		for _, ns := range d.namespaces() {
+			if !slices.Contains(out, ns) {
+				out = append(out, ns)
+			}
 		}
 	}
 	return out
@@ -139,11 +172,15 @@ func markerCounts(root string, nss, files, skip []string) (map[string]int, error
 }
 
 // present は、まだ取り除かれていない domain を ds の順で返します。消すパスのどれかが在るか、名前空間の印が在れば
-// 残っている。取り除く道具の domain は、動いている以上いつも残っている。
-func present(root string, ds []domain, files []string) ([]domain, error) {
+// 残っている。言語の区分は、選んだ言語の宣言で決める（[languageLeft]）。取り除く道具の domain は、動いている以上いつも残っている。
+// lang は、この起動で選ぶ言語。英語だけを残すなら、消す訳の印は数えない。
+func present(root string, ds []domain, files []string, lang choice) ([]domain, error) {
+	if lang == choiceEn {
+		files = slices.DeleteFunc(slices.Clone(files), func(f string) bool { return strings.HasSuffix(f, translationSuffix) })
+	}
 	skip := make([]string, 0, len(ds))
 	for _, d := range ds {
-		skip = append(skip, withTranslations(d.paths)...)
+		skip = append(skip, uninterpreted(d)...)
 	}
 	counts, err := markerCounts(root, namespaces(ds), files, skip)
 	if err != nil {
@@ -151,6 +188,16 @@ func present(root string, ds []domain, files []string) ([]domain, error) {
 	}
 	var out []domain
 	for _, d := range ds {
+		if d.classOf() == classLanguage {
+			left, err := languageLeft(root, d, counts)
+			if err != nil {
+				return nil, err
+			}
+			if left {
+				out = append(out, d)
+			}
+			continue
+		}
 		has, err := anyPath(root, d.paths)
 		if err != nil {
 			return nil, err
@@ -160,6 +207,43 @@ func present(root string, ds []domain, files []string) ([]domain, error) {
 		}
 	}
 	return out, nil
+}
+
+// runRemaining は、サンプルと licensed の区分ごとに、残っている domain のパスを `<区分>_paths=<空白で並べたパス>` の行で、
+// その区分だけを取り除いてもほかの区分（言語を含む）が残る区分の名前を `alone=<空白で並べた区分>` の行で w へ書きます。
+// 取り除きの検査が、一方の区分だけを取り除いて確かめる区分を選ぶために読む。そういう区分が無ければ `alone=none` ——
+// 空にすると、読み手が値を受け取れなかったときと見分けられない。
+//
+// domain のパスは全部在るか全部無いかのどちらかで、一部だけ在るか、パスが無いのに印が残れば errMissingPath。言語も含めて
+// どの区分も残っていないのに取り除く道具だけが在れば errNoRemaining。
+func runRemaining(root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
+	rest, err := remaining(root, ds, list, "")
+	if err != nil {
+		return err
+	}
+	byClass := groupByClass(rest)
+	left := len(rest) - len(byClass[classRemover])
+	if left == 0 {
+		return errNoRemaining
+	}
+	var b strings.Builder
+	var alone []string
+	for _, c := range []string{classSample, classLicensed} {
+		paths, err := deletePaths(root, byClass[c])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&b, "%s_paths=%s\n", c, strings.Join(paths, " "))
+		if len(byClass[c]) > 0 && left > len(byClass[c]) {
+			alone = append(alone, c)
+		}
+	}
+	if len(alone) == 0 {
+		alone = []string{"none"}
+	}
+	fmt.Fprintf(&b, "alone=%s\n", strings.Join(alone, " "))
+	fmt.Fprint(w, b.String())
+	return nil
 }
 
 // anyPath は、paths のどれかがパスそのものとして在るかを返します。リンク先をたどらない —— 先の無いリンクも、残った
@@ -232,22 +316,43 @@ type scenario struct {
 	removed []domain
 }
 
-// scenarios は、残っている domain から、check が照らす取り除き方を返します。全部を取り除く木のほか、区分が2つ
-// 残っていれば区分ごとの木、licensed の domain が2つ以上残っていれば domain ごとの木も照らす。区分ごとと
-// domain ごとの木では取り除く道具は残るが、その印の間とパスは最後に消えるので、取り除いたものとして照らす。
+// scenarios は、残っている domain から、check が照らす取り除き方を返します。全部を取り除く木のほか、区分が2つ以上
+// 残っていれば区分ごとの木、licensed の domain が2つ以上残っていれば domain ごとの木も照らす。言語の区分は、選べる言語の
+// それぞれを別の取り除き方として照らす。区分ごとと domain ごとの木では取り除く道具は残るが、その印の間とパスは最後に消える
+// ので、取り除いたものとして照らす。
 func scenarios(rest []domain) []scenario {
 	byClass := groupByClass(rest)
 	with := func(ds []domain) []domain { return append(slices.Clone(ds), byClass[classRemover]...) }
-	out := []scenario{{label: "全部", terms: rest, removed: rest}}
-	if len(byClass[classSample]) > 0 && len(byClass[classLicensed]) > 0 {
-		for _, c := range []string{classSample, classLicensed} {
-			out = append(out, scenario{label: c + " だけ", terms: byClass[c], removed: with(byClass[c])})
+	out := byChoice("全部", rest, slices.Clone[[]domain])
+	var left []string
+	for _, c := range []string{classSample, classLicensed, classLanguage} {
+		if len(byClass[c]) > 0 {
+			left = append(left, c)
+		}
+	}
+	if len(left) > 1 {
+		for _, c := range left {
+			out = append(out, byChoice(c+" だけ", byClass[c], with)...)
 		}
 	}
 	if licensed := byClass[classLicensed]; len(licensed) > 1 {
 		for _, d := range licensed {
 			out = append(out, scenario{label: d.name + " だけ", terms: []domain{d}, removed: with([]domain{d})})
 		}
+	}
+	return out
+}
+
+// byChoice は、ds を取り除く取り除き方を返します。ds が言語の区分を含めば、選べる言語ごとに1つ。with は、照らす ds から
+// 取り除く domain を返す。
+func byChoice(label string, ds []domain, with func([]domain) []domain) []scenario {
+	if !slices.ContainsFunc(ds, func(d domain) bool { return d.classOf() == classLanguage }) {
+		return []scenario{{label: label, terms: ds, removed: with(ds)}}
+	}
+	out := make([]scenario, 0, len(choices))
+	for _, c := range choices {
+		chosen := withChoice(ds, c)
+		out = append(out, scenario{label: fmt.Sprintf("%s（言語は %s）", label, c), terms: chosen, removed: with(chosen)})
 	}
 	return out
 }

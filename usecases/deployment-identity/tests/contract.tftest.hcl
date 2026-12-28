@@ -28,6 +28,8 @@ variables {
   bootstrap_read_role          = { name = "tabp-bootstrap-read", path = "/bootstrap/" }
   bootstrap_member_account_ids = { dev = "111111111111" }
   provision_service            = false
+
+  service_cost_tag_active = false
   organization = {
     id                       = "o-exampleorg"
     root_arn                 = "arn:aws:organizations::123456789012:root/o-exampleorg/r-ab12"
@@ -108,6 +110,22 @@ run "outputs" {
       ["arn:aws:cloudformation:ap-northeast-1:123456789012:stackset/tabp-break-glass:*", "arn:aws:cloudformation:ap-northeast-1:123456789012:stackset/tabp-bootstrap-read:*"],
     ]
     error_message = "bootstrap_read_role と bootstrap_member_account_ids が内部の module の権限へ渡っていません。"
+  }
+}
+
+# 入力 true が内部の module の2つの policy まで届く。実物の plan の Policy は2つの Action の対だけを見るので、両方とも付かない形を落とせない。
+run "service_cost_tag_active_wiring" {
+  command = apply
+
+  variables {
+    service_cost_tag_active = true
+  }
+
+  assert {
+    condition = [for n in ["apply-workload-2", "apply-workload-read-2"] : [
+      for s in jsondecode(module.github_oidc.workload_policies[n]).Statement : s.Action if strcontains(lower(jsonencode(s)), "costallocationtag")
+    ]] == [["ce:UpdateCostAllocationTagsStatus"], ["ce:ListCostAllocationTags"]]
+    error_message = "service_cost_tag_active が内部の module の権限へ渡っていません。"
   }
 }
 

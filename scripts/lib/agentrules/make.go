@@ -781,6 +781,7 @@ var makeRules = []MakeRule{
 	{Target: "setup-organization-baseline-ec2-report-check", Claude: None, Entry: "ec2-report-check", Args: `-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -ou "$$SETUP_OU" -report-id "$$SETUP_REPORT_ID"$(if $(filter 1,$(IDS)), -ids)`, Reason: readSetup},
 	{Target: "setup-organization-baseline-ec2-impact", Claude: None, Entry: "ec2-impact", Args: `-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -org-profile "$$SETUP_ORG_PROFILE"$(if $(filter 1,$(IDS)), -ids)`, Reason: readSetup},
 	{Target: "setup-organization-baseline-ec2-defaults-check", Claude: None, Entry: "ec2-defaults-check", Args: `-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -org-profile "$$SETUP_ORG_PROFILE"`, Reason: readSetup},
+	{Target: "setup-organization-baseline-policy-usage", Claude: None, Entry: "policy-usage", Args: `-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -org-profile "$$SETUP_ORG_PROFILE" -actions "$$SETUP_ACTIONS" -days "$$SETUP_DAYS" -until "$$SETUP_UNTIL" -regions "$$SETUP_REGIONS" -max-gb "$$SETUP_MAX_GB"`, Reason: readSetup},
 	{Target: "setup-organization-baseline-output-read-check", Claude: None, Entry: "output-read-check", Args: `-usecase "$(SETUP_USECASE)" -env "$$SETUP_MEMBER_ENV" -deny-profiles "$$SETUP_DENY_PROFILES"`, Reason: readSetup},
 	{Target: "setup-security-tooling-notification-check", Claude: None, Entry: "sectool-notification-check", Args: ``, Reason: readSetup},
 	{Target: "setup-security-tooling-aggregator-check", Claude: None, Entry: "sectool-aggregator-check", Args: ``, Reason: readSetup},
@@ -818,6 +819,7 @@ var makeRules = []MakeRule{
 	{Target: "setup-bootstrap-anomaly-tag", Claude: None, Confirm: true, Entry: "bootstrap-anomaly-tag", Args: ``, Reason: confirmOnTerminal},
 	{Target: "setup-bootstrap-contacts", Claude: None, Confirm: true, Entry: "bootstrap-contacts", Args: ``, Reason: confirmOnTerminal},
 	{Target: "setup-bootstrap-env-secrets", Claude: None, Confirm: true, Entry: "bootstrap-env-secrets", Args: `-environments "$$SETUP_ENVIRONMENTS" -repo "$$SETUP_REPO"$(if $(REPLACE),$(if $(filter 1,$(REPLACE)), -replace,$(error REPLACE は 1 のときだけ効きます)))`, Reason: confirmOnTerminal},
+	{Target: "setup-bootstrap-state-bucket", Claude: None, Confirm: true, Entry: "bootstrap-state-bucket", Args: ``, Reason: confirmOnTerminal},
 	{Target: "setup-branch-protection-apply", Claude: Ask},
 	{Target: "setup-deploy-branch-create", Claude: Ask},
 	{Target: "setup-dns-zone-ksk-activate", Claude: None, Confirm: true, Entry: "dns-ksk-activate", Args: ``, Reason: confirmOnTerminal},
@@ -843,9 +845,14 @@ var makeRules = []MakeRule{
 	{Target: "setup-organization-baseline-service-access", Claude: None, Confirm: true, Entry: "service-access", Args: ``, Reason: confirmOnTerminal},
 	{Target: "setup-organization-baseline-stack-instance-region-probe", Claude: None, Confirm: true, Entry: "stack-instance-region-probe", Args: `-usecase "$(SETUP_USECASE)"`, Reason: confirmOnTerminal},
 	{Target: "setup-organization-baseline-stacksets-access", Claude: None, Confirm: true, Entry: "stacksets-access", Args: ``, Reason: confirmOnTerminal},
-	{Target: "setup-remove-all", Claude: None, Reason: "作業ツリーの中の変更（AGENTS.md とスキルの区分の行、取り除く道具、生成物を含む）だけで、git で戻せる"}, // remover:line
-	{Target: "setup-remove-licensed", Claude: None, Reason: "作業ツリーの中の変更（費用の掛かる道具の区分の行と生成物を含む）だけで、git で戻せる"},         // remover:line
-	{Target: "setup-remove-samples", Claude: None, Reason: "作業ツリーの中の変更（AGENTS.md とスキルのサンプルの行、生成物を含む）だけで、git で戻せる"},  // remover:line
+	// remover:begin
+	{Target: "setup-remove-all", Claude: None, Reason: "作業ツリーの中の変更（AGENTS.md とスキルの区分の行、取り除く道具、生成物を含む）だけで、git で戻せる"},
+	// doc-language:begin
+	{Target: "setup-remove-doc-language", Claude: None, Reason: "作業ツリーの中の変更（訳と、訳を述べる区分の行、生成物を含む）と、その commit 1つだけで、push せず、git で戻せる"},
+	// doc-language:end
+	{Target: "setup-remove-licensed", Claude: None, Reason: "作業ツリーの中の変更（費用の掛かる道具の区分の行と生成物を含む）だけで、git で戻せる"},
+	{Target: "setup-remove-samples", Claude: None, Reason: "作業ツリーの中の変更（AGENTS.md とスキルのサンプルの行、生成物を含む）だけで、git で戻せる"},
+	// remover:end
 	{Target: "setup-repo", Claude: Ask},
 	{Target: "setup-ruleset-delete-undeclared", Claude: Ask},
 	{Target: "setup-security-tooling-alarm-notify", Claude: None, Confirm: true, Entry: "sectool-alarm-notify", Args: ` -kind "$$SETUP_KIND"`, Reason: confirmOnTerminal},

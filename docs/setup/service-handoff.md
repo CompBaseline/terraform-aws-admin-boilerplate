@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 Place the values that the dev, stg and prd identity roots provisioned as secrets in the protected environments of the service platform repository (repository-wide/ADR-0605 decision 7). The entry point reads the values from that env's provisioning contract parameter (`/<project>/deployment-identity/service-contract`; decision 8 of the same). A human does not copy the values.
 
 | Performed by | Responsibility |
@@ -12,6 +14,7 @@ The prerequisites are as follows.
 
 - The provisioning of that env's identity root has been applied and the contract parameter exists. If that apply failed while creating the key, perform 3.3
 - The receiving repository has the environments `<env>-service-plan`, `<env>-service-apply` and `<env>-service-unlock`. Creating the environments belongs to the bootstrap of the receiving repository
+- When the version of the contract went up, the receiving CI supports that version before the values are placed. The receiving CI stops when `SERVICE_CONTRACT_VERSION` and the version it supports differ (repository-wide/ADR-0605 decision 9). After every apply that changes the version, redo 3.1 and 3.2. Version 4 adds `cost_tag_key`, which the receiving side reads from the contract parameter; it is not placed as a secret
 - `gh` is authenticated to the receiving repository. The environment variables `GH_REPO` and `GH_HOST` are not set (if they are, the entry point does not write)
 
 The entry point reads the region from the provider region of the identity root of `ENV` (`env/<ENV>/identity`).
@@ -41,7 +44,7 @@ The entry point reads the region from the provider region of the identity root o
    make setup-service-handoff-set PROFILE=<その env のアカウントの profile> ENV=<env> REPO=<owner>/<受け側のリポジトリ>
    ```
 
-   - The entry point reads the contract parameter of the credentials' account and checks the shape of the values and their mutual consistency: the account ID has 12 digits; the ARNs of the four roles (plan, backend, resource, unlock) are IAM roles in the same account and partition, with names ending in `-<env>-ci-service-<role>` respectively; the key ARN is a KMS key in the same account; the Bucket name is the name of that env's provisioned state Bucket (same account and region as the key, at most 63 characters); and the version is a positive integer. If the parameter's account differs from the credentials' account, it stops without writing
+   - The entry point reads the contract parameter of the credentials' account and checks the shape of the values and their mutual consistency: the account ID has 12 digits; the ARNs of the four roles (plan, backend, resource, unlock) are IAM roles in the same account and partition, with names ending in `-<env>-ci-service-<role>` respectively; the key ARN is a KMS key in the same account; the Bucket name is the name of that env's provisioned state Bucket (same account and region as the key, at most 63 characters); the version is a positive integer; and `cost_tag_key` is `<project>:service` of the project being set from version 4 and is absent before it. If the parameter's account differs from the credentials' account, it stops without writing
    - Before writing, it prints the destination repository, environments and secret names, and the last four digits of the account ID, and asks for the project name to be typed
    - It places the 16 secrets one at a time, and after each one re-reads that the update time advanced and prints `✅` or `❌`. If one fails, it still tries the rest and fails with the number that failed. It prints only the environment and secret names and the result, not the values or the gh output
    - Only when all 16 have been confirmed does it print, at the end, the confirmation baseline time. This is the earliest of the GitHub-side update times of the placed secrets and does not depend on the local clock. It is used in 3.2. If even one fails, it does not print the baseline time; fix the cause and redo 3.1

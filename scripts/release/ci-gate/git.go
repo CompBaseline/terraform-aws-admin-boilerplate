@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"scripts/lib/gitenv"
+	"scripts/lib/workflowjobs"
 	"scripts/lib/xerrors"
 )
 
@@ -30,6 +31,17 @@ type gitReader struct {
 	mergeBase func(a, b string) (string, error)
 	patch     func(rng string) ([]byte, error)
 	parents   func(rev string) ([]string, error)
+	// fetch は、commit revs を origin から取り寄せる。ref を書かない。
+	fetch func(revs ...string) error
+	// toolDiff は、toolPaths のうち、作業木と rev で違うファイルを返す。
+	toolDiff func(rev string) ([]string, error)
+}
+
+// toolPaths は、確認のコマンドの判定を決めるファイルの置き場。
+var toolPaths = []string{"Makefile", ".makefiles", "scripts"}
+
+func (g gitReader) files(rev string) workflowjobs.Read {
+	return func(p string) ([]byte, error) { return g.show(rev, p) }
 }
 
 func patchArgs(rng string) []string {
@@ -57,7 +69,25 @@ func hostGit(dir string) gitReader {
 			return strings.TrimSpace(string(out)), err
 		},
 		patch: func(rng string) ([]byte, error) { return git(dir, patchArgs(rng)...) },
+		fetch: func(revs ...string) error {
+			_, err := git(dir, append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "origin"}, revs...)...)
+			return err
+		},
+		toolDiff: func(rev string) ([]string, error) { return toolDiff(dir, rev) },
 	}
+}
+
+// toolDiff は、追跡していないファイルも違いに数える。無視するファイルは数えない。
+func toolDiff(dir, rev string) ([]string, error) {
+	changed, err := git(dir, append([]string{"diff", noRenames, "--name-only", "-z", rev, "--"}, toolPaths...)...)
+	if err != nil {
+		return nil, err
+	}
+	added, err := git(dir, append([]string{"ls-files", "--others", "--exclude-standard", "-z", "--"}, toolPaths...)...)
+	if err != nil {
+		return nil, err
+	}
+	return append(splitZ(changed), splitZ(added)...), nil
 }
 
 func git(dir string, args ...string) ([]byte, error) {
@@ -68,6 +98,8 @@ func git(dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // 引数はこの道具が組み立てる git の部分コマンド
+	// 手元の refs/replace は、SHA で指した commit の木と親を別のものに替える。
+	env = append(env, "GIT_NO_REPLACE_OBJECTS=1")
 	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

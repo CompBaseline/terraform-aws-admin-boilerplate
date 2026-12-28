@@ -29,7 +29,7 @@ func scopeFixture(t *testing.T) (string, []domain, plan) {
 		"docs/guide.md":              "x\n",
 		"paid.yaml":                  "x\n",
 		".github/settings/README.md": "x\n",
-		checksdecl.File:              selectChecksDecl(selectChecks...),
+		checksdecl.File:              selectChecksDecl(slices.Collect(maps.Keys(selectChecks))...),
 	})
 	ds := []domain{
 		{name: "paid", class: classLicensed, paths: []string{"paid.yaml"}, checks: []string{"paid-check"}, jsonKeys: []jsonKey{{file: "conf/decl.json", object: []string{"a"}, key: "k"}}},
@@ -42,10 +42,10 @@ func scopeFixture(t *testing.T) (string, []domain, plan) {
 func selectChecksDecl(names ...string) string {
 	var b strings.Builder
 	b.WriteString(`{"checks": [{"name": "repo-lint", "workflow": "repo-lint.yaml", "paths": [], "scope": "tree", "required": true}`)
-	for _, n := range selectChecks {
+	for _, n := range slices.Sorted(maps.Keys(selectChecks)) {
 		sel := ""
 		if slices.Contains(names, n) {
-			sel = `, "select": "removal"`
+			sel = `, "select": "` + selectChecks[n] + `"`
 		}
 		b.WriteString(`, {"name": "` + n + `", "workflow": "` + n + `.yaml", "paths": [], "scope": "tree", "required": true` + sel + `}`)
 	}
@@ -78,6 +78,16 @@ func Test_deriveScope(t *testing.T) {
 				pinFile, egressFile, checksdecl.File, releasecheckdecl.File, removaltouch.File,
 				"conf/decl.json", "docs/guide.md", "paid.yaml", "scripts/lib/a/**", "scripts/lib/b/**", "scripts/tool/**",
 			}, got.Paths)
+			assert.Equal(t, []string{"docs/guide.md", "scripts/tool/**"}, got.ToolPaths, "import する package・書き換える宣言・ほかの区分のパスは機構に入れない")
+		})
+
+		t.Run("言語の区分が残っていれば、書き換える言語の宣言も並べる", func(t *testing.T) {
+			t.Parallel()
+			root, ds, p := scopeFixture(t)
+			got, err := deriveScope(root, append(ds, domain{name: nsLanguage, class: classLanguage}), p)
+			require.NoError(t, err)
+			assert.Contains(t, got.Paths, doclangFile)
+			assert.Subset(t, got.Namespaces, []string{nsLanguage, nsPair})
 		})
 
 		t.Run("取り除く道具が取り除き済みなら閉包を辿らない", func(t *testing.T) {
@@ -108,6 +118,28 @@ func Test_deriveScope(t *testing.T) {
 			_, err := deriveScope(root, ds, p)
 			require.ErrorIs(t, err, errImports)
 		})
+	})
+}
+
+func Test_toolPaths(t *testing.T) {
+	t.Parallel()
+	rest := []domain{
+		{name: "sample", paths: []string{"sample.txt"}},
+		{name: "paid", class: classLicensed, paths: []string{"paid.yaml"}},
+		{name: "tool", class: classRemover, paths: []string{"scripts/tool", "tool.yaml"}},
+		{name: "tool2", class: classRemover, paths: []string{"scripts/tool2"}},
+		{name: nsLanguage, class: classLanguage, paths: []string{"scripts/pair", "pair.yaml"}},
+	}
+
+	t.Run("取り除く道具と言語を選ぶ道具のファイルとディレクトリだけを、paths の順に返す", func(t *testing.T) {
+		t.Parallel()
+		paths := []string{"decl.json", "pair.yaml", "paid.yaml", "sample.txt", "scripts/lib/a/**", "scripts/pair/**", "scripts/tool/**", "scripts/tool2/**", "tool.yaml"}
+		assert.Equal(t, []string{"pair.yaml", "scripts/pair/**", "scripts/tool/**", "scripts/tool2/**", "tool.yaml"}, toolPaths(rest, paths))
+	})
+
+	t.Run("道具の domain が無ければ空", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, toolPaths(rest[:2], []string{"paid.yaml", "tool.yaml"}))
 	})
 }
 
@@ -168,6 +200,23 @@ func Test_checkScope(t *testing.T) {
 			require.ErrorIs(t, checkScope(root, ds, p), errScopeDrift)
 		})
 
+		t.Run("tool_paths だけが違っても errScopeDrift", func(t *testing.T) {
+			t.Parallel()
+			root, ds, p := scopeFixture(t)
+			deriveAndWrite(t, root, ds, p)
+			f := filepath.Join(root, removaltouch.File)
+			raw, err := os.ReadFile(f)
+			require.NoError(t, err)
+			s, err := removaltouch.ParseScope(raw)
+			require.NoError(t, err)
+			require.Len(t, s.ToolPaths, 2)
+			s.ToolPaths = s.ToolPaths[:1]
+			b, err := renderScope(s)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(f, b, 0o600))
+			require.ErrorIs(t, checkScope(root, ds, p), errScopeDrift)
+		})
+
 		t.Run("宣言が無ければ errRead", func(t *testing.T) {
 			t.Parallel()
 			root, ds, p := scopeFixture(t)
@@ -207,12 +256,12 @@ func Test_checkSelectChecks(t *testing.T) {
 	yes := true
 	declOf := func(sel map[string]string) checksdecl.Decl {
 		var d checksdecl.Decl
-		for _, n := range []string{"repo-lint", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify"} {
+		for _, n := range []string{"repo-lint", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"} {
 			d.Checks = append(d.Checks, checksdecl.Check{Name: n, Scope: checksdecl.ScopeTree, Required: &yes, Select: sel[n]})
 		}
 		return d
 	}
-	all := map[string]string{"sample-remove-scan": checksdecl.SelectRemoval, "sample-remove-tree": checksdecl.SelectRemoval, "removed-tree-verify": checksdecl.SelectRemoval}
+	all := map[string]string{"sample-remove-scan": checksdecl.SelectRemovalTool, "sample-remove-tree": checksdecl.SelectRemoval, "removed-tree-verify": checksdecl.SelectRemoval, "removed-tree-rest": checksdecl.SelectRemovalTool}
 
 	t.Run("取り除いた後の木を検査する検査だけが select を持てば通す", func(t *testing.T) {
 		t.Parallel()
@@ -234,6 +283,13 @@ func Test_checkSelectChecks(t *testing.T) {
 		sel := maps.Clone(all)
 		delete(sel, "sample-remove-tree")
 		sel["repo-lint"] = checksdecl.SelectRemoval
+		require.ErrorIs(t, checkSelectChecks(declOf(sel)), errSelectChecks)
+	})
+
+	t.Run("検査の名前が同じでも、値が入れ替われば errSelectChecks", func(t *testing.T) {
+		t.Parallel()
+		sel := maps.Clone(all)
+		sel["sample-remove-scan"], sel["sample-remove-tree"] = sel["sample-remove-tree"], sel["sample-remove-scan"]
 		require.ErrorIs(t, checkSelectChecks(declOf(sel)), errSelectChecks)
 	})
 

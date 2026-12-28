@@ -29,6 +29,8 @@ locals {
   # 誤操作を止める Deny で、境界ではない（organization-baseline/ADR-0204 決定3）。
   organization_admin_denies = [
     { Sid = "DenyAssumeRoot", Effect = "Deny", Action = "sts:AssumeRoot", Resource = "*" },
+    # 閉鎖を拒む SCP（deny-leave-and-close）は管理アカウントに効かない（organization-baseline/ADR-0204 決定3）。
+    { Sid = "DenyCloseAccount", Effect = "Deny", Action = "organizations:CloseAccount", Resource = "*" },
     {
       Sid       = "DenyCiIdentityChange"
       Effect    = "Deny"

@@ -237,7 +237,6 @@ func addEc2PolicyItems(out map[string]string, name string, items cty.Value) bool
 	return true
 }
 
-// keysOf は、m の key を整列して返す。
 func keysOf[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
@@ -318,16 +317,12 @@ func resolveEc2Target(o options, c *client, org organization) (ec2Target, error)
 
 		name := accountName(o.project, o.env)
 
-		a, found, err := accountNamed(accounts, name)
+		id, err := activeAccountID(accounts, name)
 		if err != nil {
 			return ec2Target{}, err
 		}
 
-		if !found || a.State != "ACTIVE" {
-			return ec2Target{}, xerrors.Wrap(errPrecondition, name+" が ACTIVE で在りません")
-		}
-
-		return ec2Target{id: a.ID, label: "アカウント " + name, expected: 1}, nil
+		return ec2Target{id: id, label: "アカウント " + name, expected: 1}, nil
 	}
 
 	if strings.Contains(o.ou, "/") {
@@ -349,6 +344,20 @@ func resolveEc2Target(o options, c *client, org organization) (ec2Target, error)
 	}
 
 	return ec2Target{id: id, label: "OU " + o.ou, expected: n}, nil
+}
+
+// activeAccountID は、accountNamed が選んだ name のアカウントの ID。ACTIVE でなければ errPrecondition。
+func activeAccountID(accounts []orgAccount, name string) (string, error) {
+	a, found, err := accountNamed(accounts, name)
+	if err != nil {
+		return "", err
+	}
+
+	if !found || a.State != "ACTIVE" {
+		return "", xerrors.Wrap(errPrecondition, name+" が ACTIVE で在りません")
+	}
+
+	return a.ID, nil
 }
 
 // countActiveAccounts は、parent の下（入れ子の OU を含む）の ACTIVE のアカウントの数。
@@ -441,7 +450,6 @@ func describeEc2Reports(c *client, ids ...string) ([]ec2Report, error) {
 	return *resp.Reports, nil
 }
 
-// runningEc2Reports は、reports のうち running のもの。
 func runningEc2Reports(reports []ec2Report) []ec2Report {
 	return slices.DeleteFunc(slices.Clone(reports), func(r ec2Report) bool { return r.Status != ec2Running })
 }
@@ -660,7 +668,6 @@ type ec2RegionSummary struct {
 	NumberOfUnmatchedAccounts *int   `json:"NumberOfUnmatchedAccounts"`
 }
 
-// zeroCount は、n が在って 0 か。
 func zeroCount(n *int) bool {
 	return n != nil && *n == 0
 }

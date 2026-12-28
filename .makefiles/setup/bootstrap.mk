@@ -19,6 +19,10 @@ setup-bootstrap-contacts:
 setup-bootstrap-anomaly-tag:
 	$(call SETUP_BOOTSTRAP_RUN,bootstrap-anomaly-tag,)
 
+.PHONY: setup-bootstrap-state-bucket ## 段1: state Bucket を作り、Public Access Block と版管理を置く。途中で止まった後は、足りないものだけを置く
+setup-bootstrap-state-bucket:
+	$(call SETUP_BOOTSTRAP_RUN,bootstrap-state-bucket,)
+
 .PHONY: setup-bootstrap-env-secrets ## 段4・段5: admin の environment に secret AWS_ACCOUNT_ID（資格情報のアカウントの ID）を置く。在れば書かない（ENVIRONMENTS=<env>[,<env>...] REPO=<owner>/<repo>、置き直すなら REPLACE=1）
 setup-bootstrap-env-secrets:
 	$(call SETUP_BOOTSTRAP_RUN,bootstrap-env-secrets,-environments "$$SETUP_ENVIRONMENTS" -repo "$$SETUP_REPO"$(if $(REPLACE),$(if $(filter 1,$(REPLACE)), -replace,$(error REPLACE は 1 のときだけ効きます))))

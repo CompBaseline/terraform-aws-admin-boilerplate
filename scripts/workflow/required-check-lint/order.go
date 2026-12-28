@@ -10,6 +10,7 @@ import (
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/lintreport"
+	"scripts/lib/yamlnode"
 )
 
 // prd への昇格の受付の配線（ADR-0603 決定43）。受付は、先行を名指すデプロイブランチ（branches.json の after）の出所の検査の
@@ -74,7 +75,7 @@ func lastJob(d wfDoc, id string) *wfJob {
 // orderPermFindings は、受付の job j の permissions が `actions: read` を持つことを検査します。
 func orderPermFindings(j wfJob, add func(int, string, ...any)) {
 	_, perms := j.get("permissions")
-	if _, v := lookup(perms, "actions"); v == nil || v.Kind != yaml.ScalarNode || strings.TrimSpace(v.Value) != "read" {
+	if _, v := yamlnode.Lookup(perms, "actions"); v == nil || v.Kind != yaml.ScalarNode || strings.TrimSpace(v.Value) != "read" {
 		add(j.line, "job `%s` の permissions に `actions: read` を置いてください。受付が先行の apply の run と job を読みます", j.id)
 	}
 }
@@ -88,7 +89,7 @@ func orderStepFindings(j wfJob, add func(int, string, ...any)) {
 	}
 	source, orders := -1, 0
 	for i, st := range steps.Content {
-		_, r := lookup(st, "run")
+		_, r := yamlnode.Lookup(st, "run")
 		if r == nil || r.Kind != yaml.ScalarNode {
 			continue
 		}
@@ -126,12 +127,12 @@ func orderRunStepFindings(st, r *yaml.Node, afterSource bool, add func(int, stri
 // orderEnvFindings は、受付の step st（r はその run）の env が [orderEnv] の名前と値をそれぞれ持ち、ほかの名前を持たない
 // ことを検査します。
 func orderEnvFindings(st, r *yaml.Node, add func(int, string, ...any)) {
-	_, env := lookup(st, "env")
+	_, env := yamlnode.Lookup(st, "env")
 	want := map[string]string{}
 	for _, kv := range orderEnv {
 		name, value, _ := strings.Cut(kv, ": ")
 		want[name] = value
-		if _, v := lookup(env, name); v == nil || v.Kind != yaml.ScalarNode || strings.TrimSpace(v.Value) != value {
+		if _, v := yamlnode.Lookup(env, name); v == nil || v.Kind != yaml.ScalarNode || strings.TrimSpace(v.Value) != value {
 			add(r.Line, "`%s` の step の env の `%s` を `%s` にしてください", orderRun, name, value)
 		}
 	}

@@ -121,7 +121,8 @@ The owner has answered `/impl-issue`'s "the merge itself" question once for the 
 cluster whose ledger has no such answer, ask the owner before merging. **Only the lead merges.** The full procedure is
 in `.claude/skills/cluster-lead/references/merge-queue.md` §1 and §2. The skeleton is as follows.
 
-1. On receiving `merge 可`, check before queueing — the head SHA, the base (the live release line), a freshly fetched CI list, whether the declared
+1. On receiving `merge 可`, check before queueing — the head SHA, the base (the live release line), **exit code 0 of the merge check, where
+   `local.md` *Checks and load* names one**, a freshly fetched CI list, whether the declared
    required checks reported on that PR, a record for each of impl and test that meets `/cluster-worker` §5, commits after
    the last review, a scan of the public wording.
 2. **Confirm no promotion is running.** If one is, only receive and line up the PRs, and wait for the promotion to end.

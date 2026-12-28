@@ -4,7 +4,11 @@
 
 ## 1. 設定の概要
 
+手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
+
 アカウントごとに、基盤系の通知を Slack の channel へ届ける（[`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md)）。Topic・鍵・心拍・Chatbot の channel の構成は、そのアカウントの workload root を CI が apply して作る。人が行うのは、Terraform が持たない Slack の workspace の認可と、channel の用意、apply の後の確認である。認可は OAuth で、コマンドにできない。
+
+通知が届いた後にすることは、[通知を受けた後の手順書](notification-response.md)に在る。
 
 | 実施者 | 担当 |
 | --- | --- |

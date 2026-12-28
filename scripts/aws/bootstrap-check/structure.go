@@ -281,7 +281,7 @@ func sameDocument(doc string, input map[string]any) bool {
 }
 
 // structuredDocument は、本文の決まらない policy の代わりに、構造から決まらない要素を除いた本文と、除いた要素の数を返す。
-// 決まらないのが Statement の Resource の配列の要素のほかに在る、文ごとの決まらない要素の数が created を超える、構造が
+// 決まらないのが Statement の Resource の配列の要素のほかに在る、決まらない位置の配列が文の数と合わない、文ごとの決まらない要素の数が created を超える、構造が
 // 読めない、のどれかなら理由を返す。address は理由に出す policy の address。
 func structuredDocument(input map[string]any, unknown any, created int, address string) (string, int, string) {
 	if unknown == true {
@@ -302,6 +302,11 @@ func structuredDocument(input map[string]any, unknown any, created int, address 
 	unknownStatements := at(unknown, "Statement")
 	if unknownStatements == true {
 		return "", 0, address + " の構造の Statement が plan で決まらない"
+	}
+
+	// 文より多い位置を見落とすと、数えない未知の要素が残る。
+	if flags, ok := unknownStatements.([]any); unknownStatements != nil && (!ok || len(flags) != len(statements)) {
+		return "", 0, address + " の構造の Statement の決まらない位置が、文と1つずつ対応する配列ではない"
 	}
 
 	kept, pending, reason := structuredStatements(statements, unknownStatements, created, address)
@@ -431,12 +436,19 @@ func cloneWith(m map[string]any, key string, value any) map[string]any {
 	return out
 }
 
-// pendingElements は、CI の role の文書を構造から組んだときに除いた要素の数の和。
+// pendingElements は、CI の role の文書を構造から組んだときに除いた要素の数の和。2つ以上の role に付く policy の要素は
+// 1回だけ数える。
 func pendingElements(policies map[string]rolePolicies, n names) int {
-	var total int
+	perPolicy := map[string]int{}
 
 	for _, role := range n.ciRoles() {
-		total += policies[role].pending
+		maps.Copy(perPolicy, policies[role].pending)
+	}
+
+	var total int
+
+	for _, count := range perPolicy {
+		total += count
 	}
 
 	return total

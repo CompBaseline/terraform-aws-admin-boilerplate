@@ -43,6 +43,8 @@ module "deployment_identity" {
 
   provision_service = true
 
+  service_cost_tag_active = false
+
   project = "tabp"
   env     = "stg"
   github = {
@@ -70,7 +72,7 @@ module "deployment_identity" {
     }
     bucket_names     = module.state_backend.service_bucket_names
     key_alias_names  = module.state_backend.service_key_alias_names
-    contract_version = "3"
+    contract_version = "4"
     state_keys       = local.service_state_keys
     registry_project = "tasbp"
   }
