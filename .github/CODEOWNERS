@@ -173,6 +173,7 @@ scripts/lib/bootstrapclose/                @Tomy-ch
 scripts/release/check-set/                         @Tomy-ch
 scripts/lib/checkset/                      @Tomy-ch
 scripts/lib/cientry/                       @Tomy-ch
+scripts/lib/pendingenvs/                   @Tomy-ch
 scripts/lib/harden/                        @Tomy-ch
 scripts/lib/misetoml/                      @Tomy-ch
 scripts/lib/tflock/                        @Tomy-ch

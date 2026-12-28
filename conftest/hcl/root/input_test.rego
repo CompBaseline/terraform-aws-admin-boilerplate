@@ -442,6 +442,7 @@ fixture_cases := {
 	"RT206_deny_empty_kms_key_id",
 	"RT206_deny_kms_key_id",
 	"ok_tree",
+	"pending_tree",
 }
 
 test_fixtures_present if {

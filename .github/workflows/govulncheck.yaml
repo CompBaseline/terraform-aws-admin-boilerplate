@@ -15,6 +15,8 @@ on:
       - '.github/actions/setup-mise/**'
       - '.github/actions/go-modules'
       - '.github/actions/go-modules/**'
+      - '.github/actions/find-pr-comments'
+      - '.github/actions/find-pr-comments/**'
       - '.github/workflows/govulncheck.yaml'
       - '.github/settings/checks.json'
       - '.makefiles/security/govulncheck.mk'
@@ -49,7 +51,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       count: ${{ steps.summarize.outputs.count }}
       detail: ${{ steps.detail.outputs.markdown }}
       comment-status: "${{ steps.summarize.outputs.count == '0' && 'success' || 'findings' }}"
@@ -222,9 +226,21 @@ jobs:
             govulncheck.json
             govulncheck-summary.md
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- govulncheck-result -->
+          statuses: |
+            ${{ steps.summarize.outputs.count == '0' && 'success' || 'findings' }}
+          body-files: |
+            govulncheck-summary.md
+
   comment:
     needs: [govulncheck]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && (needs.govulncheck.result != 'success' || needs.govulncheck.outputs.comment-quiet != 'true' || needs.govulncheck.outputs.comment-status != 'success' || needs.govulncheck.outputs.comment-artifact == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true
