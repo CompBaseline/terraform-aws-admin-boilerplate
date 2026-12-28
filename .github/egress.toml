@@ -575,11 +575,14 @@ classes = ["mise"]
 [job."removed-tree-verify.yaml:prepare-removal"]
 classes = ["mise"]
 
+[job."removed-tree-rest.yaml:prepare-removal"]
+classes = ["mise"]
+
 # 以下の4つは、取り除いた後の木で terraform-gates.yaml と infra-code-gate.yaml と Security の道具の job と同じ検査を走らせ、同じ先から取る。
 [job."sample-remove-scan.yaml:removed-tf-lint"]
 classes = ["terraform"]
 
-[job."sample-remove-tree.yaml:removed-tf-validate-test"]
+[job."sample-remove-scan.yaml:removed-tf-validate-test"]
 classes = ["terraform"]
 
 [job."sample-remove-tree.yaml:removed-tf-policy"]

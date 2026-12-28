@@ -39,6 +39,12 @@ jobs:
       contents: read
       pull-requests: write
 
+  call-removed-tree-rest:
+    uses: ./.github/workflows/removed-tree-rest.yaml
+    permissions:
+      contents: read
+      pull-requests: write
+
   call-sample-remove-tree:
     uses: ./.github/workflows/sample-remove-tree.yaml
     permissions:

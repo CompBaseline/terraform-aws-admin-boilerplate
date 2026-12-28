@@ -66,11 +66,12 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
   `# check-triggers-title:end` の間）、最上位の `concurrency`（`# check-triggers-concurrency:begin` と
   `# check-triggers-concurrency:end` の間）は、`make check-triggers-apply` が `checks.json` と `branches.json` から書き、`make check-triggers-check`
   がずれで落とす（[`scripts/README.md`](../../scripts/README.md) の `check-triggers/`・`lib/checktriggers/` の行）。検査は自身の条件で job を飛ばさない
-- **GitHub の起動の条件で選べない検査は、束ねる workflow が起動する。** `select` が `removal` の検査は
+- **GitHub の起動の条件で選べない検査は、束ねる workflow が起動する。** `select` を持つ検査は
   `removal-gate.yaml` が、plan の検査（`plan_env` を持つ）は `plan-gate.yaml` がまとめて起動する。
   job `select`（`make ci-changes`）が gate と同じ規則で判定し、検査ごとの job `call-<name>` が選ばれたものだけを `workflow_call` で呼ぶ。
   `plan-gate.yaml` は `detect-infra-code` の成功の後にだけ plan を呼ぶ（「インフラ内コードの検出への依存」）。gate はそれらの検査を、
-  束ねる workflow の run で受け取る。`select` が成功しなければ、呼び出しは飛ばされ、その run は成功で終わらない
+  束ねる workflow の run で受け取る。`select` が成功しなければ、呼び出しは飛ばされ、その run は成功で終わらない。
+  選ばれなかった呼び出しは run を失敗にしないので、gate は、run が `success` ならその job も読み、走るべきで合否に数える検査の job（結果を Pull Request へ書くだけの `comment` を除く）がすべて在って成功していなければ落とす
 - **宣言は base の commit と merge の結果から読む。** gate と job `select` は、`checks.json` と `branches.json` を、Pull Request の
   base の commit（merge commit `github.sha` の第1の親）の木と、workflow の定義の木であるその merge commit の木から読む。どちらかの宣言で走るべき検査は
   走るべきとし、どちらかが合否に数える検査は数える。宣言を1行変えるだけで、Pull Request が自分の検査を省くことはできない
@@ -79,7 +80,8 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
   外すには、先に `removable` を足す Pull Request を入れる。別の検査が引き継ぐときは `successor` に名指す。名指した検査が merge の結果に
   無いか、元より狭い条件で走るなら、gate はこれも失敗にする
 - **gate を `removable` を知らない版へ戻すには、Pull Request が2つ要る。** gate は merge の結果のコードで動いて base の `checks.json` を読み、知らない
-  key を拒むので、base に key が残る間は1つの取り消しでは失敗する。先に `removable` をすべて外す Pull Request を入れ、その後に残りを戻す。`successor` も同じ
+  key を拒むので、base に key が残る間は1つの取り消しでは失敗する。先に `removable` をすべて、同じ検査の `successor` と一緒に外す Pull Request を入れ、その後に残りを戻す。
+  `successor` だけを知らない版へ戻すなら、先に `successor` をすべて外せば足りる
 - **gate は走るべき検査を一度だけ決め、その run を問い合わせる。** job `ci-gate`（`make ci-gate-poll`）は、起動した時に一度だけ、走るべき検査を
   `make ci-changes` と同じ規則で決め、その後20秒ごとに Pull Request の head の SHA の `pull_request` の workflow の run を問い合わせる。workflow の
   ファイルごとに最新の run（その最後の attempt）の結論で判定する。commit status と check run は読まない。job の `permissions` は `actions: read`・`contents: read`・
@@ -116,7 +118,7 @@ workflow から走る）。`line-verify.yaml`（印 `# branch-set: lines`）は�
 `line-gate`（`make ci-line-poll`）が1つの context で報告する（ADR-0603 決定37・38）。宣言は push した commit の
 木から読む。
 
-- 合格は、それらの検査の run がすべて `success` のときだけである。push 以外のイベントと、線でない ref では失敗する
+- 合格は、それらの検査の run がすべて `success` で、束ねる workflow では、その run の中でそれらの検査の job が `comment` を除いてすべて成功したときだけである。push 以外のイベントと、線でない ref では失敗する
 - 同じ線へ後の push が来ると、前の push の各検査の run と `line-verify.yaml` の run は取り消される
 - デプロイブランチごとの ruleset（`<branch>`）は `line-gate` を required とし、`ci-gate` を required と
   しない。昇格の Pull Request の head は線の先頭の commit で、その push の `line-gate` を待つ。線の先頭に
@@ -253,7 +255,7 @@ workflow は自身の条件で skip しない（ADR-0603 決定16・17・19）�
   group は、Pull Request と push では ref で、ほかのイベントでは run で分け、同じ run が取り除いた後の木でもう一度呼ぶ検査では入力 `remove_samples` でも分ける。
   呼ばれた workflow の group は呼び手の `github` で評価される。job は `concurrency` を持たず、`workflow_call` だけで起動する workflow は最上位の `concurrency` も持たない。
   その run の取り消しは呼び手の group が担う
-- **取り除いた後の木でも呼ばれる。** `removed-tree-verify.yaml` が入力 `remove_samples: true` で呼ぶ workflow は、checkout のすべての直後に取り除きの差分を当てる step を持ち、その回は Pull Request へ結果を書かず、artifact の名前を入力で分ける。呼ぶ検査と除外は `scripts/lib/removedtree` が持ち、形は `required-check-lint` が見る（[scripts/README.md](../../scripts/README.md) の `lib/removedtree/` の行） <!-- remover:line -->
+- **取り除いた後の木でも呼ばれる。** `removed-tree-verify.yaml` か `removed-tree-rest.yaml` が入力 `remove_samples: true` で呼ぶ workflow は、checkout のすべての直後に呼び手の取り除きの差分を当てる step を持ち、その回は Pull Request へ結果を書かず、artifact の名前を入力で分ける。呼ぶ検査と除外は `scripts/lib/removedtree` が持ち、形は `required-check-lint` が見る（[scripts/README.md](../../scripts/README.md) の `lib/removedtree/` の行） <!-- remover:line -->
 - **既定ブランチの code scanning は、線への push の run が更新する。** 既定ブランチは線のどれかである。code scanning へ SARIF を
   送る workflow は、自身の `push` に線を path で絞らずに含む。ほかの workflow に呼ばれることは数えない。送信の失敗を許すのは
   Pull Request だけにする（`continue-on-error: ${{ github.event_name == 'pull_request' }}`）。code scanning の障害で merge を止めず、ほかの起動では run を落として、
@@ -571,8 +573,8 @@ environment `admin-unlock` の下で unlock の role を assume して、workloa
 - **自動では起動しない。** 残った lock は apply が途中で止まった信号であり、外す前に人が止まった run の
   ログを見る。push でも起動しない —— merge のたびに lock を消す経路になる
 - **外した後、lock で落ちた apply の run を「Re-run all jobs」で再実行する。** `admin` の先頭の
-  commit のままなら `refuse-stale` を通る。「Re-run failed jobs」では成功した identity root の job が新しい attempt に
-  入らず、次の昇格の受付（ADR-0603 決定40）が、最新の attempt で identity と workload の両方の成功を見つけられない
+  commit のままなら `refuse-stale` を通る。「Re-run failed jobs」では成功した identity root の job は走り直さない。
+  新しい attempt の一覧には元の開始時刻と結果のまま載るので、最新の attempt に identity の成功が在っても、その attempt で適用したことを示さない
 - **`admin` から起動する**（`gh workflow run terraform-unlock.yaml --ref admin`）。hotfix の間も同じである。
   古い commit の拒否（`refuse-stale`）と検出への依存（`unlock-infra-code-gate`）は、apply の job と同じで
   ある。job の `if:` は ref で絞らず、起動できるブランチは environment `admin-unlock-identity` と `admin-unlock` が `admin` だけに
@@ -1037,7 +1039,7 @@ truthy 側へ置く。
 | `terraform-gates.yaml:tf-lint` | 25 | TFLint と静的な Conftest の検査と書式の検査を順に走らせる。95 パーセンタイルの和（4.4 + 1.8 分）に、束ねる前の値の余裕（15 / 4.4）を掛け、5分の倍数へ切り上げた |
 | `infra-code-gate.yaml:infra-code-gate` | 10 | 実測 3分未満 |
 | `notify.yaml:notify`、`tool-outdated-report.yaml:report`、`partitions-drift-report.yaml:report`、`closed-loop-weekly.yaml:weekly` | 15 | 実測できる完了 run が無い |
-| `repo-lint.yaml:repo-lint` | 30 | 完了 run がまだ無い。木の全体か宣言を読む軽い検査（部分は `.github/settings/checks.json` の repo-lint の parts）を1つの job で順に走らせる。束ねる前の各 job の直近の所要（1〜2分）の和に、準備を1回に減らした分を見込んで置く |
+| `repo-lint.yaml:repo-lint` | 30 | 実測は最大 168 秒。軽い検査はこの job の部分として足すので、その分の余裕を置く。木の全体か宣言を読む軽い検査（部分は `.github/settings/checks.json` の repo-lint の parts）を1つの job で順に走らせる |
 | `go-lint.yaml:go-lint` | 25 | golangci-lint と gofmt を順に走らせる。`tf-lint` と同じ式（3.1 + 1.8 分、余裕は 15 / 3.1） |
 | `deploy-gate-<env>.yaml:detect-infra-code`、`plan-gate.yaml:detect-infra-code`、`terraform-apply.yaml:apply-infra-code-gate`、`terraform-apply.yaml:apply-resource-order-check`、`terraform-apply.yaml:apply-layer-check`、`terraform-apply.yaml:apply-root-check` | 15 | 実測できる完了 run が無い（新設） |
 | `removal-gate.yaml:select`、`plan-gate.yaml:select` | 10 | 実測できる完了 run が無い（新設）。変更の判定（`make ci-changes`）だけを走らせる |
@@ -1053,10 +1055,10 @@ truthy 側へ置く。
 | `sonarcloud.yaml:sonarcloud`、`sonarcloud.yaml:findings` | 15 | 同上（新設） <!-- sonarcloud:line --> |
 | `sonarcloud-branch.yaml:scan` | 15 | `sonarcloud.yaml:sonarcloud` の走査と解析の待ちと同じ（新設） <!-- sonarcloud:line --> |
 | `sample-remove-check.yaml:sample-remove-check` | 15 | 実測 約2分 <!-- remover:line --> |
-| `sample-remove-scan.yaml:partial-removal` | 25 | 完了 run の実測が無い（新設）。取り除きを5回と、一方の区分だけを取り除いた木2つでの宣言と生成物の検査を順に走らせる <!-- remover:line --> |
+| `sample-remove-scan.yaml:partial-removal` | 25 | 完了 run の実測が無い（新設）。取り除きを5回と、一方の区分だけを取り除いた木2つでの宣言と生成物の検査を順に走らせる。取り除き済みの区分がある木では、その区分の段を省く <!-- remover:line --> |
 | `sample-remove-scan.yaml:folded-language` | 25 | 完了 run の実測が無い（新設）。選択ごとの脚で文書の言語を選び、その木で、文書と宣言を読む検査と Go の lint を走らせる <!-- doc-language:line --> |
 | `sample-remove-scan.yaml:folded-language-tree` | 25 | 完了 run の実測が無い（新設）。言語ごとの脚で、すべての区分を4通りの順で取り除いて木を比べ、最後の木で Go のテストを走らせる <!-- doc-language:line --> |
-| `sample-remove-tree.yaml:removed-tf-validate-test`、`sample-remove-tree.yaml:removed-tf-policy` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、`terraform-gates.yaml:tf-validate-test` と同じ範囲、`tf-policy-rego` と `tf-policy-plan` を1つの job にした範囲を走らせる。上限はそれぞれの job と同じに置く <!-- remover:line --> |
+| `sample-remove-scan.yaml:removed-tf-validate-test`、`sample-remove-tree.yaml:removed-tf-policy` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、`terraform-gates.yaml:tf-validate-test` と同じ範囲、`tf-policy-rego` と `tf-policy-plan` を1つの job にした範囲を走らせる。上限はそれぞれの job と同じに置く <!-- remover:line --> |
 | `sample-remove-scan.yaml:removed-tf-lint` | 15 | 完了 run の実測が無い（新設）。取り除いた後の木で、`terraform-gates.yaml:tf-lint`（最初の親と比べる moved-detect を除く）と `infra-code-gate.yaml:infra-code-gate` と同じ検査を走らせる <!-- remover:line --> |
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、Security の4つの道具を1つの job で順に走らせる（`make iac-scan`） <!-- remover:line --> |
 | `iac-scan.yaml:iac-scan` | 40 | Checkov・KICS・Semgrep を順に走らせる。`tf-lint` と同じ式（4.4 + 2.8 + 3.2 分、余裕は 15 / 4.4）。走査の step の上限は1つ10分で、残りを報告の時間に残す |

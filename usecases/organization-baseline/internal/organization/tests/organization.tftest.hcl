@@ -118,6 +118,8 @@ run "policies" {
       data-perimeter-prod-resources  = "SERVICE_CONTROL_POLICY"
       data-perimeter-org-principals  = "RESOURCE_CONTROL_POLICY"
       data-perimeter-prod-principals = "RESOURCE_CONTROL_POLICY"
+      preview-scp                    = "SERVICE_CONTROL_POLICY"
+      preview-rcp                    = "RESOURCE_CONTROL_POLICY"
       ec2-defaults                   = "DECLARATIVE_POLICY_EC2"
       inspector-scans                = "INSPECTOR_POLICY"
       guardduty-enablement           = "GUARDDUTY_POLICY"
@@ -138,6 +140,29 @@ run "policies" {
       Resource = "*"
     }]
     error_message = "離脱と閉鎖の拒否の文書が違います。"
+  }
+
+  # plan.organization_baseline_transition は、ID が plan で決まらない付けを、key の policy と付け先の名前で読む。
+  assert {
+    condition = alltrue([
+      for k, a in aws_organizations_policy_attachment.this :
+      a.policy_id == aws_organizations_policy.this[split("/", k)[0]].id && a.target_id == (
+        startswith(k, "deny-bootstrap-role/") ? aws_organizations_account.this[split("/", k)[1]].id :
+        k == "deny-leave-and-close/root" ? local.root_id : { for n, id in local.ou_ids : lower(n) => id }[split("/", k)[1]]
+      )
+    ])
+    error_message = "付けの key（<policy>/<付け先>）が、付ける policy と付け先を名指していません。"
+  }
+
+  # 予告する文を足した変更は、この2つの期待値をその文に直す。
+  assert {
+    condition     = aws_organizations_policy.this["preview-scp"].content == aws_organizations_policy.this["deny-leave-and-close"].content
+    error_message = "予告する文が無いときの preview-scp は、deny-leave-and-close と同じ文だけを持ちます（organization-baseline/ADR-0101 決定5）。"
+  }
+
+  assert {
+    condition     = aws_organizations_policy.this["preview-rcp"].content == aws_organizations_policy.this["data-perimeter-org-principals"].content
+    error_message = "予告する文が無いときの preview-rcp は、data-perimeter-org-principals と同じ文だけを持ちます（organization-baseline/ADR-0101 決定6）。"
   }
 
   assert {
@@ -364,14 +389,15 @@ run "attachments" {
       } == {
       data-perimeter-org-principals  = toset(["ou-exam-security", "ou-exam-workload"])
       data-perimeter-prod-principals = toset(["ou-exam-prodprod"])
+      preview-rcp                    = toset(["ou-exam-nonprodx"])
     }
-    error_message = "RCP とその付け先が、organization-baseline/ADR-0101 決定6 の表（組織の外の主体の拒否は Security・Workloads、Prod の外の主体の拒否は Prod）と違います。RCP を足すなら、この表にも足します。"
+    error_message = "RCP とその付け先が、organization-baseline/ADR-0101 決定6 の表（組織の外の主体の拒否は Security・Workloads、Prod の外の主体の拒否は Prod、予告は NonProd）と違います。RCP を足すなら、この表にも足します。"
   }
 
   assert {
     condition = {
       for k, a in aws_organizations_policy_attachment.this : k => a.target_id
-      if contains(["deny-state-write", "protect-governance-roles", "deny-root-user", "deny-iam-user", "deny-baseline-stop", "protect-log-vault", "deny-enable-region", "data-perimeter-prod-resources"], split("/", k)[0])
+      if contains(["deny-state-write", "protect-governance-roles", "deny-root-user", "deny-iam-user", "deny-baseline-stop", "protect-log-vault", "deny-enable-region", "data-perimeter-prod-resources", "preview-scp"], split("/", k)[0])
       } == {
       "deny-state-write/security"             = "ou-exam-security"
       "deny-state-write/workloads"            = "ou-exam-workload"
@@ -387,6 +413,7 @@ run "attachments" {
       "deny-enable-region/security"           = "ou-exam-security"
       "deny-enable-region/workloads"          = "ou-exam-workload"
       "data-perimeter-prod-resources/nonprod" = "ou-exam-nonprodx"
+      "preview-scp/nonprod"                   = "ou-exam-nonprodx"
     }
     error_message = "SCP とその付け先が、organization-baseline/ADR-0101 決定5 の表と違います。deny-state-write は、この run の bootstrapping がすべての env でも OU に付きます（同 決定10）。"
   }

@@ -540,6 +540,8 @@ until [ "$(gh pr checks <n> --json bucket --jq '[.[]|select(.bucket=="pending")]
 gh pr checks <n>
 ```
 
+CI が落ち着いたら、利用者に、宛先の先端の木で打つ `make ci-verdict PR=<n>` と、それが 0 で終わったときだけ打つ `gh pr merge <n> --merge --match-head-commit <表示された SHA>` を、この順に示す。0 で終わらなければ merge を依頼しない。
+
 そのうえで、merge の前に訊く。停止の一覧の行5 は merge そのものをユーザーに置くので、緑の検査は問いへの答えでは
 なく、問いの前提である。CI が何と言ったかと実行時の確認が何を見つけたかを報告し、ユーザーに merge を依頼する。
 手順 9 の前に、PR が merge されたことを確かめる。

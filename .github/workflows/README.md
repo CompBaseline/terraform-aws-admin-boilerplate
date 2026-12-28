@@ -64,11 +64,12 @@ only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../s
   `# check-triggers-title:end`), and its top-level `concurrency` (between `# check-triggers-concurrency:begin` and
   `# check-triggers-concurrency:end`) are written from `checks.json` and `branches.json` by `make check-triggers-apply`, and `make check-triggers-check`
   fails on drift (the `check-triggers/` and `lib/checktriggers/` rows of [`scripts/README.md`](../../scripts/README.md)). A check does not skip a job on its own condition
-- **Checks that GitHub's triggers cannot select are started by a grouping workflow.** The checks whose `select` is `removal` are started together by
+- **Checks that GitHub's triggers cannot select are started by a grouping workflow.** The checks that have `select` are started together by
   `removal-gate.yaml`, and the plan checks (those with `plan_env`) by `plan-gate.yaml`.
   Job `select` (`make ci-changes`) judges with the same rules as the gate, and the per-check job `call-<name>` calls only the selected ones via `workflow_call`.
   `plan-gate.yaml` calls plan only after `detect-infra-code` succeeds ("Dependency on infra-code detection"). The gate receives those checks
-  through the run of the grouping workflow. If `select` does not succeed, the calls are skipped and that run does not end in success
+  through the run of the grouping workflow. If `select` does not succeed, the calls are skipped and that run does not end in success.
+  A call that was not selected does not make the run fail, so when the run is `success` the gate also reads its jobs and fails unless every job of each check that must run and counts toward pass or fail is there and succeeded (except `comment`, which only writes to the Pull Request)
 - **The declaration is read from the base commit and from the merge result.** The gate and job `select` read `checks.json` and `branches.json` from the tree of the Pull Request's
   base commit (the first parent of the merge commit `github.sha`) and from the tree of that merge commit, which the workflow definitions come from. A check that must run by either declaration
   must run, and a check that either counts toward pass/fail is counted. Changing one line of the declaration does not let a Pull Request skip its own check
@@ -77,7 +78,8 @@ only `ci-gate`. Which checks run on which paths is owned by [`checks.json`](../s
   without the mark, first land a Pull Request that adds `removable`. When another check takes over the inspection, name it in `successor`; the gate then
   also fails when the named check is absent from the merge result or runs under narrower conditions
 - **Reverting the gate to a version that does not know `removable` takes two Pull Requests.** The gate runs the code of the merge result and reads base's `checks.json`, and it rejects unknown
-  keys, so a single revert fails while base still has the key. First land a Pull Request that removes every `removable`, then revert the rest. The same holds for `successor`
+  keys, so a single revert fails while base still has the key. First land a Pull Request that removes every `removable`, together with the `successor` of the same check, then revert the rest.
+  To revert to a version that does not know `successor` only, removing every `successor` first is enough
 - **The gate decides the checks that must run once and queries their runs.** Job `ci-gate` (`make ci-gate-poll`) decides, once at start, the checks that must run with the same
   rules as `make ci-changes`, and then every 20 seconds queries the `pull_request` workflow runs for the Pull Request's head SHA. It judges by the conclusion
   of the newest run (its latest attempt) per workflow file. It reads no commit statuses or check runs. The job's `permissions` are only `actions: read`, `contents: read`,
@@ -115,7 +117,7 @@ that grouping workflow). `line-verify.yaml` (marker `# branch-set: lines`) queri
 `line-gate` (`make ci-line-poll`) reports in one context (ADR-0603 decisions 37 and 38). The declaration is read from the tree of the pushed
 commit.
 
-- It passes only when the run of every one of those checks is `success`. It fails on events other than push and on refs that are not lines
+- It passes only when the run of every one of those checks is `success`, and, for a grouping workflow, every job of those checks except `comment` succeeded in that run. It fails on events other than push and on refs that are not lines
 - When a later push arrives at the same line, the earlier push's runs of each check and of `line-verify.yaml` are cancelled
 - The ruleset of each deploy branch (`<branch>`) requires `line-gate` and does not require
   `ci-gate`. The head of a promotion Pull Request is the tip commit of the line, and it waits for the `line-gate` of that push. A commit that did not become
@@ -252,7 +254,7 @@ the workflow does not skip on its own conditions (ADR-0603 decisions 16, 17, and
   The group is separated by ref for Pull Requests and pushes and by run for other events, and, for the checks the same run calls again on the removed tree, also by input `remove_samples`.
   The group of a called workflow is evaluated with the caller's `github`. Jobs have no `concurrency`, and a workflow that triggers only on `workflow_call` has no top-level `concurrency` either;
   cancellation of its run is handled by the caller's group
-- **They are called on the removed tree too.** A workflow called by `removed-tree-verify.yaml` with input `remove_samples: true` has, immediately after every checkout, a step that applies the removal diff; that pass does not write results to the Pull Request and separates artifact names by input. The checks called and the exclusions are owned by `scripts/lib/removedtree`, and the shape is checked by `required-check-lint` (the `lib/removedtree/` row of [scripts/README.md](../../scripts/README.md)) <!-- remover:line -->
+- **They are called on the removed tree too.** A workflow called by `removed-tree-verify.yaml` or `removed-tree-rest.yaml` with input `remove_samples: true` has, immediately after every checkout, a step that applies the caller's removal diff; that pass does not write results to the Pull Request and separates artifact names by input. The checks called and the exclusions are owned by `scripts/lib/removedtree`, and the shape is checked by `required-check-lint` (the `lib/removedtree/` row of [scripts/README.md](../../scripts/README.md)) <!-- remover:line -->
 - **Code scanning on the default branch is updated by the runs on pushes to the lines.** The default branch is one of the lines. A workflow that sends SARIF
   to code scanning includes the lines in its own `push` without path filtering; being called by another workflow does not count. A failed upload is tolerated
   only on a Pull Request (`continue-on-error: ${{ github.event_name == 'pull_request' }}`): an outage of code scanning does not block a merge, and on other triggers the run fails so that
@@ -569,8 +571,8 @@ runner failure, the lock file remains and later applies fail to acquire the lock
 - **It is not triggered automatically.** A remaining lock is a signal that an apply stopped midway, and before removing it a human looks at the stopped run's
   log. It does not trigger on push either — that would become a path that deletes the lock on every merge
 - **After removing it, rerun the apply run that failed on the lock with "Re-run all jobs".** If `admin`'s tip
-  commit is unchanged, it passes `refuse-stale`. With "Re-run failed jobs", the succeeded identity root job does not enter the new attempt,
-  and the next promotion admission (ADR-0603 decision 40) cannot find success of both identity and workload in the latest attempt
+  commit is unchanged, it passes `refuse-stale`. With "Re-run failed jobs", the succeeded identity root job does not run again.
+  The new attempt lists it with its original start time and result, so an identity success in the latest attempt does not show that identity was applied in that attempt
 - **Dispatch from `admin`** (`gh workflow run terraform-unlock.yaml --ref admin`). The same holds during a hotfix.
   Refusal of old commits (`refuse-stale`) and the dependency on detection (`unlock-infra-code-gate`) are the same as the apply job.
   The job `if:` does not filter by ref; the branches it can be dispatched from are limited to `admin` only by environments `admin-unlock-identity` and `admin-unlock`.
@@ -1033,7 +1035,7 @@ yet gets 15 minutes.
 | `terraform-gates.yaml:tf-lint` | 25 | Runs TFLint, the static Conftest checks and the formatting check in sequence. The sum of the 95th percentiles (4.4 + 1.8 minutes) with the margin of the value before they were merged (15 / 4.4), rounded up to a multiple of 5 |
 | `infra-code-gate.yaml:infra-code-gate` | 10 | Measured under 3 minutes |
 | `notify.yaml:notify`, `tool-outdated-report.yaml:report`, `partitions-drift-report.yaml:report`, `closed-loop-weekly.yaml:weekly` | 15 | No measurable completed run |
-| `repo-lint.yaml:repo-lint` | 30 | No completed run yet. Runs in sequence, in one job, the light checks that read the whole tree or the declarations (the parts are the repo-lint parts in `.github/settings/checks.json`). Set to the sum of the recent durations (1-2 minutes) of each job before they were bundled, allowing for preparation reduced to once |
+| `repo-lint.yaml:repo-lint` | 30 | Measured at most 168 seconds. Light checks are added to this job as parts, so the limit leaves room for them. Runs in sequence, in one job, the light checks that read the whole tree or the declarations (the parts are the repo-lint parts in `.github/settings/checks.json`). |
 | `go-lint.yaml:go-lint` | 25 | Runs golangci-lint and gofmt in sequence. Computed as for `tf-lint` (3.1 + 1.8 minutes, margin 15 / 3.1) |
 | `deploy-gate-<env>.yaml:detect-infra-code`, `plan-gate.yaml:detect-infra-code`, `terraform-apply.yaml:apply-infra-code-gate`, `terraform-apply.yaml:apply-resource-order-check`, `terraform-apply.yaml:apply-layer-check`, `terraform-apply.yaml:apply-root-check` | 15 | No measurable completed run (new) |
 | `removal-gate.yaml:select`, `plan-gate.yaml:select` | 10 | No measurable completed run (new). Runs only the change judgment (`make ci-changes`) |
@@ -1049,10 +1051,10 @@ yet gets 15 minutes.
 | `sonarcloud.yaml:sonarcloud`, `sonarcloud.yaml:findings` | 15 | Same as above (new) <!-- sonarcloud:line --> |
 | `sonarcloud-branch.yaml:scan` | 15 | Same as the scan and analysis wait of `sonarcloud.yaml:sonarcloud` (new) <!-- sonarcloud:line --> |
 | `sample-remove-check.yaml:sample-remove-check` | 15 | Measured about 2 minutes <!-- remover:line --> |
-| `sample-remove-scan.yaml:partial-removal` | 25 | No measurement of a completed run (new). Runs in sequence five removals and the declaration and generated-artifact checks on two trees with only one area removed <!-- remover:line --> |
+| `sample-remove-scan.yaml:partial-removal` | 25 | No measurement of a completed run (new). Runs in sequence five removals and the declaration and generated-artifact checks on two trees with only one area removed. On a tree where an area is already removed, skips the steps of that area <!-- remover:line --> |
 | `sample-remove-scan.yaml:folded-language` | 25 | No measurement of a completed run (new). Chooses the language of the documents in one leg per choice, and runs the checks that read documents and declarations, and the Go lint, on that tree <!-- doc-language:line --> |
 | `sample-remove-scan.yaml:folded-language-tree` | 25 | No measurement of a completed run (new). Removes every area in four orders in one leg per language, compares the trees, and runs the Go tests on the last one <!-- doc-language:line --> |
-| `sample-remove-tree.yaml:removed-tf-validate-test`, `sample-remove-tree.yaml:removed-tf-policy` | 45 | No measurement of a completed run (new). On the removed tree, runs the same scope as `terraform-gates.yaml:tf-validate-test`, and the scope of `tf-policy-rego` and `tf-policy-plan` combined into one job. Each limit is set the same as the corresponding job <!-- remover:line --> |
+| `sample-remove-scan.yaml:removed-tf-validate-test`, `sample-remove-tree.yaml:removed-tf-policy` | 45 | No measurement of a completed run (new). On the removed tree, runs the same scope as `terraform-gates.yaml:tf-validate-test`, and the scope of `tf-policy-rego` and `tf-policy-plan` combined into one job. Each limit is set the same as the corresponding job <!-- remover:line --> |
 | `sample-remove-scan.yaml:removed-tf-lint` | 15 | No measurement of a completed run (new). On the removed tree, runs the same checks as `terraform-gates.yaml:tf-lint` (excluding moved-detect, which compares against the first parent) and `infra-code-gate.yaml:infra-code-gate` <!-- remover:line --> |
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | No measurement of a completed run (new). On the removed tree, runs the four Security tools in sequence in one job (`make iac-scan`) <!-- remover:line --> |
 | `iac-scan.yaml:iac-scan` | 40 | Runs Checkov, KICS and Semgrep in sequence. Computed as for `tf-lint` (4.4 + 2.8 + 3.2 minutes, margin 15 / 4.4). Each scan step is limited to 10 minutes, which leaves the rest of the job time to report |

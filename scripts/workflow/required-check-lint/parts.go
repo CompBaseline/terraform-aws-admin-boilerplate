@@ -10,9 +10,11 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"scripts/lib/checksdecl"
+	"scripts/lib/commentjob" // remover:line
 	"scripts/lib/gomodules"
 	"scripts/lib/lintreport"
 	"scripts/lib/removedtree" // remover:line
+	"scripts/lib/yamlnode"
 )
 
 // partRefInIf は、step の if: の中で選び（[checksdecl.PartsRun]）の中身を名指す字面。部分の名前を1つ目の部分一致で取る。
@@ -54,10 +56,10 @@ func workflowPartsFindings(c checksdecl.Check, d wfDoc, download gomodules.Downl
 	for _, p := range c.Parts {
 		want[checksdecl.PartRef(c.Name, p.Name)] = checksdecl.PartSelection(c.Name, p.Name)
 	}
-	_, on := lookup(d.root, "on")
-	_, call := lookup(on, "workflow_call")
-	_, inputs := lookup(call, "inputs")
-	if k, _ := lookup(inputs, "selected"); k != nil {
+	_, on := yamlnode.Lookup(d.root, "on")
+	_, call := yamlnode.Lookup(on, "workflow_call")
+	_, inputs := yamlnode.Lookup(call, "inputs")
+	if k, _ := yamlnode.Lookup(inputs, "selected"); k != nil {
 		add(k.Line, "入力 selected を持てません。部分は step `%s` が選び、呼び手は選びを渡しません", checksdecl.SelectStep)
 	}
 	seen := map[string]bool{}
@@ -93,7 +95,7 @@ type partProblem struct {
 func selectStepSpec(d wfDoc) pollSpec {
 	s := selectSpec
 	// 取り除いた後の木で走らせる入力が真なら選ばない。選べば、その木を一部の部分しか見ない。
-	if inputFinding(d) == "" {
+	if commentjob.InputFinding(d.root) == "" {
 		s.cond += " && !inputs." + removedtree.Input
 	}
 	return s
@@ -118,8 +120,8 @@ func selectStepFindings(d wfDoc, j wfJob, download gomodules.Download, add func(
 	rest := steps.Content[generatedTriple(d, j, steps):]
 	shapes := pollShapes(selectStepSpec(d), goNoCache, download)
 	// remover:begin
-	// checkout の直後の step は、取り除きを当てる形かを [removedCalledFindings] が見る。
-	if len(rest) > 1 && applyStep(rest[1]) {
+	// checkout の直後の step が、呼ばれる組の artifact を当てるかは [removedCalledFindings] が見る。
+	if len(rest) > 1 && slices.ContainsFunc(removedtree.Groups(), func(g removedtree.Group) bool { return applyStep(rest[1], g.Artifact()) }) {
 		rest = slices.Concat(rest[:1], rest[2:])
 	}
 	// remover:end
@@ -131,22 +133,22 @@ func selectStepFindings(d wfDoc, j wfJob, download gomodules.Download, add func(
 func passesSelection(j wfJob) bool {
 	_, steps := j.get("steps")
 	return selectionOutput(j) && steps != nil && slices.ContainsFunc(steps.Content, func(st *yaml.Node) bool {
-		_, v := lookup(st, "if")
-		return strings.Contains(scalarValue(v), checksdecl.PartsRun)
+		_, v := yamlnode.Lookup(st, "if")
+		return strings.Contains(yamlnode.Scalar(v), checksdecl.PartsRun)
 	})
 }
 
 // selectionOutput は、job j の出力 run が、選びの step の出力そのものかを返します。
 func selectionOutput(j wfJob) bool {
 	_, outputs := j.get("outputs")
-	_, run := lookup(outputs, "run")
-	return scalarValue(run) == "${{ "+checksdecl.PartsRun+" }}"
+	_, run := yamlnode.Lookup(outputs, "run")
+	return yamlnode.Scalar(run) == "${{ "+checksdecl.PartsRun+" }}"
 }
 
 // jobPartRefs は、job j の id と run を持つ step が選ぶ部分の字面と、選びを読む step を持つかと、選びの違反を返します。want は
 // [stepPartRef] と同じ。
 func jobPartRefs(j wfJob, want map[string]string) (refs []string, reads bool, problems []partProblem) {
-	_, steps := lookup(j.node, "steps")
+	_, steps := yamlnode.Lookup(j.node, "steps")
 	if steps == nil || steps.Kind != yaml.SequenceNode {
 		return nil, false, nil
 	}
@@ -165,11 +167,11 @@ func jobPartRefs(j wfJob, want map[string]string) (refs []string, reads bool, pr
 // stepPartRef は、step st の if: が選びを読むなら、それが選ぶ部分の字面を返します。if: が宣言の部分（want: 字面 →
 // 選びの式）の選びの式を末尾にちょうど1つ持つ形でなければ、その行と理由の文を返す。選びを読まない step は空を返す。
 func stepPartRef(st *yaml.Node, want map[string]string) (ref string, line int, msg string) {
-	_, v := lookup(st, "if")
+	_, v := yamlnode.Lookup(st, "if")
 	if v == nil || v.Kind != yaml.ScalarNode || !strings.Contains(v.Value, checksdecl.PartsRun) {
 		return "", 0, ""
 	}
-	cond := strings.TrimSpace(unwrapExpr(v.Value))
+	cond := strings.TrimSpace(yamlnode.UnwrapExpr(v.Value))
 	refs := partRefInIf.FindAllStringSubmatch(cond, -1)
 	if len(refs) != 1 {
 		return "", v.Line, fmt.Sprintf("選びを読む if: は、部分の選びの式をちょうど1つ持ちます（%d 個）", len(refs))
@@ -187,8 +189,8 @@ func stepPartRef(st *yaml.Node, want map[string]string) (ref string, line int, m
 
 // runStep は、step が id と run を持つ（判定の step が結果を読む検査の step の形）かを返します。
 func runStep(st *yaml.Node) bool {
-	_, id := lookup(st, "id")
-	_, run := lookup(st, "run")
+	_, id := yamlnode.Lookup(st, "id")
+	_, run := yamlnode.Lookup(st, "run")
 	return id != nil && id.Kind == yaml.ScalarNode && id.Value != "" && run != nil
 }
 

@@ -187,6 +187,8 @@ scripts/lib/tfregion/                      @Tomy-ch
 .github/workflows/sample-remove-check.yaml @Tomy-ch
 .github/workflows/sample-remove-scan.yaml  @Tomy-ch
 .github/workflows/sample-remove-tree.yaml  @Tomy-ch
+.github/workflows/removed-tree-verify.yaml @Tomy-ch
+.github/workflows/removed-tree-rest.yaml   @Tomy-ch
 .github/workflows/removal-gate.yaml       @Tomy-ch
 # gate が select の検査を選ぶ判定と、その範囲の宣言（ADR-0603 決定17）。判定を狭めると、取り除いた後の木の検査を省いて通る。
 scripts/lib/removaltouch/                  @Tomy-ch

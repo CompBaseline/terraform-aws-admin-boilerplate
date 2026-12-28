@@ -64,7 +64,7 @@ func HandoverGaps(c Check, tree Decl) []string {
 	if next.PlanEnv != "" {
 		gaps = append(gaps, "plan_env を持つ")
 	}
-	if next.Select != "" && next.Select != c.Select {
+	if !selectCovers(next.Select, c.Select) {
 		gaps = append(gaps, fmt.Sprintf("select が %q", next.Select))
 	}
 	for _, role := range []string{BaseLine, BaseDeploy} {
@@ -73,6 +73,12 @@ func HandoverGaps(c Check, tree Decl) []string {
 		}
 	}
 	return append(gaps, pathGaps(c, next)...)
+}
+
+// selectCovers は、select が next の検査が、select が old の検査の走る変更のすべてで選ばれるかを返します。取り除きの機構を変える
+// 変更は、どれも取り除きに関わる。
+func selectCovers(next, old string) bool {
+	return next == "" || next == old || next == SelectRemoval && old == SelectRemovalTool
 }
 
 func pathGaps(c, next Check) []string {

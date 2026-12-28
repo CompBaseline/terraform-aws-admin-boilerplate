@@ -96,7 +96,7 @@ func calledDocs(t *testing.T) map[string]wfDoc {
 
 func groupDecl() checksdecl.Decl {
 	r1, r2 := declCheck("r1", "r1.yaml", checksdecl.ScopeTree, true), declCheck("r2", "r2.yaml", checksdecl.ScopeTree, true)
-	r1.Select, r2.Select = checksdecl.SelectRemoval, checksdecl.SelectRemoval
+	r1.Select, r2.Select = checksdecl.SelectRemoval, checksdecl.SelectRemovalTool
 	p1 := declCheck("p1", "p1.yaml", checksdecl.ScopeChange, true)
 	p1.PlanEnv = "dev"
 	return checksdecl.Decl{Checks: []checksdecl.Check{r1, declCheck("a", "a.yaml", checksdecl.ScopeTree, true), p1, r2}}

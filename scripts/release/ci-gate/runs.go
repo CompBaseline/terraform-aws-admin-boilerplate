@@ -62,6 +62,7 @@ type runsQuery struct {
 type rateInfo struct {
 	remaining int
 	reset     time.Time
+	at        time.Time // 応答の Date。無ければ零
 }
 
 // rateLimitedError は、rate limit で待つべき応答。reset が零でなければその時刻まで、零なら retryAfter だけ待つ。
@@ -90,11 +91,17 @@ type runsAPI struct {
 	created runCreated
 	pull    pullReader
 	jobs    jobsLister
+	info    infoReader
+	tip     func(ctx context.Context, branch string) (string, error)
+	// sample:begin
+	autoMerge func(ctx context.Context) (bool, error)
+	// sample:end
 }
 
 // ghAPI は、GitHub の API を読む runsAPI を返す。base は REST の、graphql は GraphQL の URL、repo は owner/name。
 func ghAPI(client *http.Client, base, graphql, repo, token string) runsAPI {
-	root := strings.TrimSuffix(base, "/") + "/repos/" + repo + "/actions/runs"
+	repoRoot := strings.TrimSuffix(base, "/") + "/repos/" + repo
+	root := repoRoot + "/actions/runs"
 	return runsAPI{
 		list: func(ctx context.Context, q runsQuery) ([]wfRun, rateInfo, error) {
 			return ghRuns(ctx, client, root, token, q)
@@ -105,9 +112,18 @@ func ghAPI(client *http.Client, base, graphql, repo, token string) runsAPI {
 		pull: func(ctx context.Context, number int) (pullState, error) {
 			return ghPull(ctx, client, graphql, repo, token, number)
 		},
-		jobs: func(ctx context.Context, id int64, attempt int) ([]runJob, int, error) {
+		jobs: func(ctx context.Context, id int64, attempt int) ([]runJob, error) {
 			return ghJobs(ctx, client, root, token, id, attempt)
 		},
+		info: func(ctx context.Context, number int) (pullInfo, error) {
+			return ghPullInfo(ctx, client, repoRoot, token, number)
+		},
+		tip: func(ctx context.Context, branch string) (string, error) {
+			return ghTip(ctx, client, repoRoot, token, branch)
+		},
+		// sample:begin
+		autoMerge: func(ctx context.Context) (bool, error) { return ghAutoMerge(ctx, client, repoRoot, token) },
+		// sample:end
 	}
 }
 
@@ -282,6 +298,9 @@ func (e transientError) Unwrap() []error { return []error{errTransient, e.err} }
 // readRate は、応答の x-ratelimit-remaining と x-ratelimit-reset を読む。無いか読めなければ remaining は -1。
 func readRate(h http.Header) rateInfo {
 	r := rateInfo{remaining: -1}
+	if at, err := http.ParseTime(h.Get("Date")); err == nil {
+		r.at = at
+	}
 	if v, err := strconv.Atoi(h.Get("X-RateLimit-Remaining")); err == nil {
 		r.remaining = v
 	}
