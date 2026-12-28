@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"scripts/lib/egressdecl"
+	"scripts/lib/lineshape"
 	"scripts/lib/xerrors"
 )
 
@@ -213,12 +214,22 @@ var contractTools = []struct {
 	{toolSettings, sourceReasons},
 }
 
-// contractReasons は、先頭の受付の道具（[contractTools]）の contract を tipDir（先頭の宣言を置いた木）で起動し、
-// その行を merge の木の workflow と照らします。
-func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows) []string {
+// entryRemoval は、取り除きの検証を別に持つ木について、出所の検査が探すものを出す repo-settings の入口。
+const entryRemoval = "contract-removal"
+
+// settingsUsage は、repo-settings が知らない入口に返す文の頭。
+const settingsUsage = "usage: repo-settings <"
+
+// contractReasons は、先頭の受付の道具（[contractTools]）を tipDir（先頭の宣言を置いた木）で起動し、契約の行を merge の木の workflow と
+// 照らします。
+func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape) []string {
 	var reasons []string
 	for _, ct := range contractTools {
 		tool := ct.name
+		if tool == toolSettings && shape != lineshape.Bundled {
+			reasons = append(reasons, removalReasons(d, tipDir, bins[tool], wf, shape)...)
+			continue
+		}
 		out, code, err := d.exec(bins[tool], tipDir, nil, "contract")
 		switch {
 		case err != nil:
@@ -237,6 +248,45 @@ func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflow
 			continue
 		}
 		reasons = append(reasons, ct.check(lines, wf)...)
+	}
+	return reasons
+}
+
+// removalReasons は、先頭の repo-settings の [entryRemoval] の行を照らします。線の検証の event と job を必須とし、[lineshape.Separate] では
+// 取り除きの検証にも同じ2行を求め、[lineshape.Stripped] では取り除きの検証の行を照らさない。
+func removalReasons(d deps, tipDir, bin string, wf *workflows, shape lineshape.Shape) []string {
+	out, code, err := d.exec(bin, tipDir, nil, entryRemoval)
+	switch {
+	case err != nil:
+		return []string{fmt.Sprintf("%s を起動できません: %v", toolSettings, err)}
+	case code != 0 && strings.Contains(out, settingsUsage):
+		return []string{fmt.Sprintf("先頭の %s が %s の入口を持ちません。先に、取り除きの検証を求める受付を、このデプロイブランチへ昇格してください", toolSettings, entryRemoval)}
+	case code != 0:
+		return []string{fmt.Sprintf("先頭の %s %s が失敗しました: %s", toolSettings, entryRemoval, lastLines(out, 3))}
+	}
+	want := []string{lineshape.GateWorkflow}
+	if shape == lineshape.Separate {
+		want = append(want, lineshape.RemovalWorkflow)
+	}
+	named := map[string]bool{}
+	var lines []string
+	for _, l := range contractLines(out, toolSettings) {
+		f := strings.Fields(l)
+		if len(f) == 3 && f[1] == lineshape.RemovalWorkflow && shape == lineshape.Stripped {
+			continue
+		}
+		if len(f) == 3 {
+			named[f[0]+" "+f[1]] = true
+		}
+		lines = append(lines, l)
+	}
+	reasons := sourceReasons(lines, wf)
+	for _, w := range want {
+		for _, kind := range []string{"event", "job"} {
+			if !named[kind+" "+w] {
+				reasons = append(reasons, fmt.Sprintf("先頭の %s %s が、%s の %s の行を出しません", toolSettings, entryRemoval, w, kind))
+			}
+		}
 	}
 	return reasons
 }

@@ -59,6 +59,8 @@ The names the three cluster skills and their references use are the headings of 
   (ADR-0603 decision 17).
 - Run helper scripts with `/usr/bin/python3 -I` (`.claude/skills/cluster-worker/references/local-checks.md` §8).
 - The declared required checks are in `.github/settings/checks.json`.
+- The merge check: `make ci-verdict PR=<number>`. It reads the CI of a Pull Request into a line, for every check the declaration
+  selects. It does not accept a deployment branch as the base (use the promotion steps). Run it in a tree at the tip of the base; it refuses when the tools differ.
 - Trivy and other tools put findings in PR comments (`.github/workflows/trivy-fs.yaml`). When Trivy in the PR checks shows
   NEUTRAL with "configuration not found", it is a note that the trivy scan did not run by paths and code scanning has nothing
   to compare against; it is not a finding. Confirm that the PR comments have no findings, and write so.

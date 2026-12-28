@@ -25,6 +25,8 @@ variables {
   apply_output_bucket_arn = "arn:aws:s3:::tabp-dev-tfapply-123456789012-ap-northeast-1-an"
   break_glass_arns        = ["arn:aws:iam::123456789012:role/break-glass/tabp-break-glass"]
   provision_service       = false
+
+  service_cost_tag_active = false
   log_archive_account_id  = "333333333333"
   ops_ledger_key_arn      = "arn:aws:kms:ap-northeast-1:333333333333:key/9999abcd-12ab-34cd-56ef-1234567890ab"
 

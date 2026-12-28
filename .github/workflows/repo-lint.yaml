@@ -4,7 +4,7 @@ run-name: ${{ github.event.pull_request && format('pr={0} base={1} action={2}', 
 # check-triggers-title:end
 
 # 木の全体か宣言を読む軽い検査を1つの job に束ねる。部分（.github/settings/checks.json の repo-lint の parts）は、
-# job select が変更から選んだ部分だけを走らせ、空なら全部を走らせる。何をどの部分が見るかは .github/workflows/README.md。
+# step changes が変更から選んだ部分だけを走らせ、空なら全部を走らせる。何をどの部分が見るかは .github/workflows/README.md。
 
 on:
   # check-triggers:begin
@@ -23,7 +23,7 @@ on:
     inputs:
       # remover:begin
       remove_samples:
-        description: サンプルを取り除いた後の木で走らせるか（removed-tree-verify が true で渡す）
+        description: サンプルを取り除いた後の木で走らせるか（removed-tree-rest が true で渡す）
         type: boolean
         default: false
       # remover:end
@@ -38,155 +38,13 @@ concurrency:
 # check-triggers-concurrency:end
 
 jobs:
-  # Pull Request では、変更で走る部分を選ぶ。ほかの起動と、取り除いた後の木では、出力を空にして全部を走らせる。
-  select:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    outputs:
-      run: ${{ steps.changes.outputs.run }}
-    steps:
-      - name: Harden the runner
-        id: harden-runner
-        continue-on-error: true
-        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
-        with:
-          egress-policy: block
-          dns-policy: allowed-domains-only
-          enable-sudo: false
-          allowed-ips: |
-            127.0.0.100
-          allowed-domains: |
-            api.github.com
-            github.com
-            codeload.github.com
-            objects.githubusercontent.com
-            raw.githubusercontent.com
-            release-assets.githubusercontent.com
-            *.actions.githubusercontent.com
-            productionresultssa30.blob.core.windows.net
-            productionresultssa31.blob.core.windows.net
-            productionresultssa32.blob.core.windows.net
-            mise.jdx.dev
-            mise-versions.jdx.dev
-            mise.en.dev
-            aquaproj.github.io
-            proxy.golang.org
-            sum.golang.org
-            index.golang.org
-            storage.googleapis.com
-            dl.google.com
-            go.dev
-            golang.org
-            nodejs.org
-            registry.npmjs.org
-            tuf-repo-cdn.sigstore.dev
-            rekor.sigstore.dev
-            fulcio.sigstore.dev
-            awscli.amazonaws.com
-      - name: Prepare to retry hardening the runner
-        if: steps.harden-runner.outcome != 'success'
-        continue-on-error: true
-        timeout-minutes: 2
-        run: |
-          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
-          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
-          list=/etc/apt/apt-mirrors.txt
-          sources=/etc/apt/sources.list.d/ubuntu.sources
-          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
-          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
-            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
-          else
-            fallback=https://azure.archive.ubuntu.com/ubuntu/
-          fi
-          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
-          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
-          for wait in 0 10 15 20; do
-            sleep "$wait"
-            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
-              exit 0
-            fi
-          done
-          echo "::warning::the agent download source did not respond; retrying anyway"
-          exit 1
-      - name: Harden the runner (retry)
-        id: harden-runner-retry
-        if: steps.harden-runner.outcome != 'success'
-        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
-        with:
-          egress-policy: block
-          dns-policy: allowed-domains-only
-          enable-sudo: false
-          allowed-ips: |
-            127.0.0.100
-          allowed-domains: |
-            api.github.com
-            github.com
-            codeload.github.com
-            objects.githubusercontent.com
-            raw.githubusercontent.com
-            release-assets.githubusercontent.com
-            *.actions.githubusercontent.com
-            productionresultssa30.blob.core.windows.net
-            productionresultssa31.blob.core.windows.net
-            productionresultssa32.blob.core.windows.net
-            mise.jdx.dev
-            mise-versions.jdx.dev
-            mise.en.dev
-            aquaproj.github.io
-            proxy.golang.org
-            sum.golang.org
-            index.golang.org
-            storage.googleapis.com
-            dl.google.com
-            go.dev
-            golang.org
-            nodejs.org
-            registry.npmjs.org
-            tuf-repo-cdn.sigstore.dev
-            rekor.sigstore.dev
-            fulcio.sigstore.dev
-            awscli.amazonaws.com
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version-file: scripts/go.mod
-          cache: true
-          cache-dependency-path: scripts/go.sum
-
-      - name: Fetch Go modules
-        uses: ./.github/actions/go-modules
-        with:
-          cache: "false"
-
-      - name: Select the parts to run
-        id: changes
-        # remover:replace-begin
-        if: github.event_name == 'pull_request' && !inputs.remove_samples
-        # remover:replace-with
-        # = if: github.event_name == 'pull_request'
-        # remover:replace-end
-        env:
-          MERGE_SHA: ${{ github.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_REF: ${{ github.base_ref }}
-        run: make ci-changes RUNNER_MODE=host
-
   repo-lint:
-    needs: select
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
     outputs:
+      run: ${{ steps.changes.outputs.run }}
       actions-lint-comment-status: ${{ steps.actions-lint.outputs.status }}
       actions-lint-comment-title: ${{ steps.actions-lint.outputs.title }}
       docker-lint-comment-status: ${{ steps.docker-lint.outputs.status }}
@@ -316,11 +174,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       # remover:begin
       - name: Apply the sample removal
         if: inputs.remove_samples
         uses: ./.github/actions/apply-sample-removal
+        with:
+          artifact: sample-removal-removed-tree-rest
       # remover:end
 
       # module の cache を持たない。download が上流から取り直すので、go.sum が上流の module と食い違えば tidy-check
@@ -336,6 +197,21 @@ jobs:
         with:
           cache: "false"
 
+      # Pull Request では、変更で走る部分を選ぶ。ほかの起動と、取り除いた後の木では、出力を空にして全部を走らせる。落ちれば
+      # 準備の step が走らず、どの部分も走らないまま判定が落ちる。
+      - name: Select the parts to run
+        id: changes
+        # remover:replace-begin
+        if: github.event_name == 'pull_request' && !inputs.remove_samples
+        # remover:replace-with
+        # = if: github.event_name == 'pull_request'
+        # remover:replace-end
+        env:
+          MERGE_SHA: ${{ github.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: make ci-changes RUNNER_MODE=host
+
       - name: Setup mise and required tools
         id: setup
         uses: ./.github/actions/setup-mise
@@ -346,7 +222,7 @@ jobs:
       # 部分の step は、前の step が落ちても走らせる（落ちた検査の後ろの結果を隠さない）。判定は最後の step が集める。
       - name: Run Actions lint
         id: actions-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:actions-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:actions-lint'))
         shell: bash
         run: |
           set +e
@@ -367,7 +243,7 @@ jobs:
 
       - name: Run hadolint
         id: docker-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:docker-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:docker-lint'))
         shell: bash
         run: |
           set +e
@@ -388,7 +264,7 @@ jobs:
 
       - name: Check the bullfrog inputs match the SSOT
         id: egress-check
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:egress-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:egress-check'))
         shell: bash
         run: |
           set +e
@@ -409,7 +285,7 @@ jobs:
 
       - name: Check actions are pinned
         id: pin-actions-check
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:pin-actions-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:pin-actions-check'))
         shell: bash
         run: |
           set +e
@@ -430,7 +306,7 @@ jobs:
 
       - name: Check base images are pinned
         id: pin-images-check
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:pin-images-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:pin-images-check'))
         shell: bash
         run: |
           set +e
@@ -451,7 +327,7 @@ jobs:
 
       - name: Check runs-on is pinned
         id: pin-runners-check
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:pin-runners-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:pin-runners-check'))
         shell: bash
         run: |
           set +e
@@ -472,7 +348,7 @@ jobs:
 
       - name: Check the settings declarations
         id: repo-settings-check
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:repo-settings-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:repo-settings-check'))
         shell: bash
         run: |
           set +e
@@ -493,7 +369,7 @@ jobs:
 
       - name: Run Markdown lint
         id: md-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         shell: bash
         run: |
           set +e
@@ -515,69 +391,75 @@ jobs:
       # 何を見るかと、なぜ要るかは scripts/README.md の adr-lint 行が持つ。
       - name: Run ADR lint
         id: adr-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         run: make adr-lint RUNNER_MODE=host
 
       # v1.0.0 で削除: #141
       - name: Run plan reference lint
         id: plan-ref-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         run: make plan-ref-lint RUNNER_MODE=host
 
       # 何を見るかと、なぜ要るかは scripts/README.md の skill-lint 行が持つ。
       - name: Run skill lint
         id: skill-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         run: make skill-lint RUNNER_MODE=host
 
       # 何を見るかは scripts/README.md の makefiles-readme 行が持つ。
       - name: Run makefiles readme check
         id: makefiles-readme-check
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         run: make makefiles-readme-check RUNNER_MODE=host
 
       # ホストで起動する入口の区分の印と、道具がその区分の前提を使うコードを持つか。
       # 何を見るかは scripts/README.md の host-entry-lint 行が持つ。
       - name: Run host entry lint
         id: host-entry-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         run: make host-entry-lint RUNNER_MODE=host
 
       # 何を見るかは scripts/README.md の agent-rules 行が持つ。
       - name: Run agent rules check
         id: agent-rules-check
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         run: make agent-rules-check RUNNER_MODE=host
 
       # 何を見るかは scripts/README.md の doc-router-lint 行が持つ。
       - name: Run doc router lint
         id: doc-router-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         run: make doc-router-lint RUNNER_MODE=host
 
       # 何を見るかは scripts/README.md の doc-link-lint 行が持つ。
       - name: Run doc link lint
         id: doc-link-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         run: make doc-link-lint RUNNER_MODE=host
 
       # doc-pair:begin
       # 何を見るかは scripts/README.md の doc-pair-lint 行が持つ。
       - name: Run doc pair lint
         id: doc-pair-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         run: make doc-pair-lint RUNNER_MODE=host
       # doc-pair:end
 
       # 何を見るかと、なぜ要るかは scripts/README.md の ref-record-lint 行が持つ。
       - name: Run reference record lint
         id: ref-record-lint
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
         run: make ref-record-lint RUNNER_MODE=host
+
+      # 何を見るかと、なぜ要るかは scripts/README.md の notification-response-lint 行が持つ。
+      - name: Run notification response lint
+        id: notification-response-lint
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint'))
+        run: make notification-response-lint RUNNER_MODE=host
 
       - name: Run typos
         id: typos
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:hygiene'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:hygiene'))
         shell: bash
         run: |
           set +e
@@ -598,7 +480,7 @@ jobs:
 
       - name: Run editorconfig-checker
         id: editorconfig-check
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:hygiene'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:hygiene'))
         shell: bash
         run: |
           set +e
@@ -619,7 +501,7 @@ jobs:
 
       - name: Tidy (check only)
         id: tidy-check
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:tidy-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:tidy-check'))
         shell: bash
         run: |
           set +e
@@ -658,27 +540,28 @@ jobs:
         shell: bash
         env:
           RESULTS: |
-            actions-lint ${{ steps.actions-lint.outcome == 'skipped' && 'skipped' || steps.actions-lint.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:actions-lint')) && 'selected' || 'unselected' }}
-            docker-lint ${{ steps.docker-lint.outcome == 'skipped' && 'skipped' || steps.docker-lint.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:docker-lint')) && 'selected' || 'unselected' }}
-            egress-check ${{ steps.egress-check.outcome == 'skipped' && 'skipped' || steps.egress-check.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:egress-check')) && 'selected' || 'unselected' }}
-            pin-actions-check ${{ steps.pin-actions-check.outcome == 'skipped' && 'skipped' || steps.pin-actions-check.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:pin-actions-check')) && 'selected' || 'unselected' }}
-            pin-images-check ${{ steps.pin-images-check.outcome == 'skipped' && 'skipped' || steps.pin-images-check.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:pin-images-check')) && 'selected' || 'unselected' }}
-            pin-runners-check ${{ steps.pin-runners-check.outcome == 'skipped' && 'skipped' || steps.pin-runners-check.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:pin-runners-check')) && 'selected' || 'unselected' }}
-            repo-settings-check ${{ steps.repo-settings-check.outcome == 'skipped' && 'skipped' || steps.repo-settings-check.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:repo-settings-check')) && 'selected' || 'unselected' }}
-            md-lint ${{ steps.md-lint.outcome == 'skipped' && 'skipped' || steps.md-lint.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            adr-lint ${{ steps.adr-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            plan-ref-lint ${{ steps.plan-ref-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            skill-lint ${{ steps.skill-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            makefiles-readme-check ${{ steps.makefiles-readme-check.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            host-entry-lint ${{ steps.host-entry-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            agent-rules-check ${{ steps.agent-rules-check.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            doc-router-lint ${{ steps.doc-router-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            doc-link-lint ${{ steps.doc-link-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            doc-pair-lint ${{ steps.doc-pair-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            ref-record-lint ${{ steps.ref-record-lint.outcome }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
-            typos ${{ steps.typos.outcome == 'skipped' && 'skipped' || steps.typos.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:hygiene')) && 'selected' || 'unselected' }}
-            editorconfig-check ${{ steps.editorconfig-check.outcome == 'skipped' && 'skipped' || steps.editorconfig-check.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:hygiene')) && 'selected' || 'unselected' }}
-            tidy-check ${{ steps.tidy-check.outcome == 'skipped' && 'skipped' || steps.tidy-check.outputs.status || 'missing' }} ${{ (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:tidy-check')) && 'selected' || 'unselected' }}
+            actions-lint ${{ steps.actions-lint.outcome == 'skipped' && 'skipped' || steps.actions-lint.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:actions-lint')) && 'selected' || 'unselected' }}
+            docker-lint ${{ steps.docker-lint.outcome == 'skipped' && 'skipped' || steps.docker-lint.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:docker-lint')) && 'selected' || 'unselected' }}
+            egress-check ${{ steps.egress-check.outcome == 'skipped' && 'skipped' || steps.egress-check.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:egress-check')) && 'selected' || 'unselected' }}
+            pin-actions-check ${{ steps.pin-actions-check.outcome == 'skipped' && 'skipped' || steps.pin-actions-check.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:pin-actions-check')) && 'selected' || 'unselected' }}
+            pin-images-check ${{ steps.pin-images-check.outcome == 'skipped' && 'skipped' || steps.pin-images-check.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:pin-images-check')) && 'selected' || 'unselected' }}
+            pin-runners-check ${{ steps.pin-runners-check.outcome == 'skipped' && 'skipped' || steps.pin-runners-check.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:pin-runners-check')) && 'selected' || 'unselected' }}
+            repo-settings-check ${{ steps.repo-settings-check.outcome == 'skipped' && 'skipped' || steps.repo-settings-check.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:repo-settings-check')) && 'selected' || 'unselected' }}
+            md-lint ${{ steps.md-lint.outcome == 'skipped' && 'skipped' || steps.md-lint.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            adr-lint ${{ steps.adr-lint.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            plan-ref-lint ${{ steps.plan-ref-lint.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            skill-lint ${{ steps.skill-lint.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            makefiles-readme-check ${{ steps.makefiles-readme-check.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            host-entry-lint ${{ steps.host-entry-lint.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            agent-rules-check ${{ steps.agent-rules-check.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            doc-router-lint ${{ steps.doc-router-lint.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            doc-link-lint ${{ steps.doc-link-lint.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            doc-pair-lint ${{ steps.doc-pair-lint.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            ref-record-lint ${{ steps.ref-record-lint.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            notification-response-lint ${{ steps.notification-response-lint.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:md-lint')) && 'selected' || 'unselected' }}
+            typos ${{ steps.typos.outcome == 'skipped' && 'skipped' || steps.typos.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:hygiene')) && 'selected' || 'unselected' }}
+            editorconfig-check ${{ steps.editorconfig-check.outcome == 'skipped' && 'skipped' || steps.editorconfig-check.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:hygiene')) && 'selected' || 'unselected' }}
+            tidy-check ${{ steps.tidy-check.outcome == 'skipped' && 'skipped' || steps.tidy-check.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:tidy-check')) && 'selected' || 'unselected' }}
             clean-tree ${{ steps.clean-tree.outcome }} selected
         run: |
           failed=""
@@ -747,11 +630,11 @@ jobs:
           if-no-files-found: ignore
 
   comment:
-    needs: [select, repo-lint]
+    needs: [repo-lint]
     # remover:replace-begin
-    if: always() && github.event_name == 'pull_request' && needs.repo-lint.result != 'skipped' && !inputs.remove_samples
+    if: always() && github.event_name == 'pull_request' && !inputs.remove_samples
     # remover:replace-with
-    # = if: always() && github.event_name == 'pull_request' && needs.repo-lint.result != 'skipped'
+    # = if: always() && github.event_name == 'pull_request'
     # remover:replace-end
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -843,7 +726,7 @@ jobs:
           merge-multiple: true
 
       - name: Comment Actions lint result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:actions-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:actions-lint'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -855,7 +738,7 @@ jobs:
           details-summary: 'Actions lint log'
 
       - name: Comment Dockerfile lint result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:docker-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:docker-lint'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -867,7 +750,7 @@ jobs:
           details-summary: 'hadolint log'
 
       - name: Comment egress result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:egress-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:egress-check'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -879,7 +762,7 @@ jobs:
           details-summary: 'egress log'
 
       - name: Comment pin-actions result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:pin-actions-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:pin-actions-check'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -891,7 +774,7 @@ jobs:
           details-summary: 'pin-actions log'
 
       - name: Comment pin-images result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:pin-images-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:pin-images-check'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -903,7 +786,7 @@ jobs:
           details-summary: 'pin-images log'
 
       - name: Comment pin-runners result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:pin-runners-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:pin-runners-check'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -915,7 +798,7 @@ jobs:
           details-summary: 'pin-runners log'
 
       - name: Comment repo-settings result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:repo-settings-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:repo-settings-check'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -927,7 +810,7 @@ jobs:
           details-summary: 'repo-settings log'
 
       - name: Comment Markdown lint result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:md-lint'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:md-lint'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -939,7 +822,7 @@ jobs:
           details-summary: 'md-lint log'
 
       - name: Comment typos result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:hygiene'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:hygiene'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -951,7 +834,7 @@ jobs:
           details-summary: 'typos log'
 
       - name: Comment editorconfig-checker result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:hygiene'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:hygiene'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:
@@ -963,7 +846,7 @@ jobs:
           details-summary: 'editorconfig-checker log'
 
       - name: Comment tidy result on PR
-        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'repo-lint:tidy-check'))
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && (needs.repo-lint.outputs.run == '' || contains(fromJSON(needs.repo-lint.outputs.run), 'repo-lint:tidy-check'))
         continue-on-error: true
         uses: ./.github/actions/upsert-pr-comment
         with:

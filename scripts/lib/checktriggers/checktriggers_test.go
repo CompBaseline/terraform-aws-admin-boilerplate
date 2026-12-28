@@ -142,7 +142,7 @@ func TestRender(t *testing.T) {
 	// remover:begin
 	t.Run("取り除いた後の木の除外が古ければ失敗する", func(t *testing.T) {
 		t.Parallel()
-		_, err := Render(decl(check(removedtree.Check, nil)), branches(), Events())
+		_, err := Render(decl(check(removedtree.Verify.Check, nil)), branches(), Events())
 		require.ErrorIs(t, err, removedtree.ErrStaleExclusion)
 	})
 	// remover:end
@@ -232,9 +232,21 @@ func Test_put(t *testing.T) {
 
 func TestGroupWorkflow(t *testing.T) {
 	t.Parallel()
-	assert.Empty(t, GroupWorkflow(check("a", nil)))
-	assert.Equal(t, RemovalWorkflow, GroupWorkflow(checksdecl.Check{Select: checksdecl.SelectRemoval}))
-	assert.Equal(t, PlanWorkflow, GroupWorkflow(checksdecl.Check{PlanEnv: "dev"}))
+
+	for name, c := range map[string]struct {
+		check checksdecl.Check
+		want  string
+	}{
+		"束ねない検査は空":                  {check("a", nil), ""},
+		"select が removal の検査":      {checksdecl.Check{Select: checksdecl.SelectRemoval}, RemovalWorkflow},
+		"select が removal-tool の検査": {checksdecl.Check{Select: checksdecl.SelectRemovalTool}, RemovalWorkflow},
+		"plan_env を持つ検査":            {checksdecl.Check{PlanEnv: "dev"}, PlanWorkflow},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, GroupWorkflow(c.check))
+		})
+	}
 }
 
 func Test_layout_topKey(t *testing.T) {
@@ -407,14 +419,19 @@ func Test_addVariants(t *testing.T) {
 		for name := range removedtree.Excluded {
 			cs = append(cs, check(name, nil))
 		}
+		want := map[string]string{"a.yaml": removedtree.Input}
+		for _, name := range removedtree.Verify.Names() {
+			cs = append(cs, check(name, nil))
+			want[name+".yaml"] = removedtree.Input
+		}
 		got := map[string]string{}
 		require.NoError(t, addVariants(got, decl(cs...)))
-		assert.Equal(t, map[string]string{"a.yaml": removedtree.Input}, got)
+		assert.Equal(t, want, got)
 
 		rendered, err := Render(decl(cs...), branches(), Events())
 		require.NoError(t, err)
 		for file, r := range rendered {
-			assert.Equal(t, file == "a.yaml", strings.Contains(r.Concurrency, "inputs."+removedtree.Input), file)
+			assert.Equal(t, want[file] != "", strings.Contains(r.Concurrency, "inputs."+removedtree.Input), file)
 		}
 	})
 }

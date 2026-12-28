@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -138,7 +139,7 @@ func Test_writeEmails(t *testing.T) {
 		t.Parallel()
 
 		f := emailsWorld(t, "", desiredValue)
-		require.NoError(t, writeEmails(testClient(f, "ssm put-parameter"), testProject, desired))
+		require.NoError(t, writeEmails(testClient(f, "ssm put-parameter"), testProject, desired, true))
 		assert.Equal(t, []string{putParam(desiredValue)}, f.writes())
 		assert.Equal(t, []string{"ssm put-parameter", "ssm get-parameter"}, f.ops())
 	})
@@ -148,7 +149,7 @@ func Test_writeEmails(t *testing.T) {
 
 		f := emailsWorld(t, "", desiredValue)
 		f.after[putParam(desiredValue)]["ssm get-parameter --name "+paramName] = paramResponse(`{"security":"sec@x.y"}`)
-		require.ErrorIs(t, writeEmails(testClient(f, "ssm put-parameter"), testProject, desired), errVerify)
+		require.ErrorIs(t, writeEmails(testClient(f, "ssm put-parameter"), testProject, desired, true), errVerify)
 	})
 
 	t.Run("読み直して無ければ errVerify", func(t *testing.T) {
@@ -156,7 +157,7 @@ func Test_writeEmails(t *testing.T) {
 
 		f := emailsWorld(t, "", desiredValue)
 		f.after[putParam(desiredValue)]["ssm get-parameter --name "+paramName] = fail(t, notFound)
-		require.ErrorIs(t, writeEmails(testClient(f, "ssm put-parameter"), testProject, desired), errVerify)
+		require.ErrorIs(t, writeEmails(testClient(f, "ssm put-parameter"), testProject, desired, true), errVerify)
 	})
 
 	t.Run("読み直した値が読めなければ errParameterUnreadable", func(t *testing.T) {
@@ -164,14 +165,14 @@ func Test_writeEmails(t *testing.T) {
 
 		f := emailsWorld(t, "", desiredValue)
 		f.after[putParam(desiredValue)]["ssm get-parameter --name "+paramName] = paramResponse("broken")
-		require.ErrorIs(t, writeEmails(testClient(f, "ssm put-parameter"), testProject, desired), errParameterUnreadable)
+		require.ErrorIs(t, writeEmails(testClient(f, "ssm put-parameter"), testProject, desired, true), errParameterUnreadable)
 	})
 
 	t.Run("書き込みが落ちれば読み直さない", func(t *testing.T) {
 		t.Parallel()
 
 		f := newFakeAWS(t, map[string]awsResult{putParam(desiredValue): fail(t, "denied")})
-		require.ErrorIs(t, writeEmails(testClient(f, "ssm put-parameter"), testProject, desired), errAWSFailed)
+		require.ErrorIs(t, writeEmails(testClient(f, "ssm put-parameter"), testProject, desired, true), errAWSFailed)
 		assert.Equal(t, []string{"ssm put-parameter"}, f.ops())
 	})
 }
@@ -842,4 +843,225 @@ func Test_changePrimaryEmail(t *testing.T) {
 		_, err := change(t, f, "ABC123\n")
 		require.ErrorIs(t, err, errVerify)
 	})
+}
+
+func createParam(value string) string {
+	return strings.Replace(putParam(value), " --overwrite", "", 1)
+}
+
+// current が空なら、parameter は存在しない。
+func noOrgWorld(t *testing.T, current string) *fakeAWS {
+	t.Helper()
+
+	f := emailsWorld(t, current, desiredValue)
+	f.responses["organizations list-accounts"] = noOrg(t, "ListAccounts")
+	f.responses["sts get-caller-identity"] = ok(callerUser)
+	f.responses[createParam(desiredValue)] = ok(`{"Version":1}`)
+	f.onWrite(createParam(desiredValue), map[string]awsResult{"ssm get-parameter --name " + paramName: paramResponse(desiredValue)})
+
+	return f
+}
+
+func Test_putMemberEmails_beforeOrg(t *testing.T) {
+	t.Parallel()
+
+	const emails = "la@x.y\nsec@x.y\n"
+
+	putInput := func(t *testing.T, f *fakeAWS, account, input string) (string, error) {
+		t.Helper()
+
+		term, out := tty(input)
+		term.hidden = hiddenLines(account)
+		c := testClient(f, "ssm put-parameter")
+		c.beforeOrg = true
+		err := putMemberEmails(testOptions(), c, term, testOrg(t))
+
+		return out.String(), err
+	}
+
+	put := func(t *testing.T, f *fakeAWS, account string) (string, error) {
+		t.Helper()
+
+		return putInput(t, f, account, emails+"tabp\n")
+	}
+
+	for name, tc := range map[string]struct {
+		input string
+		want  error
+	}{
+		"project の名前が違えば errNotConfirmed":  {emails + "x\n", errNotConfirmed},
+		"project の名前の前で入力が尽きれば errNoInput": {emails, errNoInput},
+	} {
+		t.Run(name+"、書かない", func(t *testing.T) {
+			t.Parallel()
+
+			f := noOrgWorld(t, "")
+			_, err := putInput(t, f, sbAccount, tc.input)
+			require.ErrorIs(t, err, tc.want)
+			assert.Empty(t, f.writes())
+		})
+	}
+
+	t.Run("読めない値で在れば、アカウントの ID もメールも求めずに止まる", func(t *testing.T) {
+		t.Parallel()
+
+		out, err := putInput(t, noOrgWorld(t, "broken"), "", "")
+		require.ErrorIs(t, err, errPrecondition)
+		assert.Empty(t, out)
+	})
+
+	for name, tc := range map[string]struct {
+		reread awsResult
+		want   error
+	}{
+		"読み直した値が違えば errVerify":                 {paramResponse(`{"security":"sec@x.y"}`), errVerify},
+		"読み直して無ければ errVerify":                  {fail(t, notFound), errVerify},
+		"読み直した値が読めなければ errParameterUnreadable": {paramResponse("broken"), errParameterUnreadable},
+	} {
+		t.Run(name+"、済んだと出さない", func(t *testing.T) {
+			t.Parallel()
+
+			f := noOrgWorld(t, "")
+			f.onWrite(createParam(desiredValue), map[string]awsResult{"ssm get-parameter --name " + paramName: tc.reread})
+			out, err := put(t, f, sbAccount)
+			require.ErrorIs(t, err, tc.want)
+			assert.NotContains(t, out, "✅")
+		})
+	}
+
+	t.Run("parameter が無ければ、照合を省いたと出し、上書きを求めずに置く", func(t *testing.T) {
+		t.Parallel()
+
+		f := noOrgWorld(t, "")
+		out, err := put(t, f, sbAccount)
+		require.NoError(t, err)
+		assert.Equal(t, []string{createParam(desiredValue)}, f.writes())
+		assert.Contains(t, out, noOrgEmailNote)
+	})
+
+	t.Run("同じ値で在れば、書かずに成功する", func(t *testing.T) {
+		t.Parallel()
+
+		f := noOrgWorld(t, desiredValue)
+		out, err := put(t, f, sbAccount)
+		require.NoError(t, err)
+		assert.Empty(t, f.writes())
+		assert.Contains(t, out, "既に入力どおり")
+	})
+
+	for name, tc := range map[string]struct {
+		current, account string
+		want             error
+	}{
+		"違う値で在れば errPrecondition":           {updatedValue, sbAccount, errPrecondition},
+		"読めない値で在れば errPrecondition":         {"broken", sbAccount, errPrecondition},
+		"アカウントの ID が違えば errAccountMismatch": {"", ec2Member, errAccountMismatch},
+	} {
+		t.Run(name+"、書かない", func(t *testing.T) {
+			t.Parallel()
+
+			f := noOrgWorld(t, tc.current)
+			_, err := put(t, f, tc.account)
+			require.ErrorIs(t, err, tc.want)
+			assert.Empty(t, f.writes())
+		})
+	}
+
+	t.Run("前提の確認の後に組織が作られていれば、上書きの経路に入らず errPrecondition で書かない", func(t *testing.T) {
+		t.Parallel()
+
+		f := noOrgWorld(t, updatedValue)
+		f.responses["organizations list-accounts"] = ok(accountsJSON)
+		_, err := put(t, f, sbAccount)
+		require.ErrorIs(t, err, errPrecondition)
+		assert.Empty(t, f.writes())
+	})
+
+	t.Run("管理アカウントと確かめた後に組織が無くなっていれば、errPrecondition で書かない", func(t *testing.T) {
+		t.Parallel()
+
+		f := noOrgWorld(t, "")
+		term, _ := tty(emails + "tabp\n")
+		term.hidden = hiddenLines(sbAccount)
+		require.ErrorIs(t, putMemberEmails(testOptions(), testClient(f, "ssm put-parameter"), term, testOrg(t)), errPrecondition)
+		assert.Empty(t, f.writes())
+	})
+
+	t.Run("読んだ後に作られていれば、上書きせずに errAWSFailed", func(t *testing.T) {
+		t.Parallel()
+
+		f := noOrgWorld(t, "")
+		f.responses[createParam(desiredValue)] = fail(t, "An error occurred (ParameterAlreadyExists) when calling the PutParameter operation")
+		out, err := put(t, f, sbAccount)
+		require.ErrorIs(t, err, errAWSFailed)
+		assert.NotContains(t, out, "✅")
+		assert.Equal(t, []string{createParam(desiredValue)}, f.writes())
+	})
+}
+
+func Test_checkMemberEmails_beforeOrg(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	require.NoError(t, checkMemberEmails(testOptions(), testClient(noOrgWorld(t, desiredValue)), &out, testOrg(t)))
+	assert.Contains(t, out.String(), noOrgEmailNote)
+	assert.Contains(t, out.String(), "✅ メールが env の間で重ならない\n")
+	assert.NotContains(t, out.String(), "ほかのアカウントで使われていない")
+	assert.NotContains(t, out.String(), "❌")
+
+	out.Reset()
+	require.ErrorIs(t, checkMemberEmails(testOptions(), testClient(noOrgWorld(t, `{"security":"sec@x.y"}`)), &out, testOrg(t)), errNG)
+}
+
+func Test_confirmBeforeOrg(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		input string
+		want  error
+	}{
+		"資格情報のアカウントの ID を打てば nil":     {sbAccount, nil},
+		"違う ID なら errAccountMismatch": {ec2Member, errAccountMismatch},
+	} {
+		t.Run(name+"、照らしていないことを出す", func(t *testing.T) {
+			t.Parallel()
+
+			term, out := tty("")
+			term.hidden = hiddenLines(tc.input)
+			require.ErrorIs(t, confirmBeforeOrg(testClient(newFakeAWS(t, map[string]awsResult{"sts get-caller-identity": ok(callerUser)})), term), tc.want)
+			assert.Contains(t, out.String(), noOrgEmailNote)
+			assert.NotContains(t, out.String(), sbAccount)
+		})
+	}
+}
+
+func Test_askMemberEmails(t *testing.T) {
+	t.Parallel()
+
+	org := organization{emailPattern: regexp.MustCompile(`^[^@\s]+@[^@\s]+$`), members: []memberAccount{{env: "log-archive"}, {env: "security"}}}
+	accounts := []orgAccount{{ID: ec2Member, Name: "tabp-security", Email: "sec@x.y"}}
+	current := map[string]string{"log-archive": "la@x.y", "security": "sec@x.y"}
+
+	for name, tc := range map[string]struct {
+		current map[string]string
+		input   string
+		want    map[string]string
+		err     error
+		prompts string
+	}{
+		"入力を env ごとに返す":           {nil, "new@x.y\nsec@x.y\n", map[string]string{"log-archive": "new@x.y", "security": "sec@x.y"}, nil, `^log-archive のメール: security のメール: $`},
+		"空なら今の値にする":               {current, "\n\n", map[string]string{"log-archive": "la@x.y", "security": "sec@x.y"}, nil, `^log-archive のメール（空なら今の la@x\.y）: security のメール（空なら今の sec@x\.y）: $`},
+		"今の値が無く空なら errEmailShape": {nil, "\n", nil, errEmailShape, `^log-archive のメール: $`},
+		"在るアカウントのメールと大文字小文字が違えば errEmailChangeNeedsUpdate": {current, "\nSec@x.y\n", nil, errEmailChangeNeedsUpdate, `^log-archive のメール（空なら今の la@x\.y）: security のメール（空なら今の sec@x\.y）: $`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			term, out := tty(tc.input)
+			got, err := askMemberEmails("tabp", term, org, tc.current, accounts)
+			require.ErrorIs(t, err, tc.err)
+			assert.Equal(t, tc.want, got)
+			assert.Regexp(t, tc.prompts, out.String())
+		})
+	}
 }

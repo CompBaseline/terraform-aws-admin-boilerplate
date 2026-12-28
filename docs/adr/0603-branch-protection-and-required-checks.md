@@ -135,19 +135,22 @@ than in an ordinary repository.
     The gate succeeds only when all the checks that must run succeed and the head and the base of the Pull Request have not changed since the gate started. A base that was changed and then changed back counts as changed. Until 2 minutes after the gate starts, it does not decide pass or fail from the conclusions of runs. A check whose required is false is not counted in the gate's pass or fail, and appears only in the table of the judgment.
 
     A check that inspects the tree after the samples are removed is marked in the declaration, and is selected not by path but by
-    whether the change concerns the removal. A change that meets any of the following concerns the removal.
+    whether the change concerns the removal. There are two marks. One is for a check whose failure takes the context of the original work to fix; it is
+    selected when the change concerns the removal. The other is for a check whose failure is expected to be fixable later in one batch; it is selected only when the change
+    alters the removal mechanism (the removal tool, the tool that chooses the language, and the workflows that run them). The declaration of the removal's scope holds the list of
+    the mechanism's files, and it is generated from the declaration of the removal tool. A change that meets any of the following concerns the removal.
 
     - A changed line is inside a removal region, or within 3 lines of a region marker (checked against both the base and the head versions)
     - A region marker line is added or deleted
     - A file declared as the removal tool, a declaration the removal rewrites, or a path to be removed is changed
     - An added line contains the name of something to be removed
 
-    The checks selected by whether the change concerns the removal are started together by one workflow, which judges by the same rule inside it and calls them only when
-    the change concerns the removal. The plan checks are called together by one workflow after it waits for the detection of in-infrastructure code (ADR-0601 decision 9).
+    The checks selected by whether the change concerns the removal are started together by one workflow, which judges by the same rule inside it and calls only the checks
+    selected. The plan checks are called together by one workflow after it waits for the detection of in-infrastructure code (ADR-0601 decision 9).
     The gate receives the checks one workflow calls together through that workflow's run.
 
     A change to a file whose regions cannot be interpreted is treated as concerning the removal. When the diff cannot be taken, the set
-    of checks that must run is treated as undeterminable (decision 18). The checks skipped for a change that does not concern the removal
+    of checks that must run is treated as undeterminable (decision 18). The checks skipped because they were not selected
     are run by the line verification (decision 37).
 
     <!-- doc-pair:begin -->
@@ -242,7 +245,8 @@ than in an ordinary repository.
     The tree of the merge result matches the head's tree. The head commit has a run of the line verification (decision 37) started by a push to that line,
     whose latest attempt succeeded and whose line verification job succeeded —— this is confirmed not by the name of a check but by
     the triggering event, branch, workflow file and attempt that GitHub attaches to the run, and by the job's conclusion.
-    As a result, the tree of a deployment branch always matches the tree of a commit that was reviewed on that line and passed the line verification.
+    In a tree where the checks of the tree after removal (the checks that hold the marker of decision 17) are run together not by the line verification but by one run of a manual trigger that selects the line (this run is called the removal verification), it is additionally confirmed, by the same matching, that the run exists for the head commit and that its latest attempt and its verdict job succeeded. Which shape applies is decided by the line verification and removal verification workflows the head's tree holds, their triggering events, and whether the removal tool and the declaration of the removal checks exist. A tree that is none of the following three, and a tree that cannot be read, does not meet the condition. (1) A tree whose line verification also receives the results of the removal checks, and a tree in that earlier shape from which the removal tool has been removed. (2) A tree that holds the removal verification separately. (3) A tree of (2) from which the removal tool has been removed. The success of the removal verification is required only for (2). A change that takes the checks of the tree after removal out of the line verification changes the file name of the line verification's workflow at the same time. An admission that knows only the earlier shape finds no success of the line verification for a commit after that change, and does not let it through. When the same commit has two or more runs, the success of any one of them is enough. A success completed by re-running only the failed jobs also counts, because it is a result of the same commit.
+    As a result, the tree of a deployment branch always matches the tree of a commit that was reviewed on that line and passed the line verification and, where it exists, the removal verification.
     It is not limited by the head's branch name —— a branch matching a protection pattern can be newly created with write permission, but only administrators
     can change the default branch. Rulesets have no rule that limits a Pull Request's head, so this is checked
     by a check the deployment branch's ruleset requires directly. No deployment branch without an env is placed
@@ -382,6 +386,7 @@ than in an ordinary repository.
     - The targets are all the deployment branches that have an env in the declaration of decision 1 of the Pull Request's base commit. That set matches the declaration of the merge result's tree.
     - The admission of decision 46 in each tip's code reads both trees in full, taking that tip's tree as the baseline tree and the merge result's tree as the candidate tree, with the same extraction and reading as the admission.
     - The shapes of the workflows, jobs, artifacts, run-names and triggering events that the admissions in each tip's code (decisions 31, 40, 43 and 46) look for on GitHub, and the keys of the admission outputs that later steps use, are present in the workflows of the merge result's tree.
+    - When the merge result's tree holds the removal verification (decision 31), the admission in each tip's code has an entry point that requires it, and the workflows, triggering events and jobs of the line verification and the removal verification that the entry point lists are present in the merge result's tree. A tip without this entry point fails. For a tree from which the removal tool has been removed ((3) of decision 31), the same entry point is also required, and only the line verification is matched.
     - The make entry points called by the steps of the job that checks out the base's commit and runs the admission are present in that tip's Makefile.
 
     The admission's reading and the list of names the admission looks for are taken from each deployment branch's tip code, and the Pull Request side's code is not used. It fails in the following cases.
@@ -552,6 +557,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
 - Unit Test (scripts/release/ci-gate and the judgment of whether a change concerns the removal): for each of the four ways of matching in decision 17,
   confirm a change that concerns the removal and one that does not. Confirm the distance from a marker with the boundary pair of 3 and 4 lines.
   Confirm that a change whose regions cannot be interpreted concerns the removal, and that the gate fails when the diff cannot be taken.
+  Confirm that a change that alters the removal mechanism selects the checks of both marks, and that a change that concerns the removal without altering the mechanism selects only the checks of the first mark.
 - Unit Test (the queries of scripts/release/ci-gate): confirm an expected set of zero checks, a run not created within 5 minutes, a conclusion that is not success, the 60-minute timeout,
   a conclusion that is not success on a check that must not run, a run whose title shows a different Pull Request number or base and a run whose title cannot be read (neither is counted), a run created before or at the time of the last change of the base (not counted), the presence and absence of the mark that a check may be removed,
   the 2-minute boundary, a change of the head or the base right before passing (including a base changed and changed back), the wait until the change of the base appears in the history and its 5-minute boundary, several runs and attempts of the same workflow (the latest attempt of the newest run is used), and the wait on the rate limit.
@@ -573,7 +579,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
   no approvers. It fails if the owner is not a personal account (decision 49; the Unit Test is scripts/repo/repo-settings)
 - Static Analysis: each setting decision 23 lists, and the requirement for review by a code owner, exist in every ruleset of the declaration, and the declared number of approvers is 1 or more (decision 21)
 - The required check `deploy-source-check-<destination>` for each destination, using the declaration and code of that destination's base commit, checks that the default branch is one of the declared lines, that the head is reachable from the default branch, and that the tree of the merge result matches the head's tree (decisions 31 and 35).
-- A Unit Test (`scripts/repo/repo-settings`) confirms that line verification runs of the head commit whose triggering event is not push, whose branch is not a line, whose workflow file differs, whose attempt is not the latest, whose conclusion is not success, whose line verification job was skipped or failed, or with zero runs, are none counted as success and fail, and that a page that cannot be read in full fails. It confirms that the confirmation after a promotion merge fails when a check with a required name comes from a file other than the expected workflow file. It confirms that the check of the declaration fails a deployment branch without an env (decisions 31 and 36).
+- A Unit Test (`scripts/repo/repo-settings`) confirms that line verification runs of the head commit whose triggering event is not push, whose branch is not a line, whose workflow file differs, whose attempt is not the latest, whose conclusion is not success, whose line verification job was skipped or failed, or with zero runs, are none counted as success and fail, and that a page that cannot be read in full fails. It confirms that the confirmation after a promotion merge fails when a check with a required name comes from a file other than the expected workflow file. It confirms that the check of the declaration fails a deployment branch without an env (decisions 31 and 36). For the removal verification too, it confirms that a run whose triggering event is not manual, whose branch is not a line, whose commit, workflow file or latest attempt differs, or whose conclusion or verdict job is not success, and zero runs, are none counted as success. It confirms each of the combinations that decide the shape of the head's tree, and that a tree that is none of them fails. It confirms that the confirmation after a promotion merge confirms that the context of the line verification came only from the one workflow file decided by the shape of the head's tree.
 - A Unit Test (`scripts/release/promotion-order`) confirms, per predecessor, the second parent of the tip merge commit and the match of trees, exactly one apply run, completion of the latest attempt, and one success each of the jobs of both roots, and confirms that it succeeds when one predecessor holds and fails when none holds or the responses cannot be read in full. It includes runs of other commits, incomplete attempts, missing and duplicate jobs, zero and two or more runs, pages that cannot be read in full, the tip moving and re-runs during the judgment, a tip whose tree matches but which is not the second parent, and the cases where one predecessor cannot be read and the other holds and does not hold (decision 43).
 - `make repo-settings-check` confirms that only the prd deployment branch names predecessors, and that what it names are the develop and staging deployment branches (decision 43).
 - `make required-check-lint` confirms that the job of `deploy-source-check-prd` has `actions: read`, and starts the admission entry point unconditionally after the check of decision 31 (decision 43).
@@ -604,6 +610,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
   - A mismatch in the declared set
   - A tip that cannot be built
   - A tip without the entry point
+  - A tip without the entry point that requires the removal verification, when the merge result's tree holds it
   - Jobs, artifacts, run-names and output keys absent from the merge result's tree, triggering events the workflows of the merge result's tree do not have, and make entry points absent from that tip's Makefile
 - `make required-check-lint` confirms that the compatibility check is called from the gate of Pull Requests into a line, and not from the line verification (decisions 50 and 51).
 

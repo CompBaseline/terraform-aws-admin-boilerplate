@@ -1101,7 +1101,7 @@ func Test_MakeRules(t *testing.T) {
 			assert.NotEqual(t, "x", makeRules[0].Target)
 		})
 
-		t.Run("読み取りの target は、宣言から独立に書いた50件の期待とちょうど同じ", func(t *testing.T) {
+		t.Run("読み取りの target は、宣言から独立に書いた51件の期待とちょうど同じ", func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, wantReadTargets, rulesByClass(None))
 		})
@@ -1242,7 +1242,7 @@ var wantTerminalTargets = []string{
 	"setup-account-baseline-default-vpc-delete", "setup-account-baseline-security-contact",
 	"setup-audit-evidence-config-replication-retry", "setup-audit-evidence-guardduty-replication-backfill",
 	"setup-audit-evidence-guardduty-replication-retry", "setup-bootstrap-anomaly-tag", "setup-bootstrap-contacts",
-	"setup-bootstrap-env-secrets", "setup-dns-zone-ksk-activate", "setup-dns-zone-registrar-ds",
+	"setup-bootstrap-env-secrets", "setup-bootstrap-state-bucket", "setup-dns-zone-ksk-activate", "setup-dns-zone-registrar-ds",
 	"setup-dns-zone-registrar-ns", "setup-ops-ledger-env-secrets", "setup-ops-notification-resubscribe",
 	"setup-organization-baseline-account-ids-restore", "setup-organization-baseline-break-glass-login",
 	"setup-organization-baseline-identity-center-principals", "setup-organization-baseline-member-email-update",
@@ -1315,6 +1315,7 @@ var wantReadTargets = []string{
 	"setup-organization-baseline-member-emails-check",
 	"setup-organization-baseline-organization-check",
 	"setup-organization-baseline-output-read-check",
+	"setup-organization-baseline-policy-usage",
 	"setup-organization-baseline-ram-sharing-check",
 	"setup-organization-baseline-service-access-check",
 	"setup-organization-baseline-stack-instances-check",

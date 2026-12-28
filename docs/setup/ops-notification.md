@@ -2,7 +2,11 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 Each account delivers platform notifications to a Slack channel ([`usecases/ops-notification/README.md`](../../usecases/ops-notification/README.md)). CI creates the Topic, key, heartbeat and Chatbot channel configuration by applying that account's workload root. A human does three things that Terraform does not own: authorizes the Slack workspace, prepares the channel, and confirms after apply. Authorization is OAuth and cannot be turned into a command.
+
+What to do after a notification arrives is in the [notification response runbook](notification-response.md).
 
 | Performed by | Responsibility |
 | --- | --- |

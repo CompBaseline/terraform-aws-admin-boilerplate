@@ -3,189 +3,81 @@ package main
 import (
 	"cmp"
 	"fmt"
-	"regexp"
-	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"scripts/lib/checksdecl"
+	"scripts/lib/commentjob"
 	"scripts/lib/harden"
 	"scripts/lib/lintreport"
-	"scripts/lib/removedtree" // remover:line
+	"scripts/lib/yamlnode"
 )
 
 const (
-	// commentJob は、検査の結果を Pull Request へ書くだけの job の ID（ADR-0603 決定17 の例外）。
-	commentJob             = "comment"
-	prCommentAction        = localActionPrefix + "upsert-pr-comment"
-	downloadArtifactAction = "actions/download-artifact"
-	pullRequestsScope      = "pull-requests"
+	commentJob        = commentjob.ID
+	prCommentAction   = commentjob.PostAction
+	pullRequestsScope = "pull-requests"
 )
 
-var commentPerms = map[string]string{"contents": "read", pullRequestsScope: "write"}
+// commentShape は、workflow d を、結果を書くだけの job の形の判定（[commentjob]）が読む形にします。
+func (d wfDoc) commentShape() commentjob.Workflow {
+	w := commentjob.Workflow{File: d.file, Source: strings.Join(d.lines, "\n"), Root: d.root}
+	for _, j := range d.jobs {
+		w.Jobs = append(w.Jobs, j.commentShape())
+	}
+	return w
+}
 
-// bodyID は、本文の artifact を取る step の artifact-ids の値。捕獲グループは、検査の job の出力への参照。
-var bodyID = regexp.MustCompile(`^\$\{\{ (needs\.[A-Za-z0-9_-]+\.outputs\.[A-Za-z0-9_-]+) \}\}$`)
+func (j wfJob) commentShape() commentjob.Job {
+	return commentjob.Job{ID: j.id, Line: j.line, Node: j.node}
+}
 
-// bodyPath は、本文の展開先。workspace へ展開すると、検査の job が作った file が、この job が書き込みの権限で動かす action を
-// 上書きできる。
-const bodyPath = "${{ runner.temp }}/comment"
-
-// isCommentJob は、job j が ID commentJob を持ち、[commentJobFindings] の違反が0件かを返します。名前だけでは外さない —— 検査の step を持つ job が、名前だけで skip と失敗の規則を免れる。
 func isCommentJob(d wfDoc, j wfJob) bool {
-	return j.id == commentJob && len(commentJobFindings(d, j)) == 0
+	return commentjob.Is(d.commentShape(), j.commentShape())
 }
 
-// commentJobFindings は、検査の結果を Pull Request へ書くだけの job j の形を検査します。gate は run の結論だけを読むので、
-// 飛んでも落ちてもよいのは、検査の step を1つも持てない形の job に限る。
-func commentJobFindings(d wfDoc, j wfJob) []lintreport.Finding {
-	var findings []lintreport.Finding
-	add := commentAdder(d, &findings)
-	if !onlyKeys(j.node, "needs", "if", "runs-on", "timeout-minutes", continueOnErrorKey, "permissions", "steps") {
-		add(j.line, "に置ける key は needs・if・runs-on・timeout-minutes・%s・permissions・steps だけです", continueOnErrorKey)
-	}
-	if _, v := j.get("needs"); !needsAllOthers(d, v) {
-		add(j.line, "の needs に、ほかの job をすべて1度ずつ並べてください。待たない job の結果は、書く前に空になります")
-	}
-	want := commentTerms(d)
-	if _, v := j.get("if"); !sameTerms(v, want) {
-		add(j.line, "の if: は `%s` にします", strings.Join(want, " && "))
-	}
-	if _, v := j.get(continueOnErrorKey); scalarValue(v) != "true" {
-		add(j.line, "に `%s: true` がありません。書き込みの失敗で検査の run が落ちます", continueOnErrorKey)
-	}
-	if _, v := j.get("permissions"); !scalarMap(v, commentPerms) {
-		add(j.line, "の permissions は %s だけにします", joinPairs(commentPerms))
-	}
-	commentStepFindings(d, j, add)
-	return findings
-}
-
-func commentAdder(d wfDoc, findings *[]lintreport.Finding) func(line int, format string, args ...any) {
-	return func(line int, format string, args ...any) {
-		*findings = append(*findings, lintreport.Finding{File: d.file, Line: line, Message: "結果を Pull Request へ書く job `" + commentJob + "` " + fmt.Sprintf(format, args...)})
-	}
-}
-
-// commentTerms は、workflow d の commentJob の if: が持つ項を返します。needs を持つ job は、待つ job が落ちると飛ぶ。飛んだ検査には
-// 書く結果が無いので、その job が飛んでいないことを項に足す。
-func commentTerms(d wfDoc) []string {
-	terms := []string{alwaysTerm, prEvent}
-	for _, j := range d.jobs {
-		if k, _ := j.get("needs"); k != nil && j.id != commentJob {
-			terms = append(terms, "needs."+j.id+".result != 'skipped'")
-		}
-	}
-	// remover:begin
-	if inputFinding(d) == "" {
-		terms = append(terms, "!inputs."+removedtree.Input)
-	}
-	// remover:end
-	return terms
-}
-
-// sameTerms は、if: の値 v が、want の項をちょうど1度ずつ持つ `&&` の積かを返します。順序は問わない。
-func sameTerms(v *yaml.Node, want []string) bool {
-	if v == nil {
-		return false
-	}
-	got, ok := ifTerms(v)
-	return ok && sameSet(got, want)
-}
-
-func sameSet(a, b []string) bool {
-	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
-}
-
-// needsAllOthers は、needs の値 v が、workflow d の commentJob のほかの job をちょうど1度ずつ持つかを返します。
-func needsAllOthers(d wfDoc, v *yaml.Node) bool {
-	if v == nil {
-		return false
-	}
-	got, ok := needsOf(v)
-	if !ok || len(got) == 0 {
-		return false
-	}
-	var want []string
-	for _, j := range d.jobs {
-		if j.id != commentJob {
-			want = append(want, j.id)
-		}
-	}
-	return sameSet(got, want)
-}
-
-// commentStepFindings は、commentJob j の step が、結果を取って書くだけの action であることを検査します。
-func commentStepFindings(d wfDoc, j wfJob, add func(line int, format string, args ...any)) {
-	_, steps := j.get("steps")
-	if steps == nil || steps.Kind != yaml.SequenceNode {
-		add(j.line, "の steps を step の並びとして読めません")
-		return
-	}
-	writes, fetches := false, false
-	for _, st := range steps.Content[generatedTriple(d, j, steps):] {
-		uses := stepUses(st)
-		writes = writes || uses == prCommentAction
-		if strings.HasPrefix(uses, downloadArtifactAction+"@") {
-			fetches = true
-			if bodyRef(st) == "" {
-				add(st.Line, "の %s の with: は、artifact-ids（`${{ needs.<job>.outputs.<名前> }}`）・path（`%s`）・merge-multiple: true だけにします", downloadArtifactAction, bodyPath)
-			}
-		}
-		if k, _ := lookup(st, "run"); k != nil || !commentUses(uses) {
-			add(st.Line, "に、結果を取って書くほかの step があります。置けるのは、checkout・%s・%s だけです", downloadArtifactAction, prCommentAction)
-		}
-	}
-	if !writes {
-		add(j.line, "に、Pull Request へ書く step（%s）がありません", prCommentAction)
-	}
-	if !fetches {
-		add(j.line, "に、本文を取る step（%s）がありません", downloadArtifactAction)
-	}
-}
-
-// bodyRef は、本文の artifact を取る step st が名指す、検査の job の出力への参照を返します。with: が決まった形でなければ空。
-func bodyRef(st *yaml.Node) string {
-	_, with := lookup(st, "with")
-	_, ids := lookup(with, "artifact-ids")
-	m := bodyID.FindStringSubmatch(scalarValue(ids))
-	if m == nil || !scalarMap(with, map[string]string{"artifact-ids": m[0], "path": bodyPath, "merge-multiple": "true"}) {
-		return ""
-	}
-	return m[1]
-}
-
-func commentUses(uses string) bool {
-	return uses == prCommentAction || strings.HasPrefix(uses, checkoutAction+"@") || strings.HasPrefix(uses, downloadArtifactAction+"@")
-}
-
-// commentConditions は、commentJob j の step の if: が、[harden.Guard]・always()・検査の部分の選びと、取る step では [bodyRef] が空でない項だけの `&&` の積で
-// あることを検査します。ほかの項は、書くはずの結果を黙って落とす。
+// commentConditions は、commentJob j の step の if: が、[harden.Guard]・always()・検査の部分の選びと、[commentjob.BodyRef] が返す参照が空でないことの項だけの
+// `&&` の積であることを検査します。ほかの項は、書くはずの結果を黙って落とす。
 func (s checkSteps) commentConditions(d wfDoc, j wfJob) []lintreport.Finding {
 	var findings []lintreport.Finding
-	add := commentAdder(d, &findings)
+	add := commentjob.Adder(d.file, &findings)
 	_, steps := j.get("steps")
 	if steps == nil || steps.Kind != yaml.SequenceNode {
 		return nil
 	}
 	for _, st := range steps.Content[generatedTriple(d, j, steps):] {
-		k, v := lookup(st, "if")
+		k, v := yamlnode.Lookup(st, "if")
 		if k == nil {
 			continue
 		}
-		terms, ok := ifTerms(v)
+		terms, ok := yamlnode.IfTerms(v)
 		if !ok {
 			add(k.Line, "の step の if: を、項の `&&` の積として読めません")
 			continue
 		}
-		ref := bodyRef(st)
+		ref := commentjob.BodyRef(st)
 		for _, t := range terms {
-			if t != harden.Guard && t != alwaysTerm && !s.parts[t] && (ref == "" || t != ref+" != ''") {
+			if t != harden.Guard && t != alwaysTerm && !s.commentPart(d, t) && (ref == "" || t != ref+" != ''") {
 				add(k.Line, "の step の if: に、項 `%s` を置けません。書くはずの結果が黙って落ちます", t)
 			}
 		}
 	}
 	return findings
+}
+
+// commentPart は、commentJob の step の if: の項 t が、選びの step の出力を渡す job（[passesSelection]）の出力 run で読んだ、
+// 検査の部分の選びの式かを返します。
+func (s checkSteps) commentPart(d wfDoc, t string) bool {
+	for _, j := range d.jobs {
+		if !passesSelection(j) {
+			continue
+		}
+		if from := "needs." + j.id + ".outputs.run"; strings.Contains(t, from) && s.parts[strings.ReplaceAll(t, from, checksdecl.PartsRun)] {
+			return true
+		}
+	}
+	return false
 }
 
 // comments は、検査の workflow d の commentJob の形と、ほかの job が書き込みの権限（[writeGrantFindings]）も
@@ -194,7 +86,7 @@ func (s checkSteps) comments(d wfDoc) []lintreport.Finding {
 	findings := writeGrantFindings(d)
 	for _, j := range d.jobs {
 		if j.id == commentJob {
-			findings = append(findings, commentJobFindings(d, j)...)
+			findings = append(findings, commentjob.Findings(d.commentShape(), j.commentShape())...)
 			findings = append(findings, s.commentConditions(d, j)...)
 			continue
 		}
@@ -204,7 +96,7 @@ func (s checkSteps) comments(d wfDoc) []lintreport.Finding {
 			continue
 		}
 		for _, st := range steps.Content {
-			if stepUses(st) == prCommentAction {
+			if yamlnode.StepUses(st) == prCommentAction {
 				findings = append(findings, lintreport.Finding{File: d.file, Line: st.Line, Message: fmt.Sprintf("検査の workflow の job `%s` の step が Pull Request へ書きます。書く step は job `%s` だけに置きます", j.id, commentJob)})
 			}
 		}
@@ -222,7 +114,7 @@ func (s checkSteps) callGrantFindings(d wfDoc, j wfJob) []lintreport.Finding {
 	if name, ok := localWorkflow(j); ok && s.checked[name] {
 		return nil
 	}
-	return []lintreport.Finding{{File: d.file, Line: k.Line, Message: fmt.Sprintf("検査の workflow の job `%s` が、宣言の検査でない reusable workflow `%s` へ `%s: write` を渡します。渡した先の job は、だれも照らしません", j.id, scalarValue(v), pullRequestsScope)}}
+	return []lintreport.Finding{{File: d.file, Line: k.Line, Message: fmt.Sprintf("検査の workflow の job `%s` が、宣言の検査でない reusable workflow `%s` へ `%s: write` を渡します。渡した先の job は、だれも照らしません", j.id, yamlnode.Scalar(v), pullRequestsScope)}}
 }
 
 // writeGrantFindings は、検査の workflow d で、commentJob のほかに Pull Request へ書ける権限を持つ所が無いことを検査します。reusable
@@ -235,7 +127,7 @@ func writeGrantFindings(d wfDoc) []lintreport.Finding {
 			Message: fmt.Sprintf("検査の workflow の%sが `%s: write` を持っています。Pull Request へ書く権限は job `%s` だけに置きます", where, pullRequestsScope, commentJob),
 		})
 	}
-	if k, v := lookup(d.root, "permissions"); k != nil && grantsPullRequestsWrite(v) {
+	if k, v := yamlnode.Lookup(d.root, "permissions"); k != nil && grantsPullRequestsWrite(v) {
 		add(k, "最上位の permissions ")
 	}
 	for _, j := range d.jobs {
@@ -252,6 +144,6 @@ func grantsPullRequestsWrite(v *yaml.Node) bool {
 	if v.Kind == yaml.ScalarNode {
 		return strings.TrimSpace(v.Value) == "write-all"
 	}
-	_, scope := lookup(v, pullRequestsScope)
-	return strings.TrimSpace(cmp.Or(scalarValue(scope), "none")) == "write"
+	_, scope := yamlnode.Lookup(v, pullRequestsScope)
+	return strings.TrimSpace(cmp.Or(yamlnode.Scalar(scope), "none")) == "write"
 }

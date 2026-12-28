@@ -181,6 +181,14 @@ jobs:
       contents: read
       pull-requests: write
 
+  call-removed-tree-rest:
+    needs: select
+    if: ${{ needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'removed-tree-rest') }}
+    uses: ./.github/workflows/removed-tree-rest.yaml
+    permissions:
+      contents: read
+      pull-requests: write
+
   call-sample-remove-tree:
     needs: select
     if: ${{ needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'sample-remove-tree') }}
