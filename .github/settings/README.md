@@ -173,7 +173,7 @@ that of a deploy branch.
 | Each line (`release`, `hotfix`) | `ci-gate`. The gate calls the checks in `checks.json` and judges ("Pull Request gate" in [`.github/workflows/README.md`](../workflows/README.md)) | None |
 | Each deploy branch (`<branch>`) | `deploy-source-check-<env>` (`<env>` is that deploy branch's `env`) | ADR-0603 decision 32. It depends on the default branch's name and reachability and on the current tree of the deploy branch, and can go red even when the change has no error. The check code and declaration used are those of the Pull Request's base commit. `deploy-source-check-<env>` is reported only on Pull Requests to that destination, so a result for another destination on the same head commit does not satisfy that destination's required check. The shared `deploy-source-check` that does not distinguish destinations is not made required ("Path to deploy branches" in [`.github/workflows/README.md`](../workflows/README.md)) |
 | Each deploy branch (`<branch>`) | The plan verdicts per root of that env (`plan-<env>-identity`, `plan-<env>-workload`) | ADR-0603 decisions 12-14. They depend on AWS state and on obtaining credentials, and can go red even when the change has no error. On fork and Dependabot Pull Requests they fail at the refusal step, so those cannot be merged |
-| Each deploy branch (`<branch>`) | `line-gate` | ADR-0603 decision 39. The result of running, on each push to a line, every check decided by the tree alone on that commit's tree; if it goes red for a reason outside the change, promotion stops |
+| Each deploy branch (`<branch>`) | `line-gate` | ADR-0603 decision 39. The result of running, on each push to a line, every check decided by the tree alone, except those with `select`, on that commit's tree; if it goes red for a reason outside the change, promotion stops |
 
 `checks.json` holds the list of checks the gate calls. Grouped, they are as follows.
 
@@ -215,18 +215,18 @@ in line verification.
 | `name` | The check name. Lowercase letters, digits and hyphens, without duplicates. A workflow that calls the check (manual verification and the grouping workflows) does so as job `call-<name>` |
 | `workflow` | The file name (`.yaml`) under `.github/workflows/` of the check's workflow. If manual verification or a grouping workflow calls it, it must be triggerable by `workflow_call` |
 | `paths` | The list of paths that make it run if any changed file (from the merge-base of base and head to head; a rename is split into a deletion and an addition) matches. An empty array always runs. A sequence of `/`-separated segments; a segment accepts only the `path.Match` form or `**` as the whole segment (zero or more segments). Negation, braces, and a leading or trailing `/` are not accepted |
-| `scope` | One of `tree` (a check decided by the tree alone), `change` (a check decided by the range of the change), `pr` (a check whose result varies with state outside the change, such as the head of a deploy branch, run only on Pull Requests; ADR-0603 decisions 50 and 51). Line verification waits only for the checks with `tree` and `required` `true` |
+| `scope` | One of `tree` (a check decided by the tree alone), `change` (a check decided by the range of the change), `pr` (a check whose result varies with state outside the change, such as the head of a deploy branch, run only on Pull Requests; ADR-0603 decisions 50 and 51). Line verification waits only for the checks with `tree` and `required` `true` that have no `select` |
 | `required` | If `true`, it counts toward the gate's verdict. A `false` check also runs and appears in the verdict table, but does not count toward the verdict. It cannot be omitted |
 | `plan_env` | The env a plan check plans. A check with it runs only on Pull Requests whose base is a line in the `from` of that env's deploy branch, and does not run in line verification |
 | `contexts` | Only a check with `plan_env` has it, with one or more entries. The contexts that the ruleset of that env's deploy branch (`rulesets/<branch>.json`) makes directly required; the verdict job of the same name in `deploy-gate-<env>.yaml` reports them |
 | `bases` | The roles of the Pull Request base on which the check runs (`line`, `deploy`). If omitted, it runs on both |
-| `select` | Accepts `removal` and `removal-tool`. A check that has it runs not by `paths` but by whether the change concerns the removal of the samples (`removal`) or alters the removal mechanism (`removal-tool`) (ADR-0603 decision 17). It is limited to checks whose `paths` is empty, that have no `parts` or `plan_env`, and whose `scope` is `tree` and `required` is `true`. The input to the judgment is [`removal-scope.json`](#removal-scopejson) <!-- remover:line --> |
+| `select` | Accepts `removal` and `removal-tool`. A check that has it runs not by `paths` but by whether the change concerns the removal of the samples (`removal`) or alters the removal mechanism (`removal-tool`) (ADR-0603 decision 17). It is limited to checks whose `paths` is empty, that have no `parts` or `plan_env`, and whose `scope` is `tree` and `required` is `true`. It does not run on a push to a line; the removal verification runs it before a promotion (decision 37). The input to the judgment is [`removal-scope.json`](#removal-scopejson) <!-- remover:line --> |
 | `removable` | The reason the check may be removed from the declaration, as one non-empty line. If omitted, a Pull Request that removes the check fails the gate. The gate reads the mark in the base commit's declaration, so adding the mark and removing the check take separate Pull Requests (ADR-0603 decision 18) |
 | `successor` | The name of the check that runs the same inspection after this one is removed. It is placed only together with `removable`, and not on a check with `parts` or `plan_env`. The Pull Request that removes this check fails the gate unless the declaration of the merge result has the named check and it runs under conditions at least as wide: `required`, `scope`, `select`, `bases` and `paths` (compared as written; the path of this check's workflow is read as the path of the named check's workflow). When the named check has `parts`, it must have a part with this check's name, and that part's `paths` are the ones compared. The named check may not have `plan_env`. The named check may be absent until that Pull Request. The gate does not verify that its workflow runs the same tools |
 | `parts` | The list of groups of steps (parts) within one job that run only when their own inputs change. Each part has `name` (not overlapping the check name or other parts' names) and `paths` (same meaning as the check's `paths`). The `paths` of a check that has parts is the union of the parts' `paths` (empty if any part is empty). A check with `plan_env` cannot have it. How they are selected is in "Pull Request gate" in [`.github/workflows/README.md`](../workflows/README.md) |
 
 - An unknown key, a missing key, a duplicate name, a malformed value, or an unparsable path is an error in every reader. Skipping it would make the check judged as "should not run", and the gate would silently narrow its range. A declaration with zero checks fails with exit code 2 in `ci-gate` and `required-check-lint`, distinguished from a pass.
-- No check verifies that `paths` covers the check's actual inputs (what ADR-0603 does not guarantee). The `scripts/lib` part of `terraform-gates`, however, is derived from the tools' imports and written by `make check-paths-apply`, and `make check-paths-lint` confirms they match. If it does not, the gate skips the check on the Pull Request, and if `scope` is `tree`, line verification runs it on the push to the line.
+- No check verifies that `paths` covers the check's actual inputs (what ADR-0603 does not guarantee). The `scripts/lib` part of `terraform-gates`, however, is derived from the tools' imports and written by `make check-paths-apply`, and `make check-paths-lint` confirms they match. If it does not, the gate skips the check on the Pull Request, and if `scope` is `tree` and it has no `select`, line verification runs it on the push to the line.
 
 <!-- remover:begin -->
 ## removal-scope.json
@@ -251,7 +251,7 @@ The gate treats a change as concerning the removal when a changed file meets any
 - An added line contains one of the `terms`, ignoring case and the difference between hyphens and underscores
 
 A change to a file whose markers cannot be interpreted, or whose line diff cannot be taken, is treated as concerning the removal. When the diff cannot be read, the gate fails.
-The checks skipped because they were not selected are run by the line verification on the push to the line.
+The checks skipped because they were not selected are run by the removal verification before a promotion.
 
 <!-- remover:end -->
 ## release-checks.json
@@ -260,8 +260,8 @@ The declaration of the required checks per management-side usecase. The reader i
 
 | Key | Meaning |
 | --- | --- |
-| `common_checks` | The checks (`name` in `checks.json`) that apply to every in-scope usecase. The result is one unit for the whole repository, not a result per usecase. Only checks that line verification runs (`scope` is `tree`, `required`, and no `plan_env`) can be placed here. It cannot be empty |
-| `other_checks` | Among the checks line verification runs, those that do not inspect a usecase's Terraform, with their reasons |
+| `common_checks` | The checks (`name` in `checks.json`) that apply to every in-scope usecase. The result is one unit for the whole repository, not a result per usecase. Only required checks decided by the tree alone (`scope` is `tree`, `required`, and no `plan_env`) can be placed here. It cannot be empty |
+| `other_checks` | Among the required checks decided by the tree alone, those that do not inspect a usecase's Terraform, with their reasons |
 | `common_packages` | The Policy packages that apply to all resources in the input regardless of usecase. The result is one unit per input, and is not read as evidence that a particular usecase's plan was checked. Which inputs (reference, an env's mock, CI's plan) each package applies to is held per package by [`conftest/plan/README.md`](../../conftest/plan/README.md) |
 | `usecases` | For each in-scope usecase (a directory name under `usecases/`), the Policy packages that look at that usecase's components by declared address or by type (`packages`; cannot be empty) |
 | `excluded_usecases` | The out-of-scope usecases and their reasons |
@@ -269,11 +269,11 @@ The declaration of the required checks per management-side usecase. The reader i
 
 - An unknown key, a missing key (write `[]` or `{}` when empty), overlapping keys within the same object, an empty name or reason, a duplicate, or placing one name on both sides is an error in the reader.
 - `make release-checks-lint` (called by `make actions-lint`) fails on the following.
-  - A directory under `usecases/`, a check that line verification runs, or a package that has rules in `conftest/plan`, that is on neither side
+  - A directory under `usecases/`, a required check decided by the tree alone, or a package that has rules in `conftest/plan`, that is on neither side
   - Something in the declaration that is not in the tree
   - An in-scope usecase that no env root names as a module source
   - When the scan saw nothing (no directory under `usecases/`, no usecase call in the envs), it fails with exit code 2, distinguished from a violation.
-- A plan check (a check with `plan_env`) cannot be placed, because it does not run in line verification.
+- A plan check (a check with `plan_env`) cannot be placed, because it is not decided by the tree alone.
 
 ## private-vulnerability-reporting.json
 
