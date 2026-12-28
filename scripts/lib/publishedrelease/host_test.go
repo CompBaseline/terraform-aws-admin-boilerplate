@@ -222,3 +222,31 @@ func TestExitStderr(t *testing.T) {
 		assert.Empty(t, ExitStderr(nil))
 	})
 }
+
+//nolint:paralleltest // t.Chdir でプロセスの作業ディレクトリを変えるため並列化不可
+func TestHost(t *testing.T) {
+	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
+	t.Run("ホストの git で、origin のタグを取り寄せて読む", func(t *testing.T) {
+		origin := newRepo(t)
+		gitIn(t, origin, "-c", "tag.gpgsign=false", "tag", "-a", "v9.9.9", "-m", "x")
+		dir := newRepo(t)
+		gitIn(t, dir, "remote", "set-url", "origin", origin)
+		t.Chdir(dir)
+
+		require.NoError(t, Host().FetchTags())
+		out, err := Host().Output("git", "tag")
+		require.NoError(t, err)
+		assert.Equal(t, "v9.9.9\n", out)
+		_, found, err := Host().RemoteRef("refs/tags/v9.9.9")
+		require.NoError(t, err)
+		assert.True(t, found)
+	})
+
+	//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
+	t.Run("取り寄せられなければ誤り", func(t *testing.T) {
+		dir := newRepo(t)
+		gitIn(t, dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-repo"))
+		t.Chdir(dir)
+		require.Error(t, Host().FetchTags())
+	})
+}

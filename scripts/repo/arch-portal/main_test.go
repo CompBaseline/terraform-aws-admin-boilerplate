@@ -159,16 +159,25 @@ func Test_run(t *testing.T) {
 				deps{root: root, out: io.Discard, log: io.Discard, tool: goodTool().command}))
 			assert.FileExists(t, filepath.Join(root, "tmp/images/a.svg"))
 		})
+		t.Run("released の旗がそろえば、版と commit を書く", func(t *testing.T) {
+			t.Parallel()
+			root, _, d := releasedDeps(t, goodRelease(t))
+			require.NoError(t, run(t.Context(), []string{"released", "-out", relOut}, d))
+			raw, err := os.ReadFile(filepath.Join(root, relOut))
+			require.NoError(t, err)
+			assert.Contains(t, string(raw), "v1.2.4")
+		})
 	})
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 		for name, args := range map[string][]string{
-			"引数が無い":    nil,
-			"知らない操作":   {"publish"},
-			"知らない旗":    {"draw", "-x", "1"},
-			"旗が足りない":   {"draw", "-graphs", "a", "-out", "b"},
-			"余分な引数がある": {"draw", "-graphs", "a", "-iidfile", "b", "-out", "c", "d"},
+			"引数が無い":          nil,
+			"知らない操作":         {"publish"},
+			"知らない旗":          {"draw", "-x", "1"},
+			"旗が足りない":         {"draw", "-graphs", "a", "-out", "b"},
+			"commit を引数で渡した": {"released", "-out", "tmp/a.json", "-commit", relSHA},
+			"余分な引数がある":       {"draw", "-graphs", "a", "-iidfile", "b", "-out", "c", "d"},
 		} {
 			t.Run(name+"なら、使い方を返す", func(t *testing.T) {
 				t.Parallel()

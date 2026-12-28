@@ -23,3 +23,8 @@ portal-graph: tf-init
 portal-draw: portal-graph
 	@$(call RUN_SCRIPT_HOST,toolchain/compose-run,check-build -target portal_tools -tag portal-tools -iidfile $(PORTAL_OUT)/image.iid portal_tool_runner)
 	@$(call RUN_SCRIPT_HOST,repo/arch-portal,draw -graphs "$(PORTAL_OUT)/graphs" -iidfile $(PORTAL_OUT)/image.iid -out "$(PORTAL_OUT)/images")
+
+.PHONY: portal-released ## 起動の commit が、公開済みのリリースの1つであることを確かめる（構成図の公開の前。GitHub を読むだけ）
+# host(repo/arch-portal): git,github — origin のタグを git で、Release と記録を gh で読む
+portal-released:
+	@$(call RUN_SCRIPT_HOST_GITHUB,repo/arch-portal,released -out "$(PORTAL_OUT)/release.json",GH_TOKEN)

@@ -16,6 +16,15 @@ const CommandTimeout = 120 * time.Second
 // LsRemoteNotFound は `git ls-remote --exit-code` が「一致が無い」ときに返す終了コード。
 const LsRemoteNotFound = 2
 
+// Host は、ホストの git と gh へ問う口。
+func Host() Runner {
+	return Runner{Output: Output, RemoteRef: RemoteRef, FetchTags: func() error {
+		_, err := Output("git", "fetch", "--tags", "origin")
+
+		return err
+	}}
+}
+
 // RemoteRef は、origin の ref（完全名）の commit を返す。annotated tag は commit まで剥がす。
 // 「無い」（found が偽）と「確認できなかった」（エラー）を畳まない。
 func RemoteRef(ref string) (string, bool, error) {

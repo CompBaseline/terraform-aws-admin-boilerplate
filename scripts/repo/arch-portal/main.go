@@ -2,6 +2,7 @@
 //
 //	graph  図の宣言（docs/portal/diagrams.json）を plan と照らし、TerraVision の graph と注釈と、ページの材料を書く
 //	draw   graph を、網につながないコンテナへ写して描き、画像を取り出す
+//	released  起動の commit が公開済みの Release の1つであることを確かめ、版と commit を書く
 //
 // plan から部品を自動で選ぶと、線と部品が多すぎて読めない図になる。描く部品と線は人が宣言で選び、部品の数と属性は plan
 // から取る。宣言と plan の食い違い（usecase の過不足、どちらとも宣言していない resource、plan で成り立たない線）は、
@@ -22,6 +23,7 @@ import (
 	"syscall"
 
 	"scripts/lib/atomicwrite"
+	"scripts/lib/publishedrelease"
 	"scripts/lib/workdir"
 	"scripts/lib/xerrors"
 )
@@ -33,7 +35,7 @@ const (
 	reference = "reference"
 )
 
-var errUsage = xerrors.New("usage: arch-portal graph -decl <file> -usecases <dir> -inputs <dir> -out <dir> | draw -graphs <dir> -iidfile <file> -out <dir>")
+var errUsage = xerrors.New("usage: arch-portal graph -decl <file> -usecases <dir> -inputs <dir> -out <dir> | draw -graphs <dir> -iidfile <file> -out <dir> | released -out <file>")
 
 // deps は、ツールの外の依存です。root はリポジトリのルート。
 type deps struct {
@@ -42,12 +44,14 @@ type deps struct {
 	log     io.Writer
 	tool    toolFunc
 	environ []string
+	// release は、公開済みの Release の照合が外へ問う口。
+	release publishedrelease.Runner
 }
 
 func main() {
 	log.SetFlags(0)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], deps{root: ".", out: os.Stdout, log: os.Stderr, tool: command, environ: os.Environ()})
+	err := run(ctx, os.Args[1:], deps{root: ".", out: os.Stdout, log: os.Stderr, tool: command, environ: os.Environ(), release: publishedrelease.Host()})
 	stop()
 	if err != nil {
 		log.Fatalf("%s: %v", toolName, err)
@@ -62,8 +66,9 @@ func run(ctx context.Context, args []string, d deps) error {
 	fs.SetOutput(io.Discard)
 	values := map[string]*string{}
 	names := map[string][]string{
-		"graph": {"decl", "usecases", "inputs", "out"},
-		"draw":  {"graphs", "iidfile", "out"},
+		"graph":    {"decl", "usecases", "inputs", "out"},
+		"draw":     {"graphs", "iidfile", "out"},
+		"released": {"out"},
 	}[args[0]]
 	for _, n := range names {
 		values[n] = fs.String(n, "", "")
@@ -76,11 +81,14 @@ func run(ctx context.Context, args []string, d deps) error {
 			return errUsage
 		}
 	}
-	if args[0] == "graph" {
+	switch args[0] {
+	case "graph":
 		return runGraph(d, *values["decl"], *values["usecases"], *values["inputs"], *values["out"])
+	case "draw":
+		return runDraw(ctx, d, *values["graphs"], *values["iidfile"], *values["out"])
+	default:
+		return runReleased(d, *values["out"])
 	}
-
-	return runDraw(ctx, d, *values["graphs"], *values["iidfile"], *values["out"])
 }
 
 // runGraph は、宣言と plan を照らし、食い違いが無ければ図の材料を out に書きます。
