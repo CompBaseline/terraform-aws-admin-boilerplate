@@ -1014,9 +1014,10 @@ Dependency Review は例外で、通ってもコメントする。変わった p
 それが解決したことを知る —— 不在に気づくことによってではなく。
 
 **何も書かないときは、`comment` を起動しない。** 検査の job の最後の step `find-pr-comments` が、status がすべて `success` で、
-本文がすべて在り、印を含むコメントが1つも無いかを答える。`comment` を飛ばすのは、検査の job が成功し、その答えが `true` のときだけである。
-検査の job の失敗と打ち切り、空の出力、読めないコメントは答えを空のままにし、`comment` は起動する。
-この step は読むだけで（`pull-requests: read`）、検査を落とさない。形の全体は `make required-check-lint` が守る（[scripts/README.md](../../scripts/README.md) の
+本文がすべて在り、印を含むコメントが1つも無いかを答える。コメントを読めなければ、答えは空のままである。
+`comment` の `if:` が飛ばすのは、検査の job が成功し、その答えが `true` で、status がすべて `success` で、artifact の ID がすべて在るときだけである。
+だから、検査の job が失敗するか打ち切られれば起動する。飛ばしたときは何も取り出さないので、取得の失敗も知らせない。
+この step は読むだけで（`pull-requests: read`）、何を見つけても成功で終わるが、掛かる時間（最大で約25秒）は job の `timeout-minutes` に入る。形の全体は `make required-check-lint` が守る（[scripts/README.md](../../scripts/README.md) の
 `lib/commentjob/` の行）。`repo-lint` は、それぞれの条件で多くのコメントを書くので、`comment` を毎回起動したままにする。
 
 **判定は肯定側から導く。** 手前のステップが `status` を出すならそれを渡し、綺麗な状態が件数や

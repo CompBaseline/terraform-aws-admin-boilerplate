@@ -1010,9 +1010,10 @@ overwrites its own red comment in place with the green result. The reader learns
 in the place where it was reported — not by noticing an absence.
 
 **`comment` does not start when it would write nothing.** The last step of the check job, `find-pr-comments`, answers whether every status is `success`,
-every body exists, and no comment holds one of the markers. `comment` is skipped only when the check job succeeded and that answer is `true`.
-A failed or cut-off check job, an empty output, or comments that cannot be read leave the answer empty, and `comment` starts.
-That step only reads (`pull-requests: read`) and never fails the check. `make required-check-lint` holds the whole shape (the `lib/commentjob/` row of
+every body exists, and no comment holds one of the markers. Comments that cannot be read leave the answer empty.
+The `if:` of `comment` skips it only when the check job succeeded, that answer is `true`, every status is `success`, and every artifact ID is present;
+a failed or cut-off check job therefore still starts it. Once skipped, `comment` downloads nothing, so a failed download is not reported either.
+The step only reads (`pull-requests: read`) and ends in success whatever it finds, but its time (up to about 25 seconds) counts toward the job's `timeout-minutes`. `make required-check-lint` holds the whole shape (the `lib/commentjob/` row of
 [scripts/README.md](../../scripts/README.md)). `repo-lint` posts many comments on conditions of their own and keeps `comment` starting every time.
 
 **The verdict is derived from the positive side.** If a preceding step emits a `status`, pass it; if the clean state is expressed by a count or

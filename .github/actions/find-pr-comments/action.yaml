@@ -1,10 +1,8 @@
 name: Find PR comments
 description: Report whether a check has nothing to post and no earlier comment to update, so that the job that posts can be skipped
 
-# Every doubt answers "not quiet": the posting job then starts and decides for itself. An earlier
-# comment is matched more broadly than upsert-pr-comment matches it (anywhere in the body, any
-# author), so a comment that action would update is never missed here.
-# See .github/workflows/README.md の「Result comments」.
+# Markers match anywhere in a body, whoever wrote it, so that no comment upsert-pr-comment would
+# update can be missed here. See .github/workflows/README.md の「Result comments」.
 
 inputs:
   github-token:
@@ -40,7 +38,7 @@ runs:
         BODY_FILES: ${{ inputs.body-files }}
       run: |
         # This step must never fail the check it reports on.
-        set +e -uo pipefail
+        set +e +u -o pipefail
 
         speak() {
           echo "the posting job is needed: $1"
@@ -52,29 +50,25 @@ runs:
         [ -n "${PR_NUMBER}" ] || speak "not a pull request"
 
         marker_list=$(trimmed "${MARKERS}")
-        status_list=$(trimmed "${STATUSES}")
         file_list=$(trimmed "${BODY_FILES}")
+        # Not trimmed: upsert-pr-comment compares the value as it is.
+        status_list=$(printf '%s' "${STATUSES}")
         [ -n "${marker_list}" ] || speak "no marker was given"
-        # An empty status leaves no line, so the counts differ.
-        [ "$(count "${status_list}")" = "$(count "${marker_list}")" ] || speak "a status is empty"
-        [ "$(count "${file_list}")" = "$(count "${marker_list}")" ] || speak "a body file is not named"
+        [ "$(count "${status_list}")" = "$(count "${marker_list}")" ] || speak "statuses and markers differ in number"
+        [ "$(count "${file_list}")" = "$(count "${marker_list}")" ] || speak "body files and markers differ in number"
 
         while IFS= read -r status; do
-          [ "${status}" = success ] || speak "a status is ${status}"
+          [ "${status}" = success ] || speak "a status is '${status}'"
         done <<< "${status_list}"
         while IFS= read -r file; do
           [ -f "${file}" ] || speak "${file} does not exist"
         done <<< "${file_list}"
 
-        pages=$(timeout --kill-after=5 20 gh api --paginate "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100") \
+        bodies=$(timeout --kill-after=5 20 gh api --paginate --jq '.[] | .body // ""' "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100") \
           || speak "the comments could not be read"
-        found=$(jq --slurp --arg markers "${marker_list}" '
-          if length == 0 or any(.[]; type != "array") then error("not a list of comments") else . end
-          | [.[][] | .body // ""] as $bodies
-          | [$markers | split("\n")[] as $marker | select(any($bodies[]; contains($marker)))]
-          | length
-        ' <<< "${pages}") || speak "the comments could not be parsed"
-        [ "${found}" = 0 ] || speak "an earlier comment exists"
+        grep -qF -e "${marker_list}" <<< "${bodies}"
+        # 1 is the only code that means "no match"; 2 is an error.
+        [ "$?" = 1 ] || speak "an earlier comment exists, or the search failed"
 
         echo "nothing to post and no earlier comment"
         echo "quiet=true" >> "${GITHUB_OUTPUT}"
