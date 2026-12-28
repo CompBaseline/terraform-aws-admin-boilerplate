@@ -194,6 +194,9 @@ func within(dir, p string) bool {
 // canaryNamespaceA は、applyCanary の Policy の木で、すべての入力に掛ける package です。
 const canaryNamespaceA = "plan.a"
 
+// canaryNamespaceC は、applyCanary の Policy の木で、root の無い env の一覧だけを読む package です。
+const canaryNamespaceC = "plan.env_c"
+
 // canaryRego は、applyCanary の Policy の木です。plan.lib は規則を持たない共通部、plan.env_b は env の入力にだけ掛ける
 // package です。この2つの規則は、入力の bad が true のときだけ落とす。plan.env_c は、届いた root の無い env の一覧に canary が在るときだけ落とす。
 var canaryRego = map[string]string{
@@ -227,8 +230,8 @@ func applyCanary(dir string, w io.Writer, tool toolFunc) error {
 		{"ok", "ok", []string{canaryNamespaceA}, []string{canaryNamespaceA}, nil, nil},
 		{"violation", "bad", []string{canaryNamespaceA}, []string{canaryNamespaceA}, []string{"[CANARY-A] a"}, nil},
 		{"env", "bad", []string{"plan.env_b"}, []string{"plan.env_b"}, []string{"[CANARY-B] b"}, nil},
-		{"placed", "ok", []string{"plan.env_c"}, []string{"plan.env_c"}, nil, nil},
-		{"unplaced", "ok", []string{"plan.env_c"}, []string{"plan.env_c"}, []string{"[CANARY-C] c"}, []string{"canary"}},
+		{"placed", "ok", []string{canaryNamespaceC}, []string{canaryNamespaceC}, nil, nil},
+		{"unplaced", "ok", []string{canaryNamespaceC}, []string{canaryNamespaceC}, []string{"[CANARY-C] c"}, []string{"canary"}},
 	}
 	shared := applyShared{policy: filepath.Join(dir, "rego"), decl: filepath.Join(dir, "decl.json"), layer: filepath.Join(dir, "layer.json")}
 	var failed []string

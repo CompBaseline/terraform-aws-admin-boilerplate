@@ -239,8 +239,6 @@ func envOf(root string) string {
 
 // checkCallers は、対象の usecase ごとに、宣言の envs と実際に呼ぶ env を両方向に照らします。
 func checkCallers(d releasecheckdecl.Decl, roots map[string][]string, stage envStage) []lintreport.Finding {
-	known := append([]string{managementEnv}, pendingenvs.Members()...)
-
 	var out []lintreport.Finding
 	for _, name := range d.TargetNames() {
 		declared := d.Usecases[name].Envs
@@ -250,24 +248,35 @@ func checkCallers(d releasecheckdecl.Decl, roots map[string][]string, stage envS
 			calling = append(calling, envOf(r))
 		}
 
-		var except []string
-		if len(calling) > 0 || slices.ContainsFunc(declared, func(env string) bool { return slices.Contains(stage.unplaced, env) }) {
-			except = stage.except[name]
-		}
-
-		for _, env := range declared {
-			switch {
-			case !slices.Contains(known, env):
-				out = append(out, finding("usecases.%s.envs の %s は env の名前ではありません", name, env))
-			case !slices.Contains(calling, env) && !slices.Contains(stage.unplaced, env) && !slices.Contains(except, env):
-				out = append(out, finding("usecases.%s.envs の %s に、usecase %s を module の source に名指す root がありません", name, env, name))
-			}
-		}
+		out = append(out, checkDeclaredEnvs(name, declared, calling, stage)...)
 
 		for _, env := range slices.Compact(slices.Sorted(slices.Values(calling))) {
 			if !slices.Contains(declared, env) {
 				out = append(out, finding("env %s が usecase %s を呼びますが、usecases.%s.envs にありません", env, name, name))
 			}
+		}
+	}
+
+	return out
+}
+
+// checkDeclaredEnvs は、usecase name の宣言の envs（declared）が env の名前で、実際に呼ぶ env（calling）に在るかを照らします。root の
+// 無い env と、呼ばないと宣言した env（except）は外します。except は、宣言の env の root がすべて在って呼び出しが0件なら効きません。
+func checkDeclaredEnvs(name string, declared, calling []string, stage envStage) []lintreport.Finding {
+	known := append([]string{managementEnv}, pendingenvs.Members()...)
+
+	var except []string
+	if len(calling) > 0 || slices.ContainsFunc(declared, func(env string) bool { return slices.Contains(stage.unplaced, env) }) {
+		except = stage.except[name]
+	}
+
+	var out []lintreport.Finding
+	for _, env := range declared {
+		switch {
+		case !slices.Contains(known, env):
+			out = append(out, finding("usecases.%s.envs の %s は env の名前ではありません", name, env))
+		case !slices.Contains(calling, env) && !slices.Contains(stage.unplaced, env) && !slices.Contains(except, env):
+			out = append(out, finding("usecases.%s.envs の %s に、usecase %s を module の source に名指す root がありません", name, env, name))
 		}
 	}
 
