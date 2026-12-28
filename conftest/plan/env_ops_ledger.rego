@@ -78,7 +78,6 @@ deny contains msg if {
 	msg := "[PLAN-OPL-00] 宣言 ops_ledger・env_mock_roots・plan_format_version の形が違います（ops_ledger は root・retention_days（1以上の数）・sets だけを持ち、sets は ci と local だけを持ち、各組は bucket_policy・object_lock・key_policy の address と roles（env から、ci は plan・apply・verify の、local は break_glass の role の完全な ARN への object）だけを持ち、6つの address と両方の組のすべての role が重ならず、root は env-log-archive で、その env を置いていないときのほかは env_mock_roots に在り plan.env_ops_ledger を掛け、plan_format_version が文字列）"
 }
 
-# 置いていない env の root は、入力に無いので照らさない。
 checked if {
 	well_formed_decl
 	not lib.unplaced_root(ledger_root)

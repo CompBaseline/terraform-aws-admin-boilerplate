@@ -300,7 +300,7 @@ test_violation_region_unknown if {
 	not fixture.has("[PLAN-GDW-01] tmp/tf-policy/run/env/inputs/env-security.json: module.security_tooling.module.finding_export.aws_guardduty_publishing_destination.this[\"ap-northeast-1\"] の destination_arn", msgs)
 }
 
-# 途中の木。宣言は全部の env の姿のまま、plan を取る root だけが減る。
+# 途中の木でも、guardduty_wiring の宣言には送り手と受け手の両方を残す。
 placing(roots) := json.patch(data.policy_plan, [{"op": "replace", "path": "/env_mock_roots", "value": {r: e | some r, e in data.policy_plan.env_mock_roots; r in roots}}])
 
 at_stage(inp, roots, unplaced) := msgs if {

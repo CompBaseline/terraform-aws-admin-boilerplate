@@ -596,7 +596,7 @@ test_violation_paired_declaration_shape if {
 	}
 }
 
-# b の env を置いていない木。宣言は両方の root を持ったまま、plan を取る root だけが減る。
+# b の root が無い木でも、宣言には a と b の両方を残す。
 only_a(d) := object.union(object.remove(d, ["env_mock_roots"]), {"env_mock_roots": object.remove(env_roots, ["env-b-identity"])})
 
 without_b(inp, r) := msgs if {
@@ -607,7 +607,6 @@ test_pass_unplaced_root_is_not_matched if {
 	count(without_b([file_a(valid_a)], reads)) == 0
 }
 
-# 置いていない root と同じ行に並ぶ、置いた root は照らす。
 test_violation_placed_root_in_a_mixed_row if {
 	rest := [write_output, get_role]
 	msgs := without_b([file_a([a_inline(rest), a_managed([folders, topics])])], reads)
@@ -634,7 +633,6 @@ test_violation_no_placed_root if {
 	has(msgs, "[PLAN-PREAD-00] 宣言")
 }
 
-# 置いていない env の root も、ARN の記号の値は持つ。
 test_violation_unplaced_root_without_values if {
 	d := object.union(object.remove(only_a(decl_of(reads)), ["deployment_identity_wildcard_allows"]), {"deployment_identity_wildcard_allows": {"root_values": object.remove(root_values, ["env-b-identity"])}})
 	msgs := p.deny with input as [file_a(valid_a)] with data.policy_plan as d with p.management_root as "env-a-identity" with data.policy_env as {"unplaced_envs": ["b"]}

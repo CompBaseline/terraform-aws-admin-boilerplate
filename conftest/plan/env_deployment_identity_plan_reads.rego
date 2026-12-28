@@ -48,7 +48,7 @@ action_set_shaped(xs) if {
 	count({lower(x) | some x in xs}) == count(xs)
 }
 
-# 宣言の root のうち、照らすもの。置いていない env の root だけを外し、宣言の形は全部の root で見る。
+# 宣言の形は、ここで外す root も含めて全部の root で見る。
 placed_roots := {r | some r in decl.roots; not lib.unplaced_root(r)}
 
 wired_root(r) if {

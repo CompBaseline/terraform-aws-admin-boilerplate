@@ -15,7 +15,7 @@ import (
 // managementEnv は、いつも在る env です。ほかの env（pendingenvs.Members）は、立ち上げの途中の木では root が無いことがあります。
 const managementEnv = "admin"
 
-// envSet は、木から求めた env の組です。placed は root の在る env、unplaced は立ち上げの途中で root のまだ無い env です。
+// envSet の placed は root の在る env、unplaced は pending_envs が名指し、root のどちらも無い env です。
 type envSet struct {
 	placed, unplaced []string
 }
@@ -104,8 +104,7 @@ func declaredRoots(decl []byte, key string) ([]string, error) {
 	return v.Roots, nil
 }
 
-// readCheckedEnvRoots は、宣言 decl の env_mock_roots を readEnvMockRoots で読み、base の下の env の root と checkEnvRoots で
-// 照らして、envSet とともに返します。
+// readCheckedEnvRoots は、宣言の env_mock_roots と envSet を、base の木と照らしたうえで返します。
 func readCheckedEnvRoots(base string, decl []byte) (map[string]envMockRoot, envSet, error) {
 	roots, err := readEnvMockRoots(decl)
 	if err != nil {

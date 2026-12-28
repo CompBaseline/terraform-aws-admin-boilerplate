@@ -195,7 +195,7 @@ func within(dir, p string) bool {
 const canaryNamespaceA = "plan.a"
 
 // canaryRego は、applyCanary の Policy の木です。plan.lib は規則を持たない共通部、plan.env_b は env の入力にだけ掛ける
-// package です。この2つの規則は、入力の bad が true のときだけ落とす。plan.env_c は、root の無い env の一覧が届いたときだけ落とす。
+// package です。この2つの規則は、入力の bad が true のときだけ落とす。plan.env_c は、届いた root の無い env の一覧に canary が在るときだけ落とす。
 var canaryRego = map[string]string{
 	"a.rego":       "package plan.a\n\ndeny contains \"[CANARY-A] a\" if {\n\tsome f in input\n\tf.contents.bad == true\n}\n",
 	"env_b.rego":   "package plan.env_b\n\ndeny contains \"[CANARY-B] b\" if {\n\tsome f in input\n\tf.contents.bad == true\n}\n",
@@ -336,8 +336,7 @@ type applyTarget struct {
 	inputs, namespaces, schema, result, name string
 }
 
-// applyShared は、applyPolicy が配置へ写す policy の木と宣言と層のパスと、root の無い env の名前です。runApply では、すべての
-// target に共通します。
+// applyShared は、runApply のすべての target が共有する、Conftest の配置の材料です。
 type applyShared struct {
 	policy, decl, layer string
 	unplaced            []string

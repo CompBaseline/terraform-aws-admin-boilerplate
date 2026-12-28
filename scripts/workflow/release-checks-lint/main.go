@@ -11,9 +11,8 @@
 //   - `checks.json` の、木だけで決まる必須の検査（scope が tree で required、plan_env を持たない。checksdecl.TreeChecks）
 //   - `conftest/plan` の、規則（行頭の `deny contains`）を持つ package
 //
-// あわせて、対象の usecase ごとに、宣言の envs と、module の source にその usecase を名指す env を、root の在る env について両方向に
-// 照らします。立ち上げの途中で root の無い env（lib/pendingenvs）と、conftest/hcl/root の宣言 required_callers の except が呼び出しを
-// 一時に外す env は、呼ばなくてもよい。
+// あわせて、対象の usecase ごとに、宣言の envs と、module の source にその usecase を名指す env を両方向に照らします。宣言に在って
+// 呼ばなくてもよいのは、root の無い env（lib/pendingenvs）と、conftest/hcl/root の宣言 required_callers の except の env だけです。
 package main
 
 import (
@@ -193,7 +192,7 @@ func checkUsecases(d releasecheckdecl.Decl, dirs []string) []lintreport.Finding 
 	return out
 }
 
-// envStage は、木の env の段です。unplaced は root の無い env、except は usecase ごとの、呼び出しを一時に外す env です。
+// envStage の unplaced は root の無い env、except は usecase ごとの、呼び出しを一時に外す env です。
 type envStage struct {
 	unplaced []string
 	except   map[string][]string

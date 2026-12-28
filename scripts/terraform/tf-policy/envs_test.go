@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// stageTree は、members の env の両方の root と、残りを pending_envs に名指す宣言を持つ木を建てる。members がすべてなら鍵を置かない。
+// stageTree は、admin と members の env の root を置き、残りの env を pending_envs に名指す木を建てる。
 func stageTree(t *testing.T, members ...string) string {
 	t.Helper()
 	files := map[string]string{"env/admin/main.tf": "", "env/admin/identity/main.tf": ""}

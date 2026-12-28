@@ -41,8 +41,7 @@ const (
 const canaryTestTimeout = "60s"
 
 const (
-	// layoutDeclFile・layoutLayerFile・layoutEnvFile は、Conftest の配置の中の Policy の宣言、層の宣言、root の無い env の一覧の
-	// ファイルの名前です。
+	// layoutDeclFile・layoutLayerFile・layoutEnvFile は、Conftest の配置の中のファイルの名前です。
 	layoutDeclFile  = "data.json"
 	layoutLayerFile = "layer.json"
 	layoutEnvFile   = "env.json"

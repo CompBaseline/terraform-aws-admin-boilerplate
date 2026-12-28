@@ -38,7 +38,7 @@ well_formed_statement(s) if {
 	is_string(s.basis)
 }
 
-# 宣言の root のうち、照らすもの。置いていない env の root だけを外し、宣言の形は全部の root で見る。
+# 宣言の形は、ここで外す root も含めて全部の root で見る。
 placed_roots := {r | some r in decl.roots; not lib.unplaced_root(r)}
 
 # env_mock_roots に在る identity root は、すべて数える（宣言から外した root の plan を黙って読まないことを防ぐ）。

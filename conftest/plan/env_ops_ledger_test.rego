@@ -615,7 +615,6 @@ test_violation_declaration_points_at_another_root if {
 	fixture.has("[PLAN-OPL-00] 宣言", msgs)
 }
 
-# 置いていないときも、宣言の形は見る。
 test_violation_malformed_declaration_while_unplaced if {
 	broken := json.patch(without_log_archive, [{"op": "replace", "path": "/ops_ledger/retention_days", "value": 0}])
 	msgs := p.deny with input as [] with data.policy_plan as broken with data.policy_env as {"unplaced_envs": ["log-archive"]}
