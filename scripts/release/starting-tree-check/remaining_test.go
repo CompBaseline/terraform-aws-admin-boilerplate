@@ -59,9 +59,7 @@ func Test_remaining(t *testing.T) {
 		}, "一覧に無い ops-plan=DeniedAlways"},
 		"except を替え忘れた": {func(t *testing.T, s tree) tree {
 			t.Helper()
-			return swap(t, s, rootDeclFile, `"except": [
-          "admin"
-        ]`, `"except": []`)
+			return swap(t, s, rootDeclFile, "\"except\": [\n          \"admin\"\n        ]", `"except": []`)
 		}, "account-baseline の except: admin がありません"},
 	} {
 		t.Run(name+"木は、名指して落ちる", func(t *testing.T) {

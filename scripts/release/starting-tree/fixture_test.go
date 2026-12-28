@@ -22,7 +22,7 @@ const adminTestFile = "env/admin/tests/wiring.tftest.hcl"
 func completeFiles() map[string]string {
 	f := map[string]string{
 		"env/admin/main.tf": `provider "aws" {
-  region = "ap-northeast-1"
+	region = "ap-northeast-1"
 }
 
 resource "aws_sns_topic" "keep" {}
@@ -31,38 +31,38 @@ data "aws_region" "current" {}
 
 # ID の一覧。
 data "aws_ssm_parameter" "account_ids" {
-  name = "a"
+	name = "a"
 }
 
 data "aws_ssm_parameter" "security_contact" {
-  name = "b"
+	name = "b"
 }
 
 locals {
-  audit_evidence_name           = "a"
-  config_delivery               = {}
-  config_delivery_bucket_name   = "b"
-  config_delivery_key_alias_arn = "c"
-  log_archive_account_id        = "d"
+	audit_evidence_name           = "a"
+	config_delivery               = {}
+	config_delivery_bucket_name   = "b"
+	config_delivery_key_alias_arn = "c"
+	log_archive_account_id        = "d"
 }
 
 data "aws_kms_key" "config_delivery" {
-  key_id = "k"
+	key_id = "k"
 }
 
 module "account_baseline" {
-  source = "../../usecases/account-baseline"
+	source = "../../usecases/account-baseline"
 }
 `,
 		"env/admin/outputs.tf": "output \"keep\" {\n  value = 1\n}\n\noutput \"config_delivery\" {\n  value = 2\n}\n",
 		"env/admin/identity/main.tf": `provider "aws" {
-  region = "ap-northeast-1"
+	region = "ap-northeast-1"
 }
 
 resource "aws_iam_role" "r" {}
 
 locals {
-  ops_ledger_key_lookup = true
+	ops_ledger_key_lookup = true
 }
 `,
 		baselineTest: "run \"baseline\" {}\n",
@@ -70,31 +70,31 @@ locals {
 
 # 配線は別のテストが見る。
 override_data {
-  target = data.aws_ssm_parameter.account_ids
-  values = {}
+	target = data.aws_ssm_parameter.account_ids
+	values = {}
 }
 
 override_data {
-  target = data.aws_ssm_parameter.security_contact
+	target = data.aws_ssm_parameter.security_contact
 }
 
 override_module {
-  target = module.account_baseline
+	target = module.account_baseline
 }
 
 run "keep" {
-  command = plan
+	command = plan
 }
 `,
 		"usecases/account-baseline/main.tf": "resource \"aws_config_configuration_recorder\" \"r\" {}\n",
 		pendingenvs.DeclFile: `{
-  "root_decl": {
-    "required_callers": {
-      "account-baseline": {"except": []},
-      "finops": {"except": []}
-    },
-    "management_env": "admin"
-  }
+	"root_decl": {
+		"required_callers": {
+			"account-baseline": {"except": []},
+			"finops": {"except": []}
+		},
+		"management_env": "admin"
+	}
 }
 `,
 		registryFile: `package cientry

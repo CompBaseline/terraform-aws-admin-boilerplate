@@ -1,7 +1,8 @@
 // Package main は、開始の木（管理アカウントだけの木）に、残るべきものが残り、変わってよいものだけが変わったことを確かめるツールです。
 //
-//	check -tool <starting-tree の実行ファイル>  git の index の木を読み、段を決める。完成の木なら、写しの上で道具を走らせて結果を照らす
-//	compare -base <commit>                     作り直しまで済ませて index に載せた木を、base の完成の木と照らす
+//	check                   git の index の木を読み、段を決める。完成の木なら、写しの上で道具を建てて走らせ、結果を照らす
+//	compare -base <commit>  作り直しまで済ませて index に載せた木を、base の完成の木と照らす
+//	stage                   git の index の木の段を、GITHUB_OUTPUT の行の形で出す
 //
 // 残るべきものの一覧（decl.go）は、道具（starting-tree）と共有せず、道具のコードも import しません。共有すると、道具の外し過ぎと
 // 一緒に期待も縮みます。
@@ -32,7 +33,7 @@ import (
 const cmdTimeout = 3 * time.Minute
 
 var (
-	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check -tool <実行ファイル> | compare -base <commit>")
+	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check | compare -base <commit> | stage")
 	errStage   = xerrors.New("❌ 完成の木・開始の木・立ち上げの途中の木のどれでもありません")
 	errRead    = xerrors.New("❌ 木を読めません")
 	errDiffers = xerrors.New("❌ 開始の木が、残るべきものの一覧と食い違っています")
@@ -63,7 +64,7 @@ func command(dir, name string, args ...string) (string, error) {
 		return "", err
 	}
 
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // git と、入口の make target が渡す道具だけを起動する
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // git・go と、写しの上で建てた道具だけを起動する
 	cmd.Dir, cmd.Env = dir, env
 
 	out, err := cmd.Output()
@@ -87,36 +88,34 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 	fset := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fset.SetOutput(io.Discard)
 
-	tool, base := fset.String("tool", "", ""), fset.String("base", "", "")
+	base := fset.String("base", "", "")
 	if err := fset.Parse(args[1:]); err != nil || fset.NArg() != 0 {
 		return errUsage
 	}
 
 	switch {
-	case args[0] == "check" && *tool != "" && *base == "":
-		path, err := filepath.Abs(*tool)
-		if err != nil {
-			return xerrors.Join(errUsage, err)
-		}
-
-		return runCheck(root, path, exe, w)
-	case args[0] == "compare" && *tool == "" && commitID.MatchString(*base):
+	case args[0] == "check" && *base == "":
+		return runCheck(root, exe, w)
+	case args[0] == "compare" && commitID.MatchString(*base):
 		return runCompare(root, *base, exe, w)
+	case args[0] == "stage" && *base == "":
+		return runStage(root, exe, w)
 	default:
 		return errUsage
 	}
 }
 
-func runCheck(root, tool string, exe runner, w io.Writer) error {
-	dir, err := os.MkdirTemp("", "starting-tree-check-")
+func runCheck(root string, exe runner, w io.Writer) error {
+	work, err := os.MkdirTemp("", "starting-tree-check-")
 	if err != nil {
 		return xerrors.Join(errRead, err)
 	}
 
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() { _ = os.RemoveAll(work) }()
 
-	if _, err := exe(root, "git", "checkout-index", "--all", "--prefix="+dir+"/"); err != nil {
-		return xerrors.Join(errRead, err)
+	dir := filepath.Join(work, "tree")
+	if err := writeIndex(root, dir, exe); err != nil {
+		return err
 	}
 
 	before, err := readTree(dir)
@@ -154,6 +153,11 @@ func runCheck(root, tool string, exe runner, w io.Writer) error {
 		}
 	}
 
+	tool := filepath.Join(work, "tool")
+	if _, err := exe(dir, "go", "-C", "scripts", "build", "-o", tool, "./release/starting-tree"); err != nil {
+		return xerrors.Wrap(err, "❌ 道具を建てられません")
+	}
+
 	if _, err := exe(dir, tool, "apply"); err != nil {
 		return xerrors.Wrap(err, "❌ 完成の木から開始の木を作れません")
 	}
@@ -168,6 +172,39 @@ func runCheck(root, tool string, exe runner, w io.Writer) error {
 	}
 
 	_, _ = fmt.Fprintf(w, "✅ 完成の木から開始の木を作り、一覧と照らしました（%d ファイルから %d ファイル）\n", len(before), len(after))
+
+	return nil
+}
+
+// writeIndex は、root の git の index の木を dir へ書き出します。作業ツリーの書きかけは読みません。
+func writeIndex(root, dir string, exe runner) error {
+	if _, err := exe(root, "git", "checkout-index", "--all", "--prefix="+dir+"/"); err != nil {
+		return xerrors.Join(errRead, err)
+	}
+
+	return nil
+}
+
+var stageNames = map[stageKind]string{stageComplete: "complete", stagePartial: "partial", stageStarting: "starting"}
+
+func runStage(root string, exe runner, w io.Writer) error {
+	dir, err := os.MkdirTemp("", "starting-tree-check-")
+	if err != nil {
+		return xerrors.Join(errRead, err)
+	}
+
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	if err := writeIndex(root, dir, exe); err != nil {
+		return err
+	}
+
+	kind, _, err := stage(dir)
+	if err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(w, "stage=%s\n", stageNames[kind])
 
 	return nil
 }
@@ -202,7 +239,7 @@ func loadStage(root, commit string, want stageKind, exe runner) (tree, error) {
 	defer func() { _ = os.RemoveAll(dir) }()
 
 	if commit == "" {
-		_, err = exe(root, "git", "checkout-index", "--all", "--prefix="+dir+"/")
+		err = writeIndex(root, dir, exe)
 	} else {
 		var tar string
 		if tar, err = exe(root, "git", "archive", "--format=tar", commit); err == nil {

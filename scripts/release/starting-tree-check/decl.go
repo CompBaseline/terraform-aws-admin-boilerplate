@@ -120,7 +120,7 @@ var regenerated = []string{
 	".github/workflows/terraform-reimport.yaml",
 	".github/workflows/trivy-fs.yaml",
 	".github/workflows/trivy-release-gate.yaml",
-	".makefiles/README.ja.md",
+	".makefiles/README.ja.md", // doc-pair:line
 	".makefiles/README.md",
 }
 

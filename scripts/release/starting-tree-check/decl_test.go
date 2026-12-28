@@ -54,10 +54,10 @@ func Test_goneJobs(t *testing.T) {
 func Test_independence(t *testing.T) {
 	t.Parallel()
 
-	t.Run("道具と検査は、互いのパッケージも、互いのディレクトリのファイルも参照しない", func(t *testing.T) {
+	t.Run("道具と検査は、互いのパッケージを import せず、ファイルも埋め込まない", func(t *testing.T) {
 		t.Parallel()
 
-		for dir, other := range map[string]string{".": "release/starting-tree\"", "../starting-tree": "release/starting-tree-check"} {
+		for dir, other := range map[string]string{".": "\"scripts/release/starting-tree\"", "../starting-tree": "\"scripts/release/starting-tree-check\""} {
 			files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 			require.NoError(t, err)
 			require.NotEmpty(t, files)
@@ -69,8 +69,8 @@ func Test_independence(t *testing.T) {
 
 				b, err := os.ReadFile(f) //nolint:gosec // このパッケージと、隣の道具のソースだけを読む
 				require.NoError(t, err)
-				assert.NotContains(t, string(b), other, f)
-				assert.NotContains(t, string(b), "//go:embed", f)
+				assert.False(t, strings.Contains(string(b), other), f)
+				assert.False(t, strings.Contains(string(b), "//go:embed"), f)
 			}
 		}
 	})

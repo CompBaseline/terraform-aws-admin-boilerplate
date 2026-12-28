@@ -27,9 +27,9 @@ func Test_editAdmin(t *testing.T) {
 
 		tr := opened(t, completeFiles())
 		require.NoError(t, editAdmin(tr))
-		assert.Equal(t, "provider \"aws\" {\n  region = \"ap-northeast-1\"\n}\n\nresource \"aws_sns_topic\" \"keep\" {}\n", tr.edits[adminMain])
+		assert.Equal(t, "provider \"aws\" {\n\tregion = \"ap-northeast-1\"\n}\n\nresource \"aws_sns_topic\" \"keep\" {}\n", tr.edits[adminMain])
 		assert.Equal(t, "output \"keep\" {\n  value = 1\n}\n", tr.edits[adminOutputs])
-		assert.Equal(t, "mock_provider \"aws\" {}\n\nrun \"keep\" {\n  command = plan\n}\n", tr.edits[adminTestFile])
+		assert.Equal(t, "mock_provider \"aws\" {}\n\nrun \"keep\" {\n\tcommand = plan\n}\n", tr.edits[adminTestFile])
 		assert.True(t, tr.removed[baselineTest])
 	})
 
