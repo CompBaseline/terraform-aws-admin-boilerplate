@@ -1137,20 +1137,18 @@ deny contains msg if {
 	msg := sprintf("RT402 [払い出しの名前の出所] %s が、立ち上げ中の %s の一時の module の組（%v の <usecase>_<env>。env はリテラル、count・for_each 無し）を持ちません（在るのは %v）。立ち上げが終わったなら bootstrapping と宣言 pending_envs から外す", [management_identity, e, sort(provisioning_usecases), got])
 }
 
-# 立ち上げ中でない env の一時の module が残ると、管理アカウント自身の呼び出しが消えても、RT402 と RT501 の件数が1のまま合う。
+# 終わった env の一時の module が残ると、管理アカウント自身の呼び出しが消えても、RT402 と RT501 の件数が1のまま合う。
 deny contains msg if {
 	hcl.input_ok
 	pending_ok
 	some c in provisioning_calls
 	c.dir == management_identity
-	some e in (member_envs - bootstrapping_envs)
-	names_env(c, e)
-	msg := sprintf("RT402 [払い出しの名前の出所] %s の module.%s は %s の一時の module ですが、%s は bootstrapping にありません → 消す", [c.path, c.name, e, e])
+	not temporary_call(c)
+	not own_env(c)
+	msg := sprintf("RT402 [払い出しの名前の出所] %s の module.%s は、立ち上げ中の env の一時の module でも、env がリテラルの %s の呼び出しでもありません → 終わった env のものなら消す", [c.path, c.name, management_env])
 }
 
-names_env(c, e) if c.name == replace(sprintf("%s_%s", [usecase_of(hcl.module_target(c.dir, c.source)), e]), "-", "_")
-
-names_env(c, e) if hcl.literal_string(hcl.direct_attr(call_scope(c), "env")) == e
+own_env(c) if hcl.literal_string(hcl.direct_attr(call_scope(c), "env")) == management_env
 
 not_started(e, got) if {
 	e in unplaced_envs

@@ -396,7 +396,7 @@ prd_bootstrap := "env/admin/identity/bootstrap_prd.tf"
 
 own_calls(u, n) := sprintf("RT402 [払い出しの名前の出所] env/admin/identity が %s を %d 回呼びます（1回を期待）", [u, n])
 
-stray_msg(file, name, e) := sprintf("RT402 [払い出しの名前の出所] %s の module.%s は %s の一時の module ですが、%s は bootstrapping にありません → 消す", [file, name, e, e])
+stray_msg(file, name) := sprintf("RT402 [払い出しの名前の出所] %s の module.%s は、立ち上げ中の env の一時の module でも、env がリテラルの admin の呼び出しでもありません → 終わった env のものなら消す", [file, name])
 
 temporary_msg(e, got) := sprintf("RT402 [払い出しの名前の出所] env/admin/identity が、立ち上げ中の %s の一時の module の組（[\"deployment-identity\", \"state-backend\"] の <usecase>_<env>。env はリテラル、count・for_each 無し）を持ちません（在るのは %v）。立ち上げが終わったなら bootstrapping と宣言 pending_envs から外す", [e, got])
 
@@ -423,13 +423,15 @@ test_RT402_deny_malformed_temporary_module if {
 		edit(prd_handover, prd_bootstrap, "state_backend_prd", "env", local_ref("env")),
 		renamed_module(prd_handover, prd_bootstrap, "state_backend_prd", "state_backend_production"),
 	] {
-		pending_denies(doc, pending_decl(["prd"])) == {own_calls("state-backend", 2), temporary_msg("prd", ["deployment-identity"])}
+		name := {b.labels[0] | some b in doc.blocks; b.type == "module"; b.file == prd_bootstrap; startswith(b.labels[0], "state_backend")}
+		some n in name
+		pending_denies(doc, pending_decl(["prd"])) == {own_calls("state-backend", 2), temporary_msg("prd", ["deployment-identity"]), stray_msg(prd_bootstrap, n)}
 	}
 }
 
 test_RT402_deny_temporary_module_with_other_env if {
 	doc := edit(prd_handover, prd_bootstrap, "state_backend_prd", "env", lit("stg"))
-	pending_denies(doc, pending_decl(["prd"])) == {own_calls("state-backend", 2), temporary_msg("prd", ["deployment-identity"]), stray_msg(prd_bootstrap, "state_backend_prd", "stg")}
+	pending_denies(doc, pending_decl(["prd"])) == {own_calls("state-backend", 2), temporary_msg("prd", ["deployment-identity"]), stray_msg(prd_bootstrap, "state_backend_prd")}
 }
 
 test_RT402_deny_duplicated_temporary_module if {
@@ -441,15 +443,17 @@ test_RT402_deny_duplicated_temporary_module if {
 test_RT402_deny_finished_temporary_module_standing_in if {
 	doc := without_module(without_module(stage({"placed": ["log-archive", "security"], "boot": ["security"], "temps": ["log-archive", "security"]}), admin_identity, "state_backend"), admin_identity, "deployment_identity")
 	file := "env/admin/identity/bootstrap_log-archive.tf"
-	with_id(pending_denies(doc, pending_decl(["dev", "prd", "security", "stg"])), "RT402") == {stray_msg(file, "state_backend_log_archive", "log-archive"), stray_msg(file, "deployment_identity_log_archive", "log-archive")}
+	with_id(pending_denies(doc, pending_decl(["dev", "prd", "security", "stg"])), "RT402") == {stray_msg(file, "state_backend_log_archive"), stray_msg(file, "deployment_identity_log_archive")}
 	renamed := edit(renamed_module(doc, file, "state_backend_log_archive", "state_backend"), file, "deployment_identity_log_archive", "env", local_ref("env"))
-	with_id(pending_denies(renamed, pending_decl(["dev", "prd", "security", "stg"])), "RT402") == {stray_msg(file, "state_backend", "log-archive"), stray_msg(file, "deployment_identity_log_archive", "log-archive")}
+	with_id(pending_denies(renamed, pending_decl(["dev", "prd", "security", "stg"])), "RT402") == {stray_msg(file, "state_backend"), stray_msg(file, "deployment_identity_log_archive")}
+	hidden := edit(edit(renamed_module(renamed_module(doc, file, "state_backend_log_archive", "a"), file, "deployment_identity_log_archive", "b"), file, "a", "env", local_ref("x")), file, "b", "env", local_ref("x"))
+	with_id(pending_denies(hidden, pending_decl(["dev", "prd", "security", "stg"])), "RT402") == {stray_msg(file, "a"), stray_msg(file, "b")}
 }
 
 test_RT402_deny_temporary_module_before_bootstrapping if {
 	doc := stage({"boot": ["log-archive"], "temps": ["log-archive", "dev"], "uncalled": ["account-baseline", "finops"]})
 	file := "env/admin/identity/bootstrap_dev.tf"
-	with_id(pending_denies(doc, admin_only_decl), "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), stray_msg(file, "state_backend_dev", "dev"), stray_msg(file, "deployment_identity_dev", "dev")}
+	with_id(pending_denies(doc, admin_only_decl), "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), stray_msg(file, "state_backend_dev"), stray_msg(file, "deployment_identity_dev")}
 }
 
 test_RT402_deny_only_temporary_modules if {
@@ -459,13 +463,13 @@ test_RT402_deny_only_temporary_modules if {
 
 test_RT402_deny_temporary_module_in_ignored_file if {
 	msgs := pending_denies(renamed_file(prd_handover, prd_bootstrap, "env/admin/identity/.bootstrap_prd.tf"), pending_decl(["prd"]))
-	with_id(msgs, "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), temporary_msg("prd", [])}
+	with_id(msgs, "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), temporary_msg("prd", []), stray_msg("env/admin/identity/.bootstrap_prd.tf", "state_backend_prd"), stray_msg("env/admin/identity/.bootstrap_prd.tf", "deployment_identity_prd")}
 }
 
 test_RT402_deny_temporary_module_of_other_env if {
 	doc := stage({"placed": members, "boot": ["prd"], "temps": ["prd", "stg"]})
 	file := "env/admin/identity/bootstrap_stg.tf"
-	with_id(pending_denies(doc, pending_decl(["prd"])), "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), stray_msg(file, "state_backend_stg", "stg"), stray_msg(file, "deployment_identity_stg", "stg")}
+	with_id(pending_denies(doc, pending_decl(["prd"])), "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), stray_msg(file, "state_backend_stg"), stray_msg(file, "deployment_identity_stg")}
 }
 
 test_RT402_deny_temporary_module_in_member_root if {

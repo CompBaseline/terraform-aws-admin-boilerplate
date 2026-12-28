@@ -419,7 +419,12 @@ func runExpectedAggregationPendingCases(t *testing.T) {
 		m := aggPendingFiles()
 		ab := path.Join(testUsecase, accountBaselineFromSectool)
 		m[path.Join(ab, abVariablesFile)] = strings.Replace(abVariablesTF, `contains(["admin", "security", "log-archive", "dev", "stg", "prd"], var.env)`, `contains(["stg"], var.env)`, 1)
-		_, err := run(m, map[string]string{"stg": aggAccount("8")})
+
+		// provider は読めるので、除かなければ stg が期待に入って通る。
+		o := aggOptions()
+		o.readDir = readDirs(m)
+		o.readFile = readFiles(withFile(m, path.Join(envRootsFromSectool, "stg", "providers.tf"), aggFiles()[path.Join(testUsecase, envRootsFromSectool, "stg", "providers.tf")]))
+		_, _, err := expectedAggregation(o, map[string]string{"stg": aggAccount("8")}, "aws")
 		require.ErrorIs(t, err, errDeclShape)
 	})
 }

@@ -39,7 +39,7 @@ func (e Envs) Placed(envs []string) []string {
 	return slices.DeleteFunc(slices.Clone(envs), func(env string) bool { return slices.Contains(e.Unplaced, env) })
 }
 
-// Read は、リポジトリ直下 root の宣言を readFile で読み、env の root の有無を readDir で見る。直下に .tf が在れば、root が在る（root.rego と同じ）。宣言を読めない、鍵が在るのに Members の名前の重複の無い空でない配列で
+// Read は、リポジトリ直下 root の宣言を readFile で読み、env の root の有無を readDir で見る。直下に通常のファイルの .tf が在れば、root が在る（root.rego と同じ。リンクは hcl-input が拒む）。宣言を読めない、鍵が在るのに Members の名前の重複の無い空でない配列で
 // ない、名指した env の root が片方だけ在る、root の有無を確かめられない —— はどれも [ErrDecl]。黙って空に読むと、root の無い env を
 // 呼び出し元が落とし、黙って広く読むと、在るはずの env が検査から外れる。
 func Read(readFile func(string) ([]byte, error), readDir func(string) ([]fs.DirEntry, error), root string) (Envs, error) {
@@ -59,7 +59,7 @@ func Read(readFile func(string) ([]byte, error), readDir func(string) ([]fs.DirE
 				return Envs{}, xerrors.Join(ErrDecl, err)
 			}
 
-			if slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return !e.IsDir() && strings.HasSuffix(e.Name(), ".tf") }) {
+			if slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".tf") }) {
 				placed++
 			}
 		}
@@ -82,16 +82,22 @@ func declared(readFile func(string) ([]byte, error), root string) ([]string, err
 	}
 
 	// struct で受けると、大文字と小文字だけが違う鍵も読む。
-	var v map[string]map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &v); err != nil {
+	var outer, v map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &outer); err != nil {
 		return nil, xerrors.Join(ErrDecl, err)
 	}
 
-	if len(v[rootKey]) == 0 {
+	if inner, ok := outer[rootKey]; ok {
+		if err := json.Unmarshal(inner, &v); err != nil {
+			return nil, xerrors.Join(ErrDecl, err)
+		}
+	}
+
+	if len(v) == 0 {
 		return nil, xerrors.Wrapf(ErrDecl, "%s に %s がありません", DeclFile, rootKey)
 	}
 
-	value, given := v[rootKey][declKey]
+	value, given := v[declKey]
 	if !given {
 		return nil, nil
 	}

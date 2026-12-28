@@ -84,7 +84,7 @@ func callsNoAccountBaseline(t *testing.T, root, env string) bool {
 	return !slices.ContainsFunc(files, func(f string) bool {
 		src, err := os.ReadFile(f)
 		require.NoError(t, err)
-		return regexp.MustCompile(`(?m)^\s*source\s*=\s*"\.\./\.\./usecases/account-baseline"`).Match(src)
+		return regexp.MustCompile(`(?m)^\s*source\s*=\s*"[^"]*/usecases/account-baseline"`).Match(src)
 	})
 }
 
@@ -129,6 +129,7 @@ func Test_bpaAddress_まだ呼ばない木の見分け(t *testing.T) {
 		"完成の木では、except に在っても飛ばさない":  {``, `["admin"]`, "", false},
 		"except に無ければ飛ばさない":         {`"pending_envs": ["dev"],`, `[]`, "", false},
 		"main.tf でない .tf が呼べば飛ばさない": {`"pending_envs": ["dev"],`, `["admin"]`, called, false},
+		"別の書き方の相対 path で呼べば飛ばさない":   {`"pending_envs": ["dev"],`, `["admin"]`, strings.ReplaceAll(called, "../../", "../.././"), false},
 		"コメントに path が在るだけなら飛ばす":     {`"pending_envs": ["dev"],`, `["admin"]`, "# ../../usecases/account-baseline はまだ呼ばない\n", true},
 	} {
 		t.Run(name, func(t *testing.T) {

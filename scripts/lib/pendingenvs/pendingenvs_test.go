@@ -142,6 +142,16 @@ func TestRead(t *testing.T) {
 		})
 	}
 
+	t.Run("リンクの .tf だけのディレクトリは、root と数えない", func(t *testing.T) {
+		t.Parallel()
+
+		root := tree(t, dev, "env/dev/main.tf", "env/dev/identity/README.md")
+		require.NoError(t, os.Symlink("../main.tf", filepath.Join(root, "env/dev/identity/main.tf")))
+
+		_, err := Read(os.ReadFile, os.ReadDir, root)
+		require.ErrorIs(t, err, ErrDecl)
+	})
+
 	t.Run("root の有無を確かめられなければ ErrDecl で、無いとは読まない", func(t *testing.T) {
 		t.Parallel()
 
@@ -163,19 +173,28 @@ func Test_declared(t *testing.T) {
 		assert.Empty(t, got)
 	})
 
+	t.Run("root_decl の外の鍵は、形を問わず読まない", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := declared(files(map[string]string{"r/" + DeclFile: `{"description": "x", "root_decl": {"pending_envs": ["dev"]}}`}), "r")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"dev"}, got)
+	})
+
 	for name, m := range map[string]map[string]string{
-		"宣言のファイルが無い":    {},
-		"JSON として読めない":  {"r/" + DeclFile: `{`},
-		"root_decl が無い": {"r/" + DeclFile: `{}`},
-		"null":          decl(`null`),
-		"配列でない":         decl(`"dev"`),
-		"空の配列":          decl(`[]`),
-		"重複":            decl(`["dev", "dev"]`),
-		"離れた重複":         decl(`["dev", "stg", "dev"]`),
-		"鍵の大文字が違う宣言":    {"r/" + DeclFile: `{"ROOT_DECL": {"pending_envs": ["dev"]}}`},
-		"管理アカウントの env":  decl(`["admin"]`),
-		"メンバーに無い env":   decl(`["dev", "ghost"]`),
-		"文字列でない要素":      decl(`["dev", 1]`),
+		"宣言のファイルが無い":             {},
+		"JSON として読めない":           {"r/" + DeclFile: `{`},
+		"root_decl が無い":          {"r/" + DeclFile: `{}`},
+		"root_decl が object でない": {"r/" + DeclFile: `{"root_decl": "x"}`},
+		"null":                   decl(`null`),
+		"配列でない":                  decl(`"dev"`),
+		"空の配列":                   decl(`[]`),
+		"重複":                     decl(`["dev", "dev"]`),
+		"離れた重複":                  decl(`["dev", "stg", "dev"]`),
+		"鍵の大文字が違う宣言":             {"r/" + DeclFile: `{"ROOT_DECL": {"pending_envs": ["dev"]}}`},
+		"管理アカウントの env":           decl(`["admin"]`),
+		"メンバーに無い env":            decl(`["dev", "ghost"]`),
+		"文字列でない要素":               decl(`["dev", 1]`),
 	} {
 		t.Run(name+"なら ErrDecl", func(t *testing.T) {
 			t.Parallel()
