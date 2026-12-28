@@ -83,6 +83,8 @@ module "finops" {
   notification_topic_arn = module.ops_notification.topic_arn
   monthly_budget_usd     = 30
   anomaly_threshold_usd  = 30
+
+  service_cost_tag_active = false
 }
 
 # 代替の連絡先は個人の情報なので、人が置く parameter にだけ持つ（docs/setup/account-baseline.md）。

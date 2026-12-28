@@ -315,6 +315,7 @@ resource "aws_ssm_parameter" "service_contract" {
       key_alias_name    = local.service_registry_alias_name
       owner_tag         = local.service_registry_owner_tag
     }
+    cost_tag_key = "${local.project}:service"
   })
 
   lifecycle {

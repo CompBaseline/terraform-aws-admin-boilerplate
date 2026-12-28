@@ -207,6 +207,7 @@ This covers every surface of `install` —— package managers, toolchain manage
 - **A single declaration holds branch names and protected patterns** ([0603](docs/adr/0603-branch-protection-and-required-checks.md) decisions 1-3). Do not write the same pattern in two places. The declaration is `.github/settings/branches.json`.
 - **Pull Request titles and bodies are in Japanese** ([0701](docs/adr/0701-documentation-ownership-and-language.md) decision 9). The body records the decisions made under "Everything else" in *Where you may stop*.
 - **Whether to merge into a deployment branch is the same as whether to apply to a real environment. A commit merged into a release line is also applied as is on promotion** ([0601](docs/adr/0601-change-delivery-path.md) decision 10). Do not merge a Pull Request whose verification is failing.
+- **Before merging into a line, confirm with `make ci-verdict PR=<number>`.** Merge only when its exit code is 0, pinned to the head it prints. When it is not 0, or cannot read, do not merge. Do not use auto-merge (ADR-0603 decision 18). <!-- sample:line -->
 
 ## Language
 

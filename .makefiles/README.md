@@ -241,7 +241,8 @@ The target itself disappears in that commit, because the language is chosen once
 | `hotfix-patch` | hotfixブランチ(vX.Y.Z+1)を作成して、デフォルトブランチに設定(現在のタグ基準) |
 | `pr-plan` | Pull Request（PR=）の plan の検査（CHECK=）の job のログから、変わる resource と件数の行を出す（読み取りのみ） |
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
-| `sample-remove-paths-apply` | 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify）の paths を、manifest と印から導いて checks.json へ書く |
+| `sample-remove-paths-apply` | 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
+| `sample-remove-remaining` | [CI] 残っているサンプルと費用の掛かる道具のパスと、一方だけを取り除いて確かめる区分を、GITHUB_OUTPUT の行の形で出す |
 | `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。commit はしない。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |
@@ -270,6 +271,7 @@ The protection-settings judgment and writes to GitHub are owned by `scripts/repo
 | `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0603 決定17・18） |
 | `ci-line-poll` | [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0603 決定37・38） |
 | `ci-needs-judge` | [CI] needs のすべての job が success であることの判定 |
+| `ci-verdict` | 線へ merge する前に、Pull Request（PR=）の走るべき検査がすべて成功しているかを1回読み、head を固定した merge のコマンドを出す（GitHub へは書き込まない。宛先の先端の木で打つ） |
 | `deploy-branch-exists` | DEPLOY_ENV のデプロイブランチが在ることを確かめる（読み取りのみ。bootstrap の段4 の apply の前） |
 | `deploy-source-check` | [CI] デプロイブランチへ入る Pull Request の head を検査する（ADR-0603 決定31） |
 | `promotion-compat-check` | [CI] 線の Pull Request の merge の木を、各デプロイブランチの先頭の昇格の受付が読めるかを確かめる（ADR-0603 決定50） |
@@ -347,6 +349,7 @@ Markdown style, ADR structure, existence of skill references, and this document'
 | `makefiles-readme-check` | .makefiles/README.md のターゲットの表が make target の宣言どおりか検証（書き換えなし） |
 | `md-fix` | Markdown の体裁を自動修正 |
 | `md-lint` | Markdown の体裁を検査 |
+| `notification-response-lint` | Slack へ送る通知と、通知を受けた後の手順書の表が対応するかを検査 |
 | `plan-ref-lint` | 計画文書の外の追跡ファイルが、v1.0.0 で消す計画文書を参照しないかを検査 |
 | `ref-record-lint` | ユースケースと一般 module の README が公式実装の参照記録を持つかを検査 |
 | `skill-lint` | スキルと役が名指しした make target と、スキルが名指ししたスキル / パスの実在を検査 |
@@ -494,9 +497,11 @@ identity root, and applies every row of the table to the actual body of the CI r
 `tf-local ci-prepare` decides by whether the Pull Request's base (`GITHUB_BASE_REF`) is the management account's deployment branch (per the branch declaration); for a promotion it requires the `CI_LOCK_*`
 promotion-lock values and confirms that the version equals the Pull Request's base (`CI_PR_BASE_SHA`). For a version from before the evaluator was introduced, whose tree has no
 evaluator, it first confirms with `bootstrap-check live-drift` of the Pull Request's tree that the version's plan has no CI changes,
-and evaluates with that version's `plan-permissions`. Only when this stage passes in a normal promotion (mode `normal`) does the stage `ci-permissions` allow deferring policies whose body
+and evaluates with that version's `plan-permissions`. In a promotion, only when this stage passes with mode `normal` does the stage `ci-permissions` allow deferring policies whose body
 is undetermined. A recovery promotion (mode `recovery`) only checks the promotion-lock, is exempt from evaluating the preceding version,
-and does not allow deferral. The identity root plan entry points
+and does not allow deferral. For a plan that is not a promotion, deferral is allowed only when `ci-prepare` confirmed a Pull Request to a line that carries changes
+to that deployment branch (`GITHUB_EVENT_NAME`, `GITHUB_BASE_REF` and the branch declaration); if `bootstrap-check` does not report the number of removed elements, the stage fails.
+It does not replace the checks required at the promotion (deployment-identity/ADR-0201 decision 23). The identity root plan entry points
 (`ci-plan-<env>-identity`) and apply entry points (`ci-apply-<env>-identity`)
 then invoke the stage `ci-bootstrap-close` to judge the order of closing the bootstrap. Whether the stage is needed is likewise decided by `tf-local ci-prepare`
 from the entry point's values (plan or apply, env, identity), and an apply entry point applies only a plan that passed that stage. The member identity root plan entry points
@@ -639,7 +644,7 @@ invoke `scripts/aws/setup`. `ops-notification.mk`, `dns-zone.mk`, `account-basel
 workload root (`env/<ENV>`) (except the two default-VPC entry points of `account-baseline.mk`, which use the identity root that exists during bootstrap (`env/<ENV>/identity`)), and they also pass `ENV` as `-env`. `finops.mk` passes to `-usecase` `usecases/ops-notification`, which holds the name of the Topic used to verify the account. `audit-evidence.mk` covers read-only checks of log-archive's vault and the Config receiving Bucket, and creating the job that carries versions whose replication failed;
 it sets region and the check's `-usecase` to log-archive's workload root (`env/log-archive`), and sets `PROFILE` per entry point to the log-archive or the management account profile.
 `ops-ledger.mk` covers read-only checks of log-archive's ledger key and Bucket, and the step that places those values into secrets of the ops environments (`env-secrets`); it sets region and `-usecase` to `env/log-archive`, as `audit-evidence.mk` does, takes the log-archive profile in `PROFILE`, and `env-secrets` additionally takes `ENVIRONMENTS`, `REPO`, and the optional `REPLACE`.
-Values a person passes (organization-baseline's `PROFILE`, `ORG_PROFILE`, `DENY_PROFILES`, `MEMBER_ENV`, `OU`, `REPORT_ID`, `IDC_USER`, `ENVIRONMENTS`, `REPO`; bootstrap's `ENVIRONMENTS`, `REPO`;
+Values a person passes (organization-baseline's `PROFILE`, `ORG_PROFILE`, `DENY_PROFILES`, `MEMBER_ENV`, `OU`, `ACTIONS`, `DAYS`, `UNTIL`, `REGIONS`, `MAX_GB`, `REPORT_ID`, `IDC_USER`, `ENVIRONMENTS`, `REPO`; bootstrap's `ENVIRONMENTS`, `REPO`;
 ops-notification's, account-baseline's, and finops's `PROFILE`, `ENV`; dns-zone's `PROFILE`, `ENV`, `ZONE`; audit-evidence's `PROFILE`, `SINCE`; ops-ledger's `PROFILE`, `ENVIRONMENTS`, `REPO`) are not embedded in the recipe body;
 they are passed literally as environment variables via `literal_value`.
 `security-tooling.mk` covers steps performed in the security account; it fixes region and `-usecase` to security's workload root (`env/security`) and `usecases/security-tooling`, and takes `PROFILE` (`notification-check` takes a profile that can read security, `sample-findings` and `alarm-notify` take the profile of security's break-glass role, and `dlq-read` takes the profile of the reader permission set). `macie-members` additionally takes the management account's `ORG_PROFILE`, and `alarm-notify` the optional `KIND`.
@@ -648,9 +653,19 @@ they are passed literally as environment variables via `literal_value`.
 `ec2-report` and `-check` take exactly one of `MEMBER_ENV` or `OU`, and `-check` additionally takes in `REPORT_ID` the ReportId that `ec2-report` printed.
 `ec2-impact` of step 3 of 3.15 takes, in `PROFILE`, the profile of the read-only permission set of the `MEMBER_ENV` member account; in `ORG_PROFILE`, the profile of the management account's read-only permission set, which looks up the credentials' account ID from the organization; and `MEMBER_ENV`.
 `ec2-defaults-check` of step 5 of 3.15 takes the same `PROFILE`, `ORG_PROFILE`, and `MEMBER_ENV` as `ec2-impact`, and does not take `IDS`.
+`policy-usage`, the survey before widening what an SCP or RCP denies, takes in `PROFILE` the profile of the security account's read-only permission set, in `ORG_PROFILE` the management account's, in `MEMBER_ENV` the env to survey, and in the comma-separated `ACTIONS` the Actions to be denied. `DAYS` (90 when omitted), `UNTIL` (the end in UTC), `REGIONS` (the used regions when omitted), and `MAX_GB` are optional. It costs by the amount scanned, so without a `MAX_GB` that covers the estimate it prints the estimate and finishes as a failure without searching. Its output contains role names and times; do not publish it.
 `output-read-check` of step 9 of 3.12 takes, in `PROFILE`, a temporary profile of the `terraform-plan` permission set of the `MEMBER_ENV` account, and in the comma-separated `DENY_PROFILES`, the profiles that must be confirmed unable to read the full text, and uses as region the provider region of `MEMBER_ENV`'s identity root (`env/<MEMBER_ENV>/identity`).
 `IDS` and `REPLACE` take effect only when `1`. Pre-write checks, diffs, confirmation input, and invoking aws and gh are owned by `scripts/aws/setup`
 (0702 decisions 26 and 27). Because they read input from the terminal, they are invoked on the host.
+
+The following entry points serve a one-time move of an organization that existed before the move. A new organization does not run them.
+
+| Entry point | Can be removed when |
+| --- | --- |
+| `setup-ops-notification-us-east-1-retire` | It ends in success for all six accounts, and a record shows that the deletion of each old key completed. Record the key IDs before both the old Topic and the alias are gone: after that the entry point cannot find the key |
+| `setup-state-backend-output-key-versions`, `setup-state-backend-output-key-retire` | A record shows that the deletion of the nine retired keys completed, and no identity root names a retired key. The entry points confirm only that the deletion is scheduled. When it is scheduled, record each key's ID, account and Region. After the scheduled date, run `aws kms describe-key` with those values and record `NotFoundException` for all nine |
+
+The change that removes an entry point also removes the runbook steps that call it.
 
 <!-- BEGIN_MAKE_TARGETS setup/ -->
 
@@ -674,6 +689,7 @@ they are passed literally as environment variables via `literal_value`.
 | `setup-bootstrap-anomaly-tag` | 2-4: AWS services monitor とその通知に tag &lt;project&gt;:bootstrap を付ける |
 | `setup-bootstrap-contacts` | 2-1: 主の連絡先と、BILLING・OPERATIONS・SECURITY の代替連絡先を入力して置く |
 | `setup-bootstrap-env-secrets` | 段4・段5: admin の environment に secret AWS_ACCOUNT_ID（資格情報のアカウントの ID）を置く。在れば書かない（ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
+| `setup-bootstrap-state-bucket` | 段1: state Bucket を作り、Public Access Block と版管理を置く。途中で止まった後は、足りないものだけを置く |
 | `setup-dns-zone-delegation-values` | 3.2: 子の zone の NS と DS を、prd の delegations に書く形で出す（PROFILE=&lt;そのアカウントの profile&gt; ENV=&lt;dev か stg&gt; ZONE=&lt;zone の名前&gt;、DS に12桁続く数字が在れば IDS=1） |
 | `setup-dns-zone-ksk-activate` | 4 手順3: ACTION_NEEDED の KSK を、KMS の鍵が要件に合うときだけ有効に戻す（PROFILE=&lt;profile&gt; ENV=&lt;env&gt; ZONE=&lt;zone&gt;） |
 | `setup-dns-zone-registrar-ds` | 3.4: registrar の NS の切り替えが行き渡った後に、Route 53 Domains の registrar に KSK の DS を足す（PROFILE=&lt;prd の profile&gt; ENV=prd ZONE=&lt;apex_domain&gt;） |
@@ -714,6 +730,7 @@ they are passed literally as environment variables via `literal_value`.
 | `setup-organization-baseline-member-env-secrets` | メンバーの立ち上げ: メンバーの environment に secret AWS_ACCOUNT_ID（組織の &lt;project&gt;-&lt;env&gt; のアカウントの ID。admin の environment は組織の管理アカウントの ID）を置く。在れば書かない（PROFILE=&lt;管理アカウントの profile&gt; ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
 | `setup-organization-baseline-organization-check` | 3.2: 組織の機能、Root の policy の種類、Root の直下の OU、IAM の組織の機能が宣言どおりである（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-output-read-check` | 3.12 手順9: MEMBER_ENV のアカウントで、plan と apply の出力の全文を terraform-plan の role が取り出せ、DENY_PROFILES の role が AccessDenied で読めず、terraform-plan の role が identity root の state を読めない（PROFILE=&lt;terraform-plan の一時の profile&gt;、DENY_PROFILES=&lt;そのアカウントの read-only の profile&gt;[,&lt;管理アカウントでは organization_admin の一時の profile&gt;]、MEMBER_ENV=&lt;env&gt;） |
+| `setup-organization-baseline-policy-usage` | SCP・RCP で拒む範囲を広げる前の調べ: MEMBER_ENV のアカウントが受けた、拒む予定の Action の事象を、組織の trail の記録から読む。走査の量の見積もりを出し、MAX_GB がそれ以上のときだけ調べる（PROFILE=&lt;security の read-only の profile&gt;、ORG_PROFILE=&lt;管理アカウントの read-only の profile&gt;、MEMBER_ENV=&lt;env&gt;、ACTIONS=&lt;service&gt;:&lt;Action&gt;,...、省ける DAYS・UNTIL・REGIONS・MAX_GB） |
 | `setup-organization-baseline-ram-sharing` | 3.11: RAM の組織との共有を有効にする（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-ram-sharing-check` | 3.11 の確認: RAM の組織との共有が有効で、その service-linked role が在る（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-service-access` | 3.9: サービスの信頼アクセス（CloudTrail・Config・Access Analyzer・EC2）を有効にする（PROFILE=&lt;profile&gt;） |

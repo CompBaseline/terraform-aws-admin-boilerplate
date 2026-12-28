@@ -20,20 +20,38 @@ import (
 // egressFile は、job の外向きの通信の宣言。取り除きは印で書き換え、取り除いた後の木の検査の job もここで通信先が決まる。
 const egressFile = ".github/egress.toml"
 
-// selectChecks は、select: removal で選ぶ検査（取り除いた後の木を検査する検査）。ほかの検査に select を付けると、取り除きと
-// 関わらない入力の変更でその検査を省く。
-var selectChecks = []string{"sample-remove-scan", "sample-remove-tree", removedtree.Check}
+// selectChecks は、select で選ぶ検査（取り除いた後の木を検査する検査）と、その値。ほかの検査に select を付けると、取り除きと
+// 関わらない入力の変更でその検査を省く。値を取り違えると、直すのに元の作業の文脈が要る検査を、機構を変えない変更で省く。
+var selectChecks = map[string]string{
+	"sample-remove-scan":     checksdecl.SelectRemovalTool,
+	"sample-remove-tree":     checksdecl.SelectRemoval,
+	removedtree.Verify.Check: checksdecl.SelectRemoval,
+	removedtree.Rest.Check:   checksdecl.SelectRemovalTool,
+}
 
 var (
-	errSelectChecks = xerrors.New("❌ select: removal を持つ検査が、取り除いた後の木を検査する検査と違います")
+	errSelectChecks = xerrors.New("❌ select を持つ検査とその値が、取り除いた後の木を検査する検査と違います")
 	errScopeDrift   = xerrors.New("❌ 取り除きの範囲の宣言が、manifest から導いたものと違います（make sample-remove-paths-apply で書き直します）")
 	errImports      = goimports.ErrImports
 )
 
+// toolPaths は、[deriveScope] の一覧 paths のうち、取り除く道具と言語を選ぶ道具の domain が消すパスに当たるものを、paths の順に返します。
+func toolPaths(rest []domain, paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if slices.ContainsFunc(rest, func(d domain) bool {
+			return (d.classOf() == classRemover || d.classOf() == classLanguage) && slices.Contains(d.paths, strings.TrimSuffix(p, "/**"))
+		}) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // deriveScope は、残っている domain rest と、それをすべて取り除く plan p から、取り除きの範囲の宣言を導きます（ADR-0603
 // 決定17）。名前空間と名前は rest の印の名前空間と [leftoverTerms]。パスは、消すパス（ディレクトリは配下の全部）、取り除く
 // 道具が import する scripts の package、取り除きが書き換える宣言（検査の宣言・pin・usecase ごとの必須の検査・文書の言語・jsonKeys の
-// ファイル・取り除いた後の木の検査の job の外向きの通信の宣言）と、この宣言自身を、字の順に重ねずに並べる。
+// ファイル・取り除いた後の木の検査の job の外向きの通信の宣言）と、この宣言自身を、字の順に重ねずに並べる。機構のパスは [toolPaths]。
 func deriveScope(root string, rest []domain, p plan) (removaltouch.Scope, error) {
 	var paths []string
 	for _, d := range p.deletes {
@@ -69,7 +87,8 @@ func deriveScope(root string, rest []domain, p plan) (removaltouch.Scope, error)
 	slices.Sort(paths)
 	terms := leftoverTerms(rest)
 	slices.Sort(terms)
-	return removaltouch.Scope{Namespaces: namespaces(rest), Terms: slices.Compact(terms), Paths: slices.Compact(paths)}, nil
+	paths = slices.Compact(paths)
+	return removaltouch.Scope{Namespaces: namespaces(rest), Terms: slices.Compact(terms), Paths: paths, ToolPaths: toolPaths(rest, paths)}, nil
 }
 
 // toolPackages は、rest の取り除く道具の domain が消すパスのうち、テストでない Go のファイルを持つ scripts の下の
@@ -125,7 +144,7 @@ func renderScope(s removaltouch.Scope) ([]byte, error) {
 }
 
 // checkScope は、宣言の字面が [deriveScope] から作ったものとちょうど同じで、[removaltouch.ParseScope] で読めることと、
-// 取り除く道具が残る木では select を持つ検査がちょうど [selectChecks] であること（[checkSelectChecks]）を確かめます。
+// 取り除く道具が残る木では select を持つ検査とその値がちょうど [selectChecks] であること（[checkSelectChecks]）を確かめます。
 func checkScope(root string, rest []domain, p plan) error {
 	if slices.ContainsFunc(rest, func(d domain) bool { return d.classOf() == classRemover }) {
 		decl, err := readChecksDecl(root)
@@ -172,15 +191,17 @@ func writeScope(root string, s removaltouch.Scope) error {
 	return nil
 }
 
-// checkSelectChecks は、宣言で select を持つ検査が、ちょうど [selectChecks] であることを確かめます。
 func checkSelectChecks(decl checksdecl.Decl) error {
 	var got []string
 	for _, c := range decl.Checks {
 		if c.Select != "" {
-			got = append(got, c.Name)
+			got = append(got, c.Name+" ("+c.Select+")")
 		}
 	}
-	want := slices.Clone(selectChecks)
+	want := make([]string, 0, len(selectChecks))
+	for name, sel := range selectChecks {
+		want = append(want, name+" ("+sel+")")
+	}
 	slices.Sort(want)
 	slices.Sort(got)
 	if !slices.Equal(got, want) {

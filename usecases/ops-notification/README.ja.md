@@ -116,6 +116,8 @@ unsupported:
 
 ### 心拍が来なかったときに見るもの
 
+届いた通知ごとの手順は [`docs/setup/notification-response.md`](../../docs/setup/notification-response.md) に在る。
+
 AWS Well-Architected Framework（2024-06-27 版）の OPS10-BP02「Have a process per alert」に当たる手順。通知の channel を見る人が、次の順に確かめる。
 
 来なかった心拍の本文の region で、どちらの Topic かを分ける。provider の region の心拍なら schedule `<project>-<env>-ops-heartbeat` と provider の region の Topic と鍵を、us-east-1 の心拍なら us-east-1 の schedule `<project>-<env>-ops-us-east-1` と us-east-1 の Topic と鍵を見る。

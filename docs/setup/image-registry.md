@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 The dev, stg, and prd workload roots call `image-registry`, and the CI apply creates the repository and the push role ([`usecases/image-registry/README.md`](../../usecases/image-registry/README.md)). The push role's trust condition looks only as far as the name of the environment `<env>-publish` in the triggering repository (`Tomy-ch/go-boilerplate`). Therefore a person sets up the environment protection in the triggering repository ([ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) decision 19).
 
 | Performed by | Responsibility |

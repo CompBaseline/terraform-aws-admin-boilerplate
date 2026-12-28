@@ -19,6 +19,7 @@ import (
 	"scripts/lib/checksdecl"
 	"scripts/lib/cooldown"
 	"scripts/lib/ghactions"
+	"scripts/lib/lineshape"
 	"scripts/lib/testenv"
 )
 
@@ -184,6 +185,7 @@ func Test_run(t *testing.T) {
 		{"contract に -repo を渡せば usage で失敗する", []string{"contract", "-repo=o/r"}},
 		{"contract に余分な引数を渡せば usage で失敗する", []string{"contract", "extra"}},
 		{"contract に -- を渡せば usage で失敗する", []string{"contract", "--"}},
+		{"contract-removal に余分な引数を渡せば usage で失敗する", []string{"contract-removal", "extra"}},
 	}
 
 	t.Run("contract は作業ディレクトリも token も使わずに、線の検証の契約の行だけを出す", func(t *testing.T) {
@@ -193,6 +195,17 @@ func Test_run(t *testing.T) {
 		require.NoError(t, run([]string{"contract"}, wd, githubClient{}, &out))
 		assert.Equal(t, "repo-settings: contract event line-verify.yaml push\nrepo-settings: contract job line-verify.yaml line-gate\n", out.String())
 	})
+
+	// remover:begin
+	t.Run("contract-removal も、同じ条件で、取り除きの検証を別に持つ木の契約の行だけを出す", func(t *testing.T) {
+		t.Parallel()
+		var out bytes.Buffer
+		wd := func() (string, error) { return "", errors.New("作業ディレクトリを読んではいけない") }
+		require.NoError(t, run([]string{"contract-removal"}, wd, githubClient{}, &out))
+		assert.Equal(t, "repo-settings: contract event line-gate.yaml push\nrepo-settings: contract job line-gate.yaml line-gate\n"+
+			"repo-settings: contract event removal-gate.yaml workflow_dispatch\nrepo-settings: contract job removal-gate.yaml removed-tree-gate\n", out.String())
+	})
+	// remover:end
 
 	t.Run("create-deploy-branch は -env が無ければ errDeployEnvArg", func(t *testing.T) {
 		t.Parallel()
@@ -285,7 +298,8 @@ func Test_run(t *testing.T) {
 		base := gitT(t, root, "rev-parse", "HEAD")
 		gitT(t, root, "switch", "-q", "-c", "rel")
 		writeFile(t, root, "main.tf", "b\n")
-		gitT(t, root, "add", "main.tf")
+		writeShape(t, root, lineshape.Bundled)
+		gitT(t, root, "add", "-A")
 		gitT(t, root, "commit", "-q", "-m", "release")
 		head := gitT(t, root, "rev-parse", "HEAD")
 		gitT(t, root, "update-ref", "refs/remotes/origin/release/v1", head)
@@ -1521,20 +1535,20 @@ func Test_writeContract(t *testing.T) {
 	t.Run("引数が無ければ契約の行をすべて書く", func(t *testing.T) {
 		t.Parallel()
 		var out bytes.Buffer
-		require.NoError(t, writeContract(nil, &out))
+		require.NoError(t, writeContract(nil, lineVerifyContract(), &out))
 		assert.Equal(t, "repo-settings: contract event line-verify.yaml push\nrepo-settings: contract job line-verify.yaml line-gate\n", out.String())
 	})
 
 	t.Run("引数を渡せば何も書かずに usage で失敗する", func(t *testing.T) {
 		t.Parallel()
 		var out bytes.Buffer
-		require.ErrorIs(t, writeContract([]string{"--"}, &out), errUsage)
+		require.ErrorIs(t, writeContract([]string{"--"}, lineVerifyContract(), &out), errUsage)
 		assert.Empty(t, out.String())
 	})
 
 	t.Run("出力先へ書けなければ成功を返さない", func(t *testing.T) {
 		t.Parallel()
-		require.ErrorIs(t, writeContract(nil, failWriter{}), errWriteFailed)
+		require.ErrorIs(t, writeContract(nil, lineVerifyContract(), failWriter{}), errWriteFailed)
 	})
 }
 

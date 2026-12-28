@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/branchdecl"
+	"scripts/lib/yamlnode"
 )
 
 // orderWorkflow は、受付の配線がそろった deploy-gate-prd.yaml。
@@ -262,7 +263,7 @@ func Test_orderRunStepFindings(t *testing.T) {
 	check := func(t *testing.T, src string, afterSource bool) []string {
 		t.Helper()
 		st := yamlNode(t, src)
-		_, r := lookup(st, "run")
+		_, r := yamlnode.Lookup(st, "run")
 		add, got := recordAdd()
 		orderRunStepFindings(st, r, afterSource, add)
 		return *got
@@ -295,7 +296,7 @@ func Test_orderEnvFindings(t *testing.T) {
 	check := func(t *testing.T, src string) []string {
 		t.Helper()
 		st := yamlNode(t, src)
-		_, r := lookup(st, "run")
+		_, r := yamlnode.Lookup(st, "run")
 		add, got := recordAdd()
 		orderEnvFindings(st, r, add)
 		return *got

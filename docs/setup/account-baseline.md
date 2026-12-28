@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
+
 For each account, keep resident the safe-side settings of which only one can exist per account and Region ([`usecases/account-baseline/README.md`](../../usecases/account-baseline/README.md)). The settings are created when that account's workload root calls account-baseline and CI applies it. What a human does is the following two things, before merging the change that makes that root call account-baseline.
 
 1. In the account that hosts AWS Config, confirm that nothing blocks the apply from creating resources

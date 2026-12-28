@@ -20,6 +20,13 @@ module "cost_anomaly" {
   threshold_usd          = var.anomaly_threshold_usd
 }
 
+module "cost_allocation" {
+  source = "./internal/cost-allocation"
+
+  project = var.project
+  active  = var.service_cost_tag_active
+}
+
 # repository-wide/ADR-0210 決定2。
 module "project_token" {
   source = "../../modules/project-token"

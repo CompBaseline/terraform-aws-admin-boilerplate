@@ -114,6 +114,8 @@ Failures the heartbeat does not detect: breakage of only the paths of the four s
 
 ### What to check when the heartbeat does not arrive
 
+The procedures for the notifications that do arrive are in [`docs/setup/notification-response.md`](../../docs/setup/notification-response.md).
+
 The procedure corresponding to OPS10-BP02 "Have a process per alert" of the AWS Well-Architected Framework (2024-06-27 edition). The person who watches the notification channel checks in the following order.
 
 Use the region in the body of the missing heartbeat to tell which Topic it is. For the heartbeat of the provider's region, check schedule `<project>-<env>-ops-heartbeat` and the Topic and key in the provider's region; for the us-east-1 heartbeat, check the us-east-1 schedule `<project>-<env>-ops-us-east-1` and the us-east-1 Topic and key.

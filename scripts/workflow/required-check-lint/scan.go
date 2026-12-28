@@ -16,6 +16,7 @@ import (
 	"scripts/lib/harden"
 	"scripts/lib/lintreport"
 	"scripts/lib/xerrors"
+	"scripts/lib/yamlnode"
 )
 
 const (
@@ -146,7 +147,7 @@ func (r *scanRun) toleranceRules(d wfDoc, s []uploadSite) {
 		if line, bad := hidesUploadFailure(site.step); bad {
 			r.add(d.file, line, "job `%s` の SARIF を送る step の "+toleranceFormat, site.job.id, uploadTolerance)
 		}
-		key, ok := localActionKey(stepUses(site.step))
+		key, ok := localActionKey(yamlnode.StepUses(site.step))
 		if !ok {
 			continue
 		}
@@ -161,8 +162,8 @@ func (r *scanRun) toleranceRules(d wfDoc, s []uploadSite) {
 // hidesUploadFailure は、SARIF を送る step が continue-on-error を持ち、upload-sarif を直接使う step の [uploadTolerance] で
 // なければ、その行と真を返します。composite action を呼ぶ step に置くと、その中のほかの step の失敗も隠す。
 func hidesUploadFailure(step *yaml.Node) (int, bool) {
-	k, v := lookup(step, continueOnErrorKey)
-	if k == nil || uploadsVia(stepUses(step), nil) && v.Kind == yaml.ScalarNode && strings.TrimSpace(v.Value) == uploadTolerance {
+	k, v := yamlnode.Lookup(step, continueOnErrorKey)
+	if k == nil || uploadsVia(yamlnode.StepUses(step), nil) && v.Kind == yaml.ScalarNode && strings.TrimSpace(v.Value) == uploadTolerance {
 		return 0, false
 	}
 	return k.Line, true
@@ -171,7 +172,7 @@ func hidesUploadFailure(step *yaml.Node) (int, bool) {
 // siteRules は、workflow d の SARIF を送る step s ごとに、step の if: の形、送る composite action の中の step、送る job の
 // if: の形と実効の permissions を検査します。job の規則は job ごとに1度。
 func (r *scanRun) siteRules(d wfDoc, s []uploadSite) {
-	_, top := lookup(d.root, "permissions")
+	_, top := yamlnode.Lookup(d.root, "permissions")
 	seen := map[string]bool{}
 	for _, site := range s {
 		r.stepRules(d, site)
@@ -185,10 +186,10 @@ func (r *scanRun) siteRules(d wfDoc, s []uploadSite) {
 
 // stepRules は、SARIF を送る step 1つの if: の形と、送る composite action の中の step を検査します。
 func (r *scanRun) stepRules(d wfDoc, site uploadSite) {
-	if k, v := lookup(site.step, "if"); k != nil && !uploadIfAllowed(v) {
+	if k, v := yamlnode.Lookup(site.step, "if"); k != nil && !uploadIfAllowed(v) {
 		r.add(d.file, k.Line, "job `%s` の SARIF を送る step の if: が、許した形（%s・always() の積）ではありません。線への push の run で送らないまま成功しえます", site.job.id, harden.Guard)
 	}
-	if _, u := lookup(site.step, "uses"); u != nil {
+	if _, u := yamlnode.Lookup(site.step, "uses"); u != nil {
 		if key, ok := localActionKey(u.Value); ok {
 			uploadPathFindings(key, r.actions, r.add)
 		}
@@ -215,7 +216,7 @@ func uploadSites(d wfDoc, uploadActions map[string]bool) []uploadSite {
 			continue
 		}
 		for _, st := range steps.Content {
-			if _, u := lookup(st, "uses"); u != nil && u.Kind == yaml.ScalarNode && uploadsVia(u.Value, uploadActions) {
+			if _, u := yamlnode.Lookup(st, "uses"); u != nil && u.Kind == yaml.ScalarNode && uploadsVia(u.Value, uploadActions) {
 				out = append(out, uploadSite{job: j, step: st})
 			}
 		}
@@ -235,7 +236,7 @@ func uploadsVia(uses string, uploadActions map[string]bool) bool {
 // localWorkflow は、job j が uses: で呼ぶ、リポジトリの中の reusable workflow のファイル名を返します。
 func localWorkflow(j wfJob) (string, bool) {
 	_, u := j.get("uses")
-	return strings.CutPrefix(scalarValue(u), localWorkflowPrefix)
+	return strings.CutPrefix(yamlnode.Scalar(u), localWorkflowPrefix)
 }
 
 // uploadingWorkflows は、SARIF を送る step を持つ（sites に在る）か、そういう reusable workflow を job の uses: で（入れ子を
@@ -274,7 +275,7 @@ func grantsSecurityEvents(jobPerms, topPerms *yaml.Node) bool {
 	if p.Kind == yaml.ScalarNode {
 		return strings.TrimSpace(p.Value) == "write-all"
 	}
-	_, v := lookup(p, "security-events")
+	_, v := yamlnode.Lookup(p, "security-events")
 	return v != nil && v.Kind == yaml.ScalarNode && strings.TrimSpace(v.Value) == "write"
 }
 
@@ -285,7 +286,7 @@ func uploadIfAllowed(v *yaml.Node) bool {
 	if v == nil || v.Kind != yaml.ScalarNode {
 		return false
 	}
-	for _, part := range strings.Split(unwrapExpr(v.Value), "&&") {
+	for _, part := range strings.Split(yamlnode.UnwrapExpr(v.Value), "&&") {
 		p := strings.TrimSpace(part)
 		if p != alwaysTerm && p != harden.Guard {
 			return false
@@ -298,7 +299,7 @@ func uploadIfAllowed(v *yaml.Node) bool {
 // 違反は定義のファイルと行で add へ渡す。
 func uploadPathFindings(key string, actions actionSet, add func(file string, line int, format string, args ...any)) {
 	walkUploadPath(key, actions, map[string]bool{}, func(key, file string, st *yaml.Node) {
-		if k, v := lookup(st, "if"); k != nil && !uploadIfAllowed(v) {
+		if k, v := yamlnode.Lookup(st, "if"); k != nil && !uploadIfAllowed(v) {
 			add(file, k.Line, "composite action `%s` の、SARIF の送信へ至る step の if: が、許した形（%s・always() の積）ではありません。線への push の run で送らないまま成功しえます", key, harden.Guard)
 		}
 	})
@@ -314,7 +315,7 @@ func walkUploadPath(key string, actions actionSet, seen map[string]bool, visit f
 	seen[key] = true
 	def := actions.defs[key]
 	for _, st := range def.steps {
-		_, u := lookup(st, "uses")
+		_, u := yamlnode.Lookup(st, "uses")
 		if u == nil || u.Kind != yaml.ScalarNode || !uploadsVia(u.Value, actions.uploads) {
 			continue
 		}
@@ -380,7 +381,7 @@ func readUploadActions(workflowsDir string) (actionSet, error) {
 var actionFiles = []string{"action.yml", "action.yaml"}
 
 // readActionDef は、root（dir を開いたもの）の中の composite action の定義 p を読みます。読めないか、最上位が mapping で
-// ないか、[opaqueNode] の node を持てば errActions を返す。
+// ないか、[yamlnode.Opaque] の node を持てば errActions を返す。
 func readActionDef(root *os.Root, dir, p string) (compositeAction, error) {
 	src, err := fs.ReadFile(root.FS(), p)
 	if err != nil {
@@ -393,11 +394,11 @@ func readActionDef(root *os.Root, dir, p string) (compositeAction, error) {
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return compositeAction{}, xerrors.Wrapf(errActions, "%s: 最上位が mapping ではありません", p)
 	}
-	if line, what := opaqueNode(doc.Content[0]); line != 0 {
+	if line, what := yamlnode.Opaque(doc.Content[0]); line != 0 {
 		return compositeAction{}, xerrors.Wrapf(errActions, "%s: %d 行目の%sは使えません", p, line, what)
 	}
-	_, runs := lookup(doc.Content[0], "runs")
-	_, steps := lookup(runs, "steps")
+	_, runs := yamlnode.Lookup(doc.Content[0], "runs")
+	_, steps := yamlnode.Lookup(runs, "steps")
 	def := compositeAction{file: filepath.Join(dir, filepath.FromSlash(p))}
 	if steps != nil {
 		def.steps = steps.Content
@@ -409,7 +410,7 @@ func readActionDef(root *os.Root, dir, p string) (compositeAction, error) {
 // upload-sarif を直接使うかを返します。
 func actionStepDeps(steps []*yaml.Node) (deps []string, uploads bool) {
 	for _, st := range steps {
-		_, u := lookup(st, "uses")
+		_, u := yamlnode.Lookup(st, "uses")
 		if u == nil || u.Kind != yaml.ScalarNode {
 			continue
 		}
@@ -472,14 +473,14 @@ func pushCoversLines(d wfDoc, prefixes []string) bool {
 		return false
 	}
 	for _, key := range []string{"paths", "paths-ignore", "branches-ignore"} {
-		if k, _ := lookup(e.value, key); k != nil {
+		if k, _ := yamlnode.Lookup(e.value, key); k != nil {
 			return false
 		}
 	}
-	_, br := lookup(e.value, "branches")
+	_, br := yamlnode.Lookup(e.value, "branches")
 	if br == nil {
-		tags, _ := lookup(e.value, "tags")
-		tagsIgnore, _ := lookup(e.value, "tags-ignore")
+		tags, _ := yamlnode.Lookup(e.value, "tags")
+		tagsIgnore, _ := yamlnode.Lookup(e.value, "tags-ignore")
 		return tags == nil && tagsIgnore == nil
 	}
 	return branchesCoverLines(br, prefixes)

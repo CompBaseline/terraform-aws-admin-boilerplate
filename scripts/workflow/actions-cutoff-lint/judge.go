@@ -19,6 +19,8 @@ const (
 	resultsEnv = "RESULTS"
 	setupID    = "setup"
 	statusID   = "status"
+	commentID  = "comment"
+	outputFile = "GITHUB_OUTPUT"
 )
 
 var (
@@ -34,9 +36,9 @@ var (
 	// 出力の status を書く step か。検査の失敗を status=failure に書いて exit 0 する step は、outcome では落ちを読めない。
 	writesStatus = regexp.MustCompile(`(?m)echo "status=`)
 	// 選びの欄の形。step の if: の末尾の選びの式をそのまま写し、選ばれたかを selected・unselected で返す。
-	selection = regexp.MustCompile(`^\$\{\{ (\(needs\.select\.outputs\.run == '' \|\| contains\(fromJSON\(needs\.select\.outputs\.run\), '[a-z0-9-]+:[a-z0-9-]+'\)\)) && 'selected' \|\| 'unselected' \}\}$`)
+	selection = regexp.MustCompile(`^\$\{\{ (\(steps\.changes\.outputs\.run == '' \|\| contains\(fromJSON\(steps\.changes\.outputs\.run\), '[a-z0-9-]+:[a-z0-9-]+'\)\)) && 'selected' \|\| 'unselected' \}\}$`)
 	// step の if: の中の選びの式。
-	stepSelection = regexp.MustCompile(`\(needs\.select\.outputs\.run == '' \|\| contains\(fromJSON\(needs\.select\.outputs\.run\), '[a-z0-9-]+:[a-z0-9-]+'\)\)`)
+	stepSelection = regexp.MustCompile(`\(steps\.changes\.outputs\.run == '' \|\| contains\(fromJSON\(steps\.changes\.outputs\.run\), '[a-z0-9-]+:[a-z0-9-]+'\)\)`)
 )
 
 // guard は、runner の封じ込めが成ったことの条件。
@@ -93,6 +95,10 @@ type resultRow struct {
 //   - 選びの欄は、その step の if: の選びの式と同じ式であり、if: に選びの式を持つ step の行は選びの欄を持つ
 //   - 結果の欄の形が step に合う（[kindMessages]）
 //   - status の step は判定の step より後ろに置く
+//   - 判定の step より後ろで run: を持てるのは、結果を報告する step（id が status か comment）だけ。検査を後ろへ移すと、
+//     落ちを status に書いて成功で終わっても、判定が読めない。報告の step が中で何を走らせるかは見ない
+//   - 判定の step は出力を書かない。中で走らせた検査の落ちを出力に残して成功で終わる形を置かせない
+//   - 判定の step より前で出力の status を書く step は、setup と判定の間に id を付けて置く
 //   - 判定の step は job に1つで、if: は [judgeIf] か always()。部分の step を持つ job は判定の step を持つ。
 //     部分の結果を Pull Request へ書くだけの step は、部分の step に数えない
 //
@@ -163,6 +169,17 @@ func jobJudgeMessages(steps []judgeStepNode, j int) []string {
 	for k, st := range steps {
 		if st.id == statusID && k < j {
 			out = append(out, "id が "+statusID+" の step を判定の step より後ろに置いてください")
+		}
+	}
+	for k, st := range steps {
+		_, ok := judged[st.id]
+		switch {
+		case k > j && st.run != "" && st.id != statusID && st.id != commentID:
+			out = append(out, fmt.Sprintf("%d 行目の step は判定の後ろで run: を持っています。判定の後ろに置けるのは、id が %s か %s の報告の step だけです。検査は setup と判定の間に id を付けて置いてください", st.line, statusID, commentID))
+		case k == j && strings.Contains(st.run, outputFile):
+			out = append(out, "判定の step は "+outputFile+" へ書きません。判定の step の中の失敗を出力に残しても、合否に数える相手がいません")
+		case k < j && !ok && st.id != statusID && writesStatus.MatchString(st.run) && strings.Contains(st.run, outputFile):
+			out = append(out, fmt.Sprintf("%d 行目の step は出力の status を書くのに、判定が結果を読めません。setup と判定の間に id を付けて置いてください", st.line))
 		}
 	}
 	rows, msgs := parseResults(steps[j].results)

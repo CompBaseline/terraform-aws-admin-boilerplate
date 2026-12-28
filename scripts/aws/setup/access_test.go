@@ -1161,3 +1161,27 @@ func Test_extraEnvs(t *testing.T) {
 		assert.Empty(t, extraEnvs(map[string]string{"security": "1"}, members))
 	})
 }
+
+func Test_checkAccountQuota_beforeOrg(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		quota string
+		want  error
+		line  string
+	}{
+		"管理アカウントを1つ数えて上限と等しければ通す": {"3", nil, "✅ 在るアカウント 1 と作るアカウント 2（log-archive・security）の計 3 が、上限 3 以下である"},
+		"上限を1つ超えれば NG":            {"2", errNG, "❌ 在るアカウント 1 と作るアカウント 2（log-archive・security）の計 3 が、上限 2 以下である"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := quotaWorld(t, quotaList, `{"Quota":{"Value":`+tc.quota+`}}`)
+			f.responses["organizations list-accounts"] = noOrg(t, "ListAccounts")
+
+			var out bytes.Buffer
+			require.ErrorIs(t, checkAccountQuota(testOptions(), testClient(f), &out, testOrg(t)), tc.want)
+			assert.Contains(t, out.String(), tc.line)
+		})
+	}
+}

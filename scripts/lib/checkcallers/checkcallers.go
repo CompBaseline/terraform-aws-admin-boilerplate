@@ -11,7 +11,6 @@ package checkcallers
 
 import (
 	"fmt"
-	"slices" // remover:line
 	"sort"
 	"strings"
 
@@ -69,11 +68,22 @@ func (t Target) Checks(d checksdecl.Decl) ([]checksdecl.Check, error) { return t
 func Targets() []Target {
 	return []Target{
 		{File: "scheduled-verify.yaml", checks: treeChecks},
-		{File: removedtree.Workflow, Needs: []string{"prepare-removal"}, Inputs: []Input{{removedtree.Input, "true"}}, NoSecrets: true, checks: removedtree.Checks, when: hasRemovedCheck}, // remover:line
+		removedTarget(removedtree.Verify), // remover:line
+		removedTarget(removedtree.Rest),   // remover:line
 	}
 }
 
-func hasRemovedCheck(d checksdecl.Decl) bool { return slices.Contains(d.Names(), removedtree.Check) } // remover:line
+// remover:begin
+
+// removedTarget は、取り除いた後の木で組 g の検査を呼ぶ workflow を返します。宣言が組の検査を持つときだけ対象にする。
+func removedTarget(g removedtree.Group) Target {
+	return Target{
+		File: g.Workflow, Needs: []string{"prepare-removal"}, Inputs: []Input{{removedtree.Input, "true"}}, NoSecrets: true,
+		checks: g.Checks, when: g.In,
+	}
+}
+
+// remover:end
 
 // treeChecks は、[checksdecl.Decl.TreeChecks] の名前の検査を宣言の順に返します。
 func treeChecks(d checksdecl.Decl) ([]checksdecl.Check, error) {

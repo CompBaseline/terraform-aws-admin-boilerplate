@@ -81,6 +81,11 @@
       "envs": ["dev", "prd", "stg"],
       "backend": "state-backend",
       "identity": "deployment-identity"
+    },
+    "cost_allocation_tag": {
+      "input": "service_cost_tag_active",
+      "permission": "deployment-identity",
+      "resource": "finops"
     }
   }
 }

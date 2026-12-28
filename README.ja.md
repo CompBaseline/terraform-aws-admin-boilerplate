@@ -12,6 +12,35 @@
 （[ADR-0205](docs/adr/0205-module-dependency-policy.md)）。いずれも検査で守られており、
 規約は暗黙知にせず ADR として明文化している。
 
+## 責務の範囲
+
+**このリポジトリは管理基盤を持つ。土台の整った AWS アカウントを払い出し、それを統制する。**
+サービスを動かす資源も、業務ロジックも持たない。
+
+| 持ち主 | 持つもの |
+| --- | --- |
+| このリポジトリ（管理基盤） | 組織とアカウント、アカウント単位とリージョン単位の設定、検知、証跡、請求、CI の認証、サービス基盤への払い出し |
+| サービス基盤のリポジトリ | 環境アカウントの中のサービス資源（[ADR-0604](docs/adr/0604-state-split-by-apply-role.md) 決定14） |
+| アプリケーションのリポジトリ | 業務ロジック、画面、業務のデータ（[ADR-0103](docs/adr/0103-infrastructure-code-gate.md)） |
+
+このリポジトリの責務は次のとおりである。
+
+1. アカウントの初期設定を確定させ、サービス側がそれを基盤として構築できるようにする。
+2. CIS などのベンチマークで繰り返し挙がる問題に、先に対応する。デフォルト VPC の削除はその一例である。
+3. 払い出すアカウントの設定を IaC で管理する。
+4. セキュリティ、証跡、請求、監査を1か所で監督する。
+5. 入口と権限の上限を決める。CI の認証、人のアクセス、break-glass、サービス側へ渡す role の boundary がこれに当たる。
+6. サービス側への払い出しを、版の付いた契約として保つ（[ADR-0605](docs/adr/0605-cross-account-values-via-shared-parameter.md)）。
+7. アカウントの作成から閉鎖までを受け持つ。
+
+**このリポジトリは、個々のサービスへ直接の変更要求をしない。** できないのではなく、しないと決めている。
+組織のポリシーと権限の boundary は、サービス側にも効く。
+
+アカウントまたはリージョンに1つしか置けない設定のうち、どのサービスを載せるかに関わらず要るものは、その初期化も含めてここが持つ。
+特定の AWS サービスを使うときだけ要る設定は、アカウントに1つのものでも、サービス基盤が持つ。その上に作る個々の資源も、
+サービス基盤が持つ。ネットワーク系の3つのユースケース `network-foundation`・`private-aws-access`・`dns-zone` と `modules/vpc/` は、
+ここで宣言しているが、この線引きではサービス基盤の側に属する。
+
 ## 現在の状態
 
 **Terraform の実装は、bootstrap のユースケースの `state-backend` と `deployment-identity`、ユースケースの `finops` と `network-foundation`、VPC Endpoint の `private-aws-access`、公開の Hosted Zone の `dns-zone`、組織の証跡を保管する `audit-evidence`、通知の `ops-notification`、常駐層のユースケースの `image-registry`、アカウントとリージョンの安全側の設定の `account-baseline`、一般 module の `modules/s3/`・`modules/kms/`・`modules/log-group/`・`modules/vended-log-group/`・`modules/sns/`・`modules/vpc/`・`modules/default-regions/`・`modules/project-token/` だけである。** `state-backend` と `deployment-identity` はどちらも bootstrap の段1-4 の分だけを持ち、`modules/s3/`・`modules/kms/` は `state-backend` が呼び、`modules/kms/`・`modules/log-group/`・`modules/vpc/` は `network-foundation` が呼び、`modules/kms/`・`modules/vended-log-group/` は `audit-evidence` が、`modules/kms/`・`modules/sns/` は `ops-notification` が、`modules/kms/` は `image-registry` が呼ぶ。`modules/default-regions/` は `account-baseline` と `deployment-identity` が呼ぶ。`modules/project-token/` は、`variable "project"` を持つユースケースの root（13）のすべてが呼ぶ。`audit-evidence` は log-archive の workload root が、`finops` と `account-baseline` は管理・security・log-archive・dev・stg・prd の workload root が、`image-registry` は dev・stg・prd の workload root が呼び、`network-foundation`・`private-aws-access`・`dns-zone` を呼ぶ env は無い。そのほかに存在するのは、決定（`docs/adr/`）と、それを守るための機構である。
@@ -66,6 +95,9 @@ make md-lint RUNNER_MODE=host  # ホストで実行する（npm の道具は起�
 ```sh
 make setup-repo    # タグ・ブランチ・ラベル・ルールセット・environment・Private Vulnerability Reporting を初期化する
 ```
+
+**いまは、手順書どおりに進めても新しい AWS の組織を立ち上げられない。** 止まる所は [`docs/setup/admin.md`](docs/setup/admin.md) が
+並べる。その一覧はコードと宣言を読んで作ったもので、実際の組織では試していない。
 
 **取り消しの効かない操作を含む**（タグの一括削除、デフォルトブランチの移動）。実行前に
 [`scripts/repo/repo-setup/`](scripts/repo/repo-setup/) が何をするかを読むこと。

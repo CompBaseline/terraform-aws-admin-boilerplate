@@ -66,7 +66,7 @@ func Test_ghAPI(t *testing.T) {
 			case "/repos/o/r/actions/runs/42":
 				writeJSON(t, w, map[string]any{"created_at": t0})
 			case "/repos/o/r/actions/runs/42/attempts/1/jobs":
-				writeJSON(t, w, map[string]any{"total_count": 1, "jobs": []runJob{{Name: "j"}}})
+				writeJSON(t, w, map[string]any{"total_count": 1, "jobs": []runJob{{ID: 1, RunAttempt: 1, Name: "j"}}})
 			case "/graphql":
 				writeJSON(t, w, pullResponse("head", prTarget, []any{}))
 			default:
@@ -80,10 +80,9 @@ func Test_ghAPI(t *testing.T) {
 		created, err := api.created(context.Background(), 42)
 		require.NoError(t, err)
 		assert.True(t, t0.Equal(created))
-		jobs, total, err := api.jobs(context.Background(), 42, 1)
+		jobs, err := api.jobs(context.Background(), 42, 1)
 		require.NoError(t, err)
-		assert.Equal(t, []runJob{{Name: "j"}}, jobs)
-		assert.Equal(t, 1, total)
+		assert.Equal(t, []runJob{{ID: 1, RunAttempt: 1, Name: "j"}}, jobs)
 		pull, err := api.pull(context.Background(), 7)
 		require.NoError(t, err)
 		assert.Equal(t, pullState{headSHA: "head", base: prTarget, changes: []baseChange{}}, pull)
@@ -100,6 +99,8 @@ func Test_ghRuns(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got, len(all))
 		assert.Equal(t, all[len(all)-1].ID, got[len(got)-1].ID)
+		assert.WithinDuration(t, time.Now(), rate.at, time.Minute)
+		rate.at = time.Time{}
 		assert.Equal(t, rateInfo{remaining: 321, reset: time.Unix(2000000, 0)}, rate)
 	})
 

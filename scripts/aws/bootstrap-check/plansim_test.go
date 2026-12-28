@@ -2259,17 +2259,17 @@ func Test_planDocResolver_document(t *testing.T) {
 		assert.JSONEq(t, `{"Statement":[]}`, doc)
 	})
 
-	t.Run("本文が延期され、延期を許す入口なら、構造の決まる部分を文書にし、除いた数を足す", func(t *testing.T) {
+	t.Run("本文が延期され、延期を許す入口なら、構造の決まる部分を文書にし、除いた数を policy の address に残す", func(t *testing.T) {
 		t.Parallel()
 
 		changes, decl := resolverFixture(true)
-		d := &planDocResolver{changes: changes, structures: decl, created: 1, pending: 2}
+		d := &planDocResolver{changes: changes, structures: decl, created: 1, pending: map[string]int{"q": 2}}
 
 		doc, reason := d.document(deferred)
 
 		require.Empty(t, reason)
 		assert.Equal(t, known, doc)
-		assert.Equal(t, 3, d.pending)
+		assert.Equal(t, map[string]int{"p": 1, "q": 2}, d.pending)
 	})
 
 	for name, tc := range map[string]struct {
@@ -2298,7 +2298,7 @@ func Test_planDocResolver_document(t *testing.T) {
 
 			assert.Empty(t, doc)
 			assert.Equal(t, tc.reason, reason)
-			assert.Zero(t, d.pending)
+			assert.Empty(t, d.pending)
 		})
 	}
 

@@ -192,10 +192,30 @@ var recordDecl = branchdecl.Branches{
 	Deploy: []branchdecl.DeployBranch{{Branch: "production", Env: "prd", ReleaseBase: true}, {Branch: "develop", Env: "dev"}},
 }
 
+// commentFlow は、検査の job tf-lint と、その結果を Pull Request へ書くだけの job を持つ workflow。
+const commentFlow = "jobs:\n" +
+	"  tf-lint:\n" +
+	"    runs-on: x\n" +
+	"  comment:\n" +
+	"    needs: [tf-lint]\n" +
+	"    if: always() && github.event_name == 'pull_request'\n" +
+	"    runs-on: x\n" +
+	"    continue-on-error: true\n" +
+	"    permissions:\n" +
+	"      contents: read\n" +
+	"      pull-requests: write\n" +
+	"    steps:\n" +
+	"      - uses: actions/download-artifact@v8\n" +
+	"        with:\n" +
+	"          artifact-ids: ${{ needs.tf-lint.outputs.body }}\n" +
+	"          path: ${{ runner.temp }}/comment\n" +
+	"          merge-multiple: true\n" +
+	"      - uses: ./.github/actions/upsert-pr-comment\n"
+
 func Test_recorder_record(t *testing.T) {
 	t.Parallel()
 
-	// 管理者でなければデフォルトブランチを切り替えられないので、約20〜30分の起動と待ちの前に止まる。
+	// 管理者でなければデフォルトブランチを切り替えられないので、workflow の起動と待ちの前に止まる。
 	t.Run("push はできても管理者でなければ、workflow を1つも起動せずに errPermission", func(t *testing.T) {
 		t.Parallel()
 		fx := newFixture(t)
@@ -227,6 +247,36 @@ func Test_recorder_record(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, strings.HasPrefix(string(notes), "# v1.0.0\n\n## Release の記録（達成）"))
 	})
+
+	for name, c := range map[string]struct {
+		lint, comment string
+		want          error
+		step          string
+	}{
+		"結果を書くだけの job だけが飛べば達成":       {"success", "skipped", nil, ""},
+		"検査の job が飛べば errUnmet":       {"skipped", "skipped", errUnmet, ""},
+		"結果を書くだけの job が落ちれば errUnmet": {"success", "failure", errUnmet, ""},
+		"書くだけの形でない job が飛べば errUnmet": {"success", "skipped", errUnmet, "      - run: make x\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fx := newFixture(t)
+			fx.fsys[".github/workflows/terraform-gates.yaml"] = &fstest.MapFile{Data: []byte(commentFlow + c.step)}
+			job := func(name, conclusion string) string {
+				return `{"name":"call-terraform-gates / ` + name + `","status":"completed","conclusion":"` + conclusion + `","run_attempt":1,"run_id":11}`
+			}
+			fx.api.set("/actions/runs/11/attempts/1/jobs?per_page=100", `{"total_count":2,"jobs":[`+job("tf-lint", c.lint)+`,`+job("comment", c.comment)+`]}`)
+			_, err := fx.c.record(recordDecl, "production", "v1.0.0")
+			if c.want == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, c.want)
+			}
+			rec, err := readRecord(filepath.Join(fx.c.dir, recordAsset))
+			require.NoError(t, err)
+			assert.Equal(t, c.want == nil, rec.Met)
+		})
+	}
 
 	t.Run("drift の判定が clean でなければ、記録を書いて errUnmet", func(t *testing.T) {
 		t.Parallel()
