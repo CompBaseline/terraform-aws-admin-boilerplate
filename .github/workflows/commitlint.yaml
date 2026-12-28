@@ -27,7 +27,6 @@ on:
       - 'release/**'
       - 'hotfix/**'
   # check-triggers:end
-  workflow_call:
 
 permissions:
   contents: read

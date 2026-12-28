@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 
@@ -547,6 +548,30 @@ func Test_runCheck(t *testing.T) {
 			err := runCheck(root, ds, func(string) ([]string, error) { return list, nil }, &bytes.Buffer{})
 			require.ErrorIs(t, err, errLeftover)
 			assert.Contains(t, err.Error(), "licensed だけ を取り除く木")
+		})
+
+		t.Run("取り除いた後に戻るはずの行が無ければ、その木を名指して errRestored にする", func(t *testing.T) {
+			t.Parallel()
+			root, list, p := fixturePlan(t)
+			writeChecks(t, root, withDerived(t, root, p, treeFixture()))
+			ds := slices.Clone(fixtureDomains)
+			ds[0].restored = []restoredLine{{"README.md", "戻るはずの行"}}
+			err := runCheck(root, ds, func(string) ([]string, error) { return list, nil }, &bytes.Buffer{})
+			require.ErrorIs(t, err, errRestored)
+			assert.Contains(t, err.Error(), "全部 を取り除く木")
+		})
+
+		t.Run("全部を取り除けば戻る行が、一方の区分だけの木で戻らなければ、その木を名指す", func(t *testing.T) {
+			t.Parallel()
+			root, list, p := fixturePlan(t)
+			writeChecks(t, root, withDerived(t, root, p, treeFixture()))
+			ds := slices.Clone(fixtureDomains)
+			ds[0].class = classLicensed
+			ds[1].restored = []restoredLine{{"gate.yaml", "wait"}}
+			writeTree(t, root, map[string]string{"gate.yaml": "# scan:replace-begin\ngo\n# scan:replace-with\n# = wait\n# scan:replace-end\n"})
+			err := runCheck(root, ds, func(string) ([]string, error) { return append(list, "gate.yaml"), nil }, &bytes.Buffer{})
+			require.ErrorIs(t, err, errRestored)
+			assert.Contains(t, err.Error(), "sample だけ を取り除く木")
 		})
 	})
 }

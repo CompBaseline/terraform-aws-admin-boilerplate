@@ -70,7 +70,7 @@ const (
 )
 
 var (
-	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|delete-ruleset> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>]")
+	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|delete-ruleset> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>]")
 	errRulesetDrift                      = xerrors.New("ruleset の宣言が branches.json・checks.json からずれています（make repo-settings-apply）")
 	errDrift                             = xerrors.New("宣言と実態がずれています")
 	errNoToken                           = xerrors.New("GITHUB_TOKEN がありません（gh auth login でログインするか、GITHUB_TOKEN を渡してください）")
@@ -95,6 +95,8 @@ const (
 	subCreateLabels       = "create-labels"
 	subEnableWorkflows    = "enable-workflows"
 	subCreateDeployBranch = "create-deploy-branch"
+	subContract           = "contract"
+	subContractRemoval    = "contract-removal"
 )
 
 // allowedFlags は、サブコマンドごとに受け付ける flag の名前。
@@ -102,7 +104,7 @@ var allowedFlags = map[string]map[string]bool{
 	"apply": {}, "check": {}, "drift": {"repo": true}, "sync": {"repo": true, "only": true},
 	"source":       {"repo": true, "base": true, "base-sha": true, "head-sha": true, "default": true},
 	subMergeSource: {"repo": true, "pr": true, "head": true}, subMergedReporters: {"repo": true, "pr": true, "head": true},
-	"contract":      {},
+	subContract: {}, subContractRemoval: {},
 	"deploy-branch": {"env": true},
 	subDeleteLabels: {"repo": true}, subCreateLabels: {"repo": true}, subEnableWorkflows: {"repo": true},
 	subCreateDeployBranch: {"repo": true, "env": true}, "deploy-branch-exists": {"repo": true, "env": true},
@@ -123,8 +125,11 @@ func run(args []string, wd func() (string, error), c githubClient, out io.Writer
 	if err != nil {
 		return err
 	}
-	if args[0] == "contract" {
-		return writeContract(args[1:], out)
+	switch args[0] {
+	case subContract:
+		return writeContract(args[1:], lineVerifyContract(), out)
+	case subContractRemoval:
+		return writeContract(args[1:], removalContract(), out)
 	}
 	root, err := wd()
 	if err != nil {
@@ -164,7 +169,6 @@ func parseFlags(sub string, rest []string) (runFlags, error) {
 	return f, nil
 }
 
-// dispatch は、contract のほかのサブコマンド sub を、flag の検査を済ませてから呼びます。
 func dispatch(ctx context.Context, sub, root string, f runFlags, c githubClient, out io.Writer) error {
 	switch sub {
 	case "apply":
@@ -603,14 +607,14 @@ func observe(ctx context.Context, root string, c githubClient, repo string) (des
 	return want, got, computeDiff(want, got), nil
 }
 
-// writeContract は、[lineVerifyContract] の行を `repo-settings: contract <種類> <workflow> <値>` の形で out へ書きます。
+// writeContract は、契約の行 lines を `repo-settings: contract <種類> <workflow> <値>` の形で out へ書きます。
 // 引数を取らない（flag が消費する `--` も拒む）。書き込みに失敗すれば誤りを返し、欠けた契約を成功として渡さない。
-func writeContract(rest []string, out io.Writer) error {
+func writeContract(rest, lines []string, out io.Writer) error {
 	if len(rest) != 0 {
 		return errUsage
 	}
 	var b strings.Builder
-	for _, l := range lineVerifyContract() {
+	for _, l := range lines {
 		fmt.Fprintf(&b, "%s: contract %s\n", toolName, l)
 	}
 	_, err := io.WriteString(out, b.String())

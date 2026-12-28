@@ -3,7 +3,7 @@
 //	check            印の形と manifest と、取り除いた後の木の検査の paths と取り除きの範囲の宣言と、取り除いたものの名前が残らないことを確かめる（書き換えなし・CI 用）
 //	apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]
 //	                 選んだ区分の印の区間を取り除き、manifest のパスを消し、使われなくなった pin を外す
-//	paths-apply      取り除いた後の木で線の検証の検査を走らせる検査の paths と取り除きの範囲の宣言を、manifest と印から導いて書く
+//	paths-apply      取り除いた後の木を検査する検査の paths と取り除きの範囲の宣言を、manifest と印から導いて書く
 //
 // 文書の言語（language）は、取り除くかどうかではなく、残す言語を --lang で選ぶ区分である（language.go）。
 //
@@ -67,7 +67,9 @@ type domain struct {
 	words []string
 	// leftovers は、取り除いた後の木で、取り除いたものの名前が残ってよいファイルと、その理由。
 	leftovers []leftover
-	choice    choice
+	// restored は、この domain を取り除く木で照らす [restoredLine] の一覧。
+	restored []restoredLine
+	choice   choice
 }
 
 const pathOfDomain = "%s（%s）"
@@ -75,10 +77,16 @@ const pathOfDomain = "%s（%s）"
 // translationSuffix は、正本の隣に置く日本語の訳の接尾辞です（ADR-0701 決定7）。
 const translationSuffix = ".ja.md"
 
+const gateWorkflow = ".github/workflows/ci-gate.yaml"
+
+const inRemovedTree = "%s を取り除く木"
+
 const makefilesReadme = ".makefiles/README.md"
 
 // makeRules は、make の入口ごとの許しの生成物。入口の名前が文書の言語の区分の名前を含む。
 const makeRules = ".codex/rules/make-targets.rules"
+
+const makeRulesLeftover = "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"
 
 // releaseNotes は、リリースノートの glob。過去のノートは派生リポジトリでは repo-setup が消すので、この許しは当たりが無くてもよい。
 const releaseNotes = ".github/release/**"
@@ -112,6 +120,23 @@ var manifest = []domain{
 			{makefilesReadme, makefilesReadmeLeftover},
 			{releaseNotes, "過去のリリースノートで、派生リポジトリでは repo-setup の prune-release-notes が v0.0.0.md と README.md のほかを消す"},
 			{".codex/skills/dep-vuln-upgrade/SKILL.md", "保護されたエージェントの設定の description で、印を置けない（YAML の折り返しの値の中）"},
+		},
+	},
+	{
+		// 検査の結果を待たない gate（ADR-0603 決定18 の例外）。
+		name:  "ci-gate-compare",
+		paths: []string{"scripts/release/ci-gate/compare.go", "scripts/release/ci-gate/compare_test.go"},
+		leftovers: []leftover{
+			{makefilesReadme, makefilesReadmeLeftover},
+			{makeRules, makeRulesLeftover},
+		},
+		restored: []restoredLine{
+			{gateWorkflow, "        run: make ci-gate-poll RUNNER_MODE=host"},
+			{gateWorkflow, "          BASE_REF: ${{ github.base_ref }}"},
+			{gateWorkflow, "          GITHUB_TOKEN: ${{ github.token }}"},
+			{gateWorkflow, "    timeout-minutes: 70"},
+			{gateWorkflow, "      actions: read"},
+			{gateWorkflow, "      pull-requests: read"},
 		},
 	},
 	{
@@ -154,7 +179,7 @@ var manifest = []domain{
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
 			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
-			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
+			{makeRules, makeRulesLeftover},
 			{"scripts/lib/mddoc/**", "リンクの読み取りのテストの入力で、名前が .ja.md で終わるファイルを例に使う"},
 		},
 	},
@@ -185,7 +210,7 @@ var manifest = []domain{
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
 			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
-			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
+			{makeRules, makeRulesLeftover},
 		},
 	},
 }
@@ -427,11 +452,14 @@ func checkScenarios(root string, rest []domain, list func(string) ([]string, err
 		if len(sc.removed) != len(rest) || choiceOf(sc.removed) != choiceEn {
 			others := nsWithout(namespaces(rest), namespaces(sc.removed))
 			if sp, err = buildKeeping(root, sc.removed, list, nil, others); err != nil {
-				return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
+				return xerrors.Wrapf(err, inRemovedTree, sc.label)
 			}
 		}
 		if err := checkLeftovers(root, sc.terms, files, sp); err != nil {
-			return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
+			return xerrors.Wrapf(err, inRemovedTree, sc.label)
+		}
+		if err := checkRestored(root, sc.removed, sp); err != nil {
+			return xerrors.Wrapf(err, inRemovedTree, sc.label)
 		}
 	}
 	return nil
@@ -752,7 +780,7 @@ func pinReferenced(root, action string, files []string, p *plan) (bool, error) {
 }
 
 // dropChecks は、manifest の検査を gate の検査の宣言から外す書き換えを p へ加えます。宣言は lib/checksdecl で
-// 読み、外した後も同じ読み手で読め、線の検証が走らせる検査（TreeChecks）が残ることを確かめてから書く。宣言に
+// 読み、外した後も同じ読み手で読め、木だけで決まる必須の検査（TreeChecks）が残ることを確かめてから書く。宣言に
 // 無い名前は、外したつもりで残る経路になるのでエラーにする。複数の domain が名指す検査は1度だけ外す。
 func dropChecks(root string, ds []domain, p *plan) error {
 	targets := checkTargets(ds)
@@ -793,7 +821,7 @@ func dropChecks(root string, ds []domain, p *plan) error {
 		return xerrors.Join(errRead, xerrors.Wrapf(err, "%s を外した後", checksdecl.File))
 	}
 	if len(after.TreeChecks()) == 0 {
-		return xerrors.Wrapf(checksdecl.ErrNoChecks, "❌ %s を外した後に scope が tree で required の検査がありません（線の検証が何も見ません）", checksdecl.File)
+		return xerrors.Wrapf(checksdecl.ErrNoChecks, "❌ %s を外した後に scope が tree で required の検査がありません（木だけで決まる必須の検査が0件です）", checksdecl.File)
 	}
 	p.droppedChecks = append(p.droppedChecks, targets...)
 	p.writes[checksdecl.File] = buf.String()

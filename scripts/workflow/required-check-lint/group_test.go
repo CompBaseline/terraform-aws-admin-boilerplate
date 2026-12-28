@@ -50,7 +50,7 @@ const selectJobSrc = `  select:
           cache: "false"
 ` + selectStepSrc
 
-const removalSrc = "on:\n  pull_request:\njobs:\n" + selectJobSrc + `  call-r1:
+const removalSrc = "name: Removal Gate\non:\n  pull_request:\n  workflow_dispatch:\njobs:\n" + selectJobSrc + `  call-r1:
     needs: select
     if: ${{ needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'r1') }}
     permissions:
@@ -61,6 +61,33 @@ const removalSrc = "on:\n  pull_request:\njobs:\n" + selectJobSrc + `  call-r1:
     if: ${{ needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'r2') }}
     permissions: {}
     uses: ./.github/workflows/r2.yaml
+` + removalGateSrc
+
+const removalGateSrc = `  removed-tree-gate:
+    needs:
+      - call-r2
+      - call-r1
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' }}
+    runs-on: x
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@x
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@x
+        with:
+          go-version-file: scripts/go.mod
+          cache: true
+          cache-dependency-path: scripts/go.sum
+      - uses: ./.github/actions/go-modules
+        with:
+          cache: "false"
+      - name: Judge
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: make ci-needs-judge RUNNER_MODE=host
 `
 
 const planSrc = "on:\n  pull_request:\njobs:\n" + selectJobSrc + `  detect-infra-code:
@@ -131,6 +158,17 @@ func Test_checkGroups(t *testing.T) {
 	assert.Empty(t, checkGroups(checksdecl.Decl{Checks: []checksdecl.Check{declCheck("a", "a.yaml", checksdecl.ScopeTree, true)}}))
 }
 
+func Test_checkGroups_manual(t *testing.T) {
+	t.Parallel()
+
+	t.Run("手動で起動するのは、取り除きの検証の組だけ", func(t *testing.T) {
+		t.Parallel()
+		got := checkGroups(groupDecl())
+		require.Len(t, got, 2)
+		assert.Equal(t, []bool{true, false}, []bool{got[0].manual, got[1].manual})
+	})
+}
+
 func Test_groupFindings(t *testing.T) {
 	t.Parallel()
 	in := gateInput{decl: groupDecl(), checksPath: "checks.json", workflowsDir: "wf"}
@@ -171,6 +209,12 @@ func Test_groupFindings(t *testing.T) {
 		assert.Contains(t, got, "job `call-r1` の uses: は `./.github/workflows/r1.yaml` にします")
 		assert.Contains(t, got, "job `select` の 4 番目の step は")
 	})
+
+	t.Run("手動で起動する組では、判定の job の違反も挙げる", func(t *testing.T) {
+		t.Parallel()
+		got := messages(groupFindings(in, nil, docs(t, swap(t, removalSrc, "always() && ", ""), planSrc), nil))
+		assert.Contains(t, got, "job `removed-tree-gate` の if: は")
+	})
 }
 
 func Test_groupJobsFindings(t *testing.T) {
@@ -182,13 +226,14 @@ func Test_groupJobsFindings(t *testing.T) {
 		src  string
 		want string
 	}{
-		"決めた形":               {groups[0], removalSrc, ""},
-		"plan の決めた形":         {groups[1], planSrc, ""},
-		"ほかの job":            {groups[0], removalSrc + "  extra:\n    runs-on: x\n", "job `extra` を置けません"},
-		"宣言に無い検査を呼ぶ job":     {groups[0], removalSrc + "  call-a:\n    uses: ./.github/workflows/a.yaml\n", "job `call-a` を置けません"},
-		"取り除きの側の検出の job":     {groups[0], removalSrc + "  detect-infra-code:\n    runs-on: x\n", "job `detect-infra-code` を置けません"},
-		"呼ぶ job が欠ける":        {groups[0], strings.Split(removalSrc, "  call-r2:")[0], "job `call-r2` は 1 件必要です（実際: 0）"},
-		"plan の検出の job が欠ける": {groups[1], strings.Replace(planSrc, "  detect-infra-code:\n", "  other:\n", 1), "job `detect-infra-code` は 1 件必要です（実際: 0）"},
+		"決めた形":                 {groups[0], removalSrc, ""},
+		"plan の決めた形":           {groups[1], planSrc, ""},
+		"ほかの job":              {groups[0], removalSrc + "  extra:\n    runs-on: x\n", "job `extra` を置けません"},
+		"宣言に無い検査を呼ぶ job":       {groups[0], removalSrc + "  call-a:\n    uses: ./.github/workflows/a.yaml\n", "job `call-a` を置けません"},
+		"取り除きの側の検出の job":       {groups[0], removalSrc + "  detect-infra-code:\n    runs-on: x\n", "job `detect-infra-code` を置けません"},
+		"plan の側の取り除きの判定の job": {groups[1], planSrc + removalGateSrc, "job `removed-tree-gate` を置けません"},
+		"呼ぶ job が欠ける":          {groups[0], strings.Split(removalSrc, "  call-r2:")[0] + removalGateSrc, "job `call-r2` は 1 件必要です（実際: 0）"},
+		"plan の検出の job が欠ける":   {groups[1], strings.Replace(planSrc, "  detect-infra-code:\n", "  other:\n", 1), "job `detect-infra-code` は 1 件必要です（実際: 0）"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -200,6 +245,97 @@ func Test_groupJobsFindings(t *testing.T) {
 			assert.Contains(t, got, tc.want)
 		})
 	}
+}
+
+func Test_checkGroup_ownJobs(t *testing.T) {
+	t.Parallel()
+	fixed := []string{"select"}
+
+	t.Run("手動で起動しない組は、渡した job だけ", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, fixed, checkGroup{}.ownJobs(fixed))
+	})
+	t.Run("手動で起動する組は、判定の job も置け、渡した一覧は変えない", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"select", "removed-tree-gate"}, checkGroup{manual: true}.ownJobs(fixed))
+		assert.Equal(t, []string{"select"}, fixed)
+	})
+}
+
+func Test_removalGateFindings(t *testing.T) {
+	t.Parallel()
+	g := checkGroups(groupDecl())[0]
+	find := func(t *testing.T, src string) string {
+		t.Helper()
+		return messages(removalGateFindings(g, parsed(t, "wf/x.yaml", src), gomodules.Download{}))
+	}
+
+	t.Run("決めた形なら、needs の順によらず違反は無い", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, find(t, removalSrc))
+	})
+	t.Run("宣言の順が名前の順と違っても、待つ集合が同じなら違反は無い", func(t *testing.T) {
+		t.Parallel()
+		reversed := g
+		reversed.checks = []checksdecl.Check{g.checks[1], g.checks[0]}
+		assert.Empty(t, removalGateFindings(reversed, parsed(t, "wf/x.yaml", removalSrc), gomodules.Download{}))
+	})
+	t.Run("判定の job が2件なら、実際の件数を挙げる", func(t *testing.T) {
+		t.Parallel()
+		d := parsed(t, "wf/x.yaml", removalSrc)
+		d.jobs = append(d.jobs, d.jobs[len(d.jobs)-1])
+		assert.Contains(t, messages(removalGateFindings(g, d, gomodules.Download{})), "job `removed-tree-gate` は 1 件必要です（実際: 2）")
+	})
+	for name, tc := range map[string]struct{ from, to, want string }{
+		"push でも起動":         {"  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n", "push で起動できません"},
+		"定期でも起動":            {"  workflow_dispatch:\n", "  workflow_dispatch:\n  schedule:\n    - cron: x\n", "schedule で起動できません"},
+		"判定の job が無い":       {"  removed-tree-gate:\n", "  other:\n", "job `removed-tree-gate` は 1 件必要です（実際: 0）"},
+		"呼び出しを1つ待たない":       {"      - call-r1\n", "", "の needs: は call-r1, call-r2 だけにします"},
+		"needs が無い":         {"    needs:\n      - call-r2\n      - call-r1\n", "", "の needs: は call-r1, call-r2 だけにします"},
+		"needs がマッピング":      {"    needs:\n      - call-r2\n      - call-r1\n", "    needs:\n      call-r1: call-r2\n", "の needs: は call-r1, call-r2 だけにします"},
+		"needs にスカラーでない要素":  {"      - call-r1\n", "      - call-r1\n      - [call-r2]\n", "の needs: は call-r1, call-r2 だけにします"},
+		"呼び出しでない job を待つ":   {"      - call-r1\n", "      - call-r1\n      - select\n", "の needs: は call-r1, call-r2 だけにします"},
+		"落ちたら走らない":          {"always() && ", "", "の if: は"},
+		"タグでも走る":            {" && github.ref_type == 'branch'", "", "の if: は"},
+		"Pull Request でも走る": {" && github.event_name == 'workflow_dispatch'", "", "の if: は"},
+		"continue-on-error": {"    timeout-minutes: 10\n    permissions:\n      contents: read\n    steps:\n      - uses: actions/checkout@x\n        with:\n          persist", "    continue-on-error: true\n    timeout-minutes: 10\n    permissions:\n      contents: read\n    steps:\n      - uses: actions/checkout@x\n        with:\n          persist", "に continue-on-error: を置けません"},
+		"別の入口で判定":           {"make ci-needs-judge RUNNER_MODE=host", "make ci-needs-judge RUNNER_MODE=host || true", "の 4 番目の step は"},
+		"needs を渡さない":       {"${{ toJSON(needs) }}", "'{}'", "の 4 番目の step は"},
+	} {
+		t.Run(name+"なら違反", func(t *testing.T) {
+			t.Parallel()
+			assert.Contains(t, find(t, swap(t, removalSrc, tc.from, tc.to)), tc.want)
+		})
+	}
+	for key, value := range map[string]string{
+		"env": "\n      MAKEFLAGS: -i", "defaults": "\n      run:\n        shell: true {0}", "strategy": "\n      matrix:\n        a: [1]",
+		"environment": " x", "services": " {}", "container": " x", "outputs": "\n      a: b", "concurrency": " x",
+	} {
+		t.Run("job に "+key+" を置けば違反", func(t *testing.T) {
+			t.Parallel()
+			assert.Contains(t, find(t, swap(t, removalSrc, "  removed-tree-gate:\n", "  removed-tree-gate:\n    "+key+":"+value+"\n")), "に "+key+": を置けません")
+		})
+	}
+	t.Run("広い権限は違反", func(t *testing.T) {
+		t.Parallel()
+		src := strings.TrimSuffix(removalSrc, removalGateSrc) + strings.Replace(removalGateSrc, "contents: read", "contents: write", 1)
+		assert.Contains(t, find(t, src), "の permissions は `contents: read` だけにします")
+	})
+}
+
+func Test_removalGateKeyFindings(t *testing.T) {
+	t.Parallel()
+	g := checkGroups(groupDecl())[0]
+	jobs := parsed(t, "wf/x.yaml", removalSrc).jobs
+
+	t.Run("判定の job には違反が無く、ほかの job には、置けない key と違う needs と if を挙げる", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, collected(func(add func(int, string, ...any)) { removalGateKeyFindings(g, jobs[len(jobs)-1], add) }))
+		got := collected(func(add func(int, string, ...any)) { removalGateKeyFindings(g, jobs[0], add) })
+		assert.Contains(t, got, "に outputs: を置けません")
+		assert.Contains(t, got, "の needs: は call-r1, call-r2 だけにします")
+		assert.Contains(t, got, "の if: は")
+	})
 }
 
 func Test_groupCallFindings(t *testing.T) {

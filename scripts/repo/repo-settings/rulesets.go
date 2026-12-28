@@ -10,6 +10,7 @@ import (
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/checksdecl"
+	"scripts/lib/requiredchecks"
 	"scripts/lib/xerrors"
 )
 
@@ -21,9 +22,6 @@ const (
 	roleLine   = "line"
 	roleDeploy = "deploy"
 )
-
-// contextGate は、線の ruleset が required とする gate の context（ADR-0603 決定35）。
-const contextGate = "ci-gate"
 
 // env を持つデプロイブランチの ruleset が、plan の前と後に required とする context（ADR-0603 決定31・37）。
 // contextDeploySource は出所の検査の context の接頭辞で、required とするのは宛先ごとの名前（[deploySourceContext]）
@@ -104,7 +102,7 @@ func rulesetSpecs(b branches, checks checksdecl.Decl) ([]rulesetSpec, error) {
 	seen := map[string]bool{}
 	for _, role := range branchdecl.Roles() {
 		prefix, _ := b.Lines.Prefix(role)
-		out = append(out, rulesetSpec{path: rulesetFile(role), name: role, role: roleLine, include: lineInclude(prefix), contexts: []string{contextGate}})
+		out = append(out, rulesetSpec{path: rulesetFile(role), name: role, role: roleLine, include: lineInclude(prefix), contexts: requiredchecks.LineContexts()})
 		seen[role] = true
 	}
 	for _, d := range b.Deploy {
