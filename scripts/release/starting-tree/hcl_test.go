@@ -1,0 +1,144 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func Test_block_String(t *testing.T) {
+	t.Parallel()
+
+	t.Run("種類とラベルか属性か target を出す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "data a.b", block{kind: "data", labels: []string{"a", "b"}}.String())
+		assert.Equal(t, "locals  x,y", block{kind: "locals", attrs: []string{"x", "y"}}.String())
+	})
+}
+
+func Test_editAdmin(t *testing.T) {
+	t.Parallel()
+
+	t.Run("account-baseline のブロックと専用のテストを外し、ほかは残す", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, completeFiles())
+		require.NoError(t, editAdmin(tr))
+		assert.Equal(t, "provider \"aws\" {\n  region = \"ap-northeast-1\"\n}\n\nresource \"aws_sns_topic\" \"keep\" {}\n", tr.edits[adminMain])
+		assert.Equal(t, "output \"keep\" {\n  value = 1\n}\n", tr.edits[adminOutputs])
+		assert.Equal(t, "mock_provider \"aws\" {}\n\nrun \"keep\" {\n  command = plan\n}\n", tr.edits[adminTestFile])
+		assert.True(t, tr.removed[baselineTest])
+	})
+
+	t.Run("残るテストが0件なら errShape", func(t *testing.T) {
+		t.Parallel()
+
+		files := completeFiles()
+		delete(files, adminTestFile)
+		require.ErrorIs(t, editAdmin(opened(t, files)), errShape)
+	})
+
+	t.Run("override を持たないテストが在れば errShape", func(t *testing.T) {
+		t.Parallel()
+
+		files := completeFiles()
+		files[adminTests+"other.tftest.hcl"] = "run \"x\" {}\n"
+		require.ErrorIs(t, editAdmin(opened(t, files)), errShape)
+	})
+}
+
+func Test_parseHCL(t *testing.T) {
+	t.Parallel()
+
+	t.Run("読めなければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := parseHCL("a {")
+		require.ErrorIs(t, err, errShape)
+	})
+}
+
+func Test_dropBlocks(t *testing.T) {
+	t.Parallel()
+
+	a := []block{{kind: "data", labels: []string{"x", "a"}}}
+
+	t.Run("すぐ上に続くコメントを一緒に外し、空行を挟んだコメントは残す", func(t *testing.T) {
+		t.Parallel()
+		got, err := dropBlocks("# 全体の説明\n\n# a の説明\n# 続き\ndata \"x\" \"a\" {}\n\ndata \"x\" \"b\" {}\n", a)
+		require.NoError(t, err)
+		assert.Equal(t, "# 全体の説明\n\ndata \"x\" \"b\" {}\n", got)
+	})
+
+	for name, src := range map[string]string{
+		"0個":        "data \"x\" \"b\" {}\n",
+		"2個":        "data \"x\" \"a\" {}\ndata \"x\" \"a\" {}\n",
+		"種類だけが違うもの": "resource \"x\" \"a\" {}\n",
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			_, err := dropBlocks(src, a)
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}
+
+func Test_block_matches(t *testing.T) {
+	t.Parallel()
+
+	first := func(t *testing.T, src string) *hclsyntax.Block {
+		t.Helper()
+		body, err := parseHCL(src)
+		require.NoError(t, err)
+
+		return body.Blocks[0]
+	}
+
+	t.Run("locals は属性の集合が同じときだけ当たる", func(t *testing.T) {
+		t.Parallel()
+		b := block{kind: "locals", attrs: []string{"a", "b"}}
+		assert.True(t, b.matches("", first(t, "locals {\n  b = 1\n  a = 1\n}\n")))
+		assert.False(t, b.matches("", first(t, "locals {\n  a = 1\n}\n")))
+		assert.False(t, b.matches("", first(t, "locals {\n  a = 1\n  b = 1\n  c = 1\n}\n")))
+	})
+
+	t.Run("override は target が同じときだけ当たる", func(t *testing.T) {
+		t.Parallel()
+		b := block{kind: "override_module", target: "module.a"}
+		for src, want := range map[string]bool{
+			"override_module {\n  target = module.a\n}\n":  true,
+			"override_module {\n  target = module.ab\n}\n": false,
+			"override_module {}\n":                         false,
+		} {
+			assert.Equal(t, want, b.matches(src, first(t, src)), src)
+		}
+	})
+}
+
+func Test_turnOffLedgerLookup(t *testing.T) {
+	t.Parallel()
+
+	const src = "locals {\n  a                     = true\n  ops_ledger_key_lookup = true # 注\n}\n"
+
+	t.Run("値だけを false に替える", func(t *testing.T) {
+		t.Parallel()
+		got, err := turnOffLedgerLookup(src)
+		require.NoError(t, err)
+		assert.Equal(t, strings.Replace(src, "lookup = true", "lookup = false", 1), got)
+	})
+
+	for name, s := range map[string]string{
+		"既に false": strings.Replace(src, "lookup = true", "lookup = false", 1),
+		"式":        strings.Replace(src, "lookup = true", "lookup = var.x", 1),
+		"無い":       "locals {}\n",
+		"2つ在る":     src + src,
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			_, err := turnOffLedgerLookup(s)
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}

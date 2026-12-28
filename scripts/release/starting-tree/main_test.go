@@ -1,0 +1,203 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"scripts/lib/pendingenvs"
+)
+
+func Test_run(t *testing.T) {
+	t.Parallel()
+
+	t.Run("完成の木から、メンバーの env の実体だけを外し、2回目は何も変えない", func(t *testing.T) {
+		t.Parallel()
+
+		files := completeFiles()
+		root := repo(t, files)
+
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"apply"}, root, runGit(root), &out))
+
+		for name, body := range files {
+			got, err := os.ReadFile(filepath.Join(root, name)) //nolint:gosec // テストの木
+			member := slices.ContainsFunc(pendingenvs.Members(), func(e string) bool {
+				return strings.HasPrefix(name, "env/"+e+"/") || strings.HasSuffix(name, "-"+e+".yaml") || name == rulesetDir+branchOf[e]+".json"
+			})
+
+			if member || name == baselineTest {
+				require.ErrorIs(t, err, os.ErrNotExist, name)
+
+				continue
+			}
+
+			require.NoError(t, err, name)
+
+			if name == "README.md" || strings.HasPrefix(name, "usecases/") || name == rulesetDir+"admin.json" {
+				assert.Equal(t, body, string(got), name)
+			}
+		}
+
+		for _, env := range pendingenvs.Members() {
+			assert.NoDirExists(t, filepath.Join(root, "env", env))
+		}
+
+		first := changedFiles(t, root)
+
+		require.NoError(t, run([]string{"apply"}, root, runGit(root), &out))
+		assert.Equal(t, first, changedFiles(t, root))
+		assert.Contains(t, out.String(), "外すものはありません")
+	})
+
+	t.Run("dry-run は計画を出し、何も書かない", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, completeFiles())
+
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"apply", "-dry-run"}, root, runGit(root), &out))
+		assert.Contains(t, out.String(), "消す:   env/dev/main.tf")
+		assert.Contains(t, out.String(), "変える: "+branchesFile)
+		assert.Empty(t, changedFiles(t, root))
+	})
+
+	for name, broken := range map[string]func(map[string]string){
+		"最後に読む egress の宣言が壊れている": func(f map[string]string) { f[".github/egress.toml"] = "[x\n" },
+		"外すブロックが2つ在る":            func(f map[string]string) { f[adminMain] += "module \"account_baseline\" {}\n" },
+		"知らない種類の workflow が在る":   func(f map[string]string) { f[workflowDir+"terraform-new-dev.yaml"] = "on: {}\n" },
+		"ruleset が足りない":          func(f map[string]string) { delete(f, rulesetDir+"develop.json") },
+		"JSON を読めない":             func(f map[string]string) { f[checksFile] = "{" },
+	} {
+		t.Run(name+"なら、何も書かずに落ちる", func(t *testing.T) {
+			t.Parallel()
+
+			files := completeFiles()
+			broken(files)
+			root := repo(t, files)
+
+			require.Error(t, run([]string{"apply"}, root, runGit(root), &bytes.Buffer{}))
+			assert.Empty(t, changedFiles(t, root))
+		})
+	}
+
+	t.Run("追跡するファイルに変更が在れば、始めない", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, completeFiles())
+		require.NoError(t, os.WriteFile(filepath.Join(root, "README.md"), []byte("書きかけ"), 0o600))
+		require.ErrorIs(t, run([]string{"apply"}, root, runGit(root), &bytes.Buffer{}), errDirty)
+	})
+
+	for _, args := range [][]string{nil, {"check"}, {"apply", "x"}, {"apply", "-force"}} {
+		t.Run("引数 "+strings.Join(args, " ")+" は使い方を返す", func(t *testing.T) {
+			t.Parallel()
+			require.ErrorIs(t, run(args, t.TempDir(), nil, &bytes.Buffer{}), errUsage)
+		})
+	}
+}
+
+func Test_runGit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("起動した git の失敗を、引数を添えて返す", func(t *testing.T) {
+		t.Parallel()
+		_, err := runGit(t.TempDir())("rev-parse", "--verify", "無い")
+		require.ErrorContains(t, err, "rev-parse")
+	})
+}
+
+func Test_classify(t *testing.T) {
+	t.Parallel()
+
+	pending := func(envs string) string { return `{"root_decl":{"pending_envs":[` + envs + `]}}` }
+
+	for name, c := range map[string]struct {
+		change  func(map[string]string)
+		created bool
+		want    error
+	}{
+		"完成の木": {func(map[string]string) {}, false, nil},
+		"開始の木": {func(f map[string]string) {
+			dropPrefix(f, "env/security/", "env/log-archive/", "env/dev/", "env/stg/", "env/prd/")
+			f[pendingenvs.DeclFile] = pending(`"security","log-archive","dev","stg","prd"`)
+		}, true, nil},
+		"途中の木": {func(f map[string]string) {
+			dropPrefix(f, "env/dev/")
+			f[pendingenvs.DeclFile] = pending(`"dev"`)
+		}, false, errState},
+		"印の無いまま root が欠けた木":  {func(f map[string]string) { dropPrefix(f, "env/dev/") }, false, errState},
+		"管理アカウントの root が無い木": {func(f map[string]string) { dropPrefix(f, "env/admin/identity/") }, false, errState},
+		"宣言を読めない木":           {func(f map[string]string) { f[pendingenvs.DeclFile] = "{" }, false, pendingenvs.ErrDecl},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			files := completeFiles()
+			c.change(files)
+
+			created, err := classify(repo(t, files))
+			require.ErrorIs(t, err, c.want)
+			assert.Equal(t, c.created, created)
+		})
+	}
+}
+
+func dropPrefix(f map[string]string, prefixes ...string) {
+	for name := range f {
+		if slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
+			delete(f, name)
+		}
+	}
+}
+
+func Test_rootDirs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("env の workload root と identity root を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"env/dev", "env/dev/identity"}, rootDirs("dev"))
+	})
+}
+
+func Test_hasTerraform(t *testing.T) {
+	t.Parallel()
+
+	t.Run("直下に通常のファイルの .tf が在るときだけ真", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, map[string]string{"a/main.tf": "", "b/sub/main.tf": "", "c/x.md": ""})
+		assert.True(t, hasTerraform(root, "a"))
+		assert.False(t, hasTerraform(root, "b"))
+		assert.False(t, hasTerraform(root, "c"))
+		assert.False(t, hasTerraform(root, "無い"))
+	})
+}
+
+func Test_plan(t *testing.T) {
+	t.Parallel()
+
+	t.Run("木の上でだけ決め、ディスクには書かない", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, completeFiles())
+		require.NoError(t, plan(tr))
+		assert.Contains(t, tr.edits, registryFile)
+		assert.True(t, tr.removed["env/prd/identity/main.tf"])
+		assert.Empty(t, changedFiles(t, tr.root))
+	})
+
+	t.Run("途中の段の失敗を返す", func(t *testing.T) {
+		t.Parallel()
+
+		files := completeFiles()
+		files[registryFile] = "package cientry\n"
+		require.ErrorIs(t, plan(opened(t, files)), errShape)
+	})
+}

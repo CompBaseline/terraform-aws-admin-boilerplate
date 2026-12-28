@@ -1,0 +1,193 @@
+// Package main は、完成の木（管理アカウントと、メンバーの env がすべて在る木）から、管理アカウントだけの開始の木を作るツールです。
+// 新しい組織は、この木を最初の commit にして、env を1つずつ足します。
+//
+//	apply [-dry-run]  メンバーの env の root・workflow・宣言の行を外し、値を開始の木のものに替える。commit はしない
+//
+// 生成物の作り直しは、入口の make target が後の段で行います。
+//
+// Policy・reference・usecase・module は消しません。まだ置いていない env は、宣言を読む側が pending_envs で見分けます
+// （conftest/hcl/root/README.md）。作った木に残るべきものの一覧は starting-tree-check が持ち、このツールは読みません。
+// 同じ一覧を読むと、外し過ぎが検査の期待も一緒に縮めます。
+//
+// 書く前にすべてを決めます。対象が見つからない、数が合わない、読めない宣言が在る場合は、作業ツリーへ何も書きません。
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+
+	"scripts/lib/gitenv"
+	"scripts/lib/pendingenvs"
+	"scripts/lib/xerrors"
+)
+
+const (
+	keptEnv    = "admin"
+	gitTimeout = 60 * time.Second
+	restore    = "git restore --source=HEAD --staged --worktree -- ."
+)
+
+var (
+	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run]")
+	errState = xerrors.New("❌ 完成の木ではないので、始めません")
+	errDirty = xerrors.New("❌ 作業ツリーに変更が在るので、始めません")
+	errShape = xerrors.New("❌ 外す対象が、想定した形ではありません")
+	errWrite = xerrors.New("❌ 書き込みの途中で失敗しました")
+)
+
+// gitFunc は、リポジトリの直下で git を起動し、標準出力を返します。
+type gitFunc func(args ...string) (string, error)
+
+func main() {
+	log.SetFlags(0)
+
+	if err := run(os.Args[1:], ".", runGit("."), os.Stdout); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func runGit(root string) gitFunc {
+	return func(args ...string) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+		defer cancel()
+
+		env, err := gitenv.EnvContext(ctx, os.Environ())
+		if err != nil {
+			return "", err
+		}
+
+		cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // 引数はこのパッケージの固定の語と、git が返したパスだけ
+		cmd.Dir, cmd.Env = root, env
+
+		out, err := cmd.Output()
+		if err != nil {
+			return "", xerrors.Wrapf(err, "git %s", strings.Join(args, " "))
+		}
+
+		return string(out), nil
+	}
+}
+
+func run(args []string, root string, git gitFunc, w io.Writer) error {
+	if len(args) == 0 || args[0] != "apply" {
+		return errUsage
+	}
+
+	fset := flag.NewFlagSet("apply", flag.ContinueOnError)
+	fset.SetOutput(io.Discard)
+
+	dry := fset.Bool("dry-run", false, "")
+	if err := fset.Parse(args[1:]); err != nil || fset.NArg() != 0 {
+		return errUsage
+	}
+
+	created, err := classify(root)
+	if err != nil {
+		return err
+	}
+
+	if created {
+		_, _ = fmt.Fprintln(w, "✅ 外すものはありません（管理アカウントだけの木です）")
+
+		return nil
+	}
+
+	t, err := openTree(root, git)
+	if err != nil {
+		return err
+	}
+
+	if err := plan(t); err != nil {
+		return err
+	}
+
+	t.report(w)
+
+	if *dry {
+		_, _ = fmt.Fprintln(w, "ℹ️ 計画だけを出しました。何も書いていません")
+
+		return nil
+	}
+
+	if err := t.write(); err != nil {
+		return xerrors.Join(errWrite, err, xerrors.Newf("元に戻す: %s", restore))
+	}
+
+	_, _ = fmt.Fprintf(w, "✅ 管理アカウントだけの木にしました。元に戻す: %s\n", restore)
+
+	return nil
+}
+
+// classify は、木が開始の木なら true、完成の木なら false を返します。途中の木と、どちらでもない木は errState。
+func classify(root string) (bool, error) {
+	envs, err := pendingenvs.Read(os.ReadFile, os.ReadDir, root)
+	if err != nil {
+		return false, err
+	}
+
+	members := pendingenvs.Members()
+
+	if len(envs.Pending) > 0 {
+		if len(envs.Unplaced) == len(members) {
+			return true, nil
+		}
+
+		return false, xerrors.Wrapf(errState, "立ち上げの途中の木です（pending_envs: %s）", strings.Join(envs.Pending, ", "))
+	}
+
+	for _, env := range append([]string{keptEnv}, members...) {
+		for _, dir := range rootDirs(env) {
+			if !hasTerraform(root, dir) {
+				return false, xerrors.Wrapf(errState, "%s に root がありません", dir)
+			}
+		}
+	}
+
+	return false, nil
+}
+
+func rootDirs(env string) []string { return []string{"env/" + env, "env/" + env + "/identity"} }
+
+func hasTerraform(root, dir string) bool {
+	entries, err := os.ReadDir(root + "/" + dir)
+
+	return err == nil && slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".tf")
+	})
+}
+
+// plan は、外すものと替える値をすべて木の上で決めます。書き込みはしません。
+func plan(t *tree) error {
+	members := pendingenvs.Members()
+
+	branches, err := deployBranches(t, members)
+	if err != nil {
+		return err
+	}
+
+	for _, step := range []func() error{
+		func() error { return dropRoots(t, members) },
+		func() error { return dropRulesets(t, branches) },
+		func() error { return editDeclarations(t, members) },
+		func() error { return dropWorkflows(t, members) },
+		func() error { return dropMakeTargets(t, members) },
+		func() error { return editAdmin(t) },
+		func() error { return editRegistry(t) },
+		// egress の宣言は、残る root と残る job の両方から決まるので、ほかの後に決める。
+		func() error { return editJobDeclarations(t, members) },
+	} {
+		if err := step(); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}

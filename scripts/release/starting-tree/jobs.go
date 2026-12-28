@@ -1,0 +1,266 @@
+package main
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"scripts/lib/egressdecl"
+	"scripts/lib/xerrors"
+)
+
+const channelsFile = ".github/notify-channels.toml"
+
+var (
+	section    = regexp.MustCompile(`^\[([a-z_]+)\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\]\s*$`)
+	quotedWord = regexp.MustCompile(`"([^"]*)"`)
+	channelRow = regexp.MustCompile(`^"job:([^:"]+):([^"]+)"\s*=`)
+)
+
+// part は、egress の宣言の1つの表です。lead は、すぐ上に続くコメントです。
+type part struct {
+	kind, name string
+	lead, body []string
+}
+
+func (p part) list(key string) []string {
+	text := strings.Join(p.body, "\n")
+
+	i := strings.Index("\n"+text, "\n"+key+" = [")
+	if i < 0 {
+		return nil
+	}
+
+	rest := text[i:]
+
+	var out []string
+	for _, m := range quotedWord.FindAllStringSubmatch(rest[:strings.Index(rest, "]")+1], -1) {
+		out = append(out, m[1])
+	}
+
+	return out
+}
+
+// setList は、1行で書いた key の一覧を values に替えます。
+func (p *part) setList(key string, values []string) error {
+	for i, l := range p.body {
+		if strings.HasPrefix(l, key+" = [") && strings.HasSuffix(l, "]") {
+			p.body[i] = key + ` = ["` + strings.Join(values, `", "`) + `"]`
+
+			return nil
+		}
+	}
+
+	return xerrors.Wrapf(errShape, "%s の %s が1行ではありません", p.name, key)
+}
+
+// goneJob は、`<ファイル>:<job>` の形の参照が、消した workflow か消した job を指すかを返します。
+func (t *tree) goneJob(members []string) func(ref string) bool {
+	jobs := map[string][]string{driftFile: driftJobs(members), planGateFile: planGateJobs(members)}
+
+	return func(ref string) bool {
+		file, job, _ := strings.Cut(ref, ":")
+
+		return t.removed[workflowDir+file] || slices.Contains(jobs[workflowDir+file], job)
+	}
+}
+
+func editJobDeclarations(t *tree, members []string) error {
+	gone := t.goneJob(members)
+
+	if err := t.edit(channelsFile, func(src string) (string, error) {
+		return strings.Join(slices.DeleteFunc(strings.Split(src, "\n"), func(l string) bool {
+			m := channelRow.FindStringSubmatch(l)
+
+			return m != nil && gone(m[1]+":"+m[2])
+		}), "\n"), nil
+	}); err != nil {
+		return err
+	}
+
+	used, err := usedTypes(t)
+	if err != nil {
+		return err
+	}
+
+	return t.edit(egressdecl.File, func(src string) (string, error) { return editEgress(src, members, gone, used) })
+}
+
+// usedTypes は、残る root ごとに、使う型の表の名前を返します。egressdecl は木をディスクから読むので、変更を当てた .tf だけの
+// 写しを読ませます。
+func usedTypes(t *tree) (map[string][]string, error) {
+	dir, err := os.MkdirTemp("", "starting-tree-")
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	for _, f := range t.files(func(f string) bool { return strings.HasSuffix(f, ".tf") || f == egressdecl.File }) {
+		s, err := t.read(f)
+		if err != nil {
+			return nil, err
+		}
+
+		to := filepath.Join(dir, f)
+		if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+			return nil, err
+		}
+
+		if err := os.WriteFile(to, []byte(s), 0o600); err != nil {
+			return nil, err
+		}
+	}
+
+	decl, err := egressdecl.Read(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[string][]string{}
+
+	for _, root := range rootDirs(keptEnv) {
+		hosts, err := decl.RootHosts(dir, root)
+		if err != nil {
+			return nil, err
+		}
+
+		out[root] = slices.Sorted(maps.Keys(hosts))
+	}
+
+	return out, nil
+}
+
+func splitParts(src string) ([]string, []part) {
+	var (
+		head, pending []string
+		parts         []part
+	)
+
+	flush := func() {
+		if len(parts) == 0 {
+			head = append(head, pending...)
+		} else {
+			last := &parts[len(parts)-1]
+			last.body = append(last.body, pending...)
+		}
+
+		pending = nil
+	}
+
+	for line := range strings.SplitSeq(src, "\n") {
+		m := section.FindStringSubmatch(line)
+
+		switch {
+		case m != nil:
+			parts = append(parts, part{kind: m[1], name: m[2] + m[3], lead: pending, body: []string{line}})
+			pending = nil
+		case strings.HasPrefix(line, "#"):
+			pending = append(pending, line)
+		default:
+			flush()
+
+			pending = []string{line}
+			flush()
+		}
+	}
+
+	flush()
+
+	return head, parts
+}
+
+// editEgress は、消した root と job の表を外し、残る root がどれも使わない型の表と、残る job が要らなくなったクラスを外します。
+func editEgress(src string, members []string, gone func(string) bool, used map[string][]string) (string, error) {
+	head, parts := splitParts(src)
+
+	var goneRoots []string
+	for _, env := range members {
+		goneRoots = append(goneRoots, rootDirs(env)...)
+	}
+
+	parts = slices.DeleteFunc(parts, func(p part) bool {
+		return p.kind == "root" && slices.Contains(goneRoots, p.name) || p.kind == "job" && gone(p.name) ||
+			p.kind == "type" && !slices.ContainsFunc(slices.Collect(maps.Values(used)), func(u []string) bool { return slices.Contains(u, p.name) })
+	})
+
+	need := map[string][]string{}
+
+	for i := range parts {
+		p := &parts[i]
+		if p.kind != "root" {
+			continue
+		}
+
+		jobs := slices.DeleteFunc(p.list("jobs"), gone)
+		if len(jobs) == 0 || used[p.name] == nil {
+			return "", xerrors.Wrapf(errShape, "root %s の job か型がありません", p.name)
+		}
+
+		if err := p.setList("jobs", jobs); err != nil {
+			return "", err
+		}
+
+		for _, q := range parts {
+			if q.kind == "type" && slices.Contains(used[p.name], q.name) {
+				for _, j := range jobs {
+					need[j] = append(need[j], q.list("hosts")...)
+				}
+			}
+		}
+	}
+
+	if err := dropClasses(parts, need); err != nil {
+		return "", err
+	}
+
+	out := slices.Clone(head)
+	for _, p := range parts {
+		out = append(append(out, p.lead...), p.body...)
+	}
+
+	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", nil
+}
+
+// dropClasses は、root の job から、usecase ごとのクラス（aws を含むクラス）のうち、宛先をどの型も使わなくなったものを外します。
+// 宛先は宣言の字面で比べます。`{used-regions}` のような置き字を含む宛先も、同じ字面で書かれている。クラスの表は残します。
+// どの job も使わない表は何も許さず、env を足すときに要ります。
+func dropClasses(parts []part, need map[string][]string) error {
+	perUsecase := map[string][]string{}
+
+	for _, p := range parts {
+		if p.kind == "class" && slices.Contains(p.list("includes"), "aws") {
+			perUsecase[p.name] = p.list("hosts")
+		}
+	}
+
+	for i := range parts {
+		p := &parts[i]
+
+		hosts, ok := need[p.name]
+		if p.kind != "job" || !ok {
+			continue
+		}
+
+		classes := p.list("classes")
+
+		kept := slices.DeleteFunc(slices.Clone(classes), func(c string) bool {
+			own, ok := perUsecase[c]
+
+			return ok && !slices.ContainsFunc(own, func(h string) bool { return slices.Contains(hosts, h) })
+		})
+
+		if len(kept) == len(classes) {
+			continue
+		}
+
+		if err := p.setList("classes", kept); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}

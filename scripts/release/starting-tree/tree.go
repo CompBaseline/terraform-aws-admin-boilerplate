@@ -1,0 +1,212 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"scripts/lib/atomicwrite"
+	"scripts/lib/xerrors"
+)
+
+const filePerm = 0o644
+
+// tree は、git が追跡するファイルと、まだ書いていない変更を持ちます。追跡していないファイルは、読みも消しもしません。
+type tree struct {
+	root    string
+	git     gitFunc
+	tracked map[string]bool
+	edits   map[string]string
+	removed map[string]bool
+}
+
+// openTree は、追跡するファイルに変更の無いことを確かめて木を開きます。変更が在ると、失敗した後に戻せません。
+func openTree(root string, git gitFunc) (*tree, error) {
+	status, err := git("status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return nil, err
+	}
+
+	if status != "" {
+		return nil, xerrors.Wrap(errDirty, strings.TrimSpace(strings.SplitN(status, "\n", 2)[0]))
+	}
+
+	out, err := git("ls-files", "-z")
+	if err != nil {
+		return nil, err
+	}
+
+	t := &tree{root: root, git: git, tracked: map[string]bool{}, edits: map[string]string{}, removed: map[string]bool{}}
+	for _, f := range split0(out) {
+		t.tracked[f] = true
+	}
+
+	return t, nil
+}
+
+func split0(s string) []string {
+	return slices.DeleteFunc(strings.Split(s, "\x00"), func(f string) bool { return f == "" })
+}
+
+// files は、残っているファイルのうち keep が真のものを、名前の順に返します。
+func (t *tree) files(keep func(string) bool) []string {
+	var out []string
+
+	for _, f := range slices.Sorted(maps.Keys(t.tracked)) {
+		if !t.removed[f] && keep(f) {
+			out = append(out, f)
+		}
+	}
+
+	return out
+}
+
+func (t *tree) read(file string) (string, error) {
+	if s, ok := t.edits[file]; ok {
+		return s, nil
+	}
+
+	if !t.tracked[file] || t.removed[file] {
+		return "", xerrors.Wrapf(errShape, "%s がありません", file)
+	}
+
+	if err := t.regular(file); err != nil {
+		return "", err
+	}
+
+	b, err := os.ReadFile(filepath.Join(t.root, file)) //nolint:gosec // git が追跡する通常のファイルだけを読む
+	if err != nil {
+		return "", xerrors.Wrap(err, file)
+	}
+
+	return string(b), nil
+}
+
+// regular は、リンクを辿って木の外を読み書きしないよう、通常のファイルだけを通します。
+func (t *tree) regular(file string) error {
+	info, err := os.Lstat(filepath.Join(t.root, file))
+	if err != nil {
+		return xerrors.Wrap(err, file)
+	}
+
+	if !info.Mode().IsRegular() {
+		return xerrors.Wrapf(errShape, "%s は通常のファイルではありません", file)
+	}
+
+	return nil
+}
+
+// edit は、file の中身を f の結果に替えます。中身が変わらなければ errShape（替えるべきものが無かった）。
+func (t *tree) edit(file string, f func(string) (string, error)) error {
+	before, err := t.read(file)
+	if err != nil {
+		return err
+	}
+
+	after, err := f(before)
+	if err != nil {
+		return xerrors.Wrap(err, file)
+	}
+
+	if after == before {
+		return xerrors.Wrapf(errShape, "%s に外すものがありません", file)
+	}
+
+	t.edits[file] = after
+
+	return nil
+}
+
+func (t *tree) remove(file string) error {
+	if !t.tracked[file] || t.removed[file] {
+		return xerrors.Wrapf(errShape, "消す %s がありません", file)
+	}
+
+	if err := t.regular(file); err != nil {
+		return err
+	}
+
+	t.removed[file] = true
+
+	return nil
+}
+
+// removeDir は、dir の下の追跡するファイルをすべて消します。追跡していないファイルが在れば errShape。`.terraform/` は除く。
+func (t *tree) removeDir(dir string) error {
+	out, err := t.git("ls-files", "-z", "--others", "--", dir)
+	if err != nil {
+		return err
+	}
+
+	for _, f := range split0(out) {
+		if !strings.Contains("/"+f, "/.terraform/") {
+			return xerrors.Wrapf(errShape, "%s は git が追跡していません。退避するか消してから始めてください", f)
+		}
+	}
+
+	files := t.files(func(f string) bool { return strings.HasPrefix(f, dir+"/") })
+	if len(files) == 0 {
+		return xerrors.Wrapf(errShape, "%s に消すファイルがありません", dir)
+	}
+
+	for _, f := range files {
+		if err := t.remove(f); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (t *tree) report(w io.Writer) {
+	for _, f := range slices.Sorted(maps.Keys(t.removed)) {
+		_, _ = fmt.Fprintln(w, "消す:   "+f)
+	}
+
+	for _, f := range slices.Sorted(maps.Keys(t.edits)) {
+		_, _ = fmt.Fprintln(w, "変える: "+f)
+	}
+
+	_, _ = fmt.Fprintf(w, "合計: 消す %d 件、変える %d 件\n", len(t.removed), len(t.edits))
+}
+
+func (t *tree) write() error {
+	changes := map[string]string{}
+	for f, s := range t.edits {
+		changes[filepath.Join(t.root, f)] = s
+	}
+
+	if err := atomicwrite.Apply(changes, filePerm); err != nil {
+		return err
+	}
+
+	for _, f := range slices.Sorted(maps.Keys(t.removed)) {
+		if err := os.Remove(filepath.Join(t.root, f)); err != nil {
+			return err
+		}
+	}
+
+	// 空になったディレクトリを残すと、root が在ると読む道具が出る。空でなければ Remove は失敗し、そのまま残る。
+	for _, d := range t.emptied() {
+		_ = os.Remove(filepath.Join(t.root, d))
+	}
+
+	return nil
+}
+
+// emptied は、消したファイルの親のディレクトリを、深い順に返します。
+func (t *tree) emptied() []string {
+	dirs := map[string]bool{}
+
+	for f := range t.removed {
+		for d := filepath.Dir(f); d != "."; d = filepath.Dir(d) {
+			dirs[d] = true
+		}
+	}
+
+	return slices.SortedFunc(maps.Keys(dirs), func(a, b string) int { return len(b) - len(a) })
+}

@@ -1,0 +1,204 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"scripts/lib/egressdecl"
+	"scripts/lib/pendingenvs"
+)
+
+func Test_part_list(t *testing.T) {
+	t.Parallel()
+
+	t.Run("1行でも複数行でも読み、無ければ空", func(t *testing.T) {
+		t.Parallel()
+		p := part{body: []string{"[class.a]", `includes = ["x"]`, "hosts = [", `  "h1",`, `  "h2",`, "]"}}
+		assert.Equal(t, []string{"x"}, p.list("includes"))
+		assert.Equal(t, []string{"h1", "h2"}, p.list("hosts"))
+		assert.Empty(t, p.list("ips"))
+	})
+}
+
+func Test_part_setList(t *testing.T) {
+	t.Parallel()
+
+	t.Run("1行の一覧を替え、複数行なら errShape", func(t *testing.T) {
+		t.Parallel()
+		p := part{body: []string{`jobs = ["a", "b"]`, "hosts = [", "]"}}
+		require.NoError(t, p.setList("jobs", []string{"b"}))
+		assert.Equal(t, `jobs = ["b"]`, p.body[0])
+		require.ErrorIs(t, p.setList("hosts", nil), errShape)
+	})
+}
+
+func Test_tree_goneJob(t *testing.T) {
+	t.Parallel()
+
+	t.Run("消した workflow の job と、残る workflow から消した job を指すときだけ真", func(t *testing.T) {
+		t.Parallel()
+		gone := (&tree{removed: map[string]bool{workflowDir + "x-dev.yaml": true}}).goneJob([]string{"dev"})
+		assert.True(t, gone("x-dev.yaml:any"))
+		assert.True(t, gone("terraform-drift.yaml:drift-dev-identity"))
+		assert.True(t, gone("plan-gate.yaml:call-terraform-plan-dev"))
+		assert.False(t, gone("terraform-drift.yaml:drift-admin-identity"))
+		assert.False(t, gone("x.yaml:drift-dev-identity"))
+	})
+}
+
+func planned(t *testing.T, files map[string]string) *tree {
+	t.Helper()
+
+	tr := opened(t, files)
+	require.NoError(t, editAdmin(tr))
+	require.NoError(t, dropWorkflows(tr, pendingenvs.Members()))
+
+	return tr
+}
+
+func Test_editJobDeclarations(t *testing.T) {
+	t.Parallel()
+
+	t.Run("消した job の通知と宛先を外す", func(t *testing.T) {
+		t.Parallel()
+
+		tr := planned(t, completeFiles())
+		require.NoError(t, editJobDeclarations(tr, pendingenvs.Members()))
+		assert.Equal(t, "[channels]\n\"job:terraform-apply.yaml:apply-admin-workload\" = \"c\"\n", tr.edits[channelsFile])
+
+		_, err := egressdecl.Parse(tr.edits[egressdecl.File])
+		require.NoError(t, err)
+	})
+
+	t.Run("通知の宣言に外す行が無ければ errShape", func(t *testing.T) {
+		t.Parallel()
+
+		files := completeFiles()
+		files[channelsFile] = "[channels]\n"
+		require.ErrorIs(t, editJobDeclarations(planned(t, files), pendingenvs.Members()), errShape)
+	})
+}
+
+func Test_usedTypes(t *testing.T) {
+	t.Parallel()
+
+	t.Run("変更を当てた後の root が使う型だけを返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := usedTypes(planned(t, completeFiles()))
+		require.NoError(t, err)
+		assert.Equal(t, map[string][]string{"env/admin": {"aws_sns_"}, "env/admin/identity": {"aws_iam_"}}, got)
+	})
+
+	t.Run("型の表に無い型を使っていれば、その誤りを返す", func(t *testing.T) {
+		t.Parallel()
+
+		files := completeFiles()
+		files[adminOutputs] += "\nresource \"aws_unknown_x\" \"x\" {}\n"
+		_, err := usedTypes(planned(t, files))
+		require.ErrorIs(t, err, egressdecl.ErrTypeUnmapped)
+	})
+}
+
+func Test_splitParts(t *testing.T) {
+	t.Parallel()
+
+	const src = "# 頭\n[class.a]\nips = [\"1\"]\n# 中の注\nhosts = []\n\n# 次の説明\n[job.\"x.yaml:y\"]\n[region_set.r]\nmatches = \"z\"\n"
+
+	t.Run("すぐ上のコメントを次の表に付け、つなげば元に戻る", func(t *testing.T) {
+		t.Parallel()
+
+		head, parts := splitParts(src)
+		require.Len(t, parts, 3)
+		assert.Equal(t, []string{"# 次の説明"}, parts[1].lead)
+		assert.Equal(t, "x.yaml:y", parts[1].name)
+		assert.Equal(t, "region_set", parts[2].kind)
+
+		out := head
+		for _, p := range parts {
+			out = append(append(out, p.lead...), p.body...)
+		}
+
+		assert.Equal(t, src, strings.Join(out, "\n"))
+	})
+}
+
+func Test_editEgress(t *testing.T) {
+	t.Parallel()
+
+	used := map[string][]string{"env/admin": {"aws_sns_"}, "env/admin/identity": {"aws_iam_"}}
+	gone := func(ref string) bool { return strings.Contains(ref, "-dev") }
+
+	const src = `[class.aws]
+hosts = ["a"]
+[region_set.r]
+matches = "z"
+[root."env/admin"]
+jobs = ["a.yaml:x", "a.yaml:x-dev"]
+[root."env/dev"]
+jobs = ["a.yaml:x-dev"]
+[type.aws_sns_]
+hosts = ["sns"]
+[type.aws_config_]
+hosts = ["config"]
+[job."a.yaml:x"]
+classes = ["aws"]
+[job."a.yaml:x-dev"]
+classes = ["aws"]
+`
+
+	t.Run("消した env の表と使わない型の表を外し、ほかの表は残す", func(t *testing.T) {
+		t.Parallel()
+		got, err := editEgress(src, []string{"dev"}, gone, used)
+		require.NoError(t, err)
+		assert.Equal(t, `[class.aws]
+hosts = ["a"]
+[region_set.r]
+matches = "z"
+[root."env/admin"]
+jobs = ["a.yaml:x"]
+[type.aws_sns_]
+hosts = ["sns"]
+[job."a.yaml:x"]
+classes = ["aws"]
+`, got)
+	})
+
+	t.Run("残る root の job がすべて消えていれば errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := editEgress(src, []string{"dev"}, func(string) bool { return true }, used)
+		require.ErrorIs(t, err, errShape)
+	})
+}
+
+func Test_dropClasses(t *testing.T) {
+	t.Parallel()
+
+	t.Run("宛先を使わなくなった usecase のクラスだけを、root の job から外す", func(t *testing.T) {
+		t.Parallel()
+
+		_, parts := splitParts(`[class.aws]
+hosts = ["sts"]
+[class.terraform]
+includes = ["mise"]
+hosts = ["registry"]
+[class.aws-n]
+includes = ["aws"]
+hosts = ["sns"]
+[class.aws-b]
+includes = ["aws"]
+hosts = ["config.{used-regions}"]
+[job."a"]
+classes = ["terraform", "aws-n", "aws-b"]
+[job."other"]
+classes = ["aws-b"]`)
+		require.NoError(t, dropClasses(parts, map[string][]string{"a": {"sns"}}))
+		assert.Equal(t, []string{"terraform", "aws-n"}, parts[4].list("classes"))
+		assert.Equal(t, []string{"aws-b"}, parts[5].list("classes"))
+
+		require.NoError(t, dropClasses(parts, map[string][]string{"other": {"config.{used-regions}"}}))
+		assert.Equal(t, []string{"aws-b"}, parts[5].list("classes"))
+	})
+}

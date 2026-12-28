@@ -1,0 +1,223 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"scripts/lib/pendingenvs"
+	"scripts/lib/xerrors"
+)
+
+const (
+	branchesFile     = ".github/settings/branches.json"
+	checksFile       = ".github/settings/checks.json"
+	environmentsFile = ".github/settings/environments.json"
+	rulesetDir       = ".github/settings/rulesets/"
+	policyDeclFile   = "conftest/plan/decl.json"
+	rootDeclKey      = "root_decl"
+)
+
+// environmentKinds は、env ごとに置く GitHub の environment の名前の、env の後ろに付く部分です。
+var environmentKinds = []string{
+	"plan", "apply", "apply-identity", "unlock", "unlock-identity", "ops-plan", "ops-apply", "ops-approve", "ops-verify",
+}
+
+// deployBranches は、メンバーの env のデプロイブランチの名前を返します。env ごとにちょうど1つでなければ errShape。
+func deployBranches(t *tree, members []string) ([]string, error) {
+	raw, err := t.read(branchesFile)
+	if err != nil {
+		return nil, err
+	}
+
+	var decl struct {
+		Deploy []struct {
+			Branch string `json:"branch"`
+			Env    string `json:"env"`
+		} `json:"deploy"`
+	}
+	if err := json.Unmarshal([]byte(raw), &decl); err != nil {
+		return nil, xerrors.Join(errShape, err)
+	}
+
+	var out []string
+
+	for _, env := range members {
+		n := 0
+
+		for _, d := range decl.Deploy {
+			if d.Env == env && d.Branch != "" {
+				out = append(out, d.Branch)
+				n++
+			}
+		}
+
+		if n != 1 {
+			return nil, xerrors.Wrapf(errShape, "%s: env %s の行が %d 個です", branchesFile, env, n)
+		}
+	}
+
+	return out, nil
+}
+
+func dropRoots(t *tree, members []string) error {
+	for _, env := range members {
+		if err := t.removeDir("env/" + env); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func dropRulesets(t *tree, branches []string) error {
+	for _, b := range branches {
+		if err := t.remove(rulesetDir + b + ".json"); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func editDeclarations(t *tree, members []string) error {
+	for _, e := range []struct {
+		file string
+		f    func(string) (string, error)
+	}{
+		{branchesFile, func(s string) (string, error) { return editBranches(s, members) }},
+		{checksFile, func(s string) (string, error) {
+			return dropByField(s, "plan_env", members, "checks")
+		}},
+		{environmentsFile, func(s string) (string, error) { return dropByField(s, "name", environmentNames(members)) }},
+		{policyDeclFile, func(s string) (string, error) { return editMockRoots(s, members) }},
+		{pendingenvs.DeclFile, func(s string) (string, error) { return editRootDecl(s, members) }},
+	} {
+		if err := t.edit(e.file, func(s string) (string, error) {
+			out, err := e.f(s)
+			if err != nil {
+				return "", err
+			}
+
+			return valid(out)
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func environmentNames(members []string) []string {
+	var out []string
+
+	for _, env := range members {
+		for _, k := range environmentKinds {
+			out = append(out, env+"-"+k)
+		}
+	}
+
+	return out
+}
+
+// dropByField は、path の指す array から、field の値が values のどれかである行を外します。
+func dropByField(src, field string, values []string, path ...string) (string, error) {
+	out, _, err := dropChildren(src, func(_, value string) (bool, error) {
+		v, ok, err := stringField(value, field)
+
+		return ok && slices.Contains(values, v), err
+	}, path...)
+
+	return out, err
+}
+
+func stringField(value, field string) (string, bool, error) {
+	var row map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(value), &row); err != nil {
+		return "", false, xerrors.Join(errShape, err)
+	}
+
+	raw, ok := row[field]
+	if !ok {
+		return "", false, nil
+	}
+
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", false, xerrors.Join(errShape, err)
+	}
+
+	return s, true, nil
+}
+
+// editBranches は、メンバーの env の行を外し、昇格の起点（release_base）を管理アカウントの行へ移します。
+func editBranches(src string, members []string) (string, error) {
+	out, err := dropByField(src, "env", members, "deploy")
+	if err != nil {
+		return "", err
+	}
+
+	rows, _, err := children(out, "deploy")
+	if err != nil {
+		return "", err
+	}
+
+	if len(rows) != 1 {
+		return "", xerrors.Wrapf(errShape, "管理アカウントの行が %d 個です", len(rows))
+	}
+
+	row := out[rows[0].value:rows[0].end]
+
+	env, _, err := stringField(row, "env")
+	if err != nil {
+		return "", err
+	}
+
+	if env != keptEnv || strings.Contains(row, `"release_base"`) {
+		return "", xerrors.Wrap(errShape, "残る行が、起点でない管理アカウントの行ではありません")
+	}
+
+	row, err = appendMember(row, `"release_base": true`)
+	if err != nil {
+		return "", err
+	}
+
+	return out[:rows[0].value] + row + out[rows[0].end:], nil
+}
+
+// editMockRoots は、env の Policy に掛ける mock の plan の一覧から、メンバーの env の root を外します。
+func editMockRoots(src string, members []string) (string, error) {
+	var dirs []string
+	for _, env := range members {
+		dirs = append(dirs, rootDirs(env)...)
+	}
+
+	return dropByField(src, "dir", dirs, "policy_plan", "env_mock_roots")
+}
+
+// editRootDecl は、メンバーの env をすべて pending_envs に載せ、account-baseline を呼ばない env に管理アカウントを足します。
+func editRootDecl(src string, members []string) (string, error) {
+	quoted := make([]string, 0, len(members))
+	for _, env := range members {
+		quoted = append(quoted, fmt.Sprintf("%q", env))
+	}
+
+	out, err := appendMember(src, `"pending_envs": [`+strings.Join(quoted, ", ")+`]`, rootDeclKey)
+	if err != nil {
+		return "", err
+	}
+
+	path := []string{rootDeclKey, "required_callers", baselineUsecase, "except"}
+
+	except, _, err := children(out, path...)
+	if err != nil {
+		return "", err
+	}
+
+	if len(except) != 0 {
+		return "", xerrors.Wrapf(errShape, "%s が空ではありません", strings.Join(path, "."))
+	}
+
+	return replaceValue(out, fmt.Sprintf("[%q]", keptEnv), path...)
+}
