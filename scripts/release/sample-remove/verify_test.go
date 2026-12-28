@@ -137,6 +137,33 @@ func Test_checkRestored(t *testing.T) {
 	})
 }
 
+func Test_countRestored(t *testing.T) {
+	t.Parallel()
+	r := restoredLine{"gate.yaml", "two"}
+
+	t.Run("行の全体が一致した回数だけを返す", func(t *testing.T) {
+		t.Parallel()
+		n, err := countRestored(t.TempDir(), r, plan{writes: map[string]string{"gate.yaml": "two\n two\ntwo\ntwo x\n"}})
+		require.NoError(t, err)
+		assert.Equal(t, 2, n)
+	})
+
+	t.Run("取り除いた後の木に無いファイルは、いま在っても0を返す", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{"gate.yaml": "two\n"})
+		n, err := countRestored(root, r, plan{deletes: []string{"gate.yaml"}})
+		require.NoError(t, err)
+		assert.Zero(t, n)
+	})
+
+	t.Run("読めないファイルは errRead にする", func(t *testing.T) {
+		t.Parallel()
+		_, err := countRestored(t.TempDir(), r, plan{})
+		require.ErrorIs(t, err, errRead)
+	})
+}
+
 func Test_checkRestored_everyLine(t *testing.T) {
 	t.Parallel()
 	ds := []domain{

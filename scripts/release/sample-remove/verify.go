@@ -68,17 +68,9 @@ func checkRestored(root string, ds []domain, p plan) error {
 	var missing []string
 	for _, d := range ds {
 		for _, r := range d.restored {
-			n := 0
-			if !p.gone(r.path) {
-				content, err := afterContent(root, r.path, p)
-				if err != nil {
-					return err
-				}
-				for l := range strings.Lines(content) {
-					if strings.TrimSuffix(l, "\n") == r.line {
-						n++
-					}
-				}
+			n, err := countRestored(root, r, p)
+			if err != nil {
+				return err
 			}
 			if n != 1 {
 				missing = append(missing, fmt.Sprintf("%s の `%s`（%d 回）", r.path, strings.TrimSpace(r.line), n))
@@ -89,6 +81,24 @@ func checkRestored(root string, ds []domain, p plan) error {
 		return xerrors.Wrap(errRestored, strings.Join(missing, "、"))
 	}
 	return nil
+}
+
+// countRestored は、取り除いた後の木の r.path に r.line が在る回数を返します。ファイルが取り除いた後の木に無ければ 0。
+func countRestored(root string, r restoredLine, p plan) (int, error) {
+	if p.gone(r.path) {
+		return 0, nil
+	}
+	content, err := afterContent(root, r.path, p)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for l := range strings.Lines(content) {
+		if strings.TrimSuffix(l, "\n") == r.line {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // checkLeftovers は、取り除いた後の木（消すパスを除いた files の、p の書き換えの後の中身）に、取り除いたものの名前が
