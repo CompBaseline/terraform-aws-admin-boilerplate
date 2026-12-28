@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"scripts/lib/pendingenvs"
 	"scripts/lib/tfregion"
 	"scripts/lib/xerrors"
 )
@@ -21,6 +22,8 @@ const (
 	accountBaselineFromSectool = "../account-baseline"
 	// envRootsFromSectool は、-usecase（usecases/security-tooling）から見た、env の root の親。
 	envRootsFromSectool = "../../env"
+	// repoFromSectool は、-usecase（usecases/security-tooling）から見た、リポジトリ直下。
+	repoFromSectool = "../.."
 	// aggregatorPageMax は、get-aggregate-discovered-resource-counts の1回の頁の上限（AWS の上限）。
 	aggregatorPageMax = "1000"
 	// aggregatorPagesMax は、頁をたどる回数の上限。超えたら、読めない応答とする。
@@ -64,7 +67,8 @@ type aggregatorSource struct {
 // expectedAggregation は、集まるはずのアカウントとリージョン。観測とは別に、宣言から導く: アカウントは、account-baseline の
 // variable "env" が許す env のうち、Config の記録を置く env。その ID は、対応表 ids から引く。リージョンは、その記録を置く
 // partition のリージョンの集合で、使うリージョンは各 env の root の provider のリージョンから組む。対応表が、記録を置く env の ID を持たないか、宣言に無い env を持つか、2つの env が同じ ID に解ければ errAWSResponse
-// （対応表から env が落ちたことを、集まっていないことと取り違えない）。期待が空か、env によってリージョンの集合が違うか、env の root の provider のリージョンを読めなければ errDeclShape。
+// （対応表から env が落ちたことを、集まっていないことと取り違えない）。立ち上げの終わっていない env（[pendingenvs.Read]）のうち root の
+// 無いものは、期待から外す。ID の重なりと、宣言に無い env は、外す前の集合で見る。期待が空か、env によってリージョンの集合が違うか、env の root の provider のリージョンか立ち上げの宣言を読めなければ errDeclShape。
 func expectedAggregation(o options, ids map[string]string, partition string) ([]aggregatorSource, []string, error) {
 	ab := o
 	ab.usecase = path.Join(o.usecase, accountBaselineFromSectool)
@@ -87,12 +91,17 @@ func expectedAggregation(o options, ids map[string]string, partition string) ([]
 		return nil, nil, err
 	}
 
+	pending, err := pendingenvs.Read(o.readFile, path.Join(o.usecase, repoFromSectool))
+	if err != nil {
+		return nil, nil, xerrors.Join(errDeclShape, err)
+	}
+
 	var (
 		sources []aggregatorSource
 		regions []string
 	)
 
-	for _, env := range slices.Sorted(slices.Values(envs)) {
+	for _, env := range slices.Sorted(slices.Values(pending.Placed(envs))) {
 		got, placed, err := placedEnvRegions(o, &ab, env, partition)
 		if err != nil {
 			return nil, nil, err

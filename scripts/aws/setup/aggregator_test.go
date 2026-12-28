@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/pendingenvs"
 	"scripts/lib/tfregion"
 )
 
@@ -55,6 +56,9 @@ func aggByRegion(account string) string {
 	return aggCountsHead + " --group-by-key AWS_REGION --limit 1000 --filters AccountId=" + account
 }
 
+// aggDecl は、立ち上げの終わっていない env の宣言の位置。
+func aggDecl() string { return path.Join(testUsecase, repoFromSectool, pendingenvs.DeclFile) }
+
 func aggFiles() map[string]string {
 	ab := path.Join(testUsecase, accountBaselineFromSectool)
 
@@ -63,6 +67,7 @@ func aggFiles() map[string]string {
 		path.Join(ab, abVariablesFile):                                    abVariablesTF,
 		path.Join(ab, abMainFile):                                         abMainTF,
 		path.Join(ab, "../../modules/default-regions", moduleOutputsFile): abRegionsTF,
+		aggDecl(): `{"root_decl": {"management_env": "admin"}}`,
 	}
 
 	for _, env := range []string{"admin", "security", "log-archive", "dev", "stg", "prd"} {
@@ -233,7 +238,7 @@ func Test_expectedAggregation(t *testing.T) {
 		assert.Equal(t, []string{"ap-northeast-1", "us-east-1"}, regions)
 	})
 
-	t.Run("実物の宣言では、6つの env と、env の root の provider のリージョンと us-east-1 になる", func(t *testing.T) {
+	t.Run("実物の宣言では、root の在る env と、env の root の provider のリージョンと us-east-1 になる", func(t *testing.T) {
 		t.Parallel()
 
 		_, self, _, ok := runtime.Caller(0)
@@ -251,14 +256,17 @@ func Test_expectedAggregation(t *testing.T) {
 		sources, regions, err := expectedAggregation(o, ids, "aws")
 		require.NoError(t, err)
 
+		pending, err := pendingenvs.Read(os.ReadFile, root)
+		require.NoError(t, err)
+
 		envs := []string{}
 		for _, s := range sources {
 			envs = append(envs, s.env)
 		}
 
-		assert.Equal(t, []string{"admin", "dev", "log-archive", "prd", "security", "stg"}, envs)
+		assert.Equal(t, pending.Placed([]string{"admin", "dev", "log-archive", "prd", "security", "stg"}), envs)
 
-		src, err := os.ReadFile(filepath.Join(root, "env", "security", "providers.tf"))
+		src, err := os.ReadFile(filepath.Join(root, "env", "admin", "providers.tf"))
 		require.NoError(t, err)
 
 		home, err := tfregion.Providers(string(src))
@@ -271,6 +279,7 @@ func Test_expectedAggregation(t *testing.T) {
 
 	runExpectedAggregationRegionCases(t)
 	runExpectedAggregationIDTableCases(t)
+	runExpectedAggregationPendingCases(t)
 
 	t.Run("partition のリージョンの集合が無ければ errDeclShape", func(t *testing.T) {
 		t.Parallel()
@@ -316,6 +325,88 @@ func Test_expectedAggregation(t *testing.T) {
 		o.readFile = readFiles(map[string]string{path.Join(testUsecase, sectoolAggregatorFile): aggregatorTF})
 		_, _, err := expectedAggregation(o, aggIDs(), "aws")
 		require.ErrorIs(t, err, errHCL)
+	})
+}
+
+// runExpectedAggregationPendingCases は、expectedAggregation の、立ち上げの終わっていない env の場合を確かめる。
+func runExpectedAggregationPendingCases(t *testing.T) {
+	t.Helper()
+
+	// security までを立ち上げ、dev は引き渡し中で、stg と prd の root がまだ無い木。
+	files := func(gone ...string) map[string]string {
+		m := withFile(aggFiles(), "../../"+pendingenvs.DeclFile, `{"root_decl": {"pending_envs": ["dev", "stg", "prd"]}}`)
+		for _, env := range []string{"stg", "prd"} {
+			delete(m, path.Join(testUsecase, envRootsFromSectool, env, "providers.tf"))
+		}
+
+		for _, dir := range []string{"dev", "dev/identity"} {
+			m[path.Join(testUsecase, envRootsFromSectool, dir, "backend.tf")] = ""
+		}
+
+		for _, f := range gone {
+			delete(m, path.Join(testUsecase, envRootsFromSectool, f))
+		}
+
+		return m
+	}
+
+	run := func(m, ids map[string]string) ([]aggregatorSource, error) {
+		o := aggOptions()
+		o.readFile = readFiles(m)
+		sources, _, err := expectedAggregation(o, ids, "aws")
+
+		return sources, err
+	}
+
+	t.Run("root の無い env だけを期待から外し、引き渡し中の env は残す", func(t *testing.T) {
+		t.Parallel()
+
+		ids := aggIDs()
+		delete(ids, "stg")
+		delete(ids, "prd")
+
+		got, err := run(files(), ids)
+		require.NoError(t, err)
+		assert.Equal(t, []aggregatorSource{{"admin", auditAdmin}, {"dev", aggDev()}, {"log-archive", aggAccount("7")}, {"security", aggSecurity()}}, got)
+	})
+
+	t.Run("root の無い env の ID が、在る env の ID と重なれば errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		ids := aggIDs()
+		ids["prd"] = ids["dev"]
+		_, err := run(files(), ids)
+		require.ErrorIs(t, err, errAWSResponse)
+	})
+
+	t.Run("引き渡し中の env の providers.tf が無ければ errDeclShape", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := run(files("dev/providers.tf"), aggIDs())
+		require.ErrorIs(t, err, errDeclShape)
+	})
+
+	t.Run("名指した env の root が片方だけなら errDeclShape", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := run(files("dev/identity/backend.tf"), aggIDs())
+		require.ErrorIs(t, err, errDeclShape)
+	})
+
+	t.Run("名指していない env の root が無ければ errDeclShape", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := run(withFile(files(), "../../"+pendingenvs.DeclFile, `{"root_decl": {"pending_envs": ["dev", "stg"]}}`), aggIDs())
+		require.ErrorIs(t, err, errDeclShape)
+	})
+
+	t.Run("宣言を読めなければ errDeclShape", func(t *testing.T) {
+		t.Parallel()
+
+		m := files()
+		delete(m, aggDecl())
+		_, err := run(m, aggIDs())
+		require.ErrorIs(t, err, errDeclShape)
 	})
 }
 

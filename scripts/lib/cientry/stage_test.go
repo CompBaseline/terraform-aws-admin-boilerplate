@@ -2,9 +2,13 @@ package cientry
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"scripts/lib/pendingenvs"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -88,8 +92,9 @@ func TestOpsStageRepo(t *testing.T) {
 			t.Parallel()
 			got, err := OpsStageRepo(repoRoot)
 			require.NoError(t, err)
-			assert.Len(t, got, 5)
-			assert.NotContains(t, got, LedgerEnv)
+			pending, err := pendingenvs.Read(os.ReadFile, repoRoot)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, pending.Placed([]string{"admin", "security", "dev", "stg", "prd"}), slices.Collect(maps.Keys(got)))
 		})
 	})
 

@@ -19,6 +19,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"scripts/lib/cientry"
+	"scripts/lib/pendingenvs"
 )
 
 const (
@@ -848,16 +849,19 @@ func Test_outputTargets(t *testing.T) {
 		require.ErrorIs(t, err, errDeclShape)
 	})
 
-	t.Run("写しと正本のずれ: リポジトリの ci.mk から、どの env も6つを引く", func(t *testing.T) {
+	t.Run("写しと正本のずれ: リポジトリの ci.mk から、root の在るどの env も6つを引く", func(t *testing.T) {
 		t.Parallel()
 
 		src, err := os.ReadFile(path.Join("..", "..", "..", cientry.Makefile))
 		require.NoError(t, err)
 
-		for env, want := range map[string]int{"admin": 6, "security": 6, "log-archive": 6, "dev": 6, "stg": 6, "prd": 6} {
+		pending, err := pendingenvs.Read(os.ReadFile, path.Join("..", "..", ".."))
+		require.NoError(t, err)
+
+		for _, env := range pending.Placed([]string{"admin", "security", "log-archive", "dev", "stg", "prd"}) {
 			got, err := targets(env, string(src))
 			require.NoError(t, err, env)
-			assert.Len(t, got, want, env)
+			assert.Len(t, got, 6, env)
 		}
 	})
 }

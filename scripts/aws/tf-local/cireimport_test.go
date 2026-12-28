@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"scripts/lib/pendingenvs"
 	"scripts/lib/publicdiag"
 	"scripts/lib/toolrun"
 	"scripts/lib/toolrun/tooltest"
@@ -46,6 +47,47 @@ func bpaValues(region, id, mode string) map[string]any {
 	return map[string]any{"id": id, "region": region, "aws_region": id, "internet_gateway_block_mode": mode}
 }
 
+// placedReimportEnvs は、reimportEnvs のうち、リポジトリに root の在る env。
+func placedReimportEnvs(t *testing.T) []string {
+	t.Helper()
+	pending, err := pendingenvs.Read(os.ReadFile, repoTop)
+	require.NoError(t, err)
+	envs := pending.Placed(reimportEnvs)
+	require.NotEmpty(t, envs)
+	return envs
+}
+
+const repoTop = "../../.."
+
+// callsNoAccountBaseline は、リポジトリ直下 root の env の workload root が、account-baseline をまだ呼ばないと宣言し、実際に呼ばないかを返す。
+// 立ち上げの終わっていない env が宣言に在り、required_callers の except が env を名指し、root のどの .tf にも呼び出しが無いときだけ真。
+func callsNoAccountBaseline(t *testing.T, root, env string) bool {
+	t.Helper()
+	pending, err := pendingenvs.Read(os.ReadFile, root)
+	require.NoError(t, err)
+	raw, err := os.ReadFile(filepath.Join(root, pendingenvs.DeclFile))
+	require.NoError(t, err)
+	var decl struct {
+		RootDecl struct {
+			RequiredCallers map[string]struct {
+				Except []string `json:"except"`
+			} `json:"required_callers"`
+		} `json:"root_decl"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &decl))
+	if len(pending.Pending) == 0 || !slices.Contains(decl.RootDecl.RequiredCallers["account-baseline"].Except, env) {
+		return false
+	}
+	files, err := filepath.Glob(filepath.Join(root, "env", env, "*.tf"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files, env)
+	return !slices.ContainsFunc(files, func(f string) bool {
+		src, err := os.ReadFile(f)
+		require.NoError(t, err)
+		return strings.Contains(string(src), "usecases/account-baseline")
+	})
+}
+
 func Test_bpaAddress(t *testing.T) {
 	t.Parallel()
 
@@ -56,8 +98,10 @@ func Test_bpaAddress(t *testing.T) {
 
 	t.Run("address の module と resource の名前が、env の root と account-baseline の宣言と一致する", func(t *testing.T) {
 		t.Parallel()
-		require.NotEmpty(t, reimportEnvs)
-		for _, env := range reimportEnvs {
+		for _, env := range placedReimportEnvs(t) {
+			if callsNoAccountBaseline(t, repoTop, env) {
+				continue
+			}
 			tf, err := os.ReadFile(filepath.Join("..", "..", "..", "env", env, "main.tf"))
 			require.NoError(t, err)
 			assert.Regexp(t, `(?m)^module "account_baseline" \{\n\s+source\s+= "\.\./\.\./usecases/account-baseline"`, string(tf), env)
@@ -70,6 +114,36 @@ func Test_bpaAddress(t *testing.T) {
 		assert.Regexp(t, `(?m)^resource "aws_vpc_block_public_access_options" "this" \{\n\s+for_each\s+= var\.regions\n\n\s+region\s+= each\.key\n`, string(rc))
 		assert.Regexp(t, regexp.MustCompile(`internet_gateway_block_mode = "`+bpaMode+`"`), string(rc))
 	})
+}
+
+// 宣言か実体のどちらかだけでは、呼び出しの照合を飛ばさない。
+func Test_bpaAddress_まだ呼ばない木の見分け(t *testing.T) {
+	t.Parallel()
+
+	const called = "module \"account_baseline\" {\n  source = \"../../usecases/account-baseline\"\n}\n"
+	for name, c := range map[string]struct {
+		pending, except, extra string
+		want                   bool
+	}{
+		"宣言が揃い、呼び出しが無ければ飛ばす":        {`"pending_envs": ["dev"],`, `["admin"]`, "", true},
+		"完成の木では、except に在っても飛ばさない":  {``, `["admin"]`, "", false},
+		"except に無ければ飛ばさない":         {`"pending_envs": ["dev"],`, `[]`, "", false},
+		"main.tf でない .tf が呼べば飛ばさない": {`"pending_envs": ["dev"],`, `["admin"]`, called, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for file, src := range map[string]string{
+				pendingenvs.DeclFile: `{"root_decl": {` + c.pending + ` "required_callers": {"account-baseline": {"except": ` + c.except + `}}}}`,
+				"env/admin/main.tf":  "locals {}\n",
+				"env/admin/other.tf": c.extra,
+			} {
+				require.NoError(t, os.MkdirAll(filepath.Join(root, filepath.Dir(file)), 0o750))
+				require.NoError(t, os.WriteFile(filepath.Join(root, file), []byte(src), 0o600))
+			}
+			assert.Equal(t, c.want, callsNoAccountBaseline(t, root, "admin"))
+		})
+	}
 }
 
 func Test_bpaReady(t *testing.T) {
@@ -301,7 +375,7 @@ func Test_bpaRecovery(t *testing.T) {
 func Test_reimportEnvs(t *testing.T) {
 	t.Parallel()
 
-	t.Run("入口を持つとする env は、ci.mk が取り込み直しの入口を持つ env と一致する", func(t *testing.T) {
+	t.Run("入口を持つとする env は、root の在る限り、ci.mk が取り込み直しの入口を持つ env と一致する", func(t *testing.T) {
 		t.Parallel()
 		mk, err := os.ReadFile(filepath.Join("..", "..", "..", ".makefiles", "terraform", "operation", "ci.mk"))
 		require.NoError(t, err)
@@ -318,7 +392,8 @@ func Test_reimportEnvs(t *testing.T) {
 		// 入口の名前はレシピの書式と別に数え、上の形で読めない入口を残さない。
 		names := regexp.MustCompile(`(?m)^ci-reimport-[a-z-]+:$`).FindAllString(string(mk), -1)
 		assert.Len(t, names, len(envs)+len(identity), "ci.mk に、上の形で読めない入口がある")
-		assert.ElementsMatch(t, envs, reimportEnvs)
+		assert.ElementsMatch(t, []string{"admin", "security", "log-archive", "dev", "stg", "prd"}, reimportEnvs)
+		assert.ElementsMatch(t, placedReimportEnvs(t), envs, "root の在る env と、入口を持つ env が違う")
 		// identity root の段は宣言を読むので、CI_REIMPORT の targets と import の段は正本の宣言を渡す。
 		body := regexp.MustCompile(`(?s)\ndefine CI_REIMPORT\n(.*?)\nendef\n`).FindStringSubmatch(string(mk))
 		require.NotNil(t, body, "ci.mk に CI_REIMPORT の定義が無い")
@@ -348,7 +423,7 @@ func Test_reimportEnvs(t *testing.T) {
 	t.Run("env ごとに、名指す workflow が在り、run: の行でその env の入口だけをちょうど1回走らせる", func(t *testing.T) {
 		t.Parallel()
 		run := regexp.MustCompile(`(?m)^\s+(?:-\s+)?run:\s*make (ci-reimport-[a-z-]+) RUNNER_MODE=host\s*$`)
-		for _, env := range reimportEnvs {
+		for _, env := range placedReimportEnvs(t) {
 			raw, err := os.ReadFile(filepath.Join("..", "..", "..", ".github", "workflows", reimportWorkflow(env)))
 			require.NoError(t, err, env)
 			var got []string
