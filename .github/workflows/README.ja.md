@@ -158,6 +158,20 @@ check-run を、昇格が待つ `line-gate` の context に混ぜないためで
 - `secret-scan.yaml` は schedule の起動と手動の起動では履歴の全体を走査する。
   週次の `secret-scan-schedule.yaml` の失敗は、セキュリティの系統へ届く
 
+### 開始の木
+
+新しい組織は、管理アカウントだけの木から始める。`make setup-starting-tree` が完成の木からその木を作り、`starting-tree.yaml` が
+できた木に検査を掛ける。宣言と文書の検査と Go のテスト、残る root の `terraform validate`・`terraform test`・TFLint と
+Security の道具、Policy Test である。完成の木でなければ作るものが無いので、各 job はそう述べて残りを省く。
+
+`repo-lint` の部分 `starting-tree-check` は、どの Pull Request でも走る。一時ディレクトリで木を作り、残るべきものの一覧と
+照らす。道具と一覧はコードも宣言も共有しないので、外し過ぎが期待も一緒に縮めることはない。
+
+`starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが2つある。
+
+- **merge を止めない。** これが走った Pull Request は、最後の head で完了して成功するまで merge しない。`make ci-verdict` はこれを読まないので、別に見る
+- **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`workflow_dispatch` なら、どの ref でも走らせられる
+
 ### デプロイブランチへの経路
 
 宛先ごとの `deploy-gate-<env>.yaml`（印 `# branch-set: deploy-env:<env>`）は、env `<env>` のデプロイブランチ宛の
@@ -1095,6 +1109,7 @@ truthy 側へ置く。
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、Security の4つの道具を1つの job で順に走らせる（`make iac-scan`） <!-- remover:line --> |
 | `iac-scan.yaml:iac-scan` | 40 | Checkov・KICS・Semgrep を順に走らせる。`tf-lint` と同じ式（4.4 + 2.8 + 3.2 分、余裕は 15 / 4.4）。走査の step の上限は1つ10分で、残りを報告の時間に残す |
 | `cooldown.yaml:cooldown` | 20 | 道具の版と Go モジュールを順に検査する。`tf-lint` と同じ式（2.1 + 2.0 分、余裕は 10 / 2.1） |
+| `starting-tree.yaml:declarations`、`starting-tree.yaml:terraform`、`starting-tree.yaml:policy` | 45 | 完了 run の実測が無い（新設）。それぞれ開始の木を作り、完成の木で 45 を持つ検査の範囲を、全部ではなく2つの root で走らせる |
 | `trivy-secret.yaml:trivy-secret` | 15 | 実測できる完了 run が無い（新設） |
 | `image-scan.yaml:scan` | 45 | 実測できる完了 run が無い（新設）。go_tools の段は mise で道具を20近く入れてからイメージを組む |
 | `image-scan.yaml:upload` | 10 | 実測できる完了 run が無い（新設）。SARIF を上げるだけ |

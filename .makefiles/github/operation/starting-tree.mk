@@ -1,0 +1,28 @@
+## 管理アカウントだけの開始の木を作る入口と、その検査（scripts/release/starting-tree、scripts/release/starting-tree-check）
+##
+## 何を外し、何を残すかは scripts/README.md の starting-tree 行と starting-tree-check 行が持つ。
+
+# 道具の後に作り直す生成物。
+# remover:replace-begin
+STARTING_TREE_REGENERATE = check-triggers-apply check-callers-apply repo-settings-apply sample-remove-paths-apply egress-apply makefiles-readme-apply agent-rules-apply
+# remover:replace-with
+# = STARTING_TREE_REGENERATE = check-triggers-apply check-callers-apply repo-settings-apply egress-apply makefiles-readme-apply agent-rules-apply
+# remover:replace-end
+STARTING_TREE_FAILED = { echo "❌ 生成物を作り直せませんでした。git restore --source=HEAD --staged --worktree -- . で始める前の木に戻ります" >&2; exit 1; }
+
+.PHONY: setup-starting-tree ## 完成の木から、メンバーのアカウントの環境の root と宣言を外し、管理アカウントだけの開始の木を作って、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示
+setup-starting-tree:
+	@$(call RUN_SCRIPT,release/starting-tree,apply$(if $(DRY_RUN), -dry-run,))
+	@$(if $(DRY_RUN),,$(MAKE) --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED))
+
+.PHONY: starting-tree-check ## 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では、残るべきものだけを見る
+starting-tree-check:
+	@$(call RUN_SCRIPT,release/starting-tree-check,check)
+
+.PHONY: starting-tree-compare ## [CI] 作り直しまで済ませて index に載せた開始の木を、完成の木の commit（BASE=<SHA>）と照らす
+starting-tree-compare:
+	@$(call RUN_SCRIPT,release/starting-tree-check,compare -base "$(BASE)")
+
+.PHONY: starting-tree-stage ## [CI] 木の段（complete・partial・starting）を GITHUB_OUTPUT の行の形で出す
+starting-tree-stage:
+	@$(call RUN_SCRIPT,release/starting-tree-check,stage)

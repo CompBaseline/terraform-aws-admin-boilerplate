@@ -158,6 +158,11 @@
       "reason": "各デプロイブランチの先頭の scripts から build した受付の道具（promotion-egress・promotion-order・promotion-lock）を、build の出力のパスで起動する。外のコマンドを起動するのは promotion-egress の read（git）だけで、promotion-order と promotion-lock の contract は何も起動しない"
     },
     {
+      "at": "starting-tree-check.command",
+      "runs": "tool:starting-tree",
+      "reason": "index の木の写しの scripts から go で build した starting-tree を、build の出力のパスで起動する。ほかは名前で git と go を起動する"
+    },
+    {
       "at": "tf-local.appliedCommand",
       "runs": "tool:bootstrap-check",
       "reason": "make が tmp/bin にビルドした bootstrap-check を絶対パスで起動する"

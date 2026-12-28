@@ -521,6 +521,12 @@ jobs:
 
           exit 0
 
+      # 何を見るかは scripts/README.md の starting-tree-check 行が持つ。
+      - name: Check the starting tree
+        id: starting-tree-check
+        if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:starting-tree-check'))
+        run: make starting-tree-check RUNNER_MODE=host
+
       # The checkout must be as clean as it was before the lints, or a later reader cannot tell a
       # real drift from this job's own leftovers. `docker/tools/node/node_modules` is ignored, so anything
       # reported here is something this job put in a tracked path.
@@ -562,6 +568,7 @@ jobs:
             typos ${{ steps.typos.outcome == 'skipped' && 'skipped' || steps.typos.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:hygiene')) && 'selected' || 'unselected' }}
             editorconfig-check ${{ steps.editorconfig-check.outcome == 'skipped' && 'skipped' || steps.editorconfig-check.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:hygiene')) && 'selected' || 'unselected' }}
             tidy-check ${{ steps.tidy-check.outcome == 'skipped' && 'skipped' || steps.tidy-check.outputs.status || 'missing' }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:tidy-check')) && 'selected' || 'unselected' }}
+            starting-tree-check ${{ steps.starting-tree-check.outcome }} ${{ (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:starting-tree-check')) && 'selected' || 'unselected' }}
             clean-tree ${{ steps.clean-tree.outcome }} selected
         run: |
           failed=""

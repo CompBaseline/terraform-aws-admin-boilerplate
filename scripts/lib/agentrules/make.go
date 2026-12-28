@@ -862,6 +862,7 @@ var makeRules = []MakeRule{
 	{Target: "setup-security-tooling-sample-findings", Claude: None, Confirm: true, Entry: "sectool-sample-findings", Args: ``, Reason: confirmOnTerminal},
 	{Target: "setup-service-handoff-set", Claude: None, Confirm: true, Entry: "service-handoff-set", Args: ``, Reason: confirmOnTerminal},
 	{Target: targetSSOLogin, Claude: None, Reason: "手元の SSO の session を作るだけで、実環境とリポジトリを変えない"},
+	{Target: "setup-starting-tree", Claude: None, Reason: "作業ツリーの中の変更（追跡しているファイルと生成物）だけで、commit せず、git で戻せる。追跡しているファイルに変更が在れば始めない"},
 	{Target: "setup-state-backend-output-key-retire", Claude: None, Confirm: true, Entry: "state-backend-output-key-retire", Args: `-read-profiles "$$SETUP_READ_PROFILES" -evidence "$$SETUP_EVIDENCE"$(call SETUP_STATE_BACKEND_FLAG,APPLY)$(if $(call literal_value,APPLY), -apply)`, Reason: confirmOnTerminal},
 	{Target: "setup-vulnerability-reporting-apply", Claude: Ask},
 	{Target: targetWorkflowsEnable, Claude: Ask},

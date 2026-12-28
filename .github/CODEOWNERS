@@ -184,6 +184,7 @@ scripts/lib/tfregion/                      @Tomy-ch
 .makefiles/terraform/layer.mk              @Tomy-ch
 .github/workflows/terraform-gates.yaml     @Tomy-ch
 .github/workflows/infra-code-gate.yaml     @Tomy-ch
+.github/workflows/starting-tree.yaml       @Tomy-ch
 # remover:begin
 .github/workflows/sample-remove-check.yaml @Tomy-ch
 .github/workflows/sample-remove-scan.yaml  @Tomy-ch

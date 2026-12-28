@@ -1220,7 +1220,7 @@ var wantFreeTargets = []string{
 	"setup-remove-licensed",
 	"setup-remove-samples",
 	// remover:end
-	"setup-security-tooling-dlq-read", "setup-sso-login",
+	"setup-security-tooling-dlq-read", "setup-sso-login", "setup-starting-tree",
 }
 
 // wantAskTargets は、名指しで ask に残す、実環境と GitHub の設定を変える取り消しにくい書き込みの target の期待。本体の

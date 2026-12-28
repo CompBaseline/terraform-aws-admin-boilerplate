@@ -1,0 +1,531 @@
+name: Starting Tree
+# check-triggers-title:begin
+run-name: ${{ github.event.pull_request && format('pr={0} base={1} action={2}', github.event.pull_request.number, github.base_ref, github.event.action) || github.workflow }}
+# check-triggers-title:end
+
+# 完成の木から、管理アカウントだけの開始の木を作り、その木に検査を掛ける。必須にしない理由と、この検査が見ないものは
+# .github/workflows/README.md の「Starting tree」が持つ。
+
+on:
+  # check-triggers:begin
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - 'release/**'
+      - 'hotfix/**'
+    paths:
+      - '.github/workflows/starting-tree.yaml'
+      - '.makefiles/github/operation/starting-tree.mk'
+      - 'env/admin'
+      - 'env/admin/**'
+      - 'scripts/release/starting-tree'
+      - 'scripts/release/starting-tree/**'
+      - 'scripts/release/starting-tree-check'
+      - 'scripts/release/starting-tree-check/**'
+  # check-triggers:end
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# check-triggers-concurrency:begin
+concurrency:
+  group: starting-tree-${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.ref || github.run_id }}
+  cancel-in-progress: true
+# check-triggers-concurrency:end
+
+jobs:
+  # 宣言・文書・運用機構。作り直しをもう一度走らせても変わらないことも見る。
+  declarations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        id: harden-runner
+        continue-on-error: true
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+      - name: Prepare to retry hardening the runner
+        if: steps.harden-runner.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
+          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
+          list=/etc/apt/apt-mirrors.txt
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
+          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
+            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+          else
+            fallback=https://azure.archive.ubuntu.com/ubuntu/
+          fi
+          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
+          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
+          for wait in 0 10 15 20; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
+              exit 0
+            fi
+          done
+          echo "::warning::the agent download source did not respond; retrying anyway"
+          exit 1
+      - name: Harden the runner (retry)
+        id: harden-runner-retry
+        if: steps.harden-runner.outcome != 'success'
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: go node aqua:pnpm/pnpm shellcheck aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 作った木の一覧との照合を先に済ませる。何も変えなかった木や、外し過ぎた木に、後の検査を掛けない。
+      - name: Make the starting tree and compare it with the list
+        id: tree
+        run: |
+          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
+          echo "$stage" >> "$GITHUB_OUTPUT"
+          case "$stage" in
+            stage=complete) ;;
+            stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る検査はありません（${stage}）"; exit 0 ;;
+            *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
+          esac
+          base=$(git rev-parse HEAD)
+          make setup-starting-tree RUNNER_MODE=host
+          git add -A
+          make starting-tree-compare BASE="$base" RUNNER_MODE=host
+        shell: bash
+
+      - name: A second run changes nothing
+        if: steps.tree.outputs.stage == 'complete'
+        run: |
+          before=$(git write-tree)
+          make setup-starting-tree RUNNER_MODE=host
+          git add -A
+          if [ "$(git write-tree)" != "$before" ]; then git diff --cached --stat "$before"; echo "the second run changed the tree"; exit 1; fi
+        shell: bash
+
+      # -k: 1つが落ちても、残りの検査の結果を出す。
+      - name: Run the checks that read the declarations and the documents
+        if: steps.tree.outputs.stage == 'complete'
+        run: make -k starting-tree-check adr-lint agent-rules-check check-paths-lint check-triggers-check contents-write-lint doc-link-lint egress-check host-entry-lint infra-code-gate job-tools-lint layer-check makefiles-readme-check md-lint notify-channel-lint oidc-job-lint ops-migrate-check pin-actions-check pin-runners-check release-checks-lint repo-settings-check required-check-lint resource-order-check root-check skill-lint tf-job-lint tf-lock-check RUNNER_MODE=host
+
+      - name: Run the Go tests
+        if: steps.tree.outputs.stage == 'complete'
+        env:
+          REQUIRE_SHELLCHECK: '1'
+          REQUIRE_NONROOT: '1'
+        run: make go-test RUNNER_MODE=host
+
+  # 管理アカウントの2つの root。
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        id: harden-runner
+        continue-on-error: true
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+            mirror.gcr.io
+            ghcr.io
+            pkg-containers.githubusercontent.com
+            registry-1.docker.io
+            auth.docker.io
+            production.cloudfront.docker.com
+            docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com
+      - name: Prepare to retry hardening the runner
+        if: steps.harden-runner.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
+          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
+          list=/etc/apt/apt-mirrors.txt
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
+          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
+            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+          else
+            fallback=https://azure.archive.ubuntu.com/ubuntu/
+          fi
+          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
+          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
+          for wait in 0 10 15 20; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
+              exit 0
+            fi
+          done
+          echo "::warning::the agent download source did not respond; retrying anyway"
+          exit 1
+      - name: Harden the runner (retry)
+        id: harden-runner-retry
+        if: steps.harden-runner.outcome != 'success'
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+            mirror.gcr.io
+            ghcr.io
+            pkg-containers.githubusercontent.com
+            registry-1.docker.io
+            auth.docker.io
+            production.cloudfront.docker.com
+            docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: go aqua:hashicorp/terraform aqua:terraform-linters/tflint github:terraform-linters/tflint-ruleset-aws aqua:aquasecurity/trivy
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 作った木の一覧との照合を先に済ませる。何も変えなかった木や、外し過ぎた木に、後の検査を掛けない。
+      - name: Make the starting tree and compare it with the list
+        id: tree
+        run: |
+          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
+          echo "$stage" >> "$GITHUB_OUTPUT"
+          case "$stage" in
+            stage=complete) ;;
+            stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る検査はありません（${stage}）"; exit 0 ;;
+            *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
+          esac
+          base=$(git rev-parse HEAD)
+          make setup-starting-tree RUNNER_MODE=host
+          git add -A
+          make starting-tree-compare BASE="$base" RUNNER_MODE=host
+        shell: bash
+
+      # usecase と module は完成の木と同じなので、env の root だけに掛ける。
+      - name: Run terraform validate, terraform test and TFLint on the remaining roots
+        if: steps.tree.outputs.stage == 'complete'
+        run: make -k tf-validate tf-test tf-lint TF_ROOTS=env TF_UNITS_DIR="$RUNNER_TEMP/units" RUNNER_MODE=host
+
+      - name: The two admin roots were the targets
+        if: steps.tree.outputs.stage == 'complete'
+        run: |
+          for step in tf-validate tf-test tf-lint; do
+            got=$(jq -r '[.units[].unit] | sort | join(" ")' "$RUNNER_TEMP/units/$step.json")
+            if [ "$got" != 'env/admin env/admin/identity' ]; then echo "::error::${step} が見た対象が違います: $got"; exit 1; fi
+          done
+        shell: bash
+
+      - name: Run the Security tools on the remaining roots
+        if: steps.tree.outputs.stage == 'complete'
+        run: make -k checkov kics semgrep trivy-config TF_ROOTS=env RUNNER_MODE=host
+
+  # Policy のテストと、plan への適用。
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        id: harden-runner
+        continue-on-error: true
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+      - name: Prepare to retry hardening the runner
+        if: steps.harden-runner.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
+          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
+          list=/etc/apt/apt-mirrors.txt
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
+          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
+            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+          else
+            fallback=https://azure.archive.ubuntu.com/ubuntu/
+          fi
+          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
+          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
+          for wait in 0 10 15 20; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
+              exit 0
+            fi
+          done
+          echo "::warning::the agent download source did not respond; retrying anyway"
+          exit 1
+      - name: Harden the runner (retry)
+        id: harden-runner-retry
+        if: steps.harden-runner.outcome != 'success'
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa go
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 作った木の一覧との照合を先に済ませる。何も変えなかった木や、外し過ぎた木に、後の検査を掛けない。
+      - name: Make the starting tree and compare it with the list
+        id: tree
+        run: |
+          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
+          echo "$stage" >> "$GITHUB_OUTPUT"
+          case "$stage" in
+            stage=complete) ;;
+            stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る検査はありません（${stage}）"; exit 0 ;;
+            *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
+          esac
+          base=$(git rev-parse HEAD)
+          make setup-starting-tree RUNNER_MODE=host
+          git add -A
+          make starting-tree-compare BASE="$base" RUNNER_MODE=host
+        shell: bash
+
+      - name: Run the Rego tests and apply the Policy to the plans
+        if: steps.tree.outputs.stage == 'complete'
+        run: make tf-policy TF_UNITS_DIR="$RUNNER_TEMP/units" RUNNER_MODE=host
+
+      - name: The admin root was among the plans
+        if: steps.tree.outputs.stage == 'complete'
+        run: |
+          got=$(jq -r '[.units[].unit] | sort | join(" ")' "$RUNNER_TEMP/units/tf-policy-env.json")
+          if [ "$got" != 'env-admin-identity' ]; then echo "::error::tf-policy-env が見た対象が違います: $got"; exit 1; fi
+        shell: bash
