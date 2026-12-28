@@ -15,7 +15,7 @@ repository-wide/ADR-0604 (state-split-by-apply-role) 決定14-16 は、dev・stg
 
 ## Decision
 
-1. dev・stg・prd の identity root の本 usecase が、サービス基盤のリポジトリの state Bucket・plan の出力の Bucket・apply の出力の Bucket を1つずつと、state の鍵を1本払い出す。管理・security・log-archive の identity root には置かない。
+1. dev・stg・prd の identity root の本 usecase が、サービス基盤のリポジトリの state Bucket・plan の出力の Bucket・apply の出力の Bucket を1つずつと、state の鍵を1本払い出す。これは、env の払い出しが始まった後に当たる（repository-wide/ADR-0604 (state-split-by-apply-role) 決定14）。管理・security・log-archive の identity root には置かない。
 2. 払い出しは専用の internal module が持つ。本リポジトリの3つの Bucket と鍵1本を組み立てる構成を、2回呼ぶ形をとらない。出力の Bucket には既存の `internal/plan-output` を使ってよい。
 3. 払い出す Bucket と鍵には、state の暗号化と版の保持について state-backend/ADR-0101 (sse-kms-with-state-key)・ADR-0102 (no-mfa-delete-or-object-lock)・ADR-0103 (expire-noncurrent-state-versions)・ADR-0104 (state-object-write-deny) を、サーバーアクセスログについて state-backend/ADR-0105 (no-server-access-logs) を、出力の暗号化・保持・読み手について state-backend/ADR-0201 (plan-output-bucket) の該当する決定を当てる。本リポジトリの bootstrap の初回の例外と固定の key は当てない。
 4. サービス基盤のリポジトリが使う state と lock の object の範囲を払い出しの契約に明示し、払い出した state Bucket の bucket policy で、書き手・対象・操作を組で限る。通常の apply で契約の state と lock の object を読み書きするのは、サービス基盤のリポジトリの CI の apply の backend の role（deployment-identity/ADR-0003 (service-ci-roles) 決定1）とする。lock の解除の role には、契約で特定した lock の object の一覧・読み取り・削除だけを許し、state の本体への書き込みと版の削除を許さない。払い出した plan の出力の書き手は plan の role、apply の出力の書き手は backend の role とし、それぞれの出力の object に限る。払い出した出力の Bucket の object の削除を拒む。サービス基盤の資源の role と本リポジトリの CI の role に、払い出した Bucket の object の読み書きを許さない。
@@ -35,7 +35,7 @@ repository-wide/ADR-0604 (state-split-by-apply-role) 決定14-16 は、dev・stg
     条件のないアカウント委任は置かない。払い出した鍵について、サービス基盤の資源の role と本リポジトリの CI role に暗号操作を、いずれの CI role にも `kms:ScheduleKeyDeletion` を許さない。本リポジトリの workload の apply role と、その usecase の boundary が付く role に、払い出した鍵の管理を許さない。
 8. 決定7 を公式推奨からの逸脱として下に記録する（repository-wide/ADR-0207 (default-value-policy) 決定11）。
 9. 本 usecase の呼び出し元は、サービス基盤のリポジトリへ backend 一式を払い出すかを、既定値を持たず null を許さない真偽値の入力 `provision_service` で明示する。`true` は `env` が dev・stg・prd のいずれかで、`service` が払い出し先を指定する場合に限る。`false` のとき `service` は null に限る。決定2の専用 internal module は `true` のときに1つだけ置く。その個数は `service` の属性および role の ARN に依存させない。払い出す名前に固有の制約は払い出す呼び出しに適用する。
-10. 決定1の3つの identity root は `provision_service` に `true` を、管理・security・log-archive の identity root は `false` を指定する。
+10. 決定1の3つの identity root は `provision_service` に `true` を、管理・security・log-archive の identity root は `false` を指定する。env の払い出しが始まるまで（repository-wide/ADR-0604 (state-split-by-apply-role) 決定14）、その root は `false` を指定し、`service` を渡さない。
 
 ## 検討した代替案
 
@@ -56,7 +56,7 @@ Bucket と鍵が増えない。ただし本リポジトリの state の鍵の Ke
 
 - Policy Test（`plan.service_backend` の `PLAN-SVB-*`、`plan.kms_key_policy` の `PLAN-KMS-16`、`plan.deployment_identity_apply_role` の `PLAN-APPLY-03`、`plan.deployment_identity_plan_role` の `PLAN-ROLE-07`、`plan.deployment_identity_apply_identity_output` の `PLAN-AIO-07`、`plan.deployment_identity_service_ci` の `PLAN-SCI-06`・`PLAN-SCI-08`）: 払い出した state Bucket の bucket policy が、書き手・対象・操作の組を決定4 のとおりに限り、lock の解除の role の state の本体への書き込みと版の削除を拒むこと。払い出した出力の Bucket の object の削除を拒むこと。本リポジトリの CI の role に払い出した Bucket の object の読み書きが無く、払い出した state の鍵の Key Policy の暗号の操作の許可先に、本リポジトリの CI の role が無いこと（決定4、repository-wide/ADR-0604 (state-split-by-apply-role) 決定16）。資源の role に、払い出した Bucket の object の読み書きと、払い出した鍵の暗号の操作が無いこと（決定4・7）
 - Unit Test（`internal/service-backend/tests/service.tftest.hcl`、各 identity root の `tests/imports.tftest.hcl` の `service_provisioning_counts`・`no_service_provisioning`、版の保持は `modules/s3/tests/lifecycle.tftest.hcl` と `internal/plan-output/tests/bucket.tftest.hcl`、本リポジトリのものとの交わりは `tests/contract.tftest.hcl` の `service_outputs`）: 払い出しの資源を dev・stg・prd の identity root だけが持つこと、Bucket の名前と鍵の alias が本リポジトリのものと交わらないこと、暗号化・版の保持・保持日数（決定1・3・5）
-- Contract Test で決定9の入力の型・必須性と `env`・`provision_service`・`service` の許される組を検査する。Unit Test で決定10の3つの identity root に払い出しの3 Bucket・1鍵があり、ほかの3つの identity root には払い出しの資源がないことを検査する。
+- Contract Test で決定9の入力の型・必須性と `env`・`provision_service`・`service` の許される組を検査する。Unit Test で、払い出しが始まった後は決定10の3つの identity root に払い出しの3 Bucket・1鍵があり、ほかの3つの identity root には払い出しの資源がないことを検査する。dev・stg・prd では、両方の段を検査する。払い出しの前は、値が `false` で、これらの構成物がどれも無い。払い出しを始める変更からは、値が `true` で、それらがすべて在る。段は、管理アカウントの identity root がその env の立ち上げの module か `removed` block を持つかで読むので、始まった払い出しがそれらを置き直すことで止められても、検査は見つけない。
 - 払い出した鍵の作成、許可と拒否、role の再作成後の挙動および break-glass role による Key Policy の回復は、dev の払い出しを使う受け入れで確かめる。受け入れが済むまで、これらの実環境での成立は保証しない。
 
 ## 公式推奨からの逸脱
