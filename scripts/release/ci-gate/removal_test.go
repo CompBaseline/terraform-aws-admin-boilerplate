@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -780,18 +782,21 @@ func Test_runLinePoll_removal(t *testing.T) {
 		removed = `{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"}`
 		rest    = `{"name": "rest", "workflow": "rest.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal-tool"}`
 	)
+	names := map[string]string{removed: "removed", rest: "rest"}
 	for name, c := range map[string]struct {
 		checks     []string
 		conclusion string
 		want       error
+		skipped    bool
 	}{
-		"束ねる run が success なら合格する":          {[]string{removed, rest}, "success", nil},
-		"束ねる run が失敗なら落ちる":                  {[]string{removed, rest}, "failure", errFailed},
-		"束ねる run が作られなければ落ちる":               {[]string{removed, rest}, "", errNotStarted},
-		"removal の検査だけでも、run の失敗で落ちる":       {[]string{removed}, "failure", errFailed},
-		"removal-tool の検査だけでも、run の失敗で落ちる":  {[]string{rest}, "failure", errFailed},
-		"removal の検査だけでも、run が無ければ落ちる":      {[]string{removed}, "", errNotStarted},
-		"removal-tool の検査だけでも、run が無ければ落ちる": {[]string{rest}, "", errNotStarted},
+		"束ねる run が success で、検査の job が在れば合格する":              {[]string{removed, rest}, "success", nil, false},
+		"束ねる run が success でも、removal-tool の検査が飛ばされていれば落ちる": {[]string{removed, rest}, "success", errNotGrouped, true},
+		"束ねる run が失敗なら落ちる":                                  {[]string{removed, rest}, "failure", errFailed, false},
+		"束ねる run が作られなければ落ちる":                               {[]string{removed, rest}, "", errNotStarted, false},
+		"removal の検査だけでも、run の失敗で落ちる":                       {[]string{removed}, "failure", errFailed, false},
+		"removal-tool の検査だけでも、run の失敗で落ちる":                  {[]string{rest}, "failure", errFailed, false},
+		"removal の検査だけでも、run が無ければ落ちる":                      {[]string{removed}, "", errNotStarted, false},
+		"removal-tool の検査だけでも、run が無ければ落ちる":                 {[]string{rest}, "", errNotStarted, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -801,23 +806,68 @@ func Test_runLinePoll_removal(t *testing.T) {
 				r.Event, r.HeadSHA, r.HeadBranch = "push", "head", "release/v0.2.0"
 				rs = append(rs, r)
 			}
-			list, _ := listSeq(t, runsQuery{headSHA: "head", event: "push", branch: "release/v0.2.0"}, runs(rs...))
+			list, _ := listSeq(t, runsQuery{headSHA: "head", event: "push", branch: "release/v0.2.0"}, runs(rs...), runs(rs...))
 			api, _ := fakeAPI(list)
-			g := repoOf(`{"checks": [`+strings.Join(c.checks, ",")+`]}`, nil)
+			api.jobs = removalJobs(c.skipped)
+			g := repoOf(`{"checks": [`+strings.Join(c.checks, ",")+`]}`, callTree(checktriggers.RemovalWorkflow, "removed", "rest"))
 			var out bytes.Buffer
 			err := runWith([]string{"line-poll", "--decl-rev", "head", "--event", "push", "--ref", "refs/heads/release/v0.2.0"}, g.reader(), ciEnv, &out, api, newFakeClock().clock())
 			for _, ch := range c.checks {
-				name := "removed"
-				if ch == rest {
-					name = "rest"
-				}
-				assert.Contains(t, out.String(), "| "+name+" | "+yesNo(true)+" | "+yesNo(true)+" |")
-			}
-			if c.want == nil {
-				require.NoError(t, err)
-				return
+				assert.Contains(t, out.String(), "| "+names[ch]+" | "+yesNo(true)+" | "+yesNo(true)+" |")
 			}
 			require.ErrorIs(t, err, c.want)
+		})
+	}
+}
+
+// removalJobs は、束ねる run の job の一覧を返す。skipped なら、removal-tool の検査の呼び出しが飛ばされている。
+func removalJobs(skipped bool) jobsLister {
+	rest := okJob("call-rest / rest")
+	if skipped {
+		rest = runJob{Name: "call-rest", Conclusion: "skipped"}
+	}
+	return func(context.Context, int64, int) ([]runJob, error) {
+		return []runJob{okJob("call-removed / removed"), rest}, nil
+	}
+}
+
+func Test_removalTool_grouped(t *testing.T) {
+	t.Parallel()
+	const decl = `{"checks": [
+	{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"},
+	{"name": "rest", "workflow": "rest.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal-tool"}
+]}`
+	for name, c := range map[string]struct {
+		file string
+		want error
+	}{
+		"機構を変えたのに removal-tool の検査が飛ばされていれば落ちる":      {"tool/a.go", errNotGrouped},
+		"取り除きに関わるだけの変更なら、removal-tool の検査は飛ばされていてよい": {"decl.json", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			world := func() *verdictWorld {
+				w := newVerdictWorld()
+				w.git = repoOf(decl, map[string]string{c.file: "x\n"})
+				for _, rev := range []string{"base", "head"} {
+					w.git.trees[rev][removaltouch.File] = toolScope
+				}
+				w.git.trees["m"] = maps.Clone(w.git.trees["head"])
+				maps.Copy(w.git.trees["m"], callTree(checktriggers.RemovalWorkflow, "removed", "rest"))
+				w.runs = []wfRun{verdictRun(1, strings.TrimSuffix(checktriggers.RemovalWorkflow, ".yaml"), "success")}
+				w.jobs = map[runKey][]runJob{{1, 1}: {okJob("call-removed / removed"), {Name: "call-rest", Conclusion: "skipped"}}}
+				return w
+			}
+			out, err := world().run()
+			require.ErrorIs(t, err, c.want, out)
+
+			w := world()
+			api := w.api()
+			base, _ := fakeAPI(nil)
+			api.created = base.created
+			var b bytes.Buffer
+			err = runWith([]string{"poll", "--merge", "m", "--head", "head", "--base-ref", prTarget}, w.reader(), prEnv(t, "head"), &b, api, newFakeClock().clock())
+			require.ErrorIs(t, err, c.want, b.String())
 		})
 	}
 }

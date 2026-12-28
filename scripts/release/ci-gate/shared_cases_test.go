@@ -196,7 +196,7 @@ func runSharedGate(t *testing.T, tc sharedGate) error {
 			}
 			return s, nil
 		},
-		jobs: func(context.Context, int64, int) ([]runJob, int, error) { return nil, 0, nil },
+		jobs: func(context.Context, int64, int) ([]runJob, error) { return nil, nil },
 	}
 	c := clock{now: func() time.Time { return now }, sleep: func(context.Context, time.Duration) error {
 		if now.After(t0) {

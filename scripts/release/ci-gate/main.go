@@ -140,7 +140,8 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 		if sub == "poll" {
 			return runPoll(o, g, d, b, api, getenv, c, out)
 		}
-		return runLinePoll(o, d, b, api, getenv, c, out)
+		tree := checksdecl.Decl{Checks: d.TreeCheckDecls()}
+		return runLinePoll(o, awaited{g.files(o.declRev), expectations(tree, tree.Names())}, b, api, getenv, c, out)
 	default:
 		return xerrors.Wrapf(errUsage, "未知のサブコマンド %q", sub)
 	}
@@ -220,7 +221,9 @@ type prPlan struct {
 	notes  []string
 	files  []string
 
-	removed []checksdecl.Check
+	removed []removedCheck
+	// tree は、検査の宣言と workflow を読む木の版。merge の結果の版が渡されなければ head。
+	tree string
 }
 
 // planPR は、base の宣言 d・b、merge の結果の木の宣言、変更したファイルから、Pull Request で走るべき検査を決める。
@@ -255,7 +258,7 @@ func planPR(o options, g gitReader, d checksdecl.Decl, b branchdecl.Branches) (p
 	if err != nil {
 		return prPlan{}, err
 	}
-	return prPlan{judged: judged, should: should, run: runList(judged, files, should), notes: notes, files: files, removed: removedChecks(d, td)}, nil
+	return prPlan{judged: judged, should: should, run: runList(judged, files, should), notes: notes, files: files, removed: removedChecks(d, td), tree: rev}, nil
 }
 
 func readChecks(g gitReader, rev string) (checksdecl.Decl, error) {
@@ -483,21 +486,23 @@ func runPoll(o options, g gitReader, d checksdecl.Decl, b branchdecl.Branches, a
 	if err != nil {
 		return err
 	}
-	rows, verdict := pollOwn(ctx, api, own, c, expectations(p.judged, p.should), w, out)
+	rows, verdict := pollOwn(ctx, api, awaited{g.files(p.tree), expectations(p.judged, p.should)}, own, c, w, out)
 	addFailedJobs(ctx, api.jobs, rows, out)
 	return report(o.summary, title, rows, verdict, out, notes...)
 }
 
-// pollOwn は、own が起動した検査 exps の run を、最後の base の変更より後のものだけで判定する。合格の直前に、gate の run の作成
+// pollOwn は、own が起動した検査 want の run を、最後の base の変更より後のものだけで判定する。合格の直前に、gate の run の作成
 // から head と base が変わっていないことを確かめる。
-func pollOwn(ctx context.Context, api runsAPI, own ownPull, c clock, exps []expectation, w window, out io.Writer) ([]row, error) {
+func pollOwn(ctx context.Context, api runsAPI, want awaited, own ownPull, c clock, w window, out io.Writer) ([]row, error) {
 	s, err := settledPull(ctx, c, api.pull, own, w, out)
 	if err != nil {
 		return nil, err
 	}
 	counted := s.lastChange()
 	q := runsQuery{headSHA: own.headSHA, event: "pull_request"}
-	rows, err := pollRuns(ctx, ownRuns(api.list, own, counted), c, exps, q, w, out)
+	counting := api
+	counting.list = ownRuns(api.list, own, counted)
+	rows, err := pollGrouped(ctx, counting, want, c, q, w, out)
 	if err != nil {
 		return rows, err
 	}
@@ -508,9 +513,9 @@ func pollOwn(ctx context.Context, api runsAPI, own ownPull, c clock, exps []expe
 	return rows, own.unchanged(s, counted)
 }
 
-// runLinePoll は、line-poll のサブコマンドの判定を行う。線への push でだけ、push した commit（--decl-rev）の木の検査の、
+// runLinePoll は、line-poll のサブコマンドの判定を行う。線への push でだけ、push した commit（--decl-rev）の木の検査 want の、
 // その線への push の run を問い合わせて判定する。
-func runLinePoll(o options, d checksdecl.Decl, b branchdecl.Branches, api runsAPI, getenv func(string) string, c clock, out io.Writer) error {
+func runLinePoll(o options, want awaited, b branchdecl.Branches, api runsAPI, getenv func(string) string, c clock, out io.Writer) error {
 	if o.event != "push" {
 		return xerrors.Wrapf(errEvent, "event=%q", o.event)
 	}
@@ -524,8 +529,7 @@ func runLinePoll(o options, d checksdecl.Decl, b branchdecl.Branches, api runsAP
 	if err != nil {
 		return err
 	}
-	tree := checksdecl.Decl{Checks: d.TreeCheckDecls()}
-	rows, verdict := pollRuns(ctx, api.list, c, expectations(tree, tree.Names()), runsQuery{headSHA: o.declRev, event: "push", branch: branch}, window{since: created.Add(-staleMargin), start: o.start, deadline: deadline}, out)
+	rows, verdict := pollGrouped(ctx, api, want, c, runsQuery{headSHA: o.declRev, event: "push", branch: branch}, window{since: created.Add(-staleMargin), start: o.start, deadline: deadline}, out)
 	addFailedJobs(ctx, api.jobs, rows, out)
 	return report(o.summary, "line-gate", rows, verdict, out)
 }
