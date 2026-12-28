@@ -12,7 +12,7 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
 
 | 群 | いつ走るか | 何をするか |
 | --- | --- | --- |
-| Pull Request の gate | 線宛の Pull Request | 各検査の workflow がその Pull Request で自身を起動し、`ci-gate.yaml` が走るべき検査の run を待って、lint / テスト / 宣言と実体のずれで merge を止める |
+| Pull Request の gate | 線宛の Pull Request | 各検査の workflow がその Pull Request で自身を起動し、lint / テスト / 宣言と実体のずれを報告する。結果がどう merge を止めるかは「Pull Request の gate」が述べる |
 | 線の検証 | 線への push | 木だけで決まる required の検査のうち、`select` を持つものを除いた各検査の workflow が、その push で path で絞らずに起動し、`line-gate.yaml` がその run を待つ。デプロイブランチへの昇格はその成功を待つ |
 | 取り除きの検証 | 手動。昇格する人が線を選んで起動する | `removal-gate.yaml` が、`select` を持つ検査（取り除いた後の木の検査）のすべてを線の先頭に走らせ、`removed-tree-gate` が判定する。デプロイブランチへの昇格はその成功を待つ <!-- remover:line --> |
 | 手動の検証 | 手動 | `scheduled-verify.yaml` が、木だけで決まる required の検査のすべてを選んだ ref に走らせる（ADR-0401 決定8 の手動の起動の行）。merge も昇格も止めず、通知を持たない。Release のタグを打つには、その結果が要る |
@@ -56,6 +56,8 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
 の `repo-settings/` の行）。`env:` や step・job の出力へ移した値の比較と、シェルの中の比較は見ない。
 
 ## Pull Request の gate
+
+**このリポジトリの `ci-gate` は、検査の宣言が無断で外されていないことだけを確かめ、検査の結果を読まずに終わる**（ADR-0603 決定18 の例外）。この節の残りは、`make ci-verdict` の判定と、取り除いた後の木の gate の説明である。 <!-- sample:line -->
 
 線（印 `# branch-set: gate`）宛の Pull Request の検査は、`ci-gate.yaml` の job `ci-gate` が1つの context で
 判定する（ADR-0603 決定17・18）。線の ruleset（`release`・`hotfix`）は
@@ -218,8 +220,9 @@ ruleset が直接 required とする context は、merge の前に**報告され
   `concurrency`）が、`make check-triggers-apply` が宣言から書くものと同じであること。ほかの workflow が印を持たず、2つの検査が1つの workflow を共有せず、
   検査が束ねる workflow の名前を使わず、宣言に無い workflow が線への Pull Request で起動しないこと
 - `ci-gate.yaml` が `pull_request` だけで起動し、`concurrency` が決まった group と `cancel-in-progress: true` だけで、job `ci-gate` だけを持つこと。
-  その job が `runs-on`・`timeout-minutes`（問い合わせの上限の60分より長い）・`permissions`（`actions: read`・`contents: read`・`pull-requests: read` だけ）・`steps` だけを持ち、
-  その steps が、egress が生成した三つ組のほかに、`ref` の無い checkout・setup-go・Go の module の取得・`make ci-gate-poll` の並びちょうどであること
+  その job が `runs-on`・`timeout-minutes`・`permissions`・`steps` だけを持ち、その steps が、egress が生成した三つ組のほかに、`ref` の無い checkout・setup-go・
+  Go の module の取得・判定の並びちょうどであること。判定の `make` の target と環境変数、`permissions` の全体、`timeout-minutes` の下限は、
+  `scripts/workflow/required-check-lint/pollgate.go` の `gatePoll` が持つ
 - `line-gate.yaml` が `push` だけで起動し、その push がすべての線を path で絞らずに含み、job `line-gate` だけを持つこと。その job が、自分の決まった group・
   `actions: read` と `contents: read` だけの `permissions`・履歴を取らない checkout・`make ci-line-poll` で、`ci-gate` と同じ形であること
 - `removal-gate.yaml`・`plan-gate.yaml` が、各検査を `call-<name>` でちょうど1度ずつ、決まった `needs`・`if:`・`uses:` と、呼ばれる
@@ -1062,7 +1065,11 @@ truthy 側へ置く。
 | `removal-gate.yaml:select`、`plan-gate.yaml:select` | 10 | 実測できる完了 run が無い（新設）。変更の判定（`make ci-changes`）だけを走らせる |
 | `removal-gate.yaml:removed-tree-gate` | 10 | 実測できる完了 run が無い（新設）。`needs` の判定（`make ci-needs-judge`）だけを走らせる <!-- remover:line --> |
 | 各検査の job `comment` | 10 | 実測の最大は94秒。本文を取って投稿するだけである |
-| `ci-gate.yaml:ci-gate` | 70 | `make ci-gate-poll` の問い合わせの上限の60分より長くし、job が切られる前に gate が自身の判定に届くようにする |
+<!-- sample:replace-begin -->
+| `ci-gate.yaml:ci-gate` | 10 | 測れる完了した run がまだ無い（新規）。宣言を比べるだけ（`make ci-gate-compare`） |
+<!-- sample:replace-with -->
+<!-- = | `ci-gate.yaml:ci-gate` | 70 | `make ci-gate-poll` の問い合わせの上限の60分より長くし、job が切られる前に gate が自身の判定に届くようにする | -->
+<!-- sample:replace-end -->
 | `terraform-unlock.yaml` の3 job | 15 | 同上（新設）。apply の job と違い terraform を呼ばない |
 | `terraform-apply.yaml:revert-plan`、`terraform-apply.yaml:revert-push` | 15 | 同上（新設）。terraform を呼ばない |
 | `deploy-gate-admin.yaml` の plan の本体の2 job、`terraform-apply.yaml` の apply の2 job、`terraform-drift.yaml` の drift の2 job | 30 | AWS の API を呼ぶ。role の session（3600 秒）より短く置く |

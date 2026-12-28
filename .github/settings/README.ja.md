@@ -229,6 +229,7 @@ Pull Request の gate と線の検証が待つ検査と、その path の対応�
 | `parts` | 1つの job の中で、自分の入力が変わったときだけ走る step の組（部分）の一覧。各部分は `name`（検査の名前とも他の部分の名前とも重ならない）と `paths`（意味は検査の `paths` と同じ）を持ちます。持つ検査の `paths` は部分の `paths` の和にします（どれかの部分が空なら空）。`plan_env` を持つ検査は持てません。選び方は [`.github/workflows/README.md`](../workflows/README.md) の「Pull Request の gate」 |
 
 - 未知のキー、欠けたキー、名前の重複、形の誤った値、解釈できない path は、どの読み手でも誤りです。読み飛ばすと、その検査が「走るべきでない」と判定されて gate が黙って範囲を縮めます。検査が0件の宣言は、`ci-gate` と `required-check-lint` では合格と区別して終了コード 2 で落ちます。
+- 新しいキーか値を足すときは、Pull Request を2つに分ける。先に、読む側（`scripts/lib/checksdecl` と、それを使う道具・テスト・説明）だけを線へ入れる。その後の Pull Request で、`checks.json` にその形を書く。`make ci-verdict` は宛先の先端の道具で宣言を読み、知らない形を拒むので、1つにまとめた Pull Request は確かめられず、merge できない。 <!-- sample:line -->
 - `paths` が検査の実際の入力を覆っていることは、どの検査も見ません（ADR-0603 の保証しないこと）。ただし `terraform-gates` の `scripts/lib` の部分は、`make check-paths-apply` が道具の import から導いて書き、`make check-paths-lint` が一致を確かめます。覆っていなければ gate は Pull Request でその検査を省き、`scope` が `tree` で `select` を持たなければ、線の検証が線への push で走らせます。
 
 <!-- remover:begin -->

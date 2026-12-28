@@ -964,3 +964,17 @@ func Test_patchArgs(t *testing.T) {
 // = 	assert.Equal(t, "run=[\"always\",\"removed\"]\n", string(got2))
 // = }
 // remover:replace-end
+
+func Test_appendSummary(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, appendSummary("", "x"), "渡されなければ何も書かない")
+
+	p := filepath.Join(t.TempDir(), "summary.md")
+	require.NoError(t, appendSummary(p, "a\n"))
+	require.NoError(t, appendSummary(p, "b\n"))
+	got, err := os.ReadFile(p)
+	require.NoError(t, err)
+	assert.Equal(t, "a\nb\n", string(got), "先に書かれた内容を残す")
+
+	require.ErrorIs(t, appendSummary(filepath.Join(t.TempDir(), "none", "s.md"), "x"), errWrite)
+}
