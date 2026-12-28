@@ -132,7 +132,7 @@ ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに
 
 読むのは block の種類（`module`、`terraform` の `backend` と `cloud`、`locals`、宣言 `retired_envs.source` の `data` と、その中の
 `lifecycle` と `postcondition`）と、`module` の `source` と、宣言 `required_callers` の usecase を呼ぶ `module` の `count`・`for_each` の有無と、`backend` の属性と、宣言 `shared_locals` と `retired_envs` が名指す locals の
-リテラルの値と、宣言 `local_arguments` が名指す module の引数の式の形と、その `postcondition` の `condition` の式の形と参照と、`pending_envs` が在る間の、organization-baseline に渡す `bootstrapping` と一時の module の `env` だけである。ほかの式の中の参照は読まない。リテラルでない値（補間を含むテンプレート、変数、関数の呼び出し）は、
+リテラルの値と、宣言 `local_arguments` が名指す module の引数の式の形と、その `postcondition` の `condition` の式の形と参照と、`pending_envs` が在る間の、organization-baseline に渡す `bootstrapping` と、管理アカウントの identity root の `service_provisioning` の2つの usecase の呼び出しの `env` だけである。ほかの式の中の参照は読まない。リテラルでない値（補間を含むテンプレート、変数、関数の呼び出し）は、
 中身を読まずにリテラルでないものとして扱い、`source` なら `RT104`、`key`・`use_lockfile`・`encrypt` なら `RT202`-`RT204`
 で落とし、`shared_locals` の local なら `RT301` で、`retired_envs` の local なら `RT303` で落とす。hcl-input の JSON の形に触れるのは `root.rego` の「入力の読み方」の節と `lib.hcl_input` だけである。
 
