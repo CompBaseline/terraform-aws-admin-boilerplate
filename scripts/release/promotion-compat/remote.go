@@ -34,7 +34,8 @@ func withoutToken(environ []string) []string {
 // remoteEnv は、remote を読む git の環境。environ の GH_TOKEN が空でなければ、server への認証の header を、引数ではなく git の
 // 設定の環境変数で渡す（引数は、同じ機械のほかのプロセスから読める）。
 func remoteEnv(environ []string) ([]string, error) {
-	token, server := "", "https://github.com"
+	var token string
+	server := "https://github.com"
 	for _, kv := range environ {
 		switch name, v, _ := strings.Cut(kv, "="); {
 		case name == "GH_TOKEN":
