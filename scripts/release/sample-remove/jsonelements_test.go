@@ -47,6 +47,26 @@ func Test_dropJSONElements(t *testing.T) {
 		assert.Empty(t, p.droppedJSONKeys)
 	})
 
+	t.Run("後のファイルで外せなければ、先のファイルの書き換えも加えない", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{"e.json": elementsFixture, "f.json": elementsFixture})
+		p := plan{writes: map[string]string{}}
+		two := append(ds("a"), domain{name: "y", jsonElements: []jsonElement{{file: "f.json", name: "z"}}})
+		require.ErrorIs(t, dropJSONElements(root, two, &p), errJSONElement)
+		assert.Empty(t, p.writes)
+		assert.Empty(t, p.droppedJSONKeys)
+	})
+
+	t.Run("先に計画した書き換えの上から外す", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{"e.json": elementsFixture})
+		p := plan{writes: map[string]string{"e.json": `[{"name": "a"}, {"name": "new"}]`}}
+		require.NoError(t, dropJSONElements(root, ds("a"), &p))
+		assert.Equal(t, `[ {"name": "new"}]`, p.writes["e.json"])
+	})
+
 	t.Run("ファイルが無ければ errRead", func(t *testing.T) {
 		t.Parallel()
 		require.ErrorIs(t, dropJSONElements(t.TempDir(), ds("a"), &plan{writes: map[string]string{}}), errRead)
@@ -74,10 +94,14 @@ func Test_removeElement(t *testing.T) {
 		raw  string
 		want error
 	}{
-		"0件":           {`[{"name": "b"}]`, errJSONElement},
-		"複数":           {`[{"name": "a"}, {"name": "b"}, {"name": "a"}]`, errJSONElement},
-		"配列でない":        {`{"name": "a"}`, errJSONShape},
-		"JSON として読めない": {`[{"name": "a"},]`, errJSONShape},
+		"0件":             {`[{"name": "b"}]`, errJSONElement},
+		"空の配列":           {`[]`, errJSONElement},
+		"複数":             {`[{"name": "a"}, {"name": "b"}, {"name": "a"}]`, errJSONElement},
+		"name の無い要素が混ざる": {`[{"name": "a"}, {}]`, errJSONShape},
+		"null の要素が混ざる":   {`[{"name": "a"}, null]`, errJSONShape},
+		"name が空の要素が混ざる": {`[{"name": "a"}, {"name": ""}]`, errJSONShape},
+		"配列でない":          {`{"name": "a"}`, errJSONShape},
+		"JSON として読めない":   {`[{"name": "a"},]`, errJSONShape},
 	} {
 		t.Run(name+"なら落ちる", func(t *testing.T) {
 			t.Parallel()
@@ -90,19 +114,29 @@ func Test_removeElement(t *testing.T) {
 func Test_elements(t *testing.T) {
 	t.Parallel()
 
-	got, err := elements([]byte(elementsFixture))
-	require.NoError(t, err)
-	require.Len(t, got, 3)
-	assert.Equal(t, "a", got[0].name)
+	t.Run("書かれた順で name を返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := elements([]byte(elementsFixture))
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+		assert.Equal(t, "a", got[0].name)
+	})
 
-	_, err = elements([]byte(`["a"]`))
-	require.ErrorIs(t, err, errJSONShape)
+	t.Run("要素が object でなければ errJSONShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := elements([]byte(`["a"]`))
+		require.ErrorIs(t, err, errJSONShape)
+	})
 }
 
 func Test_elementTexts(t *testing.T) {
 	t.Parallel()
-	raw := []byte(`[{"name": "a"}, {"name": "b"}]`)
-	spans, err := elements(raw)
-	require.NoError(t, err)
-	assert.Equal(t, []string{`{"name": "a"}`, `{"name": "b"}`}, elementTexts(raw, spans))
+
+	t.Run("位置が指す字面を返す", func(t *testing.T) {
+		t.Parallel()
+		raw := []byte(`[{"name": "a"}, {"name": "b"}]`)
+		spans, err := elements(raw)
+		require.NoError(t, err)
+		assert.Equal(t, []string{`{"name": "a"}`, `{"name": "b"}`}, elementTexts(raw, spans))
+	})
 }

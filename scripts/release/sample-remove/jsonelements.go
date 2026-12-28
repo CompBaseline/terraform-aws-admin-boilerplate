@@ -24,7 +24,7 @@ type elementSpan struct {
 }
 
 // dropJSONElements は、manifest の JSON の配列の要素を、宣言のほかの字面を変えずに外す書き換えを p へ加えます。名指した要素が
-// ちょうど1つでなければ誤りにする。書き換えた後に読み直し、残りの要素が元の字面と順のままであることを確かめる。
+// ちょうど1つでなければ誤りにし、p には何も加えない。書き換えた後に読み直し、残りの要素が元の字面と順のままであることを確かめる。
 func dropJSONElements(root string, ds []domain, p *plan) error {
 	byFile := map[string][]string{}
 	for _, d := range ds {
@@ -32,21 +32,23 @@ func dropJSONElements(root string, ds []domain, p *plan) error {
 			byFile[e.file] = append(byFile[e.file], e.name)
 		}
 	}
+	writes := map[string]string{}
+	var dropped []string
 	for _, f := range slices.Sorted(maps.Keys(byFile)) {
 		raw, err := plannedContent(root, f, p)
 		if err != nil {
 			return err
 		}
-		var dropped []string
 		for _, name := range byFile[f] {
 			if raw, err = removeElement(raw, name); err != nil {
 				return xerrors.Wrapf(err, "%s: %s", f, name)
 			}
 			dropped = append(dropped, f+": "+name)
 		}
-		p.writes[f] = string(raw)
-		p.droppedJSONKeys = append(p.droppedJSONKeys, dropped...)
+		writes[f] = string(raw)
 	}
+	maps.Copy(p.writes, writes)
+	p.droppedJSONKeys = append(p.droppedJSONKeys, dropped...)
 	return nil
 }
 
@@ -107,6 +109,9 @@ func elements(raw []byte) ([]elementSpan, error) {
 		}
 		if err := json.Unmarshal(v, &e); err != nil {
 			return nil, xerrors.Wrap(errJSONShape, err.Error())
+		}
+		if e.Name == "" {
+			return nil, xerrors.Wrap(errJSONShape, "name の無い要素があります")
 		}
 		end := int(dec.InputOffset())
 		out = append(out, elementSpan{name: e.Name, start: end - len(v), end: end})
