@@ -231,6 +231,15 @@ func Test_gateFindings(t *testing.T) {
 		assert.Empty(t, gateFindings(in, valid()))
 	})
 
+	t.Run("式が比べる workflow の名前が木に無ければ違反にし、解釈できない workflow が在る間は判定しない", func(t *testing.T) {
+		t.Parallel()
+		const want = "式が比べる名前 `Renamed Gate` を name に持つ workflow がありません"
+		srcs := append(valid(), Source{File: "wf/called.yaml", Source: "on:\n  workflow_call:\njobs:\n  a:\n    runs-on: x\n    env:\n      E: ${{ github.workflow == 'Renamed Gate' }}\n"})
+		assert.Contains(t, messages(gateFindings(in, srcs)), want)
+		srcs = append(srcs, Source{File: "wf/broken.yaml", Source: "on: [\n"})
+		assert.NotContains(t, messages(gateFindings(in, srcs)), want)
+	})
+
 	t.Run("起動条件を作れない宣言は、宣言のファイルへの違反にする", func(t *testing.T) {
 		t.Parallel()
 		c := declCheck("c", "c.yaml", checksdecl.ScopeChange, true)

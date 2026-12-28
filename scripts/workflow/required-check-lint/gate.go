@@ -189,6 +189,10 @@ func gateFindings(in gateInput, sources []Source) []lintreport.Finding {
 	findings = append(findings, egressFindings(in.branches, in.workflowsDir, byName, failed)...)
 	findings = append(findings, scanFindings(in.branches, in.decl, docs, in.uploadActions)...)
 
+	if len(failed) == 0 { // 解釈できない workflow の name は読めず、在る名前を無いと挙げてしまう。
+		findings = append(findings, workflowNameFindings(docs)...)
+	}
+
 	contexts := map[string]bool{}
 	for _, c := range in.contexts {
 		contexts[c.Name] = true
