@@ -10,6 +10,7 @@ import (
 	"scripts/lib/checksdecl"
 	"scripts/lib/checktriggers"
 	"scripts/lib/lintreport"
+	"scripts/lib/yamlnode"
 )
 
 // prEvents は、Pull Request で workflow を起動するイベント。
@@ -79,7 +80,7 @@ func undeclaredStartFindings(docs []wfDoc, allowed map[string]bool, b branchdecl
 // deployOnly は、イベントの値 v の branches が、デプロイブランチの名前だけの空でない一覧かを返します。pattern や読めない値は
 // 線に当たらないと言えないので偽。
 func deployOnly(v *yaml.Node, b branchdecl.Branches) bool {
-	_, branches := lookup(v, "branches")
+	_, branches := yamlnode.Lookup(v, "branches")
 	if branches == nil || branches.Kind != yaml.SequenceNode || len(branches.Content) == 0 {
 		return false
 	}

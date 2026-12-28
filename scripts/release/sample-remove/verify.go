@@ -177,20 +177,20 @@ func termHits(content string, terms []string) []string {
 	return hits
 }
 
-// derivedPaths は、取り除いた後の木で線の検証の検査を走らせる検査（[removedtree.Check]）の paths を返します。その検査が
-// select を持つ（gate が取り除きに関わるかで選ぶ）なら空を返す。そうでなければ規則は [treeCoverage] と同じで、呼ぶ検査（[removedtree.Checks]）のどれかが常に走る（paths が空）なら空を返す —— 取り除いた後の
-// 木の結果は、元の検査を走らせる変更のどれでも変わりうる。そうでなければ、呼ぶ検査の paths、自身の workflow、消すパス
-// （ディレクトリは配下の全部）、印を持つファイル、取り除き方と検査の集合を決める [treeExtras] と宣言のファイルを、字の順に
-// 重ねずに返す。
-func derivedPaths(root string, p plan, decl checksdecl.Decl) ([]string, error) {
-	if i := slices.IndexFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == removedtree.Check }); i >= 0 && decl.Checks[i].Select != "" {
+// derivedPaths は、取り除いた後の木で組 g の検査を走らせる検査の paths を返します。その検査が select を持つ（gate が
+// 取り除きに関わるかで選ぶ）なら空を返す。そうでなければ規則は [treeCoverage] と同じで、呼ぶ検査のどれかが常に走る（paths が
+// 空）なら空を返す —— 取り除いた後の木の結果は、元の検査を走らせる変更のどれでも変わりうる。そうでなければ、呼ぶ検査の
+// paths、自身の workflow、消すパス（ディレクトリは配下の全部）、印を持つファイル、取り除き方と検査の集合を決める
+// [treeExtras] と宣言のファイルを、字の順に重ねずに返す。
+func derivedPaths(root string, p plan, decl checksdecl.Decl, g removedtree.Group) ([]string, error) {
+	if i := slices.IndexFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == g.Check }); i >= 0 && decl.Checks[i].Select != "" {
 		return []string{}, nil
 	}
-	checks, err := removedtree.Checks(decl)
+	checks, err := g.Checks(decl)
 	if err != nil {
 		return nil, err
 	}
-	out := []string{".github/workflows/" + removedtree.Workflow}
+	out := []string{".github/workflows/" + g.Workflow}
 	for _, c := range checks {
 		if len(c.Paths) == 0 {
 			return []string{}, nil
@@ -214,17 +214,27 @@ func derivedPaths(root string, p plan, decl checksdecl.Decl) ([]string, error) {
 	return slices.Compact(out), nil
 }
 
-// checkDerivedPaths は、宣言の [removedtree.Check] の paths が [derivedPaths] とちょうど同じであることを確かめます。
+// checkDerivedPaths は、宣言の、組（[removedtree.Groups]）ごとの検査の paths が [derivedPaths] とちょうど同じであることを
+// 確かめます。
 func checkDerivedPaths(root string, p plan) error {
 	decl, err := readChecksDecl(root)
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == removedtree.Check })
-	if i < 0 {
-		return xerrors.Wrap(errMissingCheck, removedtree.Check)
+	for _, g := range removedtree.Groups() {
+		if err := checkGroupPaths(root, p, decl, g); err != nil {
+			return err
+		}
 	}
-	want, err := derivedPaths(root, p, decl)
+	return nil
+}
+
+func checkGroupPaths(root string, p plan, decl checksdecl.Decl, g removedtree.Group) error {
+	i := slices.IndexFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == g.Check })
+	if i < 0 {
+		return xerrors.Wrap(errMissingCheck, g.Check)
+	}
+	want, err := derivedPaths(root, p, decl, g)
 	if err != nil {
 		return err
 	}
@@ -242,9 +252,9 @@ func checkDerivedPaths(root string, p plan) error {
 	}
 	switch {
 	case len(missing) > 0 || len(extra) > 0:
-		return xerrors.Wrapf(errDerivedPaths, "足りない: %s / 余分: %s", orNone(missing), orNone(extra))
+		return xerrors.Wrapf(errDerivedPaths, "%s: 足りない: %s / 余分: %s", g.Check, orNone(missing), orNone(extra))
 	case !slices.Equal(got, want):
-		return xerrors.Wrap(errDerivedPaths, "並びが字の順ではありません")
+		return xerrors.Wrapf(errDerivedPaths, "%s: 並びが字の順ではありません", g.Check)
 	}
 	return nil
 }
@@ -268,7 +278,7 @@ func readChecksDecl(root string) (checksdecl.Decl, error) {
 	return decl, nil
 }
 
-// writeDerivedPaths は、宣言の [removedtree.Check] の paths を [derivedPaths] に書き直します。ほかの字面は変えない。
+// writeDerivedPaths は、宣言の、組ごとの検査の paths を [derivedPaths] に書き直します。ほかの字面は変えない。
 func writeDerivedPaths(root string, p plan) error {
 	path := filepath.Join(root, checksdecl.File)
 	raw, err := os.ReadFile(filepath.Clean(path))
@@ -279,16 +289,18 @@ func writeDerivedPaths(root string, p plan) error {
 	if err != nil {
 		return xerrors.Join(errRead, xerrors.Wrap(err, checksdecl.File))
 	}
-	if !slices.ContainsFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == removedtree.Check }) {
-		return xerrors.Wrap(errMissingCheck, removedtree.Check)
-	}
-	want, err := derivedPaths(root, p, decl)
-	if err != nil {
-		return err
-	}
-	out, err := replacePaths(raw, removedtree.Check, want)
-	if err != nil {
-		return err
+	out := raw
+	for _, g := range removedtree.Groups() {
+		if !g.In(decl) {
+			return xerrors.Wrap(errMissingCheck, g.Check)
+		}
+		want, err := derivedPaths(root, p, decl, g)
+		if err != nil {
+			return err
+		}
+		if out, err = replacePaths(out, g.Check, want); err != nil {
+			return err
+		}
 	}
 	if _, err := checksdecl.Parse(out); err != nil {
 		return xerrors.Join(errRead, xerrors.Wrap(err, checksdecl.File))

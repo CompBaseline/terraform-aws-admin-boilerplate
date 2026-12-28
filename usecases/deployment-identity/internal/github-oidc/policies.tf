@@ -431,11 +431,16 @@ locals {
   baseline_read_statements       = concat(local.baseline_account_read_statements, [for s in local.baseline_regional_read_statements : s if local.baseline_supported])
   security_contact_parameter_arn = "arn:${data.aws_partition.current.partition}:ssm:${local.regional_arn_suffix}:parameter/${trimsuffix(var.name_prefix, "-${var.env}")}/account-baseline/security-contact"
   # finops の読み取り（決定13・17）。-ci-apply-workload-read-2 が持つ。
-  finops_read_statements = [
+  finops_read_statements = concat([
     # Provider は tag を付けなくても Read のたびに ListTagsForResource を呼ぶ。
     { Sid = "ReadWorkloadBudgets", Effect = "Allow", Action = ["budgets:ListTagsForResource", "budgets:ViewBudget"], Resource = local.workload_budget_arn },
     { Sid = "ReadAnomalyDetection", Effect = "Allow", Action = ["ce:GetAnomalyMonitors", "ce:GetAnomalySubscriptions", "ce:ListTagsForResource"], Resource = local.anomaly_detection_arns },
-  ]
+  ], [for s in local.cost_allocation_tag_statements.read : s if var.service_cost_tag_active])
+  # サービスの費用を見分けるコスト配分タグ（決定13、finops/ADR-0002 決定7）。どちらの Action も resource 型と条件キーを持たない。
+  cost_allocation_tag_statements = {
+    read   = [{ Sid = "ListCostAllocationTags", Effect = "Allow", Action = "ce:ListCostAllocationTags", Resource = "*" }]
+    manage = [{ Sid = "UpdateCostAllocationTagsStatus", Effect = "Allow", Action = "ce:UpdateCostAllocationTagsStatus", Resource = "*" }]
+  }
   workload_read_2_statements = concat(
     # 環境ごとの role の読み取りは、その環境の usecase の読み取りの policy が持つ（決定17）。
     [{ Sid = "ReadWorkloadRoles", Effect = "Allow", Action = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies"], Resource = local.usecase_role_arns["ops-notification"] }],
@@ -932,7 +937,7 @@ locals {
   boundary_read_document = { Version = "2012-10-17", Statement = [{ Sid = "ReadImageRegistryBoundaries", Effect = "Allow", Action = local.ci_policy_read_actions, Resource = values(local.image_registry_boundary_arns) }] }
 
   # finops の管理（決定13・17）。-ci-apply-workload-2 が持つ。
-  finops_manage_statements = [
+  finops_manage_statements = concat([
     # budgets:ModifyBudget は予算と通知の作成・更新・削除を1つの Action で許す（決定13・18）。
     { Sid = "ManageWorkloadBudgets", Effect = "Allow", Action = "budgets:ModifyBudget", Resource = local.workload_budget_arn },
     # monitor と subscription に tag を付けないので、tag を伴う作成を拒む（決定13）。
@@ -944,7 +949,7 @@ locals {
       Action   = ["ce:DeleteAnomalyMonitor", "ce:DeleteAnomalySubscription", "ce:UpdateAnomalyMonitor", "ce:UpdateAnomalySubscription"]
       Resource = local.anomaly_detection_arns
     },
-  ]
+  ], [for s in local.cost_allocation_tag_statements.manage : s if var.service_cost_tag_active])
 
   # apply の role の workload の管理（決定13・14・18）。鍵と Topic の削除は与えない。
   workload_manage_statements = [

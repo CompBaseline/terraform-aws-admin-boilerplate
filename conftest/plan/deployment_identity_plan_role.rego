@@ -307,12 +307,14 @@ well_formed_plan_reads if {
 		count(vs) > 0
 		every v in vs {
 			is_object(v)
-			object.keys(v) == {"roots", "actions"}
+			object.keys(v) - {"paired_actions"} == {"roots", "actions"}
 			distinct_strings(v.roots)
 			every r in v.roots { r in plan_reads_roots }
 			distinct_strings(v.actions)
 			every x in v.actions { regex.match(`^[a-z0-9-]+:[A-Za-z0-9]+$`, x) }
 			count({lower(x) | some x in v.actions}) == count(v.actions)
+			is_array(object.get(v, "paired_actions", []))
+			every x in object.get(v, "paired_actions", []) { regex.match(`^[a-z0-9-]+:[A-Za-z0-9]+$`, x.action) }
 		}
 		every r in plan_reads_roots { count([v | some v in vs; r in v.roots]) <= 1 }
 	}
@@ -321,7 +323,7 @@ well_formed_plan_reads if {
 declared_plan_actions := {lower(x) |
 	some _, vs in plan_reads_policies
 	some v in vs
-	some x in v.actions
+	some x in array.concat(v.actions, [y.action | some y in object.get(v, "paired_actions", [])])
 # sample:replace-begin
 } | lib.sample_plan_read_action_set if well_formed_plan_reads
 # sample:replace-with

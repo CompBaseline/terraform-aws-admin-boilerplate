@@ -4,7 +4,11 @@
 
 ## 1. 設定の概要
 
+手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
+
 security のアカウントの GuardDuty の finding を、`ops-notification` の Slack の channel へ届ける経路を、人が確かめる（[`usecases/security-tooling/README.md`](../../usecases/security-tooling/README.md)、[security-tooling/ADR-0103](../../usecases/security-tooling/docs/adr/0103-guardduty-finding-notification.md)）。rule・dead-letter queue・鍵・alarm は、security の workload root を CI が apply して作る。人が行うのは、apply の後の確かめと、毎月の到達の確かめと、通知が届かなかったときの読み取りである。
+
+通知が届いた後にすることは、[通知を受けた後の手順書](notification-response.md)に在る。
 
 | 実施者 | 担当 |
 | --- | --- |

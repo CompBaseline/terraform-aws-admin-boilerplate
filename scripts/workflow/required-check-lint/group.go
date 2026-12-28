@@ -7,12 +7,14 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"scripts/lib/checkcallers"
 	"scripts/lib/checksdecl"
 	"scripts/lib/checktriggers"
 	"scripts/lib/gomodules"
 	"scripts/lib/lintreport"
-	"scripts/lib/removedtree" // remover:line
+	"scripts/lib/yamlnode"
 )
 
 const (
@@ -23,7 +25,7 @@ const (
 	pullRequestOnly = "github.event_name == 'pull_request'"
 )
 
-// selectSpec は、変更から走らせる検査か部分を選ぶ job（[checksdecl.SelectJob]）の step の形。
+// selectSpec は、変更から走らせる検査を選ぶ job（[checksdecl.SelectJob]）の step の形。
 var selectSpec = pollSpec{
 	job:      checksdecl.SelectJob,
 	checkout: fullCheckout,
@@ -33,7 +35,7 @@ var selectSpec = pollSpec{
 		"HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
 		"BASE_REF: ${{ github.base_ref }}",
 	}),
-	id:    "changes",
+	id:    checksdecl.SelectStep,
 	cond:  pullRequestOnly,
 	perms: map[string]string{"contents": "read"},
 }
@@ -52,7 +54,7 @@ func checkGroups(d checksdecl.Decl) []checkGroup {
 	plan := checkGroup{file: checktriggers.PlanWorkflow, detect: true}
 	for _, c := range d.Checks {
 		switch {
-		case c.Select == checksdecl.SelectRemoval:
+		case c.Select != "":
 			removal.checks = append(removal.checks, c)
 		case c.PlanEnv != "":
 			plan.checks = append(plan.checks, c)
@@ -129,16 +131,16 @@ func groupCallFindings(j wfJob, c checksdecl.Check, fixed []string, add func(int
 	}
 	var ids []string
 	if _, needs := j.get("needs"); needs != nil {
-		ids, _ = needsOf(needs)
+		ids, _ = yamlnode.Needs(needs)
 	}
 	slices.Sort(ids)
 	if !slices.Equal(ids, slices.Sorted(slices.Values(fixed))) {
 		add(j.line, "job `%s` の needs: は %s だけにします", j.id, strings.Join(fixed, ", "))
 	}
-	if _, v := j.get("if"); strings.TrimSpace(scalarValue(v)) != groupCallIf(c, fixed) {
+	if _, v := j.get("if"); strings.TrimSpace(yamlnode.Scalar(v)) != groupCallIf(c, fixed) {
 		add(j.line, "job `%s` の if: は `%s` にします", j.id, groupCallIf(c, fixed))
 	}
-	if _, v := j.get("uses"); scalarValue(v) != localWorkflowPrefix+c.Workflow {
+	if _, v := j.get("uses"); yamlnode.Scalar(v) != localWorkflowPrefix+c.Workflow {
 		add(j.line, "job `%s` の uses: は `%s` にします", j.id, localWorkflowPrefix+c.Workflow)
 	}
 }
@@ -151,8 +153,8 @@ func groupGrantFindings(j wfJob, called wfDoc, add func(int, string, ...any)) {
 		add(j.line, "job `%s` に渡す権限を、呼ばれる workflow から作れません: %v", j.id, err)
 		return
 	}
-	if _, p := j.get("permissions"); !scalarMap(p, perms) {
-		add(j.line, "job `%s` の permissions は、呼ばれる workflow の job の和（%s）だけにします", j.id, cmp.Or(joinPairs(perms), "`{}`"))
+	if _, p := j.get("permissions"); !yamlnode.IsScalarMap(p, perms) {
+		add(j.line, "job `%s` の permissions は、呼ばれる workflow の job の和（%s）だけにします", j.id, cmp.Or(yamlnode.JoinPairs(perms), "`{}`"))
 	}
 	secrets := map[string]string{}
 	for _, n := range names {
@@ -162,8 +164,8 @@ func groupGrantFindings(j wfJob, called wfDoc, add func(int, string, ...any)) {
 	if len(secrets) == 0 && k != nil {
 		add(k.Line, "job `%s` に secrets: を置けません。呼ばれる workflow は secret を宣言していません", j.id)
 	}
-	if len(secrets) > 0 && !scalarMap(s, secrets) {
-		add(j.line, "job `%s` の secrets は、呼ばれる workflow が宣言する %s だけにします", j.id, joinPairs(secrets))
+	if len(secrets) > 0 && !yamlnode.IsScalarMap(s, secrets) {
+		add(j.line, "job `%s` の secrets は、呼ばれる workflow が宣言する %s だけにします", j.id, yamlnode.JoinPairs(secrets))
 	}
 }
 
@@ -178,17 +180,13 @@ func groupCallIf(c checksdecl.Check, fixed []string) string {
 }
 
 // selectJobFindings は、workflow d の選びの job がちょうど1つ在り、[selectSpec] の step だけを走らせて、その出力をそのまま
-// 渡すことを検査します。出力が選びと違えば、どの検査も部分も走らないまま緑になる。
+// 渡すことを検査します。出力が選びと違えば、どの検査も走らないまま緑になる。
 func selectJobFindings(d wfDoc, download gomodules.Download) []lintreport.Finding {
 	var findings []lintreport.Finding
 	add := func(line int, format string, args ...any) {
 		findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: fmt.Sprintf(format, args...)})
 	}
-	for _, key := range []string{"env", "defaults"} {
-		if k, _ := lookup(d.root, key); k != nil {
-			add(k.Line, "最上位に %s: を置けません。選びの step の環境・shell・場所を替えます", key)
-		}
-	}
+	selectEnvFindings(d.root, add)
 	var jobs []wfJob
 	for _, j := range d.jobs {
 		if j.id == selectSpec.job {
@@ -203,26 +201,34 @@ func selectJobFindings(d wfDoc, download gomodules.Download) []lintreport.Findin
 	jobAdd := func(line int, format string, args ...any) {
 		add(line, "job `%s` "+format, append([]any{j.id}, args...)...)
 	}
+	selectKeyFindings(j, jobAdd)
+	outputs := map[string]string{"run": "${{ steps." + selectSpec.id + ".outputs.run }}"}
+	if _, o := j.get("outputs"); !yamlnode.IsScalarMap(o, outputs) {
+		jobAdd(j.line, "の outputs は %s だけにします", yamlnode.JoinPairs(outputs))
+	}
+	pollStepsFindings(d, j, selectSpec, download, jobAdd)
+	return findings
+}
+
+// selectKeyFindings は、選びの step を持つ job j が、選びを飛ばすか環境を替える key と、[selectSpec] のほかの権限を持たないことを
+// 検査します。
+func selectKeyFindings(j wfJob, add func(int, string, ...any)) {
 	allowed := []string{"runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
 	for i := 0; i+1 < len(j.node.Content); i += 2 {
 		if k := j.node.Content[i]; !slices.Contains(allowed, k.Value) {
-			jobAdd(k.Line, "に %s: を置けません。置ける key は %s です", k.Value, strings.Join(allowed, ", "))
+			add(k.Line, "に %s: を置けません。置ける key は %s です", k.Value, strings.Join(allowed, ", "))
 		}
 	}
-	if _, p := j.get("permissions"); !scalarMap(p, selectSpec.perms) {
-		jobAdd(j.line, "の permissions は %s だけにします", joinPairs(selectSpec.perms))
+	if _, p := j.get("permissions"); !yamlnode.IsScalarMap(p, selectSpec.perms) {
+		add(j.line, "の permissions は %s だけにします", yamlnode.JoinPairs(selectSpec.perms))
 	}
-	outputs := map[string]string{"run": "${{ steps." + selectSpec.id + ".outputs.run }}"}
-	if _, o := j.get("outputs"); !scalarMap(o, outputs) {
-		jobAdd(j.line, "の outputs は %s だけにします", joinPairs(outputs))
+}
+
+// selectEnvFindings は、選びの step の環境・shell・場所を替える key を、workflow の最上位 root が持たないことを検査します。
+func selectEnvFindings(root *yaml.Node, add func(int, string, ...any)) {
+	for _, key := range []string{"env", "defaults"} {
+		if k, _ := yamlnode.Lookup(root, key); k != nil {
+			add(k.Line, "最上位に %s: を置けません。選びの step の環境・shell・場所を替えます", key)
+		}
 	}
-	spec := selectSpec
-	// remover:begin
-	// 取り除いた後の木で走らせる入力が真なら選ばない。選べば、その木を一部の部分しか見ない。
-	if inputFinding(d) == "" {
-		spec.cond += " && !inputs." + removedtree.Input
-	}
-	// remover:end
-	pollStepsFindings(d, j, spec, download, jobAdd)
-	return findings
 }

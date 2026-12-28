@@ -22,6 +22,7 @@
 | `notification_topic_arn` | `string`（SNS の Topic の ARN。FIFO の Topic は受けない） | 同じアカウントの `ops-notification` の `topic_arn`。partition とアカウントが provider のものと違えば plan で落ちる。Budgets は別のアカウントの Topic へ通知できない |
 | `monthly_budget_usd` | `number`（0より大きく、小数2桁まで） | このアカウントの月の予算の額（USD）。管理アカウントでは組織全体の費用に対する予算になる |
 | `anomaly_threshold_usd` | `number`（0より大きく、10000000000 以下） | 通知する異常の影響額の下限（USD）。影響額がこの額以上で、かつ期待値に対して40%以上の異常を通知する |
+| `service_cost_tag_active` | `bool`（既定なし、null 不可） | サービスの費用を見分ける tag の key（`<project>:service`）を、コスト配分タグとして有効にするか。`true` は `env` が `admin` のときに限る。`false` は「ここでは管理していない」の意味で、AWS の側で key が無効とは限らない（[finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md) 決定6）。同じアカウントの `deployment-identity` の同名の入力を先に `true` にする |
 
 出力は無い。
 
@@ -34,6 +35,7 @@
 
 - 予算1つ: 費用・月次・USD。アカウントの費用の全体を見て、filter を持たない。実績が85%と100%を超えたときと、予測が100%を超えたときに Topic へ通知する（[finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md)）
 - AWS managed monitor 1つと、それを指す subscription 1つ。subscription は即時（`IMMEDIATE`）に Topic へ通知する
+- 管理アカウントで `service_cost_tag_active` が `true` の間: コスト配分タグとしての key `<project>:service` の有効化。組織の全体で1つの設定である（[finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md) 決定5）
 
 ## supported / unsupported
 
@@ -41,12 +43,15 @@ supported:
 
 - 6つのアカウントのそれぞれに1つずつ置き、そのアカウントの Topic へ通知する構成
 - 管理アカウントで組織全体の予算と、メンバーアカウントごとの異常の検知を持つ構成
+- 1つのアカウントの中のサービスの費用を、Cost Explorer で tag `<project>:service` の値ごとに見分けること。tag はサービスの側が付け、サービスが共有する resource の値は `shared` とする（[finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md) 決定1・2）
 
 unsupported:
 
 - 予算で止めること（予算の action）。予算は消し残しの検知に使う（[finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) 決定3）
 - email の宛先と、日次・週次の異常の要約
 - 予算を filter（サービス、タグ、アカウント等）で絞ることと、タグで切ったワークロードの単位の予算
+- tag `<project>:service` の無い resource の作成を止めること。**付け忘れを止める検査は無い。** tag の無い resource の費用は、Cost Explorer で key の値が無いものとして現れ、人がそこで気づく
+- サービスの名前と値の一覧を持つこと。一覧はサービスの側が持つ
 - タグ・コストカテゴリ・customer managed の monitor
 - 予算と閾値の通知の並びを選ぶこと。閾値の割合（85%・100%・予測100%、異常の40%）は固定する
 - 別のアカウントの Topic への通知
@@ -56,22 +61,23 @@ unsupported:
 
 ## 所有者
 
-- 予算・monitor・subscription は、このユースケースが所有する
+- 予算・monitor・subscription と、コスト配分タグの有効化は、このユースケースが所有する
+- tag を付けることは、サービス基盤のリポジトリが所有する。key は払い出しの契約の `cost_tag_key` で受け取る（[ADR-0605](../../docs/adr/0605-cross-account-values-via-shared-parameter.md) 決定8）
 - 通知の Topic、その Topic Policy と鍵は `ops-notification` が所有する。このユースケースは Topic へ送るだけで、Topic Policy を持たない
 
 ## 依存するユースケースと判断 Issue
 
 - ユースケース: `ops-notification` の `topic_arn` を `notification_topic_arn` に受ける。Topic Policy と鍵の Key Policy は、`budgets.amazonaws.com` と `costalerts.amazonaws.com` の送信を、同じアカウントの `aws:SourceAccount` で許していなければならない（`ops-notification` の側の宣言）。Topic Policy は名前が `<project>-` で始まらない budget からの通知を拒むので、予算の名前（`<project>-<env>-monthly-cost`）はその接頭辞で始まる（`conftest/plan` の `PLAN-SNSNAME-01` が同じ plan で見る）
-- CI の apply の role は、Budgets と Cost Explorer の権限を `deployment-identity` から受けていなければならない
+- CI の apply の role は、Budgets と Cost Explorer の権限を `deployment-identity` から受けていなければならない。コスト配分タグの権限は、`deployment-identity` の `service_cost_tag_active` が `true` の間だけ付く
 - 判断 Issue: #97（通知の Topic のアカウント配置）、#98（常駐層の完了条件）、#109（alarm の置き場）。いずれも閉じている
 - Cost Explorer は管理アカウントで有効にする（`docs/setup/bootstrap.md` 2-2）。メンバーアカウントは既定で自分の費用を見られる
 
 ## 検証方法
 
-- Unit Test（mock）: `internal/budget/tests/` が予算の種類・期間・単位・額の文字列・通知の3つの閾値と宛先の導出を完全一致で、Topic の partition とアカウントの precondition を、`internal/cost-anomaly/tests/` が monitor の種類と次元、subscription の宛先・閾値・monitor への配線と precondition を確かめる。`tests/validation.tftest.hcl` が公開 variable の検査を確かめる
-- Contract Test: 公開 output を持たないので、`tests/contract.tftest.hcl` が各公開入力の届き先（Topic が予算と異常の通知の宛先に、額が予算に、閾値が異常の閾値に、`env` が monitor の次元に）を固定する
-- Policy Test（`make tf-policy`）: `reference/tests/policy-input.tftest.hcl` の plan に対して、予算の action の作成と更新が無いこと、予算が通知を持ち、予算の通知と異常の subscription の宛先が同じ Topic 1つで email を持たないこと、頻度が `IMMEDIATE` であること、予算が費用を filter で絞らないこと、usecase の instance ごとに予算と subscription が1つずつあることを確かめる。plan で決まらない値は 02-04 が落とす（`PLAN-FINOPS-*`。一覧は [`conftest/plan/README.md`](../../conftest/plan/README.md)）
-- Static Analysis（`make layer-check`・`make infra-code-gate`）: 層の規則と、resource の型の分類を、HCL のソースで確かめる。`make root-check` の `RT106` が、宣言 `required_callers.finops.except` に無いすべての workload root が finops をちょうど1回、`count`・`for_each` なしで呼ぶことを確かめる
+- Unit Test（mock）: `internal/budget/tests/` が予算の種類・期間・単位・額の文字列・通知の3つの閾値と宛先の導出を完全一致で、Topic の partition とアカウントの precondition を、`internal/cost-anomaly/tests/` が monitor の種類と次元、subscription の宛先・閾値・monitor への配線と precondition を確かめる。`internal/cost-allocation/tests/` がコスト配分タグの key と状態、有効にしない間は何も作らないことを確かめる。`tests/validation.tftest.hcl` が公開 variable の検査を確かめる
+- Contract Test: 公開 output を持たないので、`tests/contract.tftest.hcl` が各公開入力の届き先（Topic が予算と異常の通知の宛先に、額が予算に、閾値が異常の閾値に、`env` が monitor の次元に、`service_cost_tag_active` がコスト配分タグに）を固定する
+- Policy Test（`make tf-policy`）: `reference/tests/policy-input.tftest.hcl` の plan に対して、予算の action の作成と更新が無いこと、予算が通知を持ち、予算の通知と異常の subscription の宛先が同じ Topic 1つで email を持たないこと、頻度が `IMMEDIATE` であること、予算が費用を filter で絞らないこと、usecase の instance ごとに予算と subscription が1つずつあること、コスト配分タグが管理アカウントの workload root だけに在り、key が宣言のもので状態が `Active` で、1つの plan に1件までであることを確かめる。plan で決まらない値は 02-04 と 06 が落とす。同じ package はすべての workload root の実物の plan にも掛かり、コスト配分タグの削除は保護する型の宣言が落とす（`PLAN-FINOPS-*`。一覧は [`conftest/plan/README.md`](../../conftest/plan/README.md)）
+- Static Analysis（`make layer-check`・`make infra-code-gate`）: 層の規則と、resource の型の分類を、HCL のソースで確かめる。`make root-check` の `RT106` が、宣言 `required_callers.finops.except` に無いすべての workload root が finops をちょうど1回、`count`・`for_each` なしで呼ぶことを確かめる。`RT501` が、root が finops と deployment-identity に渡す `service_cost_tag_active` の組を確かめる。identity root だけに残った `true` は落とさない
 - 実環境テスト（Integration / E2E）: 持たない（[ADR-0401](../../docs/adr/0401-testing-policy.md)）。
 
 6つのアカウントの workload root（`env/admin`・`env/security`・`env/log-archive`・`env/dev`・`env/stg`・`env/prd`）が呼ぶ。次は、実際の AWS で確かめるテストを持たない。このうち API の拒否のように apply が失敗する形のものは、finops を呼ぶ root の CI の apply で現れる:
@@ -82,6 +88,7 @@ unsupported:
 - 管理アカウントの予算と `LINKED_ACCOUNT` の monitor が、管理アカウント自身の費用を含むこと
 - 管理アカウントで Cost Explorer の「linked account access」を外したとき、メンバーアカウントの予算と monitor が費用を見られること
 - CI の role の権限が、Provider の実際の呼び出しを覆うこと
+- 有効にした key が Cost Explorer に現れること。apply の後に、[`docs/setup/finops.md`](../../docs/setup/finops.md) の 3.2 で人が読む
 
 ## 公式実装の参照（[ADR-0206](../../docs/adr/0206-official-implementations-as-reference.md) 決定7・8）
 
@@ -89,6 +96,7 @@ unsupported:
 
 - AWS / HashiCorp が publisher の Budgets と Cost Anomaly Detection の Registry module は見つからなかった（`https://registry.terraform.io/v1/modules/search` を `q` = `budgets` / `cost anomaly`、`provider=aws` で引いた結果に、namespace `aws`・`aws-ia`・`hashicorp` が無い）
 - 参照した一次資料: AWS Well-Architected の COST02-BP05 と COST01-BP05（Cost Optimization Pillar の版。Framework の本体の同じ BP は URL を開けず、文言を確かめていない）、Cost Anomaly Detection User Guide の「Getting started」「Quotas and restrictions」「Creating an Amazon SNS topic for anomaly notifications」「Using EventBridge with Cost Anomaly Detection」、AWS Budgets User Guide の「Creating an Amazon SNS topic for budget notifications」「Using budget templates」、Budgets と Cost Explorer の API Reference、Cost Management の「Controlling access to Cost Explorer」、AWS Organizations の「Best practices for the management account」、AWS SRA の管理アカウントの節、Security Hub の FSBP と CIS AWS Foundations Benchmark のコントロールの一覧、AWS Provider 6.70.0 の `aws_budgets_budget`・`aws_ce_anomaly_monitor`・`aws_ce_anomaly_subscription` の文書
+- コスト配分タグについて参照した一次資料（参照日: 2026-12-27）: AWS Billing User Guide の user-defined cost allocation tags、AWS Organizations User Guide の tag policies、Cost Explorer の API Reference（`UpdateCostAllocationTagsStatus`・`ListCostAllocationTags`）、Service Authorization Reference の AWS Cost Explorer Service のページ、AWS Provider 6.75.0 の `aws_ce_cost_allocation_tag` のソース
 
 採用した知見:
 
@@ -96,16 +104,17 @@ unsupported:
 - 組織の主たる次元の AWS managed monitor と、AWS services monitor を並べて持つ。メンバーアカウントごとの monitor は管理アカウントだけに置ける（Getting started、Quotas）
 - Budgets の通知の Topic は同じアカウントに置く（budgets の SNS の文書）
 - Cost Anomaly Detection を SNS で受けるのは即時の通知だけで、subscription が持てる Topic は1つ
-- 管理アカウントには、管理アカウントでしかできないもの（組織全体の予算、メンバーアカウントごとの monitor）だけを置く
+- 管理アカウントには、管理アカウントでしかできないもの（組織全体の予算、メンバーアカウントごとの monitor、コスト配分タグの有効化）だけを置く
 
 採用しなかった知見と理由:
 
+- key `<project>:service` への tag policy: 基本の規則は tag の無い作成を止めないので、付け忘れを塞がない（[finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md)）
 - 予算の action（COST02-BP05）: [finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) 決定3 が予算を停止機構にしない
 - タグで切ったワークロードの単位の予算（COST01-BP05）: 予算の filter を Provider と API の表現のまま受けることになる（[ADR-0204](../../docs/adr/0204-no-generic-escape-hatch.md)）
 - EventBridge で異常を受ける経路: subscription はどちらでも要り、event は Cost Anomaly Detection の home region に出るので、Topic へ届けるにはリージョンをまたぐ rule と role が要る。subscription が無いときに event が出るかは文書に無い
 - Provider の SNS の例の、同じアカウントの全主体へ Topic の操作を開く文: Topic Policy は `ops-notification` が持ち、このユースケースは写さない
 
-Security Hub の FSBP と CIS AWS Foundations Benchmark に、Budgets・Cost Explorer・Cost Anomaly Detection を対象にするコントロールは無い。`make trivy-config`・`checkov`・`kics`・`semgrep` は、この3つの resource の型に所見を出さない。KICS の e592a0c5（IAM Access Analyzer）は型によらず出る所見で、ほかの module と同じ理由で `internal/` の2つのファイルで抑止している。
+Security Hub の FSBP と CIS AWS Foundations Benchmark に、Budgets・Cost Explorer・Cost Anomaly Detection を対象にするコントロールは無い。`make trivy-config`・`checkov`・`kics`・`semgrep` は、予算・monitor・subscription の型に固有の所見を出さず、`kics` はコスト配分タグの型に固有の所見を出さない。KICS の e592a0c5（IAM Access Analyzer）は型によらず出る所見で、ほかの module と同じ理由で `internal/` の3つの `main.tf` で抑止している。
 
 ## 公式推奨からの逸脱（[ADR-0207](../../docs/adr/0207-default-value-policy.md) 決定11）
 

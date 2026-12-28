@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,6 +132,9 @@ type ciState struct {
 	// その promotion-lock の値。
 	Promotion bool       `json:"promotion"`
 	Lock      lockValues `json:"lock"`
+	// PullRequestPlan は、昇格でない Pull Request の plan だと ci-prepare が確かめたこと（planRouteOf）。無い state は、確かめて
+	// いないものとして扱う。
+	PullRequestPlan bool `json:"pull_request_plan"`
 	// Stage は失敗した段の種類。空なら失敗していない。
 	Stage string `json:"stage"`
 	// Established は、Stage の失敗が対象について否と言えた判定であることです。無ければ成り立たない側に倒します。
@@ -324,18 +328,14 @@ func ciPrepareStep(args []string, d deps, stdout io.Writer) (string, error) {
 	// 権限の段を要る入口（管理アカウントの identity root の plan）は、-promotion-route を必ず受け、Pull Request の base が
 	// その env のデプロイブランチかで昇格かを決める。昇格なら先行する apply の版の評価の段を要る。引数がまとめて欠けた
 	// 入口を、昇格でないものとして通さない。state を書く前に決める。
-	promotion := false
+	var route planRoute
 	switch {
 	case !*byRoute && (lock.present() || *prBaseRef != ""):
 		return "", xerrors.Wrap(errUsage, "promotion-lock の値と -pr-base-ref は、-promotion-route を渡す入口にだけ渡せます")
 	case *byRoute != permissionsRequired(*mode, *env, *root):
 		return "", xerrors.Wrap(errUsage, "-promotion-route は、権限の段を要る入口（管理アカウントの identity root の plan）にだけ、必ず渡します")
 	case *byRoute:
-		ref, err := deployBranch(d.root, *env)
-		if err != nil {
-			return "", errors.Join(errRoute, err)
-		}
-		if promotion, err = promotionRoute(*prBaseRef, ref, lock); err != nil {
+		if route, err = planRouteOf(d, *env, *prBaseRef, lock); err != nil {
 			return "", err
 		}
 	}
@@ -350,8 +350,11 @@ func ciPrepareStep(args []string, d deps, stdout io.Writer) (string, error) {
 
 		return "", err
 	}
-	if promotion {
-		s.Promotion, s.Lock = true, lock
+	if route != (planRoute{}) {
+		s.Promotion, s.PullRequestPlan = route.promotion, route.pullRequest
+		if route.promotion {
+			s.Lock = lock
+		}
 		if err := s.save(abs); err != nil {
 			return "", err
 		}
@@ -1054,6 +1057,9 @@ func ciPermissionsStep(args []string, d deps, stdout io.Writer) (string, error) 
 	return "✅ CI の role の権限が表と一致しました", s.save(statePath)
 }
 
+// deferredLine は、bootstrap-check plan-permissions が報告する、延期で除いた要素の数の行の頭。
+var deferredLine = regexp.MustCompile(`(?m)^# 作る組織の資源の ARN の要素 [0-9]+ 個を、`)
+
 // ciRunPermissions は、plan の JSON と Policy Test の宣言（policy_structures の宣言を bootstrap-check が読む）を作業ディレクトリへ
 // 写し、bootstrap-check を project と region の operand で
 // 1回だけ起動します。bootstrap-check の出力は、12桁の数字を伏せてから stdout と stderr へ
@@ -1061,6 +1067,9 @@ func ciPermissionsStep(args []string, d deps, stdout io.Writer) (string, error) 
 // 在ることだけを出します（ADR-0602 決定13）。起動できない・シグナルで終わったときは評価できなかったとし、その文を
 // 全文へ足せないときは、一致なら評価できなかった、不一致ならその判定に足します。
 func ciRunPermissions(s ciState, d deps, stdout io.Writer, parent, decl string) error {
+	if s.Promotion && s.PullRequestPlan {
+		return xerrors.Wrap(errCIPermissionsRun, "state が、昇格の plan と昇格でない Pull Request の plan の両方を名乗る")
+	}
 	if !tokenPattern.MatchString(s.Project) {
 		return xerrors.Wrapf(errToken, "project %q", s.Project)
 	}
@@ -1079,12 +1088,13 @@ func ciRunPermissions(s ciState, d deps, stdout io.Writer, parent, decl string) 
 	}
 	var out, errOut bytes.Buffer
 	operands := []string{s.Project, s.Region}
-	if s.Promotion {
+	deferral := deferralAllowed(s)
+	if s.Promotion || deferral {
 		if _, werr := fmt.Fprintln(stdout, "# "+liveNote(s)); werr != nil {
 			return werr
 		}
 	}
-	if deferralAllowed(s) {
+	if deferral {
 		operands = append(operands, permissionsAllowDeferral)
 	}
 	cmd := d.tool(context.Background(), work, localEnv(d.environ, s.Profile), stepCIPermissions, operands...)
@@ -1105,6 +1115,11 @@ func ciRunPermissions(s ciState, d deps, stdout io.Writer, parent, decl string) 
 		if derr != nil {
 			return errors.Join(errCIPermissionsRun, derr)
 		}
+		// 昇格の合否は、この行では決めない。
+		if n := len(deferredLine.FindAll(out.Bytes(), -1)); deferral && !s.Promotion && n != 1 {
+			return xerrors.Wrapf(errCIPermissionsRun, "延期で除いた要素の数の行が %d 個（1個を期待）", n)
+		}
+
 		return nil
 	case 1:
 		return errors.Join(errCIPermissions, derr)

@@ -10,6 +10,35 @@ Having no opening that accepts anything is the nature of this repository. Config
 ([ADR-0205](docs/adr/0205-module-dependency-policy.md)). Each of these is guarded by checks, and the conventions are
 written down as ADRs instead of being left as tacit knowledge.
 
+## Scope of responsibility
+
+**This repository owns the management platform: it hands over AWS accounts whose foundation is settled, and it governs them.**
+It owns neither the resources that run a service nor business logic.
+
+| Owner | What it owns |
+| --- | --- |
+| This repository (management platform) | The organization and its accounts, account-level and region-level settings, detection, audit evidence, billing, CI authentication, and the handover to the service platform |
+| The service platform repository | The service resources inside the environment accounts ([ADR-0604](docs/adr/0604-state-split-by-apply-role.md) decision 14) |
+| Application repositories | Business logic, presentation, and business data ([ADR-0103](docs/adr/0103-infrastructure-code-gate.md)) |
+
+The responsibilities of this repository are the following.
+
+1. Settle the initial settings of an account, so that the service side can build on them as a foundation.
+2. Handle up front the problems that benchmarks such as CIS raise repeatedly. Deleting the default VPC is one example.
+3. Manage the settings of the accounts it hands over as IaC.
+4. Oversee security, audit evidence, billing, and audit in one place.
+5. Decide the entry points and the upper limits of permissions: CI authentication, human access, break-glass, and the boundaries of the roles handed to the service side.
+6. Keep the handover to the service side as a versioned contract ([ADR-0605](docs/adr/0605-cross-account-values-via-shared-parameter.md)).
+7. Own the account lifecycle, from creation to closure.
+
+**This repository does not directly request changes to individual services.** This is a limit it places on itself, not a lack of ability:
+organization policies and permission boundaries also take effect on the service side.
+
+Among the settings that can exist only once per account or region, those needed whatever service runs on the account belong here, together
+with their initialization. A setting needed only when a particular AWS service is used belongs to the service platform, even if it exists once
+per account. Individual resources built on top of them also belong to the service platform. The three network use cases
+`network-foundation`, `private-aws-access`, and `dns-zone`, together with `modules/vpc/`, are declared here but belong to the service platform side of this line.
+
 ## Current state
 
 **The Terraform implementation consists only of the bootstrap use cases `state-backend` and `deployment-identity`, the use cases `finops` and `network-foundation`, `private-aws-access` for VPC Endpoints, `dns-zone` for the public Hosted Zone, `audit-evidence` that stores the organization trail, `ops-notification` for notifications, the resident-layer use case `image-registry`, `account-baseline` for the safe-side settings of accounts and Regions, and the general modules `modules/s3/`, `modules/kms/`, `modules/log-group/`, `modules/vended-log-group/`, `modules/sns/`, `modules/vpc/`, `modules/default-regions/`, and `modules/project-token/`.** `state-backend` and `deployment-identity` each hold only the part for bootstrap stages 1-4. `state-backend` calls `modules/s3/` and `modules/kms/`; `network-foundation` calls `modules/kms/`, `modules/log-group/`, and `modules/vpc/`; `audit-evidence` calls `modules/kms/` and `modules/vended-log-group/`; `ops-notification` calls `modules/kms/` and `modules/sns/`; and `image-registry` calls `modules/kms/`. `account-baseline` and `deployment-identity` call `modules/default-regions/`. Every use case root that has `variable "project"` (13) calls `modules/project-token/`. The log-archive workload root calls `audit-evidence`; the management, security, log-archive, dev, stg, and prd workload roots call `finops` and `account-baseline`; the dev, stg, and prd workload roots call `image-registry`; and no env calls `network-foundation`, `private-aws-access`, or `dns-zone`. Everything else that exists is the decisions (`docs/adr/`) and the mechanisms that guard them.
@@ -65,6 +94,10 @@ differences between execution environments are expressed only by the launch pref
 ```sh
 make setup-repo    # タグ・ブランチ・ラベル・ルールセット・environment・Private Vulnerability Reporting を初期化する
 ```
+
+**A new AWS organization cannot be brought up today by following the runbooks.** [`docs/setup/admin.md`](docs/setup/admin.md)
+lists where the work stops. The list comes from reading the code and the declarations, and has not been tried in a real
+organization.
 
 **It includes irreversible operations** (bulk tag deletion, moving the default branch). Before running it, read what
 [`scripts/repo/repo-setup/`](scripts/repo/repo-setup/) does.

@@ -242,7 +242,8 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `hotfix-patch` | hotfixブランチ(vX.Y.Z+1)を作成して、デフォルトブランチに設定(現在のタグ基準) |
 | `pr-plan` | Pull Request（PR=）の plan の検査（CHECK=）の job のログから、変わる resource と件数の行を出す（読み取りのみ） |
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
-| `sample-remove-paths-apply` | 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify）の paths を、manifest と印から導いて checks.json へ書く |
+| `sample-remove-paths-apply` | 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
+| `sample-remove-remaining` | [CI] 残っているサンプルと費用の掛かる道具のパスと、一方だけを取り除いて確かめる区分を、GITHUB_OUTPUT の行の形で出す |
 | `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。commit はしない。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |
@@ -271,6 +272,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0603 決定17・18） |
 | `ci-line-poll` | [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0603 決定37・38） |
 | `ci-needs-judge` | [CI] needs のすべての job が success であることの判定 |
+| `ci-verdict` | 線へ merge する前に、Pull Request（PR=）の走るべき検査がすべて成功しているかを1回読み、head を固定した merge のコマンドを出す（GitHub へは書き込まない。宛先の先端の木で打つ） |
 | `deploy-branch-exists` | DEPLOY_ENV のデプロイブランチが在ることを確かめる（読み取りのみ。bootstrap の段4 の apply の前） |
 | `deploy-source-check` | [CI] デプロイブランチへ入る Pull Request の head を検査する（ADR-0603 決定31） |
 | `promotion-compat-check` | [CI] 線の Pull Request の merge の木を、各デプロイブランチの先頭の昇格の受付が読めるかを確かめる（ADR-0603 決定50） |
@@ -348,6 +350,7 @@ Markdown の体裁、ADR の構造、スキルの参照の実在、この文書�
 | `makefiles-readme-check` | .makefiles/README.md のターゲットの表が make target の宣言どおりか検証（書き換えなし） |
 | `md-fix` | Markdown の体裁を自動修正 |
 | `md-lint` | Markdown の体裁を検査 |
+| `notification-response-lint` | Slack へ送る通知と、通知を受けた後の手順書の表が対応するかを検査 |
 | `plan-ref-lint` | 計画文書の外の追跡ファイルが、v1.0.0 で消す計画文書を参照しないかを検査 |
 | `ref-record-lint` | ユースケースと一般 module の README が公式実装の参照記録を持つかを検査 |
 | `skill-lint` | スキルと役が名指しした make target と、スキルが名指ししたスキル / パスの実在を検査 |
@@ -496,9 +499,11 @@ identity root を plan して、その木の評価器で表の全行を CI の r
 `tf-local ci-prepare` が Pull Request の base（`GITHUB_BASE_REF`）が管理アカウントのデプロイブランチ（分岐の宣言）かで決め、昇格なら `CI_LOCK_*` の
 promotion-lock の値を要り、その版が Pull Request の base（`CI_PR_BASE_SHA`）と同じことを確かめる。版の木が評価器を
 持たない導入前の版は、Pull Request の木の `bootstrap-check live-drift` で版の plan に CI の変更が無いことを先に確かめ、
-その版の `plan-permissions` で評価する。通常の昇格（mode が `normal`）でこの段が通ったときだけ、段 `ci-permissions` は本文の
+その版の `plan-permissions` で評価する。昇格では、mode が `normal` でこの段が通ったときだけ、段 `ci-permissions` は本文の
 決まらない policy の延期を許す。回復の昇格（mode が `recovery`）は、promotion-lock を確かめるだけで先行する版の評価を
-免除し、延期を許さない。identity root の plan の入口
+免除し、延期を許さない。昇格でない plan では、そのデプロイブランチへ変更を運ぶ線への Pull Request だと `ci-prepare` が
+確かめたとき（`GITHUB_EVENT_NAME`・`GITHUB_BASE_REF`・分岐の宣言）だけ延期を許し、`bootstrap-check` が除いた要素の数を報告しなければ
+段が落ちる。昇格で要る検査の代わりにはならない（deployment-identity/ADR-0201 決定23）。identity root の plan の入口
 （`ci-plan-<env>-identity`）と apply の入口（`ci-apply-<env>-identity`）は、
 その後に段 `ci-bootstrap-close` を起動して、立ち上げを閉じる順序を判定する。段が要るかは同じく `tf-local ci-prepare` が
 入口の値（plan か apply・env・identity）から決め、apply の入口はその段を通った plan だけを当てる。メンバーの identity root の plan の入口は、
@@ -641,7 +646,7 @@ aws の起動は bootstrap-check が持つ。
 workload root（`env/<ENV>`）の provider の region とし（`account-baseline.mk` の既定の VPC の2つの入口だけは、立ち上げの間に在る identity root（`env/<ENV>/identity`））、`ENV` を `-env` にも渡す。`finops.mk` は `-usecase` に、アカウントの確かめに使う Topic の名前を持つ `usecases/ops-notification` を渡す。`audit-evidence.mk` は log-archive の保管庫と Config の受けの Bucket の読み取りだけの確認と、複製に失敗した版を運ぶ job の作成で、
 region と確認の `-usecase` を log-archive の workload root（`env/log-archive`）とし、`PROFILE` を入口ごとに log-archive か管理アカウントの profile にする。
 `ops-ledger.mk` は log-archive の記録の鍵と Bucket の読み取りだけの確認と、その値を ops の environment の secret に置く手順（`env-secrets`）で、region と `-usecase` を `audit-evidence.mk` と同じ `env/log-archive` とし、log-archive の profile を `PROFILE` で、`env-secrets` は加えて `ENVIRONMENTS`・`REPO` と省ける `REPLACE` を受ける。
-人が渡す値（organization-baseline の `PROFILE`・`ORG_PROFILE`・`DENY_PROFILES`・`MEMBER_ENV`・`OU`・`REPORT_ID`・`IDC_USER`・`ENVIRONMENTS`・`REPO`、bootstrap の `ENVIRONMENTS`・`REPO`、
+人が渡す値（organization-baseline の `PROFILE`・`ORG_PROFILE`・`DENY_PROFILES`・`MEMBER_ENV`・`OU`・`ACTIONS`・`DAYS`・`UNTIL`・`REGIONS`・`MAX_GB`・`REPORT_ID`・`IDC_USER`・`ENVIRONMENTS`・`REPO`、bootstrap の `ENVIRONMENTS`・`REPO`、
 ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone の `PROFILE`・`ENV`・`ZONE`、audit-evidence の `PROFILE`・`SINCE`、ops-ledger の `PROFILE`・`ENVIRONMENTS`・`REPO`）はレシピの本文に埋めず、
 `literal_value` で字面のまま環境変数にして渡す。
 `security-tooling.mk` は security のアカウントで行う手順で、region と `-usecase` を security の workload root（`env/security`）と `usecases/security-tooling` に固定し、`PROFILE` を受ける（`notification-check` は security を読める profile、`sample-findings` と `alarm-notify` は security の break-glass の role の profile、`dlq-read` は読み手の permission set の profile）。`macie-members` は加えて管理アカウントの `ORG_PROFILE` を、`alarm-notify` は省ける `KIND` を受ける。
@@ -650,9 +655,19 @@ ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone �
 `ec2-report` と `-check` は `MEMBER_ENV` か `OU` のちょうど1つを、`-check` は加えて `ec2-report` が出した ReportId を `REPORT_ID` で受ける。
 3.15 の手順3 の `ec2-impact` は、`MEMBER_ENV` のメンバーアカウントの read-only の permission set の profile を `PROFILE` で、資格情報のアカウントの ID を組織から引く管理アカウントの read-only の permission set の profile を `ORG_PROFILE` で、`MEMBER_ENV` と受ける。
 3.15 の手順5 の `ec2-defaults-check` は、`ec2-impact` と同じ `PROFILE`・`ORG_PROFILE`・`MEMBER_ENV` を受け、`IDS` を受けない。
+SCP・RCP で拒む範囲を広げる前の調べの `policy-usage` は、security のアカウントの read-only の permission set の profile を `PROFILE` で、管理アカウントのものを `ORG_PROFILE` で、調べる env を `MEMBER_ENV` で、拒む予定の Action をコンマ区切りの `ACTIONS` で受ける。`DAYS`（省けば90）・`UNTIL`（終わりの時刻。UTC）・`REGIONS`（省けば使うリージョン）・`MAX_GB` は省ける。料金は走査した量に掛かるので、見積もりを覆う `MAX_GB` が無ければ、見積もりを出し、検索せずに失敗で終える。出力は role の名前と時刻を含むので、公開しない。
 3.12 の手順9 の `output-read-check` は、`MEMBER_ENV` のアカウントの `terraform-plan` の permission set の一時の profile を `PROFILE` で、全文を読めないことを確かめる相手の profile をコンマ区切りの `DENY_PROFILES` で受け、region を `MEMBER_ENV` の identity root（`env/<MEMBER_ENV>/identity`）の provider の region にする。
 `IDS` と `REPLACE` は `1` のときだけ効く。書き込みの前の確かめ・差分・確認の入力と aws・gh の起動は `scripts/aws/setup` が持つ
 （0702 決定26・27）。端末からの入力を読むので、ホストで起動する。
+
+次の入口は、移行より前から在る組織の、一度きりの移行のためのものである。新しい組織では起動しない。
+
+| 入口 | 外してよい条件 |
+| --- | --- |
+| `setup-ops-notification-us-east-1-retire` | 6つのアカウントすべてで成功で終わり、旧い鍵それぞれの削除が完了した記録が在る。鍵の ID は、旧い Topic と alias の両方が無くなる前に控える。両方が無くなると、この入口からは鍵を辿れない |
+| `setup-state-backend-output-key-versions`、`setup-state-backend-output-key-retire` | 退役した9本の鍵の削除が完了した記録が在り、どの identity root も退役した鍵を名指していない。入口が確かめるのは削除の予約までである。予約のときに鍵ごとの ID・アカウント・リージョンを控え、予定日の後にその値で `aws kms describe-key` を走らせて、9本とも `NotFoundException` になったことを記録する |
+
+入口を外す変更は、それを呼ぶ手順書の手順も一緒に外す。
 
 <!-- BEGIN_MAKE_TARGETS setup/ -->
 
@@ -676,6 +691,7 @@ ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone �
 | `setup-bootstrap-anomaly-tag` | 2-4: AWS services monitor とその通知に tag &lt;project&gt;:bootstrap を付ける |
 | `setup-bootstrap-contacts` | 2-1: 主の連絡先と、BILLING・OPERATIONS・SECURITY の代替連絡先を入力して置く |
 | `setup-bootstrap-env-secrets` | 段4・段5: admin の environment に secret AWS_ACCOUNT_ID（資格情報のアカウントの ID）を置く。在れば書かない（ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
+| `setup-bootstrap-state-bucket` | 段1: state Bucket を作り、Public Access Block と版管理を置く。途中で止まった後は、足りないものだけを置く |
 | `setup-dns-zone-delegation-values` | 3.2: 子の zone の NS と DS を、prd の delegations に書く形で出す（PROFILE=&lt;そのアカウントの profile&gt; ENV=&lt;dev か stg&gt; ZONE=&lt;zone の名前&gt;、DS に12桁続く数字が在れば IDS=1） |
 | `setup-dns-zone-ksk-activate` | 4 手順3: ACTION_NEEDED の KSK を、KMS の鍵が要件に合うときだけ有効に戻す（PROFILE=&lt;profile&gt; ENV=&lt;env&gt; ZONE=&lt;zone&gt;） |
 | `setup-dns-zone-registrar-ds` | 3.4: registrar の NS の切り替えが行き渡った後に、Route 53 Domains の registrar に KSK の DS を足す（PROFILE=&lt;prd の profile&gt; ENV=prd ZONE=&lt;apex_domain&gt;） |
@@ -716,6 +732,7 @@ ops-notification・account-baseline・finops の `PROFILE`・`ENV`、dns-zone �
 | `setup-organization-baseline-member-env-secrets` | メンバーの立ち上げ: メンバーの environment に secret AWS_ACCOUNT_ID（組織の &lt;project&gt;-&lt;env&gt; のアカウントの ID。admin の environment は組織の管理アカウントの ID）を置く。在れば書かない（PROFILE=&lt;管理アカウントの profile&gt; ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
 | `setup-organization-baseline-organization-check` | 3.2: 組織の機能、Root の policy の種類、Root の直下の OU、IAM の組織の機能が宣言どおりである（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-output-read-check` | 3.12 手順9: MEMBER_ENV のアカウントで、plan と apply の出力の全文を terraform-plan の role が取り出せ、DENY_PROFILES の role が AccessDenied で読めず、terraform-plan の role が identity root の state を読めない（PROFILE=&lt;terraform-plan の一時の profile&gt;、DENY_PROFILES=&lt;そのアカウントの read-only の profile&gt;[,&lt;管理アカウントでは organization_admin の一時の profile&gt;]、MEMBER_ENV=&lt;env&gt;） |
+| `setup-organization-baseline-policy-usage` | SCP・RCP で拒む範囲を広げる前の調べ: MEMBER_ENV のアカウントが受けた、拒む予定の Action の事象を、組織の trail の記録から読む。走査の量の見積もりを出し、MAX_GB がそれ以上のときだけ調べる（PROFILE=&lt;security の read-only の profile&gt;、ORG_PROFILE=&lt;管理アカウントの read-only の profile&gt;、MEMBER_ENV=&lt;env&gt;、ACTIONS=&lt;service&gt;:&lt;Action&gt;,...、省ける DAYS・UNTIL・REGIONS・MAX_GB） |
 | `setup-organization-baseline-ram-sharing` | 3.11: RAM の組織との共有を有効にする（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-ram-sharing-check` | 3.11 の確認: RAM の組織との共有が有効で、その service-linked role が在る（PROFILE=&lt;profile&gt;） |
 | `setup-organization-baseline-service-access` | 3.9: サービスの信頼アクセス（CloudTrail・Config・Access Analyzer・EC2）を有効にする（PROFILE=&lt;profile&gt;） |

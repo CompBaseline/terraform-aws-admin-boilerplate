@@ -31,6 +31,8 @@ module "finops" {
   notification_topic_arn = module.ops_notification.topic_arn
   monthly_budget_usd     = 100
   anomaly_threshold_usd  = 100
+
+  service_cost_tag_active = false
 }
 
 data "aws_region" "current" {}

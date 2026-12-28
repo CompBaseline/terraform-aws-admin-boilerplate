@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -206,6 +207,43 @@ func present(root string, ds []domain, files []string, lang choice) ([]domain, e
 		}
 	}
 	return out, nil
+}
+
+// runRemaining は、サンプルと licensed の区分ごとに、残っている domain のパスを `<区分>_paths=<空白で並べたパス>` の行で、
+// その区分だけを取り除いてもほかの区分（言語を含む）が残る区分の名前を `alone=<空白で並べた区分>` の行で w へ書きます。
+// 取り除きの検査が、一方の区分だけを取り除いて確かめる区分を選ぶために読む。そういう区分が無ければ `alone=none` ——
+// 空にすると、読み手が値を受け取れなかったときと見分けられない。
+//
+// domain のパスは全部在るか全部無いかのどちらかで、一部だけ在るか、パスが無いのに印が残れば errMissingPath。言語も含めて
+// どの区分も残っていないのに取り除く道具だけが在れば errNoRemaining。
+func runRemaining(root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
+	rest, err := remaining(root, ds, list, "")
+	if err != nil {
+		return err
+	}
+	byClass := groupByClass(rest)
+	left := len(rest) - len(byClass[classRemover])
+	if left == 0 {
+		return errNoRemaining
+	}
+	var b strings.Builder
+	var alone []string
+	for _, c := range []string{classSample, classLicensed} {
+		paths, err := deletePaths(root, byClass[c])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&b, "%s_paths=%s\n", c, strings.Join(paths, " "))
+		if len(byClass[c]) > 0 && left > len(byClass[c]) {
+			alone = append(alone, c)
+		}
+	}
+	if len(alone) == 0 {
+		alone = []string{"none"}
+	}
+	fmt.Fprintf(&b, "alone=%s\n", strings.Join(alone, " "))
+	fmt.Fprint(w, b.String())
+	return nil
 }
 
 // anyPath は、paths のどれかがパスそのものとして在るかを返します。リンク先をたどらない —— 先の無いリンクも、残った

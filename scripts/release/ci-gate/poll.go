@@ -38,13 +38,18 @@ var (
 	errTimeout = xerrors.New("走るべき検査が時間内に完了しません")
 )
 
+const workflowsPrefix = ".github/workflows/"
+
 // expectation は、gate が run を待つ検査1つ。path は workflow のファイルのリポジトリ直下からのパス、should は走るべきか、
-// required は合否に数えるか。
+// required は合否に数えるか。call は、ほかの検査とまとめて起動する検査だけが持ち、まとめる workflow の中でその検査を呼ぶ job の id。
+// called は、その検査の宣言の workflow のパス。
 type expectation struct {
 	name     string
 	path     string
 	required bool
 	should   bool
+	call     string
+	called   string
 }
 
 // expectations は、d のすべての検査を宣言の順に返し、should に在るものを走るべきとする。ほかの検査とまとめて起動する
@@ -52,11 +57,11 @@ type expectation struct {
 func expectations(d checksdecl.Decl, should []string) []expectation {
 	out := make([]expectation, 0, len(d.Checks))
 	for _, c := range d.Checks {
-		wf := c.Workflow
+		e := expectation{name: c.Name, path: workflowsPrefix + c.Workflow, required: c.IsRequired(), should: slices.Contains(should, c.Name)}
 		if g := checktriggers.GroupWorkflow(c); g != "" {
-			wf = g
+			e.path, e.call, e.called = workflowsPrefix+g, checksdecl.CallerJob(c.Name), e.path
 		}
-		out = append(out, expectation{name: c.Name, path: ".github/workflows/" + wf, required: c.IsRequired(), should: slices.Contains(should, c.Name)})
+		out = append(out, e)
 	}
 	return out
 }

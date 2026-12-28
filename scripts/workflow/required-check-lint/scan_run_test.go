@@ -10,6 +10,7 @@ import (
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/harden"
+	"scripts/lib/yamlnode"
 )
 
 var scanTreeTool = scanTool(scanTreePush, "", scanUploadStep)
@@ -222,7 +223,7 @@ func Test_scanRun_jobRules(t *testing.T) {
 			t.Parallel()
 			r, d, sites := scanRunOf(t, scanBranches, c.wf)
 			require.Len(t, sites, 1)
-			_, top := lookup(d.root, "permissions")
+			_, top := yamlnode.Lookup(d.root, "permissions")
 			r.jobRules(d, sites[0].job, top)
 			assert.Equal(t, c.want, nilIfEmpty(runHits(r)))
 		})

@@ -70,11 +70,11 @@ The management account's workload root and the CI roles need Budgets and Cost Ex
 ## Deviation from the official recommendation
 
 - Recommendation departed from: the second half (budgets per workload) of AWS Well-Architected COST01-BP05 "Set a budget for the overall account spend, and a budget for the workload by using tags"
-- Reason: cutting budgets per workload means passing tag names and values to the budget filters (`cost_filter`, `filter_expression`) in the Provider and API representation as they are (repository-wide/ADR-0204 (no-generic-escape-hatch)). The operation that activates tags as cost allocation tags is also outside this use case
-- Use case constraint: one account holds only one env (repository-wide/ADR-0604 (state-split-by-apply-role) decision 1). The budget for the whole account's cost becomes that env's budget
+- Reason: cutting budgets per workload means passing tag names and values to the budget filters (`cost_filter`, `filter_expression`) in the Provider and API representation as they are (repository-wide/ADR-0204 (no-generic-escape-hatch)). This use case holds the cost allocation tag that separates services for viewing (finops/ADR-0002), but does not cut budgets by it
+- Use case constraint: one account holds only one env (repository-wide/ADR-0604 (state-split-by-apply-role) decision 1). The budget for the whole account's cost becomes that env's budget. One env can hold several services, and finops/ADR-0002 separates their costs for viewing only
 - Impact: for cost, the budget does not detect overruns per part within one account. The `SERVICE` monitor watches per-service anomalies. There is no impact on security or availability
-- Alternatives: the option of receiving tag names and values as typed inputs and building the filters. It would assume the activation of cost allocation tags, and is not adopted
-- Conditions for revisiting: when a configuration that places several workloads in one account is made supported. When the tag conventions are decided as typed inputs
+- Alternatives: the option of receiving tag names and values as typed inputs and building the filters. This use case would have to hold the amount, the destination and the list of services, and it is not adopted (finops/ADR-0002)
+- Conditions for revisiting: when detecting overruns per service becomes necessary. When the service names are received as typed inputs
 
 ## Conditions for revisiting
 

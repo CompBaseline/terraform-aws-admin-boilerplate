@@ -29,6 +29,8 @@ const (
 	// SelectRemoval は、サンプルを取り除いた後の木を検査する検査を、path ではなく変更が取り除きに関わるかで選ぶ印
 	// （ADR-0603 決定17）。
 	SelectRemoval = "removal"
+	// SelectRemovalTool は、取り除いた後の木を検査する検査のうち、取り除きの機構を変えるときにだけ選ぶものの印。
+	SelectRemovalTool = "removal-tool"
 )
 
 var (
@@ -43,7 +45,7 @@ var (
 
 	declKeys = map[string]bool{
 		"checks": true, "name": true, "workflow": true, "paths": true, "scope": true, "required": true, "plan_env": true,
-		"bases": true, "contexts": true, "parts": true, "select": true, "removable": true,
+		"bases": true, "contexts": true, "parts": true, "select": true, "removable": true, "successor": true,
 	}
 )
 
@@ -62,11 +64,15 @@ type Check struct {
 	// Parts は、検査の workflow が [SelectJob] で選び、step ごとに走らせる部分。持つ検査の Paths は、部分の Paths の和
 	// （[UnionPaths]）に一致させる。
 	Parts []Part `json:"parts,omitempty"`
-	// Select は、paths に代わる選び方。値は [SelectRemoval] だけで、持つ検査は [Change.RemovalTouched] で走る。
+	// Select は、paths に代わる選び方。値は [SelectRemoval] か [SelectRemovalTool] で、持つ検査は
+	// [Change.RemovalTouched] か [Change.RemovalToolTouched] で走る。
 	Select string `json:"select,omitempty"`
 	// Removable は、この検査を宣言から外す Pull Request を gate が通してよい理由（ADR-0603 決定18）。無ければ通さない。gate は
 	// base の宣言の値を読むので、印を足す Pull Request と外す Pull Request は分かれる。
 	Removable Reason `json:"removable,omitempty"`
+	// Successor は、Removable と一緒にだけ置く、同じ検査を引き継ぐ検査の名前。gate は base の値を読み、外す Pull Request の木で
+	// [HandoverGaps] が空であることを求める。引き継ぐ検査は、その Pull Request で足してよい。
+	Successor CheckName `json:"successor,omitempty"`
 }
 
 // Part は、検査の job の中の、自分の入力が変わったときだけ走る step の組1つ。Name は宣言の中で検査の名前とも他の部分の
@@ -149,6 +155,9 @@ func Parse(raw []byte) (Decl, error) {
 		if err := validSelect(c, at); err != nil {
 			return Decl{}, err
 		}
+		if err := validSuccessor(c, at); err != nil {
+			return Decl{}, err
+		}
 		for _, p := range c.Paths {
 			if err := ValidateGlob(p); err != nil {
 				return Decl{}, at("%v", err)
@@ -171,8 +180,8 @@ func validSelect(c Check, at func(string, ...any) error) error {
 	switch {
 	case c.Select == "":
 		return nil
-	case c.Select != SelectRemoval:
-		return at("select は %q だけです", SelectRemoval)
+	case c.Select != SelectRemoval && c.Select != SelectRemovalTool:
+		return at("select は %q か %q です", SelectRemoval, SelectRemovalTool)
 	case len(c.Paths) > 0:
 		return at("select を持つ検査の paths は空の配列にします")
 	case c.Parts != nil || c.PlanEnv != "":
@@ -265,23 +274,33 @@ func sameSet(a, b []string) bool {
 	return true
 }
 
-// PartRef は、検査 check の部分 part を、[SelectJob] の出力 run と、束の workflow の step の選びで名指す字面。
+// PartRef は、検査 check の部分 part を、選びの出力 run と、束の workflow の step の選びで名指す字面。
 func PartRef(check, part string) string { return check + ":" + part }
 
-// SelectJob は、変更から走らせる検査か部分を選ぶ job の id。選んだものの JSON の配列を、出力 run に書く。
+// SelectJob は、変更から走らせる検査を選ぶ job の id。選んだものの JSON の配列を、出力 run に書く。
 const SelectJob = "select"
 
 // SelectedRun は、[SelectJob] を needs に持つ job が、選びを読む式。Pull Request でない起動と、取り除いた後の木での起動では
 // 空になる。
 const SelectedRun = "needs." + SelectJob + ".outputs.run"
 
-// Selection は、検査か部分の名前 name が選ばれたかの式。選びが空なら真で、全部を走らせる。
-func Selection(name string) string {
-	return SelectedRun + " == '' || contains(fromJSON(" + SelectedRun + "), '" + name + "')"
+// SelectStep は、選びを出力 run に書く step の id。
+const SelectStep = "changes"
+
+// PartsRun は、束の workflow の job が、自分の [SelectStep] の選びを読む式。空になる起動は [SelectedRun] と同じ。
+const PartsRun = "steps." + SelectStep + ".outputs.run"
+
+// Selection は、検査 name が選ばれたかの式。選びが空なら真で、全部を走らせる。
+func Selection(name string) string { return selectionIn(SelectedRun, name) }
+
+func selectionIn(run, name string) string {
+	return run + " == '' || contains(fromJSON(" + run + "), '" + name + "')"
 }
 
 // PartSelection は、束の workflow で部分 part の step の if: の末尾に && で置く選びの式。
-func PartSelection(check, part string) string { return "(" + Selection(PartRef(check, part)) + ")" }
+func PartSelection(check, part string) string {
+	return "(" + selectionIn(PartsRun, PartRef(check, part)) + ")"
+}
 
 // Unit は、宣言の検査か部分の名前 name の、paths と、それを走らせる workflow を返します。無ければ ok が false。
 func (d Decl) Unit(name string) (paths []string, workflow string, ok bool) {
