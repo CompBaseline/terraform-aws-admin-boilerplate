@@ -1,6 +1,7 @@
 package plan.env_deployment_identity_wildcard_allows_test
 
 import data.plan.env_deployment_identity_wildcard_allows as p
+import data.plan.lib
 
 prefix := "module.deployment_identity.module.github_oidc"
 
@@ -458,4 +459,88 @@ test_combo_document_shapes if {
 	not has(missing, "[PLAN-WCA-00]")
 	count(msgs_of(both([single_statement(wildcard)], []), [r1], [])) == 0
 	has(msgs_of(both([single_statement(object.union(wildcard, {"Action": "kms:Decrypt"}))], []), [r1], []), "[PLAN-WCA-04] env-a-identity")
+}
+
+# b の root が無い木でも、宣言には a と b の両方を残す。
+only_a(d) := object.union(object.remove(d, ["env_mock_roots"]), {"env_mock_roots": object.remove(env_roots, ["env-b-identity"])})
+
+without_b(inp, d) := msgs if {
+	msgs := p.deny with input as inp with data.policy_plan as only_a(d) with data.policy_env as {"unplaced_envs": ["b"]}
+}
+
+both_roots := row("aws_iam_role_policy.this[\"cleanup\"]", "ReadKeys", ["env-a-identity", "env-b-identity"], "R1")
+
+only_b := row("aws_iam_role_policy.this[\"cleanup\"]", "ReadKeys", ["env-b-identity"], "R1")
+
+test_pass_unplaced_root_is_not_matched if {
+	inp := [file("env-a-identity", [inline("cleanup", [wildcard])])]
+	count(without_b(inp, decl_with([both_roots], []))) == 0
+	count(without_b([file("env-a-identity", [])], decl_with([only_b], []))) == 0
+}
+
+test_violation_placed_root_in_a_mixed_row if {
+	d := decl_with([both_roots], [])
+	has(without_b([file("env-a-identity", [])], d), "[PLAN-WCA-04] env-a-identity: aws_iam_role_policy.this[\"cleanup\"] の ReadKeys の文が 0 件です")
+	changed := object.union(wildcard, {"Action": "kms:Decrypt"})
+	has(without_b([file("env-a-identity", [inline("cleanup", [changed])])], d), "[PLAN-WCA-04] env-a-identity")
+	has(without_b([], d), "[PLAN-WCA-00] identity root env-a-identity の入力が 0 件です")
+}
+
+test_violation_unresolved_symbol_of_an_unplaced_root if {
+	d := json.patch(decl_with([both_roots], []), [{"op": "remove", "path": "/deployment_identity_wildcard_allows/root_values/env-b-identity/account_id"}])
+	msgs := without_b([file("env-a-identity", [inline("cleanup", [wildcard])])], d)
+	count([m | some m in msgs; startswith(m, "[PLAN-WCA-04]"); contains(m, "root env-b-identity の root_values で置き換えられません")]) > 0
+}
+
+test_violation_placed_root_dropped_from_a_row if {
+	widened := object.union(wildcard, {"Resource": "*"})
+	has(without_b([file("env-a-identity", [inline("cleanup", [widened])])], decl_with([only_b], [])), "[PLAN-WCA-04] env-a-identity: aws_iam_role_policy.this[\"cleanup\"] の ReadKeys（basis R1）が Resource の * を持ちますが")
+}
+
+test_violation_undeclared_statement_in_placed_root if {
+	has(without_b([file("env-a-identity", [inline("cleanup", [wildcard])])], decl_with([only_b], [])), "[PLAN-WCA-01]")
+}
+
+# 置いてある env の root を、plan を取る宣言か、この宣言の片方だけから外すと落ちる。
+test_violation_root_dropped_from_one_declaration if {
+	inp := [file("env-a-identity", [inline("cleanup", [wildcard])])]
+	has(msgs_under(inp, only_a(decl_with([r1], []))), "[PLAN-WCA-00] 宣言")
+	narrowed := object.union(decl_with([r1], []).deployment_identity_wildcard_allows, {"roots": ["env-a-identity"]})
+	d := object.union(object.remove(decl_with([r1], []), ["deployment_identity_wildcard_allows"]), {"deployment_identity_wildcard_allows": object.union(object.remove(narrowed, ["root_values"]), {"root_values": object.remove(root_values, ["env-b-identity"])})})
+	has(msgs_under(both([inline("cleanup", [wildcard])], []), d), "[PLAN-WCA-00] 宣言")
+}
+
+test_violation_no_placed_root if {
+	d := object.union(object.remove(decl_with([r1], []), ["env_mock_roots"]), {"env_mock_roots": {}})
+	msgs := p.deny with input as [] with data.policy_plan as d with data.policy_env as {"unplaced_envs": ["a", "b"]}
+	has(msgs, "[PLAN-WCA-00] 宣言")
+}
+
+test_violation_unplaced_root_without_values if {
+	w := decl_with([r1], []).deployment_identity_wildcard_allows
+	d := object.union(object.remove(decl_with([r1], []), ["deployment_identity_wildcard_allows"]), {"deployment_identity_wildcard_allows": object.union(object.remove(w, ["root_values"]), {"root_values": object.remove(root_values, ["env-b-identity"])})})
+	has(without_b([file("env-a-identity", [inline("cleanup", [wildcard])])], d), "[PLAN-WCA-00] 宣言")
+}
+
+stage_roots := {"env-admin-identity": {}, "env-security": {}}
+
+unplaced(root, env) if lib.unplaced_root(root) with data.policy_env as env with data.policy_plan as {"env_mock_roots": stage_roots}
+
+test_unplaced_env_roots if {
+	every root in ["env-dev", "env-dev-identity"] { unplaced(root, {"unplaced_envs": ["dev"]}) }
+}
+
+# 名前の一部が同じ root と、env の root でない名前は外さない。
+test_other_names_are_placed if {
+	every root in ["env-dev2", "env-dev-other", "dev", "env-admin-identity", "env-stg"] { not unplaced(root, {"unplaced_envs": ["dev"]}) }
+}
+
+test_declared_plan_root_is_placed if {
+	not unplaced("env-security", {"unplaced_envs": ["security"]})
+	unplaced("env-security-identity", {"unplaced_envs": ["security"]})
+}
+
+# 一覧が無いか、文字列だけの配列でなければ、どの root も外さない。
+test_missing_or_malformed_list_excludes_nothing if {
+	every env in [{}, {"unplaced_envs": null}, {"unplaced_envs": "dev"}, {"unplaced_envs": [["dev"], 1]}, {"unplaced_envs": ["dev", 1]}, {"unplaced_envs": {"x": "dev"}}] { not unplaced("env-dev", env) }
 }

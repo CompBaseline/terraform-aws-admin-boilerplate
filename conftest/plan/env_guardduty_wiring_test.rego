@@ -1,6 +1,6 @@
 package plan.env_guardduty_wiring_test
 
-import data.plan.env_guardduty_wiring as p
+import data.plan.env_guardduty_wiring as policy
 import data.plan.fixture
 
 d := data.policy_plan.guardduty_wiring
@@ -30,6 +30,13 @@ bucket_policy(statements) := {
 location := {"Sid": "AWSGuardDutyGetBucketLocation", "Effect": "Allow", "Action": "s3:GetBucketLocation", "Resource": "arn:aws:s3:::b", "Condition": ok_condition}
 
 ok_policy := bucket_policy([location, write_statement(ok_condition)])
+
+# 途中の木では実物の env_mock_roots に root が無いので、照合に要る root をここで持つ。
+mock_roots := {r: {"dir": replace(r, "env-", "env/"), "namespaces": ["plan.env_guardduty_wiring"]} | some r in ["env-security", "env-log-archive"]}
+
+p := {"deny": msgs} if {
+	msgs := policy.deny with data.policy_plan.env_mock_roots as mock_roots
+}
 
 inputs(dests, policies) := [file(d.security_root, dests), file(d.log_archive_root, policies)]
 
@@ -80,7 +87,7 @@ test_violation_declaration_malformed if {
 }
 
 test_violation_declared_root_without_the_namespace if {
-	msgs := p.deny with input as ok with data.policy_plan.env_mock_roots["env-log-archive"].namespaces as []
+	msgs := policy.deny with input as ok with data.policy_plan.env_mock_roots as object.union(mock_roots, {"env-log-archive": {"dir": "env/log-archive", "namespaces": []}})
 	fixture.has("[PLAN-GDW-00] 宣言 guardduty_wiring・env_mock_roots・plan_format_version の形が違います", msgs)
 }
 
@@ -298,4 +305,51 @@ test_violation_region_unknown if {
 	fixture.has(sprintf("[PLAN-GDW-01] tmp/tf-policy/run/env/inputs/%s.json: リージョン %s の書き出し先", [d.security_root, d.regions[0]]), msgs)
 	fixture.has(sprintf("[PLAN-GDW-01] tmp/tf-policy/run/env/inputs/%s.json: %s[%q] のリージョン null は", [d.security_root, d.destination, d.regions[0]]), msgs)
 	not fixture.has("[PLAN-GDW-01] tmp/tf-policy/run/env/inputs/env-security.json: module.security_tooling.module.finding_export.aws_guardduty_publishing_destination.this[\"ap-northeast-1\"] の destination_arn", msgs)
+}
+
+# 途中の木でも、guardduty_wiring の宣言には送り手と受け手の両方を残す。
+placing(roots) := json.patch(data.policy_plan, [{"op": "replace", "path": "/env_mock_roots", "value": {r: e | some r, e in mock_roots; r in roots}}])
+
+at_stage(inp, roots, unplaced) := msgs if {
+	msgs := policy.deny with input as inp with data.policy_plan as placing(roots) with data.policy_env as {"unplaced_envs": unplaced}
+}
+
+test_pass_neither_root_placed if {
+	count(at_stage([], [], ["security", "log-archive"])) == 0
+}
+
+test_violation_malformed_declaration_while_neither_placed if {
+	broken := json.patch(placing([]), [{"op": "remove", "path": "/guardduty_wiring/statement"}])
+	msgs := policy.deny with input as [] with data.policy_plan as broken with data.policy_env as {"unplaced_envs": ["security", "log-archive"]}
+	fixture.has("[PLAN-GDW-00] 宣言", msgs)
+}
+
+# 受け手だけを置いた木でも、受け手の側の条件は照らす。
+test_only_log_archive_placed if {
+	roots := [d.log_archive_root]
+	count(at_stage([file(d.log_archive_root, [ok_policy])], roots, ["security"])) == 0
+	fixture.has("[PLAN-GDW-02]", at_stage([file(d.log_archive_root, [])], roots, ["security"]))
+	wrong := bucket_policy([location, write_statement({"StringEquals": {"aws:SourceAccount": "other", "aws:SourceArn": d.source_arns}})])
+	fixture.has("[PLAN-GDW-02]", at_stage([file(d.log_archive_root, [wrong])], roots, ["security"]))
+	fixture.has(sprintf("[PLAN-GDW-00] 入力に root %s の plan が 0 件", [d.log_archive_root]), at_stage([], roots, ["security"]))
+}
+
+test_violation_only_security_placed if {
+	msgs := at_stage([file(d.security_root, ok_destinations)], [d.security_root], ["log-archive"])
+	fixture.has("[PLAN-GDW-00] 書き出しの送り手の env-security だけが在り", msgs)
+	count(msgs) == 1
+}
+
+test_violation_placed_root_dropped_from_env_mock_roots if {
+	msgs := policy.deny with input as ok with data.policy_plan as placing([d.log_archive_root]) with data.policy_env as {"unplaced_envs": []}
+	fixture.has("[PLAN-GDW-00] 宣言", msgs)
+}
+
+# 宣言の root を置いていない env の root へ向けて、照合を外せない。
+test_violation_declaration_points_at_another_root if {
+	every key in ["security_root", "log_archive_root"] {
+		moved := json.patch(placing(object.keys(mock_roots)), [{"op": "replace", "path": sprintf("/guardduty_wiring/%s", [key]), "value": "env-dev"}])
+		msgs := policy.deny with input as ok with data.policy_plan as moved with data.policy_env as {"unplaced_envs": ["dev"]}
+		fixture.has("[PLAN-GDW-00] 宣言", msgs)
+	}
 }

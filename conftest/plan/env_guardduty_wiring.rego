@@ -19,6 +19,13 @@ strings_array(xs) if {
 	count({x | some x in xs}) == count(xs)
 }
 
+# 送り手と受け手の root。宣言から選べると、置いていない env の root を指して照合を外せる。
+security_root := "env-security"
+
+log_archive_root := "env-log-archive"
+
+placed_roots := {r | some r in {security_root, log_archive_root}; not lib.unplaced_root(r)}
+
 well_formed_decl if {
 	is_object(decl)
 	object.keys(decl) == {"security_root", "destination", "regions", "destination_arn", "log_archive_root", "bucket_policy", "statement", "source_account", "source_arns"}
@@ -26,9 +33,10 @@ well_formed_decl if {
 	strings_array(decl.regions)
 	strings_array(decl.source_arns)
 	lib.address_type(decl.destination)
-	decl.security_root != decl.log_archive_root
+	decl.security_root == security_root
+	decl.log_archive_root == log_archive_root
 	is_object(env_roots)
-	every r in [decl.security_root, decl.log_archive_root] { "plan.env_guardduty_wiring" in object.get(object.get(env_roots, r, {}), "namespaces", []) }
+	every r in placed_roots { "plan.env_guardduty_wiring" in object.get(object.get(env_roots, r, {}), "namespaces", []) }
 	is_string(want_version)
 }
 
@@ -64,12 +72,12 @@ changes_in(f) := [rc |
 
 deny contains msg if {
 	not well_formed_decl
-	msg := "[PLAN-GDW-00] 宣言 guardduty_wiring・env_mock_roots・plan_format_version の形が違います（guardduty_wiring は security_root・destination・regions・destination_arn・log_archive_root・bucket_policy・statement・source_account・source_arns だけを持ち、2つの root が env_mock_roots に在り plan.env_guardduty_wiring を掛け、plan_format_version が文字列）"
+	msg := "[PLAN-GDW-00] 宣言 guardduty_wiring・env_mock_roots・plan_format_version の形が違います（guardduty_wiring は security_root・destination・regions・destination_arn・log_archive_root・bucket_policy・statement・source_account・source_arns だけを持ち、security_root は env-security、log_archive_root は env-log-archive で、置いていない env の root のほかは env_mock_roots に在り plan.env_guardduty_wiring を掛け、plan_format_version が文字列）"
 }
 
 deny contains msg if {
 	well_formed_decl
-	some root in [decl.security_root, decl.log_archive_root]
+	some root in placed_roots
 	n := count(files_of(root))
 	n != 1
 	msg := sprintf("[PLAN-GDW-00] 入力に root %s の plan が %d 件です（ちょうど1件を求めます）", [root, n])
@@ -77,7 +85,7 @@ deny contains msg if {
 
 deny contains msg if {
 	well_formed_decl
-	some root in [decl.security_root, decl.log_archive_root]
+	some root in placed_roots
 	some f in files_of(root)
 	not f.contents.plan_format_version == want_version
 	msg := sprintf("[PLAN-GDW-00] %s: plan_format_version が %s ではありません（入力の形が変わった可能性があります）", [f.path, want_version])
@@ -85,10 +93,17 @@ deny contains msg if {
 
 deny contains msg if {
 	well_formed_decl
-	some root in [decl.security_root, decl.log_archive_root]
+	some root in placed_roots
 	some f in files_of(root)
 	not is_array(f.contents.resource_changes)
 	msg := sprintf("[PLAN-GDW-00] %s: resource_changes が配列ではありません", [f.path])
+}
+
+deny contains msg if {
+	well_formed_decl
+	security_root in placed_roots
+	not log_archive_root in placed_roots
+	msg := sprintf("[PLAN-GDW-00] 書き出しの送り手の %s だけが在り、受け手の %s がありません", [security_root, log_archive_root])
 }
 
 # 同じリージョンに別の address の書き出し先が増えても数える。

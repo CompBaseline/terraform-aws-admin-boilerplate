@@ -408,6 +408,7 @@
         "scripts/lib/mdscan/**",
         "scripts/lib/misetoml/**",
         "scripts/lib/ownedattrs/**",
+        "scripts/lib/pendingenvs/**",
         "scripts/lib/policyresult/**",
         "scripts/lib/publicdiag/**",
         "scripts/lib/regotest/**",
