@@ -245,6 +245,9 @@ func runContract(args []string, out io.Writer) error {
 	return nil
 }
 
+// eventLine は、起動のイベントの契約の行の種類。
+const eventLine = "event "
+
 // contractLines は、runContract が出す行の本体。output の鍵は outputLines から取り、gate が書く鍵と別に持たない。
 func contractLines() []string {
 	lines := make([]string, 0, len(applyJobs)+7)
@@ -252,9 +255,9 @@ func contractLines() []string {
 		lines = append(lines, "job "+applyWorkflow+" "+j)
 	}
 	lines = append(lines, "job "+gateWorkflow+" "+gateJob,
-		"event "+applyWorkflow+" "+ghactions.ApplyEvent,
-		"event "+gateWorkflow+" "+gateEvent,
-		"event "+recoveryWorkflow+" "+recoveryEvent,
+		eventLine+applyWorkflow+" "+ghactions.ApplyEvent,
+		eventLine+gateWorkflow+" "+gateEvent,
+		eventLine+recoveryWorkflow+" "+recoveryEvent,
 		"artifact-file "+gateWorkflow+" "+lockFile,
 		"artifact-name "+gateWorkflow+" "+artifactNameExpr,
 		"run-name "+recoveryWorkflow+" "+recoveryRunName)

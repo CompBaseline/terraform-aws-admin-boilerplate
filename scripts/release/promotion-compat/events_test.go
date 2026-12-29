@@ -244,6 +244,48 @@ func Test_applyJobReasons(t *testing.T) {
 	assert.Empty(t, applyJobReasons("none.yaml", []string{"x"}, wfOf(okFiles())), "読めない workflow は eventResult が述べる")
 }
 
+func Test_entryLines(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		r      result
+		lines  []string
+		reason string
+	}{
+		"成功なら契約の行を返す": {r: result{out: "promotion-lock: contract a b\nほかの行\n"}, lines: []string{"a b"}},
+		"失敗なら行を返さず理由": {r: result{out: "promotion-lock: contract a b\nx\n", code: 1}, reason: "先頭の promotion-lock contract が失敗しました: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := okTools()
+			f.outputs[toolLock+" contract"] = c.r
+			lines, reason := entryLines(f.deps(), "tip", toolLock, toolLock)
+			assert.Equal(t, c.lines, lines)
+			if c.reason == "" {
+				assert.Empty(t, reason)
+				return
+			}
+			assert.Contains(t, reason, c.reason)
+		})
+	}
+}
+
+func Test_lineReasons(t *testing.T) {
+	t.Parallel()
+	ct := contractTools[slices.IndexFunc(contractTools, func(c contractTool) bool { return c.name == toolOrder })]
+	lines := contractLines(orderOld, toolOrder)
+	reasons, unchecked := lineReasons(ct, lines, wfOf(okFiles()), true)
+	assert.Empty(t, reasons)
+	assert.True(t, unchecked, "event の行が無く、ほかの行が合う")
+	reasons, unchecked = lineReasons(ct, append(lines, "a b"), wfOf(okFiles()), true)
+	assert.Len(t, reasons, 1)
+	assert.False(t, unchecked, "ほかの行が合わなければ数えない")
+	reasons, unchecked = lineReasons(ct, []string{contractNone}, wfOf(okFiles()), false)
+	assert.Empty(t, reasons)
+	assert.False(t, unchecked, "prd の無い宣言は none だけを求める")
+	reasons, _ = lineReasons(ct, lines, wfOf(okFiles()), false)
+	assert.Len(t, reasons, 1)
+}
+
 // Test_contractReasons_events は、contract の3つの道具の event の行を、道具ごとに照らすことを確かめます。
 func Test_contractReasons_events(t *testing.T) {
 	t.Parallel()
@@ -289,6 +331,50 @@ func Test_contractReasons_events(t *testing.T) {
 	}
 }
 
+// mixedDeps は、scripts/old.txt を持つ木から build した道具のうち old だけが、event の行を出さない起動の口を返します。
+// build していない道具の起動は落とす。
+func mixedDeps(old []string) deps {
+	d := okTools().deps()
+	exec, build := d.exec, d.build
+	builtOld := map[string]bool{}
+	d.build = func(src, pkg, out string) error {
+		if _, err := os.Stat(filepath.Join(src, "scripts", "go.mod")); err != nil {
+			return err
+		}
+		_, err := os.Stat(filepath.Join(src, "scripts", "old.txt"))
+		builtOld[out] = err == nil
+		return build(src, pkg, out)
+	}
+	d.exec = func(bin, cwd string, env []string, args ...string) (string, int, error) {
+		tool := filepath.Base(bin)
+		fromOld, built := builtOld[bin]
+		if !built {
+			return "", 0, os.ErrNotExist
+		}
+		if fromOld && slices.Contains(old, tool) {
+			return fillArgs(map[string]string{toolOrder: orderOld, toolLock: lockOld, toolEgress: egressOld}[tool], args), 0, nil
+		}
+		return exec(bin, cwd, env, args...)
+	}
+	return d
+}
+
+// mixedReport は、先頭ごとの行の期待です。oldAt の先頭だけが、old の道具の event-unchecked の行を持つ。
+func mixedReport(tips, scripts map[string]string, old, oldAt []string) string {
+	var want strings.Builder
+	for _, row := range [][2]string{{"admin", "admin"}, {"production", "prd"}, {"develop", "dev"}} {
+		head := "promotion-compat: " + row[0] + " " + row[1] + " "
+		want.WriteString(head + tips[row[0]] + " " + scripts[row[0]] + " ok\n")
+		if !slices.Contains(oldAt, row[0]) {
+			continue
+		}
+		for _, tool := range old {
+			want.WriteString(head + "event-unchecked " + tool + "\n")
+		}
+	}
+	return want.String()
+}
+
 // Test_run_events は、event の行を持つ先頭・持たない先頭・その混在で、出す行の全体を固定します。新旧の道具は、先頭の scripts の
 // 木が違い、別に build される。
 func Test_run_events(t *testing.T) {
@@ -322,42 +408,12 @@ func Test_run_events(t *testing.T) {
 			}
 			merge := r.commit(baseTree())
 			r.tips(tips)
-			d := okTools().deps()
-			exec, build := d.exec, d.build
-			builtOld := map[string]bool{}
-			d.build = func(src, pkg, out string) error {
-				if _, err := os.Stat(filepath.Join(src, "scripts", "go.mod")); err != nil {
-					return err
-				}
-				_, err := os.Stat(filepath.Join(src, "scripts", "old.txt"))
-				builtOld[out] = err == nil
-				return build(src, pkg, out)
-			}
-			d.exec = func(bin, cwd string, env []string, args ...string) (string, int, error) {
-				tool := filepath.Base(bin)
-				old, built := builtOld[bin]
-				if !built {
-					return "", 0, os.ErrNotExist
-				}
-				if old && slices.Contains(c.old, tool) {
-					return fillArgs(map[string]string{toolOrder: orderOld, toolLock: lockOld, toolEgress: egressOld}[tool], args), 0, nil
-				}
-				return exec(bin, cwd, env, args...)
-			}
-			var want strings.Builder
-			for _, row := range [][2]string{{"admin", "admin"}, {"production", "prd"}, {"develop", "dev"}} {
-				head := "promotion-compat: " + row[0] + " " + row[1] + " "
-				want.WriteString(head + tips[row[0]] + " " + scripts[row[0]] + " ok\n")
-				if slices.Contains(c.oldAt, row[0]) {
-					for _, tool := range c.old {
-						want.WriteString(head + "event-unchecked " + tool + "\n")
-					}
-				}
-			}
-			fmt.Fprintf(&want, "promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds %d failed 0 event-unchecked %d\n", c.builds, c.count)
+			d := mixedDeps(c.old)
+			want := mixedReport(tips, scripts, c.old, c.oldAt) +
+				fmt.Sprintf("promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds %d failed 0 event-unchecked %d\n", c.builds, c.count)
 			var out bytes.Buffer
 			assert.Equal(t, 0, run([]string{"check"}, envOf(base, merge, t.TempDir()), d, r.dir, &out), out.String())
-			assert.Equal(t, want.String(), out.String())
+			assert.Equal(t, want, out.String())
 		})
 	}
 }
