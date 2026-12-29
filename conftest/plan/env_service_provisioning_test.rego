@@ -283,7 +283,7 @@ test_violation_input if {
 	says(msgs_of(array.concat(whole, [whole[0]])), "[PLAN-ESP-00] identity root env-admin-identity の入力が 2 件です")
 	bad_rows := [
 		[{"address": bucket}], [{"address": 1, "change": {"actions": ["create"]}}], [{"address": bucket, "change": {"actions": []}}],
-		[{"address": bucket, "change": {"actions": [1]}}], [{"address": bucket, "change": {"actions": ["unknown"]}}], [{"address": bucket, "mode": 1, "change": {"actions": ["create"]}}],
+		[{"address": bucket, "change": {"actions": [1]}}], [{"address": bucket, "change": {"actions": ["unknown"]}}], [{"address": bucket, "change": {"actions": ["delete", "delete"]}}], [{"address": bucket, "mode": 1, "change": {"actions": ["create"]}}],
 	]
 	every rcs in array.concat([null, []], bad_rows) {
 		msgs := msgs_of(replace_root("env-stg-identity", rcs))

@@ -69,7 +69,7 @@ well_formed_file(f) if {
 	every rc in f.contents.resource_changes {
 		is_string(rc.address)
 		object.get(rc, "mode", "managed") in {"managed", "data"}
-		is_array(rc.change.actions)
+		strings_set(rc.change.actions)
 		count(rc.change.actions) > 0
 		every action in rc.change.actions { action in {"no-op", "create", "read", "update", "delete", "forget"} }
 	}
