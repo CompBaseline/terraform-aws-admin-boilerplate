@@ -309,7 +309,8 @@ func trailVerify(d deps, s ciState, stdout io.Writer) error {
 		return xerrors.Join(err, werr)
 	}
 	if err != nil {
-		if werr := writeLines(stdout, diagReport(readStream(plan), 1)); werr != nil {
+		// 終了コードは err が持つ。起動できないときは無いので、診断の節には出さない。
+		if werr := writeLines(stdout, diagReport(readStream(plan), 0)); werr != nil {
 			return xerrors.Join(err, werr)
 		}
 

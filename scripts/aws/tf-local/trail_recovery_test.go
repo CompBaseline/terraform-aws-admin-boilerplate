@@ -578,14 +578,15 @@ func Test_trailRecoveryFlow_failure(t *testing.T) {
 	t.Run("外した後の plan が落ちれば errTrailPlan で、公開の面に値を出さず、全文には残す", func(t *testing.T) {
 		t.Parallel()
 		f, decl := newTrailFlow(t, map[string]string{
-			stepTrailPlan + ".rc":  "1",
-			stepTrailPlan + ".out": `{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"reading ` + trailARN + `","detail":"","address":"` + trailAddr + `"}}` + "\n",
+			stepTrailPlan + ".rc": "1",
+			stepTrailPlan + ".out": `{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"reading ` + trailARN + `","detail":"","address":"` + trailAddr + `"}}` + "\n" +
+				`{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"reading ` + trailARN + `","detail":""}}` + "\n",
 		})
 		err := f.trailSteps(decl)
 		require.ErrorIs(t, err, errTrailPlan)
 		require.ErrorIs(t, err, errBPATerraform)
 		assertNoSecrets(t, f.stdout.String()+err.Error(), trailManagement)
-		assert.Contains(t, f.stdout.String(), "診断: ")
+		assert.Contains(t, f.stdout.String(), "診断: masked=1\n")
 		assertTrailOnlyUntainted(t, f)
 		full, rerr := os.ReadFile(f.ciState().Out)
 		require.NoError(t, rerr)
@@ -655,7 +656,9 @@ func Test_trailPlanKeeps(t *testing.T) {
 		"変更が無い": trailSummary(0, 0, 0, 0),
 		"ほかの resource の作成・置き換え・削除・取り込み・読み取り": trailPlanned("aws_x.this", "create") + trailPlanned("aws_y.this", "replace") +
 			trailPlanned("aws_w.this", "delete") + imported + trailPlanned("data.aws_v.this", "read") + trailSummary(1, 2, 0, 2),
-		"trail の更新":    trailPlanned(trailAddr, "update") + trailSummary(0, 0, 1, 0),
+		"trail の更新": trailPlanned(trailAddr, "update") + trailSummary(0, 0, 1, 0),
+		"ほかの resource の移動と、取り込みを伴う更新": `{"@level":"info","type":"planned_change","change":{"resource":{"addr":"aws_x.b"},"previous_resource":{"addr":"aws_x.a"},"action":"move"}}` + "\n" +
+			`{"@level":"info","type":"planned_change","change":{"resource":{"addr":"aws_y.this"},"action":"update","importing":{"id":"y"}}}` + "\n" + trailSummary(1, 0, 1, 0),
 		"trail の noop": trailPlanned(trailAddr, "noop") + trailSummary(0, 0, 0, 0),
 		"trail の drift": `{"@level":"info","type":"resource_drift","change":{"resource":{"addr":"` + trailAddr + `"},"action":"delete"}}` + "\n" +
 			trailSummary(0, 0, 0, 0),
