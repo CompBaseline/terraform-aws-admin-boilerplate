@@ -36,9 +36,9 @@ if [ -e "fail-$step" ]; then echo "$step が落ちた"; exit "$rc"; fi
 if [ -e "rc-$step" ]; then exit "$(cat "rc-$step")"; fi
 if [ "$step" = validate ] && [ -e validate.out ]; then cat validate.out; fi
 if [ "$step" = test ]; then
-  if [ -e test.out ]; then cat test.out
-  else echo '{"type":"test_summary","test_summary":{"status":"pass","passed":1,"failed":0,"errored":0,"skipped":0}}'
-  fi
+	if [ -e test.out ]; then cat test.out
+	else echo '{"type":"test_summary","test_summary":{"status":"pass","passed":1,"failed":0,"errored":0,"skipped":0}}'
+	fi
 fi
 if [ "$step" = lint-version ] && [ "${TFLINT_DISABLE_VERSION_CHECK:-}" != 1 ]; then echo "版の問い合わせが止まっていません"; exit 98; fi
 if [ "$step" = lint-version ] && [ -e version.out ]; then cat version.out; fi
