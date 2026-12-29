@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -109,10 +110,35 @@ func Test_readResult(t *testing.T) {
 	t.Run("名前に空白と引用符を持つ job も、書いた字面のまま照らす", func(t *testing.T) {
 		t.Parallel()
 		const quoted = `適用 "dev" 1`
-		files := edited(t, applyDev, "  apply-dev-identity:\n", "  apply-dev-identity:\n    name: "+quoted+"\n")
-		out := strings.Replace(okOut, `"apply-dev-identity"`, strconv.Quote(quoted), 1)
-		assert.Equal(t, toolResult{}, readResult(out, "dev", a, b, wfOf(files)))
+		for _, job := range []string{"apply-dev-identity", "apply-dev-workload"} {
+			files := edited(t, applyDev, "  "+job+":\n", "  "+job+":\n    name: "+quoted+"\n")
+			out := strings.Replace(okOut, `"`+job+`"`, strconv.Quote(quoted), 1)
+			assert.Equal(t, toolResult{}, readResult(out, "dev", a, b, wfOf(files)), job)
+			got := readResult(out, "dev", a, b, wfOf(okFiles()))
+			require.Len(t, got.reasons, 1, job)
+			assert.Contains(t, got.reasons[0], "探す job "+quoted+" がありません")
+		}
 	})
+
+	t.Run("木ごとの job の件数は、違っても2桁でもよい", func(t *testing.T) {
+		t.Parallel()
+		for _, good := range []string{okOut, oldOut} {
+			out := strings.Replace(good, b+" jobs 4", b+" jobs 10", 1)
+			assert.Empty(t, readResult(out, "dev", a, b, wfOf(okFiles())).reasons)
+			out = strings.Replace(good, a+" jobs 4", a+" jobs 10", 1)
+			assert.Empty(t, readResult(out, "dev", a, b, wfOf(okFiles())).reasons)
+		}
+	})
+
+	for _, tail := range []string{" event", " event " + applyDev, " apply \"a\" \"b\""} {
+		t.Run("途中で切れた末尾"+tail+"は、旧い形と読まずに失敗", func(t *testing.T) {
+			t.Parallel()
+			got := readResult(strings.Replace(oldOut, a+" jobs 4", a+" jobs 4"+tail, 1), "dev", a, b, wfOf(okFiles()))
+			assert.False(t, got.unchecked)
+			require.Len(t, got.reasons, 1)
+			assert.Contains(t, got.reasons[0], "先頭の promotion-egress read の出力を読めません")
+		})
+	}
 
 	lost := func(job string) string {
 		return "merge の木の terraform-apply-dev.yaml に、先頭の promotion-egress が探す job " + job + " がありません（名前を字面から1つに決められない job も、在ると数えません）"
@@ -177,15 +203,16 @@ func Test_readResult(t *testing.T) {
 	for form, good := range map[string]string{"新しい形": okOut, "旧い形": oldOut} {
 		l := strings.SplitAfter(good, "\n")
 		for name, out := range map[string]string{
-			"空":          "",
-			"結論だけ":       l[2],
-			"base の行が無い": l[1] + l[2],
-			"head の行が無い": l[0] + l[2],
-			"結論が無い":      l[0] + l[1],
-			"結論が受理でない":   l[0] + l[1] + "promotion-egress: verdict reject\n",
-			"順が逆":        l[1] + l[0] + l[2],
-			"base の行が2つ": l[0] + good,
-			"結論の後に行が在る":  good + "❌ promotion-egress: 読み取り失敗\n",
+			"空":                    "",
+			"結論だけ":                 l[2],
+			"base の行が無い":           l[1] + l[2],
+			"head の行が無い":           l[0] + l[2],
+			"結論が無い":                l[0] + l[1],
+			"結論が受理でない":             l[0] + l[1] + "promotion-egress: verdict reject\n",
+			"順が逆":                  l[1] + l[0] + l[2],
+			"base の行が2つ":           l[0] + good,
+			"結論の後に空行が在る":           good + "\n",
+			"結論の後に行が在る":            good + "❌ promotion-egress: 読み取り失敗\n",
 			"結論の後に壊れた結論が在る":        good + "promotion-egress:verdict reject\n",
 			"行の間に読めない行が在る":         l[0] + "x\n" + l[1] + l[2],
 			"base の env だけが違う":     strings.Replace(l[0], "read dev", "read stg", 1) + l[1] + l[2],
@@ -295,12 +322,17 @@ func Test_run_events(t *testing.T) {
 			}
 			merge := r.commit(baseTree())
 			r.tips(tips)
-			oldBin := "bin-" + gitT(t, r.dir, "rev-parse", r.commit(oldTree)+":scripts")
 			d := okTools().deps()
-			exec := d.exec
+			exec, build := d.exec, d.build
+			builtOld := map[string]bool{}
+			d.build = func(src, pkg, out string) error {
+				_, err := os.Stat(filepath.Join(src, "scripts", "old.txt"))
+				builtOld[out] = err == nil
+				return build(src, pkg, out)
+			}
 			d.exec = func(bin, cwd string, env []string, args ...string) (string, int, error) {
 				tool := filepath.Base(bin)
-				if filepath.Base(filepath.Dir(bin)) == oldBin && slices.Contains(c.old, tool) {
+				if builtOld[bin] && slices.Contains(c.old, tool) {
 					return fillArgs(map[string]string{toolOrder: orderOld, toolLock: lockOld, toolEgress: egressOld}[tool], args), 0, nil
 				}
 				return exec(bin, cwd, env, args...)

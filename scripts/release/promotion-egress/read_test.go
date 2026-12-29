@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -183,13 +184,13 @@ func renameApply(tr tree, env, to string) tree {
 	return c
 }
 
-// nameApply は、tr の apply の2つの job に、job id と違う name: を付けた写しを返します。
+// nameApply は、tr の apply の2つの job に、job id と違い、引用符と空白を持つ name: を付けた写しを返します。
 func nameApply(tr tree, env string) tree {
 	c := tr.clone()
 	file := ".github/workflows/" + namesOf(env).applyWF
 	for _, root := range []string{"identity", "workload"} {
 		id := "  apply-" + env + "-" + root + ":\n"
-		c[file] = strings.Replace(c[file], id, id+"    name: 適用 "+root+"\n", 1)
+		c[file] = strings.Replace(c[file], id, id+"    name: 適用 \""+root+"\" 1\n", 1)
 	}
 	return c
 }
@@ -208,7 +209,7 @@ func Test_runRead_events(t *testing.T) {
 		}{
 			"どちらも既定の名前":     {s1(env), s1(env), namesOf(env).applyWF, id, wl},
 			"候補の job だけが改名": {s1(env), nameApply(s1(env), env), namesOf(env).applyWF, id, wl},
-			"基準の job だけが改名": {nameApply(s1(env), env), s1(env), namesOf(env).applyWF, "適用 identity", "適用 workload"},
+			"基準の job だけが改名": {nameApply(s1(env), env), s1(env), namesOf(env).applyWF, `適用 "identity" 1`, `適用 "workload" 1`},
 			"候補だけが改名":       {s1(env), renameApply(s1(env), env, "renamed.yaml"), namesOf(env).applyWF, id, wl},
 			"基準だけが改名":       {renameApply(s1(env), env, "renamed.yaml"), s1(env), "renamed.yaml", id, wl},
 		} {
@@ -229,7 +230,7 @@ func Test_runRead_events(t *testing.T) {
 				_, asked, _ := strings.Cut(rows[0], " event ")
 				event, jobs, _ := strings.Cut(asked, " apply ")
 				assert.Equal(t, askedEvents(t, w.calls), []string{event})
-				assert.Equal(t, `"`+c.identity+`" "`+c.workload+`"`, jobs)
+				assert.Equal(t, strconv.Quote(c.identity)+" "+strconv.Quote(c.workload), jobs)
 				assert.NotContains(t, rows[1], " event ")
 			})
 		}
