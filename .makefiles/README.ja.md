@@ -87,7 +87,7 @@ make が持つのは、運用機構（`scripts/`）と道具を呼び出す**順
 ### エージェントの静かな入口
 
 Codex は手元の静かな実行に `make codex-<target>` を使う。子を起動する前に生成済みの
-`agents/codex-forbidden.txt` を読み、禁止のターゲットなら即座に終了する。`CODEX_CHECK_WARN` のターゲットなら
+`.codex/rules/make-targets.rules` の禁止一覧を読み、禁止のターゲットなら即座に終了する。`CODEX_CHECK_WARN` のターゲットなら
 標準エラーに警告を出して続ける。ほかはそのまま `make ai-<target>` に委譲する。`make agent-rules-apply` が
 Codex の make rules と同じ判定から禁止一覧を生成する。
 

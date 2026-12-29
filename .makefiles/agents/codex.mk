@@ -1,19 +1,22 @@
 # Codex CLI と Claude Code の設定を支える入口。何をどこに置くかは .codex/README.md と .claude/README.md が持つ。
 
 override CODEX_CHECK_WARN := go-lint go-test go-test-cover editorconfig-check md-lint tf-fmt-check tf-validate tf-lint tf-test tf-policy
-override CODEX_MAKE_FORBIDDEN := .makefiles/agents/codex-forbidden.txt
+override CODEX_MAKE_RULES := .codex/rules/make-targets.rules
 
 .PHONY: .codex-make-always
 codex-%: .codex-make-always
 	@set -eu; \
 	target='$(subst ','\'',$*)'; \
-	test -s '$(CODEX_MAKE_FORBIDDEN)' || { echo 'codex: 禁止一覧を読めません。make agent-rules-apply で生成してください。' >&2; exit 2; }; \
-	while IFS= read -r forbidden; do \
-		if [ "$$target" = "$$forbidden" ]; then \
-			printf 'codex: forbidden: make %s は Codex から実行できません。\n' "$$target" >&2; \
-			exit 2; \
-		fi; \
-	done < '$(CODEX_MAKE_FORBIDDEN)'; \
+	found=; \
+	if [ -r '$(CODEX_MAKE_RULES)' ]; then \
+		while IFS= read -r line; do \
+			case "$$line" in \
+				"# codex-forbidden: $$target") printf 'codex: forbidden: make %s は Codex から実行できません。\n' "$$target" >&2; exit 2 ;; \
+				'# codex-forbidden: '*) found=1 ;; \
+			esac; \
+		done < '$(CODEX_MAKE_RULES)'; \
+	fi; \
+	test -n "$$found" || { echo 'codex: 禁止一覧を読めません。make agent-rules-apply で生成してください。' >&2; exit 2; }; \
 	$(if $(filter $(CODEX_CHECK_WARN),$*),printf 'codex: warn: make %s はユーザーの明示的な指示を受けてから実行してください。確認済みであれば問題ありません。\n' "$$target" >&2;,) \
 	exec $(MAKE) --no-print-directory -- "$(AI_QUIET_PREFIX)$$target"
 

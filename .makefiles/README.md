@@ -85,7 +85,7 @@ working directory there, while each tool resolves paths relative to the reposito
 
 ### Quiet entry points for agents
 
-Codex uses `make codex-<target>` for quiet local runs. It checks the generated `agents/codex-forbidden.txt`
+Codex uses `make codex-<target>` for quiet local runs. It reads the generated forbidden list in `.codex/rules/make-targets.rules`
 before starting a child. A forbidden target exits immediately. A target in `CODEX_CHECK_WARN` prints a warning
 to stderr and continues. The other targets delegate directly to `make ai-<target>`. `make agent-rules-apply`
 generates the forbidden list from the same decisions as the Codex make rules.
