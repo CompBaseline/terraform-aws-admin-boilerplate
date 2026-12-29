@@ -200,6 +200,8 @@ Branch, promotion, and release operations.
 
 ### repo/
 
+Use `make pr-issue-link PR=<number> ISSUE=<number>` to link a pull request and issue in the Development sidebar. The command uses the checkout's GitHub `origin`, adds a manual closing reference if it is missing, and verifies it by reading GitHub again. GitHub allows up to ten issues per pull request.
+
 GitHub repository settings, and reporting.
 
 |Script|Description|Caller|
