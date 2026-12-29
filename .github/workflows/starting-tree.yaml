@@ -381,6 +381,20 @@ jobs:
         if: steps.tree.outputs.stage == 'complete'
         run: make checkov RUNNER_MODE=host
 
+      # 段4 の間だけの値を入れた木は、ほかのどの CI も作らない。替わったのが3つの値だけであることを、道具の外で確かめる。
+      - name: Put in the values that only the first stages of the bootstrap use
+        if: steps.tree.outputs.stage == 'complete'
+        run: |
+          make starting-tree-bring-up-values RUNNER_MODE=host
+          want=$(printf '1\t1\tconftest/plan/decl.json\n2\t2\tenv/admin/identity/main.tf')
+          got=$(git diff --numstat)
+          if [ "$got" != "$want" ]; then echo "::error::替わった行が、3つの値の行ではありません: $got"; exit 1; fi
+        shell: bash
+
+      - name: Run terraform test and compare the plan with the expected one on the bring-up values
+        if: steps.tree.outputs.stage == 'complete'
+        run: make -k tf-test check-plan-expected TF_ROOTS=env/admin/identity RUNNER_MODE=host
+
   # Policy のテストと、plan への適用。
   policy:
     runs-on: ubuntu-24.04
@@ -524,15 +538,50 @@ jobs:
           make starting-tree-compare BASE="$base" RUNNER_MODE=host
         shell: bash
 
-      - name: Run the Rego tests and apply the Policy to the plans
-        if: steps.tree.outputs.stage == 'complete'
-        run: make tf-policy TF_UNITS_DIR="$RUNNER_TEMP/units" RUNNER_MODE=host
-
-      # 結果の単位は Policy の package。plan の入力が管理アカウントの root だけであることは、tf-policy が木と照らす。
-      - name: The five env policies were applied
+      # 段4 の間だけの値を入れた木は、ほかのどの CI も作らない。替わったのが3つの値だけであることを、道具の外で確かめる。
+      - name: Put in the values that only the first stages of the bootstrap use
+        id: values
         if: steps.tree.outputs.stage == 'complete'
         run: |
-          got=$(jq -r '[.units[].unit] | sort | join(" ")' "$RUNNER_TEMP/units/tf-policy-env.json")
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+          make starting-tree-bring-up-values RUNNER_MODE=host
+          want=$(printf '1\t1\tconftest/plan/decl.json\n2\t2\tenv/admin/identity/main.tf')
+          got=$(git diff --numstat)
+          if [ "$got" != "$want" ]; then echo "::error::替わった行が、3つの値の行ではありません: $got"; exit 1; fi
+        shell: bash
+
+      - name: Check the declarations of the roots on the bring-up values
+        if: steps.tree.outputs.stage == 'complete'
+        run: make root-check RUNNER_MODE=host
+
+      # 宣言に名前を入れても、Rego のテストの結果は変わらない。値の無い木のテストは、完成の木の CI が見る。
+      - name: Run the Rego tests and apply the Policy to the plans on the bring-up values
+        if: steps.tree.outputs.stage == 'complete'
+        run: make tf-policy TF_UNITS_DIR="$RUNNER_TEMP/units-values" RUNNER_MODE=host
+
+      # 戻し損ねると、次の評価が値を入れたままの木を見る。
+      - name: Put the values back
+        if: steps.tree.outputs.stage == 'complete'
+        env:
+          TREE: ${{ steps.values.outputs.tree }}
+        run: |
+          git restore --worktree -- conftest/plan/decl.json env/admin/identity/main.tf
+          git add -A
+          got=$(git write-tree)
+          if [ -z "$TREE" ] || [ "$got" != "$TREE" ]; then echo "::error::値を入れる前の木に戻っていません: '$got'（前: '$TREE'）"; exit 1; fi
+        shell: bash
+
+      - name: Apply the Policy to the plans
+        if: steps.tree.outputs.stage == 'complete'
+        run: make tf-policy-eval TF_UNITS_DIR="$RUNNER_TEMP/units" RUNNER_MODE=host
+
+      # 結果の単位は Policy の package。plan の入力が管理アカウントの root だけであることは、tf-policy が木と照らす。
+      - name: The five env policies were applied both times
+        if: steps.tree.outputs.stage == 'complete'
+        run: |
           want='plan.env_deployment_identity_plan_reads plan.env_deployment_identity_wildcard_allows plan.env_guardduty_wiring plan.env_ops_ledger plan.env_state_backend_bucket'
-          if [ "$got" != "$want" ]; then echo "::error::tf-policy-env が見た対象が違います: $got"; exit 1; fi
+          for units in units-values units; do
+            got=$(jq -r '[.units[].unit] | sort | join(" ")' "$RUNNER_TEMP/$units/tf-policy-env.json")
+            if [ "$got" != "$want" ]; then echo "::error::${units} の tf-policy-env が見た対象が違います: $got"; exit 1; fi
+          done
         shell: bash

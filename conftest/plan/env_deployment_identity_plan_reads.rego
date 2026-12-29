@@ -352,11 +352,89 @@ deny contains msg if {
 
 documents_of(root, address) := [d | some d in documents; d.root == root; d.address == address]
 
+# Identity Center の割当と permission set を読む policy。管理アカウントの identity root が Identity Center を有効にする間だけ作られる。
+identity_center_address := "aws_iam_policy.governance_read_2[0]"
+
+identity_center_row(address, root) if {
+	address == identity_center_address
+	root == management_root
+}
+
+permission_set_rows := [rc |
+	some f in files_of(management_root)
+	some rc in f.contents.resource_changes
+	is_object(rc)
+	rc.type == "aws_ssoadmin_permission_set"
+	object.get(rc, "mode", "managed") != "data"
+	startswith(rc.address, "module.organization_baseline.")
+	not removing(rc)
+]
+
+permission_set_readable(rc) if {
+	object.get(rc, "mode", "managed") == "managed"
+	is_object(object.get(change_of(rc), "after", null))
+	actions := object.get(change_of(rc), "actions", null)
+	is_array(actions)
+	count(actions) > 0
+	every a in actions { is_string(a) }
+}
+
+permission_sets := [rc.address | some rc in permission_set_rows; permission_set_readable(rc)]
+
+deny contains msg if {
+	well_formed_decl
+	some rc in permission_set_rows
+	not permission_set_readable(rc)
+	msg := sprintf("[PLAN-PREAD-02] %s の mode か change を読めず、permission set が残るかを決められません", [rc.address])
+}
+
+# Identity Center を無効にできるのは、どのメンバーの root もまだ無い木だけ（conftest/hcl/root の RT602）。
+members_unplaced if {
+	every r in decl.roots {
+		member_unplaced(r)
+	}
+}
+
+member_unplaced(r) if r == management_root
+
+member_unplaced(r) if lib.unplaced_root(r)
+
+identity_center_off if {
+	count(permission_sets) == 0
+	members_unplaced
+}
+
+policy_not_expected(address, root) if {
+	identity_center_row(address, root)
+	identity_center_off
+}
+
+deny contains msg if {
+	well_formed_decl
+	some address, _ in decl.policies
+	some root in declared_roots(address)
+	identity_center_row(address, root)
+	count(files_of(root)) == 1
+	count(permission_sets) == 0
+	not members_unplaced
+	msg := sprintf("[PLAN-PREAD-02] root %s の入力に、module.organization_baseline の aws_ssoadmin_permission_set が1つもありません。Identity Center を無効にできるのは、どのメンバーの root もまだ無い木だけです", [root])
+}
+
+deny contains msg if {
+	well_formed_decl
+	some address, _ in decl.policies
+	some root in declared_roots(address)
+	policy_not_expected(address, root)
+	count(documents_of(root, address)) > 0
+	msg := sprintf("[PLAN-PREAD-02] root %s の入力に、module.organization_baseline の aws_ssoadmin_permission_set が1つも無いのに、Identity Center を読む %s があります", [root, address])
+}
+
 deny contains msg if {
 	well_formed_decl
 	some address, _ in decl.policies
 	some root in declared_roots(address)
 	count(files_of(root)) == 1
+	not policy_not_expected(address, root)
 	count(documents_of(root, address)) == 0
 	msg := sprintf("[PLAN-PREAD-02] 宣言の %s が、root %s の入力にありません。その root で付けなくなったなら、宣言の集合からその root を外してください", [address, root])
 }

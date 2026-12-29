@@ -276,12 +276,9 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
    `use_immutable_subject` が `true` で、`sub_claim_prefix` が `repo:<owner>@<owner_id>/<repo>@<repo_id>` であること。`false` なら**先へ進まない**（[`usecases/deployment-identity/README.md`](../../usecases/deployment-identity/README.md) の unsupported）。
 
-3. `env/admin/identity/main.tf` の `locals` の `bootstrap_executor_user_name` を `"<一時 IAM user の名前>"` にする。同じ値が `module "state_backend"` と `module "organization_baseline"` に渡る。段5 の最初の変更で `null` に戻す（[state-backend/ADR-0104](../../usecases/state-backend/docs/adr/0104-state-object-write-deny.md) 決定7、[organization-baseline/ADR-0102](../../usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md) 決定3）
+3. `env/admin/identity/main.tf` の `locals` の `bootstrap_executor_user_name` を `"<一時 IAM user の名前>"` にし、同じ commit で `conftest/plan/decl.json` の `policy_plan` の `bootstrap_executor_user_name` も同じ名前にする。local は `module "state_backend"` と `module "organization_baseline"` に渡る。宣言は Policy Test が読み、2つが違う plan を拒む。段5 の最初の変更で、両方を同じ変更で `null` に戻す（[state-backend/ADR-0104](../../usecases/state-backend/docs/adr/0104-state-object-write-deny.md) 決定7、[organization-baseline/ADR-0102](../../usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md) 決定3）
 
-4. 条件つきの期待値のファイルのうち、条件が成り立たないものを消す。`make check-plan-expected` は、在るものすべてを [`scripts/check-plan.expected`](scripts/check-plan.expected) に足して読む
-   - `module "organization_baseline"` の入力 `identity_center` が `null` なら、[`scripts/check-plan-identity-center.expected`](scripts/check-plan-identity-center.expected)
-
-5. この変更を commit して Pull Request を開き、その commit で段2 の手順1・2 をやり直す。`make bootstrap-check-plan` が一致し、`# commit:` の行がその commit を示せば完了
+4. この変更を commit して Pull Request を開き、その commit で段2 の手順1・2 をやり直す。`make bootstrap-check-plan` が一致し、`# commit:` の行がその commit を示せば完了
 
 ### 段4. ローカルから apply する
 
@@ -410,7 +407,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 | [段5 の変更を適用する](#段5-の変更を適用する) | 3・4 | 各変更の後の再実行が `No changes.` |
 | [lock の解除を用意して試す](#lock-の解除を用意して試す) | 5・6 | `Terraform Lock Hold` が残した lock を `Terraform Unlock` が外し、その後の apply の run が緑で `No changes.` |
 
-> **重要**: 一時 IAM user の書き込みを拒否する変更（段3 の `bootstrap_executor_user_name` を `null` に戻す変更。state Bucket の書き込みの例外と、EC2 の account status report の鍵の管理者の名指しが外れる。入れていないアカウントでは、書き込みの拒否を入れる変更）は、手順5・6 を済ませてから `admin` へ昇格する。
+> **重要**: 一時 IAM user の書き込みを拒否する変更（段3 で入れた `env/admin/identity/main.tf` と `conftest/plan/decl.json` の `bootstrap_executor_user_name` を、両方とも `null` に戻す変更。state Bucket の書き込みの例外と、EC2 の account status report の鍵の管理者の名指しが外れる。入れていないアカウントでは、書き込みの拒否を入れる変更）は、手順5・6 を済ませてから `admin` へ昇格する。
 
 #### CI の apply を有効にする
 
@@ -710,7 +707,7 @@ aws s3api delete-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT_ID"
 ## この文書の保守
 
 - アカウントの準備（1-0 から 2-4）の作業や番号を変える変更は、`scripts/aws/bootstrap-check` の `accountChecks` を同じ変更で更新する。ずれると、確認は古い手順を確かめて通るか、行頭の番号が手順と食い違う
-- identity root の resource を足すか消す変更は、[`scripts/check-plan.expected`](scripts/check-plan.expected) を同じ変更で更新する。段2-4 の実 plan に現れない、条件つきの resource は、mock の突き合わせだけが読む条件ごとのファイルに書く（立ち上げの中のメンバーアカウントの module は `scripts/check-plan-bootstrapping.expected`。立ち上げの中のアカウントが無い間はファイルも無い。IAM Identity Center の permission set と割当と、それに要る CI の policy は [`scripts/check-plan-identity-center.expected`](scripts/check-plan-identity-center.expected)）。条件を足すときは `check-plan-<条件>.expected` を足し、段3 の手順4 に消す条件を書く。ずれは CI の `make check-plan-expected` が落とし、足りない行と余る行を `NG` で示す
+- identity root の resource を足すか消す変更は、[`scripts/check-plan.expected`](scripts/check-plan.expected) を同じ変更で更新する。段2-4 の実 plan に現れない、条件つきの resource は、mock の突き合わせだけが読む条件ごとのファイルに書く（立ち上げの中のメンバーアカウントの module は `scripts/check-plan-bootstrapping.expected`。立ち上げの中のアカウントが無い間はファイルも無い。IAM Identity Center の permission set と割当と、それに要る CI の policy は [`scripts/check-plan-identity-center.expected`](scripts/check-plan-identity-center.expected)。このファイルは常に在り、mock の突き合わせは、`env/admin/identity/main.tf` の `locals` の `identity_center_enabled` が `true` の間だけ読む）。条件を足すときは `check-plan-<条件>.expected` を足し、ファイルの有無か、突き合わせの読み方のどちらかを条件に合わせる。ずれは CI の `make check-plan-expected` が落とし、足りない行と余る行を `NG` で示す
 - identity root が作る IAM の user・group・role・policy の名前を変えるか足す変更は、`scripts/aws/bootstrap-check` の `beforeApplySteps` を同じ変更で更新する。名前がずれると、その確認は無いものを確かめて通る
 - apply-identity の権限を足す変更は、`scripts/aws/bootstrap-check` の `permissionSections` を同じ変更で更新する（段5 の手順4）。表は CI の `plan-admin-identity` の、plan の文書の評価にも使われる
 - state の鍵の Key Policy の `users` を変える変更は、`scripts/aws/bootstrap-check` の `keyPolicy` と、その文の数を同じ変更で更新する

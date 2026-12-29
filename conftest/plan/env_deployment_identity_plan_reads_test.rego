@@ -663,3 +663,120 @@ test_violation_unplaced_root_without_values if {
 	msgs := p.deny with input as [file_a(valid_a)] with data.policy_plan as d with p.management_root as "env-a-identity" with data.policy_env as {"unplaced_envs": ["b"]}
 	has(msgs, "[PLAN-PREAD-00] 宣言")
 }
+
+# --- Identity Center を無効にした木（PLAN-PREAD-02） ---
+
+# data の文の宣言は、state の読み取りの行だけを残す。
+as_identity_center(x) := json.unmarshal(replace(json.marshal(x), managed_address, p.identity_center_address))
+
+ic_reads := as_identity_center(object.union(replacing("data_statements", [state_statement]), {"policies": object.union(reads.policies, {managed_address: [{"roots": ["env-a-identity"], "actions": ["sns:GetTopicAttributes"]}]})}))
+
+permission_set := {"address": "module.organization_baseline.aws_ssoadmin_permission_set.this[\"admin\"]", "type": "aws_ssoadmin_permission_set", "change": {"actions": ["create"], "after": {"name": "admin"}, "after_unknown": {}}}
+
+inline_a := on_role(valid_a[0], "a")
+
+with_policy_a(extra) := as_identity_center(file("env-a-identity", array.concat(array.concat(wiring_a, [inline_a, a_managed([topics])]), extra)))
+
+without_policy_a(extra) := file("env-a-identity", array.concat([role_of("a"), inline_exclusive("a", ["plan"]), managed_exclusive("a", []), inline_a], extra))
+
+ic_decl := as_identity_center(decl_of(ic_reads))
+
+ic_placed(file_of_a) := msgs if {
+	msgs := p.deny with input as [file_of_a, file_b(valid_b)] with data.policy_plan as ic_decl with p.management_root as "env-a-identity"
+}
+
+ic_unplaced(file_of_a) := msgs if {
+	msgs := p.deny with input as [file_of_a] with data.policy_plan as only_a(ic_decl) with p.management_root as "env-a-identity" with data.policy_env as {"unplaced_envs": ["b"]}
+}
+
+no_permission_set := "[PLAN-PREAD-02] root env-a-identity の入力に、module.organization_baseline の aws_ssoadmin_permission_set が1つもありません"
+
+policy_missing := "[PLAN-PREAD-02] 宣言の aws_iam_policy.governance_read_2[0] が、root env-a-identity の入力にありません"
+
+policy_left := "[PLAN-PREAD-02] root env-a-identity の入力に、module.organization_baseline の aws_ssoadmin_permission_set が1つも無いのに"
+
+test_pass_identity_center_on if {
+	count(ic_placed(with_policy_a([permission_set]))) == 0
+	count(ic_unplaced(with_policy_a([permission_set]))) == 0
+}
+
+test_pass_identity_center_off_without_members if {
+	count(ic_unplaced(without_policy_a([]))) == 0
+}
+
+test_violation_identity_center_on_without_policy if {
+	has(ic_placed(without_policy_a([permission_set])), policy_missing)
+	has(ic_unplaced(without_policy_a([permission_set])), policy_missing)
+}
+
+test_violation_identity_center_off_with_member_root if {
+	msgs := ic_placed(without_policy_a([]))
+	has(msgs, no_permission_set)
+	has(msgs, policy_missing)
+	has(ic_placed(with_policy_a([])), no_permission_set)
+}
+
+test_violation_identity_center_off_with_policy if {
+	has(ic_unplaced(with_policy_a([])), policy_left)
+}
+
+# 消す permission set と、organization-baseline の外の permission set は、在るものとして数えない。
+test_violation_permission_set_not_counted if {
+	deleted := json.patch(permission_set, [{"op": "replace", "path": "/change", "value": {"actions": ["delete"], "before": {}, "after": null}}])
+	outside := object.union(permission_set, {"address": "aws_ssoadmin_permission_set.this[\"admin\"]"})
+	forgotten := json.patch(permission_set, [{"op": "replace", "path": "/change", "value": {"actions": ["forget"], "before": {}, "after": {}}}])
+	data_only := object.union(permission_set, {"mode": "data"})
+	assignment := object.union(permission_set, {"address": "module.organization_baseline.aws_ssoadmin_account_assignment.this[\"admin\"]", "type": "aws_ssoadmin_account_assignment"})
+	every x in [deleted, outside, forgotten, data_only, assignment] {
+		has(ic_placed(with_policy_a([x])), no_permission_set)
+	}
+}
+
+test_pass_permission_set_updated if {
+	updated := json.patch(permission_set, [{"op": "replace", "path": "/change/actions", "value": ["update"]}])
+	count(ic_placed(with_policy_a([updated]))) == 0
+}
+
+# メンバーの plan の permission set は、管理アカウントの分として数えない。
+test_violation_permission_set_only_in_member_plan if {
+	b := file_b(valid_b)
+	in_member := file("env-b-identity", array.concat(b.contents.resource_changes, [permission_set]))
+	msgs := p.deny with input as [with_policy_a([]), in_member] with data.policy_plan as ic_decl with p.management_root as "env-a-identity"
+	has(msgs, no_permission_set)
+}
+
+test_violation_permission_set_unreadable if {
+	unreadable := "[PLAN-PREAD-02] module.organization_baseline.aws_ssoadmin_permission_set.this[\"admin\"] の mode か change を読めず"
+	every x in [
+		object.remove(permission_set, ["change"]),
+		object.union(object.remove(permission_set, ["change"]), {"change": {}}),
+		json.patch(permission_set, [{"op": "replace", "path": "/change/after", "value": null}]),
+		json.patch(permission_set, [{"op": "remove", "path": "/change/actions"}]),
+		json.patch(permission_set, [{"op": "replace", "path": "/change/actions", "value": []}]),
+		json.patch(permission_set, [{"op": "replace", "path": "/change/actions", "value": "create"}]),
+		json.patch(permission_set, [{"op": "replace", "path": "/change/actions", "value": [null]}]),
+		object.union(permission_set, {"mode": null}),
+		object.union(permission_set, {"mode": "other"}),
+	] {
+		placed := ic_placed(with_policy_a([x]))
+		has(placed, unreadable)
+		has(placed, no_permission_set)
+		has(ic_unplaced(without_policy_a([x])), unreadable)
+	}
+}
+
+# メンバーの一部の root だけが在る木は、どのメンバーの root も無い木ではない。
+test_violation_identity_center_off_with_partially_placed_members if {
+	partial := json.patch(ic_decl, [
+		{"op": "add", "path": "/deployment_identity_plan_reads/roots/-", "value": "env-c-identity"},
+		{"op": "add", "path": "/deployment_identity_wildcard_allows/root_values/env-c-identity", "value": root_values["env-b-identity"]},
+	])
+	msgs := p.deny with input as [without_policy_a([]), file_b(valid_b)] with data.policy_plan as partial with p.management_root as "env-a-identity" with data.policy_env as {"unplaced_envs": ["c"]}
+	has(msgs, no_permission_set)
+	has(msgs, policy_missing)
+}
+
+test_declared_identity_center_policy if {
+	rows := data.policy_plan.deployment_identity_plan_reads.policies[p.identity_center_address]
+	{r | some v in rows; some r in v.roots} == {p.management_root}
+}

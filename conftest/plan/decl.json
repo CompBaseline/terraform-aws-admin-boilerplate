@@ -1,5 +1,6 @@
 {
   "policy_plan": {
+    "bootstrap_executor_user_name": null,
     "cross_account_key_readers": [
       {
         "address": "module.security_tooling.module.audit_reader[0].aws_iam_role_policy.this",

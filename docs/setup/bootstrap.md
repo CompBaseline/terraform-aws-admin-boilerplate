@@ -274,12 +274,9 @@ Edit `env/<env>/identity/main.tf`.
 
    `use_immutable_subject` must be `true`, and `sub_claim_prefix` must be `repo:<owner>@<owner_id>/<repo>@<repo_id>`. If it is `false`, **do not proceed** (unsupported in [`usecases/deployment-identity/README.md`](../../usecases/deployment-identity/README.md)).
 
-3. Set `bootstrap_executor_user_name` in the `locals` of `env/admin/identity/main.tf` to `"<temporary-iam-user-name>"`. The same value is passed to `module "state_backend"` and `module "organization_baseline"`. Return it to `null` in the first stage 5 change ([state-backend/ADR-0104](../../usecases/state-backend/docs/adr/0104-state-object-write-deny.md) decision 7, [organization-baseline/ADR-0102](../../usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md) decision 3)
+3. Set `bootstrap_executor_user_name` in the `locals` of `env/admin/identity/main.tf` to `"<temporary-iam-user-name>"`, and set `bootstrap_executor_user_name` in `policy_plan` of `conftest/plan/decl.json` to the same name in the same commit. The local is passed to `module "state_backend"` and `module "organization_baseline"`; the Policy Test reads the declaration, and rejects the plan when the two differ. Return both to `null` in the same change, the first stage 5 change ([state-backend/ADR-0104](../../usecases/state-backend/docs/adr/0104-state-object-write-deny.md) decision 7, [organization-baseline/ADR-0102](../../usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md) decision 3)
 
-4. Of the conditional expected-value files, delete those whose condition does not hold. `make check-plan-expected` reads every one present, added to [`scripts/check-plan.expected`](scripts/check-plan.expected)
-   - If the input `identity_center` of `module "organization_baseline"` is `null`, [`scripts/check-plan-identity-center.expected`](scripts/check-plan-identity-center.expected)
-
-5. Commit this change, open a Pull Request, and redo steps 1 and 2 of stage 2 on that commit. It is done when `make bootstrap-check-plan` matches and the `# commit:` line shows that commit
+4. Commit this change, open a Pull Request, and redo steps 1 and 2 of stage 2 on that commit. It is done when `make bootstrap-check-plan` matches and the `# commit:` line shows that commit
 
 ### Stage 4. Apply from local
 
@@ -408,7 +405,7 @@ Stage 5 consists of three phases.
 | [Apply the stage 5 changes](#apply-the-stage-5-changes) | 3, 4 | The re-run after each change reports `No changes.` |
 | [Prepare and try lock release](#prepare-and-try-lock-release) | 5, 6 | `Terraform Unlock` releases the lock `Terraform Lock Hold` left, and the following apply run is green with `No changes.` |
 
-> **Important**: Promote to `admin` the change that denies the temporary IAM user's writes (the change that returns the stage 3 `bootstrap_executor_user_name` to `null`, which removes the state Bucket write exception and the naming of the administrator of the EC2 account status report key. In an account that did not set it, the change that adds the write denial) only after finishing steps 5 and 6.
+> **Important**: Promote to `admin` the change that denies the temporary IAM user's writes (the change that returns both `bootstrap_executor_user_name` values of stage 3, in `env/admin/identity/main.tf` and in `conftest/plan/decl.json`, to `null`, which removes the state Bucket write exception and the naming of the administrator of the EC2 account status report key. In an account that did not set it, the change that adds the write denial) only after finishing steps 5 and 6.
 
 #### Enable CI apply
 
@@ -708,7 +705,7 @@ aws s3api delete-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT_ID"
 ## Maintaining this document
 
 - A change that alters the work or numbers of the account preparation (1-0 to 2-4) updates `accountChecks` of `scripts/aws/bootstrap-check` in the same change. If they drift, the check passes by checking the old procedure, or the number at the start of a line disagrees with the procedure
-- A change that adds or removes an identity root resource updates [`scripts/check-plan.expected`](scripts/check-plan.expected) in the same change. Conditional resources that do not appear in the real plan of stages 2-4 go in per-condition files that only the mock comparison reads (the module of a member account under bootstrap goes in `scripts/check-plan-bootstrapping.expected`. While no account is under bootstrap, the file does not exist either. The IAM Identity Center permission sets and assignments, and the CI policies they need, go in [`scripts/check-plan-identity-center.expected`](scripts/check-plan-identity-center.expected)). When adding a condition, add `check-plan-<condition>.expected`, and write the condition for deleting it in step 4 of stage 3. CI's `make check-plan-expected` fails on drift and shows the missing and surplus lines as `NG`
+- A change that adds or removes an identity root resource updates [`scripts/check-plan.expected`](scripts/check-plan.expected) in the same change. Conditional resources that do not appear in the real plan of stages 2-4 go in per-condition files that only the mock comparison reads (the module of a member account under bootstrap goes in `scripts/check-plan-bootstrapping.expected`. While no account is under bootstrap, the file does not exist either. The IAM Identity Center permission sets and assignments, and the CI policies they need, go in [`scripts/check-plan-identity-center.expected`](scripts/check-plan-identity-center.expected). That file always exists, and the mock comparison reads it only while `identity_center_enabled` in the `locals` of `env/admin/identity/main.tf` is `true`). When adding a condition, add `check-plan-<condition>.expected`, and make either the file or the comparison follow the condition. CI's `make check-plan-expected` fails on drift and shows the missing and surplus lines as `NG`
 - A change that renames or adds the names of IAM users, groups, roles, or policies the identity root creates updates `beforeApplySteps` of `scripts/aws/bootstrap-check` in the same change. If the names drift, that check passes by checking something that does not exist
 - A change that adds apply-identity permissions updates `permissionSections` of `scripts/aws/bootstrap-check` in the same change (step 4 of stage 5). The table is also used by CI's `plan-admin-identity` to evaluate the plan documents
 - A change that alters `users` of the state key's Key Policy updates `keyPolicy` of `scripts/aws/bootstrap-check` and its statement count in the same change

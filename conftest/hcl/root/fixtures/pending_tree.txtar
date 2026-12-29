@@ -99,6 +99,11 @@ module "organization_baseline" {
   source        = "../../../usecases/organization-baseline"
   bootstrapping = []
 }
+
+locals {
+  bootstrap_executor_user_name = null
+  identity_center_enabled      = true
+}
 -- env/admin/identity/removed_dev.tf --
 removed {
   from = module.state_backend_dev
