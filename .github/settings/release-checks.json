@@ -120,6 +120,8 @@
     "state-backend": {
       "envs": ["admin", "security", "log-archive", "dev", "stg", "prd"],
       "packages": [
+        "plan.env_bootstrap_imports",
+        "plan.env_service_provisioning",
         "plan.env_state_backend_bucket",
         "plan.service_backend",
         "plan.state_backend_bucket",

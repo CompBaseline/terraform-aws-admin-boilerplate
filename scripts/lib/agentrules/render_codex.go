@@ -24,6 +24,9 @@ func RenderMakeTargets(forbidden []string, prefix string) string {
 
 	b.WriteString("# このファイルは make agent-rules-apply が生成する。手で編集しない。\n")
 	b.WriteString("# 正本は Makefile と .makefiles/ の `.PHONY: <name> ## <説明>` の宣言で、分類は scripts/lib/agentrules が持つ。\n")
+	for _, name := range forbidden {
+		b.WriteString("# codex-forbidden: " + name + "\n")
+	}
 
 	list := func(items []string, indent string) string {
 		var l strings.Builder

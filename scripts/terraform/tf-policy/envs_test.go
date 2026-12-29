@@ -19,7 +19,7 @@ func stageTree(t *testing.T, members ...string) string {
 	for _, e := range members {
 		files["env/"+e+"/main.tf"], files["env/"+e+"/identity/main.tf"] = "", ""
 	}
-	decl := map[string]any{"management_env": "admin"}
+	decl := map[string]any{"management_env": "admin", "usecases": map[string]string{"state-backend": "bootstrap", "deployment-identity": "bootstrap"}}
 	if pending := slices.DeleteFunc([]string{"security", "log-archive", "dev", "stg", "prd"}, func(e string) bool { return slices.Contains(members, e) }); len(pending) > 0 {
 		decl["pending_envs"] = pending
 	}
@@ -135,10 +135,11 @@ func Test_readCheckedEnvRoots(t *testing.T) {
 	t.Run("引き渡し中の env は、pending_envs に残っていても両方の root が在れば照らす", func(t *testing.T) {
 		t.Parallel()
 		root := stageTree(t, "dev")
-		require.NoError(t, writeText(filepath.Join(root, "conftest", "hcl", "root", "decl.json"), `{"root_decl":{"pending_envs":["security","log-archive","dev","stg","prd"]}}`))
+		require.NoError(t, writeText(filepath.Join(root, "conftest", "hcl", "root", "decl.json"), `{"root_decl":{"management_env":"admin","usecases":{"state-backend":"bootstrap","deployment-identity":"bootstrap"},"pending_envs":["security","log-archive","dev","stg","prd"]}}`))
+		require.NoError(t, writeText(filepath.Join(root, "env", "admin", "identity", "bootstrap_dev.tf"), "module \"state_backend_dev\" {}\n"))
 		_, envs, err := readCheckedEnvRoots(root, planDecl(t, mockRoots("admin", "dev"), all, all))
 		require.NoError(t, err)
-		assert.Equal(t, envSet{placed: []string{"admin", "dev"}, unplaced: []string{"security", "log-archive", "stg", "prd"}}, envs)
+		assert.Equal(t, envSet{placed: []string{"admin", "dev"}, unplaced: []string{"security", "log-archive", "stg", "prd"}, unprovisioned: []string{"dev"}}, envs)
 
 		_, _, err = readCheckedEnvRoots(root, planDecl(t, mockRoots("admin"), all, all))
 		require.ErrorIs(t, err, errFailed)
@@ -239,14 +240,14 @@ func Test_writeEnvData(t *testing.T) {
 	t.Run("書けなければ落ちる", func(t *testing.T) {
 		t.Parallel()
 		dir := tree(t, map[string]string{"env.json/x": ""})
-		require.Error(t, writeEnvData(dir, nil))
+		require.Error(t, writeEnvData(dir, envSet{}))
 	})
 
 	t.Run("0件でも空の配列を書く", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		require.NoError(t, writeEnvData(dir, nil))
-		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":[]}}`, readText(t, filepath.Join(dir, "env.json")))
+		require.NoError(t, writeEnvData(dir, envSet{}))
+		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":[],"unprovisioned_envs":[]}}`, readText(t, filepath.Join(dir, "env.json")))
 	})
 }
 
@@ -257,7 +258,7 @@ func Test_readEnvSet(t *testing.T) {
 		t.Parallel()
 		envs, err := readEnvSet(stageTree(t, "log-archive"))
 		require.NoError(t, err)
-		assert.Equal(t, envSet{placed: []string{"admin", "log-archive"}, unplaced: []string{"security", "dev", "stg", "prd"}}, envs)
+		assert.Equal(t, envSet{placed: []string{"admin", "log-archive"}, unplaced: []string{"security", "dev", "stg", "prd"}, unprovisioned: []string{}}, envs)
 	})
 
 	t.Run("env の root が片方だけ在れば errRead", func(t *testing.T) {
@@ -269,6 +270,29 @@ func Test_readEnvSet(t *testing.T) {
 		require.ErrorIs(t, err, errRead)
 		assert.Empty(t, envs)
 	})
+
+	t.Run("removed が残る env は、pending_envs に無くても払い出しの始まっていない env", func(t *testing.T) {
+		t.Parallel()
+		root := stageTree(t, "security", "log-archive", "dev", "stg", "prd")
+		require.NoError(t, writeText(filepath.Join(root, "env", "admin", "identity", "removed_prd.tf"), "removed {\n  from = module.state_backend_prd\n  lifecycle {\n    destroy = false\n  }\n}\n"))
+		envs, err := readEnvSet(root)
+		require.NoError(t, err)
+		assert.Empty(t, envs.unplaced)
+		assert.Equal(t, []string{"prd"}, envs.unprovisioned)
+	})
+
+	for name, c := range map[string]struct{ path, body string }{
+		"管理アカウントの identity root を HCL として読めなければ": {"env/admin/identity/main.tf", "module {\n"},
+		"宣言が管理アカウントの env を持たなければ":                {"conftest/hcl/root/decl.json", `{"root_decl":{"usecases":{"state-backend":"bootstrap"}}}`},
+	} {
+		t.Run(name+" errRead", func(t *testing.T) {
+			t.Parallel()
+			root := stageTree(t, "security", "log-archive", "dev", "stg", "prd")
+			require.NoError(t, writeText(filepath.Join(root, filepath.FromSlash(c.path)), c.body))
+			_, err := readEnvSet(root)
+			require.ErrorIs(t, err, errRead)
+		})
+	}
 
 	t.Run("宣言が無ければ errRead", func(t *testing.T) {
 		t.Parallel()

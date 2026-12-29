@@ -544,3 +544,20 @@ test_declared_plan_root_is_placed if {
 test_missing_or_malformed_list_excludes_nothing if {
 	every env in [{}, {"unplaced_envs": null}, {"unplaced_envs": "dev"}, {"unplaced_envs": [["dev"], 1]}, {"unplaced_envs": ["dev", 1]}, {"unplaced_envs": {"x": "dev"}}] { not unplaced("env-dev", env) }
 }
+
+awaiting_a(inp, resources, envs) := msgs if {
+	d := object.union(decl_with([r1], []), {"service_provisioning": {"resources": resources}})
+	msgs := p.deny with input as inp with data.policy_plan as d with data.policy_env as {"unprovisioned_envs": envs}
+}
+
+# 払い出しの始まっていない root では欠落を許し、Condition の無い接頭辞 ARN の Allow が現れれば宣言に無い文として落とす。
+test_provisioned_statement_of_a_waiting_root if {
+	listed := [sprintf("%s.aws_iam_role_policy.this[%q]", [prefix, "cleanup"])]
+	count(awaiting_a(both([], []), listed, ["a"])) == 0
+	has(awaiting_a(both([inline("cleanup", [wildcard])], []), listed, ["a"]), "[PLAN-WCA-01]")
+	every c in [[listed, []], [listed, ["b"]], [["module.x"], ["a"]]] {
+		msgs := awaiting_a(both([], []), c[0], c[1])
+		has(msgs, "[PLAN-WCA-02]")
+		has(msgs, "[PLAN-WCA-04] env-a-identity")
+	}
+}

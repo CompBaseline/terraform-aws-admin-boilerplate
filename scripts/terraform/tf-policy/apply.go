@@ -109,7 +109,7 @@ func applyPolicy(dir string, shared applyShared, namespaces []string, inputs, sc
 	if err := selectPolicy(shared.policy, filepath.Join(dir, "rego"), namespaces); err != nil {
 		return nil, err
 	}
-	if err := writeEnvData(dir, shared.unplaced); err != nil {
+	if err := writeEnvData(dir, shared.envs); err != nil {
 		return nil, err
 	}
 	files := map[string]string{shared.decl: layoutDeclFile, shared.layer: layoutLayerFile}
@@ -197,18 +197,23 @@ const canaryNamespaceA = "plan.a"
 // canaryNamespaceC は、applyCanary の Policy の木で、root の無い env の一覧だけを読む package です。
 const canaryNamespaceC = "plan.env_c"
 
+// canaryNamespaceD は、払い出しの始まっていない env の一覧だけを読む package です。
+const canaryNamespaceD = "plan.env_d"
+
 // canaryRego は、applyCanary の Policy の木です。plan.lib は規則を持たない共通部、plan.env_b は env の入力にだけ掛ける
-// package です。この2つの規則は、入力の bad が true のときだけ落とす。plan.env_c は、届いた root の無い env の一覧に canary が在るときだけ落とす。
+// package です。
 var canaryRego = map[string]string{
 	"a.rego":       "package plan.a\n\ndeny contains \"[CANARY-A] a\" if {\n\tsome f in input\n\tf.contents.bad == true\n}\n",
 	"env_b.rego":   "package plan.env_b\n\ndeny contains \"[CANARY-B] b\" if {\n\tsome f in input\n\tf.contents.bad == true\n}\n",
 	"env_c.rego":   "package plan.env_c\n\ndeny contains \"[CANARY-C] c\" if \"canary\" in data.policy_env.unplaced_envs\n",
+	"env_d.rego":   "package plan.env_d\n\ndeny contains \"[CANARY-D] d\" if \"canary\" in data.policy_env.unprovisioned_envs\n",
 	"a_test.rego":  "package plan.a_test\n\ntest_pass_a if true\n",
 	"lib/lib.rego": "package plan.lib\n\nx := 1\n",
 }
 
 // applyCanary は、本走査の前に、applyPolicy が実物の Conftest で、一覧の package だけを評価し、違反のある入力で違反を
-// 返し、root の無い env の一覧が Policy に届くことを確かめます（ADR-0702 決定25）。dir の下に fixture を建てます。期待どおりでなければ errCanary です。
+// 返し、root の無い env と払い出しの始まっていない env の一覧が、互いに取り違えられずに Policy に届くことを
+// 確かめます（ADR-0702 決定25）。dir の下に fixture を建てます。期待どおりでなければ errCanary です。
 func applyCanary(dir string, w io.Writer, tool toolFunc) error {
 	for rel, body := range canaryRego {
 		if err := writeText(filepath.Join(dir, "rego", filepath.FromSlash(rel)), body); err != nil {
@@ -225,18 +230,20 @@ func applyCanary(dir string, w io.Writer, tool toolFunc) error {
 		namespaces   []string
 		evaluated    []string
 		failures     []string
-		unplaced     []string
+		envs         envSet
 	}{
-		{"ok", "ok", []string{canaryNamespaceA}, []string{canaryNamespaceA}, nil, nil},
-		{"violation", "bad", []string{canaryNamespaceA}, []string{canaryNamespaceA}, []string{"[CANARY-A] a"}, nil},
-		{"env", "bad", []string{"plan.env_b"}, []string{"plan.env_b"}, []string{"[CANARY-B] b"}, nil},
-		{"placed", "ok", []string{canaryNamespaceC}, []string{canaryNamespaceC}, nil, nil},
-		{"unplaced", "ok", []string{canaryNamespaceC}, []string{canaryNamespaceC}, []string{"[CANARY-C] c"}, []string{"canary"}},
+		{"ok", "ok", []string{canaryNamespaceA}, []string{canaryNamespaceA}, nil, envSet{}},
+		{"violation", "bad", []string{canaryNamespaceA}, []string{canaryNamespaceA}, []string{"[CANARY-A] a"}, envSet{}},
+		{"env", "bad", []string{"plan.env_b"}, []string{"plan.env_b"}, []string{"[CANARY-B] b"}, envSet{}},
+		{"placed", "ok", []string{canaryNamespaceC}, []string{canaryNamespaceC}, nil, envSet{unprovisioned: []string{"canary"}}},
+		{"unplaced", "ok", []string{canaryNamespaceC}, []string{canaryNamespaceC}, []string{"[CANARY-C] c"}, envSet{unplaced: []string{"canary"}}},
+		{"provisioned", "ok", []string{canaryNamespaceD}, []string{canaryNamespaceD}, nil, envSet{unplaced: []string{"canary"}}},
+		{"unprovisioned", "ok", []string{canaryNamespaceD}, []string{canaryNamespaceD}, []string{"[CANARY-D] d"}, envSet{unprovisioned: []string{"canary"}}},
 	}
 	shared := applyShared{policy: filepath.Join(dir, "rego"), decl: filepath.Join(dir, "decl.json"), layer: filepath.Join(dir, "layer.json")}
 	var failed []string
 	for _, c := range cases {
-		shared.unplaced = c.unplaced
+		shared.envs = c.envs
 		out, err := applyPolicy(filepath.Join(dir, "case-"+c.name), shared, c.namespaces, filepath.Join(dir, c.inputs), "", w, tool)
 		if err != nil {
 			return xerrors.Wrapf(err, "conftest の canary（%s）", c.name)
@@ -264,7 +271,7 @@ func applyCanary(dir string, w io.Writer, tool toolFunc) error {
 	if len(failed) > 0 {
 		return xerrors.Wrapf(errCanary, "conftest の canary が期待どおりでなかったケース: %s", strings.Join(failed, " "))
 	}
-	fmt.Fprintf(w, "✅ conftest は、一覧の package だけを評価し、違反のある入力で落ち、root の無い env の一覧を読む（%d ケース）\n", len(cases))
+	fmt.Fprintf(w, "✅ conftest は、一覧の package だけを評価し、違反のある入力で落ち、root の無い env と払い出しの始まっていない env の一覧を読む（%d ケース）\n", len(cases))
 
 	return nil
 }
@@ -330,7 +337,7 @@ func runApply(args []string, w io.Writer, tool toolFunc, root string) error {
 		return xerrors.Wrap(err, "canary が落ちたので、本走査を行いません")
 	}
 
-	return applyTargets(dir, applyShared{policy: *policy, decl: *decl, layer: *layer, unplaced: envs.unplaced}, targets, lists, w, tool)
+	return applyTargets(dir, applyShared{policy: *policy, decl: *decl, layer: *layer, envs: envs}, targets, lists, w, tool)
 }
 
 // applyTarget は、runApply が Policy を掛ける入力の1組です。inputs は入力の置き場、namespaces は掛ける package の一覧、
@@ -342,7 +349,7 @@ type applyTarget struct {
 // applyShared は、runApply のすべての target が共有する、Conftest の配置の材料です。
 type applyShared struct {
 	policy, decl, layer string
-	unplaced            []string
+	envs                envSet
 }
 
 // checkWorkOverlap は、-work が fixed と各 target の入力・一覧のどれかと重なれば errUsage を返します。
