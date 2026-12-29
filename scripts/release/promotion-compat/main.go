@@ -32,7 +32,8 @@
 // `promotion-compat: <branch> <env> left-out <理由>`（除外）・`promotion-compat: <branch> <env> refused`（拒否）と、fail と拒否の理由の
 // 行、検査した対象で起動のイベントを照らせなかった道具ごとの `promotion-compat: <branch> <env> event-unchecked <道具>`、最後の
 // `promotion-compat: targets <対象> examined <検査> left-out <除外> refused <拒否> builds <build> failed <fail> event-unchecked <組>`
-// （どれも数。組は対象と道具の組）。終了コードは、拒否も fail も無く検査が1件以上のときが 0、読み切ったうえでそうでないときが 1、入力の誤りか読み切れないときが 2。
+// （どれも数。組は対象と道具の組）。終了コードは、拒否も fail も無く検査が1件以上のときが 0、読み切ったうえでそうでないときが 1、
+// 入力の誤りか読み切れないときが 2。
 package main
 
 import (
