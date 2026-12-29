@@ -86,10 +86,6 @@ const (
 	grantAttach = "attach"
 	grantPolicy = "policy"
 
-	// stepRetryHead と stepRetryRemote は、ci-retry-head が起動する git。どちらも引数を固定し、stderr は全文にだけ書く。
-	stepRetryHead   = "git-rev-parse-head-retry"
-	stepRetryRemote = "git-ls-remote-heads-origin"
-
 	// firstPlanUnreadable と jobTimeShort は、やり直さない理由（と誤りの詳細）の固定の文。
 	firstPlanUnreadable = "初回の plan を読めません"
 	jobTimeShort        = "job の残りの時間が足りません"
@@ -1505,11 +1501,11 @@ func retryHeadCurrent(s ciState, d deps) string {
 	if err != nil {
 		return "git の環境を決められません"
 	}
-	head, err := retryGitStep(s, d, env, stepRetryHead)
+	head, err := retryGitStep(s, d, env, stepGitHead)
 	if err != nil || strings.TrimSpace(head) != sha {
 		return "checkout した commit が起動した commit と違います"
 	}
-	out, err := retryGitStep(s, d, env, stepRetryRemote)
+	out, err := retryGitStep(s, d, env, stepGitLsRemote)
 	if err != nil {
 		return "ブランチの先頭を読めません"
 	}

@@ -405,6 +405,7 @@
         "scripts/lib/driftrecord/**",
         "scripts/lib/ghactions/**",
         "scripts/lib/gitenv/**",
+        "scripts/lib/githeads/**",
         "scripts/lib/gittree/**",
         "scripts/lib/harden/**",
         "scripts/lib/lintreport/**",

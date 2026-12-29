@@ -797,6 +797,11 @@ It has no new role or environment — the plan role's trust condition limits job
   of the change adding the entry point and its promotion) does not run. The report judges on the set excluding roots before promotion, and
   writes the count of roots before promotion to the job summary. Only in a pass where no promoted root exists does it leave the issue unchanged and send no notification.
   Failures of the tree job and the detection job are failures regardless of promotion
+- **An env being brought up does not stop the judgment of the other envs.** For an env marked `bringing_up` in `branches.json` (ADR-0603 decision 50),
+  when the complete list of branches on origin does not hold the deploy branch, `drift-target-<env>` outputs the commit it checked out and marks every root as before promotion.
+  The deploy branch of an env without the mark (the management account's env cannot carry it) is a failure when it is missing, because a deleted branch
+  and one not created yet cannot be told apart. While the mark remains, the deletion of a created branch is also read as before creation:
+  drift found in that env leaves the judged set, and when at least one other root is judged and all of them are clean, an open drift issue is treated as resolved and closes after the `notify-drift` job succeeds
 - **The judgment is based on one `terraform plan -detailed-exitcode` and two fields of the plan JSON** (ADR-0501 decision 4).
   If `resource_changes` (difference from the declaration) has even one entry or the exit code is 2, it is drift. For `resource_drift` (difference between the previous state and the refreshed
   reality), it excludes only items whose changed top-level attributes are all pairs (resource type and attribute) in the list of ADR-0601 decision 20, and

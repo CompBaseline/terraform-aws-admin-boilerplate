@@ -106,6 +106,8 @@ on:
       - 'scripts/lib/ghactions/**'
       - 'scripts/lib/gitenv'
       - 'scripts/lib/gitenv/**'
+      - 'scripts/lib/githeads'
+      - 'scripts/lib/githeads/**'
       - 'scripts/lib/gittree'
       - 'scripts/lib/gittree/**'
       - 'scripts/lib/harden'
