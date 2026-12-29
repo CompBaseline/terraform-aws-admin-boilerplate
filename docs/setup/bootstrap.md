@@ -105,7 +105,7 @@ It first reads the clone, `origin` and the settings on GitHub. If anything is no
 7. Delete the tags, and push `v0.0.0`
 8. Enable Private Vulnerability Reporting
 
-- **If it stops partway, fix the cause and run `make setup-repo` again.** The result is the same as a run that did not stop
+- **If it stops partway, fix the cause and run `make setup-repo` again.** The result is the same as a run that did not stop, except for the old line that the remaining constraints name
 - **If it stops in item 4 because there is no run, the line is not protected yet.** Do the following, which the command also prints
 
   ```text
@@ -427,7 +427,7 @@ Stage 4 is the exception of ADR-0602 decisions 9 and 10. Apply from the commit o
    If it reports `不足 0 件、余剰 0 件`, the `# commit:` line shows the commit noted in step 1, and there is no `未コミットの変更あり`, put that output in the Pull Request and move on (ADR-0602 decision 10). If any of these differs, do not apply; delete the plan file with `rm -f tmp/plan/admin-identity.tfplan` and fix the cause.
 
 5. Confirm that all of the following hold. If not, **do not apply**, and delete the plan file with `rm -f tmp/plan/admin-identity.tfplan`
-   - On the commit of step 1, the required checks other than plan have succeeded. Look at them one by one: `ci-gate` also collects the plan, which cannot succeed before the CI role exists
+   - On the commit of step 1, every required check other than the plan and `ci-gate` has succeeded. Look at them one by one: `ci-gate` also collects the plan, which cannot succeed before the CI role exists
    - If the protection settings require approvers, approval has been obtained
 
 #### Apply and verification
@@ -476,7 +476,7 @@ Stage 4 is the exception of ADR-0602 decisions 9 and 10. Apply from the commit o
 
 10. Write the execution record in the Pull Request body: executor (the temporary IAM user), date and time, target account, applied commit, and the output of steps 8 and 9. Mask the account ID
 
-11. Add every commit this Pull Request needs, such as the one with the Slack IDs, and re-run the CI plan on the last head. Then re-run `ci-gate`: it does not run again by itself when only the plan is re-run. Merge after the Pull Request's CI plan (for a Pull Request to the release line, `admin-identity` of `terraform-plan.yaml`, which the gate calls through `call-terraform-plan-admin`) shows no changes. If it does not show no changes, do not merge. The plan of the workload root shows the resources it will create
+11. Add every commit this Pull Request needs, such as the one with the Slack IDs, and re-run the CI plan on the last head. Then re-run `ci-gate`: it does not run again by itself when only the plan is re-run. Merge after the Pull Request's CI plan (for a Pull Request to the release line, `plan-admin` of `terraform-plan.yaml`, which the gate calls through `call-terraform-plan-admin`) shows no changes. If it does not show no changes, do not merge. The plan of the workload root shows the resources it will create
 
 ### Stage 5. Move to CI apply
 
@@ -496,7 +496,7 @@ Stage 5 consists of four phases.
 #### Enable CI apply
 
 1. The administrator, on a local checkout of the default branch, does the following in order
-   1. Re-apply the environments from the declaration. If the declaration has changed since [0-3](#0-3-create-the-deploy-branch-admin), this aligns the actual state to the declaration
+   1. Re-apply the environments from the declaration. If the declaration has changed since [0-3](#0-3-create-the-deploy-branch-admin), this aligns the actual state to the declaration. If it refuses because the required approval count of the `admin` ruleset was lowered, restore the count, apply, and lower it again
 
       ```bash
       make setup-environments-apply
@@ -557,7 +557,7 @@ While `bringing_up_reviewers` names `admin`, every apply, lock-hold and lock-rel
 
 2. Merge into the release line a Pull Request that deletes every `bringing_up_reviewers` from `.github/settings/environments.json`
 
-3. On a local checkout of the merged line, run `make setup-environments-apply`
+3. On a local checkout of the merged line, repeat the command of step 1, and run `make setup-environments-apply` right after it exits 0. Start no run of `admin` by hand in between: after this apply, nothing waits for approval
 
 #### Apply the stage 5 changes
 

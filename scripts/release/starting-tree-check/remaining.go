@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"scripts/lib/bringup"
 )
 
 var (
@@ -122,22 +124,42 @@ func remainingChecks(t tree) []string {
 	return slices.Concat(out, sameSet("plan の検査", wantPlanChecks, names), sameSet("plan の必須の context", wantPlanContexts, contexts))
 }
 
+// remainingEnvironments は、environment の名前の集合と、立ち上げ中の env の名指しを照らします。名指しは、立ち上げを終えた木には無いので、
+// 無ければ照らさない。
 func remainingEnvironments(t tree) []string {
 	var rows []struct {
-		Name string `json:"name"`
+		Name       string          `json:"name"`
+		BringingUp json.RawMessage `json:"bringing_up_reviewers"`
 	}
 
 	if bad := decode(t, environmentsFile, &rows); bad != nil {
 		return bad
 	}
 
+	named, err := bringup.NamedEnv([]byte(t[environmentsFile]))
+	if err != nil {
+		return []string{fmt.Sprintf("%s: 読めません: %v", environmentsFile, err)}
+	}
+
 	names := make([]string, 0, len(rows))
+
+	var approvers []string
 
 	for _, r := range rows {
 		names = append(names, r.Name)
+
+		if r.BringingUp != nil {
+			approvers = append(approvers, r.Name)
+		}
 	}
 
-	return sameSet("environment", wantEnvironments, names)
+	out := sameSet("environment", wantEnvironments, names)
+
+	if named == "" {
+		return out
+	}
+
+	return append(out, sameSet("立ち上げの承認者の付く environment", wantApprovers, approvers)...)
 }
 
 func remainingBranches(t tree) []string {

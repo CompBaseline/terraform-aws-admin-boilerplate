@@ -6,6 +6,8 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,8 +15,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/branchdecl"
+	"scripts/lib/bringup"
+	"scripts/lib/checksdecl"
 	"scripts/lib/ghactions"
-	"scripts/lib/lineshape" // remover:line
+	"scripts/lib/lineshape"
 )
 
 const (
@@ -136,7 +141,7 @@ func Test_lineRunStarted(t *testing.T) {
 		maps.Copy(f.later, later)
 		waits := 0
 		var out bytes.Buffer
-		err := lineRunStarted(context.Background(), s.root, c, repo, func(time.Duration) { waits++ }, realGit, &out)
+		err := lineRunStarted(context.Background(), s.root, c, repo, func(d time.Duration) { assert.Equal(t, 10*time.Second, d); waits++ }, realGit, &out)
 		assert.Empty(t, f.writes())
 		return out.String(), waits, err
 	}
@@ -169,7 +174,7 @@ func Test_lineRunStarted(t *testing.T) {
 		out, waits, err := started(t, s, nil)
 		require.ErrorIs(t, err, errNoLineRun)
 		require.ErrorContains(t, err, "線はまだ保護されていません")
-		assert.Equal(t, lineRunTries-1, waits)
+		assert.Equal(t, 12, waits)
 		assert.Contains(t, out, "Line（disabled_manually）")
 		assert.NotContains(t, out, "Other")
 		assert.Contains(t, out, "git commit --allow-empty")
@@ -195,8 +200,238 @@ func Test_lineRunStarted(t *testing.T) {
 	})
 }
 
+func Test_lineRunSubject(t *testing.T) {
+	t.Parallel()
+
+	subject := func(t *testing.T, s *standup, ops gitOps) (createSource, lineSource, error) {
+		t.Helper()
+		_, c := newFakeGitHub(t, s.routes)
+		a, err := newPromotionAPI(c, repo)
+		require.NoError(t, err)
+		return lineRunSubject(s.root, a, ops)
+	}
+
+	t.Run("デフォルトブランチの先頭と、push で起動する検証を返す", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		src, source, err := subject(t, s, realGit)
+		require.NoError(t, err)
+		assert.Equal(t, createSource{line: testLine, sha: s.sha}, src)
+		assert.Equal(t, bundledSource, source)
+	})
+
+	t.Run("手元の HEAD を読めなければ、違うとは言わずに失敗する", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.root = t.TempDir()
+		_, _, err := subject(t, s, realGit)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, errNoLineRun)
+	})
+
+	t.Run("検証の宣言を持たない木では、形を読めずに失敗する", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		gitT(t, s.root, "rm", "-q", "--cached", checksdecl.File)
+		gitT(t, s.root, "commit", "-q", "-m", "drop")
+		s.at(t, gitT(t, s.root, "rev-parse", "HEAD"))
+		_, _, err := subject(t, s, realGit)
+		require.ErrorIs(t, err, lineshape.ErrRead)
+	})
+}
+
+func Test_lineRunOf(t *testing.T) {
+	t.Parallel()
+
+	src := createSource{line: "release/v0.1.0", sha: testHead}
+	target := runsTarget(bundledSource, src.line, src.sha)
+	row := func(id int64, status, event, branch, sha string) map[string]any {
+		return map[string]any{"id": id, "run_attempt": 1, "head_sha": sha, "head_branch": branch, "event": event, "path": bundledSource.path(), "status": status}
+	}
+	read := func(t *testing.T, body string) (int64, bool, error) {
+		t.Helper()
+		_, c := newFakeGitHub(t, map[string]fakeResponse{target: ok(body)})
+		a, err := newPromotionAPI(c, repo)
+		require.NoError(t, err)
+		return lineRunOf(a, src, bundledSource)
+	}
+	list := func(t *testing.T, total int, rows ...map[string]any) string {
+		t.Helper()
+		return mustJSON(t, map[string]any{"total_count": total, "workflow_runs": append([]map[string]any{}, rows...)})
+	}
+
+	t.Run("待っている run も在ると数え、無ければ無いと返す", func(t *testing.T) {
+		t.Parallel()
+		id, found, err := read(t, list(t, 2, row(5, "queued", eventPush, src.line, src.sha), row(4, "completed", eventPush, src.line, src.sha)))
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, int64(5), id)
+
+		_, found, err = read(t, list(t, 0))
+		require.NoError(t, err)
+		assert.False(t, found)
+	})
+
+	for name, bad := range map[string]map[string]any{
+		"別の event の run":  row(4, "completed", "workflow_dispatch", src.line, src.sha),
+		"別のブランチの run":     row(4, "completed", eventPush, "release/v0.2.0", src.sha),
+		"別の commit の run": row(4, "completed", eventPush, src.line, strings.Repeat("2", 40)),
+	} {
+		t.Run(name+"が一覧に混ざれば、在ると数えずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			_, found, err := read(t, list(t, 2, row(5, "completed", eventPush, src.line, src.sha), bad))
+			require.ErrorIs(t, err, ghactions.ErrAPI)
+			assert.False(t, found)
+		})
+	}
+
+	for name, body := range map[string]string{"壊れた JSON": `{`, "件数の合わない一覧": `{"total_count": 1, "workflow_runs": []}`} {
+		t.Run(name+"なら、無いとは言わずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			_, _, err := read(t, body)
+			require.ErrorIs(t, err, ghactions.ErrAPI)
+		})
+	}
+}
+
+func Test_requireLineRun(t *testing.T) {
+	t.Parallel()
+
+	missing := diff{Rulesets: []rulesetDiff{{Name: "release", Missing: true}, {Name: "hotfix", Missing: true}}}
+	named := desired{BringingUp: &branchdecl.DeployBranch{Branch: "main", Env: "x"}}
+	guard := func(t *testing.T, s *standup, want desired, d diff) (*fakeGitHub, error) {
+		t.Helper()
+		f, c := newFakeGitHub(t, s.routes)
+		return f, requireLineRun(s.root, c, repo, want, d, realGit)
+	}
+
+	t.Run("名指しが無いか、リリース線の ruleset が在れば、GitHub に問わない", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		f, err := guard(t, s, desired{}, missing)
+		require.NoError(t, err)
+		assert.Zero(t, requestCount(f))
+
+		f, err = guard(t, s, named, diff{Rulesets: []rulesetDiff{{Name: "release", ID: 7}, {Name: "hotfix", Missing: true}}})
+		require.NoError(t, err)
+		assert.Zero(t, requestCount(f))
+	})
+
+	t.Run("run が在れば通り、無ければ戻し方を添えて落ちる", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		_, err := guard(t, s, named, missing)
+		require.NoError(t, err)
+
+		maps.Copy(s.routes, lineRoutes(t, testLine, s.sha))
+		_, err = guard(t, s, named, missing)
+		require.ErrorIs(t, err, errNoLineRun)
+		require.ErrorContains(t, err, lineRunRecovery)
+	})
+
+	t.Run("run の一覧を読めなければ、無いとは言わずに落ちる", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		delete(s.routes, runsTarget(bundledSource, testLine, s.sha))
+		_, err := guard(t, s, named, missing)
+		require.ErrorIs(t, err, ghactions.ErrAPI)
+		require.NotErrorIs(t, err, errNoLineRun)
+	})
+
+	t.Run("手元の HEAD が線の先頭でなければ落ちる", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.at(t, strings.Repeat("b", 40))
+		_, err := guard(t, s, named, missing)
+		require.ErrorIs(t, err, errNoLineRun)
+	})
+}
+
+func Test_requireEnvironments(t *testing.T) {
+	t.Parallel()
+
+	check := func(t *testing.T, s *standup) (string, *fakeGitHub, error) {
+		t.Helper()
+		f, c := newFakeGitHub(t, s.routes)
+		var out bytes.Buffer
+		err := requireEnvironments(context.Background(), s.root, c, repo, &out)
+		assert.Empty(t, f.writes())
+		return out.String(), f, err
+	}
+
+	t.Run("名指しの無い宣言では、GitHub に問わずに通る", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		writeFile(t, s.root, environmentsFile, environmentsFixture)
+		out, f, err := check(t, s)
+		require.NoError(t, err)
+		assert.Empty(t, out)
+		assert.Zero(t, requestCount(f))
+	})
+
+	t.Run("名指しの間も、実態が宣言どおりなら通り、作った後のデプロイブランチは咎めない", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		_, _, err := check(t, s)
+		require.NoError(t, err)
+
+		s.created(t)
+		_, _, err = check(t, s)
+		require.NoError(t, err)
+	})
+
+	t.Run("宣言の environment が無ければ、名前を出して落ちる", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.routes[envListPath(1)] = ok(`{"total_count": 0, "environments": []}`)
+		out, _, err := check(t, s)
+		require.ErrorIs(t, err, errEarlyEnable)
+		assert.Contains(t, out, "environment x-apply: ")
+	})
+
+	t.Run("environment の一覧か宣言を読めなければ、違うとは言わずに失敗する", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		delete(s.routes, envListPath(1))
+		_, _, err := check(t, s)
+		require.ErrorIs(t, err, errNotFound)
+
+		writeFile(t, s.root, environmentsFile, strings.ReplaceAll(environmentsFixture, `{"name": "x-apply",`, `{"name": "x-apply", "bringing_up_reviewers": [],`))
+		_, _, err = check(t, s)
+		require.ErrorIs(t, err, bringup.ErrDecl)
+
+		require.NoError(t, os.Remove(filepath.Join(s.root, environmentsFile)))
+		_, _, err = check(t, s)
+		require.ErrorIs(t, err, os.ErrNotExist)
+	})
+}
+
+func Test_environmentFindings(t *testing.T) {
+	t.Parallel()
+
+	t.Run("宣言と違うものと、絞っていない宣言外のものを全部返し、絞っているものは名前を出すだけ", func(t *testing.T) {
+		t.Parallel()
+		got := live{Envs: map[string]liveEnv{"a": {}, "none": {}, "both": {Policy: &branchPolicy{}}, "tight": {Policy: &customOnly}, "tight2": {Policy: &customOnly}}}
+		var out bytes.Buffer
+		assert.Equal(t, []string{
+			"environment a: x", "environment a: y",
+			"environment both: 宣言に無く、どのブランチからも使えます。中身を見て、要らなければ消してください",
+			"environment none: 宣言に無く、どのブランチからも使えます。中身を見て、要らなければ消してください",
+		}, environmentFindings(got, diff{Envs: []envDiff{{Name: "a", Findings: []string{"x", "y"}}}, Extra: []string{"both", "none", "tight", "tight2"}}, &out))
+		assert.Equal(t, "🟡 environment tight: 宣言に無い environment です\n🟡 environment tight2: 宣言に無い environment です\n", out.String())
+	})
+}
+
 func Test_printStopped(t *testing.T) {
 	t.Parallel()
+
+	t.Run("有効でない workflow を全部出す", func(t *testing.T) {
+		t.Parallel()
+		_, c := newFakeGitHub(t, map[string]fakeResponse{"GET " + workflowListPath(1): ok(`{"total_count": 2, "workflows": [{"id": 1, "name": "a", "state": "disabled_fork"}, {"id": 2, "name": "b", "state": "disabled_inactivity"}]}`)})
+		var out bytes.Buffer
+		require.NoError(t, printStopped(context.Background(), c, repo, &out))
+		assert.Contains(t, out.String(), "a（disabled_fork）, b（disabled_inactivity）")
+	})
 
 	t.Run("全部が有効なら、戻し方だけを出す", func(t *testing.T) {
 		t.Parallel()

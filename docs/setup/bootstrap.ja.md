@@ -107,7 +107,7 @@ make setup-repo
 7. タグを消し、`v0.0.0` を push する
 8. Private Vulnerability Reporting を有効にする
 
-- **途中で止まったら、原因を直して `make setup-repo` を打ち直す。** 止まらなかった回と同じ結果になる
+- **途中で止まったら、原因を直して `make setup-repo` を打ち直す。** 残る制約に書いた元の線を除いて、止まらなかった回と同じ結果になる
 - **4 で run が無くて止まったら、線はまだ保護されていない。** 次を行う。コマンドも同じ文を出す
 
   ```text
@@ -429,7 +429,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
    `不足 0 件、余剰 0 件` で、`# commit:` の行が手順1 で控えた commit を示し `未コミットの変更あり` が無ければ、その出力を Pull Request に載せて次へ（ADR-0602 決定10）。どれかが違えば apply せず、`rm -f tmp/plan/admin-identity.tfplan` で plan のファイルを消して原因を直す。
 
 5. 次をすべて満たすことを確かめる。満たさなければ **apply せず**、`rm -f tmp/plan/admin-identity.tfplan` で plan のファイルを消す
-   - 手順1 の commit で、plan 以外の required check が成功している。1つずつ見る。`ci-gate` は plan も集め、CI の role ができるまで plan は成功しない
+   - 手順1 の commit で、plan と `ci-gate` 以外の required check がすべて成功している。1つずつ見る。`ci-gate` は plan も集め、CI の role ができるまで plan は成功しない
    - 保護設定が承認者を要求しているなら、承認を得ている
 
 #### apply と検証
@@ -478,7 +478,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 10. 実行の記録を Pull Request の本文に書く: 実行者（一時 IAM user）、日時、対象アカウント、適用した commit、手順8・9 の出力。アカウント ID は伏せる
 
-11. Slack の ID の commit など、この Pull Request に要る commit をすべて積み、最後の head で CI の plan を再実行する。続けて `ci-gate` を再実行する。plan だけを再実行しても、`ci-gate` は自分では走り直さない。Pull Request の CI の plan（リリース線宛では、gate が `call-terraform-plan-admin` で呼ぶ `terraform-plan.yaml` の `admin-identity`）が変更なしを示してから merge する。変更なしでなければ merge しない。workload root の plan は、これから作る resource を示す
+11. Slack の ID の commit など、この Pull Request に要る commit をすべて積み、最後の head で CI の plan を再実行する。続けて `ci-gate` を再実行する。plan だけを再実行しても、`ci-gate` は自分では走り直さない。Pull Request の CI の plan（リリース線宛では、gate が `call-terraform-plan-admin` で呼ぶ `terraform-plan.yaml` の `plan-admin`）が変更なしを示してから merge する。変更なしでなければ merge しない。workload root の plan は、これから作る resource を示す
 
 ### 段5. CI の apply に移る
 
@@ -498,7 +498,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 #### CI の apply を有効にする
 
 1. 管理者が、デフォルトブランチを checkout した手元で、次を順に行う
-   1. environment を宣言から適用し直す。[0-3](#0-3-デプロイブランチ-admin-を作る) の後に宣言が変わっていれば、実態を宣言へ揃える
+   1. environment を宣言から適用し直す。[0-3](#0-3-デプロイブランチ-admin-を作る) の後に宣言が変わっていれば、実態を宣言へ揃える。`admin` の ruleset の承認者数を下げてあるために拒まれたら、承認者数を戻し、適用し、もう一度下げる
 
       ```bash
       make setup-environments-apply
@@ -559,7 +559,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 2. `.github/settings/environments.json` から `bringing_up_reviewers` をすべて消す Pull Request を、リリース線へ merge する
 
-3. merge した線を checkout した手元で、`make setup-environments-apply` を実行する
+3. merge した線を checkout した手元で、手順1 のコマンドを打ち直し、終了コードが 0 になったらすぐに `make setup-environments-apply` を実行する。その間に、`admin` の run を手で起動しない。この適用の後は、承認を待つものが無くなる
 
 #### 段5 の変更を適用する
 

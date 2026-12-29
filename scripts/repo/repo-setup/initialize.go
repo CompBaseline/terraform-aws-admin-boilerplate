@@ -1,92 +1,115 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"slices"
+	"strconv"
+	"strings"
 
 	"scripts/lib/xerrors"
 )
 
-const upstream = "upstream"
+const (
+	upstream = "upstream"
+	// lineRuleCount は、このリポジトリの ruleset が線に課す検査の規則の数を出す式。組織の ruleset は、線の宣言を当てた証拠にならない。
+	lineRuleCount = `[.[] | select(.type == "required_status_checks" and .ruleset_source_type == "Repository")] | length`
+)
 
-var errReporting = xerrors.New("❌ Private Vulnerability Reporting を適用できませんでした。ほかの初期化は済んでいます。直したら make setup-vulnerability-reporting-apply で適用し直してください")
+var (
+	errNotOnLine   = xerrors.New("❌ 初期化の線を開いていないか、origin の線の先頭が HEAD と違います。何も変えていません。make setup-repo を始めから打ってください")
+	errUnprotected = xerrors.New("❌ 線がまだ ruleset で保護されていないので、初期タグを打ちません。何も変えていません。make setup-repo を始めから打ってください")
+)
 
-type stage struct {
-	name string
-	do   func() error
+// runTarget は、origin が指すリポジトリの owner/name を標準出力へ出します。
+func runTarget(r runner) error {
+	repo, err := resolveTarget(r)
+	if err != nil {
+		return err
+	}
+
+	_, err = fmt.Fprintln(r.stdout, repo)
+
+	return xerrors.Wrap(err, "宛先の出力")
 }
 
-// runInitialize は、初期化の段を順に打ち、落ちた段で止まります。check は、repo-settings を起動する前置き。
-//
-// 並びの理由:
-//   - 始められる状態かの確かめは、最初の書き込みの前に終える。
-//   - environment は、workflow を有効にする前に置く。無い environment を使う workflow が走ると、GitHub が保護の無いものを作る。
-//   - 線の ruleset は、線の検証の run が在ることを確かめてから当てる。先に当てると、run を起こす push ができなくなる。
-//   - 初期タグは済んだ印なので、打ち直しの要る段より後に打つ。Private Vulnerability Reporting だけは、リポジトリの種類で使えないことが
-//     在るので、その後に置く。
-func runInitialize(r runner, s setup, check []string) error {
-	var repo string
-
-	settings := func(sub string) func() error {
-		return func() error {
-			return r.run(step{name: check[0], args: append(slices.Clone(check[1:]), sub, "-repo", repo)})
-		}
+// runReleaseNotes は、初期化の線を開いているときだけ、派生元のリリースノートを消して commit し、線へ push します。
+func runReleaseNotes(r runner, s setup) error {
+	if err := runReady(r, s); err != nil {
+		return err
 	}
 
-	for _, st := range []stage{
-		{"手元と origin の確かめ", func() error { return runReady(r, s) }},
-		{"宛先の確かめ", func() (err error) {
-			repo, err = resolveTarget(r)
-
-			return err
-		}},
-		{"GitHub の確かめ", settings("setup-ready")},
-		{"線の push とデフォルトブランチの移動", func() error { return runBootstrap(r, s) }},
-		{"environment の適用", makeTarget(r, "setup-environments-apply")},
-		{"workflow の有効化", makeTarget(r, "setup-workflows-enable")},
-		{"リリースノートの初期化", func() error {
-			if err := runPruneReleaseNotes(); err != nil {
-				return err
-			}
-
-			return runCommitReleaseNotes(r, s)
-		}},
-		{"線の検証の run の確かめ", settings("line-run-started")},
-		{"線の ruleset の適用", makeTarget(r, "setup-branch-protection-apply")},
-		{"ラベルの初期化", makeTarget(r, "setup-labels-delete-all", "setup-labels-create")},
-		{"upstream の取り外し", func() error { return removeUpstream(r) }},
-		{"environment の突合", settings("setup-settled")},
-		{"タグの初期化", func() error { return resetTags(r) }},
-		{"Private Vulnerability Reporting の適用", func() error {
-			if err := makeTarget(r, "setup-vulnerability-reporting-apply")(); err != nil {
-				return xerrors.Join(errReporting, err)
-			}
-
-			return nil
-		}},
-	} {
-		log.Printf("🔧 %s", st.name)
-
-		if err := st.do(); err != nil {
-			return xerrors.Wrap(err, st.name)
-		}
+	if err := onLine(r, s.base); err != nil {
+		return err
 	}
 
-	log.Printf("✅ 初期化が完了しました。デプロイブランチと、その ruleset はまだ在りません。続きは docs/setup/bootstrap.md です")
+	if err := runPruneReleaseNotes(); err != nil {
+		return err
+	}
+
+	return runCommitReleaseNotes(r, s)
+}
+
+// runResetTags は、線の先頭が origin に在り、線の ruleset が効いているときだけ、タグを初期化します。origin の初期タグは済んだ印なので、
+// 打った後は、前の段を打ち直せない。
+func runResetTags(r runner, s setup) error {
+	if err := runReady(r, s); err != nil {
+		return err
+	}
+
+	if err := onLine(r, s.base); err != nil {
+		return err
+	}
+
+	origin, err := originRefs(r)
+	if err != nil {
+		return err
+	}
+
+	if head := commitOf(r, "HEAD"); origin.heads[s.base] != head {
+		return xerrors.Wrapf(errNotOnLine, "origin の %s は %q、HEAD は %s", s.base, origin.heads[s.base], head)
+	}
+
+	repo, err := resolveTarget(r)
+	if err != nil {
+		return err
+	}
+
+	if err := lineProtected(r, repo, s.base); err != nil {
+		return err
+	}
+
+	return resetTags(r)
+}
+
+// onLine は、線 line を開いていなければ errNotOnLine を返します。
+func onLine(r runner, line string) error {
+	current, err := r.output("git", "branch", "--show-current")
+	if err != nil {
+		return err
+	}
+
+	if got := strings.TrimSpace(current); got != line {
+		return xerrors.Wrapf(errNotOnLine, "開いているブランチは %q", got)
+	}
 
 	return nil
 }
 
-func makeTarget(r runner, targets ...string) func() error {
-	return func() error {
-		for _, target := range targets {
-			if err := r.run(step{name: "make", args: []string{target}}); err != nil {
-				return err
-			}
-		}
-
-		return nil
+// lineProtected は、このリポジトリの ruleset が線 line に検査を課していなければ errUnprotected を返します。
+func lineProtected(r runner, repo, line string) error {
+	out, err := r.output("gh", "api", "--hostname", githubHost, "repos/"+repo+"/rules/branches/"+line, "-q", lineRuleCount)
+	if err != nil {
+		return err
 	}
+
+	if n, err := strconv.Atoi(strings.TrimSpace(out)); err != nil || n < 1 {
+		return xerrors.Wrapf(errUnprotected, "%s に検査を課す規則の数: %q", line, strings.TrimSpace(out))
+	}
+
+	log.Printf("✅ %s は ruleset で保護されています", line)
+
+	return nil
 }
 
 func removeUpstream(r runner) error {

@@ -2,8 +2,15 @@
 // git / gh 操作を担うツール。
 //
 //	preflight            環境変数（DRY_RUN と、宛先を上書きするもの）を確かめる
-//	initialize <確かめ>   初期化の全部の段を順に打つ。途中で落ちたら、打ち直す。<確かめ> は、repo-settings を起動する前置き
-//	prune-release-notes  v0.0.0.md と README.md を残して、リリースノートを削除する
+//	ready                手元と origin が、初期化を進められる状態かを確かめる
+//	target               origin が指すリポジトリの owner/name を出す
+//	bootstrap            宛先を固定し、最初のリリース線を push してデフォルトブランチにし、元の線を消す
+//	release-notes        派生元のリリースノートを消して commit し、線へ push する
+//	detach-upstream      remote の upstream を外す
+//	reset-tags           タグをすべて消し、初期タグを打つ
+//	prune-release-notes  v0.0.0.md と README.md を残して、リリースノートを削除する（git は触らない）
+//
+// 順は make setup-repo が持つ（ADR-0702 決定24）。消すか動かす段は、どの順で打たれても、始めに自分で前提を確かめる。
 //
 // 初期のデフォルトブランチ（最初のリリース線）と、初期化前に居たら消す線は、分岐のパターンの宣言
 // （`.github/settings/branches.json`、ADR-0603 決定1）を直下から読む。デプロイブランチは作らない —— どれも env を持ち
@@ -18,6 +25,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -27,6 +35,7 @@ import (
 	"time"
 
 	"scripts/lib/branchdecl"
+	"scripts/lib/bringup"
 	"scripts/lib/reporoot"
 	"scripts/lib/xerrors"
 )
@@ -36,6 +45,8 @@ const (
 	initialTag        = "v0.0.0"
 	releaseNoteDir    = ".github/release"
 	releaseNoteReadme = "README.md"
+	// noFollowTags は、push.followTags の設定が在っても、名指した ref だけを push させる。
+	noFollowTags = "--no-follow-tags"
 	// commandTimeout は、commit と push が起動する hook の時間を含む。
 	commandTimeout = 10 * time.Minute
 )
@@ -48,7 +59,7 @@ var initialLine = func() branchdecl.Version {
 }()
 
 var (
-	errUsage             = xerrors.New("❌ usage: repo-setup <preflight|initialize <repo-settings の起動の前置き>|prune-release-notes>")
+	errUsage             = xerrors.New("❌ usage: repo-setup <preflight|ready|target|bootstrap|release-notes|detach-upstream|reset-tags|prune-release-notes>")
 	errUnknownSubcommand = xerrors.New("❌ unknown subcommand")
 	errDefaultNotMoved   = xerrors.New("❌ デフォルトブランチが線へ変わっていません。元の線は消していません")
 	errObsoleteMoved     = xerrors.New("❌ 消す元の線が、確かめた後に進みました。中身を取り込むか決めてから打ち直してください")
@@ -61,6 +72,8 @@ type setup struct {
 	// base は、初期化後のデフォルトブランチ（最初のリリース線）。初期化で作る。
 	base string
 	decl branchdecl.Branches
+	// bringingUp は、environment の宣言が名指す立ち上げ中の env。無ければ空。
+	bringingUp string
 }
 
 func setupFromDecl(decl branchdecl.Branches) (setup, error) {
@@ -84,6 +97,7 @@ type runner struct {
 	tryBranch  func(branch, sha string) error
 	viewRemote func(remote string) (string, error)
 	getenv     func(key string) string
+	stdout     io.Writer
 }
 
 func main() {
@@ -121,28 +135,49 @@ func start(r runner, args []string, getwd, toplevel func() (string, error)) erro
 		return err
 	}
 
+	src, err := os.ReadFile(filepath.Join(root, bringup.File)) //nolint:gosec // リポジトリの直下からの固定の位置
+	if err != nil {
+		return xerrors.Wrap(err, "environment の宣言の読み取り")
+	}
+
+	if s.bringingUp, err = bringup.NamedEnv(src); err != nil {
+		return xerrors.Wrap(err, bringup.File)
+	}
+
 	return execute(r, s, args)
 }
 
 func execute(r runner, s setup, args []string) error {
-	if len(args) == 0 {
+	if len(args) != 1 {
 		return errUsage
 	}
 
 	switch args[0] {
 	case "preflight":
 		return runPreflight(r.getenv)
-	case "initialize":
-		if len(args) == 1 {
-			return errUsage
-		}
-
-		return runInitialize(r, s, args[1:])
+	case "ready":
+		return runReady(r, s)
+	case "target":
+		return runTarget(r)
 	case "prune-release-notes":
 		return runPruneReleaseNotes()
-	default:
+	}
+
+	write, ok := map[string]func() error{
+		"bootstrap":       func() error { return runBootstrap(r, s) },
+		"release-notes":   func() error { return runReleaseNotes(r, s) },
+		"detach-upstream": func() error { return removeUpstream(r) },
+		"reset-tags":      func() error { return runResetTags(r, s) },
+	}[args[0]]
+	if !ok {
 		return errUnknownSubcommand
 	}
+
+	if err := runPreflight(r.getenv); err != nil {
+		return err
+	}
+
+	return write()
 }
 
 func (s step) String() string { return s.name + " " + strings.Join(s.args, " ") }
@@ -199,7 +234,16 @@ func runPreflight(getenv func(string) string) error {
 	return nil
 }
 
+// runBootstrap は、[runReady] と宛先の確かめが通ったときだけ、線を push し、デフォルトブランチを線へ移します。
 func runBootstrap(r runner, s setup) error {
+	if err := runReady(r, s); err != nil {
+		return err
+	}
+
+	if _, err := resolveTarget(r); err != nil {
+		return err
+	}
+
 	// この後のすべての gh（make の連鎖の後段を含む）の宛先を origin に固定する。理由は scripts/README.md の repo-setup 行。
 	if err := r.run(pinTargetStep()); err != nil {
 		return err
@@ -210,6 +254,11 @@ func runBootstrap(r runner, s setup) error {
 	}
 
 	return moveDefaultBranch(r, s)
+}
+
+// deleteRefStep は、origin の ref を、確かめた object sha のままのときだけ消す手順です。確かめた後に動いていれば、origin が拒む。
+func deleteRefStep(ref, sha string) step {
+	return step{name: "git", args: []string{"push", noFollowTags, "--force-with-lease=" + ref + ":" + sha, "origin", ":" + ref}}
 }
 
 func pinTargetStep() step {
@@ -251,7 +300,7 @@ func resetTags(r runner) error {
 		}
 	}
 
-	if err := r.run(step{name: "git", args: []string{"push", "origin", tagsPrefix + initialTag}}); err != nil {
+	if err := r.run(step{name: "git", args: []string{"push", noFollowTags, "origin", tagsPrefix + initialTag}}); err != nil {
 		return err
 	}
 
@@ -262,8 +311,8 @@ func resetTags(r runner) error {
 
 // deleteTag は、タグ tag を、origin に在れば origin から消し、その後に手元から消します。
 func deleteTag(r runner, origin refs, tag string) error {
-	if _, ok := origin.tags[tag]; ok {
-		if err := r.run(step{name: "git", args: []string{"push", "origin", ":" + tagsPrefix + tag}}); err != nil {
+	if sha, ok := origin.objects[tagsPrefix+tag]; ok {
+		if err := r.run(deleteRefStep(tagsPrefix+tag, sha)); err != nil {
 			return err
 		}
 	}
@@ -279,7 +328,7 @@ func pushLine(r runner, line string) error {
 		}
 	}
 
-	if err := r.run(step{name: "git", args: []string{"push", "origin", headsPrefix + line}}); err != nil {
+	if err := r.run(step{name: "git", args: []string{"push", noFollowTags, "origin", headsPrefix + line}}); err != nil {
 		return err
 	}
 
@@ -397,7 +446,7 @@ func deleteObsolete(r runner, repo, original, line string) error {
 		return xerrors.Wrapf(errObsoleteMoved, "%s（%s）", original, sha)
 	}
 
-	return r.run(step{name: "git", args: []string{"push", "origin", ":" + headsPrefix + original}})
+	return r.run(deleteRefStep(headsPrefix+original, sha))
 }
 
 // runCommitReleaseNotes は、リリースノートの置き場に変更が在れば commit し、origin の線の先頭が HEAD でなければ push します。
@@ -433,7 +482,7 @@ func runCommitReleaseNotes(r runner, s setup) error {
 }
 
 func hostRunner() runner {
-	return runner{run: run, output: output, tryBranch: tryBranch, viewRemote: viewRemote, getenv: os.Getenv}
+	return runner{run: run, output: output, tryBranch: tryBranch, viewRemote: viewRemote, getenv: os.Getenv, stdout: os.Stdout}
 }
 
 func run(s step) error {

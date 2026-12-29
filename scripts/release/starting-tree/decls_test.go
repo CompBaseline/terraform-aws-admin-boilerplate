@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/bringup"
 	"scripts/lib/pendingenvs"
 )
 
@@ -173,16 +174,34 @@ func Test_nameBringingUp(t *testing.T) {
 		require.ErrorIs(t, err, errShape)
 	})
 
-	for name, row := range map[string]string{
-		"同じ env の名指し": `{"name": "admin-apply", "bringing_up_reviewers": ["repository-owner"]}`,
-		"別の env の名指し": `{"name": "dev-apply", "bringing_up_reviewers": ["repository-owner"]}`,
-		"読めない形の名指し":   `{"name": "admin-apply", "bringing_up_reviewers": null}`,
-		"鍵の重なる行の名指し":  `{"name": "admin-apply", "bringing_up_reviewers": [], "bringing_up_reviewers": ["repository-owner"]}`,
+	full := func(apply string) string {
+		rows := []string{apply}
+		for _, name := range want[1:] {
+			rows = append(rows, `{"name": "`+name+`"}`)
+		}
+
+		return "[" + strings.Join(rows, ",\n") + "]"
+	}
+
+	t.Run("常設の承認者は、そのまま残す", func(t *testing.T) {
+		t.Parallel()
+		got, err := nameBringingUp(full(`{"name": "admin-apply", "reviewers": ["repository-owner"]}`), managementEnv)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, want, namedRows(t, got))
+		assert.Equal(t, 1, strings.Count(got, `"reviewers": ["repository-owner"]`))
+	})
+
+	for name, c := range map[string]struct{ row, want string }{
+		"同じ env の名指し": {`{"name": "admin-apply", "bringing_up_reviewers": ["repository-owner"]}`, "既に env admin を名指しています"},
+		"別の env の名指し": {`{"name": "admin-apply"}, {"name": "dev-apply", "bringing_up_reviewers": ["repository-owner"]}`, "既に env dev を名指しています"},
+		"読めない形の名指し":   {`{"name": "admin-apply", "bringing_up_reviewers": null}`, bringup.ErrDecl.Error()},
+		"鍵の重なる行の名指し":  {`{"name": "admin-apply", "bringing_up_reviewers": [], "bringing_up_reviewers": ["repository-owner"]}`, bringup.ErrDecl.Error()},
 	} {
-		t.Run(name+"が既に在れば errShape", func(t *testing.T) {
+		t.Run("ほかの行が揃っていても、"+name+"が既に在れば errShape", func(t *testing.T) {
 			t.Parallel()
-			_, err := nameBringingUp("["+row+"]", managementEnv)
+			_, err := nameBringingUp(full(c.row), managementEnv)
 			require.ErrorIs(t, err, errShape)
+			require.ErrorContains(t, err, c.want)
 		})
 	}
 }

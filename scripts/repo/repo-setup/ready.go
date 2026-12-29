@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/bringup"
 	"scripts/lib/workdir"
 	"scripts/lib/xerrors"
 )
@@ -23,35 +24,43 @@ const (
 )
 
 var (
-	errNotReady   = xerrors.New("❌ 初期化を始められません。ブランチ・タグ・設定は何も変えていません")
+	errNotReady   = xerrors.New("❌ 初期化を進められません。この段では、ブランチ・タグ・設定を何も変えていません")
+	errOriginRefs = xerrors.New("❌ origin のブランチとタグの一覧に、読めない行が在ります")
+	errWorktrees  = xerrors.New("❌ worktree の一覧を読めません")
 	errTargetHost = xerrors.New("❌ origin が指すリポジトリを github.com のものとして解決できません")
 )
 
-// refs は、origin のブランチとタグの名前から commit を引く表。注釈付きのタグは、指す commit を持つ。
-type refs struct{ heads, tags map[string]string }
+// refs は、origin のブランチとタグの名前から commit を引く表。注釈付きのタグは、指す commit を持つ。objects は、ref の完全な名前から、
+// それが直に指す object を引く表。
+type refs struct{ heads, tags, objects map[string]string }
 
-// originRefs は、origin のブランチとタグを、手元の ref へ書かずに読みます。
+// originRefs は、origin のブランチとタグを、手元の ref へ書かずに読みます。1行でも形が違うか、同じ ref が2回現れれば errOriginRefs。
 func originRefs(r runner) (refs, error) {
 	out, err := r.output("git", "ls-remote", "--heads", "--tags", "origin")
 	if err != nil {
 		return refs{}, err
 	}
 
-	got := refs{heads: map[string]string{}, tags: map[string]string{}}
+	got := refs{heads: map[string]string{}, tags: map[string]string{}, objects: map[string]string{}}
 
 	for _, line := range parseLines(out) {
-		sha, name, ok := strings.Cut(line, "\t")
-		if !ok {
-			continue
+		sha, name, _ := strings.Cut(line, "\t")
+		head, isHead := strings.CutPrefix(name, headsPrefix)
+		tag, isTag := strings.CutPrefix(name, tagsPrefix)
+
+		if _, seen := got.objects[name]; sha == "" || seen || (!isHead && !isTag) {
+			return refs{}, xerrors.Wrapf(errOriginRefs, "%q", line)
 		}
 
-		if head, ok := strings.CutPrefix(name, headsPrefix); ok {
+		got.objects[name] = sha
+
+		if isHead {
 			got.heads[head] = sha
 
 			continue
 		}
 
-		tag, isPeeled := strings.CutSuffix(strings.TrimPrefix(name, tagsPrefix), peeled)
+		tag, isPeeled := strings.CutSuffix(tag, peeled)
 		if _, seen := got.tags[tag]; !seen || isPeeled {
 			got.tags[tag] = sha
 		}
@@ -60,18 +69,28 @@ func originRefs(r runner) (refs, error) {
 	return got, nil
 }
 
-// commitOf は、手元の ref の指す commit を返します。無いか、読めなければ空。
+// commitOf は、手元の ref の指す commit を返します。commit を指さない ref なら、それが指す object。無ければ空。
 func commitOf(r runner, ref string) string {
-	out, err := r.output("git", "rev-parse", "--verify", "--quiet", ref+"^{commit}")
-	if err != nil {
-		return ""
+	for _, rev := range []string{ref + "^{commit}", ref} {
+		if out, err := r.output("git", "rev-parse", "--verify", "--quiet", rev); err == nil {
+			return strings.TrimSpace(out)
+		}
 	}
 
-	return strings.TrimSpace(out)
+	return ""
 }
 
-// runReady は、初期化の最初の書き込みの前に、手元と origin が初期化を始められる（または、途中で落ちた回を続けられる）状態かを
-// 確かめます。始められない理由を全部出して errNotReady。どの場合も、手元と origin のブランチ・タグ・設定を変えない。
+// startingTreeProblems は、environment の宣言が、立ち上げ中の env を名指していないことを返します。
+func startingTreeProblems(s setup) []string {
+	if s.bringingUp != "" {
+		return nil
+	}
+
+	return []string{bringup.File + " が、立ち上げ中の env を名指していません。make setup-starting-tree で開始の木を作り、commit を先に打ってください"}
+}
+
+// runReady は、手元と origin が、初期化を始められるか、途中で落ちた回を続けられる状態かを確かめます。進められない理由を全部出して
+// errNotReady。どの場合も、手元と origin のブランチ・タグ・設定を変えない。
 func runReady(r runner, s setup) error {
 	head := commitOf(r, "HEAD")
 	if head == "" {
@@ -93,6 +112,7 @@ func runReady(r runner, s setup) error {
 	var found []string
 
 	for _, read := range []func() ([]string, error){
+		func() ([]string, error) { return startingTreeProblems(s), nil },
 		func() ([]string, error) { return treeProblems(r) },
 		func() ([]string, error) { return localLineProblems(r, s.base, head), nil },
 		func() ([]string, error) { return worktreeProblems(r, s.base, current) },
@@ -115,7 +135,7 @@ func runReady(r runner, s setup) error {
 		return xerrors.Wrapf(errNotReady, "%d 件", len(found))
 	}
 
-	log.Printf("✅ 手元と origin は、初期化を始められる状態です")
+	log.Printf("✅ 手元と origin は、初期化を進められる状態です")
 
 	return nil
 }
@@ -169,7 +189,8 @@ func localLineProblems(r runner, line, head string) []string {
 	return nil
 }
 
-// worktreeProblems は、線 line を開いている、ほかの worktree を返します。current は、ここで開いているブランチ。
+// worktreeProblems は、線 line を開いている、ほかの worktree を返します。current は、ここで開いているブランチ。一覧に worktree が
+// 1つも無ければ errWorktrees（ここ自身が必ず現れる）。
 func worktreeProblems(r runner, line, current string) ([]string, error) {
 	if line == current {
 		return nil, nil
@@ -194,6 +215,10 @@ func worktreeProblems(r runner, line, current string) ([]string, error) {
 		}
 	}
 
+	if dir == "" {
+		return nil, errWorktrees
+	}
+
 	return found, nil
 }
 
@@ -204,9 +229,13 @@ func contained(r runner, sha, head string) bool {
 	return err == nil
 }
 
-// originProblems は、origin の線が HEAD の祖先でない、線の名前が衝突する、初期化が消す元の線が HEAD に無い commit を持つ、のどれかを
+// originProblems は、origin にブランチが1つも無い、origin の線が HEAD の祖先でない、線の名前が衝突する、初期化が消す元の線が HEAD に無い commit を持つ、のどれかを
 // 返します。
 func originProblems(r runner, s setup, origin refs, current, head string) []string {
+	if len(origin.heads) == 0 {
+		return []string{"origin にブランチが在りません"}
+	}
+
 	var found []string
 
 	if sha, ok := origin.heads[s.base]; ok && !contained(r, sha, head) {
@@ -226,14 +255,15 @@ func originProblems(r runner, s setup, origin refs, current, head string) []stri
 	return found
 }
 
-// tagProblems は、origin に初期タグが在るか、手元の初期タグが HEAD と違う commit を指すことを返します。
+// tagProblems は、origin に初期タグが在るか、手元の初期タグが HEAD の履歴に無いものを指すことを返します。HEAD より古い初期タグは、
+// ノートの commit の前に打たれたものなので、[resetTags] が打ち直す。
 func tagProblems(r runner, origin refs, head string) []string {
 	if sha, ok := origin.tags[initialTag]; ok {
 		return []string{"origin にタグ " + initialTag + "（" + sha + "）が在ります。このリポジトリの初期化は済んでいます。Private Vulnerability Reporting だけが残っていれば make setup-vulnerability-reporting-apply を打ってください"}
 	}
 
-	if sha := commitOf(r, tagsPrefix+initialTag); sha != "" && sha != head {
-		return []string{"手元のタグ " + initialTag + "（" + sha + "）が、HEAD（" + head + "）と違います"}
+	if sha := commitOf(r, tagsPrefix+initialTag); sha != "" && !contained(r, sha, head) {
+		return []string{"手元のタグ " + initialTag + "（" + sha + "）が、HEAD（" + head + "）の履歴に在りません"}
 	}
 
 	return nil

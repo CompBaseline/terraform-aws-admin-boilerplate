@@ -343,6 +343,9 @@ func runSetup(ctx context.Context, sub, root string, c githubClient, repo, env s
 	case subCreateLabels:
 		return createLabels(ctx, root, c, repo, out)
 	case subEnableWorkflows:
+		if err := requireEnvironments(ctx, root, c, repo, out); err != nil {
+			return err
+		}
 		return enableWorkflows(ctx, c, repo, out)
 	default:
 		return createDeployBranch(ctx, root, c, repo, env, out)
@@ -632,6 +635,9 @@ func syncSettings(ctx context.Context, root string, c githubClient, repo, only s
 	}
 	notice := ""
 	if only == onlyRuleset {
+		if err := requireLineRun(root, c, repo, want, d, realGit); err != nil {
+			return err
+		}
 		if d, notice, err = holdRuleset(c, repo, want, d); err != nil {
 			return err
 		}

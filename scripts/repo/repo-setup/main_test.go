@@ -2,13 +2,17 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"scripts/lib/branchdecl"
+	"scripts/lib/bringup"
 	"scripts/lib/reporoot"
 	"scripts/lib/testenv"
 	"scripts/lib/xerrors"
@@ -21,8 +25,8 @@ const (
 	missingCommand     = "gobp-repo-setup-missing-command"
 	ghRepoViewCall     = `gh repo view --json name,owner -q .owner.login + "/" + .name`
 	initialTagCall     = "git tag -a v0.0.0 -m Initial boilerplate tag"
-	initialTagPushCall = "git push origin refs/tags/v0.0.0"
-	linePushCall       = "git push origin refs/heads/release/v0.1.0"
+	initialTagPushCall = "git push --no-follow-tags origin refs/tags/v0.0.0"
+	linePushCall       = "git push --no-follow-tags origin refs/heads/release/v0.1.0"
 )
 
 var errFakeCommand = xerrors.New("fake command failed")
@@ -43,6 +47,7 @@ func (f *fakeRunner) runner() runner {
 		run: f.run, output: f.output, getenv: func(k string) string { return f.env[k] },
 		tryBranch:  func(string, string) error { return nil },
 		viewRemote: func(string) (string, error) { return originURL, nil },
+		stdout:     io.Discard,
 	}
 }
 
@@ -121,7 +126,7 @@ var testDecl = branchdecl.Branches{
 	Revert:      "revert/",
 }
 
-var testSetup = setup{base: "release/v0.1.0", decl: testDecl}
+var testSetup = setup{base: "release/v0.1.0", decl: testDecl, bringingUp: "admin"}
 
 func Test_setupFromDecl(t *testing.T) {
 	t.Parallel()
@@ -131,7 +136,7 @@ func Test_setupFromDecl(t *testing.T) {
 
 		got, err := setupFromDecl(testDecl)
 		require.NoError(t, err)
-		assert.Equal(t, testSetup, got)
+		assert.Equal(t, setup{base: testSetup.base, decl: testDecl}, got)
 	})
 
 	t.Run("リリース線の接頭辞は宣言から読む", func(t *testing.T) {
@@ -295,6 +300,7 @@ func Test_hostRunner(t *testing.T) {
 		t.Run("tryBranch と viewRemote を持つ", func(t *testing.T) {
 			assert.NotNil(t, hostRunner().tryBranch)
 			assert.NotNil(t, hostRunner().viewRemote)
+			assert.Equal(t, os.Stdout, hostRunner().stdout)
 		})
 	})
 }
@@ -423,23 +429,61 @@ func Test_runPruneReleaseNotes(t *testing.T) {
 	})
 }
 
+//nolint:paralleltest // t.Chdir はプロセス全体の作業ディレクトリを変えるため並列化できない
 func Test_runBootstrap(t *testing.T) {
-	t.Parallel()
-
 	t.Run("宛先の固定を最初に打ち、落ちれば何も続けない", func(t *testing.T) {
-		t.Parallel()
-		f := &fakeRunner{failOn: pinTargetStep().String()}
-
-		require.ErrorIs(t, runBootstrap(f.runner(), testSetup), errFakeCommand)
-		assert.Equal(t, []string{pinTargetStep().String()}, f.calls)
+		w := newWorld(t)
+		w.failBefore = 1
+		require.ErrorIs(t, runBootstrap(w.runner(), testSetup), errFakeCommand)
+		assert.Equal(t, []string{pinTargetStep().String()}, w.writes)
 	})
 
-	t.Run("線の push に失敗したら、デフォルトブランチを移さない", func(t *testing.T) {
-		t.Parallel()
-		f := &fakeRunner{failOn: linePushCall}
+	t.Run("宛先が github.com でなければ、何も打たない", func(t *testing.T) {
+		w := newWorld(t)
+		w.remotes = map[string]string{w.origin: "https://ghe.example.com/a/b"}
+		require.ErrorIs(t, runBootstrap(w.runner(), testSetup), errTargetHost)
+		assert.Empty(t, w.writes)
+	})
 
-		require.ErrorIs(t, runBootstrap(f.runner(), testSetup), errFakeCommand)
-		assert.NotContains(t, f.calls, ghRepoViewCall)
+	t.Run("確かめの後に origin の線へ別の commit が push されていれば、上書きもデフォルトの移動もせずに落ちる", func(t *testing.T) {
+		w := newWorld(t)
+		r := w.runner()
+		inner := r.run
+		other := w.read(w.dir, "commit-tree", "-m", "other", "HEAD^{tree}")
+		r.run = func(s step) error {
+			if s.String() == linePushCall {
+				git(t, w.dir, "push", "--quiet", "origin", other+":refs/heads/"+firstLine)
+			}
+
+			return inner(s)
+		}
+
+		require.Error(t, runBootstrap(r, testSetup))
+		assert.Equal(t, linePushCall, w.writes[len(w.writes)-1])
+		assert.Equal(t, other, w.read(w.origin, "rev-parse", firstLine))
+	})
+
+	t.Run("確かめの後に進んだ元の線は、消さずに落ちる", func(t *testing.T) {
+		w := newWorld(t)
+		r := w.runner()
+		inner := r.run
+		r.run = func(s step) error {
+			if strings.HasSuffix(s.String(), ":refs/heads/"+oldLine) {
+				git(t, w.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+oldLine)
+			}
+
+			return inner(s)
+		}
+
+		require.Error(t, runBootstrap(r, testSetup))
+		assert.Equal(t, w.read(w.dir, "rev-parse", "HEAD"), w.read(w.origin, "rev-parse", oldLine))
+	})
+
+	t.Run("push.followTags が在っても、名指した ref だけを push する", func(t *testing.T) {
+		w := newWorld(t)
+		git(t, w.dir, "config", "push.followTags", "true")
+		require.NoError(t, runBootstrap(w.runner(), testSetup))
+		assert.Equal(t, "v1.0.0", w.read(w.origin, "tag"))
 	})
 }
 
@@ -514,6 +558,20 @@ func Test_moveDefaultBranch(t *testing.T) {
 		assert.Equal(t, f.failOn, f.calls[len(f.calls)-1])
 	})
 
+	for current, deleted := range map[string]bool{"hotfix/v1.0.1": true, "release-old": false, "feature/x": false} {
+		t.Run("元のブランチが "+current+" のとき、線の接頭辞のものだけを消す", func(t *testing.T) {
+			t.Parallel()
+			f := bootstrappableRunner()
+			f.outputs[show] = current
+			f.outputs[defaultCall] = testSetup.base
+			f.outputs[refs] = "a\trefs/heads/" + current
+
+			require.NoError(t, moveDefaultBranch(f.runner(), testSetup))
+			assert.Equal(t, deleted, slices.Contains(f.calls, deleteRefStep(headsPrefix+current, "a").String()))
+			assert.Equal(t, deleted, slices.Contains(f.calls, "git branch -D "+current))
+		})
+	}
+
 	for name, call := range map[string]string{
 		"リポジトリ名の読み取り": ghRepoViewCall, "デフォルトブランチの変更": patchCall, "fetch": "git fetch --prune", "元のブランチ名の読み取り": show, "変わったデフォルトブランチの読み取り": defaultCall, "origin の読み取り": refs,
 	} {
@@ -543,7 +601,16 @@ func Test_deleteObsolete(t *testing.T) {
 
 		f = &fakeRunner{outputs: map[string]string{defaultCall: firstLine, refs: "a\trefs/heads/" + oldLine}}
 		require.NoError(t, deleteObsolete(f.runner(), "example-org/example-api", oldLine, firstLine))
-		assert.Equal(t, "git push origin :refs/heads/"+oldLine, f.calls[len(f.calls)-1])
+		assert.Equal(t, deleteRefStep(headsPrefix+oldLine, "a").String(), f.calls[len(f.calls)-1])
+	})
+}
+
+func Test_deleteRefStep(t *testing.T) {
+	t.Parallel()
+
+	t.Run("確かめた object のままのときだけ、その ref だけを消す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "git push --no-follow-tags --force-with-lease=refs/tags/v1:abc origin :refs/tags/v1", deleteRefStep("refs/tags/v1", "abc").String())
 	})
 }
 
@@ -552,9 +619,10 @@ func Test_deleteTag(t *testing.T) {
 
 	t.Run("origin の削除に失敗したら、手元の記録を残す", func(t *testing.T) {
 		t.Parallel()
-		f := &fakeRunner{failOn: "git push origin :refs/tags/v1"}
-		require.ErrorIs(t, deleteTag(f.runner(), refs{tags: map[string]string{"v1": "a"}}, "v1"), errFakeCommand)
-		assert.Equal(t, []string{"git push origin :refs/tags/v1"}, f.calls)
+		call := deleteRefStep("refs/tags/v1", "a").String()
+		f := &fakeRunner{failOn: call}
+		require.ErrorIs(t, deleteTag(f.runner(), refs{objects: map[string]string{"refs/tags/v1": "a"}}, "v1"), errFakeCommand)
+		assert.Equal(t, []string{call}, f.calls)
 	})
 }
 
@@ -569,7 +637,7 @@ func Test_resetTags(t *testing.T) {
 
 		require.NoError(t, resetTags(f.runner()))
 		assert.Equal(t, []string{
-			refs, "git tag", "git push origin :refs/tags/v1.0.0", "git tag -d v1.0.0", "git tag -d v1.1.0", initialTagCall, initialTagPushCall,
+			refs, "git tag", deleteRefStep("refs/tags/v1.0.0", "a").String(), "git tag -d v1.0.0", "git tag -d v1.1.0", initialTagCall, initialTagPushCall,
 		}, f.calls)
 	})
 
@@ -584,7 +652,7 @@ func Test_resetTags(t *testing.T) {
 	})
 
 	for name, call := range map[string]string{
-		"origin の一覧": refs, "手元の一覧": "git tag", "origin の削除": "git push origin :refs/tags/v1.0.0", "手元の削除": "git tag -d v1.0.0", "初期タグの作成": initialTagCall,
+		"origin の一覧": refs, "手元の一覧": "git tag", "origin の削除": deleteRefStep("refs/tags/v1.0.0", "a").String(), "手元の削除": "git tag -d v1.0.0", "初期タグの作成": initialTagCall,
 	} {
 		t.Run(name+"に失敗したら、続けない", func(t *testing.T) {
 			t.Parallel()
@@ -709,18 +777,24 @@ func Test_execute(t *testing.T) {
 			assert.Empty(t, f.calls)
 		})
 
-		t.Run("initialize は、確かめの起動の形が無ければ、何も打たない", func(t *testing.T) {
+		t.Run("引数が余れば使い方を示して手順を 1 つも実行しない", func(t *testing.T) {
 			f := bootstrappableRunner()
 
-			require.ErrorIs(t, execute(f.runner(), testSetup, []string{"initialize"}), errUsage)
+			require.ErrorIs(t, execute(f.runner(), testSetup, []string{"bootstrap", "x"}), errUsage)
 			assert.Empty(t, f.calls)
 		})
 
-		t.Run("initialize の失敗をそのまま返す", func(t *testing.T) {
-			f := &fakeRunner{failOn: "git ls-remote --heads --tags origin", outputs: map[string]string{"git rev-parse --verify --quiet HEAD^{commit}": "a"}}
+		for _, sub := range []string{"bootstrap", "release-notes", "detach-upstream", "reset-tags"} {
+			t.Run(sub+" は、DRY_RUN か宛先の上書きが在れば、何も読まずに止まる", func(t *testing.T) {
+				for key, want := range map[string]error{"DRY_RUN": errDryRun, "GH_REPO": errTargetOverridden, "REPO_SETTINGS_REPO": errTargetOverridden, "GITHUB_REPOSITORY": errTargetOverridden} {
+					f := bootstrappableRunner()
+					f.env = map[string]string{key: "someone/else"}
 
-			require.ErrorIs(t, execute(f.runner(), testSetup, []string{"initialize", "check"}), errFakeCommand)
-		})
+					require.ErrorIs(t, execute(f.runner(), testSetup, []string{sub}), want)
+					assert.Empty(t, f.calls)
+				}
+			})
+		}
 
 		t.Run("prune-release-notes の失敗をそのまま返す", func(t *testing.T) {
 			dir := t.TempDir()
@@ -742,6 +816,7 @@ func Test_start(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(branchdecl.File)), 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, branchdecl.File), []byte(body), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, bringup.File), []byte(`[{"name": "admin-apply", "bringing_up_reviewers": ["repository-owner"]}]`), 0o600))
 		return func() (string, error) { return dir, nil }
 	}
 	decl := func(base string) string {
@@ -769,7 +844,7 @@ func Test_start(t *testing.T) {
 			other := t.TempDir()
 			sub := func() (string, error) { return other, nil }
 
-			require.ErrorIs(t, start(f.runner(), []string{"initialize", "check"}, sub, same), reporoot.ErrNotRoot)
+			require.ErrorIs(t, start(f.runner(), []string{"bootstrap"}, sub, same), reporoot.ErrNotRoot)
 			assert.Empty(t, f.calls)
 		})
 
@@ -778,13 +853,13 @@ func Test_start(t *testing.T) {
 			f := bootstrappableRunner()
 			broken := withDecl(t, `{"lines": ["release/"]}`)
 
-			require.ErrorIs(t, start(f.runner(), []string{"initialize", "check"}, broken, broken), branchdecl.ErrDeclaration)
+			require.ErrorIs(t, start(f.runner(), []string{"bootstrap"}, broken, broken), branchdecl.ErrDeclaration)
 			assert.Empty(t, f.calls)
 		})
 
 		t.Run("env を持たないデプロイブランチが宣言にあれば、手順を 1 つも実行しない", func(t *testing.T) {
 			t.Parallel()
-			for _, sub := range []string{"preflight", "initialize"} {
+			for _, sub := range []string{"preflight", "bootstrap"} {
 				f := bootstrappableRunner()
 				envless := withDecl(t, decl(`{"branch": "production", "release_base": true}`))
 
@@ -793,13 +868,26 @@ func Test_start(t *testing.T) {
 			}
 		})
 
+		t.Run("environment の宣言を読めないか、名指しが規則に反すれば、手順を 1 つも実行しない", func(t *testing.T) {
+			t.Parallel()
+			f := &fakeRunner{}
+			root := withDecl(t, decl(`{"branch": "production", "env": "prd", "from": ["release/"], "release_base": true}`))
+			dir, _ := root()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, bringup.File), []byte(`[{"name": "admin-apply", "bringing_up_reviewers": []}]`), 0o600))
+			require.ErrorIs(t, start(f.runner(), []string{"bootstrap"}, root, root), bringup.ErrDecl)
+
+			require.NoError(t, os.Remove(filepath.Join(dir, bringup.File)))
+			require.ErrorIs(t, start(f.runner(), []string{"bootstrap"}, root, root), os.ErrNotExist)
+			assert.Empty(t, f.calls)
+		})
+
 		t.Run("直下に宣言が無ければ手順を 1 つも実行しない", func(t *testing.T) {
 			t.Parallel()
 			f := &fakeRunner{}
 			empty := t.TempDir()
 			bare := func() (string, error) { return empty, nil }
 
-			require.ErrorIs(t, start(f.runner(), []string{"initialize", "check"}, bare, bare), os.ErrNotExist)
+			require.ErrorIs(t, start(f.runner(), []string{"bootstrap"}, bare, bare), os.ErrNotExist)
 			assert.Empty(t, f.calls)
 		})
 
@@ -808,7 +896,7 @@ func Test_start(t *testing.T) {
 			f := &fakeRunner{}
 			unresolved := func() (string, error) { return "", reporoot.ErrNoToplevel }
 
-			require.ErrorIs(t, start(f.runner(), []string{"initialize", "check"}, same, unresolved), reporoot.ErrNoToplevel)
+			require.ErrorIs(t, start(f.runner(), []string{"bootstrap"}, same, unresolved), reporoot.ErrNoToplevel)
 			assert.Empty(t, f.calls)
 		})
 	})

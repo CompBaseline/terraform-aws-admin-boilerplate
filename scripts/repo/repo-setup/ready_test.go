@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/fakeexec"
 )
 
 const (
@@ -19,13 +22,16 @@ const (
 	patchCall   = "gh api --hostname github.com -X PATCH repos/example-org/example-api -f default_branch=" + firstLine
 	deleteLine  = "git branch -D " + oldLine
 	defaultCall = "gh api --hostname github.com repos/example-org/example-api -q .default_branch"
+	rulesCall   = "gh api --hostname github.com repos/example-org/example-api/rules/branches/" + firstLine + " -q " + lineRuleCount
 )
 
-// world は、初期化前の手元のリポジトリと、その origin（bare）。git は本物を使い、gh・make・repo-settings は差し替える。
+// world は、初期化前の手元のリポジトリと、その origin（bare）。手元は、開始の木の commit の分だけ origin より進んでいる。git は本物を使い、
+// gh は差し替える。protected は、線の ruleset が効いていること。
 type world struct {
 	t           *testing.T
 	dir, origin string
 	remotes     map[string]string
+	protected   bool
 	// failBefore と failAfter は、1から数えた手順の、打つ前か打った後に失敗を返す位置（0 なら失敗させない）。
 	writes                []string
 	failBefore, failAfter int
@@ -50,9 +56,10 @@ func newWorld(t *testing.T) *world {
 	w.commit("tree")
 	git(t, w.dir, "init", "--quiet", "--bare", "--initial-branch="+oldLine, w.origin)
 	git(t, w.dir, "remote", "add", "origin", w.origin)
-	git(t, w.dir, "tag", "v1.0.0")
+	git(t, w.dir, "tag", "-a", "v1.0.0", "-m", "old")
 	git(t, w.dir, "push", "--quiet", "origin", oldLine, "v1.0.0")
-	git(t, w.dir, "tag", "v1.1.0")
+	git(t, w.dir, "tag", "-a", "v1.1.0", "-m", "old")
+	w.commit("starting tree")
 	git(t, w.dir, "remote", "add", upstream, "https://github.com/someone/template")
 	t.Chdir(w.dir)
 
@@ -106,6 +113,10 @@ func (w *world) runner() runner {
 				return strings.TrimPrefix(w.read(w.origin, "symbolic-ref", "HEAD"), headsPrefix), nil
 			}
 
+			if (step{name: name, args: args}).String() == rulesCall {
+				return map[bool]string{true: "1\n", false: "0\n"}[w.protected], nil
+			}
+
 			if name == "gh" {
 				return "example-org/example-api\n", nil
 			}
@@ -121,10 +132,11 @@ func (w *world) runner() runner {
 			return originURL + "\n", nil
 		},
 		getenv: func(string) string { return "" },
+		stdout: io.Discard,
 	}
 }
 
-// apply は、git の手順をそのまま打ち、gh のデフォルトブランチの変更を origin の HEAD で表します。make と確かめは何もしない。
+// apply は、git の手順をそのまま打ち、gh のデフォルトブランチの変更を origin の HEAD で表します。
 func (w *world) apply(s step) error {
 	if s.name == "git" {
 		return run(s)
@@ -135,10 +147,6 @@ func (w *world) apply(s step) error {
 	}
 
 	return nil
-}
-
-func (w *world) initialize() error {
-	return runInitialize(w.runner(), testSetup, []string{"check", "-x"})
 }
 
 func (w *world) state() string {
@@ -193,7 +201,14 @@ func Test_runReady(t *testing.T) {
 		"origin にだけ初期タグが在る": {func(w *world) {
 			git(w.t, w.dir, "push", "--quiet", "origin", "HEAD:refs/tags/"+initialTag)
 		}, "初期化は済んでいます"},
-		"手元の初期タグが HEAD と違う": {func(w *world) { git(w.t, w.dir, "tag", initialTag); w.commit("next") }, "手元のタグ " + initialTag},
+		"手元の初期タグが HEAD の履歴に無い":  {func(w *world) { git(w.t, w.dir, "tag", initialTag, other(w)) }, "手元のタグ " + initialTag},
+		"手元の初期タグが commit を指さない": {func(w *world) { git(w.t, w.dir, "tag", initialTag, "HEAD^{tree}") }, "手元のタグ " + initialTag},
+		"origin の初期タグが HEAD より古い commit を指す": {func(w *world) {
+			git(w.t, w.dir, "push", "--quiet", "origin", "HEAD~1:refs/tags/"+initialTag)
+		}, "初期化は済んでいます"},
+		"残すノートの v0.0.0.md が消えている": {func(w *world) {
+			require.NoError(w.t, os.Remove(filepath.Join(w.dir, releaseNoteDir, initialTag+".md")))
+		}, "開始の木の commit を先に"},
 	} {
 		t.Run(name+"なら、名指して落ち、何も変えない", func(t *testing.T) {
 			w := newWorld(t)
@@ -218,7 +233,8 @@ func Test_runReady(t *testing.T) {
 			git(w.t, w.dir, "branch", firstLine)
 			git(w.t, w.dir, "tag", "-a", initialTag, "-m", "x")
 		},
-		"消すノートだけが消えている": func(w *world) { require.NoError(w.t, os.Remove(filepath.Join(w.dir, oldNote))) },
+		"手元の初期タグが HEAD より古い": func(w *world) { git(w.t, w.dir, "tag", initialTag); w.commit("next") },
+		"消すノートだけが消えている":      func(w *world) { require.NoError(w.t, os.Remove(filepath.Join(w.dir, oldNote))) },
 	} {
 		t.Run(name+"なら、途中で落ちた回の続きとして通る", func(t *testing.T) {
 			w := newWorld(t)
@@ -235,6 +251,39 @@ func Test_runReady(t *testing.T) {
 		require.NotErrorIs(t, err, errNotReady)
 		assert.Empty(t, w.writes)
 	})
+
+	t.Run("origin にブランチが1つも無ければ errNotReady", func(t *testing.T) {
+		w := newWorld(t)
+		empty := filepath.Join(t.TempDir(), "empty.git")
+		git(t, w.dir, "init", "--quiet", "--bare", empty)
+		git(t, w.dir, "remote", "set-url", "origin", empty)
+
+		logged := captureLog(t)
+		require.ErrorIs(t, runReady(w.runner(), testSetup), errNotReady)
+		assert.Contains(t, logged(), "origin にブランチが在りません")
+	})
+
+	for name, call := range map[string]string{
+		"開いているブランチ": "git branch --show-current", "作業ツリーの状態": "git status --porcelain -z --untracked-files=normal",
+		"worktree の一覧": "git worktree list --porcelain", "origin の一覧": "git ls-remote --heads --tags origin",
+	} {
+		t.Run(name+"を読めなければ、進められないとは言わずに落ち、何も打たない", func(t *testing.T) {
+			w := newWorld(t)
+			r := w.runner()
+			inner := r.output
+			r.output = func(name string, args ...string) (string, error) {
+				if (step{name: name, args: args}).String() == call {
+					return "", errFakeCommand
+				}
+
+				return inner(name, args...)
+			}
+			err := runReady(r, testSetup)
+			require.ErrorIs(t, err, errFakeCommand)
+			require.NotErrorIs(t, err, errNotReady)
+			assert.Empty(t, w.writes)
+		})
+	}
 
 	t.Run("commit の無いリポジトリでは errNotReady", func(t *testing.T) {
 		dir := t.TempDir()
@@ -306,6 +355,25 @@ func Test_resolveTarget(t *testing.T) {
 		})
 	}
 
+	t.Run("2つ目の push の URL が別のリポジトリを指せば errTargetHost", func(t *testing.T) {
+		w := newWorld(t)
+		w.remotes = map[string]string{push: "https://github.com/someone/else"}
+		git(t, w.dir, "remote", "set-url", "origin", originURL)
+		git(t, w.dir, "remote", "set-url", "--add", "--push", "origin", originURL)
+		git(t, w.dir, "remote", "set-url", "--add", "--push", "origin", push)
+
+		_, err := resolveTarget(w.runner())
+		require.ErrorIs(t, err, errTargetHost)
+	})
+
+	t.Run("push の URL を読めなければ失敗を返し、URL が1つも無ければ errTargetHost", func(t *testing.T) {
+		_, err := resolveTarget((&fakeRunner{failOn: "git remote get-url --push --all origin"}).runner())
+		require.ErrorIs(t, err, errFakeCommand)
+
+		_, err = resolveTarget((&fakeRunner{}).runner())
+		require.ErrorIs(t, err, errTargetHost)
+	})
+
 	t.Run("origin が無ければ失敗する", func(t *testing.T) {
 		t.Chdir(initRepo(t))
 		_, err := resolveTarget(hostRunner())
@@ -330,8 +398,7 @@ func Test_viewRemote(t *testing.T) {
 	stub := func(t *testing.T, body string) {
 		t.Helper()
 		bin := t.TempDir()
-		//nolint:gosec // PATH の先頭に置く実行ファイル
-		require.NoError(t, os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\n"+body+"\n"), 0o700))
+		fakeexec.Write(t, filepath.Join(bin, "gh"), "#!/bin/sh\n"+body+"\n", 0o700)
 		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 
@@ -378,7 +445,9 @@ func Test_originRefs(t *testing.T) {
 		f := &fakeRunner{outputs: map[string]string{call: "a\trefs/heads/release/v1\nb\trefs/tags/v1\nc\trefs/tags/v2\nd\trefs/tags/v2^{}\n"}}
 		got, err := originRefs(f.runner())
 		require.NoError(t, err)
-		assert.Equal(t, refs{heads: map[string]string{"release/v1": "a"}, tags: map[string]string{"v1": "b", "v2": "d"}}, got)
+		assert.Equal(t, refs{heads: map[string]string{"release/v1": "a"}, tags: map[string]string{"v1": "b", "v2": "d"}, objects: map[string]string{
+			"refs/heads/release/v1": "a", "refs/tags/v1": "b", "refs/tags/v2": "c", "refs/tags/v2^{}": "d",
+		}}, got)
 	})
 
 	t.Run("読めなければ失敗を返す", func(t *testing.T) {
@@ -386,6 +455,33 @@ func Test_originRefs(t *testing.T) {
 
 		_, err := originRefs((&fakeRunner{failOn: call}).runner())
 		require.ErrorIs(t, err, errFakeCommand)
+	})
+}
+
+func Test_originRefs_malformed(t *testing.T) {
+	t.Parallel()
+
+	for name, line := range map[string]string{
+		"区切りが無い": "a refs/heads/x", "ref の種類が違う": "a\trefs/pull/1/head", "commit が空": "\trefs/heads/x", "同じ ref が2回在る": "b\trefs/heads/release/v1",
+	} {
+		t.Run(name+"行が在れば、読めた分も返さずに errOriginRefs", func(t *testing.T) {
+			t.Parallel()
+
+			got, err := originRefs((&fakeRunner{outputs: map[string]string{"git ls-remote --heads --tags origin": "a\trefs/heads/release/v1\n" + line + "\n"}}).runner())
+			require.ErrorIs(t, err, errOriginRefs)
+			assert.Empty(t, got)
+		})
+	}
+}
+
+func Test_startingTreeProblems(t *testing.T) {
+	t.Parallel()
+
+	t.Run("名指しの無い宣言だけを挙げる", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, startingTreeProblems(testSetup))
+		require.Len(t, startingTreeProblems(setup{}), 1)
+		assert.Contains(t, startingTreeProblems(setup{})[0], "make setup-starting-tree")
 	})
 }
 
@@ -398,6 +494,11 @@ func Test_commitOf(t *testing.T) {
 		t.Parallel()
 		assert.Equal(t, "a", commitOf((&fakeRunner{outputs: map[string]string{call: "a\n"}}).runner(), "HEAD"))
 		assert.Empty(t, commitOf((&fakeRunner{failOn: call}).runner(), "HEAD"))
+	})
+
+	t.Run("commit を指さない ref なら、それが指す object を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "b", commitOf((&fakeRunner{failOn: call, outputs: map[string]string{"git rev-parse --verify --quiet HEAD": "b\n"}}).runner(), "HEAD"))
 	})
 }
 
@@ -467,6 +568,15 @@ func Test_worktreeProblems(t *testing.T) {
 		assert.Empty(t, got)
 	})
 
+	t.Run("一覧に worktree が1つも無ければ、開いていないとは言わない", func(t *testing.T) {
+		t.Parallel()
+
+		for _, out := range []string{"", "/a  abc [main]\n"} {
+			_, err := worktreeProblems((&fakeRunner{outputs: map[string]string{call: out}}).runner(), firstLine, "main")
+			require.ErrorIs(t, err, errWorktrees)
+		}
+	})
+
 	t.Run("一覧を読めなければ失敗を返す", func(t *testing.T) {
 		t.Parallel()
 
@@ -517,7 +627,7 @@ func Test_tagProblems(t *testing.T) {
 	t.Run("origin の初期タグは、手元のタグに依らず済んだ印と読む", func(t *testing.T) {
 		t.Parallel()
 
-		r := (&fakeRunner{outputs: map[string]string{call: "a"}}).runner()
+		r := (&fakeRunner{outputs: map[string]string{call: "a"}, failOn: "git merge-base --is-ancestor a b"}).runner()
 		assert.Len(t, tagProblems(r, refs{tags: map[string]string{initialTag: "a"}}, "a"), 1)
 		assert.Empty(t, tagProblems(r, refs{}, "a"))
 		assert.Len(t, tagProblems(r, refs{}, "b"), 1)

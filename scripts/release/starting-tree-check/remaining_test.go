@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_remaining(t *testing.T) {
@@ -143,6 +146,57 @@ func Test_remainingEnvironments(t *testing.T) {
 		assert.Len(t, remainingEnvironments(tree{}), 1)
 		assert.Contains(t, joined(remainingEnvironments(tree{environmentsFile: "[]"})), "admin-plan がありません")
 		assert.Empty(t, remainingEnvironments(sample(t, true)))
+	})
+
+	// 一覧は、実装の wantApprovers に頼らず、名前で挙げる。
+	approvers := []string{"admin-apply", "admin-apply-identity", "admin-ops-apply", "admin-ops-plan", "admin-ops-verify", "admin-unlock", "admin-unlock-identity"}
+	marked := func(t *testing.T, names ...string) tree {
+		t.Helper()
+
+		var rows []map[string]any
+		require.NoError(t, json.Unmarshal([]byte(sample(t, true)[environmentsFile]), &rows))
+
+		for _, r := range rows {
+			delete(r, "bringing_up_reviewers")
+
+			if name, _ := r["name"].(string); slices.Contains(names, name) {
+				r["bringing_up_reviewers"] = []string{"repository-owner"}
+			}
+		}
+
+		b, err := json.Marshal(rows)
+		require.NoError(t, err)
+
+		return tree{environmentsFile: string(b)}
+	}
+
+	t.Run("立ち上げの承認者は、全部に付くか、立ち上げを終えて1つも付かないかのどちらかだけを通す", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, remainingEnvironments(marked(t, approvers...)))
+		assert.Empty(t, remainingEnvironments(marked(t)))
+		assert.Contains(t, joined(remainingEnvironments(marked(t, append(slices.Clone(approvers), "admin-plan")...))), "一覧に無い admin-plan が在ります")
+	})
+
+	for i, name := range approvers {
+		t.Run(name+"にだけ承認者が無ければ、名前を出す", func(t *testing.T) {
+			t.Parallel()
+
+			got := remainingEnvironments(marked(t, slices.Delete(slices.Clone(approvers), i, i+1)...))
+			assert.Equal(t, []string{"立ち上げの承認者の付く environment: " + name + " がありません"}, got)
+		})
+	}
+
+	t.Run("鍵が重複するか、値が違えば所見になる", func(t *testing.T) {
+		t.Parallel()
+
+		src := marked(t, approvers...)[environmentsFile]
+		key := `"bringing_up_reviewers":["repository-owner"]`
+
+		for _, bad := range []string{key + "," + key, `"bringing_up_reviewers":[]`, `"bringing_up_reviewers":null`} {
+			got := remainingEnvironments(tree{environmentsFile: strings.Replace(src, key, bad, 1)})
+			require.Len(t, got, 1)
+			assert.Contains(t, got[0], "読めません")
+		}
 	})
 }
 

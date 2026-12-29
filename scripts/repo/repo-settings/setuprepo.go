@@ -6,10 +6,13 @@ import (
 	"io"
 	"maps"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"scripts/lib/branchdecl"
 	"scripts/lib/bringup"
 	"scripts/lib/ghactions"
 	"scripts/lib/xerrors"
@@ -25,6 +28,7 @@ const (
 var (
 	errSetupNotReady = xerrors.New("初期化を始められません。GitHub の設定は何も変えていません")
 	errNoLineRun     = xerrors.New("線の先頭の commit に、線の検証の push の run がありません。線はまだ保護されていません")
+	errEarlyEnable   = xerrors.New("environment の実態が宣言どおりでないので、workflow を1つも有効にしていません。先に make setup-environments-apply を打ってください")
 	errUnsettled     = xerrors.New("environment の実態が、宣言どおりではありません。何も消していません")
 )
 
@@ -93,32 +97,20 @@ func lineRunStarted(ctx context.Context, root string, c githubClient, repo strin
 	if err != nil {
 		return err
 	}
-	src, err := readCreateSource(a)
+	src, source, err := lineRunSubject(root, a, ops)
 	if err != nil {
 		return err
 	}
-	head, err := ops.run(root, "rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
-	if head = strings.TrimSpace(head); head != src.sha {
-		return xerrors.Wrapf(errNoLineRun, "デフォルトブランチ %s の先頭 %s が、手元の HEAD %s と違います。make setup-repo を打ち直してください", src.line, src.sha, head)
-	}
-	source, err := pushSource(ops, root, src.sha)
-	if err != nil {
-		return err
-	}
-	query := url.Values{"event": {eventPush}, "branch": {src.line}, "head_sha": {src.sha}}
 	for try := range lineRunTries {
 		if try > 0 {
 			wait(lineRunInterval)
 		}
-		runs, err := ghactions.Runs(a, source.workflow, query)
+		id, found, err := lineRunOf(a, src, source)
 		if err != nil {
 			return err
 		}
-		if len(runs) > 0 {
-			fmt.Fprintf(out, "✅ %s の先頭 %s に、%s の run %d が在ります\n", src.line, src.sha, source.path(), runs[0].ID)
+		if found {
+			fmt.Fprintf(out, "✅ %s の先頭 %s に、%s の run %d が在ります\n", src.line, src.sha, source.path(), id)
 			return nil
 		}
 	}
@@ -126,6 +118,87 @@ func lineRunStarted(ctx context.Context, root string, c githubClient, repo strin
 		return err
 	}
 	return xerrors.Wrapf(errNoLineRun, "%s の %s に %s の run がありません", src.line, src.sha, source.path())
+}
+
+// lineRunSubject は、デフォルトブランチとその先頭の commit と、そこで求める run の種類を返します。root の clone の HEAD がその先頭で
+// なければ errNoLineRun。
+func lineRunSubject(root string, a ghactions.API, ops gitOps) (createSource, lineSource, error) {
+	src, err := readCreateSource(a)
+	if err != nil {
+		return createSource{}, lineSource{}, err
+	}
+	head, err := ops.run(root, "rev-parse", "HEAD")
+	if err != nil {
+		return createSource{}, lineSource{}, err
+	}
+	if head = strings.TrimSpace(head); head != src.sha {
+		return createSource{}, lineSource{}, xerrors.Wrapf(errNoLineRun, "デフォルトブランチ %s の先頭 %s が、手元の HEAD %s と違います。make setup-repo を打ち直してください", src.line, src.sha, head)
+	}
+	source, err := pushSource(ops, root, src.sha)
+	return src, source, err
+}
+
+// lineRunOf は、src の commit に在る source の run の1つの ID を返します。求めた線の push の run でない行が一覧に在れば
+// [ghactions.ErrAPI]。
+func lineRunOf(a ghactions.API, src createSource, source lineSource) (int64, bool, error) {
+	runs, err := ghactions.Runs(a, source.workflow, url.Values{"event": {eventPush}, "branch": {src.line}, "head_sha": {src.sha}})
+	if err != nil {
+		return 0, false, err
+	}
+	for _, r := range runs {
+		if r.Event != eventPush || r.HeadBranch != src.line || r.HeadSHA != src.sha {
+			return 0, false, xerrors.Wrapf(ghactions.ErrAPI, "run %d は、求めた %s の %s の push の run ではありません（event %q・branch %q・head %q）", r.ID, src.line, src.sha, r.Event, r.HeadBranch, r.HeadSHA)
+		}
+	}
+	if len(runs) == 0 {
+		return 0, false, nil
+	}
+	return runs[0].ID, true, nil
+}
+
+// requireLineRun は、立ち上げ中の env が名指され、リリース線の ruleset がまだ無い間だけ、線の検証の push の run が在ることを、書き込みの
+// 前に1回読んで確かめます。先に ruleset を当てると、run を起こす push ができなくなる。
+func requireLineRun(root string, c githubClient, repo string, want desired, d diff, ops gitOps) error {
+	if want.BringingUp == nil || !slices.ContainsFunc(d.Rulesets, func(r rulesetDiff) bool { return r.Name == branchdecl.RoleRelease && r.Missing }) {
+		return nil
+	}
+	a, err := newPromotionAPI(c, repo)
+	if err != nil {
+		return err
+	}
+	src, source, err := lineRunSubject(root, a, ops)
+	if err != nil {
+		return err
+	}
+	_, found, err := lineRunOf(a, src, source)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return xerrors.Wrapf(errNoLineRun, "%s の %s に %s の run がありません。戻し方: %s", src.line, src.sha, source.path(), lineRunRecovery)
+	}
+	return nil
+}
+
+// requireEnvironments は、立ち上げ中の env が名指されている間だけ、environment の実態が宣言どおりであることを確かめます。無い
+// environment を使う workflow が走ると、GitHub が保護の無いものを作る。
+func requireEnvironments(ctx context.Context, root string, c githubClient, repo string, out io.Writer) error {
+	src, err := os.ReadFile(filepath.Join(root, environmentsFile)) //nolint:gosec // root からの固定の位置
+	if err != nil {
+		return xerrors.Wrapf(err, readFailedFormat, environmentsFile)
+	}
+	named, err := bringup.NamedEnv(src)
+	if err != nil {
+		return xerrors.Wrap(err, environmentsFile)
+	}
+	if named == "" {
+		return nil
+	}
+	_, got, d, err := observe(ctx, root, c, repo)
+	if err != nil {
+		return err
+	}
+	return reportProblems(environmentFindings(got, d, out), errEarlyEnable, out)
 }
 
 // printStopped は、有効でない workflow の名前と、線の検証の run を起こす戻し方を出します。
@@ -172,6 +245,24 @@ func setupSettled(ctx context.Context, root string, c githubClient, repo string,
 	if err != nil {
 		return err
 	}
+	problems := environmentFindings(got, d, out)
+	if want.BringingUp != nil {
+		found, err := earlyBranchProblems(c, repo, want, got)
+		if err != nil {
+			return err
+		}
+		problems = append(problems, found...)
+	}
+	if err := reportProblems(problems, errUnsettled, out); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "✅ environment の実態は、宣言どおりです")
+	return nil
+}
+
+// environmentFindings は、宣言と違う environment と、宣言に無く、使えるブランチを絞っていない environment を返します。宣言に無くても、
+// 絞っているものは、名前を出すだけ。
+func environmentFindings(got live, d diff, out io.Writer) []string {
 	var problems []string
 	for _, e := range d.Envs {
 		for _, f := range e.Findings {
@@ -188,18 +279,7 @@ func setupSettled(ctx context.Context, root string, c githubClient, repo string,
 		}
 		fmt.Fprintf(out, "🟡 %s%s: 宣言に無い environment です\n", environmentLabel, name)
 	}
-	if want.BringingUp != nil {
-		found, err := earlyBranchProblems(c, repo, want, got)
-		if err != nil {
-			return err
-		}
-		problems = append(problems, found...)
-	}
-	if err := reportProblems(problems, errUnsettled, out); err != nil {
-		return err
-	}
-	fmt.Fprintln(out, "✅ environment の実態は、宣言どおりです")
-	return nil
+	return problems
 }
 
 // earlyBranchProblems は、立ち上げ中の env のデプロイブランチが既に在るか、無いのに plan の environment が許していることを返します。
