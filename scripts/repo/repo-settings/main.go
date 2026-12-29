@@ -37,6 +37,7 @@
 //	deploy-branch-created  作成して ruleset を適用したデプロイブランチが、ADR-0603 決定35 の条件を満たすことを確かめる（読み取りのみ）。
 //	       満たさなければ、作り直してよいかと、消すものを出す
 //	deploy-branch-runs  env のデプロイブランチの名前の run を、起動した更新で分けて出す（読み取りのみ。ADR-0603 決定49）
+//	bringing-up-removable  env の立ち上げの承認者を外してよいかのうち、GitHub から読める条件を確かめる（読み取りのみ。ADR-0603 決定49）
 //	delete-ruleset  宣言に無い名前の ruleset を、名前に当たるものがちょうど1件で、宣言の ruleset がどれも宣言どおりに
 //	       実在するとき（承認者数の例外を除く）だけ消す
 package main
@@ -75,7 +76,7 @@ const (
 )
 
 var (
-	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|deploy-branch-created|deploy-branch-runs|bringing-up-approvers|delete-ruleset|setup-ready|line-run-started|setup-settled> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>]")
+	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|deploy-branch-created|deploy-branch-runs|bringing-up-approvers|bringing-up-removable|delete-ruleset|setup-ready|line-run-started|setup-settled> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>] [-stage before|apply]")
 	errRulesetDrift                      = xerrors.New("ruleset の宣言が branches.json・checks.json からずれています（make repo-settings-apply）")
 	errDrift                             = xerrors.New("宣言と実態がずれています")
 	errNoToken                           = xerrors.New("GITHUB_TOKEN がありません（gh auth login でログインするか、GITHUB_TOKEN を渡してください）")
@@ -103,6 +104,7 @@ const (
 	subBranchCreated      = "deploy-branch-created"
 	subBranchRuns         = "deploy-branch-runs"
 	subApprovers          = "bringing-up-approvers"
+	subRemovable          = "bringing-up-removable"
 	subContract           = "contract"
 	subContractRemoval    = "contract-removal"
 	subSetupReady         = "setup-ready"
@@ -120,13 +122,14 @@ var allowedFlags = map[string]map[string]bool{
 	subDeleteLabels: {"repo": true}, subCreateLabels: {"repo": true}, subEnableWorkflows: {"repo": true},
 	subCreateDeployBranch: {"repo": true, "env": true}, "deploy-branch-exists": {"repo": true, "env": true},
 	subBranchCreated: {"repo": true, "env": true}, subBranchRuns: {"repo": true, "env": true}, subApprovers: {"repo": true},
+	subRemovable:     {"repo": true, "env": true, "stage": true},
 	"delete-ruleset": {"repo": true, "name": true},
 	subSetupReady:    {"repo": true}, subLineRunStarted: {"repo": true}, subSetupSettled: {"repo": true},
 }
 
 // runFlags は、サブコマンドの後ろの flag の値。
 type runFlags struct {
-	repo, only, base, baseSHA, headSHA, def, env, name, pr, head string
+	repo, only, base, baseSHA, headSHA, def, env, name, pr, head, stage string
 }
 
 // run は引数を解釈してサブコマンドを呼びます。依存はすべて引数で受け取ります（scripts/README.md の Test Strategy）。
@@ -167,6 +170,7 @@ func parseFlags(sub string, rest []string) (runFlags, error) {
 	fs.StringVar(&f.name, "name", "", "delete-ruleset が消す ruleset の名前")
 	fs.StringVar(&f.pr, "pr", "", "昇格の Pull Request の番号")
 	fs.StringVar(&f.head, "head", "", "昇格の Pull Request の head の commit")
+	fs.StringVar(&f.stage, "stage", "", "立ち上げの承認者を外す確かめの段（before か apply）")
 	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 {
 		return runFlags{}, errUsage
 	}
@@ -217,7 +221,7 @@ func dispatch(ctx context.Context, sub, root string, f runFlags, c githubClient,
 			return errNoRepo
 		}
 		return checkApprovers(ctx, root, c, f.repo, out)
-	case subBranchCreated, subBranchRuns:
+	case subBranchCreated, subBranchRuns, subRemovable:
 		return runBranchCheck(ctx, sub, root, c, f, out)
 	case "delete-ruleset":
 		return runDeleteRuleset(ctx, root, c, f, out)
@@ -291,11 +295,13 @@ func runDeployBranchExists(ctx context.Context, root string, c githubClient, f r
 	return deployBranchExists(ctx, root, c, f.repo, f.env, out)
 }
 
-// runBranchCheck は、-env と対象のリポジトリを確かめ、env のデプロイブランチについて、sub に応じて checkCreatedBranch か
-// checkBranchRuns を呼びます。
+// runBranchCheck は、-env と対象のリポジトリ（bringing-up-removable では -stage も）を、GitHub に問う前に確かめます。
 func runBranchCheck(ctx context.Context, sub, root string, c githubClient, f runFlags, out io.Writer) error {
 	if f.env == "" {
 		return errDeployEnvArg
+	}
+	if sub == subRemovable && f.stage != stageBefore && f.stage != stageApply {
+		return errStageArg
 	}
 	if f.repo == "" {
 		return errNoRepo
@@ -310,6 +316,9 @@ func runBranchCheck(ctx context.Context, sub, root string, c githubClient, f run
 	}
 	if sub == subBranchCreated {
 		return checkCreatedBranch(ctx, root, c, f.repo, d, realGit, out)
+	}
+	if sub == subRemovable {
+		return checkRemovable(ctx, root, c, f.repo, d, f.stage, out)
 	}
 	a, err := newPromotionAPI(c, f.repo)
 	if err != nil {

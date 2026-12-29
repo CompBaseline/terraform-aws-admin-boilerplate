@@ -550,7 +550,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 #### 立ち上げの承認者を外す
 
-`bringing_up_reviewers` が `admin` を名指す間、`admin` の apply・lock を残す・lock の解除の job は、どれも承認を待つ。手順2 の run で両方の root を apply した後、メンバーアカウントを立ち上げる前に外す。この条件を確かめる検査は無いので、所有者が確かめる（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定49）。
+`bringing_up_reviewers` が `admin` を名指す間、`admin` の apply・lock を残す・lock の解除の job は、どれも承認を待つ。手順2 の run で両方の root を apply した後、メンバーアカウントを立ち上げる前に外す。条件のうち GitHub から読めるものは `make bringing-up-removable-check` が確かめる（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定49）。AWS は何も読まない。立ち上げを諦めて外すときは、その env の role が無いことを、所有者が別に確かめる。
 
 1. `admin` という名前のブランチの run を見る。作成にも昇格の merge にも当たらないとコマンドが名指した run をすべて消し、終了コードが 0 になるまで打ち直す。作成の run は消さない
 
@@ -559,9 +559,20 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
    make deploy-branch-runs-check DEPLOY_ENV=admin
    ```
 
-2. `.github/settings/environments.json` から `bringing_up_reviewers` をすべて消す Pull Request を、リリース線へ merge する
+2. 宣言を変える前に、条件を確かめる。満たさない条件はすべて名指しされる。決められないと出たら、名指しされた run では、2つの root が別々の attempt でしか成功していない。所有者がその run を読み、最後の昇格の run なら、すべての job を再実行する。同じ attempt で両方の root が成功すれば、この確かめは通る
 
-3. merge した線を checkout した手元で、手順1 のコマンドを打ち直し、終了コードが 0 になったらすぐに `make setup-environments-apply` を実行する。その間に、`admin` の run を手で起動しない。この適用の後は、`admin` の apply・lock を残す・lock の解除の job が、承認を待たなくなる
+   ```bash
+   make bringing-up-removable-check DEPLOY_ENV=admin STAGE=before
+   ```
+
+3. `.github/settings/environments.json` から `bringing_up_reviewers` をすべて消す Pull Request を、リリース線へ merge する。手順2 の出力を Pull Request に書く
+
+4. その線がデフォルトブランチである間に、先頭を checkout した手元で、適用がこの承認者を外すだけで、ほかに何も変えないことを確かめ、終了コードが 0 になったらすぐに適用する。その間に、`admin` の run を手で起動しない。この適用の後は、`admin` の apply・lock を残す・lock の解除の job が、承認を待たなくなる
+
+   ```bash
+   git fetch origin
+   make bringing-up-removable-check DEPLOY_ENV=admin STAGE=apply && make setup-environments-apply
+   ```
 
 #### 段5 の変更を適用する
 

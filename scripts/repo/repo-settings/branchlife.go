@@ -90,11 +90,15 @@ func checkBranchRuns(a ghactions.API, d branchdecl.DeployBranch, applyFile func(
 	if err != nil {
 		return err
 	}
-	file, err := applyFile(l.created.After)
+	runs, err := ghactions.BranchRuns(a, d.Branch)
 	if err != nil {
 		return err
 	}
-	runs, err := ghactions.BranchRuns(a, d.Branch)
+	return judgeBranchRuns(d, l, runs, applyFile, out)
+}
+
+func judgeBranchRuns(d branchdecl.DeployBranch, l branchLife, runs []ghactions.Run, applyFile func(sha string) (string, error), out io.Writer) error {
+	file, err := applyFile(l.created.After)
 	if err != nil {
 		return err
 	}

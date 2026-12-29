@@ -112,12 +112,20 @@ func Test_applyProtectionRules(t *testing.T) {
 	t.Run("承認者と待機時間の規則を写し、ほかの type は読まない", func(t *testing.T) {
 		t.Parallel()
 		var le liveEnv
+		wait, other := 3, 9
 		applyProtectionRules(&le, []apiProtectionRule{
 			{Type: "required_reviewers", Reviewers: &[]apiReviewer{{Type: reviewerTypeUser}}, PreventSelfReview: off},
-			{Type: "wait_timer", WaitTimer: 3},
-			{Type: "branch_policy", WaitTimer: 9},
+			{Type: "wait_timer", WaitTimer: &wait},
+			{Type: "branch_policy", WaitTimer: &other},
 		})
 		assert.Equal(t, liveEnv{ReviewerRule: true, Reviewers: []liveReviewer{{Type: reviewerTypeUser}}, PreventSelfReview: off, WaitTimer: 3}, le)
+	})
+
+	t.Run("待機時間の規則に値が無ければ、待機時間を読めないことを持つ", func(t *testing.T) {
+		t.Parallel()
+		var le liveEnv
+		applyProtectionRules(&le, []apiProtectionRule{{Type: "wait_timer"}})
+		assert.Equal(t, liveEnv{WaitTimerMissing: true}, le)
 	})
 
 	t.Run("承認者の規則に reviewers が無ければ、承認者を読めないことを持つ", func(t *testing.T) {
