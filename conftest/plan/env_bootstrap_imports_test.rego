@@ -180,7 +180,7 @@ test_violation_swapped_ids if {
 		[page, attachment_row("dev", "image_registry_roles[\"roles-2\"]", "apply", "apply-image-registry-roles")],
 		[manage, attachment_row("log-archive", "manage", "apply-identity", "apply-identity-manage")],
 		# 別のアカウントと partition。
-		[manage_policy, in_oidc("aws_iam_policy.manage", {"name": "tabp-dev-ci-apply-identity-manage"}, "arn:aws:iam::222222222222:policy/tabp-dev-ci-apply-identity-manage")],
+		[manage_policy, in_oidc("aws_iam_policy.manage", {"name": "tabp-dev-ci-apply-identity-manage"}, "arn:aws:iam::other-account:policy/tabp-dev-ci-apply-identity-manage")],
 		[manage_policy, in_oidc("aws_iam_policy.manage", {"name": "tabp-dev-ci-apply-identity-manage"}, "arn:aws-cn:iam::111111111111:policy/tabp-dev-ci-apply-identity-manage")],
 	] {
 		dev_msgs(swapped(dev_rows, c[0], c[1])) == {wrong_id(c[0], c[1].change.importing.id)}
@@ -195,7 +195,7 @@ test_violation_image_registry_boundary_mixed_up if {
 }
 
 test_violation_key_and_key_policy_differ if {
-	other := "00000000-0000-0000-0000-000000000000"
+	other := "1234abcd-12ab-34cd-56ef-1234567890ac"
 	address := "module.state_backend.module.kms.aws_kms_key_policy.this"
 	dev_msgs(swapped(dev_rows, address, in_backend("kms.aws_kms_key_policy.this", {}, other))) == {wrong_id(address, other)}
 }
