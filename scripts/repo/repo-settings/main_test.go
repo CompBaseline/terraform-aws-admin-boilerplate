@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: x-apply-identity
     steps:
-      - run: make ci-apply
+      - run: make ci-apply-x-identity
 `
 	identityRootFixture = `module "deployment_identity" {
   source = "../../../usecases/deployment-identity"
@@ -246,6 +246,33 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "✅")
 		assert.Empty(t, f.writes())
 	})
+	t.Run("deploy-branch-created は -env と -repo を受け付け、作成の確かめまで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		f, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"deploy-branch-created", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "作られたまま")
+		assert.Empty(t, f.writes())
+	})
+	t.Run("deploy-branch-runs は -env と -repo を受け付け、run の分類まで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		f, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"deploy-branch-runs", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "それ以外 0 件")
+		assert.Empty(t, f.writes())
+	})
+	t.Run("deploy-branch-runs は、手元で apply の workflow を改名しても、作成した commit の木の名前で run を数える", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		require.NoError(t, os.Rename(filepath.Join(r.root, applyFile), filepath.Join(r.root, ".github/workflows/renamed.yaml")))
+		_, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"deploy-branch-runs", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "✅")
+	})
 	t.Run("enable-workflows は -repo が無ければ errNoRepo", func(t *testing.T) {
 		t.Parallel()
 		require.ErrorIs(t, run([]string{"enable-workflows"}, fixedWD(t.TempDir()), githubClient{token: "t"}, &bytes.Buffer{}), errNoRepo)
@@ -256,16 +283,19 @@ func Test_run(t *testing.T) {
 	})
 	t.Run("create-deploy-branch は -env と -repo を受け付け、作成まで届く", func(t *testing.T) {
 		t.Parallel()
-		root := t.TempDir()
-		writeFile(t, root, branchesFile, sourceBranches)
-		f, c := newFakeGitHub(t, map[string]fakeResponse{
-			"GET /repos/o/r":                    ok(`{"default_branch": "main"}`),
-			"GET /repos/o/r/git/ref/heads/main": ok(`{"object": {"sha": "` + strings.Repeat("a", 40) + `"}}`),
-			"POST /repos/o/r/git/refs":          {status: http.StatusCreated, body: `{}`},
-		})
-		require.NoError(t, run([]string{"create-deploy-branch", "-repo=o/r", "-env=admin"}, fixedWD(root), c, &bytes.Buffer{}))
+		r := newStandup(t)
+		f, c := newFakeGitHub(t, r.routes)
+		require.NoError(t, run([]string{"create-deploy-branch", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &bytes.Buffer{}))
 		require.Len(t, f.writes(), 1)
-		assert.Contains(t, f.writes()[0].body, `"refs/heads/admin"`)
+		assert.Contains(t, f.writes()[0].body, `"refs/heads/main"`)
+	})
+	t.Run("bringing-up-approvers は -repo を受け付け、承認者の確かめまで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newStandup(t)
+		_, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"bringing-up-approvers", "-repo=o/r"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "立ち上げ中の env x")
 	})
 	t.Run("delete-labels は -repo を受け付け、削除まで届く", func(t *testing.T) {
 		t.Parallel()
@@ -361,7 +391,7 @@ func Test_run(t *testing.T) {
 	})
 	t.Run("usage はすべてのサブコマンドを名指す", func(t *testing.T) {
 		t.Parallel()
-		for _, sub := range []string{"apply", "check", "drift", "sync", "source", "merge-source", "merged-reporters", "deploy-branch", "delete-labels", "create-labels", "enable-workflows", "create-deploy-branch", "deploy-branch-exists", "delete-ruleset"} {
+		for _, sub := range []string{"apply", "check", "drift", "sync", "source", "merge-source", "merged-reporters", "deploy-branch", "delete-labels", "create-labels", "enable-workflows", "create-deploy-branch", "deploy-branch-exists", "deploy-branch-created", "deploy-branch-runs", "bringing-up-approvers", "delete-ruleset"} {
 			assert.Contains(t, errUsage.Error(), sub)
 		}
 	})

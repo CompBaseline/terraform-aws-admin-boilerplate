@@ -122,31 +122,20 @@ func Test_unplacedMarked(t *testing.T) {
 	})
 }
 
-func Test_rejectBringingUpReviewers(t *testing.T) {
+func Test_checkBringingUpReviewers_unreadable(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct{ body, want string }{
-		"鍵が無ければ通す":  {`[{"name": "dev-apply"}]`, ""},
-		"正しい名指しも拒む": {`[{"name": "dev-apply", "bringing_up_reviewers": ["repository-owner"]}]`, "適用する道具がありません"},
-		"形の誤りも拒む":   {`[{"name": "dev-apply", "bringing_up_reviewers": null}]`, "bringing_up_reviewers"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			writeFile(t, root, "e.json", c.body)
-			err := rejectBringingUpReviewers(filepath.Join(root, "e.json"))
-			if c.want == "" {
-				require.NoError(t, err)
-				return
-			}
-			require.ErrorIs(t, err, errDeclaration)
-			assert.ErrorContains(t, err, c.want)
-		})
-	}
-}
-
-func Test_rejectBringingUpReviewers_missing(t *testing.T) {
-	t.Parallel()
-	require.ErrorIs(t, rejectBringingUpReviewers(filepath.Join(t.TempDir(), "e.json")), os.ErrNotExist, "読めない宣言を、承認者なしと読まない")
+	t.Run("読めない宣言を、名指しなしと読まない", func(t *testing.T) {
+		t.Parallel()
+		_, err := checkBringingUpReviewers(filepath.Join(t.TempDir(), "e.json"), nil)
+		require.ErrorIs(t, err, os.ErrNotExist)
+	})
+	t.Run("形の誤った鍵を拒む", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeFile(t, root, "e.json", `[{"name": "dev-apply", "bringing_up_reviewers": null}]`)
+		_, err := checkBringingUpReviewers(filepath.Join(root, "e.json"), nil)
+		require.ErrorIs(t, err, errDeclaration)
+	})
 }
 
 // Test_readRulesets_planEnv は、対象の env の無い plan_env を、ruleset を組む入口が拒むことを確かめます。
@@ -168,20 +157,25 @@ func Test_readRulesets_planEnv(t *testing.T) {
 	assert.ErrorContains(t, err, `plan_env "other"`)
 }
 
-func Test_readEnvironments_bringingUpReviewers(t *testing.T) {
-	t.Parallel()
-	p := writeFile(t, t.TempDir(), "e.json", `[{"name": "dev-apply", "deploy_from": "deploy-branch", "can_admins_bypass": false, "bringing_up_reviewers": ["repository-owner"]}]`)
-	_, err := readEnvironments(p)
-	require.ErrorIs(t, err, errDeclaration)
-	assert.ErrorContains(t, err, "適用する道具がありません")
-}
-
 // Test_bringingUpTrees は、env stg を足す段の木ごとに、check の結果と、stg の ruleset が plan を求め続けることを確かめます。
 func Test_bringingUpTrees(t *testing.T) {
 	t.Parallel()
 	setMark := func(t *testing.T, root string) {
 		t.Helper()
 		writeFile(t, root, branchesFile, mustReplace(t, requirementBranches, `{"branch": "staging", "env": "stg", "from": ["release/"]}`, `{"branch": "staging", "env": "stg", "from": ["release/"], "bringing_up": true}`))
+	}
+	nameStg := func(t *testing.T, root string) {
+		t.Helper()
+		src, err := os.ReadFile(filepath.Join(root, environmentsFile)) //nolint:gosec // テストの一時ディレクトリ
+		require.NoError(t, err)
+		var rows []map[string]any
+		require.NoError(t, json.Unmarshal(src, &rows))
+		for _, r := range rows {
+			if name, _ := r["name"].(string); slices.Contains([]string{"stg-apply", "stg-apply-identity", "stg-unlock-identity", "stg-unlock", "stg-ops-plan", "stg-ops-apply", "stg-ops-verify"}, name) {
+				r["bringing_up_reviewers"] = []string{"repository-owner"}
+			}
+		}
+		writeFile(t, root, environmentsFile, mustJSON(t, rows))
 	}
 	dropRow := func(t *testing.T, root string) {
 		t.Helper()
@@ -206,14 +200,16 @@ func Test_bringingUpTrees(t *testing.T) {
 		edits []func(*testing.T, string)
 		want  error
 	}{
-		"土台で、ほかの root が stg の identity を先に宣言している": {[]func(*testing.T, string){setMark, dropRow, dropRoot, identityFirst}, nil},
-		"土台（印・root なし・検査なし）":                      {[]func(*testing.T, string){setMark, dropRow, dropRoot}, nil},
-		"root を足した後（印・root・検査）":                   {[]func(*testing.T, string){setMark}, nil},
-		"印を外した後":          {nil, nil},
-		"土台で印を忘れる":        {[]func(*testing.T, string){dropRow, dropRoot}, errEnvironmentMismatch},
-		"root を足して検査を忘れる": {[]func(*testing.T, string){setMark, dropRow}, errPlanRow},
-		"印を外した後に検査が無い":    {[]func(*testing.T, string){dropRow}, errPlanRow},
-		"土台に検査だけ在る":       {[]func(*testing.T, string){setMark, dropRoot}, errPlanRow},
+		"土台で、ほかの root が stg の identity を先に宣言している": {[]func(*testing.T, string){setMark, nameStg, dropRow, dropRoot, identityFirst}, nil},
+		"土台（印・root なし・検査なし）":                      {[]func(*testing.T, string){setMark, nameStg, dropRow, dropRoot}, nil},
+		"root を足した後（印・root・検査）":                   {[]func(*testing.T, string){setMark, nameStg}, nil},
+		"印を外し、承認者をまだ残す":                           {[]func(*testing.T, string){nameStg}, nil},
+		"印だけで、名指しを忘れる":                            {[]func(*testing.T, string){setMark}, errDeclaration},
+		"印を外した後":                                  {nil, nil},
+		"土台で印を忘れる":                                {[]func(*testing.T, string){dropRow, dropRoot}, errEnvironmentMismatch},
+		"root を足して検査を忘れる":                         {[]func(*testing.T, string){setMark, nameStg, dropRow}, errPlanRow},
+		"印を外した後に検査が無い":                            {[]func(*testing.T, string){dropRow}, errPlanRow},
+		"土台に検査だけ在る":                               {[]func(*testing.T, string){setMark, nameStg, dropRoot}, errPlanRow},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
