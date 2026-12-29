@@ -29,7 +29,7 @@
 .PHONY: bringing-up-approvers-check ## 立ち上げ中の env の承認者（ADR-0603 決定49）が揃っていることを確かめる（読み取りのみ。role とブランチを作る前）
 .PHONY: setup-ruleset-delete-undeclared ## 宣言に無い名前の ruleset（RULESET=）を、名前に当たるものがちょうど1件のときだけ消す（管理者の資格情報）
 .PHONY: deploy-branch-created-check ## 作って ruleset を適用した DEPLOY_ENV のデプロイブランチが、作成の条件（ADR-0603 決定35）を満たすことを確かめる（読み取りのみ。管理者の資格情報。先に git fetch）
-.PHONY: deploy-branch-runs-check ## DEPLOY_ENV のデプロイブランチの名前の run を、起動した更新で分け、ほかのものが無いことを確かめる（読み取りのみ。立ち上げの承認者を外す前）
+.PHONY: deploy-branch-runs-check ## DEPLOY_ENV のデプロイブランチの名前の run を、起動した更新で分け、ほかのものが無いことを確かめる（読み取りのみ。立ち上げの承認者を外す前。先に git fetch）
 .PHONY: deploy-branch-exists ## DEPLOY_ENV のデプロイブランチが在ることを確かめる（読み取りのみ。bootstrap の段4 の apply の前）
 
 REPO_SETTINGS_REPO ?= $(or $(GITHUB_REPOSITORY),$(shell gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null))
