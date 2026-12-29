@@ -133,6 +133,15 @@ test_violation_unlisted_resource if {
 	}
 }
 
+# 1つの env だけが持つ資源は、other_resources にだけ宣言できる。
+test_resource_of_a_single_env if {
+	single := concat("", [oidc, "aws_iam_policy.only_dev"])
+	inp := tree(common, common, array.concat(begun, [single]), begun)
+	msgs_of(inp) == {undeclared("env-dev-identity", single)}
+	deny_with(inp, with_service("other_resources", [other, single]), {}) == set()
+	deny_with(inp, with_service("resources", array.concat(listed, [single])), {}) == {missing("env-stg-identity", single)}
+}
+
 test_pass_new_key_of_a_common_resource if {
 	msgs_of(tree(common, common, array.concat(begun, [concat("", [oidc, "aws_iam_policy.boundary[\"image-registry-app\"]"])]), begun)) == set()
 }
