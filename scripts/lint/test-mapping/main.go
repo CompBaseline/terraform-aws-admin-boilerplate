@@ -189,7 +189,14 @@ func indexTestFile(fset *token.FileSet, file *ast.File, rel, dir string, tests m
 			continue
 		}
 		line := fset.Position(fn.Pos()).Line
-		tests[dir][fn.Name.Name] = testFunc{file: rel, line: line}
+		if previous, ok := tests[dir][fn.Name.Name]; ok {
+			findings = append(findings, lintreport.Finding{
+				File: rel, Line: line,
+				Message: fmt.Sprintf("%s が重複しています（最初の宣言: %s:%d）", fn.Name.Name, previous.file, previous.line),
+			})
+		} else {
+			tests[dir][fn.Name.Name] = testFunc{file: rel, line: line}
+		}
 		findings = append(findings, checkSkip(fset, fn, rel)...)
 	}
 	return findings
