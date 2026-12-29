@@ -1488,29 +1488,98 @@ test_violation_named_admin_with_wildcard_principal if {
 	named_ids(patched(0, [{"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::111111111111:role/*"]}])) == {"[PLAN-KMS-04]"}
 }
 
-# 段4 の実行者（path の無い IAM user）は名指しの管理の文に入れる（organization-baseline/ADR-0102 決定3）。
+# 段4 の実行者（path の無い IAM user）は、宣言した間だけ、管理アカウントの identity root の plan でだけ、名指しの管理の文に入れる
+# （organization-baseline/ADR-0102 決定3）。
+bootstrap_user_arn := "arn:aws:iam::111111111111:user/tabp-bootstrap"
+
+bootstrap_statement := json.patch(named_deleter, [
+	{"op": "replace", "path": "/Sid", "value": "BootstrapExecutorKeyAdministration"},
+	{"op": "replace", "path": "/Principal/AWS", "value": [bootstrap_user_arn]},
+])
+
+# 宣言 executor と、root の plan のファイル名 file で評価した結果。
+executor_found(executor, file, rcs) := found if {
+	found := p.deny with input as [{"path": file, "contents": {"plan_format_version": "1.2", "resource_changes": rcs}}] with data.policy_plan.bootstrap_executor_user_name as executor
+}
+
+executor_named(executor, statements) := executor_found(executor, "input/admin-identity.json", [key_policy([root, via_s3]), created_key_policy(named, statements)])
+
 test_pass_named_admin_with_bootstrap_user if {
-	bootstrap := json.patch(named_deleter, [{"op": "replace", "path": "/Sid", "value": "BootstrapExecutorKeyAdministration"}, {"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::111111111111:user/tabp-bootstrap"]}])
-	count(with_named(named, array.concat(good_named, [bootstrap]))) == 0
+	count(executor_named("tabp-bootstrap", array.concat(good_named, [bootstrap_statement]))) == 0
+	count(executor_named(null, good_named)) == 0
+}
+
+test_violation_bootstrap_user_undeclared if {
+	only_kms_17(executor_named(null, array.concat(good_named, [bootstrap_statement])))
+	only_kms_17(executor_found("tabp-bootstrap", "reference.json", [key_policy([root, via_s3]), created_key_policy(named, array.concat(good_named, [bootstrap_statement]))]))
+	only_kms_17(executor_found("tabp-bootstrap", "input/dev-identity.json", [key_policy([root, via_s3]), created_key_policy(named, array.concat(good_named, [bootstrap_statement]))]))
+}
+
+only_kms_17(found) if {
+	count(found) > 0
+	every m in found {
+		startswith(m, "[PLAN-KMS-17]")
+	}
+}
+
+# 宣言した間は、同じ user の、宣言の管理の Action の1文だけを受ける。
+test_violation_bootstrap_user_shapes if {
+	every users in [
+		[],
+		[bootstrap_statement, bootstrap_statement],
+		[json.patch(bootstrap_statement, [{"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::111111111111:user/other"]}])],
+		[json.patch(bootstrap_statement, [{"op": "add", "path": "/Principal/AWS/-", "value": "arn:aws:iam::111111111111:user/other"}])],
+		[json.patch(bootstrap_statement, [{"op": "add", "path": "/Principal/AWS/-", "value": "arn:aws:iam::111111111111:role/other"}])],
+		[json.patch(bootstrap_statement, [{"op": "remove", "path": "/Action/0"}])],
+		[json.patch(bootstrap_statement, [{"op": "add", "path": "/Action/-", "value": "kms:ReplicateKey"}])],
+		[json.patch(bootstrap_statement, [{"op": "replace", "path": "/Resource", "value": "arn:aws:kms:ap-northeast-1:111111111111:key/x"}])],
+	] {
+		only_kms_17(executor_named("tabp-bootstrap", array.concat(good_named, users)))
+	}
+}
+
+test_violation_bootstrap_user_statement_kinds if {
+	every patch in [
+		[{"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::222222222222:user/tabp-bootstrap"]}],
+		[{"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::111111111111:user/bootstrap/tabp-bootstrap"]}],
+		[{"op": "replace", "path": "/Sid", "value": "Other"}],
+		[{"op": "replace", "path": "/Effect", "value": "Deny"}],
+		[{"op": "add", "path": "/Condition", "value": {"Bool": {"aws:MultiFactorAuthPresent": "true"}}}],
+	] {
+		fixture.has("[PLAN-KMS-17]", executor_named("tabp-bootstrap", array.concat(good_named, [json.patch(bootstrap_statement, patch)])))
+	}
+}
+
+test_violation_bootstrap_user_key_policy_missing if {
+	fixture.has(sprintf("[PLAN-KMS-17] 段4 の実行者 \"tabp-bootstrap\" を宣言しているのに、その文を持つ Key Policy %s", [named]), executor_found("tabp-bootstrap", "input/admin-identity.json", [key_policy([root, via_s3])]))
+}
+
+test_violation_bootstrap_user_declaration_malformed if {
+	every v in ["", "a/b", bootstrap_user_arn, "a*", 1, false, ["tabp-bootstrap"]] {
+		fixture.has("[PLAN-KMS-17] data.policy_plan.bootstrap_executor_user_name", executor_named(v, good_named))
+	}
+	without := object.remove(data.policy_plan, ["bootstrap_executor_user_name"])
+	found := p.deny with data.policy_plan as without with input as fixture.plan([key_policy([root, via_s3])])
+	fixture.has("[PLAN-KMS-17] data.policy_plan.bootstrap_executor_user_name", found)
 }
 
 # 宣言した Sid の外の文の IAM user は、名指しの管理の文に入れない。
 test_violation_named_admin_with_user_principal_outside_declared_sid if {
-	named_ids(patched(0, [{"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::111111111111:user/tabp-bootstrap"]}])) == {"[PLAN-KMS-04]"}
+	named_ids(patched(0, [{"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::111111111111:user/tabp-bootstrap"]}])) == {"[PLAN-KMS-04]", "[PLAN-KMS-17]"}
 }
 
 test_violation_named_bootstrap_user_name_shapes if {
 	every u in ["arn:aws:iam::111111111111:user/", "arn:aws:iam::111111111111:user/a b", "arn:aws:iam::111111111111:user/a*"] {
 		bootstrap := json.patch(named_deleter, [{"op": "replace", "path": "/Sid", "value": "BootstrapExecutorKeyAdministration"}, {"op": "replace", "path": "/Principal/AWS", "value": [u]}])
 		ids := {substring(m, 0, 13) | some m in with_named(named, array.concat(good_named, [bootstrap]))}
-		ids == {"[PLAN-KMS-04]"}
+		ids == {"[PLAN-KMS-04]", "[PLAN-KMS-17]"}
 	}
 }
 
 test_violation_named_admin_with_user_principal_with_path if {
 	bootstrap := json.patch(named_deleter, [{"op": "replace", "path": "/Sid", "value": "BootstrapExecutorKeyAdministration"}, {"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::111111111111:user/bootstrap/x"]}])
 	ids := {substring(m, 0, 13) | some m in with_named(named, array.concat(good_named, [bootstrap]))}
-	ids == {"[PLAN-KMS-04]"}
+	ids == {"[PLAN-KMS-04]", "[PLAN-KMS-17]"}
 }
 
 test_violation_named_admin_with_root_principal if {
@@ -1578,7 +1647,7 @@ test_violation_named_user_sid_declaration_malformed if {
 		[{"op": "replace", "path": "/kms_key_policy/named_user_statement_sids", "value": null}],
 	] {
 		found := {substring(m, 0, 13) | some m in p.deny with input as fixture.plan([key_policy([root, via_s3]), created_key_policy(named, array.concat(good_named, [bootstrap]))]) with data.policy_plan as json.patch(data.policy_plan, patch)}
-		found == {"[PLAN-KMS-04]"}
+		found == {"[PLAN-KMS-04]", "[PLAN-KMS-17]"}
 	}
 }
 

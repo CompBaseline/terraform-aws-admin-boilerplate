@@ -555,7 +555,7 @@ test_violation_confining_not_resource_bucket if {
 	fixture.has("[PLAN-SBW-03]", messages_with(replace(valid_statements, 6, s)))
 }
 
-# 段4 の実行者の例外を持つ文書は env の root にだけ現れ、Policy Test の入力には来ない。来たら落ちる。
+# 段4 の実行者の例外は、管理アカウントの identity root の plan のほかでは受けない（state_backend_write_deny_executor_test.rego）。
 test_violation_bootstrap_executor_shape if {
 	x := "arn:aws:iam::123456789012:user/tabp-bootstrap"
 	e4a := json.patch(other_than_kms, [{"op": "add", "path": "/Condition/ArnNotEquals", "value": {"aws:PrincipalArn": x}}])
