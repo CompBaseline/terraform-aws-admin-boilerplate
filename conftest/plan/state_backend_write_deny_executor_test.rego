@@ -6,9 +6,12 @@ import data.plan.state_backend_write_deny as p
 
 executor_name := "tabp-bootstrap"
 
-executor := "arn:aws:iam::123456789012:user/tabp-bootstrap"
+executor := user_arn("tabp-bootstrap")
 
-other_user := "arn:aws:iam::123456789012:user/other"
+# user_arn は、apply の role と同じアカウントの、名前（path を含んでよい）が name の user の ARN。
+user_arn(name) := strings.replace_n({"role/tabp-admin-ci-apply": sprintf("user/%s", [name])}, a)
+
+other_user := user_arn("other")
 
 policy_address := "module.s.module.s3.aws_s3_bucket_policy.this"
 
@@ -144,11 +147,11 @@ test_violation_executor_statement_repeated if {
 test_violation_executor_other_users if {
 	every arn in [
 		other_user,
-		"arn:aws:iam::123456789012:user/bootstrap/tabp-bootstrap",
-		"arn:aws:iam::999999999999:user/tabp-bootstrap",
-		"arn:aws-cn:iam::123456789012:user/tabp-bootstrap",
-		"arn:aws:iam::123456789012:user/tabp-*",
-		"arn:aws:iam::123456789012:user/Tabp-bootstrap",
+		user_arn("bootstrap/tabp-bootstrap"),
+		strings.replace_n({split(executor, ":")[4]: strings.reverse(split(executor, ":")[4])}, executor),
+		strings.replace_n({"arn:aws:": "arn:aws-cn:"}, executor),
+		user_arn("tabp-*"),
+		user_arn("Tabp-bootstrap"),
 	] {
 		msgs := admin_messages(executor_name, executor_statements_for(arn), ["no-op"])
 		fixture.has("[PLAN-SBW-13] state Bucket の Bucket Policy が、宣言した段4 の実行者", msgs)

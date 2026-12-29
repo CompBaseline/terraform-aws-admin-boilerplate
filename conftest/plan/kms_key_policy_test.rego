@@ -1490,7 +1490,10 @@ test_violation_named_admin_with_wildcard_principal if {
 
 # 段4 の実行者（path の無い IAM user）は、宣言した間だけ、管理アカウントの identity root の plan でだけ、名指しの管理の文に入れる
 # （organization-baseline/ADR-0102 決定3）。
-bootstrap_user_arn := "arn:aws:iam::111111111111:user/tabp-bootstrap"
+bootstrap_user_arn := named_user("user/tabp-bootstrap")
+
+# named_user は、名指しの role と同じアカウントの、resource の部分が principal の ARN。
+named_user(principal) := replace(named_deleter.Principal.AWS[0], "role/break-glass/tabp-break-glass", principal)
 
 bootstrap_statement := json.patch(named_deleter, [
 	{"op": "replace", "path": "/Sid", "value": "BootstrapExecutorKeyAdministration"},
@@ -1527,12 +1530,12 @@ test_violation_bootstrap_user_shapes if {
 	every users in [
 		[],
 		[bootstrap_statement, bootstrap_statement],
-		[json.patch(bootstrap_statement, [{"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::111111111111:user/other"]}])],
-		[json.patch(bootstrap_statement, [{"op": "add", "path": "/Principal/AWS/-", "value": "arn:aws:iam::111111111111:user/other"}])],
-		[json.patch(bootstrap_statement, [{"op": "add", "path": "/Principal/AWS/-", "value": "arn:aws:iam::111111111111:role/other"}])],
+		[json.patch(bootstrap_statement, [{"op": "replace", "path": "/Principal/AWS", "value": [named_user("user/other")]}])],
+		[json.patch(bootstrap_statement, [{"op": "add", "path": "/Principal/AWS/-", "value": named_user("user/other")}])],
+		[json.patch(bootstrap_statement, [{"op": "add", "path": "/Principal/AWS/-", "value": named_user("role/other")}])],
 		[json.patch(bootstrap_statement, [{"op": "remove", "path": "/Action/0"}])],
 		[json.patch(bootstrap_statement, [{"op": "add", "path": "/Action/-", "value": "kms:ReplicateKey"}])],
-		[json.patch(bootstrap_statement, [{"op": "replace", "path": "/Resource", "value": "arn:aws:kms:ap-northeast-1:111111111111:key/x"}])],
+		[json.patch(bootstrap_statement, [{"op": "replace", "path": "/Resource", "value": "arn:aws:kms:ap-northeast-1::key/x"}])],
 	] {
 		only_kms_17(executor_named("tabp-bootstrap", array.concat(good_named, users)))
 	}
@@ -1540,8 +1543,8 @@ test_violation_bootstrap_user_shapes if {
 
 test_violation_bootstrap_user_statement_kinds if {
 	every patch in [
-		[{"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::222222222222:user/tabp-bootstrap"]}],
-		[{"op": "replace", "path": "/Principal/AWS", "value": ["arn:aws:iam::111111111111:user/bootstrap/tabp-bootstrap"]}],
+		[{"op": "replace", "path": "/Principal/AWS", "value": [replace(bootstrap_user_arn, "1", "2")]}],
+		[{"op": "replace", "path": "/Principal/AWS", "value": [named_user("user/bootstrap/tabp-bootstrap")]}],
 		[{"op": "replace", "path": "/Sid", "value": "Other"}],
 		[{"op": "replace", "path": "/Effect", "value": "Deny"}],
 		[{"op": "add", "path": "/Condition", "value": {"Bool": {"aws:MultiFactorAuthPresent": "true"}}}],

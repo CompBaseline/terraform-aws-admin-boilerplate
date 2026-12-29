@@ -673,7 +673,7 @@ ic_reads := as_identity_center(object.union(replacing("data_statements", [state_
 
 permission_set := {"address": "module.organization_baseline.aws_ssoadmin_permission_set.this[\"admin\"]", "type": "aws_ssoadmin_permission_set", "change": {"actions": ["create"], "after": {"name": "admin"}, "after_unknown": {}}}
 
-inline_a := on_role(a_inline([state("111111111111", "a"), write_output, get_role]), "a")
+inline_a := on_role(valid_a[0], "a")
 
 with_policy_a(extra) := as_identity_center(file("env-a-identity", array.concat(array.concat(wiring_a, [inline_a, a_managed([topics])]), extra)))
 
