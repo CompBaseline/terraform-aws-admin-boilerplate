@@ -564,26 +564,6 @@ func Test_addWithheld(t *testing.T) {
 	})
 }
 
-func Test_approverRoles(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Pull Request から引き受けられる plan を含まない", func(t *testing.T) {
-		t.Parallel()
-		got := approverRoles("x")
-		assert.NotContains(t, got, "plan")
-		assert.Subset(t, got, []string{"apply", "apply-identity"})
-	})
-}
-
-func Test_approverEnvironments(t *testing.T) {
-	t.Parallel()
-
-	t.Run("env の role ごとの environment の名前を返す", func(t *testing.T) {
-		t.Parallel()
-		assert.ElementsMatch(t, standupApprovers, approverEnvironments("x"))
-	})
-}
-
 func Test_approverProblems(t *testing.T) {
 	t.Parallel()
 

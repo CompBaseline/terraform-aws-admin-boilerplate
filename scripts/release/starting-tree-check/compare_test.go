@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -101,6 +102,39 @@ func Test_compareJSON(t *testing.T) {
 			assert.Contains(t, joined(compareJSON(sample(t, false), swap(t, sample(t, true), file, c[0], c[1]))), file)
 		}
 	})
+}
+
+func Test_namedBringingUp(t *testing.T) {
+	t.Parallel()
+
+	t.Run("承認者を置く行にだけ鍵を足し、渡した行は書き換えない", func(t *testing.T) {
+		t.Parallel()
+		in := []any{map[string]any{"name": "admin-plan"}, map[string]any{"name": "admin-apply", "deploy_from": "x"}}
+		got := namedBringingUp(slices.Clone(in))
+		assert.Equal(t, []any{
+			map[string]any{"name": "admin-plan"},
+			map[string]any{"name": "admin-apply", "deploy_from": "x", "bringing_up_reviewers": []any{"repository-owner"}},
+		}, got)
+		assert.NotContains(t, in[1], "bringing_up_reviewers")
+	})
+
+	const named = `"bringing_up_reviewers": [` + "\n      " + `"repository-owner"` + "\n    ],\n    " + `"name": "admin-apply"`
+
+	for name, change := range map[string][2]string{
+		"承認者の値が違う":       {named, strings.Replace(named, "repository-owner", "someone", 1)},
+		"承認者が空":          {named, `"bringing_up_reviewers": [], "name": "admin-apply"`},
+		"1つの行に鍵が無い":      {named, `"name": "admin-apply"`},
+		"plan の行に鍵が在る":   {`"name": "admin-plan"`, `"bringing_up_reviewers": ["repository-owner"], "name": "admin-plan"`},
+		"承認の行に鍵が在る":      {`"name": "admin-ops-approve"`, `"bringing_up_reviewers": ["repository-owner"], "name": "admin-ops-approve"`},
+		"env の無い行に鍵が在る":  {`"name": "copilot"`, `"bringing_up_reviewers": ["repository-owner"], "name": "copilot"`},
+		"承認者を常設の鍵に置いている": {named, strings.Replace(named, "bringing_up_reviewers", "reviewers", 1)},
+	} {
+		t.Run("開始の木の"+name+"なら落ちる", func(t *testing.T) {
+			t.Parallel()
+			got := compareJSON(sample(t, false), swap(t, sample(t, true), environmentsFile, change[0], change[1]))
+			assert.Contains(t, joined(got), environmentsFile)
+		})
+	}
 }
 
 func Test_dig(t *testing.T) {

@@ -125,7 +125,7 @@ role の引き受けは連鎖なので、セッションは1時間を超えず�
 
 ### 3.4 break-glass の資格情報を設定する
 
-管理アカウントの管理者の資格情報で行う。メンバーアカウントを作る変更より前に終える。break-glass の user（`usecases/organization-baseline` の宣言の user）が apply で作られていなければ、書き込む入口は書き込まずに止まり、確認の入口は `❌` を出す。
+管理アカウントの管理者の資格情報で行う。新しい組織では、[bootstrap 手順書](bootstrap.md) の段4 の apply が break-glass の user とメンバーアカウントを一緒に作るので、その apply の後、一時 IAM user を消す前に行う。それ以外では、メンバーアカウントを作る変更より前に終える。break-glass の user（`usecases/organization-baseline` の宣言の user）が apply で作られていなければ、書き込む入口は書き込まずに止まり、確認の入口は `❌` を出す。
 
 1. `make setup-organization-baseline-break-glass-login PROFILE=<管理アカウントの profile>` で、パスワードの無い user に、コンソールのパスワードを置く。パスワードは表示されない打ち込みで2回入れ、引数と shell の履歴に残らない。password policy に合わなければ AWS が拒む（アクセスキーは作らない。group の policy が拒む）
 2. それぞれに、フィッシングに強い MFA（FIDO）を登録する。TOTP（認証アプリの仮想 MFA と、ハードウェアの TOTP の装置）は使わない

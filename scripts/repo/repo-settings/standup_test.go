@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/branchdecl"
+	"scripts/lib/bringup"
 	"scripts/lib/checksdecl"
 	"scripts/lib/ghactions"
 	"scripts/lib/lineshape"
@@ -514,6 +515,41 @@ func Test_syncSettings_bringingUp(t *testing.T) {
 		assert.Contains(t, w[0].body, `"name":"main"`)
 	})
 
+	hotfixOnly := ok(`[{"id": 8, "name": "hotfix", "source_type": "Repository"}]`)
+
+	t.Run("リリース線の ruleset がまだ無くても、線の検証の run が在れば作る", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.routes[rulesetListPath(1)] = hotfixOnly
+		s.routes["POST /repos/o/r/rulesets"] = ok(`{}`)
+		_, f, err := syncOnly(t, s, onlyRuleset)
+		require.NoError(t, err)
+		w := f.writes()
+		require.Len(t, w, 1)
+		assert.Contains(t, w[0].body, `"name":"release"`)
+	})
+
+	t.Run("リリース線の ruleset がまだ無く、線の検証の run も無ければ、1つも書かずに失敗する", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.routes[rulesetListPath(1)] = hotfixOnly
+		maps.Copy(s.routes, lineRoutes(t, testLine, s.sha))
+		_, f, err := syncOnly(t, s, onlyRuleset)
+		require.ErrorIs(t, err, errNoLineRun)
+		assert.Empty(t, f.writes())
+	})
+
+	t.Run("リリース線の ruleset が在れば、線の検証の run を問わずに当て直す", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.routes[rulesetListPath(1)] = ok(`[{"id": 7, "name": "release", "source_type": "Repository"}]`)
+		s.routes["POST /repos/o/r/rulesets"] = ok(`{}`)
+		delete(s.routes, runsTarget(bundledSource, testLine, s.sha))
+		_, f, err := syncOnly(t, s, onlyRuleset)
+		require.NoError(t, err)
+		assert.Len(t, f.writes(), 1)
+	})
+
 	t.Run("ブランチの有無を読めなければ、ruleset を1つも書かずに失敗する", func(t *testing.T) {
 		t.Parallel()
 		s := newStandup(t)
@@ -637,8 +673,8 @@ func Test_checkBringingUpReviewers(t *testing.T) {
 
 	t.Run("merge を承認とする env でも、ops-apply に求める", func(t *testing.T) {
 		t.Parallel()
-		assert.Contains(t, approverEnvironments("dev"), "dev-ops-apply")
-		assert.NotContains(t, approverEnvironments("dev"), "dev-ops-approve")
+		assert.Contains(t, bringup.ApproverEnvironments("dev"), "dev-ops-apply")
+		assert.NotContains(t, bringup.ApproverEnvironments("dev"), "dev-ops-approve")
 	})
 }
 

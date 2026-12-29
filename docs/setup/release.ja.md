@@ -73,7 +73,7 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 
 `ABANDON` が飛ばすのは、前の版が揃っていることの確かめだけである。ほかの確かめはすべて通常どおり行う。最新のタグを名指し、実際に欠けがあるときだけ受け付け、コマンドラインの値だけを読む。実行は、諦めた版と足りないものを終わりにもう一度出す。新しい版の記録には載らないので、読み手に要るならリリースノートに書く。
 
-線の作成は、その線の `line-gate.yaml` を起動する（API で作った ref も push の workflow を起こす。`docs/setup/bootstrap.md` の段4 と同じ）。新しい線から昇格するのは、その最初の `line-gate` が成功してからにする。
+線の作成は、その線の `line-gate.yaml` を起動する（API で作った ref も push の workflow を起こす。`docs/setup/bootstrap.md` の 0-3 と同じ）。新しい線から昇格するのは、その最初の `line-gate` が成功してからにする。
 2節の取り除きの検証も、昇格する commit に対して改めて起動する。 <!-- remover:line -->
 
 <!-- sonarcloud:begin -->

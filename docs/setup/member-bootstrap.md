@@ -35,6 +35,8 @@ Perform this after creating the accounts in 3.8 of [`organization-baseline.md`](
 
 The Pull Request that adds the member's `state-backend` and `deployment-identity` to `env/admin/identity` and adds the environments and deploy branches to `.github/settings/` also adds, under `admin-identity` in `state_backend.instances` of `conftest/plan/decl.json`, the prefixes of that account's two modules and `creating` (with a reason). In the creation plan the key ARN is not yet known, and `plan.state_backend_write_deny` cannot read the state Bucket's Bucket Policy or the CI roles' IAM, so `creating` suspends only that judgment while it is set ([`conftest/plan/README.md`](../../conftest/plan/README.md)).
 
+> **Important**: Items 2 and 3 below do not create the deploy branch of a new env. `make setup-deploy-branch-create` creates only the branch of the env that `bringing_up_reviewers` names, after the approvers of that env are in place and the line holds both of its roots, and this order prepares none of them. Do not start until [2 of the member account runbook](account.md#2-known-limitation-a-new-organization) is gone.
+
 Before that Pull Request is merged, the repository administrator does the following. `<env>` is each env being bootstrapped. `repo-settings-check` counts envs from the calls to `deployment-identity` under `env/`, so the `env` declarations of the environments and deploy branches go into this Pull Request, which adds the member modules.
 
 1. Create the declared environments with `make setup-environments-apply`

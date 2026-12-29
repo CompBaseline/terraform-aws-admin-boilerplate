@@ -71,7 +71,7 @@ Before starting, `make tag-*` compares the head trees of the six deploy branches
 
 `ABANDON` skips only the check that the previous version is complete. Every other check runs as usual. It is accepted only when it names the latest tag and something is actually missing, and only the command-line value is read. The run prints the abandoned version and what is missing again at its end. The record of the new version does not mention it, so write it in the release notes if readers need to know.
 
-Creating the line starts that line's `line-gate.yaml` (a ref created through the API also triggers push workflows; the same as step 4 of `docs/setup/bootstrap.md`). Promote from the new line only after its first `line-gate` succeeds.
+Creating the line starts that line's `line-gate.yaml` (a ref created through the API also triggers push workflows; the same as 0-3 of `docs/setup/bootstrap.md`). Promote from the new line only after its first `line-gate` succeeds.
 Start the removal verification of section 2 again for the commit to promote. <!-- remover:line -->
 
 <!-- sonarcloud:begin -->

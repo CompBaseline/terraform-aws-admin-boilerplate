@@ -130,7 +130,12 @@ func (s *sampler) declare(env string) {
 
 	for _, e := range wantEnvironments {
 		if k, ok := strings.CutPrefix(e, "admin-"); ok {
-			s.environments = append(s.environments, map[string]any{"name": env + "-" + k})
+			environment := map[string]any{"name": env + "-" + k}
+			if s.starting && slices.Contains(wantApprovers, e) {
+				environment["bringing_up_reviewers"] = []string{"repository-owner"}
+			}
+
+			s.environments = append(s.environments, environment)
 		}
 	}
 

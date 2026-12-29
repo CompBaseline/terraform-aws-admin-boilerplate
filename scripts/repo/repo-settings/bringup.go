@@ -100,24 +100,8 @@ func planContextNames(env string) []string {
 	return []string{"plan-" + env + "-" + string(cientry.RootIdentity), "plan-" + env + "-" + string(cientry.RootWorkload)}
 }
 
-// approverRoles は、env の role のうち、env のデプロイブランチからだけ引き受けられるもの（ADR-0602 決定14）を返します。立ち上げの間は、
-// この role の environment の全部に承認者を置く（ADR-0603 決定49）。
-func approverRoles(env string) []string {
-	return slices.DeleteFunc(cientry.RolesFor(env), func(role string) bool { return isPullRequestSuffix("-" + role) })
-}
-
-// approverEnvironments は、[approverRoles] の role の environment の名前を返します。
-func approverEnvironments(env string) []string {
-	roles := approverRoles(env)
-	out := make([]string, 0, len(roles))
-	for _, role := range roles {
-		out = append(out, env+"-"+role)
-	}
-	return out
-}
-
 // checkBringingUpReviewers は、path の宣言が立ち上げ中の env を名指すなら、その承認者の鍵（[bringup.ReviewersKey]）が、承認者を置く
-// environment（[approverEnvironments]）のちょうど全部に在ることを確かめ、名指された env を返します。名指しが無ければ空。
+// environment（[bringup.ApproverEnvironments]）のちょうど全部に在ることを確かめ、名指された env を返します。名指しが無ければ空。
 func checkBringingUpReviewers(path string, envs []environment) (string, error) {
 	src, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
@@ -130,7 +114,7 @@ func checkBringingUpReviewers(path string, envs []environment) (string, error) {
 	if named == "" {
 		return "", nil
 	}
-	want := approverEnvironments(named)
+	want := bringup.ApproverEnvironments(named)
 	var problems []string
 	for _, e := range envs {
 		has, wanted := e.BringingUpReviewers != nil, slices.Contains(want, e.Name)
@@ -184,7 +168,7 @@ func checkApprovers(ctx context.Context, root string, c githubClient, repo strin
 	if len(problems) > 0 {
 		return xerrors.Wrapf(errApprovers, "env %s: %d 件", want.BringingUp.Env, len(problems))
 	}
-	names := approverEnvironments(want.BringingUp.Env)
+	names := bringup.ApproverEnvironments(want.BringingUp.Env)
 	fmt.Fprintf(out, "✅ %s: 立ち上げ中の env %s の environment %d 件（%s）の承認者は、リポジトリの所有者だけです\n",
 		toolName, want.BringingUp.Env, len(names), strings.Join(names, "・"))
 	return nil
@@ -192,7 +176,7 @@ func checkApprovers(ctx context.Context, root string, c githubClient, repo strin
 
 // approverProblems は、立ち上げ中の env の、承認者を置く environment の、宣言と実態 got の違いを返します。
 func approverProblems(want desired, got map[string]liveEnv) []string {
-	names := approverEnvironments(want.BringingUp.Env)
+	names := bringup.ApproverEnvironments(want.BringingUp.Env)
 	var out []string
 	for _, e := range want.Envs {
 		if !slices.Contains(names, e.Name) {

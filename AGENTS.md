@@ -26,8 +26,8 @@ Three constraints apply to all work.
   run in any env. The service platform repository's bring-up confirms the receiving side's check after authentication (decision 9), and dev acceptance using both
   repositories confirms the shared lock and the real environment's denial
 - Bringing up a new organization ([0603](docs/adr/0603-branch-protection-and-required-checks.md) decisions 35, 41 and 49, [0604](docs/adr/0604-state-split-by-apply-role.md) decision 14) —— the check of
-  the two phases before and after the handover is not written yet. The bring-up runbooks do not follow these decisions yet either: they do not name the env in
-  `bringing_up_reviewers`, so their step that creates the deploy branch fails. The entry points for the approvers and the deploy branch exist, but no env is being
+  the two phases before and after the handover is not written yet. The member account bootstrap runbook does not follow these decisions yet either: it does not name the env in
+  `bringing_up_reviewers`, so its step that creates the deploy branch fails. The entry points for the approvers and the deploy branch exist, but no env is being
   brought up, so they have not passed in any env
 
 **Do not report that you "ran" a tool that is not wired.** Remove an item from this section as soon as it is wired, and delete the whole section once it is empty.
