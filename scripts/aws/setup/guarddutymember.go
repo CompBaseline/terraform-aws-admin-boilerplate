@@ -74,8 +74,9 @@ type guardDutyAgentConfig struct {
 	Status string `json:"Status"`
 }
 
-// guardDutyDetector は、1つのリージョンの detector の状態と保護プラン。
+// guardDutyDetector は、1つのリージョンの detector の ID・状態・保護プラン。
 type guardDutyDetector struct {
+	id       string
 	status   string
 	features []guardDutyFeature
 }
@@ -140,7 +141,7 @@ func readGuardDutyDetector(c *client, region string) (guardDutyDetector, int, er
 		}
 	}
 
-	return guardDutyDetector{status: resp.Status, features: *resp.Features}, 1, nil
+	return guardDutyDetector{id: (*list.DetectorIDs)[0], status: resp.Status, features: *resp.Features}, 1, nil
 }
 
 // off は、names のうち、ENABLED でない保護プランを「名前=状態」で並べる（無いものは「名前=無い」）。

@@ -273,6 +273,26 @@ func readAuditDecl(o options) (auditDecl, error) {
 // readGuardDutyWriter は、locals の audit_evidence_writers の guardduty を読む。guardduty が無ければ nil。account_id は
 // local.account_ids["<env>"] の形、detectors はリージョンの名前を字面のキーに持つ1件以上の object でなければ errDeclShape。
 func readGuardDutyWriter(body *hclsyntax.Body) (*auditGuardDutyDecl, error) {
+	writer, err := guardDutyWriterObject(body)
+	if err != nil || writer == nil {
+		return nil, err
+	}
+
+	env, detectors, err := guardDutyEnvAndDetectors(writer)
+	if err != nil {
+		return nil, err
+	}
+
+	regions, err := guardDutyDetectorRegions(detectors)
+	if err != nil {
+		return nil, err
+	}
+
+	return &auditGuardDutyDecl{env: env, regions: regions}, nil
+}
+
+// guardDutyWriterObject は、locals の audit_evidence_writers の guardduty の object の式。guardduty が無ければ nil。
+func guardDutyWriterObject(body *hclsyntax.Body) (*hclsyntax.ObjectConsExpr, error) {
 	attr, err := singleLocal(body, "audit_evidence_writers")
 	if err != nil {
 		return nil, err
@@ -297,17 +317,7 @@ func readGuardDutyWriter(body *hclsyntax.Body) (*auditGuardDutyDecl, error) {
 		return nil, xerrors.Wrap(errDeclShape, "audit_evidence_writers の guardduty がただ1つの object の式ではありません")
 	}
 
-	env, detectors, err := guardDutyEnvAndDetectors(writer)
-	if err != nil {
-		return nil, err
-	}
-
-	regions, err := guardDutyDetectorRegions(detectors)
-	if err != nil {
-		return nil, err
-	}
-
-	return &auditGuardDutyDecl{env: env, regions: regions}, nil
+	return writer, nil
 }
 
 // guardDutyWriterValues は、audit_evidence_writers の guardduty のキーの値をすべて返す。字面でないキーがあれば errDeclShape。

@@ -118,6 +118,9 @@
 //	                            1つ作る。届くことは人が Slack で見る（-usecase）
 //	sectool-export-check        使うリージョン（-region と us-east-1）の各リージョンに GuardDuty の detector と finding の書き出し先が
 //	                            1つずつ在り、書き出し先が GuardDuty の受けの Bucket へ書き出せている（PUBLISHING）ことを、読み取りだけで確かめる（-usecase）
+//	sectool-detectors           使うリージョン（-region と us-east-1）の各リージョンの GuardDuty の detector がちょうど1つで、状態が
+//	                            宣言どおりなら、その ID を env/log-archive の detectors へ書く形で出し、宣言の ID が在れば照らす
+//	                            （-usecase は usecases/organization-baseline。使うリージョンと状態の宣言を読む）
 //	sectool-macie-check         使うリージョン（-region と us-east-1）の各リージョンで、security の Macie の session が ENABLED で、
 //	                            委任管理者の組織の設定の autoEnable が true で、共有のアカウントの ID の一覧の security のほかの
 //	                            アカウントのそれぞれがメンバーとして Enabled で、自動の機微データ検出が ENABLED かつメンバーへの
@@ -171,6 +174,9 @@
 //	                         replica の保持が COMPLIANCE で期限が受けの Bucket での作成から retention_days の日数以上で、複製の
 //	                         失敗と滞りの alarm が ALARM でなく、配信の途絶の alarm が OK（-usecase は audit-vault-check と同じ。
 //	                         -since <UTC の時刻> を渡せば、Config の配信をその時刻以後のものに限る）
+//	audit-reader-check       読み手を足した後の確認: log-archive の資格情報で、保管庫の Bucket Policy と証跡の鍵の Key Policy の
+//	                         両方が、宣言の調査用の role ちょうど1つに、宣言の文どおりの読み取りを許す（-usecase は
+//	                         audit-vault-check と同じ。期待する文は、その module の source の宣言の式を評価して組む）
 //	audit-config-replication-retry 複製の失敗の後: log-archive の資格情報で、受けの Bucket の複製の状態が FAILED の版を保管庫へ
 //	                         運ぶ S3 Batch Replication の job を作り、その ID を出す
 //	audit-config-replication-retry-check audit-config-replication-retry の後: log-archive の資格情報で、その入口が作った最新の
@@ -650,6 +656,12 @@ var entries = map[string]entry{
 			return checkFindingExport(o, c, t.out)
 		},
 	},
+	"sectool-detectors": {
+		usecase: true,
+		run: func(o options, c *client, t *terminal, org organization) error {
+			return showDetectors(o, c, t.out, org)
+		},
+	},
 	"sectool-macie-check": {
 		terraform: true,
 		run: func(o options, c *client, t *terminal, _ organization) error {
@@ -702,6 +714,12 @@ var entries = map[string]entry{
 		terraform: true, since: true,
 		run: func(o options, c *client, t *terminal, _ organization) error {
 			return checkAuditWriter(o, c, t.out)
+		},
+	},
+	"audit-reader-check": {
+		terraform: true,
+		run: func(o options, c *client, t *terminal, _ organization) error {
+			return checkAuditReader(o, c, t.out)
 		},
 	},
 	"audit-describe-key-check": {
