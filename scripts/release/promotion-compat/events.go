@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -84,11 +85,12 @@ func eventResult(tool string, events []eventRow, named []string, wf *workflows) 
 	return toolResult{reasons: reasons}
 }
 
-// readRow は、promotion-egress read の木1つの行。末尾の workflow と起動のイベントの組は、base の行だけが持てる。
-var readRow = regexp.MustCompile(`^promotion-egress: read (\S+) (base|head) ([0-9a-f]{40}) jobs [1-9][0-9]*(?: event (\S+) (\S+))?$`)
+// readRow は、promotion-egress read の木1つの行。末尾の workflow・起動のイベント・apply の2つの job の名前（Go の文字列の字面）は
+// 一続きで、base の行だけが持てる。
+var readRow = regexp.MustCompile(`^promotion-egress: read (\S+) (base|head) ([0-9a-f]{40}) jobs [1-9][0-9]*(?: event (\S+) (\S+) apply ("(?:[^"\\]|\\.)*") ("(?:[^"\\]|\\.)*"))?$`)
 
 // readResult は、成功した promotion-egress read の出力 out が、env と2つの SHA についての base の行・head の行・受理の結論の
-// 3行だけであることを確かめ、base の行の起動のイベントを照らします。
+// 3行だけであることを確かめ、base の行の起動のイベントと apply の2つの job の名前を merge の木と照らします。どちらも持たない base の行は unchecked。
 func readResult(out, env, baseSHA, headSHA string, wf *workflows) toolResult {
 	rows := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	unreadable := toolResult{reasons: []string{fmt.Sprintf("先頭の promotion-egress read の出力を読めません: %q", out)}}
@@ -98,12 +100,34 @@ func readResult(out, env, baseSHA, headSHA string, wf *workflows) toolResult {
 	base, head := readRow.FindStringSubmatch(rows[0]), readRow.FindStringSubmatch(rows[1])
 	if base == nil || head == nil ||
 		!slices.Equal(base[1:4], []string{env, "base", baseSHA}) ||
-		!slices.Equal(head[1:], []string{env, "head", headSHA, "", ""}) {
+		!slices.Equal(head[1:], []string{env, "head", headSHA, "", "", "", ""}) {
 		return unreadable
 	}
-	var events []eventRow
-	if base[4] != "" {
-		events = []eventRow{{workflow: base[4], event: base[5]}}
+	if base[4] == "" {
+		return eventResult(toolEgress, nil, nil, wf)
 	}
-	return eventResult(toolEgress, events, []string{base[4]}, wf)
+	id, idErr := strconv.Unquote(base[6])
+	wl, wlErr := strconv.Unquote(base[7])
+	if idErr != nil || wlErr != nil || id == "" || wl == "" || id == wl {
+		return unreadable
+	}
+	r := eventResult(toolEgress, []eventRow{{workflow: base[4], event: base[5]}}, []string{base[4]}, wf)
+	r.reasons = append(r.reasons, applyJobReasons(base[4], []string{id, wl}, wf)...)
+	return r
+}
+
+// applyJobReasons は、merge の木の workflow name が、REST の job の一覧で jobs のそれぞれの名前を持つ job をちょうど1つずつ持たない
+// 理由を返します。workflow を読めないときは、読めない理由を [eventResult] が述べるので何も返さない。
+func applyJobReasons(name string, jobs []string, wf *workflows) []string {
+	file, err := wf.get(name)
+	if err != nil {
+		return nil
+	}
+	var reasons []string
+	for _, j := range jobs {
+		if !file.hasJob(j) {
+			reasons = append(reasons, fmt.Sprintf("merge の木の %s に、先頭の %s が探す job %s がありません（名前を字面から1つに決められない job も、在ると数えません）", name, toolEgress, j))
+		}
+	}
+	return reasons
 }

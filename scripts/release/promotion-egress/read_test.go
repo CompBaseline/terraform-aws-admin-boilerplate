@@ -35,7 +35,7 @@ func Test_runRead(t *testing.T) {
 		var out bytes.Buffer
 		code := run(readArgs(tip, head), getenvOf(map[string]string{"RUNNER_TEMP": t.TempDir()}), nil, testRoot, r.dir, realGit, &out)
 		require.Equal(t, 0, code, out.String())
-		assert.Equal(t, "promotion-egress: read dev base "+tip+" jobs 4 event terraform-apply-dev.yaml push\npromotion-egress: read dev head "+head+" jobs 4\npromotion-egress: verdict accept\n", out.String())
+		assert.Equal(t, "promotion-egress: read dev base "+tip+" jobs 4 event terraform-apply-dev.yaml push apply \"apply-dev-identity\" \"apply-dev-workload\"\npromotion-egress: read dev head "+head+" jobs 4\npromotion-egress: verdict accept\n", out.String())
 	})
 
 	t.Run("候補の ci.mk が登録簿に無い種別の入口を持てば、読めずに 2", func(t *testing.T) {
@@ -160,7 +160,7 @@ func Test_readTrees(t *testing.T) {
 		r, tip, head := promotion(t, s1(env), dropC(s1(env)))
 		got, err := readTrees(checkout{git: realGit, dir: r.dir, tmp: t.TempDir()}, env, tip, head)
 		require.NoError(t, err)
-		assert.Equal(t, []readSide{{side: "base", sha: tip, jobs: 4, workflow: "terraform-apply-dev.yaml"}, {side: "head", sha: head, jobs: 4}}, got)
+		assert.Equal(t, []readSide{{side: "base", sha: tip, jobs: 4, asked: &askedApply{workflow: "terraform-apply-dev.yaml", identity: "apply-dev-identity", workload: "apply-dev-workload"}}, {side: "head", sha: head, jobs: 4}}, got)
 	})
 
 	t.Run("読めなければ、記録を返さずに誤りを返す", func(t *testing.T) {
@@ -183,23 +183,41 @@ func renameApply(tr tree, env, to string) tree {
 	return c
 }
 
-// Test_runRead_events は、read の base の行の workflow と起動のイベントが、gate が問う組と同じであることを確かめます。
+// nameApply は、tr の apply の2つの job に、job id と違う name: を付けた写しを返します。
+func nameApply(tr tree, env string) tree {
+	c := tr.clone()
+	file := ".github/workflows/" + namesOf(env).applyWF
+	for _, root := range []string{"identity", "workload"} {
+		id := "  apply-" + env + "-" + root + ":\n"
+		c[file] = strings.Replace(c[file], id, id+"    name: 適用 "+root+"\n", 1)
+	}
+	return c
+}
+
+// Test_runRead_events は、read の base の行の workflow・起動のイベント・job の名前が、gate が問うものと同じであることを
+// 確かめます。
 func Test_runRead_events(t *testing.T) {
 	t.Parallel()
 	for env, branch := range map[string]string{"dev": "develop", "admin": "admin"} {
+		id, wl := "apply-"+env+"-identity", "apply-"+env+"-workload"
 		for name, c := range map[string]struct {
 			base, cand tree
 			workflow   string
+			identity   string
+			workload   string
 		}{
-			"どちらも既定の名前": {s1(env), s1(env), namesOf(env).applyWF},
-			"候補だけが改名":   {s1(env), renameApply(s1(env), env, "renamed.yaml"), namesOf(env).applyWF},
-			"基準だけが改名":   {renameApply(s1(env), env, "renamed.yaml"), s1(env), "renamed.yaml"},
+			"どちらも既定の名前":     {s1(env), s1(env), namesOf(env).applyWF, id, wl},
+			"候補の job だけが改名": {s1(env), nameApply(s1(env), env), namesOf(env).applyWF, id, wl},
+			"基準の job だけが改名": {nameApply(s1(env), env), s1(env), namesOf(env).applyWF, "適用 identity", "適用 workload"},
+			"候補だけが改名":       {s1(env), renameApply(s1(env), env, "renamed.yaml"), namesOf(env).applyWF, id, wl},
+			"基準だけが改名":       {renameApply(s1(env), env, "renamed.yaml"), s1(env), "renamed.yaml", id, wl},
 		} {
 			t.Run(env+": "+name, func(t *testing.T) {
 				t.Parallel()
 				r, tip, head := promotion(t, c.base, c.cand)
 				w := okWorld(env, branch, tip)
 				w.workflow = c.workflow
+				w.jobs = map[string]string{c.identity: "success", c.workload: "success"}
 				_, err := gateOf(w, r.dir, t.TempDir(), branch, env, head)
 				require.NoError(t, err)
 				require.Equal(t, 2, w.runReads, "判定と読み直し")
@@ -208,8 +226,10 @@ func Test_runRead_events(t *testing.T) {
 				require.NoError(t, runRead(checkout{git: realGit, dir: r.dir, tmp: t.TempDir()}, args, &out))
 				rows := strings.Split(strings.TrimSpace(out.String()), "\n")
 				require.Len(t, rows, 2)
-				_, event, _ := strings.Cut(rows[0], " event ")
+				_, asked, _ := strings.Cut(rows[0], " event ")
+				event, jobs, _ := strings.Cut(asked, " apply ")
 				assert.Equal(t, askedEvents(t, w.calls), []string{event})
+				assert.Equal(t, `"`+c.identity+`" "`+c.workload+`"`, jobs)
 				assert.NotContains(t, rows[1], " event ")
 			})
 		}

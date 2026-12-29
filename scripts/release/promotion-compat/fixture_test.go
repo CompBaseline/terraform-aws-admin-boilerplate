@@ -241,7 +241,7 @@ const lockOK = lockOld + "promotion-lock: contract event terraform-apply.yaml pu
 // egressOld と egressOK の <env>・<base>・<head> は偽の起動が引数の値に、<workflow> はその env の apply の workflow の名前に替える。
 const egressOld = "promotion-egress: read <env> base <base> jobs 4\npromotion-egress: read <env> head <head> jobs 4\npromotion-egress: verdict accept\n"
 
-const egressOK = "promotion-egress: read <env> base <base> jobs 4 event <workflow> push\n" +
+const egressOK = "promotion-egress: read <env> base <base> jobs 4 event <workflow> push apply \"apply-<env>-identity\" \"apply-<env>-workload\"\n" +
 	"promotion-egress: read <env> head <head> jobs 4\npromotion-egress: verdict accept\n"
 
 const sourceOK = "repo-settings: contract event line-verify.yaml push\nrepo-settings: contract job line-verify.yaml line-gate\n"

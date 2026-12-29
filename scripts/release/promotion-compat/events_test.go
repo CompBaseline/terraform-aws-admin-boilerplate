@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -105,6 +106,74 @@ func Test_readResult(t *testing.T) {
 		assert.Equal(t, []string{"merge の木の terraform-apply-dev.yaml が、先頭の promotion-egress が探す push で起動しません"}, got.reasons)
 	})
 
+	t.Run("名前に空白と引用符を持つ job も、書いた字面のまま照らす", func(t *testing.T) {
+		t.Parallel()
+		const quoted = `適用 "dev" 1`
+		files := edited(t, applyDev, "  apply-dev-identity:\n", "  apply-dev-identity:\n    name: "+quoted+"\n")
+		out := strings.Replace(okOut, `"apply-dev-identity"`, strconv.Quote(quoted), 1)
+		assert.Equal(t, toolResult{}, readResult(out, "dev", a, b, wfOf(files)))
+	})
+
+	lost := func(job string) string {
+		return "merge の木の terraform-apply-dev.yaml に、先頭の promotion-egress が探す job " + job + " がありません（名前を字面から1つに決められない job も、在ると数えません）"
+	}
+	const id, wl = "apply-dev-identity", "apply-dev-workload"
+	for name, c := range map[string]struct {
+		from, to string
+		want     []string
+	}{
+		"job id の改名":           {"  " + id + ":\n", "  renamed:\n", []string{lost(id)}},
+		"name: による表示の名前の改名":    {"  " + wl + ":\n", "  " + wl + ":\n    name: renamed\n", []string{lost(wl)}},
+		"job の削除":              {"  " + wl + ":\n    runs-on: ubuntu-24.04\n    steps: []\n", "", []string{lost(wl)}},
+		"式を含む名前":               {"  " + id + ":\n", "  " + id + ":\n    name: ${{ github.ref }}\n", []string{lost(id), lost(wl)}},
+		"matrix":               {"  " + id + ":\n", "  " + id + ":\n    strategy:\n      matrix:\n        a: [1]\n", []string{lost(id), lost(wl)}},
+		"再利用する workflow の呼び出し": {"  " + id + ":\n    runs-on: ubuntu-24.04\n    steps: []\n", "  " + id + ":\n    uses: ./.github/workflows/x.yaml\n", []string{lost(id)}},
+	} {
+		t.Run("merge の木の apply の job が"+name+"なら、名前を挙げて失敗", func(t *testing.T) {
+			t.Parallel()
+			got := readResult(okOut, "dev", a, b, wfOf(edited(t, applyDev, c.from, c.to)))
+			assert.Equal(t, toolResult{reasons: c.want}, got)
+		})
+	}
+
+	t.Run("2つとも改名すれば、2つとも挙げて失敗", func(t *testing.T) {
+		t.Parallel()
+		files := edited(t, applyDev, "  "+id+":\n", "  x:\n")
+		files[applyDev] = strings.Replace(files[applyDev], "  "+wl+":\n", "  y:\n", 1)
+		assert.Equal(t, []string{lost(id), lost(wl)}, readResult(okOut, "dev", a, b, wfOf(files)).reasons)
+	})
+
+	t.Run("merge の木に workflow が無ければ、読めない理由だけを1つ返す", func(t *testing.T) {
+		t.Parallel()
+		files := okFiles()
+		delete(files, applyDev)
+		got := readResult(okOut, "dev", a, b, wfOf(files))
+		require.Len(t, got.reasons, 1)
+		assert.Contains(t, got.reasons[0], "merge の木に workflow terraform-apply-dev.yaml がありません")
+	})
+
+	for name, tail := range map[string]string{
+		"job の名前が無い":     "",
+		"job の名前が1つ":     ` apply "apply-dev-identity"`,
+		"job の名前が3つ":     ` apply "a" "b" "c"`,
+		"同じ job の名前が2つ":  ` apply "apply-dev-identity" "apply-dev-identity"`,
+		"identity の名前が空": ` apply "" "apply-dev-workload"`,
+		"workload の名前が空": ` apply "apply-dev-identity" ""`,
+		"引用符の無い名前":       " apply apply-dev-identity apply-dev-workload",
+		"読めない字面の名前":      ` apply "\q" "apply-dev-workload"`,
+		"2つ目が読めない字面":     ` apply "apply-dev-identity" "\q"`,
+	} {
+		t.Run("event の組に続く "+name+"なら読めないとして失敗", func(t *testing.T) {
+			t.Parallel()
+			head, _, _ := strings.Cut(okOut, " apply ")
+			_, rest, _ := strings.Cut(okOut, "\n")
+			got := readResult(head+tail+"\n"+rest, "dev", a, b, wfOf(okFiles()))
+			assert.False(t, got.unchecked)
+			require.Len(t, got.reasons, 1)
+			assert.Contains(t, got.reasons[0], "先頭の promotion-egress read の出力を読めません")
+		})
+	}
+
 	for form, good := range map[string]string{"新しい形": okOut, "旧い形": oldOut} {
 		l := strings.SplitAfter(good, "\n")
 		for name, out := range map[string]string{
@@ -128,7 +197,7 @@ func Test_readResult(t *testing.T) {
 			"base の job が0件":       strings.Replace(l[0], "jobs 4", "jobs 0", 1) + l[1] + l[2],
 			"head の job が0件":       l[0] + strings.Replace(l[1], "jobs 4", "jobs 0", 1) + l[2],
 			"base の行に余りが在る":        strings.TrimSuffix(l[0], "\n") + " x\n" + l[1] + l[2],
-			"head の行が event の組を持つ": l[0] + strings.TrimSuffix(l[1], "\n") + " event " + applyDev + " push\n" + l[2],
+			"head の行が event の組を持つ": l[0] + strings.TrimSuffix(l[1], "\n") + " event " + applyDev + ` push apply "a" "b"` + "\n" + l[2],
 		} {
 			t.Run(form+": "+name+"出力は失敗にし、unchecked にしない", func(t *testing.T) {
 				t.Parallel()
@@ -139,6 +208,13 @@ func Test_readResult(t *testing.T) {
 			})
 		}
 	}
+}
+
+func Test_applyJobReasons(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, applyJobReasons(applyDev, []string{"apply-dev-identity", "apply-dev-workload"}, wfOf(okFiles())))
+	assert.Len(t, applyJobReasons(applyDev, []string{"apply-dev-identity", "x"}, wfOf(okFiles())), 1)
+	assert.Empty(t, applyJobReasons("none.yaml", []string{"x"}, wfOf(okFiles())), "読めない workflow は eventResult が述べる")
 }
 
 // Test_contractReasons_events は、contract の3つの道具の event の行を、道具ごとに照らすことを確かめます。
