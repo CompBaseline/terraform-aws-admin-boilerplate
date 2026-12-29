@@ -5,7 +5,12 @@
 locals {
   objects     = "${local.bucket_arn}/*"
   writer_arns = sort(distinct([for p in local.writer_pairs : p.arn]))
-  sid_of      = { for e in keys(var.writers) : e => join("", [for w in split("-", e) : title(w)]) }
+
+  sid_of = { for e in setunion(keys(var.writers), keys(local.readers_of)) : e => (
+    can(regex("^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$", e))
+    ? join("", [for w in split("-", e) : title(w)])
+    : replace(e, "-", "X")
+  ) }
 
   # ops-ledger/ADR-0102。拒否はすべての主体に掛かり、許可の文より先に評価の結果を決める。
   deny_statements = [
@@ -163,8 +168,8 @@ locals {
   readers_of = { for e in setunion(keys(var.readers), [for e, w in var.writers : e if length(w.apply) > 0]) : e => sort(setunion(lookup(var.readers, e, []), try(var.writers[e].apply, []))) }
 
   reader_statements = flatten([for e in sort(keys(local.readers_of)) : [
-    { Sid = "AllowList${join("", [for w in split("-", e) : title(w)])}", Effect = "Allow", Principal = { AWS = local.readers_of[e] }, Action = "s3:ListBucketVersions", Resource = local.bucket_arn, Condition = { StringLike = { "s3:prefix" = ["${e}/*"] } } },
-    { Sid = "AllowRead${join("", [for w in split("-", e) : title(w)])}", Effect = "Allow", Principal = { AWS = local.readers_of[e] }, Action = "s3:GetObjectVersion", Resource = "${local.bucket_arn}/${e}/*" },
+    { Sid = "AllowList${local.sid_of[e]}", Effect = "Allow", Principal = { AWS = local.readers_of[e] }, Action = "s3:ListBucketVersions", Resource = local.bucket_arn, Condition = { StringLike = { "s3:prefix" = ["${e}/*"] } } },
+    { Sid = "AllowRead${local.sid_of[e]}", Effect = "Allow", Principal = { AWS = local.readers_of[e] }, Action = "s3:GetObjectVersion", Resource = "${local.bucket_arn}/${e}/*" },
   ]])
 }
 
