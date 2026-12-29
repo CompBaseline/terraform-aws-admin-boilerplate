@@ -187,14 +187,19 @@ func renameApply(tr tree, env, to string) tree {
 func Test_runRead_events(t *testing.T) {
 	t.Parallel()
 	for env, branch := range map[string]string{"dev": "develop", "admin": "admin"} {
-		for name, cand := range map[string]tree{
-			"候補が同じ名前":                  s1(env),
-			"候補が apply の workflow を改名": renameApply(s1(env), env, "renamed.yaml"),
+		for name, c := range map[string]struct {
+			base, cand tree
+			workflow   string
+		}{
+			"どちらも既定の名前": {s1(env), s1(env), namesOf(env).applyWF},
+			"候補だけが改名":   {s1(env), renameApply(s1(env), env, "renamed.yaml"), namesOf(env).applyWF},
+			"基準だけが改名":   {renameApply(s1(env), env, "renamed.yaml"), s1(env), "renamed.yaml"},
 		} {
 			t.Run(env+": "+name, func(t *testing.T) {
 				t.Parallel()
-				r, tip, head := promotion(t, s1(env), cand)
+				r, tip, head := promotion(t, c.base, c.cand)
 				w := okWorld(env, branch, tip)
+				w.workflow = c.workflow
 				_, err := gateOf(w, r.dir, t.TempDir(), branch, env, head)
 				require.NoError(t, err)
 				require.Equal(t, 2, w.runReads, "判定と読み直し")
@@ -221,11 +226,11 @@ func Test_runRead_events(t *testing.T) {
 	})
 }
 
-// failWriter は、n 回目の書き込みから失敗する書き込み先。
+// failWriter は、n 回目の書き込みだけが失敗する書き込み先。
 type failWriter struct{ n int }
 
 func (w *failWriter) Write(p []byte) (int, error) {
-	if w.n--; w.n < 1 {
+	if w.n--; w.n == 0 {
 		return 0, os.ErrClosed
 	}
 	return len(p), nil

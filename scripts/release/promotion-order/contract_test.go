@@ -68,11 +68,7 @@ func Test_runContract(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "settings"), 0o750))
-		row := `    { "branch": "production", "env": "prd", "from": ["release/"], "release_base": true, "after": ["develop", "staging"] },` + "\n"
-		decl := strings.Replace(branchesJSON, row, "", 1)
-		require.NotEqual(t, branchesJSON, decl)
-		decl = strings.Replace(decl, `"env": "admin", "from": ["release/"] }`, `"env": "admin", "from": ["release/"], "release_base": true }`, 1)
-		require.NoError(t, os.WriteFile(filepath.Join(dir, branchdecl.File), []byte(decl), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, branchdecl.File), []byte(noPrdDecl(t)), 0o600))
 		var out bytes.Buffer
 		assert.Zero(t, run([]string{"contract"}, func(string) string { return "" }, nil, testRoot, dir, &out))
 		assert.Equal(t, "promotion-order: contract none\npromotion-order: verdict accept\n", out.String())
@@ -109,11 +105,22 @@ func Test_predecessorsOf(t *testing.T) {
 	})
 }
 
-// failWriter は、n 回目の書き込みから失敗する書き込み先。
+// noPrdDecl は、branchesJSON から prd の env と先行を外し、基点を admin に移した宣言を返します。
+func noPrdDecl(t *testing.T) string {
+	t.Helper()
+	row := `    { "branch": "production", "env": "prd", "from": ["release/"], "release_base": true, "after": ["develop", "staging"] },` + "\n"
+	decl := strings.Replace(branchesJSON, row, "", 1)
+	require.NotEqual(t, branchesJSON, decl)
+	decl = strings.Replace(decl, `"env": "admin", "from": ["release/"] }`, `"env": "admin", "from": ["release/"], "release_base": true }`, 1)
+
+	return decl
+}
+
+// failWriter は、n 回目の書き込みだけが失敗する書き込み先。
 type failWriter struct{ n int }
 
 func (w *failWriter) Write(p []byte) (int, error) {
-	if w.n--; w.n < 1 {
+	if w.n--; w.n == 0 {
 		return 0, os.ErrClosed
 	}
 	return len(p), nil
@@ -164,6 +171,10 @@ func Test_runContract_events(t *testing.T) {
 			require.ErrorIs(t, runContract(writeDecl(t), nil, &failWriter{n: n}), errWrite, n)
 		}
 		require.NoError(t, runContract(writeDecl(t), nil, &failWriter{n: 7}))
+
+		none := writeDecl(t)
+		require.NoError(t, os.WriteFile(filepath.Join(none, branchdecl.File), []byte(noPrdDecl(t)), 0o600))
+		require.ErrorIs(t, runContract(none, nil, &failWriter{n: 1}), errWrite)
 	})
 }
 

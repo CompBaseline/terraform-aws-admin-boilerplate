@@ -23,16 +23,13 @@ type toolResult struct {
 	unchecked bool
 }
 
-// splitEvents は、道具 tool の契約の行を、event の行とそれ以外に分けます。読めない event の行と重複は理由にする。
+// splitEvents は、道具 tool の契約の行を、event の行（`event <workflow> <event>` の3欄）とそれ以外に分けます。重複は理由にする。
+// 欄の数の違う行は分けずに残し、道具の行の読み手に判定させる（promotion-order の行は、宛先のブランチの名前で始まる）。
 func splitEvents(tool string, lines []string) (events []eventRow, rest, reasons []string) {
 	for _, l := range lines {
 		f := strings.Fields(l)
-		if len(f) == 0 || f[0] != kindEvent {
+		if len(f) != 3 || f[0] != kindEvent {
 			rest = append(rest, l)
-			continue
-		}
-		if len(f) != 3 {
-			reasons = append(reasons, fmt.Sprintf("%s の契約の行 %q を読めません", tool, l))
 			continue
 		}
 		e := eventRow{workflow: f[1], event: f[2]}
@@ -90,16 +87,11 @@ func eventResult(tool string, events []eventRow, named []string, wf *workflows) 
 // readRow は、promotion-egress read の木1つの行。末尾の workflow と起動のイベントの組は、base の行だけが持てる。
 var readRow = regexp.MustCompile(`^promotion-egress: read (\S+) (base|head) ([0-9a-f]{40}) jobs [1-9][0-9]*(?: event (\S+) (\S+))?$`)
 
-// readResult は、成功した promotion-egress read の出力 out が、env と2つの SHA について base の行・head の行・受理の結論を
-// この順に1つずつ持つことを確かめ、base の行の起動のイベントを照らします。
+// readResult は、成功した promotion-egress read の出力 out が、env と2つの SHA についての base の行・head の行・受理の結論の
+// 3行だけであることを確かめ、base の行の起動のイベントを照らします。
 func readResult(out, env, baseSHA, headSHA string, wf *workflows) toolResult {
-	var rows []string
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, toolEgress+": ") {
-			rows = append(rows, l)
-		}
-	}
-	unreadable := toolResult{reasons: []string{fmt.Sprintf("先頭の promotion-egress read の出力を読めません: %q", rows)}}
+	rows := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	unreadable := toolResult{reasons: []string{fmt.Sprintf("先頭の promotion-egress read の出力を読めません: %q", out)}}
 	if len(rows) != 3 || rows[2] != toolEgress+": verdict accept" {
 		return unreadable
 	}

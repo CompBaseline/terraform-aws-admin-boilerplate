@@ -24,7 +24,7 @@
 // 受付が GitHub で run を問う起動のイベントは、上の4つの道具が出す event の組ごとに、MERGE_SHA の木のその workflow の
 // on: に在ることを確かめる（branches・paths・types の絞り込みと inputs は照らさない）。event の行の workflow は、同じ道具のほかの行の
 // workflow と過不足なく一致する。repo-settings には行を必ず求める。ほかの3つの道具は、行を1つも出さない先頭を ok のまま
-// event-unchecked と記録する。その記録は、その道具について決定50 の起動のイベントの保証が成り立っていないことを述べる。
+// event-unchecked と記録する（`contract none` を述べる promotion-order は、照らすものが無いので記録しない）。その記録は、その道具について決定50 の起動のイベントの保証が成り立っていないことを述べる。
 //
 // 受付の読み取りと名前の一覧は先頭のコードが出し、このコードはそれを MERGE_SHA の木と照らすだけである。
 //

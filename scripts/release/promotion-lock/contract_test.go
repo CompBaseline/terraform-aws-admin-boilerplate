@@ -101,11 +101,11 @@ func Test_contractLines(t *testing.T) {
 	})
 }
 
-// failWriter は、n 回目の書き込みから失敗する書き込み先。
+// failWriter は、n 回目の書き込みだけが失敗する書き込み先。
 type failWriter struct{ n int }
 
 func (w *failWriter) Write(p []byte) (int, error) {
-	if w.n--; w.n < 1 {
+	if w.n--; w.n == 0 {
 		return 0, os.ErrClosed
 	}
 	return len(p), nil
@@ -164,8 +164,9 @@ func Test_contractLines_events(t *testing.T) {
 
 	t.Run("行を書けなければ errWrite", func(t *testing.T) {
 		t.Parallel()
-		require.ErrorIs(t, runContract(nil, &failWriter{n: 1}), errWrite)
-		require.ErrorIs(t, runContract(nil, &failWriter{n: len(contractLines())}), errWrite)
+		for n := range contractLines() {
+			require.ErrorIs(t, runContract(nil, &failWriter{n: n + 1}), errWrite, n)
+		}
 		require.NoError(t, runContract(nil, &failWriter{n: len(contractLines()) + 1}))
 	})
 }
