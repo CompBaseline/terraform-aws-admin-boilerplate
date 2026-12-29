@@ -13,6 +13,8 @@ func Test_RenderMakeTargets(t *testing.T) {
 
 	want := strings.ReplaceAll(`# このファイルは make agent-rules-apply が生成する。手で編集しない。
 # 正本は Makefile と .makefiles/ の `+"`.PHONY: <name> ## <説明>`"+` の宣言で、分類は scripts/lib/agentrules が持つ。
+# codex-forbidden: apply-x
+# codex-forbidden: tag-y
 
 prefix_rule(
 	pattern = ["make", [

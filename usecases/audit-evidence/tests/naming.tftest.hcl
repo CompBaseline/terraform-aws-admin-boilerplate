@@ -91,6 +91,12 @@ run "names" {
     condition     = output.bucket_arn == "arn:aws:s3:::tabp-log-archive-audit-123456789012-ap-northeast-1-an"
     error_message = "保管の Bucket の名前が <project>-<env>-audit-<account>-<region>-an になっていません。"
   }
+
+  # 受けの Bucket の複製先もこの値から組む。
+  assert {
+    condition     = output.bucket_name == "tabp-log-archive-audit-123456789012-ap-northeast-1-an"
+    error_message = "bucket_name が、保管の Bucket を作る前の plan で決まっていないか、保管の Bucket の完全な名前になっていません。"
+  }
 }
 
 # 長すぎる名前は internal/archive-bucket と internal/landing の precondition が落とす（各 module の tests）。
@@ -109,6 +115,12 @@ run "accepts_longest_project_without_config" {
         region             = "ap-northeast-1"
       }
     }
+  }
+
+  # 名前は project に従う。
+  assert {
+    condition     = output.bucket_name == "tabpabcdefghij-log-archive-audit-123456789012-ap-northeast-1-an"
+    error_message = "bucket_name が、渡した project から組んだ保管の Bucket の名前になっていません。"
   }
 }
 
