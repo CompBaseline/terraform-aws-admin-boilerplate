@@ -19,8 +19,8 @@ unplaced_root(root) if {
 # address の index key。文字列の key は ] と、\ で逃がした " も含みうる。
 address_index := `(?:\[(?:[0-9]+|"(?:[^"\\]|\\.)*")\])?`
 
-# Terraform の識別子。英数字のほかの文字も受ける。
-identifier := `[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}-]*`
+# address の名前の1つ。Terraform は英数字のほかの文字も受けるので、区切りでない文字の並びとして読む。
+identifier := `[^\s.\[\]"]+`
 
 # resource か data source の address。1つ目の組は resource の型。
 address_shape := sprintf(`^(?:module\.%s%s\.)*(?:data\.)?(%s)\.%s%s$`, [identifier, address_index, identifier, identifier, address_index])

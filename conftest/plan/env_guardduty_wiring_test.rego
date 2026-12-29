@@ -339,7 +339,8 @@ elsewhere := {"address": "module.audit_evidence.module.archive.aws_s3_bucket_pol
 outside_shapes := [
 	{"address": `module.audit_evidence["a]b"].module.archive[0].aws_s3_bucket.this["c.d"]`, "type": "aws_s3_bucket"},
 	{"address": "module.audit_evidence.data.aws_region.current", "mode": "data", "type": "aws_region"},
-	{"address": "module.別名.data.aws_region.current", "mode": "data", "type": "aws_region"},
+	{"address": "module.別名·x.data.aws_region.current", "mode": "data", "type": "aws_region"},
+	{"address": `module.audit_evidence["a]\"b\\"].module.archive.aws_s3_bucket.this`, "type": "aws_s3_bucket"},
 	{"address": "aws_s3_bucket.this", "deposed": "00000000", "type": "aws_s3_bucket", "change": {"actions": ["delete"]}},
 ]
 
