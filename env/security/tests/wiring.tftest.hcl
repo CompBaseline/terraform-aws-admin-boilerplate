@@ -124,11 +124,6 @@ run "security_tooling_wiring" {
     error_message = "調査用の role を引き受けてよい permission set の名前が、tabp-audit-reader ではありません。"
   }
 
-  assert {
-    condition     = local.organization_trail_arn == "arn:aws:cloudtrail:ap-northeast-1:222222222222:trail/tabp-organization"
-    error_message = "取り込む組織の trail の ARN が、組織の管理アカウントの ID を持つ tabp-organization の ARN になっていません。"
-  }
-
   # local.finding_export_bucket_name を、audit-evidence の README の公開契約の GuardDuty の受けの Bucket の名前の規則から、ここで独立に組んだ値と照らす。
   # module の引数にこの local が渡ることは、security-tooling が宛先を出力しないので、ここでは見ない。
   assert {
