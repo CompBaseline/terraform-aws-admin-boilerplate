@@ -37,7 +37,7 @@ provisioned_ok if {
 	count(provisioned) == count({a | some a in provisioned})
 	every a in provisioned {
 		is_string(a)
-		regex.match(`^module\.\S+$`, a)
+		regex.match(`^module\.\S(.*\S)?$`, a)
 	}
 }
 
@@ -58,8 +58,12 @@ survives(r) if {
 	some rc in f.contents.resource_changes
 	rc.address == r.address
 	not rc.deposed
-	count([a | some a in rc.change.actions; a in {"delete", "forget"}]) == 0
+	stays(rc.change.actions)
 }
+
+stays(actions) if "create" in actions
+
+stays(actions) if count([a | some a in actions; a in {"delete", "forget"}]) == 0
 
 # 一覧に無い address へ移す変更。通すと、次の plan で移した先を消しても、どの行にも当たらない。
 provisioned_moves contains {"path": f.path, "address": rc.address, "previous_address": rc.previous_address} if {
@@ -456,7 +460,7 @@ deny contains msg if {
 
 deny contains msg if {
 	some r in provisioned_moves
-	msg := sprintf("[PLAN-STATE-13] %s: サービス基盤のリポジトリへ払い出した %s を、宣言 service_provisioning.resources に無い %s へ移します。同じ変更で、宣言の address を移した先に直してください", [r.path, r.previous_address, r.address])
+	msg := sprintf("[PLAN-STATE-13] %s: サービス基盤のリポジトリへ払い出した %s を、宣言 service_provisioning.resources に無い %s へ移します。同じ変更で、移した先の address を宣言に足してください（元の address は、どの root の state にも無くなってから外す）", [r.path, r.previous_address, r.address])
 }
 
 deny contains msg if {

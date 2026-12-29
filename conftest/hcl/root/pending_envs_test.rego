@@ -719,6 +719,7 @@ test_RT402_allow_removed_with_same_name_in_member_root if {
 	doc := renamed_module(closed, "env/security/identity/main.tf", "state_backend", "state_backend_prd")
 	msgs := pending_denies(doc, full_decl)
 	count([m | some m in msgs; contains(m, "同時に持ちます")]) == 0
+	count(with_id(msgs, "RT005")) == 0
 }
 
 # Terraform は読まないが、CI の plan の入口（scripts/lib/bootstrapclose）は読む。

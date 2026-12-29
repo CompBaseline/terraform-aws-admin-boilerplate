@@ -1211,7 +1211,7 @@ test_violation_provisioned_deleted_beside_create if {
 deposed(address) := object.union(provisioned_change(address, ["delete"]), {"deposed": "00000000"})
 
 test_pass_provisioned_deposed_cleaned_up if {
-	every actions in [["no-op"], ["update"]] {
+	every actions in [["no-op"], ["update"], ["create"], ["create", "delete"], ["delete", "create"]] {
 		provisioned_msgs("dev-identity", [deposed(provisioned_role), provisioned_change(provisioned_role, actions)]) == set()
 	}
 }
@@ -1228,14 +1228,16 @@ moved_to(address, actions) := object.union(provisioned_change(address, actions),
 test_violation_provisioned_moved_off_declaration if {
 	every actions in [["no-op"], ["update"], ["delete", "create"]] {
 		msgs := stateful_protection.deny with input as plan_at("tmp/ci-plan/dev-identity.json", [moved_to("module.x.aws_iam_role.moved", actions)])
-		msgs == {sprintf("[PLAN-STATE-13] tmp/ci-plan/dev-identity.json: サービス基盤のリポジトリへ払い出した %s を、宣言 service_provisioning.resources に無い module.x.aws_iam_role.moved へ移します。同じ変更で、宣言の address を移した先に直してください", [provisioned_role])}
+		msgs == {sprintf("[PLAN-STATE-13] tmp/ci-plan/dev-identity.json: サービス基盤のリポジトリへ払い出した %s を、宣言 service_provisioning.resources に無い module.x.aws_iam_role.moved へ移します。同じ変更で、移した先の address を宣言に足してください（元の address は、どの root の state にも無くなってから外す）", [provisioned_role])}
 	}
 }
 
 test_pass_provisioned_moved_with_declaration if {
-	d := {"resources": array.concat([a | some a in provisioned; a != provisioned_role], ["module.x.aws_iam_role.moved"])}
-	msgs := stateful_protection.deny with input as plan_at("tmp/ci-plan/dev-identity.json", [moved_to("module.x.aws_iam_role.moved", ["no-op"])]) with data.policy_plan.service_provisioning as d
-	count(msgs) == 0
+	every to in ["module.x.aws_iam_role.moved", `module.x.aws_iam_role.moved["with space"]`] {
+		d := {"resources": array.concat(provisioned, [to])}
+		msgs := stateful_protection.deny with input as plan_at("tmp/ci-plan/dev-identity.json", [moved_to(to, ["no-op"])]) with data.policy_plan.service_provisioning as d
+		count(msgs) == 0
+	}
 }
 
 test_pass_provisioned_kept if {
