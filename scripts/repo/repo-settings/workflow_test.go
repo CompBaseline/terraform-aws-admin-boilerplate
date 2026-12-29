@@ -311,39 +311,6 @@ func Test_isPullRequestSuffix(t *testing.T) {
 	})
 }
 
-func Test_roleSuffixOf(t *testing.T) {
-	t.Parallel()
-
-	for _, k := range cientry.Kinds() {
-		if k.EnvOnly() {
-			continue
-		}
-		for _, root := range []cientry.Root{cientry.RootIdentity, cientry.RootWorkload} {
-			suffix := "-" + k.Role(root)
-			for _, event := range k.Events {
-				t.Run(k.Name+" の "+suffix+" は "+event+" の種別の接尾辞", func(t *testing.T) {
-					t.Parallel()
-					assert.True(t, roleSuffixOf(suffix, event))
-				})
-			}
-		}
-	}
-
-	for name, c := range map[string]struct{ suffix, event string }{
-		"登録簿に無い role":                 {"-other", cientry.EventPush},
-		"ハイフンの無い role":                {"apply", cientry.EventPush},
-		"どの種別も許さないイベント":               {"-apply", "schedule"},
-		"role を持つ種別が許さない":             {"-unlock", cientry.EventPush},
-		"env を対象とする種別の role":          {"-ops-plan", cientry.EventWorkflowDispatch},
-		"env を対象とする種別の空の root の role": {"-", cientry.EventWorkflowDispatch},
-	} {
-		t.Run(name+"は接尾辞ではない", func(t *testing.T) {
-			t.Parallel()
-			assert.False(t, roleSuffixOf(c.suffix, c.event))
-		})
-	}
-}
-
 // kindNames は、種別の名前を順に返します。
 func kindNames(kinds []cientry.Kind) []string {
 	out := make([]string, len(kinds))

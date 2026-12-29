@@ -378,7 +378,7 @@ func Test_loadDesired_withheldEverywhere(t *testing.T) {
 		var rows []map[string]any
 		require.NoError(t, json.Unmarshal(src, &rows))
 		for _, r := range rows {
-			if slices.Contains(approverEnvironments("admin"), fmt.Sprint(r["name"])) {
+			if slices.Contains(bringup.ApproverEnvironments("admin"), fmt.Sprint(r["name"])) {
 				r["bringing_up_reviewers"] = []string{"repository-owner"}
 			}
 		}

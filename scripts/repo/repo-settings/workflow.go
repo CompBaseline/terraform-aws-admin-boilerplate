@@ -17,20 +17,12 @@ const workflowsDir = ".github/workflows"
 // isApplySuffix は、push で起動する種別の role の environment の接尾辞かを返します。push で起動しない種別が
 // 同じ role を使う job は、接尾辞ではなく入口（sharedEnvEntry）で除く。
 func isApplySuffix(suffix string) bool {
-	return roleSuffixOf(suffix, cientry.EventPush)
+	return cientry.RoleSuffixOf(suffix, cientry.EventPush)
 }
 
 // isPullRequestSuffix は、pull_request で起動する種別の role の environment の接尾辞かを返します。
 func isPullRequestSuffix(suffix string) bool {
-	return roleSuffixOf(suffix, cientry.EventPullRequest)
-}
-
-// roleSuffixOf は、suffix が、起動として event を許す種別のどれかの root の種類の role の接尾辞 `-<role>` かを返します。
-func roleSuffixOf(suffix, event string) bool {
-	return slices.ContainsFunc(cientry.Kinds(), func(k cientry.Kind) bool {
-		return !k.EnvOnly() && slices.Contains(k.Events, event) &&
-			(suffix == "-"+k.Role(cientry.RootIdentity) || suffix == "-"+k.Role(cientry.RootWorkload))
-	})
+	return cientry.RoleSuffixOf(suffix, cientry.EventPullRequest)
 }
 
 // sharedEnvKinds は、push で起動しない種別のうち、push で起動する種別と role を共有するもの。その入口を走らせる

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/branchdecl"
+	"scripts/lib/bringup"
 	"scripts/lib/checksdecl"
 	"scripts/lib/ghactions"
 	"scripts/lib/lineshape"
@@ -637,8 +638,8 @@ func Test_checkBringingUpReviewers(t *testing.T) {
 
 	t.Run("merge を承認とする env でも、ops-apply に求める", func(t *testing.T) {
 		t.Parallel()
-		assert.Contains(t, approverEnvironments("dev"), "dev-ops-apply")
-		assert.NotContains(t, approverEnvironments("dev"), "dev-ops-approve")
+		assert.Contains(t, bringup.ApproverEnvironments("dev"), "dev-ops-apply")
+		assert.NotContains(t, bringup.ApproverEnvironments("dev"), "dev-ops-approve")
 	})
 }
 
