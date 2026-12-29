@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zclconf/go-cty/cty"
@@ -361,7 +362,13 @@ func Test_placedMembers(t *testing.T) {
 		"root の無い env が宣言から外れた木": {pendingenvs.Envs{Pending: []string{"security", "stg"}}, nil, []string{"log-archive", "dev"}, []string{"prd は root がそろっていないのに"}},
 		"identity root だけが欠けた木": {pendingenvs.Envs{Pending: []string{"security", "stg", "prd"}}, func(t *testing.T, root string) {
 			t.Helper()
-			require.NoError(t, os.RemoveAll(filepath.Join(root, "env/log-archive/identity")))
+
+			dir, err := os.OpenRoot(root)
+			require.NoError(t, err)
+
+			defer func() { require.NoError(t, dir.Close()) }()
+
+			require.NoError(t, dir.RemoveAll("env/log-archive/identity"))
 		}, []string{"dev"}, []string{"log-archive は root がそろっていないのに"}},
 		"追跡していない .tf だけが在る木": {pendingenvs.Envs{Pending: []string{"security", "stg"}}, func(t *testing.T, root string) {
 			t.Helper()
@@ -699,6 +706,27 @@ func Test_orderProblems(t *testing.T) {
 			assert.Len(t, orderProblems(c.env, c.placed), c.want)
 		})
 	}
+}
+
+func Test_eachBlock(t *testing.T) {
+	t.Parallel()
+
+	t.Run("直下の .tf の block だけを、ファイルの順に渡す", func(t *testing.T) {
+		t.Parallel()
+
+		var got []string
+
+		tr := opened(t, map[string]string{"d/b.tf": "locals {}\n", "d/a.tf": "removed {}\nmoved {}\n", "d/sub/c.tf": "x {}\n", "d/e.hcl": "x {}\n", "f/a.tf": "x {}\n"})
+		require.NoError(t, eachBlock(tr, []string{"d"}, func(f string, b *hclsyntax.Block) { got = append(got, f+" "+b.Type) }))
+		assert.Equal(t, []string{"d/a.tf removed", "d/a.tf moved", "d/b.tf locals"}, got)
+	})
+
+	t.Run("読めない .tf が在れば errShape", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, map[string]string{"d/a.tf": "module \"\n"})
+		require.ErrorIs(t, eachBlock(tr, []string{"d"}, func(string, *hclsyntax.Block) {}), errShape)
+	})
 }
 
 func Test_leftover(t *testing.T) {

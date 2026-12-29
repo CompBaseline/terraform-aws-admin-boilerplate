@@ -226,10 +226,10 @@ func placedMembers(t *tree, envs pendingenvs.Envs) ([]string, []string) {
 			placed = append(placed, env)
 
 			if pending {
-				bad = append(bad, fmt.Sprintf("%s は root が在るのに pending_envs に残っています。立ち上げを終えて外してから始めてください", env))
+				bad = append(bad, env+" は root が在るのに pending_envs に残っています。立ち上げを終えて外してから始めてください")
 			}
 		} else if !pending {
-			bad = append(bad, fmt.Sprintf("%s は root がそろっていないのに、pending_envs に載っていません", env))
+			bad = append(bad, env+" は root がそろっていないのに、pending_envs に載っていません")
 		}
 	}
 
@@ -278,29 +278,34 @@ func identityProblems(t *tree, _ string) ([]string, error) {
 
 	slices.Sort(bad)
 
-	for _, f := range t.files(func(f string) bool {
-		rest, ok := strings.CutPrefix(f, adminIdentityDir)
+	err = eachBlock(t, []string{path.Clean(adminIdentityDir)}, func(f string, b *hclsyntax.Block) {
+		if left := leftover(b); left != "" {
+			bad = append(bad, fmt.Sprintf("%s に、立ち上げの残りの %s が在ります", f, left))
+		}
+	})
 
-		return ok && !strings.Contains(rest, "/") && strings.HasSuffix(rest, ".tf")
-	}) {
+	return bad, err
+}
+
+// eachBlock は、dirs の直下の .tf の、最上位の block を順に渡します。
+func eachBlock(t *tree, dirs []string, visit func(string, *hclsyntax.Block)) error {
+	for _, f := range t.files(func(f string) bool { return strings.HasSuffix(f, ".tf") && slices.Contains(dirs, path.Dir(f)) }) {
 		src, err := t.read(f)
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		body, err := parseBody(src, f)
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		for _, b := range body.Blocks {
-			if left := leftover(b); left != "" {
-				bad = append(bad, fmt.Sprintf("%s に、立ち上げの残りの %s が在ります", f, left))
-			}
+			visit(f, b)
 		}
 	}
 
-	return bad, nil
+	return nil
 }
 
 // leftover は、b が立ち上げの間だけ置くブロック（メンバーの env の一時の module と provider、手放す removed）なら、その名前を返します。
@@ -344,31 +349,19 @@ func bootstrapProblems(t *tree, _ string) ([]string, error) {
 		}
 	}
 
-	for _, f := range t.files(func(f string) bool { return path.Dir(f)+"/" == adminIdentityDir && strings.HasSuffix(f, ".tf") }) {
-		src, err := t.read(f)
-		if err != nil {
-			return nil, err
+	err := eachBlock(t, []string{path.Clean(adminIdentityDir)}, func(f string, b *hclsyntax.Block) {
+		if b.Type == "data" && len(b.Labels) == 2 && b.Labels[0] == bootstrapSessionData {
+			bad = append(bad, fmt.Sprintf("%s に data.%s.%s が残っています", f, b.Labels[0], b.Labels[1]))
 		}
 
-		body, err := parseBody(src, f)
-		if err != nil {
-			return nil, err
-		}
-
-		for _, b := range body.Blocks {
-			if b.Type == "data" && len(b.Labels) == 2 && b.Labels[0] == bootstrapSessionData {
-				bad = append(bad, fmt.Sprintf("%s に data.%s.%s が残っています", f, b.Labels[0], b.Labels[1]))
-			}
-
-			for _, name := range bootstrapLocals {
-				if _, ok := b.Body.Attributes[name]; ok && b.Type == "locals" {
-					bad = append(bad, fmt.Sprintf("%s に local.%s が残っています", f, name))
-				}
+		for _, name := range bootstrapLocals {
+			if _, ok := b.Body.Attributes[name]; ok && b.Type == "locals" {
+				bad = append(bad, fmt.Sprintf("%s に local.%s が残っています", f, name))
 			}
 		}
-	}
+	})
 
-	return bad, nil
+	return bad, err
 }
 
 // importProblems は、取り込みの切り替えを戻していないメンバーの identity root を返します（RT403）。
@@ -380,36 +373,24 @@ func importProblems(t *tree, _ string) ([]string, error) {
 		dirs = append(dirs, "env/"+env+"/identity")
 	}
 
-	for _, f := range t.files(func(f string) bool { return strings.HasSuffix(f, ".tf") && slices.Contains(dirs, path.Dir(f)) }) {
-		src, err := t.read(f)
-		if err != nil {
-			return nil, err
+	err := eachBlock(t, dirs, func(f string, b *hclsyntax.Block) {
+		if b.Type != "variable" || !slices.Equal(b.Labels, []string{importSwitch}) {
+			return
 		}
 
-		body, err := parseBody(src, f)
-		if err != nil {
-			return nil, err
+		a, ok := b.Body.Attributes["default"]
+		if !ok {
+			bad = append(bad, fmt.Sprintf("%s の variable %s に default がありません", f, importSwitch))
+
+			return
 		}
 
-		for _, b := range body.Blocks {
-			if b.Type != "variable" || !slices.Equal(b.Labels, []string{importSwitch}) {
-				continue
-			}
-
-			a, ok := b.Body.Attributes["default"]
-			if !ok {
-				bad = append(bad, fmt.Sprintf("%s の variable %s に default がありません", f, importSwitch))
-
-				continue
-			}
-
-			if v, diags := a.Expr.Value(nil); diags.HasErrors() || !v.RawEquals(cty.False) {
-				bad = append(bad, fmt.Sprintf("%s の variable %s の default が false ではありません", f, importSwitch))
-			}
+		if v, diags := a.Expr.Value(nil); diags.HasErrors() || !v.RawEquals(cty.False) {
+			bad = append(bad, fmt.Sprintf("%s の variable %s の default が false ではありません", f, importSwitch))
 		}
-	}
+	})
 
-	return bad, nil
+	return bad, err
 }
 
 // policyProblems は、Policy の宣言に、立ち上げの間だけの値か許可が残っていれば返します。ほかの変更のための許可は見ません。
