@@ -206,7 +206,13 @@ func realDir(root, rel string) error {
 }
 
 func checkMakePolicy(root, target string, stderr io.Writer) error {
-	data, err := os.ReadFile(filepath.Join(root, agentrules.MakeTargetsFile))
+	policyRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return xerrors.Wrapf(errMakePolicy, "%v", err)
+	}
+	defer func() { _ = policyRoot.Close() }()
+
+	data, err := policyRoot.ReadFile(agentrules.MakeTargetsFile)
 	if err != nil {
 		return xerrors.Wrapf(errMakePolicy, "%v", err)
 	}

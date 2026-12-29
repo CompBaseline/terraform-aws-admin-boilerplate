@@ -59,8 +59,25 @@ func writeMakePolicy(t *testing.T, root, policy string) {
 	require.NoError(t, os.WriteFile(path, []byte(policy), 0o600))
 }
 
-func Test_runMakePolicy(t *testing.T) {
+func Test_checkMakePolicy(t *testing.T) {
 	t.Parallel()
+
+	t.Run("リポジトリ外を指す symlink からは読まない", func(t *testing.T) {
+		t.Parallel()
+		outside := t.TempDir()
+		writeMakePolicy(t, outside, "# ai-preflight: v1\n")
+		root := t.TempDir()
+		link := filepath.Join(root, agentrules.MakeTargetsFile)
+		require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o700))
+		require.NoError(t, os.Symlink(filepath.Join(outside, agentrules.MakeTargetsFile), link))
+
+		require.ErrorIs(t, checkMakePolicy(root, "go-test", io.Discard), errMakePolicy)
+	})
+
+	t.Run("リポジトリを開けない", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, checkMakePolicy(filepath.Join(t.TempDir(), "missing"), "go-test", io.Discard), errMakePolicy)
+	})
 
 	for _, tc := range []struct {
 		name, policy, flags, message string
