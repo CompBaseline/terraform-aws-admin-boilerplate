@@ -60,7 +60,6 @@ func newRemovable(t *testing.T, stage string) *removable {
 	return r
 }
 
-// promote は、昇格の commit とデフォルトブランチの先頭を sha にします。
 func (r *removable) promote(t *testing.T, sha string) {
 	t.Helper()
 	r.acts[1].After, r.runs[1].HeadSHA = sha, sha
@@ -77,7 +76,6 @@ func jobsPath(run int64, attempt int) string {
 	return fmt.Sprintf("GET /repos/o/r/actions/runs/%d/attempts/%d/jobs?per_page=100", run, attempt)
 }
 
-// jobs は、結果が空の root の job を応答に含めません。
 func (r *removable) jobs(t *testing.T, run int64, attempt int, identity, workload string) {
 	t.Helper()
 	list := []any{}
@@ -109,7 +107,6 @@ func removableEntry(string) (applyEntry, error) {
 		reported: map[string]int{removableIdentity: 1, removableWorkload: 1}}, nil
 }
 
-// split は、両方の root の成功を、run 2 の別々の attempt に分けます。
 func (r *removable) split(t *testing.T) {
 	t.Helper()
 	r.runs[1].RunAttempt = 2

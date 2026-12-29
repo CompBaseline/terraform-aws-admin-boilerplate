@@ -32,10 +32,9 @@ const (
 
 const removableNotice = "確かめたのは GitHub の側だけです。立ち上げを諦めて外すときは、この env の role が AWS に無いことを、所有者が別に確かめてください"
 
-// checkRemovable は、env d の立ち上げの承認者を外す条件（ADR-0603 決定49）のうち、GitHub から読めるものを、読み取りだけで確かめます。
-// 満たさないものが在れば全部を出して errNotRemovable。ほかを満たし、両方の root の成功が、1つの run の別々の attempt でしか見つからなければ
-// errUndecided。読み切れないか、読む間に変わったものが在れば、どちらとも言わずにその誤りを返す。証拠の commit の木を root の clone の
-// git の object から読むので、呼び手は先に fetch しておく。
+// checkRemovable は、env d の立ち上げの承認者を外す前に、GitHub の設定と run の記録を、読み取りだけで照合します。満たさない条件が在れば
+// 全部を出して errNotRemovable。ほかを満たし、両方の root の成功が1つの run の別々の attempt でしか見つからなければ errUndecided。
+// 読み切れないか、読む間に変わったものが在れば、その誤りを返す。証拠の commit を root の clone から読むので、呼び手は先に fetch しておく。
 func checkRemovable(ctx context.Context, root string, c githubClient, repo string, d branchdecl.DeployBranch, stage string, out io.Writer) error {
 	fmt.Fprintf(out, "段 %s: env %s の立ち上げの承認者を外せるかを確かめます\n", stage, d.Env)
 	defer fmt.Fprintln(out, removableNotice)
@@ -63,7 +62,7 @@ func checkRemovable(ctx context.Context, root string, c githubClient, repo strin
 	if !slices.Equal(settings, again) {
 		return xerrors.Wrapf(errStateMoved, "設定")
 	}
-	// run は最後に読み直す。設定を読む間に再実行された run は、承認者を外した適用の後に、承認なしで進む。
+	// 設定を読み直す間に始まった再実行を見落とすと、承認者を外した後に、その run が承認なしで進みうる。
 	last, err := readBranchState(a, d.Branch)
 	if err != nil {
 		return err
@@ -74,7 +73,6 @@ func checkRemovable(ctx context.Context, root string, c githubClient, repo strin
 	return reportRemovable(slices.Concat(settings, runs), proof, repo, d.Env, stage, out)
 }
 
-// reportRemovable は、満たさない条件 problems と証拠 proof を出し、[checkRemovable] の結果にします。
 func reportRemovable(problems []string, proof applyProof, repo, env, stage string, out io.Writer) error {
 	if proof.state == proofMissing {
 		problems = append(problems, "昇格の merge が起動した apply で、両方の root が成功したものがありません")
@@ -271,7 +269,6 @@ func proofOf(a ghactions.API, repo string, d branchdecl.DeployBranch, state bran
 	return proof, problems, err
 }
 
-// runURL は、リポジトリ repo の run の画面の URL を返します。
 func runURL(repo string, id int64) string {
 	return fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, id)
 }
@@ -408,7 +405,8 @@ func (e applyEntry) proofJobs() ([]string, error) {
 	return out, nil
 }
 
-// proveRun は、apply の run の attempt を新しい順に見て、両方の root の成功の証拠を返します。終わっていない attempt は見ない。
+// proveRun は、同じ attempt で両方の root が成功した証拠を、新しい順に探します。最新の attempt が終わっていなければ読み飛ばす。成功が別々の
+// attempt にしか無ければ proofSplit。
 func proveRun(a ghactions.API, p promotedApply) (applyProof, error) {
 	succeeded := map[string]bool{}
 	for at := p.run.RunAttempt; at >= 1; at-- {

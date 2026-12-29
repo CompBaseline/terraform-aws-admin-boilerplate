@@ -197,7 +197,6 @@ func missingApplyJobs(root, env string) ([]string, error) {
 	return out, nil
 }
 
-// applyRoots は、env の apply が扱う root。
 var applyRoots = []cientry.Root{cientry.RootIdentity, cientry.RootWorkload}
 
 // applyEntry は、env の apply の workflow のファイルと、root ごとの、apply の入口を走らせる job が報告する名前。reported は、その
