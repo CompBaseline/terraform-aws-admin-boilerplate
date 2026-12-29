@@ -22,7 +22,7 @@ const causeFormat = "%s: %v"
 
 var (
 	// blockLine は、トップレベルの block の行頭です。terraform fmt の木では、トップレベルの block は行頭に在り、
-	// 入れ子は字下げされます。ヒアドキュメントやブロックコメントの中の行頭の一致は数え過ぎになり、検査の入力の規則で
+	// 入れ子は字下げされます。ヒアドキュメントの中の行頭の一致は数え過ぎになり、検査の入力の規則で
 	// 落ちます（通す向きには壊れない）。
 	blockLine = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*([ \t]+("[^"]*"|[A-Za-z_][A-Za-z0-9_-]*))*[ \t]*\{`)
 	// moduleLine は、module block の行頭です。ラベルは引用符で囲むか識別子で書けます。
@@ -197,8 +197,28 @@ func countLines(p string, re *regexp.Regexp) (int, error) {
 	n := 0
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	var inComment bool
+	var indent string
 	for sc.Scan() {
-		if re.MatchString(sc.Text()) {
+		line := sc.Text()
+		if !inComment {
+			content := strings.TrimLeft(line, " \t")
+			indent = line[:len(line)-len(content)]
+			line = content
+		}
+		for inComment || strings.HasPrefix(line, "/*") {
+			// 開始記号の * は終了記号の一部にならない。
+			if !inComment {
+				line = line[2:]
+			}
+			_, rest, closed := strings.Cut(line, "*/")
+			inComment = !closed
+			line = strings.TrimLeft(rest, " \t")
+			if inComment {
+				break
+			}
+		}
+		if !inComment && re.MatchString(indent+line) {
 			n++
 		}
 	}

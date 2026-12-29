@@ -1119,6 +1119,15 @@ func Test_fileSHA256(t *testing.T) {
 	})
 }
 
+func Test_planObservations(t *testing.T) {
+	t.Parallel()
+	const input = `{"resource_changes":[{"address":"aws_x.y[\"private\"]","change":{"actions":["update"]}}]}`
+	got, counts, err := planObservations([]byte(input))
+	require.NoError(t, err)
+	assert.Equal(t, [4]int{0, 0, 1, 0}, counts)
+	assert.Equal(t, []driftObservation{{subject: `aws_x.y["private"]`, item: driftItem{Op: "update", Address: "aws_x.y[<伏せた key>]"}}}, got)
+}
+
 func Test_planChanges(t *testing.T) {
 	t.Parallel()
 

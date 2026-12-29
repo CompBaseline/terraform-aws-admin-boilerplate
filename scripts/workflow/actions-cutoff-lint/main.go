@@ -47,10 +47,7 @@ var (
 	stepKeyTitle  = regexp.MustCompile(`^ {10}title:[ \t]*(.*)$`)
 	stepContinued = regexp.MustCompile(`^ {9,}\S`)
 	commentUse    = workflow.UsesActionPattern(commentAction, true)
-	// 合格条件から failure() を外しているのは、それが cancelled で false になるためです。
-	// 「status 関数を持つか」で書くと、関数はあるのに打ち切り時は沈黙するステップを取り逃がします。
-	reachesCancelled = regexp.MustCompile(`(?i)\b(?:always|cancelled)\s*\(\s*\)`)
-	cutOffHeading    = regexp.MustCompile(`CUT OFF`)
+	cutOffHeading = regexp.MustCompile(`CUT OFF`)
 )
 
 var blockScalarHead = map[string]bool{"": true, ">": true, ">-": true, "|": true, "|-": true}
@@ -254,7 +251,7 @@ func jobNodes(source string) *yaml.Node {
 // 検査します。
 func checkCommentJob(file string, job workflow.Job, jobs *yaml.Node) []lintreport.Finding {
 	node := mapValue(jobs, job.ID)
-	if mapValue(node, "needs") == nil || reachesCancelled.MatchString(scalar(node, "if")) {
+	if mapValue(node, "needs") == nil || reachesCancelled(scalar(node, "if")) {
 		return nil
 	}
 	line := job.Number
@@ -277,7 +274,7 @@ func checkCommentStep(file, jobID string, step workflow.Step) []lintreport.Findi
 			File: file, Line: step.Number,
 			Message: fmt.Sprintf("job `%s` の %s ステップに if: がありません（暗黙の success() で打ち切り時に skip されます）", jobID, commentAction),
 		})
-	case !reachesCancelled.MatchString(cond.value):
+	case !reachesCancelled(cond.value):
 		findings = append(findings, lintreport.Finding{
 			File: file, Line: cond.line,
 			Message: fmt.Sprintf("job `%s` の %s ステップの if: が打ち切りに到達しません（always() / cancelled() が要ります。failure() は cancelled では false です）", jobID, commentAction),
