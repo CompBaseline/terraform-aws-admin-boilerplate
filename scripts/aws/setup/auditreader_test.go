@@ -46,7 +46,7 @@ func arReadFile(root string) func(string) ([]byte, error) {
 			return []byte(root), nil
 		}
 
-		return os.ReadFile(name) //nolint:gosec // このリポジトリの宣言だけを読む
+		return os.ReadFile(name)
 	}
 }
 

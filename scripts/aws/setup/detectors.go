@@ -83,7 +83,7 @@ func readDetectorIDs(c *client, r *report, regions []string, want string) (map[s
 	}
 
 	if len(ids) != len(regions) {
-		return nil, nil //nolint:nilnil // 条件を欠いたことは r が持つ
+		return nil, nil
 	}
 
 	return ids, nil
