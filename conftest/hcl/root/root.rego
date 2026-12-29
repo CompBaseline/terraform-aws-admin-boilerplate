@@ -1146,9 +1146,83 @@ deny contains msg if {
 
 # --- サービス基盤のリポジトリへの払い出し（deployment-identity/ADR-0003 決定9） ---
 #
-# identity root が渡す provision_service は、参照や関数呼び出しを含まず、宣言の env では true、ほかでは false に評価される値を求める。
+# identity root が渡す provision_service は、参照や関数呼び出しを含まず、払い出しの始まった env では true、ほかでは false に評価される
+# 値を求める。始まりは、宣言の env の一時の module と removed のどちらも管理アカウントの identity root に無いこと（ADR-0604 決定14、
+# state-backend/ADR-0002 決定10）。
+# 読めない removed を無いと読むと、始まっていない env に true を求める側へ倒れるので、形の崩れた removed はどれも落とす。
 
 provisioning_usecases := {provisioning.backend, provisioning.identity} if provisioning_envs_ok
+
+started_envs := {e | some e in provisioning_envs; not before_provisioning(e)}
+
+before_provisioning(e) if {
+	e in bootstrapping_envs
+	count(temporary_usecases(e)) > 0
+}
+
+before_provisioning(e) if count(removed_usecases(e)) > 0
+
+closing_blocks := [b |
+	some b in hcl.tf_blocks(doc, "removed")
+	hcl.dir(b.file) == management_identity
+]
+
+# root を持つメンバーの env。
+member_identity_envs := {env_of(d) | some d in roots; root_kind(d) == "identity"; env_of(d) != management_env}
+
+temporary_name(u, e) := replace(sprintf("%s_%s", [u, e]), "-", "_")
+
+# removed block が手放す、usecase と env の組。scripts/lib/bootstrapclose の読む形と揃える。
+closing_target(b) := {"usecase": pairs[0][0], "env": pairs[0][1]} if {
+	not terraform_ignored(base_name(b.file))
+	from := hcl.address_of(hcl.direct_attr(hcl.scope_of(b), "from"))
+	pairs := [[u, e] |
+		some u in provisioning_usecases
+		some e in member_identity_envs
+		from == concat(".", ["module", temporary_name(u, e)])
+	]
+	count(pairs) == 1
+	keeps_resources(b)
+}
+
+keeps_resources(b) if {
+	count([n | some n in b.blocks; n.type == "lifecycle"]) == 1
+	destroys := [a.expr | some a in b.attributes; a.path == "lifecycle.destroy"]
+	count(destroys) == 1
+	hcl.is_literal(destroys[0])
+	destroys[0].value == false
+}
+
+# 同じ組を2つ持つ木を見落とさないよう、集合にせず数を残す。
+removed_usecases(e) := sort([t.usecase | some b in closing_blocks; t := closing_target(b); t.env == e])
+
+deny contains msg if {
+	hcl.input_ok
+	provisioning_envs_ok
+	some b in closing_blocks
+	not closing_target(b)
+	msg := sprintf("RT402 [払い出しの名前の出所] %s:%d の removed が、root を持つメンバーの env の一時の module を手放す形（from は module.<usecase>_<env>、usecase は %v のどちらか、lifecycle の destroy はリテラルの false）ではありません", [b.file, b.line, sort(provisioning_usecases)])
+}
+
+deny contains msg if {
+	hcl.input_ok
+	provisioning_envs_ok
+	some e in member_identity_envs
+	got := removed_usecases(e)
+	count(got) > 0
+	got != sort(provisioning_usecases)
+	msg := sprintf("RT402 [払い出しの名前の出所] %s の %s の removed が、%v の一時の module の1組ではありません（在るのは %v）→ 2つの removed を同じ変更で足し、同じ変更で消す", [management_identity, e, sort(provisioning_usecases), got])
+}
+
+deny contains msg if {
+	hcl.input_ok
+	provisioning_envs_ok
+	some e in member_identity_envs
+	count(removed_usecases(e)) > 0
+	held := sort([c.name | some c in provisioning_calls; c.dir == management_identity; some u in provisioning_usecases; c.name == temporary_name(u, e)])
+	count(held) > 0
+	msg := sprintf("RT402 [払い出しの名前の出所] %s が、%s の removed と一時の module（%v）を同時に持ちます → 手放すなら一時の module を消す", [management_identity, e, held])
+}
 
 provisioning_calls := [c |
 	some c in root_calls
@@ -1159,9 +1233,9 @@ provisioning_calls := [c |
 
 deny contains msg if {
 	some c in provisioning_calls
-	want := env_of(c.dir) in provisioning_envs
+	want := env_of(c.dir) in started_envs
 	not provision_literal(c, want)
-	msg := sprintf("RT401 [払い出しの真偽値] %s の module.%s の provision_service が、参照や関数の呼び出しを含まない %v ではありません（宣言 service_provisioning.envs）", [c.path, c.name, want])
+	msg := sprintf("RT401 [払い出しの真偽値] %s の module.%s の provision_service が、参照や関数の呼び出しを含まない %v ではありません（true は、宣言 service_provisioning.envs の env で、%v に一時の module も removed も無いときだけ）", [c.path, c.name, want, management_identity])
 }
 
 provision_literal(c, want) if {
@@ -1200,7 +1274,7 @@ temporary_call_of(c, e) if {
 	not terraform_ignored(base_name(c.path))
 	u := usecase_of(hcl.module_target(c.dir, c.source))
 	u in provisioning_usecases
-	c.name == replace(sprintf("%s_%s", [u, e]), "-", "_")
+	c.name == temporary_name(u, e)
 	hcl.literal_string(hcl.direct_attr(call_scope(c), "env")) == e
 	every a in ["count", "for_each"] {
 		not hcl.direct_attr(call_scope(c), a)
@@ -1251,7 +1325,7 @@ other_side := {"identity": "backend", "backend": "identity"}
 
 deny contains msg if {
 	some c in provisioning_calls
-	env_of(c.dir) in provisioning_envs
+	env_of(c.dir) in started_envs
 	some side, refs in service_refs
 	usecase_of(hcl.module_target(c.dir, c.source)) == provisioning[side]
 	some item, output in refs
@@ -1261,7 +1335,7 @@ deny contains msg if {
 
 deny contains msg if {
 	some c in provisioning_calls
-	env_of(c.dir) in provisioning_envs
+	env_of(c.dir) in started_envs
 	e := hcl.direct_attr(call_scope(c), "service")
 	e.kind == "object"
 	some it in e.items
