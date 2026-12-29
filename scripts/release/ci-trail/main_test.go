@@ -373,13 +373,14 @@ func Test_run(t *testing.T) {
 		late := deniedEvent("us-east-1")
 		late["eventTime"] = "2026-11-27T05:00:00Z"
 		responses := sessionFound(t, late, map[string]any{"eventName": "AssumeRole", "responseElements": credentials(memberKey)})
-		responses["member cloudtrail"] = trailJSON(t, deniedEvent("ap-northeast-1"))
+		responses["member cloudtrail lookup-events --region ap-northeast-1"] = trailJSON(t, deniedEvent("ap-northeast-1"))
 
 		require.NoError(t, run(baseArgs(t, "-member-profile", "member"), &out, testDeps(t, responses, &calls)))
 		assert.Contains(t, strings.Join(calls, "\n"), "member cloudtrail lookup-events --region ap-northeast-1 --lookup-attributes AttributeKey=AccessKeyId,AttributeValue="+memberKey)
 		assert.Contains(t, out.String(), "メンバーの key 1 件")
 		assert.Less(t, strings.Index(out.String(), "region=ap-northeast-1"), strings.Index(out.String(), "time=2026-11-27T05:00:00Z"))
 		assert.NotContains(t, out.String(), "-member-profile が無いので引いていません")
+		assert.Contains(t, out.String(), "CloudTrail: session の key 1 件、メンバーの key 1 件、読めた event 4 件、失敗した event 2 件")
 	})
 
 	// CI がメンバーの role に OIDC で直接入る run では、AWS_PROFILE がメンバーの profile で、使うリージョンの外を SCP が拒む。
