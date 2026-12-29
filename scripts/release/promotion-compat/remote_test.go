@@ -143,7 +143,7 @@ func Test_notRefRune(t *testing.T) {
 	for _, r := range " \t\r\x00\x7f" {
 		assert.True(t, notRefRune(r), "%q", r)
 	}
-	for _, r := range "a/-._あ\u00a0\u3000" {
+	for _, r := range "a/-._あ\u0080\u00a0\u3000" {
 		assert.False(t, notRefRune(r), "%q", r)
 	}
 }

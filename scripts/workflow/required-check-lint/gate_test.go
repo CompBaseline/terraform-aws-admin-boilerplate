@@ -2389,11 +2389,12 @@ func Test_soundPlanEntries(t *testing.T) {
 		src  string
 		want []string
 	}{
-		"shell を替えない step":         {src("", "", ""), []string{"plan-dev-identity"}},
-		"step が shell: を持つ":        {src("", "", "        shell: bash\n"), nil},
-		"job が defaults: を持つ":      {src("", "    defaults:\n      run:\n        shell: bash\n", ""), nil},
-		"workflow が defaults: を持つ": {src(defaults, "", ""), nil},
-		"step が if: を持つ":           {src("", "", "        if: false\n"), nil},
+		"shell を替えない step":              {src("", "", ""), []string{"plan-dev-identity"}},
+		"step が shell: を持つ":             {src("", "", "        shell: bash\n"), nil},
+		"step が working-directory: を持つ": {src("", "", "        working-directory: other\n"), nil},
+		"job が defaults: を持つ":           {src("", "    defaults:\n      run:\n        shell: bash\n", ""), nil},
+		"workflow が defaults: を持つ":      {src(defaults, "", ""), nil},
+		"step が if: を持つ":                {src("", "", "        if: false\n"), nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

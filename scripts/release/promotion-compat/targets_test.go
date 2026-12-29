@@ -285,7 +285,7 @@ func wasAccepted(base, merge, exists []bool, buildOK, judgeOK bool) bool {
 	return n > 0 && buildOK && judgeOK
 }
 
-// Test_marks_notWeaker は、印の無い宣言の組のすべてで、[report] が通すものと、[wasAccepted] が通すものが一致することを確かめます。
+// Test_marks_notWeaker は、env を替えない、印の無い宣言の組のすべてで、[report] が通すものと、[wasAccepted] が通すものが一致することを確かめます。
 func Test_marks_notWeaker(t *testing.T) {
 	t.Parallel()
 	names := []string{"admin", "develop"}

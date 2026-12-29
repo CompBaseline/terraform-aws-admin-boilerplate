@@ -1349,8 +1349,8 @@ func planEntries(j wfJob) []string {
 	return planEntriesWithout(j, "if", continueOnErrorKey)
 }
 
-// soundPlanEntries は、[planEntries] のうち、走ったことを job の成功から言えるものを返します。shell: を持つ step と、job か
-// workflow d が defaults: を持つときの全部を除く —— 中身を走らせない shell に替えると、plan を走らせずに job が成功しうる。
+// soundPlanEntries は、[planEntries] のうち、make の起動を step の外から替えないものを返します。shell: か working-directory: を持つ step と、job か
+// workflow d が defaults: を持つときの全部を除く —— 中身を走らせない shell か、別の Makefile の在る場所に替えると、plan を走らせずに job が成功しうる。
 func soundPlanEntries(d wfDoc, j wfJob) []string {
 	if k, _ := yamlnode.Lookup(d.root, defaultsKey); k != nil {
 		return nil
@@ -1358,7 +1358,7 @@ func soundPlanEntries(d wfDoc, j wfJob) []string {
 	if k, _ := j.get(defaultsKey); k != nil {
 		return nil
 	}
-	return planEntriesWithout(j, "if", continueOnErrorKey, "shell")
+	return planEntriesWithout(j, "if", continueOnErrorKey, "shell", "working-directory")
 }
 
 func planEntriesWithout(j wfJob, keys ...string) []string {

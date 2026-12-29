@@ -41,7 +41,7 @@ func planBodyFindings(in gateInput, byName map[string]wfDoc) []lintreport.Findin
 		slices.Sort(got)
 		if want := slices.Sorted(slices.Values(c.Contexts)); !slices.Equal(got, want) {
 			findings = append(findings, lintreport.Finding{File: d.file, Line: 1,
-				Message: fmt.Sprintf("検査 `%s` の workflow が、条件も shell の指定も無い step で走らせる plan は %s でなければなりません（実際: %s）", c.Name, strings.Join(want, ", "), strings.Join(got, ", "))})
+				Message: fmt.Sprintf("検査 `%s` の workflow が、条件も、shell と場所の指定も無い step で走らせる plan は %s でなければなりません（実際: %s）", c.Name, strings.Join(want, ", "), strings.Join(got, ", "))})
 		}
 	}
 	return findings
