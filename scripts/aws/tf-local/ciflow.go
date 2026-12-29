@@ -738,7 +738,7 @@ func ciRunPlan(s *ciState, d deps, stdout io.Writer) (string, error) {
 	}
 	cmd = d.tool(context.Background(), s.Dir, localEnv(d.environ, s.Profile, "TF_CLI_ARGS_show=-json "+s.TFPlan), stepCIShow)
 	cmd.Stdout, cmd.Stderr = show, f
-	_ = cmd.Run()
+	showErr := cmd.Run()
 	if err := show.Close(); err != nil {
 		return "", xerrors.Wrap(err, "plan の JSON")
 	}
@@ -764,6 +764,10 @@ func ciRunPlan(s *ciState, d deps, stdout io.Writer) (string, error) {
 	s.fail(failureKind(stagePlan, code, out))
 	if code == 1 {
 		return "", errPlanFailed
+	}
+	if showErr != nil {
+		s.fail(stagePlan)
+		return "", xerrors.Wrap(errPlanJSON, "terraform show -json が失敗しました")
 	}
 	s.PlanChanged = code == 2
 	data, err := readInRoot(s.JSON)

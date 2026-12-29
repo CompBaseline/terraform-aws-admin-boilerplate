@@ -45,8 +45,8 @@ Rego のテスト（`root-verify`）と、`scripts/terraform/hcl-input`・`scrip
 | `RT301` | 宣言 `shared_locals` の root のトップレベルの locals に、名前がちょうど1つでない（無い、2つ以上ある）。値が種類のリテラルでない（`env` は env の名前の文字列、`env_list` は重複の無い env の名前の空でない配列、`name_list` は重複の無い、小文字・数字・ハイフンの20文字以内の論理名の配列で空でよい。参照・関数の呼び出しを含む値はリテラルでない）。値の字面が root の間で違う（配列は順序も見る） | 宣言の root の locals を同じ字面にそろえる |
 | `RT302` | 宣言 `local_arguments` の root に、名前の合う `module` block がちょうど1つでない。その引数が無いか、`local.<名前>` の参照そのもの（関数・添字・変換・リテラルを含まない）でない | 引数に local をそのまま渡す |
 | `RT303` | 宣言 `retired_envs` の2つの root（`superset`・`subset`）のトップレベルの locals に、`name` の local がちょうど1つでない。値が重複の無い env の名前（英小文字で始まる英小文字・数字・ハイフン。数字だけのアカウントの ID は受けない）の配列（空でもよい）のリテラルでない（形の違う値はメッセージに出さない）。`protected_envs` の env を含む。`subset` の root の値が `superset` の root の値の部分集合でない。各 root に `data "<source.type>" "<source.name>"` がちょうど1つでないか、その block がちょうど1つの `lifecycle` の中にちょうど1つの `postcondition` を持たないか、その `condition` が `alltrue([for <変数> in local.<name> : contains(keys(jsondecode(self.<source.attribute>)), <変数>)])` の式の木（for は反復変数を1つだけ持ち、`if`・キー・`...` を持たない）で、式の中の参照が `local.<name>` と `self.<source.attribute>` だけ、でない（文字列の中の写しは block として数えない）（deployment-identity/ADR-0201 決定15） | 外す env は `superset` の root から先に足し、`subset` の root には `superset` に在る env だけを置く。`protected_envs` の env は置かない。共有の一覧の data source に、外す env がその JSON のキーに在ることを見る postcondition を置く |
-| `RT401` | 払い出しの2つの usecase（宣言 `service_provisioning` の `backend`・`identity`）を呼ぶ identity root の `provision_service` が、参照や関数の呼び出しを含まない値として、宣言の `envs` の env で `true`、ほかで `false` になっていない（定数の式は hcl-input が値に畳むので、字面ではなく値を見る。deployment-identity/ADR-0003 決定9、state-backend/ADR-0002 決定10） | 宣言の env の identity root では `provision_service = true`、ほかでは `false` を書く |
-| `RT402` | identity root が払い出しの2つの usecase をそれぞれちょうど1回呼ばない（「立ち上げの終わっていない env」の一時の module は別に数える）。立ち上げ中の env の一時の module が、揃った1組でない。`pending_envs` が在る間に、管理アカウントの identity root の2つの usecase の呼び出しが、`bootstrapping` の env の一時の module でも、`env` が管理アカウントの env の名前のリテラルで `providers` を持たない呼び出しでもない。宣言の `envs` の identity root で、`identity` の usecase の `service` の `bucket_names`・`key_alias_names` が同じ root の `backend` の usecase の出力 `service_bucket_names`・`service_key_alias_names` の、`backend` の usecase の `service` の `provisioning_grant` が同じ root の `identity` の usecase の出力 `service_provisioning_grant` の、ただ1つの参照でない。`service` がリテラルでない key を持つ（deployment-identity/ADR-0003 決定9、state-backend/ADR-0002 決定6） | 同じ root の出力を1回だけ参照する |
+| `RT401` | 払い出しの2つの usecase（宣言 `service_provisioning` の `backend`・`identity`）を呼ぶ identity root の `provision_service` が、参照や関数の呼び出しを含まない値として、宣言の `envs` のうち払い出しの始まった env で `true`、ほかで `false` になっていない（「払い出しの始まり」。定数の式は hcl-input が値に畳むので、字面ではなく値を見る。deployment-identity/ADR-0003 決定9、state-backend/ADR-0002 決定10） | 宣言の env の identity root では、払い出しが始まったら `provision_service = true` を、ほかではどこでも `false` を書く |
+| `RT402` | identity root が払い出しの2つの usecase をそれぞれちょうど1回呼ばない（「立ち上げの終わっていない env」の一時の module は別に数える）。立ち上げ中の env の一時の module が、揃った1組でない。管理アカウントの identity root の `removed` block が、一時の module を手放す形でないか、env の `removed` block が揃った1組でないか、同じ env の一時の module と同居する（「払い出しの始まり」）。`pending_envs` が在る間に、管理アカウントの identity root の2つの usecase の呼び出しが、`bootstrapping` の env の一時の module でも、`env` が管理アカウントの env の名前のリテラルで `providers` を持たない呼び出しでもない。宣言の `envs` のうち払い出しの始まった env の identity root で、`identity` の usecase の `service` の `bucket_names`・`key_alias_names` が同じ root の `backend` の usecase の出力 `service_bucket_names`・`service_key_alias_names` の、`backend` の usecase の `service` の `provisioning_grant` が同じ root の `identity` の usecase の出力 `service_provisioning_grant` の、ただ1つの参照でない。`service` がリテラルでない key を持つ（deployment-identity/ADR-0003 決定9、state-backend/ADR-0002 決定6） | 同じ root の出力を1回だけ参照する |
 | `RT501` | コスト配分タグを有効にする入力（宣言 `cost_allocation_tag`）が、どこかの root で正しくない。権限を付ける usecase（identity root）か resource を作る usecase（workload root）の呼び出しが、入力を、参照や関数の呼び出しを含まない `true` か `false` で渡していない。管理アカウントの外で `true` である。管理アカウントの workload root が `true` を渡すのに、identity root が渡していない。管理アカウントの identity root か workload root が無いか、それぞれの usecase をちょうど1回呼んでいない（一時の module と、初めの木でまだ呼ばない `resource` の usecase の扱いは「立ち上げの終わっていない env」のとおり）。一時の module が `true` を渡す。`pending_envs` が在る間に、管理アカウントの workload root が `resource` の usecase を呼ぶのに、その `except` に残っている（[finops/ADR-0002](../../../usecases/finops/docs/adr/0002-separate-service-costs-by-one-tag-key.md) 決定6・7）。identity root だけが `true` の組は通す。有効にする前と終えた後の形であり、置き去りになったかをソースから見分けられない | `true` か `false` を直に書く。[`docs/setup/finops.md`](../../../docs/setup/finops.md) の順に従う |
 | `RT601` | 宣言 `pending_envs` が在る間に、名指した env が「立ち上げの終わっていない env」のどの段にも無い。2つの root の片方だけが在るか、両方在って `bootstrapping` に無い。または、管理アカウントの identity root が organization-baseline に渡す `bootstrapping` が、参照や関数の呼び出しを含まない、`pending_envs` の env のちょうど1つの配列でないか、その呼び出しに `count` か `for_each` が在る | 2つの root を同じ変更で足す。終わった env は `pending_envs` から外し、残りが無ければ鍵ごと消す |
 | `RT602` | 管理アカウントの identity root で、「立ち上げの初めにだけ許す値」の2つの local のどちらかが、ちょうど1回定義されていない（Terraform が構成として読まないファイルの定義は数えない）か、値がその種類でない（`identity_center_enabled` は真偽、`bootstrap_executor_user_name` は `null` か文字列。参照や関数の呼び出しを含む値はどちらでもない）。または、その節が許さない木で、立ち上げの値を持つ | メンバーの最初の root を足す前に、`identity_center_enabled` を `true` に、`bootstrap_executor_user_name` を `null` にする |
@@ -128,6 +128,23 @@ ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに
   `env` は env の名前のリテラル、`count`・`for_each` は持たない。`provision_service` と `cost_allocation_tag` の入力には `false` を渡す
 - **初めの木**: root が管理アカウントと log-archive のものだけの間は、`except` がそのすべてを名指し、どれも呼んでいなければ、`required_callers` の usecase をどの workload root も呼ばなくてよい。
   `global_metric_alarms` の `notifier` は、`RT107` が何も見なくなるので含めない。次の env の root が在れば、もう通さない
+
+## 払い出しの始まり
+
+`service_provisioning.envs` の env は、立ち上げを閉じ終えるまで、サービス基盤のリポジトリへ払い出さない。どこに居るかは、管理アカウントの identity root が示す
+（[ADR-0604](../../../docs/adr/0604-state-split-by-apply-role.md) 決定14、[state-backend/ADR-0002](../../../usecases/state-backend/docs/adr/0002-service-state-backend.md) 決定10）。
+
+| 管理アカウントの identity root | 払い出し | `provision_service` |
+| --- | --- | --- |
+| その env の一時の module が在り、env が `bootstrapping` に在る | 始まっていない | `false` |
+| その env の `removed` block が在る | 始まっていない | `false` |
+| どちらも無い | 始まっている | `true` |
+
+- **`removed` block の形**: `from` は、`service_provisioning` の2つの usecase のどちらかと、identity root を持つメンバーの env の `module.<usecase>_<env>` で、ラベルを持たず、入れ子の block は `lifecycle` 1つだけで、その `destroy` がリテラルの `false`。
+  管理アカウントの identity root の `removed` block は、Terraform が読まないファイルのものも含めて、すべてこの形でなければならない。読めない block を無いと数えると、その env を始まったと読んでしまう
+- **揃った1組**: env は、2つの usecase の `removed` block を1つずつ持ち、一時の module を同時に持たない
+- **ここでは見ないこと**: 払い出しの始まった env に `removed` block か一時の module を置き直した木は、始まる前の木と見分けがつかない。
+  払い出したものを消す plan は、`plan.stateful_protection` の `PLAN-STATE-12` が落とす
 
 ## 立ち上げの初めにだけ許す値
 

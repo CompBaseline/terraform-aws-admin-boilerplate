@@ -1727,6 +1727,15 @@ func Test_githubReleaseAt(t *testing.T) {
 func Test_goModuleAt(t *testing.T) {
 	t.Parallel()
 
+	t.Run("公開時刻の無い応答は確認済みにしない", func(t *testing.T) {
+		t.Parallel()
+		client := fakeUpstream(t, respondJSON("/example.com/mod/@v/v1.2.3.info", "{}"))
+		target := tool{key: "go:example.com/mod", backend: "go:example.com/mod", version: "1.2.3"}
+		findings, unresolved := inspect(t.Context(), client, []tool{target}, day("2026-12-29"))
+		assert.Empty(t, findings)
+		assert.Equal(t, []tool{target}, unresolved)
+	})
+
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 
