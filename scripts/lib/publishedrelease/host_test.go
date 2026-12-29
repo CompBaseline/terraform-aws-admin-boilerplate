@@ -340,6 +340,38 @@ func Test_parseTags(t *testing.T) {
 	}
 }
 
+func Test_splitTagLine(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		line string
+		peel bool
+	}{
+		"ref の行":  {fakeSHA + "\t" + tagRef, false},
+		"剥がした先の行": {fakeSHA + "\t" + tagRef + "^{}", true},
+	} {
+		t.Run(name+"を、object と refs/tags/ を除いた名前に分ける", func(t *testing.T) {
+			t.Parallel()
+			sha, tag, peel, err := splitTagLine(tc.line)
+			require.NoError(t, err)
+			assert.Equal(t, fakeSHA, sha)
+			assert.Equal(t, "v1.2.4", tag)
+			assert.Equal(t, tc.peel, peel)
+		})
+	}
+
+	for name, line := range map[string]string{
+		"壊れた行": "broken", "タグでない ref": fakeSHA + "\t" + lineRef,
+		"名前の無いタグ": fakeSHA + "\trefs/tags/", "名前の無い、剥がした先の行": fakeSHA + "\trefs/tags/^{}",
+	} {
+		t.Run(name+"なら ErrRemoteRef", func(t *testing.T) {
+			t.Parallel()
+			_, _, _, err := splitTagLine(line)
+			require.ErrorIs(t, err, ErrRemoteRef)
+		})
+	}
+}
+
 func Test_splitRefLine(t *testing.T) {
 	t.Parallel()
 

@@ -15,6 +15,9 @@ import (
 	"scripts/lib/xerrors"
 )
 
+// cmdForEachRef は、手元の ref を読む git の副命令。
+const cmdForEachRef = "for-each-ref"
+
 // tagTarget は、打つ版 next と、それを決めたときの origin の最新のタグ latest。版として読めるタグが無ければ hasLatest は偽。
 type tagTarget struct {
 	next      version
@@ -393,7 +396,7 @@ func syncBase(r runner, base string) error {
 
 	local, remote := headsPrefix+base, "refs/remotes/"+remotePrefix+base
 
-	refs, err := r.output("git", "for-each-ref", "--format=%(refname)", local)
+	refs, err := r.output("git", cmdForEachRef, "--format=%(refname)", local)
 	if err != nil {
 		return err
 	}
@@ -464,7 +467,7 @@ const (
 func readLocalTag(r runner, name string) (localTag, bool, error) {
 	ref := tagsPrefix + name
 
-	out, err := r.output("git", "for-each-ref", localTagFormat, ref)
+	out, err := r.output("git", cmdForEachRef, localTagFormat, ref)
 	if err != nil {
 		return localTag{}, false, err
 	}
@@ -503,7 +506,7 @@ func checkLocalTag(r runner, t localTag, name, sha string) error {
 		return xerrors.Wrapf(errLocalTag, "%s の中身は、別の名前 %q で打ったタグです。%s", name, t.name, guide)
 	}
 
-	out, err := r.output("git", "for-each-ref", tagContentFormat, tagsPrefix+name)
+	out, err := r.output("git", cmdForEachRef, tagContentFormat, tagsPrefix+name)
 	if err != nil {
 		return err
 	}

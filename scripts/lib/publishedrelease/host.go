@@ -70,27 +70,18 @@ func parseTags(out string) ([]RemoteTag, error) {
 	direct, peeled := map[string]string{}, map[string]string{}
 
 	for line := range strings.SplitSeq(strings.TrimSuffix(out, "\n"), "\n") {
-		sha, ref, err := splitRefLine(line)
+		sha, name, peel, err := splitTagLine(line)
 		if err != nil {
 			return nil, err
 		}
 
-		name, ok := strings.CutPrefix(ref, tagsPrefix)
-		if !ok {
-			return nil, xerrors.Wrapf(ErrRemoteRef, "git ls-remote --tags の行 %q はタグではありません", line)
-		}
-
 		slot := direct
-		if base, ok := strings.CutSuffix(name, peelSuffix); ok {
-			slot, name = peeled, base
-		}
-
-		if name == "" {
-			return nil, xerrors.Wrapf(ErrRemoteRef, "git ls-remote --tags の行 %q に名前がありません", line)
+		if peel {
+			slot = peeled
 		}
 
 		if old, ok := slot[name]; ok && old != sha {
-			return nil, xerrors.Wrapf(ErrRemoteRef, "%s が違う object で2つあります（%s・%s）", ref, old, sha)
+			return nil, xerrors.Wrapf(ErrRemoteRef, "git ls-remote --tags の行 %q と同じ名前が、違う object %s でもあります", line, old)
 		}
 
 		slot[name] = sha
@@ -114,6 +105,27 @@ func parseTags(out string) ([]RemoteTag, error) {
 	}
 
 	return tags, nil
+}
+
+// splitTagLine は、`git ls-remote --tags` の1行を、object とタグの名前と、剥がした先の行（ref^{}）かに分ける。タグの行の形で
+// なければ ErrRemoteRef。
+func splitTagLine(line string) (sha, name string, peel bool, err error) {
+	sha, ref, err := splitRefLine(line)
+	if err != nil {
+		return "", "", false, err
+	}
+
+	name, ok := strings.CutPrefix(ref, tagsPrefix)
+	if !ok {
+		return "", "", false, xerrors.Wrapf(ErrRemoteRef, "git ls-remote --tags の行 %q はタグではありません", line)
+	}
+
+	name, peel = strings.CutSuffix(name, peelSuffix)
+	if name == "" {
+		return "", "", false, xerrors.Wrapf(ErrRemoteRef, "git ls-remote --tags の行 %q に名前がありません", line)
+	}
+
+	return sha, name, peel, nil
 }
 
 // splitRefLine は、`git ls-remote` の1行を object と ref の名前に分ける。形が違えば ErrRemoteRef。
