@@ -300,20 +300,23 @@ func Test_run(t *testing.T) {
 			assert.Contains(t, out.String(), "✅ repo-settings: 段 "+stage)
 		})
 	}
-	for _, file := range []string{branchesFile, environmentsFile} {
-		for name, body := range map[string]string{"無ければ": "", "壊れていれば": "{"} {
-			t.Run("bringing-up-removable は、"+file+" が"+name+"、GitHub に問わずに失敗する", func(t *testing.T) {
-				t.Parallel()
-				r := newRemovable(t, stageBefore)
-				require.NoError(t, os.Remove(filepath.Join(r.root, file)))
-				if body != "" {
-					writeFile(t, r.root, file, body)
-				}
-				f, c := newFakeGitHub(t, r.routes)
-				require.Error(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=before"}, fixedWD(r.root), c, &bytes.Buffer{}))
-				assert.Zero(t, requestCount(f))
-			})
-		}
+	for _, tc := range []struct{ file, state, body string }{
+		{branchesFile, "無ければ", ""},
+		{branchesFile, "壊れていれば", "{"},
+		{environmentsFile, "無ければ", ""},
+		{environmentsFile, "壊れていれば", "{"},
+	} {
+		t.Run("bringing-up-removable は、"+tc.file+" が"+tc.state+"、GitHub に問わずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			r := newRemovable(t, stageBefore)
+			require.NoError(t, os.Remove(filepath.Join(r.root, tc.file)))
+			if tc.body != "" {
+				writeFile(t, r.root, tc.file, tc.body)
+			}
+			f, c := newFakeGitHub(t, r.routes)
+			require.Error(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=before"}, fixedWD(r.root), c, &bytes.Buffer{}))
+			assert.Zero(t, requestCount(f))
+		})
 	}
 	t.Run("enable-workflows は -repo が無ければ errNoRepo", func(t *testing.T) {
 		t.Parallel()
