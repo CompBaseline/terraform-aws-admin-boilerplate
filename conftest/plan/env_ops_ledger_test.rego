@@ -3,7 +3,12 @@ package plan.env_ops_ledger_test
 import data.plan.env_ops_ledger as policy
 import data.plan.fixture
 
-d := data.policy_plan.ops_ledger
+# 途中の木の宣言は印を持つ。照合のテストは、記録の Bucket を置いた形の宣言で行う。
+d := without_mark(data.policy_plan.ops_ledger)
+
+without_mark(x) := object.remove(x, ["unplaced"]) if is_object(x)
+
+without_mark(x) := x if not is_object(x)
 
 version := data.policy_plan.plan_format_version
 
@@ -30,8 +35,14 @@ file(root, rcs) := {"path": sprintf("tmp/tf-policy/run/env/inputs/%s.json", [roo
 mock_roots := {r: {"dir": replace(r, "env-", "env/"), "namespaces": ["plan.env_ops_ledger"]} | some r in ["env-log-archive"]}
 
 p := {"deny": msgs} if {
-	msgs := policy.deny with data.policy_plan.env_mock_roots as mock_roots
+	msgs := policy.deny with data.policy_plan as placed_plan
 }
+
+# with で data の下の object を差し替えると既存の値と合わさり、印が残るので、宣言を丸ごと組み直す。
+placed_plan := json.patch(data.policy_plan, [
+	{"op": "replace", "path": "/env_mock_roots", "value": mock_roots},
+	{"op": "replace", "path": "/ops_ledger", "value": without_mark(data.policy_plan.ops_ledger)},
+])
 
 module_of := {"ci": "module.ops_ledger.module.ledger", "local": "module.ops_ledger.module.local_ledger[0]"}
 
@@ -194,6 +205,7 @@ test_violation_decl_shape if {
 		with_set_decl("local", with_key(lo, "bucket_policy", ci.bucket_policy)),
 		with_set_decl("local", with_key(lo, "key_policy", lo.object_lock)),
 		with_set_decl("local", object.union(lo, {"extra": 1})),
+		with_set_decl("local", with_key(lo, "key_policy", "module.ops_ledgers.module.local_ledger_key.aws_kms_key_policy.this")),
 		object.union(d, {"retention_days": "365"}),
 		object.union(d, {"root": "env-security-identity-x"}),
 		object.union(d, {"extra": 1}),
@@ -631,4 +643,98 @@ test_violation_malformed_declaration_while_unplaced if {
 	broken := json.patch(without_log_archive, [{"op": "replace", "path": "/ops_ledger/retention_days", "value": 0}])
 	msgs := policy.deny with input as [] with data.policy_plan as broken with data.policy_env as {"unplaced_envs": ["log-archive"]}
 	fixture.has("[PLAN-OPL-00] 宣言", msgs)
+}
+
+marked_plan(mark) := json.patch(data.policy_plan, [
+	{"op": "replace", "path": "/env_mock_roots", "value": mock_roots},
+	{"op": "replace", "path": "/ops_ledger", "value": with_key(d, "unplaced", mark)},
+])
+
+marked_messages(inp) := msgs if {
+	msgs := policy.deny with input as inp with data.policy_plan as marked_plan(true)
+}
+
+elsewhere := {"address": "module.audit_evidence.module.archive.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}}
+
+test_pass_marked_declaration_without_ledger if {
+	every rcs in [[], [elsewhere], [
+		{"address": `module.audit_evidence["a]b"].module.archive[0].aws_s3_bucket.this["c.d"]`, "type": "aws_s3_bucket"},
+		{"address": "module.別名.data.aws_region.current", "mode": "data", "type": "aws_region"},
+		{"address": "aws_s3_bucket.this", "deposed": "00000000", "type": "aws_s3_bucket", "change": {"actions": ["delete"]}},
+	]] {
+		count(marked_messages([file(d.root, rcs)])) == 0
+	}
+}
+
+test_violation_marked_declaration_with_ledger if {
+	every rc in [
+		bucket_rc("ci", bucket_name_of.ci),
+		object_lock("local", ok_retention),
+		{"address": "module.ops_ledger[0].module.ledger.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}},
+		{"address": "module.ops_ledger.module.ledger.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["delete"], "after": null, "after_unknown": {}}},
+		{"address": "module.ops_ledger.data.aws_region.current", "mode": "data", "type": "aws_region", "change": {"actions": ["read"], "after": {}, "after_unknown": {}}},
+		{"address": "module.ops_ledger.module.ledger.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["no-op"], "after": {}, "after_unknown": {}}},
+		{"address": `module.ops_ledger["a]b"].module.ledger.aws_s3_bucket.this`, "type": "aws_s3_bucket"},
+	] {
+		every rcs in [[elsewhere, rc], [rc, elsewhere]] {
+			marked_messages([file(d.root, rcs)]) == {placed_while_marked(rc.address)}
+		}
+	}
+}
+
+placed_while_marked(what) := sprintf("[PLAN-OPL-00] %s: 宣言 ops_ledger が unplaced なのに、記録の usecase の下に %s が在ります。記録の Bucket を置く変更で unplaced を外してください", [path, what])
+
+test_violation_marked_declaration_reports_every_change if {
+	rcs := [bucket_rc("ci", bucket_name_of.ci), elsewhere, object_lock("local", ok_retention)]
+	marked_messages([file(d.root, rcs)]) == {placed_while_marked(rcs[0].address), placed_while_marked(rcs[2].address)}
+}
+
+test_pass_marked_declaration_while_root_unplaced if {
+	marked := json.patch(marked_plan(true), [{"op": "replace", "path": "/env_mock_roots", "value": {}}])
+	count(policy.deny) == 0 with input as [] with data.policy_plan as marked with data.policy_env as {"unplaced_envs": ["log-archive"]}
+}
+
+# 印は、宣言のほかの欄の照合を外さない。
+test_violation_malformed_declaration_while_marked if {
+	every patch in [
+		{"op": "remove", "path": "/ops_ledger/sets"},
+		{"op": "add", "path": "/ops_ledger/extra", "value": 1},
+		{"op": "replace", "path": "/ops_ledger/retention_days", "value": 0},
+		{"op": "replace", "path": "/ops_ledger/sets/ci/bucket_policy", "value": "module.other.aws_s3_bucket_policy.this"},
+	] {
+		msgs := policy.deny with input as [file(d.root, [])] with data.policy_plan as json.patch(marked_plan(true), [patch])
+		fixture.has("[PLAN-OPL-00] 宣言", msgs)
+	}
+}
+
+# 実物の宣言が印を持つ途中の木でも、台帳を照らすテストは印の無い宣言で走る。
+test_pass_ledger_tests_drop_the_mark if {
+	count(p.deny) == 0 with input as ok with data.policy_plan as marked_plan(true)
+}
+
+test_violation_marked_declaration_with_unreadable_change if {
+	every rc in [{"type": "aws_s3_bucket"}, {"address": 1}, {"address": ""}, {"address": " "}, {}, "x"] {
+		marked_messages([file(d.root, [rc])]) == {placed_while_marked("address の無い変更")}
+	}
+}
+
+# 印は、root の plan の件数と形の照合を外さない。
+test_violation_marked_declaration_input_shape if {
+	fixture.has(sprintf("[PLAN-OPL-00] 入力に root %s の plan が 0 件", [d.root]), marked_messages([]))
+	fixture.has(sprintf("[PLAN-OPL-00] 入力に root %s の plan が 2 件", [d.root]), marked_messages([file(d.root, []), file(d.root, [])]))
+	old := json.patch(file(d.root, []), [{"op": "replace", "path": "/contents/plan_format_version", "value": "0"}])
+	fixture.has(sprintf("[PLAN-OPL-00] %s: plan_format_version が", [path]), marked_messages([old]))
+	broken := json.patch(file(d.root, []), [{"op": "replace", "path": "/contents/resource_changes", "value": {}}])
+	fixture.has(sprintf("[PLAN-OPL-00] %s: resource_changes が配列ではありません", [path]), marked_messages([broken]))
+}
+
+test_violation_mark_other_than_true if {
+	every mark in [false, "true", 1, null] {
+		msgs := policy.deny with input as [file(d.root, [])] with data.policy_plan as marked_plan(mark)
+		fixture.has("[PLAN-OPL-00] 宣言 ops_ledger", msgs)
+	}
+}
+
+test_violation_unmarked_declaration_without_ledger if {
+	fixture.has(sprintf("[PLAN-OPL-00] %s: %s が 0 件", [path, d.sets.ci.bucket_policy]), p.deny) with input as [file(d.root, [elsewhere])]
 }

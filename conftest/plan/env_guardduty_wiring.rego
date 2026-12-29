@@ -24,6 +24,9 @@ security_root := "env-security"
 
 log_archive_root := "env-log-archive"
 
+# 受けの Bucket を持つ module。宣言から導くと、address の書き誤りが「まだ置いていない」に見える。
+landing_module := ["audit_evidence", "guardduty_landing"]
+
 placed_roots := {r | some r in {security_root, log_archive_root}; not lib.unplaced_root(r)}
 
 well_formed_decl if {
@@ -33,6 +36,7 @@ well_formed_decl if {
 	strings_array(decl.regions)
 	strings_array(decl.source_arns)
 	lib.address_type(decl.destination)
+	lib.under_module(decl.bucket_policy, landing_module)
 	decl.security_root == security_root
 	decl.log_archive_root == log_archive_root
 	is_object(env_roots)
@@ -72,7 +76,7 @@ changes_in(f) := [rc |
 
 deny contains msg if {
 	not well_formed_decl
-	msg := "[PLAN-GDW-00] 宣言 guardduty_wiring・env_mock_roots・plan_format_version の形が違います（guardduty_wiring は security_root・destination・regions・destination_arn・log_archive_root・bucket_policy・statement・source_account・source_arns だけを持ち、security_root は env-security、log_archive_root は env-log-archive で、置いていない env の root のほかは env_mock_roots に在り plan.env_guardduty_wiring を掛け、plan_format_version が文字列）"
+	msg := "[PLAN-GDW-00] 宣言 guardduty_wiring・env_mock_roots・plan_format_version の形が違います（guardduty_wiring は security_root・destination・regions・destination_arn・log_archive_root・bucket_policy・statement・source_account・source_arns だけを持ち、security_root は env-security、log_archive_root は env-log-archive、bucket_policy は module.audit_evidence.module.guardduty_landing の下の address で、置いていない env の root のほかは env_mock_roots に在り plan.env_guardduty_wiring を掛け、plan_format_version が文字列）"
 }
 
 deny contains msg if {
@@ -192,9 +196,17 @@ string_equals(s) := c if {
 	is_object(c)
 } else := {}
 
+# 送り手をまだ置いていない間は、detector が決まるまで受けの Bucket を置けない（security-tooling/ADR-0104 の検証方法）。
+# address を読めない変更は、受けの module の下に在るものとして数える。
+landing_not_placed if {
+	not security_root in placed_roots
+	every rc in file_of(decl.log_archive_root).contents.resource_changes { lib.outside_module(rc, landing_module) }
+}
+
 deny contains msg if {
 	well_formed_decl
 	file_of(decl.log_archive_root)
+	not landing_not_placed
 	count(policies) != 1
 	msg := sprintf("[PLAN-GDW-02] %s: %s が %d 件です（ちょうど1件を求めます）", [file_of(decl.log_archive_root).path, decl.bucket_policy, count(policies)])
 }

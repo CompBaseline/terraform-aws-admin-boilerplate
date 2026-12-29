@@ -36,6 +36,40 @@ clean(rcs) := plan(array.concat(rcs, unwritten_all))
 # with で data の下の object を差し替えると、既存の値と合わさる。宣言を丸ごと組み直して置き換える。
 inline_declaration(d) := object.union(object.remove(data.policy_plan, ["inline_arguments"]), {"inline_arguments": d})
 
+key_pair(module) := {"target": sprintf("%s.aws_kms_key.this", [module]), "policy": sprintf("%s.aws_kms_key_policy.this", [module])}
+
+bucket_pair(module) := {"target": sprintf("%s.aws_s3_bucket.this", [module]), "policy": sprintf("%s.aws_s3_bucket_policy.this", [module])}
+
+# log-archive の workload root の policy の組。実物の宣言は、立ち上げの途中の木では置いた分だけを持つ。
+guardduty_pairs := {bucket_pair("module.audit_evidence.module.guardduty_landing[0]")}
+
+ledger_pairs := {
+	bucket_pair("module.ops_ledger.module.ledger"),
+	bucket_pair("module.ops_ledger.module.local_ledger[0]"),
+	key_pair("module.ops_ledger.module.ledger_key"),
+	key_pair("module.ops_ledger.module.access_log_key"),
+	key_pair("module.ops_ledger.module.local_ledger_key[0]"),
+}
+
+log_archive_pairs := ({
+	bucket_pair("module.audit_evidence.module.archive"),
+	bucket_pair("module.audit_evidence.module.config_landing[0]"),
+	key_pair("module.audit_evidence.module.archive_key"),
+	key_pair("module.audit_evidence.module.access_log_key"),
+	key_pair("module.ops_notification.module.kms"),
+} | guardduty_pairs) | ledger_pairs
+
+log_archive_plan(pairs, ledger) := json.patch(data.policy_plan, [
+	{"op": "add", "path": "/workload_roots/log-archive-workload", "value": {"resource_policies": [x | some x in pairs]}},
+	{"op": "replace", "path": "/ops_ledger", "value": object.union(object.remove(data.policy_plan.ops_ledger, ["unplaced"]), ledger)},
+])
+
+# log-archive の workload root の組を、すべて置いた形にした宣言。
+complete_plan := log_archive_plan(log_archive_pairs, {})
+
+# 記録の Bucket をまだ置いていない段の宣言。
+before_ledger_plan := log_archive_plan(log_archive_pairs - ledger_pairs, {"unplaced": true})
+
 # 層の宣言の inline_owned_modules を owned に差し替えた宣言（組み直す理由は inline_declaration）。
 layer_decl_owning(owned) := object.union(object.remove(data.layer_decl, ["inline_owned_modules"]), {"inline_owned_modules": owned})
 
