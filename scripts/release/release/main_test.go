@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,10 +30,22 @@ import (
 )
 
 const (
-	tagListCall       = "git tag"
-	fetchTagsCall     = "git fetch --tags origin"
+	tagListCall       = "git ls-remote --tags origin"
+	fetchTagCall      = "git fetch --no-tags origin refs/tags/v1.2.4:refs/tags/v1.2.4"
+	fetchAllCall      = "git fetch origin"
+	localBaseCall     = "git for-each-ref --format=%(refname) refs/heads/production"
+	aheadCall         = "git log --format=%h %s refs/remotes/origin/production..refs/heads/production"
+	switchCall        = "git switch production"
+	ffCall            = "git merge --ff-only refs/remotes/origin/production"
+	baseFetchCall     = "git fetch origin production"
+	localTagCall      = "git for-each-ref " + localTagFormat + " refs/tags/v1.2.4"
+	localBodyCall     = "git for-each-ref " + tagContentFormat + " refs/tags/v1.2.4"
+	noteShowCall      = "git show " + fakeSHA + ":.github/release/v1.2.4.md"
+	previousViewCall  = "gh release view v1.2.3 --repo o/r --json tagName,isDraft,assets"
+	previousViewBody  = `{"tagName":"v1.2.3","isDraft":false,"assets":[{"name":"release-record.json"}]}`
+	compareCall       = "gh api repos/o/r/compare/production..." + fakeSHA + "?per_page=1 --jq .status"
 	annotateTagCall   = "git tag -a v1.2.4 " + fakeSHA + " --cleanup=verbatim -F .github/release/v1.2.4.md"
-	tagPushCall       = "git push origin v1.2.4"
+	tagPushCall       = "git push --no-follow-tags origin refs/tags/v1.2.4:refs/tags/v1.2.4"
 	releaseCreateCall = "gh release create v1.2.4 --repo o/r --verify-tag --title v1.2.4 --notes-file tmp/release/v1.2.4/notes.md"
 	assetUploadCall   = "gh release upload v1.2.4 tmp/release/v1.2.4/release-record.json --repo o/r"
 	assetGetCall      = "gh release download v1.2.4 --repo o/r --pattern release-record.json --output -"
@@ -41,10 +54,12 @@ const (
 	fakeSHA           = "1111111111111111111111111111111111111111"
 	fakeRecord        = "{\"record\": true}\n"
 	fakeTable         = "## Release の記録（達成）\n"
-	branchCreateCall  = "git switch -c release/v1.3.0 origin/production"
-	branchPushCall    = "git push origin release/v1.3.0"
-	defaultBranchCall = "gh repo edit --default-branch release/v1.3.0"
-	statusCall        = "git status --porcelain"
+	// previousSHA・previousObject は、最新のタグ v1.2.3 の commit と、タグの object。
+	previousSHA    = "4444444444444444444444444444444444444444"
+	previousObject = "5555555555555555555555555555555555555555"
+	// tagObject は、偽の git が打つタグの object。
+	tagObject  = "6666666666666666666666666666666666666666"
+	statusCall = "git status --porcelain"
 )
 
 var errFakeCommand = xerrors.New("fake command failed")
@@ -74,6 +89,15 @@ type fakeRunner struct {
 	refFailOn string
 	// errOn は、この表記の output の呼び出しが返す誤り。標準出力は outputs の値を一緒に返す。
 	errOn map[string]error
+	// originTags は、origin のタグ。push が成功すれば手元のタグが加わる。
+	originTags map[string]publishedrelease.RemoteTag
+	// localTags・tagBodies は、手元のタグとその本文。`git tag -a` が成功すれば加わる。
+	localTags map[string]localTag
+	tagBodies map[string]string
+	// pushLands が真なら、失敗を返す push でもタグが origin に届く。
+	pushLands bool
+	// onRecord は、record が返る前に呼ぶ。記録を待つ間に起きる変化を入れる。
+	onRecord func()
 	// recordErr は、record が返す誤り（空なら、作業ディレクトリへ記録と表を書いて達成を返す）。
 	recordErr error
 }
@@ -117,6 +141,10 @@ func (f *fakeRunner) remoteRef(ref string) (string, bool, error) {
 // record は、記録の作成の代わりに、作業ディレクトリの tmp/release/<next> へ記録と表を書き、fakeSHA を返す。
 func (f *fakeRunner) record(_ branchdecl.Branches, base, next string) (recordOut, error) {
 	f.calls = append(f.calls, "record "+base+" "+next)
+	if f.onRecord != nil {
+		f.onRecord()
+	}
+
 	if f.recordErr != nil {
 		return recordOut{}, f.recordErr
 	}
@@ -155,11 +183,72 @@ func (f *fakeRunner) run(s step) error {
 	call := s.String()
 	f.calls = append(f.calls, call)
 
-	if f.fails(call) {
+	failed := f.fails(call)
+	if !failed || (f.pushLands && s.args[0] == "push") {
+		f.apply(s)
+	}
+
+	if failed {
 		return errFakeCommand
 	}
 
 	return nil
+}
+
+// apply は、タグの作成と push を、手元と origin のタグに写す。
+func (f *fakeRunner) apply(s step) {
+	switch {
+	case s.name == "git" && s.args[0] == "tag":
+		name, sha := s.args[2], s.args[3]
+		f.addLocalTag(name, localTag{kind: "tag", object: tagObject, target: "commit", commit: sha}, "note\n")
+	case s.name == "git" && s.args[0] == "push":
+		name := strings.TrimPrefix(strings.Split(s.args[3], ":")[0], tagsPrefix)
+		f.addOriginTag(name, f.localTags[name].object, f.localTags[name].commit)
+	}
+}
+
+func (f *fakeRunner) addLocalTag(name string, tag localTag, body string) {
+	if f.localTags == nil {
+		f.localTags, f.tagBodies = map[string]localTag{}, map[string]string{}
+	}
+
+	f.localTags[name], f.tagBodies[name] = tag, body
+}
+
+func (f *fakeRunner) addOriginTag(name, object, commit string) {
+	if f.originTags == nil {
+		f.originTags = map[string]publishedrelease.RemoteTag{}
+	}
+
+	f.originTags[name] = publishedrelease.RemoteTag{Name: name, Object: object, Commit: commit}
+}
+
+// answer は、outputs に無い呼び出しの標準出力を、タグの状態から組み立てる。
+func (f *fakeRunner) answer(call string) string {
+	name := call[strings.LastIndex(call, "/")+1:]
+
+	switch {
+	case call == tagListCall:
+		var b strings.Builder
+		for _, n := range slices.Sorted(maps.Keys(f.originTags)) {
+			t := f.originTags[n]
+			fmt.Fprintf(&b, "%s\trefs/tags/%s\n%s\trefs/tags/%s^{}\n", t.Object, n, t.Commit, n)
+		}
+
+		return b.String()
+	case strings.HasPrefix(call, "git for-each-ref "+localTagFormat+" "):
+		if t, ok := f.localTags[name]; ok {
+			return strings.Join([]string{"refs/tags/" + name, t.kind, t.object, t.target, t.commit}, "\t") + "\n"
+		}
+	case strings.HasPrefix(call, "git for-each-ref "+tagContentFormat+" "):
+		return f.tagBodies[name] + "\n"
+	case strings.HasPrefix(call, "git show "):
+		return "note\n"
+	case strings.Contains(call, "/compare/"):
+		return "identical\n"
+	}
+
+	return ""
 }
 
 func (f *fakeRunner) output(name string, args ...string) (string, error) {
@@ -178,7 +267,11 @@ func (f *fakeRunner) output(name string, args ...string) (string, error) {
 		return out, nil
 	}
 
-	return f.outputs[call], nil
+	if out, ok := f.outputs[call]; ok {
+		return out, nil
+	}
+
+	return f.answer(call), nil
 }
 
 // existsCall は、remoteBranchExists の照会の控えの表記。
@@ -220,8 +313,23 @@ var otherDecl = branchdecl.Branches{
 }
 
 func taggableRunner() *fakeRunner {
-	return &fakeRunner{outputs: map[string]string{tagListCall: "v1.2.3\n", tipCall: fakeSHA + "\n", assetGetCall: fakeRecord}}
+	f := &fakeRunner{outputs: map[string]string{
+		tipCall: fakeSHA + "\n", assetGetCall: fakeRecord, previousViewCall: previousViewBody,
+		ghRepoCall: "o/r\n", remoteCall: "git@github.com:o/r.git\n", pushURLCall: "git@github.com:o/r.git\n",
+	}}
+	f.addOriginTag("v1.2.3", previousObject, previousSHA)
+
+	return f
 }
+
+// beforeRecord は、-bump で v1.2.4 を打つ実行が、線の見込みを確かめる前までに行う呼び出し。
+var beforeRecord = []string{
+	tagListCall, ghRepoCall, remoteCall, pushURLCall, previousViewCall, statusCall,
+	fetchAllCall, localBaseCall, switchCall, ffCall, tipCall, localTagCall,
+}
+
+// afterRecord は、記録の後にタグを打って push し、origin で確かめるまでの呼び出し。
+var afterRecord = []string{tagListCall, localTagCall, annotateTagCall, localTagCall, localBodyCall, noteShowCall, tagPushCall, tagListCall}
 
 // writeNote は、writeNoteFor を v1.2.4（taggableRunner の次のパッチ版）で呼ぶ。
 func writeNote(t *testing.T) {
@@ -237,15 +345,6 @@ func writeNoteFor(t *testing.T, v string) {
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, releaseNoteDir), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, notePath(v)), []byte("note\n"), 0o600))
 	t.Chdir(dir)
-}
-
-func commands(steps []step) []string {
-	got := make([]string, 0, len(steps))
-	for _, s := range steps {
-		got = append(got, s.String())
-	}
-
-	return got
 }
 
 // gitIn は、一時リポジトリに対して git を実行します。ホストの設定に左右されないよう
@@ -274,60 +373,6 @@ func newRepo(t *testing.T) string {
 	gitIn(t, dir, "fetch", "-q", "--tags", "origin")
 
 	return dir
-}
-
-func Test_latestVersion(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("数値順で比較するため v1.10.0 は v1.9.0 より新しい", func(t *testing.T) {
-			t.Parallel()
-			v, ok := latestVersion("v1.9.0\nv1.10.0\nv1.2.0\n")
-			require.True(t, ok)
-			assert.Equal(t, "v1.10.0", v.String())
-		})
-
-		t.Run("リリースタグ以外の行は無視する", func(t *testing.T) {
-			t.Parallel()
-			v, ok := latestVersion("v0.1.0\nnightly\nv1.0.0-rc1\nv0.2.0\n")
-			require.True(t, ok)
-			assert.Equal(t, "v0.2.0", v.String())
-		})
-
-		t.Run("major が大きいものを優先する", func(t *testing.T) {
-			t.Parallel()
-			v, ok := latestVersion("v2.0.0\nv1.99.99\n")
-			require.True(t, ok)
-			assert.Equal(t, "v2.0.0", v.String())
-		})
-
-		// major と minor が並んだ場合の順序が決まらないと、起点を取り違えて既存タグへ
-		// 打ち直すか、番号を飛ばした次バージョンになる。
-		t.Run("major と minor が同じなら patch が大きいものを優先する", func(t *testing.T) {
-			t.Parallel()
-			v, ok := latestVersion("v1.2.3\nv1.2.10\nv1.2.4\n")
-			require.True(t, ok)
-			assert.Equal(t, "v1.2.10", v.String())
-		})
-	})
-
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("リリースタグが 1 つも無ければ見つからないと返す", func(t *testing.T) {
-			t.Parallel()
-			_, ok := latestVersion("nightly\nv1.0.0-rc1\n")
-			assert.False(t, ok)
-		})
-
-		t.Run("出力が空でも見つからないと返す", func(t *testing.T) {
-			t.Parallel()
-			_, ok := latestVersion("")
-			assert.False(t, ok)
-		})
-	})
 }
 
 func Test_bump(t *testing.T) {
@@ -368,88 +413,6 @@ func Test_bump(t *testing.T) {
 			_, err := bump(base, "hotfix")
 			require.ErrorIs(t, err, errUnknownBump)
 			assert.Contains(t, err.Error(), "unknown -bump")
-		})
-	})
-}
-
-func Test_syncReleaseBaseSteps(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("基点のブランチを origin の最新へ揃えてからタグを取り直す", func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, []string{
-				"git fetch origin production",
-				"git switch production",
-				"git reset --hard origin/production",
-				"git fetch --tags origin",
-			}, commands(syncReleaseBaseSteps("production")))
-		})
-	})
-}
-
-func Test_tagSteps(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("固定した commit へのタグ作成 → push → GitHub Release → 記録の添付の順に並べる", func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, []string{
-				annotateTagCall,
-				tagPushCall,
-				releaseCreateCall,
-				assetUploadCall,
-			}, commands(tagSteps("o/r", "v1.2.4", fakeSHA, notePath("v1.2.4"), "tmp/release/v1.2.4/notes.md", "tmp/release/v1.2.4/release-record.json")))
-		})
-
-		t.Run("タグ本文はリリースノート、Release 本文は表を連ねた本文を指す", func(t *testing.T) {
-			t.Parallel()
-			steps := tagSteps("o/r", "v9.9.9", fakeSHA, notePath("v9.9.9"), "n.md", "r.json")
-			assert.Equal(t, ".github/release/v9.9.9.md", steps[0].args[len(steps[0].args)-1])
-			assert.Equal(t, "n.md", steps[2].args[len(steps[2].args)-1])
-		})
-
-		t.Run("タグ本文はリリースノートを見出しまでそのまま持つ", func(t *testing.T) {
-			t.Parallel()
-			dir := newRepo(t)
-			note := "# v1.2.4\n\n## 変更\n\n- 本文\n"
-			require.NoError(t, os.MkdirAll(filepath.Join(dir, releaseNoteDir), 0o750))
-			require.NoError(t, os.WriteFile(filepath.Join(dir, notePath("v1.2.4")), []byte(note), 0o600))
-
-			gitIn(t, dir, append([]string{"-c", "tag.gpgsign=false"}, tagSteps("o/r", "v1.2.4", "HEAD", notePath("v1.2.4"), "", "")[0].args...)...)
-			//nolint:gosec // 引数は本ファイル内のリテラルと t.TempDir のパス
-			got, err := exec.CommandContext(t.Context(), "git", "-C", dir, "tag", "-l", "--format=%(contents)", "v1.2.4").Output()
-			require.NoError(t, err)
-			assert.Equal(t, note, strings.TrimSuffix(string(got), "\n"))
-		})
-	})
-}
-
-func Test_branchSteps(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("base から切って push した後にデフォルトブランチを変える", func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, []string{
-				"git fetch origin production",
-				"git switch -c release/v1.3.0 origin/production",
-				"git push origin release/v1.3.0",
-				"gh repo edit --default-branch release/v1.3.0",
-			}, commands(branchSteps("production", "release/v1.3.0")))
-		})
-
-		t.Run("デフォルトブランチの切り替えは push の後に置く", func(t *testing.T) {
-			t.Parallel()
-			steps := branchSteps("production", "hotfix/v1.2.4")
-			assert.Equal(t, "git", steps[2].name)
-			assert.Equal(t, "gh", steps[3].name)
 		})
 	})
 }
@@ -680,206 +643,6 @@ func Test_remoteBranchExists(t *testing.T) {
 	})
 }
 
-func Test_listTags(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("タグを取り直してから一覧を返す", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			out, err := listTags(f.runner())
-			require.NoError(t, err)
-			assert.Equal(t, "v1.2.3\n", out)
-			assert.Equal(t, []string{fetchTagsCall, tagListCall}, f.calls)
-		})
-	})
-
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("タグを取り直せなければ一覧を見ない", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{failOn: fetchTagsCall}
-
-			_, err := listTags(f.runner())
-			require.ErrorIs(t, err, errFakeCommand)
-			assert.Equal(t, []string{fetchTagsCall}, f.calls)
-		})
-
-		t.Run("一覧を取得できなければエラーにする", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{failOn: tagListCall}
-
-			_, err := listTags(f.runner())
-			require.ErrorIs(t, err, errFakeCommand)
-		})
-	})
-}
-
-func Test_resolveExplicit(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("タグが 1 つも無ければ形だけを見て受け付ける", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{}
-
-			v, err := resolveExplicit(f.runner(), "v0.1.0")
-			require.NoError(t, err)
-			assert.Equal(t, "v0.1.0", v.String())
-			assert.Equal(t, []string{fetchTagsCall, tagListCall}, f.calls)
-		})
-
-		t.Run("最新のタグより patch が 1 つだけ新しい版を受け付ける", func(t *testing.T) {
-			t.Parallel()
-
-			v, err := resolveExplicit(taggableRunner().runner(), "v1.2.4")
-			require.NoError(t, err)
-			assert.Equal(t, "v1.2.4", v.String())
-		})
-
-		t.Run("最新のタグより新しい版を受け付ける", func(t *testing.T) {
-			t.Parallel()
-
-			v, err := resolveExplicit(taggableRunner().runner(), "v1.3.0")
-			require.NoError(t, err)
-			assert.Equal(t, "v1.3.0", v.String())
-		})
-
-		// 比較を数値で行わないと、v1.10.0 より v1.9.1 を新しいと読む。
-		t.Run("最新のタグとの比較は数値で行う", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{outputs: map[string]string{tagListCall: "v1.9.0\n"}}
-
-			_, err := resolveExplicit(f.runner(), "v1.10.0")
-			require.NoError(t, err)
-		})
-
-		t.Run("リリースタグ以外のタグは比較に使わない", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{outputs: map[string]string{tagListCall: "nightly\nv9.0.0-rc1\n"}}
-
-			_, err := resolveExplicit(f.runner(), "v0.1.0")
-			require.NoError(t, err)
-		})
-	})
-
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("空の版はタグを見ずに拒否する", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			_, err := resolveExplicit(f.runner(), "")
-			require.ErrorIs(t, err, errVersionFormat)
-			assert.Empty(t, f.calls)
-		})
-
-		t.Run("接頭辞 v を欠く版は拒否する", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			_, err := resolveExplicit(f.runner(), "1.3.0")
-			require.ErrorIs(t, err, errVersionFormat)
-			assert.Empty(t, f.calls)
-		})
-
-		t.Run("プレリリース付きの版は拒否する", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			_, err := resolveExplicit(f.runner(), "v1.3.0-rc1")
-			require.ErrorIs(t, err, errVersionFormat)
-			assert.Empty(t, f.calls)
-		})
-
-		t.Run("前後に空白を含む版は拒否する", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			_, err := resolveExplicit(f.runner(), " v1.3.0")
-			require.ErrorIs(t, err, errVersionFormat)
-			assert.Empty(t, f.calls)
-		})
-
-		t.Run("先頭に 0 を含む版は拒否する", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			_, err := resolveExplicit(f.runner(), "v1.03.0")
-			require.ErrorIs(t, err, errVersionFormat)
-			assert.Empty(t, f.calls)
-		})
-
-		// 桁あふれは Atoi が上限へ丸めるので、丸めた版を受け付けると指定と違うタグ名になる。
-		t.Run("int に収まらない桁の版は拒否する", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			_, err := resolveExplicit(f.runner(), "v99999999999999999999.0.0")
-			require.ErrorIs(t, err, errVersionFormat)
-			assert.Empty(t, f.calls)
-		})
-
-		t.Run("既に在るタグは拒否する", func(t *testing.T) {
-			t.Parallel()
-
-			_, err := resolveExplicit(taggableRunner().runner(), "v1.2.3")
-			require.ErrorIs(t, err, errVersionExists)
-			assert.Contains(t, err.Error(), "v1.2.3")
-		})
-
-		// 先頭に 0 を含む既存のタグは文字列では一致しないので、同じ版を止めるのは順序の検査だけになる。
-		t.Run("表記の違う既存のタグと同じ版は最新より新しくないとして拒否する", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{outputs: map[string]string{tagListCall: "v1.02.3\n"}}
-
-			_, err := resolveExplicit(f.runner(), "v1.2.3")
-			require.ErrorIs(t, err, errVersionNotNewer)
-		})
-
-		// 最新でないタグと同じ版も、最新より古いことより先に「既に在る」として返す。
-		t.Run("最新でない既存のタグも既に在るとして拒否する", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{outputs: map[string]string{tagListCall: "v1.0.0\nv1.2.3\n"}}
-
-			_, err := resolveExplicit(f.runner(), "v1.0.0")
-			require.ErrorIs(t, err, errVersionExists)
-		})
-
-		t.Run("最新のタグより古い版は拒否する", func(t *testing.T) {
-			t.Parallel()
-
-			_, err := resolveExplicit(taggableRunner().runner(), "v1.2.2")
-			require.ErrorIs(t, err, errVersionNotNewer)
-			assert.Contains(t, err.Error(), "v1.2.3")
-		})
-
-		t.Run("タグを取り直せなければ一覧を見ずにエラーにする", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{failOn: fetchTagsCall}
-
-			_, err := resolveExplicit(f.runner(), "v0.1.0")
-			require.ErrorIs(t, err, errFakeCommand)
-			assert.Equal(t, []string{fetchTagsCall}, f.calls)
-		})
-
-		t.Run("タグ一覧を取得できなければエラーにする", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{failOn: tagListCall}
-
-			_, err := resolveExplicit(f.runner(), "v0.1.0")
-			require.ErrorIs(t, err, errFakeCommand)
-		})
-	})
-}
-
 func Test_flagsSet(t *testing.T) {
 	t.Parallel()
 
@@ -926,114 +689,6 @@ func Test_flagsSet(t *testing.T) {
 	})
 }
 
-func Test_resolveTagVersion(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("-version が無ければ -bump で最新のタグから決める", func(t *testing.T) {
-			t.Parallel()
-
-			v, err := resolveTagVersion(taggableRunner().runner(), map[string]bool{"bump": true}, "minor", "")
-			require.NoError(t, err)
-			assert.Equal(t, "v1.3.0", v.String())
-		})
-
-		t.Run("-version があれば指定の版を返す", func(t *testing.T) {
-			t.Parallel()
-
-			v, err := resolveTagVersion((&fakeRunner{}).runner(), map[string]bool{"version": true}, "", "v0.1.0")
-			require.NoError(t, err)
-			assert.Equal(t, "v0.1.0", v.String())
-		})
-	})
-
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("-version と -bump を同時に与えるとタグを見ずに拒否する", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			_, err := resolveTagVersion(f.runner(), map[string]bool{"bump": true, "version": true}, "patch", "v1.3.0")
-			require.ErrorIs(t, err, errVersionWithBump)
-			assert.Empty(t, f.calls)
-		})
-
-		t.Run("タグが無いのに -bump だけを与えると初回の案内を返す", func(t *testing.T) {
-			t.Parallel()
-
-			_, err := resolveTagVersion((&fakeRunner{}).runner(), map[string]bool{"bump": true}, "patch", "")
-			require.ErrorIs(t, err, errNoTag)
-			assert.Contains(t, err.Error(), "make tag-version VERSION=vX.Y.Z")
-		})
-
-		t.Run("-version の検証に落ちればそのエラーを返す", func(t *testing.T) {
-			t.Parallel()
-
-			_, err := resolveTagVersion(taggableRunner().runner(), map[string]bool{"version": true}, "", "v1.2.3")
-			require.ErrorIs(t, err, errVersionExists)
-		})
-	})
-}
-
-func Test_resolveNext(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		// origin のタグを取り直さずに判定すると、他所で打たれた最新タグを見落として
-		// 既存のバージョンへ二重にタグを打つ。
-		t.Run("タグを取り直してから最新のタグを起点に次バージョンを決める", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{outputs: map[string]string{tagListCall: "v1.2.3\nv1.10.0\n"}}
-
-			current, next, err := resolveNext(f.runner(), "minor")
-			require.NoError(t, err)
-			assert.Equal(t, "v1.10.0", current.String())
-			assert.Equal(t, "v1.11.0", next.String())
-			assert.Equal(t, []string{fetchTagsCall, tagListCall}, f.calls)
-		})
-	})
-
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("タグを取り直せなければタグ一覧を見ない", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{failOn: fetchTagsCall}
-
-			_, _, err := resolveNext(f.runner(), "patch")
-			require.ErrorIs(t, err, errFakeCommand)
-			assert.Equal(t, []string{fetchTagsCall}, f.calls)
-		})
-
-		t.Run("タグ一覧を取得できなければエラーにする", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{failOn: tagListCall}
-
-			_, _, err := resolveNext(f.runner(), "patch")
-			require.ErrorIs(t, err, errFakeCommand)
-		})
-
-		t.Run("起点となるタグが無ければ初期タグを促す", func(t *testing.T) {
-			t.Parallel()
-
-			_, _, err := resolveNext((&fakeRunner{}).runner(), "patch")
-			require.ErrorIs(t, err, errNoTag)
-		})
-
-		t.Run("未知の粒度は次バージョンを決めずに返す", func(t *testing.T) {
-			t.Parallel()
-
-			_, _, err := resolveNext(taggableRunner().runner(), "hotfix")
-			require.ErrorIs(t, err, errUnknownBump)
-		})
-	})
-}
-
 // assertNoneHint は、期待する誤り want が errDefaultNotRelease のときだけ、err が NEXT=none の打ち方を示すことを確かめます。
 func assertNoneHint(t *testing.T, err, want error) {
 	t.Helper()
@@ -1051,7 +706,7 @@ func Test_runTag(t *testing.T) {
 
 		require.ErrorIs(t, runTag(f.runner(), otherDecl, []string{"-bump", "patch", "-next", "none"}), errNoReleaseNote)
 		assert.Contains(t, f.calls, "git switch main")
-		assert.Contains(t, f.calls, "git reset --hard origin/main")
+		assert.Contains(t, f.calls, "git merge --ff-only refs/remotes/origin/main")
 		assert.NotContains(t, f.calls, "git switch production")
 	})
 
@@ -1071,23 +726,8 @@ func Test_runTag(t *testing.T) {
 			f := taggableRunner()
 
 			require.NoError(t, runTag(f.runner(), testDecl, []string{"-bump", "patch", "-next", "none"}))
-			assert.Equal(t, []string{
-				fetchTagsCall,
-				tagListCall,
-				statusCall,
-				"git fetch origin production",
-				"git switch production",
-				"git reset --hard origin/production",
-				fetchTagsCall,
-				recordCall,
-				"git fetch origin production",
-				tipCall,
-				annotateTagCall,
-				tagPushCall,
-				releaseCreateCall,
-				assetUploadCall,
-				assetGetCall,
-			}, f.calls)
+			assert.Equal(t, slices.Concat(beforeRecord, []string{recordCall, baseFetchCall, tipCall}, afterRecord,
+				[]string{releaseCreateCall, assetUploadCall, assetGetCall}), f.calls)
 			notes, err := os.ReadFile("tmp/release/v1.2.4/notes.md")
 			require.NoError(t, err)
 			assert.Equal(t, "note\n\n"+fakeTable, string(notes))
@@ -1096,26 +736,20 @@ func Test_runTag(t *testing.T) {
 		//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
 		t.Run("タグが無くても -version の版で -bump と同じ順に進む", func(t *testing.T) {
 			writeNoteFor(t, "v0.1.0")
-			f := &fakeRunner{outputs: map[string]string{tipCall: fakeSHA, "gh release download v0.1.0 --repo o/r --pattern release-record.json --output -": fakeRecord}}
+			f := taggableRunner()
+			f.originTags = nil
+			f.outputs["gh release download v0.1.0 --repo o/r --pattern release-record.json --output -"] = fakeRecord
 
 			require.NoError(t, runTag(f.runner(), testDecl, []string{"-version", "v0.1.0", "-next", "none"}))
+			assert.NotContains(t, f.calls, previousViewCall)
 			assert.Equal(t, []string{
-				fetchTagsCall,
-				tagListCall,
-				statusCall,
-				"git fetch origin production",
-				"git switch production",
-				"git reset --hard origin/production",
-				fetchTagsCall,
-				"record production v0.1.0",
-				"git fetch origin production",
-				tipCall,
 				"git tag -a v0.1.0 " + fakeSHA + " --cleanup=verbatim -F .github/release/v0.1.0.md",
-				"git push origin v0.1.0",
+				"git push --no-follow-tags origin refs/tags/v0.1.0:refs/tags/v0.1.0",
 				"gh release create v0.1.0 --repo o/r --verify-tag --title v0.1.0 --notes-file tmp/release/v0.1.0/notes.md",
 				"gh release upload v0.1.0 tmp/release/v0.1.0/release-record.json --repo o/r",
-				"gh release download v0.1.0 --repo o/r --pattern release-record.json --output -",
-			}, f.calls)
+			}, slices.DeleteFunc(writes(f.calls), func(c string) bool {
+				return !strings.HasPrefix(c, "git tag -a") && !strings.HasPrefix(c, "git push") && !strings.HasPrefix(c, "gh release create") && !strings.HasPrefix(c, "gh release upload")
+			}))
 		})
 	})
 
@@ -1163,7 +797,7 @@ func Test_runTag(t *testing.T) {
 			f := taggableRunner()
 
 			require.ErrorIs(t, runTag(f.runner(), testDecl, []string{"-version", "v1.2.2", "-next", "none"}), errVersionNotNewer)
-			assert.Equal(t, []string{fetchTagsCall, tagListCall}, f.calls)
+			assert.Equal(t, []string{tagListCall}, f.calls)
 		})
 
 		// 空の -bump も指定に数えないと、-version だけが与えられたものとして黙って進む。
@@ -1183,7 +817,7 @@ func Test_runTag(t *testing.T) {
 			f := taggableRunner()
 
 			require.ErrorIs(t, runTag(f.runner(), testDecl, []string{"-next", "none"}), errUnknownBump)
-			assert.Equal(t, []string{fetchTagsCall, tagListCall}, f.calls)
+			assert.Equal(t, []string{tagListCall}, f.calls)
 		})
 
 		//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
@@ -1192,7 +826,7 @@ func Test_runTag(t *testing.T) {
 			f := taggableRunner()
 
 			require.ErrorIs(t, runTag(f.runner(), testDecl, []string{"-bump", "", "-next", "none"}), errUnknownBump)
-			assert.Equal(t, []string{fetchTagsCall, tagListCall}, f.calls)
+			assert.Equal(t, []string{tagListCall}, f.calls)
 		})
 
 		//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
@@ -1219,7 +853,7 @@ func Test_runTag(t *testing.T) {
 		t.Run("production へ合わせられなければノートを見ずにタグを打たない", func(t *testing.T) {
 			writeNote(t)
 			f := taggableRunner()
-			f.failOn = "git reset --hard origin/production"
+			f.failOn = ffCall
 
 			require.ErrorIs(t, runTag(f.runner(), testDecl, []string{"-bump", "patch", "-next", "none"}), errFakeCommand)
 			assert.NotContains(t, f.calls, annotateTagCall)
@@ -1282,11 +916,7 @@ func Test_runTag(t *testing.T) {
 			f.recordErr = errUnmet
 
 			require.ErrorIs(t, runTag(f.runner(), testDecl, []string{"-bump", "patch", "-next", "none"}), errUnmet)
-			assert.Equal(t, []string{
-				fetchTagsCall, tagListCall, statusCall,
-				"git fetch origin production", "git switch production", "git reset --hard origin/production", fetchTagsCall,
-				recordCall,
-			}, f.calls)
+			assert.Equal(t, append(slices.Clone(beforeRecord), recordCall), f.calls)
 		})
 
 		//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
@@ -1305,11 +935,7 @@ func Test_runTag(t *testing.T) {
 			f.outputs[tipCall] = strings.Repeat("2", 40) + "\n"
 
 			require.ErrorIs(t, runTag(f.runner(), testDecl, []string{"-bump", "patch", "-next", "none"}), errBaseMoved)
-			assert.Equal(t, []string{
-				fetchTagsCall, tagListCall, statusCall,
-				"git fetch origin production", "git switch production", "git reset --hard origin/production", fetchTagsCall,
-				recordCall, "git fetch origin production", tipCall,
-			}, f.calls)
+			assert.Equal(t, append(slices.Clone(beforeRecord), recordCall, baseFetchCall, tipCall), f.calls)
 		})
 
 		//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
@@ -1434,17 +1060,16 @@ func Test_runTag(t *testing.T) {
 			f := lineRunner()
 
 			require.NoError(t, run(f))
-			assert.Equal(t, []string{
-				fetchTagsCall, tagListCall, statusCall,
-				"git fetch origin production", "git switch production", "git reset --hard origin/production", fetchTagsCall,
-				ghRepoCall, remoteCall, pushURLCall, defaultReadCall, oldFetchCall, preLogCall, lineExistsCall,
-				recordCall, "git fetch origin production", tipCall,
+			assert.Equal(t, slices.Concat(beforeRecord, []string{
+				defaultReadCall, oldFetchCall, preLogCall, lineExistsCall,
+				recordCall, baseFetchCall, tipCall,
 				defaultReadCall, oldFetchCall, logCall, lineExistsCall,
-				annotateTagCall, tagPushCall, releaseCreateCall, assetUploadCall, assetGetCall,
+			}, afterRecord, []string{
+				releaseCreateCall, assetUploadCall, assetGetCall,
 				baseRefCall, defaultReadCall, oldFetchCall, logCall, lineExistsCall,
-				lineCreateCall, lineDefaultCall,
+				compareCall, lineCreateCall, lineDefaultCall,
 				defaultReadCall, lineRefCall,
-			}, f.calls)
+			}), f.calls)
 			assert.Equal(t, append(slices.Clone(published), lineCreateCall, lineDefaultCall), writes(f.calls))
 		})
 
@@ -1533,7 +1158,7 @@ func Test_runTag(t *testing.T) {
 			f.outputs[statusCall] = " M main.go\n"
 
 			require.ErrorIs(t, run(f), errDirtyWorktree)
-			assert.Equal(t, []string{fetchTagsCall, tagListCall, statusCall, "git status --short"}, f.calls)
+			assert.Equal(t, []string{tagListCall, ghRepoCall, remoteCall, pushURLCall, previousViewCall, statusCall, "git status --short"}, f.calls)
 		})
 
 		//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
@@ -1543,7 +1168,7 @@ func Test_runTag(t *testing.T) {
 			f.outputs[statusCall] = "?? x\n"
 
 			require.ErrorIs(t, runTag(f.runner(), testDecl, []string{"-bump", "patch", "-next", "none"}), errDirtyWorktree)
-			assert.NotContains(t, f.calls, "git reset --hard origin/production")
+			assert.NotContains(t, f.calls, switchCall)
 		})
 
 		publishFails := map[string]struct {
@@ -1565,6 +1190,7 @@ func Test_runTag(t *testing.T) {
 
 				err := run(f)
 				require.ErrorIs(t, err, tc.want)
+				require.ErrorIs(t, err, errReleaseIncomplete)
 				require.NotErrorIs(t, err, errLineIncomplete)
 				assert.Equal(t, tc.writes, writes(f.calls))
 			})
@@ -1716,8 +1342,9 @@ var errAPI500 = ghExit("gh: Server Error (HTTP 500)")
 
 // readCalls は、外へ書き込まないと分かっている呼び出し（照会と、基点へ合わせる手元の同期）。
 var readCalls = []string{
-	fetchTagsCall, tagListCall, statusCall, "git status --short",
-	"git fetch origin production", "git switch production", "git reset --hard origin/production",
+	fetchTagCall, tagListCall, statusCall, "git status --short",
+	fetchAllCall, baseFetchCall, localBaseCall, aheadCall, switchCall, ffCall,
+	localTagCall, localBodyCall, noteShowCall, previousViewCall, compareCall,
 	ghRepoCall, remoteCall, pushURLCall, defaultReadCall, permCall, oldFetchCall, logCall, preLogCall,
 	lineExistsCall, baseRefCall, lineRefCall, tagRefCall, recordCall, tipCall, assetGetCall,
 	tagCommitCall, tagTreeCall, releaseViewCall,
@@ -1761,177 +1388,8 @@ func lineRunner() *fakeRunner {
 	f := taggableRunner()
 	f.outputSeq = map[string][]string{defaultReadCall: {oldLine + "\n", oldLine + "\n", oldLine + "\n", "release/v1.3.0\n"}}
 	f.refs = map[string]string{baseRef: fakeSHA, lineRef: fakeSHA}
-	f.outputs[ghRepoCall] = "o/r\n"
-	f.outputs[remoteCall] = "git@github.com:o/r.git\n"
-	f.outputs[pushURLCall] = "git@github.com:o/r.git\n"
 
 	return f
-}
-
-func Test_runBranch(t *testing.T) {
-	t.Parallel()
-
-	t.Run("正常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("衝突も汚れも無ければブランチを切って push しデフォルトブランチを移す", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			require.NoError(t, runBranch(f.runner(), testDecl, []string{"-bump", "minor"}))
-			assert.Equal(t, []string{
-				fetchTagsCall,
-				tagListCall,
-				existsCall("release/v1.3.0"),
-				"git status --porcelain",
-				"git fetch origin production",
-				branchCreateCall,
-				branchPushCall,
-				defaultBranchCall,
-			}, f.calls)
-		})
-
-		t.Run("線の役割と分岐元はフラグで差し替えられる", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			require.NoError(t, runBranch(f.runner(), testDecl, []string{"-bump", "patch", "-line", "hotfix", "-base", "staging"}))
-			assert.Contains(t, f.calls, "git switch -c hotfix/v1.2.4 origin/staging")
-			assert.Contains(t, f.calls, "gh repo edit --default-branch hotfix/v1.2.4")
-		})
-
-		t.Run("線の接頭辞と既定の分岐元は宣言から読む", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			require.NoError(t, runBranch(f.runner(), otherDecl, []string{"-bump", "patch", "-line", "hotfix"}))
-			assert.Contains(t, f.calls, "git switch -c fix/v1.2.4 origin/main")
-			assert.Contains(t, f.calls, "gh repo edit --default-branch fix/v1.2.4")
-		})
-	})
-
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		t.Run("未知の線の役割では origin へ触れる前に中止する", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			err := runBranch(f.runner(), testDecl, []string{"-bump", "patch", "-line", "release/"})
-			require.ErrorIs(t, err, errUnknownLine)
-			assert.ErrorContains(t, err, "release / hotfix")
-			assert.Empty(t, f.calls)
-		})
-
-		t.Run("接頭辞を受ける -prefix は無い", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			require.ErrorContains(t, runBranch(f.runner(), testDecl, []string{"-bump", "patch", "-prefix", "hotfix"}), "failed to parse flags")
-			assert.Empty(t, f.calls)
-		})
-
-		t.Run("接頭辞の無い線の役割では origin へ触れる前に中止する", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-			decl := testDecl
-			decl.Lines = branchdecl.Lines{Release: "release/"}
-
-			require.ErrorIs(t, runBranch(f.runner(), decl, []string{"-bump", "patch", "-line", "hotfix"}), errUnknownLine)
-			assert.Empty(t, f.calls)
-		})
-
-		t.Run("宣言に基点が無ければ手順を 1 つも実行しない", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			require.ErrorIs(t, runBranch(f.runner(), branchdecl.Branches{Lines: testDecl.Lines}, []string{"-bump", "patch"}), errNoReleaseBase)
-			assert.Empty(t, f.calls)
-		})
-
-		// **「無い」と「確認できなかった」を畳むと、ここが通ってしまう。** 照会に失敗した
-		// だけで「衝突なし」と読み、取り消しの効かない手順へ進む。
-		t.Run("origin へ照会できなければ手順を 1 つも実行しない", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-			f.lsRemoteFails = true
-
-			err := runBranch(f.runner(), testDecl, []string{"-bump", "patch"})
-			require.ErrorIs(t, err, errLsRemote)
-			assert.NotContains(t, f.calls, branchCreateCall)
-			assert.NotContains(t, f.calls, branchPushCall)
-			assert.NotContains(t, f.calls, defaultBranchCall)
-		})
-
-		t.Run("解釈できないフラグでは手順を 1 つも実行しない", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-
-			err := runBranch(f.runner(), testDecl, []string{"-no-such-flag"})
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "failed to parse flags")
-			assert.Empty(t, f.calls)
-		})
-
-		// タグ不在は tag 側と原因が同じでも復旧手順が違うため、案内を差し替える。
-		t.Run("起点となるタグが無ければ初期タグ作成の案内へ差し替える", func(t *testing.T) {
-			t.Parallel()
-
-			err := runBranch((&fakeRunner{}).runner(), testDecl, []string{"-bump", "patch"})
-			require.ErrorIs(t, err, errNoTagForBranch)
-			require.NotErrorIs(t, err, errNoTag)
-			assert.Contains(t, err.Error(), "make tag-version VERSION=vX.Y.Z")
-		})
-
-		// 差し替えるのはタグ不在だけ。取得そのものの失敗まで案内へ丸めると原因が消える。
-		t.Run("タグの取得に失敗した場合は案内へ差し替えない", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{failOn: tagListCall}
-
-			err := runBranch(f.runner(), testDecl, []string{"-bump", "patch"})
-			require.ErrorIs(t, err, errFakeCommand)
-			require.NotErrorIs(t, err, errNoTagForBranch)
-		})
-
-		t.Run("origin に同名ブランチが既にあればブランチを切らずに中止する", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-			f.remoteBranches = map[string]bool{"release/v1.3.0": true}
-
-			require.ErrorIs(t, runBranch(f.runner(), testDecl, []string{"-bump", "minor"}), errBranchExists)
-			assert.NotContains(t, f.calls, "git status --porcelain")
-			assert.NotContains(t, f.calls, branchCreateCall)
-		})
-
-		t.Run("作業ツリーの状態を取得できなければブランチを切らない", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-			f.failOn = "git status --porcelain"
-
-			require.ErrorIs(t, runBranch(f.runner(), testDecl, []string{"-bump", "minor"}), errFakeCommand)
-			assert.NotContains(t, f.calls, branchCreateCall)
-		})
-
-		// 未コミットの変更を抱えたままブランチを切ると、切り替え先へ変更が付いて回る。
-		t.Run("作業ツリーが汚れていれば中止し何が汚れているかを見せる", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-			f.outputs["git status --porcelain"] = " M main.go\n"
-
-			require.ErrorIs(t, runBranch(f.runner(), testDecl, []string{"-bump", "minor"}), errDirtyWorktree)
-			assert.Contains(t, f.calls, "git status --short")
-			assert.NotContains(t, f.calls, branchCreateCall)
-		})
-
-		t.Run("ブランチを push できなければデフォルトブランチを移さない", func(t *testing.T) {
-			t.Parallel()
-			f := taggableRunner()
-			f.failOn = branchPushCall
-
-			require.ErrorIs(t, runBranch(f.runner(), testDecl, []string{"-bump", "minor"}), errFakeCommand)
-			assert.NotContains(t, f.calls, defaultBranchCall)
-		})
-	})
 }
 
 func Test_parseFlags(t *testing.T) {
@@ -2005,12 +1463,10 @@ func Test_execute(t *testing.T) {
 
 		//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
 		t.Run("branch はブランチ作成の手順へ振り分ける", func(t *testing.T) {
-			f := taggableRunner()
+			f := branchRunner()
 
 			require.NoError(t, execute(f.runner(), testDecl, []string{"branch", "-bump", "minor"}))
-			assert.Contains(t, f.calls, branchCreateCall)
-			assert.Contains(t, f.calls, branchPushCall)
-			assert.Contains(t, f.calls, defaultBranchCall)
+			assert.Equal(t, []string{lineCreateCall, lineDefaultCall}, writes(f.calls))
 		})
 
 		// ヘルプを異常終了にすると、同じリポジトリの他ツールと終了コードが食い違う。
@@ -2403,13 +1859,10 @@ func resumeFixture(t *testing.T, body []byte) *fakeRunner {
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, publishedrelease.RecordAsset), body, 0o600))
 	f := taggableRunner()
-	f.outputs[tagListCall] = "v1.2.3\nv1.2.4\n"
-	f.outputs["git rev-parse --verify v1.2.4^{commit}"] = fakeSHA + "\n"
+	f.refs = map[string]string{tagRef: fakeSHA}
+	f.outputs[tagCommitCall] = fakeSHA + "\n"
 	f.outputs["git show "+fakeSHA+":.github/release/v1.2.4.md"] = "note\n"
-	f.outputs[remoteCall] = "git@github.com:o/r.git\n"
-	f.outputs[pushURLCall] = "git@github.com:o/r.git\n"
-	f.outputs["git rev-parse --verify v1.2.4^{tree}"] = resumeTree + "\n"
-	f.outputs[ghRepoCall] = "o/r\n"
+	f.outputs[tagTreeCall] = resumeTree + "\n"
 	f.outputs[assetGetCall] = string(body)
 	f.errOn = map[string]error{releaseViewCall: ghNotFound()}
 	return f
@@ -2463,7 +1916,7 @@ func Test_resumeTag(t *testing.T) {
 		t.Run(name+"ならタグにも Release にも asset にも触れない", func(t *testing.T) {
 			f := resumeFixture(t, recordWith(t, mutate))
 			require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), publishedrelease.ErrRecord)
-			assert.Equal(t, []string{fetchTagsCall, tagListCall, "git rev-parse --verify v1.2.4^{commit}", "git rev-parse --verify v1.2.4^{tree}"}, f.calls)
+			assert.Equal(t, []string{ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagCall, tagCommitCall, tagTreeCall}, f.calls)
 		})
 	}
 
@@ -2479,7 +1932,7 @@ func Test_resumeTag(t *testing.T) {
 		err := resumeTag(f.runner(), "v1.2.4")
 		require.ErrorIs(t, err, publishedrelease.ErrRecord)
 		assert.Contains(t, err.Error(), "余分な値")
-		assert.Equal(t, []string{fetchTagsCall, tagListCall, "git rev-parse --verify v1.2.4^{commit}", "git rev-parse --verify v1.2.4^{tree}"}, f.calls)
+		assert.Equal(t, []string{ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagCall, tagCommitCall, tagTreeCall}, f.calls)
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
@@ -2573,16 +2026,17 @@ func Test_resumeTag(t *testing.T) {
 		f := resumeFixture(t, metRecord(t, true, "v1.2.4", fakeSHA))
 		require.NoError(t, os.WriteFile(filepath.Join(recordDir, "v1.2.4.lock"), nil, 0o600))
 		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), errLocked)
-		for _, c := range f.calls {
-			assert.False(t, strings.HasPrefix(c, "gh "), c)
-		}
+		assert.NotContains(t, f.calls, releaseViewCall)
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
-	t.Run("タグが無ければ publishedrelease.ErrNoTag", func(t *testing.T) {
+	t.Run("手元にだけ在って origin に無いタグなら、Release に触れず、同じ版の tag-version を示す", func(t *testing.T) {
 		f := resumeFixture(t, metRecord(t, true, "v1.2.4", fakeSHA))
-		f.outputs[tagListCall] = "v1.2.3\n"
-		require.ErrorIs(t, resumeTag(f.runner(), "v1.2.4"), publishedrelease.ErrNoTag)
+		f.refs = nil
+		err := resumeTag(f.runner(), "v1.2.4")
+		require.ErrorIs(t, err, publishedrelease.ErrNoTag)
+		assert.Contains(t, err.Error(), "make tag-version VERSION=v1.2.4")
+		assert.NotContains(t, f.calls, releaseViewCall)
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
@@ -2795,6 +2249,15 @@ func Test_verifyLine(t *testing.T) {
 		assert.Equal(t, []string{defaultReadCall, lineRefCall}, f.calls)
 	})
 
+	//nolint:paralleltest // log の出力先を変えるため並列化不可
+	t.Run("手元のブランチを移さず、新しい線へ移る git の命令を出す", func(t *testing.T) {
+		var buf strings.Builder
+		log.SetOutput(&buf)
+		t.Cleanup(func() { log.SetOutput(os.Stderr) })
+		require.NoError(t, verifyLine(verified().runner(), "o/r", "release/v1.3.0", fakeSHA))
+		assert.Contains(t, buf.String(), "git fetch origin\n  git switch release/v1.3.0\n")
+	})
+
 	t.Run("デフォルトブランチが違えば期待と観測を出して errLineMismatch", func(t *testing.T) {
 		t.Parallel()
 		f := verified()
@@ -2863,13 +2326,15 @@ func Test_afterTagError(t *testing.T) {
 		assert.NotContains(t, err.Error(), "tag-line-resume")
 	})
 
-	t.Run("予定の線が在れば、make branch-* が同じ名前の線を作れないことを添える", func(t *testing.T) {
+	t.Run("予定の線が別の commit に在るときだけ、make branch-* が同じ名前の線を作れないことを添える", func(t *testing.T) {
 		t.Parallel()
-		for _, e := range []error{errLineHead, errLineBlocked} {
-			err := afterTagError(xerrors.Wrap(e, "x"), "v1.2.4", "minor")
-			require.ErrorIs(t, err, errLineDecision)
-			assert.Contains(t, err.Error(), "make branch-minor は同じ名前の線を作れません")
-		}
+		err := afterTagError(xerrors.Wrap(errLineHead, "x"), "v1.2.4", "minor")
+		require.ErrorIs(t, err, errLineDecision)
+		assert.Contains(t, err.Error(), "make branch-minor は同じ名前の線を作れません")
+
+		err = afterTagError(xerrors.Wrap(errLineBlocked, "x"), "v1.2.4", "minor")
+		require.ErrorIs(t, err, errLineDecision)
+		assert.NotContains(t, err.Error(), "make branch-")
 	})
 
 	t.Run("予定の線が別の commit に在れば、branch-* も tag-line-resume も示さず人の判断を求める", func(t *testing.T) {
@@ -3152,19 +2617,27 @@ func Test_createLine(t *testing.T) {
 
 	const exists = "gh: Reference already exists (HTTP 422)"
 
+	t.Run("commit が基点から届くことを確かめられなければ、線を作らない", func(t *testing.T) {
+		t.Parallel()
+		f := lineRunner()
+		f.outputs[compareCall] = "ahead\n"
+		require.ErrorIs(t, createLine(f.runner(), testLine), errNotReachable)
+		assert.Equal(t, []string{compareCall}, f.calls)
+	})
+
 	t.Run("作成できればそれだけで返る", func(t *testing.T) {
 		t.Parallel()
 		f := lineRunner()
-		require.NoError(t, createLine(f.runner(), "o/r", "release/v1.3.0", fakeSHA))
-		assert.Equal(t, []string{lineCreateCall}, f.calls)
+		require.NoError(t, createLine(f.runner(), testLine))
+		assert.Equal(t, []string{compareCall, lineCreateCall}, f.calls)
 	})
 
 	t.Run("状態 422 で拒まれ、線がタグの commit に在れば作成済みとして続ける", func(t *testing.T) {
 		t.Parallel()
 		f := lineRunner()
 		_ = apiFails(f, http.StatusUnprocessableEntity, exists)
-		require.NoError(t, createLine(f.runner(), "o/r", "release/v1.3.0", fakeSHA))
-		assert.Equal(t, []string{lineCreateCall, lineRefCall}, f.calls)
+		require.NoError(t, createLine(f.runner(), testLine))
+		assert.Equal(t, []string{compareCall, lineCreateCall, lineRefCall}, f.calls)
 	})
 
 	t.Run("状態 422 で拒まれ、線が別の commit なら期待と観測を出して errLineHead", func(t *testing.T) {
@@ -3172,7 +2645,7 @@ func Test_createLine(t *testing.T) {
 		f := lineRunner()
 		_ = apiFails(f, http.StatusUnprocessableEntity, exists)
 		f.refs[lineRef] = strings.Repeat("2", 40)
-		err := createLine(f.runner(), "o/r", "release/v1.3.0", fakeSHA)
+		err := createLine(f.runner(), testLine)
 		require.ErrorIs(t, err, errLineHead)
 		assert.Contains(t, err.Error(), "期待 "+fakeSHA+"・観測 "+strings.Repeat("2", 40))
 	})
@@ -3182,7 +2655,7 @@ func Test_createLine(t *testing.T) {
 		f := lineRunner()
 		injected := apiFails(f, http.StatusUnprocessableEntity, "gh: Object does not exist (HTTP 422)")
 		delete(f.refs, lineRef)
-		err := createLine(f.runner(), "o/r", "release/v1.3.0", fakeSHA)
+		err := createLine(f.runner(), testLine)
 		require.ErrorIs(t, err, injected)
 		require.NotErrorIs(t, err, errLineHead)
 		assert.Contains(t, err.Error(), "Object does not exist")
@@ -3193,7 +2666,7 @@ func Test_createLine(t *testing.T) {
 		f := lineRunner()
 		injected := apiFails(f, http.StatusUnprocessableEntity, exists)
 		f.refFailOn = lineRef
-		err := createLine(f.runner(), "o/r", "release/v1.3.0", fakeSHA)
+		err := createLine(f.runner(), testLine)
 		require.ErrorIs(t, err, injected)
 		require.ErrorIs(t, err, publishedrelease.ErrRemoteRef)
 	})
@@ -3202,10 +2675,10 @@ func Test_createLine(t *testing.T) {
 		t.Parallel()
 		f := lineRunner()
 		injected := apiFails(f, http.StatusForbidden, "gh: Resource not accessible by integration (HTTP 403)")
-		err := createLine(f.runner(), "o/r", "release/v1.3.0", fakeSHA)
+		err := createLine(f.runner(), testLine)
 		require.ErrorIs(t, err, injected)
 		assert.Contains(t, err.Error(), "HTTP 403")
-		assert.Equal(t, []string{lineCreateCall}, f.calls)
+		assert.Equal(t, []string{compareCall, lineCreateCall}, f.calls)
 	})
 
 	// 状態は状態行で決める。診断の文に「(HTTP 422)」が混じっていても、作成済みとして読まない。
@@ -3213,9 +2686,9 @@ func Test_createLine(t *testing.T) {
 		t.Parallel()
 		f := lineRunner()
 		injected := apiFails(f, http.StatusInternalServerError, "gh: upstream said (HTTP 422) but failed (HTTP 500)")
-		err := createLine(f.runner(), "o/r", "release/v1.3.0", fakeSHA)
+		err := createLine(f.runner(), testLine)
 		require.ErrorIs(t, err, injected)
-		assert.Equal(t, []string{lineCreateCall}, f.calls)
+		assert.Equal(t, []string{compareCall, lineCreateCall}, f.calls)
 	})
 
 	t.Run("状態行が無く、診断にだけ (HTTP 422) があれば、線を照会せずにその誤り", func(t *testing.T) {
@@ -3223,9 +2696,9 @@ func Test_createLine(t *testing.T) {
 		f := lineRunner()
 		injected := ghExit(exists)
 		f.errOn = map[string]error{lineCreateCall: injected}
-		err := createLine(f.runner(), "o/r", "release/v1.3.0", fakeSHA)
+		err := createLine(f.runner(), testLine)
 		require.ErrorIs(t, err, injected)
-		assert.Equal(t, []string{lineCreateCall}, f.calls)
+		assert.Equal(t, []string{compareCall, lineCreateCall}, f.calls)
 	})
 }
 
@@ -3239,7 +2712,7 @@ func Test_cutLine(t *testing.T) {
 		require.NoError(t, cutLine(f.runner(), testDecl, testLine))
 		assert.Equal(t, []string{
 			baseRefCall, defaultReadCall, oldFetchCall, logCall, lineExistsCall,
-			lineCreateCall, lineDefaultCall, defaultReadCall, lineRefCall,
+			compareCall, lineCreateCall, lineDefaultCall, defaultReadCall, lineRefCall,
 		}, f.calls)
 	})
 
@@ -3272,8 +2745,8 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 }
 
 const (
-	tagCommitCall   = "git rev-parse --verify v1.2.4^{commit}"
-	tagTreeCall     = "git rev-parse --verify v1.2.4^{tree}"
+	tagCommitCall   = "git rev-parse --verify refs/tags/v1.2.4^{commit}"
+	tagTreeCall     = "git rev-parse --verify refs/tags/v1.2.4^{tree}"
 	releaseViewCall = "gh release view v1.2.4 --repo o/r --json tagName,isDraft,assets"
 	releaseViewBody = `{"tagName":"v1.2.4","isDraft":false,"assets":[{"name":"release-record.json"}]}`
 )
@@ -3320,15 +2793,15 @@ func Test_runner_published(t *testing.T) {
 		assert.True(t, found)
 		assert.Equal(t, fakeSHA, sha)
 
-		require.NoError(t, r.FetchTags())
-		assert.Equal(t, []string{"gh x", tagRefCall, fetchTagsCall}, f.calls)
+		require.NoError(t, r.FetchTag("v1.2.4"))
+		assert.Equal(t, []string{"gh x", tagRefCall, fetchTagCall}, f.calls)
 	})
 
 	t.Run("タグを取り寄せられなければその誤り", func(t *testing.T) {
 		t.Parallel()
 		f := lineRunner()
-		f.failOn = fetchTagsCall
-		require.ErrorIs(t, f.runner().published().FetchTags(), errFakeCommand)
+		f.failOn = fetchTagCall
+		require.ErrorIs(t, f.runner().published().FetchTag("v1.2.4"), errFakeCommand)
 	})
 }
 
@@ -3341,7 +2814,7 @@ func Test_advanceLine(t *testing.T) {
 		require.NoError(t, advanceLine(f.runner(), testDecl, testLine, true))
 		assert.Equal(t, []string{
 			lineRefCall, defaultReadCall, baseRefCall, oldFetchCall, logCall, permCall,
-			lineCreateCall, lineDefaultCall, defaultReadCall, lineRefCall,
+			compareCall, lineCreateCall, lineDefaultCall, defaultReadCall, lineRefCall,
 		}, f.calls)
 	})
 
@@ -3417,10 +2890,10 @@ func Test_resumeLine(t *testing.T) {
 		f := fixture(t)
 		require.NoError(t, resumeLine(f.runner(), testDecl, "production", "v1.2.4", "minor"))
 		assert.Equal(t, []string{
-			statusCall, ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagsCall, tagCommitCall, tagTreeCall,
+			statusCall, ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagCall, tagCommitCall, tagTreeCall,
 			releaseViewCall, assetGetCall,
 			lineRefCall, defaultReadCall, baseRefCall, oldFetchCall, logCall, permCall,
-			lineCreateCall, lineDefaultCall, defaultReadCall, lineRefCall,
+			compareCall, lineCreateCall, lineDefaultCall, defaultReadCall, lineRefCall,
 		}, f.calls)
 		noRewrite(t, f)
 		assert.NoFileExists(t, filepath.Join(recordDir, "v1.2.4.lock"))
@@ -3432,7 +2905,7 @@ func Test_resumeLine(t *testing.T) {
 		lineExists(f)
 		require.NoError(t, resumeLine(f.runner(), testDecl, "production", "v1.2.4", "minor"))
 		assert.Equal(t, []string{
-			statusCall, ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagsCall, tagCommitCall, tagTreeCall,
+			statusCall, ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagCall, tagCommitCall, tagTreeCall,
 			releaseViewCall, assetGetCall,
 			lineRefCall, defaultReadCall, oldFetchCall, logCall, permCall,
 			lineDefaultCall, defaultReadCall, lineRefCall,
@@ -3475,7 +2948,7 @@ func Test_resumeLine(t *testing.T) {
 		f.outputs[permCall] = `{"admin":false,"push":false}`
 		require.NoError(t, resumeLine(f.runner(), testDecl, "production", "v1.2.4", "minor"))
 		assert.Equal(t, []string{
-			statusCall, ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagsCall, tagCommitCall, tagTreeCall,
+			statusCall, ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagCall, tagCommitCall, tagTreeCall,
 			releaseViewCall, assetGetCall,
 			lineRefCall, defaultReadCall, defaultReadCall, lineRefCall,
 		}, f.calls)
@@ -3711,6 +3184,8 @@ func Test_parseTagFlags(t *testing.T) {
 			"-resume と -bump の同時指定":         {[]string{"-resume", "v1.2.4", "-bump", "patch"}, errResumeFlags},
 			"-resume-line と -version の同時指定": {[]string{"-resume-line", "v1.2.4", "-version", "v1.2.4", "-next", "minor"}, errResumeLineFlags},
 			"-resume-line で none":           {[]string{"-resume-line", "v1.2.4", "-next", "none"}, errNextKind},
+			"-abandon と -bump の同時指定":        {[]string{"-bump", "patch", "-next", "none", "-abandon", "v1.2.3"}, errAbandonFlags},
+			"-abandon と -resume の同時指定":      {[]string{"-resume", "v1.2.4", "-abandon", "v1.2.3"}, errAbandonFlags},
 			"ヘルプ要求":                         {[]string{"-h"}, errHelpRequested},
 			"フラグの後の余分な引数":                   {[]string{"-version", "v1.2.4", "-next", "none", "stray", "-resume", "v1.2.3"}, errExtraArgs},
 		} {

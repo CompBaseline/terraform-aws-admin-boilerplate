@@ -272,7 +272,11 @@ func Test_recorder_record(t *testing.T) {
 			} else {
 				require.ErrorIs(t, err, c.want)
 			}
-			rec, err := readRecord(filepath.Join(fx.c.dir, publishedrelease.RecordAsset))
+			name := publishedrelease.RecordAsset
+			if c.want != nil {
+				name = unmetRecordFile
+			}
+			rec, err := readRecord(filepath.Join(fx.c.dir, name))
 			require.NoError(t, err)
 			assert.Equal(t, c.want == nil, rec.Met)
 		})
@@ -284,7 +288,7 @@ func Test_recorder_record(t *testing.T) {
 		setArtifact(t, fx.api, driftID, 5, "drift-records-1", map[string]string{"d.json": driftJSON("admin-workload", treeSHA, "drift")})
 		_, err := fx.c.record(recordDecl, "production", "v1.0.0")
 		require.ErrorIs(t, err, errUnmet)
-		rec, err := readRecord(filepath.Join(fx.c.dir, publishedrelease.RecordAsset))
+		rec, err := readRecord(filepath.Join(fx.c.dir, unmetRecordFile))
 		require.NoError(t, err)
 		assert.False(t, rec.Met)
 	})
@@ -913,9 +917,27 @@ func Test_recorder_write(t *testing.T) {
 		c := recorder{dir: t.TempDir()}
 		_, err := c.write(releaserecord.Record{Met: false}, "note\n")
 		require.ErrorIs(t, err, errUnmet)
-		assert.FileExists(t, filepath.Join(c.dir, publishedrelease.RecordAsset))
-		assert.FileExists(t, filepath.Join(c.dir, tableFile))
+		assert.FileExists(t, filepath.Join(c.dir, unmetRecordFile))
+		assert.FileExists(t, filepath.Join(c.dir, unmetTableFile))
 		assert.NoFileExists(t, filepath.Join(c.dir, "notes.md"))
+	})
+
+	// 前の実行が push したタグが後から届くと、その Release を揃えるのに、前の達成の記録が要る。
+	t.Run("未達の記録は、前の実行の達成の記録と表と本文を書き換えない", func(t *testing.T) {
+		t.Parallel()
+		c := recorder{dir: t.TempDir()}
+		kept := []string{publishedrelease.RecordAsset, tableFile, "notes.md"}
+		for _, name := range kept {
+			require.NoError(t, os.WriteFile(filepath.Join(c.dir, name), []byte("前の達成"), 0o600))
+		}
+		_, err := c.write(releaserecord.Record{Met: false}, "note\n")
+		require.ErrorIs(t, err, errUnmet)
+		assert.Contains(t, err.Error(), unmetRecordFile)
+		for _, name := range kept {
+			got, err := os.ReadFile(filepath.Join(c.dir, name))
+			require.NoError(t, err)
+			assert.Equal(t, "前の達成", string(got), name)
+		}
 	})
 }
 

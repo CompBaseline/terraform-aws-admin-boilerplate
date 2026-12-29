@@ -62,7 +62,7 @@ func (f *fakeRelease) runner() publishedrelease.Runner {
 
 			return sha, ok, nil
 		},
-		FetchTags: func() error { return nil },
+		FetchTag: func(string) error { return nil },
 	}
 }
 
