@@ -20,7 +20,6 @@ import (
 
 const applyFile = ".github/workflows/apply.yaml"
 
-// goodFacts は、条件をすべて満たす事実。
 func goodFacts() createdFacts {
 	run := lifeRun(1, 0, "a")
 	run.Path = applyFile

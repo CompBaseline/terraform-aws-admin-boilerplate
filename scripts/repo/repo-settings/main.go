@@ -600,7 +600,7 @@ func drift(ctx context.Context, root string, c githubClient, repo string, out io
 
 // syncSettings は drift と同じ差分を、only が指す側について GitHub への書き込みで解消します。
 // 要求はすべて組んでから送ります。ただし、立ち上げ中の env のデプロイブランチを許すパターンは、ほかの要求を送った後に作成を確かめて
-// から（[addWithheld]）、その ruleset はブランチを作ってから（[holdRuleset]）送ります。宣言に無い ruleset と environment は消しません。
+// から送り（[addWithheld]）、まだ無い ruleset はブランチを作るまで作りません（[holdRuleset]）。宣言に無い ruleset と environment は消しません。
 func syncSettings(ctx context.Context, root string, c githubClient, repo, only string, out io.Writer) error {
 	if only == onlyVulnerabilityReporting {
 		return syncVulnerabilityReporting(ctx, root, c, repo, out)

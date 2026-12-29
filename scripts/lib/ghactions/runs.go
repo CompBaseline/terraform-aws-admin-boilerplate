@@ -145,8 +145,7 @@ func listRuns(a API, rel string, q url.Values, accept func(Run) bool) ([]Run, er
 	return all, nil
 }
 
-// appendRuns は、頁の行 rows を all に足して返します。id・attempt・status の欠けた行と、accept が偽の行と、seen に在る run は [ErrAPI]。
-// seen には足した run の id を記す。
+// appendRuns は、id・attempt・status の欠けた行と、accept が偽の行と、seen に在る run を [ErrAPI] とします。
 func appendRuns(all, rows []Run, path string, accept func(Run) bool, seen map[int64]bool) ([]Run, error) {
 	for _, r := range rows {
 		if r.ID < 1 || r.RunAttempt < 1 || r.Status == "" || !accept(r) || seen[r.ID] {

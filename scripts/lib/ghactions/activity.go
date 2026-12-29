@@ -27,11 +27,11 @@ type Activity struct {
 	Type   string    `json:"activity_type"`
 }
 
-// Activities は、名前が branch のブランチの更新の記録を、古い順に、最初の作成からすべて返します。消えたブランチの記録も返す。
+// Activities は、名前が branch のブランチの更新の記録を、古い順に、最初の作成から返します。消えたブランチの記録も返す。
 // その名前のブランチが一度も無ければ0件で、在るはずのブランチの0件を読めたと扱うかは呼び手が決める。
 //
-// この一覧の応答は件数を持たない。読み切れたことは、記録がつながっていることで確かめる: 最初の行が作成で、どの行の Before も前の行の
-// After と同じ。古い記録が消えているか、途中の行が欠けていれば [ErrAPI]。最後の行が今の先頭かは見ない。
+// この一覧の応答は件数を持たない。最初の行が作成でないか、行の Before が前の行の After と違うか、時刻が戻れば [ErrAPI]。欠けた行の前後が
+// たまたまつながる場合は見分けられず、最後の行が今の先頭かも見ない。
 func Activities(a API, branch string) ([]Activity, error) {
 	ref := "refs/heads/" + branch
 	c := newPageCursor(a, "/activity?", url.Values{"ref": {ref}, "direction": {"asc"}, "per_page": {"100"}})

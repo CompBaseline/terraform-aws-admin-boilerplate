@@ -20,14 +20,12 @@ var (
 // createdFacts は、作成したデプロイブランチについて GitHub と木から読んだ事実。どれも読み切れたものだけを持つ。
 type createdFacts struct {
 	life branchLife
-	// tip は、いまの先頭の commit。
-	tip string
+	tip  string
 	// ruleset は、宣言の ruleset と実態の違いと、観測できなかった欄。
 	ruleset []string
 	// line は、作成した commit が線の検証（と、在れば取り除きの検証）を満たさない理由。満たせば nil。
-	line error
-	runs lifeRuns
-	// applyFile は、env の apply の workflow のファイル。
+	line      error
+	runs      lifeRuns
 	applyFile string
 	// pulls は、この名前のブランチを base とする、merge 済みの Pull Request の番号。
 	pulls []int
@@ -109,7 +107,6 @@ func writeRecreate(out io.Writer, branch string, f createdFacts) {
 		branch, branch, strings.Join(runNumbers(f.runs), "・"))
 }
 
-// runNumbers は、分けた run のすべての番号を、小さい順に返します。
 func runNumbers(s lifeRuns) []string {
 	var ids []int64
 	for _, r := range slices.Concat(s.created, s.promoted, s.stray) {
@@ -142,7 +139,7 @@ func readCreatedFacts(ctx context.Context, root string, c githubClient, repo str
 	if f.ruleset, err = rulesetProblems(ctx, root, c, repo, d.Branch); err != nil {
 		return f, err
 	}
-	// ruleset が効いていると分かった後に読み直す。前に読んだ記録では、その間の、保護の無い更新を見落とす。
+	// ruleset の実態を読んだ後に読み直す。前に読んだ記録では、その間の、保護の無い更新を見落とす。
 	if f.life, err = readLife(a, d.Branch); err != nil {
 		return f, err
 	}
@@ -171,7 +168,7 @@ func readLife(a ghactions.API, branch string) (branchLife, error) {
 	return lifeOf(branch, all)
 }
 
-// applyFileOf は、root の木で、env の apply の environment を使う workflow のファイルを返します。ちょうど1件でなければ errNoApplyFile。
+// applyFileOf は、root の木で、env の apply の environment を使う workflow のファイルを返します。env のものがちょうど1件でなければ errNoApplyFile。
 func applyFileOf(root, env string) (string, error) {
 	b, err := readBranches(root)
 	if err != nil {

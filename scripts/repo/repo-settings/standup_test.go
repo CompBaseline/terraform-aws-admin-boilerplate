@@ -640,8 +640,6 @@ func Test_checkNamedMark(t *testing.T) {
 	}
 }
 
-// Test_loadDesired_bringingUp は、鍵を消した宣言で、常設の承認者だけが残ることと、名指しの無い宣言が保留のパターンを持たないことを
-// 確かめます。
 func Test_loadDesired_bringingUp(t *testing.T) {
 	t.Parallel()
 	load := func(t *testing.T, envs string) (reviewed, withheld []string) {
