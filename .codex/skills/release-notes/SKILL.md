@@ -10,7 +10,7 @@ This skill defines the work procedure for generating a Japanese release note tha
 
 **This file is a contract, not a description.** When `scripts/release/release` creates a tag, it reads the file as
 the tag body with `git tag -a <v> -F .github/release/<v>.md`, and also makes it the GitHub Release body with
-`gh release create --notes-file` (`notePath` / `tagSteps` in `scripts/release/release/main.go`).
+`gh release create --notes-file` (`notePath` / `createTagStep` / `createStep` in `scripts/release/release`).
 **Without it, the tag cannot be created.**
 
 The existing notes in `.github/release/` are the model for shape and style. If there are none, this run's note becomes the model from then on.
@@ -34,7 +34,7 @@ This skill **MUST ask the user immediately after invocation** to confirm two val
 4. Validate that the answer matches `^v[0-9]+\.[0-9]+\.[0-9]+$` and that the tag is on origin, resolves to a commit, and is an ancestor of HEAD. Use it as `<FROM_TAG>`.
 
 **When there is no tag at all (the first release)**, offer `origin/production` as the comparison-base candidate
-instead of steps 3-4 above. Once it is chosen, confirm reachability with `git merge-base --is-ancestor origin/production HEAD`. Tags are created at the tip of `production` (`tagSteps` in `scripts/release/release`), so
+instead of steps 3-4 above. Once it is chosen, confirm reachability with `git merge-base --is-ancestor origin/production HEAD`. Tags are created at the tip of `production` (`newTag` in `scripts/release/release`), so
 the tip of a `production` that has never been released stands for "the previous release". Read the chosen ref as
 `<FROM_TAG>` in what follows, and write 「初回のリリースで、比較元は `production` の `<短い SHA>`」 in the
 `概要` section. `<NEW_VERSION>` cannot be computed by incrementing an existing tag, so recommend the candidate derived
