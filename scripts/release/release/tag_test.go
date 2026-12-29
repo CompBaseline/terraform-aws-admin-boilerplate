@@ -20,7 +20,7 @@ const otherSHA = "2222222222222222222222222222222222222222"
 // ourTag は、偽の git が fakeSHA に打つタグ。
 var ourTag = localTag{kind: "tag", object: tagObject, target: "commit", commit: fakeSHA}
 
-// remoteNames は、名前だけを持つ origin のタグを返す。
+// remoteNames は、どれも前の版の object と commit を持つ origin のタグを返す。
 func remoteNames(names ...string) []publishedrelease.RemoteTag {
 	tags := make([]publishedrelease.RemoteTag, 0, len(names))
 	for _, n := range names {
@@ -215,8 +215,6 @@ func Test_newTag(t *testing.T) {
 	}
 }
 
-// TestAbandonSkipsOnlyPrevious は、-abandon が飛ばすのが前の版の欠けの確かめだけであることを見る。
-//
 //nolint:paralleltest // t.Chdir を使うため並列化不可
 func TestAbandonSkipsOnlyPrevious(t *testing.T) {
 	version := []string{"-version", "v1.2.4", "-next", "minor"}

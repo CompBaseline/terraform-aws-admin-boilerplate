@@ -14,7 +14,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// tagTarget は、打つ版 next と、それを決めたときの origin の最新のタグ latest。タグが1つも無ければ hasLatest は偽。
+// tagTarget は、打つ版 next と、それを決めたときの origin の最新のタグ latest。版として読めるタグが無ければ hasLatest は偽。
 type tagTarget struct {
 	next      version
 	latest    publishedrelease.RemoteTag
@@ -193,7 +193,6 @@ func latestTag(tags []publishedrelease.RemoteTag) (version, publishedrelease.Rem
 	return last.v, last.tag, true
 }
 
-// findTag は、tags から名前が name のタグを返す。
 func findTag(tags []publishedrelease.RemoteTag, name string) (publishedrelease.RemoteTag, bool) {
 	i := slices.IndexFunc(tags, func(t publishedrelease.RemoteTag) bool { return t.Name == name })
 	if i < 0 {

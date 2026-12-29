@@ -105,7 +105,7 @@ type recorder struct {
 }
 
 // record は、基点の先頭の commit を固定し、検査と drift を起動して待ち、結果を宣言と突き合わせる。未達なら記録を
-// 書いたうえで errUnmet を返す。同じ版の実行を1つに限るロックは、呼び手（runTag）が公開まで持つ。
+// 書いたうえで errUnmet を返す。同じ版の実行を1つに限るロックは、呼び手（newTag）が持つ。
 func (c recorder) record(decl branchdecl.Branches, base, next string) (recordOut, error) {
 	if err := c.checkPermission(); err != nil {
 		return recordOut{}, err
