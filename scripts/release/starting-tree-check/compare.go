@@ -196,8 +196,8 @@ func dig(v any, keys ...string) any {
 func firstDifference(at string, want, got any) string {
 	switch w := want.(type) {
 	case map[string]any:
-		g, _ := got.(map[string]any)
-		if k, ok := differingKey(w, g); ok && g != nil {
+		g, isMap := got.(map[string]any)
+		if k, ok := differingKey(w, g); ok && isMap {
 			return firstDifference(at+"."+k, w[k], g[k])
 		}
 	case []any:

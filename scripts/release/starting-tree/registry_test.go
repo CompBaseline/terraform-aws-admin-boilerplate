@@ -64,10 +64,11 @@ func Test_alwaysDenied(t *testing.T) {
 		src, name string
 		denied    bool
 	}{
-		"常に拒否を確かめる種別":    {`Kind{Name: OpsPlan, AssumeDeniedFrom: DeniedAlways}`, "OpsPlan", true},
-		"後から確かめる種別":      {`Kind{Name: OpsPlan, AssumeDeniedFrom: DeniedAfterStage2}`, "OpsPlan", false},
-		"拒否を持たない種別":      {`Kind{Name: Plan, EnvRole: "x"}`, "Plan", false},
-		"key の無い要素は読まない": {`Kind{DeniedAlways}`, "", false},
+		"常に拒否を確かめる種別":            {`Kind{Name: OpsPlan, AssumeDeniedFrom: DeniedAlways}`, "OpsPlan", true},
+		"後から確かめる種別":              {`Kind{Name: OpsPlan, AssumeDeniedFrom: DeniedAfterStage2}`, "OpsPlan", false},
+		"拒否を持たない種別":              {`Kind{Name: Plan, EnvRole: "x"}`, "Plan", false},
+		"後の値が読めない式なら、常に拒否とは読まない": {`Kind{Name: OpsPlan, AssumeDeniedFrom: DeniedAlways, AssumeDeniedFrom: (DeniedAfterStage2)}`, "OpsPlan", false},
+		"key の無い要素は読まない":         {`Kind{DeniedAlways}`, "", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

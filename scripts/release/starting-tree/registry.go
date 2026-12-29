@@ -73,18 +73,19 @@ func alwaysDenied(lit *ast.CompositeLit) (string, token.Pos) {
 			continue
 		}
 
-		key, okKey := kv.Key.(*ast.Ident)
-
-		value, okValue := kv.Value.(*ast.Ident)
-		if !okKey || !okValue {
-			continue
-		}
+		key, _ := kv.Key.(*ast.Ident)
+		value, isIdent := kv.Value.(*ast.Ident)
 
 		switch {
-		case key.Name == "Name":
+		case key == nil:
+		case key.Name == "Name" && isIdent:
 			name = value.Name
-		case key.Name == denyField && value.Name == deniedAlways:
-			pos = value.Pos()
+		case key.Name == denyField:
+			// 同じ field が2つ在れば、後の値で決める。
+			pos = token.NoPos
+			if isIdent && value.Name == deniedAlways {
+				pos = value.Pos()
+			}
 		}
 	}
 

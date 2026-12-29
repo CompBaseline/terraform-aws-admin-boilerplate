@@ -123,6 +123,19 @@ func Test_firstDifference(t *testing.T) {
 		assert.Equal(t, "（a）", firstDifference("", map[string]any{"a": []any{1}}, map[string]any{"a": []any{}}))
 		assert.Equal(t, "（b）", firstDifference("", map[string]any{}, map[string]any{"b": 1}))
 	})
+
+	t.Run("ファイルが丸ごと無いときも、欠けた key を返す", func(t *testing.T) {
+		t.Parallel()
+
+		var gone map[string]any
+
+		assert.Equal(t, "（jobs）", firstDifference("", map[string]any{"jobs": 1}, gone))
+	})
+
+	t.Run("map でない値に替わったときは、その場所を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "（a）", firstDifference("", map[string]any{"a": map[string]any{"b": 1}}, map[string]any{"a": "x"}))
+	})
 }
 
 func Test_compareBlocks(t *testing.T) {
