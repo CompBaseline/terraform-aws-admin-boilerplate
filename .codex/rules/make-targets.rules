@@ -153,6 +153,7 @@
 # codex-forbidden: setup-host-tools-install
 # codex-forbidden: setup-labels-create
 # codex-forbidden: setup-labels-delete-all
+# codex-forbidden: setup-member-tree
 # codex-forbidden: setup-ops-ledger-env-secrets
 # codex-forbidden: setup-ops-ledger-stage2-check
 # codex-forbidden: setup-ops-notification-chatbot-role-check
@@ -223,6 +224,8 @@
 # codex-forbidden: setup-workflows-enable
 # codex-forbidden: starting-tree-bring-up-values
 # codex-forbidden: starting-tree-compare
+# codex-forbidden: starting-tree-placed
+# codex-forbidden: starting-tree-regenerate
 # codex-forbidden: starting-tree-stage
 # codex-forbidden: tag-line-resume
 # codex-forbidden: tag-major
