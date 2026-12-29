@@ -266,6 +266,11 @@ func Test_trailRecoveryFlow(t *testing.T) {
 		assert.Equal(t, []string{stepBPAShow, stepTrailDescribe, stepTrailStatus, stepBPAShow, stepIdentityUntaint, stepBPAShow, stepTrailPlan}, f.trailCalls())
 		assert.Empty(t, f.callsOf(stepCIApply))
 		assert.Empty(t, f.callsOf(stepBPADescribe))
+		for _, step := range []string{stepTrailDescribe, stepTrailStatus} {
+			calls := f.callsOf(step)
+			require.Len(t, calls, 1)
+			assert.Contains(t, calls[0], "profile=tabp-security-ci-apply region=ap-northeast-1 ")
+		}
 		assertNoSecrets(t, f.stdout.String(), trailManagement, trailBucket, trailKey, account)
 	})
 
@@ -331,6 +336,17 @@ func Test_trailRecoveryFlow(t *testing.T) {
 		assert.Empty(t, f.callsOf(stepTrailPlan))
 	})
 
+	t.Run("trail がまだ state に無ければ、VPC Block Public Access だけを対象にする", func(t *testing.T) {
+		t.Parallel()
+		f, decl := newTrailFlow(t, map[string]string{
+			stepBPAShow + ".1.out": bpaShow(t, map[string]map[string]any{bpaAddress("us-west-2"): bpaValues("us-west-2", "us-west-2", bpaMode)}, bpaAddress("us-west-2")),
+		})
+		require.NoError(t, f.trailPrepare())
+		require.NoError(t, f.step("ci-reimport-targets", "-state", f.state, "-decl", decl))
+		assert.Nil(t, f.ciState().TrailTarget)
+		assert.Equal(t, []string{"us-west-2"}, f.ciState().BPARegions)
+	})
+
 	t.Run("taint が無ければ、AWS の trail を読まず state も変えない", func(t *testing.T) {
 		t.Parallel()
 		f, decl := newTrailFlow(t, map[string]string{stepBPAShow + ".1.out": trailState(t, trailValues(), nil)})
@@ -355,6 +371,27 @@ func Test_trailRecoveryFlow_targets_failure(t *testing.T) {
 		assertTrailStateUntouched(t, f)
 	})
 
+	t.Run("VPC Block Public Access の taint が混ざっていても、宣言の外の taint で止める", func(t *testing.T) {
+		t.Parallel()
+		extra := map[string]map[string]any{bpaAddress("us-west-2"): bpaValues("us-west-2", "us-west-2", bpaMode), "aws_x.this": {}}
+		f, decl := newTrailFlow(t, map[string]string{
+			stepBPAShow + ".1.out": trailState(t, trailValues(), extra, trailAddr, bpaAddress("us-west-2"), "aws_x.this"),
+		})
+		err := f.trailSteps(decl)
+		require.ErrorIs(t, err, errIdentityOutside)
+		assert.Contains(t, err.Error(), "1 件")
+		assertTrailStateUntouched(t, f)
+	})
+
+	t.Run("宣言の形が違えば errIdentityDecl で、対象が無いものとして進まない", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newTrailFlow(t, nil)
+		decl := fileWith(t, trailDeclJSON(t, func(pp map[string]any) { delete(pp, "trail_recovery") }))
+		require.ErrorIs(t, f.trailSteps(decl), errIdentityDecl)
+		require.ErrorIs(t, f.step("ci-reimport-check", "-state", f.state), errReimportNotReady)
+		assertTrailStateUntouched(t, f)
+	})
+
 	t.Run("-decl が無ければ errUsage で、state を変えない", func(t *testing.T) {
 		t.Parallel()
 		f, _ := newTrailFlow(t, nil)
@@ -374,6 +411,8 @@ func Test_trailRecoveryFlow_targets_failure(t *testing.T) {
 		"id が名前":               func(v map[string]any) { v["id"] = "tabp-organization" },
 		"id が security のアカウント": func(v map[string]any) { v["id"] = strings.Replace(trailARN, trailManagement, account, 1) },
 		"id が別のリージョン":          func(v map[string]any) { v["id"] = strings.Replace(trailARN, "ap-northeast-1", "us-east-1", 1) },
+		"id が別の名前の trail":      func(v map[string]any) { v["id"] = trailARN + "-other" },
+		"id が別のサービス":           func(v map[string]any) { v["id"] = strings.Replace(trailARN, ":cloudtrail:", ":cloudtrail-x:", 1) },
 		"arn が id と違う":         func(v map[string]any) { v["arn"] = trailARN + "x" },
 		"arn が文字列でない":          func(v map[string]any) { v["arn"] = 1 },
 		"name が違う":             func(v map[string]any) { v["name"] = "x" },
@@ -461,6 +500,21 @@ func Test_trailRecoveryFlow_failure(t *testing.T) {
 		})
 	}
 
+	t.Run("AWS の trail が別のものなら、次の段を単独で起動しても taint を外さない", func(t *testing.T) {
+		t.Parallel()
+		f, decl := newTrailFlow(t, map[string]string{stepTrailDescribe + ".out": trailDescribe(t, map[string]any{"TrailARN": trailARN + "x"})})
+		require.ErrorIs(t, f.trailSteps(decl), errIdentityMismatch)
+		require.ErrorIs(t, f.step("ci-reimport-import", "-state", f.state, "-decl", decl), errReimportNotReady)
+		assertTrailStateUntouched(t, f)
+	})
+
+	t.Run("trail を読めなければ、記録の状態を読まない", func(t *testing.T) {
+		t.Parallel()
+		f, decl := newTrailFlow(t, map[string]string{stepTrailDescribe + ".rc": "1"})
+		require.ErrorIs(t, f.trailSteps(decl), errIdentityAWS)
+		assert.Empty(t, f.callsOf(stepTrailStatus))
+	})
+
 	t.Run("untaint が落ちれば errBPATerraform で、plan しない", func(t *testing.T) {
 		t.Parallel()
 		f, decl := newTrailFlow(t, map[string]string{stepIdentityUntaint + ".rc": "1"})
@@ -509,6 +563,18 @@ func Test_trailRecoveryFlow_failure(t *testing.T) {
 		assertTrailOnlyUntainted(t, f)
 	})
 
+	t.Run("外した後の plan が通っても、stream の値は全文にだけ残す", func(t *testing.T) {
+		t.Parallel()
+		f, decl := newTrailFlow(t, map[string]string{
+			stepTrailPlan + ".out": trailSummary(0, 0, 0, 0) + `{"@level":"info","type":"outputs","outputs":{"x":{"value":"only-in-private"}}}` + "\n",
+		})
+		require.NoError(t, f.trailSteps(decl))
+		assert.NotContains(t, f.stdout.String(), "only-in-private")
+		full, err := os.ReadFile(f.ciState().Out)
+		require.NoError(t, err)
+		assert.Contains(t, string(full), "only-in-private")
+	})
+
 	t.Run("外した後の plan が落ちれば errTrailPlan で、公開の面に値を出さず、全文には残す", func(t *testing.T) {
 		t.Parallel()
 		f, decl := newTrailFlow(t, map[string]string{
@@ -519,6 +585,7 @@ func Test_trailRecoveryFlow_failure(t *testing.T) {
 		require.ErrorIs(t, err, errTrailPlan)
 		require.ErrorIs(t, err, errBPATerraform)
 		assertNoSecrets(t, f.stdout.String()+err.Error(), trailManagement)
+		assert.Contains(t, f.stdout.String(), "診断: ")
 		assertTrailOnlyUntainted(t, f)
 		full, rerr := os.ReadFile(f.ciState().Out)
 		require.NoError(t, rerr)
@@ -616,6 +683,9 @@ func Test_trailPlanKeeps(t *testing.T) {
 		"address の無い変更が在る":       `{"@level":"info","type":"planned_change","change":{"action":"create"}}` + "\n" + trailSummary(0, 1, 0, 0),
 		"trail が別の address へ移る": `{"@level":"info","type":"planned_change","change":{"resource":{"addr":"aws_cloudtrail.x"},"previous_resource":{"addr":"` +
 			trailAddr + `"},"action":"move"}}` + "\n" + none,
+		"trail が別の address で作り直される": `{"@level":"info","type":"planned_change","change":{"resource":{"addr":"aws_cloudtrail.x"},"previous_resource":{"addr":"` +
+			trailAddr + `"},"action":"replace"}}` + "\n" + trailSummary(0, 1, 0, 1),
+		"change が object でない": `{"@level":"info","type":"planned_change","change":42}` + "\n" + none,
 	}
 	// 件数は操作に合わせ、trail の操作だけが理由で落ちる入力にする。
 	for action, summary := range map[string]string{
