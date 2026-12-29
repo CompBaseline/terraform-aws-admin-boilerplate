@@ -53,6 +53,15 @@ deny contains msg if {
 	msg := sprintf("[PLAN-ESP-00] 宣言 env_mock_roots に %s を掛ける identity root がありません", [this_package])
 }
 
+identity_roots := object.keys(object.get(data.policy_plan, ["deployment_identity_wildcard_allows", "root_values"], {}))
+
+# 木に在る root がこの package の対象から外れると、その root を見なくなるだけでなく、03 と 04 の比べる相手が欠けて差も取らなくなる。
+deny contains msg if {
+	some r in (identity_roots - roots)
+	not lib.unplaced_root(r)
+	msg := sprintf("[PLAN-ESP-00] identity root %s が、宣言 env_mock_roots で %s を掛ける root に在りません", [r, this_package])
+}
+
 files_of(root) := [f | some f in input; lib.root_name(f.path) == root]
 
 deny contains msg if {
@@ -144,9 +153,7 @@ plain_bases := {base(a) | some r in plain_roots; some a in present[r]}
 # 比べる相手の root が欠けた木では、どの env にも在る資源まで払い出す env だけの資源に見える。
 comparable if {
 	readable
-	every r in object.keys(object.get(data.policy_plan, ["deployment_identity_wildcard_allows", "root_values"], {})) - target_roots {
-		r in plain_roots
-	}
+	every r in identity_roots - target_roots { r in plain_roots }
 }
 
 in_scope(address) if startswith(address, github_oidc)

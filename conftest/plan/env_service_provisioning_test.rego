@@ -72,6 +72,8 @@ deny_with(inp, d, env) := msgs if {
 
 all_begun := {"unprovisioned_envs": []}
 
+without(env, waiting_envs) := {"unplaced_envs": [env], "unprovisioned_envs": waiting_envs}
+
 msgs_of(inp) := deny_with(inp, plan_decl, all_begun)
 
 waiting_dev(inp) := deny_with(inp, plan_decl, {"unprovisioned_envs": ["dev"]})
@@ -232,17 +234,34 @@ test_pass_new_key_of_a_common_resource if {
 test_pass_no_comparison_without_every_plain_root if {
 	d := json.patch(plan_decl, [{"op": "remove", "path": "/env_mock_roots/env-security-identity"}])
 	extra := array.concat(begun, [concat("", [oidc, "aws_iam_policy.service_extra[0]"])])
-	deny_with([file("env-admin-identity", common), file("env-dev-identity", extra), file("env-stg-identity", begun)], d, all_begun) == set()
+	deny_with([file("env-admin-identity", common), file("env-dev-identity", extra), file("env-stg-identity", begun)], d, without("security", [])) == set()
 }
 
 test_violation_presence_without_every_plain_root if {
 	d := json.patch(plan_decl, [{"op": "remove", "path": "/env_mock_roots/env-security-identity"}])
 	lost := [a | some a in begun; a != bucket]
 	inp := [file("env-admin-identity", common), file("env-dev-identity", array.concat(not_begun, [bucket])), file("env-stg-identity", lost)]
-	deny_with(inp, d, {"unprovisioned_envs": ["dev"]}) == {early("env-dev-identity", bucket), missing("env-stg-identity", bucket)}
+	deny_with(inp, d, without("security", ["dev"])) == {early("env-dev-identity", bucket), missing("env-stg-identity", bucket)}
 	overlap := json.patch(d, [{"op": "replace", "path": "/service_provisioning/other_resources", "value": [other, concat("", [oidc, "aws_iam_role.service"]), concat("", [oidc, "aws_iam_role.this"])]}])
 	both := sprintf("[PLAN-ESP-04] %saws_iam_role.service が、宣言 service_provisioning の resources と other_resources の両方に在ります", [oidc])
-	deny_with([file("env-admin-identity", common), file("env-dev-identity", begun), file("env-stg-identity", begun)], overlap, all_begun) == {both}
+	deny_with([file("env-admin-identity", common), file("env-dev-identity", begun), file("env-stg-identity", begun)], overlap, without("security", [])) == {both}
+}
+
+test_violation_placed_root_not_compared if {
+	message := "[PLAN-ESP-00] identity root env-security-identity が、宣言 env_mock_roots で plan.env_service_provisioning を掛ける root に在りません"
+	unnamed := json.patch(plan_decl, [{"op": "replace", "path": "/env_mock_roots/env-security-identity/namespaces", "value": ["plan.env_other"]}])
+	deny_with(whole, unnamed, all_begun) == {message}
+	deny_with(whole, unnamed, without("security", [])) == {message}
+	dropped := json.patch(plan_decl, [{"op": "remove", "path": "/env_mock_roots/env-security-identity"}])
+	deny_with(whole, dropped, all_begun) == {message}
+	deny_with(whole, dropped, without("security", [])) == set()
+}
+
+# 実物の宣言が並べる identity root が、すべてこの package の対象であること。
+test_declared_identity_roots_are_compared if {
+	placed := {r | some r, e in data.policy_plan.env_mock_roots; endswith(e.dir, "/identity")}
+	count(placed) > 0
+	placed - p.roots == set()
 }
 
 test_violation_unmatched_other_resource if {
@@ -251,7 +270,7 @@ test_violation_unmatched_other_resource if {
 	message := sprintf("[PLAN-ESP-04] 宣言 service_provisioning.other_resources の %s は、払い出すどの env の root にもありません。宣言から外してください", [gone])
 	deny_with(whole, d, all_begun) == {message}
 	without_dev := json.patch(d, [{"op": "remove", "path": "/env_mock_roots/env-dev-identity"}])
-	deny_with([f | some f in whole; not endswith(f.path, "/env-dev-identity.json")], without_dev, all_begun) == set()
+	deny_with([f | some f in whole; not endswith(f.path, "/env-dev-identity.json")], without_dev, without("dev", [])) == set()
 }
 
 test_violation_other_resources_overlap if {
