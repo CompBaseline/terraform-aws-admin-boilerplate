@@ -27,13 +27,15 @@ const (
 
 // 照合の誤り。
 var (
-	ErrNoTag     = xerrors.New("❌ タグがありません")
-	ErrRecord    = xerrors.New("❌ 記録が、タグと結びつく達成の記録ではありません")
-	ErrNoRelease = xerrors.New("❌ タグの Release か記録の asset がありません。先に make tag-resume で揃えてください")
-	ErrDraft     = xerrors.New("❌ タグの Release が下書きです。公開するか消すかを人が決めてから打ち直してください")
-	ErrResponse  = xerrors.New("❌ Release の応答を読めません")
-	ErrRepo      = xerrors.New("❌ git の origin と gh の対象のリポジトリが違います")
-	ErrRemoteRef = xerrors.New("❌ origin の ref を読めません")
+	ErrNoTag = xerrors.New("❌ タグがありません")
+	// ErrTagDiffers は、タグは origin に在るが、手元の同名のタグの commit と違うことを表す。
+	ErrTagDiffers = xerrors.New("❌ 手元のタグが origin のタグと違います。どちらが正しいかを人が確かめてください")
+	ErrRecord     = xerrors.New("❌ 記録が、タグと結びつく達成の記録ではありません")
+	ErrNoRelease  = xerrors.New("❌ タグの Release か記録の asset がありません。先に make tag-resume で揃えてください")
+	ErrDraft      = xerrors.New("❌ タグの Release が下書きです。公開するか消すかを人が決めてから打ち直してください")
+	ErrResponse   = xerrors.New("❌ Release の応答を読めません")
+	ErrRepo       = xerrors.New("❌ git の origin と gh の対象のリポジトリが違います")
+	ErrRemoteRef  = xerrors.New("❌ origin の ref を読めません")
 )
 
 var githubRemote = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
@@ -57,7 +59,7 @@ type Tag struct {
 }
 
 // ResolveTag は、タグ tag が origin に在り、取り寄せた手元のタグが同じ commit を指すことを確かめて返す。手元にだけ在る
-// タグは ErrNoTag。
+// タグは ErrNoTag、commit の違うタグは ErrTagDiffers。
 func ResolveTag(r Runner, tag string) (Tag, error) {
 	repo, err := ResolveRepo(r.Output)
 	if err != nil {
@@ -85,7 +87,7 @@ func ResolveTag(r Runner, tag string) (Tag, error) {
 	}
 
 	if strings.TrimSpace(local) != sha {
-		return Tag{}, xerrors.Wrapf(ErrNoTag, "手元の %s は %s、origin は %s", tag, strings.TrimSpace(local), sha)
+		return Tag{}, xerrors.Wrapf(ErrTagDiffers, "手元の %s は %s、origin は %s", tag, strings.TrimSpace(local), sha)
 	}
 
 	tree, err := r.Output("git", cmdRevParse, flagVerify, ref+"^{tree}")
@@ -108,12 +110,7 @@ func Check(r Runner, tag string) (string, string, error) {
 		return "", "", err
 	}
 
-	body, err := r.Output("gh", "release", "download", tag, flagRepo, t.Repo, "--pattern", RecordAsset, "--output", "-")
-	if err != nil {
-		return "", "", err
-	}
-
-	rec, err := ParseRecord(tag+" の "+RecordAsset, []byte(body))
+	rec, err := ReadRecord(r, t.Repo, tag)
 	if err != nil {
 		return "", "", err
 	}
@@ -123,6 +120,16 @@ func Check(r Runner, tag string) (string, string, error) {
 	}
 
 	return t.Repo, t.SHA, nil
+}
+
+// ReadRecord は、タグ tag の Release に添えた記録を読む。記録の形でなければ ErrRecord、取り寄せられなければその誤り。
+func ReadRecord(r Runner, repo, tag string) (releaserecord.Record, error) {
+	body, err := r.Output("gh", "release", "download", tag, flagRepo, repo, "--pattern", RecordAsset, "--output", "-")
+	if err != nil {
+		return releaserecord.Record{}, err
+	}
+
+	return ParseRecord(tag+" の "+RecordAsset, []byte(body))
 }
 
 // checkRelease は、タグ tag の公開済みの Release に記録の asset が添えてあることを確かめる（Lookup）。Release か

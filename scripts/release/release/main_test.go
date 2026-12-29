@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -30,30 +31,31 @@ import (
 )
 
 const (
-	tagListCall       = "git ls-remote --tags origin"
-	fetchTagCall      = "git fetch --no-tags origin refs/tags/v1.2.4:refs/tags/v1.2.4"
-	fetchAllCall      = "git fetch origin"
-	localBaseCall     = "git for-each-ref --format=%(refname) refs/heads/production"
-	aheadCall         = "git log --format=%h %s refs/remotes/origin/production..refs/heads/production"
-	switchCall        = "git switch production"
-	ffCall            = "git merge --ff-only refs/remotes/origin/production"
-	baseFetchCall     = "git fetch origin production"
-	localTagCall      = "git for-each-ref " + localTagFormat + " refs/tags/v1.2.4"
-	localBodyCall     = "git for-each-ref " + tagContentFormat + " refs/tags/v1.2.4"
-	noteShowCall      = "git show " + fakeSHA + ":.github/release/v1.2.4.md"
-	previousViewCall  = "gh release view v1.2.3 --repo o/r --json tagName,isDraft,assets"
-	previousViewBody  = `{"tagName":"v1.2.3","isDraft":false,"assets":[{"name":"release-record.json"}]}`
-	compareCall       = "gh api repos/o/r/compare/production..." + fakeSHA + "?per_page=1 --jq .status"
-	annotateTagCall   = "git tag -a v1.2.4 " + fakeSHA + " --cleanup=verbatim -F .github/release/v1.2.4.md"
-	tagPushCall       = "git push --no-follow-tags origin refs/tags/v1.2.4:refs/tags/v1.2.4"
-	releaseCreateCall = "gh release create v1.2.4 --repo o/r --verify-tag --title v1.2.4 --notes-file tmp/release/v1.2.4/notes.md"
-	assetUploadCall   = "gh release upload v1.2.4 tmp/release/v1.2.4/release-record.json --repo o/r"
-	assetGetCall      = "gh release download v1.2.4 --repo o/r --pattern release-record.json --output -"
-	recordCall        = "record production v1.2.4"
-	tipCall           = "git rev-parse --verify origin/production"
-	fakeSHA           = "1111111111111111111111111111111111111111"
-	fakeRecord        = "{\"record\": true}\n"
-	fakeTable         = "## Release の記録（達成）\n"
+	tagListCall        = "git ls-remote --tags origin"
+	fetchTagCall       = "git fetch --no-tags origin refs/tags/v1.2.4:refs/tags/v1.2.4"
+	fetchAllCall       = "git fetch origin"
+	localBaseCall      = "git for-each-ref --format=%(refname) refs/heads/production"
+	aheadCall          = "git log --format=%h %s refs/remotes/origin/production..refs/heads/production"
+	switchCall         = "git switch production"
+	ffCall             = "git merge --ff-only refs/remotes/origin/production"
+	baseFetchCall      = "git fetch origin production"
+	localTagCall       = "git for-each-ref " + localTagFormat + " refs/tags/v1.2.4"
+	localBodyCall      = "git for-each-ref " + tagContentFormat + " refs/tags/v1.2.4"
+	noteShowCall       = "git show " + fakeSHA + ":.github/release/v1.2.4.md"
+	previousViewCall   = "gh release view v1.2.3 --repo o/r --json tagName,isDraft,assets"
+	previousRecordCall = "gh release download v1.2.3 --repo o/r --pattern release-record.json --output -"
+	previousViewBody   = `{"tagName":"v1.2.3","isDraft":false,"assets":[{"name":"release-record.json"}]}`
+	compareCall        = "gh api repos/o/r/compare/production..." + fakeSHA + "?per_page=1 --jq .status"
+	annotateTagCall    = "git tag -a v1.2.4 " + fakeSHA + " --cleanup=verbatim -F .github/release/v1.2.4.md"
+	tagPushCall        = "git push --no-follow-tags origin refs/tags/v1.2.4:refs/tags/v1.2.4"
+	releaseCreateCall  = "gh release create v1.2.4 --repo o/r --verify-tag --title v1.2.4 --notes-file tmp/release/v1.2.4/notes.md"
+	assetUploadCall    = "gh release upload v1.2.4 tmp/release/v1.2.4/release-record.json --repo o/r"
+	assetGetCall       = "gh release download v1.2.4 --repo o/r --pattern release-record.json --output -"
+	recordCall         = "record production v1.2.4"
+	tipCall            = "git rev-parse --verify origin/production"
+	fakeSHA            = "1111111111111111111111111111111111111111"
+	fakeRecord         = "{\"record\": true}\n"
+	fakeTable          = "## Release の記録（達成）\n"
 	// previousSHA・previousObject は、最新のタグ v1.2.3 の commit と、タグの object。
 	previousSHA    = "4444444444444444444444444444444444444444"
 	previousObject = "5555555555555555555555555555555555555555"
@@ -96,6 +98,10 @@ type fakeRunner struct {
 	tagBodies map[string]string
 	// pushLands が真なら、失敗を返す push でもタグが origin に届く。
 	pushLands bool
+	// pushLost が真なら、成功を返す push でもタグが origin に届かない。
+	pushLost bool
+	// pushObject は、push の後に origin に現れるタグの object（空なら手元のタグと同じ）。
+	pushObject string
 	// onRecord は、record が返る前に呼ぶ。記録を待つ間に起きる変化を入れる。
 	onRecord func()
 	// recordErr は、record が返す誤り（空なら、作業ディレクトリへ記録と表を書いて達成を返す）。
@@ -200,10 +206,10 @@ func (f *fakeRunner) apply(s step) {
 	switch {
 	case s.name == "git" && s.args[0] == "tag":
 		name, sha := s.args[2], s.args[3]
-		f.addLocalTag(name, localTag{kind: "tag", object: tagObject, target: "commit", commit: sha}, "note\n")
-	case s.name == "git" && s.args[0] == "push":
+		f.addLocalTag(name, localTag{kind: "tag", object: tagObject, target: "commit", commit: sha, name: name}, "note\n")
+	case s.name == "git" && s.args[0] == "push" && !f.pushLost:
 		name := strings.TrimPrefix(strings.Split(s.args[3], ":")[0], tagsPrefix)
-		f.addOriginTag(name, f.localTags[name].object, f.localTags[name].commit)
+		f.addOriginTag(name, cmp.Or(f.pushObject, f.localTags[name].object), f.localTags[name].commit)
 	}
 }
 
@@ -238,10 +244,14 @@ func (f *fakeRunner) answer(call string) string {
 		return b.String()
 	case strings.HasPrefix(call, "git for-each-ref "+localTagFormat+" "):
 		if t, ok := f.localTags[name]; ok {
-			return strings.Join([]string{"refs/tags/" + name, t.kind, t.object, t.target, t.commit}, "\t") + "\n"
+			return strings.Join([]string{"refs/tags/" + name, t.kind, t.object, t.target, t.commit, t.name}, "\t") + "\n"
 		}
 	case strings.HasPrefix(call, "git for-each-ref "+tagContentFormat+" "):
-		return f.tagBodies[name] + "\n"
+		return "\x00" + f.tagBodies[name] + "\n"
+	case strings.HasPrefix(call, "gh release download "):
+		name = strings.Fields(call)[3]
+
+		return publishedRecord(name, f.originTags[name].Commit)
 	case strings.HasPrefix(call, "git show "):
 		return "note\n"
 	case strings.Contains(call, "/compare/"):
@@ -249,6 +259,22 @@ func (f *fakeRunner) answer(call string) string {
 	}
 
 	return ""
+}
+
+// publishedRecord は、タグ tag の commit sha に結びつく達成の記録の JSON を返す。
+func publishedRecord(tag, sha string) string {
+	rec := releaserecord.Record{
+		Version: 1, Release: tag, SHA: sha, Tree: otherSHA, Met: true,
+		Verify: releaserecord.Run{ID: 1, Attempt: 1}, Drift: releaserecord.Run{ID: 2, Attempt: 1},
+		Usecases: []releaserecord.Usecase{{Name: "finops", Met: true, Rows: []releaserecord.Row{{Check: "tf-lint", Unit: "u", Status: releaserecord.Met}}}},
+	}
+
+	body, err := rec.Marshal()
+	if err != nil {
+		panic(err)
+	}
+
+	return string(body)
 }
 
 func (f *fakeRunner) output(name string, args ...string) (string, error) {
@@ -324,7 +350,7 @@ func taggableRunner() *fakeRunner {
 
 // beforeRecord は、-bump で v1.2.4 を打つ実行が、線の見込みを確かめる前までに行う呼び出し。
 var beforeRecord = []string{
-	tagListCall, ghRepoCall, remoteCall, pushURLCall, previousViewCall, statusCall,
+	tagListCall, ghRepoCall, remoteCall, pushURLCall, previousViewCall, previousRecordCall, statusCall,
 	fetchAllCall, localBaseCall, switchCall, ffCall, tipCall, localTagCall,
 }
 
@@ -703,6 +729,7 @@ func Test_runTag(t *testing.T) {
 	t.Run("基点のブランチは宣言から読み、そこへ合わせてからノートを見る", func(t *testing.T) {
 		t.Parallel()
 		f := taggableRunner()
+		f.outputs["git rev-parse --verify origin/main"] = fakeSHA + "\n"
 
 		require.ErrorIs(t, runTag(f.runner(), otherDecl, []string{"-bump", "patch", "-next", "none"}), errNoReleaseNote)
 		assert.Contains(t, f.calls, "git switch main")
@@ -726,7 +753,7 @@ func Test_runTag(t *testing.T) {
 			f := taggableRunner()
 
 			require.NoError(t, runTag(f.runner(), testDecl, []string{"-bump", "patch", "-next", "none"}))
-			assert.Equal(t, slices.Concat(beforeRecord, []string{recordCall, baseFetchCall, tipCall}, afterRecord,
+			assert.Equal(t, slices.Concat(beforeRecord, []string{tagListCall, recordCall, baseFetchCall, tipCall}, afterRecord,
 				[]string{releaseCreateCall, assetUploadCall, assetGetCall}), f.calls)
 			notes, err := os.ReadFile("tmp/release/v1.2.4/notes.md")
 			require.NoError(t, err)
@@ -741,15 +768,16 @@ func Test_runTag(t *testing.T) {
 			f.outputs["gh release download v0.1.0 --repo o/r --pattern release-record.json --output -"] = fakeRecord
 
 			require.NoError(t, runTag(f.runner(), testDecl, []string{"-version", "v0.1.0", "-next", "none"}))
-			assert.NotContains(t, f.calls, previousViewCall)
-			assert.Equal(t, []string{
-				"git tag -a v0.1.0 " + fakeSHA + " --cleanup=verbatim -F .github/release/v0.1.0.md",
-				"git push --no-follow-tags origin refs/tags/v0.1.0:refs/tags/v0.1.0",
-				"gh release create v0.1.0 --repo o/r --verify-tag --title v0.1.0 --notes-file tmp/release/v0.1.0/notes.md",
-				"gh release upload v0.1.0 tmp/release/v0.1.0/release-record.json --repo o/r",
-			}, slices.DeleteFunc(writes(f.calls), func(c string) bool {
-				return !strings.HasPrefix(c, "git tag -a") && !strings.HasPrefix(c, "git push") && !strings.HasPrefix(c, "gh release create") && !strings.HasPrefix(c, "gh release upload")
-			}))
+
+			// 違うのは、前の版が無いのでその Release と記録を読まないことだけ。
+			want := []string{}
+			for _, c := range slices.Concat(beforeRecord, []string{tagListCall, recordCall, baseFetchCall, tipCall}, afterRecord,
+				[]string{releaseCreateCall, assetUploadCall, assetGetCall}) {
+				if c != previousViewCall && c != previousRecordCall {
+					want = append(want, strings.ReplaceAll(c, "v1.2.4", "v0.1.0"))
+				}
+			}
+			assert.Equal(t, want, f.calls)
 		})
 	})
 
@@ -916,7 +944,7 @@ func Test_runTag(t *testing.T) {
 			f.recordErr = errUnmet
 
 			require.ErrorIs(t, runTag(f.runner(), testDecl, []string{"-bump", "patch", "-next", "none"}), errUnmet)
-			assert.Equal(t, append(slices.Clone(beforeRecord), recordCall), f.calls)
+			assert.Equal(t, append(slices.Clone(beforeRecord), tagListCall, recordCall), f.calls)
 		})
 
 		//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
@@ -935,7 +963,7 @@ func Test_runTag(t *testing.T) {
 			f.outputs[tipCall] = strings.Repeat("2", 40) + "\n"
 
 			require.ErrorIs(t, runTag(f.runner(), testDecl, []string{"-bump", "patch", "-next", "none"}), errBaseMoved)
-			assert.Equal(t, append(slices.Clone(beforeRecord), recordCall, baseFetchCall, tipCall), f.calls)
+			assert.Equal(t, append(slices.Clone(beforeRecord), tagListCall, recordCall, baseFetchCall, tipCall), f.calls)
 		})
 
 		//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
@@ -1062,7 +1090,7 @@ func Test_runTag(t *testing.T) {
 			require.NoError(t, run(f))
 			assert.Equal(t, slices.Concat(beforeRecord, []string{
 				defaultReadCall, oldFetchCall, preLogCall, lineExistsCall,
-				recordCall, baseFetchCall, tipCall,
+				tagListCall, recordCall, baseFetchCall, tipCall,
 				defaultReadCall, oldFetchCall, logCall, lineExistsCall,
 			}, afterRecord, []string{
 				releaseCreateCall, assetUploadCall, assetGetCall,
@@ -1158,7 +1186,7 @@ func Test_runTag(t *testing.T) {
 			f.outputs[statusCall] = " M main.go\n"
 
 			require.ErrorIs(t, run(f), errDirtyWorktree)
-			assert.Equal(t, []string{tagListCall, ghRepoCall, remoteCall, pushURLCall, previousViewCall, statusCall, "git status --short"}, f.calls)
+			assert.Equal(t, []string{tagListCall, ghRepoCall, remoteCall, pushURLCall, previousViewCall, previousRecordCall, statusCall, "git status --short"}, f.calls)
 		})
 
 		//nolint:paralleltest // 親が t.Chdir を使うため並列化不可
@@ -1344,7 +1372,7 @@ var errAPI500 = ghExit("gh: Server Error (HTTP 500)")
 var readCalls = []string{
 	fetchTagCall, tagListCall, statusCall, "git status --short",
 	fetchAllCall, baseFetchCall, localBaseCall, aheadCall, switchCall, ffCall,
-	localTagCall, localBodyCall, noteShowCall, previousViewCall, compareCall,
+	localTagCall, localBodyCall, noteShowCall, previousViewCall, previousRecordCall, compareCall,
 	ghRepoCall, remoteCall, pushURLCall, defaultReadCall, permCall, oldFetchCall, logCall, preLogCall,
 	lineExistsCall, baseRefCall, lineRefCall, tagRefCall, recordCall, tipCall, assetGetCall,
 	tagCommitCall, tagTreeCall, releaseViewCall,
@@ -1553,6 +1581,7 @@ func Test_start(t *testing.T) {
 			"-resume-line で -next が none": {[]string{"tag", "-resume-line", "v1.2.4", "-next", "none"}, errNextKind},
 			"-resume と -next の同時指定":       {[]string{"tag", "-resume", "v1.2.4", "-next", "minor"}, errResumeFlags},
 			"-version と -bump の同時指定":      {[]string{"tag", "-version", "v1.2.4", "-bump", "patch", "-next", "none"}, errVersionWithBump},
+			"-abandon と -bump の同時指定":      {[]string{"tag", "-bump", "patch", "-next", "none", "-abandon", "v1.2.3"}, errAbandonFlags},
 			"余分な引数の後ろに排他のフラグ":             {[]string{"tag", "-version", "v1.2.4", "-next", "none", "stray", "-resume", "v1.2.3"}, errExtraArgs},
 		} {
 			t.Run(name+"なら直下を解決する前に止まる", func(t *testing.T) {
@@ -1935,6 +1964,17 @@ func Test_resumeTag(t *testing.T) {
 		assert.Equal(t, []string{ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagCall, tagCommitCall, tagTreeCall}, f.calls)
 	})
 
+	// push が遅れて届き、その間の打ち直しが未達で終わった後の再開。
+	//nolint:paralleltest // t.Chdir を使うため並列化不可
+	t.Run("未達の記録が並んでいても、前の実行の達成の記録で Release を作る", func(t *testing.T) {
+		f := resumeFixture(t, metRecord(t, true, "v1.2.4", fakeSHA))
+		_, err := recorder{dir: filepath.Join(recordDir, "v1.2.4")}.write(releaserecord.Record{Met: false}, "note\n")
+		require.ErrorIs(t, err, errUnmet)
+		require.NoError(t, resumeTag(f.runner(), "v1.2.4"))
+		assert.Contains(t, f.calls, releaseCreateCall)
+		assert.Contains(t, f.calls, assetUploadCall)
+	})
+
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
 	t.Run("Release が在り asset が無ければ、作らずに添えてから読み戻す", func(t *testing.T) {
 		f := resumeFixture(t, metRecord(t, true, "v1.2.4", fakeSHA))
@@ -2036,6 +2076,16 @@ func Test_resumeTag(t *testing.T) {
 		err := resumeTag(f.runner(), "v1.2.4")
 		require.ErrorIs(t, err, publishedrelease.ErrNoTag)
 		assert.Contains(t, err.Error(), "make tag-version VERSION=v1.2.4")
+		assert.NotContains(t, f.calls, releaseViewCall)
+	})
+
+	//nolint:paralleltest // t.Chdir を使うため並列化不可
+	t.Run("手元のタグが origin と違えば、Release に触れず、tag-version を示さない", func(t *testing.T) {
+		f := resumeFixture(t, metRecord(t, true, "v1.2.4", fakeSHA))
+		f.outputs[tagCommitCall] = otherSHA + "\n"
+		err := resumeTag(f.runner(), "v1.2.4")
+		require.ErrorIs(t, err, publishedrelease.ErrTagDiffers)
+		assert.NotContains(t, err.Error(), "make tag-version")
 		assert.NotContains(t, f.calls, releaseViewCall)
 	})
 
@@ -2617,7 +2667,7 @@ func Test_createLine(t *testing.T) {
 
 	const exists = "gh: Reference already exists (HTTP 422)"
 
-	t.Run("commit が基点から届くことを確かめられなければ、線を作らない", func(t *testing.T) {
+	t.Run("commit が基点の先頭だと確かめられなければ、線を作らない", func(t *testing.T) {
 		t.Parallel()
 		f := lineRunner()
 		f.outputs[compareCall] = "ahead\n"

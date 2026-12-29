@@ -119,9 +119,9 @@ var (
 	errDefaultNotRelease  = xerrors.New("❌ デフォルトブランチが release の線ではありません")
 	errNewerLine          = xerrors.New("❌ デフォルトブランチの線が、切ろうとする線より古くありません")
 	errUnpromoted         = xerrors.New("❌ デフォルトブランチの線に、基点（タグを打つ commit）から届かない commit があります（昇格していない変更）")
-	errLineBaseMoved      = xerrors.New("❌ 基点のブランチの先頭が、タグの commit から動いています")
+	errLineBaseMoved      = xerrors.New("❌ 基点のブランチの先頭が、線を切る commit から動いています")
 	errLineHead           = xerrors.New("❌ origin の線の先頭が、線を切る commit と違います")
-	errNotReachable       = xerrors.New("❌ 線を切る commit が、origin の基点の先頭から届くことを確かめられません。線を作らずに止めました")
+	errNotReachable       = xerrors.New("❌ 線を切る commit が、origin の基点の先頭だと確かめられません。線を作らずに止めました")
 	errLineMismatch       = xerrors.New("❌ 線を切った後のデフォルトブランチか線の先頭が、期待と違います。自動では戻しません")
 	errLineIncomplete     = xerrors.New("❌ 次の線の段が終わっていません")
 	errLineStale          = xerrors.New("❌ 次の線を、タグの commit から予定どおりに切れない状態です")
@@ -133,6 +133,7 @@ var (
 	errAbandonTarget      = xerrors.New("❌ -abandon に指定できるのは、Release か記録の欠けた最新のタグの版だけです")
 	errPreviousIncomplete = xerrors.New("❌ 前の版の公開が終わっていません。タグを打たずに止めました")
 	errRepeated           = xerrors.New("❌ 基点の先頭には、公開済みの最新のタグが既に在ります。次の版へ進まずに止めました")
+	errTagsMoved          = xerrors.New("❌ 版を決めた後に、origin のタグが変わりました。タグを打たずに止めました。同じ命令で打ち直してください")
 	errLocalAhead         = xerrors.New("❌ 手元の基点のブランチに、origin に無い commit があります。捨てずに止めました")
 	errLocalTag           = xerrors.New("❌ 手元に残ったタグが、打とうとするタグと違います。消さずに止めました")
 	errTagObject          = xerrors.New("❌ origin のタグが、手元で打ったタグと違います。Release を作らずに止めました")
@@ -623,28 +624,31 @@ func httpStatus(out string) int {
 	return code
 }
 
-// checkReachable は、commit sha が、リポジトリ repo の基点のブランチ base の先頭から届くことを GitHub の compare API の
-// 答えで確かめる。refs API の作成は pre-push の hook を通らないので、基点に入っていない commit の線を公開しないよう、
-// 作る前に呼ぶ。
-func checkReachable(r runner, repo, base, sha string) error {
+// checkAtTip は、commit sha が、リポジトリ repo の基点のブランチ base の先頭そのものであることを GitHub の compare
+// API の答えで確かめる。先頭が先へ進んでいれば errLineBaseMoved、基点に入っていない commit なら errNotReachable。refs API
+// の作成は pre-push の hook を通らないので、作る前に呼ぶ。
+func checkAtTip(r runner, repo, base, sha string) error {
 	out, err := r.output("gh", "api", apiRepos+repo+"/compare/"+url.PathEscape(base)+"..."+sha+"?per_page=1", "--jq", ".status")
 	if err != nil {
 		return err
 	}
 
 	// compare の状態は、base から見た sha の位置。identical は先頭そのもの、behind は先頭の祖先。
-	if s := strings.TrimSpace(out); s != "identical" && s != "behind" {
+	switch s := strings.TrimSpace(out); s {
+	case "identical":
+		return nil
+	case "behind":
+		return xerrors.Wrapf(errLineBaseMoved, "%s は %s の先頭の祖先です", sha, base)
+	default:
 		return xerrors.Wrapf(errNotReachable, "%s...%s の状態 %q", base, sha, s)
 	}
-
-	return nil
 }
 
-// createLine は、線 t.line を t.sha から作る。t.sha が基点から届くことを確かめられなければ作らない。API が状態 422 で
+// createLine は、線 t.line を t.sha から作る。t.sha が基点の先頭だと確かめられなければ作らない。API が状態 422 で
 // 拒んだら、origin の線を読み直し、t.sha に在れば作成済みとして続け、別の commit なら errLineHead で止まる。線が無い
 // ままの 422 と、ほかの失敗は、その誤りを返す。
 func createLine(r runner, t lineTarget) error {
-	if err := checkReachable(r, t.repo, t.base, t.sha); err != nil {
+	if err := checkAtTip(r, t.repo, t.base, t.sha); err != nil {
 		return err
 	}
 

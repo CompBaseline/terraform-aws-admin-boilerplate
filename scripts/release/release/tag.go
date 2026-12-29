@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"scripts/lib/branchdecl"
+	"scripts/lib/ghactions"
 	"scripts/lib/publishedrelease"
 	"scripts/lib/xerrors"
 )
@@ -70,6 +71,16 @@ func newTag(r runner, decl branchdecl.Branches, base string, a tagArgs) error {
 	}
 	defer unlock()
 
+	// ロックを待たずに進んだ別の実行が、ここまでに同じ版を公開し始めていれば、その記録を書き換えない。
+	tags, err := checkUnmoved(r, target)
+	if err != nil {
+		return err
+	}
+
+	if _, landed := findTag(tags, next); landed {
+		return xerrors.Wrapf(errTagsMoved, "%s が origin に届きました", next)
+	}
+
 	out, err := r.record(decl, base, next)
 	if err != nil {
 		return err
@@ -85,7 +96,7 @@ func newTag(r runner, decl branchdecl.Branches, base string, a tagArgs) error {
 		}
 	}
 
-	if err := publishTag(r, target.next, out.SHA); err != nil {
+	if err := publishTag(r, target, out.SHA); err != nil {
 		return err
 	}
 
@@ -280,20 +291,12 @@ func resolveTagVersion(r runner, a tagArgs) (tagTarget, error) {
 // 打ち直しのつもりの実行が、公開の終わっていない版を残して別の版を公開する。-abandon がその版を名指していれば、
 // 足りないものを返して進む。名指した版が最新のタグでないか、欠けが無ければ errAbandonTarget。
 func checkPrevious(r runner, repo string, target tagTarget, a tagArgs) (string, error) {
-	missing := ""
+	missing, before := "", ""
 
 	if target.hasLatest {
-		found, assets, err := publishedrelease.Lookup(r.published(), repo, target.latest.Name)
-
-		switch {
-		case xerrors.Is(err, publishedrelease.ErrDraft):
-			missing = "Release の公開（下書きのまま）"
-		case err != nil:
+		var err error
+		if missing, before, err = previousGap(r.published(), repo, target.latest); err != nil {
 			return "", err
-		case !found:
-			missing = "Release と、記録の " + publishedrelease.RecordAsset
-		case !slices.Contains(assets, publishedrelease.RecordAsset):
-			missing = "Release に添える記録の " + publishedrelease.RecordAsset
 		}
 	}
 
@@ -310,13 +313,55 @@ func checkPrevious(r runner, repo string, target tagTarget, a tagArgs) (string, 
 		return "", nil
 	}
 
-	first := "make tag-resume VERSION=" + last
-	if strings.Contains(missing, "下書き") {
-		first = "下書きを公開するか消すかを決めてから " + first
+	return "", xerrors.Wrapf(errPreviousIncomplete, "版: %s\n足りないもの: %s\n次に打つ命令: %smake tag-resume VERSION=%s\n（それでも揃えられないときだけ、人が決めて make tag-version VERSION=<打つ版> NEXT=<種別> ABANDON=%s）",
+		last, missing, before, last, last)
+}
+
+// previousGap は、タグ latest の公開に足りないもの missing（揃っていれば空）と、それを足す前に人が決めること before を
+// 返す。読めないことを、足りないことにも揃っていることにもしない。
+func previousGap(r publishedrelease.Runner, repo string, latest publishedrelease.RemoteTag) (missing, before string, err error) {
+	found, assets, err := publishedrelease.Lookup(r, repo, latest.Name)
+
+	switch {
+	case xerrors.Is(err, publishedrelease.ErrDraft):
+		return "Release の公開（下書きのまま）", "下書きを公開するか消すかを決めてから ", nil
+	case err != nil:
+		return "", "", err
+	case !found:
+		return "Release と、記録の " + publishedrelease.RecordAsset, "", nil
+	case !slices.Contains(assets, publishedrelease.RecordAsset):
+		return "Release に添える記録の " + publishedrelease.RecordAsset, "", nil
 	}
 
-	return "", xerrors.Wrapf(errPreviousIncomplete, "版: %s\n足りないもの: %s\n次に打つ命令: %s\n（それでも揃えられないときだけ、人が決めて make tag-version VERSION=<打つ版> NEXT=<種別> ABANDON=%s）",
-		last, missing, first, last)
+	rec, err := publishedrelease.ReadRecord(r, repo, latest.Name)
+	if err == nil {
+		// 木は commit で決まる。前の版の commit は手元に無いことがあるので、木は記録の値のまま照らす。
+		err = publishedrelease.CheckRecord(rec, latest.Name, latest.Commit, rec.Tree)
+	}
+
+	if xerrors.Is(err, publishedrelease.ErrRecord) {
+		return fmt.Sprintf("このタグの達成の記録（添えてある %s は使えない: %v）", publishedrelease.RecordAsset, err), "添えてある記録を消すかを決めてから ", nil
+	}
+
+	return "", "", err
+}
+
+// checkUnmoved は、origin のタグを読み直し、打つ版のタグを除いた最新のタグが、版を決めたときのままであることを確かめて、
+// 読んだ一覧を返す。前の版の確かめは版を決めたときの最新のタグだけを見たので、後から届いたタグが在れば続けない。
+func checkUnmoved(r runner, target tagTarget) ([]publishedrelease.RemoteTag, error) {
+	tags, err := publishedrelease.RemoteTags(r.output)
+	if err != nil {
+		return nil, err
+	}
+
+	name := target.next.String()
+	others := slices.DeleteFunc(slices.Clone(tags), func(t publishedrelease.RemoteTag) bool { return t.Name == name })
+
+	if _, latest, ok := latestTag(others); ok != target.hasLatest || latest != target.latest {
+		return nil, xerrors.Wrapf(errTagsMoved, "決めたとき %q・いま %q", target.latest.Name, latest.Name)
+	}
+
+	return tags, nil
 }
 
 // repeatedError は、最新のタグ latest が基点の先頭 tip に在るときの誤りに、次に打つ入口を添える。
@@ -363,9 +408,17 @@ func syncBase(r runner, base string) error {
 
 // baseTip は、取り直した origin の基点のブランチ base の先頭の commit を返す。
 func baseTip(r runner, base string) (string, error) {
-	tip, err := r.output("git", cmdRevParse, flagVerify, remotePrefix+base)
+	out, err := r.output("git", cmdRevParse, flagVerify, remotePrefix+base)
+	if err != nil {
+		return "", err
+	}
 
-	return strings.TrimSpace(tip), err
+	tip := strings.TrimSpace(out)
+	if !ghactions.FullSHA.MatchString(tip) {
+		return "", xerrors.Wrapf(errBaseNotTip, "%s を読めません（%q）", remotePrefix+base, tip)
+	}
+
+	return tip, nil
 }
 
 // checkPinned は、記録を待つ間に、基点のブランチ base の先頭が、記録の commit sha から動いていないことを確かめる。
@@ -386,15 +439,16 @@ func checkPinned(r runner, base, sha string) error {
 	return nil
 }
 
-// localTag は、手元のタグの1つ。kind は ref の object の種類（annotated tag なら tag）、target と commit は剥がした先の
-// 種類と object で、annotated tag でなければ空。
+// localTag は、手元のタグの1つ。kind は ref の object の種類（annotated tag なら tag）。target と commit は剥がした先の
+// 種類と object、name はタグの object の中の名前で、どれも annotated tag でなければ空。
 type localTag struct {
-	kind, object, target, commit string
+	kind, object, target, commit, name string
 }
 
+// tagContentFormat は、署名と、署名を後ろに含む本文を、NUL で分けて出す。
 const (
-	localTagFormat   = "--format=%(refname)%09%(objecttype)%09%(objectname)%09%(*objecttype)%09%(*objectname)"
-	tagContentFormat = "--format=%(contents)"
+	localTagFormat   = "--format=%(refname)%09%(objecttype)%09%(objectname)%09%(*objecttype)%09%(*objectname)%09%(tag)"
+	tagContentFormat = "--format=%(contents:signature)%00%(contents)"
 )
 
 // readLocalTag は、手元のタグ name を完全な ref 名で読む。無ければ found は偽。読めないことを「無い」にしない。
@@ -412,18 +466,18 @@ func readLocalTag(r runner, name string) (localTag, bool, error) {
 			continue
 		}
 
-		if len(f) != 5 {
+		if len(f) != 6 {
 			return localTag{}, false, xerrors.Wrapf(errLocalTag, "%s を読めません（%q）", name, line)
 		}
 
-		return localTag{kind: f[1], object: f[2], target: f[3], commit: f[4]}, true, nil
+		return localTag{kind: f[1], object: f[2], target: f[3], commit: f[4], name: f[5]}, true, nil
 	}
 
 	return localTag{}, false, nil
 }
 
 // checkLocalTag は、手元のタグ t が、commit sha に、その commit のノートを本文にして打った annotated tag であることを
-// 確かめる。違えば、消さずに errLocalTag で止まる。
+// 確かめる。署名の有無は問わない。違えば、消さずに errLocalTag で止まる。
 func checkLocalTag(r runner, t localTag, name, sha string) error {
 	guide := fmt.Sprintf("要らないタグと確かめたら git tag -d %s で消し、同じ命令で打ち直してください", name)
 
@@ -436,10 +490,17 @@ func checkLocalTag(r runner, t localTag, name, sha string) error {
 		return xerrors.Wrapf(errLocalTag, "%s（種類 %s）は %s を指し、打つ commit は %s です。%s", name, t.kind, at, sha, guide)
 	}
 
-	got, err := r.output("git", "for-each-ref", tagContentFormat, tagsPrefix+name)
+	if t.name != name {
+		return xerrors.Wrapf(errLocalTag, "%s の中身は、別の名前 %q で打ったタグです。%s", name, t.name, guide)
+	}
+
+	out, err := r.output("git", "for-each-ref", tagContentFormat, tagsPrefix+name)
 	if err != nil {
 		return err
 	}
+
+	signature, contents, _ := strings.Cut(strings.TrimRight(out, "\n"), "\x00")
+	got := strings.TrimSuffix(contents, strings.TrimRight(signature, "\n"))
 
 	want, err := r.output("git", "show", sha+":"+notePath(name))
 	if err != nil {
@@ -466,22 +527,17 @@ func pushTagStep(name string) step {
 	return step{name: "git", args: []string{"push", "--no-follow-tags", "origin", ref + ":" + ref}}
 }
 
-// publishTag は、commit sha のタグ next を origin に置く。手元に同じタグが残っていれば使い、無ければ作る。記録を待つ間に
-// 同じ object が origin に届いていれば push しない。待つ間に next 以上のほかの版が打たれていれば、打たずに止まる。
-func publishTag(r runner, next version, sha string) error {
-	name := next.String()
+// publishTag は、commit sha に、打つ版 target.next のタグを origin に置く。手元に同じタグが残っていれば使い、無ければ作る。
+// 記録を待つ間に同じ object が origin に届いていれば push しない。
+func publishTag(r runner, target tagTarget, sha string) error {
+	name := target.next.String()
 
-	tags, err := publishedrelease.RemoteTags(r.output)
+	tags, err := checkUnmoved(r, target)
 	if err != nil {
 		return err
 	}
 
 	remote, landed := findTag(tags, name)
-
-	others := slices.DeleteFunc(slices.Clone(tags), func(t publishedrelease.RemoteTag) bool { return t.Name == name })
-	if v, latest, ok := latestTag(others); ok && !v.Less(next) {
-		return xerrors.Wrap(errVersionNotNewer, "❌ 記録を待つ間に "+latest.Name+" が打たれました。"+name)
-	}
 
 	local, found, err := readLocalTag(r, name)
 	if err != nil {

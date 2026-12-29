@@ -130,7 +130,7 @@ func TestCheck(t *testing.T) {
 	}{
 		"origin にタグが無い":         {func(f *fake) { delete(f.refs, tagRef) }, ErrNoTag},
 		"origin のタグを照会できない":     {func(f *fake) { f.errOn[tagRefCall] = ErrRemoteRef }, ErrRemoteRef},
-		"手元のタグが origin と違う":     {func(f *fake) { f.outputs[tagCommitCall] = resumeTree + "\n" }, ErrNoTag},
+		"手元のタグが origin と違う":     {func(f *fake) { f.outputs[tagCommitCall] = resumeTree + "\n" }, ErrTagDiffers},
 		"Release が無い":           {func(f *fake) { f.errOn = map[string]error{releaseViewCall: ghNotFound()} }, ErrNoRelease},
 		"Release が下書き":          {func(f *fake) { f.outputs[releaseViewCall] = strings.Replace(releaseViewBody, "false", "true", 1) }, ErrDraft},
 		"origin と gh の対象が違う":    {func(f *fake) { f.outputs[ghRepoCall] = "other/r\n" }, ErrRepo},
@@ -191,12 +191,13 @@ func TestResolveTag(t *testing.T) {
 		assert.NotContains(t, f.calls, tagCommitCall)
 	})
 
-	t.Run("手元のタグの commit が origin と違えば ErrNoTag", func(t *testing.T) {
+	t.Run("手元のタグの commit が origin と違えば、無いとは読まずに ErrTagDiffers", func(t *testing.T) {
 		t.Parallel()
 		f := publishedRunner(t)
 		f.outputs[tagCommitCall] = resumeTree + "\n"
 		_, err := ResolveTag(f.runner(), "v1.2.4")
-		require.ErrorIs(t, err, ErrNoTag)
+		require.ErrorIs(t, err, ErrTagDiffers)
+		require.NotErrorIs(t, err, ErrNoTag)
 	})
 
 	t.Run("取り寄せられなければ、手元に残ったタグで続けずにその誤り", func(t *testing.T) {
@@ -206,6 +207,37 @@ func TestResolveTag(t *testing.T) {
 		_, err := ResolveTag(f.runner(), "v1.2.4")
 		require.ErrorIs(t, err, errFakeCommand)
 		assert.NotContains(t, f.calls, tagCommitCall)
+	})
+}
+
+func TestReadRecord(t *testing.T) {
+	t.Parallel()
+
+	t.Run("そのタグの Release に添えた記録を取り寄せて読む", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		rec, err := ReadRecord(f.runner(), "o/r", "v1.2.4")
+		require.NoError(t, err)
+		assert.Equal(t, fakeSHA, rec.SHA)
+		assert.Equal(t, "v1.2.4", rec.Release)
+		assert.Equal(t, []string{assetGetCall}, f.calls)
+	})
+
+	t.Run("読めない中身なら ErrRecord", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		f.outputs[assetGetCall] = "not json"
+		_, err := ReadRecord(f.runner(), "o/r", "v1.2.4")
+		require.ErrorIs(t, err, ErrRecord)
+	})
+
+	t.Run("取り寄せられなければ、壊れていると読まずにその誤り", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		f.errOn[assetGetCall] = errFakeCommand
+		_, err := ReadRecord(f.runner(), "o/r", "v1.2.4")
+		require.ErrorIs(t, err, errFakeCommand)
+		require.NotErrorIs(t, err, ErrRecord)
 	})
 }
 

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"scripts/lib/atomicwrite"
 	"scripts/lib/branchdecl"
 	"scripts/lib/driftrecord"
 	"scripts/lib/ghactions"
@@ -718,11 +719,9 @@ func (c recorder) write(rec releaserecord.Record, note string) (recordOut, error
 	out := recordOut{SHA: rec.SHA, Record: filepath.Join(c.dir, recordName), Body: body}
 	table := rec.Table()
 	tablePath := filepath.Join(c.dir, tableName)
-	if err := os.WriteFile(out.Record, body, 0o600); err != nil {
-		return recordOut{}, xerrors.Wrapf(err, "%s の書き込み", out.Record)
-	}
-	if err := os.WriteFile(tablePath, []byte(table), 0o600); err != nil {
-		return recordOut{}, xerrors.Wrapf(err, "%s の書き込み", tablePath)
+	// 途中で失敗しても、前の実行の達成の記録を欠けた形で残さない。
+	if err := atomicwrite.Apply(map[string]string{out.Record: string(body), tablePath: table}, 0o600); err != nil {
+		return recordOut{}, xerrors.Wrapf(err, "%s と %s の書き込み", out.Record, tablePath)
 	}
 	if !rec.Met {
 		return recordOut{}, xerrors.Wrapf(errUnmet, "記録: %s・表: %s", out.Record, tablePath)

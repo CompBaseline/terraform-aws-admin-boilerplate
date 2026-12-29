@@ -79,28 +79,27 @@ func openLine(r runner, decl branchdecl.Branches, t lineTarget) error {
 		return err
 	}
 
-	switch {
-	case !found:
-		if err := createLine(r, t); err != nil {
-			return err
-		}
-	case head != t.sha:
+	if found && head != t.sha {
 		return xerrors.Wrapf(errLineHead, lineHeadFormat+"。線を動かさずに止めました。この線をどうするかを人が決めてください", t.line, t.sha, head)
-	default:
-		def, err := readDefault(r, t.repo)
-		if err != nil {
-			return err
-		}
+	}
 
-		if def == t.line {
-			return verifyLine(r, t.repo, t.line, t.sha)
-		}
+	def, err := readDefault(r, t.repo)
+	if err != nil {
+		return err
+	}
 
-		if err := checkNotNewer(decl, def, t.line); err != nil {
-			return err
-		}
+	if found && def == t.line {
+		return verifyLine(r, t.repo, t.line, t.sha)
+	}
 
+	if err := checkNotNewer(decl, def, t.line); err != nil {
+		return err
+	}
+
+	if found {
 		log.Printf("ℹ️ 線 %s は既に基点の先頭 %s に在ります。デフォルトブランチの切り替えから続けます", t.line, t.sha)
+	} else if err := createLine(r, t); err != nil {
+		return err
 	}
 
 	if err := r.run(defaultStep(t.repo, t.line)); err != nil {

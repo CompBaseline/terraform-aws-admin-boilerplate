@@ -915,10 +915,17 @@ func Test_recorder_write(t *testing.T) {
 	t.Run("未達なら記録と表を書いたうえで errUnmet で、本文を書かない", func(t *testing.T) {
 		t.Parallel()
 		c := recorder{dir: t.TempDir()}
-		_, err := c.write(releaserecord.Record{Met: false}, "note\n")
+		rec := releaserecord.Record{Met: false, Usecases: []releaserecord.Usecase{{
+			Name: "finops", Rows: []releaserecord.Row{{Check: "tf-lint", Unit: "u", Status: releaserecord.Unmet}},
+		}}}
+		_, err := c.write(rec, "note\n")
 		require.ErrorIs(t, err, errUnmet)
-		assert.FileExists(t, filepath.Join(c.dir, unmetRecordFile))
-		assert.FileExists(t, filepath.Join(c.dir, unmetTableFile))
+		got, err := readRecord(filepath.Join(c.dir, unmetRecordFile))
+		require.NoError(t, err)
+		assert.Equal(t, rec.Usecases, got.Usecases)
+		table, err := os.ReadFile(filepath.Join(c.dir, unmetTableFile))
+		require.NoError(t, err)
+		assert.Equal(t, rec.Table(), string(table))
 		assert.NoFileExists(t, filepath.Join(c.dir, "notes.md"))
 	})
 

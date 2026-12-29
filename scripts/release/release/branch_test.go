@@ -17,7 +17,7 @@ import (
 func branchRunner() *fakeRunner {
 	f := taggableRunner()
 	f.outputs[permCall] = `{"admin":true,"push":true}`
-	f.outputs[defaultReadCall] = "release/v1.3.0\n"
+	f.outputSeq = map[string][]string{defaultReadCall: {oldLine + "\n", "release/v1.3.0\n"}}
 	f.refSeq = map[string][]string{lineRef: {"", fakeSHA}}
 
 	return f
@@ -43,7 +43,7 @@ func Test_runBranch(t *testing.T) {
 			require.NoError(t, cut(f))
 			assert.Equal(t, []string{
 				tagListCall, ghRepoCall, remoteCall, pushURLCall, statusCall, permCall, baseFetchCall, tipCall,
-				lineRefCall, compareCall, lineCreateCall, lineDefaultCall, defaultReadCall, lineRefCall,
+				lineRefCall, defaultReadCall, compareCall, lineCreateCall, lineDefaultCall, defaultReadCall, lineRefCall,
 			}, f.calls)
 		})
 
@@ -51,7 +51,7 @@ func Test_runBranch(t *testing.T) {
 			t.Parallel()
 			f := branchRunner()
 			f.outputs["git rev-parse --verify origin/main"] = fakeSHA + "\n"
-			f.outputs[defaultReadCall] = "fix/v1.2.4\n"
+			f.outputSeq[defaultReadCall] = []string{oldLine + "\n", "fix/v1.2.4\n"}
 			f.refSeq = map[string][]string{"refs/heads/fix/v1.2.4": {"", fakeSHA}}
 			require.NoError(t, runBranch(f.runner(), otherDecl, []string{"-bump", "patch", "-line", "hotfix"}))
 			assert.Contains(t, f.calls, "git fetch origin main")
@@ -85,7 +85,7 @@ func Test_runBranch(t *testing.T) {
 			t.Run(name+" は無い", func(t *testing.T) {
 				t.Parallel()
 				f := branchRunner()
-				require.ErrorContains(t, runBranch(f.runner(), testDecl, []string{"-bump", "patch", name, "x"}), "failed to parse flags")
+				require.ErrorContains(t, runBranch(f.runner(), testDecl, []string{"-bump", "patch", name, "x"}), "flag provided but not defined: "+name)
 				assert.Empty(t, f.calls)
 			})
 		}
@@ -111,8 +111,11 @@ func Test_runBranch(t *testing.T) {
 			"基点を取り直せない":          {func(f *fakeRunner) { f.failOn = baseFetchCall }, errFakeCommand},
 			"基点の先頭を読めない":         {func(f *fakeRunner) { f.failOn = tipCall }, errFakeCommand},
 			"線を照会できない":           {func(f *fakeRunner) { f.refFailOn = lineRef }, publishedrelease.ErrRemoteRef},
-			"基点から届くことを確かめられない":   {func(f *fakeRunner) { f.outputs[compareCall] = "diverged\n" }, errNotReachable},
-			"届くかを GitHub に問えない":  {func(f *fakeRunner) { f.failOn = compareCall }, errFakeCommand},
+			"基点に入っていない commit":   {func(f *fakeRunner) { f.outputs[compareCall] = "diverged\n" }, errNotReachable},
+			"基点を取り直した後に先頭が進んだ":   {func(f *fakeRunner) { f.outputs[compareCall] = "behind\n" }, errLineBaseMoved},
+			"デフォルトブランチを読めない":     {func(f *fakeRunner) { f.failOn = defaultReadCall }, errFakeCommand},
+			"デフォルトブランチがより新しい線":   {func(f *fakeRunner) { f.outputSeq[defaultReadCall] = []string{"release/v1.4.0\n"} }, errNewerLine},
+			"先頭かを GitHub に問えない":  {func(f *fakeRunner) { f.failOn = compareCall }, errFakeCommand},
 		}
 		for name, tc := range stops {
 			t.Run(name+"なら何も書かない", func(t *testing.T) {
@@ -136,8 +139,20 @@ func Test_runBranch(t *testing.T) {
 			f.errOn, f.calls = nil, nil
 			delete(f.outputs, lineCreateCall)
 			f.refSeq = map[string][]string{lineRef: {"", fakeSHA}}
+			f.outputSeq[defaultReadCall] = []string{oldLine + "\n", "release/v1.3.0\n"}
 			require.NoError(t, cut(f))
 			assert.Equal(t, []string{lineCreateCall, lineDefaultCall}, writes(f.calls))
+		})
+
+		t.Run("線の作成が失敗を返しても線が出来ていれば、作らずに切り替えから続ける", func(t *testing.T) {
+			t.Parallel()
+			f := branchRunner()
+			_ = apiFails(f, http.StatusBadGateway, "gh: HTTP 502")
+			require.Error(t, cut(f))
+			f.errOn, f.calls = nil, nil
+			lineLeft(f, oldLine)
+			require.NoError(t, cut(f))
+			assert.Equal(t, []string{lineDefaultCall}, writes(f.calls))
 		})
 
 		t.Run("切り替えで落ちれば、線を作らずに切り替えから続ける", func(t *testing.T) {
@@ -154,9 +169,10 @@ func Test_runBranch(t *testing.T) {
 		t.Run("切り替えの後の読み直しで落ちれば、何も書かずに確かめる", func(t *testing.T) {
 			t.Parallel()
 			f := branchRunner()
-			f.failOn = defaultReadCall
+			f.failOn, f.failSkip = defaultReadCall, 1
 			require.ErrorIs(t, cut(f), errFakeCommand)
-			f.failOn, f.calls = "", nil
+			require.Equal(t, []string{lineCreateCall, lineDefaultCall}, writes(f.calls))
+			f.failOn, f.failSkip, f.calls = "", 0, nil
 			lineLeft(f, "release/v1.3.0")
 			require.NoError(t, cut(f))
 			assert.Empty(t, writes(f.calls))
@@ -232,29 +248,33 @@ func Test_checkNotNewer(t *testing.T) {
 	})
 }
 
-func Test_checkReachable(t *testing.T) {
+func Test_checkAtTip(t *testing.T) {
 	t.Parallel()
 
-	for _, status := range []string{"identical", "behind"} {
-		t.Run("状態が "+status+" なら通す", func(t *testing.T) {
-			t.Parallel()
-			f := &fakeRunner{outputs: map[string]string{compareCall: status + "\n"}}
-			require.NoError(t, checkReachable(f.runner(), "o/r", "production", fakeSHA))
-			assert.Equal(t, []string{compareCall}, f.calls)
-		})
-	}
+	t.Run("状態が identical なら通す", func(t *testing.T) {
+		t.Parallel()
+		f := &fakeRunner{outputs: map[string]string{compareCall: "identical\n"}}
+		require.NoError(t, checkAtTip(f.runner(), "o/r", "production", fakeSHA))
+		assert.Equal(t, []string{compareCall}, f.calls)
+	})
+
+	t.Run("状態が behind なら、先頭が進んだとして errLineBaseMoved", func(t *testing.T) {
+		t.Parallel()
+		f := &fakeRunner{outputs: map[string]string{compareCall: "behind\n"}}
+		require.ErrorIs(t, checkAtTip(f.runner(), "o/r", "production", fakeSHA), errLineBaseMoved)
+	})
 
 	for name, status := range map[string]string{"ahead": "ahead\n", "diverged": "diverged\n", "空": "\n", "null": "null\n"} {
 		t.Run("状態が "+name+" なら errNotReachable", func(t *testing.T) {
 			t.Parallel()
 			f := &fakeRunner{outputs: map[string]string{compareCall: status}}
-			require.ErrorIs(t, checkReachable(f.runner(), "o/r", "production", fakeSHA), errNotReachable)
+			require.ErrorIs(t, checkAtTip(f.runner(), "o/r", "production", fakeSHA), errNotReachable)
 		})
 	}
 
 	t.Run("問えなければその誤り", func(t *testing.T) {
 		t.Parallel()
 		f := &fakeRunner{failOn: compareCall}
-		require.ErrorIs(t, checkReachable(f.runner(), "o/r", "production", fakeSHA), errFakeCommand)
+		require.ErrorIs(t, checkAtTip(f.runner(), "o/r", "production", fakeSHA), errFakeCommand)
 	})
 }

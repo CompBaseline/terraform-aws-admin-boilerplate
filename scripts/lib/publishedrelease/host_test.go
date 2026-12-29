@@ -329,6 +329,7 @@ func Test_parseTags(t *testing.T) {
 		"タグでない ref":     fakeSHA + "\t" + lineRef + "\n",
 		"名前の無いタグ":       fakeSHA + "\trefs/tags/\n",
 		"剥がした行だけのタグ":    fakeSHA + "\t" + tagRef + "^{}\n",
+		"正しい行の後の壊れた行":   fakeSHA + "\t" + tagRef + "\n" + "broken\n",
 		"違う object の重複": fakeSHA + "\t" + tagRef + "\n" + two + "\t" + tagRef + "\n",
 	} {
 		t.Run(name+"なら ErrRemoteRef", func(t *testing.T) {
