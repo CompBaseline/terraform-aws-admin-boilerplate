@@ -168,10 +168,16 @@ Security の道具、Policy Test である。完成の木でなければ作る�
 `repo-lint` の部分 `starting-tree-check` は、線に入るどの Pull Request でも走る。一時ディレクトリで木を作り、残るべきものの一覧と
 照らす。道具と一覧はコードも宣言も共有しないので、外し過ぎが期待も一緒に縮めることはない。
 
-`starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが2つある。
+開始の木は、2つの状態で検査する。`make starting-tree-bring-up-values` が、bootstrap の初めの段の間だけの値
+（`identity_center_enabled = false` と、root と `conftest/plan/decl.json` の `bootstrap_executor_user_name` の名前）を入れ、替わったのがちょうど
+その3行でなければ step が落ちる。その状態で、`env/admin/identity` の `terraform test` と plan の期待値との照合、`make root-check`、Rego のテスト、
+plan への Policy の適用を走らせる。その後に値を戻し、入れる前の木と同じでなければ step が落ち、plan への Policy の適用をもう一度走らせる。
+
+`starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが3つある。
 
 - **merge を止めない。** これが走った Pull Request は、最後の head で完了して成功するまで merge しない。`make ci-verdict` はこれを読まないので、別に見る
-- **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`workflow_dispatch` なら、どの ref でも走らせられる
+- **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`conftest/plan/decl.json` の実物の値を読む Rego のテストも同じで、そこでは通り、次にこれが走ったときに落ちる。`workflow_dispatch` なら、どの ref でも走らせられる
+- **値を入れていない開始の木では、Rego のテストを走らせない。** 走るのは、値を入れた開始の木と、値の無い完成の木である
 
 ### デプロイブランチへの経路
 

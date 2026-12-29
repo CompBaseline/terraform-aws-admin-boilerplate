@@ -250,6 +250,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `setup-remove-samples` | サンプルを取り除き、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示 |
 | `setup-repo` | リポジトリの初期化 |
 | `setup-starting-tree` | 完成の木から、メンバーのアカウントの環境の root と宣言を外し、管理アカウントだけの開始の木を作って、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示 |
+| `starting-tree-bring-up-values` | [CI] index に載せた開始の木に、bootstrap の段4 の間だけの値（Identity Center の無効と、実行者の名前）を入れる。index には載せない |
 | `starting-tree-check` | 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では、残るべきものだけを見る |
 | `starting-tree-compare` | [CI] 作り直しまで済ませて index に載せた開始の木を、完成の木の commit（BASE=&lt;SHA&gt;）と照らす |
 | `starting-tree-stage` | [CI] 木の段（complete・partial・starting）を GITHUB_OUTPUT の行の形で出す |

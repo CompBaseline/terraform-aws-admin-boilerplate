@@ -80,7 +80,8 @@ func editAdmin(t *tree) error {
 		}
 	}
 
-	return t.edit(adminIdentity, turnOffLedgerLookup)
+	// 運用の台帳は log-archive に在り、置くまでは鍵を引けない。
+	return t.edit(adminIdentity, func(s string) (string, error) { return setLocal(s, ledgerLookupName, cty.True, "false") })
 }
 
 func parseHCL(src string) (*hclsyntax.Body, error) {
@@ -181,8 +182,8 @@ func (b block) matches(src string, got *hclsyntax.Block) bool {
 	return true
 }
 
-// turnOffLedgerLookup は、運用の台帳の鍵の参照を切ります。台帳は log-archive に在り、置くまでは引けません。
-func turnOffLedgerLookup(src string) (string, error) {
+// setLocal は、値が from の local name を、字面 to に替えます。name がちょうど1つでないか、値が from でなければ errShape。
+func setLocal(src, name string, from cty.Value, to string) (string, error) {
 	body, err := parseHCL(src)
 	if err != nil {
 		return "", err
@@ -195,10 +196,10 @@ func turnOffLedgerLookup(src string) (string, error) {
 			continue
 		}
 
-		if a, ok := b.Body.Attributes[ledgerLookupName]; ok {
+		if a, ok := b.Body.Attributes[name]; ok {
 			v, diags := a.Expr.Value(nil)
-			if diags.HasErrors() || !v.RawEquals(cty.True) {
-				return "", xerrors.Wrapf(errShape, "local.%s が true ではありません", ledgerLookupName)
+			if diags.HasErrors() || !v.RawEquals(from) {
+				return "", xerrors.Wrapf(errShape, "local.%s が、替える前の値ではありません", name)
 			}
 
 			hit = append(hit, a.Expr.Range())
@@ -206,8 +207,8 @@ func turnOffLedgerLookup(src string) (string, error) {
 	}
 
 	if len(hit) != 1 {
-		return "", xerrors.Wrapf(errShape, "local.%s が %d 個です", ledgerLookupName, len(hit))
+		return "", xerrors.Wrapf(errShape, "local.%s が %d 個です", name, len(hit))
 	}
 
-	return src[:hit[0].Start.Byte] + "false" + src[hit[0].End.Byte:], nil
+	return src[:hit[0].Start.Byte] + to + src[hit[0].End.Byte:], nil
 }

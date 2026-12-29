@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zclconf/go-cty/cty"
 )
 
 func Test_block_String(t *testing.T) {
@@ -144,14 +145,14 @@ func Test_block_matches(t *testing.T) {
 	})
 }
 
-func Test_turnOffLedgerLookup(t *testing.T) {
+func Test_setLocal(t *testing.T) {
 	t.Parallel()
 
 	const src = "locals {\n  a                     = true\n  ops_ledger_key_lookup = true # 注\n}\n"
 
 	t.Run("値だけを false に替える", func(t *testing.T) {
 		t.Parallel()
-		got, err := turnOffLedgerLookup(src)
+		got, err := setLocal(src, ledgerLookupName, cty.True, "false")
 		require.NoError(t, err)
 		assert.Equal(t, strings.Replace(src, "lookup = true", "lookup = false", 1), got)
 	})
@@ -164,21 +165,28 @@ func Test_turnOffLedgerLookup(t *testing.T) {
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()
-			_, err := turnOffLedgerLookup(s)
+			_, err := setLocal(s, ledgerLookupName, cty.True, "false")
 			require.ErrorIs(t, err, errShape)
 		})
 	}
 
+	t.Run("null の値を、字面に替える", func(t *testing.T) {
+		t.Parallel()
+		got, err := setLocal("locals {\n  a = null\n}\n", "a", cty.NullVal(cty.DynamicPseudoType), `"x"`)
+		require.NoError(t, err)
+		assert.Equal(t, "locals {\n  a = \"x\"\n}\n", got)
+	})
+
 	t.Run("HCL でなければ errShape", func(t *testing.T) {
 		t.Parallel()
-		_, err := turnOffLedgerLookup("locals {")
+		_, err := setLocal("locals {", ledgerLookupName, cty.True, "false")
 		require.ErrorIs(t, err, errShape)
 	})
 
 	t.Run("locals の外の同じ名前は替えない", func(t *testing.T) {
 		t.Parallel()
 		other := "module \"m\" {\n  ops_ledger_key_lookup = true\n}\n"
-		got, err := turnOffLedgerLookup(other + src)
+		got, err := setLocal(other+src, ledgerLookupName, cty.True, "false")
 		require.NoError(t, err)
 		assert.Equal(t, other+strings.Replace(src, "lookup = true", "lookup = false", 1), got)
 	})

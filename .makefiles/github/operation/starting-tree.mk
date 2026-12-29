@@ -15,6 +15,10 @@ setup-starting-tree:
 	@$(call RUN_SCRIPT,release/starting-tree,apply$(if $(DRY_RUN), -dry-run,))
 	@$(if $(DRY_RUN),,$(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED))
 
+.PHONY: starting-tree-bring-up-values ## [CI] index に載せた開始の木に、bootstrap の段4 の間だけの値（Identity Center の無効と、実行者の名前）を入れる。index には載せない
+starting-tree-bring-up-values:
+	@$(call RUN_SCRIPT,release/starting-tree,bring-up-values)
+
 .PHONY: starting-tree-check ## 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では、残るべきものだけを見る
 starting-tree-check:
 	@$(call RUN_SCRIPT,release/starting-tree-check,check)

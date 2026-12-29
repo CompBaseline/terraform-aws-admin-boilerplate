@@ -2,6 +2,7 @@
 // 新しい組織は、この木を最初の commit にして、env を1つずつ足します。
 //
 //	apply [-dry-run]  メンバーの env の root・workflow・宣言の行を外し、値を開始の木のものに替える。commit はしない
+//	bring-up-values   開始の木に、bootstrap の段4 の間だけの値を入れる。CI が、その値の木を検査するために使う
 //
 // 生成物の作り直しは、入口の make target が後の段で行います。
 //
@@ -36,7 +37,7 @@ const (
 )
 
 var (
-	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run]")
+	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] | bring-up-values")
 	errState = xerrors.New("❌ 完成の木ではないので、始めません")
 	errDirty = xerrors.New("❌ 作業ツリーに変更が在るので、始めません")
 	errShape = xerrors.New("❌ 外す対象が、想定した形ではありません")
@@ -77,6 +78,10 @@ func runGit(root string) gitFunc {
 }
 
 func run(args []string, root string, git gitFunc, w io.Writer) error {
+	if len(args) == 1 && args[0] == "bring-up-values" {
+		return runBringUp(root, git, w)
+	}
+
 	if len(args) == 0 || args[0] != "apply" {
 		return errUsage
 	}

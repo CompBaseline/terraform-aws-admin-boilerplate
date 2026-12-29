@@ -38,6 +38,11 @@ func openTree(root string, git gitFunc) (*tree, error) {
 		return nil, xerrors.Wrap(errDirty, strings.TrimSpace(strings.SplitN(status, "\n", 2)[0]))
 	}
 
+	return trackedTree(root, git)
+}
+
+// trackedTree は、変更が無いことを確かめずに木を開きます。確かめるのは呼ぶ側です。
+func trackedTree(root string, git gitFunc) (*tree, error) {
 	out, err := git(lsFiles, "-z")
 	if err != nil {
 		return nil, err
