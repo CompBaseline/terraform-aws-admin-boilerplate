@@ -746,11 +746,17 @@ test_violation_permission_set_only_in_member_plan if {
 }
 
 test_violation_permission_set_unreadable if {
-	unreadable := "[PLAN-PREAD-02] module.organization_baseline.aws_ssoadmin_permission_set.this[\"admin\"] の change を読めず"
+	unreadable := "[PLAN-PREAD-02] module.organization_baseline.aws_ssoadmin_permission_set.this[\"admin\"] の mode か change を読めず"
 	every x in [
 		object.remove(permission_set, ["change"]),
 		object.union(object.remove(permission_set, ["change"]), {"change": {}}),
 		json.patch(permission_set, [{"op": "replace", "path": "/change/after", "value": null}]),
+		json.patch(permission_set, [{"op": "remove", "path": "/change/actions"}]),
+		json.patch(permission_set, [{"op": "replace", "path": "/change/actions", "value": []}]),
+		json.patch(permission_set, [{"op": "replace", "path": "/change/actions", "value": "create"}]),
+		json.patch(permission_set, [{"op": "replace", "path": "/change/actions", "value": [null]}]),
+		object.union(permission_set, {"mode": null}),
+		object.union(permission_set, {"mode": "other"}),
 	] {
 		placed := ic_placed(with_policy_a([x]))
 		has(placed, unreadable)

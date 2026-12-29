@@ -370,7 +370,14 @@ permission_set_rows := [rc |
 	not removing(rc)
 ]
 
-permission_set_readable(rc) if is_object(object.get(change_of(rc), "after", null))
+permission_set_readable(rc) if {
+	object.get(rc, "mode", "managed") == "managed"
+	is_object(object.get(change_of(rc), "after", null))
+	actions := object.get(change_of(rc), "actions", null)
+	is_array(actions)
+	count(actions) > 0
+	every a in actions { is_string(a) }
+}
 
 permission_sets := [rc.address | some rc in permission_set_rows; permission_set_readable(rc)]
 
@@ -378,7 +385,7 @@ deny contains msg if {
 	well_formed_decl
 	some rc in permission_set_rows
 	not permission_set_readable(rc)
-	msg := sprintf("[PLAN-PREAD-02] %s の change を読めず、permission set が残るかを決められません", [rc.address])
+	msg := sprintf("[PLAN-PREAD-02] %s の mode か change を読めず、permission set が残るかを決められません", [rc.address])
 }
 
 # Identity Center を無効にできるのは、どのメンバーの root もまだ無い木だけ（conftest/hcl/root の RT602）。
