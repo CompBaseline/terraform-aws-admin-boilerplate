@@ -9,13 +9,11 @@ import (
 	"strings"
 
 	"scripts/lib/gitenv"
+	"scripts/lib/githeads"
 	"scripts/lib/xerrors"
 )
 
-const (
-	headsPrefix  = "refs/heads/"
-	originPrefix = "refs/remotes/origin/"
-)
+const originPrefix = "refs/remotes/origin/"
 
 // errRemote は、remote のブランチを読み切れないか、手元の参照と食い違うこと。
 var errRemote = xerrors.New("remote のブランチを読み切れません")
@@ -77,7 +75,11 @@ func remoteBranches(d deps, dir string) (map[string]string, error) {
 	if err != nil {
 		return nil, xerrors.Wrapf(errRemote, "%v", err)
 	}
-	return parseRefs(string(out), "\t", headsPrefix)
+	refs, err := githeads.Parse(string(out), "\t", githeads.Prefix)
+	if err != nil {
+		return nil, xerrors.Wrapf(errRemote, "%v", err)
+	}
+	return refs, nil
 }
 
 // localBranches は、手元の refs/remotes/origin のブランチの名前 → 先頭の SHA。origin/HEAD は除く。
@@ -86,38 +88,13 @@ func localBranches(d deps, dir string) (map[string]string, error) {
 	if err != nil {
 		return nil, xerrors.Wrapf(errRemote, "手元の参照: %v", err)
 	}
-	refs, err := parseRefs(string(out), " ", originPrefix)
+	refs, err := githeads.Parse(string(out), " ", originPrefix)
 	if err != nil {
-		return nil, xerrors.Wrap(err, "手元の参照")
+		return nil, xerrors.Wrapf(errRemote, "手元の参照: %v", err)
 	}
 	delete(refs, "HEAD")
 	return refs, nil
 }
-
-// parseRefs は、`<SHA><sep><prefix><名前>` の行の一覧を読みます。読めない行、ASCII の空白か制御文字を含む名前、改行で終わらない
-// 一覧（名前の途中で切れていても見分けられない）、同じ名前の重複、0件は errRemote。
-func parseRefs(out, sep, prefix string) (map[string]string, error) {
-	body, ok := strings.CutSuffix(out, "\n")
-	if !ok {
-		return nil, xerrors.Wrapf(errRemote, "一覧が改行で終わりません（%d バイト）", len(out))
-	}
-	refs := map[string]string{}
-	for _, l := range strings.Split(body, "\n") {
-		sha, ref, _ := strings.Cut(l, sep)
-		name, ok := strings.CutPrefix(ref, prefix)
-		if !ok || name == "" || strings.ContainsFunc(name, notRefRune) || !fullSHA.MatchString(sha) {
-			return nil, xerrors.Wrapf(errRemote, "行 %q を読めません", l)
-		}
-		if _, dup := refs[name]; dup {
-			return nil, xerrors.Wrapf(errRemote, "%s が重複しています", ref)
-		}
-		refs[name] = sha
-	}
-	return refs, nil
-}
-
-// notRefRune は、r が、git check-ref-format の拒む ASCII の空白か制御文字かを返します。ASCII の外の空白は、git が名前に許す。
-func notRefRune(r rune) bool { return r <= ' ' || r == 0x7f }
 
 // agreedTips は、names のうち remote に在るブランチの先頭を返します。names のどれかの有無か SHA が、手元の参照と違えば
 // errRemote（ADR-0603 決定50）。

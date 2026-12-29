@@ -100,74 +100,6 @@ func Test_realBuild_token(t *testing.T) {
 	assert.NotContains(t, string(got), "secret-")
 }
 
-func Test_parseRefs(t *testing.T) {
-	t.Parallel()
-
-	t.Run("名前ごとの SHA を返す", func(t *testing.T) {
-		t.Parallel()
-		got, err := parseRefs(sha1s+"\trefs/heads/a\n"+sha2s+"\trefs/heads/release/v1.0.0\n", "\t", headsPrefix)
-		require.NoError(t, err)
-		assert.Equal(t, map[string]string{"a": sha1s, "release/v1.0.0": sha2s}, got)
-	})
-
-	t.Run("git が名前に許す ASCII の外の空白は読む", func(t *testing.T) {
-		t.Parallel()
-		got, err := parseRefs(sha1s+"\trefs/heads/作業\u3000中\n", "\t", headsPrefix)
-		require.NoError(t, err)
-		assert.Equal(t, map[string]string{"作業\u3000中": sha1s}, got)
-	})
-
-	for name, out := range map[string]string{
-		"0件":      "",
-		"途中で切れた行": sha1s + "\trefs/heads/a\n" + sha2s[:10],
-		"ブランチ名の途中で切れた最終行": sha1s + "\trefs/heads/a\n" + sha2s + "\trefs/heads/devel",
-		"余分な列を持つ行":        sha1s + "\trefs/heads/a\n" + sha2s + "\trefs/heads/develop\tx\n",
-		"名前に空白を持つ行":       sha1s + "\trefs/heads/develop x\n",
-		"行末に CR を持つ行":     sha1s + "\trefs/heads/develop\r\n",
-		"SHA が短い":         sha1s[:39] + "\trefs/heads/a\n",
-		"ブランチでない ref":     sha1s + "\trefs/tags/a\n",
-		"名前が空":            sha1s + "\trefs/heads/\n",
-		"空の行を挟む":          sha1s + "\trefs/heads/a\n\n" + sha2s + "\trefs/heads/b\n",
-		"同じ名前の重複":         sha1s + "\trefs/heads/a\n" + sha1s + "\trefs/heads/a\n",
-	} {
-		t.Run(name+"は読み切れないとする", func(t *testing.T) {
-			t.Parallel()
-			_, err := parseRefs(out, "\t", headsPrefix)
-			require.ErrorIs(t, err, errRemote)
-		})
-	}
-}
-
-func Test_notRefRune(t *testing.T) {
-	t.Parallel()
-	for _, r := range " \t\r\x00\x7f" {
-		assert.True(t, notRefRune(r), "%q", r)
-	}
-	for _, r := range "a/-._あ\u0080\u00a0\u3000" {
-		assert.False(t, notRefRune(r), "%q", r)
-	}
-}
-
-// FuzzParseRefs は、任意の出力で panic せず、受け入れたときは行と名前がちょうど対応することを確かめます。
-func FuzzParseRefs(f *testing.F) {
-	f.Add(sha1s + "\trefs/heads/a\n" + sha2s + "\trefs/heads/release/v1.0.0\n")
-	f.Add(sha1s + "\trefs/heads/devel")
-	f.Add(sha1s + "\trefs/heads/a\tb\n")
-	f.Add("\n")
-	f.Add("")
-	f.Fuzz(func(t *testing.T, out string) {
-		refs, err := parseRefs(out, "\t", headsPrefix)
-		if err != nil {
-			require.ErrorIs(t, err, errRemote)
-			return
-		}
-		require.Len(t, refs, strings.Count(out, "\n"))
-		for name, sha := range refs {
-			require.Contains(t, out, sha+"\t"+headsPrefix+name+"\n")
-		}
-	})
-}
-
 func refsDeps(remote string, remoteErr error, local string, localErr error) deps {
 	return deps{
 		lsRemote: func(string) ([]byte, error) { return []byte(remote), remoteErr },
@@ -188,14 +120,16 @@ func Test_agreedTips(t *testing.T) {
 	})
 
 	for name, d := range map[string]deps{
-		"SHA が違う":             refsDeps(sha2s+"\trefs/heads/admin\n", nil, local, nil),
-		"remote だけに在る":        refsDeps(remote, nil, sha1s+" refs/remotes/origin/x\n", nil),
-		"手元だけに在る":             refsDeps(sha1s+"\trefs/heads/x\n", nil, local, nil),
-		"remote を起動できない":      refsDeps("", os.ErrPermission, local, nil),
-		"行を出した後に remote が落ちる": refsDeps(remote, os.ErrClosed, local, nil),
-		"remote が0件":          refsDeps("", nil, local, nil),
-		"手元の一覧を読めない":          refsDeps(remote, nil, local, os.ErrPermission),
-		"手元が0件":               refsDeps(remote, nil, "", nil),
+		"SHA が違う":                  refsDeps(sha2s+"\trefs/heads/admin\n", nil, local, nil),
+		"remote だけに在る":             refsDeps(remote, nil, sha1s+" refs/remotes/origin/x\n", nil),
+		"手元だけに在る":                  refsDeps(sha1s+"\trefs/heads/x\n", nil, local, nil),
+		"remote を起動できない":           refsDeps("", os.ErrPermission, local, nil),
+		"行を出した後に remote が落ちる":      refsDeps(remote, os.ErrClosed, local, nil),
+		"remote が0件":               refsDeps("", nil, local, nil),
+		"remote の一致する行の後に読めない行が在る": refsDeps(remote+"warning: x\n", nil, local, nil),
+		"手元の一致する行の後に読めない行が在る":      refsDeps(remote, nil, local+"warning: x\n", nil),
+		"手元の一覧を読めない":               refsDeps(remote, nil, local, os.ErrPermission),
+		"手元が0件":                    refsDeps(remote, nil, "", nil),
 	} {
 		t.Run(name+"なら失敗する", func(t *testing.T) {
 			t.Parallel()
@@ -273,6 +207,18 @@ func Test_remoteBranches(t *testing.T) {
 
 	_, err = remoteBranches(refsDeps(sha1s+"\trefs/heads/admin\n", os.ErrClosed, "", nil), "")
 	require.ErrorIs(t, err, errRemote, "行を返していても、失敗した読み取りは使わない")
+
+	for name, out := range map[string]string{
+		"0件": "",
+		"正常な行の後に読めない行が在る": sha1s + "\trefs/heads/admin\nwarning: x\n",
+		"正常な行の後が途中で切れている": sha1s + "\trefs/heads/admin\n" + sha2s + "\trefs/heads/devel",
+	} {
+		t.Run(name+"なら errRemote", func(t *testing.T) {
+			t.Parallel()
+			_, err := remoteBranches(refsDeps(out, nil, "", nil), "")
+			require.ErrorIs(t, err, errRemote)
+		})
+	}
 }
 
 func Test_localBranches(t *testing.T) {
@@ -283,6 +229,18 @@ func Test_localBranches(t *testing.T) {
 
 	_, err = localBranches(refsDeps("", nil, "", os.ErrPermission), "")
 	require.ErrorIs(t, err, errRemote)
+
+	for name, out := range map[string]string{
+		"0件": "",
+		"正常な行の後に読めない行が在る": sha1s + " refs/remotes/origin/admin\nwarning: x\n",
+		"正常な行の後が途中で切れている": sha1s + " refs/remotes/origin/admin\n" + sha2s + " refs/remotes/origin/devel",
+	} {
+		t.Run(name+"なら errRemote", func(t *testing.T) {
+			t.Parallel()
+			_, err := localBranches(refsDeps("", nil, out, nil), "")
+			require.ErrorIs(t, err, errRemote)
+		})
+	}
 }
 
 func Test_orNone(t *testing.T) {
