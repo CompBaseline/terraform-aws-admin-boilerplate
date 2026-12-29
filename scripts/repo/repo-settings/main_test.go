@@ -273,6 +273,51 @@ func Test_run(t *testing.T) {
 		require.NoError(t, run([]string{"deploy-branch-runs", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
 		assert.Contains(t, out.String(), "✅")
 	})
+	t.Run("bringing-up-removable は -env・-stage・-repo を受け付け、確かめを終えるまで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newStandup(t)
+		r.created(t)
+		f, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.ErrorIs(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=before"}, fixedWD(r.root), c, &out), errNotRemovable)
+		assert.Contains(t, out.String(), "両方の root が成功したものがありません")
+		assert.Empty(t, f.writes())
+	})
+	for _, stage := range []string{stageBefore, stageApply} {
+		t.Run("bringing-up-removable の段 "+stage+" は、昇格の commit の木で改名した workflow と job の成功を証拠にする", func(t *testing.T) {
+			t.Parallel()
+			r := newRemovable(t, stage)
+			const renamed = ".github/workflows/renamed.yaml"
+			require.NoError(t, os.Remove(filepath.Join(r.root, applyFile)))
+			writeFile(t, r.root, renamed, mustReplace(t, standupWorkflow, "  apply-workload:\n", "  apply-workload:\n    name: 当てる\n"))
+			r.promote(t, commitTree(t, r.root))
+			r.runs[1].Path = renamed
+			r.sync(t)
+			r.routes[jobsPath(2, 1)] = ok(mustReplace(t, r.routes[jobsPath(2, 1)].body, removableWorkload, "当てる"))
+			_, c := newFakeGitHub(t, r.routes)
+			var out bytes.Buffer
+			require.NoError(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=" + stage}, fixedWD(r.root), c, &out))
+			assert.Contains(t, out.String(), "✅ repo-settings: 段 "+stage)
+		})
+	}
+	for _, tc := range []struct{ file, state, body string }{
+		{branchesFile, "無ければ", ""},
+		{branchesFile, "壊れていれば", "{"},
+		{environmentsFile, "無ければ", ""},
+		{environmentsFile, "壊れていれば", "{"},
+	} {
+		t.Run("bringing-up-removable は、"+tc.file+" が"+tc.state+"、GitHub に問わずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			r := newRemovable(t, stageBefore)
+			require.NoError(t, os.Remove(filepath.Join(r.root, tc.file)))
+			if tc.body != "" {
+				writeFile(t, r.root, tc.file, tc.body)
+			}
+			f, c := newFakeGitHub(t, r.routes)
+			require.Error(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=before"}, fixedWD(r.root), c, &bytes.Buffer{}))
+			assert.Zero(t, requestCount(f))
+		})
+	}
 	t.Run("enable-workflows は -repo が無ければ errNoRepo", func(t *testing.T) {
 		t.Parallel()
 		require.ErrorIs(t, run([]string{"enable-workflows"}, fixedWD(t.TempDir()), githubClient{token: "t"}, &bytes.Buffer{}), errNoRepo)
@@ -391,7 +436,7 @@ func Test_run(t *testing.T) {
 	})
 	t.Run("usage はすべてのサブコマンドを名指す", func(t *testing.T) {
 		t.Parallel()
-		for _, sub := range []string{"apply", "check", "drift", "sync", "source", "merge-source", "merged-reporters", "deploy-branch", "delete-labels", "create-labels", "enable-workflows", "create-deploy-branch", "deploy-branch-exists", "deploy-branch-created", "deploy-branch-runs", "bringing-up-approvers", "delete-ruleset"} {
+		for _, sub := range []string{"apply", "check", "drift", "sync", "source", "merge-source", "merged-reporters", "deploy-branch", "delete-labels", "create-labels", "enable-workflows", "create-deploy-branch", "deploy-branch-exists", "deploy-branch-created", "deploy-branch-runs", "bringing-up-approvers", "bringing-up-removable", "delete-ruleset"} {
 			assert.Contains(t, errUsage.Error(), sub)
 		}
 	})

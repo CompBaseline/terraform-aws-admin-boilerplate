@@ -83,7 +83,7 @@ The declaration of deployment environments. The declaration is the full set of a
 - While an env is named by `bringing_up_reviewers`, its deploy branch is not added to the plan environments until its creation is confirmed (ADR-0603 decision 35):
   - `make setup-environments-apply` applies the rest, then runs the same confirmation as `make deploy-branch-created-check`, and adds the branch only when it passes. When it does not, the apply ends in failure and names the condition. When the branch does not exist yet, it ends in success without adding it.
   - `make repo-settings-drift` prints the missing pattern without counting it as drift, and counts as drift a pattern that allows the branch while the branch does not exist.
-  - Removing the key removes only the reviewers it added. Confirm the conditions of ADR-0603 decision 49 before removing it; no check confirms them.
+  - Removing the key removes only the reviewers it added. Before removing it, confirm the conditions of ADR-0603 decision 49. `make bringing-up-removable-check` confirms those that GitHub can show; the owner confirms the rest.
 - `copilot` is the environment the Copilot coding agent creates. It is included in the declaration with administrator bypass disabled.
 - `can_admins_bypass` is a value not documented in GitHub's REST documentation. The apply sends it, and the reconciliation looks at the value in the response. If the reconciliation still reports "bypass enabled" after the apply, clear "Allow administrators to bypass configured protection rules" in the environment's settings screen.
 

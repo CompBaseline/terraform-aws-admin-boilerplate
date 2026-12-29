@@ -273,6 +273,7 @@ The protection-settings judgment and writes to GitHub are owned by `scripts/repo
 | Target | Description |
 | --- | --- |
 | `bringing-up-approvers-check` | 立ち上げ中の env の承認者（ADR-0603 決定49）が揃っていることを確かめる（読み取りのみ。role とブランチを作る前） |
+| `bringing-up-removable-check` | DEPLOY_ENV の立ち上げの承認者を外してよいかのうち、GitHub から読める条件を確かめる（STAGE=before は外す Pull Request の前、STAGE=apply は merge の後の適用の直前。読み取りのみ。管理者の資格情報。先に git fetch） |
 | `ci-changes` | [CI] Pull Request の gate で走るべき検査を決め、GITHUB_OUTPUT の run へ書く（ADR-0603 決定17） |
 | `ci-gate-compare` | [CI] Pull Request の gate の判定を、検査の宣言が無断で外されていないことだけで行う。検査の結果は読まない（ADR-0603 決定18 の例外） |
 | `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0603 決定17・18） |

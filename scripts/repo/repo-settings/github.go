@@ -278,7 +278,7 @@ type apiReviewer struct {
 // apiProtectionRule は、environment の protection_rules の1件の応答。
 type apiProtectionRule struct {
 	Type              string         `json:"type"`
-	WaitTimer         int            `json:"wait_timer"`
+	WaitTimer         *int           `json:"wait_timer"`
 	Reviewers         *[]apiReviewer `json:"reviewers"`
 	PreventSelfReview *bool          `json:"prevent_self_review"`
 }
@@ -354,7 +354,11 @@ func applyProtectionRules(le *liveEnv, rules []apiProtectionRule) {
 			}
 			le.Reviewers = append(le.Reviewers, liveReviewers(*r.Reviewers)...)
 		case "wait_timer":
-			le.WaitTimer = r.WaitTimer
+			if r.WaitTimer == nil {
+				le.WaitTimerMissing = true
+				continue
+			}
+			le.WaitTimer = *r.WaitTimer
 		}
 	}
 }

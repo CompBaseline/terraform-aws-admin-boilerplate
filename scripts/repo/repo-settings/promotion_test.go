@@ -640,9 +640,9 @@ func Test_expectedReporters(t *testing.T) {
 func Test_reportedName(t *testing.T) {
 	t.Parallel()
 
-	jobs := workflow.SplitJobs("jobs:\n  a:\n    runs-on: x\n  b:\n    name: \"line-gate\"\n  c:\n    name: 'quoted'\n  d:\n    name: plain\n    steps:\n      - name: step\n").Jobs
-	require.Len(t, jobs, 4)
-	for i, want := range []string{"a", "line-gate", "quoted", "plain"} {
+	jobs := workflow.SplitJobs("jobs:\n  a:\n    runs-on: x\n  b:\n    name: \"line-gate\"\n  c:\n    name: 'quoted'\n  d:\n    name: plain\n    steps:\n      - name: step\n  e:\n    name: noted # 注\n  f:\n    name: \"a # b\" # 注\n  g:\n    name: apply'' # 注\n  h:\n    name: Owner's apply # 注\n  i:\n    name: \"broken\n").Jobs
+	require.Len(t, jobs, 9)
+	for i, want := range []string{"a", "line-gate", "quoted", "plain", "noted", "a # b", "apply''", "Owner's apply", `"broken`} {
 		t.Run(jobs[i].ID+" の名前は "+want, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, want, reportedName(jobs[i]))
