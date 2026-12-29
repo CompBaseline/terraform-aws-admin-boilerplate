@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,7 +50,13 @@ func (d *declarations) declare(f map[string]string, env string) {
 	f[rulesetDir+branchOf[env]+".json"] = "{}\n"
 
 	if env != "admin" {
-		f["env/"+env+"/main.tf"], f["env/"+env+"/identity/main.tf"] = "# root\n", "# root\n"
+		f["env/"+env+"/main.tf"] = "resource \"aws_sns_topic\" \"t\" {}\n"
+		f["env/"+env+"/identity/main.tf"] = "resource \"aws_iam_role\" \"r\" {}\n"
+
+		if env != "log-archive" {
+			f["env/"+env+"/identity/main.tf"] += "\nlocals {\n\tops_ledger_key_lookup = true\n}\n"
+		}
+
 		for _, k := range workflowKinds {
 			f[workflowDir+k+"-"+env+".yaml"] = "on: {}\n"
 		}
@@ -248,6 +255,13 @@ hosts = ["kms.test"]
 ` + d.egressJobs.String()
 
 	return f
+}
+
+// removing は、gone だけを外し、ほかのメンバーを残す scope を返す。
+func removing(gone ...string) scope {
+	kept := slices.DeleteFunc(pendingenvs.Members(), func(env string) bool { return slices.Contains(gone, env) })
+
+	return scope{gone: gone, kept: kept}
 }
 
 func repo(t *testing.T, files map[string]string) string {

@@ -78,7 +78,7 @@ func Test_editDeclarations(t *testing.T) {
 		t.Parallel()
 
 		tr := opened(t, completeFiles())
-		require.NoError(t, editDeclarations(tr, pendingenvs.Members()))
+		require.NoError(t, editDeclarations(tr, removing(pendingenvs.Members()...)))
 		assert.Contains(t, tr.edits[environmentsFile], `"security-notify"`)
 		assert.NotContains(t, tr.edits[environmentsFile], `"security-plan"`)
 		assert.Contains(t, tr.edits[checksFile], `"go-test"`)
@@ -94,7 +94,7 @@ func Test_editDeclarations(t *testing.T) {
 
 			files := completeFiles()
 			files[environmentsFile] = strings.Replace(files[environmentsFile], "[\n", "[\n  "+row+",\n", 1)
-			require.ErrorIs(t, editDeclarations(opened(t, files), pendingenvs.Members()), errShape)
+			require.ErrorIs(t, editDeclarations(opened(t, files), removing(pendingenvs.Members()...)), errShape)
 		})
 	}
 
@@ -103,7 +103,7 @@ func Test_editDeclarations(t *testing.T) {
 
 		files := completeFiles()
 		files[policyDeclFile] = "[]"
-		require.ErrorIs(t, editDeclarations(opened(t, files), pendingenvs.Members()), errShape)
+		require.ErrorIs(t, editDeclarations(opened(t, files), removing(pendingenvs.Members()...)), errShape)
 	})
 }
 
@@ -116,14 +116,23 @@ func Test_editEnvironments(t *testing.T) {
 		const row = `  { "name": "dev-ops-approve" },` + "\n"
 
 		src := completeFiles()[environmentsFile]
-		_, err := editEnvironments(src, pendingenvs.Members())
+		_, err := editEnvironments(src, removing(pendingenvs.Members()...))
 		require.NoError(t, err)
 
 		for _, n := range []int{1, 2} {
-			_, err := editEnvironments(strings.Replace(src, "[\n", "[\n"+strings.Repeat(row, n), 1), pendingenvs.Members())
+			_, err := editEnvironments(strings.Replace(src, "[\n", "[\n"+strings.Repeat(row, n), 1), removing(pendingenvs.Members()...))
 			require.ErrorIs(t, err, errShape)
 			assert.ErrorContains(t, err, "dev-ops-approve")
 		}
+	})
+
+	t.Run("メンバーの env が残れば、管理アカウントの env を名指さない", func(t *testing.T) {
+		t.Parallel()
+		got, err := editEnvironments(completeFiles()[environmentsFile], removing("security", "dev", "stg", "prd"))
+		require.NoError(t, err)
+		assert.NotContains(t, got, bringup.ReviewersKey)
+		assert.Contains(t, got, `"log-archive-apply"`)
+		assert.NotContains(t, got, `"dev-apply"`)
 	})
 }
 
@@ -163,7 +172,7 @@ func Test_nameBringingUp(t *testing.T) {
 
 	t.Run("editEnvironments が、メンバーの行を外した宣言に付ける", func(t *testing.T) {
 		t.Parallel()
-		got, err := editEnvironments(completeFiles()[environmentsFile], pendingenvs.Members())
+		got, err := editEnvironments(completeFiles()[environmentsFile], removing(pendingenvs.Members()...))
 		require.NoError(t, err)
 		assert.ElementsMatch(t, want, namedRows(t, got))
 	})
@@ -305,9 +314,23 @@ func Test_editBranches(t *testing.T) {
 
 	t.Run("管理アカウントの行だけを残し、昇格の起点にする", func(t *testing.T) {
 		t.Parallel()
-		got, err := editBranches(completeFiles()[branchesFile], pendingenvs.Members())
+		got, err := editBranches(completeFiles()[branchesFile], removing(pendingenvs.Members()...))
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"deploy": [{"branch": "admin", "env": "admin", "release_base": true}], "revert": "revert/"}`, got)
+	})
+
+	t.Run("prd が残れば、起点を移さない", func(t *testing.T) {
+		t.Parallel()
+		got, err := editBranches(completeFiles()[branchesFile], removing("security", "log-archive", "dev", "stg"))
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"deploy": [{"branch": "admin", "env": "admin"}, {"branch": "production", "env": "prd", "release_base": true}], "revert": "revert/"}`, got)
+	})
+
+	t.Run("prd を外し、ほかの env が残れば、管理アカウントだけを起点にする", func(t *testing.T) {
+		t.Parallel()
+		got, err := editBranches(completeFiles()[branchesFile], removing("security", "dev", "stg", "prd"))
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"deploy": [{"branch": "admin", "env": "admin", "release_base": true}, {"branch": "log-archive", "env": "log-archive"}], "revert": "revert/"}`, got)
 	})
 
 	for name, src := range map[string]string{
@@ -317,7 +340,7 @@ func Test_editBranches(t *testing.T) {
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()
-			_, err := editBranches(src, pendingenvs.Members())
+			_, err := editBranches(src, removing(pendingenvs.Members()...))
 			require.ErrorIs(t, err, errShape)
 		})
 	}

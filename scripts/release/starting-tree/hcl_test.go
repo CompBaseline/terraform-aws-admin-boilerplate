@@ -1,6 +1,8 @@
 package main
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -212,4 +214,26 @@ func Test_onlyBlock(t *testing.T) {
 			require.ErrorIs(t, err, errShape)
 		})
 	}
+}
+
+func Test_editLedgerLookup(t *testing.T) {
+	t.Parallel()
+
+	t.Run("残る env の identity root の値を false にし、台帳を置く env と、外す env は触らない", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, completeFiles())
+		require.NoError(t, editLedgerLookup(tr, []string{"admin", "log-archive", "dev"}))
+		assert.ElementsMatch(t, []string{adminIdentity, "env/dev/identity/main.tf"}, slices.Collect(maps.Keys(tr.edits)))
+		assert.Contains(t, tr.edits[adminIdentity], "ops_ledger_key_lookup = false")
+		assert.Contains(t, tr.edits["env/dev/identity/main.tf"], "ops_ledger_key_lookup = false")
+	})
+
+	t.Run("値を持たない root が在れば errShape", func(t *testing.T) {
+		t.Parallel()
+
+		files := completeFiles()
+		files["env/dev/identity/main.tf"] = "# root\n"
+		require.ErrorIs(t, editLedgerLookup(opened(t, files), []string{"admin", "dev"}), errShape)
+	})
 }

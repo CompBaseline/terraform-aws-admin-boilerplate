@@ -1,7 +1,9 @@
 // Package main は、完成の木（管理アカウントと、メンバーの env がすべて在る木）から、管理アカウントだけの開始の木を作るツールです。
 // 新しい組織は、この木を最初の commit にして、env を1つずつ足します。
 //
-//	apply [-dry-run]  メンバーの env の root・workflow・宣言の行を外し、値を開始の木のものに替える。commit はしない
+//	apply [-dry-run] [-keep <env,...>]
+//	                  メンバーの env の root・workflow・宣言の行を外し、値を開始の木のものに替える。commit はしない。
+//	                  -keep は、その env を置き終えた途中の木を作る。CI が、env を足す各段の木を検査するために使う
 //	bring-up-values   開始の木に、bootstrap の段4 の間だけの値を入れる。CI が、その値の木を検査するために使う
 //
 // 生成物の作り直しは、入口の make target が後の段で行います。
@@ -37,7 +39,7 @@ const (
 )
 
 var (
-	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] | bring-up-values")
+	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] [-keep <env,...>] | bring-up-values")
 	errState = xerrors.New("❌ 完成の木ではないので、始めません")
 	errDirty = xerrors.New("❌ 作業ツリーに変更が在るので、始めません")
 	errShape = xerrors.New("❌ 外す対象が、想定した形ではありません")
@@ -90,8 +92,14 @@ func run(args []string, root string, git gitFunc, w io.Writer) error {
 	fset.SetOutput(io.Discard)
 
 	dry := fset.Bool("dry-run", false, "")
+	keep := fset.String("keep", "", "")
 	if err := fset.Parse(args[1:]); err != nil || fset.NArg() != 0 {
 		return errUsage
+	}
+
+	s, err := newScope(*keep)
+	if err != nil {
+		return err
 	}
 
 	created, err := classify(root)
@@ -100,6 +108,10 @@ func run(args []string, root string, git gitFunc, w io.Writer) error {
 	}
 
 	if created {
+		if len(s.kept) != 0 {
+			return xerrors.Wrap(errState, "-keep で env を残せるのは、完成の木だけです")
+		}
+
 		if err := settled(git, pendingenvs.Members()); err != nil {
 			return err
 		}
@@ -114,7 +126,7 @@ func run(args []string, root string, git gitFunc, w io.Writer) error {
 		return err
 	}
 
-	if err := plan(t); err != nil {
+	if err := plan(t, s); err != nil {
 		return err
 	}
 
@@ -130,7 +142,7 @@ func run(args []string, root string, git gitFunc, w io.Writer) error {
 		return xerrors.Join(errWrite, err, xerrors.Newf("元に戻す: %s", restore))
 	}
 
-	_, _ = fmt.Fprintf(w, "✅ 管理アカウントだけの木にしました。元に戻す: %s\n", restore)
+	_, _ = fmt.Fprintf(w, "✅ %sの木にしました。元に戻す: %s\n", s, restore)
 
 	return nil
 }
@@ -179,25 +191,62 @@ func hasTerraform(root, dir string) bool {
 	})
 }
 
-// plan は、外すものと替える値をすべて木の上で決めます。作業ツリーへは書きません。
-func plan(t *tree) error {
-	members := pendingenvs.Members()
+// scope は、完成の木から外すメンバーの env（gone）と、置き終えたものとして残す env（kept）です。
+type scope struct{ gone, kept []string }
 
-	branches, err := deployBranches(t, members)
+// newScope は、コンマで区切った keep を読みます。空なら、すべてを外す。知らない env、重なり、すべてを残す指定は errUsage。
+func newScope(keep string) (scope, error) {
+	s := scope{gone: pendingenvs.Members()}
+	if keep == "" {
+		return s, nil
+	}
+
+	for env := range strings.SplitSeq(keep, ",") {
+		i := slices.Index(s.gone, env)
+		if i < 0 {
+			return scope{}, xerrors.Wrapf(errUsage, "-keep の %q は、メンバーの env でないか、2回書かれています", env)
+		}
+
+		s.gone = slices.Delete(s.gone, i, i+1)
+		s.kept = append(s.kept, env)
+	}
+
+	if len(s.gone) == 0 {
+		return scope{}, xerrors.Wrap(errUsage, "-keep がすべての env を残すので、外すものがありません")
+	}
+
+	return s, nil
+}
+
+func (s scope) String() string {
+	if len(s.kept) == 0 {
+		return "管理アカウントだけ"
+	}
+
+	return "管理アカウントと " + strings.Join(s.kept, "・") + " だけ"
+}
+
+// envs は、残る env を、管理アカウントを先頭にして返します。
+func (s scope) envs() []string { return append([]string{keptEnv}, s.kept...) }
+
+// plan は、外すものと替える値をすべて木の上で決めます。作業ツリーへは書きません。
+func plan(t *tree, s scope) error {
+	branches, err := deployBranches(t, s.gone)
 	if err != nil {
 		return err
 	}
 
 	for _, step := range []func() error{
-		func() error { return dropRoots(t, members) },
+		func() error { return dropRoots(t, s.gone) },
 		func() error { return dropRulesets(t, branches) },
-		func() error { return editDeclarations(t, members) },
-		func() error { return dropWorkflows(t, members) },
-		func() error { return dropMakeTargets(t, members) },
+		func() error { return editDeclarations(t, s) },
+		func() error { return dropWorkflows(t, s.gone) },
+		func() error { return dropMakeTargets(t, s.gone) },
 		func() error { return editAdmin(t) },
+		func() error { return editLedgerLookup(t, s.envs()) },
 		func() error { return editRegistry(t) },
 		// egress の宣言は、残る root と残る job の両方から決まるので、ほかの後に決める。
-		func() error { return editJobDeclarations(t, members) },
+		func() error { return editJobDeclarations(t, s) },
 	} {
 		if err := step(); err != nil {
 			return err
