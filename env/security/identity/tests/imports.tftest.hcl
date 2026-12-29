@@ -1,4 +1,8 @@
 # mock の provider からは import できないので、import の取り込み先を override する。ID は locals の値で見る。
+variables {
+  import_bootstrap = true
+}
+
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "111111111111" }
@@ -282,6 +286,9 @@ run "iam_import_ids" {
       apply_identity  = "tabp-security-ci-apply-identity"
       unlock_identity = "tabp-security-ci-unlock-identity"
       unlock          = "tabp-security-ci-unlock"
+      ops_plan        = "tabp-security-ci-ops-plan"
+      ops_apply       = "tabp-security-ci-ops-apply"
+      ops_verify      = "tabp-security-ci-ops-verify"
     }
     error_message = "取り込む role の名前が、deployment-identity の命名と一致しません。"
   }

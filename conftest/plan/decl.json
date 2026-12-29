@@ -866,14 +866,14 @@
       }
     },
     "env_mock_roots": {
-      "env-security": { "dir": "env/security", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
-      "env-log-archive": { "dir": "env/log-archive", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
-      "env-admin-identity": { "dir": "env/admin/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
-      "env-security-identity": { "dir": "env/security/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
-      "env-log-archive-identity": { "dir": "env/log-archive/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
-      "env-dev-identity": { "dir": "env/dev/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
-      "env-stg-identity": { "dir": "env/stg/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
-      "env-prd-identity": { "dir": "env/prd/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] }
+      "env-security": { "dir": "env/security", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning", "plan.env_bootstrap_imports"] },
+      "env-log-archive": { "dir": "env/log-archive", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning", "plan.env_bootstrap_imports"] },
+      "env-admin-identity": { "dir": "env/admin/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning", "plan.env_bootstrap_imports"] },
+      "env-security-identity": { "dir": "env/security/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning", "plan.env_bootstrap_imports"] },
+      "env-log-archive-identity": { "dir": "env/log-archive/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning", "plan.env_bootstrap_imports"] },
+      "env-dev-identity": { "dir": "env/dev/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning", "plan.env_bootstrap_imports"] },
+      "env-stg-identity": { "dir": "env/stg/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning", "plan.env_bootstrap_imports"] },
+      "env-prd-identity": { "dir": "env/prd/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning", "plan.env_bootstrap_imports"] }
     },
     "deployment_identity_plan_reads": {
       "roots": ["env-admin-identity", "env-security-identity", "env-log-archive-identity", "env-dev-identity", "env-stg-identity", "env-prd-identity"],
@@ -1283,6 +1283,35 @@
       ],
       "allow": {},
       "shorten_allow": {}
+    },
+    "bootstrap_imports": {
+      "management_root": "env-admin-identity",
+      "attachments": {
+        "workload": { "role": "apply", "policy": "workload" },
+        "workload_read": { "role": "apply", "policy": "workload_read" },
+        "workload_2": { "role": "apply", "policy": "workload_2" },
+        "workload_read_2": { "role": "apply", "policy": "workload_read_2" },
+        "workload_3": { "role": "apply", "policy": "workload_3" },
+        "security_tooling": { "role": "apply", "policy": "security_tooling" },
+        "security_tooling_read": { "role": "apply", "policy": "security_tooling_read" },
+        "audit_evidence": { "role": "apply", "policy": "audit_evidence" },
+        "audit_evidence_read": { "role": "apply", "policy": "audit_evidence_read" },
+        "audit_evidence_2": { "role": "apply", "policy": "audit_evidence_2" },
+        "audit_evidence_read_2": { "role": "apply", "policy": "audit_evidence_read_2" },
+        "image_registry": { "role": "apply", "policy": "image_registry" },
+        "image_registry_read": { "role": "apply", "policy": "image_registry_read" },
+        "image_registry_roles": { "role": "apply", "policy": "image_registry_roles" },
+        "manage": { "role": "apply_identity", "policy": "manage" },
+        "manage_2": { "role": "apply_identity", "policy": "manage_2" },
+        "boundary_read": { "role": "apply_identity", "policy": "boundary_read" },
+        "plan_workload_read": { "role": "plan", "policy": "workload_read" },
+        "plan_workload_read_2": { "role": "plan", "policy": "workload_read_2" },
+        "plan_security_tooling_read": { "role": "plan", "policy": "security_tooling_read" },
+        "plan_audit_evidence_read": { "role": "plan", "policy": "audit_evidence_read" },
+        "plan_audit_evidence_read_2": { "role": "plan", "policy": "audit_evidence_read_2" },
+        "plan_image_registry_read": { "role": "plan", "policy": "image_registry_read" },
+        "plan_boundary_read": { "role": "plan", "policy": "boundary_read" }
+      }
     },
     "service_provisioning": {
       "envs": ["dev", "stg", "prd"],

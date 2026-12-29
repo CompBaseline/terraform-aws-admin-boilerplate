@@ -1317,6 +1317,57 @@ not_started(e, got) if {
 	count(got) == 0
 }
 
+# --- 立ち上げで作った構成物の取り込み（RT403） ---
+#
+# 無い実体を指す import は plan を失敗させるので、メンバーの identity root の import は、管理アカウントの identity root がその env の
+# 一時の module を持つ間だけ働かせる。true のまま閉じても何も落ちず、後で資源を足したときに初めて壊れるので、値を段と照らす。
+
+import_switch := "import_bootstrap"
+
+import_blocks(d) := [b | some b in hcl.tf_blocks(doc, "import"); hcl.dir(b.file) == d]
+
+import_switches(d) := [b |
+	some b in hcl.tf_blocks(doc, "variable")
+	hcl.dir(b.file) == d
+	not terraform_ignored(base_name(b.file))
+	b.labels == [import_switch]
+]
+
+import_switch_ok(d, want) if {
+	[b] := import_switches(d)
+	e := hcl.direct_attr(hcl.scope_of(b), "default")
+	hcl.is_literal(e)
+	e.value == want
+}
+
+deny contains msg if {
+	hcl.input_ok
+	provisioning_envs_ok
+	some e in member_identity_envs
+	d := sprintf("env/%s/identity", [e])
+	count(import_blocks(d)) + count(import_switches(d)) > 0
+	want := count(temporary_usecases(e)) > 0
+	not import_switch_ok(d, want)
+	msg := sprintf("RT403 [取り込みの切り替え] %s の variable %s がちょうど1つ在り、default がリテラルの %v である形ではありません（true は、%s がこの env の一時の module を持つ間だけ）", [d, import_switch, want, management_identity])
+}
+
+switched(b) if {
+	some a in b.attributes
+	a.parent == -1
+	a.path == "for_each"
+	some r in a.refs
+	r.root == "var"
+	r.steps[0].name == import_switch
+}
+
+deny contains msg if {
+	hcl.input_ok
+	some e in member_identity_envs
+	some b in import_blocks(sprintf("env/%s/identity", [e]))
+	not switched(b)
+	msg := sprintf("RT403 [取り込みの切り替え] %s:%d の import の for_each が var.%s を参照しません → 取り込む env の立ち上げの間だけ働く形にする", [b.file, b.line, import_switch])
+}
+
 service_refs := {
 	"identity": {"bucket_names": "service_bucket_names", "key_alias_names": "service_key_alias_names"},
 	"backend": {"provisioning_grant": "service_provisioning_grant"},

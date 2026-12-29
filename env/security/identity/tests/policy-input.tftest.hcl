@@ -1,5 +1,9 @@
 # Policy Test の入力を作る（make tf-policy）。github-oidc の policy の文書を数える package が読む（conftest/plan/README.md の「入力」）。
 # mock の provider からは import できないので、import の取り込み先を override する。ID は locals の値で見る。
+variables {
+  import_bootstrap = true
+}
+
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "111111111111" }

@@ -33,7 +33,7 @@ var (
 	wantMockDir      = identityDir
 	wantMockPackages = []string{
 		"plan.env_deployment_identity_plan_reads", "plan.env_deployment_identity_wildcard_allows", "plan.env_guardduty_wiring",
-		"plan.env_ops_ledger", "plan.env_service_provisioning", "plan.env_state_backend_bucket",
+		"plan.env_bootstrap_imports", "plan.env_ops_ledger", "plan.env_service_provisioning", "plan.env_state_backend_bucket",
 	}
 	wantCalls = map[string][]string{
 		"env/admin": {"finops", "ops-notification"},

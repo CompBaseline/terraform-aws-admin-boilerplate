@@ -1,5 +1,9 @@
 # Policy Test の入力を作る（make tf-policy）。github-oidc の policy の文書を数える package が読む（conftest/plan/README.md の「入力」）。
 # mock の provider からは import できないので、import の取り込み先を override する。ID は locals の値で見る。
+variables {
+  import_bootstrap = true
+}
+
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "111111111111" }
@@ -231,6 +235,49 @@ override_resource {
 
 override_resource {
   target = module.deployment_identity.module.service_linked_roles.aws_iam_service_linked_role.chatbot
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.image_registry
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.image_registry_roles
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.manage_2
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.image_registry
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.image_registry_read
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.plan_image_registry_read
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.manage_2
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.boundary_read
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.plan_boundary_read
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.image_registry_roles
 }
 
 run "policy_input" {

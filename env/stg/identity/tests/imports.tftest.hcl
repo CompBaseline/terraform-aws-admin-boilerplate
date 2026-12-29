@@ -1,4 +1,8 @@
 # mock の provider からは import できないので、import の取り込み先を override する。ID は locals の値で見る。
+variables {
+  import_bootstrap = true
+}
+
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "111111111111" }
@@ -232,6 +236,59 @@ override_resource {
   target = module.deployment_identity.module.service_linked_roles.aws_iam_service_linked_role.chatbot
 }
 
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.image_registry
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.image_registry_read
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.manage_2
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.boundary_read
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.image_registry_roles
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.image_registry
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.image_registry_read
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.plan_image_registry_read
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.manage_2
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.boundary_read
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.plan_boundary_read
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.image_registry_roles
+}
+
 run "bucket_names" {
   command = plan
 
@@ -260,26 +317,38 @@ run "iam_import_ids" {
       apply_identity  = "tabp-stg-ci-apply-identity"
       unlock_identity = "tabp-stg-ci-unlock-identity"
       unlock          = "tabp-stg-ci-unlock"
+      ops_plan        = "tabp-stg-ci-ops-plan"
+      ops_apply       = "tabp-stg-ci-ops-apply"
+      ops_verify      = "tabp-stg-ci-ops-verify"
     }
     error_message = "取り込む role の名前が、deployment-identity の命名と一致しません。"
   }
 
   assert {
     condition = local.attachments == {
-      manage               = "tabp-stg-ci-apply-identity/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-identity-manage"
-      workload             = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload"
-      workload_read        = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-read"
-      workload_2           = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-2"
-      workload_read_2      = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-read-2"
-      workload_3           = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-3"
-      plan_workload_read   = "tabp-stg-ci-plan/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-read"
-      plan_workload_read_2 = "tabp-stg-ci-plan/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-read-2"
+      manage                   = "tabp-stg-ci-apply-identity/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-identity-manage"
+      workload                 = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload"
+      workload_read            = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-read"
+      workload_2               = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-2"
+      workload_read_2          = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-read-2"
+      workload_3               = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-3"
+      plan_workload_read       = "tabp-stg-ci-plan/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-read"
+      plan_workload_read_2     = "tabp-stg-ci-plan/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-workload-read-2"
+      image_registry           = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-image-registry"
+      image_registry_read      = "tabp-stg-ci-apply/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-image-registry-read"
+      plan_image_registry_read = "tabp-stg-ci-plan/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-image-registry-read"
+      manage_2                 = "tabp-stg-ci-apply-identity/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-identity-manage-2"
+      boundary_read            = "tabp-stg-ci-apply-identity/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-identity-boundary-read"
+      plan_boundary_read       = "tabp-stg-ci-plan/arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-identity-boundary-read"
     }
     error_message = "取り込む attachment の ID（role の名前と policy の ARN）が、deployment-identity の付け方と一致しません。"
   }
 
   assert {
-    condition     = local.boundary_policy_arns == { "ops-notification" = "arn:aws:iam::111111111111:policy/tabp-stg-ci-boundary-ops-notification" }
+    condition = local.boundary_policy_arns == merge(
+      { "ops-notification" = "arn:aws:iam::111111111111:policy/tabp-stg-ci-boundary-ops-notification" },
+      { for n in local.image_registry_repositories : "image-registry-${n}" => "arn:aws:iam::111111111111:policy/tabp-stg-ci-boundary-image-registry-${n}" },
+    )
     error_message = "取り込む boundary の policy の ARN が、deployment-identity の命名と一致しません。"
   }
 
