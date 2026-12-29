@@ -356,7 +356,7 @@ func Test_trailRecoveryFlow(t *testing.T) {
 	})
 }
 
-func Test_trailRecoveryFlow_targets_failure(t *testing.T) {
+func Test_trailReadTarget(t *testing.T) {
 	t.Parallel()
 
 	t.Run("宣言の外の taint が在れば、address を出さずに止め、state を変えない", func(t *testing.T) {
@@ -472,25 +472,16 @@ func Test_trailRecoveryFlow_targets_failure(t *testing.T) {
 	})
 }
 
-func Test_trailRecoveryFlow_failure(t *testing.T) {
+func Test_trailCheckTarget(t *testing.T) {
 	t.Parallel()
 
-	moved := trailValues()
-	moved["s3_bucket_name"] = "other"
 	for name, c := range map[string]struct {
 		knobs map[string]string
 		want  error
 	}{
-		"AWS の trail を読めない":    {map[string]string{stepTrailDescribe + ".rc": "1"}, errIdentityAWS},
-		"記録の状態を読めない":           {map[string]string{stepTrailStatus + ".rc": "1"}, errIdentityAWS},
-		"記録していない":              {map[string]string{stepTrailStatus + ".out": `{"IsLogging":false}`}, errIdentityMismatch},
-		"確かめた後に taint が消えた":    {map[string]string{stepBPAShow + ".2.out": trailState(t, trailValues(), nil)}, errBPAMoved},
-		"確かめた後に state の値が変わった": {map[string]string{stepBPAShow + ".2.out": trailState(t, moved, nil, trailAddr)}, errBPAMoved},
-		"確かめた後に宣言の外の taint が増えた": {map[string]string{
-			stepBPAShow + ".2.out": trailState(t, trailValues(), map[string]map[string]any{"aws_x.this": {}}, trailAddr, "aws_x.this"),
-		}, errIdentityOutside},
-		"確かめ直しの state を読めない":   {map[string]string{stepBPAShow + ".2.rc": "1"}, errBPATerraform},
-		"確かめ直しの state の形が読めない": {map[string]string{stepBPAShow + ".2.out": "x"}, errBPAShow},
+		"AWS の trail を読めない": {map[string]string{stepTrailDescribe + ".rc": "1"}, errIdentityAWS},
+		"記録の状態を読めない":        {map[string]string{stepTrailStatus + ".rc": "1"}, errIdentityAWS},
+		"記録していない":           {map[string]string{stepTrailStatus + ".out": `{"IsLogging":false}`}, errIdentityMismatch},
 	} {
 		t.Run(name+"なら、state を変えずに止める", func(t *testing.T) {
 			t.Parallel()
@@ -514,6 +505,32 @@ func Test_trailRecoveryFlow_failure(t *testing.T) {
 		require.ErrorIs(t, f.trailSteps(decl), errIdentityAWS)
 		assert.Empty(t, f.callsOf(stepTrailStatus))
 	})
+}
+
+func Test_trailUntaint(t *testing.T) {
+	t.Parallel()
+
+	moved := trailValues()
+	moved["s3_bucket_name"] = "other"
+	for name, c := range map[string]struct {
+		knobs map[string]string
+		want  error
+	}{
+		"確かめた後に taint が消えた":    {map[string]string{stepBPAShow + ".2.out": trailState(t, trailValues(), nil)}, errBPAMoved},
+		"確かめた後に state の値が変わった": {map[string]string{stepBPAShow + ".2.out": trailState(t, moved, nil, trailAddr)}, errBPAMoved},
+		"確かめた後に宣言の外の taint が増えた": {map[string]string{
+			stepBPAShow + ".2.out": trailState(t, trailValues(), map[string]map[string]any{"aws_x.this": {}}, trailAddr, "aws_x.this"),
+		}, errIdentityOutside},
+		"確かめ直しの state を読めない":   {map[string]string{stepBPAShow + ".2.rc": "1"}, errBPATerraform},
+		"確かめ直しの state の形が読めない": {map[string]string{stepBPAShow + ".2.out": "x"}, errBPAShow},
+	} {
+		t.Run(name+"なら、state を変えずに止める", func(t *testing.T) {
+			t.Parallel()
+			f, decl := newTrailFlow(t, c.knobs)
+			require.ErrorIs(t, f.trailSteps(decl), c.want)
+			assertTrailStateUntouched(t, f)
+		})
+	}
 
 	t.Run("untaint が落ちれば errBPATerraform で、plan しない", func(t *testing.T) {
 		t.Parallel()
@@ -521,6 +538,10 @@ func Test_trailRecoveryFlow_failure(t *testing.T) {
 		require.ErrorIs(t, f.trailSteps(decl), errBPATerraform)
 		assert.Empty(t, f.callsOf(stepTrailPlan))
 	})
+}
+
+func Test_trailVerify(t *testing.T) {
+	t.Parallel()
 
 	for name, c := range map[string]struct {
 		knobs map[string]string
@@ -592,6 +613,45 @@ func Test_trailRecoveryFlow_failure(t *testing.T) {
 		require.NoError(t, rerr)
 		assert.Contains(t, string(full), trailARN)
 	})
+}
+
+func Test_trailPlanLine(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		line string
+		want trailPlanCounts
+	}{
+		"変更でない行": {trailSummary(1, 2, 3, 4), trailPlanCounts{}},
+		"作成":     {trailPlanned("aws_x.this", "create"), trailPlanCounts{0, 1, 0, 0}},
+		"更新":     {trailPlanned(trailAddr, "update"), trailPlanCounts{0, 0, 1, 0}},
+		"削除":     {trailPlanned("aws_x.this", "delete"), trailPlanCounts{0, 0, 0, 1}},
+		"作り直しは作成と削除の両方":       {trailPlanned("aws_x.this", "replace"), trailPlanCounts{0, 1, 0, 1}},
+		"変更の無い trail":         {trailPlanned(trailAddr, "noop"), trailPlanCounts{}},
+		"取り込みを伴う更新は両方":        {`{"type":"planned_change","change":{"resource":{"addr":"aws_x.this"},"action":"update","importing":{"id":"x"}}}`, trailPlanCounts{1, 0, 1, 0}},
+		"importing が null の行": {`{"type":"planned_change","change":{"resource":{"addr":"aws_x.this"},"action":"noop","importing":null}}`, trailPlanCounts{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := trailPlanLine([]byte(c.line), trailAddr)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+
+	for name, line := range map[string]string{
+		"JSON でない行":       "x",
+		"address の無い変更":   `{"type":"planned_change","change":{"action":"create"}}`,
+		"知らない操作":          trailPlanned("aws_x.this", "x"),
+		"trail の作り直し":     trailPlanned(trailAddr, "replace"),
+		"trail からの移動での削除": `{"type":"planned_change","change":{"resource":{"addr":"aws_x.this"},"previous_resource":{"addr":"` + trailAddr + `"},"action":"delete"}}`,
+	} {
+		t.Run(name+"なら errTrailPlan", func(t *testing.T) {
+			t.Parallel()
+			_, err := trailPlanLine([]byte(line), trailAddr)
+			require.ErrorIs(t, err, errTrailPlan)
+		})
+	}
 }
 
 func Test_trailReady(t *testing.T) {

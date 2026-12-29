@@ -41,6 +41,7 @@ const (
 	awsOutput       = "--output"
 	tfNoInput       = "-input=false"
 	tfNoColor       = "-no-color"
+	tfNoLock        = "-lock=false"
 	// gitNoHooks は、git の hook を走らせない `-c` の値です。
 	gitNoHooks = "core.hooksPath=/dev/null"
 	// projectFlag と regionFlag は、bootstrap-check の project と region の option の、値の前に置く部分です。
@@ -172,7 +173,7 @@ func terraformCommand(ctx context.Context, step string) *exec.Cmd {
 	case stepCIInit:
 		return exec.CommandContext(ctx, "terraform", "init", tfNoInput, tfNoColor, "-json", "-lockfile=readonly")
 	case stepCIPlanNoLock:
-		return exec.CommandContext(ctx, "terraform", "plan", "-lock=false", tfNoInput, tfNoColor, "-json", "-detailed-exitcode")
+		return exec.CommandContext(ctx, "terraform", "plan", tfNoLock, tfNoInput, tfNoColor, "-json", "-detailed-exitcode")
 	case stepCIPlanLock:
 		return exec.CommandContext(ctx, "terraform", "plan", tfNoInput, tfNoColor, "-json", "-detailed-exitcode")
 	case stepCIShow:
@@ -202,9 +203,9 @@ func terraformCommand(ctx context.Context, step string) *exec.Cmd {
 	case stepIdentityUntaint:
 		return exec.CommandContext(ctx, "terraform", "untaint")
 	case stepTrailPlan:
-		return exec.CommandContext(ctx, "terraform", "plan", "-lock=false", tfNoInput, tfNoColor, "-json")
+		return exec.CommandContext(ctx, "terraform", "plan", tfNoLock, tfNoInput, tfNoColor, "-json")
 	default:
-		return exec.CommandContext(ctx, "terraform", "plan", "-lock=false", tfNoInput, tfNoColor)
+		return exec.CommandContext(ctx, "terraform", "plan", tfNoLock, tfNoInput, tfNoColor)
 	}
 }
 

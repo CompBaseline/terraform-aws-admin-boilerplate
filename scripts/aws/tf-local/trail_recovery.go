@@ -336,9 +336,35 @@ func trailPlanKeeps(plan []byte, address string) error {
 	if err != nil {
 		return xerrors.Join(errTrailPlan, err)
 	}
-	var counts [4]int // import・add・change・remove
+	var counts trailPlanCounts
 	for raw := range bytes.SplitSeq(plan, []byte("\n")) {
-		var l struct {
+		if len(bytes.TrimSpace(raw)) == 0 {
+			continue
+		}
+		n, err := trailPlanLine(raw, address)
+		if err != nil {
+			return err
+		}
+		for i := range counts {
+			counts[i] += n[i]
+		}
+	}
+	if counts != want {
+		return xerrors.Wrapf(errTrailPlan, "変更の行 %v と change_summary %v の件数が合いません（import・add・change・remove）", counts, want)
+	}
+
+	return nil
+}
+
+// trailPlanCounts は、plan の変更の件数で、import・add・change・remove の順です。
+type trailPlanCounts = [4]int
+
+// trailPlanLine は、stream の1行が address の trail を trailPlanAllowed の外で変えないことを確かめ、その行の変更の件数を
+// 返します。変更の行でなければ、どの件数も0です。
+func trailPlanLine(raw []byte, address string) (trailPlanCounts, error) {
+	var (
+		n trailPlanCounts
+		l struct {
 			Type   string `json:"type"`
 			Change struct {
 				Resource struct {
@@ -351,42 +377,36 @@ func trailPlanKeeps(plan []byte, address string) error {
 				Importing json.RawMessage `json:"importing"`
 			} `json:"change"`
 		}
-		if len(bytes.TrimSpace(raw)) == 0 {
-			continue
-		}
-		if err := json.Unmarshal(raw, &l); err != nil {
-			return xerrors.Wrap(errTrailPlan, "plan の stream の行を読めません")
-		}
-		if l.Type != "planned_change" {
-			continue
-		}
-		if l.Change.Resource.Addr == "" {
-			return xerrors.Wrap(errTrailPlan, "address の無い変更があります")
-		}
-		if (l.Change.Resource.Addr == address || l.Change.Previous.Addr == address) && !slices.Contains(trailPlanAllowed, l.Change.Action) {
-			return xerrors.Wrapf(errTrailPlan, "plan が%sを作り直すか、消すか、管理から外します", trailLabel)
-		}
-		if len(l.Change.Importing) > 0 && string(l.Change.Importing) != "null" {
-			counts[0]++
-		}
-		switch l.Change.Action {
-		case "create":
-			counts[1]++
-		case "update":
-			counts[2]++
-		case "delete":
-			counts[3]++
-		case "replace":
-			counts[1]++
-			counts[3]++
-		case "noop", "move", "import", "read", "remove":
-		default:
-			return xerrors.Wrap(errTrailPlan, "知らない操作の変更があります")
-		}
+	)
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return n, xerrors.Wrap(errTrailPlan, "plan の stream の行を読めません")
 	}
-	if counts != want {
-		return xerrors.Wrapf(errTrailPlan, "変更の行 %v と change_summary %v の件数が合いません（import・add・change・remove）", counts, want)
+	if l.Type != "planned_change" {
+		return n, nil
+	}
+	if l.Change.Resource.Addr == "" {
+		return n, xerrors.Wrap(errTrailPlan, "address の無い変更があります")
+	}
+	if (l.Change.Resource.Addr == address || l.Change.Previous.Addr == address) && !slices.Contains(trailPlanAllowed, l.Change.Action) {
+		return n, xerrors.Wrapf(errTrailPlan, "plan が%sを作り直すか、消すか、管理から外します", trailLabel)
+	}
+	if len(l.Change.Importing) > 0 && string(l.Change.Importing) != "null" {
+		n[0]++
+	}
+	switch l.Change.Action {
+	case "create":
+		n[1]++
+	case "update":
+		n[2]++
+	case "delete":
+		n[3]++
+	case "replace":
+		n[1]++
+		n[3]++
+	case "noop", "move", "import", "read", "remove":
+	default:
+		return n, xerrors.Wrap(errTrailPlan, "知らない操作の変更があります")
 	}
 
-	return nil
+	return n, nil
 }
