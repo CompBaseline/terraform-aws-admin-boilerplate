@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_compare(t *testing.T) {
@@ -108,6 +109,25 @@ func Test_compareRecord(t *testing.T) {
 			assert.Equal(t, c.bad, len(compareRecord(c.src, c.id)) != 0)
 		})
 	}
+}
+
+func Test_recordedID(t *testing.T) {
+	t.Parallel()
+
+	t.Run("名指す hash を返す", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := recordedID(sampleRecord)
+		require.NoError(t, err)
+		assert.Equal(t, sampleID, got)
+	})
+
+	t.Run("形が違えば errRecordShape", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := recordedID("{}")
+		require.ErrorIs(t, err, errRecordShape)
+	})
 }
 
 func Test_compareJSON(t *testing.T) {
