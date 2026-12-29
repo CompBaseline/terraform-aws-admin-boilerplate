@@ -30,6 +30,9 @@ type Run struct {
 	} `json:"triggering_actor"`
 }
 
+// maxListedRuns は、GitHub が、絞り込んだ run の一覧の1つの問いに返す件数の上限。
+const maxListedRuns = 1000
+
 type runsPage struct {
 	TotalCount *int   `json:"total_count"`
 	Runs       *[]Run `json:"workflow_runs"`
@@ -95,8 +98,15 @@ func Runs(a API, workflow string, q url.Values) ([]Run, error) {
 
 // BranchRuns は、名前が branch のブランチの、すべての workflow の run の一覧を返します。読み切れない応答の扱いは [Runs] と同じで、
 // 加えて、ブランチか head の sha か起動のイベントか作成の時刻の欠けた行も失敗にする。ブランチが消えていても、その名前の run を
-// 返す。GitHub が1つの問いに返すのは 1,000 件までで、それを超える一覧は読み切れない。
+// 返す。GitHub が1つの問いに返すのは maxListedRuns 件までで、それを超える一覧は [ErrAPI]。
 func BranchRuns(a API, branch string) ([]Run, error) {
+	var head runsPage
+	if _, err := a.Page(a.Base+"/actions/runs?"+url.Values{"branch": {branch}, "per_page": {"1"}}.Encode(), &head); err != nil {
+		return nil, err
+	}
+	if head.TotalCount != nil && *head.TotalCount > maxListedRuns {
+		return nil, xerrors.Wrapf(ErrAPI, "%s の run が %d 件在り、GitHub が返す上限 %d 件を超えるので読み切れません", branch, *head.TotalCount, maxListedRuns)
+	}
 	return listRuns(a, "/actions/runs?", url.Values{"branch": {branch}}, func(r Run) bool {
 		return r.Path != "" && r.HeadBranch == branch && FullSHA.MatchString(r.HeadSHA) && r.Event != "" && !r.CreatedAt.IsZero()
 	})

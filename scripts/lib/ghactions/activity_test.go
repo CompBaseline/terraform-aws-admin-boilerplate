@@ -2,7 +2,9 @@ package ghactions
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -168,10 +170,23 @@ func TestBranchRuns(t *testing.T) {
 		return string(b)
 	}
 
+	countURL := testBase + "/actions/runs?" + url.Values{"branch": {"admin"}, "per_page": {"1"}}.Encode()
+
+	for total, readable := range map[int]bool{maxListedRuns: true, maxListedRuns + 1: false} {
+		t.Run(fmt.Sprintf("%d 件の一覧を読み始めるかを、先に件数で決める", total), func(t *testing.T) {
+			t.Parallel()
+			g := &paged{pages: map[string]string{countURL: fmt.Sprintf(`{"total_count": %d}`, total)}}
+			_, err := BranchRuns(API{G: g, Base: testBase}, "admin")
+			require.ErrorIs(t, err, ErrAPI)
+			assert.Equal(t, readable, len(g.calls) == 2)
+			assert.Equal(t, !readable, strings.Contains(err.Error(), "上限 1000 件を超える"))
+		})
+	}
+
 	t.Run("workflow で絞らず、ブランチの名前で問う", func(t *testing.T) {
 		t.Parallel()
 		u := testBase + "/actions/runs?" + url.Values{"branch": {"admin"}, "per_page": {"100"}}.Encode()
-		got, err := BranchRuns(API{G: &paged{pages: map[string]string{u: row(nil)}}, Base: testBase}, "admin")
+		got, err := BranchRuns(API{G: &paged{pages: map[string]string{countURL: `{"total_count": 1}`, u: row(nil)}}, Base: testBase}, "admin")
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Equal(t, ".github/workflows/trivy-fs.yaml", got[0].Path)

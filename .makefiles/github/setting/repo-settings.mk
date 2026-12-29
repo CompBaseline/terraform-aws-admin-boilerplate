@@ -27,6 +27,8 @@
 .PHONY: ci-needs-judge ## [CI] needs のすべての job が success であることの判定
 .PHONY: setup-deploy-branch-create ## DEPLOY_ENV のデプロイブランチを、デフォルトブランチの先頭から作る（管理者が bootstrap で1回）
 .PHONY: setup-ruleset-delete-undeclared ## 宣言に無い名前の ruleset（RULESET=）を、名前に当たるものがちょうど1件のときだけ消す（管理者の資格情報）
+.PHONY: deploy-branch-created-check ## 作って ruleset を適用した DEPLOY_ENV のデプロイブランチが、作成の条件（ADR-0603 決定35）を満たすことを確かめる（読み取りのみ。管理者の資格情報。先に git fetch）
+.PHONY: deploy-branch-runs-check ## DEPLOY_ENV のデプロイブランチの名前の run を、起動した更新で分け、ほかのものが無いことを確かめる（読み取りのみ。立ち上げの承認者を外す前）
 .PHONY: deploy-branch-exists ## DEPLOY_ENV のデプロイブランチが在ることを確かめる（読み取りのみ。bootstrap の段4 の apply の前）
 
 REPO_SETTINGS_REPO ?= $(or $(GITHUB_REPOSITORY),$(shell gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null))
@@ -129,6 +131,12 @@ ci-needs-judge:
 # DEPLOY_ENV は人が渡す値。
 setup-deploy-branch-create:
 	@$(call REPO_SETTINGS_REMOTE,create-deploy-branch -env "$${DEPLOY_ENV:-}")
+
+deploy-branch-created-check:
+	@$(call REPO_SETTINGS_REMOTE,deploy-branch-created -env "$${DEPLOY_ENV:-}")
+
+deploy-branch-runs-check:
+	@$(call REPO_SETTINGS_REMOTE,deploy-branch-runs -env "$${DEPLOY_ENV:-}")
 
 deploy-branch-exists:
 	@$(call REPO_SETTINGS_REMOTE,deploy-branch-exists -env "$${DEPLOY_ENV:-}")

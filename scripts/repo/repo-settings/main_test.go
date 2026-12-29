@@ -246,6 +246,24 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "✅")
 		assert.Empty(t, f.writes())
 	})
+	t.Run("deploy-branch-created は -env と -repo を受け付け、作成の確かめまで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		f, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"deploy-branch-created", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "作られたまま")
+		assert.Empty(t, f.writes())
+	})
+	t.Run("deploy-branch-runs は -env と -repo を受け付け、run の分類まで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		f, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"deploy-branch-runs", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "それ以外 0 件")
+		assert.Empty(t, f.writes())
+	})
 	t.Run("enable-workflows は -repo が無ければ errNoRepo", func(t *testing.T) {
 		t.Parallel()
 		require.ErrorIs(t, run([]string{"enable-workflows"}, fixedWD(t.TempDir()), githubClient{token: "t"}, &bytes.Buffer{}), errNoRepo)
@@ -361,7 +379,7 @@ func Test_run(t *testing.T) {
 	})
 	t.Run("usage はすべてのサブコマンドを名指す", func(t *testing.T) {
 		t.Parallel()
-		for _, sub := range []string{"apply", "check", "drift", "sync", "source", "merge-source", "merged-reporters", "deploy-branch", "delete-labels", "create-labels", "enable-workflows", "create-deploy-branch", "deploy-branch-exists", "delete-ruleset"} {
+		for _, sub := range []string{"apply", "check", "drift", "sync", "source", "merge-source", "merged-reporters", "deploy-branch", "delete-labels", "create-labels", "enable-workflows", "create-deploy-branch", "deploy-branch-exists", "deploy-branch-created", "deploy-branch-runs", "delete-ruleset"} {
 			assert.Contains(t, errUsage.Error(), sub)
 		}
 	})

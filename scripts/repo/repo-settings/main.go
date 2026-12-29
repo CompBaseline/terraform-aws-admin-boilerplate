@@ -32,6 +32,9 @@
 //	enable-workflows  disabled_fork の workflow を有効にする
 //	create-deploy-branch  env のデプロイブランチを、デフォルトブランチの先頭から作る（在れば失敗する）
 //	deploy-branch-exists  env のデプロイブランチが在ることを GET で確かめる（無ければ失敗する）
+//	deploy-branch-created  作成して ruleset を適用したデプロイブランチが、ADR-0603 決定35 の条件を満たすことを確かめる（読み取りのみ）。
+//	       満たさなければ、作り直してよいかと、消すものを出す
+//	deploy-branch-runs  env のデプロイブランチの名前の run を、起動した更新で分けて出す（読み取りのみ。ADR-0603 決定49）
 //	delete-ruleset  宣言に無い名前の ruleset を、名前に当たるものがちょうど1件で、宣言の ruleset がどれも宣言どおりに
 //	       実在するとき（承認者数の例外を除く）だけ消す
 package main
@@ -70,7 +73,7 @@ const (
 )
 
 var (
-	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|delete-ruleset> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>]")
+	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|deploy-branch-created|deploy-branch-runs|delete-ruleset> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>]")
 	errRulesetDrift                      = xerrors.New("ruleset の宣言が branches.json・checks.json からずれています（make repo-settings-apply）")
 	errDrift                             = xerrors.New("宣言と実態がずれています")
 	errNoToken                           = xerrors.New("GITHUB_TOKEN がありません（gh auth login でログインするか、GITHUB_TOKEN を渡してください）")
@@ -95,6 +98,8 @@ const (
 	subCreateLabels       = "create-labels"
 	subEnableWorkflows    = "enable-workflows"
 	subCreateDeployBranch = "create-deploy-branch"
+	subBranchCreated      = "deploy-branch-created"
+	subBranchRuns         = "deploy-branch-runs"
 	subContract           = "contract"
 	subContractRemoval    = "contract-removal"
 )
@@ -108,6 +113,7 @@ var allowedFlags = map[string]map[string]bool{
 	"deploy-branch": {"env": true},
 	subDeleteLabels: {"repo": true}, subCreateLabels: {"repo": true}, subEnableWorkflows: {"repo": true},
 	subCreateDeployBranch: {"repo": true, "env": true}, "deploy-branch-exists": {"repo": true, "env": true},
+	subBranchCreated: {"repo": true, "env": true}, subBranchRuns: {"repo": true, "env": true},
 	"delete-ruleset": {"repo": true, "name": true},
 }
 
@@ -199,6 +205,8 @@ func dispatch(ctx context.Context, sub, root string, f runFlags, c githubClient,
 		return deployBranch(root, f.env, out)
 	case "deploy-branch-exists":
 		return runDeployBranchExists(ctx, root, c, f, out)
+	case subBranchCreated, subBranchRuns:
+		return runBranchCheck(ctx, sub, root, c, f, out)
 	case "delete-ruleset":
 		return runDeleteRuleset(ctx, root, c, f, out)
 	case subDeleteLabels, subCreateLabels, subEnableWorkflows, subCreateDeployBranch:
@@ -252,6 +260,33 @@ func runDeployBranchExists(ctx context.Context, root string, c githubClient, f r
 		return errNoRepo
 	}
 	return deployBranchExists(ctx, root, c, f.repo, f.env, out)
+}
+
+// runBranchCheck は、-env と対象のリポジトリを確かめ、env のデプロイブランチについて、sub に応じて checkCreatedBranch か
+// checkBranchRuns を呼びます。
+func runBranchCheck(ctx context.Context, sub, root string, c githubClient, f runFlags, out io.Writer) error {
+	if f.env == "" {
+		return errDeployEnvArg
+	}
+	if f.repo == "" {
+		return errNoRepo
+	}
+	b, err := readBranches(root)
+	if err != nil {
+		return err
+	}
+	d, ok := b.DeployForEnv(f.env)
+	if !ok {
+		return xerrors.Wrapf(errNoDeployEnv, "%q", f.env)
+	}
+	if sub == subBranchCreated {
+		return checkCreatedBranch(ctx, root, c, f.repo, d, realGit, out)
+	}
+	a, err := newPromotionAPI(c, f.repo)
+	if err != nil {
+		return err
+	}
+	return checkBranchRuns(a, d, out)
 }
 
 // runDeleteRuleset は、-name と書き込みの前提を確かめてから deleteRuleset を呼びます。

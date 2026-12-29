@@ -63,15 +63,19 @@ func Test_dispatch(t *testing.T) {
 		f    runFlags
 		want error
 	}{
-		"未知のサブコマンド":                      {"nope", runFlags{}, errUsage},
-		"drift に repo が無い":               {"drift", runFlags{}, errNoRepo},
-		"sync の only が無い":                {"sync", runFlags{repo: repo}, errUsage},
-		"source に base が無い":              {"source", runFlags{}, errUsage},
-		"merge-source に repo が無い":        {subMergeSource, runFlags{}, errNoRepo},
-		"deploy-branch に env が無い":        {"deploy-branch", runFlags{}, errUsage},
-		"deploy-branch-exists に env が無い": {"deploy-branch-exists", runFlags{repo: repo}, errDeployEnvArg},
-		"delete-ruleset に name が無い":      {"delete-ruleset", runFlags{repo: repo}, errUsage},
-		"create-labels に repo が無い":       {subCreateLabels, runFlags{}, errNoRepo},
+		"未知のサブコマンド":                        {"nope", runFlags{}, errUsage},
+		"drift に repo が無い":                 {"drift", runFlags{}, errNoRepo},
+		"sync の only が無い":                  {"sync", runFlags{repo: repo}, errUsage},
+		"source に base が無い":                {"source", runFlags{}, errUsage},
+		"merge-source に repo が無い":          {subMergeSource, runFlags{}, errNoRepo},
+		"deploy-branch に env が無い":          {"deploy-branch", runFlags{}, errUsage},
+		"deploy-branch-exists に env が無い":   {"deploy-branch-exists", runFlags{repo: repo}, errDeployEnvArg},
+		"deploy-branch-created に env が無い":  {subBranchCreated, runFlags{repo: repo}, errDeployEnvArg},
+		"deploy-branch-created に repo が無い": {subBranchCreated, runFlags{env: "admin"}, errNoRepo},
+		"deploy-branch-runs に env が無い":     {subBranchRuns, runFlags{repo: repo}, errDeployEnvArg},
+		"deploy-branch-runs の env が宣言に無い":  {subBranchRuns, runFlags{repo: repo, env: "nope"}, errNoDeployEnv},
+		"delete-ruleset に name が無い":        {"delete-ruleset", runFlags{repo: repo}, errUsage},
+		"create-labels に repo が無い":         {subCreateLabels, runFlags{}, errNoRepo},
 	} {
 		t.Run(name+"なら、GitHub に問わずに誤りを返す", func(t *testing.T) {
 			t.Parallel()

@@ -1,0 +1,236 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"scripts/lib/branchdecl"
+	"scripts/lib/ghactions"
+	"scripts/lib/xerrors"
+)
+
+var (
+	errNotConfirmed = xerrors.New("作成したデプロイブランチが、ADR-0603 決定35 の条件を満たしません")
+	errNoApplyFile  = xerrors.New("env の apply の workflow をちょうど1件に決められません")
+)
+
+// createdFacts は、作成したデプロイブランチについて GitHub と木から読んだ事実。どれも読み切れたものだけを持つ。
+type createdFacts struct {
+	life branchLife
+	// tip は、いまの先頭の commit。
+	tip string
+	// ruleset は、宣言の ruleset と実態の違いと、観測できなかった欄。
+	ruleset []string
+	// line は、作成した commit が線の検証（と、在れば取り除きの検証）を満たさない理由。満たせば nil。
+	line error
+	runs lifeRuns
+	// applyFile は、env の apply の workflow のファイル。
+	applyFile string
+	// pulls は、この名前のブランチを base とする、merge 済みの Pull Request の番号。
+	pulls []int
+}
+
+// promoted は、この名前のブランチへ Pull Request が merge されたことが在るかを返します。
+func (f createdFacts) promoted() bool { return f.life.promoted || len(f.pulls) > 0 }
+
+// problems は、ADR-0603 決定35 が ruleset の適用の後に求める条件のうち、満たさないものを返します。昇格の merge を受けていれば、
+// 作成の確かめの対象でないので、それだけを返す。
+func (f createdFacts) problems() []string {
+	if f.promoted() {
+		return []string{"既に Pull Request の merge を受けています。これは立ち上げの作成の確かめで、昇格の後は使えません"}
+	}
+	var out []string
+	for _, r := range f.ruleset {
+		out = append(out, "ruleset: "+r)
+	}
+	for _, u := range f.life.updates {
+		out = append(out, fmt.Sprintf("作成の後に更新が在ります: %s %s（%s → %s）", u.At.UTC().Format("2006-01-02T15:04:05Z"), u.Type, u.Before[:7], u.After[:7]))
+	}
+	if f.tip != f.life.created.After {
+		out = append(out, fmt.Sprintf("先頭 %s が、作成した commit %s ではありません", f.tip, f.life.created.After))
+	}
+	if f.line != nil {
+		out = append(out, fmt.Sprintf("作成した commit が、昇格の head の条件を満たしません: %v", f.line))
+	}
+	applies := 0
+	for _, r := range f.runs.created {
+		if r.Path == f.applyFile {
+			applies++
+		}
+	}
+	if applies != 1 {
+		out = append(out, fmt.Sprintf("作成が起動した apply（%s）の run が %d 件です（1件を期待）", f.applyFile, applies))
+	}
+	return out
+}
+
+// checkCreatedBranch は、d のデプロイブランチが、作成し、ruleset を適用した後の条件（ADR-0603 決定35）を満たすことを、読み取りだけで
+// 確かめます。満たさなければ、満たさない条件のすべてと、作り直してよいかを出して errNotConfirmed。読み切れないものが在れば、
+// 満たさないとは言わずに、その誤りを返す。
+//
+// 線の検証は root の clone の git の object も読むので、呼び手は先に fetch しておく。
+func checkCreatedBranch(ctx context.Context, root string, c githubClient, repo string, d branchdecl.DeployBranch, ops gitOps, out io.Writer) error {
+	f, err := readCreatedFacts(ctx, root, c, repo, d, ops)
+	if err != nil {
+		return err
+	}
+	problems := f.problems()
+	if len(problems) == 0 {
+		fmt.Fprintf(out, "✅ %s: %s は %s から作られたままで、ruleset は宣言どおり、apply の run は1件です。次は make setup-environments-apply\n",
+			toolName, d.Branch, f.tip)
+		return nil
+	}
+	for _, p := range problems {
+		fmt.Fprintf(out, "❌ %s\n", p)
+	}
+	writeRecreate(out, d.Branch, f)
+	return xerrors.Wrapf(errNotConfirmed, "%s: %d 件", d.Branch, len(problems))
+}
+
+// writeRecreate は、作り直してよいかと、作り直す前に管理者が消すものを出します。昇格の merge を受けたブランチは作り直せない。
+func writeRecreate(out io.Writer, branch string, f createdFacts) {
+	if f.promoted() {
+		fmt.Fprintf(out, "%s は昇格の merge を受けているので、作り直してはいけません（ADR-0603 決定35）。ruleset も外さないでください\n", branch)
+		return
+	}
+	fmt.Fprintf(out, "まだ昇格の merge を受けていません。直せなければ、立ち上げの承認者を付けたまま、次の順に消して作り直します: ruleset %s、ブランチ %s、run %s\n",
+		branch, branch, strings.Join(runNumbers(f.runs), "・"))
+}
+
+// runNumbers は、分けた run のすべての番号を、小さい順に返します。
+func runNumbers(s lifeRuns) []string {
+	var ids []int64
+	for _, r := range slices.Concat(s.created, s.promoted, s.stray) {
+		ids = append(ids, r.ID)
+	}
+	slices.Sort(ids)
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, fmt.Sprint(id))
+	}
+	return out
+}
+
+// readCreatedFacts は、d のブランチの事実を読みます。昇格の merge を受けていれば、そこで止めて、残りを読まない。
+func readCreatedFacts(ctx context.Context, root string, c githubClient, repo string, d branchdecl.DeployBranch, ops gitOps) (createdFacts, error) {
+	var f createdFacts
+	a, err := newPromotionAPI(c, repo)
+	if err != nil {
+		return f, err
+	}
+	if f.applyFile, err = applyFileOf(root, d.Env); err != nil {
+		return f, err
+	}
+	all, err := ghactions.Activities(a, d.Branch)
+	if err != nil {
+		return f, err
+	}
+	if f.life, err = lifeOf(d.Branch, all); err != nil {
+		return f, err
+	}
+	if f.pulls, err = ghactions.MergedPulls(a, d.Branch); err != nil || f.promoted() {
+		return f, err
+	}
+	if f.ruleset, err = rulesetProblems(ctx, root, c, repo, d.Branch); err != nil {
+		return f, err
+	}
+	if f.line, err = lineProblem(root, a, d, f.life.created.After, ops); err != nil {
+		return f, err
+	}
+	runs, err := ghactions.BranchRuns(a, d.Branch)
+	if err != nil {
+		return f, err
+	}
+	f.runs = splitRuns(f.life, runs)
+	// 先頭は最後に読む。ほかを読む間の更新は、activity に現れなくても、作成した commit との違いとして出る。
+	f.tip, err = ghactions.Tip(a, d.Branch)
+	return f, err
+}
+
+// applyFileOf は、root の木で、env の apply の environment を使う workflow のファイルを返します。ちょうど1件でなければ errNoApplyFile。
+func applyFileOf(root, env string) (string, error) {
+	b, err := readBranches(root)
+	if err != nil {
+		return "", err
+	}
+	edits, err := renderApplyTriggers(root, b)
+	if err != nil {
+		return "", err
+	}
+	var found []string
+	for _, e := range edits {
+		envs, err := applyEnvs(e.current)
+		if err != nil {
+			return "", err
+		}
+		if slices.Contains(envs, env) {
+			found = append(found, e.path)
+		}
+	}
+	if len(found) != 1 {
+		return "", xerrors.Wrapf(errNoApplyFile, "env %s: %d 件 %q", env, len(found), found)
+	}
+	return found[0], nil
+}
+
+// rulesetProblems は、名前が branch の宣言の ruleset と、実態の違いを返します。通常の突合が例外として分ける承認者数の違い
+// （ADR-0603 決定7）と、読み取りの権限で観測できない欄も違いに数える —— ここで確かめた ruleset を根拠に、branch が plan の
+// environment に入る。
+func rulesetProblems(ctx context.Context, root string, c githubClient, repo, branch string) ([]string, error) {
+	want, err := loadDesired(root)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(want.Rulesets, func(r desiredRuleset) bool { return r.Name == branch })
+	if i < 0 {
+		return nil, xerrors.Wrapf(errMissingRuleset, "%s", branch)
+	}
+	one := want.Rulesets[i : i+1]
+	bodies, _, err := fetchRulesets(ctx, c, repo, []string{branch})
+	if err != nil {
+		return nil, err
+	}
+	d := computeDiff(desired{Rulesets: one}, live{Rulesets: bodies})
+	out := slices.Concat(d.findings(), d.exceptions())
+	for _, u := range d.Unobserved {
+		out = append(out, u+" を観測できません。管理者の資格情報で確かめてください")
+	}
+	return out, nil
+}
+
+// lineProblem は、commit sha が、いまのデフォルトブランチの線で、昇格の head に求める検証（ADR-0603 決定31）を満たさない理由を返します。
+// 読めないものが在れば、理由ではなく誤りを返す。
+func lineProblem(root string, a ghactions.API, d branchdecl.DeployBranch, sha string, ops gitOps) (error, error) {
+	def, err := defaultBranchOf(a)
+	if err != nil {
+		return nil, err
+	}
+	if !d.FromLine(def) {
+		return xerrors.Wrapf(errSource, "デフォルトブランチ %s は %s へ変更を運ぶ線ではありません（from: %s）", def, d.Branch, strings.Join(d.From, ", ")), nil
+	}
+	shape, err := headShape(ops.run, root, sha)
+	if err != nil {
+		return nil, err
+	}
+	err = verifyLine(a, def, sha, shape)
+	if err != nil && xerrors.Is(err, ghactions.ErrAPI) {
+		return nil, err
+	}
+	return err, nil
+}
+
+func defaultBranchOf(a ghactions.API) (string, error) {
+	var meta struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err := a.One("", &meta); err != nil {
+		return "", err
+	}
+	if meta.DefaultBranch == "" {
+		return "", xerrors.Wrapf(ghactions.ErrAPI, "%s のデフォルトブランチを読めません", a.Base)
+	}
+	return meta.DefaultBranch, nil
+}

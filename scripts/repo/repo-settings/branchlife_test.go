@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -121,6 +122,7 @@ func lifeRoutes(t *testing.T, acts []ghactions.Activity, runs []ghactions.Run) m
 	base := "GET /repos/" + repo
 	return map[string]fakeResponse{
 		base + "/activity?" + url.Values{"ref": {"refs/heads/admin"}, "direction": {"asc"}, "per_page": {"100"}}.Encode(): ok(enc(append([]ghactions.Activity{}, acts...))),
+		base + "/actions/runs?" + url.Values{"branch": {"admin"}, "per_page": {"1"}}.Encode():                             ok(fmt.Sprintf(`{"total_count": %d}`, len(runs))),
 		base + "/actions/runs?" + url.Values{"branch": {"admin"}, "per_page": {"100"}}.Encode():                           ok(enc(map[string]any{"total_count": len(runs), "workflow_runs": append([]ghactions.Run{}, runs...)})),
 	}
 }
