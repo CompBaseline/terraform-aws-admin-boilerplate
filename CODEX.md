@@ -8,7 +8,8 @@ conventions; this document only supplements them and does not override them. Whe
 
 - Before working, run `git fetch origin` and cut a working branch from the release line that `make -s base-branch` answers.
   Do not work directly on a release line or a deploy branch.
-- Work in a worktree under `.codex/worktrees/<name>/`. If a worktree is already assigned, continue there.
+- Use the assigned worktree if one is available. Create new Codex worktrees under `$CODEX_HOME/worktrees/`
+  (default: `~/.codex/worktrees/`).
 - For an operation that has a skill owning its procedure, use the skill (AGENTS.md *Working procedure* 6). Commits use
   `$commit`, creating and updating Pull Requests uses `$submit-pr`, and reviews use `$impl-review` and `$test-review`.
 

@@ -9,7 +9,7 @@ variable "name" {
 
   # 接尾辞の禁止は、module が付ける `-an` で終わるので当たらない。
   validation {
-    condition     = !anytrue([for p in ["xn--", "sthree-", "amzn-s3-demo-"] : startswith(var.name, p)])
+    condition     = !anytrue([for p in ["xn--", "sthree-", "amzn-s3-demo-"] : startswith("${var.name}-", p)])
     error_message = "name を S3 が予約している接頭辞（xn--、sthree-、amzn-s3-demo-）で始めないでください。"
   }
 }
@@ -67,8 +67,8 @@ variable "object_writers" {
   }
 
   validation {
-    condition     = alltrue([for w in values(var.object_writers) : length(w.keys) >= 1 && alltrue([for key in w.keys : can(regex("^[^/*?][^*?]*$", key))])])
-    error_message = "object_writers の keys には1つ以上の key を渡してください。key は / で始めず、ワイルドカード（* と ?）を含めないでください。"
+    condition     = alltrue([for w in values(var.object_writers) : length(w.keys) >= 1 && alltrue([for key in w.keys : can(regex("^[^/*?][^*?]*$", key)) && !strcontains(key, "$${")])])
+    error_message = "object_writers の keys には1つ以上の key を渡してください。key は / で始めず、ワイルドカード（* と ?）と IAM ポリシー変数の開始文字列を含めないでください。"
   }
 
   validation {
@@ -91,8 +91,8 @@ variable "bootstrap_executor" {
   }
 
   validation {
-    condition     = var.bootstrap_executor == null ? true : length(var.bootstrap_executor.keys) >= 1 && alltrue([for key in var.bootstrap_executor.keys : can(regex("^[^/*?][^*?]*$", key))])
-    error_message = "bootstrap_executor の keys には1つ以上の key を渡してください。key は / で始めず、ワイルドカード（* と ?）を含めないでください。"
+    condition     = var.bootstrap_executor == null ? true : length(var.bootstrap_executor.keys) >= 1 && alltrue([for key in var.bootstrap_executor.keys : can(regex("^[^/*?][^*?]*$", key)) && !strcontains(key, "$${")])
+    error_message = "bootstrap_executor の keys には1つ以上の key を渡してください。key は / で始めず、ワイルドカード（* と ?）と IAM ポリシー変数の開始文字列を含めないでください。"
   }
 }
 

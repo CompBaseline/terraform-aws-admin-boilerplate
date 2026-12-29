@@ -714,6 +714,11 @@ func Test_hasBypass(t *testing.T) {
 }
 
 func Test_publishedAt(t *testing.T) {
+	t.Run("公開時刻の無い応答は確認済みにしない", func(t *testing.T) {
+		stubProxy(t, func(string) (int, string) { return http.StatusOK, "{}" })
+		_, _, err := inspect(t.Context(), []requirement{{module: "example.com/mod", version: "v1.2.3"}}, 3, day("2026-12-29"))
+		require.ErrorContains(t, err, "module proxy の応答に公開時刻がありません")
+	})
 	t.Parallel()
 
 	req := requirement{module: "github.com/BurntSushi/toml", version: "v1.4.0"}

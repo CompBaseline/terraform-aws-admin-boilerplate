@@ -948,6 +948,14 @@ func Test_ciPlanStep(t *testing.T) {
 func Test_ciRunPlan(t *testing.T) {
 	t.Parallel()
 
+	t.Run("機械処理用 show が失敗したら読み取れる JSON があっても採用しない", func(t *testing.T) {
+		t.Parallel()
+		f := newFlow(t, map[string]string{stepCIShow + ".rc": "1"})
+		require.Error(t, f.all(ciModePlan, "identity"))
+		require.ErrorIs(t, f.errs["ci-plan"], errPlanJSON)
+		f.public()
+	})
+
 	t.Run("呼び出し元の TF_CLI_ARGS_plan を渡さず、plan のファイルの置き場だけを渡す", func(t *testing.T) {
 		t.Parallel()
 		f := newFlow(t, nil)

@@ -223,11 +223,11 @@ func Test_reachesCancelled(t *testing.T) {
 
 	t.Run("打ち切りに到達する式だけに当たる", func(t *testing.T) {
 		t.Parallel()
-		assert.True(t, reachesCancelled.MatchString("always()"))
-		assert.True(t, reachesCancelled.MatchString("cancelled() || failure()"))
-		assert.True(t, reachesCancelled.MatchString("always( )"))
-		assert.False(t, reachesCancelled.MatchString("failure()"))
-		assert.False(t, reachesCancelled.MatchString("success()"))
+		assert.True(t, reachesCancelled("always()"))
+		assert.True(t, reachesCancelled("cancelled() || failure()"))
+		assert.True(t, reachesCancelled("always( )"))
+		assert.False(t, reachesCancelled("failure()"))
+		assert.False(t, reachesCancelled("success()"))
 	})
 
 	t.Run("式の書き方の差", func(t *testing.T) {
@@ -248,14 +248,20 @@ func Test_reachesCancelled(t *testing.T) {
 			"条件を書かない（暗黙の success()）":        {cond: "", want: false},
 			// 接尾辞が一致するだけの識別子を関数呼び出しと見なさない。
 			// 見なすと、無関係な式が「打ち切りに到達する」ことになり検査が沈黙する。
-			"接尾辞一致の識別子": {cond: "myalways()", want: false},
-			"接頭辞に語が続く":  {cond: "notcancelled()", want: false},
+			"接尾辞一致の識別子":      {cond: "myalways()", want: false},
+			"接頭辞に語が続く":       {cond: "notcancelled()", want: false},
+			"否定した cancelled": {cond: "!cancelled()", want: false},
+			"打ち切りと矛盾する積":     {cond: "always() && (!cancelled() || false)", want: false},
+			"括弧と否定の組み合わせ":    {cond: "${{ !(failure() || !cancelled()) }}", want: true},
+			"打ち切りと矛盾する比較":    {cond: "always() && cancelled() == false", want: false},
+			"準備の確認を伴う条件":     {cond: "(steps.setup.outcome == 'success' || steps.retry.outcome == 'success') && always()", want: true},
+			"文字列の中の状態関数":     {cond: "github.event_name == 'cancelled() || always()'", want: false},
 		}
 
 		for name, tt := range tests {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				assert.Equal(t, tt.want, reachesCancelled.MatchString(tt.cond))
+				assert.Equal(t, tt.want, reachesCancelled(tt.cond))
 			})
 		}
 	})

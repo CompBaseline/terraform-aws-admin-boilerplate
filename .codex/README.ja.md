@@ -14,7 +14,6 @@
 | `rules/` | Codex が走らせないコマンド。どのファイルも `make agent-rules-apply` の生成物で、手で編集しない。make target の禁止（`make-targets.rules`）は make target の宣言から、ほかは操作の宣言（`scripts/lib/agentrules`）から作り、Claude Code の設定（`.claude/settings.json`）と同じ宣言を共有する |
 | `skills/<名前>/` | スキル。`SKILL.md` と `agents/openai.yaml` の対 |
 | `agents/<名前>.toml` | 読み取り専用の役（finder・verifier など）。スキルが並行の作業を任せる先 |
-| `worktrees/` | 作業用の worktree（gitignore 済み） |
 
 ## 読まれる条件
 

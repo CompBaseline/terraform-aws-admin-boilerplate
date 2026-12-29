@@ -2,7 +2,9 @@ package publishedrelease
 
 import (
 	"context"
+	"maps"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,18 +25,123 @@ func Host(dir string) Runner {
 	return Runner{
 		Output:    out,
 		RemoteRef: func(ref string) (string, bool, error) { return remoteRef(out, ref) },
-		FetchTags: func() error {
-			_, err := out("git", "fetch", "--tags", "origin")
+		FetchTag: func(tag string) error {
+			_, err := out("git", FetchTagArgs(tag)...)
 
 			return err
 		},
 	}
 }
 
+// FetchTagArgs は、origin のタグ tag だけを手元へ取り寄せる git の引数を返す。refspec に + を付けないので、手元に違う
+// 同名のタグが在れば git が拒む。
+func FetchTagArgs(tag string) []string {
+	ref := tagsPrefix + tag
+
+	return []string{"fetch", "--no-tags", "origin", ref + ":" + ref}
+}
+
+// RemoteTag は、origin のタグの1つ。
+type RemoteTag struct {
+	// Name は、refs/tags/ を除いた名前。
+	Name string
+	// Object は ref の指す object（annotated tag ならタグの object）、Commit は剥がした先の object。
+	Object, Commit string
+}
+
+// RemoteTags は、out で git に問い、origin のすべてのタグを名前の順に返す。タグが無ければ空。照会の失敗と読めない行は、
+// 「無い」にせずに ErrRemoteRef を返す。
+func RemoteTags(out func(name string, args ...string) (string, error)) ([]RemoteTag, error) {
+	refs, err := out("git", "ls-remote", "--tags", "origin")
+	if err != nil {
+		return nil, xerrors.Wrapf(ErrRemoteRef, "git ls-remote --tags origin（origin へ照会できません）: %v", err)
+	}
+
+	return parseTags(refs)
+}
+
+// parseTags は、`git ls-remote --tags` の出力をタグごとにまとめる。形の違う行、refs/tags/ の外の名前、同じ名前の
+// 違う object、ref の行を欠いた ref^{} は ErrRemoteRef。
+func parseTags(out string) ([]RemoteTag, error) {
+	if out == "" {
+		return nil, nil
+	}
+
+	direct, peeled := map[string]string{}, map[string]string{}
+
+	for line := range strings.SplitSeq(strings.TrimSuffix(out, "\n"), "\n") {
+		sha, name, peel, err := splitTagLine(line)
+		if err != nil {
+			return nil, err
+		}
+
+		slot := direct
+		if peel {
+			slot = peeled
+		}
+
+		if old, ok := slot[name]; ok && old != sha {
+			return nil, xerrors.Wrapf(ErrRemoteRef, "git ls-remote --tags の行 %q と同じ名前が、違う object %s でもあります", line, old)
+		}
+
+		slot[name] = sha
+	}
+
+	for name := range peeled {
+		if _, ok := direct[name]; !ok {
+			return nil, xerrors.Wrapf(ErrRemoteRef, "%s%s があり %s がありません", name, peelSuffix, name)
+		}
+	}
+
+	tags := make([]RemoteTag, 0, len(direct))
+
+	for _, name := range slices.Sorted(maps.Keys(direct)) {
+		t := RemoteTag{Name: name, Object: direct[name], Commit: direct[name]}
+		if c, ok := peeled[name]; ok {
+			t.Commit = c
+		}
+
+		tags = append(tags, t)
+	}
+
+	return tags, nil
+}
+
+// splitTagLine は、`git ls-remote --tags` の1行を、object とタグの名前と、剥がした先の行（ref^{}）かに分ける。タグの行の形で
+// なければ ErrRemoteRef。
+func splitTagLine(line string) (sha, name string, peel bool, err error) {
+	sha, ref, err := splitRefLine(line)
+	if err != nil {
+		return "", "", false, err
+	}
+
+	name, ok := strings.CutPrefix(ref, tagsPrefix)
+	if !ok {
+		return "", "", false, xerrors.Wrapf(ErrRemoteRef, "git ls-remote --tags の行 %q はタグではありません", line)
+	}
+
+	name, peel = strings.CutSuffix(name, peelSuffix)
+	if name == "" {
+		return "", "", false, xerrors.Wrapf(ErrRemoteRef, "git ls-remote --tags の行 %q に名前がありません", line)
+	}
+
+	return sha, name, peel, nil
+}
+
+// splitRefLine は、`git ls-remote` の1行を object と ref の名前に分ける。形が違えば ErrRemoteRef。
+func splitRefLine(line string) (string, string, error) {
+	sha, name, ok := strings.Cut(line, "\t")
+	if !ok || !ghactions.FullSHA.MatchString(sha) || name == "" || strings.ContainsAny(name, " \t\r\n\v\f") {
+		return "", "", xerrors.Wrapf(ErrRemoteRef, "git ls-remote の行 %q を読めません", line)
+	}
+
+	return sha, name, nil
+}
+
 // remoteRef は、out で git に問い、origin の ref（完全名）の commit を返す。annotated tag は commit まで剥がす。
 // 「無い」（found が偽）と「確認できなかった」（エラー）を畳まない。
 func remoteRef(out func(name string, args ...string) (string, error), ref string) (string, bool, error) {
-	refs, err := out("git", "ls-remote", "--exit-code", "origin", ref, ref+"^{}")
+	refs, err := out("git", "ls-remote", "--exit-code", "origin", ref, ref+peelSuffix)
 	if err != nil {
 		var exit *exec.ExitError
 		if xerrors.As(err, &exit) && exit.ExitCode() == LsRemoteNotFound {
@@ -58,9 +165,9 @@ func parseLsRemote(out, ref string) (string, bool, error) {
 	var direct, peeled string
 
 	for line := range strings.SplitSeq(strings.TrimSuffix(out, "\n"), "\n") {
-		sha, name, ok := strings.Cut(line, "\t")
-		if !ok || !ghactions.FullSHA.MatchString(sha) || name == "" || strings.ContainsAny(name, " \t\r\n\v\f") {
-			return "", false, xerrors.Wrapf(ErrRemoteRef, "git ls-remote の行 %q を読めません", line)
+		sha, name, err := splitRefLine(line)
+		if err != nil {
+			return "", false, err
 		}
 
 		var slot *string
@@ -68,7 +175,7 @@ func parseLsRemote(out, ref string) (string, bool, error) {
 		switch name {
 		case ref:
 			slot = &direct
-		case ref + "^{}":
+		case ref + peelSuffix:
 			slot = &peeled
 		default:
 			continue

@@ -107,6 +107,12 @@ type driftItem struct {
 	Attrs   []string `json:"attrs,omitempty"`
 }
 
+// driftObservation の未加工の subject は判定中だけ使い、保存・表示・digest には渡さない。
+type driftObservation struct {
+	subject string
+	item    driftItem
+}
+
 func (i driftItem) String() string {
 	s := i.Op + " " + i.Address
 	if len(i.Attrs) > 0 {
@@ -430,36 +436,46 @@ func ciRunDrift(s *ciState, d deps) error {
 	if err != nil {
 		return xerrors.Wrap(errDriftJSON, "ファイルを読めません")
 	}
-	drifted, err := driftItems(data, ownedattrs.NewSet(pairs))
+	observations, err := driftItems(data, ownedattrs.NewSet(pairs))
 	if err != nil {
 		return err
 	}
-	items := make([]driftItem, 0, len(s.Changes))
-	for _, c := range s.Changes {
-		op, address, _ := strings.Cut(c, " ")
-		items = append(items, driftItem{Op: op, Address: address})
+	planned, _, err := planObservations(data)
+	if err != nil {
+		return err
 	}
-	if s.PlanChanged && len(items) == 0 {
-		items = append(items, driftItem{Op: "output", Address: "（root の output）"})
+	s.Drift, s.Count = summarizeDrift(append(planned, observations...))
+	if s.PlanChanged && len(planned) == 0 {
+		s.Drift = append([]driftItem{{Op: "output", Address: "（root の output）"}}, s.Drift...)
+		s.Count++
 	}
-	items = append(items, drifted...)
-	s.Drift = items
-	subjects := map[string]bool{}
-	for _, i := range items {
-		subjects[i.Address] = true
-	}
-	s.Count = len(subjects)
-	s.Digest = itemsDigest(items)
+	s.Digest = itemsDigest(s.Drift)
 	switch {
 	case s.Overlap:
 		s.Verdict = verdictInconclusive
-	case len(items) > 0:
+	case len(s.Drift) > 0:
 		s.Verdict = verdictDrift
 	default:
 		s.Verdict = verdictClean
 	}
 
 	return nil
+}
+
+func summarizeDrift(observations []driftObservation) ([]driftItem, int) {
+	subjects := map[string]map[string]bool{}
+	var items []driftItem
+	for _, o := range observations {
+		if subjects[o.subject] == nil {
+			subjects[o.subject] = map[string]bool{}
+		}
+		line := o.item.String()
+		if !subjects[o.subject][line] {
+			subjects[o.subject][line] = true
+			items = append(items, o.item)
+		}
+	}
+	return items, len(subjects)
 }
 
 type resourceDrift struct {
@@ -478,7 +494,7 @@ type resourceDrift struct {
 // 項目のうち、変わった最上位の属性が1つ以上あり、そのすべてが owned の組（resource type と属性）であるものだけを外す。
 // 削除（after が null）・置換・作成と、変わった属性を読めない update は外さない。no-op は変化ではないので数えない。
 // update は、role とバケットの写しの古さ（roleCopyStale・bucketCopyStale、ADR-0601 決定12）のときも外す。値は比べるだけで項目に入れない。
-func driftItems(data []byte, owned ownedattrs.Set) ([]driftItem, error) {
+func driftItems(data []byte, owned ownedattrs.Set) ([]driftObservation, error) {
 	var p struct {
 		FormatVersion   string          `json:"format_version"`
 		ResourceDrift   []resourceDrift `json:"resource_drift"`
@@ -502,16 +518,15 @@ func driftItems(data []byte, owned ownedattrs.Set) ([]driftItem, error) {
 		children = collectRoleChildren(p.PriorState.Values.RootModule)
 		buckets = collectBucketSiblings(p.PriorState.Values.RootModule)
 	}
-	planned := plannedActions(p.ResourceChanges)
-	ctx := driftContext{owned: owned, children: children, buckets: buckets, planned: planned}
-	var out []driftItem
+	ctx := driftContext{owned: owned, children: children, buckets: buckets, planned: plannedActions(p.ResourceChanges)}
+	var out []driftObservation
 	for _, r := range p.ResourceDrift {
 		item, keep, err := ctx.item(r)
 		if err != nil {
 			return nil, err
 		}
 		if keep {
-			out = append(out, item)
+			out = append(out, driftObservation{subject: r.Address, item: item})
 		}
 	}
 
@@ -756,7 +771,7 @@ func changedAttrs(before, after json.RawMessage) ([]string, error) {
 	return out, nil
 }
 
-// itemsDigest は、項目の集合の SHA-256 を返します。集合が同じなら順に依らず同じ値になる。項目が無ければ空文字。
+// itemsDigest は、公開項目とその出現回数の SHA-256 を返します。項目が無ければ空文字。
 func itemsDigest(items []driftItem) string {
 	if len(items) == 0 {
 		return ""
@@ -766,7 +781,7 @@ func itemsDigest(items []driftItem) string {
 		lines[i] = item.String()
 	}
 	slices.Sort(lines)
-	sum := sha256.Sum256([]byte(strings.Join(slices.Compact(lines), "\n")))
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
 
 	return hex.EncodeToString(sum[:])
 }

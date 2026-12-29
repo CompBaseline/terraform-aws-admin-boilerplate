@@ -504,7 +504,7 @@ func quarantine(ctx context.Context, tool toolFunc, r imageRef, key, candidate s
 	if minAgeDays <= 0 {
 		return candidate, "", nil
 	}
-	age, err := digestAgeDays(ctx, tool, r.key())
+	age, err := digestAgeDays(ctx, tool, r.image+"@"+candidate)
 	if err != nil {
 		return "", "", err
 	}
@@ -530,7 +530,7 @@ func resolveDigest(ctx context.Context, tool toolFunc, ref string) (string, erro
 	return m[1], nil
 }
 
-// digestAgeDays は image:tag が指す digest の image config created から経過日数を返す。
+// digestAgeDays は digest が指す image config の created から経過日数を返す。
 // 公式イメージのビルド日は publish 日にほぼ一致する。マルチアーキの場合は最も古い created を採る。
 func digestAgeDays(ctx context.Context, tool toolFunc, ref string) (int, error) {
 	created, err := earliestCreated(ctx, tool, ref)

@@ -210,6 +210,7 @@ func run(args []string, out io.Writer, d deps) error {
 		}
 
 		found.failed = append(found.failed, more.failed...)
+		found.seen += more.seen
 		found.unread += more.unread
 		found.memberSkipped = slices.DeleteFunc(slices.Clone(regions), func(r string) bool { return slices.Contains(memberRegions, r) })
 		sortEvents(found.failed)
