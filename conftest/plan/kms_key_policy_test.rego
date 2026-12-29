@@ -1536,6 +1536,15 @@ test_violation_bootstrap_user_in_two_files if {
 
 plan_file(path, rcs) := {"path": path, "contents": {"plan_format_version": "1.2", "resource_changes": rcs}}
 
+# user を名指す場所は Principal に限らない。
+test_violation_bootstrap_user_outside_principal if {
+	in_condition := object.union(named_crypto, {"Condition": {"ArnLike": {"aws:PrincipalArn": bootstrap_user_arn}}})
+	in_not_principal := object.union(object.remove(bootstrap_statement, ["Sid", "Principal"]), {"Sid": "Other", "NotPrincipal": {"AWS": [bootstrap_user_arn]}})
+	every s in [in_condition, in_not_principal] {
+		fixture.has("[PLAN-KMS-17]", executor_named(null, array.concat(good_named, [s])))
+	}
+}
+
 # 実行者の文の Sid を、IAM user を名指さない文が使っても落とす。
 test_violation_bootstrap_sid_without_user if {
 	taken := json.patch(bootstrap_statement, [{"op": "replace", "path": "/Principal/AWS", "value": named_deleter.Principal.AWS}])
@@ -1572,12 +1581,19 @@ test_violation_bootstrap_user_statement_kinds if {
 	}
 }
 
+name_of(length) := concat("", [x | some _ in numbers.range(1, length); x := "a"])
+
+test_pass_bootstrap_user_longest_name if {
+	named_long := json.patch(bootstrap_statement, [{"op": "replace", "path": "/Principal/AWS", "value": [named_user(sprintf("user/%s", [name_of(64)]))]}])
+	count(executor_named(name_of(64), array.concat(good_named, [named_long]))) == 0
+}
+
 test_violation_bootstrap_user_key_policy_missing if {
 	fixture.has(sprintf("[PLAN-KMS-17] 段4 の実行者 \"tabp-bootstrap\" を宣言しているのに、その文を持つ Key Policy %s", [named]), executor_found("tabp-bootstrap", "input/admin-identity.json", [key_policy([root, via_s3])]))
 }
 
 test_violation_bootstrap_user_declaration_malformed if {
-	every v in ["", "a/b", bootstrap_user_arn, "a*", 1, false, ["tabp-bootstrap"]] {
+	every v in ["", "a/b", bootstrap_user_arn, "a*", 1, false, ["tabp-bootstrap"], name_of(65)] {
 		fixture.has("[PLAN-KMS-17] data.policy_plan.bootstrap_executor_user_name", executor_named(v, good_named))
 	}
 	without := object.remove(data.policy_plan, ["bootstrap_executor_user_name"])
