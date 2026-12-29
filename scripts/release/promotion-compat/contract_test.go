@@ -156,7 +156,9 @@ func Test_contractReasons(t *testing.T) {
 	t.Run("3つの道具の契約が merge の木に在れば理由なし", func(t *testing.T) {
 		t.Parallel()
 		f := okTools()
-		assert.Empty(t, contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled, true))
+		reasons, unchecked := contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled, true)
+		assert.Empty(t, reasons)
+		assert.Empty(t, unchecked)
 		require.Len(t, f.runs, 3)
 		for _, c := range f.runs {
 			assert.Equal(t, "tip", c.cwd, "contract は先頭の宣言を置いた木で起動する")
@@ -176,9 +178,10 @@ func Test_contractReasons(t *testing.T) {
 			t.Parallel()
 			f := okTools()
 			f.outputs["promotion-lock contract"] = c.r
-			got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
+			got, unchecked := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
 			require.Len(t, got, 1)
 			assert.Contains(t, got[0], c.want)
+			assert.Empty(t, unchecked, "失敗した道具を event-unchecked に数えない")
 		})
 	}
 
@@ -187,25 +190,28 @@ func Test_contractReasons(t *testing.T) {
 		f := okTools()
 		files := okFiles()
 		files["line-verify.yaml"] = strings.Replace(lineVerifyYAML, "  line-gate:\n", "  line-check:\n", 1)
-		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(files), lineshape.Bundled, true)
+		got, unchecked := contractReasons(f.deps(), t.TempDir(), bins, wfOf(files), lineshape.Bundled, true)
 		assert.Equal(t, []string{"merge の木の line-verify.yaml に、出所の検査が探す job line-gate がありません"}, got)
+		assert.Empty(t, unchecked)
 	})
 
 	t.Run("repo-settings の contract が契約の行を出さなければ理由にする", func(t *testing.T) {
 		t.Parallel()
 		f := okTools()
 		f.outputs["repo-settings contract"] = result{out: ""}
-		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
-		assert.Equal(t, []string{"先頭の repo-settings contract が契約の行を1つも出しません"}, got)
+		got, unchecked := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
+		assert.Equal(t, []string{"先頭の repo-settings contract が、起動のイベントのほかの契約の行を1つも出しません"}, got)
+		assert.Empty(t, unchecked)
 	})
 
 	t.Run("repo-settings の contract が失敗すれば理由にする", func(t *testing.T) {
 		t.Parallel()
 		f := okTools()
 		f.outputs["repo-settings contract"] = result{out: "❌ repo-settings: usage\n", code: 1}
-		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
+		got, unchecked := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
 		require.Len(t, got, 1)
 		assert.Contains(t, got[0], "先頭の repo-settings contract が失敗しました")
+		assert.Empty(t, unchecked)
 	})
 }
 
@@ -220,23 +226,25 @@ func Test_contractReasons_prd(t *testing.T) {
 		prd  bool
 		ok   bool
 	}{
-		"prd が在り、通常の行だけ":   {orderOK, 0, true, true},
-		"prd が在るのに none":   {none, 0, true, false},
-		"prd が在り、混ざる":      {orderOK + none, 0, true, false},
-		"prd が在り、出力なし":     {"", 0, true, false},
-		"prd が無く、none だけ":  {none, 0, false, true},
-		"prd が無く、none が2件": {none + none, 0, false, false},
-		"prd が無いのに通常の行":    {orderOK, 0, false, false},
-		"prd が無く、混ざる":      {orderOK + none, 0, false, false},
-		"prd が無く、出力なし":     {"", 0, false, false},
-		"prd が無く、失敗する":     {none, 2, false, false},
+		"prd が在り、通常の行だけ":              {orderOK, 0, true, true},
+		"prd が在るのに none":              {none, 0, true, false},
+		"prd が在り、混ざる":                 {orderOK + none, 0, true, false},
+		"prd が無く、none に event の行が混ざる": {none + "promotion-order: contract event terraform-apply-dev.yaml push\n", 0, false, false},
+		"prd が在り、出力なし":                {"", 0, true, false},
+		"prd が無く、none だけ":             {none, 0, false, true},
+		"prd が無く、none が2件":            {none + none, 0, false, false},
+		"prd が無いのに通常の行":               {orderOK, 0, false, false},
+		"prd が無く、混ざる":                 {orderOK + none, 0, false, false},
+		"prd が無く、出力なし":                {"", 0, false, false},
+		"prd が無く、失敗する":                {none, 2, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := okTools()
 			f.outputs["promotion-order contract"] = result{out: c.out, code: c.code}
-			got := contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled, c.prd)
+			got, unchecked := contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled, c.prd)
 			assert.Equal(t, c.ok, len(got) == 0, got)
+			assert.Empty(t, unchecked, "none と失敗は event-unchecked に数えない")
 		})
 	}
 }
@@ -285,7 +293,7 @@ func Test_contractLines(t *testing.T) {
 
 func Test_orderReasons(t *testing.T) {
 	t.Parallel()
-	lines := contractLines(orderOK, "promotion-order")
+	lines := contractLines(orderOld, "promotion-order")
 	assert.Empty(t, orderReasons(lines, wfOf(okFiles())))
 
 	got := orderReasons(lines, wfOf(edited(t, "terraform-apply-dev.yaml", "apply-dev-workload:", "apply-dev-wl:")))
@@ -300,7 +308,7 @@ func Test_orderReasons(t *testing.T) {
 
 func Test_lockReasons(t *testing.T) {
 	t.Parallel()
-	lines := contractLines(lockOK, "promotion-lock")
+	lines := contractLines(lockOld, "promotion-lock")
 
 	t.Run("契約のすべてが merge の木に在れば理由なし", func(t *testing.T) {
 		t.Parallel()
@@ -582,7 +590,9 @@ func Test_contractReasons_shape(t *testing.T) {
 		files := okFiles()
 		delete(files, "line-verify.yaml")
 		files["line-gate.yaml"], files["removal-gate.yaml"] = lineGateYAML, removalGateYAML
-		assert.Empty(t, contractReasons(f.deps(), "tip", bins, wfOf(files), lineshape.Separate, true))
+		reasons, unchecked := contractReasons(f.deps(), "tip", bins, wfOf(files), lineshape.Separate, true)
+		assert.Empty(t, reasons)
+		assert.Empty(t, unchecked)
 		assert.Contains(t, f.calls, "repo-settings contract-removal")
 		assert.NotContains(t, f.calls, "repo-settings contract", "前の形の入口は求めない")
 		last := f.runs[len(f.runs)-1]
