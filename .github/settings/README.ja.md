@@ -19,7 +19,7 @@
 
 - 宣言を変える Pull Request は、merge の後に管理者が適用します。例外は、線の required の context の改名です（「線の required の context の改名」）。CI は保護設定を書き込みません（ADR-0603 決定30）。適用は `make setup-repo` も呼びます。
 - 突合は人が手元で実行します。保護設定は人が管理者の資格情報で守るもので、CI の定期実行で重ねて見ることはしません。適用の後と、管理画面で設定が変わったと疑うときに `make repo-settings-drift` を実行し、ずれがあれば失敗します。直すのは、宣言を実態へ寄せる Pull Request か、宣言の再適用です（ADR-0601 決定13）。
-- ruleset は名前で実態と対応させます。`make setup-branch-protection-apply` は、宣言の ruleset ごとに、実在しなければ POST、ずれていれば PUT を組んで送ります。宣言に無い名前の ruleset は消さず、その名前を出すだけです。`make repo-settings-drift` はそれをずれとして報告し、人が消すか宣言へ足します。同じ名前の ruleset が実態に2件あれば、突合も適用も失敗します（適用は何も送りません）。
+- ruleset は名前で実態と対応させます。`make setup-branch-protection-apply` は、宣言の ruleset ごとに、実在しなければ POST、ずれていれば PUT を組んで送ります。宣言に無い名前の ruleset は消さず、その名前を出すだけです。`make repo-settings-drift` はそれをずれとして報告し、人が消すか宣言へ足します。同じ名前の ruleset が実態に2件あれば、突合も適用も失敗します（適用は何も送りません）。`bringing_up_reviewers` が名指す env のデプロイブランチがまだ無い間、適用は、そのブランチの ruleset だけを当てず、名前を出します。その ruleset は、作成時にも検査を求めるからです。
 - 宣言に無い ruleset は `make setup-ruleset-delete-undeclared RULESET=<名前>` で消します。名前は `make repo-settings-drift` が出した宣言に無い ruleset の名前を使います。入口は、宣言に在る名前と、名前に当たる ruleset が0件か2件以上のとき、宣言の ruleset がどれも宣言どおりに実在すると確かめられないときは、何も消さずに失敗します（承認者数が少ないことでは止まりません）。管理者の資格情報で実行し、消した後に `make repo-settings-drift` で、その名前が報告されないことを確かめます。
 - 適用は、宣言に無い environment を消しません。消すと secret ごと失われるためで、突合がそれを報告し、人が消すか宣言へ足します。
 - **読み取りの権限の突合は ruleset の `bypass_actors` を見ません。** GitHub はこの値を ruleset への write 権限を持つ呼び出しにしか返しません（ADR-0603 決定6）。その権限が無ければ、突合は「対象外」と出力し、比べたことにはしません。`bypass_actors` が空であることは、宣言の側を `repo-settings-check` が見て、実態の側は管理者が自分の資格情報で `make repo-settings-drift` を実行したときに見ます。
@@ -69,7 +69,7 @@
 | `deploy_from` | `protected`（保護対象のブランチだけ）、`protected-and-pull-requests`（同 + Pull Request の ref `refs/pull/*/merge`）、`deploy-branch`（名前の env のデプロイブランチ1つだけ。`deployment-identity` の `<env>-<role>` の名前にだけ使えます）、`any`（deployment branch policy を持たない） |
 | `can_admins_bypass` | 管理者による保護の迂回。`false` だけを受けます（ADR-0602 決定14） |
 | `reviewers` | 承認者（ADR-0603 決定49）。記号 `"repository-owner"` の1要素の一覧 `["repository-owner"]` だけを受けます。承認者を持つ env の ops-migrate の apply の environment `<env>-ops-apply` と承認の environment `<env>-ops-approve` には必須で、ほかの environment は空の一覧も含めて持てません。デプロイブランチの merge を承認とする env（`scripts/lib/cientry` の `OpsMergeApproved`。いまは dev）の `<env>-ops-apply` は持てず、その env の `<env>-ops-approve` は宣言できません（ADR-0606 決定12） |
-| `bringing_up_reviewers` | env を足している間の承認者（ADR-0603 決定49）。`promotion-compat` が、印 `bringing_up` の付いた env と照らすために読みます。適用と突合が扱わないので、`repo-settings-check` が拒みます |
+| `bringing_up_reviewers` | env を足している間の承認者（ADR-0603 決定49）。値は `["repository-owner"]` で、立ち上げ中の1つの env を名指します。その env の environment のうち、そのデプロイブランチだけを許し、role を持つものの全部 —— `<env>-plan` と `<env>-ops-approve` のほか —— に置き、ほかには置きません。そうでなければ `repo-settings-check` が落ち、印 `bringing_up` の付いた env が、名指した env でないときも落ちます。管理アカウントの env は印を持たず、この鍵だけで名指します。`promotion-compat` も、印の付いた env と照らすために読みます |
 
 - パターンはこのファイルに書きません。`deploy_from` の種類から、`branches.json` を都度展開します。environment のパターンの `*` は `/` に当たらないので、`lines` は1階層（`release/*`）だけを許します。ruleset が保護する集合より狭く、許可の側は狭い方へ倒れます。
 - 名前の接尾辞の role が `deploy_from` を決めます。登録簿で `pull_request` で起動する種別の role の名前は `protected-and-pull-requests` だけ、ほかの role の名前は `deploy-branch` だけを受け、`repo-settings-check` が見ます（ADR-0602 決定14）。`pull_request` で起動しない種別の environment は、保護パターンに当たる新しいブランチからは使えません。
@@ -82,6 +82,10 @@
   - 突合（`make repo-settings-drift`）は、`protection_rules` の `required_reviewers` の `reviewers[].type`・`reviewers[].reviewer.id` と `prevent_self_review` を読み、承認者がちょうど所有者（`User`）1件で `prevent_self_review` が `false` であることを要求します。所有者を読めなければ失敗します。
   - ほかの environment は承認者を持たず、どの environment も待機時間を持たず、突合は実態にそれらが無いことを要求します。ADR-0601 決定7 が任意とする機構を、ops-migrate の承認のほかには使わない選択です。
   - ほかの environment に承認者を置かないのは、単独メンテナで承認できる人が自分しかいないためです。 <!-- sample:line -->
+- `bringing_up_reviewers` が名指す間、その env のデプロイブランチは、作成を確かめるまで plan の environment に足しません（ADR-0603 決定35）。
+  - `make setup-environments-apply` は、ほかを適用した後に `make deploy-branch-created-check` と同じ確かめを走らせ、通ったときだけブランチを足します。通らなければ、適用は失敗で終わり、満たさない条件を名指します。ブランチがまだ無ければ、足さずに成功で終わります。
+  - `make repo-settings-drift` は、足りないパターンを、ずれに数えずに出します。ブランチが無いのに、それを許すパターンが在れば、ずれに数えます。
+  - 鍵を外すと、鍵が足した承認者だけが外れます。外す前に、ADR-0603 決定49 の条件を確かめてください。確かめる検査はありません。
 - `copilot` は Copilot coding agent が作る environment です。宣言に含め、管理者の迂回を無効にします。
 - `can_admins_bypass` は GitHub の REST の文書に載っていない値です。適用はこれを送り、突合は応答の値を見ます。適用の後も突合が「迂回が有効」と報告するなら、environment の設定画面で "Allow administrators to bypass configured protection rules" を外してください。
 
