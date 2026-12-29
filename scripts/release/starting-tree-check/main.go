@@ -83,6 +83,9 @@ func command(dir, name string, args ...string) (string, error) {
 	return string(out), nil
 }
 
+// workPrefix は、木の写しを置く作業ディレクトリの名前の頭です。
+const workPrefix = "starting-tree-check-"
+
 func run(args []string, root string, exe runner, w io.Writer) error {
 	if len(args) == 0 {
 		return errUsage
@@ -109,7 +112,7 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 }
 
 func runCheck(root string, exe runner, w io.Writer) error {
-	work, cleanup, err := workdir.Temp("", "starting-tree-check-")
+	work, cleanup, err := workdir.Temp("", workPrefix)
 	if err != nil {
 		return xerrors.Join(errRead, err)
 	}
@@ -191,7 +194,7 @@ func writeIndex(root, dir string, exe runner) error {
 var stageNames = map[stageKind]string{stageComplete: "complete", stagePartial: "partial", stageStarting: "starting"}
 
 func runStage(root string, exe runner, w io.Writer) error {
-	dir, cleanup, err := workdir.Temp("", "starting-tree-check-")
+	dir, cleanup, err := workdir.Temp("", workPrefix)
 	if err != nil {
 		return xerrors.Join(errRead, err)
 	}
@@ -234,7 +237,7 @@ func runCompare(root, base string, exe runner, w io.Writer) error {
 
 // loadStage は、commit の木（空なら index の木）を写しに書き出して読みます。段が want でなければ errStage。
 func loadStage(root, commit string, want stageKind, exe runner) (tree, error) {
-	dir, cleanup, err := workdir.Temp("", "starting-tree-check-")
+	dir, cleanup, err := workdir.Temp("", workPrefix)
 	if err != nil {
 		return nil, xerrors.Join(errRead, err)
 	}

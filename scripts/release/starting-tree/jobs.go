@@ -193,10 +193,8 @@ func splitParts(src string) ([]string, []part) {
 
 // editEgress は、消した root と job の表を外し、残る root がどれも使わない型の表と、残る job が要らなくなったクラスを外します。
 func editEgress(src string, members []string, gone func(string) bool, used map[string][]string) (string, error) {
-	for line := range strings.SplitSeq(src, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "[") && !section.MatchString(line) {
-			return "", xerrors.Wrapf(errShape, "表の見出しを読めません: %s", line)
-		}
+	if err := checkSections(src); err != nil {
+		return "", err
 	}
 
 	head, parts := splitParts(src)
@@ -213,34 +211,21 @@ func editEgress(src string, members []string, gone func(string) bool, used map[s
 	}
 
 	parts = slices.DeleteFunc(parts, func(p part) bool {
-		return p.kind == "root" && slices.Contains(goneRoots, p.name) || p.kind == "job" && gone(p.name) ||
-			p.kind == "type" && !slices.ContainsFunc(slices.Collect(maps.Values(used)), func(u []string) bool { return slices.Contains(u, p.name) })
+		switch p.kind {
+		case "root":
+			return slices.Contains(goneRoots, p.name)
+		case "job":
+			return gone(p.name)
+		case "type":
+			return !slices.Contains(slices.Concat(slices.Collect(maps.Values(used))...), p.name)
+		default:
+			return false
+		}
 	})
 
-	need := map[string][]string{}
-
-	for i := range parts {
-		p := &parts[i]
-		if p.kind != "root" {
-			continue
-		}
-
-		jobs := slices.DeleteFunc(p.list("jobs"), gone)
-		if len(jobs) == 0 || used[p.name] == nil {
-			return "", xerrors.Wrapf(errShape, "root %s の job か型がありません", p.name)
-		}
-
-		if err := p.setList("jobs", jobs); err != nil {
-			return "", err
-		}
-
-		for _, q := range parts {
-			if q.kind == "type" && slices.Contains(used[p.name], q.name) {
-				for _, j := range jobs {
-					need[j] = append(need[j], q.list("hosts")...)
-				}
-			}
-		}
+	need, err := narrowRoots(parts, gone, used)
+	if err != nil {
+		return "", err
 	}
 
 	if err := dropClasses(parts, need); err != nil {
@@ -253,6 +238,58 @@ func editEgress(src string, members []string, gone func(string) bool, used map[s
 	}
 
 	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", nil
+}
+
+// checkSections は、表の見出しがどれも読める形かを確かめます。読めない見出しは、前の表の中身に紛れます。
+func checkSections(src string) error {
+	for line := range strings.SplitSeq(src, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "[") && !section.MatchString(line) {
+			return xerrors.Wrapf(errShape, "表の見出しを読めません: %s", line)
+		}
+	}
+
+	return nil
+}
+
+// narrowRoots は、残る root の表から消した job を外し、job ごとに、root の使う型が要る宛先を返します。
+func narrowRoots(parts []part, gone func(string) bool, used map[string][]string) (map[string][]string, error) {
+	need := map[string][]string{}
+
+	for i := range parts {
+		p := &parts[i]
+		if p.kind != "root" {
+			continue
+		}
+
+		jobs := slices.DeleteFunc(p.list("jobs"), gone)
+		if len(jobs) == 0 || used[p.name] == nil {
+			return nil, xerrors.Wrapf(errShape, "root %s の job か型がありません", p.name)
+		}
+
+		if err := p.setList("jobs", jobs); err != nil {
+			return nil, err
+		}
+
+		hosts := typeHosts(parts, used[p.name])
+		for _, j := range jobs {
+			need[j] = append(need[j], hosts...)
+		}
+	}
+
+	return need, nil
+}
+
+// typeHosts は、types の型の表の宛先を集めます。
+func typeHosts(parts []part, types []string) []string {
+	var hosts []string
+
+	for _, p := range parts {
+		if p.kind == "type" && slices.Contains(types, p.name) {
+			hosts = append(hosts, p.list("hosts")...)
+		}
+	}
+
+	return hosts
 }
 
 // dropClasses は、root の job から、usecase ごとのクラス（aws を含むクラス）のうち、宛先をどの型も使わなくなったものを外します。

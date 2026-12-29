@@ -183,3 +183,25 @@ func Test_turnOffLedgerLookup(t *testing.T) {
 		assert.Equal(t, other+strings.Replace(src, "lookup = true", "lookup = false", 1), got)
 	})
 }
+
+func Test_onlyBlock(t *testing.T) {
+	t.Parallel()
+
+	const src = "output \"a\" {}\noutput \"b\" {}\noutput \"b\" {}\n"
+
+	body, err := parseHCL(src)
+	require.NoError(t, err)
+
+	got, err := onlyBlock(src, body, block{kind: "output", labels: []string{"a"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a"}, got.Labels)
+
+	for name, label := range map[string]string{"無ければ拒む": "c", "2つ在れば拒む": "b"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := onlyBlock(src, body, block{kind: "output", labels: []string{label}})
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}

@@ -39,28 +39,9 @@ func editRegistry(t *tree) error {
 				return true
 			}
 
-			name, deny := "", ast.Expr(nil)
-
-			for _, e := range lit.Elts {
-				kv, ok := e.(*ast.KeyValueExpr)
-				if !ok {
-					continue
-				}
-
-				switch key, _ := kv.Key.(*ast.Ident); {
-				case key == nil:
-				case key.Name == "Name":
-					if v, ok := kv.Value.(*ast.Ident); ok {
-						name = v.Name
-					}
-				case key.Name == denyField:
-					deny = kv.Value
-				}
-			}
-
-			if v, ok := deny.(*ast.Ident); ok && v.Name == deniedAlways {
+			if name, pos := alwaysDenied(lit); pos.IsValid() {
 				kinds = append(kinds, name)
-				at = append(at, fset.Position(v.Pos()).Offset)
+				at = append(at, fset.Position(pos).Offset)
 			}
 
 			return true
@@ -80,4 +61,32 @@ func editRegistry(t *tree) error {
 
 		return src, nil
 	})
+}
+
+// alwaysDenied は、拒否を常に確かめる種別の、名前と、その値の位置を返します。そうでない種別は、位置が無効です。
+func alwaysDenied(lit *ast.CompositeLit) (string, token.Pos) {
+	name, pos := "", token.NoPos
+
+	for _, e := range lit.Elts {
+		kv, ok := e.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+
+		key, okKey := kv.Key.(*ast.Ident)
+
+		value, okValue := kv.Value.(*ast.Ident)
+		if !okKey || !okValue {
+			continue
+		}
+
+		switch {
+		case key.Name == "Name":
+			name = value.Name
+		case key.Name == denyField && value.Name == deniedAlways:
+			pos = value.Pos()
+		}
+	}
+
+	return name, pos
 }

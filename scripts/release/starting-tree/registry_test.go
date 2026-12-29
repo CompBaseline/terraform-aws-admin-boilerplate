@@ -1,6 +1,8 @@
 package main
 
 import (
+	"go/ast"
+	"go/parser"
 	"strings"
 	"testing"
 
@@ -53,4 +55,32 @@ func Test_editRegistry(t *testing.T) {
 		require.NoError(t, editRegistry(tr))
 		assert.Contains(t, tr.edits[registryFile], other)
 	})
+}
+
+func Test_alwaysDenied(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		src, name string
+		denied    bool
+	}{
+		"常に拒否を確かめる種別":    {`Kind{Name: OpsPlan, AssumeDeniedFrom: DeniedAlways}`, "OpsPlan", true},
+		"後から確かめる種別":      {`Kind{Name: OpsPlan, AssumeDeniedFrom: DeniedAfterStage2}`, "OpsPlan", false},
+		"拒否を持たない種別":      {`Kind{Name: Plan, EnvRole: "x"}`, "Plan", false},
+		"key の無い要素は読まない": {`Kind{DeniedAlways}`, "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			e, err := parser.ParseExpr(c.src)
+			require.NoError(t, err)
+
+			lit, ok := e.(*ast.CompositeLit)
+			require.True(t, ok)
+
+			got, pos := alwaysDenied(lit)
+			assert.Equal(t, c.name, got)
+			assert.Equal(t, c.denied, pos.IsValid())
+		})
+	}
 }

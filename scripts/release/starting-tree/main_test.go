@@ -14,6 +14,28 @@ import (
 	"scripts/lib/pendingenvs"
 )
 
+// checkApplied は、道具を1回通した木 root で、完成の木のファイル name が、消えるべきなら消え、残るべきなら残るかを見る。
+func checkApplied(t *testing.T, root, name, body string) {
+	t.Helper()
+
+	got, err := os.ReadFile(filepath.Join(root, name)) //nolint:gosec // テストの木
+	member := slices.ContainsFunc(pendingenvs.Members(), func(e string) bool {
+		return strings.HasPrefix(name, "env/"+e+"/") || strings.HasSuffix(name, "-"+e+".yaml") || name == rulesetDir+branchOf[e]+".json"
+	})
+
+	if member || name == baselineTest {
+		require.ErrorIs(t, err, os.ErrNotExist, name)
+
+		return
+	}
+
+	require.NoError(t, err, name)
+
+	if name == "README.md" || strings.HasPrefix(name, "usecases/") || name == rulesetDir+"admin.json" {
+		assert.Equal(t, body, string(got), name)
+	}
+}
+
 func Test_run(t *testing.T) {
 	t.Parallel()
 
@@ -27,22 +49,7 @@ func Test_run(t *testing.T) {
 		require.NoError(t, run([]string{"apply"}, root, runGit(root), &out))
 
 		for name, body := range files {
-			got, err := os.ReadFile(filepath.Join(root, name)) //nolint:gosec // テストの木
-			member := slices.ContainsFunc(pendingenvs.Members(), func(e string) bool {
-				return strings.HasPrefix(name, "env/"+e+"/") || strings.HasSuffix(name, "-"+e+".yaml") || name == rulesetDir+branchOf[e]+".json"
-			})
-
-			if member || name == baselineTest {
-				require.ErrorIs(t, err, os.ErrNotExist, name)
-
-				continue
-			}
-
-			require.NoError(t, err, name)
-
-			if name == "README.md" || strings.HasPrefix(name, "usecases/") || name == rulesetDir+"admin.json" {
-				assert.Equal(t, body, string(got), name)
-			}
+			checkApplied(t, root, name, body)
 		}
 
 		for _, env := range pendingenvs.Members() {

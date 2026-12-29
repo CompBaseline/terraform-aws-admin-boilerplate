@@ -13,6 +13,40 @@ import (
 
 // compare は、完成の木 before から開始の木 after への差が、一覧に書いたものだけかを見ます。generated は、作り直しの段の後かどうか。
 func compare(before, after tree, generated bool) []string {
+	gone, added, touched := fileChanges(before, after)
+
+	out := sameSet("消えるファイル", goneFiles(before), gone)
+	out = append(out, sameSet("足されるファイル", nil, added)...)
+
+	may := changed()
+	if generated {
+		may = append(may, regenerated...)
+	}
+
+	for _, f := range touched {
+		if !slices.Contains(may, f) {
+			out = append(out, f+": 変わってよいファイルの一覧にありません")
+		}
+	}
+
+	out = append(out, compareJSON(before, after)...)
+	out = append(out, compareBlocks(before, after)...)
+	out = append(out, compareRegistry(before, after)...)
+	out = append(out, compareMake(before[makeFile], after[makeFile])...)
+	out = append(out, compareChannels(before[channelsFile], after[channelsFile])...)
+	out = append(out, compareEgress(before[egressFile], after[egressFile])...)
+
+	for f, jobs := range comparedWorkflows(generated) {
+		out = append(out, compareWorkflow(f, before[f], after[f], jobs, generated)...)
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+// fileChanges は、before から after へ、消えたファイル、足されたファイル、中身の変わったファイルを返します。
+func fileChanges(before, after tree) ([]string, []string, []string) {
 	var gone, added, touched []string
 
 	for f, s := range before {
@@ -30,113 +64,51 @@ func compare(before, after tree, generated bool) []string {
 		}
 	}
 
-	out := sameSet("消えるファイル", goneFiles(before), gone)
-	out = append(out, sameSet("足されるファイル", nil, added)...)
-
-	may := changed()
-	if generated {
-		may = append(may, regenerated...)
-	}
-
 	slices.Sort(touched)
 
-	for _, f := range touched {
-		if !slices.Contains(may, f) {
-			out = append(out, f+": 変わってよいファイルの一覧にありません")
-		}
-	}
+	return gone, added, touched
+}
 
-	out = append(out, compareJSON(before, after)...)
-	out = append(out, compareBlocks(before, after)...)
-	out = append(out, compareRegistry(before, after)...)
-	out = append(out, compareMake(before[makeFile], after[makeFile])...)
-	out = append(out, compareChannels(before[channelsFile], after[channelsFile])...)
-	out = append(out, compareEgress(before[egressFile], after[egressFile])...)
-
+// comparedWorkflows は、中身を比べる workflow と、そこから消えてよい job です。作り直しの後は、作り直しの段が書く workflow も比べます。
+func comparedWorkflows(generated bool) map[string][]string {
 	workflows := goneJobs()
-	if generated {
-		for _, f := range regenerated {
-			if strings.HasPrefix(f, workflowDir) {
-				workflows[f] = nil
-			}
+	if !generated {
+		return workflows
+	}
+
+	for _, f := range regenerated {
+		if strings.HasPrefix(f, workflowDir) {
+			workflows[f] = nil
 		}
 	}
 
-	for f, jobs := range workflows {
-		out = append(out, compareWorkflow(f, before[f], after[f], jobs, generated)...)
-	}
+	return workflows
+}
 
-	slices.Sort(out)
+// allowedEdits は、宣言ごとの、書いてよい変更です。完成の木の値に当てて使います。
+var allowedEdits = map[string]func(any) any{
+	checksFile: func(v any) any {
+		return dropRows(v, "checks", "name", func(n string) bool { return slices.Contains(goneChecks, n) })
+	},
+	environmentsFile: func(v any) any {
+		return withoutRows(v, "name", func(n string) bool { return !slices.Contains(wantEnvironments, n) })
+	},
+	branchesFile: onlyAdminBranch,
+	policyDeclFile: func(v any) any {
+		if roots, ok := dig(v, "policy_plan", "env_mock_roots").(map[string]any); ok {
+			maps.DeleteFunc(roots, func(k string, _ any) bool { return !slices.Contains(wantMockRoots, k) })
+		}
 
-	return out
+		return v
+	},
+	rootDeclFile: allPending,
 }
 
 // compareJSON は、宣言ごとに、完成の木の値へ書いてよい変更だけを当てたものと、開始の木の値を比べます。
 func compareJSON(before, after tree) []string {
-	byField := func(key, field string, gone func(string) bool) func(any) any {
-		return func(v any) any {
-			filter := func(rows any) any {
-				list, _ := rows.([]any)
-
-				return slices.DeleteFunc(slices.Clone(list), func(r any) bool {
-					row, _ := r.(map[string]any)
-					name, _ := row[field].(string)
-
-					return gone(name)
-				})
-			}
-
-			if key == "" {
-				return filter(v)
-			}
-
-			if m, ok := v.(map[string]any); ok {
-				m[key] = filter(m[key])
-			}
-
-			return v
-		}
-	}
-
 	var out []string
 
-	for file, apply := range map[string]func(any) any{
-		checksFile:       byField("checks", "name", func(n string) bool { return slices.Contains(goneChecks, n) }),
-		environmentsFile: byField("", "name", func(n string) bool { return !slices.Contains(wantEnvironments, n) }),
-		branchesFile: func(v any) any {
-			v = byField("deploy", "env", func(n string) bool { return n != "admin" })(v)
-			if rows, ok := dig(v, "deploy").([]any); ok && len(rows) == 1 {
-				if row, ok := rows[0].(map[string]any); ok {
-					row["release_base"] = true
-				}
-			}
-
-			return v
-		},
-		policyDeclFile: func(v any) any {
-			if roots, ok := dig(v, "policy_plan", "env_mock_roots").(map[string]any); ok {
-				maps.DeleteFunc(roots, func(k string, _ any) bool { return !slices.Contains(wantMockRoots, k) })
-			}
-
-			return v
-		},
-		rootDeclFile: func(v any) any {
-			if decl, ok := dig(v, "root_decl").(map[string]any); ok {
-				pending := make([]any, 0, len(members))
-				for _, m := range members {
-					pending = append(pending, m)
-				}
-
-				decl["pending_envs"] = pending
-			}
-
-			if row, ok := dig(v, "root_decl", "required_callers", "account-baseline").(map[string]any); ok {
-				row["except"] = []any{"admin"}
-			}
-
-			return v
-		},
-	} {
+	for file, apply := range allowedEdits {
 		var was, is any
 
 		if bad := append(decode(before, file, &was), decode(after, file, &is)...); len(bad) != 0 {
@@ -151,6 +123,61 @@ func compareJSON(before, after tree) []string {
 	}
 
 	return out
+}
+
+// withoutRows は、行の列 rows から、field の値が gone に当たる行を除きます。
+func withoutRows(rows any, field string, gone func(string) bool) any {
+	list, _ := rows.([]any)
+
+	return slices.DeleteFunc(slices.Clone(list), func(r any) bool {
+		row, _ := r.(map[string]any)
+		name, _ := row[field].(string)
+
+		return gone(name)
+	})
+}
+
+// dropRows は、v の key の行の列に withoutRows を当てます。
+func dropRows(v any, key, field string, gone func(string) bool) any {
+	if m, ok := v.(map[string]any); ok {
+		m[key] = withoutRows(m[key], field, gone)
+	}
+
+	return v
+}
+
+// onlyAdminBranch は、デプロイブランチを admin の1行にし、リリースの起点の印を付けます。
+func onlyAdminBranch(v any) any {
+	v = dropRows(v, "deploy", "env", func(n string) bool { return n != "admin" })
+
+	rows, _ := dig(v, "deploy").([]any)
+	if len(rows) != 1 {
+		return v
+	}
+
+	if row, ok := rows[0].(map[string]any); ok {
+		row["release_base"] = true
+	}
+
+	return v
+}
+
+// allPending は、メンバーの全部を、まだ置いていない env とし、admin を account-baseline の呼び出しの例外にします。
+func allPending(v any) any {
+	if decl, ok := dig(v, "root_decl").(map[string]any); ok {
+		pending := make([]any, 0, len(members))
+		for _, m := range members {
+			pending = append(pending, m)
+		}
+
+		decl["pending_envs"] = pending
+	}
+
+	if row, ok := dig(v, "root_decl", "required_callers", "account-baseline").(map[string]any); ok {
+		row["except"] = []any{"admin"}
+	}
+
+	return v
 }
 
 func dig(v any, keys ...string) any {
@@ -169,37 +196,51 @@ func dig(v any, keys ...string) any {
 func firstDifference(at string, want, got any) string {
 	switch w := want.(type) {
 	case map[string]any:
-		g, ok := got.(map[string]any)
-		if !ok {
-			break
-		}
-
-		keys := slices.Sorted(maps.Keys(w))
-		for k := range g {
-			if _, ok := w[k]; !ok {
-				keys = append(keys, k)
-			}
-		}
-
-		for _, k := range keys {
-			if !reflect.DeepEqual(w[k], g[k]) {
-				return firstDifference(at+"."+k, w[k], g[k])
-			}
+		g, _ := got.(map[string]any)
+		if k, ok := differingKey(w, g); ok && g != nil {
+			return firstDifference(at+"."+k, w[k], g[k])
 		}
 	case []any:
-		g, ok := got.([]any)
-		if !ok || len(g) != len(w) {
-			break
-		}
-
-		for i := range w {
-			if !reflect.DeepEqual(w[i], g[i]) {
-				return firstDifference(fmt.Sprintf("%s[%d]", at, i), w[i], g[i])
-			}
+		g, _ := got.([]any)
+		if i := differingIndex(w, g); i >= 0 {
+			return firstDifference(fmt.Sprintf("%s[%d]", at, i), w[i], g[i])
 		}
 	}
 
 	return "（" + strings.TrimPrefix(at, ".") + "）"
+}
+
+// differingKey は、値の違う最初の key を返します。want の key を先に、got だけに在る key を後に見ます。
+func differingKey(want, got map[string]any) (string, bool) {
+	keys := slices.Sorted(maps.Keys(want))
+
+	for _, k := range slices.Sorted(maps.Keys(got)) {
+		if _, ok := want[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+
+	i := slices.IndexFunc(keys, func(k string) bool { return !reflect.DeepEqual(want[k], got[k]) })
+	if i < 0 {
+		return "", false
+	}
+
+	return keys[i], true
+}
+
+// differingIndex は、値の違う最初の位置を返します。長さが違うか、違う位置が無ければ -1。
+func differingIndex(want, got []any) int {
+	if len(want) != len(got) {
+		return -1
+	}
+
+	for i := range want {
+		if !reflect.DeepEqual(want[i], got[i]) {
+			return i
+		}
+	}
+
+	return -1
 }
 
 // compareBlocks は、一覧のブロックだけが消え、残るブロックが、ops_ledger_key_lookup の true から false への1つを除いて、順も字面も同じかを見ます。
@@ -207,57 +248,59 @@ func compareBlocks(before, after tree) []string {
 	files := maps.Clone(goneBlocks)
 	files[identityFile] = nil
 
-	var out []string
+	out := make([]string, 0, len(files))
 
 	for _, f := range slices.Sorted(maps.Keys(files)) {
-		was, err := blocks(before[f])
-		if err != nil {
-			out = append(out, fmt.Sprintf("%s: %v", f, err))
-
-			continue
-		}
-
-		is, err := blocks(after[f])
-		if err != nil {
-			out = append(out, fmt.Sprintf("%s: %v", f, err))
-
-			continue
-		}
-
-		if len(was) == 0 {
-			out = append(out, f+": 完成の木に、ブロックが1つもありません")
-
-			continue
-		}
-
-		var gone, kept, got []string
-
-		for _, b := range was {
-			if slices.Contains(files[f], b.name) {
-				gone = append(gone, b.name)
-			} else {
-				kept = append(kept, b.text)
-			}
-		}
-
-		for _, b := range is {
-			got = append(got, b.text)
-		}
-
-		out = append(out, sameSet(f+" の消えるブロック", files[f], gone)...)
-
-		if f == identityFile {
-			for i := range kept {
-				kept[i] = strings.Replace(kept[i], "ops_ledger_key_lookup = true", "ops_ledger_key_lookup = false", 1)
-			}
-		}
-
-		if !slices.Equal(kept, got) {
-			out = append(out, f+": 残るブロックの中身か順が変わっています")
-		}
+		out = append(out, compareFileBlocks(f, before[f], after[f], files[f])...)
 	}
 
 	return out
+}
+
+func compareFileBlocks(file, before, after string, mayGo []string) []string {
+	was, err := blocks(before)
+	if err != nil {
+		return []string{fmt.Sprintf("%s: %v", file, err)}
+	}
+
+	is, err := blocks(after)
+	if err != nil {
+		return []string{fmt.Sprintf("%s: %v", file, err)}
+	}
+
+	if len(was) == 0 {
+		return []string{file + ": 完成の木に、ブロックが1つもありません"}
+	}
+
+	var gone, kept, got []string
+
+	for _, b := range was {
+		if slices.Contains(mayGo, b.name) {
+			gone = append(gone, b.name)
+		} else {
+			kept = append(kept, allowedText(file, b.text))
+		}
+	}
+
+	for _, b := range is {
+		got = append(got, b.text)
+	}
+
+	out := sameSet(file+" の消えるブロック", mayGo, gone)
+	if !slices.Equal(kept, got) {
+		out = append(out, file+": 残るブロックの中身か順が変わっています")
+	}
+
+	return out
+}
+
+// allowedText は、残るブロックの字面に、書いてよい変更を当てます。
+func allowedText(file, text string) string {
+	if file != identityFile {
+		return text
+	}
+
+	return strings.Replace(text, "ops_ledger_key_lookup = true", "ops_ledger_key_lookup = false", 1)
 }
 
 func compareRegistry(before, after tree) []string {
@@ -457,19 +500,8 @@ func compareWorkflow(file, before, after string, jobs []string, generated bool) 
 		delete(all, j)
 	}
 
-	for name, j := range all {
-		job, _ := j.(map[string]any)
-		if n, ok := job["needs"].(string); ok && slices.Contains(jobs, n) {
-			return []string{fmt.Sprintf("%s: 残る job %s の needs が、消える %s だけを指しています", file, name, n)}
-		}
-
-		if needs, ok := job["needs"].([]any); ok {
-			job["needs"] = slices.DeleteFunc(slices.Clone(needs), func(n any) bool {
-				s, _ := n.(string)
-
-				return slices.Contains(jobs, s)
-			})
-		}
+	if bad := dropNeeds(file, all, jobs); len(bad) != 0 {
+		return bad
 	}
 
 	if generated {
@@ -482,6 +514,28 @@ func compareWorkflow(file, before, after string, jobs []string, generated bool) 
 
 	if !reflect.DeepEqual(was, is) {
 		return []string{fmt.Sprintf("%s: 消える job のほかが変わっています%s", file, firstDifference("", was, is))}
+	}
+
+	return nil
+}
+
+// dropNeeds は、残る job（all）の needs から、消える job（gone）を外します。needs が消える job だけを指す job は所見にします。
+func dropNeeds(file string, all map[string]any, gone []string) []string {
+	for name, j := range all {
+		job, _ := j.(map[string]any)
+
+		switch needs := job["needs"].(type) {
+		case string:
+			if slices.Contains(gone, needs) {
+				return []string{fmt.Sprintf("%s: 残る job %s の needs が、消える %s だけを指しています", file, name, needs)}
+			}
+		case []any:
+			job["needs"] = slices.DeleteFunc(slices.Clone(needs), func(n any) bool {
+				s, _ := n.(string)
+
+				return slices.Contains(gone, s)
+			})
+		}
 	}
 
 	return nil

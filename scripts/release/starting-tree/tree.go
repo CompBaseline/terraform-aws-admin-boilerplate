@@ -13,6 +13,8 @@ import (
 	"scripts/lib/xerrors"
 )
 
+const lsFiles = "ls-files"
+
 const filePerm = 0o644
 
 // tree は、git が追跡するファイルと、まだ書いていない変更を持ちます。追跡していないファイルは、読みも消しもしません。
@@ -36,7 +38,7 @@ func openTree(root string, git gitFunc) (*tree, error) {
 		return nil, xerrors.Wrap(errDirty, strings.TrimSpace(strings.SplitN(status, "\n", 2)[0]))
 	}
 
-	out, err := git("ls-files", "-z")
+	out, err := git(lsFiles, "-z")
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +65,7 @@ func settled(git gitFunc, members []string) error {
 		}
 	}
 
-	args := []string{"ls-files", "-z", "--"}
+	args := []string{lsFiles, "-z", "--"}
 
 	for _, env := range members {
 		args = append(args, "env/"+env)
@@ -173,7 +175,7 @@ func (t *tree) remove(file string) error {
 
 // removeDir は、dir の下の追跡するファイルをすべて消す予定に加えます。追跡していないファイルが（.terraform/ の下を除いて）在れば errShape。
 func (t *tree) removeDir(dir string) error {
-	out, err := t.git("ls-files", "-z", "--others", "--", dir)
+	out, err := t.git(lsFiles, "-z", "--others", "--", dir)
 	if err != nil {
 		return err
 	}

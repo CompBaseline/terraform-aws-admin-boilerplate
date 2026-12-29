@@ -40,31 +40,25 @@ var (
 )
 
 func dropWorkflows(t *tree, members []string) error {
-	want := map[string]bool{}
+	want := make([]string, 0, len(members)*len(workflowKinds))
 
 	for _, env := range members {
 		for _, k := range workflowKinds {
-			want[workflowDir+k+"-"+env+".yaml"] = true
+			want = append(want, workflowDir+k+"-"+env+".yaml")
 		}
 	}
 
-	for _, f := range t.files(func(f string) bool { return strings.HasPrefix(f, workflowDir) }) {
-		if want[f] {
-			continue
-		}
-
-		for _, env := range members {
-			if strings.HasSuffix(f, "-"+env+".yaml") {
-				return xerrors.Wrapf(errShape, "%s は、このツールの知らない種類の workflow です", f)
-			}
-		}
+	unknown := t.files(func(f string) bool {
+		return strings.HasPrefix(f, workflowDir) && !slices.Contains(want, f) &&
+			slices.ContainsFunc(members, func(env string) bool { return strings.HasSuffix(f, "-"+env+".yaml") })
+	})
+	if len(unknown) != 0 {
+		return xerrors.Wrapf(errShape, "%s は、このツールの知らない種類の workflow です", unknown[0])
 	}
 
-	for _, env := range members {
-		for _, k := range workflowKinds {
-			if err := t.remove(workflowDir + k + "-" + env + ".yaml"); err != nil {
-				return err
-			}
+	for _, f := range want {
+		if err := t.remove(f); err != nil {
+			return err
 		}
 	}
 
@@ -213,54 +207,19 @@ func checkNeeds(src string, names []string) error {
 func dropMakeTargets(t *tree, members []string) error {
 	return t.edit(makeFile, func(src string) (string, error) {
 		targets, lists := makeNames(members)
-		allTargets, allLists := maps.Clone(targets), maps.Clone(lists)
+		c := makeCut{targets: targets, lists: lists, allTargets: maps.Clone(targets), allLists: maps.Clone(lists)}
 
-		var (
-			out  []string
-			drop string
-			env  string
-		)
+		var out []string
 
 		for line := range strings.SplitSeq(src, "\n") {
-			if m := targetLine.FindStringSubmatch(line); m != nil {
-				if want, ok := targets[m[1]]; ok {
-					delete(targets, m[1])
-
-					drop, env = m[1], want
-
-					continue
-				}
-
-				if _, twice := allTargets[m[1]]; twice {
-					return "", xerrors.Wrapf(errShape, "target %s が2つ以上在ります", m[1])
-				}
+			gone, err := c.drops(line)
+			if err != nil {
+				return "", err
 			}
 
-			if drop != "" {
-				if c := recipeCall.FindStringSubmatch(line); c != nil && c[1] != env {
-					return "", xerrors.Wrapf(errShape, "target %s が env %s を呼んでいます", drop, c[1])
-				}
-
-				if line == "" {
-					drop = ""
-				} else if !strings.HasPrefix(line, drop+":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, "#") {
-					return "", xerrors.Wrapf(errShape, "target %s の区間に、ほかの行が在ります: %s", drop, line)
-				}
-
-				continue
+			if !gone {
+				out = append(out, line)
 			}
-
-			if m := policyList.FindStringSubmatch(line); m != nil && allLists[m[1]+"_"+m[2]] {
-				if !lists[m[1]+"_"+m[2]] {
-					return "", xerrors.Wrapf(errShape, "Policy の一覧 %s_%s が2つ以上在ります", m[1], m[2])
-				}
-
-				delete(lists, m[1]+"_"+m[2])
-
-				continue
-			}
-
-			out = append(out, line)
 		}
 
 		if len(targets) != 0 || len(lists) != 0 {
@@ -269,6 +228,67 @@ func dropMakeTargets(t *tree, members []string) error {
 
 		return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", nil
 	})
+}
+
+// makeCut は、Makefile を上から読むときの状態です。targets と lists はまだ見つけていないもの、all の付く方は探すものの全部、
+// drop と env は、いま外している区間の target とその env です。
+type makeCut struct {
+	targets, allTargets map[string]string
+	lists, allLists     map[string]bool
+	drop, env           string
+}
+
+// drops は、line を外すかを返します。
+func (c *makeCut) drops(line string) (bool, error) {
+	if m := targetLine.FindStringSubmatch(line); m != nil {
+		if env, ok := c.targets[m[1]]; ok {
+			delete(c.targets, m[1])
+
+			c.drop, c.env = m[1], env
+
+			return true, nil
+		}
+
+		if _, twice := c.allTargets[m[1]]; twice {
+			return false, xerrors.Wrapf(errShape, "target %s が2つ以上在ります", m[1])
+		}
+	}
+
+	if c.drop != "" {
+		return true, c.inside(line)
+	}
+
+	m := policyList.FindStringSubmatch(line)
+	if m == nil || !c.allLists[m[1]+"_"+m[2]] {
+		return false, nil
+	}
+
+	if !c.lists[m[1]+"_"+m[2]] {
+		return false, xerrors.Wrapf(errShape, "Policy の一覧 %s_%s が2つ以上在ります", m[1], m[2])
+	}
+
+	delete(c.lists, m[1]+"_"+m[2])
+
+	return true, nil
+}
+
+// inside は、外している区間の行が、その target のものかを確かめます。空行で区間が終わります。
+func (c *makeCut) inside(line string) error {
+	if m := recipeCall.FindStringSubmatch(line); m != nil && m[1] != c.env {
+		return xerrors.Wrapf(errShape, "target %s が env %s を呼んでいます", c.drop, m[1])
+	}
+
+	if line == "" {
+		c.drop = ""
+
+		return nil
+	}
+
+	if !strings.HasPrefix(line, c.drop+":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, "#") {
+		return xerrors.Wrapf(errShape, "target %s の区間に、ほかの行が在ります: %s", c.drop, line)
+	}
+
+	return nil
 }
 
 func missing(targets map[string]string, lists map[string]bool) string {

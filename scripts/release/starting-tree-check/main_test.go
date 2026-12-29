@@ -538,7 +538,7 @@ func withRow(t *testing.T, rows ...string) tree {
 	return out
 }
 
-func Test_stage_足している途中の印(t *testing.T) {
+func Test_stage_bringingUp(t *testing.T) {
 	t.Parallel()
 
 	const security = `{"branch": "security", "env": "security", "bringing_up": true}`

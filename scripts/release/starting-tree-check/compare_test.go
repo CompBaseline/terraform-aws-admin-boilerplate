@@ -362,3 +362,138 @@ func Test_narrow(t *testing.T) {
 		assert.Equal(t, in("a"), was)
 	})
 }
+
+func Test_fileChanges(t *testing.T) {
+	t.Parallel()
+
+	gone, added, touched := fileChanges(tree{"keep": "a", "gone": "a", "z": "a", "b": "a"}, tree{"keep": "a", "new": "a", "z": "b", "b": "b"})
+	assert.Equal(t, []string{"gone"}, gone)
+	assert.Equal(t, []string{"new"}, added)
+	assert.Equal(t, []string{"b", "z"}, touched)
+}
+
+func Test_comparedWorkflows(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, goneJobs(), comparedWorkflows(false))
+
+	got := comparedWorkflows(true)
+	assert.Greater(t, len(got), len(goneJobs()))
+
+	for f := range got {
+		assert.True(t, strings.HasPrefix(f, workflowDir), f)
+	}
+}
+
+func Test_withoutRows(t *testing.T) {
+	t.Parallel()
+
+	gone := func(n string) bool { return n == "a" }
+	assert.Equal(t, []any{map[string]any{"name": "b"}}, withoutRows([]any{map[string]any{"name": "a"}, map[string]any{"name": "b"}}, "name", gone))
+	assert.Empty(t, withoutRows("列でない", "name", gone))
+}
+
+func Test_dropRows(t *testing.T) {
+	t.Parallel()
+
+	gone := func(n string) bool { return n == "a" }
+	assert.Equal(t, map[string]any{"rows": []any{}, "other": 1}, dropRows(map[string]any{"rows": []any{map[string]any{"name": "a"}}, "other": 1}, "rows", "name", gone))
+	assert.Equal(t, "表でない", dropRows("表でない", "rows", "name", gone))
+}
+
+func Test_onlyAdminBranch(t *testing.T) {
+	t.Parallel()
+
+	admin, dev := map[string]any{"env": "admin"}, map[string]any{"env": "dev"}
+	assert.Equal(t, map[string]any{"deploy": []any{map[string]any{"env": "admin", "release_base": true}}}, onlyAdminBranch(map[string]any{"deploy": []any{admin, dev}}))
+
+	t.Run("admin の行が無ければ、印を付けない", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, map[string]any{"deploy": []any{}}, onlyAdminBranch(map[string]any{"deploy": []any{map[string]any{"env": "dev"}}}))
+	})
+}
+
+func Test_allPending(t *testing.T) {
+	t.Parallel()
+
+	got := allPending(map[string]any{"root_decl": map[string]any{"required_callers": map[string]any{"account-baseline": map[string]any{"except": []any{}}}}})
+	assert.Equal(t, []any{"admin"}, dig(got, "root_decl", "required_callers", "account-baseline", "except"))
+	assert.Len(t, dig(got, "root_decl", "pending_envs"), len(members))
+	assert.Equal(t, map[string]any{}, allPending(map[string]any{}))
+}
+
+func Test_differingKey(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		want, got map[string]any
+		key       string
+	}{
+		"同じなら無い":         {map[string]any{"a": 1}, map[string]any{"a": 1}, ""},
+		"値の違う key":       {map[string]any{"a": 1, "b": 1}, map[string]any{"a": 1, "b": 2}, "b"},
+		"消えた key":        {map[string]any{"a": 1}, map[string]any{}, "a"},
+		"足された key も見つける": {map[string]any{"a": 1}, map[string]any{"a": 1, "z": 1}, "z"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			key, ok := differingKey(c.want, c.got)
+			assert.Equal(t, c.key, key)
+			assert.Equal(t, c.key != "", ok)
+		})
+	}
+}
+
+func Test_differingIndex(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, -1, differingIndex([]any{1, 2}, []any{1, 2}))
+	assert.Equal(t, 1, differingIndex([]any{1, 2}, []any{1, 3}))
+	assert.Equal(t, -1, differingIndex([]any{1}, []any{1, 3}))
+}
+
+func Test_compareFileBlocks(t *testing.T) {
+	t.Parallel()
+
+	const two = "output \"a\" {}\n\noutput \"b\" {}\n"
+
+	for name, c := range map[string]struct{ before, after, want string }{
+		"一覧のブロックだけが消えた":   {two, "output \"b\" {}\n", ""},
+		"一覧のブロックが残った":     {two, two, "残るブロックの中身か順"},
+		"一覧に無いブロックが消えた":   {two, "", "残るブロックの中身か順"},
+		"完成の木にブロックが無い":    {"", "", "ブロックが1つもありません"},
+		"完成の木の HCL が読めない": {"output {", "", "f.tf: "},
+		"開始の木の HCL が読めない": {two, "output {", "f.tf: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := joined(compareFileBlocks("f.tf", c.before, c.after, []string{"output.a"}))
+			if c.want == "" {
+				assert.Empty(t, got)
+
+				return
+			}
+
+			assert.Contains(t, got, c.want)
+		})
+	}
+}
+
+func Test_allowedText(t *testing.T) {
+	t.Parallel()
+
+	const on = "ops_ledger_key_lookup = true"
+	assert.Equal(t, "ops_ledger_key_lookup = false", allowedText(identityFile, on))
+	assert.Equal(t, on, allowedText("env/admin/main.tf", on))
+}
+
+func Test_dropNeeds(t *testing.T) {
+	t.Parallel()
+
+	jobs := map[string]any{"report": map[string]any{"needs": []any{"a", "b"}}, "alone": map[string]any{"needs": "b"}, "free": map[string]any{}}
+	assert.Empty(t, dropNeeds("f", jobs, []string{"a"}))
+	assert.Equal(t, []any{"b"}, dig(jobs, "report", "needs"))
+	assert.Equal(t, "b", dig(jobs, "alone", "needs"))
+	assert.Contains(t, joined(dropNeeds("f", jobs, []string{"b"})), "残る job alone の needs が、消える b だけを指しています")
+}

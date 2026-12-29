@@ -255,3 +255,57 @@ classes = ["aws-b"]`)
 		require.ErrorIs(t, dropClasses(parts, map[string][]string{"a": {"sns"}}), errShape)
 	})
 }
+
+func Test_checkSections(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, checkSections("# 注\n[job.\"a.yaml:b\"]\nclasses = [\"aws\"]\n"))
+	require.ErrorIs(t, checkSections("[job.'a.yaml:b']\n"), errShape)
+}
+
+func Test_narrowRoots(t *testing.T) {
+	t.Parallel()
+
+	gone := func(ref string) bool { return ref == "gone" }
+	parts := func(jobs string) []part {
+		return []part{
+			{kind: "root", name: "env/admin", body: []string{"[root.x]", "jobs = [" + jobs + "]"}},
+			{kind: "type", name: "aws_a_", body: []string{"[type.aws_a_]", `hosts = ["a.test"]`}},
+		}
+	}
+
+	t.Run("消した job を外し、残る job の要る宛先を返す", func(t *testing.T) {
+		t.Parallel()
+
+		ps := parts(`"keep", "gone"`)
+		need, err := narrowRoots(ps, gone, map[string][]string{"env/admin": {"aws_a_"}})
+		require.NoError(t, err)
+		assert.Equal(t, map[string][]string{"keep": {"a.test"}}, need)
+		assert.Equal(t, []string{"keep"}, ps[0].list("jobs"))
+	})
+
+	t.Run("残る job が無ければ拒む", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := narrowRoots(parts(`"gone"`), gone, map[string][]string{"env/admin": {"aws_a_"}})
+		require.ErrorIs(t, err, errShape)
+	})
+
+	t.Run("root の使う型が分からなければ拒む", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := narrowRoots(parts(`"keep"`), gone, nil)
+		require.ErrorIs(t, err, errShape)
+	})
+}
+
+func Test_typeHosts(t *testing.T) {
+	t.Parallel()
+
+	parts := []part{
+		{kind: "type", name: "aws_a_", body: []string{`hosts = ["a.test"]`}},
+		{kind: "type", name: "aws_b_", body: []string{`hosts = ["b.test"]`}},
+		{kind: "class", name: "aws_a_", body: []string{`hosts = ["c.test"]`}},
+	}
+	assert.Equal(t, []string{"a.test"}, typeHosts(parts, []string{"aws_a_"}))
+}

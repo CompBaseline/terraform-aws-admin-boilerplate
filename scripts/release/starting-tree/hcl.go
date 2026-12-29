@@ -108,19 +108,12 @@ func dropBlocks(src string, want []block) (string, error) {
 	drop := make([]bool, len(lines))
 
 	for _, w := range want {
-		var hit []*hclsyntax.Block
-
-		for _, b := range body.Blocks {
-			if w.matches(src, b) {
-				hit = append(hit, b)
-			}
+		hit, err := onlyBlock(src, body, w)
+		if err != nil {
+			return "", err
 		}
 
-		if len(hit) != 1 {
-			return "", xerrors.Wrapf(errShape, "ブロック %s が %d 個です", w, len(hit))
-		}
-
-		first, last := hit[0].TypeRange.Start.Line-1, hit[0].CloseBraceRange.End.Line-1
+		first, last := hit.TypeRange.Start.Line-1, hit.CloseBraceRange.End.Line-1
 		for first > 0 && strings.HasPrefix(lines[first-1], "#") {
 			first--
 		}
@@ -144,6 +137,23 @@ func dropBlocks(src string, want []block) (string, error) {
 	}
 
 	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", nil
+}
+
+// onlyBlock は、want に当たるただ1つのブロックを返します。1つでなければ errShape。
+func onlyBlock(src string, body *hclsyntax.Body, want block) (*hclsyntax.Block, error) {
+	var hit []*hclsyntax.Block
+
+	for _, b := range body.Blocks {
+		if want.matches(src, b) {
+			hit = append(hit, b)
+		}
+	}
+
+	if len(hit) != 1 {
+		return nil, xerrors.Wrapf(errShape, "ブロック %s が %d 個です", want, len(hit))
+	}
+
+	return hit[0], nil
 }
 
 func (b block) matches(src string, got *hclsyntax.Block) bool {

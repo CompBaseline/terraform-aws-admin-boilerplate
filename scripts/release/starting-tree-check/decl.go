@@ -11,26 +11,30 @@ import (
 // members は、開始の木にまだ無い env です。
 var members = []string{"security", "log-archive", "dev", "stg", "prd"}
 
+// identityDir は、管理アカウントの identity root です。
+const identityDir = "env/admin/identity"
+
 // 開始の木に在るものの集合。
 var (
-	wantRoots        = []string{"env/admin", "env/admin/identity"}
+	wantRoots        = []string{"env/admin", identityDir}
 	wantPlanChecks   = []string{"terraform-plan-admin"}
 	wantPlanContexts = []string{"plan-admin-identity", "plan-admin-workload"}
 	wantRulesets     = []string{"admin", "hotfix", "release"}
 	wantEnvironments = []string{
 		"admin-apply", "admin-apply-identity", "admin-ops-apply", "admin-ops-approve", "admin-ops-plan", "admin-ops-verify",
-		"admin-plan", "admin-unlock", "admin-unlock-identity", "copilot", "github-pages",
+		"admin-plan", "admin-unlock", "admin-unlock-identity", "copilot",
+		"github-pages", // sample:line
 	}
 	wantMockRoots = []string{"env-admin-identity"}
-	wantMockDir   = "env/admin/identity"
+	wantMockDir   = identityDir
 	// env の Policy の5本は、置いていない env が在っても、管理アカウントの plan に掛け続ける。
 	wantMockPackages = []string{
 		"plan.env_deployment_identity_plan_reads", "plan.env_deployment_identity_wildcard_allows", "plan.env_guardduty_wiring",
 		"plan.env_ops_ledger", "plan.env_state_backend_bucket",
 	}
 	wantCalls = map[string][]string{
-		"env/admin":          {"finops", "ops-notification"},
-		"env/admin/identity": {"deployment-identity", "organization-baseline", "state-backend"},
+		"env/admin": {"finops", "ops-notification"},
+		identityDir: {"deployment-identity", "organization-baseline", "state-backend"},
 	}
 	wantPolicies = map[string][]string{
 		"ADMIN_IDENTITY": {
@@ -94,7 +98,7 @@ const (
 	rootDeclFile     = "conftest/hcl/root/decl.json"
 	policyDeclFile   = "conftest/plan/decl.json"
 	registryFile     = "scripts/lib/cientry/cientry.go"
-	identityFile     = "env/admin/identity/main.tf"
+	identityFile     = identityDir + "/main.tf"
 )
 
 // changed は、道具が中身を変えるファイルです。どれも、変わり方を compare が見ます。

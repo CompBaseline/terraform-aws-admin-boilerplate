@@ -244,3 +244,50 @@ func Test_makeNames(t *testing.T) {
 		assert.Equal(t, map[string]bool{"LOG_ARCHIVE_IDENTITY": true, "LOG_ARCHIVE_WORKLOAD": true}, lists)
 	})
 }
+
+func Test_makeCut_drops(t *testing.T) {
+	t.Parallel()
+
+	const target = ".PHONY: ci-plan-dev-identity ## 説明"
+
+	c := makeCut{
+		targets: map[string]string{"ci-plan-dev-identity": "dev"}, allTargets: map[string]string{"ci-plan-dev-identity": "dev"},
+		lists: map[string]bool{"DEV_IDENTITY": true}, allLists: map[string]bool{"DEV_IDENTITY": true},
+	}
+
+	for _, l := range []struct {
+		line string
+		gone bool
+	}{
+		{"keep:", false}, {target, true}, {"ci-plan-dev-identity:", true}, {"", true}, {"", false},
+		{"POLICY_NAMESPACES_DEV_IDENTITY := plan.a", true}, {"POLICY_NAMESPACES_ADMIN_IDENTITY := plan.a", false},
+	} {
+		got, err := c.drops(l.line)
+		require.NoError(t, err, l.line)
+		assert.Equal(t, l.gone, got, l.line)
+	}
+
+	assert.Empty(t, c.targets)
+	assert.Empty(t, c.lists)
+
+	for _, twice := range []string{target, "POLICY_NAMESPACES_DEV_IDENTITY := plan.b"} {
+		_, err := c.drops(twice)
+		require.ErrorIs(t, err, errShape, twice)
+	}
+}
+
+func Test_makeCut_inside(t *testing.T) {
+	t.Parallel()
+
+	c := makeCut{drop: "ci-plan-dev", env: "dev"}
+
+	for _, line := range []string{"ci-plan-dev:", "# 注", "\t@$(call CI_PLAN,dev,identity)"} {
+		require.NoError(t, c.inside(line), line)
+		assert.Equal(t, "ci-plan-dev", c.drop)
+	}
+
+	require.ErrorIs(t, c.inside("\t@$(call CI_PLAN,admin,identity)"), errShape)
+	require.ErrorIs(t, c.inside("other:"), errShape)
+	require.NoError(t, c.inside(""))
+	assert.Empty(t, c.drop)
+}
