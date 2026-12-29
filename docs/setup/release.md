@@ -142,7 +142,7 @@ If creating the Release or attaching the asset fails after the tag is pushed, ad
 | The planned line does not exist, the base head is the tag's commit, and there is no unpromoted commit | Creates the line, switches the default branch, and re-reads |
 | The planned line is at the tag's commit, and the default branch is a release line older than planned | Switches the default branch and re-reads. It switches even if the base has moved. If the old line has commits unreachable from the tag's commit, it prints the count and the commits (carry them to the new line by Pull Request) |
 | The planned line is at the tag's commit, and the default branch is that line | Only re-reads |
-| The planned line does not exist, and the base has moved or there is an unpromoted commit | Stops (the `make branch-<kind>` path below) |
+| The planned line does not exist, the default branch is not a release line newer than planned, and the base has moved or there is an unpromoted commit | Stops (the `make branch-<kind>` path below) |
 | The planned line exists, and its head differs from the tag's commit | Stops. Prints the expected and actual commits. `make branch-*` cannot create a line with the same name either, so a human decides what to do |
 | The planned line does not exist, and the default branch is not a release line | Stops (the `make branch-<kind>` path below) |
 | The planned line does not exist, and the default branch is a release line newer than the planned line | Stops. A human decides what to do |
