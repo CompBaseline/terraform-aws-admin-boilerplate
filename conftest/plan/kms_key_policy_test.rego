@@ -1502,7 +1502,7 @@ bootstrap_statement := json.patch(named_deleter, [
 
 # 宣言 executor と、root の plan のファイル名 file で評価した結果。
 executor_found(executor, file, rcs) := found if {
-	found := p.deny with input as [{"path": file, "contents": {"plan_format_version": "1.2", "resource_changes": rcs}}] with data.policy_plan.bootstrap_executor_user_name as executor
+	found := p.deny with input as [plan_file(file, rcs)] with data.policy_plan.bootstrap_executor_user_name as executor
 }
 
 executor_named(executor, statements) := executor_found(executor, "input/admin-identity.json", [key_policy([root, via_s3]), created_key_policy(named, statements)])
@@ -1525,6 +1525,24 @@ only_kms_17(found) if {
 	}
 }
 
+# 同じ root の plan が2つ在る入力では、宣言した実行者も名指せない。
+test_violation_bootstrap_user_in_two_files if {
+	found := p.deny with data.policy_plan.bootstrap_executor_user_name as "tabp-bootstrap" with input as [
+		plan_file("input/admin-identity.json", [key_policy([root, via_s3]), created_key_policy(named, array.concat(good_named, [bootstrap_statement]))]),
+		plan_file("other/admin-identity.json", []),
+	]
+	fixture.has("[PLAN-KMS-17]", found)
+}
+
+plan_file(path, rcs) := {"path": path, "contents": {"plan_format_version": "1.2", "resource_changes": rcs}}
+
+# 実行者の文の Sid を、IAM user を名指さない文が使っても落とす。
+test_violation_bootstrap_sid_without_user if {
+	taken := json.patch(bootstrap_statement, [{"op": "replace", "path": "/Principal/AWS", "value": named_deleter.Principal.AWS}])
+	fixture.has("[PLAN-KMS-17]", executor_named(null, array.concat(good_named, [taken])))
+	fixture.has("[PLAN-KMS-17]", executor_named("tabp-bootstrap", array.concat(good_named, [bootstrap_statement, taken])))
+}
+
 # 宣言した間は、同じ user の、宣言の管理の Action の1文だけを受ける。
 test_violation_bootstrap_user_shapes if {
 	every users in [
@@ -1545,6 +1563,7 @@ test_violation_bootstrap_user_statement_kinds if {
 	every patch in [
 		[{"op": "replace", "path": "/Principal/AWS", "value": [replace(bootstrap_user_arn, "1", "2")]}],
 		[{"op": "replace", "path": "/Principal/AWS", "value": [named_user("user/bootstrap/tabp-bootstrap")]}],
+		[{"op": "add", "path": "/Principal/Service", "value": "ec2.amazonaws.com"}],
 		[{"op": "replace", "path": "/Sid", "value": "Other"}],
 		[{"op": "replace", "path": "/Effect", "value": "Deny"}],
 		[{"op": "add", "path": "/Condition", "value": {"Bool": {"aws:MultiFactorAuthPresent": "true"}}}],

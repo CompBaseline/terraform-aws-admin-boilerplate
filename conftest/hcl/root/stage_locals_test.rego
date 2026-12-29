@@ -133,6 +133,17 @@ test_RT602_deny_duplicate_locals if {
 	}
 }
 
+# object の中の同じ名前の鍵は、local ではない。
+test_RT602_allow_same_name_inside_object if {
+	inner := object.union(stage_local("identity_center_enabled", bool_expr(false)), {"parent": 0})
+	doc := with_stage(complete_tree, [
+		stage_local("bootstrap_executor_user_name", null_expr),
+		stage_local("identity_center_enabled", bool_expr(true)),
+		inner,
+	])
+	count(rt602(doc, full_decl)) == 0
+}
+
 # Terraform が読まない名前のファイルの locals は数えない。
 test_RT602_deny_locals_only_in_ignored_file if {
 	ignored := "env/admin/identity/.main.tf"

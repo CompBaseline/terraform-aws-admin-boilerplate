@@ -17,6 +17,8 @@ policy_address := "module.s.module.s3.aws_s3_bucket_policy.this"
 
 encryption_except(arn) := json.patch(other_than_kms, [{"op": "add", "path": "/Condition/ArnNotEquals", "value": {"aws:PrincipalArn": arn}}])
 
+encryption_except_source := json.patch(encryption_except(executor), [{"op": "add", "path": "/Condition/ArnNotEquals/aws:SourceArn", "value": executor}])
+
 # modules/s3 が bootstrap_executor を受けたときの文の並び。末尾の2つが実行者を閉じ込める文。
 executor_statements_for(arn) := array.concat(
 	replace(replace(valid_statements, 1, others([a, ai, u, wu, arn])), 8, encryption_except(arn)),
@@ -46,8 +48,10 @@ root_rcs(statements, actions) := with_values(
 
 root_plan(file, rcs) := [{"path": file, "contents": {"plan_format_version": "1.2", "resource_changes": rcs}}]
 
-executor_messages(name, inp) := msgs if {
-	d := object.union(object.remove(data.policy_plan, ["deployment_identity", "state_backend", "bootstrap_executor_user_name"]), object.union(decl, {"bootstrap_executor_user_name": name}))
+executor_messages(name, inp) := executor_messages_with(name, inp, decl)
+
+executor_messages_with(name, inp, base) := msgs if {
+	d := object.union(object.remove(data.policy_plan, ["deployment_identity", "state_backend", "bootstrap_executor_user_name"]), object.union(base, {"bootstrap_executor_user_name": name}))
 	msgs := p.deny with input as inp with data.policy_plan as d
 }
 
@@ -123,7 +127,7 @@ confined_elsewhere := executor_statements_for(other_user)
 test_violation_executor_one_statement_differs if {
 	every i, s in {
 		1: [others([a, ai, u, wu]), others([a, ai, u, wu, other_user]), others([a, ai, u, wu, executor, other_user])],
-		8: [other_than_kms, encryption_except(other_user), encryption_except([executor, other_user])],
+		8: [other_than_kms, encryption_except(other_user), encryption_except([executor, other_user]), encryption_except([executor, a]), encryption_except_source],
 		outside_at: [outside(other_user, identity_keys), outside([executor, other_user], identity_keys)],
 		outside_at + 1: [actions_of(other_user, identity_keys, apply_denied), actions_of([executor, other_user], identity_keys, apply_denied)],
 	} {
@@ -178,6 +182,18 @@ test_violation_executor_scope if {
 test_violation_executor_instead_of_role if {
 	fixture.has("[PLAN-SBW-01]", admin_messages(executor_name, replace(executor_statements, 1, others([a, u, wu, executor])), ["no-op"]))
 }
+
+# 例外は管理アカウントの state の Bucket だけのもので、同じ plan の中のメンバーの Bucket には無い。
+test_violation_executor_in_member_instance if {
+	count(member_executor_messages(valid_statements)) == 0
+	fixture.has("[PLAN-SBW-02]", member_executor_messages(executor_statements))
+}
+
+member_executor_messages(statements) := executor_messages_with(
+	executor_name,
+	[admin_identity(array.concat(root_rcs(executor_statements, ["no-op"]), member_noop(statements, valid_key_statements)))],
+	with_instances([security]),
+)
 
 # 管理アカウントの identity root のほかの plan では、宣言が在っても例外にならない。
 test_violation_executor_in_other_input if {
