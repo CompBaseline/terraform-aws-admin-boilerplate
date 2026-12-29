@@ -129,6 +129,27 @@ func Test_checkPlan(t *testing.T) {
 		assert.Contains(t, out.String(), "NG  余剰  add m.x")
 	})
 
+	t.Run("mock は Identity Center が無効の root で、その分の期待値を足さずに一致を判定する", func(t *testing.T) {
+		t.Parallel()
+
+		dir, root := t.TempDir(), t.TempDir()
+		d := osDepsExpected("", write(t, dir, "e", expectedBody))
+		d.listDir = readDirNames
+		d.conditional = filepath.Join(dir, "check-plan-*.expected")
+		d.identityCenter = write(t, dir, "check-plan-identity-center.expected", "add i.c\n")
+		o := options{mock: true, root: root, testExitFile: write(t, dir, "x", "0\n"), input: write(t, dir, "t", passingTestOutput(matchingChanges()...))}
+
+		write(t, root, "main.tf", enabledLocal("false"))
+		require.NoError(t, checkPlan(o, &bytes.Buffer{}, d))
+
+		write(t, root, "main.tf", enabledLocal("true"))
+
+		var out bytes.Buffer
+
+		require.ErrorIs(t, checkPlan(o, &out, d), errMismatch)
+		assert.Contains(t, out.String(), "NG  不足  add i.c")
+	})
+
 	t.Run("mock は条件つきの期待値を読めなければ失敗する", func(t *testing.T) {
 		t.Parallel()
 
@@ -1052,7 +1073,7 @@ func Test_withConditional(t *testing.T) {
 		write(t, dir, "check-plan.expected", "add z.z\n")
 		write(t, dir, "other.expected", "add y.y\n")
 
-		got, err := withConditional([]string{"add b.y", "import d.w"}, conditional(dir))
+		got, err := withConditional([]string{"add b.y", "import d.w"}, "", conditional(dir))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"add a.a", "add b.y", "add c.z", "add e.v", "import d.w"}, got, "check-plan.expected と glob に当たらないファイルは足さない")
 	})
@@ -1060,7 +1081,7 @@ func Test_withConditional(t *testing.T) {
 	t.Run("当たるファイルが無ければ期待値をそのまま返す", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := withConditional([]string{"add b.y"}, conditional(t.TempDir()))
+		got, err := withConditional([]string{"add b.y"}, "", conditional(t.TempDir()))
 		require.NoError(t, err)
 		assert.Equal(t, []string{"add b.y"}, got)
 	})
@@ -1069,7 +1090,7 @@ func Test_withConditional(t *testing.T) {
 		t.Parallel()
 
 		missing := filepath.Join(t.TempDir(), "missing")
-		_, err := withConditional([]string{"add b.y"}, conditional(missing))
+		_, err := withConditional([]string{"add b.y"}, "", conditional(missing))
 		require.ErrorIs(t, err, errExpectedUnreadable)
 		assert.Contains(t, err.Error(), missing)
 	})
@@ -1079,7 +1100,7 @@ func Test_withConditional(t *testing.T) {
 
 		dir := t.TempDir()
 		write(t, dir, "file", "x\n")
-		_, err := withConditional([]string{"add b.y"}, conditional(filepath.Join(dir, "file")))
+		_, err := withConditional([]string{"add b.y"}, "", conditional(filepath.Join(dir, "file")))
 		require.ErrorIs(t, err, errExpectedUnreadable)
 	})
 
@@ -1088,7 +1109,7 @@ func Test_withConditional(t *testing.T) {
 
 		d := osDepsExpected("", "e")
 		d.conditional = "["
-		_, err := withConditional([]string{"add b.y"}, d)
+		_, err := withConditional([]string{"add b.y"}, "", d)
 		require.ErrorIs(t, err, errExpectedUnreadable)
 	})
 
@@ -1097,7 +1118,7 @@ func Test_withConditional(t *testing.T) {
 
 		dir := t.TempDir()
 		require.NoError(t, os.Mkdir(filepath.Join(dir, "check-plan-x.expected"), 0o700))
-		_, err := withConditional([]string{"add b.y"}, conditional(dir))
+		_, err := withConditional([]string{"add b.y"}, "", conditional(dir))
 		require.ErrorIs(t, err, errExpectedUnreadable)
 		assert.Contains(t, err.Error(), filepath.Join(dir, "check-plan-x.expected"))
 	})
@@ -1107,7 +1128,7 @@ func Test_withConditional(t *testing.T) {
 
 		dir := t.TempDir()
 		write(t, dir, "check-plan-x.expected", "# だけ\n")
-		_, err := withConditional([]string{"add b.y"}, conditional(dir))
+		_, err := withConditional([]string{"add b.y"}, "", conditional(dir))
 		require.ErrorIs(t, err, errExpectedEmpty)
 	})
 
@@ -1116,7 +1137,7 @@ func Test_withConditional(t *testing.T) {
 
 		dir := t.TempDir()
 		path := write(t, dir, "check-plan-x.expected", "create x.y\n")
-		_, err := withConditional([]string{"add b.y"}, conditional(dir))
+		_, err := withConditional([]string{"add b.y"}, "", conditional(dir))
 		require.ErrorIs(t, err, errExpectedMalformed)
 		assert.Contains(t, err.Error(), path+" の 1 行目")
 	})
@@ -1126,7 +1147,7 @@ func Test_withConditional(t *testing.T) {
 
 		dir := t.TempDir()
 		path := write(t, dir, "check-plan-x.expected", "add b.y\n")
-		_, err := withConditional([]string{"add b.y"}, conditional(dir))
+		_, err := withConditional([]string{"add b.y"}, "", conditional(dir))
 		require.ErrorIs(t, err, errExpectedDuplicate)
 		assert.Contains(t, err.Error(), "e と "+path)
 	})
@@ -1137,9 +1158,82 @@ func Test_withConditional(t *testing.T) {
 		dir := t.TempDir()
 		a := write(t, dir, "check-plan-a.expected", "add m.x\n")
 		b := write(t, dir, "check-plan-b.expected", "add m.x\n")
-		_, err := withConditional([]string{"add b.y"}, conditional(dir))
+		_, err := withConditional([]string{"add b.y"}, "", conditional(dir))
 		require.ErrorIs(t, err, errExpectedDuplicate)
 		assert.Contains(t, err.Error(), a+" と "+b)
+	})
+}
+
+func Test_conditionalPaths(t *testing.T) {
+	t.Parallel()
+
+	// setup は、置き場に names のファイルを、root に main を置いた依存と root のディレクトリ。
+	setup := func(t *testing.T, main string, names ...string) (deps, string, string) {
+		t.Helper()
+
+		dir, root := t.TempDir(), t.TempDir()
+		for _, n := range names {
+			write(t, dir, n, "add a.a\n")
+		}
+
+		write(t, root, "main.tf", main)
+
+		d := osDepsExpected("", "e")
+		d.listDir = readDirNames
+		d.conditional = filepath.Join(dir, "check-plan-*.expected")
+		d.identityCenter = filepath.Join(dir, "check-plan-identity-center.expected")
+
+		return d, dir, root
+	}
+
+	const (
+		bootstrapping  = "check-plan-bootstrapping.expected"
+		identityCenter = "check-plan-identity-center.expected"
+	)
+
+	t.Run("有効なら Identity Center の分も足す", func(t *testing.T) {
+		t.Parallel()
+
+		d, dir, root := setup(t, enabledLocal("true"), bootstrapping, identityCenter)
+		got, err := conditionalPaths(root, d)
+		require.NoError(t, err)
+		assert.Equal(t, []string{filepath.Join(dir, bootstrapping), filepath.Join(dir, identityCenter)}, got)
+	})
+
+	t.Run("無効なら Identity Center の分だけを外す", func(t *testing.T) {
+		t.Parallel()
+
+		d, dir, root := setup(t, enabledLocal("false"), bootstrapping, identityCenter)
+		got, err := conditionalPaths(root, d)
+		require.NoError(t, err)
+		assert.Equal(t, []string{filepath.Join(dir, bootstrapping)}, got)
+	})
+
+	t.Run("有効なのに Identity Center の分が無ければ、それを名指しして errExpectedUnreadable", func(t *testing.T) {
+		t.Parallel()
+
+		for _, names := range [][]string{nil, {bootstrapping}} {
+			d, _, root := setup(t, enabledLocal("true"), names...)
+			_, err := conditionalPaths(root, d)
+			require.ErrorIs(t, err, errExpectedUnreadable)
+			assert.Contains(t, err.Error(), d.identityCenter)
+		}
+	})
+
+	t.Run("値を読めなければ errIdentityCenter", func(t *testing.T) {
+		t.Parallel()
+
+		d, _, root := setup(t, enabledLocal("var.x"), identityCenter)
+		_, err := conditionalPaths(root, d)
+		require.ErrorIs(t, err, errIdentityCenter)
+	})
+
+	t.Run("既定の Identity Center の分は、既定の glob に当たる", func(t *testing.T) {
+		t.Parallel()
+
+		ok, err := filepath.Match(defaultConditional, defaultIdentityCenter)
+		require.NoError(t, err)
+		assert.True(t, ok)
 	})
 }
 

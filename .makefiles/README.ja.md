@@ -531,7 +531,7 @@ identity root の region で `scripts/aws/bootstrap-check account` を起動し�
 既定の profile を持たず、`PROFILE` を字面のまま渡す。空なら運用機構が aws を起動せずに失敗する（ADR-0702 決定26）。
 `setup-bootstrap-verify` は `scripts/aws/bootstrap-check verify` を起動し、`STAGE` と、空でなければ `BOOTSTRAP_EXECUTOR`・`POLICY_SOURCE` を渡す。`POLICY_SOURCE=reference` のときは、`make tf-policy` の出力の置き場（`-out`）も `-reference-dir` で渡す。
 aws の起動は bootstrap-check が持つ。
-`check-plan-expected` は、`env/admin/identity` の run `check_plan` の mock の plan を、`check-plan.expected` に在るだけの `check-plan-*.expected`（条件つきの期待値）を足したものと `scripts/aws/bootstrap-check plan -mock` で突き合わせる。
+`check-plan-expected` は、`env/admin/identity` の run `check_plan` の mock の plan を、`check-plan.expected` に条件つきの期待値の `check-plan-*.expected` を足したものと `scripts/aws/bootstrap-check plan -mock` で突き合わせる。その root のディレクトリを `-root` で渡し、`check-plan-identity-center.expected` は、そこの locals の `identity_center_enabled` が `true` の間だけ足す。
 
 <!-- BEGIN_MAKE_TARGETS terraform/operation/ -->
 

@@ -694,3 +694,56 @@ func Test_moduleRefWalker_add(t *testing.T) {
 		assert.Empty(t, w.refs, "たどった local はたどり直さない")
 	})
 }
+
+// enabledLocal は、local.identity_center_enabled の式が expr である .tf。
+func enabledLocal(expr string) string {
+	return "locals {\n  identity_center_enabled = " + expr + "\n}\n"
+}
+
+func Test_identityCenterEnabled(t *testing.T) {
+	t.Parallel()
+
+	read := func(files map[string]string) (bool, error) {
+		list, readFile := fakeTree(files)
+
+		return identityCenterEnabled(identityDir, list, readFile)
+	}
+
+	for expr, want := range map[string]bool{"true": true, "false": false, "!true": false, "true ? true : false": true} {
+		t.Run("定数の式 "+expr+" は値で読む", func(t *testing.T) {
+			t.Parallel()
+
+			got, err := read(tree(enabledLocal(expr), ""))
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+
+	for name, files := range map[string]map[string]string{
+		"変数の参照":             tree(enabledLocal("var.x"), ""),
+		"local の参照":         tree(enabledLocal("local.y"), "locals {\n  y = true\n}\n"),
+		"関数の呼び出し":           tree(enabledLocal(`tobool("true")`), ""),
+		"文字列":               tree(enabledLocal(`"true"`), ""),
+		"null":              tree(enabledLocal("null"), ""),
+		"定義が無い":             tree("locals {\n  y = true\n}\n", ""),
+		"定義が2つ":             tree(enabledLocal("true"), enabledLocal("true")),
+		"HCL として読めない":       tree(enabledLocal(""), ""),
+		"tf.json が在る":       {identityDir + "/main.tf": enabledLocal("true"), identityDir + "/x.tf.json": "{}"},
+		"override のファイルが在る": {identityDir + "/main.tf": enabledLocal("true"), identityDir + "/override.tf": ""},
+		".tf が無い":           {},
+	} {
+		t.Run(name+"なら errIdentityCenter", func(t *testing.T) {
+			t.Parallel()
+
+			_, err := read(files)
+			require.ErrorIs(t, err, errIdentityCenter)
+		})
+	}
+
+	t.Run("ディレクトリを列挙できなければ errIdentityCenter", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := identityCenterEnabled(filepath.Join(t.TempDir(), "missing"), readDirNames, os.ReadFile)
+		require.ErrorIs(t, err, errIdentityCenter)
+	})
+}

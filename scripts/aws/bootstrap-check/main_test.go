@@ -95,9 +95,9 @@ func Test_parseArgs(t *testing.T) {
 		t.Run("mock は終了コードのファイルを受ける", func(t *testing.T) {
 			t.Parallel()
 
-			o, err := parseArgs([]string{"-mock", "-test-exit-file", "x", "t.jsonl"})
+			o, err := parseArgs([]string{"-mock", "-test-exit-file", "x", "-root", "r", "t.jsonl"})
 			require.NoError(t, err)
-			assert.Equal(t, options{mock: true, testExitFile: "x", input: "t.jsonl"}, o)
+			assert.Equal(t, options{mock: true, testExitFile: "x", root: "r", input: "t.jsonl"}, o)
 		})
 	})
 
@@ -110,10 +110,12 @@ func Test_parseArgs(t *testing.T) {
 			"知らないフラグ":             {"-x", "-header-file", "h", "p"},
 			"実 plan に header が無い": {"p"},
 			"実 plan に終了コードのファイル":  {"-header-file", "h", "-test-exit-file", "x", "p"},
-			"mock と partial":      {"-mock", "-partial", "-test-exit-file", "x", "t"},
-			"mock と header":       {"-mock", "-header-file", "h", "-test-exit-file", "x", "t"},
-			"mock に終了コードのファイルが無い": {"-mock", "t"},
-			"mock の終了コードのファイルが空":  {"-mock", "-test-exit-file", "", "t"},
+			"mock と partial":      {"-mock", "-partial", "-test-exit-file", "x", "-root", "r", "t"},
+			"mock と header":       {"-mock", "-header-file", "h", "-test-exit-file", "x", "-root", "r", "t"},
+			"mock に終了コードのファイルが無い": {"-mock", "-root", "r", "t"},
+			"mock の終了コードのファイルが空":  {"-mock", "-test-exit-file", "", "-root", "r", "t"},
+			"mock に root が無い":     {"-mock", "-test-exit-file", "x", "t"},
+			"mock でないのに root が在る": {"-header-file", "h", "-root", "r", "t"},
 			"期待値を差し替えるフラグは無い":     {"-expected", "e", "-header-file", "h", "p"},
 			"フラグの値が欠けている":         {"-header-file"},
 		} {
@@ -205,7 +207,7 @@ func Test_run(t *testing.T) {
 
 			dir := t.TempDir()
 
-			return []string{"plan", "-mock", "-test-exit-file", write(t, dir, "x", "0\n"), write(t, dir, "t.jsonl", jsonl)}, osDepsExpected("", write(t, dir, "e", expected))
+			return []string{"plan", "-mock", "-test-exit-file", write(t, dir, "x", "0\n"), "-root", dir, write(t, dir, "t.jsonl", jsonl)}, osDepsExpected("", write(t, dir, "e", expected))
 		}
 
 		t.Run("一致なら commit の行を出さず、ラベルは mock の plan で、最後に ✅ の行を出す", func(t *testing.T) {

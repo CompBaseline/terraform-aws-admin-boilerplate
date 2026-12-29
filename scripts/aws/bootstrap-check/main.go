@@ -8,9 +8,10 @@
 //	    `tf-local plan-header` の出力で、どの commit に対する plan かを先頭に出すために読む。
 //	    -partial は段4 のやり直し用で、期待値のうち plan に無いもの（apply 済み）を「済み」とし、
 //	    余剰（変更・破棄・期待値に無い追加）が無いことだけを見る
-//	bootstrap-check plan -mock -test-exit-file <file> <terraform test -json -verbose の出力>
+//	bootstrap-check plan -mock -test-exit-file <file> -root <identity root> <terraform test -json -verbose の出力>
 //	    env/admin/identity/tests/imports.tftest.hcl の run "check_plan" が mock の provider で作った plan を、
-//	    同じ判定に通す。-test-exit-file は、その terraform test の終了コードを書いたファイル
+//	    同じ判定に通す。-test-exit-file は、その terraform test の終了コードを書いたファイル。-root は、その test を
+//	    走らせた root のディレクトリで、IAM Identity Center の期待値を足すかを、その locals の値で決める
 //	bootstrap-check account -project <project> -region <region> [-tf-base <木の根>]
 //	    アカウントの準備（docs/setup/bootstrap.md の 1-0 から 2-4）を、一時 IAM user の資格情報で読んで確かめる。
 //	    併せて、-tf-base（既定 .）の下の env/admin/identity の木が立ち上げの中のメンバーアカウントを持たないことを、
@@ -53,6 +54,8 @@ const (
 	// defaultConditional は、条件つきの期待値のファイル（立ち上げの中のメンバーアカウントの分、IAM Identity Center の分）。
 	// その条件の resource は段2-4 の実 plan の時点で無いので、-mock の突き合わせだけが読む。
 	defaultConditional = "docs/setup/scripts/check-plan-*.expected"
+	// defaultIdentityCenter は、defaultConditional に当たるファイルのうち、IAM Identity Center の分。
+	defaultIdentityCenter = "docs/setup/scripts/check-plan-identity-center.expected"
 	// commitLinePrefix は、checkPlan が header から作る commit の行の先頭。
 	commitLinePrefix = "# commit: "
 
@@ -64,25 +67,26 @@ const (
 var (
 	accountPattern = regexp.MustCompile(`[0-9]{12}`)
 
-	errUsage = xerrors.New("使い方: bootstrap-check plan [-partial] -header-file <plan-header の出力> <plan の JSON | -> | bootstrap-check plan -mock -test-exit-file <file> <terraform test -json -verbose の出力> | bootstrap-check account -project <project> -region <region> [-tf-base <木の根>] | bootstrap-check verify -stage <stage1|before-apply|stage4|permissions|stage5|output-policy|iam-users> -project <project> -region <region> [-executor <user>] [-policy-source live|reference -reference-dir <make tf-policy の -out>] | bootstrap-check plan-permissions -plan <terraform show -json の出力> -decl <conftest/plan/decl.json> -project <project> -region <region> [-detail <file>] [-allow-deferral] | bootstrap-check applied-permissions -state <apply の後の terraform show -json の出力> -decl <conftest/plan/decl.json> -project <project> -region <region> | bootstrap-check live-permissions -plan <先行する apply の版の plan> -project <project> -region <region> -run-id <id> -run-attempt <n> -head-sha <sha> [-detail <file>] | bootstrap-check live-drift -plan <導入前の版の plan> -project <project> -region <region>")
+	errUsage = xerrors.New("使い方: bootstrap-check plan [-partial] -header-file <plan-header の出力> <plan の JSON | -> | bootstrap-check plan -mock -test-exit-file <file> -root <identity root> <terraform test -json -verbose の出力> | bootstrap-check account -project <project> -region <region> [-tf-base <木の根>] | bootstrap-check verify -stage <stage1|before-apply|stage4|permissions|stage5|output-policy|iam-users> -project <project> -region <region> [-executor <user>] [-policy-source live|reference -reference-dir <make tf-policy の -out>] | bootstrap-check plan-permissions -plan <terraform show -json の出力> -decl <conftest/plan/decl.json> -project <project> -region <region> [-detail <file>] [-allow-deferral] | bootstrap-check applied-permissions -state <apply の後の terraform show -json の出力> -decl <conftest/plan/decl.json> -project <project> -region <region> | bootstrap-check live-permissions -plan <先行する apply の版の plan> -project <project> -region <region> -run-id <id> -run-attempt <n> -head-sha <sha> [-detail <file>] | bootstrap-check live-drift -plan <導入前の版の plan> -project <project> -region <region>")
 	// errMismatch は、期待値と plan に差分があること。理由は結果の行が述べるので、メッセージを持たない。
 	errMismatch = xerrors.New("差分があります")
 )
 
 type deps struct {
-	expected    string
-	conditional string
-	readFile    func(string) ([]byte, error)
-	listDir     func(string) ([]string, error)
-	stdin       io.Reader
-	aws         awsFunc
-	getenv      func(string) string
-	writeFile   func(string, []byte, os.FileMode) error
+	expected       string
+	conditional    string
+	identityCenter string
+	readFile       func(string) ([]byte, error)
+	listDir        func(string) ([]string, error)
+	stdin          io.Reader
+	aws            awsFunc
+	getenv         func(string) string
+	writeFile      func(string, []byte, os.FileMode) error
 }
 
 func main() {
 	os.Exit(execute(os.Args[1:], os.Stdout, deps{
-		expected: defaultExpected, conditional: defaultConditional, readFile: os.ReadFile, listDir: readDirNames, stdin: os.Stdin, aws: hostAWS("aws", "."), getenv: os.Getenv, writeFile: writeNew,
+		expected: defaultExpected, conditional: defaultConditional, identityCenter: defaultIdentityCenter, readFile: os.ReadFile, listDir: readDirNames, stdin: os.Stdin, aws: hostAWS("aws", "."), getenv: os.Getenv, writeFile: writeNew,
 	}))
 }
 
@@ -210,6 +214,7 @@ type options struct {
 	mock         bool
 	headerFile   string
 	testExitFile string
+	root         string
 	input        string
 }
 
@@ -223,6 +228,7 @@ func parseArgs(args []string) (options, error) {
 	fs.BoolVar(&o.mock, "mock", false, "")
 	fs.StringVar(&o.headerFile, "header-file", "", "")
 	fs.StringVar(&o.testExitFile, "test-exit-file", "", "")
+	fs.StringVar(&o.root, "root", "", "")
 
 	if err := fs.Parse(args); err != nil {
 		return options{}, xerrors.Wrap(errUsage, err.Error())
@@ -237,9 +243,9 @@ func parseArgs(args []string) (options, error) {
 	switch {
 	case o.mock && (o.partial || o.headerFile != ""):
 		return options{}, errUsage
-	case o.mock && o.testExitFile == "":
+	case o.mock && (o.testExitFile == "" || o.root == ""):
 		return options{}, errUsage
-	case !o.mock && (o.headerFile == "" || o.testExitFile != ""):
+	case !o.mock && (o.headerFile == "" || o.testExitFile != "" || o.root != ""):
 		return options{}, errUsage
 	}
 

@@ -529,7 +529,7 @@ the identity root's region invokes `scripts/aws/bootstrap-check account`, passin
 have no default profile and pass `PROFILE` literally. If it is empty, the operations substrate fails without invoking aws (ADR-0702 decision 26).
 `setup-bootstrap-verify` invokes `scripts/aws/bootstrap-check verify`, passing `STAGE` and, when non-empty, `BOOTSTRAP_EXECUTOR` and `POLICY_SOURCE`. When `POLICY_SOURCE=reference`, it also passes the output location of `make tf-policy` (`-out`) as `-reference-dir`.
 bootstrap-check owns invoking aws.
-`check-plan-expected` compares the mock plan of run `check_plan` in `env/admin/identity` with `check-plan.expected` plus whichever `check-plan-*.expected` (conditional expected values) exist, using `scripts/aws/bootstrap-check plan -mock`.
+`check-plan-expected` compares the mock plan of run `check_plan` in `env/admin/identity` with `check-plan.expected` plus the conditional expected values `check-plan-*.expected`, using `scripts/aws/bootstrap-check plan -mock`. It passes the directory of that root as `-root`, and `check-plan-identity-center.expected` is added only while `identity_center_enabled` in the locals there is `true`.
 
 <!-- BEGIN_MAKE_TARGETS terraform/operation/ -->
 
