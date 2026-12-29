@@ -328,7 +328,8 @@ func Test_applyEntryOf(t *testing.T) {
 		writeFile(t, root, applyFile, mustReplace(t, standupWorkflow, "  apply-workload:\n", "  apply-workload:\n    name: 当てる\n"))
 		got, err := applyEntryOf(root, "x")
 		require.NoError(t, err)
-		assert.Equal(t, applyEntry{file: applyFile, jobs: map[cientry.Root][]string{cientry.RootIdentity: {"apply"}, cientry.RootWorkload: {"当てる"}}}, got)
+		assert.Equal(t, applyEntry{file: applyFile, jobs: map[cientry.Root][]string{cientry.RootIdentity: {"apply"}, cientry.RootWorkload: {"当てる"}},
+			reported: map[string]int{"apply": 1, "当てる": 1}}, got)
 	})
 
 	t.Run("env の workflow が無ければ errNoApplyFile", func(t *testing.T) {
@@ -347,7 +348,7 @@ func Test_applyEntryAt(t *testing.T) {
 		require.NoError(t, os.Remove(filepath.Join(r.root, applyFile)))
 		got, err := applyEntryAt(realGit.run, r.root, r.sha, "x")
 		require.NoError(t, err)
-		assert.Equal(t, applyEntry{file: applyFile, jobs: map[cientry.Root][]string{cientry.RootIdentity: {"apply"}}}, got)
+		assert.Equal(t, applyEntry{file: applyFile, jobs: map[cientry.Root][]string{cientry.RootIdentity: {"apply"}}, reported: map[string]int{"apply": 1}}, got)
 	})
 
 	t.Run("commit が手元に無ければ errSourceGit", func(t *testing.T) {

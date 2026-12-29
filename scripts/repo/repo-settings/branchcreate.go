@@ -200,10 +200,12 @@ func missingApplyJobs(root, env string) ([]string, error) {
 // applyRoots は、env の apply が扱う root。
 var applyRoots = []cientry.Root{cientry.RootIdentity, cientry.RootWorkload}
 
-// applyEntry は、env の apply の workflow のファイルと、root ごとの、apply の入口を走らせる job が報告する名前。
+// applyEntry は、env の apply の workflow のファイルと、root ごとの、apply の入口を走らせる job が報告する名前。reported は、その
+// workflow で、それぞれの名前を報告する job の数。
 type applyEntry struct {
-	file string
-	jobs map[cientry.Root][]string
+	file     string
+	jobs     map[cientry.Root][]string
+	reported map[string]int
 }
 
 // applyEnvironment は、env の root r の apply の job が使う environment の名前を返します。
@@ -223,7 +225,10 @@ func applyEntryOf(root, env string) (applyEntry, error) {
 		return applyEntry{}, xerrors.Wrapf(err, readFailedFormat, file)
 	}
 	jobs := workflow.SplitJobs(string(src)).Jobs
-	out := applyEntry{file: file, jobs: map[cientry.Root][]string{}}
+	out := applyEntry{file: file, jobs: map[cientry.Root][]string{}, reported: map[string]int{}}
+	for _, job := range jobs {
+		out.reported[reportedName(job)]++
+	}
 	for _, r := range applyRoots {
 		// 入口の名前を表示するだけの行を、走らせる行と数えない。
 		entry := regexp.MustCompile(`^\s*(?:-\s+)?(?:run:\s*)?make\s+(?:[A-Z_]+=[^\s"']*\s+)*ci-` + cientry.Apply + `-` + regexp.QuoteMeta(env+"-"+string(r)) + `(?:\s|$)`)

@@ -21,7 +21,7 @@ var (
 	errNotRemovable = xerrors.New("立ち上げの承認者を外せません（ADR-0603 決定49）")
 	errUndecided    = xerrors.New("立ち上げの承認者を外してよいかを、自動では決められません（ADR-0603 決定49）")
 	errStateMoved   = xerrors.New("確かめの間に、設定かブランチか run が変わりました。打ち直してください")
-	errManyJobs     = xerrors.New("root の apply の入口を走らせる job が2つ以上あり、どれの成功を見るかを決められません")
+	errManyJobs     = xerrors.New("root の apply の入口を走らせる job か、その名前を報告する job が2つ以上あり、どれの成功を見るかを決められません")
 )
 
 // 立ち上げの承認者を外す確かめの段。宣言から名指しを外す前と後で、宣言と実態の正しい関係が逆になる。
@@ -48,7 +48,11 @@ func checkRemovable(ctx context.Context, root string, c githubClient, repo strin
 		return err
 	}
 	entryAt := func(sha string) (applyEntry, error) { return applyEntryAt(realGit.run, root, sha, d.Env) }
-	proof, runs, err := readProof(a, repo, d, entryAt, out)
+	state, err := readBranchState(a, d.Branch)
+	if err != nil {
+		return err
+	}
+	proof, runs, err := proofOf(a, repo, d, state, entryAt, out)
 	if err != nil {
 		return err
 	}
@@ -58,6 +62,14 @@ func checkRemovable(ctx context.Context, root string, c githubClient, repo strin
 	}
 	if !slices.Equal(settings, again) {
 		return xerrors.Wrapf(errStateMoved, "設定")
+	}
+	// run は最後に読み直す。設定を読む間に再実行された run は、承認者を外した適用の後に、承認なしで進む。
+	last, err := readBranchState(a, d.Branch)
+	if err != nil {
+		return err
+	}
+	if !state.same(last) {
+		return xerrors.Wrapf(errStateMoved, "%s", d.Branch)
 	}
 	return reportRemovable(slices.Concat(settings, runs), proof, repo, d.Env, stage, out)
 }
@@ -93,6 +105,11 @@ func settingProblems(ctx context.Context, root string, c githubClient, repo, env
 	}
 	if len(d.Unobserved) > 0 {
 		return nil, xerrors.Wrapf(errUnobserved, "%s", strings.Join(d.Unobserved, "・"))
+	}
+	for _, e := range want.Envs {
+		if got.Envs[e.Name].WaitTimerMissing {
+			return nil, xerrors.Wrapf(errUnobserved, "%s%s の待機時間", environmentLabel, e.Name)
+		}
 	}
 	if stage == stageBefore {
 		return declaredProblems(env, want, d), nil
@@ -132,7 +149,7 @@ func unmergedProblems(run func(dir string, args ...string) (string, error), root
 			return nil, xerrors.Wrapf(err, readFailedFormat, f)
 		}
 		if string(merged) != string(local) {
-			out = append(out, fmt.Sprintf("手元の %s が、%s の先頭 %s と違います。merge した線を checkout して打ってください", f, src.line, src.sha))
+			out = append(out, fmt.Sprintf("手元の %s が、%s の先頭 %s と違います。merge した線がデフォルトブランチのときに、その先頭を checkout して打ってください", f, src.line, src.sha))
 		}
 	}
 	return out, nil
@@ -230,16 +247,11 @@ type applyProof struct {
 	attempt int
 }
 
-// readProof は、env d のデプロイブランチの名前の run を読み切り、両方の root の成功の証拠と、満たさない条件を返します。読み終えてから
-// ブランチの記録と run を読み直し、違えば errStateMoved —— 証拠を、いまのブランチの作成に結び付けたままにする。entryAt は、commit の木の、
-// env の apply の workflow と job を返す。
-func readProof(a ghactions.API, repo string, d branchdecl.DeployBranch, entryAt func(sha string) (applyEntry, error), out io.Writer) (applyProof, []string, error) {
-	before, err := readBranchState(a, d.Branch)
-	if err != nil {
-		return applyProof{}, nil, err
-	}
+// proofOf は、読み切った state から、両方の root の成功の証拠と、run の満たさない条件を返します。entryAt は、commit の木の、env の
+// apply の workflow と job を返す。
+func proofOf(a ghactions.API, repo string, d branchdecl.DeployBranch, state branchState, entryAt func(sha string) (applyEntry, error), out io.Writer) (applyProof, []string, error) {
 	var problems []string
-	err = judgeBranchRuns(d, before.life, before.runs, func(sha string) (string, error) {
+	err := judgeBranchRuns(d, state.life, state.runs, func(sha string) (string, error) {
 		e, err := entryAt(sha)
 		return e.file, err
 	}, out)
@@ -249,24 +261,14 @@ func readProof(a ghactions.API, repo string, d branchdecl.DeployBranch, entryAt 
 	case err != nil:
 		return applyProof{}, nil, err
 	}
-	for _, r := range before.runs {
+	for _, r := range state.runs {
 		if r.Status != runCompleted {
 			problems = append(problems, fmt.Sprintf("run %d（%s）が終わっていません（%s）。承認者を外すと、承認を待たずに進みえます。承認を待っているなら拒み、走っているなら終わるのを待ってから、打ち直してください: %s",
 				r.ID, r.Path, r.Status, runURL(repo, r.ID)))
 		}
 	}
-	proof, err := proveApply(a, splitRuns(before.life, before.runs).promoted, entryAt)
-	if err != nil {
-		return applyProof{}, nil, err
-	}
-	after, err := readBranchState(a, d.Branch)
-	if err != nil {
-		return applyProof{}, nil, err
-	}
-	if !before.same(after) {
-		return applyProof{}, nil, xerrors.Wrapf(errStateMoved, "%s", d.Branch)
-	}
-	return proof, problems, nil
+	proof, err := proveApply(a, splitRuns(state.life, state.runs).promoted, entryAt)
+	return proof, problems, err
 }
 
 // runURL は、リポジトリ repo の run の画面の URL を返します。
@@ -386,7 +388,8 @@ func promotedApplies(promoted []ghactions.Run, entryAt func(sha string) (applyEn
 	return out, nil
 }
 
-// proofJobs は、root ごとに1つの job の名前を返します。job の無い root が在れば nil、2つ以上在れば errManyJobs。
+// proofJobs は、root ごとに1つの job の名前を返します。job の無い root が在れば nil、root の job か、その名前を報告する job が2つ以上在れば
+// errManyJobs。
 func (e applyEntry) proofJobs() ([]string, error) {
 	var out []string
 	for _, r := range applyRoots {
@@ -394,6 +397,9 @@ func (e applyEntry) proofJobs() ([]string, error) {
 		case 0:
 			return nil, nil
 		case 1:
+			if n := e.reported[names[0]]; n > 1 {
+				return nil, xerrors.Wrapf(errManyJobs, "%s: %q を %d 件の job が報告します", r, names[0], n)
+			}
 			out = append(out, names[0])
 		default:
 			return nil, xerrors.Wrapf(errManyJobs, "%s: %q", r, names)

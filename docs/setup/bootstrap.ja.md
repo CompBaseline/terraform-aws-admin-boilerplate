@@ -567,7 +567,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 3. `.github/settings/environments.json` から `bringing_up_reviewers` をすべて消す Pull Request を、リリース線へ merge する。手順2 の出力を Pull Request に書く
 
-4. merge した線の先頭を checkout した手元で、適用がこの承認者を外すだけで、ほかに何も変えないことを確かめ、終了コードが 0 になったらすぐに適用する。その間に、`admin` の run を手で起動しない。この適用の後は、`admin` の apply・lock を残す・lock の解除の job が、承認を待たなくなる
+4. その線がデフォルトブランチである間に、先頭を checkout した手元で、適用がこの承認者を外すだけで、ほかに何も変えないことを確かめ、終了コードが 0 になったらすぐに適用する。その間に、`admin` の run を手で起動しない。この適用の後は、`admin` の apply・lock を残す・lock の解除の job が、承認を待たなくなる
 
    ```bash
    git fetch origin

@@ -565,7 +565,7 @@ While `bringing_up_reviewers` names `admin`, every apply, lock-hold and lock-rel
 
 3. Merge into the release line a Pull Request that deletes every `bringing_up_reviewers` from `.github/settings/environments.json`. Write the output of step 2 in the Pull Request
 
-4. On a local checkout of the tip of the merged line, confirm that the apply would remove these approvers and change nothing else, and run the apply right after it exits 0. Start no run of `admin` by hand in between: after this apply, the apply, lock-hold and lock-release jobs of `admin` no longer wait for approval
+4. While that line is the default branch, on a local checkout of its tip, confirm that the apply would remove these approvers and change nothing else, and run the apply right after it exits 0. Start no run of `admin` by hand in between: after this apply, the apply, lock-hold and lock-release jobs of `admin` no longer wait for approval
 
    ```bash
    git fetch origin

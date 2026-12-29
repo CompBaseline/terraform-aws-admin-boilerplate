@@ -93,7 +93,7 @@ func removableRuns(t *testing.T, runs []ghactions.Run) map[string]fakeResponse {
 	t.Helper()
 	return map[string]fakeResponse{
 		createdRunCount: ok(fmt.Sprintf(`{"total_count": %d}`, len(runs))),
-		createdRuns:     ok(mustJSON(t, map[string]any{"total_count": len(runs), "workflow_runs": runs})),
+		createdRuns:     ok(mustJSON(t, map[string]any{"total_count": len(runs), "workflow_runs": append([]ghactions.Run{}, runs...)})),
 	}
 }
 
@@ -105,7 +105,8 @@ func (r *removable) sync(t *testing.T) {
 }
 
 func removableEntry(string) (applyEntry, error) {
-	return applyEntry{file: applyFile, jobs: map[cientry.Root][]string{cientry.RootIdentity: {removableIdentity}, cientry.RootWorkload: {removableWorkload}}}, nil
+	return applyEntry{file: applyFile, jobs: map[cientry.Root][]string{cientry.RootIdentity: {removableIdentity}, cientry.RootWorkload: {removableWorkload}},
+		reported: map[string]int{removableIdentity: 1, removableWorkload: 1}}, nil
 }
 
 // split は、両方の root の成功を、run 2 の別々の attempt に分けます。
@@ -201,6 +202,17 @@ func Test_checkRemovable(t *testing.T) {
 		_, err := r.check(t, stageBefore, nil)
 		require.ErrorIs(t, err, errNotRemovable)
 	})
+	t.Run("設定と run の両方に満たさないものが在れば、すべてを出して errNotRemovable", func(t *testing.T) {
+		t.Parallel()
+		r := newRemovable(t, stageBefore)
+		writeFile(t, r.root, environmentsFile, environmentsFixture)
+		r.runs = r.runs[1:]
+		r.sync(t)
+		out, err := r.check(t, stageBefore, nil)
+		require.ErrorIs(t, err, errNotRemovable)
+		assert.Contains(t, out, "立ち上げ中と名指していません")
+		assert.Contains(t, out, errNoCreationRun.Error())
+	})
 	t.Run("名指しが残る木を apply の段で、外した木を before の段で確かめると errNotRemovable", func(t *testing.T) {
 		t.Parallel()
 		_, err := newRemovable(t, stageBefore).check(t, stageApply, nil)
@@ -276,6 +288,49 @@ func Test_checkRemovable(t *testing.T) {
 		out, err := r.check(t, stageBefore, nil)
 		assertUnread(t, out, err)
 		require.ErrorIs(t, err, errTrigger)
+	})
+	t.Run("確かめの間に run が再実行されれば errStateMoved", func(t *testing.T) {
+		t.Parallel()
+		r := newRemovable(t, stageBefore)
+		moved := slices.Clone(r.runs)
+		moved[1].RunAttempt, moved[1].Status, moved[1].Conclusion = 2, "waiting", ""
+		out, err := r.check(t, stageBefore, removableRuns(t, moved))
+		assertUnread(t, out, err)
+		require.ErrorIs(t, err, errStateMoved)
+	})
+	t.Run("確かめの間にブランチが作り直されれば errStateMoved", func(t *testing.T) {
+		t.Parallel()
+		r := newRemovable(t, stageBefore)
+		gone, again := lifeAct(2, ghactions.ActivityDeletion, "b", "0"), lifeAct(3, ghactions.ActivityCreation, "0", "a")
+		gone.Ref, again.Ref = "refs/heads/main", "refs/heads/main"
+		gone.Before, again.After = r.acts[1].After, r.acts[1].After
+		out, err := r.check(t, stageBefore, map[string]fakeResponse{createdActivity: ok(mustJSON(t, append(slices.Clone(r.acts), gone, again)))})
+		assertUnread(t, out, err)
+		require.ErrorIs(t, err, errStateMoved)
+	})
+	t.Run("run を読み直すのは、設定を読み直した後", func(t *testing.T) {
+		t.Parallel()
+		r := newRemovable(t, stageBefore)
+		f, c := newFakeGitHub(t, r.routes)
+		require.NoError(t, checkRemovable(context.Background(), r.root, c, repo, createdDeploy, stageBefore, &bytes.Buffer{}))
+		last := func(key string) int {
+			at := -1
+			for i, q := range f.requests {
+				if q.method+" "+q.target == key {
+					at = i
+				}
+			}
+			return at
+		}
+		assert.Greater(t, last(createdRuns), last(envListPath(1)))
+	})
+	t.Run("ブランチの記録が無ければ errNoBranchRecord", func(t *testing.T) {
+		t.Parallel()
+		r := newRemovable(t, stageBefore)
+		r.routes[createdActivity] = ok(`[]`)
+		out, err := r.check(t, stageBefore, nil)
+		assertUnread(t, out, err)
+		require.ErrorIs(t, err, errNoBranchRecord)
 	})
 	t.Run("証拠を読む間に設定が変われば errStateMoved", func(t *testing.T) {
 		t.Parallel()
@@ -364,6 +419,13 @@ func Test_settingProblems(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, p, 1)
 		assert.Contains(t, p[0], "手元の "+environmentsFile+" が、release/v1 の先頭")
+	})
+	t.Run("待機時間の規則に値が無ければ errUnobserved", func(t *testing.T) {
+		t.Parallel()
+		r := newRemovable(t, stageApply)
+		r.routes[envListPath(1)] = ok(mustReplace(t, r.routes[envListPath(1)].body, `{"name": "x-plan", "protection_rules": []`, `{"name": "x-plan", "protection_rules": [{"type": "wait_timer"}]`))
+		_, err := read(t, r, stageApply)
+		require.ErrorIs(t, err, errUnobserved)
 	})
 	t.Run("ruleset の迂回の欄を観測できなければ errUnobserved", func(t *testing.T) {
 		t.Parallel()
@@ -526,7 +588,6 @@ func Test_removalProblems(t *testing.T) {
 			e.Policy, e.Patterns = &policy, map[string]int64{"main": 1, "other": 2}
 			g.Envs["x-apply"] = e
 		}, "宣言に無いパターン other があります"},
-		"外す environment の待機時間を読めない":     {edit("x-apply", func(e *liveEnv) { e.WaitTimerMissing = true }), "待機時間を応答から読めません"},
 		"常設の承認者を持つ environment に変更が起きる": {edit("x-ops-apply", func(e *liveEnv) { e.CanAdminsBypass = &yes }), "x-ops-apply: 承認者を外すほかの変更が起きます"},
 		"ほかの environment に変更が起きる":       {edit("x-plan", func(e *liveEnv) { e.CanAdminsBypass = &yes }), "x-plan: 承認者を外すほかの変更が起きます"},
 		"外す environment の宣言が無い": {func(w *desired, _ *live) {
@@ -622,20 +683,19 @@ func Test_rulesetFindings(t *testing.T) {
 	})
 }
 
-func Test_readProof(t *testing.T) {
+func Test_proofOf(t *testing.T) {
 	t.Parallel()
 
-	read := func(t *testing.T, r *removable, later map[string]fakeResponse) (applyProof, []string, error) {
+	read := func(t *testing.T, r *removable) (applyProof, []string, error) {
 		t.Helper()
-		f, c := newFakeGitHub(t, r.routes)
-		maps.Copy(f.later, later)
-		a, err := newPromotionAPI(c, repo)
+		a := removableAPI(t, r)
+		state, err := readBranchState(a, "main")
 		require.NoError(t, err)
-		return readProof(a, repo, createdDeploy, removableEntry, &bytes.Buffer{})
+		return proofOf(a, repo, createdDeploy, state, removableEntry, &bytes.Buffer{})
 	}
 	t.Run("昇格の apply で両方の root が成功していれば、満たさない条件は0件", func(t *testing.T) {
 		t.Parallel()
-		p, problems, err := read(t, newRemovable(t, stageBefore), nil)
+		p, problems, err := read(t, newRemovable(t, stageBefore))
 		require.NoError(t, err)
 		assert.Empty(t, problems)
 		assert.Equal(t, applyProof{state: proofFound, run: 2, attempt: 1}, p)
@@ -645,7 +705,7 @@ func Test_readProof(t *testing.T) {
 		r := newRemovable(t, stageBefore)
 		r.jobs(t, 1, 1, "success", "success")
 		r.jobs(t, 2, 1, "failure", "failure")
-		p, _, err := read(t, r, nil)
+		p, _, err := read(t, r)
 		require.NoError(t, err)
 		assert.Equal(t, proofMissing, p.state)
 	})
@@ -666,39 +726,13 @@ func Test_readProof(t *testing.T) {
 			r := newRemovable(t, stageBefore)
 			tc.edit(r)
 			r.sync(t)
-			p, problems, err := read(t, r, nil)
+			p, problems, err := read(t, r)
 			require.NoError(t, err)
 			require.Len(t, problems, 1)
 			assert.Contains(t, problems[0], tc.msg)
 			assert.Equal(t, proofFound, p.state)
 		})
 	}
-	t.Run("確かめの間に run の attempt が増えれば errStateMoved", func(t *testing.T) {
-		t.Parallel()
-		r := newRemovable(t, stageBefore)
-		moved := slices.Clone(r.runs)
-		moved[1].RunAttempt, moved[1].Status, moved[1].Conclusion = 2, "in_progress", ""
-		later := removableRuns(t, moved)
-		later[jobsPath(2, 2)] = fakeResponse{status: http.StatusInternalServerError}
-		_, _, err := read(t, r, later)
-		require.ErrorIs(t, err, errStateMoved)
-	})
-	t.Run("確かめの間にブランチが作り直されれば errStateMoved", func(t *testing.T) {
-		t.Parallel()
-		r := newRemovable(t, stageBefore)
-		gone, again := lifeAct(2, ghactions.ActivityDeletion, "b", "0"), lifeAct(3, ghactions.ActivityCreation, "0", "a")
-		gone.Ref, again.Ref = "refs/heads/main", "refs/heads/main"
-		gone.Before, again.After = r.acts[1].After, r.acts[1].After
-		_, _, err := read(t, r, map[string]fakeResponse{createdActivity: ok(mustJSON(t, append(slices.Clone(r.acts), gone, again)))})
-		require.ErrorIs(t, err, errStateMoved)
-	})
-	t.Run("ブランチが無ければ errNoBranchRecord", func(t *testing.T) {
-		t.Parallel()
-		r := newRemovable(t, stageBefore)
-		r.routes[createdActivity] = ok(`[]`)
-		_, _, err := read(t, r, nil)
-		require.ErrorIs(t, err, errNoBranchRecord)
-	})
 }
 
 func Test_runURL(t *testing.T) {
@@ -848,6 +882,15 @@ func Test_promotedApplies(t *testing.T) {
 
 func Test_applyEntry_proofJobs(t *testing.T) {
 	t.Parallel()
+
+	t.Run("ほかの job が同じ名前を報告すれば errManyJobs", func(t *testing.T) {
+		t.Parallel()
+		e, err := removableEntry("")
+		require.NoError(t, err)
+		e.reported[removableWorkload] = 2
+		_, err = e.proofJobs()
+		require.ErrorIs(t, err, errManyJobs)
+	})
 
 	for name, tc := range map[string]struct {
 		identity, workload, want []string
