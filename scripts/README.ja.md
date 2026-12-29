@@ -202,6 +202,8 @@ Terraform のコードと Policy の検査、上流との突き合わせ。
 
 ### repo/
 
+`make pr-issue-link PR=<番号> ISSUE=<番号>` は、Pull Request と Issue を Development 欄で紐付ける。チェックアウトの GitHub `origin` を対象にし、紐付けが無ければ手動のクローズ参照として追加して GitHub を再読する。GitHub の上限は Pull Request ごとに Issue 10 件。
+
 GitHub のリポジトリ設定と、報告。
 
 |スクリプト|説明|呼び出し元|
