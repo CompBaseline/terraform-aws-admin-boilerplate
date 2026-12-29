@@ -70,8 +70,8 @@ func Test_runContract(t *testing.T) {
 		decl = strings.Replace(decl, `"env": "admin", "from": ["release/"] }`, `"env": "admin", "from": ["release/"], "release_base": true }`, 1)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, branchdecl.File), []byte(decl), 0o600))
 		var out bytes.Buffer
-		require.NoError(t, runContract(dir, nil, &out))
-		assert.Equal(t, "promotion-order: contract none\n", out.String())
+		assert.Zero(t, run([]string{"contract"}, func(string) string { return "" }, nil, testRoot, dir, &out))
+		assert.Equal(t, "promotion-order: contract none\npromotion-order: verdict accept\n", out.String())
 	})
 
 	t.Run("宣言を読めなければ入力の誤り", func(t *testing.T) {

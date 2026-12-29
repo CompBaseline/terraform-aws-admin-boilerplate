@@ -6,6 +6,7 @@
 package bringup
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 
@@ -26,14 +27,18 @@ const (
 var ErrDecl = xerrors.New("足している途中の env の名指しを読めません")
 
 // NamedEnv は、environment の宣言の本文 src で [ReviewersKey] を持つ行の名前から、名指された env を返します。その鍵を持つ行が
-// 無ければ空。値が [Reviewer] ちょうど1つの一覧でない、行の名前から env を決められない、2つ以上の env を名指す —— は [ErrDecl]。
+// 無ければ空。行が object でない、行の鍵が重複する、値が [Reviewer] ちょうど1つの一覧でない、行の名前から env を決められない、2つ以上の env を名指す —— は [ErrDecl]。
 func NamedEnv(src []byte) (string, error) {
-	var rows []map[string]json.RawMessage
-	if err := json.Unmarshal(src, &rows); err != nil {
+	var srcs []json.RawMessage
+	if err := json.Unmarshal(src, &srcs); err != nil {
 		return "", xerrors.Wrapf(ErrDecl, "%v", err)
 	}
 	named := ""
-	for i, row := range rows {
+	for i, s := range srcs {
+		row, err := rowOf(s)
+		if err != nil {
+			return "", xerrors.Wrapf(err, "%d 件目の environment", i+1)
+		}
 		raw, ok := row[ReviewersKey]
 		if !ok {
 			continue
@@ -48,6 +53,31 @@ func NamedEnv(src []byte) (string, error) {
 		named = env
 	}
 	return named, nil
+}
+
+// rowOf は、environment の行 src の鍵と値を返します。encoding/json は重複した鍵の後の値を黙って採るので、重複は [ErrDecl]。
+func rowOf(src json.RawMessage) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(src))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, xerrors.Wrapf(ErrDecl, "行が object ではありません: %s", src)
+	}
+	row := map[string]json.RawMessage{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, xerrors.Wrapf(ErrDecl, "%v", err)
+		}
+		key, _ := tok.(string)
+		if _, dup := row[key]; dup {
+			return nil, xerrors.Wrapf(ErrDecl, "鍵 %q が重複しています", key)
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, xerrors.Wrapf(ErrDecl, "%s: %v", key, err)
+		}
+		row[key] = v
+	}
+	return row, nil
 }
 
 // rowEnv は、[ReviewersKey] の値 raw を確かめ、environment の名前 name の env を返します。

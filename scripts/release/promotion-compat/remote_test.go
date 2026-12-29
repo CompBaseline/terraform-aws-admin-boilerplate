@@ -10,6 +10,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/fakeexec"
+	"scripts/lib/gitenv"
 )
 
 var (
@@ -19,9 +22,9 @@ var (
 
 func Test_withoutToken(t *testing.T) {
 	t.Parallel()
-	in := []string{"A=1", "GH_TOKEN=x", "GITHUB_TOKEN=y", "GH_TOKENS=z"}
+	in := []string{"A=1", "GH_TOKEN=x", "GITHUB_TOKEN=y", "MAKEFLAGS= -- GH_TOKEN=x", "MFLAGS=-k", "GH_TOKENS=z"}
 	assert.Equal(t, []string{"A=1", "GH_TOKENS=z"}, withoutToken(in))
-	assert.Len(t, in, 4, "渡した一覧を変えない")
+	assert.Len(t, in, 6, "渡した一覧を変えない")
 }
 
 func Test_remoteEnv(t *testing.T) {
@@ -37,15 +40,22 @@ func Test_remoteEnv(t *testing.T) {
 		assert.NotContains(t, strings.Join(env, "\n"), "secret")
 	})
 
-	t.Run("token が無いか空なら、header を足さない", func(t *testing.T) {
+	t.Run("server が無いか空なら、github.com への header にする", func(t *testing.T) {
 		t.Parallel()
-		for _, extra := range [][]string{nil, {"GH_TOKEN="}} {
+		env, err := remoteEnv([]string{"PATH=" + os.Getenv("PATH"), "GH_TOKEN=secret", "GITHUB_SERVER_URL="})
+		require.NoError(t, err)
+		assert.Contains(t, env, "GIT_CONFIG_KEY_0=http.https://github.com/.extraheader")
+	})
+
+	for name, extra := range map[string][]string{"無い": nil, "空": {"GH_TOKEN="}} {
+		t.Run("token が"+name+"なら、header を足さない", func(t *testing.T) {
+			t.Parallel()
 			env, err := remoteEnv(append([]string{"PATH=" + os.Getenv("PATH")}, extra...))
 			require.NoError(t, err)
 			assert.NotContains(t, strings.Join(env, "\n"), "GIT_CONFIG_COUNT")
 			assert.Contains(t, env, "GIT_TERMINAL_PROMPT=0")
-		}
-	})
+		})
+	}
 }
 
 // Test_realExec_token は、t.Setenv を使うので並べない。
@@ -54,7 +64,7 @@ func Test_realExec_token(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "secret-b")
 
 	bin := filepath.Join(t.TempDir(), "tool")
-	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\nenv\n"), 0o700)) //nolint:gosec // 起動するので実行の権限が要る
+	fakeexec.Write(t, bin, "#!/bin/sh\nenv\n", 0o700)
 	out, code, err := realExec(bin, t.TempDir(), []string{"X=1"})
 	require.NoError(t, err)
 	assert.Zero(t, code)
@@ -73,7 +83,7 @@ func Test_realExec_token(t *testing.T) {
 func Test_realBuild_token(t *testing.T) {
 	bin := t.TempDir()
 	log := filepath.Join(t.TempDir(), "env")
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\nenv >'"+log+"'\n"), 0o700)) //nolint:gosec // 起動するので実行の権限が要る
+	fakeexec.Write(t, filepath.Join(bin, "go"), "#!/bin/sh\nenv >'"+log+"'\n", 0o700)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GH_TOKEN", "secret-a")
 	t.Setenv("GITHUB_TOKEN", "secret-b")
@@ -97,13 +107,17 @@ func Test_parseRefs(t *testing.T) {
 	})
 
 	for name, out := range map[string]string{
-		"0件":          "",
-		"途中で切れた行":     sha1s + "\trefs/heads/a\n" + sha2s[:10],
-		"SHA が短い":     sha1s[:39] + "\trefs/heads/a\n",
-		"ブランチでない ref": sha1s + "\trefs/tags/a\n",
-		"名前が空":        sha1s + "\trefs/heads/\n",
-		"空の行を挟む":      sha1s + "\trefs/heads/a\n\n" + sha2s + "\trefs/heads/b\n",
-		"同じ名前の重複":     sha1s + "\trefs/heads/a\n" + sha1s + "\trefs/heads/a\n",
+		"0件":      "",
+		"途中で切れた行": sha1s + "\trefs/heads/a\n" + sha2s[:10],
+		"ブランチ名の途中で切れた最終行": sha1s + "\trefs/heads/a\n" + sha2s + "\trefs/heads/devel",
+		"余分な列を持つ行":        sha1s + "\trefs/heads/a\n" + sha2s + "\trefs/heads/develop\tx\n",
+		"名前に空白を持つ行":       sha1s + "\trefs/heads/develop x\n",
+		"行末に CR を持つ行":     sha1s + "\trefs/heads/develop\r\n",
+		"SHA が短い":         sha1s[:39] + "\trefs/heads/a\n",
+		"ブランチでない ref":     sha1s + "\trefs/tags/a\n",
+		"名前が空":            sha1s + "\trefs/heads/\n",
+		"空の行を挟む":          sha1s + "\trefs/heads/a\n\n" + sha2s + "\trefs/heads/b\n",
+		"同じ名前の重複":         sha1s + "\trefs/heads/a\n" + sha1s + "\trefs/heads/a\n",
 	} {
 		t.Run(name+"は読み切れないとする", func(t *testing.T) {
 			t.Parallel()
@@ -111,6 +125,36 @@ func Test_parseRefs(t *testing.T) {
 			require.ErrorIs(t, err, errRemote)
 		})
 	}
+}
+
+func Test_notRefRune(t *testing.T) {
+	t.Parallel()
+	for _, r := range " \t\r\x00\x7f" {
+		assert.True(t, notRefRune(r), "%q", r)
+	}
+	for _, r := range "a/-._あ" {
+		assert.False(t, notRefRune(r), "%q", r)
+	}
+}
+
+// FuzzParseRefs は、任意の出力で panic せず、受け入れたときは行と名前がちょうど対応することを確かめます。
+func FuzzParseRefs(f *testing.F) {
+	f.Add(sha1s + "\trefs/heads/a\n" + sha2s + "\trefs/heads/release/v1.0.0\n")
+	f.Add(sha1s + "\trefs/heads/devel")
+	f.Add(sha1s + "\trefs/heads/a\tb\n")
+	f.Add("\n")
+	f.Add("")
+	f.Fuzz(func(t *testing.T, out string) {
+		refs, err := parseRefs(out, "\t", headsPrefix)
+		if err != nil {
+			require.ErrorIs(t, err, errRemote)
+			return
+		}
+		require.Len(t, refs, strings.Count(out, "\n"))
+		for name, sha := range refs {
+			require.Contains(t, out, sha+"\t"+headsPrefix+name+"\n")
+		}
+	})
 }
 
 // refsDeps は、remote の一覧と手元の一覧を固定した deps。
@@ -196,6 +240,19 @@ func Test_realLsRemote(t *testing.T) {
 		var ee *exec.ExitError
 		require.ErrorAs(t, err, &ee)
 	})
+}
+
+// Test_realLsRemote_isolation は、git の環境を切り離せなければ、remote を読まずに失敗することを、PATH の先頭に置いた git で見ます。
+func Test_realLsRemote_isolation(t *testing.T) {
+	bin := t.TempDir()
+	log := filepath.Join(t.TempDir(), "calls")
+	fakeexec.Write(t, filepath.Join(bin, "git"), "#!/bin/sh\necho \"$1\" >>'"+log+"'\n", 0o700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, err := realLsRemote(t.TempDir())
+	require.ErrorIs(t, err, gitenv.ErrNames)
+	calls, err := os.ReadFile(log) //nolint:gosec // テストの一時ディレクトリ
+	require.NoError(t, err)
+	assert.NotContains(t, string(calls), "ls-remote")
 }
 
 func Test_remoteBranches(t *testing.T) {

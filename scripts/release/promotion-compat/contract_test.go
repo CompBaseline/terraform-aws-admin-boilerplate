@@ -248,13 +248,15 @@ func Test_declaresPrd(t *testing.T) {
 		want bool
 		err  bool
 	}{
-		"在る":           {branchesJSON, true, false},
-		"無い":           {`{"deploy": [{"branch": "production", "env": "admin"}]}`, false, false},
-		"知らない鍵は読み飛ばす":  {`{"deploy": [{"env": "prd", "later": 1}], "other": {}}`, true, false},
-		"JSON でない":     {`{`, false, true},
-		"deploy が無い":   {`{}`, false, true},
-		"deploy の形が違う": {`{"deploy": "prd"}`, false, true},
-		"宣言のファイルが無い":   {"", false, true},
+		"在る":                   {branchesJSON, true, false},
+		"無い":                   {`{"deploy": [{"branch": "production", "env": "admin"}]}`, false, false},
+		"知らない鍵は読み飛ばす":          {`{"deploy": [{"branch": "production", "env": "prd", "later": 1}], "other": {}}`, true, false},
+		"JSON でない":             {`{`, false, true},
+		"deploy の行が null だけ":   {`{"deploy": [null]}`, false, true},
+		"prd の後ろに branch の無い行": {`{"deploy": [{"branch": "production", "env": "prd"}, {}]}`, false, true},
+		"deploy が無い":           {`{}`, false, true},
+		"deploy の形が違う":         {`{"deploy": "prd"}`, false, true},
+		"宣言のファイルが無い":           {"", false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

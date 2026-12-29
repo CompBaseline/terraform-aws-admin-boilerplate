@@ -334,6 +334,15 @@ func Test_targetsOf(t *testing.T) {
 		require.ErrorIs(t, err, errCompat)
 	})
 
+	t.Run("宣言を読めても、env を持つデプロイブランチが0件なら落とす", func(t *testing.T) {
+		t.Parallel()
+		decl := `{"deploy": [{ "branch": "main", "release_base": true }], "lines": { "release": "release/", "hotfix": "hotfix/" }, "line_version": "v<major>.<minor>.<patch>", "revert": "revert/"}`
+		tr := baseTree().with(".github/settings/branches.json", decl)
+		r, base, merge := world(t, tr, tr, tr)
+		_, err := targetsOf(okTools().deps(), r.dir, t.TempDir(), base, merge)
+		require.ErrorIs(t, err, errEmpty)
+	})
+
 	t.Run("env を持つデプロイブランチが0件の宣言は、宣言の検査で読めずに落ちる（0件のまま成功しない）", func(t *testing.T) {
 		t.Parallel()
 		decl := `{"deploy": [{ "branch": "main" }], "lines": { "release": "release/", "hotfix": "hotfix/" }, "line_version": "v<major>.<minor>.<patch>", "revert": "revert/"}`
@@ -551,6 +560,12 @@ func Test_report(t *testing.T) {
 		text, err := report([]target{a, b}, []verdict{{target: a}}, 1)
 		require.ErrorIs(t, err, errCompat)
 		assert.Contains(t, text, "targets 2 examined 1 ")
+	})
+
+	t.Run("全対象の結果に対象外の結果が混ざれば成功で返さない", func(t *testing.T) {
+		t.Parallel()
+		_, err := report([]target{a}, []verdict{{target: a}, {target: b}}, 1)
+		require.ErrorIs(t, err, errCompat)
 	})
 
 	t.Run("同じ対象の結果が2件なら成功で返さない", func(t *testing.T) {

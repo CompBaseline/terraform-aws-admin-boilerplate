@@ -232,7 +232,7 @@ const (
 )
 
 // declaresPrd は、tipDir に置いた先頭の宣言が、[prdEnv] のデプロイブランチを持つかを返します。先頭の宣言の規則はその先頭の
-// コードのもので、ここの [branchdecl.Read] とは違いうるので、env だけを読む。
+// コードのもので、ここの [branchdecl.Read] とは違いうるので、branch と env だけを読む。
 func declaresPrd(tipDir string) (bool, error) {
 	src, err := os.ReadFile(filepath.Join(tipDir, filepath.FromSlash(branchdecl.File))) //nolint:gosec // 取り出した一時ディレクトリの中
 	if err != nil {
@@ -240,18 +240,21 @@ func declaresPrd(tipDir string) (bool, error) {
 	}
 	var decl struct {
 		Deploy []struct {
-			Env string `json:"env"`
+			Branch string `json:"branch"`
+			Env    string `json:"env"`
 		} `json:"deploy"`
 	}
 	if err := json.Unmarshal(src, &decl); err != nil || len(decl.Deploy) == 0 {
 		return false, xerrors.Wrapf(errDecl, "先頭の宣言の deploy を読めません: %v", err)
 	}
-	for _, b := range decl.Deploy {
-		if b.Env == prdEnv {
-			return true, nil
+	prd := false
+	for i, b := range decl.Deploy {
+		if b.Branch == "" {
+			return false, xerrors.Wrapf(errDecl, "先頭の宣言の deploy の %d 件目に branch がありません", i+1)
 		}
+		prd = prd || b.Env == prdEnv
 	}
-	return false, nil
+	return prd, nil
 }
 
 // contractReasons は、先頭の受付の道具（[contractTools]）を tipDir（先頭の宣言を置いた木）で起動し、契約の行を merge の木の workflow と

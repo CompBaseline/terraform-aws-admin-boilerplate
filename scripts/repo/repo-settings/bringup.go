@@ -58,7 +58,8 @@ func checkPlanRows(b branches, checks checksdecl.Decl, unplaced string) error {
 	return nil
 }
 
-// checkPlanRow は、検査 c が、d の env の2つの root の plan を、d へ変更を運ぶどの線でも必須とすることを確かめます。
+// checkPlanRow は、検査 c が、d の env の2つの root の plan を、d へ変更を運ぶどの線でも必須とすることを確かめます。paths は、root と、
+// root が呼びうる usecases/・modules/ の全部を覆うこと —— 欠けると、共有のコードだけの変更が、plan を選ばれずに線へ入る。
 func checkPlanRow(b branches, d branchdecl.DeployBranch, c checksdecl.Check) error {
 	fail := func(format string, args ...any) error {
 		return xerrors.Wrapf(errPlanRow, "%s の %s "+format, append([]any{checksdecl.File, c.Name}, args...)...)
@@ -70,8 +71,10 @@ func checkPlanRow(b branches, d branchdecl.DeployBranch, c checksdecl.Check) err
 		return fail("の contexts は %q でなければなりません", want)
 	}
 	dir := envDir + "/" + d.Env + "/"
-	if len(c.Paths) > 0 && !checksdecl.Covered(c.Paths, checksdecl.PathInput(dir)) {
-		return fail("の paths が %s の下の全部を覆いません", dir)
+	for _, in := range []string{dir, "usecases/", "modules/"} {
+		if len(c.Paths) > 0 && !checksdecl.Covered(c.Paths, checksdecl.PathInput(in)) {
+			return fail("の paths が %s の下の全部を覆いません", in)
+		}
 	}
 	for _, line := range d.From {
 		base := line + branchdecl.Version{}.String()

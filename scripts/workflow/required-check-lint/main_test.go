@@ -472,8 +472,8 @@ func Test_run(t *testing.T) {
 			tree["actions/go-modules/action.yaml"] = goModulesAction
 			tree["wf/terraform-plan-admin.yaml"] = strings.Replace(tree["wf/terraform-plan-admin.yaml"], "make ci-plan-admin-identity RUNNER_MODE=host", "echo ok", 1)
 			var out bytes.Buffer
-			require.Error(t, run(runArgs(writeFixture(t, tree)), treeFiles, &out))
-			assert.Contains(t, out.String(), "検査 `terraform-plan-admin` の workflow が、条件の無い step で走らせる plan は")
+			require.ErrorIs(t, run(runArgs(writeFixture(t, tree)), treeFiles, &out), errViolations)
+			assert.Contains(t, out.String(), "検査 `terraform-plan-admin` の workflow が、条件も shell の指定も無い step で走らせる plan は")
 		})
 
 		t.Run("印の無い env の plan を ruleset が求めるのに、plan_env の検査が無ければ落ちる", func(t *testing.T) {
@@ -484,7 +484,7 @@ func Test_run(t *testing.T) {
 			tree["rulesets/admin.json"] = strings.Replace(tree["rulesets/admin.json"], `{"context": "deploy-source-check-admin"}`, `{"context": "deploy-source-check-admin"}, {"context": "plan-admin-identity"}`, 1)
 			require.Contains(t, tree["rulesets/admin.json"], "plan-admin-identity")
 			var out bytes.Buffer
-			require.Error(t, run(runArgs(writeFixture(t, tree)), treeFiles, &out))
+			require.ErrorIs(t, run(runArgs(writeFixture(t, tree)), treeFiles, &out), errViolations)
 			assert.Contains(t, out.String(), "plan_env `admin` の検査がありません")
 		})
 

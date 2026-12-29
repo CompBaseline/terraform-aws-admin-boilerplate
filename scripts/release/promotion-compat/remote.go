@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"unicode"
 
 	"scripts/lib/gitenv"
 	"scripts/lib/xerrors"
@@ -20,8 +21,9 @@ const (
 // errRemote は、remote のブランチを読み切れないか、手元の参照と食い違うこと。
 var errRemote = xerrors.New("remote のブランチを読み切れません")
 
-// tokenNames は、remote を読むときのほかに、起動するものへ渡さない環境変数。
-var tokenNames = []string{"GH_TOKEN", "GITHUB_TOKEN"}
+// tokenNames は、remote を読むときのほかに、起動するものへ渡さない環境変数。MAKEFLAGS と MFLAGS は、make のコマンドラインで
+// 渡された変数の値を運ぶ。
+var tokenNames = []string{"GH_TOKEN", "GITHUB_TOKEN", "MAKEFLAGS", "MFLAGS"}
 
 // withoutToken は、environ から tokenNames を除いた写しを返します。先頭のコードの build と起動は、この環境で行う。
 func withoutToken(environ []string) []string {
@@ -93,13 +95,18 @@ func localBranches(d deps, dir string) (map[string]string, error) {
 	return refs, nil
 }
 
-// parseRefs は、`<SHA><sep><prefix><名前>` の行の一覧を読みます。読めない行、同じ名前の重複、0件は errRemote。
+// parseRefs は、`<SHA><sep><prefix><名前>` の行の一覧を読みます。読めない行、空白か制御文字を含む名前、改行で終わらない
+// 一覧（名前の途中で切れていても見分けられない）、同じ名前の重複、0件は errRemote。
 func parseRefs(out, sep, prefix string) (map[string]string, error) {
+	body, ok := strings.CutSuffix(out, "\n")
+	if !ok {
+		return nil, xerrors.Wrapf(errRemote, "一覧が改行で終わりません（%d バイト）", len(out))
+	}
 	refs := map[string]string{}
-	for _, l := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+	for _, l := range strings.Split(body, "\n") {
 		sha, ref, _ := strings.Cut(l, sep)
 		name, ok := strings.CutPrefix(ref, prefix)
-		if !ok || name == "" || !fullSHA.MatchString(sha) {
+		if !ok || name == "" || strings.ContainsFunc(name, notRefRune) || !fullSHA.MatchString(sha) {
 			return nil, xerrors.Wrapf(errRemote, "行 %q を読めません", l)
 		}
 		if _, dup := refs[name]; dup {
@@ -109,6 +116,9 @@ func parseRefs(out, sep, prefix string) (map[string]string, error) {
 	}
 	return refs, nil
 }
+
+// notRefRune は、r が、git の ref の名前に現れない空白か制御文字かを返します。
+func notRefRune(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
 
 // agreedTips は、names のうち remote に在るブランチの先頭を返します。names のどれかの有無か SHA が、手元の参照と違えば
 // errRemote（ADR-0603 決定50）。

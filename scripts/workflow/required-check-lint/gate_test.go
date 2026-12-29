@@ -2386,6 +2386,7 @@ func Test_planEntries(t *testing.T) {
 		"複数行の run: の中の行は返さない":               {"      - run: |\n          set -e\n          make ci-plan-dev-workload RUNNER_MODE=host\n", nil},
 		"if: を持つ step は返さない":                {"      - run: make ci-plan-dev-identity RUNNER_MODE=host\n        if: false\n", nil},
 		"continue-on-error: を持つ step は返さない": {"      - run: make ci-plan-dev-identity RUNNER_MODE=host\n        continue-on-error: true\n", nil},
+		"shell: を持つ step は返さない":             {"      - run: make ci-plan-dev-identity RUNNER_MODE=host\n        shell: 'true {0}'\n", nil},
 		"表示の引数の入口は返さない":                     {"      - run: echo make ci-plan-dev-identity RUNNER_MODE=host\n", nil},
 		"後続のコマンドを持つ行は返さない":                  {"      - run: make ci-plan-dev-identity RUNNER_MODE=host || true\n", nil},
 		"RUNNER_MODE が違えば返さない":              {"      - run: make ci-plan-dev-identity RUNNER_MODE=container\n", nil},
@@ -2394,15 +2395,15 @@ func Test_planEntries(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			j := parsed(t, "x.yaml", "on:\n  push:\njobs:\n  a:\n    runs-on: x\n    steps:\n"+c.steps).jobs[0]
-			assert.Equal(t, c.want, planEntries(j))
+			d := parsed(t, "x.yaml", "on:\n  push:\njobs:\n  a:\n    runs-on: x\n    steps:\n"+c.steps)
+			assert.Equal(t, c.want, planEntries(d, d.jobs[0]))
 		})
 	}
 
 	t.Run("steps の無い job は何も返さない", func(t *testing.T) {
 		t.Parallel()
-		j := parsed(t, "x.yaml", "on:\n  push:\njobs:\n  a:\n    uses: ./.github/workflows/x.yaml\n").jobs[0]
-		assert.Empty(t, planEntries(j))
+		d := parsed(t, "x.yaml", "on:\n  push:\njobs:\n  a:\n    uses: ./.github/workflows/x.yaml\n")
+		assert.Empty(t, planEntries(d, d.jobs[0]))
 	})
 }
 

@@ -26,6 +26,10 @@ func TestNamedEnv(t *testing.T) {
 		"env を決められない名前は拒む": {`[{"name": "github-pages", ` + ok + `}]`, "", true},
 		"role の無い承認の環境は拒む": {`[{"name": "dev-ops-approve", ` + ok + `}]`, "", true},
 		"name が無ければ拒む":     {`[{` + ok + `}]`, "", true},
+		"承認者の鍵が重複すれば拒む":    {`[{"name": "dev-apply", "bringing_up_reviewers": [], ` + ok + `}]`, "", true},
+		"name が重複すれば拒む":    {`[{"name": "stg-apply", "name": "dev-apply", ` + ok + `}]`, "", true},
+		"鍵を持たない行の重複も拒む":    {`[{"name": "a", "name": "b"}, {"name": "dev-apply", ` + ok + `}]`, "", true},
+		"null の行は拒む":       {`[null]`, "", true},
 		"配列でなければ拒む":        {`{"name": "dev-apply"}`, "", true},
 		"JSON でなければ拒む":     {`[`, "", true},
 	} {
@@ -39,6 +43,25 @@ func TestNamedEnv(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, c.want, got)
+		})
+	}
+}
+
+func Test_rowOf(t *testing.T) {
+	t.Parallel()
+
+	t.Run("鍵ごとの値を、字面のまま返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := rowOf(json.RawMessage(`{"a": {"a": 1}, "b": [2]}`))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]json.RawMessage{"a": json.RawMessage(`{"a": 1}`), "b": json.RawMessage(`[2]`)}, got)
+	})
+
+	for name, src := range map[string]string{"鍵の重複": `{"a": 1, "a": 1}`, "配列": `[]`, "空": ``, "途中で切れた行": `{"a": 1, "b"`} {
+		t.Run(name+"は ErrDecl", func(t *testing.T) {
+			t.Parallel()
+			_, err := rowOf(json.RawMessage(src))
+			require.ErrorIs(t, err, ErrDecl)
 		})
 	}
 }

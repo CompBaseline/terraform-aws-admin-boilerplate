@@ -18,6 +18,9 @@ import (
 // 成功として満たす。
 var absentRootKeys = []string{"runs-on", "timeout-minutes", "permissions", "steps"}
 
+// defaultsKey は、run: の shell と場所の既定を置く、workflow と job の key。
+const defaultsKey = "defaults"
+
 // absentRootRun は、root の無い env の plan の context を報告する job の、最後の step の run: の全体。
 func absentRootRun(env string, root cientry.Root) string {
 	return fmt.Sprintf("echo \"❌ env %s の %s root がまだありません\"\nexit 1", env, root)
@@ -34,12 +37,12 @@ func planBodyFindings(in gateInput, byName map[string]wfDoc) []lintreport.Findin
 		}
 		var got []string
 		for _, j := range d.jobs {
-			got = append(got, planEntries(j)...)
+			got = append(got, planEntries(d, j)...)
 		}
 		slices.Sort(got)
 		if want := slices.Sorted(slices.Values(c.Contexts)); !slices.Equal(got, want) {
 			findings = append(findings, lintreport.Finding{File: d.file, Line: 1,
-				Message: fmt.Sprintf("検査 `%s` の workflow が、条件の無い step で走らせる plan は %s でなければなりません（実際: %s）", c.Name, strings.Join(want, ", "), strings.Join(got, ", "))})
+				Message: fmt.Sprintf("検査 `%s` の workflow が、条件も shell の指定も無い step で走らせる plan は %s でなければなりません（実際: %s）", c.Name, strings.Join(want, ", "), strings.Join(got, ", "))})
 		}
 	}
 	return findings
@@ -82,6 +85,8 @@ func absentRootOf(in gateInput, docs []wfDoc, b branchdecl.DeployBranch, root ci
 }
 
 // absentRootJobFindings は、job j が、skip も失敗の無視もせずに、最後の step で run を走らせて失敗する形であることを検査します。
+// run の実行を替えうるもの（workflow d の最上位の env: と defaults:、egress の生成した三つ組のほかの
+// 前の step —— GITHUB_ENV などで、後の step の shell の起動を替えうる）も違反とする。
 func absentRootJobFindings(d wfDoc, j wfJob, run string) []lintreport.Finding {
 	var findings []lintreport.Finding
 	add := func(line int, format string, args ...any) {
@@ -92,12 +97,20 @@ func absentRootJobFindings(d wfDoc, j wfJob, run string) []lintreport.Finding {
 			add(k.Line, "に %s: を置けません。置ける key は %s です", k.Value, strings.Join(absentRootKeys, ", "))
 		}
 	}
+	for _, key := range []string{"env", defaultsKey} {
+		if k, _ := yamlnode.Lookup(d.root, key); k != nil {
+			add(k.Line, "の workflow の最上位に %s: を置けません", key)
+		}
+	}
 	_, steps := j.get("steps")
 	if steps == nil || steps.Kind != yaml.SequenceNode || len(steps.Content) == 0 {
 		add(j.line, "に steps の一覧がありません")
 		return findings
 	}
 	last := steps.Content[len(steps.Content)-1]
+	for i := generatedTriple(d, j, steps); i < len(steps.Content)-1; i++ {
+		add(steps.Content[i].Line, "の最後の step の前に置けるのは、egress の生成した三つ組だけです")
+	}
 	for i := 0; i+1 < len(last.Content); i += 2 {
 		if k := last.Content[i]; k.Value != "name" && k.Value != "run" {
 			add(k.Line, "の最後の step に %s: を置けません", k.Value)

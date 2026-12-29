@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -145,6 +149,99 @@ func Test_check_marks(t *testing.T) {
 	}
 }
 
+// Test_run_marks は、印と remote の判定が、終了コードまで届くことを確かめます。
+func Test_run_marks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("印の移りの拒否は 1", func(t *testing.T) {
+		t.Parallel()
+		r, base, merge := world(t, baseTree(), markedTree(t), baseTree())
+		var out bytes.Buffer
+		assert.Equal(t, 1, run([]string{"check"}, envOf(base, merge, t.TempDir()), okTools().deps(), r.dir, &out), out.String())
+		assert.Contains(t, out.String(), "promotion-compat: develop dev refused\n")
+	})
+
+	for name, edit := range map[string]func(string) string{
+		"SHA が違えば": func(s string) string {
+			return regexp.MustCompile(`[0-9a-f]{40}(\trefs/heads/develop\n)`).ReplaceAllString(s, strings.Repeat("0", 40)+"$1")
+		},
+		"手元に無いブランチが remote に在れば": func(s string) string { return s + strings.Repeat("1", 40) + "\trefs/heads/develop\n" },
+	} {
+		t.Run("remote の先頭が手元と違い、"+name+"、build せずに 2", func(t *testing.T) {
+			t.Parallel()
+			r := newRepo(t)
+			base := r.commit(withoutDevelop(t))
+			merge := r.commit(markedTree(t))
+			tips := map[string]string{"admin": base, "production": base}
+			if name == "SHA が違えば" {
+				tips["develop"] = base
+			}
+			r.tips(tips)
+			f := okTools()
+			d := f.deps()
+			ls := d.lsRemote
+			d.lsRemote = func(dir string) ([]byte, error) {
+				b, err := ls(dir)
+				got := edit(string(b))
+				assert.NotEqual(t, string(b), got, "書き換えが空振りしている")
+				return []byte(got), err
+			}
+			var out bytes.Buffer
+			assert.Equal(t, 2, run([]string{"check"}, envOf(base, merge, t.TempDir()), d, r.dir, &out), out.String())
+			assert.Contains(t, out.String(), "デプロイブランチ develop の先頭が")
+			assert.Empty(t, f.builds)
+		})
+	}
+}
+
+// Test_check_prdPerTip は、契約の行の期待値を、base や merge ではなく、先頭ごとの宣言から決めることを確かめます。
+func Test_check_prdPerTip(t *testing.T) {
+	t.Parallel()
+	noPrd := func(t *testing.T) tree {
+		t.Helper()
+		decl := `{"deploy": [{ "branch": "admin", "env": "admin", "from": ["release/"], "release_base": true }], "lines": { "release": "release/", "hotfix": "hotfix/" }, "line_version": "v<major>.<minor>.<patch>", "revert": "revert/"}`
+		return baseTree().with(branchesPath, decl)
+	}
+	for name, c := range map[string]struct {
+		order func(hasPrd bool) string
+		want  error
+	}{
+		"先頭の宣言どおりに述べれば通る": {func(hasPrd bool) string {
+			if hasPrd {
+				return orderOK
+			}
+			return "promotion-order: contract none\n"
+		}, nil},
+		"prd の在る先頭も none なら落ちる": {func(bool) string { return "promotion-order: contract none\n" }, errCompat},
+		"prd の無い先頭も契約の行なら落ちる":   {func(bool) string { return orderOK }, errCompat},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRepo(t)
+			base := r.commit(baseTree())
+			old := r.commit(noPrd(t))
+			merge := r.commit(baseTree())
+			r.tips(map[string]string{"admin": old, "production": base, "develop": base})
+			d := okTools().deps()
+			exec := d.exec
+			d.exec = func(bin, cwd string, env []string, args ...string) (string, int, error) {
+				if filepath.Base(bin) != toolOrder {
+					return exec(bin, cwd, env, args...)
+				}
+				src, err := os.ReadFile(filepath.Join(cwd, branchesPath)) //nolint:gosec // テストの一時ディレクトリ
+				return c.order(strings.Contains(string(src), `"prd"`)), 0, err
+			}
+			text, err := check(d, r.dir, t.TempDir(), base, merge)
+			if c.want == nil {
+				require.NoError(t, err, text)
+				return
+			}
+			require.ErrorIs(t, err, c.want)
+			assert.Contains(t, text, "examined 3 ")
+		})
+	}
+}
+
 func Test_targetsOf_marks(t *testing.T) {
 	t.Parallel()
 
@@ -259,10 +356,20 @@ func Test_oneMark(t *testing.T) {
 	mark := func(name string) branchdecl.Branches {
 		return branchdecl.Branches{Deploy: []branchdecl.DeployBranch{{Branch: name, Env: name, BringingUp: true}}}
 	}
-	require.NoError(t, oneMark(mark("a"), mark("a")))
-	require.NoError(t, oneMark(branchdecl.Branches{}, mark("a")))
-	require.NoError(t, oneMark(mark("a"), branchdecl.Branches{}))
-	require.ErrorIs(t, oneMark(mark("a"), mark("b")), errCompat)
+	for name, c := range map[string]struct {
+		base, merge branchdecl.Branches
+		want        error
+	}{
+		"両方の同じ行":   {mark("a"), mark("a"), nil},
+		"merge だけ": {branchdecl.Branches{}, mark("a"), nil},
+		"base だけ":  {mark("a"), branchdecl.Branches{}, nil},
+		"別々の行":     {mark("a"), mark("b"), errCompat},
+	} {
+		t.Run("印が"+name, func(t *testing.T) {
+			t.Parallel()
+			require.ErrorIs(t, oneMark(c.base, c.merge), c.want)
+		})
+	}
 }
 
 func Test_namedEnv(t *testing.T) {
@@ -274,18 +381,28 @@ func Test_namedEnv(t *testing.T) {
 			return []byte(body), err
 		}}
 	}
-	got, err := namedEnv(show(namedDev, nil), "", "M", md)
-	require.NoError(t, err)
-	assert.Equal(t, "dev", got)
 
-	_, err = namedEnv(show("", assert.AnError), "", "M", md)
-	require.ErrorIs(t, err, errDecl)
-	_, err = namedEnv(show("{", nil), "", "M", md)
-	require.ErrorIs(t, err, errDecl)
+	t.Run("merge の木の宣言が名指す env を返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := namedEnv(show(namedDev, nil), "", "M", md)
+		require.NoError(t, err)
+		assert.Equal(t, "dev", got)
+	})
 
-	got, err = namedEnv(deps{}, "", "M", branchdecl.Branches{})
-	require.NoError(t, err)
-	assert.Empty(t, got, "印が無ければ読まない")
+	for name, d := range map[string]deps{"起動できない": show("", assert.AnError), "JSON でない": show("{", nil)} {
+		t.Run("宣言を読めない（"+name+"）なら errDecl", func(t *testing.T) {
+			t.Parallel()
+			_, err := namedEnv(d, "", "M", md)
+			require.ErrorIs(t, err, errDecl)
+		})
+	}
+
+	t.Run("印が無ければ読まない", func(t *testing.T) {
+		t.Parallel()
+		got, err := namedEnv(deps{}, "", "M", branchdecl.Branches{})
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
 }
 
 func Test_scriptsOf(t *testing.T) {
@@ -297,6 +414,6 @@ func Test_scriptsOf(t *testing.T) {
 	assert.Equal(t, gitT(t, r.dir, "rev-parse", tip+":scripts"), got)
 
 	_, err = scriptsOf(okTools().deps(), r.dir, "admin", strings.Repeat("0", 40))
-	require.Error(t, err)
+	require.ErrorIs(t, err, errGit)
 	assert.ErrorContains(t, err, "admin")
 }
