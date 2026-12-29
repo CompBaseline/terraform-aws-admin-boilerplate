@@ -285,42 +285,60 @@ func wasAccepted(base, merge, exists []bool, buildOK, judgeOK bool) bool {
 	return n > 0 && buildOK && judgeOK
 }
 
+// unmarkedCase は、admin と develop の、宣言の有無・ブランチの有無と、build と照合の成否の組。
+type unmarkedCase struct {
+	base, merge, exists []bool
+	buildOK, judgeOK    bool
+}
+
+// unmarkedCaseOf は、n の下位8ビットが表す組。
+func unmarkedCaseOf(n int) unmarkedCase {
+	bits := func(n int) []bool { return []bool{n&1 != 0, n&2 != 0} }
+	return unmarkedCase{base: bits(n), merge: bits(n >> 2), exists: bits(n >> 4), buildOK: n>>6&1 != 0, judgeOK: n>>7&1 != 0}
+}
+
+// unmarkedDecl は、on が真の行だけを持つ、印の無い宣言。
+func unmarkedDecl(on []bool) branchdecl.Branches {
+	var b branchdecl.Branches
+	for i, d := range []branchdecl.DeployBranch{{Branch: "admin", Env: "admin"}, {Branch: "develop", Env: "dev"}} {
+		if on[i] {
+			b.Deploy = append(b.Deploy, d)
+		}
+	}
+	return b
+}
+
+// reportUnmarked は、組 c を [classify] で分け、[report] に渡した結果。
+func reportUnmarked(c unmarkedCase) error {
+	base, merge := unmarkedDecl(c.base), unmarkedDecl(c.merge)
+	tips := map[string]string{}
+	for i, name := range []string{"admin", "develop"} {
+		if c.exists[i] {
+			tips[name] = strings.Repeat("1", 40)
+		}
+	}
+	var targets []target
+	var vs []verdict
+	for _, name := range unionNames(base, merge) {
+		v := verdict{target: classify(name, base, merge, tips[name], "")}
+		if v.outcome == examined && (!c.buildOK || !c.judgeOK) {
+			v.reasons = []string{"r"}
+		}
+		targets = append(targets, v.target)
+		vs = append(vs, v)
+	}
+	_, err := report(targets, vs, 1)
+	return err
+}
+
 // Test_marks_notWeaker は、env を替えない、印の無い宣言の組のすべてで、[report] が通すものと、[wasAccepted] が通すものが一致することを確かめます。
 func Test_marks_notWeaker(t *testing.T) {
 	t.Parallel()
-	names := []string{"admin", "develop"}
-	envs := []string{"admin", "dev"}
-	bits := func(n int) []bool { return []bool{n&1 != 0, n&2 != 0} }
-	decl := func(on []bool) branchdecl.Branches {
-		var b branchdecl.Branches
-		for i, name := range names {
-			if on[i] {
-				b.Deploy = append(b.Deploy, branchdecl.DeployBranch{Branch: name, Env: envs[i]})
-			}
-		}
-		return b
-	}
 	passed := 0
 	for n := range 1 << 8 {
-		base, merge, exists := bits(n), bits(n>>2), bits(n>>4)
-		buildOK, judgeOK := n>>6&1 != 0, n>>7&1 != 0
-		bd, md := decl(base), decl(merge)
-		var targets []target
-		var vs []verdict
-		for _, name := range unionNames(bd, md) {
-			tip := ""
-			if (name == "admin" && exists[0]) || (name == "develop" && exists[1]) {
-				tip = strings.Repeat("1", 40)
-			}
-			v := verdict{target: classify(name, bd, md, tip, "")}
-			if v.outcome == examined && (!buildOK || !judgeOK) {
-				v.reasons = []string{"r"}
-			}
-			targets = append(targets, v.target)
-			vs = append(vs, v)
-		}
-		_, err := report(targets, vs, 1)
-		assert.Equal(t, wasAccepted(base, merge, exists, buildOK, judgeOK), err == nil, "base %v merge %v 在る %v build %v 照合 %v", base, merge, exists, buildOK, judgeOK)
+		c := unmarkedCaseOf(n)
+		err := reportUnmarked(c)
+		assert.Equal(t, wasAccepted(c.base, c.merge, c.exists, c.buildOK, c.judgeOK), err == nil, "%+v", c)
 		if err == nil {
 			passed++
 		}

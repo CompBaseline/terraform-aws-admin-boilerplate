@@ -23,7 +23,7 @@ func TestNamedEnv(t *testing.T) {
 		"null は拒む":         {`[{"name": "dev-apply", "bringing_up_reviewers": null}]`, "", true},
 		"ほかの承認者は拒む":        {`[{"name": "dev-apply", "bringing_up_reviewers": ["someone"]}]`, "", true},
 		"承認者が2つなら拒む":       {`[{"name": "dev-apply", "bringing_up_reviewers": ["repository-owner", "repository-owner"]}]`, "", true},
-		"env を決められない名前は拒む": {`[{"name": "github-pages", ` + ok + `}]`, "", true},
+		"env を決められない名前は拒む": {`[{"name": "shared-tools", ` + ok + `}]`, "", true},
 		"role の無い承認の環境は拒む": {`[{"name": "dev-ops-approve", ` + ok + `}]`, "", true},
 		"name が無ければ拒む":     {`[{` + ok + `}]`, "", true},
 		"承認者の鍵が重複すれば拒む":    {`[{"name": "dev-apply", "bringing_up_reviewers": [], ` + ok + `}]`, "", true},
