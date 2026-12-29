@@ -1240,6 +1240,18 @@ test_pass_provisioned_moved_with_declaration if {
 	}
 }
 
+# moved_resources に足しても、resources に残る address の保護は外れない。
+test_violation_provisioned_in_moved_resources if {
+	d := {"resources": provisioned, "moved_resources": [provisioned_role]}
+	every actions, verb in {"delete": "削除", "forget": "管理から除外"} {
+		msgs := stateful_protection.deny with input as plan_at("tmp/ci-plan/dev-identity.json", [provisioned_change(provisioned_role, [actions])]) with data.policy_plan.service_provisioning as d
+		provisioned_msg("dev-identity", provisioned_role, verb) in msgs
+	}
+	off := stateful_protection.deny with input as plan_at("tmp/ci-plan/dev-identity.json", [moved_to("module.x.aws_iam_role.moved", ["no-op"])]) with data.policy_plan.service_provisioning as d
+	some m in off
+	contains(m, "[PLAN-STATE-13]")
+}
+
 test_pass_provisioned_kept if {
 	every actions in [["no-op"], ["create"], ["update"], ["read"], ["delete", "create"], ["create", "delete"], ["create", "forget"]] {
 		provisioned_msgs("dev-identity", [provisioned_change(a, actions) | some a in provisioned]) == set()

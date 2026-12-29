@@ -1,16 +1,36 @@
 # Codex CLI と Claude Code の設定を支える入口。何をどこに置くかは .codex/README.md と .claude/README.md が持つ。
 
+override CODEX_CHECK_WARN := go-lint go-test go-test-cover editorconfig-check md-lint tf-fmt-check tf-validate tf-lint tf-test tf-policy
+override CODEX_MAKE_RULES := .codex/rules/make-targets.rules
+
+.PHONY: .codex-make-always
+codex-%: .codex-make-always
+	@set -eu; \
+	target='$(subst ','\'',$*)'; \
+	found=; \
+	if [ -r '$(CODEX_MAKE_RULES)' ]; then \
+		while IFS= read -r line; do \
+			case "$$line" in \
+				"# codex-forbidden: $$target") printf 'codex: forbidden: make %s は Codex から実行できません。\n' "$$target" >&2; exit 2 ;; \
+				'# codex-forbidden: '*) found=1 ;; \
+			esac; \
+		done < '$(CODEX_MAKE_RULES)'; \
+	fi; \
+	test -n "$$found" || { echo 'codex: 禁止一覧を読めません。make agent-rules-apply で生成してください。' >&2; exit 2; }; \
+	$(if $(filter $(CODEX_CHECK_WARN),$*),printf 'codex: warn: make %s はユーザーの明示的な指示を受けてから実行してください。確認済みであれば問題ありません。\n' "$$target" >&2;,) \
+	exec $(MAKE) --no-print-directory -- "$(AI_QUIET_PREFIX)$$target"
+
 # Codex のログインはホストに在るので、ホストで走らせる。
 .PHONY: sync-ai-handoff ## sync-ai の移植の契約を Codex へ非対話で渡し、対象の変更を報告する（CONTRACT=<tmp/skills/sync-ai/ の下の契約> TARGETS="<.codex/skills/<name> か .codex/agents/<file>> ..."、モデルは MODEL=、上限は TIMEOUT=<Go の期間>）
 # host(agent/sync-ai): agent-cli — ホストにログインした Codex の CLI を起動する
 sync-ai-handoff:
 	@$(call RUN_SCRIPT_HOST_ARGS,agent/sync-ai) -contract "$(CONTRACT)"$(foreach t,$(TARGETS), -target "$(t)")$(if $(MODEL), -model "$(MODEL)")$(if $(TIMEOUT), -timeout "$(TIMEOUT)")
 
-.PHONY: agent-rules-apply ## エージェントに走らせない・確かめてから走らせる操作の Codex の rules（.codex/rules/）と、hook の表を含む Claude Code の設定（.claude/settings.json）と Codex の hook（.codex/hooks.json）を宣言から生成
+.PHONY: agent-rules-apply ## Codex の rules・make の禁止一覧・hook と Claude Code の設定を宣言から生成
 agent-rules-apply:
 	@$(call RUN_SCRIPT,agent/agent-rules,apply)
 
-.PHONY: agent-rules-check ## .codex/rules/ と .claude/settings.json と .codex/hooks.json が宣言どおりか検証（書き換えなし。無い生成物もずれとする）
+.PHONY: agent-rules-check ## Codex の rules・make の禁止一覧・hook と Claude Code の設定が宣言どおりか検証（読み取りのみ）
 agent-rules-check:
 	@$(call RUN_SCRIPT,agent/agent-rules,check)
 

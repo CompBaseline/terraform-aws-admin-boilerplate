@@ -435,6 +435,7 @@ deny contains msg if {
 	some root in declared_roots(address)
 	count(files_of(root)) == 1
 	not policy_not_expected(address, root)
+	not lib.awaiting_provisioning(root, concat("", [github_oidc_prefix, address]))
 	count(documents_of(root, address)) == 0
 	msg := sprintf("[PLAN-PREAD-02] 宣言の %s が、root %s の入力にありません。その root で付けなくなったなら、宣言の集合からその root を外してください", [address, root])
 }
@@ -532,6 +533,7 @@ deny contains msg if {
 	some root in s.roots
 	root in placed_roots
 	count(files_of(root)) == 1
+	not lib.awaiting_provisioning(root, concat("", [github_oidc_prefix, s.address]))
 	count(statements_with_sid(root, s.address, s.sid)) != 1
 	msg := sprintf("[PLAN-PREAD-04] data_statements の %s の %s が、root %s の入力に Allow の文としてちょうど1つありません。直したなら、宣言の行からその root を外してください", [s.address, s.sid, root])
 }

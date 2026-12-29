@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/bootstrapclose"
 	"scripts/lib/pendingenvs"
 	"scripts/lib/xerrors"
 )
@@ -16,19 +17,36 @@ import (
 const managementEnv = "admin"
 
 // envSet の placed は root の在る env、unplaced は pending_envs が名指し、root のどちらも無い env です。
+// unprovisioned は、root が在って、サービス基盤のリポジトリへの払い出しが始まっていない env です。
 type envSet struct {
-	placed, unplaced []string
+	placed, unplaced, unprovisioned []string
 }
 
 // readEnvSet は、root の下の宣言 pending_envs と env の root の有無から envSet を求めます。読めないか、env の root が片方だけ
-// 在れば errRead です。
+// 在れば errRead です。払い出しの始まりは管理アカウントの identity root から読み、読めなければこれも errRead です。
 func readEnvSet(root string) (envSet, error) {
 	envs, err := pendingenvs.Read(os.ReadFile, os.ReadDir, root)
 	if err != nil {
 		return envSet{}, xerrors.Wrapf(errRead, "%v", err)
 	}
 
-	return envSet{placed: append([]string{managementEnv}, envs.Placed(pendingenvs.Members())...), unplaced: envs.Unplaced}, nil
+	raw, err := os.ReadFile(filepath.Clean(filepath.Join(root, filepath.FromSlash(bootstrapclose.DeclFile))))
+	if err != nil {
+		return envSet{}, xerrors.Wrapf(errRead, "%v", err)
+	}
+	d, err := bootstrapclose.ParseDecl(raw)
+	if err != nil {
+		return envSet{}, xerrors.Wrapf(errRead, "%v", err)
+	}
+	unprovisioned, err := bootstrapclose.NotStarted(os.DirFS(root), d)
+	if err != nil {
+		return envSet{}, xerrors.Wrapf(errRead, "%v", err)
+	}
+
+	return envSet{
+		placed:   append([]string{managementEnv}, envs.Placed(pendingenvs.Members())...),
+		unplaced: envs.Unplaced, unprovisioned: unprovisioned,
+	}, nil
 }
 
 func identityRoot(env string) string { return "env-" + env + "-identity" }
@@ -158,9 +176,12 @@ func checkEnvInputs(dir string, roots map[string]envMockRoot) error {
 	return nil
 }
 
-// writeEnvData は、root の無い env の名前を、Policy が data.policy_env.unplaced_envs として読む形で、配置 dir に書きます。
-func writeEnvData(dir string, unplaced []string) error {
-	raw, err := json.Marshal(map[string]any{"policy_env": map[string]any{"unplaced_envs": append([]string{}, unplaced...)}})
+// writeEnvData は、root の無い env と払い出しの始まっていない env の名前を、Policy が data.policy_env の unplaced_envs と
+// unprovisioned_envs として読む形で、配置 dir に書きます。
+func writeEnvData(dir string, envs envSet) error {
+	raw, err := json.Marshal(map[string]any{"policy_env": map[string]any{
+		"unplaced_envs": append([]string{}, envs.unplaced...), "unprovisioned_envs": append([]string{}, envs.unprovisioned...),
+	}})
 	if err != nil {
 		return xerrors.Wrapf(err, writingFormat, layoutEnvFile)
 	}

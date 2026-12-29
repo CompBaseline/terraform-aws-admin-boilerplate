@@ -29,12 +29,11 @@ var (
 	wantApprovers = []string{
 		"admin-apply", "admin-apply-identity", "admin-ops-apply", "admin-ops-plan", "admin-ops-verify", "admin-unlock", "admin-unlock-identity",
 	}
-	wantMockRoots = []string{"env-admin-identity"}
-	wantMockDir   = identityDir
-	// env の Policy の5本は、置いていない env が在っても、管理アカウントの plan に掛け続ける。
+	wantMockRoots    = []string{"env-admin-identity"}
+	wantMockDir      = identityDir
 	wantMockPackages = []string{
 		"plan.env_deployment_identity_plan_reads", "plan.env_deployment_identity_wildcard_allows", "plan.env_guardduty_wiring",
-		"plan.env_ops_ledger", "plan.env_state_backend_bucket",
+		"plan.env_bootstrap_imports", "plan.env_ops_ledger", "plan.env_service_provisioning", "plan.env_state_backend_bucket",
 	}
 	wantCalls = map[string][]string{
 		"env/admin": {"finops", "ops-notification"},

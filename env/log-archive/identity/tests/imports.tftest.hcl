@@ -1,4 +1,8 @@
 # mock の provider からは import できないので、import の取り込み先を override する。ID は locals の値で見る。
+variables {
+  import_bootstrap = true
+}
+
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "111111111111" }
@@ -237,6 +241,41 @@ override_resource {
   target = module.deployment_identity.module.service_linked_roles.aws_iam_service_linked_role.chatbot
 }
 
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.audit_evidence_read
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.audit_evidence_2
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_policy.audit_evidence_read_2
+  values = { arn = "arn:aws:iam::111111111111:policy/mock" }
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.audit_evidence_read
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.plan_audit_evidence_read
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.audit_evidence_2
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.audit_evidence_read_2
+}
+
+override_resource {
+  target = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.plan_audit_evidence_read_2
+}
+
 run "bucket_names" {
   command = plan
 
@@ -265,28 +304,38 @@ run "iam_import_ids" {
       apply_identity  = "tabp-log-archive-ci-apply-identity"
       unlock_identity = "tabp-log-archive-ci-unlock-identity"
       unlock          = "tabp-log-archive-ci-unlock"
+      ops_plan        = "tabp-log-archive-ci-ops-plan"
+      ops_apply       = "tabp-log-archive-ci-ops-apply"
+      ops_verify      = "tabp-log-archive-ci-ops-verify"
     }
     error_message = "取り込む role の名前が、deployment-identity の命名と一致しません。"
   }
 
   assert {
     condition = local.attachments == {
-      manage               = "tabp-log-archive-ci-apply-identity/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-identity-manage"
-      workload             = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload"
-      workload_read        = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-read"
-      workload_2           = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-2"
-      workload_read_2      = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-read-2"
-      workload_3           = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-3"
-      plan_workload_read   = "tabp-log-archive-ci-plan/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-read"
-      plan_workload_read_2 = "tabp-log-archive-ci-plan/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-read-2"
-      audit_evidence       = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-audit-evidence"
+      manage                     = "tabp-log-archive-ci-apply-identity/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-identity-manage"
+      workload                   = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload"
+      workload_read              = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-read"
+      workload_2                 = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-2"
+      workload_read_2            = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-read-2"
+      workload_3                 = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-3"
+      plan_workload_read         = "tabp-log-archive-ci-plan/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-read"
+      plan_workload_read_2       = "tabp-log-archive-ci-plan/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-workload-read-2"
+      audit_evidence             = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-audit-evidence"
+      audit_evidence_read        = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-audit-evidence-read"
+      plan_audit_evidence_read   = "tabp-log-archive-ci-plan/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-audit-evidence-read"
+      audit_evidence_2           = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-audit-evidence-2"
+      audit_evidence_read_2      = "tabp-log-archive-ci-apply/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-audit-evidence-read-2"
+      plan_audit_evidence_read_2 = "tabp-log-archive-ci-plan/arn:aws:iam::111111111111:policy/tabp-log-archive-ci-apply-audit-evidence-read-2"
     }
     error_message = "取り込む attachment の ID（role の名前と policy の ARN）が、deployment-identity の付け方と一致しません。"
   }
 
   assert {
     condition = local.boundary_policy_arns == {
-      "ops-notification" = "arn:aws:iam::111111111111:policy/tabp-log-archive-ci-boundary-ops-notification"
+      "ops-notification"         = "arn:aws:iam::111111111111:policy/tabp-log-archive-ci-boundary-ops-notification"
+      "audit-evidence-config"    = "arn:aws:iam::111111111111:policy/tabp-log-archive-ci-boundary-audit-evidence-config"
+      "audit-evidence-guardduty" = "arn:aws:iam::111111111111:policy/tabp-log-archive-ci-boundary-audit-evidence-guardduty"
     }
     error_message = "取り込む boundary の policy の ARN が、deployment-identity の命名と一致しません。"
   }
@@ -303,6 +352,17 @@ run "state_key_id_from_alias" {
   assert {
     condition     = data.aws_kms_alias.state.name == "alias/tabp-log-archive-tfstate" && data.aws_kms_alias.state.target_key_id == "1234abcd-12ab-34cd-56ef-1234567890ab"
     error_message = "鍵の ID を、state の鍵の alias の data source から取っていません。"
+  }
+
+  # mock の data source はどの alias にも同じ ID を返すので、import がどこから ID を引くかは字面で見る。取り込み先の行も1つに限り、コメントに残した行で通らないようにする。
+  # 構成の値を1つも参照しない assert は init が断るので、alias の値も見る。
+  assert {
+    condition = data.aws_kms_alias.state.target_key_id != null && alltrue([
+      for r in ["aws_kms_key", "aws_kms_key_policy"] :
+      length(regexall("(?m)^  to += module\\.state_backend\\.module\\.kms\\.${r}\\.this\n  id += data\\.aws_kms_alias\\.state\\.target_key_id$", file("imports.tf"))) == 1 &&
+      length(regexall("(?m)^\\s*to\\s*=\\s*module\\.state_backend\\.module\\.kms\\.${r}\\.this\\b", file("imports.tf"))) == 1
+    ])
+    error_message = "鍵と Key Policy の import の ID が、state の鍵の alias の data source を参照していません。"
   }
 }
 
