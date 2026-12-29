@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -33,6 +34,7 @@ const (
 	stepInitReadonly = "init-readonly"
 	stepValidate     = "validate"
 	stepTest         = "test"
+	testStage        = "tf-test"
 	stepLintVersion  = "lint-version"
 	stepLint         = "lint"
 	// stepProvidersLock は、追加の引数を platform として受けます。
@@ -52,7 +54,7 @@ func command(ctx context.Context, dir string, env []string, step string, extra .
 	case stepValidate:
 		cmd = exec.CommandContext(ctx, "terraform", "validate", "-json")
 	case stepTest:
-		cmd = exec.CommandContext(ctx, "terraform", "test")
+		cmd = exec.CommandContext(ctx, "terraform", "test", "-json")
 	case stepProvidersLock:
 		args := make([]string, 0, 2+len(extra))
 		args = append(args, "providers", "lock")
@@ -111,7 +113,20 @@ func runEachStatus(name string, targets []target, w io.Writer, detect []int, job
 		r := &run.results[i]
 		cmd := cmdOf(targets[i])
 		cmd.Stdout, cmd.Stderr = &r.out, &r.out
+		var stderr bytes.Buffer
+		if name == testStage {
+			cmd.Stderr = &stderr
+		}
 		code, err := toolrun.Exec(cmd)
+		if name == testStage {
+			if err == nil && code == 0 {
+				if summaryErr := checkTestSummary(r.out.Bytes()); summaryErr != nil {
+					fmt.Fprintf(&r.out, "\n%s: %s: %v\n", name, targets[i].path, summaryErr)
+					code = 1
+				}
+			}
+			r.out.Write(stderr.Bytes())
+		}
 		if err != nil || run.notDetected(code) {
 			stop()
 		}
@@ -634,13 +649,49 @@ func runTest(args []string, w io.Writer, tool toolFunc) error {
 		return xerrors.Wrap(errNoTargets, "*.tftest.hcl を持つディレクトリが0件です")
 	}
 
-	if err := runEachUnits("tf-test", units, tested, w, nil, jobs, func(t target) *exec.Cmd {
+	if err := runEachUnits(testStage, units, tested, w, nil, jobs, func(t target) *exec.Cmd {
 		return tool(context.Background(), t.path, tfexec.Env(os.Environ(), tfDataDirEnv+tfexec.DataDir(data, t.rel)), stepTest)
 	}); err != nil {
 		return err
 	}
 	fmt.Fprintf(w, "✅ tf-test: %d ディレクトリで terraform test が通りました\n", len(tested))
 
+	return nil
+}
+
+func checkTestSummary(data []byte) error {
+	type summary struct {
+		Status                  string
+		Passed, Failed, Errored *int
+	}
+	var result *summary
+	dec := json.NewDecoder(bytes.NewReader(data))
+	for {
+		var event struct {
+			Type    string
+			Summary *summary `json:"test_summary"`
+		}
+		err := dec.Decode(&event)
+		if err == io.EOF {
+			break
+		}
+		if err != nil || event.Type == "" {
+			return xerrors.New("terraform test の JSON の最終結果を確定できません")
+		}
+		if event.Type == "test_summary" {
+			result = event.Summary
+			break
+		}
+	}
+	if result == nil || result.Passed == nil || result.Failed == nil || result.Errored == nil || dec.Decode(&struct{}{}) != io.EOF {
+		return xerrors.New("terraform test の最終集計を読めません")
+	}
+	if *result.Passed == 0 && *result.Failed == 0 && *result.Errored == 0 {
+		return xerrors.New("実行された terraform test の run が0件です")
+	}
+	if result.Status != "pass" || *result.Passed < 1 || *result.Failed != 0 || *result.Errored != 0 {
+		return xerrors.New("terraform test の終了コードと最終集計が一致しません")
+	}
 	return nil
 }
 

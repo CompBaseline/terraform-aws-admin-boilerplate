@@ -302,18 +302,34 @@ func countChanges(p planJSON) (planCounts, error) {
 // 値を読まない型で受けるので、属性の値は一覧に入らない。address の key は許可の文法に当たるものだけを残す
 // （publicdiag.MaskAddress）。
 func planChanges(data []byte, stream streamDiag) ([]string, error) {
+	changes, counts, err := planObservations(data)
+	if err != nil {
+		return nil, err
+	}
+
+	want, err := changeSummary(stream)
+	if err != nil {
+		return nil, err
+	}
+	if counts != want {
+		return nil, xerrors.Wrap(errPlanList, fmt.Sprintf("一覧 %v、change_summary %v（import・add・change・remove）", counts, want))
+	}
+	var lines []string
+	for _, change := range changes {
+		lines = append(lines, change.item.String())
+	}
+	return lines, nil
+}
+
+func planObservations(data []byte) ([]driftObservation, [4]int, error) {
 	var p struct {
 		ResourceChanges []resourceChange `json:"resource_changes"`
 	}
+	var out []driftObservation
+	var counts [4]int // import・add・change・destroy
 	if err := json.Unmarshal(data, &p); err != nil {
-		return nil, errPlanJSON
+		return nil, counts, errPlanJSON
 	}
-
-	var (
-		lines  []string
-		counts [4]int // import・add・change・destroy
-	)
-
 	for _, rc := range p.ResourceChanges {
 		var ops []string
 
@@ -348,24 +364,14 @@ func planChanges(data []byte, stream streamDiag) ([]string, error) {
 		case "forget":
 			ops = append(ops, "forget")
 		default:
-			return nil, xerrors.Wrap(errPlanJSON, "知らない actions")
+			return nil, counts, xerrors.Wrap(errPlanJSON, "知らない actions")
 		}
 
 		if len(ops) > 0 {
-			lines = append(lines, strings.Join(ops, "+")+" "+address)
+			out = append(out, driftObservation{subject: rc.Address, item: driftItem{Op: strings.Join(ops, "+"), Address: address}})
 		}
 	}
-
-	want, err := changeSummary(stream)
-	if err != nil {
-		return nil, err
-	}
-
-	if counts != want {
-		return nil, xerrors.Wrap(errPlanList, fmt.Sprintf("一覧 %v、change_summary %v（import・add・change・remove）", counts, want))
-	}
-
-	return lines, nil
+	return out, counts, nil
 }
 
 // planKey は、plan の出力を置く object の key を返します。Pull Request の plan は `pr/`、保護ブランチの

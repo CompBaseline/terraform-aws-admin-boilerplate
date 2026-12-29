@@ -30,12 +30,35 @@ pending_decl(envs) := object.union(full_decl, {"pending_envs": envs})
 excepting(d, except) := object.union(d, {"required_callers": {u: {"except": object.get(except, u, [])} | some u, _ in d.required_callers}})
 
 # stage は段ごとの木。placed は root の在るメンバー、boot は bootstrapping の値、temps は一時の module を置く env、removed は
-# removed を置く env、uncalled はどの workload root も呼ばない usecase。
-stage(o) := edit({"files": [f | some f in tree.files; kept(f.path, o)], "blocks": [b | some b in tree.blocks; kept(b.file, o); not uncalled_block(b, o)]}, admin_identity, "organization_baseline", "bootstrapping", {"kind": "literal", "value": object.get(o, "boot", [])}) if {
+# removed を置く env、uncalled はどの workload root も呼ばない usecase。temps と removed の env の identity root は払い出しを受けない形に
+# する。段と食い違う形は、provisioned（受ける）と unprovisioned（受けない）で名指す。
+stage(o) := edit({"files": [f | some f in tree.files; kept(f.path, o)], "blocks": [phased(b, o) | some b in tree.blocks; kept(b.file, o); not uncalled_block(b, o)]}, admin_identity, "organization_baseline", "bootstrapping", {"kind": "literal", "value": object.get(o, "boot", [])}) if {
 	tree := fx("pending_tree")
 }
 
 admin_identity := "env/admin/identity/main.tf"
+
+phased(b, o) := b if not unprovisioned_call(b, o)
+
+phased(b, o) := object.union(b, {"attributes": array.concat(
+	[a | some a in b.attributes; not a.path in {"provision_service", "service"}],
+	[{"path": "provision_service", "parent": -1, "line": b.line, "expr": lit(false), "refs": []}],
+)}) if {
+	unprovisioned_call(b, o)
+}
+
+unprovisioned_call(b, o) if {
+	some k in ["temps", "removed", "unprovisioned"]
+	some e in object.get(o, k, [])
+	not e in object.get(o, "provisioned", [])
+	is_member_call(b, e)
+}
+
+is_member_call(b, e) if {
+	b.type == "module"
+	b.file == sprintf("env/%s/identity/main.tf", [e])
+	b.labels[0] in {"state_backend", "deployment_identity"}
+}
 
 kept(path, o) if {
 	not startswith(path, "env/admin/identity/bootstrap_")
@@ -148,6 +171,8 @@ stages := {
 	"2つの env の開始": {"doc": stage({"placed": ["dev", "log-archive", "security"], "boot": ["prd", "stg"], "temps": ["prd", "stg"]}), "decl": pending_decl(["prd", "stg"])},
 	"prd の引き渡し中": {"doc": prd_handover, "decl": pending_decl(["prd"])},
 	"prd を閉じて鍵を消した木": {"doc": stage({"placed": members, "removed": ["prd"]}), "decl": full_decl},
+	"prd と stg を同時に閉じた木": {"doc": stage({"placed": members, "removed": ["prd", "stg"]}), "decl": full_decl},
+	"dev を閉じて stg を引き渡し中": {"doc": stage({"placed": members, "removed": ["dev"], "boot": ["stg"], "temps": ["stg"]}), "decl": pending_decl(["stg"])},
 	"完成の木": {"doc": complete, "decl": full_decl},
 }
 
@@ -401,7 +426,8 @@ stray_msg(file, name) := sprintf("RT402 [払い出しの名前の出所] %s の 
 temporary_msg(e, got) := sprintf("RT402 [払い出しの名前の出所] env/admin/identity が、立ち上げ中の %s の一時の module の組（[\"deployment-identity\", \"state-backend\"] の <usecase>_<env>。env はリテラル、count・for_each 無し）を持ちません（在るのは %v）。立ち上げが終わったなら bootstrapping と宣言 pending_envs から外す", [e, got])
 
 test_RT402_deny_temporary_module_without_pending if {
-	pending_denies(prd_handover, full_decl) == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), "RT501 [コスト配分タグの入力] 管理アカウントの root env/admin/identity が usecases/deployment-identity を 2 回呼びます（1回を期待。宣言 cost_allocation_tag）"}
+	doc := stage({"placed": members, "boot": ["prd"], "temps": ["prd"], "provisioned": ["prd"]})
+	pending_denies(doc, full_decl) == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), "RT501 [コスト配分タグの入力] 管理アカウントの root env/admin/identity が usecases/deployment-identity を 2 回呼びます（1回を期待。宣言 cost_allocation_tag）"}
 }
 
 test_RT402_deny_listed_without_temporary_module if {
@@ -467,18 +493,19 @@ test_RT402_deny_only_temporary_modules if {
 }
 
 test_RT402_deny_temporary_module_in_ignored_file if {
-	msgs := pending_denies(renamed_file(prd_handover, prd_bootstrap, "env/admin/identity/.bootstrap_prd.tf"), pending_decl(["prd"]))
+	doc := stage({"placed": members, "boot": ["prd"], "temps": ["prd"], "provisioned": ["prd"]})
+	msgs := pending_denies(renamed_file(doc, prd_bootstrap, "env/admin/identity/.bootstrap_prd.tf"), pending_decl(["prd"]))
 	with_id(msgs, "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), temporary_msg("prd", []), stray_msg("env/admin/identity/.bootstrap_prd.tf", "state_backend_prd"), stray_msg("env/admin/identity/.bootstrap_prd.tf", "deployment_identity_prd")}
 }
 
 test_RT402_deny_temporary_module_of_other_env if {
-	doc := stage({"placed": members, "boot": ["prd"], "temps": ["prd", "stg"]})
+	doc := stage({"placed": members, "boot": ["prd"], "temps": ["prd", "stg"], "provisioned": ["stg"]})
 	file := "env/admin/identity/bootstrap_stg.tf"
 	with_id(pending_denies(doc, pending_decl(["prd"])), "RT402") == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), stray_msg(file, "state_backend_stg"), stray_msg(file, "deployment_identity_stg")}
 }
 
 test_RT402_deny_temporary_module_in_member_root if {
-	doc := renamed_file(prd_handover, prd_bootstrap, "env/security/identity/bootstrap_prd.tf")
+	doc := renamed_file(stage({"placed": members, "boot": ["prd"], "temps": ["prd"], "provisioned": ["prd"]}), prd_bootstrap, "env/security/identity/bootstrap_prd.tf")
 	msgs := with_id(pending_denies(doc, pending_decl(["prd"])), "RT402")
 	msgs == {
 		"RT402 [払い出しの名前の出所] env/security/identity が state-backend を 2 回呼びます（1回を期待）",
@@ -489,7 +516,225 @@ test_RT402_deny_temporary_module_in_member_root if {
 
 test_RT401_deny_temporary_module_provisioning if {
 	doc := edit(prd_handover, prd_bootstrap, "state_backend_prd", "provision_service", lit(true))
-	pending_denies(doc, pending_decl(["prd"])) == {"RT401 [払い出しの真偽値] env/admin/identity/bootstrap_prd.tf の module.state_backend_prd の provision_service が、参照や関数の呼び出しを含まない false ではありません（宣言 service_provisioning.envs）"}
+	pending_denies(doc, pending_decl(["prd"])) == {provision_msg(prd_bootstrap, "state_backend_prd", false)}
+}
+
+# --- 払い出しの始まる前と後 ---
+
+provision_msg(file, name, want) := sprintf("RT401 [払い出しの真偽値] %s の module.%s の provision_service が、参照や関数の呼び出しを含まない %v ではありません（true は、宣言 service_provisioning.envs の env で、env/admin/identity に一時の module も removed も無いときだけ）", [file, name, want])
+
+root_calls_of(e) := {"file": sprintf("env/%s/identity/main.tf", [e]), "names": ["state_backend", "deployment_identity"]}
+
+provision_msgs(e, want) := {provision_msg(root_calls_of(e).file, n, want) | some n in root_calls_of(e).names}
+
+source_msgs(e) := {sprintf("RT402 [払い出しの名前の出所] env/%s/identity/main.tf の module.%s の service.%s が、同じ root の %s の出力 %s のただ1つの参照ではありません", array.concat([e], r)) | some r in [
+	["deployment_identity", "bucket_names", "state-backend", "service_bucket_names"],
+	["deployment_identity", "key_alias_names", "state-backend", "service_key_alias_names"],
+	["state_backend", "provisioning_grant", "deployment-identity", "service_provisioning_grant"],
+]}
+
+before_stages := {
+	"引き渡し中": {"tree": {"placed": members, "boot": ["prd"], "temps": ["prd"]}, "decl": pending_decl(["prd"])},
+	"閉じた直後": {"tree": {"placed": members, "removed": ["prd"]}, "decl": full_decl},
+}
+
+test_RT401_deny_provisioning_before_start if {
+	every s in before_stages {
+		pending_denies(stage(object.union(s.tree, {"provisioned": ["prd"]})), s.decl) == provision_msgs("prd", false)
+		every n in ["state_backend", "deployment_identity"] {
+			doc := edit(stage(s.tree), "env/prd/identity/main.tf", n, "provision_service", lit(true))
+			pending_denies(doc, s.decl) == {provision_msg("env/prd/identity/main.tf", n, false)}
+		}
+	}
+}
+
+test_RT401_deny_not_provisioning_after_start if {
+	pending_denies(stage({"placed": members, "unprovisioned": ["prd"]}), full_decl) == provision_msgs("prd", true) | source_msgs("prd")
+	every n in ["state_backend", "deployment_identity"] {
+		doc := edit(complete, "env/prd/identity/main.tf", n, "provision_service", lit(false))
+		pending_denies(doc, full_decl) == {provision_msg("env/prd/identity/main.tf", n, true)}
+	}
+}
+
+# bootstrapping に在るだけでは、始まる前と読まない。
+test_RT401_deny_bootstrapping_without_temporary_modules if {
+	o := {"placed": members, "boot": ["prd"]}
+	pending_denies(stage(o), pending_decl(["prd"])) == {temporary_msg("prd", [])}
+	pending_denies(stage(object.union(o, {"unprovisioned": ["prd"]})), pending_decl(["prd"])) == ({temporary_msg("prd", [])} | provision_msgs("prd", true)) | source_msgs("prd")
+}
+
+# 始まる前に残った service は、usecase の変数の検証が落とす。名前の出所の検査は、始まった後だけに掛かる。
+test_RT402_deny_dynamic_key_only_after_start if {
+	service := {"kind": "object", "items": [{"key": local_ref("k"), "value": lit("v")}]}
+	file := "env/prd/identity/main.tf"
+	every s in before_stages {
+		pending_denies(edit(stage(s.tree), file, "state_backend", "service", service), s.decl) == set()
+	}
+	msgs := pending_denies(edit(complete, file, "state_backend", "service", service), full_decl)
+	"RT402 [払い出しの名前の出所] env/prd/identity/main.tf の module.state_backend の service が、リテラルでない key を持ちます（名前の出所を判定できません）" in msgs
+}
+
+# 1つの env の段は、ほかの env の期待を変えない。
+test_RT401_deny_other_env_during_stage if {
+	every s in before_stages {
+		pending_denies(stage(object.union(s.tree, {"unprovisioned": ["dev"]})), s.decl) == provision_msgs("dev", true) | source_msgs("dev")
+	}
+}
+
+test_RT401_deny_log_archive_provisioning_when_closed if {
+	doc := edit(stage({"placed": members, "removed": ["log-archive"]}), "env/log-archive/identity/main.tf", "state_backend", "provision_service", lit(true))
+	pending_denies(doc, full_decl) == {provision_msg("env/log-archive/identity/main.tf", "state_backend", false)}
+}
+
+test_RT401_deny_removed_outside_management_identity if {
+	doc := renamed_file(stage({"placed": members, "removed": ["prd"]}), prd_removed, "env/admin/removed_prd.tf")
+	pending_denies(doc, full_decl) == provision_msgs("prd", true) | source_msgs("prd")
+}
+
+# --- removed の形 ---
+
+prd_removed := "env/admin/identity/removed_prd.tf"
+
+closed := stage({"placed": members, "removed": ["prd"]})
+
+# fixture の removed block の開始行。
+removed_lines := {"state_backend_prd": 1, "deployment_identity_prd": 9}
+
+removed_msg(file, line) := sprintf("RT402 [払い出しの名前の出所] %s:%d の removed が、root を持つメンバーの env の一時の module を手放す形（ラベル無し、from は module.<usecase>_<env>、usecase は [\"deployment-identity\", \"state-backend\"] のどちらか、入れ子は lifecycle 1つで destroy はリテラルの false）ではありません", [file, line])
+
+pair_msg(e, got) := sprintf("RT402 [払い出しの名前の出所] env/admin/identity の %s の removed が、[\"deployment-identity\", \"state-backend\"] の一時の module の1組ではありません（在るのは %v）→ 2つの removed を同じ変更で足し、同じ変更で消す", [e, got])
+
+held_msg(e, names) := sprintf("RT402 [払い出しの名前の出所] env/admin/identity が、%s の removed と一時の module（%v）を同時に持ちます → 手放すなら一時の module を消す", [e, names])
+
+is_removed(b, name) if {
+	b.type == "removed"
+	some a in b.attributes
+	a.path == "from"
+	a.expr.steps[0].name == name
+}
+
+removed_with(doc, name, patch) := object.union(doc, {"blocks": array.concat(
+	[b | some b in doc.blocks; not is_removed(b, name)],
+	[object.union(b, patch) | some b in doc.blocks; is_removed(b, name)],
+)})
+
+removed_attribute(doc, name, path, expr) := removed_with(doc, name, {"attributes": [replaced(a, path, expr) | some a in removed_block(doc, name).attributes]})
+
+removed_block(doc, name) := [b | some b in doc.blocks; is_removed(b, name)][0]
+
+replaced(a, path, _) := a if a.path != path
+
+# object.union は式の中まで混ぜるので、元の式を先に外す。
+replaced(a, path, expr) := object.union(object.remove(a, ["expr", "refs"]), {"expr": expr, "refs": []}) if a.path == path
+
+without_removed(doc, name) := object.union(doc, {"blocks": [b | some b in doc.blocks; not is_removed(b, name)]})
+
+copied_removed(doc, name, to) := {
+	"files": array.concat(doc.files, [{"path": to, "parsed": true} | not to in {f.path | some f in doc.files}]),
+	"blocks": array.concat(doc.blocks, [object.union(removed_block(doc, name), {"file": to})]),
+}
+
+attr_step(name) := {"kind": "attr", "name": name}
+
+module_ref(steps) := {"kind": "traversal", "root": "module", "steps": steps}
+
+bad_from_values := {
+	"文字列": lit("module.state_backend_prd"),
+	"添字つき": module_ref([attr_step("state_backend_prd"), {"kind": "index", "index": {"form": "literal", "value": "a"}}]),
+	"子の module": module_ref([attr_step("state_backend_prd"), attr_step("module"), attr_step("s3")]),
+	"resource": {"kind": "traversal", "root": "aws_s3_bucket", "steps": [attr_step("state_backend_prd")]},
+	"知らない env": module_ref([attr_step("state_backend_ghost")]),
+	"知らない usecase": module_ref([attr_step("finops_prd")]),
+	"管理アカウント自身": module_ref([attr_step("state_backend")]),
+	"管理アカウントの env": module_ref([attr_step("state_backend_admin")]),
+	"ハイフンのままの名前": module_ref([attr_step("state-backend-prd")]),
+}
+
+bad_destroys := {"true": lit(true), "文字列": lit("false"), "null": lit(null), "参照": local_ref("destroy")}
+
+# 不正な側は数えないので、組の欠けとしても落ちる。
+test_RT402_deny_malformed_removed if {
+	docs := object.union(
+		{name: doc | some name, e in bad_from_values; doc := removed_attribute(closed, "state_backend_prd", "from", e)},
+		{concat(" ", ["destroy", name]): doc | some name, e in bad_destroys; doc := removed_attribute(closed, "state_backend_prd", "lifecycle.destroy", e)},
+	)
+	count(docs) == count(bad_from_values) + count(bad_destroys)
+	{name: msgs | some name, doc in docs; msgs := pending_denies(doc, full_decl); msgs != {removed_msg(prd_removed, 1), pair_msg("prd", ["deployment-identity"])}} == {}
+}
+
+test_RT402_deny_removed_missing_parts if {
+	b := removed_block(closed, "state_backend_prd")
+	every patch in [
+		{"attributes": [a | some a in b.attributes; a.path != "from"]},
+		{"attributes": [a | some a in b.attributes; a.path != "lifecycle.destroy"]},
+		{"attributes": [a | some a in b.attributes; a.path != "lifecycle.destroy"], "blocks": []},
+		{"blocks": array.concat(b.blocks, b.blocks)},
+		{"blocks": array.concat(b.blocks, [object.union(b.blocks[0], {"type": "dynamic", "labels": ["lifecycle"], "dynamic": true})])},
+		{"labels": ["x"]},
+	] {
+		pending_denies(removed_with(closed, "state_backend_prd", patch), full_decl) == {removed_msg(prd_removed, 1), pair_msg("prd", ["deployment-identity"])}
+	}
+}
+
+# 正しい1組が在っても、残りの1件を読み飛ばさない。
+test_RT402_deny_malformed_removed_beside_pair if {
+	extra := object.union(removed_block(removed_attribute(closed, "state_backend_prd", "lifecycle.destroy", lit(true)), "state_backend_prd"), {"file": "env/admin/identity/again.tf"})
+	doc := {"files": array.concat(closed.files, [{"path": extra.file, "parsed": true}]), "blocks": array.concat(closed.blocks, [extra])}
+	pending_denies(doc, full_decl) == {removed_msg(extra.file, 1)}
+}
+
+# どちらも読めなければ、段は「始まった後」に倒れる。形の検査が、期待する値によらず落とす。
+test_RT402_deny_both_removed_malformed if {
+	every o in [{}, {"provisioned": ["prd"]}] {
+		base := stage(object.union({"placed": members, "removed": ["prd"]}, o))
+		doc := removed_attribute(removed_attribute(base, "state_backend_prd", "lifecycle.destroy", lit(true)), "deployment_identity_prd", "lifecycle.destroy", lit(true))
+		msgs := pending_denies(doc, full_decl)
+		{removed_msg(prd_removed, n) | some n in removed_lines} - msgs == set()
+		count(msgs) == {0: 7, 1: 2}[count(o)]
+	}
+}
+
+test_RT402_deny_one_removed if {
+	pending_denies(without_removed(closed, "state_backend_prd"), full_decl) == {pair_msg("prd", ["deployment-identity"])}
+	pending_denies(without_removed(closed, "deployment_identity_prd"), full_decl) == {pair_msg("prd", ["state-backend"])}
+}
+
+test_RT402_deny_duplicated_removed if {
+	every to in [prd_removed, "env/admin/identity/again.tf"] {
+		once := copied_removed(closed, "state_backend_prd", to)
+		pending_denies(once, full_decl) == {pair_msg("prd", ["deployment-identity", "state-backend", "state-backend"])}
+		pending_denies(copied_removed(once, "deployment_identity_prd", to), full_decl) == {pair_msg("prd", ["deployment-identity", "deployment-identity", "state-backend", "state-backend"])}
+	}
+}
+
+test_RT402_deny_removed_with_temporary_modules if {
+	doc := stage({"placed": members, "boot": ["prd"], "temps": ["prd"], "removed": ["prd"]})
+	pending_denies(doc, pending_decl(["prd"])) == {held_msg("prd", ["deployment_identity_prd", "state_backend_prd"])}
+	one := without_module(doc, prd_bootstrap, "deployment_identity_prd")
+	pending_denies(one, pending_decl(["prd"])) == {temporary_msg("prd", ["state-backend"]), held_msg("prd", ["state_backend_prd"])}
+}
+
+# メンバーの root に同じ名前の呼び出しが在っても、管理アカウントの一時の module とは数えない。
+test_RT402_allow_removed_with_same_name_in_member_root if {
+	doc := renamed_module(closed, "env/security/identity/main.tf", "state_backend", "state_backend_prd")
+	msgs := pending_denies(doc, full_decl)
+	count([m | some m in msgs; contains(m, "同時に持ちます")]) == 0
+	count(with_id(msgs, "RT005")) == 0
+}
+
+# Terraform は読まないが、CI の plan の入口（scripts/lib/bootstrapclose）は読む。
+test_RT402_deny_removed_in_ignored_file if {
+	hidden := "env/admin/identity/.removed_prd.tf"
+	doc := renamed_file(stage({"placed": members, "removed": ["prd"], "provisioned": ["prd"]}), prd_removed, hidden)
+	pending_denies(doc, full_decl) == {removed_msg(hidden, n) | some n in removed_lines}
+}
+
+test_RT402_deny_removed_for_env_without_root if {
+	want := {removed_msg("env/admin/identity/removed_dev.tf", n) | some n in removed_lines}
+	doc := stage({"placed": ["log-archive"], "removed": ["dev"]})
+	pending_denies(doc, pending_decl(["dev", "prd", "security", "stg"])) == want
+	workload_only := without_file(without_file(stage({"placed": members, "removed": ["dev"]}), "env/dev/identity/main.tf"), "env/dev/identity/backend.tf")
+	want - pending_denies(workload_only, full_decl) == set()
 }
 
 # --- コスト配分タグ ---

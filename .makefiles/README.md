@@ -317,7 +317,7 @@ Formatting, lint, and tests for the Go of the operations substrate (`scripts/`).
 | `cover-gate` | 総カバレッジが下限以上かを検査 |
 | `go-fmt` | Go を整形 |
 | `go-fmt-check` | 整形済みであることを検査 |
-| `go-fuzz` | 運用機構の読み手の fuzz の対象を、それぞれ GO_FUZZ_TIME（既定 60s）ずつ走らせる（週次の go-fuzz-schedule.yaml） |
+| `go-fuzz` | 運用機構の読み手を fuzz する（GO_FUZZ_TIME 未指定なら総枠内で各対象に最大 60s） |
 | `go-lint` | Go を golangci-lint で検査 |
 | `go-test` | 運用機構のテストを実行 |
 | `go-test-cover` | カバレッジ付きでテストを実行 |

@@ -232,6 +232,26 @@ run "name_reserved_prefix_amzn_s3_demo" {
   expect_failures = [var.name]
 }
 
+run "name_completed_as_reserved_prefix_sthree" {
+  command = plan
+
+  variables {
+    name = "sthree"
+  }
+
+  expect_failures = [var.name]
+}
+
+run "name_completed_as_reserved_prefix_amzn_s3_demo" {
+  command = plan
+
+  variables {
+    name = "amzn-s3-demo"
+  }
+
+  expect_failures = [var.name]
+}
+
 run "name_reserved_string_not_prefix" {
   command = plan
 
