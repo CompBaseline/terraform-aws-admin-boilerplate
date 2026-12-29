@@ -439,7 +439,7 @@ run "provisioned_resources_guarded" {
       local.image_registry_repositories != null &&
       length(regexall("(?m)^POLICY_NAMESPACES_DEV_IDENTITY := (?:[^#\\n]* )?plan\\.stateful_protection(?: .*)?$", file("../../../.makefiles/terraform/operation/ci.mk"))) == 1 &&
       length(regexall("(?m)^[^#\\n]*\\bPOLICY_NAMESPACES_DEV_IDENTITY\\s*[:+?]*=", file("../../../.makefiles/terraform/operation/ci.mk"))) == 1 &&
-      alltrue([for op in ["plan", "apply"] : length(regexall("(?m)^ci-${op}-dev-identity: CI_POLICY_NAMESPACES := \\$\\(POLICY_NAMESPACES_DEV_IDENTITY\\)$", file("../../../.makefiles/terraform/operation/ci.mk"))) == 1 && length(regexall("(?m)^ci-${op}-dev-identity:[^#\\n]*\\bCI_POLICY_NAMESPACES\\s*[:+?]*=", file("../../../.makefiles/terraform/operation/ci.mk"))) == 1])
+      alltrue([for op in ["plan", "apply"] : length(regexall("(?m)^ci-${op}-dev-identity: CI_POLICY_NAMESPACES := \\$\\(POLICY_NAMESPACES_DEV_IDENTITY\\)$", file("../../../.makefiles/terraform/operation/ci.mk"))) == 1 && length(regexall("(?m)^[^#:\\n]*\\bci-${op}-dev-identity\\b[^#:\\n]*:[^#\\n]*\\bCI_POLICY_NAMESPACES\\s*[:+?]*=", file("../../../.makefiles/terraform/operation/ci.mk"))) == 1])
     )
     error_message = "ci.mk が、dev の identity root の plan と apply に plan.stateful_protection を掛けていません。"
   }

@@ -1145,7 +1145,7 @@ github_oidc := "module.deployment_identity.module.github_oidc."
 
 service_backend := "module.state_backend.module.service_backend[0]."
 
-# usecase のコードから数えた、払い出しの資源。宣言から行が消えるか入れ替わると落ちる。
+# usecase のコードから数えた、払い出しの資源。宣言から行が消えると落ちる。移した先の行を足すのは妨げない。
 expected_provisioned := union({
 	{sprintf("%saws_iam_policy.service_boundary[%q]", [github_oidc, r]) | some r in service_ci},
 	{sprintf("%saws_iam_role.service[%q]", [github_oidc, r]) | some r in service_ci},
@@ -1160,9 +1160,9 @@ expected_provisioned := union({
 	},
 })
 
-test_pass_provisioned_declaration_is_complete if {
+test_pass_provisioned_declaration_keeps_all if {
 	count(expected_provisioned) == 42
-	{a | some a in provisioned} == expected_provisioned
+	expected_provisioned - {a | some a in provisioned} == set()
 }
 
 test_violation_provisioned_all_deleted if {
@@ -1261,7 +1261,7 @@ test_pass_other_resources_deleted if {
 
 test_violation_provisioned_declaration_shapes if {
 	message := "[PLAN-STATE-00] 宣言の policy_plan.service_provisioning.resources が、module. で始まる address の、重複の無い空でない配列ではありません"
-	every v in [null, "module.x.aws_iam_role.x", {}, {"role": "module.x.aws_iam_role.x"}, [], [""], [1], ["aws_iam_role.x"], ["module.x.aws_iam_role.x "], ["module.x.aws_iam_role.x", "module.x.aws_iam_role.x"]] {
+	every v in [null, "module.x.aws_iam_role.x", {}, {"role": "module.x.aws_iam_role.x"}, [], [""], [1], ["aws_iam_role.x"], ["module.x.aws_iam_role.x "], ["module.x.aws_iam_role.mo ved"], ["module.x.aws_iam_role.x", "module.x.aws_iam_role.x"]] {
 		msgs := stateful_protection.deny with input as fixture.plan([]) with data.policy_plan.service_provisioning as {"resources": v}
 		message in msgs
 	}

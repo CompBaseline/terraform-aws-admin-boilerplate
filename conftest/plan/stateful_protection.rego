@@ -37,7 +37,7 @@ provisioned_ok if {
 	count(provisioned) == count({a | some a in provisioned})
 	every a in provisioned {
 		is_string(a)
-		regex.match(`^module\.\S(.*\S)?$`, a)
+		regex.match(`^module\.([^\s"]|"([^"\\]|\\.)*")+$`, a)
 	}
 }
 
