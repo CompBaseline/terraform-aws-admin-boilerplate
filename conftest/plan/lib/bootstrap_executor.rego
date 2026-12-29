@@ -3,7 +3,6 @@
 # （PLAN-KMS-17）が、同じ1つの宣言を読む。
 package plan.lib
 
-# 実行者が在りうるのは、管理アカウントの identity root だけ。
 bootstrap_executor_root := "admin-identity"
 
 bootstrap_executor_raw := object.get(data.policy_plan, "bootstrap_executor_user_name", "")

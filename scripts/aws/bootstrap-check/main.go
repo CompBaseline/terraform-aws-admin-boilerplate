@@ -53,8 +53,7 @@ const (
 	defaultExpected = "docs/setup/scripts/check-plan.expected"
 	// defaultConditional は、条件つきの期待値のファイル（立ち上げの中のメンバーアカウントの分、IAM Identity Center の分）。
 	// その条件の resource は段2-4 の実 plan の時点で無いので、-mock の突き合わせだけが読む。
-	defaultConditional = "docs/setup/scripts/check-plan-*.expected"
-	// defaultIdentityCenter は、defaultConditional に当たるファイルのうち、IAM Identity Center の分。
+	defaultConditional    = "docs/setup/scripts/check-plan-*.expected"
 	defaultIdentityCenter = "docs/setup/scripts/check-plan-identity-center.expected"
 	// commitLinePrefix は、checkPlan が header から作る commit の行の先頭。
 	commitLinePrefix = "# commit: "

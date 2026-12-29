@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/zclconf/go-cty/cty"
 
@@ -71,22 +72,15 @@ func declareExecutor(src string) (string, error) {
 		return "", err
 	}
 
-	for _, k := range kids {
-		if k.key != executorKey {
-			continue
-		}
-
-		if got := src[k.value:k.end]; got != "null" {
-			return "", xerrors.Wrapf(errShape, "policy_plan.%s が null ではなく %s です", executorKey, got)
-		}
-
-		out, err := replaceValue(src, executorValue, "policy_plan", executorKey)
-		if err != nil {
-			return "", err
-		}
-
-		return valid(out)
+	kids = slices.DeleteFunc(kids, func(k span) bool { return k.key != executorKey })
+	if len(kids) != 1 {
+		return "", xerrors.Wrapf(errShape, "policy_plan.%s が1つではありません（%d 個）", executorKey, len(kids))
 	}
 
-	return "", xerrors.Wrapf(errShape, "policy_plan.%s がありません", executorKey)
+	k := kids[0]
+	if got := src[k.value:k.end]; got != "null" {
+		return "", xerrors.Wrapf(errShape, "policy_plan.%s が null ではなく %s です", executorKey, got)
+	}
+
+	return valid(src[:k.value] + executorValue + src[k.end:])
 }

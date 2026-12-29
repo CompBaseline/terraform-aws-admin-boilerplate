@@ -695,7 +695,6 @@ func Test_moduleRefWalker_add(t *testing.T) {
 	})
 }
 
-// enabledLocal は、local.identity_center_enabled の式が expr である .tf。
 func enabledLocal(expr string) string {
 	return "locals {\n  identity_center_enabled = " + expr + "\n}\n"
 }
@@ -739,6 +738,21 @@ func Test_identityCenterEnabled(t *testing.T) {
 			require.ErrorIs(t, err, errIdentityCenter)
 		})
 	}
+
+	t.Run("値の在る .tf のほかに読めない .tf が在れば、その理由つきで errIdentityCenter", func(t *testing.T) {
+		t.Parallel()
+
+		list, readFile := fakeTree(tree(enabledLocal("true"), ""))
+		_, err := identityCenterEnabled(identityDir, list, func(name string) ([]byte, error) {
+			if filepath.Base(name) == "providers.tf" {
+				return nil, os.ErrPermission
+			}
+
+			return readFile(name)
+		})
+		require.ErrorIs(t, err, errIdentityCenter)
+		assert.Contains(t, err.Error(), "providers.tf")
+	})
 
 	t.Run("ディレクトリを列挙できなければ errIdentityCenter", func(t *testing.T) {
 		t.Parallel()

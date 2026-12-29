@@ -172,6 +172,7 @@ Security の道具、Policy Test である。完成の木でなければ作る�
 （`identity_center_enabled = false` と、root と `conftest/plan/decl.json` の `bootstrap_executor_user_name` の名前）を入れ、替わったのがちょうど
 その3行でなければ step が落ちる。その状態で、`env/admin/identity` の `terraform test` と plan の期待値との照合、`make root-check`、Rego のテスト、
 plan への Policy の適用を走らせる。その後に値を戻し、入れる前の木と同じでなければ step が落ち、plan への Policy の適用をもう一度走らせる。
+この Policy は `plan.env_*` の5つの package である。root の実物の plan で実行者を判定する `PLAN-SBW-13` と `PLAN-KMS-17` は、ここでは Rego のテストだけが見る。
 
 `starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが3つある。
 

@@ -274,7 +274,7 @@ Edit `env/<env>/identity/main.tf`.
 
    `use_immutable_subject` must be `true`, and `sub_claim_prefix` must be `repo:<owner>@<owner_id>/<repo>@<repo_id>`. If it is `false`, **do not proceed** (unsupported in [`usecases/deployment-identity/README.md`](../../usecases/deployment-identity/README.md)).
 
-3. Set `bootstrap_executor_user_name` in the `locals` of `env/admin/identity/main.tf` to `"<temporary-iam-user-name>"`. The same value is passed to `module "state_backend"` and `module "organization_baseline"`. Return it to `null` in the first stage 5 change ([state-backend/ADR-0104](../../usecases/state-backend/docs/adr/0104-state-object-write-deny.md) decision 7, [organization-baseline/ADR-0102](../../usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md) decision 3)
+3. Set `bootstrap_executor_user_name` in the `locals` of `env/admin/identity/main.tf` to `"<temporary-iam-user-name>"`, and set `bootstrap_executor_user_name` in `policy_plan` of `conftest/plan/decl.json` to the same name in the same commit. The local is passed to `module "state_backend"` and `module "organization_baseline"`; the Policy Test reads the declaration, and rejects the plan when the two differ. Return both to `null` in the same change, the first stage 5 change ([state-backend/ADR-0104](../../usecases/state-backend/docs/adr/0104-state-object-write-deny.md) decision 7, [organization-baseline/ADR-0102](../../usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md) decision 3)
 
 4. Commit this change, open a Pull Request, and redo steps 1 and 2 of stage 2 on that commit. It is done when `make bootstrap-check-plan` matches and the `# commit:` line shows that commit
 
@@ -405,7 +405,7 @@ Stage 5 consists of three phases.
 | [Apply the stage 5 changes](#apply-the-stage-5-changes) | 3, 4 | The re-run after each change reports `No changes.` |
 | [Prepare and try lock release](#prepare-and-try-lock-release) | 5, 6 | `Terraform Unlock` releases the lock `Terraform Lock Hold` left, and the following apply run is green with `No changes.` |
 
-> **Important**: Promote to `admin` the change that denies the temporary IAM user's writes (the change that returns the stage 3 `bootstrap_executor_user_name` to `null`, which removes the state Bucket write exception and the naming of the administrator of the EC2 account status report key. In an account that did not set it, the change that adds the write denial) only after finishing steps 5 and 6.
+> **Important**: Promote to `admin` the change that denies the temporary IAM user's writes (the change that returns both `bootstrap_executor_user_name` values of stage 3, in `env/admin/identity/main.tf` and in `conftest/plan/decl.json`, to `null`, which removes the state Bucket write exception and the naming of the administrator of the EC2 account status report key. In an account that did not set it, the change that adds the write denial) only after finishing steps 5 and 6.
 
 #### Enable CI apply
 

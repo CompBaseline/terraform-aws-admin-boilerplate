@@ -523,9 +523,7 @@ deny contains msg if {
 
 # --- 立ち上げの段1〜4 の間だけの値 ---
 #
-# 管理アカウントの identity root の2つの local は、どのメンバーの root もまだ無い間だけ、立ち上げの値を持てる
-# （docs/setup/bootstrap.md 段1〜5）。identity_center_enabled の false は、Identity Center の permission set と割当を無くす。
-# bootstrap_executor_user_name の名前は、state の Bucket Policy の例外と report の鍵の管理者を足す（state-backend/ADR-0104 決定7）。
+# 受ける値と条件は README.md の「Values allowed only at the start」。
 
 stage_locals := {
 	"bootstrap_executor_user_name": "null か IAM user の名前の文字列",
@@ -562,7 +560,6 @@ stage_value_ok(n) if {
 	is_string(stage_value(n))
 }
 
-# メンバーの root が1つも無く、メンバーの全部の立ち上げが終わっていない木。
 management_only if {
 	pending_envs == member_envs
 	every d in roots {

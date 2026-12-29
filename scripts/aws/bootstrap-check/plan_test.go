@@ -1167,7 +1167,6 @@ func Test_withConditional(t *testing.T) {
 func Test_conditionalPaths(t *testing.T) {
 	t.Parallel()
 
-	// setup は、置き場に names のファイルを、root に main を置いた依存と root のディレクトリ。
 	setup := func(t *testing.T, main string, names ...string) (deps, string, string) {
 		t.Helper()
 
@@ -1209,16 +1208,25 @@ func Test_conditionalPaths(t *testing.T) {
 		assert.Equal(t, []string{filepath.Join(dir, bootstrapping)}, got)
 	})
 
-	t.Run("有効なのに Identity Center の分が無ければ、それを名指しして errExpectedUnreadable", func(t *testing.T) {
+	t.Run("無効なら Identity Center の分は無くてもよい", func(t *testing.T) {
 		t.Parallel()
 
-		for _, names := range [][]string{nil, {bootstrapping}} {
+		d, dir, root := setup(t, enabledLocal("false"), bootstrapping)
+		got, err := conditionalPaths(root, d)
+		require.NoError(t, err)
+		assert.Equal(t, []string{filepath.Join(dir, bootstrapping)}, got)
+	})
+
+	for name, names := range map[string][]string{"条件つきの期待値が0件": nil, "メンバーアカウントの分だけ": {bootstrapping}} {
+		t.Run("有効なのに"+name+"なら、Identity Center の分を名指しして errExpectedUnreadable", func(t *testing.T) {
+			t.Parallel()
+
 			d, _, root := setup(t, enabledLocal("true"), names...)
 			_, err := conditionalPaths(root, d)
 			require.ErrorIs(t, err, errExpectedUnreadable)
 			assert.Contains(t, err.Error(), d.identityCenter)
-		}
-	})
+		})
+	}
 
 	t.Run("値を読めなければ errIdentityCenter", func(t *testing.T) {
 		t.Parallel()

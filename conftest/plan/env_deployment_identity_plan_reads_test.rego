@@ -666,7 +666,7 @@ test_violation_unplaced_root_without_values if {
 
 # --- Identity Center を無効にした木（PLAN-PREAD-02） ---
 
-# 読み取りの policy を、Identity Center を読む policy の address に読み替える。data の文の行は、その policy に置かない。
+# data の文の宣言は、state の読み取りの行だけを残す。
 as_identity_center(x) := json.unmarshal(replace(json.marshal(x), managed_address, p.identity_center_address))
 
 ic_reads := as_identity_center(object.union(replacing("data_statements", [state_statement]), {"policies": object.union(reads.policies, {managed_address: [{"roots": ["env-a-identity"], "actions": ["sns:GetTopicAttributes"]}]})}))
@@ -724,12 +724,52 @@ test_violation_identity_center_off_with_policy if {
 test_violation_permission_set_not_counted if {
 	deleted := json.patch(permission_set, [{"op": "replace", "path": "/change", "value": {"actions": ["delete"], "before": {}, "after": null}}])
 	outside := object.union(permission_set, {"address": "aws_ssoadmin_permission_set.this[\"admin\"]"})
-	every x in [deleted, outside] {
+	forgotten := json.patch(permission_set, [{"op": "replace", "path": "/change", "value": {"actions": ["forget"], "before": {}, "after": {}}}])
+	data_only := object.union(permission_set, {"mode": "data"})
+	assignment := object.union(permission_set, {"address": "module.organization_baseline.aws_ssoadmin_account_assignment.this[\"admin\"]", "type": "aws_ssoadmin_account_assignment"})
+	every x in [deleted, outside, forgotten, data_only, assignment] {
 		has(ic_placed(with_policy_a([x])), no_permission_set)
 	}
 }
 
-# 宣言が名指す address は、この規則が見る address と同じ。
+test_pass_permission_set_updated if {
+	updated := json.patch(permission_set, [{"op": "replace", "path": "/change/actions", "value": ["update"]}])
+	count(ic_placed(with_policy_a([updated]))) == 0
+}
+
+# メンバーの plan の permission set は、管理アカウントの分として数えない。
+test_violation_permission_set_only_in_member_plan if {
+	b := file_b(valid_b)
+	in_member := file("env-b-identity", array.concat(b.contents.resource_changes, [permission_set]))
+	msgs := p.deny with input as [with_policy_a([]), in_member] with data.policy_plan as ic_decl with p.management_root as "env-a-identity"
+	has(msgs, no_permission_set)
+}
+
+test_violation_permission_set_unreadable if {
+	unreadable := "[PLAN-PREAD-02] module.organization_baseline.aws_ssoadmin_permission_set.this[\"admin\"] の change を読めず"
+	every x in [
+		object.remove(permission_set, ["change"]),
+		object.union(object.remove(permission_set, ["change"]), {"change": {}}),
+		json.patch(permission_set, [{"op": "replace", "path": "/change/after", "value": null}]),
+	] {
+		placed := ic_placed(with_policy_a([x]))
+		has(placed, unreadable)
+		has(placed, no_permission_set)
+		has(ic_unplaced(without_policy_a([x])), unreadable)
+	}
+}
+
+# メンバーの一部の root だけが在る木は、どのメンバーの root も無い木ではない。
+test_violation_identity_center_off_with_partially_placed_members if {
+	partial := json.patch(ic_decl, [
+		{"op": "add", "path": "/deployment_identity_plan_reads/roots/-", "value": "env-c-identity"},
+		{"op": "add", "path": "/deployment_identity_wildcard_allows/root_values/env-c-identity", "value": root_values["env-b-identity"]},
+	])
+	msgs := p.deny with input as [without_policy_a([]), file_b(valid_b)] with data.policy_plan as partial with p.management_root as "env-a-identity" with data.policy_env as {"unplaced_envs": ["c"]}
+	has(msgs, no_permission_set)
+	has(msgs, policy_missing)
+}
+
 test_declared_identity_center_policy if {
 	rows := data.policy_plan.deployment_identity_plan_reads.policies[p.identity_center_address]
 	{r | some v in rows; some r in v.roots} == {p.management_root}

@@ -103,6 +103,7 @@ test_violation_executor_policy_rows if {
 		without_row,
 		array.concat(rcs, [row]),
 		array.concat(rcs, [with_change(row, {"actions": ["delete"], "before": {}, "after": null, "after_unknown": {}})]),
+		array.concat(rcs, [with_change(row, object.union(object.remove(row.change, ["actions"]), {"actions": ["update"]}))]),
 		array.concat(without_row, [object.remove(row, ["change"])]),
 		array.concat(without_row, [with_change(row, object.remove(row.change, ["actions"]))]),
 	] {
@@ -123,6 +124,8 @@ test_violation_executor_policy_unreadable if {
 
 confined_elsewhere := executor_statements_for(other_user)
 
+rule_of := {1: "[PLAN-SBW-01]", 8: "[PLAN-SBW-07]", outside_at: "[PLAN-SBW-04]", outside_at + 1: "[PLAN-SBW-04]"}
+
 # 4つの文のどれか1つだけの、欠け・別人・余分な user。
 test_violation_executor_one_statement_differs if {
 	every i, s in {
@@ -132,11 +135,13 @@ test_violation_executor_one_statement_differs if {
 		outside_at + 1: [actions_of(other_user, identity_keys, apply_denied), actions_of([executor, other_user], identity_keys, apply_denied)],
 	} {
 		every x in s {
-			count(admin_messages(executor_name, replace(executor_statements, i, x), ["no-op"])) > 0
+			fixture.has(rule_of[i], admin_messages(executor_name, replace(executor_statements, i, x), ["no-op"]))
 		}
 	}
 	every i in [1, 8, outside_at, outside_at + 1] {
-		count(admin_messages(executor_name, remove(executor_statements, i), ["no-op"])) > 0
+		msgs := admin_messages(executor_name, remove(executor_statements, i), ["no-op"])
+		fixture.has(rule_of[i], msgs)
+		fixture.has("[PLAN-SBW-13] state Bucket の Bucket Policy で IAM user を名指す文が 3 件です", msgs)
 	}
 }
 
@@ -146,6 +151,14 @@ test_violation_executor_statement_repeated if {
 		msgs := admin_messages(executor_name, array.concat(executor_statements, [executor_statements[i]]), ["no-op"])
 		fixture.has("[PLAN-SBW-13] state Bucket の Bucket Policy で IAM user を名指す文が 5 件です", msgs)
 	}
+}
+
+# user を名指す場所は aws:PrincipalArn に限らない。
+test_violation_executor_user_outside_principal_arn if {
+	extra := {"Sid": "Extra", "Effect": "Deny", "Principal": "*", "Action": "s3:PutObject", "Resource": sprintf("%s/*", [b]), "Condition": {"ArnEquals": {"aws:SourceArn": other_user}}}
+	msgs := admin_messages(executor_name, array.concat(executor_statements, [extra]), ["no-op"])
+	fixture.has("[PLAN-SBW-13] state Bucket の Bucket Policy で IAM user を名指す文が 5 件です", msgs)
+	fixture.has("[PLAN-SBW-13] state Bucket の Bucket Policy が、宣言した段4 の実行者", msgs)
 }
 
 test_violation_executor_other_users if {
@@ -178,7 +191,6 @@ test_violation_executor_scope if {
 	fixture.has("[PLAN-SBW-05]", admin_messages(executor_name, replace(executor_statements, outside_at, outside(executor, workload_keys)), ["no-op"]))
 }
 
-# 実行者の名前で、role の代わりはできない。
 test_violation_executor_instead_of_role if {
 	fixture.has("[PLAN-SBW-01]", admin_messages(executor_name, replace(executor_statements, 1, others([a, u, wu, executor])), ["no-op"]))
 }
@@ -189,13 +201,21 @@ test_violation_executor_in_member_instance if {
 	fixture.has("[PLAN-SBW-02]", member_executor_messages(executor_statements))
 }
 
-member_executor_messages(statements) := executor_messages_with(
+# member_noop はアカウントもメンバーのものに替えるので、管理アカウントの実行者の ARN に戻す。
+test_violation_management_executor_in_member_instance if {
+	rcs := json.unmarshal(strings.replace_n({member_of(executor): executor}, json.marshal(member_noop(executor_statements, valid_key_statements))))
+	fixture.has("[PLAN-SBW-02]", member_rcs_messages(rcs))
+}
+
+member_executor_messages(statements) := member_rcs_messages(member_noop(statements, valid_key_statements))
+
+member_rcs_messages(rcs) := executor_messages_with(
 	executor_name,
-	[admin_identity(array.concat(root_rcs(executor_statements, ["no-op"]), member_noop(statements, valid_key_statements)))],
+	[admin_identity(array.concat(root_rcs(executor_statements, ["no-op"]), rcs))],
 	with_instances([security]),
 )
 
-# 管理アカウントの identity root のほかの plan では、宣言が在っても例外にならない。
+# 宣言が在っても、管理アカウントの identity root の plan 1件だけの入力のほかでは、例外を受けない。
 test_violation_executor_in_other_input if {
 	rcs := root_rcs(executor_statements, ["no-op"])
 	every inp in [

@@ -747,7 +747,6 @@ deny contains msg if {
 
 executor_declared if lib.bootstrap_executor_user_name
 
-# 管理アカウントの形の instance。1つだけ在る。
 canonical_instances := {i | some i in lib.instances; i.root == null}
 
 deny contains msg if {

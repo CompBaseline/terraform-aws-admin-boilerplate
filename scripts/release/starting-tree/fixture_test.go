@@ -145,7 +145,6 @@ resource "aws_iam_role" "r" {}
 locals {
 	ops_ledger_key_lookup = true
 
-	# 段4 の実行者。
 	bootstrap_executor_user_name = null
 
 	identity_center_enabled = true

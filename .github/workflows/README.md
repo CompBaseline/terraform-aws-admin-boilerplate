@@ -171,7 +171,8 @@ with a list of what must remain. The tool and the list share neither code nor de
 The starting tree is checked in two states. `make starting-tree-bring-up-values` puts in the values that only the first stages of the bootstrap use
 (`identity_center_enabled = false`, and a name in `bootstrap_executor_user_name` of the root and of `conftest/plan/decl.json`), and the step fails unless exactly
 those three lines changed. On that state the workflow runs `terraform test` and the comparison with the expected plan on `env/admin/identity`, `make root-check`,
-the Rego tests, and the Policies on the plans. The values are then put back, the step fails unless the tree equals the one before, and the Policies run on the plans again.
+the Rego tests, and the Policies on the plans. The values are then put back, the step fails unless the tree equals the one before, and the Policies run on the plans again. These
+Policies are the five `plan.env_*` packages; `PLAN-SBW-13` and `PLAN-KMS-17`, which judge the bootstrap executor on a real plan of the root, are held here by their Rego tests only.
 
 `starting-tree.yaml` is not required (`required: false` in `checks.json`), because it repeats the longest checks on a second tree. This gives up three things.
 

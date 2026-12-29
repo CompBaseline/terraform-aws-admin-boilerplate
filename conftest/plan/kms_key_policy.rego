@@ -128,8 +128,7 @@ named_principal(a, s) if {
 	regex.match(`^arn:aws[a-z-]*:iam::[0-9]{12}:user/[A-Za-z0-9+=,.@_-]+$`, a)
 }
 
-# 名指しの Key Policy の IAM user の文は、宣言した段4 の実行者（lib/bootstrap_executor.rego）の1文だけ。宣言が無ければ0文。形は
-# reference の plan を見る PLAN-EC2R-04 の、実行者の文と同じ。
+# 名指しの Key Policy の IAM user の文は、宣言した段4 の実行者（lib/bootstrap_executor.rego）の1文だけ。宣言が null なら0文。
 deny contains msg if {
 	some e in lib.bootstrap_executor_shape_errors
 	msg := sprintf("[PLAN-KMS-17] %s", [e])
@@ -150,6 +149,12 @@ named_user_statements(body) := [s | some s in lib.statements(body); names_user(s
 
 named_user_arn(body) := sprintf("arn:%s:iam::%s:user/%s", [partition(body), account(body), lib.bootstrap_executor_user_name])
 
+# 実行者のアカウントは、名指しの role から決める。role が無いと、user の ARN を自分自身と比べることになる。
+named_role_exists(body) if {
+	some a in named_principals(body)
+	contains(a, ":role/")
+}
+
 named_user_actions := {a | some a in lib.lower_all(data.policy_plan.organization_baseline.ec2_report.key_administration_actions)}
 
 good_named_users(body) if {
@@ -160,6 +165,7 @@ good_named_users(body) if {
 good_named_users(body) if {
 	found := named_user_statements(body)
 	count(found) == 1
+	named_role_exists(body)
 	s := found[0]
 	object.keys(s) == {"Sid", "Effect", "Principal", "Action", "Resource"}
 	is_array(named_user_sids)
@@ -189,6 +195,17 @@ deny contains msg if {
 	some address in named_administrators
 	count({r | some r in key_policies; r.document.address == address}) == 0
 	msg := sprintf("[PLAN-KMS-17] 段4 の実行者 %q を宣言しているのに、その文を持つ Key Policy %s が入力に無いか、読めません", [lib.bootstrap_executor_user_name, address])
+}
+
+named_administrators_listed if {
+	is_array(named_administrators)
+	count(named_administrators) > 0
+}
+
+deny contains msg if {
+	lib.bootstrap_executor_user_name
+	not named_administrators_listed
+	msg := sprintf("[PLAN-KMS-17] 段4 の実行者 %q を宣言しているのに、宣言 kms_key_policy.named_administrators に Key Policy がありません", [lib.bootstrap_executor_user_name])
 }
 
 named_principals(body) := {a | some s in allows(body); named_admin(s, body); some a in aws_principals(s)}

@@ -360,14 +360,26 @@ identity_center_row(address, root) if {
 	root == management_root
 }
 
-permission_sets := [rc.address |
+permission_set_rows := [rc |
 	some f in files_of(management_root)
 	some rc in f.contents.resource_changes
 	is_object(rc)
 	rc.type == "aws_ssoadmin_permission_set"
+	object.get(rc, "mode", "managed") != "data"
 	startswith(rc.address, "module.organization_baseline.")
 	not removing(rc)
 ]
+
+permission_set_readable(rc) if is_object(object.get(change_of(rc), "after", null))
+
+permission_sets := [rc.address | some rc in permission_set_rows; permission_set_readable(rc)]
+
+deny contains msg if {
+	well_formed_decl
+	some rc in permission_set_rows
+	not permission_set_readable(rc)
+	msg := sprintf("[PLAN-PREAD-02] %s の change を読めず、permission set が残るかを決められません", [rc.address])
+}
 
 # Identity Center を無効にできるのは、どのメンバーの root もまだ無い木だけ（conftest/hcl/root の RT602）。
 members_unplaced if {

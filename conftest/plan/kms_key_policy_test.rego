@@ -1588,6 +1588,32 @@ test_pass_bootstrap_user_longest_name if {
 	count(executor_named(name_of(64), array.concat(good_named, [named_long]))) == 0
 }
 
+# 名前に使える記号と、Principal の AWS が文字列1つの形。
+test_pass_bootstrap_user_symbols_and_scalar_principal if {
+	symbols := json.patch(bootstrap_statement, [{"op": "replace", "path": "/Principal/AWS", "value": named_user("user/a+b=c,d.e@f_g-h")}])
+	count(executor_named("a+b=c,d.e@f_g-h", array.concat(good_named, [symbols]))) == 0
+}
+
+# 名指しの role の無い文書では、user の ARN のアカウントを照らす相手が無い。
+test_violation_bootstrap_user_without_named_role if {
+	every arn in [bootstrap_user_arn, replace(bootstrap_user_arn, "1", "2")] {
+		alone := json.patch(bootstrap_statement, [{"op": "replace", "path": "/Principal/AWS", "value": [arn]}])
+		fixture.has("[PLAN-KMS-17]", executor_named("tabp-bootstrap", [named_crypto, alone]))
+	}
+}
+
+test_violation_bootstrap_user_without_named_administrators if {
+	every d in [[], {}, null, ""] {
+		found := executor_named("tabp-bootstrap", good_named) with data.policy_plan.kms_key_policy.named_administrators as d
+		fixture.has("[PLAN-KMS-17] 段4 の実行者 \"tabp-bootstrap\" を宣言しているのに、宣言 kms_key_policy.named_administrators", found)
+	}
+}
+
+test_violation_bootstrap_user_key_policy_unreadable if {
+	broken := json.patch(created_key_policy(named, good_named), [{"op": "replace", "path": "/change/after/policy", "value": "not json"}])
+	fixture.has(sprintf("[PLAN-KMS-17] 段4 の実行者 \"tabp-bootstrap\" を宣言しているのに、その文を持つ Key Policy %s", [named]), executor_found("tabp-bootstrap", "input/admin-identity.json", [key_policy([root, via_s3]), broken]))
+}
+
 test_violation_bootstrap_user_key_policy_missing if {
 	fixture.has(sprintf("[PLAN-KMS-17] 段4 の実行者 \"tabp-bootstrap\" を宣言しているのに、その文を持つ Key Policy %s", [named]), executor_found("tabp-bootstrap", "input/admin-identity.json", [key_policy([root, via_s3])]))
 }

@@ -135,9 +135,9 @@ func withConditional(expected []string, root string, d deps) ([]string, error) {
 	return out, nil
 }
 
-// conditionalPaths は、d.conditional の glob に当たるファイルのうち、条件が成り立つもの。d.identityCenter のほかは、条件が
-// 成り立つ構成でだけ置く（無ければその条件の resource が plan に残ったとき余剰で落ちる）。d.identityCenter はどの構成でも
-// 置いたままにし、root の locals が Identity Center を有効にする間だけ足す。その間は、無ければ失敗にする。
+// conditionalPaths は、mock の plan に足す期待値のファイル。d.identityCenter のほかは、条件が成り立つ構成でだけ置く（無ければ、
+// その条件の resource が plan に残ったとき余剰で落ちる）。d.identityCenter はどの構成でも置き、root の
+// local.identity_center_enabled が true の間だけ足す。その間は、無ければ失敗にする。
 func conditionalPaths(root string, d deps) ([]string, error) {
 	paths, err := filepath.Glob(d.conditional)
 	if err != nil {

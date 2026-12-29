@@ -223,6 +223,36 @@ func Test_run(t *testing.T) {
 				"✅ check-plan.expected（在れば check-plan-*.expected を足したもの）は identity root の mock の plan と一致します\n", out.String())
 		})
 
+		// -root の local が、足す期待値を決める。
+		for name, c := range map[string]struct {
+			enabled string
+			placed  bool
+			want    error
+		}{
+			"有効で Identity Center の分が在れば、足して一致する": {"true", true, nil},
+			"有効で Identity Center の分が無ければ落ちる":     {"true", false, errExpectedUnreadable},
+			"無効なら Identity Center の分を足さず、余剰で落ちる": {"false", true, errMismatch},
+			"値を読めなければ落ちる":                        {"var.x", true, errIdentityCenter},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				args, d := setup(t, expectedBody, passingTestOutput(append(matchingChanges(), rc("m.x", `["create"]`, false))...))
+				dir := filepath.Dir(d.expected)
+				write(t, dir, "main.tf", enabledLocal(c.enabled))
+
+				d.listDir = readDirNames
+				d.conditional = filepath.Join(dir, "check-plan-*.expected")
+				d.identityCenter = filepath.Join(dir, "check-plan-identity-center.expected")
+
+				if c.placed {
+					write(t, dir, "check-plan-identity-center.expected", "add m.x\n")
+				}
+
+				require.ErrorIs(t, run(args, &bytes.Buffer{}, d), c.want)
+			})
+		}
+
 		t.Run("差分があれば最後に ❌ の差分の行を出す", func(t *testing.T) {
 			t.Parallel()
 

@@ -92,8 +92,8 @@ func bootstrapFreeTree(base string, listDir func(string) ([]string, error), read
 	return verdict{ok: true}
 }
 
-// parseTree は、dir の直下の項目の名前 names のうち .tf を、名前の順に HCL として読んだものと、その local の式。この検査が
-// 読まない形のファイルが在るか、.tf が1つも無いか、読めないものが在れば理由を返す。
+// parseTree は、dir の直下の項目の名前 names のうち .tf を、名前の順に parseTreeFiles へ渡す。この検査が読まない形のファイルが
+// 在るか、.tf が1つも無ければ理由を返す。
 func parseTree(dir string, names []string, readFile func(string) ([]byte, error)) ([]treeFile, map[string]hclsyntax.Expression, string) {
 	files, others := classifyTreeFiles(dir, names)
 
