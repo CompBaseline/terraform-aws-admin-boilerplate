@@ -6,8 +6,7 @@
 //
 // 対象は、scripts/ の下の `*_test.go` のうち、いまの GOOS・GOARCH と build tag でビルドされるものを AST で読んで集め、
 // ファイルごとに `func Fuzz` で始まる行の数と突き合わせる（ADR-0702 決定15）。対象が0件なら成功で終えない（決定13）。
-// 読めない・解釈できないテストのファイルはエラーにする（決定14）。-max-total を渡すと、対象の数と時間の積がそれを超える
-// 実行を始めない（job の上限の前に、失敗の入力を上げる時間を残す）。
+// -max-total は、job の時間上限までに失敗の入力を上げる時間を残すために使う。
 //
 // 終了コードは、すべての対象が通れば 0、見つかった失敗があれば 1、対象が無い・数が合わない・読めない入力と使い方の誤りは 2。
 package main
@@ -84,15 +83,22 @@ func run(ctx context.Context, args []string, scripts string, tags []string, runG
 	if err != nil {
 		return 2, err
 	}
-	// 積は大きな時間であふれるので、割り算で比べる（整数の切り捨てでも、積が上限を超えることと同じになる）。
-	if *maxTotal > 0 && args[0] == "run" && *fuzztime > *maxTotal/time.Duration(len(targets)) {
-		return 2, xerrors.Wrapf(errBudget, "%d 個 × %s > %s", len(targets), *fuzztime, *maxTotal)
-	}
 	if args[0] == "list" {
 		for _, t := range targets {
 			fmt.Fprintf(out, "%s %s\n", t.Pkg, t.Name)
 		}
 		return 0, nil
+	}
+	if *maxTotal > 0 {
+		share := *maxTotal / time.Duration(len(targets))
+		if *fuzztime > share {
+			explicit := false
+			fl.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "fuzztime" })
+			if explicit || share < time.Second {
+				return 2, xerrors.Wrapf(errBudget, "%d 個 × %s > %s", len(targets), *fuzztime, *maxTotal)
+			}
+			*fuzztime = share.Truncate(time.Second)
+		}
 	}
 	var failed []string
 	for _, t := range targets {
