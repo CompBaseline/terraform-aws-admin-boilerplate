@@ -3,7 +3,7 @@ name: Starting Tree
 run-name: ${{ github.event.pull_request && format('pr={0} base={1} action={2}', github.event.pull_request.number, github.base_ref, github.event.action) || github.workflow }}
 # check-triggers-title:end
 
-# 完成の木から、管理アカウントだけの開始の木を作り、その木に検査を掛ける。必須にしない理由と、この検査が見ないものは
+# 完成の木から、管理アカウントだけの開始の木と、そこへメンバーの env を足す段の木を作り、それらの木に検査を掛ける。必須にしない理由と、この検査が見ないものは
 # .github/workflows/README.md の「Starting tree」が持つ。
 
 on:
@@ -16,6 +16,7 @@ on:
     paths:
       - '.github/workflows/starting-tree.yaml'
       - '.makefiles/github/operation/starting-tree.mk'
+      - 'docs/setup/scripts/check-plan.expected'
       - 'env/admin'
       - 'env/admin/**'
       - 'scripts/release/starting-tree'
@@ -585,3 +586,368 @@ jobs:
             if [ "$got" != "$want" ]; then echo "::error::${units} の tf-policy-env が見た対象が違います: $got"; exit 1; fi
           done
         shell: bash
+
+  # メンバーの env を足す段1 の木の、宣言・文書・運用機構。最初の env と、先に置く env の在る最後の env の2つの木で見る。
+  member-declarations:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - env: log-archive
+            keep: ''
+          - env: prd
+            keep: log-archive,dev,stg
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        id: harden-runner
+        continue-on-error: true
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+      - name: Prepare to retry hardening the runner
+        if: steps.harden-runner.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
+          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
+          list=/etc/apt/apt-mirrors.txt
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
+          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
+            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+          else
+            fallback=https://azure.archive.ubuntu.com/ubuntu/
+          fi
+          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
+          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
+          for wait in 0 10 15 20; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
+              exit 0
+            fi
+          done
+          echo "::warning::the agent download source did not respond; retrying anyway"
+          exit 1
+      - name: Harden the runner (retry)
+        id: harden-runner-retry
+        if: steps.harden-runner.outcome != 'success'
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: go node aqua:pnpm/pnpm shellcheck aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 段の入力の木は commit から読まれる。この checkout の中だけの commit で、push しない。
+      - name: Make the tree that the stage starts from
+        id: tree
+        env:
+          KEEP: ${{ matrix.keep }}
+        run: |
+          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
+          echo "$stage" >> "$GITHUB_OUTPUT"
+          case "$stage" in
+            stage=complete) ;;
+            stage=partial | stage=starting) echo "::notice::完成の木ではないので、段の木を作る検査はありません（${stage}）"; exit 0 ;;
+            *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
+          esac
+          make starting-tree-placed KEEP="$KEEP" RUNNER_MODE=host
+          # 管理アカウントの bootstrap を終えた人が外す名指しを外す。
+          perl -0pi -e 's/,\s*"bringing_up_reviewers": \["repository-owner"\]//g' .github/settings/environments.json
+          if grep -q bringing_up_reviewers .github/settings/environments.json; then echo "::error::名指しが残っています"; exit 1; fi
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before the stage'
+        shell: bash
+
+      # 変わってよい行を、道具と別に持つ。
+      - name: Make the change of stage 1 and compare it with the list
+        if: steps.tree.outputs.stage == 'complete'
+        env:
+          TARGET: ${{ matrix.env }}
+        run: |
+          make setup-member-tree ENV="$TARGET" STAGE=1 RUNNER_MODE=host
+          want=$(printf '0\t1\tdocs/setup/scripts/check-plan.expected\n1\t1\tenv/admin/identity/main.tf\n2\t2\tenv/admin/identity/tests/imports.tftest.hcl')
+          got=$(git diff --numstat)
+          if [ "$got" != "$want" ]; then echo "::error::変わった行が、段1 の行ではありません: $got"; exit 1; fi
+          if [ -n "$(git ls-files --others --exclude-standard)" ]; then echo "::error::追跡していないファイルが在ります"; exit 1; fi
+          git add -A
+        shell: bash
+
+      - name: Regenerating changes nothing
+        if: steps.tree.outputs.stage == 'complete'
+        run: |
+          make starting-tree-regenerate RUNNER_MODE=host
+          git diff --exit-code --stat
+          if [ -n "$(git ls-files --others --exclude-standard)" ]; then echo "::error::作り直しが、ファイルを足しました"; exit 1; fi
+        shell: bash
+
+      - name: Run the checks that read the declarations and the documents
+        if: steps.tree.outputs.stage == 'complete'
+        run: make -k starting-tree-check adr-lint agent-rules-check check-paths-lint check-triggers-check contents-write-lint doc-link-lint egress-check host-entry-lint infra-code-gate job-tools-lint layer-check makefiles-readme-check md-lint notify-channel-lint oidc-job-lint ops-migrate-check pin-actions-check pin-runners-check release-checks-lint repo-settings-check required-check-lint resource-order-check root-check skill-lint tf-job-lint tf-lock-check RUNNER_MODE=host
+
+      - name: Run the Go tests
+        if: steps.tree.outputs.stage == 'complete'
+        env:
+          REQUIRE_SHELLCHECK: '1'
+          REQUIRE_NONROOT: '1'
+        run: make go-test RUNNER_MODE=host
+
+  # 段1 の木の、管理アカウントの identity root と、置き終えたすべての root への Policy。
+  member-policy:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - env: log-archive
+            keep: ''
+          - env: prd
+            keep: log-archive,dev,stg
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        id: harden-runner
+        continue-on-error: true
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+      - name: Prepare to retry hardening the runner
+        if: steps.harden-runner.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
+          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
+          list=/etc/apt/apt-mirrors.txt
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
+          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
+            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+          else
+            fallback=https://azure.archive.ubuntu.com/ubuntu/
+          fi
+          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
+          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
+          for wait in 0 10 15 20; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
+              exit 0
+            fi
+          done
+          echo "::warning::the agent download source did not respond; retrying anyway"
+          exit 1
+      - name: Harden the runner (retry)
+        id: harden-runner-retry
+        if: steps.harden-runner.outcome != 'success'
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa go
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 段の入力の木は commit から読まれる。この checkout の中だけの commit で、push しない。
+      - name: Make the tree that the stage starts from
+        id: tree
+        env:
+          KEEP: ${{ matrix.keep }}
+        run: |
+          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
+          echo "$stage" >> "$GITHUB_OUTPUT"
+          case "$stage" in
+            stage=complete) ;;
+            stage=partial | stage=starting) echo "::notice::完成の木ではないので、段の木を作る検査はありません（${stage}）"; exit 0 ;;
+            *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
+          esac
+          make starting-tree-placed KEEP="$KEEP" RUNNER_MODE=host
+          # 管理アカウントの bootstrap を終えた人が外す名指しを外す。
+          perl -0pi -e 's/,\s*"bringing_up_reviewers": \["repository-owner"\]//g' .github/settings/environments.json
+          if grep -q bringing_up_reviewers .github/settings/environments.json; then echo "::error::名指しが残っています"; exit 1; fi
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before the stage'
+        shell: bash
+
+      # 変わってよい行を、道具と別に持つ。
+      - name: Make the change of stage 1 and compare it with the list
+        if: steps.tree.outputs.stage == 'complete'
+        env:
+          TARGET: ${{ matrix.env }}
+        run: |
+          make setup-member-tree ENV="$TARGET" STAGE=1 RUNNER_MODE=host
+          want=$(printf '0\t1\tdocs/setup/scripts/check-plan.expected\n1\t1\tenv/admin/identity/main.tf\n2\t2\tenv/admin/identity/tests/imports.tftest.hcl')
+          got=$(git diff --numstat)
+          if [ "$got" != "$want" ]; then echo "::error::変わった行が、段1 の行ではありません: $got"; exit 1; fi
+          if [ -n "$(git ls-files --others --exclude-standard)" ]; then echo "::error::追跡していないファイルが在ります"; exit 1; fi
+          git add -A
+        shell: bash
+
+      - name: Run terraform validate and terraform test, and compare the plan with the expected one on the admin identity root
+        if: steps.tree.outputs.stage == 'complete'
+        run: make -k tf-validate tf-test check-plan-expected TF_ROOTS=env/admin/identity RUNNER_MODE=host
+
+      - name: Run the Rego tests and apply the Policy to the plans
+        if: steps.tree.outputs.stage == 'complete'
+        run: make tf-policy RUNNER_MODE=host
