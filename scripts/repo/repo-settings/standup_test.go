@@ -459,7 +459,20 @@ func Test_syncSettings_bringingUp(t *testing.T) {
 		w := f.writes()
 		require.Len(t, w, 1)
 		assert.Contains(t, w[0].body, `"name":"hotfix"`)
-		assert.Contains(t, out, "ruleset main は、ブランチを作るまで適用しません")
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		last := lines[len(lines)-1]
+		assert.Contains(t, last, "ruleset main は、ブランチ main がまだ無いので適用していません")
+		assert.Contains(t, last, "make setup-deploy-branch-create DEPLOY_ENV=x")
+	})
+
+	t.Run("ブランチが無く ruleset だけが在れば、消さずに名前を出す", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.routes[rulesetListPath(1)] = ok("[" + liveRulesetList + "]")
+		out, f, err := syncOnly(t, s, onlyRuleset)
+		require.NoError(t, err)
+		assert.Empty(t, f.writes())
+		assert.Contains(t, out, "ブランチ main が無いのに、ruleset main（9）が在ります。消していません")
 	})
 
 	t.Run("ブランチが在れば、その ruleset を作る", func(t *testing.T) {
@@ -510,6 +523,15 @@ func Test_drift_bringingUp(t *testing.T) {
 		s.routes[policyPath("x-plan", 1)] = liveRoutes(t)[policyPath("x-plan", 1)]
 		return s
 	}
+
+	t.Run("適用を飛ばした ruleset は、ずれとして報せる", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		_, c := newFakeGitHub(t, s.routes)
+		var out bytes.Buffer
+		require.ErrorIs(t, drift(context.Background(), s.root, c, repo, &out), errDrift)
+		assert.Contains(t, out.String(), "ruleset main: 宣言の ruleset が実在しません")
+	})
 
 	t.Run("無いブランチを許していれば、ずれとする", func(t *testing.T) {
 		t.Parallel()

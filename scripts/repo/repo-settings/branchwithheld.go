@@ -59,27 +59,30 @@ func patternsWithoutBranch(c githubClient, repo string, want desired, got live) 
 }
 
 // holdRuleset は、立ち上げ中の env のデプロイブランチがまだ無ければ、その ruleset を作る差分を d から外して返します。ruleset は作成時にも
-// 検査を求めるので、先に当てると、ブランチを作れなくなる。
-func holdRuleset(c githubClient, repo string, want desired, d diff, out io.Writer) (diff, error) {
+// 検査を求めるので、先に当てると、ブランチを作れなくなる。2つ目の戻り値は、ブランチが無いときに、適用の結果の最後に出す文。既に在る
+// ruleset は外さず、消しもせずに、名前を出す。
+func holdRuleset(c githubClient, repo string, want desired, d diff) (diff, string, error) {
 	if want.BringingUp == nil {
-		return d, nil
+		return d, "", nil
 	}
-	branch := want.BringingUp.Branch
-	i := slices.IndexFunc(d.Rulesets, func(r rulesetDiff) bool { return r.Name == branch && r.Missing })
+	branch, env := want.BringingUp.Branch, want.BringingUp.Env
+	i := slices.IndexFunc(d.Rulesets, func(r rulesetDiff) bool { return r.Name == branch })
 	if i < 0 {
-		return d, nil
+		return d, "", xerrors.Wrapf(errMissingRuleset, "%s", branch)
 	}
 	a, err := newPromotionAPI(c, repo)
 	if err != nil {
-		return d, err
+		return d, "", err
 	}
 	present, err := branchPresent(a, branch)
 	if err != nil || present {
-		return d, err
+		return d, "", err
+	}
+	if !d.Rulesets[i].Missing {
+		return d, fmt.Sprintf("🟡 ブランチ %s が無いのに、ruleset %s（%d）が在ります。消していません。在る間は make setup-deploy-branch-create DEPLOY_ENV=%s が拒みます", branch, branch, d.Rulesets[i].ID, env), nil
 	}
 	d.Rulesets = slices.Delete(slices.Clone(d.Rulesets), i, i+1)
-	fmt.Fprintf(out, "🟡 ruleset %s は、ブランチを作るまで適用しません。make setup-deploy-branch-create DEPLOY_ENV=%s の後に、もう一度打ってください\n", branch, want.BringingUp.Env)
-	return d, nil
+	return d, fmt.Sprintf("🟡 ruleset %s は、ブランチ %s がまだ無いので適用していません。次は make setup-deploy-branch-create DEPLOY_ENV=%s、その後に、もう一度 make setup-branch-protection-apply", branch, branch, env), nil
 }
 
 // addWithheld は、d のデプロイブランチの作成を [confirmCreated] で確かめ、通ったときだけ、それを許すパターンを envs の environment へ

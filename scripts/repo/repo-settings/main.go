@@ -609,8 +609,9 @@ func syncSettings(ctx context.Context, root string, c githubClient, repo, only s
 	if err != nil {
 		return err
 	}
+	notice := ""
 	if only == onlyRuleset {
-		if d, err = holdRuleset(c, repo, want, d, out); err != nil {
+		if d, notice, err = holdRuleset(c, repo, want, d); err != nil {
 			return err
 		}
 	}
@@ -628,6 +629,9 @@ func syncSettings(ctx context.Context, root string, c githubClient, repo, only s
 		fmt.Fprintf(out, "✅ %s: %s の %s へ送る要求はありません\n", toolName, repo, only)
 	} else {
 		fmt.Fprintf(out, "✅ %s: %s へ %d 件の要求を送りました。make repo-settings-drift で結果を確かめてください\n", toolName, repo, len(reqs))
+	}
+	if notice != "" {
+		fmt.Fprintln(out, notice)
 	}
 	if held := d.withheld(); only == onlyEnvironments && len(held) > 0 {
 		return addWithheld(ctx, root, c, repo, *want.BringingUp, held, out)
