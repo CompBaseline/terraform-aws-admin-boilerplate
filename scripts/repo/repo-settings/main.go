@@ -30,7 +30,9 @@
 //	delete-labels  リポジトリのラベルをすべて消す（make setup-repo の連鎖。管理者の資格情報を要する。以下同じ）
 //	create-labels  labels.json のラベルを作るか、同じ名前のものを宣言へ書き換える
 //	enable-workflows  disabled_fork の workflow を有効にする
-//	create-deploy-branch  env のデプロイブランチを、デフォルトブランチの先頭から作る（在れば失敗する）
+//	create-deploy-branch  立ち上げ中の env のデプロイブランチを、作る前の条件（ADR-0603 決定35）をすべて満たすときだけ、
+//	       デフォルトブランチの先頭から作る
+//	bringing-up-approvers  立ち上げ中の env の承認者（ADR-0603 決定49）が揃っていることを確かめる（読み取りのみ）
 //	deploy-branch-exists  env のデプロイブランチが在ることを GET で確かめる（無ければ失敗する）
 //	deploy-branch-created  作成して ruleset を適用したデプロイブランチが、ADR-0603 決定35 の条件を満たすことを確かめる（読み取りのみ）。
 //	       満たさなければ、作り直してよいかと、消すものを出す
@@ -73,7 +75,7 @@ const (
 )
 
 var (
-	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|deploy-branch-created|deploy-branch-runs|delete-ruleset> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>]")
+	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|deploy-branch-created|deploy-branch-runs|bringing-up-approvers|delete-ruleset> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>]")
 	errRulesetDrift                      = xerrors.New("ruleset の宣言が branches.json・checks.json からずれています（make repo-settings-apply）")
 	errDrift                             = xerrors.New("宣言と実態がずれています")
 	errNoToken                           = xerrors.New("GITHUB_TOKEN がありません（gh auth login でログインするか、GITHUB_TOKEN を渡してください）")
@@ -100,6 +102,7 @@ const (
 	subCreateDeployBranch = "create-deploy-branch"
 	subBranchCreated      = "deploy-branch-created"
 	subBranchRuns         = "deploy-branch-runs"
+	subApprovers          = "bringing-up-approvers"
 	subContract           = "contract"
 	subContractRemoval    = "contract-removal"
 )
@@ -113,7 +116,7 @@ var allowedFlags = map[string]map[string]bool{
 	"deploy-branch": {"env": true},
 	subDeleteLabels: {"repo": true}, subCreateLabels: {"repo": true}, subEnableWorkflows: {"repo": true},
 	subCreateDeployBranch: {"repo": true, "env": true}, "deploy-branch-exists": {"repo": true, "env": true},
-	subBranchCreated: {"repo": true, "env": true}, subBranchRuns: {"repo": true, "env": true},
+	subBranchCreated: {"repo": true, "env": true}, subBranchRuns: {"repo": true, "env": true}, subApprovers: {"repo": true},
 	"delete-ruleset": {"repo": true, "name": true},
 }
 
@@ -205,6 +208,11 @@ func dispatch(ctx context.Context, sub, root string, f runFlags, c githubClient,
 		return deployBranch(root, f.env, out)
 	case "deploy-branch-exists":
 		return runDeployBranchExists(ctx, root, c, f, out)
+	case subApprovers:
+		if f.repo == "" {
+			return errNoRepo
+		}
+		return checkApprovers(ctx, root, c, f.repo, out)
 	case subBranchCreated, subBranchRuns:
 		return runBranchCheck(ctx, sub, root, c, f, out)
 	case "delete-ruleset":
@@ -323,8 +331,10 @@ func runSetup(ctx context.Context, sub, root string, c githubClient, repo, env s
 // declarations は、検証を通った人の書く宣言と、生成し直した ruleset の宣言と、起動条件を生成し直した apply の
 // workflow。
 type declarations struct {
-	branches               branches
-	environments           []environment
+	branches     branches
+	environments []environment
+	// bringingUp は、立ち上げ中として名指された env（ADR-0603 決定49）。無ければ空。
+	bringingUp             string
 	vulnerabilityReporting bool
 	rulesets               []rulesetDecl
 	workflows              []workflowEdit
@@ -347,8 +357,11 @@ func readDeclarations(root string) (declarations, error) {
 	if err := validatePromotionOrder(b); err != nil {
 		return declarations{}, err
 	}
-	envs, err := readEnvironments(filepath.Join(root, environmentsFile))
+	envs, named, err := readEnvironments(filepath.Join(root, environmentsFile))
 	if err != nil {
+		return declarations{}, err
+	}
+	if err := checkNamedMark(b, named); err != nil {
 		return declarations{}, err
 	}
 	pvr, err := readVulnerabilityReporting(filepath.Join(root, vulnerabilityReportingFile))
@@ -416,7 +429,7 @@ func readDeclarations(root string) (declarations, error) {
 	if err != nil {
 		return declarations{}, err
 	}
-	return declarations{branches: b, environments: envs, vulnerabilityReporting: pvr, rulesets: rulesets, workflows: workflows, sets: sets, marks: marks, exprs: exprs, dependabotLabels: dependabotLabels, dependabotCooldowns: dependabotCooldowns}, nil
+	return declarations{branches: b, environments: envs, bringingUp: named, vulnerabilityReporting: pvr, rulesets: rulesets, workflows: workflows, sets: sets, marks: marks, exprs: exprs, dependabotLabels: dependabotLabels, dependabotCooldowns: dependabotCooldowns}, nil
 }
 
 // loadDesired は宣言からあるべき実態を組みます。生成する区間がずれていればエラーにします
@@ -437,8 +450,15 @@ func loadDesired(root string) (desired, error) {
 		}
 		want.Rulesets = append(want.Rulesets, desiredRuleset{Name: r.spec.name, Body: body})
 	}
+	if d, ok := decl.branches.DeployForEnv(decl.bringingUp); ok && decl.bringingUp != "" {
+		want.BringingUp = &d
+	}
 	for _, e := range decl.environments {
-		want.Envs = append(want.Envs, desiredEnv{Name: e.Name, Patterns: environmentPatterns(decl.branches, e), Reviewers: e.Reviewers != nil})
+		de := desiredEnv{Name: e.Name, Patterns: environmentPatterns(decl.branches, e), Reviewers: e.Reviewers != nil || e.BringingUpReviewers != nil}
+		if want.BringingUp != nil && (e.DeployFrom == deployFromProtected || e.DeployFrom == deployFromProtectedPR) {
+			de.Withheld = want.BringingUp.Branch
+		}
+		want.Envs = append(want.Envs, de)
 	}
 	return want, nil
 }
@@ -534,6 +554,15 @@ func drift(ctx context.Context, root string, c githubClient, repo string, out io
 	for _, u := range unobserved {
 		fmt.Fprintf(out, "⚠️ 突合の対象外（観測できない）: %s\n", u)
 	}
+	stale, err := patternsWithoutBranch(c, repo, want, got)
+	if err != nil {
+		return err
+	}
+	findings = append(findings, stale...)
+	if held := d.withheld(); len(held) > 0 {
+		fmt.Fprintf(out, "🟡 立ち上げ中の env %s のブランチ %s を、作成を確かめるまで許していません（ずれには数えない）: %s\n",
+			want.BringingUp.Env, want.BringingUp.Branch, strings.Join(held, ", "))
+	}
 	exceptions := d.exceptions()
 	if total := len(findings) + len(exceptions); total > 0 {
 		fmt.Fprintf(out, "❌ %s: %s で宣言と実態のずれが %d 件あります\n", toolName, repo, total)
@@ -570,7 +599,8 @@ func drift(ctx context.Context, root string, c githubClient, repo string, out io
 }
 
 // syncSettings は drift と同じ差分を、only が指す側について GitHub への書き込みで解消します。
-// 要求はすべて組んでから送ります。宣言に無い ruleset と environment は消しません。
+// 要求はすべて組んでから送ります。ただし、立ち上げ中の env のデプロイブランチを許すパターンは、ほかの要求を送った後に作成を確かめて
+// から（[addWithheld]）、その ruleset はブランチを作ってから（[holdRuleset]）送ります。宣言に無い ruleset と environment は消しません。
 func syncSettings(ctx context.Context, root string, c githubClient, repo, only string, out io.Writer) error {
 	if only == onlyVulnerabilityReporting {
 		return syncVulnerabilityReporting(ctx, root, c, repo, out)
@@ -579,12 +609,14 @@ func syncSettings(ctx context.Context, root string, c githubClient, repo, only s
 	if err != nil {
 		return err
 	}
-	reqs := planRequests(d, want, repo, only)
-	for _, r := range reqs {
-		if err := c.do(ctx, r.Method, r.Path, r.Body, nil); err != nil {
+	if only == onlyRuleset {
+		if d, err = holdRuleset(c, repo, want, d, out); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "🔧 %s %s\n", r.Method, r.Path)
+	}
+	reqs := planRequests(d, want, repo, only)
+	if err := send(ctx, c, reqs, out); err != nil {
+		return err
 	}
 	if only == onlyRuleset && len(d.UndeclaredRulesets) > 0 {
 		fmt.Fprintf(out, "⚠️ 宣言に無い ruleset は消していません（make repo-settings-drift はこれをずれとして報せます）: %s\n", strings.Join(d.UndeclaredRulesets, ", "))
@@ -594,9 +626,22 @@ func syncSettings(ctx context.Context, root string, c githubClient, repo, only s
 	}
 	if len(reqs) == 0 {
 		fmt.Fprintf(out, "✅ %s: %s の %s へ送る要求はありません\n", toolName, repo, only)
-		return nil
+	} else {
+		fmt.Fprintf(out, "✅ %s: %s へ %d 件の要求を送りました。make repo-settings-drift で結果を確かめてください\n", toolName, repo, len(reqs))
 	}
-	fmt.Fprintf(out, "✅ %s: %s へ %d 件の要求を送りました。make repo-settings-drift で結果を確かめてください\n", toolName, repo, len(reqs))
+	if held := d.withheld(); only == onlyEnvironments && len(held) > 0 {
+		return addWithheld(ctx, root, c, repo, *want.BringingUp, held, out)
+	}
+	return nil
+}
+
+func send(ctx context.Context, c githubClient, reqs []request, out io.Writer) error {
+	for _, r := range reqs {
+		if err := c.do(ctx, r.Method, r.Path, r.Body, nil); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "🔧 %s %s\n", r.Method, r.Path)
+	}
 	return nil
 }
 

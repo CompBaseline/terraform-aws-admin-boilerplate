@@ -86,11 +86,7 @@ func splitRuns(l branchLife, runs []ghactions.Run) lifeRuns {
 // 1件でも在れば、それを名指して errStrayRuns。ADR-0603 決定49 の、立ち上げの承認者を外す前の確かめの材料で、外してよいかは
 // 判定しない。
 func checkBranchRuns(a ghactions.API, d branchdecl.DeployBranch, out io.Writer) error {
-	all, err := ghactions.Activities(a, d.Branch)
-	if err != nil {
-		return err
-	}
-	l, err := lifeOf(d.Branch, all)
+	l, err := readLife(a, d.Branch)
 	if err != nil {
 		return err
 	}

@@ -73,21 +73,30 @@ func (f createdFacts) problems() []string {
 //
 // 線の検証は root の clone の git の object も読むので、呼び手は先に fetch しておく。
 func checkCreatedBranch(ctx context.Context, root string, c githubClient, repo string, d branchdecl.DeployBranch, ops gitOps, out io.Writer) error {
-	f, err := readCreatedFacts(ctx, root, c, repo, d, ops)
+	sha, err := confirmCreated(ctx, root, c, repo, d, ops, out)
 	if err != nil {
 		return err
 	}
+	fmt.Fprintf(out, "✅ %s: %s は %s から作られたままで、ruleset は宣言どおり、apply の run は1件です。次は make setup-environments-apply\n",
+		toolName, d.Branch, sha)
+	return nil
+}
+
+// confirmCreated は [checkCreatedBranch] の確かめで、通れば作成した commit を返し、何も出しません。
+func confirmCreated(ctx context.Context, root string, c githubClient, repo string, d branchdecl.DeployBranch, ops gitOps, out io.Writer) (string, error) {
+	f, err := readCreatedFacts(ctx, root, c, repo, d, ops)
+	if err != nil {
+		return "", err
+	}
 	problems := f.problems()
 	if len(problems) == 0 {
-		fmt.Fprintf(out, "✅ %s: %s は %s から作られたままで、ruleset は宣言どおり、apply の run は1件です。次は make setup-environments-apply\n",
-			toolName, d.Branch, f.tip)
-		return nil
+		return f.tip, nil
 	}
 	for _, p := range problems {
 		fmt.Fprintf(out, "❌ %s\n", p)
 	}
 	writeRecreate(out, d.Branch, f)
-	return xerrors.Wrapf(errNotConfirmed, "%s: %d 件", d.Branch, len(problems))
+	return "", xerrors.Wrapf(errNotConfirmed, "%s: %d 件", d.Branch, len(problems))
 }
 
 // writeRecreate は、作り直してよいかと、作り直す前に管理者が消すものを出します。昇格の merge を受けたブランチは作り直せない。
@@ -124,11 +133,7 @@ func readCreatedFacts(ctx context.Context, root string, c githubClient, repo str
 	if f.applyFile, err = applyFileOf(root, d.Env); err != nil {
 		return f, err
 	}
-	all, err := ghactions.Activities(a, d.Branch)
-	if err != nil {
-		return f, err
-	}
-	if f.life, err = lifeOf(d.Branch, all); err != nil {
+	if f.life, err = readLife(a, d.Branch); err != nil {
 		return f, err
 	}
 	if f.pulls, err = ghactions.MergedPulls(a, d.Branch); err != nil || f.promoted() {
@@ -137,7 +142,15 @@ func readCreatedFacts(ctx context.Context, root string, c githubClient, repo str
 	if f.ruleset, err = rulesetProblems(ctx, root, c, repo, d.Branch); err != nil {
 		return f, err
 	}
-	if f.line, err = lineProblem(root, a, d, f.life.created.After, ops); err != nil {
+	// ruleset が効いていると分かった後に読み直す。前に読んだ記録では、その間の、保護の無い更新を見落とす。
+	if f.life, err = readLife(a, d.Branch); err != nil {
+		return f, err
+	}
+	def, err := defaultBranchOf(a)
+	if err != nil {
+		return f, err
+	}
+	if f.line, err = lineProblem(root, a, d, def, f.life.created.After, ops); err != nil {
 		return f, err
 	}
 	runs, err := ghactions.BranchRuns(a, d.Branch)
@@ -148,6 +161,14 @@ func readCreatedFacts(ctx context.Context, root string, c githubClient, repo str
 	// 先頭は最後に読む。ほかを読む間の更新は、activity に現れなくても、作成した commit との違いとして出る。
 	f.tip, err = ghactions.Tip(a, d.Branch)
 	return f, err
+}
+
+func readLife(a ghactions.API, branch string) (branchLife, error) {
+	all, err := ghactions.Activities(a, branch)
+	if err != nil {
+		return branchLife{}, err
+	}
+	return lifeOf(branch, all)
 }
 
 // applyFileOf は、root の木で、env の apply の environment を使う workflow のファイルを返します。ちょうど1件でなければ errNoApplyFile。
@@ -201,13 +222,9 @@ func rulesetProblems(ctx context.Context, root string, c githubClient, repo, bra
 	return out, nil
 }
 
-// lineProblem は、commit sha が、いまのデフォルトブランチの線で、昇格の head に求める検証（ADR-0603 決定31）を満たさない理由を返します。
+// lineProblem は、commit sha が、デフォルトブランチ def の線で、昇格の head に求める検証（ADR-0603 決定31）を満たさない理由を返します。
 // 読めないものが在れば、理由ではなく誤りを返す。
-func lineProblem(root string, a ghactions.API, d branchdecl.DeployBranch, sha string, ops gitOps) (error, error) {
-	def, err := defaultBranchOf(a)
-	if err != nil {
-		return nil, err
-	}
+func lineProblem(root string, a ghactions.API, d branchdecl.DeployBranch, def, sha string, ops gitOps) (error, error) {
 	if !d.FromLine(def) {
 		return xerrors.Wrapf(errSource, "デフォルトブランチ %s は %s へ変更を運ぶ線ではありません（from: %s）", def, d.Branch, strings.Join(d.From, ", ")), nil
 	}

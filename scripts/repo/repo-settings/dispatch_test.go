@@ -74,6 +74,7 @@ func Test_dispatch(t *testing.T) {
 		"deploy-branch-created に repo が無い": {subBranchCreated, runFlags{env: "admin"}, errNoRepo},
 		"deploy-branch-runs に env が無い":     {subBranchRuns, runFlags{repo: repo}, errDeployEnvArg},
 		"deploy-branch-runs の env が宣言に無い":  {subBranchRuns, runFlags{repo: repo, env: "nope"}, errNoDeployEnv},
+		"bringing-up-approvers に repo が無い": {subApprovers, runFlags{}, errNoRepo},
 		"delete-ruleset に name が無い":        {"delete-ruleset", runFlags{repo: repo}, errUsage},
 		"create-labels に repo が無い":         {subCreateLabels, runFlags{}, errNoRepo},
 	} {

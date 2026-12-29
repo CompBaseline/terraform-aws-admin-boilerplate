@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/bringup"
@@ -13,7 +17,11 @@ import (
 	"scripts/lib/xerrors"
 )
 
-var errPlanRow = xerrors.New("env の plan を、線の Pull Request が必須としません")
+var (
+	errPlanRow       = xerrors.New("env の plan を、線の Pull Request が必須としません")
+	errNotBringingUp = xerrors.New("立ち上げ中の env ではありません（ADR-0603 決定49）")
+	errApprovers     = xerrors.New("立ち上げの承認者が揃っていません（make setup-environments-apply）")
+)
 
 // unplacedMarked は、足している途中の印（bringing_up）が付き、木に root がどちらも無い env を返します。無ければ空。ADR-0603 決定12
 // の例外と、deployment-identity の root をまだ求めないことは、この env だけに当たる。
@@ -92,19 +100,106 @@ func planContextNames(env string) []string {
 	return []string{"plan-" + env + "-" + string(cientry.RootIdentity), "plan-" + env + "-" + string(cientry.RootWorkload)}
 }
 
-// rejectBringingUpReviewers は、足している間だけの承認者の宣言（[bringup.ReviewersKey]）を拒みます。適用と実態との突合がこの鍵を
-// 扱わないので、通すと、宣言だけが在って効かない承認者になる。
-func rejectBringingUpReviewers(path string) error {
+// approverRoles は、env の role のうち、env のデプロイブランチからだけ引き受けられるもの（ADR-0602 決定14）を返します。立ち上げの間は、
+// この role の environment の全部に承認者を置く（ADR-0603 決定49）。
+func approverRoles(env string) []string {
+	return slices.DeleteFunc(cientry.RolesFor(env), func(role string) bool { return isPullRequestSuffix("-" + role) })
+}
+
+// approverEnvironments は、[approverRoles] の role の environment の名前を返します。
+func approverEnvironments(env string) []string {
+	var out []string
+	for _, role := range approverRoles(env) {
+		out = append(out, env+"-"+role)
+	}
+	return out
+}
+
+// checkBringingUpReviewers は、path の宣言が立ち上げ中の env を名指すなら、その承認者の鍵（[bringup.ReviewersKey]）が、承認者を置く
+// environment（[approverEnvironments]）のちょうど全部に在ることを確かめ、名指された env を返します。名指しが無ければ空。
+func checkBringingUpReviewers(path string, envs []environment) (string, error) {
 	src, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
-		return xerrors.Wrapf(err, readFailedFormat, path)
+		return "", xerrors.Wrapf(err, readFailedFormat, path)
 	}
 	named, err := bringup.NamedEnv(src)
 	if err != nil {
-		return xerrors.Wrapf(errDeclaration, "%s: %v", path, err)
+		return "", xerrors.Wrapf(errDeclaration, "%s: %v", path, err)
 	}
-	if named != "" {
-		return xerrors.Wrapf(errDeclaration, "%s: %s（env %s）を適用する道具がありません。外してください", path, bringup.ReviewersKey, named)
+	if named == "" {
+		return "", nil
+	}
+	want := approverEnvironments(named)
+	var problems []string
+	for _, e := range envs {
+		has, wanted := e.BringingUpReviewers != nil, slices.Contains(want, e.Name)
+		switch {
+		case has && !wanted:
+			problems = append(problems, e.Name+" には書けません")
+		case !has && wanted:
+			problems = append(problems, e.Name+" にありません")
+		}
+		want = slices.DeleteFunc(want, func(name string) bool { return name == e.Name })
+	}
+	for _, name := range want {
+		problems = append(problems, environmentLabel+name+" の宣言がありません")
+	}
+	if len(problems) > 0 {
+		return "", xerrors.Wrapf(errDeclaration, "%s: env %s の %s が揃っていません: %s", path, named, bringup.ReviewersKey, strings.Join(problems, "; "))
+	}
+	return named, nil
+}
+
+// checkNamedMark は、足している途中の印（bringing_up）の付いた env が在るなら、それを named が名指すことを確かめます。逆は求めない ——
+// admin は印を持てず、印を外した後も承認者は残る（ADR-0603 決定49・50）。
+func checkNamedMark(b branches, named string) error {
+	if d, ok := b.BringingUp(); ok && d.Env != named {
+		return xerrors.Wrapf(errDeclaration, "足している途中の印の付いた env %s を、%s の %s が名指していません（名指し: %q）", d.Env, environmentsFile, bringup.ReviewersKey, named)
 	}
 	return nil
+}
+
+// checkApprovers は、宣言が名指す立ち上げ中の env について、承認者を置く environment の実態が宣言どおりであることを、読み取りだけで
+// 確かめます。role もブランチも要らない —— 承認者は、そのどちらよりも前に置く（ADR-0603 決定49）。
+func checkApprovers(ctx context.Context, root string, c githubClient, repo string, out io.Writer) error {
+	want, err := loadDesired(root)
+	if err != nil {
+		return err
+	}
+	if want.BringingUp == nil {
+		return xerrors.Wrapf(errNotBringingUp, "%s に %s がありません", environmentsFile, bringup.ReviewersKey)
+	}
+	if want.OwnerID, err = fetchOwner(ctx, c, repo); err != nil {
+		return err
+	}
+	envs, err := fetchEnvironments(ctx, c, repo)
+	if err != nil {
+		return err
+	}
+	problems := approverProblems(want, envs)
+	for _, p := range problems {
+		fmt.Fprintf(out, "❌ %s\n", p)
+	}
+	if len(problems) > 0 {
+		return xerrors.Wrapf(errApprovers, "env %s: %d 件", want.BringingUp.Env, len(problems))
+	}
+	names := approverEnvironments(want.BringingUp.Env)
+	fmt.Fprintf(out, "✅ %s: 立ち上げ中の env %s の environment %d 件（%s）の承認者は、リポジトリの所有者だけです\n",
+		toolName, want.BringingUp.Env, len(names), strings.Join(names, "・"))
+	return nil
+}
+
+// approverProblems は、立ち上げ中の env の、承認者を置く environment の、宣言と実態 got の違いを返します。
+func approverProblems(want desired, got map[string]liveEnv) []string {
+	names := approverEnvironments(want.BringingUp.Env)
+	var out []string
+	for _, e := range want.Envs {
+		if !slices.Contains(names, e.Name) {
+			continue
+		}
+		for _, f := range diffEnv(e, got, want.OwnerID).Findings {
+			out = append(out, environmentLabel+e.Name+": "+f)
+		}
+	}
+	return out
 }

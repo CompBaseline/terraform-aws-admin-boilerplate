@@ -276,11 +276,16 @@ func suitePath(a ghactions.API, paths map[int64]string, id int64) (string, error
 // trustedFiles は、trustedRoot が commit から書き出す宣言。
 var trustedFiles = []string{branchesFile, checksdecl.File}
 
-// trustedRoot は、手元の clone dir の commit sha の宣言（trustedFiles）と、workflowsDir の直下の workflow（git ls-tree を
+// trustedRoot は、[commitRoot] で trustedFiles を書き出します。
+func trustedRoot(run func(dir string, args ...string) (string, error), dir, sha string) (string, func(), error) {
+	return commitRoot(run, dir, sha, trustedFiles)
+}
+
+// commitRoot は、手元の clone dir の commit sha のファイル decls と、workflowsDir の直下の workflow（git ls-tree を
 // 再帰せずに読んだ項目のうち、mode が 100644 か 100755（通常のファイルの blob）で、.yaml か .yml のもの）を、git の object
 // から一時ディレクトリへ書き出し、その置き場と後片付けを返します。作業ツリーは読まない。object が無ければ（fetch していない）
 // 失敗する。大文字小文字だけが違う2つの path は、同じファイルへ書かれうるので失敗にし、既に在るファイルは上書きしない。
-func trustedRoot(run func(dir string, args ...string) (string, error), dir, sha string) (string, func(), error) {
+func commitRoot(run func(dir string, args ...string) (string, error), dir, sha string, decls []string) (string, func(), error) {
 	if !sourceSHAFormat.MatchString(sha) {
 		return "", nil, xerrors.Wrapf(errSourceGit, "信頼する commit %q が完全な SHA ではありません", sha)
 	}
@@ -289,7 +294,7 @@ func trustedRoot(run func(dir string, args ...string) (string, error), dir, sha 
 		return "", nil, xerrors.Wrap(err, "一時ディレクトリの作成")
 	}
 	files := map[string]string{}
-	for _, f := range trustedFiles {
+	for _, f := range decls {
 		files[f] = sha + ":" + f
 	}
 	listing, err := run(dir, "ls-tree", "-z", sha, "--", workflowsDir+"/")
