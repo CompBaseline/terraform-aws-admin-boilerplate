@@ -23,20 +23,17 @@ const (
 	namedDev         = `[{"name": "dev-apply", "bringing_up_reviewers": ["repository-owner"]}]`
 )
 
-// swapped は、宣言の from を to に替えた木。from が無ければ落とす。
 func swapped(t *testing.T, tr tree, from, to string) tree {
 	t.Helper()
 	require.Contains(t, tr[branchesPath], from)
 	return tr.with(branchesPath, strings.Replace(tr[branchesPath], from, to, 1))
 }
 
-// markedTree は、develop に印を付け、dev を名指す木。
 func markedTree(t *testing.T) tree {
 	t.Helper()
 	return swapped(t, baseTree(), plainDevelop, markedDevelop).with(environmentsPath, namedDev)
 }
 
-// withoutDevelop は、develop の宣言の無い木。prd の先行は admin に移す。
 func withoutDevelop(t *testing.T) tree {
 	t.Helper()
 	tr := swapped(t, baseTree(), "    "+plainDevelop+"\n", "")
@@ -288,7 +285,7 @@ func wasAccepted(base, merge, exists []bool, buildOK, judgeOK bool) bool {
 	return n > 0 && buildOK && judgeOK
 }
 
-// Test_marks_notWeaker は、印の無い宣言の組のすべてで、いまの判定が通すものを、印を読まない判定も通すことを確かめます。
+// Test_marks_notWeaker は、印の無い宣言の組のすべてで、[report] が通すものと、[wasAccepted] が通すものが一致することを確かめます。
 func Test_marks_notWeaker(t *testing.T) {
 	t.Parallel()
 	names := []string{"admin", "develop"}

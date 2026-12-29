@@ -62,6 +62,8 @@ func Test_remoteEnv(t *testing.T) {
 func Test_realExec_token(t *testing.T) {
 	t.Setenv("GH_TOKEN", "secret-a")
 	t.Setenv("GITHUB_TOKEN", "secret-b")
+	t.Setenv("MAKEFLAGS", " -- GH_TOKEN=secret-c")
+	t.Setenv("MFLAGS", "secret-d")
 
 	bin := filepath.Join(t.TempDir(), "tool")
 	fakeexec.Write(t, bin, "#!/bin/sh\nenv\n", 0o700)
@@ -87,6 +89,8 @@ func Test_realBuild_token(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GH_TOKEN", "secret-a")
 	t.Setenv("GITHUB_TOKEN", "secret-b")
+	t.Setenv("MAKEFLAGS", " -- GH_TOKEN=secret-c")
+	t.Setenv("MFLAGS", "secret-d")
 	src := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(src, "scripts", "release", toolOrder), 0o750))
 	require.NoError(t, realBuild(src, toolOrder, filepath.Join(t.TempDir(), "o")))
@@ -104,6 +108,13 @@ func Test_parseRefs(t *testing.T) {
 		got, err := parseRefs(sha1s+"\trefs/heads/a\n"+sha2s+"\trefs/heads/release/v1.0.0\n", "\t", headsPrefix)
 		require.NoError(t, err)
 		assert.Equal(t, map[string]string{"a": sha1s, "release/v1.0.0": sha2s}, got)
+	})
+
+	t.Run("git が名前に許す ASCII の外の空白は読む", func(t *testing.T) {
+		t.Parallel()
+		got, err := parseRefs(sha1s+"\trefs/heads/作業\u3000中\n", "\t", headsPrefix)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"作業\u3000中": sha1s}, got)
 	})
 
 	for name, out := range map[string]string{
@@ -132,7 +143,7 @@ func Test_notRefRune(t *testing.T) {
 	for _, r := range " \t\r\x00\x7f" {
 		assert.True(t, notRefRune(r), "%q", r)
 	}
-	for _, r := range "a/-._あ" {
+	for _, r := range "a/-._あ\u00a0\u3000" {
 		assert.False(t, notRefRune(r), "%q", r)
 	}
 }
@@ -157,7 +168,6 @@ func FuzzParseRefs(f *testing.F) {
 	})
 }
 
-// refsDeps は、remote の一覧と手元の一覧を固定した deps。
 func refsDeps(remote string, remoteErr error, local string, localErr error) deps {
 	return deps{
 		lsRemote: func(string) ([]byte, error) { return []byte(remote), remoteErr },

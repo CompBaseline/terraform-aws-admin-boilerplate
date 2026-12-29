@@ -235,7 +235,6 @@ func okTools() *fakeTools {
 func (f *fakeTools) deps() deps {
 	return deps{
 		git: realGit,
-		// remote は、手元の参照と同じ先頭を持つものとする。
 		lsRemote: func(dir string) ([]byte, error) {
 			return realGit(dir, "for-each-ref", "--format=%(objectname)%09refs/heads/%(refname:lstrip=3)", originPrefix)
 		},

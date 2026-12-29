@@ -813,7 +813,6 @@ func TestParseTag(t *testing.T) {
 	}
 }
 
-// Test_bringingUp は、足している途中の env の印の読み取りと、印を持てる entry の規則を確かめます。
 func Test_bringingUp(t *testing.T) {
 	t.Parallel()
 	const tail = `], "lines": {"release": "release/", "hotfix": "hotfix/"}, "line_version": "v<major>.<minor>.<patch>", "revert": "revert/"}`

@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"unicode"
 
 	"scripts/lib/gitenv"
 	"scripts/lib/xerrors"
@@ -95,7 +94,7 @@ func localBranches(d deps, dir string) (map[string]string, error) {
 	return refs, nil
 }
 
-// parseRefs は、`<SHA><sep><prefix><名前>` の行の一覧を読みます。読めない行、空白か制御文字を含む名前、改行で終わらない
+// parseRefs は、`<SHA><sep><prefix><名前>` の行の一覧を読みます。読めない行、ASCII の空白か制御文字を含む名前、改行で終わらない
 // 一覧（名前の途中で切れていても見分けられない）、同じ名前の重複、0件は errRemote。
 func parseRefs(out, sep, prefix string) (map[string]string, error) {
 	body, ok := strings.CutSuffix(out, "\n")
@@ -117,8 +116,8 @@ func parseRefs(out, sep, prefix string) (map[string]string, error) {
 	return refs, nil
 }
 
-// notRefRune は、r が、git の ref の名前に現れない空白か制御文字かを返します。
-func notRefRune(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
+// notRefRune は、r が、git check-ref-format の拒む ASCII の空白か制御文字かを返します。ASCII の外の空白は、git が名前に許す。
+func notRefRune(r rune) bool { return r <= ' ' || r == 0x7f }
 
 // agreedTips は、names のうち remote に在るブランチの先頭を返します。names のどれかの有無か SHA が、手元の参照と違えば
 // errRemote（ADR-0603 決定50）。

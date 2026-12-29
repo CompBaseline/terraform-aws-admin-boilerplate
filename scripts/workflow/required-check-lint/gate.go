@@ -1261,7 +1261,7 @@ func planContexts(decl checksdecl.Decl, checksPath string) (map[string]bool, []l
 // 入口ごとに、その context が contexts に無いか、同じ workflow にその名前の判定の job が無ければ違反を返します。
 func unjudgedPlanFindings(d wfDoc, j wfJob, contexts map[string]bool, checksPath string) []lintreport.Finding {
 	var findings []lintreport.Finding
-	for _, ctx := range planEntries(d, j) {
+	for _, ctx := range planEntries(j) {
 		switch {
 		case !contexts[ctx]:
 			findings = append(findings, lintreport.Finding{
@@ -1284,7 +1284,7 @@ func unjudgedPlanFindings(d wfDoc, j wfJob, contexts map[string]bool, checksPath
 func planJudgeJobFindings(d wfDoc, j wfJob, download gomodules.Download) []lintreport.Finding {
 	var bodies []string
 	for _, other := range d.jobs {
-		if other.id != j.id && slices.Contains(planEntries(d, other), j.id) {
+		if other.id != j.id && slices.Contains(soundPlanEntries(d, other), j.id) {
 			bodies = append(bodies, other.id)
 		}
 	}
@@ -1342,17 +1342,26 @@ func sourceEnvFindings(file, id string, st *yaml.Node) []lintreport.Finding {
 	return []lintreport.Finding{{File: file, Line: line, Message: fmt.Sprintf("出所の検査の job `%s` の `%s` の step の env は、%s だけにします", id, sourceRun, strings.Join(want, "、"))}}
 }
 
-// planEntries は、job の steps のうち、run: の全体が plan の入口だけ（`make ci-plan-<x> RUNNER_MODE=host`）で、if: も
-// continue-on-error: も shell: も持たない step の `plan-<x>` を返します。ほかのコマンドの引数や表示の中の入口の名前と、条件で
-// 省かれうるか失敗を無視する step、shell を替えうる step（job か workflow d の defaults: を含む）は数えない —— plan を走らせずに
-// 本体の job が成功しうる。
-func planEntries(d wfDoc, j wfJob) []string {
+// planEntries は、job j の steps のうち、run: の全体が plan の入口だけ（`make ci-plan-<x>` と、ターゲットの前後のどちらかの
+// `RUNNER_MODE=host`）で、if: も continue-on-error: も持たない step の `plan-<x>` を返します。ほかのコマンドの引数や表示の中の
+// 入口の名前と、条件で省かれうるか失敗を無視する step は数えない。
+func planEntries(j wfJob) []string {
+	return planEntriesWithout(j, "if", continueOnErrorKey)
+}
+
+// soundPlanEntries は、[planEntries] のうち、走ったことを job の成功から言えるものを返します。shell: を持つ step と、job か
+// workflow d が defaults: を持つときの全部を除く —— 中身を走らせない shell に替えると、plan を走らせずに job が成功しうる。
+func soundPlanEntries(d wfDoc, j wfJob) []string {
 	if k, _ := yamlnode.Lookup(d.root, defaultsKey); k != nil {
 		return nil
 	}
 	if k, _ := j.get(defaultsKey); k != nil {
 		return nil
 	}
+	return planEntriesWithout(j, "if", continueOnErrorKey, "shell")
+}
+
+func planEntriesWithout(j wfJob, keys ...string) []string {
 	_, steps := j.get("steps")
 	if steps == nil || steps.Kind != yaml.SequenceNode {
 		return nil
@@ -1363,7 +1372,7 @@ func planEntries(d wfDoc, j wfJob) []string {
 		if r == nil || r.Kind != yaml.ScalarNode {
 			continue
 		}
-		if slices.ContainsFunc([]string{"if", continueOnErrorKey, "shell"}, func(key string) bool {
+		if slices.ContainsFunc(keys, func(key string) bool {
 			k, _ := yamlnode.Lookup(st, key)
 			return k != nil
 		}) {

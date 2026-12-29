@@ -18,7 +18,6 @@ import (
 	"scripts/lib/testenv"
 )
 
-// planRow は、env dev の plan の検査を、線の Pull Request が必須とする形で返します。
 func planRow() checksdecl.Check {
 	yes := true
 	return checksdecl.Check{

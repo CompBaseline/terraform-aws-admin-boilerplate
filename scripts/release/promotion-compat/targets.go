@@ -22,11 +22,10 @@ func (s state) String() string {
 	return [...]string{"宣言なし", "印なし", "印つき"}[s]
 }
 
-// outcome は、対象1つの扱い。
 type outcome int
 
 const (
-	// refused は、その組み合わせを認めないこと。ゼロ値なので、決めていない対象は拒否になる。
+	// refused はゼロ値なので、扱いを決めずに返した対象は拒否になる。
 	refused outcome = iota
 	examined
 	leftOut
@@ -47,7 +46,7 @@ func decide(base, merge state, exists bool) outcome {
 	}
 }
 
-// target は、照らすデプロイブランチ1つ。reason は、検査しない対象の扱いの理由。tip と scripts は、検査する対象だけが持つ。
+// target は、照らすデプロイブランチ1つ。reason は、検査しない対象の扱いの理由。tip は、ブランチが在れば持ち、scripts は、検査する対象だけが持つ。
 type target struct {
 	branch, env, tip, scripts string
 	outcome                   outcome

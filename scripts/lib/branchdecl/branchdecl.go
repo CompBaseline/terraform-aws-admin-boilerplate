@@ -270,7 +270,6 @@ var (
 	ErrEmpty = xerrors.New("宣言が1件もありません")
 )
 
-// bringingUpKey は、足している途中の env の印の鍵。
 const bringingUpKey = "bringing_up"
 
 var branchKeys = map[string]bool{
@@ -294,8 +293,8 @@ func Read(path string) (Branches, error) {
 	return b, nil
 }
 
-// rejectLooseValues は、after の null と、true でない bringing_up を拒みます。どちらも encoding/json が省略と同じ値にするため、
-// 字面で確かめる。
+// rejectLooseValues は、after の null と、書かれた bringing_up の true でない値を拒みます。after の null と、bringing_up の null・false は、
+// 型に読んだ後では省略と区別できないので、JSON の値を直接確かめる。
 func rejectLooseValues(path string) error {
 	src, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {

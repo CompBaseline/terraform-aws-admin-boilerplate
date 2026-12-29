@@ -33,8 +33,7 @@ func unplacedMarked(root string, b branches) (string, error) {
 }
 
 // checkPlanRows は、デプロイブランチの env ごとに、checks.json がその env の plan を線の Pull Request で必須とすることを
-// 確かめます（ADR-0603 決定12）。unplaced（[unplacedMarked]）だけは、逆に、plan の検査が無いことを求める —— plan の role が
-// まだ無く、成功しえない。
+// 確かめます（ADR-0603 決定12）。unplaced（[unplacedMarked]）だけは、逆に、plan の検査が無いことを求める。
 func checkPlanRows(b branches, checks checksdecl.Decl, unplaced string) error {
 	for _, d := range b.Deploy {
 		var rows []checksdecl.Check

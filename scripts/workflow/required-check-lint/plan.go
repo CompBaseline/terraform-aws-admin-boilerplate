@@ -18,7 +18,6 @@ import (
 // 成功として満たす。
 var absentRootKeys = []string{"runs-on", "timeout-minutes", "permissions", "steps"}
 
-// defaultsKey は、run: の shell と場所の既定を置く、workflow と job の key。
 const defaultsKey = "defaults"
 
 // absentRootRun は、root の無い env の plan の context を報告する job の、最後の step の run: の全体。
@@ -37,7 +36,7 @@ func planBodyFindings(in gateInput, byName map[string]wfDoc) []lintreport.Findin
 		}
 		var got []string
 		for _, j := range d.jobs {
-			got = append(got, planEntries(d, j)...)
+			got = append(got, soundPlanEntries(d, j)...)
 		}
 		slices.Sort(got)
 		if want := slices.Sorted(slices.Values(c.Contexts)); !slices.Equal(got, want) {
@@ -63,8 +62,8 @@ func absentRootFindings(in gateInput, docs []wfDoc) []lintreport.Finding {
 	return findings
 }
 
-// absentRootOf は、b の env の root の plan の context について [absentRootFindings] の検査をします。ruleset が求めない context は
-// 対象にしない。
+// absentRootOf は、b の env の root の plan の context について [absentRootFindings] の検査をします。印の有無は、ruleset がその context を
+// 求めるときだけ見て、job の形は、同じ名前の job が在れば必ず見る。
 func absentRootOf(in gateInput, docs []wfDoc, b branchdecl.DeployBranch, root cientry.Root) []lintreport.Finding {
 	name := "plan-" + b.Env + "-" + string(root)
 	var findings []lintreport.Finding

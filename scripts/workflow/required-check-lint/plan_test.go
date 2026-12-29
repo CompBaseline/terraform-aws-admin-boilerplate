@@ -43,7 +43,6 @@ jobs:
 
 // editorconfig-checker-enable
 
-// hardenedGate は、absentGate の job の先頭に、egress の生成する三つ組を置いたもの。
 func hardenedGate(t *testing.T) string {
 	t.Helper()
 	triple := harden.Render("        uses: bullfrogsec/bullfrog@"+strings.Repeat("0", 40)+" # v0.0.0", []string{"        with:", "          egress-policy: block"})
@@ -115,6 +114,12 @@ func Test_absentRootFindings(t *testing.T) {
 	t.Run("egress の生成した三つ組を前に持っても違反なし", func(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, messages(absentRootFindings(input(true), docs(t, hardenedGate(t)))))
+	})
+
+	t.Run("前の3つの step のどれかが三つ組と違えば違反", func(t *testing.T) {
+		t.Parallel()
+		src := edit(t, hardenedGate(t), harden.Recovery()[0], "      - name: Other")
+		assert.Contains(t, messages(absentRootFindings(input(true), docs(t, src))), "最後の step の前に置けるのは")
 	})
 
 	t.Run("三つ組の後ろに step を足せば違反", func(t *testing.T) {

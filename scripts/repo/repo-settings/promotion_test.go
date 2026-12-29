@@ -343,7 +343,6 @@ func reporterRoutes(t *testing.T, r reporterRepo, runs []checkRunFixture, suites
 	return routes
 }
 
-// expectedRuns は、4つの context をそれぞれ期待する workflow が報告し、関係の無い check run も1つ持つ一覧。
 var expectedRuns = []checkRunFixture{
 	{1, "line-gate", githubActionsAppID, 100},
 	{2, "deploy-source-check-admin", githubActionsAppID, 200},
