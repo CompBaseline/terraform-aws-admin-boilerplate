@@ -48,9 +48,14 @@ func (p part) list(key string) []string {
 
 // setList は、1行で書いた key の一覧を values に替えます。
 func (p *part) setList(key string, values []string) error {
+	list := `[]`
+	if len(values) != 0 {
+		list = `["` + strings.Join(values, `", "`) + `"]`
+	}
+
 	for i, l := range p.body {
 		if strings.HasPrefix(l, key+" = [") && strings.HasSuffix(l, "]") {
-			p.body[i] = key + ` = ["` + strings.Join(values, `", "`) + `"]`
+			p.body[i] = key + " = " + list
 
 			return nil
 		}
@@ -234,12 +239,7 @@ func editEgress(src string, members []string, gone func(string) bool, used map[s
 		return "", err
 	}
 
-	out := slices.Clone(head)
-	for _, p := range parts {
-		out = append(append(out, p.lead...), p.body...)
-	}
-
-	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", nil
+	return joinParts(head, parts), nil
 }
 
 // checkSections は、表の見出しがどれも読める形かを確かめます。読めない見出しは、前の表の中身に紛れます。
