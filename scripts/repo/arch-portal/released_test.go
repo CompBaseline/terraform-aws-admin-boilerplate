@@ -87,8 +87,8 @@ func goodRelease(t *testing.T) *fakeRelease {
 			"git remote get-url --all origin":                       "git@github.com:o/r.git\n",
 			"git remote get-url --push --all origin":                "git@github.com:o/r.git\n",
 			"gh repo view --json nameWithOwner --jq .nameWithOwner": "o/r\n",
-			"git rev-parse --verify v1.2.4^{commit}":                relSHA + "\n",
-			"git rev-parse --verify v1.2.4^{tree}":                  relTree + "\n",
+			"git rev-parse --verify refs/tags/v1.2.4^{commit}":      relSHA + "\n",
+			"git rev-parse --verify refs/tags/v1.2.4^{tree}":        relTree + "\n",
 		},
 	}
 }
@@ -152,7 +152,7 @@ func Test_runReleased(t *testing.T) {
 		t.Parallel()
 		f := goodRelease(t)
 		f.moved = map[string]string{"refs/tags/v1.2.4": otherSHA}
-		f.outputs["git rev-parse --verify v1.2.4^{commit}"] = otherSHA + "\n"
+		f.outputs["git rev-parse --verify refs/tags/v1.2.4^{commit}"] = otherSHA + "\n"
 		f.outputs[relAsset] = strings.ReplaceAll(f.outputs[relAsset], relSHA, otherSHA)
 		root, _, d := releasedDeps(t, f)
 		err := runReleased(d, relOut)

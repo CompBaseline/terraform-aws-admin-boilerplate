@@ -723,6 +723,18 @@ func assertNoneHint(t *testing.T, err, want error) {
 	}
 }
 
+// firstTagCalls は、v1.2.4 を打つ実行の calls から前の版の Release と記録の読み取りを除き、版を tag に替えて返します。
+func firstTagCalls(tag string, calls []string) []string {
+	want := []string{}
+	for _, c := range calls {
+		if c != previousViewCall && c != previousRecordCall {
+			want = append(want, strings.ReplaceAll(c, "v1.2.4", tag))
+		}
+	}
+
+	return want
+}
+
 //nolint:paralleltest // t.Chdir でプロセスの作業ディレクトリを変えるため並列化不可
 func Test_runTag(t *testing.T) {
 	// 作業ディレクトリを移さないので、t.Chdir を使う兄弟が終わった後で並列に走る。
@@ -770,14 +782,8 @@ func Test_runTag(t *testing.T) {
 			require.NoError(t, runTag(f.runner(), testDecl, []string{"-version", "v0.1.0", "-next", "none"}))
 
 			// 違うのは、前の版が無いのでその Release と記録を読まないことだけ。
-			want := []string{}
-			for _, c := range slices.Concat(beforeRecord, []string{tagListCall, recordCall, baseFetchCall, tipCall}, afterRecord,
-				[]string{releaseCreateCall, assetUploadCall, assetGetCall}) {
-				if c != previousViewCall && c != previousRecordCall {
-					want = append(want, strings.ReplaceAll(c, "v1.2.4", "v0.1.0"))
-				}
-			}
-			assert.Equal(t, want, f.calls)
+			assert.Equal(t, firstTagCalls("v0.1.0", slices.Concat(beforeRecord, []string{tagListCall, recordCall, baseFetchCall, tipCall}, afterRecord,
+				[]string{releaseCreateCall, assetUploadCall, assetGetCall})), f.calls)
 		})
 	})
 

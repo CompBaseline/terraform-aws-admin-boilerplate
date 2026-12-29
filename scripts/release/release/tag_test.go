@@ -39,12 +39,65 @@ func (f *fakeRunner) publishRelease() {
 	f.outputs[assetGetCall] = publishedRecord("v1.2.4", fakeSHA)
 }
 
-//nolint:paralleltest // t.Chdir を使うため並列化不可
-func Test_newTag(t *testing.T) {
-	patch := []string{"-bump", "patch", "-next", "minor"}
-	named := []string{"-version", "v1.2.4", "-next", "minor"}
-	tagWrites := []string{annotateTagCall, tagPushCall, releaseCreateCall, assetUploadCall, lineCreateCall, lineDefaultCall}
+// tagWrites は、新しい版 v1.2.4 を打ち、次の線 release/v1.3.0 を切る実行の、書き込みの全部。
+var tagWrites = []string{annotateTagCall, tagPushCall, releaseCreateCall, assetUploadCall, lineCreateCall, lineDefaultCall}
 
+// callsWith は、calls のうち prefixes のどれかで始まるものを、順のまま返す。
+func callsWith(calls []string, prefixes ...string) []string {
+	var got []string
+	for _, c := range calls {
+		if slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(c, p) }) {
+			got = append(got, c)
+		}
+	}
+
+	return got
+}
+
+// tagRetry は、1回目を first で落とし、between で間の変化を入れ、同じ引数で2回目を打つ場合。writes は2回目の書き込み。
+type tagRetry struct {
+	args    []string
+	first   func(f *fakeRunner)
+	between func(f *fakeRunner)
+	want    error
+	guide   string
+	writes  []string
+}
+
+func (tc tagRetry) check(t *testing.T) {
+	t.Helper()
+	writeNote(t)
+	f := lineRunner()
+	f.errOn = map[string]error{releaseViewCall: ghNotFound()}
+	tc.first(f)
+	err := runTag(f.runner(), testDecl, tc.args)
+	require.ErrorIs(t, err, cmp.Or(f.recordErr, errFakeCommand))
+	stopped := cmp.Or(f.failOn, recordCall)
+	assert.Contains(t, f.calls, stopped)
+	assert.Equal(t, tagWrites[:slices.Index(tagWrites, stopped)+1], writes(f.calls), "1回目は、落とした段までを順に行う")
+
+	f.failOn, f.calls = "", nil
+	f.outputSeq[defaultReadCall] = lineRunner().outputSeq[defaultReadCall]
+	if tc.between != nil {
+		tc.between(f)
+	}
+	if _, ok := f.outputs[releaseViewCall]; ok {
+		f.errOn = nil
+	}
+
+	err = runTag(f.runner(), testDecl, tc.args)
+	if tc.want == nil {
+		require.NoError(t, err)
+	} else {
+		require.ErrorIs(t, err, tc.want)
+		assert.Contains(t, err.Error(), tc.guide)
+		assert.NotContains(t, f.calls, recordCall, "落ちる打ち直しは、記録の run を待たない")
+	}
+	assert.Equal(t, append([]string{}, tc.writes...), writes(f.calls))
+}
+
+//nolint:paralleltest // t.Chdir を使うため並列化不可
+func Test_newTag_firstMajor(t *testing.T) {
 	// v0.3.0 の Release と記録が揃った状態から、v1.0.0 を名指して打つ。
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
 	t.Run("最新が公開済みの v0.3.0 のとき、-version v1.0.0 -next minor が止まらずに v1.0.0 と release/v1.1.0 を作る", func(t *testing.T) {
@@ -63,14 +116,6 @@ func Test_newTag(t *testing.T) {
 
 		require.NoError(t, runTag(f.runner(), testDecl, []string{"-version", "v1.0.0", "-next", "minor"}))
 
-		var got []string
-		for _, c := range f.calls {
-			for _, p := range []string{"git tag", "git push", "gh release create", "gh release upload", "gh api --include", "gh repo edit"} {
-				if strings.HasPrefix(c, p) {
-					got = append(got, c)
-				}
-			}
-		}
 		assert.Equal(t, []string{
 			"git tag -a v1.0.0 " + fakeSHA + " --cleanup=verbatim -F .github/release/v1.0.0.md",
 			"git push --no-follow-tags origin refs/tags/v1.0.0:refs/tags/v1.0.0",
@@ -78,19 +123,17 @@ func Test_newTag(t *testing.T) {
 			"gh release upload v1.0.0 tmp/release/v1.0.0/release-record.json --repo o/r",
 			"gh api --include -X POST repos/o/r/git/refs -f ref=refs/heads/" + line + " -f sha=" + fakeSHA,
 			"gh repo edit o/r --default-branch " + line,
-		}, got)
+		}, callsWith(f.calls, "git tag", "git push", "gh release create", "gh release upload", "gh api --include", "gh repo edit"))
 		assert.Equal(t, publishedrelease.RemoteTag{Name: "v1.0.0", Object: tagObject, Commit: fakeSHA}, f.originTags["v1.0.0"])
 	})
+}
 
-	// 1回目を first で落とし、between で間の変化を入れ、同じ引数で2回目を打つ。writes は2回目の書き込み。
-	retries := map[string]struct {
-		args    []string
-		first   func(f *fakeRunner)
-		between func(f *fakeRunner)
-		want    error
-		guide   string
-		writes  []string
-	}{
+//nolint:paralleltest // t.Chdir を使うため並列化不可
+func Test_newTag(t *testing.T) {
+	patch := []string{"-bump", "patch", "-next", "minor"}
+	named := []string{"-version", "v1.2.4", "-next", "minor"}
+
+	retries := map[string]tagRetry{
 		"記録の未達の後は、同じ版を最初から打つ": {
 			args: patch, first: func(f *fakeRunner) { f.recordErr = errUnmet },
 			between: func(f *fakeRunner) { f.recordErr = nil }, writes: tagWrites,
@@ -145,34 +188,7 @@ func Test_newTag(t *testing.T) {
 	for name, tc := range retries {
 		//nolint:paralleltest // t.Chdir を使うため並列化不可
 		t.Run(name, func(t *testing.T) {
-			writeNote(t)
-			f := lineRunner()
-			f.errOn = map[string]error{releaseViewCall: ghNotFound()}
-			tc.first(f)
-			err := runTag(f.runner(), testDecl, tc.args)
-			require.ErrorIs(t, err, cmp.Or(f.recordErr, errFakeCommand))
-			stopped := cmp.Or(f.failOn, recordCall)
-			assert.Contains(t, f.calls, stopped)
-			assert.Equal(t, tagWrites[:slices.Index(tagWrites, stopped)+1], writes(f.calls), "1回目は、落とした段までを順に行う")
-
-			f.failOn, f.calls = "", nil
-			f.outputSeq[defaultReadCall] = lineRunner().outputSeq[defaultReadCall]
-			if tc.between != nil {
-				tc.between(f)
-			}
-			if _, ok := f.outputs[releaseViewCall]; ok {
-				f.errOn = nil
-			}
-
-			err = runTag(f.runner(), testDecl, tc.args)
-			if tc.want == nil {
-				require.NoError(t, err)
-			} else {
-				require.ErrorIs(t, err, tc.want)
-				assert.Contains(t, err.Error(), tc.guide)
-				assert.NotContains(t, f.calls, recordCall, "落ちる打ち直しは、記録の run を待たない")
-			}
-			assert.Equal(t, append([]string{}, tc.writes...), writes(f.calls))
+			tc.check(t)
 		})
 	}
 
@@ -448,6 +464,15 @@ func Test_resolveNext(t *testing.T) {
 		_, err := resolveNext(taggableRunner().runner(), "hotfix")
 		require.ErrorIs(t, err, errUnknownBump)
 	})
+}
+
+func Test_existsError(t *testing.T) {
+	t.Parallel()
+
+	err := existsError("v1.2.4")
+	require.ErrorIs(t, err, errVersionExists)
+	assert.Contains(t, err.Error(), "make tag-resume VERSION=v1.2.4、")
+	assert.Contains(t, err.Error(), "make tag-line-resume VERSION=v1.2.4 NEXT=")
 }
 
 func Test_resolveExplicit(t *testing.T) {
@@ -1044,7 +1069,7 @@ func TestTagWithGit(t *testing.T) {
 	t.Run("タグに署名する端末でも、新しく打つタグと手元に残ったタグの両方を push する", func(t *testing.T) {
 		r, sha := tagRepo(t)
 		key := filepath.Join(t.TempDir(), "key")
-		out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput()
+		out, err := exec.CommandContext(t.Context(), "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput()
 		require.NoError(t, err, string(out))
 		gitIn(t, ".", "config", "gpg.format", "ssh")
 		gitIn(t, ".", "config", "user.signingkey", key+".pub")
