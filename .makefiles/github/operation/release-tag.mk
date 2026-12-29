@@ -6,6 +6,7 @@
 # 管理側の usecase ごとの必須の検査の記録が達成でなければタグを打たない（ADR-0601 決定25。手順は docs/setup/release.md）。
 # タグと Release の後に、同じ commit から NEXT の種別で上げた次の release の線を切り、既定のブランチにする（NEXT=none は切らない）。
 # 線は GitHub の refs API で新しく作る（既に在る ref は更新しない）。
+# 最新のタグの Release か記録が欠けていれば、次のタグを打たない。揃えられないときだけ、tag-version に ABANDON=<その版> を足して進む。
 
 .PHONY: tag-patch ## 必須の検査の記録が達成ならリリースタグ(vX.Y.Z+1)を作成し、次の線を切る (NEXT=patch|minor|major|none)
 .PHONY: tag-minor ## 必須の検査の記録が達成ならリリースタグ(vX.Y+1.0)を作成し、次の線を切る (NEXT=patch|minor|major|none)
@@ -17,14 +18,15 @@
 # host(release/release): git,github — ホストの認証で tag を push し、gh で release を作る
 RELEASE_TOOL = $(call RUN_SCRIPT_HOST,release/release,$(1))
 
-# 環境に残った VERSION・NEXT で取り消しの効かないタグを打ったり線を切ったりしないため、コマンドラインの値だけを、make で
-# 展開せずにそのまま渡す。RELEASE_NEXT・RELEASE_TAG_VERSION をコマンドラインで与えても、override がそれを退ける。
-# コマンドラインの NEXT・VERSION そのものは、make が展開した値になるので recipe の環境へ渡さない。GNU Make 3.81 は
+# 環境に残った VERSION・NEXT・ABANDON で取り消しの効かないタグを打ったり線を切ったりしないため、コマンドラインの値だけを、make で
+# 展開せずにそのまま渡す。RELEASE_NEXT・RELEASE_TAG_VERSION・RELEASE_ABANDON をコマンドラインで与えても、override がそれを退ける。
+# コマンドラインの NEXT・VERSION・ABANDON そのものは、make が展開した値になるので recipe の環境へ渡さない。GNU Make 3.81 は
 # 対象ごとの `override export`・`unexport` を読めないので、export と unexport は全体に置く。
-export RELEASE_NEXT RELEASE_TAG_VERSION
-unexport NEXT VERSION
+export RELEASE_NEXT RELEASE_TAG_VERSION RELEASE_ABANDON
+unexport NEXT VERSION ABANDON
 tag-patch tag-minor tag-major tag-version tag-line-resume: override RELEASE_NEXT = $(if $(filter command line,$(origin NEXT)),$(value NEXT))
 tag-version tag-resume tag-line-resume: override RELEASE_TAG_VERSION = $(if $(filter command line,$(origin VERSION)),$(value VERSION))
+tag-version: override RELEASE_ABANDON = $(if $(filter command line,$(origin ABANDON)),$(value ABANDON))
 
 tag-patch:
 	@$(call RELEASE_TOOL,tag -bump patch -next "$$RELEASE_NEXT")
@@ -36,7 +38,7 @@ tag-major:
 	@$(call RELEASE_TOOL,tag -bump major -next "$$RELEASE_NEXT")
 
 tag-version:
-	@$(call RELEASE_TOOL,tag -version "$$RELEASE_TAG_VERSION" -next "$$RELEASE_NEXT")
+	@$(call RELEASE_TOOL,tag -version "$$RELEASE_TAG_VERSION" -next "$$RELEASE_NEXT" $${RELEASE_ABANDON:+-abandon "$$RELEASE_ABANDON"})
 
 tag-resume:
 	@$(call RELEASE_TOOL,tag -resume "$$RELEASE_TAG_VERSION")

@@ -25,9 +25,9 @@ const (
 	pushURLCall     = "git remote get-url --push --all origin"
 	ghRepoCall      = "gh repo view --json nameWithOwner --jq .nameWithOwner"
 	tagRefCall      = "ls-remote " + tagRef
-	fetchTagsCall   = "fetch tags"
-	tagCommitCall   = "git rev-parse --verify v1.2.4^{commit}"
-	tagTreeCall     = "git rev-parse --verify v1.2.4^{tree}"
+	fetchTagCall    = "fetch tag v1.2.4"
+	tagCommitCall   = "git rev-parse --verify refs/tags/v1.2.4^{commit}"
+	tagTreeCall     = "git rev-parse --verify refs/tags/v1.2.4^{tree}"
 	releaseViewCall = "gh release view v1.2.4 --repo o/r --json tagName,isDraft,assets"
 	releaseViewBody = `{"tagName":"v1.2.4","isDraft":false,"assets":[{"name":"release-record.json"}]}`
 	assetGetCall    = "gh release download v1.2.4 --repo o/r --pattern release-record.json --output -"
@@ -44,7 +44,7 @@ type fake struct {
 }
 
 func (f *fake) runner() Runner {
-	return Runner{Output: f.output, RemoteRef: f.remoteRef, FetchTags: f.fetchTags}
+	return Runner{Output: f.output, RemoteRef: f.remoteRef, FetchTag: f.fetchTag}
 }
 
 func (f *fake) output(name string, args ...string) (string, error) {
@@ -62,10 +62,11 @@ func (f *fake) remoteRef(ref string) (string, bool, error) {
 	return sha, ok, f.errOn[call]
 }
 
-func (f *fake) fetchTags() error {
-	f.calls = append(f.calls, fetchTagsCall)
+func (f *fake) fetchTag(tag string) error {
+	call := "fetch tag " + tag
+	f.calls = append(f.calls, call)
 
-	return f.errOn[fetchTagsCall]
+	return f.errOn[call]
 }
 
 // metRecord は、版 release の、commit sha に結びつく記録の JSON を返す。met が偽なら行も未達にする。
@@ -118,7 +119,7 @@ func TestCheck(t *testing.T) {
 		assert.Equal(t, "o/r", repo)
 		assert.Equal(t, fakeSHA, sha)
 		assert.Equal(t, []string{
-			ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagsCall, tagCommitCall, tagTreeCall,
+			ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagCall, tagCommitCall, tagTreeCall,
 			releaseViewCall, assetGetCall,
 		}, f.calls)
 	})
@@ -129,7 +130,7 @@ func TestCheck(t *testing.T) {
 	}{
 		"origin にタグが無い":         {func(f *fake) { delete(f.refs, tagRef) }, ErrNoTag},
 		"origin のタグを照会できない":     {func(f *fake) { f.errOn[tagRefCall] = ErrRemoteRef }, ErrRemoteRef},
-		"手元のタグが origin と違う":     {func(f *fake) { f.outputs[tagCommitCall] = resumeTree + "\n" }, ErrNoTag},
+		"手元のタグが origin と違う":     {func(f *fake) { f.outputs[tagCommitCall] = resumeTree + "\n" }, ErrTagDiffers},
 		"Release が無い":           {func(f *fake) { f.errOn = map[string]error{releaseViewCall: ghNotFound()} }, ErrNoRelease},
 		"Release が下書き":          {func(f *fake) { f.outputs[releaseViewCall] = strings.Replace(releaseViewBody, "false", "true", 1) }, ErrDraft},
 		"origin と gh の対象が違う":    {func(f *fake) { f.outputs[ghRepoCall] = "other/r\n" }, ErrRepo},
@@ -146,7 +147,7 @@ func TestCheck(t *testing.T) {
 	}
 
 	// どの呼び出しも、出力を返しながら失敗しうる。誤りを捨てると、手元に残った物で照合が続く。
-	calls := []string{fetchTagsCall, tagCommitCall, tagTreeCall, releaseViewCall, assetGetCall}
+	calls := []string{tagCommitCall, tagTreeCall, releaseViewCall, assetGetCall}
 	for i, call := range calls {
 		t.Run("「"+call+"」が出力を返しながら失敗したら、その誤りで止まり、後を問わない", func(t *testing.T) {
 			t.Parallel()
@@ -166,6 +167,98 @@ func TestCheck(t *testing.T) {
 		f.outputs[assetGetCall] = string(metRecord(t, false, "v1.2.4", fakeSHA))
 		_, _, err := Check(f.runner(), "v1.2.4")
 		require.ErrorIs(t, err, ErrRecord)
+	})
+}
+
+func TestResolveTag(t *testing.T) {
+	t.Parallel()
+
+	t.Run("リポジトリと、origin と同じ手元のタグの commit と木を返し、Release は読まない", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		got, err := ResolveTag(f.runner(), "v1.2.4")
+		require.NoError(t, err)
+		assert.Equal(t, Tag{Repo: "o/r", SHA: fakeSHA, Tree: resumeTree}, got)
+		assert.Equal(t, []string{ghRepoCall, remoteCall, pushURLCall, tagRefCall, fetchTagCall, tagCommitCall, tagTreeCall}, f.calls)
+	})
+
+	t.Run("手元にだけ在るタグなら、手元を読まずに ErrNoTag", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		delete(f.refs, tagRef)
+		_, err := ResolveTag(f.runner(), "v1.2.4")
+		require.ErrorIs(t, err, ErrNoTag)
+		assert.NotContains(t, f.calls, tagCommitCall)
+	})
+
+	t.Run("手元のタグの commit が origin と違えば、無いとは読まずに ErrTagDiffers", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		f.outputs[tagCommitCall] = resumeTree + "\n"
+		_, err := ResolveTag(f.runner(), "v1.2.4")
+		require.ErrorIs(t, err, ErrTagDiffers)
+		require.NotErrorIs(t, err, ErrNoTag)
+	})
+
+	t.Run("取り寄せられなければ、同じ commit の手元のタグが在っても続けずにその誤り", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		f.errOn[fetchTagCall] = errFakeCommand
+		_, err := ResolveTag(f.runner(), "v1.2.4")
+		require.ErrorIs(t, err, errFakeCommand)
+		require.NotErrorIs(t, err, ErrTagDiffers)
+		assert.NotContains(t, f.calls, tagTreeCall)
+	})
+
+	t.Run("手元の違うタグのせいで取り寄せが失敗したら、ErrTagDiffers と取り寄せの誤り", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		f.errOn[fetchTagCall] = errFakeCommand
+		f.outputs[tagCommitCall] = resumeTree + "\n"
+		_, err := ResolveTag(f.runner(), "v1.2.4")
+		require.ErrorIs(t, err, ErrTagDiffers)
+		require.ErrorIs(t, err, errFakeCommand)
+	})
+
+	t.Run("取り寄せも手元のタグの読み取りも失敗したら、取り寄せの誤り", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		f.errOn[fetchTagCall], f.errOn[tagCommitCall] = errFakeCommand, ErrRemoteRef
+		f.outputs[tagCommitCall] = ""
+		_, err := ResolveTag(f.runner(), "v1.2.4")
+		require.ErrorIs(t, err, errFakeCommand)
+		require.NotErrorIs(t, err, ErrTagDiffers)
+	})
+}
+
+func TestReadRecord(t *testing.T) {
+	t.Parallel()
+
+	t.Run("そのタグの Release に添えた記録を取り寄せて読む", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		rec, err := ReadRecord(f.runner(), "o/r", "v1.2.4")
+		require.NoError(t, err)
+		assert.Equal(t, fakeSHA, rec.SHA)
+		assert.Equal(t, "v1.2.4", rec.Release)
+		assert.Equal(t, []string{assetGetCall}, f.calls)
+	})
+
+	t.Run("読めない中身なら ErrRecord", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		f.outputs[assetGetCall] = "not json"
+		_, err := ReadRecord(f.runner(), "o/r", "v1.2.4")
+		require.ErrorIs(t, err, ErrRecord)
+	})
+
+	t.Run("取り寄せられなければ、壊れていると読まずにその誤り", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		f.errOn[assetGetCall] = errFakeCommand
+		_, err := ReadRecord(f.runner(), "o/r", "v1.2.4")
+		require.ErrorIs(t, err, errFakeCommand)
+		require.NotErrorIs(t, err, ErrRecord)
 	})
 }
 

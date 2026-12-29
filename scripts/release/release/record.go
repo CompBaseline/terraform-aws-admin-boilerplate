@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"scripts/lib/atomicwrite"
 	"scripts/lib/branchdecl"
 	"scripts/lib/driftrecord"
 	"scripts/lib/ghactions"
@@ -77,6 +78,13 @@ type recordOut struct {
 // tableFile は、記録の表を書くファイルの名前（記録の隣）。
 const tableFile = "table.md"
 
+// 未達の記録と表のファイルの名前。前の実行の達成の記録は、打ったタグの Release を tag-resume で揃えるのに要るので、
+// 未達の記録で上書きしない。
+const (
+	unmetRecordFile = "release-record.unmet.json"
+	unmetTableFile  = "table.unmet.md"
+)
+
 // recorder は、タグの前の記録を作る。外界（git・gh・REST・時計）は差し替えの継ぎ目（scripts/README.md の Test Strategy）。
 type recorder struct {
 	api   ghactions.API
@@ -98,7 +106,7 @@ type recorder struct {
 }
 
 // record は、基点の先頭の commit を固定し、検査と drift を起動して待ち、結果を宣言と突き合わせる。未達なら記録を
-// 書いたうえで errUnmet を返す。同じ版の実行を1つに限るロックは、呼び手（runTag）が公開まで持つ。
+// 書いたうえで errUnmet を返す。同じ版の実行を1つに限るロックは、呼び手（newTag）が持つ。
 func (c recorder) record(decl branchdecl.Branches, base, next string) (recordOut, error) {
 	if err := c.checkPermission(); err != nil {
 		return recordOut{}, err
@@ -694,8 +702,8 @@ func (c recorder) driftFiles(r ghactions.Run, work string) ([]releaserecord.Drif
 	return out, nil
 }
 
-// write は、記録の JSON と表を dir へ書く。未達なら書いたうえで errUnmet を返す。達成なら、ノート note の後に表を
-// 連ねた Release の本文も書く。
+// write は、記録の JSON と表を dir へ書く。未達なら、達成の記録とは別の名前で書いたうえで errUnmet を返す。達成なら、
+// ノート note の後に表を連ねた Release の本文も書く。
 func (c recorder) write(rec releaserecord.Record, note string) (recordOut, error) {
 	body, err := rec.Marshal()
 	if err != nil {
@@ -704,14 +712,16 @@ func (c recorder) write(rec releaserecord.Record, note string) (recordOut, error
 	if err := os.MkdirAll(c.dir, 0o750); err != nil {
 		return recordOut{}, xerrors.Wrapf(err, createFormat, c.dir)
 	}
-	out := recordOut{SHA: rec.SHA, Record: filepath.Join(c.dir, publishedrelease.RecordAsset), Body: body}
-	table := rec.Table()
-	tablePath := filepath.Join(c.dir, tableFile)
-	if err := os.WriteFile(out.Record, body, 0o600); err != nil {
-		return recordOut{}, xerrors.Wrapf(err, "%s の書き込み", out.Record)
+	recordName, tableName := publishedrelease.RecordAsset, tableFile
+	if !rec.Met {
+		recordName, tableName = unmetRecordFile, unmetTableFile
 	}
-	if err := os.WriteFile(tablePath, []byte(table), 0o600); err != nil {
-		return recordOut{}, xerrors.Wrapf(err, "%s の書き込み", tablePath)
+	out := recordOut{SHA: rec.SHA, Record: filepath.Join(c.dir, recordName), Body: body}
+	table := rec.Table()
+	tablePath := filepath.Join(c.dir, tableName)
+	// 途中で失敗しても、前の実行の達成の記録を欠けた形で残さない。
+	if err := atomicwrite.Apply(map[string]string{out.Record: string(body), tablePath: table}, 0o600); err != nil {
+		return recordOut{}, xerrors.Wrapf(err, "%s と %s の書き込み", out.Record, tablePath)
 	}
 	if !rec.Met {
 		return recordOut{}, xerrors.Wrapf(errUnmet, "記録: %s・表: %s", out.Record, tablePath)
