@@ -153,6 +153,11 @@ func awsCommand(ctx context.Context, step string, operands []string) *exec.Cmd {
 		return exec.CommandContext(ctx, "aws", "sso-admin", "describe-permission-set", awsCLIInputJSON, awsInputFileURL, awsOutput, "json")
 	case stepPermissionSetTag:
 		return exec.CommandContext(ctx, "aws", "sso-admin", "list-tags-for-resource", awsCLIInputJSON, awsInputFileURL, awsOutput, "json")
+	// 組織の trail の taint を外す段（trail_recovery.go）。
+	case stepTrailDescribe:
+		return exec.CommandContext(ctx, "aws", "cloudtrail", "describe-trails", awsCLIInputJSON, awsInputFileURL, awsOutput, "json")
+	case stepTrailStatus:
+		return exec.CommandContext(ctx, "aws", "cloudtrail", "get-trail-status", awsCLIInputJSON, awsInputFileURL, awsOutput, "json")
 	case stepKMSDescribeKey:
 		return exec.CommandContext(ctx, "aws", "kms", "describe-key", awsCLIInputJSON, awsInputFileURL, awsOutput, "json")
 	default:
@@ -192,9 +197,11 @@ func terraformCommand(ctx context.Context, step string) *exec.Cmd {
 		return exec.CommandContext(ctx, "terraform", "import")
 	case stepBPAShow:
 		return exec.CommandContext(ctx, "terraform", "show", "-json", tfNoColor)
-	// 管理アカウントの identity root で taint を外す段（identity_recovery.go）。address は TF_CLI_ARGS_untaint で渡す。
+	// taint を外す段（identity_recovery.go・trail_recovery.go）。address は TF_CLI_ARGS_untaint で渡す。
 	case stepIdentityUntaint:
 		return exec.CommandContext(ctx, "terraform", "untaint")
+	case stepTrailPlan:
+		return exec.CommandContext(ctx, "terraform", "plan", "-lock=false", tfNoInput, tfNoColor, "-json")
 	default:
 		return exec.CommandContext(ctx, "terraform", "plan", "-lock=false", tfNoInput, tfNoColor)
 	}

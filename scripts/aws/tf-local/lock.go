@@ -39,19 +39,21 @@ const (
 	// 書く（command/state_rm.go の stateLocker.Lock）。
 	importOperation  = "OperationTypeInvalid"
 	stateRmOperation = "state-rm"
-	// 管理アカウントの identity root で taint を外す job（ADR-0602 決定13）が取る lock の Operation。`terraform untaint` は
+	// 管理アカウントの identity root と security の workload root で taint を外す job（ADR-0602 決定13）が取る lock の Operation。`terraform untaint` は
 	// 理由の文字列 "untaint" を Operation に書く（command/untaint.go の stateLocker.Lock）。
 	untaintOperation = "untaint"
 )
 
 // ciOperations は、lock の解除が消してよい lock の Operation（ADR-0604 決定8）。import と state rm は、VPC BPA の取り込み
-// 直しの入口を置く workload root の lock だけに、untaint は taint を外す入口を置く管理アカウントの identity root の lock
-// だけに許す（ciOperationsFor）。
+// 直しの入口を置く workload root の lock だけに、untaint は taint を外す入口を置く管理アカウントの identity root と security の
+// workload root の lock だけに許す（ciOperationsFor）。
 var ciOperations = []string{planOperation, applyOperation}
 
 // ciOperationsFor は、root（`<env>-<identity|workload>`）の lock で、lock の解除が消してよい Operation を返します。
 func ciOperationsFor(root string) []string {
 	switch {
+	case root == trailRecoveryRoot:
+		return append(slices.Clone(ciOperations), importOperation, stateRmOperation, untaintOperation)
 	case strings.HasSuffix(root, "-"+string(cientry.RootWorkload)):
 		return append(slices.Clone(ciOperations), importOperation, stateRmOperation)
 	case root == identityRecoveryRoot:

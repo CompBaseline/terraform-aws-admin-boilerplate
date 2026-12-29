@@ -599,7 +599,7 @@ environment `admin-unlock` の下で unlock の role を assume して、workloa
   lock を取ってから apply し、lock を残す job は plan で lock を取って止まるので、`Operation` が `OperationTypePlan` と `OperationTypeApply`
   の lock を消す。state の取り込み直しの job は `terraform state rm`（`Operation` は `state-rm`）と `terraform import`（種別の無い
   operation の `OperationTypeInvalid`）で lock を取るので、workload root（VPC BPA の取り込み直しの入口を置く root）ではその2つも消す。
-  管理アカウントの identity root の取り込み直しの job は `terraform untaint`（`Operation` は `untaint`）で lock を取るので、その root
+  管理アカウントの identity root と security の workload root の取り込み直しの job は `terraform untaint`（`Operation` は `untaint`）で lock を取るので、その2つの root
   ではそれも消す。メンバーアカウントの identity root で消すのは `OperationTypePlan` と `OperationTypeApply` だけである。`Who` が `runner@` で始まらない lock と、`Operation`
   が root ごとのこの集合に無い lock は、古くても ID などを出して失敗する（ADR-0604 決定8）。人の手元の apply の
   lock は、その apply を実行した人が `terraform force-unlock` で外す
@@ -747,6 +747,20 @@ terraform は取り消しの信号（SIGINT・SIGTERM）で lock を外してか
 - **taint の原因が、provider の待ちの失敗であること。** 段が見るのは、AWS 側の設定が宣言どおりであることと、state で taint
   されていることだけである。どちらも満たせば、ほかの原因の taint も取り込み直す。起動の前に、apply の診断の `kind=bpa-default-state`
   を確かめる
+
+security の workload root の `reimport-security-workload` は、CI の apply が作成の直後の読み取りで失敗して残した、組織の trail の taint も外す
+（ADR-0602 決定13）。対象は、`conftest/plan/decl.json` の `trail_recovery` が対象とする `security_tooling.trail` の address だけで、原因・
+手順・撤回の条件は `usecases/security-tooling/README.md` の失敗の表が持つ。上の規則に従い、次の点が違う。
+
+- **1回の起動で扱うのは、2つのうち片方だけ。** trail が taint されていれば、その起動は trail だけを扱って終わり、VPC Block Public Access の残りの region の数をログに出す。
+  残りはもう一度起動する。trail が taint されていなければ、その起動は上の取り込み直しである
+- **trail が taint されている間は、trail と VPC Block Public Access の外の taint があれば、何も変えずに止まる。** 件数だけを出す
+- **state を変える前に、同じ trail が AWS に在り、記録中であることを確かめる。** state の `id` が、state の組織の data source の管理アカウントの ID と、宣言の名前・リージョンから
+  別に組んだ ARN であることと、`arn` が空か同じであることを求める。続けてその ARN で trail を読み、名前・ARN・リージョン・
+  Bucket・鍵・Log Group・role・4つの設定（組織の trail・全リージョン・グローバルのイベント・ログの検証）と、記録中であることを照らす（`ci-reimport-check`）
+- **taint だけを外す。** 外す直前に state を読み直し、照らした値が変わっていないことを確かめる（`ci-reimport-import`）。外した後は、state で
+  taint が無く同じ trail を指すことと、lock を取らない plan で、trail に作成・削除・置き換え・管理の外しが無いことを確かめる（`ci-reimport-show`）。
+  止まった apply がまだ作っていない、ほかの resource の作成は残ってよい。plan の出力は、ランナーの中の全文にだけ置く
 
 管理アカウントの identity root の `terraform-reimport-admin-identity.yaml` の `reimport-admin-identity` は、同じ入口の段
 （`CI_REIMPORT`）を、identity root の apply の job と同じ environment（`admin-apply-identity`）と role（apply-identity）で走らせ、
