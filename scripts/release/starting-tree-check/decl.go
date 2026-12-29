@@ -31,10 +31,10 @@ var (
 	}
 	wantMockRoots = []string{"env-admin-identity"}
 	wantMockDir   = identityDir
-	// env の Policy の5本は、置いていない env が在っても、管理アカウントの plan に掛け続ける。
+	// env の Policy の6本は、置いていない env が在っても、管理アカウントの plan に掛け続ける。
 	wantMockPackages = []string{
 		"plan.env_deployment_identity_plan_reads", "plan.env_deployment_identity_wildcard_allows", "plan.env_guardduty_wiring",
-		"plan.env_ops_ledger", "plan.env_state_backend_bucket",
+		"plan.env_ops_ledger", "plan.env_service_provisioning", "plan.env_state_backend_bucket",
 	}
 	wantCalls = map[string][]string{
 		"env/admin": {"finops", "ops-notification"},

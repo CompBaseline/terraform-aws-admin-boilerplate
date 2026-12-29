@@ -780,3 +780,25 @@ test_declared_identity_center_policy if {
 	rows := data.policy_plan.deployment_identity_plan_reads.policies[p.identity_center_address]
 	{r | some v in rows; some r in v.roots} == {p.management_root}
 }
+
+# 払い出しの始まっていない env の root には、払い出しの policy とその文を求めない。ほかの policy は、同じ root でも求める。
+awaiting_a(inp, resources, envs) := msgs if {
+	d := object.union(decl_of(reads), {"service_provisioning": {"resources": resources}})
+	msgs := p.deny with input as inp with data.policy_plan as d with p.management_root as "env-b-identity" with data.policy_env as {"unprovisioned_envs": envs}
+}
+
+test_provisioned_policy_of_a_waiting_root if {
+	account := root_values["env-a-identity"].account_id
+	inp := [file_a([a_inline([state(account, "a"), write_output, get_role])]), file_b(valid_b)]
+	listed := [sprintf("%s.%s", [prefix, managed_address])]
+	missing := sprintf("[PLAN-PREAD-02] 宣言の %s が、root env-a-identity の入力にありません", [managed_address])
+	statement := sprintf("[PLAN-PREAD-04] data_statements の %s の ReadFolders が、root env-a-identity の入力に", [managed_address])
+	waiting := awaiting_a(inp, listed, ["a"])
+	not has(waiting, missing)
+	not has(waiting, statement)
+	every c in [[listed, []], [listed, ["b"]], [["module.x"], ["a"]]] {
+		msgs := awaiting_a(inp, c[0], c[1])
+		has(msgs, missing)
+		has(msgs, statement)
+	}
+}

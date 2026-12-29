@@ -576,10 +576,10 @@ jobs:
         run: make tf-policy-eval TF_UNITS_DIR="$RUNNER_TEMP/units" RUNNER_MODE=host
 
       # 結果の単位は Policy の package。plan の入力が管理アカウントの root だけであることは、tf-policy が木と照らす。
-      - name: The five env policies were applied both times
+      - name: The six env policies were applied both times
         if: steps.tree.outputs.stage == 'complete'
         run: |
-          want='plan.env_deployment_identity_plan_reads plan.env_deployment_identity_wildcard_allows plan.env_guardduty_wiring plan.env_ops_ledger plan.env_state_backend_bucket'
+          want='plan.env_deployment_identity_plan_reads plan.env_deployment_identity_wildcard_allows plan.env_guardduty_wiring plan.env_ops_ledger plan.env_service_provisioning plan.env_state_backend_bucket'
           for units in units-values units; do
             got=$(jq -r '[.units[].unit] | sort | join(" ")' "$RUNNER_TEMP/$units/tf-policy-env.json")
             if [ "$got" != "$want" ]; then echo "::error::${units} の tf-policy-env が見た対象が違います: $got"; exit 1; fi
