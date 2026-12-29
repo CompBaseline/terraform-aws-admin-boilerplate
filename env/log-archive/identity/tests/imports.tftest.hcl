@@ -354,11 +354,12 @@ run "state_key_id_from_alias" {
     error_message = "鍵の ID を、state の鍵の alias の data source から取っていません。"
   }
 
-  # mock の data source はどの alias にも同じ ID を返すので、import がどこから ID を引くかは字面で見る。
+  # mock の data source はどの alias にも同じ ID を返すので、import がどこから ID を引くかは字面で見る。取り込み先の行も1つに限り、コメントに残した行で通らないようにする。
   assert {
     condition = alltrue([
       for r in ["aws_kms_key", "aws_kms_key_policy"] :
-      length(regexall("(?m)^  to += module\\.state_backend\\.module\\.kms\\.${r}\\.this\n  id += data\\.aws_kms_alias\\.state\\.target_key_id$", file("imports.tf"))) == 1
+      length(regexall("(?m)^  to += module\\.state_backend\\.module\\.kms\\.${r}\\.this\n  id += data\\.aws_kms_alias\\.state\\.target_key_id$", file("imports.tf"))) == 1 &&
+      length(regexall("(?m)^\\s*to\\s*=\\s*module\\.state_backend\\.module\\.kms\\.${r}\\.this\\b", file("imports.tf"))) == 1
     ])
     error_message = "鍵と Key Policy の import の ID が、state の鍵の alias の data source を参照していません。"
   }

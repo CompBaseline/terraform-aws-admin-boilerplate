@@ -119,7 +119,8 @@ attachment_of(name) := sprintf("%saws_iam_role_policy_attachment.%s", [github_oi
 deny contains msg if {
 	readable
 	object.keys(root_values) - roots == set()
-	used := {regex.replace(a, `\[[^\[\]]*\]$`, "") | some r in member_roots; some a, _ in resources[r]}
+	count(data.policy_env.unplaced_envs) == 0
+	used := {regex.replace(a, `\[[^\[\]]*\]$`, "") | some r in member_roots; some a, _ in resources[r]; not a in provisioned}
 	some name, _ in decl.attachments
 	not attachment_of(name) in used
 	msg := sprintf("[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の attachments の %s が、どのメンバーの root にも在りません", [name])

@@ -303,9 +303,21 @@ test_violation_declaration_shape if {
 test_violation_unused_attachment if {
 	d := json.patch(plan_decl, [{"op": "add", "path": "/bootstrap_imports/attachments/gone", "value": "manage"}])
 	whole := tree(admin_rows, log_archive_rows, dev_rows)
-	deny_with(whole, d, {}) == {"[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の attachments の gone が、どのメンバーの root にも在りません"}
+	deny_with(whole, d, {"unplaced_envs": []}) == {"[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の attachments の gone が、どのメンバーの root にも在りません"}
 	unplaced := json.patch(d, [{"op": "remove", "path": "/env_mock_roots/env-dev-identity"}])
 	deny_with([whole[0], whole[1]], unplaced, {"unplaced_envs": ["dev"]}) == set()
+	undeclared := json.patch(unplaced, [{"op": "remove", "path": "/deployment_identity_wildcard_allows/root_values/env-dev-identity"}])
+	deny_with([whole[0], whole[1]], undeclared, {"unplaced_envs": ["dev"]}) == set()
+}
+
+# 払い出しの attachment は ID を照らさないので、行が在っても使われない。
+test_violation_provisioned_attachment_declared if {
+	address := concat("", [oidc, "aws_iam_role_policy_attachment.service_manage[0]"])
+	d := json.patch(plan_decl, [
+		{"op": "add", "path": "/bootstrap_imports/attachments/service_manage", "value": "service_manage"},
+		{"op": "add", "path": "/service_provisioning/resources/-", "value": address},
+	])
+	deny_with(tree(admin_rows, log_archive_rows, array.concat(dev_rows, [created(address)])), d, {"unplaced_envs": []}) == {"[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の attachments の service_manage が、どのメンバーの root にも在りません"}
 }
 
 test_violation_root_without_this_package if {
