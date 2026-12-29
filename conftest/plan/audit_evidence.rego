@@ -859,7 +859,7 @@ deny contains msg if {
 deny contains msg if {
 	some s in lib.statements(guardduty_body)
 	s.Effect == "Deny"
-	not s.Sid in {"DenyObjectWriteByNonService", "DenyFolderWriterOutsideFolders"}
+	not object.get(s, "Sid", "") in {"DenyObjectWriteByNonService", "DenyFolderWriterOutsideFolders"}
 	some _, kv in object.get(s, "Condition", {})
 	some k, _ in kv
 	lower(k) in {"aws:principalarn", "aws:userid", "aws:principalaccount", "aws:principalorgid"}

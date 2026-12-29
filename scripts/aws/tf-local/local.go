@@ -41,6 +41,7 @@ const (
 	awsOutput       = "--output"
 	tfNoInput       = "-input=false"
 	tfNoColor       = "-no-color"
+	tfNoLock        = "-lock=false"
 	// gitNoHooks は、git の hook を走らせない `-c` の値です。
 	gitNoHooks = "core.hooksPath=/dev/null"
 	// projectFlag と regionFlag は、bootstrap-check の project と region の option の、値の前に置く部分です。
@@ -89,7 +90,8 @@ func command(ctx context.Context, dir string, env []string, step string, operand
 		cmd = gitCommand(ctx, step)
 	case stepCallerIdentity, stepListAliases, stepBucketEncrypt, stepAssumeRole, stepCIPutObject,
 		stepS3List, stepS3GetObject, stepSSOLogin, stepS3Delete, stepCICloseVPC,
-		stepBPADescribe, stepPermissionSet, stepPermissionSetTag, stepKMSDescribeKey:
+		stepBPADescribe, stepPermissionSet, stepPermissionSetTag, stepKMSDescribeKey,
+		stepTrailDescribe, stepTrailStatus:
 		cmd = awsCommand(ctx, step, operands)
 	default:
 		cmd = terraformCommand(ctx, step)
@@ -153,6 +155,11 @@ func awsCommand(ctx context.Context, step string, operands []string) *exec.Cmd {
 		return exec.CommandContext(ctx, "aws", "sso-admin", "describe-permission-set", awsCLIInputJSON, awsInputFileURL, awsOutput, "json")
 	case stepPermissionSetTag:
 		return exec.CommandContext(ctx, "aws", "sso-admin", "list-tags-for-resource", awsCLIInputJSON, awsInputFileURL, awsOutput, "json")
+	// 組織の trail の taint を外す段（trail_recovery.go）。
+	case stepTrailDescribe:
+		return exec.CommandContext(ctx, "aws", "cloudtrail", "describe-trails", awsCLIInputJSON, awsInputFileURL, awsOutput, "json")
+	case stepTrailStatus:
+		return exec.CommandContext(ctx, "aws", "cloudtrail", "get-trail-status", awsCLIInputJSON, awsInputFileURL, awsOutput, "json")
 	case stepKMSDescribeKey:
 		return exec.CommandContext(ctx, "aws", "kms", "describe-key", awsCLIInputJSON, awsInputFileURL, awsOutput, "json")
 	default:
@@ -166,7 +173,7 @@ func terraformCommand(ctx context.Context, step string) *exec.Cmd {
 	case stepCIInit:
 		return exec.CommandContext(ctx, "terraform", "init", tfNoInput, tfNoColor, "-json", "-lockfile=readonly")
 	case stepCIPlanNoLock:
-		return exec.CommandContext(ctx, "terraform", "plan", "-lock=false", tfNoInput, tfNoColor, "-json", "-detailed-exitcode")
+		return exec.CommandContext(ctx, "terraform", "plan", tfNoLock, tfNoInput, tfNoColor, "-json", "-detailed-exitcode")
 	case stepCIPlanLock:
 		return exec.CommandContext(ctx, "terraform", "plan", tfNoInput, tfNoColor, "-json", "-detailed-exitcode")
 	case stepCIShow:
@@ -192,11 +199,13 @@ func terraformCommand(ctx context.Context, step string) *exec.Cmd {
 		return exec.CommandContext(ctx, "terraform", "import")
 	case stepBPAShow:
 		return exec.CommandContext(ctx, "terraform", "show", "-json", tfNoColor)
-	// 管理アカウントの identity root で taint を外す段（identity_recovery.go）。address は TF_CLI_ARGS_untaint で渡す。
+	// taint を外す段（identity_recovery.go・trail_recovery.go）。address は TF_CLI_ARGS_untaint で渡す。
 	case stepIdentityUntaint:
 		return exec.CommandContext(ctx, "terraform", "untaint")
+	case stepTrailPlan:
+		return exec.CommandContext(ctx, "terraform", "plan", tfNoLock, tfNoInput, tfNoColor, "-json")
 	default:
-		return exec.CommandContext(ctx, "terraform", "plan", "-lock=false", tfNoInput, tfNoColor)
+		return exec.CommandContext(ctx, "terraform", "plan", tfNoLock, tfNoInput, tfNoColor)
 	}
 }
 

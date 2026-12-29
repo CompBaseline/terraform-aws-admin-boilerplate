@@ -78,6 +78,7 @@
    - region のそれぞれで、resource を state から外し、`<region>@<region>` で import する
    - 取り込んだ state の id と region がその region で、mode が宣言のとおりで、taint が外れたことを確かめる
    - taint が無ければ、何も変えずに成功する
+   - security で組織の trail も taint されていれば、その起動は trail の taint だけを外して終わる（[`usecases/security-tooling/README.md`](../../usecases/security-tooling/README.md) の失敗の表）。VPC Block Public Access の取り込み直しは、もう一度起動する
 3. CI の apply を走らせ直す前に、workload root の plan で、取り込み直した resource の replace が消え、残りの変更が、止まった apply が作るはずだった resource の作成だけであることを確かめる。drift の run（`gh workflow run terraform-drift.yaml`）の `drift-<env>-workload` の job summary で見る。続けてよいのは、手順2 のすべての run（途中で落ちた run を含む）のログが `<region>: taint されています` と名指した region の、どの VPC Block Public Access にも作成（`create`）と置換の行が無く、ほかの変更が、止まった apply が作るはずだった resource の作成だけのときに限る。名指した region の作成か置換が残っていれば、apply を走らせ直さずに止める（下の「途中で落ちたとき」）
    - drift の run では、job の成否ではなく job summary の中身で読む。変わる resource の一覧は、plan の変更の行と、state と読み直した実態の差の行を、分けずに並べる。plan の側の件数は plan の要約の行が持つ
    - 初めての apply の直後は、作成したときの state と読み直した実態の差（属性の名前が付いた `update` の行。`tags` や `recording_group` など）で判定が drift になり、job が赤になることがある。同じ resource に plan の変更の行が無ければ、この差は宣言との差ではなく、手順4 の apply が state を書き直すと消える

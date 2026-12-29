@@ -174,12 +174,12 @@ CI の権限については循環の性質が異なる。backend さえあれば
     前に実物で評価するために置く。
 
     state の取り込み直しの job は、AWS 側では宣言どおりに作られたのに provider が作成を失敗にして taint した resource
-    を、AWS の resource を変えずに、state の中で取り込み直す。taint の replace が、削除の側で宣言の外の設定まで外す型に
-    限って置く。どの型を対象にするかは、その型を持つ use-case が、原因と撤回の条件とともに README の故障モードの表に
-    書く。job は、その root の state の中で taint された対象の型の instance だけを扱い、AWS 側の設定が宣言どおりで
+    を、AWS の resource を変えずに、state の中で取り込み直す。取り込み直しは、taint の replace が、削除の側で宣言の外の設定まで外す型に
+    限って行う。どの型を対象にするかは、その型を持つ use-case が、原因と撤回の条件とともに README の故障モードの表に
+    書く。取り込み直しは、その root の state の中で taint された対象の型の instance だけを扱い、job は、AWS 側の設定が宣言どおりで
     あることを読み取りで確かめてから state を変える。確かめられなければ state を変えない。この job は apply せず、
     AWS の resource を変えない。取り込み直した後の差分は、通常の apply の経路で当てる。
-    identity root では、CI の apply が作成の後に失敗して state に taint で残り、置換が保護に当たる resource のうち、
+    identity root と workload root では、CI の apply が作成の後に失敗して state に taint で残り、置換が保護に当たる resource のうち、
     それを持つ use-case の README が原因と撤回の条件とともに回復の対象として宣言した address だけを、AWS の resource を
     変えずに、state の中で taint を外してよい。job は、state に記録された同じ実体が AWS に在り、作成を終えた状態に
     あることを読み取りで確かめてから taint を外し、確かめられなければ state を変えない。残る差分は通常の apply の経路で
@@ -344,8 +344,8 @@ identity root の apply がその2つを宣言の形へ戻した後に、残り�
 - Policy Test（apply-identity の role の権限の与え方を持つ use-case の Policy Test。検査の形はその use-case の ADR が持つ）: apply-identity の role の、plan の出力の置き場の object に届く Allow が、plan の role が書けない key への `s3:PutObject` だけであること（決定13）
 - Policy Test（apply の role の権限の与え方を持つ use-case の Policy Test。検査の形はその use-case の ADR が持つ）: reference の plan で、apply の role が、bootstrap の構成物（決定1）のうち state の鍵・出力の鍵とそれぞれの alias を除く resource の ARN ごとに読み取り以外の Action を、state Bucket のすべての object の版の削除を、state の鍵と出力の鍵の Key Policy がアカウントへ委任する Action を、条件なしで拒まれること。bootstrap の構成物を持つ use-case の下の resource が、宣言ですべて分類されていること（決定13）
 - Static Analysis: apply の role を assume する job の起動条件が、デプロイブランチへの push と手動の起動に限られ、手動の起動が ref や commit を入力に取らないこと。lock を残す job と state の取り込み直しの job の起動が、入力の無い手動の起動だけであること（決定13-14）
-- Unit Test（`scripts/aws/tf-local`）: state の取り込み直しの入口が、taint された対象の型の instance だけを扱い、AWS 側の設定が宣言どおりでなければ state を変えず、apply しないこと（決定13）
-- Unit Test（`scripts/aws/tf-local`）: identity root の taint を外す入口が、回復の対象として宣言された address の外を拒み、state に記録された同じ実体が AWS に在り作成を終えた状態にあることを確かめられなければ state を変えず、apply しないこと（決定13）
+- Unit Test（`scripts/aws/tf-local`）: state の取り込み直しの入口が、taint された対象の型の instance だけを取り込み直し、AWS 側の設定が宣言どおりでなければ state を変えず、apply しないこと（決定13）
+- Unit Test（`scripts/aws/tf-local`）: identity root と workload root の taint を外す入口が、回復の対象として宣言された address の外を拒み、state に記録された同じ実体が AWS に在り作成を終えた状態にあることを確かめられなければ state を変えず、apply しないこと（決定13）
 - Static Analysis: plan の role を assume する job が、fork からの Pull Request で assume の前に失敗する条件を持つこと（決定14）
 - Policy Test: 信頼条件にワイルドカードが存在しないこと（決定15、ADR-0402）
 - Policy Test: 信頼条件の `sub` が environment 形式であり、ref 形式と event 形式を含まないこと（決定14）
