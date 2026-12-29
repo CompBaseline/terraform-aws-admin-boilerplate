@@ -344,20 +344,20 @@ func Test_run_events(t *testing.T) {
 				}
 				return exec(bin, cwd, env, args...)
 			}
-			want := ""
+			var want strings.Builder
 			for _, row := range [][2]string{{"admin", "admin"}, {"production", "prd"}, {"develop", "dev"}} {
 				head := "promotion-compat: " + row[0] + " " + row[1] + " "
-				want += head + tips[row[0]] + " " + scripts[row[0]] + " ok\n"
+				want.WriteString(head + tips[row[0]] + " " + scripts[row[0]] + " ok\n")
 				if slices.Contains(c.oldAt, row[0]) {
 					for _, tool := range c.old {
-						want += head + "event-unchecked " + tool + "\n"
+						want.WriteString(head + "event-unchecked " + tool + "\n")
 					}
 				}
 			}
-			want += fmt.Sprintf("promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds %d failed 0 event-unchecked %d\n", c.builds, c.count)
+			fmt.Fprintf(&want, "promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds %d failed 0 event-unchecked %d\n", c.builds, c.count)
 			var out bytes.Buffer
 			assert.Equal(t, 0, run([]string{"check"}, envOf(base, merge, t.TempDir()), d, r.dir, &out), out.String())
-			assert.Equal(t, want, out.String())
+			assert.Equal(t, want.String(), out.String())
 		})
 	}
 }
