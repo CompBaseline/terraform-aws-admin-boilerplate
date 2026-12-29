@@ -1147,9 +1147,8 @@ deny contains msg if {
 # --- サービス基盤のリポジトリへの払い出し（deployment-identity/ADR-0003 決定9） ---
 #
 # identity root が渡す provision_service は、参照や関数呼び出しを含まず、払い出しの始まった env では true、ほかでは false に評価される
-# 値を求める。始まりは、宣言の env の一時の module と removed のどちらも管理アカウントの identity root に無いこと（ADR-0604 決定14、
-# state-backend/ADR-0002 決定10）。
-# 読めない removed を無いと読むと、始まっていない env に true を求める側へ倒れるので、形の崩れた removed はどれも落とす。
+# 値を求める。段の決め方は README.md の When provisioning begins。読めない removed を無いと読むと、始まっていない env に true を求める
+# 側へ倒れるので、形の崩れた removed はどれも落とす。
 
 provisioning_usecases := {provisioning.backend, provisioning.identity} if provisioning_envs_ok
 
@@ -1167,13 +1166,13 @@ closing_blocks := [b |
 	hcl.dir(b.file) == management_identity
 ]
 
-# root を持つメンバーの env。
 member_identity_envs := {env_of(d) | some d in roots; root_kind(d) == "identity"; env_of(d) != management_env}
 
 temporary_name(u, e) := replace(sprintf("%s_%s", [u, e]), "-", "_")
 
-# removed block が手放す、usecase と env の組。scripts/lib/bootstrapclose の読む形と揃える。
+# removed block が手放す、usecase と env の組。CI の plan の入口（scripts/lib/bootstrapclose）が拒む形は、ここでも拒む。
 closing_target(b) := {"usecase": pairs[0][0], "env": pairs[0][1]} if {
+	count(b.labels) == 0
 	not terraform_ignored(base_name(b.file))
 	from := hcl.address_of(hcl.direct_attr(hcl.scope_of(b), "from"))
 	pairs := [[u, e] |
@@ -1186,7 +1185,9 @@ closing_target(b) := {"usecase": pairs[0][0], "env": pairs[0][1]} if {
 }
 
 keeps_resources(b) if {
-	count([n | some n in b.blocks; n.type == "lifecycle"]) == 1
+	# dynamic の中の destroy も同じ path に畳まれるので、入れ子は lifecycle 1つだけを許す。
+	count(b.blocks) == 1
+	b.blocks[0].type == "lifecycle"
 	destroys := [a.expr | some a in b.attributes; a.path == "lifecycle.destroy"]
 	count(destroys) == 1
 	hcl.is_literal(destroys[0])
@@ -1201,7 +1202,7 @@ deny contains msg if {
 	provisioning_envs_ok
 	some b in closing_blocks
 	not closing_target(b)
-	msg := sprintf("RT402 [払い出しの名前の出所] %s:%d の removed が、root を持つメンバーの env の一時の module を手放す形（from は module.<usecase>_<env>、usecase は %v のどちらか、lifecycle の destroy はリテラルの false）ではありません", [b.file, b.line, sort(provisioning_usecases)])
+	msg := sprintf("RT402 [払い出しの名前の出所] %s:%d の removed が、root を持つメンバーの env の一時の module を手放す形（ラベル無し、from は module.<usecase>_<env>、usecase は %v のどちらか、入れ子は lifecycle 1つで destroy はリテラルの false）ではありません", [b.file, b.line, sort(provisioning_usecases)])
 }
 
 deny contains msg if {

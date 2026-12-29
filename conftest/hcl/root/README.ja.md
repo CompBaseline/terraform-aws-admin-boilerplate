@@ -140,7 +140,7 @@ ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに
 | その env の `removed` block が在る | 始まっていない | `false` |
 | どちらも無い | 始まっている | `true` |
 
-- **`removed` block の形**: `from` は、`service_provisioning` の2つの usecase のどちらかと、identity root を持つメンバーの env の `module.<usecase>_<env>` で、ただ1つの `lifecycle` の `destroy` がリテラルの `false`。
+- **`removed` block の形**: `from` は、`service_provisioning` の2つの usecase のどちらかと、identity root を持つメンバーの env の `module.<usecase>_<env>` で、ラベルを持たず、入れ子の block は `lifecycle` 1つだけで、その `destroy` がリテラルの `false`。
   管理アカウントの identity root の `removed` block は、Terraform が読まないファイルのものも含めて、すべてこの形でなければならない。読めない block を無いと数えると、その env を始まったと読んでしまう
 - **揃った1組**: env は、2つの usecase の `removed` block を1つずつ持ち、一時の module を同時に持たない
 - **ここでは見ないこと**: 払い出しの始まった env に `removed` block か一時の module を置き直した木は、始まる前の木と見分けがつかない。

@@ -137,7 +137,7 @@ An env in `service_provisioning.envs` does not provision for the service platfor
 | The `removed` blocks of the env | Not begun | `false` |
 | Neither | Begun | `true` |
 
-- **Form of a `removed` block**: `from` is `module.<usecase>_<env>` for one of the two `service_provisioning` usecases and a member env that has an identity root, and the single `lifecycle` has `destroy` as the literal `false`.
+- **Form of a `removed` block**: `from` is `module.<usecase>_<env>` for one of the two `service_provisioning` usecases and a member env that has an identity root, it has no label, and its only nested block is one `lifecycle` whose `destroy` is the literal `false`.
   Every `removed` block of the management account's identity root must have this form, including one in a file Terraform ignores. A block that cannot be read would otherwise count as absent, and the env would be read as begun
 - **One pair**: an env has the `removed` blocks of both usecases, once each, and no temporary module at the same time
 - **Not checked here**: a tree that puts the `removed` blocks or the temporary modules back for an env whose provisioning has begun looks the same as one before it begins.
