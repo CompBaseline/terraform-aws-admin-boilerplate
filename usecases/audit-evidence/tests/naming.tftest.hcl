@@ -116,6 +116,12 @@ run "accepts_longest_project_without_config" {
       }
     }
   }
+
+  # 名前は project に従う。
+  assert {
+    condition     = output.bucket_name == "tabpabcdefghij-log-archive-audit-123456789012-ap-northeast-1-an"
+    error_message = "bucket_name が、渡した project から組んだ保管の Bucket の名前になっていません。"
+  }
 }
 
 run "accepts_longest_project_with_config" {
