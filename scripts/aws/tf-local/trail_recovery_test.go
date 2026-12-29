@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,8 +23,13 @@ const (
 	trailLogGroup   = "arn:aws:logs:ap-northeast-1:" + account + ":log-group:tabp-security-organization-trail:*"
 	trailRole       = "arn:aws:iam::" + account + ":role/tabp-security-cloudtrail-logs"
 	trailBucket     = "tabp-log-archive-audit"
-	trailPlanDone   = `{"@level":"info","type":"change_summary","changes":{"add":2,"change":0,"import":0,"remove":0,"operation":"plan"}}` + "\n"
 )
+
+// trailSummary は、plan の stream の最後の件数の行。
+func trailSummary(imported, add, change, remove int) string {
+	return fmt.Sprintf(`{"@level":"info","type":"change_summary","changes":{"add":%d,"change":%d,"import":%d,"remove":%d,"operation":"plan"}}`+"\n",
+		add, change, imported, remove)
+}
 
 // trailValues は、作成の直後の読み取りに失敗した trail の state の値。arn は読み取りが書くので null。
 func trailValues() map[string]any {
@@ -91,7 +98,7 @@ func newTrailFlow(t *testing.T, knobs map[string]string) (*flow, string) {
 		stepBPAShow + ".3.out":     trailState(t, trailValues(), nil),
 		stepTrailDescribe + ".out": trailDescribe(t, nil),
 		stepTrailStatus + ".out":   `{"IsLogging":true}`,
-		stepTrailPlan + ".out":     trailPlanned("aws_x.this", "create") + trailPlanDone,
+		stepTrailPlan + ".out":     trailPlanned("aws_x.this", "create") + trailSummary(0, 1, 0, 0),
 	}
 	for name, v := range knobs {
 		k[name] = v
@@ -102,12 +109,20 @@ func newTrailFlow(t *testing.T, knobs map[string]string) (*flow, string) {
 	return f, fileWith(t, trailDeclJSON(t, nil))
 }
 
+func (f *flow) trailPrepare() error {
+	if err := f.step("ci-prepare", "-mode", ciModeReimport, "-project", "tabp", "-env", "security", "-root", "workload",
+		"-profile", "tabp-security-ci-apply", "-base", f.base, "-header", f.header, "-state", f.state); err != nil {
+		return err
+	}
+	return f.step("ci-init", "-state", f.state)
+}
+
 // trailSteps は、ci.mk の CI_REIMPORT を security の workload root で同じ順に起動し、最初の失敗を返す。
 func (f *flow) trailSteps(decl string) error {
+	if err := f.trailPrepare(); err != nil {
+		return err
+	}
 	for _, s := range [][]string{
-		{"ci-prepare", "-mode", ciModeReimport, "-project", "tabp", "-env", "security", "-root", "workload",
-			"-profile", "tabp-security-ci-apply", "-base", f.base, "-header", f.header, "-state", f.state},
-		{"ci-init", "-state", f.state},
 		{"ci-reimport-targets", "-state", f.state, "-decl", decl},
 		{"ci-reimport-check", "-state", f.state},
 		{"ci-reimport-import", "-state", f.state, "-decl", decl},
@@ -118,6 +133,27 @@ func (f *flow) trailSteps(decl string) error {
 		}
 	}
 	return nil
+}
+
+// trailCalls は、trail を扱う段だけを、起動した順に返す。
+func (f *flow) trailCalls() []string {
+	var got []string
+	for line := range strings.SplitSeq(f.knob("calls.log"), "\n") {
+		step, _, _ := strings.Cut(line, " ")
+		if slices.Contains([]string{stepBPAShow, stepTrailDescribe, stepTrailStatus, stepIdentityUntaint, stepTrailPlan}, step) {
+			got = append(got, step)
+		}
+	}
+	return got
+}
+
+// assertTrailOnlyUntainted は、taint を1度外した後に、state をほかの形で書き換えていないこと。
+func assertTrailOnlyUntainted(t *testing.T, f *flow) {
+	t.Helper()
+	assert.Len(t, f.callsOf(stepIdentityUntaint), 1)
+	assert.Empty(t, f.callsOf(stepBPAStateRm))
+	assert.Empty(t, f.callsOf(stepBPAImport))
+	assert.Empty(t, f.callsOf(stepCIApply))
 }
 
 func assertTrailStateUntouched(t *testing.T, f *flow) {
@@ -144,9 +180,15 @@ func Test_trailDecl(t *testing.T) {
 
 		t.Run("宣言の data source は、security の workload root に在る", func(t *testing.T) {
 			t.Parallel()
+			decl, err := os.ReadFile(filepath.Join("..", "..", "..", "conftest", "plan", "decl.json"))
+			require.NoError(t, err)
+			got, err := trailDecl(decl)
+			require.NoError(t, err)
+			parts := strings.Split(got.organization, ".")
+			require.Len(t, parts, 3)
 			raw, err := os.ReadFile(filepath.Join("..", "..", "..", "env", "security", "main.tf"))
 			require.NoError(t, err)
-			assert.Regexp(t, regexp.MustCompile(`(?m)^data "aws_organizations_organization" "this" \{`), string(raw))
+			assert.Regexp(t, regexp.MustCompile(fmt.Sprintf(`(?m)^data %q %q \{`, parts[1], parts[2])), string(raw))
 		})
 	})
 
@@ -183,6 +225,32 @@ func Test_trailDecl(t *testing.T) {
 	})
 }
 
+func Test_trailTargetOf(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct{ partition, region string }{
+		"aws":    {"aws", "ap-northeast-1"},
+		"aws-cn": {"aws-cn", "cn-north-1"},
+	} {
+		t.Run(name+" の trail の値を、state から欄ごとに読む", func(t *testing.T) {
+			t.Parallel()
+			id := fmt.Sprintf("arn:%s:cloudtrail:%s:%s:trail/other-name", c.partition, c.region, trailManagement)
+			values := map[string]bpaShown{
+				trailOrg: {Values: map[string]any{"master_account_id": trailManagement}},
+				trailAddr: {Values: map[string]any{
+					"id": id, "arn": id, "name": "other-name", "s3_bucket_name": "b", "kms_key_id": "k",
+					"cloud_watch_logs_group_arn": "g:*", "cloud_watch_logs_role_arn": "r",
+				}, Tainted: true},
+			}
+			got, err := trailTargetOf(ciState{Account: account, Region: c.region},
+				trailDeclared{address: trailAddr, organization: trailOrg, name: "other-name", region: c.region}, values)
+			require.NoError(t, err)
+			assert.Equal(t, &trailTarget{Address: trailAddr, ID: id, ARN: id, Name: "other-name", Region: c.region, Management: trailManagement,
+				Bucket: "b", Key: "k", LogGroup: "g:*", Role: "r"}, got)
+		})
+	}
+}
+
 func Test_trailRecoveryFlow(t *testing.T) {
 	t.Parallel()
 
@@ -195,23 +263,39 @@ func Test_trailRecoveryFlow(t *testing.T) {
 		require.Len(t, inputs, 2)
 		assert.JSONEq(t, `{"trailNameList":["`+trailARN+`"]}`, inputs[0])
 		assert.JSONEq(t, `{"Name":"`+trailARN+`"}`, inputs[1])
-		assert.Len(t, f.callsOf(stepTrailPlan), 1)
+		assert.Equal(t, []string{stepBPAShow, stepTrailDescribe, stepTrailStatus, stepBPAShow, stepIdentityUntaint, stepBPAShow, stepTrailPlan}, f.trailCalls())
 		assert.Empty(t, f.callsOf(stepCIApply))
 		assert.Empty(t, f.callsOf(stepBPADescribe))
 		assertNoSecrets(t, f.stdout.String(), trailManagement, trailBucket, trailKey, account)
 	})
 
-	t.Run("state の arn が読めていて id と同じでも、同じように外す", func(t *testing.T) {
-		t.Parallel()
-		v := trailValues()
-		v["arn"] = trailARN
-		f, decl := newTrailFlow(t, map[string]string{
-			stepBPAShow + ".1.out": trailState(t, v, nil, trailAddr),
-			stepBPAShow + ".2.out": trailState(t, v, nil, trailAddr),
-			stepBPAShow + ".3.out": trailState(t, v, nil),
+	for name, arn := range map[string]string{"id と同じ": trailARN, "空の文字列": ""} {
+		t.Run("state の arn が"+name+"でも、同じように外す", func(t *testing.T) {
+			t.Parallel()
+			v := trailValues()
+			v["arn"] = arn
+			f, decl := newTrailFlow(t, map[string]string{
+				stepBPAShow + ".1.out": trailState(t, v, nil, trailAddr),
+				stepBPAShow + ".2.out": trailState(t, v, nil, trailAddr),
+				stepBPAShow + ".3.out": trailState(t, v, nil),
+			})
+			require.NoError(t, f.trailSteps(decl))
+			assert.Equal(t, "-no-color '"+trailAddr+"'\n", f.knob("untaint.log"))
 		})
-		require.NoError(t, f.trailSteps(decl))
-		assert.Equal(t, "-no-color '"+trailAddr+"'\n", f.knob("untaint.log"))
+	}
+
+	t.Run("同じ state のファイルで対象を求め直すと、前の trail の対象は残らない", func(t *testing.T) {
+		t.Parallel()
+		bpa := map[string]map[string]any{bpaAddress("us-west-2"): bpaValues("us-west-2", "us-west-2", bpaMode)}
+		f, decl := newTrailFlow(t, map[string]string{
+			stepBPAShow + ".2.out": trailState(t, trailValues(), bpa, bpaAddress("us-west-2")),
+		})
+		require.NoError(t, f.trailPrepare())
+		require.NoError(t, f.step("ci-reimport-targets", "-state", f.state, "-decl", decl))
+		require.NotNil(t, f.ciState().TrailTarget)
+		require.NoError(t, f.step("ci-reimport-targets", "-state", f.state, "-decl", decl))
+		assert.Nil(t, f.ciState().TrailTarget)
+		assert.Equal(t, []string{"us-west-2"}, f.ciState().BPARegions)
 	})
 
 	t.Run("VPC Block Public Access も taint されていれば、trail だけを外し、残りの起動を促す", func(t *testing.T) {
@@ -262,11 +346,12 @@ func Test_trailRecoveryFlow_targets_failure(t *testing.T) {
 	t.Run("宣言の外の taint が在れば、address を出さずに止め、state を変えない", func(t *testing.T) {
 		t.Parallel()
 		f, decl := newTrailFlow(t, map[string]string{
-			stepBPAShow + ".1.out": trailState(t, trailValues(), map[string]map[string]any{"aws_x.this": {}}, trailAddr, "aws_x.this"),
+			stepBPAShow + ".1.out": trailState(t, trailValues(), map[string]map[string]any{"aws_x.this": {}, "aws_y.this": {}}, trailAddr, "aws_x.this", "aws_y.this"),
 		})
 		err := f.trailSteps(decl)
 		require.ErrorIs(t, err, errIdentityOutside)
-		assert.NotContains(t, err.Error(), "aws_x")
+		assert.Contains(t, err.Error(), "2 件")
+		assertNoSecrets(t, f.stdout.String()+err.Error(), "aws_x", "aws_y")
 		assertTrailStateUntouched(t, f)
 	})
 
@@ -274,6 +359,13 @@ func Test_trailRecoveryFlow_targets_failure(t *testing.T) {
 		t.Parallel()
 		f, _ := newTrailFlow(t, nil)
 		require.ErrorIs(t, f.trailSteps(""), errUsage)
+		assertTrailStateUntouched(t, f)
+	})
+
+	t.Run("宣言のファイルが無ければ errIdentityDecl で、state を変えない", func(t *testing.T) {
+		t.Parallel()
+		f, decl := newTrailFlow(t, nil)
+		require.ErrorIs(t, f.trailSteps(decl+".absent"), errIdentityDecl)
 		assertTrailStateUntouched(t, f)
 	})
 
@@ -305,27 +397,38 @@ func Test_trailRecoveryFlow_targets_failure(t *testing.T) {
 		})
 	}
 
-	for name, org := range map[string]map[string]any{
-		"無い":          {},
-		"root のアカウント": {"master_account_id": account},
+	// id は同じ値から組み直し、狙った条件だけが成り立たない入力にする。
+	for name, management := range map[string]string{
+		"無い":          "",
+		"root のアカウント": account,
+		"11桁":         trailManagement[:11],
+		"数字でない文字を含む":  trailManagement[:11] + "x",
 	} {
 		t.Run("state の管理アカウントが"+name+"なら errIdentityState", func(t *testing.T) {
 			t.Parallel()
+			v := trailValues()
+			v["id"] = strings.Replace(trailARN, trailManagement, management, 1)
 			f, decl := newTrailFlow(t, map[string]string{
-				stepBPAShow + ".1.out": trailState(t, trailValues(), map[string]map[string]any{trailOrg: org}, trailAddr),
+				stepBPAShow + ".1.out": trailState(t, v, map[string]map[string]any{trailOrg: {"master_account_id": management}}, trailAddr),
 			})
-			require.ErrorIs(t, f.trailSteps(decl), errIdentityState)
+			err := f.trailSteps(decl)
+			require.ErrorIs(t, err, errIdentityState)
+			assert.Contains(t, err.Error(), "管理アカウント")
 			assertTrailStateUntouched(t, f)
 		})
 	}
 
 	t.Run("宣言のリージョンが root のリージョンと違えば errIdentityState", func(t *testing.T) {
 		t.Parallel()
-		f, _ := newTrailFlow(t, nil)
+		v := trailValues()
+		v["id"] = strings.Replace(trailARN, "ap-northeast-1", "us-east-1", 1)
+		f, _ := newTrailFlow(t, map[string]string{stepBPAShow + ".1.out": trailState(t, v, nil, trailAddr)})
 		decl := fileWith(t, trailDeclJSON(t, func(pp map[string]any) {
 			pp["deployment_identity"] = map[string]any{"organization_trail": map[string]any{"region": "us-east-1", "name": "tabp-organization"}}
 		}))
-		require.ErrorIs(t, f.trailSteps(decl), errIdentityState)
+		err := f.trailSteps(decl)
+		require.ErrorIs(t, err, errIdentityState)
+		assert.Contains(t, err.Error(), "リージョン")
 		assertTrailStateUntouched(t, f)
 	})
 }
@@ -344,6 +447,9 @@ func Test_trailRecoveryFlow_failure(t *testing.T) {
 		"記録していない":              {map[string]string{stepTrailStatus + ".out": `{"IsLogging":false}`}, errIdentityMismatch},
 		"確かめた後に taint が消えた":    {map[string]string{stepBPAShow + ".2.out": trailState(t, trailValues(), nil)}, errBPAMoved},
 		"確かめた後に state の値が変わった": {map[string]string{stepBPAShow + ".2.out": trailState(t, moved, nil, trailAddr)}, errBPAMoved},
+		"確かめた後に宣言の外の taint が増えた": {map[string]string{
+			stepBPAShow + ".2.out": trailState(t, trailValues(), map[string]map[string]any{"aws_x.this": {}}, trailAddr, "aws_x.this"),
+		}, errIdentityOutside},
 		"確かめ直しの state を読めない":   {map[string]string{stepBPAShow + ".2.rc": "1"}, errBPATerraform},
 		"確かめ直しの state の形が読めない": {map[string]string{stepBPAShow + ".2.out": "x"}, errBPAShow},
 	} {
@@ -362,24 +468,45 @@ func Test_trailRecoveryFlow_failure(t *testing.T) {
 		assert.Empty(t, f.callsOf(stepTrailPlan))
 	})
 
+	for name, c := range map[string]struct {
+		knobs map[string]string
+		want  error
+	}{
+		"読めない":   {map[string]string{stepBPAShow + ".3.rc": "1"}, errBPATerraform},
+		"形が読めない": {map[string]string{stepBPAShow + ".3.out": "x"}, errBPAShow},
+	} {
+		t.Run("外した後の state を"+name+"なら、plan しない", func(t *testing.T) {
+			t.Parallel()
+			f, decl := newTrailFlow(t, c.knobs)
+			require.ErrorIs(t, f.trailSteps(decl), c.want)
+			assertTrailOnlyUntainted(t, f)
+			assert.Empty(t, f.callsOf(stepTrailPlan))
+		})
+	}
+
 	after := trailValues()
 	after["id"] = trailARN + "x"
+	arnMoved := trailValues()
+	arnMoved["arn"] = trailARN + "x"
 	for name, show := range map[string]string{
 		"taint が残る":  trailState(t, trailValues(), nil, trailAddr),
 		"id が変わる":    trailState(t, after, nil),
+		"arn だけが変わる": trailState(t, arnMoved, nil),
 		"trail が消える": bpaShow(t, map[string]map[string]any{trailOrg: {"master_account_id": trailManagement}}),
 	} {
 		t.Run("外した後の state で"+name+"なら errIdentityState", func(t *testing.T) {
 			t.Parallel()
 			f, decl := newTrailFlow(t, map[string]string{stepBPAShow + ".3.out": show})
 			require.ErrorIs(t, f.trailSteps(decl), errIdentityState)
+			assert.Empty(t, f.callsOf(stepTrailPlan))
 		})
 	}
 
-	t.Run("外した後の plan が trail を作り直すなら errTrailPlan", func(t *testing.T) {
+	t.Run("外した後の plan が trail を作り直すなら errTrailPlan で、state をそれ以上変えない", func(t *testing.T) {
 		t.Parallel()
-		f, decl := newTrailFlow(t, map[string]string{stepTrailPlan + ".out": trailPlanned(trailAddr, "replace") + trailPlanDone})
+		f, decl := newTrailFlow(t, map[string]string{stepTrailPlan + ".out": trailPlanned(trailAddr, "replace") + trailSummary(0, 1, 0, 1)})
 		require.ErrorIs(t, f.trailSteps(decl), errTrailPlan)
+		assertTrailOnlyUntainted(t, f)
 	})
 
 	t.Run("外した後の plan が落ちれば errTrailPlan で、公開の面に値を出さず、全文には残す", func(t *testing.T) {
@@ -392,6 +519,7 @@ func Test_trailRecoveryFlow_failure(t *testing.T) {
 		require.ErrorIs(t, err, errTrailPlan)
 		require.ErrorIs(t, err, errBPATerraform)
 		assertNoSecrets(t, f.stdout.String()+err.Error(), trailManagement)
+		assertTrailOnlyUntainted(t, f)
 		full, rerr := os.ReadFile(f.ciState().Out)
 		require.NoError(t, rerr)
 		assert.Contains(t, string(full), trailARN)
@@ -455,12 +583,15 @@ func Test_trailReady(t *testing.T) {
 func Test_trailPlanKeeps(t *testing.T) {
 	t.Parallel()
 
+	const imported = `{"@level":"info","type":"planned_change","change":{"resource":{"addr":"aws_z.this"},"action":"import","importing":{"id":"z"}}}` + "\n"
 	for name, plan := range map[string]string{
-		"変更が無い": trailPlanDone,
-		"ほかの resource の作成と置き換え": trailPlanned("aws_x.this", "create") + trailPlanned("aws_y.this", "replace") + trailPlanDone,
-		"trail の更新": trailPlanned(trailAddr, "update") + trailPlanDone,
+		"変更が無い": trailSummary(0, 0, 0, 0),
+		"ほかの resource の作成・置き換え・削除・取り込み・読み取り": trailPlanned("aws_x.this", "create") + trailPlanned("aws_y.this", "replace") +
+			trailPlanned("aws_w.this", "delete") + imported + trailPlanned("data.aws_v.this", "read") + trailSummary(1, 2, 0, 2),
+		"trail の更新":    trailPlanned(trailAddr, "update") + trailSummary(0, 0, 1, 0),
+		"trail の noop": trailPlanned(trailAddr, "noop") + trailSummary(0, 0, 0, 0),
 		"trail の drift": `{"@level":"info","type":"resource_drift","change":{"resource":{"addr":"` + trailAddr + `"},"action":"delete"}}` + "\n" +
-			trailPlanDone,
+			trailSummary(0, 0, 0, 0),
 	} {
 		t.Run(name+"なら nil", func(t *testing.T) {
 			t.Parallel()
@@ -468,18 +599,30 @@ func Test_trailPlanKeeps(t *testing.T) {
 		})
 	}
 
+	none := trailSummary(0, 0, 0, 0)
 	bad := map[string]string{
 		"空の stream":              "",
 		"change_summary が無い":     trailPlanned("aws_x.this", "create"),
-		"change_summary が2つ":     trailPlanDone + trailPlanDone,
-		"change_summary が apply": strings.Replace(trailPlanDone, `"plan"`, `"apply"`, 1),
-		"読めない行が在る":               "broken\n" + trailPlanDone,
-		"address の無い変更が在る":       `{"@level":"info","type":"planned_change","change":{"action":"create"}}` + "\n" + trailPlanDone,
+		"change_summary が2つ":     none + none,
+		"change_summary が apply": strings.Replace(none, `"plan"`, `"apply"`, 1),
+		"change_summary の件数が欠ける": strings.Replace(none, `"remove":0,`, "", 1),
+		"作成の件数だけ在って変更の行が無い":      trailSummary(0, 1, 0, 0),
+		"置き換えの件数だけ在って変更の行が無い":    trailSummary(0, 1, 0, 1),
+		"変更の行だけ在って件数が0":          trailPlanned("aws_x.this", "create") + none,
+		"取り込みの件数だけ在って行が無い":       trailSummary(1, 0, 0, 0),
+		"ほかの resource の操作が知らない値": trailPlanned("aws_x.this", "unknown") + none,
+		"読めない行が在る":               "broken\n" + none,
+		"addr が数の変更が在る":          `{"@level":"info","type":"planned_change","change":{"resource":{"addr":1},"action":"create"}}` + "\n" + trailSummary(0, 1, 0, 0),
+		"address の無い変更が在る":       `{"@level":"info","type":"planned_change","change":{"action":"create"}}` + "\n" + trailSummary(0, 1, 0, 0),
 		"trail が別の address へ移る": `{"@level":"info","type":"planned_change","change":{"resource":{"addr":"aws_cloudtrail.x"},"previous_resource":{"addr":"` +
-			trailAddr + `"},"action":"move"}}` + "\n" + trailPlanDone,
+			trailAddr + `"},"action":"move"}}` + "\n" + none,
 	}
-	for _, action := range []string{"create", "delete", "replace", "remove", "import", "move", "unknown", ""} {
-		bad["trail の操作が「"+action+"」"] = trailPlanned(trailAddr, action) + trailPlanDone
+	// 件数は操作に合わせ、trail の操作だけが理由で落ちる入力にする。
+	for action, summary := range map[string]string{
+		"create": trailSummary(0, 1, 0, 0), "delete": trailSummary(0, 0, 0, 1), "replace": trailSummary(0, 1, 0, 1),
+		"remove": none, "import": none, "move": none, "unknown": none, "": none,
+	} {
+		bad["trail の操作が「"+action+"」"] = trailPlanned(trailAddr, action) + summary
 	}
 	for name, plan := range bad {
 		t.Run(name+"なら errTrailPlan", func(t *testing.T) {

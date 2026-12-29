@@ -150,7 +150,7 @@ func trailTargetOf(s ciState, decl trailDeclared, values map[string]bpaShown) (*
 	if m == nil || t.ID != fmt.Sprintf("arn:%s:cloudtrail:%s:%s:trail/%s", m[1], decl.region, t.Management, decl.name) {
 		return nil, xerrors.Wrapf(errIdentityState, "%s: id", trailLabel)
 	}
-	if arn := v["arn"]; arn != nil {
+	if arn := v["arn"]; arn != nil && arn != "" {
 		t.ARN, _ = arn.(string)
 		if t.ARN != t.ID {
 			return nil, xerrors.Wrapf(errIdentityState, "%s: arn", trailLabel)
@@ -309,7 +309,7 @@ func trailVerify(d deps, s ciState, stdout io.Writer) error {
 		return xerrors.Join(err, werr)
 	}
 	if err != nil {
-		if werr := writeLines(stdout, readStream(plan).Lines); werr != nil {
+		if werr := writeLines(stdout, diagReport(readStream(plan), 1)); werr != nil {
 			return xerrors.Join(err, werr)
 		}
 
@@ -324,12 +324,18 @@ func trailVerify(d deps, s ciState, stdout io.Writer) error {
 }
 
 // trailPlanKeeps は、plan の `-json` の stream が最後まで読め、address の変更が trailPlanAllowed の中だけであることです。
-// ほかの resource の変更は、止まった apply がまだ作っていない分が残るので見ない。
+// ほかの resource の変更は、止まった apply がまだ作っていない分が残るので、種類を見ずに件数だけを change_summary と
+// 突き合わせる。欠けた変更の行を「変更が無い」と読まないためである。
 func trailPlanKeeps(plan []byte, address string) error {
 	stream := readStream(plan)
 	if stream.Unparsed > 0 || len(stream.Summaries) != 1 || stream.Summaries[0]["operation"] != "plan" {
 		return xerrors.Wrap(errTrailPlan, "plan の stream を最後まで読めません")
 	}
+	want, err := changeSummary(stream)
+	if err != nil {
+		return xerrors.Join(errTrailPlan, err)
+	}
+	var counts [4]int // import・add・change・remove
 	for raw := range bytes.SplitSeq(plan, []byte("\n")) {
 		var l struct {
 			Type   string `json:"type"`
@@ -340,7 +346,8 @@ func trailPlanKeeps(plan []byte, address string) error {
 				Previous struct {
 					Addr string `json:"addr"`
 				} `json:"previous_resource"`
-				Action string `json:"action"`
+				Action    string          `json:"action"`
+				Importing json.RawMessage `json:"importing"`
 			} `json:"change"`
 		}
 		if len(bytes.TrimSpace(raw)) == 0 {
@@ -358,6 +365,26 @@ func trailPlanKeeps(plan []byte, address string) error {
 		if (l.Change.Resource.Addr == address || l.Change.Previous.Addr == address) && !slices.Contains(trailPlanAllowed, l.Change.Action) {
 			return xerrors.Wrapf(errTrailPlan, "plan が%sを作り直すか、消すか、管理から外します", trailLabel)
 		}
+		if len(l.Change.Importing) > 0 && string(l.Change.Importing) != "null" {
+			counts[0]++
+		}
+		switch l.Change.Action {
+		case "create":
+			counts[1]++
+		case "update":
+			counts[2]++
+		case "delete":
+			counts[3]++
+		case "replace":
+			counts[1]++
+			counts[3]++
+		case "noop", "move", "import", "read", "remove":
+		default:
+			return xerrors.Wrap(errTrailPlan, "知らない操作の変更があります")
+		}
+	}
+	if counts != want {
+		return xerrors.Wrapf(errTrailPlan, "変更の行 %v と change_summary %v の件数が合いません（import・add・change・remove）", counts, want)
 	}
 
 	return nil

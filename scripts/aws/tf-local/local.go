@@ -89,7 +89,8 @@ func command(ctx context.Context, dir string, env []string, step string, operand
 		cmd = gitCommand(ctx, step)
 	case stepCallerIdentity, stepListAliases, stepBucketEncrypt, stepAssumeRole, stepCIPutObject,
 		stepS3List, stepS3GetObject, stepSSOLogin, stepS3Delete, stepCICloseVPC,
-		stepBPADescribe, stepPermissionSet, stepPermissionSetTag, stepKMSDescribeKey:
+		stepBPADescribe, stepPermissionSet, stepPermissionSetTag, stepKMSDescribeKey,
+		stepTrailDescribe, stepTrailStatus:
 		cmd = awsCommand(ctx, step, operands)
 	default:
 		cmd = terraformCommand(ctx, step)
