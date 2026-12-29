@@ -15,6 +15,8 @@ import (
 	"scripts/lib/xerrors"
 )
 
+const workError = "-work %v"
+
 // runCheck は、.go の0件の番兵・canary・本走査を、この順に走らせます。前の段が落ちれば、後の段を起動しません。
 // root はリポジトリ直下です。-work の検証は [workdir.Resolve] が持ちます。
 func runCheck(args []string, w io.Writer, tool toolFunc, root string) error {
@@ -33,11 +35,11 @@ func runCheck(args []string, w io.Writer, tool toolFunc, root string) error {
 	}
 	workPath, err := workdir.Resolve(root, *work)
 	if err != nil {
-		return xerrors.Wrapf(errUsage, "-work %v", err)
+		return xerrors.Wrapf(errUsage, workError, err)
 	}
 	excluded, err := filepath.EvalSymlinks(workPath)
 	if err != nil && !os.IsNotExist(err) {
-		return xerrors.Wrapf(errRead, "-work %v", err)
+		return xerrors.Wrapf(errRead, workError, err)
 	}
 	n, err := countGoFiles(filepath.Join(root, *dir), excluded)
 	if err != nil {
@@ -45,7 +47,7 @@ func runCheck(args []string, w io.Writer, tool toolFunc, root string) error {
 	}
 	fixture, err := workdir.Recreate(root, *work)
 	if err != nil {
-		return xerrors.Wrapf(errRead, "-work %v", err)
+		return xerrors.Wrapf(errRead, workError, err)
 	}
 	defer workdir.Cleanup(root, *work, w)
 	if err := runCanary(fixture, w, tool); err != nil {

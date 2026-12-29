@@ -25,18 +25,7 @@ func cancelValueOf(expr string) cancelValue {
 	switch {
 	case at >= 0:
 		left, right := cancelValueOf(expr[:at]), cancelValueOf(expr[at+2:])
-		if expr[at] == '|' {
-			return cancelValue{left.canTrue || right.canTrue, left.canFalse && right.canFalse, left.hasStatus || right.hasStatus}
-		}
-		if expr[at] == '=' || expr[at] == '!' {
-			same := left.canTrue && right.canTrue || left.canFalse && right.canFalse
-			different := left.canTrue && right.canFalse || left.canFalse && right.canTrue
-			if expr[at] == '!' {
-				same, different = different, same
-			}
-			return cancelValue{same, different, left.hasStatus || right.hasStatus}
-		}
-		return cancelValue{left.canTrue && right.canTrue, left.canFalse || right.canFalse, left.hasStatus || right.hasStatus}
+		return combineCancel(expr[at], left, right)
 	case wrapped:
 		return cancelValueOf(expr[1 : len(expr)-1])
 	case strings.HasPrefix(expr, "!"):
@@ -55,6 +44,23 @@ func cancelValueOf(expr string) cancelValue {
 		return cancelValue{canFalse: true}
 	default:
 		return cancelValue{canTrue: true, canFalse: true}
+	}
+}
+
+func combineCancel(op byte, left, right cancelValue) cancelValue {
+	status := left.hasStatus || right.hasStatus
+	switch op {
+	case '|':
+		return cancelValue{left.canTrue || right.canTrue, left.canFalse && right.canFalse, status}
+	case '=', '!':
+		same := left.canTrue && right.canTrue || left.canFalse && right.canFalse
+		different := left.canTrue && right.canFalse || left.canFalse && right.canTrue
+		if op == '!' {
+			same, different = different, same
+		}
+		return cancelValue{same, different, status}
+	default:
+		return cancelValue{left.canTrue && right.canTrue, left.canFalse || right.canFalse, status}
 	}
 }
 

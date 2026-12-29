@@ -14,6 +14,16 @@ func Test_cancelValueOf(t *testing.T) {
 	assert.Equal(t, cancelValue{canFalse: true}, cancelValueOf("null"))
 }
 
+func Test_combineCancel(t *testing.T) {
+	t.Parallel()
+	cancelled := cancelValue{canTrue: true, hasStatus: true}
+	no := cancelValue{canFalse: true}
+	assert.Equal(t, cancelled, combineCancel('|', cancelled, no))
+	assert.Equal(t, cancelled, combineCancel('!', cancelled, no))
+	assert.Equal(t, cancelValue{canFalse: true, hasStatus: true}, combineCancel('=', cancelled, no))
+	assert.Equal(t, cancelValue{canFalse: true, hasStatus: true}, combineCancel('&', cancelled, no))
+}
+
 func Test_cancelSplit(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

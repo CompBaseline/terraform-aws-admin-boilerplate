@@ -675,17 +675,15 @@ func checkTestSummary(data []byte) error {
 		if err == io.EOF {
 			break
 		}
-		if err != nil || event.Type == "" || result != nil {
+		if err != nil || event.Type == "" {
 			return xerrors.New("terraform test の JSON の最終結果を確定できません")
 		}
 		if event.Type == "test_summary" {
 			result = event.Summary
-			if result == nil {
-				return xerrors.New("terraform test の test_summary が空です")
-			}
+			break
 		}
 	}
-	if result == nil || result.Passed == nil || result.Failed == nil || result.Errored == nil {
+	if result == nil || result.Passed == nil || result.Failed == nil || result.Errored == nil || dec.Decode(&struct{}{}) != io.EOF {
 		return xerrors.New("terraform test の最終集計を読めません")
 	}
 	if *result.Passed == 0 && *result.Failed == 0 && *result.Errored == 0 {

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,6 +33,15 @@ func writeTree(t *testing.T, dir string, files map[string]string) {
 }
 
 const twoTargets = "package a\n\nimport \"testing\"\n\nfunc FuzzB(f *testing.F) {}\n\nfunc FuzzA(f *testing.F) {}\n"
+
+func Test_fuzzBudget(t *testing.T) {
+	t.Parallel()
+	got, err := fuzzBudget(3, time.Minute, 5*time.Second, false)
+	require.NoError(t, err)
+	assert.Equal(t, time.Second, got)
+	_, err = fuzzBudget(3, time.Minute, 2*time.Second, false)
+	require.ErrorIs(t, err, errBudget)
+}
 
 func Test_run(t *testing.T) {
 	t.Parallel()

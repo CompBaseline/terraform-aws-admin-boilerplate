@@ -89,21 +89,16 @@ func run(ctx context.Context, args []string, scripts string, tags []string, runG
 		}
 		return 0, nil
 	}
-	if *maxTotal > 0 {
-		share := *maxTotal / time.Duration(len(targets))
-		if *fuzztime > share {
-			explicit := false
-			fl.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "fuzztime" })
-			if explicit || share < time.Second {
-				return 2, xerrors.Wrapf(errBudget, "%d 個 × %s > %s", len(targets), *fuzztime, *maxTotal)
-			}
-			*fuzztime = share.Truncate(time.Second)
-		}
+	explicit := false
+	fl.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "fuzztime" })
+	duration, err := fuzzBudget(len(targets), *fuzztime, *maxTotal, explicit)
+	if err != nil {
+		return 2, err
 	}
 	var failed []string
 	for _, t := range targets {
-		fmt.Fprintf(out, "▶ %s %s（%s）\n", t.Pkg, t.Name, *fuzztime)
-		a := []string{"test", "-run", "^$", "-fuzz", "^" + t.Name + "$", "-fuzztime", fuzztime.String(), t.Pkg}
+		fmt.Fprintf(out, "▶ %s %s（%s）\n", t.Pkg, t.Name, duration)
+		a := []string{"test", "-run", "^$", "-fuzz", "^" + t.Name + "$", "-fuzztime", duration.String(), t.Pkg}
 		if err := runGo(ctx, scripts, a); err != nil {
 			failed = append(failed, fmt.Sprintf("%s %s: %v", t.Pkg, t.Name, err))
 		}
@@ -111,8 +106,19 @@ func run(ctx context.Context, args []string, scripts string, tags []string, runG
 	if len(failed) > 0 {
 		return 1, xerrors.Wrapf(errFailed, "%d 件（%s）。失敗の入力を見つけた対象は、その package の testdata/fuzz/ に入力を書く", len(failed), strings.Join(failed, "、"))
 	}
-	fmt.Fprintf(out, "✅ go-fuzz: fuzz の対象 %d 個を、それぞれ %s 走らせ、失敗の入力はありませんでした\n", len(targets), *fuzztime)
+	fmt.Fprintf(out, "✅ go-fuzz: fuzz の対象 %d 個を、それぞれ %s 走らせ、失敗の入力はありませんでした\n", len(targets), duration)
 	return 0, nil
+}
+
+func fuzzBudget(targets int, duration, total time.Duration, explicit bool) (time.Duration, error) {
+	if total == 0 || duration <= total/time.Duration(targets) {
+		return duration, nil
+	}
+	share := total / time.Duration(targets)
+	if explicit || share < time.Second {
+		return 0, xerrors.Wrapf(errBudget, "%d 個 × %s > %s", targets, duration, total)
+	}
+	return share.Truncate(time.Second), nil
 }
 
 // discover は、scripts の下の `*_test.go` から fuzz の対象を、package と名前の順に返します。testdata と、名前が `.` か
