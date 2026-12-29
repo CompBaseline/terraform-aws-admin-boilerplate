@@ -246,7 +246,7 @@ func orderProblems(env string, placed []string) []string {
 	}
 
 	if env == promotionEnv {
-		need = append(need, "dev", "stg")
+		need = append(need, predecessors...)
 	}
 
 	for _, n := range need {
@@ -515,7 +515,7 @@ func branchProblems(t *tree, env string) ([]string, error) {
 	}
 
 	if env == promotionEnv {
-		for _, before := range []string{"dev", "stg"} {
+		for _, before := range predecessors {
 			if !slices.Contains(rows, before) {
 				bad = append(bad, fmt.Sprintf("%s に、%s の先行になる %s の行がありません", branchesFile, env, before))
 			}
