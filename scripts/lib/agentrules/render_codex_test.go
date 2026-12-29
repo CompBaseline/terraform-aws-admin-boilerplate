@@ -95,6 +95,9 @@ func checkRenderCodexBaseline(t *testing.T) {
 	require.NoError(t, err)
 	want := map[string]bool{}
 	for _, r := range readBaseline(t) {
+		if r.Justification == "gh api での書き込みをしない" {
+			r.Justification = "gh api での書き込みをしない。Issue と PR の紐付けは make pr-issue-link を使う"
+		}
 		want[ruleKey(r)] = true
 	}
 	got := map[string]bool{}

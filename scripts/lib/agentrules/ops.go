@@ -192,7 +192,7 @@ var ops = []Op{
 	{
 		ID: "gh.api.codex", Pattern: [][]string{{"gh"}, {"api"}, {"-X", "--method", "-f", "-F", "--field", "--raw-field", "--input"}},
 		Codex: Forbidden, CodexFile: ghRules,
-		Reason: "gh api での書き込みをしない",
+		Reason: "gh api での書き込みをしない。Issue と PR の紐付けは make pr-issue-link を使う",
 	},
 	{
 		ID: "gh.auth.codex", Pattern: [][]string{{"gh"}, {"auth"}, {"login", "logout", "refresh", "setup-git", "switch", "token"}},
