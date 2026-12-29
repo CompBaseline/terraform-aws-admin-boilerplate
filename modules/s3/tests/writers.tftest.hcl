@@ -467,3 +467,39 @@ run "rejects_bootstrap_executor_question_mark_key" {
 
   expect_failures = [var.bootstrap_executor]
 }
+
+run "rejects_policy_variable_in_writer_key" {
+  command = plan
+
+  variables {
+    object_writers = {
+      identity = {
+        role_arn = "arn:aws:iam::123456789012:role/ci/test-writer"
+        keys     = ["identity/$${example}"]
+        access   = "write"
+      }
+    }
+  }
+
+  expect_failures = [var.object_writers]
+}
+
+run "rejects_policy_variable_in_bootstrap_key" {
+  command = plan
+
+  variables {
+    object_writers = {
+      identity = {
+        role_arn = "arn:aws:iam::123456789012:role/ci/test-writer"
+        keys     = ["identity/terraform.tfstate"]
+        access   = "write"
+      }
+    }
+    bootstrap_executor = {
+      user_name = "test-bootstrap"
+      keys      = ["identity/$${example}"]
+    }
+  }
+
+  expect_failures = [var.bootstrap_executor]
+}
