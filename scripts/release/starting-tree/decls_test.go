@@ -83,6 +83,19 @@ func Test_editDeclarations(t *testing.T) {
 		assert.NotContains(t, tr.edits[checksFile], "terraform-plan-prd")
 	})
 
+	for name, row := range map[string]string{
+		"在るはずの無い承認の environment の行":     `{ "name": "dev-ops-approve" }`,
+		"その行に、大文字と小文字だけが違う鍵で別の名前を足したもの": `{ "name": "dev-ops-approve", "Name": "security-notify" }`,
+	} {
+		t.Run(name+"が在れば errShape", func(t *testing.T) {
+			t.Parallel()
+
+			files := completeFiles()
+			files[environmentsFile] = strings.Replace(files[environmentsFile], "[\n", "[\n  "+row+",\n", 1)
+			require.ErrorIs(t, editDeclarations(opened(t, files), pendingenvs.Members()), errShape)
+		})
+	}
+
 	t.Run("宣言の1つを読めなければ errShape", func(t *testing.T) {
 		t.Parallel()
 

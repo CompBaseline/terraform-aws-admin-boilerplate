@@ -127,17 +127,21 @@ func editEnvironments(src string, members []string) (string, error) {
 		return "", err
 	}
 
-	var rows []struct {
-		Name string `json:"name"`
-	}
+	// struct で受けると、大文字と小文字だけが違う鍵も name に読む。
+	var rows []json.RawMessage
 	if err := json.Unmarshal([]byte(out), &rows); err != nil {
 		return "", xerrors.Join(errShape, err)
 	}
 
 	for _, r := range rows {
+		name, _, err := stringField(string(r), "name")
+		if err != nil {
+			return "", err
+		}
+
 		for _, k := range environmentKinds {
-			if env, ok := strings.CutSuffix(r.Name, "-"+k); ok && slices.Contains(members, env) {
-				return "", xerrors.Wrapf(errShape, "%s の行が在ります。%s は merge を承認とするので、持たないはずです", r.Name, env)
+			if env, ok := strings.CutSuffix(name, "-"+k); ok && slices.Contains(members, env) {
+				return "", xerrors.Wrapf(errShape, "%s の行が在ります。%s は merge を承認とするので、持たないはずです", name, env)
 			}
 		}
 	}

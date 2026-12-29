@@ -59,7 +59,7 @@ func settled(git gitFunc, members []string) error {
 
 	for line := range strings.Lines(status) {
 		if len(line) < 2 || line[1] != ' ' {
-			return xerrors.Wrapf(errDirty, "%s（index に載せるか、%s で index の木に戻す）", strings.TrimSpace(line), restore)
+			return xerrors.Wrapf(errDirty, "%s（index に載せるか、%s で index の木に戻す。追跡していないファイルは残るので、要らなければ消す）", strings.TrimSpace(line), restore)
 		}
 	}
 
