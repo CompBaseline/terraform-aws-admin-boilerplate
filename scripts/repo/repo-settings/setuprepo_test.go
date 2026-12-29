@@ -24,8 +24,6 @@ import (
 
 const (
 	mainRules     = "GET /repos/o/r/rules/branches/main?per_page=100&page=1"
-	secondDeploy  = `{"branch": "main", "env": "x", "from": ["release/"], "release_base": true}, {"branch": "dev", "env": "y", "from": ["release/"]}`
-	firstDeploy   = `{"branch": "main", "env": "x", "from": ["release/"], "release_base": true}`
 	extraEnvStart = `{"total_count": 11, "environments": [{"name": "stray", "protection_rules": [], "can_admins_bypass": true, "deployment_branch_policy": `
 )
 
@@ -49,29 +47,26 @@ func Test_setupReady(t *testing.T) {
 	})
 
 	for name, c := range map[string]struct {
-		edit func(*testing.T, *standup)
+		edit func(*standup)
 		want string
 	}{
-		"名指しの無いデプロイブランチが宣言に在る": {func(t *testing.T, s *standup) {
-			writeFile(t, s.root, branchesFile, mustReplace(t, branchesFixture, firstDeploy, secondDeploy))
-		}, "デプロイブランチ dev"},
-		"名指しのブランチが既に在る": {func(_ *testing.T, s *standup) {
+		"名指しのブランチが既に在る": {func(s *standup) {
 			s.routes[standupBranches] = ok(`[{"name": "release/v1"}, {"name": "main"}]`)
 		}, "ブランチ main が既に在ります"},
-		"前に昇格の merge を受けている": {func(_ *testing.T, s *standup) {
+		"前に昇格の merge を受けている": {func(s *standup) {
 			s.routes[createdPulls] = ok(`[{"number": 7, "merged_at": "2026-12-02T00:00:00Z", "base": {"ref": "main"}}]`)
 		}, "#7 ほか"},
-		"名前の同じ ruleset が在る": {func(_ *testing.T, s *standup) {
+		"名前の同じ ruleset が在る": {func(s *standup) {
 			s.routes[rulesetListPath(1)] = ok("[" + liveRulesetList + "]")
 		}, "ruleset main（9）が既に在ります"},
-		"別の名前の ruleset が効いている": {func(_ *testing.T, s *standup) {
+		"別の名前の ruleset が効いている": {func(s *standup) {
 			s.routes[mainRules] = ok(`[{"type": "deletion", "ruleset_id": 77}]`)
 		}, "ruleset 77 の規則"},
 	} {
 		t.Run(name+"なら、それだけを名指して落ち、何も書かない", func(t *testing.T) {
 			t.Parallel()
 			s := newStandup(t)
-			c.edit(t, s)
+			c.edit(s)
 			out, f, err := ready(t, s)
 			require.ErrorIs(t, err, errSetupNotReady)
 			assert.Contains(t, out, c.want)
@@ -79,6 +74,32 @@ func Test_setupReady(t *testing.T) {
 			assert.Empty(t, f.writes())
 		})
 	}
+
+	t.Run("完成の木なら、名指しの無いデプロイブランチを全部名指して落ち、何も書かない", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.root = writeRequirementRepo(t)
+		src, err := os.ReadFile(filepath.Join(s.root, environmentsFile))
+		require.NoError(t, err)
+		body := string(src)
+		for _, n := range standupApprovers {
+			name := `"name":"` + strings.Replace(n, "x-", "admin-", 1) + `"`
+			body = mustReplace(t, body, name, name+","+standupKey)
+		}
+		writeFile(t, s.root, environmentsFile, body)
+		routes := map[string]fakeResponse{}
+		for k, v := range s.routes {
+			routes[strings.ReplaceAll(k, "main", "admin")] = v
+		}
+		s.routes = routes
+		out, f, err := ready(t, s)
+		require.ErrorIs(t, err, errSetupNotReady)
+		for _, branch := range []string{"security", "log-archive", "production", "staging", "develop"} {
+			assert.Contains(t, out, "立ち上げ中でないデプロイブランチ "+branch+" ")
+		}
+		assert.Equal(t, 5, strings.Count(out, "❌"), out)
+		assert.Empty(t, f.writes())
+	})
 
 	t.Run("名指しの無い木では、GitHub に問わずに、開始の木の commit を先に打つと言って落ちる", func(t *testing.T) {
 		t.Parallel()

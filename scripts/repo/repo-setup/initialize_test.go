@@ -45,6 +45,28 @@ func (w *world) heads(dir string) string {
 	return w.read(dir, "branch", "--format=%(refname:short)")
 }
 
+// dropLeftLine は、手元にだけ元の線が残っていることを確かめ、消します。
+func (w *world) dropLeftLine() {
+	w.t.Helper()
+
+	assert.Equal(w.t, firstLine+"\n"+oldLine, w.heads(w.dir))
+	assert.Equal(w.t, firstLine, w.heads(w.origin))
+	git(w.t, w.dir, "branch", "-D", oldLine)
+}
+
+// forcedPushes は、calls のうち、force の付く push を返します。
+func forcedPushes(calls []string) []string {
+	var out []string
+
+	for _, call := range calls {
+		if strings.HasPrefix(call, "git push ") && (strings.Contains(call, " --force") || strings.Contains(call, " -f") || strings.Contains(call, " +")) {
+			out = append(out, call)
+		}
+	}
+
+	return out
+}
+
 //nolint:paralleltest // t.Chdir はプロセス全体の作業ディレクトリを変えるため並列化できない
 func Test_execute_sequence(t *testing.T) {
 	clean := newWorld(t)
@@ -78,14 +100,7 @@ func Test_execute_sequence(t *testing.T) {
 	})
 
 	t.Run("force の付く push は、確かめた object に結んだ削除だけである", func(t *testing.T) {
-		var forced []string
-		for _, call := range steps {
-			if strings.HasPrefix(call, "git push ") && (strings.Contains(call, " --force") || strings.Contains(call, " -f") || strings.Contains(call, " +")) {
-				forced = append(forced, call)
-			}
-		}
-
-		assert.Equal(t, []string{dropOld, dropTag}, forced)
+		assert.Equal(t, []string{dropOld, dropTag}, forcedPushes(steps))
 	})
 
 	t.Run("線だけを残し、デフォルトブランチにし、ノートとタグを作り直す", func(t *testing.T) {
@@ -111,17 +126,16 @@ func Test_execute_sequence(t *testing.T) {
 				w.failBefore, w.failAfter = 0, 0
 
 				// 初期タグが origin に在る回は、済んでいる。
-				if err := w.setup(); call == initialTagPushCall && when == "打った後" {
-					require.ErrorIs(t, err, errNotReady)
-				} else {
-					require.NoError(t, err)
+				var wantErr error
+				if call == initialTagPushCall && when == "打った後" {
+					wantErr = errNotReady
 				}
 
+				require.ErrorIs(t, w.setup(), wantErr)
+
 				// switch の後に落ちると、打ち直しは元の線の名前を知らない。手元にだけ残る。
-				if (call == "git switch "+firstLine && when == "打った後") || (call == deleteLine && when == "打つ前") {
-					assert.Equal(t, firstLine+"\n"+oldLine, w.heads(w.dir))
-					assert.Equal(t, firstLine, w.heads(w.origin))
-					git(t, w.dir, "branch", "-D", oldLine)
+				if call+when == "git switch "+firstLine+"打った後" || call+when == deleteLine+"打つ前" {
+					w.dropLeftLine()
 				}
 
 				// remote の URL は、試すたびに違う一時ディレクトリである。
