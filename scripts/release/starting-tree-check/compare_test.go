@@ -99,6 +99,8 @@ func Test_compareRecord(t *testing.T) {
 		"余分な鍵":         {`{"complete_tree": "` + sampleID + `", "x": "y"}`, sampleID, true},
 		"鍵が無い":         {`{}`, "", true},
 		"元の hash が空":   {`{"complete_tree": ""}`, "", true},
+		"別の JSON が続く":  {sampleRecord + "{}", sampleID, true},
+		"JSON に無い空白":   {"{\f" + sampleRecord[1:], sampleID, true},
 		"読めない":         {`{`, sampleID, true},
 	} {
 		t.Run(name, func(t *testing.T) {

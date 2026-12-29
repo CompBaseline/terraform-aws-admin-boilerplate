@@ -587,7 +587,7 @@ jobs:
           done
         shell: bash
 
-  # メンバーの env を足す段1 の木の、宣言・文書・運用機構。最初の env と、先に置く env の在る最後の env の2つの木で見る。
+  # 段1 の木の、宣言・文書・運用機構。
   member-declarations:
     strategy:
       fail-fast: false
@@ -721,7 +721,7 @@ jobs:
           tools: go node aqua:pnpm/pnpm shellcheck aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # 段の入力の木は commit から読まれる。この checkout の中だけの commit で、push しない。
+      # 段1 が完成の木を履歴から探せるように、入力の木を commit する。
       - name: Make the tree that the stage starts from
         id: tree
         env:
@@ -763,11 +763,11 @@ jobs:
             '-    error_message = "管理アカウントの identity root が、立ち上げにアカウントを入れています（5つのメンバーアカウントはすべて閉じたまま）。"' \
             "+    condition     = keys(module.organization_baseline.bootstrapping_account_ids) == [\"${TARGET}\"]" \
             "+    error_message = \"管理アカウントの identity root が立ち上げに入れるのは ${TARGET} だけです（ほかのメンバーアカウントは閉じたまま）。\"")
-          got=$(git -c core.quotePath=false diff --no-ext-diff --no-color --unified=0 | grep '^[-+]')
+          got=$(git -c core.quotePath=false diff HEAD --no-ext-diff --no-color --unified=0 | grep '^[-+]')
           if [ "$got" != "$want" ]; then echo "::error::変わった行が、段1 の行ではありません: $got"; exit 1; fi
           # mode だけの変更と binary の差分は、行に出ない。
           files=$(printf '%s\n' docs/setup/scripts/check-plan.expected env/admin/identity/main.tf env/admin/identity/tests/imports.tftest.hcl)
-          if [ "$(git diff --name-only)" != "$files" ] || [ -n "$(git diff --summary)" ]; then echo "::error::変わったファイルか mode が、段1 のものではありません"; git diff --raw; exit 1; fi
+          if [ "$(git diff HEAD --name-only)" != "$files" ] || [ -n "$(git diff HEAD --summary)" ]; then echo "::error::変わったファイルか mode が、段1 のものではありません"; git diff HEAD --raw; exit 1; fi
           if [ -n "$(git ls-files --others --exclude-standard)" ]; then echo "::error::追跡していないファイルが在ります"; exit 1; fi
           git add -A
         shell: bash
@@ -791,7 +791,7 @@ jobs:
           REQUIRE_NONROOT: '1'
         run: make go-test RUNNER_MODE=host
 
-  # 段1 の木の、管理アカウントの identity root と、置き終えたすべての root への Policy。
+  # 段1 の木の、Terraform と Policy。見る root は README.md の「Starting tree」。
   member-policy:
     strategy:
       fail-fast: false
@@ -925,7 +925,7 @@ jobs:
           tools: aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa go
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # 段の入力の木は commit から読まれる。この checkout の中だけの commit で、push しない。
+      # 段1 が完成の木を履歴から探せるように、入力の木を commit する。
       - name: Make the tree that the stage starts from
         id: tree
         env:
@@ -967,11 +967,11 @@ jobs:
             '-    error_message = "管理アカウントの identity root が、立ち上げにアカウントを入れています（5つのメンバーアカウントはすべて閉じたまま）。"' \
             "+    condition     = keys(module.organization_baseline.bootstrapping_account_ids) == [\"${TARGET}\"]" \
             "+    error_message = \"管理アカウントの identity root が立ち上げに入れるのは ${TARGET} だけです（ほかのメンバーアカウントは閉じたまま）。\"")
-          got=$(git -c core.quotePath=false diff --no-ext-diff --no-color --unified=0 | grep '^[-+]')
+          got=$(git -c core.quotePath=false diff HEAD --no-ext-diff --no-color --unified=0 | grep '^[-+]')
           if [ "$got" != "$want" ]; then echo "::error::変わった行が、段1 の行ではありません: $got"; exit 1; fi
           # mode だけの変更と binary の差分は、行に出ない。
           files=$(printf '%s\n' docs/setup/scripts/check-plan.expected env/admin/identity/main.tf env/admin/identity/tests/imports.tftest.hcl)
-          if [ "$(git diff --name-only)" != "$files" ] || [ -n "$(git diff --summary)" ]; then echo "::error::変わったファイルか mode が、段1 のものではありません"; git diff --raw; exit 1; fi
+          if [ "$(git diff HEAD --name-only)" != "$files" ] || [ -n "$(git diff HEAD --summary)" ]; then echo "::error::変わったファイルか mode が、段1 のものではありません"; git diff HEAD --raw; exit 1; fi
           if [ -n "$(git ls-files --others --exclude-standard)" ]; then echo "::error::追跡していないファイルが在ります"; exit 1; fi
           git add -A
         shell: bash

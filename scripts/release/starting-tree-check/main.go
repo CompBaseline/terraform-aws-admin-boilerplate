@@ -44,7 +44,7 @@ var (
 	errRecordShape = xerrors.New("❌ 完成の木の記録の形が誤っています")
 
 	objectID    = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	recordShape = regexp.MustCompile(`^\s*\{\s*"complete_tree"\s*:\s*"([0-9a-f]{40})"\s*\}\s*$`)
+	recordShape = regexp.MustCompile(`^[ \t\r\n]*\{[ \t\r\n]*"complete_tree"[ \t\r\n]*:[ \t\r\n]*"([0-9a-f]{40})"[ \t\r\n]*\}[ \t\r\n]*$`)
 )
 
 // tree は、リポジトリ直下からのパスと、通常のファイルの中身（リンクなら link: と指す先）です。
@@ -253,7 +253,6 @@ func runCompare(root, base string, exe runner, w io.Writer) error {
 	return nil
 }
 
-// treeID は、commit の tree の hash を返します。
 func treeID(dir, commit string, exe runner) (string, error) {
 	out, err := exe(dir, "git", "rev-parse", "--verify", commit+"^{tree}")
 	if err != nil {

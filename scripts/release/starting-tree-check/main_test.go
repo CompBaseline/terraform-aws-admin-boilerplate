@@ -455,7 +455,11 @@ func Test_hasRecord(t *testing.T) {
 
 		link := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(link, ".github"), 0o750))
-		require.NoError(t, os.Symlink("無い", filepath.Join(link, recordFile)))
+		require.NoError(t, os.Symlink("record", filepath.Join(link, recordFile)))
+		_, err = hasRecord(link)
+		require.ErrorIs(t, err, errStage)
+
+		place(t, link, tree{".github/record": sampleRecord})
 		_, err = hasRecord(link)
 		require.ErrorIs(t, err, errStage)
 	})
@@ -649,18 +653,19 @@ func Test_stage_bringingUp(t *testing.T) {
 		err   error
 	}{
 		"印の在る行が1つ在れば、root がまだ無くても途中の木":  {withRow(t, security), stagePartial, nil},
+		"印が在っても、完成の木の記録が無ければ落ちる":        {without(withRow(t, security), recordFile), "", errStage},
 		"印の無いメンバーの行が在って root が無ければ落ちる":  {withRow(t, `{"branch": "security", "env": "security"}`), "", errStage},
 		"印の在る行のほかに、印も root も無い行が在れば落ちる": {withRow(t, security, `{"branch": "develop", "env": "dev"}`), "", errStage},
-		"印が false なら落ちる":              {withRow(t, `{"branch": "security", "env": "security", "bringing_up": false}`), "", errStage},
-		"印が文字列の true なら落ちる":           {withRow(t, `{"branch": "security", "env": "security", "bringing_up": "true"}`), "", errStage},
-		"印の鍵の大文字小文字が違えば落ちる":           {withRow(t, `{"branch": "security", "env": "security", "Bringing_Up": true}`), "", errStage},
-		"印が2つ在れば落ちる":                  {withRow(t, security, `{"branch": "develop", "env": "dev", "bringing_up": true}`), "", errStage},
-		"admin の行に在れば落ちる":             {swap(t, sample(t, true), branchesFile, `"env": "admin"`, `"env": "admin", "bringing_up": true`), "", errStage},
-		"完成の木でも、admin の行に在れば落ちる":      {swap(t, sample(t, false), branchesFile, `"env": "admin"`, `"env": "admin", "bringing_up": true`), "", errStage},
-		"完成の木に、最後の env の印が残っていても完成の木": {swap(t, sample(t, false), branchesFile, `"env": "prd"`, `"env": "prd", "bringing_up": true`), stageComplete, nil},
-		"env の無い行が在れば落ちる":             {withRow(t, `{"branch": "x"}`), "", errStage},
-		"branches.json が無ければ落ちる":      {without(sample(t, true), branchesFile), "", errStage},
-		"branches.json を読めなければ落ちる":    {swap(t, sample(t, true), branchesFile, "{", ""), "", errStage},
+		"印が false なら落ちる":                {withRow(t, `{"branch": "security", "env": "security", "bringing_up": false}`), "", errStage},
+		"印が文字列の true なら落ちる":             {withRow(t, `{"branch": "security", "env": "security", "bringing_up": "true"}`), "", errStage},
+		"印の鍵の大文字小文字が違えば落ちる":             {withRow(t, `{"branch": "security", "env": "security", "Bringing_Up": true}`), "", errStage},
+		"印が2つ在れば落ちる":                    {withRow(t, security, `{"branch": "develop", "env": "dev", "bringing_up": true}`), "", errStage},
+		"admin の行に在れば落ちる":               {swap(t, sample(t, true), branchesFile, `"env": "admin"`, `"env": "admin", "bringing_up": true`), "", errStage},
+		"完成の木でも、admin の行に在れば落ちる":        {swap(t, sample(t, false), branchesFile, `"env": "admin"`, `"env": "admin", "bringing_up": true`), "", errStage},
+		"完成の木に、最後の env の印が残っていても完成の木":   {swap(t, sample(t, false), branchesFile, `"env": "prd"`, `"env": "prd", "bringing_up": true`), stageComplete, nil},
+		"env の無い行が在れば落ちる":               {withRow(t, `{"branch": "x"}`), "", errStage},
+		"branches.json が無ければ落ちる":        {without(sample(t, true), branchesFile), "", errStage},
+		"branches.json を読めなければ落ちる":      {swap(t, sample(t, true), branchesFile, "{", ""), "", errStage},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

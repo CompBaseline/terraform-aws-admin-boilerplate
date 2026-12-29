@@ -257,7 +257,6 @@ hosts = ["kms.test"]
 	return f
 }
 
-// removing は、gone だけを外し、ほかのメンバーを残す scope を返す。
 func removing(gone ...string) scope {
 	kept := slices.DeleteFunc(pendingenvs.Members(), func(env string) bool { return slices.Contains(gone, env) })
 

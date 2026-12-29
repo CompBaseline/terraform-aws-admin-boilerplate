@@ -42,7 +42,7 @@ var (
 
 	// bootstrapLocals は、メンバーのアカウントへ入る provider が読む local。
 	bootstrapLocals = []string{"bootstrap_session_kind", "bootstrap_role", "bootstrap_role_arns", "bootstrap_session_names", "member_break_glass_arns"}
-	// closingStatements は、Prod のアカウントの立ち上げを閉じる変更が、予告なしで当てる文。鍵は policy の名前。
+	// closingStatements は、Prod のアカウントの立ち上げを閉じるときに、preview policy を経由せずに当てる文。鍵は policy の名前。
 	closingStatements = map[string]string{"deny-enable-region": "DenyUnusedRegions", "deny-bootstrap-role": "DenyOrganizationAccountAccessRole"}
 )
 
@@ -129,7 +129,6 @@ func replaceOnce(src, from, to string) (string, error) {
 	return strings.Replace(src, from, to, 1), nil
 }
 
-// setBootstrapping は、organization_baseline の呼び出しの、空の bootstrapping を env だけの一覧に替えます。
 func setBootstrapping(src, env string) (string, error) {
 	r, err := emptyBootstrapping(src)
 	if err != nil {
@@ -181,8 +180,8 @@ func parseBody(src, file string) (*hclsyntax.Body, error) {
 	return body, nil
 }
 
-// ready は、env の段1 を始められる木かを確かめます。足りなければ errNotReady です。pending_envs に無い env と、空でない
-// bootstrapping は、それだけを名指します。ほかは、足りないものをすべて名指します。
+// ready は、env の段1 を始められる木かを確かめます。始められなければ errNotReady で、足りないものをまとめて名指します。検査が
+// 誤りを返したら（読めない宣言、空でない bootstrapping）、そこで打ち切ります。
 func ready(t *tree, env string) error {
 	envs, err := pendingenvs.Read(os.ReadFile, os.ReadDir, t.root)
 	if err != nil {
@@ -193,11 +192,7 @@ func ready(t *tree, env string) error {
 		return xerrors.Wrapf(errNotReady, "%s は、root の無い env として pending_envs に載っていません", env)
 	}
 
-	placed, bad, err := placedMembers(t.root, envs)
-	if err != nil {
-		return err
-	}
-
+	placed, bad := placedMembers(t, envs)
 	bad = append(bad, orderProblems(env, placed)...)
 
 	for _, f := range []func(*tree, string) ([]string, error){identityProblems, bootstrapProblems, importProblems, instanceProblems, policyProblems, branchProblems, environmentProblems, fragmentProblems} {
@@ -216,20 +211,18 @@ func ready(t *tree, env string) error {
 	return nil
 }
 
-// placedMembers は、root を2つとも持つメンバーの env と、root の有無が pending_envs と食い違う env の所見を返します。root が在るのに
-// 載っている env は、立ち上げを終えていません（RT601）。
-func placedMembers(root string, envs pendingenvs.Envs) ([]string, []string, error) {
+// placedMembers は、root を2つとも持つメンバーの env と、root の有無が pending_envs と食い違う env の所見を返します。root は追跡して
+// いる .tf で数えます。無視されるファイル（override.tf）だけのディレクトリは、root ではありません。
+func placedMembers(t *tree, envs pendingenvs.Envs) ([]string, []string) {
 	var placed, bad []string
 
 	for _, env := range pendingenvs.Members() {
-		n, err := pendingenvs.PlacedRoots(os.ReadDir, root, env)
-		if err != nil {
-			return nil, nil, err
-		}
-
 		pending := slices.Contains(envs.Pending, env)
+		missing := slices.ContainsFunc(rootDirs(env), func(dir string) bool {
+			return len(t.files(func(f string) bool { return path.Dir(f) == dir && strings.HasSuffix(f, ".tf") })) == 0
+		})
 
-		if n == len(rootDirs(env)) {
+		if !missing {
 			placed = append(placed, env)
 
 			if pending {
@@ -240,7 +233,7 @@ func placedMembers(root string, envs pendingenvs.Envs) ([]string, []string, erro
 		}
 	}
 
-	return placed, bad, nil
+	return placed, bad
 }
 
 // orderProblems は、env を足す順に反するものを返します。log-archive は、ほかの env が記録を送る先。prd の昇格は、dev と stg の
@@ -265,7 +258,6 @@ func orderProblems(env string, placed []string) []string {
 	return bad
 }
 
-// identityProblems は、管理アカウントの identity root に、bootstrap の途中の値か、立ち上げの残りが在れば返します。
 func identityProblems(t *tree, _ string) ([]string, error) {
 	var bad []string
 
@@ -489,8 +481,12 @@ func instanceProblems(t *tree, _ string) ([]string, error) {
 		return nil, err
 	}
 
-	if !slices.ContainsFunc(kids, func(k span) bool { return k.key == exampleInstances }) {
-		return nil, xerrors.Wrapf(errShape, "%s の state_backend.instances に %s がありません", policyDeclFile, exampleInstances)
+	if !slices.ContainsFunc(kids, func(k span) bool {
+		var rows []json.RawMessage
+
+		return k.key == exampleInstances && json.Unmarshal([]byte(src[k.value:k.end]), &rows) == nil && len(rows) != 0
+	}) {
+		return nil, xerrors.Wrapf(errShape, "%s の state_backend.instances に、%s の空でない配列がありません", policyDeclFile, exampleInstances)
 	}
 
 	var bad []string
@@ -504,7 +500,6 @@ func instanceProblems(t *tree, _ string) ([]string, error) {
 	return bad, nil
 }
 
-// branchProblems は、env のデプロイブランチの行と、足している途中の印を探します。
 func branchProblems(t *tree, env string) ([]string, error) {
 	src, err := t.read(branchesFile)
 	if err != nil {
@@ -553,7 +548,6 @@ func branchProblems(t *tree, env string) ([]string, error) {
 	return bad, nil
 }
 
-// environmentProblems は、立ち上げの承認者の名指しと、env の environment の行を探します。
 func environmentProblems(t *tree, env string) ([]string, error) {
 	src, err := t.read(environmentsFile)
 	if err != nil {
@@ -579,7 +573,6 @@ func environmentProblems(t *tree, env string) ([]string, error) {
 	return appendRows(bad, src, environmentsFile, "name", names)
 }
 
-// fragmentProblems は、env の workflow と、検査と mock の plan の宣言の行を探します。
 func fragmentProblems(t *tree, env string) ([]string, error) {
 	var bad []string
 

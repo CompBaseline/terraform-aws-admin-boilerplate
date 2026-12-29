@@ -18,8 +18,8 @@ var (
 	errRecord = xerrors.New("❌ 完成の木の記録（" + recordFile + "）を使えません")
 
 	objectID = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	// recordShape は、鍵の重なりも拒む（JSON として読むと、後の値だけが残る）。
-	recordShape = regexp.MustCompile(`^\s*\{\s*"` + recordKey + `"\s*:\s*"([0-9a-f]{40})"\s*\}\s*$`)
+	// recordShape は、鍵の重なりも拒む（JSON として読むと、後の値だけが残る）。空白は JSON のものだけ。
+	recordShape = regexp.MustCompile(`^[ \t\r\n]*\{[ \t\r\n]*"` + recordKey + `"[ \t\r\n]*:[ \t\r\n]*"([0-9a-f]{40})"[ \t\r\n]*\}[ \t\r\n]*$`)
 )
 
 // addRecord は、HEAD の tree の hash を記録に足します。呼ぶ側が、作業ツリーに変更の無いことを確かめておきます。

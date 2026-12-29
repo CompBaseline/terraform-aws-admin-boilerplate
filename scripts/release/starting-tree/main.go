@@ -231,8 +231,8 @@ func hasTerraform(root, dir string) bool {
 // scope は、完成の木から外すメンバーの env（gone）と、置き終えたものとして残す env（kept）です。
 type scope struct{ gone, kept []string }
 
-// newScope は、コンマで区切った keep を読みます。空なら、すべてを外す。知らない env、重なり、env を足す順では作れない
-// 組、すべてを残す指定は errUsage。
+// newScope は、keep が空なら、すべてのメンバーを外します。知らない env、重なり、env を足す順では作れない組、すべてを残す指定は
+// errUsage。
 func newScope(keep string) (scope, error) {
 	s := scope{gone: pendingenvs.Members()}
 	if keep == "" {

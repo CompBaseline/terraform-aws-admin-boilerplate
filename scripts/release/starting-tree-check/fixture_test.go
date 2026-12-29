@@ -13,7 +13,7 @@ import (
 
 var branchOf = map[string]string{"admin": "admin", "security": "security", "log-archive": "log-archive", "dev": "develop", "stg": "staging", "prd": "production"}
 
-// sampleID は、sample の開始の木の記録が名指す hash です。fakeTool は、これを元の木の本当の hash に替えて置きます。
+// fakeTool は、sampleID を元の木の本当の hash に替えて置きます。
 const sampleID = "0123456789abcdef0123456789abcdef01234567"
 
 const sampleRecord = `{"complete_tree": "` + sampleID + `"}`

@@ -235,7 +235,7 @@ func (t *tree) report(w io.Writer) {
 	_, _ = fmt.Fprintf(w, "合計: 消す %d 件、変える %d 件、足す %d 件\n", len(t.removed), len(t.edits), len(t.created))
 }
 
-// write は、決めた変更を作業ツリーへ書きます。失敗したら、足したファイルは消します（git restore では消えない）。
+// write は、決めた変更を作業ツリーへ書きます。失敗したら、足したファイルを消そうとします（残ったものは git restore では消えない）。
 func (t *tree) write() (err error) {
 	defer func() {
 		if err != nil {

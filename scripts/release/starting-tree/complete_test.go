@@ -58,7 +58,7 @@ func Test_recorded(t *testing.T) {
 
 	for name, src := range map[string]string{
 		"JSON でない": "{", "鍵が無い": "{}", "hash でない": `{"complete_tree": "HEAD"}`, "鍵が余分": `{"complete_tree": "` + someID + `", "x": "y"}`,
-		"鍵が重なる": `{"complete_tree": "` + someID + `", "complete_tree": "` + someID + `"}`, "39桁の": `{"complete_tree": "` + someID[1:] + `"}`, "41桁の": `{"complete_tree": "` + someID + `0"}`,
+		"鍵が重なる": `{"complete_tree": "` + someID + `", "complete_tree": "` + someID + `"}`, "別の JSON が続く": `{"complete_tree": "` + someID + `"}{}`, "JSON に無い空白を挟む": "{\f\"complete_tree\": \"" + someID + "\"}", "39桁の": `{"complete_tree": "` + someID[1:] + `"}`, "41桁の": `{"complete_tree": "` + someID + `0"}`,
 	} {
 		t.Run(name+"記録は errRecord", func(t *testing.T) {
 			t.Parallel()
@@ -77,7 +77,6 @@ func Test_recorded(t *testing.T) {
 func Test_findComplete(t *testing.T) {
 	t.Parallel()
 
-	// 完成の木の commit の上に、記録を足した commit を積む。
 	setup := func(t *testing.T) (*tree, string, string) {
 		t.Helper()
 

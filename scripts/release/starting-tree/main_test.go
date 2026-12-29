@@ -345,7 +345,7 @@ func Test_newScope(t *testing.T) {
 
 	for name, keep := range map[string]string{
 		"知らない env": "qa", "管理アカウント": "admin", "重なり": "log-archive,log-archive", "空の要素": "log-archive,",
-		"log-archive の無い組": "dev", "dev と stg の無い prd": "log-archive,prd",
+		"log-archive の無い組": "dev", "dev と stg の無い prd": "log-archive,prd", "stg の無い、先頭の prd": "prd,log-archive,dev",
 		"すべての env": strings.Join(pendingenvs.Members(), ","),
 	} {
 		t.Run(name+"なら errUsage", func(t *testing.T) {
