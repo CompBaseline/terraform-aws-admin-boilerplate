@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -107,11 +109,13 @@ type world struct {
 	active    map[string]int // status → その状態の apply の run（窓の外の古いもの）
 	windowed  []workflowRun  // created で絞る問いだけが返す apply の run
 	// idPaged は、created で絞る問いの1頁目が1行だけを返し、次の頁を /repositories/<testRepoID>/ の形で示すようにする。
-	idPaged   bool
-	gateRuns  []workflowRun
-	artifacts []artifact
-	broken    map[string]bool // path の頭 → 読めない
-	calls     []string
+	idPaged bool
+	// applyEvent は、apply の run の一覧の行の event。空なら push。
+	applyEvent string
+	gateRuns   []workflowRun
+	artifacts  []artifact
+	broken     map[string]bool // path の頭 → 読めない
+	calls      []string
 }
 
 func okWorld() *world {
@@ -355,9 +359,13 @@ func (w *world) applyRuns(q url.Values) (any, error) {
 	if err := want(q, "event", "push", "branch", "admin", "head_sha", sha); err != nil {
 		return nil, err
 	}
+	event := w.applyEvent
+	if event == "" {
+		event = "push"
+	}
 	var rs []workflowRun
 	for _, a := range w.applies[sha] {
-		rs = append(rs, workflowRun{ID: a.id, RunAttempt: a.attempt, HeadSHA: sha, HeadBranch: "admin", Event: "push", Path: ".github/workflows/" + applyWorkflow, Status: a.status, Conclusion: a.conclusion})
+		rs = append(rs, workflowRun{ID: a.id, RunAttempt: a.attempt, HeadSHA: sha, HeadBranch: "admin", Event: event, Path: ".github/workflows/" + applyWorkflow, Status: a.status, Conclusion: a.conclusion})
 	}
 	return page(rs), nil
 }
@@ -426,4 +434,19 @@ func (w *world) called(path string) int {
 		}
 	}
 	return n
+}
+
+// askedEvents は、読んだ URL の calls のうち、起動のイベントで絞った run の問いの `<workflow> <event>` を、重複を除き並べて返します。
+func askedEvents(t *testing.T, calls []string) []string {
+	t.Helper()
+	var out []string
+	for _, c := range calls {
+		u, err := url.Parse(c)
+		require.NoError(t, err)
+		if e := u.Query().Get("event"); e != "" {
+			out = append(out, path.Base(path.Dir(u.Path))+" "+e)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
