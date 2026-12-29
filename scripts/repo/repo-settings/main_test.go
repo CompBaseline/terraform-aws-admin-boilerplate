@@ -373,7 +373,7 @@ func Test_run(t *testing.T) {
 		_, c := newFakeGitHub(t, reporterRoutes(t, r, expectedRuns, expectedSuites))
 		var out bytes.Buffer
 		require.NoError(t, run([]string{"merged-reporters", "-repo=o/r", "-pr", "7", "-head", r.head}, fixedWD(r.dir), c, &out))
-		assert.Contains(t, out.String(), "required の名前の check 3 件")
+		assert.Contains(t, out.String(), "required の名前の check 4 件")
 		require.ErrorIs(t, run([]string{"merge-source", "-repo=o/r", "-pr", "7", "-head", r.head}, fixedWD(r.dir), c, &bytes.Buffer{}), errPromotionPR,
 			"merge 済みの Pull Request を merge-source は受け付けない")
 	})
@@ -914,13 +914,11 @@ func Test_applyOrCheck(t *testing.T) {
 		assert.Equal(t, edited, string(got))
 	})
 
-	t.Run("checks.json の plan の context が変われば、check はその env の ruleset のずれを報せる", func(t *testing.T) {
+	t.Run("checks.json の plan の context が root の名前から外れれば、宣言を書き換えずに失敗する", func(t *testing.T) {
 		t.Parallel()
 		root := writeRepo(t, releaseFixture)
 		writeFile(t, root, checksdecl.File, strings.Replace(checksFixture, `"plan-x-workload"`, `"plan-x-other"`, 1))
-		err := applyOrCheck(root, true, &bytes.Buffer{})
-		require.ErrorIs(t, err, errRulesetDrift)
-		require.ErrorContains(t, err, mainFile)
+		require.ErrorIs(t, applyOrCheck(root, false, &bytes.Buffer{}), errPlanRow)
 		got, err := os.ReadFile(filepath.Join(root, mainFile))
 		require.NoError(t, err)
 		assert.Equal(t, mainFixture, string(got))

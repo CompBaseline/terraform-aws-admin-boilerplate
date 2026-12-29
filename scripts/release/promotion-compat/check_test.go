@@ -144,7 +144,7 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "promotion-compat: admin admin ")
 		assert.Contains(t, out.String(), "promotion-compat: production prd ")
 		assert.Contains(t, out.String(), "promotion-compat: develop dev ")
-		assert.True(t, strings.HasSuffix(out.String(), "promotion-compat: targets 3 read 3 builds 1 failed 0\n"), out.String())
+		assert.True(t, strings.HasSuffix(out.String(), "promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds 1 failed 0\n"), out.String())
 	})
 
 	t.Run("fail が在れば 1", func(t *testing.T) {
@@ -330,8 +330,17 @@ func Test_targetsOf(t *testing.T) {
 		decl = strings.Replace(decl, `"after": ["develop"] },`, `"after": ["admin"] }`, 1)
 		require.NotEqual(t, branchesJSON, decl)
 		r, base, merge := world(t, baseTree(), baseTree().with(".github/settings/branches.json", decl), baseTree())
-		_, err := targetsOf(okTools().deps(), r.dir, t.TempDir(), base, merge)
+		_, err := check(okTools().deps(), r.dir, t.TempDir(), base, merge)
 		require.ErrorIs(t, err, errCompat)
+	})
+
+	t.Run("宣言を読めても、env を持つデプロイブランチが0件なら落とす", func(t *testing.T) {
+		t.Parallel()
+		decl := `{"deploy": [{ "branch": "main", "release_base": true }], "lines": { "release": "release/", "hotfix": "hotfix/" }, "line_version": "v<major>.<minor>.<patch>", "revert": "revert/"}`
+		tr := baseTree().with(".github/settings/branches.json", decl)
+		r, base, merge := world(t, tr, tr, tr)
+		_, err := targetsOf(okTools().deps(), r.dir, t.TempDir(), base, merge)
+		require.ErrorIs(t, err, errEmpty)
 	})
 
 	t.Run("env を持つデプロイブランチが0件の宣言は、宣言の検査で読めずに落ちる（0件のまま成功しない）", func(t *testing.T) {
@@ -348,8 +357,9 @@ func Test_targetsOf(t *testing.T) {
 		r := newRepo(t)
 		base := r.commit(baseTree())
 		r.tips(map[string]string{"admin": base, "production": base})
-		_, err := targetsOf(okTools().deps(), r.dir, t.TempDir(), base, base)
-		require.ErrorIs(t, err, errGit)
+		text, err := check(okTools().deps(), r.dir, t.TempDir(), base, base)
+		require.ErrorIs(t, err, errCompat)
+		assert.Contains(t, text, "promotion-compat: develop dev refused\n")
 	})
 
 	t.Run("先頭に scripts が無ければ落とす", func(t *testing.T) {
@@ -385,20 +395,6 @@ func Test_declAt(t *testing.T) {
 			require.ErrorIs(t, err, errDecl)
 		}
 	})
-}
-
-func Test_envBranches(t *testing.T) {
-	t.Parallel()
-	r := newRepo(t)
-	b, err := declAt(okTools().deps(), r.dir, t.TempDir(), r.commit(baseTree()))
-	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"admin": "admin", "production": "prd", "develop": "dev"}, envBranches(b))
-}
-
-func Test_sortedKeys(t *testing.T) {
-	t.Parallel()
-	assert.Equal(t, []string{"a", "b"}, sortedKeys(map[string]string{"b": "1", "a": "2"}))
-	assert.Empty(t, sortedKeys(nil))
 }
 
 func Test_revParse(t *testing.T) {
@@ -541,14 +537,16 @@ func Test_lacksEntry(t *testing.T) {
 
 func Test_report(t *testing.T) {
 	t.Parallel()
-	a := target{branch: "a", env: "x", tip: "t", scripts: "s"}
-	b := target{branch: "b", env: "y", tip: "t", scripts: "s"}
+	a := target{branch: "a", env: "x", tip: "t", scripts: "s", outcome: examined}
+	b := target{branch: "b", env: "y", tip: "t", scripts: "s", outcome: examined}
+	left := target{branch: "l", env: "z", outcome: leftOut, reason: "why"}
+	no := target{branch: "n", env: "w", reason: "why"}
 
 	t.Run("対象ごとの行と、fail の理由と、集計の行を出す", func(t *testing.T) {
 		t.Parallel()
 		text, err := report([]target{a, b}, []verdict{{target: a}, {target: b, reasons: []string{"r"}}}, 1)
 		require.ErrorIs(t, err, errCompat)
-		assert.Equal(t, "promotion-compat: a x t s ok\npromotion-compat: b y t s fail\n❌ b: r\npromotion-compat: targets 2 read 2 builds 1 failed 1\n", text)
+		assert.Equal(t, "promotion-compat: a x t s ok\npromotion-compat: b y t s fail\n❌ b: r\npromotion-compat: targets 2 examined 2 left-out 0 refused 0 builds 1 failed 1\n", text)
 	})
 
 	t.Run("すべて ok なら成功", func(t *testing.T) {
@@ -561,7 +559,13 @@ func Test_report(t *testing.T) {
 		t.Parallel()
 		text, err := report([]target{a, b}, []verdict{{target: a}}, 1)
 		require.ErrorIs(t, err, errCompat)
-		assert.Contains(t, text, "targets 2 read 1 ")
+		assert.Contains(t, text, "targets 2 examined 1 ")
+	})
+
+	t.Run("全対象の結果に対象外の結果が混ざれば成功で返さない", func(t *testing.T) {
+		t.Parallel()
+		_, err := report([]target{a}, []verdict{{target: a}, {target: b}}, 1)
+		require.ErrorIs(t, err, errCompat)
 	})
 
 	t.Run("同じ対象の結果が2件なら成功で返さない", func(t *testing.T) {
@@ -570,11 +574,34 @@ func Test_report(t *testing.T) {
 		require.ErrorIs(t, err, errCompat)
 	})
 
+	t.Run("除外は理由を記録し、検査が1件以上在れば成功する", func(t *testing.T) {
+		t.Parallel()
+		text, err := report([]target{a, left}, []verdict{{target: a}, {target: left}}, 1)
+		require.NoError(t, err)
+		assert.Contains(t, text, "promotion-compat: l z left-out why\npromotion-compat: targets 2 examined 1 left-out 1 refused 0 ")
+	})
+
+	for name, vs := range map[string][]verdict{
+		"拒否が1件":            {{target: a}, {target: no}},
+		"検査が0件":            {{target: left}},
+		"除外と、検査の fail が1件": {{target: left}, {target: a, reasons: []string{"r"}}},
+	} {
+		t.Run(name+"なら、ほかが ok でも成功で返さない", func(t *testing.T) {
+			t.Parallel()
+			var targets []target
+			for _, v := range vs {
+				targets = append(targets, v.target)
+			}
+			_, err := report(targets, vs, 1)
+			require.ErrorIs(t, err, errCompat)
+		})
+	}
+
 	t.Run("対象が0件なら成功で返さない", func(t *testing.T) {
 		t.Parallel()
 		text, err := report(nil, nil, 0)
 		require.ErrorIs(t, err, errEmpty)
-		assert.Equal(t, "promotion-compat: targets 0 read 0 builds 0 failed 0\n", text)
+		assert.Equal(t, "promotion-compat: targets 0 examined 0 left-out 0 refused 0 builds 0 failed 0\n", text)
 	})
 }
 
@@ -654,4 +681,27 @@ func Test_judge_shape(t *testing.T) {
 		require.ErrorIs(t, err, errCompat)
 		assert.Contains(t, out, "形を決められない木です")
 	})
+}
+
+func Test_writeVerdict(t *testing.T) {
+	t.Parallel()
+	of := func(o outcome) target {
+		return target{branch: "b", env: "e", tip: "t", scripts: "s", outcome: o, reason: "why"}
+	}
+	for name, c := range map[string]struct {
+		v    verdict
+		want string
+	}{
+		"読めた":  {verdict{target: of(examined)}, "promotion-compat: b e t s ok\n"},
+		"読めない": {verdict{target: of(examined), reasons: []string{"r1", "r2"}}, "promotion-compat: b e t s fail\n❌ b: r1\n❌ b: r2\n"},
+		"除外":   {verdict{target: of(leftOut)}, "promotion-compat: b e left-out why\n"},
+		"拒否":   {verdict{target: of(refused)}, "promotion-compat: b e refused\n❌ b: why\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var sb strings.Builder
+			writeVerdict(&sb, c.v)
+			assert.Equal(t, c.want, sb.String())
+		})
+	}
 }

@@ -51,17 +51,9 @@ func Read(readFile func(string) ([]byte, error), readDir func(string) ([]fs.DirE
 	out := Envs{Pending: pending}
 
 	for _, env := range pending {
-		placed := 0
-
-		for _, dir := range []string{path.Join("env", env), path.Join("env", env, "identity")} {
-			entries, err := readDir(path.Join(root, dir))
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return Envs{}, xerrors.Join(ErrDecl, err)
-			}
-
-			if slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".tf") }) {
-				placed++
-			}
+		placed, err := PlacedRoots(readDir, root, env)
+		if err != nil {
+			return Envs{}, xerrors.Join(ErrDecl, err)
 		}
 
 		switch placed {
@@ -73,6 +65,25 @@ func Read(readFile func(string) ([]byte, error), readDir func(string) ([]fs.DirE
 	}
 
 	return out, nil
+}
+
+// PlacedRoots は、env の workload root と identity root のうち、リポジトリ直下 root の木に在るものの数を返します。在るとする条件は [Read]
+// と同じ。
+func PlacedRoots(readDir func(string) ([]fs.DirEntry, error), root, env string) (int, error) {
+	placed := 0
+
+	for _, dir := range []string{path.Join("env", env), path.Join("env", env, "identity")} {
+		entries, err := readDir(path.Join(root, dir))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return 0, err
+		}
+
+		if slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".tf") }) {
+			placed++
+		}
+	}
+
+	return placed, nil
 }
 
 func declared(readFile func(string) ([]byte, error), root string) ([]string, error) {

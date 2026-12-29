@@ -27,9 +27,9 @@
   （`make setup-service-handoff-set`・`make setup-service-handoff-check`）は在るが、値を置く受け側の environment が無いので、どの env でも
   実行していない。受け側の認証の後の照合（決定9）はサービス基盤のリポジトリの立ち上げが、共有の排他と実環境の拒否の確かめは両方の
   リポジトリを使う dev の受け入れが確かめる
-- 新しい組織の立ち上げ（[0603](docs/adr/0603-branch-protection-and-required-checks.md) 決定12・35・41・49・50、[0604](docs/adr/0604-state-split-by-apply-role.md) 決定14）——
-  足している途中の印とその結果の表、立ち上げの間の承認者の宣言と検査、払い出しの前後の2つの段の検査は未作成である。立ち上げの手順書も、
-  まだこの決定に合わせていない
+- 新しい組織の立ち上げ（[0603](docs/adr/0603-branch-protection-and-required-checks.md) 決定35・41・49、[0604](docs/adr/0604-state-split-by-apply-role.md) 決定14）——
+  立ち上げの間の承認者の適用と検査、払い出しの前後の2つの段の検査は未作成である。それまで `repo-settings` がその承認者の宣言を拒むので、
+  `bringing_up` の印はまだどの env にも付けられない。立ち上げの手順書も、まだこの決定に合わせていない
 
 **未配線の道具について「実行した」と報告しない。** 配線され次第この節から外し、この節が空になったとき節ごと削除する。
 

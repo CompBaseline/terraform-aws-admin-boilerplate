@@ -199,7 +199,7 @@ func Test_rulesetRequirements(t *testing.T) {
 		root := writeRequirementRepo(t)
 		b, err := readBranches(root)
 		require.NoError(t, err)
-		b.Deploy = append(b.Deploy, branchdecl.DeployBranch{Branch: "sandbox", Env: "sbx"})
+		b.Deploy = append(b.Deploy, branchdecl.DeployBranch{Branch: "sandbox", Env: "sbx", BringingUp: true})
 		_, err = readRulesets(root, b)
 		require.ErrorIs(t, err, errMissingRuleset)
 		assert.ErrorContains(t, err, rulesetFile("sandbox"))
