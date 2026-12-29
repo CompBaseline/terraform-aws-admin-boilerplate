@@ -28,7 +28,6 @@ const (
 		`"lines":{"release":"release/","hotfix":"hotfix/"},"line_version":"v<major>.<minor>.<patch>","revert":"revert/"}`
 )
 
-// bringingUpBranches は、stg に bringing_up の印を付けた分岐の宣言。dev は印を持たない。
 const bringingUpBranches = `{"deploy":[{"branch":"admin","env":"admin","from":["release/"]},{"branch":"production","release_base":true},` +
 	`{"branch":"staging","env":"stg","from":["release/"],"bringing_up":true},{"branch":"develop","env":"dev","from":["release/"]}],` +
 	`"lines":{"release":"release/","hotfix":"hotfix/"},"line_version":"v<major>.<minor>.<patch>","revert":"revert/"}`
@@ -385,7 +384,7 @@ func Test_ciDriftTargetStep(t *testing.T) {
 	})
 }
 
-// newBringingUpFlow は、stg が立ち上げ中の木を持つ flow。
+// newBringingUpFlow は、branches の宣言と、stg と dev の drift の入口を持つ flow。
 func newBringingUpFlow(t *testing.T, branches string, knobs map[string]string) *flow {
 	t.Helper()
 	f := newDriftFlow(t, knobs)

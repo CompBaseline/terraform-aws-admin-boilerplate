@@ -33,8 +33,8 @@ import (
 // CI の drift の検出の段（ci.mk の CI_DRIFT と、ci-target-drift・ci-report-drift）。ADR-0601 決定12 の検出を、env の
 // デプロイブランチの先頭の木に対する plan で行う。
 //
-//	ci-drift-target は git だけを起動し、デプロイブランチの先頭の commit と、デフォルトブランチの木の drift の入口ごとに
-//	デプロイブランチの木の ci.mk がその入口を持つか（root ごとの昇格が済んだか）を GITHUB_OUTPUT に書く。
+//	ci-drift-target は git だけを起動し、driftTreeOf が選んだ commit と、デフォルトブランチの木の drift の入口ごとに、
+//	root の昇格が済んだかを GITHUB_OUTPUT に書く。
 //	ci-drift-lock は aws だけを起動し、plan の前と後に lock file の有無を見る。在れば apply と重なったとする。
 //	ci-drift は道具を起動せず、plan の JSON の resource_changes と resource_drift から drift を判定する。resource_drift
 //	からは ADR-0601 決定20 の一覧（lib/ownedattrs）の組だけを外す。
@@ -173,10 +173,9 @@ func deployTarget(root, env string) (branchdecl.DeployBranch, error) {
 	return dep, nil
 }
 
-// ciDriftTargetStep は ci-drift-target です。env のデプロイブランチの先頭を取り、デフォルトブランチの木（d.root）の ci.mk の
-// env の drift の入口ごとに、デプロイブランチの木の ci.mk が同じ入口を持てば promoted-<env>-<root>=true とします。無い root
-// （昇格の前）は false で成功し、その root の drift の job を走らせない。立ち上げ中の env のデプロイブランチがまだ無いときも、
-// すべての root を false とする（driftTreeOf）。デフォルトブランチの木に env の drift の入口が無ければ失敗する。
+// ciDriftTargetStep は ci-drift-target です。デフォルトブランチの木（d.root）の ci.mk の env の drift の入口ごとに、driftTreeOf が
+// 返した木が同じ入口を持てば promoted-<env>-<root>=true、無ければ（昇格の前）false とし、false の root の drift の job は
+// 走らせない。デフォルトブランチの木に env の drift の入口が無ければ失敗する。
 func ciDriftTargetStep(args []string, d deps, stdout io.Writer) (string, error) {
 	fs := flag.NewFlagSet("ci-drift-target", flag.ContinueOnError)
 	fs.SetOutput(d.stderr)
@@ -242,12 +241,11 @@ func ciDriftTargetStep(args []string, d deps, stdout io.Writer) (string, error) 
 type driftTree struct {
 	sha   string
 	title string
-	// entries は、デプロイブランチの木の ci.mk の入口。ブランチがまだ無ければ空。
 	entries []cientry.Entry
 }
 
 // driftTreeOf は、env の drift の木を決めます。デプロイブランチの先頭の木とする。bringing_up の印（ADR-0603 決定50）を持つ env で、
-// origin のブランチの一覧を読み切ってブランチが無いときだけ、手元の commit の木とし、入口を持たせない。印の無い env のブランチが
+// origin のブランチの一覧を読み切ってブランチが無いときだけ、手元の commit の木とし、入口を空にする。印の無い env のブランチが
 // 無ければ、消えたことと区別できないので失敗する。
 func driftTreeOf(d deps, env []string, dep branchdecl.DeployBranch) (driftTree, error) {
 	if !dep.BringingUp {
