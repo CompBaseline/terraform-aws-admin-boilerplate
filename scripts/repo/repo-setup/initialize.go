@@ -11,7 +11,6 @@ const upstream = "upstream"
 
 var errReporting = xerrors.New("❌ Private Vulnerability Reporting を適用できませんでした。ほかの初期化は済んでいます。直したら make setup-vulnerability-reporting-apply で適用し直してください")
 
-// stage は、初期化の1段。
 type stage struct {
 	name string
 	do   func() error
@@ -20,7 +19,7 @@ type stage struct {
 // runInitialize は、初期化の段を順に打ち、落ちた段で止まります。check は、repo-settings を起動する前置き。
 //
 // 並びの理由:
-//   - 確かめは、どれも最初の書き込みの前に終える。
+//   - 始められる状態かの確かめは、最初の書き込みの前に終える。
 //   - environment は、workflow を有効にする前に置く。無い environment を使う workflow が走ると、GitHub が保護の無いものを作る。
 //   - 線の ruleset は、線の検証の run が在ることを確かめてから当てる。先に当てると、run を起こす push ができなくなる。
 //   - 初期タグは済んだ印なので、打ち直しの要る段より後に打つ。Private Vulnerability Reporting だけは、リポジトリの種類で使えないことが
@@ -90,7 +89,6 @@ func makeTarget(r runner, targets ...string) func() error {
 	}
 }
 
-// removeUpstream は、remote upstream が在れば外します。
 func removeUpstream(r runner) error {
 	out, err := r.output("git", "remote")
 	if err != nil {

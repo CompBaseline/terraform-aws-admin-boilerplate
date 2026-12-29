@@ -162,7 +162,7 @@ While `admin` does not exist, whoever creates a branch of that name reaches the 
 
 Approve no job that uses an environment of `admin` until the first promotion is merged ([Enable CI apply](#enable-ci-apply)).
 
-The scheduled drift check reports a failure for `admin` until the first promotion is applied. This is expected. `admin` cannot carry the mark `bringing_up`, so a missing branch is a failure. Once the branch exists, the role and the secret do not, and after that its tree does not hold the values you applied from local.
+The scheduled drift check reports a failure for `admin` until the first promotion is applied. This is expected. `admin` cannot carry the mark `bringing_up`, so a missing branch is a failure. Once the branch exists, the role and the secret do not, and after that its tree does not hold the values you applied from local. This comes from reading the code; it has not been seen on GitHub.
 
 ### Account preparation
 

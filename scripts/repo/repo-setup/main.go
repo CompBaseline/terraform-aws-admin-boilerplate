@@ -72,7 +72,6 @@ func setupFromDecl(decl branchdecl.Branches) (setup, error) {
 	return setup{base: line, decl: decl}, nil
 }
 
-// step は、実行する 1 コマンド。
 type step struct {
 	name string
 	args []string
@@ -401,7 +400,7 @@ func deleteObsolete(r runner, repo, original, line string) error {
 	return r.run(step{name: "git", args: []string{"push", "origin", ":" + headsPrefix + original}})
 }
 
-// runCommitReleaseNotes は、[runPruneReleaseNotes] の削除を、在れば commit し、線の先頭が HEAD でなければ push します。
+// runCommitReleaseNotes は、リリースノートの置き場に変更が在れば commit し、origin の線の先頭が HEAD でなければ push します。
 func runCommitReleaseNotes(r runner, s setup) error {
 	out, err := r.output("git", "status", "--porcelain", "-z", "--untracked-files=normal", "--", releaseNoteDir)
 	if err != nil {

@@ -21,17 +21,16 @@ const (
 	defaultCall = "gh api --hostname github.com repos/example-org/example-api -q .default_branch"
 )
 
-// world は、初期化前の手元の clone と、その origin（bare）。gh だけを差し替え、git は本物を使う。
+// world は、初期化前の手元のリポジトリと、その origin（bare）。git は本物を使い、gh・make・repo-settings は差し替える。
 type world struct {
 	t           *testing.T
 	dir, origin string
 	remotes     map[string]string
-	// writes は、run が受けた手順。failBefore と failAfter は、その番目の手順を、打つ前か打った後に失敗させる（0 なら失敗させない）。
+	// failBefore と failAfter は、1から数えた手順の、打つ前か打った後に失敗を返す位置（0 なら失敗させない）。
 	writes                []string
 	failBefore, failAfter int
 }
 
-// newWorld は、線 release/v1.0.0 を開き、古いタグとノートを持つ clone へ、作業ディレクトリを移します。
 func newWorld(t *testing.T) *world {
 	t.Helper()
 
@@ -142,7 +141,6 @@ func (w *world) initialize() error {
 	return runInitialize(w.runner(), testSetup, []string{"check", "-x"})
 }
 
-// state は、手元と origin の ref・HEAD・設定。
 func (w *world) state() string {
 	w.t.Helper()
 

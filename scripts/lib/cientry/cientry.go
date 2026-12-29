@@ -451,7 +451,7 @@ func Kinds() []Kind {
 	return out
 }
 
-// RoleSuffixOf は、suffix が、起動として event を許す種別のどれかの root の種類の role の接尾辞 `-<role>` かを返します。
+// RoleSuffixOf は、event で起動する root 向けの種別に、suffix と一致する role の接尾辞 `-<role>` があるかを返します。
 func RoleSuffixOf(suffix, event string) bool {
 	return slices.ContainsFunc(Kinds(), func(k Kind) bool {
 		return !k.EnvOnly() && slices.Contains(k.Events, event) &&

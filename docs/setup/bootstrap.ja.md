@@ -164,7 +164,7 @@ GitHub で確かめていないこと: workflow を有効にした後の push �
 
 最初の昇格を merge するまで（[CI の apply を有効にする](#ci-の-apply-を有効にする)）、`admin` の environment を使う job を承認しない。
 
-最初の昇格を apply するまで、定期の drift の検査は `admin` を失敗と報せる。これは見込みどおりである。`admin` は印 `bringing_up` を持てないので、ブランチが無いことは失敗になる。ブランチができた後も、role と secret が無く、その後は、手元から apply した値をブランチの木が持たない。
+最初の昇格を apply するまで、定期の drift の検査は `admin` を失敗と報せる。これは見込みどおりである。`admin` は印 `bringing_up` を持てないので、ブランチが無いことは失敗になる。ブランチができた後も、role と secret が無く、その後は、手元から apply した値をブランチの木が持たない。これはコードを読んだ結果で、GitHub では見ていない。
 
 ### アカウントの準備
 

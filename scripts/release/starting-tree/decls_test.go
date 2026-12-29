@@ -126,7 +126,6 @@ func Test_editEnvironments(t *testing.T) {
 	})
 }
 
-// namedRows は、宣言 src のうち名指しの鍵を持つ行の名前。値は決まった形であることも確かめる。
 func namedRows(t *testing.T, src string) []string {
 	t.Helper()
 

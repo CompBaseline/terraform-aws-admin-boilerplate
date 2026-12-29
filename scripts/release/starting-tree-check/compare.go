@@ -104,7 +104,6 @@ var allowedEdits = map[string]func(any) any{
 	rootDeclFile: allPending,
 }
 
-// namedBringingUp は、environment の行 rows のうち [wantApprovers] の名前のものへ、立ち上げの間の承認者の鍵を足したものです。
 func namedBringingUp(rows any) any {
 	list, _ := rows.([]any)
 
