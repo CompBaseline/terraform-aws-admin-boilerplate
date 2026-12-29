@@ -177,7 +177,12 @@ retention(k) := r if {
 }
 
 # 保持を読めない設定では retention が未定義で、not の中に直に書くと規則が黙る。
-retention_ok(k) if compliant(retention(k))
+retention_ok(k) if {
+	compliant(retention(k))
+	every rc in changes_of(decl.sets[k].object_lock) {
+		not lib.unknown_value(object.get(rc, ["change", "after_unknown", "rule"], false))
+	}
+}
 
 deny contains msg if {
 	checked

@@ -298,12 +298,40 @@ test_violation_retention_not_compliance if {
 # after の {} は、保持の設定が plan で決まらない形である。
 test_violation_retention_unreadable if {
 	every k in ["ci", "local"] {
-		every a in [{}, {"rule": null}, {"rule": []}, {"rule": [{}]}, {"rule": [{"default_retention": []}]}] {
+		ok_rule := {"default_retention": [ok_retention]}
+		every a in [
+			{},
+			{"rule": null},
+			{"rule": []},
+			{"rule": [{}]},
+			{"rule": [{"default_retention": []}]},
+			{"rule": [ok_rule, ok_rule]},
+			{"rule": [{"default_retention": [ok_retention, ok_retention]}]},
+		] {
 			lock := json.patch(object_lock(k, ok_retention), [{"op": "replace", "path": "/change/after", "value": a}])
 			unreadable := [x | some rc in ok_rcs; x := object.get({indexed(d.sets[k].object_lock): lock}, rc.address, rc)]
 			fixture.has(sprintf("[PLAN-OPL-01] %s: %s の既定の保持", [path, d.sets[k].object_lock]), p.deny) with input as [file(d.root, unreadable)]
 		}
 	}
+}
+
+test_violation_retention_years_unknown if {
+	every k in ["ci", "local"] {
+		known := object_lock(k, object.remove(ok_retention, ["years"]))
+		lock := json.patch(known, [{"op": "add", "path": "/change/after_unknown/rule", "value": [{"default_retention": [{"years": true}]}]}])
+		unknown := [x | some rc in ok_rcs; x := object.get({indexed(d.sets[k].object_lock): lock}, rc.address, rc)]
+		fixture.has(sprintf("[PLAN-OPL-01] %s: %s の既定の保持", [path, d.sets[k].object_lock]), p.deny) with input as [file(d.root, unknown)]
+	}
+}
+
+# 決まった値の block は、after_unknown に空の object で表れる。
+test_pass_retention_known_with_unknown_shape if {
+	locks := {indexed(d.sets[k].object_lock): lock |
+		some k in ["ci", "local"]
+		lock := json.patch(object_lock(k, ok_retention), [{"op": "add", "path": "/change/after_unknown/rule", "value": [{"default_retention": [{}]}]}])
+	}
+	known := [x | some rc in ok_rcs; x := object.get(locks, rc.address, rc)]
+	count(p.deny) == 0 with input as [file(d.root, known)]
 }
 
 test_violation_retention_degraded_only_on_local if {

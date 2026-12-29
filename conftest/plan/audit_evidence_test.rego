@@ -958,7 +958,8 @@ guardduty_with_denies(denies) := replace(
 test_violation_guardduty_deny_with_principal_exception if {
 	extra := {"Effect": "Deny", "Principal": "*", "Action": "s3:GetObject", "Resource": "*", "Condition": {"StringNotEquals": {"aws:PrincipalArn": "x"}}}
 	every deny_statement in [extra, object.union(extra, {"Sid": "DenyExtra"})] {
-		said(guardduty_with_denies(array.concat(guardduty_denies, [deny_statement])), "主体による例外（aws:PrincipalArn）")
+		want := sprintf("[PLAN-AUDIT-07] %s の Deny %s が、主体による例外（aws:PrincipalArn）を持ちます", [decl.guardduty_landing_bucket_policy, object.get(deny_statement, "Sid", "")])
+		want in msgs(guardduty_with_denies(array.concat(guardduty_denies, [deny_statement])))
 	}
 }
 
