@@ -11,14 +11,13 @@ import (
 // kindEvent は、受付が GitHub で run を問う起動のイベントを述べる契約の行の種類。
 const kindEvent = "event"
 
-// eventRequired は、起動のイベントの行を必ず求める受付の道具（ADR-0603 決定50）。ここに無い道具の先頭が行を1つも出さなければ、
-// 失敗にせず event-unchecked として名指す。その道具の起動のイベントは確かめられていない。
+// eventRequired は、起動のイベントの行が1つも無ければ失敗にする道具。ほかの道具では [toolResult] の unchecked にする。
 var eventRequired = map[string]bool{toolSettings: true}
 
-// eventRow は、契約の event の行1つ。
 type eventRow struct{ workflow, event string }
 
-// toolResult は、対象1つに道具1つを当てた結果。unchecked は、読めた契約が起動のイベントの行を1つも持たないこと。
+// toolResult は、対象1つに道具1つを当てた結果。unchecked は、読めた契約が起動のイベントの行を1つも持たず、
+// それを失敗にしなかったこと。promotion-egress では、base の行が起動のイベントと apply の job の名前を持たないことを指す。
 type toolResult struct {
 	reasons   []string
 	unchecked bool
@@ -90,7 +89,7 @@ func eventResult(tool string, events []eventRow, named []string, wf *workflows) 
 var readRow = regexp.MustCompile(`^promotion-egress: read (\S+) (base|head) ([0-9a-f]{40}) jobs [1-9][0-9]*(?: event (\S+) (\S+) apply ("(?:[^"\\]|\\.)*") ("(?:[^"\\]|\\.)*"))?$`)
 
 // readResult は、成功した promotion-egress read の出力 out が、env と2つの SHA についての base の行・head の行・受理の結論の
-// 3行だけであることを確かめ、base の行の起動のイベントと apply の2つの job の名前を merge の木と照らします。どちらも持たない base の行は unchecked。
+// 3行だけであることを確かめ、base の行の起動のイベントと apply の2つの job の名前を merge の木と照らします。
 func readResult(out, env, baseSHA, headSHA string, wf *workflows) toolResult {
 	rows := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	unreadable := toolResult{reasons: []string{fmt.Sprintf("先頭の promotion-egress read の出力を読めません: %q", out)}}

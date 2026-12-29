@@ -133,8 +133,8 @@ const (
 	contractNone = "none"
 )
 
-// runContract は、先行を持つデプロイブランチごとに、受付が先行の apply を探す workflow と job の名前と、起動のイベントを出します。job の行が
-// 0件なら、[prdEnv] のデプロイブランチが無い宣言では、照らすものが無いことを [contractNone] の行で述べ（ADR-0603 決定50）、在る宣言では
+// runContract は、先行を持つデプロイブランチごとに、受付が先行の apply を探す workflow と job の名前を出し、続けて workflow ごとに
+// 起動のイベントを出します。job の行が0件なら、[prdEnv] のデプロイブランチが無い宣言では、照らすものが無いことを [contractNone] の行で述べ（ADR-0603 決定50）、在る宣言では
 // 誤りにする（0件の契約を、互換の検査に成功と読ませない）。
 func runContract(dir string, args []string, out io.Writer) error {
 	if len(args) != 0 {

@@ -139,8 +139,8 @@ func realExec(bin, cwd string, env []string, args ...string) (string, int, error
 	return string(b), 0, err
 }
 
-// verdict は、target 1つの結果。検査した対象は、reasons が空なら ok。unchecked は、契約は読めたが、起動のイベントの行を1つも
-// 出さない先頭の道具。
+// verdict は、target 1つの結果。検査した対象は、reasons が空なら ok。unchecked は、[toolResult] が
+// unchecked の道具の名前。
 type verdict struct {
 	target
 	reasons   []string

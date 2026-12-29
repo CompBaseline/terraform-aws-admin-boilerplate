@@ -83,7 +83,7 @@ func extractAndRead(c checkout, env, tip, head string) (treeFacts, treeFacts, er
 	return base, cand, nil
 }
 
-// readSide は、read が読めた木1つの記録。asked は、受付が GitHub に問う apply の workflow と job で、基準の木だけが持つ。
+// readSide は、read が読めた木1つの記録。asked は、基準の木だけが持つ。
 type readSide struct {
 	side, sha string
 	jobs      int

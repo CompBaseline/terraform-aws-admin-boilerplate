@@ -362,7 +362,6 @@ func Test_run_events(t *testing.T) {
 	}
 }
 
-// Test_judge_events は、起動のイベントを、先頭の木でなく merge の木の workflow と照らすことを確かめます。
 func Test_judge_events(t *testing.T) {
 	t.Parallel()
 	const applyPrd = ".github/workflows/terraform-apply-prd.yaml"

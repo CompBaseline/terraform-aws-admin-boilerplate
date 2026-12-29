@@ -260,7 +260,7 @@ func declaresPrd(tipDir string) (bool, error) {
 
 // contractReasons は、先頭の受付の道具（[contractTools]）を tipDir（先頭の宣言を置いた木）で起動し、契約の行を merge の木の workflow と
 // 照らします。prd は、その先頭の宣言が [prdEnv] のデプロイブランチを持つか。持たない先頭の promotion-order だけは、契約の行の代わりに
-// [contractNone] を求める（ADR-0603 決定50）。unchecked は、読めた契約が起動のイベントの行を持たない道具の名前。
+// [contractNone] を求める（ADR-0603 決定50）。unchecked は、[toolResult] が unchecked の道具の名前。
 func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape, prd bool) (reasons, unchecked []string) {
 	for _, ct := range contractTools {
 		tool := ct.name
