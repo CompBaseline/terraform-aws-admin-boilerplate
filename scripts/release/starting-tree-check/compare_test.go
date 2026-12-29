@@ -118,10 +118,7 @@ func Test_namedBringingUp(t *testing.T) {
 		assert.NotContains(t, in[1], "bringing_up_reviewers")
 	})
 
-	const named = `"bringing_up_reviewers": [
-      "repository-owner"
-    ],
-    "name": "admin-apply"`
+	const named = `"bringing_up_reviewers": [` + "\n      " + `"repository-owner"` + "\n    ],\n    " + `"name": "admin-apply"`
 
 	for name, change := range map[string][2]string{
 		"承認者の値が違う":       {named, strings.Replace(named, "repository-owner", "someone", 1)},
