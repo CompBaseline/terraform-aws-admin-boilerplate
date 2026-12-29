@@ -633,7 +633,7 @@ func newRetryFlow(t *testing.T, knobs map[string]string) *retryFlow {
 		stepCIApply + ".1.out":    retryStream(t),
 		stepCIApply + ".1.rc":     "1",
 		stepCIApply + ".2.out":    `{"@level":"info","type":"log"}` + "\n",
-		stepGitHead + ".out":    commitSHA + "\n",
+		stepGitHead + ".out":      commitSHA + "\n",
 		stepGitLsRemote + ".out":  retryRemote(commitSHA),
 	}
 	for k, v := range knobs {

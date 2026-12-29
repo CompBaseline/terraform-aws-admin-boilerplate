@@ -239,8 +239,8 @@ func ciDriftTargetStep(args []string, d deps, stdout io.Writer) (string, error) 
 
 // driftTree は、drift の job が checkout する木。
 type driftTree struct {
-	sha   string
-	title string
+	sha     string
+	title   string
 	entries []cientry.Entry
 }
 
