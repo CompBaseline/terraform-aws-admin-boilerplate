@@ -1,19 +1,17 @@
 // Package main は、boilerplate を自分のリポジトリとして初期化する際の
 // git / gh 操作を担うツール。
 //
-//	preflight           初期化してよい状態かを確かめる（v0.0.0 タグか、宛先を上書きする環境変数があれば中止）
-//	bootstrap           gh の宛先を origin に固定し、タグを作り直し、最初のリリース線を用意してデフォルトブランチを移す
+//	preflight            環境変数（DRY_RUN と、宛先を上書きするもの）を確かめる
+//	initialize <確かめ>   初期化の全部の段を順に打つ。途中で落ちたら、打ち直す。<確かめ> は、repo-settings を起動する前置き
+//	prune-release-notes  v0.0.0.md と README.md を残して、リリースノートを削除する
 //
 // 初期のデフォルトブランチ（最初のリリース線）と、初期化前に居たら消す線は、分岐のパターンの宣言
 // （`.github/settings/branches.json`、ADR-0603 決定1）を直下から読む。デプロイブランチは作らない —— どれも env を持ち
 // （ADR-0603 決定36。持たないものがある宣言は、書き込みの前に落とす）、そこへの merge が apply を起動するので、
 // make setup-deploy-branch-create が作る。
 //
-//	prune-release-notes v0.0.0.md と README.md を残して、リリースノートを削除する
-//
-// ラベル・ルールセット・ワークフローの初期化と全体の連鎖は setup-repository.mk が持ち、
-// ここが持つのは git / gh の手順だけ。取り消しの効かない操作（タグの一括削除 / デフォルト
-// ブランチの移動）を含むため make のレシピにしない。理由は scripts/README.md の repo-setup 行。
+// 取り消しの効かない操作（タグの一括削除 / デフォルトブランチの移動）を含むため make のレシピにしない。理由は scripts/README.md の
+// repo-setup 行。
 //
 // git / gh はホストの認証情報を使うため、ツールランナーではなくホストで実行する。
 package main
@@ -38,8 +36,8 @@ const (
 	initialTag        = "v0.0.0"
 	releaseNoteDir    = ".github/release"
 	releaseNoteReadme = "README.md"
-	stepsPerTag       = 2
-	commandTimeout    = 120 * time.Second
+	// commandTimeout は、commit と push が起動する hook の時間を含む。
+	commandTimeout = 10 * time.Minute
 )
 
 // initialLine は、初期化後のデフォルトブランチのリリース線の版。initialTag の次の minor。
@@ -50,9 +48,10 @@ var initialLine = func() branchdecl.Version {
 }()
 
 var (
-	errInitialTagExists  = xerrors.New("があります。初期化を停止します")
-	errUsage             = xerrors.New("❌ usage: repo-setup <preflight|bootstrap|prune-release-notes>")
-	errUnknownSubcommand = xerrors.New("❌ unknown subcommand (preflight / bootstrap / prune-release-notes)")
+	errUsage             = xerrors.New("❌ usage: repo-setup <preflight|initialize <repo-settings の起動の前置き>|prune-release-notes>")
+	errUnknownSubcommand = xerrors.New("❌ unknown subcommand")
+	errDefaultNotMoved   = xerrors.New("❌ デフォルトブランチが線へ変わっていません。元の線は消していません")
+	errObsoleteMoved     = xerrors.New("❌ 消す元の線が、確かめた後に進みました。中身を取り込むか決めてから打ち直してください")
 	errNoReleaseLine     = xerrors.New("❌ 宣言にリリース線の接頭辞がありません")
 	errDryRun            = xerrors.New("❌ setup-repo は DRY_RUN 未対応です（ローカル/リモートを破壊的に変更します）。DRY_RUN を外して実行してください。")
 	errTargetOverridden  = xerrors.New("が環境にあると、gh と make の宛先が origin に固定されません。外してから実行してください（例: env -u GH_REPO -u REPO_SETTINGS_REPO -u GITHUB_REPOSITORY make setup-repo）")
@@ -73,20 +72,19 @@ func setupFromDecl(decl branchdecl.Branches) (setup, error) {
 	return setup{base: line, decl: decl}, nil
 }
 
-// step は、実行する 1 コマンド。allowFail はリモートに対象が無い場合など、
-// 失敗しても続行してよい操作に付ける。
+// step は、実行する 1 コマンド。
 type step struct {
-	name      string
-	args      []string
-	allowFail bool
+	name string
+	args []string
 }
 
 // runner は、手順を実際に走らせる実行層。テストが差し替える継ぎ目（scripts/README.md の Test Strategy）。
 type runner struct {
-	run          func(s step) error
-	output       func(name string, args ...string) (string, error)
-	branchExists func(branch string) bool
-	getenv       func(key string) string
+	run        func(s step) error
+	output     func(name string, args ...string) (string, error)
+	tryBranch  func(branch, sha string) error
+	viewRemote func(remote string) (string, error)
+	getenv     func(key string) string
 }
 
 func main() {
@@ -135,8 +133,12 @@ func execute(r runner, s setup, args []string) error {
 	switch args[0] {
 	case "preflight":
 		return runPreflight(r.getenv)
-	case "bootstrap":
-		return runBootstrap(r, s)
+	case "initialize":
+		if len(args) == 1 {
+			return errUsage
+		}
+
+		return runInitialize(r, s, args[1:])
 	case "prune-release-notes":
 		return runPruneReleaseNotes()
 	default:
@@ -158,70 +160,8 @@ func parseLines(out string) []string {
 	return lines
 }
 
-// リモートに存在しないタグの削除は失敗しても続行します（ローカルにだけ在るタグは正常な状態）。
-func tagDeletionSteps(tags []string) []step {
-	steps := make([]step, 0, len(tags)*stepsPerTag)
-
-	for _, tag := range tags {
-		steps = append(steps,
-			step{name: "git", args: []string{"tag", "-d", tag}},
-			step{name: "git", args: []string{"push", "origin", ":refs/tags/" + tag}, allowFail: true},
-		)
-	}
-
-	return steps
-}
-
-func initialTagSteps() []step {
-	return []step{
-		{name: "git", args: []string{"tag", "-a", initialTag, "-m", "Initial boilerplate tag"}},
-		{name: "git", args: []string{"push", "origin", initialTag}},
-	}
-}
-
-// branchCreationSteps は、まだ無いブランチだけを作る手順と、既存のためスキップした名前を返します。
-func branchCreationSteps(managed, existing []string) ([]step, []string) {
-	have := make(map[string]bool, len(existing))
-	for _, b := range existing {
-		have[b] = true
-	}
-
-	steps := make([]step, 0, len(managed))
-	skipped := make([]string, 0)
-
-	for _, b := range managed {
-		if have[b] {
-			skipped = append(skipped, b)
-
-			continue
-		}
-
-		steps = append(steps, step{name: "git", args: []string{"branch", b}})
-	}
-
-	return steps, skipped
-}
-
-func branchPushStep(managed []string) step {
-	return step{name: "git", args: append([]string{"push", "origin"}, managed...)}
-}
-
 func defaultBranchStep(repo, base string) step {
-	return step{name: "gh", args: []string{"api", "-X", "PATCH", "repos/" + repo, "-f", "default_branch=" + base}}
-}
-
-// originalBranchCleanupSteps は、初期化前に居たブランチが宣言の線（リリース線か hotfix の線）だった場合に
-// それを削除する手順を返します。線でなければ何もしません。
-// リモートに未 push のブランチもあり得るため、リモート削除の失敗は許容します。
-func originalBranchCleanupSteps(decl branchdecl.Branches, original string) []step {
-	if !decl.IsLine(original) {
-		return nil
-	}
-
-	return []step{
-		{name: "git", args: []string{"branch", "-D", original}},
-		{name: "git", args: []string{"push", "origin", "--delete", original}, allowFail: true},
-	}
+	return step{name: "gh", args: []string{"api", "--hostname", githubHost, "-X", "PATCH", "repos/" + repo, "-f", "default_branch=" + base}}
 }
 
 // README.md を残すのは、置き場ごと消えると、そこを名指すスキルの参照の検査（skill-lint）が落ちるため。
@@ -257,27 +197,16 @@ func runPreflight(getenv func(string) string) error {
 		}
 	}
 
-	if tagExists(initialTag) {
-		return xerrors.Wrap(errInitialTagExists, "❌ タグ 【"+initialTag+"】")
-	}
-
-	log.Printf("✅ 初期化を開始します")
-
 	return nil
 }
 
 func runBootstrap(r runner, s setup) error {
-	// 書き込みの前に、この後のすべての gh（make の連鎖の後段を含む）の宛先を origin に固定する。
-	// 理由は scripts/README.md の repo-setup 行。
+	// この後のすべての gh（make の連鎖の後段を含む）の宛先を origin に固定する。理由は scripts/README.md の repo-setup 行。
 	if err := r.run(pinTargetStep()); err != nil {
 		return err
 	}
 
-	if err := resetTags(r); err != nil {
-		return err
-	}
-
-	if err := createBranches(r, []string{s.base}); err != nil {
+	if err := pushLine(r, s.base); err != nil {
 		return err
 	}
 
@@ -288,67 +217,80 @@ func pinTargetStep() step {
 	return step{name: "gh", args: []string{"repo", "set-default", "origin"}}
 }
 
+// resetTags は、手元に在るタグを origin と手元から消し、初期タグを HEAD に打って push します。origin の削除を先にするので、途中で
+// 落ちても、手元の一覧が残りの記録になる。前の回が HEAD に打って push できなかった初期タグは、消さずに push する。
 func resetTags(r runner) error {
 	log.Printf("🔧 タグの初期化を開始します...")
+
+	origin, err := originRefs(r)
+	if err != nil {
+		return err
+	}
 
 	out, err := r.output("git", "tag")
 	if err != nil {
 		return err
 	}
 
-	tags := parseLines(out)
-	if len(tags) == 0 {
-		log.Printf("🟡 削除対象のタグが存在しません。")
-	} else {
-		if err := r.runAll(tagDeletionSteps(tags)); err != nil {
+	tagged := false
+
+	for _, tag := range parseLines(out) {
+		if tag == initialTag && commitOf(r, tagsPrefix+tag) == commitOf(r, "HEAD") {
+			tagged = true
+
+			continue
+		}
+
+		if err := deleteTag(r, origin, tag); err != nil {
 			return err
 		}
-
-		log.Printf("🧹 すべてのタグを削除しました。")
 	}
 
-	log.Printf("✅ タグの初期化を終了します。")
-	log.Printf("🔧 %s のタグ打ちを開始します...", initialTag)
-
-	if err := r.runAll(initialTagSteps()); err != nil {
-		return err
-	}
-
-	log.Printf("✅ %s のタグ打ちが完了しました。", initialTag)
-
-	return nil
-}
-
-func createBranches(r runner, managed []string) error {
-	log.Printf("🔧 ブランチ作成を開始します...")
-
-	existing := make([]string, 0, len(managed))
-
-	for _, b := range managed {
-		if r.branchExists(b) {
-			existing = append(existing, b)
+	if !tagged {
+		if err := r.run(step{name: "git", args: []string{"tag", "-a", initialTag, "-m", "Initial boilerplate tag"}}); err != nil {
+			return err
 		}
 	}
 
-	steps, skipped := branchCreationSteps(managed, existing)
-
-	for _, b := range skipped {
-		log.Printf("🟡 ブランチ 【%s】 は既に存在します。作成処理をスキップします。", b)
-	}
-
-	if err := r.runAll(steps); err != nil {
+	if err := r.run(step{name: "git", args: []string{"push", "origin", tagsPrefix + initialTag}}); err != nil {
 		return err
 	}
 
-	if err := r.run(branchPushStep(managed)); err != nil {
-		return err
-	}
-
-	log.Printf("✅ ブランチの作成を終了します。")
+	log.Printf("✅ 古いタグを削除し、%s を打ちました。", initialTag)
 
 	return nil
 }
 
+// deleteTag は、タグ tag を、origin に在れば origin から消し、その後に手元から消します。
+func deleteTag(r runner, origin refs, tag string) error {
+	if _, ok := origin.tags[tag]; ok {
+		if err := r.run(step{name: "git", args: []string{"push", "origin", ":" + tagsPrefix + tag}}); err != nil {
+			return err
+		}
+	}
+
+	return r.run(step{name: "git", args: []string{"tag", "-d", tag}})
+}
+
+// pushLine は、線 line を、無ければ HEAD から作って push します。
+func pushLine(r runner, line string) error {
+	if commitOf(r, headsPrefix+line) == "" {
+		if err := r.run(step{name: "git", args: []string{"branch", line}}); err != nil {
+			return err
+		}
+	}
+
+	if err := r.run(step{name: "git", args: []string{"push", "origin", headsPrefix + line}}); err != nil {
+		return err
+	}
+
+	log.Printf("✅ %s を push しました。", line)
+
+	return nil
+}
+
+// moveDefaultBranch は、デフォルトブランチを線へ移し、線へ switch し、初期化前に居たブランチが宣言の線なら消します。origin の側は
+// switch の前に消す —— switch の後に落ちると、打ち直しから元の線の名前が分からなくなる。
 func moveDefaultBranch(r runner, s setup) error {
 	log.Printf("🔧 デフォルトブランチの設定を開始します...")
 
@@ -357,7 +299,9 @@ func moveDefaultBranch(r runner, s setup) error {
 		return err
 	}
 
-	if err := r.run(defaultBranchStep(strings.TrimSpace(repo), s.base)); err != nil {
+	repo = strings.TrimSpace(repo)
+
+	if err := r.run(defaultBranchStep(repo, s.base)); err != nil {
 		return err
 	}
 
@@ -365,19 +309,26 @@ func moveDefaultBranch(r runner, s setup) error {
 		return err
 	}
 
-	// 元居たブランチ名は switch する前に控える。
-	original, err := r.output("git", "branch", "--show-current")
+	current, err := r.output("git", "branch", "--show-current")
 	if err != nil {
 		return err
+	}
+
+	original := strings.TrimSpace(current)
+	obsolete := original != s.base && s.decl.IsLine(original)
+
+	if obsolete {
+		if err := deleteObsolete(r, repo, original, s.base); err != nil {
+			return err
+		}
 	}
 
 	if err := r.run(step{name: "git", args: []string{"switch", s.base}}); err != nil {
 		return err
 	}
 
-	// 初期化前に居たのが最初のリリース線そのものなら、そこが移した先なので消さない。
-	if o := strings.TrimSpace(original); o != s.base {
-		if err := r.runAll(originalBranchCleanupSteps(s.decl, o)); err != nil {
+	if obsolete {
+		if err := r.run(step{name: "git", args: []string{"branch", "-D", original}}); err != nil {
 			return err
 		}
 	}
@@ -421,35 +372,69 @@ func runPruneReleaseNotes() error {
 	return nil
 }
 
-func hostRunner() runner {
-	return runner{run: run, output: output, branchExists: branchExists, getenv: os.Getenv}
+// deleteObsolete は、デフォルトブランチが線 line に変わったことを読み直し、origin の元の線 original が line の履歴に在ることを確かめて
+// から、それを origin から消します。origin に無ければ何もしない。
+func deleteObsolete(r runner, repo, original, line string) error {
+	moved, err := r.output("gh", "api", "--hostname", githubHost, "repos/"+repo, "-q", ".default_branch")
+	if err != nil {
+		return err
+	}
+
+	if got := strings.TrimSpace(moved); got != line {
+		return xerrors.Wrapf(errDefaultNotMoved, "%q", got)
+	}
+
+	origin, err := originRefs(r)
+	if err != nil {
+		return err
+	}
+
+	sha, ok := origin.heads[original]
+	if !ok {
+		return nil
+	}
+
+	if !contained(r, sha, headsPrefix+line) {
+		return xerrors.Wrapf(errObsoleteMoved, "%s（%s）", original, sha)
+	}
+
+	return r.run(step{name: "git", args: []string{"push", "origin", ":" + headsPrefix + original}})
 }
 
-// runAll は、失敗した時点で残りの手順を実行しません。
-func (r runner) runAll(steps []step) error {
-	for _, s := range steps {
-		if err := r.run(s); err != nil {
-			return err
+// runCommitReleaseNotes は、[runPruneReleaseNotes] の削除を、在れば commit し、線の先頭が HEAD でなければ push します。
+func runCommitReleaseNotes(r runner, s setup) error {
+	out, err := r.output("git", "status", "--porcelain", "-z", "--untracked-files=normal", "--", releaseNoteDir)
+	if err != nil {
+		return err
+	}
+
+	if out != "" {
+		for _, args := range [][]string{
+			{"add", "-A", "--", releaseNoteDir},
+			{"commit", "-m", "Chore: 派生元のリリースノートを消す", "--", releaseNoteDir},
+		} {
+			if err := r.run(step{name: "git", args: args}); err != nil {
+				return err
+			}
 		}
 	}
 
-	return nil
+	origin, err := originRefs(r)
+	if err != nil {
+		return err
+	}
+
+	if origin.heads[s.base] == commitOf(r, "HEAD") {
+		log.Printf("🟡 %s は既に push されています。", s.base)
+
+		return nil
+	}
+
+	return pushLine(r, s.base)
 }
 
-func tagExists(tag string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-	defer cancel()
-
-	//nolint:gosec // tag は本ファイル内の定数
-	return exec.CommandContext(ctx, "git", "rev-parse", "--verify", "refs/tags/"+tag).Run() == nil
-}
-
-func branchExists(branch string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-	defer cancel()
-
-	//nolint:gosec // branch は宣言の deploy の名前（branchdecl の検証が形を限る）
-	return exec.CommandContext(ctx, "git", "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run() == nil
+func hostRunner() runner {
+	return runner{run: run, output: output, tryBranch: tryBranch, viewRemote: viewRemote, getenv: os.Getenv}
 }
 
 func run(s step) error {
@@ -460,7 +445,7 @@ func run(s step) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 
-	if err := cmd.Run(); err != nil && !s.allowFail {
+	if err := cmd.Run(); err != nil {
 		return xerrors.Wrap(err, "failed: "+s.String())
 	}
 
