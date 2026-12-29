@@ -1080,6 +1080,19 @@ func Test_digestAgeDays(t *testing.T) {
 
 func Test_quarantine(t *testing.T) {
 	t.Parallel()
+
+	t.Run("経過日数は候補の digest を固定して読む", func(t *testing.T) {
+		t.Parallel()
+		ref := imageRef{image: "alpine", tag: "3.24"}
+		fresh := dockerTool(t, dockerStubBody(digestFresh, time.Now().UTC()))
+		tool := func(ctx context.Context, dir string, env []string, step string, operands ...string) *exec.Cmd {
+			assert.Equal(t, []string{ref.image + "@" + digestFresh}, operands)
+			return fresh(ctx, dir, env, step, operands...)
+		}
+		use, _, err := quarantine(t.Context(), tool, ref, ref.key(), digestFresh, 14, map[string]string{ref.key(): digestStale})
+		require.NoError(t, err)
+		assert.Equal(t, digestStale, use)
+	})
 	ref := imageRef{image: "alpine", tag: "3.24"}
 	key := ref.key()
 	existing := map[string]string{key: digestStale}

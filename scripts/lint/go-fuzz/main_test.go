@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/build"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,6 +33,15 @@ func writeTree(t *testing.T, dir string, files map[string]string) {
 }
 
 const twoTargets = "package a\n\nimport \"testing\"\n\nfunc FuzzB(f *testing.F) {}\n\nfunc FuzzA(f *testing.F) {}\n"
+
+func Test_fuzzBudget(t *testing.T) {
+	t.Parallel()
+	got, err := fuzzBudget(3, time.Minute, 5*time.Second, false)
+	require.NoError(t, err)
+	assert.Equal(t, time.Second, got)
+	_, err = fuzzBudget(3, time.Minute, 2*time.Second, false)
+	require.ErrorIs(t, err, errBudget)
+}
 
 func Test_run(t *testing.T) {
 	t.Parallel()
@@ -108,6 +120,27 @@ func Test_run(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 0, code)
 		assert.Equal(t, 2, n)
+	})
+
+	t.Run("30対象でも既定は25分の枠で全対象に50秒を割り当てる", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		var src strings.Builder
+		src.WriteString("package a\nimport \"testing\"\n")
+		for i := range 30 {
+			fmt.Fprintf(&src, "func FuzzA%d(f *testing.F) {}\n", i)
+		}
+		writeTree(t, dir, map[string]string{"lib/a/a_test.go": src.String()})
+		n := 0
+		runGo := func(_ context.Context, _ string, args []string) error {
+			assert.Equal(t, "50s", args[6])
+			n++
+			return nil
+		}
+		code, err := run(t.Context(), []string{"run", "-max-total", "25m"}, dir, nil, runGo, &bytes.Buffer{})
+		require.NoError(t, err)
+		assert.Zero(t, code)
+		assert.Equal(t, 30, n)
 	})
 
 	t.Run("list は -max-total を見ない", func(t *testing.T) {

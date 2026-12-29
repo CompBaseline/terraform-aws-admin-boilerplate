@@ -101,13 +101,13 @@ func Test_runEachUnits(t *testing.T) {
 		t.Parallel()
 		targets, cmdOf := shCmds(t, map[string]string{"usecases/a": "exit 0", "usecases/b": "exit 1"}, "usecases/a", "usecases/b")
 		units := filepath.Join(t.TempDir(), "u", "tf-test.json")
-		err := runEachUnits("tf-test", units, targets, &bytes.Buffer{}, nil, 1, cmdOf)
+		err := runEachUnits("tf-x", units, targets, &bytes.Buffer{}, nil, 1, cmdOf)
 		require.ErrorIs(t, err, errDirsFailed)
 		got, rerr := unitresult.Read(units)
 		require.NoError(t, rerr)
 		assert.Equal(t, []unitresult.Unit{
-			{Stage: "tf-test", Unit: "usecases/a", Status: unitresult.Success},
-			{Stage: "tf-test", Unit: "usecases/b", Status: unitresult.Failure},
+			{Stage: "tf-x", Unit: "usecases/a", Status: unitresult.Success},
+			{Stage: "tf-x", Unit: "usecases/b", Status: unitresult.Failure},
 		}, got)
 	})
 
