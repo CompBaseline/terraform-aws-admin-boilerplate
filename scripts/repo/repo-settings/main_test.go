@@ -283,6 +283,38 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "両方の root が成功したものがありません")
 		assert.Empty(t, f.writes())
 	})
+	for _, stage := range []string{stageBefore, stageApply} {
+		t.Run("bringing-up-removable の段 "+stage+" は、昇格の commit の木で改名した workflow と job の成功を証拠にする", func(t *testing.T) {
+			t.Parallel()
+			r := newRemovable(t, stage)
+			const renamed = ".github/workflows/renamed.yaml"
+			require.NoError(t, os.Remove(filepath.Join(r.root, applyFile)))
+			writeFile(t, r.root, renamed, mustReplace(t, standupWorkflow, "  apply-workload:\n", "  apply-workload:\n    name: 当てる\n"))
+			r.promote(t, commitTree(t, r.root))
+			r.runs[1].Path = renamed
+			r.sync(t)
+			r.routes[jobsPath(2, 1)] = ok(mustReplace(t, r.routes[jobsPath(2, 1)].body, removableWorkload, "当てる"))
+			_, c := newFakeGitHub(t, r.routes)
+			var out bytes.Buffer
+			require.NoError(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=" + stage}, fixedWD(r.root), c, &out))
+			assert.Contains(t, out.String(), "✅ repo-settings: 段 "+stage)
+		})
+	}
+	for _, file := range []string{branchesFile, environmentsFile} {
+		for name, body := range map[string]string{"無ければ": "", "壊れていれば": "{"} {
+			t.Run("bringing-up-removable は、"+file+" が"+name+"、GitHub に問わずに失敗する", func(t *testing.T) {
+				t.Parallel()
+				r := newRemovable(t, stageBefore)
+				require.NoError(t, os.Remove(filepath.Join(r.root, file)))
+				if body != "" {
+					writeFile(t, r.root, file, body)
+				}
+				f, c := newFakeGitHub(t, r.routes)
+				require.Error(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=before"}, fixedWD(r.root), c, &bytes.Buffer{}))
+				assert.Zero(t, requestCount(f))
+			})
+		}
+	}
 	t.Run("enable-workflows は -repo が無ければ errNoRepo", func(t *testing.T) {
 		t.Parallel()
 		require.ErrorIs(t, run([]string{"enable-workflows"}, fixedWD(t.TempDir()), githubClient{token: "t"}, &bytes.Buffer{}), errNoRepo)

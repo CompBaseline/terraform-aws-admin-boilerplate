@@ -184,37 +184,70 @@ func holdsTerraform(run func(dir string, args ...string) (string, error), root, 
 // missingApplyJobs は、env の root ごとの apply の environment のうち、root の木の env の apply の workflow に、それを使って、その root の
 // apply の入口を走らせる job が無いものを返します。その workflow がちょうど1件でなければ errNoApplyFile。
 func missingApplyJobs(root, env string) ([]string, error) {
-	file, err := applyFileOf(root, env)
+	e, err := applyEntryOf(root, env)
 	if err != nil {
 		return nil, err
 	}
-	src, err := os.ReadFile(filepath.Clean(filepath.Join(root, file)))
-	if err != nil {
-		return nil, xerrors.Wrapf(err, readFailedFormat, file)
-	}
-	apply, ok := cientry.Lookup(cientry.Apply)
-	if !ok {
-		return nil, errKindSplit
-	}
-	jobs := workflow.SplitJobs(string(src)).Jobs
 	var out []string
-	for _, r := range []cientry.Root{cientry.RootIdentity, cientry.RootWorkload} {
-		name := env + "-" + apply.Role(r)
-		// 入口の名前を表示するだけの行を、走らせる行と数えない。
-		entry := regexp.MustCompile(`^\s*(?:-\s+)?(?:run:\s*)?make\s+(?:[A-Z_]+=[^\s"']*\s+)*ci-` + apply.Name + `-` + regexp.QuoteMeta(env+"-"+string(r)) + `(?:\s|$)`)
-		found := false
-		for _, job := range jobs {
-			names, err := jobApplyEnvironments(job)
-			if err != nil {
-				return nil, err
-			}
-			found = found || (slices.Contains(names, name) && hasEntry(job, entry))
-		}
-		if !found {
-			out = append(out, name)
+	for _, r := range applyRoots {
+		if len(e.jobs[r]) == 0 {
+			out = append(out, applyEnvironment(env, r))
 		}
 	}
 	return out, nil
+}
+
+// applyRoots は、env の apply が扱う root。
+var applyRoots = []cientry.Root{cientry.RootIdentity, cientry.RootWorkload}
+
+// applyEntry は、env の apply の workflow のファイルと、root ごとの、apply の入口を走らせる job が報告する名前。
+type applyEntry struct {
+	file string
+	jobs map[cientry.Root][]string
+}
+
+// applyEnvironment は、env の root r の apply の job が使う environment の名前を返します。
+func applyEnvironment(env string, r cientry.Root) string {
+	apply, _ := cientry.Lookup(cientry.Apply)
+	return env + "-" + apply.Role(r)
+}
+
+// applyEntryOf は、root の木の、env の apply の workflow と job を読みます。その workflow がちょうど1件でなければ errNoApplyFile。
+func applyEntryOf(root, env string) (applyEntry, error) {
+	file, err := applyFileOf(root, env)
+	if err != nil {
+		return applyEntry{}, err
+	}
+	src, err := os.ReadFile(filepath.Clean(filepath.Join(root, file)))
+	if err != nil {
+		return applyEntry{}, xerrors.Wrapf(err, readFailedFormat, file)
+	}
+	jobs := workflow.SplitJobs(string(src)).Jobs
+	out := applyEntry{file: file, jobs: map[cientry.Root][]string{}}
+	for _, r := range applyRoots {
+		// 入口の名前を表示するだけの行を、走らせる行と数えない。
+		entry := regexp.MustCompile(`^\s*(?:-\s+)?(?:run:\s*)?make\s+(?:[A-Z_]+=[^\s"']*\s+)*ci-` + cientry.Apply + `-` + regexp.QuoteMeta(env+"-"+string(r)) + `(?:\s|$)`)
+		for _, job := range jobs {
+			names, err := jobApplyEnvironments(job)
+			if err != nil {
+				return applyEntry{}, err
+			}
+			if slices.Contains(names, applyEnvironment(env, r)) && hasEntry(job, entry) {
+				out.jobs[r] = append(out.jobs[r], reportedName(job))
+			}
+		}
+	}
+	return out, nil
+}
+
+// applyEntryAt は、[applyEntryOf] を commit sha の木で求めます。
+func applyEntryAt(run func(dir string, args ...string) (string, error), root, sha, env string) (applyEntry, error) {
+	tree, cleanup, err := commitRoot(run, root, sha, trustedFiles)
+	if err != nil {
+		return applyEntry{}, err
+	}
+	defer cleanup()
+	return applyEntryOf(tree, env)
 }
 
 // environmentProblems は、立ち上げの承認者の不足と、作る前のブランチを許しうる plan の environment を返します。plan の

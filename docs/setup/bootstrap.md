@@ -557,7 +557,7 @@ While `bringing_up_reviewers` names `admin`, every apply, lock-hold and lock-rel
    make deploy-branch-runs-check DEPLOY_ENV=admin
    ```
 
-2. Confirm the conditions before the declaration changes. It names every condition that fails. When it says that it cannot decide, the owner reads the run it names
+2. Confirm the conditions before the declaration changes. It names every condition that fails. When it says that it cannot decide, the two roots succeeded only in different attempts of the run it names. The owner reads that run and, when it is the run of the latest promotion, re-runs all of its jobs. When both roots succeed in the same attempt, this check passes
 
    ```bash
    make bringing-up-removable-check DEPLOY_ENV=admin STAGE=before
@@ -565,12 +565,11 @@ While `bringing_up_reviewers` names `admin`, every apply, lock-hold and lock-rel
 
 3. Merge into the release line a Pull Request that deletes every `bringing_up_reviewers` from `.github/settings/environments.json`. Write the output of step 2 in the Pull Request
 
-4. On a local checkout of the merged line, confirm that the apply would remove these approvers and change nothing else, and run the apply right after it exits 0. Start no run of `admin` by hand in between: after this apply, the apply, lock-hold and lock-release jobs of `admin` no longer wait for approval
+4. On a local checkout of the tip of the merged line, confirm that the apply would remove these approvers and change nothing else, and run the apply right after it exits 0. Start no run of `admin` by hand in between: after this apply, the apply, lock-hold and lock-release jobs of `admin` no longer wait for approval
 
    ```bash
    git fetch origin
-   make bringing-up-removable-check DEPLOY_ENV=admin STAGE=apply
-   make setup-environments-apply
+   make bringing-up-removable-check DEPLOY_ENV=admin STAGE=apply && make setup-environments-apply
    ```
 
 #### Apply the stage 5 changes

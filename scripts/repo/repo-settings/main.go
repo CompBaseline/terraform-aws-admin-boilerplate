@@ -295,8 +295,7 @@ func runDeployBranchExists(ctx context.Context, root string, c githubClient, f r
 	return deployBranchExists(ctx, root, c, f.repo, f.env, out)
 }
 
-// runBranchCheck は、-env（と、checkRemovable なら -stage）と対象のリポジトリを確かめ、env のデプロイブランチについて、sub に応じて
-// checkCreatedBranch・checkBranchRuns・checkRemovable のどれかを呼びます。
+// runBranchCheck は、-env と対象のリポジトリ（bringing-up-removable では -stage も）を、GitHub に問う前に確かめます。
 func runBranchCheck(ctx context.Context, sub, root string, c githubClient, f runFlags, out io.Writer) error {
 	if f.env == "" {
 		return errDeployEnvArg
@@ -318,15 +317,14 @@ func runBranchCheck(ctx context.Context, sub, root string, c githubClient, f run
 	if sub == subBranchCreated {
 		return checkCreatedBranch(ctx, root, c, f.repo, d, realGit, out)
 	}
-	applyFile := func(sha string) (string, error) { return applyFileAt(realGit.run, root, sha, d.Env) }
 	if sub == subRemovable {
-		return checkRemovable(ctx, root, c, f.repo, d, f.stage, applyFile, out)
+		return checkRemovable(ctx, root, c, f.repo, d, f.stage, out)
 	}
 	a, err := newPromotionAPI(c, f.repo)
 	if err != nil {
 		return err
 	}
-	return checkBranchRuns(a, d, applyFile, out)
+	return checkBranchRuns(a, d, func(sha string) (string, error) { return applyFileAt(realGit.run, root, sha, d.Env) }, out)
 }
 
 // runDeleteRuleset は、-name と書き込みの前提を確かめてから deleteRuleset を呼びます。

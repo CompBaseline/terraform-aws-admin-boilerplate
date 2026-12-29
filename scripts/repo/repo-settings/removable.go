@@ -5,12 +5,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/bringup"
-	"scripts/lib/cientry"
 	"scripts/lib/ghactions"
 	"scripts/lib/xerrors"
 )
@@ -19,7 +20,8 @@ var (
 	errStageArg     = xerrors.New("STAGE に " + stageBefore + " か " + stageApply + " を渡してください（" + stageBefore + " は承認者を外す Pull Request の前、" + stageApply + " はその merge の後、make setup-environments-apply の直前）")
 	errNotRemovable = xerrors.New("立ち上げの承認者を外せません（ADR-0603 決定49）")
 	errUndecided    = xerrors.New("立ち上げの承認者を外してよいかを、自動では決められません（ADR-0603 決定49）")
-	errRunsMoved    = xerrors.New("確かめの間に、ブランチか run が変わりました。打ち直してください")
+	errStateMoved   = xerrors.New("確かめの間に、設定かブランチか run が変わりました。打ち直してください")
+	errManyJobs     = xerrors.New("root の apply の入口を走らせる job が2つ以上あり、どれの成功を見るかを決められません")
 )
 
 // 立ち上げの承認者を外す確かめの段。宣言から名指しを外す前と後で、宣言と実態の正しい関係が逆になる。
@@ -28,29 +30,40 @@ const (
 	stageApply  = "apply"
 )
 
-// removableNotice は、この確かめが見ないものを述べる文。結果によらず出す。
 const removableNotice = "確かめたのは GitHub の側だけです。立ち上げを諦めて外すときは、この env の role が AWS に無いことを、所有者が別に確かめてください"
 
-// checkRemovable は、env d の立ち上げの承認者を外してよいか（ADR-0603 決定49）のうち、GitHub から読める条件を、読み取りだけで
-// 確かめます。満たさないものが在れば全部を出して errNotRemovable、満たさないものは無いが、片方の root ずつ別の attempt でしか成功して
-// いなければ errUndecided。読み切れないものが在れば、どちらとも言わずにその誤りを返す。applyFile は、commit の木の、env の apply の
-// workflow を返す。
-func checkRemovable(ctx context.Context, root string, c githubClient, repo string, d branchdecl.DeployBranch, stage string, applyFile func(sha string) (string, error), out io.Writer) error {
+// checkRemovable は、env d の立ち上げの承認者を外す条件（ADR-0603 決定49）のうち、GitHub から読めるものを、読み取りだけで確かめます。
+// 満たさないものが在れば全部を出して errNotRemovable。ほかを満たし、両方の root の成功が、1つの run の別々の attempt でしか見つからなければ
+// errUndecided。読み切れないか、読む間に変わったものが在れば、どちらとも言わずにその誤りを返す。証拠の commit の木を root の clone の
+// git の object から読むので、呼び手は先に fetch しておく。
+func checkRemovable(ctx context.Context, root string, c githubClient, repo string, d branchdecl.DeployBranch, stage string, out io.Writer) error {
 	fmt.Fprintf(out, "段 %s: env %s の立ち上げの承認者を外せるかを確かめます\n", stage, d.Env)
 	defer fmt.Fprintln(out, removableNotice)
-	problems, err := settingProblems(ctx, root, c, repo, d.Env, stage)
-	if err != nil {
-		return err
-	}
 	a, err := newPromotionAPI(c, repo)
 	if err != nil {
 		return err
 	}
-	proof, found, err := readProof(a, d, applyFile, out)
+	settings, err := settingProblems(ctx, root, c, repo, d.Env, stage)
 	if err != nil {
 		return err
 	}
-	problems = append(problems, found...)
+	entryAt := func(sha string) (applyEntry, error) { return applyEntryAt(realGit.run, root, sha, d.Env) }
+	proof, runs, err := readProof(a, repo, d, entryAt, out)
+	if err != nil {
+		return err
+	}
+	again, err := settingProblems(ctx, root, c, repo, d.Env, stage)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(settings, again) {
+		return xerrors.Wrapf(errStateMoved, "設定")
+	}
+	return reportRemovable(slices.Concat(settings, runs), proof, repo, d.Env, stage, out)
+}
+
+// reportRemovable は、満たさない条件 problems と証拠 proof を出し、[checkRemovable] の結果にします。
+func reportRemovable(problems []string, proof applyProof, repo, env, stage string, out io.Writer) error {
 	if proof.state == proofMissing {
 		problems = append(problems, "昇格の merge が起動した apply で、両方の root が成功したものがありません")
 	}
@@ -58,15 +71,16 @@ func checkRemovable(ctx context.Context, root string, c githubClient, repo strin
 		fmt.Fprintf(out, "❌ %s\n", p)
 	}
 	if proof.state == proofSplit {
-		fmt.Fprintf(out, "❌ 自動では決められません: run %d は、2つの root が別々の attempt でしか成功していません。所有者が確かめてください\n", proof.run)
+		fmt.Fprintf(out, "❌ 自動では決められません: run %d は、2つの root が別々の attempt でしか成功していません。所有者が run を確かめてください。最後の昇格の run なら、すべての job を再実行し、同じ attempt で両方が成功してから打ち直せます: %s\n",
+			proof.run, runURL(repo, proof.run))
 	}
 	switch {
 	case len(problems) > 0:
-		return xerrors.Wrapf(errNotRemovable, "段 %s、env %s: %d 件", stage, d.Env, len(problems))
+		return xerrors.Wrapf(errNotRemovable, "段 %s、env %s: %d 件", stage, env, len(problems))
 	case proof.state == proofSplit:
-		return xerrors.Wrapf(errUndecided, "段 %s、env %s", stage, d.Env)
+		return xerrors.Wrapf(errUndecided, "段 %s、env %s", stage, env)
 	}
-	fmt.Fprintf(out, "✅ %s: 段 %s: env %s は、昇格の run %d の attempt %d で両方の root の apply が成功しています\n", toolName, stage, d.Env, proof.run, proof.attempt)
+	fmt.Fprintf(out, "✅ %s: 段 %s: env %s は、昇格の run %d の attempt %d で両方の root の apply が成功しています\n", toolName, stage, env, proof.run, proof.attempt)
 	return nil
 }
 
@@ -86,10 +100,45 @@ func settingProblems(ctx context.Context, root string, c githubClient, repo, env
 	if want.OwnerID, err = knownOwner(ctx, c, repo, want.OwnerID); err != nil {
 		return nil, err
 	}
-	return removalProblems(env, want, got, d), nil
+	a, err := newPromotionAPI(c, repo)
+	if err != nil {
+		return nil, err
+	}
+	src, err := readCreateSource(a)
+	if err != nil {
+		return nil, err
+	}
+	unmerged, err := unmergedProblems(realGit.run, root, src)
+	return append(unmerged, removalProblems(env, want, got, d)...), err
 }
 
-// knownOwner は、所有者の ID を返します。observe は、承認者を宣言した environment が無ければ読まずに 0 とするので、そのときだけ読む。
+// unmergedProblems は、environment の適用が読む宣言のうち、手元の木のものがデフォルトブランチの先頭 src と違うものを返します。
+// merge していない変更を手元に持つまま承認者を外すことを防ぐ。
+func unmergedProblems(run func(dir string, args ...string) (string, error), root string, src createSource) ([]string, error) {
+	files := []string{branchesFile, environmentsFile}
+	tree, cleanup, err := commitRoot(run, root, src.sha, files)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	var out []string
+	for _, f := range files {
+		merged, err := os.ReadFile(filepath.Clean(filepath.Join(tree, f)))
+		if err != nil {
+			return nil, xerrors.Wrapf(err, readFailedFormat, f)
+		}
+		local, err := os.ReadFile(filepath.Clean(filepath.Join(root, f)))
+		if err != nil {
+			return nil, xerrors.Wrapf(err, readFailedFormat, f)
+		}
+		if string(merged) != string(local) {
+			out = append(out, fmt.Sprintf("手元の %s が、%s の先頭 %s と違います。merge した線を checkout して打ってください", f, src.line, src.sha))
+		}
+	}
+	return out, nil
+}
+
+// knownOwner は、observe が、承認者を宣言した environment が無いために owner を 0 のまま返したときだけ、GitHub から所有者の ID を読みます。
 func knownOwner(ctx context.Context, c githubClient, repo string, owner int64) (int64, error) {
 	if owner != 0 {
 		return owner, nil
@@ -104,12 +153,7 @@ func declaredProblems(env string, want desired, d diff) []string {
 	if want.BringingUp == nil || want.BringingUp.Env != env {
 		out = append(out, fmt.Sprintf("宣言が、env %s を立ち上げ中と名指していません", env))
 	}
-	out = append(out, rulesetFindings(d)...)
-	for _, e := range d.Envs {
-		for _, f := range e.Findings {
-			out = append(out, environmentLabel+e.Name+": "+f)
-		}
-	}
+	out = append(out, d.findings()...)
 	for _, name := range d.withheld() {
 		out = append(out, environmentLabel+name+": デプロイブランチをまだ許していません。make setup-environments-apply をもう一度打つ段が済んでいません")
 	}
@@ -149,7 +193,7 @@ func removalProblems(env string, want desired, got live, d diff) []string {
 	return out
 }
 
-// changeOf は、適用が environment に起こす変更を述べます。変更が無ければ空。
+// changeOf は、適用が environment に変更を起こさなければ空を返します。
 func changeOf(e envDiff) string {
 	all := slices.Clone(e.Findings)
 	if e.Withheld {
@@ -173,7 +217,6 @@ func rulesetFindings(d diff) []string {
 	return out
 }
 
-// 両方の root の apply が成功した証拠の状態。
 const (
 	proofMissing = iota
 	proofSplit
@@ -188,14 +231,18 @@ type applyProof struct {
 }
 
 // readProof は、env d のデプロイブランチの名前の run を読み切り、両方の root の成功の証拠と、満たさない条件を返します。読み終えてから
-// ブランチの記録と run を読み直し、違えば errRunsMoved —— 証拠を、いまのブランチの作成に結び付けたままにする。
-func readProof(a ghactions.API, d branchdecl.DeployBranch, applyFile func(sha string) (string, error), out io.Writer) (applyProof, []string, error) {
+// ブランチの記録と run を読み直し、違えば errStateMoved —— 証拠を、いまのブランチの作成に結び付けたままにする。entryAt は、commit の木の、
+// env の apply の workflow と job を返す。
+func readProof(a ghactions.API, repo string, d branchdecl.DeployBranch, entryAt func(sha string) (applyEntry, error), out io.Writer) (applyProof, []string, error) {
 	before, err := readBranchState(a, d.Branch)
 	if err != nil {
 		return applyProof{}, nil, err
 	}
 	var problems []string
-	err = checkBranchRuns(a, d, applyFile, out)
+	err = judgeBranchRuns(d, before.life, before.runs, func(sha string) (string, error) {
+		e, err := entryAt(sha)
+		return e.file, err
+	}, out)
 	switch {
 	case xerrors.Is(err, errStrayRuns), xerrors.Is(err, errNoCreationRun):
 		problems = append(problems, err.Error())
@@ -204,10 +251,11 @@ func readProof(a ghactions.API, d branchdecl.DeployBranch, applyFile func(sha st
 	}
 	for _, r := range before.runs {
 		if r.Status != runCompleted {
-			problems = append(problems, fmt.Sprintf("run %d（%s）が終わっていません（%s）。承認者を外すと、承認を待たずに進みえます", r.ID, r.Path, r.Status))
+			problems = append(problems, fmt.Sprintf("run %d（%s）が終わっていません（%s）。承認者を外すと、承認を待たずに進みえます。承認を待っているなら拒み、走っているなら終わるのを待ってから、打ち直してください: %s",
+				r.ID, r.Path, r.Status, runURL(repo, r.ID)))
 		}
 	}
-	proof, err := proveApply(a, d.Env, splitRuns(before.life, before.runs).promoted, applyFile)
+	proof, err := proveApply(a, splitRuns(before.life, before.runs).promoted, entryAt)
 	if err != nil {
 		return applyProof{}, nil, err
 	}
@@ -216,12 +264,16 @@ func readProof(a ghactions.API, d branchdecl.DeployBranch, applyFile func(sha st
 		return applyProof{}, nil, err
 	}
 	if !before.same(after) {
-		return applyProof{}, nil, xerrors.Wrapf(errRunsMoved, "%s", d.Branch)
+		return applyProof{}, nil, xerrors.Wrapf(errStateMoved, "%s", d.Branch)
 	}
 	return proof, problems, nil
 }
 
-// runCompleted は、終わった run の status。
+// runURL は、リポジトリ repo の run の画面の URL を返します。
+func runURL(repo string, id int64) string {
+	return fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, id)
+}
+
 const runCompleted = "completed"
 
 // branchState は、デプロイブランチの、いまの作成からの記録と、その名前の run。
@@ -230,13 +282,29 @@ type branchState struct {
 	runs []ghactions.Run
 }
 
+// readBranchState は、更新の記録の最後が、いまの先頭であることも求めます。違えば [ghactions.ErrAPI] —— 記録の応答は件数を持たず、
+// 末尾の欠けを、それだけでは見分けられない。
 func readBranchState(a ghactions.API, branch string) (branchState, error) {
 	l, err := readLife(a, branch)
 	if err != nil {
 		return branchState{}, err
 	}
 	runs, err := ghactions.BranchRuns(a, branch)
-	return branchState{life: l, runs: runs}, err
+	if err != nil {
+		return branchState{}, err
+	}
+	tip, err := ghactions.Tip(a, branch)
+	if err != nil {
+		return branchState{}, err
+	}
+	last := l.created
+	if n := len(l.updates); n > 0 {
+		last = l.updates[n-1]
+	}
+	if last.After != tip {
+		return branchState{}, xerrors.Wrapf(ghactions.ErrAPI, "%s の更新の記録が %s で終わっていて、いまの先頭 %s に届きません", branch, last.After, tip)
+	}
+	return branchState{life: l, runs: runs}, nil
 }
 
 // same は、作成と更新の記録が同じで、run の集まりと、その attempt・状態・結果も同じであるかを返します。
@@ -257,14 +325,14 @@ func (s branchState) same(o branchState) bool {
 
 // proveApply は、昇格の merge が起動した run promoted のうち、env の apply のものを新しい順に見て、同じ attempt で両方の root の job が
 // 成功したものを探します。
-func proveApply(a ghactions.API, env string, promoted []ghactions.Run, applyFile func(sha string) (string, error)) (applyProof, error) {
-	applies, err := promotedApplies(promoted, applyFile)
+func proveApply(a ghactions.API, promoted []ghactions.Run, entryAt func(sha string) (applyEntry, error)) (applyProof, error) {
+	applies, err := promotedApplies(promoted, entryAt)
 	if err != nil {
 		return applyProof{}, err
 	}
 	var split applyProof
 	for _, r := range applies {
-		p, err := proveRun(a, env, r)
+		p, err := proveRun(a, r)
 		if err != nil || p.state == proofFound {
 			return p, err
 		}
@@ -275,57 +343,90 @@ func proveApply(a ghactions.API, env string, promoted []ghactions.Run, applyFile
 	return split, nil
 }
 
-// promotedApplies は、promoted のうち、その commit の木の apply の workflow の run を、新しい順に返します。同じ commit のものが2つ以上
-// 在れば、どれを証拠にするかを決められないので [ghactions.ErrManyApplies]。
-func promotedApplies(promoted []ghactions.Run, applyFile func(sha string) (string, error)) ([]ghactions.Run, error) {
-	files := map[string]string{}
+// promotedApply は、昇格の merge が起動した apply の run と、その commit の木で両方の root の apply の入口を走らせる job の名前。
+type promotedApply struct {
+	run  ghactions.Run
+	jobs []string
+}
+
+// promotedApplies は、promoted のうち、その commit の木の apply の workflow の run を、新しい順に返します。どちらかの root の job を持たない
+// 木の run は、両方の root の証拠になりえないので除く。同じ commit のものが2つ以上在れば、どれを証拠にするかを決められないので
+// [ghactions.ErrManyApplies]。1つの root の job が2つ以上在れば errManyJobs。
+func promotedApplies(promoted []ghactions.Run, entryAt func(sha string) (applyEntry, error)) ([]promotedApply, error) {
+	entries := map[string]applyEntry{}
 	seen := map[string]int64{}
-	var out []ghactions.Run
+	var out []promotedApply
 	for _, r := range promoted {
-		if _, ok := files[r.HeadSHA]; !ok {
-			file, err := applyFile(r.HeadSHA)
+		if _, ok := entries[r.HeadSHA]; !ok {
+			e, err := entryAt(r.HeadSHA)
 			if err != nil {
 				return nil, err
 			}
-			files[r.HeadSHA] = file
+			entries[r.HeadSHA] = e
 		}
-		if r.Path != files[r.HeadSHA] {
+		e := entries[r.HeadSHA]
+		if r.Path != e.file {
 			continue
 		}
 		if other, dup := seen[r.HeadSHA]; dup {
 			return nil, xerrors.Wrapf(ghactions.ErrManyApplies, "%s の %s の run %d と %d", r.HeadSHA, r.Path, other, r.ID)
 		}
 		seen[r.HeadSHA] = r.ID
-		out = append(out, r)
+		jobs, err := e.proofJobs()
+		if err != nil {
+			return nil, xerrors.Wrapf(err, "%s の %s", r.HeadSHA, r.Path)
+		}
+		if jobs != nil {
+			out = append(out, promotedApply{run: r, jobs: jobs})
+		}
 	}
-	slices.SortFunc(out, func(x, y ghactions.Run) int { return cmp.Or(y.CreatedAt.Compare(x.CreatedAt), cmp.Compare(y.ID, x.ID)) })
+	slices.SortFunc(out, func(x, y promotedApply) int {
+		return cmp.Or(y.run.CreatedAt.Compare(x.run.CreatedAt), cmp.Compare(y.run.ID, x.run.ID))
+	})
 	return out, nil
 }
 
-// proveRun は、apply の run r の attempt を新しい順に見て、両方の root の成功の証拠を返します。終わっていない attempt は見ない。
-func proveRun(a ghactions.API, env string, r ghactions.Run) (applyProof, error) {
-	jobs := []string{"apply-" + env + "-" + string(cientry.RootIdentity), "apply-" + env + "-" + string(cientry.RootWorkload)}
+// proofJobs は、root ごとに1つの job の名前を返します。job の無い root が在れば nil、2つ以上在れば errManyJobs。
+func (e applyEntry) proofJobs() ([]string, error) {
+	var out []string
+	for _, r := range applyRoots {
+		switch names := e.jobs[r]; len(names) {
+		case 0:
+			return nil, nil
+		case 1:
+			out = append(out, names[0])
+		default:
+			return nil, xerrors.Wrapf(errManyJobs, "%s: %q", r, names)
+		}
+	}
+	return out, nil
+}
+
+// proveRun は、apply の run の attempt を新しい順に見て、両方の root の成功の証拠を返します。終わっていない attempt は見ない。
+func proveRun(a ghactions.API, p promotedApply) (applyProof, error) {
 	succeeded := map[string]bool{}
-	for at := r.RunAttempt; at >= 1; at-- {
-		if at == r.RunAttempt && r.Status != runCompleted {
+	for at := p.run.RunAttempt; at >= 1; at-- {
+		if at == p.run.RunAttempt && p.run.Status != runCompleted {
 			continue
 		}
-		states, err := ghactions.AttemptJobs(a, r.ID, at, jobs)
+		states, err := ghactions.AttemptJobs(a, p.run.ID, at, p.jobs)
 		if err != nil {
 			return applyProof{}, err
 		}
 		both := true
-		for _, name := range jobs {
+		for _, name := range p.jobs {
 			ok := states[name] == ghactions.JobSuccess
 			both = both && ok
 			succeeded[name] = succeeded[name] || ok
 		}
 		if both {
-			return applyProof{state: proofFound, run: r.ID, attempt: at}, nil
+			return applyProof{state: proofFound, run: p.run.ID, attempt: at}, nil
 		}
 	}
-	if succeeded[jobs[0]] && succeeded[jobs[1]] {
-		return applyProof{state: proofSplit, run: r.ID}, nil
+	for _, name := range p.jobs {
+		if !succeeded[name] {
+			return applyProof{}, nil
+		}
 	}
-	return applyProof{}, nil
+	return applyProof{state: proofSplit, run: p.run.ID}, nil
 }

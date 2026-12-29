@@ -67,6 +67,8 @@ type liveEnv struct {
 	// PreventSelfReview は required_reviewers の prevent_self_review。規則か欄が応答に無ければ nil。
 	PreventSelfReview *bool
 	WaitTimer         int
+	// WaitTimerMissing は、wait_timer の規則の値が応答に無いこと。
+	WaitTimerMissing bool
 	// Policy は deployment branch policy。持たなければ nil。
 	Policy *branchPolicy
 	// Patterns は custom の branch policy。名前から id を引く。type が branch でないものは名前に `type:` を前置する。
@@ -448,6 +450,10 @@ func diffEnv(want desiredEnv, gotEnvs map[string]liveEnv, owner int64) envDiff {
 	if got.WaitTimer > 0 {
 		ed.Put = true
 		ed.Findings = append(ed.Findings, "待機時間が設定されています")
+	}
+	if got.WaitTimerMissing {
+		ed.Put = true
+		ed.Findings = append(ed.Findings, "待機時間を応答から読めません")
 	}
 	if want.Patterns == nil {
 		if got.Policy != nil {

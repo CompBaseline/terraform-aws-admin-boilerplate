@@ -590,6 +590,15 @@ func Test_diffEnv(t *testing.T) {
 		assert.Equal(t, []string{"待機時間が設定されています"}, ed.Findings)
 	})
 
+	t.Run("待機時間の値が応答に無ければずれとする", func(t *testing.T) {
+		t.Parallel()
+		got := okEnv
+		got.WaitTimerMissing = true
+		ed := diffEnv(custom, map[string]liveEnv{"e": got}, 0)
+		assert.True(t, ed.Put)
+		assert.Equal(t, []string{"待機時間を応答から読めません"}, ed.Findings)
+	})
+
 	t.Run("protection_rules が応答に無ければずれとする", func(t *testing.T) {
 		t.Parallel()
 		got := okEnv

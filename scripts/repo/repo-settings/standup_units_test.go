@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/cientry"
 	"scripts/lib/ghactions"
 	"scripts/lib/workflow"
 )
@@ -308,6 +309,51 @@ func Test_readCreatedFacts(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []int{7}, got.pulls)
 		assert.Empty(t, got.tip)
+	})
+}
+
+func Test_applyEnvironment(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "x-apply-identity", applyEnvironment("x", cientry.RootIdentity))
+	assert.Equal(t, "x-apply", applyEnvironment("x", cientry.RootWorkload))
+}
+
+func Test_applyEntryOf(t *testing.T) {
+	t.Parallel()
+
+	t.Run("root ごとに、job が報告する名前を返す", func(t *testing.T) {
+		t.Parallel()
+		root := writeStandupTree(t)
+		writeFile(t, root, applyFile, mustReplace(t, standupWorkflow, "  apply-workload:\n", "  apply-workload:\n    name: 当てる\n"))
+		got, err := applyEntryOf(root, "x")
+		require.NoError(t, err)
+		assert.Equal(t, applyEntry{file: applyFile, jobs: map[cientry.Root][]string{cientry.RootIdentity: {"apply"}, cientry.RootWorkload: {"当てる"}}}, got)
+	})
+
+	t.Run("env の workflow が無ければ errNoApplyFile", func(t *testing.T) {
+		t.Parallel()
+		_, err := applyEntryOf(writeStandupTree(t), "y")
+		require.ErrorIs(t, err, errNoApplyFile)
+	})
+}
+
+func Test_applyEntryAt(t *testing.T) {
+	t.Parallel()
+
+	t.Run("手元で消した workflow も、commit の木から読む", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		require.NoError(t, os.Remove(filepath.Join(r.root, applyFile)))
+		got, err := applyEntryAt(realGit.run, r.root, r.sha, "x")
+		require.NoError(t, err)
+		assert.Equal(t, applyEntry{file: applyFile, jobs: map[cientry.Root][]string{cientry.RootIdentity: {"apply"}}}, got)
+	})
+
+	t.Run("commit が手元に無ければ errSourceGit", func(t *testing.T) {
+		t.Parallel()
+		_, err := applyEntryAt(realGit.run, newCreatedRepo(t).root, absentCommit, "x")
+		require.ErrorIs(t, err, errSourceGit)
 	})
 }
 

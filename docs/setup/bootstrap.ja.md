@@ -559,7 +559,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
    make deploy-branch-runs-check DEPLOY_ENV=admin
    ```
 
-2. 宣言を変える前に、条件を確かめる。満たさない条件はすべて名指しされる。決められないと出たら、名指しされた run を所有者が読む
+2. 宣言を変える前に、条件を確かめる。満たさない条件はすべて名指しされる。決められないと出たら、名指しされた run では、2つの root が別々の attempt でしか成功していない。所有者がその run を読み、最後の昇格の run なら、すべての job を再実行する。同じ attempt で両方の root が成功すれば、この確かめは通る
 
    ```bash
    make bringing-up-removable-check DEPLOY_ENV=admin STAGE=before
@@ -567,12 +567,11 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 3. `.github/settings/environments.json` から `bringing_up_reviewers` をすべて消す Pull Request を、リリース線へ merge する。手順2 の出力を Pull Request に書く
 
-4. merge した線を checkout した手元で、適用がこの承認者を外すだけで、ほかに何も変えないことを確かめ、終了コードが 0 になったらすぐに適用する。その間に、`admin` の run を手で起動しない。この適用の後は、`admin` の apply・lock を残す・lock の解除の job が、承認を待たなくなる
+4. merge した線の先頭を checkout した手元で、適用がこの承認者を外すだけで、ほかに何も変えないことを確かめ、終了コードが 0 になったらすぐに適用する。その間に、`admin` の run を手で起動しない。この適用の後は、`admin` の apply・lock を残す・lock の解除の job が、承認を待たなくなる
 
    ```bash
    git fetch origin
-   make bringing-up-removable-check DEPLOY_ENV=admin STAGE=apply
-   make setup-environments-apply
+   make bringing-up-removable-check DEPLOY_ENV=admin STAGE=apply && make setup-environments-apply
    ```
 
 #### 段5 の変更を適用する

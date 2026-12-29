@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +136,25 @@ func lifeRoutes(t *testing.T, acts []ghactions.Activity, runs []ghactions.Run) m
 		base + "/actions/runs?" + url.Values{"branch": {"admin"}, "per_page": {"1"}}.Encode():                             ok(fmt.Sprintf(`{"total_count": %d}`, len(runs))),
 		base + "/actions/runs?" + url.Values{"branch": {"admin"}, "per_page": {"100"}}.Encode():                           ok(enc(map[string]any{"total_count": len(runs), "workflow_runs": append([]ghactions.Run{}, runs...)})),
 	}
+}
+
+func Test_judgeBranchRuns(t *testing.T) {
+	t.Parallel()
+
+	l := branchLife{created: lifeAct(0, ghactions.ActivityCreation, "0", "a")}
+	runs := []ghactions.Run{lifeRun(1, 0, "a")}
+	admin := branchdecl.DeployBranch{Branch: "admin", Env: "admin"}
+	t.Run("渡した記録と run だけで判定する", func(t *testing.T) {
+		t.Parallel()
+		file := func(string) (string, error) { return runs[0].Path, nil }
+		require.NoError(t, judgeBranchRuns(admin, l, runs, file, &bytes.Buffer{}))
+		assertOnlySentinel(t, judgeBranchRuns(admin, l, append(slices.Clone(runs), lifeRun(2, 1, "d")), file, &bytes.Buffer{}), errStrayRuns)
+	})
+	t.Run("作成した commit の workflow を読めなければ、その誤りを返す", func(t *testing.T) {
+		t.Parallel()
+		err := judgeBranchRuns(admin, l, runs, func(string) (string, error) { return "", errSourceGit }, &bytes.Buffer{})
+		require.ErrorIs(t, err, errSourceGit)
+	})
 }
 
 func Test_checkBranchRuns(t *testing.T) {
