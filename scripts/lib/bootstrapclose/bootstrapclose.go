@@ -116,12 +116,26 @@ func Read(fsys fs.FS, d Decl) ([]Target, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	dir := cientry.RootIdentity.Dir(d.ManagementEnv)
+	var targets []Target
+	files, err := eachFile(fsys, cientry.RootIdentity.Dir(d.ManagementEnv), func(file string) error {
+		found, err := readFile(fsys, file, d, envs)
+		targets = append(targets, found...)
+
+		return err
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return targets, files, nil
+}
+
+// eachFile は、dir の直下の .tf を1つずつ visit に渡し、その数を返す。1つも無いか、.tf.json が在れば ErrInput。
+func eachFile(fsys fs.FS, dir string, visit func(file string) error) (int, error) {
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
-		return nil, 0, xerrors.Wrapf(ErrInput, inputErrFormat, dir, err)
+		return 0, xerrors.Wrapf(ErrInput, inputErrFormat, dir, err)
 	}
-	var targets []Target
 	files := 0
 	for _, e := range entries {
 		name := e.Name()
@@ -129,66 +143,75 @@ func Read(fsys fs.FS, d Decl) ([]Target, int, error) {
 		case e.IsDir():
 			continue
 		case strings.HasSuffix(name, ".tf.json"):
-			return nil, 0, xerrors.Wrapf(ErrInput, "%s: .tf.json の removed block は読みません", path.Join(dir, name))
+			return 0, xerrors.Wrapf(ErrInput, "%s: .tf.json は読みません", path.Join(dir, name))
 		case !strings.HasSuffix(name, ".tf"):
 			continue
 		}
 		files++
-		file := path.Join(dir, name)
-		found, err := readFile(fsys, file, d, envs)
-		if err != nil {
-			return nil, 0, err
+		if err := visit(path.Join(dir, name)); err != nil {
+			return 0, err
 		}
-		targets = append(targets, found...)
 	}
 	if files == 0 {
-		return nil, 0, xerrors.Wrapf(ErrInput, "%s に .tf がありません", dir)
+		return 0, xerrors.Wrapf(ErrInput, "%s に .tf がありません", dir)
 	}
 
-	return targets, files, nil
+	return files, nil
 }
 
-// NotStarted は、払い出しの始まっていないメンバーの env を、名前の順に返す。管理アカウントの identity root（読み方と誤りは
-// [Read] と同じ）が、その env の一時の module か removed block を1つでも持つ env である（state-backend/ADR-0002 決定10）。組が
-// 欠けることと、一時の module が bootstrapping に無いことは、root の検査（conftest/hcl/root）が落とす。
+// NotStarted は、管理アカウントの identity root に一時の module か removed block が1つでも残るメンバーの env を、名前の順に
+// 返す（state-backend/ADR-0002 決定10）。identity root の読み方と誤りは [Read] と同じ。
 func NotStarted(fsys fs.FS, d Decl) ([]string, error) {
-	targets, _, err := Read(fsys, d)
-	if err != nil {
-		return nil, err
-	}
 	envs, err := memberEnvs(fsys, d.ManagementEnv)
 	if err != nil {
 		return nil, err
 	}
 	found := []string{}
-	for _, t := range targets {
-		found = append(found, t.Env)
-	}
-	files, err := fs.Glob(fsys, path.Join(cientry.RootIdentity.Dir(d.ManagementEnv), "*.tf"))
-	if err != nil {
-		return nil, xerrors.Wrapf(ErrInput, "管理アカウントの identity root: %v", err)
-	}
-	for _, file := range files {
-		_, body, err := parseFile(fsys, file)
-		if err != nil {
-			return nil, err
-		}
-		for _, b := range body.Blocks {
-			if b.Type != "module" || len(b.Labels) != 1 {
-				continue
-			}
-			t, n := resolve(b.Labels[0], d.Usecases, envs)
-			if n > 1 {
-				return nil, xerrors.Wrapf(ErrInput, "%s:%d: module.%s が、ユースケースと env の %d 組に読めます", file, b.TypeRange.Start.Line, b.Labels[0], n)
-			}
-			if n == 1 {
-				found = append(found, t.Env)
-			}
-		}
+	if _, err := eachFile(fsys, cientry.RootIdentity.Dir(d.ManagementEnv), func(file string) error {
+		held, err := heldEnvs(fsys, file, d, envs)
+		found = append(found, held...)
+
+		return err
+	}); err != nil {
+		return nil, err
 	}
 	slices.Sort(found)
 
 	return slices.Compact(found), nil
+}
+
+// heldEnvs は、file の removed block と一時の module が指す env を返す。Terraform が読まない名前のファイルの module は、
+// 呼ばれないので数えない。
+func heldEnvs(fsys fs.FS, file string, d Decl, envs []string) ([]string, error) {
+	targets, err := readFile(fsys, file, d, envs)
+	if err != nil {
+		return nil, err
+	}
+	var held []string
+	for _, t := range targets {
+		held = append(held, t.Env)
+	}
+	if strings.HasPrefix(path.Base(file), ".") {
+		return held, nil
+	}
+	_, body, err := parseFile(fsys, file)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range body.Blocks {
+		if b.Type != "module" || len(b.Labels) != 1 {
+			continue
+		}
+		t, n := resolve(b.Labels[0], d.Usecases, envs)
+		if n > 1 {
+			return nil, xerrors.Wrapf(ErrInput, "%s:%d: module.%s が、ユースケースと env の %d 組に読めます", file, b.TypeRange.Start.Line, b.Labels[0], n)
+		}
+		if n == 1 {
+			held = append(held, t.Env)
+		}
+	}
+
+	return held, nil
 }
 
 func memberEnvs(fsys fs.FS, management string) ([]string, error) {

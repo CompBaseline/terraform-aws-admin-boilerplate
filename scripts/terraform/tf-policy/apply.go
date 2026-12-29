@@ -201,8 +201,7 @@ const canaryNamespaceC = "plan.env_c"
 const canaryNamespaceD = "plan.env_d"
 
 // canaryRego は、applyCanary の Policy の木です。plan.lib は規則を持たない共通部、plan.env_b は env の入力にだけ掛ける
-// package です。この2つの規則は、入力の bad が true のときだけ落とす。plan.env_c は、届いた root の無い env の一覧に canary が在るときだけ、plan.env_d は、
-// 払い出しの始まっていない env の一覧に在るときだけ落とす。
+// package です。
 var canaryRego = map[string]string{
 	"a.rego":       "package plan.a\n\ndeny contains \"[CANARY-A] a\" if {\n\tsome f in input\n\tf.contents.bad == true\n}\n",
 	"env_b.rego":   "package plan.env_b\n\ndeny contains \"[CANARY-B] b\" if {\n\tsome f in input\n\tf.contents.bad == true\n}\n",
@@ -213,7 +212,8 @@ var canaryRego = map[string]string{
 }
 
 // applyCanary は、本走査の前に、applyPolicy が実物の Conftest で、一覧の package だけを評価し、違反のある入力で違反を
-// 返し、root の無い env と払い出しの始まっていない env の一覧が Policy に届くことを確かめます（ADR-0702 決定25）。dir の下に fixture を建てます。期待どおりでなければ errCanary です。
+// 返し、root の無い env と払い出しの始まっていない env の一覧が、互いに取り違えられずに Policy に届くことを
+// 確かめます（ADR-0702 決定25）。dir の下に fixture を建てます。期待どおりでなければ errCanary です。
 func applyCanary(dir string, w io.Writer, tool toolFunc) error {
 	for rel, body := range canaryRego {
 		if err := writeText(filepath.Join(dir, "rego", filepath.FromSlash(rel)), body); err != nil {

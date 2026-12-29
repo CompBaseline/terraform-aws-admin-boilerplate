@@ -802,3 +802,16 @@ test_provisioned_policy_of_a_waiting_root if {
 		has(msgs, statement)
 	}
 }
+
+test_waiting_root_without_the_provisioned_policy if {
+	account := root_values["env-a-identity"].account_id
+	listed := [sprintf("%s.%s", [prefix, managed_address])]
+	inline := on_role(a_inline([state(account, "a"), write_output, get_role]), "a")
+	wired := [role_of("a"), inline_exclusive("a", ["plan"]), managed_exclusive("a", [])]
+	complete := awaiting_a([file("env-a-identity", array.concat(wired, [inline])), file_b(valid_b)], listed, ["a"])
+	count({m | some m in complete; contains(m, "env-a-identity")}) == 0
+
+	bare := awaiting_a([file("env-a-identity", wired), file_b(valid_b)], listed, ["a"])
+	has(bare, sprintf("[PLAN-PREAD-02] 宣言の %s が、root env-a-identity の入力にありません", [inline_address]))
+	has(bare, sprintf("[PLAN-PREAD-04] data_statements の %s の ReadState が、root env-a-identity の入力に", [inline_address]))
+}

@@ -162,26 +162,28 @@ func Test_applyCanary(t *testing.T) {
 		assert.Contains(t, w.String(), "✅ conftest は、一覧の package だけを評価し、違反のある入力で落ち、root の無い env と払い出しの始まっていない env の一覧を読む（7 ケース）")
 	})
 
-	// only は、出力を差し替えるケースの作業ディレクトリの名前。空なら全部。
+	// only は、出力を差し替えるケースの作業ディレクトリの名前。
 	for name, c := range map[string]struct{ only, out string }{
 		"一覧に無い package も評価した":       {"case-ok", `[{"namespace":"plan.a","successes":1},{"namespace":"plan.env_b","successes":1}]`},
 		"違反のある入力で違反を返さない":           {"case-violation", `[{"namespace":"plan.a","successes":1}]`},
 		"root の無い env の一覧が届かない":     {"case-unplaced", `[{"namespace":"plan.env_c","successes":1}]`},
+		"片方の一覧をもう片方として読んだ":          {"case-provisioned", `[{"namespace":"plan.env_d","failures":[{"msg":"[CANARY-D] d"}]}]`},
 		"払い出しの始まっていない env の一覧が届かない": {"case-unprovisioned", `[{"namespace":"plan.env_d","successes":1}]`},
-		"結果が JSON でない":              {"", "x"},
+		"結果が JSON でない":              {"case-ok", "x"},
 	} {
 		t.Run(name+"なら errCanary", func(t *testing.T) {
 			t.Parallel()
 			dir := filepath.Join(t.TempDir(), "canary")
 			tool := func(ctx context.Context, d string, _ []string, _ string, _ ...string) *exec.Cmd {
 				o := canaryOutputs[filepath.Base(d)]
-				if c.only == "" || c.only == filepath.Base(d) {
+				if c.only == filepath.Base(d) {
 					o = c.out
 				}
 				return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"`, "sh", o)
 			}
 			err := applyCanary(dir, &bytes.Buffer{}, tool)
 			require.ErrorIs(t, err, errCanary)
+			assert.ErrorContains(t, err, ": "+strings.TrimPrefix(c.only, "case-")+"（")
 			assert.Equal(t, 1, exitCode(err))
 		})
 	}
@@ -331,6 +333,23 @@ func Test_runApply(t *testing.T) {
 		require.NoError(t, runApply(args, &bytes.Buffer{}, conftestTool(t, &got, nil, outs), root))
 		for _, name := range []string{"reference", "env"} {
 			assert.JSONEq(t, `{"policy_env":{"unplaced_envs":["security","log-archive","dev","stg","prd"],"unprovisioned_envs":[]}}`, readText(t, filepath.Join(root, "tmp", "w", name, "env.json")))
+		}
+	})
+
+	t.Run("一時の module が残る env の名前を、両方の配置に書く", func(t *testing.T) {
+		t.Parallel()
+		root, args := setup(t)
+		for rel, body := range map[string]string{
+			"env/admin/identity/main.tf": "module \"state_backend_dev\" {}\n", "env/dev/main.tf": "", "env/dev/identity/main.tf": "",
+			"run/env/inputs/env-dev-identity.json": "{}", "conftest/hcl/root/decl.json": strings.Replace(rootDeclJSON, `"dev",`, "", 1),
+			"d.json": strings.Replace(envDeclJSON, `"env_mock_roots":{`, `"env_mock_roots":{"env-dev-identity":{"dir":"env/dev/identity","namespaces":["plan.env_x"]},`, 1),
+		} {
+			require.NoError(t, writeText(filepath.Join(root, filepath.FromSlash(rel)), body))
+		}
+		var got []string
+		require.NoError(t, runApply(args, &bytes.Buffer{}, conftestTool(t, &got, nil, outs), root))
+		for _, name := range []string{"reference", "env"} {
+			assert.JSONEq(t, `{"policy_env":{"unplaced_envs":["security","log-archive","stg","prd"],"unprovisioned_envs":["dev"]}}`, readText(t, filepath.Join(root, "tmp", "w", name, "env.json")))
 		}
 	})
 

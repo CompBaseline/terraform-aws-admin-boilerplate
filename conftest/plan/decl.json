@@ -1286,6 +1286,7 @@
     },
     "service_provisioning": {
       "envs": ["dev", "stg", "prd"],
+      "moved_resources": [],
       "other_resources": [
         "module.deployment_identity.module.github_oidc.aws_iam_policy.boundary_read",
         "module.deployment_identity.module.github_oidc.aws_iam_policy.image_registry",

@@ -550,7 +550,7 @@ awaiting_a(inp, resources, envs) := msgs if {
 	msgs := p.deny with input as inp with data.policy_plan as d with data.policy_env as {"unprovisioned_envs": envs}
 }
 
-# 払い出しの始まっていない env の root には、払い出しの policy の文を求めず、在れば宣言に無い文として落とす。
+# 払い出しの始まっていない root では欠落を許し、Condition の無い接頭辞 ARN の Allow が現れれば宣言に無い文として落とす。
 test_provisioned_statement_of_a_waiting_root if {
 	listed := [sprintf("%s.aws_iam_role_policy.this[%q]", [prefix, "cleanup"])]
 	count(awaiting_a(both([], []), listed, ["a"])) == 0
