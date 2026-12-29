@@ -308,6 +308,23 @@ run "policy_rejects_32769_characters" {
   expect_failures = [aws_kms_key_policy.this]
 }
 
+run "policy_rejects_utf8_bytes_over_limit" {
+  command = plan
+
+  variables {
+    users = {
+      roles = [{
+        arn     = "arn:aws:iam::123456789012:role/reader"
+        via     = "s3"
+        access  = "read"
+        objects = [for i in range(40) : format("arn:aws:s3:::test-ledger-123456789012-ap-northeast-1-an/%d-%s", i, join("", [for c in range(480) : "é"]))]
+      }]
+    }
+  }
+
+  expect_failures = [aws_kms_key_policy.this]
+}
+
 run "policy_rejects_over_32kb" {
   command = plan
 
