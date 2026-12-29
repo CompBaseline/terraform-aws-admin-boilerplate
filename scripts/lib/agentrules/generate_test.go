@@ -60,6 +60,8 @@ func Test_Generate(t *testing.T) {
 			assert.Equal(t, out.Targets-1-len(RecoveryTargets), out.Forbidden)
 			assert.Contains(t, out.Files[MakeTargetsFile], `"ai-setup-sso-login",`)
 			assert.Contains(t, out.Files[MakeTargetsFile], `"ai-setup-service-handoff-check",`)
+			assert.Contains(t, "\n"+out.Files[CodexForbiddenFile], "\nsetup-sso-login\n")
+			assert.NotContains(t, "\n"+out.Files[CodexForbiddenFile], "\nagent-rules-apply\n")
 			for _, h := range codexHeaders {
 				assert.Contains(t, out.Files, h.path)
 			}
@@ -74,7 +76,7 @@ func Test_Generate(t *testing.T) {
 				assert.NotContains(t, settings.Permissions.Ask, rule)
 				assert.NotContains(t, settings.Permissions.Deny, rule)
 			}
-			assert.Len(t, out.Files, len(codexHeaders)+3)
+			assert.Len(t, out.Files, len(codexHeaders)+4)
 			assertProductionHook(t, readLocalSettings(t, out.Files[SettingsFile]), Contract())
 			assertProductionCodexHooks(t, out.Files[CodexHooksFile], Contract())
 		})

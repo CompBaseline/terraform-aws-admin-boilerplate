@@ -1,12 +1,17 @@
 package agentrules
 
 import (
+	"strings"
+
 	"scripts/lib/branchdecl"
 	"scripts/lib/makedecl"
 )
 
 // MakeTargetsFile は、make の禁止を書く Codex の rules の生成物の path。
 const MakeTargetsFile = ".codex/rules/make-targets.rules"
+
+// CodexForbiddenFile は、codex-% が子の make を起動する前に読む禁止一覧の path。
+const CodexForbiddenFile = ".makefiles/agents/codex-forbidden.txt"
 
 // Output は、宣言から生成した生成物。
 type Output struct {
@@ -46,6 +51,7 @@ func Generate(stmts []makedecl.Statement, recipes map[string][]string, branches 
 		return Output{}, err
 	}
 	files[MakeTargetsFile] = RenderMakeTargets(forbidden, info.Prefix)
+	files[CodexForbiddenFile] = "# make agent-rules-apply が生成する。手で編集しない。\n" + strings.Join(forbidden, "\n") + "\n"
 	in := ClaudeInputs{
 		Ops: ops, Make: verdicts, Prefix: info.Prefix, Branches: branches,
 		Rules: makeRules, Prefixes: makePrefixes, Unmask: unmaskVars, Hooks: hookTable,
