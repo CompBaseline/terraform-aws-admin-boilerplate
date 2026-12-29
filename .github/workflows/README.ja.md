@@ -177,7 +177,9 @@ plan への Policy の適用を走らせる。その後に値を戻し、入れ�
 job `member-declarations` と `member-policy` は、段1 の木、つまり `make setup-member-tree` がメンバーの env 1つのアカウントを開く変更の後の木を検査する。
 見る env は2つで、最初の `log-archive` を開始の木で、`prd` を `log-archive`・`dev`・`stg` を置き終えた木で見る。それぞれ `make starting-tree-placed` で入力の木を作り、
 runner の中だけで commit し、変わった行が、その env の段1 の行と一字一句同じでなければ落ちる。`member-declarations` は `declarations` と同じ検査と Go のテストを走らせ、`member-policy` は
-`env/admin/identity` の `terraform validate`・`terraform test`・plan の期待値との照合と、Rego のテスト、置き終えたすべての identity root と、`conftest/plan/decl.json` の `env_mock_roots` に在る workload root の plan への Policy の適用を走らせる。
+`env/admin/identity` の `terraform validate`・`terraform test`・plan の期待値との照合と、置き終えたすべての identity root と、`conftest/plan/decl.json` の `env_mock_roots` に在る workload root の plan への Policy の適用を走らせる。
+Rego のテストは `prd` の木だけで走らせる（`make tf-policy`）。メンバーの env を置いた `decl.json` でこれを走らせる job が、ほかに無いためである。`log-archive` の木は、これを除いた `make tf-policy-eval` を走らせる。段1 は `conftest/` の下を何も変えず、
+変わったファイルの照合がそれを守り、開始の木では job `policy` がこれを走らせる。
 
 `starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが3つある。
 

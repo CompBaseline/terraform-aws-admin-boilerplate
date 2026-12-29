@@ -177,7 +177,9 @@ Policies are the `plan.env_*` packages; `PLAN-SBW-13` and `PLAN-KMS-17`, which j
 The jobs `member-declarations` and `member-policy` check the tree of stage 1, the change that `make setup-member-tree` makes to open the account of one member env.
 They run for two envs: `log-archive`, the first one, on the starting tree, and `prd`, on a tree where `log-archive`, `dev` and `stg` are already in place. Each makes that input
 with `make starting-tree-placed`, commits it in the runner only, and fails unless the changed lines are, word for word, the lines of stage 1 for that env. `member-declarations` runs the same checks and Go tests as
-`declarations`, and `member-policy` runs `terraform validate`, `terraform test` and the comparison with the expected plan on `env/admin/identity`, the Rego tests, and the Policies on the plans of every identity root in place and of the workload roots that `env_mock_roots` of `conftest/plan/decl.json` lists.
+`declarations`, and `member-policy` runs `terraform validate`, `terraform test` and the comparison with the expected plan on `env/admin/identity`, and the Policies on the plans of every identity root in place and of the workload roots that `env_mock_roots` of `conftest/plan/decl.json` lists.
+The Rego tests run only on the tree for `prd` (`make tf-policy`), because no other job runs them on a `decl.json` with member envs in place. The tree for `log-archive` runs `make tf-policy-eval`, without them: stage 1 changes nothing under `conftest/`,
+which the comparison of the changed files enforces, and the job `policy` runs them on the starting tree.
 
 `starting-tree.yaml` is not required (`required: false` in `checks.json`), because it repeats the longest checks on a second tree. This gives up three things.
 
