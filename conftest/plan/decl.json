@@ -866,14 +866,14 @@
       }
     },
     "env_mock_roots": {
-      "env-security": { "dir": "env/security", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket"] },
-      "env-log-archive": { "dir": "env/log-archive", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket"] },
-      "env-admin-identity": { "dir": "env/admin/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket"] },
-      "env-security-identity": { "dir": "env/security/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket"] },
-      "env-log-archive-identity": { "dir": "env/log-archive/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket"] },
-      "env-dev-identity": { "dir": "env/dev/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket"] },
-      "env-stg-identity": { "dir": "env/stg/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket"] },
-      "env-prd-identity": { "dir": "env/prd/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket"] }
+      "env-security": { "dir": "env/security", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
+      "env-log-archive": { "dir": "env/log-archive", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
+      "env-admin-identity": { "dir": "env/admin/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
+      "env-security-identity": { "dir": "env/security/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
+      "env-log-archive-identity": { "dir": "env/log-archive/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
+      "env-dev-identity": { "dir": "env/dev/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
+      "env-stg-identity": { "dir": "env/stg/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] },
+      "env-prd-identity": { "dir": "env/prd/identity", "namespaces": ["plan.env_guardduty_wiring", "plan.env_deployment_identity_wildcard_allows", "plan.env_ops_ledger", "plan.env_deployment_identity_plan_reads", "plan.env_state_backend_bucket", "plan.env_service_provisioning"] }
     },
     "deployment_identity_plan_reads": {
       "roots": ["env-admin-identity", "env-security-identity", "env-log-archive-identity", "env-dev-identity", "env-stg-identity", "env-prd-identity"],
@@ -1285,6 +1285,22 @@
       "shorten_allow": {}
     },
     "service_provisioning": {
+      "envs": ["dev", "stg", "prd"],
+      "moved_resources": [],
+      "other_resources": [
+        "module.deployment_identity.module.github_oidc.aws_iam_policy.boundary_read",
+        "module.deployment_identity.module.github_oidc.aws_iam_policy.image_registry",
+        "module.deployment_identity.module.github_oidc.aws_iam_policy.image_registry_read",
+        "module.deployment_identity.module.github_oidc.aws_iam_policy.image_registry_roles",
+        "module.deployment_identity.module.github_oidc.aws_iam_policy.manage_2",
+        "module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.boundary_read",
+        "module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.image_registry",
+        "module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.image_registry_read",
+        "module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.image_registry_roles",
+        "module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.manage_2",
+        "module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.plan_boundary_read",
+        "module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.plan_image_registry_read"
+      ],
       "resources": [
         "module.deployment_identity.module.github_oidc.aws_iam_policy.boundary[\"image-registry\"]",
         "module.deployment_identity.module.github_oidc.aws_iam_policy.service_boundary[\"backend\"]",

@@ -291,6 +291,7 @@ declared contains {"root": r, "address": s.address, "sid": s.sid} if {
 	some s in decl.statements
 	some r in s.roots
 	r in placed_roots
+	not lib.awaiting_provisioning(r, concat("", [github_oidc_prefix, s.address]))
 }
 
 deny contains msg if {
@@ -411,6 +412,7 @@ deny contains msg if {
 	confirmed(s)
 	some root in s.roots
 	root in placed_roots
+	not lib.awaiting_provisioning(root, concat("", [github_oidc_prefix, s.address]))
 	n := count(statements_with_sid(root, s.address, s.sid))
 	n != 1
 	msg := sprintf("[PLAN-WCA-04] %s: %s の %s の文が %d 件です（1件を期待）", [root, s.address, s.sid, n])
