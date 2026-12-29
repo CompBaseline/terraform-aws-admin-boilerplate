@@ -161,6 +161,7 @@ policy の文書が参照する ARN は、`override_resource`（`override_during
 ## Policy を足すとき
 
 - `<name>.rego` と `<name>_test.rego` を同じディレクトリに置く。規則は `deny contains` で書き、違反の ID（`[PLAN-<区分>-<番号>]`）を持たせる。テストは `test_violation_` と `test_pass_` で始まる名前の両方を持ち、各 ID をどこかのテストが名指しする（名指しの有無までを見る。違反側のテストが名指すかは見ない）。テストの rego には、Conftest が判定の規則として評価する名前（`deny`・`violation`・`warn` で始まり、`_` に英数字が続く段を持てる名前。`default` を含む）の規則を置かない。どれかが欠けるか置かれると `make tf-policy` が落ちる（同 決定8・9）
+- `not` の式の中で、無いかもしれない参照や、未定義になりうる関数の結果を、別の関数・組み込み関数・`in` に渡さない。OPA は否定より先に引数を評価するので、引数が未定義だと規則の本体の全体が未定義になり、違反が出ない。`not f(x) == v`、`not s.Sid in {...}`、`not is_array(o.items)` がこの形である。参照には `object.get` で既定の値を与えるか、条件を補助の規則に入れて `not ok(x)` と書く。`not o.a == 1` と `not o.a` では起きない。値の欠けた入力のテストを足す
 - 見る resource の型と address は `decl.json` に足す
 - reference の入力に掛ける名前空間の一覧は宣言しない。`make tf-policy` は、このディレクトリのすべての `.rego` の package ごとの行頭の `deny contains` の数を、conftest が名前空間ごとに評価した規則の数と突き合わせる（`tf-local policy-result -policy`）。規則を足せば突き合わせの対象に入る。`env_mock_roots` の入力にだけ掛ける package は、名前を `plan.env_` で始め（ファイルは `env_<name>.rego`）、`env_mock_roots` の `namespaces` に宣言する。`plan.env_` で始まる package は reference の入力に掛けず、ほかの package は `env_mock_roots` の入力に掛けない。`plan.env_` で始まる package が宣言に無いか、宣言の package が `plan.env_` で始まらなければ `make tf-policy` が落ちる。字下げした規則や文字列の中の規則の行は、件数が合わずに落ちる。`deny contains` を持たない `.rego` は `lib/` の下にだけ置ける
 - Security の道具（[ADR-0501](../../docs/adr/0501-development-tooling-composition.md) 決定6）の既定のルールと重ならないことを、本リポジトリの書き方の文書で確かめる（ADR-0402 決定3）。確かめた結果は Pull Request に書く
