@@ -98,10 +98,11 @@ func Test_trustedExpectation(t *testing.T) {
 		base, contexts, expected, err := trustedExpectation(reporterRoot(t), mergedPR("", "admin"), "7")
 		require.NoError(t, err)
 		assert.Equal(t, "admin", base)
-		assert.ElementsMatch(t, []string{"deploy-source-check-admin", "plan-admin-identity", "line-gate"}, contexts)
+		assert.ElementsMatch(t, []string{"deploy-source-check-admin", "plan-admin-identity", "plan-admin-workload", "line-gate"}, contexts)
 		assert.Equal(t, map[string]string{
 			"deploy-source-check-admin": workflowsDir + "/deploy-gate-admin.yaml",
 			"plan-admin-identity":       workflowsDir + "/deploy-gate-admin.yaml",
+			"plan-admin-workload":       workflowsDir + "/deploy-gate-admin.yaml",
 			"line-gate":                 workflowsDir + "/line-verify.yaml",
 		}, expected)
 	})

@@ -3,14 +3,18 @@
 //
 //	promotion-compat check
 //	    線の Pull Request の gate から呼ぶ。入力: BASE_SHA（Pull Request の base の commit）・MERGE_SHA（merge の結果の
-//	    commit）・RUNNER_TEMP（任意）・GITHUB_STEP_SUMMARY（任意）
+//	    commit）・GH_TOKEN（任意。remote のブランチの一覧を読むときだけ使う）・RUNNER_TEMP（任意）・GITHUB_STEP_SUMMARY（任意）
 //
-// 対象は BASE_SHA の木の branches.json で env を持つデプロイブランチのすべてで、MERGE_SHA の木の宣言とその集合が一致することを
-// 要る。各デプロイブランチの先頭（refs/remotes/origin/<branch>。fetch しない）の scripts を取り出して受付の道具を build し、
-// 次を当てる。build は scripts の木が同じ先頭どうしで1回にまとめる。
+// 対象は、BASE_SHA か MERGE_SHA の木の branches.json で env を持つデプロイブランチのすべて。それぞれを、2つの宣言での印
+// （bringing_up）と、remote にブランチが在るかから、検査・除外・拒否のどれか1つに決める（決定50 の表）。remote の一覧は
+// 読み切り、対象のどれかが手元の refs/remotes/origin/<branch>（fetch しない）と違えば失敗する。
+//
+// 検査する対象は、一致を確かめた先頭の commit の scripts を取り出して受付の道具を build し、次を当てる。build は scripts の木が
+// 同じ先頭どうしで1回にまとめる。
 //
 //   - promotion-egress read: その先頭の木を基準の木、MERGE_SHA の木を候補の木として、受付と同じ取り出しと読み取りで読む
-//   - promotion-order contract と promotion-lock contract: 受付が GitHub で探す名前と出力の鍵が、MERGE_SHA の木の workflow に在る
+//   - promotion-order contract と promotion-lock contract: 受付が GitHub で探す名前と出力の鍵が、MERGE_SHA の木の workflow に在る。
+//     宣言に env prd の無い先頭の promotion-order には、照らすものが無いことを述べる `contract none` だけを求める
 //   - repo-settings contract: 出所の検査（決定31）が探す線の検証の job が MERGE_SHA の木の workflow に在り、その workflow の
 //     on: に探す起動のイベントが在る（branches などの絞り込みは照らさない）
 //   - その env の deploy-gate の workflow で、base の commit を checkout する job の後の step が呼ぶ make の入口が、その先頭の
@@ -18,9 +22,10 @@
 //
 // 受付の読み取りと名前の一覧は先頭のコードが出し、このコードはそれを MERGE_SHA の木と照らすだけである。
 //
-// 出す行は、対象ごとの `promotion-compat: <branch> <env> <先頭> <scripts の木> <ok|fail>` と、fail の理由の行、最後の
-// `promotion-compat: targets <対象の数> read <結果の数> builds <build の数> failed <fail の数>`。終了コードは、すべて ok のときが 0、読み切った
-// うえで fail が在るときが 1、入力の誤りか読み切れないときが 2。
+// 出す行は、対象ごとの `promotion-compat: <branch> <env> <先頭> <scripts の木> <ok|fail>`（検査）・
+// `promotion-compat: <branch> <env> left-out <理由>`（除外）・`promotion-compat: <branch> <env> refused`（拒否）と、fail と拒否の理由の
+// 行、最後の `promotion-compat: targets <対象> examined <検査> left-out <除外> refused <拒否> builds <build> failed <fail>`（どれも数）。終了
+// コードは、拒否も fail も無く検査が1件以上のときが 0、読み切ったうえでそうでないときが 1、入力の誤りか読み切れないときが 2。
 package main
 
 import (

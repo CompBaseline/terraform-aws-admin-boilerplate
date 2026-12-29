@@ -435,7 +435,7 @@ than in an ordinary repository.
     | marked | marked, or not declared | refused | left out |
     | marked | not marked | examined | refused |
 
-    A branch declared in both with a different env is refused before the table is read. Whether a branch exists is decided from a complete reading of the remote's branches; when that reading is incomplete, or disagrees with the local refs, the check fails. The record names each branch left out and the reason.
+    A branch declared in both with a different env is refused before the table is read. Whether a branch exists is decided from a complete reading of the remote's branches; when that reading is incomplete, or any deployment branch being judged disagrees with the local refs, the check fails. The record names each branch left out and the reason.
 
     The admission's reading and the list of names the admission looks for are taken from the tip code of each target it examines, and the Pull Request side's code is not used. It fails in the following cases.
 
@@ -456,7 +456,7 @@ than in an ordinary repository.
     1. Put in only the change to the admission's code, and promote it to each deployment branch that has an env and exists. A branch that decision 50 leaves out needs no promotion, because it is created later from the tip of the default branch (decision 35), which already holds that code.
     2. After that, add the shape of declaration.
 
-    Exclusions that the test of the mapping between the registry and entry points needs in between are removed by the change that adds the shape of declaration. Decision 50 fails a change made in the reverse order.
+    Exclusions that the test of the mapping between the registry and entry points needs in between are removed by the change that adds the shape of declaration. Decision 50 fails a change made in the reverse order when the code at a deployment branch's tip, or the change's own code, cannot read the shape. It does not fail a shape that old code skips, so whoever adds the shape confirms that the promotion of step 1 is finished.
 
 ## Alternatives considered
 
@@ -685,7 +685,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
 - When the gate's definition breaks, merge stops for every Pull Request (decision 18).
 - Promotion to prd waits for the completion of the apply of develop or staging.
 - A promotion that removes the last allowance for a needed destination does not pass the admission until the tip's tree the admission read no longer needs that destination, and the success of that tip's apply of that root can be confirmed.
-- A change that alters how egress declarations are written and what they mean, the shape of workflow jobs, or the shape of CI entry points is used only after its readers are first promoted to each deployment branch that decision 52 names. A change made in the reverse order is failed by the compatibility check at the stage of the Pull Request into the line (decisions 50 and 52).
+- A change that alters how egress declarations are written and what they mean, the shape of workflow jobs, or the shape of CI entry points is used only after its readers are first promoted to each deployment branch that decision 52 names. A change made in the reverse order is failed by the compatibility check at the stage of the Pull Request into the line, within the scope decision 52 states (decisions 50 and 52).
 - The result of the compatibility check of a Pull Request into a line can change when the tip of a deployment branch moves. If a tip rolls back the admission's code after a green, the promotion admission stops it (decisions 31 and 46).
 - In an env whose tip, not in a form that starts the admission, has a failed apply, the change that adds the admission itself cannot be promoted. Make the apply succeed first.
 - While two or more Pull Requests with the same deployment branch as their destination are open, none passes the admission. Decide the one to keep, close the others, then reopen that one to take the admission and the plan again.

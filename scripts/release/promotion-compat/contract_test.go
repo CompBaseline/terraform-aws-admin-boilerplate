@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -155,7 +156,7 @@ func Test_contractReasons(t *testing.T) {
 	t.Run("3つの道具の契約が merge の木に在れば理由なし", func(t *testing.T) {
 		t.Parallel()
 		f := okTools()
-		assert.Empty(t, contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled))
+		assert.Empty(t, contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled, true))
 		require.Len(t, f.runs, 3)
 		for _, c := range f.runs {
 			assert.Equal(t, "tip", c.cwd, "contract は先頭の宣言を置いた木で起動する")
@@ -175,7 +176,7 @@ func Test_contractReasons(t *testing.T) {
 			t.Parallel()
 			f := okTools()
 			f.outputs["promotion-lock contract"] = c.r
-			got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled)
+			got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
 			require.Len(t, got, 1)
 			assert.Contains(t, got[0], c.want)
 		})
@@ -186,7 +187,7 @@ func Test_contractReasons(t *testing.T) {
 		f := okTools()
 		files := okFiles()
 		files["line-verify.yaml"] = strings.Replace(lineVerifyYAML, "  line-gate:\n", "  line-check:\n", 1)
-		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(files), lineshape.Bundled)
+		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(files), lineshape.Bundled, true)
 		assert.Equal(t, []string{"merge の木の line-verify.yaml に、出所の検査が探す job line-gate がありません"}, got)
 	})
 
@@ -194,7 +195,7 @@ func Test_contractReasons(t *testing.T) {
 		t.Parallel()
 		f := okTools()
 		f.outputs["repo-settings contract"] = result{out: ""}
-		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled)
+		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
 		assert.Equal(t, []string{"先頭の repo-settings contract が契約の行を1つも出しません"}, got)
 	})
 
@@ -202,10 +203,78 @@ func Test_contractReasons(t *testing.T) {
 		t.Parallel()
 		f := okTools()
 		f.outputs["repo-settings contract"] = result{out: "❌ repo-settings: usage\n", code: 1}
-		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled)
+		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
 		require.Len(t, got, 1)
 		assert.Contains(t, got[0], "先頭の repo-settings contract が失敗しました")
 	})
+}
+
+// Test_contractReasons_prd は、先頭自身の宣言に env prd が在るかで、promotion-order に求める契約を分けることを確かめます。
+func Test_contractReasons_prd(t *testing.T) {
+	t.Parallel()
+	bins := map[string]string{"promotion-order": "promotion-order", "promotion-lock": "promotion-lock", "repo-settings": "repo-settings"}
+	const none = "promotion-order: contract none\n"
+	for name, c := range map[string]struct {
+		out  string
+		code int
+		prd  bool
+		ok   bool
+	}{
+		"prd が在り、通常の行だけ":   {orderOK, 0, true, true},
+		"prd が在るのに none":   {none, 0, true, false},
+		"prd が在り、混ざる":      {orderOK + none, 0, true, false},
+		"prd が在り、出力なし":     {"", 0, true, false},
+		"prd が無く、none だけ":  {none, 0, false, true},
+		"prd が無く、none が2件": {none + none, 0, false, false},
+		"prd が無いのに通常の行":    {orderOK, 0, false, false},
+		"prd が無く、混ざる":      {orderOK + none, 0, false, false},
+		"prd が無く、出力なし":     {"", 0, false, false},
+		"prd が無く、失敗する":     {none, 2, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := okTools()
+			f.outputs["promotion-order contract"] = result{out: c.out, code: c.code}
+			got := contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled, c.prd)
+			assert.Equal(t, c.ok, len(got) == 0, got)
+		})
+	}
+}
+
+func Test_declaresPrd(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		body string
+		want bool
+		err  bool
+	}{
+		"在る":                   {branchesJSON, true, false},
+		"無い":                   {`{"deploy": [{"branch": "production", "env": "admin"}]}`, false, false},
+		"知らない鍵は読み飛ばす":          {`{"deploy": [{"branch": "production", "env": "prd", "later": 1}], "other": {}}`, true, false},
+		"JSON でない":             {`{`, false, true},
+		"deploy の行が null だけ":   {`{"deploy": [null]}`, false, true},
+		"prd の後ろに branch の無い行": {`{"deploy": [{"branch": "production", "env": "prd"}, {}]}`, false, true},
+		"deploy が無い":           {`{}`, false, true},
+		"deploy の形が違う":         {`{"deploy": "prd"}`, false, true},
+		"宣言のファイルが無い":           {"", false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if c.body != "" {
+				p := filepath.Join(dir, ".github", "settings", "branches.json")
+				require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
+				require.NoError(t, os.WriteFile(p, []byte(c.body), 0o600))
+			}
+			got, err := declaresPrd(dir)
+			if c.err {
+				require.ErrorIs(t, err, errDecl)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
 }
 
 func Test_contractLines(t *testing.T) {
@@ -513,7 +582,7 @@ func Test_contractReasons_shape(t *testing.T) {
 		files := okFiles()
 		delete(files, "line-verify.yaml")
 		files["line-gate.yaml"], files["removal-gate.yaml"] = lineGateYAML, removalGateYAML
-		assert.Empty(t, contractReasons(f.deps(), "tip", bins, wfOf(files), lineshape.Separate))
+		assert.Empty(t, contractReasons(f.deps(), "tip", bins, wfOf(files), lineshape.Separate, true))
 		assert.Contains(t, f.calls, "repo-settings contract-removal")
 		assert.NotContains(t, f.calls, "repo-settings contract", "前の形の入口は求めない")
 		last := f.runs[len(f.runs)-1]

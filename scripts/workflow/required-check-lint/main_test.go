@@ -202,7 +202,7 @@ func planJudgeTree() map[string]string {
 	d := checksdecl.Decl{Checks: append(slices.Clone(treeDecl.Checks), checksdecl.Check{
 		Name: "terraform-plan-admin", Workflow: "terraform-plan-admin.yaml", Scope: checksdecl.ScopeTree, Required: boolPtr(true), PlanEnv: "admin", Contexts: []string{"plan-admin-identity"},
 	})}
-	tree["wf/terraform-plan-admin.yaml"] = "on:\n  workflow_call:\njobs:\n  p:\n    runs-on: x\n    permissions:\n      contents: read\n"
+	tree["wf/terraform-plan-admin.yaml"] = "on:\n  workflow_call:\njobs:\n  p:\n    runs-on: x\n    permissions:\n      contents: read\n    steps:\n      - run: make ci-plan-admin-identity RUNNER_MODE=host\n"
 	tree["wf/plan-gate.yaml"] = withTriggers(d, treeBranches, "plan-gate.yaml", strings.NewReplacer("  pull_request:\n", "", "p1", "terraform-plan-admin",
 		"      id-token: write\n", "", "    secrets:\n      TOKEN: ${{ secrets.TOKEN }}\n", "").Replace(planSrc))
 	tree["wf/deploy-gate-admin.yaml"] += `  run-plan-admin-identity:
@@ -465,6 +465,28 @@ func Test_run(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+
+		t.Run("plan の検査の workflow が plan を走らせなければ落ちる", func(t *testing.T) {
+			t.Parallel()
+			tree := planJudgeTree()
+			tree["actions/go-modules/action.yaml"] = goModulesAction
+			tree["wf/terraform-plan-admin.yaml"] = strings.Replace(tree["wf/terraform-plan-admin.yaml"], "make ci-plan-admin-identity RUNNER_MODE=host", "echo ok", 1)
+			var out bytes.Buffer
+			require.ErrorIs(t, run(runArgs(writeFixture(t, tree)), treeFiles, &out), errViolations)
+			assert.Contains(t, out.String(), "検査 `terraform-plan-admin` の workflow が、条件も、shell と場所の指定も無い step で走らせる plan は")
+		})
+
+		t.Run("印の無い env の plan を ruleset が求めるのに、plan_env の検査が無ければ落ちる", func(t *testing.T) {
+			t.Parallel()
+			tree := planJudgeTree()
+			tree["actions/go-modules/action.yaml"] = goModulesAction
+			tree["checks.json"] = strings.Replace(tree["checks.json"], `, "plan_env": "admin", "contexts": ["plan-admin-identity"]`, "", 1)
+			tree["rulesets/admin.json"] = strings.Replace(tree["rulesets/admin.json"], `{"context": "deploy-source-check-admin"}`, `{"context": "deploy-source-check-admin"}, {"context": "plan-admin-identity"}`, 1)
+			require.Contains(t, tree["rulesets/admin.json"], "plan-admin-identity")
+			var out bytes.Buffer
+			require.ErrorIs(t, run(runArgs(writeFixture(t, tree)), treeFiles, &out), errViolations)
+			assert.Contains(t, out.String(), "plan_env `admin` の検査がありません")
+		})
 
 		t.Run("go-modules の action が在るのに読めなければ、判定せずに読めないで落ちる", func(t *testing.T) {
 			t.Parallel()
