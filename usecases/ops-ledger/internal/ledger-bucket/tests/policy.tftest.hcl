@@ -167,3 +167,23 @@ run "rejects_reader_in_excluded_principals" {
   }
   expect_failures = [terraform_data.inputs]
 }
+
+run "distinct_environment_statement_ids" {
+  command = apply
+
+  variables {
+    writers = {
+      "team1-a"  = { apply = ["arn:aws:iam::123456789012:role/writer-a"] }
+      "team-1-a" = { apply = ["arn:aws:iam::123456789012:role/writer-b"] }
+    }
+    readers = {
+      "team--a" = ["arn:aws:iam::123456789012:role/reader-a"]
+      "team-a"  = ["arn:aws:iam::123456789012:role/reader-b"]
+    }
+  }
+
+  assert {
+    condition     = length(distinct([for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s.Sid])) == length(jsondecode(aws_s3_bucket_policy.this.policy).Statement)
+    error_message = "別の env の statement の Sid が重なっています。"
+  }
+}

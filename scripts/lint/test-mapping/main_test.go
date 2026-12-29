@@ -54,6 +54,20 @@ func writeGo(t *testing.T, files map[string]string) string {
 func Test_run(t *testing.T) {
 	t.Parallel()
 
+	t.Run("内部と外部のテストパッケージで同じテスト名が重なると落とす", func(t *testing.T) {
+		t.Parallel()
+		root := writeGo(t, map[string]string{
+			"a/a.go":             "package a\nfunc Foo() {}\n",
+			"a/internal_test.go": "package a\nimport \"testing\"\nfunc TestFoo(t *testing.T) { Foo() }\n",
+			"a/external_test.go": "package a_test\nimport \"testing\"\nfunc TestFoo(t *testing.T) {}\n",
+		})
+		var out bytes.Buffer
+		require.ErrorIs(t, run([]string{"-root", root}, &out), errMismatch)
+		assert.Contains(t, out.String(), "TestFoo が重複しています")
+		assert.Contains(t, out.String(), "external_test.go")
+		assert.Contains(t, out.String(), "internal_test.go")
+	})
+
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 

@@ -6,7 +6,7 @@
 //	tag    -version <vX.Y.Z> -next <種別>                指定の版で同じことをする（タグが無い初回はこちら）
 //	tag    -resume <vX.Y.Z>                              打ったタグの Release と記録の asset の欠けだけを足す
 //	tag    -resume-line <vX.Y.Z> -next <種別>            公開したタグの次の線の欠けた段（作成・切り替え・確かめ）だけを足す
-//	branch -bump <patch|minor|major> -line <役割>        次バージョンの線を切り、デフォルトブランチに設定する
+//	branch -bump <patch|minor|major> -line <役割>        次バージョンの線を基点の先頭から切り、デフォルトブランチに設定する
 //
 // -next は、打つタグの版から次の線の版を決める種別（patch / minor / major）で、省略できない。none は線を切らずに
 // タグだけを打つ（既に次の線があるときの hotfix の patch など）。省略と不正は、リポジトリの直下を確かめる前と、git と
@@ -15,8 +15,12 @@
 // 基点のブランチ（release_base）、線の役割（release / hotfix）の接頭辞、版の形は、分岐のパターンの宣言
 // （`.github/settings/branches.json`、ADR-0603 決定1）を直下から読む。
 //
-// -bump は `git tag` の最新の版を起点に次バージョンを決める。-version は
-// 既存のどのタグよりも新しい版だけを受け付け、-bump と同時には指定できない。
+// -bump は origin のタグの最新の版を起点に次バージョンを決める。-version は origin の
+// どのタグよりも新しい版だけを受け付け、-bump と同時には指定できない。手元にだけ在るタグは数えない。最新の版の Release と
+// 記録が揃っていなければ、次のタグを打たない。揃えられないときだけ、その版を -abandon で名指して -version で進む。
+//
+// 手元に残ったタグは、打とうとするものと同じなら使い、違えば消さずに止まる。push の後は、成否によらず
+// origin のタグを読み直し、手元のタグと同じ object のときだけ Release を作る。
 //
 // タグの前に、管理側の usecase ごとの必須の検査を、固定した commit について走らせて記録を作り、未達ならタグを
 // 打たずに止まる（ADR-0601 決定25。段は record.go）。次の線は、Release に添えた記録を読み戻せた後にだけ切る。
@@ -25,7 +29,7 @@
 // 確かめ、ref を作る直前には基点の先頭が固定した commit のままであることも確かめる。線は、手元のブランチを作らず、
 // 固定した commit を指す ref を GitHub の refs API で新しく作る（既に在る ref は更新しない。在る ref がタグの commit を
 // 指していれば作成済みとして続け、別の commit なら人の判断を求めて止まる）。最後にデフォルトブランチと線の先頭を読み直す。
-// branch の線は git push で作る。
+// branch は基点の先頭から線を作り、線の作成・切り替え・読み直しを tag と共用する。
 //
 // -resume-line は、線が無ければ基点の先頭が固定した commit のままのときだけ作り、線が固定した commit に在るなら基点を
 // 問わずにデフォルトブランチを切り替える（古い線に届かない commit があれば、運ぶべきものとして出す）。書き込む前に
@@ -47,11 +51,11 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -69,12 +73,14 @@ const (
 	apiRepos     = "repos/"
 	cmdRevParse  = "rev-parse"
 	flagVerify   = "--verify"
-	flagTags     = "--tags"
+	tagsPrefix   = "refs/tags/"
 	flagRepo     = "--repo"
 )
 
 // flagResumeLine は、次の線の欠けた段を足す版を受け取る flag の名前。
 const flagResumeLine = "resume-line"
+
+const flagAbandon = "abandon"
 
 // lineHeadFormat は、線の先頭が期待した commit と違うことを、線・期待・観測の順に添える形。
 const lineHeadFormat = "%s の先頭 期待 %s・観測 %s"
@@ -104,7 +110,7 @@ var (
 	errUnknownSubcommand  = xerrors.New("❌ unknown subcommand (tag / branch)")
 	errUnknownLine        = xerrors.New("❌ -line は線の役割を指定してください")
 	errNoReleaseBase      = xerrors.New("❌ 宣言に release_base の印を持つブランチがありません")
-	errBaseMoved          = xerrors.New("❌ 記録を作る間に基点のブランチの先頭が動きました。タグを打たずに止めました。打ち直してください")
+	errBaseMoved          = xerrors.New("❌ 記録を作る間に基点のブランチの先頭が動きました。タグを打たずに止めました。同じ命令で打ち直してください")
 	errAssetMismatch      = xerrors.New("❌ Release に添えた記録が、手元の記録と違います")
 	errResumeFlags        = xerrors.New("❌ -resume は -bump・-version・-next・-resume-line と同時に指定できません")
 	errNextKind           = xerrors.New("❌ -next（make の NEXT）に次の線の種別 patch / minor / major を指定してください。線を切らずにタグだけを打つなら none")
@@ -113,8 +119,9 @@ var (
 	errDefaultNotRelease  = xerrors.New("❌ デフォルトブランチが release の線ではありません")
 	errNewerLine          = xerrors.New("❌ デフォルトブランチの線が、切ろうとする線より古くありません")
 	errUnpromoted         = xerrors.New("❌ デフォルトブランチの線に、基点（タグを打つ commit）から届かない commit があります（昇格していない変更）")
-	errLineBaseMoved      = xerrors.New("❌ 基点のブランチの先頭が、タグの commit から動いています")
-	errLineHead           = xerrors.New("❌ origin の線の先頭が、タグの commit と違います")
+	errLineBaseMoved      = xerrors.New("❌ 基点のブランチの先頭が、線を切る commit から動いています")
+	errLineHead           = xerrors.New("❌ origin の線の先頭が、線を切る commit と違います")
+	errNotReachable       = xerrors.New("❌ 線を切る commit が、origin の基点の先頭だと確かめられません。線を作らずに止めました")
 	errLineMismatch       = xerrors.New("❌ 線を切った後のデフォルトブランチか線の先頭が、期待と違います。自動では戻しません")
 	errLineIncomplete     = xerrors.New("❌ 次の線の段が終わっていません")
 	errLineStale          = xerrors.New("❌ 次の線を、タグの commit から予定どおりに切れない状態です")
@@ -122,6 +129,17 @@ var (
 	errLineBlocked        = xerrors.New("❌ 予定の線はタグの commit に在りますが、今のデフォルトブランチから切り替えられません")
 	errLineVanished       = xerrors.New("❌ 予定の線がタグの commit に在ると確かめた後に、origin で見えなくなりました")
 	errExtraArgs          = xerrors.New("❌ フラグの後に余分な引数があります")
+	errAbandonFlags       = xerrors.New("❌ -abandon（make の ABANDON）は -version（make tag-version）と一緒にだけ指定できます")
+	errAbandonTarget      = xerrors.New("❌ -abandon に指定できるのは、Release か記録の欠けた最新のタグの版だけです")
+	errPreviousIncomplete = xerrors.New("❌ 前の版の公開が終わっていません。タグを打たずに止めました")
+	errRepeated           = xerrors.New("❌ 基点の先頭には、公開済みの最新のタグが既に在ります。次の版へ進まずに止めました")
+	errTagsMoved          = xerrors.New("❌ 版を決めた後に、origin のタグが変わりました。タグを打たずに止めました。同じ命令で打ち直してください")
+	errLocalAhead         = xerrors.New("❌ 手元の基点のブランチに、origin に無い commit があります。捨てずに止めました")
+	errLocalTag           = xerrors.New("❌ 手元に残ったタグが、打とうとするタグと違います。消さずに止めました")
+	errTagObject          = xerrors.New("❌ origin のタグが、手元で打ったタグと違います。Release を作らずに止めました")
+	errNotPushed          = xerrors.New("❌ タグは origin に届いていません。Release を作らずに止めました")
+	errPushUnknown        = xerrors.New("❌ タグが origin に届いたかを確かめられません。Release を作らずに止めました")
+	errReleaseIncomplete  = xerrors.New("❌ タグは公開済みですが、Release と記録が揃っていません")
 )
 
 // lineKinds は、-next に指定できる、次の線の版の種別。
@@ -158,8 +176,8 @@ type runner struct {
 }
 
 func (r runner) published() publishedrelease.Runner {
-	return publishedrelease.Runner{Output: r.output, RemoteRef: r.remoteRef, FetchTags: func() error {
-		return r.run(step{name: "git", args: []string{"fetch", flagTags, "origin"}})
+	return publishedrelease.Runner{Output: r.output, RemoteRef: r.remoteRef, FetchTag: func(tag string) error {
+		return r.run(step{name: "git", args: publishedrelease.FetchTagArgs(tag)})
 	}}
 }
 
@@ -219,26 +237,6 @@ func execute(r runner, decl branchdecl.Branches, args []string) error {
 	return err
 }
 
-// latestVersion は、`git tag` の出力から最新のリリースバージョンを選びます。
-// 比較は数値ごとに行うため、v1.9.0 より v1.10.0 が新しいと判定されます。
-func latestVersion(tagOutput string) (version, bool) {
-	versions := make([]version, 0)
-
-	for line := range strings.SplitSeq(tagOutput, "\n") {
-		if v, ok := branchdecl.ParseVersion(strings.TrimSpace(line)); ok {
-			versions = append(versions, v)
-		}
-	}
-
-	if len(versions) == 0 {
-		return version{}, false
-	}
-
-	sort.Slice(versions, func(i, j int) bool { return versions[j].Less(versions[i]) })
-
-	return versions[0], true
-}
-
 func bump(v version, kind string) (version, error) {
 	switch kind {
 	case "patch":
@@ -254,28 +252,6 @@ func bump(v version, kind string) (version, error) {
 
 func (s step) String() string { return s.name + " " + strings.Join(s.args, " ") }
 
-// syncReleaseBaseSteps は、基点のブランチ base を origin の最新へ合わせてからタグを取り直す手順を返します。
-func syncReleaseBaseSteps(base string) []step {
-	return []step{
-		{name: "git", args: []string{"fetch", "origin", base}},
-		{name: "git", args: []string{"switch", base}},
-		{name: "git", args: []string{"reset", "--hard", remotePrefix + base}},
-		{name: "git", args: []string{"fetch", flagTags, "origin"}},
-	}
-}
-
-// tagSteps は、固定した commit sha にタグを打って push し、ノートと記録の表を本文にした Release を作り、記録を asset
-// として添える手順を返す。gh の操作は、origin と照らしたリポジトリ repo へ向ける。タグ本文は既定の cleanup だと `#`
-// で始まる行を落とすので、ノートの見出しを残すよう verbatim で打つ。
-func tagSteps(repo, next, sha, notePath, notesPath, recordPath string) []step {
-	return []step{
-		{name: "git", args: []string{"tag", "-a", next, sha, "--cleanup=verbatim", "-F", notePath}},
-		{name: "git", args: []string{"push", "origin", next}},
-		createStep(repo, next, notesPath),
-		uploadStep(repo, next, recordPath),
-	}
-}
-
 func createStep(repo, tag, notesPath string) step {
 	return step{name: "gh", args: []string{"release", "create", tag, flagRepo, repo, "--verify-tag", "--title", tag, "--notes-file", notesPath}}
 }
@@ -285,72 +261,7 @@ func uploadStep(repo, tag, recordPath string) step {
 	return step{name: "gh", args: []string{"release", "upload", tag, recordPath, flagRepo, repo}}
 }
 
-func branchSteps(base, branch string) []step {
-	return []step{
-		{name: "git", args: []string{"fetch", "origin", base}},
-		{name: "git", args: []string{"switch", "-c", branch, remotePrefix + base}},
-		{name: "git", args: []string{"push", "origin", branch}},
-		{name: "gh", args: []string{"repo", "edit", "--default-branch", branch}},
-	}
-}
-
 func notePath(v string) string { return releaseNoteDir + "/" + v + ".md" }
-
-// listTags は、origin のタグを取り直してから `git tag` の出力を返します。
-func listTags(r runner) (string, error) {
-	if err := r.run(step{name: "git", args: []string{"fetch", flagTags, "origin"}}); err != nil {
-		return "", err
-	}
-
-	return r.output("git", "tag")
-}
-
-// resolveNext は、最新タグを取得して次バージョン（現在, 次）を決めます。
-func resolveNext(r runner, bumpKind string) (version, version, error) {
-	out, err := listTags(r)
-	if err != nil {
-		return version{}, version{}, err
-	}
-
-	current, ok := latestVersion(out)
-	if !ok {
-		return version{}, version{}, errNoTag
-	}
-
-	next, err := bump(current, bumpKind)
-	if err != nil {
-		return version{}, version{}, err
-	}
-
-	return current, next, nil
-}
-
-// resolveExplicit は、-version で指定された版を検証して返します。形の検査はタグを取得する前に行い、
-// タグが 1 つも無ければ形だけを見ます。
-func resolveExplicit(r runner, s string) (version, error) {
-	v, ok := branchdecl.ParseTag(s)
-	// 先頭の 0 を正規化して受け付けると、打たれるタグ名が指定と食い違う。
-	if !ok {
-		return version{}, xerrors.Wrap(errVersionFormat, strconv.Quote(s))
-	}
-
-	out, err := listTags(r)
-	if err != nil {
-		return version{}, err
-	}
-
-	for line := range strings.SplitSeq(out, "\n") {
-		if strings.TrimSpace(line) == s {
-			return version{}, xerrors.Wrap(errVersionExists, "❌ "+s)
-		}
-	}
-
-	if latest, ok := latestVersion(out); ok && !latest.Less(v) {
-		return version{}, xerrors.Wrap(errVersionNotNewer, "❌ "+s+"（最新: "+latest.String()+"）")
-	}
-
-	return v, nil
-}
 
 // flagsSet は、コマンドラインで明示されたフラグの名前を返します。空文字の指定も「指定あり」に数えます。
 func flagsSet(fs *flag.FlagSet) map[string]bool {
@@ -376,8 +287,8 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 
 // tagArgs は、tag の解釈したフラグ。set は、コマンドラインで明示されたフラグの名前。
 type tagArgs struct {
-	bump, version, resume, resumeLine, next string
-	set                                     map[string]bool
+	bump, version, resume, resumeLine, next, abandon string
+	set                                              map[string]bool
 }
 
 // parseTagFlags は、tag のフラグを解釈し、宣言を読まずに決まる組み合わせと -next の種別を確かめる。usage と解釈の誤りは
@@ -394,6 +305,8 @@ func parseTagFlags(args []string, out io.Writer) (tagArgs, error) {
 	fs.StringVar(&a.resumeLine, flagResumeLine, "", "次の線の欠けた段を足す、公開したタグの版 vX.Y.Z")
 	fs.StringVar(&a.next, "next", "", "次の線の種別 patch / minor / major（線を切らないなら none）")
 
+	fs.StringVar(&a.abandon, flagAbandon, "", "Release と記録を揃えられないまま先へ進む、最新のタグの版 vX.Y.Z（-version と一緒にだけ指定できる）")
+
 	if err := parseFlags(fs, args); err != nil {
 		return tagArgs{}, err
 	}
@@ -403,6 +316,10 @@ func parseTagFlags(args []string, out io.Writer) (tagArgs, error) {
 	}
 
 	a.set = flagsSet(fs)
+
+	if a.set[flagAbandon] && !a.set["version"] {
+		return tagArgs{}, errAbandonFlags
+	}
 
 	switch {
 	case a.set["resume"]:
@@ -463,112 +380,7 @@ func runTag(r runner, decl branchdecl.Branches, args []string) error {
 		return resumeLine(r, decl, base.Branch, a.resumeLine, a.next)
 	}
 
-	if err := checkNext(decl, a.next, true); err != nil {
-		return err
-	}
-
-	next, err := resolveTagVersion(r, a.set, a.bump, a.version)
-	if err != nil {
-		return err
-	}
-
-	line, err := nextLine(decl, next, a.next)
-	if err != nil {
-		return err
-	}
-
-	if line == "" {
-		log.Printf("🔖 タグ %s を打ちます（線を切らない）", next)
-	} else {
-		log.Printf("🔖 タグ %s を打ち、次の線 %s を切ります", next, line)
-	}
-
-	// 基点へ合わせる reset --hard は、未コミットの変更を消す。
-	if err := checkWorktree(r); err != nil {
-		return err
-	}
-
-	// 基点のブランチを最新へ合わせてからリリースノートの有無を見る。順序は入れ替えないこと。
-	// タグは基点の HEAD に打つので、確かめるべきは「基点にノートがあるか」であり、
-	// switch 前の作業ツリー（別ブランチ）にノートがあるかではない。
-	log.Printf("🔄 %s ブランチの最新を取得中...", base.Branch)
-
-	if err := r.runAll(syncReleaseBaseSteps(base.Branch)); err != nil {
-		return err
-	}
-
-	log.Printf("✅ 最新の %s を取得完了", base.Branch)
-
-	note := notePath(next.String())
-	if err := checkReleaseNote(note); err != nil {
-		return err
-	}
-
-	// 記録の workflow を起動する前に、固定する前の基点の先頭で線を切れる見込みを確かめる。線を切れない実行で run を
-	// 待たない。固定した commit での確かめは、記録の後とタグの後に行う。
-	if line != "" {
-		repo, err := publishedrelease.ResolveRepo(r.output)
-		if err != nil {
-			return err
-		}
-
-		if err := checkLine(r, decl, repo, remotePrefix+base.Branch, line); err != nil {
-			return prePublishHint(err)
-		}
-	}
-
-	// 同じ版の実行を、記録の作成から公開まで1つに限る。公開する記録を、ほかの実行が書き換えない。
-	unlock, err := lock(filepath.Join(recordDir, next.String()))
-	if err != nil {
-		return err
-	}
-	defer unlock()
-
-	out, err := r.record(decl, base.Branch, next.String())
-	if err != nil {
-		return err
-	}
-
-	// 待つ間に基点が動いていれば、記録の commit は基点の先頭ではない。
-	if err := r.run(step{name: "git", args: []string{"fetch", "origin", base.Branch}}); err != nil {
-		return err
-	}
-
-	tip, err := r.output("git", cmdRevParse, flagVerify, remotePrefix+base.Branch)
-	if err != nil {
-		return err
-	}
-
-	if strings.TrimSpace(tip) != out.SHA {
-		return xerrors.Wrapf(errBaseMoved, "記録 %s・先頭 %s", out.SHA, strings.TrimSpace(tip))
-	}
-
-	if line != "" {
-		if err := checkLine(r, decl, out.Repo, out.SHA, line); err != nil {
-			return prePublishHint(err)
-		}
-	}
-
-	if err := r.runAll(tagSteps(out.Repo, next.String(), out.SHA, note, out.Notes, out.Record)); err != nil {
-		return err
-	}
-
-	if err := verifyAsset(r, out.Repo, next.String(), out.Body); err != nil {
-		return err
-	}
-
-	log.Printf("✅ タグを打ちました %s on %s（%s）", next, base.Branch, out.SHA)
-
-	if line == "" {
-		return nil
-	}
-
-	t := lineTarget{repo: out.Repo, base: base.Branch, sha: out.SHA, line: line}
-	if err := cutLine(r, decl, t); err != nil {
-		return settleLine(r, decl, t, next.String(), a.next, err)
-	}
-
-	return nil
+	return newTag(r, decl, base.Branch, a)
 }
 
 // prePublishHint は、タグを打つ前の線の確かめの失敗 err に、デフォルトブランチが release の線でないときの打ち方を添える。
@@ -756,7 +568,7 @@ func checkBase(r runner, base, sha string) error {
 }
 
 // checkWritePermission は、token の持ち主がリポジトリ repo へ書き込め、管理者の権限を持つことを確かめる（recorder の
-// checkPermission と同じ条件）。線の push とデフォルトブランチの切り替えの前に呼ぶ。
+// checkPermission と同じ条件）。線の作成とデフォルトブランチの切り替えの前に呼ぶ。
 func checkWritePermission(r runner, repo string) error {
 	out, err := r.output("gh", "api", apiRepos+repo, "--jq", ".permissions")
 	if err != nil {
@@ -812,10 +624,35 @@ func httpStatus(out string) int {
 	return code
 }
 
-// createLine は、線 line を sha から作る。API が状態 422 で拒んだら、origin の line を読み直し、sha に在れば作成済みと
-// して続け、別の commit なら errLineHead で止まる。線が無いままの 422 と、ほかの失敗は、その誤りを返す。
-func createLine(r runner, repo, line, sha string) error {
-	s := createLineStep(repo, line, sha)
+// checkAtTip は、commit sha が、リポジトリ repo の基点のブランチ base の先頭そのものであることを GitHub の compare
+// API の答えで確かめる。先頭が先へ進んでいれば errLineBaseMoved、基点に入っていない commit なら errNotReachable。refs API
+// の作成は pre-push の hook を通らないので、作る前に呼ぶ。
+func checkAtTip(r runner, repo, base, sha string) error {
+	out, err := r.output("gh", "api", apiRepos+repo+"/compare/"+url.PathEscape(base)+"..."+sha+"?per_page=1", "--jq", ".status")
+	if err != nil {
+		return err
+	}
+
+	// compare の状態は、base から見た sha の位置。identical は先頭そのもの、behind は先頭の祖先。
+	switch s := strings.TrimSpace(out); s {
+	case "identical":
+		return nil
+	case "behind":
+		return xerrors.Wrapf(errLineBaseMoved, "%s は %s の先頭の祖先です", sha, base)
+	default:
+		return xerrors.Wrapf(errNotReachable, "%s...%s の状態 %q", base, sha, s)
+	}
+}
+
+// createLine は、線 t.line を t.sha から作る。t.sha が基点の先頭だと確かめられなければ作らない。API が状態 422 で
+// 拒んだら、origin の線を読み直し、t.sha に在れば作成済みとして続け、別の commit なら errLineHead で止まる。線が無い
+// ままの 422 と、ほかの失敗は、その誤りを返す。
+func createLine(r runner, t lineTarget) error {
+	if err := checkAtTip(r, t.repo, t.base, t.sha); err != nil {
+		return err
+	}
+
+	s := createLineStep(t.repo, t.line, t.sha)
 
 	out, err := r.output(s.name, s.args...)
 	if err == nil {
@@ -824,26 +661,26 @@ func createLine(r runner, repo, line, sha string) error {
 
 	stderr := strings.TrimSpace(publishedrelease.ExitStderr(err))
 	if httpStatus(out) != http.StatusUnprocessableEntity {
-		return xerrors.Wrapf(err, "線 %s を作れません（状態 %d、%s）", line, httpStatus(out), stderr)
+		return xerrors.Wrapf(err, "線 %s を作れません（状態 %d、%s）", t.line, httpStatus(out), stderr)
 	}
 
-	head, found, rerr := r.remoteRef(headsPrefix + line)
+	head, found, rerr := r.remoteRef(headsPrefix + t.line)
 	switch {
 	case rerr != nil:
-		return xerrors.Join(xerrors.Wrapf(err, "線 %s の作成が拒まれました（%s）", line, stderr), rerr)
+		return xerrors.Join(xerrors.Wrapf(err, "線 %s の作成が拒まれました（%s）", t.line, stderr), rerr)
 	case !found:
-		return xerrors.Wrapf(err, "線 %s の作成が拒まれ、線もありません（%s）", line, stderr)
-	case head != sha:
-		return xerrors.Wrapf(errLineHead, lineHeadFormat, line, sha, head)
+		return xerrors.Wrapf(err, "線 %s の作成が拒まれ、線もありません（%s）", t.line, stderr)
+	case head != t.sha:
+		return xerrors.Wrapf(errLineHead, lineHeadFormat, t.line, t.sha, head)
 	}
 
-	log.Printf("ℹ️ 線 %s は既にタグの commit %s に在ります。デフォルトブランチの切り替えへ進みます", line, sha)
+	log.Printf("ℹ️ 線 %s は既に commit %s に在ります。デフォルトブランチの切り替えへ進みます", t.line, t.sha)
 
 	return nil
 }
 
-// lineTarget は、公開したタグの次に切る線の組。repo は origin のリポジトリ、base は基点のブランチ、sha はタグの commit、
-// line は線の名前。
+// lineTarget は、切る線の組。repo は origin のリポジトリ、base は基点のブランチ、sha は線を切る commit（tag ではタグの
+// commit、branch では基点の先頭）、line は線の名前。
 type lineTarget struct {
 	repo, base, sha, line string
 }
@@ -859,7 +696,7 @@ func cutLine(r runner, decl branchdecl.Branches, t lineTarget) error {
 		return err
 	}
 
-	if err := createLine(r, t.repo, t.line, t.sha); err != nil {
+	if err := createLine(r, t); err != nil {
 		return err
 	}
 
@@ -871,7 +708,7 @@ func cutLine(r runner, decl branchdecl.Branches, t lineTarget) error {
 }
 
 // verifyLine は、デフォルトブランチが line で、origin の line の先頭が sha であることを読み直して確かめる。違えば
-// 期待と観測を出して止まり、戻さない。
+// 期待と観測を出して止まり、戻さない。手元のブランチは移さないので、移るための git の命令を最後に出す。
 func verifyLine(r runner, repo, line, sha string) error {
 	got, err := readDefault(r, repo)
 	if err != nil {
@@ -888,19 +725,20 @@ func verifyLine(r runner, repo, line, sha string) error {
 	}
 
 	log.Printf("✅ 次の線 %s を %s から切り、デフォルトブランチにしました", line, sha)
+	log.Printf("➡️ 手元は移していません。新しい線へ移るには:\n  git fetch origin\n  git switch %s", line)
 
 	return nil
 }
 
 // afterTagError は、タグと Release を公開した後の線の段の失敗 err に、次に打つ入口を添える。人の判断を要する状態
-// （needsDecision）なら、branch-* もその名前の線を作れないので、人の判断を求める。線が無く、基点か古い線が動いたなど、タグの commit から線を切れない状態なら make branch-<kind>
+// （needsDecision）か、既定がより新しい線（branch も線を作らない）なら、人の判断を求める。線が無く、基点か古い線が動いたなど、タグの commit から線を切れない状態なら make branch-<kind>
 // （基点の先頭から切る）を示す。ほかは make tag-line-resume を示す。タグを打ち直す入口は示さない。線の有無は呼び手
 // （settleLine）が確かめる。
 func afterTagError(err error, tag, kind string) error {
-	if needsDecision(err) {
+	if needsDecision(err) || xerrors.Is(err, errNewerLine) {
 		guide := fmt.Sprintf("タグ %s と Release は公開済みです。タグを打ち直さず、線の扱いを人が決めてください", tag)
-		if xerrors.Is(err, errLineHead) || xerrors.Is(err, errLineBlocked) {
-			guide += fmt.Sprintf("。予定の線は既に在るので、make branch-%s は同じ名前の線を作れません", kind)
+		if xerrors.Is(err, errLineHead) {
+			guide += fmt.Sprintf("。予定の線は別の commit に在るので、make branch-%s は同じ名前の線を作れません", kind)
 		}
 
 		return xerrors.Join(err, xerrors.Wrap(errLineDecision, guide))
@@ -1050,6 +888,11 @@ func advanceLine(r runner, decl branchdecl.Branches, t lineTarget, allowCreate b
 			return err
 		}
 	default:
+		// 基点も動いているときに、同じ理由で止まる branch-<種別> を示さないよう、デフォルトブランチの版を先に見る。
+		if err := checkOldLineName(decl, def, t.line); err != nil {
+			return err
+		}
+
 		if err := checkBase(r, t.base, t.sha); err != nil {
 			return err
 		}
@@ -1062,7 +905,7 @@ func advanceLine(r runner, decl branchdecl.Branches, t lineTarget, allowCreate b
 			return err
 		}
 
-		if err := createLine(r, t.repo, t.line, t.sha); err != nil {
+		if err := createLine(r, t); err != nil {
 			return err
 		}
 	}
@@ -1095,26 +938,15 @@ func resumeTag(r runner, tag string) error {
 		return xerrors.Wrap(errVersionFormat, strconv.Quote(tag))
 	}
 
-	out, err := listTags(r)
+	t, err := publishedrelease.ResolveTag(r.published(), tag)
+	if xerrors.Is(err, publishedrelease.ErrNoTag) {
+		return xerrors.Wrapf(err, "Release を足せるのは origin に在るタグだけです。push されていないなら、make tag-version VERSION=%s NEXT=<初めに指定した種別> で続けてください", tag)
+	}
+
 	if err != nil {
 		return err
 	}
 
-	if !slices.Contains(strings.Fields(out), tag) {
-		return xerrors.Wrap(publishedrelease.ErrNoTag, tag)
-	}
-
-	shaOut, err := r.output("git", cmdRevParse, flagVerify, tag+"^{commit}")
-	if err != nil {
-		return err
-	}
-
-	treeOut, err := r.output("git", cmdRevParse, flagVerify, tag+"^{tree}")
-	if err != nil {
-		return err
-	}
-
-	sha := strings.TrimSpace(shaOut)
 	dir := filepath.Join(recordDir, tag)
 	recordPath := filepath.Join(dir, publishedrelease.RecordAsset)
 
@@ -1134,22 +966,17 @@ func resumeTag(r runner, tag string) error {
 		return err
 	}
 
-	if err := publishedrelease.CheckRecord(rec, tag, sha, strings.TrimSpace(treeOut)); err != nil {
+	if err := publishedrelease.CheckRecord(rec, tag, t.SHA, t.Tree); err != nil {
 		return err
 	}
 
-	repo, err := publishedrelease.ResolveRepo(r.output)
-	if err != nil {
-		return err
-	}
-
-	found, assets, err := publishedrelease.Lookup(r.published(), repo, tag)
+	found, assets, err := publishedrelease.Lookup(r.published(), t.Repo, tag)
 	if err != nil {
 		return err
 	}
 
 	if !found {
-		note, err := r.output("git", "show", sha+":"+notePath(tag))
+		note, err := r.output("git", "show", t.SHA+":"+notePath(tag))
 		if err != nil {
 			return err
 		}
@@ -1159,18 +986,18 @@ func resumeTag(r runner, tag string) error {
 			return err
 		}
 
-		if err := r.run(createStep(repo, tag, notes)); err != nil {
+		if err := r.run(createStep(t.Repo, tag, notes)); err != nil {
 			return err
 		}
 	}
 
 	if !slices.Contains(assets, publishedrelease.RecordAsset) {
-		if err := r.run(uploadStep(repo, tag, recordPath)); err != nil {
+		if err := r.run(uploadStep(t.Repo, tag, recordPath)); err != nil {
 			return err
 		}
 	}
 
-	if err := verifyAsset(r, repo, tag, body); err != nil {
+	if err := verifyAsset(r, t.Repo, tag, body); err != nil {
 		return err
 	}
 
@@ -1195,102 +1022,6 @@ func checkReleaseNote(path string) error {
 	case strings.TrimSpace(string(body)) == "":
 		return xerrors.Wrap(errEmptyReleaseNote, "❌ "+path)
 	}
-
-	return nil
-}
-
-func resolveTagVersion(r runner, set map[string]bool, bumpKind, explicit string) (version, error) {
-	if !set["version"] {
-		current, next, err := resolveNext(r, bumpKind)
-		if err != nil {
-			return version{}, err
-		}
-
-		log.Printf("🔖 タグから最新タグバージョンを取得: %s", current)
-		log.Printf("➡️ 次のリリースバージョンを作成: %s", next)
-
-		return next, nil
-	}
-
-	if set["bump"] {
-		return version{}, errVersionWithBump
-	}
-
-	next, err := resolveExplicit(r, explicit)
-	if err != nil {
-		return version{}, err
-	}
-
-	log.Printf("➡️ 指定のリリースバージョンを作成: %s", next)
-
-	return next, nil
-}
-
-func runBranch(r runner, decl branchdecl.Branches, args []string) error {
-	releaseBase, ok := decl.ReleaseBase()
-	if !ok {
-		return errNoReleaseBase
-	}
-
-	roles := strings.Join(branchdecl.Roles(), " / ")
-	fs := flag.NewFlagSet("branch", flag.ContinueOnError)
-	bumpKind := fs.String("bump", "", "patch / minor / major")
-	line := fs.String("line", branchdecl.RoleRelease, "切る線の役割 ("+roles+")")
-	base := fs.String("base", releaseBase.Branch, "分岐元ブランチ")
-
-	if err := parseFlags(fs, args); err != nil {
-		return err
-	}
-
-	// 線の役割は、origin へ触れる前に確かめる。接頭辞の無い役割では線の名前を組めない。
-	if prefix, ok := decl.Lines.Prefix(*line); !ok || prefix == "" {
-		return xerrors.Wrapf(errUnknownLine, "%q（%s）", *line, roles)
-	}
-
-	log.Printf("🔄 最新のタグを取得中...")
-
-	current, next, err := resolveNext(r, *bumpKind)
-	if err != nil {
-		if xerrors.Is(err, errNoTag) {
-			return errNoTagForBranch
-		}
-
-		return err
-	}
-
-	log.Printf("✅ 最新のタグを取得完了")
-
-	// 役割と接頭辞は上で確かめたので、LineName は必ず名前を返す。
-	branch, _ := decl.LineName(*line, next)
-
-	log.Printf("🔖 タグから最新リリースバージョンを取得: 【 %s 】", current)
-	log.Printf("➡️ 次のリリースバージョンを作成: 【 %s 】", next)
-	log.Printf("🌱 ブランチを作成: %s → 【 %s 】", *base, branch)
-
-	exists, err := r.remoteBranchExists(branch)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return xerrors.Wrap(errBranchExists, "❌ ブランチ【 "+branch+" 】")
-	}
-
-	status, err := r.output("git", "status", "--porcelain")
-	if err != nil {
-		return err
-	}
-
-	if strings.TrimSpace(status) != "" {
-		_ = r.run(step{name: "git", args: []string{"status", "--short"}})
-
-		return errDirtyWorktree
-	}
-
-	if err := r.runAll(branchSteps(*base, branch)); err != nil {
-		return err
-	}
-
-	log.Printf("✅ デフォルトブランチを %s に切り替えて、プッシュしました。", branch)
 
 	return nil
 }

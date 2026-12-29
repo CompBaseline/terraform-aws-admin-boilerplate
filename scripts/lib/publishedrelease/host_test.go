@@ -233,19 +233,161 @@ func TestHost(t *testing.T) {
 		dir := newRepo(t)
 		gitIn(t, dir, "remote", "set-url", "origin", origin)
 
-		require.NoError(t, Host(dir).FetchTags())
+		gitIn(t, origin, "tag", "other")
+
+		require.NoError(t, Host(dir).FetchTag("v9.9.9"))
 		out, err := Host(dir).Output("git", "tag")
 		require.NoError(t, err)
-		assert.Equal(t, "v9.9.9\n", out)
+		assert.Equal(t, "v9.9.9\n", out, "名指したタグだけを取り寄せる")
 		_, found, err := Host(dir).RemoteRef("refs/tags/v9.9.9")
 		require.NoError(t, err)
 		assert.True(t, found)
+	})
+
+	t.Run("手元に違う同名のタグが在れば、書き換えずに誤り", func(t *testing.T) {
+		t.Parallel()
+		origin := newRepo(t)
+		gitIn(t, origin, "tag", "-a", "v9.9.9", "-m", "origin")
+		dir := newRepo(t)
+		gitIn(t, dir, "remote", "set-url", "origin", origin)
+		gitIn(t, dir, "tag", "-a", "v9.9.9", "-m", "local")
+		before := gitIn(t, dir, "rev-parse", "refs/tags/v9.9.9")
+
+		require.Error(t, Host(dir).FetchTag("v9.9.9"))
+		assert.Equal(t, before, gitIn(t, dir, "rev-parse", "refs/tags/v9.9.9"))
 	})
 
 	t.Run("取り寄せられなければ誤り", func(t *testing.T) {
 		t.Parallel()
 		dir := newRepo(t)
 		gitIn(t, dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-repo"))
-		require.Error(t, Host(dir).FetchTags())
+		require.Error(t, Host(dir).FetchTag("v9.9.9"))
 	})
+}
+
+func TestFetchTagArgs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("名指したタグだけを、手元の同名のタグを書き換えない refspec で取り寄せる", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"fetch", "--no-tags", "origin", "refs/tags/v1.2.4:refs/tags/v1.2.4"}, FetchTagArgs("v1.2.4"))
+	})
+}
+
+func TestRemoteTags(t *testing.T) {
+	t.Parallel()
+
+	t.Run("origin のタグだけを名前の順に返し、手元にだけ在るタグを数えない", func(t *testing.T) {
+		t.Parallel()
+		origin := newRepo(t)
+		gitIn(t, origin, "tag", "-a", "v0.2.0", "-m", "x")
+		gitIn(t, origin, "tag", "light")
+		dir := newRepo(t)
+		gitIn(t, dir, "remote", "set-url", "origin", origin)
+		gitIn(t, dir, "tag", "-a", "v0.9.0", "-m", "local")
+
+		head := gitIn(t, origin, "rev-parse", "HEAD")
+		got, err := RemoteTags(Host(dir).Output)
+		require.NoError(t, err)
+		assert.Equal(t, []RemoteTag{
+			{Name: "light", Object: head, Commit: head},
+			{Name: "v0.2.0", Object: gitIn(t, origin, "rev-parse", "refs/tags/v0.2.0"), Commit: head},
+		}, got)
+	})
+
+	t.Run("タグが1つも無ければ、誤りでなく空", func(t *testing.T) {
+		t.Parallel()
+		got, err := RemoteTags(Host(newRepo(t)).Output)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	// 照会の失敗を「タグが無い」と読むと、既に在る版を打ち直す。
+	t.Run("origin を読めなければ、空と読まずに ErrRemoteRef", func(t *testing.T) {
+		t.Parallel()
+		dir := newRepo(t)
+		gitIn(t, dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "no-such-repo"))
+		_, err := RemoteTags(Host(dir).Output)
+		require.ErrorIs(t, err, ErrRemoteRef)
+	})
+}
+
+func Test_parseTags(t *testing.T) {
+	t.Parallel()
+
+	two := strings.Repeat("2", 40)
+
+	t.Run("annotated tag の object と剥がした commit を分けて返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := parseTags(two + "\t" + tagRef + "\n" + fakeSHA + "\t" + tagRef + "^{}\n")
+		require.NoError(t, err)
+		assert.Equal(t, []RemoteTag{{Name: "v1.2.4", Object: two, Commit: fakeSHA}}, got)
+	})
+
+	for name, out := range map[string]string{
+		"空の行":           "\n",
+		"タグでない ref":     fakeSHA + "\t" + lineRef + "\n",
+		"名前の無いタグ":       fakeSHA + "\trefs/tags/\n",
+		"剥がした行だけのタグ":    fakeSHA + "\t" + tagRef + "^{}\n",
+		"正しい行の後の壊れた行":   fakeSHA + "\t" + tagRef + "\n" + "broken\n",
+		"違う object の重複": fakeSHA + "\t" + tagRef + "\n" + two + "\t" + tagRef + "\n",
+	} {
+		t.Run(name+"なら ErrRemoteRef", func(t *testing.T) {
+			t.Parallel()
+			_, err := parseTags(out)
+			require.ErrorIs(t, err, ErrRemoteRef)
+		})
+	}
+}
+
+func Test_splitTagLine(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		line string
+		peel bool
+	}{
+		"ref の行":  {fakeSHA + "\t" + tagRef, false},
+		"剥がした先の行": {fakeSHA + "\t" + tagRef + "^{}", true},
+	} {
+		t.Run(name+"を、object と refs/tags/ を除いた名前に分ける", func(t *testing.T) {
+			t.Parallel()
+			sha, tag, peel, err := splitTagLine(tc.line)
+			require.NoError(t, err)
+			assert.Equal(t, fakeSHA, sha)
+			assert.Equal(t, "v1.2.4", tag)
+			assert.Equal(t, tc.peel, peel)
+		})
+	}
+
+	for name, line := range map[string]string{
+		"壊れた行": "broken", "タグでない ref": fakeSHA + "\t" + lineRef,
+		"名前の無いタグ": fakeSHA + "\trefs/tags/", "名前の無い、剥がした先の行": fakeSHA + "\trefs/tags/^{}",
+	} {
+		t.Run(name+"なら ErrRemoteRef", func(t *testing.T) {
+			t.Parallel()
+			_, _, _, err := splitTagLine(line)
+			require.ErrorIs(t, err, ErrRemoteRef)
+		})
+	}
+}
+
+func Test_splitRefLine(t *testing.T) {
+	t.Parallel()
+
+	t.Run("object と ref の名前に分ける", func(t *testing.T) {
+		t.Parallel()
+		sha, name, err := splitRefLine(fakeSHA + "\t" + tagRef)
+		require.NoError(t, err)
+		assert.Equal(t, fakeSHA, sha)
+		assert.Equal(t, tagRef, name)
+	})
+
+	for name, line := range map[string]string{"タブが無い": fakeSHA + " " + tagRef, "object の形でない": "abc\t" + tagRef, "名前に CR": fakeSHA + "\t" + tagRef + "\r"} {
+		t.Run(name+"なら ErrRemoteRef", func(t *testing.T) {
+			t.Parallel()
+			_, _, err := splitRefLine(line)
+			require.ErrorIs(t, err, ErrRemoteRef)
+		})
+	}
 }

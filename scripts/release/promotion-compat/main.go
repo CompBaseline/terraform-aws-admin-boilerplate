@@ -12,20 +12,31 @@
 // 検査する対象は、一致を確かめた先頭の commit の scripts を取り出して受付の道具を build し、次を当てる。build は scripts の木が
 // 同じ先頭どうしで1回にまとめる。
 //
-//   - promotion-egress read: その先頭の木を基準の木、MERGE_SHA の木を候補の木として、受付と同じ取り出しと読み取りで読む
+//   - promotion-egress read: その先頭の木を基準の木、MERGE_SHA の木を候補の木として、受付と同じ取り出しと読み取りで読む。
+//     出す行が、渡した env と SHA の base・head・受理の結論であることも確かめる
 //   - promotion-order contract と promotion-lock contract: 受付が GitHub で探す名前と出力の鍵が、MERGE_SHA の木の workflow に在る。
 //     宣言に env prd の無い先頭の promotion-order には、照らすものが無いことを述べる `contract none` だけを求める
 //   - repo-settings contract: 出所の検査（決定31）が探す線の検証の job が MERGE_SHA の木の workflow に在り、その workflow の
-//     on: に探す起動のイベントが在る（branches などの絞り込みは照らさない）
+//     on: に探す起動のイベントが在る
 //   - その env の deploy-gate の workflow で、base の commit を checkout する job の後の step が呼ぶ make の入口が、その先頭の
 //     Makefile に宣言されている
+//
+// 受付が GitHub で run を問う起動のイベントは、上の4つの道具が出す event の組ごとに、MERGE_SHA の木のその workflow の
+// on: に在ることを確かめる（branches・paths・types の絞り込みと inputs は照らさない）。event の行の workflow は、同じ道具のほかの行の
+// workflow と過不足なく一致する。repo-settings には行を必ず求める。ほかの3つの道具が行を1つも出さなければ、
+// それを失敗の理由にはせず event-unchecked と記録する（`contract none` を述べる promotion-order は、照らすものが無いので記録しない）。
+// その記録は、その道具について決定50 の起動のイベントの保証（promotion-egress は、apply の job の名前の保証も）が成り立っていない
+// ことを述べる。promotion-egress の行が job の名前を持つときは、その2つが MERGE_SHA の木の同じ workflow に、REST の job の一覧での名前で
+// ちょうど1つずつ在ることも確かめる。
 //
 // 受付の読み取りと名前の一覧は先頭のコードが出し、このコードはそれを MERGE_SHA の木と照らすだけである。
 //
 // 出す行は、対象ごとの `promotion-compat: <branch> <env> <先頭> <scripts の木> <ok|fail>`（検査）・
 // `promotion-compat: <branch> <env> left-out <理由>`（除外）・`promotion-compat: <branch> <env> refused`（拒否）と、fail と拒否の理由の
-// 行、最後の `promotion-compat: targets <対象> examined <検査> left-out <除外> refused <拒否> builds <build> failed <fail>`（どれも数）。終了
-// コードは、拒否も fail も無く検査が1件以上のときが 0、読み切ったうえでそうでないときが 1、入力の誤りか読み切れないときが 2。
+// 行、検査した対象で起動のイベントを照らせなかった道具ごとの `promotion-compat: <branch> <env> event-unchecked <道具>`、最後の
+// `promotion-compat: targets <対象> examined <検査> left-out <除外> refused <拒否> builds <build> failed <fail> event-unchecked <組>`
+// （どれも数。組は対象と道具の組）。終了コードは、拒否も fail も無く検査が1件以上のときが 0、読み切ったうえでそうでないときが 1、
+// 入力の誤りか読み切れないときが 2。
 package main
 
 import (

@@ -30,7 +30,7 @@ func readEnvSet(root string) (envSet, error) {
 		return envSet{}, xerrors.Wrapf(errRead, "%v", err)
 	}
 
-	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(bootstrapclose.DeclFile)))
+	raw, err := os.ReadFile(filepath.Clean(filepath.Join(root, filepath.FromSlash(bootstrapclose.DeclFile))))
 	if err != nil {
 		return envSet{}, xerrors.Wrapf(errRead, "%v", err)
 	}

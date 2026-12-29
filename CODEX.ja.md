@@ -10,7 +10,8 @@ Codex CLI だけに当たる実行の詳細を置く。リポジトリの規約�
 
 - 作業の前に `git fetch origin` し、`make -s base-branch` が答えるリリース線から作業ブランチを切る。
   リリース線・デプロイブランチの上で直接作業しない。
-- 作業は `.codex/worktrees/<名前>/` の worktree で行う。既に割り当てられた worktree があれば、そこで続ける。
+- 割り当て済みの worktree があれば、そこで作業する。Codex 用に新しく作る worktree は
+  `$CODEX_HOME/worktrees/`（既定は `~/.codex/worktrees/`）に置く。
 - 手順を持つスキルがある操作は、スキルを使う（AGENTS.md *作業手順* 6）。commit は `$commit`、
   Pull Request の作成と更新は `$submit-pr`、レビューは `$impl-review`・`$test-review`。
 

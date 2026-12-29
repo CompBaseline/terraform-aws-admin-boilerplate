@@ -144,7 +144,7 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "promotion-compat: admin admin ")
 		assert.Contains(t, out.String(), "promotion-compat: production prd ")
 		assert.Contains(t, out.String(), "promotion-compat: develop dev ")
-		assert.True(t, strings.HasSuffix(out.String(), "promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds 1 failed 0\n"), out.String())
+		assert.True(t, strings.HasSuffix(out.String(), "promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds 1 failed 0 event-unchecked 0\n"), out.String())
 	})
 
 	t.Run("fail が在れば 1", func(t *testing.T) {
@@ -487,7 +487,7 @@ func Test_judge(t *testing.T) {
 		f := okTools()
 		f.outputs["promotion-egress read"] = result{out: "x\n", code: 2}
 		v := judge(f.deps(), r.dir, t.TempDir(), merge, target{branch: "develop", env: "dev", tip: tip}, builtTools{bins: map[string]string{"promotion-egress": "promotion-egress", "promotion-order": "promotion-order", "promotion-lock": "promotion-lock", "repo-settings": "repo-settings"}})
-		require.Len(t, v.reasons, 3, v.reasons)
+		require.Len(t, v.reasons, 4, v.reasons)
 		assert.Contains(t, v.reasons[0], "read が merge の木を読めません")
 		assert.Contains(t, v.reasons[1], "terraform-apply-dev.yaml")
 	})
@@ -499,7 +499,8 @@ func Test_readReasons(t *testing.T) {
 		r    result
 		want string
 	}{
-		"読めれば理由なし":           {r: result{out: "ok\n"}},
+		"読めれば理由なし":           {r: result{out: egressOK}},
+		"読めても、出した行が読めない":     {r: result{out: "ok\n"}, want: "出力を読めません"},
 		"GitHub の入力で落ちる古い道具": {r: result{out: "❌ promotion-egress: GH_TOKEN がありません: 入力が誤っています\n", code: 2}, want: "read の入口を持ちません"},
 		"read を知らない道具":       {r: result{out: `subcommand "read" を知りません` + "\n", code: 2}, want: "read の入口を持ちません"},
 		"読めない木":              {r: result{out: "a\nb\nc\nd\n", code: 2}, want: "読めません: b / c / d"},
@@ -508,13 +509,14 @@ func Test_readReasons(t *testing.T) {
 			t.Parallel()
 			f := okTools()
 			f.outputs["promotion-egress read"] = c.r
-			got := readReasons(f.deps(), t.TempDir(), t.TempDir(), "m", target{env: "dev", tip: "t"}, "promotion-egress")
+			got := readReasons(f.deps(), t.TempDir(), t.TempDir(), strings.Repeat("b", 40), target{env: "dev", tip: strings.Repeat("a", 40)}, "promotion-egress", wfOf(okFiles()))
+			assert.False(t, got.unchecked)
 			if c.want == "" {
-				assert.Empty(t, got)
+				assert.Empty(t, got.reasons)
 				return
 			}
-			require.Len(t, got, 1)
-			assert.Contains(t, got[0], c.want)
+			require.Len(t, got.reasons, 1)
+			assert.Contains(t, got.reasons[0], c.want)
 		})
 	}
 
@@ -522,9 +524,9 @@ func Test_readReasons(t *testing.T) {
 		t.Parallel()
 		d := okTools().deps()
 		d.exec = func(string, string, []string, ...string) (string, int, error) { return "", 0, os.ErrNotExist }
-		got := readReasons(d, t.TempDir(), t.TempDir(), "m", target{}, "x")
-		require.Len(t, got, 1)
-		assert.Contains(t, got[0], "起動できません")
+		got := readReasons(d, t.TempDir(), t.TempDir(), "m", target{}, "x", wfOf(nil))
+		require.Len(t, got.reasons, 1)
+		assert.Contains(t, got.reasons[0], "起動できません")
 	})
 }
 
@@ -546,7 +548,7 @@ func Test_report(t *testing.T) {
 		t.Parallel()
 		text, err := report([]target{a, b}, []verdict{{target: a}, {target: b, reasons: []string{"r"}}}, 1)
 		require.ErrorIs(t, err, errCompat)
-		assert.Equal(t, "promotion-compat: a x t s ok\npromotion-compat: b y t s fail\n❌ b: r\npromotion-compat: targets 2 examined 2 left-out 0 refused 0 builds 1 failed 1\n", text)
+		assert.Equal(t, "promotion-compat: a x t s ok\npromotion-compat: b y t s fail\n❌ b: r\npromotion-compat: targets 2 examined 2 left-out 0 refused 0 builds 1 failed 1 event-unchecked 0\n", text)
 	})
 
 	t.Run("すべて ok なら成功", func(t *testing.T) {
@@ -601,7 +603,7 @@ func Test_report(t *testing.T) {
 		t.Parallel()
 		text, err := report(nil, nil, 0)
 		require.ErrorIs(t, err, errEmpty)
-		assert.Equal(t, "promotion-compat: targets 0 examined 0 left-out 0 refused 0 builds 0 failed 0\n", text)
+		assert.Equal(t, "promotion-compat: targets 0 examined 0 left-out 0 refused 0 builds 0 failed 0 event-unchecked 0\n", text)
 	})
 }
 
