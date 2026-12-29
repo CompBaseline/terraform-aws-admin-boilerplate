@@ -239,6 +239,7 @@ The target itself disappears in that commit, because the language is chosen once
 | `ci-revert-plan` | [CI] apply の失敗を戻す revert のブランチを用意するかと、その範囲を決める |
 | `ci-revert-push` | [CI] ci-revert-plan が決めた範囲を revert し、GH_TOKEN で push する |
 | `hotfix-patch` | hotfixブランチ(vX.Y.Z+1)を作成して、デフォルトブランチに設定(現在のタグ基準) |
+| `pr-issue-link` | PR と Issue を Development 欄で紐付けて照合（PR=&lt;番号&gt; ISSUE=&lt;番号&gt;） |
 | `pr-plan` | Pull Request（PR=）の plan の検査（CHECK=）の job のログから、変わる resource と件数の行を出す（読み取りのみ） |
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
 | `sample-remove-paths-apply` | 取り除いた後の木を検査する検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
@@ -317,7 +318,7 @@ Formatting, lint, and tests for the Go of the operations substrate (`scripts/`).
 | `cover-gate` | 総カバレッジが下限以上かを検査 |
 | `go-fmt` | Go を整形 |
 | `go-fmt-check` | 整形済みであることを検査 |
-| `go-fuzz` | 運用機構の読み手の fuzz の対象を、それぞれ GO_FUZZ_TIME（既定 60s）ずつ走らせる（週次の go-fuzz-schedule.yaml） |
+| `go-fuzz` | 運用機構の読み手を fuzz する（GO_FUZZ_TIME 未指定なら総枠内で各対象に最大 60s） |
 | `go-lint` | Go を golangci-lint で検査 |
 | `go-test` | 運用機構のテストを実行 |
 | `go-test-cover` | カバレッジ付きでテストを実行 |

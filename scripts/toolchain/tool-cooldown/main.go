@@ -1000,6 +1000,9 @@ func goModuleAt(ctx context.Context, client *http.Client, pkg, version string) (
 	for path := pkg; strings.Contains(path, "/"); path = path[:strings.LastIndex(path, "/")] {
 		err := getJSON(ctx, client, goProxyBase+escapeModulePath(path)+"/@v/v"+version+".info", &body)
 		if err == nil {
+			if body.Time.IsZero() {
+				return time.Time{}, xerrors.Newf("%s@%s: module proxy の応答に公開時刻がありません", path, version)
+			}
 			return body.Time, nil
 		}
 		lastErr = err

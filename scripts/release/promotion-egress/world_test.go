@@ -3,9 +3,13 @@ package main
 import (
 	"encoding/json"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"scripts/lib/ghactions"
 	"scripts/lib/xerrors"
@@ -49,6 +53,8 @@ type world struct {
 	// onRuns は run の一覧を読んだ後に、onJobs は job の一覧を読んだ後に、読んだ回数を渡して呼ぶ。
 	runReads int
 	onRuns   func(w *world, n int)
+	// rowEvent は、n 回目の run の一覧の行の event を差し替える。
+	rowEvent map[int]string
 	jobReads int
 	onJobs   func(w *world, n int)
 	// pulls は、宛先の open な Pull Request の一覧の応答。nil なら testPR（head は prHead）の1件。pullsNext が空でなければ
@@ -134,12 +140,16 @@ func (w *world) runsRoute(wf string, q url.Values) (any, string, error) {
 	if q.Get("event") != "push" || q.Get("per_page") != "100" || len(q) != 4 {
 		return nil, "", xerrors.Wrapf(ghactions.ErrAPI, "想定外の問い %s", q.Encode())
 	}
+	event := "push"
+	if e, ok := w.rowEvent[w.runReads+1]; ok {
+		event = e
+	}
 	rows := []any{}
 	for _, r := range w.runs {
 		if w.workflowOf(r) != wf || w.branchOf(r) != q.Get("branch") || (r.sha != q.Get("head_sha") && !r.forced) {
 			continue
 		}
-		rows = append(rows, map[string]any{"id": r.id, "run_attempt": r.attempt, "head_sha": r.sha, "head_branch": w.branchOf(r), "event": "push", "path": ".github/workflows/" + wf, "status": r.status})
+		rows = append(rows, map[string]any{"id": r.id, "run_attempt": r.attempt, "head_sha": r.sha, "head_branch": w.branchOf(r), "event": event, "path": ".github/workflows/" + wf, "status": r.status})
 	}
 	w.runReads++
 	if w.onRuns != nil {
@@ -222,4 +232,19 @@ func (w *world) branchOf(r runRow) string {
 		return r.branch
 	}
 	return w.branch
+}
+
+// askedEvents は、読んだ URL の calls のうち、起動のイベントで絞った run の問いの `<workflow> <event>` を、重複を除き並べて返します。
+func askedEvents(t *testing.T, calls []string) []string {
+	t.Helper()
+	var out []string
+	for _, c := range calls {
+		u, err := url.Parse(c)
+		require.NoError(t, err)
+		if e := u.Query().Get("event"); e != "" {
+			out = append(out, path.Base(path.Dir(u.Path))+" "+e)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

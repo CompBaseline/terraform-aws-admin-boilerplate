@@ -26,7 +26,7 @@ CI の workflow 定義。Pull Request を止めるゲート、供給網のクー
 | 供給網の衛生の報告の送信 | 同上 | OpenSSF Scorecard の所見を code scanning へ送る <!-- github-code-security:line --> |
 | データの流れの報告 | 週次と手動 | `codeql.yaml` が `scripts/`（go）と workflow（actions）を CodeQL で解析し、所見を code scanning へ送る。解析の job は書き込みの権限を持たず、SARIF を上げる job だけが `security-events: write` を持つ。何も止めない <!-- github-code-security:line --> |
 | エージェントの設定の報告 | 週次と手動 | `agent-config-scan.yaml` が `.claude/`・`.codex/` のエージェントとスキルの定義と MCP の宣言を走査し、所見を job の要約と artifact に出す。道具に書き込みの権限を渡さない。規則を取れず走査が成り立たないときは落とす。何も止めない |
-| 読み手の fuzz | 週次と手動 | `go-fuzz-schedule.yaml` が `scripts/` の手で書いた読み手の Go の fuzz の対象を、それぞれ60秒（手動の起動では入力の秒数。1〜999秒の形だけを受け、合計は25分まで）走らせる。対象の列挙と起動は `scripts/lint/go-fuzz` が持ち、対象が0件なら落とす。失敗の入力を artifact に上げ、失敗を保守の系統へ通知する。何も止めない |
+| 読み手の fuzz | 週次と手動 | `go-fuzz-schedule.yaml` が25分の枠を `scripts/` の手で書いた読み手の Go fuzz の対象に配分し、既定では各対象を最大60秒走らせる。手動の起動では対象ごとに1〜999秒を指定でき、合計が枠を超える指定は拒む。対象の列挙と起動は `scripts/lint/go-fuzz` が持ち、対象が0件なら落とす。失敗の入力を artifact に上げ、失敗を保守の系統へ通知する。何も止めない |
 | 知識グラフの公開 | release_base のデプロイブランチと各線への push と手動 | `graphify.yaml` が Terraform の構成の知識グラフ（AST だけ。LLM の API と鍵を使わない）と生成元の情報（`provenance.json`）を artifact（`graphify-<実行の試行>`、保持90日）として上げる。走っている公開は後の push で取り消さず、ブランチごとに1つずつ公開し、待っている公開は同じブランチの後の起動（push・手動・再実行）の公開に置き換わる。何も止めず、どの gate も呼ばない。公開の step は graphify の出力をランナーのファイルへ向け、ログには失敗の1行と、知識グラフに機械の絶対パスがあったときの欄の名前・件数・最初の位置だけを、値を伏せて出す。手元の取得は `make graphify-fetch`。artifact の形は公開ブランチの側の workflow が決めるので、形を変えた後、その変更の入っていない公開ブランチ（昇格の前のデプロイブランチと、ほかの線）からは、変更が届いて公開されるまで取得できない（手動の起動もそのブランチの workflow で走るので、解けない） |
 | 構成図の公開 | 手動 | `portal.yaml` が構成図のページを作って検査する（ADR-0704）。`publish` を選ぶと、公開済みのリリースの commit からの、最初の試行に限り、ページを GitHub Pages へ公開する。選ばなければ、ページを artifact `portal-preview`（保持14日）に上げる。何も止めず、どの gate も呼ばない。workflow の形の全体は `make oidc-job-lint` が固定する。手順は [`docs/setup/release.md`](../../docs/setup/release.md) の7節 <!-- sample:line --> |
 | 上流の報告 | 週次と手動 | 宣言より新しい版や、手で写した一覧と上流とのずれを issue へ書く。何も止めない |
@@ -832,7 +832,7 @@ workload root を plan し、drift を検出する（ADR-0601 決定12）。検�
   clean と読み、`drift` で落ちた job を drift と読む。それ以外（空の result、skip、取り消し、検出の job や木の job の失敗）は
   すべて失敗である。drift を赤にするのは、outputs が届かなかった回を、緑のまま黙って消さずに失敗の通知へ倒すためである
 - **issue に出すのは root ごとの件数と run の URL だけである。** issue「Terraform Drift Report」は drift がある間は開き、
-  無くなったら閉じる。本文には、drift の集合の SHA-256 の印も置き、次の回が集合の変化を見分ける。前回の報告として読むのは、
+  無くなったら閉じる。本文には、マスクした drift の項目と件数の SHA-256 の印も置き、次の回が変化を見分ける。前回の報告として読むのは、
   題名が同じで、`GITHUB_TOKEN` で作られ（作者が `app/github-actions`）、本文が upsert-report-issue の印で始まる開いた issue だけで
   ある（`gh issue list --author` と `ci-drift-report` の両方で確かめる）。誰でも開ける issue の本文の印で通知を止めさせない。
   開いた issue の一覧が `--limit` の件数に達した回は、前回の報告を見落としうるので報告の job が落ちる。変わる resource の
@@ -1147,7 +1147,7 @@ truthy 側へ置く。
 | `codeql.yaml:analyze-actions` | 15 | 実測できる完了 run が無い（新設） <!-- github-code-security:line --> |
 | `codeql.yaml:upload` | 10 | 実測できる完了 run が無い（新設）。SARIF を上げるだけ <!-- github-code-security:line --> |
 | `agent-config-scan.yaml:scan` | 10 | 実測できる完了 run が無い（新設）。手元の走査は1分未満 |
-| `go-fuzz-schedule.yaml:go-fuzz` | 30 | 実測できる完了 run が無い（新設）。対象ごとに60秒を順に走らせる |
+| `go-fuzz-schedule.yaml:go-fuzz` | 30 | fuzz の実行に使える合計25分の枠内で対象を順に走らせる |
 | `deploy-gate-<env>.yaml:deploy-source-check-<env>` | 15 | 同上（新設） |
 | `api-budget.yaml:api-budget` | 15 | 同上（新設） |
 | `ops-migrate-<env>.yaml:apply`、`ops-migrate-<env>.yaml:verify`（6つの env） | 30 | 実測できる完了 run が無い（新設）。apply は行ごとに読み取り・記録・送信を順に行い、verify は manifest のリージョンの集合の各リージョンを 500ms 以上空けて引く。ops の role の session（3600 秒）より短く置く |
