@@ -168,9 +168,6 @@ func Test_checkCreatedBranch(t *testing.T) {
 		"承認者数だけが違う": {func(t *testing.T, r *createdRepo) {
 			r.routes["GET /repos/o/r/rulesets/9"] = ok(liveBody(t, strings.Replace(mainFixture, `"required_approving_review_count": 1`, `"required_approving_review_count": 0`, 1), 9))
 		}, "❌ ruleset: ruleset main: "},
-		"bypass_actors が応答に無い": {func(t *testing.T, r *createdRepo) {
-			r.routes["GET /repos/o/r/rulesets/9"] = ok(dropField(t, liveBody(t, mainFixture, 9), "bypass_actors"))
-		}, "を観測できません"},
 		"ruleset がまだ無い": {func(_ *testing.T, r *createdRepo) {
 			r.routes[rulesetListPath(1)] = ok(`[{"id": 7, "name": "release", "source_type": "Repository"}]`)
 		}, "宣言の ruleset が実在しません"},
@@ -192,6 +189,16 @@ func Test_checkCreatedBranch(t *testing.T) {
 			assert.NotContains(t, out, "✅")
 		})
 	}
+
+	t.Run("bypass_actors が応答に無ければ、何も消さないよう出して失敗する", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		r.routes["GET /repos/o/r/rulesets/9"] = ok(dropField(t, liveBody(t, mainFixture, 9), "bypass_actors"))
+		out, _, err := check(t, r, createdDeploy)
+		assertOnlySentinel(t, err, errUnobserved)
+		assert.Contains(t, out, "ruleset もブランチも消さないでください")
+		assert.NotContains(t, out, "次の順に消して")
+	})
 
 	for name, key := range map[string]string{
 		"更新の記録": createdActivity, "merge 済みの Pull Request": createdPulls, "run の一覧": createdRuns,

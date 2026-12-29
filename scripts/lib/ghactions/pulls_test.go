@@ -31,6 +31,14 @@ func TestMergedPulls(t *testing.T) {
 		assert.Empty(t, got)
 	})
 
+	for _, at := range []string{`false`, `""`, `{}`, `"invalid"`} {
+		t.Run("merged_at が "+at+" の行を、merge 済みと読まない", func(t *testing.T) {
+			t.Parallel()
+			_, err := MergedPulls(API{G: &fixed{body: `[{"number": 7, "merged_at": ` + at + `, "base": {"ref": "admin"}}]`}, Base: testBase}, "admin")
+			require.ErrorIs(t, err, ErrAPI)
+		})
+	}
+
 	t.Run("merged_at の無い行を、merge していないと読まない", func(t *testing.T) {
 		t.Parallel()
 		_, err := MergedPulls(API{G: &fixed{body: `[{"number": 7, "base": {"ref": "admin"}}]`}, Base: testBase}, "admin")

@@ -183,6 +183,30 @@ func TestBranchRuns(t *testing.T) {
 		})
 	}
 
+	t.Run("上限より1件少ない一覧を、最後の頁まで読む", func(t *testing.T) {
+		t.Parallel()
+		const total = maxListedRuns - 1
+		first := testBase + "/actions/runs?" + url.Values{"branch": {"admin"}, "per_page": {"100"}}.Encode()
+		g := &paged{pages: map[string]string{countURL: fmt.Sprintf(`{"total_count": %d}`, total)}, links: map[string]string{}}
+		for page, u := 0, first; page*100 < total; page++ {
+			var rows []map[string]any
+			for id := page*100 + 1; id <= min(page*100+100, total); id++ {
+				rows = append(rows, map[string]any{"id": id, "run_attempt": 1, "status": "completed", "path": ".github/workflows/a.yaml", "event": "push",
+					"head_branch": "admin", "head_sha": shaA, "created_at": "2026-12-01T00:00:00Z"})
+			}
+			b, err := json.Marshal(map[string]any{"total_count": total, "workflow_runs": rows})
+			require.NoError(t, err)
+			g.pages[u] = string(b)
+			if (page+1)*100 < total {
+				next := fmt.Sprintf("%s&page=%d", first, page+2)
+				g.links[u], u = next, next
+			}
+		}
+		got, err := BranchRuns(API{G: g, Base: testBase}, "admin")
+		require.NoError(t, err)
+		assert.Len(t, got, total)
+	})
+
 	t.Run("workflow で絞らず、ブランチの名前で問う", func(t *testing.T) {
 		t.Parallel()
 		u := testBase + "/actions/runs?" + url.Values{"branch": {"admin"}, "per_page": {"100"}}.Encode()

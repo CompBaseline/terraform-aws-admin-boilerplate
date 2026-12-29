@@ -294,7 +294,7 @@ func runBranchCheck(ctx context.Context, sub, root string, c githubClient, f run
 	if err != nil {
 		return err
 	}
-	return checkBranchRuns(a, d, out)
+	return checkBranchRuns(a, d, func(sha string) (string, error) { return applyFileAt(realGit.run, root, sha, d.Env) }, out)
 }
 
 // runDeleteRuleset は、-name と書き込みの前提を確かめてから deleteRuleset を呼びます。

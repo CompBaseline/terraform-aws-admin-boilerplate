@@ -149,7 +149,10 @@ func Test_checkBranchRuns(t *testing.T) {
 		a, err := newPromotionAPI(c, repo)
 		require.NoError(t, err)
 		var out bytes.Buffer
-		err = checkBranchRuns(a, admin, &out)
+		err = checkBranchRuns(a, admin, func(sha string) (string, error) {
+			assert.Equal(t, created.After, sha)
+			return ".github/workflows/terraform-apply.yaml", nil
+		}, &out)
 		return out.String(), err
 	}
 
@@ -169,7 +172,9 @@ func Test_checkBranchRuns(t *testing.T) {
 		assert.NotContains(t, out, "✅")
 	})
 
-	for name, runs := range map[string][]ghactions.Run{"1件も無ければ": nil, "昇格の merge のものしか無ければ": {lifeRun(2, 6, "b")}} {
+	trivy := lifeRun(3, 0, "a")
+	trivy.Path = ".github/workflows/trivy-fs.yaml"
+	for name, runs := range map[string][]ghactions.Run{"1件も無ければ": nil, "同じ作成のほかの workflow のものしか無ければ": {trivy}, "昇格の merge のものしか無ければ": {lifeRun(2, 6, "b")}} {
 		t.Run("作成の記録が在るのに、run が"+name+"、成功と言わない", func(t *testing.T) {
 			t.Parallel()
 			out, err := check(t, lifeRoutes(t, []ghactions.Activity{created, merged}, runs))

@@ -77,7 +77,7 @@ func (h HTTPGetter) Get(u string) ([]byte, string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", xerrors.Wrapf(ErrAPI, "%s: HTTP %d", u, resp.StatusCode)
 	}
-	link := resp.Header.Get("Link")
+	link := strings.Join(resp.Header.Values("Link"), ", ")
 	next := parseNext(link)
 	if next == "" && nextRel.MatchString(link) {
 		return nil, "", xerrors.Wrapf(ErrAPI, "%s: 次の頁の指定を読めません: %q", u, link)

@@ -238,6 +238,27 @@ func Test_checkCreatedBranch_moving(t *testing.T) {
 		assert.NotContains(t, out, "次の順に消して")
 	})
 
+	t.Run("merge 済みの Pull Request を、先頭より後に読み直す", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		f, c := newFakeGitHub(t, r.routes)
+		require.NoError(t, checkCreatedBranch(context.Background(), r.root, c, repo, createdDeploy, realGit, &bytes.Buffer{}))
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		last := map[string]int{}
+		for i, q := range f.requests {
+			last[q.method+" "+q.target] = i
+		}
+		assert.Greater(t, last[createdPulls], last["GET /repos/o/r/git/ref/heads/main"])
+	})
+
+	t.Run("最後の Pull Request の読み直しだけが失敗しても、何も消さないよう出す", func(t *testing.T) {
+		t.Parallel()
+		out, err := check(t, newCreatedRepo(t), map[string]fakeResponse{createdPulls: {status: http.StatusInternalServerError, body: `{}`}})
+		assertOnlySentinel(t, err, ghactions.ErrAPI)
+		assert.Contains(t, out, "ruleset もブランチも消さないでください")
+	})
+
 	t.Run("Pull Request の一覧に無くても、消える前のブランチの記録に merge が在れば、作り直しを案内しない", func(t *testing.T) {
 		t.Parallel()
 		r := newCreatedRepo(t)
@@ -330,44 +351,50 @@ func Test_syncSettings_approvers(t *testing.T) {
 
 func Test_syncSettings_patternRejected(t *testing.T) {
 	t.Parallel()
-	s := newStandup(t)
-	s.created(t)
-	s.routes[standupPattern] = fakeResponse{status: http.StatusInternalServerError, body: `{}`}
-	_, c := newFakeGitHub(t, s.routes)
-	var out bytes.Buffer
-	require.ErrorIs(t, syncSettings(context.Background(), s.root, c, repo, onlyEnvironments, &out), errHTTP)
-	assert.NotContains(t, out.String(), "作成を確かめたので")
+	t.Run("GitHub がパターンを拒めば、足したと言わない", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.created(t)
+		s.routes[standupPattern] = fakeResponse{status: http.StatusInternalServerError, body: `{}`}
+		_, c := newFakeGitHub(t, s.routes)
+		var out bytes.Buffer
+		require.ErrorIs(t, syncSettings(context.Background(), s.root, c, repo, onlyEnvironments, &out), errHTTP)
+		assert.NotContains(t, out.String(), "作成を確かめたので")
+	})
 }
 
 // Test_loadDesired_withheldEverywhere は、立ち上げ中のブランチを、その env の plan だけでなく、どの env の plan でも保留することを
 // 確かめます。plan の environment は、すべてのデプロイブランチを許す。
 func Test_loadDesired_withheldEverywhere(t *testing.T) {
 	t.Parallel()
-	root := writeRequirementRepo(t)
-	src, err := os.ReadFile(filepath.Join(root, environmentsFile)) //nolint:gosec // テストの一時ディレクトリ
-	require.NoError(t, err)
-	var rows []map[string]any
-	require.NoError(t, json.Unmarshal(src, &rows))
-	for _, r := range rows {
-		if slices.Contains(approverEnvironments("admin"), fmt.Sprint(r["name"])) {
-			r["bringing_up_reviewers"] = []string{"repository-owner"}
+	t.Run("どの env の plan も保留する", func(t *testing.T) {
+		t.Parallel()
+		root := writeRequirementRepo(t)
+		src, err := os.ReadFile(filepath.Join(root, environmentsFile)) //nolint:gosec // テストの一時ディレクトリ
+		require.NoError(t, err)
+		var rows []map[string]any
+		require.NoError(t, json.Unmarshal(src, &rows))
+		for _, r := range rows {
+			if slices.Contains(approverEnvironments("admin"), fmt.Sprint(r["name"])) {
+				r["bringing_up_reviewers"] = []string{"repository-owner"}
+			}
 		}
-	}
-	writeFile(t, root, environmentsFile, mustJSON(t, rows))
-	want, err := loadDesired(root)
-	require.NoError(t, err)
-	var withheld []string
-	for _, e := range want.Envs {
-		if e.Withheld != "" {
-			assert.Equal(t, "admin", e.Withheld, e.Name)
-			withheld = append(withheld, e.Name)
+		writeFile(t, root, environmentsFile, mustJSON(t, rows))
+		want, err := loadDesired(root)
+		require.NoError(t, err)
+		var withheld []string
+		for _, e := range want.Envs {
+			if e.Withheld != "" {
+				assert.Equal(t, "admin", e.Withheld, e.Name)
+				withheld = append(withheld, e.Name)
+			}
 		}
-	}
-	plans := make([]string, 0, len(requirementEnvs))
-	for _, env := range requirementEnvs {
-		plans = append(plans, env+"-plan")
-	}
-	assert.ElementsMatch(t, plans, withheld)
+		plans := make([]string, 0, len(requirementEnvs))
+		for _, env := range requirementEnvs {
+			plans = append(plans, env+"-plan")
+		}
+		assert.ElementsMatch(t, plans, withheld)
+	})
 }
 
 func Test_runBranchCheck_declaration(t *testing.T) {

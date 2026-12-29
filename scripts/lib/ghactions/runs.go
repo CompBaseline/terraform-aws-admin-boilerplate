@@ -215,12 +215,17 @@ func (c *pageCursor) admit(u string) error {
 	return nil
 }
 
+// pageNumber は、u の page を返します。ちょうど1つでなければ空。
 func pageNumber(u string) string {
 	parsed, err := url.Parse(u)
 	if err != nil {
 		return ""
 	}
-	return parsed.Query().Get("page")
+	pages := parsed.Query()["page"]
+	if len(pages) != 1 {
+		return ""
+	}
+	return pages[0]
 }
 
 // pageTotal は、頁の total_count（count）を返します。count か行の一覧（hasRows）が無い、または前の頁の total（初めは負）と

@@ -66,6 +66,19 @@ func TestHTTPGetter_Get(t *testing.T) {
 		})
 	}
 
+	t.Run("2つ目の Link ヘッダーの次の頁を返す", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Add("Link", `<https://x/9>; rel="last"`)
+			w.Header().Add("Link", `<https://x/2>; rel="next"`)
+			_, _ = w.Write([]byte(`{}`))
+		}))
+		t.Cleanup(srv.Close)
+		_, next, err := HTTPGetter{Client: srv.Client(), Token: "tok", Deadline: time.Now().Add(time.Minute)}.Get(srv.URL)
+		require.NoError(t, err)
+		assert.Equal(t, "https://x/2", next)
+	})
+
 	t.Run("200 でなければ読めない", func(t *testing.T) {
 		t.Parallel()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))

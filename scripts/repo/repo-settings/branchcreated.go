@@ -15,6 +15,7 @@ import (
 
 var (
 	errNotConfirmed = xerrors.New("作成したデプロイブランチが、ADR-0603 決定35 の条件を満たしません")
+	errUnobserved   = xerrors.New("ruleset に観測できない欄が在ります。管理者の資格情報で確かめてください")
 	errNoApplyFile  = xerrors.New("env の apply の workflow をちょうど1件に決められません")
 )
 
@@ -22,7 +23,7 @@ var (
 type createdFacts struct {
 	life branchLife
 	tip  string
-	// ruleset は、宣言の ruleset と実態の違いと、観測できなかった欄。
+	// ruleset は、宣言の ruleset と実態の違い。
 	ruleset []string
 	// line は、作成した commit が線の検証（と、在れば取り除きの検証）を満たさない理由。満たせば nil。
 	line      error
@@ -213,8 +214,8 @@ func applyFileOf(root, env string) (string, error) {
 }
 
 // rulesetProblems は、名前が branch の宣言の ruleset と、実態の違いを返します。通常の突合が例外として分ける承認者数の違い
-// （ADR-0603 決定7）と、読み取りの権限で観測できない欄も違いに数える —— ここで確かめた ruleset を根拠に、branch が plan の
-// environment に入る。
+// （ADR-0603 決定7）も違いに数える —— ここで確かめた ruleset を根拠に、branch が plan の environment に入る。読み取りの権限で
+// 観測できない欄が在れば errUnobserved。
 func rulesetProblems(ctx context.Context, root string, c githubClient, repo, branch string) ([]string, error) {
 	want, err := loadDesired(root)
 	if err != nil {
@@ -230,11 +231,10 @@ func rulesetProblems(ctx context.Context, root string, c githubClient, repo, bra
 		return nil, err
 	}
 	d := computeDiff(desired{Rulesets: one}, live{Rulesets: bodies})
-	out := slices.Concat(d.findings(), d.exceptions())
-	for _, u := range d.Unobserved {
-		out = append(out, u+" を観測できません。管理者の資格情報で確かめてください")
+	if len(d.Unobserved) > 0 {
+		return nil, xerrors.Wrapf(errUnobserved, "%s", strings.Join(d.Unobserved, "・"))
 	}
-	return out, nil
+	return slices.Concat(d.findings(), d.exceptions()), nil
 }
 
 // lineProblem は、commit sha が、デフォルトブランチ def の線で、昇格の head に求める検証（ADR-0603 決定31）を満たさない理由を返します。

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"slices"
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/ghactions"
@@ -11,7 +12,7 @@ import (
 
 var (
 	errNoBranchRecord = xerrors.New("デプロイブランチの更新の記録がありません（make setup-deploy-branch-create で作ってください）")
-	errNoCreationRun  = xerrors.New("いまのブランチの作成が起動した run が残っていません（ADR-0603 決定35 は残すことを求めます）")
+	errNoCreationRun  = xerrors.New("いまのブランチの作成が起動した apply の run が残っていません（ADR-0603 決定35 は残すことを求めます）")
 	errStrayRuns      = xerrors.New("いまのブランチの作成と昇格の merge のどちらにも当たらない run があります")
 )
 
@@ -81,10 +82,15 @@ func splitRuns(l branchLife, runs []ghactions.Run) lifeRuns {
 }
 
 // checkBranchRuns は、env のデプロイブランチの名前の run を読み切り、起動した更新ごとの件数を出します。どの更新にも当たらない run が
-// 1件でも在れば、それを名指して errStrayRuns。作成の run が1件も無ければ
-// errNoCreationRun。ADR-0603 決定49 の、立ち上げの承認者を外す前の確かめの材料で、外してよいかは判定しない。
-func checkBranchRuns(a ghactions.API, d branchdecl.DeployBranch, out io.Writer) error {
+// 1件でも在れば、それを名指して errStrayRuns。作成が起動した apply の run が無ければ
+// errNoCreationRun。applyFile は、作成した commit の木の、env の apply の workflow を返す。ADR-0603 決定49 の、立ち上げの承認者を外す
+// 前の確かめの材料で、外してよいかは判定しない。
+func checkBranchRuns(a ghactions.API, d branchdecl.DeployBranch, applyFile func(sha string) (string, error), out io.Writer) error {
 	l, err := readLife(a, d.Branch)
+	if err != nil {
+		return err
+	}
+	file, err := applyFile(l.created.After)
 	if err != nil {
 		return err
 	}
@@ -101,8 +107,8 @@ func checkBranchRuns(a ghactions.API, d branchdecl.DeployBranch, out io.Writer) 
 	if len(s.stray) > 0 {
 		return xerrors.Wrapf(errStrayRuns, "%s: %d 件", d.Branch, len(s.stray))
 	}
-	if len(s.created) == 0 {
-		return xerrors.Wrapf(errNoCreationRun, "%s", d.Branch)
+	if !slices.ContainsFunc(s.created, func(r ghactions.Run) bool { return r.Path == file }) {
+		return xerrors.Wrapf(errNoCreationRun, "%s: %s", d.Branch, file)
 	}
 	fmt.Fprintf(out, "✅ %s: %s の名前の run は、いまのブランチの作成と昇格の merge のものだけです\n", toolName, d.Branch)
 	return nil

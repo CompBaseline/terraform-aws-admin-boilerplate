@@ -196,7 +196,8 @@ func missingApplyJobs(root, env string) ([]string, error) {
 	var out []string
 	for _, r := range []cientry.Root{cientry.RootIdentity, cientry.RootWorkload} {
 		name := env + "-" + apply.Role(r)
-		entry := regexp.MustCompile(`\bmake\b.*\bci-` + apply.Name + `-` + regexp.QuoteMeta(env+"-"+string(r)) + `(?:\s|$)`)
+		// 入口の名前を表示するだけの行を、走らせる行と数えない。
+		entry := regexp.MustCompile(`^\s*(?:-\s+)?(?:run:\s*)?make\s+ci-` + apply.Name + `-` + regexp.QuoteMeta(env+"-"+string(r)) + `(?:\s|$)`)
 		found := false
 		for _, job := range jobs {
 			names, err := jobApplyEnvironments(job)

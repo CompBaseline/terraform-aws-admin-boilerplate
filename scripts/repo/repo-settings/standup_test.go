@@ -208,6 +208,9 @@ func Test_createDeployBranch(t *testing.T) {
 		"作る commit の木の apply の job が、入口を走らせない": {func(t *testing.T, s *standup) {
 			s.recommit(t, applyFile, mustReplace(t, standupWorkflow, "make ci-apply-x-workload", "make help"))
 		}, "environment x-apply で apply の入口を走らせる job がありません"},
+		"作る commit の木の apply の job が、入口の名前を表示するだけ": {func(t *testing.T, s *standup) {
+			s.recommit(t, applyFile, mustReplace(t, standupWorkflow, "make ci-apply-x-workload", "echo make ci-apply-x-workload"))
+		}, "environment x-apply で apply の入口を走らせる job がありません"},
 		"承認者の無い environment が在る": {envList(`{"name": "x-unlock", "protection_rules": [`+ownerReviewers+`]`, `{"name": "x-unlock", "protection_rules": []`), "environment x-unlock: 承認者が設定されていません"},
 		"ブランチが既に在る":              {route(standupBranches, `[{"name": "release/v1"}, {"name": "main"}]`), "ブランチ main が既に在ります"},
 		"前に昇格の merge を受けている":     {route(createdPulls, `[{"number": 7, "merged_at": "2026-12-02T00:00:00Z", "base": {"ref": "main"}}]`), "#7 ほか、合わせて 1 件"},
