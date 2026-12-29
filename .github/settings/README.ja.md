@@ -102,7 +102,7 @@
 - `do_not_enforce_on_create` が無いか表の値と違う、デプロイブランチの ruleset が `strict_required_status_checks_policy` を `false` と書いていない
 - `rulesets/` に、宣言の ruleset のほかの `.json` が在る（適用も突合もされず、消えたはずの保護が宣言に在るように読める）
 - `checks.json` の `plan_env` が、`env` を持つデプロイブランチの無い env を名指す（その plan がどこでも required にならない）
-- `checks.json` が、デプロイブランチの env の plan を、`from` のどの線の Pull Request でも必須としていない。その `plan_env` の検査がちょうど1件で、`required` が `true`、`contexts` がちょうど `plan-<env>-identity` と `plan-<env>-workload`、`paths` が `env/<env>/` の下の全部を覆うこと（ADR-0603 決定12）。印 `bringing_up` が付き root がどちらも無い env だけは、その検査が無いこと
+- `checks.json` が、デプロイブランチの env の plan を、`from` のどの線の Pull Request でも必須としていない。その `plan_env` の検査がちょうど1件で、`required` が `true`、`contexts` がちょうど `plan-<env>-identity` と `plan-<env>-workload`、`paths` が `env/<env>/`・`usecases/`・`modules/` の下の全部を覆うこと（ADR-0603 決定12）。印 `bringing_up` が付き root がどちらも無い env だけは、その検査が無いこと
 - キーに英小文字・数字・`_` のほかの文字が在る、またはキーが重複する（検査した値と GitHub へ送る値が食い違いうる）
 - 下の各ルールの宣言内容（承認者数、bypass の列挙、`enforcement`・`target`、空と明示した `exclude`、`integration_id`）の欠け
 

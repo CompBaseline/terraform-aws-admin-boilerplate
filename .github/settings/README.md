@@ -100,7 +100,7 @@ A person writes the files. `make repo-settings-apply` generates only two regions
 - `do_not_enforce_on_create` is missing or is not the value in the table, or the ruleset of a deploy branch does not state `strict_required_status_checks_policy` as `false`
 - `rulesets/` contains a `.json` other than the declared rulesets (it is neither applied nor reconciled, and reads as if a protection that should be gone were still declared)
 - `plan_env` in `checks.json` names an env that has no deploy branch with `env` (that plan is required nowhere)
-- `checks.json` does not require the plan of a deploy branch's env on the Pull Requests of every line in its `from`: exactly one check with that `plan_env`, `required` `true`, `contexts` of exactly `plan-<env>-identity` and `plan-<env>-workload`, and `paths` that cover everything under `env/<env>/` (ADR-0603 decision 12). Only an env marked `bringing_up` that has neither root must have no such check
+- `checks.json` does not require the plan of a deploy branch's env on the Pull Requests of every line in its `from`: exactly one check with that `plan_env`, `required` `true`, `contexts` of exactly `plan-<env>-identity` and `plan-<env>-workload`, and `paths` that cover everything under `env/<env>/`, `usecases/` and `modules/` (ADR-0603 decision 12). Only an env marked `bringing_up` that has neither root must have no such check
 - A key contains anything other than lowercase letters, digits and `_`, or is duplicated (the value checked and the value sent to GitHub could differ)
 - Missing declared content of the rules below (required approval count, bypass enumeration, `enforcement`, `target`, an explicitly empty `exclude`, `integration_id`)
 
