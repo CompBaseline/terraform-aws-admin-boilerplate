@@ -1291,10 +1291,11 @@ test_violation_workload_root_key_policy_absent if {
 
 # 記録の Bucket を置く前の段でも、宣言に残る鍵の Key Policy の欠けは落ちる。
 test_workload_root_before_the_ledger if {
+	stage := fixture.before_ledger_plan
 	rcs := [x | some x in workload_rcs; not startswith(x.address, "module.ops_ledger.")]
-	count(p.deny) == 0 with input as workload(rcs) with data.policy_plan as fixture.before_ledger_plan
+	count(p.deny) == 0 with input as workload(rcs) with data.policy_plan as stage
 	every a in [archive, "module.audit_evidence.module.access_log_key.aws_kms_key_policy.this", "module.ops_notification.module.kms.aws_kms_key_policy.this"] {
-		found := p.deny with input as workload([x | some x in rcs; x.address != a]) with data.policy_plan as fixture.before_ledger_plan
+		found := p.deny with input as workload([x | some x in rcs; x.address != a]) with data.policy_plan as stage
 		found == {sprintf("[PLAN-KMS-00] log-archive-workload: 宣言した Key Policy %s が入力にありません", [a])}
 	}
 }

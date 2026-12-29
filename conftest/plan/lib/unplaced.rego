@@ -19,7 +19,11 @@ unplaced_root(root) if {
 # address の index key。文字列の key は ] と、\ で逃がした " も含みうる。
 address_index := `(?:\[(?:[0-9]+|"(?:[^"\\]|\\.)*")\])?`
 
-address_shape := sprintf(`^(?:module\.[A-Za-z0-9_-]+%s\.)*(?:data\.)?[A-Za-z0-9_]+\.[A-Za-z0-9_-]+%s$`, [address_index, address_index])
+# Terraform の識別子。英数字のほかの文字も受ける。
+identifier := `[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}-]*`
+
+# resource か data source の address。1つ目の組は resource の型。
+address_shape := sprintf(`^(?:module\.%s%s\.)*(?:data\.)?(%s)\.%s%s$`, [identifier, address_index, identifier, identifier, address_index])
 
 # address が、names の順に入れ子にした module の下に在る。どの module の名前の後にも index key を許す。
 under_module(address, names) if {
@@ -27,9 +31,11 @@ under_module(address, names) if {
 	regex.match(concat("", array.concat(["^"], [sprintf(`module\.%s%s\.`, [n, address_index]) | some n in names])), address)
 }
 
-# address として読めない値は、外に在るとも言えないので未定義にする。
-outside_module(address, names) if {
-	is_string(address)
-	regex.match(address_shape, address)
-	not under_module(address, names)
+# 変更 rc が、names の module の外に在る。address を読めない変更は、外に在るとも言えないので未定義にする。rc.address を呼び手で
+# 取り出すと、欄の無い変更では not の式ごと未定義になり、規則が黙る。
+outside_module(rc, names) if {
+	is_string(rc.address)
+	some m in regex.find_all_string_submatch_n(address_shape, rc.address, 1)
+	not m[1] in {"module", "data"}
+	not under_module(rc.address, names)
 }

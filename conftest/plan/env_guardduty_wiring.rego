@@ -200,7 +200,7 @@ string_equals(s) := c if {
 # address を読めない変更は、受けの module の下に在るものとして数える。
 landing_not_placed if {
 	not security_root in placed_roots
-	every rc in file_of(decl.log_archive_root).contents.resource_changes { lib.outside_module(rc.address, landing_module) }
+	every rc in file_of(decl.log_archive_root).contents.resource_changes { lib.outside_module(rc, landing_module) }
 }
 
 deny contains msg if {

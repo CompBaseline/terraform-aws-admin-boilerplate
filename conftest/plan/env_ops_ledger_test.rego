@@ -657,7 +657,11 @@ marked_messages(inp) := msgs if {
 elsewhere := {"address": "module.audit_evidence.module.archive.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}}
 
 test_pass_marked_declaration_without_ledger if {
-	every rcs in [[], [elsewhere]] {
+	every rcs in [[], [elsewhere], [
+		{"address": `module.audit_evidence["a]b"].module.archive[0].aws_s3_bucket.this["c.d"]`, "type": "aws_s3_bucket"},
+		{"address": "module.別名.data.aws_region.current", "mode": "data", "type": "aws_region"},
+		{"address": "aws_s3_bucket.this", "deposed": "00000000", "type": "aws_s3_bucket", "change": {"actions": ["delete"]}},
+	]] {
 		count(marked_messages([file(d.root, rcs)])) == 0
 	}
 }
@@ -709,8 +713,8 @@ test_pass_ledger_tests_drop_the_mark if {
 }
 
 test_violation_marked_declaration_with_unreadable_change if {
-	every rc in [{"type": "aws_s3_bucket"}, {"address": 1}, {"address": ""}, {"address": " "}, "x"] {
-		fixture.has(sprintf("[PLAN-OPL-00] %s: 宣言 ops_ledger が unplaced なのに、記録の usecase の下に address の無い変更が在ります", [path]), marked_messages([file(d.root, [rc])]))
+	every rc in [{"type": "aws_s3_bucket"}, {"address": 1}, {"address": ""}, {"address": " "}, {}, "x"] {
+		marked_messages([file(d.root, [rc])]) == {placed_while_marked("address の無い変更")}
 	}
 }
 

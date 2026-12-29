@@ -141,7 +141,7 @@ deny contains msg if {
 	root_checked
 	marked
 	some rc in file.contents.resource_changes
-	not lib.outside_module(rc.address, ledger_module)
+	not lib.outside_module(rc, ledger_module)
 	msg := sprintf("[PLAN-OPL-00] %s: 宣言 ops_ledger が unplaced なのに、記録の usecase の下に %s が在ります。記録の Bucket を置く変更で unplaced を外してください", [file.path, label(rc)])
 }
 

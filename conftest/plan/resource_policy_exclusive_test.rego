@@ -548,11 +548,12 @@ test_violation_log_archive_pair_twice if {
 
 # 記録の Bucket を置く前の段でも、宣言に残る組の Policy の欠けは落ちる。
 test_workload_root_before_the_ledger if {
+	stage := fixture.before_ledger_plan
 	rcs := [x | some x in workload_created; not startswith(x.address, "module.ops_ledger.")]
-	count(gate.deny) == 0 with input as [wfile("log-archive-workload.json", rcs)] with data.policy_plan as fixture.before_ledger_plan
+	count(gate.deny) == 0 with input as [wfile("log-archive-workload.json", rcs)] with data.policy_plan as stage
 	every pr in standing_pairs {
-		msgs := gate.deny with input as [wfile("log-archive-workload.json", [x | some x in rcs; x.address != pr.policy])] with data.policy_plan as fixture.before_ledger_plan
-		fixture.has(sprintf("[PLAN-RPE-00] log-archive-workload.json: 宣言の policy_plan.workload_roots[\"log-archive-workload\"] の %s が入力にありません", [pr.policy]), msgs)
+		msgs := gate.deny with input as [wfile("log-archive-workload.json", [x | some x in rcs; x.address != pr.policy])] with data.policy_plan as stage
+		fixture.has(sprintf("[PLAN-RPE-00] log-archive-workload: 宣言の policy_plan.workload_roots[\"log-archive-workload\"] の %s が入力にありません", [pr.policy]), msgs)
 	}
 }
 

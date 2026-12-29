@@ -335,8 +335,16 @@ test_only_log_archive_placed if {
 
 elsewhere := {"address": "module.audit_evidence.module.archive.aws_s3_bucket_policy.this", "type": "aws_s3_bucket_policy", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}}
 
+# 受けの module の外に在る変更の、address の形。
+outside_shapes := [
+	{"address": `module.audit_evidence["a]b"].module.archive[0].aws_s3_bucket.this["c.d"]`, "type": "aws_s3_bucket"},
+	{"address": "module.audit_evidence.data.aws_region.current", "mode": "data", "type": "aws_region"},
+	{"address": "module.別名.data.aws_region.current", "mode": "data", "type": "aws_region"},
+	{"address": "aws_s3_bucket.this", "deposed": "00000000", "type": "aws_s3_bucket", "change": {"actions": ["delete"]}},
+]
+
 test_pass_landing_not_placed_before_security if {
-	every rcs in [[], [elsewhere]] {
+	every rcs in [[], [elsewhere], outside_shapes] {
 		count(at_stage([file(d.log_archive_root, rcs)], [d.log_archive_root], ["security"])) == 0
 	}
 }
@@ -353,6 +361,7 @@ test_violation_landing_partly_placed_before_security if {
 		{"type": "aws_s3_bucket"},
 		{"address": ""},
 		{"address": " "},
+		{"address": "module.audit_evidence.module.guardduty_landing[0]"},
 		{"address": "module.audit_evidence[0.module.guardduty_landing.aws_s3_bucket.this"},
 		"x",
 	] {
