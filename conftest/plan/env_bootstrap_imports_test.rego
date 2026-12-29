@@ -107,11 +107,11 @@ file(root, rows) := {"path": sprintf("tmp/tf-policy/env/inputs/%s.json", [root])
 
 tree(admin, log_archive, dev) := [file("env-admin-identity", admin), file("env-log-archive-identity", log_archive), file("env-dev-identity", dev), file("env-security", [])]
 
-deny_with(inp, d, env) := msgs if {
+msgs_with(inp, d, env) := msgs if {
 	msgs := p.deny with input as inp with data.policy_plan as d with data.policy_env as env
 }
 
-msgs_of(inp) := deny_with(inp, plan_decl, {})
+msgs_of(inp) := msgs_with(inp, plan_decl, {})
 
 dev_msgs(rows) := msgs_of(tree(admin_rows, log_archive_rows, rows))
 
@@ -271,13 +271,13 @@ test_violation_only_one_temporary_module if {
 test_pass_member_root_not_placed if {
 	d := json.patch(plan_decl, [{"op": "remove", "path": "/env_mock_roots/env-dev-identity"}])
 	inp := [file("env-admin-identity", array.concat(admin_rows, temporary(dev_rows, "dev"))), file("env-log-archive-identity", log_archive_rows)]
-	deny_with(inp, d, {"unplaced_envs": ["dev"]}) == set()
-	deny_with(inp, d, {"unplaced_envs": []}) == {"[PLAN-EBI-00] identity root env-dev-identity が、宣言 env_mock_roots で plan.env_bootstrap_imports を掛ける root に在りません"}
+	msgs_with(inp, d, {"unplaced_envs": ["dev"]}) == set()
+	msgs_with(inp, d, {"unplaced_envs": []}) == {"[PLAN-EBI-00] identity root env-dev-identity が、宣言 env_mock_roots で plan.env_bootstrap_imports を掛ける root に在りません"}
 }
 
 test_pass_management_only if {
 	d := json.patch(plan_decl, [{"op": "replace", "path": "/env_mock_roots", "value": {"env-admin-identity": mock_roots["env-admin-identity"]}}])
-	deny_with([file("env-admin-identity", admin_rows)], d, {"unplaced_envs": ["log-archive", "dev"]}) == set()
+	msgs_with([file("env-admin-identity", admin_rows)], d, {"unplaced_envs": ["log-archive", "dev"]}) == set()
 }
 
 says(msgs, prefix) if {
@@ -296,18 +296,18 @@ test_violation_declaration_shape if {
 		object.union(good, {"extra": 1}),
 	] {
 		d := json.patch(plan_decl, [{"op": "replace", "path": "/bootstrap_imports", "value": bad}])
-		says(deny_with(tree(admin_rows, log_archive_rows, dev_rows), d, {}), "[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の")
+		says(msgs_with(tree(admin_rows, log_archive_rows, dev_rows), d, {}), "[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の")
 	}
 }
 
 test_violation_unused_attachment if {
 	d := json.patch(plan_decl, [{"op": "add", "path": "/bootstrap_imports/attachments/gone", "value": "manage"}])
 	whole := tree(admin_rows, log_archive_rows, dev_rows)
-	deny_with(whole, d, {"unplaced_envs": []}) == {"[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の attachments の gone が、どのメンバーの root にも在りません"}
+	msgs_with(whole, d, {"unplaced_envs": []}) == {"[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の attachments の gone が、どのメンバーの root にも在りません"}
 	unplaced := json.patch(d, [{"op": "remove", "path": "/env_mock_roots/env-dev-identity"}])
-	deny_with([whole[0], whole[1]], unplaced, {"unplaced_envs": ["dev"]}) == set()
+	msgs_with([whole[0], whole[1]], unplaced, {"unplaced_envs": ["dev"]}) == set()
 	undeclared := json.patch(unplaced, [{"op": "remove", "path": "/deployment_identity_wildcard_allows/root_values/env-dev-identity"}])
-	deny_with([whole[0], whole[1]], undeclared, {"unplaced_envs": ["dev"]}) == set()
+	msgs_with([whole[0], whole[1]], undeclared, {"unplaced_envs": ["dev"]}) == set()
 }
 
 # 払い出しの attachment は ID を照らさないので、行が在っても使われない。
@@ -317,12 +317,12 @@ test_violation_provisioned_attachment_declared if {
 		{"op": "add", "path": "/bootstrap_imports/attachments/service_manage", "value": "service_manage"},
 		{"op": "add", "path": "/service_provisioning/resources/-", "value": address},
 	])
-	deny_with(tree(admin_rows, log_archive_rows, array.concat(dev_rows, [created(address)])), d, {"unplaced_envs": []}) == {"[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の attachments の service_manage が、どのメンバーの root にも在りません"}
+	msgs_with(tree(admin_rows, log_archive_rows, array.concat(dev_rows, [created(address)])), d, {"unplaced_envs": []}) == {"[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の attachments の service_manage が、どのメンバーの root にも在りません"}
 }
 
 test_violation_root_without_this_package if {
 	d := json.patch(plan_decl, [{"op": "replace", "path": "/env_mock_roots/env-dev-identity/namespaces", "value": ["plan.env_other"]}])
-	deny_with(tree(admin_rows, log_archive_rows, dev_rows), d, {}) == {"[PLAN-EBI-00] identity root env-dev-identity が、宣言 env_mock_roots で plan.env_bootstrap_imports を掛ける root に在りません"}
+	msgs_with(tree(admin_rows, log_archive_rows, dev_rows), d, {}) == {"[PLAN-EBI-00] identity root env-dev-identity が、宣言 env_mock_roots で plan.env_bootstrap_imports を掛ける root に在りません"}
 }
 
 test_violation_management_without_resources if {
