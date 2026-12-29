@@ -980,7 +980,7 @@ jobs:
         if: steps.tree.outputs.stage == 'complete'
         run: make -k tf-validate tf-test check-plan-expected TF_ROOTS=env/admin/identity RUNNER_MODE=host
 
-      # 開始の木から作った段1 の木は、conftest/ が開始の木と同じ（上の照合）で、Rego のテストは job policy が走らせる。置いた env の在る木は、ほかに見る job が無い。
+      # 開始の木から作った段1 の木は、conftest/ が開始の木と同じ（上の照合）で、Rego のテストは job policy が、実行者の名前を入れた decl.json で走らせる。置いた env の在る木は、ほかに見る job が無い。
       - name: Apply the Policy to the plans
         if: steps.tree.outputs.stage == 'complete' && matrix.keep == ''
         run: make tf-policy-eval RUNNER_MODE=host
