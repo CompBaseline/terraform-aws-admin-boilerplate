@@ -205,6 +205,18 @@ func Test_remoteBranches(t *testing.T) {
 
 	_, err = remoteBranches(refsDeps(sha1s+"\trefs/heads/admin\n", os.ErrClosed, "", nil), "")
 	require.ErrorIs(t, err, errRemote, "行を返していても、失敗した読み取りは使わない")
+
+	for name, out := range map[string]string{
+		"0件": "",
+		"正常な行の後に読めない行が在る": sha1s + "\trefs/heads/admin\nwarning: x\n",
+		"正常な行の後が途中で切れている": sha1s + "\trefs/heads/admin\n" + sha2s,
+	} {
+		t.Run(name+"なら errRemote", func(t *testing.T) {
+			t.Parallel()
+			_, err := remoteBranches(refsDeps(out, nil, "", nil), "")
+			require.ErrorIs(t, err, errRemote)
+		})
+	}
 }
 
 func Test_localBranches(t *testing.T) {
@@ -215,6 +227,18 @@ func Test_localBranches(t *testing.T) {
 
 	_, err = localBranches(refsDeps("", nil, "", os.ErrPermission), "")
 	require.ErrorIs(t, err, errRemote)
+
+	for name, out := range map[string]string{
+		"0件": "",
+		"正常な行の後に読めない行が在る": sha1s + " refs/remotes/origin/admin\nwarning: x\n",
+		"正常な行の後が途中で切れている": sha1s + " refs/remotes/origin/admin\n" + sha2s,
+	} {
+		t.Run(name+"なら errRemote", func(t *testing.T) {
+			t.Parallel()
+			_, err := localBranches(refsDeps("", nil, out, nil), "")
+			require.ErrorIs(t, err, errRemote)
+		})
+	}
 }
 
 func Test_orNone(t *testing.T) {
