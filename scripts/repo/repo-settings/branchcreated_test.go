@@ -198,7 +198,7 @@ func Test_checkCreatedBranch(t *testing.T) {
 		"先頭": "GET /repos/" + repo + "/git/ref/heads/main", "デフォルトブランチ": "GET /repos/" + repo,
 		"線の検証の run": "line",
 	} {
-		t.Run(name+"を読めなければ、満たさないとも作り直せとも言わずに失敗する", func(t *testing.T) {
+		t.Run(name+"を読めなければ、満たさないとも作り直せとも言わず、何も消さないよう出して失敗する", func(t *testing.T) {
 			t.Parallel()
 			r := newCreatedRepo(t)
 			if key == "line" {
@@ -208,7 +208,9 @@ func Test_checkCreatedBranch(t *testing.T) {
 			}
 			out, _, err := check(t, r, createdDeploy)
 			assertOnlySentinel(t, err, ghactions.ErrAPI)
-			assert.Empty(t, out)
+			assert.Contains(t, out, "ruleset もブランチも消さないでください")
+			assert.NotContains(t, out, "❌")
+			assert.NotContains(t, out, "次の順に消して")
 		})
 	}
 
@@ -230,10 +232,9 @@ func Test_checkCreatedBranch(t *testing.T) {
 		assertOnlySentinel(t, err, errNoBranchRecord)
 	})
 
-	t.Run("env の apply の workflow が木に無ければ、GitHub に問わずに失敗する", func(t *testing.T) {
+	t.Run("env の apply の workflow が、作成した commit の木に無ければ失敗する", func(t *testing.T) {
 		t.Parallel()
-		_, f, err := check(t, newCreatedRepo(t), branchdecl.DeployBranch{Branch: "main", Env: "y"})
+		_, _, err := check(t, newCreatedRepo(t), branchdecl.DeployBranch{Branch: "main", Env: "y"})
 		assertOnlySentinel(t, err, errNoApplyFile)
-		assert.Zero(t, requestCount(f))
 	})
 }

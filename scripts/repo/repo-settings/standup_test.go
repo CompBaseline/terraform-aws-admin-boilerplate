@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,7 +30,7 @@ const (
     runs-on: ubuntu-24.04
     environment: x-apply
     steps:
-      - run: make ci-apply
+      - run: make ci-apply-x-workload
 `
 	standupBranches = "GET /repos/o/r/branches?per_page=100"
 	standupTip      = "GET /repos/o/r/git/ref/heads/release/v1"
@@ -200,10 +201,16 @@ func Test_createDeployBranch(t *testing.T) {
 			gitT(t, s.root, "commit", "-q", "-m", "drop")
 			s.at(t, gitT(t, s.root, "rev-parse", "HEAD"))
 		}, "root env/x/ がありません"},
-		"作る commit の木に workload の apply の job が無い": {func(t *testing.T, s *standup) { s.recommit(t, applyFile, applyWorkflowFixture) }, "environment x-apply を使う apply の job がありません"},
-		"承認者の無い environment が在る":                   {envList(`{"name": "x-unlock", "protection_rules": [`+ownerReviewers+`]`, `{"name": "x-unlock", "protection_rules": []`), "environment x-unlock: 承認者が設定されていません"},
-		"ブランチが既に在る":                                {route(standupBranches, `[{"name": "release/v1"}, {"name": "main"}]`), "ブランチ main が既に在ります"},
-		"前に昇格の merge を受けている":                       {route(createdPulls, `[{"number": 7, "merged_at": "2026-12-02T00:00:00Z", "base": {"ref": "main"}}]`), "#7 ほか、合わせて 1 件"},
+		"作る commit の木に workload の apply の job が無い": {func(t *testing.T, s *standup) { s.recommit(t, applyFile, applyWorkflowFixture) }, "environment x-apply で apply の入口を走らせる job がありません"},
+		"作る commit の木に identity の apply の job が無い": {func(t *testing.T, s *standup) {
+			s.recommit(t, applyFile, mustReplace(t, standupWorkflow, "    environment: x-apply-identity\n", "    environment: x-apply\n"))
+		}, "environment x-apply-identity で apply の入口を走らせる job がありません"},
+		"作る commit の木の apply の job が、入口を走らせない": {func(t *testing.T, s *standup) {
+			s.recommit(t, applyFile, mustReplace(t, standupWorkflow, "make ci-apply-x-workload", "make help"))
+		}, "environment x-apply で apply の入口を走らせる job がありません"},
+		"承認者の無い environment が在る": {envList(`{"name": "x-unlock", "protection_rules": [`+ownerReviewers+`]`, `{"name": "x-unlock", "protection_rules": []`), "environment x-unlock: 承認者が設定されていません"},
+		"ブランチが既に在る":              {route(standupBranches, `[{"name": "release/v1"}, {"name": "main"}]`), "ブランチ main が既に在ります"},
+		"前に昇格の merge を受けている":     {route(createdPulls, `[{"number": 7, "merged_at": "2026-12-02T00:00:00Z", "base": {"ref": "main"}}]`), "#7 ほか、合わせて 1 件"},
 		"前のブランチの run が残っている": {func(t *testing.T, s *standup) {
 			run := lifeRun(9, 0, "a")
 			run.HeadBranch = "main"
@@ -241,7 +248,11 @@ func Test_createDeployBranch(t *testing.T) {
 			s := newStandup(t)
 			delete(s.routes, key)
 			_, f, err := create(t, s, "x", nil)
-			require.Error(t, err)
+			want := ghactions.ErrAPI
+			if slices.Contains([]string{envListPath(1), rulesetListPath(1), "GET " + pagedPath("/repos/o/r/rules/branches/main", 1)}, key) {
+				want = errNotFound
+			}
+			require.ErrorIs(t, err, want)
 			require.NotErrorIs(t, err, errNotReady)
 			assert.Empty(t, f.writes())
 		})
@@ -259,13 +270,14 @@ func Test_createDeployBranch(t *testing.T) {
 	for name, c := range map[string]struct{ key, body, want string }{
 		"デフォルトブランチの先頭が進めば": {standupTip, `{"object": {"sha": "` + strings.Repeat("b", 40) + `", "type": "commit"}}`, "へ変わりました"},
 		"ブランチが作られれば":       {standupBranches, `[{"name": "release/v1"}, {"name": "main"}]`, "ブランチ main が作られました"},
-		"承認者が外れれば":         {envListPath(1), "live", "承認者が設定されていません"},
+		"承認者が外れれば":         {envListPath(1), "", "承認者が設定されていません"},
+		"plan がブランチを許せば":   {policyPath("x-plan", 1), "", "作る前のブランチ main を既に許しています"},
 	} {
 		t.Run("書く直前に"+name+"、何も書かずに errMoved", func(t *testing.T) {
 			t.Parallel()
 			body := c.body
-			if body == "live" {
-				body = liveRoutes(t)[envListPath(1)].body
+			if body == "" {
+				body = liveRoutes(t)[c.key].body
 			}
 			_, f, err := create(t, newStandup(t), "x", map[string]fakeResponse{c.key: ok(body)})
 			require.ErrorIs(t, err, errMoved)
@@ -419,6 +431,11 @@ func Test_syncSettings_bringingUp(t *testing.T) {
 			s.routes[envListPath(1)] = ok(mustReplace(t, s.routes[envListPath(1)].body, `{"name": "copilot", "protection_rules": [], "can_admins_bypass": false`, `{"name": "copilot", "protection_rules": [], "can_admins_bypass": true`))
 			s.routes["PUT /repos/o/r/environments/copilot"] = ok(`{}`)
 			_, f, err := syncOnly(t, s, onlyEnvironments)
+			want := errNotConfirmed
+			if name == "更新の記録を読めない" {
+				want = ghactions.ErrAPI
+			}
+			require.ErrorIs(t, err, want)
 			require.ErrorContains(t, err, "main を x-plan のパターンへ足していません")
 			assert.Equal(t, []string{"PUT /repos/o/r/environments/copilot"}, targets(f.writes()))
 		})
@@ -659,11 +676,17 @@ func Test_loadDesired_bringingUp(t *testing.T) {
 		return reviewed, withheld
 	}
 
-	reviewed, withheld := load(t, named(t, environmentsFixture, standupApprovers...))
-	assert.ElementsMatch(t, append([]string{"x-ops-approve"}, standupApprovers...), reviewed)
-	assert.Equal(t, []string{"x-plan main"}, withheld)
+	t.Run("名指しが在れば、立ち上げの承認者を足し、plan のパターンを保留する", func(t *testing.T) {
+		t.Parallel()
+		reviewed, withheld := load(t, named(t, environmentsFixture, standupApprovers...))
+		assert.ElementsMatch(t, append([]string{"x-ops-approve"}, standupApprovers...), reviewed)
+		assert.Equal(t, []string{"x-plan main"}, withheld)
+	})
 
-	reviewed, withheld = load(t, environmentsFixture)
-	assert.Equal(t, []string{"x-ops-apply", "x-ops-approve"}, reviewed)
-	assert.Empty(t, withheld)
+	t.Run("名指しが無ければ、常設の承認者だけが残る", func(t *testing.T) {
+		t.Parallel()
+		reviewed, withheld := load(t, environmentsFixture)
+		assert.Equal(t, []string{"x-ops-apply", "x-ops-approve"}, reviewed)
+		assert.Empty(t, withheld)
+	})
 }

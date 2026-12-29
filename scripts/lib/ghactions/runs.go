@@ -3,6 +3,7 @@ package ghactions
 import (
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -98,18 +99,29 @@ func Runs(a API, workflow string, q url.Values) ([]Run, error) {
 
 // BranchRuns は、名前が branch のブランチの、すべての workflow の run の一覧を返します。読み切れない応答の扱いは [Runs] と同じで、
 // 加えて、ブランチか head の sha か起動のイベントか作成の時刻の欠けた行も失敗にする。ブランチが消えていても、その名前の run を
-// 返す。GitHub が1つの問いに返すのは maxListedRuns 件までで、それを超える一覧は [ErrAPI]。
+// 返す。GitHub が1つの問いに返すのは maxListedRuns 件までで、それに届く一覧と、先に読んだ件数と違う
+// 一覧は [ErrAPI]。
 func BranchRuns(a API, branch string) ([]Run, error) {
 	var head runsPage
 	if _, err := a.Page(a.Base+"/actions/runs?"+url.Values{"branch": {branch}, "per_page": {"1"}}.Encode(), &head); err != nil {
 		return nil, err
 	}
-	if head.TotalCount != nil && *head.TotalCount > maxListedRuns {
-		return nil, xerrors.Wrapf(ErrAPI, "%s の run が %d 件在り、GitHub が返す上限 %d 件を超えるので読み切れません", branch, *head.TotalCount, maxListedRuns)
+	if head.TotalCount == nil {
+		return nil, xerrors.Wrapf(ErrAPI, "%s の run の件数がありません", branch)
 	}
-	return listRuns(a, "/actions/runs?", url.Values{"branch": {branch}}, func(r Run) bool {
+	if *head.TotalCount >= maxListedRuns {
+		return nil, xerrors.Wrapf(ErrAPI, "%s の run が %d 件在り、GitHub が返す上限 %d 件に届くので読み切れません", branch, *head.TotalCount, maxListedRuns)
+	}
+	all, err := listRuns(a, "/actions/runs?", url.Values{"branch": {branch}}, func(r Run) bool {
 		return r.Path != "" && r.HeadBranch == branch && FullSHA.MatchString(r.HeadSHA) && r.Event != "" && !r.CreatedAt.IsZero()
 	})
+	if err != nil {
+		return nil, err
+	}
+	if len(all) != *head.TotalCount {
+		return nil, xerrors.Wrapf(ErrAPI, "%s の run の件数が、読む間に %d 件から %d 件へ変わりました", branch, *head.TotalCount, len(all))
+	}
+	return all, nil
 }
 
 // listRuns は、run の一覧 rel（`?` で終わる）を問い q で読み切ります。accept が偽の行は、欠けた行とする。
@@ -183,7 +195,7 @@ func newPageCursor(a API, rel string, q url.Values) *pageCursor {
 }
 
 // admit は、u が同じ一覧（GitHub が返す /repositories/<id>/ の形を含む）のまだ読んでいない頁であることを確かめ、読んだ
-// 印を付けます。そうでなければ [ErrAPI]。
+// 印を付けます。そうでないか、番号で送る一覧で頁が飛べば [ErrAPI]。
 func (c *pageCursor) admit(u string) error {
 	if c.idPrefix == "" && c.a.Root != "" && strings.HasPrefix(u, c.a.Root+"/repositories/") {
 		b, err := c.a.IDBase()
@@ -196,8 +208,19 @@ func (c *pageCursor) admit(u string) error {
 	if c.visited[u] || !same {
 		return xerrors.Wrapf(ErrAPI, "%s の次の頁の URL を使えません: %s", c.path, u)
 	}
+	if want := len(c.visited) + 1; c.key == "page" && want > 1 && pageNumber(u) != strconv.Itoa(want) {
+		return xerrors.Wrapf(ErrAPI, "%s の次の頁が %d 頁目ではありません: %s", c.path, want, u)
+	}
 	c.visited[u] = true
 	return nil
+}
+
+func pageNumber(u string) string {
+	parsed, err := url.Parse(u)
+	if err != nil {
+		return ""
+	}
+	return parsed.Query().Get("page")
 }
 
 // pageTotal は、頁の total_count（count）を返します。count か行の一覧（hasRows）が無い、または前の頁の total（初めは負）と

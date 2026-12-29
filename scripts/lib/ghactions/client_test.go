@@ -42,6 +42,30 @@ func TestHTTPGetter_Get(t *testing.T) {
 		assert.Equal(t, "https://x/2", next)
 	})
 
+	for link, readable := range map[string]bool{
+		`<https://x/2>; rel=next`:                               false,
+		`<https://x/2>; rel='next'`:                             false,
+		`<https://x/2>; rel="prev next"`:                        false,
+		`<https://x/2>; title="a"; rel="next"`:                  false,
+		`<https://x/1>; rel="prev", <https://x/9>; rel="first"`: true,
+	} {
+		t.Run("次の頁の指定 "+link+" を、読めないなら最後の頁と読まない", func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Link", link)
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			t.Cleanup(srv.Close)
+			_, next, err := HTTPGetter{Client: srv.Client(), Token: "tok", Deadline: time.Now().Add(time.Minute)}.Get(srv.URL)
+			assert.Empty(t, next)
+			if readable {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, ErrAPI)
+		})
+	}
+
 	t.Run("200 でなければ読めない", func(t *testing.T) {
 		t.Parallel()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))

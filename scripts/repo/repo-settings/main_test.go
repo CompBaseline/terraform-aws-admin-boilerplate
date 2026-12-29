@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: x-apply-identity
     steps:
-      - run: make ci-apply
+      - run: make ci-apply-x-identity
 `
 	identityRootFixture = `module "deployment_identity" {
   source = "../../../usecases/deployment-identity"

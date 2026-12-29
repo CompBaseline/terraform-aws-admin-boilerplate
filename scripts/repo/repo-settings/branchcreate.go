@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/bringup"
+	"scripts/lib/cientry"
 	"scripts/lib/ghactions"
 	"scripts/lib/workflow"
 	"scripts/lib/xerrors"
@@ -159,7 +161,7 @@ func treeProblems(run func(dir string, args ...string) (string, error), root, sh
 		return nil, xerrors.Wrapf(err, "%s の木", sha)
 	}
 	for _, name := range missing {
-		out = append(out, fmt.Sprintf("%s の木に、environment %s を使う apply の job がありません", sha, name))
+		out = append(out, fmt.Sprintf("%s の木に、environment %s で apply の入口を走らせる job がありません", sha, name))
 	}
 	return out, nil
 }
@@ -175,8 +177,8 @@ func holdsTerraform(run func(dir string, args ...string) (string, error), root, 
 	}), nil
 }
 
-// missingApplyJobs は、env の root ごとの apply の environment のうち、root の木の env の apply の workflow のどの job も使わない
-// ものを返します。その workflow がちょうど1件でなければ errNoApplyFile。
+// missingApplyJobs は、env の root ごとの apply の environment のうち、root の木の env の apply の workflow に、それを使って、その root の
+// apply の入口を走らせる job が無いものを返します。その workflow がちょうど1件でなければ errNoApplyFile。
 func missingApplyJobs(root, env string) ([]string, error) {
 	file, err := applyFileOf(root, env)
 	if err != nil {
@@ -186,17 +188,24 @@ func missingApplyJobs(root, env string) ([]string, error) {
 	if err != nil {
 		return nil, xerrors.Wrapf(err, readFailedFormat, file)
 	}
-	var used []string
-	for _, job := range workflow.SplitJobs(string(src)).Jobs {
-		names, err := jobApplyEnvironments(job)
-		if err != nil {
-			return nil, err
-		}
-		used = append(used, names...)
+	apply, ok := cientry.Lookup(cientry.Apply)
+	if !ok {
+		return nil, errKindSplit
 	}
+	jobs := workflow.SplitJobs(string(src)).Jobs
 	var out []string
-	for _, role := range approverRoles(env) {
-		if name := env + "-" + role; isApplySuffix("-"+role) && !slices.Contains(used, name) {
+	for _, r := range []cientry.Root{cientry.RootIdentity, cientry.RootWorkload} {
+		name := env + "-" + apply.Role(r)
+		entry := regexp.MustCompile(`\bmake\b.*\bci-` + apply.Name + `-` + regexp.QuoteMeta(env+"-"+string(r)) + `(?:\s|$)`)
+		found := false
+		for _, job := range jobs {
+			names, err := jobApplyEnvironments(job)
+			if err != nil {
+				return nil, err
+			}
+			found = found || (slices.Contains(names, name) && hasEntry(job, entry))
+		}
+		if !found {
 			out = append(out, name)
 		}
 	}
@@ -277,32 +286,35 @@ func targetingRulesets(ctx context.Context, c githubClient, repo, branch string)
 	}
 	seen := map[int64]bool{}
 	for page := 1; ; page++ {
-		var rules []struct {
+		var rules *[]struct {
 			RulesetID int64 `json:"ruleset_id"`
 		}
 		if err := c.do(ctx, http.MethodGet, pagedPath(reposPrefix+repo+"/rules/branches/"+escapeSegments(branch), page), nil, &rules); err != nil {
 			return nil, err
 		}
-		for _, r := range rules {
+		if rules == nil {
+			return nil, xerrors.Wrapf(errUnexpectedResponse, "%s に効く規則の一覧が null です", branch)
+		}
+		for _, r := range *rules {
 			if !seen[r.RulesetID] {
 				seen[r.RulesetID] = true
 				out = append(out, fmt.Sprintf("ruleset %d の規則が、作る前の %s に効いています", r.RulesetID, branch))
 			}
 		}
-		if len(rules) < perPage {
+		if len(*rules) < perPage {
 			return out, nil
 		}
 	}
 }
 
-// checkUnmoved は、書く直前に、デフォルトブランチとその先頭、ブランチが無いこと、承認者を読み直します。変わっていれば errMoved ——
-// 確かめていない commit へ差し替えない。
+// checkUnmoved は、書く直前に、デフォルトブランチとその先頭、ブランチが無いこと、承認者、plan の environment を
+// 読み直します。変わっていれば errMoved —— 確かめていない commit へ差し替えない。
 func checkUnmoved(ctx context.Context, c githubClient, repo string, a ghactions.API, want desired, src createSource) error {
-	envs, err := fetchEnvironments(ctx, c, repo)
+	p, err := environmentProblems(ctx, c, repo, want)
 	if err != nil {
 		return err
 	}
-	if p := approverProblems(want, envs); len(p) > 0 {
+	if len(p) > 0 {
 		return xerrors.Wrapf(errMoved, "%s", strings.Join(p, "; "))
 	}
 	present, err := branchPresent(a, want.BringingUp.Branch)

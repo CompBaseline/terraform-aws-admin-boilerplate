@@ -172,14 +172,14 @@ func TestBranchRuns(t *testing.T) {
 
 	countURL := testBase + "/actions/runs?" + url.Values{"branch": {"admin"}, "per_page": {"1"}}.Encode()
 
-	for total, readable := range map[int]bool{maxListedRuns: true, maxListedRuns + 1: false} {
+	for total, readable := range map[int]bool{maxListedRuns - 1: true, maxListedRuns: false} {
 		t.Run(fmt.Sprintf("%d 件の一覧を読み始めるかを、先に件数で決める", total), func(t *testing.T) {
 			t.Parallel()
 			g := &paged{pages: map[string]string{countURL: fmt.Sprintf(`{"total_count": %d}`, total)}}
 			_, err := BranchRuns(API{G: g, Base: testBase}, "admin")
 			require.ErrorIs(t, err, ErrAPI)
 			assert.Equal(t, readable, len(g.calls) == 2)
-			assert.Equal(t, !readable, strings.Contains(err.Error(), "上限 1000 件を超える"))
+			assert.Equal(t, !readable, strings.Contains(err.Error(), "上限 1000 件に届く"))
 		})
 	}
 
@@ -199,6 +199,15 @@ func TestBranchRuns(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
+
+	listURL := testBase + "/actions/runs?" + url.Values{"branch": {"admin"}, "per_page": {"100"}}.Encode()
+	for name, count := range map[string]string{"先に読んだ件数が一覧と違えば": `{"total_count": 1}`, "先に読む件数が無ければ": `{}`} {
+		t.Run(name+"、0件の一覧を0件と読まない", func(t *testing.T) {
+			t.Parallel()
+			_, err := BranchRuns(API{G: &paged{pages: map[string]string{countURL: count, listURL: `{"total_count": 0, "workflow_runs": []}`}}, Base: testBase}, "admin")
+			require.ErrorIs(t, err, ErrAPI)
+		})
+	}
 
 	t.Run("件数が total_count に届かなければ読み切れない", func(t *testing.T) {
 		t.Parallel()

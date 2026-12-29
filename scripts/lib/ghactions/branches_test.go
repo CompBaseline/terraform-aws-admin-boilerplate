@@ -27,6 +27,7 @@ func TestBranchNames(t *testing.T) {
 		"2頁目に行が無い":   {pages: map[string]string{first: `[{"name": "main"}]`, next: `[]`}, links: map[string]string{first: next}},
 		"名前が無い":      {pages: map[string]string{first: `[{}]`}},
 		"同じ名前が2回現れる": {pages: map[string]string{first: `[{"name": "main"}]`, next: `[{"name": "main"}]`}, links: map[string]string{first: next}},
+		"頁が飛ぶ":       {pages: map[string]string{first: `[{"name": "main"}]`, first + "&page=3": `[{"name": "x"}]`}, links: map[string]string{first: first + "&page=3"}},
 		"別の一覧へ移る":    {pages: map[string]string{first: `[{"name": "main"}]`}, links: map[string]string{first: testBase + "/tags?per_page=100"}},
 	} {
 		t.Run(name+"なら、読めた分を返さずに失敗する", func(t *testing.T) {

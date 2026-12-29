@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -67,7 +68,7 @@ func (f createdFacts) problems() []string {
 
 // checkCreatedBranch は、d のデプロイブランチが、作成し、ruleset を適用した後の条件（ADR-0603 決定35）を満たすことを、読み取りだけで
 // 確かめます。満たさなければ、満たさない条件のすべてと、作り直してよいかを出して errNotConfirmed。読み切れないものが在れば、
-// 満たさないとは言わずに、その誤りを返す。
+// 満たさないとは言わずに、何も消さないよう出して、その誤りを返す。
 //
 // 線の検証は root の clone の git の object も読むので、呼び手は先に fetch しておく。
 func checkCreatedBranch(ctx context.Context, root string, c githubClient, repo string, d branchdecl.DeployBranch, ops gitOps, out io.Writer) error {
@@ -84,6 +85,9 @@ func checkCreatedBranch(ctx context.Context, root string, c githubClient, repo s
 func confirmCreated(ctx context.Context, root string, c githubClient, repo string, d branchdecl.DeployBranch, ops gitOps, out io.Writer) (string, error) {
 	f, err := readCreatedFacts(ctx, root, c, repo, d, ops)
 	if err != nil {
+		if !errors.Is(err, errNoBranchRecord) {
+			fmt.Fprintf(out, "読み切れないものが在るので、%s を作り直してよいかは決められません。ruleset もブランチも消さないでください\n", d.Branch)
+		}
 		return "", err
 	}
 	problems := f.problems()
@@ -127,9 +131,6 @@ func readCreatedFacts(ctx context.Context, root string, c githubClient, repo str
 	if err != nil {
 		return f, err
 	}
-	if f.applyFile, err = applyFileOf(root, d.Env); err != nil {
-		return f, err
-	}
 	if f.life, err = readLife(a, d.Branch); err != nil {
 		return f, err
 	}
@@ -150,14 +151,31 @@ func readCreatedFacts(ctx context.Context, root string, c githubClient, repo str
 	if f.line, err = lineProblem(root, a, d, def, f.life.created.After, ops); err != nil {
 		return f, err
 	}
+	if f.applyFile, err = applyFileAt(ops.run, root, f.life.created.After, d.Env); err != nil {
+		return f, err
+	}
 	runs, err := ghactions.BranchRuns(a, d.Branch)
 	if err != nil {
 		return f, err
 	}
 	f.runs = splitRuns(f.life, runs)
 	// 先頭は最後に読む。ほかを読む間の更新は、activity に現れなくても、作成した commit との違いとして出る。
-	f.tip, err = ghactions.Tip(a, d.Branch)
+	if f.tip, err = ghactions.Tip(a, d.Branch); err != nil {
+		return f, err
+	}
+	// 読む間に最初の昇格が merge されると、先頭が違う理由は昇格で、作り直しを案内してはいけない。
+	f.pulls, err = ghactions.MergedPulls(a, d.Branch)
 	return f, err
+}
+
+// applyFileAt は、[applyFileOf] を commit sha の木で求めます。手元の木では、その後の改名で、作成の run と名前が合わない。
+func applyFileAt(run func(dir string, args ...string) (string, error), root, sha, env string) (string, error) {
+	tree, cleanup, err := commitRoot(run, root, sha, trustedFiles)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	return applyFileOf(tree, env)
 }
 
 func readLife(a ghactions.API, branch string) (branchLife, error) {

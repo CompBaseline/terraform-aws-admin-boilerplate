@@ -31,6 +31,12 @@ func TestMergedPulls(t *testing.T) {
 		assert.Empty(t, got)
 	})
 
+	t.Run("merged_at の無い行を、merge していないと読まない", func(t *testing.T) {
+		t.Parallel()
+		_, err := MergedPulls(API{G: &fixed{body: `[{"number": 7, "base": {"ref": "admin"}}]`}, Base: testBase}, "admin")
+		require.ErrorIs(t, err, ErrAPI)
+	})
+
 	t.Run("2頁目を読めなければ、読めた分を返さない", func(t *testing.T) {
 		t.Parallel()
 		g := &paged{pages: map[string]string{first: "[" + closed + "]"}, links: map[string]string{first: next}}

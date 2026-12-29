@@ -105,6 +105,16 @@ func Test_splitRuns(t *testing.T) {
 		assert.Equal(t, []int64{3, 5, 6, 7, 8}, runIDs(got.stray))
 	})
 
+	t.Run("前の commit へ戻す更新の run は、sha が同じ作成や merge の run に数えない", func(t *testing.T) {
+		t.Parallel()
+		back := branchLife{created: lifeAct(10, ghactions.ActivityCreation, "0", "a"), updates: []ghactions.Activity{
+			lifeAct(20, ghactions.ActivityMerge, "a", "b"), lifeAct(30, "push", "b", "a"), lifeAct(40, ghactions.ActivityMerge, "a", "b"), lifeAct(50, "push", "b", "b")}}
+		got := splitRuns(back, []ghactions.Run{lifeRun(1, 11, "a"), lifeRun(2, 31, "a"), lifeRun(3, 21, "b"), lifeRun(4, 41, "b"), lifeRun(5, 51, "b")})
+		assert.Equal(t, []int64{1}, runIDs(got.created))
+		assert.Equal(t, []int64{3, 4}, runIDs(got.promoted))
+		assert.Equal(t, []int64{2, 5}, runIDs(got.stray))
+	})
+
 	t.Run("run が無ければ、どれも空", func(t *testing.T) {
 		t.Parallel()
 		assert.Equal(t, lifeRuns{}, splitRuns(l, nil))
@@ -158,6 +168,15 @@ func Test_checkBranchRuns(t *testing.T) {
 		assert.Contains(t, out, "- run 77: .github/workflows/terraform-apply.yaml（push、ddddddd、waiting）")
 		assert.NotContains(t, out, "✅")
 	})
+
+	for name, runs := range map[string][]ghactions.Run{"1件も無ければ": nil, "昇格の merge のものしか無ければ": {lifeRun(2, 6, "b")}} {
+		t.Run("作成の記録が在るのに、run が"+name+"、成功と言わない", func(t *testing.T) {
+			t.Parallel()
+			out, err := check(t, lifeRoutes(t, []ghactions.Activity{created, merged}, runs))
+			assertOnlySentinel(t, err, errNoCreationRun)
+			assert.NotContains(t, out, "✅")
+		})
+	}
 
 	t.Run("ブランチが無ければ失敗する", func(t *testing.T) {
 		t.Parallel()

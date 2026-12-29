@@ -11,6 +11,7 @@ import (
 
 var (
 	errNoBranchRecord = xerrors.New("デプロイブランチの更新の記録がありません（make setup-deploy-branch-create で作ってください）")
+	errNoCreationRun  = xerrors.New("いまのブランチの作成が起動した run が残っていません（ADR-0603 決定35 は残すことを求めます）")
 	errStrayRuns      = xerrors.New("いまのブランチの作成と昇格の merge のどちらにも当たらない run があります")
 )
 
@@ -55,25 +56,22 @@ type lifeRuns struct {
 	stray    []ghactions.Run // それ以外（消える前のブランチの run と、手で起動した run を含む）
 }
 
-// splitRuns は、run を、head の sha と作成の時刻で l の更新に当てます。同じ commit から作り直したブランチの前の run は、sha では
-// 区別できないので、更新の記録より前に作られた run を、その更新の run に数えない。
+// splitRuns は、push の run を、head の sha が同じで、run より前の、最後の更新に当てます。作り直しや、前の commit へ戻す push が
+// 在ると、同じ sha の更新が複数になるので、sha だけでは当てない。
 func splitRuns(l branchLife, runs []ghactions.Run) lifeRuns {
-	merged := map[string]ghactions.Activity{}
-	for _, u := range l.updates {
-		if u.Type == ghactions.ActivityMerge {
-			merged[u.After] = u
-		}
-	}
-	startedBy := func(r ghactions.Run, a ghactions.Activity) bool {
-		return r.Event == pushEvent && r.HeadSHA == a.After && !r.CreatedAt.Before(a.At)
-	}
+	all := append([]ghactions.Activity{l.created}, l.updates...)
 	var out lifeRuns
 	for _, r := range runs {
-		m, ok := merged[r.HeadSHA]
+		by := -1
+		for i, a := range all {
+			if r.Event == pushEvent && r.HeadSHA == a.After && !r.CreatedAt.Before(a.At) {
+				by = i
+			}
+		}
 		switch {
-		case startedBy(r, l.created):
+		case by == 0:
 			out.created = append(out.created, r)
-		case ok && startedBy(r, m):
+		case by > 0 && all[by].Type == ghactions.ActivityMerge:
 			out.promoted = append(out.promoted, r)
 		default:
 			out.stray = append(out.stray, r)
@@ -83,8 +81,8 @@ func splitRuns(l branchLife, runs []ghactions.Run) lifeRuns {
 }
 
 // checkBranchRuns は、env のデプロイブランチの名前の run を読み切り、起動した更新ごとの件数を出します。どの更新にも当たらない run が
-// 1件でも在れば、それを名指して errStrayRuns。ADR-0603 決定49 の、立ち上げの承認者を外す前の確かめの材料で、外してよいかは
-// 判定しない。
+// 1件でも在れば、それを名指して errStrayRuns。作成の run が1件も無ければ
+// errNoCreationRun。ADR-0603 決定49 の、立ち上げの承認者を外す前の確かめの材料で、外してよいかは判定しない。
 func checkBranchRuns(a ghactions.API, d branchdecl.DeployBranch, out io.Writer) error {
 	l, err := readLife(a, d.Branch)
 	if err != nil {
@@ -102,6 +100,9 @@ func checkBranchRuns(a ghactions.API, d branchdecl.DeployBranch, out io.Writer) 
 	}
 	if len(s.stray) > 0 {
 		return xerrors.Wrapf(errStrayRuns, "%s: %d 件", d.Branch, len(s.stray))
+	}
+	if len(s.created) == 0 {
+		return xerrors.Wrapf(errNoCreationRun, "%s", d.Branch)
 	}
 	fmt.Fprintf(out, "✅ %s: %s の名前の run は、いまのブランチの作成と昇格の merge のものだけです\n", toolName, d.Branch)
 	return nil
