@@ -25,7 +25,7 @@ strings_set(xs) if {
 well_formed_decl if {
 	is_object(decl)
 	object.keys(decl) == {"envs", "resources", "moved_resources", "other_resources"}
-	every key in ["envs", "resources", "other_resources"] { count(decl[key]) > 0 }
+	every key in ["envs", "resources"] { count(decl[key]) > 0 }
 	every key in ["envs", "resources", "moved_resources", "other_resources"] { strings_set(decl[key]) }
 	every e in decl.envs { regex.match(`^[a-z]+(-[a-z]+)*$`, e) }
 	every a in decl.moved_resources { a in decl.resources }
@@ -33,7 +33,7 @@ well_formed_decl if {
 	is_string(want_version)
 }
 
-deny contains "[PLAN-ESP-00] 宣言 data.policy_plan.service_provisioning の envs・resources・other_resources が重ならない文字列の空でない配列、moved_resources が resources の中の address の配列（空でもよい）ではないか、余分な key があるか、other_resources に index を持つ address があります" if {
+deny contains "[PLAN-ESP-00] 宣言 data.policy_plan.service_provisioning の envs・resources が重ならない文字列の空でない配列、moved_resources（resources の中の address）・other_resources が重ならない文字列の配列ではないか、余分な key があるか、other_resources に index を持つ address があります" if {
 	not well_formed_decl
 }
 
@@ -69,8 +69,9 @@ well_formed_file(f) if {
 	every rc in f.contents.resource_changes {
 		is_string(rc.address)
 		object.get(rc, "mode", "managed") in {"managed", "data"}
-		strings_set(rc.change.actions)
+		is_array(rc.change.actions)
 		count(rc.change.actions) > 0
+		every action in rc.change.actions { action in {"no-op", "create", "read", "update", "delete", "forget"} }
 	}
 }
 
@@ -124,7 +125,8 @@ deny contains msg if {
 	some r, addresses in present
 	not provisioned_root(r)
 	some a in addresses
-	member_address(a) in decl.resources
+	some listed in decl.resources
+	listed in {a, member_address(a)}
 	msg := sprintf("[PLAN-ESP-02] 払い出しの始まっていないか、払い出す env でない root %s の入力に、払い出しの資源 %s が在ります", [r, a])
 }
 

@@ -166,6 +166,19 @@ test_violation_resource_in_a_temporary_module if {
 	waiting_dev(tree(array.concat(common, [plain]), common, not_begun, begun)) == set()
 }
 
+# 移した先の名前が、一時の module と同じ形でも照らす。
+test_violation_listed_resource_in_a_suffixed_module if {
+	next := "module.state_backend_next.module.service_backend[0].aws_kms_key.state"
+	d := with_service("resources", array.concat(listed, [next]))
+	inp := tree(common, array.concat(common, [next]), array.concat(begun, [next]), array.concat(begun, [next]))
+	deny_with(inp, d, all_begun) == {early("env-security-identity", next)}
+}
+
+test_pass_no_other_resources if {
+	bare := array.concat(common, listed)
+	deny_with(tree(common, common, bare, bare), with_service("other_resources", []), all_begun) == set()
+}
+
 test_moved_resource if {
 	new := concat("", [oidc, "aws_iam_role.renamed[\"plan\"]"])
 	moved := array.concat([a | some a in begun; a != role_plan], [new])
@@ -256,7 +269,7 @@ says(msgs, prefix) if {
 }
 
 test_violation_declaration_shape if {
-	every kv in [["envs", []], ["envs", ["dev", "dev"]], ["envs", ["Dev"]], ["resources", "x"], ["resources", [1]], ["moved_resources", null], ["moved_resources", [other]], ["other_resources", []], ["other_resources", [registry]]] {
+	every kv in [["envs", []], ["envs", ["dev", "dev"]], ["envs", ["Dev"]], ["resources", "x"], ["resources", [1]], ["moved_resources", null], ["moved_resources", [other]], ["other_resources", null], ["other_resources", [registry]]] {
 		says(deny_with(whole, with_service(kv[0], kv[1]), all_begun), shape)
 	}
 	says(deny_with(whole, json.patch(plan_decl, [{"op": "add", "path": "/service_provisioning/extra", "value": 1}]), all_begun), shape)
@@ -270,7 +283,7 @@ test_violation_input if {
 	says(msgs_of(array.concat(whole, [whole[0]])), "[PLAN-ESP-00] identity root env-admin-identity の入力が 2 件です")
 	bad_rows := [
 		[{"address": bucket}], [{"address": 1, "change": {"actions": ["create"]}}], [{"address": bucket, "change": {"actions": []}}],
-		[{"address": bucket, "change": {"actions": [1]}}], [{"address": bucket, "mode": 1, "change": {"actions": ["create"]}}],
+		[{"address": bucket, "change": {"actions": [1]}}], [{"address": bucket, "change": {"actions": ["unknown"]}}], [{"address": bucket, "mode": 1, "change": {"actions": ["create"]}}],
 	]
 	every rcs in array.concat([null, []], bad_rows) {
 		msgs := msgs_of(replace_root("env-stg-identity", rcs))
