@@ -477,7 +477,55 @@ workload_created := array.concat(
 wfile(path, rcs) := {"path": path, "contents": {"plan_format_version": "1.2", "resource_changes": rcs}}
 
 workload_messages(rcs) := found if {
-	found := gate.deny with input as [wfile("log-archive-workload.json", rcs)]
+	found := gate.deny with input as [wfile("log-archive-workload.json", rcs)] with data.policy_plan as fixture.complete_plan
+}
+
+# 実物の宣言の組は、すべて置いた形から、まだ置いていない分だけを除いたものと同じ。記録の Bucket の分は ops_ledger の印が、
+# GuardDuty の受けの分は security の workload root がまだ無いことが許す。
+unplaced_ledger_pairs := fixture.ledger_pairs if data.policy_plan.ops_ledger.unplaced == true
+
+else := set()
+
+optional_guardduty_pairs := fixture.guardduty_pairs if not "env-security" in object.keys(data.policy_plan.env_mock_roots)
+
+else := set()
+
+declared_pairs_complete(pairs) if {
+	wanted := fixture.log_archive_pairs - unplaced_ledger_pairs
+	set_of := {x | some x in pairs}
+	count(set_of) == count(pairs)
+	some missing in [set(), optional_guardduty_pairs]
+	set_of == wanted - missing
+}
+
+test_declared_log_archive_pairs_follow_what_is_placed if {
+	declared_pairs_complete(data.policy_plan.workload_roots["log-archive-workload"].resource_policies)
+}
+
+staged_plan(unplaced, roots) := json.patch(data.policy_plan, [
+	{"op": "replace", "path": "/ops_ledger", "value": object.union(object.remove(data.policy_plan.ops_ledger, ["unplaced"]), unplaced)},
+	{"op": "replace", "path": "/env_mock_roots", "value": {x: {} | some x in roots}},
+])
+
+test_log_archive_pairs_by_stage if {
+	full := fixture.log_archive_pairs
+	before_guardduty := (full - fixture.ledger_pairs) - fixture.guardduty_pairs
+	before_ledger := full - fixture.ledger_pairs
+	every c in [
+		[{"unplaced": true}, ["env-log-archive"], before_guardduty, true],
+		[{"unplaced": true}, ["env-log-archive"], before_ledger, true],
+		[{"unplaced": true}, ["env-log-archive", "env-security"], before_ledger, true],
+		[{"unplaced": true}, ["env-log-archive", "env-security"], before_guardduty, false],
+		[{"unplaced": true}, ["env-log-archive", "env-security"], full, false],
+		[{}, ["env-log-archive", "env-security"], full, true],
+		[{}, ["env-log-archive", "env-security"], before_ledger, false],
+		[{}, ["env-log-archive", "env-security"], full - {fixture.key_pair("module.audit_evidence.module.archive_key")}, false],
+	] {
+		pairs := [x | some x in c[2]]
+		stage := staged_plan(c[0], c[1])
+		got := {true | declared_pairs_complete(pairs) with data.policy_plan as stage}
+		count(got) == {true: 1, false: 0}[c[3]]
+	}
 }
 
 test_pass_every_ops_notification_root_create_plan if {
