@@ -63,7 +63,7 @@ Before starting, `make tag-*` compares the head trees of the six deploy branches
 9. If `NEXT` is a kind that cuts a line, run the check in 6 again together with confirming the base head is still the pinned commit, create the next line pointing at the pinned commit through GitHub's refs API (a create that fails if the line already exists; no local branch is created), and switch the default branch to that line. If the create fails with "already exists", read that line's head; if it equals the pinned commit, proceed as already created, otherwise stop. After creating the line, proceed to the switch without re-checking (if any step fails, the run stops there)
 10. Re-read the default branch and the head of the line on origin, and confirm they are the planned line and the pinned commit. If not, print expected and actual and stop (nothing is rolled back automatically)
 
-Creating the line starts that line's `line-gate.yaml` (a ref created through the API also triggers push workflows; the same as step 4 of `docs/setup/bootstrap.md`). Promote from the new line only after its first `line-gate` succeeds.
+Creating the line starts that line's `line-gate.yaml` (a ref created through the API also triggers push workflows; the same as 0-3 of `docs/setup/bootstrap.md`). Promote from the new line only after its first `line-gate` succeeds.
 Start the removal verification of section 2 again for the commit to promote. <!-- remover:line -->
 
 <!-- sonarcloud:begin -->

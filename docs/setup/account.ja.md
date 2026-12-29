@@ -18,12 +18,13 @@
 
 > **重要**: いまは、手順書どおりに進めても新しい組織を立ち上げられず、その道ではどのメンバーアカウントにも届かない。
 
-最初に止まる所は、[管理アカウントの手順書](admin.md#2-known-limitation-a-new-organization)が並べる。新しい組織では、workload root も止まる。
+管理アカウントについては、[管理アカウントの手順書](admin.md#2-known-limitation-a-new-organization)が述べる。メンバーアカウントは、次の理由で止まる。
 
 - アカウントどうしが互いに依存する。ほかの workload root は log-archive の鍵を読み、log-archive はほかのアカウントの role を名指す
 - log-archive の最初の plan が落ちる。`env/log-archive/main.tf` は、既に在る security のアカウントの GuardDuty の detector の ID を持つ。加えて、GuardDuty の finding を受ける Bucket の policy は、同じ apply が作る鍵の ARN を要るので、`PLAN-AUDIT-07` が読めない
 - [audit-evidence の手順書の 2](audit-evidence.md#2-confirmation-before-the-writers) の確認は、どのアカウントが配信を始めるより前に通る必要があるが、宣言は保管庫と配信を一度に有効にする
 - security の最初の plan が落ちる。`env/security/imports.tf` は、新しい組織には無い組織の trail を取り込む
+- [メンバーアカウントの立ち上げの手順書の 3.1](member-bootstrap.md#31-before-merging-the-bootstrap-pull-request) の手順2 と 3 では、デプロイブランチを作れない。入口が作るのは `bringing_up_reviewers` が名指す env のブランチだけで、先にその承認者と両方の root を要る
 - 4 の手順2 の Pull Request が通らない。CI の plan はメンバーアカウントを読むが、その前に、そのアカウントの `bootstrapping` を `admin` で apply しておく必要があり、手順書は2つの昇格を分けていない。加えて `root-check` は、管理アカウントの identity root が `state-backend` と `deployment-identity` を1回ずつ呼ぶことを求め（`RT402`）、メンバーの module は2回目の呼び出しになる
 - アカウント自身の root への取り込みが足りない。`env/<env>/identity/imports.tf` は、いまの組織が取り込んだものの一覧で、module がいま作る資源のうち、ops-migrate の3つの role などを欠く。手順4 は追加を1つも許さない
 - アカウントの最初の昇格には、そのデプロイブランチに両方の root が既に在る必要がある（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定46）。手順4〜7 は、identity root を昇格した後に workload root を足す

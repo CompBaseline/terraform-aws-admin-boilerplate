@@ -37,6 +37,8 @@
 
 `env/admin/identity` にメンバーの `state-backend`・`deployment-identity` を足し、`.github/settings/` に environment とデプロイブランチを足す Pull Request は、`conftest/plan/decl.json` の `state_backend.instances` の `admin-identity` に、そのアカウントの2つの module の接頭辞と `creating`（理由）も足す。作成の plan では鍵の ARN が決まらず、`plan.state_backend_write_deny` が state Bucket の Bucket Policy と CI の role の IAM を読めないので、`creating` の間はその判定だけを止める（[`conftest/plan/README.md`](../../conftest/plan/README.md)）。
 
+> **重要**: 下の 2 と 3 では、新しい env のデプロイブランチを作れない。`make setup-deploy-branch-create` が作るのは、`bringing_up_reviewers` が名指す env のブランチだけで、その env の承認者が揃い、線が両方の root を持った後に限る。この順は、そのどれも用意しない。[メンバーアカウントの手順書の 2](account.md#2-known-limitation-a-new-organization) が無くなるまで始めない。
+
 その Pull Request の merge の前に、リポジトリの管理者が次を行う。`<env>` は立ち上げる env のそれぞれである。`repo-settings-check` は `env/` の下の `deployment-identity` の呼び出しから env を数えるので、environment とデプロイブランチの `env` の宣言は、メンバーの module を足すこの Pull Request に入る。
 
 1. `make setup-environments-apply` で、宣言した environment を作る

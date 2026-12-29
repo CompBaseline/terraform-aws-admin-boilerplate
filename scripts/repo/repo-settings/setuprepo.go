@@ -18,7 +18,7 @@ import (
 const (
 	lineRunTries    = 13
 	lineRunInterval = 10 * time.Second
-	// lineRunRecovery は、docs/setup/admin.md の訳と同じ文にする。
+	// lineRunRecovery は、docs/setup/bootstrap.md の 0-2 と同じ文にする。
 	lineRunRecovery = "リポジトリの Settings > Actions で Actions を許し、止まっている workflow を有効にする。git commit --allow-empty で空の commit を打ち、make setup-repo を打ち直す"
 )
 
