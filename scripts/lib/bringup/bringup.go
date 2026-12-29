@@ -55,6 +55,22 @@ func NamedEnv(src []byte) (string, error) {
 	return named, nil
 }
 
+// approverRoles は、env の role のうち、env のデプロイブランチからだけ引き受けられるもの（ADR-0602 決定14）を返します。立ち上げの間は、
+// この role の environment の全部に承認者を置く（ADR-0603 決定49）。
+func approverRoles(env string) []string {
+	return slices.DeleteFunc(cientry.RolesFor(env), func(role string) bool { return cientry.RoleSuffixOf("-"+role, cientry.EventPullRequest) })
+}
+
+// ApproverEnvironments は、env の立ち上げの間に承認者を置く environment の名前を返します。
+func ApproverEnvironments(env string) []string {
+	roles := approverRoles(env)
+	out := make([]string, 0, len(roles))
+	for _, role := range roles {
+		out = append(out, env+"-"+role)
+	}
+	return out
+}
+
 // rowOf は、environment の行 src の鍵と値を返します。encoding/json は重複した鍵の後の値を黙って採るので、重複は [ErrDecl]。
 func rowOf(src json.RawMessage) (map[string]json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(src))

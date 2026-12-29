@@ -8,6 +8,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"scripts/lib/bringup"
+	"scripts/lib/xerrors"
 )
 
 var (
@@ -122,22 +125,57 @@ func remainingChecks(t tree) []string {
 	return slices.Concat(out, sameSet("plan の検査", wantPlanChecks, names), sameSet("plan の必須の context", wantPlanContexts, contexts))
 }
 
+// remainingEnvironments は、environment の名前の集合と、立ち上げ中の env の名指しを照らします。名指しは、立ち上げを終えた木には無いので、
+// 無ければ照らさない。
 func remainingEnvironments(t tree) []string {
 	var rows []struct {
-		Name string `json:"name"`
+		Name       string          `json:"name"`
+		BringingUp json.RawMessage `json:"bringing_up_reviewers"`
 	}
 
 	if bad := decode(t, environmentsFile, &rows); bad != nil {
 		return bad
 	}
 
+	named, err := bringup.NamedEnv([]byte(t[environmentsFile]))
+	if err != nil {
+		return []string{fmt.Sprintf("%s: 読めません: %v", environmentsFile, err)}
+	}
+
 	names := make([]string, 0, len(rows))
+
+	var approvers []string
 
 	for _, r := range rows {
 		names = append(names, r.Name)
+
+		if r.BringingUp != nil {
+			approvers = append(approvers, r.Name)
+		}
 	}
 
-	return sameSet("environment", wantEnvironments, names)
+	out := sameSet("environment", wantEnvironments, names)
+
+	if named == "" {
+		return out
+	}
+
+	return append(out, sameSet("立ち上げの承認者の付く environment", wantApprovers, approvers)...)
+}
+
+// startingMessage は、開始の木が通ったときに出す文を返します。立ち上げ中の env の名指しが無ければ、承認者を照らしていないことを添える。
+func startingMessage(t tree) (string, error) {
+	named, err := bringup.NamedEnv([]byte(t[environmentsFile]))
+	if err != nil {
+		return "", xerrors.Wrap(err, environmentsFile)
+	}
+
+	const kept = "✅ 開始の木に、残るべきものがすべて残っています"
+	if named == "" {
+		return kept + "\n🟡 立ち上げ中の env の名指しが無いので、承認者は照らしていません。立ち上げを終えていなければ、開始の木にする前の commit へ戻って、make setup-starting-tree から作り直してください", nil
+	}
+
+	return kept, nil
 }
 
 func remainingBranches(t tree) []string {

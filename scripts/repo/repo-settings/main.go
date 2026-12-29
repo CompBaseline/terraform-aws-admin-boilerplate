@@ -75,7 +75,7 @@ const (
 )
 
 var (
-	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|deploy-branch-created|deploy-branch-runs|bringing-up-approvers|delete-ruleset> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>]")
+	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|deploy-branch-created|deploy-branch-runs|bringing-up-approvers|delete-ruleset|setup-ready|line-run-started|setup-settled> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>]")
 	errRulesetDrift                      = xerrors.New("ruleset の宣言が branches.json・checks.json からずれています（make repo-settings-apply）")
 	errDrift                             = xerrors.New("宣言と実態がずれています")
 	errNoToken                           = xerrors.New("GITHUB_TOKEN がありません（gh auth login でログインするか、GITHUB_TOKEN を渡してください）")
@@ -105,6 +105,9 @@ const (
 	subApprovers          = "bringing-up-approvers"
 	subContract           = "contract"
 	subContractRemoval    = "contract-removal"
+	subSetupReady         = "setup-ready"
+	subLineRunStarted     = "line-run-started"
+	subSetupSettled       = "setup-settled"
 )
 
 // allowedFlags は、サブコマンドごとに受け付ける flag の名前。
@@ -118,6 +121,7 @@ var allowedFlags = map[string]map[string]bool{
 	subCreateDeployBranch: {"repo": true, "env": true}, "deploy-branch-exists": {"repo": true, "env": true},
 	subBranchCreated: {"repo": true, "env": true}, subBranchRuns: {"repo": true, "env": true}, subApprovers: {"repo": true},
 	"delete-ruleset": {"repo": true, "name": true},
+	subSetupReady:    {"repo": true}, subLineRunStarted: {"repo": true}, subSetupSettled: {"repo": true},
 }
 
 // runFlags は、サブコマンドの後ろの flag の値。
@@ -219,6 +223,8 @@ func dispatch(ctx context.Context, sub, root string, f runFlags, c githubClient,
 		return runDeleteRuleset(ctx, root, c, f, out)
 	case subDeleteLabels, subCreateLabels, subEnableWorkflows, subCreateDeployBranch:
 		return runSetup(ctx, sub, root, c, f.repo, f.env, out)
+	case subSetupReady, subLineRunStarted, subSetupSettled:
+		return runSetupCheck(ctx, sub, root, c, f.repo, out)
 	default:
 		return errUsage
 	}
@@ -233,6 +239,21 @@ func requireWriter(c githubClient, repo string) error {
 		return errNoToken
 	}
 	return nil
+}
+
+// runSetupCheck は、対象のリポジトリと資格情報を確かめてから、make setup-repo の読み取りの確かめのうち sub のものを呼びます。
+func runSetupCheck(ctx context.Context, sub, root string, c githubClient, repo string, out io.Writer) error {
+	if err := requireWriter(c, repo); err != nil {
+		return err
+	}
+	switch sub {
+	case subSetupReady:
+		return setupReady(ctx, root, c, repo, out)
+	case subLineRunStarted:
+		return lineRunStarted(ctx, root, c, repo, time.Sleep, realGit, out)
+	default:
+		return setupSettled(ctx, root, c, repo, out)
+	}
 }
 
 // runSync は、sync の対象（-only）と書き込みの前提を確かめてから syncSettings を呼びます。
@@ -322,6 +343,9 @@ func runSetup(ctx context.Context, sub, root string, c githubClient, repo, env s
 	case subCreateLabels:
 		return createLabels(ctx, root, c, repo, out)
 	case subEnableWorkflows:
+		if err := requireEnvironments(ctx, root, c, repo, out); err != nil {
+			return err
+		}
 		return enableWorkflows(ctx, c, repo, out)
 	default:
 		return createDeployBranch(ctx, root, c, repo, env, out)
@@ -611,6 +635,9 @@ func syncSettings(ctx context.Context, root string, c githubClient, repo, only s
 	}
 	notice := ""
 	if only == onlyRuleset {
+		if err := requireLineRun(root, c, repo, want, d, realGit); err != nil {
+			return err
+		}
 		if d, notice, err = holdRuleset(c, repo, want, d); err != nil {
 			return err
 		}

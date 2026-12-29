@@ -35,6 +35,7 @@
 | 作業 | 内容 | 実施者 | 完了条件 |
 | --- | --- | --- | --- |
 | [事前準備](#事前準備) | MFA デバイスなどを揃える | 人 | 5点が揃っている |
+| [リポジトリの準備](#リポジトリの準備)（0-1 〜 0-3） | 管理アカウントだけの木、GitHub の初期の設定、デプロイブランチ `admin` | 管理者 | `make deploy-branch-created-check DEPLOY_ENV=admin` が終了コード 0 で、その後に environment を適用した |
 | [アカウントの準備](#アカウントの準備)（1-0 〜 2-4） | アカウントの初期設定、一時 IAM user、`aws login`、連絡先、Cost Explorer、既存の異常検知への tag | root、一時 IAM user | `make setup-bootstrap-check-account` が `NG 0 件`、かつ[目で見る3点](#2-3-アカウントの準備を確かめる)を満たす |
 | [段1](#段1-state-bucket-を作る) | state Bucket を CLI で作る | 一時 IAM user | `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=stage1` が `NG 0 件` |
 | [段2](#段2-plan-で突合する) | Terraform に取り込み、plan を期待値と照合する | 一時 IAM user | `make bootstrap-check-plan` が `不足 0 件、余剰 0 件`、`make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` が `NG 0 件` |
@@ -60,6 +61,112 @@
 - [ ] 一時 IAM user 用に生成した強いパスワード
 - [ ] AWS CLI 2.32.0 以上（`aws --version`）。リポジトリの `make setup-host-tools-install` で、AWS CLI と Terraform が入っていない状態から入れる —— そのとき `mise.lock` の照合値で確かめる（既に入っている版は確かめ直さない。Intel の Mac は `mise.lock` に entry が無いので入らない。[README](../../README.md)「使い方」）
 - [ ] 今後も受信できる電話番号（primary contact に登録する）
+
+### リポジトリの準備
+
+新しい組織は、管理アカウントだけの木から始める。管理者が、手元の clone で、0-1〜0-3 を順に1回だけ行う。この節より後は、どれもその木と、GitHub の設定を読む。
+
+立ち上げが終わるまで、所有者のほかの誰にも、リポジトリの書き込み権限を渡さない。
+
+#### 0-1. 開始の木を作る
+
+1. このリポジトリから自分のリポジトリを作り、clone する。Pull Request を誰が承認するかを、ここで決める。宣言の ruleset は承認を1つ求め、自分の Pull Request は自分で承認できない。1人で使うなら、先に [`.github/settings/README.md`](../../.github/settings/README.md) の「実態の承認者数だけを下げる」を読む
+   続けて、サンプルを取り除いて commit する（[README](../../README.md) の「このリポジトリから派生する」） <!-- remover:line -->
+
+2. `.github/CODEOWNERS` の所有者をすべて自分の GitHub の login に替え、commit する。段5 の最初の昇格を承認するのは、このファイルが名指すただ1人である
+
+3. 開始の木を作り、確かめて、commit する。道具は、変更の無い木からだけ始まる。メンバーアカウントの root と宣言を外し、`admin` を立ち上げ中の env として名指す（`environments.json` の `bringing_up_reviewers`）
+
+   ```bash
+   make setup-starting-tree
+   git add -A
+   make starting-tree-check
+   git commit
+   ```
+
+#### 0-2. リポジトリを初期化する
+
+0-1 の commit を持つブランチで、`gh` がリポジトリを管理できる状態で、次を実行する。
+
+```bash
+make setup-repo
+```
+
+終了コードが 0 で、`✅ 初期化が完了しました` が出れば終わりである。
+
+> **重要**: タグをすべて消し、デフォルトブランチを移し、居たブランチがリリース線か hotfix の線ならそれも消す。どれも取り消せない。
+
+始めに、clone・`origin`・GitHub の設定を読む。始められる状態でないものが在れば、それを名指し、ブランチ・タグ・設定を何も変えずに止まる。その後、次の順に書き込む。
+
+1. 最初のリリース線（`release/v0.1.0`）を push し、デフォルトブランチにする
+2. environment を適用し、workflow を有効にする
+3. 派生元のリリースノートを消し、その commit を線へ push する
+4. その commit に線の検証の run が在ることを確かめてから、線の ruleset を適用する。`admin` の ruleset は、まだ適用しない
+5. ラベルを作り直し、remote の `upstream` を外す
+6. environment が宣言どおりであることを確かめる。宣言に無く、どのブランチからも使えるものが在れば、消さずに名指して止まる
+7. タグを消し、`v0.0.0` を push する
+8. Private Vulnerability Reporting を有効にする
+
+- **途中で止まったら、原因を直して `make setup-repo` を打ち直す。** 残る制約に書いた元の線を除いて、止まらなかった回と同じ結果になる
+- **4 で run が無くて止まったら、線はまだ保護されていない。** 次を行う。コマンドも同じ文を出す
+
+  ```text
+  リポジトリの Settings > Actions で Actions を許し、止まっている workflow を有効にする。git commit --allow-empty で空の commit を打ち、make setup-repo を打ち直す
+  ```
+
+- **8 で止まったか、`v0.0.0` が `origin` に届いた後に 7 で止まったら、`make setup-vulnerability-reporting-apply` だけを打つ。** ほかは済んでいる
+- **初期化は1回だけである。** `v0.0.0` が `origin` に在れば、何も変えずに止まる。その後に変えた宣言は、`make setup-environments-apply` と `make setup-branch-protection-apply` で当てる
+
+残る制約:
+
+- 線の push から 4 までの間、線に ruleset が無い。書き込み権限を持つ人は誰でも push できる。この時間は、environment の適用と、run を待つ時間を含む
+- 居たブランチが線でなければ（例えば `main`）残り、そこから workflow を手で起動できる。要らなければ消す
+- ラベルは、打ち直すたびに作り直す
+- 線への switch と、clone の元の線の削除の間で止まると、元の線が clone にだけ残る
+- `origin` にだけ在るタグは消えない。含めるには、先に `git fetch --tags` を打つ
+- `make setup-repo` が終わるまで、この節が書く場合を除いて、GitHub へ書き込むほかの `make setup-*` を打たない。remote の `upstream` が残っている間は、それらがそちらを宛先に選びうる。3 の commit を push する前に線の ruleset を適用すると、線がその push を拒み、`make setup-repo` は先へ進めなくなる
+- 4 の後は、原因を直すための commit を、手元の線に足さない。線は Pull Request を通した変更だけを受けるので、`make setup-repo` は push で止まる
+
+GitHub で確かめていないこと: workflow を有効にした後の push で run が起きること、デフォルトブランチを移した後に workflow が登録されること、Actions の全体が止まっている fork での動き。
+
+#### 0-3. デプロイブランチ `admin` を作る
+
+`admin` が無い間は、その名前のブランチを作った主体が、apply 系の environment に届く。role ができる前、かつ最初の Pull Request を開く前に作る。宣言したデプロイブランチが無い間、検査 `promotion-compat` は、線への Pull Request を拒む。`admin` は、[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定35 の条件で、デフォルトブランチの先頭から作る。
+
+1. 承認者が揃っていることを確かめる
+
+   ```bash
+   git fetch origin
+   make bringing-up-approvers-check
+   ```
+
+2. 線の先頭の、線の検証（`line-gate`）の成功を待つ。手順4 が済むまで、線へ push しない
+   線の先頭で取り除きの検証も起動し、成功を待つ（[`release.md`](release.md) の2節） <!-- remover:line -->
+
+3. ブランチを作り、すぐに ruleset を適用する
+
+   ```bash
+   make setup-deploy-branch-create DEPLOY_ENV=admin
+   make setup-branch-protection-apply
+   ```
+
+   作成は `terraform-apply.yaml` の run を1つ起動する。**その job を承認せず、再実行せず、run を消さない。** 承認待ちで止まれば、拒否する。落ちていれば、そのまま残す。最初の昇格がこの run を読む。どちらになるかは、GitHub で確かめていない
+
+4. ブランチを確かめてから、environment をもう一度適用する。2回目の適用が、plan の environment に `admin` を許す
+
+   ```bash
+   git fetch origin
+   make deploy-branch-created-check DEPLOY_ENV=admin
+   make setup-environments-apply
+   ```
+
+   `deploy-branch-created-check` が落ちたら、先へ進まない。作り直してよいかと、先に消すものを出す
+
+5. ほかに承認できる人が居なければ、ここで実態の承認者数を下げる（[`.github/settings/README.md`](../../.github/settings/README.md)）
+
+最初の昇格を merge するまで（[CI の apply を有効にする](#ci-の-apply-を有効にする)）、`admin` の environment を使う job を承認しない。
+
+最初の昇格を apply するまで、定期の drift の検査は `admin` を失敗と報せる。これは見込みどおりである。`admin` は印 `bringing_up` を持てないので、ブランチが無いことは失敗になる。ブランチができた後も、role と secret が無く、その後は、手元から apply した値をブランチの木が持たない。これはコードを読んだ結果で、GitHub では見ていない。
 
 ### アカウントの準備
 
@@ -225,7 +332,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 > **重要**: 段2 では apply しない。
 
-最初の plan の前に、`env/admin/identity/main.tf` の `locals` の `identity_center_enabled` を `false` にして（`module "organization_baseline"` の `identity_center` が `null` になる）commit する。あわせて、ops-migrate の role を段1 の宣言に戻す（log-archive のほかの identity root の `ops_ledger_key_lookup` を `false`、CI の入口の登録簿の ops の3つの種別を `DeniedAfterStage2`。log-archive の記録の鍵がまだ無いので、段2 の宣言のままでは記録の鍵の読みで落ちる。段2 へは [ops-ledger 手順書](ops-ledger.md) の 3.3 で戻す）。ほかの行は変えない。`identity_center` が null の間は、渡す値も null になる。この commit は段3 の Pull Request に含める。IAM Identity Center は組織の後でしか有効にできず、`identity_center` があると段2-4 の plan が Identity Center のインスタンスを読めずに落ちる。Identity Center は段5 の後に [organization-baseline 手順書](organization-baseline.md#33-enable-identity-center) の 3.3 で有効にし、その手順7 で戻す。
+最初の plan の前に、`env/admin/identity/main.tf` の `locals` の `identity_center_enabled` を `false` にして（`module "organization_baseline"` の `identity_center` が `null` になる）commit する。log-archive の記録の鍵がまだ無いので、開始の木は、ops-migrate の role の段1 の宣言（`ops_ledger_key_lookup` が `false`、CI の入口の登録簿の ops の3つの種別が `DeniedAfterStage2`）を既に持つ。そのままにし、段2 へは [ops-ledger 手順書](ops-ledger.md) の 3.3 で移す。ほかの行は変えない。`identity_center` が null の間は、渡す値も null になる。この commit は段3 の Pull Request に含める。IAM Identity Center は組織の後でしか有効にできず、`identity_center` があると段2-4 の plan が Identity Center のインスタンスを読めずに落ちる。Identity Center は段5 の後に [organization-baseline 手順書](organization-baseline.md#33-enable-identity-center) の 3.3 で有効にし、その手順7 で戻す。
 
 1. init する。段2 から段4 の `make` には `TF_LOCAL_MISSING_STATE_KEY=sse-s3` を付ける
 
@@ -286,27 +393,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 #### 適用前の準備
 
-**事前に管理者が行うこと**: デフォルトブランチを checkout した手元で、次を順に行う。
-
-- デフォルトブランチがリリース線（`release/` で始まる）であることを確かめる。`make setup-repo` が最初のリリース線を作ってデフォルトにしている。`admin` はデフォルトブランチの先頭から作られ、デフォルトブランチがリリース線でない間は `admin` へ昇格できない
-
-  ```bash
-  gh repo view --json defaultBranchRef --jq .defaultBranchRef.name
-  ```
-
-- environment を宣言から適用する。apply 系と lock の解除の environment は、デプロイブランチ `admin` だけを許す。次の `admin` の作成より前に行う
-
-  ```bash
-  make setup-environments-apply
-  ```
-
-- デプロイブランチ `admin` を、デフォルトブランチの先頭から作る。既に在れば失敗する。`admin` が無い間は、その名前のブランチを作った主体が apply 系の environment に届くので、段4 の apply より前に作る
-
-  ```bash
-  make setup-deploy-branch-create DEPLOY_ENV=admin
-  ```
-
-  作成の push は `terraform-apply.yaml` を起動する。その run は、`apply-admin-identity` の `Refuse stale commits` の step で secret の不在により落ちる（apply 系の secret は段5 で置き、CI の role は段4 の apply まで無い）。この赤は想定どおりである。**この run を再実行しない**。再実行は作成の時点の commit を apply しようとする。`admin` の最初の apply は、段5 でリリース線から `admin` への最初の Pull Request を merge した run が行う
+**事前に管理者が行うこと**: environment とデプロイブランチ `admin` は既に在る（[0-2](#0-2-リポジトリを初期化する) と [0-3](#0-3-デプロイブランチ-admin-を作る)）。
 
 - `admin-plan` に secret `AWS_ACCOUNT_ID`（値は管理アカウントの ID）を置く。一時 IAM user の資格情報（`make setup-aws-login`）で、管理アカウントの ID を読んで gh の標準入力へ渡す。値は画面にも引数にも出ない。`REPO` は secret を置くこのリポジトリ（`<owner>/<リポジトリ>`）で、確認の前に宛先として出る。既に在る secret は書かず、置き直すときだけ `REPLACE=1` を付ける
 
@@ -325,7 +412,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
    make deploy-branch-exists DEPLOY_ENV=admin
    ```
 
-   `setup-bootstrap-verify` が `NG 0 件` で終了コード 0、`deploy-branch-exists` が終了コード 0 なら次へ。`setup-bootstrap-verify` に NG があれば**止まり**、誰がなぜ作ったかを確かめる。`import` で取り込まない。ただし、[トラブルシューティング](#トラブルシューティング)の Chatbot と GuardDuty の service-linked role の行のとおり、取得に成功して期待の ARN と path を確かめた role を取り込む commit を積んだ後は、その行の NG で、今回の理由が `エラーが返らなかった` のものだけが残ってよい。ほかの理由（`NoSuchEntity ではないエラー` など）なら止まる。GuardDuty の role は、加えて段2 の plan で取り込みだけで更新が 0 件であることを確かめてから進む。`deploy-branch-exists` が失敗すれば apply せず、[適用前の準備](#適用前の準備)の `admin` の作成に戻る。
+   `setup-bootstrap-verify` が `NG 0 件` で終了コード 0、`deploy-branch-exists` が終了コード 0 なら次へ。`setup-bootstrap-verify` に NG があれば**止まり**、誰がなぜ作ったかを確かめる。`import` で取り込まない。ただし、[トラブルシューティング](#トラブルシューティング)の Chatbot と GuardDuty の service-linked role の行のとおり、取得に成功して期待の ARN と path を確かめた role を取り込む commit を積んだ後は、その行の NG で、今回の理由が `エラーが返らなかった` のものだけが残ってよい。ほかの理由（`NoSuchEntity ではないエラー` など）なら止まる。GuardDuty の role は、加えて段2 の plan で取り込みだけで更新が 0 件であることを確かめてから進む。`deploy-branch-exists` が失敗すれば apply せず、[0-3](#0-3-デプロイブランチ-admin-を作る) に戻る。
 
 #### plan と承認
 
@@ -344,7 +431,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
    `不足 0 件、余剰 0 件` で、`# commit:` の行が手順1 で控えた commit を示し `未コミットの変更あり` が無ければ、その出力を Pull Request に載せて次へ（ADR-0602 決定10）。どれかが違えば apply せず、`rm -f tmp/plan/admin-identity.tfplan` で plan のファイルを消して原因を直す。
 
 5. 次をすべて満たすことを確かめる。満たさなければ **apply せず**、`rm -f tmp/plan/admin-identity.tfplan` で plan のファイルを消す
-   - 手順1 の commit で、plan 以外の required check が成功している
+   - 手順1 の commit で、plan と `ci-gate` 以外の required check がすべて成功している。1つずつ見る。`ci-gate` は plan も集め、CI の role ができるまで plan は成功しない
    - 保護設定が承認者を要求しているなら、承認を得ている
 
 #### apply と検証
@@ -393,17 +480,18 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 10. 実行の記録を Pull Request の本文に書く: 実行者（一時 IAM user）、日時、対象アカウント、適用した commit、手順8・9 の出力。アカウント ID は伏せる
 
-11. Pull Request の CI の plan（リリース線宛では、gate が `call-terraform-plan-admin` で呼ぶ `terraform-plan.yaml` の `admin-identity`）が変更なしを示してから merge する。変更なしでなければ merge しない
+11. Slack の ID の commit など、この Pull Request に要る commit をすべて積み、最後の head で CI の plan を再実行する。続けて `ci-gate` を再実行する。plan だけを再実行しても、`ci-gate` は自分では走り直さない。Pull Request の CI の plan（リリース線宛では、gate が `call-terraform-plan-admin` で呼ぶ `terraform-plan.yaml` の `plan-admin`）が変更なしを示してから merge する。変更なしでなければ merge しない。workload root の plan は、これから作る resource を示す
 
 ### 段5. CI の apply に移る
 
 段4 の後の変更は、リリース線へ merge し、リリース線からデプロイブランチ `admin` への Pull Request（昇格）を merge すると、CI（`terraform-apply.yaml` の `apply-admin-identity`）が apply する。リリース線への merge だけでは apply しない。**人は apply しない。** job の規則は [`.github/workflows/README.md`](../../.github/workflows/README.md#apply-job) の「apply の job」にある。一時 IAM user のコマンドは、[段1 の手順1](#段1-state-bucket-を作る) のブロックを実行してから使う。
 
-段5 は3つの工程から成る。
+段5 は4つの工程から成る。
 
 | 工程 | 手順 | 完了条件 |
 | --- | --- | --- |
 | [CI の apply を有効にする](#ci-の-apply-を有効にする) | 1・2 | リリース線から `admin` への最初の Pull Request の merge の run が緑で、`apply-admin-identity` が `No changes.` |
+| [立ち上げの承認者を外す](#立ち上げの承認者を外す) | - | `bringing_up_reviewers` が、宣言にも GitHub にも無い |
 | [段5 の変更を適用する](#段5-の変更を適用する) | 3・4 | 各変更の後の再実行が `No changes.` |
 | [lock の解除を用意して試す](#lock-の解除を用意して試す) | 5・6 | `Terraform Lock Hold` が残した lock を `Terraform Unlock` が外し、その後の apply の run が緑で `No changes.` |
 
@@ -412,26 +500,68 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 #### CI の apply を有効にする
 
 1. 管理者が、デフォルトブランチを checkout した手元で、次を順に行う
-   1. environment を宣言から適用し直す。段4 の[適用前の準備](#適用前の準備)で適用済みで、その後に宣言が変わっていれば実態を宣言へ揃える
+   1. environment を宣言から適用し直す。[0-3](#0-3-デプロイブランチ-admin-を作る) の後に宣言が変わっていれば、実態を宣言へ揃える。`admin` の ruleset の承認者数を下げてあるために拒まれたら、承認者数を戻し、適用し、もう一度下げる
 
       ```bash
       make setup-environments-apply
       ```
 
-   2. secret を置く（値は管理アカウントの ID）。`admin-apply` と `admin-unlock` は workload root の apply と lock の解除の job が読む
+   2. secret を置く（値は管理アカウントの ID）。`admin-apply` と `admin-unlock` は workload root の、ほかの2つは identity root の、apply と lock の解除の job が読む
 
       ```bash
-      make setup-bootstrap-env-secrets ENVIRONMENTS=admin-apply-identity,admin-apply,admin-unlock REPO=<owner>/<リポジトリ>
+      make setup-bootstrap-env-secrets ENVIRONMENTS=admin-apply-identity,admin-apply,admin-unlock-identity,admin-unlock REPO=<owner>/<リポジトリ>
       ```
 
    3. 管理アカウントで Slack の workspace を認可し、team ID と channel ID を `env/admin/main.tf` に書いた変更をリリース線へ merge しておく。最初の run が workload root を apply するからである。手順は [`ops-notification.md`](ops-notification.md)
    4. リリース線の先頭で取り除きの検証を起動し、成功を待つ（[`release.md`](release.md) の2節）。これが無いと `deploy-source-check-admin` が落ちる <!-- remover:line -->
 
-2. リリース線から `admin` への最初の Pull Request を開き、`deploy-source-check-admin`・plan・`line-gate` を含む必須検査が緑になってから merge する（[段5 の変更を適用する](#段5-の変更を適用する)の手順3 の 2 と同じ操作）。その merge の run を `admin` の最初の run とし、次をすべて確かめる。段4 の準備で `admin` を作った push の run（secret の不在で落ちたもの）はこれに当たらない。run の URL を issue に残す（アカウント ID を載せない）
+2. 最初の昇格を行う。`admin` の作成が起動した run は apply していないので、`deploy-source-check-admin` は、この昇格1件への所有者の承認が在るときだけ通る（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定41）。2 と 3 は所有者が行い、エージェントは行わない
+   1. リリース線から `admin` への Pull Request を開く。この Pull Request を merge するまで、線へ何も merge しない
+   2. 次をすべて確かめ、確かめたことを Pull Request に書く。これを確かめる検査は無い
+      - `admin` の先頭が、作成の元の commit である
+      - 作成の後のすべての apply の run のすべての attempt で、どちらの root の apply の job も成功せず、AWS へ認証する step が始まっていない。拒否されて step の記録が無い job は、始まっていないと数える。記録が無いか読めないものは、数えない
+      - Pull Request の head が、段4 の Pull Request の merge commit を含む
+      - その後に線へ merge した Pull Request のうち、`env/admin/identity` を plan したものは、どれもその plan が変更なしだった
+   3. この昇格を承認する
+
+      ```bash
+      gh workflow run admin-recovery-approve.yaml -f base=<admin の先頭の SHA> -f run=<apply の run ID> -f attempt=<n> -f pr=<PR> -f head=<PR の head の SHA>
+      ```
+
+   4. その run が成功したら、`deploy-source-check-admin` を再実行する。通ると plan が始まる。identity root の plan が `No changes.` であることを確かめる
+
+      ```bash
+      make pr-plan PR=<PR> CHECK=run-plan-admin-identity
+      ```
+
+   5. 必須の検査がすべて緑になったら、merge の直前に、受付が今も成り立つことを確かめ、[`.github/workflows/README.md`](../../.github/workflows/README.md#apply-job) の「昇格の merge の手順」で merge する。base・run・attempt・head のどれかが変わっていれば、2 からやり直す
+
+      ```bash
+      make promotion-lock-merge-check PR=<PR> HEAD=<PR の head の SHA>
+      ```
+
+   6. その merge の run で、`apply-admin-identity` を承認し、成功した後に `apply-admin-workload` を承認する
+
+   その merge の run を `admin` の最初の run とし、次をすべて確かめる。run の URL を issue に残す（アカウント ID を載せない）
    - `apply-infra-code-gate`・`apply-resource-order-check`・`apply-layer-check`・`apply-root-check`・`apply-admin-identity`・`apply-admin-workload` が緑
    - `apply-admin-identity` のログの plan の要約が `No changes.`。`apply-admin-workload` は workload root の resource を作る
    - Policy の違反が無い
    - `OIDC の sub` の行が、`apply-admin-identity` では `:environment:admin-apply-identity`、`apply-admin-workload` では `:environment:admin-apply` で終わる
+
+#### 立ち上げの承認者を外す
+
+`bringing_up_reviewers` が `admin` を名指す間、`admin` の apply・lock を残す・lock の解除の job は、どれも承認を待つ。手順2 の run で両方の root を apply した後、メンバーアカウントを立ち上げる前に外す。この条件を確かめる検査は無いので、所有者が確かめる（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定49）。
+
+1. `admin` という名前のブランチの run を見る。作成にも昇格の merge にも当たらないとコマンドが名指した run をすべて消し、終了コードが 0 になるまで打ち直す。作成の run は消さない
+
+   ```bash
+   git fetch origin
+   make deploy-branch-runs-check DEPLOY_ENV=admin
+   ```
+
+2. `.github/settings/environments.json` から `bringing_up_reviewers` をすべて消す Pull Request を、リリース線へ merge する
+
+3. merge した線を checkout した手元で、手順1 のコマンドを打ち直し、終了コードが 0 になったらすぐに `make setup-environments-apply` を実行する。その間に、`admin` の run を手で起動しない。この適用の後は、`admin` の apply・lock を残す・lock の解除の job が、承認を待たなくなる
 
 #### 段5 の変更を適用する
 
@@ -481,14 +611,12 @@ make pr-plan PR=<PR> CHECK=<check>
 
 #### lock の解除を用意して試す
 
-5. lock の解除の workflow（`terraform-unlock.yaml`）を足す Pull Request を **merge する前に**、管理者がそのブランチを checkout した手元で実行する
+5. lock の解除が読む environment に `AWS_ACCOUNT_ID` が在ることを確かめる。手順1 で置いている
 
    ```bash
-   make setup-environments-apply
-   make setup-bootstrap-env-secrets ENVIRONMENTS=admin-unlock-identity REPO=<owner>/<リポジトリ>
+   gh secret list --env admin-unlock-identity
+   gh secret list --env admin-unlock
    ```
-
-   `make repo-settings-drift` で、宣言と実態が一致することを確かめてもよい。
 
 6. `Terraform Lock Hold` で identity root と workload root に lock を1つずつ残し、`Terraform Unlock` で外す。Actions の画面で apply の run を取り消しても lock は残らない（terraform は取り消しの信号で lock を外してから止まる）
    1. `admin` で走っている `Terraform Apply` の run と、待っている run が無いことを確かめる。待っている apply の run は、次の起動に置き換えられて走らず、通知も出ない
@@ -588,7 +716,7 @@ IAM Identity Center を有効にした後（[organization-baseline.md](organizat
 | `make bootstrap-check-plan` が `検証できません` で終わる | 示された理由を見る。init が済んでいなければ段2 の手順1 から、plan が失敗していれば原因を直して段2 の手順2 をやり直す |
 | `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` の `Chatbot の service-linked role がまだ無い` が NG | 段4 より前に Chatbot を使い、AWS が role を作っている。そのままでは段4 の apply が名前の重複で落ちる。role を消さず、`env/admin/identity/imports.tf` に `import` block（`to` は `module.deployment_identity.module.service_linked_roles.aws_iam_service_linked_role.chatbot[0]`、`id` は `arn:aws:iam::<アカウントID>:role/aws-service-role/management.chatbot.amazonaws.com/AWSServiceRoleForAWSChatbot`）を足し、[`scripts/check-plan.expected`](scripts/check-plan.expected) の同じ address の行を `add` から `import` に替える commit を Pull Request に積んで、段2 からやり直す。この行の NG だけは残ってよい。段4 の apply の後、`import` block と期待値の行を戻す変更を別の Pull Request で merge する（[deployment-identity/ADR-0002](../../usecases/deployment-identity/docs/adr/0002-account-prerequisite-service-linked-roles.md) 決定4） |
 | `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` の `GuardDuty の service-linked role が無い` が NG で、理由が `NoSuchEntity ではないエラー` | role が在るかを読めていない。在ると読まず、取り込まない。理由のエラーコードが `AccessDenied` なら、段4 の実行者の profile の `iam:GetRole` の権限を確かめて直す。ほかのコード（`Throttling` など）なら、表示された原因に応じて直す。理由が `NoSuchEntity ではないエラー` だけでコードが出ないとき（標準エラーは表示されない）は、段4 と同じ profile で `aws iam get-role --role-name AWSServiceRoleForAmazonGuardDuty --profile tabp-bootstrap` を打ち直して標準エラーを確かめ、その原因を直す。そのうえで `STAGE=before-apply` を打ち直す |
-| `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` の `GuardDuty の service-linked role が無い` が NG で、理由が `エラーが返らなかった` | 段4 より前に管理アカウントで GuardDuty を有効にし、AWS が role を作っている。そのままでは段4 の apply が名前の重複で落ちる。role を消さない。先に `aws iam get-role --role-name AWSServiceRoleForAmazonGuardDuty --profile tabp-bootstrap` が成功し、`Role.Path` が `/aws-service-role/guardduty.amazonaws.com/` で、`Role.Arn` が管理アカウントの `role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty` であることを確かめる。違えば取り込まず、誰がなぜ作ったかを確かめる。確かめたら、`env/admin/identity` に `data "aws_partition" "current" {}` と `data "aws_caller_identity" "current" {}` を置き（`env/dev/identity/providers.tf` と同じ形）、`env/admin/identity/imports.tf` に `import` block（`to` は `module.organization_baseline.module.organization.aws_iam_service_linked_role.guardduty`、`id` は `"arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty"`。アカウントの ID を書かない）を足し、`env/admin/identity/tests/imports.tftest.hcl` に取り込み先の override を足し、[`scripts/check-plan.expected`](scripts/check-plan.expected) の同じ address の行を `add` から `import` に替える commit を Pull Request に積んで、段2 からやり直す。段2 の plan で、その role が取り込みだけで、更新が 0 件であることを確かめる。更新が出たら、下の行へ進み、段4 へ進まない。段2・段4 の `STAGE=before-apply` は、この行の NG だけが残ってよい。段4 の apply の後、data source・`import` block・override・期待値の行を戻す変更を別の Pull Request で merge する（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定14） |
+| `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` の `GuardDuty の service-linked role が無い` が NG で、理由が `エラーが返らなかった` | 段4 より前に管理アカウントで GuardDuty を有効にし、AWS が role を作っている。そのままでは段4 の apply が名前の重複で落ちる。role を消さない。先に `aws iam get-role --role-name AWSServiceRoleForAmazonGuardDuty --profile tabp-bootstrap` が成功し、`Role.Path` が `/aws-service-role/guardduty.amazonaws.com/` で、`Role.Arn` が管理アカウントの `role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty` であることを確かめる。違えば取り込まず、誰がなぜ作ったかを確かめる。確かめたら、`env/admin/identity` に `data "aws_partition" "current" {}` と `data "aws_caller_identity" "current" {}` を置き、`env/admin/identity/imports.tf` に `import` block（`to` は `module.organization_baseline.module.organization.aws_iam_service_linked_role.guardduty`、`id` は `"arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty"`。アカウントの ID を書かない）を足し、`env/admin/identity/tests/imports.tftest.hcl` に取り込み先の override を足し、[`scripts/check-plan.expected`](scripts/check-plan.expected) の同じ address の行を `add` から `import` に替える commit を Pull Request に積んで、段2 からやり直す。段2 の plan で、その role が取り込みだけで、更新が 0 件であることを確かめる。更新が出たら、下の行へ進み、段4 へ進まない。段2・段4 の `STAGE=before-apply` は、この行の NG だけが残ってよい。段4 の apply の後、data source・`import` block・override・期待値の行を戻す変更を別の Pull Request で merge する（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定14） |
 | 上の行の取り込みの plan で、GuardDuty の service-linked role に更新（description か tag）が出る | Read は既に在る role の description と tag を state に読み、宣言はどちらも書かない。CI の role はその role の更新・tag を持たない。宣言に description や tag を足して合わせない（`internal/organization` の Unit Test が tag を持たないことを固定している）。apply せずに止まり、差分の属性と値を記録して、既に在る role の値を宣言の形へ戻すか、宣言を変える変更（ADR を伴う）にするかを所有者が決める。戻したら段2 の plan を取り直し、取り込みだけで更新が 0 件になってから段4 へ進む |
 | 段2・段4 で `unset_env` について「段1 の手順1 のブロックを先に実行する」と出る | 段1 の手順1 のブロックを実行し、同じシェルでやり直す |
 | 段4 の apply が失敗した、lock が残った | [段4 の apply が失敗した](#段4-の-apply-が失敗した) |
@@ -645,7 +773,7 @@ credential_process = aws configure export-credentials --profile tabp-bootstrap -
 
 | 症状 | 対処 |
 | --- | --- |
-| 拒否の step が secret の不在で落ちた | secret を置き、「Re-run failed jobs」で再実行する。段4 の[適用前の準備](#適用前の準備)で `admin` を作った push の run は再実行しない |
+| 拒否の step が secret の不在で落ちた | secret を置き、「Re-run failed jobs」で再実行する。`admin` の作成が起動した run は再実行しない（[0-3](#0-3-デプロイブランチ-admin-を作る)） |
 | `admin` の最初の apply が落ちた | 成功した apply が無いので、revert のブランチは用意されない。原因を直す変更をリリース線へ merge して昇格する。戻すなら、リリース線の先頭の上で `git revert -m 1 <失敗した admin の merge>` を行う Pull Request を merge してから昇格する |
 | 昇格の Pull Request で `deploy-source-check-<env>` が落ちた | ログの理由を見る。デフォルトブランチがリリース線でない（hotfix の間、最初のリリース線を切る前）なら、デフォルトブランチがリリース線に戻ってから昇格する。到達できない・木が一致しないなら、[`.github/workflows/README.md`](../../.github/workflows/README.md#apply-job) の「apply の job」に従う |
 | `AccessDenied` で落ち、同じ apply が apply-identity の権限を変えている | `make ci-trail PROFILE=<読み取り専用の主体の profile> RUN=<run ID> ATTEMPT=<n>`（下の「CloudTrail で拒否を引く」）で、拒否の時刻が、同じ apply の権限の更新（`PutRolePolicy`・`CreatePolicyVersion`・`AttachRolePolicy`）の成功の直後であれば、IAM の反映の遅れである。「Re-run failed jobs」で走らせ直し、緑になったら、用意された revert のブランチを消す。走らせ直しも同じ `AccessDenied` で落ちるなら、権限の不足である。直す変更を昇格する |

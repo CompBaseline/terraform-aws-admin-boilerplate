@@ -562,6 +562,27 @@ func Test_runSetup(t *testing.T) {
 
 	root := labelsRoot(t, labelsDecl)
 	writeFile(t, root, branchesFile, sourceBranches)
+	writeFile(t, root, environmentsFile, environmentsFixture)
+
+	t.Run("立ち上げ中の env が名指されていなければ、enable-workflows は workflow のほかを何も問わない", func(t *testing.T) {
+		t.Parallel()
+		f, c := newFakeGitHub(t, map[string]fakeResponse{
+			"GET " + workflowListPath(1):                ok(`{"total_count": 1, "workflows": [{"id": 9, "name": "w", "state": "disabled_fork"}]}`),
+			"PUT /repos/o/r/actions/workflows/9/enable": noContent(),
+		})
+		require.NoError(t, runSetup(context.Background(), subEnableWorkflows, root, c, repo, "", &bytes.Buffer{}))
+		assert.Equal(t, 2, requestCount(f))
+	})
+
+	t.Run("名指しの間に environment が宣言と違えば、enable-workflows は1つも有効にしない", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.routes[envListPath(1)] = ok(mustReplace(t, s.routes[envListPath(1)].body, `{"name": "x-unlock", "protection_rules": [`+ownerReviewers+`]`, `{"name": "x-unlock", "protection_rules": []`))
+		s.routes["GET "+workflowListPath(1)] = ok(`{"total_count": 1, "workflows": [{"id": 9, "name": "w", "state": "disabled_fork"}]}`)
+		f, c := newFakeGitHub(t, s.routes)
+		require.ErrorIs(t, runSetup(context.Background(), subEnableWorkflows, s.root, c, repo, "", &bytes.Buffer{}), errEarlyEnable)
+		assert.Empty(t, f.writes())
+	})
 
 	t.Run("create-deploy-branch に env が無ければ、GitHub に問わずに errDeployEnvArg", func(t *testing.T) {
 		t.Parallel()

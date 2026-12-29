@@ -92,14 +92,18 @@ differences between execution environments are expressed only by the launch pref
 ## Deriving from this repository
 
 ```sh
-make setup-repo    # タグ・ブランチ・ラベル・ルールセット・environment・Private Vulnerability Reporting を初期化する
+make setup-starting-tree    # 管理アカウントだけの開始の木を作る。確かめて commit してから次へ
+make setup-repo             # ブランチ・environment・ルールセット・ラベル・タグ・Private Vulnerability Reporting を初期化する
 ```
 
-**A new AWS organization cannot be brought up today by following the runbooks.** [`docs/setup/admin.md`](docs/setup/admin.md)
-lists where the work stops. The list comes from reading the code and the declarations, and has not been tried in a real
-organization.
+**A new AWS organization cannot be brought up to its member accounts by following the runbooks.** Section 2 of [`docs/setup/admin.md`](docs/setup/admin.md)
+and of [`docs/setup/account.md`](docs/setup/account.md) lists where the work stops and what is not confirmed. The lists come from reading the code and the declarations, and
+have not been tried in a real organization.
 
-**It includes irreversible operations** (bulk tag deletion, moving the default branch). Before running it, read what
+`make setup-repo` initializes the repository once. To apply a changed declaration to an initialized repository, use `make setup-environments-apply` and
+`make setup-branch-protection-apply`. [`docs/setup/bootstrap.md`](docs/setup/bootstrap.md#prepare-the-repository) owns the whole order.
+
+**`make setup-repo` includes irreversible operations** (bulk tag deletion, moving the default branch). Before running it, read what
 [`scripts/repo/repo-setup/`](scripts/repo/repo-setup/) does.
 
 <!-- remover:begin -->

@@ -25,6 +25,10 @@ var (
 		"admin-plan", "admin-unlock", "admin-unlock-identity", "copilot",
 		"github-pages", // sample:line
 	}
+	// wantApprovers は、立ち上げの間の承認者が付く environment。
+	wantApprovers = []string{
+		"admin-apply", "admin-apply-identity", "admin-ops-apply", "admin-ops-plan", "admin-ops-verify", "admin-unlock", "admin-unlock-identity",
+	}
 	wantMockRoots = []string{"env-admin-identity"}
 	wantMockDir   = identityDir
 	// env の Policy の5本は、置いていない env が在っても、管理アカウントの plan に掛け続ける。

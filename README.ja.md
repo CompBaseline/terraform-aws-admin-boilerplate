@@ -93,13 +93,17 @@ make md-lint RUNNER_MODE=host  # ホストで実行する（npm の道具は起�
 ## このリポジトリから派生する
 
 ```sh
-make setup-repo    # タグ・ブランチ・ラベル・ルールセット・environment・Private Vulnerability Reporting を初期化する
+make setup-starting-tree    # 管理アカウントだけの開始の木を作る。確かめて commit してから次へ
+make setup-repo             # ブランチ・environment・ルールセット・ラベル・タグ・Private Vulnerability Reporting を初期化する
 ```
 
-**いまは、手順書どおりに進めても新しい AWS の組織を立ち上げられない。** 止まる所は [`docs/setup/admin.md`](docs/setup/admin.md) が
-並べる。その一覧はコードと宣言を読んで作ったもので、実際の組織では試していない。
+**手順書どおりに進めても、新しい AWS の組織をメンバーアカウントまで立ち上げられない。** 止まる所と確かめていないことは、[`docs/setup/admin.md`](docs/setup/admin.md) と
+[`docs/setup/account.md`](docs/setup/account.md) の2節が並べる。どちらもコードと宣言を読んで作ったもので、実際の組織では試していない。
 
-**取り消しの効かない操作を含む**（タグの一括削除、デフォルトブランチの移動）。実行前に
+`make setup-repo` は、リポジトリを1回だけ初期化する入口である。済んだリポジトリへ、変えた宣言を当て直すのは `make setup-environments-apply` と
+`make setup-branch-protection-apply` である。全体の順は [`docs/setup/bootstrap.md`](docs/setup/bootstrap.md#prepare-the-repository) が持つ。
+
+**`make setup-repo` は、取り消しの効かない操作を含む**（タグの一括削除、デフォルトブランチの移動）。実行前に
 [`scripts/repo/repo-setup/`](scripts/repo/repo-setup/) が何をするかを読むこと。
 
 <!-- remover:begin -->

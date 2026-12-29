@@ -144,7 +144,12 @@ func runCheck(root string, exe runner, w io.Writer) error {
 			return err
 		}
 
-		_, _ = fmt.Fprintln(w, "✅ 開始の木に、残るべきものがすべて残っています")
+		message, err := startingMessage(before)
+		if err != nil {
+			return err
+		}
+
+		_, _ = fmt.Fprintln(w, message)
 
 		return nil
 	case stageComplete:

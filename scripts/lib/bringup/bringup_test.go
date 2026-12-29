@@ -89,3 +89,25 @@ func Test_rowEnv(t *testing.T) {
 		})
 	}
 }
+
+func Test_approverRoles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Pull Request から引き受けられる plan を含まない", func(t *testing.T) {
+		t.Parallel()
+		got := approverRoles("x")
+		assert.NotContains(t, got, "plan")
+		assert.Subset(t, got, []string{"apply", "apply-identity"})
+	})
+}
+
+func TestApproverEnvironments(t *testing.T) {
+	t.Parallel()
+
+	t.Run("env の role ごとの environment の名前を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.ElementsMatch(t,
+			[]string{"x-apply", "x-apply-identity", "x-unlock-identity", "x-unlock", "x-ops-plan", "x-ops-apply", "x-ops-verify"},
+			ApproverEnvironments("x"))
+	})
+}

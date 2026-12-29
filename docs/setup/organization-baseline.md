@@ -123,7 +123,7 @@ Perform steps 1-3 in the console. The organization instance cannot be created th
 
 ### 3.4 Set up break-glass credentials
 
-Perform this with the management account's administrator credentials. Finish it before the change that creates member accounts. If the break-glass users (the users declared in `usecases/organization-baseline`) have not been created by an apply, the writing entry stops without writing, and the check entry emits `❌`.
+Perform this with the management account's administrator credentials. In a new organization the stage 4 apply of the [bootstrap runbook](bootstrap.md) creates the break-glass users and the member accounts together, so do this after that apply and before deleting the temporary IAM user. Otherwise finish it before the change that creates member accounts. If the break-glass users (the users declared in `usecases/organization-baseline`) have not been created by an apply, the writing entry stops without writing, and the check entry emits `❌`.
 
 1. With `make setup-organization-baseline-break-glass-login PROFILE=<management-account-profile>`, set a console password for each user without one. Enter the password twice through hidden input; it stays out of arguments and shell history. If it does not satisfy the password policy, AWS rejects it (do not create access keys; the group's policy denies them)
 2. Register phishing-resistant MFA (FIDO) for each. Do not use TOTP (virtual MFA in authenticator apps, or hardware TOTP devices)
