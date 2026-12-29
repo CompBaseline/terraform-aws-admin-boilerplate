@@ -417,7 +417,7 @@ func Test_bootstrapProblems(t *testing.T) {
 		want   string
 	}{
 		"provider のテストが残る木":               {appended(bootstrapProvidersTest, "run \"x\" {}\n"), bootstrapProvidersTest},
-		"provider の data source が残る木":     {appended(adminIdentityDir+"providers.tf", "data \"aws_iam_session_context\" \"current\" {\n  arn = \"x\"\n}\n"), "data.aws_iam_session_context.current"},
+		"provider の data source が残る木":     {appended(adminIdentityDir+"data.tf", "data \"aws_iam_session_context\" \"current\" {\n  arn = \"x\"\n}\n"), "data.aws_iam_session_context.current"},
 		"立ち上げの間の期待する plan が残る木":           {appended(bootstrappingPlanFile, "x\n"), bootstrappingPlanFile},
 		"main.tf に provider の local が残る木": {appended(adminIdentity, "locals {\n  member_break_glass_arns = {}\n}\n"), "local.member_break_glass_arns"},
 	}

@@ -344,11 +344,7 @@ func bootstrapProblems(t *tree, _ string) ([]string, error) {
 		}
 	}
 
-	for _, f := range []string{adminIdentity, adminIdentityDir + "providers.tf"} {
-		if !t.tracked[f] {
-			continue
-		}
-
+	for _, f := range t.files(func(f string) bool { return path.Dir(f)+"/" == adminIdentityDir && strings.HasSuffix(f, ".tf") }) {
 		src, err := t.read(f)
 		if err != nil {
 			return nil, err
