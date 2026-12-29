@@ -638,7 +638,7 @@ attr_step(name) := {"kind": "attr", "name": name}
 
 module_ref(steps) := {"kind": "traversal", "root": "module", "steps": steps}
 
-bad_froms := {
+bad_from_values := {
 	"文字列": lit("module.state_backend_prd"),
 	"添字つき": module_ref([attr_step("state_backend_prd"), {"kind": "index", "index": {"form": "literal", "value": "a"}}]),
 	"子の module": module_ref([attr_step("state_backend_prd"), attr_step("module"), attr_step("s3")]),
@@ -655,10 +655,10 @@ bad_destroys := {"true": lit(true), "文字列": lit("false"), "null": lit(null)
 # 不正な側は数えないので、組の欠けとしても落ちる。
 test_RT402_deny_malformed_removed if {
 	docs := object.union(
-		{name: doc | some name, e in bad_froms; doc := removed_attribute(closed, "state_backend_prd", "from", e)},
+		{name: doc | some name, e in bad_from_values; doc := removed_attribute(closed, "state_backend_prd", "from", e)},
 		{concat(" ", ["destroy", name]): doc | some name, e in bad_destroys; doc := removed_attribute(closed, "state_backend_prd", "lifecycle.destroy", e)},
 	)
-	count(docs) == count(bad_froms) + count(bad_destroys)
+	count(docs) == count(bad_from_values) + count(bad_destroys)
 	{name: msgs | some name, doc in docs; msgs := pending_denies(doc, full_decl); msgs != {removed_msg(prd_removed, 1), pair_msg("prd", ["deployment-identity"])}} == {}
 }
 
