@@ -172,7 +172,7 @@ func startingMessage(t tree) (string, error) {
 
 	const kept = "✅ 開始の木に、残るべきものがすべて残っています"
 	if named == "" {
-		return kept + "\n🟡 立ち上げ中の env の名指しが無いので、承認者は照らしていません。立ち上げを終えていなければ、make setup-starting-tree から作り直してください", nil
+		return kept + "\n🟡 立ち上げ中の env の名指しが無いので、承認者は照らしていません。立ち上げを終えていなければ、開始の木にする前の commit へ戻って、make setup-starting-tree から作り直してください", nil
 	}
 
 	return kept, nil

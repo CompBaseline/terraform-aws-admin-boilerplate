@@ -28,7 +28,7 @@ const (
 var (
 	errSetupNotReady = xerrors.New("初期化を始められません。GitHub の設定は何も変えていません")
 	errNoLineRun     = xerrors.New("線の先頭の commit に、線の検証の push の run がありません。線はまだ保護されていません")
-	errEarlyEnable   = xerrors.New("environment の実態が宣言どおりでないので、workflow を1つも有効にしていません。先に make setup-environments-apply を打ってください")
+	errEarlyEnable   = xerrors.New("environment の実態が宣言どおりでないので、workflow を1つも有効にしていません。先に make setup-environments-apply を打ち、それでも残る違いは GitHub の environment の画面で直してください")
 	errUnsettled     = xerrors.New("environment の実態が、宣言どおりではありません。何も消していません")
 )
 
