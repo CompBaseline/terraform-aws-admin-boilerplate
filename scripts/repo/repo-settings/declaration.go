@@ -40,7 +40,8 @@ type environment struct {
 	CanAdminsBypass *bool `json:"can_admins_bypass"`
 	// Reviewers は承認者（ADR-0603 決定49）。省略と空の一覧を分けるためにポインタで受ける。値は記号
 	// [reviewerRepositoryOwner] だけで、適用と突合がリポジトリの所有者の ID に解く。
-	Reviewers           *[]string       `json:"reviewers"`
+	Reviewers *[]string `json:"reviewers"`
+	// BringingUpReviewers は、立ち上げの間だけの承認者。値の形は [bringup.NamedEnv] が確かめる。
 	BringingUpReviewers json.RawMessage `json:"bringing_up_reviewers"`
 }
 
@@ -173,22 +174,23 @@ func readVulnerabilityReporting(path string) (bool, error) {
 	return *v.Enabled, nil
 }
 
-// readEnvironments は environment の宣言を読み、検証します。
-func readEnvironments(path string) ([]environment, error) {
+// readEnvironments は environment の宣言を読み、検証します。2つ目の戻り値は、立ち上げ中として名指された env（無ければ空）。
+func readEnvironments(path string) ([]environment, string, error) {
 	var envs []environment
 	if err := branchdecl.DecodeStrict(path, &envs, environmentKeys); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := rejectNullReviewers(path); err != nil {
-		return nil, err
-	}
-	if err := rejectBringingUpReviewers(path); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := validateEnvironments(envs); err != nil {
-		return nil, xerrors.Wrapf(err, "%s", path)
+		return nil, "", xerrors.Wrapf(err, "%s", path)
 	}
-	return envs, nil
+	named, err := checkBringingUpReviewers(path, envs)
+	if err != nil {
+		return nil, "", err
+	}
+	return envs, named, nil
 }
 
 // rejectNullReviewers は、path の宣言のどれかの environment が reviewers に null を書いていれば errDeclaration を返します。

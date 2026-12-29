@@ -5,8 +5,8 @@
 .PHONY: repo-settings-apply ## branches.json と checks.json から ruleset の宣言（rulesets/）の生成する区間と workflow の起動条件（apply の workflow と印 branch-set の行）を生成
 .PHONY: repo-settings-check ## 保護設定の宣言が整合しているか検証（書き換えなし・CI用）
 .PHONY: repo-settings-drift ## 保護設定の宣言と GitHub の実態を突き合わせる（読み取りのみ）
-.PHONY: setup-branch-protection-apply ## ruleset の宣言（rulesets/）を対象リポジトリの ruleset へ適用（宣言に無い ruleset は消さない）
-.PHONY: setup-environments-apply ## environments.json を対象リポジトリの environment へ適用
+.PHONY: setup-branch-protection-apply ## ruleset の宣言（rulesets/）を対象リポジトリの ruleset へ適用（宣言に無い ruleset は消さない。立ち上げ中の env のデプロイブランチの、まだ無い ruleset は、ブランチが在るときだけ作る）
+.PHONY: setup-environments-apply ## environments.json を対象リポジトリの environment へ適用（立ち上げ中の env のデプロイブランチは、作成を確かめてから plan に許す。先に git fetch）
 .PHONY: setup-vulnerability-reporting-apply ## private-vulnerability-reporting.json を対象リポジトリの Private Vulnerability Reporting へ適用
 .PHONY: deploy-source-check ## [CI] デプロイブランチへ入る Pull Request の head を検査する（ADR-0603 決定31）
 .PHONY: promotion-source-check ## 昇格の merge の前に、出所の検査と線の検証の run の成功を今の応答で照らし、head を固定した merge のコマンドを出す（PR=・HEAD=。先に git fetch）
@@ -25,8 +25,11 @@
 .PHONY: ci-verdict ## 線へ merge する前に、Pull Request（PR=）の走るべき検査がすべて成功しているかを1回読み、head を固定した merge のコマンドを出す（GitHub へは書き込まない。宛先の先端の木で打つ）
 .PHONY: ci-line-poll ## [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0603 決定37・38）
 .PHONY: ci-needs-judge ## [CI] needs のすべての job が success であることの判定
-.PHONY: setup-deploy-branch-create ## DEPLOY_ENV のデプロイブランチを、デフォルトブランチの先頭から作る（管理者が bootstrap で1回）
+.PHONY: setup-deploy-branch-create ## 立ち上げ中の DEPLOY_ENV のデプロイブランチを、作る前の条件（ADR-0603 決定35）を満たすときだけ、デフォルトブランチの先頭から作る（先に git fetch）
+.PHONY: bringing-up-approvers-check ## 立ち上げ中の env の承認者（ADR-0603 決定49）が揃っていることを確かめる（読み取りのみ。role とブランチを作る前）
 .PHONY: setup-ruleset-delete-undeclared ## 宣言に無い名前の ruleset（RULESET=）を、名前に当たるものがちょうど1件のときだけ消す（管理者の資格情報）
+.PHONY: deploy-branch-created-check ## 作って ruleset を適用した DEPLOY_ENV のデプロイブランチが、作成の条件（ADR-0603 決定35）を満たすことを確かめる（読み取りのみ。管理者の資格情報。先に git fetch）
+.PHONY: deploy-branch-runs-check ## DEPLOY_ENV のデプロイブランチの名前の run を、起動した更新で分け、ほかのものが無いことを確かめる（読み取りのみ。立ち上げの承認者を外す前。先に git fetch）
 .PHONY: deploy-branch-exists ## DEPLOY_ENV のデプロイブランチが在ることを確かめる（読み取りのみ。bootstrap の段4 の apply の前）
 
 REPO_SETTINGS_REPO ?= $(or $(GITHUB_REPOSITORY),$(shell gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null))
@@ -129,6 +132,15 @@ ci-needs-judge:
 # DEPLOY_ENV は人が渡す値。
 setup-deploy-branch-create:
 	@$(call REPO_SETTINGS_REMOTE,create-deploy-branch -env "$${DEPLOY_ENV:-}")
+
+bringing-up-approvers-check:
+	@$(call REPO_SETTINGS_REMOTE,bringing-up-approvers)
+
+deploy-branch-created-check:
+	@$(call REPO_SETTINGS_REMOTE,deploy-branch-created -env "$${DEPLOY_ENV:-}")
+
+deploy-branch-runs-check:
+	@$(call REPO_SETTINGS_REMOTE,deploy-branch-runs -env "$${DEPLOY_ENV:-}")
 
 deploy-branch-exists:
 	@$(call REPO_SETTINGS_REMOTE,deploy-branch-exists -env "$${DEPLOY_ENV:-}")

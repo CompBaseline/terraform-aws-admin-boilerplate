@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"scripts/lib/branchdecl"
 )
 
 type desired struct {
@@ -18,6 +20,8 @@ type desired struct {
 	// OwnerID は、記号 [reviewerRepositoryOwner] を解いたリポジトリの所有者の ID。承認者を宣言した environment が
 	// 在るときだけ observe が埋める。
 	OwnerID int64
+	// BringingUp は、立ち上げ中として名指された env のデプロイブランチ（ADR-0603 決定49）。無ければ nil。
+	BringingUp *branchdecl.DeployBranch
 }
 
 type desiredRuleset struct {
@@ -31,6 +35,9 @@ type desiredEnv struct {
 	Name      string
 	Patterns  []string
 	Reviewers bool
+	// Withheld は、Patterns のうち、実態に無ければ、作成を確かめるまで足さないもの（立ち上げ中の env のデプロイブランチ。ADR-0603
+	// 決定35）。無ければ空。
+	Withheld string
 }
 
 type live struct {
@@ -115,7 +122,20 @@ type envDiff struct {
 	Put            bool
 	AddPatterns    []string
 	RemovePatterns []int64
-	Findings       []string
+	// Withheld は、[desiredEnv.Withheld] のパターンが実態に無いこと。Findings には数えない。
+	Withheld bool
+	Findings []string
+}
+
+// withheld は、作成を確かめるまで足さないパターンが実態に無い environment の名前を返します。
+func (d diff) withheld() []string {
+	var out []string
+	for _, e := range d.Envs {
+		if e.Withheld {
+			out = append(out, e.Name)
+		}
+	}
+	return out
 }
 
 func (d diff) findings() []string {
@@ -167,7 +187,7 @@ func computeDiff(want desired, got live) diff {
 	for _, e := range want.Envs {
 		declared[e.Name] = true
 		ed := diffEnv(e, got.Envs, want.OwnerID)
-		if len(ed.Findings) > 0 {
+		if len(ed.Findings) > 0 || ed.Withheld {
 			d.Envs = append(d.Envs, ed)
 		}
 	}
@@ -402,6 +422,10 @@ func diffEnv(want desiredEnv, gotEnvs map[string]liveEnv, owner int64) envDiff {
 	if !ok {
 		ed.Put = true
 		ed.AddPatterns = append([]string{}, want.Patterns...)
+		if want.Withheld != "" {
+			ed.Withheld = true
+			ed.AddPatterns = slices.DeleteFunc(ed.AddPatterns, func(p string) bool { return p == want.Withheld })
+		}
 		ed.Findings = append(ed.Findings, "実在しません")
 		return ed
 	}
@@ -436,17 +460,21 @@ func diffEnv(want desiredEnv, gotEnvs map[string]liveEnv, owner int64) envDiff {
 		ed.Put = true
 		ed.Findings = append(ed.Findings, "deployment branch policy が宣言のパターンだけを許す形ではありません")
 	}
-	diffPatterns(&ed, want.Patterns, got.Patterns)
+	diffPatterns(&ed, want, got.Patterns)
 	return ed
 }
 
-// diffPatterns は、宣言のパターン want と実態のパターン got（名前から id を引く）の過不足を ed へ足します。足りない
-// ものは宣言の順に、余分なものは名前の昇順に並べる。
-func diffPatterns(ed *envDiff, want []string, got map[string]int64) {
+// diffPatterns は、宣言のパターン want.Patterns と実態のパターン got（名前から id を引く）の過不足を ed へ足します。足りない
+// ものは宣言の順に、余分なものは名前の昇順に並べる。want.Withheld が足りないことは、過不足ではなく ed.Withheld で表す。
+func diffPatterns(ed *envDiff, want desiredEnv, got map[string]int64) {
 	wantSet := map[string]bool{}
-	for _, p := range want {
+	for _, p := range want.Patterns {
 		wantSet[p] = true
 		if _, ok := got[p]; !ok {
+			if p == want.Withheld {
+				ed.Withheld = true
+				continue
+			}
 			ed.AddPatterns = append(ed.AddPatterns, p)
 			ed.Findings = append(ed.Findings, "パターン "+p+" がありません")
 		}
@@ -591,13 +619,14 @@ func envRequests(d diff, want desired, base string) []request {
 			out = append(out, request{Method: "DELETE", Path: fmt.Sprintf("%s/deployment-branch-policies/%d", envPath, id)})
 		}
 		for _, p := range ed.AddPatterns {
-			out = append(out, request{Method: "POST", Path: envPath + "/deployment-branch-policies", Body: map[string]any{
-				"name": p,
-				"type": "branch",
-			}})
+			out = append(out, patternRequest(envPath, p))
 		}
 	}
 	return out
+}
+
+func patternRequest(envPath, pattern string) request {
+	return request{Method: "POST", Path: envPath + "/deployment-branch-policies", Body: map[string]any{"name": pattern, "type": "branch"}}
 }
 
 // envPutRequest は、environment の本体を宣言の形へ書き換える PUT を組みます。custom は宣言のパターンだけを許す
