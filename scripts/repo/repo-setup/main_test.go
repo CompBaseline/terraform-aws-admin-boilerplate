@@ -85,11 +85,6 @@ func captureLog(t *testing.T) func() string {
 	return buf.String
 }
 
-// mkdirStep は、手順が実行されたかをファイルシステム側から観測するための手順を返します。
-func mkdirStep(path string) step {
-	return step{name: "mkdir", args: []string{path}}
-}
-
 // git は、作業中のリポジトリへ触れないよう、対象を常に -C で明示する。
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()

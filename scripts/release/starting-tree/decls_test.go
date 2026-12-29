@@ -156,7 +156,7 @@ func Test_nameBringingUp(t *testing.T) {
 
 	t.Run("承認者を置く environment の全部に付き、plan と承認の environment には付かない", func(t *testing.T) {
 		t.Parallel()
-		got, err := nameBringingUp(completeFiles()[environmentsFile], managementEnv)
+		got, err := nameBringingUp(completeFiles()[environmentsFile])
 		require.NoError(t, err)
 		assert.ElementsMatch(t, want, namedRows(t, got))
 	})
@@ -170,7 +170,7 @@ func Test_nameBringingUp(t *testing.T) {
 
 	t.Run("env の行が欠ければ errShape", func(t *testing.T) {
 		t.Parallel()
-		_, err := nameBringingUp(`[{"name": "admin-apply"}]`, managementEnv)
+		_, err := nameBringingUp(`[{"name": "admin-apply"}]`)
 		require.ErrorIs(t, err, errShape)
 	})
 
@@ -185,7 +185,7 @@ func Test_nameBringingUp(t *testing.T) {
 
 	t.Run("常設の承認者は、そのまま残す", func(t *testing.T) {
 		t.Parallel()
-		got, err := nameBringingUp(full(`{"name": "admin-apply", "reviewers": ["repository-owner"]}`), managementEnv)
+		got, err := nameBringingUp(full(`{"name": "admin-apply", "reviewers": ["repository-owner"]}`))
 		require.NoError(t, err)
 		assert.ElementsMatch(t, want, namedRows(t, got))
 		assert.Equal(t, 1, strings.Count(got, `"reviewers": ["repository-owner"]`))
@@ -199,7 +199,7 @@ func Test_nameBringingUp(t *testing.T) {
 	} {
 		t.Run("ほかの行が揃っていても、"+name+"が既に在れば errShape", func(t *testing.T) {
 			t.Parallel()
-			_, err := nameBringingUp(full(c.row), managementEnv)
+			_, err := nameBringingUp(full(c.row))
 			require.ErrorIs(t, err, errShape)
 			require.ErrorContains(t, err, c.want)
 		})

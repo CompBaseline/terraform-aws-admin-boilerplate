@@ -148,12 +148,12 @@ func editEnvironments(src string, members []string) (string, error) {
 		}
 	}
 
-	return nameBringingUp(out, managementEnv)
+	return nameBringingUp(out)
 }
 
-// nameBringingUp は、environment の宣言 src で env を立ち上げ中として名指します（ADR-0603 決定49）。承認者を置く environment の行ごとに、
+// nameBringingUp は、environment の宣言 src で、管理アカウントの env を立ち上げ中として名指します（ADR-0603 決定49）。承認者を置く environment の行ごとに、
 // [bringup.ReviewersKey] を足す。行がちょうど1つでない、どこかの行に既に名指しが在る、のどちらも errShape。
-func nameBringingUp(src, env string) (string, error) {
+func nameBringingUp(src string) (string, error) {
 	named, err := bringup.NamedEnv([]byte(src))
 	if err != nil {
 		return "", xerrors.Join(errShape, err)
@@ -163,7 +163,7 @@ func nameBringingUp(src, env string) (string, error) {
 		return "", xerrors.Wrapf(errShape, "%s が既に env %s を名指しています", bringup.ReviewersKey, named)
 	}
 
-	for _, name := range bringup.ApproverEnvironments(env) {
+	for _, name := range bringup.ApproverEnvironments(managementEnv) {
 		if src, err = nameRow(src, name); err != nil {
 			return "", err
 		}
