@@ -20,7 +20,7 @@ import (
 	"scripts/lib/branchdecl"
 	"scripts/lib/bringup"
 	"scripts/lib/ghactions"
-	"scripts/lib/lineshape"
+	"scripts/lib/lineshape" // remover:line
 )
 
 const mergedMain = `[{"number": 7, "merged_at": "2026-12-02T00:00:00Z", "base": {"ref": "main"}}]`
@@ -266,8 +266,8 @@ func Test_checkCreatedBranch_moving(t *testing.T) {
 		t.Parallel()
 		r := newCreatedRepo(t)
 		r.routes[createdActivity] = ok(mustJSON(t, []ghactions.Activity{
-			act(-9, ghactions.ActivityCreation, zero, r.sha), act(-8, ghactions.ActivityMerge, r.sha, other),
-			act(-7, ghactions.ActivityDeletion, other, zero), act(0, ghactions.ActivityCreation, zero, r.sha)}))
+			act(0, ghactions.ActivityCreation, zero, r.sha), act(1, ghactions.ActivityMerge, r.sha, other),
+			act(2, ghactions.ActivityDeletion, other, zero), act(9, ghactions.ActivityCreation, zero, r.sha)}))
 		out, err := check(t, r, nil)
 		assertOnlySentinel(t, err, errNotConfirmed)
 		assert.Contains(t, out, "作り直してはいけません")

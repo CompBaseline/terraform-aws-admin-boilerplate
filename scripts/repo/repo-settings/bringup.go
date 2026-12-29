@@ -108,8 +108,9 @@ func approverRoles(env string) []string {
 
 // approverEnvironments は、[approverRoles] の role の environment の名前を返します。
 func approverEnvironments(env string) []string {
-	var out []string
-	for _, role := range approverRoles(env) {
+	roles := approverRoles(env)
+	out := make([]string, 0, len(roles))
+	for _, role := range roles {
 		out = append(out, env+"-"+role)
 	}
 	return out

@@ -25,13 +25,8 @@ var standupApprovers = []string{"x-apply", "x-apply-identity", "x-unlock-identit
 
 const (
 	standupKey      = `"bringing_up_reviewers": ["repository-owner"]`
-	standupWorkflow = applyWorkflowFixture + `  apply-workload:
-    needs: apply
-    runs-on: ubuntu-24.04
-    environment: x-apply
-    steps:
-      - run: make ci-apply-x-workload
-`
+	standupWorkflow = applyWorkflowFixture + "  apply-workload:\n    needs: apply\n    runs-on: ubuntu-24.04\n    environment: x-apply\n" +
+		"    steps:\n      - run: make ci-apply-x-workload\n"
 	standupBranches = "GET /repos/o/r/branches?per_page=100"
 	standupTip      = "GET /repos/o/r/git/ref/heads/release/v1"
 	standupCreate   = "POST /repos/o/r/git/refs"

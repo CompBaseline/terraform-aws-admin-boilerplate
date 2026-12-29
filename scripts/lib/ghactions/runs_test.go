@@ -238,3 +238,38 @@ func Test_samePagedQuery(t *testing.T) {
 		})
 	}
 }
+
+func Test_listRuns(t *testing.T) {
+	t.Parallel()
+	const body = `{"total_count": 1, "workflow_runs": [{"id": 7, "run_attempt": 1, "status": "completed", "head_sha": "` + shaA + `"}]}`
+	list := func(accept bool) ([]Run, error) {
+		return listRuns(API{G: &fixed{body: body}, Base: testBase}, "/actions/runs?", url.Values{}, func(Run) bool { return accept })
+	}
+
+	t.Run("受け入れた行を返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := list(true)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, int64(7), got[0].ID)
+	})
+
+	t.Run("受け入れない行を、黙って落とさずに失敗する", func(t *testing.T) {
+		t.Parallel()
+		got, err := list(false)
+		require.ErrorIs(t, err, ErrAPI)
+		assert.Empty(t, got)
+	})
+}
+
+func Test_pageNumber(t *testing.T) {
+	t.Parallel()
+	for u, want := range map[string]string{
+		"https://x/a?page=2&per_page=100": "2", "https://x/a?per_page=100": "", "https://x/a?page=2&page=3": "", "https://x/%zz?page=2": "",
+	} {
+		t.Run(u, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, want, pageNumber(u))
+		})
+	}
+}

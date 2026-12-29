@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"scripts/lib/branchdecl"
@@ -113,14 +114,15 @@ func writeRecreate(out io.Writer, branch string, f createdFacts) {
 }
 
 func runNumbers(s lifeRuns) []string {
-	var ids []int64
-	for _, r := range slices.Concat(s.created, s.promoted, s.stray) {
+	all := slices.Concat(s.created, s.promoted, s.stray)
+	ids := make([]int64, 0, len(all))
+	for _, r := range all {
 		ids = append(ids, r.ID)
 	}
 	slices.Sort(ids)
 	out := make([]string, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, fmt.Sprint(id))
+		out = append(out, strconv.FormatInt(id, 10))
 	}
 	return out
 }

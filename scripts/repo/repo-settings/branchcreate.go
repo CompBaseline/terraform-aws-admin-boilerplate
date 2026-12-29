@@ -50,7 +50,7 @@ func createDeployBranch(ctx context.Context, root string, c githubClient, repo, 
 	if err != nil {
 		return err
 	}
-	problems, err := createProblems(ctx, root, c, repo, a, want, src, realGit)
+	problems, err := createProblems(ctx, root, c, repo, want, src, realGit)
 	if err != nil {
 		return err
 	}
@@ -95,8 +95,12 @@ func readCreateSource(a ghactions.API) (createSource, error) {
 }
 
 // createProblems は、作る前の条件のうち、満たさないものを返します。
-func createProblems(ctx context.Context, root string, c githubClient, repo string, a ghactions.API, want desired, src createSource, ops gitOps) ([]string, error) {
+func createProblems(ctx context.Context, root string, c githubClient, repo string, want desired, src createSource, ops gitOps) ([]string, error) {
 	d := *want.BringingUp
+	a, err := newPromotionAPI(c, repo)
+	if err != nil {
+		return nil, err
+	}
 	line, err := lineProblem(root, a, d, src.line, src.sha, ops)
 	if err != nil {
 		return nil, err
