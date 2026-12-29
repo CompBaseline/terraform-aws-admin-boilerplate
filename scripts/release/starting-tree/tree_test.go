@@ -69,6 +69,30 @@ func Test_openTree(t *testing.T) {
 	})
 }
 
+func Test_trackedTree(t *testing.T) {
+	t.Parallel()
+
+	t.Run("変更が在っても、追跡するファイルだけを載せて開く", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, map[string]string{"a.md": "a", "c.md": "c"})
+		require.NoError(t, os.WriteFile(filepath.Join(root, "a.md"), []byte("書きかけ"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "b.md"), nil, 0o600))
+
+		tr, err := trackedTree(root, runGit(root))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]bool{"a.md": true, "c.md": true}, tr.tracked)
+	})
+
+	t.Run("git が落ちれば、その誤りを返す", func(t *testing.T) {
+		t.Parallel()
+
+		boom := errors.New("boom")
+		_, err := trackedTree(t.TempDir(), func(...string) (string, error) { return "", boom })
+		require.ErrorIs(t, err, boom)
+	})
+}
+
 func Test_settled(t *testing.T) {
 	t.Parallel()
 

@@ -10,6 +10,8 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+
+	"scripts/lib/xerrors"
 )
 
 const (
@@ -18,6 +20,9 @@ const (
 	// orgBaselineDir は、bootstrapping を受ける organization-baseline の module のディレクトリ（リポジトリの直下からのパス）。
 	// source の書き方に依らず、identity root から解いた先で比べる。
 	orgBaselineDir = "usecases/organization-baseline"
+
+	// identityCenterLocal は、identity root が IAM Identity Center の permission set と割当を作るかを決める local。
+	identityCenterLocal = "identity_center_enabled"
 
 	treeCheckDesc = "段2-4 の前提 " + identityDir + " が立ち上げの中のメンバーアカウントを持たない"
 )
@@ -64,21 +69,7 @@ func bootstrapFreeTree(base string, listDir func(string) ([]string, error), read
 		return verdict{reason: dir + " を列挙できない: " + err.Error()}
 	}
 
-	files, others := classifyTreeFiles(dir, names)
-
-	if len(others) > 0 {
-		slices.Sort(others)
-
-		return verdict{reason: "この確認が読まない形のファイルが在る（" + strings.Join(others, "・") + "）"}
-	}
-
-	if len(files) == 0 {
-		return verdict{reason: dir + " に .tf が無い"}
-	}
-
-	slices.Sort(files)
-
-	parsed, locals, reason := parseTreeFiles(files, readFile)
+	parsed, locals, reason := parseTree(dir, names, readFile)
 	if reason != "" {
 		return verdict{reason: reason}
 	}
@@ -99,6 +90,53 @@ func bootstrapFreeTree(base string, listDir func(string) ([]string, error), read
 	}
 
 	return verdict{ok: true}
+}
+
+// parseTree は、dir の直下の項目の名前 names のうち .tf を、名前の順に parseTreeFiles へ渡す。この検査が読まない形のファイルが
+// 在るか、.tf が1つも無ければ理由を返す。
+func parseTree(dir string, names []string, readFile func(string) ([]byte, error)) ([]treeFile, map[string]hclsyntax.Expression, string) {
+	files, others := classifyTreeFiles(dir, names)
+
+	if len(others) > 0 {
+		slices.Sort(others)
+
+		return nil, nil, "この確認が読まない形のファイルが在る（" + strings.Join(others, "・") + "）"
+	}
+
+	if len(files) == 0 {
+		return nil, nil, dir + " に .tf が無い"
+	}
+
+	slices.Sort(files)
+
+	return parseTreeFiles(files, readFile)
+}
+
+// identityCenterEnabled は、identity root dir の local.identity_center_enabled の値。参照も関数の呼び出しも無しに真偽に決まる
+// 式だけを読む（!true のような定数の式は値で読む）。
+func identityCenterEnabled(dir string, listDir func(string) ([]string, error), readFile func(string) ([]byte, error)) (bool, error) {
+	names, err := listDir(dir)
+	if err != nil {
+		return false, xerrors.Wrapf(errIdentityCenter, "%s: %v", dir, err)
+	}
+
+	_, locals, reason := parseTree(dir, names, readFile)
+	if reason != "" {
+		return false, xerrors.Wrap(errIdentityCenter, reason)
+	}
+
+	expr, ok := locals[identityCenterLocal]
+	if !ok {
+		return false, xerrors.Wrapf(errIdentityCenter, "%s に定義が無い", dir)
+	}
+
+	// 評価の文脈を渡さないので、参照と関数の呼び出しは診断になる。
+	v, diags := expr.Value(nil)
+	if diags.HasErrors() || v.IsNull() || !v.IsKnown() || !v.Type().Equals(cty.Bool) {
+		return false, xerrors.Wrapf(errIdentityCenter, "%s の値が、参照や関数の呼び出しを含まない真偽の値ではない", dir)
+	}
+
+	return v.True(), nil
 }
 
 // classifyTreeFiles は、dir の直下の項目の名前 names を、この検査が読む .tf（files）と、読まない形の .tf.json と

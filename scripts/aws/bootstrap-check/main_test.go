@@ -95,9 +95,9 @@ func Test_parseArgs(t *testing.T) {
 		t.Run("mock は終了コードのファイルを受ける", func(t *testing.T) {
 			t.Parallel()
 
-			o, err := parseArgs([]string{"-mock", "-test-exit-file", "x", "t.jsonl"})
+			o, err := parseArgs([]string{"-mock", "-test-exit-file", "x", "-root", "r", "t.jsonl"})
 			require.NoError(t, err)
-			assert.Equal(t, options{mock: true, testExitFile: "x", input: "t.jsonl"}, o)
+			assert.Equal(t, options{mock: true, testExitFile: "x", root: "r", input: "t.jsonl"}, o)
 		})
 	})
 
@@ -110,10 +110,12 @@ func Test_parseArgs(t *testing.T) {
 			"知らないフラグ":             {"-x", "-header-file", "h", "p"},
 			"実 plan に header が無い": {"p"},
 			"実 plan に終了コードのファイル":  {"-header-file", "h", "-test-exit-file", "x", "p"},
-			"mock と partial":      {"-mock", "-partial", "-test-exit-file", "x", "t"},
-			"mock と header":       {"-mock", "-header-file", "h", "-test-exit-file", "x", "t"},
-			"mock に終了コードのファイルが無い": {"-mock", "t"},
-			"mock の終了コードのファイルが空":  {"-mock", "-test-exit-file", "", "t"},
+			"mock と partial":      {"-mock", "-partial", "-test-exit-file", "x", "-root", "r", "t"},
+			"mock と header":       {"-mock", "-header-file", "h", "-test-exit-file", "x", "-root", "r", "t"},
+			"mock に終了コードのファイルが無い": {"-mock", "-root", "r", "t"},
+			"mock の終了コードのファイルが空":  {"-mock", "-test-exit-file", "", "-root", "r", "t"},
+			"mock に root が無い":     {"-mock", "-test-exit-file", "x", "t"},
+			"mock でないのに root が在る": {"-header-file", "h", "-root", "r", "t"},
 			"期待値を差し替えるフラグは無い":     {"-expected", "e", "-header-file", "h", "p"},
 			"フラグの値が欠けている":         {"-header-file"},
 		} {
@@ -205,7 +207,7 @@ func Test_run(t *testing.T) {
 
 			dir := t.TempDir()
 
-			return []string{"plan", "-mock", "-test-exit-file", write(t, dir, "x", "0\n"), write(t, dir, "t.jsonl", jsonl)}, osDepsExpected("", write(t, dir, "e", expected))
+			return []string{"plan", "-mock", "-test-exit-file", write(t, dir, "x", "0\n"), "-root", dir, write(t, dir, "t.jsonl", jsonl)}, osDepsExpected("", write(t, dir, "e", expected))
 		}
 
 		t.Run("一致なら commit の行を出さず、ラベルは mock の plan で、最後に ✅ の行を出す", func(t *testing.T) {
@@ -220,6 +222,36 @@ func Test_run(t *testing.T) {
 				"# 結果: 不足 0 件、余剰 0 件\n"+
 				"✅ check-plan.expected（在れば check-plan-*.expected を足したもの）は identity root の mock の plan と一致します\n", out.String())
 		})
+
+		// -root の local が、足す期待値を決める。
+		for name, c := range map[string]struct {
+			enabled string
+			placed  bool
+			want    error
+		}{
+			"有効で Identity Center の分が在れば、足して一致する": {"true", true, nil},
+			"有効で Identity Center の分が無ければ落ちる":     {"true", false, errExpectedUnreadable},
+			"無効なら Identity Center の分を足さず、余剰で落ちる": {"false", true, errMismatch},
+			"値を読めなければ落ちる":                        {"var.x", true, errIdentityCenter},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				args, d := setup(t, expectedBody, passingTestOutput(append(matchingChanges(), rc("m.x", `["create"]`, false))...))
+				dir := filepath.Dir(d.expected)
+				write(t, dir, "main.tf", enabledLocal(c.enabled))
+
+				d.listDir = readDirNames
+				d.conditional = filepath.Join(dir, "check-plan-*.expected")
+				d.identityCenter = filepath.Join(dir, "check-plan-identity-center.expected")
+
+				if c.placed {
+					write(t, dir, "check-plan-identity-center.expected", "add m.x\n")
+				}
+
+				require.ErrorIs(t, run(args, &bytes.Buffer{}, d), c.want)
+			})
+		}
 
 		t.Run("差分があれば最後に ❌ の差分の行を出す", func(t *testing.T) {
 			t.Parallel()

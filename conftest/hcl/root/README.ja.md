@@ -49,6 +49,7 @@ Rego のテスト（`root-verify`）と、`scripts/terraform/hcl-input`・`scrip
 | `RT402` | identity root が払い出しの2つの usecase をそれぞれちょうど1回呼ばない（「立ち上げの終わっていない env」の一時の module は別に数える）。立ち上げ中の env の一時の module が、揃った1組でない。`pending_envs` が在る間に、管理アカウントの identity root の2つの usecase の呼び出しが、`bootstrapping` の env の一時の module でも、`env` が管理アカウントの env の名前のリテラルで `providers` を持たない呼び出しでもない。宣言の `envs` の identity root で、`identity` の usecase の `service` の `bucket_names`・`key_alias_names` が同じ root の `backend` の usecase の出力 `service_bucket_names`・`service_key_alias_names` の、`backend` の usecase の `service` の `provisioning_grant` が同じ root の `identity` の usecase の出力 `service_provisioning_grant` の、ただ1つの参照でない。`service` がリテラルでない key を持つ（deployment-identity/ADR-0003 決定9、state-backend/ADR-0002 決定6） | 同じ root の出力を1回だけ参照する |
 | `RT501` | コスト配分タグを有効にする入力（宣言 `cost_allocation_tag`）が、どこかの root で正しくない。権限を付ける usecase（identity root）か resource を作る usecase（workload root）の呼び出しが、入力を、参照や関数の呼び出しを含まない `true` か `false` で渡していない。管理アカウントの外で `true` である。管理アカウントの workload root が `true` を渡すのに、identity root が渡していない。管理アカウントの identity root か workload root が無いか、それぞれの usecase をちょうど1回呼んでいない（一時の module と、初めの木でまだ呼ばない `resource` の usecase の扱いは「立ち上げの終わっていない env」のとおり）。一時の module が `true` を渡す。`pending_envs` が在る間に、管理アカウントの workload root が `resource` の usecase を呼ぶのに、その `except` に残っている（[finops/ADR-0002](../../../usecases/finops/docs/adr/0002-separate-service-costs-by-one-tag-key.md) 決定6・7）。identity root だけが `true` の組は通す。有効にする前と終えた後の形であり、置き去りになったかをソースから見分けられない | `true` か `false` を直に書く。[`docs/setup/finops.md`](../../../docs/setup/finops.md) の順に従う |
 | `RT601` | 宣言 `pending_envs` が在る間に、名指した env が「立ち上げの終わっていない env」のどの段にも無い。2つの root の片方だけが在るか、両方在って `bootstrapping` に無い。または、管理アカウントの identity root が organization-baseline に渡す `bootstrapping` が、参照や関数の呼び出しを含まない、`pending_envs` の env のちょうど1つの配列でないか、その呼び出しに `count` か `for_each` が在る | 2つの root を同じ変更で足す。終わった env は `pending_envs` から外し、残りが無ければ鍵ごと消す |
+| `RT602` | 管理アカウントの identity root で、「立ち上げの初めにだけ許す値」の2つの local のどちらかが、ちょうど1回定義されていない（Terraform が構成として読まないファイルの定義は数えない）か、値がその種類でない（`identity_center_enabled` は真偽、`bootstrap_executor_user_name` は `null` か文字列。参照や関数の呼び出しを含む値はどちらでもない）。または、その節が許さない木で、立ち上げの値を持つ | メンバーの最初の root を足す前に、`identity_center_enabled` を `true` に、`bootstrap_executor_user_name` を `null` にする |
 | `RT201` | root の backend が1つでない、`backend.tf` に無い、`s3` でない、`cloud` block が在る | root の `backend.tf` に `backend "s3"` を1つ置く |
 | `RT202` | backend の `key` が決定7 の値（identity root は `identity/terraform.tfstate`、workload root は `workload/terraform.tfstate`）のリテラルでない | 決定7 の値を書く |
 | `RT203` | `use_lockfile` が真偽値のリテラル `true` でない（無い、`false`、文字列、式）（決定8） | `use_lockfile = true` を書く |
@@ -128,13 +129,24 @@ ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに
 - **初めの木**: root が管理アカウントと log-archive のものだけの間は、`except` がそのすべてを名指し、どれも呼んでいなければ、`required_callers` の usecase をどの workload root も呼ばなくてよい。
   `global_metric_alarms` の `notifier` は、`RT107` が何も見なくなるので含めない。次の env の root が在れば、もう通さない
 
+## 立ち上げの初めにだけ許す値
+
+管理アカウントの identity root の2つの local は、[`docs/setup/bootstrap.md`](../../../docs/setup/bootstrap.md) の初めの段だけが使う値を持つ。`RT602` が見る。
+
+| local | 立ち上げの値 | 許す間 |
+| --- | --- | --- |
+| `identity_center_enabled` | `false`（permission set も割当も無い） | 管理アカウントのほかの env の root が1つも無く、`pending_envs` がメンバーの env をすべて名指す |
+| `bootstrap_executor_user_name` | 一時の IAM user の名前（state-backend/ADR-0104 決定7） | 同じ間で、かつ `identity_center_enabled` が `false` |
+
+保証するのは「メンバーの root が1つも無い」ところまでである。メンバーに `bootstrapping` の印だけが付いた木は通る。メンバーの最初の root を足す変更は、2つの値を戻すまで落ちる。
+
 ## HCL の読み方
 
 読むのは block の種類（`module`、`terraform` の `backend` と `cloud`、`locals`、宣言 `retired_envs.source` の `data` と、その中の
 `lifecycle` と `postcondition`）と、`module` の `source` と、宣言 `required_callers` の usecase を呼ぶ `module` の `count`・`for_each` の有無と、`backend` の属性と、宣言 `shared_locals` と `retired_envs` が名指す locals の
-リテラルの値と、宣言 `local_arguments` が名指す module の引数の式の形と、その `postcondition` の `condition` の式の形と参照と、`pending_envs` が在る間の、organization-baseline に渡す `bootstrapping` と、管理アカウントの identity root の `service_provisioning` の2つの usecase の呼び出しの `env` と、`providers` の有無だけである。ほかの式の中の参照は読まない。リテラルでない値（補間を含むテンプレート、変数、関数の呼び出し）は、
+リテラルの値と、宣言 `local_arguments` が名指す module の引数の式の形と、その `postcondition` の `condition` の式の形と参照と、「立ち上げの初めにだけ許す値」の2つの local のリテラルの値と、`pending_envs` が在る間の、organization-baseline に渡す `bootstrapping` と、管理アカウントの identity root の `service_provisioning` の2つの usecase の呼び出しの `env` と、`providers` の有無だけである。ほかの式の中の参照は読まない。リテラルでない値（補間を含むテンプレート、変数、関数の呼び出し）は、
 中身を読まずにリテラルでないものとして扱い、`source` なら `RT104`、`key`・`use_lockfile`・`encrypt` なら `RT202`-`RT204`
-で落とし、`shared_locals` の local なら `RT301` で、`retired_envs` の local なら `RT303` で落とす。hcl-input の JSON の形に触れるのは `root.rego` の「入力の読み方」の節と `lib.hcl_input` だけである。
+で落とし、`shared_locals` の local なら `RT301` で、`retired_envs` の local なら `RT303` で、「立ち上げの初めにだけ許す値」の2つの local なら `RT602` で落とす。hcl-input の JSON の形に触れるのは `root.rego` の「入力の読み方」の節と `lib.hcl_input` だけである。
 
 ## 保証しないこと
 
