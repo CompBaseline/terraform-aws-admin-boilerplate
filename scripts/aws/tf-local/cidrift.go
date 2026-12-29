@@ -54,6 +54,9 @@ const (
 	stepGitFetch    = "git-fetch-deploy"
 	stepGitRevParse = "git-rev-parse-fetch-head"
 	stepGitCatFile  = "git-cat-file-ci-mk"
+	// stepGitHead（手元の commit）と stepGitLsRemote（origin のブランチの一覧）は、ci-retry-head が起動する。
+	stepGitHead     = "git-rev-parse-head"
+	stepGitLsRemote = "git-ls-remote-heads-origin"
 
 	verdictClean        = "clean"
 	verdictDrift        = "drift"

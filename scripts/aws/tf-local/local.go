@@ -84,7 +84,7 @@ func command(ctx context.Context, dir string, env []string, step string, operand
 		default:
 			cmd = errorCommand(ctx, xerrors.Newf("%s の operand が置き場の候補でない: %q", step, operands))
 		}
-	case stepGitFetch, stepGitArchive, stepGitRevParse, stepRetryHead, stepRetryRemote,
+	case stepGitFetch, stepGitArchive, stepGitRevParse, stepGitHead, stepGitLsRemote,
 		stepGitCatFile:
 		cmd = gitCommand(ctx, step)
 	case stepCallerIdentity, stepListAliases, stepBucketEncrypt, stepAssumeRole, stepCIPutObject,
@@ -110,9 +110,9 @@ func gitCommand(ctx context.Context, step string) *exec.Cmd {
 		return exec.CommandContext(ctx, "git", "-c", gitNoHooks, "archive", "--format=tar", "FETCH_HEAD")
 	case stepGitRevParse:
 		return exec.CommandContext(ctx, "git", "-c", gitNoHooks, "rev-parse", "--verify", "--end-of-options", "FETCH_HEAD^{commit}")
-	case stepRetryHead:
+	case stepGitHead:
 		return exec.CommandContext(ctx, "git", "-c", gitNoHooks, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}")
-	case stepRetryRemote:
+	case stepGitLsRemote:
 		// checkout が残した origin（資格情報を持たない）の、ブランチの先頭の一覧。
 		return exec.CommandContext(ctx, "git", "-c", gitNoHooks, "ls-remote", "--heads", "origin")
 	case stepGitCatFile:

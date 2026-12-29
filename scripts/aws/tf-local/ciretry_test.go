@@ -633,8 +633,8 @@ func newRetryFlow(t *testing.T, knobs map[string]string) *retryFlow {
 		stepCIApply + ".1.out":    retryStream(t),
 		stepCIApply + ".1.rc":     "1",
 		stepCIApply + ".2.out":    `{"@level":"info","type":"log"}` + "\n",
-		stepRetryHead + ".out":    commitSHA + "\n",
-		stepRetryRemote + ".out":  retryRemote(commitSHA),
+		stepGitHead + ".out":    commitSHA + "\n",
+		stepGitLsRemote + ".out":  retryRemote(commitSHA),
 	}
 	for k, v := range knobs {
 		defaults[k] = v
@@ -840,7 +840,7 @@ func Test_ciRetryArmStep(t *testing.T) {
 
 	t.Run("待った後に起動した commit がブランチの先頭でなくなっていれば、plan し直さない", func(t *testing.T) {
 		t.Parallel()
-		f := newRetryFlow(t, map[string]string{stepRetryRemote + ".out": retryRemote(strings.Repeat("b", 40))})
+		f := newRetryFlow(t, map[string]string{stepGitLsRemote + ".out": retryRemote(strings.Repeat("b", 40))})
 		require.ErrorIs(t, f.retry(), errRetryRefused)
 		assert.Equal(t, 1, strings.Count(f.calls(), stepCIPlanLock+" "))
 		assert.Equal(t, stageApply, f.loaded().Stage)
@@ -1020,7 +1020,7 @@ func Test_ciRetryHeadStep(t *testing.T) {
 	t.Run("先頭が動いていれば、印を外して初回の apply の失敗にする", func(t *testing.T) {
 		t.Parallel()
 		f := newRetryFlow(t, nil)
-		require.NoError(t, os.WriteFile(filepath.Join(f.k, stepRetryRemote+".out"), []byte(retryRemote(strings.Repeat("b", 40))), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(f.k, stepGitLsRemote+".out"), []byte(retryRemote(strings.Repeat("b", 40))), 0o600))
 		require.NoError(t, f.step("ci-retry-arm", "-state", f.state))
 		require.ErrorIs(t, f.step("ci-retry-head", "-state", f.state), errRetryRefused)
 		s := f.loaded()
@@ -2807,7 +2807,7 @@ func Test_retryDeadline(t *testing.T) {
 
 func retryHeadDeps(t *testing.T, environ []string, head, remote string) (ciState, deps) {
 	t.Helper()
-	tool, _ := fakeFlow(t, map[string]string{stepRetryHead + ".out": head + "\n", stepRetryRemote + ".out": remote, stepRetryRemote + ".stderr": "remote: secret-ish text\n"})
+	tool, _ := fakeFlow(t, map[string]string{stepGitHead + ".out": head + "\n", stepGitLsRemote + ".out": remote, stepGitLsRemote + ".stderr": "remote: secret-ish text\n"})
 	out := fileWith(t, "")
 	return ciState{Out: out}, deps{environ: append([]string{"PATH=" + os.Getenv("PATH")}, environ...), readFile: os.ReadFile, tool: tool, root: t.TempDir()}
 }
@@ -2822,18 +2822,27 @@ func Test_retryHeadCurrent(t *testing.T) {
 		assert.Empty(t, retryHeadCurrent(s, d))
 	})
 
+	t.Run("手元の commit、ブランチの一覧の順に、git を1回ずつ起動する", func(t *testing.T) {
+		t.Parallel()
+		s, d := retryHeadDeps(t, push, commitSHA, retryRemote(commitSHA))
+		tool, k := fakeFlow(t, map[string]string{stepGitHead + ".out": commitSHA + "\n", stepGitLsRemote + ".out": retryRemote(commitSHA)})
+		d.tool = tool
+		require.Empty(t, retryHeadCurrent(s, d))
+		assert.Equal(t, []string{stepGitHead, stepGitLsRemote}, stepsOf(t, k))
+	})
+
 	for name, c := range map[string]struct{ step, want string }{
-		"rev-parse が落ちれば、stdout が正しくても理由を返し、ls-remote を起動しない": {stepRetryHead, "checkout した commit が起動した commit と違います"},
-		"ls-remote が落ちれば、stdout が正しくても理由を返す":                  {stepRetryRemote, "ブランチの先頭を読めません"},
+		"rev-parse が落ちれば、stdout が正しくても理由を返し、ls-remote を起動しない": {stepGitHead, "checkout した commit が起動した commit と違います"},
+		"ls-remote が落ちれば、stdout が正しくても理由を返す":                  {stepGitLsRemote, "ブランチの先頭を読めません"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s, d := retryHeadDeps(t, push, commitSHA, retryRemote(commitSHA))
-			tool, k := fakeFlow(t, map[string]string{stepRetryHead + ".out": commitSHA + "\n", stepRetryRemote + ".out": retryRemote(commitSHA), c.step + ".rc": "1"})
+			tool, k := fakeFlow(t, map[string]string{stepGitHead + ".out": commitSHA + "\n", stepGitLsRemote + ".out": retryRemote(commitSHA), c.step + ".rc": "1"})
 			d.tool = tool
 			assert.Equal(t, c.want, retryHeadCurrent(s, d))
-			if c.step == stepRetryHead {
-				assert.NotContains(t, readKnob(t, k, "calls.log"), stepRetryRemote)
+			if c.step == stepGitHead {
+				assert.NotContains(t, readKnob(t, k, "calls.log"), stepGitLsRemote)
 			}
 		})
 	}
@@ -2864,7 +2873,7 @@ func Test_retryGitStep(t *testing.T) {
 		s, d := retryHeadDeps(t, nil, commitSHA, retryRemote(commitSHA))
 		var stderr bytes.Buffer
 		d.stderr = &stderr
-		got, err := retryGitStep(s, d, d.environ, stepRetryRemote)
+		got, err := retryGitStep(s, d, d.environ, stepGitLsRemote)
 		require.NoError(t, err)
 		assert.Equal(t, retryRemote(commitSHA), got)
 		assert.Empty(t, stderr.String())
@@ -2875,8 +2884,8 @@ func Test_retryGitStep(t *testing.T) {
 
 	t.Run("0 以外で終われば error", func(t *testing.T) {
 		t.Parallel()
-		tool, _ := fakeFlow(t, map[string]string{stepRetryRemote + ".rc": "128"})
-		_, err := retryGitStep(ciState{Out: fileWith(t, "")}, deps{environ: []string{"PATH=" + os.Getenv("PATH")}, tool: tool, root: t.TempDir()}, nil, stepRetryRemote)
+		tool, _ := fakeFlow(t, map[string]string{stepGitLsRemote + ".rc": "128"})
+		_, err := retryGitStep(ciState{Out: fileWith(t, "")}, deps{environ: []string{"PATH=" + os.Getenv("PATH")}, tool: tool, root: t.TempDir()}, nil, stepGitLsRemote)
 		require.Error(t, err)
 	})
 }
