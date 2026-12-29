@@ -802,7 +802,7 @@ workload root を plan し、drift を検出する（ADR-0601 決定12）。検�
   origin のブランチの読み切った一覧にデプロイブランチが無いとき、`drift-target-<env>` は checkout した commit を出し、すべての root を昇格の前とする。
   印の無い env（管理アカウントの env は印を持てない）のデプロイブランチは、無ければ失敗である。消えたブランチと
   まだ作っていないブランチを区別できないためである。印が残っている間は、作ったブランチの削除も作成の前と読む。
-  その env で見つかっていた drift は判定の集合から外れ、判定したほかの root がすべて clean なら、報告は解消として issue を閉じる
+  その env で見つかっていた drift は判定の集合から外れ、判定したほかの root が1つ以上在って、すべて clean なら、解消を通知し、その通知が届いた後に issue を閉じる
 - **判定は1回の `terraform plan -detailed-exitcode` と、plan の JSON の2つの欄による**（ADR-0501 決定4）。
   `resource_changes`（宣言との差）が1件でもあるか終了コードが 2 なら drift、`resource_drift`（前回の state と refresh した
   実態の差）は、変わった最上位の属性がすべて ADR-0601 決定20 の一覧の組（resource type と属性）である項目だけを外し、
