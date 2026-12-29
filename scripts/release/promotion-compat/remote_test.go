@@ -120,14 +120,16 @@ func Test_agreedTips(t *testing.T) {
 	})
 
 	for name, d := range map[string]deps{
-		"SHA が違う":             refsDeps(sha2s+"\trefs/heads/admin\n", nil, local, nil),
-		"remote だけに在る":        refsDeps(remote, nil, sha1s+" refs/remotes/origin/x\n", nil),
-		"手元だけに在る":             refsDeps(sha1s+"\trefs/heads/x\n", nil, local, nil),
-		"remote を起動できない":      refsDeps("", os.ErrPermission, local, nil),
-		"行を出した後に remote が落ちる": refsDeps(remote, os.ErrClosed, local, nil),
-		"remote が0件":          refsDeps("", nil, local, nil),
-		"手元の一覧を読めない":          refsDeps(remote, nil, local, os.ErrPermission),
-		"手元が0件":               refsDeps(remote, nil, "", nil),
+		"SHA が違う":                  refsDeps(sha2s+"\trefs/heads/admin\n", nil, local, nil),
+		"remote だけに在る":             refsDeps(remote, nil, sha1s+" refs/remotes/origin/x\n", nil),
+		"手元だけに在る":                  refsDeps(sha1s+"\trefs/heads/x\n", nil, local, nil),
+		"remote を起動できない":           refsDeps("", os.ErrPermission, local, nil),
+		"行を出した後に remote が落ちる":      refsDeps(remote, os.ErrClosed, local, nil),
+		"remote が0件":               refsDeps("", nil, local, nil),
+		"remote の一致する行の後に読めない行が在る": refsDeps(remote+"warning: x\n", nil, local, nil),
+		"手元の一致する行の後に読めない行が在る":      refsDeps(remote, nil, local+"warning: x\n", nil),
+		"手元の一覧を読めない":               refsDeps(remote, nil, local, os.ErrPermission),
+		"手元が0件":                    refsDeps(remote, nil, "", nil),
 	} {
 		t.Run(name+"なら失敗する", func(t *testing.T) {
 			t.Parallel()
@@ -209,7 +211,7 @@ func Test_remoteBranches(t *testing.T) {
 	for name, out := range map[string]string{
 		"0件": "",
 		"正常な行の後に読めない行が在る": sha1s + "\trefs/heads/admin\nwarning: x\n",
-		"正常な行の後が途中で切れている": sha1s + "\trefs/heads/admin\n" + sha2s,
+		"正常な行の後が途中で切れている": sha1s + "\trefs/heads/admin\n" + sha2s + "\trefs/heads/devel",
 	} {
 		t.Run(name+"なら errRemote", func(t *testing.T) {
 			t.Parallel()
@@ -231,7 +233,7 @@ func Test_localBranches(t *testing.T) {
 	for name, out := range map[string]string{
 		"0件": "",
 		"正常な行の後に読めない行が在る": sha1s + " refs/remotes/origin/admin\nwarning: x\n",
-		"正常な行の後が途中で切れている": sha1s + " refs/remotes/origin/admin\n" + sha2s,
+		"正常な行の後が途中で切れている": sha1s + " refs/remotes/origin/admin\n" + sha2s + " refs/remotes/origin/devel",
 	} {
 		t.Run(name+"なら errRemote", func(t *testing.T) {
 			t.Parallel()

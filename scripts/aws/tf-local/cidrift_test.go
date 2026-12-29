@@ -493,6 +493,20 @@ func Test_ciDriftTargetStep_bringingUp(t *testing.T) {
 		assert.Equal(t, "- admin-identity: 0 件\n- admin-workload: 2 件", f.outputs()["details"])
 	})
 
+	t.Run("立ち上げ中の env が昇格の前に戻り、ほかの env がすべて clean なら、解消を通知し、issue を閉じるのは通知の後にする", func(t *testing.T) {
+		t.Parallel()
+		needs := okNeeds(cleanJob, cleanJob)
+		needs["drift-target-stg"] = needsJob{Result: "success", Outputs: map[string]string{"sha": commitSHA, "promoted-stg-identity": "false", "promoted-stg-workload": "false"}}
+		needs["drift-infra-code-gate-stg"] = needsJob{Result: "success"}
+		needs["drift-stg-identity"], needs["drift-stg-workload"] = needsJob{Result: "skipped"}, needsJob{Result: "skipped"}
+		f := reportFlow(t, needs, issuesJSON(t, reportIssue(t, "x")))
+		writeRepo(t, f.d.root, map[string]string{cientry.Makefile: driftMakefile("admin-identity", "admin-workload", "stg-identity", "stg-workload")})
+		require.NoError(t, f.report())
+		assert.Equal(t, "keep", f.outputs()["state"])
+		assert.Equal(t, "drift", f.outputs()["notify"])
+		assert.Equal(t, "close", f.outputs()["mark-state"])
+	})
+
 	t.Run("admin に印を付けた宣言は、git を起動せずに失敗する", func(t *testing.T) {
 		t.Parallel()
 		f := newDriftFlow(t, absent)
@@ -557,6 +571,20 @@ func Test_originHeads(t *testing.T) {
 		assert.Equal(t, map[string]string{"admin": deploySHA, "staging": deploySHA}, got)
 	})
 
+	t.Run("シグナルで終わっても、stdout と stderr の文をどこにも出さない", func(t *testing.T) {
+		t.Parallel()
+		f := newDriftFlow(t, map[string]string{
+			stepGitLsRemote + ".out": "stdout-text\n", stepGitLsRemote + ".stderr": "stderr-text\n", stepGitLsRemote + ".signal": "",
+		})
+		var stderr bytes.Buffer
+		f.d.stderr = &stderr
+		_, err := originHeads(f.d, f.d.environ)
+		require.ErrorIs(t, err, toolrun.ErrTool)
+		assert.NotContains(t, err.Error(), "stdout-text")
+		assert.NotContains(t, err.Error(), "stderr-text")
+		assert.Empty(t, stderr.String())
+	})
+
 	for name, knobs := range map[string]map[string]string{
 		"読めない行が在る": {stepGitLsRemote + ".out": headsOf("admin") + "remote: free-text\n"},
 		"0 以外で終わる": {stepGitLsRemote + ".out": "remote: free-text\n", stepGitLsRemote + ".rc": "128"},
@@ -601,12 +629,14 @@ func Test_deployedTree(t *testing.T) {
 		assert.Equal(t, "refs/heads/admin\n", readKnob(t, f.k, stepGitFetch+".stdin"))
 	})
 
-	for _, step := range []string{stepGitFetch, stepGitRevParse, stepGitCatFile} {
-		t.Run(step+" が 0 以外で終われば、正しい形の出力が在っても失敗する", func(t *testing.T) {
+	order := []string{stepGitFetch, stepGitRevParse, stepGitCatFile}
+	for i, step := range order {
+		t.Run(step+" が 0 以外で終われば、正しい形の出力が在っても、そこで止まって失敗する", func(t *testing.T) {
 			t.Parallel()
 			f := newDriftFlow(t, knobs(step))
 			_, err := deployedTree(f.d, f.d.environ, admin)
 			require.ErrorIs(t, err, errDriftTarget)
+			assert.Equal(t, order[:i+1], stepsOf(t, f.k))
 		})
 	}
 }
@@ -621,6 +651,7 @@ func Test_gitCommit(t *testing.T) {
 		"commit の SHA を返す":      {map[string]string{stepGitHead + ".out": commitSHA + "\n"}, commitSHA},
 		"39桁の SHA は失敗する":        {map[string]string{stepGitHead + ".out": commitSHA[:39] + "\n"}, ""},
 		"40桁でも16進数でなければ失敗する":    {map[string]string{stepGitHead + ".out": commitSHA[:39] + "g\n"}, ""},
+		"41桁の16進数は失敗する":         {map[string]string{stepGitHead + ".out": commitSHA + "0\n"}, ""},
 		"SHA でない出力は失敗する":        {map[string]string{stepGitHead + ".out": "HEAD\n"}, ""},
 		"0 以外で終われば、出力が在っても失敗する": {map[string]string{stepGitHead + ".out": commitSHA + "\n", stepGitHead + ".rc": "128"}, ""},
 	} {
