@@ -134,8 +134,9 @@ func Test_runBranch(t *testing.T) {
 		t.Run("線の作成で落ちて線が無ければ、最初から作る", func(t *testing.T) {
 			t.Parallel()
 			f := branchRunner()
-			_ = apiFails(f, http.StatusBadGateway, "gh: HTTP 502")
-			require.Error(t, cut(f))
+			injected := apiFails(f, http.StatusBadGateway, "gh: HTTP 502")
+			require.ErrorIs(t, cut(f), injected)
+			require.Equal(t, []string{lineCreateCall}, writes(f.calls))
 			f.errOn, f.calls = nil, nil
 			delete(f.outputs, lineCreateCall)
 			f.refSeq = map[string][]string{lineRef: {"", fakeSHA}}
@@ -147,8 +148,9 @@ func Test_runBranch(t *testing.T) {
 		t.Run("線の作成が失敗を返しても線が出来ていれば、作らずに切り替えから続ける", func(t *testing.T) {
 			t.Parallel()
 			f := branchRunner()
-			_ = apiFails(f, http.StatusBadGateway, "gh: HTTP 502")
-			require.Error(t, cut(f))
+			injected := apiFails(f, http.StatusBadGateway, "gh: HTTP 502")
+			require.ErrorIs(t, cut(f), injected)
+			require.Equal(t, []string{lineCreateCall}, writes(f.calls))
 			f.errOn, f.calls = nil, nil
 			lineLeft(f, oldLine)
 			require.NoError(t, cut(f))
@@ -175,6 +177,15 @@ func Test_runBranch(t *testing.T) {
 			f.failOn, f.failSkip, f.calls = "", 0, nil
 			lineLeft(f, "release/v1.3.0")
 			require.NoError(t, cut(f))
+			assert.Empty(t, writes(f.calls))
+		})
+
+		t.Run("切り替え済みでも、読み直した線が別の commit なら errLineMismatch", func(t *testing.T) {
+			t.Parallel()
+			f := branchRunner()
+			lineLeft(f, "release/v1.3.0")
+			f.refSeq = map[string][]string{lineRef: {fakeSHA, otherSHA}}
+			require.ErrorIs(t, cut(f), errLineMismatch)
 			assert.Empty(t, writes(f.calls))
 		})
 

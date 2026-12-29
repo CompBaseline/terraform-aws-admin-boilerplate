@@ -77,17 +77,20 @@ func ResolveTag(r Runner, tag string) (Tag, error) {
 		return Tag{}, xerrors.Wrapf(ErrNoTag, "origin に %s がありません", tag)
 	}
 
-	if err := r.FetchTag(tag); err != nil {
-		return Tag{}, err
-	}
+	// 取り寄せは手元のタグを上書きしないので、食い違うと取り寄せから失敗する。その失敗も、読めた手元の commit で見分ける。
+	fetchErr := r.FetchTag(tag)
 
 	local, err := r.Output("git", cmdRevParse, flagVerify, ref+"^{commit}")
-	if err != nil {
-		return Tag{}, err
+	if err == nil && strings.TrimSpace(local) != sha {
+		return Tag{}, xerrors.Join(xerrors.Wrapf(ErrTagDiffers, "手元の %s は %s、origin は %s", tag, strings.TrimSpace(local), sha), fetchErr)
 	}
 
-	if strings.TrimSpace(local) != sha {
-		return Tag{}, xerrors.Wrapf(ErrTagDiffers, "手元の %s は %s、origin は %s", tag, strings.TrimSpace(local), sha)
+	if fetchErr != nil {
+		return Tag{}, fetchErr
+	}
+
+	if err != nil {
+		return Tag{}, err
 	}
 
 	tree, err := r.Output("git", cmdRevParse, flagVerify, ref+"^{tree}")

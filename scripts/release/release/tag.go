@@ -78,7 +78,7 @@ func newTag(r runner, decl branchdecl.Branches, base string, a tagArgs) error {
 	}
 
 	if _, landed := findTag(tags, next); landed {
-		return xerrors.Wrapf(errTagsMoved, "%s が origin に届きました", next)
+		return existsError(next)
 	}
 
 	out, err := r.record(decl, base, next)
@@ -233,6 +233,12 @@ func resolveNext(r runner, bumpKind string) (tagTarget, error) {
 	return tagTarget{next: next, latest: latest, hasLatest: true}, nil
 }
 
+// existsError は、打つ版 tag が既に origin に在るときの誤りに、欠けを足す入口を添える。
+func existsError(tag string) error {
+	return xerrors.Wrapf(errVersionExists,
+		"❌ %s（Release と記録の欠けは make tag-resume VERSION=%s、次の線の欠けは make tag-line-resume VERSION=%s NEXT=<種別> で足せます）", tag, tag, tag)
+}
+
 // resolveExplicit は、-version で指定された版 s を確かめて返す。形の検査は origin を読む前に行い、
 // タグが1つも無ければ形だけを見る。
 func resolveExplicit(r runner, s string) (tagTarget, error) {
@@ -248,8 +254,7 @@ func resolveExplicit(r runner, s string) (tagTarget, error) {
 	}
 
 	if _, ok := findTag(tags, s); ok {
-		return tagTarget{}, xerrors.Wrapf(errVersionExists,
-			"❌ %s（Release と記録の欠けは make tag-resume VERSION=%s、次の線の欠けは make tag-line-resume VERSION=%s NEXT=<種別> で足せます）", s, s, s)
+		return tagTarget{}, existsError(s)
 	}
 
 	current, latest, ok := latestTag(tags)
@@ -335,8 +340,11 @@ func previousGap(r publishedrelease.Runner, repo string, latest publishedrelease
 
 	rec, err := publishedrelease.ReadRecord(r, repo, latest.Name)
 	if err == nil {
-		// 木は commit で決まる。前の版の commit は手元に無いことがあるので、木は記録の値のまま照らす。
+		// 前の版の commit は手元に無いことがあるので、木は形だけを見る。
 		err = publishedrelease.CheckRecord(rec, latest.Name, latest.Commit, rec.Tree)
+		if err == nil && !ghactions.FullSHA.MatchString(rec.Tree) {
+			err = xerrors.Wrapf(publishedrelease.ErrRecord, "木が %q", rec.Tree)
+		}
 	}
 
 	if xerrors.Is(err, publishedrelease.ErrRecord) {

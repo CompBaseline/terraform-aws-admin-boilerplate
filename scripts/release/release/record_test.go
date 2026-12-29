@@ -912,6 +912,23 @@ func Test_recorder_write(t *testing.T) {
 		assert.Contains(t, string(notes), "| finops | drift | 1/1 | 達成 |")
 	})
 
+	t.Run("表を書けなければ、前の記録と表をどちらも変えない", func(t *testing.T) {
+		t.Parallel()
+		c := recorder{dir: t.TempDir()}
+		names := []string{publishedrelease.RecordAsset, tableFile}
+		for _, name := range names {
+			require.NoError(t, os.WriteFile(filepath.Join(c.dir, name), []byte("前の達成"), 0o600))
+		}
+		require.NoError(t, os.WriteFile(filepath.Join(c.dir, tableFile+".atomicwrite.tmp"), nil, 0o600))
+		_, err := c.write(releaserecord.Record{Met: true}, "note\n")
+		require.ErrorIs(t, err, os.ErrExist)
+		for _, name := range names {
+			got, err := os.ReadFile(filepath.Join(c.dir, name))
+			require.NoError(t, err)
+			assert.Equal(t, "前の達成", string(got), name)
+		}
+	})
+
 	t.Run("未達なら記録と表を書いたうえで errUnmet で、本文を書かない", func(t *testing.T) {
 		t.Parallel()
 		c := recorder{dir: t.TempDir()}

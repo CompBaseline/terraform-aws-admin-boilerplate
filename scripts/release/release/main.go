@@ -731,11 +731,11 @@ func verifyLine(r runner, repo, line, sha string) error {
 }
 
 // afterTagError は、タグと Release を公開した後の線の段の失敗 err に、次に打つ入口を添える。人の判断を要する状態
-// （needsDecision）なら、人の判断を求める。線が無く、基点か古い線が動いたなど、タグの commit から線を切れない状態なら make branch-<kind>
+// （needsDecision）か、既定がより新しい線（branch も線を作らない）なら、人の判断を求める。線が無く、基点か古い線が動いたなど、タグの commit から線を切れない状態なら make branch-<kind>
 // （基点の先頭から切る）を示す。ほかは make tag-line-resume を示す。タグを打ち直す入口は示さない。線の有無は呼び手
 // （settleLine）が確かめる。
 func afterTagError(err error, tag, kind string) error {
-	if needsDecision(err) {
+	if needsDecision(err) || xerrors.Is(err, errNewerLine) {
 		guide := fmt.Sprintf("タグ %s と Release は公開済みです。タグを打ち直さず、線の扱いを人が決めてください", tag)
 		if xerrors.Is(err, errLineHead) {
 			guide += fmt.Sprintf("。予定の線は別の commit に在るので、make branch-%s は同じ名前の線を作れません", kind)

@@ -147,7 +147,7 @@ func TestCheck(t *testing.T) {
 	}
 
 	// どの呼び出しも、出力を返しながら失敗しうる。誤りを捨てると、手元に残った物で照合が続く。
-	calls := []string{fetchTagCall, tagCommitCall, tagTreeCall, releaseViewCall, assetGetCall}
+	calls := []string{tagCommitCall, tagTreeCall, releaseViewCall, assetGetCall}
 	for i, call := range calls {
 		t.Run("「"+call+"」が出力を返しながら失敗したら、その誤りで止まり、後を問わない", func(t *testing.T) {
 			t.Parallel()
@@ -200,13 +200,32 @@ func TestResolveTag(t *testing.T) {
 		require.NotErrorIs(t, err, ErrNoTag)
 	})
 
-	t.Run("取り寄せられなければ、手元に残ったタグで続けずにその誤り", func(t *testing.T) {
+	t.Run("取り寄せられなければ、同じ commit の手元のタグが在っても続けずにその誤り", func(t *testing.T) {
 		t.Parallel()
 		f := publishedRunner(t)
 		f.errOn[fetchTagCall] = errFakeCommand
 		_, err := ResolveTag(f.runner(), "v1.2.4")
 		require.ErrorIs(t, err, errFakeCommand)
-		assert.NotContains(t, f.calls, tagCommitCall)
+		require.NotErrorIs(t, err, ErrTagDiffers)
+		assert.NotContains(t, f.calls, tagTreeCall)
+	})
+
+	t.Run("手元の違うタグのせいで取り寄せが失敗したら、ErrTagDiffers と取り寄せの誤り", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		f.errOn[fetchTagCall] = errFakeCommand
+		f.outputs[tagCommitCall] = resumeTree + "\n"
+		_, err := ResolveTag(f.runner(), "v1.2.4")
+		require.ErrorIs(t, err, ErrTagDiffers)
+		require.ErrorIs(t, err, errFakeCommand)
+	})
+
+	t.Run("取り寄せも手元のタグの読み取りも失敗したら、取り寄せの誤り", func(t *testing.T) {
+		t.Parallel()
+		f := publishedRunner(t)
+		f.errOn[fetchTagCall], f.errOn[tagCommitCall] = errFakeCommand, ErrRemoteRef
+		_, err := ResolveTag(f.runner(), "v1.2.4")
+		require.ErrorIs(t, err, errFakeCommand)
 	})
 }
 

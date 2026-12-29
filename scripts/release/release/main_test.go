@@ -2352,7 +2352,7 @@ func Test_verifyLine(t *testing.T) {
 func Test_afterTagError(t *testing.T) {
 	t.Parallel()
 
-	for _, stale := range []error{errLineBaseMoved, errUnpromoted, errNewerLine, errDefaultNotRelease} {
+	for _, stale := range []error{errLineBaseMoved, errUnpromoted, errDefaultNotRelease} {
 		t.Run(stale.Error()+" なら branch-<種別> を示す", func(t *testing.T) {
 			t.Parallel()
 			err := afterTagError(xerrors.Wrap(stale, "x"), "v1.2.4", "minor")
@@ -2364,6 +2364,14 @@ func Test_afterTagError(t *testing.T) {
 			assert.NotContains(t, err.Error(), "tag-line-resume")
 		})
 	}
+
+	t.Run("デフォルトブランチがより新しい線なら、同じ理由で止まる branch-<種別> を示さずに人の判断を求める", func(t *testing.T) {
+		t.Parallel()
+		err := afterTagError(xerrors.Wrap(errNewerLine, "release/v1.4.0"), "v1.2.4", "minor")
+		require.ErrorIs(t, err, errNewerLine)
+		require.ErrorIs(t, err, errLineDecision)
+		assert.NotContains(t, err.Error(), "make branch-")
+	})
 
 	t.Run("予定の線が見えなくなったなら、同じ名前の線の案内を添えずに人の判断を求める", func(t *testing.T) {
 		t.Parallel()
@@ -3071,10 +3079,9 @@ func Test_resumeLine(t *testing.T) {
 		setup func(f *fakeRunner)
 		want  error
 	}{
-		"線が無く、基点が動いた":              {func(f *fakeRunner) { f.refs[baseRef] = strings.Repeat("2", 40) }, errLineBaseMoved},
-		"タグより新しい release の線がデフォルト": {func(f *fakeRunner) { f.outputSeq[defaultReadCall] = []string{"release/v1.4.0\n"} }, errNewerLine},
-		"線が無く、古い線に昇格していない変更がある":    {func(f *fakeRunner) { f.outputs[logCall] = "abc1234 x\n" }, errUnpromoted},
-		"デフォルトブランチが hotfix の線":     {func(f *fakeRunner) { f.outputSeq[defaultReadCall] = []string{"hotfix/v1.2.5\n"} }, errDefaultNotRelease},
+		"線が無く、基点が動いた":           {func(f *fakeRunner) { f.refs[baseRef] = strings.Repeat("2", 40) }, errLineBaseMoved},
+		"線が無く、古い線に昇格していない変更がある": {func(f *fakeRunner) { f.outputs[logCall] = "abc1234 x\n" }, errUnpromoted},
+		"デフォルトブランチが hotfix の線":  {func(f *fakeRunner) { f.outputSeq[defaultReadCall] = []string{"hotfix/v1.2.5\n"} }, errDefaultNotRelease},
 	}
 	for name, tc := range stale {
 		//nolint:paralleltest // t.Chdir を使うため並列化不可
@@ -3091,6 +3098,18 @@ func Test_resumeLine(t *testing.T) {
 			noRewrite(t, f)
 		})
 	}
+
+	//nolint:paralleltest // t.Chdir を使うため並列化不可
+	t.Run("線が無く、タグより新しい release の線がデフォルトなら、何も作らず branch-<種別> も示さずに人の判断を求める", func(t *testing.T) {
+		f := fixture(t)
+		f.refSeq = map[string][]string{lineRef: {""}}
+		f.outputSeq[defaultReadCall] = []string{"release/v1.4.0\n"}
+		err := resumeLine(f.runner(), testDecl, "production", "v1.2.4", "minor")
+		require.ErrorIs(t, err, errNewerLine)
+		require.ErrorIs(t, err, errLineDecision)
+		assert.NotContains(t, err.Error(), "make branch-")
+		assert.Empty(t, writes(f.calls))
+	})
 
 	// 線がタグの commit に在ると branch-* は同じ名前の線を作れず、切り替えも戻しになるので、人の判断を求める。
 	for name, def := range map[string]string{"切る線より新しい release の線": "release/v1.4.0", "hotfix の線": "hotfix/v1.2.5"} {

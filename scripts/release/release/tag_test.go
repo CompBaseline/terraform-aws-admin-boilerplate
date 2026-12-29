@@ -203,9 +203,33 @@ func Test_newTag(t *testing.T) {
 		seen := f.originTags["v1.2.3"]
 		before := seen.Object + "\trefs/tags/v1.2.3\n" + seen.Commit + "\trefs/tags/v1.2.3^{}\n"
 		f.outputSeq[tagListCall] = []string{before, before + tagObject + "\trefs/tags/v1.2.4\n" + fakeSHA + "\trefs/tags/v1.2.4^{}\n"}
-		require.ErrorIs(t, runTag(f.runner(), testDecl, patch), errTagsMoved)
+		r, output := f.runner(), f.runner().output
+		locked := []bool{}
+		r.output = func(name string, args ...string) (string, error) {
+			if name == "git" && args[0] == "ls-remote" {
+				_, err := os.Stat(filepath.Join(recordDir, "v1.2.4.lock"))
+				locked = append(locked, err == nil)
+			}
+
+			return output(name, args...)
+		}
+		err := runTag(r, testDecl, patch)
+		require.ErrorIs(t, err, errVersionExists)
+		assert.Contains(t, err.Error(), "make tag-resume VERSION=v1.2.4")
+		assert.Equal(t, []bool{false, true}, locked, "読み直しは、ロックを持ってから")
 		assert.NotContains(t, f.calls, recordCall)
 		assert.Empty(t, writes(f.calls))
+	})
+
+	//nolint:paralleltest // t.Chdir を使うため並列化不可
+	t.Run("ロックを取った時に、打つ版より小さい別の版が届いていれば、記録の workflow を起動せずに止まる", func(t *testing.T) {
+		writeNoteFor(t, "v1.3.0")
+		f := lineRunner()
+		seen := f.originTags["v1.2.3"]
+		before := seen.Object + "\trefs/tags/v1.2.3\n" + seen.Commit + "\trefs/tags/v1.2.3^{}\n"
+		f.outputSeq[tagListCall] = []string{before, before + tagObject + "\trefs/tags/v1.2.4\n" + fakeSHA + "\trefs/tags/v1.2.4^{}\n"}
+		require.ErrorIs(t, runTag(f.runner(), testDecl, []string{"-bump", "minor", "-next", "none"}), errTagsMoved)
+		assert.NotContains(t, f.calls, "record production v1.3.0")
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
@@ -531,7 +555,13 @@ func Test_checkPrevious(t *testing.T) {
 		}, "足りないもの: Release の公開（下書きのまま）"},
 		"別の commit の記録": {func(f *fakeRunner) { f.outputs[previousRecordCall] = publishedRecord("v1.2.3", otherSHA) }, "足りないもの: このタグの達成の記録"},
 		"別の版の記録":        {func(f *fakeRunner) { f.outputs[previousRecordCall] = publishedRecord("v1.2.2", previousSHA) }, "足りないもの: このタグの達成の記録"},
-		"壊れた記録":         {func(f *fakeRunner) { f.outputs[previousRecordCall] = "{" }, "足りないもの: このタグの達成の記録"},
+		"未達の記録": {func(f *fakeRunner) {
+			f.outputs[previousRecordCall] = strings.Replace(publishedRecord("v1.2.3", previousSHA), `"met": true`, `"met": false`, 1)
+		}, "足りないもの: このタグの達成の記録"},
+		"木の無い記録": {func(f *fakeRunner) {
+			f.outputs[previousRecordCall] = strings.Replace(publishedRecord("v1.2.3", previousSHA), otherSHA, "", 1)
+		}, "足りないもの: このタグの達成の記録"},
+		"壊れた記録": {func(f *fakeRunner) { f.outputs[previousRecordCall] = "{" }, "足りないもの: このタグの達成の記録"},
 	}
 
 	t.Run("揃っていれば通す", func(t *testing.T) {
@@ -762,7 +792,9 @@ func Test_baseTip(t *testing.T) {
 		require.ErrorIs(t, err, errFakeCommand)
 	})
 
-	for name, out := range map[string]string{"空": "\n", "短い SHA": "1111111\n"} {
+	for name, out := range map[string]string{
+		"空": "\n", "39桁": fakeSHA[1:] + "\n", "41桁": fakeSHA + "1\n", "16進数でない40文字": strings.Repeat("g", 40) + "\n",
+	} {
 		t.Run(name+"なら errBaseNotTip", func(t *testing.T) {
 			t.Parallel()
 			_, err := baseTip((&fakeRunner{outputs: map[string]string{tipCall: out}}).runner(), "production")
@@ -998,6 +1030,16 @@ func TestTagWithGit(t *testing.T) {
 		assert.Contains(t, gitOut(t, ".", "cat-file", "tag", "refs/tags/v1.2.4"), "SSH SIGNATURE")
 		gitIn(t, ".", "push", "-q", "--no-follow-tags", "origin", ":refs/tags/v1.2.4")
 		require.NoError(t, publishTag(r, target, sha))
+
+		gitIn(t, ".", "push", "-q", "--no-follow-tags", "origin", ":refs/tags/v1.2.4")
+		gitIn(t, ".", "tag", "-d", "v1.2.4")
+		gitIn(t, ".", "tag", "-a", "v1.2.4", "-m", "別の本文")
+		object := gitOut(t, ".", "rev-parse", "refs/tags/v1.2.4")
+		require.ErrorIs(t, publishTag(r, target, sha), errLocalTag)
+		assert.Equal(t, object, gitOut(t, ".", "rev-parse", "refs/tags/v1.2.4"))
+		tags, err := publishedrelease.RemoteTags(r.output)
+		require.NoError(t, err)
+		assert.Empty(t, tags)
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
