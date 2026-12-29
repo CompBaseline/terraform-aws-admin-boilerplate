@@ -114,7 +114,7 @@ make setup-repo
   リポジトリの Settings > Actions で Actions を許し、止まっている workflow を有効にする。git commit --allow-empty で空の commit を打ち、make setup-repo を打ち直す
   ```
 
-- **8 で止まったら、`make setup-vulnerability-reporting-apply` だけを打ち直す。** ほかは済んでいる
+- **8 で止まったか、`v0.0.0` が `origin` に届いた後に 7 で止まったら、`make setup-vulnerability-reporting-apply` だけを打つ。** ほかは済んでいる
 - **初期化は1回だけである。** `v0.0.0` が `origin` に在れば、何も変えずに止まる。その後に変えた宣言は、`make setup-environments-apply` と `make setup-branch-protection-apply` で当てる
 
 残る制約:
@@ -124,6 +124,8 @@ make setup-repo
 - ラベルは、打ち直すたびに作り直す
 - 線への switch と、clone の元の線の削除の間で止まると、元の線が clone にだけ残る
 - `origin` にだけ在るタグは消えない。含めるには、先に `git fetch --tags` を打つ
+- `make setup-repo` が終わるまで、この節が書く場合を除いて、GitHub へ書き込むほかの `make setup-*` を打たない。remote の `upstream` が残っている間は、それらがそちらを宛先に選びうる。3 の commit を push する前に線の ruleset を適用すると、線がその push を拒み、`make setup-repo` は先へ進めなくなる
+- 4 の後は、原因を直すための commit を、手元の線に足さない。線は Pull Request を通した変更だけを受けるので、`make setup-repo` は push で止まる
 
 GitHub で確かめていないこと: workflow を有効にした後の push で run が起きること、デフォルトブランチを移した後に workflow が登録されること、Actions の全体が止まっている fork での動き。
 
@@ -559,7 +561,7 @@ Billing and Cost Management コンソール →「Cost Explorer」→「Launch C
 
 2. `.github/settings/environments.json` から `bringing_up_reviewers` をすべて消す Pull Request を、リリース線へ merge する
 
-3. merge した線を checkout した手元で、手順1 のコマンドを打ち直し、終了コードが 0 になったらすぐに `make setup-environments-apply` を実行する。その間に、`admin` の run を手で起動しない。この適用の後は、承認を待つものが無くなる
+3. merge した線を checkout した手元で、手順1 のコマンドを打ち直し、終了コードが 0 になったらすぐに `make setup-environments-apply` を実行する。その間に、`admin` の run を手で起動しない。この適用の後は、`admin` の apply・lock を残す・lock の解除の job が、承認を待たなくなる
 
 #### 段5 の変更を適用する
 
@@ -714,7 +716,7 @@ IAM Identity Center を有効にした後（[organization-baseline.md](organizat
 | `make bootstrap-check-plan` が `検証できません` で終わる | 示された理由を見る。init が済んでいなければ段2 の手順1 から、plan が失敗していれば原因を直して段2 の手順2 をやり直す |
 | `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` の `Chatbot の service-linked role がまだ無い` が NG | 段4 より前に Chatbot を使い、AWS が role を作っている。そのままでは段4 の apply が名前の重複で落ちる。role を消さず、`env/admin/identity/imports.tf` に `import` block（`to` は `module.deployment_identity.module.service_linked_roles.aws_iam_service_linked_role.chatbot[0]`、`id` は `arn:aws:iam::<アカウントID>:role/aws-service-role/management.chatbot.amazonaws.com/AWSServiceRoleForAWSChatbot`）を足し、[`scripts/check-plan.expected`](scripts/check-plan.expected) の同じ address の行を `add` から `import` に替える commit を Pull Request に積んで、段2 からやり直す。この行の NG だけは残ってよい。段4 の apply の後、`import` block と期待値の行を戻す変更を別の Pull Request で merge する（[deployment-identity/ADR-0002](../../usecases/deployment-identity/docs/adr/0002-account-prerequisite-service-linked-roles.md) 決定4） |
 | `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` の `GuardDuty の service-linked role が無い` が NG で、理由が `NoSuchEntity ではないエラー` | role が在るかを読めていない。在ると読まず、取り込まない。理由のエラーコードが `AccessDenied` なら、段4 の実行者の profile の `iam:GetRole` の権限を確かめて直す。ほかのコード（`Throttling` など）なら、表示された原因に応じて直す。理由が `NoSuchEntity ではないエラー` だけでコードが出ないとき（標準エラーは表示されない）は、段4 と同じ profile で `aws iam get-role --role-name AWSServiceRoleForAmazonGuardDuty --profile tabp-bootstrap` を打ち直して標準エラーを確かめ、その原因を直す。そのうえで `STAGE=before-apply` を打ち直す |
-| `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` の `GuardDuty の service-linked role が無い` が NG で、理由が `エラーが返らなかった` | 段4 より前に管理アカウントで GuardDuty を有効にし、AWS が role を作っている。そのままでは段4 の apply が名前の重複で落ちる。role を消さない。先に `aws iam get-role --role-name AWSServiceRoleForAmazonGuardDuty --profile tabp-bootstrap` が成功し、`Role.Path` が `/aws-service-role/guardduty.amazonaws.com/` で、`Role.Arn` が管理アカウントの `role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty` であることを確かめる。違えば取り込まず、誰がなぜ作ったかを確かめる。確かめたら、`env/admin/identity` に `data "aws_partition" "current" {}` と `data "aws_caller_identity" "current" {}` を置き（`env/dev/identity/providers.tf` と同じ形）、`env/admin/identity/imports.tf` に `import` block（`to` は `module.organization_baseline.module.organization.aws_iam_service_linked_role.guardduty`、`id` は `"arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty"`。アカウントの ID を書かない）を足し、`env/admin/identity/tests/imports.tftest.hcl` に取り込み先の override を足し、[`scripts/check-plan.expected`](scripts/check-plan.expected) の同じ address の行を `add` から `import` に替える commit を Pull Request に積んで、段2 からやり直す。段2 の plan で、その role が取り込みだけで、更新が 0 件であることを確かめる。更新が出たら、下の行へ進み、段4 へ進まない。段2・段4 の `STAGE=before-apply` は、この行の NG だけが残ってよい。段4 の apply の後、data source・`import` block・override・期待値の行を戻す変更を別の Pull Request で merge する（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定14） |
+| `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` の `GuardDuty の service-linked role が無い` が NG で、理由が `エラーが返らなかった` | 段4 より前に管理アカウントで GuardDuty を有効にし、AWS が role を作っている。そのままでは段4 の apply が名前の重複で落ちる。role を消さない。先に `aws iam get-role --role-name AWSServiceRoleForAmazonGuardDuty --profile tabp-bootstrap` が成功し、`Role.Path` が `/aws-service-role/guardduty.amazonaws.com/` で、`Role.Arn` が管理アカウントの `role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty` であることを確かめる。違えば取り込まず、誰がなぜ作ったかを確かめる。確かめたら、`env/admin/identity` に `data "aws_partition" "current" {}` と `data "aws_caller_identity" "current" {}` を置き、`env/admin/identity/imports.tf` に `import` block（`to` は `module.organization_baseline.module.organization.aws_iam_service_linked_role.guardduty`、`id` は `"arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty"`。アカウントの ID を書かない）を足し、`env/admin/identity/tests/imports.tftest.hcl` に取り込み先の override を足し、[`scripts/check-plan.expected`](scripts/check-plan.expected) の同じ address の行を `add` から `import` に替える commit を Pull Request に積んで、段2 からやり直す。段2 の plan で、その role が取り込みだけで、更新が 0 件であることを確かめる。更新が出たら、下の行へ進み、段4 へ進まない。段2・段4 の `STAGE=before-apply` は、この行の NG だけが残ってよい。段4 の apply の後、data source・`import` block・override・期待値の行を戻す変更を別の Pull Request で merge する（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定14） |
 | 上の行の取り込みの plan で、GuardDuty の service-linked role に更新（description か tag）が出る | Read は既に在る role の description と tag を state に読み、宣言はどちらも書かない。CI の role はその role の更新・tag を持たない。宣言に description や tag を足して合わせない（`internal/organization` の Unit Test が tag を持たないことを固定している）。apply せずに止まり、差分の属性と値を記録して、既に在る role の値を宣言の形へ戻すか、宣言を変える変更（ADR を伴う）にするかを所有者が決める。戻したら段2 の plan を取り直し、取り込みだけで更新が 0 件になってから段4 へ進む |
 | 段2・段4 で `unset_env` について「段1 の手順1 のブロックを先に実行する」と出る | 段1 の手順1 のブロックを実行し、同じシェルでやり直す |
 | 段4 の apply が失敗した、lock が残った | [段4 の apply が失敗した](#段4-の-apply-が失敗した) |

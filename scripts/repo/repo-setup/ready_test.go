@@ -22,7 +22,8 @@ const (
 	patchCall   = "gh api --hostname github.com -X PATCH repos/example-org/example-api -f default_branch=" + firstLine
 	deleteLine  = "git branch -D " + oldLine
 	defaultCall = "gh api --hostname github.com repos/example-org/example-api -q .default_branch"
-	rulesCall   = "gh api --hostname github.com repos/example-org/example-api/rules/branches/" + firstLine + " -q " + lineRuleCount
+	rulesCall   = "gh api --hostname github.com repos/example-org/example-api/rules/branches/" + firstLine +
+		` -q [.[] | select(.type == "required_status_checks" and .ruleset_source_type == "Repository")] | length`
 )
 
 // world は、初期化前の手元のリポジトリと、その origin（bare）。手元は、開始の木の commit の分だけ origin より進んでいる。git は本物を使い、
@@ -463,6 +464,7 @@ func Test_originRefs_malformed(t *testing.T) {
 
 	for name, line := range map[string]string{
 		"区切りが無い": "a refs/heads/x", "ref の種類が違う": "a\trefs/pull/1/head", "commit が空": "\trefs/heads/x", "同じ ref が2回在る": "b\trefs/heads/release/v1",
+		"タグの名前が空": "a\trefs/tags/", "ブランチの名前が空": "a\trefs/heads/", "区切りが2つ在る": "a\trefs/tags/v1\tx",
 	} {
 		t.Run(name+"行が在れば、読めた分も返さずに errOriginRefs", func(t *testing.T) {
 			t.Parallel()

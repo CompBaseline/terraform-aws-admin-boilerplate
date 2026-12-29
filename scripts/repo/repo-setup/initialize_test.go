@@ -77,6 +77,17 @@ func Test_execute_sequence(t *testing.T) {
 		}, steps)
 	})
 
+	t.Run("force の付く push は、確かめた object に結んだ削除だけである", func(t *testing.T) {
+		var forced []string
+		for _, call := range steps {
+			if strings.HasPrefix(call, "git push ") && (strings.Contains(call, " --force") || strings.Contains(call, " -f") || strings.Contains(call, " +")) {
+				forced = append(forced, call)
+			}
+		}
+
+		assert.Equal(t, []string{dropOld, dropTag}, forced)
+	})
+
 	t.Run("線だけを残し、デフォルトブランチにし、ノートとタグを作り直す", func(t *testing.T) {
 		assert.Equal(t, firstLine, clean.heads(clean.dir))
 		assert.Equal(t, firstLine, clean.heads(clean.origin))
@@ -214,6 +225,19 @@ func Test_runReleaseNotes(t *testing.T) {
 		require.NoError(t, runReleaseNotes(w.runner(), testSetup))
 		assert.NoFileExists(t, filepath.Join(w.dir, oldNote))
 		assert.Equal(t, w.read(w.dir, "rev-parse", "HEAD"), w.read(w.origin, "rev-parse", firstLine))
+	})
+
+	t.Run("origin の宛先を github.com のものとして解決できなければ、ノートも消さない", func(t *testing.T) {
+		w := newWorld(t)
+		require.NoError(t, w.stage("bootstrap"))
+
+		w.remotes = map[string]string{w.origin: "https://ghe.example.com/a/b"}
+		before, writes := w.state(), len(w.writes)
+
+		require.ErrorIs(t, runReleaseNotes(w.runner(), testSetup), errTargetHost)
+		assert.FileExists(t, filepath.Join(w.dir, oldNote))
+		assert.Equal(t, before, w.state())
+		assert.Len(t, w.writes, writes)
 	})
 
 	t.Run("置き場を読めなければ、commit も push もしない", func(t *testing.T) {

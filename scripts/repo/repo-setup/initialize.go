@@ -43,6 +43,10 @@ func runReleaseNotes(r runner, s setup) error {
 		return err
 	}
 
+	if _, err := resolveTarget(r); err != nil {
+		return err
+	}
+
 	if err := runPruneReleaseNotes(); err != nil {
 		return err
 	}

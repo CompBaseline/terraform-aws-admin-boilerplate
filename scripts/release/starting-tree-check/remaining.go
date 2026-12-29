@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"scripts/lib/bringup"
+	"scripts/lib/xerrors"
 )
 
 var (
@@ -160,6 +161,21 @@ func remainingEnvironments(t tree) []string {
 	}
 
 	return append(out, sameSet("立ち上げの承認者の付く environment", wantApprovers, approvers)...)
+}
+
+// startingMessage は、開始の木が通ったときに出す文を返します。立ち上げ中の env の名指しが無ければ、承認者を照らしていないことを添える。
+func startingMessage(t tree) (string, error) {
+	named, err := bringup.NamedEnv([]byte(t[environmentsFile]))
+	if err != nil {
+		return "", xerrors.Wrap(err, environmentsFile)
+	}
+
+	const kept = "✅ 開始の木に、残るべきものがすべて残っています"
+	if named == "" {
+		return kept + "\n🟡 立ち上げ中の env の名指しが無いので、承認者は照らしていません。立ち上げを終えていなければ、make setup-starting-tree から作り直してください", nil
+	}
+
+	return kept, nil
 }
 
 func remainingBranches(t tree) []string {

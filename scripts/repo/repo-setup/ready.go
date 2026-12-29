@@ -48,7 +48,7 @@ func originRefs(r runner) (refs, error) {
 		head, isHead := strings.CutPrefix(name, headsPrefix)
 		tag, isTag := strings.CutPrefix(name, tagsPrefix)
 
-		if _, seen := got.objects[name]; sha == "" || seen || (!isHead && !isTag) {
+		if _, seen := got.objects[name]; sha == "" || seen || (!isHead && !isTag) || name == headsPrefix || name == tagsPrefix || strings.Contains(name, "\t") {
 			return refs{}, xerrors.Wrapf(errOriginRefs, "%q", line)
 		}
 

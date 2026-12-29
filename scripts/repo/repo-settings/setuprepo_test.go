@@ -389,6 +389,15 @@ func Test_requireEnvironments(t *testing.T) {
 		assert.Contains(t, out, "environment x-apply: ")
 	})
 
+	t.Run("無い名指しのブランチを plan が許していれば、名前を出して落ちる", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.routes[policyPath("x-plan", 1)] = liveRoutes(t)[policyPath("x-plan", 1)]
+		out, _, err := check(t, s)
+		require.ErrorIs(t, err, errEarlyEnable)
+		assert.Contains(t, out, "environment x-plan: 無いブランチ main")
+	})
+
 	t.Run("environment の一覧か宣言を読めなければ、違うとは言わずに失敗する", func(t *testing.T) {
 		t.Parallel()
 		s := newStandup(t)

@@ -194,11 +194,15 @@ func requireEnvironments(ctx context.Context, root string, c githubClient, repo 
 	if named == "" {
 		return nil
 	}
-	_, got, d, err := observe(ctx, root, c, repo)
+	want, got, d, err := observe(ctx, root, c, repo)
 	if err != nil {
 		return err
 	}
-	return reportProblems(environmentFindings(got, d, out), errEarlyEnable, out)
+	withheld, err := patternsWithoutBranch(c, repo, want, got)
+	if err != nil {
+		return err
+	}
+	return reportProblems(slices.Concat(environmentFindings(got, d, out), withheld), errEarlyEnable, out)
 }
 
 // printStopped は、有効でない workflow の名前と、線の検証の run を起こす戻し方を出します。

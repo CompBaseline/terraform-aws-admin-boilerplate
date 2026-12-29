@@ -138,6 +138,30 @@ func Test_remainingChecks(t *testing.T) {
 	})
 }
 
+func Test_startingMessage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("名指しが無いときだけ、承認者を照らしていないと述べる", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := startingMessage(tree{environmentsFile: `[{"name": "admin-apply"}]`})
+		require.NoError(t, err)
+		assert.Contains(t, got, "承認者は照らしていません")
+
+		got, err = startingMessage(tree{environmentsFile: `[{"name": "admin-apply", "bringing_up_reviewers": ["repository-owner"]}]`})
+		require.NoError(t, err)
+		assert.Equal(t, "✅ 開始の木に、残るべきものがすべて残っています", got)
+	})
+
+	t.Run("宣言を読めなければ、通ったと言わない", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := startingMessage(tree{environmentsFile: `{`})
+		require.Error(t, err)
+		assert.Empty(t, got)
+	})
+}
+
 func Test_remainingEnvironments(t *testing.T) {
 	t.Parallel()
 

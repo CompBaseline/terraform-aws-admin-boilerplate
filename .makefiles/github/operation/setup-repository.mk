@@ -2,7 +2,7 @@
 .PHONY: setup-repo ## リポジトリの初期化
 
 # git / gh の手順は scripts/repo/repo-setup が持つ（なぜシェルに置かないかは scripts/README.md の repo-setup 行）。ここは段の順と、
-# 段の間で渡す値だけを持つ（ADR-0702 決定24）。前の段の結果が要る段は、始めに自分でそれを読んで確かめる。
+# 段の間で渡す値だけを持つ（ADR-0702 決定24）。段が自分で確かめる前提の範囲も、同じ行が持つ。
 # ホストの認証情報を使うため、ツールランナーは経由しない。
 # host(repo/repo-setup): github — ホストの gh の認証でリポジトリを設定する
 REPO_SETUP = $(call RUN_SCRIPT_HOST,repo/repo-setup,$(1))
