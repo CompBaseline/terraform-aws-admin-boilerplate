@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"scripts/lib/xerrors"
 )
@@ -13,16 +14,17 @@ var FullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // Run は、workflow の run の一覧の1行。
 type Run struct {
-	ID           int64  `json:"id"`
-	RunAttempt   int    `json:"run_attempt"`
-	RunNumber    int    `json:"run_number"`
-	HeadSHA      string `json:"head_sha"`
-	HeadBranch   string `json:"head_branch"`
-	Event        string `json:"event"`
-	Path         string `json:"path"`
-	Status       string `json:"status"`
-	Conclusion   string `json:"conclusion"`
-	DisplayTitle string `json:"display_title"`
+	ID           int64     `json:"id"`
+	RunAttempt   int       `json:"run_attempt"`
+	RunNumber    int       `json:"run_number"`
+	HeadSHA      string    `json:"head_sha"`
+	HeadBranch   string    `json:"head_branch"`
+	Event        string    `json:"event"`
+	Path         string    `json:"path"`
+	Status       string    `json:"status"`
+	Conclusion   string    `json:"conclusion"`
+	DisplayTitle string    `json:"display_title"`
+	CreatedAt    time.Time `json:"created_at"`
 	Actor        *struct {
 		Login string `json:"login"`
 	} `json:"triggering_actor"`
@@ -88,8 +90,22 @@ func CommitOf(a API, sha string) (Commit, error) {
 // 同じ一覧の問いでない・既に読んだ URL である・行の無い頁や件数に達した後に次の頁がある、id・attempt・path・status の
 // 欠けた行。GitHub は次の頁を /repositories/<id>/ の形で返すことがあり、id が同じリポジトリのものなら同じ一覧と読む。
 func Runs(a API, workflow string, q url.Values) ([]Run, error) {
+	return listRuns(a, "/actions/workflows/"+workflow+"/runs?", q, func(r Run) bool { return r.Path == ".github/workflows/"+workflow })
+}
+
+// BranchRuns は、名前が branch のブランチの、すべての workflow の run の一覧を返します。読み切れない応答の扱いは [Runs] と同じで、
+// 加えて、ブランチか head の sha か起動のイベントか作成の時刻の欠けた行も失敗にする。ブランチが消えていても、その名前の run を
+// 返す。GitHub が1つの問いに返すのは 1,000 件までで、それを超える一覧は読み切れない。
+func BranchRuns(a API, branch string) ([]Run, error) {
+	return listRuns(a, "/actions/runs?", url.Values{"branch": {branch}}, func(r Run) bool {
+		return r.Path != "" && r.HeadBranch == branch && FullSHA.MatchString(r.HeadSHA) && r.Event != "" && !r.CreatedAt.IsZero()
+	})
+}
+
+// listRuns は、run の一覧 rel（`?` で終わる）を問い q で読み切ります。accept が偽の行は、欠けた行とする。
+func listRuns(a API, rel string, q url.Values, accept func(Run) bool) ([]Run, error) {
 	q.Set("per_page", "100")
-	c := newPageCursor(a, "/actions/workflows/"+workflow+"/runs?", q)
+	c := newPageCursor(a, rel, q)
 	var all []Run
 	seen := map[int64]bool{}
 	total := -1
@@ -105,7 +121,7 @@ func Runs(a API, workflow string, q url.Values) ([]Run, error) {
 		if total, err = pageTotal(c.path, runKind, p.TotalCount, p.Runs != nil, total); err != nil {
 			return nil, err
 		}
-		if all, err = appendRuns(all, *p.Runs, c.path, workflow, seen); err != nil {
+		if all, err = appendRuns(all, *p.Runs, c.path, accept, seen); err != nil {
 			return nil, err
 		}
 		if err := checkNext(c.path, next, len(*p.Runs), len(all), total); err != nil {
@@ -119,11 +135,11 @@ func Runs(a API, workflow string, q url.Values) ([]Run, error) {
 	return all, nil
 }
 
-// appendRuns は、頁の行 rows を all に足して返します。id・attempt・path・status の欠けた行と、seen に在る run は [ErrAPI]。
+// appendRuns は、頁の行 rows を all に足して返します。id・attempt・status の欠けた行と、accept が偽の行と、seen に在る run は [ErrAPI]。
 // seen には足した run の id を記す。
-func appendRuns(all, rows []Run, path, workflow string, seen map[int64]bool) ([]Run, error) {
+func appendRuns(all, rows []Run, path string, accept func(Run) bool, seen map[int64]bool) ([]Run, error) {
 	for _, r := range rows {
-		if r.ID < 1 || r.RunAttempt < 1 || r.Path != ".github/workflows/"+workflow || r.Status == "" || seen[r.ID] {
+		if r.ID < 1 || r.RunAttempt < 1 || r.Status == "" || !accept(r) || seen[r.ID] {
 			return nil, xerrors.Wrapf(ErrAPI, "%s の run %d の記録が欠けているか重なっています", path, r.ID)
 		}
 		seen[r.ID] = true
@@ -146,6 +162,7 @@ type pageCursor struct {
 	prefix   string
 	idPrefix string
 	first    string
+	key      string // 頁を送る問いの名前
 	visited  map[string]bool
 }
 
@@ -153,7 +170,7 @@ type pageCursor struct {
 // 相対の URL。
 func newPageCursor(a API, rel string, q url.Values) *pageCursor {
 	first := q.Encode()
-	return &pageCursor{a: a, rel: rel, path: rel + first, prefix: a.Base + rel, first: first, visited: map[string]bool{}}
+	return &pageCursor{a: a, rel: rel, path: rel + first, prefix: a.Base + rel, first: first, key: "page", visited: map[string]bool{}}
 }
 
 // admit は、u が同じ一覧（GitHub が返す /repositories/<id>/ の形を含む）のまだ読んでいない頁であることを確かめ、読んだ
@@ -166,7 +183,7 @@ func (c *pageCursor) admit(u string) error {
 		}
 		c.idPrefix = b + c.rel
 	}
-	same := samePagedQuery(u, c.prefix, c.first) || (c.idPrefix != "" && samePagedQuery(u, c.idPrefix, c.first))
+	same := samePagedQuery(u, c.prefix, c.first, c.key) || (c.idPrefix != "" && samePagedQuery(u, c.idPrefix, c.first, c.key))
 	if c.visited[u] || !same {
 		return xerrors.Wrapf(ErrAPI, "%s の次の頁の URL を使えません: %s", c.path, u)
 	}
@@ -191,8 +208,8 @@ func checkNext(path, next string, rows, read, total int) error {
 	return nil
 }
 
-// samePagedQuery は、u が prefix の一覧の URL で、頁の番号（page）を除く問いが first と同じかを返します。
-func samePagedQuery(u, prefix, first string) bool {
+// samePagedQuery は、u が prefix の一覧の URL で、頁を送る key を除く問いが first と同じかを返します。
+func samePagedQuery(u, prefix, first, key string) bool {
 	if !strings.HasPrefix(u, prefix) {
 		return false
 	}
@@ -204,6 +221,6 @@ func samePagedQuery(u, prefix, first string) bool {
 	if err != nil {
 		return false
 	}
-	q.Del("page")
+	q.Del(key)
 	return q.Encode() == first
 }

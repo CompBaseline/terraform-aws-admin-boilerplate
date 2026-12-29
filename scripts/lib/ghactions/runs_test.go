@@ -213,7 +213,14 @@ func Test_samePagedQuery(t *testing.T) {
 
 	t.Run("頁の番号だけが違えば同じ問い", func(t *testing.T) {
 		t.Parallel()
-		assert.True(t, samePagedQuery(prefix+"created=%3E%3D2026-12-12T00%3A00%3A00Z&page=2&per_page=100", prefix, first))
+		assert.True(t, samePagedQuery(prefix+"created=%3E%3D2026-12-12T00%3A00%3A00Z&page=2&per_page=100", prefix, first, "page"))
+	})
+
+	t.Run("頁を送る問いの名前が違えば別の問い", func(t *testing.T) {
+		t.Parallel()
+		u := prefix + "after=X&created=%3E%3D2026-12-12T00%3A00%3A00Z&per_page=100"
+		assert.True(t, samePagedQuery(u, prefix, first, "after"))
+		assert.False(t, samePagedQuery(u, prefix, first, "page"))
 	})
 
 	for name, u := range map[string]string{
@@ -227,7 +234,7 @@ func Test_samePagedQuery(t *testing.T) {
 	} {
 		t.Run(name+"なら別の問い", func(t *testing.T) {
 			t.Parallel()
-			assert.False(t, samePagedQuery(u, prefix, first))
+			assert.False(t, samePagedQuery(u, prefix, first, "page"))
 		})
 	}
 }
