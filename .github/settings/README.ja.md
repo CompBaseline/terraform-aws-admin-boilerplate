@@ -85,7 +85,7 @@
 - `bringing_up_reviewers` が名指す間、その env のデプロイブランチは、作成を確かめるまで plan の environment に足しません（ADR-0603 決定35）。
   - `make setup-environments-apply` は、ほかを適用した後に `make deploy-branch-created-check` と同じ確かめを走らせ、通ったときだけブランチを足します。通らなければ、適用は失敗で終わり、満たさない条件を名指します。ブランチがまだ無ければ、足さずに成功で終わります。
   - `make repo-settings-drift` は、足りないパターンを、ずれに数えずに出します。ブランチが無いのに、それを許すパターンが在れば、ずれに数えます。
-  - 鍵を外すと、鍵が足した承認者だけが外れます。外す前に、ADR-0603 決定49 の条件を確かめてください。確かめる検査はありません。
+  - 鍵を外すと、鍵が足した承認者だけが外れます。外す前に、ADR-0603 決定49 の条件を確かめてください。GitHub から読めるものは `make bringing-up-removable-check` が確かめ、残りは所有者が確かめます。
 - `copilot` は Copilot coding agent が作る environment です。宣言に含め、管理者の迂回を無効にします。
 - `can_admins_bypass` は GitHub の REST の文書に載っていない値です。適用はこれを送り、突合は応答の値を見ます。適用の後も突合が「迂回が有効」と報告するなら、environment の設定画面で "Allow administrators to bypass configured protection rules" を外してください。
 
