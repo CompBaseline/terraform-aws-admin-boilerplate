@@ -235,6 +235,9 @@ func okTools() *fakeTools {
 func (f *fakeTools) deps() deps {
 	return deps{
 		git: realGit,
+		lsRemote: func(dir string) ([]byte, error) {
+			return realGit(dir, "for-each-ref", "--format=%(objectname)%09refs/heads/%(refname:lstrip=3)", originPrefix)
+		},
 		build: func(_, pkg, out string) error {
 			f.builds = append(f.builds, pkg+"@"+filepath.Base(filepath.Dir(out)))
 			if pkg == f.failPkg {

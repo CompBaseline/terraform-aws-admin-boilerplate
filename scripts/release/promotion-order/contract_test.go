@@ -47,7 +47,7 @@ func Test_runContract(t *testing.T) {
 		}
 	})
 
-	t.Run("先行を持つ宛先が無ければ、0件の契約で成功しない", func(t *testing.T) {
+	t.Run("prd が宣言に在るのに先行を持つ宛先が無ければ、0件の契約で成功しない", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "settings"), 0o750))
@@ -58,6 +58,20 @@ func Test_runContract(t *testing.T) {
 		err := runContract(dir, nil, &out)
 		require.ErrorIs(t, err, errUsage)
 		assert.Empty(t, out.String())
+	})
+
+	t.Run("prd が宣言に無く、先行を持つ宛先も無ければ、照らすものが無いことだけを述べて成功する", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "settings"), 0o750))
+		row := `    { "branch": "production", "env": "prd", "from": ["release/"], "release_base": true, "after": ["develop", "staging"] },` + "\n"
+		decl := strings.Replace(branchesJSON, row, "", 1)
+		require.NotEqual(t, branchesJSON, decl)
+		decl = strings.Replace(decl, `"env": "admin", "from": ["release/"] }`, `"env": "admin", "from": ["release/"], "release_base": true }`, 1)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, branchdecl.File), []byte(decl), 0o600))
+		var out bytes.Buffer
+		assert.Zero(t, run([]string{"contract"}, func(string) string { return "" }, nil, testRoot, dir, &out))
+		assert.Equal(t, "promotion-order: contract none\npromotion-order: verdict accept\n", out.String())
 	})
 
 	t.Run("宣言を読めなければ入力の誤り", func(t *testing.T) {

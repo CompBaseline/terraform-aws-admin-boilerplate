@@ -209,8 +209,8 @@ Pull Request はコードの検査を走らせ直さず、線の検証の `line-
   コードが知らない形（`ci.mk` の入口の種別や入口でないターゲット、egress の宣言の欄、workflow の job・artifact・run-name の名前、
   受付の出力の鍵、base の commit で呼ぶ make の入口）を線へ入れると、その変更を運ぶ昇格はどの宛先でも止まる。先に受付のコードの
   変更だけを入れて env を持つすべてのデプロイブランチへ昇格し、その後に形を足す（ADR-0603 決定52）。その間に登録簿と入口の対応の
-  テストが要る除外は、形を足す変更で外す。順を逆にした線の Pull Request は、線の ruleset が直接 required とする `promotion-compat.yaml` が落とす
-  （ADR-0603 決定50）。この検査は各デプロイブランチの先頭（`refs/remotes/origin/<branch>`）の `scripts` から受付の道具を
+  テストが要る除外は、形を足す変更で外す。順を逆にした線の Pull Request は、先頭のコードが
+  その形を読めないとき、線の ruleset が直接 required とする `promotion-compat.yaml` が落とす（ADR-0603 決定50）。古いコードが読み飛ばす形は落ちないので、足す人が先の昇格の完了を確かめる。この検査は各デプロイブランチの先頭（`refs/remotes/origin/<branch>`）の `scripts` から受付の道具を
   build し、merge の木を読ませる。`checks.json` の `scope` が `pr` なので、線の検証は待たない（決定51）
 - `call-trivy-release-gate` は `trivy-release-gate.yaml` を条件なしで呼ぶ。起動の `branches:` が base を
   デプロイブランチに限るためである

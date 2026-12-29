@@ -209,8 +209,8 @@ Pull Request does not rerun the code checks; it waits for line verification's `l
   if a shape the admission code does not know (a kind of `ci.mk` entry point or a non-entry target, a field of the egress declaration, the names of workflow jobs, artifacts, or run-names,
   keys of the admission output, a make entry point called on the base commit) enters a line, promotions carrying that change stop at every target. First land only the admission code
   change and promote it to every deploy branch that has an env, then add the shape (ADR-0603 decision 52). Exclusions that the registry-to-entry-point correspondence
-  tests need during that time are removed in the change that adds the shape. A line Pull Request with the order reversed is failed by `promotion-compat.yaml`, which the line rulesets require directly
-  (ADR-0603 decision 50). This check builds the admission tool from `scripts` at the tip of each deploy branch (`refs/remotes/origin/<branch>`)
+  tests need during that time are removed in the change that adds the shape. A line Pull Request with the order reversed is failed by `promotion-compat.yaml`, which the line rulesets require directly,
+  when the code at a tip cannot read the shape (ADR-0603 decision 50). A shape that old code skips is not failed, so whoever adds it confirms that the first promotion is finished. This check builds the admission tool from `scripts` at the tip of each deploy branch (`refs/remotes/origin/<branch>`)
   and has it read the merge tree. The `scope` in `checks.json` is `pr`, so line verification does not wait for it (decision 51)
 - `call-trivy-release-gate` calls `trivy-release-gate.yaml` unconditionally, because the trigger's `branches:` limits base
   to deploy branches

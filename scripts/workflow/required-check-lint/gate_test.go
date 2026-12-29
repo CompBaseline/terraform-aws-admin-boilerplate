@@ -2372,6 +2372,41 @@ func Test_sourceJobFindings(t *testing.T) {
 	})
 }
 
+func Test_planEntriesWithout(t *testing.T) {
+	t.Parallel()
+	d := parsed(t, "x.yaml", "on:\n  push:\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: make ci-plan-dev-identity RUNNER_MODE=host\n        shell: bash\n      - run: make ci-plan-dev-workload RUNNER_MODE=host\n")
+	assert.Equal(t, []string{"plan-dev-identity", "plan-dev-workload"}, planEntriesWithout(d.jobs[0]))
+	assert.Equal(t, []string{"plan-dev-workload"}, planEntriesWithout(d.jobs[0], "shell"))
+}
+
+func Test_soundPlanEntries(t *testing.T) {
+	t.Parallel()
+	const defaults = "defaults:\n  run:\n    shell: 'true {0}'\n"
+	src := func(top, job, step string) string {
+		return "on:\n  push:\n" + top + "jobs:\n  a:\n    runs-on: x\n" + job + "    steps:\n      - run: make ci-plan-dev-identity RUNNER_MODE=host\n" + step
+	}
+	for name, c := range map[string]struct {
+		src  string
+		want []string
+	}{
+		"shell を替えない step":              {src("", "", ""), []string{"plan-dev-identity"}},
+		"step が shell: を持つ":             {src("", "", "        shell: bash\n"), nil},
+		"step が working-directory: を持つ": {src("", "", "        working-directory: other\n"), nil},
+		"job が defaults: を持つ":           {src("", "    defaults:\n      run:\n        shell: bash\n", ""), nil},
+		"workflow が defaults: を持つ":      {src(defaults, "", ""), nil},
+		"step が if: を持つ":                {src("", "", "        if: false\n"), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := parsed(t, "x.yaml", c.src)
+			assert.Equal(t, c.want, soundPlanEntries(d, d.jobs[0]))
+			if !strings.Contains(c.src, "if:") {
+				assert.Equal(t, []string{"plan-dev-identity"}, planEntries(d.jobs[0]), "判定の job の無い plan を探す側は、shell に依らず数える")
+			}
+		})
+	}
+}
+
 func Test_planEntries(t *testing.T) {
 	t.Parallel()
 
@@ -2394,15 +2429,15 @@ func Test_planEntries(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			j := parsed(t, "x.yaml", "on:\n  push:\njobs:\n  a:\n    runs-on: x\n    steps:\n"+c.steps).jobs[0]
-			assert.Equal(t, c.want, planEntries(j))
+			d := parsed(t, "x.yaml", "on:\n  push:\njobs:\n  a:\n    runs-on: x\n    steps:\n"+c.steps)
+			assert.Equal(t, c.want, planEntries(d.jobs[0]))
 		})
 	}
 
 	t.Run("steps の無い job は何も返さない", func(t *testing.T) {
 		t.Parallel()
-		j := parsed(t, "x.yaml", "on:\n  push:\njobs:\n  a:\n    uses: ./.github/workflows/x.yaml\n").jobs[0]
-		assert.Empty(t, planEntries(j))
+		d := parsed(t, "x.yaml", "on:\n  push:\njobs:\n  a:\n    uses: ./.github/workflows/x.yaml\n")
+		assert.Empty(t, planEntries(d.jobs[0]))
 	})
 }
 
@@ -3127,6 +3162,13 @@ func Test_unjudgedPlanFindings(t *testing.T) {
 		assert.Contains(t, got[0].Message, "同じ workflow に判定の job `plan-dev-identity` がありません")
 	})
 
+	t.Run("shell を指定した plan も、判定の job が無ければ違反", func(t *testing.T) {
+		t.Parallel()
+		const run = "run: make ci-plan-dev-identity RUNNER_MODE=host\n"
+		d, j := body(t, edit(t, withoutJob(planWorkflow, "plan-dev-identity"), run, run+"        shell: bash\n"))
+		require.Len(t, unjudgedPlanFindings(d, j, ctxs, "checks.json"), 1)
+	})
+
 	t.Run("宣言にあり判定の job もあれば違反なし", func(t *testing.T) {
 		t.Parallel()
 		d, j := body(t, planWorkflow)
@@ -3153,6 +3195,14 @@ func Test_planJudgeJobFindings(t *testing.T) {
 	t.Run("本体が無ければ、その数だけを報せる", func(t *testing.T) {
 		t.Parallel()
 		got := judge(t, withoutJob(planWorkflow, "run-plan-dev-identity"))
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0].Message, "本体）が 1 件必要です（実際: 0）")
+	})
+
+	t.Run("本体の plan の step が shell を替えれば、本体に数えない", func(t *testing.T) {
+		t.Parallel()
+		const run = "run: make ci-plan-dev-identity RUNNER_MODE=host\n"
+		got := judge(t, edit(t, planWorkflow, run, run+"        shell: 'true {0}'\n"))
 		require.Len(t, got, 1)
 		assert.Contains(t, got[0].Message, "本体）が 1 件必要です（実際: 0）")
 	})

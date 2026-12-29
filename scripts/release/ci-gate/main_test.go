@@ -224,6 +224,25 @@ func Test_run(t *testing.T) {
 			assert.Equal(t, "run=[\"always\",\"plan-qa\"]\n", string(got))
 		})
 
+		t.Run("changes は、足している途中の印だけが在る base へ root と plan の検査を足す変更で、その検査を選ぶ", func(t *testing.T) {
+			t.Parallel()
+			marked := strings.Replace(newDeployHead[branchdecl.File], `"env": "qa", "from": ["release/"] }`, `"env": "qa", "from": ["release/"], "bringing_up": true }`, 1)
+			require.Contains(t, marked, "bringing_up")
+			changes := func(head map[string]string) string {
+				outFile := filepath.Join(t.TempDir(), "out")
+				g := repoOf(repoDecl, head)
+				for _, tree := range g.trees {
+					tree[branchdecl.File] = marked
+				}
+				require.NoError(t, run(prArgs("changes", "--output", outFile), g.reader(), envOf(nil), &bytes.Buffer{}))
+				got, err := os.ReadFile(outFile) //nolint:gosec // t.TempDir の下
+				require.NoError(t, err)
+				return string(got)
+			}
+			assert.Equal(t, "run=[\"always\"]\n", changes(map[string]string{"env/qa/README.md": "# x\n"}), "検査を足すまでは、env の変更でも plan を選ばない")
+			assert.Equal(t, "run=[\"always\",\"plan-qa\"]\n", changes(map[string]string{checksdecl.File: newDeployHead[checksdecl.File], "env/qa/main.tf": "# x\n"}))
+		})
+
 		t.Run("changes は同じ変更が足した2つのデプロイブランチの env の plan の検査を、既存の検査に続けて宣言の順に両方出力する", func(t *testing.T) {
 			t.Parallel()
 			head := maps.Clone(newDeployHead)
