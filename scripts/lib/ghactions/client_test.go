@@ -47,6 +47,7 @@ func TestHTTPGetter_Get(t *testing.T) {
 		`<https://x/2>; rel='next'`:                             false,
 		`<https://x/2>; rel="prev next"`:                        false,
 		`<https://x/2>; title="a"; rel="next"`:                  false,
+		`<https://x/1>; rel="https://example.com/rels/next"`:    true,
 		`<https://x/1>; rel="prev", <https://x/9>; rel="first"`: true,
 	} {
 		t.Run("次の頁の指定 "+link+" を、読めないなら最後の頁と読まない", func(t *testing.T) {

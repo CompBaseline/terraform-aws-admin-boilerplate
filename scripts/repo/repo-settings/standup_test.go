@@ -208,6 +208,9 @@ func Test_createDeployBranch(t *testing.T) {
 		"作る commit の木の apply の job が、入口を走らせない": {func(t *testing.T, s *standup) {
 			s.recommit(t, applyFile, mustReplace(t, standupWorkflow, "make ci-apply-x-workload", "make help"))
 		}, "environment x-apply で apply の入口を走らせる job がありません"},
+		"作る commit の木の apply の job が、make の変数の値に入口の名前を持つだけ": {func(t *testing.T, s *standup) {
+			s.recommit(t, applyFile, mustReplace(t, standupWorkflow, "make ci-apply-x-workload", `make NOTE="see ci-apply-x-workload later" help`))
+		}, "environment x-apply で apply の入口を走らせる job がありません"},
 		"作る commit の木の apply の job が、入口の名前を表示するだけ": {func(t *testing.T, s *standup) {
 			s.recommit(t, applyFile, mustReplace(t, standupWorkflow, "make ci-apply-x-workload", "echo make ci-apply-x-workload"))
 		}, "environment x-apply で apply の入口を走らせる job がありません"},

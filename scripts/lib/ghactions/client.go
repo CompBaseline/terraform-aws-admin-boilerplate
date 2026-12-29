@@ -26,7 +26,7 @@ var (
 	ErrAPI   = xerrors.New("GitHub の REST を読めません")
 	nextLink = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
 	// nextRel は、nextLink で読めない書き方も含めて、次の頁の指定が在ること。
-	nextRel = regexp.MustCompile(`(?i);\s*rel\s*=\s*["']?[^"',;]*\bnext\b`)
+	nextRel = regexp.MustCompile(`(?i);\s*rel\s*=\s*["']?(?:[^"',;]*\s)?next(?:["'\s,;]|$)`)
 )
 
 // urlErrFormat は、読めなかった URL と誤りを ErrAPI に添える書式。
