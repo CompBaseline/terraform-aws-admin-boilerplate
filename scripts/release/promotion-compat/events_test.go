@@ -122,11 +122,11 @@ func Test_readResult(t *testing.T) {
 
 	t.Run("木ごとの job の件数は、違っても2桁でもよい", func(t *testing.T) {
 		t.Parallel()
-		for _, good := range []string{okOut, oldOut} {
+		for good, want := range map[string]toolResult{okOut: {}, oldOut: {unchecked: true}} {
 			out := strings.Replace(good, b+" jobs 4", b+" jobs 10", 1)
-			assert.Empty(t, readResult(out, "dev", a, b, wfOf(okFiles())).reasons)
+			assert.Equal(t, want, readResult(out, "dev", a, b, wfOf(okFiles())))
 			out = strings.Replace(good, a+" jobs 4", a+" jobs 10", 1)
-			assert.Empty(t, readResult(out, "dev", a, b, wfOf(okFiles())).reasons)
+			assert.Equal(t, want, readResult(out, "dev", a, b, wfOf(okFiles())))
 		}
 	})
 
@@ -326,13 +326,20 @@ func Test_run_events(t *testing.T) {
 			exec, build := d.exec, d.build
 			builtOld := map[string]bool{}
 			d.build = func(src, pkg, out string) error {
+				if _, err := os.Stat(filepath.Join(src, "scripts", "go.mod")); err != nil {
+					return err
+				}
 				_, err := os.Stat(filepath.Join(src, "scripts", "old.txt"))
 				builtOld[out] = err == nil
 				return build(src, pkg, out)
 			}
 			d.exec = func(bin, cwd string, env []string, args ...string) (string, int, error) {
 				tool := filepath.Base(bin)
-				if builtOld[bin] && slices.Contains(c.old, tool) {
+				old, built := builtOld[bin]
+				if !built {
+					return "", 0, os.ErrNotExist
+				}
+				if old && slices.Contains(c.old, tool) {
 					return fillArgs(map[string]string{toolOrder: orderOld, toolLock: lockOld, toolEgress: egressOld}[tool], args), 0, nil
 				}
 				return exec(bin, cwd, env, args...)
