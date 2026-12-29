@@ -66,7 +66,7 @@ replace_root(root, rcs) := [g |
 	g := {true: file_of(root, rcs), false: f}[endswith(f.path, sprintf("/%s.json", [root]))]
 ]
 
-deny_with(inp, d, env) := msgs if {
+msgs_with(inp, d, env) := msgs if {
 	msgs := p.deny with input as inp with data.policy_plan as d with data.policy_env as env
 }
 
@@ -74,9 +74,9 @@ all_begun := {"unprovisioned_envs": []}
 
 without(env, waiting_envs) := {"unplaced_envs": [env], "unprovisioned_envs": waiting_envs}
 
-msgs_of(inp) := deny_with(inp, plan_decl, all_begun)
+msgs_of(inp) := msgs_with(inp, plan_decl, all_begun)
 
-waiting_dev(inp) := deny_with(inp, plan_decl, {"unprovisioned_envs": ["dev"]})
+waiting_dev(inp) := msgs_with(inp, plan_decl, {"unprovisioned_envs": ["dev"]})
 
 missing(root, address) := sprintf("[PLAN-ESP-01] root %s の入力に、払い出しの資源 %s がありません。別の address へ移したなら moved_resources にも足し、払い出しから外したなら service_provisioning.resources から外してください（外せる条件は conftest/plan/README.md）", [root, address])
 
@@ -121,17 +121,17 @@ test_violation_other_root_with_each_resource if {
 
 test_violation_ordinary_resource_listed if {
 	d := with_service("resources", array.concat(listed, [common[0]]))
-	msgs := deny_with(whole, d, all_begun)
+	msgs := msgs_with(whole, d, all_begun)
 	msgs == {early("env-admin-identity", common[0]), early("env-security-identity", common[0])}
 	w := with_service("resources", array.concat(listed, [registry]))
-	early("env-dev-identity", registry) in deny_with(tree(common, common, not_begun, begun), w, {"unprovisioned_envs": ["dev"]})
+	early("env-dev-identity", registry) in msgs_with(tree(common, common, not_begun, begun), w, {"unprovisioned_envs": ["dev"]})
 }
 
 test_violation_stage_unknown if {
 	stage := "[PLAN-ESP-00] 払い出しの始まっていない env の一覧 data.policy_env.unprovisioned_envs が無いか、文字列の配列ではありません"
 	every env in [{}, {"unprovisioned_envs": null}, {"unprovisioned_envs": "dev"}, {"unprovisioned_envs": ["dev", 1]}, {"unprovisioned_envs": {"x": "dev"}}] {
-		deny_with(whole, plan_decl, env) == {stage}
-		deny_with(tree(common, common, not_begun, begun), plan_decl, env) == {stage} | {missing("env-dev-identity", a) | some a in listed}
+		msgs_with(whole, plan_decl, env) == {stage}
+		msgs_with(tree(common, common, not_begun, begun), plan_decl, env) == {stage} | {missing("env-dev-identity", a) | some a in listed}
 	}
 }
 
@@ -146,8 +146,8 @@ test_resource_of_a_single_env if {
 	single := concat("", [oidc, "aws_iam_policy.only_dev"])
 	inp := tree(common, common, array.concat(begun, [single]), begun)
 	msgs_of(inp) == {undeclared("env-dev-identity", single)}
-	deny_with(inp, with_service("other_resources", [other, single]), all_begun) == set()
-	deny_with(inp, with_service("resources", array.concat(listed, [single])), all_begun) == {missing("env-stg-identity", single)}
+	msgs_with(inp, with_service("other_resources", [other, single]), all_begun) == set()
+	msgs_with(inp, with_service("resources", array.concat(listed, [single])), all_begun) == {missing("env-stg-identity", single)}
 }
 
 test_violation_unlisted_resource_of_a_waiting_env if {
@@ -173,12 +173,12 @@ test_violation_listed_resource_in_a_suffixed_module if {
 	next := "module.state_backend_next.module.service_backend[0].aws_kms_key.state"
 	d := with_service("resources", array.concat(listed, [next]))
 	inp := tree(common, array.concat(common, [next]), array.concat(begun, [next]), array.concat(begun, [next]))
-	deny_with(inp, d, all_begun) == {early("env-security-identity", next)}
+	msgs_with(inp, d, all_begun) == {early("env-security-identity", next)}
 }
 
 test_pass_no_other_resources if {
 	bare := array.concat(common, listed)
-	deny_with(tree(common, common, bare, bare), with_service("other_resources", []), all_begun) == set()
+	msgs_with(tree(common, common, bare, bare), with_service("other_resources", []), all_begun) == set()
 }
 
 test_moved_resource if {
@@ -186,9 +186,9 @@ test_moved_resource if {
 	moved := array.concat([a | some a in begun; a != role_plan], [new])
 	d := with_service("resources", array.concat(listed, [new]))
 	after := json.patch(d, [{"op": "replace", "path": "/service_provisioning/moved_resources", "value": [role_plan]}])
-	deny_with(tree(common, common, moved, moved), d, all_begun) == {missing("env-dev-identity", role_plan), missing("env-stg-identity", role_plan)}
-	deny_with(tree(common, common, moved, moved), after, all_begun) == set()
-	left := deny_with(tree(common, common, array.concat(moved, [role_plan]), moved), after, all_begun)
+	msgs_with(tree(common, common, moved, moved), d, all_begun) == {missing("env-dev-identity", role_plan), missing("env-stg-identity", role_plan)}
+	msgs_with(tree(common, common, moved, moved), after, all_begun) == set()
+	left := msgs_with(tree(common, common, array.concat(moved, [role_plan]), moved), after, all_begun)
 	left == {sprintf("[PLAN-ESP-05] root env-dev-identity の入力に、宣言 service_provisioning.moved_resources が移したとする %s が在ります", [role_plan])}
 }
 
@@ -224,7 +224,7 @@ test_violation_another_module_instance if {
 
 test_pass_root_without_this_package if {
 	d := json.patch(plan_decl, [{"op": "add", "path": "/env_mock_roots/env-extra-identity", "value": {"dir": "env/extra/identity", "namespaces": ["plan.env_other"]}}])
-	deny_with(array.concat(whole, [file("env-extra-identity", listed)]), d, all_begun) == set()
+	msgs_with(array.concat(whole, [file("env-extra-identity", listed)]), d, all_begun) == set()
 }
 
 test_pass_new_key_of_a_common_resource if {
@@ -234,27 +234,27 @@ test_pass_new_key_of_a_common_resource if {
 test_pass_no_comparison_without_every_plain_root if {
 	d := json.patch(plan_decl, [{"op": "remove", "path": "/env_mock_roots/env-security-identity"}])
 	extra := array.concat(begun, [concat("", [oidc, "aws_iam_policy.service_extra[0]"])])
-	deny_with([file("env-admin-identity", common), file("env-dev-identity", extra), file("env-stg-identity", begun)], d, without("security", [])) == set()
+	msgs_with([file("env-admin-identity", common), file("env-dev-identity", extra), file("env-stg-identity", begun)], d, without("security", [])) == set()
 }
 
 test_violation_presence_without_every_plain_root if {
 	d := json.patch(plan_decl, [{"op": "remove", "path": "/env_mock_roots/env-security-identity"}])
 	lost := [a | some a in begun; a != bucket]
 	inp := [file("env-admin-identity", common), file("env-dev-identity", array.concat(not_begun, [bucket])), file("env-stg-identity", lost)]
-	deny_with(inp, d, without("security", ["dev"])) == {early("env-dev-identity", bucket), missing("env-stg-identity", bucket)}
+	msgs_with(inp, d, without("security", ["dev"])) == {early("env-dev-identity", bucket), missing("env-stg-identity", bucket)}
 	overlap := json.patch(d, [{"op": "replace", "path": "/service_provisioning/other_resources", "value": [other, concat("", [oidc, "aws_iam_role.service"]), concat("", [oidc, "aws_iam_role.this"])]}])
 	both := sprintf("[PLAN-ESP-04] %saws_iam_role.service が、宣言 service_provisioning の resources と other_resources の両方に在ります", [oidc])
-	deny_with([file("env-admin-identity", common), file("env-dev-identity", begun), file("env-stg-identity", begun)], overlap, without("security", [])) == {both}
+	msgs_with([file("env-admin-identity", common), file("env-dev-identity", begun), file("env-stg-identity", begun)], overlap, without("security", [])) == {both}
 }
 
 test_violation_placed_root_not_compared if {
 	message := "[PLAN-ESP-00] identity root env-security-identity が、宣言 env_mock_roots で plan.env_service_provisioning を掛ける root に在りません"
 	unnamed := json.patch(plan_decl, [{"op": "replace", "path": "/env_mock_roots/env-security-identity/namespaces", "value": ["plan.env_other"]}])
-	deny_with(whole, unnamed, all_begun) == {message}
-	deny_with(whole, unnamed, without("security", [])) == {message}
+	msgs_with(whole, unnamed, all_begun) == {message}
+	msgs_with(whole, unnamed, without("security", [])) == {message}
 	dropped := json.patch(plan_decl, [{"op": "remove", "path": "/env_mock_roots/env-security-identity"}])
-	deny_with(whole, dropped, all_begun) == {message}
-	deny_with(whole, dropped, without("security", [])) == set()
+	msgs_with(whole, dropped, all_begun) == {message}
+	msgs_with(whole, dropped, without("security", [])) == set()
 }
 
 # 実物の宣言が並べる identity root が、すべてこの package の対象であること。
@@ -268,15 +268,15 @@ test_violation_unmatched_other_resource if {
 	gone := concat("", [oidc, "aws_iam_policy.gone"])
 	d := with_service("other_resources", [other, gone])
 	message := sprintf("[PLAN-ESP-04] 宣言 service_provisioning.other_resources の %s は、払い出すどの env の root にもありません。宣言から外してください", [gone])
-	deny_with(whole, d, all_begun) == {message}
+	msgs_with(whole, d, all_begun) == {message}
 	without_dev := json.patch(d, [{"op": "remove", "path": "/env_mock_roots/env-dev-identity"}])
-	deny_with([f | some f in whole; not endswith(f.path, "/env-dev-identity.json")], without_dev, without("dev", [])) == set()
+	msgs_with([f | some f in whole; not endswith(f.path, "/env-dev-identity.json")], without_dev, without("dev", [])) == set()
 }
 
 test_violation_other_resources_overlap if {
-	both := deny_with(whole, with_service("other_resources", [other, concat("", [oidc, "aws_iam_role.service"])]), all_begun)
+	both := msgs_with(whole, with_service("other_resources", [other, concat("", [oidc, "aws_iam_role.service"])]), all_begun)
 	both == {sprintf("[PLAN-ESP-04] %saws_iam_role.service が、宣言 service_provisioning の resources と other_resources の両方に在ります", [oidc])}
-	everywhere := deny_with(whole, with_service("other_resources", [other, concat("", [oidc, "aws_iam_role.this"])]), all_begun)
+	everywhere := msgs_with(whole, with_service("other_resources", [other, concat("", [oidc, "aws_iam_role.this"])]), all_begun)
 	everywhere == {sprintf("[PLAN-ESP-04] 宣言 service_provisioning.other_resources の %saws_iam_role.this は、払い出す env でない root にも在ります。宣言から外してください", [oidc])}
 }
 
@@ -289,12 +289,12 @@ says(msgs, prefix) if {
 
 test_violation_declaration_shape if {
 	every kv in [["envs", []], ["envs", ["dev", "dev"]], ["envs", ["Dev"]], ["resources", "x"], ["resources", [1]], ["moved_resources", null], ["moved_resources", [other]], ["other_resources", null], ["other_resources", [registry]]] {
-		says(deny_with(whole, with_service(kv[0], kv[1]), all_begun), shape)
+		says(msgs_with(whole, with_service(kv[0], kv[1]), all_begun), shape)
 	}
-	says(deny_with(whole, json.patch(plan_decl, [{"op": "add", "path": "/service_provisioning/extra", "value": 1}]), all_begun), shape)
-	says(deny_with(whole, object.remove(plan_decl, ["service_provisioning"]), all_begun), shape)
+	says(msgs_with(whole, json.patch(plan_decl, [{"op": "add", "path": "/service_provisioning/extra", "value": 1}]), all_begun), shape)
+	says(msgs_with(whole, object.remove(plan_decl, ["service_provisioning"]), all_begun), shape)
 	numeric := json.patch(whole, [{"op": "replace", "path": sprintf("/%d/contents/plan_format_version", [i]), "value": 1} | some i in [0, 1, 2, 3]])
-	says(deny_with(numeric, object.union(plan_decl, {"plan_format_version": 1}), all_begun), shape)
+	says(msgs_with(numeric, object.union(plan_decl, {"plan_format_version": 1}), all_begun), shape)
 }
 
 test_violation_input if {
@@ -315,7 +315,7 @@ test_violation_input if {
 
 test_violation_no_identity_root if {
 	d := json.patch(plan_decl, [{"op": "replace", "path": "/env_mock_roots", "value": {"env-security": mock_roots["env-security"]}}])
-	says(deny_with([], d, all_begun), "[PLAN-ESP-00] 宣言 env_mock_roots に")
+	says(msgs_with([], d, all_begun), "[PLAN-ESP-00] 宣言 env_mock_roots に")
 }
 
 waiting(root, address, envs) if lib.awaiting_provisioning(root, address) with data.policy_env as {"unprovisioned_envs": envs} with data.policy_plan as plan_decl
