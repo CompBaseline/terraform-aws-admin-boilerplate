@@ -39,8 +39,7 @@ locals {
     manage_2            = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-identity-manage-2"
     boundary_read       = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-identity-boundary-read"
   }
-  image_registry_policies = length(local.image_registry_repositories) > 0
-  # 頁は論理名8件ごとに1枚（deployment-identity/ADR-0201 決定17）。
+  image_registry_policies         = length(local.image_registry_repositories) > 0
   image_registry_role_policy_arns = { for i, n in ["roles", "roles-2", "roles-3"] : n => "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-image-registry-${n}" if i * 8 < length(local.image_registry_repositories) }
   # サービス基盤のリポジトリの push の role 専用の boundary（image-registry）は、払い出しの資源なので取り込まない。
   boundary_policy_arns = { for k in concat(["ops-notification"], [for n in local.image_registry_repositories : "image-registry-${n}"]) : k => "${local.iam_arn}:policy/${local.name_prefix}-ci-boundary-${k}" }

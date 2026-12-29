@@ -31,19 +31,15 @@ well_formed_decl if {
 	decl.management_root in object.keys(root_values)
 	is_object(decl.attachments)
 	count(decl.attachments) > 0
-	every _, a in decl.attachments {
-		is_object(a)
-		object.keys(a) == {"role", "policy"}
-		every v in a { non_empty_string(v) }
-	}
+	every policy in decl.attachments { non_empty_string(policy) }
 	non_empty_string(want_version)
 }
 
-deny contains "[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の management_root が root_values の root の名前、attachments が role と policy を持つ空でないオブジェクトではないか、余分な key があります" if {
+deny contains "[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の management_root が root_values の root の名前、attachments が policy の resource の名前を値に持つ空でないオブジェクトではないか、余分な key があります" if {
 	not well_formed_decl
 }
 
-# 入力を結合して掛けるため、env_mock_roots はすべての root にこの package を並べる。
+# 入力を結合して掛けるため、env_mock_roots は workload の root にもこの package を並べる。
 roots := {r |
 	some r, e in env_roots
 	this_package in object.get(e, "namespaces", [])
@@ -73,14 +69,20 @@ well_formed_file(f) if {
 		is_string(rc.type)
 		object.get(rc, "mode", "managed") in {"managed", "data"}
 		is_object(rc.change)
+		importing_readable(rc.change)
 	}
+	count({rc.address | some rc in f.contents.resource_changes}) == count(f.contents.resource_changes)
 }
+
+importing_readable(change) if object.get(change, "importing", null) == null
+
+importing_readable(change) if non_empty_string(change.importing.id)
 
 deny contains msg if {
 	some r in roots
 	some f in files_of(r)
 	not well_formed_file(f)
-	msg := sprintf("[PLAN-EBI-00] %s: plan_format_version が宣言の %v でないか、resource_changes の address・type・mode・change を読めません", [f.path, want_version])
+	msg := sprintf("[PLAN-EBI-00] %s: plan_format_version が宣言の %v でないか、resource_changes の address・type・mode・change と import の ID を読めないか、address が重なります", [f.path, want_version])
 }
 
 readable if {
@@ -91,7 +93,6 @@ readable if {
 	}
 }
 
-# root の、2つの usecase の module が持つ managed の資源。
 resources[r] := {rc.address: rc |
 	some rc in files_of(r)[0].contents.resource_changes
 	object.get(rc, "mode", "managed") == "managed"
@@ -105,10 +106,23 @@ resources[r] := {rc.address: rc |
 member_roots := roots - {decl.management_root}
 
 deny contains msg if {
-	some r in member_roots
+	readable
+	some r in roots
 	some prefix in usecase_modules
 	count([a | some a, _ in resources[r]; startswith(a, prefix)]) == 0
 	msg := sprintf("[PLAN-EBI-00] identity root %s の入力に、%s の下の資源がありません", [r, prefix])
+}
+
+attachment_of(name) := sprintf("%saws_iam_role_policy_attachment.%s", [github_oidc, name])
+
+# まだ置いていない root が在る間は、その root だけが使う行が在りうる。
+deny contains msg if {
+	readable
+	object.keys(root_values) - roots == set()
+	used := {regex.replace(a, `\[[^\[\]]*\]$`, "") | some r in member_roots; some a, _ in resources[r]}
+	some name, _ in decl.attachments
+	not attachment_of(name) in used
+	msg := sprintf("[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の attachments の %s が、どのメンバーの root にも在りません", [name])
 }
 
 provisioned := {a | some a in object.get(data.policy_plan, ["service_provisioning", "resources"], [])}
@@ -132,6 +146,15 @@ deny contains msg if {
 }
 
 deny contains msg if {
+	readable
+	some r in member_roots
+	some rc in files_of(r)[0].contents.resource_changes
+	import_id(rc)
+	not rc.address in object.keys(resources[r])
+	msg := sprintf("[PLAN-EBI-02] root %s の %s は、立ち上げで作る2つの module の資源ではないので、取り込めません。import を消してください", [r, rc.address])
+}
+
+deny contains msg if {
 	some r in member_roots
 	some address, rc in resources[r]
 	not address in provisioned
@@ -142,7 +165,7 @@ deny contains msg if {
 
 # --- 期待する import の ID ---
 #
-# 名前は同じ plan の作る側の値から、アカウントと partition は root_values から取る。plan で決まらない値を使う形は組めず、03 で落ちる。
+# 照合に要る名前が plan で決まらず、ID を組めないときも、PLAN-EBI-03 で落ちる。
 
 planned(r, address, attr) := v if {
 	v := resources[r][address].change.after[attr]
@@ -164,7 +187,7 @@ want_id(r, rc) := planned(r, sprintf("%s.aws_s3_bucket.this", [module_of(rc.addr
 
 module_of(address) := regex.replace(address, `\.[a-z0-9_]+\.[a-z0-9_]+(\[[^\[\]]*\])?$`, "")
 
-# 鍵の ID は作るまで決まらない。形と、鍵と Key Policy が同じ鍵を指すことだけを見る。alias から引くことは root のテストが見る。
+# 鍵の ID は作るまで決まらないので、形と、鍵と Key Policy が同じ鍵を指すことだけを見る。どこから引いたかは env の imports.tftest.hcl が見る。
 want_id(r, rc) := id if {
 	rc.type in {"aws_kms_key", "aws_kms_key_policy"}
 	id := import_id(resources[r][sprintf("%s.aws_kms_key.this", [module_of(rc.address)])])
@@ -186,9 +209,8 @@ want_id(r, rc) := planned(r, role_address(index_of(rc.address)), "name") if {
 want_id(r, rc) := sprintf("%s/%s", [role, arn(r, sprintf("policy/%s", [policy]))]) if {
 	rc.type == "aws_iam_role_policy_attachment"
 	[_, name, index] := regex.find_all_string_submatch_n(`\.([a-z0-9_]+)(\[[^\[\]]*\])?$`, rc.address, 1)[0]
-	pair := decl.attachments[name]
-	role := planned(r, role_address(pair.role), "name")
-	policy := planned(r, sprintf("%saws_iam_policy.%s%s", [github_oidc, pair.policy, index]), "name")
+	role := planned(r, rc.address, "role")
+	policy := planned(r, sprintf("%saws_iam_policy.%s%s", [github_oidc, decl.attachments[name], index]), "name")
 }
 
 want_id(r, rc) := arn(r, "role/aws-service-role/management.chatbot.amazonaws.com/AWSServiceRoleForAWSChatbot") if {

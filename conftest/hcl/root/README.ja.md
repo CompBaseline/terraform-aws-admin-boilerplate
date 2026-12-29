@@ -159,7 +159,7 @@ ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに
 
 - `removed` block を足す変更で、値を `false` に戻す。`true` のまま残しても、その時点では何も壊れない。後で資源を足したときに plan が失敗するか、手で作った同じ名前の資源を、黙って管理下に入れる
 - `env/` の下の `*.tfvars` は、この値を上書きする。[`conftest/hcl/infra_code`](../infra_code/README.md) の `IC001` が落とす
-- **ここでは見ないこと**: 環境変数 `TF_VAR_import_bootstrap` や `-var` で渡した値と、値が `false` のときに `for_each` が本当に空になるか。どちらも、その env の plan に取り込みとして出る
+- **ここでは見ないこと**: 環境変数 `TF_VAR_import_bootstrap` や `-var` で渡した値。その env の plan に取り込みとして出る。値が `false` のときに `for_each` が本当に空になることは、メンバーの各 identity root の `tests/imports_off.tftest.hcl` が見る
 - どの資源を取り込むかと、その ID は、`plan.env_bootstrap_imports`（[`conftest/plan`](../../plan/README.md)）が見る
 
 ## 立ち上げの初めにだけ許す値

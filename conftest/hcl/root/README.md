@@ -156,7 +156,7 @@ An `import` of something that does not exist fails the plan, so the blocks work 
 
 - The change that adds the `removed` blocks puts the value back to `false`. A value left at `true` breaks nothing at that point; it fails the plan when a resource is added later, or takes a resource of the same name made by hand under management without a word
 - `*.tfvars` under `env/` would override the value. `IC001` of [`conftest/hcl/infra_code`](../infra_code/README.md) fails it
-- **Not checked here**: the value given by the environment variable `TF_VAR_import_bootstrap` or by `-var`, and whether the `for_each` really is empty when the value is `false`. The plan of the env shows both as imports
+- **Not checked here**: the value given by the environment variable `TF_VAR_import_bootstrap` or by `-var`; the plan of the env shows the imports. Whether the `for_each` really is empty when the value is `false` is checked by `tests/imports_off.tftest.hcl` of each member's identity root
 - Which resources the blocks must cover, and their IDs, are checked by `plan.env_bootstrap_imports` ([`conftest/plan`](../../plan/README.md))
 
 ## Values allowed only at the start

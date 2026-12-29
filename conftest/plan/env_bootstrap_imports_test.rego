@@ -20,11 +20,8 @@ mock_roots := {r: {"dir": d, "namespaces": [pkg]} |
 }
 
 attachments := {
-	"manage": {"role": "apply_identity", "policy": "manage"},
-	"workload_read": {"role": "apply", "policy": "workload_read"},
-	"plan_workload_read": {"role": "plan", "policy": "workload_read"},
-	"image_registry_roles": {"role": "apply", "policy": "image_registry_roles"},
-	"audit_evidence_read": {"role": "apply", "policy": "audit_evidence_read"},
+	"manage": "manage", "workload_read": "workload_read", "plan_workload_read": "workload_read",
+	"image_registry_roles": "image_registry_roles", "audit_evidence_read": "audit_evidence_read",
 }
 
 service_key := "module.state_backend.module.service_backend[0].aws_kms_key.state"
@@ -71,7 +68,7 @@ role_rows(env, key, dashed) := [
 
 policy_row(env, at, suffix) := in_oidc(sprintf("aws_iam_policy.%s", [at]), {"name": name}, policy_arn(name)) if name := sprintf("tabp-%s-ci-%s", [env, suffix])
 
-attachment_row(env, at, role, suffix) := in_oidc(sprintf("aws_iam_role_policy_attachment.%s", [at]), {}, sprintf("tabp-%s-ci-%s/%s", [env, role, policy_arn(sprintf("tabp-%s-ci-%s", [env, suffix]))]))
+attachment_row(env, at, role, suffix) := in_oidc(sprintf("aws_iam_role_policy_attachment.%s", [at]), {"role": sprintf("tabp-%s-ci-%s", [env, role])}, sprintf("tabp-%s-ci-%s/%s", [env, role, policy_arn(sprintf("tabp-%s-ci-%s", [env, suffix]))]))
 
 common(env) := array.flatten([
 	bucket_rows(env, "s3", "tfstate"), bucket_rows(env, "apply_output", "tfapply"),
@@ -122,7 +119,6 @@ not_imported(root, address) := sprintf("[PLAN-EBI-01] root %s の %s に import 
 
 wrong_id(address, id) := sprintf("[PLAN-EBI-03] root env-dev-identity の %s の import の ID %v が、型ごとの形と、同じ plan の名前から組んだ ID ではないか、この型の形を plan.env_bootstrap_imports が持ちません", [address, id])
 
-# address の行を r に替える。
 swapped(rows, address, r) := [x | some y in rows; x := {true: r, false: y}[y.address == address]]
 
 with_id(r, id) := object.union(r, {"change": {"importing": {"id": id}}})
@@ -167,6 +163,25 @@ test_violation_each_wrong_id if {
 	}
 }
 
+row_at(address) := [r | some r in dev_rows; r.address == address][0]
+
+attachment_id(env, role, suffix) := attachment_row(env, "any", role, suffix).change.importing.id
+
+# 付け先の role だけを変え、import の ID を変え忘れた形。
+test_violation_attachment_role_changed if {
+	address := concat("", [oidc, "aws_iam_role_policy_attachment.workload_read"])
+	r := row_at(address)
+	moved := json.patch(r, [{"op": "replace", "path": "/change/after/role", "value": "tabp-dev-ci-plan"}])
+	dev_msgs(swapped(dev_rows, address, moved)) == {wrong_id(address, r.change.importing.id)}
+}
+
+test_violation_import_outside_the_modules if {
+	address := "aws_iam_role.extra"
+	message := sprintf("[PLAN-EBI-02] root env-dev-identity の %s は、立ち上げで作る2つの module の資源ではないので、取り込めません。import を消してください", [address])
+	dev_msgs(array.concat(dev_rows, [row(address, {"name": "x"}, "x")])) == {message}
+	dev_msgs(array.concat(dev_rows, [created(address)])) == set()
+}
+
 test_violation_swapped_ids if {
 	manage := concat("", [oidc, "aws_iam_role_policy_attachment.manage"])
 	read := concat("", [oidc, "aws_iam_role_policy_attachment.workload_read"])
@@ -174,12 +189,11 @@ test_violation_swapped_ids if {
 	page := concat("", [oidc, "aws_iam_role_policy_attachment.image_registry_roles[\"roles-2\"]"])
 	manage_policy := concat("", [oidc, "aws_iam_policy.manage"])
 	every c in [
-		# 同じ role の別の policy、別の role の同じ policy、別の頁。
-		[read, attachment_row("dev", "workload_read", "apply", "apply-identity-manage")],
-		[plan_read, attachment_row("dev", "plan_workload_read", "apply", "apply-workload-read")],
-		[page, attachment_row("dev", "image_registry_roles[\"roles-2\"]", "apply", "apply-image-registry-roles")],
-		[manage, attachment_row("log-archive", "manage", "apply-identity", "apply-identity-manage")],
-		# 別のアカウントと partition。
+		# 同じ role の別の policy、別の role の同じ policy、別の頁、別の env。
+		[read, with_id(row_at(read), attachment_id("dev", "apply", "apply-identity-manage"))],
+		[plan_read, with_id(row_at(plan_read), attachment_id("dev", "apply", "apply-workload-read"))],
+		[page, with_id(row_at(page), attachment_id("dev", "apply", "apply-image-registry-roles"))],
+		[manage, with_id(row_at(manage), attachment_id("log-archive", "apply-identity", "apply-identity-manage"))],
 		[manage_policy, in_oidc("aws_iam_policy.manage", {"name": "tabp-dev-ci-apply-identity-manage"}, "arn:aws:iam::other-account:policy/tabp-dev-ci-apply-identity-manage")],
 		[manage_policy, in_oidc("aws_iam_policy.manage", {"name": "tabp-dev-ci-apply-identity-manage"}, "arn:aws-cn:iam::111111111111:policy/tabp-dev-ci-apply-identity-manage")],
 	] {
@@ -227,6 +241,18 @@ test_violation_temporary_module_lacks_a_resource if {
 	}
 }
 
+# env の名前の - は、module の名前では _ になる。
+test_violation_temporary_module_of_hyphenated_env if {
+	missing := log_archive_rows[0].address
+	held := temporary([r | some r in log_archive_rows; r.address != missing], "log_archive")
+	handover(held) == {sprintf("[PLAN-EBI-04] root env-log-archive-identity の %s が、env-admin-identity の一時の module に在りません。2つの root が module に渡す値を揃えてください", [missing])}
+}
+
+test_pass_temporary_module_data if {
+	data_row := object.union(created("module.deployment_identity_dev.data.aws_iam_policy_document.x"), {"mode": "data"})
+	handover(array.concat(temporary(dev_rows, "dev"), [data_row])) == set()
+}
+
 test_violation_member_lacks_a_resource if {
 	address := concat("", [oidc, "aws_iam_policy.image_registry_roles[\"roles-3\"]"])
 	held := temporary(array.concat(dev_rows, [created(address)]), "dev")
@@ -235,7 +261,10 @@ test_violation_member_lacks_a_resource if {
 
 test_violation_only_one_temporary_module if {
 	held := temporary([r | some r in dev_rows; startswith(r.address, "module.state_backend.")], "dev")
-	count(handover(held)) == count([r | some r in dev_rows; startswith(r.address, "module.deployment_identity.")])
+	handover(held) == {sprintf("[PLAN-EBI-04] root env-dev-identity の %s が、env-admin-identity の一時の module に在りません。2つの root が module に渡す値を揃えてください", [r.address]) |
+		some r in dev_rows
+		startswith(r.address, "module.deployment_identity.")
+	}
 }
 
 # root のまだ無い env の一時の module は、比べる相手が無い。
@@ -261,13 +290,43 @@ test_violation_declaration_shape if {
 	every bad in [
 		null, {}, {"management_root": "env-admin-identity"},
 		{"management_root": "env-none-identity", "attachments": attachments}, {"management_root": "env-admin-identity", "attachments": {}},
-		{"management_root": "env-admin-identity", "attachments": {"manage": {"role": "apply"}}},
-		{"management_root": "env-admin-identity", "attachments": {"manage": {"role": "", "policy": "manage"}}},
+		{"management_root": "env-admin-identity", "attachments": ["manage"]},
+		{"management_root": "env-admin-identity", "attachments": {"manage": ""}},
+		{"management_root": "env-admin-identity", "attachments": {"manage": 1}},
 		object.union(good, {"extra": 1}),
 	] {
 		d := json.patch(plan_decl, [{"op": "replace", "path": "/bootstrap_imports", "value": bad}])
 		says(deny_with(tree(admin_rows, log_archive_rows, dev_rows), d, {}), "[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の")
 	}
+}
+
+test_violation_unused_attachment if {
+	d := json.patch(plan_decl, [{"op": "add", "path": "/bootstrap_imports/attachments/gone", "value": "manage"}])
+	whole := tree(admin_rows, log_archive_rows, dev_rows)
+	deny_with(whole, d, {}) == {"[PLAN-EBI-00] 宣言 data.policy_plan.bootstrap_imports の attachments の gone が、どのメンバーの root にも在りません"}
+	unplaced := json.patch(d, [{"op": "remove", "path": "/env_mock_roots/env-dev-identity"}])
+	deny_with([whole[0], whole[1]], unplaced, {"unplaced_envs": ["dev"]}) == set()
+}
+
+test_violation_root_without_this_package if {
+	d := json.patch(plan_decl, [{"op": "replace", "path": "/env_mock_roots/env-dev-identity/namespaces", "value": ["plan.env_other"]}])
+	deny_with(tree(admin_rows, log_archive_rows, dev_rows), d, {}) == {"[PLAN-EBI-00] identity root env-dev-identity が、宣言 env_mock_roots で plan.env_bootstrap_imports を掛ける root に在りません"}
+}
+
+test_violation_management_without_resources if {
+	msgs_of(tree([], log_archive_rows, dev_rows)) == {sprintf("[PLAN-EBI-00] identity root env-admin-identity の入力に、%s の下の資源がありません", [m]) | some m in ["module.state_backend.", "module.deployment_identity."]}
+}
+
+unreadable := {"[PLAN-EBI-00] tmp/tf-policy/env/inputs/env-dev-identity.json: plan_format_version が宣言の 1.2 でないか、resource_changes の address・type・mode・change と import の ID を読めないか、address が重なります"}
+
+test_violation_unreadable_rows if {
+	first := dev_rows[0]
+	no_id := json.patch(first, [{"op": "replace", "path": "/change/importing", "value": {}}])
+	every rows in [swapped(dev_rows, first.address, no_id), array.concat(dev_rows, [first]), {"a": first}] {
+		dev_msgs(rows) == unreadable
+	}
+	other_version := json.patch(file("env-dev-identity", dev_rows), [{"op": "replace", "path": "/contents/plan_format_version", "value": "1.1"}])
+	msgs_of([file("env-admin-identity", admin_rows), file("env-log-archive-identity", log_archive_rows), other_version]) == unreadable
 }
 
 test_violation_input if {
@@ -286,11 +345,4 @@ test_violation_member_without_a_usecase if {
 		message := sprintf("[PLAN-EBI-00] identity root env-dev-identity の入力に、%s の下の資源がありません", [prefix])
 		message in dev_msgs([r | some r in dev_rows; not startswith(r.address, prefix)])
 	}
-}
-
-# 実物の宣言が並べる identity root が、すべてこの package の対象であること。
-test_declared_identity_roots_are_checked if {
-	placed := {r | some r, e in data.policy_plan.env_mock_roots; endswith(e.dir, "/identity")}
-	count(placed) > 0
-	placed - p.roots == set()
 }

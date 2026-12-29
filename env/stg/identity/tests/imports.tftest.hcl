@@ -345,6 +345,13 @@ run "iam_import_ids" {
   }
 
   assert {
+    condition = local.image_registry_role_policy_arns == {
+      roles = "arn:aws:iam::111111111111:policy/tabp-stg-ci-apply-image-registry-roles"
+    }
+    error_message = "取り込む image-registry の role の policy の ARN が、deployment-identity の付け方と一致しません。"
+  }
+
+  assert {
     condition = local.boundary_policy_arns == merge(
       { "ops-notification" = "arn:aws:iam::111111111111:policy/tabp-stg-ci-boundary-ops-notification" },
       { for n in local.image_registry_repositories : "image-registry-${n}" => "arn:aws:iam::111111111111:policy/tabp-stg-ci-boundary-image-registry-${n}" },
@@ -364,6 +371,15 @@ run "state_key_id_from_alias" {
   assert {
     condition     = data.aws_kms_alias.state.name == "alias/tabp-stg-tfstate" && data.aws_kms_alias.state.target_key_id == "1234abcd-12ab-34cd-56ef-1234567890ab"
     error_message = "鍵の ID を、state の鍵の alias の data source から取っていません。"
+  }
+
+  # mock の data source はどの alias にも同じ ID を返すので、import がどこから ID を引くかは字面で見る。
+  assert {
+    condition = alltrue([
+      for r in ["aws_kms_key", "aws_kms_key_policy"] :
+      length(regexall("(?m)^  to += module\\.state_backend\\.module\\.kms\\.${r}\\.this\n  id += data\\.aws_kms_alias\\.state\\.target_key_id$", file("imports.tf"))) == 1
+    ])
+    error_message = "鍵と Key Policy の import の ID が、state の鍵の alias の data source を参照していません。"
   }
 }
 

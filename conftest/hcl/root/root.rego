@@ -1319,12 +1319,15 @@ not_started(e, got) if {
 
 # --- 立ち上げで作った構成物の取り込み（RT403） ---
 #
-# 無い実体を指す import は plan を失敗させるので、メンバーの identity root の import は、管理アカウントの identity root がその env の
-# 一時の module を持つ間だけ働かせる。true のまま閉じても何も落ちず、後で資源を足したときに初めて壊れるので、値を段と照らす。
+# import が残っていなくても変数を見て、引き渡しの後の true の戻し忘れを落とす（README.md の「取り込みが働く間」）。
 
 import_switch := "import_bootstrap"
 
-import_blocks(d) := [b | some b in hcl.tf_blocks(doc, "import"); hcl.dir(b.file) == d]
+import_blocks(d) := [b |
+	some b in hcl.tf_blocks(doc, "import")
+	hcl.dir(b.file) == d
+	not terraform_ignored(base_name(b.file))
+]
 
 import_switches(d) := [b |
 	some b in hcl.tf_blocks(doc, "variable")

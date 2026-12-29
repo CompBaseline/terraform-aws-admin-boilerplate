@@ -1,6 +1,6 @@
 package root
 
-# メンバーの identity root の import を、立ち上げの引き渡しの間だけ働かせる（RT403）。段ごとの木は pending_envs_test.rego の stage で作る。
+# RT403。段ごとの木は pending_envs_test.rego の stage で作る。
 
 switch_file(e) := sprintf("env/%s/identity/imports.tf", [e])
 
@@ -63,7 +63,8 @@ test_RT403_deny_missing_or_duplicated_switch if {
 	imported := import_of(file, [switch_ref])
 	switch := switch_block(file, lit(false))
 	no_default := object.union(object.remove(switch, ["attributes"]), {"attributes": []})
-	every blocks in [[imported], [imported, switch, switch], [imported, no_default]] {
+	other_name := object.union(switch, {"labels": ["other"]})
+	every blocks in [[imported], [imported, switch, switch], [imported, no_default], [imported, other_name]] {
 		pending_denies(with_blocks(complete, file, blocks), full_decl) == {switch_msg("dev", false)}
 	}
 	hidden := "env/dev/identity/.imports.tf"
@@ -76,6 +77,11 @@ test_RT403_deny_switch_left_without_import if {
 	pending_denies(with_blocks(complete, file, [switch_block(file, lit(true))]), full_decl) == {switch_msg("dev", false)}
 }
 
+test_RT403_allow_import_terraform_ignores if {
+	hidden := "env/dev/identity/.imports.tf"
+	pending_denies(with_blocks(complete, hidden, [import_of(hidden, [])]), full_decl) == set()
+}
+
 test_RT403_allow_management_import if {
 	file := "env/admin/identity/imports.tf"
 	pending_denies(with_blocks(complete, file, [import_of(file, [])]), full_decl) == set()
@@ -86,7 +92,9 @@ test_RT403_deny_import_without_switch if {
 	other := object.union(object.remove(switch_ref, ["steps"]), {"steps": [{"kind": "attr", "name": "other"}]})
 	bare := object.union(object.remove(import_of(file, []), ["attributes"]), {"attributes": []})
 	message := "RT403 [取り込みの切り替え] env/dev/identity/imports.tf:5 の import の for_each が var.import_bootstrap を参照しません → 取り込む env の立ち上げの間だけ働く形にする"
-	every b in [bare, import_of(file, []), import_of(file, [other])] {
+	same_name := object.union(object.remove(switch_ref, ["root"]), {"root": "local"})
+	only_id := json.patch(import_of(file, [switch_ref]), [{"op": "replace", "path": "/attributes/0/path", "value": "id"}])
+	every b in [bare, import_of(file, []), import_of(file, [other]), import_of(file, [same_name]), only_id] {
 		pending_denies(with_blocks(complete, file, [switch_block(file, lit(false)), b]), full_decl) == {message}
 	}
 }

@@ -36,7 +36,7 @@ locals {
     # Object Lock を置ける env だけに在る（deployment-identity の object_lock_configurable）。
     audit_evidence      = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-audit-evidence"
     audit_evidence_read = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-audit-evidence-read"
-    # GuardDuty の finding の所属アカウントが在るときだけ在る（deployment-identity/ADR-0201 決定13）。
+    # GuardDuty の finding の所属アカウントが在るときだけ在る（deployment-identity/ADR-0201 決定17）。
     audit_evidence_2      = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-audit-evidence-2"
     audit_evidence_read_2 = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-audit-evidence-read-2"
   }
