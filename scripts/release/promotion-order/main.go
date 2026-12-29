@@ -11,8 +11,8 @@
 //
 //	promotion-order contract
 //	    リリース線への Pull Request の互換の検査が、デプロイブランチの先頭のコードで走らせる。宣言で先行を持つデプロイブランチ
-//	    ごとに、受付が先行の apply を探す workflow と job の名前を `promotion-order: contract <宛先> <先行> <workflow> <job>` の行で
-//	    出す。先行は作業ディレクトリの branches.json から決める（GitHub の認証と workflow のファイルは要らない）。入力: 無し
+//	    ごとに、受付が先行の apply を探す workflow と job の名前を `promotion-order: contract <宛先> <先行> <workflow> <job>` の行で、
+//	    その workflow の run を問う起動のイベントを `promotion-order: contract event <workflow> <event>` の行で出す。先行は作業ディレクトリの branches.json から決める（GitHub の認証と workflow のファイルは要らない）。入力: 無し
 //
 // 宣言（branches.json）と先行の apply の workflow の有無は作業ディレクトリから読む。先行ごとに
 // `promotion-order: <branch> <ok|absent|running|failed|unknown>` の行を出し、Pull Request が問いと合わないときは
@@ -32,6 +32,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -132,7 +133,7 @@ const (
 	contractNone = "none"
 )
 
-// runContract は、先行を持つデプロイブランチごとに、受付が先行の apply を探す workflow と job の名前を出します。その行が
+// runContract は、先行を持つデプロイブランチごとに、受付が先行の apply を探す workflow と job の名前と、起動のイベントを出します。job の行が
 // 0件なら、[prdEnv] のデプロイブランチが無い宣言では、照らすものが無いことを [contractNone] の行で述べ（ADR-0603 決定50）、在る宣言では
 // 誤りにする（0件の契約を、互換の検査に成功と読ませない）。
 func runContract(dir string, args []string, out io.Writer) error {
@@ -144,6 +145,7 @@ func runContract(dir string, args []string, out io.Writer) error {
 		return xerrors.Wrap(errUsage, err.Error())
 	}
 	n := 0
+	var workflows []string
 	for _, base := range b.DeployNames() {
 		if d, _ := b.DeployForBranch(base); len(d.After) == 0 {
 			continue
@@ -154,9 +156,19 @@ func runContract(dir string, args []string, out io.Writer) error {
 		}
 		for _, p := range ps {
 			for _, j := range p.jobs {
-				fmt.Fprintf(out, "promotion-order: contract %s %s %s %s\n", base, p.branch, p.workflow, j)
+				if _, err := fmt.Fprintf(out, "promotion-order: contract %s %s %s %s\n", base, p.branch, p.workflow, j); err != nil {
+					return xerrors.Wrap(errWrite, err.Error())
+				}
 				n++
 			}
+			if !slices.Contains(workflows, p.workflow) {
+				workflows = append(workflows, p.workflow)
+			}
+		}
+	}
+	for _, wf := range workflows {
+		if _, err := fmt.Fprintf(out, "promotion-order: contract event %s %s\n", wf, ghactions.ApplyEvent); err != nil {
+			return xerrors.Wrap(errWrite, err.Error())
 		}
 	}
 	if n > 0 {
@@ -165,7 +177,9 @@ func runContract(dir string, args []string, out io.Writer) error {
 	if d, ok := b.DeployForEnv(prdEnv); ok {
 		return xerrors.Wrapf(errUsage, "宣言の %s（env %s）が先行を持ちません", d.Branch, prdEnv)
 	}
-	fmt.Fprintf(out, "promotion-order: contract %s\n", contractNone)
+	if _, err := fmt.Fprintf(out, "promotion-order: contract %s\n", contractNone); err != nil {
+		return xerrors.Wrap(errWrite, err.Error())
+	}
 	return nil
 }
 

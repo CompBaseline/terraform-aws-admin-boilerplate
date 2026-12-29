@@ -208,14 +208,15 @@ func (f wfFile) gateStep(file string) (string, int, error) {
 	return hits[0].job, hits[0].at, nil
 }
 
-// contractTools は、contract の入口を持つ受付の道具と、その行を照らす関数。
+// contractTools は、contract の入口を持つ受付の道具と、event のほかの行を照らす関数と、その行で workflow の名前が在る欄。
 var contractTools = []struct {
-	name  string
-	check func(lines []string, wf *workflows) []string
+	name       string
+	check      func(lines []string, wf *workflows) []string
+	workflowAt int
 }{
-	{toolOrder, orderReasons},
-	{toolLock, lockReasons},
-	{toolSettings, sourceReasons},
+	{toolOrder, orderReasons, 2},
+	{toolLock, lockReasons, 1},
+	{toolSettings, sourceReasons, 1},
 }
 
 // entryRemoval は、取り除きの検証を別に持つ木について、出所の検査が探すものを出す repo-settings の入口。
@@ -259,9 +260,8 @@ func declaresPrd(tipDir string) (bool, error) {
 
 // contractReasons は、先頭の受付の道具（[contractTools]）を tipDir（先頭の宣言を置いた木）で起動し、契約の行を merge の木の workflow と
 // 照らします。prd は、その先頭の宣言が [prdEnv] のデプロイブランチを持つか。持たない先頭の promotion-order だけは、契約の行の代わりに
-// [contractNone] を求める（ADR-0603 決定50）。
-func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape, prd bool) []string {
-	var reasons []string
+// [contractNone] を求める（ADR-0603 決定50）。unchecked は、読めた契約が起動のイベントの行を持たない道具の名前。
+func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape, prd bool) (reasons, unchecked []string) {
 	for _, ct := range contractTools {
 		tool := ct.name
 		if tool == toolSettings && shape != lineshape.Bundled {
@@ -281,8 +281,9 @@ func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflow
 			continue
 		}
 		lines := contractLines(out, tool)
-		if len(lines) == 0 {
-			reasons = append(reasons, fmt.Sprintf("先頭の %s contract が契約の行を1つも出しません", tool))
+		events, rest, bad := splitEvents(tool, lines)
+		if len(rest) == 0 {
+			reasons = append(reasons, fmt.Sprintf("先頭の %s contract が、起動のイベントのほかの契約の行を1つも出しません", tool))
 			continue
 		}
 		if tool == toolOrder && !prd {
@@ -291,9 +292,15 @@ func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflow
 			}
 			continue
 		}
-		reasons = append(reasons, ct.check(lines, wf)...)
+		bad = append(bad, ct.check(rest, wf)...)
+		if r := eventResult(tool, events, workflowsAtField(rest, ct.workflowAt), wf); r.unchecked && len(bad) == 0 {
+			unchecked = append(unchecked, tool)
+		} else {
+			bad = append(bad, r.reasons...)
+		}
+		reasons = append(reasons, bad...)
 	}
-	return reasons
+	return reasons, unchecked
 }
 
 // removalReasons は、先頭の repo-settings の [entryRemoval] の行を照らします。線の検証の event と job を必須とし、[lineshape.Separate] では

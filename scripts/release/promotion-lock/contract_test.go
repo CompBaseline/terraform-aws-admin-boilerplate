@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +23,9 @@ func Test_runContract(t *testing.T) {
 			"promotion-lock: contract job terraform-apply.yaml apply-admin-identity",
 			"promotion-lock: contract job terraform-apply.yaml apply-admin-workload",
 			"promotion-lock: contract job deploy-gate-admin.yaml deploy-source-check-admin",
+			"promotion-lock: contract event terraform-apply.yaml push",
+			"promotion-lock: contract event deploy-gate-admin.yaml pull_request",
+			"promotion-lock: contract event admin-recovery-approve.yaml workflow_dispatch",
 			"promotion-lock: contract artifact-file deploy-gate-admin.yaml promotion-lock.json",
 			"promotion-lock: contract artifact-name deploy-gate-admin.yaml promotion-lock-${{ github.run_attempt }}",
 			"promotion-lock: contract run-name admin-recovery-approve.yaml admin-recovery base=${{ inputs.base }} run=${{ inputs.run }} attempt=${{ inputs.attempt }} pr=${{ inputs.pr }} head=${{ inputs.head }}",
@@ -95,4 +99,97 @@ func Test_contractLines(t *testing.T) {
 		}
 		assert.Equal(t, applyJobs, got)
 	})
+}
+
+// failWriter は、n 回目の書き込みから失敗する書き込み先。
+type failWriter struct{ n int }
+
+func (w *failWriter) Write(p []byte) (int, error) {
+	if w.n--; w.n < 1 {
+		return 0, os.ErrClosed
+	}
+	return len(p), nil
+}
+
+// recoveryWorld は、base の apply が失敗し、その attempt を所有者が承認した世界と、その受付の組。
+func recoveryWorld() (*world, verdict) {
+	w := failedWorld()
+	w.approvals = []approval{{id: 1, title: recoveryTitleOf(baseSHA, applyRun, 2, testPR, headSHA), actor: testOwner}}
+	v := normalVerdict()
+	v.Attempt, v.Mode = 2, "recovery"
+	return w, v
+}
+
+// Test_contractLines_events は、契約の event の行が、受付が起動のイベントで絞って問う組と同じ集合であることを確かめます。
+func Test_contractLines_events(t *testing.T) {
+	t.Parallel()
+	var events, workflows []string
+	for _, l := range contractLines() {
+		f := strings.Fields(l)
+		if f[0] == "event" {
+			events = append(events, f[1]+" "+f[2])
+		} else {
+			workflows = append(workflows, f[1])
+		}
+	}
+	slices.Sort(events)
+	slices.Sort(workflows)
+	workflows = slices.Compact(workflows)
+
+	t.Run("通常と回復の、gate と merge-check が問う組と同じ", func(t *testing.T) {
+		t.Parallel()
+		normal := okWorld().withArtifact(t, normalVerdict())
+		recovery, rv := recoveryWorld()
+		recovery.withArtifact(t, rv)
+		var calls []string
+		for _, w := range []*world{normal, recovery} {
+			_, err := gate(w.api(), gateReq())
+			require.NoError(t, err)
+			_, err = mergeCheck(w.api(), mergeReq())
+			require.NoError(t, err)
+			calls = append(calls, w.calls...)
+		}
+		assert.Equal(t, askedEvents(t, calls), events)
+	})
+
+	t.Run("契約の行が名指す workflow の全部に1つずつ在る", func(t *testing.T) {
+		t.Parallel()
+		var named []string
+		for _, e := range events {
+			wf, _, _ := strings.Cut(e, " ")
+			named = append(named, wf)
+		}
+		assert.Equal(t, workflows, named)
+	})
+
+	t.Run("行を書けなければ errWrite", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, runContract(nil, &failWriter{n: 1}), errWrite)
+		require.ErrorIs(t, runContract(nil, &failWriter{n: len(contractLines())}), errWrite)
+		require.NoError(t, runContract(nil, &failWriter{n: len(contractLines()) + 1}))
+	})
+}
+
+// Test_applyState_event は、apply の run の応答の event だけが違うと、gate も merge-check も受け付けないことを確かめます。
+func Test_applyState_event(t *testing.T) {
+	t.Parallel()
+	worlds := map[string]func(t *testing.T) *world{
+		"通常": func(t *testing.T) *world { t.Helper(); return okWorld().withArtifact(t, normalVerdict()) },
+		"回復": func(t *testing.T) *world {
+			t.Helper()
+			w, v := recoveryWorld()
+			return w.withArtifact(t, v)
+		},
+	}
+	for name, world := range worlds {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := world(t)
+			w.applyEvent = "workflow_dispatch"
+			_, err := gate(w.api(), gateReq())
+			require.ErrorIs(t, err, errAPI)
+			_, err = mergeCheck(w.api(), mergeReq())
+			require.ErrorIs(t, err, errAPI)
+		})
+	}
 }

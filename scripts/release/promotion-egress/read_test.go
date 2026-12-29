@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
@@ -9,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/cientry"
+	"scripts/lib/egressdecl"
+	"scripts/lib/ghactions"
 )
 
 // readArgs は、read の引数。
@@ -32,7 +35,7 @@ func Test_runRead(t *testing.T) {
 		var out bytes.Buffer
 		code := run(readArgs(tip, head), getenvOf(map[string]string{"RUNNER_TEMP": t.TempDir()}), nil, testRoot, r.dir, realGit, &out)
 		require.Equal(t, 0, code, out.String())
-		assert.Equal(t, "promotion-egress: read dev base "+tip+" jobs 4\npromotion-egress: read dev head "+head+" jobs 4\npromotion-egress: verdict accept\n", out.String())
+		assert.Equal(t, "promotion-egress: read dev base "+tip+" jobs 4 event terraform-apply-dev.yaml push\npromotion-egress: read dev head "+head+" jobs 4\npromotion-egress: verdict accept\n", out.String())
 	})
 
 	t.Run("候補の ci.mk が登録簿に無い種別の入口を持てば、読めずに 2", func(t *testing.T) {
@@ -157,7 +160,7 @@ func Test_readTrees(t *testing.T) {
 		r, tip, head := promotion(t, s1(env), dropC(s1(env)))
 		got, err := readTrees(checkout{git: realGit, dir: r.dir, tmp: t.TempDir()}, env, tip, head)
 		require.NoError(t, err)
-		assert.Equal(t, []readSide{{side: "base", sha: tip, jobs: 4}, {side: "head", sha: head, jobs: 4}}, got)
+		assert.Equal(t, []readSide{{side: "base", sha: tip, jobs: 4, workflow: "terraform-apply-dev.yaml"}, {side: "head", sha: head, jobs: 4}}, got)
 	})
 
 	t.Run("読めなければ、記録を返さずに誤りを返す", func(t *testing.T) {
@@ -168,4 +171,78 @@ func Test_readTrees(t *testing.T) {
 		assert.ErrorIs(t, err, cientry.ErrParse)
 		assert.Nil(t, got)
 	})
+}
+
+// renameApply は、tr の apply の workflow のファイルと、宣言の job の鍵を、名前 to に替えた写しを返します。
+func renameApply(tr tree, env, to string) tree {
+	c := tr.clone()
+	from := namesOf(env).applyWF
+	c[".github/workflows/"+to] = c[".github/workflows/"+from]
+	delete(c, ".github/workflows/"+from)
+	c[egressdecl.File] = strings.ReplaceAll(c[egressdecl.File], from+":", to+":")
+	return c
+}
+
+// Test_runRead_events は、read の base の行の workflow と起動のイベントが、gate が問う組と同じであることを確かめます。
+func Test_runRead_events(t *testing.T) {
+	t.Parallel()
+	for env, branch := range map[string]string{"dev": "develop", "admin": "admin"} {
+		for name, cand := range map[string]tree{
+			"候補が同じ名前":                  s1(env),
+			"候補が apply の workflow を改名": renameApply(s1(env), env, "renamed.yaml"),
+		} {
+			t.Run(env+": "+name, func(t *testing.T) {
+				t.Parallel()
+				r, tip, head := promotion(t, s1(env), cand)
+				w := okWorld(env, branch, tip)
+				_, err := gateOf(w, r.dir, t.TempDir(), branch, env, head)
+				require.NoError(t, err)
+				require.Equal(t, 2, w.runReads, "判定と読み直し")
+				var out bytes.Buffer
+				args := []string{"--env", env, "--base-sha", tip, "--head-sha", head}
+				require.NoError(t, runRead(checkout{git: realGit, dir: r.dir, tmp: t.TempDir()}, args, &out))
+				rows := strings.Split(strings.TrimSpace(out.String()), "\n")
+				require.Len(t, rows, 2)
+				_, event, _ := strings.Cut(rows[0], " event ")
+				assert.Equal(t, askedEvents(t, w.calls), []string{event})
+				assert.NotContains(t, rows[1], " event ")
+			})
+		}
+	}
+
+	t.Run("行を書けなければ errWrite", func(t *testing.T) {
+		t.Parallel()
+		r, tip, head := promotion(t, s1(env), s1(env))
+		c := checkout{git: realGit, dir: r.dir, tmp: t.TempDir()}
+		for _, n := range []int{1, 2} {
+			require.ErrorIs(t, runRead(c, readArgs(tip, head)[1:], &failWriter{n: n}), errWrite)
+		}
+		require.NoError(t, runRead(c, readArgs(tip, head)[1:], &failWriter{n: 3}))
+	})
+}
+
+// failWriter は、n 回目の書き込みから失敗する書き込み先。
+type failWriter struct{ n int }
+
+func (w *failWriter) Write(p []byte) (int, error) {
+	if w.n--; w.n < 1 {
+		return 0, os.ErrClosed
+	}
+	return len(p), nil
+}
+
+// Test_gate_rowEvent は、run の一覧の応答の event だけが違うと、判定でも読み直しでも受け付けないことを確かめます。
+func Test_gate_rowEvent(t *testing.T) {
+	t.Parallel()
+	for name, n := range map[string]int{"判定": 1, "読み直し": 2} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, tip, head := promotion(t, s1(env), s1(env))
+			w := okWorld(env, "develop", tip)
+			w.rowEvent = map[int]string{n: "workflow_dispatch"}
+			_, err := gateOf(w, r.dir, t.TempDir(), "develop", env, head)
+			require.ErrorIs(t, err, ghactions.ErrAPI)
+			assert.Equal(t, n, w.runReads)
+		})
+	}
 }
