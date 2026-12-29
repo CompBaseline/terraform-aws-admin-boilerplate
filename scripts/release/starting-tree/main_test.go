@@ -53,6 +53,10 @@ func Test_run(t *testing.T) {
 			checkApplied(t, root, name, body)
 		}
 
+		want, err := runGit(root)("rev-parse", "HEAD^{tree}")
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"complete_tree": "`+strings.TrimSpace(want)+`"}`, readFile(t, root, recordFile))
+
 		for _, env := range pendingenvs.Members() {
 			assert.NoDirExists(t, filepath.Join(root, "env", env))
 		}
@@ -63,7 +67,7 @@ func Test_run(t *testing.T) {
 		require.ErrorIs(t, run([]string{"apply"}, root, runGit(root), &out), errDirty)
 		assert.Equal(t, first, changedFiles(t, root))
 
-		_, err := runGit(root)("add", "-A")
+		_, err = runGit(root)("add", "-A")
 		require.NoError(t, err)
 
 		tree := func() string {
@@ -183,6 +187,26 @@ func Test_runGit(t *testing.T) {
 	})
 }
 
+func Test_stageArgs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("引数を読む", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := stageArgs([]string{"-env", "dev", "-stage", "1", "-complete", "c", "-dry-run"})
+		require.NoError(t, err)
+		assert.Equal(t, stageOptions{env: "dev", stage: 1, complete: "c", dry: true}, got)
+	})
+
+	for _, args := range [][]string{{"-stage", ""}, {"-stage", "x"}, {"-z"}, {"-env", "dev", "x"}} {
+		t.Run("引数 "+strings.Join(args, " ")+" は使い方を返す", func(t *testing.T) {
+			t.Parallel()
+			_, err := stageArgs(args)
+			require.ErrorIs(t, err, errUsage)
+		})
+	}
+}
+
 func Test_classify(t *testing.T) {
 	t.Parallel()
 
@@ -206,6 +230,7 @@ func Test_classify(t *testing.T) {
 			dropPrefix(f, "env/dev/")
 			f[pendingenvs.DeclFile] = pending(`"dev"`)
 		}, false, errState},
+		"記録が残る木":             {func(f map[string]string) { f[recordFile] = "{}" }, false, errState},
 		"印の無いまま root が欠けた木":  {func(f map[string]string) { dropPrefix(f, "env/dev/") }, false, errState},
 		"管理アカウントの root が無い木": {func(f map[string]string) { dropPrefix(f, "env/admin/identity/") }, false, errState},
 		"宣言を読めない木":           {func(f map[string]string) { f[pendingenvs.DeclFile] = "{" }, false, pendingenvs.ErrDecl},
@@ -355,5 +380,25 @@ func Test_run_keep(t *testing.T) {
 		_, err := git("add", "-A")
 		require.NoError(t, err)
 		require.ErrorIs(t, run([]string{"apply", "-keep", "dev"}, root, git, &bytes.Buffer{}), errState)
+	})
+}
+
+func Test_scope_String(t *testing.T) {
+	t.Parallel()
+
+	t.Run("残す env を述べる", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "管理アカウントだけ", scope{}.String())
+		assert.Equal(t, "管理アカウントと log-archive・dev だけ", scope{kept: []string{"log-archive", "dev"}}.String())
+	})
+}
+
+func Test_scope_envs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("管理アカウントを先頭にして、残す env を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"admin"}, scope{}.envs())
+		assert.Equal(t, []string{"admin", "dev"}, scope{kept: []string{"dev"}}.envs())
 	})
 }

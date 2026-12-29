@@ -13,8 +13,8 @@ func Test_compare(t *testing.T) {
 
 	t.Run("一覧どおりの差に所見は無い", func(t *testing.T) {
 		t.Parallel()
-		assert.Empty(t, compare(sample(t, false), sample(t, true), false))
-		assert.Empty(t, compare(sample(t, false), sample(t, true), true))
+		assert.Empty(t, compare(sample(t, false), sample(t, true), sampleID, false))
+		assert.Empty(t, compare(sample(t, false), sample(t, true), sampleID, true))
 	})
 
 	for name, c := range map[string]struct {
@@ -42,6 +42,7 @@ func Test_compare(t *testing.T) {
 
 			return s
 		}, "足されるファイル: 一覧に無い new が在ります"},
+		"記録を足さなかった": {func(_ *testing.T, s tree) tree { return without(s, recordFile) }, "足されるファイル: " + recordFile + " がありません"},
 		"残すテストの assert を変えた": {func(t *testing.T, s tree) tree {
 			t.Helper()
 
@@ -69,7 +70,7 @@ func Test_compare(t *testing.T) {
 	} {
 		t.Run(name+"木は、名指して落ちる", func(t *testing.T) {
 			t.Parallel()
-			assert.Contains(t, joined(compare(sample(t, false), c.change(t, sample(t, true)), false)), c.want)
+			assert.Contains(t, joined(compare(sample(t, false), c.change(t, sample(t, true)), sampleID, false)), c.want)
 		})
 	}
 
@@ -78,9 +79,30 @@ func Test_compare(t *testing.T) {
 
 		before, after := sample(t, false), sample(t, true)
 		before[".makefiles/README.md"], after[".makefiles/README.md"] = "1", "2"
-		assert.Empty(t, compare(before, after, true))
-		assert.Len(t, compare(before, after, false), 1)
+		assert.Empty(t, compare(before, after, sampleID, true))
+		assert.Len(t, compare(before, after, sampleID, false), 1)
 	})
+}
+
+func Test_compareRecord(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		src, id string
+		bad     bool
+	}{
+		"元の木の hash だけ": {`{"complete_tree": "` + sampleID + `"}`, sampleID, false},
+		"別の hash":      {`{"complete_tree": "x"}`, sampleID, true},
+		"余分な鍵":         {`{"complete_tree": "` + sampleID + `", "x": "y"}`, sampleID, true},
+		"鍵が無い":         {`{}`, "", true},
+		"元の hash が空":   {`{"complete_tree": ""}`, "", true},
+		"読めない":         {`{`, sampleID, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.bad, len(compareRecord(c.src, c.id)) != 0)
+		})
+	}
 }
 
 func Test_compareJSON(t *testing.T) {

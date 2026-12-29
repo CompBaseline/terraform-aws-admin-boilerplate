@@ -333,8 +333,8 @@ func Test_tree_report(t *testing.T) {
 		t.Parallel()
 
 		var out bytes.Buffer
-		(&tree{removed: map[string]bool{"r": true}, edits: map[string]string{"e": ""}}).report(&out)
-		assert.Equal(t, "消す:   r\n変える: e\n合計: 消す 1 件、変える 1 件\n", out.String())
+		(&tree{removed: map[string]bool{"r": true}, edits: map[string]string{"e": ""}, created: map[string]string{"c": ""}}).report(&out)
+		assert.Equal(t, "消す:   r\n変える: e\n足す:   c\n合計: 消す 1 件、変える 1 件、足す 1 件\n", out.String())
 	})
 }
 
@@ -356,13 +356,42 @@ func Test_tree_write(t *testing.T) {
 		assert.FileExists(t, filepath.Join(tr.root, "d/g"))
 	})
 
-	t.Run("消せなければ誤りを返す", func(t *testing.T) {
+	t.Run("消せなければ誤りを返し、足したファイルを残さない", func(t *testing.T) {
 		t.Parallel()
 
 		tr := opened(t, map[string]string{"a": "1"})
+		require.NoError(t, tr.create("n", "1"))
 		require.NoError(t, tr.remove("a"))
 		require.NoError(t, os.Remove(filepath.Join(tr.root, "a")))
 		require.ErrorIs(t, tr.write(), os.ErrNotExist)
+		assert.NoFileExists(t, filepath.Join(tr.root, "n"))
+	})
+
+	t.Run("足すファイルを書く", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, map[string]string{"d/a": "1"})
+		require.NoError(t, tr.create("d/n", "2"))
+		require.NoError(t, tr.write())
+		assert.Equal(t, "2", readFile(t, tr.root, "d/n"))
+	})
+}
+
+func Test_tree_create(t *testing.T) {
+	t.Parallel()
+
+	t.Run("追跡しているファイル、追跡していないファイル、切れた link が在れば errShape", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, map[string]string{"a": "1"})
+		require.NoError(t, os.WriteFile(filepath.Join(tr.root, "b"), nil, 0o600))
+		require.NoError(t, os.Symlink("無い", filepath.Join(tr.root, "c")))
+
+		for _, f := range []string{"a", "b", "c"} {
+			require.ErrorIs(t, tr.create(f, "2"), errShape, f)
+		}
+
+		assert.Empty(t, tr.created)
 	})
 }
 

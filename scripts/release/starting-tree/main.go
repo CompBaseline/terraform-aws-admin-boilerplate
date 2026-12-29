@@ -4,6 +4,8 @@
 //	apply [-dry-run] [-keep <env,...>]
 //	                  メンバーの env の root・workflow・宣言の行を外し、値を開始の木のものに替える。commit はしない。
 //	                  -keep は、その env を置き終えた途中の木を作る。CI が、env を足す各段の木を検査するために使う
+//	stage -env <env> -stage 1 [-dry-run] [-complete <commit>]
+//	                  メンバーの env を1つ足す段の変更を作る。commit はしない
 //	bring-up-values   開始の木に、bootstrap の段4 の間だけの値を入れる。CI が、その値の木を検査するために使う
 //
 // 生成物の作り直しは、入口の make target が後の段で行います。
@@ -39,7 +41,7 @@ const (
 )
 
 var (
-	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] [-keep <env,...>] | bring-up-values")
+	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] [-keep <env,...>] | stage -env <env> -stage 1 [-dry-run] [-complete <commit>] | bring-up-values")
 	errState = xerrors.New("❌ 完成の木ではないので、始めません")
 	errDirty = xerrors.New("❌ 作業ツリーに変更が在るので、始めません")
 	errShape = xerrors.New("❌ 外す対象が、想定した形ではありません")
@@ -82,6 +84,15 @@ func runGit(root string) gitFunc {
 func run(args []string, root string, git gitFunc, w io.Writer) error {
 	if len(args) == 1 && args[0] == "bring-up-values" {
 		return runBringUp(root, git, w)
+	}
+
+	if len(args) != 0 && args[0] == "stage" {
+		o, err := stageArgs(args[1:])
+		if err != nil {
+			return err
+		}
+
+		return runStage(root, git, o, w)
 	}
 
 	if len(args) == 0 || args[0] != "apply" {
@@ -142,9 +153,26 @@ func run(args []string, root string, git gitFunc, w io.Writer) error {
 		return xerrors.Join(errWrite, err, xerrors.Newf("元に戻す: %s", restore))
 	}
 
-	_, _ = fmt.Fprintf(w, "✅ %sの木にしました。元に戻す: %s\n", s, restore)
+	_, _ = fmt.Fprintf(w, "✅ %sの木にしました。元に戻す: %s（足した %s は残るので消す）\n", s, restore, recordFile)
 
 	return nil
+}
+
+func stageArgs(args []string) (stageOptions, error) {
+	var o stageOptions
+
+	fset := flag.NewFlagSet("stage", flag.ContinueOnError)
+	fset.SetOutput(io.Discard)
+	fset.StringVar(&o.env, "env", "", "")
+	fset.IntVar(&o.stage, "stage", 0, "")
+	fset.StringVar(&o.complete, "complete", "", "")
+	fset.BoolVar(&o.dry, "dry-run", false, "")
+
+	if err := fset.Parse(args); err != nil || fset.NArg() != 0 {
+		return stageOptions{}, errUsage
+	}
+
+	return o, nil
 }
 
 // classify は、木が開始の木なら true、完成の木なら false を返します。途中の木と、どちらでもない木は errState。
@@ -164,6 +192,13 @@ func classify(root string) (bool, error) {
 		}
 
 		return false, xerrors.Wrapf(errState, "立ち上げの途中の木です（pending_envs: %s）", strings.Join(envs.Pending, ", "))
+	}
+
+	// 記録が残る木は、env をすべて足し終えていても、まだ完成の木の値に戻していない。
+	if _, err := os.Lstat(root + "/" + recordFile); err == nil {
+		return false, xerrors.Wrapf(errState, "%s が残っています", recordFile)
+	} else if !os.IsNotExist(err) {
+		return false, err
 	}
 
 	return false, haveRoots(root, append([]string{keptEnv}, members...)...)
@@ -247,6 +282,7 @@ func plan(t *tree, s scope) error {
 		func() error { return editRegistry(t) },
 		// egress の宣言は、残る root と残る job の両方から決まるので、ほかの後に決める。
 		func() error { return editJobDeclarations(t, s) },
+		func() error { return addRecord(t) },
 	} {
 		if err := step(); err != nil {
 			return err
