@@ -24,7 +24,7 @@ const envDeclJSON = `{"policy_plan":{"env_mock_roots":{"env-admin-identity":{"di
 	`"deployment_identity_plan_reads":{"roots":["env-admin-identity","env-dev-identity"]},` +
 	`"deployment_identity_wildcard_allows":{"roots":["env-admin-identity","env-dev-identity"]}}}`
 
-const rootDeclJSON = `{"root_decl":{"pending_envs":["security","log-archive","dev","stg","prd"]}}`
+const rootDeclJSON = `{"root_decl":{"management_env":"admin","usecases":{"state-backend":"bootstrap","deployment-identity":"bootstrap"},"pending_envs":["security","log-archive","dev","stg","prd"]}}`
 
 func Test_readEnvMockRoots(t *testing.T) {
 	t.Parallel()
@@ -311,7 +311,7 @@ func Test_runPlan(t *testing.T) {
 		t.Helper()
 		return tree(t, map[string]string{
 			"usecases/a/reference/tests/policy-input.tftest.hcl": "", "usecases/a/reference/plan.out": planOK,
-			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/plan.out": planOK, "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
+			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "env/admin/identity/plan.out": planOK, "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
 		})
 	}
 	// -decl は後に渡した値を使うので、canaryFlags の -decl を基点の宣言で上書きする。
@@ -369,7 +369,7 @@ func Test_runPlan(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{
 			"usecases/a/reference/tests/policy-input.tftest.hcl": "", "usecases/a/reference/fail-plan": "",
-			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/fail-plan": "", "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
+			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "env/admin/identity/fail-plan": "", "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
 		})
 		tool, calls := fakeTool(t)
 		var canaryArgs []string
@@ -385,7 +385,7 @@ func Test_runPlan(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{
 			"usecases/a/reference/tests/policy-input.tftest.hcl": "", "usecases/a/reference/fail-plan": "",
-			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/plan.out": planOK, "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
+			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "env/admin/identity/plan.out": planOK, "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
 		})
 		tool, calls := fakeTool(t)
 		var canaryArgs []string
@@ -399,7 +399,7 @@ func Test_runPlan(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{
 			"usecases/a/reference/tests/policy-input.tftest.hcl": "", "usecases/a/reference/fail-plan": "",
-			"env/admin/identity/tests/policy-input.tftest.hcl": "", "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
+			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
 		})
 		fake, _ := fakeTool(t)
 		envPath := filepath.Join(base, "env/admin/identity")
@@ -414,7 +414,7 @@ func Test_runPlan(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{
 			"usecases/a/reference/tests/policy-input.tftest.hcl": "", "usecases/a/reference/plan.out": planOK,
-			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/fail-plan": "", "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
+			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "env/admin/identity/fail-plan": "", "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
 		})
 		tool, _ := fakeTool(t)
 		var canaryArgs []string

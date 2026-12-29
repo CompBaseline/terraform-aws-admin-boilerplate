@@ -162,6 +162,140 @@ func TestRead(t *testing.T) {
 	})
 }
 
+func TestNotStarted(t *testing.T) {
+	t.Parallel()
+
+	const tempSec = "module \"state_backend_security\" {}\nmodule \"deployment_identity_security\" {}\n"
+
+	for name, c := range map[string]struct {
+		body string
+		want []string
+	}{
+		"どちらも無ければ空":                          {"module \"state_backend\" {}\n", []string{}},
+		"一時の module が在る env":                 {tempSec, []string{"security"}},
+		"removed が在る env":                    {removedSB + removedDI, []string{"log-archive"}},
+		"state-backend だけでも含める":              {"module \"state_backend_security\" {}\n", []string{"security"}},
+		"deployment-identity だけでも含める":        {"module \"deployment_identity_security\" {}\n", []string{"security"}},
+		"見つけた順でなく名前の順に":                      {strings.ReplaceAll(removedSB, "log_archive", "security") + "module \"state_backend_log_archive\" {}\n", []string{"log-archive", "security"}},
+		"module でない block と名前の無い module は除く": {"output \"state_backend_security\" {}\nmodule {}\n", []string{}},
+		"env の名前で終わる別の module は除く":           {"module \"finops_security\" {}\nmodule \"state_backend_dev\" {}\n", []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := NotStarted(repo(c.body), decl)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+
+	t.Run("別のファイルの一時の module も読む", func(t *testing.T) {
+		t.Parallel()
+		fsys := repo("")
+		fsys["env/admin/identity/bootstrap_security.tf"] = &fstest.MapFile{Data: []byte(tempSec)}
+		got, err := NotStarted(fsys, decl)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"security"}, got)
+	})
+
+	t.Run("名前が2つの組に読める module は読めない", func(t *testing.T) {
+		t.Parallel()
+		fsys := repo("module \"a_b_c\" {}\n")
+		fsys["env/c/identity/main.tf"] = &fstest.MapFile{Data: []byte("")}
+		fsys["env/b-c/identity/main.tf"] = &fstest.MapFile{Data: []byte("")}
+		_, err := NotStarted(fsys, Decl{ManagementEnv: "admin", Usecases: []string{"a", "a-b"}})
+		require.ErrorIs(t, err, ErrInput)
+	})
+
+	t.Run("読めない removed は、無いと読まずに落とす", func(t *testing.T) {
+		t.Parallel()
+		_, err := NotStarted(repo(strings.Replace(removedSB, "false", "true", 1)), decl)
+		require.ErrorIs(t, err, ErrInput)
+	})
+}
+
+func Test_heldEnvs(t *testing.T) {
+	t.Parallel()
+
+	const temp = "module \"state_backend_security\" {}\n"
+
+	for name, c := range map[string]struct {
+		file, body string
+		want       []string
+	}{
+		"removed と一時の module の env":        {"main.tf", removedSB + temp, []string{"log-archive", "security"}},
+		"Terraform が読まない名前なら module は数えない": {".backup.tf", removedSB + temp, []string{"log-archive"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := heldEnvs(fstest.MapFS{c.file: {Data: []byte(c.body)}}, c.file, decl, []string{"log-archive", "security"})
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+
+	t.Run("HCL として読めなければ ErrInput", func(t *testing.T) {
+		t.Parallel()
+		_, err := heldEnvs(fstest.MapFS{"main.tf": {Data: []byte("module {")}}, "main.tf", decl, nil)
+		require.ErrorIs(t, err, ErrInput)
+	})
+}
+
+func Test_eachFile(t *testing.T) {
+	t.Parallel()
+
+	t.Run("直下の .tf だけを渡し、その数を返す", func(t *testing.T) {
+		t.Parallel()
+		fsys := fstest.MapFS{"d/a.tf": {}, "d/b.tf": {}, "d/c.txt": {}, "d/sub/e.tf": {}}
+		var got []string
+		n, err := eachFile(fsys, "d", func(file string) error {
+			got = append(got, file)
+
+			return nil
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 2, n)
+		assert.Equal(t, []string{"d/a.tf", "d/b.tf"}, got)
+	})
+
+	for name, fsys := range map[string]fstest.MapFS{
+		"ディレクトリが無い":    {},
+		".tf が1つも無い":   {"d/c.txt": {}},
+		".tf.json が在る": {"d/a.tf": {}, "d/b.tf.json": {}},
+	} {
+		t.Run(name+"なら ErrInput", func(t *testing.T) {
+			t.Parallel()
+			_, err := eachFile(fsys, "d", func(string) error { return nil })
+			require.ErrorIs(t, err, ErrInput)
+		})
+	}
+
+	t.Run("visit の誤りをそのまま返す", func(t *testing.T) {
+		t.Parallel()
+		_, err := eachFile(fstest.MapFS{"d/a.tf": {}}, "d", func(string) error { return ErrInput })
+		require.ErrorIs(t, err, ErrInput)
+	})
+}
+
+func Test_parseFile(t *testing.T) {
+	t.Parallel()
+
+	t.Run("元の文と HCL の本体を返す", func(t *testing.T) {
+		t.Parallel()
+		raw, body, err := parseFile(repo(removedSB), "env/admin/identity/main.tf")
+		require.NoError(t, err)
+		assert.Equal(t, removedSB, string(raw))
+		assert.Len(t, body.Blocks, 1)
+	})
+
+	for name, file := range map[string]string{"HCL でなければ": "env/admin/identity/main.tf", "無ければ": "env/admin/identity/absent.tf"} {
+		t.Run(name+"読めない", func(t *testing.T) {
+			t.Parallel()
+			_, _, err := parseFile(repo("removed {\n"), file)
+			require.ErrorIs(t, err, ErrInput)
+		})
+	}
+}
+
 func Test_memberEnvs(t *testing.T) {
 	t.Parallel()
 
