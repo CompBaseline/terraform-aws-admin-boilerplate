@@ -91,7 +91,7 @@ var allowedEdits = map[string]func(any) any{
 		return dropRows(v, "checks", "name", func(n string) bool { return slices.Contains(goneChecks, n) })
 	},
 	environmentsFile: func(v any) any {
-		return withoutRows(v, "name", func(n string) bool { return !slices.Contains(wantEnvironments, n) })
+		return namedBringingUp(withoutRows(v, "name", func(n string) bool { return !slices.Contains(wantEnvironments, n) }))
 	},
 	branchesFile: onlyAdminBranch,
 	policyDeclFile: func(v any) any {
@@ -102,6 +102,22 @@ var allowedEdits = map[string]func(any) any{
 		return v
 	},
 	rootDeclFile: allPending,
+}
+
+// namedBringingUp は、environment の行 rows のうち [wantApprovers] の名前のものへ、立ち上げの間の承認者の鍵を足したものです。
+func namedBringingUp(rows any) any {
+	list, _ := rows.([]any)
+
+	for i, r := range list {
+		row, _ := r.(map[string]any)
+		if name, _ := row["name"].(string); slices.Contains(wantApprovers, name) {
+			named := maps.Clone(row)
+			named["bringing_up_reviewers"] = []any{"repository-owner"}
+			list[i] = named
+		}
+	}
+
+	return list
 }
 
 // compareJSON は、宣言ごとに、完成の木の値へ書いてよい変更だけを当てたものと、開始の木の値を比べます。

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -123,6 +124,93 @@ func Test_editEnvironments(t *testing.T) {
 			assert.ErrorContains(t, err, "dev-ops-approve")
 		}
 	})
+}
+
+// namedRows は、宣言 src のうち名指しの鍵を持つ行の名前。値は決まった形であることも確かめる。
+func namedRows(t *testing.T, src string) []string {
+	t.Helper()
+
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(src), &rows))
+
+	var out []string
+
+	for _, r := range rows {
+		if v, ok := r["bringing_up_reviewers"]; ok {
+			assert.Equal(t, []any{"repository-owner"}, v)
+
+			name, _ := r["name"].(string)
+			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
+func Test_nameBringingUp(t *testing.T) {
+	t.Parallel()
+
+	want := []string{
+		"admin-apply", "admin-apply-identity", "admin-unlock", "admin-unlock-identity", "admin-ops-plan", "admin-ops-apply", "admin-ops-verify",
+	}
+
+	t.Run("承認者を置く environment の全部に付き、plan と承認の environment には付かない", func(t *testing.T) {
+		t.Parallel()
+		got, err := nameBringingUp(completeFiles()[environmentsFile], managementEnv)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, want, namedRows(t, got))
+	})
+
+	t.Run("editEnvironments が、メンバーの行を外した宣言に付ける", func(t *testing.T) {
+		t.Parallel()
+		got, err := editEnvironments(completeFiles()[environmentsFile], pendingenvs.Members())
+		require.NoError(t, err)
+		assert.ElementsMatch(t, want, namedRows(t, got))
+	})
+
+	t.Run("env の行が欠ければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := nameBringingUp(`[{"name": "admin-apply"}]`, managementEnv)
+		require.ErrorIs(t, err, errShape)
+	})
+
+	for name, row := range map[string]string{
+		"同じ env の名指し": `{"name": "admin-apply", "bringing_up_reviewers": ["repository-owner"]}`,
+		"別の env の名指し": `{"name": "dev-apply", "bringing_up_reviewers": ["repository-owner"]}`,
+		"読めない形の名指し":   `{"name": "admin-apply", "bringing_up_reviewers": null}`,
+		"鍵の重なる行の名指し":  `{"name": "admin-apply", "bringing_up_reviewers": [], "bringing_up_reviewers": ["repository-owner"]}`,
+	} {
+		t.Run(name+"が既に在れば errShape", func(t *testing.T) {
+			t.Parallel()
+			_, err := nameBringingUp("["+row+"]", managementEnv)
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}
+
+func Test_nameRow(t *testing.T) {
+	t.Parallel()
+
+	t.Run("行の最後に鍵を足し、ほかの字面は変えない", func(t *testing.T) {
+		t.Parallel()
+		got, err := nameRow("[\n  { \"name\": \"a\", \"x\": [1] },\n  { \"name\": \"b\" }\n]\n", "a")
+		require.NoError(t, err)
+		assert.Equal(t, "[\n  { \"name\": \"a\", \"x\": [1], \"bringing_up_reviewers\": [\"repository-owner\"] },\n  { \"name\": \"b\" }\n]\n", got)
+	})
+
+	for name, src := range map[string]string{
+		"0個":           `[{"name": "b"}]`,
+		"2個":           `[{"name": "a"}, {"name": "a"}]`,
+		"object でない":   `[1]`,
+		"array でない":    `1`,
+		"name が文字列でない": `[{"name": 1}]`,
+	} {
+		t.Run("行が"+name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			_, err := nameRow(src, "a")
+			require.ErrorIs(t, err, errShape)
+		})
+	}
 }
 
 func Test_environmentNames(t *testing.T) {
