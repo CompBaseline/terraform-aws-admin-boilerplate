@@ -257,6 +257,12 @@ test_violation_resource_changes_not_array if {
 	fixture.has(sprintf("[PLAN-OPL-00] %s: resource_changes が配列ではありません", [path]), p.deny) with input as [with_key(f, "contents", with_key(f.contents, "resource_changes", {}))]
 }
 
+test_violation_resource_changes_missing if {
+	f := file(d.root, ok_rcs)
+	msgs := p.deny with input as [with_key(f, "contents", object.remove(f.contents, ["resource_changes"]))]
+	msgs == {sprintf("[PLAN-OPL-00] %s: resource_changes が配列ではありません", [path])}
+}
+
 test_violation_key_policy_not_json if {
 	broken := {"address": indexed(d.sets.local.key_policy), "type": "aws_kms_key_policy", "change": {"actions": ["create"], "after": {"policy": "{"}, "after_unknown": {}}}
 	others := [rc | some rc in ok_rcs; rc.address != indexed(d.sets.local.key_policy)]
@@ -285,6 +291,17 @@ test_violation_retention_not_compliance if {
 		] {
 			degraded := [x | some rc in ok_rcs; x := object.get({indexed(d.sets[k].object_lock): object_lock(k, r)}, rc.address, rc)]
 			fixture.has(sprintf("[PLAN-OPL-01] %s: %s の既定の保持", [path, d.sets[k].object_lock]), p.deny) with input as [file(d.root, degraded)]
+		}
+	}
+}
+
+# after の {} は、保持の設定が plan で決まらない形である。
+test_violation_retention_unreadable if {
+	every k in ["ci", "local"] {
+		every a in [{}, {"rule": null}, {"rule": []}, {"rule": [{}]}, {"rule": [{"default_retention": []}]}] {
+			lock := json.patch(object_lock(k, ok_retention), [{"op": "replace", "path": "/change/after", "value": a}])
+			unreadable := [x | some rc in ok_rcs; x := object.get({indexed(d.sets[k].object_lock): lock}, rc.address, rc)]
+			fixture.has(sprintf("[PLAN-OPL-01] %s: %s の既定の保持", [path, d.sets[k].object_lock]), p.deny) with input as [file(d.root, unreadable)]
 		}
 	}
 }

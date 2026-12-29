@@ -127,7 +127,7 @@ deny contains msg if {
 deny contains msg if {
 	root_checked
 	some f in files
-	not is_array(f.contents.resource_changes)
+	not is_array(object.get(f, ["contents", "resource_changes"], null))
 	msg := sprintf("[PLAN-OPL-00] %s: resource_changes が配列ではありません", [f.path])
 }
 
@@ -176,12 +176,15 @@ retention(k) := r if {
 	r := defaults[0]
 }
 
+# 保持を読めない設定では retention が未定義で、not の中に直に書くと規則が黙る。
+retention_ok(k) if compliant(retention(k))
+
 deny contains msg if {
 	checked
 	file
 	some k, s in decl.sets
 	count(changes_of(s.object_lock)) == 1
-	not compliant(retention(k))
+	not retention_ok(k)
 	msg := sprintf("[PLAN-OPL-01] %s: %s の既定の保持が、COMPLIANCE の %d 日（years を持たない）ではありません（plan で決まらない値も含みます）", [file.path, s.object_lock, decl.retention_days])
 }
 
