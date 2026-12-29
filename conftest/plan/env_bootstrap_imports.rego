@@ -160,13 +160,16 @@ deny contains msg if {
 	some address, rc in resources[r]
 	not address in provisioned
 	got := import_id(rc)
-	not got == want_id(r, rc)
+	not expected_id(r, rc)
 	msg := sprintf("[PLAN-EBI-03] root %s の %s の import の ID %v が、型ごとの形と、同じ plan の名前から組んだ ID ではないか、この型の形を %s が持ちません", [r, address, got, this_package])
 }
 
 # --- 期待する import の ID ---
 #
 # 照合に要る名前が plan で決まらず、ID を組めないときも、PLAN-EBI-03 で落ちる。
+
+# want_id を not の中に直に書くと、呼び出しが not の外へ出され、ID を組めないときに規則ごと成り立たなくなって通る。
+expected_id(r, rc) if import_id(rc) == want_id(r, rc)
 
 planned(r, address, attr) := v if {
 	v := resources[r][address].change.after[attr]
