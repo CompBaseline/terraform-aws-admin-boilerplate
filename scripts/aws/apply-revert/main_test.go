@@ -726,7 +726,7 @@ func Test_touchesWorkflows(t *testing.T) {
 			h := newHistory(t)
 			from := c.from(h)
 			to := commit(t, h, from, func(dir string) { c.change(t, dir) })
-			got, err := touchesWorkflows((&fake{dir: h.dir}).runner(), from, to)
+			got, err := touchesWorkflows((&fake{dir: h.dir}).runner(), h.dir, from, to)
 			require.NoError(t, err)
 			assert.Equal(t, c.want, got)
 		})
@@ -734,7 +734,7 @@ func Test_touchesWorkflows(t *testing.T) {
 	t.Run("commit を解決できなければ失敗する", func(t *testing.T) {
 		t.Parallel()
 		h := newHistory(t)
-		_, err := touchesWorkflows((&fake{dir: h.dir}).runner(), strings.Repeat("0", 40), h.head)
+		_, err := touchesWorkflows((&fake{dir: h.dir}).runner(), h.dir, strings.Repeat("0", 40), h.head)
 		require.ErrorIs(t, err, errGit)
 	})
 }
@@ -932,19 +932,19 @@ func Test_verifyRevert(t *testing.T) {
 
 	t.Run("範囲をすべて戻せば木が一致する", func(t *testing.T) {
 		t.Parallel()
-		reason, err := verifyRevert(r, h.base, h.head, []string{h.head, h.first})
+		reason, _, err := verifyRevert(r, h.base, h.head, []string{h.head, h.first})
 		require.NoError(t, err)
 		assert.Empty(t, reason)
 	})
 	t.Run("運んだ線の commit の上で範囲を戻しても木が一致する", func(t *testing.T) {
 		t.Parallel()
-		reason, err := verifyRevert(r, h.base, git(t, h.dir, "rev-parse", h.head+"^2"), []string{h.head, h.first})
+		reason, _, err := verifyRevert(r, h.base, git(t, h.dir, "rev-parse", h.head+"^2"), []string{h.head, h.first})
 		require.NoError(t, err)
 		assert.Empty(t, reason)
 	})
 	t.Run("範囲が足りなければ理由を返す", func(t *testing.T) {
 		t.Parallel()
-		reason, err := verifyRevert(r, h.base, h.head, []string{h.head})
+		reason, _, err := verifyRevert(r, h.base, h.head, []string{h.head})
 		require.NoError(t, err)
 		assert.Contains(t, reason, "最後に成功した commit "+h.base[:7]+" の木と一致しません")
 	})
@@ -955,7 +955,7 @@ func Test_verifyRevert(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(d.dir, "main.tf"), []byte("c\n"), 0o600))
 		git(t, d.dir, "commit", "-q", "-am", "after")
 		tip := git(t, d.dir, "rev-parse", "HEAD")
-		reason, err := verifyRevert((&fake{dir: d.dir}).runner(), d.base, tip, []string{d.head})
+		reason, _, err := verifyRevert((&fake{dir: d.dir}).runner(), d.base, tip, []string{d.head})
 		require.NoError(t, err)
 		assert.Contains(t, reason, "衝突")
 		assert.Equal(t, 1, strings.Count(git(t, d.dir, "worktree", "list"), "\n")+1, "衝突の後も worktree を残さない")
@@ -968,13 +968,13 @@ func Test_verifyRevert(t *testing.T) {
 		git(t, d.dir, "switch", "-q", "line")
 		git(t, d.dir, "merge", "-q", "--no-ff", "-m", "Merge empty", "empty")
 		tip := git(t, d.dir, "rev-parse", "HEAD")
-		reason, err := verifyRevert((&fake{dir: d.dir}).runner(), d.base, tip, []string{tip})
+		reason, _, err := verifyRevert((&fake{dir: d.dir}).runner(), d.base, tip, []string{tip})
 		require.NoError(t, err)
 		assert.Contains(t, reason, "空")
 	})
 	t.Run("revert が衝突以外で失敗すれば理由にせず失敗する", func(t *testing.T) {
 		t.Parallel()
-		_, err := verifyRevert(r, h.base, h.head, []string{strings.Repeat("e", 40)})
+		_, _, err := verifyRevert(r, h.base, h.head, []string{strings.Repeat("e", 40)})
 		require.ErrorIs(t, err, errGit)
 	})
 	t.Run("revert が失敗すれば衝突として理由を返し、worktree を外す", func(t *testing.T) {
@@ -989,7 +989,7 @@ func Test_verifyRevert(t *testing.T) {
 			}
 			return "", nil
 		}}
-		reason, err := verifyRevert(stub, h.base, h.head, []string{h.head, h.first})
+		reason, _, err := verifyRevert(stub, h.base, h.head, []string{h.head, h.first})
 		require.NoError(t, err)
 		assert.Contains(t, reason, "merge "+h.head[:7]+" "+h.first[:7]+" の revert のいずれかが衝突")
 		assert.True(t, removed)
@@ -1003,7 +1003,7 @@ func Test_verifyRevert(t *testing.T) {
 			}
 			return "", nil
 		}}
-		_, err := verifyRevert(stub, h.base, h.head, []string{h.head, h.first})
+		_, _, err := verifyRevert(stub, h.base, h.head, []string{h.head, h.first})
 		require.NoError(t, err)
 		assert.Equal(t, [][]string{{"-m", "1", "--no-edit", "--", h.head, h.first}}, reverts)
 	})
@@ -1015,20 +1015,20 @@ func Test_verifyRevert(t *testing.T) {
 			}
 			return "", nil
 		}}
-		_, err := verifyRevert(stub, h.base, h.head, []string{h.head})
+		_, _, err := verifyRevert(stub, h.base, h.head, []string{h.head})
 		require.ErrorIs(t, err, errGit)
 	})
 	t.Run("worktree を作れなければ失敗する", func(t *testing.T) {
 		t.Parallel()
-		_, err := verifyRevert(r, h.base, strings.Repeat("0", 40), []string{h.head})
+		_, _, err := verifyRevert(r, h.base, strings.Repeat("0", 40), []string{h.head})
 		require.ErrorIs(t, err, errGit)
 	})
 	// 兄弟の並列ケースと同じリポジトリに worktree を作るので、数えるケースは並列にしない。
 	t.Run("一致しても一致しなくても一時の worktree を残さない", func(t *testing.T) {
 		before := worktrees()
-		_, err := verifyRevert(r, h.base, h.head, []string{h.head, h.first})
+		_, _, err := verifyRevert(r, h.base, h.head, []string{h.head, h.first})
 		require.NoError(t, err)
-		_, err = verifyRevert(r, h.base, h.head, []string{h.head})
+		_, _, err = verifyRevert(r, h.base, h.head, []string{h.head})
 		require.NoError(t, err)
 		assert.Equal(t, before, worktrees())
 	})
@@ -1198,6 +1198,33 @@ func Test_withLocalStderr(t *testing.T) {
 
 func Test_decide(t *testing.T) {
 	t.Parallel()
+
+	t.Run("途中の revert が workflow を変える場合は手元へ回す", func(t *testing.T) {
+		t.Parallel()
+		h := newHistory(t)
+		git(t, h.dir, "switch", "-q", "wf-rel")
+		git(t, h.dir, "switch", "-q", "-c", "restore-wf")
+		git(t, h.dir, "rm", "--", ".github/workflows/x.yaml")
+		require.NoError(t, os.WriteFile(filepath.Join(h.dir, "main.tf"), []byte("failing\n"), 0o600))
+		git(t, h.dir, "add", "--", "main.tf")
+		git(t, h.dir, "commit", "-q", "-m", "restore workflow and change terraform")
+		git(t, h.dir, "switch", "-q", "wf-rel")
+		git(t, h.dir, "merge", "-q", "--no-ff", "-m", "Merge restore", "restore-wf")
+		git(t, h.dir, "update-ref", "refs/remotes/origin/"+testWorkflowDefault, "wf-rel")
+		git(t, h.dir, "switch", "-q", "wf-line")
+		git(t, h.dir, "merge", "-q", "--no-ff", "-m", "Promote restore", "wf-rel")
+		head := git(t, h.dir, "rev-parse", "HEAD")
+		require.Empty(t, git(t, h.dir, "diff", "--name-only", h.base, head, "--", ".github/workflows"))
+		args, _ := planArgs(t, head, "failure", "apply")
+		o, err := parseOptions(replace(args, "-default", testWorkflowDefault), noEnv)
+		require.NoError(t, err)
+		stub := &fake{dir: h.dir, gh: map[string]string{
+			runsKey(): runsJSON(10, h.base), jobsKey(10): jobsJSON(testJob, "success", h.base), refsKey("revert/apply-42"): "[]",
+		}}
+		decision, err := decide(o, stub.runner())
+		require.NoError(t, err)
+		assert.Equal(t, [2]string{"decision", "local"}, decision[0])
+	})
 
 	h := newHistory(t)
 	baseTree := git(t, h.dir, "rev-parse", h.base+"^{tree}")

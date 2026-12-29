@@ -917,6 +917,30 @@ func Test_ciRunDrift(t *testing.T) {
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 
+		t.Run("マスクで同じ表示になる別インスタンスの追加で件数と digest が変わる", func(t *testing.T) {
+			t.Parallel()
+			const a = `aws_organizations_policy.this[\"private-first\"]`
+			const b = `aws_organizations_policy.this[\"private-second\"]`
+			delta := func(address string) string {
+				return drifted(address, "aws_organizations_policy", `"update"`, `{}`, `{}`)
+			}
+			state := func(t *testing.T, drifts string) ciState {
+				t.Helper()
+				s := ciState{JSON: jsonFile(t, driftPlan(change(a, `"update"`), drifts)), Changes: []string{"update masked"}}
+				require.NoError(t, ciRunDrift(&s, d(t)))
+				return s
+			}
+			one := state(t, delta(a))
+			two := state(t, delta(a)+","+delta(b))
+			assert.Equal(t, 1, one.Count)
+			assert.Equal(t, 2, two.Count)
+			assert.NotEqual(t, one.Digest, two.Digest)
+			assert.NotContains(t, driftList(two.Drift), "private-")
+			public, err := json.Marshal(two.Drift)
+			require.NoError(t, err)
+			assert.NotContains(t, string(public), "private-")
+		})
+
 		t.Run("output だけが変わる plan も drift にする", func(t *testing.T) {
 			t.Parallel()
 			s := ciState{JSON: jsonFile(t, driftPlan(change("a.b", `"no-op"`), "")), PlanChanged: true}
@@ -992,7 +1016,8 @@ func Test_driftItems(t *testing.T) {
 		t.Helper()
 		got, err := driftItems([]byte(driftPlan("", strings.Join(drift, ","))), owned)
 		require.NoError(t, err)
-		return got
+		public, _ := summarizeDrift(got)
+		return public
 	}
 
 	t.Run("正常系", func(t *testing.T) {
@@ -1079,7 +1104,8 @@ func Test_driftItems(t *testing.T) {
 			t.Helper()
 			got, err := driftItems([]byte(in), owned)
 			require.NoError(t, err)
-			return got
+			public, _ := summarizeDrift(got)
+			return public
 		}
 		inlineDrift := roleDrift(hbModule, roleState("r", oldInline, `[]`), roleState("r", newInline, `[]`))
 		left := func(attrs ...string) []driftItem {
@@ -1274,6 +1300,16 @@ func Test_changedAttrs(t *testing.T) {
 	})
 }
 
+func Test_summarizeDrift(t *testing.T) {
+	t.Parallel()
+	item := driftItem{Op: "update", Address: "masked"}
+	a := driftObservation{subject: "first", item: item}
+	b := driftObservation{subject: "second", item: item}
+	items, count := summarizeDrift([]driftObservation{a, a, b})
+	assert.Equal(t, []driftItem{item, item}, items)
+	assert.Equal(t, 2, count)
+}
+
 func Test_itemsDigest(t *testing.T) {
 	t.Parallel()
 
@@ -1286,7 +1322,7 @@ func Test_itemsDigest(t *testing.T) {
 		t.Run("集合が同じなら順に依らず同じ値", func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, itemsDigest([]driftItem{a, b}), itemsDigest([]driftItem{b, a}))
-			assert.Equal(t, itemsDigest([]driftItem{a, b}), itemsDigest([]driftItem{a, b, a}))
+			assert.NotEqual(t, itemsDigest([]driftItem{a, b}), itemsDigest([]driftItem{a, b, a}))
 		})
 
 		t.Run("属性が変われば違う値", func(t *testing.T) {

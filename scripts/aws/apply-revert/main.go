@@ -259,8 +259,9 @@ func decide(o options, r runner) ([][2]string, error) {
 			return nil, err
 		}
 	}
+	var local bool
 	if reason == "" {
-		reason, err = verifyRevert(r, base, source, commits)
+		reason, local, err = verifyRevert(r, base, source, commits)
 		if err != nil {
 			return nil, err
 		}
@@ -272,10 +273,6 @@ func decide(o options, r runner) ([][2]string, error) {
 	branch := prefix + fmt.Sprintf(branchSuffix, o.runID)
 	link := compareURL(o.server, o.repo, o.def, branch, o.runID, base, commits)
 
-	local, err := touchesWorkflows(r, base, o.head)
-	if err != nil {
-		return nil, err
-	}
 	if local {
 		command := fmt.Sprintf("make apply-revert REVERT_HEAD=%s REVERT_COMMITS='%s' REVERT_BRANCH=%s",
 			source, strings.Join(commits, " "), branch)
@@ -519,15 +516,15 @@ func sourceHead(r runner, d branchdecl.DeployBranch, def, head string) (string, 
 
 // verifyRevert は、start を一時の worktree へ取り出して commits をこの順に1回の `git revert` で戻し、木が base の
 // 木と一致するかを確かめます。push の入口（apply-revert.mk）と同じ起動の形である。revert が衝突するか木が一致
-// しなければ、用意しない理由を返す。worktree は戻る前に外す。
-func verifyRevert(r runner, base, start string, commits []string) (string, error) {
+// しなければ、用意しない理由を返す。木が一致すれば、戻す commit が workflow を変えたか確かめる。
+func verifyRevert(r runner, base, start string, commits []string) (string, bool, error) {
 	dir, err := os.MkdirTemp("", "apply-revert-")
 	if err != nil {
-		return "", xerrors.Wrap(err, "一時の worktree の場所を作れません")
+		return "", false, xerrors.Wrap(err, "一時の worktree の場所を作れません")
 	}
 	if _, err := r.output("git", "worktree", "add", "--quiet", "--detach", dir, start); err != nil {
 		_ = os.Remove(dir)
-		return "", xerrors.Wrap(errGit, err.Error())
+		return "", false, xerrors.Wrap(errGit, err.Error())
 	}
 	defer func() { _, _ = r.output("git", "worktree", "remove", "--force", dir) }()
 
@@ -540,22 +537,23 @@ func verifyRevert(r runner, base, start string, commits []string) (string, error
 			for i, c := range commits {
 				short[i] = c[:7]
 			}
-			return fmt.Sprintf("merge %s の revert のいずれかが衝突するか、空になります", strings.Join(short, " ")), nil
+			return fmt.Sprintf("merge %s の revert のいずれかが衝突するか、空になります", strings.Join(short, " ")), false, nil
 		}
-		return "", xerrors.Wrap(errGit, err.Error())
+		return "", false, xerrors.Wrap(errGit, err.Error())
 	}
 	if _, err := r.output("git", "-C", dir, "diff", "--quiet", base, "HEAD"); err != nil {
 		var code exitCoder
 		if xerrors.As(err, &code) && code.ExitCode() == 1 {
-			return fmt.Sprintf("revert した木が、最後に成功した commit %s の木と一致しません", base[:7]), nil
+			return fmt.Sprintf("revert した木が、最後に成功した commit %s の木と一致しません", base[:7]), false, nil
 		}
-		return "", xerrors.Wrap(errGit, err.Error())
+		return "", false, xerrors.Wrap(errGit, err.Error())
 	}
-	return "", nil
+	local, err := touchesWorkflows(r, dir, start, "HEAD")
+	return "", local, err
 }
 
-func touchesWorkflows(r runner, base, head string) (bool, error) {
-	names, err := r.output("git", "diff", "--name-only", "--no-renames", "-z", base, head)
+func touchesWorkflows(r runner, dir, base, head string) (bool, error) {
+	names, err := r.output("git", "-C", dir, "log", "--format=", "--name-only", "--no-renames", "-z", base+".."+head)
 	if err != nil {
 		return false, xerrors.Wrap(errGit, err.Error())
 	}

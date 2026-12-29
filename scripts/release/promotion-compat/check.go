@@ -139,10 +139,12 @@ func realExec(bin, cwd string, env []string, args ...string) (string, int, error
 	return string(b), 0, err
 }
 
-// verdict は、target 1つの結果。検査した対象は、reasons が空なら ok。
+// verdict は、target 1つの結果。検査した対象は、reasons が空なら ok。unchecked は、[toolResult] が
+// unchecked の道具の名前。
 type verdict struct {
 	target
-	reasons []string
+	reasons   []string
+	unchecked []string
 }
 
 // check は、base と merge の宣言から対象を決め、各先頭の受付の道具を build して merge の木に当て、記録の本文を返します。
@@ -340,7 +342,12 @@ func judge(d deps, dir, work, merge string, t target, bt builtTools) verdict {
 		v.reasons = append(v.reasons, bt.err.Error())
 		return v
 	}
-	v.reasons = append(v.reasons, readReasons(d, dir, work, merge, t, bt.bins[toolEgress])...)
+	wf := workflowsAt(d, dir, merge)
+	read := readReasons(d, dir, work, merge, t, bt.bins[toolEgress], wf)
+	v.reasons = append(v.reasons, read.reasons...)
+	if read.unchecked {
+		v.unchecked = append(v.unchecked, toolEgress)
+	}
 	tipDir := filepath.Join(work, "tip-"+t.tip)
 	if _, err := os.Stat(tipDir); err != nil {
 		if err := extract(d, dir, t.tip, tipDir, branchdecl.File, "Makefile", ".makefiles"); err != nil {
@@ -348,7 +355,6 @@ func judge(d deps, dir, work, merge string, t target, bt builtTools) verdict {
 			return v
 		}
 	}
-	wf := workflowsAt(d, dir, merge)
 	shape, err := lineshape.Of(func(args ...string) (string, error) {
 		b, err := d.git(dir, args...)
 		return string(b), err
@@ -361,24 +367,26 @@ func judge(d deps, dir, work, merge string, t target, bt builtTools) verdict {
 			v.reasons = append(v.reasons, err.Error())
 			return v
 		}
-		v.reasons = append(v.reasons, contractReasons(d, tipDir, bt.bins, wf, shape, prd)...)
+		reasons, unchecked := contractReasons(d, tipDir, bt.bins, wf, shape, prd)
+		v.reasons = append(v.reasons, reasons...)
+		v.unchecked = append(v.unchecked, unchecked...)
 	}
 	v.reasons = append(v.reasons, makeReasons(tipDir, t.env, wf)...)
 	return v
 }
 
-// readReasons は、先頭の promotion-egress read を、その先頭の木と merge の木に当てます。
-func readReasons(d deps, dir, work, merge string, t target, bin string) []string {
+// readReasons は、先頭の promotion-egress read を、その先頭の木と merge の木に当て、出した行を [readResult] で照らします。
+func readReasons(d deps, dir, work, merge string, t target, bin string, wf *workflows) toolResult {
 	out, code, err := d.exec(bin, dir, []string{"RUNNER_TEMP=" + work}, "read", "--env", t.env, "--base-sha", t.tip, "--head-sha", merge)
 	switch {
 	case err != nil:
-		return []string{fmt.Sprintf("promotion-egress を起動できません: %v", err)}
+		return toolResult{reasons: []string{fmt.Sprintf("promotion-egress を起動できません: %v", err)}}
 	case code == 0:
-		return nil
+		return readResult(out, t.env, t.tip, merge, wf)
 	case lacksEntry(out):
-		return []string{"先頭の promotion-egress が read の入口を持ちません。先に受付の読み取りの入口を、このデプロイブランチへ昇格してください"}
+		return toolResult{reasons: []string{"先頭の promotion-egress が read の入口を持ちません。先に受付の読み取りの入口を、このデプロイブランチへ昇格してください"}}
 	default:
-		return []string{"先頭の promotion-egress read が merge の木を読めません: " + lastLines(out, 3)}
+		return toolResult{reasons: []string{"先頭の promotion-egress read が merge の木を読めません: " + lastLines(out, 3)}}
 	}
 }
 
@@ -387,18 +395,19 @@ func readReasons(d deps, dir, work, merge string, t target, bin string) []string
 func report(targets []target, vs []verdict, builds int) (string, error) {
 	var sb strings.Builder
 	n := map[outcome]int{}
-	failed := 0
+	failed, unchecked := 0, 0
 	got := map[string]int{}
 	for _, v := range vs {
 		got[v.branch]++
 		n[v.outcome]++
 		writeVerdict(&sb, v)
+		unchecked += len(v.unchecked)
 		if v.outcome == examined && len(v.reasons) > 0 {
 			failed++
 		}
 	}
-	fmt.Fprintf(&sb, "promotion-compat: targets %d examined %d left-out %d refused %d builds %d failed %d\n",
-		len(targets), n[examined], n[leftOut], n[refused], builds, failed)
+	fmt.Fprintf(&sb, "promotion-compat: targets %d examined %d left-out %d refused %d builds %d failed %d event-unchecked %d\n",
+		len(targets), n[examined], n[leftOut], n[refused], builds, failed, unchecked)
 	if len(targets) == 0 {
 		return sb.String(), errEmpty
 	}
@@ -428,6 +437,9 @@ func writeVerdict(sb *strings.Builder, v verdict) {
 		fmt.Fprintf(sb, "promotion-compat: %s %s %s %s %s\n", v.branch, v.env, v.tip, v.scripts, mark)
 		for _, r := range v.reasons {
 			fmt.Fprintf(sb, "❌ %s: %s\n", v.branch, r)
+		}
+		for _, tool := range v.unchecked {
+			fmt.Fprintf(sb, "promotion-compat: %s %s event-unchecked %s\n", v.branch, v.env, tool)
 		}
 	case leftOut:
 		fmt.Fprintf(sb, "promotion-compat: %s %s left-out %s\n", v.branch, v.env, v.reason)
