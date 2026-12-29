@@ -273,6 +273,16 @@ func Test_run(t *testing.T) {
 		require.NoError(t, run([]string{"deploy-branch-runs", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
 		assert.Contains(t, out.String(), "✅")
 	})
+	t.Run("bringing-up-removable は -env・-stage・-repo を受け付け、確かめを終えるまで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newStandup(t)
+		r.created(t)
+		f, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.ErrorIs(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=before"}, fixedWD(r.root), c, &out), errNotRemovable)
+		assert.Contains(t, out.String(), "両方の root が成功したものがありません")
+		assert.Empty(t, f.writes())
+	})
 	t.Run("enable-workflows は -repo が無ければ errNoRepo", func(t *testing.T) {
 		t.Parallel()
 		require.ErrorIs(t, run([]string{"enable-workflows"}, fixedWD(t.TempDir()), githubClient{token: "t"}, &bytes.Buffer{}), errNoRepo)
@@ -391,7 +401,7 @@ func Test_run(t *testing.T) {
 	})
 	t.Run("usage はすべてのサブコマンドを名指す", func(t *testing.T) {
 		t.Parallel()
-		for _, sub := range []string{"apply", "check", "drift", "sync", "source", "merge-source", "merged-reporters", "deploy-branch", "delete-labels", "create-labels", "enable-workflows", "create-deploy-branch", "deploy-branch-exists", "deploy-branch-created", "deploy-branch-runs", "bringing-up-approvers", "delete-ruleset"} {
+		for _, sub := range []string{"apply", "check", "drift", "sync", "source", "merge-source", "merged-reporters", "deploy-branch", "delete-labels", "create-labels", "enable-workflows", "create-deploy-branch", "deploy-branch-exists", "deploy-branch-created", "deploy-branch-runs", "bringing-up-approvers", "bringing-up-removable", "delete-ruleset"} {
 			assert.Contains(t, errUsage.Error(), sub)
 		}
 	})

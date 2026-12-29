@@ -548,7 +548,7 @@ Stage 5 consists of four phases.
 
 #### Remove the bring-up approvers
 
-While `bringing_up_reviewers` names `admin`, every apply, lock-hold and lock-release job of `admin` waits for approval. Remove it after both roots were applied in the run of step 2, and before you bring up a member account. No check confirms these conditions, so the owner does ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 49).
+While `bringing_up_reviewers` names `admin`, every apply, lock-hold and lock-release job of `admin` waits for approval. Remove it after both roots were applied in the run of step 2, and before you bring up a member account. `make bringing-up-removable-check` confirms the conditions that can be read from GitHub ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 49). It reads nothing from AWS: when you give up the bring-up instead, the owner confirms separately that the roles of the env do not exist.
 
 1. Look at the runs of branches named `admin`. Delete every run the command names as belonging to neither the creation nor a promotion merge, and run it again until it exits 0. Do not delete the run of the creation
 
@@ -557,9 +557,21 @@ While `bringing_up_reviewers` names `admin`, every apply, lock-hold and lock-rel
    make deploy-branch-runs-check DEPLOY_ENV=admin
    ```
 
-2. Merge into the release line a Pull Request that deletes every `bringing_up_reviewers` from `.github/settings/environments.json`
+2. Confirm the conditions before the declaration changes. It names every condition that fails. When it says that it cannot decide, the owner reads the run it names
 
-3. On a local checkout of the merged line, repeat the command of step 1, and run `make setup-environments-apply` right after it exits 0. Start no run of `admin` by hand in between: after this apply, the apply, lock-hold and lock-release jobs of `admin` no longer wait for approval
+   ```bash
+   make bringing-up-removable-check DEPLOY_ENV=admin STAGE=before
+   ```
+
+3. Merge into the release line a Pull Request that deletes every `bringing_up_reviewers` from `.github/settings/environments.json`. Write the output of step 2 in the Pull Request
+
+4. On a local checkout of the merged line, confirm that the apply would remove these approvers and change nothing else, and run the apply right after it exits 0. Start no run of `admin` by hand in between: after this apply, the apply, lock-hold and lock-release jobs of `admin` no longer wait for approval
+
+   ```bash
+   git fetch origin
+   make bringing-up-removable-check DEPLOY_ENV=admin STAGE=apply
+   make setup-environments-apply
+   ```
 
 #### Apply the stage 5 changes
 

@@ -30,6 +30,7 @@
 .PHONY: setup-ruleset-delete-undeclared ## 宣言に無い名前の ruleset（RULESET=）を、名前に当たるものがちょうど1件のときだけ消す（管理者の資格情報）
 .PHONY: deploy-branch-created-check ## 作って ruleset を適用した DEPLOY_ENV のデプロイブランチが、作成の条件（ADR-0603 決定35）を満たすことを確かめる（読み取りのみ。管理者の資格情報。先に git fetch）
 .PHONY: deploy-branch-runs-check ## DEPLOY_ENV のデプロイブランチの名前の run を、起動した更新で分け、ほかのものが無いことを確かめる（読み取りのみ。立ち上げの承認者を外す前。先に git fetch）
+.PHONY: bringing-up-removable-check ## DEPLOY_ENV の立ち上げの承認者を外してよいかのうち、GitHub から読める条件を確かめる（STAGE=before は外す Pull Request の前、STAGE=apply は merge の後の適用の直前。読み取りのみ。管理者の資格情報。先に git fetch）
 .PHONY: deploy-branch-exists ## DEPLOY_ENV のデプロイブランチが在ることを確かめる（読み取りのみ。bootstrap の段4 の apply の前）
 
 REPO_SETTINGS_REPO ?= $(or $(GITHUB_REPOSITORY),$(shell gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null))
@@ -141,6 +142,9 @@ deploy-branch-created-check:
 
 deploy-branch-runs-check:
 	@$(call REPO_SETTINGS_REMOTE,deploy-branch-runs -env "$${DEPLOY_ENV:-}")
+
+bringing-up-removable-check:
+	@$(call REPO_SETTINGS_REMOTE,bringing-up-removable -env "$${DEPLOY_ENV:-}" -stage "$${STAGE:-}")
 
 deploy-branch-exists:
 	@$(call REPO_SETTINGS_REMOTE,deploy-branch-exists -env "$${DEPLOY_ENV:-}")
