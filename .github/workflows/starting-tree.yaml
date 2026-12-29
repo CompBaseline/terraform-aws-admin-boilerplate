@@ -749,8 +749,21 @@ jobs:
           TARGET: ${{ matrix.env }}
         run: |
           make setup-member-tree ENV="$TARGET" STAGE=1 RUNNER_MODE=host
-          want=$(printf '0\t1\tdocs/setup/scripts/check-plan.expected\n1\t1\tenv/admin/identity/main.tf\n2\t2\tenv/admin/identity/tests/imports.tftest.hcl')
-          got=$(git diff --numstat)
+          want=$(printf '%s\n' \
+            '--- a/docs/setup/scripts/check-plan.expected' \
+            '+++ b/docs/setup/scripts/check-plan.expected' \
+            "-add module.organization_baseline.module.organization.aws_organizations_policy_attachment.this[\"deny-bootstrap-role/${TARGET}\"]" \
+            '--- a/env/admin/identity/main.tf' \
+            '+++ b/env/admin/identity/main.tf' \
+            '-  bootstrapping = []' \
+            "+  bootstrapping = [\"${TARGET}\"]" \
+            '--- a/env/admin/identity/tests/imports.tftest.hcl' \
+            '+++ b/env/admin/identity/tests/imports.tftest.hcl' \
+            '-    condition     = keys(module.organization_baseline.bootstrapping_account_ids) == []' \
+            '-    error_message = "管理アカウントの identity root が、立ち上げにアカウントを入れています（5つのメンバーアカウントはすべて閉じたまま）。"' \
+            "+    condition     = keys(module.organization_baseline.bootstrapping_account_ids) == [\"${TARGET}\"]" \
+            "+    error_message = \"管理アカウントの identity root が立ち上げに入れるのは ${TARGET} だけです（ほかのメンバーアカウントは閉じたまま）。\"")
+          got=$(git -c core.quotePath=false diff --no-ext-diff --no-color --unified=0 | grep '^[-+]')
           if [ "$got" != "$want" ]; then echo "::error::変わった行が、段1 の行ではありません: $got"; exit 1; fi
           if [ -n "$(git ls-files --others --exclude-standard)" ]; then echo "::error::追跡していないファイルが在ります"; exit 1; fi
           git add -A
@@ -937,8 +950,21 @@ jobs:
           TARGET: ${{ matrix.env }}
         run: |
           make setup-member-tree ENV="$TARGET" STAGE=1 RUNNER_MODE=host
-          want=$(printf '0\t1\tdocs/setup/scripts/check-plan.expected\n1\t1\tenv/admin/identity/main.tf\n2\t2\tenv/admin/identity/tests/imports.tftest.hcl')
-          got=$(git diff --numstat)
+          want=$(printf '%s\n' \
+            '--- a/docs/setup/scripts/check-plan.expected' \
+            '+++ b/docs/setup/scripts/check-plan.expected' \
+            "-add module.organization_baseline.module.organization.aws_organizations_policy_attachment.this[\"deny-bootstrap-role/${TARGET}\"]" \
+            '--- a/env/admin/identity/main.tf' \
+            '+++ b/env/admin/identity/main.tf' \
+            '-  bootstrapping = []' \
+            "+  bootstrapping = [\"${TARGET}\"]" \
+            '--- a/env/admin/identity/tests/imports.tftest.hcl' \
+            '+++ b/env/admin/identity/tests/imports.tftest.hcl' \
+            '-    condition     = keys(module.organization_baseline.bootstrapping_account_ids) == []' \
+            '-    error_message = "管理アカウントの identity root が、立ち上げにアカウントを入れています（5つのメンバーアカウントはすべて閉じたまま）。"' \
+            "+    condition     = keys(module.organization_baseline.bootstrapping_account_ids) == [\"${TARGET}\"]" \
+            "+    error_message = \"管理アカウントの identity root が立ち上げに入れるのは ${TARGET} だけです（ほかのメンバーアカウントは閉じたまま）。\"")
+          got=$(git -c core.quotePath=false diff --no-ext-diff --no-color --unified=0 | grep '^[-+]')
           if [ "$got" != "$want" ]; then echo "::error::変わった行が、段1 の行ではありません: $got"; exit 1; fi
           if [ -n "$(git ls-files --others --exclude-standard)" ]; then echo "::error::追跡していないファイルが在ります"; exit 1; fi
           git add -A
