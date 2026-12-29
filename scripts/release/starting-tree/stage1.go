@@ -333,7 +333,7 @@ func leftover(b *hclsyntax.Block) string {
 
 // temporaryModules は、立ち上げの間だけ管理アカウントの identity root に置く、env の module のアドレスです。
 func temporaryModules(env string) []string {
-	name := strings.ReplaceAll(env, "-", "_")
+	name := identifier(env)
 
 	return []string{"module.state_backend_" + name, "module.deployment_identity_" + name}
 }
