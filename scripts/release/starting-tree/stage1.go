@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
@@ -26,6 +27,8 @@ const (
 	bringingUpKey     = "bringing_up"
 	exampleInstances  = "state-backend"
 	importSwitch      = "import_bootstrap"
+	// bootstrapSessionData は、メンバーのアカウントへ入る provider だけが読む data source の型。
+	bootstrapSessionData = "aws_iam_session_context"
 
 	bootstrapProvidersTest = adminIdentityDir + "tests/bootstrap-providers.tftest.hcl"
 	bootstrappingPlanFile  = "docs/setup/scripts/check-plan-bootstrapping.expected"
@@ -39,8 +42,8 @@ var (
 
 	// bootstrapLocals は、メンバーのアカウントへ入る provider が読む local。
 	bootstrapLocals = []string{"bootstrap_session_kind", "bootstrap_role", "bootstrap_role_arns", "bootstrap_session_names", "member_break_glass_arns"}
-	// closingStatements は、Prod のアカウントの立ち上げを閉じる変更が、予告なしで当てる文。
-	closingStatements = []string{"DenyUnusedRegions", "DenyOrganizationAccountAccessRole"}
+	// closingStatements は、Prod のアカウントの立ち上げを閉じる変更が、予告なしで当てる文。鍵は policy の名前。
+	closingStatements = map[string]string{"deny-enable-region": "DenyUnusedRegions", "deny-bootstrap-role": "DenyOrganizationAccountAccessRole"}
 )
 
 // runStage は、メンバーの env を1つ足す段の変更を作業ツリーに作ります。始める条件を満たさなければ、何も書きません。
@@ -365,6 +368,10 @@ func bootstrapProblems(t *tree, _ string) ([]string, error) {
 		}
 
 		for _, b := range body.Blocks {
+			if b.Type == "data" && len(b.Labels) == 2 && b.Labels[0] == bootstrapSessionData {
+				bad = append(bad, fmt.Sprintf("%s に data.%s.%s が残っています", f, b.Labels[0], b.Labels[1]))
+			}
+
 			for _, name := range bootstrapLocals {
 				if _, ok := b.Body.Attributes[name]; ok && b.Type == "locals" {
 					bad = append(bad, fmt.Sprintf("%s に local.%s が残っています", f, name))
@@ -380,12 +387,12 @@ func bootstrapProblems(t *tree, _ string) ([]string, error) {
 func importProblems(t *tree, _ string) ([]string, error) {
 	var bad []string
 
+	dirs := make([]string, 0, len(pendingenvs.Members()))
 	for _, env := range pendingenvs.Members() {
-		f := "env/" + env + "/identity/imports.tf"
-		if !t.tracked[f] {
-			continue
-		}
+		dirs = append(dirs, "env/"+env+"/identity")
+	}
 
+	for _, f := range t.files(func(f string) bool { return strings.HasSuffix(f, ".tf") && slices.Contains(dirs, path.Dir(f)) }) {
 		src, err := t.read(f)
 		if err != nil {
 			return nil, err
@@ -426,7 +433,7 @@ func policyProblems(t *tree, _ string) ([]string, error) {
 
 	var decl struct {
 		Plan struct {
-			Executor  *string `json:"bootstrap_executor_user_name"`
+			Executor  json.RawMessage `json:"bootstrap_executor_user_name"`
 			Protected struct {
 				Allow map[string][]struct {
 					Address string `json:"address"`
@@ -434,6 +441,7 @@ func policyProblems(t *tree, _ string) ([]string, error) {
 			} `json:"stateful_protection"`
 			Baseline struct {
 				Exceptions []struct {
+					Policy    string `json:"policy"`
 					Statement string `json:"statement"`
 				} `json:"prod_without_preview"`
 			} `json:"organization_baseline"`
@@ -445,7 +453,8 @@ func policyProblems(t *tree, _ string) ([]string, error) {
 
 	var bad []string
 
-	if decl.Plan.Executor != nil {
+	// 鍵の無い宣言も、値を戻し終えていない。
+	if string(decl.Plan.Executor) != "null" {
 		bad = append(bad, fmt.Sprintf("%s の %s が null ではありません", policyDeclFile, executorKey))
 	}
 
@@ -460,8 +469,8 @@ func policyProblems(t *tree, _ string) ([]string, error) {
 	}
 
 	for _, e := range decl.Plan.Baseline.Exceptions {
-		if slices.Contains(closingStatements, e.Statement) {
-			bad = append(bad, fmt.Sprintf("%s の organization_baseline.prod_without_preview に %s が残っています", policyDeclFile, e.Statement))
+		if closingStatements[e.Policy] == e.Statement && e.Statement != "" {
+			bad = append(bad, fmt.Sprintf("%s の organization_baseline.prod_without_preview に %s の %s が残っています", policyDeclFile, e.Policy, e.Statement))
 		}
 	}
 

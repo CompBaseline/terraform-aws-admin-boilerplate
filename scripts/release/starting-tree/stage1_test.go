@@ -391,6 +391,7 @@ func Test_bootstrapProblems(t *testing.T) {
 		want   string
 	}{
 		"provider のテストが残る木":               {appended(bootstrapProvidersTest, "run \"x\" {}\n"), bootstrapProvidersTest},
+		"provider の data source が残る木":     {appended(adminIdentityDir+"providers.tf", "data \"aws_iam_session_context\" \"current\" {\n  arn = \"x\"\n}\n"), "data.aws_iam_session_context.current"},
 		"立ち上げの間の期待する plan が残る木":           {appended(bootstrappingPlanFile, "x\n"), bootstrappingPlanFile},
 		"main.tf に provider の local が残る木": {appended(adminIdentity, "locals {\n  member_break_glass_arns = {}\n}\n"), "local.member_break_glass_arns"},
 	}
@@ -413,9 +414,10 @@ func Test_importProblems(t *testing.T) {
 		change changeTree
 		want   string
 	}{
-		"切り替えが true のままの木":   {appended(file, "variable \"import_bootstrap\" {\n  default = true\n}\n"), "default が false ではありません"},
-		"切り替えの default が式の木": {appended(file, "variable \"import_bootstrap\" {\n  default = local.x\n}\n"), "default が false ではありません"},
-		"切り替えに default が無い木": {appended(file, "variable \"import_bootstrap\" {}\n"), "default がありません"},
+		"切り替えが true のままの木":         {appended(file, "variable \"import_bootstrap\" {\n  default = true\n}\n"), "default が false ではありません"},
+		"切り替えの default が式の木":       {appended(file, "variable \"import_bootstrap\" {\n  default = local.x\n}\n"), "default が false ではありません"},
+		"別の .tf の切り替えが true のままの木": {appended("env/log-archive/identity/variables.tf", "variable \"import_bootstrap\" {\n  default = true\n}\n"), "variables.tf の variable import_bootstrap"},
+		"切り替えに default が無い木":       {appended(file, "variable \"import_bootstrap\" {}\n"), "default がありません"},
 	})
 
 	t.Run("false に戻した切り替えと、別の variable の true では所見が無い", func(t *testing.T) {
@@ -440,14 +442,23 @@ func Test_policyProblems(t *testing.T) {
 	}{
 		"実行者の名前が残る木":       {replaced(policyDeclFile, `"bootstrap_executor_user_name": null`, `"bootstrap_executor_user_name": "x"`), executorKey},
 		"手放しの許可が残る木":       {declared(`"stateful_protection": {"allow": {"admin-identity": [{"address": "module.state_backend_log_archive.module.s3.x"}]}}`), "module.state_backend_log_archive.module.s3.x"},
-		"region の文の例外が残る木": {declared(`"organization_baseline": {"prod_without_preview": [{"statement": "DenyUnusedRegions"}]}`), "DenyUnusedRegions"},
-		"role の文の例外が残る木":   {declared(`"organization_baseline": {"prod_without_preview": [{"statement": "DenyOrganizationAccountAccessRole"}]}`), "DenyOrganizationAccountAccessRole"},
+		"region の文の例外が残る木": {declared(`"organization_baseline": {"prod_without_preview": [{"policy": "deny-enable-region", "statement": "DenyUnusedRegions"}]}`), "DenyUnusedRegions"},
+		"role の文の例外が残る木":   {declared(`"organization_baseline": {"prod_without_preview": [{"policy": "deny-bootstrap-role", "statement": "DenyOrganizationAccountAccessRole"}]}`), "DenyOrganizationAccountAccessRole"},
+	})
+
+	t.Run("実行者の名前の鍵が無ければ、null と読まずに名指す", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := policyProblems(opened(t, map[string]string{policyDeclFile: `{"policy_plan": {}}`}), "dev")
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0], executorKey)
 	})
 
 	t.Run("立ち上げと関わりの無い許可と例外では所見が無い", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := policyProblems(opened(t, map[string]string{policyDeclFile: `{"policy_plan": {"bootstrap_executor_user_name": null, "stateful_protection": {"allow": {"admin-identity": [{"address": "module.state_backend.x"}], "env-admin": [{"address": "module.state_backend_dev.x"}]}}, "organization_baseline": {"prod_without_preview": [{"statement": "DenyOther"}]}}}`}), "dev")
+		got, err := policyProblems(opened(t, map[string]string{policyDeclFile: `{"policy_plan": {"bootstrap_executor_user_name": null, "stateful_protection": {"allow": {"admin-identity": [{"address": "module.state_backend.x"}], "env-admin": [{"address": "module.state_backend_dev.x"}]}}, "organization_baseline": {"prod_without_preview": [{"policy": "deny-enable-region", "statement": "DenyOther"}, {"policy": "deny-other", "statement": "DenyUnusedRegions"}, {"policy": "deny-other", "statement": ""}]}}}`}), "dev")
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})

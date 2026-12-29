@@ -765,6 +765,9 @@ jobs:
             "+    error_message = \"管理アカウントの identity root が立ち上げに入れるのは ${TARGET} だけです（ほかのメンバーアカウントは閉じたまま）。\"")
           got=$(git -c core.quotePath=false diff --no-ext-diff --no-color --unified=0 | grep '^[-+]')
           if [ "$got" != "$want" ]; then echo "::error::変わった行が、段1 の行ではありません: $got"; exit 1; fi
+          # mode だけの変更と binary の差分は、行に出ない。
+          files=$(printf '%s\n' docs/setup/scripts/check-plan.expected env/admin/identity/main.tf env/admin/identity/tests/imports.tftest.hcl)
+          if [ "$(git diff --name-only)" != "$files" ] || [ -n "$(git diff --summary)" ]; then echo "::error::変わったファイルか mode が、段1 のものではありません"; git diff --raw; exit 1; fi
           if [ -n "$(git ls-files --others --exclude-standard)" ]; then echo "::error::追跡していないファイルが在ります"; exit 1; fi
           git add -A
         shell: bash
@@ -966,6 +969,9 @@ jobs:
             "+    error_message = \"管理アカウントの identity root が立ち上げに入れるのは ${TARGET} だけです（ほかのメンバーアカウントは閉じたまま）。\"")
           got=$(git -c core.quotePath=false diff --no-ext-diff --no-color --unified=0 | grep '^[-+]')
           if [ "$got" != "$want" ]; then echo "::error::変わった行が、段1 の行ではありません: $got"; exit 1; fi
+          # mode だけの変更と binary の差分は、行に出ない。
+          files=$(printf '%s\n' docs/setup/scripts/check-plan.expected env/admin/identity/main.tf env/admin/identity/tests/imports.tftest.hcl)
+          if [ "$(git diff --name-only)" != "$files" ] || [ -n "$(git diff --summary)" ]; then echo "::error::変わったファイルか mode が、段1 のものではありません"; git diff --raw; exit 1; fi
           if [ -n "$(git ls-files --others --exclude-standard)" ]; then echo "::error::追跡していないファイルが在ります"; exit 1; fi
           git add -A
         shell: bash
