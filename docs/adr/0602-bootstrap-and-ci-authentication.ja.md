@@ -357,7 +357,7 @@ identity root の apply がその2つを宣言の形へ戻した後に、残り�
 - Contract Test: bootstrap の use-case の公開 variable / output の schema
 - Policy Test（発火側の role を持つ use-case の Policy Test）: 発火側の role の信頼条件が、決定14 の第1項の形を完全一致で持ち、ワイルドカードを含まないこと（決定19）
 - Policy Test（`deployment-identity` の Policy Test。未配線）: 決定20 の4つの role の信頼条件が決定21 の完全一致でワイルドカードを含まないこと、backend の role と資源の role だけが同じ apply の environment を信頼し、ほかの role がそれぞれ別の environment を信頼すること、4つの role それぞれへの役割の boundary の付与、boundary の Allow と Deny、用途ごとの boundary の ARN を条件に IAM role を作成・変更できるのが資源の role だけであること（決定20-22）
-- 運用機構（`make check-plan-expected`）: 段2-4 の期待値（`docs/setup/scripts/check-plan.expected`）と、条件ごとの期待値（`docs/setup/scripts/check-plan-*.expected` の在るもの。立ち上げの中のメンバーアカウントの分と、IAM Identity Center の分）を合わせたものが、管理アカウントの identity root の mock の plan と、import と追加の address の集合で一致すること（決定1・8）。実 plan との突合は段2 の手順が持ち、`check-plan.expected` だけを読む
+- 運用機構（`make check-plan-expected`）: 段2-4 の期待値（`docs/setup/scripts/check-plan.expected`）と、条件ごとの期待値（`docs/setup/scripts/check-plan-*.expected`。立ち上げの中のメンバーアカウントの分は、在るとき。IAM Identity Center の分は、その root の `identity_center_enabled` が `true` のとき）を合わせたものが、管理アカウントの identity root の mock の plan と、import と追加の address の集合で一致すること（決定1・8）。実 plan との突合は段2 の手順が持ち、`check-plan.expected` だけを読む
 - 運用機構（`make setup-bootstrap-check-account`）: 管理アカウントの identity root の木が、立ち上げの中のメンバーアカウントを持たないこと（`organization-baseline` の `bootstrapping` が空で、どの provider も module の出力を参照しないこと）（決定8）
 - 手順: 段2 の完了条件（決定8）は、それ自体が検証である。plan が決定8 の条件を満たさない限り段3 へ進まない
 
