@@ -148,6 +148,49 @@ func Read(fsys fs.FS, d Decl) ([]Target, int, error) {
 	return targets, files, nil
 }
 
+// NotStarted は、払い出しの始まっていないメンバーの env を、名前の順に返す。管理アカウントの identity root（読み方と誤りは
+// [Read] と同じ）が、その env の一時の module か removed block を1つでも持つ env である（state-backend/ADR-0002 決定10）。組が
+// 欠けることと、一時の module が bootstrapping に無いことは、root の検査（conftest/hcl/root）が落とす。
+func NotStarted(fsys fs.FS, d Decl) ([]string, error) {
+	targets, _, err := Read(fsys, d)
+	if err != nil {
+		return nil, err
+	}
+	envs, err := memberEnvs(fsys, d.ManagementEnv)
+	if err != nil {
+		return nil, err
+	}
+	found := []string{}
+	for _, t := range targets {
+		found = append(found, t.Env)
+	}
+	files, err := fs.Glob(fsys, path.Join(cientry.RootIdentity.Dir(d.ManagementEnv), "*.tf"))
+	if err != nil {
+		return nil, xerrors.Wrapf(ErrInput, "管理アカウントの identity root: %v", err)
+	}
+	for _, file := range files {
+		_, body, err := parseFile(fsys, file)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range body.Blocks {
+			if b.Type != "module" || len(b.Labels) != 1 {
+				continue
+			}
+			t, n := resolve(b.Labels[0], d.Usecases, envs)
+			if n > 1 {
+				return nil, xerrors.Wrapf(ErrInput, "%s:%d: module.%s が、ユースケースと env の %d 組に読めます", file, b.TypeRange.Start.Line, b.Labels[0], n)
+			}
+			if n == 1 {
+				found = append(found, t.Env)
+			}
+		}
+	}
+	slices.Sort(found)
+
+	return slices.Compact(found), nil
+}
+
 func memberEnvs(fsys fs.FS, management string) ([]string, error) {
 	matches, err := fs.Glob(fsys, "env/*/identity/*.tf")
 	if err != nil {
@@ -164,18 +207,27 @@ func memberEnvs(fsys fs.FS, management string) ([]string, error) {
 	return envs, nil
 }
 
-func readFile(fsys fs.FS, file string, d Decl, envs []string) ([]Target, error) {
+func parseFile(fsys fs.FS, file string) ([]byte, *hclsyntax.Body, error) {
 	raw, err := fs.ReadFile(fsys, file)
 	if err != nil {
-		return nil, xerrors.Wrapf(ErrInput, inputErrFormat, file, err)
+		return nil, nil, xerrors.Wrapf(ErrInput, inputErrFormat, file, err)
 	}
 	f, diags := hclsyntax.ParseConfig(raw, file, hcl.InitialPos)
 	if diags.HasErrors() {
-		return nil, xerrors.Wrapf(ErrInput, "%s: %s", file, diags.Error())
+		return nil, nil, xerrors.Wrapf(ErrInput, "%s: %s", file, diags.Error())
 	}
 	body, ok := f.Body.(*hclsyntax.Body)
 	if !ok {
-		return nil, xerrors.Wrapf(ErrInput, "%s: HCL の本体ではありません", file)
+		return nil, nil, xerrors.Wrapf(ErrInput, "%s: HCL の本体ではありません", file)
+	}
+
+	return raw, body, nil
+}
+
+func readFile(fsys fs.FS, file string, d Decl, envs []string) ([]Target, error) {
+	raw, body, err := parseFile(fsys, file)
+	if err != nil {
+		return nil, err
 	}
 	var targets []Target
 	for _, b := range body.Blocks {

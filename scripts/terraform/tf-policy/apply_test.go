@@ -114,11 +114,13 @@ func Test_copyInputs(t *testing.T) {
 }
 
 var canaryOutputs = map[string]string{
-	"case-ok":        `[{"namespace":"plan.a","successes":1}]`,
-	"case-violation": `[{"namespace":"plan.a","successes":0,"failures":[{"msg":"[CANARY-A] a"}]}]`,
-	"case-env":       `[{"namespace":"plan.env_b","successes":0,"failures":[{"msg":"[CANARY-B] b"}]}]`,
-	"case-placed":    `[{"namespace":"plan.env_c","successes":1}]`,
-	"case-unplaced":  `[{"namespace":"plan.env_c","successes":0,"failures":[{"msg":"[CANARY-C] c"}]}]`,
+	"case-ok":            `[{"namespace":"plan.a","successes":1}]`,
+	"case-violation":     `[{"namespace":"plan.a","successes":0,"failures":[{"msg":"[CANARY-A] a"}]}]`,
+	"case-env":           `[{"namespace":"plan.env_b","successes":0,"failures":[{"msg":"[CANARY-B] b"}]}]`,
+	"case-placed":        `[{"namespace":"plan.env_c","successes":1}]`,
+	"case-unplaced":      `[{"namespace":"plan.env_c","successes":0,"failures":[{"msg":"[CANARY-C] c"}]}]`,
+	"case-provisioned":   `[{"namespace":"plan.env_d","successes":1}]`,
+	"case-unprovisioned": `[{"namespace":"plan.env_d","successes":0,"failures":[{"msg":"[CANARY-D] d"}]}]`,
 }
 
 // conftestTool は、起動した作業ディレクトリと段を got に足し、canary のケースの置き場ならその結果を、ほかの置き場なら
@@ -152,18 +154,21 @@ func Test_applyCanary(t *testing.T) {
 		var w bytes.Buffer
 		dir := filepath.Join(t.TempDir(), "canary")
 		require.NoError(t, applyCanary(dir, &w, conftestTool(t, &got, nil, nil)))
-		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":[]}}`, readText(t, filepath.Join(dir, "case-placed", "env.json")))
-		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":["canary"]}}`, readText(t, filepath.Join(dir, "case-unplaced", "env.json")))
-		assert.Equal(t, []string{"case-ok conftest", "case-violation conftest", "case-env conftest", "case-placed conftest", "case-unplaced conftest"}, got)
-		assert.Contains(t, w.String(), "✅ conftest は、一覧の package だけを評価し、違反のある入力で落ち、root の無い env の一覧を読む（5 ケース）")
+		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":[],"unprovisioned_envs":["canary"]}}`, readText(t, filepath.Join(dir, "case-placed", "env.json")))
+		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":["canary"],"unprovisioned_envs":[]}}`, readText(t, filepath.Join(dir, "case-unplaced", "env.json")))
+		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":["canary"],"unprovisioned_envs":[]}}`, readText(t, filepath.Join(dir, "case-provisioned", "env.json")))
+		assert.JSONEq(t, `{"policy_env":{"unplaced_envs":[],"unprovisioned_envs":["canary"]}}`, readText(t, filepath.Join(dir, "case-unprovisioned", "env.json")))
+		assert.Equal(t, []string{"case-ok conftest", "case-violation conftest", "case-env conftest", "case-placed conftest", "case-unplaced conftest", "case-provisioned conftest", "case-unprovisioned conftest"}, got)
+		assert.Contains(t, w.String(), "✅ conftest は、一覧の package だけを評価し、違反のある入力で落ち、root の無い env と払い出しの始まっていない env の一覧を読む（7 ケース）")
 	})
 
 	// only は、出力を差し替えるケースの作業ディレクトリの名前。空なら全部。
 	for name, c := range map[string]struct{ only, out string }{
-		"一覧に無い package も評価した":   {"case-ok", `[{"namespace":"plan.a","successes":1},{"namespace":"plan.env_b","successes":1}]`},
-		"違反のある入力で違反を返さない":       {"case-violation", `[{"namespace":"plan.a","successes":1}]`},
-		"root の無い env の一覧が届かない": {"case-unplaced", `[{"namespace":"plan.env_c","successes":1}]`},
-		"結果が JSON でない":          {"", "x"},
+		"一覧に無い package も評価した":       {"case-ok", `[{"namespace":"plan.a","successes":1},{"namespace":"plan.env_b","successes":1}]`},
+		"違反のある入力で違反を返さない":           {"case-violation", `[{"namespace":"plan.a","successes":1}]`},
+		"root の無い env の一覧が届かない":     {"case-unplaced", `[{"namespace":"plan.env_c","successes":1}]`},
+		"払い出しの始まっていない env の一覧が届かない": {"case-unprovisioned", `[{"namespace":"plan.env_d","successes":1}]`},
+		"結果が JSON でない":              {"", "x"},
 	} {
 		t.Run(name+"なら errCanary", func(t *testing.T) {
 			t.Parallel()
@@ -197,7 +202,7 @@ func Test_runApply(t *testing.T) {
 		root := tree(t, map[string]string{
 			"run/inputs/a.json": `{"r":1}`, "run/namespaces.txt": "plan.a\nplan.input\n",
 			"run/env/inputs/env-admin-identity.json": `{"e":1}`, "run/env/namespaces.txt": "plan.env_x\n",
-			"d.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON, "l.json": "L", "s.json": "S",
+			"d.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON, "env/admin/identity/main.tf": "", "l.json": "L", "s.json": "S",
 		})
 		return root, []string{
 			"-run", filepath.Join(root, "run"), "-policy", applyTree(t), "-decl", filepath.Join(root, "d.json"), "-layer", filepath.Join(root, "l.json"),
@@ -212,7 +217,7 @@ func Test_runApply(t *testing.T) {
 		var got []string
 		layouts := map[string]map[string]string{}
 		require.NoError(t, runApply(args, &bytes.Buffer{}, conftestTool(t, &got, layouts, outs), root))
-		assert.Equal(t, []string{"case-ok conftest", "case-violation conftest", "case-env conftest", "case-placed conftest", "case-unplaced conftest", "reference conftest", "env conftest"}, got)
+		assert.Equal(t, []string{"case-ok conftest", "case-violation conftest", "case-env conftest", "case-placed conftest", "case-unplaced conftest", "case-provisioned conftest", "case-unprovisioned conftest", "reference conftest", "env conftest"}, got)
 		assert.ElementsMatch(t, []string{
 			".", "rego", "out", filepath.Join("out", "inputs"), filepath.Join("out", "inputs", "a.json"), filepath.Join("out", "provider-schema.json"),
 			"data.json", "layer.json", "env.json", filepath.Join("rego", "a.rego"), filepath.Join("rego", "lib"), filepath.Join("rego", "lib", "plan.rego"),
@@ -293,7 +298,7 @@ func Test_runApply(t *testing.T) {
 	}{
 		"宣言 pending_envs のファイルが無い":             {"conftest/hcl/root/decl.json", "", errRead},
 		"宣言 pending_envs の形が違う":                {"conftest/hcl/root/decl.json", `{"root_decl":{"pending_envs":[]}}`, errRead},
-		"root の無い env を宣言 pending_envs が名指さない": {"conftest/hcl/root/decl.json", `{"root_decl":{"pending_envs":["security","log-archive","stg","prd"]}}`, errFailed},
+		"root の無い env を宣言 pending_envs が名指さない": {"conftest/hcl/root/decl.json", `{"root_decl":{"management_env":"admin","usecases":{"state-backend":"bootstrap","deployment-identity":"bootstrap"},"pending_envs":["security","log-archive","stg","prd"]}}`, errFailed},
 		"root の在る env の片方の root だけが在る":         {"env/dev/identity/main.tf", "x", errRead},
 		"Policy の宣言が無い":                        {"d.json", "", errRead},
 		"Policy の宣言が JSON でない":                 {"d.json", "x", errRead},
@@ -319,13 +324,13 @@ func Test_runApply(t *testing.T) {
 		})
 	}
 
-	t.Run("root の無い env の名前を、reference と env の両方の配置に書く", func(t *testing.T) {
+	t.Run("root の無い env と払い出しの始まっていない env の名前を、reference と env の両方の配置に書く", func(t *testing.T) {
 		t.Parallel()
 		root, args := setup(t)
 		var got []string
 		require.NoError(t, runApply(args, &bytes.Buffer{}, conftestTool(t, &got, nil, outs), root))
 		for _, name := range []string{"reference", "env"} {
-			assert.JSONEq(t, `{"policy_env":{"unplaced_envs":["security","log-archive","dev","stg","prd"]}}`, readText(t, filepath.Join(root, "tmp", "w", name, "env.json")))
+			assert.JSONEq(t, `{"policy_env":{"unplaced_envs":["security","log-archive","dev","stg","prd"],"unprovisioned_envs":[]}}`, readText(t, filepath.Join(root, "tmp", "w", name, "env.json")))
 		}
 	})
 
