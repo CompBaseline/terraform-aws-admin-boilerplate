@@ -289,6 +289,15 @@ func Test_createDeployBranch(t *testing.T) {
 		})
 	}
 
+	t.Run("apply の入口の前に make の変数を置く木からも作る", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.recommit(t, applyFile, mustReplace(t, standupWorkflow, "make ci-apply-x-workload", "make RUNNER_MODE=host ci-apply-x-workload"))
+		_, f, err := create(t, s, "x", nil)
+		require.NoError(t, err)
+		assert.Len(t, f.writes(), 1)
+	})
+
 	t.Run("名指しの無い env は、GitHub に問わずに errNotBringingUp", func(t *testing.T) {
 		t.Parallel()
 		s := newStandup(t)

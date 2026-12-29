@@ -252,11 +252,14 @@ func Test_checkCreatedBranch_moving(t *testing.T) {
 		assert.Greater(t, last[createdPulls], last["GET /repos/o/r/git/ref/heads/main"])
 	})
 
-	t.Run("最後の Pull Request の読み直しだけが失敗しても、何も消さないよう出す", func(t *testing.T) {
+	t.Run("先頭が変わり、最後の Pull Request の読み直しが失敗すれば、消す順を出さず、何も消さないよう出す", func(t *testing.T) {
 		t.Parallel()
-		out, err := check(t, newCreatedRepo(t), map[string]fakeResponse{createdPulls: {status: http.StatusInternalServerError, body: `{}`}})
+		r := newCreatedRepo(t)
+		r.routes["GET /repos/o/r/git/ref/heads/main"] = ok(`{"object": {"sha": "` + other + `", "type": "commit"}}`)
+		out, err := check(t, r, map[string]fakeResponse{createdPulls: {status: http.StatusInternalServerError, body: `{}`}})
 		assertOnlySentinel(t, err, ghactions.ErrAPI)
 		assert.Contains(t, out, "ruleset もブランチも消さないでください")
+		assert.NotContains(t, out, "次の順に消して")
 	})
 
 	t.Run("Pull Request の一覧に無くても、消える前のブランチの記録に merge が在れば、作り直しを案内しない", func(t *testing.T) {

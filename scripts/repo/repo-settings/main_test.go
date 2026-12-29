@@ -264,6 +264,15 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "それ以外 0 件")
 		assert.Empty(t, f.writes())
 	})
+	t.Run("deploy-branch-runs は、手元で apply の workflow を改名しても、作成した commit の木の名前で run を数える", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		require.NoError(t, os.Rename(filepath.Join(r.root, applyFile), filepath.Join(r.root, ".github/workflows/renamed.yaml")))
+		_, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"deploy-branch-runs", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "✅")
+	})
 	t.Run("enable-workflows は -repo が無ければ errNoRepo", func(t *testing.T) {
 		t.Parallel()
 		require.ErrorIs(t, run([]string{"enable-workflows"}, fixedWD(t.TempDir()), githubClient{token: "t"}, &bytes.Buffer{}), errNoRepo)

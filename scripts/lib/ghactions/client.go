@@ -47,7 +47,7 @@ type HTTPGetter struct {
 	MaxBody  int64
 }
 
-// Get は、u を1回読み、本体と次の頁の URL を返します。200 でないか、次の頁の指定が在るのに読めなければ [ErrAPI]。
+// Get は、u を1回読み、本体と次の頁の URL を返します。200 でないか、次の頁の指定が読めないか2つ以上在れば [ErrAPI]。
 func (h HTTPGetter) Get(u string) ([]byte, string, error) {
 	ctx, cancel := context.WithDeadline(context.Background(), h.Deadline)
 	defer cancel()
@@ -79,7 +79,7 @@ func (h HTTPGetter) Get(u string) ([]byte, string, error) {
 	}
 	link := strings.Join(resp.Header.Values("Link"), ", ")
 	next := parseNext(link)
-	if next == "" && nextRel.MatchString(link) {
+	if n := len(nextRel.FindAllString(link, -1)); n > 1 || (n == 1 && next == "") {
 		return nil, "", xerrors.Wrapf(ErrAPI, "%s: 次の頁の指定を読めません: %q", u, link)
 	}
 	return body, next, nil

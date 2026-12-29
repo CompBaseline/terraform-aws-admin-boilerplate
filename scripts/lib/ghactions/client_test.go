@@ -66,6 +66,20 @@ func TestHTTPGetter_Get(t *testing.T) {
 		})
 	}
 
+	for _, first := range []string{`<https://x/3>; rel=next`, `<https://x/3>; rel="next"`} {
+		t.Run("次の頁の指定が、別の Link ヘッダーの "+first+" と2つ在れば、選ばずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Add("Link", first)
+				w.Header().Add("Link", `<https://x/2>; rel="next"`)
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			t.Cleanup(srv.Close)
+			_, _, err := HTTPGetter{Client: srv.Client(), Token: "tok", Deadline: time.Now().Add(time.Minute)}.Get(srv.URL)
+			require.ErrorIs(t, err, ErrAPI)
+		})
+	}
+
 	t.Run("2つ目の Link ヘッダーの次の頁を返す", func(t *testing.T) {
 		t.Parallel()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
