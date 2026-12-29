@@ -347,6 +347,7 @@ test_violation_landing_partly_placed_before_security if {
 		{"address": "module.audit_evidence.module.guardduty_landing.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}},
 		{"address": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["delete"], "after": null, "after_unknown": {}}},
 		{"address": "module.audit_evidence.module.guardduty_landing[0].data.aws_region.current", "mode": "data", "type": "aws_region", "change": {"actions": ["read"], "after": {}, "after_unknown": {}}},
+		{"address": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["no-op"], "after": {}, "after_unknown": {}}},
 		{"address": "module.audit_evidence[0].module.guardduty_landing[0].aws_s3_bucket.this", "type": "aws_s3_bucket"},
 		{"address": `module.audit_evidence["a]b"].module.guardduty_landing["c]\"d"].aws_s3_bucket.this`, "type": "aws_s3_bucket"},
 		{"type": "aws_s3_bucket"},
@@ -359,6 +360,18 @@ test_violation_landing_partly_placed_before_security if {
 			msgs := at_stage([file(d.log_archive_root, rcs)], [d.log_archive_root], ["security"])
 			fixture.has(sprintf("[PLAN-GDW-02] tmp/tf-policy/run/env/inputs/%s.json: %s が 0 件です", [d.log_archive_root, d.bucket_policy]), msgs)
 		}
+	}
+}
+
+# 送り手を置いていない段でも、受け手の plan の件数と形は照らす。
+test_violation_landing_input_shape_before_security if {
+	f := file(d.log_archive_root, [])
+	fixture.has(sprintf("[PLAN-GDW-00] 入力に root %s の plan が 2 件", [d.log_archive_root]), at_stage([f, f], [d.log_archive_root], ["security"]))
+	every patch in [
+		{"op": "replace", "path": "/contents/plan_format_version", "value": "0"},
+		{"op": "replace", "path": "/contents/resource_changes", "value": {}},
+	] {
+		fixture.has("[PLAN-GDW-00] ", at_stage([json.patch(f, [patch])], [d.log_archive_root], ["security"]))
 	}
 }
 

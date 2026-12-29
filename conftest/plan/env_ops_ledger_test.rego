@@ -669,6 +669,7 @@ test_violation_marked_declaration_with_ledger if {
 		{"address": "module.ops_ledger[0].module.ledger.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}},
 		{"address": "module.ops_ledger.module.ledger.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["delete"], "after": null, "after_unknown": {}}},
 		{"address": "module.ops_ledger.data.aws_region.current", "mode": "data", "type": "aws_region", "change": {"actions": ["read"], "after": {}, "after_unknown": {}}},
+		{"address": "module.ops_ledger.module.ledger.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["no-op"], "after": {}, "after_unknown": {}}},
 		{"address": `module.ops_ledger["a]b"].module.ledger.aws_s3_bucket.this`, "type": "aws_s3_bucket"},
 	] {
 		every rcs in [[elsewhere, rc], [rc, elsewhere]] {
@@ -682,6 +683,11 @@ placed_while_marked(what) := sprintf("[PLAN-OPL-00] %s: 宣言 ops_ledger が un
 test_violation_marked_declaration_reports_every_change if {
 	rcs := [bucket_rc("ci", bucket_name_of.ci), elsewhere, object_lock("local", ok_retention)]
 	marked_messages([file(d.root, rcs)]) == {placed_while_marked(rcs[0].address), placed_while_marked(rcs[2].address)}
+}
+
+test_pass_marked_declaration_while_root_unplaced if {
+	marked := json.patch(marked_plan(true), [{"op": "replace", "path": "/env_mock_roots", "value": {}}])
+	count(policy.deny) == 0 with input as [] with data.policy_plan as marked with data.policy_env as {"unplaced_envs": ["log-archive"]}
 }
 
 # 印は、宣言のほかの欄の照合を外さない。
