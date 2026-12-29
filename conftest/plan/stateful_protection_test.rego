@@ -1114,3 +1114,95 @@ test_violation_real_decl_has_no_allow_for_retirements if {
 		fixture.has(sprintf("[PLAN-STATE-01] tmp/ci-plan/admin-identity.json: 保護の対象 %s%s", [org_prefix, r.to]), msgs)
 	}
 }
+
+# --- 払い出した資源（PLAN-STATE-12） ---
+
+provisioned := data.policy_plan.service_provisioning.resources
+
+provisioned_roots := ["dev-identity", "stg-identity", "prd-identity"]
+
+# 型は address から読む。
+provisioned_type(address) := regex.find_n(`aws_[a-z0-9_]+`, address, 1)[0]
+
+provisioned_change(address, actions) := change(address, provisioned_type(address), actions)
+
+provisioned_msgs(root, rcs) := {m |
+	some m in stateful_protection.deny with input as plan_at(sprintf("tmp/ci-plan/%s.json", [root]), rcs)
+	contains(m, "[PLAN-STATE-12]")
+}
+
+provisioned_msg(root, address, verb) := sprintf("[PLAN-STATE-12] tmp/ci-plan/%s.json: サービス基盤のリポジトリへ払い出した %s を%sします。作り直さずに消す変更は通しません。許可の宣言（stateful_protection.allow）は、この規則に効きません", [root, address, verb])
+
+in_backend(address) if startswith(address, "module.state_backend.")
+
+provisioned_role := "module.deployment_identity.module.github_oidc.aws_iam_role.service[\"plan\"]"
+
+provisioned_bucket := "module.state_backend.module.service_backend[0].module.s3.aws_s3_bucket.this"
+
+test_violation_provisioned_all_deleted if {
+	count(provisioned) == 42
+	every root in provisioned_roots {
+		provisioned_msgs(root, [provisioned_change(a, ["delete"]) | some a in provisioned]) == {provisioned_msg(root, a, "削除") | some a in provisioned}
+	}
+}
+
+test_violation_provisioned_each_deleted_or_forgotten if {
+	every a in provisioned {
+		provisioned_msgs("dev-identity", [provisioned_change(a, ["delete"])]) == {provisioned_msg("dev-identity", a, "削除")}
+		provisioned_msgs("dev-identity", [provisioned_change(a, ["forget"])]) == {provisioned_msg("dev-identity", a, "管理から除外")}
+	}
+}
+
+# 片方の usecase の呼び出しだけを消した plan。
+test_violation_provisioned_one_usecase_removed if {
+	backend := {a | some a in provisioned; in_backend(a)}
+	identity := {a | some a in provisioned; not in_backend(a)}
+	every gone in [backend, identity] {
+		count(gone) > 0
+		rcs := array.concat([provisioned_change(a, ["delete"]) | some a in gone], [provisioned_change(a, ["no-op"]) | some a in provisioned; not a in gone])
+		provisioned_msgs("dev-identity", rcs) == {provisioned_msg("dev-identity", a, "削除") | some a in gone}
+	}
+}
+
+# 保護の対象の型の許可の宣言は、PLAN-STATE-01 だけを黙らせる。
+test_violation_provisioned_deleted_with_allow if {
+	d := object.union(data.policy_plan.stateful_protection, {"allow": {"dev-identity": [{"address": a, "reason": "払い出しをやめる"} | some a in provisioned]}})
+	msgs := stateful_protection.deny with input as plan_at("tmp/ci-plan/dev-identity.json", [provisioned_change(a, ["delete"]) | some a in provisioned]) with data.policy_plan.stateful_protection as d
+	msgs == {provisioned_msg("dev-identity", a, "削除") | some a in provisioned}
+}
+
+test_violation_provisioned_moved_and_removed if {
+	every actions, verb in {"delete": "削除", "forget": "管理から除外"} {
+		rc := object.union(provisioned_change("module.x.aws_iam_role.moved", [actions]), {"previous_address": provisioned_role})
+		provisioned_msgs("dev-identity", [rc]) == {provisioned_msg("dev-identity", "module.x.aws_iam_role.moved", verb)}
+	}
+}
+
+test_pass_provisioned_kept if {
+	every actions in [["no-op"], ["create"], ["update"], ["read"], ["delete", "create"], ["create", "delete"], ["create", "forget"]] {
+		provisioned_msgs("dev-identity", [provisioned_change(a, actions) | some a in provisioned]) == set()
+	}
+}
+
+# Bucket の置換は、この規則でなく保護の対象の型の規則が落とす。
+test_violation_provisioned_bucket_replaced if {
+	msgs := stateful_protection.deny with input as plan_at("tmp/ci-plan/dev-identity.json", [provisioned_change(provisioned_bucket, ["delete", "create"])])
+	fixture.has("[PLAN-STATE-01]", msgs)
+	not fixture.has("[PLAN-STATE-12]", msgs)
+}
+
+test_pass_other_resources_deleted if {
+	every a in ["module.deployment_identity.module.github_oidc.aws_iam_role.this[\"plan\"]", "module.deployment_identity.module.github_oidc.aws_iam_role.service[\"other\"]"] {
+		provisioned_msgs("dev-identity", [provisioned_change(a, ["delete"])]) == set()
+	}
+}
+
+test_violation_provisioned_declaration_shapes if {
+	message := "[PLAN-STATE-00] 宣言の policy_plan.service_provisioning.resources が、重複の無い address の空でない配列ではありません"
+	every v in [null, "module.x.aws_iam_role.x", {}, [], [""], [1], ["module.x.aws_iam_role.x", "module.x.aws_iam_role.x"]] {
+		msgs := stateful_protection.deny with input as fixture.plan([]) with data.policy_plan.service_provisioning as {"resources": v}
+		message in msgs
+	}
+	msgs := stateful_protection.deny with input as fixture.plan([]) with data.policy_plan as object.remove(data.policy_plan, ["service_provisioning"])
+	message in msgs
+}
