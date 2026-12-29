@@ -499,12 +499,13 @@ func Test_ciDriftTargetStep_bringingUp(t *testing.T) {
 		needs["drift-target-stg"] = needsJob{Result: "success", Outputs: map[string]string{"sha": commitSHA, "promoted-stg-identity": "false", "promoted-stg-workload": "false"}}
 		needs["drift-infra-code-gate-stg"] = needsJob{Result: "success"}
 		needs["drift-stg-identity"], needs["drift-stg-workload"] = needsJob{Result: "skipped"}, needsJob{Result: "skipped"}
-		f := reportFlow(t, needs, issuesJSON(t, reportIssue(t, "x")))
+		f := reportFlow(t, needs, issuesJSON(t, reportIssue(t, "<!-- drift-digest: "+digestA+" -->")))
 		writeRepo(t, f.d.root, map[string]string{cientry.Makefile: driftMakefile("admin-identity", "admin-workload", "stg-identity", "stg-workload")})
 		require.NoError(t, f.report())
 		assert.Equal(t, "keep", f.outputs()["state"])
 		assert.Equal(t, "drift", f.outputs()["notify"])
 		assert.Equal(t, "close", f.outputs()["mark-state"])
+		assert.Contains(t, f.outputs()["headline"], "解消")
 	})
 
 	t.Run("admin に印を付けた宣言は、git を起動せずに失敗する", func(t *testing.T) {
