@@ -68,21 +68,9 @@
 `env/<env>/identity` を足す Pull Request の CI の `plan-<env>-identity` が、取り込み（import）だけを示すことを確かめる。add と destroy は0、update は state の鍵（`module.state_backend.module.kms.aws_kms_key.this`）の1件だけである
 import が読み戻さない属性（`deletion_window_in_days` と `bypass_policy_lockout_safety_check`）を state に書くだけで、API を呼ばない（AWS Provider の source で確かめた見込み）。そのほかの update が出たら、merge せず原因を調べる。件数と address を Pull Request に書く（読み方は [bootstrap 手順書](bootstrap.md#read-the-plan-of-a-promotion-pull-request) の「昇格の Pull Request の plan を読む」）。add が1件でもあれば merge しない。とくに鍵の取り込みが欠けると、新しい鍵ができる。CI の段 `ci-bootstrap-close` が次を機械で止める（[ADR-0604](../adr/0604-state-split-by-apply-role.md) 決定6）。管理アカウントの `plan-admin-identity` は、管理アカウントの state のそのメンバーの構成物が `env/<env>/identity` の `import` block に書かれていなければ落ちる（resource の block の単位。`for_each` の import の instance の一部の欠けは見ない）。メンバーの identity root の plan と apply の入口は、state が構成物を1件も持たない間（取り込みの前）、作成か削除を含む plan で落ちる。取り込みの apply が途中で落ちて state が構成物の一部を持つと、残りの作成はこれでは止まらない。この件数の確認は、それらが見ない update の中身を読むために行う。
 
-`env/log-archive/identity/imports.tf` は、`deployment-identity` の audit-evidence の読み取りの policy（`<project>-log-archive-ci-apply-audit-evidence-read`）と、その apply と plan の role への2つの付与の `import` block を持たない。既に引き渡した log-archive では、この3つを log-archive の identity root の通常の apply が作る。新しいリポジトリで log-archive を立ち上げると、管理アカウントの立ち上げがこの3つを作るので、取り込みの Pull Request で次の3つの `import` block を足す（ID の組み方は `imports.tf` の `local.policy_arns` と `local.attachments` と同じ）。
+同じ Pull Request で、`env/<env>/identity/imports.tf` の変数 `import_bootstrap` の `default` を `true` にする。`import` block は `true` の間だけ働き、この段でほかの値なら `root-check`（`RT403`）が落とす。`import` block は、2つの module が払い出しの前に作る資源をすべて覆う。欠けたものが在るか、ID が違うか（state の鍵とその Key Policy は、ID をどこから引いたかを、その env の `tests/imports.tftest.hcl` が見る）、メンバーの root と管理アカウントの一時の module の address が揃わなければ、Policy の `plan.env_bootstrap_imports` がこの Pull Request を落とす。
 
-- `to = module.deployment_identity.module.github_oidc.aws_iam_policy.audit_evidence_read[0]`。`id` は policy の ARN `arn:<partition>:iam::<log-archive のアカウントの ID>:policy/<project>-log-archive-ci-apply-audit-evidence-read`
-- `to = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.audit_evidence_read[0]`。`id` は `<project>-log-archive-ci-apply/<上の policy の ARN>`
-- `to = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.plan_audit_evidence_read[0]`。`id` は `<project>-log-archive-ci-plan/<上の policy の ARN>`
-
-`imports.tf` は、GuardDuty の受けの Bucket の複製の alarm の2つの policy（`<project>-log-archive-ci-apply-audit-evidence-2`・`<project>-log-archive-ci-apply-audit-evidence-read-2`）と、その3つの付与の `import` block も持たない。この5つは、入力 `audit_evidence_sources.guardduty_finding_account_ids` が空でないときだけ作られる。管理アカウントの plan の state にこの5つが在れば、同じ取り込みの Pull Request で次の5つの `import` block も足す（ID の組み方は上と同じ）。無ければ足さない。
-
-- `to = module.deployment_identity.module.github_oidc.aws_iam_policy.audit_evidence_2[0]`。`id` は policy の ARN `arn:<partition>:iam::<log-archive のアカウントの ID>:policy/<project>-log-archive-ci-apply-audit-evidence-2`
-- `to = module.deployment_identity.module.github_oidc.aws_iam_policy.audit_evidence_read_2[0]`。`id` は policy の ARN `arn:<partition>:iam::<log-archive のアカウントの ID>:policy/<project>-log-archive-ci-apply-audit-evidence-read-2`
-- `to = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.audit_evidence_2[0]`。`id` は `<project>-log-archive-ci-apply/<-audit-evidence-2 の policy の ARN>`
-- `to = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.audit_evidence_read_2[0]`。`id` は `<project>-log-archive-ci-apply/<-audit-evidence-read-2 の policy の ARN>`
-- `to = module.deployment_identity.module.github_oidc.aws_iam_role_policy_attachment.plan_audit_evidence_read_2[0]`。`id` は `<project>-log-archive-ci-plan/<-audit-evidence-read-2 の policy の ARN>`
-
-管理アカウントが `removed` block（`destroy = false`）で手放す前に、管理アカウントの plan の state に上の3つ（在れば加えて5つ）が在ることと、メンバーの取り込みの plan がその同じ数の import を示すことを突き合わせ、Pull Request に書く。足りなければ、`ci-bootstrap-close` の管理アカウントの照合と、メンバーの取り込みの前の plan の照合（作成を含む plan を落とす）が止める。
+管理アカウントが `removed` block（`destroy = false`）で手放す前に、管理アカウントの plan の state に在るそのメンバーの資源の数と、メンバーの取り込みの plan が示す import の数が同じであることを突き合わせ、Pull Request に書く。足りなければ、`ci-bootstrap-close` の管理アカウントの照合と、メンバーの取り込みの前の plan の照合（作成を含む plan を落とす）が止める。
 
 その Pull Request の merge の後に、次を行う。`<env>` は立ち上げる env のそれぞれである。
 
@@ -116,6 +104,7 @@ import が読み戻さない属性（`deletion_window_in_days` と `bypass_polic
    - `bootstrapping` からそのアカウントの env を外す
    - そのアカウントの `module.state_backend_<env>`・`module.deployment_identity_<env>` を、`removed` block（`destroy = false`）に替える
    - そのアカウントの provider から `assume_role` を外し、alias だけを残す。`removed` の管理からの除外にも、state に記録した元の provider の設定が要る。除外はメンバーの API を呼ばないので、引き受けは要らない
+   - `env/<env>/identity/imports.tf` の変数 `import_bootstrap` の `default` を `false` に戻す。`true` の間は、`root-check`（`RT403`）がこの Pull Request を落とす
    - 立ち上げの中のアカウントが無くなるなら、立ち上げの provider の仕組み（`env/admin/identity/providers.tf` の `bootstrap_role_arns`・`bootstrap_session_names` と、`main.tf` の `member_break_glass_arns`）を使う先が無くなる。TFLint が未使用と報告するこの3つに、未使用の検出の抑止を、理由と、3 の後片付けで消すことを添えて付ける。`tests/bootstrap-providers.tftest.hcl` は、organization-baseline の出力を差し替えて立ち上げの中のアカウントを置き、分岐を見続ける
    - `conftest/plan/decl.json` の `state_backend.instances` の `admin-identity` から、そのアカウントの要素を消す。配列が空になるなら `admin-identity` のキーごと、`instances` が空になるなら `instances` ごと消す
    - `conftest/plan/decl.json` の `stateful_protection.allow` の `admin-identity`（形は [`conftest/plan/README.md`](../../conftest/plan/README.md) の `stateful_protection` の行）に、`removed` にした保護の型の resource の address と理由を足す。管理からの除外は、許可の宣言が無いと Policy Test（`plan.stateful_protection`）が落とす。閉じ終えた後の変更で、その項目を取り除く
