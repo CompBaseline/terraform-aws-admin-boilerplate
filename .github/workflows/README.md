@@ -158,6 +158,21 @@ and calls that set of checks without conditions (`if:`, `needs:`).
 - `secret-scan.yaml` scans the entire history on the schedule trigger and on manual dispatch.
   Failures of the weekly `secret-scan-schedule.yaml` reach the security channel
 
+### Starting tree
+
+A new organization starts from a tree that has only the management account. `make setup-starting-tree` makes that tree from the
+complete tree, and `starting-tree.yaml` runs the checks on the result: the checks of declarations and documents and the Go tests,
+`terraform validate`, `terraform test`, TFLint and the Security tools on the remaining roots, and the Policy Tests. On a tree that is not
+complete, there is nothing to make, so each job says so and skips the rest.
+
+The part `starting-tree-check` of `repo-lint` runs on every Pull Request into a line. It makes the tree in a temporary directory and compares it
+with a list of what must remain. The tool and the list share neither code nor declarations, so removing too much cannot also shrink what is expected.
+
+`starting-tree.yaml` is not required (`required: false` in `checks.json`), because it repeats the longest checks on a second tree. This gives up two things.
+
+- **It does not stop a merge.** On a Pull Request where it ran, do not merge until it has completed with success on the last head. `make ci-verdict` does not read it, so look at it separately
+- **It runs only for the paths in `checks.json`.** A change to a use case or a Policy that breaks only the starting tree is not noticed on its Pull Request. `workflow_dispatch` runs it on any ref
+
 ### Path to deploy branches
 
 The per-target `deploy-gate-<env>.yaml` (marker `# branch-set: deploy-env:<env>`) triggers on Pull Requests targeting the deploy branch of env `<env>`,
@@ -1092,6 +1107,7 @@ yet gets 15 minutes.
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | No measurement of a completed run (new). On the removed tree, runs the four Security tools in sequence in one job (`make iac-scan`) <!-- remover:line --> |
 | `iac-scan.yaml:iac-scan` | 40 | Runs Checkov, KICS and Semgrep in sequence. Computed as for `tf-lint` (4.4 + 2.8 + 3.2 minutes, margin 15 / 4.4). Each scan step is limited to 10 minutes, which leaves the rest of the job time to report |
 | `cooldown.yaml:cooldown` | 20 | Checks the tool versions and the Go modules in sequence. Computed as for `tf-lint` (2.1 + 2.0 minutes, margin 10 / 2.1) |
+| `starting-tree.yaml:declarations`, `starting-tree.yaml:terraform`, `starting-tree.yaml:policy` | 45 | No measurement of a completed run (new). Each makes the starting tree and then runs, on two roots instead of all, the scope of the checks that have 45 on the complete tree |
 | `trivy-secret.yaml:trivy-secret` | 15 | No measurable completed run (new) |
 | `image-scan.yaml:scan` | 45 | No measurable completed run (new). The go_tools stage installs nearly 20 tools with mise before building the image |
 | `image-scan.yaml:upload` | 10 | No measurable completed run (new). Only uploads SARIF |

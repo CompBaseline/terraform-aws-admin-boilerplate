@@ -1,0 +1,299 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"scripts/lib/pendingenvs"
+)
+
+// checkApplied は、道具を1回通した木 root で、完成の木のファイル name が、消えるべきなら消え、残るべきなら残るかを見る。
+func checkApplied(t *testing.T, root, name, body string) {
+	t.Helper()
+
+	got, err := os.ReadFile(filepath.Join(root, name)) //nolint:gosec // テストの木
+	member := slices.ContainsFunc(pendingenvs.Members(), func(e string) bool {
+		return strings.HasPrefix(name, "env/"+e+"/") || strings.HasSuffix(name, "-"+e+".yaml") || name == rulesetDir+branchOf[e]+".json"
+	})
+
+	if member || name == baselineTest {
+		require.ErrorIs(t, err, os.ErrNotExist, name)
+
+		return
+	}
+
+	require.NoError(t, err, name)
+
+	if name == "README.md" || strings.HasPrefix(name, "usecases/") || name == rulesetDir+"admin.json" {
+		assert.Equal(t, body, string(got), name)
+	}
+}
+
+func Test_run(t *testing.T) {
+	t.Parallel()
+
+	t.Run("完成の木から、メンバーの env の実体だけを外し、2回目は何も変えない", func(t *testing.T) {
+		t.Parallel()
+
+		files := completeFiles()
+		root := repo(t, files)
+
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"apply"}, root, runGit(root), &out))
+
+		for name, body := range files {
+			checkApplied(t, root, name, body)
+		}
+
+		for _, env := range pendingenvs.Members() {
+			assert.NoDirExists(t, filepath.Join(root, "env", env))
+		}
+
+		first := changedFiles(t, root)
+
+		// 1回目の変更を index に載せる前は、2回目を始めない。作り直しが、書きかけを上書きする。
+		require.ErrorIs(t, run([]string{"apply"}, root, runGit(root), &out), errDirty)
+		assert.Equal(t, first, changedFiles(t, root))
+
+		_, err := runGit(root)("add", "-A")
+		require.NoError(t, err)
+
+		tree := func() string {
+			out, err := runGit(root)("add", "-A")
+			require.NoError(t, err, out)
+			out, err = runGit(root)("write-tree")
+			require.NoError(t, err)
+
+			return out
+		}
+
+		before := tree()
+
+		require.NoError(t, run([]string{"apply"}, root, runGit(root), &out))
+		assert.Equal(t, before, tree())
+
+		identity, err := os.ReadFile(filepath.Join(root, "env/admin/identity/main.tf")) //nolint:gosec // テストの木
+		require.NoError(t, err)
+		assert.Contains(t, string(identity), "ops_ledger_key_lookup = false")
+		assert.Contains(t, out.String(), "外すものはありません")
+	})
+
+	t.Run("dry-run は計画を出し、何も書かない", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, completeFiles())
+
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"apply", "-dry-run"}, root, runGit(root), &out))
+		assert.Contains(t, out.String(), "消す:   env/dev/main.tf")
+		assert.Contains(t, out.String(), "変える: "+branchesFile)
+		assert.Empty(t, changedFiles(t, root))
+	})
+
+	for name, broken := range map[string]func(map[string]string){
+		"最後に読む egress の宣言が壊れている": func(f map[string]string) { f[".github/egress.toml"] = "[x\n" },
+		"外すブロックが2つ在る":            func(f map[string]string) { f[adminMain] += "module \"account_baseline\" {}\n" },
+		"知らない種類の workflow が在る":   func(f map[string]string) { f[workflowDir+"terraform-new-dev.yaml"] = "on: {}\n" },
+		"ruleset が足りない":          func(f map[string]string) { delete(f, rulesetDir+"develop.json") },
+		"JSON を読めない":             func(f map[string]string) { f[checksFile] = "{" },
+		"environment の行が1つ足りない": func(f map[string]string) {
+			f[environmentsFile] = strings.Replace(f[environmentsFile], "dev-ops-plan", "other", 1)
+		},
+	} {
+		t.Run(name+"なら、何も書かずに落ちる", func(t *testing.T) {
+			t.Parallel()
+
+			files := completeFiles()
+			broken(files)
+			root := repo(t, files)
+
+			err := run([]string{"apply"}, root, runGit(root), &bytes.Buffer{})
+			require.Error(t, err)
+			require.NotErrorIs(t, err, errWrite)
+			assert.Empty(t, changedFiles(t, root))
+		})
+	}
+
+	t.Run("追跡するファイルに変更が在れば、始めない", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, completeFiles())
+		require.NoError(t, os.WriteFile(filepath.Join(root, "README.md"), []byte("書きかけ"), 0o600))
+		require.ErrorIs(t, run([]string{"apply"}, root, runGit(root), &bytes.Buffer{}), errDirty)
+
+		got, err := os.ReadFile(filepath.Join(root, "README.md")) //nolint:gosec // テストの木
+		require.NoError(t, err)
+		assert.Equal(t, "書きかけ", string(got))
+	})
+
+	t.Run("書き込めなければ、何も消さずに errWrite と戻し方を返す", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, completeFiles())
+		dir := filepath.Join(root, "conftest/hcl/root")
+		require.NoError(t, os.Chmod(dir, 0o500))       //nolint:gosec // 書けないディレクトリを作る
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // 片付けられるように戻す
+
+		err := run([]string{"apply"}, root, runGit(root), &bytes.Buffer{})
+		require.ErrorIs(t, err, errWrite)
+		require.ErrorContains(t, err, restore)
+		assert.Empty(t, changedFiles(t, root))
+	})
+
+	for _, args := range [][]string{nil, {"check"}, {"apply", "x"}, {"apply", "-force"}} {
+		t.Run("引数 "+strings.Join(args, " ")+" は使い方を返す", func(t *testing.T) {
+			t.Parallel()
+			require.ErrorIs(t, run(args, t.TempDir(), nil, &bytes.Buffer{}), errUsage)
+		})
+	}
+
+	t.Run("段を決められなければ、何も書かずにその誤りを返す", func(t *testing.T) {
+		t.Parallel()
+		for name, c := range map[string]struct {
+			change func(map[string]string)
+			want   error
+		}{
+			"宣言が壊れている":           {func(f map[string]string) { f[pendingenvs.DeclFile] = "{" }, pendingenvs.ErrDecl},
+			"最後の env の root が片方": {func(f map[string]string) { delete(f, "env/prd/identity/main.tf") }, errState},
+		} {
+			files := completeFiles()
+			c.change(files)
+			root := repo(t, files)
+			require.ErrorIs(t, run([]string{"apply"}, root, runGit(root), &bytes.Buffer{}), c.want, name)
+			assert.Empty(t, changedFiles(t, root), name)
+		}
+	})
+}
+
+func Test_runGit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("起動した git の失敗を、引数を添えて返す", func(t *testing.T) {
+		t.Parallel()
+		_, err := runGit(t.TempDir())("rev-parse", "--verify", "無い")
+		require.ErrorContains(t, err, "rev-parse")
+	})
+}
+
+func Test_classify(t *testing.T) {
+	t.Parallel()
+
+	pending := func(envs string) string { return `{"root_decl":{"pending_envs":[` + envs + `]}}` }
+
+	for name, c := range map[string]struct {
+		change  func(map[string]string)
+		created bool
+		want    error
+	}{
+		"完成の木": {func(map[string]string) {}, false, nil},
+		"開始の木": {func(f map[string]string) {
+			dropPrefix(f, "env/security/", "env/log-archive/", "env/dev/", "env/stg/", "env/prd/")
+			f[pendingenvs.DeclFile] = pending(`"security","log-archive","dev","stg","prd"`)
+		}, true, nil},
+		"メンバーも管理アカウントも root の無い木": {func(f map[string]string) {
+			dropPrefix(f, "env/")
+			f[pendingenvs.DeclFile] = pending(`"security","log-archive","dev","stg","prd"`)
+		}, false, errState},
+		"途中の木": {func(f map[string]string) {
+			dropPrefix(f, "env/dev/")
+			f[pendingenvs.DeclFile] = pending(`"dev"`)
+		}, false, errState},
+		"印の無いまま root が欠けた木":  {func(f map[string]string) { dropPrefix(f, "env/dev/") }, false, errState},
+		"管理アカウントの root が無い木": {func(f map[string]string) { dropPrefix(f, "env/admin/identity/") }, false, errState},
+		"宣言を読めない木":           {func(f map[string]string) { f[pendingenvs.DeclFile] = "{" }, false, pendingenvs.ErrDecl},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			files := completeFiles()
+			c.change(files)
+
+			created, err := classify(repo(t, files))
+			require.ErrorIs(t, err, c.want)
+			assert.Equal(t, c.created, created)
+		})
+	}
+}
+
+func dropPrefix(f map[string]string, prefixes ...string) {
+	for name := range f {
+		if slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
+			delete(f, name)
+		}
+	}
+}
+
+func Test_rootDirs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("env の workload root と identity root を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"env/dev", "env/dev/identity"}, rootDirs("dev"))
+	})
+}
+
+func Test_haveRoots(t *testing.T) {
+	t.Parallel()
+
+	t.Run("名指した env の root の1つでも無ければ errState", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, map[string]string{"env/a/main.tf": "", "env/a/identity/main.tf": "", "env/b/main.tf": ""})
+		require.NoError(t, haveRoots(root, "a"))
+
+		err := haveRoots(root, "a", "b")
+		require.ErrorIs(t, err, errState)
+		assert.ErrorContains(t, err, "env/b/identity")
+	})
+}
+
+func Test_hasTerraform(t *testing.T) {
+	t.Parallel()
+
+	t.Run("直下に通常のファイルの .tf が在るときだけ真", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, map[string]string{"a/main.tf": "", "b/sub/main.tf": "", "c/x.md": ""})
+		assert.True(t, hasTerraform(root, "a"))
+		assert.False(t, hasTerraform(root, "b"))
+		assert.False(t, hasTerraform(root, "c"))
+		assert.False(t, hasTerraform(root, "無い"))
+	})
+
+	t.Run(".tf の名前のリンクとディレクトリは数えない", func(t *testing.T) {
+		t.Parallel()
+		root := repo(t, map[string]string{"a/dir.tf/x": "", "b/x.md": ""})
+		require.NoError(t, os.Symlink("x.md", filepath.Join(root, "b", "link.tf")))
+		assert.False(t, hasTerraform(root, "a"))
+		assert.False(t, hasTerraform(root, "b"))
+	})
+}
+
+func Test_plan(t *testing.T) {
+	t.Parallel()
+
+	t.Run("木の上でだけ決め、ディスクには書かない", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, completeFiles())
+		require.NoError(t, plan(tr))
+		assert.Contains(t, tr.edits, registryFile)
+		assert.True(t, tr.removed["env/prd/identity/main.tf"])
+		assert.Empty(t, changedFiles(t, tr.root))
+	})
+
+	t.Run("途中の段の失敗を返す", func(t *testing.T) {
+		t.Parallel()
+
+		files := completeFiles()
+		files[registryFile] = "package cientry\n"
+		require.ErrorIs(t, plan(opened(t, files)), errShape)
+	})
+}

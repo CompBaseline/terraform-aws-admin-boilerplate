@@ -137,6 +137,10 @@
             "mise.toml",
             "mise.lock"
           ]
+        },
+        {
+          "name": "starting-tree-check",
+          "paths": []
         }
       ]
     },
@@ -823,6 +827,19 @@
       "scope": "tree",
       "required": false,
       "removable": "make setup-remove-licensed が外す（SonarQube Cloud を使わないリポジトリ）"
+    },
+    {
+      "name": "starting-tree",
+      "workflow": "starting-tree.yaml",
+      "paths": [
+        ".github/workflows/starting-tree.yaml",
+        ".makefiles/github/operation/starting-tree.mk",
+        "env/admin/**",
+        "scripts/release/starting-tree/**",
+        "scripts/release/starting-tree-check/**"
+      ],
+      "scope": "tree",
+      "required": false
     },
     {
       "name": "trivy-fs",
