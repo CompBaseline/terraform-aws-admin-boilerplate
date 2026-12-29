@@ -521,6 +521,92 @@ deny contains msg if {
 	msg := sprintf("RT601 [立ち上げの段] %s は root が在り bootstrapping にありません。立ち上げが終わっているので、宣言 pending_envs から外す", [e])
 }
 
+# --- 立ち上げの段1〜4 の間だけの値 ---
+#
+# 管理アカウントの identity root の2つの local は、どのメンバーの root もまだ無い間だけ、立ち上げの値を持てる
+# （docs/setup/bootstrap.md 段1〜5）。identity_center_enabled の false は、Identity Center の permission set と割当を無くす。
+# bootstrap_executor_user_name の名前は、state の Bucket Policy の例外と report の鍵の管理者を足す（state-backend/ADR-0104 決定7）。
+
+stage_locals := {
+	"bootstrap_executor_user_name": "null か IAM user の名前の文字列",
+	"identity_center_enabled": "true か false",
+}
+
+stage_defs(n) := [a |
+	some b in hcl.tf_blocks(doc, "locals")
+	hcl.dir(b.file) == management_identity
+	not terraform_ignored(base_name(b.file))
+	some a in b.attributes
+	a.parent == -1
+	a.path == n
+]
+
+stage_value(n) := defs[0].expr.value if {
+	defs := stage_defs(n)
+	count(defs) == 1
+	hcl.is_literal(defs[0].expr)
+}
+
+stage_value_ok(n) if {
+	n == "identity_center_enabled"
+	is_boolean(stage_value(n))
+}
+
+stage_value_ok(n) if {
+	n == "bootstrap_executor_user_name"
+	is_null(stage_value(n))
+}
+
+stage_value_ok(n) if {
+	n == "bootstrap_executor_user_name"
+	is_string(stage_value(n))
+}
+
+# メンバーの root が1つも無く、メンバーの全部の立ち上げが終わっていない木。
+management_only if {
+	pending_envs == member_envs
+	every d in roots {
+		env_of(d) == management_env
+	}
+}
+
+deny contains msg if {
+	hcl.input_ok
+	management_identity in dirs
+	some n, _ in stage_locals
+	count(stage_defs(n)) != 1
+	msg := sprintf("RT602 [立ち上げの間だけの値] %s の locals に %s がちょうど1つではありません（%d 個）", [management_identity, n, count(stage_defs(n))])
+}
+
+deny contains msg if {
+	hcl.input_ok
+	management_identity in dirs
+	some n, want in stage_locals
+	count(stage_defs(n)) == 1
+	not stage_value_ok(n)
+	msg := sprintf("RT602 [立ち上げの間だけの値] %s の local.%s が、参照や関数の呼び出しを含まない %s ではありません", [management_identity, n, want])
+}
+
+deny contains msg if {
+	hcl.input_ok
+	stage_value("identity_center_enabled") == false
+	not management_only
+	msg := sprintf("RT602 [立ち上げの間だけの値] %s の local.identity_center_enabled が false です。false は、メンバーの root が1つも無く、宣言 pending_envs がメンバーの全部の間だけ → true にする", [management_identity])
+}
+
+executor_allowed if {
+	management_only
+	stage_value("identity_center_enabled") == false
+}
+
+deny contains msg if {
+	hcl.input_ok
+	stage_value_ok("bootstrap_executor_user_name")
+	stage_value("bootstrap_executor_user_name") != null
+	not executor_allowed
+	msg := sprintf("RT602 [立ち上げの間だけの値] %s の local.bootstrap_executor_user_name が null ではありません。名前を入れるのは、メンバーの root が1つも無く、宣言 pending_envs がメンバーの全部で、identity_center_enabled が false の間だけ → null にする", [management_identity])
+}
+
 # 後の env の立ち上げで、済んだ env の必須の呼び出しの検査を緩めないための境界。
 early_stage if {
 	pending_ok
