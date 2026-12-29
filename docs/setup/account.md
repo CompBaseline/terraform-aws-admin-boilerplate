@@ -24,7 +24,6 @@ The [management account runbook](admin.md#2-known-limitation-a-new-organization)
 - The first apply of security fails in the read right after it creates the organization trail, and leaves the trail tainted. The failure table of [`usecases/security-tooling/README.md`](../../usecases/security-tooling/README.md) holds the recovery
 - Steps 2 and 3 of [3.1 of the member account bootstrap runbook](member-bootstrap.md#31-before-merging-the-bootstrap-pull-request) do not create the deploy branch. The entry point creates only the branch of the env that `bringing_up_reviewers` names, and needs its approvers and both of its roots first
 - The Pull Request of step 2 of section 4 cannot pass. The CI plan reads the member account, but `admin` has to apply `bootstrapping` for that account first, and the runbook does not separate the two promotions. `root-check` also expects the management account's identity root to call `state-backend` and `deployment-identity` once each (`RT402`), and the member's modules are a second call
-- The import of an account's own root is incomplete. `env/<env>/identity/imports.tf` lists what the existing organization imported, and lacks resources that the modules create now, such as the three ops-migrate roles. Step 4 does not allow an addition
 - The first promotion of an account needs both of its roots in the deploy branch already ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 46), but steps 4 to 7 add the workload root after the identity root is promoted
 
 The order that resolves these is not decided yet.

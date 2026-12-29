@@ -1249,13 +1249,13 @@ test_violation_describer_without_delegation if {
 }
 
 test_pass_workload_root_create_plan if {
-	count(p.deny) == 0 with input as workload(workload_rcs)
+	count(p.deny) == 0 with input as workload(workload_rcs) with data.policy_plan as fixture.complete_plan
 }
 
 test_violation_workload_root_create_plan_document_unknown if {
 	u := json.patch(created_key_policy(archive, []), [{"op": "replace", "path": "/change/after", "value": {}}, {"op": "add", "path": "/change/after_unknown/policy", "value": true}])
 	rcs := array.concat([x | some x in workload_rcs; x.address != archive], [u])
-	fixture.has(sprintf("[PLAN-KMS-09] log-archive-workload.json: %s の policy が plan で決まらないか", [archive]), p.deny) with input as workload(rcs)
+	fixture.has(sprintf("[PLAN-KMS-09] log-archive-workload.json: %s の policy が plan で決まらないか", [archive]), p.deny) with input as workload(rcs) with data.policy_plan as fixture.complete_plan
 }
 
 # 宣言の鍵の名前や組の address が CI の plan のファイルとずれると、ここが落ちる。
@@ -1284,7 +1284,18 @@ test_violation_every_ops_notification_root_key_policy_absent if {
 test_violation_workload_root_key_policy_absent if {
 	every a in array.concat(workload_key_policies, [archive]) {
 		rcs := [x | some x in workload_rcs; x.address != a]
-		found := p.deny with input as workload(rcs)
+		found := p.deny with input as workload(rcs) with data.policy_plan as fixture.complete_plan
+		found == {sprintf("[PLAN-KMS-00] log-archive-workload: 宣言した Key Policy %s が入力にありません", [a])}
+	}
+}
+
+# 記録の Bucket を置く前の段でも、宣言に残る鍵の Key Policy の欠けは落ちる。
+test_workload_root_before_the_ledger if {
+	stage := fixture.before_ledger_plan
+	rcs := [x | some x in workload_rcs; not startswith(x.address, "module.ops_ledger.")]
+	count(p.deny) == 0 with input as workload(rcs) with data.policy_plan as stage
+	every a in [archive, "module.audit_evidence.module.access_log_key.aws_kms_key_policy.this", "module.ops_notification.module.kms.aws_kms_key_policy.this"] {
+		found := p.deny with input as workload([x | some x in rcs; x.address != a]) with data.policy_plan as stage
 		found == {sprintf("[PLAN-KMS-00] log-archive-workload: 宣言した Key Policy %s が入力にありません", [a])}
 	}
 }
@@ -1292,7 +1303,7 @@ test_violation_workload_root_key_policy_absent if {
 test_violation_workload_root_key_policy_forgotten if {
 	f := json.patch(created_key_policy(archive, [own_root]), [{"op": "replace", "path": "/change/actions", "value": ["forget"]}])
 	rcs := array.concat([x | some x in workload_rcs; x.address != archive], [f])
-	fixture.has(sprintf("[PLAN-KMS-00] log-archive-workload: 宣言した Key Policy %s が入力にありません", [archive]), p.deny) with input as workload(rcs)
+	fixture.has(sprintf("[PLAN-KMS-00] log-archive-workload: 宣言した Key Policy %s が入力にありません", [archive]), p.deny) with input as workload(rcs) with data.policy_plan as fixture.complete_plan
 }
 
 # 宣言の名前と CI のファイルの名前がずれれば、宣言の無い root として state の鍵の Key Policy を求める。
@@ -1303,12 +1314,12 @@ test_violation_workload_root_name_mismatch if {
 }
 
 test_pass_workload_root_name_in_a_directory if {
-	count(p.deny) == 0 with input as [file("tmp/ci/policy/log-archive-workload.json", workload_rcs)]
+	count(p.deny) == 0 with input as [file("tmp/ci/policy/log-archive-workload.json", workload_rcs)] with data.policy_plan as fixture.complete_plan
 }
 
 # workload root と宣言の無い root を合わせた入力は、宣言の無い root の側で state の鍵を求める。
 test_violation_workload_root_with_other_root if {
-	found := p.deny with input as [file("log-archive-workload.json", workload_rcs), file("admin-identity.json", [])]
+	found := p.deny with input as [file("log-archive-workload.json", workload_rcs), file("admin-identity.json", [])] with data.policy_plan as fixture.complete_plan
 	fixture.has("[PLAN-KMS-00] 宣言した state の鍵の Key Policy", found)
 }
 

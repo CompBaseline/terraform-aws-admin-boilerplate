@@ -26,7 +26,6 @@
 - security の最初の apply が、組織の trail を作った直後の読み取りで落ち、trail を taint で残す。回復は [`usecases/security-tooling/README.md`](../../usecases/security-tooling/README.md) の失敗の表が持つ
 - [メンバーアカウントの立ち上げの手順書の 3.1](member-bootstrap.md#31-before-merging-the-bootstrap-pull-request) の手順2 と 3 では、デプロイブランチを作れない。入口が作るのは `bringing_up_reviewers` が名指す env のブランチだけで、先にその承認者と両方の root を要る
 - 4 の手順2 の Pull Request が通らない。CI の plan はメンバーアカウントを読むが、その前に、そのアカウントの `bootstrapping` を `admin` で apply しておく必要があり、手順書は2つの昇格を分けていない。加えて `root-check` は、管理アカウントの identity root が `state-backend` と `deployment-identity` を1回ずつ呼ぶことを求め（`RT402`）、メンバーの module は2回目の呼び出しになる
-- アカウント自身の root への取り込みが足りない。`env/<env>/identity/imports.tf` は、いまの組織が取り込んだものの一覧で、module がいま作る資源のうち、ops-migrate の3つの role などを欠く。手順4 は追加を1つも許さない
 - アカウントの最初の昇格には、そのデプロイブランチに両方の root が既に在る必要がある（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定46）。手順4〜7 は、identity root を昇格した後に workload root を足す
 
 これらを解く順は、まだ決まっていない。

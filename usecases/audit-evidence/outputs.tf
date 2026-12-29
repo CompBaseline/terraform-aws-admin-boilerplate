@@ -1,5 +1,5 @@
 output "bucket_name" {
-  description = "証跡を保管する Bucket の名前。組織の trail の s3_bucket_name に渡す。Config の配信先は config_bucket_name。Object Lock の既定の保持と Bucket Policy の後に決まる。"
+  description = "証跡を保管する Bucket の名前。組織の trail の s3_bucket_name に渡す。Config の配信先は config_bucket_name。値は plan で決まり、参照する resource は Object Lock の既定の保持と Bucket Policy の後に作られる。"
   value       = module.archive.bucket_name
 }
 

@@ -1,4 +1,8 @@
 # mock の provider からは import できないので、import の取り込み先を override する。ID は locals の値で見る。
+variables {
+  import_bootstrap = true
+}
+
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "111111111111" }
@@ -282,6 +286,9 @@ run "iam_import_ids" {
       apply_identity  = "tabp-security-ci-apply-identity"
       unlock_identity = "tabp-security-ci-unlock-identity"
       unlock          = "tabp-security-ci-unlock"
+      ops_plan        = "tabp-security-ci-ops-plan"
+      ops_apply       = "tabp-security-ci-ops-apply"
+      ops_verify      = "tabp-security-ci-ops-verify"
     }
     error_message = "取り込む role の名前が、deployment-identity の命名と一致しません。"
   }
@@ -323,6 +330,17 @@ run "state_key_id_from_alias" {
   assert {
     condition     = data.aws_kms_alias.state.name == "alias/tabp-security-tfstate" && data.aws_kms_alias.state.target_key_id == "1234abcd-12ab-34cd-56ef-1234567890ab"
     error_message = "鍵の ID を、state の鍵の alias の data source から取っていません。"
+  }
+
+  # mock の data source はどの alias にも同じ ID を返すので、import がどこから ID を引くかは字面で見る。取り込み先の行も1つに限り、コメントに残した行で通らないようにする。
+  # 構成の値を1つも参照しない assert は init が断るので、alias の値も見る。
+  assert {
+    condition = data.aws_kms_alias.state.target_key_id != null && alltrue([
+      for r in ["aws_kms_key", "aws_kms_key_policy"] :
+      length(regexall("(?m)^  to += module\\.state_backend\\.module\\.kms\\.${r}\\.this\n  id += data\\.aws_kms_alias\\.state\\.target_key_id$", file("imports.tf"))) == 1 &&
+      length(regexall("(?m)^\\s*to\\s*=\\s*module\\.state_backend\\.module\\.kms\\.${r}\\.this\\b", file("imports.tf"))) == 1
+    ])
+    error_message = "鍵と Key Policy の import の ID が、state の鍵の alias の data source を参照していません。"
   }
 }
 

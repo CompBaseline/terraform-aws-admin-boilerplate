@@ -328,10 +328,83 @@ test_violation_malformed_declaration_while_neither_placed if {
 test_only_log_archive_placed if {
 	roots := [d.log_archive_root]
 	count(at_stage([file(d.log_archive_root, [ok_policy])], roots, ["security"])) == 0
-	fixture.has("[PLAN-GDW-02]", at_stage([file(d.log_archive_root, [])], roots, ["security"]))
 	wrong := bucket_policy([location, write_statement({"StringEquals": {"aws:SourceAccount": "other", "aws:SourceArn": d.source_arns}})])
 	fixture.has("[PLAN-GDW-02]", at_stage([file(d.log_archive_root, [wrong])], roots, ["security"]))
 	fixture.has(sprintf("[PLAN-GDW-00] 入力に root %s の plan が 0 件", [d.log_archive_root]), at_stage([], roots, ["security"]))
+}
+
+elsewhere := {"address": "module.audit_evidence.module.archive.aws_s3_bucket_policy.this", "type": "aws_s3_bucket_policy", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}}
+
+# 受けの module の外に在る変更の、address の形。
+outside_shapes := [
+	{"address": `module.audit_evidence["a]b"].module.archive[0].aws_s3_bucket.this["c.d"]`, "type": "aws_s3_bucket"},
+	{"address": "module.audit_evidence.data.aws_region.current", "mode": "data", "type": "aws_region"},
+	{"address": "module.別名·x.data.aws_region.current", "mode": "data", "type": "aws_region"},
+	{"address": `module.audit_evidence["a]\"b\\"].module.archive.aws_s3_bucket.this`, "type": "aws_s3_bucket"},
+	{"address": "aws_s3_bucket.this", "deposed": "00000000", "type": "aws_s3_bucket", "change": {"actions": ["delete"]}},
+]
+
+test_pass_landing_not_placed_before_security if {
+	every rcs in [[], [elsewhere], outside_shapes] {
+		count(at_stage([file(d.log_archive_root, rcs)], [d.log_archive_root], ["security"])) == 0
+	}
+}
+
+test_violation_landing_partly_placed_before_security if {
+	every rc in [
+		{"address": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}},
+		{"address": "module.audit_evidence.module.guardduty_landing.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}},
+		{"address": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["delete"], "after": null, "after_unknown": {}}},
+		{"address": "module.audit_evidence.module.guardduty_landing[0].data.aws_region.current", "mode": "data", "type": "aws_region", "change": {"actions": ["read"], "after": {}, "after_unknown": {}}},
+		{"address": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["no-op"], "after": {}, "after_unknown": {}}},
+		{"address": "module.audit_evidence[0].module.guardduty_landing[0].aws_s3_bucket.this", "type": "aws_s3_bucket"},
+		{"address": `module.audit_evidence["a]b"].module.guardduty_landing["c]\"d"].aws_s3_bucket.this`, "type": "aws_s3_bucket"},
+		{"type": "aws_s3_bucket"},
+		{"address": ""},
+		{"address": " "},
+		{"address": "module.audit_evidence.module.guardduty_landing[0]"},
+		{"address": "module.audit_evidence[0.module.guardduty_landing.aws_s3_bucket.this"},
+		"x",
+	] {
+		every rcs in [[elsewhere, rc], [rc, elsewhere]] {
+			msgs := at_stage([file(d.log_archive_root, rcs)], [d.log_archive_root], ["security"])
+			fixture.has(sprintf("[PLAN-GDW-02] tmp/tf-policy/run/env/inputs/%s.json: %s が 0 件です", [d.log_archive_root, d.bucket_policy]), msgs)
+		}
+	}
+}
+
+# 送り手を置いていない段でも、受け手の plan の件数と形は照らす。
+test_violation_landing_input_shape_before_security if {
+	f := file(d.log_archive_root, [])
+	fixture.has(sprintf("[PLAN-GDW-00] 入力に root %s の plan が 2 件", [d.log_archive_root]), at_stage([f, f], [d.log_archive_root], ["security"]))
+	every patch in [
+		{"op": "replace", "path": "/contents/plan_format_version", "value": "0"},
+		{"op": "replace", "path": "/contents/resource_changes", "value": {}},
+	] {
+		fixture.has("[PLAN-GDW-00] ", at_stage([json.patch(f, [patch])], [d.log_archive_root], ["security"]))
+	}
+}
+
+test_violation_landing_policy_twice_before_security if {
+	msgs := at_stage([file(d.log_archive_root, [ok_policy, ok_policy])], [d.log_archive_root], ["security"])
+	fixture.has(sprintf("[PLAN-GDW-02] tmp/tf-policy/run/env/inputs/%s.json: %s が 2 件です", [d.log_archive_root, d.bucket_policy]), msgs)
+}
+
+# plan を取る宣言に security が在る間は、置いていない env の一覧に在っても0件を受けない。
+test_violation_landing_absent_after_security_placed if {
+	every unplaced in [[], ["security"]] {
+		msgs := at_stage(inputs(ok_destinations, [elsewhere]), object.keys(mock_roots), unplaced)
+		fixture.has(sprintf("[PLAN-GDW-02] tmp/tf-policy/run/env/inputs/%s.json: %s が 0 件です", [d.log_archive_root, d.bucket_policy]), msgs)
+	}
+}
+
+# 宣言の address を書き誤ると、受けの Bucket Policy を0件と数える。
+test_violation_bucket_policy_declared_outside_the_landing_module if {
+	every address in ["module.audit_evidence.module.guardduty_landings[0].aws_s3_bucket_policy.this", "module.audit_evidence.module.archive.aws_s3_bucket_policy.this"] {
+		moved := json.patch(placing([d.log_archive_root]), [{"op": "replace", "path": "/guardduty_wiring/bucket_policy", "value": address}])
+		msgs := policy.deny with input as [file(d.log_archive_root, [])] with data.policy_plan as moved with data.policy_env as {"unplaced_envs": ["security"]}
+		fixture.has("[PLAN-GDW-00] 宣言", msgs)
+	}
 }
 
 test_violation_only_security_placed if {
