@@ -15,6 +15,7 @@ import (
 	"scripts/lib/driftrecord"
 	"scripts/lib/ownedattrs"
 	"scripts/lib/testenv"
+	"scripts/lib/toolrun"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -384,12 +385,12 @@ func Test_ciDriftTargetStep(t *testing.T) {
 	})
 }
 
-// newBringingUpFlow は、branches の宣言と、stg と dev の drift の入口を持つ flow。
+// newBringingUpFlow は、branches の宣言と、stg・dev・admin の drift の入口を持つ flow。
 func newBringingUpFlow(t *testing.T, branches string, knobs map[string]string) *flow {
 	t.Helper()
 	f := newDriftFlow(t, knobs)
 	writeRepo(t, f.d.root, map[string]string{branchdecl.File: branches,
-		cientry.Makefile: driftMakefile("stg-identity", "stg-workload", "dev-identity", "dev-workload")})
+		cientry.Makefile: driftMakefile("stg-identity", "stg-workload", "dev-identity", "dev-workload", "admin-identity", "admin-workload")})
 	return f
 }
 
@@ -420,31 +421,77 @@ func Test_ciDriftTargetStep_bringingUp(t *testing.T) {
 		assert.Contains(t, readKnob(t, filepath.Dir(f.summary), filepath.Base(f.summary)), "stg は立ち上げ中で、デプロイブランチ staging がまだありません")
 	})
 
-	t.Run("印の付いた env のブランチが在れば、その先頭の木で決める", func(t *testing.T) {
+	makefile := driftMakefile("stg-identity")
+	present := func(extra map[string]string) map[string]string {
+		k := map[string]string{
+			stepGitLsRemote + ".out": commitSHA + "\trefs/heads/admin\n" + commitSHA + "\trefs/heads/staging\n", stepGitHead + ".out": commitSHA + "\n",
+			stepGitRevParse + ".out": deploySHA + "\n",
+			stepGitCatFile + ".out":  deploySHA + " blob " + strconv.Itoa(len(makefile)) + "\n" + makefile + "\n",
+		}
+		for name, v := range extra {
+			k[name] = v
+		}
+		return k
+	}
+
+	t.Run("印の付いた env のブランチが在れば、一覧の後に先へ進んでいても、fetch した先頭の木で決める", func(t *testing.T) {
 		t.Parallel()
-		makefile := driftMakefile("stg-identity")
-		f := newBringingUpFlow(t, bringingUpBranches, map[string]string{
-			stepGitLsRemote + ".out": headsOf("admin", "staging"), stepGitRevParse + ".out": deploySHA + "\n",
-			stepGitCatFile + ".out": deploySHA + " blob " + strconv.Itoa(len(makefile)) + "\n" + makefile + "\n",
-		})
+		f := newBringingUpFlow(t, bringingUpBranches, present(nil))
 		require.NoError(t, f.step("ci-drift-target", "-env", "stg"))
 		assert.Equal(t, "sha="+deploySHA+"\npromoted-stg-identity=true\npromoted-stg-workload=false\n", output(t, f))
+		assert.Equal(t, []string{stepGitLsRemote, stepGitFetch, stepGitRevParse, stepGitCatFile}, stepsOf(t, f.k))
+		assert.Equal(t, "refs/heads/staging\n", readKnob(t, f.k, stepGitFetch+".stdin"))
+		assert.Equal(t, deploySHA+":"+cientry.Makefile+"\n", readKnob(t, f.k, stepGitCatFile+".stdin"))
 	})
+
+	for name, c := range map[string]struct {
+		knobs map[string]string
+		err   error
+		steps []string
+	}{
+		"一覧に在ったブランチの fetch が落ちる": {present(map[string]string{stepGitFetch + ".rc": "128"}), errDriftTarget, []string{stepGitLsRemote, stepGitFetch}},
+		"一覧の読み取りがシグナルで終わる":       {map[string]string{stepGitLsRemote + ".out": headsOf("admin"), stepGitLsRemote + ".signal": ""}, toolrun.ErrTool, []string{stepGitLsRemote}},
+		"手元の commit の読み取りがシグナルで終わる": {map[string]string{
+			stepGitLsRemote + ".out": headsOf("admin"), stepGitHead + ".out": commitSHA + "\n", stepGitHead + ".signal": "",
+		}, toolrun.ErrTool, []string{stepGitLsRemote, stepGitHead}},
+	} {
+		t.Run(name+"なら、昇格の前とは読まず、何も書かずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			f := newBringingUpFlow(t, bringingUpBranches, c.knobs)
+			require.ErrorIs(t, f.step("ci-drift-target", "-env", "stg"), c.err)
+			assert.Empty(t, output(t, f))
+			assert.Equal(t, c.steps, stepsOf(t, f.k))
+		})
+	}
 
 	// ls-remote の偽物は、env のブランチの無い一覧を返す。印の無い env がそれを読めば成功してしまう。
 	absent := map[string]string{stepGitLsRemote + ".out": headsOf("release/v1.0.0"), stepGitHead + ".out": commitSHA + "\n", stepGitFetch + ".rc": "128"}
-	for env, branches := range map[string]string{
-		"dev": bringingUpBranches,
-		"stg": strings.Replace(bringingUpBranches, `,"bringing_up":true`, "", 1),
-	} {
-		t.Run("印の無い "+env+" のブランチが無ければ、一覧を読まずに失敗する", func(t *testing.T) {
+	unmarked := strings.Replace(bringingUpBranches, `,"bringing_up":true`, "", 1)
+	for env, branches := range map[string]string{"dev": bringingUpBranches, "stg": unmarked, "admin": unmarked} {
+		t.Run("印の無い "+env+" のブランチが無ければ、承認者の名指しが在っても、一覧を読まずに失敗する", func(t *testing.T) {
 			t.Parallel()
 			f := newBringingUpFlow(t, branches, absent)
+			writeRepo(t, f.d.root, map[string]string{".github/settings/environments.json": `[{"name":"` + env + `-apply","bringing_up_reviewers":["repository-owner"]}]`})
 			require.ErrorIs(t, f.step("ci-drift-target", "-env", env), errDriftTarget)
 			assert.Empty(t, output(t, f))
 			assert.Equal(t, []string{stepGitFetch}, stepsOf(t, f.k))
 		})
 	}
+
+	t.Run("立ち上げ中の env の両方の root の job が skip されても、ほかの env の drift を通知する", func(t *testing.T) {
+		t.Parallel()
+		target := newBringingUpFlow(t, bringingUpBranches, map[string]string{stepGitLsRemote + ".out": headsOf("admin"), stepGitHead + ".out": commitSHA + "\n"})
+		require.NoError(t, target.step("ci-drift-target", "-env", "stg"))
+		needs := okNeeds(cleanJob, driftJob("2", digestA))
+		needs["drift-target-stg"] = needsJob{Result: "success", Outputs: target.outputs()}
+		needs["drift-infra-code-gate-stg"] = needsJob{Result: "success"}
+		needs["drift-stg-identity"], needs["drift-stg-workload"] = needsJob{Result: "skipped"}, needsJob{Result: "skipped"}
+		f := reportFlow(t, needs, "[]")
+		writeRepo(t, f.d.root, map[string]string{cientry.Makefile: driftMakefile("admin-identity", "admin-workload", "stg-identity", "stg-workload")})
+		require.NoError(t, f.report())
+		assert.Equal(t, "drift", f.outputs()["notify"])
+		assert.Equal(t, "- admin-identity: 0 件\n- admin-workload: 2 件", f.outputs()["details"])
+	})
 
 	t.Run("admin に印を付けた宣言は、git を起動せずに失敗する", func(t *testing.T) {
 		t.Parallel()
@@ -475,13 +522,15 @@ func Test_driftTreeOf(t *testing.T) {
 	})
 
 	for name, knobs := range map[string]map[string]string{
-		"一覧の読み取りが落ちる":      {stepGitLsRemote + ".out": headsOf("admin"), stepGitLsRemote + ".rc": "128"},
-		"一覧が空":             {stepGitLsRemote + ".out": ""},
-		"一覧が行の途中で切れている":    {stepGitLsRemote + ".out": headsOf("admin") + deploySHA + "\trefs/heads/stag"},
-		"一覧に読めない行が在る":      {stepGitLsRemote + ".out": headsOf("admin") + "warning: x\n"},
-		"一覧に同じブランチの行が2つ在る": {stepGitLsRemote + ".out": headsOf("admin", "admin")},
+		"一覧の読み取りが落ちる":        {stepGitLsRemote + ".out": headsOf("admin"), stepGitLsRemote + ".rc": "128"},
+		"一覧が空":               {stepGitLsRemote + ".out": ""},
+		"一覧が行の途中で切れている":      {stepGitLsRemote + ".out": headsOf("admin") + deploySHA + "\trefs/heads/stag"},
+		"一覧に読めない行が在る":        {stepGitLsRemote + ".out": headsOf("admin") + "warning: x\n"},
+		"一覧に同じブランチの行が2つ在る":   {stepGitLsRemote + ".out": headsOf("admin", "admin")},
+		"対象のブランチの後に読めない行が在る": {stepGitLsRemote + ".out": headsOf("staging") + "warning: x\n"},
+		"対象のブランチの行が2つ在る":     {stepGitLsRemote + ".out": headsOf("staging", "staging")},
 	} {
-		t.Run(name+"なら、無いとは読まずに失敗する", func(t *testing.T) {
+		t.Run(name+"なら、git をほかに起動せずに失敗する", func(t *testing.T) {
 			t.Parallel()
 			knobs[stepGitHead+".out"] = commitSHA + "\n"
 			_, steps, err := treeOf(t, knobs)
@@ -497,19 +546,69 @@ func Test_driftTreeOf(t *testing.T) {
 	})
 }
 
+func Test_originHeads(t *testing.T) {
+	t.Parallel()
+
+	t.Run("名前ごとの先頭を返す", func(t *testing.T) {
+		t.Parallel()
+		f := newDriftFlow(t, map[string]string{stepGitLsRemote + ".out": headsOf("admin", "staging")})
+		got, err := originHeads(f.d, f.d.environ)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"admin": deploySHA, "staging": deploySHA}, got)
+	})
+
+	for name, knobs := range map[string]map[string]string{
+		"読めない行が在る": {stepGitLsRemote + ".out": headsOf("admin") + "remote: free-text\n"},
+		"0 以外で終わる": {stepGitLsRemote + ".out": "remote: free-text\n", stepGitLsRemote + ".rc": "128"},
+	} {
+		t.Run(name+"なら、stdout と stderr の文をどこにも出さずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			knobs[stepGitLsRemote+".stderr"] = "remote: free-text\n"
+			f := newDriftFlow(t, knobs)
+			var stderr bytes.Buffer
+			f.d.stderr = &stderr
+			_, err := originHeads(f.d, f.d.environ)
+			require.ErrorIs(t, err, errDriftTarget)
+			assert.NotContains(t, err.Error(), "free-text")
+			assert.Empty(t, stderr.String())
+		})
+	}
+}
+
 func Test_deployedTree(t *testing.T) {
 	t.Parallel()
 	makefile := driftMakefile("admin-identity")
-	f := newDriftFlow(t, map[string]string{
-		stepGitRevParse + ".out": deploySHA + "\n",
-		stepGitCatFile + ".out":  deploySHA + " blob " + strconv.Itoa(len(makefile)) + "\n" + makefile + "\n",
+	admin := branchdecl.DeployBranch{Branch: "admin", Env: "admin"}
+	knobs := func(failed string) map[string]string {
+		k := map[string]string{
+			stepGitRevParse + ".out": deploySHA + "\n",
+			stepGitCatFile + ".out":  deploySHA + " blob " + strconv.Itoa(len(makefile)) + "\n" + makefile + "\n",
+		}
+		if failed != "" {
+			k[failed+".rc"] = "128"
+		}
+		return k
+	}
+
+	t.Run("デプロイブランチの先頭の commit と、その木の入口を返す", func(t *testing.T) {
+		t.Parallel()
+		f := newDriftFlow(t, knobs(""))
+		tree, err := deployedTree(f.d, f.d.environ, admin)
+		require.NoError(t, err)
+		assert.Equal(t, deploySHA, tree.sha)
+		require.Len(t, tree.entries, 1)
+		assert.Equal(t, "ci-drift-admin-identity", tree.entries[0].Target)
+		assert.Equal(t, "refs/heads/admin\n", readKnob(t, f.k, stepGitFetch+".stdin"))
 	})
-	tree, err := deployedTree(f.d, f.d.environ, branchdecl.DeployBranch{Branch: "admin", Env: "admin"})
-	require.NoError(t, err)
-	assert.Equal(t, deploySHA, tree.sha)
-	require.Len(t, tree.entries, 1)
-	assert.Equal(t, "ci-drift-admin-identity", tree.entries[0].Target)
-	assert.Equal(t, "refs/heads/admin\n", readKnob(t, f.k, stepGitFetch+".stdin"))
+
+	for _, step := range []string{stepGitFetch, stepGitRevParse, stepGitCatFile} {
+		t.Run(step+" が 0 以外で終われば、正しい形の出力が在っても失敗する", func(t *testing.T) {
+			t.Parallel()
+			f := newDriftFlow(t, knobs(step))
+			_, err := deployedTree(f.d, f.d.environ, admin)
+			require.ErrorIs(t, err, errDriftTarget)
+		})
+	}
 }
 
 func Test_gitCommit(t *testing.T) {
@@ -520,6 +619,8 @@ func Test_gitCommit(t *testing.T) {
 		want  string
 	}{
 		"commit の SHA を返す":      {map[string]string{stepGitHead + ".out": commitSHA + "\n"}, commitSHA},
+		"39桁の SHA は失敗する":        {map[string]string{stepGitHead + ".out": commitSHA[:39] + "\n"}, ""},
+		"40桁でも16進数でなければ失敗する":    {map[string]string{stepGitHead + ".out": commitSHA[:39] + "g\n"}, ""},
 		"SHA でない出力は失敗する":        {map[string]string{stepGitHead + ".out": "HEAD\n"}, ""},
 		"0 以外で終われば、出力が在っても失敗する": {map[string]string{stepGitHead + ".out": commitSHA + "\n", stepGitHead + ".rc": "128"}, ""},
 	} {

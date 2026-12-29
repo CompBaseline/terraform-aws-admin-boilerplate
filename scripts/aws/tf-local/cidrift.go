@@ -251,13 +251,9 @@ func driftTreeOf(d deps, env []string, dep branchdecl.DeployBranch) (driftTree, 
 	if !dep.BringingUp {
 		return deployedTree(d, env, dep)
 	}
-	out, err := gitStep(d, env, stepGitLsRemote, "")
+	heads, err := originHeads(d, env)
 	if err != nil {
 		return driftTree{}, err
-	}
-	heads, err := githeads.Parse(string(out), "\t", githeads.Prefix)
-	if err != nil {
-		return driftTree{}, xerrors.Wrap(errDriftTarget, err.Error())
 	}
 	if _, ok := heads[dep.Branch]; ok {
 		return deployedTree(d, env, dep)
@@ -268,6 +264,22 @@ func driftTreeOf(d deps, env []string, dep branchdecl.DeployBranch) (driftTree, 
 	}
 
 	return driftTree{sha: sha, title: fmt.Sprintf("%s は立ち上げ中で、デプロイブランチ %s がまだありません。手元の commit: %s", dep.Env, dep.Branch, sha)}, nil
+}
+
+// originHeads は、origin のブランチの名前 → 先頭の SHA を読み切ります。git の stderr と読めない行はリモートの自由文を含みうるので、
+// 公開されるログにも誤りにも出さない（ADR-0602 決定13）。
+func originHeads(d deps, env []string) (map[string]string, error) {
+	d.stderr = io.Discard
+	out, err := gitStep(d, env, stepGitLsRemote, "")
+	if err != nil {
+		return nil, err
+	}
+	heads, err := githeads.Parse(string(out), "\t", githeads.Prefix)
+	if err != nil {
+		return nil, xerrors.Wrapf(errDriftTarget, "origin のブランチの一覧（%d バイト）を読み切れません", len(out))
+	}
+
+	return heads, nil
 }
 
 // deployedTree は、デプロイブランチの先頭の木と、その ci.mk の入口を返します。

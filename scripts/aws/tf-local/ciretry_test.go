@@ -2827,7 +2827,7 @@ func Test_retryHeadCurrent(t *testing.T) {
 		s, d := retryHeadDeps(t, push, commitSHA, retryRemote(commitSHA))
 		tool, k := fakeFlow(t, map[string]string{stepGitHead + ".out": commitSHA + "\n", stepGitLsRemote + ".out": retryRemote(commitSHA)})
 		d.tool = tool
-		require.Empty(t, retryHeadCurrent(s, d))
+		assert.Empty(t, retryHeadCurrent(s, d))
 		assert.Equal(t, []string{stepGitHead, stepGitLsRemote}, stepsOf(t, k))
 	})
 
