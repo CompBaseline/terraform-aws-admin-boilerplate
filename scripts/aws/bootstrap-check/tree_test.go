@@ -521,6 +521,41 @@ func Test_classifyTreeFiles(t *testing.T) {
 	assert.Empty(t, others)
 }
 
+func Test_parseTree(t *testing.T) {
+	t.Parallel()
+
+	t.Run(".tf だけを名前の順に読み、local の式を返す", func(t *testing.T) {
+		t.Parallel()
+
+		_, read := fakeTree(map[string]string{"d/a.tf": "locals {\n  x = 1\n}\n", "d/b.tf": ""})
+
+		parsed, locals, reason := parseTree("d", []string{"b.tf", "README.md", "a.tf"}, read)
+
+		require.Empty(t, reason)
+		require.Len(t, parsed, 2)
+		assert.Equal(t, "d/a.tf", parsed[0].name)
+		assert.Equal(t, "d/b.tf", parsed[1].name)
+		assert.Equal(t, map[string]string{"x": cty.NumberIntVal(1).GoString()}, localValues(t, locals))
+	})
+
+	for name, tc := range map[string]struct {
+		names  []string
+		reason string
+	}{
+		"読まない形のファイルが在る": {[]string{"a.tf", "z.tf.json", "override.tf"}, "この確認が読まない形のファイルが在る（d/override.tf・d/z.tf.json）"},
+		".tf が無い":      {[]string{"README.md"}, "d に .tf が無い"},
+		"読めない .tf が在る": {[]string{"a.tf"}, "d/a.tf を読めない: "},
+	} {
+		t.Run(name+"なら理由を返す", func(t *testing.T) {
+			t.Parallel()
+
+			_, read := fakeTree(nil)
+			_, _, reason := parseTree("d", tc.names, read)
+			assert.Contains(t, reason, tc.reason)
+		})
+	}
+}
+
 func Test_parseTreeFiles(t *testing.T) {
 	t.Parallel()
 
