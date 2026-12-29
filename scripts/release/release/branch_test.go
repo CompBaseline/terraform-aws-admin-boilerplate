@@ -189,6 +189,15 @@ func Test_runBranch(t *testing.T) {
 			assert.Empty(t, writes(f.calls))
 		})
 
+		t.Run("切り替え済みでも、読み直したデフォルトブランチが別の線なら errLineMismatch", func(t *testing.T) {
+			t.Parallel()
+			f := branchRunner()
+			lineLeft(f, "release/v1.3.0")
+			f.outputSeq[defaultReadCall] = []string{"release/v1.3.0\n", "release/v1.4.0\n"}
+			require.ErrorIs(t, cut(f), errLineMismatch)
+			assert.Empty(t, writes(f.calls))
+		})
+
 		t.Run("間に基点が動いていれば、線を動かさず、線と基点の先頭を出して落ちる", func(t *testing.T) {
 			t.Parallel()
 			f := branchRunner()

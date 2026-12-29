@@ -888,6 +888,11 @@ func advanceLine(r runner, decl branchdecl.Branches, t lineTarget, allowCreate b
 			return err
 		}
 	default:
+		// 基点も動いているときに、同じ理由で止まる branch-<種別> を示さないよう、デフォルトブランチの版を先に見る。
+		if err := checkOldLineName(decl, def, t.line); err != nil {
+			return err
+		}
+
 		if err := checkBase(r, t.base, t.sha); err != nil {
 			return err
 		}

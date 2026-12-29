@@ -222,6 +222,20 @@ func Test_newTag(t *testing.T) {
 	})
 
 	//nolint:paralleltest // t.Chdir を使うため並列化不可
+	t.Run("ロックを取った時に、打つ版とほかの版が両方届いていても、打ち直しでなく打つ版の tag-resume を示す", func(t *testing.T) {
+		writeNote(t)
+		f := lineRunner()
+		seen := f.originTags["v1.2.3"]
+		before := seen.Object + "\trefs/tags/v1.2.3\n" + seen.Commit + "\trefs/tags/v1.2.3^{}\n"
+		f.outputSeq[tagListCall] = []string{before, before + tagObject + "\trefs/tags/v1.2.4\n" + fakeSHA + "\trefs/tags/v1.2.4^{}\n" +
+			previousObject + "\trefs/tags/v1.2.5\n" + otherSHA + "\trefs/tags/v1.2.5^{}\n"}
+		err := runTag(f.runner(), testDecl, patch)
+		require.ErrorIs(t, err, errVersionExists)
+		assert.Contains(t, err.Error(), "make tag-resume VERSION=v1.2.4")
+		assert.NotContains(t, f.calls, recordCall)
+	})
+
+	//nolint:paralleltest // t.Chdir を使うため並列化不可
 	t.Run("ロックを取った時に、打つ版より小さい別の版が届いていれば、記録の workflow を起動せずに止まる", func(t *testing.T) {
 		writeNoteFor(t, "v1.3.0")
 		f := lineRunner()
@@ -560,6 +574,15 @@ func Test_checkPrevious(t *testing.T) {
 		}, "足りないもの: このタグの達成の記録"},
 		"木の無い記録": {func(f *fakeRunner) {
 			f.outputs[previousRecordCall] = strings.Replace(publishedRecord("v1.2.3", previousSHA), otherSHA, "", 1)
+		}, "足りないもの: このタグの達成の記録"},
+		"木が39桁の記録": {func(f *fakeRunner) {
+			f.outputs[previousRecordCall] = strings.Replace(publishedRecord("v1.2.3", previousSHA), otherSHA, otherSHA[1:], 1)
+		}, "足りないもの: このタグの達成の記録"},
+		"木が41桁の記録": {func(f *fakeRunner) {
+			f.outputs[previousRecordCall] = strings.Replace(publishedRecord("v1.2.3", previousSHA), otherSHA, otherSHA+"2", 1)
+		}, "足りないもの: このタグの達成の記録"},
+		"木が16進数でない記録": {func(f *fakeRunner) {
+			f.outputs[previousRecordCall] = strings.Replace(publishedRecord("v1.2.3", previousSHA), otherSHA, strings.Repeat("g", 40), 1)
 		}, "足りないもの: このタグの達成の記録"},
 		"壊れた記録": {func(f *fakeRunner) { f.outputs[previousRecordCall] = "{" }, "足りないもの: このタグの達成の記録"},
 	}

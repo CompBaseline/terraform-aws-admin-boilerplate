@@ -72,13 +72,14 @@ func newTag(r runner, decl branchdecl.Branches, base string, a tagArgs) error {
 	defer unlock()
 
 	// ロックを待たずに進んだ別の実行が、ここまでに同じ版を公開し始めていれば、その記録を書き換えない。
+	// ほかの版も届いていても、欠けを足す入口を示せるよう、打つ版を先に見る。
 	tags, err := checkUnmoved(r, target)
-	if err != nil {
-		return err
-	}
-
 	if _, landed := findTag(tags, next); landed {
 		return existsError(next)
+	}
+
+	if err != nil {
+		return err
 	}
 
 	out, err := r.record(decl, base, next)
@@ -355,7 +356,7 @@ func previousGap(r publishedrelease.Runner, repo string, latest publishedrelease
 }
 
 // checkUnmoved は、origin のタグを読み直し、打つ版のタグを除いた最新のタグが、版を決めたときのままであることを確かめて、
-// 読んだ一覧を返す。前の版の確かめは版を決めたときの最新のタグだけを見たので、後から届いたタグが在れば続けない。
+// 読んだ一覧を返す（変わっていても、誤りと一緒に返す）。前の版の確かめは版を決めたときの最新のタグだけを見たので、後から届いたタグが在れば続けない。
 func checkUnmoved(r runner, target tagTarget) ([]publishedrelease.RemoteTag, error) {
 	tags, err := publishedrelease.RemoteTags(r.output)
 	if err != nil {
@@ -366,7 +367,7 @@ func checkUnmoved(r runner, target tagTarget) ([]publishedrelease.RemoteTag, err
 	others := slices.DeleteFunc(slices.Clone(tags), func(t publishedrelease.RemoteTag) bool { return t.Name == name })
 
 	if _, latest, ok := latestTag(others); ok != target.hasLatest || latest != target.latest {
-		return nil, xerrors.Wrapf(errTagsMoved, "決めたとき %q・いま %q", target.latest.Name, latest.Name)
+		return tags, xerrors.Wrapf(errTagsMoved, "決めたとき %q・いま %q", target.latest.Name, latest.Name)
 	}
 
 	return tags, nil

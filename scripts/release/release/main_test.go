@@ -3099,17 +3099,20 @@ func Test_resumeLine(t *testing.T) {
 		})
 	}
 
-	//nolint:paralleltest // t.Chdir を使うため並列化不可
-	t.Run("線が無く、タグより新しい release の線がデフォルトなら、何も作らず branch-<種別> も示さずに人の判断を求める", func(t *testing.T) {
-		f := fixture(t)
-		f.refSeq = map[string][]string{lineRef: {""}}
-		f.outputSeq[defaultReadCall] = []string{"release/v1.4.0\n"}
-		err := resumeLine(f.runner(), testDecl, "production", "v1.2.4", "minor")
-		require.ErrorIs(t, err, errNewerLine)
-		require.ErrorIs(t, err, errLineDecision)
-		assert.NotContains(t, err.Error(), "make branch-")
-		assert.Empty(t, writes(f.calls))
-	})
+	for name, tip := range map[string]string{"基点が動いていなくても": fakeSHA, "基点も動いていても": otherSHA} {
+		//nolint:paralleltest // t.Chdir を使うため並列化不可
+		t.Run("線が無く、タグより新しい release の線がデフォルトなら、"+name+"、何も作らず branch-<種別> も示さずに人の判断を求める", func(t *testing.T) {
+			f := fixture(t)
+			f.refs[baseRef] = tip
+			f.refSeq = map[string][]string{lineRef: {""}}
+			f.outputSeq[defaultReadCall] = []string{"release/v1.4.0\n"}
+			err := resumeLine(f.runner(), testDecl, "production", "v1.2.4", "minor")
+			require.ErrorIs(t, err, errNewerLine)
+			require.ErrorIs(t, err, errLineDecision)
+			assert.NotContains(t, err.Error(), "make branch-")
+			assert.Empty(t, writes(f.calls))
+		})
+	}
 
 	// 線がタグの commit に在ると branch-* は同じ名前の線を作れず、切り替えも戻しになるので、人の判断を求める。
 	for name, def := range map[string]string{"切る線より新しい release の線": "release/v1.4.0", "hotfix の線": "hotfix/v1.2.5"} {

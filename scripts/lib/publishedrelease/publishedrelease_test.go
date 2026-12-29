@@ -224,8 +224,10 @@ func TestResolveTag(t *testing.T) {
 		t.Parallel()
 		f := publishedRunner(t)
 		f.errOn[fetchTagCall], f.errOn[tagCommitCall] = errFakeCommand, ErrRemoteRef
+		f.outputs[tagCommitCall] = ""
 		_, err := ResolveTag(f.runner(), "v1.2.4")
 		require.ErrorIs(t, err, errFakeCommand)
+		require.NotErrorIs(t, err, ErrTagDiffers)
 	})
 }
 

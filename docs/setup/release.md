@@ -112,7 +112,7 @@ The procedure is as follows.
 
 <!-- sonarcloud:end -->
 
-If a previous run terminated abnormally and left `tmp/release/<version>.lock`, delete it after confirming no other run exists. If a file ending in `.atomicwrite.tmp` remains in `tmp/release/<version>/`, delete it at the same time: while it exists, the next run stops when it writes the record.
+If a previous run terminated abnormally and left `tmp/release/<version>.lock`, delete it after confirming no other run exists. If a file ending in `.atomicwrite.tmp` remains in `tmp/release/<version>/`, delete it at the same time: while it exists, a run that writes the same file stops.
 
 ## 4. When something is unmet
 
@@ -145,7 +145,7 @@ If creating the Release or attaching the asset fails after the tag is pushed, ad
 | The planned line does not exist, and the base has moved or there is an unpromoted commit | Stops (the `make branch-<kind>` path below) |
 | The planned line exists, and its head differs from the tag's commit | Stops. Prints the expected and actual commits. `make branch-*` cannot create a line with the same name either, so a human decides what to do |
 | The planned line does not exist, and the default branch is not a release line | Stops (the `make branch-<kind>` path below) |
-| The planned line does not exist, and the default branch is a release line newer than the planned line | Stops. `make branch-*` stops for the same reason, so a human decides what to do |
+| The planned line does not exist, and the default branch is a release line newer than the planned line | Stops. A human decides what to do |
 | The planned line is at the tag's commit, and the default branch is not a release line or is newer than the planned line | Stops. A human decides what to do |
 
 **When the run stopped because the base or the old line moved after the tag** (the output names `make branch-<kind>`), the line cannot be cut from the tag's commit. Promote the old line's commits to align the six deploy branches, then cut the line from the base head with `make branch-<kind>` (`branch-*` determines the next version from the latest tag on origin, that is, the tag just pushed).
