@@ -21,7 +21,7 @@ set_keys := {"bucket_policy", "object_lock", "key_policy", "roles"}
 unplaced_key := "unplaced"
 
 # 記録の usecase の module。宣言から導くと、address の書き誤りが「まだ置いていない」に見える。
-ledger_module := `^module\.ops_ledger(\[[^\]]*\])?\.`
+ledger_module := ["ops_ledger"]
 
 address_keys := ["bucket_policy", "object_lock", "key_policy"]
 
@@ -38,7 +38,7 @@ reader_kinds := {"apply", "break_glass", "verify"}
 well_formed_set(k, s) if {
 	is_object(s)
 	object.keys(s) == set_keys
-	every x in address_keys { regex.match(ledger_module, s[x]) }
+	every x in address_keys { lib.under_module(s[x], ledger_module) }
 	is_object(s.roles)
 	count(s.roles) > 0
 	every e, r in s.roles {
@@ -131,21 +131,17 @@ deny contains msg if {
 	msg := sprintf("[PLAN-OPL-00] %s: resource_changes が配列ではありません", [f.path])
 }
 
-label(rc) := rc.address if is_string(rc.address)
-
-label(rc) := "address の無い変更" if not is_string(rc.address)
-
-outside_ledger(rc) if {
+label(rc) := rc.address if {
 	is_string(rc.address)
-	not regex.match(ledger_module, rc.address)
-}
+	trim_space(rc.address) != ""
+} else := "address の無い変更"
 
 # address を読めない変更は、記録の usecase の下に在るものとして数える。
 deny contains msg if {
 	root_checked
 	marked
 	some rc in file.contents.resource_changes
-	not outside_ledger(rc)
+	not lib.outside_module(rc.address, ledger_module)
 	msg := sprintf("[PLAN-OPL-00] %s: 宣言 ops_ledger が unplaced なのに、記録の usecase の下に %s が在ります。記録の Bucket を置く変更で unplaced を外してください", [file.path, label(rc)])
 }
 

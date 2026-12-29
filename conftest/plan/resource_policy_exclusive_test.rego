@@ -507,11 +507,22 @@ staged_plan(unplaced, roots) := json.patch(data.policy_plan, [
 	{"op": "replace", "path": "/env_mock_roots", "value": {x: {} | some x in roots}},
 ])
 
+# 段に依らず要る組。fixture の集合から導くと、そこへ誤って移した組を見つけられない。
+standing_pairs := {
+	{"target": "module.audit_evidence.module.archive.aws_s3_bucket.this", "policy": "module.audit_evidence.module.archive.aws_s3_bucket_policy.this"},
+	{"target": "module.audit_evidence.module.config_landing[0].aws_s3_bucket.this", "policy": "module.audit_evidence.module.config_landing[0].aws_s3_bucket_policy.this"},
+	{"target": "module.audit_evidence.module.archive_key.aws_kms_key.this", "policy": "module.audit_evidence.module.archive_key.aws_kms_key_policy.this"},
+	{"target": "module.audit_evidence.module.access_log_key.aws_kms_key.this", "policy": "module.audit_evidence.module.access_log_key.aws_kms_key_policy.this"},
+	{"target": "module.ops_notification.module.kms.aws_kms_key.this", "policy": "module.ops_notification.module.kms.aws_kms_key_policy.this"},
+}
+
 test_log_archive_pairs_by_stage if {
 	full := fixture.log_archive_pairs
-	before_guardduty := (full - fixture.ledger_pairs) - fixture.guardduty_pairs
-	before_ledger := full - fixture.ledger_pairs
+	before_guardduty := standing_pairs
+	before_ledger := standing_pairs | fixture.guardduty_pairs
 	every c in [
+		[{}, ["env-log-archive"], full, true],
+		[{}, ["env-log-archive"], full - fixture.guardduty_pairs, true],
 		[{"unplaced": true}, ["env-log-archive"], before_guardduty, true],
 		[{"unplaced": true}, ["env-log-archive"], before_ledger, true],
 		[{"unplaced": true}, ["env-log-archive", "env-security"], before_ledger, true],
@@ -525,6 +536,23 @@ test_log_archive_pairs_by_stage if {
 		stage := staged_plan(c[0], c[1])
 		got := {true | declared_pairs_complete(pairs) with data.policy_plan as stage}
 		count(got) == {true: 1, false: 0}[c[3]]
+	}
+}
+
+test_violation_log_archive_pair_twice if {
+	pairs := [x | some x in fixture.log_archive_pairs]
+	stage := staged_plan({}, ["env-log-archive", "env-security"])
+	declared_pairs_complete(pairs) with data.policy_plan as stage
+	not declared_pairs_complete(array.concat(pairs, [pairs[0]])) with data.policy_plan as stage
+}
+
+# 記録の Bucket を置く前の段でも、宣言に残る組の Policy の欠けは落ちる。
+test_workload_root_before_the_ledger if {
+	rcs := [x | some x in workload_created; not startswith(x.address, "module.ops_ledger.")]
+	count(gate.deny) == 0 with input as [wfile("log-archive-workload.json", rcs)] with data.policy_plan as fixture.before_ledger_plan
+	every pr in standing_pairs {
+		msgs := gate.deny with input as [wfile("log-archive-workload.json", [x | some x in rcs; x.address != pr.policy])] with data.policy_plan as fixture.before_ledger_plan
+		fixture.has(sprintf("[PLAN-RPE-00] log-archive-workload.json: 宣言の policy_plan.workload_roots[\"log-archive-workload\"] の %s が入力にありません", [pr.policy]), msgs)
 	}
 }
 

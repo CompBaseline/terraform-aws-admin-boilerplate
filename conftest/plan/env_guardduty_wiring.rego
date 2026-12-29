@@ -25,7 +25,7 @@ security_root := "env-security"
 log_archive_root := "env-log-archive"
 
 # 受けの Bucket を持つ module。宣言から導くと、address の書き誤りが「まだ置いていない」に見える。
-landing_module := `^module\.audit_evidence\.module\.guardduty_landing(\[[^\]]*\])?\.`
+landing_module := ["audit_evidence", "guardduty_landing"]
 
 placed_roots := {r | some r in {security_root, log_archive_root}; not lib.unplaced_root(r)}
 
@@ -36,7 +36,7 @@ well_formed_decl if {
 	strings_array(decl.regions)
 	strings_array(decl.source_arns)
 	lib.address_type(decl.destination)
-	regex.match(landing_module, decl.bucket_policy)
+	lib.under_module(decl.bucket_policy, landing_module)
 	decl.security_root == security_root
 	decl.log_archive_root == log_archive_root
 	is_object(env_roots)
@@ -200,10 +200,7 @@ string_equals(s) := c if {
 # address を読めない変更は、受けの module の下に在るものとして数える。
 landing_not_placed if {
 	not security_root in placed_roots
-	every rc in file_of(decl.log_archive_root).contents.resource_changes {
-		is_string(rc.address)
-		not regex.match(landing_module, rc.address)
-	}
+	every rc in file_of(decl.log_archive_root).contents.resource_changes { lib.outside_module(rc.address, landing_module) }
 }
 
 deny contains msg if {

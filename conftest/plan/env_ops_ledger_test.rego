@@ -669,14 +669,41 @@ test_violation_marked_declaration_with_ledger if {
 		{"address": "module.ops_ledger[0].module.ledger.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}},
 		{"address": "module.ops_ledger.module.ledger.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["delete"], "after": null, "after_unknown": {}}},
 		{"address": "module.ops_ledger.data.aws_region.current", "mode": "data", "type": "aws_region", "change": {"actions": ["read"], "after": {}, "after_unknown": {}}},
+		{"address": `module.ops_ledger["a]b"].module.ledger.aws_s3_bucket.this`, "type": "aws_s3_bucket"},
 	] {
-		msgs := marked_messages([file(d.root, [elsewhere, rc])])
-		msgs == {sprintf("[PLAN-OPL-00] %s: 宣言 ops_ledger が unplaced なのに、記録の usecase の下に %s が在ります。記録の Bucket を置く変更で unplaced を外してください", [path, rc.address])}
+		every rcs in [[elsewhere, rc], [rc, elsewhere]] {
+			marked_messages([file(d.root, rcs)]) == {placed_while_marked(rc.address)}
+		}
 	}
 }
 
+placed_while_marked(what) := sprintf("[PLAN-OPL-00] %s: 宣言 ops_ledger が unplaced なのに、記録の usecase の下に %s が在ります。記録の Bucket を置く変更で unplaced を外してください", [path, what])
+
+test_violation_marked_declaration_reports_every_change if {
+	rcs := [bucket_rc("ci", bucket_name_of.ci), elsewhere, object_lock("local", ok_retention)]
+	marked_messages([file(d.root, rcs)]) == {placed_while_marked(rcs[0].address), placed_while_marked(rcs[2].address)}
+}
+
+# 印は、宣言のほかの欄の照合を外さない。
+test_violation_malformed_declaration_while_marked if {
+	every patch in [
+		{"op": "remove", "path": "/ops_ledger/sets"},
+		{"op": "add", "path": "/ops_ledger/extra", "value": 1},
+		{"op": "replace", "path": "/ops_ledger/retention_days", "value": 0},
+		{"op": "replace", "path": "/ops_ledger/sets/ci/bucket_policy", "value": "module.other.aws_s3_bucket_policy.this"},
+	] {
+		msgs := policy.deny with input as [file(d.root, [])] with data.policy_plan as json.patch(marked_plan(true), [patch])
+		fixture.has("[PLAN-OPL-00] 宣言", msgs)
+	}
+}
+
+# 実物の宣言が印を持つ途中の木でも、台帳を照らすテストは印の無い宣言で走る。
+test_pass_ledger_tests_drop_the_mark if {
+	count(p.deny) == 0 with input as ok with data.policy_plan as marked_plan(true)
+}
+
 test_violation_marked_declaration_with_unreadable_change if {
-	every rc in [{"type": "aws_s3_bucket"}, {"address": 1}, "x"] {
+	every rc in [{"type": "aws_s3_bucket"}, {"address": 1}, {"address": ""}, {"address": " "}, "x"] {
 		fixture.has(sprintf("[PLAN-OPL-00] %s: 宣言 ops_ledger が unplaced なのに、記録の usecase の下に address の無い変更が在ります", [path]), marked_messages([file(d.root, [rc])]))
 	}
 }
@@ -684,6 +711,7 @@ test_violation_marked_declaration_with_unreadable_change if {
 # 印は、root の plan の件数と形の照合を外さない。
 test_violation_marked_declaration_input_shape if {
 	fixture.has(sprintf("[PLAN-OPL-00] 入力に root %s の plan が 0 件", [d.root]), marked_messages([]))
+	fixture.has(sprintf("[PLAN-OPL-00] 入力に root %s の plan が 2 件", [d.root]), marked_messages([file(d.root, []), file(d.root, [])]))
 	old := json.patch(file(d.root, []), [{"op": "replace", "path": "/contents/plan_format_version", "value": "0"}])
 	fixture.has(sprintf("[PLAN-OPL-00] %s: plan_format_version が", [path]), marked_messages([old]))
 	broken := json.patch(file(d.root, []), [{"op": "replace", "path": "/contents/resource_changes", "value": {}}])

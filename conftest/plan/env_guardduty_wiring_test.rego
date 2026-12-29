@@ -347,17 +347,32 @@ test_violation_landing_partly_placed_before_security if {
 		{"address": "module.audit_evidence.module.guardduty_landing.aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["create"], "after": {}, "after_unknown": {}}},
 		{"address": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this", "type": "aws_s3_bucket", "change": {"actions": ["delete"], "after": null, "after_unknown": {}}},
 		{"address": "module.audit_evidence.module.guardduty_landing[0].data.aws_region.current", "mode": "data", "type": "aws_region", "change": {"actions": ["read"], "after": {}, "after_unknown": {}}},
+		{"address": "module.audit_evidence[0].module.guardduty_landing[0].aws_s3_bucket.this", "type": "aws_s3_bucket"},
+		{"address": `module.audit_evidence["a]b"].module.guardduty_landing["c]\"d"].aws_s3_bucket.this`, "type": "aws_s3_bucket"},
 		{"type": "aws_s3_bucket"},
+		{"address": ""},
+		{"address": " "},
+		{"address": "module.audit_evidence[0.module.guardduty_landing.aws_s3_bucket.this"},
 		"x",
 	] {
-		msgs := at_stage([file(d.log_archive_root, [elsewhere, rc])], [d.log_archive_root], ["security"])
-		fixture.has(sprintf("[PLAN-GDW-02] tmp/tf-policy/run/env/inputs/%s.json: %s が 0 件です", [d.log_archive_root, d.bucket_policy]), msgs)
+		every rcs in [[elsewhere, rc], [rc, elsewhere]] {
+			msgs := at_stage([file(d.log_archive_root, rcs)], [d.log_archive_root], ["security"])
+			fixture.has(sprintf("[PLAN-GDW-02] tmp/tf-policy/run/env/inputs/%s.json: %s が 0 件です", [d.log_archive_root, d.bucket_policy]), msgs)
+		}
 	}
 }
 
+test_violation_landing_policy_twice_before_security if {
+	msgs := at_stage([file(d.log_archive_root, [ok_policy, ok_policy])], [d.log_archive_root], ["security"])
+	fixture.has(sprintf("[PLAN-GDW-02] tmp/tf-policy/run/env/inputs/%s.json: %s が 2 件です", [d.log_archive_root, d.bucket_policy]), msgs)
+}
+
+# plan を取る宣言に security が在る間は、置いていない env の一覧に在っても0件を受けない。
 test_violation_landing_absent_after_security_placed if {
-	msgs := at_stage(inputs(ok_destinations, [elsewhere]), object.keys(mock_roots), [])
-	fixture.has(sprintf("[PLAN-GDW-02] tmp/tf-policy/run/env/inputs/%s.json: %s が 0 件です", [d.log_archive_root, d.bucket_policy]), msgs)
+	every unplaced in [[], ["security"]] {
+		msgs := at_stage(inputs(ok_destinations, [elsewhere]), object.keys(mock_roots), unplaced)
+		fixture.has(sprintf("[PLAN-GDW-02] tmp/tf-policy/run/env/inputs/%s.json: %s が 0 件です", [d.log_archive_root, d.bucket_policy]), msgs)
+	}
 }
 
 # 宣言の address を書き誤ると、受けの Bucket Policy を0件と数える。
