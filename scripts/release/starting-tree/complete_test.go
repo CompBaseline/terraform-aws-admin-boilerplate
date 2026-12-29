@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -33,6 +34,15 @@ func Test_addRecord(t *testing.T) {
 		require.ErrorIs(t, addRecord(tr), errRecord)
 		assert.Empty(t, tr.created)
 	})
+
+	t.Run("git が落ちれば、その誤りを返し、記録を足さない", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, map[string]string{"a": "1"})
+		tr.git = func(...string) (string, error) { return "", os.ErrPermission }
+		require.ErrorIs(t, addRecord(tr), os.ErrPermission)
+		assert.Empty(t, tr.created)
+	})
 }
 
 func Test_recorded(t *testing.T) {
@@ -48,6 +58,7 @@ func Test_recorded(t *testing.T) {
 
 	for name, src := range map[string]string{
 		"JSON でない": "{", "鍵が無い": "{}", "hash でない": `{"complete_tree": "HEAD"}`, "鍵が余分": `{"complete_tree": "` + someID + `", "x": "y"}`,
+		"鍵が重なる": `{"complete_tree": "` + someID + `", "complete_tree": "` + someID + `"}`, "39桁の": `{"complete_tree": "` + someID[1:] + `"}`, "41桁の": `{"complete_tree": "` + someID + `0"}`,
 	} {
 		t.Run(name+"記録は errRecord", func(t *testing.T) {
 			t.Parallel()
@@ -103,8 +114,53 @@ func Test_findComplete(t *testing.T) {
 		require.ErrorIs(t, err, errRecord)
 		_, err = findComplete(tr, someID)
 		require.ErrorIs(t, err, errRecord)
-		_, err = findComplete(tr, "HEAD")
-		require.ErrorIs(t, err, errUsage)
+	})
+
+	for name, given := range map[string]string{"名前": "HEAD", "39桁": someID[1:], "41桁": someID + "0"} {
+		t.Run(name+"で渡せば errUsage", func(t *testing.T) {
+			t.Parallel()
+
+			tr, _, _ := setup(t)
+			_, err := findComplete(tr, given)
+			require.ErrorIs(t, err, errUsage)
+		})
+	}
+
+	t.Run("祖先でなくても、tree の同じ commit は通す", func(t *testing.T) {
+		t.Parallel()
+
+		tr, complete, _ := setup(t)
+		out, err := tr.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit-tree", complete+"^{tree}", "-m", "別の履歴")
+		require.NoError(t, err)
+
+		other := strings.TrimSpace(out)
+		require.NotEqual(t, complete, other)
+
+		got, err := findComplete(tr, other)
+		require.NoError(t, err)
+		assert.Equal(t, other, got)
+	})
+
+	t.Run("記録の tree 自体の hash は、commit でないので errRecord", func(t *testing.T) {
+		t.Parallel()
+
+		tr, _, _ := setup(t)
+		id, err := recorded(tr)
+		require.NoError(t, err)
+
+		_, err = findComplete(tr, id)
+		require.ErrorIs(t, err, errRecord)
+		require.ErrorContains(t, err, "commit ではなく")
+	})
+
+	t.Run("履歴を読めなければ、見つからないとは言わず、git の誤りを返す", func(t *testing.T) {
+		t.Parallel()
+
+		tr, _, _ := setup(t)
+		tr.git = func(...string) (string, error) { return "", os.ErrPermission }
+		_, err := findComplete(tr, "")
+		require.ErrorIs(t, err, os.ErrPermission)
+		require.NotErrorIs(t, err, errRecord)
 	})
 
 	t.Run("履歴に無ければ、渡し方を述べて errRecord", func(t *testing.T) {

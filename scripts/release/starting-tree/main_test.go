@@ -344,7 +344,8 @@ func Test_newScope(t *testing.T) {
 	})
 
 	for name, keep := range map[string]string{
-		"知らない env": "qa", "管理アカウント": "admin", "重なり": "dev,dev", "空の要素": "dev,",
+		"知らない env": "qa", "管理アカウント": "admin", "重なり": "log-archive,log-archive", "空の要素": "log-archive,",
+		"log-archive の無い組": "dev", "dev と stg の無い prd": "log-archive,prd",
 		"すべての env": strings.Join(pendingenvs.Members(), ","),
 	} {
 		t.Run(name+"なら errUsage", func(t *testing.T) {
@@ -369,6 +370,15 @@ func Test_run_keep(t *testing.T) {
 		assert.ElementsMatch(t, []string{"security", "stg", "prd"}, envs.Pending)
 		assert.ElementsMatch(t, []string{"security", "stg", "prd"}, envs.Unplaced)
 		assert.NotContains(t, readFile(t, root, environmentsFile), bringup.ReviewersKey)
+
+		makes := readFile(t, root, makeFile)
+		for _, env := range []string{"log-archive", "dev"} {
+			assert.Contains(t, makes, "ci-plan-"+env+"-identity:")
+			assert.FileExists(t, filepath.Join(root, rulesetDir+branchOf[env]+".json"))
+		}
+
+		assert.NotContains(t, makes, "ci-plan-stg-identity:")
+		assert.NoFileExists(t, filepath.Join(root, rulesetDir+branchOf["stg"]+".json"))
 	})
 
 	t.Run("開始の木に残す指定をすれば errState", func(t *testing.T) {
@@ -379,7 +389,7 @@ func Test_run_keep(t *testing.T) {
 		require.NoError(t, run([]string{"apply"}, root, git, &bytes.Buffer{}))
 		_, err := git("add", "-A")
 		require.NoError(t, err)
-		require.ErrorIs(t, run([]string{"apply", "-keep", "dev"}, root, git, &bytes.Buffer{}), errState)
+		require.ErrorIs(t, run([]string{"apply", "-keep", "log-archive"}, root, git, &bytes.Buffer{}), errState)
 	})
 }
 

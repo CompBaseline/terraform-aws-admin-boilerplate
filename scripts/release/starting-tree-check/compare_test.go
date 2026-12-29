@@ -92,7 +92,10 @@ func Test_compareRecord(t *testing.T) {
 		bad     bool
 	}{
 		"元の木の hash だけ": {`{"complete_tree": "` + sampleID + `"}`, sampleID, false},
-		"別の hash":      {`{"complete_tree": "x"}`, sampleID, true},
+		"別の hash":      {sampleRecord, strings.Repeat("a", 40), true},
+		"hash でない":     {`{"complete_tree": "x"}`, "x", true},
+		"鍵の重なり":        {`{"complete_tree": "x", "complete_tree": "` + sampleID + `"}`, sampleID, true},
+		"39桁":          {`{"complete_tree": "` + sampleID[1:] + `"}`, sampleID[1:], true},
 		"余分な鍵":         {`{"complete_tree": "` + sampleID + `", "x": "y"}`, sampleID, true},
 		"鍵が無い":         {`{}`, "", true},
 		"元の hash が空":   {`{"complete_tree": ""}`, "", true},

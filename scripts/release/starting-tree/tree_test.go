@@ -380,19 +380,17 @@ func Test_tree_write(t *testing.T) {
 func Test_tree_create(t *testing.T) {
 	t.Parallel()
 
-	t.Run("追跡しているファイル、追跡していないファイル、切れた link が在れば errShape", func(t *testing.T) {
-		t.Parallel()
+	for name, f := range map[string]string{"追跡しているファイル": "a", "追跡していないファイル": "b", "切れた link": "c"} {
+		t.Run(name+"が在れば errShape", func(t *testing.T) {
+			t.Parallel()
 
-		tr := opened(t, map[string]string{"a": "1"})
-		require.NoError(t, os.WriteFile(filepath.Join(tr.root, "b"), nil, 0o600))
-		require.NoError(t, os.Symlink("無い", filepath.Join(tr.root, "c")))
-
-		for _, f := range []string{"a", "b", "c"} {
-			require.ErrorIs(t, tr.create(f, "2"), errShape, f)
-		}
-
-		assert.Empty(t, tr.created)
-	})
+			tr := opened(t, map[string]string{"a": "1"})
+			require.NoError(t, os.WriteFile(filepath.Join(tr.root, "b"), nil, 0o600))
+			require.NoError(t, os.Symlink("無い", filepath.Join(tr.root, "c")))
+			require.ErrorIs(t, tr.create(f, "2"), errShape)
+			assert.Empty(t, tr.created)
+		})
+	}
 }
 
 func Test_tree_emptied(t *testing.T) {

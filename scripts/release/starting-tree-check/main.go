@@ -41,7 +41,10 @@ var (
 	errRead    = xerrors.New("❌ 木を読めません")
 	errDiffers = xerrors.New("❌ 開始の木が、残るべきものの一覧と食い違っています")
 
-	commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	errRecordShape = xerrors.New("❌ 完成の木の記録の形が誤っています")
+
+	objectID    = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	recordShape = regexp.MustCompile(`^\s*\{\s*"complete_tree"\s*:\s*"([0-9a-f]{40})"\s*\}\s*$`)
 )
 
 // tree は、リポジトリ直下からのパスと、通常のファイルの中身（リンクなら link: と指す先）です。
@@ -102,7 +105,7 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 	switch {
 	case args[0] == "check" && *base == "":
 		return runCheck(root, exe, w)
-	case args[0] == "compare" && commitID.MatchString(*base):
+	case args[0] == "compare" && objectID.MatchString(*base):
 		return runCompare(root, *base, exe, w)
 	case args[0] == "stage" && *base == "":
 		return runStage(root, exe, w)
@@ -258,7 +261,7 @@ func treeID(dir, commit string, exe runner) (string, error) {
 	}
 
 	id := strings.TrimSpace(out)
-	if !commitID.MatchString(id) {
+	if !objectID.MatchString(id) {
 		return "", xerrors.Wrapf(errRead, "%s の tree の hash を読めません: %q", commit, id)
 	}
 
@@ -409,6 +412,8 @@ func stage(dir string) (stageKind, []string, error) {
 	}
 }
 
+// hasRecord は、記録が在るかを返します。在るのに、tree の hash を1つだけ名指す形でなければ errStage です。hash が元の完成の木のもの
+// かは、元の木を読む compareRecord が見ます。
 func hasRecord(dir string) (bool, error) {
 	info, err := os.Lstat(filepath.Join(dir, recordFile))
 
@@ -419,9 +424,18 @@ func hasRecord(dir string) (bool, error) {
 		return false, xerrors.Join(errStage, err)
 	case !info.Mode().IsRegular():
 		return false, xerrors.Wrapf(errStage, "%s は通常のファイルではありません", recordFile)
-	default:
-		return true, nil
 	}
+
+	src, err := os.ReadFile(filepath.Join(dir, recordFile)) //nolint:gosec // 自分が書き出した写しの下だけを読む
+	if err != nil {
+		return false, xerrors.Join(errStage, err)
+	}
+
+	if _, err := recordedID(string(src)); err != nil {
+		return false, xerrors.Join(errStage, err)
+	}
+
+	return true, nil
 }
 
 // bringingUp は、branches.json の行のうち、足している途中の印（bringing_up。ADR-0603 決定50）の在る行の env を返します。無ければ空。

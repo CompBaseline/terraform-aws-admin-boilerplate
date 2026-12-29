@@ -38,6 +38,8 @@ const (
 	keptEnv    = "admin"
 	gitTimeout = 60 * time.Second
 	restore    = "git restore --worktree -- ."
+	// 書く途中で落ちたときは、足したファイルか一時ファイルを消せずに残すことがあり、git restore では消えない。
+	restoreFailed = "元に戻す: " + restore + "（git status に追跡していないファイルが残れば消す）"
 )
 
 var (
@@ -150,7 +152,7 @@ func run(args []string, root string, git gitFunc, w io.Writer) error {
 	}
 
 	if err := t.write(); err != nil {
-		return xerrors.Join(errWrite, err, xerrors.Newf("元に戻す: %s", restore))
+		return xerrors.Join(errWrite, err, xerrors.New(restoreFailed))
 	}
 
 	_, _ = fmt.Fprintf(w, "✅ %sの木にしました。元に戻す: %s（足した %s は残るので消す）\n", s, restore, recordFile)
@@ -229,7 +231,8 @@ func hasTerraform(root, dir string) bool {
 // scope は、完成の木から外すメンバーの env（gone）と、置き終えたものとして残す env（kept）です。
 type scope struct{ gone, kept []string }
 
-// newScope は、コンマで区切った keep を読みます。空なら、すべてを外す。知らない env、重なり、すべてを残す指定は errUsage。
+// newScope は、コンマで区切った keep を読みます。空なら、すべてを外す。知らない env、重なり、env を足す順では作れない
+// 組、すべてを残す指定は errUsage。
 func newScope(keep string) (scope, error) {
 	s := scope{gone: pendingenvs.Members()}
 	if keep == "" {
@@ -248,6 +251,12 @@ func newScope(keep string) (scope, error) {
 
 	if len(s.gone) == 0 {
 		return scope{}, xerrors.Wrap(errUsage, "-keep がすべての env を残すので、外すものがありません")
+	}
+
+	for _, env := range s.kept {
+		if bad := orderProblems(env, s.kept); len(bad) != 0 {
+			return scope{}, xerrors.Wrapf(errUsage, "-keep の組は、env を足す順では作れません: %s", strings.Join(bad, "、"))
+		}
 	}
 
 	return s, nil

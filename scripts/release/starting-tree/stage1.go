@@ -25,11 +25,23 @@ const (
 	bootstrappingName = "bootstrapping"
 	bringingUpKey     = "bringing_up"
 	exampleInstances  = "state-backend"
-	closedCondition   = "condition     = keys(module.organization_baseline.bootstrapping_account_ids) == []"
-	closedMessage     = `error_message = "管理アカウントの identity root が、立ち上げにアカウントを入れています（5つのメンバーアカウントはすべて閉じたまま）。"`
+	importSwitch      = "import_bootstrap"
+
+	bootstrapProvidersTest = adminIdentityDir + "tests/bootstrap-providers.tftest.hcl"
+	bootstrappingPlanFile  = "docs/setup/scripts/check-plan-bootstrapping.expected"
+
+	closedCondition = "condition     = keys(module.organization_baseline.bootstrapping_account_ids) == []"
+	closedMessage   = `error_message = "管理アカウントの identity root が、立ち上げにアカウントを入れています（5つのメンバーアカウントはすべて閉じたまま）。"`
 )
 
-var errNotReady = xerrors.New("❌ この env の段を始められる木ではありません")
+var (
+	errNotReady = xerrors.New("❌ この env の段を始められる木ではありません")
+
+	// bootstrapLocals は、メンバーのアカウントへ入る provider が読む local。
+	bootstrapLocals = []string{"bootstrap_session_kind", "bootstrap_role", "bootstrap_role_arns", "bootstrap_session_names", "member_break_glass_arns"}
+	// closingStatements は、Prod のアカウントの立ち上げを閉じる変更が、予告なしで当てる文。
+	closingStatements = []string{"DenyUnusedRegions", "DenyOrganizationAccountAccessRole"}
+)
 
 // runStage は、メンバーの env を1つ足す段の変更を作業ツリーに作ります。始める条件を満たさなければ、何も書きません。
 func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
@@ -70,7 +82,7 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 	}
 
 	if err := t.write(); err != nil {
-		return xerrors.Join(errWrite, err, xerrors.Newf("元に戻す: %s", restore))
+		return xerrors.Join(errWrite, err, xerrors.New(restoreFailed))
 	}
 
 	_, _ = fmt.Fprintf(w, "✅ %s の段1 の変更を作りました。元に戻す: %s\n", o.env, restore)
@@ -178,9 +190,14 @@ func ready(t *tree, env string) error {
 		return xerrors.Wrapf(errNotReady, "%s は、root の無い env として pending_envs に載っていません", env)
 	}
 
-	bad := orderProblems(env, envs.Placed(pendingenvs.Members()))
+	placed, bad, err := placedMembers(t.root, envs)
+	if err != nil {
+		return err
+	}
 
-	for _, f := range []func(*tree, string) ([]string, error){identityProblems, instanceProblems, branchProblems, environmentProblems, fragmentProblems} {
+	bad = append(bad, orderProblems(env, placed)...)
+
+	for _, f := range []func(*tree, string) ([]string, error){identityProblems, bootstrapProblems, importProblems, instanceProblems, policyProblems, branchProblems, environmentProblems, fragmentProblems} {
 		more, err := f(t, env)
 		if err != nil {
 			return err
@@ -194,6 +211,33 @@ func ready(t *tree, env string) error {
 	}
 
 	return nil
+}
+
+// placedMembers は、root を2つとも持つメンバーの env と、root の有無が pending_envs と食い違う env の所見を返します。root が在るのに
+// 載っている env は、立ち上げを終えていません（RT601）。
+func placedMembers(root string, envs pendingenvs.Envs) ([]string, []string, error) {
+	var placed, bad []string
+
+	for _, env := range pendingenvs.Members() {
+		n, err := pendingenvs.PlacedRoots(os.ReadDir, root, env)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		pending := slices.Contains(envs.Pending, env)
+
+		if n == len(rootDirs(env)) {
+			placed = append(placed, env)
+
+			if pending {
+				bad = append(bad, fmt.Sprintf("%s は root が在るのに pending_envs に残っています。立ち上げを終えて外してから始めてください", env))
+			}
+		} else if !pending {
+			bad = append(bad, fmt.Sprintf("%s は root がそろっていないのに、pending_envs に載っていません", env))
+		}
+	}
+
+	return placed, bad, nil
 }
 
 // orderProblems は、env を足す順に反するものを返します。log-archive は、ほかの env が記録を送る先。prd の昇格は、dev と stg の
@@ -273,7 +317,7 @@ func leftover(b *hclsyntax.Block) string {
 	for _, env := range pendingenvs.Members() {
 		name := strings.ReplaceAll(env, "-", "_")
 
-		if b.Type == "module" && len(b.Labels) == 1 && (b.Labels[0] == "state_backend_"+name || b.Labels[0] == "deployment_identity_"+name) {
+		if b.Type == "module" && len(b.Labels) == 1 && slices.Contains(temporaryModules(env), "module."+b.Labels[0]) {
 			return "module." + b.Labels[0]
 		}
 
@@ -287,6 +331,143 @@ func leftover(b *hclsyntax.Block) string {
 	return ""
 }
 
+// temporaryModules は、立ち上げの間だけ管理アカウントの identity root に置く、env の module のアドレスです。
+func temporaryModules(env string) []string {
+	name := strings.ReplaceAll(env, "-", "_")
+
+	return []string{"module.state_backend_" + name, "module.deployment_identity_" + name}
+}
+
+// bootstrapProblems は、メンバーのアカウントへ入る provider の仕組みと、立ち上げの間だけのファイルが残っていれば返します。どれも、
+// 立ち上げの中のアカウントが無くなったら消し、次の env の段2 で戻すものです。
+func bootstrapProblems(t *tree, _ string) ([]string, error) {
+	var bad []string
+
+	for _, f := range []string{bootstrapProvidersTest, bootstrappingPlanFile} {
+		if t.tracked[f] {
+			bad = append(bad, f+" が残っています")
+		}
+	}
+
+	for _, f := range []string{adminIdentity, adminIdentityDir + "providers.tf"} {
+		if !t.tracked[f] {
+			continue
+		}
+
+		src, err := t.read(f)
+		if err != nil {
+			return nil, err
+		}
+
+		body, err := parseBody(src, f)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, b := range body.Blocks {
+			for _, name := range bootstrapLocals {
+				if _, ok := b.Body.Attributes[name]; ok && b.Type == "locals" {
+					bad = append(bad, fmt.Sprintf("%s に local.%s が残っています", f, name))
+				}
+			}
+		}
+	}
+
+	return bad, nil
+}
+
+// importProblems は、取り込みの切り替えを戻していないメンバーの identity root を返します（RT403）。
+func importProblems(t *tree, _ string) ([]string, error) {
+	var bad []string
+
+	for _, env := range pendingenvs.Members() {
+		f := "env/" + env + "/identity/imports.tf"
+		if !t.tracked[f] {
+			continue
+		}
+
+		src, err := t.read(f)
+		if err != nil {
+			return nil, err
+		}
+
+		body, err := parseBody(src, f)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, b := range body.Blocks {
+			if b.Type != "variable" || !slices.Equal(b.Labels, []string{importSwitch}) {
+				continue
+			}
+
+			a, ok := b.Body.Attributes["default"]
+			if !ok {
+				bad = append(bad, fmt.Sprintf("%s の variable %s に default がありません", f, importSwitch))
+
+				continue
+			}
+
+			if v, diags := a.Expr.Value(nil); diags.HasErrors() || !v.RawEquals(cty.False) {
+				bad = append(bad, fmt.Sprintf("%s の variable %s の default が false ではありません", f, importSwitch))
+			}
+		}
+	}
+
+	return bad, nil
+}
+
+// policyProblems は、Policy の宣言に、立ち上げの間だけの値か許可が残っていれば返します。ほかの変更のための許可は見ません。
+func policyProblems(t *tree, _ string) ([]string, error) {
+	src, err := t.read(policyDeclFile)
+	if err != nil {
+		return nil, err
+	}
+
+	var decl struct {
+		Plan struct {
+			Executor  *string `json:"bootstrap_executor_user_name"`
+			Protected struct {
+				Allow map[string][]struct {
+					Address string `json:"address"`
+				} `json:"allow"`
+			} `json:"stateful_protection"`
+			Baseline struct {
+				Exceptions []struct {
+					Statement string `json:"statement"`
+				} `json:"prod_without_preview"`
+			} `json:"organization_baseline"`
+		} `json:"policy_plan"`
+	}
+	if err := json.Unmarshal([]byte(src), &decl); err != nil {
+		return nil, xerrors.Join(errShape, err)
+	}
+
+	var bad []string
+
+	if decl.Plan.Executor != nil {
+		bad = append(bad, fmt.Sprintf("%s の %s が null ではありません", policyDeclFile, executorKey))
+	}
+
+	for _, a := range decl.Plan.Protected.Allow["admin-identity"] {
+		for _, env := range pendingenvs.Members() {
+			for _, m := range temporaryModules(env) {
+				if strings.HasPrefix(a.Address, m+".") {
+					bad = append(bad, fmt.Sprintf("%s の stateful_protection.allow に %s が残っています", policyDeclFile, a.Address))
+				}
+			}
+		}
+	}
+
+	for _, e := range decl.Plan.Baseline.Exceptions {
+		if slices.Contains(closingStatements, e.Statement) {
+			bad = append(bad, fmt.Sprintf("%s の organization_baseline.prod_without_preview に %s が残っています", policyDeclFile, e.Statement))
+		}
+	}
+
+	return bad, nil
+}
+
 // instanceProblems は、一時の module を Policy に見せる宣言が残っていれば返します。常に在るのは、state-backend の例の plan の分だけです。
 func instanceProblems(t *tree, _ string) ([]string, error) {
 	src, err := t.read(policyDeclFile)
@@ -297,6 +478,10 @@ func instanceProblems(t *tree, _ string) ([]string, error) {
 	kids, _, err := children(src, "policy_plan", "state_backend", "instances")
 	if err != nil {
 		return nil, err
+	}
+
+	if !slices.ContainsFunc(kids, func(k span) bool { return k.key == exampleInstances }) {
+		return nil, xerrors.Wrapf(errShape, "%s の state_backend.instances に %s がありません", policyDeclFile, exampleInstances)
 	}
 
 	var bad []string
@@ -322,6 +507,11 @@ func branchProblems(t *tree, env string) ([]string, error) {
 	}
 	if err := json.Unmarshal([]byte(src), &decl); err != nil {
 		return nil, xerrors.Join(errShape, err)
+	}
+
+	// 管理アカウントの行は、どの木にも在る。
+	if len(decl.Deploy) == 0 {
+		return nil, xerrors.Wrapf(errShape, "%s に deploy の行がありません", branchesFile)
 	}
 
 	var bad, rows []string
@@ -407,11 +597,16 @@ func fragmentProblems(t *tree, env string) ([]string, error) {
 	return appendRows(bad, decl, policyDeclFile, "dir", rootDirs(env), "policy_plan", "env_mock_roots")
 }
 
-// appendRows は、path の指す array か object の行のうち、field の値が values のどれかであるものを bad に足します。
+// appendRows は、path の指す array か object の行のうち、field の値が values のどれかであるものを bad に足します。行が
+// 1つも無ければ errShape（どの宣言にも、管理アカウントの行が在る）。
 func appendRows(bad []string, src, file, field string, values []string, path ...string) ([]string, error) {
 	kids, _, err := children(src, path...)
 	if err != nil {
 		return nil, err
+	}
+
+	if len(kids) == 0 {
+		return nil, xerrors.Wrapf(errShape, "%s の %s に行がありません", file, strings.Join(path, "."))
 	}
 
 	for _, k := range kids {

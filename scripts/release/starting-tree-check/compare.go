@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"reflect"
@@ -10,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"scripts/lib/xerrors"
 )
 
 // compare は、完成の木 before から開始の木 after への差が、一覧に書いたものだけかを見ます。id は before の git の tree の hash、generated は、
@@ -50,16 +51,26 @@ func compare(before, after tree, id string, generated bool) []string {
 
 // compareRecord は、完成の木の記録が、id だけを名指すかを見ます。
 func compareRecord(src, id string) []string {
-	var row map[string]string
-	if err := json.Unmarshal([]byte(src), &row); err != nil {
-		return []string{fmt.Sprintf("%s: 読めません: %v", recordFile, err)}
+	got, err := recordedID(src)
+	if err != nil {
+		return []string{err.Error()}
 	}
 
-	if len(row) != 1 || id == "" || row["complete_tree"] != id {
-		return []string{fmt.Sprintf("%s: 記録が、元の完成の木 %q だけを名指していません: %v", recordFile, id, row)}
+	if id == "" || got != id {
+		return []string{fmt.Sprintf("%s: 記録が、元の完成の木 %q ではなく %q を名指しています", recordFile, id, got)}
 	}
 
 	return nil
+}
+
+// recordedID は、記録が名指す tree の hash を返します。complete_tree の1つだけでないか（重なりを含む）、値が hash でなければ誤りです。
+func recordedID(src string) (string, error) {
+	m := recordShape.FindStringSubmatch(src)
+	if m == nil {
+		return "", xerrors.Wrapf(errRecordShape, "%s: complete_tree に tree の hash が1つだけ在る形ではありません", recordFile)
+	}
+
+	return m[1], nil
 }
 
 // fileChanges は、before から after へ、消えたファイル、足されたファイル、中身の変わったファイルを返します。

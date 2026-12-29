@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -19,6 +18,8 @@ var (
 	errRecord = xerrors.New("❌ 完成の木の記録（" + recordFile + "）を使えません")
 
 	objectID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// recordShape は、鍵の重なりも拒む（JSON として読むと、後の値だけが残る）。
+	recordShape = regexp.MustCompile(`^\s*\{\s*"` + recordKey + `"\s*:\s*"([0-9a-f]{40})"\s*\}\s*$`)
 )
 
 // addRecord は、HEAD の tree の hash を記録に足します。呼ぶ側が、作業ツリーに変更の無いことを確かめておきます。
@@ -36,23 +37,19 @@ func addRecord(t *tree) error {
 	return t.create(recordFile, fmt.Sprintf("{\n  %q: %q\n}\n", recordKey, id))
 }
 
-// recorded は、記録した hash を返します。記録が無い、鍵が recordKey だけでない、値が hash でない、のどれも errRecord です。
+// recorded は、記録した hash を返します。記録が無い、recordKey の1つだけでない、値が hash でない、のどれも errRecord です。
 func recorded(t *tree) (string, error) {
 	src, err := t.read(recordFile)
 	if err != nil {
 		return "", xerrors.Join(errRecord, err)
 	}
 
-	var row map[string]string
-	if err := json.Unmarshal([]byte(src), &row); err != nil {
-		return "", xerrors.Join(errRecord, err)
-	}
-
-	if len(row) != 1 || !objectID.MatchString(row[recordKey]) {
+	m := recordShape.FindStringSubmatch(src)
+	if m == nil {
 		return "", xerrors.Wrapf(errRecord, "%s に tree の hash が1つだけ在る形ではありません", recordKey)
 	}
 
-	return row[recordKey], nil
+	return m[1], nil
 }
 
 // findComplete は、完成の木の commit を返します。given が空なら HEAD の祖先から記録の hash と一致するものを探し、空でなければ、
@@ -66,6 +63,16 @@ func findComplete(t *tree, given string) (string, error) {
 	if given != "" {
 		if !objectID.MatchString(given) {
 			return "", xerrors.Wrap(errUsage, "-complete は commit の40桁の hash で渡してください")
+		}
+
+		// tree や tag の hash も ^{tree} で同じ tree に解けるので、種類を先に見る。
+		kind, err := t.git("cat-file", "-t", given)
+		if err != nil {
+			return "", xerrors.Join(errRecord, err)
+		}
+
+		if k := strings.TrimSpace(kind); k != "commit" {
+			return "", xerrors.Wrapf(errRecord, "%s は commit ではなく %s です", given, k)
 		}
 
 		out, err := t.git("rev-parse", "--verify", given+"^{tree}")

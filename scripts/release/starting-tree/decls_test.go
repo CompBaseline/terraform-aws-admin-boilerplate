@@ -344,6 +344,23 @@ func Test_editBranches(t *testing.T) {
 			require.ErrorIs(t, err, errShape)
 		})
 	}
+
+	for name, c := range map[string]struct{ from, to, want string }{
+		"残す prd に起点が無い":   {`, "release_base": true`, "", "起点（release_base）"},
+		"管理アカウントにも起点が在る":  {`"env": "admin"`, `"env": "admin", "release_base": true`, "起点（release_base）"},
+		"残す指定に無い env が残る": {`"deploy": [`, `"deploy": [{ "branch": "qa", "env": "qa" },`, "残る行の env"},
+		"残す env の行が欠ける":   {`"env": "admin"`, `"env": "x"`, "残る行の env"},
+	} {
+		t.Run(name+"なら、外す行がそろっていても errShape", func(t *testing.T) {
+			t.Parallel()
+
+			src := completeFiles()[branchesFile]
+			require.Equal(t, 1, strings.Count(src, c.from))
+			_, err := editBranches(strings.Replace(src, c.from, c.to, 1), removing("security", "log-archive", "dev", "stg"))
+			require.ErrorIs(t, err, errShape)
+			require.ErrorContains(t, err, c.want)
+		})
+	}
 }
 
 func Test_editMockRoots(t *testing.T) {
