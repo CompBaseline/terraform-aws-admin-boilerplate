@@ -332,6 +332,17 @@ func Test_applyEntryOf(t *testing.T) {
 			reported: map[string]int{"apply": 1, "当てる": 1}}, got)
 	})
 
+	t.Run("apply の job と同じ名前を、行末コメントを付けて名乗る別の job も数える", func(t *testing.T) {
+		t.Parallel()
+		root := writeStandupTree(t)
+		writeFile(t, root, applyFile, standupWorkflow+"  verify:\n    name: apply-workload # 確かめ\n    runs-on: x\n")
+		got, err := applyEntryOf(root, "x")
+		require.NoError(t, err)
+		assert.Equal(t, 2, got.reported["apply-workload"])
+		_, err = got.proofJobs()
+		require.ErrorIs(t, err, errManyJobs)
+	})
+
 	t.Run("env の workflow が無ければ errNoApplyFile", func(t *testing.T) {
 		t.Parallel()
 		_, err := applyEntryOf(writeStandupTree(t), "y")

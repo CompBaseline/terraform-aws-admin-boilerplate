@@ -385,10 +385,11 @@ func expectedReporters(root string, contexts []string) (map[string]string, error
 	return out, nil
 }
 
-// reportedName は、job が check run に付ける名前を返します。job の直下の name: の値（引用符を外す）か、無ければ id。
+// reportedName は、job が check run に付ける名前を返します。job の直下の name: の値（行末コメントと引用符を外す）か、無ければ id。
 func reportedName(j workflow.Job) string {
 	for _, ln := range j.Lines {
-		if m := jobName.FindStringSubmatch(ln.Text); m != nil {
+		text, _ := workflow.StripComment(ln.Text)
+		if m := jobName.FindStringSubmatch(text); m != nil {
 			if v, err := strconv.Unquote(m[1]); err == nil {
 				return v
 			}
