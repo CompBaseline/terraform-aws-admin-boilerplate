@@ -407,6 +407,7 @@ func Test_requireEnvironments(t *testing.T) {
 		s.routes[envListPath(1)] = ok(`{"total_count": 0, "environments": []}`)
 		out, _, err := check(t, s)
 		require.ErrorIs(t, err, errEarlyEnable)
+		require.ErrorContains(t, err, repo, "直す画面のリポジトリを名指す")
 		assert.Contains(t, out, "environment x-apply: ")
 	})
 

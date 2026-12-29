@@ -11,8 +11,8 @@
 //	prune-release-notes  v0.0.0.md と README.md を残して、リリースノートを削除する（git は触らない）
 //
 // 順は make setup-repo が持つ（ADR-0702 決定24）。bootstrap・release-notes・reset-tags は、始めに git の側の前提を自分で確かめる。
-// GitHub の設定は、線の ruleset（reset-tags が読む）のほかは repo-settings の setup-ready と setup-settled が確かめるので、この道具を
-// 直に打つと確かめられない。
+// GitHub の設定は、デフォルトブランチ（bootstrap が、元の線を消す前に読む）と線の ruleset（reset-tags が読む）のほかは repo-settings の
+// setup-ready と setup-settled が確かめるので、この道具を直に打つと確かめられない。
 //
 // 初期のデフォルトブランチ（最初のリリース線）と、初期化前に居たら消す線は、分岐のパターンの宣言
 // （`.github/settings/branches.json`、ADR-0603 決定1）を直下から読む。デプロイブランチは作らない —— どれも env を持ち

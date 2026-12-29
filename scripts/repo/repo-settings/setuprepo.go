@@ -28,7 +28,7 @@ const (
 var (
 	errSetupNotReady = xerrors.New("初期化を始められません。GitHub の設定は何も変えていません")
 	errNoLineRun     = xerrors.New("線の先頭の commit に、線の検証の push の run がありません。線はまだ保護されていません")
-	errEarlyEnable   = xerrors.New("environment の実態が宣言どおりでないので、workflow を1つも有効にしていません。先に make setup-environments-apply を打ち、それでも残る違いは GitHub の environment の画面で直してください")
+	errEarlyEnable   = xerrors.New("environment の実態が宣言どおりでないので、workflow を1つも有効にしていません。make setup-repo の途中なら、打ち直してください。それでも残る違いは、このリポジトリの environment の画面で直してから、もう一度打ち直してください")
 	errUnsettled     = xerrors.New("environment の実態が、宣言どおりではありません。何も消していません")
 )
 
@@ -202,7 +202,10 @@ func requireEnvironments(ctx context.Context, root string, c githubClient, repo 
 	if err != nil {
 		return err
 	}
-	return reportProblems(slices.Concat(environmentFindings(got, d, out), withheld), errEarlyEnable, out)
+	if err := reportProblems(slices.Concat(environmentFindings(got, d, out), withheld), errEarlyEnable, out); err != nil {
+		return xerrors.Wrap(err, repo)
+	}
+	return nil
 }
 
 // printStopped は、有効でない workflow の名前と、線の検証の run を起こす戻し方を出します。
