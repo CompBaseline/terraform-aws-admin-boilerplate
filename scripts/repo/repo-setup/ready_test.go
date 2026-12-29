@@ -600,8 +600,6 @@ func Test_contained(t *testing.T) {
 func Test_originProblems(t *testing.T) {
 	t.Parallel()
 
-	r := (&fakeRunner{failOn: "git merge-base --is-ancestor new head"}).runner()
-
 	for name, c := range map[string]struct {
 		heads   map[string]string
 		current string
@@ -616,6 +614,8 @@ func Test_originProblems(t *testing.T) {
 	} {
 		t.Run(name+"ときの件数", func(t *testing.T) {
 			t.Parallel()
+
+			r := (&fakeRunner{failOn: "git merge-base --is-ancestor new head"}).runner()
 			assert.Len(t, originProblems(r, testSetup, refs{heads: c.heads}, c.current, "head"), c.want)
 		})
 	}

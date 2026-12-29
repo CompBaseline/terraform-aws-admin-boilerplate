@@ -99,7 +99,7 @@ deny contains msg if {
 	well_formed_decl
 	some root in placed_roots
 	some f in files_of(root)
-	not is_array(f.contents.resource_changes)
+	not is_array(object.get(f, ["contents", "resource_changes"], null))
 	msg := sprintf("[PLAN-GDW-00] %s: resource_changes が配列ではありません", [f.path])
 }
 

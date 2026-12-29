@@ -256,6 +256,16 @@ test_violation_resource_changes_not_an_array if {
 	count(msgs) == 1
 }
 
+test_violation_resource_changes_missing if {
+	rcs_of := {d.security_root: ok_destinations, d.log_archive_root: [ok_policy]}
+	every root, _ in rcs_of {
+		missing := {"path": sprintf("x/%s.json", [root]), "contents": {"plan_format_version": version}}
+		others := [file(r, rcs) | some r, rcs in rcs_of; r != root]
+		msgs := p.deny with input as array.concat([missing], others)
+		msgs == {sprintf("[PLAN-GDW-00] x/%s.json: resource_changes が配列ではありません", [root])}
+	}
+}
+
 test_violation_destination_change_malformed if {
 	broken := {"address": sprintf("%s[%q]", [d.destination, d.regions[0]]), "type": "aws_guardduty_publishing_destination", "change": {"actions": ["create"], "after": "x"}}
 	msgs := p.deny with input as inputs([broken, destination(d.regions[1], d.destination_arn)], [ok_policy])
