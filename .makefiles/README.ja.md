@@ -249,6 +249,10 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。commit はしない。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-samples` | サンプルを取り除き、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示 |
 | `setup-repo` | リポジトリの初期化 |
+| `setup-starting-tree` | 完成の木から、メンバーのアカウントの環境の root と宣言を外し、管理アカウントだけの開始の木を作って、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示 |
+| `starting-tree-check` | 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では、残るべきものだけを見る |
+| `starting-tree-compare` | [CI] 作り直しまで済ませて index に載せた開始の木を、完成の木の commit（BASE=&lt;SHA&gt;）と照らす |
+| `starting-tree-stage` | [CI] 木の段（complete・partial・starting）を GITHUB_OUTPUT の行の形で出す |
 | `tag-line-resume` | 公開したタグの次の線の欠けた段を足す (VERSION=vX.Y.Z NEXT=patch\|minor\|major。タグは打ち直さない) |
 | `tag-major` | 必須の検査の記録が達成ならリリースタグ(vX+1.0.0)を作成し、次の線を切る (NEXT=patch\|minor\|major\|none) |
 | `tag-minor` | 必須の検査の記録が達成ならリリースタグ(vX.Y+1.0)を作成し、次の線を切る (NEXT=patch\|minor\|major\|none) |

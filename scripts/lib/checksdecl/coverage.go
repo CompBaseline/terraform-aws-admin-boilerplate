@@ -413,6 +413,7 @@ var AlwaysRun = []AlwaysRunCheck{
 	{Name: "commitlint", Reason: "入力が木のファイルではなく、範囲の commit message である。線への push でも走らない"},
 	{Name: "secret-scan", Reason: "範囲の全 commit の全ファイルを走査する。gate の差分は正味なので、途中の commit で足して消した秘密はどの paths にも現れない"},
 	{Name: "trivy-secret", Reason: "秘密の走査が、拡張子を問わず木の全体を読む"},
+	{Name: "starting-tree-check", Reason: "完成の木から作った木を、追跡しているファイルの全体で一覧と照らす。どこの追加・削除・変更でも、作れるかと残るべきものが変わる"},
 	// remover:begin
 	{Name: "sample-remove-check", Reason: "サンプルの印は中身で決まり、どのファイルにも置ける。取り除いた後の git grep も木の全体を読む"},
 	// remover:end
