@@ -598,7 +598,7 @@ runner failure, the lock file remains and later applies fail to acquire the lock
   and then applies, and the lock-hold job takes the lock with plan and stops, so it deletes locks whose `Operation` is `OperationTypePlan` or `OperationTypeApply`.
   The state reimport job takes locks with `terraform state rm` (`Operation` is `state-rm`) and `terraform import` (`OperationTypeInvalid`, an
   operation with no kind), so in the workload root (the root holding the VPC BPA reimport entry point) it also deletes those two.
-  The reimport job of the management account's identity root takes the lock with `terraform untaint` (`Operation` is `untaint`), so in that root
+  The reimport jobs of the management account's identity root and of the security workload root take the lock with `terraform untaint` (`Operation` is `untaint`), so in those roots
   it deletes that too. In member-account identity roots it deletes only `OperationTypePlan` and `OperationTypeApply`. A lock whose `Who` does not start with `runner@`, and a lock whose `Operation`
   is not in this per-root set, fail even when old, printing the ID and so on (ADR-0604 decision 8). The lock of a human's local apply
   is removed with `terraform force-unlock` by the person who ran that apply
@@ -746,6 +746,20 @@ Not guaranteed:
 - **That the cause of the taint is a failure of the provider's wait.** The stages look only at whether the AWS-side settings are as declared and whether it is tainted
   in the state. If both hold, taints from other causes are reimported too. Before dispatching, confirm `kind=bpa-default-state`
   in the apply diagnostics
+
+In the security workload root, `reimport-security-workload` also removes the taint of the organization trail, which CI's apply leaves when it fails in the read right after
+creation (ADR-0602 decision 13). The target is only the address `security_tooling.trail` that `trail_recovery` of `conftest/plan/decl.json` makes a target, and the cause, the
+procedure and the conditions for withdrawal are owned by the failure table in `usecases/security-tooling/README.md`. The rules above apply, with these differences.
+
+- **One dispatch handles only one of the two.** If the trail is tainted, the run handles only the trail and ends, and the log says how many regions of VPC Block Public Access remain.
+  Dispatch it once more for them. If the trail is not tainted, the run is the reimport above
+- **While the trail is tainted, a taint outside the trail and VPC Block Public Access stops the run without changing anything.** Only the count is printed
+- **Before changing the state, it confirms that the same trail exists in AWS and is logging.** It requires that `id` in the state is the ARN built separately from the management account's ID
+  in the state's organization data source and the declared name and region, and that `arn` is empty or the same. It then reads the trail by that ARN and matches the name, ARN, region,
+  Bucket, key, Log Group, role, the four flags (organization, all Regions, global events, and log validation), and logging (`ci-reimport-check`)
+- **It removes only the taint.** Just before removing, it re-reads the state and confirms that nothing it matched has changed (`ci-reimport-import`). After removal, it confirms on the state
+  that there is no taint and that it points to the same trail, and confirms in a plan without the lock that the trail has no create, delete, replace or forget (`ci-reimport-show`).
+  Creation of other resources that the stopped apply has not created may remain. The plan's output is placed only in the full text inside the runner
 
 `reimport-admin-identity` of `terraform-reimport-admin-identity.yaml` for the management account's identity root runs the same entry point stage
 (`CI_REIMPORT`) with the same environment (`admin-apply-identity`) and role (apply-identity) as the identity root's apply job, and,

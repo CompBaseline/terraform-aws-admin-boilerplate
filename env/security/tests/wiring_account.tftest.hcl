@@ -99,11 +99,6 @@ run "boundary_arn_is_built_from_the_account_and_partition" {
   }
 
   assert {
-    condition     = local.organization_trail_arn == "arn:aws-cn:cloudtrail:cn-north-1:222222222222:trail/tabp-organization"
-    error_message = "取り込む組織の trail の ARN を、provider の partition と region と、組織の管理アカウントで組んでいません。"
-  }
-
-  assert {
     condition     = local.macie_account_import_ids == { "cn-north-1" = "210987654321@cn-north-1" }
     error_message = "取り込む Macie の session の ID を、security-tooling が置くリージョンと、apply するアカウントで組んでいません。"
   }

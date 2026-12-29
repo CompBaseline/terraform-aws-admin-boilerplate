@@ -231,8 +231,9 @@ func Test_bpaTerraform(t *testing.T) {
 		t.Run("非ゼロで終われば errBPATerraform で、終了コード 2", func(t *testing.T) {
 			t.Parallel()
 			f := newReimportFlow(t, map[string]string{stepBPAStateList + ".rc": "1"})
-			_, err := bpaTerraform(f.d, reimportedState(t, f), stepBPAStateList)
+			out, err := bpaTerraform(f.d, reimportedState(t, f), stepBPAStateList)
 			require.ErrorIs(t, err, errBPATerraform)
+			assert.Contains(t, string(out), bpaAddress("us-east-1"))
 			assert.Equal(t, 2, exitCode(err))
 		})
 
