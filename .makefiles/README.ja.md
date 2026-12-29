@@ -294,7 +294,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `repo-settings-apply` | branches.json と checks.json から ruleset の宣言（rulesets/）の生成する区間と workflow の起動条件（apply の workflow と印 branch-set の行）を生成 |
 | `repo-settings-check` | 保護設定の宣言が整合しているか検証（書き換えなし・CI用） |
 | `repo-settings-drift` | 保護設定の宣言と GitHub の実態を突き合わせる（読み取りのみ） |
-| `setup-branch-protection-apply` | ruleset の宣言（rulesets/）を対象リポジトリの ruleset へ適用（宣言に無い ruleset は消さない。立ち上げ中の env のデプロイブランチの ruleset は、ブランチを作ってから） |
+| `setup-branch-protection-apply` | ruleset の宣言（rulesets/）を対象リポジトリの ruleset へ適用（宣言に無い ruleset は消さない。立ち上げ中の env のデプロイブランチの、まだ無い ruleset は、ブランチが在るときだけ作る） |
 | `setup-deploy-branch-create` | 立ち上げ中の DEPLOY_ENV のデプロイブランチを、作る前の条件（ADR-0603 決定35）を満たすときだけ、デフォルトブランチの先頭から作る（先に git fetch） |
 | `setup-environments-apply` | environments.json を対象リポジトリの environment へ適用（立ち上げ中の env のデプロイブランチは、作成を確かめてから plan に許す。先に git fetch） |
 | `setup-gh-login` | ghコマンドでログインを行います |
