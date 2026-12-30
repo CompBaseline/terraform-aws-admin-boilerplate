@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"regexp"
@@ -13,7 +14,10 @@ import (
 // maxCondCases は、1つの式で試す値の組み合わせの上限。超える式は、読めない式として落とす。
 const maxCondCases = 1 << 16
 
-// otherText は、式に出るどの文字列とも等しくない出力の値の代わり。式の文字列には改行を書けないので、重ならない。
+// maxCondBytes は、読む式の長さの上限。入れ子の深さと、読み直しの量も、これで抑える。
+const maxCondBytes = 4096
+
+// otherText は、式に出るどの文字列とも等しくない出力の値の代わり。改行を含む文字列は [condLiteral] が読まないので、重ならない。
 const otherText = "\n"
 
 const (
@@ -55,7 +59,11 @@ type cutoffCond struct {
 //
 // needs は、job の if: では待つ job の一覧、step の if: では nil。job の if: は、待つ job を1つずつ打ち切られたものとして見る。
 func cutoffProblem(expr string, needs []string) string {
-	c := parseCond(yamlnode.UnwrapExpr(expr), needs == nil)
+	src := yamlnode.UnwrapExpr(expr)
+	if len(src) > maxCondBytes {
+		return fmt.Sprintf("式が %d バイトを超え、この検査では確かめられません。式を短くしてください", maxCondBytes)
+	}
+	c := parseCond(src, needs == nil)
 	if len(c.unread) > 0 {
 		return fmt.Sprintf("この検査が読めない項 `%s` があります。使える形は %s です。形を足すなら scripts/workflow/actions-cutoff-lint/cancel.go に書きます",
 			strings.Join(c.unread, "`・`"), condForms)
@@ -82,6 +90,22 @@ func cutoffProblem(expr string, needs []string) string {
 		}
 	}
 	return ""
+}
+
+// neverTogether は、それぞれ [cutoffProblem] を通った job の if: と、その中の step の if: が、同時に真になる値を見つけられないことを返す。
+func neverTogether(jobIf, stepIf string) bool {
+	both, step := parseCond(yamlnode.UnwrapExpr(jobIf), false), parseCond(yamlnode.UnwrapExpr(stepIf), true)
+	for ref, values := range step.domains {
+		for _, v := range values {
+			if !slices.Contains(both.domains[ref], v) {
+				both.domains[ref] = append(slices.Clone(both.domains[ref]), v)
+			}
+		}
+	}
+	job := both.eval
+	both.eval = func(env map[string]string) bool { return job(env) && step.eval(env) }
+	ok, _ := both.canHold(nil)
+	return !ok
 }
 
 // canHold は、fixed の値を固定し、残りの参照に取りうる値を割り当てて、式が真になる割り当てが在るかを返す。
@@ -219,7 +243,9 @@ func (p *condParser) operand() condEval {
 		if start < p.pos {
 			text = p.src[p.toks[start].from:p.toks[p.pos-1].to]
 		}
-		p.out.unread = append(p.out.unread, text)
+		if !slices.Contains(p.out.unread, text) {
+			p.out.unread = append(p.out.unread, text)
+		}
 	}
 	return func(map[string]string) bool { return false }
 }
@@ -267,10 +293,11 @@ func (p *condParser) term() (condEval, bool) {
 		return nil, false
 	}
 	if got, ok := p.take("contains", "(", "fromjson", "(", "", ")", ",", "", ")"); ok {
-		if m := refOutput.FindStringSubmatch(got[4]); m == nil || m[1] != "needs" || got[7][0] != '\'' {
+		want, literal := condLiteral(got[7])
+		if m := refOutput.FindStringSubmatch(got[4]); m == nil || m[1] != "needs" || !literal {
 			return nil, false
 		}
-		return p.flag(strings.Join(got, "")), true
+		return p.listed(got[4], want), true
 	}
 	got, ok := p.take("")
 	if !ok {
@@ -289,10 +316,13 @@ func (p *condParser) term() (condEval, bool) {
 // compare は、参照 ref と文字列の `==`・`!=` を読む。
 func (p *condParser) compare(ref string) (condEval, bool) {
 	got, ok := p.take("", "")
-	if !ok || got[0] != "==" && got[0] != "!=" || got[1][0] != '\'' || len(got[1]) < 2 {
+	if !ok || got[0] != "==" && got[0] != "!=" {
 		return nil, false
 	}
-	want := strings.ReplaceAll(got[1][1:len(got[1])-1], "''", "'")
+	want, ok := condLiteral(got[1])
+	if !ok {
+		return nil, false
+	}
 	domain := p.domain(ref, want)
 	if domain == nil {
 		return nil, false
@@ -324,10 +354,33 @@ func (p *condParser) domain(ref, want string) []string {
 	return nil
 }
 
+// listed は、出力 ref の JSON の配列に want が在るかを読む。ref が、式の比べる文字列のどれかなら、その文字列の中身で決まる。
+func (p *condParser) listed(ref, want string) condEval {
+	if p.out.domains[ref] == nil {
+		p.out.domains[ref] = []string{otherText}
+	}
+	other := p.flag("contains " + ref + " " + want)
+	return func(env map[string]string) bool {
+		if env[ref] == otherText {
+			return other(env)
+		}
+		var list []any
+		return json.Unmarshal([]byte(env[ref]), &list) == nil && slices.Contains(list, any(want))
+	}
+}
+
 // flag は、真偽の1つを取る参照を読む。
 func (p *condParser) flag(ref string) condEval {
 	p.out.domains[ref] = boolTexts
 	return func(env map[string]string) bool { return env[ref] == "true" }
+}
+
+// condLiteral は、字句 tok が、閉じた、改行を含まない文字列なら、その中身を返す。
+func condLiteral(tok string) (string, bool) {
+	if len(tok) < 2 || tok[0] != '\'' || strings.Contains(tok, otherText) {
+		return "", false
+	}
+	return strings.ReplaceAll(tok[1:len(tok)-1], "''", "'"), true
 }
 
 func constCond(v bool) condEval { return func(map[string]string) bool { return v } }

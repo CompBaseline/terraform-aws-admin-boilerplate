@@ -452,3 +452,39 @@ func Test_jobNodes(t *testing.T) {
 		})
 	}
 }
+
+func Test_unreadJobs(t *testing.T) {
+	t.Parallel()
+
+	const step = "    timeout-minutes: 1\n    steps:\n      - uses: ./.github/actions/upsert-pr-comment\n        if: always()\n        with:\n          title: \"CUT OFF\"\n"
+	const good = "jobs:\n  lint:\n" + step
+	for name, extra := range map[string]string{
+		"コロンの前の空白": "  hidden :\n" + step,
+		"流れの形":     "  hidden: {runs-on: x, steps: [{uses: ./.github/actions/upsert-pr-comment}]}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			findings := scanWorkflow("a.yaml", good+extra).findings
+			require.NotEmpty(t, findings)
+			assert.Contains(t, findings[len(findings)-1].Message, "job `hidden` の見出しを行で読めません")
+			assert.Equal(t, 9, findings[len(findings)-1].Line)
+		})
+	}
+	assert.Empty(t, scanWorkflow("a.yaml", good).findings)
+	assert.Empty(t, unreadJobs("a.yaml", nil, nil), "YAML として読めない workflow は judgeFindings が落とす")
+}
+
+func Test_checkCommentJob_together(t *testing.T) {
+	t.Parallel()
+
+	src := func(stepIf string) string {
+		return "jobs:\n  scan:\n    timeout-minutes: 1\n  report:\n    needs: scan\n    if: always() && needs.scan.outputs.mode == 'on'\n    timeout-minutes: 1\n    steps:\n" +
+			"      - uses: ./.github/actions/upsert-pr-comment\n        if: " + stepIf + "\n        with:\n          title: \"CUT OFF\"\n"
+	}
+	assert.Empty(t, scanWorkflow("a.yaml", src("always()")).findings)
+	assert.Len(t, scanWorkflow("a.yaml", src("failure()")).findings, 1, "step だけの違反を2度数えない")
+	findings := scanWorkflow("a.yaml", src("always() && needs.scan.outputs.mode != 'on'")).findings
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Message, "同時に真になる値を見つけられません")
+	assert.Equal(t, 10, findings[0].Line)
+}

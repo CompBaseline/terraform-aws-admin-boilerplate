@@ -50,6 +50,10 @@ func Test_cutoffProblem(t *testing.T) {
 		"表に無い context":                  {"always() && runner.os == 'Linux'", unread},
 		"真偽でない参照だけの項":                   {"always() && needs.a.outputs.run", unread},
 		"式の外の文字":                        {"${{ always() }} && true", unread},
+		"空の配列と、その中の値":                   {"always() && needs.a.outputs.l == '[]' && contains(fromJSON(needs.a.outputs.l), 'x')", dead},
+		"配列の字面と、その中の値":                  {"always() && needs.a.outputs.l == '[\"x\"]' && contains(fromJSON(needs.a.outputs.l), 'X')", ""},
+		"改行を含む文字列":                      {"always() && steps.a.outputs.x != '\n'", unread},
+		"閉じない文字列":                       {"always() && contains(fromJSON(needs.a.outputs.l), ')", unread},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -68,13 +72,27 @@ func Test_cutoffProblem(t *testing.T) {
 		assert.Contains(t, got, "読めない項 `runner.debug`・`!hashFiles('x')` が")
 	})
 
-	t.Run("組み合わせが上限を超える式を落とす", func(t *testing.T) {
+	t.Run("組み合わせが上限を超える式だけを落とす", func(t *testing.T) {
 		t.Parallel()
 		terms := []string{"always()"}
-		for _, c := range "abcdefghijklmnopq" {
+		for _, c := range "abcdefghijklmnop" {
 			terms = append(terms, "inputs."+string(c))
 		}
+		assert.Empty(t, cutoffProblem(strings.Join(terms, " && "), nil))
+		terms = append(terms, "inputs.q")
 		assert.Contains(t, cutoffProblem(strings.Join(terms, " && "), nil), "通りを超え")
+	})
+
+	t.Run("長すぎる式を読まずに落とす", func(t *testing.T) {
+		t.Parallel()
+		const pad = maxCondBytes - len("always()")
+		assert.Empty(t, cutoffProblem(strings.Repeat("(", pad/2)+"always()"+strings.Repeat(")", pad/2), nil))
+		assert.Contains(t, cutoffProblem(strings.Repeat("(", pad+1)+"always()", nil), "バイトを超え")
+	})
+
+	t.Run("同じ字面の読めない項は1度だけ名指す", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, cutoffProblem("&& &&", nil), "読めない項 `&& &&` が")
 	})
 
 	t.Run("job の if: は、待つ job を1つずつ打ち切って見る", func(t *testing.T) {
@@ -92,6 +110,15 @@ func Test_cutoffProblem(t *testing.T) {
 			assert.Contains(t, cutoffProblem("always() && "+term, []string{}), unread, term)
 		}
 	})
+}
+
+func Test_neverTogether(t *testing.T) {
+	t.Parallel()
+	const job = "always() && needs.a.outputs.m == 'on'"
+	assert.True(t, neverTogether(job, "always() && needs.a.outputs.m != 'on'"))
+	assert.True(t, neverTogether(job, "always() && needs.a.outputs.m == 'off'"))
+	assert.False(t, neverTogether(job, "always() && needs.a.outputs.m != 'off'"))
+	assert.False(t, neverTogether("${{ always() }}", "always() && steps.a.outcome == 'failure'"))
 }
 
 func Test_cutoffCond_canHold(t *testing.T) {
@@ -253,6 +280,24 @@ func Test_condParser_domain(t *testing.T) {
 	assert.Nil(t, p.domain("env.a", "x"))
 }
 
+func Test_condParser_listed(t *testing.T) {
+	t.Parallel()
+	const ref = "needs.a.outputs.l"
+	p := newParser("")
+	eval := p.listed(ref, "x")
+	assert.Equal(t, []string{otherText}, p.out.domains[ref])
+	flag := "contains " + ref + " x"
+	assert.Equal(t, boolTexts, p.out.domains[flag])
+	for text, want := range map[string]bool{otherText: true, `["x"]`: true, `["y"]`: false, "": false} {
+		assert.Equal(t, want, eval(map[string]string{ref: text, flag: "true"}), text)
+	}
+	assert.False(t, eval(map[string]string{ref: otherText, flag: "false"}))
+
+	p.out.domains[ref] = []string{otherText, "y"}
+	p.listed(ref, "x")
+	assert.Equal(t, []string{otherText, "y"}, p.out.domains[ref], "比べる文字列を消さない")
+}
+
 func Test_condParser_flag(t *testing.T) {
 	t.Parallel()
 	p := newParser("")
@@ -260,6 +305,20 @@ func Test_condParser_flag(t *testing.T) {
 	assert.Equal(t, boolTexts, p.out.domains["inputs.a"])
 	assert.True(t, eval(map[string]string{"inputs.a": "true"}))
 	assert.False(t, eval(map[string]string{"inputs.a": "false"}))
+}
+
+func Test_condLiteral(t *testing.T) {
+	t.Parallel()
+	got, ok := condLiteral("'it''s'")
+	assert.True(t, ok)
+	assert.Equal(t, "it's", got)
+	got, ok = condLiteral("''")
+	assert.True(t, ok)
+	assert.Empty(t, got)
+	for _, tok := range []string{"", "'", "a", "inputs.x", "'a\nb'"} {
+		_, ok := condLiteral(tok)
+		assert.False(t, ok, tok)
+	}
 }
 
 func Test_constCond(t *testing.T) {

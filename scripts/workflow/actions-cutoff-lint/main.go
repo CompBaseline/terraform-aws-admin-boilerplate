@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -207,7 +208,27 @@ func scanWorkflow(file, source string) cutOffScan {
 		}
 	}
 
+	findings = append(findings, unreadJobs(file, split.Jobs, nodes)...)
+
 	return cutOffScan{found: true, findings: findings, checkedJobs: jobs, checkedSteps: steps}
+}
+
+// unreadJobs は、YAML には在るのに、行の読み取りが job と読まなかったものを違反にします。
+func unreadJobs(file string, jobs []workflow.Job, nodes *yaml.Node) []lintreport.Finding {
+	if nodes == nil {
+		return nil
+	}
+	var findings []lintreport.Finding
+	for i := 0; i+1 < len(nodes.Content); i += 2 {
+		key := nodes.Content[i]
+		if !slices.ContainsFunc(jobs, func(j workflow.Job) bool { return j.ID == key.Value }) {
+			findings = append(findings, lintreport.Finding{
+				File: file, Line: key.Line,
+				Message: fmt.Sprintf("job `%s` の見出しを行で読めません。`  %s:` だけの行で書いてください", key.Value, key.Value),
+			})
+		}
+	}
+	return findings
 }
 
 // jobNodes は、workflow source の jobs: の mapping を返します。YAML として読めなければ nil で、その所見は [judgeFindings] が出す。
@@ -234,8 +255,8 @@ func commentSteps(job *yaml.Node) []*yaml.Node {
 	return out
 }
 
-// checkCommentJob は、コメント投稿ステップを持つ job がほかの job を待つなら、待つ job が落ちたか打ち切られた後にも走ることを
-// 検査します。
+// checkCommentJob は、コメント投稿ステップを持つ job がほかの job を待つなら、待つ job が打ち切られた後にも走りうることと、その
+// step の if: と同時に真になりうることを検査します。
 func checkCommentJob(file string, job workflow.Job, jobs *yaml.Node) []lintreport.Finding {
 	node := mapValue(jobs, job.ID)
 	waits := mapValue(node, "needs")
@@ -252,7 +273,16 @@ func checkCommentJob(file string, job workflow.Job, jobs *yaml.Node) []lintrepor
 	}
 	problem := cutoffProblem(scalar(node, "if"), needs)
 	if problem == "" {
-		return nil
+		var findings []lintreport.Finding
+		for _, step := range commentSteps(node) {
+			if stepIf := scalar(step, "if"); cutoffProblem(stepIf, nil) == "" && neverTogether(scalar(node, "if"), stepIf) {
+				findings = append(findings, lintreport.Finding{
+					File: file, Line: mapValue(step, "if").Line,
+					Message: fmt.Sprintf("job `%s` の %s ステップの if: が、job の if: と同時に真になる値を見つけられません", job.ID, commentAction),
+				})
+			}
+		}
+		return findings
 	}
 	return []lintreport.Finding{{
 		File: file, Line: line,
