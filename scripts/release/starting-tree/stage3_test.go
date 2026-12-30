@@ -42,6 +42,7 @@ func Test_placeRoots(t *testing.T) {
 
 			assert.ElementsMatch(t, want, strings.Split(strings.TrimRight(changedFiles(t, root), "\n"), "\n"))
 			assert.Contains(t, out.String(), "段3 の変更を作りました")
+			assert.Contains(t, out.String(), "退役中の鍵の ARN") // sample:line
 			assert.Equal(t, keep == "", strings.Contains(out.String(), "ほかの env と比べていません"))
 		})
 	}
@@ -242,7 +243,7 @@ func Test_withholdRoot(t *testing.T) {
 		t.Parallel()
 
 		more := maps.Clone(files)
-		more["env/dev/identity/outputs.tf"] = "output \"x\" {\n  value = module.deployment_identity.service_handoff\n}\n"
+		more["env/dev/identity/outputs.tf"] = "output \"x\" {\n  value = (module.deployment_identity).service_handoff\n}\n"
 
 		tr := opened(t, more)
 		require.ErrorContains(t, withholdRoot(tr, head(t, tr.root), "dev"), "outputs.tf")

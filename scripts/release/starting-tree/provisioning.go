@@ -171,11 +171,27 @@ func withheld(files rootFiles) error {
 	return nil
 }
 
-// provisionedNamesIn は、src の式と項目に出る provisionedNames を返します。注釈と、文字列の中の字面は数えません。
-func provisionedNamesIn(src string) ([]string, error) {
+// codeTokens は、src の字句を、注釈と改行を除いて返します。HCL として読めなければ errShape です。
+func codeTokens(src string) (hclsyntax.Tokens, error) {
+	if _, err := parseHCL(src); err != nil {
+		return nil, err
+	}
+
 	tokens, diags := hclsyntax.LexConfig([]byte(src), "", hcl.InitialPos)
 	if diags.HasErrors() {
 		return nil, xerrors.Join(errShape, diags)
+	}
+
+	return slices.DeleteFunc(tokens, func(t hclsyntax.Token) bool {
+		return t.Type == hclsyntax.TokenComment || t.Type == hclsyntax.TokenNewline || t.Type == hclsyntax.TokenEOF
+	}), nil
+}
+
+// provisionedNamesIn は、src の式と項目に出る provisionedNames を返します。注釈と、文字列の中の字面は数えません。
+func provisionedNamesIn(src string) ([]string, error) {
+	tokens, err := codeTokens(src)
+	if err != nil {
+		return nil, err
 	}
 
 	var out []string

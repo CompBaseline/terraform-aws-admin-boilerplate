@@ -378,6 +378,17 @@ func Test_absentRun(t *testing.T) {
 	}
 }
 
+func Test_codeTokens(t *testing.T) {
+	t.Parallel()
+
+	got, err := codeTokens("# 注\na = 1\n")
+	require.NoError(t, err)
+	assert.Len(t, got, 3)
+
+	_, err = codeTokens("output \"x\" {\n  value = = 1\n}\n")
+	require.ErrorIs(t, err, errShape)
+}
+
 func Test_provisionedNamesIn(t *testing.T) {
 	t.Parallel()
 

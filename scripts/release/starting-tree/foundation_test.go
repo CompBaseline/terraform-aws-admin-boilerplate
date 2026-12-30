@@ -352,6 +352,26 @@ func Test_rootSource_repository(t *testing.T) {
 	}
 }
 
+func Test_containsTokens(t *testing.T) {
+	t.Parallel()
+
+	const part = "a {\n  b = \"x y\"\n}\n"
+
+	want, err := codeTokens(part)
+	require.NoError(t, err)
+
+	for src, in := range map[string]bool{
+		"z {}\na { # 注\n  b   = \"x y\"\n}\n":       true,
+		"a {\n  b = \"xy\"\n}\n":                    false,
+		"/*\n" + part + "*/\na {\n  b = \"z\"\n}\n": false,
+		"": false,
+	} {
+		got, err := codeTokens(src)
+		require.NoError(t, err)
+		assert.Equal(t, in, containsTokens(got, want), src)
+	}
+}
+
 func Test_rootSource_attr(t *testing.T) {
 	t.Parallel()
 

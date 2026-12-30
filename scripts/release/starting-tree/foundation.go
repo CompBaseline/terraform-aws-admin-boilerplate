@@ -269,12 +269,34 @@ func memberProviderProblems(t *tree, env string) ([]string, error) {
 		return nil, err
 	}
 
-	want := fill(memberProviderText, map[string]string{"e": env, "p": project, "r": region})
-	if !strings.Contains(squeezed(src), squeezed(want)) {
+	placed, err := codeTokens(src)
+	if err != nil {
+		return nil, err
+	}
+
+	want, err := codeTokens(fill(memberProviderText, map[string]string{"e": env, "p": project, "r": region}))
+	if err != nil {
+		return nil, err
+	}
+
+	if !containsTokens(placed, want) {
 		return []string{fmt.Sprintf("%s の、%s のアカウントへ入る provider とその local が、段2 の置いた形ではありません", adminProvidersFile, env)}, nil
 	}
 
 	return nil, nil
+}
+
+// containsTokens は、all の中に、part と同じ字句の並びが在るかを返します。
+func containsTokens(all, part hclsyntax.Tokens) bool {
+	same := func(a, b hclsyntax.Token) bool { return a.Type == b.Type && string(a.Bytes) == string(b.Bytes) }
+
+	for i := range len(all) - len(part) + 1 {
+		if slices.EqualFunc(all[i:i+len(part)], part, same) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // trustProblems は、一時の module が env の provider を使い、一時の deployment-identity が信頼する管理のリポジトリが、管理アカウントの
