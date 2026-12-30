@@ -723,11 +723,15 @@ func getJSON(ctx context.Context, client *http.Client, url string, into any) err
 	if err := dec.Decode(into); err != nil {
 		return xerrors.Wrap(err, url)
 	}
-	if _, err := dec.Token(); !xerrors.Is(err, io.EOF) {
+	_, err = dec.Token()
+	switch {
+	case xerrors.Is(err, io.EOF):
+		return nil
+	case err != nil:
+		return xerrors.Wrap(err, url+": JSON の値の後を読めません")
+	default:
 		return xerrors.Newf("%s: JSON の値の後に余分な内容が続いています", url)
 	}
-
-	return nil
 }
 
 // getText は、JSON ではない応答（module proxy の @v/list、aqua の registry.yaml）の本文をそのまま読む。
@@ -778,14 +782,14 @@ func fetchBody(ctx context.Context, client *http.Client, url string) (io.ReadClo
 }
 
 // githubReleaseAt は Release の published_at を返す。タグに `v` を付ける流儀と付けない流儀が
-// あるため、宣言された版そのものと `v` 付きの両方を試す。
+// あるため、`v` 付きが無ければ、宣言された版そのものを試す。`v` 付きの応答を読めなければ、そこで誤りにする。
 func githubReleaseAt(ctx context.Context, client *http.Client, repo, version string) (time.Time, error) {
-	var body struct {
-		//nolint:tagliatelle // GitHub API の応答フィールド名
-		PublishedAt time.Time `json:"published_at"`
-	}
 	var lastErr error
 	for _, tag := range []string{"v" + version, version} {
+		var body struct {
+			//nolint:tagliatelle // GitHub API の応答フィールド名
+			PublishedAt time.Time `json:"published_at"`
+		}
 		err := getJSON(ctx, client, githubAPI+repo+"/releases/tags/"+tag, &body)
 		if err == nil && body.PublishedAt.IsZero() {
 			// errNotFound にすると、aqua の配布物の Last-Modified へ退く。
@@ -793,6 +797,9 @@ func githubReleaseAt(ctx context.Context, client *http.Client, repo, version str
 		}
 		if err == nil {
 			return body.PublishedAt, nil
+		}
+		if !xerrors.Is(err, errNotFound) {
+			return time.Time{}, err
 		}
 		lastErr = err
 	}

@@ -1688,6 +1688,21 @@ func Test_githubReleaseAt(t *testing.T) {
 
 	const published = `{"published_at":"2026-08-01T00:00:00Z"}`
 
+	for name, second := range map[string]string{"時刻の無い": `{}`, "正しい": published} {
+		t.Run("v 付きの応答を読めなければ、"+name+" v なしの応答で代えない", func(t *testing.T) {
+			t.Parallel()
+			client := upstreamStub(t, map[string]string{
+				"/repos/owner/repo/releases/tags/v1.2.3": published + " garbage",
+				"/repos/owner/repo/releases/tags/1.2.3":  second,
+			})
+
+			at, err := githubReleaseAt(t.Context(), client, "owner/repo", "1.2.3")
+			require.Error(t, err)
+			require.NotErrorIs(t, err, errMissingTime)
+			assert.True(t, at.IsZero())
+		})
+	}
+
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 
@@ -1828,6 +1843,40 @@ func Test_goModuleAt(t *testing.T) {
 			at, err := goModuleAt(t.Context(), client, "example.com/mod/tool", "1.2.3")
 			require.Error(t, err)
 			assert.True(t, at.IsZero())
+		})
+
+		t.Run("子の一覧を読めなければ、親の公開時刻で代えない", func(t *testing.T) {
+			t.Parallel()
+			client := fakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case childInfo:
+					w.WriteHeader(http.StatusNotFound)
+				case childList:
+					w.WriteHeader(http.StatusInternalServerError)
+				default:
+					_, _ = io.WriteString(w, parentTime)
+				}
+			})
+
+			at, err := goModuleAt(t.Context(), client, "example.com/mod/tool", "1.2.3")
+			require.ErrorIs(t, err, errUpstreamStatus)
+			assert.True(t, at.IsZero())
+		})
+
+		t.Run("子が 410 なら、親の公開時刻を返す", func(t *testing.T) {
+			t.Parallel()
+			client := fakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == childInfo || r.URL.Path == childList {
+					w.WriteHeader(http.StatusGone)
+
+					return
+				}
+				_, _ = io.WriteString(w, parentTime)
+			})
+
+			at, err := goModuleAt(t.Context(), client, "example.com/mod/tool", "1.2.3")
+			require.NoError(t, err)
+			assert.Equal(t, "2020-01-01T00:00:00Z", at.Format(time.RFC3339))
 		})
 
 		t.Run("子が独立したモジュールで、その版だけが無ければ、親の公開時刻で代えない", func(t *testing.T) {
@@ -1994,6 +2043,26 @@ func Test_pypiPackageAt(t *testing.T) {
 
 func Test_publishedAt(t *testing.T) {
 	t.Parallel()
+
+	t.Run("aqua の Release の応答を読めなければ、配布物の Last-Modified へ退かない", func(t *testing.T) {
+		t.Parallel()
+		client := fakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/repos/owner/repo/releases/tags/v1.2.3":
+				_, _ = io.WriteString(w, `{"published_at":"2026-12-29T00:00:00Z"} garbage`)
+			case aquaRegistryPath(t, "owner/repo"):
+				_, _ = io.WriteString(w, aquaHTTPRegistry)
+			case "/tool-linux-x86_64-1.2.3.zip":
+				w.Header().Set("Last-Modified", "Fri, 04 Sep 2020 19:13:50 GMT")
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+
+		at, err := publishedAt(t.Context(), client, tool{key: "aqua:owner/repo", version: "1.2.3", backend: "aqua:owner/repo"})
+		require.Error(t, err)
+		assert.True(t, at.IsZero())
+	})
 
 	t.Run("aqua の Release が在って published_at が欠ければ、配布物の Last-Modified へ退かない", func(t *testing.T) {
 		t.Parallel()
