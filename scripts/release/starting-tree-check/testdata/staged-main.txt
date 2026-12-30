@@ -1,0 +1,20 @@
+module "state_backend" {
+  source            = "x"
+  provision_service = false
+}
+
+module "deployment_identity" {
+  source            = "x"
+  provision_service = false
+  github = {
+    owner = "now"
+  }
+}
+
+locals {
+  ops_ledger_key_lookup = false
+}
+
+locals {
+  break_glass_arn = "arn"
+}

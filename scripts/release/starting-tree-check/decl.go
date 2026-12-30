@@ -3,6 +3,7 @@ package main
 import (
 	"maps"
 	"slices"
+	"strings"
 )
 
 // ここは、開始の木に残るべきものと、完成の木から変わってよいものの一覧です。人が書き、道具（starting-tree）とは共有しません。
@@ -169,4 +170,78 @@ func goneJobs() map[string][]string {
 	}
 
 	return out
+}
+
+// deployBranchOf は、メンバーの env のデプロイブランチの名前です。
+var deployBranchOf = map[string]string{"security": "security", "log-archive": "log-archive", "dev": "develop", "stg": "staging", "prd": "production"}
+
+// foundationItems は、段2 が env のために足すもののすべてです。名前は presentItems が付けるもの。
+func foundationItems(env string) []string {
+	branch, gate := deployBranchOf[env], workflowDir+"deploy-gate-"+env+".yaml"
+	out := []string{
+		"デプロイブランチ " + branch + "（" + env + "）", rulesetDir + branch + ".json",
+		gate, gate + " の job deploy-source-check-" + env, gate + " の job plan-" + env + "-identity", gate + " の job plan-" + env + "-workload",
+	}
+
+	kinds := []string{"plan", "apply", "apply-identity", "unlock", "unlock-identity", "ops-plan", "ops-apply", "ops-verify"}
+	// dev は、merge を運用の変更の承認とする。
+	if env != "dev" {
+		kinds = append(kinds, "ops-approve")
+	}
+
+	for _, k := range kinds {
+		out = append(out, "environment "+env+"-"+k)
+	}
+
+	if env == "prd" {
+		out = append(out, "昇格の起点 prd")
+	}
+
+	return out
+}
+
+// rootItems は、段3 が env のために足すもののすべてです。job ごとの egress の表と、宣言から作り直す行は、それぞれの検査が見ます。
+func rootItems(env string) []string {
+	gate := workflowDir + "deploy-gate-" + env + ".yaml"
+	out := []string{
+		gate + " の job run-plan-" + env + "-identity", gate + " の job run-plan-" + env + "-workload",
+		"mock の plan env/" + env + "/identity",
+		"make ci-reimport-" + env + "-workload", planGateFile + " の job call-terraform-plan-" + env,
+	}
+
+	// ほかの env の workload root は、mock の plan を持たない。
+	if env == "log-archive" || env == "security" {
+		out = append(out, "mock の plan env/"+env)
+	}
+
+	for _, k := range goneWorkflows[1:] {
+		out = append(out, workflowDir+k+"-"+env+".yaml")
+	}
+
+	for _, k := range []string{"opsplan", "opsapply", "opsverify"} {
+		out = append(out, "make ci-"+k+"-"+env)
+	}
+
+	for _, root := range []string{"identity", "workload"} {
+		dir := "env/" + env
+		if root == "identity" {
+			dir += "/identity"
+		}
+
+		out = append(out,
+			"root "+dir, "egress の root "+dir, "plan の検査 "+env+" の plan-"+env+"-"+root,
+			"Policy の一覧 "+strings.ToUpper(strings.ReplaceAll(env, "-", "_")+"_"+root),
+			"通知の宛先 terraform-apply-"+env+".yaml:notify-success-"+env+"-"+root,
+		)
+
+		for _, k := range []string{"plan", "apply", "unlock", "hold", "drift"} {
+			out = append(out, "make ci-"+k+"-"+env+"-"+root)
+		}
+	}
+
+	for _, j := range []string{"drift-target-" + env, "drift-infra-code-gate-" + env, "drift-" + env + "-identity", "drift-" + env + "-workload"} {
+		out = append(out, driftFile+" の job "+j, driftFile+" の job report の needs "+j)
+	}
+
+	return append(out, "通知の宛先 terraform-apply-"+env+".yaml:notify-failure", "通知の宛先 terraform-apply-"+env+".yaml:notify-revert")
 }

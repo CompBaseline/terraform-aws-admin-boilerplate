@@ -37,6 +37,12 @@ func allRows() []row {
 		{2, "dev", firstEnv},
 		{2, "stg", firstEnv + ",dev"},
 		{2, "prd", firstEnv + ",dev,stg"},
+		{3, firstEnv, ""},
+		{3, "security", firstEnv},
+		{3, "dev", firstEnv},
+		{3, "stg", firstEnv + ",dev"},
+		// 5つの env が揃う木は、この行だけが作る。
+		{3, "prd", firstEnv + ",security,dev,stg"},
 	}
 }
 
