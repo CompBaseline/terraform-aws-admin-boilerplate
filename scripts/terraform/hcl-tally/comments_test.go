@@ -34,6 +34,8 @@ func Test_stripComments(t *testing.T) {
 
 	for name, src := range map[string]string{
 		"ヒアドキュメントの行頭の /*":        "locals {\n  a = <<EOT\n/*\nEOT\n}\n" + tail,
+		"中点を含む目印":                "locals {\n  a = <<A·B\n/*\nA·B\n}\n" + tail,
+		"文字の種類の外で始まる目印":          "locals {\n  a = <<℘\n/*\n℘\n}\n" + tail,
 		"字下げを除くヒアドキュメントの /*":     "locals {\n  a = <<-EOT\n    /*\n    EOT\n}\n" + tail,
 		"終わりの目印の前後の空白":           "locals {\n  a = <<EOT\n/*\n  EOT \t\n}\n" + tail,
 		"CRLF のヒアドキュメント":         "locals {\r\n  a = <<EOT\r\n/*\r\nEOT\r\n}\r\n" + tail,
@@ -127,7 +129,8 @@ func Test_hclFrame_textStep(t *testing.T) {
 	}
 }
 
-// FuzzStripComments は、HCL として読める source で、コメントを除いても、コメントと改行のほかの字句の並びが変わらないことを見る。
+// FuzzStripComments は、HCL として読める source で、コメントを除いても、コメントが残らず、HCL として読めたまま、
+// コメントと改行のほかの字句の並びが変わらないことを見る。
 func FuzzStripComments(f *testing.F) {
 	for _, s := range []string{
 		"", "a = 1 # x\n", "/* a */ b {}\n", "module \"m\" /* a\nb */ {\n}\n", "a = \"${\"/*\"}\"\n",
@@ -151,5 +154,11 @@ func FuzzStripComments(f *testing.F) {
 			return
 		}
 		assert.Equal(t, words(src), words(got))
+		_, diags := hclsyntax.ParseConfig([]byte(got), "a.tf", hcl.InitialPos)
+		assert.False(t, diags.HasErrors(), diags.Error())
+		tokens, _ := hclsyntax.LexConfig([]byte(got), "a.tf", hcl.InitialPos)
+		for _, tok := range tokens {
+			assert.NotEqual(t, hclsyntax.TokenComment, tok.Type)
+		}
 	})
 }

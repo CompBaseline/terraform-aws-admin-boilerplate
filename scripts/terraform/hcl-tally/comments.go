@@ -31,7 +31,10 @@ type hclStep struct {
 	pop  bool
 }
 
-var heredocHead = regexp.MustCompile(`^<<-?([\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}-]*)\r?\n`)
+// heredocHead は、ヒアドキュメントの始まり。目印は HCL の識別子で、コード点の列挙は、文字の種類で表せない Unicode の
+// Other_ID_Start と Other_ID_Continue。
+var heredocHead = regexp.MustCompile(`^<<-?([\p{L}\p{Nl}_\x{1885}\x{1886}\x{2118}\x{212E}\x{309B}\x{309C}]` +
+	`[\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}\x{2118}\x{212E}\x{309B}\x{309C}\x{B7}\x{387}\x{1369}-\x{1371}\x{19DA}-]*)\r?\n`)
 
 // stripComments は、HCL の source からコメントを除きます。文字列とヒアドキュメントの中の `/*`・`#`・`//` はコメントではありません。
 //
