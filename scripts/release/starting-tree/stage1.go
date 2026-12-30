@@ -363,22 +363,29 @@ func eachBlock(t *tree, dirs []string, visit func(string, *hclsyntax.Block)) err
 
 // leftover は、b が立ち上げの間だけ置くブロック（メンバーの env の一時の module と provider、手放す removed）なら、その名前を返します。
 func leftover(b *hclsyntax.Block) string {
-	if b.Type == "removed" {
-		return "removed"
+	var modules, aliases []string
+	for _, env := range pendingenvs.Members() {
+		modules = append(modules, temporaryModules(env)...)
+		// 段2 は env の名前のまま置く。人が識別子の形で書いたものも残りとみなす。
+		aliases = append(aliases, env, identifier(env))
 	}
 
-	for _, env := range pendingenvs.Members() {
-		if b.Type == "module" && len(b.Labels) == 1 && slices.Contains(temporaryModules(env), "module."+b.Labels[0]) {
+	switch b.Type {
+	case "removed":
+		return "removed"
+	case "module":
+		if len(b.Labels) == 1 && slices.Contains(modules, "module."+b.Labels[0]) {
 			return "module." + b.Labels[0]
 		}
+	case "provider":
+		a, ok := b.Body.Attributes["alias"]
+		if !ok {
+			return ""
+		}
 
-		if a, ok := b.Body.Attributes["alias"]; ok && b.Type == "provider" {
-			// 段2 は env の名前のまま置く。人が識別子の形で書いたものも残りとみなす。
-			for _, name := range []string{env, identifier(env)} {
-				if v, diags := a.Expr.Value(nil); !diags.HasErrors() && v.RawEquals(cty.StringVal(name)) {
-					return "provider の alias " + name
-				}
-			}
+		v, diags := a.Expr.Value(nil)
+		if i := slices.IndexFunc(aliases, func(n string) bool { return !diags.HasErrors() && v.RawEquals(cty.StringVal(n)) }); i >= 0 {
+			return "provider の alias " + aliases[i]
 		}
 	}
 

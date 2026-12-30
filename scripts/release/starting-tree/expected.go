@@ -103,8 +103,8 @@ func expectedPlan(src, env string) (string, error) {
 	}
 
 	ev := &importEval{src: r, data: data, locals: map[string]cty.Value{}}
-	rename := strings.NewReplacer("module."+stateBackend+".", "module."+stateBackend+"_"+identifier(env)+".",
-		"module."+deploymentIdentity+".", "module."+deploymentIdentity+"_"+identifier(env)+".")
+	modules := temporaryModules(env)
+	rename := strings.NewReplacer("module."+stateBackend+".", modules[0]+".", "module."+deploymentIdentity+".", modules[1]+".")
 
 	var lines []string
 
@@ -280,10 +280,11 @@ func addPlanInstances(src, env string) (string, error) {
 		return "", xerrors.Wrapf(errShape, "%s の state_backend.instances が、%s だけではありません", policyDeclFile, exampleInstances)
 	}
 
+	modules := temporaryModules(env)
 	row := planInstance{
 		Name: env, Env: env,
-		StateBackend:       "module." + stateBackend + "_" + identifier(env) + ".",
-		DeploymentIdentity: "module." + deploymentIdentity + "_" + identifier(env) + ".",
+		StateBackend:       modules[0] + ".",
+		DeploymentIdentity: modules[1] + ".",
 	}
 	created := row
 	created.Creating = &creating{Reason: creatingReason}

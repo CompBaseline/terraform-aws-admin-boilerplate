@@ -39,14 +39,17 @@ type issuerCase struct {
 	name, issuer, role, kind, message string
 }
 
+// bootstrapReadRole は、plan のときに引き受ける role の path と名前です。
+const bootstrapReadRole = "bootstrap/{p}-bootstrap-read"
+
 // issuerCases は、分岐の両側と、apply-identity の role に似て違う発行元です。{m} は管理アカウントの ID。
 var issuerCases = []issuerCase{
 	{"apply_identity_assumes_organization_access_role", "arn:aws:iam::{m}:role/{p}-admin-ci-apply-identity", "OrganizationAccountAccessRole", "apply", "apply-identity の role の session"},
-	{"plan_assumes_bootstrap_read_role", "arn:aws:iam::{m}:role/{p}-admin-ci-plan", "bootstrap/{p}-bootstrap-read", "plan", "plan の role の session"},
-	{"near_name_assumes_bootstrap_read_role", "arn:aws:iam::{m}:role/{p}-admin-ci-apply", "bootstrap/{p}-bootstrap-read", "plan", "apply-identity に名前の近い role の session"},
-	{"other_path_assumes_bootstrap_read_role", "arn:aws:iam::{m}:role/other/{p}-admin-ci-apply-identity", "bootstrap/{p}-bootstrap-read", "plan", "apply-identity と path の違う role の session"},
-	{"break_glass_assumes_bootstrap_read_role", "arn:aws:iam::{m}:role/break-glass/{p}-break-glass", "bootstrap/{p}-bootstrap-read", "plan", "管理アカウントの break-glass の role の session"},
-	{"other_principal_assumes_bootstrap_read_role", "", "bootstrap/{p}-bootstrap-read", "plan", "発行元を持たない主体"},
+	{"plan_assumes_bootstrap_read_role", "arn:aws:iam::{m}:role/{p}-admin-ci-plan", bootstrapReadRole, "plan", "plan の role の session"},
+	{"near_name_assumes_bootstrap_read_role", "arn:aws:iam::{m}:role/{p}-admin-ci-apply", bootstrapReadRole, "plan", "apply-identity に名前の近い role の session"},
+	{"other_path_assumes_bootstrap_read_role", "arn:aws:iam::{m}:role/other/{p}-admin-ci-apply-identity", bootstrapReadRole, "plan", "apply-identity と path の違う role の session"},
+	{"break_glass_assumes_bootstrap_read_role", "arn:aws:iam::{m}:role/break-glass/{p}-break-glass", bootstrapReadRole, "plan", "管理アカウントの break-glass の role の session"},
+	{"other_principal_assumes_bootstrap_read_role", "", bootstrapReadRole, "plan", "発行元を持たない主体"},
 }
 
 //go:embed templates/issuer-run-text.txt
