@@ -708,11 +708,47 @@ func Test_runSamplesRemoved(t *testing.T) {
 		})
 	}
 
-	t.Run("ファイルを1件も数えられなければ errNoFiles", func(t *testing.T) {
+	t.Run("サンプルを取り除き、言語を選んでいない木は通す", func(t *testing.T) {
 		t.Parallel()
-		none := func(string) ([]string, error) { return nil, nil }
-		require.ErrorIs(t, runSamplesRemoved(t.TempDir(), classDomains, none), errNoFiles)
+		root := langTree(t, nil)
+		require.ErrorIs(t, run([]string{"samples-removed"}, root, langDomains, listTree(root), &bytes.Buffer{}), errSamplesLeft)
+		require.NoError(t, applyLang(root, "--class=sample"))
+		require.NoError(t, run([]string{"samples-removed"}, root, langDomains, listTree(root), &bytes.Buffer{}))
 	})
+
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  error
+	}{
+		"サンプルのパスだけが戻った木は errSamplesLeft": {map[string]string{"sample.txt": "s\n"}, errSamplesLeft},
+		"サンプルの印だけが残る木は errSamplesLeft":   {map[string]string{"left.md": "<!-- sample:line -->\n"}, errSamplesLeft},
+		"解釈できない印は errBadMarker":          {map[string]string{"bad.md": "<!-- sample:bogus -->\n"}, errBadMarker},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root, list := classTree(t)
+			require.NoError(t, run([]string{"apply", "--class=sample"}, root, classDomains, list, &bytes.Buffer{}))
+			writeTree(t, root, c.files)
+			require.ErrorIs(t, run([]string{"samples-removed"}, root, classDomains, list, &bytes.Buffer{}), c.want)
+		})
+	}
+
+	boom := xerrors.New("boom")
+	for name, c := range map[string]struct {
+		files []string
+		err   error
+		want  error
+	}{
+		"ファイルを1件も数えられなければ errNoFiles": {nil, nil, errNoFiles},
+		"一覧の取得の失敗はそのまま返す":             {nil, boom, boom},
+		"読めないファイルは errRead":           {[]string{"gone.md"}, nil, errRead},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			list := func(string) ([]string, error) { return c.files, c.err }
+			require.ErrorIs(t, runSamplesRemoved(t.TempDir(), classDomains, list), c.want)
+		})
+	}
 }
 
 func Test_runRemaining(t *testing.T) {

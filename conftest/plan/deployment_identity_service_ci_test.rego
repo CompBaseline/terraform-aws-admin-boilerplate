@@ -288,6 +288,26 @@ test_violation_boundary_missing_own_deny if {
 	}
 }
 
+is_key(x) if startswith(x, "arn:aws:kms:")
+
+own_keys := [x | some x in own_refusal.Resource; is_key(x)]
+
+own_but_keys := object.union(own_refusal, {"Resource": [x | some x in own_refusal.Resource; not is_key(x)]})
+
+test_violation_boundary_deny_without_any_key if {
+	fixture.has("[PLAN-SCI-07] p.json:", p.deny) with input as fixture.plan([boundary("plan", [own_but_keys, governance_refusal])])
+}
+
+# Bucket と CI の Deny が正しくても、鍵の Deny だけが条件付きか、Action を限ったものなら落ちる。
+test_violation_boundary_key_deny_conditioned_or_narrowed if {
+	key_refusal := {"Effect": "Deny", "Action": "*", "Resource": own_keys}
+	split := p.deny with input as fixture.plan([boundary("plan", [own_but_keys, key_refusal, governance_refusal])])
+	count([m | some m in split; startswith(m, "[PLAN-SCI-07]")]) == 0
+	every d in [{"Condition": {"Bool": {"aws:ViaAWSService": "false"}}}, {"Action": "kms:ScheduleKeyDeletion"}] {
+		fixture.has("[PLAN-SCI-07] p.json:", p.deny) with input as fixture.plan([boundary("plan", [own_but_keys, object.union(key_refusal, d), governance_refusal])])
+	}
+}
+
 test_violation_boundary_deny_points_elsewhere if {
 	every from_to in [["tabp-dev-", "tabp-svc-dev-"], ["tabp-dev-", "tabp-prd-"]] {
 		res := [replace(x, from_to[0], from_to[1]) | some x in own_refusal.Resource]

@@ -166,7 +166,7 @@ var manifest = []domain{
 		},
 		words: []string{
 			"output_key_arn", "retiring_output_key", "ReadOutputKey", "DenyOutputKey", "ManageOutputKey", "module.output_kms",
-			"aws_kms_alias.output", "state-backend-output-key",
+			"aws_kms_key.output", "aws_kms_alias.output", `"tfoutput"`, "state-backend-output-key",
 		},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},

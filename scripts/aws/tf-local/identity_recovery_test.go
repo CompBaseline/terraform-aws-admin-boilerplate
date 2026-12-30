@@ -575,6 +575,19 @@ func Test_identityRecoveryFlow_failure(t *testing.T) {
 			assert.Empty(t, f.knob("untaint.log"))
 		})
 
+		t.Run("宣言したメンバーの鍵の横に宣言の外の鍵の taint があれば止め、宣言した鍵も変えない", func(t *testing.T) {
+			t.Parallel()
+			other := "module.state_backend_dev.module.other.aws_kms_key.this"
+			state := idShow(t, map[string]map[string]any{
+				idStateKey: idKeyValues(idKeyARN),
+				other:      idKeyValues("arn:aws:kms:ap-northeast-1:" + idMember + ":key/ffffffff-0123-4abc-8def-0123456789ab"),
+			}, idStateKey, other)
+			f, decl := newIdentityFlow(t, map[string]string{stepBPAShow + ".1.out": state})
+			require.ErrorIs(t, f.identitySteps(decl), errIdentityOutside)
+			assert.Empty(t, f.callsOf(stepKMSDescribeKey))
+			assert.Empty(t, f.knob("untaint.log"))
+		})
+
 		// sample:begin
 		t.Run("宣言に output_key が残っていても、旧の出力の鍵の taint は宣言の外として止め、state の鍵も変えない", func(t *testing.T) {
 			t.Parallel()
