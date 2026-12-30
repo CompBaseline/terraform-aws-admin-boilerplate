@@ -363,8 +363,10 @@ func eachBlock(t *tree, dirs []string, visit func(string, *hclsyntax.Block)) err
 
 // leftover は、b が立ち上げの間だけ置くブロック（メンバーの env の一時の module と provider、手放す removed）なら、その名前を返します。
 func leftover(b *hclsyntax.Block) string {
-	var modules, aliases []string
-	for _, env := range pendingenvs.Members() {
+	members := pendingenvs.Members()
+	modules, aliases := make([]string, 0, 2*len(members)), make([]string, 0, 2*len(members))
+
+	for _, env := range members {
 		modules = append(modules, temporaryModules(env)...)
 		// 段2 は env の名前のまま置く。人が識別子の形で書いたものも残りとみなす。
 		aliases = append(aliases, env, identifier(env))
