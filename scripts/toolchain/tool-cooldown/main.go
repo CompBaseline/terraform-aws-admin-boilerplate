@@ -1033,7 +1033,6 @@ func goModuleAt(ctx context.Context, client *http.Client, pkg, version string) (
 	return time.Time{}, notFound
 }
 
-// goModuleInfoAt は、モジュールパス path の版の .info が持つ公開時刻を返す。
 func goModuleInfoAt(ctx context.Context, client *http.Client, path, version string) (time.Time, error) {
 	var body struct {
 		//nolint:tagliatelle // module proxy の応答フィールド名

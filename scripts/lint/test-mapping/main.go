@@ -132,7 +132,6 @@ type subject struct {
 	candidates []string // 規約が認める TestXxx の名前
 }
 
-// testIndex は、ディレクトリと名前ごとの TestXxx の宣言です。
 type testIndex map[string]map[string][]testFunc
 
 // testFunc は、テストファイルが宣言している TestXxx 1件です。

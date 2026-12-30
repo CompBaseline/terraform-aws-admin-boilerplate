@@ -186,7 +186,6 @@ func listFiles(base string, roots []string) ([]string, error) {
 	return slices.Compact(files), nil
 }
 
-// countLines は、ファイル p の、コメントを除いた行のうち re に当たる数を返します。
 func countLines(p string, re *regexp.Regexp) (int, error) {
 	src, err := os.ReadFile(filepath.Clean(p))
 	if err != nil {

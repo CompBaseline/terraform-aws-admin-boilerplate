@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// topBlocks は、HCL の構文の library が読んだトップレベルの block の数を返します。
 func topBlocks(t *testing.T, src string) int {
 	t.Helper()
 	f, diags := hclsyntax.ParseConfig([]byte(src), "a.tf", hcl.InitialPos)

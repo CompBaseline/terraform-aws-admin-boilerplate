@@ -107,7 +107,7 @@ type driftItem struct {
 	Attrs   []string `json:"attrs,omitempty"`
 }
 
-// driftObservation の未加工の subject は判定中だけ使い、保存・表示・digest には渡さない（digest は、伏せた address が重なることだけを読む）。
+// driftObservation の未加工の subject は判定中だけ使い、保存・表示・digest には渡さない。
 type driftObservation struct {
 	subject string
 	item    driftItem

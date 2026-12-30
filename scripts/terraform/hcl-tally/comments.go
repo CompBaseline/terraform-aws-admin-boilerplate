@@ -23,7 +23,6 @@ type hclFrame struct {
 	depth int
 }
 
-// hclStep は、読み進める1歩です。
 type hclStep struct {
 	size int
 	emit string
@@ -36,10 +35,10 @@ type hclStep struct {
 var heredocHead = regexp.MustCompile(`^<<-?([\p{L}\p{Nl}_\x{1885}\x{1886}\x{2118}\x{212E}\x{309B}\x{309C}]` +
 	`[\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}\x{2118}\x{212E}\x{309B}\x{309C}\x{B7}\x{387}\x{1369}-\x{1371}\x{19DA}-]*)\r?\n`)
 
-// stripComments は、HCL の source からコメントを除きます。文字列とヒアドキュメントの中の `/*`・`#`・`//` はコメントではありません。
+// stripComments は、HCL のコメントを除き、文字列とヒアドキュメントの本文にあるコメント記号は残します。
 //
-// 行の先頭のブロックコメントは続く空白ごと消し、ほかは空白1つにします。コメントの中の改行は残しません（HCL は、そこで行を
-// 分けません）。hcl-input の読み取りとは別の経路で数えるための道具なので、HCL の構文の library は使いません。
+// 閉じた行頭のブロックコメントは直後のスペースとタブごと除き、ほかのブロックコメントは中の改行も含めて空白1つに置き換えます。
+// 独立した読み取りで数える理由は scripts/README.md の hcl-tally の項にあります。
 func stripComments(src string) string {
 	var out strings.Builder
 	frames := []hclFrame{{kind: frameCode}}
@@ -67,8 +66,8 @@ func stripComments(src string) string {
 	return out.String()
 }
 
-// codeStep は、式の並びの1歩を読みます。head は行にまだ空白しか出していないこと、nested は文字列かヒアドキュメントの中の式で
-// あることです。
+// codeStep は、式の部分を読みます。head は行にスペースとタブ以外をまだ出力していないこと、nested は文字列かヒアドキュメントの中の
+// 式であることです。
 func (f *hclFrame) codeStep(rest string, head, nested bool) hclStep {
 	switch {
 	case strings.HasPrefix(rest, "/*"):
