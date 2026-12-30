@@ -63,7 +63,7 @@ func mockIDs(test, env string) (mockAccounts, error) {
 }
 
 // defaultIDs は、Policy の入力を作るテスト test の mock が、どのメンバーのアカウントにも返す ID と ARN です。
-// Policy の宣言は、入力のメンバーのアカウントをこの1つの値で読むので、env ごとの ID を入れると、宣言の組と一致しません。
+// Policy の宣言は、入力のメンバーのアカウントをこの1つの値で読むので、これと違う ID を入れると、宣言の組と一致しません。
 func defaultIDs(test string) (mockAccounts, error) {
 	r, err := readSource(test)
 	if err != nil {

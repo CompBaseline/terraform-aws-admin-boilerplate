@@ -58,23 +58,23 @@ func Test_defaultIDs(t *testing.T) {
 		t.Parallel()
 
 		other := "mock_provider \"aws\" {\n  alias = \"x\"\n  mock_resource \"aws_organizations_account\" {\n    defaults = { id = \"999999999999\" }\n  }\n}\n"
-		got, err := defaultIDs(other + strings.Replace(adminTest, `values = { id = "111111111111"`, `values = { id = "222222222222"`, 1))
+		got, err := defaultIDs(other + policyInputTest())
 		require.NoError(t, err)
-		assert.Equal(t, mockAccounts{management: "123456789012", member: "111111111111", memberARN: devAccount}, got)
+		assert.Equal(t, mockAccounts{management: "123456789012", member: inputAccount, memberARN: inputARN}, got)
 	})
 
-	row := `defaults = { id = "111111111111", arn = "` + devAccount + `" }`
+	input, row := policyInputTest(), `defaults = { id = "`+inputAccount+`", arn = "`+inputARN+`" }`
 
 	for name, src := range map[string]string{
-		"HCL を読めない":       adminTest + "run \"",
-		"管理アカウントの ID が無い": strings.Replace(adminTest, "master_account_id", "other", 1),
-		"アカウントの mock が無い": strings.Replace(adminTest, `mock_resource "aws_organizations_account"`, `mock_resource "other"`, 1),
-		"ID が無い":          strings.Replace(adminTest, row, `defaults = { arn = "`+devAccount+`" }`, 1),
-		"ID が管理アカウントと同じ":  strings.Replace(adminTest, row, strings.ReplaceAll(row, "111111111111", "123456789012"), 1),
+		"HCL を読めない":       input + "run \"",
+		"管理アカウントの ID が無い": strings.Replace(input, "master_account_id", "other", 1),
+		"アカウントの mock が無い": strings.Replace(input, `mock_resource "aws_organizations_account"`, `mock_resource "other"`, 1),
+		"ID が無い":          strings.Replace(input, row, `defaults = { arn = "`+inputARN+`" }`, 1),
+		"ID が管理アカウントと同じ":  strings.Replace(input, row, strings.ReplaceAll(row, inputAccount, "123456789012"), 1),
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()
-			require.NotEqual(t, adminTest, src)
+			require.NotEqual(t, input, src)
 
 			_, err := defaultIDs(src)
 			require.ErrorIs(t, err, errShape)

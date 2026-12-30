@@ -15,6 +15,16 @@ import (
 	"scripts/lib/pendingenvs"
 )
 
+const (
+	inputAccount = "777777777777"
+	inputARN     = "arn:aws:organizations::123456789012:account/o-exampleorg/" + inputAccount
+)
+
+// policyInputTest は、mock の既定のアカウントが ID と ARN の両方を持つテストです。ID は、どの env の ID とも違います。
+func policyInputTest() string {
+	return strings.Replace(adminTest, `defaults = { arn = "`+devAccount+`" }`, `defaults = { id = "`+inputAccount+`", arn = "`+inputARN+`" }`, 1)
+}
+
 // foundationFiles は、段2 が読むものをそろえた完成の木です。
 func foundationFiles() map[string]string {
 	f := completeFiles()
@@ -23,7 +33,7 @@ func foundationFiles() map[string]string {
 		strings.Replace(moduleAdmin, "state-backend\"\n", "state-backend\"\n  project = \"x\"\n", 1) +
 		strings.Replace(closedModule, "{\n", "{\n\tsource        = \"../../../usecases/organization-baseline\"\n", 1)
 	f[adminImportsTest] = strings.Replace(allAccounts(), "run \"admin_identity_center\" {\n", "run \"admin_identity_center\" {\n  assert {\n    "+closedCondition+"\n    "+closedMessage+"\n  }\n", 1)
-	f[adminPolicyInputTest], _, _ = strings.Cut(adminTest, "run \"second\"")
+	f[adminPolicyInputTest], _, _ = strings.Cut(policyInputTest(), "run \"second\"")
 	f[policyDeclFile] = strings.Replace(f[policyDeclFile], `"policy_plan": {`, `"policy_plan": { "state_backend": { "instances": { "state-backend": [{}] } },`, 1)
 	f["usecases/organization-baseline/main.tf"] = "resource \"aws_iam_role\" \"r\" {}\n"
 	f["usecases/state-backend/main.tf"] = f["usecases/organization-baseline/main.tf"]
@@ -246,9 +256,7 @@ func Test_placeModules(t *testing.T) {
 			assert.Equal(t, want, kept, "run の差し替え")
 			assert.Contains(t, got, bootstrappingOutput+` = { "`+env+`" = "`+want.member+`" }`)
 
-			input, err := defaultIDs(files[adminPolicyInputTest])
-			require.NoError(t, err)
-
+			input := mockAccounts{member: inputAccount, memberARN: inputARN}
 			for file, ids := range map[string]mockAccounts{adminImportsTest: want, adminPolicyInputTest: input, bootstrapProvidersTest: want} {
 				body := placedFile(t, tr, file)
 				assert.Contains(t, body, "alias = \""+env+"\"\n\n  mock_data \"aws_caller_identity\" {\n    defaults = { account_id = \""+ids.member+"\" }", file)
