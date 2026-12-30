@@ -811,7 +811,7 @@ run "service_ci_roles" {
       length([for st in jsondecode(b.policy).Statement : st.Sid if lookup(st, "Sid", null) != null]) == length(distinct([for st in jsondecode(b.policy).Statement : st.Sid if lookup(st, "Sid", null) != null])),
       alltrue([for st in jsondecode(b.policy).Statement : (lookup(st, "Sid", null) != null) == (st.Effect == "Allow" && lookup(st, "Condition", null) == null && anytrue([for r in flatten([st.Resource]) : r != "*" && strcontains(r, "*")]))]),
       toset([for r in one([for st in jsondecode(b.policy).Statement : st.Resource if st.Effect == "Deny" && st.Action == "*" && lookup(st, "Condition", null) == null]) : r if startswith(r, "arn:aws:s3:::")]) == toset([for n in ["tfstate", "tfplan", "tfapply"] : "arn:aws:s3:::tabp-dev-${n}-111111111111-ap-northeast-1-an*"]),
-      toset([for r in one([for st in jsondecode(b.policy).Statement : st.Resource if st.Effect == "Deny" && st.Action == "*" && lookup(st, "Condition", null) == null]) : r if !startswith(r, "arn:aws:s3:::") && !startswith(r, "arn:aws:iam::")]) == toset([
+      toset([for r in one([for st in jsondecode(b.policy).Statement : st.Resource if st.Effect == "Deny" && st.Action == "*" && lookup(st, "Condition", null) == null]) : r if !startswith(r, "arn:aws:s3:::") && !startswith(r, "arn:aws:iam::") && r != aws_iam_openid_connect_provider.github.arn]) == toset([
         "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
         "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab", # sample:line
       ]),

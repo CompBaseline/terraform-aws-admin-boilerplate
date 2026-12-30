@@ -579,6 +579,9 @@ jobs:
             rekor.sigstore.dev
             fulcio.sigstore.dev
             awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
       - name: Prepare to retry hardening the runner
         if: steps.harden-runner.outcome != 'success'
         continue-on-error: true
@@ -642,6 +645,9 @@ jobs:
             rekor.sigstore.dev
             fulcio.sigstore.dev
             awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -651,7 +657,7 @@ jobs:
       - name: Setup mise and required tools
         uses: ./.github/actions/setup-mise
         with:
-          tools: go node aqua:pnpm/pnpm shellcheck aqua:open-policy-agent/conftest aqua:open-policy-agent/opa
+          tools: go node aqua:pnpm/pnpm shellcheck aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # setup-remove-doc-language は結果を commit する。
@@ -763,6 +769,8 @@ jobs:
             rc=0
             grep -rnE 'output_key_(arn|id)' env usecases || rc=$?
             if [ "$rc" != 1 ]; then echo "::error::旧の出力の鍵が残っているか、読めません（grep の終了コード ${rc}）"; exit 1; fi
+            # 段2 が足したファイルも、次の env の reset で消えるようにする。
+            git add -A
             echo "::endgroup::"
           done
   # doc-language:end

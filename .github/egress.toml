@@ -598,7 +598,7 @@ classes = ["mise"]
 classes = ["mise"]
 
 [job."sample-remove-scan.yaml:folded-language-tree"]
-classes = ["mise"]
+classes = ["terraform"]
 # doc-language:end
 
 # 取り除きを計算するだけで、検査の道具を取らない。go・node・pnpm を mise で入れる。
