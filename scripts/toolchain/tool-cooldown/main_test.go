@@ -1724,6 +1724,31 @@ func Test_githubReleaseAt(t *testing.T) {
 	})
 }
 
+func Test_goModuleInfoAt(t *testing.T) {
+	t.Parallel()
+	const info = "/example.com/mod/@v/v1.2.3.info"
+
+	t.Run("応答の後の改行は読める", func(t *testing.T) {
+		t.Parallel()
+		at, err := goModuleInfoAt(t.Context(), fakeUpstream(t, respondJSON(info, `{"Time":"2026-07-20T00:00:00Z"}`+"\n")), "example.com/mod", "1.2.3")
+		require.NoError(t, err)
+		assert.Equal(t, "2026-07-20T00:00:00Z", at.Format(time.RFC3339))
+	})
+
+	t.Run("公開時刻が無ければ、見つからないとは別の誤りにする", func(t *testing.T) {
+		t.Parallel()
+		_, err := goModuleInfoAt(t.Context(), fakeUpstream(t, respondJSON(info, "{}")), "example.com/mod", "1.2.3")
+		require.ErrorContains(t, err, "公開時刻がありません")
+		assert.NotErrorIs(t, err, errNotFound)
+	})
+
+	t.Run("版が無ければ errNotFound", func(t *testing.T) {
+		t.Parallel()
+		_, err := goModuleInfoAt(t.Context(), fakeUpstream(t, respondStatus(http.StatusNotFound)), "example.com/mod", "1.2.3")
+		require.ErrorIs(t, err, errNotFound)
+	})
+}
+
 func Test_goModuleAt(t *testing.T) {
 	t.Parallel()
 
@@ -1758,6 +1783,60 @@ func Test_goModuleAt(t *testing.T) {
 
 			_, err := goModuleAt(t.Context(), client, "go.uber.org/mock/mockgen", "0.6.0")
 			require.ErrorIs(t, err, errNotFound)
+		})
+
+		const (
+			childInfo  = "/example.com/mod/tool/@v/v1.2.3.info"
+			childList  = "/example.com/mod/tool/@v/list"
+			parentInfo = "/example.com/mod/@v/v1.2.3.info"
+			parentList = "/example.com/mod/@v/list"
+			parentTime = `{"Time":"2020-01-01T00:00:00Z"}`
+		)
+
+		t.Run("子の応答を読めなければ、親の公開時刻で代えない", func(t *testing.T) {
+			t.Parallel()
+			for name, body := range map[string]string{
+				"空の時刻":         `{"Time":""}`,
+				"時刻の形でない":      `{"Time":"bad"}`,
+				"JSON でない":     "<html></html>",
+				"正しい値の後にゴミが続く": parentTime + " garbage",
+				"値が2つ続く":       parentTime + parentTime,
+			} {
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					client := upstreamStub(t, map[string]string{childInfo: body, parentInfo: parentTime, parentList: "v1.2.3\n"})
+
+					at, err := goModuleAt(t.Context(), client, "example.com/mod/tool", "1.2.3")
+					require.Error(t, err)
+					require.NotErrorIs(t, err, errNotFound)
+					assert.True(t, at.IsZero())
+				})
+			}
+		})
+
+		t.Run("子の照会が 5xx なら、親の公開時刻で代えない", func(t *testing.T) {
+			t.Parallel()
+			client := fakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == childInfo {
+					w.WriteHeader(http.StatusInternalServerError)
+
+					return
+				}
+				_, _ = io.WriteString(w, parentTime)
+			})
+
+			at, err := goModuleAt(t.Context(), client, "example.com/mod/tool", "1.2.3")
+			require.Error(t, err)
+			assert.True(t, at.IsZero())
+		})
+
+		t.Run("子が独立したモジュールで、その版だけが無ければ、親の公開時刻で代えない", func(t *testing.T) {
+			t.Parallel()
+			client := upstreamStub(t, map[string]string{childList: "v1.1.0\n", parentInfo: parentTime, parentList: "v1.2.3\n"})
+
+			at, err := goModuleAt(t.Context(), client, "example.com/mod/tool", "1.2.3")
+			require.ErrorIs(t, err, errNotFound)
+			assert.True(t, at.IsZero())
 		})
 
 		t.Run("遡れるモジュールパスが無ければ問い合わせずにエラーを返す", func(t *testing.T) {
