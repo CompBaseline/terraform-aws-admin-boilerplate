@@ -30,7 +30,7 @@ conventions; this document only supplements them and does not override them. Whe
 ## Checks
 
 - *Commands to use* in `AGENTS.md` decides whether to run a check locally. The Pull Request CI judges the whole.
-- When running a quiet Make target locally, use `make codex-<target>`. The entry point checks the Codex target policy before delegating to `make ai-<target>`.
+- When running a quiet Make target locally, use the shared `make ai-<target>` entry point.
 - Before pushing, run `make secret-scan trufflehog-scan RUNNER_MODE=host`.
 
 ## Secrets
