@@ -282,7 +282,7 @@ func checkCommentJob(file string, job workflow.Job, jobs *yaml.Node) []lintrepor
 			if together := togetherProblem(scalar(node, "if"), stepIf, needs); together != "" {
 				findings = append(findings, lintreport.Finding{
 					File: file, Line: mapValue(step, "if").Line,
-					Message: fmt.Sprintf("job `%s` の %s ステップの if: を、job の if: と合わせると、打ち切りに到達しません（%s）", job.ID, commentAction, together),
+					Message: fmt.Sprintf("job `%s` の %s ステップの if: を、job の if: と合わせると、打ち切りに到達すると言えません（%s）", job.ID, commentAction, together),
 				})
 			}
 		}
