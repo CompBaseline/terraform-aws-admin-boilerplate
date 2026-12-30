@@ -38,9 +38,14 @@ variables {
     "arn:aws:s3:::tabp-admin-tfplan-111111111111-ap-northeast-1-an",
     "arn:aws:s3:::tabp-admin-tfapply-111111111111-ap-northeast-1-an",
   ]
+  # sample:replace-begin
   state_key_arn  = "arn:aws:kms:ap-northeast-1:111111111111:key/00000000-0000-0000-0000-000000000000"
   output_key_arn = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-0000-0000-0000-000000000000"
   used_regions   = ["us-east-1", "eu-west-1"]
+  # sample:replace-with
+  # = state_key_arn = "arn:aws:kms:ap-northeast-1:111111111111:key/00000000-0000-0000-0000-000000000000"
+  # = used_regions  = ["us-east-1", "eu-west-1"]
+  # sample:replace-end
 }
 
 # 割当と付与がどの permission set を指すかを見分けるため、ARN を permission set ごとに変える。
@@ -232,12 +237,14 @@ run "organization_admin_denies" {
           NotAction = ["kms:Describe*", "kms:Get*", "kms:List*"]
           Resource  = "arn:aws:kms:ap-northeast-1:111111111111:key/00000000-0000-0000-0000-000000000000"
         },
+        # sample:begin
         {
           Sid       = "DenyOutputKeyChange"
           Effect    = "Deny"
           NotAction = ["kms:Describe*", "kms:Get*", "kms:List*"]
           Resource  = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-0000-0000-0000-000000000000"
         },
+        # sample:end
         {
           Sid    = "DenyUnusedRegions"
           Effect = "Deny"
@@ -256,7 +263,7 @@ run "organization_admin_denies" {
         },
       ]
     }
-    error_message = "organization_admin の inline policy が、AssumeRoot・アカウントの閉鎖と bootstrap の構成物（state の鍵と出力の鍵を含む）の書き込みと、使うリージョンの外への要求（AWS の例の SCP の形）を拒む Deny だけになっていません（organization-baseline/ADR-0204 決定3、repository-wide/ADR-0209 決定9）。"
+    error_message = "organization_admin の inline policy が、AssumeRoot・アカウントの閉鎖と bootstrap の構成物（鍵を含む）の書き込みと、使うリージョンの外への要求（AWS の例の SCP の形）を拒む Deny だけになっていません（organization-baseline/ADR-0204 決定3、repository-wide/ADR-0209 決定9）。"
   }
 }
 
@@ -275,7 +282,7 @@ run "inline_policy_length" {
       "arn:aws-us-gov:s3:::${join("", [for i in range(63) : "c"])}",
     ]
     state_key_arn   = "arn:aws-us-gov:kms:us-isof-south-1:999999999999:key/00000000-0000-0000-0000-000000000000"
-    output_key_arn  = "arn:aws-us-gov:kms:us-isof-south-1:999999999999:key/5678abcd-0000-0000-0000-000000000000"
+    output_key_arn  = "arn:aws-us-gov:kms:us-isof-south-1:999999999999:key/5678abcd-0000-0000-0000-000000000000" # sample:line
     manage_role_arn = "arn:aws-us-gov:iam::999999999999:role/abcdefghijklm-admin-ci-apply-identity"
     used_regions    = ["ap-southeast-2", "us-east-1"]
   }
@@ -348,7 +355,7 @@ run "assignments" {
       ]
       DenyBootstrapBucketChange = flatten([for b in var.bootstrap_bucket_arns : [b, "${b}/*"]])
       DenyStateKeyChange        = var.state_key_arn
-      DenyOutputKeyChange       = var.output_key_arn
+      DenyOutputKeyChange       = var.output_key_arn # sample:line
       DenyUnusedRegions         = "*"
     }
     error_message = "organization_admin_deny_resources が、inline policy の Deny の Resource を返していません。"

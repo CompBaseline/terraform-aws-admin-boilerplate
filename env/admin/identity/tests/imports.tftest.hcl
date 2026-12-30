@@ -361,6 +361,7 @@ run "ops_roles" {
     error_message = "ops-migrate の role の ARN が、tabp-admin-ci-ops-{plan,apply,verify} になっていません。"
   }
 }
+# sample:begin
 
 # 退役中の旧の出力の鍵の ARN は、state の鍵の ARN の頭に literal の鍵 ID を継いで組む（deployment-identity/ADR-0201 決定4）。
 run "retiring_output_key_arn" {
@@ -377,3 +378,4 @@ run "retiring_output_key_arn" {
     error_message = "退役中の旧の出力の鍵の ARN が、state の鍵と同じ partition・リージョン・アカウントの、literal の鍵 ID の ARN になっていません。"
   }
 }
+# sample:end

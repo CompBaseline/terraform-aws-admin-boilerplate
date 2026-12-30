@@ -204,6 +204,7 @@ variable "state_key_arn" {
     error_message = "state_key_arn は KMS の鍵の ARN（arn:<partition>:kms:<region>:<account>:key/<key-id>）にしてください。alias の ARN は受けません。"
   }
 }
+# sample:begin
 
 variable "output_key_arn" {
   description = "管理アカウントの退役中の旧の出力の鍵の ARN（identity root が鍵 ID から組む）。`organization_admin` の permission set に、この鍵の変更と暗号操作を拒ませる。"
@@ -214,3 +215,4 @@ variable "output_key_arn" {
     error_message = "output_key_arn は KMS の鍵の ARN（arn:<partition>:kms:<region>:<account>:key/<key-id>）にしてください。alias の ARN は受けません。"
   }
 }
+# sample:end

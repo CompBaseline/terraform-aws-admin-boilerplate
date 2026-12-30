@@ -47,7 +47,7 @@ variables {
   github                       = { owner = "octo-org", owner_id = "123456", repository = "octo-repo", repository_id = "456789" }
   state_bucket_arn             = "arn:aws:s3:::tabp-dev-tfstate-111111111111-ap-northeast-1-an"
   state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-  output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+  output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
   plan_output_bucket_arn       = "arn:aws:s3:::tabp-dev-tfplan-111111111111-ap-northeast-1-an"
   apply_output_bucket_arn      = "arn:aws:s3:::tabp-dev-tfapply-111111111111-ap-northeast-1-an"
   bootstrap_read_role          = null
@@ -190,12 +190,12 @@ run "service_in_dev" {
   # plan と apply-identity の鍵を名指す Allow は、文の所在と内容を固定する。払い出す鍵の管理と読み取りは鍵の Key Policy が許す（state-backend/ADR-0002 決定7）。
   assert {
     condition = sort(flatten([for r, a in aws_iam_role_policy_attachments_exclusive.this : [for d in concat([{ name = "inline", doc = r == "apply_identity" ? aws_iam_role_policy.apply_identity.policy : aws_iam_role_policy.this[r].policy }], [for p in flatten([[aws_iam_policy.manage], [aws_iam_policy.workload], [aws_iam_policy.workload_read], [aws_iam_policy.workload_2], [aws_iam_policy.workload_read_2], [aws_iam_policy.workload_3], aws_iam_policy.image_registry, aws_iam_policy.image_registry_read, values(aws_iam_policy.image_registry_roles), aws_iam_policy.manage_2, aws_iam_policy.boundary_read, aws_iam_policy.service_read, aws_iam_policy.service_manage]) : { name = p.name, doc = p.policy } if contains([for arn in a.policy_arns : regex("[^/]+$", arn)], p.name)]) : [for st in jsondecode(d.doc).Statement : "${r}|${d.name}|${lookup(st, "Sid", "(Sid なし)")}" if st.Effect == "Allow" && anytrue([for x in flatten([st.Action]) : startswith(lower(x), "kms:")]) && flatten([st.Resource]) != ["*"]]] if contains(["plan", "apply_identity"], r)])) == sort([
-      "apply_identity|inline|ReadOutputKey",
+      "apply_identity|inline|ReadOutputKey", # sample:line
       "apply_identity|inline|ReadStateKey",
       "apply_identity|tabp-dev-ci-apply-identity-service|CreateServiceKeyAliases",
       "apply_identity|tabp-dev-ci-apply-identity-manage|DescribeOpsLedgerKey",
       "apply_identity|tabp-dev-ci-apply-identity-manage|ManageStateKey",
-      "plan|inline|ReadOutputKey",
+      "plan|inline|ReadOutputKey", # sample:line
       "plan|inline|ReadStateKey",
       "plan|tabp-dev-ci-apply-workload-read|ReadWorkloadKeys",
       "plan|tabp-dev-ci-apply-workload-read-2|DescribeLogArchiveKeys",
@@ -205,15 +205,35 @@ run "service_in_dev" {
 
   assert {
     condition = [
+      # sample:replace-begin
       [for st in [for x in jsondecode(aws_iam_policy.manage.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ManageStateKey", "ManageOutputKey"], st.Sid)],
+      # sample:replace-with
+      # = [for st in [for x in jsondecode(aws_iam_policy.manage.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ManageStateKey"], st.Sid)],
+      # sample:replace-end
+      # sample:replace-begin
       [for st in [for x in jsondecode(aws_iam_role_policy.this["plan"].policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ReadStateKey", "ReadOutputKey"], st.Sid)],
+      # sample:replace-with
+      # = [for st in [for x in jsondecode(aws_iam_role_policy.this["plan"].policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ReadStateKey"], st.Sid)],
+      # sample:replace-end
+      # sample:replace-begin
       [for st in [for x in jsondecode(aws_iam_role_policy.apply_identity.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ReadStateKey", "ReadOutputKey"], st.Sid)],
+      # sample:replace-with
+      # = [for st in [for x in jsondecode(aws_iam_role_policy.apply_identity.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ReadStateKey"], st.Sid)],
+      # sample:replace-end
       one([for st in [for x in jsondecode(aws_iam_policy.workload_read.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource, st.Condition] if st.Sid == "ReadWorkloadKeys"]),
       one([for st in [for x in jsondecode(aws_iam_policy.workload_read_2.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if st.Sid == "DescribeLogArchiveKeys"]),
       ] == [
       [[["kms:EnableKeyRotation", "kms:PutKeyPolicy"], "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"]],
+      # sample:replace-begin
       [[["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"], [["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"]],
+      # sample:replace-with
+      # = [[["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"]],
+      # sample:replace-end
+      # sample:replace-begin
       [[["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"], [["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"]],
+      # sample:replace-with
+      # = [[["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"]],
+      # sample:replace-end
       [["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], ["arn:aws:kms:ap-northeast-1:111111111111:key/*", "arn:aws:kms:us-east-1:111111111111:key/*"], var.service_key_conditions],
       ["kms:DescribeKey", "arn:aws:kms:ap-northeast-1:333333333333:key/*"],
     ]
@@ -272,7 +292,7 @@ run "service_contract_cost_tag_key_follows_project" {
     service_state_key_arn       = "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
     state_bucket_arn            = "arn:aws-us-gov:s3:::acme-stg-tfstate-111111111111-us-gov-west-1-an"
     state_key_arn               = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn              = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn              = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn      = "arn:aws-us-gov:s3:::acme-stg-tfplan-111111111111-us-gov-west-1-an"
     apply_output_bucket_arn     = "arn:aws-us-gov:s3:::acme-stg-tfapply-111111111111-us-gov-west-1-an"
     break_glass_arns            = ["arn:aws-us-gov:iam::111111111111:role/break-glass/acme-break-glass"]
@@ -305,7 +325,7 @@ run "service_follows_region_and_partition" {
     service_state_key_arn       = "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
     state_bucket_arn            = "arn:aws-us-gov:s3:::acme-stg-tfstate-111111111111-us-gov-west-1-an"
     state_key_arn               = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn              = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn              = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn      = "arn:aws-us-gov:s3:::acme-stg-tfplan-111111111111-us-gov-west-1-an"
     apply_output_bucket_arn     = "arn:aws-us-gov:s3:::acme-stg-tfapply-111111111111-us-gov-west-1-an"
     break_glass_arns            = ["arn:aws-us-gov:iam::111111111111:role/break-glass/acme-break-glass"]
@@ -768,7 +788,11 @@ run "service_ci_roles" {
     condition = alltrue([for _, b in aws_iam_policy.service_boundary : alltrue([for a in [
       "arn:aws:s3:::tabp-dev-tfstate-111111111111-ap-northeast-1-an*", "arn:aws:s3:::tabp-dev-tfplan-111111111111-ap-northeast-1-an*",
       "arn:aws:s3:::tabp-dev-tfapply-111111111111-ap-northeast-1-an*",
+      # sample:replace-begin
       "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab", "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab",
+      # sample:replace-with
+      # = "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+      # sample:replace-end
       "arn:aws:iam::111111111111:role/tabp-dev-ci-*", "arn:aws:iam::111111111111:policy/tabp-dev-ci-*", "arn:aws:iam::111111111111:role/break-glass/*",
       ] : contains(one([for st in jsondecode(b.policy).Statement : st.Resource if st.Effect == "Deny" && st.Action == "*"]), a)
     ]) && length(setsubtract(["iam:DeleteRolePermissionsBoundary", "organizations:*", "sts:AssumeRoot"], flatten([for st in jsondecode(b.policy).Statement : st.Action if st.Effect == "Deny" && st.Resource == "*" && !can(st.Condition)]))) == 0])
