@@ -45,7 +45,7 @@ func Test_cutoffProblem(t *testing.T) {
 		"文字列の中の状態関数":                    {"github.event_name == 'cancelled() || always()'", noReach},
 		"文字列の大小を問わない比較":                 {"always() && github.event_name == 'Pull_Request'", ""},
 		"同じ step の2つの結果":                {"always() && steps.a.outcome == 'success' && steps.a.outcome == 'failure'", dead},
-		"ありえない結果の名前":                    {"always() && steps.a.outcome == 'sucess'", dead},
+		"ありえない結果の名前":                    {"always() && steps.a.outcome == 'passed'", dead},
 		"表に無い context":                  {"always() && runner.os == 'Linux'", unread},
 		"真偽でない参照だけの項":                   {"always() && needs.a.outputs.run", unread},
 		"式の外の文字":                        {"${{ always() }} && true", unread},
