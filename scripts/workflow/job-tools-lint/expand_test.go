@@ -7,35 +7,53 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/testenv"
+	"scripts/lib/xerrors"
 )
 
-// TestMain は、make が SHELL として起動したこのテストのバイナリを、記録の役として走らせます。
 func TestMain(m *testing.M) {
-	if rec := os.Getenv(recordEnv); rec != "" {
-		os.Exit(recordMain(os.Args[1:], rec, os.Stdout, os.Stderr))
-	}
 	code := testenv.RunGitIsolated(m)
-	if fixtureDir != "" {
-		if root, err := os.OpenRoot(filepath.Dir(fixtureDir)); err == nil {
-			_ = root.RemoveAll(filepath.Base(fixtureDir))
+	for _, dir := range []string{fixtureDir, recorderDir} {
+		if dir == "" {
+			continue
+		}
+		if root, err := os.OpenRoot(filepath.Dir(dir)); err == nil {
+			_ = root.RemoveAll(filepath.Base(dir))
 			_ = root.Close()
 		}
 	}
 	os.Exit(code)
 }
 
-// testExpander は、dir を木として、PATH の make とこのテストのバイナリで expander を作ります。
+var recorderDir string
+
+// buildRecorder は、make が SHELL として起動する記録の役（この道具）を1回だけ組み、パスを返します。make は1回の展開で
+// 記録の役を何度も起動するので、起動の重い -race のテストのバイナリを使わない。
+var buildRecorder = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "job-tools-lint-recorder-*")
+	if err != nil {
+		return "", err
+	}
+	recorderDir = dir
+	bin := filepath.Join(dir, "job-tools-lint")
+	if out, err := exec.CommandContext(context.Background(), "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		return "", xerrors.Wrap(err, string(out))
+	}
+	return bin, nil
+})
+
+// testExpander は、dir を木として、PATH の make と [buildRecorder] の記録の役で expander を作ります。
 func testExpander(t *testing.T, dir string) *expander {
 	t.Helper()
 	_, err := exec.LookPath("make")
 	require.NoError(t, err, "make が要ります")
-	self, err := os.Executable()
+	self, err := buildRecorder()
 	require.NoError(t, err)
 	e, err := newExpander(dir, self, t.TempDir())
 	require.NoError(t, err)

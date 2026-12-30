@@ -73,7 +73,7 @@ func e2eEnv(t *testing.T, repo string) env {
 	t.Helper()
 	_, err := exec.LookPath("make")
 	require.NoError(t, err)
-	self, err := os.Executable()
+	self, err := buildRecorder()
 	require.NoError(t, err)
 	return env{repo: repo, self: self, emptyDir: t.TempDir(), lsFiles: func(context.Context, string) ([]string, error) { return []string{"Makefile"}, nil }}
 }
