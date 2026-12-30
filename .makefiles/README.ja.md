@@ -185,7 +185,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `actions-shellcheck` | composite action の run: を検査 |
 | `base-branch` | 最新のリリースラインのブランチ名を1行で出力する（線の形は branches.json） |
 | `check-callers-apply` | 検査の宣言（checks.json）から、検査を呼ぶ workflow（手動の検証ほか）の呼び出しの job を印の間へ書く |
-| `check-paths-apply` | 検査の宣言のうち paths を導く検査（terraform-gates）の scripts/lib の部分を、道具の import の閉包から導いて書く |
+| `check-paths-apply` | 検査の宣言のうち paths を導く検査の、Terraform の木の拡張子の glob と scripts/lib の部分を導いて書く |
 | `check-paths-lint` | 検査の宣言の paths が、道具の外の走査器が読む入力を覆い、空の paths が常に走らせる理由を持ち、導く検査の paths が導いたものと一致することを検査（ADR-0603 決定17） |
 | `check-triggers-apply` | 検査の宣言（checks.json）と分岐の宣言（branches.json）から、各検査の workflow の起動条件・題・concurrency を印の間へ書く |
 | `check-triggers-check` | 各検査の workflow の起動条件・題・concurrency が、宣言から生成したものと一致することを検査 |
@@ -197,7 +197,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `egress-apply` | .github/egress.toml を各 job の先頭の bullfrog の step の三つ組へ反映 |
 | `egress-check` | bullfrog の step の三つ組が SSOT と生成の形どおりで、status の関数を持つ step の if: が bullfrog の成功で始まるか検証（書き換えなし・CI/hook用） |
 | `go-modules-lint` | Go のモジュールの取得が go-modules の action を通り、復元した cache を go.sum と突き合わせることを検査 |
-| `job-tools-lint` | job の make の入口が起動する道具を、その job の前の step が供給しているかを検査（.github/job-tools.json） |
+| `job-tools-lint` | job の make の入口が起動する道具を、その job の前の step が供給しているかと、paths を導く検査の paths が make の展開の使うものを持つかを検査（.github/job-tools.json） |
 | `notify-channel-lint` | notify.yaml を呼ぶ job が、宣言した系統の secret を渡しているか検査 |
 | `oidc-job-lint` | OIDC で role を assume する job の environment・役割・起動条件を検査 |
 | `pin-actions-apply` | lockfile を元に uses: を SHA へ固定 |

@@ -54,7 +54,7 @@ policy-rego-check:
 tf-job-lint:
 	@$(call RUN_SCRIPT,workflow/tf-job-lint,)
 
-.PHONY: job-tools-lint ## job の make の入口が起動する道具を、その job の前の step が供給しているかを検査（.github/job-tools.json）
+.PHONY: job-tools-lint ## job の make の入口が起動する道具を、その job の前の step が供給しているかと、paths を導く検査の paths が make の展開の使うものを持つかを検査（.github/job-tools.json）
 job-tools-lint:
 	@$(call RUN_SCRIPT,workflow/job-tools-lint,)
 
@@ -98,7 +98,7 @@ push-hook-lint:
 check-paths-lint:
 	@$(call RUN_SCRIPT,workflow/check-paths-lint,)
 
-.PHONY: check-paths-apply ## 検査の宣言のうち paths を導く検査（terraform-gates）の scripts/lib の部分を、道具の import の閉包から導いて書く
+.PHONY: check-paths-apply ## 検査の宣言のうち paths を導く検査の、Terraform の木の拡張子の glob と scripts/lib の部分を導いて書く
 check-paths-apply:
 	@$(call RUN_SCRIPT,workflow/check-paths-lint,-apply)
 
