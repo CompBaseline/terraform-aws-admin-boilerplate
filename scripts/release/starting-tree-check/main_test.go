@@ -78,7 +78,17 @@ func fakeTool(t *testing.T, want tree) runner {
 			}
 		}
 
-		place(t, dir, want)
+		id, err := command(dir, "git", "rev-parse", "HEAD^{tree}")
+		if err != nil {
+			return "", err
+		}
+
+		out := maps.Clone(want)
+		if src, ok := out[recordFile]; ok {
+			out[recordFile] = strings.Replace(src, sampleID, strings.TrimSpace(id), 1)
+		}
+
+		place(t, dir, out)
 
 		return "", nil
 	}
@@ -131,6 +141,15 @@ func Test_runCheck(t *testing.T) {
 		require.ErrorIs(t, err, errDiffers)
 		assert.ErrorContains(t, err, "README.md")
 		assert.Empty(t, git(t, dir, "status", "--porcelain"))
+	})
+
+	t.Run("道具が、元の木と違う hash を記録すれば落ちる", func(t *testing.T) {
+		t.Parallel()
+
+		other := swap(t, sample(t, true), recordFile, sampleID, strings.Repeat("a", 40))
+		err := runCheck(commitTree(t, sample(t, false)), fakeTool(t, other), &bytes.Buffer{})
+		require.ErrorIs(t, err, errDiffers)
+		assert.ErrorContains(t, err, recordFile)
 	})
 
 	t.Run("道具が何もしなければ落ちる", func(t *testing.T) {
@@ -211,6 +230,7 @@ func Test_runCheck(t *testing.T) {
 		delete(files, "env/dev/main.tf")
 		delete(files, "env/dev/identity/main.tf")
 		files[rootDeclFile] = `{"root_decl": {"pending_envs": ["dev", "stg"]}}`
+		files[recordFile] = sampleRecord
 		files = swap(t, files, branchesFile, `"env": "dev"`, `"env": "dev", "bringing_up": true`)
 
 		var out bytes.Buffer
@@ -348,10 +368,27 @@ func Test_runCompare(t *testing.T) {
 		require.NoError(t, runCompare(dir, base, command, &bytes.Buffer{}))
 	})
 
+	t.Run("HEAD ではなく base の tree の hash と照らす", func(t *testing.T) {
+		t.Parallel()
+
+		dir, base := setup(t, sample(t, true))
+		git(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "commit", "-q", "-m", "開始の木")
+		require.NotEqual(t, base, git(t, dir, "rev-parse", "HEAD"))
+		require.NoError(t, runCompare(dir, base, command, &bytes.Buffer{}))
+	})
+
 	t.Run("一覧に無い差は落ちる", func(t *testing.T) {
 		t.Parallel()
 		dir, base := setup(t, swap(t, sample(t, true), "README.md", "x", "y"))
 		require.ErrorIs(t, runCompare(dir, base, command, &bytes.Buffer{}), errDiffers)
+	})
+
+	t.Run("記録が base の木と違えば落ちる", func(t *testing.T) {
+		t.Parallel()
+		dir, base := setup(t, swap(t, sample(t, true), recordFile, sampleID, strings.Repeat("a", 40)))
+		err := runCompare(dir, base, command, &bytes.Buffer{})
+		require.ErrorIs(t, err, errDiffers)
+		assert.ErrorContains(t, err, recordFile)
 	})
 
 	t.Run("前後で差が無くても、残るべき Policy が元から無ければ落ちる", func(t *testing.T) {
@@ -379,6 +416,61 @@ func Test_runCompare(t *testing.T) {
 		t.Parallel()
 		dir := commitTree(t, sample(t, true))
 		require.ErrorIs(t, runCompare(dir, strings.Repeat("0", 40), command, &bytes.Buffer{}), errRead)
+	})
+}
+
+func Test_treeID(t *testing.T) {
+	t.Parallel()
+
+	t.Run("commit の tree の hash を返し、読めなければ errRead", func(t *testing.T) {
+		t.Parallel()
+
+		dir := commitTree(t, tree{"a": "1"})
+		got, err := treeID(dir, "HEAD", command)
+		require.NoError(t, err)
+		assert.Equal(t, git(t, dir, "write-tree"), got)
+
+		_, err = treeID(dir, strings.Repeat("0", 40), command)
+		require.ErrorIs(t, err, errRead)
+		_, err = treeID(dir, "HEAD", func(string, string, ...string) (string, error) { return "x", nil })
+		require.ErrorIs(t, err, errRead)
+	})
+}
+
+func Test_hasRecord(t *testing.T) {
+	t.Parallel()
+
+	t.Run("通常のファイルだけを記録と認める", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		got, err := hasRecord(dir)
+		require.NoError(t, err)
+		assert.False(t, got)
+
+		place(t, dir, tree{recordFile: sampleRecord})
+		got, err = hasRecord(dir)
+		require.NoError(t, err)
+		assert.True(t, got)
+
+		link := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(link, ".github"), 0o750))
+		require.NoError(t, os.Symlink("record", filepath.Join(link, recordFile)))
+		_, err = hasRecord(link)
+		require.ErrorIs(t, err, errStage)
+
+		place(t, link, tree{".github/record": sampleRecord})
+		_, err = hasRecord(link)
+		require.ErrorIs(t, err, errStage)
+	})
+
+	t.Run("hash を1つだけ名指す形でない記録は errStage", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		place(t, dir, tree{recordFile: "{}"})
+		_, err := hasRecord(dir)
+		require.ErrorIs(t, err, errStage)
 	})
 }
 
@@ -483,7 +575,11 @@ func Test_stage(t *testing.T) {
 		err    error
 	}{
 		"完成の木": {func(tree) {}, stageComplete, nil},
-		"全部を置き、印だけが残る木":           {func(f tree) { f[rootDeclFile] = allPending }, stagePartial, nil},
+		"全部を置き、印と記録が残る木":          {func(f tree) { f[rootDeclFile] = allPending; f[recordFile] = sampleRecord }, stagePartial, nil},
+		"全部を置き、記録だけが残る木":          {func(f tree) { f[recordFile] = sampleRecord }, stagePartial, nil},
+		"印が残るのに記録が無い木":            {func(f tree) { f[rootDeclFile] = allPending }, "", errStage},
+		"env を足し終え、壊れた記録が残る木":     {func(f tree) { f[recordFile] = "{}" }, "", errStage},
+		"記録が通常のファイルでない木":          {func(f tree) { f[recordFile+"/x"] = "" }, "", errStage},
 		"印の無いまま root が欠けた木":       {func(f tree) { delete(f, "env/dev/main.tf") }, "", errStage},
 		"root が片方だけ在る木":           {func(f tree) { f[rootDeclFile] = allPending; delete(f, "env/dev/main.tf") }, "", errStage},
 		"管理アカウントの root が無い木":      {func(f tree) { delete(f, identityFile) }, "", errStage},
@@ -515,6 +611,14 @@ func Test_stage(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, stageStarting, got)
 		assert.ElementsMatch(t, members, envs)
+	})
+
+	t.Run("記録の無い開始の木は errStage", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		place(t, dir, without(sample(t, true), recordFile))
+		_, _, err := stage(dir)
+		require.ErrorIs(t, err, errStage)
 	})
 
 	t.Run("最後のメンバーの identity root だけが欠けても errStage", func(t *testing.T) {
@@ -549,18 +653,19 @@ func Test_stage_bringingUp(t *testing.T) {
 		err   error
 	}{
 		"印の在る行が1つ在れば、root がまだ無くても途中の木":  {withRow(t, security), stagePartial, nil},
+		"印が在っても、完成の木の記録が無ければ落ちる":        {without(withRow(t, security), recordFile), "", errStage},
 		"印の無いメンバーの行が在って root が無ければ落ちる":  {withRow(t, `{"branch": "security", "env": "security"}`), "", errStage},
 		"印の在る行のほかに、印も root も無い行が在れば落ちる": {withRow(t, security, `{"branch": "develop", "env": "dev"}`), "", errStage},
-		"印が false なら落ちる":              {withRow(t, `{"branch": "security", "env": "security", "bringing_up": false}`), "", errStage},
-		"印が文字列の true なら落ちる":           {withRow(t, `{"branch": "security", "env": "security", "bringing_up": "true"}`), "", errStage},
-		"印の鍵の大文字小文字が違えば落ちる":           {withRow(t, `{"branch": "security", "env": "security", "Bringing_Up": true}`), "", errStage},
-		"印が2つ在れば落ちる":                  {withRow(t, security, `{"branch": "develop", "env": "dev", "bringing_up": true}`), "", errStage},
-		"admin の行に在れば落ちる":             {swap(t, sample(t, true), branchesFile, `"env": "admin"`, `"env": "admin", "bringing_up": true`), "", errStage},
-		"完成の木でも、admin の行に在れば落ちる":      {swap(t, sample(t, false), branchesFile, `"env": "admin"`, `"env": "admin", "bringing_up": true`), "", errStage},
-		"完成の木に、最後の env の印が残っていても完成の木": {swap(t, sample(t, false), branchesFile, `"env": "prd"`, `"env": "prd", "bringing_up": true`), stageComplete, nil},
-		"env の無い行が在れば落ちる":             {withRow(t, `{"branch": "x"}`), "", errStage},
-		"branches.json が無ければ落ちる":      {without(sample(t, true), branchesFile), "", errStage},
-		"branches.json を読めなければ落ちる":    {swap(t, sample(t, true), branchesFile, "{", ""), "", errStage},
+		"印が false なら落ちる":                {withRow(t, `{"branch": "security", "env": "security", "bringing_up": false}`), "", errStage},
+		"印が文字列の true なら落ちる":             {withRow(t, `{"branch": "security", "env": "security", "bringing_up": "true"}`), "", errStage},
+		"印の鍵の大文字小文字が違えば落ちる":             {withRow(t, `{"branch": "security", "env": "security", "Bringing_Up": true}`), "", errStage},
+		"印が2つ在れば落ちる":                    {withRow(t, security, `{"branch": "develop", "env": "dev", "bringing_up": true}`), "", errStage},
+		"admin の行に在れば落ちる":               {swap(t, sample(t, true), branchesFile, `"env": "admin"`, `"env": "admin", "bringing_up": true`), "", errStage},
+		"完成の木でも、admin の行に在れば落ちる":        {swap(t, sample(t, false), branchesFile, `"env": "admin"`, `"env": "admin", "bringing_up": true`), "", errStage},
+		"完成の木に、最後の env の印が残っていても完成の木":   {swap(t, sample(t, false), branchesFile, `"env": "prd"`, `"env": "prd", "bringing_up": true`), stageComplete, nil},
+		"env の無い行が在れば落ちる":               {withRow(t, `{"branch": "x"}`), "", errStage},
+		"branches.json が無ければ落ちる":        {without(sample(t, true), branchesFile), "", errStage},
+		"branches.json を読めなければ落ちる":      {swap(t, sample(t, true), branchesFile, "{", ""), "", errStage},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

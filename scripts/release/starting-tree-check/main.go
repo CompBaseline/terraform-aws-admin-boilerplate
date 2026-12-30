@@ -41,7 +41,10 @@ var (
 	errRead    = xerrors.New("❌ 木を読めません")
 	errDiffers = xerrors.New("❌ 開始の木が、残るべきものの一覧と食い違っています")
 
-	commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	errRecordShape = xerrors.New("❌ 完成の木の記録の形が誤っています")
+
+	objectID    = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	recordShape = regexp.MustCompile(`^[ \t\r\n]*\{[ \t\r\n]*"complete_tree"[ \t\r\n]*:[ \t\r\n]*"([0-9a-f]{40})"[ \t\r\n]*\}[ \t\r\n]*$`)
 )
 
 // tree は、リポジトリ直下からのパスと、通常のファイルの中身（リンクなら link: と指す先）です。
@@ -102,7 +105,7 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 	switch {
 	case args[0] == "check" && *base == "":
 		return runCheck(root, exe, w)
-	case args[0] == "compare" && commitID.MatchString(*base):
+	case args[0] == "compare" && objectID.MatchString(*base):
 		return runCompare(root, *base, exe, w)
 	case args[0] == "stage" && *base == "":
 		return runStage(root, exe, w)
@@ -164,6 +167,11 @@ func runCheck(root string, exe runner, w io.Writer) error {
 		}
 	}
 
+	id, err := treeID(dir, "HEAD", exe)
+	if err != nil {
+		return err
+	}
+
 	tool := filepath.Join(work, "tool")
 	if _, err := exe(dir, "go", "-C", "scripts", "build", "-o", tool, "./release/starting-tree"); err != nil {
 		return xerrors.Wrap(err, "❌ 道具を建てられません")
@@ -178,7 +186,7 @@ func runCheck(root string, exe runner, w io.Writer) error {
 		return err
 	}
 
-	if err := verdict(append(remaining(after), compare(before, after, false)...)); err != nil {
+	if err := verdict(append(remaining(after), compare(before, after, id, false)...)); err != nil {
 		return err
 	}
 
@@ -226,18 +234,37 @@ func runCompare(root, base string, exe runner, w io.Writer) error {
 		return err
 	}
 
+	id, err := treeID(root, base, exe)
+	if err != nil {
+		return err
+	}
+
 	after, err := loadStage(root, "", stageStarting, exe)
 	if err != nil {
 		return err
 	}
 
-	if err := verdict(append(remaining(after), compare(before, after, true)...)); err != nil {
+	if err := verdict(append(remaining(after), compare(before, after, id, true)...)); err != nil {
 		return err
 	}
 
 	_, _ = fmt.Fprintf(w, "✅ 作り直しまで済ませた開始の木を、一覧と照らしました（%d ファイルから %d ファイル）\n", len(before), len(after))
 
 	return nil
+}
+
+func treeID(dir, commit string, exe runner) (string, error) {
+	out, err := exe(dir, "git", "rev-parse", "--verify", commit+"^{tree}")
+	if err != nil {
+		return "", xerrors.Join(errRead, err)
+	}
+
+	id := strings.TrimSpace(out)
+	if !objectID.MatchString(id) {
+		return "", xerrors.Wrapf(errRead, "%s の tree の hash を読めません: %q", commit, id)
+	}
+
+	return id, nil
 }
 
 // loadStage は、commit の木（空なら index の木）を写しに書き出して読みます。段が want でなければ errStage。
@@ -343,7 +370,8 @@ const (
 	stageStarting stageKind = "開始の木"
 )
 
-// stage は、dir の木の段と、まだ置いていない env を返します。どの段でもなければ errStage。
+// stage は、dir の木の段と、まだ置いていない env を返します。どの段でもなければ errStage。env をすべて足し終えても、完成の木の記録が
+// 残る間は、値を完成の木のものに戻し終えていないので、途中の木です。
 func stage(dir string) (stageKind, []string, error) {
 	envs, err := pendingenvs.Read(os.ReadFile, os.ReadDir, dir)
 	if err != nil {
@@ -364,14 +392,49 @@ func stage(dir string) (stageKind, []string, error) {
 		return "", nil, err
 	}
 
+	recorded, err := hasRecord(dir)
+	if err != nil {
+		return "", nil, err
+	}
+
 	switch {
+	case len(envs.Pending) == 0 && recorded:
+		return stagePartial, nil, nil
 	case len(envs.Pending) == 0:
 		return stageComplete, nil, nil
+	case !recorded:
+		return "", nil, xerrors.Wrapf(errStage, "env を足し終えていない木に、完成の木の記録（%s）がありません", recordFile)
 	case len(envs.Unplaced) == len(members) && marked == "":
 		return stageStarting, envs.Unplaced, nil
 	default:
 		return stagePartial, slices.Clone(envs.Unplaced), nil
 	}
+}
+
+// hasRecord は、記録が在るかを返します。在るのに、tree の hash を1つだけ名指す形でなければ errStage です。hash が元の完成の木のもの
+// かは、元の木を読む compareRecord が見ます。
+func hasRecord(dir string) (bool, error) {
+	info, err := os.Lstat(filepath.Join(dir, recordFile))
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, xerrors.Join(errStage, err)
+	case !info.Mode().IsRegular():
+		return false, xerrors.Wrapf(errStage, "%s は通常のファイルではありません", recordFile)
+	}
+
+	src, err := os.ReadFile(filepath.Join(dir, recordFile)) //nolint:gosec // 自分が書き出した写しの下だけを読む
+	if err != nil {
+		return false, xerrors.Join(errStage, err)
+	}
+
+	if _, err := recordedID(string(src)); err != nil {
+		return false, xerrors.Join(errStage, err)
+	}
+
+	return true, nil
 }
 
 // bringingUp は、branches.json の行のうち、足している途中の印（bringing_up。ADR-0603 決定50）の在る行の env を返します。無ければ空。

@@ -172,7 +172,14 @@ The starting tree is checked in two states. `make starting-tree-bring-up-values`
 (`identity_center_enabled = false`, and a name in `bootstrap_executor_user_name` of the root and of `conftest/plan/decl.json`), and the step fails unless exactly
 those three lines changed. On that state the workflow runs `terraform test` and the comparison with the expected plan on `env/admin/identity`, `make root-check`,
 the Rego tests, and the Policies on the plans. The values are then put back, the step fails unless the tree equals the one before, and the Policies run on the plans again. These
-Policies are the five `plan.env_*` packages; `PLAN-SBW-13` and `PLAN-KMS-17`, which judge the bootstrap executor on a real plan of the root, are held here by their Rego tests only.
+Policies are the `plan.env_*` packages; `PLAN-SBW-13` and `PLAN-KMS-17`, which judge the bootstrap executor on a real plan of the root, are held here by their Rego tests only.
+
+The jobs `member-declarations` and `member-policy` check the tree of stage 1, the change that `make setup-member-tree` makes to open the account of one member env.
+They run for two envs: `log-archive`, the first one, on the starting tree, and `prd`, on a tree where `log-archive`, `dev` and `stg` are already in place. Each makes that input
+with `make starting-tree-placed`, commits it in the runner only, and fails unless the changed lines are, word for word, the lines of stage 1 for that env. `member-declarations` runs the same checks and Go tests as
+`declarations`, and `member-policy` runs `terraform validate`, `terraform test` and the comparison with the expected plan on `env/admin/identity`, and the Policies on the plans of every identity root in place and of the workload roots that `env_mock_roots` of `conftest/plan/decl.json` lists.
+The Rego tests run only on the tree for `prd` (`make tf-policy`), because no other job runs them on a `decl.json` with member envs in place. The tree for `log-archive` runs `make tf-policy-eval`, without them: stage 1 changes nothing under `conftest/`,
+which the comparison of the changed files enforces, and the job `policy` runs them on the starting tree. The `decl.json` there differs in one line, the name in `bootstrap_executor_user_name`, so a Rego test that fails only without that name on this tree is not noticed.
 
 `starting-tree.yaml` is not required (`required: false` in `checks.json`), because it repeats the longest checks on a second tree. This gives up three things.
 
@@ -1133,7 +1140,7 @@ yet gets 15 minutes.
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | No measurement of a completed run (new). On the removed tree, runs the four Security tools in sequence in one job (`make iac-scan`) <!-- remover:line --> |
 | `iac-scan.yaml:iac-scan` | 40 | Runs Checkov, KICS and Semgrep in sequence. Computed as for `tf-lint` (4.4 + 2.8 + 3.2 minutes, margin 15 / 4.4). Each scan step is limited to 10 minutes, which leaves the rest of the job time to report |
 | `cooldown.yaml:cooldown` | 20 | Checks the tool versions and the Go modules in sequence. Computed as for `tf-lint` (2.1 + 2.0 minutes, margin 10 / 2.1) |
-| `starting-tree.yaml:declarations`, `starting-tree.yaml:terraform`, `starting-tree.yaml:policy` | 45 | No measurement of a completed run (new). Each makes the starting tree and then runs, on two roots instead of all, the scope of the checks that have 45 on the complete tree |
+| `starting-tree.yaml:declarations`, `starting-tree.yaml:terraform`, `starting-tree.yaml:policy`, `starting-tree.yaml:member-declarations`, `starting-tree.yaml:member-policy` | 45 | No measurement of a completed run (new). Each makes the starting tree or the tree of stage 1 and then runs, on the roots that tree has instead of all, the scope of the checks that have 45 on the complete tree |
 | `trivy-secret.yaml:trivy-secret` | 15 | No measurable completed run (new) |
 | `image-scan.yaml:scan` | 45 | No measurable completed run (new). The go_tools stage installs nearly 20 tools with mise before building the image |
 | `image-scan.yaml:upload` | 10 | No measurable completed run (new). Only uploads SARIF |

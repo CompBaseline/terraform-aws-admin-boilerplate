@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/pendingenvs"
 )
 
 const (
@@ -180,6 +182,11 @@ func Test_trailDecl(t *testing.T) {
 
 		t.Run("宣言の data source は、security の workload root に在る", func(t *testing.T) {
 			t.Parallel()
+			pending, err := pendingenvs.Read(os.ReadFile, os.ReadDir, repoTop)
+			require.NoError(t, err)
+			if slices.Contains(pending.Unplaced, "security") {
+				t.Skip("security を立ち上げる前の木には、照合する workload root が無い")
+			}
 			decl, err := os.ReadFile(filepath.Join("..", "..", "..", "conftest", "plan", "decl.json"))
 			require.NoError(t, err)
 			got, err := trailDecl(decl)

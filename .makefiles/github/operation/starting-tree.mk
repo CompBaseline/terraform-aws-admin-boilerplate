@@ -15,6 +15,23 @@ setup-starting-tree:
 	@$(call RUN_SCRIPT,release/starting-tree,apply$(if $(DRY_RUN), -dry-run,))
 	@$(if $(DRY_RUN),,$(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED))
 
+.PHONY: setup-member-tree ## 開始の木か途中の木に、メンバーのアカウントの環境（ENV=<env>）を1つ足す段（STAGE=1）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。完成の木が履歴に無ければ COMPLETE=<commit> で渡す
+setup-member-tree: export MEMBER_TREE_ENV = $(call literal_value,ENV)
+setup-member-tree: export MEMBER_TREE_STAGE = $(call literal_value,STAGE)
+setup-member-tree: export MEMBER_TREE_COMPLETE = $(call literal_value,COMPLETE)
+setup-member-tree:
+	@$(call RUN_SCRIPT,release/starting-tree,"$$@") starting-tree stage -env "$$MEMBER_TREE_ENV" -stage "$$MEMBER_TREE_STAGE" -complete "$$MEMBER_TREE_COMPLETE"$(if $(DRY_RUN), -dry-run,)
+
+.PHONY: starting-tree-placed ## [CI] 完成の木から、メンバーの環境（KEEP=<env,...>。空なら無し）を置き終えた途中の木を作って、生成物を作り直す。段の検査の入力に使う
+starting-tree-placed: export STARTING_TREE_KEEP = $(call literal_value,KEEP)
+starting-tree-placed:
+	@$(call RUN_SCRIPT,release/starting-tree,"$$@") starting-tree apply -keep "$$STARTING_TREE_KEEP"
+	@$(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED)
+
+.PHONY: starting-tree-regenerate ## [CI] 開始の木と途中の木の生成物を作り直す
+starting-tree-regenerate:
+	@$(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED)
+
 .PHONY: starting-tree-bring-up-values ## [CI] index に載せた開始の木に、bootstrap の段4 の間だけの値（Identity Center の無効と、実行者の名前）を入れる。index には載せない
 starting-tree-bring-up-values:
 	@$(call RUN_SCRIPT,release/starting-tree,bring-up-values)

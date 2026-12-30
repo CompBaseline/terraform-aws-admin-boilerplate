@@ -172,7 +172,14 @@ Security の道具、Policy Test である。完成の木でなければ作る�
 （`identity_center_enabled = false` と、root と `conftest/plan/decl.json` の `bootstrap_executor_user_name` の名前）を入れ、替わったのがちょうど
 その3行でなければ step が落ちる。その状態で、`env/admin/identity` の `terraform test` と plan の期待値との照合、`make root-check`、Rego のテスト、
 plan への Policy の適用を走らせる。その後に値を戻し、入れる前の木と同じでなければ step が落ち、plan への Policy の適用をもう一度走らせる。
-この Policy は `plan.env_*` の5つの package である。root の実物の plan で実行者を判定する `PLAN-SBW-13` と `PLAN-KMS-17` は、ここでは Rego のテストだけが見る。
+この Policy は `plan.env_*` の package である。root の実物の plan で実行者を判定する `PLAN-SBW-13` と `PLAN-KMS-17` は、ここでは Rego のテストだけが見る。
+
+job `member-declarations` と `member-policy` は、段1 の木、つまり `make setup-member-tree` がメンバーの env 1つのアカウントを開く変更の後の木を検査する。
+見る env は2つで、最初の `log-archive` を開始の木で、`prd` を `log-archive`・`dev`・`stg` を置き終えた木で見る。それぞれ `make starting-tree-placed` で入力の木を作り、
+runner の中だけで commit し、変わった行が、その env の段1 の行と一字一句同じでなければ落ちる。`member-declarations` は `declarations` と同じ検査と Go のテストを走らせ、`member-policy` は
+`env/admin/identity` の `terraform validate`・`terraform test`・plan の期待値との照合と、置き終えたすべての identity root と、`conftest/plan/decl.json` の `env_mock_roots` に在る workload root の plan への Policy の適用を走らせる。
+Rego のテストは `prd` の木だけで走らせる（`make tf-policy`）。メンバーの env を置いた `decl.json` でこれを走らせる job が、ほかに無いためである。`log-archive` の木は、これを除いた `make tf-policy-eval` を走らせる。段1 は `conftest/` の下を何も変えず、
+変わったファイルの照合がそれを守り、開始の木では job `policy` がこれを走らせる。そこの `decl.json` は `bootstrap_executor_user_name` の名前の1行だけが違うので、この木で名前が無いときだけ落ちる Rego のテストには気づけない。
 
 `starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが3つある。
 
@@ -1136,7 +1143,7 @@ truthy 側へ置く。
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、Security の4つの道具を1つの job で順に走らせる（`make iac-scan`） <!-- remover:line --> |
 | `iac-scan.yaml:iac-scan` | 40 | Checkov・KICS・Semgrep を順に走らせる。`tf-lint` と同じ式（4.4 + 2.8 + 3.2 分、余裕は 15 / 4.4）。走査の step の上限は1つ10分で、残りを報告の時間に残す |
 | `cooldown.yaml:cooldown` | 20 | 道具の版と Go モジュールを順に検査する。`tf-lint` と同じ式（2.1 + 2.0 分、余裕は 10 / 2.1） |
-| `starting-tree.yaml:declarations`、`starting-tree.yaml:terraform`、`starting-tree.yaml:policy` | 45 | 完了 run の実測が無い（新設）。それぞれ開始の木を作り、完成の木で 45 を持つ検査の範囲を、全部ではなく2つの root で走らせる |
+| `starting-tree.yaml:declarations`、`starting-tree.yaml:terraform`、`starting-tree.yaml:policy`、`starting-tree.yaml:member-declarations`、`starting-tree.yaml:member-policy` | 45 | 完了 run の実測が無い（新設）。それぞれ開始の木か段1 の木を作り、完成の木で 45 を持つ検査の範囲を、全部ではなく、その木に在る root で走らせる |
 | `trivy-secret.yaml:trivy-secret` | 15 | 実測できる完了 run が無い（新設） |
 | `image-scan.yaml:scan` | 45 | 実測できる完了 run が無い（新設）。go_tools の段は mise で道具を20近く入れてからイメージを組む |
 | `image-scan.yaml:upload` | 10 | 実測できる完了 run が無い（新設）。SARIF を上げるだけ |

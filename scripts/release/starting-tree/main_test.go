@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/bringup"
 	"scripts/lib/pendingenvs"
 )
 
@@ -52,6 +53,10 @@ func Test_run(t *testing.T) {
 			checkApplied(t, root, name, body)
 		}
 
+		want, err := runGit(root)("rev-parse", "HEAD^{tree}")
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"complete_tree": "`+strings.TrimSpace(want)+`"}`, readFile(t, root, recordFile))
+
 		for _, env := range pendingenvs.Members() {
 			assert.NoDirExists(t, filepath.Join(root, "env", env))
 		}
@@ -62,7 +67,7 @@ func Test_run(t *testing.T) {
 		require.ErrorIs(t, run([]string{"apply"}, root, runGit(root), &out), errDirty)
 		assert.Equal(t, first, changedFiles(t, root))
 
-		_, err := runGit(root)("add", "-A")
+		_, err = runGit(root)("add", "-A")
 		require.NoError(t, err)
 
 		tree := func() string {
@@ -182,6 +187,26 @@ func Test_runGit(t *testing.T) {
 	})
 }
 
+func Test_stageArgs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("引数を読む", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := stageArgs([]string{"-env", "dev", "-stage", "1", "-complete", "c", "-dry-run"})
+		require.NoError(t, err)
+		assert.Equal(t, stageOptions{env: "dev", stage: 1, complete: "c", dry: true}, got)
+	})
+
+	for _, args := range [][]string{{"-stage", ""}, {"-stage", "x"}, {"-z"}, {"-env", "dev", "x"}} {
+		t.Run("引数 "+strings.Join(args, " ")+" は使い方を返す", func(t *testing.T) {
+			t.Parallel()
+			_, err := stageArgs(args)
+			require.ErrorIs(t, err, errUsage)
+		})
+	}
+}
+
 func Test_classify(t *testing.T) {
 	t.Parallel()
 
@@ -205,6 +230,7 @@ func Test_classify(t *testing.T) {
 			dropPrefix(f, "env/dev/")
 			f[pendingenvs.DeclFile] = pending(`"dev"`)
 		}, false, errState},
+		"記録が残る木":             {func(f map[string]string) { f[recordFile] = "{}" }, false, errState},
 		"印の無いまま root が欠けた木":  {func(f map[string]string) { dropPrefix(f, "env/dev/") }, false, errState},
 		"管理アカウントの root が無い木": {func(f map[string]string) { dropPrefix(f, "env/admin/identity/") }, false, errState},
 		"宣言を読めない木":           {func(f map[string]string) { f[pendingenvs.DeclFile] = "{" }, false, pendingenvs.ErrDecl},
@@ -283,7 +309,7 @@ func Test_plan(t *testing.T) {
 		t.Parallel()
 
 		tr := opened(t, completeFiles())
-		require.NoError(t, plan(tr))
+		require.NoError(t, plan(tr, removing(pendingenvs.Members()...)))
 		assert.Contains(t, tr.edits, registryFile)
 		assert.True(t, tr.removed["env/prd/identity/main.tf"])
 		assert.Empty(t, changedFiles(t, tr.root))
@@ -294,6 +320,95 @@ func Test_plan(t *testing.T) {
 
 		files := completeFiles()
 		files[registryFile] = "package cientry\n"
-		require.ErrorIs(t, plan(opened(t, files)), errShape)
+		require.ErrorIs(t, plan(opened(t, files), removing(pendingenvs.Members()...)), errShape)
+	})
+}
+
+func Test_newScope(t *testing.T) {
+	t.Parallel()
+
+	t.Run("空なら、すべてのメンバーを外す", func(t *testing.T) {
+		t.Parallel()
+		got, err := newScope("")
+		require.NoError(t, err)
+		assert.Equal(t, scope{gone: pendingenvs.Members()}, got)
+		assert.Equal(t, []string{"admin"}, got.envs())
+	})
+
+	t.Run("書いた env を残し、ほかを外す", func(t *testing.T) {
+		t.Parallel()
+		got, err := newScope("log-archive,dev")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"log-archive", "dev"}, got.kept)
+		assert.ElementsMatch(t, []string{"security", "stg", "prd"}, got.gone)
+	})
+
+	for name, keep := range map[string]string{
+		"知らない env": "qa", "管理アカウント": "admin", "重なり": "log-archive,log-archive", "空の要素": "log-archive,",
+		"log-archive の無い組": "dev", "dev と stg の無い prd": "log-archive,prd", "stg の無い、先頭の prd": "prd,log-archive,dev",
+		"すべての env": strings.Join(pendingenvs.Members(), ","),
+	} {
+		t.Run(name+"なら errUsage", func(t *testing.T) {
+			t.Parallel()
+			_, err := newScope(keep)
+			require.ErrorIs(t, err, errUsage)
+		})
+	}
+}
+
+func Test_run_keep(t *testing.T) {
+	t.Parallel()
+
+	t.Run("残す env の root を残し、外した env だけを pending_envs に載せる", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, completeFiles())
+		require.NoError(t, run([]string{"apply", "-keep", "log-archive,dev"}, root, runGit(root), &bytes.Buffer{}))
+
+		envs, err := pendingenvs.Read(os.ReadFile, os.ReadDir, root)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{"security", "stg", "prd"}, envs.Pending)
+		assert.ElementsMatch(t, []string{"security", "stg", "prd"}, envs.Unplaced)
+		assert.NotContains(t, readFile(t, root, environmentsFile), bringup.ReviewersKey)
+
+		makes := readFile(t, root, makeFile)
+		for _, env := range []string{"log-archive", "dev"} {
+			assert.Contains(t, makes, "ci-plan-"+env+"-identity:")
+			assert.FileExists(t, filepath.Join(root, rulesetDir+branchOf[env]+".json"))
+		}
+
+		assert.NotContains(t, makes, "ci-plan-stg-identity:")
+		assert.NoFileExists(t, filepath.Join(root, rulesetDir+branchOf["stg"]+".json"))
+	})
+
+	t.Run("開始の木に残す指定をすれば errState", func(t *testing.T) {
+		t.Parallel()
+
+		root := repo(t, completeFiles())
+		git := runGit(root)
+		require.NoError(t, run([]string{"apply"}, root, git, &bytes.Buffer{}))
+		_, err := git("add", "-A")
+		require.NoError(t, err)
+		require.ErrorIs(t, run([]string{"apply", "-keep", "log-archive"}, root, git, &bytes.Buffer{}), errState)
+	})
+}
+
+func Test_scope_String(t *testing.T) {
+	t.Parallel()
+
+	t.Run("残す env を述べる", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "管理アカウントだけ", scope{}.String())
+		assert.Equal(t, "管理アカウントと log-archive・dev だけ", scope{kept: []string{"log-archive", "dev"}}.String())
+	})
+}
+
+func Test_scope_envs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("管理アカウントを先頭にして、残す env を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"admin"}, scope{}.envs())
+		assert.Equal(t, []string{"admin", "dev"}, scope{kept: []string{"dev"}}.envs())
 	})
 }

@@ -13,6 +13,11 @@ import (
 
 var branchOf = map[string]string{"admin": "admin", "security": "security", "log-archive": "log-archive", "dev": "develop", "stg": "staging", "prd": "production"}
 
+// fakeTool は、sampleID を元の木の本当の hash に替えて置きます。
+const sampleID = "0123456789abcdef0123456789abcdef01234567"
+
+const sampleRecord = `{"complete_tree": "` + sampleID + `"}`
+
 const override = "override_data {\n  target = data.aws_ssm_parameter.account_ids\n}\n\noverride_data {\n  target = data.aws_ssm_parameter.security_contact\n}\n\noverride_module {\n  target = module.account_baseline\n}\n\n"
 
 func encode(t *testing.T, v any) string {
@@ -104,7 +109,9 @@ func (s *sampler) files() {
 		}
 	}
 
-	if !s.starting {
+	if s.starting {
+		s.out[recordFile] = sampleRecord
+	} else {
 		s.out[goneTests[0]] = "run \"x\" {}\n"
 	}
 

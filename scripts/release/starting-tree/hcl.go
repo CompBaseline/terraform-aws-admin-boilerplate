@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 
+	"scripts/lib/cientry"
 	"scripts/lib/xerrors"
 )
 
@@ -80,8 +81,24 @@ func editAdmin(t *tree) error {
 		}
 	}
 
-	// 運用の台帳は log-archive に在り、置くまでは鍵を引けない。
-	return t.edit(adminIdentity, func(s string) (string, error) { return setLocal(s, ledgerLookupName, cty.True, "false") })
+	return nil
+}
+
+// editLedgerLookup は、残る env の identity root が、運用の台帳の鍵を引かないようにします。鍵は log-archive に在り、すべての env を置くまで、
+// 登録簿の段（editRegistry）と揃えて引かない。log-archive の root は、この値を持たない。
+func editLedgerLookup(t *tree, envs []string) error {
+	for _, env := range envs {
+		if env == cientry.LedgerEnv {
+			continue
+		}
+
+		file := "env/" + env + "/identity/main.tf"
+		if err := t.edit(file, func(s string) (string, error) { return setLocal(s, ledgerLookupName, cty.True, "false") }); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func parseHCL(src string) (*hclsyntax.Body, error) {

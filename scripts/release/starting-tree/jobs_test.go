@@ -66,7 +66,7 @@ func Test_editJobDeclarations(t *testing.T) {
 		t.Parallel()
 
 		tr := planned(t, completeFiles())
-		require.NoError(t, editJobDeclarations(tr, pendingenvs.Members()))
+		require.NoError(t, editJobDeclarations(tr, removing(pendingenvs.Members()...)))
 		assert.Equal(t, "[channels]\n\"job:terraform-apply.yaml:apply-admin-workload\" = \"c\"\n", tr.edits[channelsFile])
 
 		_, err := egressdecl.Parse(tr.edits[egressdecl.File])
@@ -78,7 +78,7 @@ func Test_editJobDeclarations(t *testing.T) {
 
 		files := completeFiles()
 		files[channelsFile] = "[channels]\n"
-		require.ErrorIs(t, editJobDeclarations(planned(t, files), pendingenvs.Members()), errShape)
+		require.ErrorIs(t, editJobDeclarations(planned(t, files), removing(pendingenvs.Members()...)), errShape)
 	})
 }
 
@@ -108,7 +108,7 @@ func Test_usedTypes(t *testing.T) {
 
 	t.Run("変更を当てた後の root が使う型だけを返す", func(t *testing.T) {
 		t.Parallel()
-		got, err := usedTypes(planned(t, completeFiles()))
+		got, err := usedTypes(planned(t, completeFiles()), []string{"admin"})
 		require.NoError(t, err)
 		assert.Equal(t, map[string][]string{"env/admin": {"aws_sns_"}, "env/admin/identity": {"aws_iam_"}}, got)
 	})
@@ -118,7 +118,7 @@ func Test_usedTypes(t *testing.T) {
 
 		files := completeFiles()
 		files[adminOutputs] += "\nresource \"aws_unknown_x\" \"x\" {}\n"
-		_, err := usedTypes(planned(t, files))
+		_, err := usedTypes(planned(t, files), []string{"admin"})
 		require.ErrorIs(t, err, egressdecl.ErrTypeUnmapped)
 	})
 }
@@ -281,6 +281,17 @@ func Test_narrowRoots(t *testing.T) {
 		need, err := narrowRoots(ps, gone, map[string][]string{"env/admin": {"aws_a_"}})
 		require.NoError(t, err)
 		assert.Equal(t, map[string][]string{"keep": {"a.test"}}, need)
+		assert.Equal(t, []string{"keep"}, ps[0].list("jobs"))
+	})
+
+	t.Run("置き終えた env の root は、消した job だけを外し、job の要る宛先を返さない", func(t *testing.T) {
+		t.Parallel()
+
+		ps := parts(`"keep", "gone"`)
+		ps[0].name = "env/dev"
+		need, err := narrowRoots(ps, gone, map[string][]string{"env/dev": {"aws_a_"}})
+		require.NoError(t, err)
+		assert.Empty(t, need)
 		assert.Equal(t, []string{"keep"}, ps[0].list("jobs"))
 	})
 
