@@ -1005,6 +1005,40 @@ test_pass_member_creating if {
 	count(member_messages(member_creating(valid_statements, valid_key_statements), [creating_security])) == 0
 }
 
+# 作成の plan が免じるのは、決まらない本文だけ。
+with_body(address, policy, unknown) := [with_body_one(rc, address, policy, unknown) | some rc in member_creating(valid_statements, valid_key_statements)]
+
+with_body_one(rc, address, policy, unknown) := json.patch(rc, [
+	{"op": "replace", "path": "/change/after", "value": {"policy": policy}},
+	{"op": "replace", "path": "/change/after_unknown", "value": {"policy": unknown}},
+]) if rc.address == address
+
+with_body_one(rc, address, _, _) := rc if rc.address != address
+
+creating_bucket_policy := "module.sm.module.s3.aws_s3_bucket_policy.this"
+
+creating_plan_policy := "module.dm.aws_iam_role_policy.this[\"plan\"]"
+
+test_violation_creating_with_a_determined_unreadable_bucket_policy if {
+	every policy in ["{", "", null] {
+		msgs := member_messages(with_body(creating_bucket_policy, policy, false), [creating_security])
+		fixture.has("[PLAN-SBW-00] admin-identity の instance security: state Bucket の Bucket Policy \"module.sm.module.s3.aws_s3_bucket_policy.this\" の本文が決まっているのに、JSON の文書として読めません", msgs)
+	}
+}
+
+test_violation_creating_with_a_determined_unreadable_iam_policy if {
+	every policy in ["{", "", null] {
+		msgs := member_messages(with_body(creating_plan_policy, policy, false), [creating_security])
+		fixture.has("[PLAN-SBW-10] admin-identity の instance security: input/admin-identity.json: plan_role の IAM の policy module.dm.aws_iam_role_policy.this[\"plan\"] が plan で決まらないか、JSON の文書として読めません", msgs)
+	}
+}
+
+test_pass_creating_with_undetermined_policies if {
+	every address in [creating_bucket_policy, creating_plan_policy] {
+		count(member_messages(with_body(address, null, true), [creating_security])) == 0
+	}
+}
+
 # 正規の instance の fixture は root の名前のファイルに無いので、メンバーの宣言は求めない。
 test_pass_member_not_required_outside_its_root if {
 	count(messages_for(input_with(valid_statements, valid_key_statements), with_instances([security]))) == 0

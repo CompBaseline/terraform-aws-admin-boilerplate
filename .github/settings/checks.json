@@ -1280,6 +1280,8 @@
         ".makefiles/github/operation/starting-tree.mk",
         "docs/setup/scripts/check-plan.expected",
         "env/admin/**",
+        "env/*/identity/main.tf",
+        "env/*/identity/imports.tf",
         "scripts/release/starting-tree/**",
         "scripts/release/starting-tree-check/**"
       ],

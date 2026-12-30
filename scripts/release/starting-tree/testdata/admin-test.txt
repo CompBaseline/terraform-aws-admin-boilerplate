@@ -1,0 +1,43 @@
+# 先頭のコメント。
+mock_provider "aws" {
+  mock_resource "aws_organizations_organization" {
+    defaults = {
+      master_account_id = "123456789012"
+    }
+  }
+  mock_resource "aws_organizations_account" {
+    defaults = { arn = "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111" }
+  }
+}
+
+# run の説明。
+run "first" {
+  command = plan
+}
+
+run "second" {
+  command = plan
+}
+
+run "admin_identity_center" {
+  command = plan
+
+  override_resource {
+    target = module.organization_baseline.module.organization.aws_organizations_account.this["dev"]
+    values = { id = "111111111111", arn = "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111" }
+  }
+  override_resource {
+    target = module.organization_baseline.module.organization.aws_organizations_account.this["log-archive"]
+    values = { id = "444444444444", arn = "arn:aws:organizations::123456789012:account/o-exampleorg/444444444444" }
+  }
+}
+
+run "without_identity_center" {
+  override_module {
+    target = module.organization_baseline
+    outputs = {
+      account_ids               = { dev = "999999999999" }
+      bootstrapping_account_ids = {}
+    }
+  }
+}

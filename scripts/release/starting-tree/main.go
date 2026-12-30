@@ -4,8 +4,9 @@
 //	apply [-dry-run] [-keep <env,...>]
 //	                  メンバーの env の root・workflow・宣言の行を外し、値を開始の木のものに替える。commit はしない。
 //	                  -keep は、その env を置き終えた途中の木を作る。CI が、env を足す各段の木を検査するために使う
-//	stage -env <env> -stage 1 [-dry-run] [-complete <commit>]
-//	                  メンバーの env を1つ足す段の変更を作る。commit はしない
+//	stage -env <env> -stage <1|2> [-dry-run] [-complete <commit>] [-confirmed] [-seen <commit>]
+//	                  メンバーの env を1つ足す段の変更を作る。commit はしない。段2 は、木から分からない条件を並べ、-confirmed が
+//	                  無ければ書かない。-seen は、先に在る env のファイルの変更を見終えた commit
 //	bring-up-values   開始の木に、bootstrap の段4 の間だけの値を入れる。CI が、その値の木を検査するために使う
 //
 // 生成物の作り直しは、入口の make target が後の段で行います。
@@ -26,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,7 +45,7 @@ const (
 )
 
 var (
-	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] [-keep <env,...>] | stage -env <env> -stage 1 [-dry-run] [-complete <commit>] | bring-up-values")
+	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] [-keep <env,...>] | stage -env <env> -stage <1|2> [-dry-run] [-complete <commit>] [-confirmed] [-seen <commit>] | bring-up-values")
 	errState = xerrors.New("❌ 完成の木ではないので、始めません")
 	errDirty = xerrors.New("❌ 作業ツリーに変更が在るので、始めません")
 	errShape = xerrors.New("❌ 外す対象が、想定した形ではありません")
@@ -166,9 +168,21 @@ func stageArgs(args []string) (stageOptions, error) {
 	fset := flag.NewFlagSet("stage", flag.ContinueOnError)
 	fset.SetOutput(io.Discard)
 	fset.StringVar(&o.env, "env", "", "")
-	fset.IntVar(&o.stage, "stage", 0, "")
+	// make は段の番号を字のまま比べるので、同じ数の別の書き方（02 など）は受けない。
+	fset.Func("stage", "", func(s string) error {
+		n, err := strconv.Atoi(s)
+		if err != nil || strconv.Itoa(n) != s {
+			return errUsage
+		}
+
+		o.stage = n
+
+		return nil
+	})
 	fset.StringVar(&o.complete, "complete", "", "")
+	fset.StringVar(&o.seen, "seen", "", "")
 	fset.BoolVar(&o.dry, "dry-run", false, "")
+	fset.BoolVar(&o.confirmed, "confirmed", false, "")
 
 	if err := fset.Parse(args); err != nil || fset.NArg() != 0 {
 		return stageOptions{}, errUsage

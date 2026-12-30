@@ -35,6 +35,11 @@ func deployBranches(t *tree, members []string) ([]string, error) {
 		return nil, err
 	}
 
+	return branchNames(raw, members)
+}
+
+// branchNames は、ブランチの宣言 raw の、env ごとのデプロイブランチの名前です。env ごとにちょうど1つでなければ errShape。
+func branchNames(raw string, members []string) ([]string, error) {
 	var decl struct {
 		Deploy []struct {
 			Branch string `json:"branch"`
@@ -158,12 +163,12 @@ func editEnvironments(src string, s scope) (string, error) {
 		return out, nil
 	}
 
-	return nameBringingUp(out)
+	return nameBringingUp(out, managementEnv)
 }
 
-// nameBringingUp は、environment の宣言 src で、管理アカウントの env を立ち上げ中として名指します（ADR-0603 決定49）。承認者を置く environment の行ごとに、
+// nameBringingUp は、environment の宣言 src で、env を立ち上げ中として名指します（ADR-0603 決定49）。承認者を置く environment の行ごとに、
 // [bringup.ReviewersKey] を足す。行がちょうど1つでない、どこかの行に既に名指しが在る、のどちらも errShape。
-func nameBringingUp(src string) (string, error) {
+func nameBringingUp(src, env string) (string, error) {
 	named, err := bringup.NamedEnv([]byte(src))
 	if err != nil {
 		return "", xerrors.Join(errShape, err)
@@ -173,7 +178,7 @@ func nameBringingUp(src string) (string, error) {
 		return "", xerrors.Wrapf(errShape, "%s が既に env %s を名指しています", bringup.ReviewersKey, named)
 	}
 
-	for _, name := range bringup.ApproverEnvironments(managementEnv) {
+	for _, name := range bringup.ApproverEnvironments(env) {
 		if src, err = nameRow(src, name); err != nil {
 			return "", err
 		}
@@ -184,36 +189,9 @@ func nameBringingUp(src string) (string, error) {
 
 // nameRow は、environment の宣言 src の、name の行の最後に [bringup.ReviewersKey] を足します。
 func nameRow(src, name string) (string, error) {
-	rows, _, err := children(src)
-	if err != nil {
-		return "", err
-	}
-
-	var hits []span
-
-	for _, r := range rows {
-		v, ok, err := stringField(src[r.value:r.end], "name")
-		if err != nil {
-			return "", err
-		}
-
-		if ok && v == name {
-			hits = append(hits, r)
-		}
-	}
-
-	if len(hits) != 1 {
-		return "", xerrors.Wrapf(errShape, "name が %s の行が %d 個です", name, len(hits))
-	}
-
-	r := hits[0]
-
-	row, err := appendMember(src[r.value:r.end], fmt.Sprintf("%q: [%q]", bringup.ReviewersKey, bringup.Reviewer))
-	if err != nil {
-		return "", err
-	}
-
-	return src[:r.value] + row + src[r.end:], nil
+	return editRow(src, "name", name, func(row string) (string, error) {
+		return appendMember(row, fmt.Sprintf("%q: [%q]", bringup.ReviewersKey, bringup.Reviewer))
+	})
 }
 
 func environmentNames(members []string) []string {
