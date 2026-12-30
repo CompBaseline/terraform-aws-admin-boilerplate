@@ -197,7 +197,7 @@ with `RT301` for a local of `shared_locals`, with `RT303` for a local of `retire
 - A usecase whose usecase ADR limits its callers but which is not in `workload_bound`. It does not fail whichever workload root calls it
 - A change that removes a usecase's row from `required_callers`, and forgetting to revert an env added to `except`. Both are explicit edits of the declaration and do not fail the check (`conftest/hcl/` is subject to code owner review)
 - Whether an env in the handing-over form was finished before. A change that puts back all of `pending_envs`, `bootstrapping` and the temporary modules for a finished env makes the same tree as an env being handed over. The difference shows it, and `conftest/hcl/` is subject to code owner review
-- Without `pending_envs`: that an env's roots exist when no other declaration names them (removing only the identity root of security does not fail), and an env left in `bootstrapping`
+- Without `pending_envs`: that an env's roots exist when no other declaration names them (removing only the identity root of security does not fail)
 - The correctness of the declaration. A usecase that holds bootstrap or control components but is not in the declaration does not hit `RT103` when called from a workload root,
   and fails with `RT101` when called from an identity root. The match between each usecase's README responsibility boundary and the declaration is not checked by machine
 - The actual arguments of init. Overrides such as `key` via `-backend-config` are closed by CI's and the local `make` init passing only `bucket` and `kms_key_id`

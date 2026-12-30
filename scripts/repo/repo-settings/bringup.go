@@ -172,7 +172,7 @@ func checkNamedPending(root string, b branches, named string) error {
 		return xerrors.Wrapf(errDeclaration, "%s の足している途中の印の付いた env %s が、%s の pending_envs にありません", branchesFile, marked, bootstrapclose.DeclFile)
 	}
 	if named != "" && named != decl.ManagementEnv && !slices.Contains(pending.Pending, named) {
-		return xerrors.Wrapf(errDeclaration, "%s の %s が名指す env %s が、%s の pending_envs にありません。make bringing-up-removable-check を確かめてから承認者を外してください（ADR-0603 決定49。pending_envs へは戻さない）",
+		return xerrors.Wrapf(errDeclaration, "%s の %s が名指す env %s が、%s の pending_envs にありません。承認者を外す変更を先に merge し、その後で pending_envs から外してください（外してよい条件は ADR-0603 決定49。確かめるのは make bringing-up-removable-check）",
 			environmentsFile, bringup.ReviewersKey, named, bootstrapclose.DeclFile)
 	}
 	return nil

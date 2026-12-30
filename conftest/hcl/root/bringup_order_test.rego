@@ -12,7 +12,7 @@ placed_blocks(doc, file, blocks) := {
 
 member_provider(alias, nested) := {
 	"line": 1, "type": "provider", "labels": ["aws"],
-	"blocks": [{"type": t, "labels": [], "parent": -1, "line": 4} | some t in nested],
+	"blocks": [{"path": t, "type": t, "labels": [], "dynamic": false, "parent": -1, "line": 4} | some t in nested],
 	"attributes": [
 		{"path": "alias", "parent": -1, "line": 2, "expr": lit(alias), "refs": []},
 		{"path": "region", "parent": -1, "line": 3, "expr": lit("ap-northeast-1"), "refs": []},
@@ -46,7 +46,7 @@ test_RT603_deny_two_envs_open if {
 	msgs := pending_denies(doc, pending_decl(["prd", "stg"]))
 	count(msgs) == 1
 	some m in with_id(msgs, "RT603")
-	contains(m, `2 個の env が在ります（["prd", "stg"]）`)
+	contains(m, `2 個の env が在ります（メンバーの env は ["prd", "stg"]）`)
 }
 
 test_RT603_deny_open_before_cleanup if {
@@ -115,7 +115,36 @@ test_RT603_deny_assume_role_after_release if {
 
 # Terraform が読まない名前のファイルの provider は、働かない。
 test_RT603_allow_provider_in_ignored_file if {
-	count(order_msgs(placed_blocks(complete, "env/admin/identity/.providers.tf", [member_provider("prd", ["assume_role"])]), full_decl)) == 0
+	count(pending_denies(placed_blocks(complete, "env/admin/identity/.providers.tf", [member_provider("prd", ["assume_role"])]), full_decl)) == 0
+}
+
+# テストだけの provider は、root の plan に出ない。
+test_RT603_allow_provider_in_tftest if {
+	count(order_msgs(placed_blocks(complete, "env/admin/identity/tests/x.tftest.hcl", [member_provider("prd", ["assume_role"])]), full_decl)) == 0
+}
+
+test_RT603_deny_dynamic_assume_role_after_release if {
+	p := member_provider("prd", [])
+	dynamic := object.union(p, {"blocks": [
+		{"path": "dynamic", "type": "dynamic", "labels": ["assume_role"], "dynamic": true, "parent": -1, "line": 4},
+		{"path": "assume_role", "type": "content", "labels": [], "dynamic": false, "parent": 0, "line": 5},
+	]})
+	some m in order_msgs(placed_blocks(prd_closed_tree, providers_file, [dynamic]), full_decl)
+	contains(m, "手放した後も assume_role を持ちます")
+}
+
+# メンバーの env でない値は、所見に写さない。
+test_RT603_deny_without_printing_values if {
+	every o in [
+		{"placed": members, "boot": ["prd", "not-an-env"], "temps": ["prd"]},
+		{"placed": members, "boot": ["not-an-env"], "removed": ["dev"]},
+	] {
+		msgs := order_msgs(stage(o), pending_decl(["prd"]))
+		count(msgs) == 1
+		every m in msgs {
+			not contains(m, "not-an-env")
+		}
+	}
 }
 
 # 宣言に organization-baseline を持たない木は、開く入力を持たない。

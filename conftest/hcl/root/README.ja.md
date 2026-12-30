@@ -200,7 +200,7 @@ ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに
 - usecase の ADR が呼び出し元を限ったのに `workload_bound` に無い usecase。どの workload root から呼んでも落ちない
 - `required_callers` から usecase の行を消す変更と、`except` に env を足したまま戻し忘れること。どちらも宣言の明示の編集で、検査では落ちない（`conftest/hcl/` は code owner の review の対象）
 - 引き渡し中の形の env が、前に終わっていたか。終わった env の `pending_envs`・`bootstrapping`・一時の module をすべて元に戻す変更は、引き渡し中の env と同じ木になる。差分には出て、`conftest/hcl/` は code owner の review の対象である
-- `pending_envs` が無いとき、ほかのどの宣言も名指さない root の実在（security の identity root だけを消しても落ちない）と、`bootstrapping` に残った env
+- `pending_envs` が無いとき、ほかのどの宣言も名指さない root の実在（security の identity root だけを消しても落ちない）
 - 宣言の正しさ。bootstrap か統制の構成物を持つのに宣言に無い usecase は、workload root から呼んでも `RT103` に当たらず、
   identity root から呼ぶと `RT101` で落ちる。各 usecase の README の責務境界と宣言の一致は機械で見ない
 - init の実際の引数。`-backend-config` による `key` などの上書きは、CI と手元の `make` の init が `bucket` と `kms_key_id`

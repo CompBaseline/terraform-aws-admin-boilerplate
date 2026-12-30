@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/pendingenvs"
 )
 
 const (
@@ -32,6 +34,14 @@ func change(typ, addr string, actions []string, before, after map[string]string)
 
 func attachment(actions []string, before, after map[string]string) map[string]any {
 	return change("aws_organizations_policy_attachment", "module.org.aws_organizations_policy_attachment.this[\"k\"]", actions, before, after)
+}
+
+// renamed は、moved block で key を変えた付けの行。
+func renamed(row map[string]any) map[string]any {
+	row["previous_address"] = row["address"]
+	row["address"] = "module.org.aws_organizations_policy_attachment.this[\"renamed\"]"
+
+	return row
 }
 
 func ids(policy, target string) map[string]string {
@@ -136,6 +146,14 @@ func TestCheckDenied(t *testing.T) {
 		assert.Equal(t, []string{"立ち上げを閉じたメンバー 0 件のうち、deny-bootstrap-role が付いていないもの 0 件（identity root を持つメンバー 0 件、立ち上げの途中 0 件）"}, lines)
 	})
 
+	t.Run("SCP の本文の更新と、付けの key の改名は通る", func(t *testing.T) {
+		t.Parallel()
+		rows := orgRows()
+		rows[0] = change("aws_organizations_policy", policyAddr, []string{"update"}, map[string]string{"id": policyID}, map[string]string{"id": policyID})
+		_, err := CheckDenied(deniedRepo("", "dev"), planOf(t, append(rows, renamed(attachedTo("dev", "no-op")))...), deniedDecl())
+		require.NoError(t, err)
+	})
+
 	dev := ids(policyID, accountID("dev"))
 	for name, rows := range map[string][]map[string]any{
 		"付けが無い":         nil,
@@ -229,6 +247,29 @@ func TestCheckDeniedDelete(t *testing.T) {
 		})
 	}
 
+	t.Run("付けたままの行の後に外す行が在れば落ちる", func(t *testing.T) {
+		t.Parallel()
+		_, err := CheckDeniedDelete(deniedRepo("", "dev"), orgPlan(t, attachedTo("dev", "no-op"), attachment([]string{"delete"}, dev, nil)), deniedDecl())
+		require.ErrorIs(t, err, ErrDenied)
+	})
+
+	t.Run("key の改名と同時に外しても落ちる", func(t *testing.T) {
+		t.Parallel()
+		_, err := CheckDeniedDelete(deniedRepo("", "dev"), orgPlan(t, renamed(attachment([]string{"delete"}, dev, nil))), deniedDecl())
+		require.ErrorIs(t, err, ErrDenied)
+	})
+
+	t.Run("SCP とアカウントの ID が変わる plan でも、変更の前の ID で付けを探す", func(t *testing.T) {
+		t.Parallel()
+		rows := []map[string]any{
+			change("aws_organizations_policy", policyAddr, []string{"delete", "create"}, map[string]string{"id": policyID}, map[string]string{"id": "p-secretnew"}),
+			change("aws_organizations_account", accountAddr("dev"), []string{"delete", "create"}, map[string]string{"id": accountID("dev")}, map[string]string{"id": "acct-secret-new"}),
+			attachment([]string{"delete", "create"}, dev, ids("p-secretnew", "acct-secret-new")),
+		}
+		_, err := CheckDeniedDelete(deniedRepo("", "dev"), planOf(t, rows...), deniedDecl())
+		require.ErrorIs(t, err, ErrDenied)
+	})
+
 	t.Run("plan を読めなければ読めない", func(t *testing.T) {
 		t.Parallel()
 		_, err := CheckDeniedDelete(deniedRepo("", "dev"), []byte("{"), deniedDecl())
@@ -282,13 +323,21 @@ func Test_readAddresses(t *testing.T) {
 		})
 	}
 
+	t.Run("env ごとのアカウントと SCP の address を返す", func(t *testing.T) {
+		t.Parallel()
+		accounts, policy, err := readAddresses(fstest.MapFS{PlanDeclFile: {Data: []byte(planDecl)}}, []string{"stg"})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"stg": accountAddr("stg")}, accounts)
+		assert.Equal(t, policyAddr, policy)
+	})
+
 	t.Run("このリポジトリの宣言から、メンバー全部のアカウントと SCP を読める", func(t *testing.T) {
 		t.Parallel()
-		envs, err := memberEnvs(os.DirFS("../../.."), "admin")
+		accounts, policy, err := readAddresses(os.DirFS("../../.."), pendingenvs.Members())
 		require.NoError(t, err)
-		accounts, policy, err := readAddresses(os.DirFS("../../.."), envs)
-		require.NoError(t, err)
-		assert.Len(t, accounts, len(envs))
+		for _, env := range pendingenvs.Members() {
+			assert.Contains(t, accounts[env], `aws_organizations_account.this["`+env+`"]`)
+		}
 		assert.Contains(t, policy, "aws_organizations_policy.")
 	})
 }

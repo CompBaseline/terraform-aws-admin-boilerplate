@@ -1513,8 +1513,8 @@ func closeDeps(t *testing.T) deps {
 	return deps{stderr: &bytes.Buffer{}, root: closeRepo(t, "")}
 }
 
-// closeState は、管理アカウントなら、SCP が log-archive に付いている行を plan に足す。Policy の段まで終えた root（env-identity）の plan の入口の state を書き、その path と、body を管理アカウントの
-// identity root の main.tf に持つ木の deps を返す。
+// closeState は、Policy の段まで終えた root（env-identity）の plan の入口の state を書き、その path と、body を管理アカウントの
+// identity root の main.tf に持つ木の deps を返す。管理アカウントなら、SCP が log-archive に付いている行を plan に足す。
 func closeState(t *testing.T, root, body, plan string, mutate func(*ciState)) (string, deps) {
 	t.Helper()
 	dir := t.TempDir()
@@ -1608,6 +1608,23 @@ func Test_ciBootstrapCloseStep(t *testing.T) {
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 		_, err := ciBootstrapCloseStep([]string{"-state", statePath}, d, &bytes.Buffer{})
 		require.ErrorIs(t, err, fs.ErrPermission)
+	})
+
+	t.Run("管理アカウントの apply の入口は、SCP の付けを外す plan を判定の失敗として残し、段を終わりにしない", func(t *testing.T) {
+		t.Parallel()
+		statePath, d := closeState(t, "admin-identity", "", `{"resource_changes": []}`, func(s *ciState) {
+			s.Mode, s.Permissions, s.Done = ciModeApply, false, []string{stagePrepare, stageInit, stagePlan, stagePolicy}
+		})
+		s, err := loadCIState(statePath)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(s.JSON, []byte(withDenied(t, `{"resource_changes": []}`, deniedDelete)), 0o600))
+		_, err = ciBootstrapCloseStep([]string{"-state", statePath}, d, &bytes.Buffer{})
+		require.ErrorIs(t, err, bootstrapclose.ErrDenied)
+		s, err = loadCIState(statePath)
+		require.NoError(t, err)
+		assert.Equal(t, stageClose, s.Stage)
+		assert.True(t, s.Established)
+		assert.NotContains(t, s.Done, stageClose)
 	})
 
 	t.Run("権限の段が終わった管理アカウントの入口は判定し、既定の VPC の段のために明示的な0を残す", func(t *testing.T) {
@@ -2007,6 +2024,7 @@ func Test_ciRunBootstrapClose(t *testing.T) {
 			statePath, d := closeState(t, "admin-identity", "", `{"resource_changes": []}`, nil)
 			s := load(t, statePath)
 			s.Mode = c.mode
+			s.Permissions = c.mode == ciModePlan
 			require.NoError(t, os.WriteFile(s.JSON, []byte(withDenied(t, `{"resource_changes": []}`, c.change)), 0o600))
 			var out bytes.Buffer
 			_, _, err := ciRunBootstrapClose(s, d, &out)

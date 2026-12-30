@@ -184,25 +184,27 @@ func Test_checkNamedPending(t *testing.T) {
 		named   string
 		pending []string
 		want    string
+		is      error
 	}{
-		"印も名指しも無い":             {false, "", nil, ""},
-		"立ち上げ中の env を名指す":      {false, "dev", []string{"stg", "dev"}, ""},
-		"立ち上げ中の env に印と名指しが在る": {true, "dev", []string{"dev"}, ""},
-		"管理アカウントを名指す":          {false, "admin", nil, ""},
-		"閉じた env の名指しが残る":      {false, "dev", []string{"stg"}, "名指す env dev が"},
-		"pending_envs が無い":     {false, "dev", nil, "名指す env dev が"},
-		"閉じた env に印が残る":        {true, "dev", []string{"stg"}, "印の付いた env dev が"},
-		"pending_envs が読めない":   {false, "dev", []string{"admin"}, pendingenvs.ErrDecl.Error()},
+		"印も名指しも無い":             {false, "", nil, "", nil},
+		"立ち上げ中の env を名指す":      {false, "dev", []string{"stg", "dev"}, "", nil},
+		"立ち上げ中の env に印と名指しが在る": {true, "dev", []string{"dev"}, "", nil},
+		"管理アカウントを名指す":          {false, "admin", nil, "", nil},
+		"閉じた env の名指しが残る":      {false, "dev", []string{"stg"}, "名指す env dev が", errDeclaration},
+		"pending_envs が無い":     {false, "dev", nil, "名指す env dev が", errDeclaration},
+		"閉じた env に印が残る":        {true, "dev", []string{"stg"}, "印の付いた env dev が", errDeclaration},
+		"pending_envs が読めない":   {false, "dev", []string{"admin"}, "pending_envs", pendingenvs.ErrDecl},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			writeRootDecl(t, root, "admin", c.pending...)
 			err := checkNamedPending(root, lineBranches(branchdecl.DeployBranch{Branch: "develop", Env: "dev", BringingUp: c.marked}), c.named)
-			if c.want == "" {
+			if c.is == nil {
 				require.NoError(t, err)
 				return
 			}
+			require.ErrorIs(t, err, c.is)
 			assert.ErrorContains(t, err, c.want)
 		})
 	}
@@ -256,6 +258,11 @@ func Test_bringingUpTrees(t *testing.T) {
 		writeFile(t, root, "env/admin/identity/stg.tf", mustReplace(t, identityRootFixture, `"x"`, `"stg"`))
 	}
 
+	closeStg := func(t *testing.T, root string) {
+		t.Helper()
+		writeRootDecl(t, root, "admin")
+	}
+
 	for name, c := range map[string]struct {
 		edits []func(*testing.T, string)
 		want  error
@@ -264,6 +271,8 @@ func Test_bringingUpTrees(t *testing.T) {
 		"土台（印・root なし・検査なし）":                      {[]func(*testing.T, string){setMark, nameStg, dropRow, dropRoot}, nil},
 		"root を足した後（印・root・検査）":                   {[]func(*testing.T, string){setMark, nameStg}, nil},
 		"印を外し、承認者をまだ残す":                           {[]func(*testing.T, string){nameStg}, nil},
+		"閉じた env に承認者が残る":                         {[]func(*testing.T, string){nameStg, closeStg}, errDeclaration},
+		"承認者を外して閉じた後":                             {[]func(*testing.T, string){closeStg}, nil},
 		"印だけで、名指しを忘れる":                            {[]func(*testing.T, string){setMark}, errDeclaration},
 		"印を外した後":                                  {nil, nil},
 		"土台で印を忘れる":                                {[]func(*testing.T, string){dropRow, dropRoot}, errEnvironmentMismatch},

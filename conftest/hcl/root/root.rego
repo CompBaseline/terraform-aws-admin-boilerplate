@@ -526,17 +526,20 @@ deny contains msg if {
 # 立ち上げの中のアカウントには、OrganizationAccountAccessRole を拒む SCP が付かない。閉じ忘れた env を残したまま次を開くと、その道が
 # 残る。RT601 と RT402 は env ごとの形だけを見るので、env の間の順はここで見る。
 
+# 誤って書かれたアカウント ID などを公開のログへ写さないよう、所見にはメンバーの env の名前だけを出す。
+opened_members := sort({e | some e in bootstrapping_value; e in member_envs})
+
 deny contains msg if {
 	hcl.input_ok
 	count({e | some e in bootstrapping_value}) > 1
-	msg := sprintf("RT603 [立ち上げの順] %s の bootstrapping に %d 個の env が在ります（%v）。立ち上げるのは1度に1つの env だけです → 前の env を閉じてから次を開く", [management_identity, count({e | some e in bootstrapping_value}), sort(bootstrapping_value)])
+	msg := sprintf("RT603 [立ち上げの順] %s の bootstrapping に %d 個の env が在ります（メンバーの env は %v）。立ち上げるのは1度に1つの env だけです → 前の env を閉じてから次を開く", [management_identity, count({e | some e in bootstrapping_value}), opened_members])
 }
 
 deny contains msg if {
 	hcl.input_ok
 	count(closing_blocks) > 0
 	count(bootstrapping_value) > 0
-	msg := sprintf("RT603 [立ち上げの順] %s に removed（%d 件）が残ったまま、bootstrapping が %v です → removed を手放した env の片付けを先に終える", [management_identity, count(closing_blocks), sort(bootstrapping_value)])
+	msg := sprintf("RT603 [立ち上げの順] %s に removed（%d 件）が残ったまま、bootstrapping に env が在ります（メンバーの env は %v）→ removed を手放した env の片付けを先に終える", [management_identity, count(closing_blocks), opened_members])
 }
 
 deny contains msg if {
@@ -563,6 +566,7 @@ member_providers := [{"env": e, "scope": p.scope, "path": p.path} |
 	some p in hcl.providers(doc)
 	p.module == management_identity
 	not terraform_ignored(base_name(p.path))
+	not hcl.is_tftest(p.path)
 	some e in member_envs
 	hcl.literal_string(hcl.direct_attr(p.scope, "alias")) in {e, replace(e, "-", "_")}
 ]
@@ -580,7 +584,7 @@ deny contains msg if {
 	some p in member_providers
 	count(removed_usecases(p.env)) > 0
 	some n in p.scope.block.blocks
-	n.type == "assume_role"
+	"assume_role" in ({n.type} | {l | n.type == "dynamic"; some l in n.labels})
 	msg := sprintf("RT603 [立ち上げの順] %s の %s の provider が、手放した後も assume_role を持ちます → alias と region だけにする", [p.path, p.env])
 }
 

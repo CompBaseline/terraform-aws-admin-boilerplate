@@ -424,7 +424,7 @@ temporary_msg(e, got) := sprintf("RT402 [払い出しの名前の出所] env/adm
 
 opened_without_pending := "RT603 [立ち上げの順] 宣言 pending_envs が無いのに、env/admin/identity が organization-baseline に渡す bootstrapping が、ちょうど1つの count・for_each の無い呼び出しの、空の配列のリテラルではありません → 立ち上げる env が在るなら宣言 pending_envs に書く"
 
-opened_with_removed := `RT603 [立ち上げの順] env/admin/identity に removed（2 件）が残ったまま、bootstrapping が ["prd"] です → removed を手放した env の片付けを先に終える`
+opened_with_removed := `RT603 [立ち上げの順] env/admin/identity に removed（2 件）が残ったまま、bootstrapping に env が在ります（メンバーの env は ["prd"]）→ removed を手放した env の片付けを先に終える`
 
 test_RT402_deny_temporary_module_without_pending if {
 	doc := stage({"placed": members, "boot": ["prd"], "temps": ["prd"], "provisioned": ["prd"]})
