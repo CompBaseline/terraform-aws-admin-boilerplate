@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/bootstrapclose"
 	"scripts/lib/branchdecl"
 	"scripts/lib/bringup"
 	"scripts/lib/checksdecl"
@@ -140,6 +141,39 @@ func checkBringingUpReviewers(path string, envs []environment) (string, error) {
 func checkNamedMark(b branches, named string) error {
 	if d, ok := b.BringingUp(); ok && d.Env != named {
 		return xerrors.Wrapf(errDeclaration, "足している途中の印の付いた env %s を、%s の %s が名指していません（名指し: %q）", d.Env, environmentsFile, bringup.ReviewersKey, named)
+	}
+	return nil
+}
+
+// checkNamedPending は、named と足している途中の印の env が、立ち上げの終わっていない env の宣言（pending_envs）に在ることを確かめます。
+// 閉じた env に残った承認者は、誰も気付かないまま、その env の昇格を止め続ける。管理アカウントの env は pending_envs に載らないので、
+// 名指しだけを許す。
+func checkNamedPending(root string, b branches, named string) error {
+	marked := ""
+	if d, ok := b.BringingUp(); ok {
+		marked = d.Env
+	}
+	if named == "" && marked == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Clean(filepath.Join(root, bootstrapclose.DeclFile)))
+	if err != nil {
+		return xerrors.Wrapf(err, readFailedFormat, bootstrapclose.DeclFile)
+	}
+	decl, err := bootstrapclose.ParseDecl(raw)
+	if err != nil {
+		return err
+	}
+	pending, err := pendingenvs.Read(os.ReadFile, os.ReadDir, root)
+	if err != nil {
+		return err
+	}
+	if marked != "" && !slices.Contains(pending.Pending, marked) {
+		return xerrors.Wrapf(errDeclaration, "%s の足している途中の印の付いた env %s が、%s の pending_envs にありません", branchesFile, marked, bootstrapclose.DeclFile)
+	}
+	if named != "" && named != decl.ManagementEnv && !slices.Contains(pending.Pending, named) {
+		return xerrors.Wrapf(errDeclaration, "%s の %s が名指す env %s が、%s の pending_envs にありません。make bringing-up-removable-check を確かめてから承認者を外してください（ADR-0603 決定49。pending_envs へは戻さない）",
+			environmentsFile, bringup.ReviewersKey, named, bootstrapclose.DeclFile)
 	}
 	return nil
 }

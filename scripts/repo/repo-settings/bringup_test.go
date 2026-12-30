@@ -13,8 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/bootstrapclose"
 	"scripts/lib/branchdecl"
 	"scripts/lib/checksdecl"
+	"scripts/lib/pendingenvs"
 	"scripts/lib/testenv"
 )
 
@@ -175,6 +177,46 @@ func Test_readRulesets_planEnv(t *testing.T) {
 	assert.ErrorContains(t, err, `plan_env "other"`)
 }
 
+func Test_checkNamedPending(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		marked  bool
+		named   string
+		pending []string
+		want    string
+	}{
+		"印も名指しも無い":             {false, "", nil, ""},
+		"立ち上げ中の env を名指す":      {false, "dev", []string{"stg", "dev"}, ""},
+		"立ち上げ中の env に印と名指しが在る": {true, "dev", []string{"dev"}, ""},
+		"管理アカウントを名指す":          {false, "admin", nil, ""},
+		"閉じた env の名指しが残る":      {false, "dev", []string{"stg"}, "名指す env dev が"},
+		"pending_envs が無い":     {false, "dev", nil, "名指す env dev が"},
+		"閉じた env に印が残る":        {true, "dev", []string{"stg"}, "印の付いた env dev が"},
+		"pending_envs が読めない":   {false, "dev", []string{"admin"}, pendingenvs.ErrDecl.Error()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeRootDecl(t, root, "admin", c.pending...)
+			err := checkNamedPending(root, lineBranches(branchdecl.DeployBranch{Branch: "develop", Env: "dev", BringingUp: c.marked}), c.named)
+			if c.want == "" {
+				require.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, c.want)
+		})
+	}
+
+	t.Run("宣言が無いか壊れていれば失敗する", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		require.ErrorIs(t, checkNamedPending(root, branches{}, "dev"), os.ErrNotExist)
+		writeFile(t, root, bootstrapclose.DeclFile, "{")
+		require.ErrorIs(t, checkNamedPending(root, branches{}, "dev"), bootstrapclose.ErrInput)
+		require.NoError(t, checkNamedPending(root, branches{}, ""), "名指しも印も無ければ読まない")
+	})
+}
+
 // Test_bringingUpTrees は、env stg を足す段の木ごとに、check の結果と、stg の ruleset が plan を求め続けることを確かめます。
 func Test_bringingUpTrees(t *testing.T) {
 	t.Parallel()
@@ -232,6 +274,8 @@ func Test_bringingUpTrees(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			root := writeRequirementRepo(t)
+			writeRootDecl(t, root, "admin", "stg")
+			writeFile(t, root, "env/stg/main.tf", "locals {}\n")
 			checks, err := readChecks(root)
 			require.NoError(t, err)
 			yes := true

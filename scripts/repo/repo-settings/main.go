@@ -397,6 +397,9 @@ func readDeclarations(root string) (declarations, error) {
 	if err := checkNamedMark(b, named); err != nil {
 		return declarations{}, err
 	}
+	if err := checkNamedPending(root, b, named); err != nil {
+		return declarations{}, err
+	}
 	pvr, err := readVulnerabilityReporting(filepath.Join(root, vulnerabilityReportingFile))
 	if err != nil {
 		return declarations{}, err

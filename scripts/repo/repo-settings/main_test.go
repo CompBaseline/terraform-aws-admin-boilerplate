@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/bootstrapclose"
 	"scripts/lib/checksdecl"
 	"scripts/lib/cooldown"
 	"scripts/lib/ghactions"
@@ -63,6 +64,16 @@ jobs:
 // editorconfig-checker-enable
 
 // writeRepo は、release.json だけを差し替えられる宣言の一式を建てます。
+// writeRootDecl は、管理アカウントの env が management で、pending の env の立ち上げが終わっていない root の宣言を書きます。
+func writeRootDecl(t *testing.T, root, management string, pending ...string) {
+	t.Helper()
+	decl := map[string]any{"management_env": management, "usecases": map[string]string{"state-backend": "bootstrap"}}
+	if len(pending) > 0 {
+		decl["pending_envs"] = pending
+	}
+	writeFile(t, root, bootstrapclose.DeclFile, mustJSON(t, map[string]any{"root_decl": decl}))
+}
+
 func writeRepo(t *testing.T, release string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -75,6 +86,7 @@ func writeRepo(t *testing.T, release string) string {
 	writeFile(t, root, vulnerabilityReportingFile, `{"enabled": true}`)
 	writeFile(t, root, dependabotFile, dependabotFixture)
 	writeFile(t, root, labelsFile, labelsFixture)
+	writeRootDecl(t, root, "x")
 	writeFile(t, root, "env/x/identity/main.tf", identityRootFixture)
 	writeFile(t, root, ".github/workflows/apply.yaml", applyWorkflowFixture)
 	writeFile(t, root, ".github/workflows/lint.yaml", "on:\n  push:\n    branches: # branch-set: deploy\n      - 'main'\n  pull_request:\nconcurrency:\n  group: ${{ github.ref }}\njobs:\n  a:\n    steps: []\n")
