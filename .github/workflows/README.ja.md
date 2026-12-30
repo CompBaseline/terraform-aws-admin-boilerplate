@@ -175,15 +175,18 @@ plan への Policy の適用を走らせる。その後に値を戻し、入れ�
 この Policy は `plan.env_*` の package である。root の実物の plan で実行者を判定する `PLAN-SBW-13` と `PLAN-KMS-17` は、ここでは Rego のテストだけが見る。
 
 job `member-declarations` と `member-policy` は、`make setup-member-tree` が作る段の木を検査する。段1 はメンバーの env 1つのアカウントを開き、段2 はその土台とデプロイブランチの宣言を足す。
-段1 で見る env は2つで、最初の `log-archive` を開始の木で、`prd` を `log-archive`・`dev`・`stg` を置き終えた木で見る。それぞれ `make starting-tree-placed` で入力の木を作り、
+1回の実行でどの木を作るかは、job `member-rows` が、`starting-tree-check` に1つだけ在る一覧から決める（`make starting-tree-rows`）。Pull Request では、一番後の段の、最初の env（`log-archive`）と最後の env（`prd`）だけを走らせる。`workflow_dispatch` はすべての行を走らせる。`member-rows` は、その実行で
+見ていない行を出す。知らない起動のときと、その2つの行のどちらかが無いときは、何も見ずに終わるのではなく落ちる。
+段1 の行が在る env は2つで、最初の `log-archive` を開始の木で、`prd` を `log-archive`・`dev`・`stg` を置き終えた木で見る。それぞれ `make starting-tree-placed` で入力の木を作り、
 runner の中だけで commit し、変わった行が、その env の段1 の行と一字一句同じでなければ落ちる。`member-declarations` は `declarations` と同じ検査と Go のテストを走らせ、`member-policy` は
 `env/admin/identity` の `terraform validate`・`terraform test`・plan の期待値との照合と、置き終えたすべての identity root と、`conftest/plan/decl.json` の `env_mock_roots` に在る workload root の plan への Policy の適用を走らせる。
-段2 は、5つのメンバーの env のすべてで見る。それぞれ、先の env を置き終えた木に、同じ env の段1 の後で作る。変わったファイルと消えた行が、workflow の一覧とちょうど同じでなければ、`member-declarations` が落ちる。足した行は、ほかの検査が見る。
+段2 の行は、5つのメンバーの env のすべてに在る。それぞれ、先の env を置き終えた木に、同じ env の段1 の後で作る。変わったファイルと消えた行が、workflow の一覧とちょうど同じでなければ、`member-declarations` が落ちる。足した行は、ほかの検査が見る。
 Rego のテストは、段2 のすべての木と、段1 の `prd` の木で走らせる（`make tf-policy`）。メンバーの env の行を持つ `decl.json` でこれを走らせる job が、ほかに無いためである。段1 の `log-archive` の木は、これを除いた `make tf-policy-eval` を走らせる。段1 は `conftest/` の下を何も変えず、
 変わったファイルの照合がそれを守り、開始の木では job `policy` がこれを走らせる。そこの `decl.json` は `bootstrap_executor_user_name` の名前の1行だけが違うので、この木で名前が無いときだけ落ちる Rego のテストには気づけない。
 
-`starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが3つある。
+`starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが4つある。
 
+- **Pull Request では、すべての木を見ない。** 段1 だけ、または `security`・`dev`・`stg` だけに出る誤りは、そこでは通る。この workflow が走った Pull Request を merge する前と、リリースのタグの前に、最後の head で `gh workflow run starting-tree.yaml --ref <branch>` を1回起動し、成功するまで先へ進まない
 - **merge を止めない。** これが走った Pull Request は、最後の head で完了して成功するまで merge しない。`make ci-verdict` はこれを読まないので、別に見る
 - **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`conftest/plan/decl.json` の実物の値を読む Rego のテストも同じで、そこでは通り、次にこれが走ったときに落ちる。段2 が完成の木から写すファイル（`deploy-gate-<env>.yaml`、ruleset、`branches.json`、`environments.json`、`egress.toml`）の変更も同じである。道具の知らない形なら、道具は何も書かずに止まる。ただし ruleset はそのまま写すので、生成物の作り直しで初めて落ちる。`workflow_dispatch` なら、どの ref でも走らせられる
 - **値を入れていない開始の木では、Rego のテストを走らせない。** 走るのは、値を入れた開始の木と、値の無い完成の木である
@@ -1120,6 +1123,7 @@ truthy 側へ置く。
 | `repo-lint.yaml:repo-lint` | 30 | 実測は最大 168 秒。軽い検査はこの job の部分として足すので、その分の余裕を置く。木の全体か宣言を読む軽い検査（部分は `.github/settings/checks.json` の repo-lint の parts）を1つの job で順に走らせる |
 | `go-lint.yaml:go-lint` | 25 | golangci-lint と gofmt を順に走らせる。`tf-lint` と同じ式（3.1 + 1.8 分、余裕は 15 / 3.1） |
 | `deploy-gate-<env>.yaml:detect-infra-code`、`plan-gate.yaml:detect-infra-code`、`terraform-apply.yaml:apply-infra-code-gate`、`terraform-apply.yaml:apply-resource-order-check`、`terraform-apply.yaml:apply-layer-check`、`terraform-apply.yaml:apply-root-check` | 15 | 実測できる完了 run が無い（新設） |
+| `starting-tree.yaml:member-rows` | 10 | 実測できる完了 run が無い（新設）。道具を1つ建て、行を出す（`make starting-tree-rows`）だけを走らせる |
 | `removal-gate.yaml:select`、`plan-gate.yaml:select` | 10 | 実測できる完了 run が無い（新設）。変更の判定（`make ci-changes`）だけを走らせる |
 | `removal-gate.yaml:removed-tree-gate` | 10 | 実測できる完了 run が無い（新設）。`needs` の判定（`make ci-needs-judge`）だけを走らせる <!-- remover:line --> |
 | 各検査の job `comment` | 10 | 実測の最大は94秒。本文を取って投稿するだけである |

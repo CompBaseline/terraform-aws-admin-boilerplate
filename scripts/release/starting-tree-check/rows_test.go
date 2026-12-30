@@ -1,0 +1,155 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"scripts/lib/pendingenvs"
+)
+
+func Test_row_String(t *testing.T) {
+	t.Parallel()
+
+	t.Run("段と env を名指す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "段2 の dev", row{2, "dev", "log-archive"}.String())
+	})
+}
+
+func Test_allRows(t *testing.T) {
+	t.Parallel()
+
+	t.Run("段1 は最初と最後の env、段2 はメンバーの env の全部", func(t *testing.T) {
+		t.Parallel()
+
+		envs := map[int][]string{}
+		for _, r := range allRows() {
+			envs[r.Stage] = append(envs[r.Stage], r.Env)
+		}
+
+		require.Len(t, envs, 2)
+		assert.ElementsMatch(t, pushEnvs, envs[1])
+		assert.ElementsMatch(t, pendingenvs.Members(), envs[2])
+	})
+}
+
+func Test_selectRows(t *testing.T) {
+	t.Parallel()
+
+	t.Run("pull_request は、一番後の段の最初と最後の env の2行だけ", func(t *testing.T) {
+		t.Parallel()
+
+		run, skipped, err := selectRows(allRows(), "pull_request")
+		require.NoError(t, err)
+		assert.Equal(t, []row{{2, "log-archive", ""}, {2, "prd", "log-archive,dev,stg"}}, run)
+		assert.Len(t, skipped, 5)
+		assert.ElementsMatch(t, allRows(), slices.Concat(run, skipped))
+	})
+
+	t.Run("workflow_dispatch は、7行の全部", func(t *testing.T) {
+		t.Parallel()
+
+		run, skipped, err := selectRows(allRows(), "workflow_dispatch")
+		require.NoError(t, err)
+		assert.Equal(t, allRows(), run)
+		assert.Len(t, run, 7)
+		assert.Empty(t, skipped)
+	})
+
+	t.Run("後の段を足すと、pull_request の行はその段へ移る", func(t *testing.T) {
+		t.Parallel()
+
+		later := []row{{3, "log-archive", ""}, {3, "dev", "log-archive"}, {3, "prd", "x"}}
+		run, _, err := selectRows(slices.Concat(allRows(), later), "pull_request")
+		require.NoError(t, err)
+		assert.Equal(t, []row{later[0], later[2]}, run)
+	})
+
+	for name, c := range map[string]struct {
+		all   []row
+		event string
+	}{
+		"知らない起動": {allRows(), "push"},
+		"空の起動":   {allRows(), ""},
+		"行が無い":   {nil, "workflow_dispatch"},
+		"一番後の段に最後の env が無い":  {append(allRows(), row{3, "log-archive", ""}), "pull_request"},
+		"一番後の段に同じ env が2つ在る": {append(allRows(), row{2, "prd", ""}), "pull_request"},
+	} {
+		t.Run(name+"なら、行を返さずに errRows", func(t *testing.T) {
+			t.Parallel()
+
+			run, skipped, err := selectRows(c.all, c.event)
+			require.ErrorIs(t, err, errRows)
+			assert.Empty(t, run)
+			assert.Empty(t, skipped)
+		})
+	}
+}
+
+func Test_runRows(t *testing.T) {
+	t.Parallel()
+
+	output := func(t *testing.T, event string) (rows []map[string]any, skipped string) {
+		t.Helper()
+
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"rows", "-event", event}, ".", nil, &out))
+
+		lines := strings.Split(out.String(), "\n")
+		require.Len(t, lines, 3)
+
+		body, ok := strings.CutPrefix(lines[0], "rows=")
+		require.True(t, ok)
+		require.NoError(t, json.Unmarshal([]byte(body), &rows))
+
+		skipped, ok = strings.CutPrefix(lines[1], "skipped=")
+		require.True(t, ok)
+
+		return rows, skipped
+	}
+
+	t.Run("workflow が読む名前の JSON と、走らない行の名前を出す", func(t *testing.T) {
+		t.Parallel()
+
+		rows, skipped := output(t, "pull_request")
+		assert.Equal(t, []map[string]any{{"stage": 2.0, "env": "log-archive", "keep": ""}, {"stage": 2.0, "env": "prd", "keep": "log-archive,dev,stg"}}, rows)
+		assert.Equal(t, "段1 の log-archive、段1 の prd、段2 の security、段2 の dev、段2 の stg", skipped)
+	})
+
+	t.Run("全部を走らせるなら、走らない行は空", func(t *testing.T) {
+		t.Parallel()
+
+		rows, skipped := output(t, "workflow_dispatch")
+		assert.Len(t, rows, 7)
+		assert.Empty(t, skipped)
+	})
+
+	t.Run("知らない起動なら、何も出さずに errRows", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+		require.ErrorIs(t, runRows("schedule", &out), errRows)
+		assert.Empty(t, out.String())
+	})
+
+	// 行を workflow にも書くと、数を固定した一覧と実際に走る行が離れる。
+	t.Run("workflow の2つの job は、行をこの出力だけから取る", func(t *testing.T) {
+		t.Parallel()
+
+		body, err := os.ReadFile("../../../.github/workflows/starting-tree.yaml")
+		require.NoError(t, err)
+
+		for _, job := range []string{"member-declarations", "member-policy"} {
+			assert.Contains(t, string(body), "\n  "+job+":\n    needs: member-rows\n    strategy:\n      fail-fast: false\n      matrix:\n        include: ${{ fromJSON(needs.member-rows.outputs.rows) }}\n    runs-on:", job)
+		}
+
+		assert.Equal(t, 2, strings.Count(string(body), "\n      matrix:\n"))
+	})
+}
