@@ -165,7 +165,7 @@ check-run を、昇格が待つ `line-gate` の context に混ぜないためで
 `starting-tree.yaml` は、その木を作り、検査を掛ける。宣言と文書の検査と Go のテスト、残る root の `terraform validate`・`terraform test`・TFLint と
 Security の道具、Policy Test である。完成の木でなければ作るものが無いので、各 job はそう述べて残りを省く。
 `make setup-starting-tree` はサンプルが残る木では止まるので、そういう木ではこの workflow が、止まることを確かめ、同じ木を `make starting-tree-placed`（`KEEP` は空）で作る。 <!-- sample:line -->
-`sample-remove-scan.yaml` の job `folded-language-tree` は、すべてを取り除いた木で `make setup-starting-tree` を走らせる。 <!-- doc-language:line -->
+`sample-remove-scan.yaml` の job `folded-language-tree` は、すべてを取り除いた木で `make setup-starting-tree` を走らせる。その木で、module の引数の組が違う `log-archive`・`security`・`dev` の段1 と段2 も作る。 <!-- doc-language:line -->
 
 `repo-lint` の部分 `starting-tree-check` は、線に入るどの Pull Request でも走る。一時ディレクトリで木を作り、残るべきものの一覧と
 照らす。道具と一覧はコードも宣言も共有しないので、外し過ぎが期待も一緒に縮めることはない。

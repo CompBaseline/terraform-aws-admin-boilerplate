@@ -165,6 +165,8 @@ var manifest = []domain{
 		paths: []string{
 			"scripts/aws/setup/outputkeyretire.go",
 			"scripts/aws/setup/outputkeyretire_test.go",
+			"scripts/release/starting-tree/retiring_key.go",
+			"scripts/release/starting-tree/retiring_key_test.go",
 			".makefiles/setup/state-backend.mk",
 		},
 		words: []string{

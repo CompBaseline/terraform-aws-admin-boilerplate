@@ -197,7 +197,7 @@ func Test_unconfirmed(t *testing.T) {
 		unconfirmed(&out, "prd", "production")
 		assert.Contains(t, out.String(), "prd のアカウント")
 		assert.Contains(t, out.String(), "git/ref/heads/production'")
-		assert.Contains(t, out.String(), "output_key_arn")
+		assert.Contains(t, out.String(), "docs/setup/account.md")
 	})
 }
 
