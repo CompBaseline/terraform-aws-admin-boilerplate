@@ -35,6 +35,40 @@ owned_document(type, arg, address) if {
 	strip_index(address) in addresses
 }
 
+# 組織を新しく作るときだけ書く信頼アクセス（organization-baseline/ADR-0001 決定5）。作り直し・取り込みの後の更新・ほかの root・
+# ほかの主体へ広がらないように、条件を宣言で緩められない形にする。
+created_access_principals := {"guardduty.amazonaws.com", "inspector2.amazonaws.com"}
+
+created_service_access(f, rc, arg) if {
+	arg == "aws_service_access_principals"
+	rc.type == "aws_organizations_organization"
+	root_name(f.path) in {"admin-identity", "organization-baseline"}
+	rc.address == data.policy_plan.organization_baseline.organization
+	rc.change.actions == ["create"]
+	object.get(rc.change, "before", null) == null
+	object.get(rc, "previous_address", null) == null
+	object.get(rc, "deposed", null) == null
+	count([r | some r in f.contents.resource_changes; managed_organization(r)]) == 1
+	count(prior_organizations(f)) == 0
+	principals := rc.change.after[arg]
+	is_array(principals)
+	count(principals) == count(created_access_principals)
+	{p | some p in principals} == created_access_principals
+	after_unknown := object.get(object.get(rc.change, "after_unknown", {}), arg, false)
+	not unknown_value(after_unknown)
+}
+
+managed_organization(r) if {
+	r.type == "aws_organizations_organization"
+	object.get(r, "mode", "managed") == "managed"
+}
+
+prior_organizations(f) := [r |
+	walk(object.get(object.get(f.contents, "prior_state", {}), "values", {}), [_, r])
+	is_object(r)
+	managed_organization(r)
+]
+
 documents contains {"path": c.path, "address": c.rc.address, "type": c.rc.type, "attr": arg, "change": c.rc.change} if {
 	some c in changes
 	is_object(inline_owned_documents)

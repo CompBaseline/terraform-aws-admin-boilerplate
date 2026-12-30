@@ -1287,3 +1287,29 @@ test_violation_provisioned_broken_declaration_not_used if {
 	msgs := stateful_protection.deny with input as plan_at("tmp/ci-plan/dev-identity.json", rcs) with data.policy_plan.service_provisioning as {"resources": [provisioned_role, ""]}
 	msgs == {"[PLAN-STATE-00] 宣言の policy_plan.service_provisioning.resources が、module. で始まる address の、重複の無い空でない配列ではありません"}
 }
+
+org_state_ids(msgs) := {id |
+	some m in msgs
+	some id in {"08", "14"}
+	startswith(m, sprintf("[PLAN-STATE-%s]", [id]))
+}
+
+# organization-baseline/ADR-0001 決定5。
+test_violation_organization_access_cases if {
+	count(fixture.org_access_cases) > 0
+	every _, c in fixture.org_access_cases {
+		msgs := stateful_protection.deny with input as c.file
+		org_state_ids(msgs) == c.state
+	}
+}
+
+test_violation_organization_access_undeclared_address if {
+	msgs := stateful_protection.deny with input as fixture.org_plan([fixture.org_creation(fixture.org_pair)]) with data.policy_plan as fixture.org_undeclared
+	fixture.has("[PLAN-STATE-14]", msgs)
+}
+
+test_pass_organization_data_source if {
+	rc := {"address": "data.aws_organizations_organization.this", "mode": "data", "type": "aws_organizations_organization", "change": {"actions": ["create"], "before": null, "after": {}, "after_unknown": {}}}
+	msgs := stateful_protection.deny with input as fixture.org_plan([rc])
+	org_state_ids(msgs) == set()
+}
