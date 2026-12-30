@@ -107,7 +107,7 @@ import が読み戻さない属性（`deletion_window_in_days` と `bypass_polic
 
 - だれかが手で外したときと、3 の後片付けの後に付けだけが残ったときは、その Pull Request は、`env/admin/identity` の plan に出るほかの変更を持たない。直す宣言が無ければ、その root のコメントだけを変える。plan に出るのが付けの作成だけで、段のログが env を名指すことを確かめる
 - アカウントが Prod に在るなら、付けが無い間は、`conftest/plan/decl.json` の `organization_baseline.prod_without_preview` に `deny-bootstrap-role` の文 `DenyOrganizationAccountAccessRole` が要る（`PLAN-OBT-01`）。消した後なら足し、在れば残し、付けが戻った後に取り除く（`PLAN-OBT-03`）
-- 1 の apply が止まり、`removed` block がまだ在るときは、先に、当て終えた項目だけを取り除く。`stateful_protection.allow` のうち state から外れた address（`PLAN-STATE-11`）と、policy に既に在るなら文 `DenyUnusedRegions`（`PLAN-OBT-03`）である。その Pull Request では、まだ当たっていない項目と、`removed` block と、provider を残す。plan に出るのが、1 の apply がやり残したことと付けの作成だけであることを確かめる。`removed` block が在る間、段は env を名指さない。その昇格が、残りを手放して policy を付ける。3 の後片付けは、その後にする
+- 1 の apply が止まり、`removed` block がまだ在るときは、先に、当て終えた項目だけを取り除く。`stateful_protection.allow` のうち state から外れた address（`PLAN-STATE-11`）と、当たっている policy がそのアカウントの break-glass の role をもう例外にしていないなら、文 `DenyUnusedRegions`（`PLAN-OBT-03`）である。文そのものは apply の前から policy に在るので、在ることは手がかりにならない。その Pull Request では、まだ当たっていない項目と、`removed` block と、provider を残す。plan に出るのが、1 の apply がやり残したことと付けの作成だけであることを確かめる。`removed` block が在る間、段のログは、付けを戻すだけの plan だとは述べない。その昇格が、残りを手放して policy を付ける。3 の後片付けは、その後にする
 
 1. 1つの Pull Request で、`env/admin/identity` の次を同時に変える。`bootstrapping` から外すだけでは、provider と module が外したアカウントの ID を読めず、identity root の plan が落ちる
    - `bootstrapping` からそのアカウントの env を外す
