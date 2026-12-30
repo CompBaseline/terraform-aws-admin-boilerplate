@@ -930,6 +930,11 @@ func Test_ciRunDrift(t *testing.T) {
 				require.NoError(t, ciRunDrift(&s, d(t)))
 				return s
 			}
+			const c = `aws_organizations_policy.this[\"private-third\"]`
+			same, moved := state(t, delta(a)+","+delta(b)), state(t, delta(b)+","+delta(c))
+			assert.ElementsMatch(t, same.Drift, moved.Drift, "公開の行は同じ")
+			assert.NotEqual(t, same.Digest, moved.Digest, "操作の所属だけの違い")
+
 			one := state(t, delta(a))
 			two := state(t, delta(a)+","+delta(b))
 			assert.Equal(t, 1, one.Count)
