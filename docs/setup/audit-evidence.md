@@ -30,9 +30,9 @@ While the declaration `pending_envs` ([`conftest/hcl/root/README.md`](../../conf
 | security has roots, and the vault reader is not passed | Same as above | As in section 3, except that Config of an env without roots is not awaited |
 | The vault reader is passed. dev, stg and prd get their roots at this stage | Same as above | Same as above |
 
-- What was not checked is printed on indented lines that start with `確かめていません` and is listed again at the end, on a line that starts with `⚠️`. An exit code of 0 with that line does not mean that everything was checked
+- What was not checked is printed on indented lines that start with `確かめていません` and is listed again at the end, on a line that starts with `⚠️`. An exit code of 0 with that line does not mean that everything was checked. The line lists only what the stage leaves out; when the Bucket Policy does not match the declared delivery sources, the Config deliveries that were skipped for that reason are not on it
 - In a tree with `pending_envs`, `config_source_envs` must name the management account and all five member envs. Envs without roots are still compared with the Bucket Policy
-- A tree that fits none of these stages, or whose `pending_envs` cannot be read, stops with 1 without reading AWS
+- Pass the vault reader only after security is finished, and add the roots of dev, stg and prd only after the reader is passed. A tree that fits none of these stages, or whose `pending_envs` cannot be read, stops with 1 without reading AWS
 
 ## 2. Confirmation before the writers
 
