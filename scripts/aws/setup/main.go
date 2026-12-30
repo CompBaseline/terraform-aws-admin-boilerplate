@@ -1091,8 +1091,7 @@ func parseArgs(args []string) (options, entry, error) {
 	return o, e, nil
 }
 
-// checkProfileArgs は、必須の -project・-region と、profile ごとに回る入口にだけ渡す flag の組み合わせを確かめる。違えば
-// errUsage。given は、空の値でも渡された flag。
+// checkProfileArgs は、入口に応じて flag の組み合わせを確かめ、違えば errUsage を返す。given は、空の値でも渡された flag。
 func checkProfileArgs(o options, e entry, given map[string]bool) error {
 	switch {
 	case o.project == "", o.region == "" && !e.perProfile:

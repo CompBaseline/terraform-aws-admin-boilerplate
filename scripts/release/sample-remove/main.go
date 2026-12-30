@@ -156,7 +156,7 @@ var manifest = []domain{
 		},
 	},
 	{
-		// 退役の途中の旧の出力の鍵の守りと、その退役の入口（deployment-identity/ADR-0201 決定4）。鍵を持つのはこのリポジトリの
+		// 退役の途中の旧の出力の鍵の守り（deployment-identity/ADR-0201 決定4）と、その退役の入口。鍵を持つのはこのリポジトリの
 		// アカウントだけで、雛形から始める組織には在らない。
 		name: "retired-tfoutput-kms",
 		paths: []string{

@@ -369,7 +369,7 @@ resource_forbidden(a) if {
 
 resource_forbidden(a) if regex.match(`^([^:]*[*?][^:]*:|\*$)`, a)
 
-# --- SCI-07: 役割ごとの boundary が、同じ instance の本リポジトリの3つの Bucket・2本の鍵と CI の role・policy の操作、
+# --- SCI-07: 役割ごとの boundary が、同じ instance の本リポジトリの3つの Bucket・鍵と CI の role・policy の操作、
 # boundary の解除と統制の変更を拒む（決定5） ---
 
 refused_all_resources(r) := {x |

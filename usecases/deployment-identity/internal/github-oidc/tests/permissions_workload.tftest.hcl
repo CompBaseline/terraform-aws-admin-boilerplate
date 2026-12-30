@@ -66,7 +66,7 @@ variables {
     }
     policy_types = ["DECLARATIVE_POLICY_EC2", "GUARDDUTY_POLICY", "INSPECTOR_POLICY", "RESOURCE_CONTROL_POLICY", "SERVICE_CONTROL_POLICY"]
   }
-  # 決定5 の共有の Deny の期待値のうち、state の鍵の管理の Action と、管理アカウントの外の統制の Deny の Action の写し。
+  # 共有の Deny の期待値（deployment-identity/ADR-0201 決定5 の (5)・(6)）。
   expected_state_key_admin_actions = [
     "kms:CancelKeyDeletion",
     "kms:CreateAlias",

@@ -660,7 +660,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      # 開始の木の入口は HEAD の木を完成の木として記録するので、サンプルが残る木では何も書かずに止まる。
+      # 止める理由は scripts/release/sample-remove の runSamplesRemoved が持つ。
       - name: The entry point for the starting tree stops while the samples remain
         shell: bash
         run: |

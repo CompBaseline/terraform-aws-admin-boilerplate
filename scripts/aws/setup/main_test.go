@@ -1845,7 +1845,6 @@ func assertEntryFirstCalls(t *testing.T, name string, f *fakeAWS, readsCaller ma
 		assert.Equal(t, []string{"organizations list-accounts --profile " + icOrgProfile, "organizations describe-organization --profile " + icOrgProfile,
 			"sts get-caller-identity"}, f.joined()[:3])
 	case entries[name].perProfile:
-		// 主体の確かめは、組ごとの profile の client で行う。
 		first := map[string]string{
 			"ops-us-east-1-retire": "sts get-caller-identity --profile bg-dev",
 			// sample:begin
