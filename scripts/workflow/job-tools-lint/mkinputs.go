@@ -84,14 +84,19 @@ func includes(file, src string) ([]string, error) {
 	var out []string
 	raw := strings.Split(src, "\n")
 	for i, l := range joinContinued(src) {
+		unread := xerrors.Wrapf(errMkInputs, "%s:%d: 読み込む定義を読めません: %s", file, i+1, l)
+		// define の本文では # の行も recipe の行も展開されるので、行の種類によらず見る。
+		if evalInclude.MatchString(l) {
+			return nil, unread
+		}
 		if strings.HasPrefix(l, "\t") || strings.HasPrefix(strings.TrimSpace(l), "#") {
 			continue
 		}
 		// 継続の行に分けた include は、without が外せない。
 		if m := includeLine.FindStringSubmatch(l); m != nil && l == raw[i] {
 			out = append(out, m[1])
-		} else if includeAny.MatchString(l) || evalInclude.MatchString(l) {
-			return nil, xerrors.Wrapf(errMkInputs, "%s:%d: 読み込む定義を読めません: %s", file, i+1, l)
+		} else if includeAny.MatchString(l) {
+			return nil, unread
 		}
 	}
 	return out, nil

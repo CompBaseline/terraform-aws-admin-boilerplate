@@ -367,12 +367,12 @@ func Test_includes(t *testing.T) {
 
 	t.Run("recipe の中の include の字は読まず、読む順に返す", func(t *testing.T) {
 		t.Parallel()
-		got, err := includes("x.mk", "# $(eval include x)\ninclude .makefiles/b.mk\na:\n\tinclude x\ninclude .makefiles/a.mk\n")
+		got, err := includes("x.mk", "# include x\ninclude .makefiles/b.mk\na:\n\tinclude x\ninclude .makefiles/a.mk\n")
 		require.NoError(t, err)
 		assert.Equal(t, []string{".makefiles/b.mk", ".makefiles/a.mk"}, got)
 	})
 
-	for _, src := range []string{"$(eval include .makefiles/a.mk)\n", "  include $(X)\n", "include \\\n  .makefiles/a.mk\n", "sinclude .makefiles/a.mk\n"} {
+	for _, src := range []string{"$(eval include .makefiles/a.mk)\n", "define X\n# $(eval include a.mk)\nendef\n", "a:\n\t$(eval include a.mk)\n", "  include $(X)\n", "include \\\n  .makefiles/a.mk\n", "sinclude .makefiles/a.mk\n"} {
 		t.Run(src+" は errMkInputs", func(t *testing.T) {
 			t.Parallel()
 			_, err := includes("x.mk", src)
