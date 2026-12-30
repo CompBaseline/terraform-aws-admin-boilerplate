@@ -96,6 +96,8 @@ const makeRulesLeftover = "make の入口の許しの生成物で、取り除い
 // releaseNotes は、リリースノートの glob。過去のノートは派生リポジトリでは repo-setup が消すので、この許しは当たりが無くてもよい。
 const releaseNotes = ".github/release/**"
 
+const releaseNotesLeftover = "過去のリリースノートで、書いた時の木の形を述べる"
+
 // makefilesReadmeLeftover は、make の入口の表の生成物を許す理由。印を持てず、取り除く道具が残る木では、その入口の行が
 // licensed の domain の名前を持つ。
 const makefilesReadmeLeftover = "make の入口の表の生成物で、取り除いた後に makefiles-readme が残った宣言から作り直す"
@@ -175,7 +177,7 @@ var manifest = []domain{
 		},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
+			{releaseNotes, releaseNotesLeftover},
 			{makeRules, makeRulesLeftover},
 		},
 	},
@@ -212,7 +214,7 @@ var manifest = []domain{
 		words: append([]string{nsPair, "canonicalize-doc", translationSuffix, "Japanese translation", "English canonical", "日本語の訳", "英語の正本"}, languageEntry...),
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
+			{releaseNotes, releaseNotesLeftover},
 			{makeRules, makeRulesLeftover},
 			{"scripts/lib/mddoc/**", "リンクの読み取りのテストの入力で、名前が .ja.md で終わるファイルを例に使う"},
 		},
@@ -243,7 +245,7 @@ var manifest = []domain{
 		words:  []string{"setup-remove-"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
+			{releaseNotes, releaseNotesLeftover},
 			{makeRules, makeRulesLeftover},
 		},
 	},
@@ -371,27 +373,7 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 	case args[0] == "check" && len(args) == 1:
 		return runCheck(root, ds, list, w)
 	case args[0] == "paths-apply" && len(args) == 1:
-		rest, err := remaining(root, ds, list, "")
-		if err != nil {
-			return err
-		}
-		p, err := build(root, withChoice(rest, choiceEn), list)
-		if err != nil {
-			return err
-		}
-		// 範囲の宣言を導けないなら、検査の宣言も書かない。
-		scope, err := deriveScope(root, rest, p)
-		if err != nil {
-			return err
-		}
-		if err := writeDerivedPaths(root, p); err != nil {
-			return err
-		}
-		if err := writeScope(root, scope); err != nil {
-			return err
-		}
-		fmt.Fprintf(w, "✅ sample-remove paths-apply: %s の %s の paths と、%s を書きました\n", checksdecl.File, removedtree.Verify.Check+"・"+removedtree.Rest.Check, removaltouch.File)
-		return nil
+		return runPathsApply(root, ds, list, w)
 	case args[0] == "remaining" && len(args) == 1:
 		return runRemaining(root, ds, list, w)
 	case args[0] == "samples-removed" && len(args) == 1:
@@ -448,6 +430,30 @@ func remaining(root string, ds []domain, list func(string) ([]string, error), la
 		return nil, errNoFiles
 	}
 	return present(root, ds, files, lang)
+}
+
+// runPathsApply は、取り除いた後の木の検査の paths と、取り除きの範囲の宣言を導いて書きます。範囲を導けなければ、どちらも書かない。
+func runPathsApply(root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
+	rest, err := remaining(root, ds, list, "")
+	if err != nil {
+		return err
+	}
+	p, err := build(root, withChoice(rest, choiceEn), list)
+	if err != nil {
+		return err
+	}
+	scope, err := deriveScope(root, rest, p)
+	if err != nil {
+		return err
+	}
+	if err := writeDerivedPaths(root, p); err != nil {
+		return err
+	}
+	if err := writeScope(root, scope); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "✅ sample-remove paths-apply: %s の %s の paths と、%s を書きました\n", checksdecl.File, removedtree.Verify.Check+"・"+removedtree.Rest.Check, removaltouch.File)
+	return nil
 }
 
 // runCheck は、残っている domain をすべて取り除く木で印・manifest・取り除いた後の木の検査の paths・取り除きの範囲の宣言を

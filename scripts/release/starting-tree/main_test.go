@@ -384,16 +384,18 @@ func Test_run_keep(t *testing.T) {
 	t.Run("空の -keep は、-keep の無い apply と同じ木を作る", func(t *testing.T) {
 		t.Parallel()
 
+		files := completeFiles()
+
 		var trees []string
 		for _, args := range [][]string{{"apply"}, {"apply", "-keep", ""}} {
-			root := repo(t, completeFiles())
+			root := repo(t, files)
 			git := runGit(root)
 			require.NoError(t, run(args, root, git, &bytes.Buffer{}))
 			_, err := git("add", "-A")
 			require.NoError(t, err)
 			tree, err := git("write-tree")
 			require.NoError(t, err)
-			trees = append(trees, strings.TrimSpace(string(tree)))
+			trees = append(trees, strings.TrimSpace(tree))
 		}
 
 		assert.NotEmpty(t, trees[0])

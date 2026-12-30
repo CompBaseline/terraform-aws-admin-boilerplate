@@ -136,17 +136,6 @@ func Test_run(t *testing.T) {
 			assert.FileExists(t, filepath.Join(root, "scan.properties"))
 		})
 
-		t.Run("paths-apply は導いた paths を宣言へ書く", func(t *testing.T) {
-			t.Parallel()
-			root, list, p := fixturePlan(t)
-			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func([]string) []string { return []string{} }))
-			var w bytes.Buffer
-			require.NoError(t, run([]string{"paths-apply"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
-			assert.Equal(t, "✅ sample-remove paths-apply: "+checksdecl.File+" の "+removedtree.Verify.Check+"・"+removedtree.Rest.Check+" の paths と、"+removaltouch.File+" を書きました\n", w.String())
-			require.NoError(t, checkDerivedPaths(root, p))
-			require.NoError(t, checkScope(root, fixtureDomains, p))
-		})
-
 		t.Run("apply --dry-run は計画を書き、何も書き換えない", func(t *testing.T) {
 			t.Parallel()
 			root, list := fixtureTree(t)
@@ -279,6 +268,21 @@ func Test_run(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "<!-- sample:line -->\n", string(b))
 		})
+	})
+}
+
+func Test_runPathsApply(t *testing.T) {
+	t.Parallel()
+
+	t.Run("導いた paths を宣言へ書く", func(t *testing.T) {
+		t.Parallel()
+		root, list, p := fixturePlan(t)
+		writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func([]string) []string { return []string{} }))
+		var w bytes.Buffer
+		require.NoError(t, runPathsApply(root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
+		assert.Equal(t, "✅ sample-remove paths-apply: "+checksdecl.File+" の "+removedtree.Verify.Check+"・"+removedtree.Rest.Check+" の paths と、"+removaltouch.File+" を書きました\n", w.String())
+		require.NoError(t, checkDerivedPaths(root, p))
+		require.NoError(t, checkScope(root, fixtureDomains, p))
 	})
 }
 

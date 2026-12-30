@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -51,7 +53,9 @@ func Test_retiringKeyLocals(t *testing.T) {
 			require.NoError(t, err)
 		}
 
-		call, err := r.module(deploymentIdentity + "_dev")
+		call, err := one(r.body.Blocks, "一時の deployment-identity", func(b *hclsyntax.Block) bool {
+			return b.Type == "module" && slices.Equal(b.Labels, []string{deploymentIdentity + "_dev"})
+		})
 		require.NoError(t, err)
 		require.Contains(t, call.Body.Attributes, "output_key_arn")
 		assert.Equal(t, "local.member_"+retiringKeyARN, r.text(call.Body.Attributes["output_key_arn"].Expr))
