@@ -249,7 +249,7 @@ The target itself disappears in that commit, because the language is chosen once
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
 | `sample-remove-paths-apply` | 取り除いた後の木を検査する検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
 | `sample-remove-remaining` | [CI] 残っているサンプルと費用の掛かる道具のパスと、一方だけを取り除いて確かめる区分を、GITHUB_OUTPUT の行の形で出す |
-| `setup-member-tree` | 開始の木か途中の木に、メンバーのアカウントの環境（ENV=&lt;env&gt;）を1つ足す段（STAGE=1）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt; で渡す |
+| `setup-member-tree` | 開始の木か途中の木に、メンバーのアカウントの環境（ENV=&lt;env&gt;）を1つ足す段（STAGE=1 か 2）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。段2 は、出した条件を確かめた後に CONFIRMED=1 で作る。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt;、先に在る env のファイルの変更を見終えたら SEEN=&lt;commit&gt; で渡す |
 | `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。commit はしない。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |
