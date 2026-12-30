@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newParser は、式 src を字句に分けた step の if: の読み手を返します。
 func newParser(src string) *condParser {
 	p := &condParser{src: src, step: true, out: &cutoffCond{domains: map[string][]string{}}}
 	p.tokenize()
@@ -25,7 +24,7 @@ func Test_cutoffProblem(t *testing.T) {
 	)
 	for name, tt := range map[string]struct {
 		cond string
-		want string // 空なら所見なし
+		want string
 	}{
 		"always()":                      {"always()", ""},
 		"cancelled()":                   {"cancelled()", ""},
@@ -112,13 +111,34 @@ func Test_cutoffProblem(t *testing.T) {
 	})
 }
 
-func Test_neverTogether(t *testing.T) {
+func Test_togetherProblem(t *testing.T) {
 	t.Parallel()
 	const job = "always() && needs.a.outputs.m == 'on'"
-	assert.True(t, neverTogether(job, "always() && needs.a.outputs.m != 'on'"))
-	assert.True(t, neverTogether(job, "always() && needs.a.outputs.m == 'off'"))
-	assert.False(t, neverTogether(job, "always() && needs.a.outputs.m != 'off'"))
-	assert.False(t, neverTogether("${{ always() }}", "always() && steps.a.outcome == 'failure'"))
+	needs := []string{"a"}
+	dead := "待つ job `a` が打ち切られると"
+	assert.Contains(t, togetherProblem(job, "always() && needs.a.outputs.m != 'on'", needs), dead)
+	assert.Contains(t, togetherProblem(job, "always() && needs.a.outputs.m == 'off'", needs), dead)
+	assert.Empty(t, togetherProblem(job, "always() && needs.a.outputs.m != 'off'", needs))
+	assert.Empty(t, togetherProblem("${{ always() }}", "always() && steps.a.outcome == 'failure'", needs))
+	assert.Contains(t, togetherProblem("always()", "always() && needs.a.result == 'success'", needs), dead)
+
+	inputs := func(names string) string {
+		terms := []string{"always()"}
+		for _, c := range names {
+			terms = append(terms, "inputs."+string(c))
+		}
+		return strings.Join(terms, " && ")
+	}
+	assert.Contains(t, togetherProblem(inputs("abcdefghi"), inputs("jklmnopq"), needs), "通りを超え")
+}
+
+func Test_cutoffCond_sceneProblem(t *testing.T) {
+	t.Parallel()
+	c := parseCond("needs.a.result == 'success'", false)
+	assert.Empty(t, c.sceneProblem(nil))
+	assert.Empty(t, c.sceneProblem([]string{"b"}))
+	assert.Contains(t, c.sceneProblem([]string{"b", "A"}), "待つ job `A` が打ち切られると")
+	assert.Contains(t, parseCond("false", true).sceneProblem(nil), "job が打ち切られると")
 }
 
 func Test_cutoffCond_canHold(t *testing.T) {
@@ -288,7 +308,7 @@ func Test_condParser_listed(t *testing.T) {
 	assert.Equal(t, []string{otherText}, p.out.domains[ref])
 	flag := "contains " + ref + " x"
 	assert.Equal(t, boolTexts, p.out.domains[flag])
-	for text, want := range map[string]bool{otherText: true, `["x"]`: true, `["y"]`: false, "": false} {
+	for text, want := range map[string]bool{otherText: true, `["x"]`: true, `["\u0058"]`: true, `[1]`: false, `["y"]`: false, "": false} {
 		assert.Equal(t, want, eval(map[string]string{ref: text, flag: "true"}), text)
 	}
 	assert.False(t, eval(map[string]string{ref: otherText, flag: "false"}))
@@ -327,7 +347,7 @@ func Test_constCond(t *testing.T) {
 	assert.False(t, constCond(false)(nil))
 }
 
-// FuzzParseCond は、どんな字面でも panic せずに返り、読めたと言う式が必ず評価でき、読めない項が式の中の字面であることを見る。
+// FuzzParseCond は、任意の入力の読み取りと真偽の探索が panic せず、読めない項の字面が入力に含まれることを見る。
 func FuzzParseCond(f *testing.F) {
 	for _, s := range []string{
 		"", "always() && !cancelled()", "always() && 'a' == 'b'", "(steps.a.outcome == 'success') && always()",

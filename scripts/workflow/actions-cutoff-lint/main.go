@@ -275,10 +275,14 @@ func checkCommentJob(file string, job workflow.Job, jobs *yaml.Node) []lintrepor
 	if problem == "" {
 		var findings []lintreport.Finding
 		for _, step := range commentSteps(node) {
-			if stepIf := scalar(step, "if"); cutoffProblem(stepIf, nil) == "" && neverTogether(scalar(node, "if"), stepIf) {
+			stepIf := scalar(step, "if")
+			if cutoffProblem(stepIf, nil) != "" {
+				continue
+			}
+			if together := togetherProblem(scalar(node, "if"), stepIf, needs); together != "" {
 				findings = append(findings, lintreport.Finding{
 					File: file, Line: mapValue(step, "if").Line,
-					Message: fmt.Sprintf("job `%s` の %s ステップの if: が、job の if: と同時に真になる値を見つけられません", job.ID, commentAction),
+					Message: fmt.Sprintf("job `%s` の %s ステップの if: を、job の if: と合わせると、打ち切りに到達しません（%s）", job.ID, commentAction, together),
 				})
 			}
 		}

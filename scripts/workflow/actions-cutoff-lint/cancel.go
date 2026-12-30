@@ -11,7 +11,7 @@ import (
 	"scripts/lib/yamlnode"
 )
 
-// maxCondCases は、1つの式で試す値の組み合わせの上限。超える式は、読めない式として落とす。
+// maxCondCases は、式の真偽を確かめるために試す値の組み合わせの上限。
 const maxCondCases = 1 << 16
 
 // maxCondBytes は、読む式の長さの上限。入れ子の深さと、読み直しの量も、これで抑える。
@@ -27,7 +27,6 @@ const (
 	refEventName    = "github.event_name"
 )
 
-// condForms は、読めない項の所見に添える、許す形の一覧。
 const condForms = "always()・cancelled()・failure()・success()・true・false・inputs.<名前>・contains(fromJSON(needs.<job>.outputs.<名前>), '<文字列>') と、" +
 	"github.event_name・job.status（step だけ）・needs.<job>.result・needs.<job>.outputs.<名前>・steps.<id>.outcome・steps.<id>.conclusion・steps.<id>.outputs.<名前>（steps は step だけ）を文字列と == か != で比べる形"
 
@@ -41,17 +40,13 @@ var (
 	boolTexts    = []string{"true", "false"}
 )
 
-// condEval は、参照ごとの値から、式の真偽を返す。
 type condEval func(env map[string]string) bool
 
-// cutoffCond は、読んだ if: の式。
 type cutoffCond struct {
-	eval condEval
-	// domains は、式に出る参照が取りうる値。
+	eval    condEval
 	domains map[string][]string
 	// reach は、式に always() か cancelled() が在るか。
-	reach bool
-	// unread は、読めなかった項の字面。
+	reach  bool
 	unread []string
 }
 
@@ -71,6 +66,27 @@ func cutoffProblem(expr string, needs []string) string {
 	if !c.reach {
 		return "always() / cancelled() が要ります。failure() は cancelled では false です"
 	}
+	return c.sceneProblem(needs)
+}
+
+// togetherProblem は、それぞれ [cutoffProblem] を通った job の if: と、その中の step の if: が、待つ job needs のどれか1つが打ち切られた
+// ときに、同時に真になりうると言えない理由を返す。言えるなら空。
+func togetherProblem(jobIf, stepIf string, needs []string) string {
+	both, step := parseCond(yamlnode.UnwrapExpr(jobIf), false), parseCond(yamlnode.UnwrapExpr(stepIf), true)
+	for ref, values := range step.domains {
+		for _, v := range values {
+			if !slices.Contains(both.domains[ref], v) {
+				both.domains[ref] = append(slices.Clone(both.domains[ref]), v)
+			}
+		}
+	}
+	job := both.eval
+	both.eval = func(env map[string]string) bool { return job(env) && step.eval(env) }
+	return both.sceneProblem(needs)
+}
+
+// sceneProblem は、式が打ち切りの場面で真になりうると言えない理由を返す。needs が在れば、その1つずつを打ち切られたものとして見る。
+func (c cutoffCond) sceneProblem(needs []string) string {
 	scenes := []map[string]string{{}}
 	if len(needs) > 0 {
 		scenes = nil
@@ -90,22 +106,6 @@ func cutoffProblem(expr string, needs []string) string {
 		}
 	}
 	return ""
-}
-
-// neverTogether は、それぞれ [cutoffProblem] を通った job の if: と、その中の step の if: が、同時に真になる値を見つけられないことを返す。
-func neverTogether(jobIf, stepIf string) bool {
-	both, step := parseCond(yamlnode.UnwrapExpr(jobIf), false), parseCond(yamlnode.UnwrapExpr(stepIf), true)
-	for ref, values := range step.domains {
-		for _, v := range values {
-			if !slices.Contains(both.domains[ref], v) {
-				both.domains[ref] = append(slices.Clone(both.domains[ref]), v)
-			}
-		}
-	}
-	job := both.eval
-	both.eval = func(env map[string]string) bool { return job(env) && step.eval(env) }
-	ok, _ := both.canHold(nil)
-	return !ok
 }
 
 // canHold は、fixed の値を固定し、残りの参照に取りうる値を割り当てて、式が真になる割り当てが在るかを返す。
@@ -313,7 +313,6 @@ func (p *condParser) term() (condEval, bool) {
 	return p.compare(ref)
 }
 
-// compare は、参照 ref と文字列の `==`・`!=` を読む。
 func (p *condParser) compare(ref string) (condEval, bool) {
 	got, ok := p.take("", "")
 	if !ok || got[0] != "==" && got[0] != "!=" {
@@ -360,16 +359,25 @@ func (p *condParser) listed(ref, want string) condEval {
 		p.out.domains[ref] = []string{otherText}
 	}
 	other := p.flag("contains " + ref + " " + want)
+	known := map[string]bool{}
 	return func(env map[string]string) bool {
-		if env[ref] == otherText {
+		text := env[ref]
+		if text == otherText {
 			return other(env)
 		}
-		var list []any
-		return json.Unmarshal([]byte(env[ref]), &list) == nil && slices.Contains(list, any(want))
+		has, seen := known[text]
+		if !seen {
+			var list []any
+			has = json.Unmarshal([]byte(text), &list) == nil && slices.ContainsFunc(list, func(v any) bool {
+				s, ok := v.(string)
+				return ok && strings.EqualFold(s, want)
+			})
+			known[text] = has
+		}
+		return has
 	}
 }
 
-// flag は、真偽の1つを取る参照を読む。
 func (p *condParser) flag(ref string) condEval {
 	p.out.domains[ref] = boolTexts
 	return func(env map[string]string) bool { return env[ref] == "true" }

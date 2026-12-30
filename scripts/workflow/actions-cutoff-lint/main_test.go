@@ -485,6 +485,6 @@ func Test_checkCommentJob_together(t *testing.T) {
 	assert.Len(t, scanWorkflow("a.yaml", src("failure()")).findings, 1, "step だけの違反を2度数えない")
 	findings := scanWorkflow("a.yaml", src("always() && needs.scan.outputs.mode != 'on'")).findings
 	require.Len(t, findings, 1)
-	assert.Contains(t, findings[0].Message, "同時に真になる値を見つけられません")
+	assert.Contains(t, findings[0].Message, "job の if: と合わせると")
 	assert.Equal(t, 10, findings[0].Line)
 }
