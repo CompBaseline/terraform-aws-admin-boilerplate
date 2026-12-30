@@ -48,8 +48,12 @@ var (
 
 // runStage は、メンバーの env を1つ足す段の変更を作業ツリーに作ります。始める条件を満たさなければ、何も書きません。
 func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
-	if o.stage != 1 {
-		return xerrors.Wrapf(errUsage, "段 %d はまだ作れません（作れるのは段1 だけです）", o.stage)
+	if o.stage != 1 && o.stage != 2 {
+		return xerrors.Wrapf(errUsage, "段 %d はまだ作れません（作れるのは段1 と段2 です）", o.stage)
+	}
+
+	if o.stage == 1 && (o.confirmed || o.seen != "") {
+		return xerrors.Wrap(errUsage, "-confirmed と -seen は段2 だけで使います")
 	}
 
 	if !slices.Contains(pendingenvs.Members(), o.env) {
@@ -61,21 +65,28 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 		return err
 	}
 
-	// 段1 は完成の木を読まない。段2 で要るので、昇格の前に、見つからないことを知らせる。
+	// 段1 は完成の木を読まないが、見つからないことを段2 の前に知らせる。
 	complete, err := findComplete(t, o.complete)
 	if err != nil {
 		return err
 	}
 
-	if err := ready(t, o.env); err != nil {
-		return err
-	}
-
-	if err := openAccount(t, o.env); err != nil {
+	if err := ready(t, o.env, o.stage); err != nil {
 		return err
 	}
 
 	_, _ = fmt.Fprintf(w, "完成の木: %s\n", complete)
+
+	if o.stage == 1 {
+		err = openAccount(t, o.env)
+	} else {
+		err = layFoundation(t, o, complete, w)
+	}
+
+	if err != nil {
+		return err
+	}
+
 	t.report(w)
 
 	if o.dry {
@@ -88,15 +99,15 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 		return xerrors.Join(errWrite, err, xerrors.New(restoreFailed))
 	}
 
-	_, _ = fmt.Fprintf(w, "✅ %s の段1 の変更を作りました。元に戻す: %s\n", o.env, restore)
+	_, _ = fmt.Fprintf(w, "✅ %s の段%d の変更を作りました。%s\n", o.env, o.stage, restoreFailed)
 
 	return nil
 }
 
 type stageOptions struct {
-	env, complete string
-	stage         int
-	dry           bool
+	env, complete, seen string
+	stage               int
+	dry, confirmed      bool
 }
 
 // openAccount は、env のアカウントを立ち上げに入れます。立ち上げの中のアカウントには deny-bootstrap-role の SCP が付きません。
@@ -106,7 +117,7 @@ func openAccount(t *tree, env string) error {
 	}
 
 	if err := t.edit(adminImportsTest, func(s string) (string, error) {
-		s, err := replaceOnce(s, closedCondition, strings.TrimSuffix(closedCondition, "[]")+fmt.Sprintf("[%q]", env))
+		s, err := replaceOnce(s, closedCondition, openedCondition(env))
 		if err != nil {
 			return "", err
 		}
@@ -117,8 +128,18 @@ func openAccount(t *tree, env string) error {
 	}
 
 	return t.edit(expectedPlanFile, func(s string) (string, error) {
-		return replaceOnce(s, fmt.Sprintf("add module.organization_baseline.module.organization.aws_organizations_policy_attachment.this[%q]\n", "deny-bootstrap-role/"+env), "")
+		return replaceOnce(s, deniedBootstrap(env)+"\n", "")
 	})
+}
+
+// openedCondition は、立ち上げの中のアカウントが env だけであることを見る、テストの条件です。
+func openedCondition(env string) string {
+	return strings.TrimSuffix(closedCondition, "[]") + fmt.Sprintf("[%q]", env)
+}
+
+// deniedBootstrap は、env のアカウントに deny-bootstrap-role を付ける、期待値の行です。
+func deniedBootstrap(env string) string {
+	return fmt.Sprintf("add module.organization_baseline.module.organization.aws_organizations_policy_attachment.this[%q]", "deny-bootstrap-role/"+env)
 }
 
 func replaceOnce(src, from, to string) (string, error) {
@@ -130,7 +151,7 @@ func replaceOnce(src, from, to string) (string, error) {
 }
 
 func setBootstrapping(src, env string) (string, error) {
-	r, err := emptyBootstrapping(src)
+	r, err := bootstrappingRange(src)
 	if err != nil {
 		return "", err
 	}
@@ -138,8 +159,19 @@ func setBootstrapping(src, env string) (string, error) {
 	return src[:r.Start.Byte] + fmt.Sprintf("[%q]", env) + src[r.End.Byte:], nil
 }
 
-// emptyBootstrapping は、organization_baseline の呼び出しの bootstrapping の位置を返します。空の一覧でなければ errNotReady。
-func emptyBootstrapping(src string) (hcl.Range, error) {
+// bootstrappingRange は、organization_baseline の呼び出しの bootstrapping の位置を返します。値が、立ち上げの中の env の一覧 opened と
+// 違えば errNotReady。
+func bootstrappingRange(src string, opened ...string) (hcl.Range, error) {
+	want := cty.EmptyTupleVal
+	if len(opened) != 0 {
+		vals := make([]cty.Value, 0, len(opened))
+		for _, env := range opened {
+			vals = append(vals, cty.StringVal(env))
+		}
+
+		want = cty.TupleVal(vals)
+	}
+
 	body, err := parseBody(src, adminIdentity)
 	if err != nil {
 		return hcl.Range{}, err
@@ -156,8 +188,8 @@ func emptyBootstrapping(src string) (hcl.Range, error) {
 		}
 
 		v, diags := a.Expr.Value(nil)
-		if diags.HasErrors() || !v.RawEquals(cty.EmptyTupleVal) {
-			return hcl.Range{}, xerrors.Wrapf(errNotReady, "%s の %s が空ではありません。前の env の立ち上げを閉じてから始めてください", adminIdentity, bootstrappingName)
+		if diags.HasErrors() || !v.RawEquals(want) {
+			return hcl.Range{}, xerrors.Wrapf(errNotReady, "%s の %s が %q ではありません。段1 の前なら前の env の立ち上げを閉じ、段2 の前なら段1 を終えてください", adminIdentity, bootstrappingName, opened)
 		}
 
 		return a.Expr.Range(), nil
@@ -180,9 +212,13 @@ func parseBody(src, file string) (*hclsyntax.Body, error) {
 	return body, nil
 }
 
-// ready は、env の段1 を始められる木かを確かめます。始められなければ errNotReady で、足りないものをまとめて名指します。検査が
-// 誤りを返したら（読めない宣言、空でない bootstrapping）、そこで打ち切ります。
-func ready(t *tree, env string) error {
+// ready は、env の段 stage を始められる木かを確かめます。始められなければ errNotReady で、足りないものをまとめて名指します。検査が
+// 誤りを返したら（読めない宣言、違う bootstrapping）、そこで打ち切ります。
+func ready(t *tree, env string, stage int) error {
+	if err := openedAccounts(t, env, stage); err != nil {
+		return err
+	}
+
 	envs, err := pendingenvs.Read(os.ReadFile, os.ReadDir, t.root)
 	if err != nil {
 		return err
@@ -195,7 +231,12 @@ func ready(t *tree, env string) error {
 	placed, bad := placedMembers(t, envs)
 	bad = append(bad, orderProblems(env, placed)...)
 
-	for _, f := range []func(*tree, string) ([]string, error){identityProblems, bootstrapProblems, importProblems, instanceProblems, policyProblems, branchProblems, environmentProblems, fragmentProblems} {
+	checks := []func(*tree, string) ([]string, error){identityProblems, bootstrapProblems, importProblems, instanceProblems, policyProblems, branchProblems, environmentProblems, fragmentProblems}
+	if stage != 1 {
+		checks = append(checks, openedProblems)
+	}
+
+	for _, f := range checks {
 		more, err := f(t, env)
 		if err != nil {
 			return err
@@ -209,6 +250,22 @@ func ready(t *tree, env string) error {
 	}
 
 	return nil
+}
+
+// openedAccounts は、立ち上げの中のアカウントが、段1 の前なら無く、段2 の前なら env だけであることを確かめます。
+func openedAccounts(t *tree, env string, stage int) error {
+	main, err := t.read(adminIdentity)
+	if err != nil {
+		return err
+	}
+
+	if stage == 1 {
+		_, err = bootstrappingRange(main)
+	} else {
+		_, err = bootstrappingRange(main, env)
+	}
+
+	return err
 }
 
 // placedMembers は、root を2つとも持つメンバーの env と、root の有無が pending_envs と食い違う env の所見を返します。root は追跡して
@@ -263,10 +320,6 @@ func identityProblems(t *tree, _ string) ([]string, error) {
 
 	main, err := t.read(adminIdentity)
 	if err != nil {
-		return nil, err
-	}
-
-	if _, err := emptyBootstrapping(main); err != nil {
 		return nil, err
 	}
 

@@ -157,13 +157,14 @@ func Test_rootSource_defaultRegion(t *testing.T) {
 func Test_mockIDs(t *testing.T) {
 	t.Parallel()
 
-	t.Run("管理アカウントと、それと違うアカウントの ID を返す", func(t *testing.T) {
+	t.Run("管理アカウントと、それと違うアカウントの ID と ARN を返す", func(t *testing.T) {
 		t.Parallel()
 
-		management, member, err := mockIDs(adminTest)
+		got, err := mockIDs(adminTest)
 		require.NoError(t, err)
-		assert.Equal(t, "123456789012", management)
-		assert.Equal(t, "111111111111", member)
+		assert.Equal(t, mockAccounts{
+			management: "123456789012", member: "111111111111", memberARN: "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111",
+		}, got)
 	})
 
 	for name, src := range map[string]string{
@@ -174,7 +175,7 @@ func Test_mockIDs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, _, err := mockIDs(src)
+			_, err := mockIDs(src)
 			require.ErrorIs(t, err, errShape)
 		})
 	}
@@ -197,7 +198,7 @@ func Test_addMemberMock(t *testing.T) {
 		require.Len(t, mocks, 2)
 		assert.Equal(t, `"dev"`, source(t, head).text(mocks[1].Body.Attributes["alias"].Expr))
 		assert.Contains(t, head, `aws_organizations_account.this["dev"]`)
-		assert.Contains(t, head, `values          = { id = "111111111111" }`)
+		assert.Contains(t, head, `values          = { id = "111111111111", arn = "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111" }`)
 	})
 
 	t.Run("mock に ID が無ければ落ちる", func(t *testing.T) {
@@ -210,7 +211,10 @@ func Test_addMemberMock(t *testing.T) {
 	t.Run("run が無ければ落ちる", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := addMemberMock(adminTest[:strings.Index(adminTest, "# run の説明。")], `"a"`, "dev")
+		withoutRuns, _, ok := strings.Cut(adminTest, "# run の説明。")
+		require.True(t, ok)
+
+		_, err := addMemberMock(withoutRuns, `"a"`, "dev")
 		require.ErrorIs(t, err, errShape)
 	})
 }

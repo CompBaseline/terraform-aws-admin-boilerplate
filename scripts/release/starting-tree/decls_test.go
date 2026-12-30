@@ -22,6 +22,16 @@ func Test_deployBranches(t *testing.T) {
 		assert.Equal(t, []string{"develop", "production"}, got)
 	})
 
+	t.Run("宣言のファイルが無ければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := deployBranches(opened(t, map[string]string{"a": ""}), []string{"dev"})
+		require.ErrorIs(t, err, errShape)
+	})
+}
+
+func Test_branchNames(t *testing.T) {
+	t.Parallel()
+
 	for name, body := range map[string]string{
 		"行が無い":           `{"deploy": []}`,
 		"行が2つ在る":         `{"deploy": [{"branch": "a", "env": "dev"}, {"branch": "b", "env": "dev"}]}`,
@@ -31,16 +41,10 @@ func Test_deployBranches(t *testing.T) {
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()
-			_, err := deployBranches(opened(t, map[string]string{branchesFile: body}), []string{"dev"})
+			_, err := branchNames(body, []string{"dev"})
 			require.ErrorIs(t, err, errShape)
 		})
 	}
-
-	t.Run("宣言のファイルが無ければ errShape", func(t *testing.T) {
-		t.Parallel()
-		_, err := deployBranches(opened(t, map[string]string{"a": ""}), []string{"dev"})
-		require.ErrorIs(t, err, errShape)
-	})
 }
 
 func Test_dropRoots(t *testing.T) {

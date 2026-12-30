@@ -35,6 +35,11 @@ func deployBranches(t *tree, members []string) ([]string, error) {
 		return nil, err
 	}
 
+	return branchNames(raw, members)
+}
+
+// branchNames は、ブランチの宣言 raw の、env ごとのデプロイブランチの名前です。env ごとにちょうど1つでなければ errShape。
+func branchNames(raw string, members []string) ([]string, error) {
 	var decl struct {
 		Deploy []struct {
 			Branch string `json:"branch"`

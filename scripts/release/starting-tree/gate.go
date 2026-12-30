@@ -60,7 +60,7 @@ func placeholderJob(src, env, root string) (string, error) {
 		return "", err
 	}
 
-	if job, err = replaceOnce(job, "    permissions:\n      contents: read\n", "    permissions: {}\n"); err != nil {
+	if job, err = replaceOnce(job, "    permissions:\n      contents: read\n", "    permissions:\n      contents: none\n"); err != nil {
 		return "", err
 	}
 
@@ -96,7 +96,7 @@ func cutJob(src string) (string, string) {
 // placeGateEgress は、仮の形の workflow の job の行を egress の宣言へ戻します。必ず失敗する job は何も取らないので、クラスを持ちません。
 func placeGateEgress(src, complete, env string) (string, error) {
 	source := gateFile(env) + ":deploy-source-check-" + env
-	names := []string{source}
+	names := append(make([]string, 0, 1+len(gateRoots)), source)
 
 	for _, root := range gateRoots {
 		names = append(names, gateFile(env)+":plan-"+env+"-"+root)

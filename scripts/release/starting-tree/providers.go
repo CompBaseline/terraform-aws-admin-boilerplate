@@ -53,7 +53,7 @@ provider "aws" {
 }
 `
 
-// memberMockText は、メンバーのアカウントの provider の mock と、そのアカウントの ID です。{a} は ID、{r} はリージョンの式。
+// memberMockText は、メンバーのアカウントの provider の mock と、そのアカウントの ID と ARN です。ARN は、deployment-identity の入力の検証が形を見る。{a} は ID、{arn} は ARN、{r} はリージョンの式。
 const memberMockText = `
 mock_provider "aws" {
   alias = "{e}"
@@ -72,7 +72,7 @@ mock_provider "aws" {
 override_resource {
   target          = module.organization_baseline.module.organization.aws_organizations_account.this["{e}"]
   override_during = plan
-  values          = { id = "{a}" }
+  values          = { id = "{a}", arn = "{arn}" }
 }
 `
 
@@ -135,7 +135,7 @@ run "{name}" {
 // managementMock と memberMock は、管理アカウントの root のテストの mock が使う、例のアカウントの ID を取り出します。
 var (
 	managementMock = regexp.MustCompile(`master_account_id\s*=\s*"([0-9]{12})"`)
-	memberMock     = regexp.MustCompile(`:account/o-[a-z0-9]+/([0-9]{12})"`)
+	memberMock     = regexp.MustCompile(`"(arn:[^"]*:account/o-[a-z0-9]+/([0-9]{12}))"`)
 )
 
 // fill は、text の {鍵} を values の値に替えます。値の中の {鍵} は替えません。
@@ -191,25 +191,28 @@ func (r rootSource) defaultRegion() (string, error) {
 	return found[0], nil
 }
 
-// mockIDs は、管理アカウントの root のテストの mock から、管理アカウントと、それと違うメンバーの例の ID を返します。
-func mockIDs(test string) (management, member string, err error) {
+// mockAccounts は、管理アカウントの root のテストの mock が使う、例のアカウントです。
+type mockAccounts struct{ management, member, memberARN string }
+
+// mockIDs は、管理アカウントの root のテストの mock から、管理アカウントの ID と、それと違うメンバーの例の ID と ARN を返します。
+func mockIDs(test string) (mockAccounts, error) {
 	m := managementMock.FindStringSubmatch(test)
 	if m == nil {
-		return "", "", xerrors.Wrapf(errShape, "%s の mock に管理アカウントの ID がありません", adminImportsTest)
+		return mockAccounts{}, xerrors.Wrapf(errShape, "%s の mock に管理アカウントの ID がありません", adminImportsTest)
 	}
 
 	for _, a := range memberMock.FindAllStringSubmatch(test, -1) {
-		if a[1] != m[1] {
-			return m[1], a[1], nil
+		if a[2] != m[1] {
+			return mockAccounts{management: m[1], member: a[2], memberARN: a[1]}, nil
 		}
 	}
 
-	return "", "", xerrors.Wrapf(errShape, "%s の mock に、管理アカウントと違うアカウントの ID がありません", adminImportsTest)
+	return mockAccounts{}, xerrors.Wrapf(errShape, "%s の mock に、管理アカウントと違うアカウントの ID がありません", adminImportsTest)
 }
 
 // addMemberMock は、管理アカウントの root のテスト test の最初の run の前に、env のアカウントの provider の mock を足します。
 func addMemberMock(test, region, env string) (string, error) {
-	_, member, err := mockIDs(test)
+	ids, err := mockIDs(test)
 	if err != nil {
 		return "", err
 	}
@@ -219,7 +222,7 @@ func addMemberMock(test, region, env string) (string, error) {
 		return "", err
 	}
 
-	mock := fill(memberMockText, map[string]string{"a": member, "e": env, "r": region})
+	mock := fill(memberMockText, map[string]string{"a": ids.member, "arn": ids.memberARN, "e": env, "r": region})
 
 	return strings.TrimRight(test[:at], "\n") + "\n" + mock + "\n" + test[at:], nil
 }
@@ -251,7 +254,7 @@ func firstRun(test string) (int, error) {
 
 // memberProvidersTest は、引き受ける role の分岐を固定するテストを作ります。mock と override は、env の mock を足した test のものを写します。
 func memberProvidersTest(test, project, env string) (string, error) {
-	management, member, err := mockIDs(test)
+	ids, err := mockIDs(test)
 	if err != nil {
 		return "", err
 	}
@@ -266,7 +269,7 @@ func memberProvidersTest(test, project, env string) (string, error) {
 		return "", xerrors.Wrapf(errShape, "%s に mock_provider がありません", adminImportsTest)
 	}
 
-	values := map[string]string{"a": member, "e": env, "m": management, "n": identifier(env), "p": project}
+	values := map[string]string{"a": ids.member, "e": env, "m": ids.management, "n": identifier(env), "p": project}
 
 	var out strings.Builder
 

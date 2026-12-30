@@ -39,7 +39,8 @@ const gateRunJob = `  # 規則は README。
 const gatePlaceholder = `  # required の context。
   plan-dev-ROOT:
     runs-on: x
-    permissions: {}
+    permissions:
+      contents: none
     steps:
       - name: Harden the runner
         uses: h

@@ -109,8 +109,9 @@ func Test_runStage(t *testing.T) {
 	})
 
 	for name, args := range map[string][]string{
-		"段が無い": {"-env", "log-archive"}, "まだ作れない段": {"-env", "log-archive", "-stage", "2"}, "env が無い": {"-stage", "1"},
+		"段が無い": {"-env", "log-archive"}, "まだ作れない段": {"-env", "log-archive", "-stage", "3"}, "env が無い": {"-stage", "1"},
 		"管理アカウント": {"-env", "admin", "-stage", "1"}, "知らない引数": {"-env", "log-archive", "-stage", "1", "x"},
+		"段1 に -confirmed": {"-env", "log-archive", "-stage", "1", "-confirmed"}, "段1 に -seen": {"-env", "log-archive", "-stage", "1", "-seen", "x"},
 	} {
 		t.Run(name+"なら errUsage", func(t *testing.T) {
 			t.Parallel()
@@ -294,7 +295,7 @@ func Test_ready(t *testing.T) {
 			tr, err := openTree(root, runGit(root))
 			require.NoError(t, err)
 
-			err = ready(tr, c.env)
+			err = ready(tr, c.env, 1)
 			require.ErrorIs(t, err, errNotReady)
 
 			for _, want := range c.want {
@@ -326,7 +327,7 @@ func Test_ready_unreadable(t *testing.T) {
 
 			tr, err := openTree(root, runGit(root))
 			require.NoError(t, err)
-			require.ErrorIs(t, ready(tr, "dev"), c.want)
+			require.ErrorIs(t, ready(tr, "dev", 1), c.want)
 		})
 	}
 
@@ -341,7 +342,7 @@ func Test_ready_unreadable(t *testing.T) {
 			tr, err := openTree(root, runGit(root))
 			require.NoError(t, err)
 
-			err = ready(tr, "dev")
+			err = ready(tr, "dev", 1)
 			require.ErrorIs(t, err, errShape)
 			require.ErrorContains(t, err, f)
 		})
@@ -509,19 +510,30 @@ func Test_identityProblems(t *testing.T) {
 		"別のファイルに一時の module が残る木":     {appended(adminIdentityDir+"bringup.tf", "module \"state_backend_log_archive\" {}\n"), "module.state_backend_log_archive"},
 		"main.tf に一時の provider が残る木": {appended(adminIdentity, "provider \"aws\" {\n  alias = \"log_archive\"\n}\n"), "alias log_archive"},
 	})
+}
 
-	t.Run("ほかの env の立ち上げの途中なら errNotReady", func(t *testing.T) {
-		t.Parallel()
+func Test_openedAccounts(t *testing.T) {
+	t.Parallel()
 
-		root := memberRepo(t, "log-archive")
-		rewrite(t, root, adminIdentity, "bootstrapping = []", `bootstrapping = ["stg"]`)
-		commitAll(t, root)
+	for name, c := range map[string]struct {
+		opened string
+		stage  int
+		want   error
+	}{
+		"段1 の前に閉じていれば通る":           {``, 1, nil},
+		"段1 の前にほかの env が入っていれば落ちる": {`"stg"`, 1, errNotReady},
+		"段1 をやり直そうとすれば落ちる":         {`"dev"`, 1, errNotReady},
+		"段2 の前にその env だけなら通る":      {`"dev"`, 2, nil},
+		"段2 の前に閉じていれば落ちる":          {``, 2, errNotReady},
+		"段2 の前にほかの env も入っていれば落ちる": {`"dev", "stg"`, 2, errNotReady},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		tr, err := openTree(root, runGit(root))
-		require.NoError(t, err)
-		_, err = identityProblems(tr, "dev")
-		require.ErrorIs(t, err, errNotReady)
-	})
+			tr := opened(t, map[string]string{adminIdentity: strings.Replace(closedModule, "[]", "["+c.opened+"]", 1)})
+			require.ErrorIs(t, openedAccounts(tr, "dev", c.stage), c.want)
+		})
+	}
 }
 
 func Test_instanceProblems(t *testing.T) {
@@ -632,6 +644,24 @@ func Test_openAccount(t *testing.T) {
 	}
 }
 
+func Test_openedCondition(t *testing.T) {
+	t.Parallel()
+
+	t.Run("閉じた条件の空の一覧を、env だけの一覧にする", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, `condition     = keys(module.organization_baseline.bootstrapping_account_ids) == ["dev"]`, openedCondition("dev"))
+	})
+}
+
+func Test_deniedBootstrap(t *testing.T) {
+	t.Parallel()
+
+	t.Run("期待値のファイルの行と同じ", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, strings.Replace(deniedLine, "%s", "dev", 1), deniedBootstrap("dev")+"\n")
+	})
+}
+
 func Test_replaceOnce(t *testing.T) {
 	t.Parallel()
 
@@ -664,7 +694,7 @@ func Test_setBootstrapping(t *testing.T) {
 	})
 }
 
-func Test_emptyBootstrapping(t *testing.T) {
+func Test_bootstrappingRange(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
@@ -681,10 +711,19 @@ func Test_emptyBootstrapping(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, err := emptyBootstrapping(c.src)
+			_, err := bootstrappingRange(c.src)
 			require.ErrorIs(t, err, c.want)
 		})
 	}
+
+	t.Run("立ち上げの中の env の一覧と同じなら、値の位置を返す", func(t *testing.T) {
+		t.Parallel()
+
+		src := strings.Replace(closedModule, "[]", `["dev"]`, 1)
+		got, err := bootstrappingRange(src, "dev")
+		require.NoError(t, err)
+		assert.Equal(t, `["dev"]`, src[got.Start.Byte:got.End.Byte])
+	})
 }
 
 func Test_orderProblems(t *testing.T) {
