@@ -10,6 +10,9 @@ import (
 	"scripts/lib/xerrors"
 )
 
+// firstEnv は、最初に置く env です。後の env の木には、いつも先に在ります。
+const firstEnv = "log-archive"
+
 var errRows = xerrors.New("❌ 段の木の検査の行を決められません")
 
 // row は、starting-tree.yaml の member-declarations と member-policy が作る木の1つです。Keep は、先に置き終えた env をコンマで並べたもの。
@@ -22,18 +25,18 @@ type row struct {
 func (r row) String() string { return fmt.Sprintf("段%d の %s", r.Stage, r.Env) }
 
 // pushEnvs は、push のたびに見る env です。置く順の最初と最後で、残りの env の木はこの2つの間に在ります。
-var pushEnvs = []string{"log-archive", "prd"}
+var pushEnvs = []string{firstEnv, "prd"}
 
 // allRows は、段の木の検査のすべての行です。
 func allRows() []row {
 	return []row{
-		{1, "log-archive", ""},
-		{1, "prd", "log-archive,dev,stg"},
-		{2, "log-archive", ""},
-		{2, "security", "log-archive"},
-		{2, "dev", "log-archive"},
-		{2, "stg", "log-archive,dev"},
-		{2, "prd", "log-archive,dev,stg"},
+		{1, firstEnv, ""},
+		{1, "prd", firstEnv + ",dev,stg"},
+		{2, firstEnv, ""},
+		{2, "security", firstEnv},
+		{2, "dev", firstEnv},
+		{2, "stg", firstEnv + ",dev"},
+		{2, "prd", firstEnv + ",dev,stg"},
 	}
 }
 
