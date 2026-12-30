@@ -19,7 +19,7 @@ AWS Security Reference Architecture（SRA）は、Identity Center の管理を S
 2. IAM Identity Center の管理を委任しない。permission set と割当の変更は、Pull Request と CI（apply-identity の role）でだけ行う。
 3. root の資格情報の中央管理（`RootCredentialsManagement`・`RootSessions`）を委任しない。`sts:AssumeRoot` を呼べる主体は、管理アカウントの break-glass の role に限る（organization-baseline/ADR-0201）。
 4. Identity Center は、この usecase の provider と同じリージョン（`ap-northeast-1`）に、single-Region で、AWS owned key で置く。有効化と identity source の選択は人の手順とし、usecase は data source でインスタンスを読む。
-5. 組織の信頼アクセスは、各サービスの側で有効化する。この usecase は `aws_service_access_principals` を書かず、変更を無視する。root の資格情報の中央管理の前提である IAM の信頼アクセスだけを、`aws_organizations_aws_service_access` で持つ。
+5. 組織の信頼アクセスは、各サービスの側で有効化する。この usecase は `aws_service_access_principals` の変更を無視する。この一覧を書くのは、Policy Test に宣言した組織を、管理アカウントの identity root で新しく作るときだけとし、そのときの一覧は `guardduty.amazonaws.com` と `inspector2.amazonaws.com` のちょうど2つを宣言する。組織の作成は GuardDuty と Inspector の policy の種類も有効にし、AWS は信頼アクセスの前の種類の有効化を拒みうる。GuardDuty の service-linked role は、組織より先に作る。信頼アクセスの有効化がその role を作るかについて AWS の2つの文書が食い違い、先に作れば、どちらの場合も名前の重複を避けられる。独立した resource（`aws_organizations_aws_service_access`）で持つのは、root の資格情報の中央管理の前提である IAM の信頼アクセスだけとする。
 
 ## 検討した代替案
 
@@ -39,15 +39,19 @@ AWS Security Reference Architecture（SRA）は、Identity Center の管理を S
 
 `aws_service_access_principals` は authoritative で、一覧に無い principal をサービスの側で有効化すると次の apply が外し、そのサービスが組織で動かなくなる。AWS Organizations User Guide は、信頼アクセスを信頼されるサービスの側で有効化することを強く勧める。
 
+### 案E: 新しい組織では、2回の apply に分けて作るか、人が作る
+
+どちらも、一覧を Terraform で書かない。最初の apply を分けるには、policy の種類を持たない木と、それを足す2つ目の変更が要る。人が組織を作るには、取り込みが要る。どちらも plan が見ない手作業を足し、それが要るのは新しい組織だけである。
+
 ### 評価
 
-| 評価軸 | 案A | 案B | 案C | 案D | 採用案 |
-| --- | --- | --- | --- | --- | --- |
-| Security | 中（統制が2つのアカウントに分かれる） | 低（日常の作業が入るアカウントに全アカウントへの経路） | 中（鍵の誤りで入れなくなる） | 中 | 中（管理アカウントへの到達者が統制を変えられる。変更の正本は CI） |
-| Testability | 低（アカウントが増える） | 中 | 中 | 高 | 高 |
-| Contract Clarity | 中 | 中 | 中 | 中 | 高（統制の構成物が1つの root に揃う） |
-| Maintainability | 低 | 中 | 低 | 低（サービスの有効化が apply と衝突） | 高 |
-| Scope Control | 低（Shared Services アカウントを作る） | 中 | 中 | 中 | 高 |
+| 評価軸 | 案A | 案B | 案C | 案D | 案E | 採用案 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Security | 中（統制が2つのアカウントに分かれる） | 低（日常の作業が入るアカウントに全アカウントへの経路） | 中（鍵の誤りで入れなくなる） | 中 | 中 | 中（管理アカウントへの到達者が統制を変えられる。変更の正本は CI） |
+| Testability | 低（アカウントが増える） | 中 | 中 | 高 | 低（plan が見ない段が入る） | 高 |
+| Contract Clarity | 中 | 中 | 中 | 中 | 中 | 高（統制の構成物が1つの root に揃う） |
+| Maintainability | 低 | 中 | 低 | 低（サービスの有効化が apply と衝突） | 低（1回だけ使う経路を保つ） | 高 |
+| Scope Control | 低（Shared Services アカウントを作る） | 中 | 中 | 中 | 中 | 高 |
 
 評価軸の定義は repository-wide/ADR-0101 (architecture-principles) を参照する。
 
@@ -59,14 +63,14 @@ AWS Security Reference Architecture（SRA）は、Identity Center の管理を S
 
 ## 保証範囲
 
-- 保証すること: 信頼アクセスの一覧を Terraform が書かないこと（決定5）
+- 保証すること: 決定5 の形のほかで信頼アクセスの一覧を書く plan が、CI を通らないこと（決定5）。bootstrap で人が当てる plan は、この検査を通らない
 - 保証しないこと: この usecase を管理アカウントの identity root のほかの root が呼ばないこと（決定1）。これを見る検査は無い
 - 保証しないこと: 管理アカウントの `organization_admin` を持つ人が、CI を通さずに Identity Center を変えること。SCP は管理アカウントに効かない
 - 保証しないこと: 決定3 の「`sts:AssumeRoot` を呼べる主体は break-glass の role に限る」を、管理アカウントの `organization_admin`（`AdministratorAccess`）を持つ人に対して保つこと。この限定は、CI の role の権限と、`organization_admin` の permission set の inline の Deny（organization-baseline/ADR-0204）で保つ。`AdministratorAccess` を持つ人は新しい IAM の主体を作って許可を与えれば越えられ、管理アカウントには SCP が効かない。Deny は誤操作を止めるもので、境界ではない
 
 ## 検証方法
 
-- 決定5: `conftest/plan/decl.json` の `inline_arguments` が `aws_organizations_organization` の `aws_service_access_principals` を書く変更を落とす（`plan.stateful_protection` の `PLAN-STATE-08`）
+- 決定5: `plan.stateful_protection` が、決定5 の形のほかで `aws_organizations_organization` の `aws_service_access_principals` を書く変更（`PLAN-STATE-08`）と、その形でない組織の作成（`PLAN-STATE-14`）を落とす。Unit Test が、作成のときの一覧を固定する。`conftest/hcl/resource_order` が、組織が GuardDuty の service-linked role に依存することを見る
 
 ## 影響
 
@@ -79,3 +83,4 @@ AWS Security Reference Architecture（SRA）は、Identity Center の管理を S
 - 2人目以降の人が日常の作業をし、主リージョンの障害の間も break-glass に頼らずに続ける必要が出たとき
 - Identity Center につなぐ AWS managed application を使い始めたとき（customer managed key への対応が条件になる）
 - identity source を外部 IdP にするとき（multi-Region では、IdP が複数の ACS URL を持てるかが効く）
+- AWS か Provider が、policy の種類の有効化を組織の作成から分けられるようにしたとき（決定5 の例外を外す）

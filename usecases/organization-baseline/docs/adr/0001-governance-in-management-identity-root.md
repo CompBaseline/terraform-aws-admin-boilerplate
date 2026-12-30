@@ -17,7 +17,7 @@ The AWS Security Reference Architecture (SRA) recommends delegating Identity Cen
 2. Do not delegate IAM Identity Center administration. Change permission sets and assignments only through Pull Requests and CI (the apply-identity role).
 3. Do not delegate centralized management of root credentials (`RootCredentialsManagement` and `RootSessions`). The only principal that can call `sts:AssumeRoot` is the management account's break-glass role (organization-baseline/ADR-0201).
 4. Place Identity Center in the same region as this use case's provider (`ap-northeast-1`), single-Region, with an AWS owned key. Enabling it and choosing the identity source are human procedures, and the use case reads the instance with a data source.
-5. Enable the organization's trusted access on the side of each service. This use case does not write `aws_service_access_principals` and ignores changes to it. It holds only the IAM trusted access, which centralized root credential management requires, with `aws_organizations_aws_service_access`.
+5. Enable the organization's trusted access on the side of each service. This use case ignores changes to `aws_service_access_principals`. The only time it writes this list is when it newly creates the organization declared to the Policy Test, in the management account's identity root, and the list then declares exactly `guardduty.amazonaws.com` and `inspector2.amazonaws.com`. Creating the organization also enables the GuardDuty and Inspector policy types, and AWS can refuse to enable a policy type before trusted access. Create the GuardDuty service-linked role before the organization: two AWS documents disagree on whether enabling trusted access creates that role, and creating it first avoids a name conflict in either case. As a separate resource (`aws_organizations_aws_service_access`), this use case holds only the IAM trusted access, which centralized root credential management requires.
 
 ## Alternatives considered
 
@@ -37,15 +37,19 @@ The management account needs a multi-Region customer managed key, and an error i
 
 `aws_service_access_principals` is authoritative. When a principal not in the list is enabled on the service side, the next apply removes it, and that service stops working in the organization. The AWS Organizations User Guide strongly recommends enabling trusted access on the side of the trusted service.
 
+### Option E: For a new organization, create it in two applies, or have a person create it
+
+Neither writes the list in Terraform. Splitting the first apply requires a tree without the policy types and a second change that adds them. Having a person create the organization requires importing it. Both add a manual step that no plan checks, and only a new organization needs it.
+
 ### Evaluation
 
-| Axis | Option A | Option B | Option C | Option D | Adopted |
-| --- | --- | --- | --- | --- | --- |
-| Security | Medium (governance splits across two accounts) | Low (paths to every account in an account with day-to-day work) | Medium (a key error locks everyone out) | Medium | Medium (anyone who reaches the management account can change governance; the canonical source of changes is CI) |
-| Testability | Low (more accounts) | Medium | Medium | High | High |
-| Contract Clarity | Medium | Medium | Medium | Medium | High (the governance components sit in one root) |
-| Maintainability | Low | Medium | Low | Low (enabling a service conflicts with apply) | High |
-| Scope Control | Low (creates a Shared Services account) | Medium | Medium | Medium | High |
+| Axis | Option A | Option B | Option C | Option D | Option E | Adopted |
+| --- | --- | --- | --- | --- | --- | --- |
+| Security | Medium (governance splits across two accounts) | Low (paths to every account in an account with day-to-day work) | Medium (a key error locks everyone out) | Medium | Medium | Medium (anyone who reaches the management account can change governance; the canonical source of changes is CI) |
+| Testability | Low (more accounts) | Medium | Medium | High | Low (a step no plan checks) | High |
+| Contract Clarity | Medium | Medium | Medium | Medium | Medium | High (the governance components sit in one root) |
+| Maintainability | Low | Medium | Low | Low (enabling a service conflicts with apply) | Low (a path used only once) | High |
+| Scope Control | Low (creates a Shared Services account) | Medium | Medium | Medium | Medium | High |
 
 See repository-wide/ADR-0101 (architecture-principles) for the definitions of the axes.
 
@@ -57,14 +61,14 @@ See repository-wide/ADR-0101 (architecture-principles) for the definitions of th
 
 ## Guarantee scope
 
-- Guaranteed: Terraform does not write the trusted access list (decision 5)
+- Guaranteed: a plan that writes the trusted access list outside the form of decision 5 does not pass CI (decision 5). The plan that a person applies in the bootstrap does not go through this check
 - Not guaranteed: no root other than the management account's identity root calls this use case (decision 1). No check looks at this
 - Not guaranteed: a person with `organization_admin` in the management account does not change Identity Center without going through CI. SCPs do not apply to the management account
 - Not guaranteed: decision 3's "the only principal that can call `sts:AssumeRoot` is the break-glass role" holds against a person with `organization_admin` (`AdministratorAccess`) in the management account. The restriction is kept by the CI roles' permissions and by the inline Deny on the `organization_admin` permission set (organization-baseline/ADR-0204). A person with `AdministratorAccess` can get past it by creating a new IAM principal and granting it permission, and SCPs do not apply to the management account. The Deny stops mistakes and is not a boundary
 
 ## Verification
 
-- Decision 5: `inline_arguments` in `conftest/plan/decl.json` rejects a change that writes `aws_service_access_principals` of `aws_organizations_organization` (`PLAN-STATE-08` in `plan.stateful_protection`)
+- Decision 5: `plan.stateful_protection` rejects a change that writes `aws_service_access_principals` of `aws_organizations_organization` outside the form of decision 5 (`PLAN-STATE-08`), and any creation of an organization that does not have that form (`PLAN-STATE-14`). The Unit Test fixes the list at creation. `conftest/hcl/resource_order` checks that the organization depends on the GuardDuty service-linked role
 
 ## Consequences
 
@@ -77,3 +81,4 @@ The management account's `organization_admin` and the break-glass role can chang
 - When a second or further person does day-to-day work and needs to continue during an outage of the primary region without relying on break-glass
 - When AWS managed applications connected to Identity Center start being used (support for customer managed keys becomes a condition)
 - When the identity source becomes an external IdP (with multi-Region, whether the IdP can hold multiple ACS URLs matters)
+- When AWS or the Provider lets a policy type be enabled separately from creating the organization (remove the exception of decision 5)
