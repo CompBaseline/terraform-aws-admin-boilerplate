@@ -219,8 +219,8 @@ func assertEntryWrites(t *testing.T) {
 		"sectool-macie-members":                      {"macie2 create-member"},
 		"sectool-retired-regions-check":              nil,
 		"sectool-retired-regions-disable":            {"guardduty delete-detector", "securityhub disable-security-hub"},
-
 		// sample:begin
+
 		"state-backend-output-key-versions": nil,
 		"state-backend-output-key-retire":   {"kms put-key-policy", "kms schedule-key-deletion", "kms delete-alias"},
 		// sample:end
@@ -295,8 +295,8 @@ func assertEntryNamedReads(t *testing.T) {
 		"audit-guardduty-replication-backfill":       {"s3api head-object"},
 		"audit-guardduty-replication-backfill-check": {"s3api head-object"},
 		"audit-guardduty-retire-drain-check":         {"s3api head-object"},
-
 		// sample:begin
+
 		"state-backend-output-key-versions": {"s3api head-object"},
 		"state-backend-output-key-retire":   {"s3api head-object"},
 		// sample:end

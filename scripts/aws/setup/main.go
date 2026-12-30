@@ -268,8 +268,8 @@ type deps struct {
 	sleep     func(time.Duration)
 	awsAs     func(env []string) awsFunc
 	nonce     func() string
-
 	// sample:begin
+
 	// readBackup・writeBackup は、払い出しの鍵の Key Policy の控えを retireBackupDir の下で読み書きする。
 	readBackup  func(string) ([]byte, bool, error)
 	writeBackup func(string, []byte) error
