@@ -198,6 +198,14 @@ func Test_placedRoot(t *testing.T) {
 	assert.Contains(t, joined(placedRoot(swap(t, complete, devRoot+"/main.tf", "service_state_keys", "other"), after, "dev")), "読めません")
 }
 
+func Test_ownRootFindings(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, ownRootFindings(stagedMainText, "dev"))
+	assert.Len(t, ownRootFindings(stagedMainText, "stg"), 2)
+	assert.Contains(t, joined(ownRootFindings(strings.Replace(stagedMainText, "= local.ops_ledger_key_lookup", "= true", 1), "dev")), "ops_ledger_key_lookup")
+}
+
 func Test_stagedMain(t *testing.T) {
 	t.Parallel()
 
@@ -208,6 +216,11 @@ func Test_stagedMain(t *testing.T) {
 	got, err = stagedMain(completeMain, nowIdentity, "log-archive")
 	require.NoError(t, err)
 	assert.Equal(t, strings.Replace(completeMain, "\"old\"", "\"now\"", 1), got)
+
+	// 道具は local を解いて写す。
+	got, err = stagedMain(completeMain, "locals {\n  repo = { owner = \"now\" }\n}\nmodule \"deployment_identity\" {\n  github = local.repo\n}\n", "dev")
+	require.NoError(t, err)
+	assert.Contains(t, got, `{ owner = "now" }`)
 
 	_, err = stagedMain(completeMain, "locals {}\n", "dev")
 	require.ErrorIs(t, err, errHCL)

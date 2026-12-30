@@ -175,6 +175,18 @@ func Test_runRows(t *testing.T) {
 			for _, r := range allRows() {
 				assert.Equal(t, 1, strings.Count(text, fmt.Sprintf("make setup-member-tree ENV=\"$TARGET\" STAGE=%d ", r.Stage)), "%s: %s", job, r)
 			}
+
+			// 段を作る step の条件が誤っていても、行は在り、job は成功する。
+			for stage, cond := range map[int]string{
+				1: "steps.tree.outputs.stage == 'complete'",
+				2: "steps.tree.outputs.stage == 'complete' && matrix.stage >= 2",
+				3: "steps.tree.outputs.stage == 'complete' && matrix.stage >= 3",
+			} {
+				before, _, _ := strings.Cut(text, fmt.Sprintf("STAGE=%d ", stage))
+				ifs := regexp.MustCompile(`(?m)^        if: (.*)$`).FindAllStringSubmatch(before, -1)
+				require.NotEmpty(t, ifs, job)
+				assert.Equal(t, cond, ifs[len(ifs)-1][1], "%s: 段%d", job, stage)
+			}
 		}
 
 		assert.Equal(t, 2, strings.Count(string(body), "\n      matrix:\n"))

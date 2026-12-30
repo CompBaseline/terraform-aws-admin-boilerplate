@@ -133,6 +133,27 @@ func placedRoot(complete, after tree, env string) []string {
 		}
 	}
 
+	return append(out, ownRootFindings(after[root+"/main.tf"], env)...)
+}
+
+// ownRootFindings は、identity root の main.tf が env のものでなければ返します。完成の木が誤っていれば、完成の木との照合は誤りごと通します。
+func ownRootFindings(src, env string) []string {
+	want := map[string]string{"module.state_backend env": `"` + env + `"`, "module.deployment_identity env": `"` + env + `"`}
+	if env != "log-archive" {
+		want["module.deployment_identity ops_ledger_key_lookup"] = "local.ops_ledger_key_lookup"
+	}
+
+	var out []string
+
+	for _, at := range slices.Sorted(maps.Keys(want)) {
+		block, name, _ := strings.Cut(at, " ")
+
+		got, err := argument(src, block, name)
+		if err != nil || got != want[at] {
+			out = append(out, fmt.Sprintf("env/%s/identity/main.tf: %s が %s ではありません（%s）", env, at, want[at], got))
+		}
+	}
+
 	return out
 }
 
@@ -141,6 +162,12 @@ func stagedMain(src, admin, env string) (string, error) {
 	repository, err := argument(admin, "module.deployment_identity", "github")
 	if err != nil {
 		return "", err
+	}
+
+	if name, ok := strings.CutPrefix(repository, "local."); ok {
+		if repository, err = localValue(admin, name); err != nil {
+			return "", err
+		}
 	}
 
 	edits := map[string]string{"module.deployment_identity github": repository}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
@@ -44,8 +45,11 @@ var allowedStages = map[memberStage]string{
 	{filesRoots, adminTemporary, marksBoth}:      "段3 まで",
 	{filesRoots, adminTemporary, marksNamed}:     "段3 まで（印を外した後）",
 	{filesRoots, adminTemporary, marksNone}:      "段3 まで（承認者も外した後）",
-	{filesRoots, adminRemoved, marksNone}:        "一時の module を手放す途中",
-	{filesRoots, adminNone, marksNone}:           "立ち上げを終えた",
+	// 承認者を外す順は、一時の module を手放す順と決まっていない。
+	{filesRoots, adminRemoved, marksNamed}: "一時の module を手放す途中（承認者が残る）",
+	{filesRoots, adminNone, marksNamed}:    "一時の module を手放した（承認者が残る）",
+	{filesRoots, adminRemoved, marksNone}:  "一時の module を手放す途中",
+	{filesRoots, adminNone, marksNone}:     "立ち上げを終えた",
 }
 
 var makeTarget = regexp.MustCompile(`(?m)^\.PHONY: (ci-\S+) ##`)
@@ -211,6 +215,10 @@ func presentRows(t tree, have map[string]bool) []string {
 
 	have["bringing_up_reviewers "+named] = true
 
+	if named != "" {
+		bad = append(bad, approverFindings(t[environmentsFile], named)...)
+	}
+
 	for _, d := range branches.Deploy {
 		have["デプロイブランチ "+d.Branch+"（"+d.Env+"）"] = true
 		have["bringing_up "+d.Env] = d.BringingUp
@@ -231,7 +239,29 @@ func presentRows(t tree, have map[string]bool) []string {
 		have["mock の plan "+r.Dir] = true
 	}
 
-	return nil
+	return bad
+}
+
+// approverFindings は、名指しの在る environment の組が、env の立ち上げの間の承認者の組（wantApprovers）と違えば返します。
+func approverFindings(src, env string) []string {
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(src), &rows); err != nil {
+		return []string{fmt.Sprintf("%s: 読めません: %v", environmentsFile, err)}
+	}
+
+	var want, got []string
+
+	for _, name := range wantApprovers {
+		want = append(want, env+strings.TrimPrefix(name, "admin"))
+	}
+
+	for _, r := range rows {
+		if _, on := r["bringing_up_reviewers"]; on {
+			got = append(got, fmt.Sprint(r["name"]))
+		}
+	}
+
+	return sameSet(env+" の承認者の付く environment", want, got)
 }
 
 // presentJobs は、workflow の job と、job の needs を集めます。

@@ -204,7 +204,7 @@ func foundationItems(env string) []string {
 func rootItems(env string) []string {
 	gate := workflowDir + "deploy-gate-" + env + ".yaml"
 	out := []string{
-		gate + " の job run-plan-" + env + "-identity", gate + " の job run-plan-" + env + "-workload",
+		gate + " の job detect-infra-code", gate + " の job run-plan-" + env + "-identity", gate + " の job run-plan-" + env + "-workload",
 		"mock の plan env/" + env + "/identity",
 		"make ci-reimport-" + env + "-workload", planGateFile + " の job call-terraform-plan-" + env,
 	}

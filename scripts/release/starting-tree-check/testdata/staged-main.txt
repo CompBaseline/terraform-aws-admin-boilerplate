@@ -1,10 +1,13 @@
 module "state_backend" {
   source            = "x"
+  env               = "dev"
   provision_service = false
 }
 
 module "deployment_identity" {
+  ops_ledger_key_lookup = local.ops_ledger_key_lookup
   source            = "x"
+  env               = "dev"
   provision_service = false
   github = {
     owner = "now"

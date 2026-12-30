@@ -107,6 +107,16 @@ func Test_memberFindings(t *testing.T) {
 		assert.Equal(t, []string{"log-archive: 段3 の組のうち、make ci-plan-log-archive-identity がありません"}, bad)
 	})
 
+	t.Run("段3 の後の途中の形は、承認者を外す順によらず通る", func(t *testing.T) {
+		t.Parallel()
+
+		for _, admin := range []string{adminTemporary, adminRemoved, adminNone} {
+			for _, marks := range []string{marksNamed, marksNone} {
+				assert.NotEmpty(t, allowedStages[memberStage{filesRoots, admin, marks}], "%s・%s", admin, marks)
+			}
+		}
+	})
+
 	t.Run("読めない宣言が在れば、段を述べずに落ちる", func(t *testing.T) {
 		t.Parallel()
 
@@ -227,7 +237,9 @@ func Test_presentRows(t *testing.T) {
 	}
 
 	have := map[string]bool{}
-	require.Empty(t, presentRows(files, have))
+
+	// 名指しが組の一部だけなので、読んだうえで所見になる。
+	assert.Contains(t, strings.Join(presentRows(files, have), "\n"), "dev-apply-identity がありません")
 
 	for _, item := range []string{
 		"デプロイブランチ develop（dev）", "bringing_up dev", "昇格の起点 prd", "environment dev-plan", "bringing_up_reviewers dev",
@@ -244,6 +256,21 @@ func Test_presentRows(t *testing.T) {
 		broken[f] = "{"
 		assert.NotEmpty(t, presentRows(broken, map[string]bool{}), f)
 	}
+}
+
+func Test_approverFindings(t *testing.T) {
+	t.Parallel()
+
+	rows := make([]string, 0, len(wantApprovers))
+	for _, name := range wantApprovers {
+		rows = append(rows, `{"name": "dev`+strings.TrimPrefix(name, "admin")+`", "bringing_up_reviewers": ["repository-owner"]}`)
+	}
+
+	all := func(rows []string) string { return "[" + strings.Join(rows, ",") + `, {"name": "dev-plan"}]` }
+
+	assert.Empty(t, approverFindings(all(rows), "dev"))
+	assert.NotEmpty(t, approverFindings(all(rows[1:]), "dev"))
+	assert.NotEmpty(t, approverFindings("{", "dev"))
 }
 
 func Test_presentJobs(t *testing.T) {
