@@ -23,9 +23,9 @@ const (
 var ErrDenied = xerrors.New("❌ 立ち上げを閉じたメンバーに、OrganizationAccountAccessRole を拒む SCP が付いていません")
 
 // CheckDenied は、管理アカウントの identity root の plan（JSON）で、立ち上げを閉じ終えたメンバーのどれにも、強い role を
-// 拒む SCP が既に付いていて、plan の後も付いたままか、plan の変更の全部がその付け直しであることを確かめる。閉じ終えたメンバーは、identity root を持ち、管理
-// アカウントの identity root に一時の module も removed block も残らない env。ほかの変更と一緒の付け直しは
-// 通さない —— 付いていないまま次の env を開けてしまう。返す文と誤りは env と件数だけを持つ。
+// 拒む SCP が既に付いていて、plan の後も付いたままか、plan の変更の全部がその付け直しであることを確かめる。閉じ終えた
+// メンバーは、identity root を持ち、管理アカウントの identity root に一時の module も removed block も残らない env。
+// ほかの変更と一緒の付け直しは通さない —— 付いていないまま次の env を開けてしまう。返す文と誤りは env と件数だけを持つ。
 func CheckDenied(fsys fs.FS, plan []byte, d Decl) ([]string, error) {
 	envs, err := memberEnvs(fsys, d.ManagementEnv)
 	if err != nil {

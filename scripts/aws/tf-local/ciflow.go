@@ -1254,7 +1254,7 @@ func ciRunBootstrapClose(s ciState, d deps, stdout io.Writer) (string, int, erro
 	}
 	if env == decl.ManagementEnv && s.Mode == ciModeApply {
 		// 当てる直前の plan では、削除と移動、SCP の付けの取り外しだけを見る。取り込みと順序は、同じ木の Pull Request の plan の入口が見たので、
-		// removed block も読まない。SCP がまだ付いていないことは落とさない —— 直し方が、この apply のやり直しである。
+		// removed block も読まない。SCP がまだ付いていないことは落とさない —— 付け直す変更も、この apply が当てる。
 		lines, err := runChecks(
 			func() ([]string, error) { return bootstrapclose.CheckMemberDelete(plan, decl) },
 			func() ([]string, error) { return bootstrapclose.CheckDeniedDelete(fsys, plan, decl) },
