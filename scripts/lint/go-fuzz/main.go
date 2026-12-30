@@ -110,15 +110,22 @@ func run(ctx context.Context, args []string, scripts string, tags []string, runG
 	return 0, nil
 }
 
+// minShare は、総枠を割った1つあたりの時間の下限。下回るまで対象が増えたら、総枠を増やすか対象を減らす。
+const minShare = 30 * time.Second
+
+// fuzzBudget は、対象1つあたりの時間を返す。explicit（-fuzztime を渡した）なら、総枠を超える時間を縮めずに落とす。
 func fuzzBudget(targets int, duration, total time.Duration, explicit bool) (time.Duration, error) {
 	if total == 0 || duration <= total/time.Duration(targets) {
 		return duration, nil
 	}
-	share := total / time.Duration(targets)
-	if explicit || share < time.Second {
+	if explicit {
 		return 0, xerrors.Wrapf(errBudget, "%d 個 × %s > %s", targets, duration, total)
 	}
-	return share.Truncate(time.Second), nil
+	share := (total / time.Duration(targets)).Truncate(time.Second)
+	if share < minShare {
+		return 0, xerrors.Wrapf(errBudget, "%s を %d 個に割ると1つあたり %s で、下限の %s を下回ります", total, targets, share, minShare)
+	}
+	return share, nil
 }
 
 // discover は、scripts の下の `*_test.go` から fuzz の対象を、package と名前の順に返します。testdata と、名前が `.` か
