@@ -301,6 +301,18 @@ deny contains msg if {
 	msg := sprintf("[PLAN-SBW-00] %sstate Bucket の Bucket Policy %q が入力にありません。address が変わったなら data.policy_plan.state_backend を直してください", [lib.instance_tag(i), declared(i, "bucket_policy")])
 }
 
+# 作成の plan が免じるのは、決まらない本文だけ。決まっているのに読めない本文は、どの規則も読まない。
+deny contains msg if {
+	some i in lib.instances
+	creating(i)
+	some d in lib.documents
+	d.address == declared(i, "bucket_policy")
+	lib.in_root(d.path, i)
+	not lib.unknown(d)
+	not lib.parsed(d)
+	msg := sprintf("[PLAN-SBW-00] %sstate Bucket の Bucket Policy %q の本文が決まっているのに、JSON の文書として読めません", [lib.instance_tag(i), d.address])
+}
+
 deny contains msg if {
 	some i in lib.instances
 	declared_raw("key_policy") != ""
@@ -876,11 +888,16 @@ deny contains msg if {
 # 突き合わせは止め、決まる policy は見る。
 deny contains msg if {
 	some i in lib.instances
-	not creating(i)
 	some name in key_object_names
 	some d in iam_documents(i, name)
+	not iam_pending(i, d)
 	not lib.parsed(d)
 	msg := sprintf("[PLAN-SBW-10] %s%s: %s の IAM の policy %s が plan で決まらないか、JSON の文書として読めません", [lib.instance_tag(i), d.path, name, d.address])
+}
+
+iam_pending(i, d) if {
+	creating(i)
+	lib.unknown(d)
 }
 
 iam_readable(i, name) if {
