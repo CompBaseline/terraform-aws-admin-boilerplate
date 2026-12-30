@@ -3,8 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -328,22 +327,42 @@ func Test_placeDelivery(t *testing.T) {
 	})
 
 	for name, file := range map[string]string{"ruleset": rulesetDir + "develop.json", "workflow": workflowDir + "deploy-gate-dev.yaml", "ブランチの宣言": branchesFile} {
-		t.Run("完成の木に "+name+" が無ければ誤りを返す", func(t *testing.T) {
+		t.Run("完成の木の "+name+" を読めなければ、その誤りを返す", func(t *testing.T) {
 			t.Parallel()
 
-			tr, _ := openedStage(t, "dev", "log-archive")
-			files := foundationFiles()
-			delete(files, file)
+			tr, complete := openedStage(t, "dev", "log-archive")
+			git := tr.git
+			tr.git = func(args ...string) (string, error) {
+				if slices.Contains(args, complete+":"+file) {
+					return "", assert.AnError
+				}
 
-			for f := range files {
-				require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(tr.root, f)), 0o750))
+				return git(args...)
 			}
 
-			writeAll(t, tr.root, files)
-			_ = os.Remove(filepath.Join(tr.root, file))
-			commitAll(t, tr.root)
+			require.ErrorIs(t, placeDelivery(tr, complete, "dev", "develop"), assert.AnError)
+		})
+	}
+}
 
-			require.Error(t, placeDelivery(tr, head(t, tr.root), "dev", "develop"))
+func Test_rootSource_asserted(t *testing.T) {
+	t.Parallel()
+
+	line := `condition = a == ["dev"]`
+
+	for name, c := range map[string]struct {
+		src  string
+		want int
+	}{
+		"run の assert を数える":      {"run \"a\" {\n  assert {\n    " + line + "\n  }\n  assert {\n    " + line + "\n  }\n}\n", 2},
+		"コメントは数えない":              {"run \"a\" {\n  assert {\n    # " + line + "\n    condition = true\n  }\n}\n", 0},
+		"assert でない block は数えない": {"run \"a\" {\n  other {\n    " + line + "\n  }\n}\n", 0},
+		"run の外は数えない":            {"check \"a\" {\n  assert {\n    " + line + "\n  }\n}\n", 0},
+		"condition が無ければ数えない":    {"run \"a\" {\n  assert {}\n}\n", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, source(t, c.src).asserted(line))
 		})
 	}
 }
@@ -351,14 +370,24 @@ func Test_placeDelivery(t *testing.T) {
 func Test_openedProblems(t *testing.T) {
 	t.Parallel()
 
+	asserting := func(line string) string { return "run \"a\" {\n  assert {\n    " + line + "\n  }\n}\n" }
+
+	t.Run("HCL を読めなければ誤りを返す", func(t *testing.T) {
+		t.Parallel()
+		_, err := openedProblems(opened(t, map[string]string{adminImportsTest: "run \"", expectedPlanFile: "\n"}), "dev")
+		require.Error(t, err)
+	})
+
 	for name, c := range map[string]struct {
 		imports, expected string
 		want              []string
 	}{
-		"段1 を終えていれば所見が無い": {openedCondition("dev"), "", nil},
-		"テストが閉じたまま":       {closedCondition, "", []string{adminImportsTest}},
-		"期待値に行が残っている":     {openedCondition("dev"), deniedBootstrap("dev") + "\n", []string{expectedPlanFile}},
-		"ほかの env の行は数えない": {openedCondition("dev"), deniedBootstrap("stg") + "\n", nil},
+		"段1 を終えていれば所見が無い": {asserting(openedCondition("dev")), "", nil},
+		"テストが閉じたまま":       {asserting(closedCondition), "", []string{adminImportsTest}},
+		"条件がコメントにだけ残る":    {asserting("# " + openedCondition("dev") + "\ncondition = true"), "", []string{adminImportsTest}},
+		"同じ条件が2つ在る":       {asserting(openedCondition("dev")) + asserting(openedCondition("dev")), "", []string{adminImportsTest}},
+		"期待値に行が残っている":     {asserting(openedCondition("dev")), deniedBootstrap("dev") + "\n", []string{expectedPlanFile}},
+		"ほかの env の行は数えない": {asserting(openedCondition("dev")), deniedBootstrap("stg") + "\n", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

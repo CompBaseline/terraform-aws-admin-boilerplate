@@ -225,6 +225,26 @@ func placeDelivery(t *tree, complete, env, branch string) error {
 	return t.create(workflowDir+gateFile(env), gate)
 }
 
+// asserted は、run の assert のうち、condition の行が line と同じものの数です。コメントの中の行は数えません。
+func (r rootSource) asserted(line string) int {
+	_, want, _ := strings.Cut(line, "= ")
+	n := 0
+
+	for _, run := range r.body.Blocks {
+		if run.Type != "run" {
+			continue
+		}
+
+		for _, b := range run.Body.Blocks {
+			if a := b.Body.Attributes["condition"]; b.Type == "assert" && a != nil && r.text(a.Expr) == want {
+				n++
+			}
+		}
+	}
+
+	return n
+}
+
 // openedProblems は、env のアカウントを立ち上げに入れる段1 の変更のうち、木に無いものを返します。
 func openedProblems(t *tree, env string) ([]string, error) {
 	var bad []string
@@ -234,7 +254,12 @@ func openedProblems(t *tree, env string) ([]string, error) {
 		return nil, err
 	}
 
-	if !strings.Contains(imports, openedCondition(env)) {
+	r, err := readSource(imports)
+	if err != nil {
+		return nil, err
+	}
+
+	if r.asserted(openedCondition(env)) != 1 {
 		bad = append(bad, fmt.Sprintf("%s が、立ち上げの中のアカウントを %s だけと見ていません。段1 を先に終えてください", adminImportsTest, env))
 	}
 

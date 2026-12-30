@@ -21,8 +21,8 @@ const (
 )
 
 var (
-	managementMock = regexp.MustCompile(`master_account_id\s*=\s*"([0-9]{12})"`)
-	memberARN      = regexp.MustCompile(`^arn:[^:]+:organizations::[0-9]{12}:account/o-[a-z0-9]+/([0-9]{12})$`)
+	accountID = regexp.MustCompile(`^[0-9]{12}$`)
+	memberARN = regexp.MustCompile(`^arn:[^:]+:organizations::[0-9]{12}:account/o-[a-z0-9]+/([0-9]{12})$`)
 )
 
 // mockAccounts は、管理アカウントの root のテストが使う、例のアカウントです。
@@ -31,12 +31,12 @@ type mockAccounts struct{ management, member, memberARN string }
 // mockIDs は、管理アカウントの root のテスト test から、管理アカウントの ID と、run accountsRun が env のアカウントに与える ID と ARN を返します。
 // mock が違う ID を返すと、アカウントを比べる precondition が落ちます。
 func mockIDs(test, env string) (mockAccounts, error) {
-	m := managementMock.FindStringSubmatch(test)
-	if m == nil {
-		return mockAccounts{}, xerrors.Wrapf(errShape, "%s の mock に管理アカウントの ID がありません", adminImportsTest)
+	r, err := readSource(test)
+	if err != nil {
+		return mockAccounts{}, err
 	}
 
-	r, err := readSource(test)
+	management, err := managementID(r.body.Blocks)
 	if err != nil {
 		return mockAccounts{}, err
 	}
@@ -59,12 +59,36 @@ func mockIDs(test, env string) (mockAccounts, error) {
 		return mockAccounts{}, err
 	}
 
-	id, arn := overriddenAccount(override)
-	if found := memberARN.FindStringSubmatch(arn); found == nil || found[1] != id || id == m[1] {
+	id, arn := constant(override, "values", "id"), constant(override, "values", "arn")
+	if found := memberARN.FindStringSubmatch(arn); found == nil || found[1] != id || id == management {
 		return mockAccounts{}, xerrors.Wrapf(errShape, "run %s の %s の ID %q と ARN %q が、メンバーのアカウントの組ではありません", accountsRun, target, id, arn)
 	}
 
-	return mockAccounts{management: m[1], member: id, memberARN: arn}, nil
+	return mockAccounts{management: management, member: id, memberARN: arn}, nil
+}
+
+// managementID は、別名の無い mock_provider "aws" の組織が返す、管理アカウントの ID です。
+func managementID(blocks hclsyntax.Blocks) (string, error) {
+	provider, err := one(blocks, "別名の無い mock_provider \"aws\"", func(b *hclsyntax.Block) bool {
+		return b.Type == "mock_provider" && slices.Equal(b.Labels, []string{"aws"}) && b.Body.Attributes["alias"] == nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	organization, err := one(provider.Body.Blocks, "組織の mock_resource", func(b *hclsyntax.Block) bool {
+		return b.Type == "mock_resource" && slices.Equal(b.Labels, []string{"aws_organizations_organization"})
+	})
+	if err != nil {
+		return "", err
+	}
+
+	id := constant(organization, "defaults", "master_account_id")
+	if !accountID.MatchString(id) {
+		return "", xerrors.Wrapf(errShape, "%s の組織の mock の master_account_id %q が、アカウントの ID ではありません", adminImportsTest, id)
+	}
+
+	return id, nil
 }
 
 // memberAccount は、env のアカウントの resource のアドレスです。
@@ -89,32 +113,24 @@ func one(blocks hclsyntax.Blocks, name string, keep func(*hclsyntax.Block) bool)
 	return hits[0], nil
 }
 
-// overriddenAccount は、アカウントの差し替え b の id と arn です。文字列の定数でなければ空。
-func overriddenAccount(b *hclsyntax.Block) (id, arn string) {
-	a := b.Body.Attributes["values"]
+// constant は、b の属性 attr の object が key に持つ文字列です。定数の文字列でなければ空。
+func constant(b *hclsyntax.Block, attr, key string) string {
+	a := b.Body.Attributes[attr]
 	if a == nil {
-		return "", ""
+		return ""
 	}
 
 	v, diags := a.Expr.Value(nil)
-	if diags.HasErrors() || !v.Type().IsObjectType() {
-		return "", ""
+	if diags.HasErrors() || !v.Type().IsObjectType() || !v.Type().HasAttribute(key) {
+		return ""
 	}
 
-	read := func(name string) string {
-		if !v.Type().HasAttribute(name) {
-			return ""
-		}
-
-		s := v.GetAttr(name)
-		if s.Type() != cty.String || s.IsNull() {
-			return ""
-		}
-
-		return s.AsString()
+	s := v.GetAttr(key)
+	if s.Type() != cty.String || s.IsNull() {
+		return ""
 	}
 
-	return read("id"), read("arn")
+	return s.AsString()
 }
 
 // openMockedOutput は、run withoutCenterRun が差し替える出力の、空の bootstrapping_account_ids に env のアカウントを入れます。

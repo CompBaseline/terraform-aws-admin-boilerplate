@@ -185,7 +185,7 @@ which the comparison of the changed files enforces, and the job `policy` runs th
 `starting-tree.yaml` is not required (`required: false` in `checks.json`), because it repeats the longest checks on a second tree. This gives up three things.
 
 - **It does not stop a merge.** On a Pull Request where it ran, do not merge until it has completed with success on the last head. `make ci-verdict` does not read it, so look at it separately
-- **It runs only for the paths in `checks.json`.** A change to a use case or a Policy that breaks only the starting tree is not noticed on its Pull Request. The same holds for a Rego test that reads a real value of `conftest/plan/decl.json`: it passes there and fails here, at the next run. `workflow_dispatch` runs it on any ref
+- **It runs only for the paths in `checks.json`.** A change to a use case or a Policy that breaks only the starting tree is not noticed on its Pull Request. The same holds for a Rego test that reads a real value of `conftest/plan/decl.json`: it passes there and fails here, at the next run. The same holds for a change to a file that stage 2 copies from the complete tree (`deploy-gate-<env>.yaml`, the rulesets, `branches.json`, `environments.json`, `egress.toml`): where its shape is one the tool does not know, the tool stops without writing. `workflow_dispatch` runs it on any ref
 - **The Rego tests do not run on the starting tree without those values.** They run on the starting tree with the values, and on the complete tree without them
 
 ### Path to deploy branches

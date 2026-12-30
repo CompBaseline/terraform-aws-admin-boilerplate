@@ -22,7 +22,7 @@ setup-member-tree: export MEMBER_TREE_COMPLETE = $(call literal_value,COMPLETE)
 setup-member-tree: export MEMBER_TREE_SEEN = $(call literal_value,SEEN)
 setup-member-tree:
 	@$(call RUN_SCRIPT,release/starting-tree,"$$@") starting-tree stage -env "$$MEMBER_TREE_ENV" -stage "$$MEMBER_TREE_STAGE" -complete "$$MEMBER_TREE_COMPLETE" -seen "$$MEMBER_TREE_SEEN"$(if $(filter 1,$(CONFIRMED)), -confirmed,)$(if $(DRY_RUN), -dry-run,)
-	@$(if $(filter 2,$(STAGE)),$(if $(DRY_RUN),,$(MAKE) -j1 --no-print-directory tf-fmt $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED)))
+	@$(if $(filter 2,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env/admin/identity && $(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
 
 .PHONY: starting-tree-placed ## [CI] 完成の木から、メンバーの環境（KEEP=<env,...>。空なら無し）を置き終えた途中の木を作って、生成物を作り直す。段の検査の入力に使う
 starting-tree-placed: export STARTING_TREE_KEEP = $(call literal_value,KEEP)

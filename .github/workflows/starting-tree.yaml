@@ -825,6 +825,8 @@ jobs:
           } | sort)
           got=$(git diff --cached HEAD --no-renames --name-status | sort)
           if [ "$got" != "$want" ]; then echo "::error::変わったファイルが、段2 のものではありません"; diff <(echo "$want") <(echo "$got") || true; exit 1; fi
+          # mode だけの変更は、上の一覧に出ない。
+          if git diff --cached HEAD --no-renames --summary | grep -v '^ create mode 100644 '; then echo "::error::ファイルの mode が、段2 のものではありません"; exit 1; fi
           # 末尾の行に区切りのカンマが付くだけの変更は、消えた行に数えない。
           removed=$(git diff --cached HEAD --no-renames --no-ext-diff --no-color --unified=0 | grep '^-' | grep -v '^---' | cut -c2- | while IFS= read -r line; do
             grep -qxF -- "${line}," .github/settings/branches.json || printf '%s\n' "$line"

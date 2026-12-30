@@ -368,15 +368,16 @@ func leftover(b *hclsyntax.Block) string {
 	}
 
 	for _, env := range pendingenvs.Members() {
-		name := strings.ReplaceAll(env, "-", "_")
-
 		if b.Type == "module" && len(b.Labels) == 1 && slices.Contains(temporaryModules(env), "module."+b.Labels[0]) {
 			return "module." + b.Labels[0]
 		}
 
 		if a, ok := b.Body.Attributes["alias"]; ok && b.Type == "provider" {
-			if v, diags := a.Expr.Value(nil); !diags.HasErrors() && v.RawEquals(cty.StringVal(name)) {
-				return "provider の alias " + name
+			// 段2 は env の名前のまま置く。人が識別子の形で書いたものも残りとみなす。
+			for _, name := range []string{env, identifier(env)} {
+				if v, diags := a.Expr.Value(nil); !diags.HasErrors() && v.RawEquals(cty.StringVal(name)) {
+					return "provider の alias " + name
+				}
 			}
 		}
 	}

@@ -83,22 +83,53 @@ func Test_one(t *testing.T) {
 	}
 }
 
-func Test_overriddenAccount(t *testing.T) {
+func Test_managementID(t *testing.T) {
 	t.Parallel()
 
-	for name, c := range map[string]struct{ values, id, arn string }{
-		"両方を読む":         {`values = { id = "a", arn = "b" }`, "a", "b"},
-		"無い鍵は空":         {`values = { id = "a" }`, "a", ""},
-		"文字列でない値は空":     {`values = { id = 1, arn = null }`, "", ""},
-		"object でなければ空": {`values = "a"`, "", ""},
-		"values が無ければ空": {``, "", ""},
+	organization := func(id string) string {
+		return "  mock_resource \"aws_organizations_organization\" {\n    defaults = { master_account_id = \"" + id + "\" }\n  }\n"
+	}
+	provider := func(body string) string { return "mock_provider \"aws\" {\n" + body + "}\n" }
+	other := provider("  alias = \"x\"\n" + organization("999999999999"))
+
+	t.Run("コメントと別名の provider の ID は読まない", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := managementID(source(t, "# master_account_id = \"888888888888\"\n"+other+provider(organization("123456789012"))).body.Blocks)
+		require.NoError(t, err)
+		assert.Equal(t, "123456789012", got)
+	})
+
+	for name, src := range map[string]string{
+		"別名の無い provider が無い": other,
+		"組織の mock が無い":       provider(""),
+		"組織の mock が2つ在る":     provider(organization("123456789012") + organization("123456789012")),
+		"ID の形でない":           provider(organization("1234")),
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+
+			_, err := managementID(source(t, src).body.Blocks)
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}
+
+func Test_constant(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct{ values, want string }{
+		"文字列を読む":        {`values = { id = "a", arn = "b" }`, "a"},
+		"無い鍵は空":         {`values = { arn = "b" }`, ""},
+		"文字列でない値は空":     {`values = { id = 1 }`, ""},
+		"null は空":       {`values = { id = null }`, ""},
+		"object でなければ空": {`values = "a"`, ""},
+		"定数として読めなければ空":  {`values = { id = local.x }`, ""},
+		"属性が無ければ空":      {``, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-
-			id, arn := overriddenAccount(source(t, "override_resource {\n"+c.values+"\n}\n").body.Blocks[0])
-			assert.Equal(t, c.id, id)
-			assert.Equal(t, c.arn, arn)
+			assert.Equal(t, c.want, constant(source(t, "override_resource {\n"+c.values+"\n}\n").body.Blocks[0], "values", "id"))
 		})
 	}
 }

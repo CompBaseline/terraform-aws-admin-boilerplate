@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -167,7 +168,17 @@ func stageArgs(args []string) (stageOptions, error) {
 	fset := flag.NewFlagSet("stage", flag.ContinueOnError)
 	fset.SetOutput(io.Discard)
 	fset.StringVar(&o.env, "env", "", "")
-	fset.IntVar(&o.stage, "stage", 0, "")
+	// make は段の番号を字のまま比べるので、同じ数の別の書き方（02 など）は受けない。
+	fset.Func("stage", "", func(s string) error {
+		n, err := strconv.Atoi(s)
+		if err != nil || strconv.Itoa(n) != s {
+			return errUsage
+		}
+
+		o.stage = n
+
+		return nil
+	})
 	fset.StringVar(&o.complete, "complete", "", "")
 	fset.StringVar(&o.seen, "seen", "", "")
 	fset.BoolVar(&o.dry, "dry-run", false, "")

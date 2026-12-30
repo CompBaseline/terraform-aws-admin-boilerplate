@@ -198,7 +198,7 @@ func Test_stageArgs(t *testing.T) {
 		assert.Equal(t, stageOptions{env: "dev", stage: 1, complete: "c", dry: true}, got)
 	})
 
-	for _, args := range [][]string{{"-stage", ""}, {"-stage", "x"}, {"-z"}, {"-env", "dev", "x"}} {
+	for _, args := range [][]string{{"-stage", ""}, {"-stage", "x"}, {"-stage", "02"}, {"-stage", "+2"}, {"-stage", "0x2"}, {"-z"}, {"-env", "dev", "x"}} {
 		t.Run("引数 "+strings.Join(args, " ")+" は使い方を返す", func(t *testing.T) {
 			t.Parallel()
 			_, err := stageArgs(args)

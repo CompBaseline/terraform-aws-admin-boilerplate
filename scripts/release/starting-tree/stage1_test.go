@@ -508,6 +508,7 @@ func Test_identityProblems(t *testing.T) {
 		"Identity Center が無効の間":      {replaced(adminIdentity, "identity_center_enabled = true", "identity_center_enabled = false"), "identity_center_enabled"},
 		"実行者の名前が残る間":                 {replaced(adminIdentity, executorKey+" = null", executorKey+` = "x"`), executorKey},
 		"別のファイルに一時の module が残る木":     {appended(adminIdentityDir+"bringup.tf", "module \"state_backend_log_archive\" {}\n"), "module.state_backend_log_archive"},
+		"段2 の置いた provider が残る木":      {appended(adminProvidersFile, fill(memberProviderText, map[string]string{"e": "log-archive", "p": "x", "r": "\"a\""})), "alias log-archive"},
 		"main.tf に一時の provider が残る木": {appended(adminIdentity, "provider \"aws\" {\n  alias = \"log_archive\"\n}\n"), "alias log_archive"},
 	})
 }
