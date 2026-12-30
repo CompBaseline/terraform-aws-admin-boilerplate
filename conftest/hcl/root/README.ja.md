@@ -51,6 +51,7 @@ Rego のテスト（`root-verify`）と、`scripts/terraform/hcl-input`・`scrip
 | `RT501` | コスト配分タグを有効にする入力（宣言 `cost_allocation_tag`）が、どこかの root で正しくない。権限を付ける usecase（identity root）か resource を作る usecase（workload root）の呼び出しが、入力を、参照や関数の呼び出しを含まない `true` か `false` で渡していない。管理アカウントの外で `true` である。管理アカウントの workload root が `true` を渡すのに、identity root が渡していない。管理アカウントの identity root か workload root が無いか、それぞれの usecase をちょうど1回呼んでいない（一時の module と、初めの木でまだ呼ばない `resource` の usecase の扱いは「立ち上げの終わっていない env」のとおり）。一時の module が `true` を渡す。`pending_envs` が在る間に、管理アカウントの workload root が `resource` の usecase を呼ぶのに、その `except` に残っている（[finops/ADR-0002](../../../usecases/finops/docs/adr/0002-separate-service-costs-by-one-tag-key.md) 決定6・7）。identity root だけが `true` の組は通す。有効にする前と終えた後の形であり、置き去りになったかをソースから見分けられない | `true` か `false` を直に書く。[`docs/setup/finops.md`](../../../docs/setup/finops.md) の順に従う |
 | `RT601` | 宣言 `pending_envs` が在る間に、名指した env が「立ち上げの終わっていない env」のどの段にも無い。2つの root の片方だけが在るか、両方在って `bootstrapping` に無い。または、管理アカウントの identity root が organization-baseline に渡す `bootstrapping` が、参照や関数の呼び出しを含まない、`pending_envs` の env のちょうど1つの配列でないか、その呼び出しに `count` か `for_each` が在る | 2つの root を同じ変更で足す。終わった env は `pending_envs` から外し、残りが無ければ鍵ごと消す |
 | `RT602` | 管理アカウントの identity root で、「立ち上げの初めにだけ許す値」の2つの local のどちらかが、ちょうど1回定義されていない（Terraform が構成として読まないファイルの定義は数えない）か、値がその種類でない（`identity_center_enabled` は真偽、`bootstrap_executor_user_name` は `null` か文字列。参照や関数の呼び出しを含む値はどちらでもない）。または、その節が許さない木で、立ち上げの値を持つ | メンバーの最初の root を足す前に、`identity_center_enabled` を `true` に、`bootstrap_executor_user_name` を `null` にする |
+| `RT603` | 管理アカウントの identity root が「1度に1つの env」を破る。`bootstrapping` に2つ以上の env が在る、または `removed` block が残るまま env が1つでも在る。`removed` block が2つ以上の env を手放す。宣言に `pending_envs` が無いのに、`bootstrapping` が空の配列のリテラルでない。メンバーのアカウントへ入る provider が、その env の一時の module も `removed` block も無いまま残る、または `removed` block と並んで `assume_role` を持つ | 前の env を閉じ、その片付けを終えてから次を開く。provider を消す |
 | `RT201` | root の backend が1つでない、`backend.tf` に無い、`s3` でない、`cloud` block が在る | root の `backend.tf` に `backend "s3"` を1つ置く |
 | `RT202` | backend の `key` が決定7 の値（identity root は `identity/terraform.tfstate`、workload root は `workload/terraform.tfstate`）のリテラルでない | 決定7 の値を書く |
 | `RT203` | `use_lockfile` が真偽値のリテラル `true` でない（無い、`false`、文字列、式）（決定8） | `use_lockfile = true` を書く |
@@ -146,6 +147,19 @@ ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに
 - **揃った1組**: env は、2つの usecase の `removed` block を1つずつ持ち、一時の module を同時に持たない
 - **ここでは見ないこと**: 払い出しの始まった env に `removed` block か一時の module を置き直した木は、始まる前の木と見分けがつかない。
   払い出したものを消す plan は、`plan.stateful_protection` の `PLAN-STATE-12` が落とす
+
+## 1度に1つの env
+
+`OrganizationAccountAccessRole` を拒む SCP は、`bootstrapping` に在るアカウントには付かない。閉じ切っていない env を残したまま次の env を立ち上げると、その道が開いたままになるので、`RT603` が下の順を求める。
+
+| 段 | `bootstrapping` | `removed` block | その env の provider |
+| --- | --- | --- | --- |
+| 最初の env の前と、2つの env の間 | 空 | 無い | 無い |
+| 開始と引き渡し中 | その env | 無い | 初めは無く、後に `assume_role` を持つ |
+| 閉じた | 空 | その env のもの | `assume_role` を持たない |
+
+- provider は `alias` で見つける。env の名前か、その `-` を `_` に替えた名前。Terraform が構成として読まないファイルの provider は数えず、`removed` block はどれも数える
+- **ここでは見ないこと**: SCP が本当に付いているか。段 `ci-bootstrap-close` が、管理アカウントの identity root の plan で確かめる
 
 ## 取り込みが働く間
 

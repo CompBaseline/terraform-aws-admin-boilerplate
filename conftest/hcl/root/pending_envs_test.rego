@@ -168,11 +168,8 @@ stages := {
 	"security の開始": {"doc": stage({"placed": ["log-archive"], "boot": ["security"], "temps": ["security"]}), "decl": pending_decl(["dev", "prd", "security", "stg"])},
 	"security の引き渡し中": {"doc": stage({"placed": ["log-archive", "security"], "boot": ["security"], "temps": ["security"]}), "decl": pending_decl(["dev", "prd", "security", "stg"])},
 	"dev の引き渡し中": {"doc": stage({"placed": ["dev", "log-archive", "security"], "boot": ["dev"], "temps": ["dev"]}), "decl": pending_decl(["dev", "prd", "stg"])},
-	"2つの env の開始": {"doc": stage({"placed": ["dev", "log-archive", "security"], "boot": ["prd", "stg"], "temps": ["prd", "stg"]}), "decl": pending_decl(["prd", "stg"])},
 	"prd の引き渡し中": {"doc": prd_handover, "decl": pending_decl(["prd"])},
 	"prd を閉じて鍵を消した木": {"doc": stage({"placed": members, "removed": ["prd"]}), "decl": full_decl},
-	"prd と stg を同時に閉じた木": {"doc": stage({"placed": members, "removed": ["prd", "stg"]}), "decl": full_decl},
-	"dev を閉じて stg を引き渡し中": {"doc": stage({"placed": members, "removed": ["dev"], "boot": ["stg"], "temps": ["stg"]}), "decl": pending_decl(["stg"])},
 	"完成の木": {"doc": complete, "decl": full_decl},
 }
 
@@ -425,14 +422,18 @@ stray_msg(file, name) := sprintf("RT402 [払い出しの名前の出所] %s の 
 
 temporary_msg(e, got) := sprintf("RT402 [払い出しの名前の出所] env/admin/identity が、立ち上げ中の %s の一時の module の組（[\"deployment-identity\", \"state-backend\"] の <usecase>_<env>。env はリテラル、count・for_each 無し）を持ちません（在るのは %v）。立ち上げが終わったなら bootstrapping と宣言 pending_envs から外す", [e, got])
 
+opened_without_pending := "RT603 [立ち上げの順] 宣言 pending_envs が無いのに、env/admin/identity が organization-baseline に渡す bootstrapping が、ちょうど1つの count・for_each の無い呼び出しの、空の配列のリテラルではありません → 立ち上げる env が在るなら宣言 pending_envs に書く"
+
+opened_with_removed := `RT603 [立ち上げの順] env/admin/identity に removed（2 件）が残ったまま、bootstrapping が ["prd"] です → removed を手放した env の片付けを先に終える`
+
 test_RT402_deny_temporary_module_without_pending if {
 	doc := stage({"placed": members, "boot": ["prd"], "temps": ["prd"], "provisioned": ["prd"]})
-	pending_denies(doc, full_decl) == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), "RT501 [コスト配分タグの入力] 管理アカウントの root env/admin/identity が usecases/deployment-identity を 2 回呼びます（1回を期待。宣言 cost_allocation_tag）"}
+	pending_denies(doc, full_decl) == {own_calls("state-backend", 2), own_calls("deployment-identity", 2), "RT501 [コスト配分タグの入力] 管理アカウントの root env/admin/identity が usecases/deployment-identity を 2 回呼びます（1回を期待。宣言 cost_allocation_tag）", opened_without_pending}
 }
 
 test_RT402_deny_listed_without_temporary_module if {
 	doc := stage({"placed": members, "boot": ["prd"], "removed": ["prd"]})
-	pending_denies(doc, pending_decl(["prd"])) == {temporary_msg("prd", [])}
+	pending_denies(doc, pending_decl(["prd"])) == {temporary_msg("prd", []), opened_with_removed}
 }
 
 test_RT402_deny_one_temporary_module if {
@@ -709,9 +710,9 @@ test_RT402_deny_duplicated_removed if {
 
 test_RT402_deny_removed_with_temporary_modules if {
 	doc := stage({"placed": members, "boot": ["prd"], "temps": ["prd"], "removed": ["prd"]})
-	pending_denies(doc, pending_decl(["prd"])) == {held_msg("prd", ["deployment_identity_prd", "state_backend_prd"])}
+	pending_denies(doc, pending_decl(["prd"])) == {held_msg("prd", ["deployment_identity_prd", "state_backend_prd"]), opened_with_removed}
 	one := without_module(doc, prd_bootstrap, "deployment_identity_prd")
-	pending_denies(one, pending_decl(["prd"])) == {temporary_msg("prd", ["state-backend"]), held_msg("prd", ["state_backend_prd"])}
+	pending_denies(one, pending_decl(["prd"])) == {temporary_msg("prd", ["state-backend"]), held_msg("prd", ["state_backend_prd"]), opened_with_removed}
 }
 
 # メンバーの root に同じ名前の呼び出しが在っても、管理アカウントの一時の module とは数えない。

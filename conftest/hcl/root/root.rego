@@ -521,6 +521,69 @@ deny contains msg if {
 	msg := sprintf("RT601 [立ち上げの段] %s は root が在り bootstrapping にありません。立ち上げが終わっているので、宣言 pending_envs から外す", [e])
 }
 
+# --- 前の env の立ち上げを閉じ終えるまで、次の env を開かない ---
+#
+# 立ち上げの中のアカウントには、OrganizationAccountAccessRole を拒む SCP が付かない。閉じ忘れた env を残したまま次を開くと、その道が
+# 残る。RT601 と RT402 は env ごとの形だけを見るので、env の間の順はここで見る。
+
+deny contains msg if {
+	hcl.input_ok
+	count({e | some e in bootstrapping_value}) > 1
+	msg := sprintf("RT603 [立ち上げの順] %s の bootstrapping に %d 個の env が在ります（%v）。立ち上げるのは1度に1つの env だけです → 前の env を閉じてから次を開く", [management_identity, count({e | some e in bootstrapping_value}), sort(bootstrapping_value)])
+}
+
+deny contains msg if {
+	hcl.input_ok
+	count(closing_blocks) > 0
+	count(bootstrapping_value) > 0
+	msg := sprintf("RT603 [立ち上げの順] %s に removed（%d 件）が残ったまま、bootstrapping が %v です → removed を手放した env の片付けを先に終える", [management_identity, count(closing_blocks), sort(bootstrapping_value)])
+}
+
+deny contains msg if {
+	hcl.input_ok
+	envs := {closing_target(b).env | some b in closing_blocks}
+	count(envs) > 1
+	msg := sprintf("RT603 [立ち上げの順] %s の removed が、%d 個の env（%v）を手放します。閉じるのは1度に1つの env だけです", [management_identity, count(envs), sort(envs)])
+}
+
+# 鍵 pending_envs を消した後は、RT601 が bootstrapping を見ない。読めない値も落とすよう、空であることを肯定の形で求める。
+deny contains msg if {
+	hcl.input_ok
+	not pending_given
+	bootstrapping_usecase in object.keys(object.get(decl, "usecases", {}))
+	management_identity in dirs
+	not bootstrapping_closed
+	msg := sprintf("RT603 [立ち上げの順] 宣言 pending_envs が無いのに、%s が %s に渡す bootstrapping が、ちょうど1つの count・for_each の無い呼び出しの、空の配列のリテラルではありません → 立ち上げる env が在るなら宣言 pending_envs に書く", [management_identity, bootstrapping_usecase])
+}
+
+bootstrapping_closed if count(bootstrapping_value) == 0
+
+# メンバーのアカウントへ入る provider。alias は段の道具が env の名前で置く。人が識別子の形で書いたものも同じに扱う。
+member_providers := [{"env": e, "scope": p.scope, "path": p.path} |
+	some p in hcl.providers(doc)
+	p.module == management_identity
+	not terraform_ignored(base_name(p.path))
+	some e in member_envs
+	hcl.literal_string(hcl.direct_attr(p.scope, "alias")) in {e, replace(e, "-", "_")}
+]
+
+deny contains msg if {
+	hcl.input_ok
+	some p in member_providers
+	count(temporary_usecases(p.env)) == 0
+	count(removed_usecases(p.env)) == 0
+	msg := sprintf("RT603 [立ち上げの順] %s に %s のアカウントへ入る provider が残っていますが、%s はその env の一時の module も removed も持ちません → provider を消す", [p.path, p.env, management_identity])
+}
+
+deny contains msg if {
+	hcl.input_ok
+	some p in member_providers
+	count(removed_usecases(p.env)) > 0
+	some n in p.scope.block.blocks
+	n.type == "assume_role"
+	msg := sprintf("RT603 [立ち上げの順] %s の %s の provider が、手放した後も assume_role を持ちます → alias と region だけにする", [p.path, p.env])
+}
+
 # --- 立ち上げの段1〜4 の間だけの値 ---
 #
 # 受ける値と条件は README.md の「Values allowed only at the start」。
