@@ -113,6 +113,14 @@ run "rejects_log_group_as_destination" {
   expect_failures = [var.access_log_destination_arn]
 }
 
+run "rejects_reserved_prefix" {
+  command = plan
+  variables {
+    name = "xn--ledger"
+  }
+  expect_failures = [var.name]
+}
+
 run "rejects_name_completed_as_sthree" {
   command = plan
   variables {
