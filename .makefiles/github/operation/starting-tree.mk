@@ -52,3 +52,8 @@ starting-tree-compare:
 .PHONY: starting-tree-stage ## [CI] 木の段（complete・partial・starting）を GITHUB_OUTPUT の行の形で出す
 starting-tree-stage:
 	@$(call RUN_SCRIPT,release/starting-tree-check,stage)
+
+.PHONY: starting-tree-rows ## [CI] 起動の種類（EVENT=<pull_request|workflow_dispatch>）で走る、段の木の検査の行を GITHUB_OUTPUT の行の形で出す
+starting-tree-rows: export STARTING_TREE_EVENT = $(call literal_value,EVENT)
+starting-tree-rows:
+	@$(call RUN_SCRIPT,release/starting-tree-check,"$$@") starting-tree-check rows -event "$$STARTING_TREE_EVENT"

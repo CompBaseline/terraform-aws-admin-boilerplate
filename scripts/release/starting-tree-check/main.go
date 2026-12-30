@@ -3,6 +3,7 @@
 //	check                   git の index の木を読み、段を決める。完成の木なら、写しの上で道具を建てて走らせ、結果を照らす
 //	compare -base <commit>  作り直しまで済ませて index に載せた木を、base の完成の木と照らす
 //	stage                   git の index の木の段を、GITHUB_OUTPUT の行の形で出す
+//	rows -event <種類>      起動の種類で走る段の木の検査の行を、GITHUB_OUTPUT の行の形で出す（木は読まない）
 //
 // 残るべきものの一覧（decl.go）は、道具（starting-tree）と共有せず、道具のコードも import しません。共有すると、道具の外し過ぎと
 // 一緒に期待も縮みます。
@@ -36,7 +37,7 @@ import (
 const cmdTimeout = 3 * time.Minute
 
 var (
-	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check | compare -base <commit> | stage")
+	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check | compare -base <commit> | stage | rows -event <起動の種類>")
 	errStage   = xerrors.New("❌ 完成の木・開始の木・立ち上げの途中の木のどれでもありません")
 	errRead    = xerrors.New("❌ 木を読めません")
 	errDiffers = xerrors.New("❌ 開始の木が、残るべきものの一覧と食い違っています")
@@ -98,11 +99,16 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 	fset.SetOutput(io.Discard)
 
 	base := fset.String("base", "", "")
+	event := fset.String("event", "", "")
 	if err := fset.Parse(args[1:]); err != nil || fset.NArg() != 0 {
 		return errUsage
 	}
 
 	switch {
+	case args[0] == "rows" && *base == "" && *event != "":
+		return runRows(*event, w)
+	case *event != "":
+		return errUsage
 	case args[0] == "check" && *base == "":
 		return runCheck(root, exe, w)
 	case args[0] == "compare" && objectID.MatchString(*base):
