@@ -178,6 +178,7 @@ scripts/lib/cientry/                       @Tomy-ch
 scripts/lib/pendingenvs/                   @Tomy-ch
 scripts/lib/harden/                        @Tomy-ch
 scripts/lib/misetoml/                      @Tomy-ch
+scripts/lib/tffiles/                       @Tomy-ch
 scripts/lib/tflock/                        @Tomy-ch
 scripts/lib/tfoutput/                      @Tomy-ch
 scripts/lib/tfregion/                      @Tomy-ch

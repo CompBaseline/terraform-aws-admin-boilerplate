@@ -68,7 +68,7 @@ func treeCoverage(decl checksdecl.Decl) error {
 	if !ok {
 		return xerrors.Wrap(errMissingCheck, treeCheck)
 	}
-	want := []string{".github/workflows/" + tree.Workflow}
+	want := []string{workflowsDir + "/" + tree.Workflow}
 	for _, name := range treeSources {
 		c, ok := byName[name]
 		if !ok {

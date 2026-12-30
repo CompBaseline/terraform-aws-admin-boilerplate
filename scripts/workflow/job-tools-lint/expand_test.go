@@ -7,33 +7,53 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/testenv"
+	"scripts/lib/xerrors"
 )
 
-// TestMain は、make が SHELL として起動したこのテストのバイナリを、記録の役として走らせます。
 func TestMain(m *testing.M) {
-	if rec := os.Getenv(recordEnv); rec != "" {
-		os.Exit(recordMain(os.Args[1:], rec, os.Stdout, os.Stderr))
-	}
-	code := m.Run()
-	if fixtureDir != "" {
-		if root, err := os.OpenRoot(filepath.Dir(fixtureDir)); err == nil {
-			_ = root.RemoveAll(filepath.Base(fixtureDir))
+	code := testenv.RunGitIsolated(m)
+	for _, dir := range []string{fixtureDir, recorderDir} {
+		if dir == "" {
+			continue
+		}
+		if root, err := os.OpenRoot(filepath.Dir(dir)); err == nil {
+			_ = root.RemoveAll(filepath.Base(dir))
 			_ = root.Close()
 		}
 	}
 	os.Exit(code)
 }
 
-// testExpander は、dir を木として、PATH の make とこのテストのバイナリで expander を作ります。
+var recorderDir string
+
+// buildRecorder は、make が SHELL として起動する記録の役（この道具）を1回だけ組み、パスを返します。make は1回の展開で
+// 記録の役を何度も起動するので、起動の重い -race のテストのバイナリを使わない。
+var buildRecorder = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "job-tools-lint-recorder-*")
+	if err != nil {
+		return "", err
+	}
+	recorderDir = dir
+	bin := filepath.Join(dir, "job-tools-lint")
+	if out, err := exec.CommandContext(context.Background(), "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		return "", xerrors.Wrap(err, string(out))
+	}
+	return bin, nil
+})
+
+// testExpander は、dir を木として、PATH の make と [buildRecorder] の記録の役で expander を作ります。
 func testExpander(t *testing.T, dir string) *expander {
 	t.Helper()
 	_, err := exec.LookPath("make")
 	require.NoError(t, err, "make が要ります")
-	self, err := os.Executable()
+	self, err := buildRecorder()
 	require.NoError(t, err)
 	e, err := newExpander(dir, self, t.TempDir())
 	require.NoError(t, err)
@@ -53,6 +73,64 @@ func Test_newExpander(t *testing.T) {
 	require.NoError(t, err)
 	_, err = newExpander("r", "/s", "/e")
 	require.ErrorIs(t, err, errExpand, "絶対パスでない")
+}
+
+func Test_expander_expandAny(t *testing.T) {
+	t.Parallel()
+
+	t.Run("make の失敗を、終了の仕方と stderr で返す", func(t *testing.T) {
+		t.Parallel()
+		x, err := testExpander(t, writeMakefile(t, "a:\n\t$(error broken)\n")).expandAny(context.Background(), makeInvocation{Args: []string{"a"}})
+		require.NoError(t, err)
+		assert.Contains(t, x.Failure, "broken")
+	})
+
+	t.Run("makefile が在れば、Makefile に代えて読む", func(t *testing.T) {
+		t.Parallel()
+		e := testExpander(t, writeMakefile(t, "a:\n\t@echo old\n"))
+		e.makefile = filepath.Join(writeMakefile(t, "a:\n\t@echo new\n"), "Makefile")
+		x, err := e.expandAny(context.Background(), makeInvocation{Args: []string{"a"}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"echo new"}, x.Lines)
+	})
+
+	t.Run("環境変数を記録する行は、recipe に届いた環境変数を記録する", func(t *testing.T) {
+		t.Parallel()
+		e := testExpander(t, writeMakefile(t, "export X = 1\n"+probeRule))
+		x, err := e.expandAny(context.Background(), makeInvocation{Args: []string{probeGoal}})
+		require.NoError(t, err)
+		require.Len(t, x.Records, 1)
+		assert.Contains(t, strings.Split(x.Records[0], "\n"), "X=1")
+		assert.NotContains(t, x.Records[0], recordEnv)
+	})
+}
+
+func Test_expander_database(t *testing.T) {
+	t.Parallel()
+
+	t.Run("recipe も $(shell) も実行せずに、データベースを返す", func(t *testing.T) {
+		t.Parallel()
+		dir := writeMakefile(t, "X := $(shell touch ran)\na: b\nb:\n\t@touch ran\n")
+		got, err := testExpander(t, dir).database(context.Background(), makefileName)
+		require.NoError(t, err)
+		assert.Contains(t, got, "\na: b\n")
+		assert.NoFileExists(t, filepath.Join(dir, "ran"))
+	})
+
+	t.Run("make が入口の無いこと以外で落ちれば errExpand", func(t *testing.T) {
+		t.Parallel()
+		_, err := testExpander(t, writeMakefile(t, "$(error broken)\n")).database(context.Background(), makefileName)
+		require.ErrorIs(t, err, errExpand)
+	})
+}
+
+func Test_recipeEnviron(t *testing.T) {
+	t.Parallel()
+
+	t.Run("記録のファイルのパスを除き、名前の順に並べる", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"A=1", "B=2"}, recipeEnviron([]string{"B=2", recordEnv + "=/r", "A=1"}))
+	})
 }
 
 func Test_expander_expand(t *testing.T) {

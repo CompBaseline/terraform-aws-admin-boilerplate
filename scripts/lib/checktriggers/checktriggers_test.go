@@ -1,6 +1,8 @@
 package checktriggers
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -769,4 +771,27 @@ func FuzzExtract(f *testing.F) {
 			assert.Equal(t, body, r)
 		}
 	})
+}
+
+func TestWalkCheck(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+	dir := filepath.Join(repo, ".github", "workflows")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	for f, job := range map[string]string{"c.yaml": "steps:\n      - run: make c", PlanWorkflow: "steps:\n      - run: make parent\n  o:\n    uses: ./.github/workflows/other-plan.yaml"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, f), []byte("jobs:\n  a:\n    "+job+"\n"), 0o600))
+	}
+
+	for name, tc := range map[string]struct {
+		env  string
+		want int
+	}{"plan の検査は、まとめて起動する workflow も辿る": {"dev", 2}, "ほかの検査は、自分の workflow だけを辿る": {"", 1}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := WalkCheck(repo, decl(checksdecl.Check{Workflow: "other-plan.yaml", PlanEnv: "stg"}), checksdecl.Check{Workflow: "c.yaml", PlanEnv: tc.env})
+			require.NoError(t, err)
+			assert.Len(t, got.Files, tc.want)
+		})
+	}
 }

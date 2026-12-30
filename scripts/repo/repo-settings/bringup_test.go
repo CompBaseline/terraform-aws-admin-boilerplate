@@ -26,6 +26,19 @@ func planRow() checksdecl.Check {
 	}
 }
 
+// treeGlobs は、Terraform の木の拡張子の glob を、without を除いて返す。
+func treeGlobs(without string) []string {
+	var out []string
+	for _, t := range checksdecl.TerraformTrees() {
+		for _, e := range t.Exts {
+			if g := t.Glob(e); g != without {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
+}
+
 func Test_checkPlanRows(t *testing.T) {
 	t.Parallel()
 	b := lineBranches(branchdecl.DeployBranch{Branch: "develop", Env: "dev", From: []string{"release/", "hotfix/"}})
@@ -42,11 +55,16 @@ func Test_checkPlanRows(t *testing.T) {
 		unplaced string
 		want     string
 	}{
-		"必須の検査が在れば通る":                  {row(same), "", ""},
-		"paths が空（常に走る）なら通る":           {row(func(c *checksdecl.Check) { c.Paths = nil }), "", ""},
-		"その env の下だけを覆う paths でも通る":    {row(func(c *checksdecl.Check) { c.Paths = []string{"env/dev/**", "usecases/**", "modules/**"} }), "", ""},
-		"paths が usecases/ を覆わなければ落ちる": {row(func(c *checksdecl.Check) { c.Paths = []string{"env/**", "modules/**"} }), "", "usecases/ の下の全部を覆いません"},
-		"paths が modules/ を覆わなければ落ちる":  {row(func(c *checksdecl.Check) { c.Paths = []string{"env/**", "usecases/**"} }), "", "modules/ の下の全部を覆いません"},
+		"必須の検査が在れば通る":                 {row(same), "", ""},
+		"paths が空（常に走る）なら通る":          {row(func(c *checksdecl.Check) { c.Paths = nil }), "", ""},
+		"その env の下だけを覆う paths でも通る":   {row(func(c *checksdecl.Check) { c.Paths = []string{"env/dev/**", "usecases/**", "modules/**"} }), "", ""},
+		"拡張子の glob を全部並べた paths でも通る": {row(func(c *checksdecl.Check) { c.Paths = treeGlobs("") }), "", ""},
+		"拡張子が1つ欠ければ落ちる":               {row(func(c *checksdecl.Check) { c.Paths = treeGlobs("modules/**/*.hcl") }), "", "modules/ の下の、検査が読む拡張子の全部を覆いません"},
+		"いま在るファイルだけを並べれば落ちる": {row(func(c *checksdecl.Check) {
+			c.Paths = []string{"env/dev/main.tf", "usecases/a/main.tf", "modules/b/main.tf"}
+		}), "", "の下の、検査が読む拡張子の全部を覆いません"},
+		"paths が usecases/ を覆わなければ落ちる": {row(func(c *checksdecl.Check) { c.Paths = []string{"env/**", "modules/**"} }), "", "usecases/ の下の、検査が読む拡張子の全部を覆いません"},
+		"paths が modules/ を覆わなければ落ちる":  {row(func(c *checksdecl.Check) { c.Paths = []string{"env/**", "usecases/**"} }), "", "modules/ の下の、検査が読む拡張子の全部を覆いません"},
 		"検査が無ければ落ちる":                   {nil, "", "検査が 0 件"},
 		"検査が2件なら落ちる":                   {append(row(same), row(func(c *checksdecl.Check) { c.Name = "other" })...), "", "検査が 2 件"},
 		"required が偽なら落ちる":             {row(func(c *checksdecl.Check) { c.Required = &no }), "", "required が true ではありません"},
