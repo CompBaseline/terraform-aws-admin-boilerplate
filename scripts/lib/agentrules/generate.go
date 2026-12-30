@@ -45,7 +45,13 @@ func Generate(stmts []makedecl.Statement, recipes map[string][]string, branches 
 	if err != nil {
 		return Output{}, err
 	}
-	files[MakeTargetsFile] = RenderMakeTargets(forbidden, info.Prefix)
+	var sharedForbidden []string
+	for _, target := range forbidden {
+		if verdicts[target].Claude == Deny {
+			sharedForbidden = append(sharedForbidden, target)
+		}
+	}
+	files[MakeTargetsFile] = RenderMakeTargets(forbidden, info.Prefix, sharedForbidden)
 	in := ClaudeInputs{
 		Ops: ops, Make: verdicts, Prefix: info.Prefix, Branches: branches,
 		Rules: makeRules, Prefixes: makePrefixes, Unmask: unmaskVars, Hooks: hookTable,
