@@ -517,6 +517,20 @@ func Test_hasOpsTopic(t *testing.T) {
 		assert.True(t, found)
 	})
 
+	t.Run("Topic の名前と -region を変えると、照会先も変わる", func(t *testing.T) {
+		t.Parallel()
+
+		arn := "arn:aws:sns:eu-west-1:111111111111:tabp-stg-alerts"
+		f := newFakeAWS(t, map[string]awsResult{"sns get-topic-attributes --topic-arn " + arn: topicAttributes(arn)})
+		o := opsOptions(opsFiles())
+		o.region = "eu-west-1"
+
+		found, err := hasOpsTopic(o, &client{aws: f.fn(), region: "eu-west-1"}, caller, opsShape{topics: []opsTopic{{"tabp-stg-alerts", "eu-west-1"}}})
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, "eu-west-1", lastRegion(f.calls[0]))
+	})
+
 	t.Run("NotFound なら無い", func(t *testing.T) {
 		t.Parallel()
 

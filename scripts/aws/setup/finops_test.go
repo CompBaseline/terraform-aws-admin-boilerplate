@@ -153,6 +153,22 @@ func Test_checkFinopsPreflight(t *testing.T) {
 		assertNoIdentifiers(t, "", err)
 	})
 
+	for name, tc := range map[string]struct {
+		read string
+		want []string
+	}{
+		"組織":    {dvOrg, finopsAccountCalls()[:2]},
+		"共有の一覧": {dvIDsParam, finopsAccountCalls()},
+	} {
+		t.Run(name+"の読みが拒まれたら、Cost Explorer と Budgets を読まない", func(t *testing.T) {
+			t.Parallel()
+
+			f := finopsWorld(t, map[string]awsResult{tc.read: fail(t, "An error occurred (AccessDeniedException)")})
+			require.ErrorIs(t, checkFinopsPreflight(finopsOptions(), testClient(f), &bytes.Buffer{}), errAWSFailed)
+			assert.Equal(t, tc.want, f.joined())
+		})
+	}
+
 	empty := map[string]string{
 		"射影が一覧と token を null にした応答": `{"Budgets":null,"NextToken":null}`,
 		"空の配列で token の key の無い応答":   `{"Budgets":[]}`,
