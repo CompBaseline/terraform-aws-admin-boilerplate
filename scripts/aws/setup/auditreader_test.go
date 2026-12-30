@@ -601,13 +601,14 @@ func Test_policyDoc_denies(t *testing.T) {
 	})
 }
 
-func Test_declaresDeny(t *testing.T) {
+func Test_allowsOnly(t *testing.T) {
 	t.Parallel()
 
-	t.Run("入れ子の式の中の Deny を見つけ、Allow だけなら偽", func(t *testing.T) {
+	t.Run("どの Effect も字面の Allow なら真、入れ子の式の中の Deny と字面でない Effect は偽", func(t *testing.T) {
 		t.Parallel()
-		assert.True(t, declaresDeny(parseHCL(t, "locals {\nx = concat([], [for a in var.y : { Sid = a, Effect = \"Deny\" }])\n}\n")))
-		assert.False(t, declaresDeny(parseHCL(t, "locals {\nx = [{ Sid = \"Deny\", Effect = \"Allow\" }]\n}\n")))
+		assert.False(t, allowsOnly(parseHCL(t, "locals {\nx = concat([], [for a in var.y : { Sid = a, Effect = \"Deny\" }])\n}\n")))
+		assert.False(t, allowsOnly(parseHCL(t, "locals {\nx = [{ Effect = local.effect }]\n}\n")))
+		assert.True(t, allowsOnly(parseHCL(t, "locals {\nx = [{ Sid = \"Deny\", Effect = \"Allow\" }]\n}\n")))
 	})
 }
 

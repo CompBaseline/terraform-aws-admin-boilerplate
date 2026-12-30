@@ -112,28 +112,31 @@ func readAuditReaderDecl(o options) (auditReaderDecl, error) {
 		return auditReaderDecl{}, err
 	}
 
-	if declaresDeny(d.key) {
-		return auditReaderDecl{}, xerrors.Wrap(errDeclShape, "鍵の module の "+kmsPolicyFile+" に Deny の文が在ります。この入口は、宣言に Deny が無いものとして実物の Deny を NG にします")
+	if !allowsOnly(d.key) {
+		return auditReaderDecl{}, xerrors.Wrap(errDeclShape, "鍵の module の "+kmsPolicyFile+" に、Effect が字面の Allow でない文が在ります。この入口は、宣言に Deny が無いものとして実物の Deny を NG にします")
 	}
 
 	return d, nil
 }
 
-// declaresDeny は、body に Effect が "Deny" の object の式が在ること。
-func declaresDeny(body *hclsyntax.Body) bool {
-	var found bool
+// allowsOnly は、body の object の式の Effect が、どれも字面の "Allow" であること。文に使われない object も数える（余分に
+// 止まるのは安全の側）。
+func allowsOnly(body *hclsyntax.Body) bool {
+	only := true
 
 	_ = hclsyntax.VisitAll(body, func(node hclsyntax.Node) hcl.Diagnostics {
 		if obj, ok := node.(*hclsyntax.ObjectConsExpr); ok {
 			for _, item := range obj.Items {
-				found = found || objectKey(item.KeyExpr) == "Effect" && literalText(item.ValueExpr) == "Deny"
+				if objectKey(item.KeyExpr) == "Effect" && literalText(item.ValueExpr) != "Allow" {
+					only = false
+				}
 			}
 		}
 
 		return nil
 	})
 
-	return found
+	return only
 }
 
 // statements は、宣言の式そのものを、読み手のアカウント readerID と保管庫の ARN で評価した、Bucket Policy と Key Policy の
@@ -630,7 +633,7 @@ func checkReaderKey(c *client, r *report, v auditVault, la auditCaller, want pol
 
 	keyOK := found && resp.Key != nil && strings.HasPrefix(resp.Key.Arn, v.keyARNPrefix) && len(resp.Key.Arn) > len(v.keyARNPrefix)
 	r.check(keyOK && resp.Key.State == "Enabled", "証跡の鍵の alias が、このアカウントの Enabled の鍵を指す")
-	r.check(keyOK && bucketKey == resp.Key.Arn, "保管庫の既定の暗号化が、その鍵を使う")
+	r.check(keyOK && bucketKey == resp.Key.Arn, "保管庫の既定の暗号化が、その鍵を ARN で指す")
 
 	if !keyOK {
 		r.ng(label + "（鍵を引けないので確かめていません）")
