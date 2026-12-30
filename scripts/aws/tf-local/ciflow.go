@@ -42,7 +42,8 @@ import (
 //	ci-prepare が入口の値から決めて state に残す（permissionsRequired）。
 //	ci-bootstrap-close は道具を起動せず、identity root の plan を、管理アカウントの identity root の removed block と
 //	メンバーの identity root の import block に照らす（lib/bootstrapclose。ADR-0604 決定6）。identity root の plan の入口と
-//	apply の入口で要る段で、要るかは ci-prepare が state に残す（closeRequired）。
+//	apply の入口で要る段で、要るかは ci-prepare が state に残す（closeRequired）。管理アカウントでは、強い role を拒む SCP が
+//	メンバーに付いたままであることも確かめる。
 //	ci-bootstrap-close-vpc は aws だけを起動し、メンバーの identity root の plan の入口で、その env を手放す removed block が
 //	在るとき、集合のすべてのリージョンの既定の VPC を読む（closevpc.go。ADR-0604 決定6）。
 //	ci-upload は aws だけを起動し、全文を出力の Bucket に置く。
@@ -1252,9 +1253,12 @@ func ciRunBootstrapClose(s ciState, d deps, stdout io.Writer) (string, int, erro
 		return "", 0, xerrors.Wrap(bootstrapclose.ErrInput, "plan の JSON を読めません")
 	}
 	if env == decl.ManagementEnv && s.Mode == ciModeApply {
-		// 当てる直前の plan では、削除と移動だけを見る。取り込みと順序は、同じ木の Pull Request の plan の入口が見たので、
-		// removed block も読まない。
-		lines, err := bootstrapclose.CheckMemberDelete(plan, decl)
+		// 当てる直前の plan では、削除と移動、SCP の付けの取り外しだけを見る。取り込みと順序は、同じ木の Pull Request の plan の入口が見たので、
+		// removed block も読まない。SCP がまだ付いていないことは落とさない —— 直し方が、この apply のやり直しである。
+		lines, err := runChecks(
+			func() ([]string, error) { return bootstrapclose.CheckMemberDelete(plan, decl) },
+			func() ([]string, error) { return bootstrapclose.CheckDeniedDelete(fsys, plan, decl) },
+		)
 		if werr := writeLines(stdout, lines); werr != nil {
 			return "", 0, errors.Join(err, werr)
 		}
@@ -1262,7 +1266,7 @@ func ciRunBootstrapClose(s ciState, d deps, stdout io.Writer) (string, int, erro
 			return "", 0, err
 		}
 
-		return "✅ 当てる直前の plan に、メンバーの bootstrap の構成物の削除と移動はありません", 0, nil
+		return "✅ 当てる直前の plan に、メンバーの bootstrap の構成物の削除と移動も、強い role を拒む SCP の取り外しもありません", 0, nil
 	}
 	targets, files, err := bootstrapclose.Read(fsys, decl)
 	if err != nil {
@@ -1274,17 +1278,13 @@ func ciRunBootstrapClose(s ciState, d deps, stdout io.Writer) (string, int, erro
 	switch env {
 	case decl.ManagementEnv:
 		// 取り込みの書き漏れは、手放す前から見る。手放した後、書き漏れた resource はどちらの state にも無くなる。
-		lines, err = bootstrapclose.CheckImports(fsys, plan, decl)
-		if err == nil {
-			var more []string
-			more, err = bootstrapclose.CheckMemberDelete(plan, decl)
-			lines = append(lines, more...)
-		}
-		if err == nil {
-			var more []string
-			more, err = ciCloseManagement(fsys, d.root, targets)
-			lines = append(lines, more...)
-		}
+		lines, err = runChecks(
+			func() ([]string, error) { return bootstrapclose.CheckImports(fsys, plan, decl) },
+			func() ([]string, error) { return bootstrapclose.CheckMemberDelete(plan, decl) },
+			func() ([]string, error) { return ciCloseManagement(fsys, d.root, targets) },
+			func() ([]string, error) { return bootstrapclose.CheckDeniedDelete(fsys, plan, decl) },
+			func() ([]string, error) { return bootstrapclose.CheckDenied(fsys, plan, decl) },
+		)
 	default:
 		lines, err = bootstrapclose.CheckFirstImport(plan, decl)
 		if err == nil {
@@ -1306,6 +1306,20 @@ func ciRunBootstrapClose(s ciState, d deps, stdout io.Writer) (string, int, erro
 	}
 
 	return fmt.Sprintf("✅ 立ち上げを閉じる順序を満たします（removed block %d 件）", len(targets)), member, nil
+}
+
+// runChecks は、判定を順に走らせ、最初の誤りで止まる。診断の行は、止まった判定の分までを順に返す。
+func runChecks(checks ...func() ([]string, error)) ([]string, error) {
+	var lines []string
+	for _, check := range checks {
+		more, err := check()
+		lines = append(lines, more...)
+		if err != nil {
+			return lines, err
+		}
+	}
+
+	return lines, nil
 }
 
 func ciCloseManagement(fsys fs.FS, root string, targets []bootstrapclose.Target) ([]string, error) {
