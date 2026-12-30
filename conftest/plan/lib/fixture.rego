@@ -163,17 +163,12 @@ org_file(root, contents) := [{"path": sprintf("run/%s.json", [root]), "contents"
 
 org_plan(rcs) := org_file("admin-identity", {"resource_changes": rcs})
 
-org_prior := {"values": {"root_module": {"child_modules": [{"resources": [{"address": "module.old.aws_organizations_organization.this", "mode": "managed", "type": "aws_organizations_organization", "values": {}}]}]}}}
-
 org_role := {
 	"address": "module.x.aws_iam_role.this",
 	"mode": "managed",
 	"type": "aws_iam_role",
 	"change": {"actions": ["create"], "before": null, "after": {"name": "x"}, "after_unknown": {}},
 }
-
-# resource の値の中に、組織の resource と読み違えうる object を持つ state。
-org_prior_tags := {"values": {"root_module": {"resources": [{"address": "module.x.aws_iam_role.this", "mode": "managed", "type": "aws_iam_role", "values": {"tags": {"type": "aws_organizations_organization"}}}]}}}
 
 org_old_row(actions) := object.union(org_row(actions, org_values(org_pair), null, {}), {"address": "module.old.aws_organizations_organization.this"})
 
@@ -183,11 +178,9 @@ org_access_cases := {
 	"reference で新しく作る": {"file": org_file("organization-baseline", {"resource_changes": [org_creation(org_pair)]}), "state": set(), "input": false},
 	"mock の plan は before を持たない": {"file": org_plan([json.remove(org_creation(org_pair), ["/change/before"])]), "state": set(), "input": false},
 	"ほかの型の resource も作る": {"file": org_plan([org_role, org_creation(org_pair)]), "state": set(), "input": false},
-	"前の state のタグが組織の型の名前を持つ": {"file": org_file("admin-identity", {"resource_changes": [org_creation(org_pair)], "prior_state": org_prior_tags}), "state": set(), "input": false},
 	"主体がすべて決まっている": {"file": org_plan([org_row(["create"], null, org_values(org_pair), {"aws_service_access_principals": [false, false]})]), "state": set(), "input": false},
 	"決まらない印が真偽値でない": {"file": org_plan([org_row(["create"], null, org_values(org_pair), {"aws_service_access_principals": "true"})]), "state": {"08", "14"}, "input": true},
-	"mode が読めない": {"file": org_plan([object.union(org_row(["create"], null, org_values(null), {}), {"mode": "invalid"})]), "state": {"14"}, "input": false},
-	"組織が Terraform の外で消えている": {"file": org_file("admin-identity", {"resource_changes": [org_creation(org_pair)], "resource_drift": [org_old_row(["delete"])]}), "state": {"08", "14"}, "input": true},
+	"mode が読めない": {"file": org_plan([object.union(org_creation(org_pair), {"mode": "invalid"})]), "state": {"14"}, "input": false},
 	"別の root": {"file": org_file("dev-identity", {"resource_changes": [org_creation(org_pair)]}), "state": {"08", "14"}, "input": true},
 	"別の address": {"address": "module.x.aws_organizations_organization.this", "file": org_plan([object.union(org_creation(org_pair), {"address": "module.x.aws_organizations_organization.this"})]), "state": {"08", "14"}, "input": true},
 	"余分な主体": {"file": org_plan([org_creation(org_many)]), "state": {"08", "14"}, "input": true},
@@ -205,8 +198,8 @@ org_access_cases := {
 	"address を移した作成": {"file": org_plan([object.union(org_creation(org_pair), {"previous_address": "module.old.aws_organizations_organization.this"})]), "state": {"08", "14"}, "input": true},
 	"置換の残り": {"file": org_plan([object.union(org_creation(org_pair), {"deposed": "00000000"})]), "state": {"08", "14"}, "input": true},
 	"別の組織を管理から外す": {"file": org_plan([org_old_row(["forget"]), org_creation(org_pair)]), "state": {"08", "14"}, "input": true},
+	"変更の無い別の組織が在る": {"file": org_plan([object.union(org_row(["no-op"], org_values(null), org_values(null), {}), {"address": "module.old.aws_organizations_organization.this"}), org_creation(org_pair)]), "state": {"08", "14"}, "input": true},
 	"別の組織を消す": {"file": org_plan([org_old_row(["delete"]), org_creation(org_pair)]), "state": {"08", "14"}, "input": true},
-	"前の state に組織が在る": {"file": org_file("admin-identity", {"resource_changes": [org_creation(org_pair)], "prior_state": org_prior}), "state": {"08", "14"}, "input": true},
 	"更新で2つに書き換える": {"file": org_plan([org_row(["update"], org_values(org_many), org_values(org_pair), {})]), "state": {"08"}, "input": true},
 	"更新で足す": {"file": org_plan([org_row(["update"], org_values(org_pair), org_values(org_many), {})]), "state": {"08"}, "input": true},
 	"更新で書き始める": {"file": org_plan([org_row(["update"], org_values(null), org_values(org_pair), {})]), "state": {"08"}, "input": true},

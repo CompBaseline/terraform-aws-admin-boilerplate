@@ -617,6 +617,7 @@ test_violation_organization_access_cases if {
 	every _, c in fixture.org_access_cases {
 		msgs := gate.deny with input as c.file with data.provider_schema as fixture.provider_schema
 		hits := [m | some m in msgs; startswith(m, "[PLAN-INPUT-09]")]
+		is_boolean(c.input)
 		count(hits) == count([1 | c.input])
 		every m in hits {
 			contains(m, sprintf(" %s ", [object.get(c, "address", fixture.org_address)]))
