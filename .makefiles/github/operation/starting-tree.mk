@@ -12,6 +12,9 @@ STARTING_TREE_FAILED = { echo "❌ 生成物を作り直せませんでした。
 
 .PHONY: setup-starting-tree ## 完成の木から、メンバーのアカウントの環境の root と宣言を外し、管理アカウントだけの開始の木を作って、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示
 setup-starting-tree:
+# remover:begin
+	@$(call RUN_SCRIPT,release/sample-remove,samples-removed)
+# remover:end
 	@$(call RUN_SCRIPT,release/starting-tree,apply$(if $(DRY_RUN), -dry-run,))
 	@$(if $(DRY_RUN),,$(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED))
 

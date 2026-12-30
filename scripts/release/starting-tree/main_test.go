@@ -381,6 +381,25 @@ func Test_run_keep(t *testing.T) {
 		assert.NoFileExists(t, filepath.Join(root, rulesetDir+branchOf["stg"]+".json"))
 	})
 
+	t.Run("空の -keep は、-keep の無い apply と同じ木を作る", func(t *testing.T) {
+		t.Parallel()
+
+		var trees []string
+		for _, args := range [][]string{{"apply"}, {"apply", "-keep", ""}} {
+			root := repo(t, completeFiles())
+			git := runGit(root)
+			require.NoError(t, run(args, root, git, &bytes.Buffer{}))
+			_, err := git("add", "-A")
+			require.NoError(t, err)
+			tree, err := git("write-tree")
+			require.NoError(t, err)
+			trees = append(trees, strings.TrimSpace(string(tree)))
+		}
+
+		assert.NotEmpty(t, trees[0])
+		assert.Equal(t, trees[0], trees[1])
+	})
+
 	t.Run("開始の木に残す指定をすれば errState", func(t *testing.T) {
 		t.Parallel()
 

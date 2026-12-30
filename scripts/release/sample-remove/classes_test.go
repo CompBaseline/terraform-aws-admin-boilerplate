@@ -687,6 +687,34 @@ func Test_stripAll(t *testing.T) {
 	})
 }
 
+func Test_runSamplesRemoved(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		apply []string
+		want  error
+	}{
+		"何も取り除いていない木は errSamplesLeft": {nil, errSamplesLeft},
+		"道具だけを取り除いた木は errSamplesLeft": {[]string{"--class=licensed"}, errSamplesLeft},
+		"サンプルだけを取り除いた木は通す":            {[]string{"--class=sample"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root, list := classTree(t)
+			if c.apply != nil {
+				require.NoError(t, run(append([]string{"apply"}, c.apply...), root, classDomains, list, &bytes.Buffer{}))
+			}
+			require.ErrorIs(t, run([]string{"samples-removed"}, root, classDomains, list, &bytes.Buffer{}), c.want)
+		})
+	}
+
+	t.Run("ファイルを1件も数えられなければ errNoFiles", func(t *testing.T) {
+		t.Parallel()
+		none := func(string) ([]string, error) { return nil, nil }
+		require.ErrorIs(t, runSamplesRemoved(t.TempDir(), classDomains, none), errNoFiles)
+	})
+}
+
 func Test_runRemaining(t *testing.T) {
 	t.Parallel()
 

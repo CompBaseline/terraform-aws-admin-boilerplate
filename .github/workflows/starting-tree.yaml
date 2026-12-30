@@ -174,7 +174,7 @@ jobs:
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
           base=$(git rev-parse HEAD)
-          make setup-starting-tree RUNNER_MODE=host
+          make starting-tree-placed KEEP= RUNNER_MODE=host
           git add -A
           make starting-tree-compare BASE="$base" RUNNER_MODE=host
         shell: bash
@@ -183,7 +183,7 @@ jobs:
         if: steps.tree.outputs.stage == 'complete'
         run: |
           before=$(git write-tree)
-          make setup-starting-tree RUNNER_MODE=host
+          make starting-tree-placed KEEP= RUNNER_MODE=host
           git add -A
           if [ "$(git write-tree)" != "$before" ]; then git diff --cached --stat "$before"; echo "the second run changed the tree"; exit 1; fi
         shell: bash
@@ -354,7 +354,7 @@ jobs:
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
           base=$(git rev-parse HEAD)
-          make setup-starting-tree RUNNER_MODE=host
+          make starting-tree-placed KEEP= RUNNER_MODE=host
           git add -A
           make starting-tree-compare BASE="$base" RUNNER_MODE=host
         shell: bash
@@ -534,7 +534,7 @@ jobs:
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
           base=$(git rev-parse HEAD)
-          make setup-starting-tree RUNNER_MODE=host
+          make starting-tree-placed KEEP= RUNNER_MODE=host
           git add -A
           make starting-tree-compare BASE="$base" RUNNER_MODE=host
         shell: bash

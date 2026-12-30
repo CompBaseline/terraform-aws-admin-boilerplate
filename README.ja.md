@@ -92,6 +92,14 @@ make md-lint RUNNER_MODE=host  # ホストで実行する（npm の道具は起�
 
 ## このリポジトリから派生する
 
+<!-- remover:begin -->
+先にサンプルを取り除く。取り除くものは、この節の下で述べる。サンプルが残る木では、`make setup-starting-tree` は何も書かずに止まる。
+
+```sh
+make setup-remove-samples   # サンプルを取り除く。確かめて commit してから次へ
+```
+
+<!-- remover:end -->
 ```sh
 make setup-starting-tree    # 管理アカウントだけの開始の木を作る。確かめて commit してから次へ
 make setup-repo             # ブランチ・environment・ルールセット・ラベル・タグ・Private Vulnerability Reporting を初期化する

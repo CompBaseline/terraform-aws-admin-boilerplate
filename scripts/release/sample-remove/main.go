@@ -245,7 +245,7 @@ var manifest = []domain{
 }
 
 var (
-	errUsage   = xerrors.New("❌ usage: sample-remove <check|paths-apply|remaining|apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]>")
+	errUsage   = xerrors.New("❌ usage: sample-remove <check|paths-apply|remaining|samples-removed|apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]>")
 	errNoFiles = xerrors.New("❌ git ls-files が1件も返しませんでした")
 	// errNoTargets は、印が1つも無いことを表す。manifest のパスだけでは、印の解釈が壊れて何も拾わなく
 	// なった状態と区別できない。
@@ -255,6 +255,7 @@ var (
 	errVersionedAction = xerrors.New("❌ manifest の action に版を書いています（版は " + pinFile + " が持ちます）")
 	errBadMarker       = xerrors.New("❌ 印を解釈できません")
 	errMissingCheck    = xerrors.New("❌ manifest の検査が " + checksdecl.File + " にありません")
+	errSamplesLeft     = xerrors.New("❌ サンプルが残っています。make setup-remove-samples か make setup-remove-all で取り除き、結果を commit してから、開始の木を作ってください")
 	errNoRemaining     = xerrors.New("❌ 取り除く区分が1つも残っていないのに、取り除く道具が在ります")
 	errRead            = xerrors.New("❌ ファイルを読めません")
 	// errStillListed は、書き直した宣言に外したはずの検査が残ること。読み手はキーを大文字小文字を問わず欄へ当てるが、
@@ -387,6 +388,8 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 		return nil
 	case args[0] == "remaining" && len(args) == 1:
 		return runRemaining(root, ds, list, w)
+	case args[0] == "samples-removed" && len(args) == 1:
+		return runSamplesRemoved(root, ds, list)
 	case args[0] == "apply":
 		a, err := parseApplyArgs(args[1:], ds)
 		if err != nil {

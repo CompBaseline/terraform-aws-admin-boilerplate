@@ -91,6 +91,14 @@ differences between execution environments are expressed only by the launch pref
 
 ## Deriving from this repository
 
+<!-- remover:begin -->
+Remove the samples first. What they are is described later in this section. While samples remain, `make setup-starting-tree` stops without writing anything.
+
+```sh
+make setup-remove-samples   # サンプルを取り除く。確かめて commit してから次へ
+```
+
+<!-- remover:end -->
 ```sh
 make setup-starting-tree    # 管理アカウントだけの開始の木を作る。確かめて commit してから次へ
 make setup-repo             # ブランチ・environment・ルールセット・ラベル・タグ・Private Vulnerability Reporting を初期化する
