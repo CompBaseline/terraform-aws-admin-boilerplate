@@ -81,4 +81,4 @@ The management account's `organization_admin` and the break-glass role can chang
 - When a second or further person does day-to-day work and needs to continue during an outage of the primary region without relying on break-glass
 - When AWS managed applications connected to Identity Center start being used (support for customer managed keys becomes a condition)
 - When the identity source becomes an external IdP (with multi-Region, whether the IdP can hold multiple ACS URLs matters)
-- When AWS or the Provider lets a policy type be enabled separately from creating the organization (remove the exception of decision 5)
+- When AWS or the Provider lets a policy type be enabled separately from creating the organization in the same apply (remove the exception of decision 5)

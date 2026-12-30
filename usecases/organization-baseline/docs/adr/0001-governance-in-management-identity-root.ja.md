@@ -83,4 +83,4 @@ AWS Security Reference Architecture（SRA）は、Identity Center の管理を S
 - 2人目以降の人が日常の作業をし、主リージョンの障害の間も break-glass に頼らずに続ける必要が出たとき
 - Identity Center につなぐ AWS managed application を使い始めたとき（customer managed key への対応が条件になる）
 - identity source を外部 IdP にするとき（multi-Region では、IdP が複数の ACS URL を持てるかが効く）
-- AWS か Provider が、policy の種類の有効化を組織の作成から分けられるようにしたとき（決定5 の例外を外す）
+- AWS か Provider が、同じ apply の中で、policy の種類の有効化を組織の作成から分けられるようにしたとき（決定5 の例外を外す）
