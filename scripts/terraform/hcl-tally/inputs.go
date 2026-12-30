@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -187,43 +186,17 @@ func listFiles(base string, roots []string) ([]string, error) {
 	return slices.Compact(files), nil
 }
 
-// countLines は、p の行のうち re に当たるものの数を返します。
+// countLines は、ファイル p の、コメントを除いた行のうち re に当たる数を返します。
 func countLines(p string, re *regexp.Regexp) (int, error) {
-	f, err := os.Open(filepath.Clean(p))
+	src, err := os.ReadFile(filepath.Clean(p))
 	if err != nil {
 		return 0, xerrors.Wrapf(errWalk, causeFormat, p, err)
 	}
-	defer func() { _ = f.Close() }()
 	n := 0
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	var inComment bool
-	var indent string
-	for sc.Scan() {
-		line := sc.Text()
-		if !inComment {
-			content := strings.TrimLeft(line, " \t")
-			indent = line[:len(line)-len(content)]
-			line = content
-		}
-		for inComment || strings.HasPrefix(line, "/*") {
-			// 開始記号の * は終了記号の一部にならない。
-			if !inComment {
-				line = line[2:]
-			}
-			_, rest, closed := strings.Cut(line, "*/")
-			inComment = !closed
-			line = strings.TrimLeft(rest, " \t")
-			if inComment {
-				break
-			}
-		}
-		if !inComment && re.MatchString(indent+line) {
+	for line := range strings.SplitSeq(stripComments(string(src)), "\n") {
+		if re.MatchString(line) {
 			n++
 		}
-	}
-	if err := sc.Err(); err != nil {
-		return 0, xerrors.Wrapf(errWalk, causeFormat, p, err)
 	}
 
 	return n, nil
