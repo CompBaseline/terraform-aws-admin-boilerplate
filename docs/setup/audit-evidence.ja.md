@@ -27,12 +27,12 @@ log-archive のアカウントの証跡の保管庫と Config の受けの Bucke
 
 | 段 | 書き手の前の確認 | 書き手の後の確認 |
 | --- | --- | --- |
-| log-archive だけに root が在り、GuardDuty の書き手を渡していない | 2節のとおり | 書き手がまだ無いので、AWS を読まずに 1 で止まる |
-| log-archive が終わり、GuardDuty の書き手を渡している | 配信の途絶の alarm は、状態でなく、構成と通知先を見る | 管理アカウントと log-archive の Config だけを見る。組織の trail と、配信の途絶の alarm の状態は確かめない |
-| security に root が在る | 上と同じ | 3節のとおり。ただし、root の無い env の Config は待たない |
+| log-archive だけに root が在り、GuardDuty の書き手を渡していない | 2節のとおり。GuardDuty の受けの Bucket は確かめない | 書き手がまだ無いので、AWS を読まずに 1 で止まる |
+| log-archive が終わり、GuardDuty の書き手を渡し、security に root が無い | 配信の途絶の alarm は、状態でなく、構成と通知先を見る | 管理アカウントと log-archive の Config だけを見る。組織の trail と、配信の途絶の alarm の状態は確かめない |
+| security に root が在り、保管庫の読み手を渡していない | 上と同じ | 3節のとおり。ただし、root の無い env の Config は待たない |
 | 保管庫の読み手を渡している。dev・stg・prd の root はこの段で置く | 上と同じ | 上と同じ |
 
-- 確かめていないものは、`確かめていません` で始まる行に出し、最後に、`⚠️` で始まる行にもう一度並べる。その行が在れば、終了コードが 0 でも、すべてを確かめたことにはならない
+- 確かめていないものは、字下げした、`確かめていません` で始まる行に出し、最後に、`⚠️` で始まる行にもう一度並べる。その行が在れば、終了コードが 0 でも、すべてを確かめたことにはならない
 - `pending_envs` の在る木では、`config_source_envs` が管理アカウントとメンバーの env の5つをすべて名指していなければならない。root の無い env も、Bucket Policy とは突き合わせる
 - どの段にも当たらない木と、`pending_envs` を読めない木は、AWS を読まずに 1 で止まる
 

@@ -850,7 +850,7 @@ func checkAuditVault(o options, c *client, w io.Writer) error {
 		)
 	} else {
 		steps = append(steps, func() error {
-			fmt.Fprintln(w, "  GuardDuty の受けの Bucket は確かめていません（宣言の書き手に guardduty が無い）")
+			p.skipGuardDuty(r)
 
 			return nil
 		})
@@ -996,6 +996,7 @@ type metricAlarm struct {
 	MetricName   string           `json:"MetricName"`
 	Dimensions   []alarmDimension `json:"Dimensions"`
 	Statistic    string           `json:"Statistic"`
+	Unit         string           `json:"Unit"`
 	Period       int              `json:"Period"`
 	Evaluations  int              `json:"EvaluationPeriods"`
 	Threshold    *float64         `json:"Threshold"`

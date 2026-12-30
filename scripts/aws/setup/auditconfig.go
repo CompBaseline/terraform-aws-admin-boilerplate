@@ -605,27 +605,31 @@ func checkConfigSources(c *client, r *report, v auditVault, d auditDecl, p audit
 		return err
 	}
 
-	matched, err := checkConfigSourcePolicy(c, r, r.w, v, sources)
-	if err != nil || !matched {
-		return err
-	}
-
 	var unplaced []string
 
 	for _, src := range sources {
 		if !p.tree.Placed(src.env) {
 			unplaced = append(unplaced, src.env)
+		}
+	}
 
+	if len(unplaced) > 0 {
+		r.unverified("Config の配信（root がまだ無い env" + listed(unplaced) + "）")
+	}
+
+	matched, err := checkConfigSourcePolicy(c, r, r.w, v, sources)
+	if err != nil || !matched {
+		return err
+	}
+
+	for _, src := range sources {
+		if slices.Contains(unplaced, src.env) {
 			continue
 		}
 
 		if err := checkConfigSource(c, r, r.w, v, src, d.days, since); err != nil {
 			return err
 		}
-	}
-
-	if len(unplaced) > 0 {
-		r.unverified("Config の配信（root がまだ無い env" + listed(unplaced) + "）")
 	}
 
 	return nil

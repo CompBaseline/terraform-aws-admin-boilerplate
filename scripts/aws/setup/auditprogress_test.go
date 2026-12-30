@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -208,7 +209,7 @@ func Test_readAuditProgress(t *testing.T) {
 		files = configTree.files(t)
 		files[path.Join(testUsecase, auditRootFile)] = "module {"
 		_, _, err = readAuditProgress(filesOptions(files))
-		require.ErrorIs(t, err, errDeclShape)
+		require.ErrorIs(t, err, errHCL)
 		require.NotErrorIs(t, err, auditstage.ErrStage)
 	})
 
@@ -244,23 +245,33 @@ func Test_readAuditProgress(t *testing.T) {
 		assert.Equal(t, auditstage.Config, p.stage)
 	})
 
-	t.Run("リポジトリの実物は、立ち上げの途中の env が無ければ完成の木と読む", func(t *testing.T) {
+	t.Run("log-archive の root がまだ無い木は、監査の宣言を探さずに ErrStage", func(t *testing.T) {
 		t.Parallel()
 
-		root := path.Join("..", "..", "..")
-		pending, err := pendingenvs.Read(os.ReadFile, os.ReadDir, root)
-		require.NoError(t, err)
-
-		if slices.Contains(pending.Unplaced, auditEnv) {
-			t.Skip("log-archive の root がまだ無い木では、この入口を起動しない")
-		}
-
-		o := testOptions()
-		o.usecase, o.readFile, o.readDir = path.Join(root, "env", auditEnv), os.ReadFile, os.ReadDir
-		_, p, err := readAuditProgress(o)
-		require.NoError(t, err)
-		assert.Equal(t, len(pending.Pending) == 0, p.stage == auditstage.Complete)
+		_, _, err := readAuditProgress(filesOptions(unplacedFiles(t)))
+		require.ErrorIs(t, err, auditstage.ErrStage)
+		assert.ErrorContains(t, err, "log-archive の root がまだありません")
 	})
+
+	t.Run("配信元の宣言の知らない名前は、値を出さずに件数だけ出す", func(t *testing.T) {
+		t.Parallel()
+
+		tree := configTree
+		tree.sources = append([]string{auditOrgID}, allSources[1:]...)
+		_, _, err := readAuditProgress(tree.options(t))
+		require.ErrorContains(t, err, "（無い env（admin）、知らない名前 1 件）")
+		assert.NotContains(t, err.Error(), auditOrgID)
+	})
+}
+
+// unplacedFiles は、メンバーの env の root が1つも無い木。
+func unplacedFiles(t *testing.T) map[string]string {
+	t.Helper()
+
+	files := stagedTree{}.files(t)
+	delete(files, path.Join(testUsecase, auditRootFile))
+
+	return files
 }
 
 func Test_auditProgress_announce(t *testing.T) {
@@ -274,6 +285,20 @@ func Test_auditProgress_announce(t *testing.T) {
 
 	configTree.progress(t).announce(r)
 	assert.Equal(t, "# T\n  立ち上げの途中の木です: 管理アカウントの Config を足した段\n", out.String())
+}
+
+func Test_auditProgress_skipGuardDuty(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	r := newReport(&out, "T")
+	completeProgress(t).skipGuardDuty(r)
+	assert.Equal(t, "# T\n  GuardDuty の受けの Bucket は確かめていません（宣言の書き手に guardduty が無い）\n", out.String())
+	assert.Empty(t, r.open)
+
+	vaultTree.progress(t).skipGuardDuty(r)
+	assert.Equal(t, []string{"GuardDuty の受けの Bucket（書き手をまだ渡していない）"}, r.open)
 }
 
 func Test_checkVaultAlarm(t *testing.T) {
@@ -398,6 +423,7 @@ func Test_metricAlarm_watchesDelivery(t *testing.T) {
 		"namespace":            {"Namespace", "AWS/Lambda"},
 		"metric":               {"MetricName", "GetRequests"},
 		"統計":                   {"Statistic", "Average"},
+		"単位":                   {"Unit", "Bytes"},
 		"ほかの Bucket":           {"Dimensions", dimensions("BucketName", "other", "FilterId", "delivery")},
 		"ほかの filter":           {"Dimensions", dimensions("BucketName", auditBucket, "FilterId", "other")},
 		"filter の無い dimension": {"Dimensions", dimensions("BucketName", auditBucket)},
@@ -523,7 +549,7 @@ func runCheckAuditVaultStageCases(t *testing.T) {
 		assert.Equal(t, "# log-archive の証跡の保管庫（書き手の前の確認）\n"+
 			"✅ Object Lock が有効で、既定の保持が在る\n✅ 既定の保持の mode が COMPLIANCE\n✅ 既定の保持が 365 日（env の root の retention_days）\n"+
 			"✅ 保管庫の Bucket Policy の文の Sid が空でなく重ならない\n✅ 保管庫の Bucket Policy に宣言の文が、宣言の Effect でそろう（Sid と Effect）\n✅ 保管庫の Bucket Policy に宣言に無い文が無い\n"+
-			"✅ 配信の途絶の alarm がただ1つ在る（1 件）\n✅ alarm の状態が ALARM（書き手の配信の前）\n✅ "+alarmNotifiesLine+"\n"+
+			"✅ 配信の途絶の alarm がただ1つ在る（1 件）\n✅ alarm の状態が ALARM（書き手の配信の前）\n✅ alarm の action が有効で、ALARM・OK・INSUFFICIENT_DATA の通知先がどれも ops-notification の Topic だけ\n"+
 			"✅ Bucket の delivery source の delivery がただ1つ在る（1 件）\n✅ delivery の送り先がアクセスログの Log Group の delivery destination\n"+
 			"✅ 受けの Bucket の Object Lock が有効でない\n"+
 			"✅ 受けの Bucket の Bucket Policy の文の Sid が空でなく重ならない\n✅ 受けの Bucket の Bucket Policy に宣言の文が、宣言の Effect でそろう（Sid と Effect）\n"+
@@ -541,7 +567,7 @@ func runCheckAuditVaultStageCases(t *testing.T) {
 		r := vaultTree.vaultResponses(t)
 		require.NoError(t, checkAuditVault(vaultTree.options(t), testClient(newFakeAWS(t, r)), &out))
 		assert.Contains(t, out.String(), "✅ alarm の状態が ALARM（書き手の配信の前）")
-		assert.NotContains(t, out.String(), "⚠️")
+		assert.True(t, strings.HasSuffix(out.String(), "\n⚠️ 途中の段の確認です。確かめていないものが 1 件在ります: GuardDuty の受けの Bucket（書き手をまだ渡していない）\n"))
 
 		r[describeAlarms] = alarmsOf(t, watchingAlarm("OK"))
 		require.ErrorIs(t, checkAuditVault(vaultTree.options(t), testClient(newFakeAWS(t, r)), &bytes.Buffer{}), errNG)
@@ -557,6 +583,30 @@ func runCheckAuditVaultStageCases(t *testing.T) {
 			assert.True(t, strings.HasSuffix(out.String(), "\n⚠️ 途中の段の確認です。確かめていないものが 1 件在ります: 配信の途絶の alarm の状態（発報は確かめていない）\n"))
 			assert.Contains(t, out.String(), "が、宣言の配信元の数だけ在る（6 件、宣言 6）")
 		})
+	}
+
+	for _, entry := range []string{"audit-vault-check", "audit-writer-check"} {
+		broken := configTree.files(t)
+		broken[path.Join(testUsecase, auditRootFile)] = "module {"
+
+		for name, c := range map[string]struct {
+			files map[string]string
+			code  int
+		}{
+			"log-archive の root がまだ無い木": {unplacedFiles(t), 1},
+			"監査の宣言を読めない木":               {broken, 2},
+		} {
+			t.Run(entry+" は、"+name+"なら、AWS を読まずに "+strconv.Itoa(c.code)+" で終わる", func(t *testing.T) {
+				t.Parallel()
+
+				f := newFakeAWS(t, nil)
+				d := testDeps(f, "", nil)
+				d.readFile, d.readDir = readFiles(c.files), readDirs(c.files)
+				code := execute([]string{entry, "-project", testProject, "-region", testRegion, "-usecase", testUsecase}, &bytes.Buffer{}, d)
+				assert.Equal(t, c.code, code)
+				assert.Empty(t, f.joined())
+			})
+		}
 	}
 
 	t.Run("段を決められなければ、AWS を読まない", func(t *testing.T) {
@@ -643,7 +693,7 @@ func runCheckAuditWriterStageCases(t *testing.T) {
 			"  Config（admin）: replica の保持の起点は、受けの Bucket での作成から 5m0s\n"+
 			"✅ 複製の失敗の alarm がただ1つ在る（1 件）\n✅ 複製の失敗の alarm の状態が ALARM でない（OK か INSUFFICIENT_DATA）\n"+
 			"✅ 複製の滞りの alarm がただ1つ在る（1 件）\n✅ 複製の滞りの alarm の状態が ALARM でない（OK か INSUFFICIENT_DATA）\n"+
-			"✅ 配信の途絶の alarm がただ1つ在る（1 件）\n✅ alarm の状態が OK（書き手の配信の後）\n✅ "+alarmNotifiesLine+"\n", out)
+			"✅ 配信の途絶の alarm がただ1つ在る（1 件）\n✅ alarm の状態が OK（書き手の配信の後）\n✅ alarm の action が有効で、ALARM・OK・INSUFFICIENT_DATA の通知先がどれも ops-notification の Topic だけ\n", out)
 	})
 
 	t.Run("保管庫だけの段は、AWS を読まずに errNoWriterYet", func(t *testing.T) {
@@ -742,6 +792,25 @@ func runCheckAuditWriterStageCases(t *testing.T) {
 		}
 	})
 
+	t.Run("読み手までの段も、trail・alarm・security の Config を落とす", func(t *testing.T) {
+		t.Parallel()
+
+		good := stagedWriterResponses(t, "OK", "admin", "log-archive", "security", "dev")
+
+		for key, c := range map[string]struct {
+			resp awsResult
+			line string
+		}{
+			listTrailObj:                  {ok(noObjects), "❌ 組織の trail が配信した object が在る"},
+			configCalls(auditSecurity)[1]: {ok(noObjects), "❌ Config（security）"},
+			describeAlarms:                {alarmsOf(t, watchingAlarm("ALARM")), "❌ alarm の状態が OK（書き手の配信の後）"},
+		} {
+			out, _, err := run(t, readerTree, with(good, key, c.resp))
+			require.ErrorIs(t, err, errNG, key)
+			assert.Contains(t, out, c.line)
+		}
+	})
+
 	t.Run("最後の env を置いた段は、6つとも待ち、確かめていないものが無い", func(t *testing.T) {
 		t.Parallel()
 
@@ -750,5 +819,11 @@ func runCheckAuditWriterStageCases(t *testing.T) {
 		out, _, err := run(t, last, stagedWriterResponses(t, "OK", allSources...))
 		require.NoError(t, err)
 		assert.NotContains(t, out, "確かめていない")
+
+		for _, env := range []string{"stg", "prd"} {
+			out, _, err := run(t, last, with(stagedWriterResponses(t, "OK", allSources...), configCalls(stagedIDs()[env])[1], ok(noObjects)))
+			require.ErrorIs(t, err, errNG)
+			assert.Contains(t, out, "❌ Config（"+env+"）")
+		}
 	})
 }

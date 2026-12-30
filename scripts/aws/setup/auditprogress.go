@@ -29,6 +29,11 @@ func readAuditProgress(o options) (auditDecl, auditProgress, error) {
 		return auditDecl{}, auditProgress{}, err
 	}
 
+	// root が無ければ監査の宣言も無いので、宣言の読み取りの失敗にせず、段の失敗として先に返す。
+	if !tree.Placed(auditEnv) {
+		return auditDecl{}, auditProgress{}, xerrors.Wrap(auditstage.ErrStage, auditEnv+" の root がまだありません")
+	}
+
 	d, err := readAuditDecl(o)
 	if err != nil {
 		return auditDecl{}, auditProgress{}, err
@@ -46,7 +51,7 @@ func readAuditProgress(o options) (auditDecl, auditProgress, error) {
 
 	missing, extra := setDiff(append(pendingenvs.Members(), managementEnv), d.configSources)
 	if len(missing) > 0 || len(extra) > 0 {
-		return auditDecl{}, auditProgress{}, xerrors.Wrapf(auditstage.ErrStage, "config_source_envs が、管理アカウントとメンバーの全部ではありません（無い env%s、余る env%s）", listed(missing), listed(extra))
+		return auditDecl{}, auditProgress{}, xerrors.Wrapf(auditstage.ErrStage, "config_source_envs が、管理アカウントとメンバーの全部ではありません（無い env%s、知らない名前 %d 件）", listed(missing), len(extra))
 	}
 
 	return d, p, nil
@@ -57,6 +62,17 @@ func (p auditProgress) announce(r *report) {
 	if p.stage != auditstage.Complete {
 		fmt.Fprintf(r.w, "  立ち上げの途中の木です: %s\n", p.stage)
 	}
+}
+
+// skipGuardDuty は、GuardDuty の書き手を渡さない木で、その受けの Bucket を確かめていないと出す。
+func (p auditProgress) skipGuardDuty(r *report) {
+	if p.stage == auditstage.Complete {
+		fmt.Fprintln(r.w, "  GuardDuty の受けの Bucket は確かめていません（宣言の書き手に guardduty が無い）")
+
+		return
+	}
+
+	r.unverified("GuardDuty の受けの Bucket（書き手をまだ渡していない）")
 }
 
 // checkVaultAlarm は、書き手の配信の前の、途絶の alarm を確かめる。配信が始まりうる段では、alarm がどの状態でも在りうるので、
@@ -91,7 +107,7 @@ func (a metricAlarm) watchesDelivery(bucket string) bool {
 	dimensions := slices.Clone(a.Dimensions)
 	slices.SortFunc(dimensions, func(x, y alarmDimension) int { return strings.Compare(x.Name, y.Name) })
 
-	return a.Namespace == "AWS/S3" && a.MetricName == "PutRequests" && a.Statistic == "Sum" &&
+	return a.Namespace == "AWS/S3" && a.MetricName == "PutRequests" && a.Statistic == "Sum" && a.Unit == "" &&
 		slices.Equal(dimensions, []alarmDimension{{Name: "BucketName", Value: bucket}, {Name: "FilterId", Value: "delivery"}}) &&
 		a.Period == 3600 && a.Evaluations == 1 && a.Threshold != nil && *a.Threshold == 1 &&
 		a.Comparison == "LessThanThreshold" && a.Missing == "breaching"

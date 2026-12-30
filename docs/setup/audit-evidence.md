@@ -25,12 +25,12 @@ While the declaration `pending_envs` ([`conftest/hcl/root/README.md`](../../conf
 
 | Stage | Confirmation before the writers | Confirmation after the writers |
 | --- | --- | --- |
-| Only log-archive has roots, and no GuardDuty writer is passed | As in section 2 | Stops with 1 without reading AWS, because there is no writer yet |
-| log-archive is finished, and the GuardDuty writer is passed | The delivery-gap alarm is checked for its configuration and notification targets, not its state | Only Config of the management account and log-archive. The organization trail and the state of the delivery-gap alarm are not checked |
-| security has roots | Same as above | As in section 3, except that Config of an env without roots is not awaited |
+| Only log-archive has roots, and no GuardDuty writer is passed | As in section 2. The GuardDuty landing Bucket is not checked | Stops with 1 without reading AWS, because there is no writer yet |
+| log-archive is finished, the GuardDuty writer is passed, and security has no roots | The delivery-gap alarm is checked for its configuration and notification targets, not its state | Only Config of the management account and log-archive. The organization trail and the state of the delivery-gap alarm are not checked |
+| security has roots, and the vault reader is not passed | Same as above | As in section 3, except that Config of an env without roots is not awaited |
 | The vault reader is passed. dev, stg and prd get their roots at this stage | Same as above | Same as above |
 
-- What was not checked is printed on lines that start with `確かめていません` and is listed again at the end, on a line that starts with `⚠️`. An exit code of 0 with that line does not mean that everything was checked
+- What was not checked is printed on indented lines that start with `確かめていません` and is listed again at the end, on a line that starts with `⚠️`. An exit code of 0 with that line does not mean that everything was checked
 - In a tree with `pending_envs`, `config_source_envs` must name the management account and all five member envs. Envs without roots are still compared with the Bucket Policy
 - A tree that fits none of these stages, or whose `pending_envs` cannot be read, stops with 1 without reading AWS
 
