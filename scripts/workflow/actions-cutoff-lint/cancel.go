@@ -87,22 +87,27 @@ func togetherProblem(jobIf, stepIf string, needs []string) string {
 
 // sceneProblem は、式が打ち切りの場面で真になりうると言えない理由を返す。needs が在れば、その1つずつを打ち切られたものとして見る。
 func (c cutoffCond) sceneProblem(needs []string) string {
-	scenes := []map[string]string{{}}
+	type scene struct {
+		fixed map[string]string
+		never string
+	}
+	scenes := []scene{{never: "job が打ち切られると、必ず偽になります"}}
 	if len(needs) > 0 {
-		scenes = nil
+		scenes = make([]scene, 0, len(needs))
 		for _, id := range needs {
-			scenes = append(scenes, map[string]string{"needs." + strings.ToLower(id) + ".result": resultCancelled})
+			scenes = append(scenes, scene{
+				fixed: map[string]string{"needs." + strings.ToLower(id) + ".result": resultCancelled},
+				never: fmt.Sprintf("待つ job `%s` が打ち切られると、必ず偽になります", id),
+			})
 		}
 	}
-	for i, fixed := range scenes {
-		ok, tooMany := c.canHold(fixed)
+	for _, s := range scenes {
+		ok, tooMany := c.canHold(s.fixed)
 		switch {
 		case tooMany:
 			return fmt.Sprintf("値の組み合わせが %d 通りを超え、この検査では確かめられません。式を短くしてください", maxCondCases)
-		case !ok && len(needs) > 0:
-			return fmt.Sprintf("待つ job `%s` が打ち切られると、必ず偽になります", needs[i])
 		case !ok:
-			return "job が打ち切られると、必ず偽になります"
+			return s.never
 		}
 	}
 	return ""
