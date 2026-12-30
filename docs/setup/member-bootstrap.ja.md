@@ -97,11 +97,17 @@ import が読み戻さない属性（`deletion_window_in_days` と `bypass_polic
 - 同じ入口の段 `ci-bootstrap-close-vpc` は、そのメンバーを手放す `removed` block があるとき、メンバーの CI の plan の role で、既定で有効な全リージョン（`modules/default-regions`）の既定の VPC を数える。1つでも在るか、読めないリージョンがあれば、同じ gate で落ちる。ログにはリージョンと件数だけが出る。落ちたら、この Pull Request を merge せず、3.3 の6 をやり直す。立ち上げを閉じた後に残りに気づいても、`bootstrapping` に戻さない（戻すと `OrganizationAccountAccessRole` の統制まで開く）。
 - 管理アカウントの plan の入口の同じ段は、手放す env のメンバーの plan が gate に数えられることを求める。`removed` block のファイルを変えたリリース線宛の Pull Request で gate が走らせる（`.github/settings/checks.json` と `.github/settings/branches.json`）、`plan_env` がその env の required の検査があり、`.makefiles/terraform/operation/ci.mk` に `ci-plan-<env>-identity` があること
 - 管理アカウントの plan の入口の同じ段は、`removed` block の有無を問わず、メンバーの構成物（`module.<ユースケース>_<env>` の下）の削除と置換と、`moved` block でその module の外へ移すこと（メンバー同士の module の間も含む）を1件でも含む plan を落とす。手放しは `removed` block の管理からの除外（forget）であり、削除ではない。下の 1 で `removed` block に替えるはずの module が1つでも消えるだけだと、その module の resource は削除として plan に出る。管理アカウントの apply の入口（`ci-apply-admin-identity`）も、当てる直前の plan に同じ削除と移動の判定を掛ける（取り込みと順序は plan の入口だけが見る）
-- 管理アカウントの plan の入口の同じ段は、立ち上げを閉じたメンバー（identity root を持ち、一時の module も `removed` block も残らない）のどれかに、`deny-bootstrap-role` がまだ付いていなければ落とす。plan が作る予定の付けは数えない。先に管理アカウントの apply をやり直す。管理アカウントの plan と apply の両方の入口は、identity root を持つメンバーからその付けを外す plan を落とすので、閉じた env を `bootstrapping` へ戻さない
+- 管理アカウントの plan の入口の同じ段は、立ち上げを閉じたメンバー（identity root を持ち、一時の module も `removed` block も残らない）のどれかに、`deny-bootstrap-role` がまだ付いていなければ落とす。例外は、変更の全部がその付けの作成である plan だけで、通して、ログに env の名前を出す。付けが戻るまで、その root に変更の在るほかの plan は、次の env を開くものも含めて落ちる。直し方は、下の「閉じたアカウントに `deny-bootstrap-role` が付いていないとき」に在る。管理アカウントの plan と apply の両方の入口は、identity root を持つメンバーからその付けを外す plan を落とすので、閉じた env を `bootstrapping` へ戻さない
 - 立ち上げるのは1度に1つの env だけにする。前の env の `removed` block と provider が消える前に次の env を開いた木は、`root-check`（`RT603`）が落とす
 - `conftest/hcl/root/decl.json` の `pending_envs` から env を外すのは、その承認者（`bringing_up_reviewers`）と印（`bringing_up`）を外した後にする。どちらかが `pending_envs` に無い env を指す間は、`repo-settings-check` が落とす
 - `removed` block の `from` は `module.<ユースケース>_<env>`（`-` は `_`）の module 1つ、`destroy` は `false` にする。管理アカウントの identity root のほかの形の `removed` block は、段が読めずに落とす
 - `removed` block がある間（この Pull Request の merge から、3 の後片付けの merge まで）は、そのメンバーの identity root に差分を出す Pull Request と、そのメンバーへの昇格の Pull Request も、同じ段で落ちる。release にそのメンバーへ昇格していない identity root の変更があれば、先に昇格してから閉じる。閉じた後に詰んだら、admin へ昇格する前ならこの Pull Request を revert し、apply の後なら 3 の後片付けを先に merge する
+
+閉じたアカウントに `deny-bootstrap-role` が付いていないとき（だれかが手で外したか、1 の apply が付ける前に止まったとき）は、Pull Request と `admin` への昇格で付け直す（[ADR-0601](../adr/0601-change-delivery-path.md) 決定13）。env を `bootstrapping` へ戻さない。
+
+- その Pull Request は、`env/admin/identity` の plan に出るほかの変更を持たない。直す宣言が無ければ、その root のコメントだけを変える。plan に出るのが付けの作成だけで、段のログが env を名指すことを確かめる
+- アカウントが Prod に在るなら、付けが無い間は、`conftest/plan/decl.json` の `organization_baseline.prod_without_preview` に `deny-bootstrap-role` の文 `DenyOrganizationAccountAccessRole` が要る（`PLAN-OBT-01`）。消した後なら足し、在れば残し、付けが戻った後に取り除く（`PLAN-OBT-03`）
+- 1 の apply が止まったときは、先に、当て終えた項目だけを取り除く。`stateful_protection.allow` のうち state から外れた address（`PLAN-STATE-11`）と、policy に既に在るなら文 `DenyUnusedRegions`（`PLAN-OBT-03`）である。その Pull Request では `removed` block と provider を残す。その昇格が、残りを手放して policy を付ける。3 の後片付けは、その後にする
 
 1. 1つの Pull Request で、`env/admin/identity` の次を同時に変える。`bootstrapping` から外すだけでは、provider と module が外したアカウントの ID を読めず、identity root の plan が落ちる
    - `bootstrapping` からそのアカウントの env を外す

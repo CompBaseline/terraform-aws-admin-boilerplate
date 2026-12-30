@@ -2006,14 +2006,15 @@ func Test_ciRunBootstrapClose(t *testing.T) {
 	})
 
 	for name, c := range map[string]struct {
-		mode, change string
-		fails        bool
-		last         string
+		mode, change, other string
+		fails               bool
+		last                string
 	}{
-		"plan は、閉じたメンバーに SCP の付いていない木で":    {ciModePlan, deniedCreate, true, "立ち上げを閉じたメンバー 1 件のうち、deny-bootstrap-role が付いていないもの 1 件（identity root を持つメンバー 1 件、立ち上げの途中 0 件）"},
-		"plan は、SCP の付けを外す変更で":             {ciModePlan, deniedDelete, true, "deny-bootstrap-role の付けを外すメンバー 1 件（identity root を持つメンバー 1 件）"},
-		"apply は、SCP の付けを外す変更で":            {ciModeApply, deniedDelete, true, "deny-bootstrap-role の付けを外すメンバー 1 件（identity root を持つメンバー 1 件）"},
-		"apply は、止まった apply のやり直しの、付けの作成で": {ciModeApply, deniedCreate, false, "deny-bootstrap-role の付けを外すメンバー 0 件（identity root を持つメンバー 1 件）"},
+		"plan は、変更が SCP の付け直しだけなら":         {ciModePlan, deniedCreate, "", false, "deny-bootstrap-role を付け直すメンバー: log-archive（この plan の変更は、その付けの作成 1 件だけ）"},
+		"plan は、ほかの変更と一緒に SCP を付け直すなら":     {ciModePlan, deniedCreate, `{"address": "aws_x.y", "mode": "managed", "type": "aws_x", "change": {"actions": ["create"], "before": null, "after": {}}}`, true, "立ち上げを閉じたメンバー 1 件のうち、deny-bootstrap-role が付いていないもの 1 件（identity root を持つメンバー 1 件、立ち上げの途中 0 件）"},
+		"plan は、SCP の付けを外す変更で":             {ciModePlan, deniedDelete, "", true, "deny-bootstrap-role の付けを外すメンバー 1 件（identity root を持つメンバー 1 件）"},
+		"apply は、SCP の付けを外す変更で":            {ciModeApply, deniedDelete, "", true, "deny-bootstrap-role の付けを外すメンバー 1 件（identity root を持つメンバー 1 件）"},
+		"apply は、止まった apply のやり直しの、付けの作成で": {ciModeApply, deniedCreate, "", false, "deny-bootstrap-role の付けを外すメンバー 0 件（identity root を持つメンバー 1 件）"},
 	} {
 		want := "通る"
 		if c.fails {
@@ -2025,7 +2026,7 @@ func Test_ciRunBootstrapClose(t *testing.T) {
 			s := load(t, statePath)
 			s.Mode = c.mode
 			s.Permissions = c.mode == ciModePlan
-			require.NoError(t, os.WriteFile(s.JSON, []byte(withDenied(t, `{"resource_changes": []}`, c.change)), 0o600))
+			require.NoError(t, os.WriteFile(s.JSON, []byte(withDenied(t, `{"resource_changes": [`+c.other+`]}`, c.change)), 0o600))
 			var out bytes.Buffer
 			_, _, err := ciRunBootstrapClose(s, d, &out)
 			lines := strings.Split(strings.TrimSpace(out.String()), "\n")

@@ -157,7 +157,6 @@ func TestCheckDenied(t *testing.T) {
 	dev := ids(policyID, accountID("dev"))
 	for name, rows := range map[string][]map[string]any{
 		"付けが無い":         nil,
-		"作成の予定だけ":       {attachment([]string{"create"}, nil, dev)},
 		"置き換え":          {attachedTo("dev", "delete", "create")},
 		"作ってから消す置き換え":   {attachedTo("dev", "create", "delete")},
 		"削除":            {attachment([]string{"delete"}, dev, nil)},
@@ -180,6 +179,80 @@ func TestCheckDenied(t *testing.T) {
 			noSecret(t, lines, err)
 		})
 	}
+
+	reattach := func(env string) map[string]any {
+		return attachment([]string{"create"}, nil, ids(policyID, accountID(env)))
+	}
+
+	t.Run("変更の全部が閉じたメンバーへの付けの作成なら、付け直す env を名指して通る", func(t *testing.T) {
+		t.Parallel()
+		read := change("aws_ssm_parameter", "data.aws_ssm_parameter.x", []string{"read"}, nil, map[string]string{})
+		read["mode"] = "data"
+		lines, err := CheckDenied(deniedRepo("", "dev", "stg"), orgPlan(t, reattach("dev"), reattach("stg"), read), deniedDecl())
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"立ち上げを閉じたメンバー 2 件のうち、deny-bootstrap-role が付いていないもの 2 件（identity root を持つメンバー 2 件、立ち上げの途中 0 件）",
+			"deny-bootstrap-role を付け直すメンバー: dev・stg（この plan の変更は、その付けの作成 2 件だけ）",
+		}, lines)
+	})
+
+	importing := existing("aws_x", "aws_x.y", "x")
+	importing["change"].(map[string]any)["importing"] = map[string]any{"id": "x"}
+	deposed := existing("aws_x", "aws_x.y", "x")
+	deposed["deposed"] = "0a1b2c3d"
+	moved := existing("aws_x", "aws_x.y", "x")
+	moved["previous_address"] = "aws_x.z"
+	x := map[string]string{"id": "x"}
+	for name, other := range map[string]map[string]any{
+		"別の作成":             change("aws_x", "aws_x.y", []string{"create"}, nil, x),
+		"更新":               change("aws_x", "aws_x.y", []string{"update"}, x, x),
+		"削除":               change("aws_x", "aws_x.y", []string{"delete"}, x, nil),
+		"forget":           change("aws_x", "aws_x.y", []string{"forget"}, x, nil),
+		"置換":               change("aws_x", "aws_x.y", []string{"delete", "create"}, x, x),
+		"取り込み":             importing,
+		"移動":               moved,
+		"置き換えで残った実体":       deposed,
+		"別の policy の付けの作成": attachment([]string{"create"}, nil, ids("p-secretother", accountID("dev"))),
+		"別のアカウントへの付けの作成":     attachment([]string{"create"}, nil, ids(policyID, "acct-secret-other")),
+		"閉じていないメンバーへの付けの作成":  reattach("stg"),
+		"同じアカウントへの2つ目の付けの作成": reattach("dev"),
+		"付け先が決まらない付けの作成":     attachment([]string{"create"}, nil, map[string]string{"policy_id": policyID}),
+		"policy が決まらない付けの作成": attachment([]string{"create"}, nil, map[string]string{"target_id": accountID("dev")}),
+	} {
+		t.Run("付け直しと一緒に"+name+"が在れば落ちる", func(t *testing.T) {
+			t.Parallel()
+			lines, err := CheckDenied(deniedRepo(tempStg, "dev", "stg"), orgPlan(t, reattach("dev"), other), deniedDecl())
+			require.ErrorIs(t, err, ErrDenied)
+			assert.Len(t, lines, 1)
+			noSecret(t, lines, err)
+		})
+	}
+
+	for name, key := range map[string]string{
+		"出力の変更":      `"output_changes": {"x": {"actions": ["update"]}}`,
+		"先送りの変更":     `"deferred_changes": [{}]`,
+		"action の実行": `"action_invocations": [{}]`,
+	} {
+		t.Run("付け直しと一緒に"+name+"が在れば落ちる", func(t *testing.T) {
+			t.Parallel()
+			plan := strings.Replace(string(orgPlan(t, reattach("dev"))), "{", "{"+key+",", 1)
+			_, err := CheckDenied(deniedRepo("", "dev"), []byte(plan), deniedDecl())
+			require.ErrorIs(t, err, ErrDenied)
+		})
+	}
+
+	t.Run("変わらない出力と Terraform の外の変化の記録は、付け直しを妨げない", func(t *testing.T) {
+		t.Parallel()
+		plan := strings.Replace(string(orgPlan(t, reattach("dev"))), "{", `{"output_changes": {"x": {"actions": ["no-op"]}}, "resource_drift": [{}],`, 1)
+		_, err := CheckDenied(deniedRepo("", "dev"), []byte(plan), deniedDecl())
+		require.NoError(t, err)
+	})
+
+	t.Run("付いていないメンバーの一部だけを付け直すなら落ちる", func(t *testing.T) {
+		t.Parallel()
+		_, err := CheckDenied(deniedRepo("", "dev", "stg"), orgPlan(t, reattach("dev")), deniedDecl())
+		require.ErrorIs(t, err, ErrDenied)
+	})
 
 	t.Run("SCP をこれから作るなら、どのメンバーにも付いていない", func(t *testing.T) {
 		t.Parallel()
@@ -360,4 +433,93 @@ func Test_attachmentPlan_attached(t *testing.T) {
 	assert.Equal(t, []bool{true, false}, p.attached(policyID, accountID("dev")))
 	assert.Empty(t, p.attached("", accountID("dev")))
 	assert.Empty(t, p.attached(policyID, ""))
+}
+
+// planRow は、JSON の1行を plan の行として読む。
+func planRow(t *testing.T, src string) resourceChange {
+	t.Helper()
+	var rc resourceChange
+	require.NoError(t, json.Unmarshal([]byte(src), &rc))
+
+	return rc
+}
+
+func Test_attachments_onlyReattaches(t *testing.T) {
+	t.Parallel()
+	read := func(t *testing.T, rows ...map[string]any) attachments {
+		t.Helper()
+		at, err := readAttachments(deniedRepo(""), orgPlan(t, rows...), []string{"dev", "stg"})
+		require.NoError(t, err)
+
+		return at
+	}
+	create := func(env string) map[string]any {
+		return attachment([]string{"create"}, nil, ids(policyID, accountID(env)))
+	}
+
+	assert.True(t, read(t, create("dev"), attachedTo("stg", "no-op")).onlyReattaches([]string{"dev"}))
+	assert.False(t, read(t, create("dev"), create("stg")).onlyReattaches([]string{"dev"}), "求めていない env への付け")
+	assert.False(t, read(t, create("dev"), attachedTo("dev", "no-op"), attachedTo("dev", "no-op")).onlyReattaches([]string{"dev"}), "既に付いている env への付け")
+
+	unknown := read(t, create("dev"))
+	unknown.policyID = ""
+	assert.False(t, unknown.onlyReattaches([]string{"dev"}), "SCP の変更の前の ID が無い")
+	unknown = read(t, create("dev"))
+	unknown.accountIDs["dev"] = ""
+	assert.False(t, unknown.onlyReattaches([]string{"dev"}), "アカウントの変更の前の ID が無い")
+	same := read(t, create("dev"))
+	same.accountIDs["stg"] = same.accountIDs["dev"]
+	assert.False(t, same.onlyReattaches([]string{"dev", "stg"}), "2つの env が同じアカウントを指す")
+}
+
+func Test_resourceChange_unchanged(t *testing.T) {
+	t.Parallel()
+	for src, want := range map[string]bool{
+		`{"mode": "managed", "change": {"actions": ["no-op"]}}`:                                              true,
+		`{"mode": "managed", "change": {"actions": ["no-op"], "importing": null}}`:                           true,
+		`{"mode": "data", "change": {"actions": ["read"]}}`:                                                  true,
+		`{"mode": "data", "change": {"actions": ["no-op"]}}`:                                                 true,
+		`{"mode": "data", "change": {"actions": ["update"]}}`:                                                false,
+		`{"mode": "managed", "change": {"actions": ["read"]}}`:                                               false,
+		`{"mode": "managed", "change": {"actions": []}}`:                                                     false,
+		`{"mode": "managed", "deposed": "0a1b2c3d", "change": {"actions": ["no-op"]}}`:                       false,
+		`{"mode": "managed", "change": {"actions": ["no-op"], "importing": {"id": "x"}}}`:                    false,
+		`{"mode": "managed", "address": "a.b", "previous_address": "a.c", "change": {"actions": ["no-op"]}}`: false,
+	} {
+		assert.Equal(t, want, planRow(t, src).unchanged(), src)
+	}
+}
+
+func Test_resourceChange_relocated(t *testing.T) {
+	t.Parallel()
+	for src, want := range map[string]bool{
+		`{"address": "a.b", "change": {}}`:                               false,
+		`{"address": "a.b", "previous_address": "a.b", "change": {}}`:    false,
+		`{"address": "a.b", "previous_address": "a.c", "change": {}}`:    true,
+		`{"address": "a.b", "change": {"importing": null}}`:              false,
+		`{"address": "a.b", "change": {"importing": {"id": "x"}}}`:       true,
+		`{"address": "a.b", "change": {"importing": {"unknown": true}}}`: true,
+	} {
+		assert.Equal(t, want, planRow(t, src).relocated(), src)
+	}
+}
+
+func Test_resourceChange_attachesNew(t *testing.T) {
+	t.Parallel()
+	const good = `{"mode": "managed", "type": "aws_organizations_policy_attachment", "change": {"actions": ["create"], "before": null, "after": {"policy_id": "p", "target_id": "t"}}}`
+	assert.True(t, planRow(t, good).attachesNew("p"))
+	assert.False(t, planRow(t, good).attachesNew("q"))
+	for old, replacement := range map[string]string{
+		`"managed"`:      `"data"`,
+		`_attachment"`:   `"`,
+		`["create"]`:     `["create", "delete"]`,
+		`"before": null`: `"before": {"id": "x"}`,
+		`"mode"`:         `"deposed": "0a1b2c3d", "mode"`,
+		`"actions"`:      `"importing": {"id": "x"}, "actions"`,
+		`"after": {"policy_id": "p", "target_id": "t"}`: `"after": null`,
+	} {
+		src := strings.Replace(good, old, replacement, 1)
+		require.NotEqual(t, good, src)
+		assert.False(t, planRow(t, src).attachesNew("p"), src)
+	}
 }

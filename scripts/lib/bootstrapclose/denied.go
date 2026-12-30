@@ -23,9 +23,9 @@ const (
 var ErrDenied = xerrors.New("❌ 立ち上げを閉じたメンバーに、OrganizationAccountAccessRole を拒む SCP が付いていません")
 
 // CheckDenied は、管理アカウントの identity root の plan（JSON）で、立ち上げを閉じ終えたメンバーのどれにも、強い role を
-// 拒む SCP が既に付いていて、plan の後も付いたままであることを確かめる。閉じ終えたメンバーは、identity root を持ち、管理
-// アカウントの identity root に一時の module も removed block も残らない env。作成の予定は、付いているとは数えない ——
-// 閉じる変更の apply が途中で止まったまま、片付けと次の env へ進めてしまう。返す文と誤りは env と件数だけを持つ。
+// 拒む SCP が既に付いていて、plan の後も付いたままか、plan の変更の全部がその付け直しであることを確かめる。閉じ終えたメンバーは、identity root を持ち、管理
+// アカウントの identity root に一時の module も removed block も残らない env。ほかの変更と一緒の付け直しは
+// 通さない —— 付いていないまま次の env を開けてしまう。返す文と誤りは env と件数だけを持つ。
 func CheckDenied(fsys fs.FS, plan []byte, d Decl) ([]string, error) {
 	envs, err := memberEnvs(fsys, d.ManagementEnv)
 	if err != nil {
@@ -36,23 +36,26 @@ func CheckDenied(fsys fs.FS, plan []byte, d Decl) ([]string, error) {
 		return nil, err
 	}
 	closed := slices.DeleteFunc(slices.Clone(envs), func(e string) bool { return slices.Contains(open, e) })
-	held, err := readAttachments(fsys, plan, closed)
+	at, err := readAttachments(fsys, plan, closed)
 	if err != nil {
 		return nil, err
 	}
 	var missing []string
 	for _, env := range closed {
-		if a := held[env]; len(a) != 1 || !a[0] {
+		if a := at.held[env]; len(a) != 1 || !a[0] {
 			missing = append(missing, env)
 		}
 	}
 	lines := []string{"立ち上げを閉じたメンバー " + strconv.Itoa(len(closed)) + " 件のうち、" + denyPolicy + " が付いていないもの " + strconv.Itoa(len(missing)) +
 		" 件（identity root を持つメンバー " + strconv.Itoa(len(envs)) + " 件、立ち上げの途中 " + strconv.Itoa(len(open)) + " 件）"}
-	if len(missing) > 0 {
-		return lines, xerrors.Wrapf(ErrDenied, "%s。立ち上げを閉じた変更の、管理アカウントの identity root の apply を先に終えてください", strings.Join(missing, "・"))
+	if len(missing) == 0 {
+		return lines, nil
+	}
+	if at.onlyReattaches(missing) {
+		return append(lines, denyPolicy+" を付け直すメンバー: "+strings.Join(missing, "・")+"（この plan の変更は、その付けの作成 "+strconv.Itoa(len(missing))+" 件だけ）"), nil
 	}
 
-	return lines, nil
+	return lines, xerrors.Wrapf(ErrDenied, "%s。plan の変更が %s の付けの作成だけになる Pull Request で、先に付け直してください", strings.Join(missing, "・"), denyPolicy)
 }
 
 // CheckDeniedDelete は、管理アカウントの identity root の plan（JSON）が、identity root を持つメンバーから、強い role を拒む
@@ -63,13 +66,13 @@ func CheckDeniedDelete(fsys fs.FS, plan []byte, d Decl) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	held, err := readAttachments(fsys, plan, envs)
+	at, err := readAttachments(fsys, plan, envs)
 	if err != nil {
 		return nil, err
 	}
 	var detached []string
 	for _, env := range envs {
-		if slices.Contains(held[env], false) {
+		if slices.Contains(at.held[env], false) {
 			detached = append(detached, env)
 		}
 	}
@@ -81,6 +84,9 @@ func CheckDeniedDelete(fsys fs.FS, plan []byte, d Decl) ([]string, error) {
 	return lines, nil
 }
 
+// actionNoOp は、変更の無い行の actions の値。
+const actionNoOp = "no-op"
+
 type idValues struct {
 	ID       string `json:"id"`
 	PolicyID string `json:"policy_id"`
@@ -88,48 +94,119 @@ type idValues struct {
 }
 
 type attachmentPlan struct {
-	ResourceChanges []struct {
-		Address string `json:"address"`
-		Mode    string `json:"mode"`
-		Type    string `json:"type"`
-		// Deposed は、create_before_destroy の置き換えで残った古い実体の印。同じ address の行が2つになる。
-		Deposed string `json:"deposed"`
-		Change  struct {
-			Actions []string  `json:"actions"`
-			Before  *idValues `json:"before"`
-			After   *idValues `json:"after"`
-		} `json:"change"`
-	} `json:"resource_changes"`
+	ResourceChanges []resourceChange `json:"resource_changes"`
+	OutputChanges   map[string]struct {
+		Actions []string `json:"actions"`
+	} `json:"output_changes"`
+	DeferredChanges   []json.RawMessage `json:"deferred_changes"`
+	ActionInvocations []json.RawMessage `json:"action_invocations"`
 }
 
-// readAttachments は、envs のアカウントに plan の前から付いている denyPolicy の付けごとに、plan の後も同じアカウントに付いた
-// ままかを返す。付けは address でなく、変更の前の2つの ID で探す —— address の key の名前が変わっても見失わない。
-func readAttachments(fsys fs.FS, plan []byte, envs []string) (map[string][]bool, error) {
-	held := map[string][]bool{}
+type resourceChange struct {
+	Address         string `json:"address"`
+	PreviousAddress string `json:"previous_address"`
+	Mode            string `json:"mode"`
+	Type            string `json:"type"`
+	// Deposed は、create_before_destroy の置き換えで残った古い実体の印。同じ address の行が2つになる。
+	Deposed string `json:"deposed"`
+	Change  struct {
+		Actions []string  `json:"actions"`
+		Before  *idValues `json:"before"`
+		After   *idValues `json:"after"`
+		// Importing は、取り込みなら null でない値。
+		Importing json.RawMessage `json:"importing"`
+	} `json:"change"`
+}
+
+// attachments は、plan と、その変更の前の ID、env ごとの denyPolicy の付けの行方。
+type attachments struct {
+	plan       attachmentPlan
+	policyID   string
+	accountIDs map[string]string
+	// held は、plan の前から付いている付けごとに、plan の後も付いたままか。
+	held map[string][]bool
+}
+
+// readAttachments は、envs のアカウントへの denyPolicy の付けを plan から読む。付けは address でなく、変更の前の2つの ID で
+// 探す —— address の key の名前が変わっても見失わない。
+func readAttachments(fsys fs.FS, plan []byte, envs []string) (attachments, error) {
+	at := attachments{accountIDs: map[string]string{}, held: map[string][]bool{}}
 	if len(envs) == 0 {
-		return held, nil
+		return at, nil
 	}
 	accounts, policy, err := readAddresses(fsys, envs)
 	if err != nil {
-		return nil, err
+		return attachments{}, err
 	}
-	var p attachmentPlan
-	if err := json.Unmarshal(plan, &p); err != nil || p.ResourceChanges == nil {
-		return nil, xerrors.Wrapf(ErrInput, "plan の JSON の resource_changes を読めません")
+	if err := json.Unmarshal(plan, &at.plan); err != nil || at.plan.ResourceChanges == nil {
+		return attachments{}, xerrors.Wrapf(ErrInput, "plan の JSON の resource_changes を読めません")
 	}
-	policyID, err := p.priorID(policy, denyPolicy)
-	if err != nil {
-		return nil, err
+	if at.policyID, err = at.plan.priorID(policy, denyPolicy); err != nil {
+		return attachments{}, err
 	}
 	for _, env := range envs {
-		accountID, err := p.priorID(accounts[env], env+" のアカウント")
-		if err != nil {
-			return nil, err
+		if at.accountIDs[env], err = at.plan.priorID(accounts[env], env+" のアカウント"); err != nil {
+			return attachments{}, err
 		}
-		held[env] = p.attached(policyID, accountID)
+		at.held[env] = at.plan.attached(at.policyID, at.accountIDs[env])
 	}
 
-	return held, nil
+	return at, nil
+}
+
+// onlyReattaches は、plan の変更の全部が、envs のアカウントに denyPolicy を1つずつ付ける作成であるかを返す。
+func (at attachments) onlyReattaches(envs []string) bool {
+	if at.policyID == "" || len(at.plan.DeferredChanges) > 0 || len(at.plan.ActionInvocations) > 0 {
+		return false
+	}
+	for _, o := range at.plan.OutputChanges {
+		if !slices.Equal(o.Actions, []string{actionNoOp}) {
+			return false
+		}
+	}
+	want := map[string]bool{}
+	for _, env := range envs {
+		if at.accountIDs[env] == "" || len(at.held[env]) > 0 {
+			return false
+		}
+		want[at.accountIDs[env]] = true
+	}
+	if len(want) != len(envs) {
+		return false
+	}
+	for _, rc := range at.plan.ResourceChanges {
+		if rc.unchanged() {
+			continue
+		}
+		if !rc.attachesNew(at.policyID) || !want[rc.Change.After.TargetID] {
+			return false
+		}
+		delete(want, rc.Change.After.TargetID)
+	}
+
+	return len(want) == 0
+}
+
+// unchanged は、行が実環境も state の中の場所も変えないかを返す。data source の読み取りは変更でない。
+func (rc resourceChange) unchanged() bool {
+	if rc.Mode == "data" {
+		return slices.Equal(rc.Change.Actions, []string{"read"}) || slices.Equal(rc.Change.Actions, []string{actionNoOp})
+	}
+
+	return slices.Equal(rc.Change.Actions, []string{actionNoOp}) && !rc.relocated() && rc.Deposed == ""
+}
+
+// relocated は、行が取り込みか、moved block による移動であるかを返す。
+func (rc resourceChange) relocated() bool {
+	return (len(rc.Change.Importing) > 0 && string(rc.Change.Importing) != "null") || (rc.PreviousAddress != "" && rc.PreviousAddress != rc.Address)
+}
+
+// attachesNew は、行が、policyID をどこかへ新しく付ける作成であるかを返す。
+func (rc resourceChange) attachesNew(policyID string) bool {
+	c := rc.Change
+
+	return rc.Mode == "managed" && rc.Type == attachmentType && rc.Deposed == "" && !rc.relocated() &&
+		slices.Equal(c.Actions, []string{"create"}) && c.Before == nil && c.After != nil && c.After.PolicyID == policyID
 }
 
 // readAddresses は、envs のアカウントと denyPolicy の address を宣言から読む。
