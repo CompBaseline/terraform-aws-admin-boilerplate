@@ -619,23 +619,9 @@ jobs:
             productionresultssa30.blob.core.windows.net
             productionresultssa31.blob.core.windows.net
             productionresultssa32.blob.core.windows.net
-            mise.jdx.dev
             mise-versions.jdx.dev
-            mise.en.dev
-            aquaproj.github.io
-            proxy.golang.org
-            sum.golang.org
-            index.golang.org
-            storage.googleapis.com
             dl.google.com
-            go.dev
-            golang.org
-            nodejs.org
-            registry.npmjs.org
-            tuf-repo-cdn.sigstore.dev
-            rekor.sigstore.dev
-            fulcio.sigstore.dev
-            awscli.amazonaws.com
+            proxy.golang.org
       - name: Prepare to retry hardening the runner
         if: steps.harden-runner.outcome != 'success'
         continue-on-error: true
@@ -682,45 +668,29 @@ jobs:
             productionresultssa30.blob.core.windows.net
             productionresultssa31.blob.core.windows.net
             productionresultssa32.blob.core.windows.net
-            mise.jdx.dev
             mise-versions.jdx.dev
-            mise.en.dev
-            aquaproj.github.io
-            proxy.golang.org
-            sum.golang.org
-            index.golang.org
-            storage.googleapis.com
             dl.google.com
-            go.dev
-            golang.org
-            nodejs.org
-            registry.npmjs.org
-            tuf-repo-cdn.sigstore.dev
-            rekor.sigstore.dev
-            fulcio.sigstore.dev
-            awscli.amazonaws.com
+            proxy.golang.org
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
         with:
-          go-version-file: scripts/go.mod
-          cache: true
-          cache-dependency-path: scripts/go.sum
-
-      - name: Fetch Go modules
-        uses: ./.github/actions/go-modules
-        with:
-          cache: "false"
+          tools: go
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Choose the trees of the stages to check
         id: rows
         run: |
           out=$(make -s starting-tree-rows EVENT="$GITHUB_EVENT_NAME" RUNNER_MODE=host)
+          case "$out" in
+            'rows=[{'*) ;;
+            *) echo "::error::段の木の検査の行を読めません: ${out}"; exit 1 ;;
+          esac
           echo "$out" >> "$GITHUB_OUTPUT"
           skipped=$(sed -n 's/^skipped=//p' <<< "$out")
           if [ -n "$skipped" ]; then

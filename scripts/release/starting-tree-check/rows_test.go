@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -58,8 +60,10 @@ func Test_selectRows(t *testing.T) {
 
 		run, skipped, err := selectRows(allRows(), "workflow_dispatch")
 		require.NoError(t, err)
-		assert.Equal(t, allRows(), run)
-		assert.Len(t, run, 7)
+		assert.Equal(t, []row{
+			{1, "log-archive", ""}, {1, "prd", "log-archive,dev,stg"},
+			{2, "log-archive", ""}, {2, "security", "log-archive"}, {2, "dev", "log-archive"}, {2, "stg", "log-archive,dev"}, {2, "prd", "log-archive,dev,stg"},
+		}, run)
 		assert.Empty(t, skipped)
 	})
 
@@ -139,6 +143,14 @@ func Test_runRows(t *testing.T) {
 		assert.Empty(t, out.String())
 	})
 
+	t.Run("書けなければ errRows", func(t *testing.T) {
+		t.Parallel()
+
+		r, w := io.Pipe()
+		require.NoError(t, r.Close())
+		require.ErrorIs(t, runRows("pull_request", w), errRows)
+	})
+
 	// 行を workflow にも書くと、数を固定した一覧と実際に走る行が離れる。
 	t.Run("workflow の2つの job は、行をこの出力だけから取る", func(t *testing.T) {
 		t.Parallel()
@@ -151,5 +163,10 @@ func Test_runRows(t *testing.T) {
 		}
 
 		assert.Equal(t, 2, strings.Count(string(body), "\n      matrix:\n"))
+
+		// 段の行だけを足すと、2つの job は前の段までの木を見て成功する。
+		for _, r := range allRows() {
+			assert.Equal(t, 2, strings.Count(string(body), fmt.Sprintf("make setup-member-tree ENV=\"$TARGET\" STAGE=%d ", r.Stage)), r)
+		}
 	})
 }

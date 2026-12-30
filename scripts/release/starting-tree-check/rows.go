@@ -88,7 +88,9 @@ func runRows(event string, w io.Writer) error {
 		names = append(names, r.String())
 	}
 
-	_, _ = fmt.Fprintf(w, "rows=%s\nskipped=%s\n", body, strings.Join(names, "、"))
+	if _, err := fmt.Fprintf(w, "rows=%s\nskipped=%s\n", body, strings.Join(names, "、")); err != nil {
+		return xerrors.Join(errRows, err)
+	}
 
 	return nil
 }

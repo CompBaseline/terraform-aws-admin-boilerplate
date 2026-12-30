@@ -575,9 +575,9 @@ classes = ["terraform", "trivy", "docker-hub"]
 [job."starting-tree.yaml:policy"]
 classes = ["terraform"]
 
-# 走らせる段の木の行を選ぶ。道具を setup-go の Go で建てるだけ。
+# 走らせる段の木の行を選ぶ。道具を1つ建てるだけ。
 [job."starting-tree.yaml:member-rows"]
-classes = ["mise"]
+classes = ["go"]
 
 # 段1 の木を作り、宣言・文書・運用機構の検査を走らせる。
 [job."starting-tree.yaml:member-declarations"]
