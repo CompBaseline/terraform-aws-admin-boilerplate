@@ -857,7 +857,7 @@ jobs:
           perl -0pi -e 's/,\s*"bringing_up_reviewers": \["repository-owner"\]//g' .github/settings/environments.json
           if grep -q bringing_up_reviewers .github/settings/environments.json; then echo "::error::名指しが残っています"; exit 1; fi
           # 管理のリポジトリが完成の木と同じ木では、root に完成の木の信頼先を写す誤りが見えない。
-          if [ "$STAGE-$TARGET" = 3-dev ]; then
+          if [ "$STAGE-$TARGET" = 3-log-archive ]; then
             find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "terraform-aws-admin-boilerplate"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
             if grep -rqF 'terraform-aws-admin-boilerplate' env --include='*.tf' || ! grep -qF '"example-admin"' env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
           fi
@@ -1162,7 +1162,7 @@ jobs:
           perl -0pi -e 's/,\s*"bringing_up_reviewers": \["repository-owner"\]//g' .github/settings/environments.json
           if grep -q bringing_up_reviewers .github/settings/environments.json; then echo "::error::名指しが残っています"; exit 1; fi
           # 管理のリポジトリが完成の木と同じ木では、root に完成の木の信頼先を写す誤りが見えない。
-          if [ "$STAGE-$TARGET" = 3-dev ]; then
+          if [ "$STAGE-$TARGET" = 3-log-archive ]; then
             find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "terraform-aws-admin-boilerplate"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
             if grep -rqF 'terraform-aws-admin-boilerplate' env --include='*.tf' || ! grep -qF '"example-admin"' env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
           fi

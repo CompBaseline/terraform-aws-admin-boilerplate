@@ -183,7 +183,7 @@ runner の中だけで commit し、変わった行が、その env の段1 の�
 `env/admin/identity` の `terraform validate`・`terraform test`・plan の期待値との照合と、置き終えたすべての identity root と、`conftest/plan/decl.json` の `env_mock_roots` に在る workload root の plan への Policy の適用を走らせる。
 段2 の行は、5つのメンバーの env のすべてに在る。それぞれ、先の env を置き終えた木に、同じ env の段1 の後で作る。変わったファイルと消えた行が、workflow の一覧とちょうど同じでなければ、`member-declarations` が落ちる。足した行は、ほかの検査が見る。
 段3 の行も、5つのメンバーの env のすべてに在る。同じ env の段1 と段2 と、`creating` を外す変更の後で作る。5つの env の root が揃う木は `prd` のものだけで、揃っていないか、`pending_envs` に残るのが `prd` だけでなければ、step が落ちる。`member-declarations` は、それぞれの木を、完成の木と、段3 の直前の木に照らす（`make starting-tree-compare-placed`）。`member-policy` は、その env の2つの root の `terraform validate`・`terraform test`・TFLint も走らせる。
-`dev` の行は、管理のリポジトリの値を替えた木から始める。値が同じ間は、誤ったリポジトリを信頼する root も正しく見えるためである。root への Security の道具も、この行だけが走らせる。払い出しを始めていない root はほかのどの木にも無く、その形は env に依らないためである。
+`log-archive` の行は、管理のリポジトリの値を替えた木から始める。値が同じ間は、誤ったリポジトリを信頼する root も正しく見えるためである。root への Security の道具は、`dev` の行だけが走らせる。払い出しを始めていない root はほかのどの木にも無く、その形は env に依らないためである。
 Rego のテストは、段2 と段3 のすべての木と、段1 の `prd` の木で走らせる（`make tf-policy`）。メンバーの env の行を持つ `decl.json` でこれを走らせる job が、ほかに無いためである。段1 の `log-archive` の木は、これを除いた `make tf-policy-eval` を走らせる。段1 は `conftest/` の下を何も変えず、
 変わったファイルの照合がそれを守り、開始の木では job `policy` がこれを走らせる。そこの `decl.json` は `bootstrap_executor_user_name` の名前の1行だけが違うので、この木で名前が無いときだけ落ちる Rego のテストには気づけない。
 
