@@ -102,6 +102,7 @@ func Test_checkMkInputs(t *testing.T) {
 		"特別な入口":           ".SILENT: gate\n",
 		"字下げした特別な入口":      "  .IGNORE: gate\n",
 		"計算した名前の特別な入口":    "T = .IGNORE\n$(T): gate\n",
+		"入口の並びで分かれる特別な入口": "ifeq ($(MAKECMDGOALS),gate)\n  .IGNORE: gate\nendif\n",
 		"入口の並びで分かれる環境変数":  "ifeq ($(MAKECMDGOALS),gate)\nexport HIDDEN = 1\nendif\n",
 		"継続の行に分けた入口の環境変数": "other \\\n  gate: export HIDDEN = 1\n",
 	} {
@@ -319,6 +320,22 @@ func Test_mkComparer_diff(t *testing.T) {
 	})
 }
 
+func Test_mkComparer_diff_explicitGoals(t *testing.T) {
+	t.Parallel()
+
+	t.Run("起動が MAKECMDGOALS を渡せば、その値で環境変数を比べる", func(t *testing.T) {
+		t.Parallel()
+		c := comparerOf(t, "ifeq ($(MAKECMDGOALS),alternate)\nexport HIDDEN = 1\nendif\n")
+		full, err := c.without("full", nil)
+		require.NoError(t, err)
+		reduced, err := c.without("r", []string{".makefiles/dropped.mk"})
+		require.NoError(t, err)
+		got, err := c.diff(context.Background(), full, reduced, makeInvocation{Args: []string{"gate", "MAKECMDGOALS=alternate"}})
+		require.NoError(t, err)
+		assert.Contains(t, got, "HIDDEN=1")
+	})
+}
+
 func Test_mkComparer_causes(t *testing.T) {
 	t.Parallel()
 
@@ -350,12 +367,12 @@ func Test_includes(t *testing.T) {
 
 	t.Run("recipe の中の include の字は読まず、読む順に返す", func(t *testing.T) {
 		t.Parallel()
-		got, err := includes("x.mk", "include .makefiles/b.mk\na:\n\tinclude x\ninclude .makefiles/a.mk\n")
+		got, err := includes("x.mk", "# $(eval include x)\ninclude .makefiles/b.mk\na:\n\tinclude x\ninclude .makefiles/a.mk\n")
 		require.NoError(t, err)
 		assert.Equal(t, []string{".makefiles/b.mk", ".makefiles/a.mk"}, got)
 	})
 
-	for _, src := range []string{"$(eval include .makefiles/a.mk)\n", "  include $(X)\n", "sinclude .makefiles/a.mk\n"} {
+	for _, src := range []string{"$(eval include .makefiles/a.mk)\n", "  include $(X)\n", "include \\\n  .makefiles/a.mk\n", "sinclude .makefiles/a.mk\n"} {
 		t.Run(src+" は errMkInputs", func(t *testing.T) {
 			t.Parallel()
 			_, err := includes("x.mk", src)
@@ -544,6 +561,20 @@ func Test_hiddenForms(t *testing.T) {
 	}
 }
 
+func Test_definesSpecial(t *testing.T) {
+	t.Parallel()
+
+	for l, want := range map[string]bool{
+		".IGNORE: gate": true, "  .IGNORE : gate": true, ".SILENT .IGNORE:": true, ".DELETE_ON_ERROR:": true,
+		".PHONY: gate": false, "gate: dep": false, ".IGNORE := x": false, "X = .IGNORE: gate": false,
+	} {
+		t.Run(l, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, want, definesSpecial(l))
+		})
+	}
+}
+
 func Test_joinContinued(t *testing.T) {
 	t.Parallel()
 
@@ -571,7 +602,7 @@ func Test_mkComparer_check(t *testing.T) {
 
 	t.Run("workflow に make の起動が無ければ errMkInputs", func(t *testing.T) {
 		t.Parallel()
-		_, _, err := comparerOf(t, "").check(context.Background(), gateDecl().Checks[0], nil, nil)
+		_, _, err := comparerOf(t, "").check(context.Background(), checksdecl.Decl{}, gateDecl().Checks[0], nil, nil)
 		require.ErrorIs(t, err, errMkInputs)
 	})
 }
@@ -582,7 +613,7 @@ func Test_checkMakes(t *testing.T) {
 	t.Run("workflow の起動だけを選ぶ", func(t *testing.T) {
 		t.Parallel()
 		other := stepMake{Point: runPoint{Job: &wfJob{File: ".github/workflows/other.yaml"}}}
-		got, err := checkMakes(mkTree(t, ""), gateDecl().Checks[0], slices.Concat(gateMakes(), []stepMake{other}))
+		got, err := checkMakes(mkTree(t, ""), checksdecl.Decl{}, gateDecl().Checks[0], slices.Concat(gateMakes(), []stepMake{other}))
 		require.NoError(t, err)
 		assert.Len(t, got, 1)
 	})
@@ -593,9 +624,21 @@ func Test_checkMakes(t *testing.T) {
 		appendFile(t, dir, ".github/workflows/g.yaml", "  k:\n    uses: ./.github/workflows/inner.yaml\n")
 		appendFile(t, dir, ".github/workflows/inner.yaml", "jobs:\n  j:\n    steps:\n      - run: make child\n")
 		at := func(f string) stepMake { return stepMake{Point: runPoint{Job: &wfJob{File: ".github/workflows/" + f}}} }
-		got, err := checkMakes(dir, gateDecl().Checks[0], []stepMake{at("g.yaml"), at("inner.yaml"), at("other.yaml")})
+		got, err := checkMakes(dir, checksdecl.Decl{}, gateDecl().Checks[0], []stepMake{at("g.yaml"), at("inner.yaml"), at("other.yaml")})
 		require.NoError(t, err)
 		assert.Equal(t, []stepMake{at("g.yaml"), at("inner.yaml")}, got)
+	})
+
+	t.Run("plan の検査は、前に走る job の起動も選び、ほかの plan の起動は選ばない", func(t *testing.T) {
+		t.Parallel()
+		dir := mkTree(t, "")
+		appendFile(t, dir, ".github/workflows/plan-gate.yaml", "jobs:\n  j:\n    steps:\n      - run: make child\n  g:\n    uses: ./.github/workflows/g.yaml\n  o:\n    uses: ./.github/workflows/other.yaml\n")
+		at := func(f string) stepMake { return stepMake{Point: runPoint{Job: &wfJob{File: ".github/workflows/" + f}}} }
+		ck := checksdecl.Check{Name: "p", Workflow: "g.yaml", PlanEnv: "dev"}
+		d := checksdecl.Decl{Checks: []checksdecl.Check{ck, {Name: "o", Workflow: "other.yaml", PlanEnv: "stg"}}}
+		got, err := checkMakes(dir, d, ck, []stepMake{at("g.yaml"), at("plan-gate.yaml"), at("other.yaml")})
+		require.NoError(t, err)
+		assert.Equal(t, []stepMake{at("g.yaml"), at("plan-gate.yaml")}, got)
 	})
 
 	t.Run("composite action が make を起動すれば errMkInputs", func(t *testing.T) {
@@ -604,7 +647,7 @@ func Test_checkMakes(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github/actions/a"), 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ".github/actions/a/action.yml"), []byte("runs:\n  steps:\n    - run: make gate\n"), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ".github/workflows/g.yaml"), []byte("jobs:\n  j:\n    steps:\n      - run: make gate\n      - uses: ./.github/actions/a\n"), 0o600))
-		_, err := checkMakes(dir, gateDecl().Checks[0], gateMakes())
+		_, err := checkMakes(dir, checksdecl.Decl{}, gateDecl().Checks[0], gateMakes())
 		require.ErrorIs(t, err, errMkInputs)
 	})
 }

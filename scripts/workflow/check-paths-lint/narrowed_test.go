@@ -27,7 +27,8 @@ func Test_deriversOf(t *testing.T) {
 	t.Run("plan_env を持つ検査も、読む入力の漏れを返す", func(t *testing.T) {
 		t.Parallel()
 		files := narrowedFiles()
-		files[".github/workflows/plan-gate.yaml"] = "jobs:\n  j:\n    steps:\n      - run: make gate-a\n"
+		files[".github/workflows/plan-gate.yaml"] = "jobs:\n  j:\n    steps:\n      - run: make gate-b\n"
+		files["scripts/terraform/extra/m.go"] = "package main\n"
 		files["env/a/x.tf"] = "locals {\n  a = file(\"${path.module}/README.md\")\n}\n"
 		files["env/a/README.md"] = "x\n"
 		c := narrowedCheck()
@@ -42,6 +43,7 @@ func Test_deriversOf(t *testing.T) {
 		}
 		assert.Contains(t, strings.Join(msgs, "\n"), "env/a/README.md")
 		assert.Contains(t, strings.Join(msgs, "\n"), "plan-gate.yaml")
+		assert.Contains(t, strings.Join(msgs, "\n"), "scripts/terraform/extra", "前の job だけが起動する道具")
 	})
 
 	t.Run("名前で決まる検査が宣言に無ければ、導く段が errUnreadable で落ちる", func(t *testing.T) {
@@ -82,7 +84,7 @@ func narrowedCheck() checksdecl.Check {
 // deriveIn は、files を木にして c の paths を導く。
 func deriveIn(t *testing.T, files map[string]string, c checksdecl.Check) (want, findings []string) {
 	t.Helper()
-	want, findings, err := deriveNarrowed(writeRepo(t, files), c, mustDB(t), slices.Sorted(maps.Keys(files)))
+	want, findings, err := deriveNarrowed(writeRepo(t, files), checksdecl.Decl{}, c, mustDB(t), slices.Sorted(maps.Keys(files)))
 	require.NoError(t, err)
 	return want, findings
 }
@@ -167,7 +169,7 @@ func Test_deriveNarrowed(t *testing.T) {
 
 	t.Run("workflow が無ければ errUnreadable", func(t *testing.T) {
 		t.Parallel()
-		_, _, err := deriveNarrowed(t.TempDir(), narrowedCheck(), mustDB(t), nil)
+		_, _, err := deriveNarrowed(t.TempDir(), checksdecl.Decl{}, narrowedCheck(), mustDB(t), nil)
 		require.ErrorIs(t, err, errUnreadable)
 	})
 }

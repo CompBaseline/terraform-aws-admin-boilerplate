@@ -309,16 +309,24 @@ func (r Run) UsesMake() bool {
 	return slices.ContainsFunc(r.Files, func(f RunFile) bool { return f.UsesMake })
 }
 
+// Caller は、検査の workflow を job として呼ぶ workflow です。Skip は、Workflow が呼んでも辿らない workflow の名前（ほかの検査のもの）。
+type Caller struct {
+	Workflow string
+	Skip     []string
+}
+
 // WalkRun は、workflow（.github/workflows の下の名前）と、その step が呼ぶリポジトリの中の action と job が呼ぶ再利用の workflow を、
 // 入れ子も辿って読みます。入力は、検査の宣言（gatePaths）、辿った定義、setup-mise を呼ぶなら版の宣言（mise.toml・mise.lock）、
 // go-modules か actions/setup-go を呼ぶなら scripts/go.mod・scripts/go.sum。定義を読めないか、YAML として解釈できないか、
 // workflow が job を持たないか、uses と run が文字列でなければ ErrCoverage —— 読む入力を決められないまま覆いを確かめない。
-// parents は、workflow を job として呼ぶ workflow です。自分の step とそれが呼ぶ action だけを読み、ほかに呼ぶ workflow は辿らない。
-func WalkRun(repo, workflow string, parents ...string) (Run, error) {
+// callers は、workflow を job として呼ぶ workflow です。同じように辿る。
+func WalkRun(repo, workflow string, callers ...Caller) (Run, error) {
 	wf := path.Join(".github/workflows", workflow)
 	w := &runWalk{repo: repo, ps: slices.Concat(gatePaths, []string{wf}), seen: map[string]bool{wf: true}, queue: []runFile{{wf, true}}}
-	for _, p := range parents {
-		f := path.Join(".github/workflows", p)
+	skip := map[string][]string{}
+	for _, c := range callers {
+		f := path.Join(".github/workflows", c.Workflow)
+		skip[f] = c.Skip
 		w.ps = append(w.ps, f)
 		w.seen[f] = true
 		w.queue = append(w.queue, runFile{f, true})
@@ -334,7 +342,7 @@ func WalkRun(repo, workflow string, parents ...string) (Run, error) {
 		w.usesGo = w.usesGo || facts.usesGo
 		out.Files = append(out.Files, RunFile{File: it.file, Runs: facts.runs, UsesMake: facts.usesMk})
 		for _, u := range facts.uses {
-			if strings.HasPrefix(u, ".github/workflows/") && slices.Contains(parents, path.Base(it.file)) {
+			if strings.HasPrefix(u, ".github/workflows/") && slices.Contains(skip[it.file], path.Base(u)) {
 				continue
 			}
 			if err := w.visit(u); err != nil {

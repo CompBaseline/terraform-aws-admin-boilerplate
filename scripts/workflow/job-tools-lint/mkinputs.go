@@ -44,6 +44,8 @@ var (
 	targetVar = regexp.MustCompile(`^([^\t#=:][^#=:]*?)\s*::?\s*(?:(?:export|private|override|unexport)\s+)*[A-Za-z_.][A-Za-z0-9_.-]*\s*(?:::?|[?+!])?=`)
 	// evalInclude は、include の行に出ない読み込みです。
 	evalInclude = regexp.MustCompile(`\$[({]eval\s+[-s]?include\b`)
+	// ruleLine は、規則の行です。1つ目の組は入口の並び。
+	ruleLine = regexp.MustCompile(`^([^=:#]*)::?(?:[^=:]|$)`)
 	// specialName は、recipe の行に出ない形で走らせ方を変える、make の特別な入口の名前です。
 	specialName = regexp.MustCompile(`^\.[A-Z][A-Z_]*$`)
 )
@@ -80,10 +82,15 @@ func newMkComparer(exp *expander, dir string) (*mkComparer, error) {
 // includes は、定義 file の中身 src が読み込む定義を、読む順に返します。`include <定義>` の1行の形でない読み込みは errMkInputs。
 func includes(file, src string) ([]string, error) {
 	var out []string
+	raw := strings.Split(src, "\n")
 	for i, l := range joinContinued(src) {
-		if m := includeLine.FindStringSubmatch(l); m != nil {
+		if strings.HasPrefix(l, "\t") || strings.HasPrefix(strings.TrimSpace(l), "#") {
+			continue
+		}
+		// 継続の行に分けた include は、without が外せない。
+		if m := includeLine.FindStringSubmatch(l); m != nil && l == raw[i] {
 			out = append(out, m[1])
-		} else if !strings.HasPrefix(l, "\t") && (includeAny.MatchString(l) || evalInclude.MatchString(l)) {
+		} else if includeAny.MatchString(l) || evalInclude.MatchString(l) {
 			return nil, xerrors.Wrapf(errMkInputs, "%s:%d: 読み込む定義を読めません: %s", file, i+1, l)
 		}
 	}
@@ -283,7 +290,8 @@ func (c *mkComparer) compare(ctx context.Context, name string, drop []string, in
 // diff は、inv をそのままの引数と、環境変数を記録する入口を先頭に足した引数の両方で比べます。足した方では、MAKECMDGOALS を元の
 // 入口に固定する —— 固定しないと、MAKECMDGOALS で分かれる定義が別の枝で展開される。
 func (c *mkComparer) diff(ctx context.Context, full, reduced string, inv makeInvocation) (string, error) {
-	probe := slices.Concat([]string{probeGoal}, inv.Args, []string{"MAKECMDGOALS=" + strings.Join(goalsOf(inv), " ")})
+	// 起動が MAKECMDGOALS を自分で渡していれば、後ろの引数が勝つ。
+	probe := slices.Concat([]string{probeGoal, "MAKECMDGOALS=" + strings.Join(goalsOf(inv), " ")}, inv.Args)
 	for _, v := range []makeInvocation{inv, {Args: probe, Env: inv.Env}} {
 		a, err := c.expandWith(ctx, full, v)
 		if err != nil {
@@ -441,6 +449,8 @@ func hiddenForms(mk, src string, reached []string) []string {
 		switch m := targetVar.FindStringSubmatch(l); {
 		case m == nil && shellAssign.MatchString(l):
 			at("SHELL か .SHELLFLAGS を変えます")
+		case m == nil && definesSpecial(l):
+			at("特別な入口を定義します")
 		case m != nil:
 			if t := touches(m[1], reached); t != "" {
 				at("検査が走らせる入口 " + t + " の変数を定義します")
@@ -460,6 +470,13 @@ func joinContinued(src string) []string {
 		}
 	}
 	return lines
+}
+
+// definesSpecial は、行 l が .PHONY でない特別な入口の規則かを返します。条件の中の規則は specialDiff のデータベースに現れないことが
+// あるので、字面でも見る。
+func definesSpecial(l string) bool {
+	m := ruleLine.FindStringSubmatch(l)
+	return m != nil && slices.ContainsFunc(strings.Fields(m[1]), func(t string) bool { return t != ".PHONY" && specialName.MatchString(t) })
 }
 
 // touches は、入口の並び targets のうち、reached に当たるものを1つ返します。計算される名前は、何に当たるかが決まらないので
@@ -493,7 +510,7 @@ func checkMkInputs(ctx context.Context, exp *expander, decl checksdecl.Decl, mak
 	count := 0
 	known := checksdecl.TrackedNames(tracked)
 	for _, ck := range decl.Narrowed() {
-		msgs, n, err := c.check(ctx, ck, makes, known)
+		msgs, n, err := c.check(ctx, decl, ck, makes, known)
 		if err != nil {
 			return nil, 0, xerrors.Wrapf(err, "検査 %s", ck.Name)
 		}
@@ -507,8 +524,8 @@ func checkMkInputs(ctx context.Context, exp *expander, decl checksdecl.Decl, mak
 
 // check は、検査 ck の paths に無い定義と、検査の make の展開が名指すのに paths に無い入力を、文で返します。2つ目の値は
 // 比べた起動の数。
-func (c *mkComparer) check(ctx context.Context, ck checksdecl.Check, makes []stepMake, known map[string]string) ([]string, int, error) {
-	own, err := checkMakes(c.exp.repo, ck, makes)
+func (c *mkComparer) check(ctx context.Context, decl checksdecl.Decl, ck checksdecl.Check, makes []stepMake, known map[string]string) ([]string, int, error) {
+	own, err := checkMakes(c.exp.repo, decl, ck, makes)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -587,8 +604,8 @@ func (c *mkComparer) hidden(ctx context.Context, ck checksdecl.Check, drop []str
 
 // checkMakes は、makes のうち、検査 ck の workflow から辿る workflow の起動を返します。composite action が make を起動するか、
 // 起動が1つも無ければ errMkInputs —— 比べる相手が無いまま通さない。
-func checkMakes(repo string, ck checksdecl.Check, makes []stepMake) ([]stepMake, error) {
-	r, err := checktriggers.WalkCheck(repo, ck)
+func checkMakes(repo string, decl checksdecl.Decl, ck checksdecl.Check, makes []stepMake) ([]stepMake, error) {
+	r, err := checktriggers.WalkCheck(repo, decl, ck)
 	if err != nil {
 		return nil, xerrors.Join(errMkInputs, err)
 	}

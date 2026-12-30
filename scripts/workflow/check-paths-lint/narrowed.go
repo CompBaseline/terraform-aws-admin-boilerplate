@@ -43,19 +43,22 @@ var goNameReasons = map[string]string{
 // （[derived] が落とす）。
 func deriversOf(decl checksdecl.Decl) map[string]deriver {
 	out := map[string]deriver{}
+	derive := func(repo string, c checksdecl.Check, db makedb.DB, tracked []string) (want, findings []string, err error) {
+		return deriveNarrowed(repo, decl, c, db, tracked)
+	}
 	for _, n := range checksdecl.NarrowedNames() {
-		out[n] = deriveNarrowed
+		out[n] = derive
 	}
 	for _, c := range decl.Narrowed() {
-		out[c.Name] = deriveNarrowed
+		out[c.Name] = derive
 	}
 	return out
 }
 
 // deriveNarrowed は、[derivePaths] の並びに Terraform の木の拡張子の glob を足し、検査が読むものが paths から漏れていれば、
 // その文を findings に足して返します。
-func deriveNarrowed(repo string, c checksdecl.Check, db makedb.DB, tracked []string) (want, findings []string, err error) {
-	walk, err := checktriggers.WalkCheck(repo, c)
+func deriveNarrowed(repo string, decl checksdecl.Decl, c checksdecl.Check, db makedb.DB, tracked []string) (want, findings []string, err error) {
+	walk, err := checktriggers.WalkCheck(repo, decl, c)
 	if err != nil {
 		return nil, nil, xerrors.Join(errUnreadable, err)
 	}

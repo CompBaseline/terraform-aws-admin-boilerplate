@@ -85,6 +85,12 @@ func Test_terraformRefs(t *testing.T) {
 		assert.Empty(t, refs)
 	})
 
+	t.Run("内側の for の回す並びの中では、外側の束縛で読む", func(t *testing.T) {
+		t.Parallel()
+		_, msgs := refsOf(t, "env/dev/tests/x.tftest.hcl", "run \"a\" {\n  x = [for f in fileset(\".\", \"*.tf\") : [for f in [file(f)] : f]]\n}\n")
+		assert.Empty(t, msgs)
+	})
+
 	t.Run("HCL として読めないか、ファイルが無ければ errUnreadable", func(t *testing.T) {
 		t.Parallel()
 		repo := writeRepo(t, map[string]string{"env/a.tf": "locals {\n"})
@@ -138,7 +144,10 @@ func Test_refWalker_Enter(t *testing.T) {
 		w.Enter(exprOf(t, `[for f in fileset(".", "*.tf") : f]`))
 		w.Enter(exprOf(t, `[for f in var.x : f]`))
 		w.Enter(exprOf(t, `[for i, f in fileset(".", "*.tf") : f]`))
-		assert.Equal(t, []loopVars{{val: "f", fileset: true}, {val: "f"}, {key: "i", val: "f", fileset: true}}, w.loops)
+		assert.Equal(t, []loopVars{{val: "f", fileset: true}, {val: "f"}, {key: "i", val: "f", fileset: true}}, w.fors)
+		assert.Empty(t, w.loops)
+		w.Enter(hclsyntax.ChildScope{})
+		assert.Equal(t, []loopVars{{key: "i", val: "f", fileset: true}}, w.loops)
 	})
 }
 
@@ -157,13 +166,15 @@ func Test_refWalker_fromFileset(t *testing.T) {
 func Test_refWalker_Exit(t *testing.T) {
 	t.Parallel()
 
-	t.Run("for を抜けると変数を降ろし、ほかの式では降ろさない", func(t *testing.T) {
+	t.Run("for の中の式を抜けると変数を降ろし、ほかの式では降ろさない", func(t *testing.T) {
 		t.Parallel()
-		w := &refWalker{loops: []loopVars{{val: "f"}}}
+		w := &refWalker{loops: []loopVars{{val: "f"}}, fors: []loopVars{{val: "f"}}}
 		w.Exit(exprOf(t, `"a"`))
 		assert.Len(t, w.loops, 1)
-		w.Exit(exprOf(t, `[for f in var.x : f]`))
+		w.Exit(hclsyntax.ChildScope{})
 		assert.Empty(t, w.loops)
+		w.Exit(exprOf(t, `[for f in var.x : f]`))
+		assert.Empty(t, w.fors)
 	})
 }
 

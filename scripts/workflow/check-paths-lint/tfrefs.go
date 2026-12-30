@@ -86,6 +86,8 @@ type refWalker struct {
 	file, dir string
 	cwd       bool
 	loops     []loopVars
+	// fors は、囲む for そのもの。for の変数は、回す並びの式では束縛されていない。
+	fors []loopVars
 }
 
 // loopVars は、for 1つの変数の名前です。fileset は、値が fileset の結果の要素か。
@@ -108,7 +110,9 @@ func (w *refWalker) Enter(n hclsyntax.Node) hcl.Diagnostics {
 	switch v := n.(type) {
 	case *hclsyntax.ForExpr:
 		c, ok := v.CollExpr.(*hclsyntax.FunctionCallExpr)
-		w.loops = append(w.loops, loopVars{key: v.KeyVar, val: v.ValVar, fileset: ok && c.Name == filesetFunc})
+		w.fors = append(w.fors, loopVars{key: v.KeyVar, val: v.ValVar, fileset: ok && c.Name == filesetFunc})
+	case hclsyntax.ChildScope:
+		w.loops = append(w.loops, w.fors[len(w.fors)-1])
 	case *hclsyntax.FunctionCallExpr:
 		w.call(v)
 	}
@@ -116,7 +120,10 @@ func (w *refWalker) Enter(n hclsyntax.Node) hcl.Diagnostics {
 }
 
 func (w *refWalker) Exit(n hclsyntax.Node) hcl.Diagnostics {
-	if _, ok := n.(*hclsyntax.ForExpr); ok {
+	switch n.(type) {
+	case *hclsyntax.ForExpr:
+		w.fors = w.fors[:len(w.fors)-1]
+	case hclsyntax.ChildScope:
 		w.loops = w.loops[:len(w.loops)-1]
 	}
 	return nil
