@@ -273,7 +273,10 @@ test_forget_provisioned_with_role if {
 }
 
 test_violation_provisioned_in_other_root if {
+	# 立ち上げの段2 の木は、ほかの root の instance も宣言する。reference の行だけで見る。
+	reference := object.filter(data.policy_plan.state_backend.instances, {"state-backend"})
 	ms := ids(p.deny, "[PLAN-SRG-00]") with input as [sb_file([]), di_file(array.concat([provisioned_key], array.concat(base, good_docs)))]
+		with data.policy_plan.state_backend.instances as reference
 	ms == {`[PLAN-SRG-00] deployment-identity.json: 払い出しの state の module が、state_backend.instances が宣言する root（{"state-backend"}）と違うファイルに在ります`}
 }
 
