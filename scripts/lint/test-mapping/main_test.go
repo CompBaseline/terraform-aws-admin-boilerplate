@@ -63,13 +63,26 @@ func Test_run(t *testing.T) {
 		})
 		var out bytes.Buffer
 		require.ErrorIs(t, run([]string{"-root", root}, &out), errMismatch)
-		assert.Contains(t, out.String(), "TestFoo が重複しています")
+		assert.Contains(t, out.String(), "Foo に対応する TestXxx が複数あります")
 		assert.Contains(t, out.String(), "external_test.go")
 		assert.Contains(t, out.String(), "internal_test.go")
 	})
 
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
+
+		t.Run("対象に対応しない同名と、OS ごとのファイルの同名は通す", func(t *testing.T) {
+			t.Parallel()
+			root := writeGo(t, map[string]string{
+				"a/a.go":             "package a\nfunc Foo() {}\n",
+				"a/x_linux_test.go":  "package a\nimport \"testing\"\nfunc TestFoo(t *testing.T) { Foo() }\n",
+				"a/x_darwin_test.go": "package a\nimport \"testing\"\nfunc TestFoo(t *testing.T) { Foo() }\n",
+				"a/internal_test.go": "package a\nimport \"testing\"\nfunc TestFlow(t *testing.T) {}\n",
+				"a/external_test.go": "package a_test\nimport \"testing\"\nfunc TestFlow(t *testing.T) {}\n",
+			})
+			var out bytes.Buffer
+			require.NoError(t, run([]string{"-root", root}, &out), out.String())
+		})
 
 		t.Run("対象がそれぞれ1つの TestXxx を持てば件数を添えて成功する", func(t *testing.T) {
 			t.Parallel()
@@ -246,7 +259,7 @@ func Test_indexTestFile(t *testing.T) {
 		t.Run("TestXxx だけを控える", func(t *testing.T) {
 			t.Parallel()
 			fset, file := parse(t, "func TestFoo(t *testing.T) {}\nfunc helper() {}\nfunc Testing() {}\n")
-			tests := map[string]map[string]testFunc{"a": {}}
+			tests := testIndex{"a": {}}
 			findings := indexTestFile(fset, file, "a/a_test.go", "a", tests)
 			assert.Empty(t, findings)
 			assert.Contains(t, tests["a"], "TestFoo")
@@ -261,7 +274,7 @@ func Test_indexTestFile(t *testing.T) {
 		t.Run("skip の書き方の違反をそのまま返す", func(t *testing.T) {
 			t.Parallel()
 			fset, file := parse(t, "func TestFoo(t *testing.T) { t.Skip() }\n")
-			tests := map[string]map[string]testFunc{"a": {}}
+			tests := testIndex{"a": {}}
 			findings := indexTestFile(fset, file, "a/a_test.go", "a", tests)
 			require.Len(t, findings, 1)
 			assert.Contains(t, findings[0].Message, "リテラルの理由がありません")
@@ -525,13 +538,13 @@ func Test_matchSubjects(t *testing.T) {
 
 		t.Run("ちょうど1つ在れば違反にしない", func(t *testing.T) {
 			t.Parallel()
-			tests := map[string]map[string]testFunc{"a": {"TestFoo": {}}}
+			tests := testIndex{"a": {"TestFoo": {{}}}}
 			assert.Empty(t, matchSubjects(subjects, tests))
 		})
 
 		t.Run("別のディレクトリの同名は数えない", func(t *testing.T) {
 			t.Parallel()
-			tests := map[string]map[string]testFunc{"b": {"TestFoo": {}}}
+			tests := testIndex{"b": {"TestFoo": {{}}}}
 			findings := matchSubjects(subjects, tests)
 			require.Len(t, findings, 1)
 			assert.Contains(t, findings[0].Message, "ありません")
@@ -542,17 +555,21 @@ func Test_matchSubjects(t *testing.T) {
 		t.Parallel()
 
 		tests := map[string]struct {
-			have        map[string]testFunc
+			have        map[string][]testFunc
 			wantMessage string
 		}{
-			"1つも無い": {have: map[string]testFunc{}, wantMessage: "TestXxx がありません（期待: TestFoo / Test_Foo）"},
-			"2つ在る":  {have: map[string]testFunc{"TestFoo": {}, "Test_Foo": {}}, wantMessage: "TestXxx が複数あります"},
+			"1つも無い": {have: map[string][]testFunc{}, wantMessage: "TestXxx がありません（期待: TestFoo / Test_Foo）"},
+			"2つ在る":  {have: map[string][]testFunc{"TestFoo": {{}}, "Test_Foo": {{}}}, wantMessage: "TestXxx が複数あります"},
+			"2つの package に在る": {
+				have:        map[string][]testFunc{"TestFoo": {{"a", "a/i_test.go", 3}, {"a_test", "a/e_test.go", 4}}},
+				wantMessage: "複数あります: TestFoo（a/i_test.go:3） / TestFoo（a/e_test.go:4）",
+			},
 		}
 
 		for name, tt := range tests {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				findings := matchSubjects(subjects, map[string]map[string]testFunc{"a": tt.have})
+				findings := matchSubjects(subjects, testIndex{"a": tt.have})
 				require.Len(t, findings, 1)
 				assert.Contains(t, findings[0].Message, tt.wantMessage)
 				assert.Equal(t, lintreport.Finding{File: "a/a.go", Line: 3, Message: findings[0].Message}, findings[0])
