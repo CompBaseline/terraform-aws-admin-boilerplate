@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/testenv"
 )
 
 // TestMain は、make が SHELL として起動したこのテストのバイナリを、記録の役として走らせます。
@@ -18,7 +20,7 @@ func TestMain(m *testing.M) {
 	if rec := os.Getenv(recordEnv); rec != "" {
 		os.Exit(recordMain(os.Args[1:], rec, os.Stdout, os.Stderr))
 	}
-	code := m.Run()
+	code := testenv.RunGitIsolated(m)
 	if fixtureDir != "" {
 		if root, err := os.OpenRoot(filepath.Dir(fixtureDir)); err == nil {
 			_ = root.RemoveAll(filepath.Base(fixtureDir))

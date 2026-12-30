@@ -121,11 +121,24 @@ func Test_lsFiles(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("追跡しているファイルが無ければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		repo := t.TempDir()
+		require.NoError(t, exec.CommandContext(t.Context(), "git", "-C", repo, "init", "-q").Run())
+		_, err := lsFiles(context.Background(), repo)
+		require.ErrorContains(t, err, "1つも返しません")
+	})
+
 	t.Run("追跡しているファイルを返す", func(t *testing.T) {
 		t.Parallel()
-		got, err := lsFiles(context.Background(), ".")
+		repo := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(repo, "a.txt"), nil, 0o600))
+		for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {
+			require.NoError(t, exec.CommandContext(t.Context(), "git", append([]string{"-C", repo}, args...)...).Run())
+		}
+		got, err := lsFiles(context.Background(), repo)
 		require.NoError(t, err)
-		assert.Contains(t, got, "main_test.go")
+		assert.Equal(t, []string{"a.txt"}, got)
 	})
 }
 

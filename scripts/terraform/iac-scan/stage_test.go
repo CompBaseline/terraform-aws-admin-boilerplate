@@ -243,7 +243,7 @@ func Test_stageTerraform(t *testing.T) {
 	t.Run("md だけを飛ばし、ほかの拡張子と、md で終わらない名前は写す", func(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{
-			"env/a/README.md": "", "env/a/docs/x.ja.md": "", "env/a/main.tf": "", "env/a/x.tftest.hcl": "", "env/a/t.json.tftpl": "",
+			"env/a/README.md": "", "env/a/docs/x.y.md": "", "env/a/main.tf": "", "env/a/x.tftest.hcl": "", "env/a/t.json.tftpl": "",
 			"env/a/x.json": "", "env/a/README.md.tf": "", "env/a/md": "", "env/a/OTHER.MD": "",
 		})
 		dst := t.TempDir()

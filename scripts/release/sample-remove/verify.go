@@ -12,6 +12,7 @@ import (
 	"scripts/lib/atomicwrite"
 	"scripts/lib/checkcallers"
 	"scripts/lib/checksdecl"
+	"scripts/lib/checktriggers"
 	"scripts/lib/releasecheckdecl"
 	"scripts/lib/removedtree"
 	"scripts/lib/xerrors"
@@ -131,6 +132,10 @@ func checkLeftovers(root string, ds []domain, files []string, p plan) error {
 		if err != nil {
 			return err
 		}
+		content, err = withoutTriggerRegions(f, content)
+		if err != nil {
+			return err
+		}
 		if unallowed := unallowedHits(f, content, ds, allows); len(unallowed) > 0 {
 			found = append(found, f+"（"+strings.Join(slices.Compact(unallowed), "・")+"）")
 		}
@@ -195,6 +200,19 @@ func withoutCallerRegions(f, content string) (string, error) {
 		return string(out), nil
 	}
 	return content, nil
+}
+
+// withoutTriggerRegions は、f が check-triggers の書き換える workflow なら、その印の間を空にした content を返します。印の間は、
+// 取り除いた後に make check-triggers-apply が検査の宣言から作り直す。宣言そのものは照らす。
+func withoutTriggerRegions(f, content string) (string, error) {
+	if !strings.HasPrefix(f, ".github/workflows/") || filepath.Ext(f) != ".yaml" || !checktriggers.HasMarker([]byte(content)) {
+		return content, nil
+	}
+	out, err := checktriggers.Replace([]byte(content), checktriggers.Regions{})
+	if err != nil {
+		return "", xerrors.Join(errRead, xerrors.Wrap(err, f))
+	}
+	return string(out), nil
 }
 
 func normalizeTerm(s string) string { return strings.ReplaceAll(strings.ToLower(s), "_", "-") }

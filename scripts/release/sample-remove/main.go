@@ -235,6 +235,7 @@ var (
 	errMissingPin      = xerrors.New("❌ manifest の action の pin が " + pinFile + " にありません")
 	errVersionedAction = xerrors.New("❌ manifest の action に版を書いています（版は " + pinFile + " が持ちます）")
 	errBadMarker       = xerrors.New("❌ 印を解釈できません")
+	errEmptiedPaths    = xerrors.New("❌ 取り除くと paths が空になり、常に走る検査に変わります")
 	errMissingCheck    = xerrors.New("❌ manifest の検査が " + checksdecl.File + " にありません")
 	errNoRemaining     = xerrors.New("❌ 取り除く区分が1つも残っていないのに、取り除く道具が在ります")
 	errRead            = xerrors.New("❌ ファイルを読めません")
@@ -794,13 +795,14 @@ func pinReferenced(root, action string, files []string, p *plan) (bool, error) {
 
 // dropChecks は、manifest の検査を gate の検査の宣言から外す書き換えを p へ加えます。宣言は lib/checksdecl で
 // 読み、外した後も同じ読み手で読め、木だけで決まる必須の検査（TreeChecks）が残ることを確かめてから書く。宣言に
-// 無い名前は、外したつもりで残る経路になるのでエラーにする。複数の domain が名指す検査は1度だけ外す。
+// 無い名前は、外したつもりで残る経路になるのでエラーにする。複数の domain が名指す検査は1度だけ外す。残る検査の paths からは、
+// ds が消すパスを落とす（[keptPaths]）。外す検査も落とす path も無ければ書かない。
 func dropChecks(root string, ds []domain, p *plan) error {
 	targets := checkTargets(ds)
-	if len(targets) == 0 {
+	b, err := os.ReadFile(filepath.Clean(filepath.Join(root, checksdecl.File)))
+	if len(targets) == 0 && os.IsNotExist(err) {
 		return nil
 	}
-	b, err := os.ReadFile(filepath.Clean(filepath.Join(root, checksdecl.File)))
 	if err != nil {
 		return readErr(checksdecl.File, err)
 	}
@@ -815,11 +817,12 @@ func dropChecks(root string, ds []domain, p *plan) error {
 		}
 		drop[name] = true
 	}
-	kept := decl.Checks[:0:0]
-	for _, c := range decl.Checks {
-		if !drop[c.Name] {
-			kept = append(kept, c)
-		}
+	kept, dropped, err := keptChecks(decl.Checks, drop, ds)
+	if err != nil {
+		return err
+	}
+	if len(targets) == 0 && !dropped {
+		return nil
 	}
 	decl.Checks = kept
 	var buf bytes.Buffer
@@ -839,6 +842,34 @@ func dropChecks(root string, ds []domain, p *plan) error {
 	p.droppedChecks = append(p.droppedChecks, targets...)
 	p.writes[checksdecl.File] = buf.String()
 	return nil
+}
+
+// keptChecks は、checks から drop の検査を外し、残る検査の paths から ds が消すパスを落とします。dropped は、落とした path が
+// 在るか。落とすと paths が空になる検査は、常に走る検査に変わるので [errEmptiedPaths]。
+func keptChecks(checks []checksdecl.Check, drop map[string]bool, ds []domain) (kept []checksdecl.Check, dropped bool, err error) {
+	for _, c := range checks {
+		if drop[c.Name] {
+			continue
+		}
+		paths := keptPaths(c.Paths, ds)
+		if len(paths) != len(c.Paths) {
+			if len(paths) == 0 {
+				return nil, false, xerrors.Wrap(errEmptiedPaths, c.Name)
+			}
+			c.Paths, dropped = paths, true
+		}
+		kept = append(kept, c)
+	}
+	return kept, dropped, nil
+}
+
+// keptPaths は、paths のうち、ds が消すパスかその下だけを指すもの（末尾の `/**` を除いて比べる）を除いて返します。
+func keptPaths(paths []string, ds []domain) []string {
+	var deletes []string
+	for _, d := range ds {
+		deletes = append(deletes, d.paths...)
+	}
+	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return under(strings.TrimSuffix(p, "/**"), deletes) })
 }
 
 // checkTargets は、manifest の検査の名前を、重ねずに manifest の順で返します。

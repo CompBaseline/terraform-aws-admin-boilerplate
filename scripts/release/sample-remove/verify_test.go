@@ -12,6 +12,7 @@ import (
 
 	"scripts/lib/checkcallers"
 	"scripts/lib/checksdecl"
+	"scripts/lib/checktriggers"
 	"scripts/lib/releasecheckdecl"
 	"scripts/lib/removedtree"
 	"scripts/lib/testenv"
@@ -192,6 +193,33 @@ func Test_manifest_restoresWaitingGate(t *testing.T) {
 		{".github/workflows/ci-gate.yaml", "      actions: read"},
 		{".github/workflows/ci-gate.yaml", "      pull-requests: read"},
 	}, manifest[i].restored)
+}
+
+func Test_withoutTriggerRegions(t *testing.T) {
+	t.Parallel()
+
+	region := checktriggers.BeginMarker + "\n  pull_request:\n" + checktriggers.EndMarker + "\n"
+	src := "name: x\non:\n" + region + "jobs:\n  gone:\n"
+	t.Run("workflow の印の間だけを空にし、外は残す", func(t *testing.T) {
+		t.Parallel()
+		got, err := withoutTriggerRegions(".github/workflows/x.yaml", src)
+		require.NoError(t, err)
+		assert.NotContains(t, got, "  pull_request:")
+		assert.Contains(t, got, "gone:")
+	})
+	t.Run("印の無い workflow と、workflow でないファイルはそのまま返す", func(t *testing.T) {
+		t.Parallel()
+		for f, body := range map[string]string{".github/workflows/x.yaml": "on: push\n", ".github/workflows/README.md": src, "docs/x.yaml": src} {
+			got, err := withoutTriggerRegions(f, body)
+			require.NoError(t, err)
+			assert.Equal(t, body, got)
+		}
+	})
+	t.Run("印を読めなければ誤り", func(t *testing.T) {
+		t.Parallel()
+		_, err := withoutTriggerRegions(".github/workflows/x.yaml", "name: x\non:\n"+region+region+"jobs:\n")
+		require.ErrorIs(t, err, errRead)
+	})
 }
 
 func Test_withoutCallerRegions(t *testing.T) {
