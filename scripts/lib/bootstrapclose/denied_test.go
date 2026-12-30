@@ -475,16 +475,17 @@ func Test_attachments_onlyReattaches(t *testing.T) {
 func Test_resourceChange_unchanged(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string]bool{
-		`{"mode": "managed", "change": {"actions": ["no-op"]}}`:                                              true,
-		`{"mode": "managed", "change": {"actions": ["no-op"], "importing": null}}`:                           true,
-		`{"mode": "data", "change": {"actions": ["read"]}}`:                                                  true,
-		`{"mode": "data", "change": {"actions": ["no-op"]}}`:                                                 true,
-		`{"mode": "data", "change": {"actions": ["update"]}}`:                                                false,
-		`{"mode": "managed", "change": {"actions": ["read"]}}`:                                               false,
-		`{"mode": "managed", "change": {"actions": []}}`:                                                     false,
-		`{"mode": "managed", "deposed": "0a1b2c3d", "change": {"actions": ["no-op"]}}`:                       false,
-		`{"mode": "managed", "change": {"actions": ["no-op"], "importing": {"id": "x"}}}`:                    false,
-		`{"mode": "managed", "address": "a.b", "previous_address": "a.c", "change": {"actions": ["no-op"]}}`: false,
+		`{"mode": "managed", "change": {"actions": ["no-op"]}}`:                                                    true,
+		`{"mode": "managed", "change": {"actions": ["no-op"], "importing": null}}`:                                 true,
+		`{"mode": "data", "change": {"actions": ["read"]}}`:                                                        true,
+		`{"mode": "data", "change": {"actions": ["no-op"]}}`:                                                       true,
+		`{"mode": "data", "change": {"actions": ["update"]}}`:                                                      false,
+		`{"mode": "managed", "change": {"actions": ["read"]}}`:                                                     false,
+		`{"mode": "managed", "change": {"actions": []}}`:                                                           false,
+		`{"mode": "managed", "deposed": "0a1b2c3d", "change": {"actions": ["no-op"]}}`:                             false,
+		`{"mode": "managed", "change": {"actions": ["no-op"], "importing": {"id": "x"}}}`:                          false,
+		`{"mode": "managed", "address": "a.b", "previous_address": "a.c", "change": {"actions": ["no-op"]}}`:       false,
+		`{"mode": "data", "address": "data.a.b", "previous_address": "data.a.c", "change": {"actions": ["read"]}}`: false,
 	} {
 		assert.Equal(t, want, planRow(t, src).unchanged(), src)
 	}

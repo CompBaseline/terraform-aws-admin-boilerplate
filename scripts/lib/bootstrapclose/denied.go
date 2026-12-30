@@ -189,11 +189,11 @@ func (at attachments) onlyReattaches(envs []string) bool {
 
 // unchanged は、行が実環境も state の中の場所も変えないかを返す。data source の読み取りは変更でない。
 func (rc resourceChange) unchanged() bool {
-	if rc.Mode == "data" {
-		return slices.Equal(rc.Change.Actions, []string{"read"}) || slices.Equal(rc.Change.Actions, []string{actionNoOp})
+	if rc.relocated() || rc.Deposed != "" {
+		return false
 	}
 
-	return slices.Equal(rc.Change.Actions, []string{actionNoOp}) && !rc.relocated() && rc.Deposed == ""
+	return slices.Equal(rc.Change.Actions, []string{actionNoOp}) || (rc.Mode == "data" && slices.Equal(rc.Change.Actions, []string{"read"}))
 }
 
 // relocated は、行が取り込みか、moved block による移動であるかを返す。

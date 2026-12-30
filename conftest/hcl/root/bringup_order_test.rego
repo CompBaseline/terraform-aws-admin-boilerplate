@@ -120,7 +120,7 @@ test_RT603_allow_provider_in_ignored_file if {
 
 # テストだけの provider は、root の plan に出ない。
 test_RT603_allow_provider_in_tftest if {
-	count(order_msgs(placed_blocks(complete, "env/admin/identity/tests/x.tftest.hcl", [member_provider("prd", ["assume_role"])]), full_decl)) == 0
+	count(pending_denies(placed_blocks(complete, "env/admin/identity/tests/x.tftest.hcl", [member_provider("prd", ["assume_role"])]), full_decl)) == 0
 }
 
 test_RT603_deny_dynamic_assume_role_after_release if {
