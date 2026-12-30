@@ -13,7 +13,7 @@ go-test:
 	@$(GO_TOOL) $(GO_TEST_GIT_POISON) GOWORK=off go -C scripts test ./...
 
 # fuzz の対象1つあたりの時間（Go の時間の形）と、対象の数との積の上限（週次の job の上限 30 分から、失敗の入力を上げる
-# 時間を残す）。
+# 時間を残す）。GO_FUZZ_TIME を渡さなければ、総枠を対象の数で割る。1つあたりが 30 秒を下回る数になれば失敗する。
 GO_FUZZ_TIME ?=
 GO_FUZZ_MAX_TOTAL ?= 25m
 
