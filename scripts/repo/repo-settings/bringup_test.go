@@ -13,8 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/bootstrapclose"
 	"scripts/lib/branchdecl"
 	"scripts/lib/checksdecl"
+	"scripts/lib/pendingenvs"
 	"scripts/lib/testenv"
 )
 
@@ -175,6 +177,48 @@ func Test_readRulesets_planEnv(t *testing.T) {
 	assert.ErrorContains(t, err, `plan_env "other"`)
 }
 
+func Test_checkNamedPending(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		marked  bool
+		named   string
+		pending []string
+		want    string
+		is      error
+	}{
+		"印も名指しも無い":             {false, "", nil, "", nil},
+		"立ち上げ中の env を名指す":      {false, "dev", []string{"stg", "dev"}, "", nil},
+		"立ち上げ中の env に印と名指しが在る": {true, "dev", []string{"dev"}, "", nil},
+		"管理アカウントを名指す":          {false, "admin", nil, "", nil},
+		"閉じた env の名指しが残る":      {false, "dev", []string{"stg"}, "名指す env dev が", errDeclaration},
+		"pending_envs が無い":     {false, "dev", nil, "名指す env dev が", errDeclaration},
+		"閉じた env に印が残る":        {true, "dev", []string{"stg"}, "印の付いた env dev が", errDeclaration},
+		"pending_envs が読めない":   {false, "dev", []string{"admin"}, "pending_envs", pendingenvs.ErrDecl},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeRootDecl(t, root, "admin", c.pending...)
+			err := checkNamedPending(root, lineBranches(branchdecl.DeployBranch{Branch: "develop", Env: "dev", BringingUp: c.marked}), c.named)
+			if c.is == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, c.is)
+			assert.ErrorContains(t, err, c.want)
+		})
+	}
+
+	t.Run("宣言が無いか壊れていれば失敗する", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		require.ErrorIs(t, checkNamedPending(root, branches{}, "dev"), os.ErrNotExist)
+		writeFile(t, root, bootstrapclose.DeclFile, "{")
+		require.ErrorIs(t, checkNamedPending(root, branches{}, "dev"), bootstrapclose.ErrInput)
+		require.NoError(t, checkNamedPending(root, branches{}, ""), "名指しも印も無ければ読まない")
+	})
+}
+
 // Test_bringingUpTrees は、env stg を足す段の木ごとに、check の結果と、stg の ruleset が plan を求め続けることを確かめます。
 func Test_bringingUpTrees(t *testing.T) {
 	t.Parallel()
@@ -214,6 +258,11 @@ func Test_bringingUpTrees(t *testing.T) {
 		writeFile(t, root, "env/admin/identity/stg.tf", mustReplace(t, identityRootFixture, `"x"`, `"stg"`))
 	}
 
+	closeStg := func(t *testing.T, root string) {
+		t.Helper()
+		writeRootDecl(t, root, "admin")
+	}
+
 	for name, c := range map[string]struct {
 		edits []func(*testing.T, string)
 		want  error
@@ -222,6 +271,8 @@ func Test_bringingUpTrees(t *testing.T) {
 		"土台（印・root なし・検査なし）":                      {[]func(*testing.T, string){setMark, nameStg, dropRow, dropRoot}, nil},
 		"root を足した後（印・root・検査）":                   {[]func(*testing.T, string){setMark, nameStg}, nil},
 		"印を外し、承認者をまだ残す":                           {[]func(*testing.T, string){nameStg}, nil},
+		"閉じた env に承認者が残る":                         {[]func(*testing.T, string){nameStg, closeStg}, errDeclaration},
+		"承認者を外して閉じた後":                             {[]func(*testing.T, string){closeStg}, nil},
 		"印だけで、名指しを忘れる":                            {[]func(*testing.T, string){setMark}, errDeclaration},
 		"印を外した後":                                  {nil, nil},
 		"土台で印を忘れる":                                {[]func(*testing.T, string){dropRow, dropRoot}, errEnvironmentMismatch},
@@ -232,6 +283,8 @@ func Test_bringingUpTrees(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			root := writeRequirementRepo(t)
+			writeRootDecl(t, root, "admin", "stg")
+			writeFile(t, root, "env/stg/main.tf", "locals {}\n")
 			checks, err := readChecks(root)
 			require.NoError(t, err)
 			yes := true

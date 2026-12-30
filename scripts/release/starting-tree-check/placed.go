@@ -18,8 +18,8 @@ import (
 const (
 	identityTest  = "/tests/imports.tftest.hcl"
 	identityInput = "/tests/policy-input.tftest.hcl"
-	// sampleEnv は、払い出しを持たないことを見る run の見本にする env です。
-	sampleEnv = "security"
+	// patternEnv は、払い出しを持たないことを見る run の見本にする env です。
+	patternEnv = "security"
 )
 
 // serviceEnvs は、完成の木で払い出しを始めている env です。
@@ -30,8 +30,9 @@ var placedChanged = []string{checksFile, policyDeclFile, driftFile, planGateFile
 
 // placedRegenerated は、段3 の後の作り直しだけが変えるファイルです。中身は、それぞれの生成の検査が見ます。
 var placedRegenerated = []string{
-	".claude/settings.json", ".codex/rules/make-targets.rules", ".github/settings/removal-scope.json", ".makefiles/README.md",
-	".makefiles/README.ja.md", // doc-pair:line
+	".claude/settings.json", ".codex/rules/make-targets.rules", ".makefiles/README.md",
+	".github/settings/removal-scope.json", // remover:line
+	".makefiles/README.ja.md",             // doc-pair:line
 }
 
 // runPlaced は、env の段3 の直後の木（index）を、直前の木 last と、完成の木 base に照らします。
@@ -113,7 +114,7 @@ func placedRoot(complete, after tree, env string) []string {
 			return rewrite(src, map[string]string{"variable.import_bootstrap default": "true"})
 		},
 		root + identityTest: func(src string) (string, error) {
-			return stagedTest(src, complete["env/"+sampleEnv+"/identity"+identityTest], env)
+			return stagedTest(src, complete["env/"+patternEnv+"/identity"+identityTest], env)
 		},
 		root + identityInput: func(src string) (string, error) { return stagedInput(src, env) },
 	}
@@ -280,18 +281,18 @@ func withoutBlocks(src string, names []string, text string) (string, error) {
 	return src, nil
 }
 
-// stagedTest は、払い出しの中身を見る2つの run を、払い出しが無いことを見る run に替えます。後のものは、払い出さない env の見本 sample と同じ形です。
-func stagedTest(src, sample, env string) (string, error) {
+// stagedTest は、払い出しの中身を見る2つの run を、払い出しが無いことを見る run に替えます。後のものは、払い出さない env の見本 pattern と同じ形です。
+func stagedTest(src, pattern, env string) (string, error) {
 	if !slices.Contains(serviceEnvs, env) {
 		return src, nil
 	}
 
-	absent := regexp.MustCompile(`(?m)(?:^#.*\n)*^run "no_service_provisioning" \{\n(?s:.*?)\n\}\n`).FindString(sample)
+	absent := regexp.MustCompile(`(?m)(?:^#.*\n)*^run "no_service_provisioning" \{\n(?s:.*?)\n\}\n`).FindString(pattern)
 	if absent == "" {
-		return "", xerrors.Wrapf(errHCL, "%s のテストに、払い出しが無いことを見る run がありません", sampleEnv)
+		return "", xerrors.Wrapf(errHCL, "%s のテストに、払い出しが無いことを見る run がありません", patternEnv)
 	}
 
-	return withoutBlocks(src, []string{`run "service_provisioning_counts"`, `run "service_handoff_value"`}, strings.ReplaceAll(absent, sampleEnv, env))
+	return withoutBlocks(src, []string{`run "service_provisioning_counts"`, `run "service_handoff_value"`}, strings.ReplaceAll(absent, patternEnv, env))
 }
 
 // stagedInput は、払い出しの policy の override を除きます。

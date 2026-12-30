@@ -36,6 +36,7 @@ func placeRoots(t *tree, o stageOptions, complete string, w io.Writer) error {
 	}
 
 	_, _ = fmt.Fprint(w, fill(rootsUnconfirmedText, map[string]string{"env": o.env, "branch": names[0]}))
+	warnRetiringKey(w) // sample:line
 
 	if !o.confirmed && !o.dry {
 		return errUnconfirmed

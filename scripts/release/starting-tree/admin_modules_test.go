@@ -3,6 +3,8 @@ package main
 import (
 	_ "embed"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -46,7 +48,8 @@ func memberMain(env string) string {
 	}
 
 	src := call(stateBackend, stateBackendArgs(env)) + call(deploymentIdentity, deploymentIdentityArgs(env)) +
-		"locals {\n  image_registry_repositories = [\"app\"]\n  retiring_output_key_id = \"key-" + env + "\"\n  retiring_output_key_arn = " + retiringKeyExpr + "\n}\n"
+		"locals {\n  image_registry_repositories = [\"app\"]\n}\n"
+	src += "locals {\n  retiring_output_key_id = \"key-" + env + "\"\n  retiring_output_key_arn = " + retiringKeyExpr + "\n}\n" // sample:line
 	if env == "log-archive" {
 		src += moduleAudit
 	}
@@ -91,10 +94,8 @@ func Test_addTemporaryModules(t *testing.T) {
 				assert.Contains(t, added, `module "`+name+`" {`)
 			}
 
-			for _, name := range []string{"member_break_glass_arns", "member_" + retiringKeyID, "member_" + retiringKeyARN} {
-				_, err := r.local(name)
-				require.NoError(t, err)
-			}
+			_, err = r.local("member_break_glass_arns")
+			require.NoError(t, err)
 
 			assert.Equal(t, 2, strings.Count(added, "provision_service = false\n"))
 			assert.Contains(t, added, `github = { owner = "now" }`)
@@ -122,15 +123,39 @@ func Test_addTemporaryModules(t *testing.T) {
 		"完成の木を読めない":             {moduleAdmin, "x"},
 		"state-backend の引数が増えた": {moduleAdmin, strings.Replace(memberMain("dev"), "  project =", "  new = 1\n  project =", 1)},
 		"deployment-identity の引数が消えた": {
-			moduleAdmin, strings.Replace(memberMain("dev"), "  output_key_arn = \"output_key_arn\"\n", "", 1),
+			moduleAdmin, strings.Replace(memberMain("dev"), "  state_key_arn = \"state_key_arn\"\n", "", 1),
 		},
-		"鍵の式が違う": {moduleAdmin, strings.Replace(memberMain("dev"), "split(", "join(", 1)},
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()
 
 			_, err := addTemporaryModules(c.src, c.complete, "dev")
 			require.ErrorIs(t, err, errShape)
+		})
+	}
+}
+
+// 引数の組は上の合成の木と同じ表から作るので、表と実際の root のずれは、この木の root を読まないと見つからない。
+func Test_addTemporaryModules_realTree(t *testing.T) {
+	t.Parallel()
+
+	const root = "../../.."
+
+	envs, err := pendingenvs.Read(os.ReadFile, os.ReadDir, root)
+	require.NoError(t, err)
+
+	admin, err := os.ReadFile(filepath.Join(root, adminIdentity))
+	require.NoError(t, err)
+
+	for _, env := range envs.Placed(pendingenvs.Members()) {
+		t.Run(env+" の root の引数が、移し方を決めたものと同じ", func(t *testing.T) {
+			t.Parallel()
+
+			main, err := os.ReadFile(filepath.Join(root, "env", env, "identity", "main.tf")) //nolint:gosec // env は固定の一覧
+			require.NoError(t, err)
+
+			_, err = addTemporaryModules(string(admin), string(main), env)
+			require.NoError(t, err)
 		})
 	}
 }
@@ -163,7 +188,8 @@ func Test_deploymentIdentityArgs(t *testing.T) {
 			t.Parallel()
 
 			common := []string{
-				"provision_service", "service_cost_tag_active", "project", "env", "github", "state_bucket_arn", "state_key_arn", "output_key_arn",
+				"provision_service", "service_cost_tag_active", "project", "env", "github", "state_bucket_arn", "state_key_arn",
+				"output_key_arn", // sample:line
 				"plan_output_bucket_arn", "apply_output_bucket_arn", "break_glass_arns", "management_account_id",
 			}
 			assert.ElementsMatch(t, slices.Concat(common, want), slices.Collect(maps.Keys(deploymentIdentityArgs(env))))
@@ -344,21 +370,19 @@ func Test_identifier(t *testing.T) {
 func Test_temporaryLocals(t *testing.T) {
 	t.Parallel()
 
-	t.Run("鍵の ARN を、その env の一時の module の出力から組む", func(t *testing.T) {
-		t.Parallel()
+	for _, env := range []string{"dev", "log-archive"} {
+		t.Run(env+" の break-glass の role の一覧を作り、証跡の送り元は log-archive だけに足す", func(t *testing.T) {
+			t.Parallel()
 
-		got, err := temporaryLocals(source(t, memberMain("dev")), "dev")
-		require.NoError(t, err)
-		assert.Contains(t, got, "member_retiring_output_key_id = \"key-dev\"\n")
-		assert.Contains(t, got, `member_retiring_output_key_arn = "${split("key/", module.state_backend_dev.state_key_arn)[0]}key/${local.member_retiring_output_key_id}"`)
-	})
+			got, err := temporaryLocals(source(t, memberMain(env)), env)
+			require.NoError(t, err)
 
-	t.Run("鍵の ID が定数でなければ errShape", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := temporaryLocals(source(t, strings.Replace(memberMain("dev"), `"key-dev"`, "data.x.y.z", 1)), "dev")
-		require.ErrorIs(t, err, errShape)
-	})
+			r := source(t, got)
+			_, err = r.local("member_break_glass_arns")
+			require.NoError(t, err)
+			assert.Equal(t, env == "log-archive", strings.Contains(got, "audit_evidence_sources ="))
+		})
+	}
 }
 
 func Test_auditSources(t *testing.T) {

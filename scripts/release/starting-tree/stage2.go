@@ -36,6 +36,7 @@ func layFoundation(t *tree, o stageOptions, complete string, w io.Writer) error 
 	}
 
 	unconfirmed(w, o.env, names[0])
+	warnRetiringKey(w) // sample:line
 
 	if !o.confirmed && !o.dry {
 		return errUnconfirmed
