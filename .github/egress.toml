@@ -583,7 +583,7 @@ classes = ["go"]
 [job."starting-tree.yaml:member-declarations"]
 classes = ["terraform"]
 
-# 段の木で、管理アカウントの identity root と置いた env の root に terraform と TFLint と Security の4つの道具を、plan に Policy を走らせる。
+# 段の木で、terraform の検査と、plan への Policy の適用を走らせる。段3 は足した root の TFLint も、dev の段3 は Security の道具も走らせる。
 [job."starting-tree.yaml:member-policy"]
 classes = ["terraform", "trivy", "docker-hub"]
 
