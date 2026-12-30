@@ -279,7 +279,7 @@ func Test_runPathsApply(t *testing.T) {
 		root, list, p := fixturePlan(t)
 		writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func([]string) []string { return []string{} }))
 		var w bytes.Buffer
-		require.NoError(t, runPathsApply(root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
+		require.NoError(t, run([]string{"paths-apply"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
 		assert.Equal(t, "✅ sample-remove paths-apply: "+checksdecl.File+" の "+removedtree.Verify.Check+"・"+removedtree.Rest.Check+" の paths と、"+removaltouch.File+" を書きました\n", w.String())
 		require.NoError(t, checkDerivedPaths(root, p))
 		require.NoError(t, checkScope(root, fixtureDomains, p))
