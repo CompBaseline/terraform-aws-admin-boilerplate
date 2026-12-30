@@ -47,7 +47,7 @@ variables {
   github                       = { owner = "octo-org", owner_id = "123456", repository = "octo-repo", repository_id = "456789" }
   state_bucket_arn             = "arn:aws:s3:::tabp-dev-tfstate-111111111111-ap-northeast-1-an"
   state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-  output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+  output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
   plan_output_bucket_arn       = "arn:aws:s3:::tabp-dev-tfplan-111111111111-ap-northeast-1-an"
   apply_output_bucket_arn      = "arn:aws:s3:::tabp-dev-tfapply-111111111111-ap-northeast-1-an"
   bootstrap_read_role          = null
@@ -154,7 +154,10 @@ run "service_in_dev" {
   # （S3 は Bucket の部分と、object の代表の key の両方で照らす）・role・parameter・alias の具体的な ARN に IAM の wildcard（`*` と `?` のほかは字義どおり）として当たる文を、role・policy・Sid の組で固定する。
   # 払い出しの文が別の role や policy に写されても、別の Sid で同じ対象を許しても落ちる。Resource が "*" の文は下の別の検査が見る。
   assert {
-    condition = sort(flatten([for r, a in aws_iam_role_policy_attachments_exclusive.this : [for d in concat([{ name = "inline", doc = r == "apply_identity" ? aws_iam_role_policy.apply_identity.policy : aws_iam_role_policy.this[r].policy }], [for p in flatten([[aws_iam_policy.manage], [aws_iam_policy.workload], [aws_iam_policy.workload_read], [aws_iam_policy.workload_2], [aws_iam_policy.workload_read_2], [aws_iam_policy.workload_3], aws_iam_policy.image_registry, aws_iam_policy.image_registry_read, values(aws_iam_policy.image_registry_roles), aws_iam_policy.manage_2, aws_iam_policy.boundary_read, aws_iam_policy.service_read, aws_iam_policy.service_manage]) : { name = p.name, doc = p.policy } if contains([for arn in a.policy_arns : regex("[^/]+$", arn)], p.name)]) : [for st in jsondecode(d.doc).Statement : "${r}|${d.name}|${lookup(st, "Sid", "(Sid なし)")}" if st.Effect == "Allow" && anytrue([for pat in [for x in flatten([try(st.Resource, [])]) : x if x != "*"] : startswith(pat, "arn:aws:s3:::") ? (anytrue([for t in [for n in ["tfstate", "tfplan", "tfapply"] : "arn:aws:s3:::tabp-svc-dev-${n}-111111111111-ap-northeast-1-an"] : can(regex(format("^%s$", join("", [for c in split("", regex("^[^/]*", pat)) : c == "*" ? ".*" : (c == "?" ? "." : (contains([".", "+", "(", ")", "[", "]", "{", "}", "^", "$", "|", "\\"], c) ? "\\${c}" : c))])), t))]) || anytrue([for t in flatten([for n in ["tfstate", "tfplan", "tfapply"] : [for k in ["x/terraform.tfstate", "x/terraform.tfstate.tflock", "apply/x", "pr/x"] : "arn:aws:s3:::tabp-svc-dev-${n}-111111111111-ap-northeast-1-an/${k}"]]) : can(regex(format("^%s$", join("", [for c in split("", pat) : c == "*" ? ".*" : (c == "?" ? "." : (contains([".", "+", "(", ")", "[", "]", "{", "}", "^", "$", "|", "\\"], c) ? "\\${c}" : c))])), t))])) : anytrue([for t in concat([for x in ["plan", "backend", "resource", "unlock"] : "arn:aws:iam::111111111111:role/tabp-dev-ci-service-${x}"], ["arn:aws:ssm:ap-northeast-1:111111111111:parameter/tabp/deployment-identity/service-contract"], [for n in ["tfstate", "tfoutput"] : "arn:aws:kms:ap-northeast-1:111111111111:alias/tabp-svc-dev-${n}"]) : can(regex(format("^%s$", join("", [for c in split("", pat) : c == "*" ? ".*" : (c == "?" ? "." : (contains([".", "+", "(", ")", "[", "]", "{", "}", "^", "$", "|", "\\"], c) ? "\\${c}" : c))])), t))])])]]])) == sort([
+    condition = sort(flatten([for r, a in aws_iam_role_policy_attachments_exclusive.this : [for d in concat([{ name = "inline", doc = r == "apply_identity" ? aws_iam_role_policy.apply_identity.policy : aws_iam_role_policy.this[r].policy }], [for p in flatten([[aws_iam_policy.manage], [aws_iam_policy.workload], [aws_iam_policy.workload_read], [aws_iam_policy.workload_2], [aws_iam_policy.workload_read_2], [aws_iam_policy.workload_3], aws_iam_policy.image_registry, aws_iam_policy.image_registry_read, values(aws_iam_policy.image_registry_roles), aws_iam_policy.manage_2, aws_iam_policy.boundary_read, aws_iam_policy.service_read, aws_iam_policy.service_manage]) : { name = p.name, doc = p.policy } if contains([for arn in a.policy_arns : regex("[^/]+$", arn)], p.name)]) : [for st in jsondecode(d.doc).Statement : "${r}|${d.name}|${lookup(st, "Sid", "(Sid なし)")}" if st.Effect == "Allow" && anytrue([for pat in [for x in flatten([try(st.Resource, [])]) : x if x != "*"] : startswith(pat, "arn:aws:s3:::") ? (anytrue([for t in [for n in ["tfstate", "tfplan", "tfapply"] : "arn:aws:s3:::tabp-svc-dev-${n}-111111111111-ap-northeast-1-an"] : can(regex(format("^%s$", join("", [for c in split("", regex("^[^/]*", pat)) : c == "*" ? ".*" : (c == "?" ? "." : (contains([".", "+", "(", ")", "[", "]", "{", "}", "^", "$", "|", "\\"], c) ? "\\${c}" : c))])), t))]) || anytrue([for t in flatten([for n in ["tfstate", "tfplan", "tfapply"] : [for k in ["x/terraform.tfstate", "x/terraform.tfstate.tflock", "apply/x", "pr/x"] : "arn:aws:s3:::tabp-svc-dev-${n}-111111111111-ap-northeast-1-an/${k}"]]) : can(regex(format("^%s$", join("", [for c in split("", pat) : c == "*" ? ".*" : (c == "?" ? "." : (contains([".", "+", "(", ")", "[", "]", "{", "}", "^", "$", "|", "\\"], c) ? "\\${c}" : c))])), t))])) : anytrue([for t in concat([for x in ["plan", "backend", "resource", "unlock"] : "arn:aws:iam::111111111111:role/tabp-dev-ci-service-${x}"], ["arn:aws:ssm:ap-northeast-1:111111111111:parameter/tabp/deployment-identity/service-contract"], [for n in [
+      "tfstate",
+      "tfoutput", # sample:line
+      ] : "arn:aws:kms:ap-northeast-1:111111111111:alias/tabp-svc-dev-${n}"]) : can(regex(format("^%s$", join("", [for c in split("", pat) : c == "*" ? ".*" : (c == "?" ? "." : (contains([".", "+", "(", ")", "[", "]", "{", "}", "^", "$", "|", "\\"], c) ? "\\${c}" : c))])), t))])])]]])) == sort([
       "apply_identity|tabp-dev-ci-apply-identity-service|ConfigureServiceBuckets",
       "apply_identity|tabp-dev-ci-apply-identity-service|CreateServiceBuckets",
       "apply_identity|tabp-dev-ci-apply-identity-service|CreateServiceKeyAliases",
@@ -190,12 +193,12 @@ run "service_in_dev" {
   # plan と apply-identity の鍵を名指す Allow は、文の所在と内容を固定する。払い出す鍵の管理と読み取りは鍵の Key Policy が許す（state-backend/ADR-0002 決定7）。
   assert {
     condition = sort(flatten([for r, a in aws_iam_role_policy_attachments_exclusive.this : [for d in concat([{ name = "inline", doc = r == "apply_identity" ? aws_iam_role_policy.apply_identity.policy : aws_iam_role_policy.this[r].policy }], [for p in flatten([[aws_iam_policy.manage], [aws_iam_policy.workload], [aws_iam_policy.workload_read], [aws_iam_policy.workload_2], [aws_iam_policy.workload_read_2], [aws_iam_policy.workload_3], aws_iam_policy.image_registry, aws_iam_policy.image_registry_read, values(aws_iam_policy.image_registry_roles), aws_iam_policy.manage_2, aws_iam_policy.boundary_read, aws_iam_policy.service_read, aws_iam_policy.service_manage]) : { name = p.name, doc = p.policy } if contains([for arn in a.policy_arns : regex("[^/]+$", arn)], p.name)]) : [for st in jsondecode(d.doc).Statement : "${r}|${d.name}|${lookup(st, "Sid", "(Sid なし)")}" if st.Effect == "Allow" && anytrue([for x in flatten([st.Action]) : startswith(lower(x), "kms:")]) && flatten([st.Resource]) != ["*"]]] if contains(["plan", "apply_identity"], r)])) == sort([
-      "apply_identity|inline|ReadOutputKey",
+      "apply_identity|inline|ReadOutputKey", # sample:line
       "apply_identity|inline|ReadStateKey",
       "apply_identity|tabp-dev-ci-apply-identity-service|CreateServiceKeyAliases",
       "apply_identity|tabp-dev-ci-apply-identity-manage|DescribeOpsLedgerKey",
       "apply_identity|tabp-dev-ci-apply-identity-manage|ManageStateKey",
-      "plan|inline|ReadOutputKey",
+      "plan|inline|ReadOutputKey", # sample:line
       "plan|inline|ReadStateKey",
       "plan|tabp-dev-ci-apply-workload-read|ReadWorkloadKeys",
       "plan|tabp-dev-ci-apply-workload-read-2|DescribeLogArchiveKeys",
@@ -205,15 +208,35 @@ run "service_in_dev" {
 
   assert {
     condition = [
+      # sample:replace-begin
       [for st in [for x in jsondecode(aws_iam_policy.manage.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ManageStateKey", "ManageOutputKey"], st.Sid)],
+      # sample:replace-with
+      # = [for st in [for x in jsondecode(aws_iam_policy.manage.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ManageStateKey"], st.Sid)],
+      # sample:replace-end
+      # sample:replace-begin
       [for st in [for x in jsondecode(aws_iam_role_policy.this["plan"].policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ReadStateKey", "ReadOutputKey"], st.Sid)],
+      # sample:replace-with
+      # = [for st in [for x in jsondecode(aws_iam_role_policy.this["plan"].policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ReadStateKey"], st.Sid)],
+      # sample:replace-end
+      # sample:replace-begin
       [for st in [for x in jsondecode(aws_iam_role_policy.apply_identity.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ReadStateKey", "ReadOutputKey"], st.Sid)],
+      # sample:replace-with
+      # = [for st in [for x in jsondecode(aws_iam_role_policy.apply_identity.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if contains(["ReadStateKey"], st.Sid)],
+      # sample:replace-end
       one([for st in [for x in jsondecode(aws_iam_policy.workload_read.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource, st.Condition] if st.Sid == "ReadWorkloadKeys"]),
       one([for st in [for x in jsondecode(aws_iam_policy.workload_read_2.policy).Statement : x if contains(keys(x), "Sid")] : [st.Action, st.Resource] if st.Sid == "DescribeLogArchiveKeys"]),
       ] == [
       [[["kms:EnableKeyRotation", "kms:PutKeyPolicy"], "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"]],
+      # sample:replace-begin
       [[["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"], [["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"]],
+      # sample:replace-with
+      # = [[["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"]],
+      # sample:replace-end
+      # sample:replace-begin
       [[["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"], [["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"]],
+      # sample:replace-with
+      # = [[["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"]],
+      # sample:replace-end
       [["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"], ["arn:aws:kms:ap-northeast-1:111111111111:key/*", "arn:aws:kms:us-east-1:111111111111:key/*"], var.service_key_conditions],
       ["kms:DescribeKey", "arn:aws:kms:ap-northeast-1:333333333333:key/*"],
     ]
@@ -272,7 +295,7 @@ run "service_contract_cost_tag_key_follows_project" {
     service_state_key_arn       = "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
     state_bucket_arn            = "arn:aws-us-gov:s3:::acme-stg-tfstate-111111111111-us-gov-west-1-an"
     state_key_arn               = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn              = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn              = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn      = "arn:aws-us-gov:s3:::acme-stg-tfplan-111111111111-us-gov-west-1-an"
     apply_output_bucket_arn     = "arn:aws-us-gov:s3:::acme-stg-tfapply-111111111111-us-gov-west-1-an"
     break_glass_arns            = ["arn:aws-us-gov:iam::111111111111:role/break-glass/acme-break-glass"]
@@ -305,7 +328,7 @@ run "service_follows_region_and_partition" {
     service_state_key_arn       = "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
     state_bucket_arn            = "arn:aws-us-gov:s3:::acme-stg-tfstate-111111111111-us-gov-west-1-an"
     state_key_arn               = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn              = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn              = "arn:aws-us-gov:kms:us-gov-west-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn      = "arn:aws-us-gov:s3:::acme-stg-tfplan-111111111111-us-gov-west-1-an"
     apply_output_bucket_arn     = "arn:aws-us-gov:s3:::acme-stg-tfapply-111111111111-us-gov-west-1-an"
     break_glass_arns            = ["arn:aws-us-gov:iam::111111111111:role/break-glass/acme-break-glass"]
@@ -768,8 +791,13 @@ run "service_ci_roles" {
     condition = alltrue([for _, b in aws_iam_policy.service_boundary : alltrue([for a in [
       "arn:aws:s3:::tabp-dev-tfstate-111111111111-ap-northeast-1-an*", "arn:aws:s3:::tabp-dev-tfplan-111111111111-ap-northeast-1-an*",
       "arn:aws:s3:::tabp-dev-tfapply-111111111111-ap-northeast-1-an*",
+      # sample:replace-begin
       "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab", "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab",
+      # sample:replace-with
+      # = "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+      # sample:replace-end
       "arn:aws:iam::111111111111:role/tabp-dev-ci-*", "arn:aws:iam::111111111111:policy/tabp-dev-ci-*", "arn:aws:iam::111111111111:role/break-glass/*",
+      aws_iam_openid_connect_provider.github.arn,
       ] : contains(one([for st in jsondecode(b.policy).Statement : st.Resource if st.Effect == "Deny" && st.Action == "*"]), a)
     ]) && length(setsubtract(["iam:DeleteRolePermissionsBoundary", "organizations:*", "sts:AssumeRoot"], flatten([for st in jsondecode(b.policy).Statement : st.Action if st.Effect == "Deny" && st.Resource == "*" && !can(st.Condition)]))) == 0])
     error_message = "boundary が本リポジトリの state と CI の構成物か、boundary の解除を拒んでいません。"
@@ -784,8 +812,12 @@ run "service_ci_roles" {
       length([for st in jsondecode(b.policy).Statement : st.Sid if lookup(st, "Sid", null) != null]) == length(distinct([for st in jsondecode(b.policy).Statement : st.Sid if lookup(st, "Sid", null) != null])),
       alltrue([for st in jsondecode(b.policy).Statement : (lookup(st, "Sid", null) != null) == (st.Effect == "Allow" && lookup(st, "Condition", null) == null && anytrue([for r in flatten([st.Resource]) : r != "*" && strcontains(r, "*")]))]),
       toset([for r in one([for st in jsondecode(b.policy).Statement : st.Resource if st.Effect == "Deny" && st.Action == "*" && lookup(st, "Condition", null) == null]) : r if startswith(r, "arn:aws:s3:::")]) == toset([for n in ["tfstate", "tfplan", "tfapply"] : "arn:aws:s3:::tabp-dev-${n}-111111111111-ap-northeast-1-an*"]),
+      toset([for r in one([for st in jsondecode(b.policy).Statement : st.Resource if st.Effect == "Deny" && st.Action == "*" && lookup(st, "Condition", null) == null]) : r if !startswith(r, "arn:aws:s3:::") && !startswith(r, "arn:aws:iam::") && r != aws_iam_openid_connect_provider.github.arn]) == toset([
+        "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+        "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab", # sample:line
+      ]),
     ]]))
-    error_message = "boundary の Sid が英数字だけでないか、文書の中で重なるか、Sid の有無が Condition の無い接頭辞の Allow と一致しないか、条件の無い Deny の S3 の Resource が identity の3つの Bucket の X* の3件ではありません。"
+    error_message = "boundary の Sid が英数字だけでないか、文書の中で重なるか、Sid の有無が Condition の無い接頭辞の Allow と一致しないか、条件の無い Deny の S3 の Resource が identity の3つの Bucket の X* の3件ではないか、S3 と IAM のほかの Resource が入力の鍵の ARN だけではありません。"
   }
 
   # 各 boundary の Allow は、その role の inline の Allow を Effect・Resource・Condition の同じ組でまとめたもの（Condition の無い接頭辞の

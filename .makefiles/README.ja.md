@@ -684,7 +684,7 @@ SCP・RCP で拒む範囲を広げる前の調べの `policy-usage` は、securi
 | 入口 | 外してよい条件 |
 | --- | --- |
 | `setup-ops-notification-us-east-1-retire` | 6つのアカウントすべてで成功で終わり、旧い鍵それぞれの削除が完了した記録が在る。鍵の ID は、旧い Topic と alias の両方が無くなる前に控える。両方が無くなると、この入口からは鍵を辿れない |
-| `setup-state-backend-output-key-versions`、`setup-state-backend-output-key-retire` | 退役した9本の鍵の削除が完了した記録が在り、どの identity root も退役した鍵を名指していない。入口が確かめるのは削除の予約までである。予約のときに鍵ごとの ID・アカウント・リージョンを控え、予定日の後にその値で `aws kms describe-key` を走らせて、9本とも `NotFoundException` になったことを記録する |
+| `setup-state-backend-output-key-versions`、`setup-state-backend-output-key-retire` | 退役した9本の鍵の削除が完了した記録が在り、どの identity root も退役した鍵を名指していない。入口が確かめるのは削除の予約までである。予約のときに鍵ごとの ID・アカウント・リージョンを控え、予定日の後にその値で `aws kms describe-key` を走らせて、9本とも `NotFoundException` になったことを記録する <!-- sample:line -->|
 
 入口を外す変更は、それを呼ぶ手順書の手順も一緒に外す。
 

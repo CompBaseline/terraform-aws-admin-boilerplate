@@ -579,6 +579,9 @@ jobs:
             rekor.sigstore.dev
             fulcio.sigstore.dev
             awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
       - name: Prepare to retry hardening the runner
         if: steps.harden-runner.outcome != 'success'
         continue-on-error: true
@@ -642,6 +645,9 @@ jobs:
             rekor.sigstore.dev
             fulcio.sigstore.dev
             awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -651,7 +657,7 @@ jobs:
       - name: Setup mise and required tools
         uses: ./.github/actions/setup-mise
         with:
-          tools: go node aqua:pnpm/pnpm shellcheck aqua:open-policy-agent/conftest aqua:open-policy-agent/opa
+          tools: go node aqua:pnpm/pnpm shellcheck aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # setup-remove-doc-language は結果を commit する。
@@ -665,6 +671,7 @@ jobs:
         shell: bash
         run: |
           start=$(git rev-parse HEAD)
+          make -s starting-tree-stage RUNNER_MODE=host > "$RUNNER_TEMP/stage-before"
           trees=()
           for order in all 'doc-language samples licensed' 'samples doc-language licensed' 'samples licensed doc-language'; do
             git reset --quiet --hard "$start"
@@ -698,7 +705,7 @@ jobs:
       - name: No mention of the removal remains on the final tree
         shell: bash
         run: |
-          pattern='sample-remove|setup-remove-|LANG_CHOICE|DOC_LANG|folded-language|doc-language'
+          pattern='sample-remove|setup-remove-|LANG_CHOICE|DOC_LANG|folded-language|doc-language|setup-state-backend-output-key'
           rc=0
           git grep -n -E "$pattern" -- . ':(exclude).github/release' || rc=$?
           case "$rc" in
@@ -717,6 +724,55 @@ jobs:
 
       - name: The checks that read the tables of the documents pass on the final tree
         run: make -k layer-owned md-lint doc-link-lint adr-lint skill-lint makefiles-readme-check agent-rules-check oidc-job-lint egress-check required-check-lint check-paths-lint infra-code-gate RUNNER_MODE=host
+
+      - name: The entry point for the starting tree works on the final tree
+        shell: bash
+        run: |
+          before=$(cat "$RUNNER_TEMP/stage-before")
+          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
+          if [ "$stage" != "$before" ]; then echo "::error::取り除きが木の段を変えました: ${before} → ${stage}"; exit 1; fi
+          case "$before" in
+            stage=complete) ;;
+            stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る確かめはありません（${before}）"; exit 0 ;;
+            *) echo "::error::木の段を読めません: ${before}"; exit 1 ;;
+          esac
+          base=$(git rev-parse HEAD)
+          make setup-starting-tree RUNNER_MODE=host
+          git add -A
+          make starting-tree-compare BASE="$base" RUNNER_MODE=host
+          git reset --quiet --hard "$base"
+
+      # 完成の木からの段は starting-tree.yaml が見る。引数の組が違う3つの形だけを見る。
+      - name: The stages make the temporary modules from the final tree
+        shell: bash
+        run: |
+          # 言語で変わらない所なので、片方の job だけで見る。
+          if [ "$LANG_CHOICE" != en ]; then exit 0; fi
+          if [ "$(cat "$RUNNER_TEMP/stage-before")" != stage=complete ]; then echo "::notice::完成の木ではないので、段の木を作る確かめはありません"; exit 0; fi
+          base=$(git rev-parse HEAD)
+          for pair in log-archive: security:log-archive dev:log-archive; do
+            env=${pair%%:*}
+            echo "::group::$env"
+            git reset --quiet --hard "$base"
+            make starting-tree-placed KEEP="${pair#*:}" RUNNER_MODE=host
+            # 管理アカウントの bootstrap を終えた人が外す名指しを外す。
+            perl -0pi -e 's/,\s*"bringing_up_reviewers": \["repository-owner"\]//g' .github/settings/environments.json
+            git add -A
+            git commit --quiet -m 'Chore: the tree before the stage'
+            make setup-member-tree ENV="$env" STAGE=1 RUNNER_MODE=host
+            git add -A
+            git commit --quiet -m 'Chore: the tree after stage 1'
+            make setup-member-tree ENV="$env" STAGE=2 CONFIRMED=1 RUNNER_MODE=host
+            for m in state_backend deployment_identity; do
+              if ! grep -qxF "module \"${m}_${env//-/_}\" {" env/admin/identity/main.tf; then echo "::error::${env} の一時の module ${m} がありません"; exit 1; fi
+            done
+            rc=0
+            grep -rnE 'output_key_(arn|id)' env usecases || rc=$?
+            if [ "$rc" != 1 ]; then echo "::error::旧の出力の鍵が残っているか、読めません（grep の終了コード ${rc}）"; exit 1; fi
+            # 段2 が足したファイルも、次の env の reset で消えるようにする。
+            git add -A
+            echo "::endgroup::"
+          done
   # doc-language:end
 
   removed-tf-lint:

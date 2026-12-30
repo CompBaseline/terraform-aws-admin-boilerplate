@@ -96,6 +96,8 @@ const makeRulesLeftover = "make の入口の許しの生成物で、取り除い
 // releaseNotes は、リリースノートの glob。過去のノートは派生リポジトリでは repo-setup が消すので、この許しは当たりが無くてもよい。
 const releaseNotes = ".github/release/**"
 
+const releaseNotesLeftover = "過去のリリースノートで、書いた時の木の形を述べる"
+
 // makefilesReadmeLeftover は、make の入口の表の生成物を許す理由。印を持てず、取り除く道具が残る木では、その入口の行が
 // licensed の domain の名前を持つ。
 const makefilesReadmeLeftover = "make の入口の表の生成物で、取り除いた後に makefiles-readme が残った宣言から作り直す"
@@ -159,6 +161,27 @@ var manifest = []domain{
 		},
 	},
 	{
+		// 退役の途中の旧の出力の鍵の守り（deployment-identity/ADR-0201 決定4）と、その退役の入口。鍵を持つのはこのリポジトリの
+		// アカウントだけで、雛形から始める組織には在らない。
+		name: "retired-tfoutput-kms",
+		paths: []string{
+			"scripts/aws/setup/outputkeyretire.go",
+			"scripts/aws/setup/outputkeyretire_test.go",
+			"scripts/release/starting-tree/retiring_key.go",
+			"scripts/release/starting-tree/retiring_key_test.go",
+			".makefiles/setup/state-backend.mk",
+		},
+		words: []string{
+			"output_key_arn", "retiring_output_key", "ReadOutputKey", "DenyOutputKey", "ManageOutputKey", "module.output_kms",
+			"aws_kms_key.output", "aws_kms_alias.output", `"tfoutput"`, "state-backend-output-key",
+		},
+		leftovers: []leftover{
+			{makefilesReadme, makefilesReadmeLeftover},
+			{releaseNotes, releaseNotesLeftover},
+			{makeRules, makeRulesLeftover},
+		},
+	},
+	{
 		// 構成図のポータル（ADR-0704）。このリポジトリの見本の構成を公開するもので、派生リポジトリには残さない。
 		name: "arch-portal",
 		paths: []string{
@@ -191,7 +214,7 @@ var manifest = []domain{
 		words: append([]string{nsPair, "canonicalize-doc", translationSuffix, "Japanese translation", "English canonical", "日本語の訳", "英語の正本"}, languageEntry...),
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
+			{releaseNotes, releaseNotesLeftover},
 			{makeRules, makeRulesLeftover},
 			{"scripts/lib/mddoc/**", "リンクの読み取りのテストの入力で、名前が .ja.md で終わるファイルを例に使う"},
 		},
@@ -222,14 +245,14 @@ var manifest = []domain{
 		words:  []string{"setup-remove-"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
+			{releaseNotes, releaseNotesLeftover},
 			{makeRules, makeRulesLeftover},
 		},
 	},
 }
 
 var (
-	errUsage   = xerrors.New("❌ usage: sample-remove <check|paths-apply|remaining|apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]>")
+	errUsage   = xerrors.New("❌ usage: sample-remove <check|paths-apply|remaining|samples-removed|apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]>")
 	errNoFiles = xerrors.New("❌ git ls-files が1件も返しませんでした")
 	// errNoTargets は、印が1つも無いことを表す。manifest のパスだけでは、印の解釈が壊れて何も拾わなく
 	// なった状態と区別できない。
@@ -240,6 +263,7 @@ var (
 	errBadMarker       = xerrors.New("❌ 印を解釈できません")
 	errEmptiedPaths    = xerrors.New("❌ 取り除くと paths が空になり、常に走る検査に変わります")
 	errMissingCheck    = xerrors.New("❌ manifest の検査が " + checksdecl.File + " にありません")
+	errSamplesLeft     = xerrors.New("❌ サンプルが残っています。make setup-remove-samples か make setup-remove-all で取り除き、結果を commit してから、開始の木を作ってください")
 	errNoRemaining     = xerrors.New("❌ 取り除く区分が1つも残っていないのに、取り除く道具が在ります")
 	errRead            = xerrors.New("❌ ファイルを読めません")
 	// errStillListed は、書き直した宣言に外したはずの検査が残ること。読み手はキーを大文字小文字を問わず欄へ当てるが、
@@ -349,69 +373,56 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 	case args[0] == "check" && len(args) == 1:
 		return runCheck(root, ds, list, w)
 	case args[0] == "paths-apply" && len(args) == 1:
-		rest, err := remaining(root, ds, list, "")
-		if err != nil {
-			return err
-		}
-		p, err := build(root, withChoice(rest, choiceEn), list)
-		if err != nil {
-			return err
-		}
-		// 範囲の宣言を導けないなら、検査の宣言も書かない。
-		scope, err := deriveScope(root, rest, p)
-		if err != nil {
-			return err
-		}
-		if err := writeDerivedPaths(root, p); err != nil {
-			return err
-		}
-		if err := writeScope(root, scope); err != nil {
-			return err
-		}
-		fmt.Fprintf(w, "✅ sample-remove paths-apply: %s の %s の paths と、%s を書きました\n", checksdecl.File, removedtree.Verify.Check+"・"+removedtree.Rest.Check, removaltouch.File)
-		return nil
+		return runPathsApply(root, ds, list, w)
 	case args[0] == "remaining" && len(args) == 1:
 		return runRemaining(root, ds, list, w)
+	case args[0] == "samples-removed" && len(args) == 1:
+		return runSamplesRemoved(root, ds, list)
 	case args[0] == "apply":
-		a, err := parseApplyArgs(args[1:], ds)
-		if err != nil {
-			return err
-		}
-		rest, err := remaining(root, ds, list, a.lang)
-		if err != nil {
-			return err
-		}
-		if !slices.ContainsFunc(rest, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang != "" {
-			if err := checkDecided(root, a.lang); err != nil {
-				return err
-			}
-		}
-		sel := selection(rest, a)
-		if len(sel) == 0 {
-			fmt.Fprintln(w, "取り除くものはありません（選んだ区分は取り除き済みです）")
-			return nil
-		}
-		if slices.ContainsFunc(sel, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang == "" {
-			return errLanguageChoice
-		}
-		sel = withChoice(sel, a.lang)
-		p, err := buildKeeping(root, sel, list, removerPaths(rest, sel), nsWithout(namespaces(rest), namespaces(sel)))
-		if err != nil {
-			return err
-		}
-		if err := checkUntracked(root, sel, list); err != nil {
-			return err
-		}
-		reportSelection(w, sel)
-		report(w, p)
-		if a.dryRun {
-			fmt.Fprintln(w, "（--dry-run のため何も書き換えていません）")
-			return nil
-		}
-		return apply(root, p)
+		return runApply(args[1:], root, ds, list, w)
 	default:
 		return errUsage
 	}
+}
+
+// runApply は、args の選び方で取り除く計画を書き、--dry-run でなければ木へ反映します。
+func runApply(args []string, root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
+	a, err := parseApplyArgs(args, ds)
+	if err != nil {
+		return err
+	}
+	rest, err := remaining(root, ds, list, a.lang)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(rest, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang != "" {
+		if err := checkDecided(root, a.lang); err != nil {
+			return err
+		}
+	}
+	sel := selection(rest, a)
+	if len(sel) == 0 {
+		fmt.Fprintln(w, "取り除くものはありません（選んだ区分は取り除き済みです）")
+		return nil
+	}
+	if slices.ContainsFunc(sel, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang == "" {
+		return errLanguageChoice
+	}
+	sel = withChoice(sel, a.lang)
+	p, err := buildKeeping(root, sel, list, removerPaths(rest, sel), nsWithout(namespaces(rest), namespaces(sel)))
+	if err != nil {
+		return err
+	}
+	if err := checkUntracked(root, sel, list); err != nil {
+		return err
+	}
+	reportSelection(w, sel)
+	report(w, p)
+	if a.dryRun {
+		fmt.Fprintln(w, "（--dry-run のため何も書き換えていません）")
+		return nil
+	}
+	return apply(root, p)
 }
 
 // remaining は、追跡されているファイルを一覧し、まだ取り除かれていない domain を返します。
@@ -424,6 +435,30 @@ func remaining(root string, ds []domain, list func(string) ([]string, error), la
 		return nil, errNoFiles
 	}
 	return present(root, ds, files, lang)
+}
+
+// runPathsApply は、取り除いた後の木の検査の paths と、取り除きの範囲の宣言を導いて書きます。範囲を導けなければ、どちらも書かない。
+func runPathsApply(root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
+	rest, err := remaining(root, ds, list, "")
+	if err != nil {
+		return err
+	}
+	p, err := build(root, withChoice(rest, choiceEn), list)
+	if err != nil {
+		return err
+	}
+	scope, err := deriveScope(root, rest, p)
+	if err != nil {
+		return err
+	}
+	if err := writeDerivedPaths(root, p); err != nil {
+		return err
+	}
+	if err := writeScope(root, scope); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "✅ sample-remove paths-apply: %s の %s の paths と、%s を書きました\n", checksdecl.File, removedtree.Verify.Check+"・"+removedtree.Rest.Check, removaltouch.File)
+	return nil
 }
 
 // runCheck は、残っている domain をすべて取り除く木で印・manifest・取り除いた後の木の検査の paths・取り除きの範囲の宣言を

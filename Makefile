@@ -80,7 +80,7 @@ include .makefiles/setup/finops.mk
 include .makefiles/setup/security-tooling.mk
 include .makefiles/setup/service-handoff.mk
 override AI_QUIET_EXCLUDE += setup-%
-include .makefiles/setup/state-backend.mk
+include .makefiles/setup/state-backend.mk # sample:line
 # Docker関連
 include .makefiles/docker/lint.mk
 include .makefiles/docker/pin.mk

@@ -1251,7 +1251,8 @@ var wantTerminalTargets = []string{
 	"setup-organization-baseline-stack-instance-region-probe", "setup-organization-baseline-stacksets-access",
 	"setup-security-tooling-alarm-notify", "setup-security-tooling-macie-members",
 	"setup-security-tooling-retired-regions-disable", "setup-security-tooling-sample-findings",
-	"setup-service-handoff-set", "setup-state-backend-output-key-retire",
+	"setup-service-handoff-set",
+	"setup-state-backend-output-key-retire", // sample:line
 }
 
 // wantRenamed は、setup- へ改名する前の名前の期待。本体の表から作らない（改名の commit の差分を読んで挙げた）。
@@ -1329,7 +1330,7 @@ var wantReadTargets = []string{
 	"setup-security-tooling-notification-check",
 	"setup-security-tooling-retired-regions-check",
 	"setup-service-handoff-check",
-	"setup-state-backend-output-key-versions",
+	"setup-state-backend-output-key-versions", // sample:line
 }
 
 func Test_UnmaskVars(t *testing.T) {

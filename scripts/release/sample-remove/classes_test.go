@@ -687,6 +687,70 @@ func Test_stripAll(t *testing.T) {
 	})
 }
 
+func Test_runSamplesRemoved(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		apply []string
+		want  error
+	}{
+		"何も取り除いていない木は errSamplesLeft": {nil, errSamplesLeft},
+		"道具だけを取り除いた木は errSamplesLeft": {[]string{"--class=licensed"}, errSamplesLeft},
+		"サンプルだけを取り除いた木は通す":            {[]string{"--class=sample"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root, list := classTree(t)
+			if c.apply != nil {
+				require.NoError(t, run(append([]string{"apply"}, c.apply...), root, classDomains, list, &bytes.Buffer{}))
+			}
+			require.ErrorIs(t, run([]string{"samples-removed"}, root, classDomains, list, &bytes.Buffer{}), c.want)
+		})
+	}
+
+	t.Run("サンプルを取り除き、言語を選んでいない木は通す", func(t *testing.T) {
+		t.Parallel()
+		root := langTree(t, nil)
+		require.ErrorIs(t, run([]string{"samples-removed"}, root, langDomains, listTree(root), &bytes.Buffer{}), errSamplesLeft)
+		require.NoError(t, applyLang(root, "--class=sample"))
+		require.NoError(t, run([]string{"samples-removed"}, root, langDomains, listTree(root), &bytes.Buffer{}))
+	})
+
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  error
+	}{
+		"サンプルのパスだけが戻った木は errSamplesLeft": {map[string]string{"sample.txt": "s\n"}, errSamplesLeft},
+		"サンプルの印だけが残る木は errSamplesLeft":   {map[string]string{"left.md": "<!-- sample:line -->\n"}, errSamplesLeft},
+		"解釈できない印は errBadMarker":          {map[string]string{"bad.md": "<!-- sample:bogus -->\n"}, errBadMarker},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root, list := classTree(t)
+			require.NoError(t, run([]string{"apply", "--class=sample"}, root, classDomains, list, &bytes.Buffer{}))
+			writeTree(t, root, c.files)
+			require.ErrorIs(t, run([]string{"samples-removed"}, root, classDomains, list, &bytes.Buffer{}), c.want)
+		})
+	}
+
+	boom := xerrors.New("boom")
+	for name, c := range map[string]struct {
+		files []string
+		err   error
+		want  error
+	}{
+		"ファイルを1件も数えられなければ errNoFiles": {nil, nil, errNoFiles},
+		"一覧の取得の失敗はそのまま返す":             {nil, boom, boom},
+		"読めないファイルは errRead":           {[]string{"gone.md"}, nil, errRead},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			list := func(string) ([]string, error) { return c.files, c.err }
+			require.ErrorIs(t, runSamplesRemoved(t.TempDir(), classDomains, list), c.want)
+		})
+	}
+}
+
 func Test_runRemaining(t *testing.T) {
 	t.Parallel()
 

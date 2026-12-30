@@ -246,6 +246,23 @@ func runRemaining(root string, ds []domain, list func(string) ([]string, error),
 	return nil
 }
 
+// runSamplesRemoved は、サンプルの区分が1つでも残っていれば errSamplesLeft を返します。開始の木は HEAD の木を完成の木として
+// 記録し、メンバーの環境を足す段がその木を読むので、サンプルの残る木を記録させない。費用の掛かる道具と言語の区分は、残っていてよい。
+func runSamplesRemoved(root string, ds []domain, list func(string) ([]string, error)) error {
+	rest, err := remaining(root, ds, list, "")
+	if err != nil {
+		return err
+	}
+	var left []string
+	for _, d := range groupByClass(rest)[classSample] {
+		left = append(left, d.name)
+	}
+	if len(left) > 0 {
+		return xerrors.Wrap(errSamplesLeft, strings.Join(left, " "))
+	}
+	return nil
+}
+
 // anyPath は、paths のどれかがパスそのものとして在るかを返します。リンク先をたどらない —— 先の無いリンクも、残った
 // パスである。在るか無いか以外の失敗は返す。
 func anyPath(root string, paths []string) (bool, error) {
