@@ -495,6 +495,61 @@ func Test_requireBreakGlass(t *testing.T) {
 	})
 }
 
+func topicAttributes(arn string) awsResult {
+	return ok(`{"Attributes":{"TopicArn":"` + arn + `","DisplayName":"marker-display"}}`)
+}
+
+func Test_hasOpsTopic(t *testing.T) {
+	t.Parallel()
+
+	shape := opsShape{topics: []opsTopic{{"tabp-dev-ops-notification", testRegion}}}
+	caller := auditCaller{account: "111111111111", partition: "aws"}
+
+	t.Run("資格情報のアカウントと partition と -region で Topic の ARN を組んで読む", func(t *testing.T) {
+		t.Parallel()
+
+		arn := "arn:aws-cn:sns:ap-northeast-1:222222222222:tabp-dev-ops-notification"
+		f := newFakeAWS(t, map[string]awsResult{"sns get-topic-attributes --topic-arn " + arn: topicAttributes(arn)})
+		caller := auditCaller{account: "222222222222", partition: "aws-cn"}
+
+		found, err := hasOpsTopic(opsOptions(opsFiles()), testClient(f), caller, shape)
+		require.NoError(t, err)
+		assert.True(t, found)
+	})
+
+	t.Run("NotFound なら無い", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFakeAWS(t, map[string]awsResult{retireGetHome: fail(t, "An error occurred (NotFound) when calling the GetTopicAttributes operation: x")})
+		found, err := hasOpsTopic(opsOptions(opsFiles()), testClient(f), caller, shape)
+		require.NoError(t, err)
+		assert.False(t, found)
+	})
+
+	failures := map[string]struct {
+		result awsResult
+		want   error
+	}{
+		"拒否は無いに数えない": {
+			fail(t, "An error occurred (AuthorizationError) when calling the GetTopicAttributes operation: arn:aws:sns:ap-northeast-1:111111111111:marker"), errAWSFailed,
+		},
+		"TopicArn の無い応答": {ok(`{"Attributes":{}}`), errAWSResponse},
+		"別の Topic の応答":   {topicAttributes(opsTopicARN + "-us-east-1"), errAWSResponse},
+	}
+
+	for name, tc := range failures {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFakeAWS(t, map[string]awsResult{retireGetHome: tc.result})
+			found, err := hasOpsTopic(opsOptions(opsFiles()), testClient(f), caller, shape)
+			require.ErrorIs(t, err, tc.want)
+			assert.False(t, found)
+			assertNoIdentifiers(t, "", err)
+		})
+	}
+}
+
 func Test_requireEnvAccount(t *testing.T) {
 	t.Parallel()
 

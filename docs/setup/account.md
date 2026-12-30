@@ -68,10 +68,9 @@ The workload root reads these during its plan, so prepare them before opening th
 
 - [ ] The security contact parameter exists: [3.2 of the account-baseline runbook](account-baseline.md#32-place-the-alternate-contact-parameter)
 - [ ] Nothing blocks the creation of AWS Config: [3.1](account-baseline.md#31-before-wiring-confirm-that-nothing-blocks-config-creation)
+- [ ] No anomaly monitor, subscription or budget exists: [3.1 of the finops runbook](finops.md#31-before-wiring-confirm-there-is-no-anomaly-monitor-subscription-or-budget). Run it in the tree of the Pull Request, which has the workload root
 - [ ] The Slack workspace is authorized: steps 1 and 2 of [3.5](member-bootstrap.md#35-the-workload-root-path)
 - [ ] dev, stg and prd only: the publish environments are protected: [3.0 to 3.3 of the image-registry runbook](image-registry.md#30-confirm-the-shape-of-the-triggering-sides-oidc-sub)
-
-`make setup-finops-preflight-check` cannot succeed here. It identifies the account by the notification Topic, and the same first apply creates both the Topic and finops.
 
 ### After setup (step 8)
 

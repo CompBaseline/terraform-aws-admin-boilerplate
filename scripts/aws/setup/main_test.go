@@ -85,7 +85,6 @@ func Test_entries(t *testing.T) {
 		"ops-ledger-env-secrets":           {environmentsFile: oslEnvironment},
 		"account-baseline-preflight-check": abFiles(), "account-baseline-security-contact": abFiles(),
 		"account-baseline-default-vpc": dvFiles(),
-		"finops-preflight-check":       opsFiles(),
 		"ec2-report":                   ec2Files(), "ec2-report-check": ec2Files(), "ec2-impact": ec2Files(), "ec2-defaults-check": ec2Files(), "policy-usage": ec2Files(),
 		"output-read-check":           orFiles(),
 		"stack-instance-region-probe": {testUsecase + "/" + accessFile: orAccessTF},
@@ -525,7 +524,7 @@ func entryRuns() map[string]entryRun {
 		"account-baseline-preflight-check": {[]string{"-usecase", testUsecase, "-env", "dev"}, func(t *testing.T) *fakeAWS {
 			return preflightWorld(t, nil)
 		}, "", describeChannel},
-		"finops-preflight-check": {[]string{"-usecase", testUsecase, "-env", "dev"}, func(t *testing.T) *fakeAWS {
+		"finops-preflight-check": {[]string{"-env", "dev"}, func(t *testing.T) *fakeAWS {
 			return finopsWorld(t, nil)
 		}, "", getBudgets},
 		"account-baseline-security-contact": {[]string{"-usecase", testUsecase, "-env", "dev"}, func(t *testing.T) *fakeAWS {
@@ -986,9 +985,9 @@ func Test_parseArgs(t *testing.T) {
 		"ops- の Terraform を読む入口に -usecase が無い":      {[]string{"ops-subscriptions-check", "-project", "p", "-region", "r", "-env", "dev"}, "-usecase は"},
 		"ops-chatbot-role-check に -usecase":         {[]string{"ops-chatbot-role-check", "-project", "p", "-region", "r", "-env", "dev", "-usecase", "a"}, "-usecase は"},
 		"dns- の入口に -zone が無い":                       {[]string{"dns-signing-check", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev"}, "-zone は"},
-		"finops- の入口に -env が無い":                     {[]string{"finops-preflight-check", "-project", "p", "-region", "r", "-usecase", "a"}, "account-baseline-・finops-・dns-"},
-		"finops- の入口に -usecase が無い":                 {[]string{"finops-preflight-check", "-project", "p", "-region", "r", "-env", "dev"}, "-usecase は"},
-		"finops- の入口に -ids":                         {[]string{"finops-preflight-check", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-ids"}, "-ids は"},
+		"finops- の入口に -env が無い":                     {[]string{"finops-preflight-check", "-project", "p", "-region", "r"}, "account-baseline-・finops-・dns-"},
+		"finops- の入口に -usecase":                     {[]string{"finops-preflight-check", "-project", "p", "-region", "r", "-env", "dev", "-usecase", "a"}, "-usecase は"},
+		"finops- の入口に -ids":                         {[]string{"finops-preflight-check", "-project", "p", "-region", "r", "-env", "dev", "-ids"}, "-ids は"},
 		"account-baseline- の入口に -env が無い":           {[]string{"account-baseline-preflight-check", "-project", "p", "-region", "r", "-usecase", "a"}, "-env は"},
 		"account-baseline- の入口に -usecase が無い":       {[]string{"account-baseline-security-contact", "-project", "p", "-region", "r", "-env", "dev"}, "-usecase は"},
 		"ほかの入口に -zone":                              {[]string{"ops-subscriptions-check", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-zone", "z"}, "-zone は"},

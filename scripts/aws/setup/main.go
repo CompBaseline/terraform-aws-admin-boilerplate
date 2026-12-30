@@ -148,9 +148,9 @@
 //	account-baseline-security-contact 配線の前: 代替の連絡先の parameter を、伏せて打ち込んだ値で置く（値は出さない）
 //
 // 入口（finops の手順書。-env は finops を配線するメンバーアカウントの env、-region はその workload root の provider の
-// region、-usecase は usecases/ops-notification）:
+// region）:
 //
-//	finops-preflight-check  配線の前: そのアカウントに env の ops-notification の Topic が在り、anomaly monitor と subscription と予算が無い（admin は対象の外）
+//	finops-preflight-check  配線の前: 資格情報が共有の一覧の env のアカウントで、anomaly monitor と subscription と予算が無い（admin は対象の外）
 //
 // 入口（dns-zone の手順書。-env は zone を置くアカウントの env、-zone は zone の名前、-usecase は usecases/dns-zone）:
 //
@@ -841,7 +841,7 @@ var entries = map[string]entry{
 	},
 
 	"finops-preflight-check": {
-		terraform: true, needsEnv: true,
+		needsEnv: true,
 		run: func(o options, c *client, t *terminal, _ organization) error {
 			return checkFinopsPreflight(o, c, t.out)
 		},

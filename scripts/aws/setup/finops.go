@@ -11,7 +11,6 @@ import (
 )
 
 const (
-	topicNotFound = "(NotFound)"
 	// monitorManaged・monitorCustom は、anomaly monitor の MonitorType の値のすべて。
 	monitorManaged = "DIMENSIONAL"
 	monitorCustom  = "CUSTOM"
@@ -190,60 +189,20 @@ func anomalySubscriptionCount(c *client) (int, error) {
 	return len(items), nil
 }
 
-// hasOpsTopic は、caller のアカウントに、-env の ops-notification の Topic（provider の region）が在るか。
-// 空の anomaly の一覧はどのアカウントでも返るので、env の名前を持つ Topic で、見ているアカウントを確かめる。
-func hasOpsTopic(o options, c *client, caller auditCaller, shape opsShape) (bool, error) {
-	arn := "arn:" + caller.partition + ":sns:" + o.region + ":" + caller.account + ":" + shape.topics[0].name
-
-	var resp struct {
-		Attributes struct {
-			TopicArn string `json:"TopicArn"`
-		} `json:"Attributes"`
-	}
-
-	found, err := c.readOptional(topicNotFound, &resp, "sns", "get-topic-attributes", "--topic-arn", arn)
-	if err != nil {
-		return false, quietAWS("sns get-topic-attributes", err)
-	}
-
-	if found && resp.Attributes.TopicArn != arn {
-		return false, xerrors.Wrap(errAWSResponse, "sns get-topic-attributes: TopicArn が、求めた Topic のものではありません")
-	}
-
-	return found, nil
-}
-
 // checkFinopsPreflight は、メンバーアカウントへ finops を配線する前の確認: 予算と anomaly monitor と subscription が無い。
 // メンバーアカウントの AWS managed monitor は1つまでで、在れば finops の apply の作成が落ちる。予算は、同じ名前のものが
 // 在れば作成が落ちる。確認の行は、アカウントの確かめと3つの一覧の読みがすべて済んでから出す。
 func checkFinopsPreflight(o options, c *client, w io.Writer) error {
-	shape, err := readOpsShape(o)
-	if err != nil {
-		return err
-	}
-
 	if o.env == managementEnv {
 		return xerrors.Wrapf(errPrecondition, "env %s は対象の外です（管理アカウントは bootstrap の monitor と subscription を持つ）", o.env)
 	}
 
 	title := "env " + o.env + " のアカウントの、finops を配線する前の予算と anomaly monitor と subscription の確認"
-	topic := "資格情報のアカウントに env " + o.env + " の ops-notification の Topic が在る（無ければ、別のアカウントを見ている）"
 
-	caller, err := readCaller(c)
-	if err != nil {
-		return quietAWS("sts get-caller-identity", err)
-	}
-
-	found, err := hasOpsTopic(o, c, caller, shape)
+	// 空の anomaly の一覧はどのアカウントでも返るので、一覧を読む前にアカウントを確かめる。
+	caller, err := readEnvCaller(o, c)
 	if err != nil {
 		return err
-	}
-
-	if !found {
-		r := newReport(w, title)
-		r.ng(topic)
-
-		return r.result()
 	}
 
 	managed, custom, err := anomalyMonitorCounts(c)
@@ -267,7 +226,7 @@ func checkFinopsPreflight(o options, c *client, w io.Writer) error {
 	}
 
 	r := newReport(w, title)
-	r.check(true, topic)
+	r.check(true, "資格情報のアカウントは、共有の一覧の env "+o.env+" のアカウント")
 	r.check(managed+custom == 0, "anomaly monitor が無い（"+now+"）")
 	r.check(subscriptions == 0, fmt.Sprintf("anomaly subscription が無い（今: %d 件）", subscriptions))
 	r.check(budgets == 0, fmt.Sprintf("予算が無い（今: %d 件）", budgets))

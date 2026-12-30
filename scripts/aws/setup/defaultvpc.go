@@ -420,12 +420,12 @@ func describeDefaultVpc(d defaultVpc) string {
 // 名前の打ち込みを受けてから、リージョンごとに読み直して同じなら消し、消した後を読み直して無いことを確かめる。
 // 読めないリージョンと依存の在るリージョンには書かない。
 func deleteDefaultVpcs(o options, c *client, t *terminal) error {
-	partition, err := requireDefaultVpcAccount(o, c)
+	caller, err := readEnvCaller(o, c)
 	if err != nil {
 		return err
 	}
 
-	regions, err := readDefaultVpcRegions(o, partition)
+	regions, err := readDefaultVpcRegions(o, caller.partition)
 	if err != nil {
 		return err
 	}
@@ -503,51 +503,6 @@ func deleteDefaultVpcs(o options, c *client, t *terminal) error {
 	}
 
 	return r.result()
-}
-
-// requireDefaultVpcAccount は、資格情報のアカウントが、組織の管理アカウントが共有するアカウントの ID の一覧（admin は管理
-// アカウント）の -env の ID と同じことを確かめ、partition を返す。違うか、一覧に -env が無ければ errPrecondition、一覧で2つの
-// env が同じアカウントに解ければ errAWSResponse（別のアカウントの既定の VPC を消さない）。
-func requireDefaultVpcAccount(o options, c *client) (string, error) {
-	var caller struct {
-		Account string `json:"Account"`
-		Arn     string `json:"Arn"`
-	}
-
-	if err := c.read(&caller, "sts", "get-caller-identity"); err != nil {
-		return "", quietAWS("sts get-caller-identity", err)
-	}
-
-	p := strings.Split(caller.Arn, ":")
-	if !accountID.MatchString(caller.Account) || len(p) < 6 || p[0] != "arn" || p[1] == "" {
-		return "", xerrors.Wrap(errAWSResponse, "sts get-caller-identity: Account か、ARN の partition を読めません")
-	}
-
-	org, err := readOrgIdentity(c)
-	if err != nil {
-		return "", err
-	}
-
-	ids, err := readAccountIDs(c, p[1], o.project, org.management)
-	if err != nil {
-		return "", err
-	}
-
-	// 2つの env が同じアカウントに解けると、別の env の資格情報で照合が通る。
-	if _, err := memberEnvsByID(ids, org.management); err != nil {
-		return "", err
-	}
-
-	want, ok := ids[o.env]
-	if !ok {
-		return "", xerrors.Wrap(errPrecondition, "共有のアカウントの ID の一覧に、env "+o.env+" がありません")
-	}
-
-	if caller.Account != want {
-		return "", xerrors.Wrap(errPrecondition, "資格情報のアカウントは、共有の一覧の env "+o.env+" のアカウントではありません。そのアカウントの profile を渡してください")
-	}
-
-	return p[1], nil
 }
 
 // removeDefaultVpc は、d.region を読み直し、同じ既定の VPC で依存が無いままなら、既定の subnet・IGW（外してから）・既定の

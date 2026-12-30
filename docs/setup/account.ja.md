@@ -70,10 +70,9 @@ workload root は、これらを plan の間に読む。merge の前でなく、
 
 - [ ] 代替の連絡先（security）の parameter が在る: [account-baseline の手順書の 3.2](account-baseline.md#32-place-the-alternate-contact-parameter)
 - [ ] AWS Config の作成を止めるものが無い: [3.1](account-baseline.md#31-before-wiring-confirm-that-nothing-blocks-config-creation)
+- [ ] anomaly monitor と subscription と予算が無い: [finops の手順書の 3.1](finops.md#31-before-wiring-confirm-there-is-no-anomaly-monitor-subscription-or-budget)。workload root の在る、その Pull Request の木で打つ
 - [ ] Slack の workspace が認可されている: [3.5](member-bootstrap.md#35-the-workload-root-path) の手順1 と 2
 - [ ] dev・stg・prd だけ: 発行の environment が保護されている: [image-registry の手順書の 3.0〜3.3](image-registry.md#30-confirm-the-shape-of-the-triggering-sides-oidc-sub)
-
-`make setup-finops-preflight-check` は、ここでは成功しない。この検査は通知の Topic でアカウントを見分けるが、その Topic と finops は同じ最初の apply が作る。
 
 ### 設定の後（手順8）
 

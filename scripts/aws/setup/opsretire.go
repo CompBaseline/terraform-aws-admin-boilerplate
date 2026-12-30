@@ -9,6 +9,7 @@ import (
 
 const (
 	kmsNotFound       = "(NotFoundException)"
+	topicNotFound     = "(NotFound)"
 	schedulerNotFound = "(ResourceNotFoundException)"
 )
 
@@ -179,6 +180,28 @@ func presence(found bool) string {
 	}
 
 	return "無い"
+}
+
+// hasOpsTopic は、caller のアカウントに、-env の ops-notification の Topic（provider の region）が在るか。
+func hasOpsTopic(o options, c *client, caller auditCaller, shape opsShape) (bool, error) {
+	arn := "arn:" + caller.partition + ":sns:" + o.region + ":" + caller.account + ":" + shape.topics[0].name
+
+	var resp struct {
+		Attributes struct {
+			TopicArn string `json:"TopicArn"`
+		} `json:"Attributes"`
+	}
+
+	found, err := c.readOptional(topicNotFound, &resp, "sns", "get-topic-attributes", "--topic-arn", arn)
+	if err != nil {
+		return false, quietAWS("sns get-topic-attributes", err)
+	}
+
+	if found && resp.Attributes.TopicArn != arn {
+		return false, xerrors.Wrap(errAWSResponse, "sns get-topic-attributes: TopicArn が、求めた Topic のものではありません")
+	}
+
+	return found, nil
 }
 
 // requireBreakGlass は、資格情報がそのアカウントの <project>-break-glass の role のセッションであることを求める。

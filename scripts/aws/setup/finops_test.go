@@ -15,8 +15,6 @@ import (
 const (
 	getMonitors           = "ce get-anomaly-monitors"
 	getSubscriptions      = "ce get-anomaly-subscriptions"
-	finopsTopicARN        = "arn:aws:sns:ap-northeast-1:111111111111:tabp-dev-ops-notification"
-	getFinopsTopic        = "sns get-topic-attributes --topic-arn " + finopsTopicARN
 	finopsMonitorARN      = "arn:aws:ce::111111111111:anomalymonitor/6f1a2b3c-marker-monitor"
 	finopsSubscriptionARN = "arn:aws:ce::111111111111:anomalysubscription/9e8d7c6b-marker-subscription"
 	noMonitors            = `{"AnomalyMonitors":[]}`
@@ -26,10 +24,6 @@ const (
 	getBudgets       = "budgets describe-budgets --account-id 111111111111 --no-paginate --query " + wantBudgetsQuery
 	noBudgets        = `{"Budgets":null,"NextToken":null}`
 )
-
-func topicAttributes(arn string) awsResult {
-	return ok(`{"Attributes":{"TopicArn":"` + arn + `","DisplayName":"marker-display"}}`)
-}
 
 func monitorJSON(kind string) string {
 	return `{"MonitorArn":"` + finopsMonitorARN + `","MonitorName":"marker-name","MonitorType":"` + kind + `"}`
@@ -43,12 +37,24 @@ func subscriptionJSON() string {
 	return `{"SubscriptionArn":"` + finopsSubscriptionARN + `","SubscriptionName":"marker-name","MonitorArnList":["` + finopsMonitorARN + `"]}`
 }
 
-// finopsWorld は、dev のアカウントに ops-notification の Topic が在り、anomaly monitor も subscription も予算も無い世界に、over を重ねる。
+// finopsOptions は、dev のアカウントで打つ options。
+func finopsOptions() options {
+	o := testOptions()
+	o.env = "dev"
+
+	return o
+}
+
+// finopsAccountCalls は、費用の一覧の前に、アカウントを確かめるために起動する aws の並び。
+func finopsAccountCalls() []string {
+	return []string{"sts get-caller-identity", dvOrg, dvIDsParam}
+}
+
+// finopsWorld は、資格情報が共有の一覧の dev のアカウントで、anomaly monitor も subscription も予算も無い世界に、over を重ねる。
 func finopsWorld(t *testing.T, over map[string]awsResult) *fakeAWS {
 	t.Helper()
 
-	m := callerResult("111111111111", roleCaller)
-	m[getFinopsTopic] = topicAttributes(finopsTopicARN)
+	m := dvMember(t)
 	m[getMonitors] = ok(noMonitors)
 	m[getSubscriptions] = ok(noSubscriptions)
 	m[getBudgets] = ok(noBudgets)
@@ -76,22 +82,22 @@ func assertNoIdentifiers(t *testing.T, out string, err error) {
 func Test_checkFinopsPreflight(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Topic が在り、monitor も subscription も予算も無ければ通し、Cost Explorer と Budgets を us-east-1 で読む", func(t *testing.T) {
+	t.Run("env のアカウントで、monitor も subscription も予算も無ければ通し、Cost Explorer と Budgets を us-east-1 で読む", func(t *testing.T) {
 		t.Parallel()
 
 		var out bytes.Buffer
 
 		f := finopsWorld(t, nil)
-		require.NoError(t, checkFinopsPreflight(opsOptions(opsFiles()), testClient(f), &out))
-		assert.Contains(t, out.String(), "✅ 資格情報のアカウントに env dev の ops-notification の Topic が在る")
+		require.NoError(t, checkFinopsPreflight(finopsOptions(), testClient(f), &out))
+		assert.Contains(t, out.String(), "✅ 資格情報のアカウントは、共有の一覧の env dev のアカウント")
 		assert.Contains(t, out.String(), "✅ anomaly monitor が無い（今: 0 件）")
 		assert.Contains(t, out.String(), "✅ anomaly subscription が無い（今: 0 件）")
 		assert.Contains(t, out.String(), "✅ 予算が無い（今: 0 件）")
-		assert.Equal(t, []string{"sts get-caller-identity", getFinopsTopic, getMonitors, getSubscriptions, getBudgets}, f.joined())
-		assert.Equal(t, testRegion, lastRegion(f.calls[1]))
-		assert.Equal(t, "us-east-1", lastRegion(f.calls[2]))
+		assert.Equal(t, append(finopsAccountCalls(), getMonitors, getSubscriptions, getBudgets), f.joined())
+		assert.Equal(t, testRegion, lastRegion(f.calls[2]))
 		assert.Equal(t, "us-east-1", lastRegion(f.calls[3]))
 		assert.Equal(t, "us-east-1", lastRegion(f.calls[4]))
+		assert.Equal(t, "us-east-1", lastRegion(f.calls[5]))
 		assertNoIdentifiers(t, out.String(), nil)
 	})
 
@@ -123,7 +129,7 @@ func Test_checkFinopsPreflight(t *testing.T) {
 
 			var out bytes.Buffer
 
-			err := checkFinopsPreflight(opsOptions(opsFiles()), testClient(finopsWorld(t, tc.over)), &out)
+			err := checkFinopsPreflight(finopsOptions(), testClient(finopsWorld(t, tc.over)), &out)
 			require.ErrorIs(t, err, errNG)
 
 			for _, w := range tc.want {
@@ -134,20 +140,17 @@ func Test_checkFinopsPreflight(t *testing.T) {
 		})
 	}
 
-	t.Run("Topic が無いアカウントなら NG を出して errNG で、Cost Explorer と Budgets を読まない", func(t *testing.T) {
+	t.Run("別の env のアカウントなら、確認の行を出さずに errPrecondition で、Cost Explorer と Budgets を読まない", func(t *testing.T) {
 		t.Parallel()
 
 		var out bytes.Buffer
 
-		f := finopsWorld(t, map[string]awsResult{getFinopsTopic: fail(t, "An error occurred (NotFound) when calling the GetTopicAttributes operation: Topic does not exist")})
-		err := checkFinopsPreflight(opsOptions(opsFiles()), testClient(f), &out)
-		require.ErrorIs(t, err, errNG)
-		assert.Contains(t, out.String(), "❌ 資格情報のアカウントに env dev の ops-notification の Topic が在る")
-		assert.NotContains(t, out.String(), "✅")
-		assert.NotContains(t, f.ops(), getMonitors)
-		assert.NotContains(t, f.ops(), getSubscriptions)
-		assert.NotContains(t, f.ops(), "budgets describe-budgets")
-		assertNoIdentifiers(t, out.String(), err)
+		f := finopsWorld(t, map[string]awsResult{dvIDsParam: accountIDsOf(t, `{"dev":"333333333333","stg":"111111111111"}`)})
+		err := checkFinopsPreflight(finopsOptions(), testClient(f), &out)
+		require.ErrorIs(t, err, errPrecondition)
+		assert.Empty(t, out.String())
+		assert.Equal(t, finopsAccountCalls(), f.joined())
+		assertNoIdentifiers(t, "", err)
 	})
 
 	empty := map[string]string{
@@ -162,7 +165,7 @@ func Test_checkFinopsPreflight(t *testing.T) {
 			var out bytes.Buffer
 
 			f := finopsWorld(t, map[string]awsResult{getBudgets: ok(body)})
-			require.NoError(t, checkFinopsPreflight(opsOptions(opsFiles()), testClient(f), &out))
+			require.NoError(t, checkFinopsPreflight(finopsOptions(), testClient(f), &out))
 			assert.Contains(t, out.String(), "✅ 予算が無い（今: 0 件）")
 		})
 	}
@@ -176,10 +179,10 @@ func Test_checkFinopsPreflight(t *testing.T) {
 			getBudgets:                      ok(`{"Budgets":null,"NextToken":"t1"}`),
 			getBudgets + " --next-token t1": ok(``),
 		})
-		err := checkFinopsPreflight(opsOptions(opsFiles()), testClient(f), &out)
+		err := checkFinopsPreflight(finopsOptions(), testClient(f), &out)
 		require.ErrorIs(t, err, errAWSResponse)
 		assert.Empty(t, out.String())
-		assert.Equal(t, []string{getBudgets, getBudgets + " --next-token t1"}, f.joined()[4:])
+		assert.Equal(t, []string{getBudgets, getBudgets + " --next-token t1"}, f.joined()[5:])
 	})
 
 	denied := func(operation string) string {
@@ -193,12 +196,10 @@ func Test_checkFinopsPreflight(t *testing.T) {
 		"資格情報が期限切れ": {
 			map[string]awsResult{"sts get-caller-identity": fail(t, "An error occurred (ExpiredToken) when calling the GetCallerIdentity operation: arn:aws:sts::111111111111:assumed-role/marker/s expired")}, errAWSFailed,
 		},
-		"資格情報の ARN を読めない":     {callerResult("111111111111", "x"), errAWSResponse},
-		"Topic の読みが拒まれた":      {map[string]awsResult{getFinopsTopic: fail(t, denied("GetTopicAttributes"))}, errAWSFailed},
-		"Topic の応答が空の object": {map[string]awsResult{getFinopsTopic: ok(`{}`)}, errAWSResponse},
-		"Topic の応答が別の Topic": {
-			map[string]awsResult{getFinopsTopic: topicAttributes("arn:aws:sns:ap-northeast-1:111111111111:other")}, errAWSResponse,
-		},
+		"資格情報の ARN を読めない":                    {callerResult("111111111111", "x"), errAWSResponse},
+		"組織の読みが拒まれた":                         {map[string]awsResult{dvOrg: fail(t, denied("DescribeOrganization"))}, errAWSFailed},
+		"共有の一覧の読みが拒まれた":                      {map[string]awsResult{dvIDsParam: fail(t, denied("GetParameter"))}, errAWSFailed},
+		"共有の一覧で2つの env が同じアカウント":             {map[string]awsResult{dvIDsParam: accountIDsOf(t, `{"dev":"111111111111","stg":"111111111111"}`)}, errAWSResponse},
 		"monitor の読みが拒まれた":                   {map[string]awsResult{getMonitors: fail(t, denied("GetAnomalyMonitors"))}, errAWSFailed},
 		"monitor は空で subscription の読みだけ拒まれた": {map[string]awsResult{getSubscriptions: fail(t, denied("GetAnomalySubscriptions"))}, errAWSFailed},
 		"monitor の field が無い":                {map[string]awsResult{getMonitors: ok(`{}`)}, errAWSResponse},
@@ -242,7 +243,7 @@ func Test_checkFinopsPreflight(t *testing.T) {
 
 			var out bytes.Buffer
 
-			err := checkFinopsPreflight(opsOptions(opsFiles()), testClient(finopsWorld(t, tc.over)), &out)
+			err := checkFinopsPreflight(finopsOptions(), testClient(finopsWorld(t, tc.over)), &out)
 			require.ErrorIs(t, err, tc.want)
 			require.NotErrorIs(t, err, errNG)
 			assert.Empty(t, out.String())
@@ -259,7 +260,7 @@ func Test_checkFinopsPreflight(t *testing.T) {
 			getMonitors:                           ok(`{"AnomalyMonitors":[],"NextPageToken":"t1"}`),
 			getMonitors + " --next-page-token t1": ok(`{"AnomalyMonitors":[` + monitorJSON("DIMENSIONAL") + `]}`),
 		})
-		err := checkFinopsPreflight(opsOptions(opsFiles()), testClient(f), &out)
+		err := checkFinopsPreflight(finopsOptions(), testClient(f), &out)
 		require.ErrorIs(t, err, errNG)
 		assert.Contains(t, out.String(), "❌ anomaly monitor が無い（今: 1 件。DIMENSIONAL 1・CUSTOM 0）")
 	})
@@ -273,7 +274,7 @@ func Test_checkFinopsPreflight(t *testing.T) {
 			getSubscriptions: ok(`{"AnomalySubscriptions":[],"NextPageToken":"t1"}`),
 			getSubscriptions + " --next-page-token t1": ok(`{"AnomalySubscriptions":[` + subscriptionJSON() + `]}`),
 		})
-		err := checkFinopsPreflight(opsOptions(opsFiles()), testClient(f), &out)
+		err := checkFinopsPreflight(finopsOptions(), testClient(f), &out)
 		require.ErrorIs(t, err, errNG)
 		assert.Contains(t, out.String(), "❌ anomaly subscription が無い（今: 1 件）")
 		assertNoIdentifiers(t, out.String(), err)
@@ -288,13 +289,13 @@ func Test_checkFinopsPreflight(t *testing.T) {
 			getBudgets:                      ok(`{"Budgets":[],"NextToken":"t1"}`),
 			getBudgets + " --next-token t1": ok(`{"Budgets":[` + budgetJSON() + `],"NextToken":null}`),
 		})
-		err := checkFinopsPreflight(opsOptions(opsFiles()), testClient(f), &out)
+		err := checkFinopsPreflight(finopsOptions(), testClient(f), &out)
 		require.ErrorIs(t, err, errNG)
 		assert.Contains(t, out.String(), "❌ 予算が無い（今: 1 件）")
 		assertNoIdentifiers(t, out.String(), err)
 	})
 
-	t.Run("monitor と subscription と予算がともに在れば、Topic の行に続けてすべての NG を出す", func(t *testing.T) {
+	t.Run("monitor と subscription と予算がともに在れば、アカウントの行に続けてすべての NG を出す", func(t *testing.T) {
 		t.Parallel()
 
 		var out bytes.Buffer
@@ -304,72 +305,34 @@ func Test_checkFinopsPreflight(t *testing.T) {
 			getSubscriptions: ok(`{"AnomalySubscriptions":[` + subscriptionJSON() + `]}`),
 			getBudgets:       ok(`{"Budgets":[` + budgetJSON() + `]}`),
 		})
-		require.ErrorIs(t, checkFinopsPreflight(opsOptions(opsFiles()), testClient(f), &out), errNG)
+		require.ErrorIs(t, checkFinopsPreflight(finopsOptions(), testClient(f), &out), errNG)
 		assert.Equal(t, []string{
 			"# env dev のアカウントの、finops を配線する前の予算と anomaly monitor と subscription の確認",
-			"✅ 資格情報のアカウントに env dev の ops-notification の Topic が在る（無ければ、別のアカウントを見ている）",
+			"✅ 資格情報のアカウントは、共有の一覧の env dev のアカウント",
 			"❌ anomaly monitor が無い（今: 2 件。DIMENSIONAL 1・CUSTOM 1）",
 			"❌ anomaly subscription が無い（今: 1 件）",
 			"❌ 予算が無い（今: 1 件）",
 		}, strings.Split(strings.TrimSpace(out.String()), "\n"))
 	})
 
-	t.Run("宣言の Topic の名前と -region を変えると、Topic の照会先も変わる", func(t *testing.T) {
-		t.Parallel()
-
-		files := opsFiles()
-		files[testUsecase+"/"+opsMainFile] = strings.Replace(opsMainTF, "-ops-notification\"", "-alerts\"", 1)
-
-		arn := "arn:aws:sns:eu-west-1:111111111111:tabp-stg-alerts"
-		m := callerResult("111111111111", roleCaller)
-		m["sns get-topic-attributes --topic-arn "+arn] = topicAttributes(arn)
-		m[getMonitors] = ok(noMonitors)
-		m[getSubscriptions] = ok(noSubscriptions)
-		m[getBudgets] = ok(noBudgets)
-		f := newFakeAWS(t, m)
-
-		o := opsOptions(files)
-		o.env = "stg"
-		o.region = "eu-west-1"
-
-		var out bytes.Buffer
-
-		require.NoError(t, checkFinopsPreflight(o, &client{aws: f.fn(), region: "eu-west-1"}, &out))
-		assert.Equal(t, "eu-west-1", lastRegion(f.calls[1]))
-		assert.Equal(t, "us-east-1", lastRegion(f.calls[2]))
-		assert.Equal(t, "us-east-1", lastRegion(f.calls[3]))
-		assert.Equal(t, "us-east-1", lastRegion(f.calls[4]))
-		assert.Contains(t, out.String(), "✅ 資格情報のアカウントに env stg の ops-notification の Topic が在る")
-	})
-
 	t.Run("admin は aws を起動せずに errPrecondition", func(t *testing.T) {
 		t.Parallel()
 
 		f := newFakeAWS(t, nil)
-		o := opsOptions(opsFiles())
+		o := finopsOptions()
 		o.env = managementEnv
 		require.ErrorIs(t, checkFinopsPreflight(o, testClient(f), &bytes.Buffer{}), errPrecondition)
 		assert.Empty(t, f.calls)
 	})
 
-	t.Run("宣言が許さない env は aws を起動せずに errEnvName", func(t *testing.T) {
+	t.Run("一覧に無い env は、費用の一覧を読まずに errPrecondition", func(t *testing.T) {
 		t.Parallel()
 
-		f := newFakeAWS(t, nil)
-		o := opsOptions(opsFiles())
+		f := finopsWorld(t, nil)
+		o := finopsOptions()
 		o.env = "nope"
-		require.ErrorIs(t, checkFinopsPreflight(o, testClient(f), &bytes.Buffer{}), errEnvName)
-		assert.Empty(t, f.calls)
-	})
-
-	t.Run("Topic の名前の宣言を読めなければ aws を起動せずに失敗する", func(t *testing.T) {
-		t.Parallel()
-
-		f := newFakeAWS(t, nil)
-		files := opsFiles()
-		delete(files, testUsecase+"/"+opsMainFile)
-		require.ErrorIs(t, checkFinopsPreflight(opsOptions(files), testClient(f), &bytes.Buffer{}), errHCL)
-		assert.Empty(t, f.calls)
+		require.ErrorIs(t, checkFinopsPreflight(o, testClient(f), &bytes.Buffer{}), errPrecondition)
+		assert.Equal(t, finopsAccountCalls(), f.joined())
 	})
 }
 
@@ -741,59 +704,6 @@ func Test_anomalySubscriptionCount(t *testing.T) {
 	})
 }
 
-func Test_hasOpsTopic(t *testing.T) {
-	t.Parallel()
-
-	shape := opsShape{topics: []opsTopic{{"tabp-dev-ops-notification", testRegion}}}
-	caller := auditCaller{account: "111111111111", partition: "aws"}
-
-	t.Run("資格情報のアカウントと partition と -region で Topic の ARN を組んで読む", func(t *testing.T) {
-		t.Parallel()
-
-		arn := "arn:aws-cn:sns:ap-northeast-1:222222222222:tabp-dev-ops-notification"
-		m := callerResult("222222222222", "arn:aws-cn:sts::222222222222:assumed-role/r/s")
-		m["sns get-topic-attributes --topic-arn "+arn] = topicAttributes(arn)
-		f := newFakeAWS(t, m)
-		caller := auditCaller{account: "222222222222", partition: "aws-cn"}
-
-		found, err := hasOpsTopic(opsOptions(opsFiles()), testClient(f), caller, shape)
-		require.NoError(t, err)
-		assert.True(t, found)
-	})
-
-	t.Run("NotFound なら無い", func(t *testing.T) {
-		t.Parallel()
-
-		f := finopsWorld(t, map[string]awsResult{getFinopsTopic: fail(t, "An error occurred (NotFound) when calling the GetTopicAttributes operation: x")})
-		found, err := hasOpsTopic(opsOptions(opsFiles()), testClient(f), caller, shape)
-		require.NoError(t, err)
-		assert.False(t, found)
-	})
-
-	failures := map[string]struct {
-		result awsResult
-		want   error
-	}{
-		"拒否は無いに数えない": {
-			fail(t, "An error occurred (AuthorizationError) when calling the GetTopicAttributes operation: arn:aws:sns:ap-northeast-1:111111111111:marker"), errAWSFailed,
-		},
-		"TopicArn の無い応答": {ok(`{"Attributes":{}}`), errAWSResponse},
-		"別の Topic の応答":   {topicAttributes(finopsTopicARN + "-us-east-1"), errAWSResponse},
-	}
-
-	for name, tc := range failures {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			f := finopsWorld(t, map[string]awsResult{getFinopsTopic: tc.result})
-			found, err := hasOpsTopic(opsOptions(opsFiles()), testClient(f), caller, shape)
-			require.ErrorIs(t, err, tc.want)
-			assert.False(t, found)
-			assertNoIdentifiers(t, "", err)
-		})
-	}
-}
-
 func Test_execute_finopsPreflight(t *testing.T) {
 	t.Parallel()
 
@@ -818,8 +728,7 @@ func Test_execute_finopsPreflight(t *testing.T) {
 			var out bytes.Buffer
 
 			d := testDeps(finopsWorld(t, tc.over), "", nil)
-			d.readFile = readFiles(opsFiles())
-			args := []string{"finops-preflight-check", "-project", testProject, "-region", testRegion, "-usecase", testUsecase, "-env", "dev"}
+			args := []string{"finops-preflight-check", "-project", testProject, "-region", testRegion, "-env", "dev"}
 			assert.Equal(t, tc.code, execute(args, &out, d))
 			assert.Contains(t, out.String(), tc.want)
 			assert.NotContains(t, out.String(), "<account>")
