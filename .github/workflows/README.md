@@ -1084,7 +1084,9 @@ skips the comment step and leaves no trace on the Pull Request — while `Fail i
 `always()`, so the check turns red. **A red with no readable reason is worse than either half.**
 The condition needs `always()` or `cancelled()`. `failure()` does not qualify — it is
 false in a cancelled job. The same holds for the `if:` of a job that comments and waits for other jobs with `needs`:
-without it, the failure of the awaited job skips the comment too.
+without it, the failure of the awaited job skips the comment too. The rest of the condition must not
+cancel that out: `always() && !cancelled()` is false in every cut-off job. The check reads a fixed set of terms and fails on any other
+(the `actions-cutoff-lint/` row of [scripts/README.md](../../scripts/README.md) lists them).
 
 **Absence of the body file is reported as a cutoff, not as a step failure.** A job cut off early does not reach the step that writes the file,
 so absence is the normal shape of exactly the case in which the comment must survive.

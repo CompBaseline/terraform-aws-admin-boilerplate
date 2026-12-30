@@ -106,7 +106,7 @@
 - `do_not_enforce_on_create` が無いか表の値と違う、デプロイブランチの ruleset が `strict_required_status_checks_policy` を `false` と書いていない
 - `rulesets/` に、宣言の ruleset のほかの `.json` が在る（適用も突合もされず、消えたはずの保護が宣言に在るように読める）
 - `checks.json` の `plan_env` が、`env` を持つデプロイブランチの無い env を名指す（その plan がどこでも required にならない）
-- `checks.json` が、デプロイブランチの env の plan を、`from` のどの線の Pull Request でも必須としていない。その `plan_env` の検査がちょうど1件で、`required` が `true`、`contexts` がちょうど `plan-<env>-identity` と `plan-<env>-workload`、`paths` が `env/<env>/`・`usecases/`・`modules/` の下の全部を覆うこと（ADR-0603 決定12）。印 `bringing_up` が付き root がどちらも無い env だけは、その検査が無いこと
+- `checks.json` が、デプロイブランチの env の plan を、`from` のどの線の Pull Request でも必須としていない。その `plan_env` の検査がちょうど1件で、`required` が `true`、`contexts` がちょうど `plan-<env>-identity` と `plan-<env>-workload`、`paths` が、`env/<env>/`・`usecases/`・`modules/` の下の、検査が読む拡張子（`scripts/lib/checksdecl` の `TerraformTrees`）の全部を、どの深さでも覆うこと（ADR-0603 決定12）。印 `bringing_up` が付き root がどちらも無い env だけは、その検査が無いこと
 - キーに英小文字・数字・`_` のほかの文字が在る、またはキーが重複する（検査した値と GitHub へ送る値が食い違いうる）
 - 下の各ルールの宣言内容（承認者数、bypass の列挙、`enforcement`・`target`、空と明示した `exclude`、`integration_id`）の欠け
 
@@ -238,7 +238,7 @@ Pull Request の gate と線の検証が待つ検査と、その path の対応�
 
 - 未知のキー、欠けたキー、名前の重複、形の誤った値、解釈できない path は、どの読み手でも誤りです。読み飛ばすと、その検査が「走るべきでない」と判定されて gate が黙って範囲を縮めます。検査が0件の宣言は、`ci-gate` と `required-check-lint` では合格と区別して終了コード 2 で落ちます。
 - 新しいキーか値を足すときは、Pull Request を2つに分ける。先に、読む側（`scripts/lib/checksdecl` と、それを使う道具・テスト・説明）だけを線へ入れる。その後の Pull Request で、`checks.json` にその形を書く。`make ci-verdict` は宛先の先端の道具で宣言を読み、知らない形を拒むので、1つにまとめた Pull Request は確かめられず、merge できない。 <!-- sample:line -->
-- `paths` が検査の実際の入力を覆っていることは、どの検査も見ません（ADR-0603 の保証しないこと）。ただし `terraform-gates` の `scripts/lib` の部分は、`make check-paths-apply` が道具の import から導いて書き、`make check-paths-lint` が一致を確かめます。覆っていなければ gate は Pull Request でその検査を省き、`scope` が `tree` で `select` を持たなければ、線の検証が線への push で走らせます。
+- `paths` が検査の実際の入力を覆っていることは、どの検査も見ません（ADR-0603 の保証しないこと）。ただし `terraform-gates`・`iac-scan` と `plan_env` を持つ検査は、導く部分を `make check-paths-apply` が書き、残りを `make check-paths-lint` と `make job-tools-lint` が、[`scripts/README.md`](../../scripts/README.md) のそれぞれの行に書いた限界の中で確かめます。覆っていなければ gate は Pull Request でその検査を省き、`scope` が `tree` で `select` を持たなければ、線の検証が線への push で走らせます。
 
 <!-- remover:begin -->
 ## removal-scope.json

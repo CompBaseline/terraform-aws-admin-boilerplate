@@ -304,6 +304,9 @@ func goModuleVersions(ctx context.Context, client *http.Client, pkg string) ([]s
 	for path := pkg; strings.Contains(path, "/"); path = path[:strings.LastIndex(path, "/")] {
 		body, err := getText(ctx, client, goProxyBase+escapeModulePath(path)+"/@v/list")
 		if err != nil {
+			if !xerrors.Is(err, errNotFound) {
+				return nil, "", err
+			}
 			lastErr = err
 
 			continue

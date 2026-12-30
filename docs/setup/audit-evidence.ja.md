@@ -21,6 +21,21 @@ log-archive のアカウントの証跡の保管庫と Config の受けの Bucke
 - 手元の端末に、IAM Identity Center の `<project>-read-only` の permission set の profile が、管理アカウントと log-archive のアカウントの2つ在ること。管理アカウントの profile は [`organization-baseline.md`](organization-baseline.md) の 3.12 で作る。log-archive の profile は、`aws configure sso` を管理アカウントと同じ SSO の session で実行し、アカウントに log-archive、role に `<project>-read-only` を選んで作る
 - この手順書の make の入口は、4 と 5 の job の作成を除いて読み取りだけである。どれも profile（`PROFILE`）を受け、region を log-archive の workload root の provider の region から読む
 
+### 組織の立ち上げの途中
+
+宣言 `pending_envs`（[`conftest/hcl/root/README.md`](../../conftest/hcl/root/README.md)）が終わっていない env を名指す間、`setup-audit-evidence-vault-check` と `setup-audit-evidence-writer-check` は、立ち上げがどこまで進んだかを木から読み、その段に在るものだけを求める。段を選ぶ引数は無い。`pending_envs` の無い木では、2節と3節の記述どおりである。
+
+| 段 | 書き手の前の確認 | 書き手の後の確認 |
+| --- | --- | --- |
+| log-archive だけに root が在り、GuardDuty の書き手を渡していない | 2節のとおり。GuardDuty の受けの Bucket は確かめない | 書き手がまだ無いので、AWS を読まずに 1 で止まる |
+| log-archive が終わり、GuardDuty の書き手を渡し、security に root が無い | 配信の途絶の alarm は、状態でなく、構成と通知先を見る | 管理アカウントと log-archive の Config だけを見る。組織の trail と、配信の途絶の alarm の状態は確かめない |
+| security に root が在り、保管庫の読み手を渡していない | 上と同じ | 3節のとおり。ただし、root の無い env の Config は待たない |
+| 保管庫の読み手を渡している。dev・stg・prd の root はこの段で置く | 上と同じ | 上と同じ |
+
+- 確かめていないものは、字下げした、`確かめていません` で始まる行に出し、最後に、`⚠️` で始まる行にもう一度並べる。その行が在れば、終了コードが 0 でも、すべてを確かめたことにはならない。この行に並ぶのは、段によって省いたものだけである。Bucket Policy が宣言の配信元と合わないために省いた Config の配信は、並ばない
+- `pending_envs` の在る木では、`config_source_envs` が管理アカウントとメンバーの env の5つをすべて名指していなければならない。root の無い env も、Bucket Policy とは突き合わせる
+- 保管庫の読み手は security が終わってから渡し、dev・stg・prd の root は読み手を渡してから足す。どの段にも当たらない木と、`pending_envs` を読めない木は、AWS を読まずに 1 で止まる
+
 ## 2. 書き手の前の確認
 
 組織の trail（#473）と、各アカウントの Config の配信（#22。配信元は `env/log-archive/main.tf` の `config_source_envs`）を有効にする変更の前に行い、結果をその変更の着手の条件にする。
@@ -53,7 +68,7 @@ log-archive のアカウントの証跡の保管庫と Config の受けの Bucke
    make setup-audit-evidence-describe-key-check PROFILE=<管理アカウントの read-only の profile>
    ```
 
-どちらも、すべて `✅` なら 0、`❌` が在るか資格情報が前提に合わなければ 1、aws の失敗、読めない応答、Terraform の宣言を読めないときは 2 で終わる。出力の12桁の数字は伏せる。結果は `✅`・`❌` の行を、書き手を有効にする Pull Request に写す。aws の失敗の行は、aws のエラーの文が SSO のセッション名（利用者の名前）を含みうるので写さず、Pull Request には失敗した操作の名前だけを書く。
+どちらも、すべて `✅` なら 0、`❌` が在るか資格情報が前提に合わなければ 1、aws の失敗、読めない応答、Terraform の宣言を読めないときは 2 で終わる。出力の12桁の数字は伏せる。結果は `✅`・`❌` の行と、在れば `確かめていません` と `⚠️` の行を、書き手を有効にする Pull Request に写す。aws の失敗の行は、aws のエラーの文が SSO のセッション名（利用者の名前）を含みうるので写さず、Pull Request には失敗した操作の名前だけを書く。
 
 ## 3. 書き手の後の確認
 

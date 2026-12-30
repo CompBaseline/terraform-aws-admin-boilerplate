@@ -118,6 +118,9 @@
 //	                            1つ作る。届くことは人が Slack で見る（-usecase）
 //	sectool-export-check        使うリージョン（-region と us-east-1）の各リージョンに GuardDuty の detector と finding の書き出し先が
 //	                            1つずつ在り、書き出し先が GuardDuty の受けの Bucket へ書き出せている（PUBLISHING）ことを、読み取りだけで確かめる（-usecase）
+//	sectool-detectors           使うリージョン（-region と us-east-1）の各リージョンの GuardDuty の detector がちょうど1つで、状態が
+//	                            宣言どおりなら、その ID を env/log-archive の detectors へ書く形で出し、宣言の ID が在れば照らす
+//	                            （-usecase は usecases/organization-baseline。使うリージョンと状態の宣言を読む）
 //	sectool-macie-check         使うリージョン（-region と us-east-1）の各リージョンで、security の Macie の session が ENABLED で、
 //	                            委任管理者の組織の設定の autoEnable が true で、共有のアカウントの ID の一覧の security のほかの
 //	                            アカウントのそれぞれがメンバーとして Enabled で、自動の機微データ検出が ENABLED かつメンバーへの
@@ -163,6 +166,8 @@
 //	                         滞りの alarm、GuardDuty の書き手を渡せば GuardDuty の受けの Bucket の同じ行と、detector のリージョン
 //	                         ごとの folder（-usecase は保管庫を呼ぶ workload root の env/log-archive。Bucket Policy の文はその
 //	                         module の source の2つの policy.tf から読む）
+//	                         組織の立ち上げの途中の木では、この入口と audit-writer-check は、その段に在るものだけを見て、確かめて
+//	                         いないものを最後に並べる（lib/auditstage）
 //	audit-describe-key-check 書き手の前の確認: 組織の管理アカウントの資格情報で、log-archive の証跡の鍵の DescribeKey が alias の
 //	                         ARN では通り、key の ARN では拒まれる
 //	audit-writer-check       書き手の後の確認: log-archive の資格情報で、組織の trail が配信した object の保持が既定の保持
@@ -171,6 +176,9 @@
 //	                         replica の保持が COMPLIANCE で期限が受けの Bucket での作成から retention_days の日数以上で、複製の
 //	                         失敗と滞りの alarm が ALARM でなく、配信の途絶の alarm が OK（-usecase は audit-vault-check と同じ。
 //	                         -since <UTC の時刻> を渡せば、Config の配信をその時刻以後のものに限る）
+//	audit-reader-check       読み手を足した後の確認: log-archive の資格情報で、保管庫の Bucket Policy と証跡の鍵の Key Policy の
+//	                         両方が、宣言の調査用の role ちょうど1つに、宣言の文どおりの読み取りを許す（-usecase は
+//	                         audit-vault-check と同じ。期待する文は、その module の source の宣言の式を評価して組む）
 //	audit-config-replication-retry 複製の失敗の後: log-archive の資格情報で、受けの Bucket の複製の状態が FAILED の版を保管庫へ
 //	                         運ぶ S3 Batch Replication の job を作り、その ID を出す
 //	audit-config-replication-retry-check audit-config-replication-retry の後: log-archive の資格情報で、その入口が作った最新の
@@ -225,6 +233,7 @@ import (
 
 	"golang.org/x/term"
 
+	"scripts/lib/auditstage"
 	"scripts/lib/xerrors"
 )
 
@@ -650,6 +659,12 @@ var entries = map[string]entry{
 			return checkFindingExport(o, c, t.out)
 		},
 	},
+	"sectool-detectors": {
+		usecase: true,
+		run: func(o options, c *client, t *terminal, org organization) error {
+			return showDetectors(o, c, t.out, org)
+		},
+	},
 	"sectool-macie-check": {
 		terraform: true,
 		run: func(o options, c *client, t *terminal, _ organization) error {
@@ -702,6 +717,12 @@ var entries = map[string]entry{
 		terraform: true, since: true,
 		run: func(o options, c *client, t *terminal, _ organization) error {
 			return checkAuditWriter(o, c, t.out)
+		},
+	},
+	"audit-reader-check": {
+		terraform: true,
+		run: func(o options, c *client, t *terminal, _ organization) error {
+			return checkAuditReader(o, c, t.out)
 		},
 	},
 	"audit-describe-key-check": {
@@ -958,7 +979,7 @@ func exitCode(err error) int {
 	case xerrors.Is(err, errProbeCleanup):
 		return 2
 	case xerrors.Is(err, errNG), xerrors.Is(err, errPrecondition), xerrors.Is(err, errEmailInUse), xerrors.Is(err, errEmailChangeNeedsUpdate),
-		xerrors.Is(err, errAccountName), xerrors.Is(err, errOUNotFound), xerrors.Is(err, errNoRoot):
+		xerrors.Is(err, errAccountName), xerrors.Is(err, errOUNotFound), xerrors.Is(err, errNoRoot), xerrors.Is(err, auditstage.ErrStage), xerrors.Is(err, errNoWriterYet):
 		return 1
 	default:
 		return 2

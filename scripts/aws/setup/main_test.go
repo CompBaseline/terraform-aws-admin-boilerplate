@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"scripts/lib/agentrules"
+	"scripts/lib/auditstage"
 	"scripts/lib/orgdecl"
 	"scripts/lib/tfoutput"
 	"scripts/lib/xerrors"
@@ -79,6 +80,7 @@ func Test_entries(t *testing.T) {
 		"dns-registrar-ns": dnsFiles(), "dns-registrar-ds": dnsFiles(),
 		"audit-vault-check":                auditFiles(auditRootTF, auditPolicyTF),
 		"audit-writer-check":               auditFiles(auditRootTF, auditPolicyTF),
+		"audit-reader-check":               arRunFiles(t),
 		"ops-ledger-stage2-check":          oplFiles(),
 		"ops-ledger-env-secrets":           {environmentsFile: oslEnvironment},
 		"account-baseline-preflight-check": abFiles(), "account-baseline-security-contact": abFiles(),
@@ -94,6 +96,7 @@ func Test_entries(t *testing.T) {
 		"sectool-alarm-notify":          usageFiles(usageAlarmTF),
 		"sectool-aggregator-check":      aggFiles(),
 		"sectool-export-check":          exportFiles(),
+		"sectool-detectors":             dtFiles(dtRootTF),
 		"sectool-macie-check":           macieFiles(),
 		"sectool-access-analyzer-check": analyzerFiles(),
 		"sectool-macie-members":         macieFiles(),
@@ -111,6 +114,7 @@ func Test_entries(t *testing.T) {
 		"inspector-preflight-check": true, "inspector-member-status": true, "guardduty-check": true, "guardduty-member-check": true,
 		"account-baseline-preflight-check": true, "finops-preflight-check": true, "output-read-check": true, "ec2-report-check": true,
 		"sectool-aggregator-check": true, "member-accounts-check": true, "sectool-macie-check": true, "ops-ledger-stage2-check": true,
+		"sectool-detectors": true,
 	}
 
 	t.Run("run の表が entries のすべての入口を覆う", func(t *testing.T) {
@@ -179,6 +183,7 @@ func assertEntryWrites(t *testing.T) {
 		"audit-vault-check":                          nil,
 		"audit-describe-key-check":                   nil,
 		"audit-writer-check":                         nil,
+		"audit-reader-check":                         nil,
 		"audit-config-replication-retry":             {"s3control create-job"},
 		"audit-config-replication-retry-check":       nil,
 		"audit-guardduty-replication-retry":          {"s3control create-job"},
@@ -210,6 +215,7 @@ func assertEntryWrites(t *testing.T) {
 		"sectool-dlq-read":                           {"sqs receive-message"},
 		"sectool-alarm-notify":                       {"cloudwatch set-alarm-state"},
 		"sectool-export-check":                       nil,
+		"sectool-detectors":                          nil,
 		"sectool-macie-check":                        nil,
 		"sectool-access-analyzer-check":              nil,
 		"sectool-macie-members":                      {"macie2 create-member"},
@@ -236,7 +242,7 @@ func assertCheckEntriesReadOnly(t *testing.T) {
 		}
 	}
 
-	assert.Equal(t, 42, checks)
+	assert.Equal(t, 43, checks)
 }
 
 func assertReadRulesHaveNoWrites(t *testing.T) {
@@ -439,6 +445,9 @@ func entryRuns() map[string]entryRun {
 		"audit-vault-check": {[]string{"-usecase", testUsecase}, func(t *testing.T) *fakeAWS {
 			return newFakeAWS(t, vaultResponses(t))
 		}, "", describeDeliv},
+		"audit-reader-check": {[]string{"-usecase", testUsecase}, func(t *testing.T) *fakeAWS {
+			return newFakeAWS(t, arResponses(t))
+		}, "", arKeyPolicy},
 		"audit-writer-check": {[]string{"-usecase", testUsecase}, func(t *testing.T) *fakeAWS {
 			return newFakeAWS(t, writerResponses(t))
 		}, "", getRetention},
@@ -604,6 +613,7 @@ func entryRuns() map[string]entryRun {
 			return f
 		}, "tabp\n", receiveDLQ},
 		"sectool-export-check":          {[]string{"-usecase", testUsecase}, exportWorld, "", describeDestination},
+		"sectool-detectors":             {[]string{"-usecase", testUsecase}, dtGood, "", dtGet(dtDigits)},
 		"sectool-macie-check":           {[]string{"-usecase", testUsecase}, macieWorld, "", getAutomatedDiscovery},
 		"sectool-access-analyzer-check": {[]string{"-usecase", testUsecase}, analyzerWorld, "", listOrgAnalyzers},
 		"sectool-macie-members":         {[]string{"-usecase", testUsecase, "-org-profile", icOrgProfile}, macieMembersRunWorld, "tabp\n", macieCreateMember},
@@ -768,6 +778,8 @@ func Test_exitCode(t *testing.T) {
 		"同じ名前のアカウントは 1":     {xerrors.Wrap(errAccountName, "x"), 1},
 		"OU が決まらなければ 1":     {xerrors.Wrap(errOUNotFound, "x"), 1},
 		"Root が決まらなければ 1":   {errNoRoot, 1},
+		"段を決められなければ 1":      {xerrors.Wrap(auditstage.ErrStage, "x"), 1},
+		"書き手の無い段は 1":        {errNoWriterYet, 1},
 		"メールの形の誤りは 2":       {errEmailShape, 2},
 		"メールの重複は 2":         {errEmailDuplicate, 2},
 		"確認コードの形の誤りは 2":     {errOTPShape, 2},

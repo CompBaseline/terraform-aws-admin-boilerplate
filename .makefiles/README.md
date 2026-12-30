@@ -185,7 +185,7 @@ Checks for workflows and actions, commit messages, the egress SSOT, pinning of a
 | `actions-shellcheck` | composite action の run: を検査 |
 | `base-branch` | 最新のリリースラインのブランチ名を1行で出力する（線の形は branches.json） |
 | `check-callers-apply` | 検査の宣言（checks.json）から、検査を呼ぶ workflow（手動の検証ほか）の呼び出しの job を印の間へ書く |
-| `check-paths-apply` | 検査の宣言のうち paths を導く検査（terraform-gates）の scripts/lib の部分を、道具の import の閉包から導いて書く |
+| `check-paths-apply` | 検査の宣言のうち paths を導く検査の、Terraform の木の拡張子の glob と scripts/lib の部分を導いて書く |
 | `check-paths-lint` | 検査の宣言の paths が、道具の外の走査器が読む入力を覆い、空の paths が常に走らせる理由を持ち、導く検査の paths が導いたものと一致することを検査（ADR-0603 決定17） |
 | `check-triggers-apply` | 検査の宣言（checks.json）と分岐の宣言（branches.json）から、各検査の workflow の起動条件・題・concurrency を印の間へ書く |
 | `check-triggers-check` | 各検査の workflow の起動条件・題・concurrency が、宣言から生成したものと一致することを検査 |
@@ -197,7 +197,7 @@ Checks for workflows and actions, commit messages, the egress SSOT, pinning of a
 | `egress-apply` | .github/egress.toml を各 job の先頭の bullfrog の step の三つ組へ反映 |
 | `egress-check` | bullfrog の step の三つ組が SSOT と生成の形どおりで、status の関数を持つ step の if: が bullfrog の成功で始まるか検証（書き換えなし・CI/hook用） |
 | `go-modules-lint` | Go のモジュールの取得が go-modules の action を通り、復元した cache を go.sum と突き合わせることを検査 |
-| `job-tools-lint` | job の make の入口が起動する道具を、その job の前の step が供給しているかを検査（.github/job-tools.json） |
+| `job-tools-lint` | job の make の入口が起動する道具を、その job の前の step が供給しているかと、paths を導く検査の paths が make の展開の使うものを持つかを検査（.github/job-tools.json） |
 | `notify-channel-lint` | notify.yaml を呼ぶ job が、宣言した系統の secret を渡しているか検査 |
 | `oidc-job-lint` | OIDC で role を assume する job の environment・役割・起動条件を検査 |
 | `pin-actions-apply` | lockfile を元に uses: を SHA へ固定 |
@@ -703,8 +703,9 @@ The change that removes an entry point also removes the runbook steps that call 
 | `setup-audit-evidence-guardduty-replication-retry-check` | GuardDuty の受けの Bucket の複製の失敗の後: guardduty-replication-retry が作った最新の job が Complete で、失敗した task が無く、運んだ版が在る（PROFILE=&lt;log-archive の read-only の profile&gt;） |
 | `setup-audit-evidence-guardduty-retire-drain-check` | finding のアカウントを外す前: GuardDuty の受けの Bucket の、その env のアカウントの prefix の下の現行・非現行の版（0 byte の版を含む）を終わりまで読み、どれも複製の状態が COMPLETED で、保管庫に同じ key と version ID の replica が COMPLIANCE の期限内の保持付きで在る（PROFILE=&lt;log-archive の read-only の profile&gt; ENV=&lt;外す env&gt;） |
 | `setup-audit-evidence-guardduty-retire-removal-check` | workload root が finding のアカウントを外した昇格の後: その env の複製の失敗と滞りの alarm が無く、残すアカウントの複製のルールと、名前の接頭辞で metric・composite・log の種類とも読んだ複製の alarm（ほかの alarm が無く、どれもそのルールの metric を見る）が宣言と一致し、外した env のほかの prefix がどれも複製のルールに運ばれる（PROFILE=&lt;log-archive の read-only の profile&gt; ENV=&lt;外した env&gt;） |
-| `setup-audit-evidence-vault-check` | 書き手の前の確認: 保管庫の Object Lock の既定の保持・Bucket Policy の文・配信の途絶の alarm・アクセスログの delivery と、Config と GuardDuty の受けの Bucket の Object Lock・Bucket Policy の文・複製のルール・複製の alarm、GuardDuty の folder（PROFILE=&lt;log-archive の read-only の profile&gt;） |
-| `setup-audit-evidence-writer-check` | 書き手の後の確認: 組織の trail が配信した object の保持と、Config の配信元の env ごとの、受けの Bucket に配信した object と保管庫の replica の保持（COMPLIANCE で期限が作成から retention_days の日数以上）、宣言と Bucket Policy の配信元の一致、複製の失敗と滞りの alarm が ALARM でなく、配信の途絶の alarm が OK（PROFILE=&lt;log-archive の read-only の profile&gt;、Config の配信を時刻以後に限るなら SINCE=&lt;UTC の時刻&gt;） |
+| `setup-audit-evidence-reader-check` | 読み手を足した後の確認: 保管庫の Bucket Policy と証跡の鍵の Key Policy の両方が、宣言の調査用の role ちょうど1つに、宣言の文どおりの読み取りを許す（PROFILE=&lt;log-archive の read-only の profile&gt;） |
+| `setup-audit-evidence-vault-check` | 書き手の前の確認: 保管庫の Object Lock の既定の保持・Bucket Policy の文・配信の途絶の alarm・アクセスログの delivery と、Config と GuardDuty の受けの Bucket の Object Lock・Bucket Policy の文・複製のルール・複製の alarm、GuardDuty の folder。組織の立ち上げの途中の木では、その段に在るものだけを見て、確かめていないものを最後に挙げる（PROFILE=&lt;log-archive の read-only の profile&gt;） |
+| `setup-audit-evidence-writer-check` | 書き手の後の確認: 組織の trail が配信した object の保持と、Config の配信元の env ごとの、受けの Bucket に配信した object と保管庫の replica の保持（COMPLIANCE で期限が作成から retention_days の日数以上）、宣言と Bucket Policy の配信元の一致、複製の失敗と滞りの alarm が ALARM でなく、配信の途絶の alarm が OK。組織の立ち上げの途中の木では、その段に在るものだけを見て、確かめていないものを最後に挙げる（PROFILE=&lt;log-archive の read-only の profile&gt;、Config の配信を時刻以後に限るなら SINCE=&lt;UTC の時刻&gt;） |
 | `setup-bootstrap-anomaly-tag` | 2-4: AWS services monitor とその通知に tag &lt;project&gt;:bootstrap を付ける |
 | `setup-bootstrap-contacts` | 2-1: 主の連絡先と、BILLING・OPERATIONS・SECURITY の代替連絡先を入力して置く |
 | `setup-bootstrap-env-secrets` | 段4・段5: admin の environment に secret AWS_ACCOUNT_ID（資格情報のアカウントの ID）を置く。在れば書かない（ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
@@ -761,6 +762,7 @@ The change that removes an entry point also removes the runbook steps that call 
 | `setup-security-tooling-access-analyzer-check` | 3.10: 使うリージョンのそれぞれで、組織の外部アクセスの analyzer が宣言の名前の1つだけで ACTIVE であることを、読み取りで確かめる（PROFILE=&lt;security の profile&gt;） |
 | `setup-security-tooling-aggregator-check` | 3.4: Config の組織の aggregator の構成・source の状態・集まったデータの範囲を、読み取りで確かめる（PROFILE=&lt;security の profile&gt;） |
 | `setup-security-tooling-alarm-notify` | 3.9: 使用の alarm を1つ ALARM にし、Slack に届くことを人が見て、OK に戻ったことを確かめる（PROFILE=&lt;security の break-glass の role の profile&gt;、種類を選ぶなら KIND=&lt;種類&gt;） |
+| `setup-security-tooling-detectors` | GuardDuty の detector の ID を env/log-archive へ書く前と、security の昇格の前: 使うリージョンのそれぞれで detector がちょうど1つで、状態が宣言どおりなら ID を出し、env/log-archive の宣言に ID が在れば照らす（PROFILE=&lt;security の profile&gt;） |
 | `setup-security-tooling-dlq-read` | 3.3: dead-letter queue の message を受け取り、失敗の理由と finding の ID を出す。消さない（PROFILE=&lt;読み手の permission set の profile&gt;） |
 | `setup-security-tooling-export-check` | 3.6: 使うリージョンの GuardDuty の finding の書き出し先が、宛先の GuardDuty の受けの Bucket へ PUBLISHING であることを、読み取りで確かめる（PROFILE=&lt;security の profile&gt;） |
 | `setup-security-tooling-macie-check` | 3.8: 使うリージョンのそれぞれで、Macie の session・組織の設定・メンバーの状態と、自動の機微データ検出が ENABLED かつ ALL であることを、読み取りで確かめる（PROFILE=&lt;security の profile&gt;） |

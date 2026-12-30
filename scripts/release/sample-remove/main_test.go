@@ -837,6 +837,50 @@ const fixtureChecks = `{
 }
 `
 
+func Test_keptPaths(t *testing.T) {
+	t.Parallel()
+
+	t.Run("消すパスとその下だけを除き、消すパスを含む広い glob と、名前の頭が同じだけのパスは残す", func(t *testing.T) {
+		t.Parallel()
+		ds := []domain{{paths: []string{"lib/a"}}, {paths: []string{"s/scope.json"}}}
+		got := keptPaths([]string{"lib/a/**", "lib/a/x.go", "s/scope.json", "lib/**", "lib/ab/**"}, ds)
+		assert.Equal(t, []string{"lib/**", "lib/ab/**"}, got)
+	})
+
+	t.Run("末尾が /** でない glob も、消すパスの下だけを指すなら除き、隣に当たりうるなら残す", func(t *testing.T) {
+		t.Parallel()
+		got := keptPaths([]string{"lib/a/*.go", "lib/a/*/x", "lib/a*"}, []domain{{paths: []string{"lib/a"}}})
+		assert.Equal(t, []string{"lib/a*"}, got)
+	})
+}
+
+func Test_keptChecks(t *testing.T) {
+	t.Parallel()
+	ds := []domain{{paths: []string{"lib/a"}}}
+
+	t.Run("検査を外し、残る検査の消えるパスを落とす", func(t *testing.T) {
+		t.Parallel()
+		checks := []checksdecl.Check{{Name: "x"}, {Name: "y", Paths: []string{"lib/a/**", "b/**"}}, {Name: "z", Paths: []string{}}}
+		got, dropped, err := keptChecks(checks, map[string]bool{"x": true}, ds)
+		require.NoError(t, err)
+		assert.True(t, dropped)
+		assert.Equal(t, []checksdecl.Check{{Name: "y", Paths: []string{"b/**"}}, {Name: "z", Paths: []string{}}}, got)
+	})
+
+	t.Run("落とすパスが無ければ dropped は偽", func(t *testing.T) {
+		t.Parallel()
+		_, dropped, err := keptChecks([]checksdecl.Check{{Name: "y", Paths: []string{"b/**"}}}, nil, ds)
+		require.NoError(t, err)
+		assert.False(t, dropped)
+	})
+
+	t.Run("paths が空になる検査は errEmptiedPaths", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := keptChecks([]checksdecl.Check{{Name: "y", Paths: []string{"lib/a/**"}}}, nil, ds)
+		require.ErrorIs(t, err, errEmptiedPaths)
+	})
+}
+
 func Test_dropChecks(t *testing.T) {
 	t.Parallel()
 
@@ -853,6 +897,25 @@ func Test_dropChecks(t *testing.T) {
 			assert.Equal(t, "{\n  \"checks\": [\n    {\n      \"name\": \"a\",\n      \"workflow\": \"a.yaml\",\n      \"paths\": [],\n      \"scope\": \"tree\",\n      \"required\": true\n    }\n  ]\n}\n", p.writes[checksdecl.File])
 		})
 
+		t.Run("外す検査が無くても、残る検査の paths から消えるパスを落とす", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeTree(t, root, map[string]string{checksdecl.File: strings.Replace(fixtureChecks, `"x/**"`, `"x/**", "gone/**"`, 1)})
+			p := plan{writes: map[string]string{}}
+			require.NoError(t, dropChecks(root, []domain{{name: "x", paths: []string{"gone"}}}, &p))
+			assert.Contains(t, p.writes[checksdecl.File], "x/**")
+			assert.NotContains(t, p.writes[checksdecl.File], "gone")
+		})
+
+		t.Run("外す検査も落とすパスも無ければ書かない", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeTree(t, root, map[string]string{checksdecl.File: fixtureChecks})
+			p := plan{writes: map[string]string{}}
+			require.NoError(t, dropChecks(root, []domain{{name: "x", paths: []string{"gone"}}}, &p))
+			assert.Empty(t, p.writes)
+		})
+
 		t.Run("複数の domain が名指す検査は1度だけ外す", func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -864,7 +927,7 @@ func Test_dropChecks(t *testing.T) {
 			assert.NotContains(t, p.writes[checksdecl.File], "scan-check")
 		})
 
-		t.Run("manifest に検査が無ければ宣言を読まない", func(t *testing.T) {
+		t.Run("manifest に検査が無く、宣言も無ければ何もしない", func(t *testing.T) {
 			t.Parallel()
 			p := plan{writes: map[string]string{}}
 			require.NoError(t, dropChecks(t.TempDir(), []domain{{name: "x"}}, &p))

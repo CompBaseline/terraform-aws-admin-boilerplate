@@ -41,6 +41,7 @@ on:
       - 'modules/s3/**'
       - 'docs/setup/bootstrap.md'
       - 'conftest/plan/decl.json'
+      - 'conftest/hcl/root/decl.json'
       - 'ops'
       - 'ops/**'
       - 'mise.toml'
