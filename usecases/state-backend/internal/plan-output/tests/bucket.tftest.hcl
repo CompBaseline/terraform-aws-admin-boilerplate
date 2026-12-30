@@ -219,3 +219,41 @@ run "lifecycle_rules" {
     error_message = "失効した版の delete marker を消す規則がありません。"
   }
 }
+
+run "rejects_name_completed_as_sthree" {
+  command = plan
+  variables {
+    name = "sthree"
+  }
+  expect_failures = [var.name]
+}
+
+run "rejects_name_completed_as_amzn_s3_demo" {
+  command = plan
+  variables {
+    name = "amzn-s3-demo"
+  }
+  expect_failures = [var.name]
+}
+
+run "accepts_name_near_sthree" {
+  command = plan
+  variables {
+    name = "sthree2"
+  }
+  assert {
+    condition     = startswith(aws_s3_bucket.this.bucket, "sthree2-")
+    error_message = "予約された接頭辞に近いだけの name が拒まれています。"
+  }
+}
+
+run "accepts_name_near_amzn_s3_demo" {
+  command = plan
+  variables {
+    name = "amzn-s3-demo2"
+  }
+  assert {
+    condition     = startswith(aws_s3_bucket.this.bucket, "amzn-s3-demo2-")
+    error_message = "予約された接頭辞に近いだけの name が拒まれています。"
+  }
+}
