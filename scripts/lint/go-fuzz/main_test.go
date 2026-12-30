@@ -36,11 +36,25 @@ const twoTargets = "package a\n\nimport \"testing\"\n\nfunc FuzzB(f *testing.F) 
 
 func Test_fuzzBudget(t *testing.T) {
 	t.Parallel()
-	got, err := fuzzBudget(3, time.Minute, 5*time.Second, false)
-	require.NoError(t, err)
+	const total = 25 * time.Minute
+
+	for targets, want := range map[int]time.Duration{25: time.Minute, 26: 57 * time.Second, 50: 30 * time.Second} {
+		got, err := fuzzBudget(targets, time.Minute, total, false)
+		require.NoError(t, err, targets)
+		assert.Equal(t, want, got, targets)
+	}
+	_, err := fuzzBudget(51, time.Minute, total, false)
+	require.ErrorIs(t, err, errBudget, "下限の30秒を下回る")
+
+	got, err := fuzzBudget(51, time.Second, total, true)
+	require.NoError(t, err, "渡した時間は、総枠に収まれば下限を問わない")
 	assert.Equal(t, time.Second, got)
-	_, err = fuzzBudget(3, time.Minute, 2*time.Second, false)
-	require.ErrorIs(t, err, errBudget)
+	_, err = fuzzBudget(26, time.Minute, total, true)
+	require.ErrorIs(t, err, errBudget, "渡した時間は縮めない")
+
+	got, err = fuzzBudget(1000, time.Minute, 0, false)
+	require.NoError(t, err)
+	assert.Equal(t, time.Minute, got, "0 は上限なし")
 }
 
 func Test_run(t *testing.T) {
