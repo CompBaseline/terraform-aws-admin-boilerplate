@@ -931,7 +931,11 @@ func Test_ciRunDrift(t *testing.T) {
 				return s
 			}
 			const c = `aws_organizations_policy.this[\"private-third\"]`
-			same, moved := state(t, delta(a)+","+delta(b)), state(t, delta(b)+","+delta(c))
+			gone := func(address string) string {
+				return drifted(address, "aws_organizations_policy", `"delete"`, `{}`, `null`)
+			}
+			same, moved := state(t, gone(a)+","+delta(b)), state(t, gone(b)+","+delta(c))
+			assert.Len(t, same.Drift, 3)
 			assert.ElementsMatch(t, same.Drift, moved.Drift, "公開の行は同じ")
 			assert.NotEqual(t, same.Digest, moved.Digest, "操作の所属だけの違い")
 
