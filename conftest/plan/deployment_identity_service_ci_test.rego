@@ -57,7 +57,7 @@ own_refusal := {"Effect": "Deny", "Action": "*", "Resource": [
 	"arn:aws:s3:::tabp-dev-tfplan-111111111111-ap-northeast-1-an*",
 	"arn:aws:s3:::tabp-dev-tfapply-111111111111-ap-northeast-1-an*",
 	"arn:aws:kms:ap-northeast-1:111111111111:key/1111aaaa-12ab-34cd-56ef-1234567890ab",
-	"arn:aws:kms:ap-northeast-1:111111111111:key/2222bbbb-12ab-34cd-56ef-1234567890ab",
+	"arn:aws:kms:ap-northeast-1:111111111111:key/2222bbbb-12ab-34cd-56ef-1234567890ab", # sample:line
 	"arn:aws:iam::111111111111:role/tabp-dev-ci-*",
 	"arn:aws:iam::111111111111:policy/tabp-dev-ci-*",
 ]}
@@ -282,7 +282,7 @@ test_violation_resource_role_object_or_crypto if {
 
 # SCI-07
 test_violation_boundary_missing_own_deny if {
-	every i in numbers.range(0, 6) {
+	every i, _ in own_refusal.Resource {
 		res := [x | some j, x in own_refusal.Resource; j != i]
 		fixture.has("[PLAN-SCI-07] p.json:", p.deny) with input as fixture.plan([boundary("plan", [object.union(own_refusal, {"Resource": res}), governance_refusal])])
 	}
@@ -378,7 +378,7 @@ test_violation_governance_deny_shape if {
 
 test_violation_boundary_keys_other_account if {
 	res := [replace(x, ":111111111111:key/", ":222222222222:key/") | some x in own_refusal.Resource]
-	fixture.has("[PLAN-SCI-07] p.json: module.deployment_identity.module.github_oidc.aws_iam_policy.service_boundary[\"plan\"] の条件なしの Deny（Action \"*\"）に、本リポジトリの state の鍵と出力の鍵", p.deny) with input as fixture.plan([boundary("plan", [object.union(own_refusal, {"Resource": res}), governance_refusal])])
+	fixture.has("[PLAN-SCI-07] p.json: module.deployment_identity.module.github_oidc.aws_iam_policy.service_boundary[\"plan\"] の条件なしの Deny（Action \"*\"）に、本リポジトリの state の鍵", p.deny) with input as fixture.plan([boundary("plan", [object.union(own_refusal, {"Resource": res}), governance_refusal])])
 }
 
 # 照合の相手は同じ plan のファイルの中に限る

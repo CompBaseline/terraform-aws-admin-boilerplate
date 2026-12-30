@@ -2745,6 +2745,7 @@ test_pass_provisioned_key_unchanged_unrelated_role if {
 	not fixture.has("[PLAN-KMS-10]", prov_deny([key, prov_role({"name": "tabp-dev-unrelated", "path": "/"}, {"arn": true})]))
 }
 
+# sample:begin
 # 管理から外す旧の出力の鍵（独立の Key Policy と、払い出しの inline の policy の鍵）の forget は、現役の state の鍵の Key Policy の
 # 読みを変えない。宣言を消し過ぎて現役の Key Policy まで無ければ落ちる。
 retired_forgets := [
@@ -2760,6 +2761,7 @@ test_violation_retired_output_keys_forget_without_live_key_policy if {
 	fixture.has("[PLAN-KMS-00]", p.deny) with input as fixture.plan(retired_forgets)
 }
 
+# sample:end
 # 実の宣言（kms_key_policy.provisioned と層の宣言 inline_owned_modules）のままで、払い出しの state の鍵が 16 の対象である。
 # 宣言から現役の鍵の address が消えると、fixture で宣言を差し替えるほかのケースは緑のまま、この2件が落ちる。
 test_pass_provisioned_state_key_with_real_declarations if {

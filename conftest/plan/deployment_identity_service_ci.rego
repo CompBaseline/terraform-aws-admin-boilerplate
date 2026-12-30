@@ -413,6 +413,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-SCI-07] %s: %s に、同じ instance の本リポジトリの %s を拒む条件なしの Deny（Action \"*\"）がありません", [b.r.document.path, b.r.document.address, k])
 }
 
+# sample:replace-begin
 # 本リポジトリの state の鍵と出力の鍵（決定5）。鍵の ARN の値は boundary の文書だけからは区別できないので、同じ account と
 # region の鍵の ARN を2本以上求める。
 deny contains msg if {
@@ -421,6 +422,17 @@ deny contains msg if {
 	count({x | some x in refused_all_resources(b.r); regex.match(sprintf(`^arn:aws[a-z-]*:kms:%s:%s:key/[0-9a-f-]+$`, [re_escape(h.region), h.account]), x)}) < 2
 	msg := sprintf("[PLAN-SCI-07] %s: %s の条件なしの Deny（Action \"*\"）に、本リポジトリの state の鍵と出力の鍵の ARN がありません", [b.r.document.path, b.r.document.address])
 }
+
+# sample:replace-with
+# = # 本リポジトリの state の鍵（決定5）。鍵の ARN の値は boundary の文書だけからは区別できないので、同じ account と region の鍵の
+# = # ARN を1本以上求める。
+# = deny contains msg if {
+# = 	some b in boundaries
+# = 	h := own_home(b)
+# = 	count({x | some x in refused_all_resources(b.r); regex.match(sprintf(`^arn:aws[a-z-]*:kms:%s:%s:key/[0-9a-f-]+$`, [re_escape(h.region), h.account]), x)}) < 1
+# = 	msg := sprintf("[PLAN-SCI-07] %s: %s の条件なしの Deny（Action \"*\"）に、本リポジトリの state の鍵の ARN がありません", [b.r.document.path, b.r.document.address])
+# = }
+# sample:replace-end
 
 required_refused_actions := {"iam:deleterolepermissionsboundary", "organizations:*", "sts:assumeroot"}
 

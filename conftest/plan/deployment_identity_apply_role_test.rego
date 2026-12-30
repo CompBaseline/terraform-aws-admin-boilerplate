@@ -1974,7 +1974,7 @@ test_violation_owned_key_policy_without_delegation if {
 	sprintf("[PLAN-APPLY-00] p.json: %s に、アカウントへの委任の Allow（Principal の AWS が :root の ARN）がありません", [replace_index(owned_key_address)]) in msgs
 }
 
-owned_second_address := "module.state_backend.module.service_backend.aws_kms_key.output"
+owned_second_address := "module.state_backend.module.service_backend.aws_kms_key.second"
 
 owned_second_rc := json.patch(owned_key_rc, [
 	{"op": "replace", "path": "/address", "value": replace_index(owned_second_address)},
