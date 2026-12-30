@@ -3,6 +3,8 @@ package main
 import (
 	_ "embed"
 	"maps"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -376,20 +378,31 @@ func Test_absentRun(t *testing.T) {
 	}
 }
 
-func Test_provisionedRefs(t *testing.T) {
+func Test_provisionedNamesIn(t *testing.T) {
 	t.Parallel()
 
-	got, err := provisionedRefs(`# local.service_state_keys は注釈
-output "a" {
-  value = [module.deployment_identity.service_handoff, module.state_backend.service_bucket_names["x"], "${local.service_state_keys}"]
+	got, err := provisionedNamesIn(`# local.service_state_keys は注釈
+output "service_role_arns" {
+  value = [(module.deployment_identity).service_handoff, module.state_backend.service_bucket_names["x"], "${local.service_state_keys}"]
 }
 output "b" {
-  value = [module.state_backend.state_key_arn, module.other.service_x, local.break_glass_arn]
+  value = [module.state_backend.state_key_arn, "service_role_arns", local.break_glass_arn]
 }
 `)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"module.deployment_identity.service_handoff", "module.state_backend.service_bucket_names", "local.service_state_keys"}, got)
+	assert.Equal(t, []string{"service_handoff", "service_bucket_names", "service_state_keys"}, got)
+}
 
-	_, err = provisionedRefs("output {")
-	require.ErrorIs(t, err, errShape)
+// 名前は手で並べるので、module に払い出しの出力が増えたら、ここで足りないことが分かる。
+func Test_provisionedNames(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{stateBackend, deploymentIdentity} {
+		body, err := os.ReadFile("../../../usecases/" + strings.ReplaceAll(name, "_", "-") + "/outputs.tf")
+		require.NoError(t, err)
+
+		for _, m := range regexp.MustCompile(`(?m)^output "(service_[^"]*)"`).FindAllStringSubmatch(string(body), -1) {
+			assert.Contains(t, provisionedNames, m[1], name)
+		}
+	}
 }

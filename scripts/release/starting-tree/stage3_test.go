@@ -242,7 +242,7 @@ func Test_withholdRoot(t *testing.T) {
 		t.Parallel()
 
 		more := maps.Clone(files)
-		more["env/dev/identity/outputs.tf"] = "output \"x\" {\n  value = local.service_state_keys\n}\n"
+		more["env/dev/identity/outputs.tf"] = "output \"x\" {\n  value = module.deployment_identity.service_handoff\n}\n"
 
 		tr := opened(t, more)
 		require.ErrorContains(t, withholdRoot(tr, head(t, tr.root), "dev"), "outputs.tf")

@@ -188,6 +188,10 @@ func Test_placedInstanceProblems(t *testing.T) {
 			t.Helper()
 			changed(t, tr, policyDeclFile, `"env": "dev"`, `"env": "dev", "deployment_identity_root": "other"`)
 		}, "段2 の置いた dev の1行だけではありません"},
+		"鍵の大文字と小文字が違えば所見": {func(t *testing.T, tr *tree) {
+			t.Helper()
+			changed(t, tr, policyDeclFile, `"env": "dev"`, `"Env": "dev"`)
+		}, "段2 の置いた dev の1行だけではありません"},
 		"値が null の creating も残りに数える": {func(t *testing.T, tr *tree) {
 			t.Helper()
 			changed(t, tr, policyDeclFile, `"env": "dev"`, `"env": "dev", "creating": null`)
@@ -279,10 +283,6 @@ func Test_trustProblems(t *testing.T) {
 			require.NoError(t, tr.create(adminIdentityDir+"moved.tf", strings.Replace(src[at:end], `owner = "now"`, `owner = "other"`, 1)))
 			changed(t, tr, adminIdentity, src[at:end], "")
 		}, "module.deployment_identity_dev の github"},
-		"provider が別の env の role を引き受けていれば所見": {func(t *testing.T, tr *tree) {
-			t.Helper()
-			changed(t, tr, adminIdentityDir+"providers.tf", `local.bootstrap_role_arns["dev"]`, `local.bootstrap_role_arns["stg"]`)
-		}, "provider aws.dev が、dev のアカウントの role"},
 		"env のアカウントの provider を使っていなければ所見": {func(t *testing.T, tr *tree) {
 			t.Helper()
 			changed(t, tr, adminIdentity, "aws = aws.dev", "aws = aws")
@@ -319,6 +319,23 @@ func Test_trustProblems(t *testing.T) {
 	})
 }
 
+func Test_memberProviderProblems(t *testing.T) {
+	t.Parallel()
+
+	const providers = adminIdentityDir + "providers.tf"
+
+	eachProblem(t, memberProviderProblems, map[string]problemCase{
+		"別の env の role を引き受けていれば所見": {func(t *testing.T, tr *tree) {
+			t.Helper()
+			changed(t, tr, providers, `local.bootstrap_role_arns["dev"]`, `local.bootstrap_role_arns["stg"]`)
+		}, "段2 の置いた形ではありません"},
+		"role の ARN の作り方が違えば所見": {func(t *testing.T, tr *tree) {
+			t.Helper()
+			changed(t, tr, providers, "iam::${id}:", "iam::${data.aws_caller_identity.current.account_id}:")
+		}, "段2 の置いた形ではありません"},
+	})
+}
+
 func Test_rootSource_repository(t *testing.T) {
 	t.Parallel()
 
@@ -332,20 +349,6 @@ func Test_rootSource_repository(t *testing.T) {
 	for _, name := range []string{"b", "c", "z"} {
 		_, err := r.repository(name)
 		require.ErrorIs(t, err, errShape, name)
-	}
-}
-
-func Test_rootSource_entersAccount(t *testing.T) {
-	t.Parallel()
-
-	for src, want := range map[string]bool{
-		"assume_role {\n role_arn = local.bootstrap_role_arns[\"dev\"]\n}": true,
-		"assume_role {\n role_arn = local.bootstrap_role_arns[\"stg\"]\n}": false,
-		"assume_role {}": false,
-		"":               false,
-	} {
-		r := source(t, "provider \"aws\" {\n"+src+"\n}\n")
-		assert.Equal(t, want, r.entersAccount(r.body.Blocks[0], "dev"), src)
 	}
 }
 

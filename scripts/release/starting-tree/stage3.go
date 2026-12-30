@@ -252,7 +252,7 @@ func withholdRoot(t *tree, complete, env string) error {
 			return err
 		}
 
-		left, err := provisionedRefs(body)
+		left, err := provisionedNamesIn(body)
 		if err != nil {
 			return xerrors.Wrap(err, f)
 		}

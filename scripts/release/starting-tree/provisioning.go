@@ -2,7 +2,6 @@ package main
 
 import (
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -48,8 +47,11 @@ var (
 	// provisionedOverride は、払い出しの policy にだけ要る override です。
 	provisionedOverride = block{kind: "override_resource", target: "module.deployment_identity.module.github_oidc.aws_iam_policy.service_read"}
 
-	// provisionedLeft は、払い出しを止めた main.tf に在ってはならない参照です。使われない local が残っても、ほかの検査は落ちない。
-	provisionedLeft = regexp.MustCompile(`\b(?:service_state_keys?(?:_arn)?|service_role_arns|service_provisioning_grant)\b`)
+	// provisionedNames は、払い出しを止めた root に在ってはならない名前です。払い出しの鍵の local と、払い出しの間だけ値の在る2つの module の出力。
+	// 使われない local が残っても、ほかの検査は落ちない。
+	provisionedNames = []string{
+		"service_state_keys", "service_bucket_names", "service_key_alias_names", "service_state_key_arn", "service_handoff", "service_provisioning_grant", "service_role_arns",
+	}
 )
 
 // rootFiles は、env の identity root のファイルの中身です。鍵は root からのパス。
@@ -133,8 +135,13 @@ func withheld(files rootFiles) error {
 		}
 	}
 
-	if left := provisionedLeft.FindString(files[rootMain]); left != "" {
-		return xerrors.Wrapf(errShape, "%s に、払い出しの %s が残っています", rootMain, left)
+	left, err := provisionedNamesIn(files[rootMain])
+	if err != nil {
+		return err
+	}
+
+	if len(left) != 0 {
+		return xerrors.Wrapf(errShape, "%s に、払い出しの %v が残っています", rootMain, left)
 	}
 
 	runs, err := parseHCL(files[rootImportsTest])
@@ -164,43 +171,19 @@ func withheld(files rootFiles) error {
 	return nil
 }
 
-// provisionedRefs は、src の式が読む、払い出しの間だけ値の在る local と module の出力を返します。出力の名前は service_ で始まる。
-func provisionedRefs(src string) ([]string, error) {
-	r, err := readSource(src)
-	if err != nil {
-		return nil, err
+// provisionedNamesIn は、src の式と項目に出る provisionedNames を返します。注釈と、文字列の中の字面は数えません。
+func provisionedNamesIn(src string) ([]string, error) {
+	tokens, diags := hclsyntax.LexConfig([]byte(src), "", hcl.InitialPos)
+	if diags.HasErrors() {
+		return nil, xerrors.Join(errShape, diags)
 	}
 
 	var out []string
 
-	diags := hclsyntax.VisitAll(r.body, func(n hclsyntax.Node) hcl.Diagnostics {
-		e, ok := n.(*hclsyntax.ScopeTraversalExpr)
-		if !ok {
-			return nil
+	for _, t := range tokens {
+		if name := string(t.Bytes); t.Type == hclsyntax.TokenIdent && slices.Contains(provisionedNames, name) {
+			out = append(out, name)
 		}
-
-		var names []string
-
-		for _, step := range e.Traversal {
-			switch s := step.(type) {
-			case hcl.TraverseRoot:
-				names = append(names, s.Name)
-			case hcl.TraverseAttr:
-				names = append(names, s.Name)
-			}
-		}
-
-		local := len(names) > 1 && names[0] == "local" && slices.ContainsFunc(provisionedAttrs, func(p provisionedAttr) bool { return p.module == "" && p.name == names[1] })
-		output := len(names) > 2 && names[0] == "module" && slices.Contains([]string{stateBackend, deploymentIdentity}, names[1]) && strings.HasPrefix(names[2], "service_")
-
-		if local || output {
-			out = append(out, strings.Join(names, "."))
-		}
-
-		return nil
-	})
-	if diags.HasErrors() {
-		return nil, xerrors.Join(errShape, diags)
 	}
 
 	return out, nil

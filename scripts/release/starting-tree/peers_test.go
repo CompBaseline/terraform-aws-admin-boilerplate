@@ -193,7 +193,8 @@ func Test_peerChange(t *testing.T) {
 		t.Parallel()
 
 		tr, complete := peerTree(t, nil)
-		writeAll(t, tr.root, map[string]string{adminGate: strings.Replace(peerGate, "make judge", "exit 1", 1)})
+		require.NoError(t, os.MkdirAll(filepath.Join(tr.root, "env/dev/identity"), dirPerm))
+		writeAll(t, tr.root, map[string]string{adminGate: strings.Replace(peerGate, "make judge", "exit 1", 1), "env/dev/identity/main.tf": ""})
 		commitAll(t, tr.root)
 
 		seen := head(t, tr.root)

@@ -22,7 +22,7 @@ const stageTwoFirst = "。段2 を先に終えてください"
 func foundationChecks() []func(*tree, string) ([]string, error) {
 	return []func(*tree, string) ([]string, error){
 		identityValueProblems, temporaryProblems, importProblems, placedInstanceProblems, policyProblems, markedBranchProblems,
-		namedEnvironmentProblems, unplacedRootProblems, openedProblems, trustProblems,
+		namedEnvironmentProblems, unplacedRootProblems, openedProblems, memberProviderProblems, trustProblems,
 	}
 }
 
@@ -76,8 +76,8 @@ func temporaryProblems(t *tree, env string) ([]string, error) {
 	return bad, nil
 }
 
-// placedInstanceKeys は、段2 の書く行の鍵の数です。creating は数えない。
-const placedInstanceKeys = 4
+// placedInstanceKeys は、段2 の書く行の鍵です。creating は含めない。
+var placedInstanceKeys = []string{"deployment_identity", "env", "name", "state_backend"}
 
 // placedInstanceProblems は、Policy に一時の module を見せる env の行が、本物の plan と mock の plan に1つずつ在り、作成の plan の印
 // （creating）が外れていることを確かめます。
@@ -114,7 +114,7 @@ func placedInstanceProblems(t *tree, env string) ([]string, error) {
 			return nil, xerrors.Wrapf(errShape, "%s の state_backend.instances の %s: %v", policyDeclFile, k.key, err)
 		}
 
-		// 段2 の書かない鍵（deployment_identity_root など）は、Policy の見る相手を変える。
+		// 段2 の書かない鍵（deployment_identity_root など）は、Policy の見る相手を変える。Go は鍵の大文字と小文字を分けずに読む。
 		marked := len(keys) == 1 && keys[0]["creating"] != nil
 		if marked {
 			rows[0].Creating = nil
@@ -122,7 +122,7 @@ func placedInstanceProblems(t *tree, env string) ([]string, error) {
 		}
 
 		switch {
-		case k.key != realPlanRoot && k.key != mockPlanRoot, len(rows) != 1, rows[0] != want, len(keys[0]) != placedInstanceKeys:
+		case k.key != realPlanRoot && k.key != mockPlanRoot, len(rows) != 1, rows[0] != want, !slices.Equal(slices.Sorted(maps.Keys(keys[0])), placedInstanceKeys):
 			bad = append(bad, fmt.Sprintf("%s の state_backend.instances の %s が、段2 の置いた %s の1行だけではありません", policyDeclFile, k.key, env))
 		case marked:
 			bad = append(bad, fmt.Sprintf("%s の state_backend.instances の %s に creating が残っています。段2 の apply の後に creating を外す Pull Request を、先に当ててください", policyDeclFile, k.key))
@@ -256,9 +256,30 @@ func unplacedRootProblems(t *tree, env string) ([]string, error) {
 	return append(bad, more...), err
 }
 
-// trustProblems は、一時の module が env のアカウントへ入る provider を使い、一時の deployment-identity が信頼する管理のリポジトリが、管理アカウントの
+// memberProviderProblems は、env のアカウントへ入る provider とその仕組みが、段2 の置いた形のままであることを確かめます。引き受ける role は local を
+// たどって決まるので、provider の行だけを見ても、別のアカウントへ入る変更は分かりません。
+func memberProviderProblems(t *tree, env string) ([]string, error) {
+	src, err := t.read(adminProvidersFile)
+	if err != nil {
+		return nil, err
+	}
+
+	project, region, err := adminNames(t)
+	if err != nil {
+		return nil, err
+	}
+
+	want := fill(memberProviderText, map[string]string{"e": env, "p": project, "r": region})
+	if !strings.Contains(squeezed(src), squeezed(want)) {
+		return []string{fmt.Sprintf("%s の、%s のアカウントへ入る provider とその local が、段2 の置いた形ではありません", adminProvidersFile, env)}, nil
+	}
+
+	return nil, nil
+}
+
+// trustProblems は、一時の module が env の provider を使い、一時の deployment-identity が信頼する管理のリポジトリが、管理アカウントの
 // ものと同じであることを確かめます。取り込みは address だけを照らすので、違っていても、別のアカウントの土台か、別のリポジトリを信頼する role が残った
-// まま進みます。module と provider と local は、どの .tf に在ってもよい。
+// まま進みます。一時の module と、それが読む local は、どの .tf に在ってもよい。
 func trustProblems(t *tree, env string) ([]string, error) {
 	var all strings.Builder
 
@@ -276,7 +297,18 @@ func trustProblems(t *tree, env string) ([]string, error) {
 		return nil, err
 	}
 
-	want, err := r.repository(deploymentIdentity)
+	main, err := t.read(adminIdentity)
+	if err != nil {
+		return nil, err
+	}
+
+	admin, err := readSource(main)
+	if err != nil {
+		return nil, err
+	}
+
+	// 管理アカウントの値は、段3 が写すときと同じく main.tf だけから取る。
+	want, err := admin.repository(deploymentIdentity)
 	if err != nil {
 		return nil, err
 	}
@@ -286,10 +318,6 @@ func trustProblems(t *tree, env string) ([]string, error) {
 	modules := temporaryModules(env)
 
 	for _, b := range r.body.Blocks {
-		if b.Type == "provider" && r.attr(b.Body, "alias") == `"`+env+`"` && !r.entersAccount(b, env) {
-			bad = append(bad, fmt.Sprintf("%s の provider aws.%s が、%s のアカウントの role（local.bootstrap_role_arns）を引き受けていません", adminIdentityDir, env, env))
-		}
-
 		if b.Type != "module" || len(b.Labels) != 1 || !slices.Contains(modules, "module."+b.Labels[0]) {
 			continue
 		}
@@ -313,12 +341,6 @@ func trustProblems(t *tree, env string) ([]string, error) {
 	}
 
 	return bad, nil
-}
-
-// entersAccount は、provider の b が、段2 の置いた形で env のアカウントの role を引き受けるかを返します。
-func (r rootSource) entersAccount(b *hclsyntax.Block, env string) bool {
-	return len(b.Body.Blocks) == 1 && b.Body.Blocks[0].Type == "assume_role" &&
-		r.attr(b.Body.Blocks[0].Body, "role_arn") == `local.bootstrap_role_arns["`+env+`"]`
 }
 
 // attr は、body の項目 name の式の字面を返します。無ければ空。
