@@ -723,13 +723,13 @@ jobs:
         shell: bash
         run: |
           before=$(cat "$RUNNER_TEMP/stage-before")
+          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
+          if [ "$stage" != "$before" ]; then echo "::error::取り除きが木の段を変えました: ${before} → ${stage}"; exit 1; fi
           case "$before" in
             stage=complete) ;;
             stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る確かめはありません（${before}）"; exit 0 ;;
             *) echo "::error::木の段を読めません: ${before}"; exit 1 ;;
           esac
-          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
-          if [ "$stage" != "$before" ]; then echo "::error::取り除きが木の段を変えました: ${before} → ${stage}"; exit 1; fi
           base=$(git rev-parse HEAD)
           make setup-starting-tree RUNNER_MODE=host
           git add -A
