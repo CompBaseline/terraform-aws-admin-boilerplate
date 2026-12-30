@@ -109,6 +109,7 @@
             "Makefile",
             ".makefiles/**",
             "env/**",
+            "conftest/hcl/root/decl.json",
             "scripts/repo/repo-settings/**",
             "scripts/lib/**",
             "scripts/go.mod",

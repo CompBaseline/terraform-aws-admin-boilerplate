@@ -165,17 +165,27 @@ func newFlow(t *testing.T, knobs map[string]string, extra ...string) *flow {
 		environ = append(environ, kv)
 	}
 	var stderr bytes.Buffer
-	f.d = deps{readFile: os.ReadFile, environ: environ, git: stubGit("", ""), now: time.Now, tool: tool, stderr: &stderr, root: closeRepo(t, "")}
+	f.d = deps{readFile: os.ReadFile, environ: environ, git: stubGit("", ""), now: time.Now, tool: tool, stderr: &stderr, root: adminOnlyRepo(t)}
 	return f
 }
 
-// closeRepo は、立ち上げを閉じる順序の段が読む木（root の宣言、検査と分岐の宣言、ci.mk、管理アカウントと log-archive の
+// adminOnlyRepo は、closeRepo からメンバーの identity root を除いた木。SCP の付けを確かめるメンバーが居ないので、plan に
+// その行が要らない。
+func adminOnlyRepo(t *testing.T) string {
+	t.Helper()
+	root := closeRepo(t, "")
+	require.NoError(t, os.Remove(filepath.Join(root, "env", "log-archive", "identity", "main.tf")))
+	return root
+}
+
+// closeRepo は、立ち上げを閉じる順序の段が読む木（root と plan の宣言、検査と分岐の宣言、ci.mk、管理アカウントと log-archive の
 // identity root）を持つリポジトリ直下。admin の main.tf は body。log-archive の plan は gate に数えられる。
 func closeRepo(t *testing.T, body string) string {
 	t.Helper()
 	root := t.TempDir()
 	for name, text := range map[string]string{
 		bootstrapclose.DeclFile:            `{"root_decl": {"management_env": "admin", "usecases": {"state-backend": "bootstrap", "deployment-identity": "bootstrap", "organization-baseline": "control"}}}`,
+		bootstrapclose.PlanDeclFile:        closePlanDecl,
 		checksdecl.File:                    closeChecks,
 		branchdecl.File:                    closeBranches,
 		cientry.Makefile:                   closeCIMk,
@@ -1464,6 +1474,39 @@ const closeOtherChecks = `{"checks": [{"name": "go-test", "workflow": "go-test.y
 
 const closeChecks = `{"checks": [{"name": "terraform-plan-log-archive", "workflow": "terraform-plan-log-archive.yaml", "paths": ["env/**"], "scope": "tree", "required": true, "plan_env": "log-archive", "contexts": ["plan-log-archive-identity"]}]}`
 
+const closePlanDecl = `{"policy_plan": {"organization_baseline": {"accounts": {"log-archive": {"address": "module.o.aws_organizations_account.la"}}, "policies": {"deny-bootstrap-role": "module.o.aws_organizations_policy.deny"}}}}`
+
+const (
+	deniedKept   = `{"actions": ["no-op"], "before": {"policy_id": "p-1", "target_id": "acct-la"}, "after": {"policy_id": "p-1", "target_id": "acct-la"}}`
+	deniedCreate = `{"actions": ["create"], "before": null, "after": {"policy_id": "p-1", "target_id": "acct-la"}}`
+	deniedDelete = `{"actions": ["delete"], "before": {"policy_id": "p-1", "target_id": "acct-la"}, "after": null}`
+)
+
+// withDenied は、管理アカウントの plan に、SCP と log-archive のアカウントと、change を持つ付けの行を足す。JSON でない plan は
+// そのまま返す。
+func withDenied(t *testing.T, plan, change string) string {
+	t.Helper()
+	var p map[string]any
+	if json.Unmarshal([]byte(plan), &p) != nil {
+		return plan
+	}
+	var rows []any
+	require.NoError(t, json.Unmarshal([]byte(`[
+		{"address": "module.o.aws_organizations_policy.deny", "mode": "managed", "type": "aws_organizations_policy", "change": {"actions": ["no-op"], "before": {"id": "p-1"}, "after": {"id": "p-1"}}},
+		{"address": "module.o.aws_organizations_account.la", "mode": "managed", "type": "aws_organizations_account", "change": {"actions": ["no-op"], "before": {"id": "acct-la"}, "after": {"id": "acct-la"}}},
+		{"address": "module.o.aws_organizations_policy_attachment.la", "mode": "managed", "type": "aws_organizations_policy_attachment", "change": `+change+`}]`), &rows))
+	p["resource_changes"] = append(p["resource_changes"].([]any), rows...)
+	prior, ok := p["prior_state"].(map[string]any)
+	if !ok {
+		prior = map[string]any{"values": map[string]any{"root_module": map[string]any{}}}
+		p["prior_state"] = prior
+	}
+	prior["values"].(map[string]any)["root_module"].(map[string]any)["resources"] = []any{map[string]any{"address": "module.o.aws_organizations_policy.deny", "mode": "managed"}}
+	raw, err := json.Marshal(p)
+	require.NoError(t, err)
+	return string(raw)
+}
+
 // closeDeps は、closeRepo の木を読む deps。
 func closeDeps(t *testing.T) deps {
 	t.Helper()
@@ -1471,7 +1514,7 @@ func closeDeps(t *testing.T) deps {
 }
 
 // closeState は、Policy の段まで終えた root（env-identity）の plan の入口の state を書き、その path と、body を管理アカウントの
-// identity root の main.tf に持つ木の deps を返す。
+// identity root の main.tf に持つ木の deps を返す。管理アカウントなら、SCP が log-archive に付いている行を plan に足す。
 func closeState(t *testing.T, root, body, plan string, mutate func(*ciState)) (string, deps) {
 	t.Helper()
 	dir := t.TempDir()
@@ -1480,6 +1523,7 @@ func closeState(t *testing.T, root, body, plan string, mutate func(*ciState)) (s
 	if root == "admin-identity" {
 		s.Permissions = true
 		s.Done = append(s.Done, stagePermissions)
+		plan = withDenied(t, plan, deniedKept)
 	}
 	if mutate != nil {
 		mutate(&s)
@@ -1566,6 +1610,23 @@ func Test_ciBootstrapCloseStep(t *testing.T) {
 		require.ErrorIs(t, err, fs.ErrPermission)
 	})
 
+	t.Run("管理アカウントの apply の入口は、SCP の付けを外す plan を判定の失敗として残し、段を終わりにしない", func(t *testing.T) {
+		t.Parallel()
+		statePath, d := closeState(t, "admin-identity", "", `{"resource_changes": []}`, func(s *ciState) {
+			s.Mode, s.Permissions, s.Done = ciModeApply, false, []string{stagePrepare, stageInit, stagePlan, stagePolicy}
+		})
+		s, err := loadCIState(statePath)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(s.JSON, []byte(withDenied(t, `{"resource_changes": []}`, deniedDelete)), 0o600))
+		_, err = ciBootstrapCloseStep([]string{"-state", statePath}, d, &bytes.Buffer{})
+		require.ErrorIs(t, err, bootstrapclose.ErrDenied)
+		s, err = loadCIState(statePath)
+		require.NoError(t, err)
+		assert.Equal(t, stageClose, s.Stage)
+		assert.True(t, s.Established)
+		assert.NotContains(t, s.Done, stageClose)
+	})
+
 	t.Run("権限の段が終わった管理アカウントの入口は判定し、既定の VPC の段のために明示的な0を残す", func(t *testing.T) {
 		t.Parallel()
 		statePath, d := closeState(t, "admin-identity", "", `{"resource_changes": []}`, nil)
@@ -1647,6 +1708,30 @@ func Test_ciBootstrapCloseStep(t *testing.T) {
 			require.ErrorIs(t, err, errUsage)
 		})
 	}
+}
+
+func Test_runChecks(t *testing.T) {
+	t.Parallel()
+	pass := func(line string) func() ([]string, error) {
+		return func() ([]string, error) { return []string{line}, nil }
+	}
+
+	t.Run("どれも通れば、行を順に返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := runChecks(pass("a"), pass("b"))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a", "b"}, got)
+	})
+
+	t.Run("落ちた判定の行までを返し、後の判定を走らせない", func(t *testing.T) {
+		t.Parallel()
+		got, err := runChecks(pass("a"), func() ([]string, error) { return []string{"b"}, errWrite }, func() ([]string, error) {
+			t.Error("落ちた後の判定が走った")
+			return nil, nil
+		})
+		require.ErrorIs(t, err, errWrite)
+		assert.Equal(t, []string{"a", "b"}, got)
+	})
 }
 
 func Test_ciRunBootstrapClose(t *testing.T) {
@@ -1793,7 +1878,9 @@ func Test_ciRunBootstrapClose(t *testing.T) {
 		_, _, err := ciRunBootstrapClose(load(t, statePath), d, &out)
 		require.NoError(t, err)
 		assert.Equal(t, "log-archive: 管理アカウントの state のメンバーの構成物 1 件のうち、env/log-archive/identity の import block に無いもの 0 件\n"+
-			"メンバーの bootstrap の構成物の削除 0 件、その module の外への移動 0 件\n", out.String())
+			"メンバーの bootstrap の構成物の削除 0 件、その module の外への移動 0 件\n"+
+			"deny-bootstrap-role の付けを外すメンバー 0 件（identity root を持つメンバー 1 件）\n"+
+			"立ち上げを閉じたメンバー 1 件のうち、deny-bootstrap-role が付いていないもの 0 件（identity root を持つメンバー 1 件、立ち上げの途中 0 件）\n", out.String())
 	})
 
 	t.Run("管理アカウントの plan は、取り込みの行と削除の行と手放す env の行を、この順に出す", func(t *testing.T) {
@@ -1805,7 +1892,9 @@ func Test_ciRunBootstrapClose(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "log-archive: 管理アカウントの state のメンバーの構成物 1 件のうち、env/log-archive/identity の import block に無いもの 0 件\n"+
 			"メンバーの bootstrap の構成物の削除 0 件、その module の外への移動 0 件\n"+
-			"log-archive のメンバーの plan は検査 terraform-plan-log-archive で gate に数えられます（env/admin/identity/main.tf）\n", out.String())
+			"log-archive のメンバーの plan は検査 terraform-plan-log-archive で gate に数えられます（env/admin/identity/main.tf）\n"+
+			"deny-bootstrap-role の付けを外すメンバー 0 件（identity root を持つメンバー 1 件）\n"+
+			"立ち上げを閉じたメンバー 0 件のうち、deny-bootstrap-role が付いていないもの 0 件（identity root を持つメンバー 1 件、立ち上げの途中 1 件）\n", out.String())
 	})
 
 	t.Run("管理アカウントの plan は、メンバーの構成物を削除すれば、手放しの順序の前に落ちる", func(t *testing.T) {
@@ -1869,7 +1958,8 @@ func Test_ciRunBootstrapClose(t *testing.T) {
 		t.Parallel()
 		got, err := applyOnlyDelete(t, ciModeApply)
 		require.NoError(t, err)
-		assert.Equal(t, "✅ 当てる直前の plan に、メンバーの bootstrap の構成物の削除と移動はありません\nメンバーの bootstrap の構成物の削除 0 件、その module の外への移動 0 件\n", got)
+		assert.Equal(t, "✅ 当てる直前の plan に、メンバーの bootstrap の構成物の削除と移動も、強い role を拒む SCP の取り外しもありません\nメンバーの bootstrap の構成物の削除 0 件、その module の外への移動 0 件\n"+
+			"deny-bootstrap-role の付けを外すメンバー 0 件（identity root を持つメンバー 1 件）\n", got)
 	})
 
 	t.Run("同じ木の管理アカウントの plan は、取り込みの書き漏れで落ちる", func(t *testing.T) {
@@ -1915,6 +2005,42 @@ func Test_ciRunBootstrapClose(t *testing.T) {
 		assert.Equal(t, "メンバーの bootstrap の構成物の削除 0 件、その module の外への移動 1 件\n", out.String())
 	})
 
+	for name, c := range map[string]struct {
+		mode, change, other string
+		fails               bool
+		last                string
+	}{
+		"plan は、変更が SCP の付け直しだけなら":         {ciModePlan, deniedCreate, "", false, "deny-bootstrap-role を付け直すメンバー: log-archive（この plan の変更は、その付けの作成 1 件だけ）"},
+		"plan は、ほかの変更と一緒に SCP を付け直すなら":     {ciModePlan, deniedCreate, `{"address": "aws_x.y", "mode": "managed", "type": "aws_x", "change": {"actions": ["create"], "before": null, "after": {}}}`, true, "立ち上げを閉じたメンバー 1 件のうち、deny-bootstrap-role が付いていないもの 1 件（identity root を持つメンバー 1 件、立ち上げの途中 0 件）"},
+		"plan は、SCP の付けを外す変更で":             {ciModePlan, deniedDelete, "", true, "deny-bootstrap-role の付けを外すメンバー 1 件（identity root を持つメンバー 1 件）"},
+		"apply は、SCP の付けを外す変更で":            {ciModeApply, deniedDelete, "", true, "deny-bootstrap-role の付けを外すメンバー 1 件（identity root を持つメンバー 1 件）"},
+		"apply は、止まった apply のやり直しの、付けの作成で": {ciModeApply, deniedCreate, "", false, "deny-bootstrap-role の付けを外すメンバー 0 件（identity root を持つメンバー 1 件）"},
+	} {
+		want := "通る"
+		if c.fails {
+			want = "落ちる"
+		}
+		t.Run("管理アカウントの "+name+want, func(t *testing.T) {
+			t.Parallel()
+			statePath, d := closeState(t, "admin-identity", "", `{"resource_changes": []}`, nil)
+			s := load(t, statePath)
+			s.Mode = c.mode
+			s.Permissions = c.mode == ciModePlan
+			require.NoError(t, os.WriteFile(s.JSON, []byte(withDenied(t, `{"resource_changes": [`+c.other+`]}`, c.change)), 0o600))
+			var out bytes.Buffer
+			_, _, err := ciRunBootstrapClose(s, d, &out)
+			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+			assert.Equal(t, "メンバーの bootstrap の構成物の削除 0 件、その module の外への移動 0 件", lines[0])
+			assert.Equal(t, c.last, lines[len(lines)-1])
+			if !c.fails {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, bootstrapclose.ErrDenied)
+			assert.Equal(t, 1, exitCode(err))
+		})
+	}
+
 	t.Run("管理アカウントの plan の JSON を読めなければ読めない", func(t *testing.T) {
 		t.Parallel()
 		statePath, d := closeState(t, "admin-identity", "", `{`, nil)
@@ -1930,7 +2056,9 @@ func Test_ciRunBootstrapClose(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "✅ 立ち上げを閉じる順序を満たします（removed block 1 件）", got)
 		assert.Equal(t, "メンバーの bootstrap の構成物の削除 0 件、その module の外への移動 0 件\n"+
-			"log-archive のメンバーの plan は検査 terraform-plan-log-archive で gate に数えられます（env/admin/identity/main.tf）\n", out.String())
+			"log-archive のメンバーの plan は検査 terraform-plan-log-archive で gate に数えられます（env/admin/identity/main.tf）\n"+
+			"deny-bootstrap-role の付けを外すメンバー 0 件（identity root を持つメンバー 1 件）\n"+
+			"立ち上げを閉じたメンバー 0 件のうち、deny-bootstrap-role が付いていないもの 0 件（identity root を持つメンバー 1 件、立ち上げの途中 1 件）\n", out.String())
 	})
 
 	t.Run("管理アカウントの plan は、removed block が無ければ宣言を読まずに対象なしで通る", func(t *testing.T) {

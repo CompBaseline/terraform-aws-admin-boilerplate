@@ -42,6 +42,7 @@ var requirementSpecs = []rulesetSpec{
 func writeRequirementRepo(t *testing.T) string {
 	t.Helper()
 	root := writeRepo(t, releaseFixture)
+	writeRootDecl(t, root, "admin")
 	require.NoError(t, os.Rename(filepath.Join(root, "env/x"), filepath.Join(root, "env/admin")))
 	require.NoError(t, os.Remove(filepath.Join(root, mainFile)))
 	writeFile(t, root, branchesFile, requirementBranches)

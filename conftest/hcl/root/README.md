@@ -49,6 +49,7 @@ the Rego tests (`root-verify`) and the Go tests of `scripts/terraform/hcl-input`
 | `RT501` | The input that turns on the cost allocation tag (declaration `cost_allocation_tag`) is wrong in a root. A call of the usecase that attaches the permission (identity root) or of the one that creates the resource (workload root) does not pass the input as `true` or `false` without references or function calls. The input is `true` outside the management account. The management account's workload root passes `true` while its identity root does not. The management account's identity root or workload root does not exist or does not call its usecase exactly once (the temporary modules, and a `resource` usecase not called yet in the early trees, are handled as *Envs that are still being brought up* says). A temporary module passes `true`. While `pending_envs` is present, the management account's workload root calls the `resource` usecase and is still in its `except` ([finops/ADR-0002](../../../usecases/finops/docs/adr/0002-separate-service-costs-by-one-tag-key.md) decisions 6 and 7). `true` only in the identity root passes: it is the form before activation and after the end, and the source cannot tell whether it was left behind | Write `true` or `false` directly. Follow the order in [`docs/setup/finops.md`](../../../docs/setup/finops.md) |
 | `RT601` | While the declaration `pending_envs` is present, an env it names is in no stage of *Envs that are still being brought up*: only one of its two roots exists, or both exist and the env is not in `bootstrapping`. Or `bootstrapping`, which the management account's identity root passes to organization-baseline, is not exactly one array, without references or function calls, of envs in `pending_envs`, or that call has `count` or `for_each` | Add the two roots in the same change. Remove a finished env from `pending_envs`, and remove the key when none is left |
 | `RT602` | In the management account's identity root, one of the two locals of *Values allowed only at the start* is not defined exactly once (definitions in files Terraform does not read as configuration are not counted), or its value is not of its kind (`identity_center_enabled` is a boolean, `bootstrap_executor_user_name` is `null` or a string; a value containing references or function calls is neither). Or it holds its bring-up value in a tree where that section does not allow it | Set `identity_center_enabled` to `true` and `bootstrap_executor_user_name` to `null` before adding the first member root |
+| `RT603` | The management account's identity root breaks *One env at a time*: `bootstrapping` holds two or more envs, or holds any env while a `removed` block remains; the `removed` blocks release two or more envs; `bootstrapping` is not an empty literal array although the declaration has no `pending_envs`; or a provider for a member account remains without that env's temporary modules or `removed` blocks, or keeps `assume_role` beside its `removed` blocks | Close the previous env and finish its clean-up before opening the next. Remove the provider |
 | `RT201` | A root's backend is not exactly one, is not in `backend.tf`, is not `s3`, or a `cloud` block exists | Place one `backend "s3"` in the root's `backend.tf` |
 | `RT202` | The backend `key` is not a literal of the value of decision 7 (`identity/terraform.tfstate` for an identity root, `workload/terraform.tfstate` for a workload root) | Write the value of decision 7 |
 | `RT203` | `use_lockfile` is not the boolean literal `true` (missing, `false`, a string, an expression) (decision 8) | Write `use_lockfile = true` |
@@ -144,6 +145,19 @@ An env in `service_provisioning.envs` does not provision for the service platfor
 - **Not checked here**: a tree that puts the `removed` blocks or the temporary modules back for an env whose provisioning has begun looks the same as one before it begins.
   `PLAN-STATE-12` of `plan.stateful_protection` fails the plan that would delete what was provisioned
 
+## One env at a time
+
+The SCP that denies `OrganizationAccountAccessRole` is not attached to an account in `bootstrapping`. An env left half closed would keep that way in open while the next one is brought up, so `RT603` requires the order below.
+
+| Step | `bootstrapping` | `removed` blocks | Provider of the env |
+| --- | --- | --- | --- |
+| Before the first env, and between two envs | Empty | None | None |
+| Started and handing over | That env | None | None at first, then with `assume_role` |
+| Closed | Empty | Those of that env | Without `assume_role` |
+
+- The provider is found by its `alias`: the env name, or the env name with `-` replaced by `_`. Providers in files Terraform does not read as configuration are not counted; every `removed` block is
+- **Not checked here**: whether the SCP really is attached. The stage `ci-bootstrap-close` checks it in the plan of the management account's identity root
+
 ## When the import works
 
 A member's identity root takes over what the management account's identity root created for it through `import` blocks ([ADR-0604](../../../docs/adr/0604-state-split-by-apply-role.md) decision 6).
@@ -183,7 +197,7 @@ with `RT301` for a local of `shared_locals`, with `RT303` for a local of `retire
 - A usecase whose usecase ADR limits its callers but which is not in `workload_bound`. It does not fail whichever workload root calls it
 - A change that removes a usecase's row from `required_callers`, and forgetting to revert an env added to `except`. Both are explicit edits of the declaration and do not fail the check (`conftest/hcl/` is subject to code owner review)
 - Whether an env in the handing-over form was finished before. A change that puts back all of `pending_envs`, `bootstrapping` and the temporary modules for a finished env makes the same tree as an env being handed over. The difference shows it, and `conftest/hcl/` is subject to code owner review
-- Without `pending_envs`: that an env's roots exist when no other declaration names them (removing only the identity root of security does not fail), and an env left in `bootstrapping`
+- Without `pending_envs`: that an env's roots exist when no other declaration names them (removing only the identity root of security does not fail)
 - The correctness of the declaration. A usecase that holds bootstrap or control components but is not in the declaration does not hit `RT103` when called from a workload root,
   and fails with `RT101` when called from an identity root. The match between each usecase's README responsibility boundary and the declaration is not checked by machine
 - The actual arguments of init. Overrides such as `key` via `-backend-config` are closed by CI's and the local `make` init passing only `bucket` and `kms_key_id`
