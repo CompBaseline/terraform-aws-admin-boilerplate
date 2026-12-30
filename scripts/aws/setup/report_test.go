@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -74,6 +75,45 @@ func Test_report_result(t *testing.T) {
 		r := newReport(&out, "T")
 		require.ErrorIs(t, r.result(), errNG)
 		assert.Contains(t, out.String(), "❌ 確かめた項目がありません")
+	})
+
+	t.Run("確かめていないものが在れば、成否を変えずに、終わりの行で件数と名前を挙げる", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+
+		r := newReport(&out, "T")
+		r.check(true, "a")
+		r.unverified("x")
+		r.unverified("y")
+		require.NoError(t, r.result())
+		assert.True(t, strings.HasSuffix(out.String(), "⚠️ 途中の段の確認です。確かめていないものが 2 件在ります: x、y\n"))
+
+		r.ng("b")
+		require.ErrorIs(t, r.result(), errNG)
+	})
+
+	t.Run("確かめていないものを挙げただけなら errNG", func(t *testing.T) {
+		t.Parallel()
+
+		r := newReport(&bytes.Buffer{}, "T")
+		r.unverified("x")
+		require.ErrorIs(t, r.result(), errNG)
+	})
+}
+
+func Test_report_unverified(t *testing.T) {
+	t.Parallel()
+
+	t.Run("✅ の付かない行で出し、確かめた件数に入れない", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+
+		r := newReport(&out, "T")
+		r.unverified("x")
+		assert.Equal(t, "# T\n  確かめていません: x\n", out.String())
+		assert.Zero(t, r.count)
 	})
 }
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"scripts/lib/agentrules"
+	"scripts/lib/auditstage"
 	"scripts/lib/orgdecl"
 	"scripts/lib/tfoutput"
 	"scripts/lib/xerrors"
@@ -777,6 +778,8 @@ func Test_exitCode(t *testing.T) {
 		"同じ名前のアカウントは 1":     {xerrors.Wrap(errAccountName, "x"), 1},
 		"OU が決まらなければ 1":     {xerrors.Wrap(errOUNotFound, "x"), 1},
 		"Root が決まらなければ 1":   {errNoRoot, 1},
+		"段を決められなければ 1":      {xerrors.Wrap(auditstage.ErrStage, "x"), 1},
+		"書き手の無い段は 1":        {errNoWriterYet, 1},
 		"メールの形の誤りは 2":       {errEmailShape, 2},
 		"メールの重複は 2":         {errEmailDuplicate, 2},
 		"確認コードの形の誤りは 2":     {errOTPShape, 2},
