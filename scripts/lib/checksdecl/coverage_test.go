@@ -140,6 +140,24 @@ func TestWalkRun(t *testing.T) {
 		}, got.Files)
 	})
 
+	t.Run("親の workflow は、自分の step と action だけを読み、ほかに呼ぶ workflow を辿らない", func(t *testing.T) {
+		t.Parallel()
+		repo := writeRepo(t, map[string]string{
+			".github/workflows/x.yaml":     "jobs:\n  a:\n    uses: ./.github/workflows/in.yaml\n",
+			".github/workflows/in.yaml":    "jobs:\n  a:\n    steps:\n      - run: echo in\n",
+			".github/workflows/p.yaml":     "jobs:\n  a:\n    steps:\n      - run: make p\n      - uses: ./.github/actions/a\n  x:\n    uses: ./.github/workflows/x.yaml\n  o:\n    uses: ./.github/workflows/other.yaml\n",
+			".github/actions/a/action.yml": "runs:\n  steps: []\n",
+		})
+		got, err := WalkRun(repo, "x.yaml", "p.yaml")
+		require.NoError(t, err)
+		files := make([]string, 0, len(got.Files))
+		for _, f := range got.Files {
+			files = append(files, f.File)
+		}
+		assert.Equal(t, []string{".github/workflows/x.yaml", ".github/workflows/p.yaml", ".github/workflows/in.yaml", ".github/actions/a/action.yml"}, files)
+		assert.Contains(t, got.Inputs(), PathInput(".github/workflows/p.yaml"))
+	})
+
 	t.Run("workflow を読めなければ ErrCoverage", func(t *testing.T) {
 		t.Parallel()
 		_, err := WalkRun(t.TempDir(), "x.yaml")

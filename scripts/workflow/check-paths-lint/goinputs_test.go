@@ -22,6 +22,14 @@ func Test_goNames(t *testing.T) {
 		assert.Equal(t, map[string]string{"cfg/a.json": "scripts/a/m.go", "cfg/": "scripts/a/m.go"}, got)
 	})
 
+	t.Run("先頭の ./ と末尾の / だけの違いは、同じディレクトリとする", func(t *testing.T) {
+		t.Parallel()
+		repo := writeRepo(t, map[string]string{"scripts/a/m.go": "package a\n\nconst d = \"./cfg/\"\n"})
+		got, err := goNames(repo, []string{"scripts/a"}, []string{"cfg/a.json"})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"cfg/": "scripts/a/m.go"}, got)
+	})
+
 	t.Run("package を読めないか、Go として読めなければ errUnreadable", func(t *testing.T) {
 		t.Parallel()
 		repo := writeRepo(t, map[string]string{"scripts/a/m.go": "package\n"})

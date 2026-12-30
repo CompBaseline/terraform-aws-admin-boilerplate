@@ -30,7 +30,7 @@ type TerraformTree struct {
 	Exts []string
 }
 
-// TerraformTrees は、絞る検査が拡張子の glob で読む木です。拡張子が木の実物と一致することは check-paths-lint が見ます。
+// TerraformTrees は、絞る検査が拡張子の glob で読む木です。
 func TerraformTrees() []TerraformTree {
 	return []TerraformTree{
 		{Dir: "usecases", Exts: []string{"tf", "hcl", "tftpl"}},

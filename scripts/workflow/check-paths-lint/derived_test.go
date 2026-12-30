@@ -46,7 +46,6 @@ func mustDB(t *testing.T) makedb.DB {
 	return db
 }
 
-// mustWalk は、workflow g.yaml から辿った定義を返す。
 func mustWalk(t *testing.T, repo string) checksdecl.Run {
 	t.Helper()
 	w, err := checksdecl.WalkRun(repo, "g.yaml")
@@ -235,7 +234,6 @@ func Test_makeDatabase(t *testing.T) {
 	})
 }
 
-// fixedDers は、宣言によらず ders を返す。
 func fixedDers(ders map[string]deriver) func(checksdecl.Decl) map[string]deriver {
 	return func(checksdecl.Decl) map[string]deriver { return ders }
 }

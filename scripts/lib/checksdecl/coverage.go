@@ -246,13 +246,12 @@ func readRunFile(repo, f string, isWorkflow bool) (runFacts, error) {
 // fileErrFormat は、読めない定義のファイルの名前と原因を並べる形です。
 const fileErrFormat = "%s: %v"
 
-// runFile は、WalkRun が読む定義1つです。
 type runFile struct {
 	file       string
 	isWorkflow bool
 }
 
-// runWalk は、WalkRun が定義を辿る途中の状態です。ps は集めた入力の path、seen は辿った呼び先、queue はまだ読んでいない定義。
+// runWalk の ps は、検査の入力として集めた path です。
 type runWalk struct {
 	repo             string
 	ps               []string
@@ -314,9 +313,16 @@ func (r Run) UsesMake() bool {
 // 入れ子も辿って読みます。入力は、検査の宣言（gatePaths）、辿った定義、setup-mise を呼ぶなら版の宣言（mise.toml・mise.lock）、
 // go-modules か actions/setup-go を呼ぶなら scripts/go.mod・scripts/go.sum。定義を読めないか、YAML として解釈できないか、
 // workflow が job を持たないか、uses と run が文字列でなければ ErrCoverage —— 読む入力を決められないまま覆いを確かめない。
-func WalkRun(repo, workflow string) (Run, error) {
+// parents は、workflow を job として呼ぶ workflow です。自分の step とそれが呼ぶ action だけを読み、ほかに呼ぶ workflow は辿らない。
+func WalkRun(repo, workflow string, parents ...string) (Run, error) {
 	wf := path.Join(".github/workflows", workflow)
 	w := &runWalk{repo: repo, ps: slices.Concat(gatePaths, []string{wf}), seen: map[string]bool{wf: true}, queue: []runFile{{wf, true}}}
+	for _, p := range parents {
+		f := path.Join(".github/workflows", p)
+		w.ps = append(w.ps, f)
+		w.seen[f] = true
+		w.queue = append(w.queue, runFile{f, true})
+	}
 	var out Run
 	for len(w.queue) > 0 {
 		it := w.queue[0]
@@ -328,6 +334,9 @@ func WalkRun(repo, workflow string) (Run, error) {
 		w.usesGo = w.usesGo || facts.usesGo
 		out.Files = append(out.Files, RunFile{File: it.file, Runs: facts.runs, UsesMake: facts.usesMk})
 		for _, u := range facts.uses {
+			if strings.HasPrefix(u, ".github/workflows/") && slices.Contains(parents, path.Base(it.file)) {
+				continue
+			}
 			if err := w.visit(u); err != nil {
 				return Run{}, err
 			}

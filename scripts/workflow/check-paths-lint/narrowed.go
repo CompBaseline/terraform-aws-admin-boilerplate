@@ -10,9 +10,11 @@ import (
 	"strings"
 
 	"scripts/lib/checksdecl"
+	"scripts/lib/checktriggers"
 	"scripts/lib/goimports"
 	"scripts/lib/makedb"
 	"scripts/lib/tffiles"
+	"scripts/lib/tflock"
 	"scripts/lib/xerrors"
 )
 
@@ -31,7 +33,7 @@ var goNameReasons = map[string]string{
 	".makefiles/":        "make の定義の置き場の名前。検査が読む定義は job-tools-lint が確かめる",
 	"conftest/":          "Conftest の道具の名前。読む Policy は、下のディレクトリの名前で別に求める",
 	"docker/":            "docker の道具の名前",
-	"docs/adr/":          "ADR を番号で引く lib の既定の置き場。引くのは、絞る検査が走らせない infra-code-gate decl だけ",
+	"docs/adr/":          "ADR を番号で引く lib の既定の置き場。引くのは infra-code-gate decl だけで、その判定は、ADR も入力に持つ必須の検査 infra-code-gate が同じ Pull Request で出す",
 	"python/":            "道具の名前",
 	"scripts/":           "go の作業ディレクトリ。道具の package と lib は、それぞれ別に求める",
 	"scripts/lib/":       "lib の置き場の名前。読む lib は import から導く",
@@ -53,7 +55,7 @@ func deriversOf(decl checksdecl.Decl) map[string]deriver {
 // deriveNarrowed は、[derivePaths] の並びに Terraform の木の拡張子の glob を足し、検査が読むものが paths から漏れていれば、
 // その文を findings に足して返します。
 func deriveNarrowed(repo string, c checksdecl.Check, db makedb.DB, tracked []string) (want, findings []string, err error) {
-	walk, err := checksdecl.WalkRun(repo, c.Workflow)
+	walk, err := checktriggers.WalkCheck(repo, c)
 	if err != nil {
 		return nil, nil, xerrors.Join(errUnreadable, err)
 	}
@@ -164,7 +166,7 @@ func docFinding(repo, f string, tracked []string) string {
 		return f + " は通常のファイルではないので、検査の入力になります"
 	}
 	segs := strings.Split(path.Dir(f), "/")
-	if i := slices.IndexFunc(segs, tffiles.IsConfigName); i >= 0 {
+	if i := slices.IndexFunc(segs, func(s string) bool { return tffiles.IsConfigName(s) || s == tflock.LockFile }); i >= 0 {
 		return fmt.Sprintf("%s の祖先のディレクトリ %s が構成ファイルの名前なので、検査の入力になります", f, segs[i])
 	}
 	if len(segs) >= 3 && segs[0] == "usecases" && segs[2] == "reference" {

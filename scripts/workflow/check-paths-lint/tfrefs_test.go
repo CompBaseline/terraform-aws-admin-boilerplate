@@ -36,6 +36,13 @@ func Test_terraformRefs(t *testing.T) {
 		assert.Equal(t, map[string]string{"conf/a.json": "env/dev/tests/x.tftest.hcl:3", "env/dev/main.tf": "env/dev/tests/x.tftest.hcl:3"}, refs)
 	})
 
+	t.Run("templatefile の読むテンプレートも返す", func(t *testing.T) {
+		t.Parallel()
+		refs, msgs := refsOf(t, "env/dev/main.tf", "locals {\n  a = templatefile(\"${path.module}/notice.md\", {})\n}\n", "env/dev/notice.md")
+		assert.Empty(t, msgs)
+		assert.Contains(t, refs, "env/dev/notice.md")
+	})
+
 	t.Run("テンプレートの中の式も読む", func(t *testing.T) {
 		t.Parallel()
 		refs, _ := refsOf(t, "usecases/a/t.tftpl", "x ${file(\"${path.module}/README.md\")}\n", "usecases/a/README.md")
@@ -52,14 +59,16 @@ func Test_terraformRefs(t *testing.T) {
 	})
 
 	for name, expr := range map[string]string{
-		"引数を決められない file":              `file(var.p)`,
-		"作業ディレクトリに依る .tf の file":      `file("a.json")`,
-		"追跡していないファイル":                 `file("${path.module}/none.json")`,
-		"拡張子を限らない fileset":            `fileset(path.module, "*")`,
-		"md に当たる fileset":             `fileset(path.module, "*.md")`,
-		"木の外の fileset":                `fileset("${path.module}/../../docs", "*.tf")`,
-		"fileset でない並びを回す変数の file":    `[for f in var.fs : file(f)]`,
-		"fileset の for の外の同じ名前の file": `[[for f in fileset(path.module, "*.tf") : f], file(f)]`,
+		"引数を決められない file":                   `file(var.p)`,
+		"作業ディレクトリに依る .tf の file":           `file("a.json")`,
+		"追跡していないファイル":                      `file("${path.module}/none.json")`,
+		"拡張子を限らない fileset":                 `fileset(path.module, "*")`,
+		"md に当たる fileset":                  `fileset(path.module, "*.md")`,
+		"木の外の fileset":                     `fileset("${path.module}/../../docs", "*.tf")`,
+		"fileset でない並びを回す変数の file":         `[for f in var.fs : file(f)]`,
+		"fileset の for の内側で束縛し直した変数の file": `[for f in fileset(path.module, "*.tf") : [for f in ["README.md"] : file(f)]]`,
+		"fileset の for の内側のキーで束縛し直した file": `[for f, v in fileset(path.module, "*.tf") : [for f, w in var.x : file(f)]]`,
+		"fileset の for の外の同じ名前の file":      `[[for f in fileset(path.module, "*.tf") : f], file(f)]`,
 	} {
 		t.Run(name+" は文を返す", func(t *testing.T) {
 			t.Parallel()
@@ -123,13 +132,25 @@ func exprOf(t *testing.T, src string) hclsyntax.Expression {
 func Test_refWalker_Enter(t *testing.T) {
 	t.Parallel()
 
-	t.Run("fileset を回す for の変数だけを積む", func(t *testing.T) {
+	t.Run("for の変数を、fileset を回すかとともに積む", func(t *testing.T) {
 		t.Parallel()
 		w := &refWalker{r: &tfRefs{}}
 		w.Enter(exprOf(t, `[for f in fileset(".", "*.tf") : f]`))
 		w.Enter(exprOf(t, `[for f in var.x : f]`))
 		w.Enter(exprOf(t, `[for i, f in fileset(".", "*.tf") : f]`))
-		assert.Equal(t, []string{"f", "", ""}, w.loops)
+		assert.Equal(t, []loopVars{{val: "f", fileset: true}, {val: "f"}, {key: "i", val: "f", fileset: true}}, w.loops)
+	})
+}
+
+func Test_refWalker_fromFileset(t *testing.T) {
+	t.Parallel()
+
+	t.Run("最も内側の束縛で決める", func(t *testing.T) {
+		t.Parallel()
+		w := &refWalker{loops: []loopVars{{val: "f", fileset: true}, {val: "g", fileset: true}, {key: "f", val: "v"}}}
+		assert.False(t, w.fromFileset("f"))
+		assert.True(t, w.fromFileset("g"))
+		assert.False(t, w.fromFileset("none"))
 	})
 }
 
@@ -138,9 +159,9 @@ func Test_refWalker_Exit(t *testing.T) {
 
 	t.Run("for を抜けると変数を降ろし、ほかの式では降ろさない", func(t *testing.T) {
 		t.Parallel()
-		w := &refWalker{loops: []string{"f"}}
+		w := &refWalker{loops: []loopVars{{val: "f"}}}
 		w.Exit(exprOf(t, `"a"`))
-		assert.Equal(t, []string{"f"}, w.loops)
+		assert.Len(t, w.loops, 1)
 		w.Exit(exprOf(t, `[for f in var.x : f]`))
 		assert.Empty(t, w.loops)
 	})

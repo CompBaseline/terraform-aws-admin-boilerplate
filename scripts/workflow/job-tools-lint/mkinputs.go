@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 
 	"scripts/lib/checksdecl"
 	"scripts/lib/checkset"
+	"scripts/lib/checktriggers"
 	"scripts/lib/lintreport"
 	"scripts/lib/makedb"
 	"scripts/lib/xerrors"
@@ -40,8 +42,10 @@ var (
 	shellAssign = regexp.MustCompile(`(?:^|[\s:])\.?SHELL(?:FLAGS)?\s*(?:::?|[?+!])?=`)
 	// targetVar は、入口ごとの変数の代入です。1つ目の組は入口の並び。
 	targetVar = regexp.MustCompile(`^([^\t#=:][^#=:]*?)\s*::?\s*(?:(?:export|private|override|unexport)\s+)*[A-Za-z_.][A-Za-z0-9_.-]*\s*(?:::?|[?+!])?=`)
-	// specialRule は、recipe の行に出ない形で走らせ方を変える特別な入口です。
-	specialRule = regexp.MustCompile(`^\.[A-Z][A-Z_]*\s*:`)
+	// evalInclude は、include の行に出ない読み込みです。
+	evalInclude = regexp.MustCompile(`\$[({]eval\s+[-s]?include\b`)
+	// specialName は、recipe の行に出ない形で走らせ方を変える、make の特別な入口の名前です。
+	specialName = regexp.MustCompile(`^\.[A-Z][A-Z_]*$`)
 )
 
 // mkComparer は、検査の paths に無い make の定義を読まなくても、その検査が起動する make が同じになるかを比べます。
@@ -64,17 +68,72 @@ func newMkComparer(exp *expander, dir string) (*mkComparer, error) {
 		return nil, xerrors.Wrapf(errMkInputs, "%v", err)
 	}
 	c := &mkComparer{exp: exp, dir: dir, makefile: strings.Split(string(raw), "\n"), memo: map[string]expansion{}}
-	for i, l := range c.makefile {
-		if m := includeLine.FindStringSubmatch(l); m != nil {
-			c.mks = append(c.mks, m[1])
-		} else if includeAny.MatchString(l) {
-			return nil, xerrors.Wrapf(errMkInputs, "%s:%d: 読み込む定義を読めません: %s", makefileName, i+1, l)
-		}
+	if c.mks, err = includes(makefileName, string(raw)); err != nil {
+		return nil, err
 	}
 	if len(c.mks) == 0 {
 		return nil, xerrors.Wrapf(errMkInputs, "%s が %s の定義を1つも読み込みません", makefileName, mkDir)
 	}
 	return c, nil
+}
+
+// includes は、定義 file の中身 src が読み込む定義を、読む順に返します。`include <定義>` の1行の形でない読み込みは errMkInputs。
+func includes(file, src string) ([]string, error) {
+	var out []string
+	for i, l := range joinContinued(src) {
+		if m := includeLine.FindStringSubmatch(l); m != nil {
+			out = append(out, m[1])
+		} else if !strings.HasPrefix(l, "\t") && (includeAny.MatchString(l) || evalInclude.MatchString(l)) {
+			return nil, xerrors.Wrapf(errMkInputs, "%s:%d: 読み込む定義を読めません: %s", file, i+1, l)
+		}
+	}
+	return out, nil
+}
+
+// nestedInclude は、定義 Parent が読み込む定義 File です。
+type nestedInclude struct{ Parent, File string }
+
+// nested は、Makefile が読み込む定義の中の include を、入れ子も辿って返します。
+func (c *mkComparer) nested() ([]nestedInclude, error) {
+	var out []nestedInclude
+	seen := map[string]bool{}
+	for queue := slices.Clone(c.mks); len(queue) > 0; queue = queue[1:] {
+		m := queue[0]
+		if seen[m] {
+			continue
+		}
+		seen[m] = true
+		raw, err := os.ReadFile(filepath.Join(c.exp.repo, filepath.FromSlash(m)))
+		if err != nil {
+			return nil, xerrors.Wrapf(errMkInputs, "%v", err)
+		}
+		in, err := includes(m, string(raw))
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range in {
+			out = append(out, nestedInclude{Parent: m, File: n})
+		}
+		queue = append(queue, in...)
+	}
+	return out, nil
+}
+
+// splitNested は、入れ子の include in のうち paths に無い定義を分けます。kept は、paths に在る定義が読み込むもの（文で返す）——
+// 比べる両側に残るので、比較では違いが出ない。dropped は、ほかの定義だけが読み込むもの。
+func splitNested(paths []string, in []nestedInclude) (kept, dropped []string) {
+	covered := func(p string) bool { return checksdecl.Covered(paths, checksdecl.PathInput(p)) }
+	for _, n := range in {
+		switch {
+		case covered(n.File):
+		case covered(n.Parent):
+			kept = append(kept, n.Parent+" が読み込む "+n.File+" が paths にありません")
+		default:
+			dropped = append(dropped, n.File)
+		}
+	}
+	slices.Sort(dropped)
+	return kept, slices.Compact(dropped)
 }
 
 // without は、定義 drop を読み込まない Makefile を書き、そのパスを返します。行の位置を保つために、include の行は空にする。
@@ -221,10 +280,11 @@ func (c *mkComparer) compare(ctx context.Context, name string, drop []string, in
 	return "", nil
 }
 
-// diff は、inv をそのままの引数と、環境変数を記録する入口を先頭に足した引数の両方で比べます。足した引数だけで比べると、
-// MAKECMDGOALS で分かれる定義が別の枝で展開される。
+// diff は、inv をそのままの引数と、環境変数を記録する入口を先頭に足した引数の両方で比べます。足した方では、MAKECMDGOALS を元の
+// 入口に固定する —— 固定しないと、MAKECMDGOALS で分かれる定義が別の枝で展開される。
 func (c *mkComparer) diff(ctx context.Context, full, reduced string, inv makeInvocation) (string, error) {
-	for _, v := range []makeInvocation{inv, {Args: append([]string{probeGoal}, inv.Args...), Env: inv.Env}} {
+	probe := slices.Concat([]string{probeGoal}, inv.Args, []string{"MAKECMDGOALS=" + strings.Join(goalsOf(inv), " ")})
+	for _, v := range []makeInvocation{inv, {Args: probe, Env: inv.Env}} {
 		a, err := c.expandWith(ctx, full, v)
 		if err != nil {
 			return "", err
@@ -240,11 +300,26 @@ func (c *mkComparer) diff(ctx context.Context, full, reduced string, inv makeInv
 	return "", nil
 }
 
+// goalsOf は、inv の引数のうち、入口だけを返します。
+func goalsOf(inv makeInvocation) []string {
+	var out []string
+	for _, a := range inv.Args {
+		if !strings.HasPrefix(a, "-") && !makeVarAssign.MatchString(a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// causeName は、定義 mk だけを除いた Makefile を置く名前です。expandWith は Makefile のパスごとに展開を覚えるので、検査をまたいでも
+// 同じ名前は同じ中身を指すようにする。
+func causeName(mk string) string { return "without-" + strings.ReplaceAll(mk, "/", "_") }
+
 // causes は、drop のうち、それ1つを除くだけで inv の展開が変わる定義を並べます。
 func (c *mkComparer) causes(ctx context.Context, full string, drop []string, inv makeInvocation) (string, error) {
 	var out []string
-	for i, m := range drop {
-		p, err := c.without(fmt.Sprintf("cause-%d", i), []string{m})
+	for _, m := range drop {
+		p, err := c.without(causeName(m), []string{m})
 		if err != nil {
 			return "", err
 		}
@@ -262,22 +337,79 @@ func (c *mkComparer) causes(ctx context.Context, full string, drop []string, inv
 	return strings.Join(out, "、"), nil
 }
 
-// reached は、invs の入口から辿れる入口と前提の名前を返します。
-func (c *mkComparer) reached(ctx context.Context, invs []makeInvocation) ([]string, error) {
-	x, err := c.exp.database(ctx)
+// readDB は、定義 drop を除いた make のデータベースを読みます。
+func (c *mkComparer) readDB(ctx context.Context, name string, drop []string) (makedb.DB, error) {
+	p, err := c.without(name, drop)
 	if err != nil {
-		return nil, err
+		return makedb.DB{}, err
+	}
+	x, err := c.exp.database(ctx, p)
+	if err != nil {
+		return makedb.DB{}, err
 	}
 	db, err := makedb.Parse(x)
 	if err != nil {
-		return nil, xerrors.Join(errMkInputs, err)
+		return makedb.DB{}, xerrors.Join(errMkInputs, err)
 	}
+	return db, nil
+}
+
+// specialDiff は、make の特別な入口（.IGNORE・.SILENT など）とその前提の違いを文で返します。.PHONY は、reached に当たる前提だけを
+// 比べる。計算した名前も見えるように、字面でなくデータベースで比べる。
+func specialDiff(full, reduced makedb.DB, reached []string) []string {
+	deps := func(db makedb.DB, name string) string {
+		r, ok := db.Rules[name]
+		if !ok {
+			return "無し"
+		}
+		ds := slices.Clone(r.Deps)
+		if name == ".PHONY" {
+			ds = slices.DeleteFunc(ds, func(d string) bool { return !slices.Contains(reached, d) })
+		}
+		slices.Sort(ds)
+		return "[" + strings.Join(slices.Compact(ds), " ") + "]"
+	}
+	var out []string
+	for _, n := range slices.Sorted(maps.Keys(full.Rules)) {
+		if a, b := deps(full, n), deps(reduced, n); specialName.MatchString(n) && a != b {
+			out = append(out, fmt.Sprintf("特別な入口 %s の前提が違います（全部: %s、paths だけ: %s）", n, a, b))
+		}
+	}
+	return out
+}
+
+// compareSpecial は、定義 drop を除いたときの、特別な入口の違いを文で返します。違いが在れば、1つだけ除いても違いを起こす定義を添える。
+func (c *mkComparer) compareSpecial(ctx context.Context, name string, full makedb.DB, drop, names []string) ([]string, error) {
+	reduced, err := c.readDB(ctx, name, drop)
+	if err != nil {
+		return nil, err
+	}
+	diffs := specialDiff(full, reduced, names)
+	if len(diffs) == 0 {
+		return nil, nil
+	}
+	var by []string
+	for _, d := range drop {
+		one, err := c.readDB(ctx, causeName(d), []string{d})
+		if err != nil {
+			return nil, err
+		}
+		if len(specialDiff(full, one, names)) > 0 {
+			by = append(by, d)
+		}
+	}
+	out := make([]string, 0, len(diffs))
+	for _, d := range diffs {
+		out = append(out, "paths に無い make の定義が検査を変えます: "+d+"。単独で違いを起こす定義: "+strings.Join(by, " "))
+	}
+	return out, nil
+}
+
+// reached は、db の中で、invs の入口から辿れる入口と前提の名前を返します。
+func reached(db makedb.DB, invs []makeInvocation) ([]string, error) {
 	var goals, passed []string
 	for _, inv := range invs {
-		for _, a := range inv.Args {
-			if strings.HasPrefix(a, "-") || makeVarAssign.MatchString(a) {
-				continue
-			}
+		for _, a := range goalsOf(inv) {
 			// 組のゴールは型の規則（check-set-passed/%: %）で、データベースの入口に名前が無い。
 			t, ok := strings.CutPrefix(a, checkset.PassedPrefix)
 			if ok {
@@ -309,8 +441,6 @@ func hiddenForms(mk, src string, reached []string) []string {
 		switch m := targetVar.FindStringSubmatch(l); {
 		case m == nil && shellAssign.MatchString(l):
 			at("SHELL か .SHELLFLAGS を変えます")
-		case specialRule.MatchString(l) && !strings.HasPrefix(l, ".PHONY"):
-			at("特別な入口を定義します")
 		case m != nil:
 			if t := touches(m[1], reached); t != "" {
 				at("検査が走らせる入口 " + t + " の変数を定義します")
@@ -378,7 +508,7 @@ func checkMkInputs(ctx context.Context, exp *expander, decl checksdecl.Decl, mak
 // check は、検査 ck の paths に無い定義と、検査の make の展開が名指すのに paths に無い入力を、文で返します。2つ目の値は
 // 比べた起動の数。
 func (c *mkComparer) check(ctx context.Context, ck checksdecl.Check, makes []stepMake, known map[string]string) ([]string, int, error) {
-	own, err := checkMakes(c.exp.repo, ck.Workflow, makes)
+	own, err := checkMakes(c.exp.repo, ck, makes)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -408,19 +538,11 @@ func (c *mkComparer) check(ctx context.Context, ck checksdecl.Check, makes []ste
 			drop = append(drop, m)
 		}
 	}
-	reached, err := c.reached(ctx, walked)
+	hidden, err := c.hidden(ctx, ck, drop, walked)
 	if err != nil {
 		return nil, 0, err
 	}
-	for _, m := range drop {
-		raw, err := os.ReadFile(filepath.Join(c.exp.repo, filepath.FromSlash(m)))
-		if err != nil {
-			return nil, 0, xerrors.Wrapf(errMkInputs, "%v", err)
-		}
-		for _, h := range hiddenForms(m, string(raw), reached) {
-			msgs = append(msgs, "paths に無い make の定義が、展開に出ない形で検査を変ええます: "+h)
-		}
-	}
+	msgs = append(msgs, hidden...)
 	msg, err := c.compare(ctx, ck.Name, drop, invs)
 	if err != nil {
 		return nil, 0, err
@@ -431,10 +553,42 @@ func (c *mkComparer) check(ctx context.Context, ck checksdecl.Check, makes []ste
 	return msgs, len(invs), nil
 }
 
-// checkMakes は、makes のうち、workflow とそこから辿る再利用の workflow の起動を返します。composite action が make を起動するか、
+// hidden は、定義 drop が、起動 walked の展開に出ない形で検査 ck を変える所を文で返します。
+func (c *mkComparer) hidden(ctx context.Context, ck checksdecl.Check, drop []string, walked []makeInvocation) ([]string, error) {
+	nested, err := c.nested()
+	if err != nil {
+		return nil, err
+	}
+	msgs, inner := splitNested(ck.Paths, nested)
+	full, err := c.readDB(ctx, "full", nil)
+	if err != nil {
+		return nil, err
+	}
+	names, err := reached(full, walked)
+	if err != nil {
+		return nil, err
+	}
+	special, err := c.compareSpecial(ctx, ck.Name, full, drop, names)
+	if err != nil {
+		return nil, err
+	}
+	msgs = append(msgs, special...)
+	for _, m := range slices.Concat(drop, inner) {
+		raw, err := os.ReadFile(filepath.Join(c.exp.repo, filepath.FromSlash(m)))
+		if err != nil {
+			return nil, xerrors.Wrapf(errMkInputs, "%v", err)
+		}
+		for _, h := range hiddenForms(m, string(raw), names) {
+			msgs = append(msgs, "paths に無い make の定義が、展開に出ない形で検査を変えます: "+h)
+		}
+	}
+	return msgs, nil
+}
+
+// checkMakes は、makes のうち、検査 ck の workflow から辿る workflow の起動を返します。composite action が make を起動するか、
 // 起動が1つも無ければ errMkInputs —— 比べる相手が無いまま通さない。
-func checkMakes(repo, workflow string, makes []stepMake) ([]stepMake, error) {
-	r, err := checksdecl.WalkRun(repo, workflow)
+func checkMakes(repo string, ck checksdecl.Check, makes []stepMake) ([]stepMake, error) {
+	r, err := checktriggers.WalkCheck(repo, ck)
 	if err != nil {
 		return nil, xerrors.Join(errMkInputs, err)
 	}
@@ -452,7 +606,7 @@ func checkMakes(repo, workflow string, makes []stepMake) ([]stepMake, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, xerrors.Wrapf(errMkInputs, "%s に make の起動がありません", workflow)
+		return nil, xerrors.Wrapf(errMkInputs, "%s に make の起動がありません", ck.Workflow)
 	}
 	return out, nil
 }

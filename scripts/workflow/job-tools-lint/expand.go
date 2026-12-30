@@ -160,9 +160,9 @@ func (e *expander) expandAny(ctx context.Context, inv makeInvocation) (expansion
 	return expansion{Lines: lines, Records: splitRecords(raw), Failure: failure}, nil
 }
 
-// database は、make のデータベース（make -p）を、recipe も $(shell ...) も実行させずに返します。
-func (e *expander) database(ctx context.Context) (string, error) {
-	cmd := exec.CommandContext(ctx, "make", "-p", "-q", "SHELL="+e.recorder, ".SHELLFLAGS=-c", dbGoal) //nolint:gosec // G204: 名前も引数も固定値で、可変なのは記録の役（この道具自身）のパスだけ。make を引数の列なしで起動できるようになれば外す
+// database は、定義 makefile の make のデータベース（make -p）を、recipe も $(shell ...) も実行させずに返します。
+func (e *expander) database(ctx context.Context, makefile string) (string, error) {
+	cmd := exec.CommandContext(ctx, "make", "-p", "-q", "-f", makefile, "SHELL="+e.recorder, ".SHELLFLAGS=-c", dbGoal) //nolint:gosec // G204: 名前も引数も固定値で、可変なのは記録の役（この道具自身）と、この道具が書いた定義のパスだけ。make を引数の列なしで起動できるようになれば外す
 	cmd.Dir = e.repo
 	cmd.Env = []string{"PATH=" + e.emptyDir, "HOME=" + e.emptyDir, recordEnv + "=" + os.DevNull, "MAKEFLAGS=", "MAKELEVEL="}
 	var stdout, stderr bytes.Buffer

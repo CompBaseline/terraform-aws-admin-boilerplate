@@ -24,6 +24,26 @@ func Test_deriversOf(t *testing.T) {
 		assert.ElementsMatch(t, append(checksdecl.NarrowedNames(), "p"), slices.Collect(maps.Keys(got)))
 	})
 
+	t.Run("plan_env を持つ検査も、読む入力の漏れを返す", func(t *testing.T) {
+		t.Parallel()
+		files := narrowedFiles()
+		files[".github/workflows/plan-gate.yaml"] = "jobs:\n  j:\n    steps:\n      - run: make gate-a\n"
+		files["env/a/x.tf"] = "locals {\n  a = file(\"${path.module}/README.md\")\n}\n"
+		files["env/a/README.md"] = "x\n"
+		c := narrowedCheck()
+		c.Name, c.PlanEnv = "p", "dev"
+		decl := checksdecl.Decl{Checks: []checksdecl.Check{c}}
+		ders := deriversOf(decl)
+		_, blocking, _, err := derived(writeRepo(t, files), decl, mustDB(t), slices.Sorted(maps.Keys(files)), map[string]deriver{"p": ders["p"]})
+		require.NoError(t, err)
+		msgs := make([]string, 0, len(blocking))
+		for _, b := range blocking {
+			msgs = append(msgs, b.Message)
+		}
+		assert.Contains(t, strings.Join(msgs, "\n"), "env/a/README.md")
+		assert.Contains(t, strings.Join(msgs, "\n"), "plan-gate.yaml")
+	})
+
 	t.Run("名前で決まる検査が宣言に無ければ、導く段が errUnreadable で落ちる", func(t *testing.T) {
 		t.Parallel()
 		_, _, _, err := derived("", checksdecl.Decl{}, makedb.DB{}, nil, deriversOf(checksdecl.Decl{}))
@@ -78,7 +98,6 @@ func Test_deriveNarrowed(t *testing.T) {
 		assert.Equal(t, slices.Concat(c.Paths, treeGlobs(), []string{"scripts/lib/x/**"}), want)
 	})
 
-	// 1行ずつ欠けたときに落ちないと、その入力の変更で検査が起動しない。
 	for _, p := range narrowedCheck().Paths {
 		t.Run("手で書く "+p+" が欠ければ文を返す", func(t *testing.T) {
 			t.Parallel()
@@ -109,7 +128,11 @@ func Test_deriveNarrowed(t *testing.T) {
 		"テンプレートが木の md を読む": {func(f map[string]string) {
 			f["usecases/a/x.tftpl"] = "${file(\"${path.module}/../README.md\")}"
 		}, "usecases/README.md"},
-		"木に新しい拡張子のファイルが在る": {func(f map[string]string) { f["modules/a/x.json"] = "{}\n" }, "modules/a/x.json"},
+		".tf の式の読むファイルを決められない": {func(f map[string]string) {
+			f["env/a/x.tf"] = "locals {\n  a = fileset(path.module, \"*.md\")\n}\n"
+		}, "fileset"},
+		"木の reference に md だけが在る": {func(f map[string]string) { f["usecases/new/reference/README.md"] = "x\n" }, "policy-input.tftest.hcl"},
+		"木に新しい拡張子のファイルが在る":        {func(f map[string]string) { f["modules/a/x.json"] = "{}\n" }, "modules/a/x.json"},
 	} {
 		t.Run(name+"なら文を返す", func(t *testing.T) {
 			t.Parallel()
@@ -119,6 +142,19 @@ func Test_deriveNarrowed(t *testing.T) {
 			assert.Contains(t, strings.Join(findings, "\n"), tc.want)
 		})
 	}
+
+	t.Run("terraform のテストの式は、terraform-gates だけが読む", func(t *testing.T) {
+		t.Parallel()
+		files := narrowedFiles()
+		files["fixtures/expected.md"] = "x\n"
+		files["env/a/tests/x.tftest.hcl"] = "run \"a\" {\n  x = file(\"../../fixtures/expected.md\")\n}\n"
+		c := narrowedCheck()
+		_, scan := deriveIn(t, files, c)
+		assert.NotContains(t, strings.Join(scan, "\n"), "fixtures/expected.md")
+		c.Name = "terraform-gates"
+		_, gates := deriveIn(t, files, c)
+		assert.Contains(t, strings.Join(gates, "\n"), "fixtures/expected.md")
+	})
 
 	t.Run("道具が新しい lib を import すれば、導いた並びに入る", func(t *testing.T) {
 		t.Parallel()
@@ -199,6 +235,7 @@ func Test_docFinding(t *testing.T) {
 	for f, want := range map[string]string{
 		"usecases/a/README.md":                 "",
 		"usecases/a/bad.tf.json/README.md":     "bad.tf.json",
+		"env/a/.terraform.lock.hcl/README.md":  ".terraform.lock.hcl",
 		"usecases/new/reference/README.md":     "policy-input.tftest.hcl",
 		"usecases/a/reference/README.md":       "",
 		"usecases/a/reference/tests/README.md": "",

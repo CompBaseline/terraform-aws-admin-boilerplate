@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_NarrowedNames(t *testing.T) {
@@ -25,10 +26,10 @@ func Test_Decl_Narrowed(t *testing.T) {
 	t.Run("名前で決まる検査と、plan_env を持つ検査を、宣言の順に返す", func(t *testing.T) {
 		t.Parallel()
 
-		d := Decl{Checks: []Check{{Name: "go-lint"}, {Name: "p", PlanEnv: "dev"}, {Name: "iac-scan"}}}
+		d := Decl{Checks: []Check{{Name: "go-lint"}, {Name: "p", PlanEnv: "dev"}, {Name: "iac-scan"}, {Name: "terraform-gates"}}}
 		got := d.Narrowed()
-		assert.Equal(t, []string{"p", "iac-scan"}, []string{got[0].Name, got[1].Name})
-		assert.Len(t, got, 2)
+		require.Len(t, got, 3)
+		assert.Equal(t, []string{"p", "iac-scan", "terraform-gates"}, []string{got[0].Name, got[1].Name, got[2].Name})
 	})
 }
 

@@ -154,6 +154,19 @@ func Test_run(t *testing.T) {
 			assert.Contains(t, out.String(), "terraform（tool fmt）")
 		})
 
+		t.Run("paths に無い make の定義が検査を変えれば落ちる", func(t *testing.T) {
+			t.Parallel()
+			repo := e2eRepo(t, e2eWorkflow("go aqua:hashicorp/terraform"), e2eDecl)
+			appendFile(t, repo, ".makefiles/x.mk", "export HIDDEN = 1\n")
+			appendFile(t, repo, ".github/actions/setup-mise/action.yml", "runs:\n  steps: []\n")
+			require.NoError(t, os.WriteFile(filepath.Join(repo, checksdecl.File), []byte(`{"checks": [{"name": "iac-scan", "workflow": "a.yaml", "paths": ["Makefile", "scripts/**"], "scope": "tree", "required": true}]}`), 0o600))
+			var out bytes.Buffer
+			err := run(context.Background(), e2eEnv(t, repo), &out)
+			require.ErrorIs(t, err, errViolations)
+			assert.Contains(t, out.String(), "検査 iac-scan")
+			assert.Contains(t, out.String(), ".makefiles/x.mk")
+		})
+
 		// 退化した入力: 既知と解けない値が混ざる関数値の先の起動（opa）を供給しない job は、過大近似で落ちる。
 		t.Run("解けない関数値の先の道具が tools に無い", func(t *testing.T) {
 			t.Parallel()

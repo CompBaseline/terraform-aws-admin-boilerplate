@@ -76,8 +76,7 @@ func runMain() error {
 // ときの PATH に置く空のディレクトリです。make は、この道具の PATH で探す。
 type env struct {
 	repo, self, emptyDir string
-	// lsFiles は、リポジトリの追跡しているファイルを返します。
-	lsFiles func(ctx context.Context, repo string) ([]string, error)
+	lsFiles              func(ctx context.Context, repo string) ([]string, error)
 }
 
 func run(ctx context.Context, e env, out io.Writer) error {

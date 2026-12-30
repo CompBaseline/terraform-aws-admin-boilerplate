@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"scripts/lib/checksdecl"
+	"scripts/lib/makedb"
 )
 
 // mkTree は、kept.mk と dropped.mk を読み込む Makefile の木を作ります。kept.mk は入口 gate を持つ。
@@ -31,6 +32,18 @@ func mkTree(t *testing.T, dropped string) string {
 		require.NoError(t, os.WriteFile(full, []byte(body), 0o600))
 	}
 	return dir
+}
+
+// appendFile は、dir の下のファイル p の末尾に body を足す。無ければ作る。
+func appendFile(t *testing.T, dir, p, body string) {
+	t.Helper()
+	full := filepath.Join(dir, filepath.FromSlash(p))
+	require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
+	raw, err := os.ReadFile(full) //nolint:gosec // t.TempDir の下
+	if !os.IsNotExist(err) {
+		require.NoError(t, err)
+	}
+	require.NoError(t, os.WriteFile(full, append(raw, body...), 0o600))
 }
 
 func gateMakes() []stepMake {
@@ -87,6 +100,9 @@ func Test_checkMkInputs(t *testing.T) {
 		"入口の並びで分かれる変数":    "ifeq ($(MAKECMDGOALS),gate)\nFLAG = other\nendif\n",
 		"子の make だけが使う変数": "CHILD = x\n",
 		"特別な入口":           ".SILENT: gate\n",
+		"字下げした特別な入口":      "  .IGNORE: gate\n",
+		"計算した名前の特別な入口":    "T = .IGNORE\n$(T): gate\n",
+		"入口の並びで分かれる環境変数":  "ifeq ($(MAKECMDGOALS),gate)\nexport HIDDEN = 1\nendif\n",
 		"継続の行に分けた入口の環境変数": "other \\\n  gate: export HIDDEN = 1\n",
 	} {
 		t.Run("paths に無い定義が、"+name+"で検査を変えれば所見を返す", func(t *testing.T) {
@@ -95,6 +111,41 @@ func Test_checkMkInputs(t *testing.T) {
 			assert.Contains(t, msg, "dropped.mk")
 		})
 	}
+
+	t.Run("paths に在る定義が読み込む定義が paths に無ければ所見を返す", func(t *testing.T) {
+		t.Parallel()
+		dir := mkTree(t, "")
+		appendFile(t, dir, ".makefiles/kept.mk", "include .makefiles/inner.mk\n")
+		appendFile(t, dir, ".makefiles/inner.mk", "FLAG = other\n")
+		msg, _ := mkMessages(t, dir, gateDecl(".makefiles/kept.mk"))
+		assert.Contains(t, msg, "kept.mk が読み込む .makefiles/inner.mk")
+	})
+
+	t.Run("paths に無い定義の入れ子の定義も、展開に出ない形を見る", func(t *testing.T) {
+		t.Parallel()
+		dir := mkTree(t, "include .makefiles/inner.mk\n")
+		appendFile(t, dir, ".makefiles/inner.mk", "gate: SHELL := /bin/bash\n")
+		msg, _ := mkMessages(t, dir, gateDecl(".makefiles/kept.mk"))
+		assert.Contains(t, msg, "inner.mk")
+	})
+
+	t.Run("検査の組の子の make だけが変わっても所見を返す", func(t *testing.T) {
+		t.Parallel()
+		dir := mkTree(t, "ifneq ($(filter check-set-passed/tf-test,$(MAKECMDGOALS)),)\nFLAG = other\nendif\n")
+		appendFile(t, dir, ".makefiles/kept.mk", "gate: tf-validate-test\ntf-validate-test:\n\t@sh -c 'exec ./tmp/bin/check-set \"$$@\"' check-set run -set $@ -make \"$(MAKE)\"\ncheck-set-passed/%:\n\t@echo $(FLAG) $*\ntf-validate tf-test check-plan-expected:\n\t@true\n")
+		msg, _ := mkMessages(t, dir, gateDecl(".makefiles/kept.mk"))
+		assert.Contains(t, msg, "check-set-passed/tf-test")
+		assert.Contains(t, msg, "dropped.mk")
+	})
+
+	t.Run("container だけの失敗の文が変わっても、終了の違いとして所見を返す", func(t *testing.T) {
+		t.Parallel()
+		dir := mkTree(t, "REASON = other\n")
+		appendFile(t, dir, ".makefiles/kept.mk", "RULE_container = $(error stop $(REASON))\n")
+		msg, _ := mkMessages(t, dir, gateDecl(".makefiles/kept.mk"))
+		assert.Contains(t, msg, "終了が違います")
+		assert.Contains(t, msg, "dropped.mk")
+	})
 
 	t.Run("展開が名指すファイルが paths に無ければ、make の定義の全体を持つ検査でも所見を返す", func(t *testing.T) {
 		t.Parallel()
@@ -271,6 +322,18 @@ func Test_mkComparer_diff(t *testing.T) {
 func Test_mkComparer_causes(t *testing.T) {
 	t.Parallel()
 
+	t.Run("除く並びが違う検査を続けて見ても、原因の定義を取り違えない", func(t *testing.T) {
+		t.Parallel()
+		c := comparerOf(t, "FLAG = other\n")
+		full, err := c.without("full", nil)
+		require.NoError(t, err)
+		for _, drop := range [][]string{{".makefiles/dropped.mk"}, {".makefiles/none.mk", ".makefiles/dropped.mk"}} {
+			got, err := c.causes(context.Background(), full, drop, gateMakes()[0].Inv)
+			require.NoError(t, err)
+			assert.Equal(t, ".makefiles/dropped.mk", got)
+		}
+	})
+
 	t.Run("1つだけ除いても変わらなければ、組み合わせと書く", func(t *testing.T) {
 		t.Parallel()
 		c := comparerOf(t, "")
@@ -282,26 +345,176 @@ func Test_mkComparer_causes(t *testing.T) {
 	})
 }
 
-func Test_mkComparer_reached(t *testing.T) {
+func Test_includes(t *testing.T) {
+	t.Parallel()
+
+	t.Run("recipe の中の include の字は読まず、読む順に返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := includes("x.mk", "include .makefiles/b.mk\na:\n\tinclude x\ninclude .makefiles/a.mk\n")
+		require.NoError(t, err)
+		assert.Equal(t, []string{".makefiles/b.mk", ".makefiles/a.mk"}, got)
+	})
+
+	for _, src := range []string{"$(eval include .makefiles/a.mk)\n", "  include $(X)\n", "sinclude .makefiles/a.mk\n"} {
+		t.Run(src+" は errMkInputs", func(t *testing.T) {
+			t.Parallel()
+			_, err := includes("x.mk", src)
+			require.ErrorIs(t, err, errMkInputs)
+		})
+	}
+}
+
+func Test_mkComparer_nested(t *testing.T) {
+	t.Parallel()
+
+	t.Run("入れ子の入れ子も、環が在っても1回ずつ返す", func(t *testing.T) {
+		t.Parallel()
+		dir := mkTree(t, "include .makefiles/a.mk\n")
+		appendFile(t, dir, ".makefiles/a.mk", "include .makefiles/b.mk\n")
+		appendFile(t, dir, ".makefiles/b.mk", "include .makefiles/a.mk\n")
+		c, err := newMkComparer(testExpander(t, dir), t.TempDir())
+		require.NoError(t, err)
+		got, err := c.nested()
+		require.NoError(t, err)
+		assert.Equal(t, []nestedInclude{
+			{".makefiles/dropped.mk", ".makefiles/a.mk"}, {".makefiles/a.mk", ".makefiles/b.mk"}, {".makefiles/b.mk", ".makefiles/a.mk"},
+		}, got)
+	})
+
+	t.Run("読み込む定義が無ければ errMkInputs", func(t *testing.T) {
+		t.Parallel()
+		_, err := comparerOf(t, "include .makefiles/none.mk\n").nested()
+		require.ErrorIs(t, err, errMkInputs)
+	})
+}
+
+func Test_splitNested(t *testing.T) {
+	t.Parallel()
+
+	t.Run("paths に無い定義を、読み込む側が paths に在るかで分ける", func(t *testing.T) {
+		t.Parallel()
+		kept, dropped := splitNested([]string{"a.mk", "in.mk"}, []nestedInclude{{"a.mk", "in.mk"}, {"a.mk", "x.mk"}, {"b.mk", "y.mk"}, {"c.mk", "y.mk"}})
+		assert.Equal(t, []string{"a.mk が読み込む x.mk が paths にありません"}, kept)
+		assert.Equal(t, []string{"y.mk"}, dropped)
+	})
+}
+
+func Test_goalsOf(t *testing.T) {
+	t.Parallel()
+
+	t.Run("option と代入を除く", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"a", "b"}, goalsOf(makeInvocation{Args: []string{"-k", "a", "X=1", "b"}}))
+	})
+}
+
+func Test_mkComparer_readDB(t *testing.T) {
+	t.Parallel()
+
+	t.Run("除いた定義の入口を持たない", func(t *testing.T) {
+		t.Parallel()
+		c := comparerOf(t, "other:\n\t@echo other\n")
+		full, err := c.readDB(context.Background(), "full", nil)
+		require.NoError(t, err)
+		assert.Contains(t, full.Rules, "other")
+		reduced, err := c.readDB(context.Background(), "r", []string{".makefiles/dropped.mk"})
+		require.NoError(t, err)
+		assert.NotContains(t, reduced.Rules, "other")
+		assert.Contains(t, reduced.Rules, "gate")
+	})
+}
+
+func Test_specialDiff(t *testing.T) {
+	t.Parallel()
+
+	db := func(rules map[string][]string) makedb.DB {
+		out := makedb.DB{Rules: map[string]makedb.Rule{}}
+		for n, deps := range rules {
+			out.Rules[n] = makedb.Rule{Deps: deps}
+		}
+		return out
+	}
+
+	t.Run("前提の無い特別な入口が在るだけでも違いにする", func(t *testing.T) {
+		t.Parallel()
+		got := specialDiff(db(map[string][]string{".IGNORE": nil}), db(nil), nil)
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0], ".IGNORE")
+	})
+
+	t.Run(".PHONY は、辿れる入口の違いだけを返す", func(t *testing.T) {
+		t.Parallel()
+		full := db(map[string][]string{".PHONY": {"b", "a"}, "x": {"y"}})
+		assert.Empty(t, specialDiff(full, db(map[string][]string{".PHONY": {"a"}}), []string{"a"}))
+		assert.Len(t, specialDiff(full, db(map[string][]string{".PHONY": {"a"}}), []string{"a", "b"}), 1)
+	})
+}
+
+func Test_causeName(t *testing.T) {
+	t.Parallel()
+
+	t.Run("定義ごとに違う、1つのディレクトリの名前にする", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "without-.makefiles_a_b.mk", causeName(".makefiles/a/b.mk"))
+	})
+}
+
+func Test_mkComparer_hidden(t *testing.T) {
+	t.Parallel()
+
+	t.Run("読む定義が無ければ errMkInputs", func(t *testing.T) {
+		t.Parallel()
+		_, err := comparerOf(t, "").hidden(context.Background(), gateDecl(".makefiles/kept.mk").Checks[0], []string{".makefiles/none.mk"}, []makeInvocation{gateMakes()[0].Inv})
+		require.ErrorIs(t, err, errMkInputs)
+	})
+}
+
+func Test_mkComparer_compareSpecial(t *testing.T) {
+	t.Parallel()
+
+	t.Run("違いに、原因の定義だけを添える", func(t *testing.T) {
+		t.Parallel()
+		c := comparerOf(t, ".SILENT: gate\n")
+		full, err := c.readDB(context.Background(), "full", nil)
+		require.NoError(t, err)
+		got, err := c.compareSpecial(context.Background(), "n", full, []string{".makefiles/dropped.mk"}, []string{"gate"})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0], "単独で違いを起こす定義: .makefiles/dropped.mk")
+		got, err = c.compareSpecial(context.Background(), "n", full, nil, []string{"gate"})
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+}
+
+// treeDB は、mkTree の木のデータベースを返す。
+func treeDB(t *testing.T) makedb.DB {
+	t.Helper()
+	db, err := comparerOf(t, "").readDB(context.Background(), "full", nil)
+	require.NoError(t, err)
+	return db
+}
+
+func Test_reached(t *testing.T) {
 	t.Parallel()
 
 	t.Run("前提と子の make の入口も返す", func(t *testing.T) {
 		t.Parallel()
-		got, err := comparerOf(t, "").reached(context.Background(), []makeInvocation{gateMakes()[0].Inv})
+		got, err := reached(treeDB(t), []makeInvocation{gateMakes()[0].Inv})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"child", "dep", "gate"}, got)
 	})
 
 	t.Run("組のゴールは、その名前と検査の入口の両方を返す", func(t *testing.T) {
 		t.Parallel()
-		got, err := comparerOf(t, "").reached(context.Background(), []makeInvocation{{Args: []string{"-k", "X=1", "check-set-passed/dep"}}})
+		got, err := reached(treeDB(t), []makeInvocation{{Args: []string{"-k", "X=1", "check-set-passed/dep"}}})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"dep", "check-set-passed/dep"}, got)
 	})
 
 	t.Run("入口が無ければ errMkInputs", func(t *testing.T) {
 		t.Parallel()
-		_, err := comparerOf(t, "").reached(context.Background(), []makeInvocation{{Args: []string{"none"}}})
+		_, err := reached(treeDB(t), []makeInvocation{{Args: []string{"none"}}})
 		require.ErrorIs(t, err, errMkInputs)
 	})
 }
@@ -322,7 +535,6 @@ func Test_hiddenForms(t *testing.T) {
 		"\tSHELL=x run\n":                0,
 		"# SHELL = x\n":                  0,
 		".PHONY: gate\n":                 0,
-		".DELETE_ON_ERROR:\n":            1,
 		"$(foreach t,a,x): export X=1\n": 1,
 	} {
 		t.Run(src, func(t *testing.T) {
@@ -370,9 +582,20 @@ func Test_checkMakes(t *testing.T) {
 	t.Run("workflow の起動だけを選ぶ", func(t *testing.T) {
 		t.Parallel()
 		other := stepMake{Point: runPoint{Job: &wfJob{File: ".github/workflows/other.yaml"}}}
-		got, err := checkMakes(mkTree(t, ""), "g.yaml", slices.Concat(gateMakes(), []stepMake{other}))
+		got, err := checkMakes(mkTree(t, ""), gateDecl().Checks[0], slices.Concat(gateMakes(), []stepMake{other}))
 		require.NoError(t, err)
 		assert.Len(t, got, 1)
+	})
+
+	t.Run("再利用の workflow の起動も選ぶ", func(t *testing.T) {
+		t.Parallel()
+		dir := mkTree(t, "")
+		appendFile(t, dir, ".github/workflows/g.yaml", "  k:\n    uses: ./.github/workflows/inner.yaml\n")
+		appendFile(t, dir, ".github/workflows/inner.yaml", "jobs:\n  j:\n    steps:\n      - run: make child\n")
+		at := func(f string) stepMake { return stepMake{Point: runPoint{Job: &wfJob{File: ".github/workflows/" + f}}} }
+		got, err := checkMakes(dir, gateDecl().Checks[0], []stepMake{at("g.yaml"), at("inner.yaml"), at("other.yaml")})
+		require.NoError(t, err)
+		assert.Equal(t, []stepMake{at("g.yaml"), at("inner.yaml")}, got)
 	})
 
 	t.Run("composite action が make を起動すれば errMkInputs", func(t *testing.T) {
@@ -381,7 +604,7 @@ func Test_checkMakes(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github/actions/a"), 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ".github/actions/a/action.yml"), []byte("runs:\n  steps:\n    - run: make gate\n"), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ".github/workflows/g.yaml"), []byte("jobs:\n  j:\n    steps:\n      - run: make gate\n      - uses: ./.github/actions/a\n"), 0o600))
-		_, err := checkMakes(dir, "g.yaml", gateMakes())
+		_, err := checkMakes(dir, gateDecl().Checks[0], gateMakes())
 		require.ErrorIs(t, err, errMkInputs)
 	})
 }

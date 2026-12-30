@@ -572,3 +572,12 @@ func Replace(src []byte, want Regions) ([]byte, error) {
 	}
 	return []byte(out.String()), nil
 }
+
+// WalkCheck は、検査 c の workflow を [checksdecl.WalkRun] で辿ります。plan の検査は [PlanWorkflow] の中から呼ばれるので、その前段の
+// job も入れる。
+func WalkCheck(repo string, c checksdecl.Check) (checksdecl.Run, error) {
+	if c.PlanEnv == "" {
+		return checksdecl.WalkRun(repo, c.Workflow)
+	}
+	return checksdecl.WalkRun(repo, c.Workflow, PlanWorkflow)
+}

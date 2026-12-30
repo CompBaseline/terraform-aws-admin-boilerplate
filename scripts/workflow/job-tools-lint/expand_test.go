@@ -91,7 +91,7 @@ func Test_expander_database(t *testing.T) {
 	t.Run("recipe も $(shell) も実行せずに、データベースを返す", func(t *testing.T) {
 		t.Parallel()
 		dir := writeMakefile(t, "X := $(shell touch ran)\na: b\nb:\n\t@touch ran\n")
-		got, err := testExpander(t, dir).database(context.Background())
+		got, err := testExpander(t, dir).database(context.Background(), makefileName)
 		require.NoError(t, err)
 		assert.Contains(t, got, "\na: b\n")
 		assert.NoFileExists(t, filepath.Join(dir, "ran"))
@@ -99,7 +99,7 @@ func Test_expander_database(t *testing.T) {
 
 	t.Run("make が入口の無いこと以外で落ちれば errExpand", func(t *testing.T) {
 		t.Parallel()
-		_, err := testExpander(t, writeMakefile(t, "$(error broken)\n")).database(context.Background())
+		_, err := testExpander(t, writeMakefile(t, "$(error broken)\n")).database(context.Background(), makefileName)
 		require.ErrorIs(t, err, errExpand)
 	})
 }

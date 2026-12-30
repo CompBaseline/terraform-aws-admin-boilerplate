@@ -80,22 +80,35 @@ func (r *tfRefs) read(f, dir string, raw []byte, cwd bool) error {
 	return nil
 }
 
-// refWalker は、1つのファイルの式を辿ります。loops は、fileset を回す for の変数の名前。
+// refWalker は、1つのファイルの式を辿ります。loops は、囲む for の変数を外側から並べたもの。
 type refWalker struct {
 	r         *tfRefs
 	file, dir string
 	cwd       bool
-	loops     []string
+	loops     []loopVars
+}
+
+// loopVars は、for 1つの変数の名前です。fileset は、値が fileset の結果の要素か。
+type loopVars struct {
+	key, val string
+	fileset  bool
+}
+
+// fromFileset は、変数 name の最も内側の束縛が、fileset の結果の要素かを返します。
+func (w *refWalker) fromFileset(name string) bool {
+	for _, l := range slices.Backward(w.loops) {
+		if name == l.key || name == l.val {
+			return l.fileset
+		}
+	}
+	return false
 }
 
 func (w *refWalker) Enter(n hclsyntax.Node) hcl.Diagnostics {
 	switch v := n.(type) {
 	case *hclsyntax.ForExpr:
-		name := ""
-		if c, ok := v.CollExpr.(*hclsyntax.FunctionCallExpr); ok && c.Name == filesetFunc && v.KeyVar == "" {
-			name = v.ValVar
-		}
-		w.loops = append(w.loops, name)
+		c, ok := v.CollExpr.(*hclsyntax.FunctionCallExpr)
+		w.loops = append(w.loops, loopVars{key: v.KeyVar, val: v.ValVar, fileset: ok && c.Name == filesetFunc})
 	case *hclsyntax.FunctionCallExpr:
 		w.call(v)
 	}
@@ -116,7 +129,7 @@ func (w *refWalker) call(c *hclsyntax.FunctionCallExpr) {
 	case name == filesetFunc:
 		w.fileset(c, at)
 	case slices.Contains(fileFuncs, name) && len(c.Args) > 0:
-		if t, ok := c.Args[0].(*hclsyntax.ScopeTraversalExpr); ok && len(t.Traversal) == 1 && t.Traversal.RootName() != "" && slices.Contains(w.loops, t.Traversal.RootName()) {
+		if t, ok := c.Args[0].(*hclsyntax.ScopeTraversalExpr); ok && len(t.Traversal) == 1 && w.fromFileset(t.Traversal.RootName()) {
 			return // fileset の側で確かめる
 		}
 		p, ok := w.resolve(c.Args[0])
