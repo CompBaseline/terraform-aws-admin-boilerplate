@@ -130,6 +130,20 @@ func Test_run(t *testing.T) {
 	})
 }
 
+// failingAt は、道具を建てる go か、建てた道具（tool）のどちらかで err を返す実行です。tool で落とすときは、go は何もせずに成功する。
+func failingAt(at string, err error) func(string, string, ...string) (string, error) {
+	return func(dir, name string, args ...string) (string, error) {
+		switch filepath.Base(name) {
+		case at:
+			return "", err
+		case "go":
+			return "", nil
+		default:
+			return command(dir, name, args...)
+		}
+	}
+}
+
 func Test_runCheck(t *testing.T) {
 	t.Parallel()
 
@@ -161,13 +175,7 @@ func Test_runCheck(t *testing.T) {
 		t.Parallel()
 
 		boom := errors.New("boom")
-		err := runCheck(commitTree(t, sample(t, false)), func(dir, name string, args ...string) (string, error) {
-			if name == "go" {
-				return "", boom
-			}
-
-			return command(dir, name, args...)
-		}, &bytes.Buffer{})
+		err := runCheck(commitTree(t, sample(t, false)), failingAt("go", boom), &bytes.Buffer{})
 		require.ErrorIs(t, err, boom)
 	})
 
@@ -175,17 +183,7 @@ func Test_runCheck(t *testing.T) {
 		t.Parallel()
 
 		boom := errors.New("boom")
-		err := runCheck(commitTree(t, sample(t, false)), func(dir, name string, args ...string) (string, error) {
-			if name == "go" {
-				return "", nil
-			}
-
-			if filepath.Base(name) == "tool" {
-				return "", boom
-			}
-
-			return command(dir, name, args...)
-		}, &bytes.Buffer{})
+		err := runCheck(commitTree(t, sample(t, false)), failingAt("tool", boom), &bytes.Buffer{})
 		require.ErrorIs(t, err, boom)
 	})
 

@@ -394,10 +394,10 @@ func Test_provisionedNamesIn(t *testing.T) {
 
 	got, err := provisionedNamesIn(`# local.service_state_keys は注釈
 output "service_role_arns" {
-  value = [(module.deployment_identity).service_handoff, module.state_backend.service_bucket_names["x"], "${local.service_state_keys}"]
+	value = [(module.deployment_identity).service_handoff, module.state_backend.service_bucket_names["x"], "${local.service_state_keys}"]
 }
 output "b" {
-  value = [module.state_backend.state_key_arn, "service_role_arns", local.break_glass_arn]
+	value = [module.state_backend.state_key_arn, "service_role_arns", local.break_glass_arn]
 }
 `)
 	require.NoError(t, err)

@@ -11,7 +11,7 @@ import (
 )
 
 // firstEnv は、最初に置く env です。後の env の木には、いつも先に在ります。
-const firstEnv = "log-archive"
+const firstEnv = logArchive
 
 var errRows = xerrors.New("❌ 段の木の検査の行を決められません")
 

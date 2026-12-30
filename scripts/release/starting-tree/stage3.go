@@ -141,7 +141,7 @@ func placeRootFiles(t *tree, complete, env string) error {
 		return err
 	}
 
-	dir := "env/" + env + "/identity/"
+	dir := identityRoot(env)
 
 	if err := t.edit(dir+"imports.tf", func(s string) (string, error) { return setDefault(s, importSwitch, cty.False, "true") }); err != nil {
 		return err
@@ -159,7 +159,7 @@ func placeRootFiles(t *tree, complete, env string) error {
 // ownRoot は、写した identity root が env のものであり、記録の鍵を引くかを local だけで決めることを確かめます。違えば、別の env の名前で資源を作るか、
 // local を止めても鍵を引いたままの root になります。
 func ownRoot(t *tree, env string) error {
-	file := "env/" + env + "/identity/" + rootMain
+	file := identityRoot(env) + rootMain
 
 	src, err := t.read(file)
 	if err != nil {
@@ -209,7 +209,7 @@ func ownRoot(t *tree, env string) error {
 
 // withholdRoot は、置いた identity root を、払い出しを始めていない形にします。
 func withholdRoot(t *tree, complete, env string) error {
-	dir := "env/" + env + "/identity/"
+	dir := identityRoot(env)
 	files := rootFiles{}
 
 	for _, f := range []string{rootMain, rootImportsTest, rootPolicyInput} {
@@ -221,7 +221,7 @@ func withholdRoot(t *tree, complete, env string) error {
 		files[f] = body
 	}
 
-	sample, err := completeFile(t, complete, "env/"+cientry.LedgerEnv+"/identity/"+rootImportsTest)
+	sample, err := completeFile(t, complete, identityRoot(cientry.LedgerEnv)+rootImportsTest)
 	if err != nil {
 		return err
 	}

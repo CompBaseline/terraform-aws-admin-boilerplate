@@ -406,7 +406,7 @@ func stage(dir string) (stageKind, []string, error) {
 	}
 
 	for _, env := range append([]string{"admin"}, envs.Placed(members)...) {
-		for _, root := range []string{"env/" + env, "env/" + env + "/identity"} {
+		for _, root := range []string{"env/" + env, identityRoot(env)} {
 			entries, err := os.ReadDir(filepath.Join(dir, root))
 			if err != nil || !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".tf") }) {
 				return "", nil, xerrors.Wrapf(errStage, "%s に root がなく、pending_envs にも載っていません", root)

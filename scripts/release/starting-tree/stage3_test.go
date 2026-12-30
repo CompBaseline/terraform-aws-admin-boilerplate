@@ -185,17 +185,17 @@ func Test_ownRoot(t *testing.T) {
 	t.Parallel()
 
 	const main = `locals {
-  env                   = "dev"
-  ops_ledger_key_lookup = true
+	env                   = "dev"
+	ops_ledger_key_lookup = true
 }
 module "state_backend" {
-  source = "../../../usecases/state-backend"
-  env    = "dev"
+	source = "../../../usecases/state-backend"
+	env    = "dev"
 }
 module "deployment_identity" {
-  source                = "../../../usecases/deployment-identity"
-  env                   = local.env
-  ops_ledger_key_lookup = local.ops_ledger_key_lookup
+	source                = "../../../usecases/deployment-identity"
+	env                   = local.env
+	ops_ledger_key_lookup = local.ops_ledger_key_lookup
 }
 `
 
@@ -206,14 +206,14 @@ module "deployment_identity" {
 	}
 
 	require.NoError(t, check(t, "dev", main))
-	require.NoError(t, check(t, "log-archive", strings.NewReplacer(`"dev"`, `"log-archive"`, "  ops_ledger_key_lookup = local.ops_ledger_key_lookup\n", "").Replace(main)))
+	require.NoError(t, check(t, "log-archive", strings.NewReplacer(`"dev"`, `"log-archive"`, "\tops_ledger_key_lookup = local.ops_ledger_key_lookup\n", "").Replace(main)))
 
 	for name, c := range map[string]struct{ from, to string }{
-		"local.env が別の env":  {"  env                   = \"dev\"", "  env = \"stg\""},
-		"module が別の env":     {"  env    = \"dev\"", "  env = \"stg\""},
-		"module に env が無い":   {"  env                   = local.env\n", ""},
+		"local.env が別の env":  {"\tenv                   = \"dev\"", "\tenv = \"stg\""},
+		"module が別の env":     {"\tenv    = \"dev\"", "\tenv = \"stg\""},
+		"module に env が無い":   {"\tenv                   = local.env\n", ""},
 		"鍵を引くかを local で決めない": {"= local.ops_ledger_key_lookup", "= true"},
-		"鍵を引くかを渡さない":         {"  ops_ledger_key_lookup = local.ops_ledger_key_lookup\n", ""},
+		"鍵を引くかを渡さない":         {"\tops_ledger_key_lookup = local.ops_ledger_key_lookup\n", ""},
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()

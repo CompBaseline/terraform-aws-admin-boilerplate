@@ -20,6 +20,9 @@ const (
 	identityInput = "/tests/policy-input.tftest.hcl"
 	// patternEnv は、払い出しを持たないことを見る run の見本にする env です。
 	patternEnv = "security"
+
+	deploymentCall = "module.deployment_identity"
+	mainFile       = "/main.tf"
 )
 
 // serviceEnvs は、完成の木で払い出しを始めている env です。
@@ -86,8 +89,8 @@ func placedDifferences(complete, before, after tree, env string) []string {
 	changed := append(slices.Clone(placedChanged), gate)
 	out = append(out, sameSet("段3 が変えるファイル", changed, slices.DeleteFunc(slices.Clone(touched), func(f string) bool { return slices.Contains(placedRegenerated, f) }))...)
 
-	root := "env/" + env + "/identity"
-	special := map[string]bool{root + "/main.tf": true, root + "/imports.tf": true, root + identityTest: true, root + identityInput: true}
+	root := identityRoot(env)
+	special := map[string]bool{root + mainFile: true, root + "/imports.tf": true, root + identityTest: true, root + identityInput: true}
 
 	for _, f := range append(want, gate) {
 		if !special[f] && after[f] != complete[f] {
@@ -106,15 +109,15 @@ func placedDifferences(complete, before, after tree, env string) []string {
 
 // placedRoot は、env の identity root のうち、段3 が完成の木から変えるファイルを照らします。
 func placedRoot(complete, after tree, env string) []string {
-	root := "env/" + env + "/identity"
+	root := identityRoot(env)
 
 	expected := map[string]func(string) (string, error){
-		root + "/main.tf": func(src string) (string, error) { return stagedMain(src, after[identityFile], env) },
+		root + mainFile: func(src string) (string, error) { return stagedMain(src, after[identityFile], env) },
 		root + "/imports.tf": func(src string) (string, error) {
 			return rewrite(src, map[string]string{"variable.import_bootstrap default": "true"})
 		},
 		root + identityTest: func(src string) (string, error) {
-			return stagedTest(src, complete["env/"+patternEnv+"/identity"+identityTest], env)
+			return stagedTest(src, complete[identityRoot(patternEnv)+identityTest], env)
 		},
 		root + identityInput: func(src string) (string, error) { return stagedInput(src, env) },
 	}
@@ -134,7 +137,7 @@ func placedRoot(complete, after tree, env string) []string {
 		}
 	}
 
-	return append(out, ownRootFindings(after[root+"/main.tf"], env)...)
+	return append(out, ownRootFindings(after[root+mainFile], env)...)
 }
 
 // ownRootFindings は、identity root の main.tf が env のものでなければ返します。完成の木が誤っていれば、完成の木との照合は誤りごと通します。
@@ -148,14 +151,14 @@ func ownRootFindings(src, env string) []string {
 		out = append(out, fmt.Sprintf("%s: local.env が %s ではありません（%s）", file, quoted, own))
 	}
 
-	for _, block := range []string{"module.deployment_identity", "module.state_backend"} {
+	for _, block := range []string{deploymentCall, "module.state_backend"} {
 		if got, err := argument(src, block, "env"); err != nil || got != quoted && got != "local.env" {
 			out = append(out, fmt.Sprintf("%s: %s の env が %s ではありません（%s）", file, block, quoted, got))
 		}
 	}
 
 	const lookup = "ops_ledger_key_lookup"
-	if got, err := argument(src, "module.deployment_identity", lookup); env != "log-archive" && (err != nil || got != "local."+lookup) {
+	if got, err := argument(src, deploymentCall, lookup); env != logArchive && (err != nil || got != "local."+lookup) {
 		out = append(out, fmt.Sprintf("%s: module.deployment_identity の %s が、同じ名前の local を読んでいません（%s）", file, lookup, got))
 	}
 
@@ -164,7 +167,7 @@ func ownRootFindings(src, env string) []string {
 
 // stagedMain は、完成の木の main.tf に、段3 で違う値を当てます。admin は、いまの管理アカウントの identity root。
 func stagedMain(src, admin, env string) (string, error) {
-	repository, err := argument(admin, "module.deployment_identity", "github")
+	repository, err := argument(admin, deploymentCall, "github")
 	if err != nil {
 		return "", err
 	}
@@ -177,7 +180,7 @@ func stagedMain(src, admin, env string) (string, error) {
 
 	edits := map[string]string{"module.deployment_identity github": repository}
 
-	if env != "log-archive" {
+	if env != logArchive {
 		edits["locals ops_ledger_key_lookup"] = "false"
 	}
 

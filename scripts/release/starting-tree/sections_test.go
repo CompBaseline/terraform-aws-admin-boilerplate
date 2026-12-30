@@ -321,3 +321,11 @@ func Test_undoneEgress(t *testing.T) {
 	require.ErrorIs(t, undoneEgress(before, complete, "dev", nil), errShape)
 	require.ErrorIs(t, undoneEgress(before, strings.Replace(complete, "sts.test", "x.test", 1), "dev", []string{"aws_ssm_"}), errShape)
 }
+
+func Test_lastPresent(t *testing.T) {
+	t.Parallel()
+
+	units := []unit{{key: "a"}, {key: "b"}, {key: "c"}}
+	assert.Equal(t, 1, lastPresent(units, []unit{{key: "a"}, {key: "b"}, {key: ""}, {key: "x"}}))
+	assert.Equal(t, -1, lastPresent(units, []unit{{key: ""}, {key: "x"}}))
+}

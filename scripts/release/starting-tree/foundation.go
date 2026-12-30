@@ -16,7 +16,10 @@ import (
 )
 
 // stageTwoFirst は、段2 の変更が揃っていないときの所見の終わりに付ける案内です。
-const stageTwoFirst = "。段2 を先に終えてください"
+const (
+	stageTwoFirst   = "。段2 を先に終えてください"
+	missingStageTwo = " がありません" + stageTwoFirst
+)
 
 // foundationChecks は、段3 の前の検査です。段1・段2 の前には無いはずの、立ち上げの間だけのものが、env の分だけ揃っていることを求めます。
 func foundationChecks() []func(*tree, string) ([]string, error) {
@@ -26,16 +29,11 @@ func foundationChecks() []func(*tree, string) ([]string, error) {
 	}
 }
 
-// temporaryProblems は、管理アカウントの identity root の、立ち上げの間だけのものが、env の分だけ1つずつ在ることを確かめます。
-func temporaryProblems(t *tree, env string) ([]string, error) {
-	want := append(temporaryModules(env), "provider の alias "+env, "data."+bootstrapSessionData)
-	for _, name := range bootstrapLocals {
-		want = append(want, "local."+name)
-	}
-
+// temporaryCounts は、管理アカウントの identity root に在る、立ち上げの間だけのものを数えます。
+func temporaryCounts(t *tree) (map[string]int, error) {
 	got := map[string]int{}
 
-	if err := eachBlock(t, []string{path.Clean(adminIdentityDir)}, func(_ string, b *hclsyntax.Block) {
+	err := eachBlock(t, []string{path.Clean(adminIdentityDir)}, func(_ string, b *hclsyntax.Block) {
 		if left := leftover(b); left != "" {
 			got[left]++
 		}
@@ -49,7 +47,20 @@ func temporaryProblems(t *tree, env string) ([]string, error) {
 				got["local."+name]++
 			}
 		}
-	}); err != nil {
+	})
+
+	return got, err
+}
+
+// temporaryProblems は、管理アカウントの identity root の、立ち上げの間だけのものが、env の分だけ1つずつ在ることを確かめます。
+func temporaryProblems(t *tree, env string) ([]string, error) {
+	want := append(temporaryModules(env), "provider の alias "+env, "data."+bootstrapSessionData)
+	for _, name := range bootstrapLocals {
+		want = append(want, "local."+name)
+	}
+
+	got, err := temporaryCounts(t)
+	if err != nil {
 		return nil, err
 	}
 
@@ -69,7 +80,7 @@ func temporaryProblems(t *tree, env string) ([]string, error) {
 
 	for _, f := range []string{bootstrapProvidersTest, bootstrappingPlanFile} {
 		if !t.has(f) {
-			bad = append(bad, f+" がありません"+stageTwoFirst)
+			bad = append(bad, f+missingStageTwo)
 		}
 	}
 
@@ -183,7 +194,7 @@ func markedBranchProblems(t *tree, env string) ([]string, error) {
 	}
 
 	if f := rulesetDir + names[0] + ".json"; !t.has(f) {
-		bad = append(bad, f+" がありません"+stageTwoFirst)
+		bad = append(bad, f+missingStageTwo)
 	}
 
 	return bad, nil
@@ -225,7 +236,7 @@ func namedEnvironmentProblems(t *tree, env string) ([]string, error) {
 			return nil, err
 		}
 
-		if on := slices.ContainsFunc(keys, func(k span) bool { return k.key == bringup.ReviewersKey }); on != slices.Contains(approvers, ids[i]) {
+		if slices.ContainsFunc(keys, func(k span) bool { return k.key == bringup.ReviewersKey }) != slices.Contains(approvers, ids[i]) {
 			bad = append(bad, fmt.Sprintf("%s の %s の行の %s の有無が、立ち上げの間の承認者の組と違います", environmentsFile, ids[i], bringup.ReviewersKey))
 		}
 	}
@@ -248,7 +259,7 @@ func unplacedRootProblems(t *tree, env string) ([]string, error) {
 	}
 
 	if !t.has(workflowDir + gateFile(env)) {
-		bad = append(bad, workflowDir+gateFile(env)+" がありません"+stageTwoFirst)
+		bad = append(bad, workflowDir+gateFile(env)+missingStageTwo)
 	}
 
 	more, err := placedFragments(t, env, slices.DeleteFunc(workflowFiles(env), func(f string) bool { return f == workflowDir+gateFile(env) }))
@@ -340,7 +351,12 @@ func trustProblems(t *tree, env string) ([]string, error) {
 	modules := temporaryModules(env)
 
 	for _, b := range r.body.Blocks {
-		if b.Type != "module" || len(b.Labels) != 1 || !slices.Contains(modules, "module."+b.Labels[0]) {
+		if b.Type != "module" || len(b.Labels) != 1 {
+			continue
+		}
+
+		at := slices.Index(modules, "module."+b.Labels[0])
+		if at < 0 {
 			continue
 		}
 
@@ -348,7 +364,7 @@ func trustProblems(t *tree, env string) ([]string, error) {
 			bad = append(bad, fmt.Sprintf("%s の module.%s が、%s のアカウントの provider を使っていません", adminIdentityDir, b.Labels[0], env))
 		}
 
-		if "module."+b.Labels[0] != modules[1] {
+		if at != 1 {
 			continue
 		}
 

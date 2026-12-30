@@ -466,3 +466,22 @@ func Test_tree_write_created(t *testing.T) {
 		assert.Equal(t, "1", readFile(t, tr.root, "d/e/new"))
 	})
 }
+
+func Test_tree_namesAt(t *testing.T) {
+	t.Parallel()
+
+	tr := opened(t, map[string]string{"a/x": "", "a/b/y": "", "z": ""})
+
+	for at, want := range map[string][]string{"a": {"a/b/y", "a/x"}, "z": {"z"}} {
+		got, err := tr.namesAt(head(t, tr.root), at)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+
+	got, err := tr.namesAt(head(t, tr.root), "none")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	_, err = tr.namesAt(someID, "a")
+	require.Error(t, err)
+}

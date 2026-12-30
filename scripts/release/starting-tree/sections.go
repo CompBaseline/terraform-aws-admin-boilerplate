@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -37,18 +38,7 @@ func insertUnits(src, complete []unit, keys []string) ([]unit, error) {
 			continue
 		}
 
-		at := -1
-
-		for _, b := range slices.Backward(complete[:i]) {
-			if b.key == "" {
-				continue
-			}
-
-			if at = slices.IndexFunc(out, func(o unit) bool { return o.key == b.key }); at >= 0 {
-				break
-			}
-		}
-
+		at := lastPresent(out, complete[:i])
 		if at < 0 {
 			return nil, xerrors.Wrapf(errShape, "%s を差し込む位置が決まりません", u.key)
 		}
@@ -57,6 +47,21 @@ func insertUnits(src, complete []unit, keys []string) ([]unit, error) {
 	}
 
 	return out, nil
+}
+
+// lastPresent は、before の名前の在るかたまりを後ろから見て、最初に units にも在るものの、units での位置を返します。無ければ -1。
+func lastPresent(units, before []unit) int {
+	for _, b := range slices.Backward(before) {
+		if b.key == "" {
+			continue
+		}
+
+		if at := slices.IndexFunc(units, func(o unit) bool { return o.key == b.key }); at >= 0 {
+			return at
+		}
+	}
+
+	return -1
 }
 
 func countUnits(units []unit, key string) int {
@@ -377,10 +382,8 @@ func waiting(src string, names []string) (map[string][]string, error) {
 // placeEnvEgress は、env の root と job の表と、src に無い型の表のすべてを差し込み、仮の形の job の表を完成の形に替えます。足した型の名前も
 // 返します。要るものだけを残すのは、root を読んだ後の dropTypes です。
 func placeEnvEgress(src, complete, env string) (string, []string, error) {
-	for _, s := range []string{src, complete} {
-		if err := checkSections(s); err != nil {
-			return "", nil, err
-		}
+	if err := errors.Join(checkSections(src), checkSections(complete)); err != nil {
+		return "", nil, err
 	}
 
 	head, parts := splitParts(src)

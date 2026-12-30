@@ -77,7 +77,7 @@ func completeFile(t *tree, complete, file string) (string, error) {
 
 // placeModules は、env のアカウントへ入る provider と、そこに土台を作る一時の module、そのテストと期待値、Policy に見せる行を足します。
 func placeModules(t *tree, complete, env string) error {
-	dir := "env/" + env + "/identity/"
+	dir := identityRoot(env)
 
 	member, err := completeFile(t, complete, dir+"main.tf")
 	if err != nil {

@@ -232,6 +232,9 @@ func haveRoots(root string, envs ...string) error {
 	return nil
 }
 
+// identityRoot は、メンバーの env の identity root のディレクトリです。末尾に / を持つ。
+func identityRoot(env string) string { return "env/" + env + "/identity/" }
+
 func rootDirs(env string) []string { return []string{"env/" + env, "env/" + env + "/identity"} }
 
 func hasTerraform(root, dir string) bool {

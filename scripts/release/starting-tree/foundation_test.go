@@ -386,3 +386,17 @@ func Test_squeezed(t *testing.T) {
 	assert.Equal(t, "{aws=aws.dev}", squeezed("{\n  aws = aws.dev\n}"))
 	assert.NotEqual(t, squeezed("{ a = 1 }"), squeezed("{ a = 2 }"))
 }
+
+func Test_temporaryCounts(t *testing.T) {
+	t.Parallel()
+
+	tr, _ := foundedStage(t, "dev", "log-archive")
+	got, err := temporaryCounts(tr)
+	require.NoError(t, err)
+
+	for _, name := range append(temporaryModules("dev"), "data."+bootstrapSessionData, "local."+bootstrapLocals[0]) {
+		assert.Equal(t, 1, got[name], name)
+	}
+
+	assert.Zero(t, got["module.state_backend_stg"])
+}

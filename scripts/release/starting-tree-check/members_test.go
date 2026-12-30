@@ -326,3 +326,9 @@ func Test_attrText(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "module.a.b", attrText(src, bs[0], "from"))
 }
+
+func Test_identityRoot(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "env/dev/identity", identityRoot("dev"))
+}

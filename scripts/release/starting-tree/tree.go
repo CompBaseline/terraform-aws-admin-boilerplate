@@ -316,6 +316,13 @@ func (t *tree) write() (err error) {
 	return nil
 }
 
+// namesAt は、commit の木の、at そのものか at の下のファイルを返します。
+func (t *tree) namesAt(commit, at string) ([]string, error) {
+	out, err := t.git("ls-tree", "-r", "-z", "--name-only", commit, "--", at)
+
+	return split0(out), err
+}
+
 // missingDirs は、足すファイルの親のディレクトリのうち無いものを、浅い順に返します。途中にディレクトリでないもの（リンクを含む）が在れば
 // errShape です。リンクを辿ると、木の外へ書く。
 func (t *tree) missingDirs() ([]string, error) {

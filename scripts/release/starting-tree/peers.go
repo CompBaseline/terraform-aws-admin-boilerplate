@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -65,9 +66,9 @@ func comparePeers(t *tree, files []peerFile, complete, seen string) error {
 
 // in は、f が commit の木に在るかを返します。
 func (f peerFile) in(t *tree, commit string) (bool, error) {
-	out, err := t.git("ls-tree", "-z", "--name-only", commit, "--", f.path)
+	out, err := t.namesAt(commit, f.path)
 
-	return len(split0(out)) == 1, err
+	return len(out) == 1, err
 }
 
 func peerFiles(t *tree, envs []string) ([]peerFile, error) {
@@ -249,12 +250,12 @@ func placedAt(t *tree, commit, env string) (bool, error) {
 	}
 
 	for _, dir := range rootDirs(env) {
-		out, err := t.git("ls-tree", "-z", "--name-only", commit, "--", dir+"/")
+		out, err := t.namesAt(commit, dir)
 		if err != nil {
 			return false, err
 		}
 
-		if !slices.ContainsFunc(split0(out), func(f string) bool { return strings.HasSuffix(f, ".tf") }) {
+		if !slices.ContainsFunc(out, func(f string) bool { return path.Dir(f) == dir && strings.HasSuffix(f, ".tf") }) {
 			return false, nil
 		}
 	}
@@ -283,12 +284,12 @@ func rootPeers(t *tree, complete, seen string, placed []string) ([]peerFile, err
 
 		// seen の後に消したファイルは、完成の木にも、いまの木にも無いことがある。
 		if seen != "" {
-			then, err := t.git("ls-tree", "-r", "-z", "--name-only", seen, "--", dir)
+			then, err := t.namesAt(seen, dir)
 			if err != nil {
 				return nil, err
 			}
 
-			files = append(files, split0(then)...)
+			files = append(files, then...)
 		}
 
 		slices.Sort(files)

@@ -10,9 +10,21 @@ import (
 // 道具の側の一覧を直したら落ちるので、落ちたときに、消えてよいものかを人が決めてから、こちらも直します。
 
 // members は、開始の木にまだ無い env です。
-var members = []string{"security", "log-archive", "dev", "stg", "prd"}
+var members = []string{"security", logArchive, "dev", "stg", "prd"}
 
-const identityDir = "env/admin/identity"
+const (
+	identityDir = "env/admin/identity"
+
+	// 名前の部品。
+	logArchive       = "log-archive"
+	identitySuffix   = "-identity"
+	workloadSuffix   = "-workload"
+	driftPrefix      = "drift-"
+	applyNotifyLabel = "通知の宛先 terraform-apply-"
+)
+
+// identityRoot は、メンバーの env の identity root のディレクトリです。
+func identityRoot(env string) string { return "env/" + env + "/identity" }
 
 // 開始の木に在るものの集合。
 var (
@@ -55,7 +67,7 @@ var (
 
 // 完成の木から消えるもの。
 var (
-	goneRulesets  = []string{"develop", "log-archive", "production", "security", "staging"}
+	goneRulesets  = []string{"develop", logArchive, "production", "security", "staging"}
 	goneChecks    = []string{"terraform-plan-dev", "terraform-plan-log-archive", "terraform-plan-prd", "terraform-plan-security", "terraform-plan-stg"}
 	goneWorkflows = []string{
 		"deploy-gate", "ops-migrate", "terraform-apply", "terraform-lock-hold", "terraform-plan", "terraform-reimport", "terraform-unlock",
@@ -164,7 +176,7 @@ func goneFiles(before tree) []string {
 func goneJobs() map[string][]string {
 	out := map[string][]string{}
 	for _, env := range members {
-		out[driftFile] = append(out[driftFile], "drift-target-"+env, "drift-infra-code-gate-"+env, "drift-"+env+"-identity", "drift-"+env+"-workload")
+		out[driftFile] = append(out[driftFile], "drift-target-"+env, "drift-infra-code-gate-"+env, driftPrefix+env+identitySuffix, driftPrefix+env+workloadSuffix)
 		out[planGateFile] = append(out[planGateFile], "call-terraform-plan-"+env)
 	}
 
@@ -172,14 +184,14 @@ func goneJobs() map[string][]string {
 }
 
 // deployBranchOf は、メンバーの env のデプロイブランチの名前です。
-var deployBranchOf = map[string]string{"security": "security", "log-archive": "log-archive", "dev": "develop", "stg": "staging", "prd": "production"}
+var deployBranchOf = map[string]string{"security": "security", logArchive: logArchive, "dev": "develop", "stg": "staging", "prd": "production"}
 
 // foundationItems は、段2 が env のために足すもののすべてです。名前は presentItems が付けるもの。
 func foundationItems(env string) []string {
 	branch, gate := deployBranchOf[env], workflowDir+"deploy-gate-"+env+".yaml"
 	out := []string{
 		"デプロイブランチ " + branch + "（" + env + "）", rulesetDir + branch + ".json",
-		gate, gate + " の job deploy-source-check-" + env, gate + " の job plan-" + env + "-identity", gate + " の job plan-" + env + "-workload",
+		gate, gate + " の job deploy-source-check-" + env, gate + " の job plan-" + env + identitySuffix, gate + " の job plan-" + env + workloadSuffix,
 	}
 
 	kinds := []string{"plan", "apply", "apply-identity", "unlock", "unlock-identity", "ops-plan", "ops-apply", "ops-verify"}
@@ -203,13 +215,13 @@ func foundationItems(env string) []string {
 func rootItems(env string) []string {
 	gate := workflowDir + "deploy-gate-" + env + ".yaml"
 	out := []string{
-		gate + " の job detect-infra-code", gate + " の job run-plan-" + env + "-identity", gate + " の job run-plan-" + env + "-workload",
-		"mock の plan env/" + env + "/identity",
-		"make ci-reimport-" + env + "-workload", planGateFile + " の job call-terraform-plan-" + env,
+		gate + " の job detect-infra-code", gate + " の job run-plan-" + env + identitySuffix, gate + " の job run-plan-" + env + workloadSuffix,
+		"mock の plan " + identityRoot(env),
+		"make ci-reimport-" + env + workloadSuffix, planGateFile + " の job call-terraform-plan-" + env,
 	}
 
 	// ほかの env の workload root は、mock の plan を持たない。
-	if env == "log-archive" || env == "security" {
+	if env == logArchive || env == "security" {
 		out = append(out, "mock の plan env/"+env)
 	}
 
@@ -224,13 +236,13 @@ func rootItems(env string) []string {
 	for _, root := range []string{"identity", "workload"} {
 		dir := "env/" + env
 		if root == "identity" {
-			dir += "/identity"
+			dir = identityRoot(env)
 		}
 
 		out = append(out,
 			"root "+dir, "egress の root "+dir, "plan の検査 "+env+" の plan-"+env+"-"+root,
 			"Policy の一覧 "+strings.ToUpper(strings.ReplaceAll(env, "-", "_")+"_"+root),
-			"通知の宛先 terraform-apply-"+env+".yaml:notify-success-"+env+"-"+root,
+			applyNotifyLabel+env+".yaml:notify-success-"+env+"-"+root,
 		)
 
 		for _, k := range []string{"plan", "apply", "unlock", "hold", "drift"} {
@@ -238,9 +250,9 @@ func rootItems(env string) []string {
 		}
 	}
 
-	for _, j := range []string{"drift-target-" + env, "drift-infra-code-gate-" + env, "drift-" + env + "-identity", "drift-" + env + "-workload"} {
+	for _, j := range []string{"drift-target-" + env, "drift-infra-code-gate-" + env, driftPrefix + env + identitySuffix, driftPrefix + env + workloadSuffix} {
 		out = append(out, driftFile+" の job "+j, driftFile+" の job report の needs "+j)
 	}
 
-	return append(out, "通知の宛先 terraform-apply-"+env+".yaml:notify-failure", "通知の宛先 terraform-apply-"+env+".yaml:notify-revert")
+	return append(out, applyNotifyLabel+env+".yaml:notify-failure", applyNotifyLabel+env+".yaml:notify-revert")
 }
