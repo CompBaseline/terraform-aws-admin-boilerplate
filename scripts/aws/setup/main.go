@@ -166,6 +166,8 @@
 //	                         滞りの alarm、GuardDuty の書き手を渡せば GuardDuty の受けの Bucket の同じ行と、detector のリージョン
 //	                         ごとの folder（-usecase は保管庫を呼ぶ workload root の env/log-archive。Bucket Policy の文はその
 //	                         module の source の2つの policy.tf から読む）
+//	                         組織の立ち上げの途中の木では、この入口と audit-writer-check は、その段に在るものだけを見て、確かめて
+//	                         いないものを最後に並べる（lib/auditstage）
 //	audit-describe-key-check 書き手の前の確認: 組織の管理アカウントの資格情報で、log-archive の証跡の鍵の DescribeKey が alias の
 //	                         ARN では通り、key の ARN では拒まれる
 //	audit-writer-check       書き手の後の確認: log-archive の資格情報で、組織の trail が配信した object の保持が既定の保持
@@ -231,6 +233,7 @@ import (
 
 	"golang.org/x/term"
 
+	"scripts/lib/auditstage"
 	"scripts/lib/xerrors"
 )
 
@@ -976,7 +979,7 @@ func exitCode(err error) int {
 	case xerrors.Is(err, errProbeCleanup):
 		return 2
 	case xerrors.Is(err, errNG), xerrors.Is(err, errPrecondition), xerrors.Is(err, errEmailInUse), xerrors.Is(err, errEmailChangeNeedsUpdate),
-		xerrors.Is(err, errAccountName), xerrors.Is(err, errOUNotFound), xerrors.Is(err, errNoRoot):
+		xerrors.Is(err, errAccountName), xerrors.Is(err, errOUNotFound), xerrors.Is(err, errNoRoot), xerrors.Is(err, auditstage.ErrStage), xerrors.Is(err, errNoWriterYet):
 		return 1
 	default:
 		return 2
