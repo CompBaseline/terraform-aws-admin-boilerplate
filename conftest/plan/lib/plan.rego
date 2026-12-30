@@ -35,7 +35,7 @@ owned_document(type, arg, address) if {
 	strip_index(address) in addresses
 }
 
-# 組織を新しく作るときだけ書く信頼アクセス（organization-baseline/ADR-0001 決定5）。作り直し・取り込みの後の更新・ほかの root・
+# 組織を新しく作るときだけ書く信頼アクセス（organization-baseline/ADR-0001 決定5）。置換・取り込みの後の更新・ほかの root・
 # ほかの主体へ広がらないように、条件を宣言で緩められない形にする。
 created_access_principals := {"guardduty.amazonaws.com", "inspector2.amazonaws.com"}
 
