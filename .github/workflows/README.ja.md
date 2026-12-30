@@ -1086,7 +1086,9 @@ Actions は、状態検査関数を含まない `if:` へ暗黙の `success() &&
 `always()` を持つので check は赤くなる。**理由の読めない赤は、どちらの半分よりも悪い。**
 条件には `always()` か `cancelled()` が要る。`failure()` は資格を持たない —— cancel された job で
 false になる。コメントする job が `needs` でほかの job を待つなら、その job の `if:` も同じである。
-無ければ、待つ job の失敗がコメントごと skip させる。
+無ければ、待つ job の失敗がコメントごと skip させる。条件の残りが、それを打ち消してもいけない:
+`always() && !cancelled()` は、打ち切られたどの job でも false になる。検査が読む項は決まっていて、ほかの項は落とす
+（一覧は [scripts/README.md](../../scripts/README.md) の `actions-cutoff-lint/` の行）。
 
 **body ファイルの不在は、ステップの失敗ではなく打ち切りとして報告する。** 早くに打ち切られた job は
 ファイルを書くステップまで到達しないので、不在はまさにコメントが生き延びるべき場合の通常の形である。
