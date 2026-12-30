@@ -252,6 +252,19 @@ run "name_completed_as_reserved_prefix_amzn_s3_demo" {
   expect_failures = [var.name]
 }
 
+run "name_near_reserved_prefix_sthree" {
+  command = plan
+
+  variables {
+    name = "sthree2"
+  }
+
+  assert {
+    condition     = output.bucket_name == "sthree2-123456789012-ap-northeast-1-an"
+    error_message = "予約された接頭辞に近いだけの name が拒まれています。"
+  }
+}
+
 run "name_reserved_string_not_prefix" {
   command = plan
 

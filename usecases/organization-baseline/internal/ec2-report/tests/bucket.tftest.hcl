@@ -190,3 +190,22 @@ run "lifecycle_filter" {
     error_message = "lifecycle の規則の filter が、tag と and の無い1つの filter になっていません。"
   }
 }
+
+run "rejects_project_completed_as_sthree" {
+  command = plan
+  variables {
+    project = "sthree"
+  }
+  expect_failures = [var.project]
+}
+
+run "accepts_project_near_sthree" {
+  command = plan
+  variables {
+    project = "sthree2"
+  }
+  assert {
+    condition     = startswith(aws_s3_bucket.this.bucket, "sthree2-")
+    error_message = "予約された接頭辞に近いだけの project が拒まれています。"
+  }
+}
