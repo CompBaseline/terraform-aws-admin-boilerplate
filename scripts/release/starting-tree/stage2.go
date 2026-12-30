@@ -74,7 +74,6 @@ func unconfirmed(w io.Writer, env, branch string) {
 `, env, branch)
 }
 
-// completeFile は、完成の木の file の中身です。
 func completeFile(t *tree, complete, file string) (string, error) {
 	return t.git("show", complete+":"+file)
 }

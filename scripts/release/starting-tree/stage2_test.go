@@ -86,7 +86,6 @@ func openedRepo(t *testing.T, env, keep string) (root, complete string) {
 	return root, complete
 }
 
-// placedFile は、木が書こうとしている file の中身です。
 func placedFile(t *testing.T, tr *tree, file string) string {
 	t.Helper()
 

@@ -91,7 +91,6 @@ func managementID(blocks hclsyntax.Blocks) (string, error) {
 	return id, nil
 }
 
-// memberAccount は、env のアカウントの resource のアドレスです。
 func memberAccount(env string) string {
 	return fmt.Sprintf("module.organization_baseline.module.organization.aws_organizations_account.this[%q]", env)
 }

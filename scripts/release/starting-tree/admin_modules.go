@@ -268,7 +268,6 @@ func argText(rule argRule, complete rootSource, a *hclsyntax.Attribute, current 
 	return "", xerrors.Wrapf(errShape, "%s は書かない引数です", a.Name)
 }
 
-// identifier は、env を Terraform の識別子にします。
 func identifier(env string) string { return strings.ReplaceAll(env, "-", "_") }
 
 // temporaryLocals は、立ち上げの間だけの module が読む local を作ります。
