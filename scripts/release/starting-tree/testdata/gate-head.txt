@@ -1,0 +1,10 @@
+on: {}
+jobs:
+  deploy-source-check-dev:
+    runs-on: x
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: c
+

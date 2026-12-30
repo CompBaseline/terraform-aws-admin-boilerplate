@@ -26,6 +26,14 @@ const lineErrFormat = "%s: %v"
 type analyzer struct {
 	exp  *expander
 	memo map[string]*needs
+	// walked は、展開した起動を、子の make と検査の組の子も含めて、展開した順に持ちます。
+	walked []walkedMake
+}
+
+// walkedMake は、展開した起動1つと、その recipe の行です。
+type walkedMake struct {
+	Inv   makeInvocation
+	Lines []string
 }
 
 func newAnalyzer(exp *expander) *analyzer {
@@ -57,6 +65,7 @@ func (a *analyzer) walk(ctx context.Context, inv makeInvocation, depth int) (*ne
 	if err != nil {
 		return nil, err
 	}
+	a.walked = append(a.walked, walkedMake{Inv: inv, Lines: x.Lines})
 	n := newNeeds()
 	lines := map[string]bool{}
 	for _, l := range x.Lines {

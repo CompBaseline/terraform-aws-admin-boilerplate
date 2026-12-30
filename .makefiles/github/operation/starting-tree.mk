@@ -18,12 +18,14 @@ setup-starting-tree:
 	@$(call RUN_SCRIPT,release/starting-tree,apply$(if $(DRY_RUN), -dry-run,))
 	@$(if $(DRY_RUN),,$(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED))
 
-.PHONY: setup-member-tree ## 開始の木か途中の木に、メンバーのアカウントの環境（ENV=<env>）を1つ足す段（STAGE=1）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。完成の木が履歴に無ければ COMPLETE=<commit> で渡す
+.PHONY: setup-member-tree ## 開始の木か途中の木に、メンバーのアカウントの環境（ENV=<env>）を1つ足す段（STAGE=1 か 2）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。段2 は、出した条件を確かめた後に CONFIRMED=1 で作る。完成の木が履歴に無ければ COMPLETE=<commit>、先に在る env のファイルの変更を見終えたら SEEN=<commit> で渡す
 setup-member-tree: export MEMBER_TREE_ENV = $(call literal_value,ENV)
 setup-member-tree: export MEMBER_TREE_STAGE = $(call literal_value,STAGE)
 setup-member-tree: export MEMBER_TREE_COMPLETE = $(call literal_value,COMPLETE)
+setup-member-tree: export MEMBER_TREE_SEEN = $(call literal_value,SEEN)
 setup-member-tree:
-	@$(call RUN_SCRIPT,release/starting-tree,"$$@") starting-tree stage -env "$$MEMBER_TREE_ENV" -stage "$$MEMBER_TREE_STAGE" -complete "$$MEMBER_TREE_COMPLETE"$(if $(DRY_RUN), -dry-run,)
+	@$(call RUN_SCRIPT,release/starting-tree,"$$@") starting-tree stage -env "$$MEMBER_TREE_ENV" -stage "$$MEMBER_TREE_STAGE" -complete "$$MEMBER_TREE_COMPLETE" -seen "$$MEMBER_TREE_SEEN"$(if $(filter 1,$(CONFIRMED)), -confirmed,)$(if $(DRY_RUN), -dry-run,)
+	@$(if $(filter 2,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env/admin/identity && $(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
 
 .PHONY: starting-tree-placed ## [CI] 完成の木から、メンバーの環境（KEEP=<env,...>。空なら無し）を置き終えた途中の木を作って、生成物を作り直す。段の検査の入力に使う
 starting-tree-placed: export STARTING_TREE_KEEP = $(call literal_value,KEEP)

@@ -185,7 +185,7 @@ Checks for workflows and actions, commit messages, the egress SSOT, pinning of a
 | `actions-shellcheck` | composite action の run: を検査 |
 | `base-branch` | 最新のリリースラインのブランチ名を1行で出力する（線の形は branches.json） |
 | `check-callers-apply` | 検査の宣言（checks.json）から、検査を呼ぶ workflow（手動の検証ほか）の呼び出しの job を印の間へ書く |
-| `check-paths-apply` | 検査の宣言のうち paths を導く検査（terraform-gates）の scripts/lib の部分を、道具の import の閉包から導いて書く |
+| `check-paths-apply` | 検査の宣言のうち paths を導く検査の、Terraform の木の拡張子の glob と scripts/lib の部分を導いて書く |
 | `check-paths-lint` | 検査の宣言の paths が、道具の外の走査器が読む入力を覆い、空の paths が常に走らせる理由を持ち、導く検査の paths が導いたものと一致することを検査（ADR-0603 決定17） |
 | `check-triggers-apply` | 検査の宣言（checks.json）と分岐の宣言（branches.json）から、各検査の workflow の起動条件・題・concurrency を印の間へ書く |
 | `check-triggers-check` | 各検査の workflow の起動条件・題・concurrency が、宣言から生成したものと一致することを検査 |
@@ -197,7 +197,7 @@ Checks for workflows and actions, commit messages, the egress SSOT, pinning of a
 | `egress-apply` | .github/egress.toml を各 job の先頭の bullfrog の step の三つ組へ反映 |
 | `egress-check` | bullfrog の step の三つ組が SSOT と生成の形どおりで、status の関数を持つ step の if: が bullfrog の成功で始まるか検証（書き換えなし・CI/hook用） |
 | `go-modules-lint` | Go のモジュールの取得が go-modules の action を通り、復元した cache を go.sum と突き合わせることを検査 |
-| `job-tools-lint` | job の make の入口が起動する道具を、その job の前の step が供給しているかを検査（.github/job-tools.json） |
+| `job-tools-lint` | job の make の入口が起動する道具を、その job の前の step が供給しているかと、paths を導く検査の paths が make の展開の使うものを持つかを検査（.github/job-tools.json） |
 | `notify-channel-lint` | notify.yaml を呼ぶ job が、宣言した系統の secret を渡しているか検査 |
 | `oidc-job-lint` | OIDC で role を assume する job の environment・役割・起動条件を検査 |
 | `pin-actions-apply` | lockfile を元に uses: を SHA へ固定 |
@@ -249,7 +249,7 @@ The target itself disappears in that commit, because the language is chosen once
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
 | `sample-remove-paths-apply` | 取り除いた後の木を検査する検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
 | `sample-remove-remaining` | [CI] 残っているサンプルと費用の掛かる道具のパスと、一方だけを取り除いて確かめる区分を、GITHUB_OUTPUT の行の形で出す |
-| `setup-member-tree` | 開始の木か途中の木に、メンバーのアカウントの環境（ENV=&lt;env&gt;）を1つ足す段（STAGE=1）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt; で渡す |
+| `setup-member-tree` | 開始の木か途中の木に、メンバーのアカウントの環境（ENV=&lt;env&gt;）を1つ足す段（STAGE=1 か 2）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。段2 は、出した条件を確かめた後に CONFIRMED=1 で作る。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt;、先に在る env のファイルの変更を見終えたら SEEN=&lt;commit&gt; で渡す |
 | `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。commit はしない。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |

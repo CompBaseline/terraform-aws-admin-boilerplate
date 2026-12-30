@@ -112,6 +112,7 @@
     "scripts/lib/branchdecl/**",
     "scripts/lib/checkcallers/**",
     "scripts/lib/checksdecl/**",
+    "scripts/lib/checktriggers/**",
     "scripts/lib/doclang/doclang.go",
     "scripts/lib/gitenv/**",
     "scripts/lib/goimports/**",

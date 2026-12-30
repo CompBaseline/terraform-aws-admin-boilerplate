@@ -33,6 +33,13 @@ func Test_part_setList(t *testing.T) {
 		assert.Equal(t, `jobs = ["b"]`, p.body[0])
 		require.ErrorIs(t, p.setList("hosts", nil), errShape)
 	})
+
+	t.Run("空の一覧は [] と書く", func(t *testing.T) {
+		t.Parallel()
+		p := part{body: []string{`classes = ["a"]`}}
+		require.NoError(t, p.setList("classes", nil))
+		assert.Equal(t, `classes = []`, p.body[0])
+	})
 }
 
 func Test_tree_goneJob(t *testing.T) {

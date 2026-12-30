@@ -155,6 +155,7 @@ type runFacts struct {
 	uses   []string
 	usesGo bool
 	usesMk bool
+	runs   []string
 }
 
 // scalar は、node が文字列のスカラーならその値を返します。欄が無ければ空、文字列でなければ ErrCoverage。
@@ -196,6 +197,9 @@ func readSteps(f string, steps []step, jobUses []*yaml.Node) (runFacts, error) {
 		run, err := scalar(f, &st.Run, "run")
 		if err != nil {
 			return facts, err
+		}
+		if run != "" {
+			facts.runs = append(facts.runs, run)
 		}
 		for _, line := range strings.Split(run, "\n") {
 			if l := strings.TrimSpace(line); !strings.HasPrefix(l, "#") && makeRun.MatchString(l) {
@@ -242,19 +246,20 @@ func readRunFile(repo, f string, isWorkflow bool) (runFacts, error) {
 // fileErrFormat は、読めない定義のファイルの名前と原因を並べる形です。
 const fileErrFormat = "%s: %v"
 
-// runFile は、RunInputs が読む定義1つです。
 type runFile struct {
 	file       string
 	isWorkflow bool
 }
 
-// runWalk は、RunInputs が定義を辿る途中の状態です。ps は集めた入力の path、seen は辿った呼び先、queue はまだ読んでいない定義。
+// runWalk の ps は、検査の入力として集めた path です。
 type runWalk struct {
-	repo                       string
-	ps                         []string
-	seen                       map[string]bool
-	queue                      []runFile
-	usesMise, usesGo, usesMake bool
+	repo  string
+	ps    []string
+	seen  map[string]bool
+	queue []runFile
+	// skip は、呼ぶ側の workflow ごとの、辿らない workflow の名前。
+	skip             map[string][]string
+	usesMise, usesGo bool
 }
 
 // visit は、定義が呼ぶリポジトリの中の呼び先 u を入力に加え、まだ辿っていなければ読む定義に積みます。action の定義
@@ -284,40 +289,97 @@ func (w *runWalk) visit(u string) error {
 	return nil
 }
 
-// RunInputs は、workflow（.github/workflows の下の名前）が走らせる検査の、道具の外側の入力を返します。検査の宣言
-// （gatePaths）、workflow 自身、step が呼ぶリポジトリの中の action と job が呼ぶ再利用の workflow（入れ子も辿る）、どれかが
-// make を起動するなら make の定義（makePaths）、setup-mise を呼ぶなら版の宣言（mise.toml・mise.lock）、go-modules か
-// actions/setup-go を呼ぶなら scripts/go.mod・scripts/go.sum を返す。定義を読めないか、YAML として解釈できないか、
+// visitAll は、定義 file の呼び先 uses を、skip のものを除いて順に [runWalk.visit] します。
+func (w *runWalk) visitAll(file string, uses []string) error {
+	for _, u := range uses {
+		if strings.HasPrefix(u, ".github/workflows/") && slices.Contains(w.skip[file], path.Base(u)) {
+			continue
+		}
+		if err := w.visit(u); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RunFile は、検査の workflow から辿った workflow か composite action の定義1つです。Runs は step の run の本文、UsesMake は
+// そのどれかが make を起動するか。
+type RunFile struct {
+	File     string
+	Runs     []string
+	UsesMake bool
+}
+
+// Run は、workflow から辿った定義と、道具の外側の入力です。Files の先頭は workflow 自身。
+type Run struct {
+	Files  []RunFile
+	inputs []string
+}
+
+// Inputs は、make の定義を除いた、道具の外側の入力を返します。
+func (r Run) Inputs() []Input { return PathInputs(r.inputs...) }
+
+// UsesMake は、辿った定義のどれかが make を起動するかを返します。
+func (r Run) UsesMake() bool {
+	return slices.ContainsFunc(r.Files, func(f RunFile) bool { return f.UsesMake })
+}
+
+// Caller は、検査の workflow を job として呼ぶ workflow です。Skip は、Workflow が呼んでも辿らない workflow の名前（ほかの検査のもの）。
+type Caller struct {
+	Workflow string
+	Skip     []string
+}
+
+// WalkRun は、workflow（.github/workflows の下の名前）と、その step が呼ぶリポジトリの中の action と job が呼ぶ再利用の workflow を、
+// 入れ子も辿って読みます。入力は、検査の宣言（gatePaths）、辿った定義、setup-mise を呼ぶなら版の宣言（mise.toml・mise.lock）、
+// go-modules か actions/setup-go を呼ぶなら scripts/go.mod・scripts/go.sum。定義を読めないか、YAML として解釈できないか、
 // workflow が job を持たないか、uses と run が文字列でなければ ErrCoverage —— 読む入力を決められないまま覆いを確かめない。
-func RunInputs(repo, workflow string) ([]Input, error) {
+// callers は、workflow を job として呼ぶ workflow です。同じように辿る。
+func WalkRun(repo, workflow string, callers ...Caller) (Run, error) {
 	wf := path.Join(".github/workflows", workflow)
 	w := &runWalk{repo: repo, ps: slices.Concat(gatePaths, []string{wf}), seen: map[string]bool{wf: true}, queue: []runFile{{wf, true}}}
+	w.skip = map[string][]string{}
+	for _, c := range callers {
+		f := path.Join(".github/workflows", c.Workflow)
+		w.skip[f] = c.Skip
+		w.ps = append(w.ps, f)
+		w.seen[f] = true
+		w.queue = append(w.queue, runFile{f, true})
+	}
+	var out Run
 	for len(w.queue) > 0 {
 		it := w.queue[0]
 		w.queue = w.queue[1:]
 		facts, err := readRunFile(repo, it.file, it.isWorkflow)
 		if err != nil {
-			return nil, err
+			return Run{}, err
 		}
 		w.usesGo = w.usesGo || facts.usesGo
-		w.usesMake = w.usesMake || facts.usesMk
-		for _, u := range facts.uses {
-			if err := w.visit(u); err != nil {
-				return nil, err
-			}
+		out.Files = append(out.Files, RunFile{File: it.file, Runs: facts.runs, UsesMake: facts.usesMk})
+		if err := w.visitAll(it.file, facts.uses); err != nil {
+			return Run{}, err
 		}
 	}
-	ps := w.ps
-	if w.usesMake {
-		ps = append(ps, makePaths...)
-	}
 	if w.usesMise {
-		ps = append(ps, "mise.toml", "mise.lock")
+		w.ps = append(w.ps, "mise.toml", "mise.lock")
 	}
 	if w.usesGo {
-		ps = append(ps, "scripts/go.mod", "scripts/go.sum")
+		w.ps = append(w.ps, "scripts/go.mod", "scripts/go.sum")
 	}
-	return PathInputs(ps...), nil
+	out.inputs = w.ps
+	return out, nil
+}
+
+// RunInputs は、[WalkRun] の入力に、どれかの定義が make を起動するなら make の定義の全体（makePaths）を足して返します。
+func RunInputs(repo, workflow string) ([]Input, error) {
+	r, err := WalkRun(repo, workflow)
+	if err != nil {
+		return nil, err
+	}
+	if !r.UsesMake() {
+		return r.Inputs(), nil
+	}
+	return append(r.Inputs(), PathInputs(makePaths...)...), nil
 }
 
 // actionFile は、action のディレクトリ dir の定義ファイル（action.yaml か action.yml）の path を返します。

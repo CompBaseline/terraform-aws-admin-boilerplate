@@ -176,17 +176,18 @@ those three lines changed. On that state the workflow runs `terraform test` and 
 the Rego tests, and the Policies on the plans. The values are then put back, the step fails unless the tree equals the one before, and the Policies run on the plans again. These
 Policies are the `plan.env_*` packages; `PLAN-SBW-13` and `PLAN-KMS-17`, which judge the bootstrap executor on a real plan of the root, are held here by their Rego tests only.
 
-The jobs `member-declarations` and `member-policy` check the tree of stage 1, the change that `make setup-member-tree` makes to open the account of one member env.
-They run for two envs: `log-archive`, the first one, on the starting tree, and `prd`, on a tree where `log-archive`, `dev` and `stg` are already in place. Each makes that input
+The jobs `member-declarations` and `member-policy` check the trees of the stages that `make setup-member-tree` makes: stage 1 opens the account of one member env, and stage 2 adds its foundation and the declarations of its deploy branch.
+Stage 1 runs for two envs: `log-archive`, the first one, on the starting tree, and `prd`, on a tree where `log-archive`, `dev` and `stg` are already in place. Each makes that input
 with `make starting-tree-placed`, commits it in the runner only, and fails unless the changed lines are, word for word, the lines of stage 1 for that env. `member-declarations` runs the same checks and Go tests as
 `declarations`, and `member-policy` runs `terraform validate`, `terraform test` and the comparison with the expected plan on `env/admin/identity`, and the Policies on the plans of every identity root in place and of the workload roots that `env_mock_roots` of `conftest/plan/decl.json` lists.
-The Rego tests run only on the tree for `prd` (`make tf-policy`), because no other job runs them on a `decl.json` with member envs in place. The tree for `log-archive` runs `make tf-policy-eval`, without them: stage 1 changes nothing under `conftest/`,
+Stage 2 runs for all five member envs, each on the tree where the envs before it are in place, after stage 1 of the same env. `member-declarations` fails unless the changed files, and the lines that disappear, are exactly those of the list in the workflow; the added lines are read by the other checks.
+The Rego tests run on every tree of stage 2 and on the stage 1 tree for `prd` (`make tf-policy`), because no other job runs them on a `decl.json` with the rows of a member env. The stage 1 tree for `log-archive` runs `make tf-policy-eval`, without them: stage 1 changes nothing under `conftest/`,
 which the comparison of the changed files enforces, and the job `policy` runs them on the starting tree. The `decl.json` there differs in one line, the name in `bootstrap_executor_user_name`, so a Rego test that fails only without that name on this tree is not noticed.
 
 `starting-tree.yaml` is not required (`required: false` in `checks.json`), because it repeats the longest checks on a second tree. This gives up three things.
 
 - **It does not stop a merge.** On a Pull Request where it ran, do not merge until it has completed with success on the last head. `make ci-verdict` does not read it, so look at it separately
-- **It runs only for the paths in `checks.json`.** A change to a use case or a Policy that breaks only the starting tree is not noticed on its Pull Request. The same holds for a Rego test that reads a real value of `conftest/plan/decl.json`: it passes there and fails here, at the next run. `workflow_dispatch` runs it on any ref
+- **It runs only for the paths in `checks.json`.** A change to a use case or a Policy that breaks only the starting tree is not noticed on its Pull Request. The same holds for a Rego test that reads a real value of `conftest/plan/decl.json`: it passes there and fails here, at the next run. The same holds for a change to a file that stage 2 copies from the complete tree (`deploy-gate-<env>.yaml`, the rulesets, `branches.json`, `environments.json`, `egress.toml`). Where the shape of one of them is not what the tool knows, the tool stops without writing, except for a ruleset, which it copies as it is and which fails only when the generated files are made again. `workflow_dispatch` runs it on any ref
 - **The Rego tests do not run on the starting tree without those values.** They run on the starting tree with the values, and on the complete tree without them
 
 ### Path to deploy branches
@@ -1144,7 +1145,7 @@ yet gets 15 minutes.
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | No measurement of a completed run (new). On the removed tree, runs the four Security tools in sequence in one job (`make iac-scan`) <!-- remover:line --> |
 | `iac-scan.yaml:iac-scan` | 40 | Runs Checkov, KICS and Semgrep in sequence. Computed as for `tf-lint` (4.4 + 2.8 + 3.2 minutes, margin 15 / 4.4). Each scan step is limited to 10 minutes, which leaves the rest of the job time to report |
 | `cooldown.yaml:cooldown` | 20 | Checks the tool versions and the Go modules in sequence. Computed as for `tf-lint` (2.1 + 2.0 minutes, margin 10 / 2.1) |
-| `starting-tree.yaml:declarations`, `starting-tree.yaml:terraform`, `starting-tree.yaml:policy`, `starting-tree.yaml:member-declarations`, `starting-tree.yaml:member-policy` | 45 | No measurement of a completed run (new). Each makes the starting tree or the tree of stage 1 and then runs, on the roots that tree has instead of all, the scope of the checks that have 45 on the complete tree |
+| `starting-tree.yaml:declarations`, `starting-tree.yaml:terraform`, `starting-tree.yaml:policy`, `starting-tree.yaml:member-declarations`, `starting-tree.yaml:member-policy` | 45 | No measurement of a completed run (new). Each makes the starting tree or the tree of a stage and then runs, on the roots that tree has instead of all, the scope of the checks that have 45 on the complete tree |
 | `trivy-secret.yaml:trivy-secret` | 15 | No measurable completed run (new) |
 | `image-scan.yaml:scan` | 45 | No measurable completed run (new). The go_tools stage installs nearly 20 tools with mise before building the image |
 | `image-scan.yaml:upload` | 10 | No measurable completed run (new). Only uploads SARIF |

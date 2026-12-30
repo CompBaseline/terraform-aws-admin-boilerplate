@@ -1511,9 +1511,14 @@ bootstrap_statement := json.patch(named_deleter, [
 	{"op": "replace", "path": "/Principal/AWS", "value": [bootstrap_user_arn]},
 ])
 
-# 宣言 executor と、root の plan のファイル名 file で評価した結果。
+# 宣言 executor と、root の plan のファイル名 file で評価した結果。立ち上げの段2 の木は、管理アカウントの identity root の instance も
+# 宣言し、その Key Policy を入力に求めるので、instance は reference の行だけにする。
 executor_found(executor, file, rcs) := found if {
-	found := p.deny with input as [plan_file(file, rcs)] with data.policy_plan.bootstrap_executor_user_name as executor
+	d := json.patch(data.policy_plan, [
+		{"op": "add", "path": "/bootstrap_executor_user_name", "value": executor},
+		{"op": "replace", "path": "/state_backend/instances", "value": object.filter(data.policy_plan.state_backend.instances, {"state-backend"})},
+	])
+	found := p.deny with input as [plan_file(file, rcs)] with data.policy_plan as d
 }
 
 executor_named(executor, statements) := executor_found(executor, "input/admin-identity.json", [key_policy([root, via_s3]), created_key_policy(named, statements)])

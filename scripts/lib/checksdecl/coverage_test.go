@@ -123,6 +123,71 @@ func TestCoverageError(t *testing.T) {
 	})
 }
 
+func TestWalkRun(t *testing.T) {
+	t.Parallel()
+
+	t.Run("辿った定義ごとの run と make の起動を、workflow を先頭に返す", func(t *testing.T) {
+		t.Parallel()
+		repo := writeRepo(t, map[string]string{
+			".github/workflows/x.yaml":     "jobs:\n  a:\n    steps:\n      - run: echo x\n      - uses: ./.github/actions/a\n",
+			".github/actions/a/action.yml": "runs:\n  steps:\n    - run: make y\n",
+		})
+		got, err := WalkRun(repo, "x.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, []RunFile{
+			{File: ".github/workflows/x.yaml", Runs: []string{"echo x"}},
+			{File: ".github/actions/a/action.yml", Runs: []string{"make y"}, UsesMake: true},
+		}, got.Files)
+	})
+
+	t.Run("呼ぶ側の workflow も辿り、Skip の workflow だけを辿らない", func(t *testing.T) {
+		t.Parallel()
+		repo := writeRepo(t, map[string]string{
+			".github/workflows/x.yaml":      "jobs:\n  a:\n    uses: ./.github/workflows/in.yaml\n",
+			".github/workflows/in.yaml":     "jobs:\n  a:\n    steps:\n      - run: echo in\n",
+			".github/workflows/p.yaml":      "jobs:\n  a:\n    steps:\n      - run: make p\n      - uses: ./.github/actions/a\n  x:\n    uses: ./.github/workflows/x.yaml\n  o:\n    uses: ./.github/workflows/other.yaml\n  d:\n    uses: ./.github/workflows/detect.yaml\n",
+			".github/workflows/detect.yaml": "jobs:\n  a:\n    steps:\n      - run: echo d\n",
+			".github/actions/a/action.yml":  "runs:\n  steps: []\n",
+		})
+		got, err := WalkRun(repo, "x.yaml", Caller{Workflow: "p.yaml", Skip: []string{"x.yaml", "other.yaml"}})
+		require.NoError(t, err)
+		files := make([]string, 0, len(got.Files))
+		for _, f := range got.Files {
+			files = append(files, f.File)
+		}
+		assert.ElementsMatch(t, []string{".github/workflows/x.yaml", ".github/workflows/p.yaml", ".github/workflows/in.yaml", ".github/actions/a/action.yml", ".github/workflows/detect.yaml"}, files)
+		assert.Contains(t, got.Inputs(), PathInput(".github/workflows/p.yaml"))
+	})
+
+	t.Run("workflow を読めなければ ErrCoverage", func(t *testing.T) {
+		t.Parallel()
+		_, err := WalkRun(t.TempDir(), "x.yaml")
+		require.ErrorIs(t, err, ErrCoverage)
+	})
+}
+
+func TestRun_Inputs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("make を起動しても、make の定義を含めない", func(t *testing.T) {
+		t.Parallel()
+		repo := writeRepo(t, map[string]string{".github/workflows/x.yaml": "jobs:\n  a:\n    steps:\n      - run: make x\n"})
+		r, err := WalkRun(repo, "x.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, PathInputs(File, ".github/workflows/x.yaml"), r.Inputs())
+	})
+}
+
+func TestRun_UsesMake(t *testing.T) {
+	t.Parallel()
+
+	t.Run("どれか1つの定義が make を起動すれば真", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, Run{Files: []RunFile{{}, {UsesMake: true}}}.UsesMake())
+		assert.False(t, Run{Files: []RunFile{{}}}.UsesMake())
+	})
+}
+
 func TestRunInputs(t *testing.T) {
 	t.Parallel()
 
@@ -139,7 +204,7 @@ func TestRunInputs(t *testing.T) {
 		assert.Equal(t, PathInputs(
 			File, ".github/workflows/x.yaml",
 			".github/actions/setup-mise/", ".github/actions/upsert-pr-comment/", ".github/actions/go-modules/",
-			"Makefile", ".makefiles/", "mise.toml", "mise.lock", "scripts/go.mod", "scripts/go.sum",
+			"mise.toml", "mise.lock", "scripts/go.mod", "scripts/go.sum", "Makefile", ".makefiles/",
 		), got)
 	})
 
@@ -407,7 +472,7 @@ func Test_readSteps(t *testing.T) {
 		{Run: str("echo a\n# make b\nmake c")},
 	}, []*yaml.Node{&job})
 	require.NoError(t, err)
-	assert.Equal(t, runFacts{uses: []string{".github/workflows/y.yaml", ".github/actions/a"}, usesGo: true, usesMk: true}, got)
+	assert.Equal(t, runFacts{uses: []string{".github/workflows/y.yaml", ".github/actions/a"}, usesGo: true, usesMk: true, runs: []string{"echo a\n# make b\nmake c"}}, got)
 
 	got, err = readSteps("f", []step{{Run: str("# make b\necho remake")}}, nil)
 	require.NoError(t, err)
@@ -498,5 +563,24 @@ func Test_runWalk_visit(t *testing.T) {
 		err := newWalk(t.TempDir()).visit(".github/actions/missing")
 		require.ErrorIs(t, err, ErrCoverage)
 		assert.Contains(t, err.Error(), ".github/actions/missing")
+	})
+}
+
+func Test_runWalk_visitAll(t *testing.T) {
+	t.Parallel()
+
+	t.Run("skip は、名指した定義からの呼び出しだけを除く", func(t *testing.T) {
+		t.Parallel()
+		w := &runWalk{seen: map[string]bool{}, skip: map[string][]string{"p.yaml": {"x.yaml"}}}
+		require.NoError(t, w.visitAll("p.yaml", []string{".github/workflows/x.yaml", ".github/workflows/y.yaml"}))
+		assert.Equal(t, []string{".github/workflows/y.yaml"}, w.ps)
+		require.NoError(t, w.visitAll("q.yaml", []string{".github/workflows/x.yaml"}))
+		assert.Equal(t, []string{".github/workflows/y.yaml", ".github/workflows/x.yaml"}, w.ps)
+	})
+
+	t.Run("定義の無い action は ErrCoverage", func(t *testing.T) {
+		t.Parallel()
+		w := &runWalk{repo: t.TempDir(), seen: map[string]bool{}}
+		require.ErrorIs(t, w.visitAll("p.yaml", []string{".github/actions/none"}), ErrCoverage)
 	})
 }
