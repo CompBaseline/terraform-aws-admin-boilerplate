@@ -13,6 +13,13 @@ define SETUP_SECTOOL_RUN
 @set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); region=$$($(call TF_LOCAL,region "$(TF_BASE)/env/security")); env $$unset_env AWS_PROFILE="$$SETUP_PROFILE" AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -region "$$region" -usecase "$(SETUP_SECTOOL_USECASE)"$(2)
 endef
 
+# security の root がまだ無いうちにも打つので、region は log-archive の workload root から読む。使うリージョンと detector の状態の
+# 宣言は organization-baseline が持つ。
+# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+define SETUP_DETECTORS_RUN
+@set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); region=$$($(call TF_LOCAL,region "$(TF_BASE)/env/log-archive")); env $$unset_env AWS_PROFILE="$$SETUP_PROFILE" AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -region "$$region"$(2)
+endef
+
 .PHONY: setup-security-tooling-notification-check ## 3.1: GuardDuty の finding の通知の rule・target・dead-letter queue・鍵・alarm の構成を、読み取りで確かめる（PROFILE=<security の profile>）
 setup-security-tooling-notification-check:
 	$(call SETUP_SECTOOL_RUN,sectool-notification-check)
@@ -36,6 +43,10 @@ setup-security-tooling-dlq-read:
 .PHONY: setup-security-tooling-export-check ## 3.6: 使うリージョンの GuardDuty の finding の書き出し先が、宛先の GuardDuty の受けの Bucket へ PUBLISHING であることを、読み取りで確かめる（PROFILE=<security の profile>）
 setup-security-tooling-export-check:
 	$(call SETUP_SECTOOL_RUN,sectool-export-check)
+
+.PHONY: setup-security-tooling-detectors ## GuardDuty の detector の ID を env/log-archive へ書く前と、security の昇格の前: 使うリージョンのそれぞれで detector がちょうど1つで、状態が宣言どおりなら ID を出し、env/log-archive の宣言に ID が在れば照らす（PROFILE=<security の profile>）
+setup-security-tooling-detectors:
+	$(call SETUP_DETECTORS_RUN,sectool-detectors, -usecase "$(SETUP_USECASE)")
 
 .PHONY: setup-security-tooling-macie-check ## 3.8: 使うリージョンのそれぞれで、Macie の session・組織の設定・メンバーの状態と、自動の機微データ検出が ENABLED かつ ALL であることを、読み取りで確かめる（PROFILE=<security の profile>）
 setup-security-tooling-macie-check:

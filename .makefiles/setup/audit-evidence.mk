@@ -31,6 +31,10 @@ setup-audit-evidence-describe-key-check:
 setup-audit-evidence-writer-check:
 	$(call SETUP_AUDIT_RUN,audit-writer-check, -usecase "$(SETUP_AUDIT_ROOT)" -since "$$SETUP_SINCE")
 
+.PHONY: setup-audit-evidence-reader-check ## 読み手を足した後の確認: 保管庫の Bucket Policy と証跡の鍵の Key Policy の両方が、宣言の調査用の role ちょうど1つに、宣言の文どおりの読み取りを許す（PROFILE=<log-archive の read-only の profile>）
+setup-audit-evidence-reader-check:
+	$(call SETUP_AUDIT_RUN,audit-reader-check, -usecase "$(SETUP_AUDIT_ROOT)")
+
 .PHONY: setup-audit-evidence-config-replication-retry ## 複製の失敗の後: 受けの Bucket の複製の状態が FAILED の版を保管庫へ運ぶ S3 Batch Replication の job を作る（PROFILE=<log-archive の break-glass の role の profile>）
 setup-audit-evidence-config-replication-retry:
 	$(call SETUP_AUDIT_RUN,audit-config-replication-retry,)
