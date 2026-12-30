@@ -101,8 +101,16 @@ func Test_addTemporaryModules(t *testing.T) {
 			assert.NotContains(t, added, "ops_ledger")
 			assert.NotContains(t, added, "module.state_backend.")
 			assert.Equal(t, env != "log-archive", strings.Contains(added, "log_archive_account_id = "))
+
 			// Policy の入力はどのメンバーも同じ ID で読むので、参照先の取り違えはここでしか見つからない。
-			assert.Equal(t, env != "log-archive", strings.Contains(strings.Join(strings.Fields(added), " "), `log_archive_account_id = module.organization_baseline.account_ids["log-archive"] `))
+			if env != "log-archive" {
+				b, err := one(r.body.Blocks, "一時の deployment-identity", func(b *hclsyntax.Block) bool {
+					return b.Type == "module" && slices.Equal(b.Labels, []string{"deployment_identity_" + identifier(env)})
+				})
+				require.NoError(t, err)
+				assert.Equal(t, `module.organization_baseline.account_ids["log-archive"]`, r.text(b.Body.Attributes["log_archive_account_id"].Expr))
+			}
+
 			assert.Equal(t, env == "log-archive", strings.Contains(added, "audit_evidence_sources = "))
 			assert.Equal(t, env == "security", strings.Contains(added, "organization_id = "))
 			assert.Equal(t, slices.Contains(serviceEnvs, env), strings.Contains(added, `image_registry_repositories = ["app"]`))
