@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -159,14 +160,21 @@ func Test_runRows(t *testing.T) {
 		require.NoError(t, err)
 
 		for _, job := range []string{"member-declarations", "member-policy"} {
-			assert.Contains(t, string(body), "\n  "+job+":\n    needs: member-rows\n    strategy:\n      fail-fast: false\n      matrix:\n        include: ${{ fromJSON(needs.member-rows.outputs.rows) }}\n    runs-on:", job)
+			_, text, ok := strings.Cut(string(body), "\n  "+job+":\n")
+			require.True(t, ok, job)
+
+			if end := regexp.MustCompile(`(?m)^  [a-z][a-z-]*:$`).FindStringIndex(text); end != nil {
+				text = text[:end[0]]
+			}
+
+			assert.True(t, strings.HasPrefix(text, "    needs: member-rows\n    strategy:\n      fail-fast: false\n      matrix:\n        include: ${{ fromJSON(needs.member-rows.outputs.rows) }}\n    runs-on:"), job)
+
+			// 段の行だけを足すと、この job は前の段までの木を見て成功する。
+			for _, r := range allRows() {
+				assert.Equal(t, 1, strings.Count(text, fmt.Sprintf("make setup-member-tree ENV=\"$TARGET\" STAGE=%d ", r.Stage)), "%s: %s", job, r)
+			}
 		}
 
 		assert.Equal(t, 2, strings.Count(string(body), "\n      matrix:\n"))
-
-		// 段の行だけを足すと、2つの job は前の段までの木を見て成功する。
-		for _, r := range allRows() {
-			assert.Equal(t, 2, strings.Count(string(body), fmt.Sprintf("make setup-member-tree ENV=\"$TARGET\" STAGE=%d ", r.Stage)), r)
-		}
 	})
 }
