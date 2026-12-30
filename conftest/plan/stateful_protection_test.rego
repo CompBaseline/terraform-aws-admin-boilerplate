@@ -853,7 +853,7 @@ test_violation_delete_replace_forget_of_topic_under_declaration if {
 }
 
 # 組織の trail の置換と削除と forget は、宣言の protected_types により、allow が無ければ落ちる（deployment-identity/ADR-0201
-# 決定18）。#51505 の回復は allow に trail を一時に載せるので、allow は空にして読む。
+# 決定18）。allow の例外に左右されないよう、allow は空にして読む。
 test_violation_delete_replace_forget_of_trail_under_declaration if {
 	trail := "module.security_tooling.module.organization_trail.aws_cloudtrail.this"
 	d := object.union(object.remove(data.policy_plan.stateful_protection, ["allow"]), {"allow": {}})

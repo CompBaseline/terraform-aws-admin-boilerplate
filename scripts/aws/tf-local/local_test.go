@@ -115,7 +115,10 @@ func Test_command(t *testing.T) {
 		stepBPAStateRm:   {"terraform", "state", "rm"},
 		stepBPAImport:    {"terraform", "import"},
 		stepBPAShow:      {"terraform", "show", "-json", "-no-color"},
-		// 管理アカウントの identity root で taint を外す段（identity_recovery.go）。
+		// taint を外す段（identity_recovery.go・trail_recovery.go）。
+		stepTrailDescribe:    {"aws", "cloudtrail", "describe-trails", "--cli-input-json", "file://input.json", "--output", "json"},
+		stepTrailStatus:      {"aws", "cloudtrail", "get-trail-status", "--cli-input-json", "file://input.json", "--output", "json"},
+		stepTrailPlan:        {"terraform", "plan", "-lock=false", "-input=false", "-no-color", "-json"},
 		stepIdentityUntaint:  {"terraform", "untaint"},
 		stepPermissionSet:    {"aws", "sso-admin", "describe-permission-set", "--cli-input-json", "file://input.json", "--output", "json"},
 		stepPermissionSetTag: {"aws", "sso-admin", "list-tags-for-resource", "--cli-input-json", "file://input.json", "--output", "json"},

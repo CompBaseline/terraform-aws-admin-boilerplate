@@ -85,14 +85,14 @@ working directory there, while each tool resolves paths relative to the reposito
 
 ### Quiet entry points for agents
 
-Codex uses `make codex-<target>` for quiet local runs. It reads the generated forbidden list in `.codex/rules/make-targets.rules`
-before starting a child. A forbidden target exits immediately. A target in `CODEX_CHECK_WARN` prints a warning
-to stderr and continues. The other targets delegate directly to `make ai-<target>`. `make agent-rules-apply`
-generates the forbidden list from the same decisions as the Codex make rules.
+`make ai-<target>` reads the shared forbidden list in `.codex/rules/make-targets.rules` before starting the child make.
+`make agent-rules-apply` generates this list from targets that both Codex and Claude Code forbid. If the list cannot be read or
+the target is forbidden, the entry point exits with code 2. A check on the warning list prints a warning to stderr and continues.
+Each agent's own approval rules also apply.
 
 `make ai-<target>` runs `<target>` in a child make and writes standard output and standard error together to `tmp/ai-logs/<target>.txt`,
-overwriting it (the entry point is `agents/quiet.mk`; judgment, the log, and exit-code handling are in `scripts/agent/ai-quiet`). On success it prints
-nothing and exits 0. On failure it prints one line with the log location and the child make's exit code, and exits with the same exit code. The
+overwriting it (the entry point is `agents/quiet.mk`; judgment, the log, and exit-code handling are in `scripts/agent/ai-quiet`). On success it
+exits 0. On failure it prints one line with the log location and the child make's exit code, and exits with the same exit code. The
 `make: *** [ai-<target>] Error N` that the outer make prints stays as is.
 
 - **The text is not altered.** Color control characters and count lines remain in the log. Success or failure is decided only by the child make's exit code
@@ -137,8 +137,8 @@ and the build of the Claude Code hook binary. What lives where is owned by `.cod
 | Target | Description |
 | --- | --- |
 | `agent-hook-build` | Claude Code と Codex の hook の binary（tmp/bin/agent-hook）を、入力の hash を埋め込んで build |
-| `agent-rules-apply` | Codex の rules・make の禁止一覧・hook と Claude Code の設定を宣言から生成 |
-| `agent-rules-check` | Codex の rules・make の禁止一覧・hook と Claude Code の設定が宣言どおりか検証（読み取りのみ） |
+| `agent-rules-apply` | Codex の rules・hook、Claude Code の設定、make の共通禁止一覧を宣言から生成 |
+| `agent-rules-check` | Codex の rules・hook、Claude Code の設定、make の共通禁止一覧が宣言どおりか検証（読み取りのみ） |
 | `clean-ai-logs` | make ai-&lt;target&gt; のログ（tmp/ai-logs）を消す |
 | `closed-loop-mark` | 動かしている session の開いた窓に段の時刻を打刻する（NAME=&lt;.agents/closed-loop/config.json の段の名前&gt;。開いた窓が無ければ何もしない） |
 | `closed-loop-report` | この clone の窓の、送出の状態と、段の間の秒数と、所見（閉じていない、打刻が前後しているなど）を出す（何も書かない） |
@@ -623,7 +623,7 @@ bootstrap-check owns invoking aws.
 | `ci-reimport-dev-workload` | [CI] dev アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-reimport-log-archive-workload` | [CI] log-archive アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-reimport-prd-workload` | [CI] prd アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
-| `ci-reimport-security-workload` | [CI] security アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
+| `ci-reimport-security-workload` | [CI] security アカウントの workload root の state で、組織の trail の taint を外すか、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-reimport-stg-workload` | [CI] stg アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-report-drift` | [CI] drift の job の結果（CI_NEEDS）と開いている issue から、issue の本文・開閉・通知を決める |
 | `ci-report-drift-records` | [CI] drift の job の outputs（CI_NEEDS）から、plan した commit と木と判定の記録を書く |

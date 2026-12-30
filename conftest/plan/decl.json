@@ -738,6 +738,10 @@
       ],
       "member_account": "module.organization_baseline.module.organization.aws_organizations_account.this"
     },
+    "trail_recovery": {
+      "root": "security-workload",
+      "organization": "data.aws_organizations_organization.this"
+    },
     "state_backend": {
       "module": "module.state_backend.",
       "bucket": "module.state_backend.module.s3.aws_s3_bucket.this",

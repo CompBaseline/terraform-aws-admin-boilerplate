@@ -60,8 +60,11 @@ func Test_Generate(t *testing.T) {
 			assert.Equal(t, out.Targets-1-len(RecoveryTargets), out.Forbidden)
 			assert.Contains(t, out.Files[MakeTargetsFile], `"ai-setup-sso-login",`)
 			assert.Contains(t, out.Files[MakeTargetsFile], `"ai-setup-service-handoff-check",`)
-			assert.Contains(t, out.Files[MakeTargetsFile], "\n# codex-forbidden: setup-sso-login\n")
-			assert.NotContains(t, out.Files[MakeTargetsFile], "\n# codex-forbidden: agent-rules-apply\n")
+			assert.Contains(t, out.Files[MakeTargetsFile], "\n# ai-preflight: v1\n")
+			assert.Contains(t, out.Files[MakeTargetsFile], "\n# ai-forbidden: ops-migrate-local-apply\n")
+			assert.NotContains(t, out.Files[MakeTargetsFile], "\n# ai-forbidden: setup-sso-login\n")
+			assert.NotContains(t, out.Files[MakeTargetsFile], "\n# ai-forbidden: setup-branch-protection-apply\n")
+			assert.NotContains(t, out.Files[MakeTargetsFile], "\n# ai-forbidden: agent-rules-apply\n")
 			for _, h := range codexHeaders {
 				assert.Contains(t, out.Files, h.path)
 			}

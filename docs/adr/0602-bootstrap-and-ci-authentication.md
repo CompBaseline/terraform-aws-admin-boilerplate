@@ -171,12 +171,12 @@ Three points, the shape of the trust condition, the trigger of the exception, an
     before a failure that leaves a lock.
 
     The job that re-imports state re-imports, within state and without changing AWS resources, a resource that was created on the AWS side as declared but that the provider
-    marked as a failed creation and tainted. It is placed only for types where the taint's replace, on the delete side, also removes settings outside the declaration.
+    marked as a failed creation and tainted. Re-import is done only for types where the taint's replace, on the delete side, also removes settings outside the declaration.
     Which types are targets is written by the use-case that holds the type in the failure-mode table of its README, together with the cause and the conditions for withdrawal.
-    The job handles only the tainted instances of target types in that root's state, and changes state only after confirming by reads that the AWS-side settings are
+    Re-import handles only the tainted instances of target types in that root's state, and the job changes state only after confirming by reads that the AWS-side settings are
     as declared. If it cannot confirm, it does not change state. This job does not apply and
     does not change AWS resources. The diff remaining after the re-import is applied through the normal apply path.
-    In the identity root, among resources that CI's apply left tainted in state when it failed after creating them, and whose replacement hits a protection,
+    In the identity root and the workload root, among resources that CI's apply left tainted in state when it failed after creating them, and whose replacement hits a protection,
     only the addresses that the README of the use-case holding them declared as recovery targets, together with the cause and the conditions for withdrawal, may have their taint
     removed within state without changing AWS resources. The job removes the taint only after confirming by reads that the same entity recorded in state exists in AWS and
     has finished creation, and if it cannot confirm, it does not change state. The remaining diff is applied through the normal apply path.
@@ -340,8 +340,8 @@ after the identity root's apply returns those two to their declared form, the re
 - Policy Test (the Policy Test of the use-case that holds how the apply-identity role's permissions are given; that use-case's ADR holds the shape of the check): the apply-identity role's Allow that reaches objects in the plan output location is only `s3:PutObject` to keys the plan role cannot write (decision 13)
 - Policy Test (the Policy Test of the use-case that holds how the apply role's permissions are given; that use-case's ADR holds the shape of the check): on the reference plan, the apply role is denied without conditions Actions other than reads per resource ARN of the bootstrap components (decision 1) excluding the state key, the output key and their aliases, deletion of the versions of all objects in the state Bucket, and the Actions the Key Policies of the state key and the output key delegate to the account. All resources under the use-cases that hold bootstrap components are classified in the declaration (decision 13)
 - Static Analysis: the trigger conditions of a job that assumes the apply role are limited to a push to the deployment branch and a manual run, and the manual run takes no ref or commit as input. The only trigger of the job that leaves a lock and the job that re-imports state is a manual run without inputs (decisions 13-14)
-- Unit Test (`scripts/aws/tf-local`): the state re-import entry point handles only the tainted instances of target types, does not change state if the AWS-side settings are not as declared, and does not apply (decision 13)
-- Unit Test (`scripts/aws/tf-local`): the identity root's taint removal entry point refuses addresses outside those declared as recovery targets, does not change state unless it can confirm that the same entity recorded in state exists in AWS and has finished creation, and does not apply (decision 13)
+- Unit Test (`scripts/aws/tf-local`): the state re-import entry point re-imports only the tainted instances of target types, does not change state if the AWS-side settings are not as declared, and does not apply (decision 13)
+- Unit Test (`scripts/aws/tf-local`): the taint removal entry point of the identity root and the workload root refuses addresses outside those declared as recovery targets, does not change state unless it can confirm that the same entity recorded in state exists in AWS and has finished creation, and does not apply (decision 13)
 - Static Analysis: a job that assumes the plan role has a condition that fails before the assume for Pull Requests from forks (decision 14)
 - Policy Test: no wildcard exists in trust conditions (decision 15, ADR-0402)
 - Policy Test: the trust condition's `sub` is in environment form, and contains neither the ref form nor the event form (decision 14)

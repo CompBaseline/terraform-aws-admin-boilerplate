@@ -86,14 +86,13 @@ make が持つのは、運用機構（`scripts/`）と道具を呼び出す**順
 
 ### エージェントの静かな入口
 
-Codex は手元の静かな実行に `make codex-<target>` を使う。子を起動する前に生成済みの
-`.codex/rules/make-targets.rules` の禁止一覧を読み、禁止のターゲットなら即座に終了する。`CODEX_CHECK_WARN` のターゲットなら
-標準エラーに警告を出して続ける。ほかはそのまま `make ai-<target>` に委譲する。`make agent-rules-apply` が
-Codex の make rules と同じ判定から禁止一覧を生成する。
+`make ai-<target>` は、子の make を起動する前に `.codex/rules/make-targets.rules` にある共通の禁止一覧を読む。
+`make agent-rules-apply` は、Codex と Claude Code の双方が禁止するターゲットから、この一覧を生成する。一覧を読めない場合や
+禁止のターゲットは 2 で終了する。警告対象の検査は標準エラーに警告を出して続ける。各エージェントの承認規則も適用される。
 
 `make ai-<target>` は `<target>` を子の make で走らせ、標準出力と標準エラーをまとめて `tmp/ai-logs/<target>.txt` へ
-上書きで書く（入口は `agents/quiet.mk`、判定とログと終了コードの扱いは `scripts/agent/ai-quiet`）。成功のときは何も
-出さずに 0 で終わる。失敗のときは、ログの場所と子の make の終了コードを1行出し、同じ終了コードで終わる。外側の
+上書きで書く（入口は `agents/quiet.mk`、判定とログと終了コードの扱いは `scripts/agent/ai-quiet`）。成功のときは
+0 で終わる。失敗のときは、ログの場所と子の make の終了コードを1行出し、同じ終了コードで終わる。外側の
 make が出す `make: *** [ai-<target>] Error N` はそのまま残る。
 
 - **文面は加工しない。** 色の制御文字も件数の行もログに残る。成否は子の make の終了コードだけで決める
@@ -138,8 +137,8 @@ Claude Code の hook の binary の build。何をどこに置くかは `.codex/
 | Target | Description |
 | --- | --- |
 | `agent-hook-build` | Claude Code と Codex の hook の binary（tmp/bin/agent-hook）を、入力の hash を埋め込んで build |
-| `agent-rules-apply` | Codex の rules・make の禁止一覧・hook と Claude Code の設定を宣言から生成 |
-| `agent-rules-check` | Codex の rules・make の禁止一覧・hook と Claude Code の設定が宣言どおりか検証（読み取りのみ） |
+| `agent-rules-apply` | Codex の rules・hook、Claude Code の設定、make の共通禁止一覧を宣言から生成 |
+| `agent-rules-check` | Codex の rules・hook、Claude Code の設定、make の共通禁止一覧が宣言どおりか検証（読み取りのみ） |
 | `clean-ai-logs` | make ai-&lt;target&gt; のログ（tmp/ai-logs）を消す |
 | `closed-loop-mark` | 動かしている session の開いた窓に段の時刻を打刻する（NAME=&lt;.agents/closed-loop/config.json の段の名前&gt;。開いた窓が無ければ何もしない） |
 | `closed-loop-report` | この clone の窓の、送出の状態と、段の間の秒数と、所見（閉じていない、打刻が前後しているなど）を出す（何も書かない） |
@@ -625,7 +624,7 @@ aws の起動は bootstrap-check が持つ。
 | `ci-reimport-dev-workload` | [CI] dev アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-reimport-log-archive-workload` | [CI] log-archive アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-reimport-prd-workload` | [CI] prd アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
-| `ci-reimport-security-workload` | [CI] security アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
+| `ci-reimport-security-workload` | [CI] security アカウントの workload root の state で、組織の trail の taint を外すか、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-reimport-stg-workload` | [CI] stg アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-report-drift` | [CI] drift の job の結果（CI_NEEDS）と開いている issue から、issue の本文・開閉・通知を決める |
 | `ci-report-drift-records` | [CI] drift の job の outputs（CI_NEEDS）から、plan した commit と木と判定の記録を書く |

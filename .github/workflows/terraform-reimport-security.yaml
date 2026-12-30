@@ -1,8 +1,9 @@
 name: Terraform Reimport security
 
 # security アカウントの workload root の state に、apply で taint された VPC Block Public Access を取り込み直す。AWS 側が宣言の mode で
-# update-complete であることを読み取りで確かめてから、state だけを直す（AWS の resource は変えない）。taint が無ければ何も
-# 変えない。規則は README.md の「state の取り込み直しの job」、手順は docs/setup/account-baseline.md 3.3。手順の定義は
+# update-complete であることを読み取りで確かめてから、state だけを直す（AWS の resource は変えない）。組織の trail が taint されて
+# いれば、同じ trail と確かめて、その taint だけを外す。taint が無ければ何も変えない。規則は README.md の「state の取り込み直しの
+# job」、手順は docs/setup/account-baseline.md 3.3 と usecases/security-tooling/README.md の失敗の表。手順の定義は
 # .makefiles/terraform/operation/ci.mk だけが持つ。
 
 on:
