@@ -88,8 +88,8 @@ func dropChannels(src string, gone func(string) bool) (string, error) {
 	return strings.Join(out, "\n"), nil
 }
 
-func editJobDeclarations(t *tree, members []string) error {
-	gone := t.goneJob(members)
+func editJobDeclarations(t *tree, s scope) error {
+	gone := t.goneJob(s.gone)
 
 	if err := t.edit(channelsFile, func(src string) (string, error) {
 		return dropChannels(src, gone)
@@ -97,17 +97,17 @@ func editJobDeclarations(t *tree, members []string) error {
 		return err
 	}
 
-	used, err := usedTypes(t)
+	used, err := usedTypes(t, s.envs())
 	if err != nil {
 		return err
 	}
 
-	return t.edit(egressdecl.File, func(src string) (string, error) { return editEgress(src, members, gone, used) })
+	return t.edit(egressdecl.File, func(src string) (string, error) { return editEgress(src, s.gone, gone, used) })
 }
 
 // usedTypes は、残る root ごとに、使う型の表の名前を返します。egressdecl は木をディスクから読むので、変更を当てた .tf と宣言だけの
 // 写しを読ませます。
-func usedTypes(t *tree) (map[string][]string, error) {
+func usedTypes(t *tree, envs []string) (map[string][]string, error) {
 	dir, cleanup, err := workdir.Temp("", "starting-tree-")
 	if err != nil {
 		return nil, err
@@ -138,13 +138,15 @@ func usedTypes(t *tree) (map[string][]string, error) {
 
 	out := map[string][]string{}
 
-	for _, root := range rootDirs(keptEnv) {
-		hosts, err := decl.RootHosts(dir, root)
-		if err != nil {
-			return nil, err
-		}
+	for _, env := range envs {
+		for _, root := range rootDirs(env) {
+			hosts, err := decl.RootHosts(dir, root)
+			if err != nil {
+				return nil, err
+			}
 
-		out[root] = slices.Sorted(maps.Keys(hosts))
+			out[root] = slices.Sorted(maps.Keys(hosts))
+		}
 	}
 
 	return out, nil
@@ -251,7 +253,7 @@ func checkSections(src string) error {
 	return nil
 }
 
-// narrowRoots は、残る root の表から消した job を外し、job ごとに、root の使う型が要る宛先を返します。
+// narrowRoots は、残る root の表から消した job を外し、管理アカウントの root の job ごとに、root の使う型が要る宛先を返します。
 func narrowRoots(parts []part, gone func(string) bool, used map[string][]string) (map[string][]string, error) {
 	need := map[string][]string{}
 
@@ -268,6 +270,11 @@ func narrowRoots(parts []part, gone func(string) bool, used map[string][]string)
 
 		if err := p.setList("jobs", jobs); err != nil {
 			return nil, err
+		}
+
+		// 置き終えた env の root は変えていないので、job のクラスも減らさない。型だけでは要ると分からないクラスが在る。
+		if !slices.Contains(rootDirs(keptEnv), p.name) {
+			continue
 		}
 
 		hosts := typeHosts(parts, used[p.name])

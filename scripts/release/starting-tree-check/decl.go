@@ -102,7 +102,11 @@ const (
 	policyDeclFile   = "conftest/plan/decl.json"
 	registryFile     = "scripts/lib/cientry/cientry.go"
 	identityFile     = identityDir + "/main.tf"
+	recordFile       = ".github/starting-tree.json"
 )
+
+// addedFiles は、道具が足すファイルです。中身は compareRecord が見ます。
+var addedFiles = []string{recordFile}
 
 // changed は、道具が中身を変えるファイルです。どれも、変わり方を compare が見ます。
 func changed() []string {

@@ -9,14 +9,18 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"scripts/lib/xerrors"
 )
 
-// compare は、完成の木 before から開始の木 after への差が、一覧に書いたものだけかを見ます。generated は、作り直しの段の後かどうか。
-func compare(before, after tree, generated bool) []string {
+// compare は、完成の木 before から開始の木 after への差が、一覧に書いたものだけかを見ます。id は before の git の tree の hash、generated は、
+// 作り直しの段の後かどうか。
+func compare(before, after tree, id string, generated bool) []string {
 	gone, added, touched := fileChanges(before, after)
 
 	out := sameSet("消えるファイル", goneFiles(before), gone)
-	out = append(out, sameSet("足されるファイル", nil, added)...)
+	out = append(out, sameSet("足されるファイル", addedFiles, added)...)
+	out = append(out, compareRecord(after[recordFile], id)...)
 
 	may := changed()
 	if generated {
@@ -43,6 +47,30 @@ func compare(before, after tree, generated bool) []string {
 	slices.Sort(out)
 
 	return out
+}
+
+// compareRecord は、完成の木の記録が、id だけを名指すかを見ます。
+func compareRecord(src, id string) []string {
+	got, err := recordedID(src)
+	if err != nil {
+		return []string{err.Error()}
+	}
+
+	if id == "" || got != id {
+		return []string{fmt.Sprintf("%s: 記録が、元の完成の木 %q ではなく %q を名指しています", recordFile, id, got)}
+	}
+
+	return nil
+}
+
+// recordedID は、記録が名指す tree の hash を返します。complete_tree の1つだけでないか（重なりを含む）、値が hash でなければ誤りです。
+func recordedID(src string) (string, error) {
+	m := recordShape.FindStringSubmatch(src)
+	if m == nil {
+		return "", xerrors.Wrapf(errRecordShape, "%s: complete_tree に tree の hash が1つだけ在る形ではありません", recordFile)
+	}
+
+	return m[1], nil
 }
 
 // fileChanges は、before から after へ、消えたファイル、足されたファイル、中身の変わったファイルを返します。
