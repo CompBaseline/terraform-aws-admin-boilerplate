@@ -13,7 +13,6 @@ import (
 	"scripts/lib/pendingenvs"
 )
 
-// repo は、立ち上げの途中の env が pending で、roots のディレクトリに .tf の在る木を作り、その root を返す。
 func repo(t *testing.T, pending []string, roots ...string) string {
 	t.Helper()
 
@@ -43,7 +42,6 @@ func write(t *testing.T, dir, name, body string) {
 	require.NoError(t, os.WriteFile(file, []byte(body), 0o600))
 }
 
-// both は、envs の2つの root のディレクトリを返す。
 func both(envs ...string) []string {
 	var dirs []string
 	for _, env := range envs {

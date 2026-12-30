@@ -17,7 +17,6 @@ type report struct {
 	w     io.Writer
 	count int
 	ngs   int
-	// open は、確かめていないもの。
 	open []string
 }
 
@@ -45,7 +44,7 @@ func (r *report) ng(what string) {
 	r.check(false, what)
 }
 
-// unverified は、この確認が見ていないものを出す。結果の終わりの行でもう一度挙げる。
+// unverified は、未確認項目を報告し、result の一覧に加える。
 func (r *report) unverified(what string) {
 	r.open = append(r.open, what)
 	fmt.Fprintf(r.w, "  確かめていません: %s\n", what)

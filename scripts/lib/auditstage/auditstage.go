@@ -122,7 +122,6 @@ func (t Tree) Stage(f Facts) (Stage, error) {
 	return Config, nil
 }
 
-// vaultStage は、GuardDuty の書き手を渡さない木の段を返します。
 func (t Tree) vaultStage(f Facts) (Stage, error) {
 	if f.Reader {
 		return "", xerrors.Wrap(ErrStage, "GuardDuty の書き手を渡す前に、保管庫の読み手を渡しています")

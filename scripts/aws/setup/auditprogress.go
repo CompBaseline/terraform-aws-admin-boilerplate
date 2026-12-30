@@ -14,10 +14,8 @@ import (
 // repoFromAuditRoot は、-usecase（env/log-archive）から見た、リポジトリ直下。
 const repoFromAuditRoot = "../.."
 
-// errNoWriterYet は、書き手の後の確認を、書き手の無い段で起動したこと。
 var errNoWriterYet = xerrors.New("管理アカウントの書き手がまだ無い段です。書き手の後の確認は、管理アカウントの Config を足した後に実行します")
 
-// auditProgress は、組織の立ち上げの進みと、そこから決まる保管庫と書き手の段。
 type auditProgress struct {
 	tree  auditstage.Tree
 	stage auditstage.Stage

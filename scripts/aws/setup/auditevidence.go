@@ -1041,7 +1041,7 @@ func checkAuditAlarm(c *client, r *report, v auditVault, state, when string) err
 	return nil
 }
 
-// soleAuditAlarm は、配信の途絶の alarm がただ1つ在ることを確かめて返す。
+// soleAuditAlarm は、件数か名前が期待と違えば NG を報告し、found に false、err に nil を返す。
 func soleAuditAlarm(c *client, r *report, v auditVault) (metricAlarm, bool, error) {
 	alarms, err := readMetricAlarms(c, v.alarm)
 	if err != nil {
@@ -1826,7 +1826,7 @@ func checkAuditWriter(o options, c *client, w io.Writer) error {
 	return r.result()
 }
 
-// writerTitle は、書き手の後の確認の見出し。Config だけを見る段では、書き手の全部を見たと読めない見出しにする。
+// writerTitle は、Config 段で書き手全体を確認したと読めない見出しにする。
 func writerTitle(stage auditstage.Stage) string {
 	if stage == auditstage.Config {
 		return "Config の確認（" + auditEnv + "・" + managementEnv + "）"

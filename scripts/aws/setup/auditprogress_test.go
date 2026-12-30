@@ -24,7 +24,6 @@ type stagedTree struct {
 	sources           []string
 }
 
-// 段ごとの、正しい木。
 var (
 	vaultTree  = stagedTree{pending: []string{"log-archive"}}
 	configTree = stagedTree{closed: []string{"log-archive"}, guardduty: true}
@@ -34,7 +33,6 @@ var (
 
 var allSources = []string{"admin", "security", "log-archive", "dev", "stg", "prd"}
 
-// stagedIDs は、メンバーの env のアカウントの ID。
 func stagedIDs() map[string]string {
 	return map[string]string{
 		"log-archive": auditLA, "security": auditSecurity,
@@ -227,7 +225,7 @@ func Test_readAuditProgress(t *testing.T) {
 			file := filepath.Join(usecase, rel)
 			require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o750))
 
-			// 合成の木では、-usecase と env/log-archive の workload root が同じファイルになる。
+			// root の存在を示す空ファイルで、-usecase 直下の main.tf の宣言を上書きしない。
 			if src != "" || file != filepath.Join(usecase, auditRootFile) {
 				require.NoError(t, os.WriteFile(file, []byte(src), 0o600))
 			}
@@ -486,7 +484,6 @@ func Test_checkWriterAlarm(t *testing.T) {
 	}
 }
 
-// stagedVaultResponses は、途中の木 s の保管庫の応答。
 func (s stagedTree) vaultResponses(t *testing.T) map[string]awsResult {
 	t.Helper()
 
@@ -574,7 +571,6 @@ func runCheckAuditVaultStageCases(t *testing.T) {
 	})
 }
 
-// configCalls は、env のアカウント id の Config の配信を読む3つの呼び出し（region の一覧・object の一覧・replica の保持）。
 func configCalls(id string) [3]string {
 	base := "AWSLogs/" + id + "/Config/"
 
@@ -585,7 +581,7 @@ func configKeyOf(id string) string {
 	return "AWSLogs/" + id + "/Config/" + testRegion + "/2026/12/4/ConfigSnapshot/y.json.gz"
 }
 
-// stagedWriterResponses は、Bucket Policy が6つの配信元を持ち、envs だけが配信した応答。
+// stagedWriterResponses は、Bucket Policy に全配信元を載せ、Config の配信応答は envs 分だけ用意する。
 func stagedWriterResponses(t *testing.T, state string, envs ...string) map[string]awsResult {
 	t.Helper()
 
