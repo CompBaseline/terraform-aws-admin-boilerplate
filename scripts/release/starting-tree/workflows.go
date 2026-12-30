@@ -43,17 +43,11 @@ func dropWorkflows(t *tree, members []string) error {
 	want := make([]string, 0, len(members)*len(workflowKinds))
 
 	for _, env := range members {
-		for _, k := range workflowKinds {
-			want = append(want, workflowDir+k+"-"+env+".yaml")
-		}
+		want = append(want, workflowFiles(env)...)
 	}
 
-	unknown := t.files(func(f string) bool {
-		return strings.HasPrefix(f, workflowDir) && !slices.Contains(want, f) &&
-			slices.ContainsFunc(members, func(env string) bool { return strings.HasSuffix(f, "-"+env+".yaml") })
-	})
-	if len(unknown) != 0 {
-		return xerrors.Wrapf(errShape, "%s は、このツールの知らない種類の workflow です", unknown[0])
+	if err := knownWorkflows(t.files(func(string) bool { return true }), members); err != nil {
+		return err
 	}
 
 	for _, f := range want {
@@ -67,6 +61,29 @@ func dropWorkflows(t *tree, members []string) error {
 	}
 
 	return t.edit(planGateFile, func(s string) (string, error) { return dropJobs(s, planGateJobs(members)) })
+}
+
+// workflowFiles は、env ごとに置く workflow のファイルです。
+func workflowFiles(env string) []string {
+	out := make([]string, 0, len(workflowKinds))
+	for _, k := range workflowKinds {
+		out = append(out, workflowDir+k+"-"+env+".yaml")
+	}
+
+	return out
+}
+
+// knownWorkflows は、files のうち名前が env で終わる workflow が、どれも workflowKinds のものであることを確かめます。
+func knownWorkflows(files, envs []string) error {
+	for _, f := range files {
+		for _, env := range envs {
+			if strings.HasPrefix(f, workflowDir) && strings.HasSuffix(f, "-"+env+".yaml") && !slices.Contains(workflowFiles(env), f) {
+				return xerrors.Wrapf(errShape, "%s は、このツールの知らない種類の workflow です", f)
+			}
+		}
+	}
+
+	return nil
 }
 
 func driftJobs(members []string) []string {
@@ -205,29 +222,31 @@ func checkNeeds(src string, names []string) error {
 
 // dropMakeTargets は、メンバーの env の入口の target の区間（.PHONY の行から次の空行まで）と、Policy の名前空間の一覧の行を外します。
 func dropMakeTargets(t *tree, members []string) error {
-	return t.edit(makeFile, func(src string) (string, error) {
-		targets, lists := makeNames(members)
-		c := makeCut{targets: targets, lists: lists, allTargets: maps.Clone(targets), allLists: maps.Clone(lists)}
+	return t.edit(makeFile, func(src string) (string, error) { return dropMakeSections(src, members) })
+}
 
-		var out []string
+func dropMakeSections(src string, members []string) (string, error) {
+	targets, lists := makeNames(members)
+	c := makeCut{targets: targets, lists: lists, allTargets: maps.Clone(targets), allLists: maps.Clone(lists)}
 
-		for line := range strings.SplitSeq(src, "\n") {
-			gone, err := c.drops(line)
-			if err != nil {
-				return "", err
-			}
+	var out []string
 
-			if !gone {
-				out = append(out, line)
-			}
+	for line := range strings.SplitSeq(src, "\n") {
+		gone, err := c.drops(line)
+		if err != nil {
+			return "", err
 		}
 
-		if len(targets) != 0 || len(lists) != 0 {
-			return "", xerrors.Wrapf(errShape, "見つからない target が %d 個、Policy の一覧が %d 個あります: %s", len(targets), len(lists), missing(targets, lists))
+		if !gone {
+			out = append(out, line)
 		}
+	}
 
-		return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", nil
-	})
+	if len(targets) != 0 || len(lists) != 0 {
+		return "", xerrors.Wrapf(errShape, "見つからない target が %d 個、Policy の一覧が %d 個あります: %s", len(targets), len(lists), missing(targets, lists))
+	}
+
+	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", nil
 }
 
 // makeCut は、Makefile を上から読むときの状態です。targets と lists はまだ見つけていないもの、all の付く方は探すものの全部、

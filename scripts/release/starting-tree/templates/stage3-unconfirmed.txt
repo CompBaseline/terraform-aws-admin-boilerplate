@@ -1,0 +1,8 @@
+段3 の前に確かめること:
+  1. 段2 の変更を昇格し、apply が成功している。その後の、creating を外す変更も線に入り、管理アカウントの identity root の plan が変更なしである
+  2. environment {env}-plan に、{env} のアカウントの ID の secret を置いた
+  3. 連絡先と Slack の用意（workload root が要らないもの）を済ませた
+  4. デプロイブランチ {branch} が、まだ無い。1つ目が成功し、2つ目が 404 になる:
+      gh api 'repos/{owner}/{repo}' --jq .full_name
+      gh api 'repos/{owner}/{repo}/git/ref/heads/{branch}'
+⚠️ この変更は、まだ実際の組織に当てられません。退役中の鍵の ID と、ほかのアカウントに在る検知の設定や鍵を、作った元の組織のものとして引くためです

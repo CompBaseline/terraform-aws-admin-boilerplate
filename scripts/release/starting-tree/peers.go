@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+
 	"scripts/lib/xerrors"
 )
 
@@ -38,6 +40,11 @@ func checkPeers(t *tree, complete, seen string, envs []string) error {
 		return err
 	}
 
+	return comparePeers(t, files, complete, seen)
+}
+
+// comparePeers は、files のどれかが元から変わっていれば errPeers です。
+func comparePeers(t *tree, files []peerFile, complete, seen string) error {
 	var changed []string
 
 	for _, f := range files {
@@ -54,6 +61,13 @@ func checkPeers(t *tree, complete, seen string, envs []string) error {
 	}
 
 	return nil
+}
+
+// in は、f が commit の木に在るかを返します。
+func (f peerFile) in(t *tree, commit string) (bool, error) {
+	out, err := t.git("ls-tree", "-z", "--name-only", commit, "--", f.path)
+
+	return len(split0(out)) == 1, err
 }
 
 func peerFiles(t *tree, envs []string) ([]peerFile, error) {
@@ -96,30 +110,45 @@ func peerChange(t *tree, f peerFile, complete, seen string) ([]string, error) {
 	base := complete
 
 	if seen != "" {
-		if _, err := t.git("cat-file", "-e", seen+":"+f.path); err == nil {
+		seenIt, err := f.in(t, seen)
+		if err != nil {
+			return nil, err
+		}
+
+		if seenIt {
 			base = seen
 		}
 	}
 
-	before, err := t.git("show", base+":"+f.path)
+	// どちらか一方にだけ在るファイルも、変わったものとして数える。
+	inBase, err := f.in(t, base)
 	if err != nil {
 		return nil, err
 	}
 
-	after, err := t.read(f.path)
-	if err != nil {
-		return nil, err
+	var before, after string
+
+	if inBase {
+		if before, err = t.git("show", base+":"+f.path); err != nil {
+			return nil, err
+		}
+
+		if before, err = f.plain(before); err != nil {
+			return nil, xerrors.Wrapf(err, "%s の %s", base, f.path)
+		}
 	}
 
-	if before, err = f.plain(before); err != nil {
-		return nil, err
+	if t.has(f.path) {
+		if after, err = t.read(f.path); err != nil {
+			return nil, err
+		}
+
+		if after, err = f.plain(after); err != nil {
+			return nil, xerrors.Wrap(err, f.path)
+		}
 	}
 
-	if after, err = f.plain(after); err != nil {
-		return nil, err
-	}
-
-	if before == after {
+	if inBase == t.has(f.path) && before == after {
 		return nil, nil
 	}
 
@@ -199,4 +228,130 @@ func plainRuleset(src string) (string, error) {
 	out, err := json.Marshal(decl)
 
 	return string(out), err
+}
+
+// usesPin は、外の action を固定する hash と、その版のコメントです。pin の宣言から作り直す。
+var usesPin = regexp.MustCompile(`(?m)^(\s*(?:- )?uses: [^\s@]+)@.*$`)
+
+// adminWorkflows は、管理アカウントの、env ごとに置く種類の workflow です。
+var adminWorkflows = []string{
+	"deploy-gate-admin", "ops-migrate-admin", "terraform-apply", "terraform-lock-hold", "terraform-plan", "terraform-reimport", "terraform-unlock",
+}
+
+// rootPeers は、env の root と workflow を写すときの相手です。先に在るメンバーの env の root と workflow と、管理アカウントの workflow。lock は、
+// providers の宣言から写し直すので比べません。
+func rootPeers(t *tree, complete string, placed []string) ([]peerFile, error) {
+	var out []peerFile
+
+	for _, f := range adminWorkflows {
+		out = append(out, peerFile{workflowDir + f + ".yaml", plainWorkflow})
+	}
+
+	for _, env := range placed {
+		dir := "env/" + env + "/"
+
+		files, err := completeEntries(t, complete, dir)
+		if err != nil {
+			return nil, err
+		}
+
+		files = append(files, t.files(func(f string) bool { return strings.HasPrefix(f, dir) })...)
+		slices.Sort(files)
+
+		for _, f := range slices.Compact(files) {
+			switch {
+			case strings.HasSuffix(f, "/.terraform.lock.hcl"):
+			case strings.HasPrefix(f, dir+"identity/"):
+				out = append(out, peerFile{f, plainIdentity})
+			default:
+				out = append(out, peerFile{f, func(s string) (string, error) { return s, nil }})
+			}
+		}
+
+		for _, f := range workflowFiles(env) {
+			out = append(out, peerFile{f, plainWorkflow})
+		}
+	}
+
+	return out, nil
+}
+
+// plainWorkflow は、workflow から、宣言から作り直す所（runs-on、egress の step、action の pin）を除きます。
+func plainWorkflow(src string) (string, error) {
+	out, err := plainGate(src)
+
+	return usesPin.ReplaceAllString(out, "$1"), err
+}
+
+// plainIdentity は、メンバーの identity root のファイルから、段3 が完成の木から写さない項目を除きます。払い出しと、管理のリポジトリと、
+// 立ち上げの段で変わる値です。
+func plainIdentity(src string) (string, error) {
+	r, err := readSource(src)
+	if err != nil {
+		return "", err
+	}
+
+	type cut struct{ start, end int }
+
+	var cuts []cut
+
+	for _, b := range r.body.Blocks {
+		if slices.ContainsFunc(append(slices.Clone(provisionedRuns), notProvisionedRun, provisionedOverride), func(w block) bool { return w.matches(src, b) }) {
+			start, end, err := blockLines(src, block{kind: b.Type, labels: b.Labels, target: r.target(b)})
+			if err != nil {
+				return "", err
+			}
+
+			cuts = append(cuts, cut{start, end})
+
+			continue
+		}
+
+		for name, a := range b.Body.Attributes {
+			if stagedAttr(b, name) {
+				start, end := attrLines(src, a)
+				cuts = append(cuts, cut{start, end})
+			}
+		}
+	}
+
+	slices.SortFunc(cuts, func(a, b cut) int { return b.start - a.start })
+
+	for _, c := range cuts {
+		src = src[:c.start] + src[c.end:]
+	}
+
+	// 項目を除くと、残る行の桁と空行が、除く項目の有無で変わる。
+	var out []string
+
+	for line := range strings.SplitSeq(src, "\n") {
+		if f := strings.Fields(line); len(f) != 0 {
+			out = append(out, strings.Join(f, " "))
+		}
+	}
+
+	return strings.Join(out, "\n"), nil
+}
+
+func (r rootSource) target(b *hclsyntax.Block) string {
+	if a := b.Body.Attributes["target"]; a != nil {
+		return r.text(a.Expr)
+	}
+
+	return ""
+}
+
+// stagedAttr は、b の項目 name が、立ち上げの段か組織ごとに変わるものかを返します。
+func stagedAttr(b *hclsyntax.Block, name string) bool {
+	switch b.Type {
+	case "variable":
+		return name == "default" && slices.Equal(b.Labels, []string{importSwitch})
+	case "locals":
+		return name == ledgerLookupName || slices.ContainsFunc(provisionedAttrs, func(p provisionedAttr) bool { return p.module == "" && p.name == name })
+	case "module":
+		return len(b.Labels) == 1 && (b.Labels[0] == deploymentIdentity && name == "github" ||
+			slices.ContainsFunc(provisionedAttrs, func(p provisionedAttr) bool { return p.module == b.Labels[0] && p.name == name }))
+	default:
+		return false
+	}
 }

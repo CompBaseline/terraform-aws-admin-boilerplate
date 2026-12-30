@@ -15,7 +15,10 @@ import (
 
 const lsFiles = "ls-files"
 
-const filePerm = 0o644
+const (
+	filePerm = 0o644
+	dirPerm  = 0o750
+)
 
 // tree は、git が追跡するファイルと、まだ書いていない変更を持ちます。追跡していないファイルは、読みも消しもしません。
 type tree struct {
@@ -96,7 +99,7 @@ func split0(s string) []string {
 	return slices.DeleteFunc(strings.Split(s, "\x00"), func(f string) bool { return f == "" })
 }
 
-// files は、残っているファイルのうち keep が真のものを、名前の順に返します。
+// files は、残っているファイルと足す予定のファイルのうち keep が真のものを、名前の順に返します。
 func (t *tree) files(keep func(string) bool) []string {
 	var out []string
 
@@ -106,11 +109,23 @@ func (t *tree) files(keep func(string) bool) []string {
 		}
 	}
 
+	for f := range t.created {
+		if keep(f) {
+			out = append(out, f)
+		}
+	}
+
+	slices.Sort(out)
+
 	return out
 }
 
 func (t *tree) read(file string) (string, error) {
 	if s, ok := t.edits[file]; ok {
+		return s, nil
+	}
+
+	if s, ok := t.created[file]; ok {
 		return s, nil
 	}
 
@@ -160,14 +175,18 @@ func (t *tree) edit(file string, f func(string) (string, error)) error {
 		return xerrors.Wrapf(errShape, "%s に外すものがありません", file)
 	}
 
-	t.edits[file] = after
+	if _, ok := t.created[file]; ok {
+		t.created[file] = after
+	} else {
+		t.edits[file] = after
+	}
 
 	return nil
 }
 
 // create は、木に無い file を足します。追跡していなくても、置き先に何か在れば errShape です。
 func (t *tree) create(file, body string) error {
-	if _, err := os.Lstat(filepath.Join(t.root, file)); err == nil || t.tracked[file] {
+	if _, err := os.Lstat(filepath.Join(t.root, file)); err == nil || t.tracked[file] || t.has(file) {
 		return xerrors.Wrapf(errShape, "足す %s が既に在ります", file)
 	} else if !os.IsNotExist(err) {
 		return xerrors.Wrap(err, file)
@@ -176,6 +195,13 @@ func (t *tree) create(file, body string) error {
 	t.created[file] = body
 
 	return nil
+}
+
+// has は、file が木に在る（消す予定でなく、足す予定のものも含む）かを返します。
+func (t *tree) has(file string) bool {
+	_, ok := t.created[file]
+
+	return ok || t.tracked[file] && !t.removed[file]
 }
 
 func (t *tree) remove(file string) error {
@@ -237,13 +263,31 @@ func (t *tree) report(w io.Writer) {
 
 // write は、決めた変更を作業ツリーへ書きます。失敗したら、足したファイルを消そうとします（残ったものは git restore では消えない）。
 func (t *tree) write() (err error) {
+	missing, err := t.missingDirs()
+	if err != nil {
+		return err
+	}
+
 	defer func() {
-		if err != nil {
-			for f := range t.created {
-				_ = os.Remove(filepath.Join(t.root, f))
-			}
+		if err == nil {
+			return
+		}
+
+		for f := range t.created {
+			_ = os.Remove(filepath.Join(t.root, f))
+		}
+
+		// 空でなければ Remove は失敗し、そのまま残る。
+		for _, d := range slices.Backward(missing) {
+			_ = os.Remove(filepath.Join(t.root, d))
 		}
 	}()
+
+	for _, d := range missing {
+		if err := os.Mkdir(filepath.Join(t.root, d), dirPerm); err != nil {
+			return err
+		}
+	}
 
 	changes := map[string]string{}
 	for f, s := range t.created {
@@ -270,6 +314,35 @@ func (t *tree) write() (err error) {
 	}
 
 	return nil
+}
+
+// missingDirs は、足すファイルの親のディレクトリのうち無いものを、浅い順に返します。途中にディレクトリでないもの（リンクを含む）が在れば
+// errShape です。リンクを辿ると、木の外へ書く。
+func (t *tree) missingDirs() ([]string, error) {
+	dirs := map[string]bool{}
+
+	for f := range t.created {
+		for d := filepath.Dir(f); d != "."; d = filepath.Dir(d) {
+			dirs[d] = true
+		}
+	}
+
+	var out []string
+
+	for _, d := range slices.Sorted(maps.Keys(dirs)) {
+		info, err := os.Lstat(filepath.Join(t.root, d))
+
+		switch {
+		case os.IsNotExist(err):
+			out = append(out, d)
+		case err != nil:
+			return nil, err
+		case !info.IsDir():
+			return nil, xerrors.Wrapf(errShape, "%s はディレクトリではありません", d)
+		}
+	}
+
+	return out, nil
 }
 
 // emptied は、消したファイルの親のディレクトリを、深い順に返します。

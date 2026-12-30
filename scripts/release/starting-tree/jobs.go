@@ -66,12 +66,34 @@ func (p *part) setList(key string, values []string) error {
 
 // goneJob は、`<ファイル>:<job>` の形の参照が、消した workflow か消した job を指すかを判定する関数を返します。
 func (t *tree) goneJob(members []string) func(ref string) bool {
+	shared := sharedJob(members)
+
+	return func(ref string) bool {
+		file, _, _ := strings.Cut(ref, ":")
+
+		return t.removed[workflowDir+file] || shared(ref)
+	}
+}
+
+// sharedJob は、`<ファイル>:<job>` の形の参照が、env をまたぐ workflow の、members の job を指すかを判定する関数を返します。
+func sharedJob(members []string) func(ref string) bool {
 	jobs := map[string][]string{driftFile: driftJobs(members), planGateFile: planGateJobs(members)}
 
 	return func(ref string) bool {
 		file, job, _ := strings.Cut(ref, ":")
 
-		return t.removed[workflowDir+file] || slices.Contains(jobs[workflowDir+file], job)
+		return slices.Contains(jobs[workflowDir+file], job)
+	}
+}
+
+// envJob は、`<ファイル>:<job>` の形の参照が、env の job を指すかを判定する関数を返します。
+func envJob(env string) func(ref string) bool {
+	shared := sharedJob([]string{env})
+
+	return func(ref string) bool {
+		file, _, _ := strings.Cut(ref, ":")
+
+		return slices.Contains(workflowFiles(env), workflowDir+file) || shared(ref)
 	}
 }
 

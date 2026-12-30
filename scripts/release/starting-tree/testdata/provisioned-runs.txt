@@ -1,0 +1,18 @@
+run "first" {
+  command = plan
+}
+
+# 払い出しの数。
+# 2行目。
+run "service_provisioning_counts" {
+  command = plan
+}
+
+# 引き渡しの値。
+run "service_handoff_value" {
+  command = plan
+}
+
+run "last" {
+  command = plan
+}
