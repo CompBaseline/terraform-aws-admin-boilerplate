@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"strings"
 	"testing"
 
@@ -10,18 +11,8 @@ import (
 	"scripts/lib/pendingenvs"
 )
 
-const placeComplete = `{
-  "deploy": [
-    { "branch": "admin", "env": "admin", "from": ["release/"] },
-    { "branch": "security", "env": "security", "from": ["release/"] },
-    { "branch": "log-archive", "env": "log-archive", "from": ["release/"] },
-    { "branch": "production", "env": "prd", "from": ["release/"], "release_base": true, "after": ["develop", "staging"] },
-    { "branch": "staging", "env": "stg", "from": ["release/"] },
-    { "branch": "develop", "env": "dev", "from": ["release/"] }
-  ],
-  "revert": "revert/"
-}
-`
+//go:embed testdata/place-complete.txt
+var placeComplete string
 
 func branchesWithout(t *testing.T, gone ...string) string {
 	t.Helper()

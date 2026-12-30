@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"io"
 	"os"
@@ -61,17 +62,12 @@ func layFoundation(t *tree, o stageOptions, complete string, w io.Writer) error 
 	return placeDelivery(t, complete, o.env, names[0])
 }
 
+//go:embed templates/stage2-unconfirmed.txt
+var unconfirmedText string
+
 // unconfirmed は、段2 の前に人が確かめる、木からは分からない条件を並べます。
 func unconfirmed(w io.Writer, env, branch string) {
-	_, _ = fmt.Fprintf(w, `段2 の前に確かめること:
-  1. 段1 の変更を昇格し、apply が成功している
-  2. %[1]s のアカウントが在り、break-glass の role で入れる
-  3. 読み取りの role の StackSet が CURRENT である: make setup-organization-baseline-stack-instances-check
-  4. デプロイブランチ %[2]s が、まだ無い。1つ目が成功し、2つ目が 404 になる:
-       gh api 'repos/{owner}/{repo}' --jq .full_name
-       gh api 'repos/{owner}/{repo}/git/ref/heads/%[2]s'
-⚠️ この変更は、まだ実際の組織に当てられません。退役中の鍵の ARN（output_key_arn）を、作った元の組織の鍵の ID から組むので、新しいアカウントに無い鍵を指します
-`, env, branch)
+	_, _ = fmt.Fprint(w, fill(unconfirmedText, map[string]string{"env": env, "branch": branch}))
 }
 
 func completeFile(t *tree, complete, file string) (string, error) {

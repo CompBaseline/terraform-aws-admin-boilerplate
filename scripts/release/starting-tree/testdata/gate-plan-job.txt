@@ -1,0 +1,16 @@
+  # required の context。
+  plan-dev-ROOT:
+    needs: [run-plan-dev-ROOT]
+    if: ${{ always() }}
+    runs-on: x
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: h
+
+      - name: Checkout
+        uses: c
+
+      - name: Judge
+        run: make judge

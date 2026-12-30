@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,22 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const (
-	peerGate = `on: {}
-jobs:
-  a:
-    runs-on: old
-    steps:
-      - name: Harden the runner
-        uses: h@1
-        with:
-          allowed-domains: |
-            a.test
+//go:embed testdata/peer-gate.txt
+var peerGate string
 
-      # 直前の step の説明。
-      - name: Judge
-        run: make judge
-`
+const (
 	peerRuleset = `{"name": "admin", "conditions": {"ref_name": {"exclude": [], "include": ["refs/heads/admin"]}}, "rules": [{"type": "deletion"}, {"type": "required_status_checks", "parameters": {"strict": false, "required_status_checks": [{"context": "a"}]}}]}`
 
 	adminGate    = workflowDir + "deploy-gate-admin.yaml"

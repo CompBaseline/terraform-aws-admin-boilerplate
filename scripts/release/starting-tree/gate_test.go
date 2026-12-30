@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"strings"
 	"testing"
 
@@ -8,60 +9,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const gatePlanJob = `  # required の context。
-  plan-dev-ROOT:
-    needs: [run-plan-dev-ROOT]
-    if: ${{ always() }}
-    runs-on: x
-    permissions:
-      contents: read
-    steps:
-      - name: Harden the runner
-        uses: h
+//go:embed testdata/gate-plan-job.txt
+var gatePlanJob string
 
-      - name: Checkout
-        uses: c
+//go:embed testdata/gate-run-job.txt
+var gateRunJob string
 
-      - name: Judge
-        run: make judge
-`
+//go:embed testdata/gate-placeholder.txt
+var gatePlaceholder string
 
-const gateRunJob = `  # 規則は README。
-  run-plan-dev-ROOT:
-    needs: [detect-infra-code]
-    environment: dev-plan
-    permissions:
-      id-token: write
-    steps:
-      - run: make ci-aws-credentials
-`
-
-const gatePlaceholder = `  # required の context。
-  plan-dev-ROOT:
-    runs-on: x
-    permissions:
-      contents: none
-    steps:
-      - name: Harden the runner
-        uses: h
-
-      - name: Report that the root does not exist yet
-        run: |
-          echo "❌ env dev の ROOT root がまだありません"
-          exit 1
-`
-
-const gateHead = `on: {}
-jobs:
-  deploy-source-check-dev:
-    runs-on: x
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: c
-
-`
+//go:embed testdata/gate-head.txt
+var gateHead string
 
 func gateComplete() string {
 	jobs := []string{"  detect-infra-code:\n    runs-on: x\n"}

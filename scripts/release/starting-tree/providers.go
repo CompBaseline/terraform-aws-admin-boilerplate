@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"slices"
 	"strings"
 
@@ -16,84 +17,22 @@ data "aws_partition" "current" {}
 `
 
 // memberProviderText は、メンバーのアカウントへ入る provider の仕組みです。{e} は env、{p} は project、{r} はリージョンの式。
-const memberProviderText = `
-# 立ち上げの中のメンバーアカウントの provider（organization-baseline/ADR-0203、deployment-identity/ADR-0201 決定22）。
-# 引き受けてよい主体は、管理アカウントの IAM の Allow とメンバーの role の信頼条件が限る。
-data "aws_iam_session_context" "current" {
-  arn = data.aws_caller_identity.current.arn
-}
-
-locals {
-  # 引き受ける role と session の名前の末尾を1つの判定から決める。末尾は、CloudTrail でメンバーでの操作の出どころを見分ける。
-  bootstrap_session_kind = data.aws_iam_session_context.current.issuer_arn == module.deployment_identity.apply_identity_role_arn ? "apply" : "plan"
-  bootstrap_role = (
-    local.bootstrap_session_kind == "apply"
-    ? "role/OrganizationAccountAccessRole"
-    : "role${module.organization_baseline.bootstrap_read_role.path}${module.organization_baseline.bootstrap_read_role.name}"
-  )
-  bootstrap_role_arns = {
-    for env, id in module.organization_baseline.bootstrapping_account_ids :
-    env => "arn:${data.aws_partition.current.partition}:iam::${id}:${local.bootstrap_role}"
-  }
-  bootstrap_session_names = {
-    for env in keys(module.organization_baseline.bootstrapping_account_ids) :
-    env => "{p}-${env}-bootstrap-${local.bootstrap_session_kind}"
-  }
-}
-
-provider "aws" {
-  alias  = "{e}"
-  region = {r}
-
-  assume_role {
-    role_arn     = local.bootstrap_role_arns["{e}"]
-    session_name = local.bootstrap_session_names["{e}"]
-  }
-}
-`
+//
+//go:embed templates/member-provider-text.txt
+var memberProviderText string
 
 // memberMockText は、メンバーのアカウントの provider の mock と、そのアカウントの ID と ARN です。ARN は、deployment-identity の入力の検証が形を見る。{a} は ID、{arn} は ARN、{account} は resource のアドレス、{r} はリージョンの式。
-const memberMockText = `
-mock_provider "aws" {
-  alias = "{e}"
-
-  mock_data "aws_caller_identity" {
-    defaults = { account_id = "{a}" }
-  }
-  mock_data "aws_region" {
-    defaults = { region = {r} }
-  }
-  mock_data "aws_partition" {
-    defaults = { partition = "aws" }
-  }
-}
-
-override_resource {
-  target          = {account}
-  override_during = plan
-  values          = { id = "{a}", arn = "{arn}" }
-}
-`
+//
+//go:embed templates/member-mock-text.txt
+var memberMockText string
 
 const providersTestHead = `# 立ち上げの中のメンバーの provider が引き受ける role を、呼び出し元の session の発行元で選ぶ分岐を固定する。
 `
 
 // memberModuleRun は、メンバーの module が、その env とアカウントの provider で呼ばれることを見る run です。{n} は env を識別子にした名前。
-const memberModuleRun = `
-run "member_modules_use_member_account" {
-  command = plan
-
-  assert {
-    condition     = local.member_break_glass_arns == { "{e}" = "arn:aws:iam::{a}:role/break-glass/{p}-break-glass" }
-    error_message = "メンバーの deployment-identity に渡す break-glass の ARN が、そのメンバーのアカウントの role の ARN になっていません。"
-  }
-
-  assert {
-    condition     = strcontains(module.state_backend_{n}.bucket_name, "{p}-{e}-tfstate-{a}-")
-    error_message = "メンバーの state-backend が、その env とメンバーのアカウントの provider で呼ばれていません。"
-  }
-}
-`
+//
+//go:embed templates/member-module-run.txt
+var memberModuleRun string
 
 // issuerCase は、session の発行元1つと、引き受けるはずの role です。
 type issuerCase struct {
@@ -110,26 +49,8 @@ var issuerCases = []issuerCase{
 	{"other_principal_assumes_bootstrap_read_role", "", "bootstrap/{p}-bootstrap-read", "plan", "発行元を持たない主体"},
 }
 
-const issuerRunText = `
-run "{name}" {
-  command = plan
-
-  override_data {
-    target = data.aws_iam_session_context.current
-    values = { issuer_arn = "{issuer}" }
-  }
-
-  assert {
-    condition     = local.bootstrap_role_arns == { "{e}" = "arn:aws:iam::{a}:role/{role}" }
-    error_message = "{message}で、メンバーの provider が引き受ける role が違います。"
-  }
-
-  assert {
-    condition     = local.bootstrap_session_names == { "{e}" = "{p}-{e}-bootstrap-{kind}" }
-    error_message = "{message}で、立ち上げの session の名前が違います。"
-  }
-}
-`
+//go:embed templates/issuer-run-text.txt
+var issuerRunText string
 
 // fill は、text の {鍵} を values の値に替えます。値の中の {鍵} は替えません。
 func fill(text string, values map[string]string) string {

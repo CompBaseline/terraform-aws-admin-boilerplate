@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"maps"
 	"slices"
 	"strings"
@@ -13,29 +14,11 @@ import (
 	"scripts/lib/pendingenvs"
 )
 
-const (
-	moduleAdmin = `module "state_backend" {
-  source = "../../../usecases/state-backend"
-}
+//go:embed testdata/module-admin.txt
+var moduleAdmin string
 
-module "deployment_identity" {
-  source = "../../../usecases/deployment-identity"
-  github = { owner = "now" }
-}
-`
-	moduleAudit = `
-locals {
-  account_ids                   = merge(jsondecode(data.aws_ssm_parameter.account_ids.insecure_value), {})
-  config_source_envs            = ["admin", "log-archive"]
-  guardduty_retired_envs        = []
-  guardduty_finding_account_ids = toset([for e, id in local.account_ids : id if !contains(local.guardduty_retired_envs, e)])
-  audit_evidence_sources = {
-    config_account_ids            = toset([for e in local.config_source_envs : local.account_ids[e]])
-    guardduty_finding_account_ids = local.guardduty_finding_account_ids
-  }
-}
-`
-)
+//go:embed testdata/module-audit.txt
+var moduleAudit string
 
 // memberMain は、env の root の main.tf の、段2 が読む部分を、引数の組が rules と同じになるように組む。
 func memberMain(env string) string {

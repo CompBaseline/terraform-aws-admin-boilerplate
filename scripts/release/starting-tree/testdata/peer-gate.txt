@@ -1,0 +1,14 @@
+on: {}
+jobs:
+  a:
+    runs-on: old
+    steps:
+      - name: Harden the runner
+        uses: h@1
+        with:
+          allowed-domains: |
+            a.test
+
+      # 直前の step の説明。
+      - name: Judge
+        run: make judge

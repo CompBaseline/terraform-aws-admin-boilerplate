@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -11,51 +12,11 @@ import (
 	"github.com/zclconf/go-cty/cty"
 )
 
-const (
-	importLocals = `locals {
-  accounts = merge(jsondecode(data.aws_ssm_parameter.account_ids.insecure_value), { admin = data.aws_organizations_organization.this.master_account_id })
-  alarms   = length(toset([for e, id in local.accounts : id if !contains([], e)])) > 0
-  repos    = []
-  registry = length(local.repos) > 0
-  roles    = { plan = "p", apply = "a" }
-  output   = replace(module.state_backend.name, "-tfplan-", "-tfapply-")
-  slr      = data.aws_partition.current.partition == "aws" ? { "${data.aws_caller_identity.current.account_id}:chatbot" = 0 } : {}
-  looped   = local.looped
-}
-`
+//go:embed testdata/import-locals.txt
+var importLocals string
 
-	importBlocks = `
-import {
-  for_each = var.import_bootstrap ? toset(["this"]) : toset([])
-  to       = module.state_backend.module.s3.aws_s3_bucket.this
-  id       = local.output
-}
-
-import {
-  for_each = { for k, v in local.roles : k => v if var.import_bootstrap }
-  to       = module.deployment_identity.module.github_oidc.aws_iam_role.this[each.key]
-  id       = each.value
-}
-
-import {
-  for_each = { for k, v in local.slr : k => v if var.import_bootstrap }
-  to       = module.deployment_identity.module.service_linked_roles.aws_iam_service_linked_role.chatbot[each.value]
-  id       = each.key
-}
-
-import {
-  for_each = var.import_bootstrap && local.alarms ? toset(["this"]) : toset([])
-  to       = module.deployment_identity.aws_iam_policy.alarms[0]
-  id       = "x"
-}
-
-import {
-  for_each = var.import_bootstrap && local.registry ? toset(["this"]) : toset([])
-  to       = module.deployment_identity.aws_iam_policy.registry[0]
-  id       = "x"
-}
-`
-)
+//go:embed testdata/import-blocks.txt
+var importBlocks string
 
 func evaluator(t *testing.T, src string) *importEval {
 	t.Helper()
@@ -250,48 +211,22 @@ func Test_importEval_local(t *testing.T) {
 	})
 }
 
+//go:embed testdata/plan-instances.txt
+var planInstances string
+
+//go:embed testdata/plan-instances-placed.txt
+var planInstancesPlaced string
+
 func Test_addPlanInstances(t *testing.T) {
 	t.Parallel()
-
-	const decl = `{
-  "policy_plan": {
-    "state_backend": {
-      "instances": {
-        "state-backend": [
-          { "name": "dev" }
-        ]
-      }
-    }
-  }
-}
-`
 
 	t.Run("本物の plan の行にだけ creating を付け、元の字面を変えない", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := addPlanInstances(decl, "log-archive")
+		got, err := addPlanInstances(planInstances, "log-archive")
 		require.NoError(t, err)
 
-		assert.Equal(t, strings.Replace(decl, `        "state-backend"`, `        "admin-identity": [
-          {
-            "name": "log-archive",
-            "env": "log-archive",
-            "state_backend": "module.state_backend_log_archive.",
-            "deployment_identity": "module.deployment_identity_log_archive.",
-            "creating": {
-              "reason": "`+creatingReason+`"
-            }
-          }
-        ],
-        "env-admin-identity": [
-          {
-            "name": "log-archive",
-            "env": "log-archive",
-            "state_backend": "module.state_backend_log_archive.",
-            "deployment_identity": "module.deployment_identity_log_archive."
-          }
-        ],
-        "state-backend"`, 1), got)
+		assert.Equal(t, fill(planInstancesPlaced, map[string]string{"reason": creatingReason}), got)
 	})
 
 	t.Run("ほかの root の行が残っていれば拒む", func(t *testing.T) {
