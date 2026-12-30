@@ -797,6 +797,7 @@ run "service_ci_roles" {
       # = "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab",
       # sample:replace-end
       "arn:aws:iam::111111111111:role/tabp-dev-ci-*", "arn:aws:iam::111111111111:policy/tabp-dev-ci-*", "arn:aws:iam::111111111111:role/break-glass/*",
+      aws_iam_openid_connect_provider.github.arn,
       ] : contains(one([for st in jsondecode(b.policy).Statement : st.Resource if st.Effect == "Deny" && st.Action == "*"]), a)
     ]) && length(setsubtract(["iam:DeleteRolePermissionsBoundary", "organizations:*", "sts:AssumeRoot"], flatten([for st in jsondecode(b.policy).Statement : st.Action if st.Effect == "Deny" && st.Resource == "*" && !can(st.Condition)]))) == 0])
     error_message = "boundary が本リポジトリの state と CI の構成物か、boundary の解除を拒んでいません。"
