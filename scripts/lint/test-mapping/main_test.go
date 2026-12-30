@@ -524,6 +524,19 @@ func Test_receiverName(t *testing.T) {
 	})
 }
 
+func Test_frames(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string][]testFunc{
+		"TestFoo":  {{"a_test", "a/e_test.go", 4}, {"a", "a/i_test.go", 3}, {"a", "a/j_test.go", 5}},
+		"Test_Foo": {{"a", "a/k_test.go", 6}},
+		"TestBar":  {{"a", "a/l_test.go", 7}},
+	}
+	assert.Equal(t, []string{"TestFoo（a/i_test.go:3、a/j_test.go:5）", "TestFoo（a/e_test.go:4）", "Test_Foo（a/k_test.go:6）"},
+		frames([]string{"TestFoo", "Test_Foo"}, tests))
+	assert.Empty(t, frames([]string{"TestBaz"}, tests))
+}
+
 func Test_matchSubjects(t *testing.T) {
 	t.Parallel()
 

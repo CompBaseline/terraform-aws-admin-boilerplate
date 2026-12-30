@@ -113,6 +113,17 @@ func respondStatus(code int) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
 }
 
+// respondCodes は、codes に在るパスにはその状態コードを、ほかには body を返すハンドラを組みます。
+func respondCodes(codes map[string]int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if code, ok := codes[r.URL.Path]; ok {
+			w.WriteHeader(code)
+			return
+		}
+		_, _ = io.WriteString(w, body)
+	}
+}
+
 // requestedPath は、そのツールの公開時刻を引くために最初に叩かれたパスを返します。
 func requestedPath(t *testing.T, target tool) string {
 	t.Helper()
@@ -1831,14 +1842,7 @@ func Test_goModuleAt(t *testing.T) {
 
 		t.Run("子の照会が 5xx なら、親の公開時刻で代えない", func(t *testing.T) {
 			t.Parallel()
-			client := fakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == childInfo {
-					w.WriteHeader(http.StatusInternalServerError)
-
-					return
-				}
-				_, _ = io.WriteString(w, parentTime)
-			})
+			client := fakeUpstream(t, respondCodes(map[string]int{childInfo: http.StatusInternalServerError}, parentTime))
 
 			at, err := goModuleAt(t.Context(), client, "example.com/mod/tool", "1.2.3")
 			require.Error(t, err)
@@ -1847,16 +1851,7 @@ func Test_goModuleAt(t *testing.T) {
 
 		t.Run("子の一覧を読めなければ、親の公開時刻で代えない", func(t *testing.T) {
 			t.Parallel()
-			client := fakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-				switch r.URL.Path {
-				case childInfo:
-					w.WriteHeader(http.StatusNotFound)
-				case childList:
-					w.WriteHeader(http.StatusInternalServerError)
-				default:
-					_, _ = io.WriteString(w, parentTime)
-				}
-			})
+			client := fakeUpstream(t, respondCodes(map[string]int{childInfo: http.StatusNotFound, childList: http.StatusInternalServerError}, parentTime))
 
 			at, err := goModuleAt(t.Context(), client, "example.com/mod/tool", "1.2.3")
 			require.ErrorIs(t, err, errUpstreamStatus)
@@ -1865,14 +1860,7 @@ func Test_goModuleAt(t *testing.T) {
 
 		t.Run("子が 410 なら、親の公開時刻を返す", func(t *testing.T) {
 			t.Parallel()
-			client := fakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == childInfo || r.URL.Path == childList {
-					w.WriteHeader(http.StatusGone)
-
-					return
-				}
-				_, _ = io.WriteString(w, parentTime)
-			})
+			client := fakeUpstream(t, respondCodes(map[string]int{childInfo: http.StatusGone, childList: http.StatusGone}, parentTime))
 
 			at, err := goModuleAt(t.Context(), client, "example.com/mod/tool", "1.2.3")
 			require.NoError(t, err)

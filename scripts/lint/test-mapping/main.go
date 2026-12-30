@@ -321,10 +321,25 @@ func receiverName(recv *ast.FieldList) (string, bool) {
 	}
 }
 
-// matchSubjects は、対象1件ごとに TestXxx がちょうど1つ在ることを検査します。
+// frames は、candidates の名前の TestXxx の枠を、名前と宣言の位置の形で返します。
 //
 // 同じ package の同じ名前の宣言は、build の条件が分けたファイルにしか置けないので、1つの枠として数えます。条件が重なる
 // 2つの宣言はここでは見えず、その条件のコンパイルだけが落とします。
+func frames(candidates []string, tests map[string][]testFunc) []string {
+	var found []string
+	for _, c := range candidates {
+		byPkg := map[string][]string{}
+		for _, d := range tests[c] {
+			byPkg[d.pkg] = append(byPkg[d.pkg], fmt.Sprintf("%s:%d", d.file, d.line))
+		}
+		for _, pkg := range slices.Sorted(maps.Keys(byPkg)) {
+			found = append(found, c+"（"+strings.Join(byPkg[pkg], "、")+"）")
+		}
+	}
+	return found
+}
+
+// matchSubjects は、対象1件ごとに TestXxx がちょうど1つ在ることを検査します。
 func matchSubjects(subjects map[string][]subject, tests testIndex) []lintreport.Finding {
 	var findings []lintreport.Finding
 	dirs := make([]string, 0, len(subjects))
@@ -335,16 +350,7 @@ func matchSubjects(subjects map[string][]subject, tests testIndex) []lintreport.
 
 	for _, dir := range dirs {
 		for _, s := range subjects[dir] {
-			var found []string
-			for _, c := range s.candidates {
-				byPkg := map[string][]string{}
-				for _, d := range tests[dir][c] {
-					byPkg[d.pkg] = append(byPkg[d.pkg], fmt.Sprintf("%s:%d", d.file, d.line))
-				}
-				for _, pkg := range slices.Sorted(maps.Keys(byPkg)) {
-					found = append(found, c+"（"+strings.Join(byPkg[pkg], "、")+"）")
-				}
-			}
+			found := frames(s.candidates, tests[dir])
 			switch len(found) {
 			case 1:
 				continue

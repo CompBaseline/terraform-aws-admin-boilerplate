@@ -182,35 +182,42 @@ func scanWorkflow(file, source string) cutOffScan {
 			}
 		}
 
-		lines := 0
-		for _, step := range workflow.SplitSteps(job) {
-			if callsCommentAction(step) {
-				lines++
-			}
-		}
-		if nodes == nil {
-			steps += lines
-			continue
-		}
-		comments := commentSteps(mapValue(nodes, job.ID))
-		steps += len(comments)
-		if len(comments) != lines {
-			findings = append(findings, lintreport.Finding{
-				File: file, Line: job.Number,
-				Message: fmt.Sprintf("job `%s` の %s ステップを、行では %d 件、YAML では %d 件と読みました。uses: を1行の素の値で書いてください", job.ID, commentAction, lines, len(comments)),
-			})
-		}
-		for _, step := range comments {
-			findings = append(findings, checkCommentStep(file, job.ID, step)...)
-		}
-		if len(comments) > 0 {
-			findings = append(findings, checkCommentJob(file, job, nodes)...)
-		}
+		more, n := scanComments(file, job, nodes)
+		findings = append(findings, more...)
+		steps += n
 	}
 
 	findings = append(findings, unreadJobs(file, split.Jobs, nodes)...)
 
 	return cutOffScan{found: true, findings: findings, checkedJobs: jobs, checkedSteps: steps}
+}
+
+// scanComments は、job のコメント投稿ステップへの所見と、その件数を返します。nodes が nil（YAML として読めない）なら、行で数えた件数だけです。
+func scanComments(file string, job workflow.Job, nodes *yaml.Node) ([]lintreport.Finding, int) {
+	lines := 0
+	for _, step := range workflow.SplitSteps(job) {
+		if callsCommentAction(step) {
+			lines++
+		}
+	}
+	if nodes == nil {
+		return nil, lines
+	}
+	var findings []lintreport.Finding
+	comments := commentSteps(mapValue(nodes, job.ID))
+	if len(comments) != lines {
+		findings = append(findings, lintreport.Finding{
+			File: file, Line: job.Number,
+			Message: fmt.Sprintf("job `%s` の %s ステップを、行では %d 件、YAML では %d 件と読みました。uses: を1行の素の値で書いてください", job.ID, commentAction, lines, len(comments)),
+		})
+	}
+	for _, step := range comments {
+		findings = append(findings, checkCommentStep(file, job.ID, step)...)
+	}
+	if len(comments) > 0 {
+		findings = append(findings, checkCommentJob(file, job, nodes)...)
+	}
+	return findings, len(comments)
 }
 
 // unreadJobs は、YAML には在るのに、行の読み取りが job と読まなかったものを違反にします。

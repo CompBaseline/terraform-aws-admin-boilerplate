@@ -386,6 +386,29 @@ func Test_commentSteps(t *testing.T) {
 	assert.Empty(t, commentSteps(nil))
 }
 
+func Test_scanComments(t *testing.T) {
+	t.Parallel()
+
+	const src = "jobs:\n  a:\n    needs: [scan]\n    steps:\n      - uses: ./.github/actions/upsert-pr-comment\n      - uses: >-\n          ./.github/actions/upsert-pr-comment\n"
+	job := workflow.SplitJobs(src).Jobs[0]
+
+	t.Run("件数の食い違い、step、job の順に所見を返し、YAML の件数を数える", func(t *testing.T) {
+		t.Parallel()
+		findings, n := scanComments("a.yaml", job, jobNodes(src))
+		assert.Equal(t, 2, n)
+		require.Greater(t, len(findings), 2)
+		assert.Contains(t, findings[0].Message, "行では 1 件、YAML では 2 件")
+		assert.Equal(t, checkCommentJob("a.yaml", job, jobNodes(src)), findings[len(findings)-1:])
+	})
+
+	t.Run("YAML として読めなければ、行の件数だけを返す", func(t *testing.T) {
+		t.Parallel()
+		findings, n := scanComments("a.yaml", job, nil)
+		assert.Empty(t, findings)
+		assert.Equal(t, 1, n)
+	})
+}
+
 func Test_checkCommentJob(t *testing.T) {
 	t.Parallel()
 
