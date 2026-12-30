@@ -17,7 +17,7 @@ It keeps the approvals, attempts, and per-row intents and results of ops-migrate
 
 | Input | Type | Meaning |
 | --- | --- | --- |
-| `project` | `string` (lowercase letters and digits) | The project token placed at the start of names. It does not contain a cloud-kind name (`cloud_words` of `modules/project-token`) even as a substring ([ADR-0210](../../docs/adr/0210-project-token-names-role-not-cloud.md)) |
+| `project` | `string` (lowercase letters and digits) | The project token placed at the start of names. It does not contain a cloud-kind name (`cloud_words` of `modules/project-token`) even as a substring ([ADR-0210](../../docs/adr/0210-project-token-names-role-not-cloud.md)). `sthree` fails at plan, because the Bucket names would start with `sthree-`, a prefix reserved by S3. |
 | `env` | `log-archive` | The env token of the account where it is placed. Retention is applied in COMPLIANCE mode ([ops-ledger/ADR-0101](docs/adr/0101-object-lock-retention.md)) |
 | `retention_days` | `number` (an integer from 365 to 3653, no default) | The number of days each version of a record is locked. Nobody can shorten it. Lifecycle does not expire the current version (noncurrent versions are removed by lifecycle after retention) |
 | `access_log_retention_days` | `number` (365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653) | Retention days of the Log Group for server access logs |
