@@ -118,9 +118,10 @@ test_RT603_allow_provider_in_ignored_file if {
 	count(pending_denies(placed_blocks(complete, "env/admin/identity/.providers.tf", [member_provider("prd", ["assume_role"])]), full_decl)) == 0
 }
 
-# テストだけの provider は、root の plan に出ない。
+# テストだけの provider は、root の plan に出ない。構成ファイルの一覧（root_files）は `.tftest.hcl` を含まない。
 test_RT603_allow_provider_in_tftest if {
-	count(pending_denies(placed_blocks(complete, "env/admin/identity/tests/x.tftest.hcl", [member_provider("prd", ["assume_role"])]), full_decl)) == 0
+	doc := placed_blocks(complete, "env/admin/identity/tests/x.tftest.hcl", [member_provider("prd", ["assume_role"])])
+	count(denies_with(doc, listed_of(complete), counts_of(complete), full_decl)) == 0
 }
 
 test_RT603_deny_dynamic_assume_role_after_release if {

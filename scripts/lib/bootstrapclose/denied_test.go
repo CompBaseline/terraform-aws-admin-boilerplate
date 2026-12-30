@@ -472,6 +472,22 @@ func Test_attachments_onlyReattaches(t *testing.T) {
 	assert.False(t, same.onlyReattaches([]string{"dev", "stg"}), "2つの env が同じアカウントを指す")
 }
 
+func Test_attachmentPlan_onlyResources(t *testing.T) {
+	t.Parallel()
+	for src, want := range map[string]bool{
+		`{}`: true,
+		`{"output_changes": {"a": {"actions": ["no-op"]}}, "deferred_changes": [], "action_invocations": []}`: true,
+		`{"output_changes": {"a": {"actions": ["no-op"]}, "b": {"actions": ["update"]}}}`:                     false,
+		`{"output_changes": {"a": {"actions": []}}}`:                                                          false,
+		`{"deferred_changes": [{}]}`:                                                                          false,
+		`{"action_invocations": [{}]}`:                                                                        false,
+	} {
+		var p attachmentPlan
+		require.NoError(t, json.Unmarshal([]byte(src), &p))
+		assert.Equal(t, want, p.onlyResources(), src)
+	}
+}
+
 func Test_resourceChange_unchanged(t *testing.T) {
 	t.Parallel()
 	for src, want := range map[string]bool{

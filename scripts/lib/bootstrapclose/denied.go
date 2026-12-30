@@ -156,13 +156,8 @@ func readAttachments(fsys fs.FS, plan []byte, envs []string) (attachments, error
 
 // onlyReattaches は、plan の変更の全部が、envs のアカウントに denyPolicy を1つずつ付ける作成であるかを返す。
 func (at attachments) onlyReattaches(envs []string) bool {
-	if at.policyID == "" || len(at.plan.DeferredChanges) > 0 || len(at.plan.ActionInvocations) > 0 {
+	if at.policyID == "" || !at.plan.onlyResources() {
 		return false
-	}
-	for _, o := range at.plan.OutputChanges {
-		if !slices.Equal(o.Actions, []string{actionNoOp}) {
-			return false
-		}
 	}
 	want := map[string]bool{}
 	for _, env := range envs {
@@ -185,6 +180,17 @@ func (at attachments) onlyReattaches(envs []string) bool {
 	}
 
 	return len(want) == 0
+}
+
+// onlyResources は、plan に、output の変更も、先送りの変更も、action の起動も無いかを返す。
+func (p attachmentPlan) onlyResources() bool {
+	for _, o := range p.OutputChanges {
+		if !slices.Equal(o.Actions, []string{actionNoOp}) {
+			return false
+		}
+	}
+
+	return len(p.DeferredChanges) == 0 && len(p.ActionInvocations) == 0
 }
 
 // unchanged は、行が実環境も state の中の場所も変えないかを返す。data source の読み取りは変更でない。
