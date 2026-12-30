@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"scripts/lib/workflow"
 	"scripts/lib/xerrors"
@@ -120,7 +121,7 @@ func Test_run(t *testing.T) {
 
 	t.Run("if: が打ち切りに到達しなければ落ちる", func(t *testing.T) {
 		t.Parallel()
-		// 理由は main.go の reachesCancelled を参照。
+		// 理由は cancel.go の cutoffProblem を参照。
 		src := "jobs:\n  lint:\n    timeout-minutes: 1\n    steps:\n      - if: failure()\n        uses: ./.github/actions/upsert-pr-comment\n        with:\n          title: \"## ⚠️ CUT OFF\"\n"
 		var out bytes.Buffer
 		err := run([]string{"-workflows", writeWorkflows(t, map[string]string{"a.yaml": src})}, &out)
@@ -171,131 +172,6 @@ func Test_run(t *testing.T) {
 		require.Error(t, err)
 		assert.True(t, xerrors.Is(err, errNothingChecked))
 	})
-}
-
-func Test_conditionOf(t *testing.T) {
-	t.Parallel()
-
-	tests := map[string]struct {
-		lines []string
-		want  string
-		wants bool
-	}{
-		"1行":       {lines: []string{"      - if: always()"}, want: "always()", wants: true},
-		"折り畳みスカラー": {lines: []string{"      - if: >-", "          always() &&", "          github.event_name == 'x'"}, want: "always() && github.event_name == 'x'", wants: true},
-		"リテラルスカラー": {lines: []string{"      - if: |", "          always()"}, want: "always()", wants: true},
-		"if: が無い":  {lines: []string{"      - uses: x"}, wants: false},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			step := workflow.Step{Number: 1}
-			for i, text := range tt.lines {
-				step.Lines = append(step.Lines, workflow.Line{Number: i + 1, Text: text})
-			}
-			got, ok := conditionOf(step)
-			require.Equal(t, tt.wants, ok)
-			if ok {
-				assert.Equal(t, tt.want, got.value)
-			}
-		})
-	}
-
-	t.Run("続き行の打ち切り", func(t *testing.T) {
-		t.Parallel()
-
-		// 次のキーで続き行の取り込みを止める。止めないと、後続のキーまで条件式に混ざる。
-		step := workflow.Step{Number: 1, Lines: []workflow.Line{
-			{Number: 1, Text: "      - if: >-"},
-			{Number: 2, Text: "          always()"},
-			{Number: 3, Text: "        uses: x"},
-		}}
-		got, ok := conditionOf(step)
-		require.True(t, ok)
-		assert.Equal(t, "always()", got.value)
-		assert.NotContains(t, got.value, "uses")
-	})
-}
-
-func Test_reachesCancelled(t *testing.T) {
-	t.Parallel()
-
-	t.Run("打ち切りに到達する式だけに当たる", func(t *testing.T) {
-		t.Parallel()
-		assert.True(t, reachesCancelled("always()"))
-		assert.True(t, reachesCancelled("cancelled() || failure()"))
-		assert.True(t, reachesCancelled("always( )"))
-		assert.False(t, reachesCancelled("failure()"))
-		assert.False(t, reachesCancelled("success()"))
-	})
-
-	t.Run("式の書き方の差", func(t *testing.T) {
-		t.Parallel()
-
-		tests := map[string]struct {
-			cond string
-			want bool
-		}{
-			"always()":                      {cond: "always()", want: true},
-			"cancelled()":                   {cond: "cancelled()", want: true},
-			"空白入りの呼び出し":                     {cond: "always( )", want: true},
-			"failure() は cancelled で false": {cond: "failure()", want: false},
-			"関数名の大小を問わない":                   {cond: "Always()", want: true},
-			"大文字の cancelled":                {cond: "CANCELLED()", want: true},
-			"大文字の failure も到達しない":           {cond: "FAILURE()", want: false},
-			"success() だけ":                  {cond: "success()", want: false},
-			"条件を書かない（暗黙の success()）":        {cond: "", want: false},
-			// 接尾辞が一致するだけの識別子を関数呼び出しと見なさない。
-			// 見なすと、無関係な式が「打ち切りに到達する」ことになり検査が沈黙する。
-			"接尾辞一致の識別子":      {cond: "myalways()", want: false},
-			"接頭辞に語が続く":       {cond: "notcancelled()", want: false},
-			"否定した cancelled": {cond: "!cancelled()", want: false},
-			"打ち切りと矛盾する積":     {cond: "always() && (!cancelled() || false)", want: false},
-			"括弧と否定の組み合わせ":    {cond: "${{ !(failure() || !cancelled()) }}", want: true},
-			"打ち切りと矛盾する比較":    {cond: "always() && cancelled() == false", want: false},
-			"準備の確認を伴う条件":     {cond: "(steps.setup.outcome == 'success' || steps.retry.outcome == 'success') && always()", want: true},
-			"文字列の中の状態関数":     {cond: "github.event_name == 'cancelled() || always()'", want: false},
-		}
-
-		for name, tt := range tests {
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-				assert.Equal(t, tt.want, reachesCancelled(tt.cond))
-			})
-		}
-	})
-}
-
-func Test_titleOf(t *testing.T) {
-	t.Parallel()
-
-	tests := map[string]struct {
-		lines []string
-		want  string
-		found bool
-	}{
-		"素の値":        {lines: []string{"          title: \"## 結果\""}, want: `"## 結果"`, found: true},
-		"式":          {lines: []string{"          title: ${{ steps.x.outputs.title }}"}, want: "${{ steps.x.outputs.title }}", found: true},
-		"前後の空白を落とす":  {lines: []string{"          title:    x   "}, want: "x", found: true},
-		"桁が違えば読まない":  {lines: []string{"        title: x"}, found: false},
-		"title: が無い": {lines: []string{"          body-file: /tmp/x"}, found: false},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			step := workflow.Step{Number: 1}
-			for i, text := range tt.lines {
-				step.Lines = append(step.Lines, workflow.Line{Number: i + 1, Text: text})
-			}
-			got, ok := titleOf(step)
-			require.Equal(t, tt.found, ok)
-			if ok {
-				assert.Equal(t, tt.want, got.value)
-			}
-		})
-	}
 }
 
 func Test_scanWorkflow(t *testing.T) {
@@ -350,6 +226,24 @@ func Test_scanWorkflow(t *testing.T) {
 		assert.Contains(t, got.findings[1].Message, "title: がありません")
 		assert.Equal(t, 5, got.findings[0].Line)
 		assert.Equal(t, 5, got.findings[1].Line)
+	})
+
+	t.Run("行と YAML でコメント投稿ステップの数が合わなければ落とす", func(t *testing.T) {
+		t.Parallel()
+		src := "jobs:\n  lint:\n    timeout-minutes: 1\n    steps:\n      - if: always()\n        uses: >-\n          ./.github/actions/upsert-pr-comment\n        with:\n          title: \"CUT OFF\"\n"
+		got := scanWorkflow("a.yaml", src)
+		require.Len(t, got.findings, 1)
+		assert.Contains(t, got.findings[0].Message, "行では 0 件、YAML では 1 件")
+		assert.Equal(t, 2, got.findings[0].Line)
+	})
+
+	t.Run("1通りに読めない書き方を落とす", func(t *testing.T) {
+		t.Parallel()
+		src := "jobs:\n  lint:\n    timeout-minutes: 1\n    name: &c ./.github/actions/upsert-pr-comment\n    steps:\n      - uses: *c\n"
+		got := scanWorkflow("a.yaml", src)
+		require.Len(t, got.findings, 1)
+		assert.Contains(t, got.findings[0].Message, "別名")
+		assert.Equal(t, 6, got.findings[0].Line)
 	})
 
 	t.Run("timeout違反の行番号", func(t *testing.T) {
@@ -440,83 +334,56 @@ func Test_checkCommentStep(t *testing.T) {
 	t.Parallel()
 
 	const (
-		usesLine   = "        uses: ./.github/actions/upsert-pr-comment"
-		withLine   = "        with:"
-		soundTitle = "          title: \"${{ steps.x.outputs.title || '## ⚠️ CUT OFF (no result produced)' }}\""
+		uses  = "uses: ./.github/actions/upsert-pr-comment\n"
+		title = "with:\n  title: \"${{ steps.x.outputs.title || '## CUT OFF' }}\"\n"
 	)
-
-	// ステップの先頭行を5行目に置く。違反が step.Number を指すのか該当キーの行を指すのかを
-	// 区別できる位置にする。
-	buildStep := func(lines ...string) workflow.Step {
-		step := workflow.Step{Number: 5}
-		for i, text := range lines {
-			step.Lines = append(step.Lines, workflow.Line{Number: 5 + i, Text: text})
-		}
-		return step
+	// step の先頭を2行目に置く。所見が step の行を指すのか、キーの行を指すのかを見分ける。
+	step := func(t *testing.T, body string) *yaml.Node {
+		t.Helper()
+		var doc yaml.Node
+		require.NoError(t, yaml.Unmarshal([]byte("\n"+body), &doc))
+		return doc.Content[0]
 	}
 
-	t.Run("正常系", func(t *testing.T) {
+	t.Run("打ち切りに到達する if: と打ち切りの見出しがそろえば違反を返さない", func(t *testing.T) {
 		t.Parallel()
+		assert.Empty(t, checkCommentStep("a.yaml", "lint", step(t, uses+"if: always()\n"+title)))
+	})
 
-		t.Run("打ち切りに到達する if: と打ち切りの見出しがそろえば違反を返さない", func(t *testing.T) {
+	for name, tt := range map[string]struct {
+		body     string
+		messages []string
+		numbers  []int
+	}{
+		"if: が無い":           {uses + title, []string{"if: がありません"}, []int{2}},
+		"if: が打ち切りに到達しない":   {uses + "if: failure()\n" + title, []string{"打ち切りに到達しません"}, []int{3}},
+		"title: が無い":        {uses + "if: always()\nwith:\n  body-file: /tmp/x\n", []string{"title: がありません"}, []int{2}},
+		"title: に見出しが無い":    {uses + "if: always()\nwith:\n  title: x\n", []string{"打ち切り時の見出しがありません"}, []int{5}},
+		"title: が行末のコメントだけ": {uses + "if: always()\nwith:\n  title: x # CUT OFF\n", []string{"打ち切り時の見出しがありません"}, []int{5}},
+		"どちらも無い":            {uses, []string{"if: がありません", "title: がありません"}, []int{2, 2}},
+	} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got := checkCommentStep("a.yaml", "lint", buildStep(
-				"      - if: always()", usesLine, withLine, soundTitle))
-			assert.Empty(t, got)
+			got := checkCommentStep("a.yaml", "lint", step(t, tt.body))
+			require.Len(t, got, len(tt.messages))
+			for i, f := range got {
+				assert.Equal(t, "a.yaml", f.File)
+				assert.Equal(t, tt.numbers[i], f.Line)
+				assert.Contains(t, f.Message, tt.messages[i])
+				assert.Contains(t, f.Message, "`lint`")
+			}
 		})
-	})
+	}
+}
 
-	t.Run("異常系", func(t *testing.T) {
-		t.Parallel()
-
-		tests := map[string]struct {
-			lines    []string
-			messages []string
-			numbers  []int
-		}{
-			"if: が無い": {
-				lines:    []string{"      - uses: ./.github/actions/upsert-pr-comment", withLine, soundTitle},
-				messages: []string{"if: がありません"},
-				numbers:  []int{5},
-			},
-			// if: を先頭以外へ置く。先頭に置くと cond.line が step.Number と一致し、
-			// 実装が誤って step.Number を返す退行を区別できない。
-			"if: が打ち切りに到達しない": {
-				lines:    []string{"      - uses: ./.github/actions/upsert-pr-comment", "        if: failure()", withLine, soundTitle},
-				messages: []string{"打ち切りに到達しません"},
-				numbers:  []int{6},
-			},
-			"title: が無い": {
-				lines:    []string{"      - if: always()", usesLine, withLine, "          body-file: /tmp/x"},
-				messages: []string{"title: がありません"},
-				numbers:  []int{5},
-			},
-			"title: に打ち切りの見出しが無い": {
-				lines:    []string{"      - if: always()", usesLine, withLine, "          title: \"## 結果\""},
-				messages: []string{"打ち切り時の見出しがありません"},
-				numbers:  []int{8},
-			},
-			"行を1つも持たないステップ": {
-				lines:    nil,
-				messages: []string{"if: がありません", "title: がありません"},
-				numbers:  []int{5, 5},
-			},
-		}
-
-		for name, tt := range tests {
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-				got := checkCommentStep("a.yaml", "lint", buildStep(tt.lines...))
-				require.Len(t, got, len(tt.messages))
-				for i, f := range got {
-					assert.Equal(t, "a.yaml", f.File)
-					assert.Equal(t, tt.numbers[i], f.Line)
-					assert.Contains(t, f.Message, tt.messages[i])
-					assert.Contains(t, f.Message, "`lint`")
-				}
-			})
-		}
-	})
+func Test_commentSteps(t *testing.T) {
+	t.Parallel()
+	jobs := jobNodes("jobs:\n  a:\n    steps:\n      - uses: other\n      - uses: >-\n          ./.github/actions/upsert-pr-comment\n  b:\n    steps: {}\n")
+	got := commentSteps(mapValue(jobs, "a"))
+	require.Len(t, got, 1)
+	assert.Equal(t, 5, got[0].Line)
+	assert.Empty(t, commentSteps(mapValue(jobs, "b")))
+	assert.Empty(t, commentSteps(nil))
 }
 
 func Test_checkCommentJob(t *testing.T) {
@@ -555,6 +422,14 @@ func Test_checkCommentJob(t *testing.T) {
 			assert.Contains(t, got[0].Message, "job の if: が打ち切りに到達しません")
 		})
 	}
+
+	t.Run("読めない needs: は、その行に違反", func(t *testing.T) {
+		t.Parallel()
+		got := scanWorkflow("a.yaml", src("    needs: {a: b}\n    if: always()\n")).findings
+		require.Len(t, got, 1)
+		assert.Equal(t, 4, got[0].Line)
+		assert.Contains(t, got[0].Message, "needs: を読めません")
+	})
 
 	t.Run("コメントしない job の if: は見ない", func(t *testing.T) {
 		t.Parallel()

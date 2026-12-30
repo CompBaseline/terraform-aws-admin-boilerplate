@@ -1,96 +1,333 @@
 package main
 
 import (
+	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"scripts/lib/yamlnode"
 )
 
-var cancelStatus = regexp.MustCompile(`(?i)^(always|cancelled|failure|success)\s*\(\s*\)$`)
+// maxCondCases は、1つの式で試す値の組み合わせの上限。超える式は、読めない式として落とす。
+const maxCondCases = 1 << 16
 
-type cancelValue struct {
-	canTrue, canFalse, hasStatus bool
+// otherText は、式に出るどの文字列とも等しくない出力の値の代わり。式の文字列には改行を書けないので、重ならない。
+const otherText = "\n"
+
+const (
+	resultSuccess   = "success"
+	resultCancelled = "cancelled"
+	refJobStatus    = "job.status"
+	refEventName    = "github.event_name"
+)
+
+// condForms は、読めない項の所見に添える、許す形の一覧。
+const condForms = "always()・cancelled()・failure()・success()・true・false・inputs.<名前>・contains(fromJSON(needs.<job>.outputs.<名前>), '<文字列>') と、" +
+	"github.event_name・job.status（step だけ）・needs.<job>.result・needs.<job>.outputs.<名前>・steps.<id>.outcome・steps.<id>.conclusion・steps.<id>.outputs.<名前>（steps は step だけ）を文字列と == か != で比べる形"
+
+var (
+	condToken    = regexp.MustCompile(`^(?:&&|\|\||==|!=|[!(),]|'(?:[^']|'')*'|[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)`)
+	refResult    = regexp.MustCompile(`^needs\.[^.]+\.result$`)
+	refStep      = regexp.MustCompile(`^steps\.[^.]+\.(?:outcome|conclusion)$`)
+	refOutput    = regexp.MustCompile(`^(needs|steps)\.[^.]+\.outputs\.[^.]+$`)
+	refInput     = regexp.MustCompile(`^inputs\.[^.]+$`)
+	stepStatuses = []string{resultSuccess, "failure", resultCancelled, "skipped"}
+	boolTexts    = []string{"true", "false"}
+)
+
+// condEval は、参照ごとの値から、式の真偽を返す。
+type condEval func(env map[string]string) bool
+
+// cutoffCond は、読んだ if: の式。
+type cutoffCond struct {
+	eval condEval
+	// domains は、式に出る参照が取りうる値。
+	domains map[string][]string
+	// reach は、式に always() か cancelled() が在るか。
+	reach bool
+	// unread は、読めなかった項の字面。
+	unread []string
 }
 
-func reachesCancelled(expr string) bool {
-	v := cancelValueOf(yamlnode.UnwrapExpr(expr))
-	return v.hasStatus && v.canTrue
-}
-
-// cancelValueOf は打ち切り時の状態関数だけを評価する。PR 種別や準備の成否は両方の結果を許す。
-func cancelValueOf(expr string) cancelValue {
-	expr = strings.TrimSpace(expr)
-	at, wrapped := cancelSplit(expr)
-	switch {
-	case at >= 0:
-		left, right := cancelValueOf(expr[:at]), cancelValueOf(expr[at+2:])
-		return combineCancel(expr[at], left, right)
-	case wrapped:
-		return cancelValueOf(expr[1 : len(expr)-1])
-	case strings.HasPrefix(expr, "!"):
-		v := cancelValueOf(expr[1:])
-		v.canTrue, v.canFalse = v.canFalse, v.canTrue
-		return v
+// cutoffProblem は、if: の式 expr が、打ち切りの後に真になりうると言えない理由を返す。言えるなら空。
+//
+// needs は、job の if: では待つ job の一覧、step の if: では nil。job の if: は、待つ job を1つずつ打ち切られたものとして見る。
+func cutoffProblem(expr string, needs []string) string {
+	c := parseCond(yamlnode.UnwrapExpr(expr), needs == nil)
+	if len(c.unread) > 0 {
+		return fmt.Sprintf("この検査が読めない項 `%s` があります。使える形は %s です。形を足すなら scripts/workflow/actions-cutoff-lint/cancel.go に書きます",
+			strings.Join(c.unread, "`・`"), condForms)
 	}
-	if m := cancelStatus.FindStringSubmatch(expr); m != nil {
-		yes := strings.EqualFold(m[1], "always") || strings.EqualFold(m[1], "cancelled")
-		return cancelValue{yes, !yes, yes}
+	if !c.reach {
+		return "always() / cancelled() が要ります。failure() は cancelled では false です"
 	}
-	switch strings.ToLower(expr) {
-	case "true":
-		return cancelValue{canTrue: true}
-	case "", "false", "null":
-		return cancelValue{canFalse: true}
-	default:
-		return cancelValue{canTrue: true, canFalse: true}
-	}
-}
-
-func combineCancel(op byte, left, right cancelValue) cancelValue {
-	status := left.hasStatus || right.hasStatus
-	switch op {
-	case '|':
-		return cancelValue{left.canTrue || right.canTrue, left.canFalse && right.canFalse, status}
-	case '=', '!':
-		same := left.canTrue && right.canTrue || left.canFalse && right.canFalse
-		different := left.canTrue && right.canFalse || left.canFalse && right.canTrue
-		if op == '!' {
-			same, different = different, same
+	scenes := []map[string]string{{}}
+	if len(needs) > 0 {
+		scenes = nil
+		for _, id := range needs {
+			scenes = append(scenes, map[string]string{"needs." + strings.ToLower(id) + ".result": resultCancelled})
 		}
-		return cancelValue{same, different, status}
-	default:
-		return cancelValue{left.canTrue && right.canTrue, left.canFalse || right.canFalse, status}
 	}
-}
-
-// cancelSplit は、引用・関数の引数・添字の外にある、優先度が最も低い論理演算子を探す。
-func cancelSplit(expr string) (at int, wrapped bool) {
-	at = -1
-	depth, closeAt, comparison := 0, -1, -1
-	quoted := false
-	for i := 0; i < len(expr); i++ {
+	for i, fixed := range scenes {
+		ok, tooMany := c.canHold(fixed)
 		switch {
-		case expr[i] == '\'':
-			quoted = !quoted
-		case quoted:
-		case expr[i] == '(' || expr[i] == '[':
-			depth++
-		case expr[i] == ')' || expr[i] == ']':
-			depth--
-			if depth == 0 && closeAt < 0 {
-				closeAt = i
-			}
-		case depth == 0 && strings.HasPrefix(expr[i:], "||"):
-			return i, false
-		case depth == 0 && at < 0 && strings.HasPrefix(expr[i:], "&&"):
-			at = i
-		case depth == 0 && comparison < 0 && (strings.HasPrefix(expr[i:], "==") || strings.HasPrefix(expr[i:], "!=")):
-			comparison = i
+		case tooMany:
+			return fmt.Sprintf("値の組み合わせが %d 通りを超え、この検査では確かめられません。式を短くしてください", maxCondCases)
+		case !ok && len(needs) > 0:
+			return fmt.Sprintf("待つ job `%s` が打ち切られると、必ず偽になります", needs[i])
+		case !ok:
+			return "job が打ち切られると、必ず偽になります"
 		}
 	}
-	if at < 0 {
-		at = comparison
-	}
-	return at, strings.HasPrefix(expr, "(") && closeAt == len(expr)-1
+	return ""
 }
+
+// canHold は、fixed の値を固定し、残りの参照に取りうる値を割り当てて、式が真になる割り当てが在るかを返す。
+func (c cutoffCond) canHold(fixed map[string]string) (ok, tooMany bool) {
+	env := map[string]string{}
+	maps.Copy(env, fixed)
+	var free []string
+	cases := 1
+	for _, ref := range slices.Sorted(maps.Keys(c.domains)) {
+		if _, set := env[ref]; set {
+			continue
+		}
+		free = append(free, ref)
+		if cases *= len(c.domains[ref]); cases > maxCondCases {
+			return false, true
+		}
+	}
+	for n := range cases {
+		for _, ref := range free {
+			d := c.domains[ref]
+			env[ref] = d[n%len(d)]
+			n /= len(d)
+		}
+		if c.eval(env) {
+			return true, false
+		}
+	}
+	return false, false
+}
+
+type condTok struct {
+	text     string
+	from, to int
+}
+
+type condParser struct {
+	src  string
+	toks []condTok
+	pos  int
+	step bool
+	out  *cutoffCond
+}
+
+// parseCond は、式 src を読む。step は、step の if: かどうか。
+func parseCond(src string, step bool) cutoffCond {
+	out := cutoffCond{domains: map[string][]string{}}
+	src = strings.TrimSpace(src)
+	if src == "" {
+		out.eval = func(map[string]string) bool { return false }
+		return out
+	}
+	p := &condParser{src: src, step: step, out: &out}
+	p.tokenize()
+	out.eval = p.or()
+	if p.pos < len(p.toks) {
+		out.unread = append(out.unread, src)
+	}
+	return out
+}
+
+// tokenize は、式を字句に分ける。知らない文字は1文字の字句にして、項の読み取りで落とす。
+func (p *condParser) tokenize() {
+	for i := 0; i < len(p.src); {
+		if strings.ContainsRune(" \t\r\n", rune(p.src[i])) {
+			i++
+			continue
+		}
+		size := len(condToken.FindString(p.src[i:]))
+		if size == 0 {
+			size = 1
+		}
+		p.toks = append(p.toks, condTok{p.src[i : i+size], i, i + size})
+		i += size
+	}
+}
+
+func (p *condParser) peek() string {
+	if p.pos < len(p.toks) {
+		return p.toks[p.pos].text
+	}
+	return ""
+}
+
+// take は、次の字句の並びが want（空の要素は、どの字句でもよい）に合えば読み進め、その字句を小文字で返す。
+func (p *condParser) take(want ...string) ([]string, bool) {
+	if p.pos+len(want) > len(p.toks) {
+		return nil, false
+	}
+	got := make([]string, 0, len(want))
+	for i, w := range want {
+		t := strings.ToLower(p.toks[p.pos+i].text)
+		if w != "" && t != w {
+			return nil, false
+		}
+		got = append(got, t)
+	}
+	p.pos += len(want)
+	return got, true
+}
+
+func (p *condParser) or() condEval {
+	left := p.and()
+	for {
+		if _, ok := p.take("||"); !ok {
+			return left
+		}
+		l, r := left, p.and()
+		left = func(env map[string]string) bool { return l(env) || r(env) }
+	}
+}
+
+func (p *condParser) and() condEval {
+	left := p.operand()
+	for {
+		if _, ok := p.take("&&"); !ok {
+			return left
+		}
+		l, r := left, p.operand()
+		left = func(env map[string]string) bool { return l(env) && r(env) }
+	}
+}
+
+// operand は、論理演算子の間の1つの項を読む。読めなければ、次の論理演算子か閉じ括弧までを読めない項として控える。
+func (p *condParser) operand() condEval {
+	start := p.pos
+	known := len(p.out.unread)
+	eval, ok := p.unary()
+	if ok && slices.Contains([]string{"", "&&", "||", ")"}, p.peek()) {
+		return eval
+	}
+	p.pos = start
+	p.skip()
+	if len(p.out.unread) == known {
+		text := p.src
+		if start < p.pos {
+			text = p.src[p.toks[start].from:p.toks[p.pos-1].to]
+		}
+		p.out.unread = append(p.out.unread, text)
+	}
+	return func(map[string]string) bool { return false }
+}
+
+// skip は、いまの深さの論理演算子か閉じ括弧の手前まで読み飛ばす。
+func (p *condParser) skip() {
+	for depth := 0; p.pos < len(p.toks); p.pos++ {
+		switch t := p.peek(); {
+		case t == "(":
+			depth++
+		case t == ")" && depth > 0:
+			depth--
+		case depth == 0 && (t == ")" || t == "&&" || t == "||"):
+			return
+		}
+	}
+}
+
+func (p *condParser) unary() (condEval, bool) {
+	if _, ok := p.take("!"); ok {
+		// `!` は比較より強く結び付くので、比較を伴う項は読まない。
+		eval, ok := p.unary()
+		if !ok || p.toks[p.pos-1].text[0] == '\'' {
+			return nil, false
+		}
+		return func(env map[string]string) bool { return !eval(env) }, true
+	}
+	if _, ok := p.take("("); ok {
+		eval := p.or()
+		_, closed := p.take(")")
+		return eval, closed
+	}
+	return p.term()
+}
+
+func (p *condParser) term() (condEval, bool) {
+	if got, ok := p.take("", "(", ")"); ok {
+		switch got[0] {
+		case "always", resultCancelled:
+			p.out.reach = true
+			return constCond(true), true
+		case "failure", resultSuccess:
+			return constCond(false), true
+		}
+		return nil, false
+	}
+	if got, ok := p.take("contains", "(", "fromjson", "(", "", ")", ",", "", ")"); ok {
+		if m := refOutput.FindStringSubmatch(got[4]); m == nil || m[1] != "needs" || got[7][0] != '\'' {
+			return nil, false
+		}
+		return p.flag(strings.Join(got, "")), true
+	}
+	got, ok := p.take("")
+	if !ok {
+		return nil, false
+	}
+	ref := got[0]
+	switch {
+	case ref == "true", ref == "false":
+		return constCond(ref == "true"), true
+	case refInput.MatchString(ref):
+		return p.flag(ref), true
+	}
+	return p.compare(ref)
+}
+
+// compare は、参照 ref と文字列の `==`・`!=` を読む。
+func (p *condParser) compare(ref string) (condEval, bool) {
+	got, ok := p.take("", "")
+	if !ok || got[0] != "==" && got[0] != "!=" || got[1][0] != '\'' || len(got[1]) < 2 {
+		return nil, false
+	}
+	want := strings.ReplaceAll(got[1][1:len(got[1])-1], "''", "'")
+	domain := p.domain(ref, want)
+	if domain == nil {
+		return nil, false
+	}
+	p.out.domains[ref] = domain
+	equal := got[0] == "=="
+	return func(env map[string]string) bool { return (env[ref] == want) == equal }, true
+}
+
+// domain は、want と比べる参照 ref が、打ち切りの場面で取りうる値を返す。読まない参照なら nil。
+func (p *condParser) domain(ref, want string) []string {
+	switch m := refOutput.FindStringSubmatch(ref); {
+	case ref == refEventName:
+		return []string{"pull_request"} // コメントは Pull Request にだけ書く
+	case ref == refJobStatus && p.step:
+		return []string{resultCancelled}
+	case refResult.MatchString(ref), refStep.MatchString(ref) && p.step:
+		return stepStatuses
+	case m != nil && (m[1] == "needs" || p.step):
+		seen := p.out.domains[ref]
+		if seen == nil {
+			seen = []string{otherText}
+		}
+		if !slices.Contains(seen, want) {
+			seen = append(seen, want)
+		}
+		return seen
+	}
+	return nil
+}
+
+// flag は、真偽の1つを取る参照を読む。
+func (p *condParser) flag(ref string) condEval {
+	p.out.domains[ref] = boolTexts
+	return func(env map[string]string) bool { return env[ref] == "true" }
+}
+
+func constCond(v bool) condEval { return func(map[string]string) bool { return v } }

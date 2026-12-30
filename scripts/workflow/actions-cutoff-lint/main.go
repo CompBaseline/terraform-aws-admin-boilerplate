@@ -32,6 +32,7 @@ import (
 	"scripts/lib/lintreport"
 	"scripts/lib/workflow"
 	"scripts/lib/xerrors"
+	"scripts/lib/yamlnode"
 )
 
 const (
@@ -42,15 +43,9 @@ const (
 var (
 	jobLevelUses    = regexp.MustCompile(`^ {4}uses:\s*\S`)
 	jobLevelTimeout = regexp.MustCompile(`^ {4}timeout-minutes:\s*\S`)
-	// ステップのキーは列8に並びます。先頭キーだけは "      - " に続けて同じ列から始まります。
-	stepKeyIf     = regexp.MustCompile(`^(?: {6}- | {8})if:[ \t]*(.*)$`)
-	stepKeyTitle  = regexp.MustCompile(`^ {10}title:[ \t]*(.*)$`)
-	stepContinued = regexp.MustCompile(`^ {9,}\S`)
-	commentUse    = workflow.UsesActionPattern(commentAction, true)
-	cutOffHeading = regexp.MustCompile(`CUT OFF`)
+	commentUse      = workflow.UsesActionPattern(commentAction, true)
+	cutOffHeading   = regexp.MustCompile(`CUT OFF`)
 )
-
-var blockScalarHead = map[string]bool{"": true, ">": true, ">-": true, "|": true, "|-": true}
 
 // 検査対象を1件も持たないまま成功で終えないための番兵。
 var errNothingChecked = xerrors.New("検査対象の job が1件も見つかりません")
@@ -130,11 +125,6 @@ type cutOffScan struct {
 	checkedSteps int
 }
 
-type locatedValue struct {
-	line  int
-	value string
-}
-
 // callsReusableWorkflow は reusable workflow を呼ぶ job かを返します。
 //
 // 呼び出し job には timeout-minutes を書けない（invalid key）ため、その検査から外します。
@@ -165,41 +155,6 @@ func callsCommentAction(step workflow.Step) bool {
 	return false
 }
 
-// `if: >-` のような折り畳みスカラーでは値が次行以降にあります。ステップ内の後続の深い行を
-// 続きとみなして1つの式へ連結します。
-func conditionOf(step workflow.Step) (locatedValue, bool) {
-	for i, ln := range step.Lines {
-		m := stepKeyIf.FindStringSubmatch(ln.Text)
-		if m == nil {
-			continue
-		}
-
-		head := strings.TrimSpace(m[1])
-		var parts []string
-		if !blockScalarHead[head] {
-			parts = append(parts, head)
-		}
-		for _, next := range step.Lines[i+1:] {
-			if !stepContinued.MatchString(next.Text) {
-				break
-			}
-			parts = append(parts, strings.TrimSpace(next.Text))
-		}
-
-		return locatedValue{line: ln.Number, value: strings.Join(parts, " ")}, true
-	}
-	return locatedValue{}, false
-}
-
-func titleOf(step workflow.Step) (locatedValue, bool) {
-	for _, ln := range step.Lines {
-		if m := stepKeyTitle.FindStringSubmatch(ln.Text); m != nil {
-			return locatedValue{line: ln.Number, value: strings.TrimSpace(m[1])}, true
-		}
-	}
-	return locatedValue{}, false
-}
-
 func scanWorkflow(file, source string) cutOffScan {
 	split := workflow.SplitJobs(source)
 	if !split.Found {
@@ -209,6 +164,11 @@ func scanWorkflow(file, source string) cutOffScan {
 	var findings []lintreport.Finding
 	jobs, steps := 0, 0
 	nodes := jobNodes(source)
+	if nodes != nil {
+		if line, what := yamlnode.Opaque(nodes); line != 0 {
+			findings = append(findings, lintreport.Finding{File: file, Line: line, Message: what + "は使えません。コメント投稿ステップを1通りに読めません"})
+		}
+	}
 
 	for _, job := range split.Jobs {
 		if !callsReusableWorkflow(job) {
@@ -221,16 +181,28 @@ func scanWorkflow(file, source string) cutOffScan {
 			}
 		}
 
-		comments := false
+		lines := 0
 		for _, step := range workflow.SplitSteps(job) {
-			if !callsCommentAction(step) {
-				continue
+			if callsCommentAction(step) {
+				lines++
 			}
-			steps++
-			findings = append(findings, checkCommentStep(file, job.ID, step)...)
-			comments = true
 		}
-		if comments {
+		if nodes == nil {
+			steps += lines
+			continue
+		}
+		comments := commentSteps(mapValue(nodes, job.ID))
+		steps += len(comments)
+		if len(comments) != lines {
+			findings = append(findings, lintreport.Finding{
+				File: file, Line: job.Number,
+				Message: fmt.Sprintf("job `%s` の %s ステップを、行では %d 件、YAML では %d 件と読みました。uses: を1行の素の値で書いてください", job.ID, commentAction, lines, len(comments)),
+			})
+		}
+		for _, step := range comments {
+			findings = append(findings, checkCommentStep(file, job.ID, step)...)
+		}
+		if len(comments) > 0 {
 			findings = append(findings, checkCommentJob(file, job, nodes)...)
 		}
 	}
@@ -247,50 +219,74 @@ func jobNodes(source string) *yaml.Node {
 	return mapValue(doc.Content[0], "jobs")
 }
 
+// commentSteps は、job の steps のうち、コメントを投稿するものを順に返します。
+func commentSteps(job *yaml.Node) []*yaml.Node {
+	steps := mapValue(job, "steps")
+	if steps == nil || steps.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var out []*yaml.Node
+	for _, st := range steps.Content {
+		if strings.TrimSpace(scalar(st, "uses")) == commentAction {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
 // checkCommentJob は、コメント投稿ステップを持つ job がほかの job を待つなら、待つ job が落ちたか打ち切られた後にも走ることを
 // 検査します。
 func checkCommentJob(file string, job workflow.Job, jobs *yaml.Node) []lintreport.Finding {
 	node := mapValue(jobs, job.ID)
-	if mapValue(node, "needs") == nil || reachesCancelled(scalar(node, "if")) {
+	waits := mapValue(node, "needs")
+	if waits == nil {
 		return nil
 	}
 	line := job.Number
 	if cond := mapValue(node, "if"); cond != nil {
 		line = cond.Line
 	}
+	needs, ok := yamlnode.Needs(waits)
+	if !ok {
+		return []lintreport.Finding{{File: file, Line: waits.Line, Message: fmt.Sprintf("job `%s` の needs: を読めません。job の ID か、その並びで書いてください", job.ID)}}
+	}
+	problem := cutoffProblem(scalar(node, "if"), needs)
+	if problem == "" {
+		return nil
+	}
 	return []lintreport.Finding{{
 		File: file, Line: line,
-		Message: fmt.Sprintf("job `%s` は %s を使い、ほかの job を待つのに、job の if: が打ち切りに到達しません（always() / cancelled() が要ります。待つ job が落ちると、コメントごと skip されます）", job.ID, commentAction),
+		Message: fmt.Sprintf("job `%s` は %s を使い、ほかの job を待つのに、job の if: が打ち切りに到達しません（%s。待つ job が落ちると、コメントごと skip されます）", job.ID, commentAction, problem),
 	}}
 }
 
-func checkCommentStep(file, jobID string, step workflow.Step) []lintreport.Finding {
+func checkCommentStep(file, jobID string, step *yaml.Node) []lintreport.Finding {
 	var findings []lintreport.Finding
 
-	cond, ok := conditionOf(step)
-	switch {
-	case !ok:
+	cond := mapValue(step, "if")
+	if cond == nil {
 		findings = append(findings, lintreport.Finding{
-			File: file, Line: step.Number,
+			File: file, Line: step.Line,
 			Message: fmt.Sprintf("job `%s` の %s ステップに if: がありません（暗黙の success() で打ち切り時に skip されます）", jobID, commentAction),
 		})
-	case !reachesCancelled(cond.value):
+	} else if problem := cutoffProblem(scalar(step, "if"), nil); problem != "" {
 		findings = append(findings, lintreport.Finding{
-			File: file, Line: cond.line,
-			Message: fmt.Sprintf("job `%s` の %s ステップの if: が打ち切りに到達しません（always() / cancelled() が要ります。failure() は cancelled では false です）", jobID, commentAction),
+			File: file, Line: cond.Line,
+			Message: fmt.Sprintf("job `%s` の %s ステップの if: が打ち切りに到達しません（%s）", jobID, commentAction, problem),
 		})
 	}
 
-	title, ok := titleOf(step)
+	with := mapValue(step, "with")
+	title := mapValue(with, "title")
 	switch {
-	case !ok:
+	case title == nil:
 		findings = append(findings, lintreport.Finding{
-			File: file, Line: step.Number,
+			File: file, Line: step.Line,
 			Message: fmt.Sprintf("job `%s` の %s ステップに title: がありません（本文だけ書きかけで残った打ち切りを見出しで区別できません）", jobID, commentAction),
 		})
-	case !cutOffHeading.MatchString(title.value):
+	case !cutOffHeading.MatchString(scalar(with, "title")):
 		findings = append(findings, lintreport.Finding{
-			File: file, Line: title.line,
+			File: file, Line: title.Line,
 			Message: fmt.Sprintf("job `%s` の %s ステップの title: に打ち切り時の見出しがありません（`${{ steps.X.outputs.title || '## ⚠️ …: CUT OFF (no result produced)' }}` の形にしてください）", jobID, commentAction),
 		})
 	}
