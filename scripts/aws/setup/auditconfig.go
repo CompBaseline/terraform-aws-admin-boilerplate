@@ -597,22 +597,35 @@ func checkConfigReplica(c *client, r *report, w io.Writer, v auditVault, label s
 }
 
 // checkConfigSources は、宣言 d の配信元のそれぞれについて、受けの Bucket への配信と保管庫の replica を確かめる。
-// 宣言の配信元と Bucket Policy の配信元が合わなければ、配信元ごとの行へ進まない。
-func checkConfigSources(c *client, r *report, w io.Writer, v auditVault, d auditDecl, ids map[string]string, since *time.Time) error {
+// 宣言の配信元と Bucket Policy の配信元が合わなければ、配信元ごとの行へ進まない。配信元のうち root がまだ無い env（p）は、Bucket Policy
+// との一致だけを見て、配信は確かめていないと出す。
+func checkConfigSources(c *client, r *report, v auditVault, d auditDecl, p auditProgress, ids map[string]string, since *time.Time) error {
 	sources, err := resolveConfigSources(d.configSources, ids)
 	if err != nil {
 		return err
 	}
 
-	matched, err := checkConfigSourcePolicy(c, r, w, v, sources)
+	matched, err := checkConfigSourcePolicy(c, r, r.w, v, sources)
 	if err != nil || !matched {
 		return err
 	}
 
+	var unplaced []string
+
 	for _, src := range sources {
-		if err := checkConfigSource(c, r, w, v, src, d.days, since); err != nil {
+		if !p.tree.Placed(src.env) {
+			unplaced = append(unplaced, src.env)
+
+			continue
+		}
+
+		if err := checkConfigSource(c, r, r.w, v, src, d.days, since); err != nil {
 			return err
 		}
+	}
+
+	if len(unplaced) > 0 {
+		r.unverified("Config の配信（root がまだ無い env" + listed(unplaced) + "）")
 	}
 
 	return nil

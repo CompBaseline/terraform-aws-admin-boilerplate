@@ -19,7 +19,7 @@ define SETUP_AUDIT_RUN
 @set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); region=$$($(call TF_LOCAL,region "$(TF_BASE)/$(SETUP_AUDIT_ROOT)")); env $$unset_env AWS_PROFILE="$$SETUP_PROFILE" AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -region "$$region"$(2)
 endef
 
-.PHONY: setup-audit-evidence-vault-check ## 書き手の前の確認: 保管庫の Object Lock の既定の保持・Bucket Policy の文・配信の途絶の alarm・アクセスログの delivery と、Config と GuardDuty の受けの Bucket の Object Lock・Bucket Policy の文・複製のルール・複製の alarm、GuardDuty の folder（PROFILE=<log-archive の read-only の profile>）
+.PHONY: setup-audit-evidence-vault-check ## 書き手の前の確認: 保管庫の Object Lock の既定の保持・Bucket Policy の文・配信の途絶の alarm・アクセスログの delivery と、Config と GuardDuty の受けの Bucket の Object Lock・Bucket Policy の文・複製のルール・複製の alarm、GuardDuty の folder。組織の立ち上げの途中の木では、その段に在るものだけを見て、確かめていないものを最後に挙げる（PROFILE=<log-archive の read-only の profile>）
 setup-audit-evidence-vault-check:
 	$(call SETUP_AUDIT_RUN,audit-vault-check, -usecase "$(SETUP_AUDIT_ROOT)")
 
@@ -27,7 +27,7 @@ setup-audit-evidence-vault-check:
 setup-audit-evidence-describe-key-check:
 	$(call SETUP_AUDIT_RUN,audit-describe-key-check,)
 
-.PHONY: setup-audit-evidence-writer-check ## 書き手の後の確認: 組織の trail が配信した object の保持と、Config の配信元の env ごとの、受けの Bucket に配信した object と保管庫の replica の保持（COMPLIANCE で期限が作成から retention_days の日数以上）、宣言と Bucket Policy の配信元の一致、複製の失敗と滞りの alarm が ALARM でなく、配信の途絶の alarm が OK（PROFILE=<log-archive の read-only の profile>、Config の配信を時刻以後に限るなら SINCE=<UTC の時刻>）
+.PHONY: setup-audit-evidence-writer-check ## 書き手の後の確認: 組織の trail が配信した object の保持と、Config の配信元の env ごとの、受けの Bucket に配信した object と保管庫の replica の保持（COMPLIANCE で期限が作成から retention_days の日数以上）、宣言と Bucket Policy の配信元の一致、複製の失敗と滞りの alarm が ALARM でなく、配信の途絶の alarm が OK。組織の立ち上げの途中の木では、その段に在るものだけを見て、確かめていないものを最後に挙げる（PROFILE=<log-archive の read-only の profile>、Config の配信を時刻以後に限るなら SINCE=<UTC の時刻>）
 setup-audit-evidence-writer-check:
 	$(call SETUP_AUDIT_RUN,audit-writer-check, -usecase "$(SETUP_AUDIT_ROOT)" -since "$$SETUP_SINCE")
 

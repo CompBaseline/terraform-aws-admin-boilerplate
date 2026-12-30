@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"scripts/lib/xerrors"
 )
@@ -16,6 +17,8 @@ type report struct {
 	w     io.Writer
 	count int
 	ngs   int
+	// open は、確かめていないもの。
+	open []string
 }
 
 func newReport(w io.Writer, title string) *report {
@@ -42,8 +45,18 @@ func (r *report) ng(what string) {
 	r.check(false, what)
 }
 
+// unverified は、この確認が見ていないものを出す。結果の終わりの行でもう一度挙げる。
+func (r *report) unverified(what string) {
+	r.open = append(r.open, what)
+	fmt.Fprintf(r.w, "  確かめていません: %s\n", what)
+}
+
 // result は、NG があれば errNG。1件も確かめていなければ、確認が対象を持たないので errNG（ADR-0702 決定13）。
 func (r *report) result() error {
+	if len(r.open) > 0 {
+		fmt.Fprintf(r.w, "⚠️ 途中の段の確認です。確かめていないものが %d 件在ります: %s\n", len(r.open), strings.Join(r.open, "、"))
+	}
+
 	if r.count == 0 {
 		fmt.Fprintln(r.w, "❌ 確かめた項目がありません")
 
