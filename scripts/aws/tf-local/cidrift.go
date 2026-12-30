@@ -107,7 +107,7 @@ type driftItem struct {
 	Attrs   []string `json:"attrs,omitempty"`
 }
 
-// driftObservation の未加工の subject は判定中だけ使い、保存・表示・digest には渡さない。
+// driftObservation の未加工の subject は判定中だけ使い、保存・表示・digest には渡さない（digest は、伏せた address が重なることだけを読む）。
 type driftObservation struct {
 	subject string
 	item    driftItem
@@ -444,12 +444,13 @@ func ciRunDrift(s *ciState, d deps) error {
 	if err != nil {
 		return err
 	}
-	s.Drift, s.Count = summarizeDrift(append(planned, observations...))
+	var shared []string
+	s.Drift, shared, s.Count = summarizeDrift(append(planned, observations...))
 	if s.PlanChanged && len(planned) == 0 {
 		s.Drift = append([]driftItem{{Op: "output", Address: "（root の output）"}}, s.Drift...)
 		s.Count++
 	}
-	s.Digest = itemsDigest(s.Drift)
+	s.Digest = itemsDigest(s.Drift, shared)
 	switch {
 	case s.Overlap:
 		s.Verdict = verdictInconclusive
@@ -462,12 +463,18 @@ func ciRunDrift(s *ciState, d deps) error {
 	return nil
 }
 
-func summarizeDrift(observations []driftObservation) ([]driftItem, int) {
+// summarizeDrift は、観測を、公開する項目と、address の数にまとめます。
+//
+// shared は、伏せた address が同じになる resource が2つ以上あるときの、resource ごとの公開の行の束です。公開の行の並びだけでは、
+// 操作がその間で入れ替わっても digest が変わらないので、[itemsDigest] へだけ渡します。未加工の address は持ちません。
+func summarizeDrift(observations []driftObservation) (items []driftItem, shared []string, count int) {
 	subjects := map[string]map[string]bool{}
-	var items []driftItem
+	masked := map[string][]string{}
 	for _, o := range observations {
 		if subjects[o.subject] == nil {
 			subjects[o.subject] = map[string]bool{}
+			public := publicdiag.MaskAddress(o.subject, addressKey)
+			masked[public] = append(masked[public], o.subject)
 		}
 		line := o.item.String()
 		if !subjects[o.subject][line] {
@@ -475,7 +482,17 @@ func summarizeDrift(observations []driftObservation) ([]driftItem, int) {
 			items = append(items, o.item)
 		}
 	}
-	return items, len(subjects)
+	for _, same := range masked {
+		if len(same) < 2 {
+			continue
+		}
+		for _, subject := range same {
+			shared = append(shared, strings.Join(slices.Sorted(maps.Keys(subjects[subject])), "\t"))
+		}
+	}
+	slices.Sort(shared)
+
+	return items, shared, len(subjects)
 }
 
 type resourceDrift struct {
@@ -771,8 +788,8 @@ func changedAttrs(before, after json.RawMessage) ([]string, error) {
 	return out, nil
 }
 
-// itemsDigest は、公開項目とその出現回数の SHA-256 を返します。項目が無ければ空文字。
-func itemsDigest(items []driftItem) string {
+// itemsDigest は、公開項目とその出現回数と、[summarizeDrift] の shared の SHA-256 を返します。項目が無ければ空文字。
+func itemsDigest(items []driftItem, shared []string) string {
 	if len(items) == 0 {
 		return ""
 	}
@@ -781,7 +798,11 @@ func itemsDigest(items []driftItem) string {
 		lines[i] = item.String()
 	}
 	slices.Sort(lines)
-	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	text := strings.Join(lines, "\n")
+	if len(shared) > 0 {
+		text += "\n\n" + strings.Join(shared, "\n")
+	}
+	sum := sha256.Sum256([]byte(text))
 
 	return hex.EncodeToString(sum[:])
 }

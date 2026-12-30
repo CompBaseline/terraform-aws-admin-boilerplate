@@ -936,9 +936,25 @@ func Test_ciRunDrift(t *testing.T) {
 			assert.Equal(t, 2, two.Count)
 			assert.NotEqual(t, one.Digest, two.Digest)
 			assert.NotContains(t, driftList(two.Drift), "private-")
-			public, err := json.Marshal(two.Drift)
+			saved, err := json.Marshal(two)
 			require.NoError(t, err)
-			assert.NotContains(t, string(public), "private-")
+
+			f := newDriftFlow(t, nil)
+			two.Mode, two.Done, two.Root = ciModeDrift, driftRequired, "admin-identity"
+			_, finishErr := ciFinishDrift(two, f.d)
+			require.ErrorIs(t, finishErr, errDriftFound)
+			report := decideReport([]rootOutcome{{root: two.Root, kind: outcomeDrift, digest: two.Digest, count: two.Count}}, nil)
+			require.NotEmpty(t, report.Body)
+			require.NotEmpty(t, report.MarkBody)
+			for name, text := range map[string]string{
+				"保存する state":    string(saved),
+				"GITHUB_OUTPUT": readKnob(t, filepath.Dir(f.output), filepath.Base(f.output)),
+				"job summary":   readKnob(t, filepath.Dir(f.summary), filepath.Base(f.summary)),
+				"誤りの文":          finishErr.Error(),
+				"issue の本文":     report.Body + report.MarkBody + report.Details,
+			} {
+				assert.NotContains(t, text, "private-", name)
+			}
 		})
 
 		t.Run("output だけが変わる plan も drift にする", func(t *testing.T) {
@@ -1016,7 +1032,7 @@ func Test_driftItems(t *testing.T) {
 		t.Helper()
 		got, err := driftItems([]byte(driftPlan("", strings.Join(drift, ","))), owned)
 		require.NoError(t, err)
-		public, _ := summarizeDrift(got)
+		public, _, _ := summarizeDrift(got)
 		return public
 	}
 
@@ -1104,7 +1120,7 @@ func Test_driftItems(t *testing.T) {
 			t.Helper()
 			got, err := driftItems([]byte(in), owned)
 			require.NoError(t, err)
-			public, _ := summarizeDrift(got)
+			public, _, _ := summarizeDrift(got)
 			return public
 		}
 		inlineDrift := roleDrift(hbModule, roleState("r", oldInline, `[]`), roleState("r", newInline, `[]`))
@@ -1305,9 +1321,50 @@ func Test_summarizeDrift(t *testing.T) {
 	item := driftItem{Op: "update", Address: "masked"}
 	a := driftObservation{subject: "first", item: item}
 	b := driftObservation{subject: "second", item: item}
-	items, count := summarizeDrift([]driftObservation{a, a, b})
+	items, shared, count := summarizeDrift([]driftObservation{a, a, b})
 	assert.Equal(t, []driftItem{item, item}, items)
+	assert.Empty(t, shared, "伏せた address が重ならない")
 	assert.Equal(t, 2, count)
+
+	const (
+		first  = `aws_x.y["private-a"]`
+		second = `aws_x.y["private-b"]`
+		renam  = `aws_x.y["private-c"]`
+		public = "aws_x.y[<伏せた key>]"
+	)
+	obs := func(subject, op, address string) driftObservation {
+		return driftObservation{subject: subject, item: driftItem{Op: op, Address: address}}
+	}
+	digest := func(o ...driftObservation) string {
+		items, shared, _ := summarizeDrift(o)
+		assert.NotContains(t, strings.Join(shared, "\n"), "private-")
+		return itemsDigest(items, shared)
+	}
+	moved := "aws_x.old -> " + public
+	for name, pair := range map[string][2]string{
+		"1つの resource の2つの操作が、2つに分かれる": {
+			digest(obs(first, "delete", public), obs(first, "create", public), obs(second, "read", public)),
+			digest(obs(first, "delete", public), obs(second, "create", public), obs(second, "read", public)),
+		},
+		"操作の組が入れ替わる": {
+			digest(obs(first, "x", public), obs(first, "y", public), obs(second, "z", public)),
+			digest(obs(first, "x", public), obs(second, "y", public), obs(second, "z", public)),
+		},
+		"重なりが無い集合から、2つに分かれる": {
+			digest(obs(first, "delete", public), obs(first, "create", public)),
+			digest(obs(first, "delete", public), obs(second, "create", public)),
+		},
+		"move した resource の更新が、別の resource へ移る": {
+			digest(obs(first, "move", moved), obs(first, "update", public)),
+			digest(obs(first, "move", moved), obs(second, "update", public)),
+		},
+	} {
+		assert.NotEqual(t, pair[0], pair[1], name)
+	}
+	base := digest(obs(first, "x", public), obs(first, "y", public), obs(second, "z", public))
+	assert.Equal(t, base, digest(obs(second, "z", public), obs(first, "y", public), obs(first, "x", public)), "順に依らない")
+	assert.Equal(t, base, digest(obs(first, "x", public), obs(first, "x", public), obs(first, "y", public), obs(second, "z", public)), "同じ観測の重なりに依らない")
+	assert.Equal(t, base, digest(obs(renam, "x", public), obs(renam, "y", public), obs(second, "z", public)), "非公開の key の名前に依らない")
 }
 
 func Test_itemsDigest(t *testing.T) {
@@ -1321,20 +1378,29 @@ func Test_itemsDigest(t *testing.T) {
 
 		t.Run("集合が同じなら順に依らず同じ値", func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, itemsDigest([]driftItem{a, b}), itemsDigest([]driftItem{b, a}))
-			assert.NotEqual(t, itemsDigest([]driftItem{a, b}), itemsDigest([]driftItem{a, b, a}))
+			assert.Equal(t, itemsDigest([]driftItem{a, b}, nil), itemsDigest([]driftItem{b, a}, nil))
+			assert.NotEqual(t, itemsDigest([]driftItem{a, b}, nil), itemsDigest([]driftItem{a, b, a}, nil))
 		})
 
 		t.Run("属性が変われば違う値", func(t *testing.T) {
 			t.Parallel()
 			c := a
 			c.Attrs = []string{"y"}
-			assert.NotEqual(t, itemsDigest([]driftItem{a}), itemsDigest([]driftItem{c}))
+			assert.NotEqual(t, itemsDigest([]driftItem{a}, nil), itemsDigest([]driftItem{c}, nil))
+		})
+
+		t.Run("重なりが無ければ、公開の行だけの値", func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, "e92441d5a59c8de1c07e00e956bac3ae2333edede90ce4c6536084e5f3e0ac30", itemsDigest([]driftItem{a}, nil))
+			assert.Equal(t, "90a83a19f74b959d5891cda7bc0f49bb057cf5d3014359bf6c6891a3cbaa8fe3", itemsDigest([]driftItem{a, b}, nil))
+			assert.Equal(t, "3e94fe096d76e6c33168bc649f974891d8eed22cd32c216d772d16e81e4ee136",
+				itemsDigest([]driftItem{{Op: "output", Address: "（root の output）"}}, nil))
+			assert.NotEqual(t, itemsDigest([]driftItem{a, b}, nil), itemsDigest([]driftItem{a, b}, []string{"x"}))
 		})
 
 		t.Run("項目が無ければ空", func(t *testing.T) {
 			t.Parallel()
-			assert.Empty(t, itemsDigest(nil))
+			assert.Empty(t, itemsDigest(nil, nil))
 		})
 	})
 }
