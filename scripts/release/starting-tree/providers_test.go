@@ -40,6 +40,29 @@ run "first" {
 run "second" {
   command = plan
 }
+
+run "admin_identity_center" {
+  command = plan
+
+  override_resource {
+    target = module.organization_baseline.module.organization.aws_organizations_account.this["dev"]
+    values = { id = "111111111111", arn = "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111" }
+  }
+  override_resource {
+    target = module.organization_baseline.module.organization.aws_organizations_account.this["log-archive"]
+    values = { id = "444444444444", arn = "arn:aws:organizations::123456789012:account/o-exampleorg/444444444444" }
+  }
+}
+
+run "without_identity_center" {
+  override_module {
+    target = module.organization_baseline
+    outputs = {
+      account_ids               = { dev = "999999999999" }
+      bootstrapping_account_ids = {}
+    }
+  }
+}
 `
 )
 
@@ -154,40 +177,13 @@ func Test_rootSource_defaultRegion(t *testing.T) {
 	})
 }
 
-func Test_mockIDs(t *testing.T) {
-	t.Parallel()
-
-	t.Run("管理アカウントと、それと違うアカウントの ID と ARN を返す", func(t *testing.T) {
-		t.Parallel()
-
-		got, err := mockIDs(adminTest)
-		require.NoError(t, err)
-		assert.Equal(t, mockAccounts{
-			management: "123456789012", member: "111111111111", memberARN: "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111",
-		}, got)
-	})
-
-	for name, src := range map[string]string{
-		"管理アカウントの ID が無ければ落ちる":      strings.Replace(adminTest, "master_account_id", "other", 1),
-		"メンバーの ID が無ければ落ちる":         strings.Replace(adminTest, ":account/", ":other/", 1),
-		"メンバーの ID が管理アカウントと同じなら落ちる": strings.Replace(adminTest, "/111111111111", "/123456789012", 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			_, err := mockIDs(src)
-			require.ErrorIs(t, err, errShape)
-		})
-	}
-}
-
 func Test_addMemberMock(t *testing.T) {
 	t.Parallel()
 
 	t.Run("最初の run とその説明の前に、env の mock とアカウントの ID を足す", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := addMemberMock(adminTest, `"ap-northeast-1"`, "dev")
+		got, err := addMemberMock(adminTest, `"ap-northeast-1"`, "dev", mockAccounts{management: "123456789012", member: "111111111111", memberARN: devAccount})
 		require.NoError(t, err)
 
 		head, tail, ok := strings.Cut(got, "# run の説明。\n")
@@ -198,14 +194,7 @@ func Test_addMemberMock(t *testing.T) {
 		require.Len(t, mocks, 2)
 		assert.Equal(t, `"dev"`, source(t, head).text(mocks[1].Body.Attributes["alias"].Expr))
 		assert.Contains(t, head, `aws_organizations_account.this["dev"]`)
-		assert.Contains(t, head, `values          = { id = "111111111111", arn = "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111" }`)
-	})
-
-	t.Run("mock に ID が無ければ落ちる", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := addMemberMock("run \"x\" {\n}\n", `"a"`, "dev")
-		require.ErrorIs(t, err, errShape)
+		assert.Contains(t, head, `values          = { id = "111111111111", arn = "`+devAccount+`" }`)
 	})
 
 	t.Run("run が無ければ落ちる", func(t *testing.T) {
@@ -214,7 +203,7 @@ func Test_addMemberMock(t *testing.T) {
 		withoutRuns, _, ok := strings.Cut(adminTest, "# run の説明。")
 		require.True(t, ok)
 
-		_, err := addMemberMock(withoutRuns, `"a"`, "dev")
+		_, err := addMemberMock(withoutRuns, `"a"`, "dev", mockAccounts{})
 		require.ErrorIs(t, err, errShape)
 	})
 }
@@ -245,7 +234,10 @@ func Test_memberProvidersTest(t *testing.T) {
 	t.Run("発行元ごとの run を作り、OrganizationAccountAccessRole は apply-identity だけにする", func(t *testing.T) {
 		t.Parallel()
 
-		mocked, err := addMemberMock(adminTest, `"ap-northeast-1"`, "log-archive")
+		ids, err := mockIDs(adminTest, "log-archive")
+		require.NoError(t, err)
+
+		mocked, err := addMemberMock(adminTest, `"ap-northeast-1"`, "log-archive", ids)
 		require.NoError(t, err)
 
 		got, err := memberProvidersTest(mocked, "tabp", "log-archive")
@@ -268,6 +260,13 @@ func Test_memberProvidersTest(t *testing.T) {
 		assert.Contains(t, got, "module.state_backend_log_archive.bucket_name")
 		assert.NotContains(t, got, "# run の説明。")
 		assert.NotRegexp(t, `[^$]\{[a-z]+\}`, got)
+	})
+
+	t.Run("env のアカウントの ID を読めなければ落ちる", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := memberProvidersTest(adminTest, "tabp", "stg")
+		require.ErrorIs(t, err, errShape)
 	})
 
 	t.Run("mock_provider が無ければ落ちる", func(t *testing.T) {

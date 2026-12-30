@@ -1,0 +1,168 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const devAccount = "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111"
+
+func Test_mockIDs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("mock の既定でなく、run が env に与える ID と ARN を返す", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := mockIDs(adminTest, "log-archive")
+		require.NoError(t, err)
+		assert.Equal(t, mockAccounts{
+			management: "123456789012", member: "444444444444", memberARN: "arn:aws:organizations::123456789012:account/o-exampleorg/444444444444",
+		}, got)
+	})
+
+	row := `values = { id = "111111111111", arn = "` + devAccount + `" }`
+
+	for name, src := range map[string]string{
+		"管理アカウントの ID が無い":   strings.Replace(adminTest, "master_account_id", "other", 1),
+		"HCL を読めない":         adminTest + "run \"",
+		"run が無い":           strings.Replace(adminTest, `run "admin_identity_center"`, `run "other"`, 1),
+		"env の差し替えが無い":      strings.Replace(adminTest, `this["dev"]`, `this["stg"]`, 1),
+		"env の差し替えが2つ在る":    strings.Replace(adminTest, `this["log-archive"]`, `this["dev"]`, 1),
+		"ID が無い":            strings.Replace(adminTest, row, `values = { arn = "`+devAccount+`" }`, 1),
+		"ARN が無い":           strings.Replace(adminTest, row, `values = { id = "111111111111" }`, 1),
+		"ID と ARN が違う":      strings.Replace(adminTest, row, strings.Replace(row, `id = "111111111111"`, `id = "222222222222"`, 1), 1),
+		"ARN がアカウントの形でない":   strings.Replace(adminTest, row, strings.Replace(row, ":account/", ":other/", 1), 1),
+		"ID が管理アカウントと同じ":    strings.Replace(adminTest, row, strings.ReplaceAll(row, "111111111111", "123456789012"), 1),
+		"values が無い":        strings.Replace(adminTest, row, "", 1),
+		"values を定数として読めない": strings.Replace(adminTest, row, "values = local.x", 1),
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			require.NotEqual(t, adminTest, src)
+
+			_, err := mockIDs(src, "dev")
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}
+
+func Test_memberAccount(t *testing.T) {
+	t.Parallel()
+
+	t.Run("env を鍵にしたアドレスを返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, `module.organization_baseline.module.organization.aws_organizations_account.this["log-archive"]`, memberAccount("log-archive"))
+	})
+}
+
+func Test_one(t *testing.T) {
+	t.Parallel()
+
+	isRun := func(b *hclsyntax.Block) bool { return b.Type == "run" }
+
+	t.Run("当たる1つを返す", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := one(source(t, "locals {}\nrun \"a\" {}\n").body.Blocks, "x", isRun)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a"}, got.Labels)
+	})
+
+	for name, src := range map[string]string{"無い": "locals {}\n", "2つ在る": "run \"a\" {}\nrun \"b\" {}\n"} {
+		t.Run(name+"なら、名指して errShape", func(t *testing.T) {
+			t.Parallel()
+
+			_, err := one(source(t, src).body.Blocks, "探すもの", isRun)
+			require.ErrorIs(t, err, errShape)
+			require.ErrorContains(t, err, "探すもの")
+		})
+	}
+}
+
+func Test_overriddenAccount(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct{ values, id, arn string }{
+		"両方を読む":         {`values = { id = "a", arn = "b" }`, "a", "b"},
+		"無い鍵は空":         {`values = { id = "a" }`, "a", ""},
+		"文字列でない値は空":     {`values = { id = 1, arn = null }`, "", ""},
+		"object でなければ空": {`values = "a"`, "", ""},
+		"values が無ければ空": {``, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			id, arn := overriddenAccount(source(t, "override_resource {\n"+c.values+"\n}\n").body.Blocks[0])
+			assert.Equal(t, c.id, id)
+			assert.Equal(t, c.arn, arn)
+		})
+	}
+}
+
+func Test_openMockedOutput(t *testing.T) {
+	t.Parallel()
+
+	const empty = "bootstrapping_account_ids = {}"
+
+	t.Run("空の一覧だけを、env とその ID に替える", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := openMockedOutput(adminTest, "log-archive")
+		require.NoError(t, err)
+		assert.Equal(t, strings.Replace(adminTest, empty, `bootstrapping_account_ids = { "log-archive" = "444444444444" }`, 1), got)
+	})
+
+	for name, src := range map[string]string{
+		"env の ID を読めない": strings.Replace(adminTest, `this["dev"]`, `this["stg"]`, 1),
+		"run が無い":        strings.Replace(adminTest, `run "without_identity_center"`, `run "other"`, 1),
+		"差し替えの先が違う":      strings.Replace(adminTest, "target = module.organization_baseline\n", "target = module.other\n", 1),
+		"出力が無い":          strings.Replace(adminTest, empty, "", 1),
+		"既に入っている":        strings.Replace(adminTest, empty, `bootstrapping_account_ids = { stg = "1" }`, 1),
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			require.NotEqual(t, adminTest, src)
+
+			_, err := openMockedOutput(src, "dev")
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}
+
+func Test_rootSource_output(t *testing.T) {
+	t.Parallel()
+
+	read := func(t *testing.T, outputs string) (string, error) {
+		t.Helper()
+
+		r := source(t, "override_module {\n"+outputs+"\n}\n")
+
+		e, err := r.output(r.body.Blocks[0], "x")
+		if err != nil {
+			return "", err
+		}
+
+		return r.text(e), nil
+	}
+
+	t.Run("名前の値の式を返す", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := read(t, "outputs = {\n  y = 1\n  x = { a = 2 }\n}")
+		require.NoError(t, err)
+		assert.Equal(t, "{ a = 2 }", got)
+	})
+
+	for name, outputs := range map[string]string{"outputs が無い": "", "object でない": "outputs = local.x", "鍵が無い": "outputs = {}", "鍵が2つ在る": "outputs = {\n  x = 1\n  x = 2\n}"} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+
+			_, err := read(t, outputs)
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}

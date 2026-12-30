@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,8 +23,8 @@ func foundationFiles() map[string]string {
 	f[adminIdentity] = strings.Replace(f[adminIdentity], "provider \"aws\" {\n\tregion = \"ap-northeast-1\"\n}\n", "", 1) +
 		strings.Replace(moduleAdmin, "state-backend\"\n", "state-backend\"\n  project = \"x\"\n", 1) +
 		strings.Replace(closedModule, "{\n", "{\n\tsource        = \"../../../usecases/organization-baseline\"\n", 1)
-	f[adminImportsTest] = strings.Replace(adminTest, "command = plan\n", "command = plan\n  assert {\n    "+closedCondition+"\n    "+closedMessage+"\n  }\n", 1)
-	f[adminPolicyInputTest] = adminTest
+	f[adminImportsTest] = strings.Replace(allAccounts(), "command = plan\n", "command = plan\n  assert {\n    "+closedCondition+"\n    "+closedMessage+"\n  }\n", 1)
+	f[adminPolicyInputTest], _, _ = strings.Cut(adminTest, "run \"second\"")
 	f[policyDeclFile] = strings.Replace(f[policyDeclFile], `"policy_plan": {`, `"policy_plan": { "state_backend": { "instances": { "state-backend": [{}] } },`, 1)
 	f["usecases/organization-baseline/main.tf"] = "resource \"aws_iam_role\" \"r\" {}\n"
 	f["usecases/state-backend/main.tf"] = f["usecases/organization-baseline/main.tf"]
@@ -55,6 +56,19 @@ func foundationFiles() map[string]string {
 	f[branchesFile] = placeComplete
 
 	return f
+}
+
+// allAccounts は、run がメンバーの env ごとに違う ID を与える、管理アカウントの root のテストです。
+func allAccounts() string {
+	out := adminTest
+
+	for i, env := range []string{"security", "stg", "prd"} {
+		id := fmt.Sprintf("%012d", i+1)
+		out = strings.Replace(out, "run \"admin_identity_center\" {\n", "run \"admin_identity_center\" {\n  override_resource {\n    target = "+memberAccount(env)+
+			"\n    values = { id = \""+id+"\", arn = \""+strings.Replace(devAccount, "/111111111111", "/"+id, 1)+"\" }\n  }\n", 1)
+	}
+
+	return out
 }
 
 // openedRepo は、keep の env を置き終え、env の段1 までを commit した木と、完成の木の commit です。
@@ -215,6 +229,43 @@ func Test_placeModules(t *testing.T) {
 		} {
 			assert.Contains(t, placedFile(t, tr, file), want, file)
 		}
+	})
+
+	for _, env := range pendingenvs.Members() {
+		t.Run(env+" の ID が、mock・差し替え・立ち上げの中の一覧の3つで揃う", func(t *testing.T) {
+			t.Parallel()
+
+			files := foundationFiles()
+			tr := opened(t, files)
+			require.NoError(t, placeModules(tr, head(t, tr.root), env))
+
+			want, err := mockIDs(files[adminImportsTest], env)
+			require.NoError(t, err)
+
+			got := placedFile(t, tr, adminImportsTest)
+			kept, err := mockIDs(got, env)
+			require.NoError(t, err)
+			assert.Equal(t, want, kept, "run の差し替え")
+			assert.Contains(t, got, bootstrappingOutput+` = { "`+env+`" = "`+want.member+`" }`)
+
+			account := memberAccount(env) + "\n  override_during = plan\n  values          = { id = \"" + want.member + "\", arn = \"" + want.memberARN + "\" }"
+			for _, file := range []string{adminImportsTest, adminPolicyInputTest, bootstrapProvidersTest} {
+				body := placedFile(t, tr, file)
+				assert.Contains(t, body, "alias = \""+env+"\"\n\n  mock_data \"aws_caller_identity\" {\n    defaults = { account_id = \""+want.member+"\" }", file)
+				assert.Contains(t, body, account, file)
+			}
+		})
+	}
+
+	t.Run("env の差し替えが無ければ、既定の ID で続けずに errShape", func(t *testing.T) {
+		t.Parallel()
+
+		files := foundationFiles()
+		files[adminImportsTest] = adminTest
+		tr := opened(t, files)
+		require.ErrorIs(t, placeModules(tr, head(t, tr.root), "stg"), errShape)
+		assert.Empty(t, tr.edits)
+		assert.Empty(t, tr.created)
 	})
 
 	for _, file := range []string{"main.tf", "imports.tf"} {
