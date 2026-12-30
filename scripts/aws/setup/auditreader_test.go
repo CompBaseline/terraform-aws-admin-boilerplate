@@ -21,9 +21,10 @@ const (
 	arRole     = "arn:aws:iam::" + arSecurity + ":role/tabp-security-sec-audit-reader"
 	arBucket   = "arn:aws:s3:::" + auditBucket
 	// arUsecase は、実物の usecases/ と modules/ へ相対で届く workload root の場所。root の main.tf だけを合成で渡す。
-	arUsecase   = "../../../env/log-archive"
-	arKeyPolicy = "kms get-key-policy --key-id " + auditKeyARN + " --policy-name default"
-	arRootTF    = `module "audit_evidence" {
+	arUsecase    = "../../../env/log-archive"
+	arKeyPolicy  = "kms get-key-policy --key-id " + auditKeyARN + " --policy-name default"
+	arEncryption = "s3api get-bucket-encryption --bucket " + auditBucket
+	arRootTF     = `module "audit_evidence" {
 	source                  = "../../usecases/audit-evidence"
 	project                 = "tabp"
 	audit_reader_account_id = local.account_ids["security"]
@@ -103,6 +104,11 @@ func arKeyRest() []map[string]any {
 	}
 }
 
+// arEncrypted は、既定の暗号化が鍵 key の SSE-KMS の応答。
+func arEncrypted(key string) awsResult {
+	return ok(`{"ServerSideEncryptionConfiguration":{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"aws:kms","KMSMasterKeyID":"` + key + `"}}]}}`)
+}
+
 func arPolicy(t *testing.T, statements ...map[string]any) awsResult {
 	t.Helper()
 
@@ -119,6 +125,7 @@ func arResponses(t *testing.T) map[string]awsResult {
 		getPolicy:      arPolicy(t, append(arBucketRest(), arBucketReaders()...)...),
 		describeAlias:  ok(`{"KeyMetadata":{"Arn":"` + auditKeyARN + `","KeyState":"Enabled"}}`),
 		arKeyPolicy:    arPolicy(t, append(arKeyRest(), arKeyReader())...),
+		arEncryption:   arEncrypted(auditKeyARN),
 	}
 }
 
@@ -194,6 +201,43 @@ func Test_readAuditReaderDecl(t *testing.T) {
 			require.ErrorIs(t, err, c.want)
 		})
 	}
+
+	for _, name := range []string{"env/log-archive/" + auditRootFile, auditPolicyFile, "modules/kms/" + kmsPolicyFile} {
+		t.Run(name+"が読めなければ errHCL", func(t *testing.T) {
+			t.Parallel()
+
+			o := arOptions(arRootTF)
+			read := o.readFile
+			o.readFile = func(file string) ([]byte, error) {
+				if strings.HasSuffix(file, name) {
+					return nil, os.ErrNotExist
+				}
+
+				return read(file)
+			}
+
+			_, err := readAuditReaderDecl(o)
+			require.ErrorIs(t, err, errHCL)
+		})
+	}
+
+	t.Run("鍵の module の宣言に Deny の文が在れば errDeclShape", func(t *testing.T) {
+		t.Parallel()
+
+		o := arOptions(arRootTF)
+		read := o.readFile
+		o.readFile = func(file string) ([]byte, error) {
+			b, err := read(file)
+			if strings.HasSuffix(file, "modules/kms/"+kmsPolicyFile) {
+				b = append(b, "\nlocals {\nx = { Effect = \"Deny\" }\n}\n"...)
+			}
+
+			return b, err
+		}
+
+		_, err := readAuditReaderDecl(o)
+		require.ErrorIs(t, err, errDeclShape)
+	})
 }
 
 func Test_auditReaderDecl_statements(t *testing.T) {
@@ -548,6 +592,61 @@ func Test_policyDoc_keyReaders(t *testing.T) {
 	})
 }
 
+func Test_policyDoc_denies(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Deny の文の Sid だけを返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"B"}, arDoc(t, map[string]any{"Sid": "A", "Effect": "Allow"}, map[string]any{"Sid": "B", "Effect": "Deny"}).denies())
+	})
+}
+
+func Test_declaresDeny(t *testing.T) {
+	t.Parallel()
+
+	t.Run("入れ子の式の中の Deny を見つけ、Allow だけなら偽", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, declaresDeny(parseHCL(t, "locals {\nx = concat([], [for a in var.y : { Sid = a, Effect = \"Deny\" }])\n}\n")))
+		assert.False(t, declaresDeny(parseHCL(t, "locals {\nx = [{ Sid = \"Deny\", Effect = \"Allow\" }]\n}\n")))
+	})
+}
+
+func Test_defaultBucketKey(t *testing.T) {
+	t.Parallel()
+
+	read := func(t *testing.T, res awsResult) (string, error) {
+		t.Helper()
+
+		return defaultBucketKey(testClient(newFakeAWS(t, map[string]awsResult{arEncryption: res})), auditBucket)
+	}
+
+	t.Run("SSE-KMS の鍵を返し、ほかの方式なら空", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := read(t, arEncrypted(auditKeyARN))
+		require.NoError(t, err)
+		assert.Equal(t, auditKeyARN, got)
+
+		got, err = read(t, ok(`{"ServerSideEncryptionConfiguration":{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256","KMSMasterKeyID":"k"}}]}}`))
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("規則がちょうど1つでなければ errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := read(t, ok(`{}`))
+		require.ErrorIs(t, err, errAWSResponse)
+	})
+
+	t.Run("読めなければ errAWSFailed", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := read(t, fail(t, "An error occurred (AccessDenied) when calling the GetBucketEncryption operation: x"))
+		require.ErrorIs(t, err, errAWSFailed)
+	})
+}
+
 func Test_policyDoc_allowing(t *testing.T) {
 	t.Parallel()
 
@@ -658,7 +757,7 @@ func Test_checkAuditReader(t *testing.T) {
 
 		out, err := arRun(t, arResponses(t))
 		require.NoError(t, err)
-		assert.Equal(t, 3, strings.Count(out, "✅"))
+		assert.Equal(t, 5, strings.Count(out, "✅"))
 
 		for _, id := range []string{auditAdmin, auditLA, arSecurity, arOther} {
 			assert.NotContains(t, out, id)
@@ -666,6 +765,8 @@ func Test_checkAuditReader(t *testing.T) {
 	})
 
 	readers := arBucketReaders()
+	otherService := maps.Clone(arKeyReader()["Condition"].(map[string]any))
+	otherService["StringEquals"] = map[string]any{"kms:ViaService": "sqs." + testRegion + ".amazonaws.com"}
 	other := map[string]any{"AWS": strings.Replace(arRole, arSecurity, arOther, 1)}
 
 	for name, c := range map[string]struct {
@@ -682,6 +783,8 @@ func Test_checkAuditReader(t *testing.T) {
 		"Key Policy が消えた role の固有の ID": {arKeyPolicy, []map[string]any{arWith(arKeyReader(), "Principal", map[string]any{"AWS": "AROAEXAMPLE"})}},
 		"Key Policy が2つの role を名指す":    {arKeyPolicy, []map[string]any{arWith(arKeyReader(), "Principal", map[string]any{"AWS": []string{arRole, arRole + "2"}})}},
 		"Key Policy に Condition が無い":   {arKeyPolicy, []map[string]any{arWith(arKeyReader(), "Condition", map[string]any{})}},
+		"Key Policy の経由のサービスが違う":       {arKeyPolicy, []map[string]any{arWith(arKeyReader(), "Condition", otherService)}},
+		"Key Policy に Deny が在る":        {arKeyPolicy, []map[string]any{arKeyReader(), {"Sid": "Stop", "Effect": "Deny", "Principal": "*", "Action": "kms:Decrypt", "Resource": "*"}}},
 		"Key Policy に別の読み手も在る":         {arKeyPolicy, []map[string]any{arKeyReader(), arWith(arWith(arKeyReader(), "Sid", "More"), "Principal", other)}},
 	} {
 		t.Run(name+"なら、ほかの行が通っても errNG", func(t *testing.T) {
@@ -692,10 +795,30 @@ func Test_checkAuditReader(t *testing.T) {
 
 			out, err := arRun(t, rs)
 			require.ErrorIs(t, err, errNG)
-			assert.Equal(t, 2, strings.Count(out, "✅"))
+			assert.Equal(t, 4, strings.Count(out, "✅"))
 			assert.Equal(t, 1, strings.Count(out, "❌"))
 		})
 	}
+
+	t.Run("保管庫が alias の指す鍵と別の鍵を使えば errNG", func(t *testing.T) {
+		t.Parallel()
+
+		rs := arResponses(t)
+		rs[arEncryption] = arEncrypted(auditKeyARN + "1")
+		out, err := arRun(t, rs)
+		require.ErrorIs(t, err, errNG)
+		assert.Contains(t, out, "❌ 保管庫の既定の暗号化が")
+	})
+
+	t.Run("Bucket Policy を読めなければ、鍵へ進まずに止まる", func(t *testing.T) {
+		t.Parallel()
+
+		rs := arResponses(t)
+		rs[getPolicy] = fail(t, "An error occurred (AccessDenied) when calling the GetBucketPolicy operation: x")
+		out, err := arRun(t, rs)
+		require.ErrorIs(t, err, errAWSFailed)
+		assert.NotContains(t, out, "鍵")
+	})
 
 	t.Run("資格情報が対応表の log-archive でなければ errPrecondition", func(t *testing.T) {
 		t.Parallel()
@@ -722,7 +845,7 @@ func Test_checkReaderKey(t *testing.T) {
 	run := func(t *testing.T, alias awsResult, keyPolicy bool) (string, error) {
 		t.Helper()
 
-		rs := map[string]awsResult{describeAlias: alias}
+		rs := map[string]awsResult{describeAlias: alias, arEncryption: arEncrypted(auditKeyARN)}
 		if keyPolicy {
 			rs[arKeyPolicy] = arPolicy(t, arKeyReader())
 		}
@@ -755,16 +878,30 @@ func Test_checkReaderKey(t *testing.T) {
 		"alias が無い": func(t *testing.T) awsResult {
 			return fail(t, "An error occurred (NotFoundException) when calling the DescribeKey operation: x")
 		},
+		"KeyMetadata が無い": func(*testing.T) awsResult { return ok(`{}`) },
+		"鍵の ARN が接頭辞だけ": func(*testing.T) awsResult {
+			return ok(`{"KeyMetadata":{"Arn":"` + strings.TrimSuffix(auditKeyARN, "0000") + `","KeyState":"Enabled"}}`)
+		},
 		"別のアカウントの鍵": func(*testing.T) awsResult {
 			return ok(`{"KeyMetadata":{"Arn":"` + strings.Replace(auditKeyARN, auditLA, arOther, 1) + `","KeyState":"Enabled"}}`)
 		},
 	} {
-		t.Run(name+"なら、Key Policy を読まずに両方の行を NG にする", func(t *testing.T) {
+		t.Run(name+"なら、Key Policy を読まずに、鍵の行をすべて NG にする", func(t *testing.T) {
 			t.Parallel()
 
 			out, err := run(t, alias(t), false)
 			require.ErrorIs(t, err, errNG)
-			assert.Equal(t, 2, strings.Count(out, "❌"))
+			assert.Equal(t, 3, strings.Count(out, "❌"))
+		})
+	}
+	for name, key := range map[string]string{"alias の鍵": describeAlias, "Key Policy": arKeyPolicy} {
+		t.Run(name+"を読む権限が無ければ errAWSFailed", func(t *testing.T) {
+			t.Parallel()
+
+			rs := arResponses(t)
+			rs[key] = fail(t, "An error occurred (AccessDeniedException) when calling the X operation: x")
+			_, err := arRun(t, rs)
+			require.ErrorIs(t, err, errAWSFailed)
 		})
 	}
 }

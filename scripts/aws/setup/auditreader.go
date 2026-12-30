@@ -108,9 +108,32 @@ func readAuditReaderDecl(o options) (auditReaderDecl, error) {
 		return auditReaderDecl{}, err
 	}
 
-	d.key, err = parseFile(o.readFile, path.Join(dir, keySource, kmsPolicyFile))
+	if d.key, err = parseFile(o.readFile, path.Join(dir, keySource, kmsPolicyFile)); err != nil {
+		return auditReaderDecl{}, err
+	}
 
-	return d, err
+	if declaresDeny(d.key) {
+		return auditReaderDecl{}, xerrors.Wrap(errDeclShape, "鍵の module の "+kmsPolicyFile+" に Deny の文が在ります。この入口は、宣言に Deny が無いものとして実物の Deny を NG にします")
+	}
+
+	return d, nil
+}
+
+// declaresDeny は、body に Effect が "Deny" の object の式が在ること。
+func declaresDeny(body *hclsyntax.Body) bool {
+	var found bool
+
+	_ = hclsyntax.VisitAll(body, func(node hclsyntax.Node) hcl.Diagnostics {
+		if obj, ok := node.(*hclsyntax.ObjectConsExpr); ok {
+			for _, item := range obj.Items {
+				found = found || objectKey(item.KeyExpr) == "Effect" && literalText(item.ValueExpr) == "Deny"
+			}
+		}
+
+		return nil
+	})
+
+	return found
 }
 
 // statements は、宣言の式そのものを、読み手のアカウント readerID と保管庫の ARN で評価した、Bucket Policy と Key Policy の
@@ -421,6 +444,19 @@ func (p policyDoc) keyReaders(la auditCaller) policyDoc {
 	})
 }
 
+// denies は、Deny の文の Sid。
+func (p policyDoc) denies() []string {
+	var out []string
+
+	for _, st := range p {
+		if slices.Contains(policyValues(st["Effect"]), "Deny") {
+			out = append(out, policySid(st))
+		}
+	}
+
+	return out
+}
+
 func (p policyDoc) allowing(keep func(map[string]any) bool) policyDoc {
 	var out policyDoc
 
@@ -491,7 +527,8 @@ func readPolicy(c *client, what string, args ...string) (policyDoc, error) {
 
 // checkAuditReader は、log-archive のアカウントの資格情報で、保管庫の Bucket Policy と証跡の鍵の Key Policy の両方が、宣言の
 // 調査用の role ちょうど1つに、宣言の範囲の読み取りを許していることを確かめる。別のアカウントの role の読み取りには両方の許可が
-// 要るので、片方だけでは NG にする。role の側の IAM policy と、読めることそのものは見ない。
+// 要るので、片方だけでは NG にする。role の側の IAM policy と、読めることそのものは見ない。Bucket Policy の Deny は、
+// audit-vault-check が文の Sid と Effect の全体で見る。
 func checkAuditReader(o options, c *client, w io.Writer) error {
 	d, err := readAuditReaderDecl(o)
 	if err != nil {
@@ -540,6 +577,37 @@ func checkAuditReader(o options, c *client, w io.Writer) error {
 	return r.result()
 }
 
+// defaultBucketKey は、Bucket の既定の暗号化が SSE-KMS で使う鍵の値。SSE-KMS でなければ空。規則がちょうど1つでなければ
+// errAWSResponse。
+func defaultBucketKey(c *client, bucket string) (string, error) {
+	const what = "s3api get-bucket-encryption"
+
+	var resp struct {
+		Config struct {
+			Rules []struct {
+				Default struct {
+					Algorithm string `json:"SSEAlgorithm"`
+					KeyID     string `json:"KMSMasterKeyID"`
+				} `json:"ApplyServerSideEncryptionByDefault"`
+			} `json:"Rules"`
+		} `json:"ServerSideEncryptionConfiguration"`
+	}
+
+	if err := c.read(&resp, "s3api", "get-bucket-encryption", flagBucket, bucket); err != nil {
+		return "", quietAWS(what, err)
+	}
+
+	if len(resp.Config.Rules) != 1 {
+		return "", xerrors.Wrap(errAWSResponse, what+": 既定の暗号化の規則がちょうど1つではありません")
+	}
+
+	if d := resp.Config.Rules[0].Default; d.Algorithm == "aws:kms" {
+		return d.KeyID, nil
+	}
+
+	return "", nil
+}
+
 func checkReaderKey(c *client, r *report, v auditVault, la auditCaller, want policyDoc) error {
 	var resp struct {
 		Key *struct {
@@ -553,10 +621,16 @@ func checkReaderKey(c *client, r *report, v auditVault, la auditCaller, want pol
 		return quietAWS("kms describe-key", err)
 	}
 
+	bucketKey, err := defaultBucketKey(c, v.bucket)
+	if err != nil {
+		return err
+	}
+
 	const label = "証跡の鍵の Key Policy の、ほかのアカウントの主体に DescribeKey のほかを許す文"
 
 	keyOK := found && resp.Key != nil && strings.HasPrefix(resp.Key.Arn, v.keyARNPrefix) && len(resp.Key.Arn) > len(v.keyARNPrefix)
 	r.check(keyOK && resp.Key.State == "Enabled", "証跡の鍵の alias が、このアカウントの Enabled の鍵を指す")
+	r.check(keyOK && bucketKey == resp.Key.Arn, "保管庫の既定の暗号化が、その鍵を使う")
 
 	if !keyOK {
 		r.ng(label + "（鍵を引けないので確かめていません）")
@@ -570,6 +644,9 @@ func checkReaderKey(c *client, r *report, v auditVault, la auditCaller, want pol
 	}
 
 	checkReaderStatements(r, label, want, key.keyReaders(la))
+
+	denies := key.denies()
+	r.check(len(denies) == 0, "証跡の鍵の Key Policy に Deny の文が無い"+listed(denies))
 
 	return nil
 }

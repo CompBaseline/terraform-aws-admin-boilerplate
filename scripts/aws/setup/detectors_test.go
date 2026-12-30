@@ -12,8 +12,8 @@ import (
 
 const (
 	// dtDigits は、12桁続く数字を含む ID。伏せる処理を通すと壊れる。
-	dtTokyo    = "76d10d5cf15afcdec2638ed96b47dec7"
-	dtDigits   = "2ad1123456789012477f23c8bceafa17"
+	dtTokyo    = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+	dtDigits   = "fedc123456789012fedcba9876fedcba"
 	dtOther    = "00000000000000000000000000abcdef"
 	dtSecurity = "222222222222"
 	dtList     = "guardduty list-detectors"
@@ -28,8 +28,9 @@ const (
 		}
 	}
 }
-`
-	dtNoWriterTF = "locals {\naudit_evidence_writers = {}\n}\n"
+` + dtModuleTF
+	dtNoWriterTF = "locals {\naudit_evidence_writers = {}\n}\n" + dtModuleTF
+	dtModuleTF   = "module \"audit_evidence\" {\nwriters = local.audit_evidence_writers\n}\n"
 )
 
 var dtRootPath = path.Join(testUsecase, envRootsFromSectool, auditEnv, auditRootFile)
@@ -103,6 +104,8 @@ func Test_declaredDetectors(t *testing.T) {
 
 	for name, root := range map[string]string{
 		"ID が字面でない":         strings.Replace(dtRootTF, `"`+dtTokyo+`"`, "var.id", 1),
+		"writers が別の値":      strings.Replace(dtRootTF, "= local.audit_evidence_writers", "= local.other", 1),
+		"module が無い":        strings.Replace(dtRootTF, dtModuleTF, "", 1),
 		"ID が空":             strings.Replace(dtRootTF, dtTokyo, "", 1),
 		"書き手が security でない": strings.Replace(dtRootTF, `["security"]`, `["dev"]`, 1),
 		"リージョンが重なる":         strings.Replace(dtRootTF, `"us-east-1"     `, `"ap-northeast-1"`, 1),
@@ -162,8 +165,11 @@ func Test_showDetectors(t *testing.T) {
 	t.Run("宣言の ID と同じなら、12桁続く数字を含む ID も壊さずに出して通る", func(t *testing.T) {
 		t.Parallel()
 
-		out, err := dtRun(t, dtGood(t), dtFiles(dtRootTF))
+		f := dtGood(t)
+		out, err := dtRun(t, f, dtFiles(dtRootTF))
 		require.NoError(t, err)
+		assert.Equal(t, gdRegions, calledRegions(f, dtList))
+		assert.Equal(t, gdRegions, calledRegions(f, "guardduty get-detector"))
 		assert.Contains(t, out, `  "ap-northeast-1" = "`+dtTokyo+`"`+"\n")
 		assert.Contains(t, out, `  "us-east-1" = "`+dtDigits+`"`+"\n")
 		assert.NotContains(t, out, dtSecurity)
@@ -197,8 +203,17 @@ func Test_showDetectors(t *testing.T) {
 		"どちらも止まっている": func(t *testing.T) *fakeAWS {
 			return dtWorld(t, [2]string{dtTokyo, dtDigits}, [2]string{"DISABLED", "DISABLED"})
 		},
-		"ID の形が違う": func(t *testing.T) *fakeAWS {
-			return dtWorld(t, [2]string{dtTokyo, "ABC"}, [2]string{"ENABLED", "ENABLED"})
+		"ID が大文字を含む32桁": func(t *testing.T) *fakeAWS {
+			return dtWorld(t, [2]string{dtTokyo, "ABC" + dtOther[3:]}, [2]string{"ENABLED", "ENABLED"})
+		},
+		"ID が31桁": func(t *testing.T) *fakeAWS {
+			return dtWorld(t, [2]string{dtTokyo, dtOther[1:]}, [2]string{"ENABLED", "ENABLED"})
+		},
+		"ID が33桁": func(t *testing.T) *fakeAWS {
+			return dtWorld(t, [2]string{dtTokyo, dtOther + "0"}, [2]string{"ENABLED", "ENABLED"})
+		},
+		"状態が知らない値": func(t *testing.T) *fakeAWS {
+			return dtWorld(t, [2]string{dtTokyo, dtDigits}, [2]string{"ENABLED", dtTokyo})
 		},
 		"detector の無いリージョンが在る": func(t *testing.T) *fakeAWS {
 			f := dtGood(t)
@@ -224,7 +239,7 @@ func Test_showDetectors(t *testing.T) {
 				out, err := dtRun(t, f(t), dtFiles(root))
 				require.ErrorIs(t, err, errNG)
 
-				for _, id := range []string{dtTokyo, dtDigits, dtOther, "ABC"} {
+				for _, id := range []string{dtTokyo, dtDigits, dtOther[3:31], " = \""} {
 					assert.NotContains(t, out, id)
 				}
 
@@ -232,6 +247,29 @@ func Test_showDetectors(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("対応表の ID が同じでも、アカウントの名前が security のものでなければ、detector を読まずに errPrecondition", func(t *testing.T) {
+		t.Parallel()
+
+		f := dtGood(t)
+		f.seq = nil
+		f.responses[imsAccountInfo] = ok(`{"AccountName":"tabp-prd","AccountState":"ACTIVE"}`)
+
+		_, err := dtRun(t, f, dtFiles(dtRootTF))
+		require.ErrorIs(t, err, errPrecondition)
+		assert.NotContains(t, f.joined(), dtList)
+	})
+
+	t.Run("2つ目のリージョンを読めなければ、1つ目の ID も出さずに errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		f := dtGood(t)
+		f.seq[dtList][1] = ok(`{}`)
+
+		out, err := dtRun(t, f, dtFiles(dtRootTF))
+		require.ErrorIs(t, err, errAWSResponse)
+		assert.NotContains(t, out, dtTokyo)
+	})
 
 	t.Run("資格情報が対応表の security でなければ、detector を読まずに errPrecondition", func(t *testing.T) {
 		t.Parallel()
@@ -283,6 +321,17 @@ func Test_showDetectors(t *testing.T) {
 	// sample:end
 }
 
+func Test_publicDetectorStatus(t *testing.T) {
+	t.Parallel()
+
+	t.Run("文書にある状態だけをそのまま返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "ENABLED", publicDetectorStatus("ENABLED"))
+		assert.Equal(t, "DISABLED", publicDetectorStatus("DISABLED"))
+		assert.Equal(t, "ほかの値", publicDetectorStatus(dtTokyo))
+	})
+}
+
 func Test_writeUnmasked(t *testing.T) {
 	t.Parallel()
 
@@ -292,6 +341,11 @@ func Test_writeUnmasked(t *testing.T) {
 		var out bytes.Buffer
 		require.NoError(t, writeUnmasked(&maskWriter{w: &out, mask: true}, dtDigits))
 		assert.Equal(t, dtDigits, out.String())
+	})
+
+	t.Run("書けなければ誤りを返す", func(t *testing.T) {
+		t.Parallel()
+		require.Error(t, writeUnmasked(&maskWriter{w: failingWriter{}, mask: true}, "a"))
 	})
 
 	t.Run("ほかの書き手にも書く", func(t *testing.T) {

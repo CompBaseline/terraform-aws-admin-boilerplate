@@ -23,6 +23,15 @@ func declaredDetectors(o options) (map[string]string, error) {
 		return nil, err
 	}
 
+	module, err := singleModule(body, auditModule)
+	if err != nil {
+		return nil, err
+	}
+
+	if !isWritersLocal(module.Body.Attributes["writers"]) {
+		return nil, xerrors.Wrap(errDeclShape, moduleSubject+auditModule+" の writers が local.audit_evidence_writers ではありません")
+	}
+
 	writer, err := guardDutyWriterObject(body)
 	if err != nil || writer == nil {
 		return nil, err
@@ -74,7 +83,7 @@ func readDetectorIDs(c *client, r *report, regions []string, want string) (map[s
 			continue
 		}
 
-		r.check(det.status == want, region+" の detector が "+want+"（今: "+det.status+"）")
+		r.check(det.status == want, region+" の detector が "+want+"（今: "+publicDetectorStatus(det.status)+"）")
 		r.check(detectorID.MatchString(det.id), region+" の detector の ID が、小文字の16進の32桁の形")
 
 		if det.status == want && detectorID.MatchString(det.id) {
@@ -87,6 +96,15 @@ func readDetectorIDs(c *client, r *report, regions []string, want string) (map[s
 	}
 
 	return ids, nil
+}
+
+// publicDetectorStatus は、出力に載せる detector の状態。文書にある2つのほかの値は、応答の文字列をそのまま出さない。
+func publicDetectorStatus(status string) string {
+	if status == "ENABLED" || status == "DISABLED" {
+		return status
+	}
+
+	return "ほかの値"
 }
 
 // showDetectors は、security のアカウントの資格情報で、宣言のリージョンのそれぞれの detector の ID を、env/log-archive/main.tf の
@@ -107,6 +125,10 @@ func showDetectors(o options, c *client, w io.Writer, org organization) error {
 
 	partition, err := requireGuardDutyMember(o, c, org)
 	if err != nil {
+		return err
+	}
+
+	if err := requireSecurityAccount(o, c); err != nil {
 		return err
 	}
 
