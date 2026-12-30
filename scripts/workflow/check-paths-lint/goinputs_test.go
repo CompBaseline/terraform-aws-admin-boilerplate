@@ -40,6 +40,24 @@ func Test_goNames(t *testing.T) {
 	})
 }
 
+func Test_sourceFiles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("テストと、Go でないファイルと、下のディレクトリを除く", func(t *testing.T) {
+		t.Parallel()
+		repo := writeRepo(t, map[string]string{"scripts/a/m.go": "", "scripts/a/m_test.go": "", "scripts/a/x.md": "", "scripts/a/b.go/n.go": ""})
+		got, err := sourceFiles(repo, []string{"scripts/a"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"scripts/a/m.go"}, got)
+	})
+
+	t.Run("ディレクトリが無ければ errUnreadable", func(t *testing.T) {
+		t.Parallel()
+		_, err := sourceFiles(t.TempDir(), []string{"scripts/none"})
+		require.ErrorIs(t, err, errUnreadable)
+	})
+}
+
 func Test_stringLiterals(t *testing.T) {
 	t.Parallel()
 

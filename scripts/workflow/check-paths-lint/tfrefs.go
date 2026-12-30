@@ -2,9 +2,9 @@ package main
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -31,6 +31,7 @@ type tfRefs struct {
 // ファイルとともに返します。読むファイルを字面から決められない式と、追跡していないファイルを読む式は、文で返す。構文として読めないファイルは
 // errUnreadable。
 func terraformRefs(repo string, tracked []string, tests bool) (refs map[string]string, msgs []string, err error) {
+	tree := os.DirFS(repo)
 	r := &tfRefs{known: checksdecl.TrackedNames(tracked), refs: map[string]string{}}
 	for _, f := range tracked {
 		if !slices.ContainsFunc(checksdecl.TerraformTrees(), func(t checksdecl.TerraformTree) bool { return strings.HasPrefix(f, t.Dir+"/") }) {
@@ -40,7 +41,7 @@ func terraformRefs(repo string, tracked []string, tests bool) (refs map[string]s
 		if !strings.HasSuffix(f, ".tf") && !strings.HasSuffix(f, ".tftpl") && (!isTest || !tests) {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(repo, filepath.FromSlash(f)))
+		raw, err := fs.ReadFile(tree, f)
 		if err != nil {
 			return nil, nil, xerrors.Wrapf(errUnreadable, "%v", err)
 		}

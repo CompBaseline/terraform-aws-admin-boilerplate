@@ -141,12 +141,12 @@ func Test_refWalker_Enter(t *testing.T) {
 	t.Run("for の変数を、fileset を回すかとともに積む", func(t *testing.T) {
 		t.Parallel()
 		w := &refWalker{r: &tfRefs{}}
-		w.Enter(exprOf(t, `[for f in fileset(".", "*.tf") : f]`))
-		w.Enter(exprOf(t, `[for f in var.x : f]`))
-		w.Enter(exprOf(t, `[for i, f in fileset(".", "*.tf") : f]`))
+		_ = w.Enter(exprOf(t, `[for f in fileset(".", "*.tf") : f]`))
+		_ = w.Enter(exprOf(t, `[for f in var.x : f]`))
+		_ = w.Enter(exprOf(t, `[for i, f in fileset(".", "*.tf") : f]`))
 		assert.Equal(t, []loopVars{{val: "f", fileset: true}, {val: "f"}, {key: "i", val: "f", fileset: true}}, w.fors)
 		assert.Empty(t, w.loops)
-		w.Enter(hclsyntax.ChildScope{})
+		_ = w.Enter(hclsyntax.ChildScope{})
 		assert.Equal(t, []loopVars{{key: "i", val: "f", fileset: true}}, w.loops)
 	})
 }
@@ -169,11 +169,11 @@ func Test_refWalker_Exit(t *testing.T) {
 	t.Run("for の中の式を抜けると変数を降ろし、ほかの式では降ろさない", func(t *testing.T) {
 		t.Parallel()
 		w := &refWalker{loops: []loopVars{{val: "f"}}, fors: []loopVars{{val: "f"}}}
-		w.Exit(exprOf(t, `"a"`))
+		_ = w.Exit(exprOf(t, `"a"`))
 		assert.Len(t, w.loops, 1)
-		w.Exit(hclsyntax.ChildScope{})
+		_ = w.Exit(hclsyntax.ChildScope{})
 		assert.Empty(t, w.loops)
-		w.Exit(exprOf(t, `[for f in var.x : f]`))
+		_ = w.Exit(exprOf(t, `[for f in var.x : f]`))
 		assert.Empty(t, w.fors)
 	})
 }

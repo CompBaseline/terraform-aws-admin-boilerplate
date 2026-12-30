@@ -99,12 +99,18 @@ func deriveNarrowed(repo string, decl checksdecl.Decl, c checksdecl.Check, db ma
 	for n, at := range refs {
 		add(n, at+" が読む")
 	}
+	return want, slices.Concat(findings, missingInputs(c.Name, want, need), treeFindings(repo, tracked)), nil
+}
+
+// missingInputs は、入力 need（値は読む側の説明）のうち paths が覆わないものを、名前の順に文で返します。
+func missingInputs(check string, paths []string, need map[string]string) []string {
+	var out []string
 	for _, n := range slices.Sorted(maps.Keys(need)) {
-		if !checksdecl.CoversInput(want, n) {
-			findings = append(findings, fmt.Sprintf("検査 %s の入力 %s（%s）が paths にありません", c.Name, n, need[n]))
+		if !checksdecl.CoversInput(paths, n) {
+			out = append(out, fmt.Sprintf("検査 %s の入力 %s（%s）が paths にありません", check, n, need[n]))
 		}
 	}
-	return want, append(findings, treeFindings(repo, tracked)...), nil
+	return out
 }
 
 // isTreeGlob は、p が Terraform の木の全体か、その拡張子の glob（導く部分）かを返します。

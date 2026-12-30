@@ -20,25 +20,35 @@ import (
 func goNames(repo string, pkgs, tracked []string) (map[string]string, error) {
 	known := checksdecl.TrackedNames(tracked)
 	out := map[string]string{}
+	files, err := sourceFiles(repo, pkgs)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		texts, err := stringLiterals(filepath.Join(repo, filepath.FromSlash(f)))
+		if err != nil {
+			return nil, xerrors.Wrapf(errUnreadable, "%s: %v", f, err)
+		}
+		for _, l := range texts {
+			if n, ok := known[strings.TrimSuffix(strings.TrimPrefix(l, "./"), "/")]; ok && out[n] == "" {
+				out[n] = f
+			}
+		}
+	}
+	return out, nil
+}
+
+// sourceFiles は、package pkgs のテストでない Go のファイルの path を返します。
+func sourceFiles(repo string, pkgs []string) ([]string, error) {
+	var out []string
 	for _, pkg := range pkgs {
-		dir := filepath.Join(repo, filepath.FromSlash(pkg))
-		entries, err := os.ReadDir(dir)
+		entries, err := os.ReadDir(filepath.Join(repo, filepath.FromSlash(pkg)))
 		if err != nil {
 			return nil, xerrors.Wrapf(errUnreadable, "%s: %v", pkg, err)
 		}
 		for _, e := range entries {
-			name := e.Name()
-			if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-				continue
-			}
-			lits, err := stringLiterals(filepath.Join(dir, name))
-			if err != nil {
-				return nil, xerrors.Wrapf(errUnreadable, "%s/%s: %v", pkg, name, err)
-			}
-			for _, l := range lits {
-				if n, ok := known[strings.TrimSuffix(strings.TrimPrefix(l, "./"), "/")]; ok && out[n] == "" {
-					out[n] = pkg + "/" + name
-				}
+			if n := e.Name(); !e.IsDir() && strings.HasSuffix(n, ".go") && !strings.HasSuffix(n, "_test.go") {
+				out = append(out, pkg+"/"+n)
 			}
 		}
 	}

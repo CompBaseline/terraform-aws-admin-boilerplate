@@ -565,3 +565,22 @@ func Test_runWalk_visit(t *testing.T) {
 		assert.Contains(t, err.Error(), ".github/actions/missing")
 	})
 }
+
+func Test_runWalk_visitAll(t *testing.T) {
+	t.Parallel()
+
+	t.Run("skip は、名指した定義からの呼び出しだけを除く", func(t *testing.T) {
+		t.Parallel()
+		w := &runWalk{seen: map[string]bool{}, skip: map[string][]string{"p.yaml": {"x.yaml"}}}
+		require.NoError(t, w.visitAll("p.yaml", []string{".github/workflows/x.yaml", ".github/workflows/y.yaml"}))
+		assert.Equal(t, []string{".github/workflows/y.yaml"}, w.ps)
+		require.NoError(t, w.visitAll("q.yaml", []string{".github/workflows/x.yaml"}))
+		assert.Equal(t, []string{".github/workflows/y.yaml", ".github/workflows/x.yaml"}, w.ps)
+	})
+
+	t.Run("定義の無い action は ErrCoverage", func(t *testing.T) {
+		t.Parallel()
+		w := &runWalk{repo: t.TempDir(), seen: map[string]bool{}}
+		require.ErrorIs(t, w.visitAll("p.yaml", []string{".github/actions/none"}), ErrCoverage)
+	})
+}

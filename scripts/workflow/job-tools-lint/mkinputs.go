@@ -279,15 +279,15 @@ func (c *mkComparer) compare(ctx context.Context, name string, drop []string, in
 	if err := xerrors.Join(errs...); err != nil {
 		return "", err
 	}
-	for i, msg := range msgs {
-		if msg == "" {
+	for i, inv := range invs {
+		if msgs[i] == "" {
 			continue
 		}
-		causes, err := c.causes(ctx, full, drop, invs[i])
+		causes, err := c.causes(ctx, full, drop, inv)
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("make %s の%s。単独で違いを起こす定義: %s", strings.Join(invs[i].Args, " "), msg, causes), nil
+		return fmt.Sprintf("make %s の%s。単独で違いを起こす定義: %s", strings.Join(inv.Args, " "), msgs[i], causes), nil
 	}
 	return "", nil
 }

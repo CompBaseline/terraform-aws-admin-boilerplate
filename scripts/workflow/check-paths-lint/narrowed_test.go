@@ -174,6 +174,16 @@ func Test_deriveNarrowed(t *testing.T) {
 	})
 }
 
+func Test_missingInputs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("覆わない入力だけを、名前の順に返す", func(t *testing.T) {
+		t.Parallel()
+		got := missingInputs("c", []string{"b/**"}, map[string]string{"z": "Z", "b/x": "B", "a": "A"})
+		assert.Equal(t, []string{"検査 c の入力 a（A）が paths にありません", "検査 c の入力 z（Z）が paths にありません"}, got)
+	})
+}
+
 func Test_isTreeGlob(t *testing.T) {
 	t.Parallel()
 

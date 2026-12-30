@@ -253,10 +253,12 @@ type runFile struct {
 
 // runWalk の ps は、検査の入力として集めた path です。
 type runWalk struct {
-	repo             string
-	ps               []string
-	seen             map[string]bool
-	queue            []runFile
+	repo  string
+	ps    []string
+	seen  map[string]bool
+	queue []runFile
+	// skip は、呼ぶ側の workflow ごとの、辿らない workflow の名前。
+	skip             map[string][]string
 	usesMise, usesGo bool
 }
 
@@ -284,6 +286,19 @@ func (w *runWalk) visit(u string) error {
 		return err
 	}
 	w.queue = append(w.queue, runFile{action, false})
+	return nil
+}
+
+// visitAll は、定義 file の呼び先 uses を、skip のものを除いて順に [runWalk.visit] します。
+func (w *runWalk) visitAll(file string, uses []string) error {
+	for _, u := range uses {
+		if strings.HasPrefix(u, ".github/workflows/") && slices.Contains(w.skip[file], path.Base(u)) {
+			continue
+		}
+		if err := w.visit(u); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -323,10 +338,10 @@ type Caller struct {
 func WalkRun(repo, workflow string, callers ...Caller) (Run, error) {
 	wf := path.Join(".github/workflows", workflow)
 	w := &runWalk{repo: repo, ps: slices.Concat(gatePaths, []string{wf}), seen: map[string]bool{wf: true}, queue: []runFile{{wf, true}}}
-	skip := map[string][]string{}
+	w.skip = map[string][]string{}
 	for _, c := range callers {
 		f := path.Join(".github/workflows", c.Workflow)
-		skip[f] = c.Skip
+		w.skip[f] = c.Skip
 		w.ps = append(w.ps, f)
 		w.seen[f] = true
 		w.queue = append(w.queue, runFile{f, true})
@@ -341,13 +356,8 @@ func WalkRun(repo, workflow string, callers ...Caller) (Run, error) {
 		}
 		w.usesGo = w.usesGo || facts.usesGo
 		out.Files = append(out.Files, RunFile{File: it.file, Runs: facts.runs, UsesMake: facts.usesMk})
-		for _, u := range facts.uses {
-			if strings.HasPrefix(u, ".github/workflows/") && slices.Contains(skip[it.file], path.Base(u)) {
-				continue
-			}
-			if err := w.visit(u); err != nil {
-				return Run{}, err
-			}
+		if err := w.visitAll(it.file, facts.uses); err != nil {
+			return Run{}, err
 		}
 	}
 	if w.usesMise {
