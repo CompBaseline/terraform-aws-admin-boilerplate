@@ -185,7 +185,7 @@ Rego のテストは、段2 のすべての木と、段1 の `prd` の木で走�
 `starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが3つある。
 
 - **merge を止めない。** これが走った Pull Request は、最後の head で完了して成功するまで merge しない。`make ci-verdict` はこれを読まないので、別に見る
-- **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`conftest/plan/decl.json` の実物の値を読む Rego のテストも同じで、そこでは通り、次にこれが走ったときに落ちる。段2 が完成の木から写すファイル（`deploy-gate-<env>.yaml`、ruleset、`branches.json`、`environments.json`、`egress.toml`）の変更も同じで、道具の知らない形なら、道具は何も書かずに止まる。`workflow_dispatch` なら、どの ref でも走らせられる
+- **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`conftest/plan/decl.json` の実物の値を読む Rego のテストも同じで、そこでは通り、次にこれが走ったときに落ちる。段2 が完成の木から写すファイル（`deploy-gate-<env>.yaml`、ruleset、`branches.json`、`environments.json`、`egress.toml`）の変更も同じである。道具の知らない形なら、道具は何も書かずに止まる。ただし ruleset はそのまま写すので、生成物の作り直しで初めて落ちる。`workflow_dispatch` なら、どの ref でも走らせられる
 - **値を入れていない開始の木では、Rego のテストを走らせない。** 走るのは、値を入れた開始の木と、値の無い完成の木である
 
 ### デプロイブランチへの経路

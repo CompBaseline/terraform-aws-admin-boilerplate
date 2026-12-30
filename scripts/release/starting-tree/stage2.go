@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+
 	"scripts/lib/egressdecl"
 	"scripts/lib/pendingenvs"
 	"scripts/lib/xerrors"
@@ -225,24 +227,25 @@ func placeDelivery(t *tree, complete, env, branch string) error {
 	return t.create(workflowDir+gateFile(env), gate)
 }
 
-// asserted は、run の assert のうち、condition の行が line と同じものの数です。コメントの中の行は数えません。
-func (r rootSource) asserted(line string) int {
+// asserted は、run accountsRun の assert のうち、condition の行が line と同じものの数です。コメントの中の行は数えません。
+func (r rootSource) asserted(line string) (int, error) {
+	run, err := one(r.body.Blocks, "run "+accountsRun, func(b *hclsyntax.Block) bool {
+		return b.Type == "run" && slices.Equal(b.Labels, []string{accountsRun})
+	})
+	if err != nil {
+		return 0, err
+	}
+
 	_, want, _ := strings.Cut(line, "= ")
 	n := 0
 
-	for _, run := range r.body.Blocks {
-		if run.Type != "run" {
-			continue
-		}
-
-		for _, b := range run.Body.Blocks {
-			if a := b.Body.Attributes["condition"]; b.Type == "assert" && a != nil && r.text(a.Expr) == want {
-				n++
-			}
+	for _, b := range run.Body.Blocks {
+		if a := b.Body.Attributes["condition"]; b.Type == "assert" && a != nil && r.text(a.Expr) == want {
+			n++
 		}
 	}
 
-	return n
+	return n, nil
 }
 
 // openedProblems は、env のアカウントを立ち上げに入れる段1 の変更のうち、木に無いものを返します。
@@ -259,7 +262,12 @@ func openedProblems(t *tree, env string) ([]string, error) {
 		return nil, err
 	}
 
-	if r.asserted(openedCondition(env)) != 1 {
+	n, err := r.asserted(openedCondition(env))
+	if err != nil {
+		return nil, err
+	}
+
+	if n != 1 {
 		bad = append(bad, fmt.Sprintf("%s が、立ち上げの中のアカウントを %s だけと見ていません。段1 を先に終えてください", adminImportsTest, env))
 	}
 

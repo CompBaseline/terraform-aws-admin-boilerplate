@@ -14,10 +14,11 @@ const devAccount = "arn:aws:organizations::123456789012:account/o-exampleorg/111
 func Test_mockIDs(t *testing.T) {
 	t.Parallel()
 
-	t.Run("mock の既定でなく、run が env に与える ID と ARN を返す", func(t *testing.T) {
+	t.Run("別名の無い mock の管理アカウントの ID と、run が env に与える ID と ARN を返す", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := mockIDs(adminTest, "log-archive")
+		other := "# master_account_id = \"888888888888\"\nmock_provider \"aws\" {\n  alias = \"x\"\n  mock_resource \"aws_organizations_organization\" {\n    defaults = { master_account_id = \"999999999999\" }\n  }\n}\n"
+		got, err := mockIDs(other+adminTest, "log-archive")
 		require.NoError(t, err)
 		assert.Equal(t, mockAccounts{
 			management: "123456789012", member: "444444444444", memberARN: "arn:aws:organizations::123456789012:account/o-exampleorg/444444444444",

@@ -22,7 +22,7 @@ func foundationFiles() map[string]string {
 	f[adminIdentity] = strings.Replace(f[adminIdentity], "provider \"aws\" {\n\tregion = \"ap-northeast-1\"\n}\n", "", 1) +
 		strings.Replace(moduleAdmin, "state-backend\"\n", "state-backend\"\n  project = \"x\"\n", 1) +
 		strings.Replace(closedModule, "{\n", "{\n\tsource        = \"../../../usecases/organization-baseline\"\n", 1)
-	f[adminImportsTest] = strings.Replace(allAccounts(), "command = plan\n", "command = plan\n  assert {\n    "+closedCondition+"\n    "+closedMessage+"\n  }\n", 1)
+	f[adminImportsTest] = strings.Replace(allAccounts(), "run \"admin_identity_center\" {\n", "run \"admin_identity_center\" {\n  assert {\n    "+closedCondition+"\n    "+closedMessage+"\n  }\n", 1)
 	f[adminPolicyInputTest], _, _ = strings.Cut(adminTest, "run \"second\"")
 	f[policyDeclFile] = strings.Replace(f[policyDeclFile], `"policy_plan": {`, `"policy_plan": { "state_backend": { "instances": { "state-backend": [{}] } },`, 1)
 	f["usecases/organization-baseline/main.tf"] = "resource \"aws_iam_role\" \"r\" {}\n"
@@ -350,19 +350,28 @@ func Test_rootSource_asserted(t *testing.T) {
 
 	line := `condition = a == ["dev"]`
 
+	t.Run("run が無ければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := source(t, "run \"a\" {}\n").asserted(line)
+		require.ErrorIs(t, err, errShape)
+	})
+
 	for name, c := range map[string]struct {
 		src  string
 		want int
 	}{
-		"run の assert を数える":      {"run \"a\" {\n  assert {\n    " + line + "\n  }\n  assert {\n    " + line + "\n  }\n}\n", 2},
-		"コメントは数えない":              {"run \"a\" {\n  assert {\n    # " + line + "\n    condition = true\n  }\n}\n", 0},
-		"assert でない block は数えない": {"run \"a\" {\n  other {\n    " + line + "\n  }\n}\n", 0},
-		"run の外は数えない":            {"check \"a\" {\n  assert {\n    " + line + "\n  }\n}\n", 0},
-		"condition が無ければ数えない":    {"run \"a\" {\n  assert {}\n}\n", 0},
+		"別の run は数えない":           {"run \"b\" {\n  assert {\n    " + line + "\n  }\n}\nrun \"admin_identity_center\" {}\n", 0},
+		"run の assert を数える":      {"run \"admin_identity_center\" {\n  assert {\n    " + line + "\n  }\n  assert {\n    " + line + "\n  }\n}\n", 2},
+		"コメントは数えない":              {"run \"admin_identity_center\" {\n  assert {\n    # " + line + "\n    condition = true\n  }\n}\n", 0},
+		"assert でない block は数えない": {"run \"admin_identity_center\" {\n  other {\n    " + line + "\n  }\n}\n", 0},
+		"condition が無ければ数えない":    {"run \"admin_identity_center\" {\n  assert {}\n}\n", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, c.want, source(t, c.src).asserted(line))
+
+			got, err := source(t, c.src).asserted(line)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
 		})
 	}
 }
@@ -370,7 +379,9 @@ func Test_rootSource_asserted(t *testing.T) {
 func Test_openedProblems(t *testing.T) {
 	t.Parallel()
 
-	asserting := func(line string) string { return "run \"a\" {\n  assert {\n    " + line + "\n  }\n}\n" }
+	asserting := func(line string) string {
+		return "run \"admin_identity_center\" {\n  assert {\n    " + line + "\n  }\n}\n"
+	}
 
 	t.Run("HCL を読めなければ誤りを返す", func(t *testing.T) {
 		t.Parallel()
@@ -385,7 +396,7 @@ func Test_openedProblems(t *testing.T) {
 		"段1 を終えていれば所見が無い": {asserting(openedCondition("dev")), "", nil},
 		"テストが閉じたまま":       {asserting(closedCondition), "", []string{adminImportsTest}},
 		"条件がコメントにだけ残る":    {asserting("# " + openedCondition("dev") + "\ncondition = true"), "", []string{adminImportsTest}},
-		"同じ条件が2つ在る":       {asserting(openedCondition("dev")) + asserting(openedCondition("dev")), "", []string{adminImportsTest}},
+		"同じ条件が2つ在る":       {asserting(openedCondition("dev") + "\n  }\n  assert {\n    " + openedCondition("dev")), "", []string{adminImportsTest}},
 		"期待値に行が残っている":     {asserting(openedCondition("dev")), deniedBootstrap("dev") + "\n", []string{expectedPlanFile}},
 		"ほかの env の行は数えない": {asserting(openedCondition("dev")), deniedBootstrap("stg") + "\n", nil},
 	} {
