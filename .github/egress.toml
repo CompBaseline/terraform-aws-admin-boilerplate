@@ -579,13 +579,13 @@ classes = ["terraform"]
 [job."starting-tree.yaml:member-rows"]
 classes = ["go"]
 
-# 段1 の木を作り、宣言・文書・運用機構の検査を走らせる。
+# 段の木を作り、宣言・文書・運用機構の検査を走らせる。
 [job."starting-tree.yaml:member-declarations"]
 classes = ["terraform"]
 
-# 段1 の木で、管理アカウントの identity root の terraform と、Policy を走らせる。
+# 段の木で、管理アカウントの identity root と置いた env の root に terraform と TFLint と Security の4つの道具を、plan に Policy を走らせる。
 [job."starting-tree.yaml:member-policy"]
-classes = ["terraform"]
+classes = ["terraform", "trivy", "docker-hub"]
 
 # remover:begin
 # 取り除いた後の木で terraform fmt を走らせる（terraform 本体の取得）。
