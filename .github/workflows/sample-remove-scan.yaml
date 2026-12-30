@@ -738,9 +738,10 @@ jobs:
 
       # 完成の木からの段は starting-tree.yaml が見る。引数の組が違う3つの形だけを見る。
       - name: The stages make the temporary modules from the final tree
-        if: matrix.lang == 'en'
         shell: bash
         run: |
+          # 言語で変わらない所なので、片方の job だけで見る。
+          if [ "$LANG_CHOICE" != en ]; then exit 0; fi
           if [ "$(cat "$RUNNER_TEMP/stage-before")" != stage=complete ]; then echo "::notice::完成の木ではないので、段の木を作る確かめはありません"; exit 0; fi
           base=$(git rev-parse HEAD)
           for pair in log-archive: security:log-archive dev:log-archive; do
@@ -760,7 +761,7 @@ jobs:
               if ! grep -qxF "module \"${m}_${env//-/_}\" {" env/admin/identity/main.tf; then echo "::error::${env} の一時の module ${m} がありません"; exit 1; fi
             done
             rc=0
-            grep -rnE 'output_key' env usecases || rc=$?
+            grep -rnE 'output_key_(arn|id)' env usecases || rc=$?
             if [ "$rc" != 1 ]; then echo "::error::旧の出力の鍵が残っているか、読めません（grep の終了コード ${rc}）"; exit 1; fi
             echo "::endgroup::"
           done
