@@ -26,6 +26,8 @@ var errExpand = xerrors.New("make の入口を展開できません")
 type expansion struct {
 	Lines   []string
 	Records []string
+	// Failure は、make が失敗で終わったときの終了の仕方と stderr です。成功なら空。
+	Failure string
 }
 
 // makeInvocation は、job の step の1つの make の起動です。Args は option・変数の代入・入口の並びのまま、Env は step に届く
@@ -41,6 +43,8 @@ type expander struct {
 	repo     string
 	recorder string
 	emptyDir string
+	// makefile は、リポジトリの Makefile に代えて読ませる定義の絶対パスです。空なら Makefile を読む。
+	makefile string
 }
 
 func newExpander(repo, recorder, emptyDir string) (*expander, error) {
@@ -78,7 +82,20 @@ func checkReserved(inv makeInvocation) error {
 	return nil
 }
 
+// expand は、inv を展開します。make が失敗で終われば errExpand。
 func (e *expander) expand(ctx context.Context, inv makeInvocation) (expansion, error) {
+	x, err := e.expandAny(ctx, inv)
+	if err != nil {
+		return expansion{}, err
+	}
+	if x.Failure != "" {
+		return expansion{}, xerrors.Wrapf(errExpand, "make %s: %s", strings.Join(inv.Args, " "), x.Failure)
+	}
+	return x, nil
+}
+
+// expandAny は、inv を展開し、make の失敗も結果（Failure）として返します。
+func (e *expander) expandAny(ctx context.Context, inv makeInvocation) (expansion, error) {
 	if err := checkReserved(inv); err != nil {
 		return expansion{}, err
 	}
@@ -103,7 +120,11 @@ func (e *expander) expand(ctx context.Context, inv makeInvocation) (expansion, e
 	recPath := filepath.Join(dir, recordName)
 
 	// 固定の値は、workflow からの値の後ろに置く（同じ名前は後ろが勝つ。checkReserved が先に衝突を落とす）。
-	args := append(append([]string{"-n"}, inv.Args...), "SHELL="+e.recorder, ".SHELLFLAGS=-c")
+	args := []string{"-n"}
+	if e.makefile != "" {
+		args = append(args, "-f", e.makefile)
+	}
+	args = append(append(args, inv.Args...), "SHELL="+e.recorder, ".SHELLFLAGS=-c")
 	// make は、この道具の PATH で探す（子の PATH は空のディレクトリで、recipe の起動を実行させない）。
 	cmd := exec.CommandContext(ctx, "make", args...) //nolint:gosec // G204: 名前は make のリテラルで、引数は workflow から読んだ入口と変数の代入（make の option は閉じた一覧で読む）と -n・SHELL・.SHELLFLAGS の固定値。子の PATH は空で recipe を実行させない。make を引数の列なしで起動できるようになれば外す
 	cmd.Dir = e.repo
@@ -120,8 +141,13 @@ func (e *expander) expand(ctx context.Context, inv makeInvocation) (expansion, e
 	cmd.Env = env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	var failure string
 	if err := cmd.Run(); err != nil {
-		return expansion{}, xerrors.Wrapf(errExpand, "make %s: %v: %s", strings.Join(inv.Args, " "), err, strings.TrimSpace(stderr.String()))
+		var exit *exec.ExitError
+		if !xerrors.As(err, &exit) || !exit.Exited() {
+			return expansion{}, xerrors.Wrapf(errExpand, "make %s: %v", strings.Join(inv.Args, " "), err)
+		}
+		failure = fmt.Sprintf("%v: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	raw, err := root.ReadFile(recordName)
 	if err != nil {
@@ -131,7 +157,21 @@ func (e *expander) expand(ctx context.Context, inv makeInvocation) (expansion, e
 	if err != nil {
 		return expansion{}, xerrors.Wrapf(errExpand, "make %s の出力: %v", strings.Join(inv.Args, " "), err)
 	}
-	return expansion{Lines: lines, Records: splitRecords(raw)}, nil
+	return expansion{Lines: lines, Records: splitRecords(raw), Failure: failure}, nil
+}
+
+// database は、make のデータベース（make -p）を、recipe も $(shell ...) も実行させずに返します。
+func (e *expander) database(ctx context.Context) (string, error) {
+	cmd := exec.CommandContext(ctx, "make", "-p", "-q", "SHELL="+e.recorder, ".SHELLFLAGS=-c", dbGoal) //nolint:gosec // G204: 名前も引数も固定値で、可変なのは記録の役（この道具自身）のパスだけ。make を引数の列なしで起動できるようになれば外す
+	cmd.Dir = e.repo
+	cmd.Env = []string{"PATH=" + e.emptyDir, "HOME=" + e.emptyDir, recordEnv + "=" + os.DevNull, "MAKEFLAGS=", "MAKELEVEL="}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// 入口が無いことによる終了だけを受け入れる。
+	if err := cmd.Run(); err != nil && !strings.Contains(stderr.String(), dbGoal) {
+		return "", xerrors.Wrapf(errExpand, "make -p: %v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.String(), nil
 }
 
 // joinRecipeLines は、make -n の出力を、recipe の行の単位に戻します。make は recipe の行の \ の継続をそのまま出す。
@@ -175,6 +215,22 @@ func splitRecords(raw []byte) []string {
 	return out
 }
 
+// envProbePrefix は、環境変数を記録させる recipe の行（[probeGoal]）の頭です。recordMain は、この行を受けたとき、行の代わりに
+// 届いた環境変数を記録する。
+const envProbePrefix = ": job-tools-lint-env "
+
+// recipeEnviron は、recipe に届いた環境変数を、展開ごとに変わる記録のファイルのパスを除き、名前の順に返します。
+func recipeEnviron(environ []string) []string {
+	var out []string
+	for _, kv := range environ {
+		if !strings.HasPrefix(kv, recordEnv+"=") {
+			out = append(out, kv)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // recordMain は、SHELL として起動されたときの本体です。args は SHELL に渡された引数（.SHELLFLAGS の -c とコマンド）です。
 // コマンドを記録し、問い合わせの閉じた一覧に当たる $(shell ...) には、決めた値を返します。コマンドは実行しない。
 func recordMain(args []string, recPath string, stdout, stderr io.Writer) int {
@@ -194,7 +250,11 @@ func recordMain(args []string, recPath string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	defer func() { _ = f.Close() }()
-	if _, err := f.WriteString(args[1] + recordSep); err != nil {
+	rec := args[1]
+	if strings.HasPrefix(rec, envProbePrefix) {
+		rec = envProbePrefix + strings.Join(recipeEnviron(os.Environ()), "\n")
+	}
+	if _, err := f.WriteString(rec + recordSep); err != nil {
 		fmt.Fprintf(stderr, "job-tools-lint record: %v\n", err)
 		return 2
 	}

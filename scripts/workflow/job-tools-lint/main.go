@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 
+	"scripts/lib/checksdecl"
 	"scripts/lib/lintreport"
 	"scripts/lib/workflow"
 	"scripts/lib/xerrors"
@@ -68,13 +69,15 @@ func runMain() error {
 		return err
 	}
 	defer func() { _ = os.Remove(empty) }()
-	return run(context.Background(), env{repo: repo, self: self, emptyDir: empty}, os.Stdout)
+	return run(context.Background(), env{repo: repo, self: self, emptyDir: empty, lsFiles: lsFiles}, os.Stdout)
 }
 
 // env は、run が受ける不純な依存です。repo はリポジトリ直下、self は記録の役として SHELL に渡すこの道具、emptyDir は展開の
 // ときの PATH に置く空のディレクトリです。make は、この道具の PATH で探す。
 type env struct {
 	repo, self, emptyDir string
+	// lsFiles は、リポジトリの追跡しているファイルを返します。
+	lsFiles func(ctx context.Context, repo string) ([]string, error)
 }
 
 func run(ctx context.Context, e env, out io.Writer) error {
@@ -123,10 +126,53 @@ func run(ctx context.Context, e env, out io.Writer) error {
 			return xerrors.Wrapf(err, "%s:%d", m.Point.Job.File, m.Line)
 		}
 	}
+	narrowed, compared, err := e.mkInputs(ctx, exp, makes)
+	if err != nil {
+		return err
+	}
+	c.findings = append(c.findings, narrowed...)
 	missing, stale := c.missing(), c.stale()
-	summary := fmt.Sprintf("workflow %d 件・make を走らせる job %d 件・make の起動 %d 件・Go の道具とサブコマンド %d 組（解けない関数値の呼び出し %d か所・exclusions %d 件・dynamic %d 件）",
-		len(files), jobs, len(makes), len(c.goMemo), len(c.unresolved), len(d.Exclusions), len(d.Dynamic))
+	summary := fmt.Sprintf("workflow %d 件・make を走らせる job %d 件・make の起動 %d 件・Go の道具とサブコマンド %d 組（解けない関数値の呼び出し %d か所・exclusions %d 件・dynamic %d 件）・paths と照らした make の起動 %d 件",
+		len(files), jobs, len(makes), len(c.goMemo), len(c.unresolved), len(d.Exclusions), len(d.Dynamic), compared)
 	return report(out, summary, c.findings, missing, stale)
+}
+
+// mkInputs は、検査の宣言と追跡しているファイルを読み、[checkMkInputs] を一時のディレクトリで走らせます。
+func (e env) mkInputs(ctx context.Context, exp *expander, makes []stepMake) ([]lintreport.Finding, int, error) {
+	decl, err := checksdecl.ReadDecl(e.repo)
+	if err != nil {
+		return nil, 0, xerrors.Join(errMkInputs, err)
+	}
+	tracked, err := e.lsFiles(ctx, e.repo)
+	if err != nil {
+		return nil, 0, xerrors.Wrapf(errMkInputs, "追跡しているファイル: %v", err)
+	}
+	tmp, err := os.OpenRoot(os.TempDir())
+	if err != nil {
+		return nil, 0, xerrors.Wrapf(errMkInputs, "%v", err)
+	}
+	defer func() { _ = tmp.Close() }()
+	dir, err := os.MkdirTemp(tmp.Name(), "job-tools-lint-mk-*")
+	if err != nil {
+		return nil, 0, xerrors.Wrapf(errMkInputs, "%v", err)
+	}
+	defer func() { _ = tmp.RemoveAll(filepath.Base(dir)) }()
+	return checkMkInputs(ctx, exp, decl, makes, tracked, dir)
+}
+
+// lsFiles は、リポジトリ repo の追跡しているファイルを返します。0件なら失敗。
+func lsFiles(ctx context.Context, repo string) ([]string, error) {
+	cmd := exec.CommandContext(ctx, "git", "ls-files", "-z")
+	cmd.Dir = repo
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	fs := strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 })
+	if len(fs) == 0 {
+		return nil, xerrors.New("git ls-files が1つも返しません")
+	}
+	return fs, nil
 }
 
 // report は、検査の結果を out に書きます。違反・dynamic に無い起動・使われない宣言のどれかがあれば、その順で

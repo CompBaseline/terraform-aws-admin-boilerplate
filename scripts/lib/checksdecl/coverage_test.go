@@ -123,6 +123,52 @@ func TestCoverageError(t *testing.T) {
 	})
 }
 
+func TestWalkRun(t *testing.T) {
+	t.Parallel()
+
+	t.Run("辿った定義ごとの run と make の起動を、workflow を先頭に返す", func(t *testing.T) {
+		t.Parallel()
+		repo := writeRepo(t, map[string]string{
+			".github/workflows/x.yaml":     "jobs:\n  a:\n    steps:\n      - run: echo x\n      - uses: ./.github/actions/a\n",
+			".github/actions/a/action.yml": "runs:\n  steps:\n    - run: make y\n",
+		})
+		got, err := WalkRun(repo, "x.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, []RunFile{
+			{File: ".github/workflows/x.yaml", Runs: []string{"echo x"}},
+			{File: ".github/actions/a/action.yml", Runs: []string{"make y"}, UsesMake: true},
+		}, got.Files)
+	})
+
+	t.Run("workflow を読めなければ ErrCoverage", func(t *testing.T) {
+		t.Parallel()
+		_, err := WalkRun(t.TempDir(), "x.yaml")
+		require.ErrorIs(t, err, ErrCoverage)
+	})
+}
+
+func TestRun_Inputs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("make を起動しても、make の定義を含めない", func(t *testing.T) {
+		t.Parallel()
+		repo := writeRepo(t, map[string]string{".github/workflows/x.yaml": "jobs:\n  a:\n    steps:\n      - run: make x\n"})
+		r, err := WalkRun(repo, "x.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, PathInputs(File, ".github/workflows/x.yaml"), r.Inputs())
+	})
+}
+
+func TestRun_UsesMake(t *testing.T) {
+	t.Parallel()
+
+	t.Run("どれか1つの定義が make を起動すれば真", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, Run{Files: []RunFile{{}, {UsesMake: true}}}.UsesMake())
+		assert.False(t, Run{Files: []RunFile{{}}}.UsesMake())
+	})
+}
+
 func TestRunInputs(t *testing.T) {
 	t.Parallel()
 
@@ -139,7 +185,7 @@ func TestRunInputs(t *testing.T) {
 		assert.Equal(t, PathInputs(
 			File, ".github/workflows/x.yaml",
 			".github/actions/setup-mise/", ".github/actions/upsert-pr-comment/", ".github/actions/go-modules/",
-			"Makefile", ".makefiles/", "mise.toml", "mise.lock", "scripts/go.mod", "scripts/go.sum",
+			"mise.toml", "mise.lock", "scripts/go.mod", "scripts/go.sum", "Makefile", ".makefiles/",
 		), got)
 	})
 
@@ -407,7 +453,7 @@ func Test_readSteps(t *testing.T) {
 		{Run: str("echo a\n# make b\nmake c")},
 	}, []*yaml.Node{&job})
 	require.NoError(t, err)
-	assert.Equal(t, runFacts{uses: []string{".github/workflows/y.yaml", ".github/actions/a"}, usesGo: true, usesMk: true}, got)
+	assert.Equal(t, runFacts{uses: []string{".github/workflows/y.yaml", ".github/actions/a"}, usesGo: true, usesMk: true, runs: []string{"echo a\n# make b\nmake c"}}, got)
 
 	got, err = readSteps("f", []step{{Run: str("# make b\necho remake")}}, nil)
 	require.NoError(t, err)

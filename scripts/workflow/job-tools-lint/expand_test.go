@@ -55,6 +55,64 @@ func Test_newExpander(t *testing.T) {
 	require.ErrorIs(t, err, errExpand, "絶対パスでない")
 }
 
+func Test_expander_expandAny(t *testing.T) {
+	t.Parallel()
+
+	t.Run("make の失敗を、終了の仕方と stderr で返す", func(t *testing.T) {
+		t.Parallel()
+		x, err := testExpander(t, writeMakefile(t, "a:\n\t$(error broken)\n")).expandAny(context.Background(), makeInvocation{Args: []string{"a"}})
+		require.NoError(t, err)
+		assert.Contains(t, x.Failure, "broken")
+	})
+
+	t.Run("makefile が在れば、Makefile に代えて読む", func(t *testing.T) {
+		t.Parallel()
+		e := testExpander(t, writeMakefile(t, "a:\n\t@echo old\n"))
+		e.makefile = filepath.Join(writeMakefile(t, "a:\n\t@echo new\n"), "Makefile")
+		x, err := e.expandAny(context.Background(), makeInvocation{Args: []string{"a"}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"echo new"}, x.Lines)
+	})
+
+	t.Run("環境変数を記録する行は、recipe に届いた環境変数を記録する", func(t *testing.T) {
+		t.Parallel()
+		e := testExpander(t, writeMakefile(t, "export X = 1\n"+probeRule))
+		x, err := e.expandAny(context.Background(), makeInvocation{Args: []string{probeGoal}})
+		require.NoError(t, err)
+		require.Len(t, x.Records, 1)
+		assert.Contains(t, strings.Split(x.Records[0], "\n"), "X=1")
+		assert.NotContains(t, x.Records[0], recordEnv)
+	})
+}
+
+func Test_expander_database(t *testing.T) {
+	t.Parallel()
+
+	t.Run("recipe も $(shell) も実行せずに、データベースを返す", func(t *testing.T) {
+		t.Parallel()
+		dir := writeMakefile(t, "X := $(shell touch ran)\na: b\nb:\n\t@touch ran\n")
+		got, err := testExpander(t, dir).database(context.Background())
+		require.NoError(t, err)
+		assert.Contains(t, got, "\na: b\n")
+		assert.NoFileExists(t, filepath.Join(dir, "ran"))
+	})
+
+	t.Run("make が入口の無いこと以外で落ちれば errExpand", func(t *testing.T) {
+		t.Parallel()
+		_, err := testExpander(t, writeMakefile(t, "$(error broken)\n")).database(context.Background())
+		require.ErrorIs(t, err, errExpand)
+	})
+}
+
+func Test_recipeEnviron(t *testing.T) {
+	t.Parallel()
+
+	t.Run("記録のファイルのパスを除き、名前の順に並べる", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"A=1", "B=2"}, recipeEnviron([]string{"B=2", recordEnv + "=/r", "A=1"}))
+	})
+}
+
 func Test_expander_expand(t *testing.T) {
 	t.Parallel()
 

@@ -3,6 +3,7 @@
 package makedb
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -118,9 +119,10 @@ func readRule(db DB, lines []string, i int) int {
 	return j
 }
 
-// Reach は、辿った結果。Texts は辿った recipe と変数の値。
+// Reach は、辿った結果。Targets は辿った入口と前提の名前を字の順に、Texts は辿った recipe と変数の値を持つ。
 type Reach struct {
-	Texts []string
+	Targets []string
+	Texts   []string
 }
 
 // Reach は、入口 targets から、前提と recipe の $(MAKE) の入口と extra が返す入口を辿り、辿った規則の recipe と、それらが
@@ -166,7 +168,7 @@ func (db DB) Reach(targets []string, extra func(target string, recipe []string) 
 			vars = append(vars, refs(d.Value)...)
 		}
 	}
-	return Reach{Texts: texts}, nil
+	return Reach{Targets: slices.Sorted(maps.Keys(seen)), Texts: texts}, nil
 }
 
 // refs は、s が参照する変数の名前（$(NAME)・${NAME}・$(call NAME,...)）を返す。make の関数の名前も混じるが、変数として

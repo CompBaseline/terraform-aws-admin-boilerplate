@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/checksdecl"
 	"scripts/lib/lintreport"
+	"scripts/lib/xerrors"
 )
 
 const e2eMakefile = `include .makefiles/x.mk
@@ -41,6 +43,9 @@ const e2eDecl = `{
 	"commands": {"sh": {"from": "runner"}, "mkdir": {"from": "runner"}, "go": {"from": "go"}, "terraform": {"from": "mise:aqua:hashicorp/terraform"}}
 }`
 
+// e2eChecks は、make の定義を照らさない検査だけの宣言です。
+const e2eChecks = `{"checks": [{"name": "other", "workflow": "a.yaml", "paths": ["**"], "scope": "tree", "required": true}]}`
+
 // e2eRepo は、Makefile・workflow・宣言・scripts/ の Go module を持つ小さな木を作ります。
 func e2eRepo(t *testing.T, workflow, declJSON string) string {
 	t.Helper()
@@ -50,6 +55,7 @@ func e2eRepo(t *testing.T, workflow, declJSON string) string {
 		".makefiles/x.mk":               "",
 		".github/workflows/a.yaml":      workflow,
 		".github/job-tools.json":        declJSON,
+		checksdecl.File:                 e2eChecks,
 		"scripts/go.mod":                "module " + modulePath + "\n\ngo 1.22\n",
 		"scripts/g/tool/main.go":        fixtureTool,
 		"scripts/lib/hook/hook.go":      fixtureHook,
@@ -69,7 +75,58 @@ func e2eEnv(t *testing.T, repo string) env {
 	require.NoError(t, err)
 	self, err := os.Executable()
 	require.NoError(t, err)
-	return env{repo: repo, self: self, emptyDir: t.TempDir()}
+	return env{repo: repo, self: self, emptyDir: t.TempDir(), lsFiles: func(context.Context, string) ([]string, error) { return []string{"Makefile"}, nil }}
+}
+
+func Test_env_mkInputs(t *testing.T) {
+	t.Parallel()
+
+	narrowed := func(t *testing.T) env {
+		t.Helper()
+		dir := mkTree(t, "FLAG = other\n")
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, ".github", "settings"), 0o750))
+		raw := strings.Replace(e2eChecks, `"other", "workflow": "a.yaml", "paths": ["**"]`, `"iac-scan", "workflow": "g.yaml", "paths": ["Makefile", "cfg/**", ".makefiles/kept.mk"]`, 1)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, checksdecl.File), []byte(raw), 0o600))
+		return e2eEnv(t, dir)
+	}
+
+	t.Run("宣言の絞る検査を、実物の make で照らした所見と数を返す", func(t *testing.T) {
+		t.Parallel()
+		e := narrowed(t)
+		got, n, err := e.mkInputs(context.Background(), testExpander(t, e.repo), gateMakes())
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0].Message, "dropped.mk")
+		assert.Equal(t, 4, n)
+	})
+
+	t.Run("追跡しているファイルか宣言を読めなければ errMkInputs", func(t *testing.T) {
+		t.Parallel()
+		e := narrowed(t)
+		e.lsFiles = func(context.Context, string) ([]string, error) { return nil, xerrors.New("x") }
+		_, _, err := e.mkInputs(context.Background(), testExpander(t, e.repo), gateMakes())
+		require.ErrorIs(t, err, errMkInputs)
+		e.repo = t.TempDir()
+		_, _, err = e.mkInputs(context.Background(), testExpander(t, e.repo), gateMakes())
+		require.ErrorIs(t, err, errMkInputs)
+	})
+}
+
+func Test_lsFiles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("git の木でなければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		_, err := lsFiles(context.Background(), t.TempDir())
+		require.Error(t, err)
+	})
+
+	t.Run("追跡しているファイルを返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := lsFiles(context.Background(), ".")
+		require.NoError(t, err)
+		assert.Contains(t, got, "main_test.go")
+	})
 }
 
 func Test_run(t *testing.T) {

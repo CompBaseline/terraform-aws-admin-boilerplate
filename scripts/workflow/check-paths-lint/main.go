@@ -296,7 +296,7 @@ func byName(tracked []string, match func(base string) bool) []checksdecl.Input {
 
 func main() {
 	log.SetFlags(0)
-	if err := run(os.Args[1:], os.Stdout, gitLsFiles, externals, makeDatabase, derivers); err != nil {
+	if err := run(os.Args[1:], os.Stdout, gitLsFiles, externals, makeDatabase, deriversOf); err != nil {
 		if xerrors.Is(err, errFindings) {
 			log.Fatalf("❌ check-paths-lint: %v", err)
 		}
@@ -328,7 +328,7 @@ func gitLsFiles(repo string) ([]string, error) {
 	return out, nil
 }
 
-func run(args []string, out io.Writer, ls lsFunc, exts []external, loadDB dbFunc, ders map[string]deriver) error {
+func run(args []string, out io.Writer, ls lsFunc, exts []external, loadDB dbFunc, dersOf func(checksdecl.Decl) map[string]deriver) error {
 	fs := flag.NewFlagSet("check-paths-lint", flag.ContinueOnError)
 	fs.SetOutput(out)
 	repo := fs.String("repo", ".", "リポジトリの root")
@@ -344,6 +344,7 @@ func run(args []string, out io.Writer, ls lsFunc, exts []external, loadDB dbFunc
 	if err != nil {
 		return err
 	}
+	ders := dersOf(decl)
 	var db makedb.DB
 	if len(ders) > 0 {
 		if db, err = loadDB(*repo); err != nil {
