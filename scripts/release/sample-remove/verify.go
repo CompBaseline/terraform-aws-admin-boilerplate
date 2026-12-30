@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -190,7 +191,7 @@ func unallowedHits(f, content string, ds []domain, allows []ownedLeftover) []str
 // 取り除いた後に make check-callers-apply が、取り除いた後の検査の宣言から作り直す。印の外は照らす。
 func withoutCallerRegions(f, content string) (string, error) {
 	for _, t := range checkcallers.Targets() {
-		if f != ".github/workflows/"+t.File {
+		if f != workflowsDir+"/"+t.File {
 			continue
 		}
 		out, err := checkcallers.Replace([]byte(content), "")
@@ -202,10 +203,10 @@ func withoutCallerRegions(f, content string) (string, error) {
 	return content, nil
 }
 
-// withoutTriggerRegions は、f が check-triggers の書き換える workflow なら、その印の間を空にした content を返します。印の間は、
-// 取り除いた後に make check-triggers-apply が検査の宣言から作り直す。宣言そのものは照らす。
+// withoutTriggerRegions は、f が workflowsDir の直下の、check-triggers の印を持つ workflow なら、その印の間を空にした content を返します。印の間は、
+// 取り除いた後に make check-triggers-apply が検査の宣言から作り直す。作り直しの漏れは required-check-lint が落とす。どちらも直下だけを見るので、入れ子のファイルは照らす。宣言そのものは照らす。
 func withoutTriggerRegions(f, content string) (string, error) {
-	if !strings.HasPrefix(f, ".github/workflows/") || filepath.Ext(f) != ".yaml" || !checktriggers.HasMarker([]byte(content)) {
+	if path.Dir(f) != workflowsDir || filepath.Ext(f) != ".yaml" || !checktriggers.HasMarker([]byte(content)) {
 		return content, nil
 	}
 	out, err := checktriggers.Replace([]byte(content), checktriggers.Regions{})
@@ -253,7 +254,7 @@ func derivedPaths(root string, p plan, decl checksdecl.Decl, g removedtree.Group
 	if err != nil {
 		return nil, err
 	}
-	out := []string{".github/workflows/" + g.Workflow}
+	out := []string{workflowsDir + "/" + g.Workflow}
 	for _, c := range checks {
 		if len(c.Paths) == 0 {
 			return []string{}, nil

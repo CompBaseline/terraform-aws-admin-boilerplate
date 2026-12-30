@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -195,29 +196,38 @@ func Test_manifest_restoresWaitingGate(t *testing.T) {
 	}, manifest[i].restored)
 }
 
+// triggerWorkflow は、on・題・concurrency の印の間に word を置き、印の外に tail を置いた workflow。
+func triggerWorkflow(word, tail string) string {
+	return "name: x\n" + checktriggers.TitleBeginMarker + "\nrun-name: " + word + "\n" + checktriggers.TitleEndMarker + "\non:\n" +
+		checktriggers.BeginMarker + "\n  pull_request: # " + word + "\n" + checktriggers.EndMarker + "\n" +
+		checktriggers.ConcurrencyBeginMarker + "\nconcurrency: " + word + "\n" + checktriggers.ConcurrencyEndMarker + "\njobs:\n" + tail
+}
+
 func Test_withoutTriggerRegions(t *testing.T) {
 	t.Parallel()
 
-	region := checktriggers.BeginMarker + "\n  pull_request:\n" + checktriggers.EndMarker + "\n"
-	src := "name: x\non:\n" + region + "jobs:\n  gone:\n"
-	t.Run("workflow の印の間だけを空にし、外は残す", func(t *testing.T) {
+	src := triggerWorkflow("scan", "  gone:\n")
+	t.Run("workflow の3つの印の間だけを空にし、外は残す", func(t *testing.T) {
 		t.Parallel()
 		got, err := withoutTriggerRegions(".github/workflows/x.yaml", src)
 		require.NoError(t, err)
-		assert.NotContains(t, got, "  pull_request:")
-		assert.Contains(t, got, "gone:")
+		assert.NotContains(t, got, "scan")
+		assert.Contains(t, got, "name: x\n")
+		assert.Contains(t, got, "jobs:\n  gone:\n")
 	})
-	t.Run("印の無い workflow と、workflow でないファイルはそのまま返す", func(t *testing.T) {
+	t.Run("印の無い workflow と、直下の workflow でないファイルはそのまま返す", func(t *testing.T) {
 		t.Parallel()
-		for f, body := range map[string]string{".github/workflows/x.yaml": "on: push\n", ".github/workflows/README.md": src, "docs/x.yaml": src} {
+		for f, body := range map[string]string{
+			".github/workflows/x.yaml": "on: push\n", ".github/workflows/README.md": src, ".github/workflows/sub/x.yaml": src, "docs/x.yaml": src,
+		} {
 			got, err := withoutTriggerRegions(f, body)
 			require.NoError(t, err)
-			assert.Equal(t, body, got)
+			assert.Equal(t, body, got, f)
 		}
 	})
 	t.Run("印を読めなければ誤り", func(t *testing.T) {
 		t.Parallel()
-		_, err := withoutTriggerRegions(".github/workflows/x.yaml", "name: x\non:\n"+region+region+"jobs:\n")
+		_, err := withoutTriggerRegions(".github/workflows/x.yaml", strings.Replace(src, checktriggers.EndMarker+"\n", "", 1))
 		require.ErrorIs(t, err, errRead)
 	})
 }
@@ -276,6 +286,12 @@ func Test_checkLeftovers(t *testing.T) {
 			require.NoError(t, checkLeftovers(root, fixtureDomains, list, p))
 		})
 
+		t.Run("check-triggers の印の間の名前は残りに数えない", func(t *testing.T) {
+			t.Parallel()
+			root, list, p := leftoverTree(t, map[string]string{".github/workflows/x.yaml": triggerWorkflow("scan", "  a:\n")})
+			require.NoError(t, checkLeftovers(root, fixtureDomains, list, p))
+		})
+
 		t.Run("許しに当たるファイルの残りは通す", func(t *testing.T) {
 			t.Parallel()
 			root, list, p := leftoverTree(t, map[string]string{"notes/old.md": "SCAN の経緯\n"})
@@ -303,6 +319,19 @@ func Test_checkLeftovers(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+
+		t.Run("check-triggers の印の外と、作り直さない入れ子のファイルの名前は残りに数える", func(t *testing.T) {
+			t.Parallel()
+			for f, body := range map[string]string{
+				".github/workflows/x.yaml":     triggerWorkflow("a", "  scan:\n"),
+				".github/workflows/sub/x.yaml": triggerWorkflow("scan", "  a:\n"),
+			} {
+				root, list, p := leftoverTree(t, map[string]string{f: body})
+				err := checkLeftovers(root, fixtureDomains, list, p)
+				require.ErrorIs(t, err, errLeftover, f)
+				assert.ErrorContains(t, err, f)
+			}
+		})
 
 		t.Run("取り除いた後に名前が大文字小文字を問わず残れば落とす", func(t *testing.T) {
 			t.Parallel()

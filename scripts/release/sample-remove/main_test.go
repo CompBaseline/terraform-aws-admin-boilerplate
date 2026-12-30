@@ -846,6 +846,12 @@ func Test_keptPaths(t *testing.T) {
 		got := keptPaths([]string{"lib/a/**", "lib/a/x.go", "s/scope.json", "lib/**", "lib/ab/**"}, ds)
 		assert.Equal(t, []string{"lib/**", "lib/ab/**"}, got)
 	})
+
+	t.Run("末尾が /** でない glob も、消すパスの下だけを指すなら除き、隣に当たりうるなら残す", func(t *testing.T) {
+		t.Parallel()
+		got := keptPaths([]string{"lib/a/*.go", "lib/a/*/x", "lib/a*"}, []domain{{paths: []string{"lib/a"}}})
+		assert.Equal(t, []string{"lib/a*"}, got)
+	})
 }
 
 func Test_keptChecks(t *testing.T) {

@@ -79,7 +79,10 @@ const pathOfDomain = "%s（%s）"
 // translationSuffix は、正本の隣に置く日本語の訳の接尾辞です（ADR-0701 決定7）。
 const translationSuffix = ".ja.md"
 
-const gateWorkflow = ".github/workflows/ci-gate.yaml"
+const (
+	workflowsDir = ".github/workflows"
+	gateWorkflow = workflowsDir + "/ci-gate.yaml"
+)
 
 const inRemovedTree = "%s を取り除く木"
 
@@ -772,7 +775,7 @@ func dropPrefixed(lines []string, prefix string) []string {
 func pinReferenced(root, action string, files []string, p *plan) (bool, error) {
 	uses := regexp.MustCompile(`uses:\s*["']?` + regexp.QuoteMeta(action) + `(/[^@\s]*)?@`)
 	for _, f := range files {
-		if !strings.HasPrefix(f, ".github/workflows/") && !strings.HasPrefix(f, ".github/actions/") {
+		if !strings.HasPrefix(f, workflowsDir+"/") && !strings.HasPrefix(f, ".github/actions/") {
 			continue
 		}
 		if p.gone(f) {
