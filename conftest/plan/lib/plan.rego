@@ -50,24 +50,56 @@ created_service_access(f, rc, arg) if {
 	object.get(rc, "deposed", null) == null
 	count([r | some r in f.contents.resource_changes; managed_organization(r)]) == 1
 	count(prior_organizations(f)) == 0
+	count(drifted_organizations(f)) == 0
 	principals := rc.change.after[arg]
 	is_array(principals)
 	count(principals) == count(created_access_principals)
 	{p | some p in principals} == created_access_principals
-	after_unknown := object.get(object.get(rc.change, "after_unknown", {}), arg, false)
-	not unknown_value(after_unknown)
+	known_value(object.get(object.get(rc.change, "after_unknown", {}), arg, false))
 }
 
+known_value(x) if x == false
+
+known_value(x) if {
+	is_array(x)
+	every v in x {
+		v == false
+	}
+}
+
+# mode の値が読めない行も、組織の resource として数える。
 managed_organization(r) if {
 	r.type == "aws_organizations_organization"
-	object.get(r, "mode", "managed") == "managed"
+	object.get(r, "mode", "managed") != "data"
 }
 
 prior_organizations(f) := [r |
-	walk(object.get(object.get(f.contents, "prior_state", {}), "values", {}), [_, r])
-	is_object(r)
+	walk(object.get(f.contents, ["prior_state", "values", "root_module"], {}), [path, m])
+	module_path(path)
+	is_object(m)
+	some r in object.get(m, "resources", [])
 	managed_organization(r)
 ]
+
+# Terraform の外で消えた組織は refresh した prior_state に無く、resource_drift にだけ現れる。
+drifted_organizations(f) := [r |
+	some r in object.get(f.contents, "resource_drift", [])
+	managed_organization(r)
+]
+
+# root_module か、child_modules を辿った先の module だけを読む。resource の値の中の object を resource と読まない。
+module_path(path) if {
+	every i, p in path {
+		module_step(i, p)
+	}
+}
+
+module_step(i, p) if {
+	i % 2 == 0
+	p == "child_modules"
+}
+
+module_step(i, _) if i % 2 == 1
 
 documents contains {"path": c.path, "address": c.rc.address, "type": c.rc.type, "attr": arg, "change": c.rc.change} if {
 	some c in changes

@@ -1288,10 +1288,21 @@ test_violation_provisioned_broken_declaration_not_used if {
 	msgs == {"[PLAN-STATE-00] 宣言の policy_plan.service_provisioning.resources が、module. で始まる address の、重複の無い空でない配列ではありません"}
 }
 
-org_state_ids(msgs) := {id |
+org_state_hits(msgs) := {m |
 	some m in msgs
 	some id in {"08", "14"}
 	startswith(m, sprintf("[PLAN-STATE-%s]", [id]))
+}
+
+# 落ちた規則の番号と、その文が名指しする address の組が、期待と過不足なく合うこと。
+org_state_matches(msgs, ids, address) if {
+	hits := org_state_hits(msgs)
+	count(hits) == count(ids)
+	every id in ids {
+		some m in hits
+		startswith(m, sprintf("[PLAN-STATE-%s]", [id]))
+		contains(m, sprintf(" %s ", [address]))
+	}
 }
 
 # organization-baseline/ADR-0001 決定5。
@@ -1299,7 +1310,7 @@ test_violation_organization_access_cases if {
 	count(fixture.org_access_cases) > 0
 	every _, c in fixture.org_access_cases {
 		msgs := stateful_protection.deny with input as c.file
-		org_state_ids(msgs) == c.state
+		org_state_matches(msgs, c.state, object.get(c, "address", fixture.org_address))
 	}
 }
 
@@ -1311,5 +1322,5 @@ test_violation_organization_access_undeclared_address if {
 test_pass_organization_data_source if {
 	rc := {"address": "data.aws_organizations_organization.this", "mode": "data", "type": "aws_organizations_organization", "change": {"actions": ["create"], "before": null, "after": {}, "after_unknown": {}}}
 	msgs := stateful_protection.deny with input as fixture.org_plan([rc])
-	org_state_ids(msgs) == set()
+	count(org_state_hits(msgs)) == 0
 }

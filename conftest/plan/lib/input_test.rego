@@ -617,11 +617,24 @@ test_violation_organization_access_cases if {
 	every _, c in fixture.org_access_cases {
 		msgs := gate.deny with input as c.file with data.provider_schema as fixture.provider_schema
 		hits := [m | some m in msgs; startswith(m, "[PLAN-INPUT-09]")]
-		count(hits) > 0 == c.input
+		count(hits) == count([1 | c.input])
+		every m in hits {
+			contains(m, sprintf(" %s ", [object.get(c, "address", fixture.org_address)]))
+		}
 	}
 }
 
 test_violation_organization_access_undeclared_address if {
 	msgs := gate.deny with input as fixture.org_plan([fixture.org_creation(fixture.org_pair)]) with data.policy_plan as fixture.org_undeclared with data.provider_schema as fixture.provider_schema
 	fixture.has("[PLAN-INPUT-09]", msgs)
+}
+
+# 引数の名前と型の条件は、呼ぶ側の宣言が先に絞るので、関数を直に評価して見る。
+test_violation_organization_access_other_argument_or_type if {
+	rc := fixture.org_creation(fixture.org_pair)
+	f := fixture.org_plan([rc])[0]
+	lib.created_service_access(f, rc, "aws_service_access_principals")
+	other_arg := json.patch(rc, [{"op": "add", "path": "/change/after/other", "value": fixture.org_pair}])
+	not lib.created_service_access(f, other_arg, "other")
+	not lib.created_service_access(f, object.union(rc, {"type": "aws_iam_role"}), "aws_service_access_principals")
 }

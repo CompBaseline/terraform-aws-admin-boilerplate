@@ -99,25 +99,11 @@ matched(root, a) if {
 # state に無いと読む（Terraform は state が空なら prior_state を出さない）。
 in_prior_state(f, address) if {
 	walk(object.get(f.contents, ["prior_state", "values", "root_module"], {}), [path, m])
-	module_path(path)
+	lib.module_path(path)
 	is_object(m)
 	some r in object.get(m, "resources", [])
 	r.address == address
 }
-
-# root_module か、child_modules を辿った先の module だけを読む。resource の値の中の object を resource と読まない。
-module_path(path) if {
-	every i, p in path {
-		module_step(i, p)
-	}
-}
-
-module_step(i, p) if {
-	i % 2 == 0
-	p == "child_modules"
-}
-
-module_step(i, _) if i % 2 == 1
 
 # 形の崩れた要素は removals にも許可の突き合わせにも現れないので、ここで落とす。
 well_formed_change(rc) if {
