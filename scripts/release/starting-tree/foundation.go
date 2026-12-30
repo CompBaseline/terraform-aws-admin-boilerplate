@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -90,31 +91,42 @@ func placedInstanceProblems(t *tree, env string) ([]string, error) {
 
 	var bad []string
 
-	seen := map[string]bool{}
+	seen := map[string]int{}
+	modules := temporaryModules(env)
+	want := planInstance{Name: env, Env: env, StateBackend: modules[0] + ".", DeploymentIdentity: modules[1] + "."}
 
 	for _, k := range kids {
 		if k.key == exampleInstances {
 			continue
 		}
 
-		seen[k.key] = true
+		seen[k.key]++
 
-		var rows []planInstance
-		if err := json.Unmarshal([]byte(src[k.value:k.end]), &rows); err != nil {
+		var (
+			rows []planInstance
+			keys []map[string]json.RawMessage
+		)
+
+		if err := errors.Join(json.Unmarshal([]byte(src[k.value:k.end]), &rows), json.Unmarshal([]byte(src[k.value:k.end]), &keys)); err != nil {
 			return nil, xerrors.Wrapf(errShape, "%s の state_backend.instances の %s: %v", policyDeclFile, k.key, err)
 		}
 
+		marked := len(keys) == 1 && keys[0]["creating"] != nil
+		if marked {
+			rows[0].Creating = nil
+		}
+
 		switch {
-		case k.key != realPlanRoot && k.key != mockPlanRoot, len(rows) != 1, rows[0].Env != env:
-			bad = append(bad, fmt.Sprintf("%s の state_backend.instances の %s が、%s の1行だけではありません", policyDeclFile, k.key, env))
-		case rows[0].Creating != nil:
+		case k.key != realPlanRoot && k.key != mockPlanRoot, len(rows) != 1, rows[0] != want:
+			bad = append(bad, fmt.Sprintf("%s の state_backend.instances の %s が、段2 の置いた %s の1行だけではありません", policyDeclFile, k.key, env))
+		case marked:
 			bad = append(bad, fmt.Sprintf("%s の state_backend.instances の %s に creating が残っています。段2 の apply の後に creating を外す Pull Request を、先に当ててください", policyDeclFile, k.key))
 		}
 	}
 
 	for _, root := range []string{realPlanRoot, mockPlanRoot} {
-		if !seen[root] {
-			bad = append(bad, fmt.Sprintf("%s の state_backend.instances に %s がありません%s", policyDeclFile, root, stageTwoFirst))
+		if seen[root] != 1 {
+			bad = append(bad, fmt.Sprintf("%s の state_backend.instances の %s が %d 個です%s", policyDeclFile, root, seen[root], stageTwoFirst))
 		}
 	}
 
@@ -200,6 +212,19 @@ func namedEnvironmentProblems(t *tree, env string) ([]string, error) {
 		return nil, err
 	}
 
+	approvers := bringup.ApproverEnvironments(env)
+
+	for i, r := range rows {
+		keys, _, err := childrenAt(src, r.value)
+		if err != nil {
+			return nil, err
+		}
+
+		if on := slices.ContainsFunc(keys, func(k span) bool { return k.key == bringup.ReviewersKey }); on != slices.Contains(approvers, ids[i]) {
+			bad = append(bad, fmt.Sprintf("%s の %s の行の %s の有無が、立ち上げの間の承認者の組と違います", environmentsFile, ids[i], bringup.ReviewersKey))
+		}
+	}
+
 	for _, name := range environmentNames([]string{env}) {
 		if n := count(ids, name); n != 1 {
 			bad = append(bad, fmt.Sprintf("%s の %s の行が %d 個です%s", environmentsFile, name, n, stageTwoFirst))
@@ -226,40 +251,69 @@ func unplacedRootProblems(t *tree, env string) ([]string, error) {
 	return append(bad, more...), err
 }
 
-// trustProblems は、一時の deployment-identity が信頼する管理のリポジトリが、管理アカウントのものと同じであることを確かめます。取り込みは
-// address だけを照らすので、違っていても、別のリポジトリを信頼する role が残ったまま進みます。
+// trustProblems は、一時の module が env のアカウントの provider を使い、一時の deployment-identity が信頼する管理のリポジトリが、管理アカウントの
+// ものと同じであることを確かめます。取り込みは address だけを照らすので、違っていても、別のアカウントの土台か、別のリポジトリを信頼する role が残った
+// まま進みます。module はどの .tf に在ってもよい。
 func trustProblems(t *tree, env string) ([]string, error) {
 	src, err := t.read(adminIdentity)
 	if err != nil {
 		return nil, err
 	}
 
-	r, err := readSource(src)
+	admin, err := readSource(src)
 	if err != nil {
 		return nil, err
 	}
 
-	want, err := r.repository(deploymentIdentity)
+	want, err := admin.repository(deploymentIdentity)
 	if err != nil {
 		return nil, err
 	}
 
-	name := strings.TrimPrefix(temporaryModules(env)[1], "module.")
-	if !slices.ContainsFunc(r.body.Blocks, func(b *hclsyntax.Block) bool { return b.Type == "module" && slices.Equal(b.Labels, []string{name}) }) {
-		return nil, nil // 無いことは temporaryProblems が返す
+	var bad []string
+
+	modules := temporaryModules(env)
+
+	for _, f := range t.files(func(f string) bool { return strings.HasSuffix(f, ".tf") && path.Dir(f) == path.Clean(adminIdentityDir) }) {
+		src, err := t.read(f)
+		if err != nil {
+			return nil, err
+		}
+
+		r, err := readSource(src)
+		if err != nil {
+			return nil, xerrors.Wrap(err, f)
+		}
+
+		for _, b := range r.body.Blocks {
+			if b.Type != "module" || len(b.Labels) != 1 || !slices.Contains(modules, "module."+b.Labels[0]) {
+				continue
+			}
+
+			if a := b.Body.Attributes["providers"]; a == nil || squeezed(r.text(a.Expr)) != "{aws=aws."+env+"}" {
+				bad = append(bad, fmt.Sprintf("%s の module.%s が、%s のアカウントの provider を使っていません", f, b.Labels[0], env))
+			}
+
+			if "module."+b.Labels[0] != modules[1] {
+				continue
+			}
+
+			got, err := r.repository(b.Labels[0])
+			if err != nil {
+				return nil, xerrors.Wrap(err, f)
+			}
+
+			if squeezed(got) != squeezed(want) {
+				bad = append(bad, fmt.Sprintf("%s の module.%s の github が、管理アカウントのものと違います", f, b.Labels[0]))
+			}
+		}
 	}
 
-	got, err := r.repository(name)
-	if err != nil {
-		return nil, err
-	}
-
-	if strings.Join(strings.Fields(got), " ") != strings.Join(strings.Fields(want), " ") {
-		return []string{fmt.Sprintf("%s の module.%s の github が、管理アカウントのものと違います", adminIdentity, name)}, nil
-	}
-
-	return nil, nil
+	return bad, nil
 }
+
+// squeezed は、空白と改行をすべて除きます。
+func squeezed(s string) string { return strings.Join(strings.Fields(s), "") }
 
 // repository は、module name の引数 github の字面です。
 func (r rootSource) repository(name string) (string, error) {

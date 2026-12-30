@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -67,12 +68,12 @@ func checkRootPeers(t *tree, o stageOptions, complete string, w io.Writer) error
 		_, _ = fmt.Fprintf(w, "ℹ️ 先に在るメンバーの env が無いので、%s の root は、ほかの env と比べていません。管理アカウントの root に入れた変更が %s にも要るかは、人が見てください\n", o.env, o.env)
 	}
 
-	files, err := rootPeers(t, complete, placed)
-	if err != nil {
+	if err := checkSeen(t, o.seen); err != nil {
 		return err
 	}
 
-	if err := checkSeen(t, o.seen); err != nil {
+	files, err := rootPeers(t, complete, o.seen, placed)
+	if err != nil {
 		return err
 	}
 
@@ -132,6 +133,10 @@ func placeRootFiles(t *tree, complete, env string) error {
 		}
 	}
 
+	if err := ownRoot(t, env); err != nil {
+		return err
+	}
+
 	if err := withholdRoot(t, complete, env); err != nil {
 		return err
 	}
@@ -149,6 +154,57 @@ func placeRootFiles(t *tree, complete, env string) error {
 	}
 
 	return trustCurrent(t, dir+rootMain)
+}
+
+// ownRoot は、写した identity root が env のものであり、記録の鍵を引くかを local だけで決めることを確かめます。違えば、別の env の名前で資源を作るか、
+// local を止めても鍵を引いたままの root になります。
+func ownRoot(t *tree, env string) error {
+	file := "env/" + env + "/identity/" + rootMain
+
+	src, err := t.read(file)
+	if err != nil {
+		return err
+	}
+
+	r, err := readSource(src)
+	if err != nil {
+		return err
+	}
+
+	own, err := r.local("env")
+	if err != nil {
+		return err
+	}
+
+	values := map[string]string{"local.env": r.text(own)}
+
+	for _, name := range []string{stateBackend, deploymentIdentity} {
+		b, err := r.module(name)
+		if err != nil {
+			return err
+		}
+
+		values["module."+name+" の env"] = ""
+
+		if a := b.Body.Attributes["env"]; a != nil {
+			if values["module."+name+" の env"], err = r.constant(a.Expr); err != nil {
+				return err
+			}
+		}
+
+		lookup := b.Body.Attributes[ledgerLookupName]
+		if name == deploymentIdentity && env != cientry.LedgerEnv && (lookup == nil || r.text(lookup.Expr) != "local."+ledgerLookupName) {
+			return xerrors.Wrapf(errShape, "%s の module.%s の %s が、同じ名前の local を読んでいません", file, name, ledgerLookupName)
+		}
+	}
+
+	for _, at := range slices.Sorted(maps.Keys(values)) {
+		if values[at] != `"`+env+`"` {
+			return xerrors.Wrapf(errShape, "%s の %s が %q ではありません: %s", file, at, env, values[at])
+		}
+	}
+
+	return nil
 }
 
 // withholdRoot は、置いた identity root を、払い出しを始めていない形にします。
@@ -187,6 +243,18 @@ func withholdRoot(t *tree, complete, env string) error {
 
 		if err := t.edit(dir+f, func(string) (string, error) { return body, nil }); err != nil {
 			return err
+		}
+	}
+
+	// 往復の確かめは、変える3つのファイルしか見ない。
+	for _, f := range t.files(func(f string) bool { return strings.HasSuffix(f, ".tf") && path.Dir(f)+"/" == dir }) {
+		body, err := t.read(f)
+		if err != nil {
+			return err
+		}
+
+		if left := provisionedLeft.FindString(body); left != "" {
+			return xerrors.Wrapf(errShape, "%s に、払い出しの %s が残っています", f, left)
 		}
 	}
 

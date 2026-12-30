@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,6 +91,32 @@ func Test_checkRootPeers(t *testing.T) {
 		assert.Contains(t, out.String(), "見終えたものとして扱います")
 	})
 
+	t.Run("先に在る env のファイルを消した変更も、見た commit を渡せば通り、その後に消せばまた名指す", func(t *testing.T) {
+		t.Parallel()
+
+		root, complete := foundedRepo(t, "dev", "log-archive")
+		check := func(seen string) error {
+			tr, err := openTree(root, runGit(root))
+			require.NoError(t, err)
+
+			return checkRootPeers(tr, stageOptions{env: "dev", seen: seen}, complete, &bytes.Buffer{})
+		}
+
+		const note = "env/log-archive/identity/note.md"
+
+		require.NoError(t, os.Remove(filepath.Join(root, "env/log-archive/identity/"+rootPolicyInput)))
+		writeAll(t, root, map[string]string{note: "HCL ではない { 本文"})
+		commitAll(t, root)
+
+		seen := head(t, root)
+		require.ErrorIs(t, check(""), errPeers)
+		require.NoError(t, check(seen))
+
+		require.NoError(t, os.Remove(filepath.Join(root, note)))
+		commitAll(t, root)
+		require.ErrorContains(t, check(seen), note)
+	})
+
 	t.Run("読めない見た commit は errUsage", func(t *testing.T) {
 		t.Parallel()
 
@@ -153,6 +180,49 @@ func Test_placeRootFiles(t *testing.T) {
 	})
 }
 
+func Test_ownRoot(t *testing.T) {
+	t.Parallel()
+
+	const main = `locals {
+  env                   = "dev"
+  ops_ledger_key_lookup = true
+}
+module "state_backend" {
+  source = "../../../usecases/state-backend"
+  env    = "dev"
+}
+module "deployment_identity" {
+  source                = "../../../usecases/deployment-identity"
+  env                   = local.env
+  ops_ledger_key_lookup = local.ops_ledger_key_lookup
+}
+`
+
+	check := func(t *testing.T, env, src string) error {
+		t.Helper()
+
+		return ownRoot(opened(t, map[string]string{"env/" + env + "/identity/main.tf": src}), env)
+	}
+
+	require.NoError(t, check(t, "dev", main))
+	require.NoError(t, check(t, "log-archive", strings.NewReplacer(`"dev"`, `"log-archive"`, "  ops_ledger_key_lookup = local.ops_ledger_key_lookup\n", "").Replace(main)))
+
+	for name, c := range map[string]struct{ from, to string }{
+		"local.env が別の env":  {"  env                   = \"dev\"", "  env = \"stg\""},
+		"module が別の env":     {"  env    = \"dev\"", "  env = \"stg\""},
+		"module に env が無い":   {"  env                   = local.env\n", ""},
+		"鍵を引くかを local で決めない": {"= local.ops_ledger_key_lookup", "= true"},
+		"鍵を引くかを渡さない":         {"  ops_ledger_key_lookup = local.ops_ledger_key_lookup\n", ""},
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+
+			require.Contains(t, main, c.from)
+			require.ErrorIs(t, check(t, "dev", strings.Replace(main, c.from, c.to, 1)), errShape)
+		})
+	}
+}
+
 func Test_withholdRoot(t *testing.T) {
 	t.Parallel()
 
@@ -166,6 +236,16 @@ func Test_withholdRoot(t *testing.T) {
 		tr := opened(t, files)
 		require.NoError(t, withholdRoot(tr, head(t, tr.root), "dev"))
 		assert.Contains(t, placedFile(t, tr, imports), "dev に、払い出しがあります。")
+	})
+
+	t.Run("ほかの .tf が払い出しの値を読んでいれば errShape", func(t *testing.T) {
+		t.Parallel()
+
+		more := maps.Clone(files)
+		more["env/dev/identity/outputs.tf"] = "output \"x\" {\n  value = local.service_state_keys\n}\n"
+
+		tr := opened(t, more)
+		require.ErrorContains(t, withholdRoot(tr, head(t, tr.root), "dev"), "outputs.tf")
 	})
 
 	t.Run("見本の run が無ければ errShape", func(t *testing.T) {

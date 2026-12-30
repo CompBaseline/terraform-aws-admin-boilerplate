@@ -34,7 +34,7 @@ func rootsFiles() map[string]string {
 			f[dir+rootPolicyInput] = "run \"input\" {}\n"
 		}
 
-		f[dir+rootMain] = main
+		f[dir+rootMain] = strings.ReplaceAll(main, `ops_ledger_key_lookup = "ops_ledger_key_lookup"`, "ops_ledger_key_lookup = local.ops_ledger_key_lookup") + "\nlocals {\n  env = \"" + env + "\"\n}\n"
 
 		for _, w := range workflowFiles(env) {
 			if w != workflowDir+gateFile(env) {
@@ -121,6 +121,11 @@ func eachProblem(t *testing.T, check func(*tree, string) ([]string, error), case
 			bad, err := check(tr, "dev")
 			require.NoError(t, err)
 			assert.Contains(t, strings.Join(bad, "\n"), c.want)
+
+			// 段3 の入口がこの検査を呼んでいなければ、入口は通る。
+			err = ready(tr, "dev", stageRoots)
+			require.ErrorIs(t, err, errNotReady)
+			require.ErrorContains(t, err, c.want)
 		})
 	}
 }
@@ -170,11 +175,19 @@ func Test_placedInstanceProblems(t *testing.T) {
 		"別の env の行なら所見": {func(t *testing.T, tr *tree) {
 			t.Helper()
 			changed(t, tr, policyDeclFile, `"env": "dev"`, `"env": "stg"`)
-		}, "dev の1行だけではありません"},
+		}, "段2 の置いた dev の1行だけではありません"},
 		"mock の plan の行が無ければ所見": {func(t *testing.T, tr *tree) {
 			t.Helper()
 			changed(t, tr, policyDeclFile, `"`+mockPlanRoot+`": [`, `"other": [`)
-		}, mockPlanRoot + " がありません"},
+		}, mockPlanRoot + " が 0 個"},
+		"別の env の module を指す行なら所見": {func(t *testing.T, tr *tree) {
+			t.Helper()
+			changed(t, tr, policyDeclFile, `"module.state_backend_dev."`, `"module.state_backend_stg."`)
+		}, "段2 の置いた dev の1行だけではありません"},
+		"値が null の creating も残りに数える": {func(t *testing.T, tr *tree) {
+			t.Helper()
+			changed(t, tr, policyDeclFile, `"env": "dev"`, `"env": "dev", "creating": null`)
+		}, "creating が残っています"},
 	})
 }
 
@@ -215,6 +228,12 @@ func Test_namedEnvironmentProblems(t *testing.T) {
 				return regexp.MustCompile(`,\s*"bringing_up_reviewers": \[[^\]]*\]`).ReplaceAllString(s, ""), nil
 			}))
 		}, "で、dev ではありません"},
+		"承認者の一部だけが無ければ所見": {func(t *testing.T, tr *tree) {
+			t.Helper()
+			require.NoError(t, tr.edit(environmentsFile, func(s string) (string, error) {
+				return regexp.MustCompile(`("name": "dev-apply-identity"[^{}]*?),\s*"bringing_up_reviewers": \[[^\]]*\]`).ReplaceAllString(s, "$1"), nil
+			}))
+		}, "dev-apply-identity の行の bringing_up_reviewers の有無"},
 	})
 }
 
@@ -245,6 +264,21 @@ func Test_trustProblems(t *testing.T) {
 			t.Helper()
 			changed(t, tr, adminIdentity, `owner = "now"`, `owner = "other"`)
 		}, "管理アカウントのものと違います"},
+		"別のファイルに在っても、別のリポジトリを信頼していれば所見": {func(t *testing.T, tr *tree) {
+			t.Helper()
+
+			src, err := tr.read(adminIdentity)
+			require.NoError(t, err)
+
+			at, end, err := blockLines(src, block{kind: "module", labels: []string{"deployment_identity_dev"}})
+			require.NoError(t, err)
+			require.NoError(t, tr.create(adminIdentityDir+"moved.tf", strings.Replace(src[at:end], `owner = "now"`, `owner = "other"`, 1)))
+			changed(t, tr, adminIdentity, src[at:end], "")
+		}, "moved.tf の module.deployment_identity_dev の github"},
+		"env のアカウントの provider を使っていなければ所見": {func(t *testing.T, tr *tree) {
+			t.Helper()
+			changed(t, tr, adminIdentity, "aws = aws.dev", "aws = aws")
+		}, "dev のアカウントの provider を使っていません"},
 	})
 
 	t.Run("一時の module が無ければ、ここでは返さない", func(t *testing.T) {
@@ -271,4 +305,11 @@ func Test_rootSource_repository(t *testing.T) {
 		_, err := r.repository(name)
 		require.ErrorIs(t, err, errShape, name)
 	}
+}
+
+func Test_squeezed(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "{aws=aws.dev}", squeezed("{\n  aws = aws.dev\n}"))
+	assert.NotEqual(t, squeezed("{ a = 1 }"), squeezed("{ a = 2 }"))
 }

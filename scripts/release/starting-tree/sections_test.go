@@ -225,10 +225,11 @@ func Test_needsOf(t *testing.T) {
 func Test_sameNeeds(t *testing.T) {
 	t.Parallel()
 
-	const complete = "jobs:\n  a: {}\n  b:\n    needs: [a]\n  gone:\n    needs: [a]\n"
+	const complete = "jobs:\n  a: {}\n  b:\n    needs: [a]\n  gone: {}\n"
 
 	require.NoError(t, sameNeeds("jobs:\n  a: {}\n  b:\n    needs: a\n", complete, []string{"a"}))
 	require.ErrorIs(t, sameNeeds("jobs:\n  a: {}\n  b: {}\n", complete, []string{"a"}), errShape)
+	require.ErrorIs(t, sameNeeds("jobs:\n  a: {}\n", complete, []string{"a"}), errShape, "待つ job が無い")
 	require.ErrorIs(t, sameNeeds("jobs: 1\n", complete, []string{"a"}), errShape)
 	require.ErrorIs(t, sameNeeds(complete, "jobs: 1\n", []string{"a"}), errShape)
 }

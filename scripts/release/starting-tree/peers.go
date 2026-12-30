@@ -22,10 +22,10 @@ var (
 	hardenSteps = []string{"Harden the runner", "Prepare to retry hardening the runner", "Harden the runner (retry)"}
 )
 
-// peerFile は、丸ごと置くファイルの相手1つです。plain は、作り直しで最新になる部分を除きます。
+// peerFile は、丸ごと置くファイルの相手1つです。env は、そのファイルを持つ env。plain は、作り直しで最新になる部分を除きます。
 type peerFile struct {
-	path  string
-	plain func(string) (string, error)
+	path, env string
+	plain     func(string) (string, error)
 }
 
 // checkPeers は、段で丸ごと置くファイルと同じ種類の、先に在る env のファイルが、比べる元から変わっていれば errPeers です。元は完成の木 complete で、
@@ -78,7 +78,7 @@ func peerFiles(t *tree, envs []string) ([]peerFile, error) {
 
 	out := make([]peerFile, 0, 2*len(envs)) //nolint:mnd // env ごとに workflow と ruleset の2つ
 	for i, env := range envs {
-		out = append(out, peerFile{workflowDir + gateFile(env), plainGate}, peerFile{rulesetDir + branches[i] + ".json", plainRuleset})
+		out = append(out, peerFile{workflowDir + gateFile(env), env, plainGate}, peerFile{rulesetDir + branches[i] + ".json", env, plainRuleset})
 	}
 
 	return out, nil
@@ -105,17 +105,18 @@ func checkSeen(t *tree, seen string) error {
 	return nil
 }
 
-// peerChange は、f が元から変わっていれば、f とその後の commit を並べて返します。seen の後に足したファイルは、seen に無いので、完成の木と比べます。
+// peerChange は、f が元から変わっていれば、f とその後の commit を並べて返します。元は、seen の時に env の
+// root が在れば seen、無ければ完成の木。seen の時に段の途中だった env のファイルは、置き終えた形とは違う。
 func peerChange(t *tree, f peerFile, complete, seen string) ([]string, error) {
 	base := complete
 
 	if seen != "" {
-		seenIt, err := f.in(t, seen)
+		placed, err := placedAt(t, seen, f.env)
 		if err != nil {
 			return nil, err
 		}
 
-		if seenIt {
+		if placed {
 			base = seen
 		}
 	}
@@ -238,13 +239,25 @@ var adminWorkflows = []string{
 	"deploy-gate-admin", "ops-migrate-admin", "terraform-apply", "terraform-lock-hold", "terraform-plan", "terraform-reimport", "terraform-unlock",
 }
 
+// stagedFiles は、env の identity root のうち、段によって中身の変わるファイルです。
+var stagedFiles = []string{rootMain, "imports.tf", rootImportsTest, rootPolicyInput}
+
+// placedAt は、commit の木に env の root が在るかを返します。管理アカウントの root は、いつも在る。
+func placedAt(t *tree, commit, env string) (bool, error) {
+	if env == managementEnv {
+		return true, nil
+	}
+
+	return peerFile{path: "env/" + env + "/identity/" + rootMain}.in(t, commit)
+}
+
 // rootPeers は、env の root と workflow を写すときの相手です。先に在るメンバーの env の root と workflow と、管理アカウントの workflow。lock は、
 // providers の宣言から写し直すので比べません。
-func rootPeers(t *tree, complete string, placed []string) ([]peerFile, error) {
+func rootPeers(t *tree, complete, seen string, placed []string) ([]peerFile, error) {
 	var out []peerFile
 
 	for _, f := range adminWorkflows {
-		out = append(out, peerFile{workflowDir + f + ".yaml", plainWorkflow})
+		out = append(out, peerFile{workflowDir + f + ".yaml", managementEnv, plainWorkflow})
 	}
 
 	for _, env := range placed {
@@ -256,20 +269,31 @@ func rootPeers(t *tree, complete string, placed []string) ([]peerFile, error) {
 		}
 
 		files = append(files, t.files(func(f string) bool { return strings.HasPrefix(f, dir) })...)
+
+		// seen の後に消したファイルは、完成の木にも、いまの木にも無いことがある。
+		if seen != "" {
+			then, err := t.git("ls-tree", "-r", "-z", "--name-only", seen, "--", dir)
+			if err != nil {
+				return nil, err
+			}
+
+			files = append(files, split0(then)...)
+		}
+
 		slices.Sort(files)
 
 		for _, f := range slices.Compact(files) {
 			switch {
 			case strings.HasSuffix(f, "/.terraform.lock.hcl"):
-			case strings.HasPrefix(f, dir+"identity/"):
-				out = append(out, peerFile{f, plainIdentity})
+			case slices.Contains(stagedFiles, strings.TrimPrefix(f, dir+"identity/")):
+				out = append(out, peerFile{f, env, plainIdentity})
 			default:
-				out = append(out, peerFile{f, func(s string) (string, error) { return s, nil }})
+				out = append(out, peerFile{f, env, func(s string) (string, error) { return s, nil }})
 			}
 		}
 
 		for _, f := range workflowFiles(env) {
-			out = append(out, peerFile{f, plainWorkflow})
+			out = append(out, peerFile{f, env, plainWorkflow})
 		}
 	}
 

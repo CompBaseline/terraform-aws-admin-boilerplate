@@ -314,7 +314,7 @@ func needsOf(u unit) []string {
 	return nil
 }
 
-// sameNeeds は、names を待つ job の組が、out と complete の両方に在る job について同じであることを、YAML として読んで確かめます。行の形が
+// sameNeeds は、complete で names を待つ job がどれも out に在り、待つものも同じであることを、YAML として読んで確かめます。行の形が
 // 変わると、上の行の書き換えは黙って足し損ねます。
 func sameNeeds(out, complete string, names []string) error {
 	got, err := waiting(out, names)
@@ -328,7 +328,12 @@ func sameNeeds(out, complete string, names []string) error {
 	}
 
 	for job, needs := range want {
-		if have, ok := got[job]; ok && !slices.Equal(have, needs) {
+		have, ok := got[job]
+		if !ok && len(needs) != 0 {
+			return xerrors.Wrapf(errShape, "完成の木で %v を待つ job %s がありません", needs, job)
+		}
+
+		if ok && !slices.Equal(have, needs) {
 			return xerrors.Wrapf(errShape, "job %s の needs に戻った名前が %v で、完成の木の %v と違います", job, have, needs)
 		}
 	}

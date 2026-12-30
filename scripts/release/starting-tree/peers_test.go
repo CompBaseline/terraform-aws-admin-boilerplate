@@ -183,7 +183,7 @@ func Test_peerChange(t *testing.T) {
 		next, err := openTree(tr.root, tr.git)
 		require.NoError(t, err)
 
-		got, err := peerChange(next, peerFile{adminGate, plainGate}, complete, seen)
+		got, err := peerChange(next, peerFile{adminGate, "dev", plainGate}, complete, seen)
 		require.NoError(t, err)
 		require.NotEmpty(t, got)
 		assert.Contains(t, got[0], complete)
@@ -195,12 +195,12 @@ func Test_peerChange(t *testing.T) {
 		t.Parallel()
 
 		tr, complete := peerTree(t, nil)
-		got, err := peerChange(tr, peerFile{recordFile, same}, complete, "")
+		got, err := peerChange(tr, peerFile{recordFile, managementEnv, same}, complete, "")
 		require.NoError(t, err)
 		assert.NotEmpty(t, got)
 
 		require.NoError(t, tr.remove(adminGate))
-		got, err = peerChange(tr, peerFile{adminGate, same}, complete, "")
+		got, err = peerChange(tr, peerFile{adminGate, managementEnv, same}, complete, "")
 		require.NoError(t, err)
 		assert.NotEmpty(t, got)
 	})
@@ -209,7 +209,7 @@ func Test_peerChange(t *testing.T) {
 		t.Parallel()
 
 		tr, complete := peerTree(t, nil)
-		got, err := peerChange(tr, peerFile{"none", same}, complete, "")
+		got, err := peerChange(tr, peerFile{"none", managementEnv, same}, complete, "")
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
@@ -218,10 +218,21 @@ func Test_peerChange(t *testing.T) {
 		t.Parallel()
 
 		tr, complete := peerTree(t, nil)
-		_, err := peerChange(tr, peerFile{adminGate, plainRuleset}, complete, "")
+		_, err := peerChange(tr, peerFile{adminGate, managementEnv, plainRuleset}, complete, "")
 		require.ErrorIs(t, err, errShape)
 		require.ErrorContains(t, err, adminGate)
 	})
+}
+
+func Test_placedAt(t *testing.T) {
+	t.Parallel()
+
+	tr := opened(t, map[string]string{"env/dev/identity/main.tf": ""})
+	for env, want := range map[string]bool{managementEnv: true, "dev": true, "stg": false} {
+		got, err := placedAt(tr, head(t, tr.root), env)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, env)
+	}
 }
 
 func Test_plainGate(t *testing.T) {
@@ -281,8 +292,8 @@ func Test_comparePeers(t *testing.T) {
 	t.Parallel()
 
 	tr, complete := peerTree(t, map[string]string{adminGate: strings.Replace(peerGate, "make judge", "make x", 1)})
-	require.NoError(t, comparePeers(tr, []peerFile{{adminRuleset, plainRuleset}}, complete, ""))
-	require.ErrorIs(t, comparePeers(tr, []peerFile{{adminRuleset, plainRuleset}, {adminGate, plainGate}}, complete, ""), errPeers)
+	require.NoError(t, comparePeers(tr, []peerFile{{adminRuleset, managementEnv, plainRuleset}}, complete, ""))
+	require.ErrorIs(t, comparePeers(tr, []peerFile{{adminRuleset, managementEnv, plainRuleset}, {adminGate, managementEnv, plainGate}}, complete, ""), errPeers)
 }
 
 func Test_peerFile_in(t *testing.T) {
@@ -314,8 +325,8 @@ func Test_rootPeers(t *testing.T) {
 	next, err := openTree(tr.root, tr.git)
 	require.NoError(t, err)
 
-	paths := func(placed ...string) []string {
-		got, err := rootPeers(next, complete, placed)
+	paths := func(seen string, placed ...string) []string {
+		got, err := rootPeers(next, complete, seen, placed)
 		require.NoError(t, err)
 
 		out := make([]string, 0, len(got))
@@ -326,15 +337,26 @@ func Test_rootPeers(t *testing.T) {
 		return out
 	}
 
-	admin := paths()
+	admin := paths("")
 	assert.Len(t, admin, len(workflowKinds))
 	assert.Contains(t, admin, adminGate)
 
-	got := paths("dev")
+	got := paths("", "dev")
 	assert.Subset(t, got, append([]string{"env/dev/main.tf", "env/dev/identity/main.tf", "env/dev/new.tf"}, workflowFiles("dev")...))
 	assert.NotContains(t, got, lock)
 
-	_, err = rootPeers(next, complete, []string{"stg"})
+	// 見た commit にだけ在るファイルも並べる。並べなければ、見た後に消したことが出ない。
+	seen := head(t, tr.root)
+
+	require.NoError(t, os.Remove(filepath.Join(tr.root, "env/dev/new.tf")))
+	commitAll(t, tr.root)
+
+	next, err = openTree(tr.root, tr.git)
+	require.NoError(t, err)
+	assert.NotContains(t, paths("", "dev"), "env/dev/new.tf")
+	assert.Contains(t, paths(seen, "dev"), "env/dev/new.tf")
+
+	_, err = rootPeers(next, complete, "", []string{"stg"})
 	require.ErrorIs(t, err, errShape)
 }
 
