@@ -1621,6 +1621,7 @@ test_violation_state_key_arn_without_region if {
 	fixture.has("[PLAN-SBW-10] state の鍵 module.s.module.kms.aws_kms_key.this の ARN \"arn:aws:s3:ap-northeast-1:123456789012:key/x\" から region を読めず", messages_for(s3_arn, decl))
 	count({m | some m in messages_for(input_with(valid_statements, valid_key_statements), decl); contains(m, "region を読めず")}) == 0
 }
+# sample:begin
 
 # 管理から外す旧の出力の鍵の独立の Key Policy の forget は、変更の前の文書を現役の付与として読まない。
 retired_policy_forget := {"address": "module.s.module.output_kms.aws_kms_key_policy.this", "type": "aws_kms_key_policy", "change": {"actions": ["forget"], "before": {"policy": json.marshal({"Statement": [read_write(u, [sprintf("%s/apply/*", [pb])])]})}, "after": null, "after_unknown": {}}}
@@ -1629,3 +1630,4 @@ test_pass_retired_output_key_policy_forget if {
 	inp := json.patch(input_with(valid_statements, valid_key_statements), [{"op": "add", "path": "/1/contents/resource_changes/-", "value": retired_policy_forget}])
 	count(messages_for(inp, decl)) == 0
 }
+# sample:end

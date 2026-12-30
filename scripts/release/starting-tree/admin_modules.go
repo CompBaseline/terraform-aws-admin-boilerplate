@@ -32,11 +32,6 @@ const (
 	stateBackend       = "state_backend"
 	deploymentIdentity = "deployment_identity"
 
-	retiringKeyID  = "retiring_output_key_id"
-	retiringKeyARN = "retiring_output_key_arn"
-	// retiringKeyExpr は、完成の木のメンバーの root が鍵の ARN を組む式。
-	retiringKeyExpr = `"${split("key/", module.state_backend.state_key_arn)[0]}key/${local.retiring_output_key_id}"`
-
 	accountIDs = "module.organization_baseline.account_ids"
 )
 
@@ -80,7 +75,7 @@ func deploymentIdentityArgs(env string) map[string]argRule {
 		"github":                  {how: argCurrent},
 		"state_bucket_arn":        {argWrite, "module.state_backend_{n}.bucket_arn"},
 		"state_key_arn":           {argWrite, "module.state_backend_{n}.state_key_arn"},
-		"output_key_arn":          {argWrite, "local.member_" + retiringKeyARN},
+		"output_key_arn":          {argWrite, "local.member_" + retiringKeyARN}, // sample:line
 		"plan_output_bucket_arn":  {argWrite, "module.state_backend_{n}.plan_output_bucket_arn"},
 		"apply_output_bucket_arn": {argWrite, "module.state_backend_{n}.apply_output_bucket_arn"},
 		"break_glass_arns":        {argWrite, `[local.member_break_glass_arns["{e}"]]`},
@@ -272,25 +267,6 @@ func identifier(env string) string { return strings.ReplaceAll(env, "-", "_") }
 
 // temporaryLocals は、立ち上げの間だけの module が読む local を作ります。
 func temporaryLocals(complete rootSource, env string) (string, error) {
-	arn, err := complete.local(retiringKeyARN)
-	if err != nil {
-		return "", err
-	}
-
-	if got := complete.text(arn); got != retiringKeyExpr {
-		return "", xerrors.Wrapf(errShape, "完成の木の local.%s の式が違います: %s", retiringKeyARN, got)
-	}
-
-	id, err := complete.local(retiringKeyID)
-	if err != nil {
-		return "", err
-	}
-
-	key, err := complete.constant(id)
-	if err != nil {
-		return "", err
-	}
-
 	var out strings.Builder
 
 	out.WriteString(`locals {
@@ -300,13 +276,16 @@ for env, id in module.organization_baseline.bootstrapping_account_ids :
 env => "arn:${data.aws_partition.current.partition}:iam::${id}:role${module.organization_baseline.member_break_glass_role.path}${module.organization_baseline.member_break_glass_role.name}"
 }
 }
-
-locals {
-# この鍵は、前の組織に在ったもの。引数 output_key_arn が無くなるまで、新しい組織へ apply しない。
 `)
-	fmt.Fprintf(&out, "member_%s = %s\n", retiringKeyID, key)
-	fmt.Fprintf(&out, "member_%s = %s\n}\n", retiringKeyARN, strings.NewReplacer(
-		"module.state_backend.", "module.state_backend_"+identifier(env)+".", "local."+retiringKeyID, "local.member_"+retiringKeyID).Replace(retiringKeyExpr))
+
+	// sample:begin
+	key, err := retiringKeyLocals(complete, env)
+	if err != nil {
+		return "", err
+	}
+
+	out.WriteString("\n" + key)
+	// sample:end
 
 	if env != cientry.LedgerEnv {
 		return out.String(), nil

@@ -344,6 +344,7 @@ run "state_key_id_from_alias" {
   }
 }
 
+# sample:begin
 # 退役中の旧の出力の鍵の ARN は、state の鍵の ARN の頭に literal の鍵 ID を継いで組む（deployment-identity/ADR-0201 決定4）。
 run "retiring_output_key_arn" {
   command = plan
@@ -354,6 +355,7 @@ run "retiring_output_key_arn" {
   }
 }
 
+# sample:end
 run "break_glass_arn" {
   command = plan
 

@@ -21,7 +21,7 @@ variables {
   github                       = { owner = "octo-org", owner_id = "123456", repository = "octo-repo", repository_id = "456789" }
   state_bucket_arn             = "arn:aws:s3:::tabp-admin-tfstate-123456789012-ap-northeast-1-an"
   state_key_arn                = "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-  output_key_arn               = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+  output_key_arn               = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
   plan_output_bucket_arn       = "arn:aws:s3:::tabp-admin-tfplan-123456789012-ap-northeast-1-an"
   apply_output_bucket_arn      = "arn:aws:s3:::tabp-admin-tfapply-123456789012-ap-northeast-1-an"
   break_glass_arns             = ["arn:aws:iam::123456789012:user/break-glass/break-glass-1", "arn:aws:iam::123456789012:user/break-glass/break-glass-2", "arn:aws:iam::123456789012:group/break-glass/break-glass", "arn:aws:iam::123456789012:role/break-glass/tabp-break-glass"]
@@ -257,7 +257,7 @@ run "wiring" {
     bootstrap_member_account_ids = {}
     state_bucket_arn             = "arn:aws:s3:::t4bp-dev-tfstate-123456789012-ap-northeast-1-an"
     state_key_arn                = "arn:aws:kms:ap-northeast-1:123456789012:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn               = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn               = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     plan_output_bucket_arn       = "arn:aws:s3:::t4bp-dev-tfplan-123456789012-ap-northeast-1-an"
     apply_output_bucket_arn      = "arn:aws:s3:::t4bp-dev-tfapply-123456789012-ap-northeast-1-an"
     break_glass_arns             = ["arn:aws:iam::123456789012:role/break-glass/t4bp-break-glass"]
@@ -304,6 +304,7 @@ run "wiring" {
     error_message = "state_key_arn が内部の module の権限へ渡っていません。"
   }
 
+  # sample:begin
   # 2つの鍵に別の ARN を渡し、出力の鍵の文が state の鍵でなく出力の鍵を指すことを見る。
   assert {
     condition = alltrue([
@@ -312,9 +313,13 @@ run "wiring" {
     error_message = "output_key_arn が、plan と apply-identity の role の出力の鍵の読み取りへ渡っていません。"
   }
 
+  # sample:end
   assert {
-    condition     = one([for s in jsondecode(module.github_oidc.role_policies["apply"]).Statement : s.Resource if s.Effect == "Deny" && contains(flatten([try(s.Action, [])]), "kms:ScheduleKeyDeletion") && !can(s.Condition)]) == [var.state_key_arn, "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-2345-6789-abcd-ef0123456789"]
-    error_message = "output_key_arn が、apply の role の出力の鍵の変更の Deny へ渡っていません。"
+    condition = one([for s in jsondecode(module.github_oidc.role_policies["apply"]).Statement : s.Resource if s.Effect == "Deny" && contains(flatten([try(s.Action, [])]), "kms:ScheduleKeyDeletion") && !can(s.Condition)]) == [
+      var.state_key_arn,
+      "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-2345-6789-abcd-ef0123456789", # sample:line
+    ]
+    error_message = "鍵の入力が、apply の role の鍵の変更の Deny へ渡っていません。"
   }
 
   assert {
@@ -345,7 +350,7 @@ run "object_lock_wiring" {
     bootstrap_member_account_ids = {}
     state_bucket_arn             = "arn:aws:s3:::tabp-log-archive-tfstate-111111111111-ap-northeast-1-an"
     state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     plan_output_bucket_arn       = "arn:aws:s3:::tabp-log-archive-tfplan-111111111111-ap-northeast-1-an"
     apply_output_bucket_arn      = "arn:aws:s3:::tabp-log-archive-tfapply-111111111111-ap-northeast-1-an"
     break_glass_arns             = ["arn:aws:iam::111111111111:role/break-glass/tabp-break-glass"]
@@ -387,7 +392,7 @@ run "management_account_id_wiring" {
     bootstrap_member_account_ids = {}
     state_bucket_arn             = "arn:aws:s3:::tabp-log-archive-tfstate-111111111111-ap-northeast-1-an"
     state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     plan_output_bucket_arn       = "arn:aws:s3:::tabp-log-archive-tfplan-111111111111-ap-northeast-1-an"
     apply_output_bucket_arn      = "arn:aws:s3:::tabp-log-archive-tfapply-111111111111-ap-northeast-1-an"
     break_glass_arns             = ["arn:aws:iam::111111111111:role/break-glass/tabp-break-glass"]
@@ -416,7 +421,7 @@ run "security_tooling_boundary_wiring" {
     bootstrap_member_account_ids = {}
     state_bucket_arn             = "arn:aws:s3:::tabp-security-tfstate-111111111111-ap-northeast-1-an"
     state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     plan_output_bucket_arn       = "arn:aws:s3:::tabp-security-tfplan-111111111111-ap-northeast-1-an"
     apply_output_bucket_arn      = "arn:aws:s3:::tabp-security-tfapply-111111111111-ap-northeast-1-an"
     break_glass_arns             = ["arn:aws:iam::111111111111:role/break-glass/tabp-break-glass"]
@@ -458,7 +463,7 @@ run "audit_evidence_boundary_wiring" {
     bootstrap_member_account_ids = {}
     state_bucket_arn             = "arn:aws:s3:::tabp-log-archive-tfstate-111111111111-ap-northeast-1-an"
     state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     plan_output_bucket_arn       = "arn:aws:s3:::tabp-log-archive-tfplan-111111111111-ap-northeast-1-an"
     apply_output_bucket_arn      = "arn:aws:s3:::tabp-log-archive-tfapply-111111111111-ap-northeast-1-an"
     break_glass_arns             = ["arn:aws:iam::111111111111:role/break-glass/tabp-break-glass"]
@@ -487,7 +492,7 @@ run "audit_evidence_boundary_wiring_at_cap" {
     bootstrap_member_account_ids = {}
     state_bucket_arn             = "arn:aws:s3:::tabp-log-archive-tfstate-111111111111-ap-northeast-1-an"
     state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     plan_output_bucket_arn       = "arn:aws:s3:::tabp-log-archive-tfplan-111111111111-ap-northeast-1-an"
     apply_output_bucket_arn      = "arn:aws:s3:::tabp-log-archive-tfapply-111111111111-ap-northeast-1-an"
     break_glass_arns             = ["arn:aws:iam::111111111111:role/break-glass/tabp-break-glass"]
@@ -524,7 +529,7 @@ run "no_audit_evidence_boundary_in_dev" {
     bootstrap_member_account_ids = {}
     state_bucket_arn             = "arn:aws:s3:::tabp-dev-tfstate-111111111111-ap-northeast-1-an"
     state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     plan_output_bucket_arn       = "arn:aws:s3:::tabp-dev-tfplan-111111111111-ap-northeast-1-an"
     apply_output_bucket_arn      = "arn:aws:s3:::tabp-dev-tfapply-111111111111-ap-northeast-1-an"
     break_glass_arns             = ["arn:aws:iam::111111111111:role/break-glass/tabp-break-glass"]
@@ -555,7 +560,7 @@ run "image_registry_boundary_in_stg" {
     bootstrap_member_account_ids = {}
     state_bucket_arn             = "arn:aws:s3:::tabp-stg-tfstate-111111111111-ap-northeast-1-an"
     state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     plan_output_bucket_arn       = "arn:aws:s3:::tabp-stg-tfplan-111111111111-ap-northeast-1-an"
     apply_output_bucket_arn      = "arn:aws:s3:::tabp-stg-tfapply-111111111111-ap-northeast-1-an"
     break_glass_arns             = ["arn:aws:iam::111111111111:role/break-glass/tabp-break-glass"]
@@ -586,7 +591,7 @@ run "image_registry_boundary_in_prd" {
     bootstrap_member_account_ids = {}
     state_bucket_arn             = "arn:aws:s3:::tabp-prd-tfstate-111111111111-ap-northeast-1-an"
     state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     plan_output_bucket_arn       = "arn:aws:s3:::tabp-prd-tfplan-111111111111-ap-northeast-1-an"
     apply_output_bucket_arn      = "arn:aws:s3:::tabp-prd-tfapply-111111111111-ap-northeast-1-an"
     break_glass_arns             = ["arn:aws:iam::111111111111:role/break-glass/tabp-break-glass"]

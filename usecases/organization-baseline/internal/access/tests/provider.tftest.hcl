@@ -47,9 +47,14 @@ variables {
     "arn:aws:s3:::tabp-admin-tfplan-111111111111-ap-northeast-1-an",
     "arn:aws:s3:::tabp-admin-tfapply-111111111111-ap-northeast-1-an",
   ]
+  # sample:replace-begin
   state_key_arn  = "arn:aws:kms:ap-northeast-1:111111111111:key/00000000-0000-0000-0000-000000000000"
   output_key_arn = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-0000-0000-0000-000000000000"
   used_regions   = ["us-east-1", "eu-west-1"]
+  # sample:replace-with
+  # = state_key_arn = "arn:aws:kms:ap-northeast-1:111111111111:key/00000000-0000-0000-0000-000000000000"
+  # = used_regions  = ["us-east-1", "eu-west-1"]
+  # sample:replace-end
 }
 
 # permission set だけを、所有の tag を既定の tag に持つ provider の別名で作る（organization-baseline/ADR-0204 決定1）。

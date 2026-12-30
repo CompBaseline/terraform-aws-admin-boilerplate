@@ -239,7 +239,11 @@ locals {
       Action = "*"
       Resource = concat(
         [for b in [var.state_bucket_arn, var.plan_output_bucket_arn, var.apply_output_bucket_arn] : "${b}*"],
+        # sample:replace-begin
         [var.state_key_arn, var.output_key_arn],
+        # sample:replace-with
+        # = [var.state_key_arn],
+        # sample:replace-end
         local.ci_arn_patterns, [aws_iam_openid_connect_provider.github.arn],
         [for p in local.break_glass_arn_prefixes : "${p}*"],
       )

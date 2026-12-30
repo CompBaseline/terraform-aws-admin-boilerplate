@@ -803,6 +803,7 @@ test_violation_ec2_report_bucket_policy_unknown_on_existing_bucket if {
 	fixture.has(sprintf("[PLAN-RPE-03] p.json: %s の文書が plan で決まらないか", [ec2_bucket_policy]), messages(existing))
 }
 
+# sample:begin
 # --- 管理から外す鍵 ---
 
 # 管理から外す前の鍵と、その独立の Key Policy の forget は、宣言の組の外の policy として数えない。
@@ -819,6 +820,7 @@ test_pass_retired_key_and_policy_forget if {
 	])) == 0
 }
 
+# sample:end
 # --- 払い出しの module の3つの Bucket と Bucket Policy の組（kms_key_policy.provisioned から導く） ---
 
 svc_pre := "module.state_backend.module.service_backend[0]."

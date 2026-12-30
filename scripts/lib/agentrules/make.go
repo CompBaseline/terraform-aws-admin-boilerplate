@@ -792,7 +792,7 @@ var makeRules = []MakeRule{
 	{Target: "setup-security-tooling-access-analyzer-check", Claude: None, Entry: "sectool-access-analyzer-check", Args: ``, Reason: readSetup},
 	{Target: "setup-security-tooling-retired-regions-check", Claude: None, Entry: "sectool-retired-regions-check", Args: ``, Reason: readSetup},
 	{Target: "setup-service-handoff-check", Claude: None, Entry: "service-handoff-check", Args: `-since "$$SETUP_SINCE"`, Reason: readSetup + "。gh は secret list だけを起動する（servicehandoff.go の checkServiceHandoff）"},
-	{Target: "setup-state-backend-output-key-versions", Claude: None, Entry: "state-backend-output-key-versions", Args: `$(call SETUP_STATE_BACKEND_FLAG,REQUIRE_SWITCHED)$(if $(call literal_value,REQUIRE_SWITCHED),-require-switched)`, Reason: readSetup},
+	{Target: "setup-state-backend-output-key-versions", Claude: None, Entry: "state-backend-output-key-versions", Args: `$(call SETUP_STATE_BACKEND_FLAG,REQUIRE_SWITCHED)$(if $(call literal_value,REQUIRE_SWITCHED),-require-switched)`, Reason: readSetup}, // sample:line
 	{
 		Target: targetBootstrapCheckAccount, Claude: None, Program: "aws/bootstrap-check", Pre: bootstrapPre, Sub: "account",
 		Args: ` -project $(TF_LOCAL_PROJECT) -region "$$region" -tf-base "$(TF_BASE)"`, Reason: readBootstrapCheck,
@@ -866,7 +866,7 @@ var makeRules = []MakeRule{
 	{Target: "setup-service-handoff-set", Claude: None, Confirm: true, Entry: "service-handoff-set", Args: ``, Reason: confirmOnTerminal},
 	{Target: targetSSOLogin, Claude: None, Reason: "手元の SSO の session を作るだけで、実環境とリポジトリを変えない"},
 	{Target: "setup-starting-tree", Claude: None, Reason: "作業ツリーの中の変更（追跡しているファイルと生成物）だけで、commit せず、git で戻せる。作業ツリーに変更か追跡していないファイルが在れば始めない"},
-	{Target: "setup-state-backend-output-key-retire", Claude: None, Confirm: true, Entry: "state-backend-output-key-retire", Args: `-read-profiles "$$SETUP_READ_PROFILES" -evidence "$$SETUP_EVIDENCE"$(call SETUP_STATE_BACKEND_FLAG,APPLY)$(if $(call literal_value,APPLY), -apply)`, Reason: confirmOnTerminal},
+	{Target: "setup-state-backend-output-key-retire", Claude: None, Confirm: true, Entry: "state-backend-output-key-retire", Args: `-read-profiles "$$SETUP_READ_PROFILES" -evidence "$$SETUP_EVIDENCE"$(call SETUP_STATE_BACKEND_FLAG,APPLY)$(if $(call literal_value,APPLY), -apply)`, Reason: confirmOnTerminal}, // sample:line
 	{Target: "setup-vulnerability-reporting-apply", Claude: Ask},
 	{Target: targetWorkflowsEnable, Claude: Ask},
 	{Target: "tag-line-resume", Claude: Ask},

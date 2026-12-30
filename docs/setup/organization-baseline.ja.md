@@ -352,6 +352,7 @@ CI の plan と apply の全文は、state の鍵の Key Policy が読み手に�
 3. 終えたら、`~/.aws/config` から `[profile <名前>]` の節を消す（`aws` に節を消すコマンドは無い）。SSO から取った role の資格情報は `~/.aws/cli/cache` に残り、permission set のセッションの長さが過ぎるまで使えるので、`~/.aws/cli/cache` の file もすべて消す（ほかの profile の分は、次の呼び出しで取り直す）
 4. `aws configure list-profiles | grep -E '^[0-9]{12}_|terraform-plan-temp|org-admin-temp'` が何も出さないことを確かめる。ポータルの既定の名前（`<アカウント ID>_<permission set>`）の節が出たら、前の Access keys の写しの残りなので消す
 
+<!-- sample:begin -->
 #### 旧の出力の鍵を退役する
 
 2つの出力の Bucket を state の鍵へ寄せ、旧の出力の鍵を Terraform の state から外す変更の apply が、6つの identity root（admin・security・log-archive・dev・stg・prd）で済んだ後に行う。旧の出力の鍵は、本リポジトリの `alias/<project>-<env>-tfoutput` の6本と、払い出しの `alias/<project>-svc-<env>-tfoutput`（dev・stg・prd）の3本である。CI の role は鍵の削除を予約できないので、break-glass の role で予約する（[state-backend/ADR-0002](../../usecases/state-backend/docs/adr/0002-service-state-backend.md) 決定7、[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定18）。
@@ -415,6 +416,7 @@ CI の plan と apply の全文は、state の鍵の Key Policy が読み手に�
 
 - 6つの root: `module.state_backend.module.output_kms.aws_kms_key.this`・`module.state_backend.module.output_kms.aws_kms_key_policy.this`・`module.state_backend.module.output_kms.aws_kms_alias.this`
 - dev・stg・prd では加えて: `module.state_backend.module.service_backend[0].aws_kms_key.output`・`module.state_backend.module.service_backend[0].aws_kms_alias.output`
+<!-- sample:end -->
 
 ### 3.13 Identity Center の user が MFA を失ったとき
 

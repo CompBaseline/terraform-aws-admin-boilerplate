@@ -175,8 +175,19 @@ jobs:
             stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る検査はありません（${stage}）"; exit 0 ;;
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
+          # sample:begin
+          # 人が打つ入口は、サンプルが残る木では木を変えずに止まる。
+          if make setup-starting-tree RUNNER_MODE=host > "$RUNNER_TEMP/refusal.log" 2>&1; then echo "::error::サンプルが残る木で、開始の木を作りました"; exit 1; fi
+          grep -F 'make setup-remove-samples' "$RUNNER_TEMP/refusal.log" || { cat "$RUNNER_TEMP/refusal.log"; echo "::error::ほかの理由で止まりました"; exit 1; }
+          changed=$(git status --porcelain)
+          if [ -n "$changed" ]; then echo "$changed"; echo "::error::止まった入口が木を変えました"; exit 1; fi
+          # sample:end
           base=$(git rev-parse HEAD)
-          make setup-starting-tree RUNNER_MODE=host
+          # sample:replace-begin
+          make starting-tree-placed KEEP= RUNNER_MODE=host
+          # sample:replace-with
+          # = make setup-starting-tree RUNNER_MODE=host
+          # sample:replace-end
           git add -A
           make starting-tree-compare BASE="$base" RUNNER_MODE=host
         shell: bash
@@ -185,7 +196,11 @@ jobs:
         if: steps.tree.outputs.stage == 'complete'
         run: |
           before=$(git write-tree)
-          make setup-starting-tree RUNNER_MODE=host
+          # sample:replace-begin
+          make starting-tree-placed KEEP= RUNNER_MODE=host
+          # sample:replace-with
+          # = make setup-starting-tree RUNNER_MODE=host
+          # sample:replace-end
           git add -A
           if [ "$(git write-tree)" != "$before" ]; then git diff --cached --stat "$before"; echo "the second run changed the tree"; exit 1; fi
         shell: bash
@@ -356,7 +371,11 @@ jobs:
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
           base=$(git rev-parse HEAD)
-          make setup-starting-tree RUNNER_MODE=host
+          # sample:replace-begin
+          make starting-tree-placed KEEP= RUNNER_MODE=host
+          # sample:replace-with
+          # = make setup-starting-tree RUNNER_MODE=host
+          # sample:replace-end
           git add -A
           make starting-tree-compare BASE="$base" RUNNER_MODE=host
         shell: bash
@@ -536,7 +555,11 @@ jobs:
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
           base=$(git rev-parse HEAD)
-          make setup-starting-tree RUNNER_MODE=host
+          # sample:replace-begin
+          make starting-tree-placed KEEP= RUNNER_MODE=host
+          # sample:replace-with
+          # = make setup-starting-tree RUNNER_MODE=host
+          # sample:replace-end
           git add -A
           make starting-tree-compare BASE="$base" RUNNER_MODE=host
         shell: bash

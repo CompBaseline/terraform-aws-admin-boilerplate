@@ -15,7 +15,7 @@ import (
 	"scripts/lib/agentrules"
 	"scripts/lib/auditstage"
 	"scripts/lib/orgdecl"
-	"scripts/lib/tfoutput"
+	"scripts/lib/tfoutput" // sample:line
 	"scripts/lib/xerrors"
 
 	"github.com/stretchr/testify/assert"
@@ -75,7 +75,7 @@ func Test_entries(t *testing.T) {
 		"audit-guardduty-retire-drain-check":         {gdRootPath: auditGDRootTF},
 		"audit-guardduty-retire-removal-check":       {gdRootPath: retireRootTF([]string{"dev"})},
 		"ops-workspace-check":                        opsFiles(), "ops-subscriptions-check": opsFiles(), "ops-resubscribe": opsFiles(), "ops-us-east-1-retire": retireFiles(),
-		"state-backend-output-key-versions": okrFiles(t), "state-backend-output-key-retire": okrFiles(t),
+		"state-backend-output-key-versions": okrFiles(t), "state-backend-output-key-retire": okrFiles(t), // sample:line
 		"dns-delegation-values": dnsFiles(), "dns-signing-check": dnsFiles(), "dns-ksk-activate": dnsFiles(),
 		"dns-registrar-ns": dnsFiles(), "dns-registrar-ds": dnsFiles(),
 		"audit-vault-check":                auditFiles(auditRootTF, auditPolicyTF),
@@ -178,8 +178,6 @@ func assertEntryWrites(t *testing.T) {
 		"ops-subscriptions-check":                    nil,
 		"ops-resubscribe":                            {"chatbot update-slack-channel-configuration"},
 		"ops-us-east-1-retire":                       nil,
-		"state-backend-output-key-versions":          nil,
-		"state-backend-output-key-retire":            {"kms put-key-policy", "kms schedule-key-deletion", "kms delete-alias"},
 		"audit-vault-check":                          nil,
 		"audit-describe-key-check":                   nil,
 		"audit-writer-check":                         nil,
@@ -221,6 +219,11 @@ func assertEntryWrites(t *testing.T) {
 		"sectool-macie-members":                      {"macie2 create-member"},
 		"sectool-retired-regions-check":              nil,
 		"sectool-retired-regions-disable":            {"guardduty delete-detector", "securityhub disable-security-hub"},
+		// sample:begin
+
+		"state-backend-output-key-versions": nil,
+		"state-backend-output-key-retire":   {"kms put-key-policy", "kms schedule-key-deletion", "kms delete-alias"},
+		// sample:end
 	}
 	require.Equal(t, slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(entries)))
 
@@ -292,8 +295,11 @@ func assertEntryNamedReads(t *testing.T) {
 		"audit-guardduty-replication-backfill":       {"s3api head-object"},
 		"audit-guardduty-replication-backfill-check": {"s3api head-object"},
 		"audit-guardduty-retire-drain-check":         {"s3api head-object"},
-		"state-backend-output-key-versions":          {"s3api head-object"},
-		"state-backend-output-key-retire":            {"s3api head-object"},
+		// sample:begin
+
+		"state-backend-output-key-versions": {"s3api head-object"},
+		"state-backend-output-key-retire":   {"s3api head-object"},
+		// sample:end
 	}
 
 	for name, e := range entries {
@@ -496,6 +502,7 @@ func entryRuns() map[string]entryRun {
 
 			return f
 		}, "tabp\n", updateCall(opsUSTopicARN)},
+		// sample:begin
 		// 版が1件在る Bucket を通し、R の client が namedReads の head-object を打つことを見る。
 		"state-backend-output-key-versions": {[]string{"-usecase", testUsecase, "-profiles", okrProfiles("ro-"), "-require-switched"}, func(t *testing.T) *fakeAWS {
 			return okrWorld(t, okrSpec{})
@@ -511,6 +518,7 @@ func entryRuns() map[string]entryRun {
 
 			return okrWorld(t, okrSpec{state: state})
 		}, "tabp\n", okrDelAlias("prd", true)},
+		// sample:end
 		"ops-us-east-1-retire": {[]string{"-usecase", testUsecase, "-profiles", "dev=bg-dev"}, func(t *testing.T) *fakeAWS {
 			return retireWithProfile(retireWorld(t, retireGone(t)), "bg-dev")
 		}, "", retireGetTopic + " --profile bg-dev"},
@@ -888,6 +896,7 @@ func Test_parseArgs(t *testing.T) {
 		assert.Empty(t, o.groups)
 	})
 
+	// sample:begin
 	okrVersions := []string{"state-backend-output-key-versions", "-project", "p", "-usecase", "u", "-profiles", "dev=a"}
 	okrRetire := []string{"state-backend-output-key-retire", "-project", "p", "-usecase", "u", "-profiles", "dev=b", "-read-profiles", "dev=a", "-evidence", "e.json"}
 
@@ -941,6 +950,7 @@ func Test_parseArgs(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.msg)
 		})
 	}
+	// sample:end
 
 	bad := map[string]struct {
 		args []string
@@ -1835,11 +1845,12 @@ func assertEntryFirstCalls(t *testing.T, name string, f *fakeAWS, readsCaller ma
 		assert.Equal(t, []string{"organizations list-accounts --profile " + icOrgProfile, "organizations describe-organization --profile " + icOrgProfile,
 			"sts get-caller-identity"}, f.joined()[:3])
 	case entries[name].perProfile:
-		// 主体の確かめは、組ごとの profile の client で行う。退役の鍵の入口は、読み取りの R を先に確かめる。
 		first := map[string]string{
-			"ops-us-east-1-retire":              "sts get-caller-identity --profile bg-dev",
+			"ops-us-east-1-retire": "sts get-caller-identity --profile bg-dev",
+			// sample:begin
 			"state-backend-output-key-versions": "sts get-caller-identity" + okrRead("admin"),
 			"state-backend-output-key-retire":   "sts get-caller-identity" + okrRead("admin"),
+			// sample:end
 		}
 		assert.Equal(t, first[name], f.joined()[0])
 	case len(entries[name].writes) > 0:
@@ -1870,8 +1881,10 @@ func Test_checkProfileArgs(t *testing.T) {
 		"-project が無ければ":                 {options{region: "r"}, entry{}, nil, "-project と -region は必須です"},
 		"profile ごとの入口に -env を渡せば":       {options{project: "p", profiles: "x"}, entry{perProfile: true}, map[string]bool{"env": true}, "-region と -env を受けず"},
 		"profile ごとの入口に -profiles が無ければ": {options{project: "p"}, entry{perProfile: true}, nil, "-profiles は"},
-		"受けない入口に -read-profiles を渡せば":    {options{project: "p", region: "r"}, entry{}, map[string]bool{"read-profiles": true}, "-read-profiles は state-backend-output-key-retire にだけ渡します"},
-		"受ける入口に -evidence が無ければ":         {options{project: "p", region: "r"}, entry{evidence: true}, nil, "-evidence は state-backend-output-key-retire にだけ必ず渡します"},
+		// sample:begin
+		"受けない入口に -read-profiles を渡せば": {options{project: "p", region: "r"}, entry{}, map[string]bool{"read-profiles": true}, "-read-profiles は state-backend-output-key-retire にだけ渡します"},
+		"受ける入口に -evidence が無ければ":      {options{project: "p", region: "r"}, entry{evidence: true}, nil, "-evidence は state-backend-output-key-retire にだけ必ず渡します"},
+		// sample:end
 	} {
 		t.Run(name+"、errUsage を返す", func(t *testing.T) {
 			t.Parallel()

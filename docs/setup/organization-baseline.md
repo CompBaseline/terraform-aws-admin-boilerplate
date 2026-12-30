@@ -350,6 +350,7 @@ The `make` entries run with `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` 
 3. When done, delete the `[profile <name>]` section from `~/.aws/config` (`aws` has no command to delete a section). Role credentials obtained from SSO remain in `~/.aws/cli/cache` and are usable until the permission set's session duration passes, so delete every file in `~/.aws/cli/cache` as well (other profiles' credentials are fetched again on the next call)
 4. Confirm that `aws configure list-profiles | grep -E '^[0-9]{12}_|terraform-plan-temp|org-admin-temp'` prints nothing. If a section with the portal's default name (`<account-id>_<permission-set>`) appears, it is left over from a previous copy of Access keys; delete it
 
+<!-- sample:begin -->
 #### Retire the old output keys
 
 Perform this after the apply of the change that moves the two output Buckets onto the state key and removes the old output keys from Terraform state has finished in the six identity roots (admin, security, log-archive, dev, stg, prd). The old output keys are the six `alias/<project>-<env>-tfoutput` keys of this repository and the three provisioning `alias/<project>-svc-<env>-tfoutput` keys (dev, stg, prd). The CI role cannot schedule key deletion, so schedule it with the break-glass role ([state-backend/ADR-0002](../../usecases/state-backend/docs/adr/0002-service-state-backend.md) decision 7, [deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) decision 18).
@@ -413,6 +414,7 @@ Set `pr1_plan_result` to `pass` only when every `forget` line in that plan's lis
 
 - All six roots: `module.state_backend.module.output_kms.aws_kms_key.this`, `module.state_backend.module.output_kms.aws_kms_key_policy.this`, `module.state_backend.module.output_kms.aws_kms_alias.this`
 - Additionally for dev, stg and prd: `module.state_backend.module.service_backend[0].aws_kms_key.output`, `module.state_backend.module.service_backend[0].aws_kms_alias.output`
+<!-- sample:end -->
 
 ### 3.13 When an Identity Center user loses MFA
 
