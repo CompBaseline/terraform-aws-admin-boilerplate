@@ -20,6 +20,7 @@ const (
 	policyDeclFile   = "conftest/plan/decl.json"
 	rootDeclKey      = "root_decl"
 	managementEnv    = "admin"
+	promotionEnv     = "prd"
 )
 
 // environmentKinds は、env ごとに置く GitHub の environment の名前の、env の後ろに付く部分です。
@@ -93,16 +94,18 @@ func dropRulesets(t *tree, branches []string) error {
 	return nil
 }
 
-func editDeclarations(t *tree, members []string) error {
+func editDeclarations(t *tree, scope scope) error {
+	members := scope.gone
+
 	for _, e := range []struct {
 		file string
 		f    func(string) (string, error)
 	}{
-		{branchesFile, func(s string) (string, error) { return editBranches(s, members) }},
+		{branchesFile, func(s string) (string, error) { return editBranches(s, scope) }},
 		{checksFile, func(s string) (string, error) {
 			return dropByField(s, "plan_env", members, "checks")
 		}},
-		{environmentsFile, func(s string) (string, error) { return editEnvironments(s, members) }},
+		{environmentsFile, func(s string) (string, error) { return editEnvironments(s, scope) }},
 		{policyDeclFile, func(s string) (string, error) { return editMockRoots(s, members) }},
 		{pendingenvs.DeclFile, func(s string) (string, error) { return editRootDecl(s, members) }},
 	} {
@@ -121,9 +124,12 @@ func editDeclarations(t *tree, members []string) error {
 	return nil
 }
 
-// editEnvironments は、members の env の environment の行を外し、管理アカウントの env を立ち上げ中として名指します。env の environment の名前の行が残れば errShape です。merge を承認とする
+// editEnvironments は、外す env の environment の行を外し、残すメンバーの env が無ければ、管理アカウントの env を立ち上げ中として名指します
+// （メンバーを足し始める前に外す名指しなので、メンバーの在る木には無い）。外した env の environment の名前の行が残れば errShape です。merge を承認とする
 // env の承認の environment は、行が無いのが正しいので、外す側では数えません。
-func editEnvironments(src string, members []string) (string, error) {
+func editEnvironments(src string, s scope) (string, error) {
+	members := s.gone
+
 	out, err := dropByField(src, "name", environmentNames(members))
 	if err != nil {
 		return "", err
@@ -146,6 +152,10 @@ func editEnvironments(src string, members []string) (string, error) {
 				return "", xerrors.Wrapf(errShape, "%s の行が在ります。%s は merge を承認とするので、持たないはずです", name, env)
 			}
 		}
+	}
+
+	if len(s.kept) != 0 {
+		return out, nil
 	}
 
 	return nameBringingUp(out)
@@ -269,9 +279,9 @@ func stringField(value, field string) (string, bool, error) {
 	return s, true, nil
 }
 
-// editBranches は、メンバーの env の行を外し、昇格の起点（release_base）を管理アカウントの行へ移します。
-func editBranches(src string, members []string) (string, error) {
-	out, err := dropByField(src, "env", members, "deploy")
+// editBranches は、外す env の行を外し、昇格の起点（release_base）の prd も外すときは、起点を管理アカウントの行へ移します。
+func editBranches(src string, s scope) (string, error) {
+	out, err := dropByField(src, "env", s.gone, "deploy")
 	if err != nil {
 		return "", err
 	}
@@ -281,27 +291,47 @@ func editBranches(src string, members []string) (string, error) {
 		return "", err
 	}
 
-	if len(rows) != 1 {
-		return "", xerrors.Wrapf(errShape, "管理アカウントの行が %d 個です", len(rows))
+	admin := span{}
+	left := make([]string, 0, len(rows))
+
+	for _, r := range rows {
+		row := out[r.value:r.end]
+
+		env, _, err := stringField(row, "env")
+		if err != nil {
+			return "", err
+		}
+
+		// 起点の行は1つだけで、prd が在ればその行。
+		if strings.Contains(row, `"release_base"`) != (env == promotionEnv) {
+			return "", xerrors.Wrapf(errShape, "起点（release_base）が %s の行ではありません", promotionEnv)
+		}
+
+		if env == keptEnv {
+			admin = r
+		}
+
+		left = append(left, env)
 	}
 
-	row := out[rows[0].value:rows[0].end]
+	want := s.envs()
+	slices.Sort(want)
+	slices.Sort(left)
 
-	env, _, err := stringField(row, "env")
+	if !slices.Equal(left, want) {
+		return "", xerrors.Wrapf(errShape, "残る行の env が %s です（残すのは %s）", strings.Join(left, ", "), strings.Join(want, ", "))
+	}
+
+	if slices.Contains(want, promotionEnv) {
+		return out, nil
+	}
+
+	row, err := appendMember(out[admin.value:admin.end], `"release_base": true`)
 	if err != nil {
 		return "", err
 	}
 
-	if env != keptEnv || strings.Contains(row, `"release_base"`) {
-		return "", xerrors.Wrap(errShape, "残る行が、起点でない管理アカウントの行ではありません")
-	}
-
-	row, err = appendMember(row, `"release_base": true`)
-	if err != nil {
-		return "", err
-	}
-
-	return out[:rows[0].value] + row + out[rows[0].end:], nil
+	return out[:admin.value] + row + out[admin.end:], nil
 }
 
 // editMockRoots は、env の Policy に掛ける mock の plan の一覧から、メンバーの env の root を外します。identity root は env ごとにちょうど1つ在るはずのもの。

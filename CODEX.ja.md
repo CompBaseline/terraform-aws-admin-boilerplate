@@ -32,7 +32,7 @@ Codex CLI だけに当たる実行の詳細を置く。リポジトリの規約�
 ## 検査
 
 - 検査を手元で走らせるかは、`AGENTS.md` の *使うコマンド* が決める。全体は Pull Request の CI が判定する。
-- 静かな入口の対象を手元で走らせるときは `make codex-<target>` を使う。Codex 向けの判定をしてから `make ai-<target>` に委譲する。
+- 静かな入口の対象を手元で走らせるときは、共通の入口 `make ai-<target>` を使う。
 - push の前に `make secret-scan trufflehog-scan RUNNER_MODE=host` を走らせる。
 
 ## 秘密

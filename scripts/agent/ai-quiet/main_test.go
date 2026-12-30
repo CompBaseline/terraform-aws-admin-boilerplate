@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/agentrules"
 	"scripts/lib/xerrors"
 )
 
@@ -51,6 +52,71 @@ func (l *fakeLock) lock(path string) (func(), error) {
 	return func() { l.unlocked++ }, nil
 }
 
+func writeMakePolicy(t *testing.T, root, policy string) {
+	t.Helper()
+	path := filepath.Join(root, agentrules.MakeTargetsFile)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(policy), 0o600))
+}
+
+func Test_checkMakePolicy(t *testing.T) {
+	t.Parallel()
+
+	t.Run("リポジトリ外を指す symlink からは読まない", func(t *testing.T) {
+		t.Parallel()
+		outside := t.TempDir()
+		writeMakePolicy(t, outside, "# ai-preflight: v1\n")
+		root := t.TempDir()
+		link := filepath.Join(root, agentrules.MakeTargetsFile)
+		require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o700))
+		require.NoError(t, os.Symlink(filepath.Join(outside, agentrules.MakeTargetsFile), link))
+
+		require.ErrorIs(t, checkMakePolicy(root, "go-test", io.Discard), errMakePolicy)
+	})
+
+	t.Run("リポジトリを開けない", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, checkMakePolicy(filepath.Join(t.TempDir(), "missing"), "go-test", io.Discard), errMakePolicy)
+	})
+
+	for _, tc := range []struct {
+		name, policy, flags, message string
+		wantErr                      error
+	}{
+		{name: "別の名前は禁止に一致せず警告して続ける", policy: "# ai-preflight: v1\n# ai-forbidden: go-test-cover\n", message: "警告: make go-test はユーザーの明示的な指示を受けてから実行してください。確認済みであれば問題ありません。"},
+		{name: "警告より禁止を優先する", policy: "# ai-preflight: v1\n# ai-forbidden: go-test\n", wantErr: errForbidden, message: "禁止"},
+		{name: "dry run でも禁止する", policy: "# ai-preflight: v1\n# ai-forbidden: go-test\n", flags: "n", wantErr: errForbidden, message: "禁止"},
+		{name: "禁止一覧がない", wantErr: errMakePolicy, message: "make agent-rules-apply"},
+		{name: "生成済みの印がない", policy: "# codex-forbidden: other\n", wantErr: errMakePolicy, message: "make agent-rules-apply"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			if tc.policy != "" {
+				writeMakePolicy(t, root, tc.policy)
+			}
+			mk := &fakeMake{text: "子の出力\n"}
+			l := &fakeLock{}
+			args := []string{"-prefix", "ai-", "-log-dir", testLogDir, "-target", "go-test", "-exclude", "help"}
+			var stderr bytes.Buffer
+			err := run(args, env{make: "make", makeflags: tc.flags}, root, io.Discard, &stderr, deps{runMake: mk.run, lock: l.lock})
+
+			assert.Contains(t, stderr.String(), tc.message)
+			if tc.wantErr == nil {
+				require.NoError(t, err)
+				assert.Equal(t, 1, mk.calls)
+			} else {
+				require.ErrorIs(t, err, tc.wantErr)
+				assert.Equal(t, 2, exitCode(err))
+				assert.NotContains(t, stderr.String(), "警告:")
+				assert.Zero(t, mk.calls)
+				assert.Empty(t, l.paths)
+				assert.NoDirExists(t, filepath.Join(root, testLogDir))
+			}
+		})
+	}
+}
+
 func Test_run(t *testing.T) {
 	t.Parallel()
 
@@ -65,6 +131,7 @@ func Test_run(t *testing.T) {
 		if root == "" {
 			root = t.TempDir()
 		}
+		writeMakePolicy(t, root, "# ai-preflight: v1\n")
 		var stdout, stderr bytes.Buffer
 		err := run(args, e, root, &stdout, &stderr, deps{runMake: mk.run, lock: l.lock})
 
@@ -85,48 +152,48 @@ func Test_run(t *testing.T) {
 	t.Run("成功のときは何も出さず、ログに子の出力を全部書く", func(t *testing.T) {
 		t.Parallel()
 		mk := &fakeMake{text: "\x1b[31m所見 3 件\x1b[0m\n"}
-		r := call(t, "", args("go-test"), e, mk, &fakeLock{})
+		r := call(t, "", args("compile-fixture"), e, mk, &fakeLock{})
 
 		require.NoError(t, r.err)
 		assert.Equal(t, 0, exitCode(r.err))
 		assert.Empty(t, r.stdout)
 		assert.Empty(t, r.stderr)
-		assert.Equal(t, "\x1b[31m所見 3 件\x1b[0m\n", readLog(t, r.root, "go-test"))
+		assert.Equal(t, "\x1b[31m所見 3 件\x1b[0m\n", readLog(t, r.root, "compile-fixture"))
 		assert.Equal(t, "/usr/bin/make", mk.path)
-		assert.Equal(t, []string{"--no-print-directory", "--", "go-test"}, mk.args)
+		assert.Equal(t, []string{"--no-print-directory", "--", "compile-fixture"}, mk.args)
 	})
 
 	t.Run("ログは -log-dir に渡した置き場へ書き、失敗の1行もその場所を指す", func(t *testing.T) {
 		t.Parallel()
-		r := call(t, "", args("go-test", "-log-dir", "tmp/other"), e, &fakeMake{text: "出力\n", code: 3}, &fakeLock{})
+		r := call(t, "", args("compile-fixture", "-log-dir", "tmp/other"), e, &fakeMake{text: "出力\n", code: 3}, &fakeLock{})
 
 		require.ErrorIs(t, r.err, errChild)
-		b, err := os.ReadFile(filepath.Join(r.root, "tmp", "other", "go-test.txt"))
+		b, err := os.ReadFile(filepath.Join(r.root, "tmp", "other", "compile-fixture.txt"))
 		require.NoError(t, err)
 		assert.Equal(t, "出力\n", string(b))
 		assert.NoDirExists(t, filepath.Join(r.root, testLogDir))
-		assert.Equal(t, "make go-test が exit 3 で失敗しました。ログ: tmp/other/go-test.txt\n", r.stderr)
+		assert.Equal(t, "make compile-fixture が exit 3 で失敗しました。ログ: tmp/other/compile-fixture.txt\n", r.stderr)
 	})
 
 	t.Run("ロックは target ごとにログと別の置き場で取り、終われば外す", func(t *testing.T) {
 		t.Parallel()
 		l := &fakeLock{}
-		r := call(t, "", args("go-test"), e, &fakeMake{}, l)
+		r := call(t, "", args("compile-fixture"), e, &fakeMake{}, l)
 
 		require.NoError(t, r.err)
-		assert.Equal(t, []string{filepath.Join(r.root, lockDir, "go-test.lock")}, l.paths)
+		assert.Equal(t, []string{filepath.Join(r.root, lockDir, "compile-fixture.lock")}, l.paths)
 		assert.Equal(t, 1, l.unlocked)
 	})
 
 	t.Run("子が落ちたら、ログの場所と子の終了コードを1行出し、errChild でその終了コードを運ぶ", func(t *testing.T) {
 		t.Parallel()
 		l := &fakeLock{}
-		r := call(t, "", args("go-test"), e, &fakeMake{text: "失敗の詳細\n", code: 3}, l)
+		r := call(t, "", args("compile-fixture"), e, &fakeMake{text: "失敗の詳細\n", code: 3}, l)
 
 		require.ErrorIs(t, r.err, errChild)
 		assert.Equal(t, 3, exitCode(r.err))
-		assert.Equal(t, "make go-test が exit 3 で失敗しました。ログ: tmp/ai-logs/go-test.txt\n", r.stderr)
-		assert.Equal(t, "失敗の詳細\n", readLog(t, r.root, "go-test"))
+		assert.Equal(t, "make compile-fixture が exit 3 で失敗しました。ログ: tmp/ai-logs/compile-fixture.txt\n", r.stderr)
+		assert.Equal(t, "失敗の詳細\n", readLog(t, r.root, "compile-fixture"))
 		assert.Equal(t, 1, l.unlocked, "落ちてもロックを外す")
 	})
 
@@ -134,13 +201,13 @@ func Test_run(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(root, testLogDir), 0o700))
-		require.NoError(t, os.WriteFile(filepath.Join(root, testLogDir, "go-test.txt"), []byte("前回の長い出力\n"), 0o644)) //nolint:gosec // G306: 前回の実行が緩い権限で残した形を作る
+		require.NoError(t, os.WriteFile(filepath.Join(root, testLogDir, "compile-fixture.txt"), []byte("前回の長い出力\n"), 0o644)) //nolint:gosec // G306: 前回の実行が緩い権限で残した形を作る
 
-		r := call(t, root, args("go-test"), e, &fakeMake{text: "今回\n"}, &fakeLock{})
+		r := call(t, root, args("compile-fixture"), e, &fakeMake{text: "今回\n"}, &fakeLock{})
 
 		require.NoError(t, r.err)
-		assert.Equal(t, "今回\n", readLog(t, root, "go-test"))
-		info, err := os.Stat(filepath.Join(root, testLogDir, "go-test.txt"))
+		assert.Equal(t, "今回\n", readLog(t, root, "compile-fixture"))
+		info, err := os.Stat(filepath.Join(root, testLogDir, "compile-fixture.txt"))
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 	})
@@ -149,19 +216,19 @@ func Test_run(t *testing.T) {
 		t.Parallel()
 		mk := &fakeMake{text: "echo plan\n"}
 		l := &fakeLock{}
-		r := call(t, "", args("go-test"), env{make: "make", makeflags: "n"}, mk, l)
+		r := call(t, "", args("compile-fixture"), env{make: "make", makeflags: "n"}, mk, l)
 
 		require.NoError(t, r.err)
 		assert.Equal(t, "echo plan\n", r.stdout)
 		assert.Empty(t, r.stderr)
-		assert.Equal(t, []string{"--no-print-directory", "--", "go-test"}, mk.args)
+		assert.Equal(t, []string{"--no-print-directory", "--", "compile-fixture"}, mk.args)
 		assert.NoDirExists(t, filepath.Join(r.root, testLogDir))
 		assert.Empty(t, l.paths)
 	})
 
 	t.Run("dry-run で子が落ちたら、失敗の1行を出さずに子の終了コードを運ぶ", func(t *testing.T) {
 		t.Parallel()
-		r := call(t, "", args("go-test"), env{make: "make", makeflags: "n"}, &fakeMake{code: 2}, &fakeLock{})
+		r := call(t, "", args("compile-fixture"), env{make: "make", makeflags: "n"}, &fakeMake{code: 2}, &fakeLock{})
 
 		require.ErrorIs(t, r.err, errChild)
 		assert.Equal(t, 2, exitCode(r.err))
@@ -170,7 +237,7 @@ func Test_run(t *testing.T) {
 
 	t.Run("dry-run でも make を起動できなければ errTool で、ログを作らない", func(t *testing.T) {
 		t.Parallel()
-		r := call(t, "", args("go-test"), env{make: "make", makeflags: "n"}, &fakeMake{err: xerrors.Wrapf(errTool, "無い")}, &fakeLock{})
+		r := call(t, "", args("compile-fixture"), env{make: "make", makeflags: "n"}, &fakeMake{err: xerrors.Wrapf(errTool, "無い")}, &fakeLock{})
 
 		require.ErrorIs(t, r.err, errTool)
 		assert.Equal(t, 2, exitCode(r.err))
@@ -188,22 +255,22 @@ func Test_run(t *testing.T) {
 		}{
 			{name: "対象外の名前", args: args("base-branch", "-exclude", "help base-branch"), e: e, want: errExcluded, wantMsg: "make ai-base-branch: "},
 			{name: "パターンの対象外", args: args("gate-go", "-exclude", "gate-%"), e: e, want: errExcluded, wantMsg: "make ai-gate-go: "},
-			{name: "対象外が空", args: args("go-test", "-exclude", " "), e: e, want: errUsage, wantMsg: "-exclude が空"},
-			{name: "対象外を渡さない", args: []string{"-prefix", "ai-", "-log-dir", testLogDir, "-target", "go-test"}, e: e, want: errUsage, wantMsg: "-exclude が空"},
-			{name: "ログの置き場を渡さない", args: []string{"-prefix", "ai-", "-target", "go-test", "-exclude", "help"}, e: e, want: errUsage, wantMsg: "-log-dir は"},
-			{name: "ログの置き場が tmp の外", args: args("go-test", "-log-dir", "logs"), e: e, want: errUsage, wantMsg: "-log-dir は"},
-			{name: "ログの置き場が上へ出る", args: args("go-test", "-log-dir", "tmp/../x"), e: e, want: errUsage, wantMsg: "-log-dir は"},
-			{name: "ログの置き場が tmp そのもの", args: args("go-test", "-log-dir", "tmp"), e: e, want: errUsage, wantMsg: "-log-dir は"},
-			{name: "ログの置き場が tmp と接頭辞を共有する兄弟", args: args("go-test", "-log-dir", "tmpx/ai-logs"), e: e, want: errUsage, wantMsg: "-log-dir は"},
-			{name: "ログの置き場が絶対パス", args: args("go-test", "-log-dir", "/tmp/ai"), e: e, want: errUsage, wantMsg: "-log-dir は"},
-			{name: "接頭辞を重ねた名前", args: args("ai-go-test"), e: e, want: errName, wantMsg: `"ai-go-test"`},
+			{name: "対象外が空", args: args("compile-fixture", "-exclude", " "), e: e, want: errUsage, wantMsg: "-exclude が空"},
+			{name: "対象外を渡さない", args: []string{"-prefix", "ai-", "-log-dir", testLogDir, "-target", "compile-fixture"}, e: e, want: errUsage, wantMsg: "-exclude が空"},
+			{name: "ログの置き場を渡さない", args: []string{"-prefix", "ai-", "-target", "compile-fixture", "-exclude", "help"}, e: e, want: errUsage, wantMsg: "-log-dir は"},
+			{name: "ログの置き場が tmp の外", args: args("compile-fixture", "-log-dir", "logs"), e: e, want: errUsage, wantMsg: "-log-dir は"},
+			{name: "ログの置き場が上へ出る", args: args("compile-fixture", "-log-dir", "tmp/../x"), e: e, want: errUsage, wantMsg: "-log-dir は"},
+			{name: "ログの置き場が tmp そのもの", args: args("compile-fixture", "-log-dir", "tmp"), e: e, want: errUsage, wantMsg: "-log-dir は"},
+			{name: "ログの置き場が tmp と接頭辞を共有する兄弟", args: args("compile-fixture", "-log-dir", "tmpx/ai-logs"), e: e, want: errUsage, wantMsg: "-log-dir は"},
+			{name: "ログの置き場が絶対パス", args: args("compile-fixture", "-log-dir", "/tmp/ai"), e: e, want: errUsage, wantMsg: "-log-dir は"},
+			{name: "接頭辞を重ねた名前", args: args("ai-compile-fixture"), e: e, want: errName, wantMsg: `"ai-compile-fixture"`},
 			{name: "空白を含む名前", args: args("lint apply-x"), e: e, want: errName, wantMsg: `"lint apply-x"`},
 			{name: "空の名前", args: args(""), e: e, want: errName, wantMsg: `""`},
-			{name: "MAKE が空", args: args("go-test"), e: env{}, want: errNoMake, wantMsg: "make ai-go-test: "},
+			{name: "MAKE が空", args: args("compile-fixture"), e: env{}, want: errNoMake, wantMsg: "make ai-compile-fixture: "},
 			{name: "知らない flag", args: []string{"-x"}, e: e, want: errUsage, wantMsg: "使い方"},
-			{name: "余った引数", args: args("go-test", "extra"), e: e, want: errUsage, wantMsg: "使い方"},
-			{name: "接頭辞が無い", args: []string{"-log-dir", testLogDir, "-target", "go-test", "-exclude", "help"}, e: e, want: errUsage, wantMsg: "使い方"},
-			{name: "接頭辞の形でない", args: []string{"-prefix", "ai", "-log-dir", testLogDir, "-target", "go-test", "-exclude", "help"}, e: e, want: errUsage, wantMsg: "使い方"},
+			{name: "余った引数", args: args("compile-fixture", "extra"), e: e, want: errUsage, wantMsg: "使い方"},
+			{name: "接頭辞が無い", args: []string{"-log-dir", testLogDir, "-target", "compile-fixture", "-exclude", "help"}, e: e, want: errUsage, wantMsg: "使い方"},
+			{name: "接頭辞の形でない", args: []string{"-prefix", "ai", "-log-dir", testLogDir, "-target", "compile-fixture", "-exclude", "help"}, e: e, want: errUsage, wantMsg: "使い方"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -231,11 +298,11 @@ func Test_run(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				mk := &fakeMake{}
-				r := call(t, "", args("go-test"), e, mk, &fakeLock{err: lockErr})
+				r := call(t, "", args("compile-fixture"), e, mk, &fakeLock{err: lockErr})
 
 				require.ErrorIs(t, r.err, lockErr)
 				assert.Equal(t, 2, exitCode(r.err))
-				assert.Contains(t, r.stderr, "make ai-go-test: ")
+				assert.Contains(t, r.stderr, "make ai-compile-fixture: ")
 				assert.Equal(t, 0, mk.calls)
 			})
 		}
@@ -245,11 +312,11 @@ func Test_run(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		require.NoError(t, os.MkdirAll(filepath.Join(root, testLogDir), 0o700))
-		require.NoError(t, os.WriteFile(filepath.Join(root, testLogDir, "go-test.txt"), []byte("先の実行の出力\n"), 0o600))
-		r := call(t, root, args("go-test"), e, &fakeMake{text: "後の出力\n"}, &fakeLock{err: errBusy})
+		require.NoError(t, os.WriteFile(filepath.Join(root, testLogDir, "compile-fixture.txt"), []byte("先の実行の出力\n"), 0o600))
+		r := call(t, root, args("compile-fixture"), e, &fakeMake{text: "後の出力\n"}, &fakeLock{err: errBusy})
 
 		require.ErrorIs(t, r.err, errBusy)
-		assert.Equal(t, "先の実行の出力\n", readLog(t, root, "go-test"))
+		assert.Equal(t, "先の実行の出力\n", readLog(t, root, "compile-fixture"))
 	})
 
 	t.Run("接頭辞は渡されたものを使い、それを重ねた名前を拒む", func(t *testing.T) {
@@ -265,13 +332,13 @@ func Test_run(t *testing.T) {
 	t.Run("ログを開けないときは、子の失敗ではなく errLog で、子を起動しない", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
-		require.NoError(t, os.MkdirAll(filepath.Join(root, testLogDir, "go-test.txt"), 0o700))
+		require.NoError(t, os.MkdirAll(filepath.Join(root, testLogDir, "compile-fixture.txt"), 0o700))
 		mk := &fakeMake{}
-		r := call(t, root, args("go-test"), e, mk, &fakeLock{})
+		r := call(t, root, args("compile-fixture"), e, mk, &fakeLock{})
 
 		require.ErrorIs(t, r.err, errLog)
 		require.NotErrorIs(t, r.err, errChild)
-		assert.Contains(t, r.stderr, "tmp/ai-logs/go-test.txt")
+		assert.Contains(t, r.stderr, "tmp/ai-logs/compile-fixture.txt")
 		assert.Equal(t, 0, mk.calls)
 	})
 
@@ -281,9 +348,9 @@ func Test_run(t *testing.T) {
 		outside := filepath.Join(t.TempDir(), "outside.txt")
 		require.NoError(t, os.WriteFile(outside, []byte("守る中身\n"), 0o600))
 		require.NoError(t, os.MkdirAll(filepath.Join(root, testLogDir), 0o700))
-		require.NoError(t, os.Symlink(outside, filepath.Join(root, testLogDir, "go-test.txt")))
+		require.NoError(t, os.Symlink(outside, filepath.Join(root, testLogDir, "compile-fixture.txt")))
 		mk := &fakeMake{text: "上書き\n"}
-		r := call(t, root, args("go-test"), e, mk, &fakeLock{})
+		r := call(t, root, args("compile-fixture"), e, mk, &fakeLock{})
 
 		require.ErrorIs(t, r.err, errLog)
 		assert.Equal(t, 0, mk.calls)
@@ -302,7 +369,7 @@ func Test_run(t *testing.T) {
 				require.NoError(t, os.MkdirAll(filepath.Join(root, "tmp"), 0o700))
 				require.NoError(t, os.Symlink(outside, filepath.Join(root, dir)))
 				mk := &fakeMake{text: "x\n"}
-				r := call(t, root, args("go-test"), e, mk, &fakeLock{})
+				r := call(t, root, args("compile-fixture"), e, mk, &fakeLock{})
 
 				require.ErrorIs(t, r.err, errLog)
 				assert.Equal(t, 0, mk.calls)
@@ -318,7 +385,7 @@ func Test_run(t *testing.T) {
 		root := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(root, "tmp"), nil, 0o600))
 		mk := &fakeMake{}
-		r := call(t, root, args("go-test"), e, mk, &fakeLock{})
+		r := call(t, root, args("compile-fixture"), e, mk, &fakeLock{})
 
 		require.ErrorIs(t, r.err, errLog)
 		assert.Equal(t, 0, mk.calls)
@@ -326,7 +393,7 @@ func Test_run(t *testing.T) {
 
 	t.Run("make を起動できないときは errTool で、失敗の1行を出さない", func(t *testing.T) {
 		t.Parallel()
-		r := call(t, "", args("go-test"), e, &fakeMake{err: xerrors.Wrapf(errTool, "無い")}, &fakeLock{})
+		r := call(t, "", args("compile-fixture"), e, &fakeMake{err: xerrors.Wrapf(errTool, "無い")}, &fakeLock{})
 
 		require.ErrorIs(t, r.err, errTool)
 		assert.Equal(t, 2, exitCode(r.err))
@@ -430,7 +497,7 @@ func Test_checkTarget(t *testing.T) {
 		{name: "点と下線と +", in: "a.b_c+d", ok: true},
 		{name: "空", in: ""},
 		{name: "先頭の -（make の option になる）", in: "-k"},
-		{name: "接頭辞を重ねる", in: "ai-go-test"},
+		{name: "接頭辞を重ねる", in: "ai-compile-fixture"},
 		{name: "/ を含む", in: "check-set-passed/x"},
 		{name: "= を含む（変数の代入になる）", in: "A=b"},
 		{name: "空白を含む（2つの target に分かれる）", in: "lint apply-x"},

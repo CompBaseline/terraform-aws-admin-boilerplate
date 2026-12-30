@@ -109,7 +109,7 @@ func treeMakeRules(t *testing.T) []CodexRule {
 	require.NoError(t, err)
 	forbidden, err := ForbiddenTargets(info)
 	require.NoError(t, err)
-	rules, err := ParseCodexRules(RenderMakeTargets(forbidden, info.Prefix))
+	rules, err := ParseCodexRules(RenderMakeTargets(forbidden, info.Prefix, nil))
 	require.NoError(t, err)
 
 	return rules

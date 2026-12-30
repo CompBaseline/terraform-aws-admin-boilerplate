@@ -1211,7 +1211,7 @@ func checkMakeRulesReadSetup(t *testing.T) {
 // 本体の一覧から作らない。
 var wantFreeTargets = []string{
 	"setup-account-baseline-default-vpc-check", "setup-aws-login", "setup-bootstrap-admin-identity-plan", "setup-gh-login",
-	"setup-labels-create", "setup-organization-baseline-ec2-report", "setup-organization-baseline-ec2-report-cancel",
+	"setup-labels-create", "setup-member-tree", "setup-organization-baseline-ec2-report", "setup-organization-baseline-ec2-report-cancel",
 	// remover:begin
 	"setup-remove-all",
 	// doc-language:begin

@@ -832,6 +832,7 @@ var makeRules = []MakeRule{
 	{Target: targetHostToolsInstall, Claude: Ask},
 	{Target: "setup-labels-create", Claude: None, Reason: "宣言どおりのラベルを足すだけで、消さない。足したラベルは宣言から作り直せる"},
 	{Target: "setup-labels-delete-all", Claude: Ask},
+	{Target: "setup-member-tree", Claude: None, Reason: "作業ツリーの中の変更（追跡しているファイル）だけで、commit せず、git で戻せる。作業ツリーに変更か追跡していないファイルが在れば始めない"},
 	{Target: "setup-ops-ledger-env-secrets", Claude: None, Confirm: true, Entry: "ops-ledger-env-secrets", Args: `-environments "$$SETUP_ENVIRONMENTS" -repo "$$SETUP_REPO"$(if $(REPLACE),$(if $(filter 1,$(REPLACE)), -replace,$(error REPLACE は 1 のときだけ効きます)))`, Reason: confirmOnTerminal},
 	{Target: "setup-ops-notification-resubscribe", Claude: None, Confirm: true, Entry: "ops-resubscribe", Args: `-usecase "$(SETUP_OPS_USECASE)"`, Reason: confirmOnTerminal},
 	{Target: "setup-ops-notification-us-east-1-retire", Claude: Ask},

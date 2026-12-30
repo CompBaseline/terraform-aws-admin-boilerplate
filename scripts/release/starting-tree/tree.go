@@ -24,6 +24,7 @@ type tree struct {
 	tracked map[string]bool
 	edits   map[string]string
 	removed map[string]bool
+	created map[string]string
 }
 
 // openTree は、作業ツリーに変更も追跡していないファイルも無いことを確かめて木を開きます。在ると、失敗した後に戻せません。後の作り直しは、
@@ -48,7 +49,7 @@ func trackedTree(root string, git gitFunc) (*tree, error) {
 		return nil, err
 	}
 
-	t := &tree{root: root, git: git, tracked: map[string]bool{}, edits: map[string]string{}, removed: map[string]bool{}}
+	t := &tree{root: root, git: git, tracked: map[string]bool{}, edits: map[string]string{}, removed: map[string]bool{}, created: map[string]string{}}
 	for _, f := range split0(out) {
 		t.tracked[f] = true
 	}
@@ -164,6 +165,19 @@ func (t *tree) edit(file string, f func(string) (string, error)) error {
 	return nil
 }
 
+// create は、木に無い file を足します。追跡していなくても、置き先に何か在れば errShape です。
+func (t *tree) create(file, body string) error {
+	if _, err := os.Lstat(filepath.Join(t.root, file)); err == nil || t.tracked[file] {
+		return xerrors.Wrapf(errShape, "足す %s が既に在ります", file)
+	} else if !os.IsNotExist(err) {
+		return xerrors.Wrap(err, file)
+	}
+
+	t.created[file] = body
+
+	return nil
+}
+
 func (t *tree) remove(file string) error {
 	if !t.tracked[file] || t.removed[file] {
 		return xerrors.Wrapf(errShape, "消す %s がありません", file)
@@ -214,11 +228,28 @@ func (t *tree) report(w io.Writer) {
 		_, _ = fmt.Fprintln(w, "変える: "+f)
 	}
 
-	_, _ = fmt.Fprintf(w, "合計: 消す %d 件、変える %d 件\n", len(t.removed), len(t.edits))
+	for _, f := range slices.Sorted(maps.Keys(t.created)) {
+		_, _ = fmt.Fprintln(w, "足す:   "+f)
+	}
+
+	_, _ = fmt.Fprintf(w, "合計: 消す %d 件、変える %d 件、足す %d 件\n", len(t.removed), len(t.edits), len(t.created))
 }
 
-func (t *tree) write() error {
+// write は、決めた変更を作業ツリーへ書きます。失敗したら、足したファイルを消そうとします（残ったものは git restore では消えない）。
+func (t *tree) write() (err error) {
+	defer func() {
+		if err != nil {
+			for f := range t.created {
+				_ = os.Remove(filepath.Join(t.root, f))
+			}
+		}
+	}()
+
 	changes := map[string]string{}
+	for f, s := range t.created {
+		changes[filepath.Join(t.root, f)] = s
+	}
+
 	for f, s := range t.edits {
 		changes[filepath.Join(t.root, f)] = s
 	}
