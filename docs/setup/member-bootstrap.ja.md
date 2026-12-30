@@ -65,6 +65,8 @@
 
 ### 3.3 メンバーアカウントの identity root への取り込み
 
+env の root がまだ無い木に足すときは、`make setup-member-tree ENV=<env> STAGE=3` がこの Pull Request の変更を作る。`env/<env>/identity` と `env/<env>` と、それを動かす workflow を、この節が求める形（`import_bootstrap` は `true`、サービスの基盤への払い出しは無し）で足す。先に確かめることを出し、`CONFIRMED=1` を付けたときだけ変更を作る。
+
 `env/<env>/identity` を足す Pull Request の CI の `plan-<env>-identity` が、取り込み（import）だけを示すことを確かめる。add と destroy は0、update は state の鍵（`module.state_backend.module.kms.aws_kms_key.this`）の1件だけである
 import が読み戻さない属性（`deletion_window_in_days` と `bypass_policy_lockout_safety_check`）を state に書くだけで、API を呼ばない（AWS Provider の source で確かめた見込み）。そのほかの update が出たら、merge せず原因を調べる。件数と address を Pull Request に書く（読み方は [bootstrap 手順書](bootstrap.md#read-the-plan-of-a-promotion-pull-request) の「昇格の Pull Request の plan を読む」）。add が1件でもあれば merge しない。とくに鍵の取り込みが欠けると、新しい鍵ができる。CI の段 `ci-bootstrap-close` が次を機械で止める（[ADR-0604](../adr/0604-state-split-by-apply-role.md) 決定6）。管理アカウントの `plan-admin-identity` は、管理アカウントの state のそのメンバーの構成物が `env/<env>/identity` の `import` block に書かれていなければ落ちる（resource の block の単位。`for_each` の import の instance の一部の欠けは見ない）。メンバーの identity root の plan と apply の入口は、state が構成物を1件も持たない間（取り込みの前）、作成か削除を含む plan で落ちる。取り込みの apply が途中で落ちて state が構成物の一部を持つと、残りの作成はこれでは止まらない。この件数の確認は、それらが見ない update の中身を読むために行う。
 
@@ -76,7 +78,7 @@ import が読み戻さない属性（`deletion_window_in_days` と `bypass_polic
 
 1. リポジトリの管理者が `make setup-branch-protection-apply` で、`<branch>` の ruleset に `plan-<env>-identity` を足す。実態の承認者数を手で下げているなら、適用の後に下げ直す（[`.github/settings/README.md`](../../.github/settings/README.md) の「実態の承認者数だけを下げる」）
 2. `make repo-settings-drift` で、宣言と実態に承認者数の例外（同じ節）のほかにずれが無いことを確かめ、その出力を昇格の Pull Request に書く
-3. release から `<branch>` への昇格の Pull Request で、`plan-<env>-identity` が上と同じ件数を示すことを確かめてから merge する。merge の後の `apply-<env>-identity` の job が成功したことを確かめる
+3. release から `<branch>` への昇格の Pull Request で、`plan-<env>-identity` が上と同じ件数を示すことを確かめてから merge する。merge の後の `apply-<env>-identity` の job が成功したことを確かめる。その Pull Request が `env/<env>` も足したなら、1回の昇格が両方の root を当てるので、`apply-<env>-identity` と `apply-<env>-workload` がこの順に成功したことを確かめる
 4. 次の Pull Request の CI の `plan-<env>-identity` が変更なしを示すことを確かめ、Pull Request に書く。立ち上げを閉じる Pull Request の CI も同じことを求める（3.4）
 5. lock の解除を一度試す。[bootstrap 手順書](bootstrap.md#prepare-and-try-lock-release) の段5 の手順6 と同じ順で行い、`admin` を `<env>` に、workflow を `terraform-lock-hold-<env>.yaml`・`terraform-unlock-<env>.yaml`・`terraform-apply-<env>.yaml` に、job を `hold-<env>-identity`・`unlock-<env>-identity` に読み替える。run の URL を、立ち上げを閉じる Pull Request に書く
    1. `gh run list --workflow terraform-apply-<env>.yaml --branch <branch> --limit 5` で、走っている apply の run と待っている run が無いことを確かめる

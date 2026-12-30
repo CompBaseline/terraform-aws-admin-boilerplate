@@ -175,21 +175,23 @@ Security の道具、Policy Test である。完成の木でなければ作る�
 plan への Policy の適用を走らせる。その後に値を戻し、入れる前の木と同じでなければ step が落ち、plan への Policy の適用をもう一度走らせる。
 この Policy は `plan.env_*` の package である。root の実物の plan で実行者を判定する `PLAN-SBW-13` と `PLAN-KMS-17` は、ここでは Rego のテストだけが見る。
 
-job `member-declarations` と `member-policy` は、`make setup-member-tree` が作る段の木を検査する。段1 はメンバーの env 1つのアカウントを開き、段2 はその土台とデプロイブランチの宣言を足す。
+job `member-declarations` と `member-policy` は、`make setup-member-tree` が作る段の木を検査する。段1 はメンバーの env 1つのアカウントを開き、段2 はその土台とデプロイブランチの宣言を足し、段3 はその2つの root と、それを動かす CI を足す。
 1回の実行でどの木を作るかは、job `member-rows` が、`starting-tree-check` に1つだけ在る一覧から決める（`make starting-tree-rows`）。Pull Request では、一番後の段の、最初の env（`log-archive`）と最後の env（`prd`）だけを走らせる。`workflow_dispatch` はすべての行を走らせる。`member-rows` は、その実行で
 見ていない行を出す。知らない起動のときと、その2つの行のどちらかが無いときは、何も見ずに終わるのではなく落ちる。
 段1 の行が在る env は2つで、最初の `log-archive` を開始の木で、`prd` を `log-archive`・`dev`・`stg` を置き終えた木で見る。それぞれ `make starting-tree-placed` で入力の木を作り、
 runner の中だけで commit し、変わった行が、その env の段1 の行と一字一句同じでなければ落ちる。`member-declarations` は `declarations` と同じ検査と Go のテストを走らせ、`member-policy` は
 `env/admin/identity` の `terraform validate`・`terraform test`・plan の期待値との照合と、置き終えたすべての identity root と、`conftest/plan/decl.json` の `env_mock_roots` に在る workload root の plan への Policy の適用を走らせる。
 段2 の行は、5つのメンバーの env のすべてに在る。それぞれ、先の env を置き終えた木に、同じ env の段1 の後で作る。変わったファイルと消えた行が、workflow の一覧とちょうど同じでなければ、`member-declarations` が落ちる。足した行は、ほかの検査が見る。
-Rego のテストは、段2 のすべての木と、段1 の `prd` の木で走らせる（`make tf-policy`）。メンバーの env の行を持つ `decl.json` でこれを走らせる job が、ほかに無いためである。段1 の `log-archive` の木は、これを除いた `make tf-policy-eval` を走らせる。段1 は `conftest/` の下を何も変えず、
+段3 の行も、5つのメンバーの env のすべてに在る。同じ env の段1 と段2 と、`creating` を外す変更の後で作る。5つの env の root が揃う木は `prd` のものだけで、揃っていないか、`pending_envs` に残るのが `prd` だけでなければ、step が落ちる。`member-declarations` は、それぞれの木を、完成の木と、段3 の直前の木に照らす（`make starting-tree-compare-placed`）。`member-policy` は、その env の2つの root の `terraform validate`・`terraform test`・TFLint も走らせる。
+`dev` の行は、管理のリポジトリの値を替えた木から始める。値が同じ間は、誤ったリポジトリを信頼する root も正しく見えるためである。root への Security の道具も、この行だけが走らせる。払い出しを始めていない root はほかのどの木にも無く、その形は env に依らないためである。
+Rego のテストは、段2 と段3 のすべての木と、段1 の `prd` の木で走らせる（`make tf-policy`）。メンバーの env の行を持つ `decl.json` でこれを走らせる job が、ほかに無いためである。段1 の `log-archive` の木は、これを除いた `make tf-policy-eval` を走らせる。段1 は `conftest/` の下を何も変えず、
 変わったファイルの照合がそれを守り、開始の木では job `policy` がこれを走らせる。そこの `decl.json` は `bootstrap_executor_user_name` の名前の1行だけが違うので、この木で名前が無いときだけ落ちる Rego のテストには気づけない。
 
 `starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが4つある。
 
-- **Pull Request では、すべての木を見ない。** 段1 で止めた木の検査だけ、または `security`・`dev`・`stg` だけに出る誤りは、そこでは通る（段1 が変える行は、段2 へ進む途中で照らす）。この workflow が走った Pull Request を merge する前と、リリースのタグの前に、最後の head で `gh workflow run starting-tree.yaml --ref <branch>` を1回起動し、その run（`event` が `workflow_dispatch` で、`headSha` がその head のもの）が成功するまで先へ進まない。`--ref` はこのリポジトリの ref を名指すので、fork からの Pull Request では、変更を読んだ後に、その head をここへブランチとして push する
+- **Pull Request では、すべての木を見ない。** 段1 か段2 で止めた木の検査だけ、または `security`・`dev`・`stg` だけに出る誤りは、そこでは通る（段1 と段2 が変えるものは、段3 へ進む途中で照らす）。この workflow が走った Pull Request を merge する前と、リリースのタグの前に、最後の head で `gh workflow run starting-tree.yaml --ref <branch>` を1回起動し、その run（`event` が `workflow_dispatch` で、`headSha` がその head のもの）が成功するまで先へ進まない。`--ref` はこのリポジトリの ref を名指すので、fork からの Pull Request では、変更を読んだ後に、その head をここへブランチとして push する
 - **merge を止めない。** これが走った Pull Request は、最後の head で完了して成功するまで merge しない。`make ci-verdict` はこれを読まないので、別に見る
-- **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`conftest/plan/decl.json` の実物の値を読む Rego のテストも同じで、そこでは通り、次にこれが走ったときに落ちる。段2 が完成の木から写すファイル（`deploy-gate-<env>.yaml`、ruleset、`branches.json`、`environments.json`、`egress.toml`）の変更も同じである。道具の知らない形なら、道具は何も書かずに止まる。ただし ruleset はそのまま写すので、生成物の作り直しで初めて落ちる。`workflow_dispatch` なら、どの ref でも走らせられる
+- **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`conftest/plan/decl.json` の実物の値を読む Rego のテストも同じで、そこでは通り、次にこれが走ったときに落ちる。段2 か段3 が完成の木から写し、`checks.json` に無いファイル（env ごとの workflow、workload root、ruleset、`branches.json`、`environments.json`、`egress.toml`）の変更も同じである。道具の知らない形なら、道具は何も書かずに止まる。ただし ruleset はそのまま写すので、生成物の作り直しで初めて落ちる。`workflow_dispatch` なら、どの ref でも走らせられる
 - **値を入れていない開始の木では、Rego のテストを走らせない。** 走るのは、値を入れた開始の木と、値の無い完成の木である
 
 ### デプロイブランチへの経路
