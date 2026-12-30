@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -394,11 +395,18 @@ func Test_scanComments(t *testing.T) {
 
 	t.Run("件数の食い違い、step、job の順に所見を返し、YAML の件数を数える", func(t *testing.T) {
 		t.Parallel()
-		findings, n := scanComments("a.yaml", job, jobNodes(src))
+		nodes := jobNodes(src)
+		steps := commentSteps(mapValue(nodes, "a"))
+		require.Len(t, steps, 2)
+		first, second := checkCommentStep("a.yaml", "a", steps[0]), checkCommentStep("a.yaml", "a", steps[1])
+		require.NotEmpty(t, first)
+		require.NotEqual(t, first, second)
+
+		findings, n := scanComments("a.yaml", job, nodes)
 		assert.Equal(t, 2, n)
-		require.Greater(t, len(findings), 2)
+		require.NotEmpty(t, findings)
 		assert.Contains(t, findings[0].Message, "行では 1 件、YAML では 2 件")
-		assert.Equal(t, checkCommentJob("a.yaml", job, jobNodes(src)), findings[len(findings)-1:])
+		assert.Equal(t, slices.Concat(first, second, checkCommentJob("a.yaml", job, nodes)), findings[1:])
 	})
 
 	t.Run("YAML として読めなければ、行の件数だけを返す", func(t *testing.T) {

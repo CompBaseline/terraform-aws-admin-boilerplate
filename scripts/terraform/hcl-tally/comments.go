@@ -35,7 +35,7 @@ type hclStep struct {
 var heredocHead = regexp.MustCompile(`^<<-?([\p{L}\p{Nl}_\x{1885}\x{1886}\x{2118}\x{212E}\x{309B}\x{309C}]` +
 	`[\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Decimal_Number}\p{Pc}\x{2118}\x{212E}\x{309B}\x{309C}\x{B7}\x{387}\x{1369}-\x{1371}\x{19DA}-]*)\r?\n`)
 
-// stripComments は、HCL のコメントを除き、文字列とヒアドキュメントの本文にあるコメント記号は残します。
+// stripComments は、HCL のコメントを除き、文字列とヒアドキュメントの字面の部分にあるコメント記号は残します。補間の中は式として読みます。
 //
 // 閉じた行頭のブロックコメントは直後のスペースとタブごと除き、ほかのブロックコメントは中の改行も含めて空白1つに置き換えます。
 // 独立した読み取りで数える理由は scripts/README.md の hcl-tally の項にあります。

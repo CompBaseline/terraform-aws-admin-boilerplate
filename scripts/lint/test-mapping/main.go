@@ -326,7 +326,7 @@ func receiverName(recv *ast.FieldList) (string, bool) {
 // 同じ package の同じ名前の宣言は、build の条件が分けたファイルにしか置けないので、1つの枠として数えます。条件が重なる
 // 2つの宣言はここでは見えず、その条件のコンパイルだけが落とします。
 func frames(candidates []string, tests map[string][]testFunc) []string {
-	var found []string
+	found := make([]string, 0, len(candidates))
 	for _, c := range candidates {
 		byPkg := map[string][]string{}
 		for _, d := range tests[c] {
