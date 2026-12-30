@@ -221,26 +221,6 @@ func requireBreakGlass(o options, c *client, caller auditCaller) error {
 	return nil
 }
 
-// requireEnvAccount は、資格情報のアカウントが、組織の管理アカウントが共有するメンバーアカウントの ID の parameter で env に
-// 当たるアカウントであることを求める（同じ組織の別の env の profile を渡す誤りを止める）。
-func requireEnvAccount(o options, c *client, caller auditCaller) error {
-	org, err := readOrgIdentity(c)
-	if err != nil {
-		return err
-	}
-
-	ids, err := readAccountIDs(c, caller.partition, o.project, org.management)
-	if err != nil {
-		return err
-	}
-
-	if ids[o.env] != caller.account {
-		return xerrors.Wrapf(errPrecondition, "資格情報のアカウントが、組織の env %s のアカウントではありません", o.env)
-	}
-
-	return nil
-}
-
 // requireApplied は、CI の apply が済んだことを、同じ apply が消す心拍の us-east-1 の schedule group が無いことと、Chatbot の
 // 構成が us-east-1 の Topic を購読していないことで確かめる。
 func requireApplied(c *client, shape opsShape, topicARN string) error {

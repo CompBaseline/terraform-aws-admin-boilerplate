@@ -132,36 +132,45 @@ func decodeAccountIDs(value string) (map[string]string, bool) {
 	return ids, true
 }
 
-// readEnvCaller は、資格情報のアカウントが、組織の管理アカウントが共有するアカウントの ID の一覧（admin は管理アカウント）の
-// -env の ID と同じことを確かめて返す。違うか、一覧に -env が無ければ errPrecondition、一覧で2つの env が同じアカウントに
-// 解ければ errAWSResponse（別の env の資格情報で照合が通る）。
+// requireEnvAccount は、caller のアカウントが、組織の管理アカウントが共有するアカウントの ID の一覧（admin は管理アカウント）の
+// -env の ID と同じことを求める。違うか、一覧に -env が無ければ errPrecondition、一覧で2つの env が同じアカウントに解ければ
+// errAWSResponse（別の env の資格情報で照合が通る）。
+func requireEnvAccount(o options, c *client, caller auditCaller) error {
+	org, err := readOrgIdentity(c)
+	if err != nil {
+		return err
+	}
+
+	ids, err := readAccountIDs(c, caller.partition, o.project, org.management)
+	if err != nil {
+		return err
+	}
+
+	if _, err := memberEnvsByID(ids, org.management); err != nil {
+		return err
+	}
+
+	want, ok := ids[o.env]
+	if !ok {
+		return xerrors.Wrap(errPrecondition, "共有のアカウントの ID の一覧に、env "+o.env+" がありません")
+	}
+
+	if caller.account != want {
+		return xerrors.Wrap(errPrecondition, "資格情報のアカウントは、共有の一覧の env "+o.env+" のアカウントではありません。そのアカウントの profile を渡してください")
+	}
+
+	return nil
+}
+
+// readEnvCaller は、資格情報のアカウントを読み、-env のアカウントであること（requireEnvAccount）を確かめて返す。
 func readEnvCaller(o options, c *client) (auditCaller, error) {
 	caller, err := readCaller(c)
 	if err != nil {
 		return auditCaller{}, quietAWS("sts get-caller-identity", err)
 	}
 
-	org, err := readOrgIdentity(c)
-	if err != nil {
+	if err := requireEnvAccount(o, c, caller); err != nil {
 		return auditCaller{}, err
-	}
-
-	ids, err := readAccountIDs(c, caller.partition, o.project, org.management)
-	if err != nil {
-		return auditCaller{}, err
-	}
-
-	if _, err := memberEnvsByID(ids, org.management); err != nil {
-		return auditCaller{}, err
-	}
-
-	want, ok := ids[o.env]
-	if !ok {
-		return auditCaller{}, xerrors.Wrap(errPrecondition, "共有のアカウントの ID の一覧に、env "+o.env+" がありません")
-	}
-
-	if caller.account != want {
-		return auditCaller{}, xerrors.Wrap(errPrecondition, "資格情報のアカウントは、共有の一覧の env "+o.env+" のアカウントではありません。そのアカウントの profile を渡してください")
 	}
 
 	return caller, nil

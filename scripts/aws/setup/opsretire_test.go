@@ -181,6 +181,16 @@ func Test_retireOpsUsEast1(t *testing.T) {
 		}
 	})
 
+	t.Run("一覧で2つの env が資格情報のアカウントに解ければ errAWSResponse で、Topic を読まず、書かない", func(t *testing.T) {
+		t.Parallel()
+
+		f := retireWorld(t, retireGoneWith(t, map[string]awsResult{accountIDsParam: accountIDsOf(t, `{"dev":"111111111111","stg":"111111111111"}`)}))
+		term, _ := tty("")
+		require.ErrorIs(t, retireOpsUsEast1(retireOptions(), retireClient(f), term), errAWSResponse)
+		assert.NotContains(t, f.joined(), retireGetHome)
+		assert.Empty(t, f.writes())
+	})
+
 	t.Run("Chatbot の構成の SnsTopicArns が無ければ errAWSResponse で書かない", func(t *testing.T) {
 		t.Parallel()
 
@@ -562,48 +572,6 @@ func Test_hasOpsTopic(t *testing.T) {
 			assertNoIdentifiers(t, "", err)
 		})
 	}
-}
-
-func Test_requireEnvAccount(t *testing.T) {
-	t.Parallel()
-
-	world := func(t *testing.T, ids string) *fakeAWS {
-		t.Helper()
-
-		return newFakeAWS(t, map[string]awsResult{
-			describeOrg:     ok(`{"Organization":{"Id":"` + auditOrgID + `","MasterAccountId":"` + auditAdmin + `"}}`),
-			accountIDsParam: accountIDsOf(t, ids),
-		})
-	}
-
-	t.Run("env のアカウントが資格情報のアカウントなら通す", func(t *testing.T) {
-		t.Parallel()
-
-		require.NoError(t, requireEnvAccount(opsOptions(retireFiles()), testClient(world(t, `{"dev":"111111111111"}`)), retireCallerAcct))
-	})
-
-	for name, ids := range map[string]string{"別のアカウント": `{"dev":"222222222222"}`, "env が無い": `{"stg":"111111111111"}`} {
-		t.Run(name+"なら errPrecondition", func(t *testing.T) {
-			t.Parallel()
-
-			require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(world(t, ids)), retireCallerAcct), errPrecondition)
-		})
-	}
-
-	t.Run("アカウントの ID の一覧を読めなければ errAWSFailed", func(t *testing.T) {
-		t.Parallel()
-
-		f := world(t, `{"dev":"111111111111"}`)
-		f.responses[accountIDsParam] = fail(t, "An error occurred (AccessDeniedException)")
-		require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(f), retireCallerAcct), errAWSFailed)
-	})
-
-	t.Run("組織を読めなければ errAWSFailed", func(t *testing.T) {
-		t.Parallel()
-
-		f := newFakeAWS(t, map[string]awsResult{describeOrg: fail(t, "An error occurred (AccessDeniedException)")})
-		require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(f), retireCallerAcct), errAWSFailed)
-	})
 }
 
 func Test_requireApplied(t *testing.T) {

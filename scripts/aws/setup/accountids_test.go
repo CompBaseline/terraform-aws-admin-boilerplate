@@ -242,6 +242,54 @@ func Test_decodeAccountIDs(t *testing.T) {
 	}
 }
 
+func Test_requireEnvAccount(t *testing.T) {
+	t.Parallel()
+
+	world := func(t *testing.T, ids string) *fakeAWS {
+		t.Helper()
+
+		return newFakeAWS(t, map[string]awsResult{
+			describeOrg:     ok(`{"Organization":{"Id":"` + auditOrgID + `","MasterAccountId":"` + auditAdmin + `"}}`),
+			accountIDsParam: accountIDsOf(t, ids),
+		})
+	}
+
+	t.Run("env のアカウントが資格情報のアカウントなら通す", func(t *testing.T) {
+		t.Parallel()
+
+		require.NoError(t, requireEnvAccount(opsOptions(retireFiles()), testClient(world(t, `{"dev":"111111111111"}`)), retireCallerAcct))
+	})
+
+	for name, ids := range map[string]string{"別のアカウント": `{"dev":"222222222222"}`, "env が無い": `{"stg":"111111111111"}`} {
+		t.Run(name+"なら errPrecondition", func(t *testing.T) {
+			t.Parallel()
+
+			require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(world(t, ids)), retireCallerAcct), errPrecondition)
+		})
+	}
+
+	t.Run("2つの env が同じアカウントに解ければ、そのアカウントでも errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(world(t, `{"dev":"111111111111","stg":"111111111111"}`)), retireCallerAcct), errAWSResponse)
+	})
+
+	t.Run("アカウントの ID の一覧を読めなければ errAWSFailed", func(t *testing.T) {
+		t.Parallel()
+
+		f := world(t, `{"dev":"111111111111"}`)
+		f.responses[accountIDsParam] = fail(t, "An error occurred (AccessDeniedException)")
+		require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(f), retireCallerAcct), errAWSFailed)
+	})
+
+	t.Run("組織を読めなければ errAWSFailed", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFakeAWS(t, map[string]awsResult{describeOrg: fail(t, "An error occurred (AccessDeniedException)")})
+		require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(f), retireCallerAcct), errAWSFailed)
+	})
+}
+
 func Test_readEnvCaller(t *testing.T) {
 	t.Parallel()
 
