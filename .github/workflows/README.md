@@ -161,10 +161,11 @@ and calls that set of checks without conditions (`if:`, `needs:`).
 ### Starting tree
 
 A new organization starts from a tree that has only the management account. `make setup-starting-tree` makes that tree from the
-complete tree. `starting-tree.yaml` makes the same tree with `make starting-tree-placed` and an empty `KEEP`, and runs the checks on it: the checks of declarations and documents and the Go tests,
+complete tree. `starting-tree.yaml` makes that tree and runs the checks on it: the checks of declarations and documents and the Go tests,
 `terraform validate`, `terraform test`, TFLint and the Security tools on the remaining roots, and the Policy Tests. On a tree that is not
 complete, there is nothing to make, so each job says so and skips the rest.
-`make setup-starting-tree` stops while samples remain, so the job `folded-language-tree` of `sample-remove-scan.yaml` is what runs it, on the tree with everything removed. <!-- remover:line -->
+`make setup-starting-tree` stops while samples remain, so on such a tree the workflow confirms the stop and makes the same tree with `make starting-tree-placed` and an empty `KEEP`. <!-- sample:line -->
+The job `folded-language-tree` of `sample-remove-scan.yaml` runs `make setup-starting-tree` on the tree with everything removed. <!-- doc-language:line -->
 
 The part `starting-tree-check` of `repo-lint` runs on every Pull Request into a line. It makes the tree in a temporary directory and compares it
 with a list of what must remain. The tool and the list share neither code nor declarations, so removing too much cannot also shrink what is expected.

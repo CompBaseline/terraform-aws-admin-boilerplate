@@ -660,20 +660,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      # 止める理由は scripts/release/sample-remove の runSamplesRemoved が持つ。
-      - name: The entry point for the starting tree stops while the samples remain
-        shell: bash
-        run: |
-          if make setup-starting-tree RUNNER_MODE=host > "$RUNNER_TEMP/starting.log" 2>&1; then echo "a tree with the samples was accepted"; exit 1; fi
-          grep -F 'make setup-remove-samples' "$RUNNER_TEMP/starting.log" || { cat "$RUNNER_TEMP/starting.log"; echo "it stopped for another reason"; exit 1; }
-          changed=$(git status --porcelain)
-          if [ -n "$changed" ]; then echo "the stopped run changed the tree:"; echo "$changed"; exit 1; fi
-
       # 言語だけは結果を commit するので、ほかの区分も段ごとに commit し、最後の木を比べる。
       - name: Every order of the removal gives the same tree
         shell: bash
         run: |
           start=$(git rev-parse HEAD)
+          make -s starting-tree-stage RUNNER_MODE=host > "$RUNNER_TEMP/stage-before"
           trees=()
           for order in all 'doc-language samples licensed' 'samples doc-language licensed' 'samples licensed doc-language'; do
             git reset --quiet --hard "$start"
@@ -727,16 +719,17 @@ jobs:
       - name: The checks that read the tables of the documents pass on the final tree
         run: make -k layer-owned md-lint doc-link-lint adr-lint skill-lint makefiles-readme-check agent-rules-check oidc-job-lint egress-check required-check-lint check-paths-lint infra-code-gate RUNNER_MODE=host
 
-      # ほかの job は CI 用の入口で開始の木を作る。人が打つ入口は、ここだけが走らせる。
       - name: The entry point for the starting tree works on the final tree
         shell: bash
         run: |
-          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
-          case "$stage" in
+          before=$(cat "$RUNNER_TEMP/stage-before")
+          case "$before" in
             stage=complete) ;;
-            stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る確かめはありません（${stage}）"; exit 0 ;;
-            *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
+            stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る確かめはありません（${before}）"; exit 0 ;;
+            *) echo "::error::木の段を読めません: ${before}"; exit 1 ;;
           esac
+          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
+          if [ "$stage" != "$before" ]; then echo "::error::取り除きが木の段を変えました: ${before} → ${stage}"; exit 1; fi
           base=$(git rev-parse HEAD)
           make setup-starting-tree RUNNER_MODE=host
           git add -A

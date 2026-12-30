@@ -93,7 +93,7 @@ make md-lint RUNNER_MODE=host  # ホストで実行する（npm の道具は起�
 ## このリポジトリから派生する
 
 <!-- remover:begin -->
-先にサンプルを取り除く。取り除くものは、この節の下で述べる。サンプルが残る木では、`make setup-starting-tree` は何も書かずに止まる。
+先にサンプルを取り除く。取り除くものは、この節の下で述べる。サンプルが残る木では、`make setup-starting-tree` は木を変えずに止まる。
 
 ```sh
 make setup-remove-samples   # サンプルを取り除く。確かめて commit してから次へ

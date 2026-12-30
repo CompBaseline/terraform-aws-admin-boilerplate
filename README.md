@@ -92,7 +92,7 @@ differences between execution environments are expressed only by the launch pref
 ## Deriving from this repository
 
 <!-- remover:begin -->
-Remove the samples first. What they are is described later in this section. While samples remain, `make setup-starting-tree` stops without writing anything.
+Remove the samples first. What they are is described later in this section. While samples remain, `make setup-starting-tree` stops without changing the tree.
 
 ```sh
 make setup-remove-samples   # サンプルを取り除く。確かめて commit してから次へ
