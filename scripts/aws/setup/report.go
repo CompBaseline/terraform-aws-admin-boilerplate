@@ -17,7 +17,7 @@ type report struct {
 	w     io.Writer
 	count int
 	ngs   int
-	open []string
+	open  []string
 }
 
 func newReport(w io.Writer, title string) *report {
