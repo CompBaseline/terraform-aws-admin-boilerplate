@@ -156,6 +156,25 @@ var manifest = []domain{
 		},
 	},
 	{
+		// 退役の途中の旧の出力の鍵の守りと、その退役の入口（deployment-identity/ADR-0201 決定4）。鍵を持つのはこのリポジトリの
+		// アカウントだけで、雛形から始める組織には在らない。
+		name: "retired-tfoutput-kms",
+		paths: []string{
+			"scripts/aws/setup/outputkeyretire.go",
+			"scripts/aws/setup/outputkeyretire_test.go",
+			".makefiles/setup/state-backend.mk",
+		},
+		words: []string{
+			"output_key_arn", "retiring_output_key", "ReadOutputKey", "DenyOutputKey", "ManageOutputKey", "module.output_kms",
+			"aws_kms_alias.output", "state-backend-output-key",
+		},
+		leftovers: []leftover{
+			{makefilesReadme, makefilesReadmeLeftover},
+			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
+			{makeRules, makeRulesLeftover},
+		},
+	},
+	{
 		// 構成図のポータル（ADR-0704）。このリポジトリの見本の構成を公開するもので、派生リポジトリには残さない。
 		name: "arch-portal",
 		paths: []string{

@@ -575,6 +575,7 @@ func Test_identityRecoveryFlow_failure(t *testing.T) {
 			assert.Empty(t, f.knob("untaint.log"))
 		})
 
+		// sample:begin
 		t.Run("宣言に output_key が残っていても、旧の出力の鍵の taint は宣言の外として止め、state の鍵も変えない", func(t *testing.T) {
 			t.Parallel()
 			var d map[string]any
@@ -592,6 +593,7 @@ func Test_identityRecoveryFlow_failure(t *testing.T) {
 			assert.Empty(t, f.callsOf(stepKMSDescribeKey))
 			assert.Empty(t, f.knob("untaint.log"))
 		})
+		// sample:end
 
 		t.Run("立ち上げの中のメンバーの宣言が無ければ、そのメンバーの鍵の taint は宣言の外として止める", func(t *testing.T) {
 			t.Parallel()
