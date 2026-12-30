@@ -375,3 +375,21 @@ func Test_absentRun(t *testing.T) {
 		require.ErrorIs(t, err, errShape, name)
 	}
 }
+
+func Test_provisionedRefs(t *testing.T) {
+	t.Parallel()
+
+	got, err := provisionedRefs(`# local.service_state_keys は注釈
+output "a" {
+  value = [module.deployment_identity.service_handoff, module.state_backend.service_bucket_names["x"], "${local.service_state_keys}"]
+}
+output "b" {
+  value = [module.state_backend.state_key_arn, module.other.service_x, local.break_glass_arn]
+}
+`)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"module.deployment_identity.service_handoff", "module.state_backend.service_bucket_names", "local.service_state_keys"}, got)
+
+	_, err = provisionedRefs("output {")
+	require.ErrorIs(t, err, errShape)
+}

@@ -189,6 +189,26 @@ func Test_peerChange(t *testing.T) {
 		assert.Contains(t, got[0], complete)
 	})
 
+	t.Run("見た時に root の無かった env のファイルは、その時の仮の形でなく、完成の木と比べる", func(t *testing.T) {
+		t.Parallel()
+
+		tr, complete := peerTree(t, nil)
+		writeAll(t, tr.root, map[string]string{adminGate: strings.Replace(peerGate, "make judge", "exit 1", 1)})
+		commitAll(t, tr.root)
+
+		seen := head(t, tr.root)
+
+		writeAll(t, tr.root, map[string]string{adminGate: peerGate})
+		commitAll(t, tr.root)
+
+		next, err := openTree(tr.root, tr.git)
+		require.NoError(t, err)
+
+		got, err := peerChange(next, peerFile{adminGate, "dev", plainGate}, complete, seen)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
 	same := func(s string) (string, error) { return s, nil }
 
 	t.Run("完成の木にだけ在るか、いまの木にだけ在るファイルは、変わったものに数える", func(t *testing.T) {
@@ -227,8 +247,8 @@ func Test_peerChange(t *testing.T) {
 func Test_placedAt(t *testing.T) {
 	t.Parallel()
 
-	tr := opened(t, map[string]string{"env/dev/identity/main.tf": ""})
-	for env, want := range map[string]bool{managementEnv: true, "dev": true, "stg": false} {
+	tr := opened(t, map[string]string{"env/dev/identity/renamed.tf": "", "env/dev/main.tf": "", "env/stg/identity/main.tf": ""})
+	for env, want := range map[string]bool{managementEnv: true, "dev": true, "stg": false, "prd": false} {
 		got, err := placedAt(tr, head(t, tr.root), env)
 		require.NoError(t, err)
 		assert.Equal(t, want, got, env)
@@ -422,15 +442,6 @@ func Test_plainIdentity(t *testing.T) {
 		_, err := plainIdentity("a {")
 		require.Error(t, err)
 	})
-}
-
-func Test_rootSource_target(t *testing.T) {
-	t.Parallel()
-
-	r, err := readSource("override_resource {\n  target = module.a.b\n}\nrun \"x\" {}\n")
-	require.NoError(t, err)
-	assert.Equal(t, "module.a.b", r.target(r.body.Blocks[0]))
-	assert.Empty(t, r.target(r.body.Blocks[1]))
 }
 
 func Test_stagedAttr(t *testing.T) {

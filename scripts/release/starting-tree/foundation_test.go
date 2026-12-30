@@ -184,6 +184,10 @@ func Test_placedInstanceProblems(t *testing.T) {
 			t.Helper()
 			changed(t, tr, policyDeclFile, `"module.state_backend_dev."`, `"module.state_backend_stg."`)
 		}, "段2 の置いた dev の1行だけではありません"},
+		"Policy の見る root を変える鍵が在れば所見": {func(t *testing.T, tr *tree) {
+			t.Helper()
+			changed(t, tr, policyDeclFile, `"env": "dev"`, `"env": "dev", "deployment_identity_root": "other"`)
+		}, "段2 の置いた dev の1行だけではありません"},
 		"値が null の creating も残りに数える": {func(t *testing.T, tr *tree) {
 			t.Helper()
 			changed(t, tr, policyDeclFile, `"env": "dev"`, `"env": "dev", "creating": null`)
@@ -274,11 +278,35 @@ func Test_trustProblems(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, tr.create(adminIdentityDir+"moved.tf", strings.Replace(src[at:end], `owner = "now"`, `owner = "other"`, 1)))
 			changed(t, tr, adminIdentity, src[at:end], "")
-		}, "moved.tf の module.deployment_identity_dev の github"},
+		}, "module.deployment_identity_dev の github"},
+		"provider が別の env の role を引き受けていれば所見": {func(t *testing.T, tr *tree) {
+			t.Helper()
+			changed(t, tr, adminIdentityDir+"providers.tf", `local.bootstrap_role_arns["dev"]`, `local.bootstrap_role_arns["stg"]`)
+		}, "provider aws.dev が、dev のアカウントの role"},
 		"env のアカウントの provider を使っていなければ所見": {func(t *testing.T, tr *tree) {
 			t.Helper()
 			changed(t, tr, adminIdentity, "aws = aws.dev", "aws = aws")
 		}, "dev のアカウントの provider を使っていません"},
+	})
+
+	t.Run("一時の module が、別のファイルの local から同じリポジトリを読んでいれば通る", func(t *testing.T) {
+		t.Parallel()
+
+		tr, _ := foundedStage(t, "dev", "log-archive")
+		src, err := tr.read(adminIdentity)
+		require.NoError(t, err)
+
+		at, end, err := blockLines(src, block{kind: "module", labels: []string{"deployment_identity_dev"}})
+		require.NoError(t, err)
+
+		moved := regexp.MustCompile(`github\s*= \{[^}]*\}`).ReplaceAllString(src[at:end], "github = local.repo")
+		require.Contains(t, moved, "local.repo")
+		require.NoError(t, tr.create(adminIdentityDir+"moved.tf", moved))
+		changed(t, tr, adminIdentity, src[at:end], "locals {\n  repo = { owner = \"now\" }\n}\n")
+
+		bad, err := trustProblems(tr, "dev")
+		require.NoError(t, err)
+		assert.Empty(t, bad)
 	})
 
 	t.Run("一時の module が無ければ、ここでは返さない", func(t *testing.T) {
@@ -305,6 +333,28 @@ func Test_rootSource_repository(t *testing.T) {
 		_, err := r.repository(name)
 		require.ErrorIs(t, err, errShape, name)
 	}
+}
+
+func Test_rootSource_entersAccount(t *testing.T) {
+	t.Parallel()
+
+	for src, want := range map[string]bool{
+		"assume_role {\n role_arn = local.bootstrap_role_arns[\"dev\"]\n}": true,
+		"assume_role {\n role_arn = local.bootstrap_role_arns[\"stg\"]\n}": false,
+		"assume_role {}": false,
+		"":               false,
+	} {
+		r := source(t, "provider \"aws\" {\n"+src+"\n}\n")
+		assert.Equal(t, want, r.entersAccount(r.body.Blocks[0], "dev"), src)
+	}
+}
+
+func Test_rootSource_attr(t *testing.T) {
+	t.Parallel()
+
+	r := source(t, "override_resource {\n  target = module.a.b\n}\nrun \"a\" {}\n")
+	assert.Equal(t, "module.a.b", r.attr(r.body.Blocks[0].Body, "target"))
+	assert.Empty(t, r.attr(r.body.Blocks[1].Body, "target"))
 }
 
 func Test_squeezed(t *testing.T) {

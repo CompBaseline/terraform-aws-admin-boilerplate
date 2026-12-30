@@ -109,7 +109,6 @@ func completeEntries(t *tree, complete, dir string) ([]string, error) {
 	return files, nil
 }
 
-// placeRootFiles は、env の2つの root を置きます。
 func placeRootFiles(t *tree, complete, env string) error {
 	files, err := completeEntries(t, complete, "env/"+env+"/")
 	if err != nil {
@@ -253,8 +252,13 @@ func withholdRoot(t *tree, complete, env string) error {
 			return err
 		}
 
-		if left := provisionedLeft.FindString(body); left != "" {
-			return xerrors.Wrapf(errShape, "%s に、払い出しの %s が残っています", f, left)
+		left, err := provisionedRefs(body)
+		if err != nil {
+			return xerrors.Wrap(err, f)
+		}
+
+		if len(left) != 0 {
+			return xerrors.Wrapf(errShape, "%s に、払い出しの %v が残っています", f, left)
 		}
 	}
 

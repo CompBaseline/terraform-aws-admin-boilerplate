@@ -176,6 +176,8 @@ func Test_runRows(t *testing.T) {
 				assert.Equal(t, 1, strings.Count(text, fmt.Sprintf("make setup-member-tree ENV=\"$TARGET\" STAGE=%d ", r.Stage)), "%s: %s", job, r)
 			}
 
+			assert.Equal(t, 1, strings.Count(text, `if [ "$STAGE-$TARGET" = 3-log-archive ]; then`), "%s: 信頼先を替える行が、Pull Request で走る行でない", job)
+
 			// 段を作る step の条件が誤っていても、行は在り、job は成功する。
 			for stage, cond := range map[int]string{
 				1: "steps.tree.outputs.stage == 'complete'",

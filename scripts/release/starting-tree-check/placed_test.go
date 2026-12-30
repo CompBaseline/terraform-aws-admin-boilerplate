@@ -202,7 +202,9 @@ func Test_ownRootFindings(t *testing.T) {
 	t.Parallel()
 
 	assert.Empty(t, ownRootFindings(stagedMainText, "dev"))
-	assert.Len(t, ownRootFindings(stagedMainText, "stg"), 2)
+	assert.Len(t, ownRootFindings(stagedMainText, "stg"), 3)
+	assert.Empty(t, ownRootFindings(strings.ReplaceAll(stagedMainText, `env               = "dev"`, "env = local.env"), "dev"))
+	assert.Contains(t, joined(ownRootFindings(strings.Replace(stagedMainText, `env = "dev"`, `env = "stg"`, 1), "dev")), "local.env")
 	assert.Contains(t, joined(ownRootFindings(strings.Replace(stagedMainText, "= local.ops_ledger_key_lookup", "= true", 1), "dev")), "ops_ledger_key_lookup")
 }
 

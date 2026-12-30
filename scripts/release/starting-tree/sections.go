@@ -433,7 +433,6 @@ func gatePlaceholders(env string) []string {
 	return out
 }
 
-// dropTypes は、names の型の表を外します。
 func dropTypes(src string, names []string) string {
 	head, parts := splitParts(src)
 

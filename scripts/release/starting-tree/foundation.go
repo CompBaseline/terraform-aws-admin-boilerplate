@@ -76,6 +76,9 @@ func temporaryProblems(t *tree, env string) ([]string, error) {
 	return bad, nil
 }
 
+// placedInstanceKeys は、段2 の書く行の鍵の数です。creating は数えない。
+const placedInstanceKeys = 4
+
 // placedInstanceProblems は、Policy に一時の module を見せる env の行が、本物の plan と mock の plan に1つずつ在り、作成の plan の印
 // （creating）が外れていることを確かめます。
 func placedInstanceProblems(t *tree, env string) ([]string, error) {
@@ -111,13 +114,15 @@ func placedInstanceProblems(t *tree, env string) ([]string, error) {
 			return nil, xerrors.Wrapf(errShape, "%s の state_backend.instances の %s: %v", policyDeclFile, k.key, err)
 		}
 
+		// 段2 の書かない鍵（deployment_identity_root など）は、Policy の見る相手を変える。
 		marked := len(keys) == 1 && keys[0]["creating"] != nil
 		if marked {
 			rows[0].Creating = nil
+			delete(keys[0], "creating")
 		}
 
 		switch {
-		case k.key != realPlanRoot && k.key != mockPlanRoot, len(rows) != 1, rows[0] != want:
+		case k.key != realPlanRoot && k.key != mockPlanRoot, len(rows) != 1, rows[0] != want, len(keys[0]) != placedInstanceKeys:
 			bad = append(bad, fmt.Sprintf("%s の state_backend.instances の %s が、段2 の置いた %s の1行だけではありません", policyDeclFile, k.key, env))
 		case marked:
 			bad = append(bad, fmt.Sprintf("%s の state_backend.instances の %s に creating が残っています。段2 の apply の後に creating を外す Pull Request を、先に当ててください", policyDeclFile, k.key))
@@ -251,21 +256,27 @@ func unplacedRootProblems(t *tree, env string) ([]string, error) {
 	return append(bad, more...), err
 }
 
-// trustProblems は、一時の module が env のアカウントの provider を使い、一時の deployment-identity が信頼する管理のリポジトリが、管理アカウントの
+// trustProblems は、一時の module が env のアカウントへ入る provider を使い、一時の deployment-identity が信頼する管理のリポジトリが、管理アカウントの
 // ものと同じであることを確かめます。取り込みは address だけを照らすので、違っていても、別のアカウントの土台か、別のリポジトリを信頼する role が残った
-// まま進みます。module はどの .tf に在ってもよい。
+// まま進みます。module と provider と local は、どの .tf に在ってもよい。
 func trustProblems(t *tree, env string) ([]string, error) {
-	src, err := t.read(adminIdentity)
+	var all strings.Builder
+
+	for _, f := range t.files(func(f string) bool { return strings.HasSuffix(f, ".tf") && path.Dir(f) == path.Clean(adminIdentityDir) }) {
+		src, err := t.read(f)
+		if err != nil {
+			return nil, err
+		}
+
+		all.WriteString(src + "\n")
+	}
+
+	r, err := readSource(all.String())
 	if err != nil {
 		return nil, err
 	}
 
-	admin, err := readSource(src)
-	if err != nil {
-		return nil, err
-	}
-
-	want, err := admin.repository(deploymentIdentity)
+	want, err := r.repository(deploymentIdentity)
 	if err != nil {
 		return nil, err
 	}
@@ -274,42 +285,49 @@ func trustProblems(t *tree, env string) ([]string, error) {
 
 	modules := temporaryModules(env)
 
-	for _, f := range t.files(func(f string) bool { return strings.HasSuffix(f, ".tf") && path.Dir(f) == path.Clean(adminIdentityDir) }) {
-		src, err := t.read(f)
+	for _, b := range r.body.Blocks {
+		if b.Type == "provider" && r.attr(b.Body, "alias") == `"`+env+`"` && !r.entersAccount(b, env) {
+			bad = append(bad, fmt.Sprintf("%s の provider aws.%s が、%s のアカウントの role（local.bootstrap_role_arns）を引き受けていません", adminIdentityDir, env, env))
+		}
+
+		if b.Type != "module" || len(b.Labels) != 1 || !slices.Contains(modules, "module."+b.Labels[0]) {
+			continue
+		}
+
+		if squeezed(r.attr(b.Body, "providers")) != "{aws=aws."+env+"}" {
+			bad = append(bad, fmt.Sprintf("%s の module.%s が、%s のアカウントの provider を使っていません", adminIdentityDir, b.Labels[0], env))
+		}
+
+		if "module."+b.Labels[0] != modules[1] {
+			continue
+		}
+
+		got, err := r.repository(b.Labels[0])
 		if err != nil {
 			return nil, err
 		}
 
-		r, err := readSource(src)
-		if err != nil {
-			return nil, xerrors.Wrap(err, f)
-		}
-
-		for _, b := range r.body.Blocks {
-			if b.Type != "module" || len(b.Labels) != 1 || !slices.Contains(modules, "module."+b.Labels[0]) {
-				continue
-			}
-
-			if a := b.Body.Attributes["providers"]; a == nil || squeezed(r.text(a.Expr)) != "{aws=aws."+env+"}" {
-				bad = append(bad, fmt.Sprintf("%s の module.%s が、%s のアカウントの provider を使っていません", f, b.Labels[0], env))
-			}
-
-			if "module."+b.Labels[0] != modules[1] {
-				continue
-			}
-
-			got, err := r.repository(b.Labels[0])
-			if err != nil {
-				return nil, xerrors.Wrap(err, f)
-			}
-
-			if squeezed(got) != squeezed(want) {
-				bad = append(bad, fmt.Sprintf("%s の module.%s の github が、管理アカウントのものと違います", f, b.Labels[0]))
-			}
+		if squeezed(got) != squeezed(want) {
+			bad = append(bad, fmt.Sprintf("%s の module.%s の github が、管理アカウントのものと違います", adminIdentityDir, b.Labels[0]))
 		}
 	}
 
 	return bad, nil
+}
+
+// entersAccount は、provider の b が、段2 の置いた形で env のアカウントの role を引き受けるかを返します。
+func (r rootSource) entersAccount(b *hclsyntax.Block, env string) bool {
+	return len(b.Body.Blocks) == 1 && b.Body.Blocks[0].Type == "assume_role" &&
+		r.attr(b.Body.Blocks[0].Body, "role_arn") == `local.bootstrap_role_arns["`+env+`"]`
+}
+
+// attr は、body の項目 name の式の字面を返します。無ければ空。
+func (r rootSource) attr(body *hclsyntax.Body, name string) string {
+	if a := body.Attributes[name]; a != nil {
+		return r.text(a.Expr)
+	}
+
+	return ""
 }
 
 // squeezed は、空白と改行をすべて除きます。

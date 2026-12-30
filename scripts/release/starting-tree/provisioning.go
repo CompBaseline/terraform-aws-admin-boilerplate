@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 
 	"scripts/lib/xerrors"
@@ -161,6 +162,48 @@ func withheld(files rootFiles) error {
 	}
 
 	return nil
+}
+
+// provisionedRefs は、src の式が読む、払い出しの間だけ値の在る local と module の出力を返します。出力の名前は service_ で始まる。
+func provisionedRefs(src string) ([]string, error) {
+	r, err := readSource(src)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []string
+
+	diags := hclsyntax.VisitAll(r.body, func(n hclsyntax.Node) hcl.Diagnostics {
+		e, ok := n.(*hclsyntax.ScopeTraversalExpr)
+		if !ok {
+			return nil
+		}
+
+		var names []string
+
+		for _, step := range e.Traversal {
+			switch s := step.(type) {
+			case hcl.TraverseRoot:
+				names = append(names, s.Name)
+			case hcl.TraverseAttr:
+				names = append(names, s.Name)
+			}
+		}
+
+		local := len(names) > 1 && names[0] == "local" && slices.ContainsFunc(provisionedAttrs, func(p provisionedAttr) bool { return p.module == "" && p.name == names[1] })
+		output := len(names) > 2 && names[0] == "module" && slices.Contains([]string{stateBackend, deploymentIdentity}, names[1]) && strings.HasPrefix(names[2], "service_")
+
+		if local || output {
+			out = append(out, strings.Join(names, "."))
+		}
+
+		return nil
+	})
+	if diags.HasErrors() {
+		return nil, xerrors.Join(errShape, diags)
+	}
+
+	return out, nil
 }
 
 func (p provisionedAttr) String() string {

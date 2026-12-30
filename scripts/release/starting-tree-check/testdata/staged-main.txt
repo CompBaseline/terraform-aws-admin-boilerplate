@@ -15,6 +15,7 @@ module "deployment_identity" {
 }
 
 locals {
+  env = "dev"
   ops_ledger_key_lookup = false
 }
 

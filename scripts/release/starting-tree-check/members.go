@@ -176,7 +176,6 @@ func presentItems(t tree) (map[string]bool, []string) {
 	return have, slices.Concat(presentRows(t, have), presentJobs(t, have), presentAdmin(t, have))
 }
 
-// presentRows は、JSON の宣言の行を集めます。
 func presentRows(t tree, have map[string]bool) []string {
 	var branches struct {
 		Deploy []struct {

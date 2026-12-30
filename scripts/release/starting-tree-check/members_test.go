@@ -74,6 +74,7 @@ func Test_rootItems(t *testing.T) {
 
 	assert.Contains(t, rootItems("security"), "mock の plan env/security")
 	assert.NotContains(t, rootItems("dev"), "mock の plan env/dev")
+	assert.Contains(t, rootItems("dev"), ".github/workflows/deploy-gate-dev.yaml の job detect-infra-code")
 	assert.Contains(t, rootItems("log-archive"), "Policy の一覧 LOG_ARCHIVE_IDENTITY")
 
 	for _, env := range members {
@@ -238,7 +239,6 @@ func Test_presentRows(t *testing.T) {
 
 	have := map[string]bool{}
 
-	// 名指しが組の一部だけなので、読んだうえで所見になる。
 	assert.Contains(t, strings.Join(presentRows(files, have), "\n"), "dev-apply-identity がありません")
 
 	for _, item := range []string{

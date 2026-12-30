@@ -27,7 +27,6 @@ func (r row) String() string { return fmt.Sprintf("段%d の %s", r.Stage, r.Env
 // pushEnvs は、push のたびに見る env です。置く順の最初と最後で、残りの env の木はこの2つの間に在ります。
 var pushEnvs = []string{firstEnv, "prd"}
 
-// allRows は、段の木の検査のすべての行です。
 func allRows() []row {
 	return []row{
 		{1, firstEnv, ""},

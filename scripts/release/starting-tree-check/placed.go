@@ -60,8 +60,8 @@ func runPlaced(root, env, base, last string, exe runner, w io.Writer) error {
 	return nil
 }
 
-// placedDifferences は、段3 の木 after に、足りないもの・余るもの・違うものを返します。足したものは完成の木 complete と、ほかは直前の木 before と
-// 同じはずです。
+// placedDifferences は、段3 の木 after に、足りないもの・余るもの・違うものを返します。足したファイルと env の deploy gate は完成の木 complete と、
+// identity root の段3 で違う値はその期待値と、ほかの宣言は、直前の木 before に env の項目を足した形と同じはずです。
 func placedDifferences(complete, before, after tree, env string) []string {
 	gate := workflowDir + "deploy-gate-" + env + ".yaml"
 
@@ -138,20 +138,24 @@ func placedRoot(complete, after tree, env string) []string {
 
 // ownRootFindings は、identity root の main.tf が env のものでなければ返します。完成の木が誤っていれば、完成の木との照合は誤りごと通します。
 func ownRootFindings(src, env string) []string {
-	want := map[string]string{"module.state_backend env": `"` + env + `"`, "module.deployment_identity env": `"` + env + `"`}
-	if env != "log-archive" {
-		want["module.deployment_identity ops_ledger_key_lookup"] = "local.ops_ledger_key_lookup"
-	}
+	file, quoted := "env/"+env+"/identity/main.tf", `"`+env+`"`
 
 	var out []string
 
-	for _, at := range slices.Sorted(maps.Keys(want)) {
-		block, name, _ := strings.Cut(at, " ")
+	own, err := localValue(src, "env")
+	if err != nil || own != quoted {
+		out = append(out, fmt.Sprintf("%s: local.env が %s ではありません（%s）", file, quoted, own))
+	}
 
-		got, err := argument(src, block, name)
-		if err != nil || got != want[at] {
-			out = append(out, fmt.Sprintf("env/%s/identity/main.tf: %s が %s ではありません（%s）", env, at, want[at], got))
+	for _, block := range []string{"module.deployment_identity", "module.state_backend"} {
+		if got, err := argument(src, block, "env"); err != nil || got != quoted && got != "local.env" {
+			out = append(out, fmt.Sprintf("%s: %s の env が %s ではありません（%s）", file, block, quoted, got))
 		}
+	}
+
+	const lookup = "ops_ledger_key_lookup"
+	if got, err := argument(src, "module.deployment_identity", lookup); env != "log-archive" && (err != nil || got != "local."+lookup) {
+		out = append(out, fmt.Sprintf("%s: module.deployment_identity の %s が、同じ名前の local を読んでいません（%s）", file, lookup, got))
 	}
 
 	return out

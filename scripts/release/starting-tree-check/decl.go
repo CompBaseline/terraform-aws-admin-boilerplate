@@ -12,7 +12,6 @@ import (
 // members は、開始の木にまだ無い env です。
 var members = []string{"security", "log-archive", "dev", "stg", "prd"}
 
-// identityDir は、管理アカウントの identity root です。
 const identityDir = "env/admin/identity"
 
 // 開始の木に在るものの集合。

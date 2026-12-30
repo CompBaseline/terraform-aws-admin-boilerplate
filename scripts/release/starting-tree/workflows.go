@@ -257,7 +257,6 @@ type makeCut struct {
 	drop, env           string
 }
 
-// drops は、line を外すかを返します。
 func (c *makeCut) drops(line string) (bool, error) {
 	if m := targetLine.FindStringSubmatch(line); m != nil {
 		if env, ok := c.targets[m[1]]; ok {

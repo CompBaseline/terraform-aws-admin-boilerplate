@@ -242,13 +242,24 @@ var adminWorkflows = []string{
 // stagedFiles は、env の identity root のうち、段によって中身の変わるファイルです。
 var stagedFiles = []string{rootMain, "imports.tf", rootImportsTest, rootPolicyInput}
 
-// placedAt は、commit の木に env の root が在るかを返します。管理アカウントの root は、いつも在る。
+// placedAt は、commit の木に env の root が2つとも在るかを、placedMembers と同じ数え方で返します。管理アカウントの root は、いつも在る。
 func placedAt(t *tree, commit, env string) (bool, error) {
 	if env == managementEnv {
 		return true, nil
 	}
 
-	return peerFile{path: "env/" + env + "/identity/" + rootMain}.in(t, commit)
+	for _, dir := range rootDirs(env) {
+		out, err := t.git("ls-tree", "-z", "--name-only", commit, "--", dir+"/")
+		if err != nil {
+			return false, err
+		}
+
+		if !slices.ContainsFunc(split0(out), func(f string) bool { return strings.HasSuffix(f, ".tf") }) {
+			return false, nil
+		}
+	}
+
+	return true, nil
 }
 
 // rootPeers は、env の root と workflow を写すときの相手です。先に在るメンバーの env の root と workflow と、管理アカウントの workflow。lock は、
@@ -321,7 +332,7 @@ func plainIdentity(src string) (string, error) {
 
 	for _, b := range r.body.Blocks {
 		if slices.ContainsFunc(append(slices.Clone(provisionedRuns), notProvisionedRun, provisionedOverride), func(w block) bool { return w.matches(src, b) }) {
-			start, end, err := blockLines(src, block{kind: b.Type, labels: b.Labels, target: r.target(b)})
+			start, end, err := blockLines(src, block{kind: b.Type, labels: b.Labels, target: r.attr(b.Body, "target")})
 			if err != nil {
 				return "", err
 			}
@@ -355,14 +366,6 @@ func plainIdentity(src string) (string, error) {
 	}
 
 	return strings.Join(out, "\n"), nil
-}
-
-func (r rootSource) target(b *hclsyntax.Block) string {
-	if a := b.Body.Attributes["target"]; a != nil {
-		return r.text(a.Expr)
-	}
-
-	return ""
 }
 
 // stagedAttr は、b の項目 name が、立ち上げの段か組織ごとに変わるものかを返します。
