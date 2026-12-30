@@ -835,6 +835,7 @@
       "paths": [
         ".github/workflows/starting-tree.yaml",
         ".makefiles/github/operation/starting-tree.mk",
+        "docs/setup/scripts/check-plan.expected",
         "env/admin/**",
         "scripts/release/starting-tree/**",
         "scripts/release/starting-tree-check/**"
