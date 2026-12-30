@@ -59,33 +59,64 @@ func mockIDs(test, env string) (mockAccounts, error) {
 		return mockAccounts{}, err
 	}
 
-	id, arn := constant(override, "values", "id"), constant(override, "values", "arn")
+	return memberPair(override, "values", management, "run "+accountsRun+" の "+target)
+}
+
+// defaultIDs は、Policy の入力を作るテスト test の mock が、どのメンバーのアカウントにも返す ID と ARN です。
+// Policy の宣言は、入力のメンバーのアカウントをこの1つの値で読むので、env ごとの ID を入れると、宣言の組と一致しません。
+func defaultIDs(test string) (mockAccounts, error) {
+	r, err := readSource(test)
+	if err != nil {
+		return mockAccounts{}, err
+	}
+
+	management, err := managementID(r.body.Blocks)
+	if err != nil {
+		return mockAccounts{}, err
+	}
+
+	account, err := defaultResource(r.body.Blocks, "aws_organizations_account")
+	if err != nil {
+		return mockAccounts{}, err
+	}
+
+	return memberPair(account, "defaults", management, "mock の既定の aws_organizations_account")
+}
+
+// memberPair は、b の属性 attr が持つ ID と ARN を、メンバーのアカウントの組として返します。組でなければ、name を名指して errShape。
+func memberPair(b *hclsyntax.Block, attr, management, name string) (mockAccounts, error) {
+	id, arn := constant(b, attr, "id"), constant(b, attr, "arn")
 	if found := memberARN.FindStringSubmatch(arn); found == nil || found[1] != id || id == management {
-		return mockAccounts{}, xerrors.Wrapf(errShape, "run %s の %s の ID %q と ARN %q が、メンバーのアカウントの組ではありません", accountsRun, target, id, arn)
+		return mockAccounts{}, xerrors.Wrapf(errShape, "%s の ID %q と ARN %q が、メンバーのアカウントの組ではありません", name, id, arn)
 	}
 
 	return mockAccounts{management: management, member: id, memberARN: arn}, nil
 }
 
-// managementID は、別名の無い mock_provider "aws" の組織が返す、管理アカウントの ID です。
-func managementID(blocks hclsyntax.Blocks) (string, error) {
+// defaultResource は、別名の無い mock_provider "aws" の、種類 kind の mock_resource です。
+func defaultResource(blocks hclsyntax.Blocks, kind string) (*hclsyntax.Block, error) {
 	provider, err := one(blocks, "別名の無い mock_provider \"aws\"", func(b *hclsyntax.Block) bool {
 		return b.Type == "mock_provider" && slices.Equal(b.Labels, []string{"aws"}) && b.Body.Attributes["alias"] == nil
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
-	organization, err := one(provider.Body.Blocks, "組織の mock_resource", func(b *hclsyntax.Block) bool {
-		return b.Type == "mock_resource" && slices.Equal(b.Labels, []string{"aws_organizations_organization"})
+	return one(provider.Body.Blocks, kind+" の mock_resource", func(b *hclsyntax.Block) bool {
+		return b.Type == "mock_resource" && slices.Equal(b.Labels, []string{kind})
 	})
+}
+
+// managementID は、別名の無い mock_provider "aws" の組織が返す、管理アカウントの ID です。
+func managementID(blocks hclsyntax.Blocks) (string, error) {
+	organization, err := defaultResource(blocks, "aws_organizations_organization")
 	if err != nil {
 		return "", err
 	}
 
 	id := constant(organization, "defaults", "master_account_id")
 	if !accountID.MatchString(id) {
-		return "", xerrors.Wrapf(errShape, "%s の組織の mock の master_account_id %q が、アカウントの ID ではありません", adminImportsTest, id)
+		return "", xerrors.Wrapf(errShape, "組織の mock の master_account_id %q が、アカウントの ID ではありません", id)
 	}
 
 	return id, nil

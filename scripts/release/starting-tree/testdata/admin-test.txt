@@ -6,7 +6,7 @@ mock_provider "aws" {
     }
   }
   mock_resource "aws_organizations_account" {
-    defaults = { arn = "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111" }
+    defaults = { id = "111111111111", arn = "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111" }
   }
 }
 

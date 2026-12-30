@@ -51,6 +51,80 @@ func Test_mockIDs(t *testing.T) {
 	}
 }
 
+func Test_defaultIDs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("run の差し替えでなく、別名の無い mock の既定の ID と ARN を返す", func(t *testing.T) {
+		t.Parallel()
+
+		other := "mock_provider \"aws\" {\n  alias = \"x\"\n  mock_resource \"aws_organizations_account\" {\n    defaults = { id = \"999999999999\" }\n  }\n}\n"
+		got, err := defaultIDs(other + strings.Replace(adminTest, `values = { id = "111111111111"`, `values = { id = "222222222222"`, 1))
+		require.NoError(t, err)
+		assert.Equal(t, mockAccounts{management: "123456789012", member: "111111111111", memberARN: devAccount}, got)
+	})
+
+	row := `defaults = { id = "111111111111", arn = "` + devAccount + `" }`
+
+	for name, src := range map[string]string{
+		"HCL を読めない":       adminTest + "run \"",
+		"管理アカウントの ID が無い": strings.Replace(adminTest, "master_account_id", "other", 1),
+		"アカウントの mock が無い": strings.Replace(adminTest, `mock_resource "aws_organizations_account"`, `mock_resource "other"`, 1),
+		"ID が無い":          strings.Replace(adminTest, row, `defaults = { arn = "`+devAccount+`" }`, 1),
+		"ID が管理アカウントと同じ":  strings.Replace(adminTest, row, strings.ReplaceAll(row, "111111111111", "123456789012"), 1),
+	} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			require.NotEqual(t, adminTest, src)
+
+			_, err := defaultIDs(src)
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}
+
+func Test_memberPair(t *testing.T) {
+	t.Parallel()
+
+	block := func(id string) *hclsyntax.Block {
+		return source(t, "x {\n  values = { id = \""+id+"\", arn = \""+devAccount+"\" }\n}\n").body.Blocks[0]
+	}
+
+	t.Run("ID と ARN の組を返す", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := memberPair(block("111111111111"), "values", "123456789012", "x")
+		require.NoError(t, err)
+		assert.Equal(t, mockAccounts{management: "123456789012", member: "111111111111", memberARN: devAccount}, got)
+	})
+
+	t.Run("ID と ARN が違えば、名指して errShape", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := memberPair(block("222222222222"), "values", "123456789012", "名前")
+		require.ErrorIs(t, err, errShape)
+		assert.ErrorContains(t, err, "名前")
+	})
+}
+
+func Test_defaultResource(t *testing.T) {
+	t.Parallel()
+
+	t.Run("別名の無い mock の、その種類の1つを返す", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := defaultResource(source(t, adminTest).body.Blocks, "aws_organizations_account")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"aws_organizations_account"}, got.Labels)
+	})
+
+	t.Run("その種類が無ければ errShape", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := defaultResource(source(t, adminTest).body.Blocks, "other")
+		require.ErrorIs(t, err, errShape)
+	})
+}
+
 func Test_memberAccount(t *testing.T) {
 	t.Parallel()
 

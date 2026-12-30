@@ -103,7 +103,15 @@ func placeModules(t *tree, complete, env string) error {
 		return err
 	}
 
-	mock := func(s string) (string, error) { return addMemberMock(s, region, env, ids) }
+	input, err := t.read(adminPolicyInputTest)
+	if err != nil {
+		return err
+	}
+
+	inputIDs, err := defaultIDs(input)
+	if err != nil {
+		return err
+	}
 
 	for _, e := range []struct {
 		file string
@@ -112,8 +120,8 @@ func placeModules(t *tree, complete, env string) error {
 		{adminProvidersFile, func(s string) (string, error) { return addMemberProvider(s, project, env) }},
 		{adminIdentity, func(s string) (string, error) { return addTemporaryModules(s, member, env) }},
 		{adminImportsTest, func(s string) (string, error) { return openMockedOutput(s, env) }},
-		{adminImportsTest, mock},
-		{adminPolicyInputTest, mock},
+		{adminImportsTest, func(s string) (string, error) { return addMemberMock(s, region, env, ids) }},
+		{adminPolicyInputTest, func(s string) (string, error) { return addMemberMock(s, region, env, inputIDs) }},
 		{policyDeclFile, func(s string) (string, error) { return addPlanInstances(s, env) }},
 	} {
 		if err := t.edit(e.file, e.edit); err != nil {

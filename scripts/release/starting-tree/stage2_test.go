@@ -230,7 +230,7 @@ func Test_placeModules(t *testing.T) {
 	})
 
 	for _, env := range pendingenvs.Members() {
-		t.Run(env+" の ID が、mock・差し替え・立ち上げの中の一覧の3つで揃う", func(t *testing.T) {
+		t.Run(env+" の ID が mock・差し替え・立ち上げの中の一覧の3つで揃い、Policy の入力だけは mock の既定の ID になる", func(t *testing.T) {
 			t.Parallel()
 
 			files := foundationFiles()
@@ -246,11 +246,13 @@ func Test_placeModules(t *testing.T) {
 			assert.Equal(t, want, kept, "run の差し替え")
 			assert.Contains(t, got, bootstrappingOutput+` = { "`+env+`" = "`+want.member+`" }`)
 
-			account := memberAccount(env) + "\n  override_during = plan\n  values          = { id = \"" + want.member + "\", arn = \"" + want.memberARN + "\" }"
-			for _, file := range []string{adminImportsTest, adminPolicyInputTest, bootstrapProvidersTest} {
+			input, err := defaultIDs(files[adminPolicyInputTest])
+			require.NoError(t, err)
+
+			for file, ids := range map[string]mockAccounts{adminImportsTest: want, adminPolicyInputTest: input, bootstrapProvidersTest: want} {
 				body := placedFile(t, tr, file)
-				assert.Contains(t, body, "alias = \""+env+"\"\n\n  mock_data \"aws_caller_identity\" {\n    defaults = { account_id = \""+want.member+"\" }", file)
-				assert.Contains(t, body, account, file)
+				assert.Contains(t, body, "alias = \""+env+"\"\n\n  mock_data \"aws_caller_identity\" {\n    defaults = { account_id = \""+ids.member+"\" }", file)
+				assert.Contains(t, body, memberAccount(env)+"\n  override_during = plan\n  values          = { id = \""+ids.member+"\", arn = \""+ids.memberARN+"\" }", file)
 			}
 		})
 	}
@@ -264,6 +266,16 @@ func Test_placeModules(t *testing.T) {
 		require.ErrorIs(t, placeModules(tr, head(t, tr.root), "stg"), errShape)
 		assert.Empty(t, tr.edits)
 		assert.Empty(t, tr.created)
+	})
+
+	t.Run("Policy の入力の mock に既定のアカウントが無ければ、env の ID で続けずに errShape", func(t *testing.T) {
+		t.Parallel()
+
+		files := foundationFiles()
+		files[adminPolicyInputTest] = strings.Replace(files[adminPolicyInputTest], `mock_resource "aws_organizations_account"`, `mock_resource "other"`, 1)
+		tr := opened(t, files)
+		require.ErrorIs(t, placeModules(tr, head(t, tr.root), "stg"), errShape)
+		assert.Empty(t, tr.edits)
 	})
 
 	for _, file := range []string{"main.tf", "imports.tf"} {
