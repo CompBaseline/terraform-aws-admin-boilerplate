@@ -135,28 +135,6 @@ func Test_run(t *testing.T) {
 			assert.Equal(t, "✅ sample-remove check: 印 4 個（2 ファイル）、manifest のパス 3 件、pin の action 2 件を確認しました\n", w.String())
 			assert.FileExists(t, filepath.Join(root, "scan.properties"))
 		})
-
-		t.Run("apply --dry-run は計画を書き、何も書き換えない", func(t *testing.T) {
-			t.Parallel()
-			root, list := fixtureTree(t)
-			var w bytes.Buffer
-			require.NoError(t, run([]string{"apply", "--dry-run"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
-			assert.Contains(t, w.String(), "消すパス（3 件）:")
-			assert.True(t, strings.HasSuffix(w.String(), "（--dry-run のため何も書き換えていません）\n"))
-			b, err := os.ReadFile(filepath.Join(root, "README.md"))
-			require.NoError(t, err)
-			assert.Contains(t, string(b), "sample:begin")
-			assert.FileExists(t, filepath.Join(root, "scan.properties"))
-		})
-
-		t.Run("apply は計画を書いてから反映する", func(t *testing.T) {
-			t.Parallel()
-			root, list := fixtureTree(t)
-			var w bytes.Buffer
-			require.NoError(t, run([]string{"apply"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
-			assert.Contains(t, w.String(), "外す pin（1 件）:")
-			assert.NoFileExists(t, filepath.Join(root, "scan.properties"))
-		})
 	})
 
 	t.Run("異常系", func(t *testing.T) {
@@ -268,6 +246,32 @@ func Test_run(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "<!-- sample:line -->\n", string(b))
 		})
+	})
+}
+
+func Test_runApply(t *testing.T) {
+	t.Parallel()
+
+	t.Run("apply --dry-run は計画を書き、何も書き換えない", func(t *testing.T) {
+		t.Parallel()
+		root, list := fixtureTree(t)
+		var w bytes.Buffer
+		require.NoError(t, run([]string{"apply", "--dry-run"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
+		assert.Contains(t, w.String(), "消すパス（3 件）:")
+		assert.True(t, strings.HasSuffix(w.String(), "（--dry-run のため何も書き換えていません）\n"))
+		b, err := os.ReadFile(filepath.Join(root, "README.md"))
+		require.NoError(t, err)
+		assert.Contains(t, string(b), "sample:begin")
+		assert.FileExists(t, filepath.Join(root, "scan.properties"))
+	})
+
+	t.Run("apply は計画を書いてから反映する", func(t *testing.T) {
+		t.Parallel()
+		root, list := fixtureTree(t)
+		var w bytes.Buffer
+		require.NoError(t, run([]string{"apply"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
+		assert.Contains(t, w.String(), "外す pin（1 件）:")
+		assert.NoFileExists(t, filepath.Join(root, "scan.properties"))
 	})
 }
 

@@ -379,45 +379,50 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 	case args[0] == "samples-removed" && len(args) == 1:
 		return runSamplesRemoved(root, ds, list)
 	case args[0] == "apply":
-		a, err := parseApplyArgs(args[1:], ds)
-		if err != nil {
-			return err
-		}
-		rest, err := remaining(root, ds, list, a.lang)
-		if err != nil {
-			return err
-		}
-		if !slices.ContainsFunc(rest, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang != "" {
-			if err := checkDecided(root, a.lang); err != nil {
-				return err
-			}
-		}
-		sel := selection(rest, a)
-		if len(sel) == 0 {
-			fmt.Fprintln(w, "取り除くものはありません（選んだ区分は取り除き済みです）")
-			return nil
-		}
-		if slices.ContainsFunc(sel, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang == "" {
-			return errLanguageChoice
-		}
-		sel = withChoice(sel, a.lang)
-		p, err := buildKeeping(root, sel, list, removerPaths(rest, sel), nsWithout(namespaces(rest), namespaces(sel)))
-		if err != nil {
-			return err
-		}
-		if err := checkUntracked(root, sel, list); err != nil {
-			return err
-		}
-		reportSelection(w, sel)
-		report(w, p)
-		if a.dryRun {
-			fmt.Fprintln(w, "（--dry-run のため何も書き換えていません）")
-			return nil
-		}
-		return apply(root, p)
+		return runApply(args[1:], root, ds, list, w)
 	default:
 		return errUsage
 	}
+}
+
+// runApply は、args の選び方で取り除く計画を書き、--dry-run でなければ木へ反映します。
+func runApply(args []string, root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
+	a, err := parseApplyArgs(args, ds)
+	if err != nil {
+		return err
+	}
+	rest, err := remaining(root, ds, list, a.lang)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(rest, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang != "" {
+		if err := checkDecided(root, a.lang); err != nil {
+			return err
+		}
+	}
+	sel := selection(rest, a)
+	if len(sel) == 0 {
+		fmt.Fprintln(w, "取り除くものはありません（選んだ区分は取り除き済みです）")
+		return nil
+	}
+	if slices.ContainsFunc(sel, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang == "" {
+		return errLanguageChoice
+	}
+	sel = withChoice(sel, a.lang)
+	p, err := buildKeeping(root, sel, list, removerPaths(rest, sel), nsWithout(namespaces(rest), namespaces(sel)))
+	if err != nil {
+		return err
+	}
+	if err := checkUntracked(root, sel, list); err != nil {
+		return err
+	}
+	reportSelection(w, sel)
+	report(w, p)
+	if a.dryRun {
+		fmt.Fprintln(w, "（--dry-run のため何も書き換えていません）")
+		return nil
+	}
+	return apply(root, p)
 }
 
 // remaining は、追跡されているファイルを一覧し、まだ取り除かれていない domain を返します。
