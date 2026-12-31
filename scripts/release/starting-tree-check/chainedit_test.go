@@ -147,6 +147,7 @@ func Test_values_sendsTo(t *testing.T) {
 		assert.False(t, values{slack: [2]string{"T1", "C2"}}.sendsTo(sampleSlack))
 		assert.False(t, values{slack: [2]string{"T2", "C1"}}.sendsTo(sampleSlack))
 		assert.False(t, values{}.sendsTo(""))
+		assert.True(t, values{slack: [2]string{"T1", "C1"}}.sendsTo("# slack = { team_id = \"T2\", channel_id = \"C2\" }"+sampleSlack), "注釈の例は数えない")
 		assert.False(t, values{slack: [2]string{"T1", "C1"}}.sendsTo(sampleSlack+strings.Replace(sampleSlack, "T1", "T2", 1)))
 	})
 }

@@ -182,7 +182,7 @@ func Test_chain_open(t *testing.T) {
 		t.Parallel()
 
 		work := t.TempDir()
-		c := &chain{dir: filepath.Join(work, "tree"), side: filepath.Join(work, "side"), exe: command}
+		c := &chain{dir: filepath.Join(work, "tree"), side: filepath.Join(work, "side"), exe: under(t.Context())}
 		require.ErrorIs(t, c.open(t.TempDir()), errChain)
 	})
 }

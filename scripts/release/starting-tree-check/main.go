@@ -64,7 +64,13 @@ type runner func(dir, name string, args ...string) (string, error)
 func main() {
 	log.SetFlags(0)
 
-	if err := run(os.Args[1:], ".", command, os.Stdout); err != nil {
+	// 別のグループの子には端末の割り込みが届かないので、受けて止め、一時の写しを片付けて終える。
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(os.Args[1:], ".", under(ctx), os.Stdout)
+
+	stop()
+
+	if err != nil {
 		log.Fatal(err)
 	}
 }
@@ -87,12 +93,19 @@ func inGroup(cmd *exec.Cmd) {
 	cmd.WaitDelay = time.Second
 }
 
-func command(dir, name string, args ...string) (string, error) {
-	// 別のグループの子には端末の割り込みが届かないので、受けて止め、一時の写しを片付けて終える。
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+// under は、parent が終われば止まる runner を返します。終わった後の起動は、始めずに失敗します。
+func under(parent context.Context) runner {
+	return func(dir, name string, args ...string) (string, error) {
+		if err := parent.Err(); err != nil {
+			return "", xerrors.Wrap(err, filepath.Base(name))
+		}
 
-	ctx, cancel := context.WithTimeout(ctx, timeLimit(name))
+		return command(parent, dir, name, args...)
+	}
+}
+
+func command(parent context.Context, dir, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, timeLimit(name))
 	defer cancel()
 
 	env, err := gitenv.EnvContext(ctx, os.Environ())

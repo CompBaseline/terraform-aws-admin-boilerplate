@@ -25,7 +25,7 @@ type values struct {
 var (
 	ownerBlock = regexp.MustCompile(`(owner *= )"([^"]*)"(\n *owner_id *= )"([^"]*)"(\n *repository *= )"([^"]*)"(\n *repository_id *= )"([^"]*)"`)
 
-	slackBlock = regexp.MustCompile(`(slack *= \{ *team_id *= )"([^"]*)"(, *channel_id *= )"([^"]*)"`)
+	slackBlock = regexp.MustCompile(`(?m)^([ \t]*slack *= \{ *team_id *= )"([^"]*)"(, *channel_id *= )"([^"]*)"`)
 
 	executorLocal = regexp.MustCompile(`(bootstrap_executor_user_name *= )"[^"]*"`)
 	executorDecl  = regexp.MustCompile(`("bootstrap_executor_user_name": )"[^"]*"`)
