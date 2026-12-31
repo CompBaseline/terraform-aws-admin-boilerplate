@@ -94,7 +94,7 @@ unsupported:
 - Identity Center の管理、root の資格情報の中央管理の委任（[organization-baseline/ADR-0001](docs/adr/0001-governance-in-management-identity-root.md)）
 - 利用者が SCP・RCP・declarative policy・有効化の policy の中身や付け先を入力で変えること
 - account status report の保持の日数を入力で変えること。Identity Center を有効にする前（bootstrap の段1-5）に report を作ること。その間は report の role を引き受けられる主体が無い（[organization-baseline/ADR-0102](docs/adr/0102-ec2-account-status-report.md)）
-- 信頼アクセスの一覧を Terraform で持つこと。各サービスの側で有効化する。CloudTrail・Config・Access Analyzer の信頼アクセスは委任管理者の指定より前に、EC2 の信頼アクセスは EC2 の declarative policy の account status report の前に、人が有効にする（[`docs/setup/organization-baseline.md`](../../docs/setup/organization-baseline.md) の 3.9）
+- 組織を作った後の信頼アクセスの一覧を Terraform で持つこと。各サービスの側で有効化する。組織の作成は、GuardDuty と Inspector の信頼アクセスだけを有効にする（[organization-baseline/ADR-0001](docs/adr/0001-governance-in-management-identity-root.md) 決定5）。CloudTrail・Config・Access Analyzer の信頼アクセスは委任管理者の指定より前に、EC2 の信頼アクセスは EC2 の declarative policy の account status report の前に、人が有効にする（[`docs/setup/organization-baseline.md`](../../docs/setup/organization-baseline.md) の 3.9）
 - `aws` のほかの partition。委任管理者を置くリージョンの集合（repository-wide/ADR-0209）を持たないので、plan を止める
 - ユーザーとグループと membership を Terraform で持つこと。IdP か Identity Center の directory が持つ
 - Identity Center の構成（identity source・MFA・セッションの既定）を Terraform で持つこと。人の手順が持つ（[`docs/setup/organization-baseline.md`](../../docs/setup/organization-baseline.md) の 3.3）
@@ -126,7 +126,7 @@ unsupported:
 
 - Unit Test（`terraform test` + `mock_provider`）: `internal/organization` が OU の木、policy の文書と付け先、文書の大きさ、メンバーアカウントの名前・メール・置く OU と立ち上げの SCP の付け先を、`internal/break-glass` が user・group・role・password policy と、メンバーの role を配る StackSet を、`internal/bootstrap-access` が立ち上げの読み取りの role を配る StackSet を、`internal/account-ids` がアカウントの ID の一覧の parameter と共有を、`internal/access` が permission set・排他の付与・inline policy の文と長さ・割当と、インスタンスと主体の parameter の検査を、`internal/ec2-report` が account status report の Bucket・Bucket Policy・鍵の Key Policy・role の信頼と inline policy を固定する。`tests/` が入力の検査と出力の配線を固定する
 - Policy Test: `plan.organization_baseline_scp`（`PLAN-ORG-*`）と `plan.organization_baseline_break_glass`（`PLAN-BG-*`）と `plan.organization_baseline_bootstrap_read`（`PLAN-BR-*`）と `plan.organization_baseline_access`（`PLAN-IDC-*`）と `plan.organization_baseline_ec2_report`（`PLAN-EC2R-*`）と `plan.iam_role_attachment_pairing`（`PLAN-ATTACH-*`）が、reference の mock の plan で見る。実 plan には掛けない。`plan.organization_baseline_transition`（`PLAN-OBT-*`）は、管理アカウントの identity root の実 plan で、変更の前と後の SCP と RCP を比べる。共有が組織の外の principal を許さないことは `plan.ram_resource_share`（`PLAN-RAM-01`）が見る
-- HCL の検査: `conftest/hcl/resource_order/decl.json` が、割当が inline policy と排他の付与の後に作られることと、policy の付けが GuardDuty と Inspector の委任管理者の指定の後に、管理アカウントへの GuardDuty の policy の付けが GuardDuty の service-linked role と委任管理者の指定の後に作られること（`depends_on`。IAM の反映の完了は見ない）を見る
+- HCL の検査: `conftest/hcl/resource_order/decl.json` が、割当が inline policy と排他の付与の後に作られることと、policy の付けが GuardDuty と Inspector の委任管理者の指定の後に、管理アカウントへの GuardDuty の policy の付けが GuardDuty の service-linked role と委任管理者の指定の後に作られることと、組織が GuardDuty の service-linked role の後に作られること（`depends_on`。IAM の反映の完了は見ない）を見る
 - 付け先か文を変えた apply の後に走った各 env の CI の plan と apply の成功で、止めてはならない経路が止まらないことを見る。拒否そのものは実環境で確かめない（[organization-baseline/ADR-0101](docs/adr/0101-organizational-units-and-policies.md) 決定11）
 - drift が0であること: 昇格の後の次の plan が変更を示さないこと
 
@@ -163,7 +163,7 @@ unsupported:
 
 採用した知見:
 
-- `aws_service_access_principals` は `Optional` で `Computed` でないので書かず、変更を無視する。IAM の信頼アクセスだけ `aws_organizations_aws_service_access` で持つ。policy の `type` に `RESOURCE_CONTROL_POLICY`・`DECLARATIVE_POLICY_EC2`（AWS Provider v6.70.0 の文書と source）
+- `aws_service_access_principals` は `Optional` で `Computed` でないので、変更を無視する。書くのは組織の作成のためだけで、Provider は作成の中で、一覧の信頼アクセスを `enabled_policy_types` より先に有効にする（AWS Provider v6.75.0 の `internal/service/organizations/organization.go`）。独立した resource の `aws_organizations_aws_service_access` で持つのは、IAM の信頼アクセスだけとする。policy の `type` に `RESOURCE_CONTROL_POLICY`・`DECLARATIVE_POLICY_EC2`（AWS Provider v6.70.0 の文書と source）
 - Root への `DenyLeaveOrganizationAndCloseAccount` と同じ文、新しい policy を Root に試験なしに付けない、信頼アクセスをサービスの側で有効化する、SCP の文書は10,240文字・RCP は5,120文字まで（AWS Organizations User Guide）
 - `deny-root-user` を `Null aws:AssumedRoot` の形で書く（IAM User Guide）
 - OU の木（Security・Workloads（Prod・NonProd））、break-glass を管理アカウントの IAM user で持つ形（whitepaper）
@@ -197,7 +197,7 @@ unsupported:
 - Sandbox・Policy Staging の OU（whitepaper）: 試し用のアカウントを持たない。新しい policy を試す範囲は持たず、Policy Test と plan で見る（[organization-baseline/ADR-0101](docs/adr/0101-organizational-units-and-policies.md) の「公式推奨からの逸脱」）
 - EC2 API Reference の Bucket Policy の例の `aws:CalledViaLast` の Allow: 値が AWS Organizations User Guide の例と食い違い、同じアカウントの Bucket では Bucket Policy が要らない（[organization-baseline/ADR-0102](docs/adr/0102-ec2-account-status-report.md) 案D）
 - report を Bucket に無期限に残す既定: 30日で失効させる（同 決定2）
-- `aws_service_access_principals` の一覧: 併用で互いに上書きする
+- 組織を作った後の `aws_service_access_principals` の一覧: 併用で互いに上書きする
 - `PutResourcePolicy` による parameter の共有: 標準の共有への昇格の手順が別に要り、AWS も RAM を勧める（Systems Manager User Guide「Working with shared parameters」）
 - 共有の permission の明示（`permission_arns`）: 既定の permission が読み取りだけで、名前の ARN を文書で確かめられなかった
 - allow-list の SCP: [organization-baseline/ADR-0101](docs/adr/0101-organizational-units-and-policies.md) 案B
@@ -222,7 +222,7 @@ unsupported:
 | 外れる対象 | 記録 |
 | --- | --- |
 | SRA: Identity Center と root の中央管理の委任、identity source を企業の IdP に限ること、Identity Center の multi-Region | [organization-baseline/ADR-0001](docs/adr/0001-governance-in-management-identity-root.md) |
-| AWS Organizations: 信頼アクセスをサービスの側で有効化する（IAM だけ Terraform で持つ） | [organization-baseline/ADR-0001](docs/adr/0001-governance-in-management-identity-root.md) 決定5 |
+| AWS Organizations: 信頼アクセスをサービスの側で有効化する（独立した resource として Terraform が持つのは IAM だけ。GuardDuty と Inspector は組織の作成が有効にする） | [organization-baseline/ADR-0001](docs/adr/0001-governance-in-management-identity-root.md) 決定5 |
 | SRA: Infrastructure の OU。allow-list の SCP の併用 | [organization-baseline/ADR-0101](docs/adr/0101-organizational-units-and-policies.md) |
 | Well-Architected FND05-BP02: 専用の非常用アカウント。SRA: IAM user を使わない | [organization-baseline/ADR-0201](docs/adr/0201-break-glass.md) |
 | FSBP CloudFormation.4: 立ち上げの読み取りの role の StackSet の stack が service role を持たない | [organization-baseline/ADR-0203](docs/adr/0203-member-bootstrap-read-role.md) 決定7 |

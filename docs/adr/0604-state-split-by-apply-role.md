@@ -49,7 +49,7 @@ Each account has its own state Bucket. The management account's Bucket holds the
     - Creation and replacement: the value determined in the plan is not the value when the argument is not written
     - Update: the value determined in the plan differs from the value before the change, or the value is not determined in the plan
 
-    From the declaration of ADR-0402 decision 17, derive the arguments that are not written for that target. To a document change of a parent declared as exclusively owned, apply the change protection of the stateful resource itself and the Policy Test of the document.
+    From the declaration of ADR-0402 decision 17, derive the arguments that are not written for that target. To a document change of a parent declared as exclusively owned, apply the change protection of the stateful resource itself and the Policy Test of the document. Writing an argument when the organization is newly created, in the form that organization-baseline/ADR-0001 decision 5 fixes, is not a writing change. A creation of an organization in any other form fails.
 
 ### The boundary with the service platform repository
 
