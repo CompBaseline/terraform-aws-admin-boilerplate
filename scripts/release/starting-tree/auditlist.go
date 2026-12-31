@@ -277,9 +277,9 @@ func (g auditGroup) torn(t *tree, there bool) ([]string, error) {
 	}
 
 	if g.mark != nil {
-		// 外す替え方ができるのは、完成の形のときだけ。
-		_, err := g.mark(src, true)
-		flag(policyDeclFile, err == nil)
+		// 替え方は、替える前の形にだけ当たる。完成の形でも、外した形でもない値は、どちらも当たらない。
+		_, err := g.mark(src, there)
+		flag(policyDeclFile, (err == nil) == there)
 	}
 
 	return slices.Compact(bad), nil

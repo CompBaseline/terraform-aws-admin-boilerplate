@@ -193,6 +193,13 @@ func runCheck(root, base string, exe runner, w io.Writer) error {
 	case stageComplete:
 	}
 
+	// 道具は、台帳の鍵を確かめ終えた形からだけ作れる。
+	if audit.ledger == ledgerPlaced {
+		_, _ = fmt.Fprintf(w, "✅ 運用の台帳を「%s」へ戻した完成の木です（docs/setup/ops-ledger.md の復旧）。監査の配線だけを見ました。開始の木は作っていません\n", ledgerPlaced)
+
+		return nil
+	}
+
 	for _, args := range [][]string{
 		{"init", "-q"}, {"add", "--all", "--force"},
 		{"-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "base"},

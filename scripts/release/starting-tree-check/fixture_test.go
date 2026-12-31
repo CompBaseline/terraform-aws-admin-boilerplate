@@ -54,7 +54,7 @@ func sampleAudit(plan map[string]any) map[string]any {
 
 	plan["ops_ledger"] = map[string]any{"root": "env-log-archive"}
 	plan["audit_evidence_reader"] = map[string]any{"optional_roots": []string{}}
-	plan["guardduty_wiring"] = map[string]any{"source_arns": []string{"arn:aws:guardduty:us-east-1:333333333333:detector/" + sampleDetector}}
+	plan["guardduty_wiring"] = map[string]any{"regions": []string{"us-east-1"}, "source_account": "333333333333", "source_arns": []string{"arn:aws:guardduty:us-east-1:333333333333:detector/" + sampleDetector}}
 	plan["workload_roots"] = map[string]any{vaultRow: map[string]any{"resource_policies": pairs}}
 
 	return plan

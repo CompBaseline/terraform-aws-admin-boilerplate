@@ -127,6 +127,7 @@ func Test_run(t *testing.T) {
 		require.NoError(t, run([]string{"check"}, dir, fakeTool(t, sample(t, true)), &out))
 		assert.Contains(t, out.String(), "完成の木から開始の木を作り")
 		require.ErrorIs(t, run([]string{"compare", "-base", git(t, dir, "rev-parse", "HEAD")}, dir, command, &out), errStage)
+		require.ErrorIs(t, run([]string{"check", "-base", strings.Repeat("0", 40)}, dir, command, &out), errRead, "前の木を読む")
 	})
 }
 
@@ -221,6 +222,21 @@ func Test_runCheck(t *testing.T) {
 
 		broken := swap(t, sample(t, true), makeFile, " plan.finops", "")
 		require.ErrorIs(t, runCheck(commitTree(t, broken), "", noTool, &bytes.Buffer{}), errDiffers)
+	})
+
+	t.Run("台帳を鍵の確認前へ戻した完成の木は、道具を起動せずに通す", func(t *testing.T) {
+		t.Parallel()
+
+		files := sample(t, false)
+		files[registryFile] = strings.ReplaceAll(files[registryFile], "DeniedAlways", "DeniedAfterStage2")
+
+		for f, src := range files {
+			files[f] = strings.ReplaceAll(src, "ops_ledger_key_lookup = true", "ops_ledger_key_lookup = false")
+		}
+
+		var out bytes.Buffer
+		require.NoError(t, runCheck(commitTree(t, files), "", failingAt("go", errors.New("boom")), &out))
+		assert.Contains(t, out.String(), "開始の木は作っていません")
 	})
 
 	t.Run("途中の木は、env ごとの段と、中身を見ていないことを出して通す", func(t *testing.T) {

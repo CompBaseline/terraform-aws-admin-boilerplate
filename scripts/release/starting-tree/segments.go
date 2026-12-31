@@ -71,7 +71,7 @@ func pasteSegment(src, complete string, path ...string) (string, error) {
 }
 
 // nullValue は、かたまりが、注の行の後の、値が null の項目であること。
-var nullValue = regexp.MustCompile(`^(?:[ \t]*(?:#.*)?\n)*[^=#\n]+=[ \t]*null\b`)
+var nullValue = regexp.MustCompile(`^(?:[ \t]*(?:#.*)?\n)*[^=#\n]+=[ \t(]*null\b`)
 
 // hasSegment は、path の指すかたまりが src に在るかを返します。入れ物ごと無いときも false。
 func hasSegment(src string, path ...string) (bool, error) {

@@ -299,8 +299,12 @@ func Test_heldProblems(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], ledgerGroup.name+"が既に在ります")
 
-	_, err = heldProblems(opened(t, map[string]string{ledgerMain: auditMain}), nil, true)
-	require.ErrorIs(t, err, errShape, "管理アカウントの root が無い")
+	files := completeFiles()
+	delete(files, adminMain)
+
+	_, err = heldProblems(opened(t, files), nil, true)
+	require.ErrorIs(t, err, errShape)
+	require.ErrorContains(t, err, adminMain, "管理アカウントの root が無い")
 }
 
 func Test_auditGroup_hint(t *testing.T) {

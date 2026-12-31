@@ -28,6 +28,12 @@ func moveFindings(before, after auditState, starting bool) []string {
 		out = append(out, moveError(before.step.String(), after.step.String(), reason))
 	}
 
+	for _, env := range after.begun {
+		if before.step < auditBefore[env] && !slices.Contains(before.begun, env) {
+			out = append(out, moveError(before.step.String(), after.step.String(), env+" の立ち上げを、「"+auditBefore[env].String()+"」と同じ変更で始めています"))
+		}
+	}
+
 	if reason := ledgerReason(before, after); reason != "" {
 		out = append(out, moveError("台帳: "+before.ledger, "台帳: "+after.ledger, reason))
 	}

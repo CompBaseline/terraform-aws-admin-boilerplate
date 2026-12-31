@@ -314,6 +314,15 @@ func Test_auditGroup_torn(t *testing.T) {
 	require.Len(t, bad, 1)
 	assert.Contains(t, bad[0], "null")
 
+	off[ledgerMain], err = readerGroup.withholdFile(ledgerMain, files[ledgerMain])
+	require.NoError(t, err)
+
+	off[policyDeclFile] = strings.Replace(files[policyDeclFile], `"optional_roots": []`, `"optional_roots": ["dev"]`, 1)
+	bad, err = readerGroup.torn(opened(t, off), false)
+	require.NoError(t, err)
+	require.Len(t, bad, 1, "外した形でも完成の形でもない例外")
+	assert.Contains(t, bad[0], policyDeclFile)
+
 	gone := maps.Clone(files)
 	delete(gone, ledgerGroup.files[0])
 	got, err := ledgerGroup.torn(opened(t, gone), true)

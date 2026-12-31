@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -72,9 +73,22 @@ var (
 type auditState struct {
 	step   auditStep
 	ledger string
-	// done は、立ち上げを終え、pending_envs からも外れた env。
+	// done は、立ち上げを終え、pending_envs からも、手放すための許可からも外れた env。
 	done []string
+	// begun は、段1 から後を始めた env。
+	begun []string
 }
+
+// auditBefore は、env の段1 より前に要る監査の段です。log-archive には無い。
+var auditBefore = map[string]auditStep{"security": auditConfig, "dev": auditReader, "stg": auditReader, "prd": auditReader}
+
+var (
+	envName     = regexp.MustCompile(`"([a-z-]+)"`)
+	regionShape = regexp.MustCompile(`^[a-z]{2}(?:-[a-z]+)+-[0-9]$`)
+	detectorARN = regexp.MustCompile(`^arn:aws[a-z-]*:guardduty:([a-z]{2}(?:-[a-z]+)+-[0-9]):([0-9]{12}):detector/([0-9a-f]{32})$`)
+	// readerShape は、証跡の読み手を渡していると読める式。null になり得る式は、有無を決められない。
+	readerShape = regexp.MustCompile(`^(?:local\.account_ids\["[a-z-]+"\]|"[0-9]{12}")$`)
+)
 
 // auditFacts は、log-archive の workload root・管理アカウントの root・宣言から読んだ値です。
 type auditFacts struct {
@@ -110,10 +124,15 @@ func auditFindings(t tree, stages []string) (auditState, []string) {
 		return auditState{}, bad
 	}
 
-	var s auditState
+	s := auditState{begun: begunEnvs(t, stages)}
+
+	left, bad := allowancesOf(t)
+	if len(bad) != 0 {
+		return s, bad
+	}
 
 	for _, env := range members {
-		if at(stages, env) == doneStage && !slices.Contains(pending, env) {
+		if at(stages, env) == doneStage && !slices.Contains(pending, env) && !slices.Contains(left, env) {
 			s.done = append(s.done, env)
 		}
 	}
@@ -134,10 +153,10 @@ func auditFindings(t tree, stages []string) (auditState, []string) {
 		want := s.step.auditForm(ledgerUnplaced)
 		want.optional, want.pairs = facts.optional, facts.pairs
 
-		return s, append(bad, formFindings(s.step, want, facts)...)
+		return s, slices.Concat(bad, orderFindings(s, stages), formFindings(s.step, want, facts))
 	}
 
-	s.step = stepOf(facts, stages, len(pending) == 0, recorded)
+	s.step = stepOf(facts, s, slices.Contains(rootsOf(t), "env/security"), len(pending) == 0, recorded)
 	bad = append(bad, orderFindings(s, stages)...)
 
 	// 台帳を読めない木では、組の数を決められない。
@@ -152,6 +171,70 @@ func auditFindings(t tree, stages []string) (auditState, []string) {
 	}
 
 	return s, bad
+}
+
+// begunEnvs は、段1 から後を始めた env です。段1 は、管理アカウントの bootstrapping だけに現れます。
+func begunEnvs(t tree, stages []string) []string {
+	// 項目が無いときは、module の既定の空。
+	opened, _ := argument(t[identityFile], "module.organization_baseline", "bootstrapping")
+
+	var out []string
+
+	for _, env := range members {
+		name := at(stages, env)
+		open := slices.ContainsFunc(envName.FindAllStringSubmatch(opened, -1), func(m []string) bool { return m[1] == env })
+
+		if open || name != "" && name != untouched {
+			out = append(out, env)
+		}
+	}
+
+	return out
+}
+
+// allowancesOf は、一時の module を手放すための許可が、Policy の宣言に残る env です。
+func allowancesOf(t tree) ([]string, []string) {
+	var policy struct {
+		Plan struct {
+			Protection struct {
+				Allow map[string][]struct {
+					Address string `json:"address"`
+				} `json:"allow"`
+			} `json:"stateful_protection"`
+			Baseline struct {
+				Unpreviewed []struct {
+					Statement string `json:"statement"`
+				} `json:"prod_without_preview"`
+			} `json:"organization_baseline"`
+		} `json:"policy_plan"`
+	}
+
+	if bad := decode(t, policyDeclFile, &policy); bad != nil {
+		return nil, bad
+	}
+
+	var out []string
+
+	for _, env := range members {
+		name := strings.ReplaceAll(env, "-", "_")
+
+		for _, rows := range policy.Plan.Protection.Allow {
+			for _, r := range rows {
+				if strings.HasPrefix(r.Address, "module.state_backend_"+name+".") || strings.HasPrefix(r.Address, "module.deployment_identity_"+name+".") {
+					out = append(out, env)
+				}
+			}
+		}
+	}
+
+	for _, r := range policy.Plan.Baseline.Unpreviewed {
+		// prd を閉じるときにだけ書く、予告を通らない文。
+		if r.Statement == "DenyUnusedRegions" || r.Statement == "DenyOrganizationAccountAccessRole" {
+			out = append(out, "prd")
+		}
+	}
+
+	return out, nil
 }
 
 // at は、memberFindings の行から、env の段の名前を返します。
@@ -177,20 +260,17 @@ func pendingOf(t tree) ([]string, []string) {
 	return decl.RootDecl.Pending, bad
 }
 
-// stepOf は、env の置き方から段を決めます。値の食い違いは formFindings が名指すので、ここでは近い段を選ぶだけです。
-func stepOf(f auditFacts, stages []string, closed, recorded bool) auditStep {
-	started := func(envs ...string) bool {
-		return slices.ContainsFunc(envs, func(env string) bool { return at(stages, env) != untouched })
-	}
-
+// stepOf は、env の置き方から段を決めます。値の食い違いは formFindings が名指すので、ここでは近い段を選ぶだけです。security は、security の
+// workload root が在るか。empty は、pending_envs が無いか。prd の段4 が最後の pending_envs を消すので、それだけでは閉じ終えていません。
+func stepOf(f auditFacts, s auditState, security, empty, recorded bool) auditStep {
 	switch {
-	case closed && !recorded:
+	case empty && !recorded:
 		return auditComplete
-	case closed:
+	case empty && len(s.done) == len(members):
 		return auditClosed
-	case started(serviceEnvs...), started("security") && f.reader:
+	case slices.ContainsFunc(serviceEnvs, func(env string) bool { return slices.Contains(s.begun, env) }), security && f.reader:
 		return auditReader
-	case started("security"):
+	case security:
 		return auditTrail
 	case f.finding:
 		return auditConfig
@@ -199,17 +279,27 @@ func stepOf(f auditFacts, stages []string, closed, recorded bool) auditStep {
 	}
 }
 
-// orderFindings は、前の env を閉じ終える前に、次の監査の段へ進んだ木を名指します。
+// orderFindings は、前の env を閉じ終える前に次の監査の段へ進んだ木と、要る監査の段より先に始めた env を名指します。
 func orderFindings(s auditState, stages []string) []string {
 	need := map[string]auditStep{logArchive: auditConfig, "security": auditReader}
 
 	var out []string
+
+	for _, env := range s.begun {
+		if s.step < auditBefore[env] {
+			out = append(out, fmt.Sprintf("%s の立ち上げを始めているのに、監査の配線が「%s」です。先に「%s」が要ります", env, s.step, auditBefore[env]))
+		}
+	}
 
 	for _, env := range slices.Sorted(maps.Keys(need)) {
 		// 閉じた後と完成の木では、どの env も閉じている。それを見るのは段4 と段5 の検査。
 		if s.step >= need[env] && s.step < auditClosed && !slices.Contains(s.done, env) {
 			out = append(out, fmt.Sprintf("監査の配線が「%s」なのに、%s の立ち上げが終わっていません（%s）", s.step, env, at(stages, env)))
 		}
+	}
+
+	if s.step < auditClosed && (s.ledger == ledgerPlaced || s.ledger == ledgerKeyed) {
+		out = append(out, fmt.Sprintf("運用の台帳が「%s」なのに、立ち上げの終わっていない env が在ります（監査の配線は「%s」）", s.ledger, s.step))
 	}
 
 	if s.step == auditComplete && s.ledger == ledgerUnplaced {
@@ -254,14 +344,14 @@ func factsOf(t tree, placed bool) (auditFacts, []string) {
 		root struct {
 			RootDecl struct {
 				Callers map[string]struct {
-					Except []string `json:"except"`
+					Except *[]string `json:"except"`
 				} `json:"required_callers"`
 			} `json:"root_decl"`
 		}
 		policy struct {
 			Plan struct {
 				Reader struct {
-					Optional []string `json:"optional_roots"`
+					Optional *[]string `json:"optional_roots"`
 				} `json:"audit_evidence_reader"`
 				Roots map[string]struct {
 					Pairs []struct{ Target, Policy string } `json:"resource_policies"`
@@ -274,7 +364,12 @@ func factsOf(t tree, placed bool) (auditFacts, []string) {
 		return f, bad
 	}
 
-	f.except, f.optional = root.RootDecl.Callers[baselineName].Except, policy.Plan.Reader.Optional
+	except, optional := root.RootDecl.Callers[baselineName].Except, policy.Plan.Reader.Optional
+	if except == nil || optional == nil {
+		return f, []string{fmt.Sprintf("%s の required_callers.%s.except か、%s の audit_evidence_reader.optional_roots がありません。空なら [] と書いてください", rootDeclFile, baselineName, policyDeclFile)}
+	}
+
+	f.except, f.optional = *except, *optional
 	for _, p := range policy.Plan.Roots[vaultRow].Pairs {
 		f.pairs = append(f.pairs, pairName(p.Target, p.Policy))
 	}
@@ -299,6 +394,10 @@ func factsOf(t tree, placed bool) (auditFacts, []string) {
 
 	reader, err := argument(t[vaultMain], "module.audit_evidence", "audit_reader_account_id")
 	f.reader = err == nil && reader != "null"
+
+	if f.reader && !readerShape.MatchString(reader) {
+		return f, []string{vaultMain + ": audit_reader_account_id が、null か、local.account_ids の1つか、アカウントの ID のどれでもありません"}
+	}
 
 	// finding のアカウントの一覧は書き手だけが読むので、片方だけが在る木は戻し忘れ。
 	if _, err := localValue(t[vaultMain], "guardduty_finding_account_ids"); (err == nil) != f.finding {
@@ -353,7 +452,9 @@ func detectorFindings(t tree) []string {
 	var policy struct {
 		Plan struct {
 			Wiring struct {
-				ARNs []string `json:"source_arns"`
+				Regions []string `json:"regions"`
+				Account string   `json:"source_account"`
+				ARNs    []string `json:"source_arns"`
 			} `json:"guardduty_wiring"`
 		} `json:"policy_plan"`
 	}
@@ -362,20 +463,28 @@ func detectorFindings(t tree) []string {
 		return bad
 	}
 
-	const (
-		regionField = 3
-		fields      = 6
-	)
-
 	arns := map[string]string{}
 
 	for _, arn := range policy.Plan.Wiring.ARNs {
-		p := strings.Split(arn, ":")
-		if len(p) != fields || arns[p[regionField]] != "" {
-			return []string{policyDeclFile + ": guardduty_wiring の source_arns に、detector の ARN でないか、リージョンの重なる行が在ります"}
+		m := detectorARN.FindStringSubmatch(arn)
+		if m == nil || arns[m[1]] != "" || m[2] != policy.Plan.Wiring.Account {
+			return []string{policyDeclFile + ": guardduty_wiring の source_arns に、detector の ARN でないか、リージョンの重なるか、アカウントが source_account と違う行が在ります"}
 		}
 
-		arns[p[regionField]] = strings.TrimPrefix(p[fields-1], "detector/")
+		// detector の ID は、リージョンごとに違う。
+		if slices.Contains(slices.Collect(maps.Values(arns)), m[3]) {
+			return []string{policyDeclFile + ": guardduty_wiring の source_arns に、同じ detector の ID が2回在ります"}
+		}
+
+		arns[m[1]] = m[3]
+	}
+
+	if len(arns) == 0 {
+		return []string{policyDeclFile + ": guardduty_wiring の source_arns に行がありません"}
+	}
+
+	if bad := sameSet(policyDeclFile+" の guardduty_wiring の regions と source_arns", policy.Plan.Wiring.Regions, slices.Collect(maps.Keys(arns))); bad != nil {
+		return bad
 	}
 
 	ids, err := detectorIDs(t[vaultMain])
@@ -418,6 +527,11 @@ func detectorIDs(src string) (map[string]string, error) {
 	out := map[string]string{}
 
 	for region, id := range v.AsValueMap() {
+		// 鍵の側に ID を書き間違えた木で、それを出さない。
+		if !regionShape.MatchString(region) {
+			return nil, xerrors.Wrap(errHCL, "detectors に、リージョンの名前でない鍵が在ります")
+		}
+
 		if id.IsNull() || id.Type() != cty.String {
 			return nil, xerrors.Wrapf(errHCL, "%s の detector の ID が文字列ではありません", region)
 		}
@@ -444,6 +558,9 @@ func ledgerOf(t tree, placed bool) (string, []string) {
 	}
 
 	row, _ := dig(policy, policyKey, ledgerKey).(map[string]any)
+	if row == nil {
+		return "", []string{fmt.Sprintf("%s: %s の宣言がありません", policyDeclFile, ledgerKey)}
+	}
 
 	mark, ok := row["unplaced"]
 	got.unplaced = ok

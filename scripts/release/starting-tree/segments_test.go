@@ -118,9 +118,9 @@ func Test_pasteSegment(t *testing.T) {
 func Test_nullSegment(t *testing.T) {
 	t.Parallel()
 
-	const src = "a = {\n  x = null\n}\n\n# null の注。\nb = null\nc = \"null\"\n"
+	const src = "a = {\n  x = null\n}\n\n# null の注。\nb = null\nc = \"null\"\ne = (null)\n"
 
-	for name, want := range map[string]bool{"a": false, "b": true, "c": false} {
+	for name, want := range map[string]bool{"a": false, "b": true, "c": false, "e": true} {
 		got, err := nullSegment(src, name)
 		require.NoError(t, err)
 		assert.Equal(t, want, got, name)

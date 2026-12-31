@@ -428,7 +428,7 @@ func resourceType(address string) (string, error) {
 
 	// module.<名前> の並びの後に、型と名前が続く。
 	if len(names)%2 != 0 {
-		return "", xerrors.Wrapf(errShape, "%s は resource のアドレスではありません", address)
+		return "", xerrors.Wrap(errShape, "resource のアドレスでない行が在ります")
 	}
 
 	return names[len(names)-2], nil

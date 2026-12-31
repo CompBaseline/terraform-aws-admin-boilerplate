@@ -332,8 +332,15 @@ func stagedInput(src, env string) (string, error) {
 	return at.ReplaceAllString(src, ""), nil
 }
 
-// differingLine は、空行と桁を除いて比べ、最初に違う行を返します。同じなら空。
+// idShape は、アカウントの ID か、detector の ID の形です。
+var idShape = regexp.MustCompile(`[0-9a-f]{32}|[0-9]{12}`)
+
+// differingLine は、空行と桁を除いて比べ、最初に違う行を返します。同じなら空。行の中の ID は伏せます。
 func differingLine(want, got string) string {
+	return idShape.ReplaceAllString(rawDifference(want, got), "<ID>")
+}
+
+func rawDifference(want, got string) string {
 	lines := func(src string) []string {
 		var out []string
 

@@ -47,6 +47,13 @@ func realTree(t *testing.T) tree {
 		}))
 	}
 
+	// 記録は、立ち上げの途中の木にだけ在る。
+	if body, err := os.ReadFile(filepath.Join(root, recordFile)); err == nil {
+		out[recordFile] = string(body)
+	} else {
+		require.ErrorIs(t, err, fs.ErrNotExist)
+	}
+
 	return out
 }
 

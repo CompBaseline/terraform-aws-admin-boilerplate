@@ -61,7 +61,7 @@ func auditTreeAt(t *testing.T, step auditStep, ledger string, pending ...string)
 	}
 
 	plan["workload_roots"] = map[string]any{vaultRow: map[string]any{"resource_policies": pairs}}
-	plan["audit_evidence_reader"] = map[string]any{"optional_roots": want.optional}
+	plan["audit_evidence_reader"] = map[string]any{"optional_roots": append([]string{}, want.optional...)}
 
 	if ledger == ledgerUnplaced {
 		plan["ops_ledger"] = map[string]any{"unplaced": true}
@@ -103,6 +103,10 @@ func auditTreeAt(t *testing.T, step auditStep, ledger string, pending ...string)
 
 	if step != auditComplete {
 		out[recordFile] = sampleRecord
+	}
+
+	if step >= auditTrail {
+		out["env/security/main.tf"] = "locals {}\n"
 	}
 
 	return out
@@ -175,10 +179,6 @@ func Test_auditFindings(t *testing.T) {
 		files := realTree(t)
 		stages, _ := memberFindings(files)
 
-		if pending, _ := pendingOf(files); len(pending) != 0 {
-			files[recordFile] = sampleRecord
-		}
-
 		_, bad := auditFindings(files, stages)
 		assert.Empty(t, bad)
 	})
@@ -195,7 +195,13 @@ func Test_auditFindings(t *testing.T) {
 	t.Run("始めた security の前に受けが無ければ、足りないものを名指す", func(t *testing.T) {
 		t.Parallel()
 
-		got, bad := auditFindings(auditTreeAt(t, auditVault, ledgerUnplaced, pending[auditVault]...), stages[auditTrail])
+		files := auditTreeAt(t, auditVault, ledgerUnplaced, pending[auditVault]...)
+		got, bad := auditFindings(files, stages[auditTrail])
+		assert.Equal(t, auditVault, got.step)
+		assert.Contains(t, joined(bad), "security の立ち上げを始めている")
+
+		files["env/security/main.tf"] = "locals {}\n"
+		got, bad = auditFindings(files, stages[auditTrail])
 		assert.Equal(t, auditTrail, got.step)
 		assert.Contains(t, joined(bad), "GuardDuty の書き手")
 	})
@@ -227,6 +233,30 @@ func Test_auditFindings(t *testing.T) {
 	})
 }
 
+func Test_begunEnvs(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{logArchive, "dev"}, begunEnvs(tree{}, auditStages("dev", logArchive)))
+
+	opened := tree{identityFile: "module \"organization_baseline\" {\n  bootstrapping = [\"security\"]\n}\n"}
+	assert.Equal(t, []string{"security", logArchive}, begunEnvs(opened, auditStages("", logArchive)), "段1 は、行に現れない")
+	assert.Empty(t, begunEnvs(tree{}, nil), "完成の木は、段の行を持たない")
+}
+
+func Test_allowancesOf(t *testing.T) {
+	t.Parallel()
+
+	const decl = `{"policy_plan": {"stateful_protection": {"allow": {"admin-identity": [{"address": "module.state_backend_log_archive.a.b"}, {"address": "module.x.a.b"}]}},
+"organization_baseline": {"prod_without_preview": [{"statement": "DenyUnusedRegions"}, {"statement": "x"}]}}}`
+
+	got, bad := allowancesOf(tree{policyDeclFile: decl})
+	assert.Empty(t, bad)
+	assert.Equal(t, []string{logArchive, "prd"}, got)
+
+	_, bad = allowancesOf(tree{policyDeclFile: "x"})
+	assert.NotEmpty(t, bad)
+}
+
 func Test_at(t *testing.T) {
 	t.Parallel()
 
@@ -249,20 +279,21 @@ func Test_stepOf(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
-		facts            auditFacts
-		stages           []string
-		closed, recorded bool
-		want             auditStep
+		facts                     auditFacts
+		state                     auditState
+		security, empty, recorded bool
+		want                      auditStep
 	}{
-		"記録も残りも無い":       {auditFacts{}, nil, true, false, auditComplete},
-		"記録だけが残る":        {auditFacts{}, nil, true, true, auditClosed},
-		"dev を始めた":       {auditFacts{}, auditStages("dev", logArchive, "security"), false, true, auditReader},
-		"security と読み手":  {auditFacts{reader: true}, auditStages("", logArchive, "security"), false, true, auditReader},
-		"security を始めた":  {auditFacts{}, auditStages("security", logArchive), false, true, auditTrail},
-		"security の前の受け": {auditFacts{finding: true}, auditStages("", logArchive), false, true, auditConfig},
-		"log-archive だけ": {auditFacts{}, auditStages("", logArchive), false, true, auditVault},
+		"記録も残りも無い":             {auditFacts{}, auditState{}, true, true, false, auditComplete},
+		"記録だけが残る":              {auditFacts{}, auditState{begun: members, done: members}, true, true, true, auditClosed},
+		"prd を手放す途中":           {auditFacts{reader: true}, auditState{begun: members, done: members[:4]}, true, true, true, auditReader},
+		"dev を始めた":             {auditFacts{}, auditState{begun: []string{"dev"}}, true, false, true, auditReader},
+		"security と読み手":        {auditFacts{reader: true}, auditState{begun: []string{"security"}}, true, false, true, auditReader},
+		"security の root を置いた": {auditFacts{finding: true}, auditState{begun: []string{"security"}}, true, false, true, auditTrail},
+		"security の root の前":   {auditFacts{finding: true}, auditState{begun: []string{"security"}}, false, false, true, auditConfig},
+		"log-archive だけ":       {auditFacts{}, auditState{}, false, false, true, auditVault},
 	} {
-		assert.Equal(t, c.want, stepOf(c.facts, c.stages, c.closed, c.recorded), name)
+		assert.Equal(t, c.want, stepOf(c.facts, c.state, c.security, c.empty, c.recorded), name)
 	}
 }
 
@@ -273,12 +304,16 @@ func Test_orderFindings(t *testing.T) {
 		state auditState
 		want  []string
 	}{
-		"終える前の受け":    {auditState{step: auditConfig, ledger: ledgerUnplaced}, []string{logArchive}},
-		"終えた後の受け":    {auditState{step: auditConfig, ledger: ledgerUnplaced, done: []string{logArchive}}, nil},
-		"終える前の読み手":   {auditState{step: auditReader, ledger: ledgerUnplaced, done: []string{logArchive}}, []string{"security"}},
-		"閉じた後":       {auditState{step: auditClosed, ledger: ledgerUnplaced}, nil},
-		"台帳の無い完成の木":  {auditState{step: auditComplete, ledger: ledgerUnplaced}, []string{recordFile}},
-		"鍵の確認前の完成の木": {auditState{step: auditComplete, ledger: ledgerPlaced}, nil},
+		"終える前の受け":             {auditState{step: auditConfig, ledger: ledgerUnplaced}, []string{logArchive}},
+		"終えた後の受け":             {auditState{step: auditConfig, ledger: ledgerUnplaced, done: []string{logArchive}}, nil},
+		"終える前の読み手":            {auditState{step: auditReader, ledger: ledgerUnplaced, done: []string{logArchive}}, []string{"security"}},
+		"受けの前の security":      {auditState{step: auditVault, ledger: ledgerUnplaced, begun: []string{logArchive, "security"}}, []string{"security の立ち上げ"}},
+		"受けの後の security":      {auditState{step: auditConfig, ledger: ledgerUnplaced, done: []string{logArchive}, begun: []string{"security"}}, nil},
+		"log-archive の前の dev": {auditState{step: auditNone, ledger: ledgerUnplaced, begun: []string{"dev"}}, []string{"dev の立ち上げ"}},
+		"閉じた後":                {auditState{step: auditClosed, ledger: ledgerUnplaced}, nil},
+		"閉じる前の台帳":             {auditState{step: auditReader, ledger: ledgerPlaced, done: []string{"security"}}, []string{"運用の台帳"}},
+		"台帳の無い完成の木":           {auditState{step: auditComplete, ledger: ledgerUnplaced}, []string{recordFile}},
+		"鍵の確認前の完成の木":          {auditState{step: auditComplete, ledger: ledgerPlaced}, nil},
 	} {
 		got := orderFindings(c.state, auditStages(""))
 		require.Len(t, got, len(c.want), name)
@@ -328,9 +363,18 @@ func Test_factsOf(t *testing.T) {
 	require.Empty(t, bad)
 	assert.False(t, got.finding || got.reader)
 
-	got, bad = factsOf(swap(t, files, vaultMain, readerText[strings.Index(readerText, "= "):], "= null\n"), true)
+	got, bad = factsOf(swap(t, files, vaultMain, readerText, "  audit_reader_account_id = null\n"), true)
 	require.Empty(t, bad)
 	assert.False(t, got.reader, "null は、読み手を渡していない")
+
+	for name, broken := range map[string]tree{
+		"読み手が条件式":            swap(t, files, vaultMain, readerText, "  audit_reader_account_id = false ? local.account_ids[\"security\"] : null\n"),
+		"except が無い":         swap(t, files, rootDeclFile, `"except"`, `"x"`),
+		"optional_roots が無い": swap(t, files, policyDeclFile, `"optional_roots"`, `"x"`),
+	} {
+		_, bad = factsOf(broken, true)
+		assert.Len(t, bad, 1, name)
+	}
 
 	_, bad = factsOf(swap(t, files, vaultMain, "  guardduty_finding_account_ids = []\n", ""), true)
 	require.Len(t, bad, 1)
@@ -378,11 +422,16 @@ func Test_detectorFindings(t *testing.T) {
 	for name, c := range map[string]struct {
 		file, from, to, want string
 	}{
-		"片方の ID だけを替えた":  {vaultMain, sampleDetector, other, "us-east-1 の detector の ID"},
-		"リージョンが違う":       {vaultMain, `"us-east-1"`, `"us-west-2"`, "detector のリージョン"},
-		"ARN でない行":       {policyDeclFile, "arn:aws:guardduty:us-east-1:", "", "detector の ARN でない"},
-		"ID が文字列でない":     {vaultMain, `"` + sampleDetector + `"`, "1", "文字列ではありません"},
-		"detectors が式の値": {vaultMain, `"` + sampleDetector + `"`, "local.id", "文字列の組ではありません"},
+		"片方の ID だけを替えた":     {vaultMain, sampleDetector, other, "us-east-1 の detector の ID"},
+		"リージョンが違う":          {vaultMain, `"us-east-1"`, `"us-west-2"`, "detector のリージョン"},
+		"ARN でない行":          {policyDeclFile, "arn:aws:guardduty:us-east-1:", "", "detector の ARN でない"},
+		"別のサービスの ARN":       {policyDeclFile, "aws:guardduty:", "aws:s3:", "detector の ARN でない"},
+		"detector/ の無い ARN": {policyDeclFile, ":detector/", ":", "detector の ARN でない"},
+		"別のアカウントの ARN":      {policyDeclFile, `"source_account": "333333333333"`, `"source_account": "000000000000"`, "source_account と違う"},
+		"regions と違う":       {policyDeclFile, `"us-east-1"`, `"us-west-2"`, "regions と source_arns"},
+		"リージョンの鍵が ID":       {vaultMain, `"us-east-1"`, `"` + other + `"`, "リージョンの名前でない鍵"},
+		"ID が文字列でない":        {vaultMain, `"` + sampleDetector + `"`, "1", "文字列ではありません"},
+		"detectors が式の値":    {vaultMain, `"` + sampleDetector + `"`, "local.id", "文字列の組ではありません"},
 	} {
 		got := joined(detectorFindings(swap(t, files, c.file, c.from, c.to)))
 		assert.Contains(t, got, c.want, name)
