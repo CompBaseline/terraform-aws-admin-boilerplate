@@ -389,16 +389,25 @@ func Test_editRootDecl(t *testing.T) {
 
 	t.Run("pending_envs を足し、account-baseline の except だけに管理アカウントを入れる", func(t *testing.T) {
 		t.Parallel()
-		got, err := editRootDecl(completeFiles()[pendingenvs.DeclFile], []string{"dev", "stg"})
+		got, err := editRootDecl(completeFiles()[pendingenvs.DeclFile], scope{gone: []string{"dev", "stg"}, kept: []string{"log-archive"}})
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"root_decl": {
 			"required_callers": {"account-baseline": {"except": ["admin"]}, "finops": {"except": []}},
 			"management_env": "admin", "pending_envs": ["dev", "stg"]}}`, got)
 	})
 
+	t.Run("管理アカウントが account-baseline を呼ぶ木なら、except を変えない", func(t *testing.T) {
+		t.Parallel()
+		got, err := editRootDecl(completeFiles()[pendingenvs.DeclFile], scope{gone: []string{"dev"}, kept: []string{"log-archive", "security"}})
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"root_decl": {
+			"required_callers": {"account-baseline": {"except": []}, "finops": {"except": []}},
+			"management_env": "admin", "pending_envs": ["dev"]}}`, got)
+	})
+
 	t.Run("except が既に在れば errShape", func(t *testing.T) {
 		t.Parallel()
-		_, err := editRootDecl(strings.Replace(completeFiles()[pendingenvs.DeclFile], `"except": []`, `"except": ["dev"]`, 1), []string{"dev"})
+		_, err := editRootDecl(strings.Replace(completeFiles()[pendingenvs.DeclFile], `"except": []`, `"except": ["dev"]`, 1), scope{gone: []string{"dev"}})
 		require.ErrorIs(t, err, errShape)
 	})
 
@@ -408,7 +417,7 @@ func Test_editRootDecl(t *testing.T) {
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()
-			_, err := editRootDecl(src, []string{"dev"})
+			_, err := editRootDecl(src, scope{gone: []string{"dev"}})
 			require.ErrorIs(t, err, errShape)
 		})
 	}

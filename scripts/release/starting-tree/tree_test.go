@@ -281,6 +281,17 @@ func Test_tree_remove(t *testing.T) {
 		require.NoError(t, tr.remove("a"))
 		require.ErrorIs(t, tr.remove("a"), errShape)
 	})
+
+	t.Run("足す予定のファイルは、足すのをやめるだけで、消す予定に入れない", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, map[string]string{"a": "1"})
+		require.NoError(t, tr.create("b", "2"))
+		require.NoError(t, tr.remove("b"))
+		assert.False(t, tr.has("b"))
+		assert.Empty(t, tr.removed)
+		require.ErrorIs(t, tr.remove("b"), errShape)
+	})
 }
 
 func Test_tree_removeDir(t *testing.T) {

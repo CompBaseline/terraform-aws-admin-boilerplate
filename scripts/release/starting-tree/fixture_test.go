@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -214,7 +215,8 @@ var kinds = []Kind{
 	f[branchesFile] = "{\n  \"deploy\": [\n" + strings.Join(d.deploy, ",\n") + "\n  ],\n  \"revert\": \"revert/\"\n}\n"
 	f[checksFile] = "{\n  \"checks\": [\n    { \"name\": \"go-test\" },\n" + strings.Join(d.checks, ",\n") + "\n  ]\n}\n"
 	f[environmentsFile] = "[\n" + strings.Join(d.envs, ",\n") + ",\n  { \"name\": \"security-notify\" }\n]\n"
-	f[policyDeclFile] = "{\n  \"policy_plan\": {\n    \"bootstrap_executor_user_name\": null,\n    \"env_mock_roots\": {\n" + strings.Join(d.mocks, ",\n") + "\n    }\n  }\n}\n"
+	f[policyDeclFile] = "{\n  \"policy_plan\": {\n    \"bootstrap_executor_user_name\": null,\n" + auditDecl + "    \"env_mock_roots\": {\n" + strings.Join(d.mocks, ",\n") + "\n    }\n  }\n}\n"
+	maps.Copy(f, auditFixture())
 	f[driftFile] = "on: {}\njobs:\n" + d.drift.String() + "  report:\n    needs: [" + strings.Join(d.driftNeeds, ", ") + "]\n    runs-on: x\n"
 	f[planGateFile] = "on: {}\njobs:\n  select:\n    runs-on: x\n\n" + d.gate.String()
 	f[makeFile] = d.makes.String()

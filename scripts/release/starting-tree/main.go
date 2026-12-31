@@ -314,7 +314,7 @@ func plan(t *tree, s scope) error {
 		func() error { return editDeclarations(t, s) },
 		func() error { return dropWorkflows(t, s.gone) },
 		func() error { return dropMakeTargets(t, s.gone) },
-		func() error { return editAdmin(t) },
+		func() error { return withholdKept(t, s) },
 		func() error { return editLedgerLookup(t, s.envs()) },
 		func() error { return editRegistry(t) },
 		// egress の宣言は、残る root と残る job の両方から決まるので、ほかの後に決める。

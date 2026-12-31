@@ -38,6 +38,9 @@ const (
 // auditLocals は、log-archive の証跡の送り元を選ぶ local です。書く順に並べます。
 var auditLocals = []string{"config_source_envs", "guardduty_retired_envs", "guardduty_finding_account_ids", "audit_evidence_sources"}
 
+// securityEnv は、証跡の書き手と読み手を置く env です。
+const securityEnv = "security"
+
 // serviceEnvs は、サービスの基盤へ引き渡す env です。
 var serviceEnvs = []string{"dev", "stg", "prd"}
 

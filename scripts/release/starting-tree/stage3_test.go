@@ -40,6 +40,16 @@ func Test_placeRoots(t *testing.T) {
 				}
 			}
 
+			if env == "log-archive" {
+				for f := range auditFixture() {
+					if strings.HasPrefix(f, ledgerWorkload) && f != ledgerMain && f != ledgerGroup.files[0] {
+						want = append(want, "?? "+f)
+					}
+				}
+
+				assert.Equal(t, groupNames(auditGroups), groupNames(withheldIn(t, root)))
+			}
+
 			assert.ElementsMatch(t, want, strings.Split(strings.TrimRight(changedFiles(t, root), "\n"), "\n"))
 			assert.Contains(t, out.String(), "段3 の変更を作りました")
 			assert.Contains(t, out.String(), "退役中の鍵の ARN") // sample:line

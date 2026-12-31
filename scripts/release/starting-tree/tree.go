@@ -205,6 +205,13 @@ func (t *tree) has(file string) bool {
 }
 
 func (t *tree) remove(file string) error {
+	// まだ書いていないファイルは、足すのをやめるだけでよい。
+	if _, ok := t.created[file]; ok {
+		delete(t.created, file)
+
+		return nil
+	}
+
 	if !t.tracked[file] || t.removed[file] {
 		return xerrors.Wrapf(errShape, "消す %s がありません", file)
 	}

@@ -67,7 +67,10 @@ func tidyArgs(env string, more ...string) []string {
 func Test_tidyAccount(t *testing.T) {
 	t.Parallel()
 
-	for env, keep := range map[string]string{"log-archive": "", "security": "log-archive", "dev": "log-archive"} {
+	for env, keep := range map[string]string{
+		// 監査の配線は、足した env の組で変わる。前後の木で、同じものを外している組だけを比べる。
+		"log-archive": "", "security": "log-archive,dev", "dev": "log-archive,security,stg", "stg": "log-archive,security,dev",
+	} {
 		t.Run(env+" の段5 の後は、env を置き終えた木と同じになる", func(t *testing.T) {
 			t.Parallel()
 
