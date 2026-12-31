@@ -241,8 +241,12 @@ func termHits(content string, terms []string) []string {
 	return hits
 }
 
+// treeExtras は、呼ぶ検査の paths の外で、取り除いた後の木を変えるものです。取り除く道具とそれが import するパッケージ、
+// 取り除く手順の起動の定義、job の封じ込めの宣言。
+var treeExtras = []string{"scripts/release/sample-remove/**", "scripts/lib/**", ".makefiles/**", "Makefile", ".github/egress.toml"}
+
 // derivedPaths は、取り除いた後の木で組 g の検査を走らせる検査の paths を返します。その検査が select を持つ（gate が
-// 取り除きに関わるかで選ぶ）なら空を返す。そうでなければ規則は [treeCoverage] と同じで、呼ぶ検査のどれかが常に走る（paths が
+// 取り除きに関わるかで選ぶ）なら空を返す。そうでなければ、呼ぶ検査のどれかが常に走る（paths が
 // 空）なら空を返す —— 取り除いた後の木の結果は、元の検査を走らせる変更のどれでも変わりうる。そうでなければ、呼ぶ検査の
 // paths、自身の workflow、消すパス（ディレクトリは配下の全部）、印を持つファイル、取り除き方と検査の集合を決める
 // [treeExtras] と宣言のファイルを、字の順に重ねずに返す。

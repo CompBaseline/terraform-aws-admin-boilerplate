@@ -512,12 +512,8 @@ type AlwaysRunCheck struct {
 // AlwaysRun は、paths を空にして常に走らせる検査です。paths の glob では、読む入力を覆えないか、覆っても省ける変更が
 // 無い。
 var AlwaysRun = []AlwaysRunCheck{
-	{Name: "actions-lint", Reason: "required-check-lint が、宣言の glob を追跡しているファイルの全体と照らす。どこの削除と改名でも判定が変わる"},
-	// doc-pair:replace-begin
-	{Name: "md-lint", Reason: "plan-ref-lint・doc-router-lint・doc-link-lint・doc-pair-lint・skill-lint が、追跡しているファイルの全体の中身と在否を読む"},
-	// doc-pair:replace-with
-	// = {Name: "md-lint", Reason: "plan-ref-lint・doc-router-lint・doc-link-lint・skill-lint が、追跡しているファイルの全体の中身と在否を読む"},
-	// doc-pair:replace-end
+	{Name: "check-decl-lint", Reason: "required-check-lint が、宣言の glob を追跡しているファイルの全体と照らす。どこの削除と改名でも判定が変わる"},
+	{Name: "doc-refs-lint", Reason: "plan-ref-lint・doc-router-lint・doc-link-lint・skill-lint が、追跡しているファイルの全体の中身と在否を読む"},
 	{Name: "hygiene", Reason: "typos と editorconfig-checker が、追跡しているファイルの全体を走査する"},
 	{Name: "commitlint", Reason: "入力が木のファイルではなく、範囲の commit message である。線への push でも走らない"},
 	{Name: "secret-scan", Reason: "範囲の全 commit の全ファイルを走査する。gate の差分は正味なので、途中の commit で足して消した秘密はどの paths にも現れない"},
@@ -528,9 +524,6 @@ var AlwaysRun = []AlwaysRunCheck{
 	// remover:end
 	{Name: "promotion-compat", Reason: "読む場所をデプロイブランチの先頭のコードが決め、先頭は Pull Request と無関係に動く"},
 	{Name: "trivy-release-gate", Reason: "bases が deploy なので、線宛ての gate では paths より先に外れる。デプロイブランチでは deploy-gate が無条件に呼ぶ"},
-	// sonarcloud:begin
-	{Name: "sonarcloud", Reason: "走査は docs と Markdown を除く木の全体（テストの *_test.go と *.tftest.hcl も別に取り込む）で、否定の glob が無いので、省けるのは docs と直下の Markdown だけの変更に限られる"},
-	// sonarcloud:end
 }
 
 // Units は、paths を自分で持つ単位（部分を持たない検査と、部分）を宣言の順に返します。部分を持つ検査の paths は部分から

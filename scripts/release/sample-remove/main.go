@@ -226,7 +226,6 @@ var manifest = []domain{
 			"scripts/release/sample-remove",
 			"scripts/lib/markers",
 			".github/workflows/sample-remove-check.yaml",
-			".github/workflows/sample-remove-tree.yaml",
 			".github/workflows/removed-tree-verify.yaml",
 			".github/workflows/removed-tree-rest.yaml",
 			".github/actions/apply-sample-removal",
@@ -241,7 +240,7 @@ var manifest = []domain{
 			"scripts/workflow/required-check-lint/removed_test.go",
 			".makefiles/github/operation/sample-remove.mk",
 		},
-		checks: []string{"sample-remove-check", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"},
+		checks: []string{"sample-remove-check", "sample-remove-scan", "removed-tree-verify", "removed-tree-rest"},
 		words:  []string{"setup-remove-"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
@@ -470,9 +469,6 @@ func runCheck(root string, ds []domain, list func(string) ([]string, error), w i
 	}
 	p, err := build(root, withChoice(rest, choiceEn), list)
 	if err != nil {
-		return err
-	}
-	if err := checkTree(root); err != nil {
 		return err
 	}
 	files, err := list(root)

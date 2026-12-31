@@ -148,14 +148,6 @@ func Test_run(t *testing.T) {
 			})
 		}
 
-		t.Run("check は取り除いた後の木の検査の paths が欠けていれば落とす", func(t *testing.T) {
-			t.Parallel()
-			root, list := fixtureTree(t)
-			writeChecks(t, root, withTree(treeFixture(), treeCheck, without("scripts/release/sample-remove/**")))
-			err := run([]string{"check"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &bytes.Buffer{})
-			require.ErrorIs(t, err, errTreePaths)
-		})
-
 		t.Run("check は取り除いた後に名前が残れば落とす", func(t *testing.T) {
 			t.Parallel()
 			root, list, p := fixturePlan(t)

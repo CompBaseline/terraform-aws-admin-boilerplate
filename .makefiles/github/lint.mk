@@ -8,7 +8,13 @@
 ##   zizmor              zizmor.mk が持つ（lint に束ねない理由もそこにある）
 
 .PHONY: actions-lint ## GitHub Actions の定義を検査（actionlint + composite + シェル）
-actions-lint: actionlint actions-shellcheck shell-lint shell-brace-lint required-check-lint pr-comment-secret-lint actions-cutoff-lint pr-comment-fence-lint actions-mise-pin-lint go-modules-lint tf-job-lint policy-rego-check oidc-job-lint contents-write-lint notify-channel-lint job-tools-lint release-checks-lint runner-token-lint check-paths-lint push-hook-lint
+actions-lint: actions-def-lint check-decl-lint
+
+.PHONY: actions-def-lint ## GitHub Actions の定義の検査のうち、定義と道具のファイルだけを読むもの
+actions-def-lint: actionlint actions-shellcheck shell-lint shell-brace-lint pr-comment-secret-lint actions-cutoff-lint pr-comment-fence-lint actions-mise-pin-lint go-modules-lint tf-job-lint policy-rego-check contents-write-lint notify-channel-lint runner-token-lint
+
+.PHONY: check-decl-lint ## 検査と job の宣言を、木の全体と照らす検査
+check-decl-lint: required-check-lint oidc-job-lint job-tools-lint release-checks-lint check-paths-lint push-hook-lint
 
 .PHONY: actionlint ## workflow の構文と run: のシェルを検査
 actionlint:

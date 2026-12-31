@@ -575,7 +575,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
   That norms and explanatory documents hold branch names (the fourth reader of decision 2 is not checked).
   That the actual number of approvers matches the declaration (decisions 7 and 21). That the declaration of the mapping between checks and paths covers the actual inputs of the checks.
   That the rule for whether a change concerns the removal catches every change that alters the result on the tree after the removal (if it
-  does not, the gate skips them; the line verification runs the former on the line's push, and the removal verification runs the latter before the promotion). That the declaration's classification of "checks determined by the tree alone" is
+  does not, the gate skips them; the line verification runs the former on the line's push, and the removal verification runs the latter before the promotion). That the Terraform and Rego of the tree after the removal pass `terraform validate`, `terraform test`, TFLint, the static Conftest checks, the Policy Tests and the Security tools (these run on the tree before the removal; on the tree after it, only the Terraform format and the detection of in-infrastructure code are checked). That the declaration's classification of "checks determined by the tree alone" is
   correct. That a Pull Request in the same repository reports a context of the same name as the gate or the line verification in its own job
   (decision 34). The required judgment when the same commit has several gate checks of the same name (cancellation and re-run). That the gate's judgment code
   (scripts/release/ci-gate) is also from the Pull Request side. That a Pull Request rewrites the title of the runs of a check's workflow
