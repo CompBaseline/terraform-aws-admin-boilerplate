@@ -265,16 +265,17 @@ func checkMove(root, base, record string, after auditState, kind stageKind, exe 
 		return err
 	}
 
+	rewritten := recordMoves(src[recordFile], record, kind == stageStarting)
 	stages, bad := stagesOf(src, was)
 
 	before, more := auditFindings(src, stages)
 	if len(bad)+len(more) != 0 {
 		_, _ = fmt.Fprintln(w, "⚠️ 前の木の env か監査の配線がどの段の形でもないので、段の移りは見ていません")
 
-		return nil
+		return verdict(rewritten)
 	}
 
-	return verdict(append(recordMoves(src[recordFile], record, kind == stageStarting), moveFindings(before, after, kind == stageStarting)...))
+	return verdict(append(rewritten, moveFindings(before, after, kind == stageStarting)...))
 }
 
 // writeIndex は、root の git の index の木を dir へ書き出します。作業ツリーの書きかけは読みません。

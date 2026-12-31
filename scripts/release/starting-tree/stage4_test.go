@@ -550,10 +550,14 @@ func Test_exemptPreview(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(got), &v))
 	require.Len(t, v.Plan.Baseline.Rows, 2)
 
+	policies, err := os.ReadFile("../../../usecases/organization-baseline/internal/organization/policies.tf")
+	require.NoError(t, err)
+
 	for i, want := range [][2]string{{"deny-enable-region", "DenyUnusedRegions"}, {"deny-bootstrap-role", "DenyOrganizationAccountAccessRole"}} {
 		row := v.Plan.Baseline.Rows[i]
 		assert.Equal(t, want[0], row["policy"])
 		assert.Equal(t, want[1], row["statement"])
+		assert.Regexp(t, `(?m)^\s+Sid\s+= "`+want[1]+`"$`, string(policies), "実物の文の Sid")
 		assert.InDelta(t, 12, row["issue"], 0)
 		assert.NotEmpty(t, row["reason"])
 		assert.Len(t, row, 4)

@@ -887,8 +887,10 @@ jobs:
           if [ "$TARGET" = log-archive ] && [ "$STAGE" -ge 3 ]; then
             admin=$(sed -nE 's/^ +repository += "([^"]+)"$/\1/p' env/admin/identity/main.tf | head -n 1)
             if [ -z "$admin" ]; then echo "::error::管理のリポジトリの名前を読めません"; exit 1; fi
-            ADMIN="$admin" find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "\Q$ENV{ADMIN}\E"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "$ENV{ADMIN}-example"\n$6repository_id$7= "7654321"/g' {} +
-            if grep -rqF "\"$admin\"" env --include='*.tf' || ! grep -qF "\"$admin-example\"" env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
+            other=example-admin
+            if [ "$admin" = "$other" ]; then other=example-admin-2; fi
+            ADMIN="$admin" OTHER="$other" find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "\Q$ENV{ADMIN}\E"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "$ENV{OTHER}"\n$6repository_id$7= "7654321"/g' {} +
+            if grep -rqF "\"$admin\"" env --include='*.tf' || ! grep -qF "\"$other\"" env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
           fi
           git add -A
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before the stage'
@@ -1063,10 +1065,14 @@ jobs:
           got=$(git diff --cached HEAD --no-renames --name-status | sort)
           if [ "$got" != "$want" ]; then echo "::error::変わったファイルが、段4 のものではありません"; diff <(echo "$want") <(echo "$got") || true; exit 1; fi
           # この段が足す許可は、期待する plan に在った、この env の一時の module の、保護の型の resource の forget だけ。
-          allow='.policy_plan.stateful_protection.allow | to_entries[] | .key as $k | .value[] | "\($k) \(.actions // [] | join(",")) \(.address)"'
-          added=$(comm -13 <(git show HEAD:conftest/plan/decl.json | jq -r "$allow" | sort) <(jq -r "$allow" conftest/plan/decl.json | sort))
-          gone=$(comm -23 <(git show HEAD:conftest/plan/decl.json | jq -r "$allow" | sort) <(jq -r "$allow" conftest/plan/decl.json | sort))
-          if [ -n "$gone" ]; then echo "::error::段4 が、在った許可を消しました: ${gone}"; exit 1; fi
+          # 読めない宣言で落ちるよう、比べる前にファイルへ出す。
+          rows() { jq -c '.policy_plan.stateful_protection.allow | to_entries[] | .key as $k | .value[] | [$k, .]' | sort; }
+          mkdir -p "$RUNNER_TEMP/allow"
+          git show HEAD:conftest/plan/decl.json | rows > "$RUNNER_TEMP/allow/before"
+          rows < conftest/plan/decl.json > "$RUNNER_TEMP/allow/after"
+          gone=$(comm -23 "$RUNNER_TEMP/allow/before" "$RUNNER_TEMP/allow/after")
+          if [ -n "$gone" ]; then echo "::error::段4 が、在った許可を消したか、変えました: ${gone}"; exit 1; fi
+          added=$(comm -13 "$RUNNER_TEMP/allow/before" "$RUNNER_TEMP/allow/after" | jq -r '"\(.[0]) \(.[1].actions | join(",")) \(.[1].address)"' | sort)
           held=$(git show HEAD:docs/setup/scripts/check-plan-bootstrapping.expected | jq -rR --arg m "${TARGET//-/_}" --slurpfile d conftest/plan/decl.json 'select(startswith("add module.")) | ltrimstr("add ") as $a | ($a | gsub("\\[[^]]*\\]"; "") | split(".")[-2]) as $t | select($d[0].policy_plan.stateful_protection.protected_types | index($t)) | select($a | test("^module\\.(state_backend|deployment_identity)_" + $m + "\\.")) | "admin-identity forget \($a)"' | sort)
           if [ -z "$held" ] || [ "$held" != "$added" ]; then echo "::error::段4 が足した手放す許可が、${TARGET} の一時の module の、保護の型の resource と違います"; diff <(echo "$held") <(echo "$added") || true; exit 1; fi
           make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
@@ -1125,7 +1131,9 @@ jobs:
           if [ "$TARGET" = log-archive ]; then
             admin=$(sed -nE 's/^ +repository += "([^"]+)"$/\1/p' env/admin/identity/main.tf | head -n 1)
             if [ -z "$admin" ]; then echo "::error::管理のリポジトリの名前を読めません"; exit 1; fi
-            ADMIN="$admin" find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "\Q$ENV{ADMIN}\E"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "$ENV{ADMIN}-example"\n$6repository_id$7= "7654321"/g' {} +
+            other=example-admin
+            if [ "$admin" = "$other" ]; then other=example-admin-2; fi
+            ADMIN="$admin" OTHER="$other" find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "\Q$ENV{ADMIN}\E"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "$ENV{OTHER}"\n$6repository_id$7= "7654321"/g' {} +
           fi
           want=$(same_ids)
           if [ -z "$want" ] || [ "$got" != "$want" ]; then echo "::error::段5 の後の木が、次の env の始まりの木と違います"; git diff --stat "$want" "$got"; exit 1; fi
@@ -1323,8 +1331,10 @@ jobs:
           if [ "$TARGET" = log-archive ] && [ "$STAGE" -ge 3 ]; then
             admin=$(sed -nE 's/^ +repository += "([^"]+)"$/\1/p' env/admin/identity/main.tf | head -n 1)
             if [ -z "$admin" ]; then echo "::error::管理のリポジトリの名前を読めません"; exit 1; fi
-            ADMIN="$admin" find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "\Q$ENV{ADMIN}\E"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "$ENV{ADMIN}-example"\n$6repository_id$7= "7654321"/g' {} +
-            if grep -rqF "\"$admin\"" env --include='*.tf' || ! grep -qF "\"$admin-example\"" env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
+            other=example-admin
+            if [ "$admin" = "$other" ]; then other=example-admin-2; fi
+            ADMIN="$admin" OTHER="$other" find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "\Q$ENV{ADMIN}\E"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "$ENV{OTHER}"\n$6repository_id$7= "7654321"/g' {} +
+            if grep -rqF "\"$admin\"" env --include='*.tf' || ! grep -qF "\"$other\"" env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
           fi
           git add -A
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before the stage'
@@ -1437,14 +1447,20 @@ jobs:
           refused() {
             local rc=0
             conftest test --combine --no-color -o json --policy conftest/plan "${flags[@]}" --data "$1" --data conftest/hcl/layer/decl.json "$in" > "$RUNNER_TEMP/release/result.json" || rc=$?
-            if [ "$rc" -gt 1 ] || ! jq -e 'length > 0' "$RUNNER_TEMP/release/result.json" > /dev/null; then echo "::error::Policy を掛けられません（conftest の終了コード ${rc}）" >&2; return 1; fi
+            # 規則の無い名前空間は、件数が0で返り、誤りにならない。
+            if [ "$rc" -gt 1 ] || ! jq -e --arg n "$namespaces" '[.[] | select(.successes + (.failures | length) > 0) | .namespace] | sort == ($n | split(" ") | sort)' "$RUNNER_TEMP/release/result.json" > /dev/null; then echo "::error::掛けていない Policy が在ります（conftest の終了コード ${rc}）" >&2; return 1; fi
             jq -r --slurpfile i "$in" '[.[].failures[]?.msg] as $m | $i[0].resource_changes[].address as $a | select(any($m[]; contains($a))) | $a' "$RUNNER_TEMP/release/result.json" | sort
           }
-          got=$(refused conftest/plan/decl.json)
+          # ほかの変更のための許可は、この入力に相手が無く、使われない許可として拒まれるので外す。
+          jq --slurpfile i "$in" '[$i[0].resource_changes[].address] as $a | .policy_plan.stateful_protection.allow["admin-identity"] |= map(select(.address as $x | $a | index($x)))' conftest/plan/decl.json > "$RUNNER_TEMP/release/decl.json"
+          got=$(refused "$RUNNER_TEMP/release/decl.json")
           if [ -n "$got" ]; then echo "::error::段4 の手放しを、実 plan に掛ける Policy が拒みます"; jq -r '.[].failures[]?.msg' "$RUNNER_TEMP/release/result.json" | grep -F "$got"; exit 1; fi
-          # 許可の無い宣言では、許可の行の全部が拒まれる。拒まれなければ、上の確かめは何も見ていない。
+          # 許可の行の形の誤りは、address を名指さない。
+          bad=$(jq -r '.[] | select(.namespace == "plan.stateful_protection") | .failures[]?.msg' "$RUNNER_TEMP/release/result.json")
+          if [ -n "$bad" ]; then echo "::error::段4 の許可の宣言を、Policy が拒みます: ${bad}"; exit 1; fi
+          # 許可の無い宣言では、手放す許可の行の全部が拒まれる。拒まれなければ、上の確かめは何も見ていない。
           jq '.policy_plan.stateful_protection.allow["admin-identity"] = []' conftest/plan/decl.json > "$RUNNER_TEMP/release/none.json"
-          want=$(jq -r '.policy_plan.stateful_protection.allow["admin-identity"][].address' conftest/plan/decl.json | sort)
+          want=$(jq -r '.policy_plan.stateful_protection.allow["admin-identity"][].address' "$RUNNER_TEMP/release/decl.json" | sort)
           got=$(refused "$RUNNER_TEMP/release/none.json")
           if [ -z "$want" ] || [ "$got" != "$want" ]; then echo "::error::許可を外しても、手放しが拒まれません"; diff <(echo "$want") <(echo "$got") || true; exit 1; fi
         shell: bash

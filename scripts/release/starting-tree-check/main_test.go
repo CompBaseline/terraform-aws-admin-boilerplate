@@ -338,6 +338,14 @@ func Test_checkMove(t *testing.T) {
 			assert.Contains(t, out.String(), c.says)
 		})
 	}
+
+	t.Run("前の木の段を決められなくても、記録の書き換えは落とす", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+		require.ErrorIs(t, checkMove(torn, git(t, torn, "rev-parse", "HEAD"), strings.Replace(sampleRecord, sampleID, strings.Repeat("a", 40), 1), auditState{}, stagePartial, command, &out), errDiffers)
+		assert.Contains(t, out.String(), "どの段の形でもない")
+	})
 }
 
 func Test_stagesOf(t *testing.T) {
