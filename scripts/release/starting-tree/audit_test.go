@@ -232,6 +232,22 @@ func checkLedgerRuns(t *testing.T, step string, wants []string) {
 	}
 }
 
+// sameWiring は、管理アカウントと監査の配線のファイルが、want と root で同じ中身かを見ます。
+func sameWiring(t *testing.T, want, root string) {
+	t.Helper()
+
+	files := []string{adminMain, adminOutputs, adminTestFile, baselineTest}
+	for _, f := range trackedFiles(t, want) {
+		if strings.HasPrefix(f, ledgerWorkload) {
+			files = append(files, f)
+		}
+	}
+
+	for _, f := range files {
+		assert.Equal(t, readFile(t, want, f), readFile(t, root, f), f)
+	}
+}
+
 func Test_runAudit(t *testing.T) {
 	t.Parallel()
 
@@ -268,16 +284,7 @@ func Test_runAudit(t *testing.T) {
 			wireNext(t, root, keep)
 			want, _ := auditRepo(t, next)
 
-			files := []string{adminMain, adminOutputs, adminTestFile, baselineTest}
-			for _, f := range trackedFiles(t, want) {
-				if strings.HasPrefix(f, ledgerWorkload) {
-					files = append(files, f)
-				}
-			}
-
-			for _, f := range files {
-				assert.Equal(t, readFile(t, want, f), readFile(t, root, f), f)
-			}
+			sameWiring(t, want, root)
 		})
 	}
 
