@@ -17,7 +17,8 @@ const (
 	policyAddr = `module.org.aws_organizations_policy.this["deny-bootstrap-role"]`
 	policyID   = "p-secretdeny"
 	planDecl   = `{"policy_plan": {"organization_baseline": {
-		"accounts": {"dev": {"address": "module.org.aws_organizations_account.this[\"dev\"]"}, "stg": {"address": "module.org.aws_organizations_account.this[\"stg\"]"}},
+		"accounts": {"dev": {"address": "module.org.aws_organizations_account.this[\"dev\"]"}, "stg": {"address": "module.org.aws_organizations_account.this[\"stg\"]"},
+			"prd": {"address": "module.org.aws_organizations_account.this[\"prd\"]"}},
 		"policies": {"deny-bootstrap-role": "module.org.aws_organizations_policy.this[\"deny-bootstrap-role\"]"}}}}`
 )
 
@@ -78,6 +79,13 @@ func orgPlan(t *testing.T, rows ...map[string]any) []byte {
 	t.Helper()
 
 	return planOf(t, append(orgRows(), rows...)...)
+}
+
+// threeMembers は、orgPlan に prd のアカウントを足した plan。
+func threeMembers(t *testing.T, rows ...map[string]any) []byte {
+	t.Helper()
+
+	return orgPlan(t, append(rows, existing("aws_organizations_account", accountAddr("prd"), accountID("prd")))...)
 }
 
 func deniedDecl() Decl {
@@ -241,6 +249,46 @@ func TestCheckDenied(t *testing.T) {
 		})
 	}
 
+	forgetting := change("aws_x", "module.state_backend_stg.aws_x.y", []string{"forget"}, x, nil)
+	t.Run("removed block が在れば、ほかの変更と一緒の付け直しを、env を名指して通す", func(t *testing.T) {
+		t.Parallel()
+		plan := strings.Replace(string(orgPlan(t, reattach("dev"), forgetting, change("aws_x", "aws_x.y", []string{"update"}, x, x))), "{", `{"output_changes": {"x": {"actions": ["update"]}},`, 1)
+		lines, err := CheckDenied(deniedRepo(removedStg, "dev", "stg"), []byte(plan), deniedDecl())
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"立ち上げを閉じたメンバー 1 件のうち、deny-bootstrap-role が付いていないもの 1 件（identity root を持つメンバー 2 件、立ち上げの途中 1 件）",
+			"deny-bootstrap-role を付け直すメンバー: dev（removed block が在るので、閉じる途中のほかの変更と一緒に通す）",
+		}, lines)
+	})
+
+	for name, rows := range map[string][]map[string]any{
+		"付け直しが無い":              {forgetting},
+		"付け直しが2つ在る":            {forgetting, reattach("dev"), reattach("dev")},
+		"別のメンバーだけに付ける":         {forgetting, reattach("stg")},
+		"閉じる途中のメンバーから付けを外す":    {forgetting, reattach("dev"), attachment([]string{"delete"}, ids(policyID, accountID("stg")), nil)},
+		"閉じる途中のメンバーの付けを作り直す":   {forgetting, reattach("dev"), attachedTo("stg", "delete", "create")},
+		"閉じる途中のメンバーの付けを手放す":    {forgetting, reattach("dev"), attachment([]string{"forget"}, ids(policyID, accountID("stg")), nil)},
+		"付け直す env の古い付けを作り直す":  {forgetting, attachedTo("dev", "delete", "create")},
+		"付け先が決まらない付けの作成しか無い":   {forgetting, attachment([]string{"create"}, nil, map[string]string{"policy_id": policyID})},
+		"別の policy の付けの作成しか無い": {forgetting, attachment([]string{"create"}, nil, ids("p-secretother", accountID("dev")))},
+	} {
+		t.Run("removed block が在っても、"+name+"なら落ちる", func(t *testing.T) {
+			t.Parallel()
+			lines, err := CheckDenied(deniedRepo(removedStg, "dev", "stg"), orgPlan(t, rows...), deniedDecl())
+			require.ErrorIs(t, err, ErrDenied)
+			assert.Len(t, lines, 1)
+			noSecret(t, lines, err)
+		})
+	}
+
+	t.Run("removed block が在っても、欠けたメンバーの一部だけを付け直すなら落ちる", func(t *testing.T) {
+		t.Parallel()
+		_, err := CheckDenied(deniedRepo(removedStg, "dev", "stg", "prd"), threeMembers(t, reattach("dev"), forgetting), deniedDecl())
+		require.ErrorIs(t, err, ErrDenied)
+		_, err = CheckDenied(deniedRepo(removedStg, "dev", "stg", "prd"), threeMembers(t, reattach("dev"), reattach("prd"), forgetting), deniedDecl())
+		require.NoError(t, err)
+	})
+
 	t.Run("変わらない出力と Terraform の外の変化の記録は、付け直しを妨げない", func(t *testing.T) {
 		t.Parallel()
 		plan := strings.Replace(string(orgPlan(t, reattach("dev"))), "{", `{"output_changes": {"x": {"actions": ["no-op"]}}, "resource_drift": [{}],`, 1)
@@ -266,6 +314,38 @@ func TestCheckDenied(t *testing.T) {
 	t.Run("管理アカウントの identity root を読めなければ読めない", func(t *testing.T) {
 		t.Parallel()
 		_, err := CheckDenied(deniedRepo("removed {\n", "dev"), orgPlan(t, attachedTo("dev", "no-op")), deniedDecl())
+		require.ErrorIs(t, err, ErrInput)
+	})
+}
+
+func Test_reattachesWhileClosing(t *testing.T) {
+	t.Parallel()
+	create := attachment([]string{"create"}, nil, ids(policyID, accountID("dev")))
+	envs := []string{"dev", "stg"}
+
+	for name, c := range map[string]struct {
+		admin string
+		rows  []map[string]any
+		want  bool
+	}{
+		"removed block と付け直し": {removedStg, []map[string]any{create}, true},
+		"removed block が無い":   {"", []map[string]any{create}, false},
+		"一時の module だけが在る":    {tempStg, []map[string]any{create}, false},
+		"付け直しが無い":             {removedStg, nil, false},
+		"閉じる途中のメンバーの付けは変わらない": {removedStg, []map[string]any{create, attachedTo("stg", "no-op")}, true},
+		"閉じる途中のメンバーの付けを外す":    {removedStg, []map[string]any{create, attachedTo("stg", "delete")}, false},
+	} {
+		plan := orgPlan(t, c.rows...)
+		at, err := readAttachments(deniedRepo(""), plan, []string{"dev"})
+		require.NoError(t, err)
+		got, err := reattachesWhileClosing(deniedRepo(c.admin, envs...), plan, deniedDecl(), envs, at, []string{"dev"})
+		require.NoError(t, err)
+		assert.Equal(t, c.want, got, name)
+	}
+
+	t.Run("removed block を読めなければ読めない", func(t *testing.T) {
+		t.Parallel()
+		_, err := reattachesWhileClosing(deniedRepo("removed {\n", envs...), nil, deniedDecl(), envs, attachments{}, []string{"dev"})
 		require.ErrorIs(t, err, ErrInput)
 	})
 }
@@ -470,6 +550,31 @@ func Test_attachments_onlyReattaches(t *testing.T) {
 	same := read(t, create("dev"))
 	same.accountIDs["stg"] = same.accountIDs["dev"]
 	assert.False(t, same.onlyReattaches([]string{"dev", "stg"}), "2つの env が同じアカウントを指す")
+}
+
+func Test_attachments_reattaches(t *testing.T) {
+	t.Parallel()
+	create := func(env string) map[string]any {
+		return attachment([]string{"create"}, nil, ids(policyID, accountID(env)))
+	}
+	other := change("aws_x", "aws_x.y", []string{"delete"}, map[string]string{"id": "x"}, nil)
+
+	for name, c := range map[string]struct {
+		rows []map[string]any
+		want bool
+	}{
+		"ほかの変更は見ない":    {[]map[string]any{create("dev"), create("stg"), other}, true},
+		"片方が欠ける":       {[]map[string]any{create("dev"), other}, false},
+		"片方が2つ":        {[]map[string]any{create("dev"), create("dev"), create("stg")}, false},
+		"片方は既に付いている":   {[]map[string]any{create("dev"), create("stg"), attachedTo("stg", "no-op")}, false},
+		"既に在る付けの行しか無い": {[]map[string]any{attachedTo("dev", "no-op"), attachedTo("stg", "no-op")}, false},
+		"付けの行がどこにも無い":  {nil, false},
+		"置き換えは付け直しでない": {[]map[string]any{create("dev"), attachedTo("stg", "delete", "create")}, false},
+	} {
+		at, err := readAttachments(deniedRepo(""), orgPlan(t, c.rows...), []string{"dev", "stg"})
+		require.NoError(t, err)
+		assert.Equal(t, c.want, at.reattaches([]string{"dev", "stg"}), name)
+	}
 }
 
 func Test_attachmentPlan_onlyResources(t *testing.T) {
