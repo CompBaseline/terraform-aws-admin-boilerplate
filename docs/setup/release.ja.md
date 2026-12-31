@@ -28,7 +28,7 @@ Release のタグを打ち、同じ実行の中で次のリリース線を切っ
 
 drift の検査は、各 env のデプロイブランチの先頭を plan する。記録は、各 root が実際に plan した commit の木が、固定した commit の木と同じときに限り、その root を満たしたとする。そのため、打つ前に6つのデプロイブランチ（`admin`・`security`・`log-archive`・`develop`・`staging`・`production`）の先頭を同じ木に揃える。
 
-昇格する commit を固定する前に、その版のリリースノート（`.github/release/<version>.md`）をリリース線へ merge する。タグは `production` の先頭のノートを読むので、昇格の後に merge したノートには、もう一度の昇格が要る。その merge からタグまでは、線へほかの Pull Request を merge しない。その変更は版に入るが、ノートに載らない。
+昇格する commit を固定する前に、その版のリリースノート（`.github/release/<version>.md`）をリリース線へ merge する。タグは `production` の先頭のノートを読むので、昇格の後に merge したノートには、もう一度の昇格が要る。その merge からタグまでは、線へほかの Pull Request を merge しない。その変更を昇格すれば、版に入るがノートに載らない。昇格しなければ、次の線も切るタグが止まる。直しが要るときは、ノートも合わせて直し、commit の固定からやり直す。
 
 リリース線の同じ commit を、6つの env すべてへ昇格し、昇格の Pull Request がすべて merge されてから打つ。昇格する commit は、その commit の線の検証（`line-gate`）が成功してから固定する。成功の前に同じ線へ次の commit が入ると、前の commit の線の検証の run は取り消され、その commit を head とする昇格の Pull Request は required を満たせなくなる（ADR-0603 決定37）。次の2つの宛先は、さらに条件を満たした昇格だけを受け付ける。条件は [`.github/workflows/README.md`](../../.github/workflows/README.md) が持つ。
 
