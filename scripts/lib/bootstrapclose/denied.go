@@ -67,8 +67,8 @@ func CheckDenied(fsys fs.FS, plan []byte, d Decl) ([]string, error) {
 	return lines, xerrors.Wrapf(ErrDenied, "%s。plan の変更が %s の付けの作成だけになる Pull Request で、先に付け直してください", strings.Join(missing, "・"), denyPolicy)
 }
 
-// reattachesWhileClosing は、管理アカウントの identity root に removed block が在り、plan が missing の全部へ denyPolicy を付け直し、
-// envs のどれからも付けを外さないかを返す。次の env を同時に開く木は、root-check（RT603）が落とす。
+// reattachesWhileClosing は、管理アカウントの identity root に removed block が在り、plan が、missing と、閉じる途中のメンバーのうち付けの無い
+// ものの全部へ denyPolicy を付け、envs のどれからも付けを外さないかを返す。次の env を同時に開く木は、root-check（RT603）が落とす。
 func reattachesWhileClosing(fsys fs.FS, plan []byte, d Decl, envs []string, at attachments, missing []string) (bool, error) {
 	targets, _, err := Read(fsys, d)
 	if err != nil || len(targets) == 0 || !at.reattaches(missing) {
@@ -78,8 +78,17 @@ func reattachesWhileClosing(fsys fs.FS, plan []byte, d Decl, envs []string, at a
 	if err != nil {
 		return false, err
 	}
+	if slices.ContainsFunc(envs, func(e string) bool { return slices.Contains(all.held[e], false) }) {
+		return false, nil
+	}
+	var bare []string
+	for _, t := range targets {
+		if len(all.held[t.Env]) == 0 && !slices.Contains(bare, t.Env) {
+			bare = append(bare, t.Env)
+		}
+	}
 
-	return !slices.ContainsFunc(envs, func(e string) bool { return slices.Contains(all.held[e], false) }), nil
+	return len(bare) == 0 || all.reattaches(bare), nil
 }
 
 // CheckDeniedDelete は、管理アカウントの identity root の plan（JSON）が、identity root を持つメンバーから、強い role を拒む

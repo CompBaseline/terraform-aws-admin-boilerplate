@@ -86,3 +86,13 @@ func Test_moveError(t *testing.T) {
 	assert.Contains(t, got, "「a」から「b」へ移せません: c")
 	assert.Contains(t, got, auditVault.String()+" → "+auditConfig.String())
 }
+
+func Test_recordMoves(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, recordMoves("a", "a", false))
+	assert.Empty(t, recordMoves("", "a", false), "完成の木から")
+	assert.Empty(t, recordMoves("a", "", false), "記録を消す移りは recordFindings が見る")
+	assert.Empty(t, recordMoves("a", "b", true), "開始の木の作り直し")
+	assert.Len(t, recordMoves("a", "b", false), 1)
+}
