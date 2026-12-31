@@ -91,12 +91,13 @@ func auditChanges(op string) []string {
 		return append(prefixed("M ", egressFile, workflowDir+"deploy-gate-admin.yaml", workflowDir+"terraform-apply.yaml", driftFile,
 			workflowDir+"terraform-lock-hold.yaml", workflowDir+"terraform-plan.yaml", workflowDir+"terraform-reimport.yaml", rootDeclFile, policyDeclFile,
 			adminMainFile, "env/admin/outputs.tf", adminTests+"boundary_match.tftest.hcl", adminTests+"finops_wiring.tftest.hcl", adminTests+"wiring.tftest.hcl",
-			adminTests+"wiring_account.tftest.hcl", vaultMain, vaultTests+"policy-input.tftest.hcl", vaultTests+"wiring.tftest.hcl"),
+			adminTests+"wiring_account.tftest.hcl", vaultMain, identityRoot(logArchive)+"/tests/imports.tftest.hcl", vaultTests+"policy-input.tftest.hcl",
+			vaultTests+"wiring.tftest.hcl"),
 			"A "+adminTests+"account_baseline_wiring.tftest.hcl")
 	case opReader:
 		return prefixed("M ", policyDeclFile, vaultMain)
 	case opLedger:
-		return append(prefixed("M ", policyDeclFile, vaultMain, "env/log-archive/outputs.tf", vaultTests+"account_baseline_wiring.tftest.hcl",
+		return append(prefixed("M ", releaseFile, policyDeclFile, vaultMain, "env/log-archive/outputs.tf", vaultTests+"account_baseline_wiring.tftest.hcl",
 			vaultTests+"boundary_match.tftest.hcl", vaultTests+"finops_wiring.tftest.hcl", vaultTests+"policy-input.tftest.hcl", vaultTests+"wiring.tftest.hcl",
 			vaultTests+"wiring_account.tftest.hcl"), "A "+vaultTests+"ops_ledger_wiring.tftest.hcl")
 	case opLedgerKey:
