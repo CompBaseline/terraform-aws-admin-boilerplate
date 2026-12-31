@@ -153,6 +153,24 @@ func Test_checkFinopsPreflight(t *testing.T) {
 		assertNoIdentifiers(t, "", err)
 	})
 
+	for name, ids := range map[string]string{
+		"env とほかの env": `{"dev":"111111111111","stg":"111111111111"}`,
+		"ほかの2つの env":   `{"dev":"111111111111","stg":"333333333333","prd":"333333333333"}`,
+	} {
+		t.Run("共有の一覧で"+name+"が同じアカウントなら errAWSResponse で、Cost Explorer と Budgets を読まない", func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			f := finopsWorld(t, map[string]awsResult{dvIDsParam: accountIDsOf(t, ids)})
+			err := checkFinopsPreflight(finopsOptions(), testClient(f), &out)
+			require.ErrorIs(t, err, errAWSResponse)
+			assert.Empty(t, out.String())
+			assert.Equal(t, finopsAccountCalls(), f.joined())
+			assertNoIdentifiers(t, "", err)
+		})
+	}
+
 	for name, tc := range map[string]struct {
 		read string
 		want []string
@@ -215,7 +233,6 @@ func Test_checkFinopsPreflight(t *testing.T) {
 		"資格情報の ARN を読めない":                    {callerResult("111111111111", "x"), errAWSResponse},
 		"組織の読みが拒まれた":                         {map[string]awsResult{dvOrg: fail(t, denied("DescribeOrganization"))}, errAWSFailed},
 		"共有の一覧の読みが拒まれた":                      {map[string]awsResult{dvIDsParam: fail(t, denied("GetParameter"))}, errAWSFailed},
-		"共有の一覧で2つの env が同じアカウント":             {map[string]awsResult{dvIDsParam: accountIDsOf(t, `{"dev":"111111111111","stg":"111111111111"}`)}, errAWSResponse},
 		"monitor の読みが拒まれた":                   {map[string]awsResult{getMonitors: fail(t, denied("GetAnomalyMonitors"))}, errAWSFailed},
 		"monitor は空で subscription の読みだけ拒まれた": {map[string]awsResult{getSubscriptions: fail(t, denied("GetAnomalySubscriptions"))}, errAWSFailed},
 		"monitor の field が無い":                {map[string]awsResult{getMonitors: ok(`{}`)}, errAWSResponse},

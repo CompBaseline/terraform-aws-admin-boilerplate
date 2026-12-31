@@ -12,6 +12,9 @@ import (
 )
 
 const (
+	// retireAdmin は、管理アカウントの ID。dev・stg のどちらとも違う値にする（同じなら、照合が一覧ごと拒む）。
+	retireAdmin      = "999999999999"
+	retireIDsParam   = "ssm get-parameter --name arn:aws:ssm:" + testRegion + ":" + retireAdmin + ":parameter/tabp/organization-baseline/account-ids"
 	retireCaller     = "arn:aws:sts::111111111111:assumed-role/tabp-break-glass/s"
 	retireAlias      = "alias/tabp-dev-ops-notification-us-east-1"
 	retireGetGroup   = "scheduler get-schedule-group --name tabp-dev-ops-us-east-1"
@@ -63,13 +66,13 @@ func retireWorld(t *testing.T, over map[string]awsResult) *fakeAWS {
 	cfg.SnsTopicArns = []string{opsTopicARN}
 
 	m := map[string]awsResult{
-		retireGetHome:   topicAttributes(opsTopicARN),
-		retireGetGroup:  fail(t, "An error occurred (ResourceNotFoundException) when calling the GetScheduleGroup operation"),
-		describeChats:   chatsJSON(cfg),
-		retireGetTopic:  retireTopicJSON(retireKeyARN),
-		describeOrg:     ok(`{"Organization":{"Id":"` + auditOrgID + `","MasterAccountId":"` + auditAdmin + `"}}`),
-		accountIDsParam: accountIDsOf(t, `{"dev":"111111111111","stg":"222222222222"}`),
-		retireDescribe:  retireKeyJSON("Enabled", "CUSTOMER"),
+		retireGetHome:  topicAttributes(opsTopicARN),
+		retireGetGroup: fail(t, "An error occurred (ResourceNotFoundException) when calling the GetScheduleGroup operation"),
+		describeChats:  chatsJSON(cfg),
+		retireGetTopic: retireTopicJSON(retireKeyARN),
+		describeOrg:    ok(`{"Organization":{"Id":"` + auditOrgID + `","MasterAccountId":"` + retireAdmin + `"}}`),
+		retireIDsParam: accountIDsOf(t, `{"dev":"111111111111","stg":"222222222222"}`),
+		retireDescribe: retireKeyJSON("Enabled", "CUSTOMER"),
 	}
 	maps.Copy(m, callerResult("111111111111", retireCaller))
 	maps.Copy(m, over)
@@ -173,7 +176,7 @@ func Test_retireOpsUsEast1(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				f := retireWorld(t, retireGoneWith(t, map[string]awsResult{accountIDsParam: accountIDsOf(t, ids)}))
+				f := retireWorld(t, retireGoneWith(t, map[string]awsResult{retireIDsParam: accountIDsOf(t, ids)}))
 				term, _ := tty("")
 				require.ErrorIs(t, retireOpsUsEast1(retireOptions(), retireClient(f), term), errPrecondition)
 				assert.Empty(t, f.writes())
@@ -181,15 +184,20 @@ func Test_retireOpsUsEast1(t *testing.T) {
 		}
 	})
 
-	t.Run("一覧で2つの env が資格情報のアカウントに解ければ errAWSResponse で、Topic を読まず、書かない", func(t *testing.T) {
-		t.Parallel()
+	for name, ids := range map[string]string{
+		"2つの env が資格情報のアカウント": `{"dev":"111111111111","stg":"111111111111"}`,
+		"ほかの2つの env が同じアカウント": `{"dev":"111111111111","stg":"222222222222","prd":"222222222222"}`,
+	} {
+		t.Run("一覧で"+name+"に解ければ errAWSResponse で、Topic を読まず、書かない", func(t *testing.T) {
+			t.Parallel()
 
-		f := retireWorld(t, retireGoneWith(t, map[string]awsResult{accountIDsParam: accountIDsOf(t, `{"dev":"111111111111","stg":"111111111111"}`)}))
-		term, _ := tty("")
-		require.ErrorIs(t, retireOpsUsEast1(retireOptions(), retireClient(f), term), errAWSResponse)
-		assert.NotContains(t, f.joined(), retireGetHome)
-		assert.Empty(t, f.writes())
-	})
+			f := retireWorld(t, retireGoneWith(t, map[string]awsResult{retireIDsParam: accountIDsOf(t, ids)}))
+			term, _ := tty("")
+			require.ErrorIs(t, retireOpsUsEast1(retireOptions(), retireClient(f), term), errAWSResponse)
+			assert.NotContains(t, f.joined(), retireGetHome)
+			assert.Empty(t, f.writes())
+		})
+	}
 
 	t.Run("Chatbot の構成の SnsTopicArns が無ければ errAWSResponse で書かない", func(t *testing.T) {
 		t.Parallel()
@@ -367,7 +375,7 @@ func Test_retireOpsUsEast1All(t *testing.T) {
 		dev := retireWithProfile(retireWorld(t, retireGone(t)), "bg-dev")
 		stg := retireWithProfile(retireWorld(t, retireGone(t)), "bg-stg")
 		maps.Copy(dev.responses, stg.responses)
-		dev.responses[strings.Replace(accountIDsParam, testRegion, "eu-west-1", 1)+" --profile bg-stg"] = accountIDsOf(t, `{"dev":"111111111111","stg":"222222222222"}`)
+		dev.responses[strings.Replace(retireIDsParam, testRegion, "eu-west-1", 1)+" --profile bg-stg"] = accountIDsOf(t, `{"dev":"111111111111","stg":"222222222222"}`)
 
 		files := retireFiles()
 		files[path.Join(testUsecase, opsEnvRoots, "stg", opsEnvMainFile)] = opsEnvMainTF("false")
