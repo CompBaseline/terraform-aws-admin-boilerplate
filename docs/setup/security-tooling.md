@@ -19,8 +19,9 @@ What to do after a notification arrives is in the [notification response runbook
 | A person who can use break-glass | Confirming that the usage alarm reaches Slack (3.9) |
 | A person who can read the security account | Confirming the IAM Access Analyzer organization external access analyzer (3.10) |
 | A person who can read the security account and a person who can read billing | Confirming the Security Hub CSPM cost (3.11) |
+| A person who can read the security account | Reading the GuardDuty detector IDs (3.12) |
 
-The make entry points in this runbook read the region from the provider region of the security workload root (`env/security`). The notification path exists only in that one region. Findings in other regions are not notified.
+The make entry points in this runbook read the region from the provider region of the security workload root (`env/security`), except 3.12, which reads it from the log-archive workload root. The notification path exists only in that one region. Findings in other regions are not notified.
 
 ## 2. State after setup
 
@@ -238,6 +239,19 @@ Do this before deciding whether to enable Security Hub CSPM standards across the
 3. If within the free trial, read the estimate of the monthly cost of continuing to use it in the same account and region (the AWS Security Hub CSPM pricing page). If the trial has ended, read the Security Hub CSPM and AWS Config amounts in billing.
 4. Estimate the amount when extended to member accounts from the number of accounts and regions and the number of resources, using the security check unit price, the finding ingestion unit price and its monthly free tier, and the configuration item unit price (the pricing page).
 5. Discuss the amount, and whether it can be covered as a maintenance cost, with the cost owner.
+
+### 3.12 Read the GuardDuty detector IDs
+
+Run this before writing the detector IDs to `audit_evidence_writers.guardduty.detectors` in `env/log-archive/main.tf`, and again right before the promotion of that change. A detector that is created again has a new ID.
+
+```sh
+make setup-security-tooling-detectors PROFILE=<security の profile>
+```
+
+- The IDs are printed only when the credentials are the ACTIVE `<project>-security` account and every used region has exactly one detector in the declared status. If one region does not match, no ID is printed
+- If the declaration already has the IDs, they are compared. When only the IDs differ, the real IDs are printed and it exits with 1. Fix the declaration with the printed values
+- The region is read from the provider of `env/log-archive`, so it works before `env/security` exists
+- While an organization is being brought up, copy only the lines of the region and the ID into a file, and pass it as `DETECTORS_FILE` to `make setup-audit-tree STEP=config` (row 2 of the [order across the accounts](account.md#order-across-the-accounts)). Do not commit the file
 
 ## 4. What has not been confirmed
 

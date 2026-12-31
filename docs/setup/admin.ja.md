@@ -17,7 +17,7 @@
 
 ## 2. 既知の制限: 新しい組織
 
-> **重要**: 手順書どおりに進めても、新しい組織をメンバーアカウントまで立ち上げられない。作業は最初のメンバーアカウントで止まる。理由は[メンバーアカウントの手順書の 2](account.md#2-known-limitation-a-new-organization) に在る。この節が無くなるまで、新しい組織で始めない。
+> **重要**: この節が無くなるまで、新しい組織で始めない。手順書はメンバーアカウントも扱うが、実際の組織では誰も試していない。理由は[メンバーアカウントの手順書の 2](account.md#2-known-limitation-a-new-organization) に在る。
 
 3節の順は、コードと宣言を読んで作った。実際の組織でも GitHub でも試しておらず、ほかにも止まる所が続くかもしれない。確かめていないと分かっているのは次である。
 
@@ -65,7 +65,7 @@
 
 ### 設定の後（手順12）
 
-- [ ] `env/admin` が `account-baseline` を呼ぶ変更より前に: 代替の連絡先（security）の parameter が在り（[account-baseline の手順書の 3.2](account-baseline.md#32-place-the-alternate-contact-parameter)）、AWS Config の作成を止めるものが無い（[3.1](account-baseline.md#31-before-wiring-confirm-that-nothing-blocks-config-creation)）。どちらも `ENV=admin` で。`account-baseline` は log-archive の鍵を読むので、開始の木は管理アカウントから外している
+- [ ] `env/admin` が `account-baseline` を呼ぶ変更より前に: 代替の連絡先（security）の parameter が在り（[account-baseline の手順書の 3.2](account-baseline.md#32-place-the-alternate-contact-parameter)）、AWS Config の作成を止めるものが無い（[3.1](account-baseline.md#31-before-wiring-confirm-that-nothing-blocks-config-creation)）。どちらも `ENV=admin` で。`account-baseline` は log-archive の鍵を読むので、開始の木は管理アカウントから外している。その変更は、[アカウントの間の順](account.md#order-across-the-accounts)の行2 で作る
 - [ ] 通知の Topic に購読が在り、翌朝に心拍が届く: [ops-notification の手順書の 3.4](ops-notification.md#34-confirm-after-apply)
 - [ ] 組織とその policy が宣言と一致する: [3.2](organization-baseline.md#32-after-stage-5-check-the-organization-and-policies)
 - [ ] 委任管理者が security のアカウントだけである: [3.9](organization-baseline.md#39-enable-trusted-access-for-services)

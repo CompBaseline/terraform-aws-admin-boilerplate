@@ -4,6 +4,8 @@
 
 The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
 
+In a new organization, do not run this runbook while an account is being brought up. Rows 6 and 7 of the [order across the accounts](account.md#order-across-the-accounts) call 3.1 to 3.3 after prd is closed.
+
 Place the ops-migrate record Bucket and key ([`usecases/ops-ledger/README.md`](../../usecases/ops-ledger/README.md)) in the log-archive account, and bring each env's ops-migrate roles to a state where they can read and write records ([ADR-0606](../adr/0606-out-of-band-aws-operations.md) decisions 12 and 16). The log-archive workload root (`env/log-archive`) creates the record Bucket. Each env's identity root (deployment-identity) creates that env's ops-migrate roles ([deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) decision 24).
 
 The key's Key Policy names the ops-migrate roles, and the IAM policies of the roles in the envs other than log-archive name the key's full ARN. The apply is therefore split into the following order.
@@ -69,7 +71,7 @@ Note: a local apply (break-glass role) cannot create the records. The existing `
 
 ### 3.3 Switch to stage 2
 
-1. When starting from the stage 1 declaration, return the following two to stage 2 in one Pull Request (this repository's declaration is already stage 2)
+1. When starting from the stage 1 declaration, return the following two to stage 2 in one Pull Request (this repository's declaration is already stage 2). In a bring-up, `make setup-audit-tree STEP=ledger-key` makes both changes
    - Set `local.ops_ledger_key_lookup` to `true` in the identity roots of admin, security, dev, stg, and prd (`env/<env>/identity/main.tf`). The log-archive identity root does not have this local (the key's Key Policy names the log-archive roles)
    - Change `AssumeDeniedFrom` of the three ops kinds (`opsplan`, `opsapply`, `opsverify`) in the CI entry registry (`scripts/lib/cientry/cientry.go`) from `DeniedAfterStage2` to `DeniedAlways`. `TestCheckOpsStage` checks that the roots' stage matches the registry, so a Pull Request that changes only one fails go test
 2. After the stage 2 declaration is merged, apply the identity roots of admin, security, dev, stg, and prd through CI promotion

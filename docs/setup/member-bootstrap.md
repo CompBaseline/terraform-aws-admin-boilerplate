@@ -18,7 +18,7 @@ Only while an account is under bootstrap does `env/admin/identity/providers.tf` 
 | --- | --- |
 | Repository administrator | Applying environments, deploy branches and protection settings; the promotion Pull Requests |
 | A person holding the management account administrator credentials (the `organization_admin` permission set or an equivalent) | Setting the environment secret `AWS_ACCOUNT_ID` |
-| A person who can switch to the member account's break-glass role (`/break-glass/<project>-break-glass`) | Deleting the default VPC (step 6 of 3.3) and the manual write operations for the workload root (3.5) |
+| A person who can switch to the member account's break-glass role (`/break-glass/<project>-break-glass`) | Deleting the default VPC and authorizing Slack before the first plan (3.3), and re-creating subscriptions (3.4) |
 
 Perform this after creating the accounts in 3.8 of [`organization-baseline.md`](organization-baseline.md) and finishing the break-glass role check in 3.5.
 
@@ -35,20 +35,29 @@ Perform this after creating the accounts in 3.8 of [`organization-baseline.md`](
 
 The Pull Request that adds the member's `state-backend` and `deployment-identity` to `env/admin/identity` and adds the environments and deploy branches to `.github/settings/` also adds, under `admin-identity` in `state_backend.instances` of `conftest/plan/decl.json`, the prefixes of that account's two modules and `creating` (with a reason). In the creation plan the key ARN is not yet known, and `plan.state_backend_write_deny` cannot read the state Bucket's Bucket Policy or the CI roles' IAM, so `creating` suspends only that judgment while it is set ([`conftest/plan/README.md`](../../conftest/plan/README.md)).
 
-> **Important**: Items 2 and 3 below do not create the deploy branch of a new env. `make setup-deploy-branch-create` creates only the branch of the env that `bringing_up_reviewers` names, after the approvers of that env are in place and the line holds both of its roots, and this order prepares none of them. Do not start until [2 of the member account runbook](account.md#2-known-limitation-a-new-organization) is gone.
+On a tree that started as the management-account-only tree, two entry points make the changes, each for a Pull Request of its own. `make setup-member-tree ENV=<env> STAGE=1` opens the account (`bootstrapping`), and `STAGE=2` adds what the paragraph above lists. Without `CONFIRMED=1` each prints what a person has to confirm first and writes nothing; stage 1 of `log-archive` has nothing to confirm. The two are separate because the CI plan of the second reads the member account, which only the apply of the first allows.
 
-Before that Pull Request is merged, the repository administrator does the following. `<env>` is each env being bootstrapped. `repo-settings-check` counts envs from the calls to `deployment-identity` under `env/`, so the `env` declarations of the environments and deploy branches go into this Pull Request, which adds the member modules.
+The repository administrator does the following in order. `<env>` is the env being bootstrapped. `repo-settings-check` counts envs from the calls to `deployment-identity` under `env/`, so the `env` declarations of the environments and deploy branches go into the Pull Request of stage 2, which adds the member modules.
 
-1. Create the declared environments with `make setup-environments-apply`
-2. Check whether the deploy branch exists with `make deploy-branch-exists DEPLOY_ENV=<env>`. If it does not, create it with `make setup-deploy-branch-create DEPLOY_ENV=<env>` (this fails if it exists). The `release_base` branch (`production`) has an env, so initialization does not create it, and `make tag-*` and `make branch-*` fail until it is created here
-3. Put the deploy branch under ruleset protection with `make setup-branch-protection-apply`. If you lowered the actual required approval count by hand, lower it again after applying ("Lowering only the actual required approval count" in [`.github/settings/README.md`](../../.github/settings/README.md))
-4. With the management account credentials, place the secret `AWS_ACCOUNT_ID` in each environment. The value is the ID of the organization's `<project>-<env>` account. It is read from the organization's account list and passed to gh on standard input, so it appears neither on screen nor in arguments. Existing secrets are not overwritten; add `REPLACE=1` only when replacing one
+1. Confirm that nobody but the owner has write access to the repository: people, GitHub Apps and deploy keys. Until 3.3 protects `<branch>`, whoever can write can create a branch of that name
+2. Merge the Pull Request of stage 1, promote it to `admin`, and confirm that the apply succeeded. Then confirm 2 of 3.2, that the break-glass role of the account can be entered, and that `<branch>` does not exist
+3. Merge the Pull Request of stage 2 into the line. Do not promote it yet
+4. Create the declared environments with `make setup-environments-apply`, and confirm with `make bringing-up-approvers-check` that the approvers of the env are in place. They have to be there before the roles are created
+5. With the management account credentials, place the secret `AWS_ACCOUNT_ID` in each environment. The value is the ID of the organization's `<project>-<env>` account. It is read from the organization's account list and passed to gh on standard input, so it appears neither on screen nor in arguments. Existing secrets are not overwritten; add `REPLACE=1` only when replacing one
 
    ```bash
    make setup-organization-baseline-member-env-secrets PROFILE=<管理アカウントの profile> ENVIRONMENTS=<env>-plan,<env>-apply,<env>-apply-identity,<env>-unlock-identity,<env>-unlock REPO=<owner>/<リポジトリ>
    ```
 
-5. Confirm with `make repo-settings-drift` that the declaration and the actual state differ in nothing but the approver-count exception (same section), and write its output in the Pull Request
+6. Confirm with `make repo-settings-drift` that the declaration and the actual state differ in nothing but the approver-count exception (same section), and write its output in the Pull Request
+7. Delete every run of an earlier branch named `<branch>`, finished ones included, and read the list again until it is empty. The entry point that creates the branch in 3.3 refuses while one is left
+
+   ```bash
+   gh api --paginate 'repos/{owner}/{repo}/actions/runs?branch=<branch>' --jq '.workflow_runs[].id'
+   gh run delete <run の ID>
+   ```
+
+After that, promote the Pull Request of stage 2 to `admin`.
 
 ### 3.2 After promotion to admin
 
@@ -61,40 +70,118 @@ Before that Pull Request is merged, the repository administrator does the follow
    3. Promote that Pull Request and confirm that the promotion's apply creates the rest (alias, Key Policy and so on)
    4. This has not been verified by causing a taint in a real environment. That `OrganizationAccountAccessRole` can read the key depends on the default Key Policy right after creation
 
-### 3.3 Importing into the member account's identity root
+### 3.3 Adding both roots
 
-When the roots of the env are being added to a tree that does not have them, `make setup-member-tree ENV=<env> STAGE=3` makes the change of this Pull Request. It adds `env/<env>/identity` and `env/<env>` together with the workflows that run them, in the form that this section asks for (`import_bootstrap` is `true`, and nothing is provisioned for the service platform). It first prints what to confirm, and makes the change only with `CONFIRMED=1`.
+Build the tree first, prepare what the first plan reads, and only then open the Pull Request.
+
+`make setup-member-tree ENV=<env> STAGE=3` makes the change of this Pull Request. It adds `env/<env>/identity` and `env/<env>` together with the workflows that run them, in the form that this section asks for (`import_bootstrap` is `true`, and nothing is provisioned for the service platform). It first prints what to confirm, and makes the change only with `CONFIRMED=1`. Run it on a local branch and commit there. The entry points below read the region from the roots of the env, and no earlier tree has them.
+
+The member account's workload root (`env/<env>`) calls `ops-notification`, `finops`, `account-baseline` and the other use cases that `env/<env>/main.tf` lists. `chat.slack` points to the same workspace and channel as `env/admin/main.tf`, and notifications reach the same channel as the management account. Preparing the channel and noting its ID (3.1 and 3.3 of [`ops-notification.md`](ops-notification.md)) are already done in the management account, so do not perform them. `<env>` is each of `security`, `log-archive`, `dev`, `stg` and `prd`, and `<branch>` is that env's deploy branch (`.github/settings/branches.json`; `develop`, `staging` and `production` for dev, stg and prd).
+
+The assignments to a member account have no write permission, so manual write operations in that account are performed with that account's break-glass role. Switch to the break-glass role with steps 1 and 2 of 3.6 of [`organization-baseline.md`](organization-baseline.md) (the CLI profile is in 3.10 of the same). Each time you use it, record the date, the account and the purpose, and keep the record together with the output of step 5 of 3.6 of the same. Use the break-glass role only for the following.
+
+- Authorizing the Slack workspace for Chatbot (step 1 below; once per account)
+- Deleting the default VPC (step 3 below; once per account)
+- Re-creating subscriptions (`make setup-ops-notification-resubscribe`; step 8 of 3.4)
+- Placing the account-baseline alternate contact parameters (3.2 of [`account-baseline.md`](account-baseline.md); once per account before merging the change in which the workload root calls account-baseline, and whenever the contacts change)
+- Manually deleting keys and Topics. The CI apply role has no permission to delete them, and `plan.stateful_protection` also fails a deletion plan. To remove one, delete it only after a Pull Request that adds the address and a reason to `stateful_protection.allow` in `conftest/plan/decl.json` (a key goes through scheduled deletion and waits 30 days)
+
+#### Before opening the Pull Request
+
+The first plan of the Pull Request reads what these steps prepare, so finish them before you open it. [Before the first plan](account.md#before-the-first-plan-step-6) of the member account runbook lists what else that plan needs. If `env/<env>/imports.tf` exists, first confirm that what each import names exists, because the first plan of that Pull Request already reads it. `env/security/imports.tf` imports the Macie session of each used region, which has to exist in the security account.
+
+Step 1 needs no tree, and stage 3 asks for it before it makes the change, so do it first. Do the others in the tree of stage 3.
+
+1. With that member account's break-glass role, authorize the Slack workspace for Chatbot (3.2 of [`ops-notification.md`](ops-notification.md)). Choose the same workspace as the management account. Record the use
+2. Check the workspace and the Chatbot service-linked role. The team ID that workspace-check outputs must equal `team_id` of `chat.slack` in `env/<env>/main.tf`. The two entry points read the region from the provider of `env/<env>`, so run them in a tree that has `env/<env>` (the branch of the Pull Request that adds the workload root). `ops-notification` reads the Chatbot service-linked role through a data source, so finish steps 1 and 2 before that Pull Request's CI plan (without the role, the `<env>-workload` plan fails)
+
+   ```sh
+   make setup-ops-notification-workspace-check PROFILE=<そのアカウントの profile> ENV=<env>
+   make setup-ops-notification-chatbot-role-check PROFILE=<そのアカウントの profile> ENV=<env>
+   ```
+
+   The two entry points only read, so pass as `PROFILE` the `read_only` profile of the assignment to that account. The Chatbot API is in the `NotAction` of the denial of requests outside the used Regions (3.2 of [`ops-notification.md`](ops-notification.md)).
+
+3. Delete that account's default VPC. Perform the procedure of 3.6 of [`account-baseline.md`](account-baseline.md) with the profile of that account's break-glass role. The denial of requests outside the used Regions (`deny-enable-region`) exempts only the break-glass role of an account under bootstrap ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decision 9), so it cannot be done after the bootstrap is closed. The first plan of the workload root fails while one is left.
+   Write the output of 4 of 3.6 (every Region "無い") in the Pull Request of stage 3, with the account ID masked
+
+#### Reading the plans
 
 Confirm that the CI `plan-<env>-identity` of the Pull Request that adds `env/<env>/identity` shows only imports. Add and destroy are 0, and update is exactly one, the state key (`module.state_backend.module.kms.aws_kms_key.this`)
 That update only writes to state the attributes that import does not read back (`deletion_window_in_days` and `bypass_policy_lockout_safety_check`) and calls no API (an expectation checked against the AWS Provider source). If any other update appears, do not merge; investigate the cause. Write the counts and addresses in the Pull Request (for how to read them, see "昇格の Pull Request の plan を読む" in the [bootstrap runbook](bootstrap.md#read-the-plan-of-a-promotion-pull-request)). If there is even one add, do not merge. In particular, a missing key import creates a new key. The CI stage `ci-bootstrap-close` stops the following mechanically ([ADR-0604](../adr/0604-state-split-by-apply-role.md) decision 6). The management account's `plan-admin-identity` fails if a member resource in the management account's state is not written in an `import` block of `env/<env>/identity` (at the granularity of a resource block; a missing subset of the instances of a `for_each` import is not checked). The member identity root's plan and apply entry points fail on a plan that contains a creation or deletion while the state holds none of the resources (before the import). If the import apply fails partway and the state holds some of the resources, this does not stop the creation of the rest. This count check exists to read the content of the updates those checks do not inspect.
+
+Confirm that the CI `plan-<env>-workload` shows only creations from the modules that `env/<env>/main.tf` calls and the imports that `env/<env>/imports.tf` declares, if that file exists.
 
 In the same Pull Request, set the `default` of the variable `import_bootstrap` in `env/<env>/identity/imports.tf` to `true`. The `import` blocks work only while it is `true`, and `root-check` (`RT403`) fails any other value at this stage. The blocks cover every resource that the two modules create before provisioning, and the Policy `plan.env_bootstrap_imports` fails the Pull Request if one is missing, if an ID is wrong (for the state key and its Key Policy, `tests/imports.tftest.hcl` of the env checks where the ID is taken from), or if the member's root and the management account's temporary modules do not hold the same addresses.
 
 Before the management account lets go of the resources with a `removed` block (`destroy = false`), cross-check that the number of that member's resources in the state of the management account's plan equals the number of imports in the member's import plan, and write this in the Pull Request. If any are missing, the management account check of `ci-bootstrap-close` and the check of the member's pre-import plan (which fails a plan containing creations) stop it.
 
-After that Pull Request is merged, do the following. `<env>` is each env being bootstrapped.
+#### Creating the deploy branch
 
-1. The repository administrator adds `plan-<env>-identity` to the `<branch>` ruleset with `make setup-branch-protection-apply`. If you lowered the actual required approval count by hand, lower it again after applying ("Lowering only the actual required approval count" in [`.github/settings/README.md`](../../.github/settings/README.md))
-2. Confirm with `make repo-settings-drift` that the declaration and the actual state differ in nothing but the approver-count exception (same section), and write its output in the promotion Pull Request
-3. In the promotion Pull Request from release to `<branch>`, confirm that `plan-<env>-identity` shows the same counts as above, then merge. After the merge, confirm that the `apply-<env>-identity` job succeeded. If that Pull Request also added `env/<env>`, one promotion applies both roots, so confirm that `apply-<env>-identity` and `apply-<env>-workload` succeeded in this order
-4. Confirm that the CI `plan-<env>-identity` of the next Pull Request shows no changes, and write this in the Pull Request. The CI of the Pull Request that closes the bootstrap requires the same (3.4)
-5. Try the lock release once. Follow the same order as step 6 of stage 5 of the [bootstrap runbook](bootstrap.md#prepare-and-try-lock-release), reading `admin` as `<env>`, the workflows as `terraform-lock-hold-<env>.yaml`, `terraform-unlock-<env>.yaml` and `terraform-apply-<env>.yaml`, and the jobs as `hold-<env>-identity` and `unlock-<env>-identity`. Write the run URLs in the Pull Request that closes the bootstrap
+After that Pull Request is merged into the line, the repository administrator does the following. It is the order of [0-3 of the bootstrap runbook](bootstrap.md#0-3-create-the-deploy-branch-admin), read with `<env>`.
+
+1. Confirm that the secret `AWS_ACCOUNT_ID` exists in `<env>-apply` and `<env>-unlock`. If not, place it with the entry point of step 5 of 3.1 (existing secrets are not overwritten)
+
+   ```bash
+   make setup-organization-baseline-member-env-secrets PROFILE=<管理アカウントの profile> ENVIRONMENTS=<env>-apply,<env>-unlock REPO=<owner>/<リポジトリ>
+   ```
+
+2. Confirm again with `make bringing-up-approvers-check` that the approvers are in place, and wait until `line-gate` of the head of the line succeeds. Do not push to the line until step 4 is done
+3. Create the branch, and apply its ruleset right after
+
+   ```bash
+   git fetch origin
+   make setup-deploy-branch-create DEPLOY_ENV=<env>
+   make setup-branch-protection-apply
+   ```
+
+   The creation starts one apply run. **Do not approve its jobs, do not re-run it, and do not delete it.** If it waits for approval, reject it. If it has failed, leave it as it is. The first promotion reads this run. If you lowered the actual required approval count by hand, lower it again after applying ("Lowering only the actual required approval count" in [`.github/settings/README.md`](../../.github/settings/README.md))
+4. Confirm the branch, then apply the environments again. If the check fails, do not go on: it prints whether the branch may be created again and what to delete first
+
+   ```bash
+   git fetch origin
+   make deploy-branch-created-check DEPLOY_ENV=<env>
+   make setup-environments-apply
+   ```
+
+5. Merge into the line a Pull Request that removes only the mark `bringing_up` of the env from `.github/settings/branches.json`. Keep `bringing_up_reviewers`
+
+`make tag-*` and `make branch-*` fail until the `release_base` branch (`production`) is created here.
+
+### 3.4 Promoting and confirming
+
+Promote dev, stg and prd one at a time in the order dev -> stg -> prd, and open the next env's promotion only after confirming steps 4 to 9 below for the previous env. The procedure keeps this order. A check enforces only one part of it: a promotion to prd is accepted only when dev or stg already succeeded with the same commit ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 43).
+
+1. Open the promotion Pull Request from release to `<branch>`. One promotion applies both roots. Confirm that `plan-<env>-identity` and `plan-<env>-workload` show the same as in 3.3
+2. Confirm that `plan-<env>-identity` and `plan-<env>-workload` are in the list of `gh pr checks <number> --required`, and write that output in the Pull Request. If one is missing, the ruleset of step 3 of 3.3 is not applied, and the promotion can be merged while that plan is red
+3. Confirm with `make repo-settings-drift` that the declaration and the actual state differ in nothing but the approver-count exception (same section of `.github/settings/README.md`), and write its output in the Pull Request
+4. Merge, approve the apply jobs of the run that the merge starts, and confirm that `apply-<env>-identity` and `apply-<env>-workload` succeeded in this order in the same attempt of that run
+5. Remove the bring-up approvers. Follow [Remove the bring-up approvers](bootstrap.md#remove-the-bring-up-approvers), reading `admin` as `<env>`. Only one env is brought up at a time, so deleting every `bringing_up_reviewers` deletes only those of this env
+6. Confirm that the CI `plan-<env>-identity` of the next Pull Request shows no changes, and write this in the Pull Request. The CI of the Pull Request that closes the bootstrap requires the same (3.5)
+7. Try the lock release once. Follow the same order as step 6 of stage 5 of the [bootstrap runbook](bootstrap.md#prepare-and-try-lock-release), reading `admin` as `<env>`, the workflows as `terraform-lock-hold-<env>.yaml`, `terraform-unlock-<env>.yaml` and `terraform-apply-<env>.yaml`, and the jobs as `hold-<env>-identity`, `hold-<env>-workload`, `unlock-<env>-identity` and `unlock-<env>-workload`. Each workflow holds or unlocks both roots. Write the run URLs in the Pull Request that closes the bootstrap
    1. Confirm with `gh run list --workflow terraform-apply-<env>.yaml --branch <branch> --limit 5` that no apply run is running or waiting
-   2. Confirm that the run of `gh workflow run terraform-lock-hold-<env>.yaml --ref <branch>` is green and that the log of `hold-<env>-identity` shows the lock ID and the line `Terraform Unlock が消せるのは <時刻> より後`
-   3. Wait until that time has passed. If you start without waiting, `Terraform Unlock` treats the lock as too new and fails without removing it
-   4. Confirm that the run of `gh workflow run terraform-unlock-<env>.yaml --ref <branch>` is green and that the log of `unlock-<env>-identity` shows the same lock ID as 2. Do not perform 3 of step 6 of stage 5 (viewing the lock file with the temporary IAM user); confirm that the lock was removed by this ID match
+   2. Confirm that the run of `gh workflow run terraform-lock-hold-<env>.yaml --ref <branch>` is green, that both hold jobs succeeded, and that the log of each shows the lock ID and the line `Terraform Unlock が消せるのは <時刻> より後`
+   3. Wait until the later of the two times has passed. If you start without waiting, `Terraform Unlock` treats the lock as too new and fails without removing it
+   4. Confirm that the run of `gh workflow run terraform-unlock-<env>.yaml --ref <branch>` is green and that the logs of `unlock-<env>-identity` and `unlock-<env>-workload` show, for each root, the same lock ID as 2. Do not perform 3 of step 6 of stage 5 (viewing the lock file with the temporary IAM user); confirm that the lock was removed by this ID match
    5. Rerun the latest apply run of `<branch>` with "Re-run all jobs", and confirm that it is green and the plan summary is `No changes.`. If any run failed on the lock during 3, rerun it as well
-6. Delete that account's default VPC. Perform the procedure of 3.6 of [`account-baseline.md`](account-baseline.md) with the profile of that account's break-glass role. The denial of requests outside the used Regions (`deny-enable-region`) exempts only the break-glass role of an account under bootstrap ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decision 9), so do this before closing the bootstrap.
-   Write the output of 4 of 3.6 (every Region "無い") in the Pull Request that closes the bootstrap, with the account ID masked
+8. Check the subscription of each placed Topic (step 1 of 3.4 of [`ops-notification.md`](ops-notification.md)). If a Topic has no subscription, re-create it with the break-glass role's profile and record the use
 
-From the import apply until the bootstrap is closed, both the management account's state and the member account's state hold the same resources. If a Pull Request that changes `usecases/state-backend`, `usecases/deployment-identity`, `modules/s3` or `modules/kms` is merged into release during this period, the apply of whichever side is promoted first applies it, and the other side's plan and drift show differences. During this period, do not merge Pull Requests that change them. If one was merged, promote to both admin and the member before closing.
+   ```sh
+   make setup-ops-notification-subscriptions-check PROFILE=<そのアカウントの profile> ENV=<env>
+   make setup-ops-notification-resubscribe PROFILE=<break-glass の role の profile> ENV=<env>
+   ```
 
-### 3.4 Closing the bootstrap
+9. At the next 9:00 (Asia/Tokyo), confirm that as many heartbeats as that account has placed Topics reach the channel (one, unless `env/<env>/main.tf` passes `notify_global_metric_alarms = true`), and write the result in the Pull Request. They are distinguished from the management account's heartbeats by `env:` in the body
+10. In the next drift run, confirm that `drift-<env>-workload` finishes with no drift
 
-Perform this after 5 (the lock release trial) and 6 (the default VPC deletion) of 3.3. The CI of this Pull Request requires the results of 4 (the member identity root's plan shows no changes) and 6 of 3.3 ([ADR-0604](../adr/0604-state-split-by-apply-role.md) decision 6).
+From the import apply until the bootstrap is closed, both the management account's state and the member account's state hold the same resources. If a Pull Request that changes `usecases/state-backend`, `usecases/deployment-identity`, `modules/s3` or `modules/kms` is merged into release during this period, the apply of whichever side is promoted first applies it, and the other side's plan and drift show differences. During this period, do not merge Pull Requests that change them. If one was merged, promote to both admin and the member before closing. Do not change the arguments of only one of the two calls either. Promotion to both sides does not settle that: each apply reverts the other. No check compares the two calls before the merge. The Pull Request that closes the bootstrap stops on it, because it requires the plan of the member to show no changes.
+
+### 3.5 Closing the bootstrap
+
+Start only when all of these hold: both roots were applied in the same attempt of the first promotion, the approvers and the mark of the env are gone, the lock release was tried on both roots, the plan of the member's identity root shows no changes, no default VPC is left, and no identity root change waits for promotion to the member. The CI of this Pull Request requires the plan without changes and the absence of default VPCs ([ADR-0604](../adr/0604-state-split-by-apply-role.md) decision 6).
 
 - When the management account's identity root has a `removed` block, the stage `ci-bootstrap-close` of the member identity root's plan entry point requires that the member's plan shows no changes and holds the imported resources of `module.state_backend` and `module.deployment_identity` (called without an index). If this is not met, the release line gate fails at `call-terraform-plan-<env>`
-- The stage `ci-bootstrap-close-vpc` of the same entry point, when there is a `removed` block that lets go of that member, counts the default VPCs in every Region enabled by default (`modules/default-regions`) with the member's CI plan role. If even one exists, or if any Region cannot be read, the same gate fails. The log shows only Regions and counts. If it fails, do not merge this Pull Request; redo 6 of 3.3. Even if you notice a remainder after closing the bootstrap, do not put the account back into `bootstrapping` (doing so reopens control of `OrganizationAccountAccessRole` as well).
+- The stage `ci-bootstrap-close-vpc` of the same entry point, when there is a `removed` block that lets go of that member, counts the default VPCs in every Region enabled by default (`modules/default-regions`) with the member's CI plan role. If even one exists, or if any Region cannot be read, the same gate fails. The log shows only Regions and counts. If it fails, do not merge this Pull Request; redo step 3 of 3.3. Even if you notice a remainder after closing the bootstrap, do not put the account back into `bootstrapping` (doing so reopens control of `OrganizationAccountAccessRole` as well).
 - The same stage of the management account's plan entry point requires that the plan of the member of the env being released is counted by the gate. That is: for a Pull Request to the release line that changes the file of the `removed` block, the gate runs (`.github/settings/checks.json` and `.github/settings/branches.json`) a required check whose `plan_env` is that env, and `.makefiles/terraform/operation/ci.mk` has `ci-plan-<env>-identity`
 - The same stage of the management account's plan entry point, with or without a `removed` block, fails a plan that contains even one deletion or replacement of a member resource (under `module.<use-case>_<env>`) or a move out of that module with a `moved` block (including between member modules). Letting go is an exclusion from management (forget) by a `removed` block, not a deletion. If a module that 1 below should replace with a `removed` block merely disappears, its resources appear in the plan as deletions. The management account's apply entry point (`ci-apply-admin-identity`) also applies the same deletion and move judgment to the plan right before applying (only the plan entry point checks the import and the ordering)
 - The same stage of the management account's plan entry point fails unless `deny-bootstrap-role` is already attached to every member whose bring-up is closed (it has an identity root, and neither its temporary modules nor its `removed` blocks remain). Two kinds of plan are exceptions; they pass, and the log names the envs. One is a plan whose every change creates that attachment. The other, only while a `removed` block is there, is a plan that creates the attachment for every member that lacks it and detaches it from none, whatever else it changes. Until the attachment is back, every other plan with a change in that root fails, including one that opens the next env. "If `deny-bootstrap-role` is missing from a closed account" below has the steps. Both entry points of the management account fail a plan that detaches it from a member that has an identity root, so do not put a closed env back into `bootstrapping`
@@ -112,9 +199,9 @@ If `deny-bootstrap-role` is missing from a closed account, because someone detac
 
 On a tree that started as the management-account-only tree, an entry point makes the changes of 1 and 3 in the working tree and commits nothing: `make setup-member-tree ENV=<env> STAGE=4` for 1, and `STAGE=5` for 3. Without `CONFIRMED=1` it prints what a person has to confirm first and writes nothing; run it again with `CONFIRMED=1` after confirming. For `prd`, stage 4 also needs `ISSUE=<number>`, the issue that the entries of `organization_baseline.prod_without_preview` name. The order is as follows.
 
-- Stage 3 places the workload root too, so finish 3.5 for the env before stage 4. Then remove the approvers (`bringing_up_reviewers`) and the mark (`bringing_up`) of the env in a Pull Request of its own, under the conditions of [ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 49 (`make bringing-up-removable-check` confirms those that GitHub can show). Stage 4 writes nothing while either is there
+- Finish 3.4 for the env before stage 4. Stage 4 writes nothing while the approvers (`bringing_up_reviewers`) or the mark (`bringing_up`) of the env is there
 - Promote the Pull Request of stage 4 to `admin`, and finish 4 below before starting stage 5
-- For `dev`, `stg` and `prd`, stage 5 also starts the provisioning in `env/<env>/identity`. Promote its Pull Request to `admin` first and confirm that `plan-admin-identity` showed no changes, then promote it to the env. For `prd`, the same commit has to be promoted and applied on `develop` or `staging` first (decision 43 of the same). The plan of the env shows the creation of the provisioned resources and the update of the policy lists of the existing plan and apply-identity roles. After that apply, go on to [`service-handoff.md`](service-handoff.md)
+- For `dev`, `stg` and `prd`, stage 5 also starts the provisioning in `env/<env>/identity`. Promote its Pull Request to `admin` first and confirm that `plan-admin-identity` showed no changes, then promote it to the env. For `prd`, the same commit has to be promoted and applied on `develop` or `staging` first ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 43). The plan of the env shows the creation of the provisioned resources and the update of the policy lists of the existing plan and apply-identity roles. After that apply, go on to [`service-handoff.md`](service-handoff.md)
 
 1. In a single Pull Request, change all of the following at once. Removing the account from `bootstrapping` alone leaves the provider and modules unable to read the removed account's ID, and the identity root's plan fails
    - Remove that account's env from `bootstrapping`
@@ -141,52 +228,3 @@ On a tree that started as the management-account-only tree, an entry point makes
    3. Confirm that `aws sts get-caller-identity --query Arn --output text` returns `assumed-role/OrganizationAccountAccessRole/bootstrap-close-check`. An SCP cannot deny `GetCallerIdentity`, so this confirms the assumption
    4. Confirm that `aws iam list-account-aliases` is denied with `AccessDenied` and that the message contains `with an explicit deny in a service control policy`. The denial comes from `deny-bootstrap-role`
    5. Clear the credentials with `unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN`. In the Pull Request, write the one line of the message from 4, with the account ID masked
-
-### 3.5 The workload root path
-
-The member account's workload root (`env/<env>`) calls `ops-notification`, `finops`, `account-baseline` and the other use cases that `env/<env>/main.tf` lists. `chat.slack` points to the same workspace and channel as `env/admin/main.tf`, and notifications reach the same channel as the management account. Preparing the channel and noting its ID (3.1 and 3.3 of [`ops-notification.md`](ops-notification.md)) are already done in the management account, so do not perform them. `<env>` is each of `security`, `log-archive`, `dev`, `stg` and `prd`, and `<branch>` is that env's deploy branch (`.github/settings/branches.json`; `develop`, `staging` and `production` for dev, stg and prd). Promote dev, stg and prd one at a time in the order dev -> stg -> prd, and open the next env's promotion only after confirming steps 7-9 of the previous env. The procedure keeps this order. A check enforces only one part of it: a promotion to prd is accepted only when dev or stg already succeeded with the same commit ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 43).
-
-The assignments to a member account have no write permission, so manual write operations in that account are performed with that account's break-glass role. Switch to the break-glass role with steps 1 and 2 of 3.6 of [`organization-baseline.md`](organization-baseline.md) (the CLI profile is in 3.10 of the same). Each time you use it, record the date, the account and the purpose, and keep the record together with the output of step 5 of 3.6 of the same. Use the break-glass role only for the following.
-
-- Authorizing the Slack workspace for Chatbot (step 1 below; once per account)
-- Re-creating subscriptions (`make setup-ops-notification-resubscribe`; step 8 below)
-- Placing the account-baseline alternate contact parameters (3.2 of [`account-baseline.md`](account-baseline.md); once per account before merging the change in which the workload root calls account-baseline, and whenever the contacts change)
-- Manually deleting keys and Topics. The CI apply role has no permission to delete them, and `plan.stateful_protection` also fails a deletion plan. To remove one, delete it only after a Pull Request that adds the address and a reason to `stateful_protection.allow` in `conftest/plan/decl.json` (a key goes through scheduled deletion and waits 30 days)
-
-Before merging the Pull Request that adds the workload root into release, do the following. If `env/<env>/imports.tf` exists, first confirm that what each import names exists, because the first plan of that Pull Request already reads it. The organization trail that `env/security/imports.tf` imports is owned by the management account, and a new organization does not have it.
-
-1. With that member account's break-glass role, authorize the Slack workspace for Chatbot (3.2 of [`ops-notification.md`](ops-notification.md)). Choose the same workspace as the management account. Record the use
-2. Check the workspace and the Chatbot service-linked role. The team ID that workspace-check outputs must equal `team_id` of `chat.slack` in `env/<env>/main.tf`. The two entry points read the region from the provider of `env/<env>`, so run them in a tree that has `env/<env>` (the branch of the Pull Request that adds the workload root). `ops-notification` reads the Chatbot service-linked role through a data source, so finish steps 1 and 2 before that Pull Request's CI plan (without the role, the `<env>-workload` plan fails)
-
-   ```sh
-   make setup-ops-notification-workspace-check PROFILE=<そのアカウントの profile> ENV=<env>
-   make setup-ops-notification-chatbot-role-check PROFILE=<そのアカウントの profile> ENV=<env>
-   ```
-
-   The two entry points only read, so pass as `PROFILE` the `read_only` profile of the assignment to that account. The Chatbot API is in the `NotAction` of the denial of requests outside the used Regions (3.2 of [`ops-notification.md`](ops-notification.md)).
-
-After that Pull Request is merged into release, the repository administrator does the following.
-
-3. Confirm that the secret `AWS_ACCOUNT_ID` exists in `<env>-apply` and `<env>-unlock`. If not, place it with the entry point of step 4 of 3.1 (existing secrets are not overwritten)
-
-   ```bash
-   make setup-organization-baseline-member-env-secrets PROFILE=<管理アカウントの profile> ENVIRONMENTS=<env>-apply,<env>-unlock REPO=<owner>/<リポジトリ>
-   ```
-
-4. Add `plan-<env>-workload` to the `<branch>` ruleset with `make setup-branch-protection-apply`. Do this before the promotion Pull Request to `<branch>`. A promotion opened before applying can be merged even if `plan-<env>-workload` is red, and that merge starts the apply. No check enforces this order, so once the promotion Pull Request is open, confirm that `plan-<env>-workload` is in the list of `gh pr checks <number> --required`, and write that output in the Pull Request
-5. Confirm with `make repo-settings-drift` that the declaration and the actual state do not differ, and write its output in the promotion Pull Request
-
-On promotion to `<branch>`, do the following.
-
-6. Confirm that `plan-<env>-workload` of the promotion Pull Request shows only creations from the modules that `env/<env>/main.tf` calls and the imports that `env/<env>/imports.tf` declares, if that file exists, then merge
-7. After the merge, confirm that `apply-<env>-identity` and `apply-<env>-workload` succeeded in this order
-8. Check the subscription of each placed Topic (step 1 of 3.4 of [`ops-notification.md`](ops-notification.md)). If a Topic has no subscription, re-create it with the break-glass role's profile and record the use
-
-   ```sh
-   make setup-ops-notification-subscriptions-check PROFILE=<そのアカウントの profile> ENV=<env>
-   make setup-ops-notification-resubscribe PROFILE=<break-glass の role の profile> ENV=<env>
-   ```
-
-9. At the next 9:00 (Asia/Tokyo), confirm that as many heartbeats as that account has placed Topics reach the channel (one, unless `env/<env>/main.tf` passes `notify_global_metric_alarms = true`), and write the result in the Pull Request. They are distinguished from the management account's heartbeats by `env:` in the body
-10. Try the lock release once, in the same way as step 5 of 3.3. The two workflows now hold and unlock both roots, so look at `hold-<env>-identity` and `unlock-<env>-identity` as well as `hold-<env>-workload` and `unlock-<env>-workload`. Confirm that both hold jobs succeeded, and wait until the later of the two times in their logs has passed before you start the unlock. Confirm for each root that the hold and the unlock show the same lock ID, and that the rerun apply shows `No changes.`
-11. In the next drift run, confirm that `drift-<env>-workload` finishes with no drift

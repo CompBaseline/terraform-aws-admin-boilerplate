@@ -15,7 +15,7 @@ To set up a member account, go to the [member account runbook](account.md) after
 
 ## 2. Known limitation: a new organization
 
-> **Important**: A new organization cannot be brought up to its member accounts by following the runbooks. The work stops at the first member account, for the reasons in [2 of the member account runbook](account.md#2-known-limitation-a-new-organization). Do not start in a new organization until this section is gone.
+> **Important**: Do not start in a new organization until this section is gone. The runbooks cover the member accounts too, but nobody has tried them in a real organization, for the reasons in [2 of the member account runbook](account.md#2-known-limitation-a-new-organization).
 
 The order of section 3 comes from reading the code and the declarations. It has not been tried in a real organization or on GitHub, and other stops may follow. The following are known to be unconfirmed.
 
@@ -63,7 +63,7 @@ The CI plan of a Pull Request to the release line covers the workload root of th
 
 ### After setup (step 12)
 
-- [ ] Before the change that makes `env/admin` call `account-baseline`: the security contact parameter exists ([3.2 of the account-baseline runbook](account-baseline.md#32-place-the-alternate-contact-parameter)), and nothing blocks the creation of AWS Config ([3.1](account-baseline.md#31-before-wiring-confirm-that-nothing-blocks-config-creation)), both with `ENV=admin`. The starting tree leaves `account-baseline` out of the management account because it reads a key of log-archive
+- [ ] Before the change that makes `env/admin` call `account-baseline`: the security contact parameter exists ([3.2 of the account-baseline runbook](account-baseline.md#32-place-the-alternate-contact-parameter)), and nothing blocks the creation of AWS Config ([3.1](account-baseline.md#31-before-wiring-confirm-that-nothing-blocks-config-creation)), both with `ENV=admin`. The starting tree leaves `account-baseline` out of the management account because it reads a key of log-archive. Row 2 of the [order across the accounts](account.md#order-across-the-accounts) makes that change
 - [ ] The notification Topics have their subscriptions, and the heartbeat arrives the next morning: [3.4 of the ops-notification runbook](ops-notification.md#34-confirm-after-apply)
 - [ ] The organization and its policies match the declaration: [3.2](organization-baseline.md#32-after-stage-5-check-the-organization-and-policies)
 - [ ] The delegated administrators are only the security account: [3.9](organization-baseline.md#39-enable-trusted-access-for-services)
