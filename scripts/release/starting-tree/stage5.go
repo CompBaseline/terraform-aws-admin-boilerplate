@@ -129,6 +129,20 @@ func closedImportProblems(t *tree, env string) ([]string, error) {
 		return []string{fmt.Sprintf("%s の variable %s の default が false ではありません%s", file, importSwitch, stageFourFirst)}, nil //nolint:nilerr // 所見に替える
 	}
 
+	n := 0
+
+	if err := eachBlock(t, []string{path.Dir(file)}, func(_ string, b *hclsyntax.Block) {
+		if b.Type == "variable" && slices.Equal(b.Labels, []string{importSwitch}) {
+			n++
+		}
+	}); err != nil {
+		return nil, err
+	}
+
+	if n != 1 {
+		return []string{fmt.Sprintf("%s に variable %s が %d 個在ります", path.Dir(file), importSwitch, n)}, nil
+	}
+
 	return nil, nil
 }
 
@@ -147,6 +161,8 @@ func releasedProblems(t *tree, env string) ([]string, error) {
 
 		if left != "" && b.Type == "provider" && slices.ContainsFunc(b.Body.Blocks, func(in *hclsyntax.Block) bool { return in.Type == "assume_role" }) {
 			left += "（role を引き受けたまま）"
+		} else if left != "" && b.Type == "provider" && !plainProvider(b) {
+			left += "（alias と region のほかの設定が在る）"
 		}
 
 		if left != "" {
@@ -177,6 +193,11 @@ func releasedProblems(t *tree, env string) ([]string, error) {
 	}
 
 	return bad, nil
+}
+
+// plainProvider は、b が、段4 の残す alias と region だけの provider かを返します。段5 は丸ごと消すので、ほかの設定が在れば人が足したもの。
+func plainProvider(b *hclsyntax.Block) bool {
+	return len(b.Body.Blocks) == 0 && slices.Equal(slices.Sorted(maps.Keys(b.Body.Attributes)), []string{"alias", "region"})
 }
 
 // releasedModule は、removed block の b が手放す module のアドレスです。module の1つを指していなければ空。
@@ -250,7 +271,7 @@ func tidyDeclaration(t *tree, env string) error {
 		return xerrors.Wrap(err, policyDeclFile)
 	}
 
-	// 段4 の apply が途中で止まると、当て終えた許可は段5 の前に消える（docs/setup/member-bootstrap.md の 3.4）。1つも残っていなくてもよい。
+	// 段4 の apply が途中で止まると、当て終えた許可は段5 の前に消える（docs/setup/member-bootstrap.md の、立ち上げを閉じる節）。1つも残っていなくてもよい。
 	if after == before {
 		return nil
 	}
@@ -396,5 +417,29 @@ func remainingStages(t *tree) (string, error) {
 		return "残りの段: " + ledger, nil
 	}
 
-	return fmt.Sprintf("残りの段: %s の段1 から段5 と、その後に%s", strings.Join(envs.Pending, "・"), ledger), nil
+	held, err := withheldGroups(t.read)
+	if err != nil {
+		return "", err
+	}
+
+	var stages []string
+
+	// 監査の段は、それを前に求める最初の env の直前に置く。
+	for _, env := range placementOrder {
+		if !slices.Contains(envs.Pending, env) {
+			continue
+		}
+
+		held = slices.DeleteFunc(held, func(g auditGroup) bool {
+			due := g.step == auditConfig || g.step == auditReader && slices.Contains(serviceEnvs, env)
+			if due {
+				stages = append(stages, "監査の段 "+g.step)
+			}
+
+			return due
+		})
+		stages = append(stages, env+" の段1 から段5")
+	}
+
+	return fmt.Sprintf("残りの段: %s、その後に%s", strings.Join(stages, "、"), ledger), nil
 }

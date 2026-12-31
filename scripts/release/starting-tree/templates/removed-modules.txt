@@ -1,6 +1,6 @@
 
 # {env} の構成物は、{env} の identity root（env/{env}/identity）が取り込んで持つ（repository-wide/ADR-0604 決定6、
-# docs/setup/member-bootstrap.md の 3.4）。管理から外すだけで、実体は消さない。
+# docs/setup/member-bootstrap.md の、立ち上げを閉じる節）。管理から外すだけで、実体は消さない。
 removed {
   from = module.state_backend_{n}
 

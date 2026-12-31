@@ -1,6 +1,6 @@
 段5 の前に確かめること:
   1. 段4 の変更を {admin} へ昇格し、apply が成功している
-  2. 閉じた {env} のアカウントで、OrganizationAccountAccessRole の操作が SCP の明示の Deny で拒まれる（docs/setup/member-bootstrap.md の 3.4 の4）
+  2. 閉じた {env} のアカウントで、OrganizationAccountAccessRole の操作が SCP の明示の Deny で拒まれる（docs/setup/member-bootstrap.md の、立ち上げを閉じる節）
 2 は、CI が見ません
 この変更は、先に {admin} へ昇格して変更なしを確かめ、その後に {branch} へ昇格します
 ⚠️ 新しい組織の立ち上げは、この後の段で止まります。止まる所と理由は docs/setup/account.md の 2 に在り、その節が無くなるまで、実際の組織に当てないでください

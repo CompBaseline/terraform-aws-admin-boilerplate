@@ -1,3 +1,3 @@
 {env} を足す前に確かめること:
   1. 監査の段 reader の変更を昇格し、apply が成功している
-  2. make setup-audit-evidence-reader-check PROFILE=<log-archive の read-only の profile> で、読み手の role が証跡を読めることを確かめた
+  2. make setup-audit-evidence-reader-check PROFILE=<log-archive の read-only の profile>  が 0 で終わった（log-archive の Bucket Policy と Key Policy が、読み手の role を許している。role の側の権限と実際の読み取りは見ない）

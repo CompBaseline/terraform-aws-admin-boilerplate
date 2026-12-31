@@ -45,8 +45,8 @@ override_module {
 // segmentPaths は、segmentSrc の、名前で指せるかたまり。
 var segmentPaths = [][]string{
 	{"locals.a"},
-	{"locals.a", "a"},
-	{"locals.b", "b"},
+	{"locals.b", "a"},
+	{"locals.a", "b"},
 	{"locals.b", "b", "x"},
 	{"locals.b", "b", "y"},
 	{"locals.b", "b", "y", "z"},
@@ -105,7 +105,30 @@ func Test_pasteSegment(t *testing.T) {
 
 	_, err = pasteSegment("a = 1\n", "a = 1\n", "c")
 	require.ErrorIs(t, err, errShape)
+	// 入れ物を指す項目そのものを外すと、入れ物を見つけられない。
+	off, err := cutSegment(segmentSrc, "locals.a", "a")
+	require.NoError(t, err)
+	_, err = pasteSegment(off, segmentSrc, "locals.a", "a")
+	require.ErrorIs(t, err, errShape)
+
 	_, err = pasteSegment("a = 1\n", segmentSrc, "module m", "source")
+	require.ErrorIs(t, err, errShape)
+}
+
+func Test_nullSegment(t *testing.T) {
+	t.Parallel()
+
+	const src = "a = {\n  x = null\n}\n\n# null の注。\nb = null\nc = \"null\"\n"
+
+	for name, want := range map[string]bool{"a": false, "b": true, "c": false} {
+		got, err := nullSegment(src, name)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, name)
+	}
+
+	_, err := nullSegment(src, "d")
+	require.ErrorIs(t, err, errShape)
+	_, err = nullSegment(src, "c", "x")
 	require.ErrorIs(t, err, errShape)
 }
 

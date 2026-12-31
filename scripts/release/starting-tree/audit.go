@@ -31,10 +31,11 @@ var (
 	//go:embed templates/audit-reader-unconfirmed.txt
 	auditReaderText string
 
-	detectorLine = regexp.MustCompile(`^\s*"([a-z0-9-]+)"\s*=\s*"([0-9a-f]{32})"\s*$`)
-	detectorsAt  = append(slices.Clone(findingGroup.cuts[0].path), "detectors")
-	findingARNs  = []string{"policy_plan", "guardduty_wiring", "source_arns"}
-	baselineSkip = []string{rootDeclKey, "required_callers", baselineUsecase, "except"}
+	detectorLine  = regexp.MustCompile(`^\s*"([a-z]{2}(?:-[a-z]+)+-[0-9])"\s*=\s*"([0-9a-f]{32})"\s*$`)
+	detectorsAt   = append(slices.Clone(findingGroup.cuts[0].path), "detectors")
+	detectorValue = regexp.MustCompile(`= "[0-9a-f]{32}"`)
+	findingARNs   = []string{"policy_plan", "guardduty_wiring", "source_arns"}
+	baselineSkip  = []string{rootDeclKey, "required_callers", baselineUsecase, "except"}
 )
 
 type auditOptions struct {
@@ -162,7 +163,14 @@ func readyToWire(t *tree, step string) error {
 	}
 
 	return allClear(t, "", bad, []func(*tree, string) ([]string, error){
-		func(t *tree, _ string) ([]string, error) { return heldProblems(t, held, step == auditReader) }, leftovers,
+		func(t *tree, _ string) ([]string, error) {
+			// 比べるファイルが無い。無いことは、上で名指している。
+			if !slices.Contains(placed, cientry.LedgerEnv) {
+				return nil, nil
+			}
+
+			return heldProblems(t, held, step == auditReader)
+		}, leftovers,
 	})
 }
 
@@ -188,6 +196,13 @@ func heldProblems(t *tree, held []auditGroup, config bool) ([]string, error) {
 		case !got && slices.ContainsFunc(held, same):
 			bad = append(bad, fmt.Sprintf("%s に、%sが既に在ります", ledgerMain, g.name))
 		}
+
+		torn, err := g.torn(t, !slices.ContainsFunc(now, same))
+		if err != nil {
+			return nil, err
+		}
+
+		bad = append(bad, torn...)
 	}
 
 	main, err := t.read(adminMain)
@@ -297,6 +312,11 @@ func readDetectors(file string) (map[string]string, error) {
 
 		if _, ok := out[m[1]]; ok {
 			return nil, xerrors.Wrapf(errUsage, "-detectors の %d 行目のリージョンが、2回目です", n)
+		}
+
+		// 別のリージョンの行を写し間違えた形。detector の ID はリージョンごとに違う。
+		if slices.Contains(slices.Collect(maps.Values(out)), m[2]) {
+			return nil, xerrors.Wrapf(errUsage, "-detectors の %d 行目の ID が、2回目です", n)
 		}
 
 		out[m[1]] = m[2]

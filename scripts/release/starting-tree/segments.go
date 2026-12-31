@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -69,6 +70,9 @@ func pasteSegment(src, complete string, path ...string) (string, error) {
 	return src[:at] + complete[from[i].start:from[i].end] + src[at:], nil
 }
 
+// nullValue は、かたまりが、注の行の後の、値が null の項目であること。
+var nullValue = regexp.MustCompile(`^(?:[ \t]*(?:#.*)?\n)*[^=#\n]+=[ \t]*null\b`)
+
 // hasSegment は、path の指すかたまりが src に在るかを返します。入れ物ごと無いときも false。
 func hasSegment(src string, path ...string) (bool, error) {
 	if _, err := parseHCL(src); err != nil {
@@ -81,6 +85,21 @@ func hasSegment(src string, path ...string) (bool, error) {
 	}
 
 	return len(named(all, path[len(path)-1:])) != 0, nil
+}
+
+// nullSegment は、path の指すかたまりが、値が null の項目かを返します。
+func nullSegment(src string, path ...string) (bool, error) {
+	all, _, err := segmentsIn(src, path[:len(path)-1])
+	if err != nil {
+		return false, err
+	}
+
+	at, err := onlySegment(all, path)
+	if err != nil {
+		return false, err
+	}
+
+	return nullValue.MatchString(src[all[at].start:all[at].end]), nil
 }
 
 // segmentsIn は、path の指す入れ物の中のかたまりと、入れ物の中身の始まりの位置を返します。path が空なら src の全体です。

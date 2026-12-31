@@ -46,6 +46,14 @@ func commitAll(t *testing.T, root string) {
 func memberRepo(t *testing.T, keep string) string {
 	t.Helper()
 
+	root, _ := auditRepo(t, keep)
+	wireNext(t, root, keep)
+
+	return root
+}
+
+// closedFiles は、どのメンバーアカウントの立ち上げも終えた、小さな完成の木です。
+func closedFiles() map[string]string {
 	files := completeFiles()
 	files[adminIdentity] += strings.Replace(closedModule, "{\n", "{\n\tsource        = \"../../../usecases/organization-baseline\"\n", 1)
 	files["usecases/organization-baseline/main.tf"] = "resource \"aws_iam_role\" \"r\" {}\n"
@@ -57,13 +65,7 @@ func memberRepo(t *testing.T, keep string) string {
 		files[expectedPlanFile] += strings.Replace(deniedLine, "%s", env, 1)
 	}
 
-	root := repo(t, files)
-	require.NoError(t, run([]string{"apply", "-keep", keep}, root, runGit(root), &bytes.Buffer{}))
-	unnameAdmin(t, root)
-	commitAll(t, root)
-	wireNext(t, root, keep)
-
-	return root
+	return files
 }
 
 // unnameAdmin は、管理アカウントの bootstrap を終えた後の木にする。

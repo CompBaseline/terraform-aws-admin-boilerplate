@@ -68,10 +68,7 @@ func wireNext(t *testing.T, root, keep string) {
 func auditRepo(t *testing.T, keep string) (root, complete string) {
 	t.Helper()
 
-	files := completeFiles()
-	files[adminIdentity] += closedModule
-
-	root = repo(t, files)
+	root = repo(t, closedFiles())
 	complete = head(t, root)
 	require.NoError(t, run([]string{"apply", "-keep", keep}, root, runGit(root), &bytes.Buffer{}))
 	unnameAdmin(t, root)
@@ -291,6 +288,12 @@ func Test_heldProblems(t *testing.T) {
 	assert.Contains(t, got[0], findingGroup.name+"がまだありません。make setup-audit-tree STEP=config")
 	assert.Contains(t, got[1], adminMain)
 
+	require.NoError(t, tr.edit(policyDeclFile, func(s string) (string, error) { return readerGroup.mark(s, false) }))
+	got, err = heldProblems(tr, auditGroups, false)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], policyDeclFile+" の、"+readerGroup.name)
+
 	got, err = heldProblems(opened(t, completeFiles()), []auditGroup{ledgerGroup}, true)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
@@ -383,12 +386,16 @@ func Test_readDetectors(t *testing.T) {
 	assert.Equal(t, map[string]string{"ap-northeast-1": a, "us-east-1": b}, got)
 
 	for name, body := range map[string]string{
-		"空": "", "空行だけ": "\n \n", "大文字の ID": `"r" = "` + strings.ToUpper(a) + `"`, "短い ID": `"r" = "ab"`, "引用符が無い": "r = " + a,
-		"後ろに余計な文字": `"r" = "` + a + `" # x`, "見出しの行": "# 見出し\n\"r\" = \"" + a + "\"", "同じリージョンが2回": "\"r\" = \"" + a + "\"\n\"r\" = \"" + a + "\"",
+		"リージョンでない鍵": `"000000000000" = "` + a + `"`, "同じ ID が2回": "\"us-east-1\" = \"" + a + "\"\n\"us-west-2\" = \"" + a + "\"",
+		"空": "", "空行だけ": "\n \n", "大文字の ID": `"us-east-1" = "` + strings.ToUpper(a) + `"`, "短い ID": `"us-east-1" = "ab"`, "引用符が無い": "us-east-1 = " + a,
+		"後ろに余計な文字": `"us-east-1" = "` + a + `" # x`, "見出しの行": "# 見出し\n\"us-east-1\" = \"" + a + "\"", "同じリージョンが2回": "\"us-east-1\" = \"" + a + "\"\n\"us-east-1\" = \"" + a + "\"",
 	} {
 		_, err := readDetectors(detectorsFile(t, body))
 		require.ErrorIs(t, err, errUsage, name)
-		assert.NotContains(t, err.Error(), a, name)
+
+		for _, secret := range []string{a, strings.ToUpper(a), `"ab"`, "000000000000", "見出し"} {
+			assert.NotContains(t, err.Error(), secret, name)
+		}
 	}
 }
 

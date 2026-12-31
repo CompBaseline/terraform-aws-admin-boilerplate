@@ -232,21 +232,22 @@ func Test_releasedProblems(t *testing.T) {
 	const (
 		keep     = "  lifecycle {\n    destroy = false\n  }\n"
 		pair     = "removed {\n  from = module.state_backend_dev\n" + keep + "}\nremoved {\n  from = module.deployment_identity_dev\n" + keep + "}\n"
-		provider = "provider \"aws\" {\n  alias = \"dev\"\n}\n"
+		provider = "provider \"aws\" {\n  alias  = \"dev\"\n  region = \"r\"\n}\n"
 	)
 
 	for name, c := range map[string]struct {
 		src  string
 		want []string
 	}{
-		"組と provider だけ":       {pair + provider, nil},
-		"1つも無い":                {"", []string{"provider の alias dev", "removed module.state_backend_dev", "removed module.deployment_identity_dev"}},
-		"片方が2つ":                {pair + "removed {\n  from = module.state_backend_dev\n" + keep + "}\n" + provider, []string{"module.state_backend_dev が 2 個"}},
-		"ほかの env の module":     {pair + provider + "removed {\n  from = module.state_backend_stg\n" + keep + "}\n", []string{"手放すものでない removed module.state_backend_stg"}},
-		"読めない from":            {pair + provider + "removed {\n  from = aws_s3_bucket.x\n" + keep + "}\n", []string{"手放すものでない removed "}},
-		"実体を消す removed":        {strings.Replace(pair, "= false", "= true", 1) + provider, []string{"removed module.state_backend_dev が 0 個", "destroy が false でない"}},
-		"role を引き受ける provider": {pair + "provider \"aws\" {\n  alias = \"dev\"\n  assume_role {}\n}\n", []string{"provider の alias dev が 0 個", "role を引き受けたまま"}},
-		"一時の module が残る":       {pair + provider + "module \"state_backend_dev\" {}\n", []string{"手放すものでない module.state_backend_dev"}},
+		"組と provider だけ":        {pair + provider, nil},
+		"1つも無い":                 {"", []string{"provider の alias dev", "removed module.state_backend_dev", "removed module.deployment_identity_dev"}},
+		"片方が2つ":                 {pair + "removed {\n  from = module.state_backend_dev\n" + keep + "}\n" + provider, []string{"module.state_backend_dev が 2 個"}},
+		"ほかの env の module":      {pair + provider + "removed {\n  from = module.state_backend_stg\n" + keep + "}\n", []string{"手放すものでない removed module.state_backend_stg"}},
+		"読めない from":             {pair + provider + "removed {\n  from = aws_s3_bucket.x\n" + keep + "}\n", []string{"手放すものでない removed "}},
+		"実体を消す removed":         {strings.Replace(pair, "= false", "= true", 1) + provider, []string{"removed module.state_backend_dev が 0 個", "destroy が false でない"}},
+		"role を引き受ける provider":  {pair + "provider \"aws\" {\n  alias = \"dev\"\n  assume_role {}\n}\n", []string{"provider の alias dev が 0 個", "role を引き受けたまま"}},
+		"profile を足した provider": {pair + strings.Replace(provider, "}", "  profile = \"p\"\n}", 1), []string{"provider の alias dev が 0 個", "ほかの設定が在る"}},
+		"一時の module が残る":        {pair + provider + "module \"state_backend_dev\" {}\n", []string{"手放すものでない module.state_backend_dev"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -259,6 +260,19 @@ func Test_releasedProblems(t *testing.T) {
 				assert.Contains(t, got[i], want)
 			}
 		})
+	}
+}
+
+func Test_plainProvider(t *testing.T) {
+	t.Parallel()
+
+	for body, want := range map[string]bool{
+		"alias = \"a\"\nregion = \"r\"": true, "alias = \"a\"": false, "alias = \"a\"\nregion = \"r\"\nprofile = \"p\"": false,
+		"alias = \"a\"\nregion = \"r\"\ndefault_tags {}": false,
+	} {
+		parsed, err := parseHCL("provider \"aws\" {\n" + body + "\n}\n")
+		require.NoError(t, err)
+		assert.Equal(t, want, plainProvider(parsed.Blocks[0]), body)
 	}
 }
 
@@ -374,6 +388,7 @@ func Test_closedImportProblems(t *testing.T) {
 		"戻してある":          {map[string]string{file: "variable \"import_bootstrap\" {\n  default = false\n}\n"}, ""},
 		"戻していない":         {map[string]string{file: "variable \"import_bootstrap\" {\n  default = true\n}\n"}, "false ではありません"},
 		"切り替えが無い":        {map[string]string{file: "locals {}\n"}, "false ではありません"},
+		"別のファイルにも在る":     {map[string]string{file: "variable \"import_bootstrap\" {\n  default = false\n}\n", "env/dev/identity/more.tf": "variable \"import_bootstrap\" {\n  default = false\n}\n"}, "2 個在ります"},
 		"imports.tf が無い": {map[string]string{"a": ""}, "がありません"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -516,6 +531,20 @@ func Test_remainingStages(t *testing.T) {
 
 		assert.NotContains(t, got, "dev")
 		assert.Contains(t, got, "運用の台帳")
+	})
+
+	t.Run("監査の段は、それを要る env の直前に述べる", func(t *testing.T) {
+		t.Parallel()
+
+		for keep, want := range map[string]string{
+			"log-archive":          "残りの段: 監査の段 config、security の段1 から段5、監査の段 reader、dev の段1 から段5、stg の段1 から段5、prd の段1 から段5、その後に運用の台帳",
+			"log-archive,security": "残りの段: 監査の段 reader、dev の段1 から段5、stg の段1",
+		} {
+			tr, _ := auditTree(t, keep)
+			got, err := remainingStages(tr)
+			require.NoError(t, err)
+			assert.True(t, strings.HasPrefix(got, want), got)
+		}
 	})
 
 	t.Run("すべての env を足し終えていれば、台帳の段だけを述べる", func(t *testing.T) {

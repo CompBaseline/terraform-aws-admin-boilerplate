@@ -358,7 +358,7 @@ func allowForget(src, expected, env string) (string, error) {
 
 		// 一時の module の外の resource は、管理アカウント自身のもの。手放す許可を書くと、消えても Policy が止めない。
 		if !slices.ContainsFunc(temporaryModules(env), func(m string) bool { return strings.HasPrefix(address, m+".") }) {
-			return "", xerrors.Wrapf(errShape, "%s の %s は、%s の一時の module の外に在ります", bootstrappingPlanFile, address, env)
+			return "", xerrors.Wrapf(errShape, "%s に、%s の一時の module の外の %s が在ります", bootstrappingPlanFile, env, kind)
 		}
 
 		row, err := jsonRow([][2]any{{"address", address}, {"actions", []string{"forget"}}, {"reason", releaseReason(env)}})

@@ -19,10 +19,17 @@ const auditDecl = `    "ops_ledger": {
     "workload_roots": {
       "log-archive-workload": {
         "resource_policies": [
-          {"target": "module.audit_evidence.module.archive.aws_s3_bucket.this", "policy": "p1"},
-          {"target": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this", "policy": "p2"},
-          {"target": "module.ops_ledger.module.ledger.aws_s3_bucket.this", "policy": "p3"},
-          {"target": "module.ops_ledger.module.ledger_key.aws_kms_key.this", "policy": "p4"}
+          {"target": "module.ops_notification.module.kms.aws_kms_key.this", "policy": "p1"},
+          {"target": "module.audit_evidence.module.archive.aws_s3_bucket.this", "policy": "p2"},
+          {"target": "module.audit_evidence.module.config_landing[0].aws_s3_bucket.this", "policy": "p3"},
+          {"target": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this", "policy": "p4"},
+          {"target": "module.audit_evidence.module.archive_key.aws_kms_key.this", "policy": "p5"},
+          {"target": "module.audit_evidence.module.access_log_key.aws_kms_key.this", "policy": "p6"},
+          {"target": "module.ops_ledger.module.ledger.aws_s3_bucket.this", "policy": "p7"},
+          {"target": "module.ops_ledger.module.ledger_key.aws_kms_key.this", "policy": "p8"},
+          {"target": "module.ops_ledger.module.access_log_key.aws_kms_key.this", "policy": "p9"},
+          {"target": "module.ops_ledger.module.local_ledger[0].aws_s3_bucket.this", "policy": "p10"},
+          {"target": "module.ops_ledger.module.local_ledger_key[0].aws_kms_key.this", "policy": "p11"}
         ]
       }
     },
@@ -96,7 +103,7 @@ func auditFixture() map[string]string {
 	f := map[string]string{
 		ledgerMain:                     auditMain,
 		ledgerWorkload + "outputs.tf":  "output \"config_delivery\" {\n  value = 1\n}\n\noutput \"ops_ledger\" {\n  value = 2\n}\n",
-		"usecases/audit-evidence/a.tf": "resource \"aws_sns_topic\" \"a\" {}\n",
+		"usecases/audit-evidence/a.tf": "resource \"aws_sns_topic\" \"a\" {}\ndata \"aws_region\" \"r\" {}\ndata \"aws_ssm_parameter\" \"p\" {}\ndata \"aws_kms_key\" \"k\" {}\n",
 		"usecases/ops-ledger/a.tf":     "resource \"aws_sns_topic\" \"b\" {}\n",
 		ledgerGroup.files[0]:           "run \"ledger\" {}\n",
 		ledgerPolicyInput: "mock_provider \"aws\" {}\n\n" +
@@ -196,7 +203,13 @@ func Test_auditGroup_policyTargets(t *testing.T) {
 
 	got, err := ledgerGroup.policyTargets(completeFiles()[policyDeclFile])
 	require.NoError(t, err)
-	assert.Equal(t, []string{"module.ops_ledger.module.ledger.aws_s3_bucket.this", "module.ops_ledger.module.ledger_key.aws_kms_key.this"}, got)
+	assert.Equal(t, []string{
+		"module.ops_ledger.module.ledger.aws_s3_bucket.this",
+		"module.ops_ledger.module.ledger_key.aws_kms_key.this",
+		"module.ops_ledger.module.access_log_key.aws_kms_key.this",
+		"module.ops_ledger.module.local_ledger[0].aws_s3_bucket.this",
+		"module.ops_ledger.module.local_ledger_key[0].aws_kms_key.this",
+	}, got)
 
 	_, err = ledgerGroup.policyTargets(`{"policy_plan": {}}`)
 	require.ErrorIs(t, err, errShape)
@@ -225,14 +238,13 @@ func Test_auditGroup_withholdFile(t *testing.T) {
 		got, err := readerGroup.withholdFile(policyDeclFile, files[policyDeclFile])
 		require.NoError(t, err)
 		assert.Contains(t, got, `"optional_roots": ["log-archive-workload"]`)
-		assert.Contains(t, got, `"policy": "p4"`)
+		assert.Contains(t, got, `"policy": "p11"`)
 
 		got, err = ledgerGroup.withholdFile(policyDeclFile, files[policyDeclFile])
 		require.NoError(t, err)
 		assert.Contains(t, got, `"unplaced": true`)
-		assert.Contains(t, got, `"policy": "p2"`)
-		assert.NotContains(t, got, `"policy": "p3"`)
-		assert.NotContains(t, got, `"policy": "p4"`)
+		assert.Equal(t, 6, strings.Count(got, `"policy": "p`), "常設の5組と受けの1組だけが残る")
+		assert.Contains(t, got, `"policy": "p6"`)
 	})
 
 	t.Run("外すものか、宣言の行が無ければ errShape", func(t *testing.T) {
@@ -273,6 +285,52 @@ func Test_auditGroup_restoreFile(t *testing.T) {
 	}
 }
 
+func Test_auditGroup_torn(t *testing.T) {
+	t.Parallel()
+
+	files := completeFiles()
+
+	for _, g := range auditGroups {
+		got, err := g.torn(opened(t, files), true)
+		require.NoError(t, err)
+		assert.Empty(t, got, g.name)
+
+		for _, file := range g.changed() {
+			half := maps.Clone(files)
+			half[file], err = g.withholdFile(file, files[file])
+			require.NoError(t, err)
+
+			got, err := g.torn(opened(t, half), true)
+			require.NoError(t, err)
+			require.NotEmpty(t, got, file)
+			assert.Contains(t, got[0], file)
+		}
+	}
+
+	off := maps.Clone(files)
+	off[ledgerMain] = strings.Replace(files[ledgerMain], `audit_reader_account_id = "s"`, "audit_reader_account_id = null", 1)
+	bad, err := readerGroup.torn(opened(t, off), true)
+	require.NoError(t, err)
+	require.Len(t, bad, 1)
+	assert.Contains(t, bad[0], "null")
+
+	gone := maps.Clone(files)
+	delete(gone, ledgerGroup.files[0])
+	got, err := ledgerGroup.torn(opened(t, gone), true)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], ledgerGroup.files[0])
+
+	bare := opened(t, files)
+	require.NoError(t, withholdAudit(bare, bare.read, auditGroups))
+
+	for _, g := range auditGroups {
+		got, err := g.torn(bare, false)
+		require.NoError(t, err)
+		assert.Empty(t, got, g.name)
+	}
+}
+
 func Test_auditGroup_changed(t *testing.T) {
 	t.Parallel()
 
@@ -287,7 +345,7 @@ func Test_withholdAudit(t *testing.T) {
 		t.Parallel()
 
 		tr := opened(t, completeFiles())
-		require.NoError(t, withholdAudit(tr, auditGroups))
+		require.NoError(t, withholdAudit(tr, tr.read, auditGroups))
 		assert.True(t, tr.removed[ledgerGroup.files[0]])
 
 		for file := range tr.edits {
@@ -307,15 +365,33 @@ func Test_withholdAudit(t *testing.T) {
 		// 項目が入れ物の始まりの行に在ると、行の単位で外せず、戻せない。
 		files := completeFiles()
 		files[ledgerMain] = "locals {\n  audit_evidence_writers = { guardduty = {} }\n  guardduty_finding_account_ids = []\n}\n"
-		require.ErrorIs(t, withholdAudit(opened(t, files), []auditGroup{findingGroup}), errShape)
+		tr := opened(t, files)
+		require.ErrorIs(t, withholdAudit(tr, tr.read, []auditGroup{findingGroup}), errShape)
 	})
+
+	for name, change := range map[string][2]string{
+		"外す行を人が変えていた":          {`"policy": "p4"`, `"policy": "mine"`},
+		"外す module に人が行を足していた": {`          {"target": "module.ops_ledger.module.ledger.`, `          {"target": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.mine", "policy": "mine"},` + "\n" + `          {"target": "module.ops_ledger.module.ledger.`},
+	} {
+		t.Run(name+"なら、完成の木から戻せないので errShape", func(t *testing.T) {
+			t.Parallel()
+
+			files, complete := completeFiles(), completeFiles()
+			files[policyDeclFile] = strings.Replace(files[policyDeclFile], change[0], change[1], 1)
+			require.NotEqual(t, complete[policyDeclFile], files[policyDeclFile])
+
+			from := func(file string) (string, error) { return complete[file], nil }
+			require.ErrorIs(t, withholdAudit(opened(t, files), from, []auditGroup{findingGroup}), errShape)
+		})
+	}
 
 	t.Run("消すテストが無ければ errShape", func(t *testing.T) {
 		t.Parallel()
 
 		files := completeFiles()
 		delete(files, ledgerGroup.files[0])
-		require.ErrorIs(t, withholdAudit(opened(t, files), []auditGroup{ledgerGroup}), errShape)
+		tr := opened(t, files)
+		require.ErrorIs(t, withholdAudit(tr, tr.read, []auditGroup{ledgerGroup}), errShape)
 	})
 }
 
@@ -327,7 +403,7 @@ func Test_restoreAudit(t *testing.T) {
 
 	tr, err := openTree(root, runGit(root))
 	require.NoError(t, err)
-	require.NoError(t, withholdAudit(tr, auditGroups))
+	require.NoError(t, withholdAudit(tr, tr.read, auditGroups))
 	require.NoError(t, tr.write())
 	commitAll(t, root)
 
@@ -384,11 +460,12 @@ func Test_heldGroups(t *testing.T) {
 	tr, err := openTree(root, runGit(root))
 	require.NoError(t, err)
 
-	got, err := heldGroups(tr, "", []string{"security"})
+	got, added, err := heldGroups(tr, "", []string{"security"})
 	require.NoError(t, err)
 	assert.Empty(t, got, "log-archive が無い")
+	assert.Empty(t, added)
 
-	got, err = heldGroups(tr, "", []string{"log-archive"})
+	got, added, err = heldGroups(tr, "", []string{"log-archive"})
 	require.NoError(t, err)
 	assert.Equal(t, groupNames(auditGroups), groupNames(got))
 
@@ -399,13 +476,15 @@ func Test_heldGroups(t *testing.T) {
 	tr, err = openTree(root, runGit(root))
 	require.NoError(t, err)
 
-	got, err = heldGroups(tr, "", []string{"log-archive"})
+	got, added, err = heldGroups(tr, "", []string{"log-archive"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{ledgerGroup.name}, groupNames(got))
+	assert.Empty(t, added)
 
-	got, err = heldGroups(tr, closed, []string{"log-archive"})
+	got, added, err = heldGroups(tr, closed, []string{"log-archive"})
 	require.NoError(t, err)
-	assert.ElementsMatch(t, groupNames(auditGroups), groupNames(got), "見終えた commit で外していたものも含む")
+	assert.Equal(t, []string{ledgerGroup.name}, groupNames(got))
+	assert.Equal(t, []string{findingGroup.name, readerGroup.name}, groupNames(added), "見終えた commit の後に戻したもの")
 }
 
 func Test_auditFiles(t *testing.T) {
@@ -480,7 +559,7 @@ func Test_plainAudit(t *testing.T) {
 
 	main := auditMain
 	plain := func(src string, groups []auditGroup) string {
-		got, err := plainAudit(ledgerMain, src, groups)
+		got, err := plainAudit(ledgerMain, src, main, groups, nil)
 		require.NoError(t, err)
 
 		return got
@@ -499,15 +578,50 @@ func Test_plainAudit(t *testing.T) {
 		}
 	})
 
+	t.Run("見終えた後に戻したものは、完成の木と同じなら違いに出ず、変えた所は出る", func(t *testing.T) {
+		t.Parallel()
+
+		off, err := readerGroup.withholdFile(ledgerMain, main)
+		require.NoError(t, err)
+
+		then, err := plainAudit(ledgerMain, off, main, nil, []auditGroup{readerGroup})
+		require.NoError(t, err)
+		now, err := plainAudit(ledgerMain, main, main, nil, []auditGroup{readerGroup})
+		require.NoError(t, err)
+		assert.Equal(t, now, then)
+
+		changed, err := plainAudit(ledgerMain, strings.Replace(main, `audit_reader_account_id = "s"`, `audit_reader_account_id = "x"`, 1), main, nil, []auditGroup{readerGroup})
+		require.NoError(t, err)
+		assert.NotEqual(t, then, changed)
+	})
+
 	t.Run("ほかの違いは残る", func(t *testing.T) {
 		t.Parallel()
+		assert.NotEqual(t, plain(main, nil), plain(strings.Replace(main, "ap-northeast-1", "us-east-1", 1), nil), "detector のリージョン")
 		assert.NotEqual(t, plain(main, auditGroups), plain(strings.Replace(main, "account_ids = {}", "account_ids = null", 1), auditGroups))
 	})
 
 	t.Run("読めなければ誤りを返す", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := plainAudit(ledgerMain, "a {", nil)
+		_, err := plainAudit(ledgerMain, "a {", main, auditGroups, nil)
 		require.ErrorIs(t, err, errShape)
 	})
+}
+
+func Test_maskDetectors(t *testing.T) {
+	t.Parallel()
+
+	got, err := maskDetectors(auditMain)
+	require.NoError(t, err)
+	assert.Equal(t, strings.Replace(auditMain, fixtureDetector, "ID", 1), got)
+
+	const without = "locals {\n  a = 1\n}\n"
+
+	got, err = maskDetectors(without)
+	require.NoError(t, err)
+	assert.Equal(t, without, got)
+
+	_, err = maskDetectors("a {")
+	require.ErrorIs(t, err, errShape)
 }

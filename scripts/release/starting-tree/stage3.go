@@ -65,7 +65,7 @@ func placeRoots(t *tree, o stageOptions, complete string, w io.Writer) error {
 
 	// egress の宣言は、置いた root の使う型から決まるので、外した後に決める。
 	if o.env == cientry.LedgerEnv {
-		if err := withholdAudit(t, auditGroups); err != nil {
+		if err := withholdAudit(t, func(file string) (string, error) { return completeFile(t, complete, file) }, auditGroups); err != nil {
 			return err
 		}
 	}

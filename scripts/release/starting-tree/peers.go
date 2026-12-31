@@ -272,7 +272,7 @@ func rootPeers(t *tree, complete, seen string, placed []string) ([]peerFile, err
 		out = append(out, peerFile{workflowDir + f + ".yaml", managementEnv, plainWorkflow})
 	}
 
-	groups, err := heldGroups(t, seen, placed)
+	held, added, err := heldGroups(t, seen, placed)
 	if err != nil {
 		return nil, err
 	}
@@ -301,11 +301,16 @@ func rootPeers(t *tree, complete, seen string, placed []string) ([]peerFile, err
 
 		for _, f := range slices.Compact(files) {
 			switch {
-			case strings.HasSuffix(f, "/.terraform.lock.hcl"), slices.ContainsFunc(groups, func(g auditGroup) bool { return slices.Contains(g.files, f) }):
+			case strings.HasSuffix(f, "/.terraform.lock.hcl"), slices.ContainsFunc(slices.Concat(held, added), func(g auditGroup) bool { return slices.Contains(g.files, f) }):
 			case slices.Contains(stagedFiles, strings.TrimPrefix(f, dir+"identity/")):
 				out = append(out, peerFile{f, env, plainIdentity})
 			case slices.Contains(auditFiles(), f):
-				out = append(out, peerFile{f, env, func(s string) (string, error) { return plainAudit(f, s, groups) }})
+				from, err := completeFile(t, complete, f)
+				if err != nil {
+					return nil, err
+				}
+
+				out = append(out, peerFile{f, env, func(s string) (string, error) { return plainAudit(f, s, from, held, added) }})
 			default:
 				out = append(out, peerFile{f, env, func(s string) (string, error) { return s, nil }})
 			}

@@ -223,6 +223,68 @@ func (g auditGroup) restoreFile(file, src, complete string) (string, error) {
 	return src, nil
 }
 
+// torn は、g の一部だけが在るファイルを名指します。there は、log-archive の workload root の main.tf に g が在るか。
+func (g auditGroup) torn(t *tree, there bool) ([]string, error) {
+	var bad []string
+
+	flag := func(file string, has bool) {
+		if has != there {
+			bad = append(bad, fmt.Sprintf("%s の、%sの分が、%s と食い違っています", file, g.name, ledgerMain))
+		}
+	}
+
+	for _, c := range g.cuts {
+		src, err := t.read(c.file)
+		if err != nil {
+			return nil, err
+		}
+
+		has, err := hasSegment(src, c.path...)
+		if err != nil {
+			return nil, xerrors.Wrap(err, c.file)
+		}
+
+		flag(c.file, has)
+
+		if !has {
+			continue
+		}
+
+		// null は、渡していないのと同じ意味になる。
+		if off, err := nullSegment(src, c.path...); err != nil {
+			return nil, xerrors.Wrap(err, c.file)
+		} else if off {
+			bad = append(bad, fmt.Sprintf("%s の、%sの値が null です", c.file, g.name))
+		}
+	}
+
+	for _, file := range g.files {
+		flag(file, t.has(file))
+	}
+
+	src, err := t.read(policyDeclFile)
+	if err != nil {
+		return nil, err
+	}
+
+	if g.module != "" {
+		targets, err := g.policyTargets(src)
+		if err != nil {
+			return nil, err
+		}
+
+		flag(policyDeclFile, len(targets) != 0)
+	}
+
+	if g.mark != nil {
+		// 外す替え方ができるのは、完成の形のときだけ。
+		_, err := g.mark(src, true)
+		flag(policyDeclFile, err == nil)
+	}
+
+	return slices.Compact(bad), nil
+}
+
 // changed は、g を外すか戻すと中身の変わるファイルです。
 func (g auditGroup) changed() []string {
 	var out []string
@@ -239,18 +301,23 @@ func (g auditGroup) changed() []string {
 	return slices.Compact(out)
 }
 
-// withholdAudit は、完成の形で置いた log-archive の workload root と Policy の宣言から、groups を外します。外したものを戻して元の字面に
-// ならなければ errShape。
-func withholdAudit(t *tree, groups []auditGroup) error {
+// withholdAudit は、完成の形で置いた log-archive の workload root と Policy の宣言から、groups を外します。後の段は、外したものを完成の木から
+// 戻すので、from の読む完成の木の字面を戻して元にならなければ、人が変えたものを失う。そのときは errShape。
+func withholdAudit(t *tree, from func(file string) (string, error), groups []auditGroup) error {
 	for _, g := range groups {
 		for _, file := range g.changed() {
+			complete, err := from(file)
+			if err != nil {
+				return err
+			}
+
 			if err := t.edit(file, func(before string) (string, error) {
 				after, err := g.withholdFile(file, before)
 				if err != nil {
 					return "", xerrors.Wrap(err, g.name)
 				}
 
-				back, err := g.restoreFile(file, after, before)
+				back, err := g.restoreFile(file, after, complete)
 				if err != nil {
 					return "", xerrors.Wrap(err, g.name)
 				}
@@ -323,42 +390,34 @@ func withheldGroups(read func(file string) (string, error)) ([]auditGroup, error
 	return out, nil
 }
 
-// heldGroups は、いまの木か、人が見終えた commit seen の木のどちらかで、log-archive の workload root が外しているものです。log-archive が
-// placed に無ければ、比べるファイルが無いので空。
-func heldGroups(t *tree, seen string, placed []string) ([]auditGroup, error) {
+// heldGroups は、log-archive の workload root がいま外しているもの held と、人が見終えた commit seen の木では外していて、その後に戻したもの added を
+// 返します。log-archive が placed に無ければ、比べるファイルが無いので、どちらも空。
+func heldGroups(t *tree, seen string, placed []string) (held, added []auditGroup, err error) {
 	if !slices.Contains(placed, cientry.LedgerEnv) {
-		return nil, nil
+		return nil, nil, nil
 	}
 
-	reads := []func(string) (string, error){t.read}
-
-	if seen != "" {
-		was, err := placedAt(t, seen, cientry.LedgerEnv)
-		if err != nil {
-			return nil, err
-		}
-
-		if was {
-			reads = append(reads, func(file string) (string, error) { return t.git("show", seen+":"+file) })
-		}
+	if held, err = withheldGroups(t.read); err != nil || seen == "" {
+		return held, nil, err
 	}
 
-	var out []auditGroup
+	was, err := placedAt(t, seen, cientry.LedgerEnv)
+	if err != nil || !was {
+		return held, nil, err
+	}
 
-	for _, read := range reads {
-		held, err := withheldGroups(read)
-		if err != nil {
-			return nil, err
-		}
+	then, err := withheldGroups(func(file string) (string, error) { return t.git("show", seen+":"+file) })
+	if err != nil {
+		return nil, nil, err
+	}
 
-		for _, g := range held {
-			if !slices.ContainsFunc(out, func(o auditGroup) bool { return o.name == g.name }) {
-				out = append(out, g)
-			}
+	for _, g := range then {
+		if !slices.ContainsFunc(held, func(o auditGroup) bool { return o.name == g.name }) {
+			added = append(added, g)
 		}
 	}
 
-	return out, nil
+	return held, added, nil
 }
 
 // auditFiles は、外して戻すかたまりを持つ、log-archive の workload root のファイルです。
@@ -405,35 +464,69 @@ func withholdKept(t *tree, s scope) error {
 		}
 	}
 
-	return withholdAudit(t, keptGroups(s.kept))
+	return withholdAudit(t, t.read, keptGroups(s.kept))
 }
 
-// plainAudit は、file の中身から、組織ごとに違う detector の ID と、groups のうち在るものを除きます。どちらかの木で外しているものを、両方の木で比べない
-// ために使います。
-func plainAudit(file, src string, groups []auditGroup) (string, error) {
-	cuts := []auditCut{{ledgerMain, append(slices.Clone(findingGroup.cuts[0].path), "detectors")}}
-	for _, g := range groups {
-		cuts = append(cuts, g.cuts...)
+// plainAudit は、file の中身を、監査の段の進みの違いが出ない形にします。held はまだ外しているものなので、どの木からも除きます。added は、見終えた後に
+// 戻したものなので、無い木には完成の木 complete のとおりに足し、戻した後に人が変えた所だけを違いに残します。detector の ID は組織ごとに違うので、伏せます。
+func plainAudit(file, src, complete string, held, added []auditGroup) (string, error) {
+	each := func(groups []auditGroup, there bool, f func(src string, path []string) (string, error)) error {
+		for _, g := range groups {
+			for _, c := range g.cuts {
+				if c.file != file {
+					continue
+				}
+
+				has, err := hasSegment(src, c.path...)
+				if err != nil {
+					return err
+				}
+
+				if has != there {
+					continue
+				}
+
+				if src, err = f(src, c.path); err != nil {
+					return err
+				}
+			}
+		}
+
+		return nil
 	}
 
-	for _, c := range cuts {
-		if c.file != file {
-			continue
-		}
+	if err := each(held, true, func(s string, path []string) (string, error) { return cutSegment(s, path...) }); err != nil {
+		return "", err
+	}
 
-		has, err := hasSegment(src, c.path...)
-		if err != nil {
-			return "", err
-		}
+	if err := each(added, false, func(s string, path []string) (string, error) { return pasteSegment(s, complete, path...) }); err != nil {
+		return "", err
+	}
 
-		if !has {
-			continue
-		}
-
-		if src, err = cutSegment(src, c.path...); err != nil {
+	if file == ledgerMain {
+		var err error
+		if src, err = maskDetectors(src); err != nil {
 			return "", err
 		}
 	}
 
 	return squeezedLines(src), nil
+}
+
+// maskDetectors は、組織ごとに違う detector の ID の値だけを、同じ字面に替えます。リージョンの組は残します。
+func maskDetectors(src string) (string, error) {
+	if has, err := hasSegment(src, detectorsAt...); err != nil || !has {
+		return src, err
+	}
+
+	rows, _, err := segmentsIn(src, detectorsAt)
+	if err != nil {
+		return "", err
+	}
+
+	for _, row := range slices.Backward(rows) {
+		src = src[:row.start] + detectorValue.ReplaceAllString(src[row.start:row.end], `= "ID"`) + src[row.end:]
+	}
+
+	return src, nil
 }
