@@ -179,6 +179,20 @@ func Test_derived(t *testing.T) {
 		assert.Empty(t, drift)
 	})
 
+	t.Run("立ち上げの途中の木でも、足りない glob は drift にし、余る glob だけなら drift は無い", func(t *testing.T) {
+		t.Parallel()
+		repo := writeRepo(t, map[string]string{startingRecord: "{}\n"})
+		wide := func(_ string, _ checksdecl.Check, _ makedb.DB, _ []string) ([]string, []string, error) {
+			return []string{"usecases/a/**/*.tf"}, nil, nil
+		}
+		for p, want := range map[string]int{"usecases/a/**/*.tf": 0, "usecases/c/**/*.tf": 1} {
+			decl := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "a", PlanEnv: "x", Paths: []string{p, "usecases/b/**/*.tf"}}}}
+			_, _, drift, err := derived(repo, decl, makedb.DB{}, nil, map[string]deriver{"a": wide})
+			require.NoError(t, err)
+			assert.Len(t, drift, want, p)
+		}
+	})
+
 	t.Run("導く検査が宣言に無ければ errUnreadable", func(t *testing.T) {
 		t.Parallel()
 		_, _, _, err := derived("", checksdecl.Decl{}, makedb.DB{}, nil, ders)

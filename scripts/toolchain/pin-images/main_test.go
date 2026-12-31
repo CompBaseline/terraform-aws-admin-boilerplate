@@ -1927,6 +1927,7 @@ func Test_checkPaths(t *testing.T) {
 		t.Helper()
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, "docker-compose.yaml"), "")
+		writeFile(t, filepath.Join(root, "docker", "app", "Dockerfile"), "")
 		writeChecks(t, root, paths)
 		return root
 	}
