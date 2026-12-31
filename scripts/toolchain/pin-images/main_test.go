@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"scripts/lib/checksdecl"
-	"scripts/lib/ghfiles"
 	"scripts/lib/cooldown"
+	"scripts/lib/ghfiles"
 	"scripts/lib/lockfile"
 	"scripts/lib/testenv"
 	"scripts/lib/xerrors"
