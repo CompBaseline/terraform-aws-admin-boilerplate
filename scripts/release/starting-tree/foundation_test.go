@@ -52,13 +52,21 @@ func rootsFiles() map[string]string {
 func foundedRepo(t *testing.T, env, keep string) (root, complete string) {
 	t.Helper()
 
-	root = repo(t, rootsFiles())
+	return foundedRepoOf(t, rootsFiles(), env, keep)
+}
+
+// foundedRepoOf は、完成の木 files から作る [foundedRepo] です。
+func foundedRepoOf(t *testing.T, files map[string]string, env, keep string) (root, complete string) {
+	t.Helper()
+
+	root = repo(t, files)
 	complete = head(t, root)
 
 	require.NoError(t, run([]string{"apply", "-keep", keep}, root, runGit(root), &bytes.Buffer{}))
 	unnameAdmin(t, root)
 	commitAll(t, root)
-	require.NoError(t, run([]string{"stage", "-env", env, "-stage", "1"}, root, runGit(root), &bytes.Buffer{}))
+	wireNext(t, root, keep)
+	require.NoError(t, run(startArgs(env), root, runGit(root), &bytes.Buffer{}))
 	commitAll(t, root)
 	require.NoError(t, run([]string{"stage", "-env", env, "-stage", "2", "-confirmed"}, root, runGit(root), &bytes.Buffer{}))
 	writeAll(t, root, map[string]string{policyDeclFile: creatingMark.ReplaceAllString(readFile(t, root, policyDeclFile), "")})
@@ -93,7 +101,7 @@ func Test_foundationChecks(t *testing.T) {
 	t.Run("段2 を終えた木は、どの検査も通る", func(t *testing.T) {
 		t.Parallel()
 
-		tr, _ := foundedStage(t, "dev", "log-archive")
+		tr, _ := foundedStage(t, "dev", "log-archive,security")
 		for i, check := range foundationChecks() {
 			bad, err := check(tr, "dev")
 			require.NoError(t, err, i)
@@ -115,7 +123,7 @@ func eachProblem(t *testing.T, check func(*tree, string) ([]string, error), case
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			tr, _ := foundedStage(t, "dev", "log-archive")
+			tr, _ := foundedStage(t, "dev", "log-archive,security")
 			c.change(t, tr)
 
 			bad, err := check(tr, "dev")
@@ -292,7 +300,7 @@ func Test_trustProblems(t *testing.T) {
 	t.Run("一時の module が、別のファイルの local から同じリポジトリを読んでいれば通る", func(t *testing.T) {
 		t.Parallel()
 
-		tr, _ := foundedStage(t, "dev", "log-archive")
+		tr, _ := foundedStage(t, "dev", "log-archive,security")
 		src, err := tr.read(adminIdentity)
 		require.NoError(t, err)
 
@@ -312,7 +320,7 @@ func Test_trustProblems(t *testing.T) {
 	t.Run("一時の module が無ければ、ここでは返さない", func(t *testing.T) {
 		t.Parallel()
 
-		tr, _ := foundedStage(t, "dev", "log-archive")
+		tr, _ := foundedStage(t, "dev", "log-archive,security")
 		bad, err := trustProblems(tr, "stg")
 		require.NoError(t, err)
 		assert.Empty(t, bad)
@@ -390,7 +398,7 @@ func Test_squeezed(t *testing.T) {
 func Test_temporaryCounts(t *testing.T) {
 	t.Parallel()
 
-	tr, _ := foundedStage(t, "dev", "log-archive")
+	tr, _ := foundedStage(t, "dev", "log-archive,security")
 	got, err := temporaryCounts(tr)
 	require.NoError(t, err)
 

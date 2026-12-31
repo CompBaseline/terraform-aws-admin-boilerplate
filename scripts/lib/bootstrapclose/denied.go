@@ -23,9 +23,11 @@ const (
 var ErrDenied = xerrors.New("❌ 立ち上げを閉じたメンバーに、OrganizationAccountAccessRole を拒む SCP が付いていません")
 
 // CheckDenied は、管理アカウントの identity root の plan（JSON）で、立ち上げを閉じ終えたメンバーのどれにも、強い role を
-// 拒む SCP が既に付いていて、plan の後も付いたままか、plan の変更の全部がその付け直しであることを確かめる。閉じ終えた
+// 拒む SCP が既に付いていて、plan の後も付いたままか、plan がその付け直しであることを確かめる。閉じ終えた
 // メンバーは、identity root を持ち、管理アカウントの identity root に一時の module も removed block も残らない env。
-// ほかの変更と一緒の付け直しは通さない —— 付いていないまま次の env を開けてしまう。返す文と誤りは env と件数だけを持つ。
+// ほかの変更と一緒の付け直しは、removed block が在る間だけ、付けをどのメンバーからも外さない plan に限って通す。閉じる途中の
+// 変更は、付け直しと分けて当てられない。removed block が無ければ通さない —— 付いていないまま次の env を開けてしまう。
+// 返す文と誤りは env と件数だけを持つ。
 func CheckDenied(fsys fs.FS, plan []byte, d Decl) ([]string, error) {
 	envs, err := memberEnvs(fsys, d.ManagementEnv)
 	if err != nil {
@@ -54,8 +56,30 @@ func CheckDenied(fsys fs.FS, plan []byte, d Decl) ([]string, error) {
 	if at.onlyReattaches(missing) {
 		return append(lines, denyPolicy+" を付け直すメンバー: "+strings.Join(missing, "・")+"（この plan の変更は、その付けの作成 "+strconv.Itoa(len(missing))+" 件だけ）"), nil
 	}
+	closing, err := reattachesWhileClosing(fsys, plan, d, envs, at, missing)
+	if err != nil {
+		return lines, err
+	}
+	if closing {
+		return append(lines, denyPolicy+" を付け直すメンバー: "+strings.Join(missing, "・")+"（removed block が在るので、閉じる途中のほかの変更と一緒に通す）"), nil
+	}
 
 	return lines, xerrors.Wrapf(ErrDenied, "%s。plan の変更が %s の付けの作成だけになる Pull Request で、先に付け直してください", strings.Join(missing, "・"), denyPolicy)
+}
+
+// reattachesWhileClosing は、管理アカウントの identity root に removed block が在り、plan が missing の全部へ denyPolicy を付け直し、
+// envs のどれからも付けを外さないかを返す。次の env を同時に開く木は、root-check（RT603）が落とす。
+func reattachesWhileClosing(fsys fs.FS, plan []byte, d Decl, envs []string, at attachments, missing []string) (bool, error) {
+	targets, _, err := Read(fsys, d)
+	if err != nil || len(targets) == 0 || !at.reattaches(missing) {
+		return false, err
+	}
+	all, err := readAttachments(fsys, plan, envs)
+	if err != nil {
+		return false, err
+	}
+
+	return !slices.ContainsFunc(envs, func(e string) bool { return slices.Contains(all.held[e], false) }), nil
 }
 
 // CheckDeniedDelete は、管理アカウントの identity root の plan（JSON）が、identity root を持つメンバーから、強い role を拒む
@@ -156,30 +180,49 @@ func readAttachments(fsys fs.FS, plan []byte, envs []string) (attachments, error
 
 // onlyReattaches は、plan の変更の全部が、envs のアカウントに denyPolicy を1つずつ付ける作成であるかを返す。
 func (at attachments) onlyReattaches(envs []string) bool {
-	if at.policyID == "" || !at.plan.onlyResources() {
+	if !at.plan.onlyResources() || !at.reattaches(envs) {
 		return false
 	}
-	want := map[string]bool{}
+	changed := 0
+	for _, rc := range at.plan.ResourceChanges {
+		if !rc.unchanged() {
+			changed++
+		}
+	}
+
+	return changed == len(envs)
+}
+
+// reattaches は、plan が、付けの無い envs のアカウントのそれぞれに denyPolicy をちょうど1つずつ付けるかを返す。ほかの変更は見ない。
+func (at attachments) reattaches(envs []string) bool {
+	if at.policyID == "" {
+		return false
+	}
+	want := map[string]int{}
 	for _, env := range envs {
 		if at.accountIDs[env] == "" || len(at.held[env]) > 0 {
 			return false
 		}
-		want[at.accountIDs[env]] = true
+		want[at.accountIDs[env]] = 0
 	}
 	if len(want) != len(envs) {
 		return false
 	}
 	for _, rc := range at.plan.ResourceChanges {
-		if rc.unchanged() {
+		if !rc.attachesNew(at.policyID) {
 			continue
 		}
-		if !rc.attachesNew(at.policyID) || !want[rc.Change.After.TargetID] {
+		if _, ok := want[rc.Change.After.TargetID]; ok {
+			want[rc.Change.After.TargetID]++
+		}
+	}
+	for _, n := range want {
+		if n != 1 {
 			return false
 		}
-		delete(want, rc.Change.After.TargetID)
 	}
 
-	return len(want) == 0
+	return true
 }
 
 // onlyResources は、plan に、output の変更も、先送りの変更も、action の起動も無いかを返す。

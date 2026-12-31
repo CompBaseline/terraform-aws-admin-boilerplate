@@ -22,6 +22,11 @@ import (
 //go:embed templates/stage3-unconfirmed.txt
 var rootsUnconfirmedText string
 
+// securityRootsText は、security の段3 の前にだけ足す文です。
+//
+//go:embed templates/stage3-security.txt
+var securityRootsText string
+
 // placeRoots は、env の段3 の変更を木の上で決めます。env の2つの root を、土台を取り込み、払い出しを始めていない形で置き、その root を動かす
 // CI を戻します。
 func placeRoots(t *tree, o stageOptions, complete string, w io.Writer) error {
@@ -38,6 +43,10 @@ func placeRoots(t *tree, o stageOptions, complete string, w io.Writer) error {
 	_, _ = fmt.Fprint(w, fill(rootsUnconfirmedText, map[string]string{"env": o.env, "branch": names[0]}))
 	warnRetiringKey(w) // sample:line
 
+	if o.env == securityEnv {
+		_, _ = fmt.Fprint(w, securityRootsText)
+	}
+
 	if !o.confirmed && !o.dry {
 		return errUnconfirmed
 	}
@@ -52,6 +61,13 @@ func placeRoots(t *tree, o stageOptions, complete string, w io.Writer) error {
 
 	if err := placeWorkflows(t, complete, o.env); err != nil {
 		return err
+	}
+
+	// egress の宣言は、置いた root の使う型から決まるので、外した後に決める。
+	if o.env == cientry.LedgerEnv {
+		if err := withholdAudit(t, func(file string) (string, error) { return completeFile(t, complete, file) }, auditGroups); err != nil {
+			return err
+		}
 	}
 
 	return placeRootDeclarations(t, complete, o.env)

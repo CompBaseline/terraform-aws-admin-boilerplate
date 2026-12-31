@@ -233,6 +233,51 @@ test_violation_state_shaped_bucket_outside_declaration if {
 	said_with(array.concat(good, [stray]), "[PLAN-SBB-00]", "当たりません")
 }
 
+# 立ち上げを閉じる変更の forget。宣言の instance はもう無い。
+released(env) := {
+	"address": sprintf("module.state_backend_%s.module.s3.aws_s3_bucket.this", [env]), "type": "aws_s3_bucket",
+	"change": {"actions": ["forget"], "before": bucket_after, "after": null, "after_unknown": {}},
+}
+
+root_messages(root, rcs) := found if {
+	found := p.deny with input as [{"path": sprintf("inputs/%s.json", [root]), "contents": {"plan_format_version": "1.2", "resource_changes": rcs}}]
+}
+
+test_pass_released_member_bucket if {
+	every env in {"security", "log_archive", "dev", "stg", "prd"} {
+		count(root_messages("admin-identity", array.concat(good, [released(env)]))) == 0
+	}
+}
+
+test_violation_member_bucket_not_released if {
+	cases := {
+		"削除": {"change": {"actions": ["delete"]}},
+		"置換": {"change": {"actions": ["delete", "create"], "after": bucket_after}},
+		"作成してから消す置換": {"change": {"actions": ["create", "delete"], "after": bucket_after}},
+		"手放して作り直す": {"change": {"actions": ["create", "forget"], "after": bucket_after}},
+		"更新": {"change": {"actions": ["update"], "after": bucket_after}},
+		"作成": {"change": {"actions": ["create"], "before": null, "after": bucket_after}},
+		"変更なし": {"change": {"actions": ["no-op"], "after": bucket_after}},
+		"変更の後の値が在る forget": {"change": {"after": bucket_after}},
+		"moved": {"previous_address": "module.state_backend.module.s3.aws_s3_bucket.this"},
+		"知らない env の module": {"address": "module.state_backend_other.module.s3.aws_s3_bucket.this"},
+		"一時の module でない module": {"address": "module.other.module.s3.aws_s3_bucket.this"},
+		"一時の module の下の別の module": {"address": "module.state_backend_dev.module.other.module.s3.aws_s3_bucket.this"},
+		"index key を持つ module": {"address": "module.state_backend_dev[0].module.s3.aws_s3_bucket.this"},
+	}
+	every _, patch in cases {
+		some m in root_messages("admin-identity", array.concat(good, [object.union(released("dev"), patch)]))
+		contains(m, "state Bucket の形の address なのに")
+	}
+}
+
+test_violation_released_member_bucket_in_other_root if {
+	every root in {"env-admin-identity", "env-dev-identity", "dev-identity", "admin-workload"} {
+		some m in root_messages(root, array.concat(good, [released("dev")]))
+		contains(m, "state Bucket の形の address なのに")
+	}
+}
+
 test_violation_declaration_message if {
 	some m in p.deny with input as fixture.plan(good)
 		with data.policy_plan.state_backend.bucket as "module.state_backend.module.s3.aws_s3_bucket_policy.this"

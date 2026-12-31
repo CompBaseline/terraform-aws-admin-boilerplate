@@ -20,6 +20,46 @@ const sampleRecord = `{"complete_tree": "` + sampleID + `"}`
 
 const override = "override_data {\n  target = data.aws_ssm_parameter.account_ids\n}\n\noverride_data {\n  target = data.aws_ssm_parameter.security_contact\n}\n\noverride_module {\n  target = module.account_baseline\n}\n\n"
 
+const sampleDetector = "0123456789abcdef0123456789abcdef"
+
+// sampleVault は、完成の木の log-archive の workload root のうち、監査の配線の値です。
+const sampleVault = `locals {
+  guardduty_finding_account_ids = []
+  audit_evidence_writers = {
+    guardduty = {
+      account_id = local.account_ids["security"]
+      detectors = {
+        "us-east-1" = "` + sampleDetector + `"
+      }
+    }
+  }
+}
+
+module "audit_evidence" {
+  source                  = "../../usecases/audit-evidence"
+  audit_reader_account_id = local.account_ids["security"]
+}
+
+module "ops_ledger" {
+  source = "../../usecases/ops-ledger"
+}
+`
+
+// sampleAudit は、完成の木の Policy の宣言の、監査の配線の行を plan に足します。
+func sampleAudit(plan map[string]any) map[string]any {
+	var pairs []any
+	for _, name := range slices.Concat(vaultPairs, findingPairs, ledgerPairs) {
+		pairs = append(pairs, map[string]any{"target": name + ".this", "policy": name + "_policy.this"})
+	}
+
+	plan["ops_ledger"] = map[string]any{"root": "env-log-archive"}
+	plan["audit_evidence_reader"] = map[string]any{"optional_roots": []string{}}
+	plan["guardduty_wiring"] = map[string]any{"regions": []string{"us-east-1"}, "source_account": "333333333333", "source_arns": []string{"arn:aws:guardduty:us-east-1:333333333333:detector/" + sampleDetector}}
+	plan["workload_roots"] = map[string]any{vaultRow: map[string]any{"resource_policies": pairs}}
+
+	return plan
+}
+
 func encode(t *testing.T, v any) string {
 	t.Helper()
 
@@ -150,7 +190,11 @@ func (s *sampler) declare(env string) {
 		return
 	}
 
-	s.out["env/"+env+"/main.tf"], s.out["env/"+env+"/identity/main.tf"] = "", ""
+	s.out["env/"+env+"/main.tf"], s.out["env/"+env+"/identity/main.tf"] = "", "locals {\n  ops_ledger_key_lookup = true\n}\n"
+	if env == logArchive {
+		s.out[vaultMain], s.out[identityRoot(env)+mainFile] = sampleVault, ""
+	}
+
 	for _, k := range goneWorkflows {
 		s.out[workflowDir+k+"-"+env+".yaml"] = "on: {}\n"
 	}
@@ -210,7 +254,7 @@ func (s *sampler) write(t *testing.T) {
 	s.out[branchesFile] = encode(t, map[string]any{"deploy": s.deploy, "revert": "revert/"})
 	s.out[checksFile] = encode(t, map[string]any{"checks": s.checks})
 	s.out[environmentsFile] = encode(t, s.environments)
-	s.out[policyDeclFile] = encode(t, map[string]any{"policy_plan": map[string]any{"env_mock_roots": s.mocks, "other": 1}})
+	s.out[policyDeclFile] = encode(t, map[string]any{"policy_plan": sampleAudit(map[string]any{"env_mock_roots": s.mocks, "other": 1})})
 	s.out[rootDeclFile] = encode(t, map[string]any{"root_decl": rootDecl})
 	s.out[driftFile] = encode(t, map[string]any{"on": map[string]any{}, "jobs": s.drift})
 	s.out[planGateFile] = encode(t, map[string]any{"on": map[string]any{}, "jobs": s.gate})

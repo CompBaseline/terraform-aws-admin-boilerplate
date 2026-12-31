@@ -39,7 +39,7 @@ func foundationFiles() map[string]string {
 	f["usecases/state-backend/main.tf"] = f["usecases/organization-baseline/main.tf"]
 	f["usecases/deployment-identity/main.tf"] = f["usecases/organization-baseline/main.tf"]
 	f[adminGate], f[adminRuleset] = peerGate, peerRuleset
-	f[expectedPlanFile] = ""
+	f[expectedPlanFile] = "# 期待値\n"
 
 	var egress strings.Builder
 
@@ -90,7 +90,8 @@ func openedRepo(t *testing.T, env, keep string) (root, complete string) {
 	require.NoError(t, run([]string{"apply", "-keep", keep}, root, runGit(root), &bytes.Buffer{}))
 	unnameAdmin(t, root)
 	commitAll(t, root)
-	require.NoError(t, run([]string{"stage", "-env", env, "-stage", "1"}, root, runGit(root), &bytes.Buffer{}))
+	wireNext(t, root, keep)
+	require.NoError(t, run(startArgs(env), root, runGit(root), &bytes.Buffer{}))
 	commitAll(t, root)
 
 	return root, complete
@@ -122,7 +123,7 @@ func openedStage(t *testing.T, env, keep string) (*tree, string) {
 func Test_layFoundation(t *testing.T) {
 	t.Parallel()
 
-	for env, keep := range map[string]string{"log-archive": "", "security": "log-archive", "dev": "log-archive", "stg": "log-archive,dev", "prd": "log-archive,dev,stg"} {
+	for env, keep := range map[string]string{"log-archive": "", "security": "log-archive", "dev": "log-archive,security", "stg": "log-archive,security,dev", "prd": "log-archive,security,dev,stg"} {
 		t.Run(env+" の土台とデプロイブランチの宣言だけを足す", func(t *testing.T) {
 			t.Parallel()
 
@@ -143,7 +144,7 @@ func Test_layFoundation(t *testing.T) {
 	t.Run("確かめた印が無ければ、確かめることを並べて errUnconfirmed", func(t *testing.T) {
 		t.Parallel()
 
-		root, _ := openedRepo(t, "dev", "log-archive")
+		root, _ := openedRepo(t, "dev", "log-archive,security")
 
 		var out bytes.Buffer
 		require.ErrorIs(t, run([]string{"stage", "-env", "dev", "-stage", "2"}, root, runGit(root), &out), errUnconfirmed)
@@ -154,7 +155,7 @@ func Test_layFoundation(t *testing.T) {
 	t.Run("dry-run は、確かめた印が無くても計画を出し、何も書かない", func(t *testing.T) {
 		t.Parallel()
 
-		root, _ := openedRepo(t, "dev", "log-archive")
+		root, _ := openedRepo(t, "dev", "log-archive,security")
 
 		var out bytes.Buffer
 		require.NoError(t, run([]string{"stage", "-env", "dev", "-stage", "2", "-dry-run"}, root, runGit(root), &out))
@@ -165,7 +166,7 @@ func Test_layFoundation(t *testing.T) {
 	t.Run("先に在る env のファイルが変わっていれば errPeers、見た commit を渡せば通る", func(t *testing.T) {
 		t.Parallel()
 
-		root, _ := openedRepo(t, "dev", "log-archive")
+		root, _ := openedRepo(t, "dev", "log-archive,security")
 		appended(workflowDir+gateFile("log-archive"), "      - run: make more\n")(t, root)
 		commitAll(t, root)
 
@@ -181,7 +182,7 @@ func Test_layFoundation(t *testing.T) {
 	t.Run("段1 が済んでいなければ errNotReady", func(t *testing.T) {
 		t.Parallel()
 
-		root := memberRepo(t, "log-archive")
+		root := memberRepo(t, "log-archive,security")
 		require.ErrorIs(t, run([]string{"stage", "-env", "dev", "-stage", "2", "-confirmed"}, root, runGit(root), &bytes.Buffer{}), errNotReady)
 		assert.Empty(t, changedFiles(t, root))
 	})
@@ -204,7 +205,7 @@ func Test_unconfirmed(t *testing.T) {
 func Test_completeFile(t *testing.T) {
 	t.Parallel()
 
-	tr, complete := openedStage(t, "dev", "log-archive")
+	tr, complete := openedStage(t, "dev", "log-archive,security")
 
 	t.Run("いまの木に無いファイルも、完成の木から読む", func(t *testing.T) {
 		t.Parallel()
@@ -228,7 +229,7 @@ func Test_placeModules(t *testing.T) {
 	t.Run("生成器の出力を、それぞれのファイルへ置く", func(t *testing.T) {
 		t.Parallel()
 
-		tr, complete := openedStage(t, "dev", "log-archive")
+		tr, complete := openedStage(t, "dev", "log-archive,security")
 		require.NoError(t, placeModules(tr, complete, "dev"))
 
 		for file, want := range map[string]string{
@@ -332,7 +333,7 @@ func Test_placeDelivery(t *testing.T) {
 	t.Run("ruleset は完成の木のまま、workflow は仮の形で置き、ブランチと environment を立ち上げ中にする", func(t *testing.T) {
 		t.Parallel()
 
-		tr, complete := openedStage(t, "dev", "log-archive")
+		tr, complete := openedStage(t, "dev", "log-archive,security")
 		require.NoError(t, placeDelivery(tr, complete, "dev", "develop"))
 
 		read := func(file string) string { return placedFile(t, tr, file) }
@@ -349,7 +350,7 @@ func Test_placeDelivery(t *testing.T) {
 		t.Run("完成の木の "+name+" を読めなければ、その誤りを返す", func(t *testing.T) {
 			t.Parallel()
 
-			tr, complete := openedStage(t, "dev", "log-archive")
+			tr, complete := openedStage(t, "dev", "log-archive,security")
 			git := tr.git
 			tr.git = func(args ...string) (string, error) {
 				if slices.Contains(args, complete+":"+file) {

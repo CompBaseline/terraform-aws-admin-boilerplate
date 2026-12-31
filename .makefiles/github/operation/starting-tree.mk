@@ -20,15 +20,25 @@ setup-starting-tree:
 	@$(call RUN_SCRIPT,release/starting-tree,apply$(if $(DRY_RUN), -dry-run,))
 	@$(if $(DRY_RUN),,$(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED))
 
-.PHONY: setup-member-tree ## 開始の木か途中の木に、メンバーのアカウントの環境（ENV=<env>）を1つ足す段（STAGE=1 から 3）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。段2 と段3 は、出した条件を確かめた後に CONFIRMED=1 で作る。完成の木が履歴に無ければ COMPLETE=<commit>、先に在る env のファイルの変更を見終えたら SEEN=<commit> で渡す
+.PHONY: setup-member-tree ## 開始の木か途中の木に、メンバーのアカウントの環境（ENV=<env>）を1つ足し、立ち上げを閉じて片付けるまでの段（STAGE=1 から 5）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。log-archive の段1 のほかは、出した条件を確かめた後に CONFIRMED=1 で作る。prd の段4 は、予告を通らない文の宣言に書く issue の番号を ISSUE=<番号> で渡す。完成の木が履歴に無ければ COMPLETE=<commit>、先に在る env のファイルの変更を見終えたら SEEN=<commit> で渡す
 setup-member-tree: export MEMBER_TREE_ENV = $(call literal_value,ENV)
 setup-member-tree: export MEMBER_TREE_STAGE = $(call literal_value,STAGE)
 setup-member-tree: export MEMBER_TREE_COMPLETE = $(call literal_value,COMPLETE)
 setup-member-tree: export MEMBER_TREE_SEEN = $(call literal_value,SEEN)
+setup-member-tree: export MEMBER_TREE_ISSUE = $(call literal_value,ISSUE)
 setup-member-tree:
-	@$(call RUN_SCRIPT,release/starting-tree,"$$@") starting-tree stage -env "$$MEMBER_TREE_ENV" -stage "$$MEMBER_TREE_STAGE" -complete "$$MEMBER_TREE_COMPLETE" -seen "$$MEMBER_TREE_SEEN"$(if $(filter 1,$(CONFIRMED)), -confirmed,)$(if $(DRY_RUN), -dry-run,)
-	@$(if $(filter 2,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env/admin/identity && $(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
+	@$(call RUN_SCRIPT,release/starting-tree,"$$@") starting-tree stage -env "$$MEMBER_TREE_ENV" -stage "$$MEMBER_TREE_STAGE" -complete "$$MEMBER_TREE_COMPLETE" -seen "$$MEMBER_TREE_SEEN" -issue "$$MEMBER_TREE_ISSUE"$(if $(filter 1,$(CONFIRMED)), -confirmed,)$(if $(DRY_RUN), -dry-run,)
+	@$(if $(filter 2 4,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env/admin/identity && $(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
+	@$(if $(filter 5,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env && $(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
 	@$(if $(filter 3,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env && $(MAKE) -j1 --no-print-directory $(MEMBER_ROOTS_REGENERATE) $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
+
+.PHONY: setup-audit-tree ## env の段と段の間に要る、監査の配線を足す変更を作る。STEP=config は、log-archive を閉じた後に、GuardDuty の受けと管理アカウントの Config を足す。DETECTORS_FILE=<ファイル> に、setup-security-tooling-detectors の出したリージョンと ID の行だけを写して渡す（リポジトリの tmp/ の下に置く）。STEP=reader は、security を閉じた後に、証跡の読み手を足す。commit はしない。出した条件を確かめた後に CONFIRMED=1 で作る。DRY_RUN=1 で計画だけを表示。完成の木が履歴に無ければ COMPLETE=<commit> で渡す
+setup-audit-tree: export AUDIT_TREE_STEP = $(call literal_value,STEP)
+setup-audit-tree: export AUDIT_TREE_COMPLETE = $(call literal_value,COMPLETE)
+setup-audit-tree: export AUDIT_TREE_DETECTORS = $(call literal_value,DETECTORS_FILE)
+setup-audit-tree:
+	@$(call RUN_SCRIPT,release/starting-tree,"$$@") starting-tree audit -step "$$AUDIT_TREE_STEP" -complete "$$AUDIT_TREE_COMPLETE" -detectors "$$AUDIT_TREE_DETECTORS"$(if $(filter 1,$(CONFIRMED)), -confirmed,)$(if $(DRY_RUN), -dry-run,)
+	@$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env && $(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED))
 
 .PHONY: starting-tree-placed ## [CI] 完成の木から、メンバーの環境（KEEP=<env,...>。空なら無し）を置き終えた途中の木を作って、生成物を作り直す。段の検査の入力に使う
 starting-tree-placed: export STARTING_TREE_KEEP = $(call literal_value,KEEP)
@@ -44,9 +54,10 @@ starting-tree-regenerate:
 starting-tree-bring-up-values:
 	@$(call RUN_SCRIPT,release/starting-tree,bring-up-values)
 
-.PHONY: starting-tree-check ## 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では残るべきものだけを、途中の木では環境ごとの段の組が揃っているかだけを見る
+.PHONY: starting-tree-check ## 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では残るべきものだけを、途中の木では環境ごとの段の組が揃っているかだけを見る。監査の配線の段はどの木でも見て、前の木の commit（BASE=<SHA>）を渡せば、そこからの移りも見る
+starting-tree-check: export STARTING_TREE_BASE = $(call literal_value,BASE)
 starting-tree-check:
-	@$(call RUN_SCRIPT,release/starting-tree-check,check)
+	@$(call RUN_SCRIPT,release/starting-tree-check,"$$@") starting-tree-check check -base "$$STARTING_TREE_BASE"
 
 .PHONY: starting-tree-compare ## [CI] 作り直しまで済ませて index に載せた開始の木を、完成の木の commit（BASE=<SHA>）と照らす
 starting-tree-compare:

@@ -463,3 +463,10 @@ func Test_stagedAttr(t *testing.T) {
 		assert.Equal(t, want, got, i)
 	}
 }
+
+func Test_squeezedLines(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "a = 1\nb = 2", squeezedLines("\n  a   = 1\n\n\tb = 2\n"))
+	assert.Empty(t, squeezedLines("\n \n"))
+}

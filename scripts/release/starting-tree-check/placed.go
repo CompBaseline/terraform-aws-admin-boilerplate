@@ -83,6 +83,13 @@ func placedDifferences(complete, before, after tree, env string) []string {
 		}
 	}
 
+	// 監査の証跡の書き手・読み手と運用の台帳は、log-archive を置いた後の段が足す。
+	var withheld map[string][]string
+	if env == logArchive {
+		withheld = vaultWithheld
+		want = slices.DeleteFunc(want, func(f string) bool { return f == ledgerRootTest })
+	}
+
 	gone, added, touched := fileChanges(before, after)
 	out := append(sameSet("段3 が足すファイル", want, added), sameSet("段3 が消すファイル", nil, gone)...)
 
@@ -93,7 +100,9 @@ func placedDifferences(complete, before, after tree, env string) []string {
 	special := map[string]bool{root + mainFile: true, root + "/imports.tf": true, root + identityTest: true, root + identityInput: true}
 
 	for _, f := range append(want, gate) {
-		if !special[f] && after[f] != complete[f] {
+		if heads := withheld[f]; heads != nil {
+			out = append(out, vaultFindings(f, complete[f], after[f], heads)...)
+		} else if !special[f] && after[f] != complete[f] {
 			out = append(out, f+": 完成の木の同じファイルと違います")
 		}
 	}
@@ -101,7 +110,18 @@ func placedDifferences(complete, before, after tree, env string) []string {
 	out = append(out, placedRoot(complete, after, env)...)
 
 	for _, f := range placedChanged {
-		out = append(out, placedItems(f, complete[f], before[f], after[f], env)...)
+		was := before[f]
+
+		if env == logArchive && f == policyDeclFile {
+			var err error
+			if was, err = vaultDecl(was); err != nil {
+				out = append(out, fmt.Sprintf("%s: 直前の木を読めません: %v", f, err))
+
+				continue
+			}
+		}
+
+		out = append(out, placedItems(f, complete[f], was, after[f], env)...)
 	}
 
 	return out
@@ -312,8 +332,15 @@ func stagedInput(src, env string) (string, error) {
 	return at.ReplaceAllString(src, ""), nil
 }
 
-// differingLine は、空行と桁を除いて比べ、最初に違う行を返します。同じなら空。
+// idShape は、アカウントの ID か、detector の ID の形です。
+var idShape = regexp.MustCompile(`[0-9a-f]{32}|[0-9]{12}`)
+
+// differingLine は、空行と桁を除いて比べ、最初に違う行を返します。同じなら空。行の中の ID は伏せます。
 func differingLine(want, got string) string {
+	return idShape.ReplaceAllString(rawDifference(want, got), "<ID>")
+}
+
+func rawDifference(want, got string) string {
 	lines := func(src string) []string {
 		var out []string
 

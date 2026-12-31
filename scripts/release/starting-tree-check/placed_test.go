@@ -314,6 +314,14 @@ func Test_differingLine(t *testing.T) {
 	assert.Equal(t, "足りない行: b", differingLine("a\nb\n", "a\n"))
 	assert.Equal(t, "余る行: b", differingLine("a\n", "a\nb\n"))
 	assert.Equal(t, "在るべき行: a / 在る行: c", differingLine("a\n", "c\n"))
+	assert.Equal(t, "余る行: a = \"<ID>\"", differingLine("", "a = \"000000000000\"\n"), "ID を出さない")
+}
+
+func Test_rawDifference(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, rawDifference("a\n", "a\n"))
+	assert.Equal(t, "余る行: 000000000000", rawDifference("", "000000000000\n"))
 }
 
 func Test_placedItems(t *testing.T) {

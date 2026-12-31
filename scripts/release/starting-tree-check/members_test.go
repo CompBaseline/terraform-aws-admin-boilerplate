@@ -21,7 +21,7 @@ func realTree(t *testing.T) tree {
 
 	out := tree{}
 
-	for _, dir := range []string{"env", ".github/workflows", ".github/settings", ".github/egress.toml", ".github/notify-channels.toml", ".makefiles/terraform", "conftest"} {
+	for _, dir := range []string{"env", ".github/workflows", ".github/settings", ".github/egress.toml", ".github/notify-channels.toml", ".makefiles/terraform", "conftest", registryFile} {
 		require.NoError(t, filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -45,6 +45,13 @@ func realTree(t *testing.T) tree {
 
 			return err
 		}))
+	}
+
+	// 記録は、立ち上げの途中の木にだけ在る。
+	if body, err := os.ReadFile(filepath.Join(root, recordFile)); err == nil {
+		out[recordFile] = string(body)
+	} else {
+		require.ErrorIs(t, err, fs.ErrNotExist)
 	}
 
 	return out
