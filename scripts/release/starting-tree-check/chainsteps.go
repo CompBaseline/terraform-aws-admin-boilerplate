@@ -13,7 +13,10 @@ const (
 	opOwners    = "CODEOWNERS の所有者を替える"
 	opStart     = "開始の木を作る"
 	opNotes     = "複製元のリリースノートを消す"
-	opValues    = "管理のリポジトリの値を替える"
+	opValues    = "bootstrap の間の値と管理のリポジトリの値を入れる"
+	opSlack     = "Slack の宛先を替える"
+	opExecutor  = "一時の実行者を外す"
+	opCenter    = "Identity Center を有効に戻す"
 	opCreating  = "creating を外す"
 	opMark      = "立ち上げの印を外す"
 	opApprovers = "立ち上げの承認者を外す"
@@ -36,14 +39,17 @@ type chainStep struct {
 
 func (s chainStep) String() string { return s.env + ": " + s.op }
 
-// chainSteps は、docs/setup/account.md 4節の2つの表の順です。道具（starting-tree）の順の宣言からは作りません。
+// chainSteps は、管理アカウントは docs/setup/admin.md の3節、ほかは docs/setup/account.md 4節の2つの表の順です。道具（starting-tree）の順の宣言からは作りません。
 func chainSteps() []chainStep {
 	steps := []chainStep{
 		{"admin", opOwners, "", auditComplete, ledgerKeyed},
 		{"admin", opStart, "", auditNone, ledgerUnplaced},
 		{"admin", opNotes, "", auditNone, ledgerUnplaced},
-		{"admin", opApprovers, "", auditNone, ledgerUnplaced},
 		{"admin", opValues, "", auditNone, ledgerUnplaced},
+		{"admin", opSlack, "", auditNone, ledgerUnplaced},
+		{"admin", opApprovers, "", auditNone, ledgerUnplaced},
+		{"admin", opExecutor, "", auditNone, ledgerUnplaced},
+		{"admin", opCenter, "", auditNone, ledgerUnplaced},
 	}
 
 	member := func(env string, before, placed, closed auditStep) {

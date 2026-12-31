@@ -1,9 +1,12 @@
 package main
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_allowedChanges(t *testing.T) {
@@ -15,7 +18,6 @@ func Test_allowedChanges(t *testing.T) {
 		for _, s := range chainSteps() {
 			exact, loose := allowedChanges(s)
 			assert.NotEmpty(t, len(exact)+len(loose), s)
-			// 中身まで照らす検査の在る操作と、版の数の決まらないリリースノートだけが、形で許す。
 			assert.Equal(t, s.op == opStart || s.op == opNotes || s.op == stageOp(3), len(loose) != 0, s)
 		}
 	})
@@ -26,6 +28,36 @@ func Test_allowedChanges(t *testing.T) {
 		exact, loose := allowedChanges(chainStep{env: "dev", op: "x"})
 		assert.Empty(t, exact)
 		assert.Empty(t, loose)
+	})
+
+	t.Run("リリースノートは、版のファイルの削除だけを許す", func(t *testing.T) {
+		t.Parallel()
+
+		_, loose := allowedChanges(chainStep{env: "admin", op: opNotes})
+		require.Len(t, loose, 1)
+
+		for key, want := range map[string]bool{
+			"D .github/release/v1.0.0.md": true, "M .github/release/v1.0.0.md": false, "D .github/release/README.md": false,
+			"D .github/release/v1.0.0.md.x": false, "D docs/.github/release/v1.0.0.md": false, "D README.md": false,
+		} {
+			assert.Equal(t, want, loose[0].MatchString(key), key)
+		}
+	})
+
+	t.Run("段2・4・5 が変える identity root と env の root は、対象の env と管理アカウントのものだけ", func(t *testing.T) {
+		t.Parallel()
+
+		for _, env := range members {
+			for _, stage := range []int{2, 4, 5} {
+				exact, _ := allowedChanges(chainStep{env: env, op: stageOp(stage)})
+				roots := slices.DeleteFunc(exact, func(key string) bool { return !strings.Contains(key, " env/") })
+				require.NotEmpty(t, roots)
+
+				for _, key := range roots {
+					assert.Regexp(t, "^[AMD] env/(admin|"+env+")/", key)
+				}
+			}
+		}
 	})
 
 	t.Run("手放す許可は、対象の env の段4 だけが書く", func(t *testing.T) {

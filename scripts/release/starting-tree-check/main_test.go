@@ -2,9 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -93,6 +97,47 @@ func fakeTool(t *testing.T, want tree) runner {
 	}
 }
 
+func Test_timeLimit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("make を起動する sh だけが、長い上限を持つ", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, makeTimeout, timeLimit("sh"))
+		assert.Equal(t, cmdTimeout, timeLimit("git"))
+	})
+}
+
+func Test_inGroup(t *testing.T) {
+	t.Parallel()
+
+	t.Run("上限が来たら、子が起動したものも止まり、出力を待ち続けない", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		cmd := exec.CommandContext(ctx, "sh", "-c", "(sleep 30; echo alive) & echo ready; wait")
+		inGroup(cmd)
+
+		out, err := cmd.StdoutPipe()
+		require.NoError(t, err)
+		require.NoError(t, cmd.Start())
+
+		var word string
+		_, err = fmt.Fscanln(out, &word)
+		require.NoError(t, err)
+		require.Equal(t, "ready", word)
+
+		cancel()
+
+		// 出力の口は、孫まで止まったときにだけ閉じる。
+		rest, err := io.ReadAll(out)
+		require.NoError(t, err)
+		assert.Empty(t, string(rest))
+		require.Error(t, cmd.Wait())
+	})
+}
+
 func Test_command(t *testing.T) {
 	t.Parallel()
 
@@ -105,17 +150,36 @@ func Test_command(t *testing.T) {
 	})
 }
 
+func Test_placeable(t *testing.T) {
+	t.Parallel()
+
+	t.Run("メンバーの env と、2つの commit の全桁が揃ったときだけ", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, placeable("dev", oldHash, newHash, ""))
+		assert.False(t, placeable("admin", oldHash, newHash, ""))
+		assert.False(t, placeable("dev", "HEAD", newHash, ""))
+		assert.False(t, placeable("dev", oldHash, "", ""))
+		assert.False(t, placeable("dev", oldHash, newHash, "x"))
+	})
+}
+
 func Test_run(t *testing.T) {
 	t.Parallel()
 
 	for _, args := range [][]string{
 		nil, {"x"}, {"compare"}, {"compare", "-base", "HEAD"}, {"check", "-base", "b"}, {"stage", "-base", "b"}, {"check", "b"}, {"check", "-z"},
+		{"chain", "-base", "b"}, {"chain", "-event", "e"}, {"chain", "-env", "dev"}, {"check", "-rows", "{}"},
 	} {
 		t.Run("引数 "+strings.Join(args, " ")+" は使い方を返す", func(t *testing.T) {
 			t.Parallel()
 			require.ErrorIs(t, run(args, ".", nil, &bytes.Buffer{}), errUsage)
 		})
 	}
+
+	t.Run("chain へ、行の出力を渡して振り分ける", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, run([]string{"chain", "-rows", "{}"}, ".", nil, &bytes.Buffer{}), errRows)
+	})
 
 	t.Run("check と compare へ振り分ける", func(t *testing.T) {
 		t.Parallel()

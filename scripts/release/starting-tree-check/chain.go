@@ -15,7 +15,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// makeTimeout は、続けて作る列の make 1つの上限です。段の変更は、作り直しまでを含みます。
+// makeTimeout は、段の変更なら、作り直しまでを含みます。
 const makeTimeout = 10 * time.Minute
 
 const (
@@ -72,6 +72,11 @@ func runChain(root, rows string, steps []chainStep, exe runner, w io.Writer) err
 		}
 	}
 
+	return c.settle(steps, hashes)
+}
+
+// settle は、すべての変更を入れた後の、履歴と、最後の木と、段ごとの行の木を照らします。
+func (c *chain) settle(steps []chainStep, hashes map[string][2]string) error {
 	if err := c.history(steps); err != nil {
 		return err
 	}
@@ -94,8 +99,13 @@ func (c *chain) git(args ...string) (string, error) {
 
 // make は、外側の make の変数と並列の指定を継がせずに、clone の入口を打ちます。
 func (c *chain) make(args ...string) error {
+	argv := append([]string{"-c", `exec "$@" >&2`, "sh", "env", "-u", "MAKEFLAGS", "-u", "MFLAGS", "-u", "MAKELEVEL"}, "make")
+	argv = append(argv, args...)
+	// *_BASE は、環境から継がれると、clone の外の木を整形し、照らす。
+	argv = append(argv, "RUNNER_MODE=host", "TF_BASE=.", "RT_BASE=.", "RO_BASE=.", "IC_BASE=.")
+
 	// 道具の検査の所見は、標準出力に出る。
-	_, err := c.exe(c.dir, "sh", slices.Concat([]string{"-c", `exec "$@" >&2`, "sh", "env", "-u", "MAKEFLAGS", "-u", "MFLAGS", "-u", "MAKELEVEL", "make"}, args, []string{"RUNNER_MODE=host"})...)
+	_, err := c.exe(c.dir, shell, argv...)
 	if err != nil {
 		return xerrors.Join(errChain, err)
 	}
@@ -104,7 +114,7 @@ func (c *chain) make(args ...string) error {
 }
 
 func (c *chain) open(root string) error {
-	if _, err := c.exe(root, "git", "clone", "--quiet", ".", c.dir); err != nil {
+	if _, err := c.exe(root, "git", "clone", "--quiet", "--config", "core.hooksPath=/dev/null", ".", c.dir); err != nil {
 		return xerrors.Join(errChain, err)
 	}
 
@@ -112,7 +122,6 @@ func (c *chain) open(root string) error {
 		{"config", "user.name", "chain"},
 		{"config", "user.email", "chain@example.invalid"},
 		{"config", "commit.gpgsign", "false"},
-		{"config", "core.hooksPath", "/dev/null"},
 		{"config", "maintenance.auto", "false"},
 		{"switch", "--quiet", "-C", chainLine},
 		{"worktree", "add", "--quiet", "--detach", c.side},
@@ -205,11 +214,19 @@ func (c *chain) verify(s chainStep, tip, want string) error {
 	got, more := stateOf(t, kind)
 	bad = slices.Concat(bad, more, changeFindings(s, changes))
 
+	if raw == "" {
+		bad = append(bad, "変更したはずなのに、git の差分が0件です")
+	}
+
 	if len(more) == 0 && got != want {
 		bad = append(bad, fmt.Sprintf("木の状態が違います\n      在るべき状態: %s\n      いまの状態:   %s", want, got))
 	}
 
-	bad = append(bad, c.origin.remains(t, c.done(s, "admin: "+opValues), c.done(s, logArchive+": "+opConfig))...)
+	bad = append(bad, c.origin.remains(t, c.user, c.done(s, "admin: "+opValues), c.done(s, logArchive+": "+opConfig))...)
+
+	if c.done(s, "admin: "+opSlack) && !c.user.sendsTo(t[adminMainFile]) {
+		bad = append(bad, adminMainFile+" の Slack の宛先が、利用者の値ではありません")
+	}
 
 	if err := verdict(bad); err != nil {
 		return err
@@ -255,14 +272,13 @@ func (c *chain) history(steps []chainStep) error {
 	return nil
 }
 
-// finish は、最後の木が、元の完成の木に利用者の変更だけを当てたものと、全部のファイルで同じかを見ます。
 func (c *chain) finish() error {
 	want, err := c.sideTree(c.complete, func() error {
 		if err := pruneNotes(c.side); err != nil {
 			return err
 		}
 
-		return c.rewrite(c.origin.to(c.user, true, true))
+		return c.rewrite(c.origin, c.user, true, true)
 	})
 	if err != nil {
 		return err
@@ -287,7 +303,6 @@ func (c *chain) finish() error {
 	return nil
 }
 
-// sideTree は、commit の木を別の作業ツリーに出し、edit を当てた後の tree の hash を返します。
 func (c *chain) sideTree(commit string, edit func() error) (string, error) {
 	if _, err := c.exe(c.side, "git", "checkout", "--quiet", "--force", "--detach", commit); err != nil {
 		return "", xerrors.Join(errChain, err)
@@ -309,8 +324,10 @@ func (c *chain) sideTree(commit string, edit func() error) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// rewrite は、別の作業ツリーの、値を持つファイルに swap を当てます。
-func (c *chain) rewrite(swap func(string) string) error {
+// rewrite は、照らすための作業ツリーの from の値を to の値へ替えます。Slack の宛先は、どちらの向きでも替えます。
+func (c *chain) rewrite(from, to values, owner, detectors bool) error {
+	swap := from.to(to, owner, detectors)
+
 	files, err := valueFiles(c.side)
 	if err != nil {
 		return err
@@ -322,7 +339,7 @@ func (c *chain) rewrite(swap func(string) string) error {
 		}
 	}
 
-	return nil
+	return rewriteFile(filepath.Join(c.side, adminMainFile), from.toSlack(to))
 }
 
 // rowKey は、段ごとの行の木の hash を、job の出力が持つ名前です。
@@ -454,7 +471,7 @@ func (c *chain) rowTree(commit string, r row) (string, error) {
 			return err
 		}
 
-		return c.rewrite(c.user.to(c.origin, !r.ownOwner(), r.Wire != "config"))
+		return c.rewrite(c.user, c.origin, !r.ownOwner(), r.Wire != "config")
 	})
 }
 

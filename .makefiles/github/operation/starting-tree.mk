@@ -81,5 +81,6 @@ starting-tree-rows:
 
 .PHONY: starting-tree-chain ## [CI] HEAD の完成の木の写しの上で、開始の木から完成の木に戻るまでの変更を、手順書の順に続けて作り、1つずつ照らす。作業中の木は変えない。段ごとの行の木の hash（ROWS=<JSON>）を渡せば、同じ時点の木と照らす
 starting-tree-chain: export STARTING_TREE_ROWS = $(call literal_value,ROWS)
+# host(release/starting-tree-check): make — 一時の clone の中で子の make を起動し、子がホストの terraform で整形する
 starting-tree-chain:
-	@$(call RUN_SCRIPT,release/starting-tree-check,"$$@") starting-tree-check chain -rows "$$STARTING_TREE_ROWS"
+	@$(call RUN_SCRIPT_HOST_ARGS,release/starting-tree-check) chain -rows "$$STARTING_TREE_ROWS"

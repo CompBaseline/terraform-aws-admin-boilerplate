@@ -30,59 +30,44 @@ func Test_chainStep_String(t *testing.T) {
 func Test_chainSteps(t *testing.T) {
 	t.Parallel()
 
-	t.Run("env を置く順に段1 から段5 を通り、監査の段を間と最後に挟む", func(t *testing.T) {
+	t.Run("手順書の順の、全部の変更である", func(t *testing.T) {
 		t.Parallel()
 
-		var got []string
-		for _, s := range chainSteps() {
-			if strings.HasPrefix(s.op, "段") || strings.HasPrefix(s.op, "監査") {
-				got = append(got, s.String())
+		member := func(env string) []string {
+			out := []string{"段1", "段2", "creating を外す", "段3", "立ち上げの印を外す", "立ち上げの承認者を外す", "段4", "段5"}
+			for i, op := range out {
+				out[i] = env + ": " + op
 			}
+
+			return out
 		}
 
-		stages := func(env string) []string {
-			return []string{env + ": 段1", env + ": 段2", env + ": 段3", env + ": 段4", env + ": 段5"}
+		steps := chainSteps()
+		got := make([]string, 0, len(steps))
+
+		for _, s := range steps {
+			got = append(got, s.String())
 		}
 
 		assert.Equal(t, slices.Concat(
-			stages("log-archive"), []string{"log-archive: 監査の段 config"},
-			stages("security"), []string{"log-archive: 監査の段 reader"},
-			stages("dev"), stages("stg"), stages("prd"),
+			[]string{
+				"admin: CODEOWNERS の所有者を替える", "admin: 開始の木を作る", "admin: 複製元のリリースノートを消す", "admin: bootstrap の間の値と管理のリポジトリの値を入れる",
+				"admin: Slack の宛先を替える", "admin: 立ち上げの承認者を外す", "admin: 一時の実行者を外す", "admin: Identity Center を有効に戻す",
+			},
+			member("log-archive"), []string{"log-archive: 監査の段 config"},
+			member("security"), []string{"log-archive: 監査の段 reader"},
+			member("dev"), member("stg"), member("prd"),
 			[]string{"log-archive: 監査の段 ledger", "admin: 監査の段 ledger-key"},
 		), got)
-	})
-
-	t.Run("どの env でも、手の変更は段2 と段3 の後の決まった位置に在る", func(t *testing.T) {
-		t.Parallel()
-
-		for _, env := range members {
-			var got []string
-			for _, s := range chainSteps() {
-				if s.env == env && s.stage != "" {
-					got = append(got, s.op)
-				}
-			}
-
-			assert.Equal(t, []string{"段1", "段2", opCreating, "段3", opMark, opApprovers, "段4", "段5"}, got, env)
-		}
-	})
-
-	t.Run("名前の同じ変更は無い", func(t *testing.T) {
-		t.Parallel()
-
-		seen := map[string]bool{}
-		for _, s := range chainSteps() {
-			assert.False(t, seen[s.String()], s)
-			seen[s.String()] = true
-		}
 	})
 }
 
 func Test_wantState(t *testing.T) {
 	t.Parallel()
 
-	steps := chainSteps()
-	after := func(name string) string {
+	after := func(t *testing.T, steps []chainStep, name string) string {
+		t.Helper()
+
 		i := slices.IndexFunc(steps, func(s chainStep) bool { return s.String() == name })
 		require.NotEqual(t, -1, i, name)
 
@@ -92,7 +77,7 @@ func Test_wantState(t *testing.T) {
 	t.Run("前の env の段と、始めた env と、監査の段と、台帳を述べる", func(t *testing.T) {
 		t.Parallel()
 
-		got := after("security: 段3")
+		got := after(t, chainSteps(), "security: 段3")
 		assert.Contains(t, got, "log-archive: 立ち上げを終えた")
 		assert.Contains(t, got, "security: 段3 まで")
 		assert.Contains(t, got, "dev: まだ置いていない")
@@ -101,12 +86,27 @@ func Test_wantState(t *testing.T) {
 
 	t.Run("段1 は、段の名前ではなく、始めた env に現れる", func(t *testing.T) {
 		t.Parallel()
-		assert.NotEqual(t, after("log-archive: 監査の段 reader"), after("dev: 段1"))
+
+		before, got := after(t, chainSteps(), "log-archive: 監査の段 reader"), after(t, chainSteps(), "dev: 段1")
+		assert.Contains(t, before, "dev: まだ置いていない")
+		assert.Contains(t, before, "始めた env: log-archive, security /")
+		assert.Contains(t, got, "dev: まだ置いていない")
+		assert.Contains(t, got, "始めた env: log-archive, security, dev /")
 	})
 
-	t.Run("dev と stg を入れ替えた列は、同じ状態を通らない", func(t *testing.T) {
+	t.Run("dev と stg を入れ替えた列は、同じ番目で違う状態になる", func(t *testing.T) {
 		t.Parallel()
-		assert.NotEqual(t, after("dev: 段5"), strings.ReplaceAll(after("dev: 段5"), "dev: 立ち上げを終えた", "dev: まだ置いていない"))
+
+		swapped := chainSteps()
+		for i, s := range swapped {
+			swapped[i].env = map[string]string{"dev": "stg", "stg": "dev"}[s.env]
+			if swapped[i].env == "" {
+				swapped[i].env = s.env
+			}
+		}
+
+		assert.Contains(t, after(t, chainSteps(), "dev: 段5"), "dev: 立ち上げを終えた, stg: まだ置いていない")
+		assert.Contains(t, after(t, swapped, "stg: 段5"), "dev: まだ置いていない, stg: 立ち上げを終えた")
 	})
 }
 
@@ -170,13 +170,17 @@ func Test_parseRaw(t *testing.T) {
 		got, bad := parseRaw(raw("100644", "100644", "U", "a"))
 		assert.Empty(t, got)
 		assert.Len(t, bad, 1)
+
+		got, bad = parseRaw(raw("100644", "100644", "M", "a") + "x\n" + raw("100644", "100644", "M", "b"))
+		assert.Equal(t, []change{{"100644", "100644", "M", "a"}, {"100644", "100644", "M", "b"}}, got)
+		assert.Len(t, bad, 1)
 	})
 }
 
 func Test_changeFindings(t *testing.T) {
 	t.Parallel()
 
-	step := chainStep{env: "admin", op: opValues}
+	step := chainStep{env: "admin", op: opCenter}
 	edit := change{"100644", "100644", "M", identityFile}
 
 	t.Run("許したファイルだけの変更を通す", func(t *testing.T) {

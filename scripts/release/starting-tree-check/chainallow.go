@@ -25,7 +25,11 @@ func allowedChanges(s chainStep) ([]string, []*regexp.Regexp) {
 		return nil, []*regexp.Regexp{regexp.MustCompile(`^D ` + regexp.QuoteMeta(notesDir) + `/v[0-9.]+\.md$`)}
 	case opApprovers:
 		return []string{"M " + environmentsFile}, nil
-	case opValues:
+	case opValues, opExecutor:
+		return prefixed("M ", identityFile, policyDeclFile), nil
+	case opSlack:
+		return []string{"M " + adminMainFile}, nil
+	case opCenter:
 		return []string{"M " + identityFile}, nil
 	case opCreating:
 		return []string{"M " + policyDeclFile}, nil

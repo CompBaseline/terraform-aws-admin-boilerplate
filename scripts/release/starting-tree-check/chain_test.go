@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,52 +15,78 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// chainMake は、開始の木を作る make と道具を真似る runner を返します。ほかの make は、失敗か、何もしない成功です。
+// chainMake は、開始の木を作る make と道具、bootstrap の間の値を入れる make を真似る runner を返します。ほかの make は、失敗か、何もしない成功です。
 func chainMake(t *testing.T, fail string) runner {
 	t.Helper()
 
 	starting := chainSample(t, true)
-	// 所有者は、開始の木を作る前に替えている。
-	starting[ownersFile] = "# 担当は @someone\ndocs/  " + chainOwner + "\nscripts/  " + chainOwner + " " + chainOwner + "\n"
-	tool := fakeTool(t, starting)
+
+	// 道具は、所有者のファイルを変えない。
+	tool := func(dir, name string, args ...string) (string, error) {
+		files := starting
+
+		if filepath.Base(name) == "tool" {
+			src, err := os.ReadFile(filepath.Join(dir, ownersFile))
+			if err != nil {
+				return "", err
+			}
+
+			files = maps.Clone(starting)
+			files[ownersFile] = string(src)
+		}
+
+		return fakeTool(t, files)(dir, name, args...)
+	}
 
 	return func(dir, name string, args ...string) (string, error) {
 		if name != "sh" {
 			return tool(dir, name, args...)
 		}
 
-		target := args[slices.Index(args, "make")+1]
-		if target == fail {
+		switch target := args[slices.Index(args, "make")+1]; target {
+		case fail:
 			return "", errRead
-		}
-
-		if target == "starting-tree-placed" {
+		case "starting-tree-placed":
 			return tool(dir, "tool", "apply")
+		case "starting-tree-bring-up-values":
+			return "", bringUp(dir)
+		default:
+			return "", nil
 		}
-
-		return "", nil
 	}
+}
+
+func bringUp(dir string) error {
+	for f, swap := range map[string]*strings.Replacer{
+		identityFile:   strings.NewReplacer("user_name = null", `user_name = "x"`, "enabled = true", "enabled = false"),
+		policyDeclFile: strings.NewReplacer(`user_name": null`, `user_name": "x"`),
+	} {
+		if err := rewriteFile(filepath.Join(dir, f), swap.Replace); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func Test_runChain(t *testing.T) {
 	t.Parallel()
 
-	steps := chainSteps()[:5]
+	steps := chainSteps()[:8]
+	unused := func(string, string, ...string) (string, error) {
+		t.Error("起動してはならない")
+
+		return "", nil
+	}
 
 	t.Run("変更が0件なら、成功で終わらない", func(t *testing.T) {
 		t.Parallel()
-		require.ErrorIs(t, runChain(t.TempDir(), "", nil, command, io.Discard), errChain)
+		require.ErrorIs(t, runChain(t.TempDir(), "", nil, unused, io.Discard), errChain)
 	})
 
 	t.Run("行の出力が欠けていれば、何も作らずに errRows", func(t *testing.T) {
 		t.Parallel()
-
-		exe := func(string, string, ...string) (string, error) {
-			t.Error("起動してはならない")
-
-			return "", nil
-		}
-		require.ErrorIs(t, runChain(t.TempDir(), "{}", steps, exe, io.Discard), errRows)
+		require.ErrorIs(t, runChain(t.TempDir(), "{}", steps, unused, io.Discard), errRows)
 	})
 
 	t.Run("変更を1つずつ重ね、最後の木が完成の木に戻らなければ、違うファイルを名指して落ち、元の木は変わらない", func(t *testing.T) {
@@ -85,17 +112,25 @@ func Test_runChain(t *testing.T) {
 		out := &bytes.Buffer{}
 		err := runChain(commitTree(t, chainSample(t, false)), "", steps, chainMake(t, "starting-tree-regenerate"), out)
 		require.ErrorIs(t, err, errChain)
-		assert.ErrorContains(t, err, "4 番目の変更（admin: "+opApprovers+"）")
+		require.ErrorIs(t, err, errRead)
+		assert.ErrorContains(t, err, "6 番目の変更（admin: "+opApprovers+"）")
 		assert.NotContains(t, out.String(), opApprovers)
 	})
 
-	for name, broken := range map[string][]chainStep{
-		"段を1つ飛ばした": {steps[0], steps[2]},
-		"順を入れ替えた":  {steps[1], steps[0]},
+	for name, tc := range map[string]struct {
+		steps []chainStep
+		at    string
+	}{
+		"段を1つ飛ばした": {[]chainStep{steps[0], steps[2]}, "2 番目の変更（admin: " + opNotes + "）"},
+		"順を入れ替えた":  {[]chainStep{steps[1], steps[0]}, "2 番目の変更（admin: " + opOwners + "）"},
 	} {
-		t.Run(name+"列は落ちる", func(t *testing.T) {
+		t.Run(name+"列は、その変更を名指して、状態の違いで落ちる", func(t *testing.T) {
 			t.Parallel()
-			require.Error(t, runChain(commitTree(t, chainSample(t, false)), "", broken, chainMake(t, ""), io.Discard))
+
+			err := runChain(commitTree(t, chainSample(t, false)), "", tc.steps, chainMake(t, ""), io.Discard)
+			require.ErrorIs(t, err, errDiffers)
+			assert.ErrorContains(t, err, tc.at)
+			assert.ErrorContains(t, err, "木の状態が違います")
 		})
 	}
 
@@ -118,7 +153,6 @@ func opened(t *testing.T, files tree) *chain {
 	return c
 }
 
-// commitOn は、線の上の commit を1つ足して、その hash を返します。
 func commitOn(t *testing.T, c *chain, files tree) string {
 	t.Helper()
 
@@ -140,6 +174,7 @@ func Test_chain_open(t *testing.T) {
 		assert.Equal(t, git(t, c.dir, "rev-parse", "HEAD"), c.base)
 		assert.Equal(t, "source-repo", c.origin.owner[2])
 		assert.DirExists(t, c.side)
+		assert.Equal(t, "/dev/null", git(t, c.dir, "config", "--local", "core.hooksPath"))
 	})
 
 	t.Run("git の外では errChain", func(t *testing.T) {
@@ -170,12 +205,21 @@ func Test_chain_git(t *testing.T) {
 func Test_chain_make(t *testing.T) {
 	t.Parallel()
 
-	t.Run("外側の make の指定を継がせない", func(t *testing.T) {
+	t.Run("外側の make の指定と、照らす木の位置を継がせない", func(t *testing.T) {
 		t.Parallel()
 
-		c, calls := making(t, nil)
+		var got []string
+
+		c := &chain{dir: "d", exe: func(dir, name string, args ...string) (string, error) {
+			got = append([]string{dir, name}, args...)
+
+			return "", nil
+		}}
 		require.NoError(t, c.make("x", "A=1"))
-		assert.Equal(t, []string{`sh -c exec "$@" >&2 sh env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL make x A=1 RUNNER_MODE=host`}, *calls)
+		assert.Equal(t, []string{
+			"d", "sh", "-c", `exec "$@" >&2`, "sh", "env", "-u", "MAKEFLAGS", "-u", "MFLAGS", "-u", "MAKELEVEL", "make", "x", "A=1",
+			"RUNNER_MODE=host", "TF_BASE=.", "RT_BASE=.", "RO_BASE=.", "IC_BASE=.",
+		}, got)
 	})
 
 	t.Run("失敗は errChain", func(t *testing.T) {
@@ -270,8 +314,62 @@ func Test_chain_verify(t *testing.T) {
 		c.tips["admin: "+opValues] = [2]string{}
 
 		commitOn(t, c, owners)
-		require.ErrorContains(t, c.verify(first, c.base, want), "元の完成の木の値が在ります: source-repo")
+
+		err := c.verify(first, c.base, want)
+		require.ErrorIs(t, err, errDiffers)
+		assert.ErrorContains(t, err, identityFile+" に、元の完成の木の値が在ります: source-repo")
 	})
+
+	t.Run("Slack の宛先を替えた後に、元の宛先へ戻った木は落ちる", func(t *testing.T) {
+		t.Parallel()
+
+		c := opened(t, chainSample(t, false))
+		c.tips["admin: "+opSlack] = [2]string{}
+
+		commitOn(t, c, owners)
+
+		err := c.verify(first, c.base, want)
+		require.ErrorIs(t, err, errDiffers)
+		assert.ErrorContains(t, err, adminMainFile+" の Slack の宛先が")
+	})
+
+	for name, tc := range map[string]struct{ diff, reason string }{
+		"0件":     {"", "git の差分が0件です"},
+		"読めない行の": {raw("100644", "100644", "M", ownersFile) + "x\n", "git の差分の行を読めません"},
+	} {
+		t.Run(name+"差分は、飛ばさずに落ちる", func(t *testing.T) {
+			t.Parallel()
+
+			c := opened(t, chainSample(t, false))
+			commitOn(t, c, owners)
+
+			inner := c.exe
+			c.exe = func(dir, name string, args ...string) (string, error) {
+				if slices.Contains(args, "diff-tree") {
+					return tc.diff, nil
+				}
+
+				return inner(dir, name, args...)
+			}
+
+			err := c.verify(first, c.base, want)
+			require.ErrorIs(t, err, errDiffers)
+			assert.ErrorContains(t, err, tc.reason)
+		})
+	}
+
+	for op, reason := range map[string]error{opStart: errStage, stageOp(3): errRead} {
+		t.Run(op+"の後は、完成の木との照らしへ進む", func(t *testing.T) {
+			t.Parallel()
+
+			c := opened(t, chainSample(t, false))
+			commitOn(t, c, owners)
+			c.complete = "none"
+
+			// 完成の木のままなので、照らしへ進んだときにだけ落ちる。
+			require.ErrorIs(t, c.verify(chainStep{env: "dev", op: op}, c.base, want), reason)
+		})
+	}
 
 	t.Run("前の木を読めなければ、飛ばさずに落ちる", func(t *testing.T) {
 		t.Parallel()
@@ -319,17 +417,24 @@ func Test_chain_history(t *testing.T) {
 	})
 }
 
+// ownValues は、線の作業ツリーの値を、すべて利用者のものに替えます。
+func ownValues(t *testing.T, c *chain) {
+	t.Helper()
+
+	swap := c.origin.to(c.user, true, true)
+	for _, f := range []string{identityFile, vaultMain, policyDeclFile} {
+		require.NoError(t, rewriteFile(filepath.Join(c.dir, f), swap))
+	}
+
+	require.NoError(t, rewriteFile(filepath.Join(c.dir, adminMainFile), c.origin.toSlack(c.user)))
+}
+
 // finished は、利用者の変更だけを当てた完成の木を、線の先端に置いた chain です。
 func finished(t *testing.T) *chain {
 	t.Helper()
 
 	c := opened(t, chainSample(t, false))
-	swap := c.origin.to(c.user, true, true)
-
-	for _, f := range []string{identityFile, vaultMain, policyDeclFile} {
-		require.NoError(t, rewriteFile(filepath.Join(c.dir, f), swap))
-	}
-
+	ownValues(t, c)
 	require.NoError(t, pruneNotes(c.dir))
 	commitOn(t, c, nil)
 
@@ -352,6 +457,10 @@ func Test_chain_finish(t *testing.T) {
 			t.Helper()
 			require.NoError(t, rewriteFile(filepath.Join(c.dir, vaultMain), c.user.to(c.origin, true, true)))
 		}, vaultMain},
+		"Slack の宛先が元に戻った": {func(t *testing.T, c *chain) {
+			t.Helper()
+			require.NoError(t, rewriteFile(filepath.Join(c.dir, adminMainFile), c.user.toSlack(c.origin)))
+		}, adminMainFile},
 		"一覧の外のファイルが消えた": {func(t *testing.T, c *chain) {
 			t.Helper()
 			require.NoError(t, os.Remove(filepath.Join(c.dir, "README.md")))
@@ -388,7 +497,7 @@ func Test_chain_sideTree(t *testing.T) {
 		c := opened(t, chainSample(t, false))
 		nothing := func() error { return nil }
 
-		_, err := c.sideTree(c.base, func() error {
+		edited, err := c.sideTree(c.base, func() error {
 			place(t, c.side, tree{"extra": "x", "README.md": "y"})
 
 			return nil
@@ -397,6 +506,9 @@ func Test_chain_sideTree(t *testing.T) {
 
 		got, err := c.sideTree(c.base, nothing)
 		require.NoError(t, err)
+
+		commitOn(t, c, tree{"extra": "x", "README.md": "y"})
+		assert.Equal(t, treeOf(t, c, "HEAD"), edited)
 		assert.Equal(t, git(t, c.dir, "rev-parse", c.base+"^{tree}"), got)
 	})
 
@@ -410,21 +522,41 @@ func Test_chain_sideTree(t *testing.T) {
 		_, err = c.sideTree(c.base, func() error { return errRows })
 		require.ErrorIs(t, err, errRows)
 	})
+
+	for _, at := range []string{"add", "write-tree"} {
+		t.Run("git "+at+" の失敗は errChain", func(t *testing.T) {
+			t.Parallel()
+
+			c := opened(t, chainSample(t, false))
+			inner := c.exe
+			c.exe = func(dir, name string, args ...string) (string, error) {
+				if args[0] == at {
+					return "", errRead
+				}
+
+				return inner(dir, name, args...)
+			}
+
+			_, err := c.sideTree(c.base, func() error { return nil })
+			require.ErrorIs(t, err, errChain)
+			require.ErrorIs(t, err, errRead)
+		})
+	}
 }
 
 func Test_chain_rewrite(t *testing.T) {
 	t.Parallel()
 
-	t.Run("値を持つファイルだけに当てる", func(t *testing.T) {
+	t.Run("指定した種類の値と Slack の宛先だけを替える", func(t *testing.T) {
 		t.Parallel()
 
 		c := opened(t, chainSample(t, false))
-		require.NoError(t, c.rewrite(func(s string) string { return s + "#" }))
+		require.NoError(t, c.rewrite(c.origin, c.user, true, false))
 
-		for f, want := range map[string]bool{identityFile: true, policyDeclFile: true, "README.md": false} {
+		for f, want := range map[string]string{identityFile: `"example-admin"`, adminMainFile: exampleSlack[0], vaultMain: sampleDetector, policyDeclFile: sampleDetector} {
 			got, err := os.ReadFile(filepath.Join(c.side, f))
 			require.NoError(t, err)
-			assert.Equal(t, want, strings.HasSuffix(string(got), "#"), f)
+			assert.Contains(t, string(got), want, f)
 		}
 	})
 }
@@ -537,23 +669,35 @@ func Test_row_span(t *testing.T) {
 	})
 }
 
-// spanned は、どの変更の前後にも同じ開始の木を持つ chain と、行の側の木の hash です。
-func spanned(t *testing.T) (*chain, string) {
+// spanned は、行の始まりと終わりの時点ごとに違う木を持つ chain と、行の側の木の hash です。
+func spanned(t *testing.T) (*chain, map[string][2]string) {
 	t.Helper()
 
 	c := opened(t, chainSample(t, false))
+	record := func(commit, at string) tree {
+		return tree{recordFile: strings.Replace(sampleRecord, sampleID, treeOf(t, c, commit), 1), "at": at}
+	}
 
-	base := treeOf(t, c, c.base)
-	c.complete = commitOn(t, c, tree{ownersFile: "docs/ " + chainOwner + "\n"})
-	record := func(id string) tree { return tree{recordFile: strings.Replace(sampleRecord, sampleID, id, 1)} }
+	want := map[string][2]string{}
 
-	git(t, c.dir, "switch", "-q", "--detach", c.base)
-	want := treeOf(t, c, commitOn(t, c, record(base)))
+	git(t, c.dir, "switch", "-q", "-c", "rows")
+
+	for _, r := range allRows() {
+		first, last := r.span()
+		want[rowKey(r)] = [2]string{
+			treeOf(t, c, commitOn(t, c, record(c.base, first+" の前"))),
+			treeOf(t, c, commitOn(t, c, record(c.base, last+" の後"))),
+		}
+	}
+
 	git(t, c.dir, "switch", "-q", chainLine)
 
-	at := commitOn(t, c, record(treeOf(t, c, c.complete)))
-	for _, s := range chainSteps() {
-		c.tips[s.String()] = [2]string{at, at}
+	c.complete = commitOn(t, c, tree{ownersFile: "docs/ " + chainOwner + "\n"})
+
+	for _, r := range allRows() {
+		first, last := r.span()
+		c.tips[first] = [2]string{commitOn(t, c, record(c.complete, first+" の前")), c.tips[first][1]}
+		c.tips[last] = [2]string{c.tips[last][0], commitOn(t, c, record(c.complete, last+" の後"))}
 	}
 
 	return c, want
@@ -568,38 +712,38 @@ func treeOf(t *testing.T, c *chain, commit string) string {
 func Test_chain_compareRows(t *testing.T) {
 	t.Parallel()
 
-	hashes := func(want string) map[string][2]string {
-		out := map[string][2]string{}
-		for _, r := range allRows() {
-			out[rowKey(r)] = [2]string{want, want}
-		}
-
-		return out
-	}
-
 	t.Run("行の持たない利用者の値を戻した木が同じなら通し、照らしていない時点を出す", func(t *testing.T) {
 		t.Parallel()
 
 		c, want := spanned(t)
 		out := &bytes.Buffer{}
 		c.w = out
-		require.NoError(t, c.compareRows(chainSteps(), hashes(want)))
-		assert.Contains(t, out.String(), "stg: 段3")
-		assert.NotContains(t, out.String(), "dev: 段4、")
+		require.NoError(t, c.compareRows(chainSteps(), want))
+
+		_, rest, ok := strings.Cut(strings.TrimSpace(out.String()), "段ごとの検査を掛けていません）: ")
+		require.True(t, ok, out.String())
+
+		names := strings.Split(rest, ", ")
+		assert.Contains(t, names, "stg: 段3")
+		assert.NotContains(t, names, "dev: 段4")
+		assert.NotContains(t, names, "log-archive: 監査の段 ledger")
 	})
 
-	t.Run("1つの行の片方だけが違っても、名指して落ちる", func(t *testing.T) {
-		t.Parallel()
+	for i, side := range []string{"始まり", "終わり"} {
+		t.Run("1つの行の"+side+"だけが違っても、名指して落ちる", func(t *testing.T) {
+			t.Parallel()
 
-		c, want := spanned(t)
-		in := hashes(want)
-		in["tree-dev-4"] = [2]string{want, oldHash}
+			c, want := spanned(t)
+			pair := want["tree-dev-4"]
+			pair[i] = oldHash
+			want["tree-dev-4"] = pair
 
-		err := c.compareRows(chainSteps(), in)
-		require.ErrorIs(t, err, errDiffers)
-		assert.ErrorContains(t, err, "段4 の dev の終わりの木")
-		assert.ErrorContains(t, err, "合計 1 件")
-	})
+			err := c.compareRows(chainSteps(), want)
+			require.ErrorIs(t, err, errDiffers)
+			assert.ErrorContains(t, err, "段4 の dev の"+side+"の木")
+			assert.ErrorContains(t, err, "合計 1 件")
+		})
+	}
 
 	t.Run("hash を渡されなければ、照らしていないと述べる", func(t *testing.T) {
 		t.Parallel()
@@ -613,21 +757,73 @@ func Test_chain_compareRows(t *testing.T) {
 func Test_chain_rowTree(t *testing.T) {
 	t.Parallel()
 
-	t.Run("行の持つ値は残し、持たない値だけを元に戻す", func(t *testing.T) {
+	for name, tc := range map[string]struct {
+		r                    row
+		repository, detector string
+	}{
+		"例の値を持たない":      {row{Stage: 2, Env: logArchive}, "source-repo", sampleDetector},
+		"管理のリポジトリの値を持つ": {row{Stage: 3, Env: logArchive}, "example-admin", sampleDetector},
+		"検出器の値を持つ":      {row{Stage: 1, Env: "security", Wire: "config"}, "source-repo", "00000000000000000000000000000001"},
+		"読み手から始まる":      {row{Stage: 1, Env: "dev", Wire: "reader"}, "source-repo", sampleDetector},
+	} {
+		t.Run(name+"行では、行の持たない値だけを元に戻す", func(t *testing.T) {
+			t.Parallel()
+
+			c := opened(t, chainSample(t, false))
+			ownValues(t, c)
+			at := commitOn(t, c, tree{recordFile: sampleRecord})
+
+			_, err := c.rowTree(at, tc.r)
+			require.NoError(t, err)
+
+			for f, want := range map[string]string{identityFile: tc.repository, vaultMain: tc.detector, policyDeclFile: tc.detector, adminMainFile: `"T1"`} {
+				got, err := os.ReadFile(filepath.Join(c.side, f))
+				require.NoError(t, err)
+				assert.Contains(t, string(got), want, f)
+			}
+		})
+	}
+}
+
+func Test_chain_settle(t *testing.T) {
+	t.Parallel()
+
+	last := chainStep{env: "dev", op: "x"}
+
+	// settled は、行の時点の木を持つ線の先に、最後の木を merge した chain です。
+	settled := func(t *testing.T) (*chain, map[string][2]string) {
+		t.Helper()
+
+		c, want := spanned(t)
+		c.w = &bytes.Buffer{}
+
+		git(t, c.dir, "switch", "-q", "-c", "side")
+		ownValues(t, c)
+		require.NoError(t, pruneNotes(c.dir))
+		git(t, c.dir, "rm", "-q", recordFile, "at")
+		commitOn(t, c, nil)
+		git(t, c.dir, "switch", "-q", chainLine)
+		git(t, c.dir, "merge", "-q", "--no-ff", "-m", last.String(), "side")
+
+		return c, want
+	}
+
+	t.Run("履歴と最後の木と行の木が、すべて同じなら通す", func(t *testing.T) {
 		t.Parallel()
 
-		c, _ := spanned(t)
-		require.NoError(t, rewriteFile(filepath.Join(c.dir, identityFile), c.origin.to(c.user, true, false)))
-		at := commitOn(t, c, nil)
+		c, want := settled(t)
+		require.NoError(t, c.settle([]chainStep{last}, want))
+		assert.Contains(t, c.w.(*bytes.Buffer).String(), "段ごとの行 ")
+	})
 
-		for stage, want := range map[int]string{2: "source-repo", 3: "example-admin"} {
-			_, err := c.rowTree(at, row{Stage: stage, Env: logArchive})
-			require.NoError(t, err)
+	t.Run("履歴か、行の木のどれかが違えば落ちる", func(t *testing.T) {
+		t.Parallel()
 
-			got, err := os.ReadFile(filepath.Join(c.side, identityFile))
-			require.NoError(t, err)
-			assert.Contains(t, string(got), want, stage)
-		}
+		c, want := settled(t)
+		require.ErrorIs(t, c.settle(nil, want), errChain)
+
+		want["tree-prd-5"] = [2]string{oldHash, newHash}
+		require.ErrorIs(t, c.settle([]chainStep{last}, want), errDiffers)
 	})
 }
 

@@ -31,6 +31,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"scripts/lib/gitenv"
@@ -67,14 +68,26 @@ func main() {
 	}
 }
 
-func command(dir, name string, args ...string) (string, error) {
-	limit := cmdTimeout
-	// 続けて作る列の make だけを、sh から起動する。
-	if name == "sh" {
-		limit = makeTimeout
+// shell は、続けて作る列の make だけが使います。
+const shell = "sh"
+
+func timeLimit(name string) time.Duration {
+	if name == shell {
+		return makeTimeout
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	return cmdTimeout
+}
+
+// inGroup は、時間の上限で、子の make が起動したものまで止め、残った出力の口を待ち続けないようにします。
+func inGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+}
+
+func command(dir, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeLimit(name))
 	defer cancel()
 
 	env, err := gitenv.EnvContext(ctx, os.Environ())
@@ -84,6 +97,10 @@ func command(dir, name string, args ...string) (string, error) {
 
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // git・go と、写しの上で建てた道具だけを起動する
 	cmd.Dir, cmd.Env = dir, env
+
+	if name == shell {
+		inGroup(cmd)
+	}
 
 	out, err := cmd.Output()
 	if err != nil {
@@ -100,6 +117,11 @@ func command(dir, name string, args ...string) (string, error) {
 
 // workPrefix は、木の写しを置く作業ディレクトリの名前の頭です。
 const workPrefix = "starting-tree-check-"
+
+// placeable は、段3 の木を照らす env と2つの commit の指定が揃い、ほかの指定 rest が無いかです。
+func placeable(env, base, last, rest string) bool {
+	return rest == "" && slices.Contains(members, env) && objectID.MatchString(base) && objectID.MatchString(last)
+}
 
 func run(args []string, root string, exe runner, w io.Writer) error {
 	if len(args) == 0 {
@@ -119,7 +141,7 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 	}
 
 	if args[0] == "placed" {
-		if !slices.Contains(members, *env) || !objectID.MatchString(*base) || !objectID.MatchString(*last) || *event != "" || *rows != "" {
+		if !placeable(*env, *base, *last, *event+*rows) {
 			return errUsage
 		}
 
@@ -129,7 +151,7 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 	switch {
 	case *env != "" || *last != "" || *rows != "" && args[0] != "chain":
 		return errUsage
-	case args[0] == "chain" && *base == "" && *event == "":
+	case args[0] == "chain" && *base+*event == "":
 		return runChain(root, *rows, chainSteps(), exe, w)
 	case args[0] == "rows" && *base == "" && *event != "":
 		return runRows(*event, w)

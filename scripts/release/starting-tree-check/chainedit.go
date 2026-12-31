@@ -17,12 +17,19 @@ import (
 // values は、利用者ごとに違う値です。
 type values struct {
 	owner     [4]string
+	slack     [2]string
 	detectors []string
 	regions   []string
 }
 
 var (
 	ownerBlock = regexp.MustCompile(`(owner *= )"([^"]*)"(\n *owner_id *= )"([^"]*)"(\n *repository *= )"([^"]*)"(\n *repository_id *= )"([^"]*)"`)
+
+	slackBlock = regexp.MustCompile(`(slack *= \{ *team_id *= )"([^"]*)"(, *channel_id *= )"([^"]*)"`)
+
+	executorLocal = regexp.MustCompile(`(bootstrap_executor_user_name *= )"[^"]*"`)
+	executorDecl  = regexp.MustCompile(`("bootstrap_executor_user_name": )"[^"]*"`)
+	centerLocal   = regexp.MustCompile(`(identity_center_enabled *= )false`)
 
 	creatingMark  = regexp.MustCompile(`,\s*"creating": \{[^{}]*\}`)
 	bringingMark  = regexp.MustCompile(`,\s*"bringing_up": true`)
@@ -34,6 +41,9 @@ var (
 // exampleOwner は、管理のリポジトリの例の値です。starting-tree.yaml の段ごとの行と同じ値にします。
 var exampleOwner = [4]string{"example-org", "1234567", "example-admin", "7654321"}
 
+// exampleSlack は、管理アカウントの Slack の宛先の例の値です。
+var exampleSlack = [2]string{"T00EXAMPLE0", "C00EXAMPLE0"}
+
 // valuesOf は、完成の木 t の値と、それを替える例の値を返します。
 func valuesOf(t tree) (origin, user values, err error) {
 	m := ownerBlock.FindStringSubmatch(t[identityFile])
@@ -43,6 +53,12 @@ func valuesOf(t tree) (origin, user values, err error) {
 
 	origin.owner = [4]string{m[2], m[4], m[6], m[8]}
 	user.owner = exampleOwner
+
+	if m = slackBlock.FindStringSubmatch(t[adminMainFile]); m == nil {
+		return values{}, values{}, xerrors.Wrapf(errChain, "%s に、Slack の宛先がありません", adminMainFile)
+	}
+
+	origin.slack, user.slack = [2]string{m[2], m[4]}, exampleSlack
 
 	var policy struct {
 		Plan struct {
@@ -90,7 +106,7 @@ func (v values) to(other values, owner, detectors bool) func(string) string {
 		if owner {
 			src = ownerBlock.ReplaceAllStringFunc(src, func(block string) string {
 				m := ownerBlock.FindStringSubmatch(block)
-				if m[6] != v.owner[2] {
+				if ownerOf(m) != v.owner {
 					return block
 				}
 
@@ -104,8 +120,41 @@ func (v values) to(other values, owner, detectors bool) func(string) string {
 	}
 }
 
-// remains は、木 t に残る v の値です。道具が、利用者の値を完成の木の値で上書きしたことを見つけます。
-func (v values) remains(t tree, owner, detectors bool) []string {
+func ownerOf(m []string) [4]string { return [4]string{m[2], m[4], m[6], m[8]} }
+
+// toSlack は、v の Slack の宛先を other のものへ替える置き換えを返します。
+func (v values) toSlack(other values) func(string) string {
+	return func(src string) string {
+		if !v.sendsTo(src) {
+			return src
+		}
+
+		return slackBlock.ReplaceAllString(src, `${1}"`+other.slack[0]+`"${3}"`+other.slack[1]+`"`)
+	}
+}
+
+// sendsTo は、src の Slack の宛先が v のものかです。
+func (v values) sendsTo(src string) bool {
+	m := slackBlock.FindStringSubmatch(src)
+
+	return m != nil && [2]string{m[2], m[4]} == v.slack
+}
+
+// mixed は、ファイル f の管理のリポジトリの値のうち、v のものにほかの値が混ざった組を名指します。
+func (v values) mixed(f, src string) []string {
+	var out []string
+
+	for _, m := range ownerBlock.FindAllStringSubmatch(src, -1) {
+		if got := ownerOf(m); got != v.owner && (got[2] == v.owner[2] || got[3] == v.owner[3]) {
+			out = append(out, fmt.Sprintf("%s の管理のリポジトリの値に、ほかの値が混ざっています: %s", f, strings.Join(got[:], "・")))
+		}
+	}
+
+	return out
+}
+
+// remains は、木 t に残る v の値と、user の値に混ざったほかの値です。道具が、利用者の値を完成の木の値で上書きしたことを見つけます。
+func (v values) remains(t tree, user values, owner, detectors bool) []string {
 	var bad, old []string
 
 	if owner {
@@ -119,6 +168,10 @@ func (v values) remains(t tree, owner, detectors bool) []string {
 	for f, src := range t {
 		if !holdsValues(f) {
 			continue
+		}
+
+		if owner {
+			bad = append(bad, user.mixed(f, src)...)
 		}
 
 		for _, id := range old {
@@ -175,21 +228,27 @@ func (c *chain) apply(s chainStep) error {
 	case opNotes:
 		return pruneNotes(c.dir)
 	case opValues:
+		if err := c.make("starting-tree-bring-up-values"); err != nil {
+			return err
+		}
+
 		return c.replaceValues()
+	case opSlack:
+		return c.edit(adminMainFile, c.origin.toSlack(c.user))
+	case opExecutor:
+		if err := c.edit(identityFile, func(src string) string { return executorLocal.ReplaceAllString(src, "${1}null") }); err != nil {
+			return err
+		}
+
+		return c.edit(policyDeclFile, func(src string) string { return executorDecl.ReplaceAllString(src, "${1}null") })
+	case opCenter:
+		return c.edit(identityFile, func(src string) string { return centerLocal.ReplaceAllString(src, "${1}true") })
 	case opCreating:
 		return c.edit(policyDeclFile, func(src string) string { return creatingMark.ReplaceAllString(src, "") })
 	case opMark:
-		if err := c.edit(branchesFile, func(src string) string { return bringingMark.ReplaceAllString(src, "") }); err != nil {
-			return err
-		}
-
-		return c.make("starting-tree-regenerate")
+		return c.unmark(branchesFile, bringingMark)
 	case opApprovers:
-		if err := c.edit(environmentsFile, func(src string) string { return approversMark.ReplaceAllString(src, "") }); err != nil {
-			return err
-		}
-
-		return c.make("starting-tree-regenerate")
+		return c.unmark(environmentsFile, approversMark)
 	case opConfig:
 		if err := c.writeDetectors(); err != nil {
 			return err
@@ -234,6 +293,15 @@ func (c *chain) edit(file string, swap func(string) string) error {
 	}
 
 	return rewriteFile(filepath.Join(c.dir, file), swap)
+}
+
+// unmark は、file から mark を外し、生成物を作り直します。
+func (c *chain) unmark(file string, mark *regexp.Regexp) error {
+	if err := c.edit(file, func(src string) string { return mark.ReplaceAllString(src, "") }); err != nil {
+		return err
+	}
+
+	return c.make("starting-tree-regenerate")
 }
 
 func (c *chain) replaceValues() error {
