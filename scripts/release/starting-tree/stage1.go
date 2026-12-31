@@ -241,7 +241,7 @@ func ready(t *tree, env string, stage int) error {
 	placed, bad := placedMembers(t, envs)
 	bad = append(bad, orderProblems(env, placed)...)
 
-	checks := []func(*tree, string) ([]string, error){identityProblems, bootstrapProblems, importProblems, instanceProblems, policyProblems, branchProblems, environmentProblems, fragmentProblems}
+	checks := []func(*tree, string) ([]string, error){leftovers, branchRowProblems, environmentRowProblems, fragmentProblems}
 
 	switch stage {
 	case stageAccount:
@@ -251,20 +251,45 @@ func ready(t *tree, env string, stage int) error {
 		checks = foundationChecks()
 	}
 
+	return allClear(t, env, bad, checks)
+}
+
+// allClear は、bad と checks の所見が1つも無いことを確かめます。在れば、まとめて名指して errNotReady。
+func allClear(t *tree, env string, bad []string, checks []func(*tree, string) ([]string, error)) error {
+	more, err := collect(t, env, checks)
+	if err != nil {
+		return err
+	}
+
+	if bad = append(bad, more...); len(bad) != 0 {
+		return xerrors.Wrapf(errNotReady, "\n  - %s", strings.Join(bad, "\n  - "))
+	}
+
+	return nil
+}
+
+// collect は、checks の所見を順につなぎます。誤りを返した検査で打ち切ります。
+func collect(t *tree, env string, checks []func(*tree, string) ([]string, error)) ([]string, error) {
+	var bad []string
+
 	for _, f := range checks {
 		more, err := f(t, env)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		bad = append(bad, more...)
 	}
 
-	if len(bad) != 0 {
-		return xerrors.Wrapf(errNotReady, "\n  - %s", strings.Join(bad, "\n  - "))
-	}
+	return bad, nil
+}
 
-	return nil
+// leftovers は、どの env の分かを問わず、メンバーの立ち上げの間だけ在るものが木に残っていれば返します。空なら残りは0。立ち上げの中の
+// アカウントの一覧（bootstrapping）は見ません。段によって正しい値が違うので、呼ぶ側が bootstrappingRange で見ます。
+func leftovers(t *tree, _ string) ([]string, error) {
+	return collect(t, "", []func(*tree, string) ([]string, error){
+		identityProblems, bootstrapProblems, importProblems, instanceProblems, policyProblems, branchMarkProblems, reviewerProblems,
+	})
 }
 
 // openedAccounts は、立ち上げの中のアカウントが、段1 の前なら無く、段2 と段3 の前なら env だけであることを確かめます。
@@ -565,46 +590,72 @@ func instanceProblems(t *tree, _ string) ([]string, error) {
 	return bad, nil
 }
 
-func branchProblems(t *tree, env string) ([]string, error) {
+// deployRows は、デプロイブランチの宣言の行を返します。行が無ければ errShape（管理アカウントの行は、どの木にも在る）。
+func deployRows(t *tree) ([]map[string]json.RawMessage, []string, error) {
 	src, err := t.read(branchesFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var decl struct {
 		Deploy []map[string]json.RawMessage `json:"deploy"`
 	}
 	if err := json.Unmarshal([]byte(src), &decl); err != nil {
-		return nil, xerrors.Join(errShape, err)
+		return nil, nil, xerrors.Join(errShape, err)
 	}
 
-	// 管理アカウントの行は、どの木にも在る。
 	if len(decl.Deploy) == 0 {
-		return nil, xerrors.Wrapf(errShape, "%s に deploy の行がありません", branchesFile)
+		return nil, nil, xerrors.Wrapf(errShape, "%s に deploy の行がありません", branchesFile)
 	}
 
-	var bad, rows []string
+	names := make([]string, 0, len(decl.Deploy))
 
 	for _, row := range decl.Deploy {
 		var name string
 		if err := json.Unmarshal(row["env"], &name); err != nil {
-			return nil, xerrors.Wrapf(errShape, "%s: env を読めない行が在ります: %v", branchesFile, err)
+			return nil, nil, xerrors.Wrapf(errShape, "%s: env を読めない行が在ります: %v", branchesFile, err)
 		}
 
-		rows = append(rows, name)
+		names = append(names, name)
+	}
 
+	return decl.Deploy, names, nil
+}
+
+// branchMarkProblems は、立ち上げ中の印が残るデプロイブランチの行を返します。
+func branchMarkProblems(t *tree, _ string) ([]string, error) {
+	rows, names, err := deployRows(t)
+	if err != nil {
+		return nil, err
+	}
+
+	var bad []string
+
+	for i, row := range rows {
 		if _, ok := row[bringingUpKey]; ok {
-			bad = append(bad, fmt.Sprintf("%s の %s の行に %s が残っています", branchesFile, name, bringingUpKey))
+			bad = append(bad, fmt.Sprintf("%s の %s の行に %s が残っています", branchesFile, names[i], bringingUpKey))
 		}
 	}
 
-	if slices.Contains(rows, env) {
+	return bad, nil
+}
+
+// branchRowProblems は、env のデプロイブランチの行がもう在るか、prd の先行の行が無ければ返します。
+func branchRowProblems(t *tree, env string) ([]string, error) {
+	_, names, err := deployRows(t)
+	if err != nil {
+		return nil, err
+	}
+
+	var bad []string
+
+	if slices.Contains(names, env) {
 		bad = append(bad, fmt.Sprintf("%s に %s の行が既に在ります", branchesFile, env))
 	}
 
 	if env == promotionEnv {
 		for _, before := range predecessors {
-			if !slices.Contains(rows, before) {
+			if !slices.Contains(names, before) {
 				bad = append(bad, fmt.Sprintf("%s に、%s の先行になる %s の行がありません", branchesFile, env, before))
 			}
 		}
@@ -613,21 +664,26 @@ func branchProblems(t *tree, env string) ([]string, error) {
 	return bad, nil
 }
 
-func environmentProblems(t *tree, env string) ([]string, error) {
+// reviewerProblems は、立ち上げ中の承認者が env を名指していれば返します。
+func reviewerProblems(t *tree, _ string) ([]string, error) {
 	src, err := t.read(environmentsFile)
 	if err != nil {
 		return nil, err
 	}
 
 	named, err := bringup.NamedEnv([]byte(src))
-	if err != nil {
+	if err != nil || named == "" {
 		return nil, err
 	}
 
-	var bad []string
+	return []string{fmt.Sprintf("%s の %s が %s を名指しています。その env の立ち上げを終えて外してから始めてください", environmentsFile, bringup.ReviewersKey, named)}, nil
+}
 
-	if named != "" {
-		bad = append(bad, fmt.Sprintf("%s の %s が %s を名指しています。その env の立ち上げを終えて外してから始めてください", environmentsFile, bringup.ReviewersKey, named))
+// environmentRowProblems は、env の environment の行がもう在れば返します。
+func environmentRowProblems(t *tree, env string) ([]string, error) {
+	src, err := t.read(environmentsFile)
+	if err != nil {
+		return nil, err
 	}
 
 	names := make([]string, 0, len(environmentKinds))
@@ -635,7 +691,7 @@ func environmentProblems(t *tree, env string) ([]string, error) {
 		names = append(names, env+"-"+k)
 	}
 
-	return appendRows(bad, src, environmentsFile, "name", names)
+	return appendRows(nil, src, environmentsFile, "name", names)
 }
 
 func fragmentProblems(t *tree, env string) ([]string, error) {

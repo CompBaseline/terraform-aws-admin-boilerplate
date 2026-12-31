@@ -556,15 +556,26 @@ func Test_instanceProblems(t *testing.T) {
 	}
 }
 
-func Test_branchProblems(t *testing.T) {
+func Test_branchMarkProblems(t *testing.T) {
 	t.Parallel()
 
-	checkProblems(t, branchProblems, map[string]struct {
+	checkProblems(t, branchMarkProblems, map[string]struct {
 		change changeTree
 		want   string
 	}{
-		"bringing_up が残る木": {replaced(branchesFile, `"env": "log-archive"`, `"env": "log-archive", "bringing_up": true`), "log-archive の行に bringing_up"},
-		"env の行が既に在る木":     {replaced(branchesFile, `"deploy": [`, `"deploy": [{ "branch": "develop", "env": "dev" },`), "dev の行が既に在ります"},
+		"bringing_up が残る木":         {replaced(branchesFile, `"env": "log-archive"`, `"env": "log-archive", "bringing_up": true`), "log-archive の行に bringing_up"},
+		"bringing_up が false で残る木": {replaced(branchesFile, `"env": "log-archive"`, `"env": "log-archive", "bringing_up": false`), "log-archive の行に bringing_up"},
+	})
+}
+
+func Test_branchRowProblems(t *testing.T) {
+	t.Parallel()
+
+	checkProblems(t, branchRowProblems, map[string]struct {
+		change changeTree
+		want   string
+	}{
+		"env の行が既に在る木": {replaced(branchesFile, `"deploy": [`, `"deploy": [{ "branch": "develop", "env": "dev" },`), "dev の行が既に在ります"},
 	})
 
 	for _, gone := range []string{"dev", "stg"} {
@@ -572,7 +583,7 @@ func Test_branchProblems(t *testing.T) {
 			t.Parallel()
 
 			rows := map[string]string{"dev": `{"env": "stg"}`, "stg": `{"env": "dev"}`}
-			got, err := branchProblems(opened(t, map[string]string{branchesFile: `{"deploy": [{"env": "admin"}, ` + rows[gone] + `]}`}), "prd")
+			got, err := branchRowProblems(opened(t, map[string]string{branchesFile: `{"deploy": [{"env": "admin"}, ` + rows[gone] + `]}`}), "prd")
 			require.NoError(t, err)
 			require.Len(t, got, 1)
 			assert.Contains(t, got[0], "先行になる "+gone+" の行がありません")
@@ -580,16 +591,99 @@ func Test_branchProblems(t *testing.T) {
 	}
 }
 
-func Test_environmentProblems(t *testing.T) {
+func Test_deployRows(t *testing.T) {
 	t.Parallel()
 
-	checkProblems(t, environmentProblems, map[string]struct {
+	t.Run("行と env の名前を、書いた順に返す", func(t *testing.T) {
+		t.Parallel()
+
+		rows, names, err := deployRows(opened(t, map[string]string{branchesFile: `{"deploy": [{"env": "admin"}, {"env": "dev", "x": 1}]}`}))
+		require.NoError(t, err)
+		assert.Len(t, rows, 2)
+		assert.Equal(t, []string{"admin", "dev"}, names)
+	})
+
+	for name, src := range map[string]string{"JSON でない": "{", "行が無い": `{"deploy": []}`, "env の無い行が在る": `{"deploy": [{"branch": "x"}]}`} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			_, _, err := deployRows(opened(t, map[string]string{branchesFile: src}))
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}
+
+func Test_reviewerProblems(t *testing.T) {
+	t.Parallel()
+
+	checkProblems(t, reviewerProblems, map[string]struct {
+		change changeTree
+		want   string
+	}{
+		"承認者の名指しが残る木": {replaced(environmentsFile, `"name": "log-archive-ops-plan"`, `"name": "log-archive-ops-plan", "bringing_up_reviewers": ["repository-owner"]`), "log-archive を名指しています"},
+	})
+}
+
+func Test_environmentRowProblems(t *testing.T) {
+	t.Parallel()
+
+	checkProblems(t, environmentRowProblems, map[string]struct {
 		change changeTree
 		want   string
 	}{
 		"env の行が既に在る木": {replaced(environmentsFile, "[\n", "[\n{ \"name\": \"dev-ops-plan\" },\n"), "dev-ops-plan"},
-		"承認者の名指しが残る木":  {replaced(environmentsFile, `"name": "log-archive-ops-plan"`, `"name": "log-archive-ops-plan", "bringing_up_reviewers": ["repository-owner"]`), "log-archive を名指しています"},
 	})
+}
+
+func Test_leftovers(t *testing.T) {
+	t.Parallel()
+
+	checkProblems(t, leftovers, map[string]struct {
+		change changeTree
+		want   string
+	}{
+		"手放す removed が残る木":  {appended(adminIdentity, "removed {\n  from = module.x\n}\n"), "removed"},
+		"立ち上げの間の plan が残る木": {appended(bootstrappingPlanFile, "x\n"), bootstrappingPlanFile},
+		"取り込みの切り替えが残る木":     {appended("env/log-archive/identity/imports.tf", "variable \"import_bootstrap\" {\n  default = true\n}\n"), importSwitch},
+		"一時の module の行が残る木": {replaced(policyDeclFile, `"state-backend": [{}]`, `"state-backend": [{}], "admin-identity": []`), "instances に admin-identity"},
+		"実行者の名前が残る木":        {replaced(policyDeclFile, `"bootstrap_executor_user_name": null`, `"bootstrap_executor_user_name": "x"`), executorKey},
+		"立ち上げ中の印が残る木":       {replaced(branchesFile, `"env": "log-archive"`, `"env": "log-archive", "bringing_up": true`), bringingUpKey},
+		"承認者の名指しが残る木":       {replaced(environmentsFile, `"name": "log-archive-ops-plan"`, `"name": "log-archive-ops-plan", "bringing_up_reviewers": ["repository-owner"]`), "を名指しています"},
+	})
+}
+
+func Test_collect(t *testing.T) {
+	t.Parallel()
+
+	say := func(s string) func(*tree, string) ([]string, error) {
+		return func(_ *tree, env string) ([]string, error) { return []string{s + env}, nil }
+	}
+
+	t.Run("所見を検査の順につなぐ", func(t *testing.T) {
+		t.Parallel()
+		got, err := collect(nil, "dev", []func(*tree, string) ([]string, error){say("a "), say("b ")})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a dev", "b dev"}, got)
+	})
+
+	t.Run("誤りを返した検査で打ち切る", func(t *testing.T) {
+		t.Parallel()
+		_, err := collect(nil, "dev", []func(*tree, string) ([]string, error){
+			say("a "), func(*tree, string) ([]string, error) { return nil, assert.AnError }, func(*tree, string) ([]string, error) { panic("呼ばない") },
+		})
+		require.ErrorIs(t, err, assert.AnError)
+	})
+}
+
+func Test_allClear(t *testing.T) {
+	t.Parallel()
+
+	found := []func(*tree, string) ([]string, error){func(*tree, string) ([]string, error) { return []string{"後"}, nil }}
+
+	require.NoError(t, allClear(nil, "dev", nil, nil))
+
+	err := allClear(nil, "dev", []string{"前"}, found)
+	require.ErrorIs(t, err, errNotReady)
+	require.ErrorContains(t, err, "- 前\n  - 後")
 }
 
 func Test_fragmentProblems(t *testing.T) {
