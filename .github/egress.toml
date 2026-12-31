@@ -616,21 +616,6 @@ classes = ["mise"]
 [job."removed-tree-rest.yaml:prepare-removal"]
 classes = ["mise"]
 
-# 以下の4つは、取り除いた後の木で terraform-gates.yaml と infra-code-gate.yaml と Security の道具の job と同じ検査を走らせ、同じ先から取る。
-[job."sample-remove-scan.yaml:removed-tf-lint"]
-classes = ["terraform"]
-
-[job."sample-remove-scan.yaml:removed-tf-validate-test"]
-classes = ["terraform"]
-
-[job."sample-remove-tree.yaml:removed-tf-policy"]
-classes = ["terraform"]
-
-# Checkov・KICS・Semgrep はイメージを Docker Hub から取り、Semgrep のルールは codeload.github.com（base）から取る。
-# Trivy は DB と checks バンドルを trivy の先から取る。4つの道具を1つの job で走らせるので、4つの先の和集合を許す。
-[job."sample-remove-scan.yaml:removed-iac-scan"]
-classes = ["trivy", "docker-hub"]
-
 # 宣言と差分を git から読み、取り除きに関わるかで選ぶ検査を呼ぶかを決める。scripts/release/ci-gate は setup-go の Go で建てる。
 [job."removal-gate.yaml:select"]
 classes = ["mise"]

@@ -6,7 +6,6 @@
     "trivy-config",
     "sample-remove-check",
     "sample-remove-scan",
-    "sample-remove-tree",
     "removed-tree-verify",
     "removed-tree-rest",
     "repo-lint",

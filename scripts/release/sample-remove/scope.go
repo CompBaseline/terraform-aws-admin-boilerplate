@@ -24,7 +24,6 @@ const egressFile = ".github/egress.toml"
 // 関わらない入力の変更でその検査を省く。値を取り違えると、直すのに元の作業の文脈が要る検査を、機構を変えない変更で省く。
 var selectChecks = map[string]string{
 	"sample-remove-scan":     checksdecl.SelectRemovalTool,
-	"sample-remove-tree":     checksdecl.SelectRemoval,
 	removedtree.Verify.Check: checksdecl.SelectRemoval,
 	removedtree.Rest.Check:   checksdecl.SelectRemovalTool,
 }

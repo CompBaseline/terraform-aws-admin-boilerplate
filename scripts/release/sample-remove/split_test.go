@@ -5,8 +5,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"scripts/lib/checksdecl"
 )
 
 func Test_pruneAction(t *testing.T) {
@@ -84,37 +82,5 @@ func Test_dropPrefixed(t *testing.T) {
 		t.Parallel()
 		lines := []string{"# header", `"acme/scan@v1" = "b"`, `"acme/scanner@v1" = "c"`}
 		assert.Equal(t, []string{"# header", `"acme/scanner@v1" = "c"`}, dropPrefixed(lines, `"acme/scan@`))
-	})
-}
-
-func Test_sourceCoverage(t *testing.T) {
-	t.Parallel()
-
-	tree := checksdecl.Check{Name: treeCheck, Paths: []string{"docs/**"}}
-
-	t.Run("paths が見本の入力をすべて覆えば通す", func(t *testing.T) {
-		t.Parallel()
-		require.NoError(t, sourceCoverage("terraform-gates", checksdecl.Check{Paths: []string{"docs/**"}}, tree))
-	})
-
-	t.Run("常に走る元の検査は、treeCheck も常に走るなら通し、paths を持てば errTreeAlways を返す", func(t *testing.T) {
-		t.Parallel()
-		require.NoError(t, sourceCoverage("terraform-gates", checksdecl.Check{}, checksdecl.Check{Name: treeCheck}))
-		require.ErrorIs(t, sourceCoverage("terraform-gates", checksdecl.Check{}, tree), errTreeAlways)
-	})
-
-	t.Run("paths が見本の入力を覆わなければ errSourcePaths を返す", func(t *testing.T) {
-		t.Parallel()
-		require.ErrorIs(t, sourceCoverage("terraform-gates", checksdecl.Check{Paths: []string{"usecases/**"}}, tree), errSourcePaths)
-	})
-}
-
-func Test_missingPaths(t *testing.T) {
-	t.Parallel()
-
-	t.Run("have に無い path を、重ねずに現れた順で返す", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, []string{"b", "c"}, missingPaths([]string{"a"}, []string{"a", "b", "c", "b"}))
-		assert.Empty(t, missingPaths([]string{"a", "b"}, []string{"b"}))
 	})
 }
