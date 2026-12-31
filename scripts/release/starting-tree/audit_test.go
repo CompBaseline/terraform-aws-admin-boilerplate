@@ -341,6 +341,19 @@ func Test_auditProblems(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got, c.want, c)
 	}
+
+	files := completeFiles()
+	delete(files, ledgerMain)
+
+	for env, want := range map[string]int{"log-archive": 0, "security": 1, "prd": 1} {
+		got, err := auditProblems(opened(t, files), env)
+		require.NoError(t, err)
+		require.Len(t, got, want, env)
+
+		if want != 0 {
+			assert.Contains(t, got[0], ledgerMain+" がありません")
+		}
+	}
 }
 
 func Test_wireAudit(t *testing.T) {

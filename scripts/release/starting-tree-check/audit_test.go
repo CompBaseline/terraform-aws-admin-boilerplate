@@ -195,6 +195,17 @@ func Test_auditFindings(t *testing.T) {
 		assert.Empty(t, bad)
 	})
 
+	t.Run("受けが在るのに、identity root の assert が戻っていなければ落ちる", func(t *testing.T) {
+		t.Parallel()
+
+		files := auditTreeAt(t, auditConfig, ledgerUnplaced, pending[auditConfig]...)
+		files["env/log-archive/identity"+identityTest] = ""
+
+		_, bad := auditFindings(files, stages[auditConfig])
+		require.Len(t, bad, 1)
+		assert.Contains(t, bad[0], identityTest)
+	})
+
 	t.Run("log-archive を置く前に管理アカウントが account-baseline を呼べば落ちる", func(t *testing.T) {
 		t.Parallel()
 
