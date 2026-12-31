@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -863,5 +864,51 @@ func Test_rewriteFile(t *testing.T) {
 		assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 
 		require.ErrorIs(t, rewriteFile(file+"b", strings.ToUpper), errChain)
+	})
+}
+
+func Test_chain_workflow(t *testing.T) {
+	t.Parallel()
+
+	body, err := os.ReadFile("../../../.github/workflows/starting-tree.yaml")
+	require.NoError(t, err)
+
+	_, declarations, ok := strings.Cut(string(body), "\n  member-declarations:\n")
+	require.True(t, ok)
+	declarations, _, ok = strings.Cut(declarations, "\n  member-policy:\n")
+	require.True(t, ok)
+
+	// 出力に無い行は、列が照らす前に落ちる。落ちるのは手で起動したときだけなので、行を足した変更で落とす。
+	t.Run("行の job は、どの行の木も、行ごとの名前で出す", func(t *testing.T) {
+		t.Parallel()
+
+		for _, r := range allRows() {
+			assert.Equal(t, 1, strings.Count(declarations, fmt.Sprintf("\n      %s: ${{ steps.record.outputs.%[1]s }}\n", rowKey(r))), r)
+		}
+
+		assert.Equal(t, len(allRows()), strings.Count(declarations, "steps.record.outputs."))
+	})
+
+	t.Run("行の木は、台帳を足した後で、完成の木へ戻す前に記録する", func(t *testing.T) {
+		t.Parallel()
+
+		last := -1
+
+		for _, name := range []string{"Add the operations ledger and compare it with the list", "Record the trees that this row starts from and checks", "Finish the bring-up and compare the tree with the complete tree"} {
+			at := strings.Index(declarations, "\n      - name: "+name+"\n")
+			require.Greater(t, at, last, name)
+			last = at
+		}
+	})
+
+	t.Run("列の job は、手で起動したときだけ、行の後に、行の木を渡して走る", func(t *testing.T) {
+		t.Parallel()
+
+		_, chain, ok := strings.Cut(string(body), "\n  member-chain:\n")
+		require.True(t, ok)
+		assert.True(t, strings.HasPrefix(chain, "    needs: member-declarations\n    runs-on:"))
+		assert.Contains(t, chain, "\n      - name: Make every change of the bring-up in order and compare each tree\n        if: github.event_name == 'workflow_dispatch'\n")
+		assert.Contains(t, chain, "TREES: ${{ toJSON(needs.member-declarations.outputs) }}\n")
+		assert.Contains(t, chain, `make starting-tree-chain ROWS="$rows" `)
 	})
 }

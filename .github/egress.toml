@@ -587,6 +587,10 @@ classes = ["terraform"]
 [job."starting-tree.yaml:member-policy"]
 classes = ["terraform", "trivy", "docker-hub"]
 
+# 立ち上げのすべての段を続けて作り、木を照らす。
+[job."starting-tree.yaml:member-chain"]
+classes = ["terraform"]
+
 # remover:begin
 # 取り除いた後の木で terraform fmt を走らせる（terraform 本体の取得）。
 [job."sample-remove-check.yaml:sample-remove-check"]

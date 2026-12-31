@@ -192,6 +192,8 @@ runner の中だけで commit し、変わった行が、その env の段1 の�
 `log-archive` の段3 から後の行は、管理のリポジトリの値を替えた木から始める。値が同じ間は、誤ったリポジトリを信頼する root も正しく見えるためである。root への Security の道具は、`dev` の段3 の行だけが走らせる。払い出しを始めていない root はほかのどの木にも無く、その形は env に依らないためである。
 Rego のテストは、軽い行と段1 の `log-archive` を除くすべての行の木で走らせる（`make tf-policy`）。メンバーの env の行を持つ `decl.json` でこれを走らせる job が、ほかに無いためである。段1 の `log-archive` の木は、これを除いた `make tf-policy-eval` を走らせる。段1 は `conftest/` の下を何も変えず、
 変わったファイルの照合がそれを守り、開始の木では job `policy` がこれを走らせる。そこの `decl.json` は `bootstrap_executor_user_name` の名前の1行だけが違うので、この木で名前が無いときだけ落ちる Rego のテストには気づけない。
+job `member-chain` は、`member-declarations` のすべての行の後に走り、木を作るのは `workflow_dispatch` のときだけである。Pull Request では、そのことを知らせて終わる。`make starting-tree-chain` は、一時の clone の中で、開始の木の前の所有者の変更から、記録を消す変更までの、立ち上げのすべての変更を [`account.md`](../../docs/setup/account.md) の 4 の順に作り、1つずつ merge commit で1つの履歴へ入れる。変更ごとに、その変更が触れてよいファイルだけが変わったこと、木が `starting-tree-check` の一覧の述べる段に在ること、複製元のリポジトリの値が戻っていないこと、merge の前の木からの移りを `starting-tree-check` が通すことを確かめ、どれかが違えば落ちる。最後の木は、利用者の値だけを替えた完成の木と、すべてのファイルで同じでなければならない。段ごとの行は、別の作り方の木から始まるので、前の env の残りと、長い履歴は、ここだけが見る。
+Go のテスト・`terraform test`・Policy は走らせない。代わりに、行の始まりの木と検査した木を、行の持たない利用者の値を元に戻したうえで、同じ時点の木と照らし、どの行も検査しない時点の名前を出す。利用者の値とこのリポジトリの値の違いのうち、Policy かテストだけが見つけるものは、ここでは見えない。
 
 `starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが5つある。
 
@@ -1160,6 +1162,7 @@ truthy 側へ置く。
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、Security の4つの道具を1つの job で順に走らせる（`make iac-scan`） <!-- remover:line --> |
 | `iac-scan.yaml:iac-scan` | 40 | Checkov・KICS・Semgrep を順に走らせる。`tf-lint` と同じ式（4.4 + 2.8 + 3.2 分、余裕は 15 / 4.4）。走査の step の上限は1つ10分で、残りを報告の時間に残す |
 | `cooldown.yaml:cooldown` | 20 | 道具の版と Go モジュールを順に検査する。`tf-lint` と同じ式（2.1 + 2.0 分、余裕は 10 / 2.1） |
+| `starting-tree.yaml:member-chain` | 45 | 完了 run の実測が無い（新設）。立ち上げのすべての変更を続けて作り、変更ごとに作り直しと検査を行い、最後に行の記録した木と照らす |
 | `starting-tree.yaml:declarations`、`starting-tree.yaml:terraform`、`starting-tree.yaml:policy`、`starting-tree.yaml:member-declarations`、`starting-tree.yaml:member-policy` | 45 | 完了 run の実測が無い（新設）。それぞれ開始の木か段の木を作り、完成の木で 45 を持つ検査の範囲を、全部ではなく、その木に在る root で走らせる |
 | `trivy-secret.yaml:trivy-secret` | 15 | 実測できる完了 run が無い（新設） |
 | `image-scan.yaml:scan` | 45 | 実測できる完了 run が無い（新設）。go_tools の段は mise で道具を20近く入れてからイメージを組む |

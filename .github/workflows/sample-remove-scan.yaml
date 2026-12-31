@@ -485,7 +485,8 @@ jobs:
         run: |
           front() {
             local blob=$1
-            git show "$blob" | awk 'NR == 1 && $0 != "---" { exit } { print } NR > 1 && $0 == "---" { exit }'
+            # 途中で読むのをやめると、書き終えていない git show が SIGPIPE で落ち、pipefail で job が落ちる。
+            git show "$blob" | awk 'NR == 1 && $0 != "---" { done = 1 } !done { print } NR > 1 && $0 == "---" { done = 1 }'
           }
           git grep -l -e '^---$' "$BEFORE" -- '*.md' > "$RUNNER_TEMP/ruled.txt"
           n=0
