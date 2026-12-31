@@ -15,6 +15,33 @@ on:
     branches:
       - 'release/**'
       - 'hotfix/**'
+    paths:
+      - '**/*.go'
+      - '**/*.tf'
+      - '**/*.hcl'
+      - '**/*.tftpl'
+      - '**/*.rego'
+      - '**/*.yaml'
+      - '**/*.yml'
+      - '**/*.json'
+      - '**/*.jsonl'
+      - '**/*.toml'
+      - '**/*.mk'
+      - '**/*.sh'
+      - '**/*.js'
+      - '**/*.txtar'
+      - '**/*.txt'
+      - '**/*.rules'
+      - '**/*.in'
+      - '**/*.conf'
+      - '**/*.mod'
+      - '**/*.sum'
+      - '**/*.lock'
+      - '**/*.properties'
+      - '**/*.state'
+      - '**/*.hex'
+      - '**/Dockerfile'
+      - '**/Makefile'
   # check-triggers:end
   workflow_dispatch:
   workflow_call:

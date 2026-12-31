@@ -190,7 +190,7 @@ gate が呼ぶ検査の一覧は `checks.json` が持ちます。群に分ける
 
 | 群 | 検査（`checks.json` の `name`） |
 | --- | --- |
-| 検査の設定と定義 | `repo-lint`（部分は `actions-lint`・`docker-lint`・`egress-check`・`pin-actions-check`・`pin-images-check`・`pin-runners-check`・`repo-settings-check`・`md-lint`・`hygiene`・`tidy-check`）、`commitlint`、`zizmor` |
+| 検査の設定と定義 | `repo-lint`（部分は `actions-lint`・`check-decl-lint`・`docker-lint`・`egress-check`・`pin-actions-check`・`pin-images-check`・`pin-runners-check`・`repo-settings-check`・`md-lint`・`doc-refs-lint`・`hygiene`・`tidy-check`）、`commitlint`、`zizmor` |
 | 宣言と実体のずれ | `cooldown`、`aws-cli-signature`、`versions-check` |
 | サンプルの除去 | `sample-remove-check`、`sample-remove-tree`・`removed-tree-verify`（`select` が `removal`）、`sample-remove-scan`・`removed-tree-rest`（`select` が `removal-tool`） <!-- remover:line --> |
 | コードと構成 | `secret-scan`、`go-lint`、`go-test`、`terraform-gates`、`iac-scan`、`trivy-config` |

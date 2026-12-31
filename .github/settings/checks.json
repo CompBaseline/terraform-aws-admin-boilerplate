@@ -9,6 +9,19 @@
       "parts": [
         {
           "name": "actions-lint",
+          "paths": [
+            ".github/**",
+            "Makefile",
+            ".makefiles/**",
+            "mise.toml",
+            "mise.lock",
+            "**/*.sh",
+            "docker-compose.yaml",
+            "scripts/**"
+          ]
+        },
+        {
+          "name": "check-decl-lint",
           "paths": []
         },
         {
@@ -120,6 +133,27 @@
         },
         {
           "name": "md-lint",
+          "paths": [
+            "**/*.md",
+            ".markdownlint-cli2.yaml",
+            ".agents/doc-pair/**",
+            ".github/workflows/repo-lint.yaml",
+            ".github/settings/checks.json",
+            ".github/actions/**",
+            "Makefile",
+            ".makefiles/**",
+            "mise.toml",
+            "mise.lock",
+            "docker/tools/node/**",
+            "scripts/lint/adr-lint/**",
+            "scripts/lint/doc-pair-lint/**",
+            "scripts/lib/**",
+            "scripts/go.mod",
+            "scripts/go.sum"
+          ]
+        },
+        {
+          "name": "doc-refs-lint",
           "paths": []
         },
         {
@@ -1268,7 +1302,34 @@
     {
       "name": "sonarcloud",
       "workflow": "sonarcloud.yaml",
-      "paths": [],
+      "paths": [
+        "**/*.go",
+        "**/*.tf",
+        "**/*.hcl",
+        "**/*.tftpl",
+        "**/*.rego",
+        "**/*.yaml",
+        "**/*.yml",
+        "**/*.json",
+        "**/*.jsonl",
+        "**/*.toml",
+        "**/*.mk",
+        "**/*.sh",
+        "**/*.js",
+        "**/*.txtar",
+        "**/*.txt",
+        "**/*.rules",
+        "**/*.in",
+        "**/*.conf",
+        "**/*.mod",
+        "**/*.sum",
+        "**/*.lock",
+        "**/*.properties",
+        "**/*.state",
+        "**/*.hex",
+        "**/Dockerfile",
+        "**/Makefile"
+      ],
       "scope": "tree",
       "required": false,
       "removable": "make setup-remove-licensed が外す（SonarQube Cloud を使わないリポジトリ）"

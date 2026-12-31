@@ -188,7 +188,7 @@ a rerun clears it and it does not change the verdict. The exceptions are the row
 
 | Group | Checks (`name` in `checks.json`) |
 | --- | --- |
-| Check configuration and definitions | `repo-lint` (parts: `actions-lint`, `docker-lint`, `egress-check`, `pin-actions-check`, `pin-images-check`, `pin-runners-check`, `repo-settings-check`, `md-lint`, `hygiene`, `tidy-check`), `commitlint`, `zizmor` |
+| Check configuration and definitions | `repo-lint` (parts: `actions-lint`, `check-decl-lint`, `docker-lint`, `egress-check`, `pin-actions-check`, `pin-images-check`, `pin-runners-check`, `repo-settings-check`, `md-lint`, `doc-refs-lint`, `hygiene`, `tidy-check`), `commitlint`, `zizmor` |
 | Drift between declaration and implementation | `cooldown`, `aws-cli-signature`, `versions-check` |
 | Sample removal | `sample-remove-check`, and `sample-remove-tree`, `removed-tree-verify` (`select` is `removal`), `sample-remove-scan`, `removed-tree-rest` (`select` is `removal-tool`) <!-- remover:line --> |
 | Code and configuration | `secret-scan`, `go-lint`, `go-test`, `terraform-gates`, `iac-scan`, `trivy-config` |
