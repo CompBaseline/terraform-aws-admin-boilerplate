@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -154,7 +155,7 @@ func planGlobs(repo string, c checksdecl.Check) ([]string, error) {
 	if err != nil {
 		return nil, xerrors.Join(errUnreadable, err)
 	}
-	raw, err := os.ReadFile(filepath.Join(repo, bootstrapclose.DeclFile))
+	raw, err := fs.ReadFile(os.DirFS(repo), bootstrapclose.DeclFile)
 	if err != nil {
 		return nil, xerrors.Join(errUnreadable, err)
 	}
@@ -183,9 +184,12 @@ func planGlobs(repo string, c checksdecl.Check) ([]string, error) {
 }
 
 // treeGlobs は、Terraform の木を読む拡張子の glob を、木の宣言の順に返します。
-func treeGlobs() []string {
+func treeGlobs() []string { return extGlobs(checksdecl.TerraformTrees()) }
+
+// extGlobs は、木 trees を読む拡張子の glob を、木の順に返します。
+func extGlobs(trees []checksdecl.TerraformTree) []string {
 	var out []string
-	for _, t := range checksdecl.TerraformTrees() {
+	for _, t := range trees {
 		for _, e := range t.Exts {
 			out = append(out, t.Glob(e))
 		}
@@ -197,12 +201,7 @@ func treeGlobs() []string {
 // 読まない md であること、当たるファイルの無い glob が無いこと、md が検査の入力になる形で置かれていないことを見る。
 func treeFindings(repo string, tracked []string) []string {
 	trees := checksdecl.InputTrees()
-	var globs []string
-	for _, t := range trees {
-		for _, e := range t.Exts {
-			globs = append(globs, t.Glob(e))
-		}
-	}
+	globs := extGlobs(trees)
 	hit := map[string]bool{}
 	var out []string
 	for _, f := range tracked {

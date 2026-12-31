@@ -29,7 +29,7 @@ var Excluded = map[string]string{
 	"removed-tree-verify": byItself,
 	"removed-tree-rest":   byItself,
 	"terraform-gates":     byTreeBefore + "。書式だけは sample-remove-check が取り除いた後の木で持つ",
-	"infra-code-gate":     "sample-remove-scan の folded-language-tree が取り除いた後の木で持つ",
+	"infra-code-gate":     "sample-remove-scan の、文書の言語を選んで取り除いた木の job が持つ",
 	"iac-scan":            byTreeBefore,
 	"trivy-config":        byTreeBefore,
 	"zizmor":              "結果を SARIF で既定ブランチの code scanning へ送る。取り除いた後の木の結果は送れず、送る workflow を木の検査から呼ぶことを required-check-lint が拒む",

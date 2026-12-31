@@ -265,6 +265,14 @@ func Test_treeGlobs(t *testing.T) {
 	})
 }
 
+func Test_extGlobs(t *testing.T) {
+	t.Parallel()
+
+	got := extGlobs([]checksdecl.TerraformTree{{Dir: "a", Exts: []string{"x", "y"}}, {Dir: "b", Exts: []string{"x"}}})
+	assert.Equal(t, []string{"a/**/*.x", "a/**/*.y", "b/**/*.x"}, got)
+	assert.Empty(t, extGlobs(nil))
+}
+
 func Test_treeFindings(t *testing.T) {
 	t.Parallel()
 

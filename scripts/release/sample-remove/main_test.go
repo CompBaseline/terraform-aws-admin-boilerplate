@@ -854,6 +854,26 @@ func Test_keptPaths(t *testing.T) {
 	})
 }
 
+func Test_keptParts(t *testing.T) {
+	t.Parallel()
+	ds := []domain{{paths: []string{"lib/a"}}}
+
+	t.Run("消えるパスが無い部分は、そのまま返す", func(t *testing.T) {
+		t.Parallel()
+		parts := []checksdecl.Part{{Name: "p", Paths: []string{"b/**"}}, {Name: "q", Paths: []string{}}}
+		got, dropped, err := keptParts(checksdecl.Check{Name: "y", Parts: parts}, ds)
+		require.NoError(t, err)
+		assert.False(t, dropped)
+		assert.Equal(t, parts, got)
+	})
+
+	t.Run("消えるパスだけの部分は errEmptiedPaths", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := keptParts(checksdecl.Check{Name: "y", Parts: []checksdecl.Part{{Name: "p", Paths: []string{"lib/a/**"}}}}, ds)
+		require.ErrorIs(t, err, errEmptiedPaths)
+	})
+}
+
 func Test_keptChecks(t *testing.T) {
 	t.Parallel()
 	ds := []domain{{paths: []string{"lib/a"}}}

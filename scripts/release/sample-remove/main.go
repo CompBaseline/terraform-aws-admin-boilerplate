@@ -892,20 +892,30 @@ func keptChecks(checks []checksdecl.Check, drop map[string]bool, ds []domain) (k
 			}
 			c.Paths, dropped = paths, true
 		}
-		c.Parts = slices.Clone(c.Parts)
-		for i, part := range c.Parts {
-			paths := keptPaths(part.Paths, ds)
-			if len(paths) == len(part.Paths) {
-				continue
-			}
-			if len(paths) == 0 {
-				return nil, false, xerrors.Wrap(errEmptiedPaths, checksdecl.PartRef(c.Name, part.Name))
-			}
-			c.Parts[i].Paths, dropped = paths, true
+		parts, partDropped, err := keptParts(c, ds)
+		if err != nil {
+			return nil, false, err
 		}
+		c.Parts, dropped = parts, dropped || partDropped
 		kept = append(kept, c)
 	}
 	return kept, dropped, nil
+}
+
+// keptParts は、検査 c の部分を、paths から ds が消すパスを落として返します。dropped と誤りは [keptChecks] と同じ。
+func keptParts(c checksdecl.Check, ds []domain) (parts []checksdecl.Part, dropped bool, err error) {
+	parts = slices.Clone(c.Parts)
+	for i, part := range parts {
+		paths := keptPaths(part.Paths, ds)
+		if len(paths) == len(part.Paths) {
+			continue
+		}
+		if len(paths) == 0 {
+			return nil, false, xerrors.Wrap(errEmptiedPaths, checksdecl.PartRef(c.Name, part.Name))
+		}
+		parts[i].Paths, dropped = paths, true
+	}
+	return parts, dropped, nil
 }
 
 // keptPaths は、paths のうち、ds が消すパスかその下だけを指すもの（末尾の `/**` を除いて比べる）を除いて返します。
