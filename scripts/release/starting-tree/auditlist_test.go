@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"maps"
 	"slices"
 	"strings"
@@ -13,86 +14,22 @@ import (
 )
 
 // auditDecl は、完成の木の Policy の宣言の、log-archive の監査の配線の行。
-const auditDecl = `    "ops_ledger": {
-      "root": "env-log-archive"
-    },
-    "workload_roots": {
-      "log-archive-workload": {
-        "resource_policies": [
-          {"target": "module.ops_notification.module.kms.aws_kms_key.this", "policy": "p1"},
-          {"target": "module.audit_evidence.module.archive.aws_s3_bucket.this", "policy": "p2"},
-          {"target": "module.audit_evidence.module.config_landing[0].aws_s3_bucket.this", "policy": "p3"},
-          {"target": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this", "policy": "p4"},
-          {"target": "module.audit_evidence.module.archive_key.aws_kms_key.this", "policy": "p5"},
-          {"target": "module.audit_evidence.module.access_log_key.aws_kms_key.this", "policy": "p6"},
-          {"target": "module.ops_ledger.module.ledger.aws_s3_bucket.this", "policy": "p7"},
-          {"target": "module.ops_ledger.module.ledger_key.aws_kms_key.this", "policy": "p8"},
-          {"target": "module.ops_ledger.module.access_log_key.aws_kms_key.this", "policy": "p9"},
-          {"target": "module.ops_ledger.module.local_ledger[0].aws_s3_bucket.this", "policy": "p10"},
-          {"target": "module.ops_ledger.module.local_ledger_key[0].aws_kms_key.this", "policy": "p11"}
-        ]
-      }
-    },
-    "audit_evidence_reader": {
-      "optional_roots": []
-    },
-    "guardduty_wiring": {
-      "source_arns": [
-        "arn:aws:guardduty:ap-northeast-1:security:detector/0123456789abcdef0123456789abcdef"
-      ]
-    },
-`
+//
+//go:embed testdata/audit-decl.txt
+var auditDecl string
 
-const auditMain = `locals {
-  account_ids = {}
-}
+//go:embed testdata/audit-main.txt
+var auditMain string
 
-locals {
-  retired = []
-  # finding のアカウント。
-  guardduty_finding_account_ids = []
+//go:embed testdata/audit-wiring-runs.txt
+var auditWiringRuns string
 
-  audit_evidence_writers = {
-    config_source_accounts = []
-    # detector の ID。
-    guardduty = {
-      account_id = "a"
-      detectors = {
-        "ap-northeast-1" = "0123456789abcdef0123456789abcdef"
-      }
-    }
-  }
-}
+//go:embed testdata/ledger-override.txt
+var ledgerOverrideText string
 
-module "audit_evidence" {
-  source  = "../../usecases/audit-evidence"
-  writers = local.audit_evidence_writers
-  # 読む role は security が作る。
-  audit_reader_account_id = "s"
-}
-
-resource "aws_sns_topic" "t" {}
-
-module "account_baseline" {
-  source = "../../usecases/account-baseline"
-}
-
-locals {
-  ops_envs      = []
-  ops_role_arns = {}
-}
-
-module "ops_ledger" {
-  source = "../../usecases/ops-ledger"
-}
-`
-
-const ledgerOverrideText = `# 台帳は別のテストが見る。
-override_module {
-  target = module.ops_ledger
-}
-
-`
+// findingRun は、identity root の、workload root の受けの字面と照らすテスト。
+const findingRun = "run \"guardduty_finding_accounts_match_workload_root\" {\n  assert {\n    condition = length(file(\"../main.tf\")) > 0 && local.guardduty_finding_account_ids == toset([for id in local.account_ids : id])\n  }\n\n" +
+	"  assert {\n    condition = data.aws_ssm_parameter.account_ids.name == \"a\"\n  }\n}\n"
 
 // auditFixture は、完成の木の log-archive の workload root のうち、監査の配線を持つファイル。
 func auditFixture() map[string]string {
@@ -113,23 +50,8 @@ func auditFixture() map[string]string {
 			override("module.ops_ledger.module.local_ledger[0].aws_s3_bucket.this") +
 			override("module.ops_ledger.module.local_ledger_key[0].aws_kms_key.this") +
 			"run \"policy_input\" {\n  command = plan\n}\n",
-		ledgerWiring: "mock_provider \"aws\" {}\n\n" + ledgerOverrideText + `run "audit_evidence_writers" {
-  assert {
-    condition = local.audit_evidence_writers.config_source_accounts == []
-  }
-
-  # detector の組。
-  assert {
-    condition = local.audit_evidence_writers.guardduty.account_id == "a"
-  }
-}
-
-run "guardduty_finding_accounts_are_shared_accounts_without_retired" {}
-
-run "guardduty_writer_reaches_audit_evidence" {}
-
-run "last" {}
-`,
+		ledgerIdentityTest: findingRun,
+		ledgerWiring:       "mock_provider \"aws\" {}\n\n" + ledgerOverrideText + auditWiringRuns,
 	}
 
 	for _, name := range []string{"wiring_account", "finops_wiring", "boundary_match", "account_baseline_wiring"} {
@@ -340,6 +262,57 @@ func Test_auditGroup_torn(t *testing.T) {
 	}
 }
 
+func Test_auditGroup_withholdPolicy(t *testing.T) {
+	t.Parallel()
+
+	src := completeFiles()[policyDeclFile]
+	got, err := ledgerGroup.withholdPolicy(src)
+	require.NoError(t, err)
+	assert.Contains(t, got, `"unplaced": true`)
+	assert.NotContains(t, got, "module.ops_ledger.")
+
+	_, err = ledgerGroup.withholdPolicy(got)
+	require.ErrorIs(t, err, errShape)
+}
+
+func Test_auditGroup_restorePolicy(t *testing.T) {
+	t.Parallel()
+
+	src := completeFiles()[policyDeclFile]
+	off, err := ledgerGroup.withholdPolicy(src)
+	require.NoError(t, err)
+
+	got, err := ledgerGroup.restorePolicy(off, src)
+	require.NoError(t, err)
+	assert.Equal(t, src, got)
+
+	_, err = ledgerGroup.restorePolicy(src, src)
+	require.ErrorIs(t, err, errShape)
+}
+
+func Test_auditGroup_tornDecls(t *testing.T) {
+	t.Parallel()
+
+	files := completeFiles()
+	got, err := ledgerGroup.tornDecls(opened(t, files), true)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	got, err = ledgerGroup.tornDecls(opened(t, files), false)
+	require.NoError(t, err)
+	assert.Contains(t, got, ledgerGroup.differs(policyDeclFile))
+	assert.Contains(t, got, ledgerGroup.differs(releaseChecksFile))
+
+	files[releaseChecksFile] = "{"
+	_, err = ledgerGroup.tornDecls(opened(t, files), true)
+	require.ErrorIs(t, err, errShape)
+}
+
+func Test_auditGroup_differs(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "f の、x の分が、env/log-archive/main.tf と食い違っています", auditGroup{name: "x "}.differs("f"))
+}
+
 func Test_auditGroup_changed(t *testing.T) {
 	t.Parallel()
 
@@ -358,7 +331,7 @@ func Test_withholdAudit(t *testing.T) {
 		assert.True(t, tr.removed[ledgerGroup.files[0]])
 
 		for file := range tr.edits {
-			if file != policyDeclFile {
+			if file != policyDeclFile && file != releaseChecksFile {
 				assert.NotContains(t, tr.edits[file], "ops_ledger", file)
 			}
 		}
@@ -477,6 +450,7 @@ func Test_heldGroups(t *testing.T) {
 	got, added, err = heldGroups(tr, "", []string{"log-archive"})
 	require.NoError(t, err)
 	assert.Equal(t, groupNames(auditGroups), groupNames(got))
+	assert.Empty(t, added)
 
 	require.NoError(t, restoreAudit(tr, complete, []auditGroup{findingGroup, readerGroup}))
 	require.NoError(t, tr.write())

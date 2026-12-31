@@ -68,20 +68,7 @@ func runPlaced(root, env, base, last string, exe runner, w io.Writer) error {
 // identity root の段3 で違う値はその期待値と、ほかの宣言は、直前の木 before に env の項目を足した形と同じはずです。
 func placedDifferences(complete, before, after tree, env string) []string {
 	gate := workflowDir + "deploy-gate-" + env + ".yaml"
-
-	var want []string
-
-	for f := range complete {
-		if strings.HasPrefix(f, "env/"+env+"/") {
-			want = append(want, f)
-		}
-	}
-
-	for _, k := range goneWorkflows {
-		if f := workflowDir + k + "-" + env + ".yaml"; f != gate {
-			want = append(want, f)
-		}
-	}
+	want := placedFiles(complete, env, gate)
 
 	// 監査の証跡の書き手・読み手と運用の台帳は、log-archive を置いた後の段が足す。
 	var withheld map[string][]string
@@ -94,6 +81,11 @@ func placedDifferences(complete, before, after tree, env string) []string {
 	out := append(sameSet("段3 が足すファイル", want, added), sameSet("段3 が消すファイル", nil, gone)...)
 
 	changed := append(slices.Clone(placedChanged), gate)
+	if env == logArchive {
+		changed = append(changed, releaseFile)
+		out = append(out, uncalledFindings(before, after)...)
+	}
+
 	out = append(out, sameSet("段3 が変えるファイル", changed, slices.DeleteFunc(slices.Clone(touched), func(f string) bool { return slices.Contains(placedRegenerated, f) }))...)
 
 	root := identityRoot(env)
@@ -127,6 +119,25 @@ func placedDifferences(complete, before, after tree, env string) []string {
 	return out
 }
 
+// placedFiles は、完成の木 complete の、env の2つの root のファイルと、gate のほかの env の workflow です。
+func placedFiles(complete tree, env, gate string) []string {
+	var out []string
+
+	for f := range complete {
+		if strings.HasPrefix(f, "env/"+env+"/") {
+			out = append(out, f)
+		}
+	}
+
+	for _, k := range goneWorkflows {
+		if f := workflowDir + k + "-" + env + ".yaml"; f != gate {
+			out = append(out, f)
+		}
+	}
+
+	return out
+}
+
 // placedRoot は、env の identity root のうち、段3 が完成の木から変えるファイルを照らします。
 func placedRoot(complete, after tree, env string) []string {
 	root := identityRoot(env)
@@ -140,6 +151,11 @@ func placedRoot(complete, after tree, env string) []string {
 			return stagedTest(src, complete[identityRoot(patternEnv)+identityTest], env)
 		},
 		root + identityInput: func(src string) (string, error) { return stagedInput(src, env) },
+	}
+
+	// 外したものごと、vaultFindings が照らす。
+	if env == logArchive {
+		delete(expected, root+identityTest)
 	}
 
 	var out []string

@@ -373,20 +373,21 @@ func allowForget(src, expected, env string) (string, error) {
 		return "", xerrors.Wrapf(errShape, "%s に、保護の対象の resource がありません", bootstrappingPlanFile)
 	}
 
-	where := []string{"policy_plan", "stateful_protection", "allow"}
+	rowsPath := []string{"policy_plan", "stateful_protection", "allow", realPlanRoot}
+	allowPath := rowsPath[:len(rowsPath)-1]
 
-	kids, _, err := children(src, where...)
+	kids, _, err := children(src, allowPath...)
 	if err != nil {
 		return "", err
 	}
 
 	if !slices.ContainsFunc(kids, func(k span) bool { return k.key == realPlanRoot }) {
-		if src, err = addItems(src, []string{fmt.Sprintf("%q: []", realPlanRoot)}, where...); err != nil {
+		if src, err = addItems(src, []string{fmt.Sprintf("%q: []", realPlanRoot)}, allowPath...); err != nil {
 			return "", err
 		}
 	}
 
-	return addItems(src, rows, append(where, realPlanRoot)...)
+	return addItems(src, rows, rowsPath...)
 }
 
 // exemptPreview は、Prod のアカウントを閉じると予告を通らずに Prod へ届く文を、宣言に足します。
@@ -396,7 +397,7 @@ func exemptPreview(src, env string, issue int) (string, error) {
 	for _, policy := range []string{"deny-enable-region", "deny-bootstrap-role"} {
 		row, err := jsonRow([][2]any{
 			{"policy", policy}, {"statement", closingStatements[policy]},
-			{"reason", fmt.Sprintf("%s の立ち上げを閉じる。閉じたアカウントだけに届く文なので、NonProd で予告できない", env)}, {"issue", issue},
+			{"reason", env + " の立ち上げを閉じる。閉じたアカウントだけに届く文なので、NonProd で予告できない"}, {"issue", issue},
 		})
 		if err != nil {
 			return "", err

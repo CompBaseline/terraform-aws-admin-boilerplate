@@ -23,8 +23,10 @@ on:
       - 'docs/setup/scripts/check-plan.expected'
       - 'env/admin'
       - 'env/admin/**'
-      - 'env/log-archive'
-      - 'env/log-archive/**'
+      - 'env/*/main.tf'
+      - 'env/*/outputs.tf'
+      - 'env/*/tests'
+      - 'env/*/tests/**'
       - 'env/*/identity/main.tf'
       - 'env/*/identity/imports.tf'
       - 'env/*/identity/tests'
@@ -895,14 +897,14 @@ jobs:
           git add -A
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before the stage'
           if [ -n "$WIRE" ]; then
-            detectors=()
+            detectors=""
             if [ "$WIRE" = config ]; then
               # 完成の木と同じ ID では、渡した ID が書かれたかが見えない。
               mkdir -p tmp
               jq -er '.policy_plan.guardduty_wiring.source_arns[] | split(":")[3]' conftest/plan/decl.json | awk '{ printf "\"%s\" = \"%032x\"\n", $1, NR }' > tmp/detectors.txt
-              detectors=(DETECTORS_FILE=tmp/detectors.txt)
+              detectors=tmp/detectors.txt
             fi
-            make setup-audit-tree STEP="$WIRE" CONFIRMED=1 "${detectors[@]}" RUNNER_MODE=host
+            make setup-audit-tree STEP="$WIRE" CONFIRMED=1 DETECTORS_FILE="$detectors" RUNNER_MODE=host
             git add -A
             # 両方が完成の木の ID のままでも、互いには一致する。
             if [ "$WIRE" = config ]; then
@@ -922,9 +924,9 @@ jobs:
           TARGET: ${{ matrix.env }}
         run: |
           # 最初の env の段1 には、確かめることが無い。
-          confirmed=(CONFIRMED=1)
-          if [ "$TARGET" = log-archive ]; then confirmed=(); fi
-          make setup-member-tree ENV="$TARGET" STAGE=1 "${confirmed[@]}" RUNNER_MODE=host
+          confirmed=1
+          if [ "$TARGET" = log-archive ]; then confirmed=""; fi
+          make setup-member-tree ENV="$TARGET" STAGE=1 CONFIRMED="$confirmed" RUNNER_MODE=host
           want=$(printf '%s\n' \
             '--- a/docs/setup/scripts/check-plan.expected' \
             '+++ b/docs/setup/scripts/check-plan.expected' \
@@ -1045,9 +1047,9 @@ jobs:
           git add -A
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before stage 4'
           # 予告を通らない文の宣言は、prd だけに在る。
-          issue=()
-          if [ "$TARGET" = prd ]; then issue=(ISSUE=1); fi
-          make setup-member-tree ENV="$TARGET" STAGE=4 CONFIRMED=1 "${issue[@]}" RUNNER_MODE=host
+          issue=""
+          if [ "$TARGET" = prd ]; then issue=1; fi
+          make setup-member-tree ENV="$TARGET" STAGE=4 CONFIRMED=1 ISSUE="$issue" RUNNER_MODE=host
           git add -A
           want=$({
             printf 'D\t%s\n' \
@@ -1095,6 +1097,7 @@ jobs:
           if [ "$TARGET" = prd ]; then
             # 残りは、運用の台帳と完成の木の記録だけ。
             want=$(printf '%s\n' \
+              .github/settings/release-checks.json \
               .github/starting-tree.json \
               conftest/plan/decl.json \
               env/admin/identity/main.tf \
@@ -1380,14 +1383,14 @@ jobs:
           git add -A
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before the stage'
           if [ -n "$WIRE" ]; then
-            detectors=()
+            detectors=""
             if [ "$WIRE" = config ]; then
               # 完成の木と同じ ID では、渡した ID が書かれたかが見えない。
               mkdir -p tmp
               jq -er '.policy_plan.guardduty_wiring.source_arns[] | split(":")[3]' conftest/plan/decl.json | awk '{ printf "\"%s\" = \"%032x\"\n", $1, NR }' > tmp/detectors.txt
-              detectors=(DETECTORS_FILE=tmp/detectors.txt)
+              detectors=tmp/detectors.txt
             fi
-            make setup-audit-tree STEP="$WIRE" CONFIRMED=1 "${detectors[@]}" RUNNER_MODE=host
+            make setup-audit-tree STEP="$WIRE" CONFIRMED=1 DETECTORS_FILE="$detectors" RUNNER_MODE=host
             git add -A
             git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after the audit wiring'
           fi
@@ -1400,9 +1403,9 @@ jobs:
           TARGET: ${{ matrix.env }}
         run: |
           # 最初の env の段1 には、確かめることが無い。
-          confirmed=(CONFIRMED=1)
-          if [ "$TARGET" = log-archive ]; then confirmed=(); fi
-          make setup-member-tree ENV="$TARGET" STAGE=1 "${confirmed[@]}" RUNNER_MODE=host
+          confirmed=1
+          if [ "$TARGET" = log-archive ]; then confirmed=""; fi
+          make setup-member-tree ENV="$TARGET" STAGE=1 CONFIRMED="$confirmed" RUNNER_MODE=host
           want=$(printf '%s\n' \
             '--- a/docs/setup/scripts/check-plan.expected' \
             '+++ b/docs/setup/scripts/check-plan.expected' \
@@ -1466,9 +1469,9 @@ jobs:
           git add -A
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before stage 4'
           # 予告を通らない文の宣言は、prd だけに在る。
-          issue=()
-          if [ "$TARGET" = prd ]; then issue=(ISSUE=1); fi
-          make setup-member-tree ENV="$TARGET" STAGE=4 CONFIRMED=1 "${issue[@]}" RUNNER_MODE=host
+          issue=""
+          if [ "$TARGET" = prd ]; then issue=1; fi
+          make setup-member-tree ENV="$TARGET" STAGE=4 CONFIRMED=1 ISSUE="$issue" RUNNER_MODE=host
           git add -A
         shell: bash
 
@@ -1486,8 +1489,8 @@ jobs:
           for n in $namespaces; do flags+=(--namespace "$n"); done
           # $1 の宣言で掛け、手放しの行を名指す拒否の address を1行ずつ出す。
           refused() {
-            local rc=0
-            conftest test --combine --no-color -o json --policy conftest/plan "${flags[@]}" --data "$1" --data conftest/hcl/layer/decl.json "$in" > "$RUNNER_TEMP/release/result.json" || rc=$?
+            local decl=$1 rc=0
+            conftest test --combine --no-color -o json --policy conftest/plan "${flags[@]}" --data "$decl" --data conftest/hcl/layer/decl.json "$in" > "$RUNNER_TEMP/release/result.json" || rc=$?
             # 規則の無い名前空間は、件数が0で返り、誤りにならない。
             if [ "$rc" -gt 1 ] || ! jq -e --arg n "$namespaces" '[.[] | select(.successes + (.failures | length) > 0) | .namespace] | sort == ($n | split(" ") | sort)' "$RUNNER_TEMP/release/result.json" > /dev/null; then echo "::error::掛けていない Policy が在ります（conftest の終了コード ${rc}）" >&2; return 1; fi
             jq -r --slurpfile i "$in" '[.[].failures[]?.msg] as $m | $i[0].resource_changes[].address as $a | select(any($m[]; contains($a))) | $a' "$RUNNER_TEMP/release/result.json" | sort

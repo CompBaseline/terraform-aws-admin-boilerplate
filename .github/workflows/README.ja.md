@@ -166,7 +166,7 @@ check-run を、昇格が待つ `line-gate` の context に混ぜないためで
 `starting-tree.yaml` は、その木を作り、検査を掛ける。宣言と文書の検査と Go のテスト、残る root の `terraform validate`・`terraform test`・TFLint と
 Security の道具、Policy Test である。完成の木でなければ作るものが無いので、各 job はそう述べて残りを省く。
 `make setup-starting-tree` はサンプルが残る木では止まるので、そういう木ではこの workflow が、止まることを確かめ、同じ木を `make starting-tree-placed`（`KEEP` は空）で作る。 <!-- sample:line -->
-`sample-remove-scan.yaml` の job `folded-language-tree` は、すべてを取り除いた木で `make setup-starting-tree` を走らせる。その木で、module の引数の組が違う `log-archive`・`security`・`dev` の段1 と段2 も、`security` と `dev` の前に要る監査の配線を足して作り、`dev` は段3 も作る。 <!-- doc-language:line -->
+`sample-remove-scan.yaml` の job `folded-language-tree` は、すべてを取り除いた木で `make setup-starting-tree` を走らせる。その木で、module の引数の組が違う `log-archive`・`security`・`dev` の段1 と段2 も、`security` と `dev` の前に要る監査の配線を足して作り、`dev` は段3 も作る。運用の台帳の復旧の間は、どれも作らない。 <!-- doc-language:line -->
 
 `repo-lint` の部分 `starting-tree-check` は、線に入るどの Pull Request でも走る。一時ディレクトリで木を作り、残るべきものの一覧と
 照らす。道具と一覧はコードも宣言も共有しないので、外し過ぎが期待も一緒に縮めることはない。
@@ -196,9 +196,9 @@ Rego のテストは、軽い行と段1 の `log-archive` を除くすべての�
 `starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが5つある。
 
 - **Pull Request では、すべての木を見ない。** 段1 から段3 で止めた木の検査だけ、または `security`・`dev`・`stg` だけに出る誤りは、そこでは通る（段ごとに変えるものは、段5 へ進む途中で照らす）。軽い行では、Go のテストか Policy だけが見つける誤りは、すべての行を走らせても通る。この workflow が走った Pull Request を merge する前と、リリースのタグの前に、最後の head で `gh workflow run starting-tree.yaml --ref <branch>` を1回起動し、その run（`event` が `workflow_dispatch` で、`headSha` がその head のもの）が成功するまで先へ進まない。`--ref` はこのリポジトリの ref を名指すので、fork からの Pull Request では、変更を読んだ後に、その head をここへブランチとして push する。この条件は、完成の木のものである。開始の木と、立ち上げの途中の木では、木を作って検査する step を飛ばして run が成功するので、成功しても木については何も分からない。そこでは起動せず、Pull Request のほかの検査に頼る
-- **運用の台帳の復旧の間は、何も確かめない。** 台帳を鍵の確認前の形へ戻している間（[`ops-ledger.md`](../../docs/setup/ops-ledger.md) の 4）は、開始の木を作れないので、これと `sample-remove-scan.yaml` の同じ step は、知らせを出して成功し、木を作らない。元へ戻した後に走らせる
+- **運用の台帳の復旧の間は、何も確かめない。** 台帳を鍵の確認前の形へ戻している間（[`ops-ledger.md`](../../docs/setup/ops-ledger.md) の 4）は、開始の木を作れないので、これは、知らせを出して成功し、木を作らない。元へ戻した後に走らせる
 - **merge を止めない。** これが走った Pull Request は、最後の head で完了して成功するまで merge しない。`make ci-verdict` はこれを読まないので、別に見る
-- **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`conftest/plan/decl.json` の実物の値を読む Rego のテストも同じで、そこでは通り、次にこれが走ったときに落ちる。段が完成の木から写し、`checks.json` に無いファイル（env ごとの workflow、`admin` と `log-archive` のほかの workload root、`conftest/plan/decl.json`、ruleset、`branches.json`、`environments.json`、`egress.toml`）の変更も同じである。道具の知らない形なら、道具は何も書かずに止まる。ただし ruleset はそのまま写すので、生成物の作り直しで初めて落ちる。`workflow_dispatch` なら、どの ref でも走らせられる
+- **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`conftest/plan/decl.json` の実物の値を読む Rego のテストも同じで、そこでは通り、次にこれが走ったときに落ちる。段が完成の木から写し、`checks.json` に無いファイル（env ごとの workflow、workload root の `main.tf`・`outputs.tf`・テストのほかのファイル、`conftest/plan/decl.json`、ruleset、`branches.json`、`environments.json`、`release-checks.json`、`egress.toml`）の変更も同じである。道具の知らない形なら、道具は何も書かずに止まる。ただし ruleset はそのまま写すので、生成物の作り直しで初めて落ちる。`workflow_dispatch` なら、どの ref でも走らせられる
 - **値を入れていない開始の木では、Rego のテストを走らせない。** 走るのは、値を入れた開始の木と、値の無い完成の木である
 
 ### デプロイブランチへの経路

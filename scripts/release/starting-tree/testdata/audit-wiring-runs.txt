@@ -1,0 +1,16 @@
+run "audit_evidence_writers" {
+  assert {
+    condition = local.audit_evidence_writers.config_source_accounts == []
+  }
+
+  # detector の組。
+  assert {
+    condition = local.audit_evidence_writers.guardduty.account_id == "a"
+  }
+}
+
+run "guardduty_finding_accounts_are_shared_accounts_without_retired" {}
+
+run "guardduty_writer_reaches_audit_evidence" {}
+
+run "last" {}

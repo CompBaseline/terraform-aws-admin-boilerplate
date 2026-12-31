@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -23,27 +24,9 @@ const override = "override_data {\n  target = data.aws_ssm_parameter.account_ids
 const sampleDetector = "0123456789abcdef0123456789abcdef"
 
 // sampleVault は、完成の木の log-archive の workload root のうち、監査の配線の値です。
-const sampleVault = `locals {
-  guardduty_finding_account_ids = []
-  audit_evidence_writers = {
-    guardduty = {
-      account_id = local.account_ids["security"]
-      detectors = {
-        "us-east-1" = "` + sampleDetector + `"
-      }
-    }
-  }
-}
-
-module "audit_evidence" {
-  source                  = "../../usecases/audit-evidence"
-  audit_reader_account_id = local.account_ids["security"]
-}
-
-module "ops_ledger" {
-  source = "../../usecases/ops-ledger"
-}
-`
+//
+//go:embed testdata/sample-vault.txt
+var sampleVault string
 
 // sampleAudit は、完成の木の Policy の宣言の、監査の配線の行を plan に足します。
 func sampleAudit(plan map[string]any) map[string]any {
@@ -132,6 +115,7 @@ func (s *sampler) files() {
 	s.out = tree{
 		"README.md":                 "x\n",
 		"usecases/finops/main.tf":   "x\n",
+		releaseFile:                 "{\"usecases\": {\"ops-ledger\": {}}}\n",
 		rulesetDir + "release.json": "{}\n",
 		rulesetDir + "hotfix.json":  "{}\n",
 		identityFile: "module \"a\" {\n  source = \"../../../usecases/state-backend\"\n}\n\nmodule \"b\" {\n  source = \"../../../usecases/deployment-identity\"\n}\n\n" +
@@ -153,6 +137,7 @@ func (s *sampler) files() {
 		s.out[recordFile] = sampleRecord
 	} else {
 		s.out[goneTests[0]] = "run \"x\" {}\n"
+		s.out["env/log-archive/identity"+identityTest] = findingText
 	}
 
 	var kinds strings.Builder

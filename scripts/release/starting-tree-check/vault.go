@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -15,7 +17,7 @@ const (
 	ledgerOverride = "override_module {\n  target = module.ops_ledger\n}\n"
 )
 
-// vaultWithheld は、log-archive を置く段で、完成の木の workload root から外れているものの始まりの字面です。人が書き、道具とは共有しません。
+// vaultWithheld は、log-archive を置く段で、完成の木の2つの root から外れているものの始まりの字面です。人が書き、道具とは共有しません。
 var vaultWithheld = map[string][]string{
 	vaultMain: {
 		"  guardduty_finding_account_ids = ", "    guardduty = {\n", "  audit_reader_account_id = ", "locals {\n  ops_envs ",
@@ -32,6 +34,9 @@ var vaultWithheld = map[string][]string{
 	vaultTests + "wiring.tftest.hcl": {
 		ledgerOverride, "  assert {\n    condition = local.audit_evidence_writers.guardduty.account_id == ",
 		"run \"guardduty_finding_accounts_are_shared_accounts_without_retired\" {\n", "run \"guardduty_writer_reaches_audit_evidence\" {\n",
+	},
+	"env/" + logArchive + "/identity" + identityTest: {
+		findingText,
 	},
 	vaultTests + "account_baseline_wiring.tftest.hcl": {ledgerOverride},
 	vaultTests + "boundary_match.tftest.hcl":          {ledgerOverride},
@@ -124,4 +129,88 @@ func vaultDecl(src string) (string, error) {
 	b, err := json.Marshal(v)
 
 	return string(b), err
+}
+
+// findingText は、identity root のテストの、workload root の受けの字面と照らす assert の始まりです。
+const findingText = "  assert {\n    condition = alltrue([\n      for f in [for raw in [file(\"main.tf\"), file(\"../main.tf\")] : "
+
+// ledgerUsecase は、運用の台帳の usecase です。
+const ledgerUsecase = "ops-ledger"
+
+// uncalledFindings は、必須の検査の宣言が、運用の台帳の usecase とその package を対象外へ移しただけの形でなければ返します。
+func uncalledFindings(before, after tree) []string {
+	var was, is any
+	if bad := append(decode(before, releaseFile, &was), decode(after, releaseFile, &is)...); len(bad) != 0 {
+		return bad
+	}
+
+	called, _ := dig(was, "usecases").(map[string]any)
+	if _, ok := called[ledgerUsecase]; !ok {
+		return []string{fmt.Sprintf("%s: 直前の木の usecases に %s がありません", releaseFile, ledgerUsecase)}
+	}
+
+	var out []string
+
+	moved := map[string][]string{"excluded_usecases": {ledgerUsecase}, "excluded_packages": ledgerPackages(called)}
+	for _, key := range slices.Sorted(maps.Keys(moved)) {
+		rows, _ := dig(is, key).(map[string]any)
+
+		for _, name := range moved[key] {
+			if reason, _ := rows[name].(string); strings.TrimSpace(reason) == "" {
+				out = append(out, fmt.Sprintf("%s: %s に %s がありません", releaseFile, key, name))
+			}
+
+			delete(rows, name)
+		}
+	}
+
+	delete(called, ledgerUsecase)
+
+	if !reflect.DeepEqual(was, is) {
+		out = append(out, fmt.Sprintf("%s: %s を対象外へ移すほかに、値が変わっています%s", releaseFile, ledgerUsecase, firstDifference("", was, is)))
+	}
+
+	return out
+}
+
+// ledgerPackages は、対象の usecase called のうち、運用の台帳だけが持つ package です。
+func ledgerPackages(called map[string]any) []string {
+	owners := map[string][]string{}
+
+	for name := range called {
+		rows, _ := dig(called, name, "packages").([]any)
+		for _, r := range rows {
+			if p, ok := r.(string); ok {
+				owners[p] = append(owners[p], name)
+			}
+		}
+	}
+
+	maps.DeleteFunc(owners, func(_ string, by []string) bool { return !slices.Equal(by, []string{ledgerUsecase}) })
+
+	return slices.Sorted(maps.Keys(owners))
+}
+
+// pairedFindings は、log-archive の workload root の外で、監査の配線と一緒に外して戻すものの食い違いです。ledger は台帳の形、finding は
+// workload root に GuardDuty の受けが在るか。
+func pairedFindings(t tree, ledger string, finding bool) []string {
+	const imports = "env/" + logArchive + "/identity" + identityTest
+
+	var out []string
+
+	if has := strings.Contains(t[imports], findingText); has != finding {
+		out = append(out, fmt.Sprintf("%s: 受けの字面を workload root と照らす assert が在るか（%t）が、受けが在るか（%t）と違います", imports, has, finding))
+	}
+
+	var checks any
+	if bad := decode(t, releaseFile, &checks); len(bad) != 0 {
+		return append(out, bad...)
+	}
+
+	called, _ := dig(checks, "usecases").(map[string]any)
+	if _, has := called[ledgerUsecase]; has != (ledger != ledgerUnplaced) {
+		out = append(out, fmt.Sprintf("%s: %s が usecases に在るか（%t）が、台帳の形（%s）と違います", releaseFile, ledgerUsecase, has, ledger))
+	}
+
+	return out
 }

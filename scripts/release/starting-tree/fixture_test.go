@@ -22,10 +22,11 @@ const adminTestFile = "env/admin/tests/wiring.tftest.hcl"
 
 // declarations は、completeFiles が env ごとに書き足していく宣言。
 type declarations struct {
-	deploy, checks, envs, mocks  []string
-	drift, gate, makes, channels strings.Builder
-	egressRoots, egressJobs      strings.Builder
-	driftNeeds                   []string
+	deploy, checks, envs, mocks []string
+	drift, gate, channels       strings.Builder
+	lists, makes                strings.Builder
+	egressRoots, egressJobs     strings.Builder
+	driftNeeds                  []string
 }
 
 // declare は、env の行を JSON の宣言へ足し、env のファイルを f に書く。
@@ -77,7 +78,7 @@ func (d *declarations) jobs(env string) {
 // targets は、env の入口の target と Policy の一覧を足す。
 func (d *declarations) targets(env string) {
 	upper := strings.ToUpper(strings.ReplaceAll(env, "-", "_"))
-	fmt.Fprintf(&d.makes, "POLICY_NAMESPACES_%s_IDENTITY := plan.a\nPOLICY_NAMESPACES_%s_WORKLOAD := plan.b\n\n", upper, upper)
+	fmt.Fprintf(&d.lists, "POLICY_NAMESPACES_%s_IDENTITY := plan.a\nPOLICY_NAMESPACES_%s_WORKLOAD := plan.b\n", upper, upper)
 
 	for _, kind := range slices.Sorted(maps.Keys(makeKinds)) {
 		perRoot := makeKinds[kind]
@@ -217,10 +218,11 @@ var kinds = []Kind{
 	f[checksFile] = "{\n  \"checks\": [\n    { \"name\": \"go-test\" },\n" + strings.Join(d.checks, ",\n") + "\n  ]\n}\n"
 	f[environmentsFile] = "[\n" + strings.Join(d.envs, ",\n") + ",\n  { \"name\": \"security-notify\" }\n]\n"
 	f[policyDeclFile] = "{\n  \"policy_plan\": {\n    \"bootstrap_executor_user_name\": null,\n" + auditDecl + "    \"env_mock_roots\": {\n" + strings.Join(d.mocks, ",\n") + "\n    }\n  }\n}\n"
+	f[releaseChecksFile] = releaseChecks
 	maps.Copy(f, auditFixture())
 	f[driftFile] = "on: {}\njobs:\n" + d.drift.String() + "  report:\n    needs: [" + strings.Join(d.driftNeeds, ", ") + "]\n    runs-on: x\n"
 	f[planGateFile] = "on: {}\njobs:\n  select:\n    runs-on: x\n\n" + d.gate.String()
-	f[makeFile] = d.makes.String()
+	f[makeFile] = d.lists.String() + "\n" + d.makes.String()
 	f[channelsFile] = "[channels]\n" + d.channels.String()
 	f[".github/egress.toml"] = `[class.base]
 hosts = ["github.test"]

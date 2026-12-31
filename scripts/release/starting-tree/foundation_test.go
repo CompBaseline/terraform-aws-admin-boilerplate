@@ -31,6 +31,10 @@ func rootsFiles() map[string]string {
 		} else {
 			main = strings.ReplaceAll(main, `provision_service = "provision_service"`, "provision_service = false") + "\nlocals {\n  break_glass_arn = \"arn\"\n}\n"
 			f[dir+rootImportsTest] = strings.Replace(notProvisionedTest, "security", env, 1)
+
+			if env == "log-archive" {
+				f[dir+rootImportsTest] += "\n" + findingRun
+			}
 			f[dir+rootPolicyInput] = "run \"input\" {}\n"
 		}
 
