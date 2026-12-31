@@ -25,9 +25,18 @@ type row struct {
 	Wire string `json:"wire"`
 	// Light の行には、Go のテストと Policy を掛けない。
 	Light bool `json:"light"`
+	// Ledger の行は、Stage の後に、運用の台帳を置く監査の段までを作る。
+	Ledger bool `json:"ledger"`
 }
 
-func (r row) String() string { return fmt.Sprintf("段%d の %s", r.Stage, r.Env) }
+func (r row) String() string {
+	name := fmt.Sprintf("段%d の %s", r.Stage, r.Env)
+	if r.Ledger {
+		name += "（台帳）"
+	}
+
+	return name
+}
 
 // pushEnvs は、push のたびに見る env です。置く順の最初と最後で、残りの env の木はこの2つの間に在ります。
 var pushEnvs = []string{firstEnv, "prd"}
@@ -42,25 +51,27 @@ func allRows() []row {
 	)
 
 	return []row{
-		{1, firstEnv, "", "", false},
-		{2, firstEnv, "", "", false},
-		{3, firstEnv, "", "", false},
-		{4, firstEnv, "", "", false},
-		{5, firstEnv, "", "", false},
+		{1, firstEnv, "", "", false, false},
+		{2, firstEnv, "", "", false, false},
+		{3, firstEnv, "", "", false, false},
+		{4, firstEnv, "", "", false, false},
+		{5, firstEnv, "", "", false, false},
 		// 監査の段 config の後の木に Policy を掛けるのは、この行だけ。
-		{1, "security", firstEnv, "config", false},
-		{5, "security", firstEnv, "config", true},
-		{2, "dev", security, "reader", false},
-		{3, "dev", security, "reader", false},
-		{4, "dev", security, "reader", false},
-		{5, "dev", security, "reader", false},
-		{5, "stg", security + ",dev", "", true},
-		{1, "prd", all, "", false},
-		{2, "prd", all, "", false},
+		{1, "security", firstEnv, "config", false, false},
+		{5, "security", firstEnv, "config", true, false},
+		{2, "dev", security, "reader", false, false},
+		{3, "dev", security, "reader", false, false},
+		{4, "dev", security, "reader", false, false},
+		{5, "dev", security, "reader", false, false},
+		{5, "stg", security + ",dev", "", true, false},
+		{1, "prd", all, "", false, false},
+		{2, "prd", all, "", false, false},
 		// 5つの env の root が揃い、pending_envs が残る木は、この行だけが作る。
-		{3, "prd", all, "", false},
-		{4, "prd", all, "", false},
-		{5, "prd", all, "", false},
+		{3, "prd", all, "", false, false},
+		{4, "prd", all, "", false, false},
+		{5, "prd", all, "", false, false},
+		// 運用の台帳を置いた後の木。pull_request で走る行にしない。鍵の引き当てまでの木の一致は、段5 の prd の行が見る。
+		{5, "prd", all, "", false, true},
 	}
 }
 

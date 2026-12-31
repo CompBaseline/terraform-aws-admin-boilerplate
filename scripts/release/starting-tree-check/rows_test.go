@@ -34,13 +34,24 @@ func Test_allRows(t *testing.T) {
 
 		envs, heavy, wired := map[int][]string{}, map[int]bool{}, map[string]bool{}
 
+		ledgers := 0
+
 		for _, r := range allRows() {
+			if r.Ledger {
+				ledgers++
+
+				assert.Equal(t, row{Stage: 5, Env: "prd", Keep: r.Keep, Ledger: true}, r, "台帳は、最後の env を閉じた後に置く")
+
+				continue
+			}
+
 			envs[r.Stage] = append(envs[r.Stage], r.Env)
 			if !r.Light {
 				heavy[r.Stage], wired[r.Wire] = true, true
 			}
 		}
 
+		assert.Equal(t, 1, ledgers)
 		require.Len(t, envs, 5)
 		assert.ElementsMatch(t, pendingenvs.Members(), envs[5])
 		assert.Len(t, heavy, 5)
@@ -99,13 +110,13 @@ func Test_selectRows(t *testing.T) {
 		assert.ElementsMatch(t, allRows(), slices.Concat(run, skipped))
 	})
 
-	t.Run("workflow_dispatch は、17行の全部", func(t *testing.T) {
+	t.Run("workflow_dispatch は、18行の全部", func(t *testing.T) {
 		t.Parallel()
 
 		run, skipped, err := selectRows(allRows(), "workflow_dispatch")
 		require.NoError(t, err)
 		assert.Equal(t, allRows(), run)
-		assert.Len(t, run, 17)
+		assert.Len(t, run, 18)
 		assert.Empty(t, skipped)
 	})
 
@@ -166,16 +177,17 @@ func Test_runRows(t *testing.T) {
 
 		rows, skipped := output(t, "pull_request")
 		require.Len(t, rows, 4)
-		assert.Equal(t, map[string]any{"stage": 4.0, "env": "log-archive", "keep": "", "wire": "", "light": false}, rows[0])
+		assert.Equal(t, map[string]any{"stage": 4.0, "env": "log-archive", "keep": "", "wire": "", "light": false, "ledger": false}, rows[0])
 		assert.Contains(t, skipped, "段3 の prd")
-		assert.NotContains(t, skipped, "段5 の prd")
+		assert.Contains(t, skipped, "段5 の prd（台帳）")
+		assert.NotContains(t, strings.Split(skipped, "、"), "段5 の prd")
 	})
 
 	t.Run("全部を走らせるなら、走らない行は空", func(t *testing.T) {
 		t.Parallel()
 
 		rows, skipped := output(t, "workflow_dispatch")
-		assert.Len(t, rows, 17)
+		assert.Len(t, rows, 18)
 		assert.Empty(t, skipped)
 	})
 
@@ -234,6 +246,11 @@ func Test_runRows(t *testing.T) {
 				assert.Equal(t, cond, ifs[len(ifs)-1][1], "%s: 段%d", job, stage)
 			}
 		}
+
+		// 台帳の行の印を読む step が無いと、この行は段5 の木を見て成功する。
+		assert.Equal(t, 3, strings.Count(string(body), "\n        if: steps.tree.outputs.stage == 'complete' && matrix.ledger\n"))
+		assert.Equal(t, 3, strings.Count(string(body), "make setup-audit-tree STEP=ledger CONFIRMED=1 "))
+		assert.Equal(t, 1, strings.Count(string(body), "make setup-audit-tree STEP=ledger-key CONFIRMED=1 "))
 
 		assert.Equal(t, 2, strings.Count(string(body), "\n      matrix:\n"))
 		// 軽い行で外すのは、この2つだけ。
