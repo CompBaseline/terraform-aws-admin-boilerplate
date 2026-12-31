@@ -365,6 +365,28 @@ func Test_printAuditConfirmations(t *testing.T) {
 func Test_readyToWire(t *testing.T) {
 	t.Parallel()
 
+	for _, step := range []string{auditLedger, auditLedgerKey} {
+		t.Run("prd は在るが前の env をまだ置いていない木の "+step+" は、名指して errNotReady", func(t *testing.T) {
+			t.Parallel()
+
+			root, _ := closedRepo(t)
+			if step == auditLedgerKey {
+				auditStep(t, root, auditLedger)
+			}
+
+			require.NoError(t, os.RemoveAll(filepath.Join(root, "env/stg")))
+			rewrite(t, root, pendingenvs.DeclFile, `"management_env": "admin"`, `"management_env": "admin", "pending_envs": ["stg"]`)
+			commitAll(t, root)
+
+			tr, err := openTree(root, runGit(root))
+			require.NoError(t, err)
+
+			err = readyToWire(tr, step)
+			require.ErrorIs(t, err, errNotReady)
+			assert.ErrorContains(t, err, "pending_envs: stg")
+		})
+	}
+
 	for name, c := range map[string]struct {
 		keep, step string
 		change     changeTree

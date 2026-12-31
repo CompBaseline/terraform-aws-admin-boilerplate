@@ -194,13 +194,13 @@ func Test_runRows(t *testing.T) {
 
 		for _, r := range rows {
 			if r["ledger"] == true {
-				ledger = append(ledger, r["env"], r["stage"])
+				ledger = append(ledger, r["env"], r["stage"], r["light"])
 			} else if r["env"] == "prd" && r["stage"] == 5.0 {
 				last = append(last, r["light"])
 			}
 		}
 
-		assert.Equal(t, []any{"prd", 5.0}, ledger, "台帳の行は、prd の段5 に1つだけ")
+		assert.Equal(t, []any{"prd", 5.0, false}, ledger, "台帳の行は、軽くない prd の段5 に1つだけ")
 		assert.Equal(t, []any{false}, last, "台帳でない prd の段5 も1つ在る")
 	})
 
@@ -307,7 +307,11 @@ func Test_runRows(t *testing.T) {
 		assert.Contains(t, text, `if [ "$got" != "$want" ]; then`)
 
 		_, _, tests := step(t, declarations, "Run the Go tests")
-		assert.Less(t, added, tests)
+
+		for _, name := range []string{"Regenerating changes nothing", "Run the checks that read the declarations and the documents", "Run the Go tests"} {
+			_, _, at := step(t, declarations, name)
+			assert.Less(t, added, at, name)
+		}
 
 		cond, text, finished := step(t, declarations, "Finish the bring-up and compare the tree with the complete tree")
 		assert.Equal(t, finish, cond)

@@ -194,6 +194,7 @@ func Test_checkFinopsPreflight(t *testing.T) {
 		read string
 		want []string
 	}{
+		"資格情報":  {"sts get-caller-identity", finopsAccountCalls()[:1]},
 		"組織":    {dvOrg, finopsAccountCalls()[:2]},
 		"共有の一覧": {dvIDsParam, finopsAccountCalls()},
 	} {
