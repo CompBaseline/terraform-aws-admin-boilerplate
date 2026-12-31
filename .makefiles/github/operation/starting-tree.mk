@@ -20,7 +20,7 @@ setup-starting-tree:
 	@$(call RUN_SCRIPT,release/starting-tree,apply$(if $(DRY_RUN), -dry-run,))
 	@$(if $(DRY_RUN),,$(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE) || $(STARTING_TREE_FAILED))
 
-.PHONY: setup-member-tree ## 開始の木か途中の木に、メンバーのアカウントの環境（ENV=<env>）を1つ足し、立ち上げを閉じる段（STAGE=1 から 4）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。段2 から後は、出した条件を確かめた後に CONFIRMED=1 で作る。prd の段4 は、予告を通らない文の宣言に書く issue の番号を ISSUE=<番号> で渡す。完成の木が履歴に無ければ COMPLETE=<commit>、先に在る env のファイルの変更を見終えたら SEEN=<commit> で渡す
+.PHONY: setup-member-tree ## 開始の木か途中の木に、メンバーのアカウントの環境（ENV=<env>）を1つ足し、立ち上げを閉じて片付けるまでの段（STAGE=1 から 5）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。段2 から後は、出した条件を確かめた後に CONFIRMED=1 で作る。prd の段4 は、予告を通らない文の宣言に書く issue の番号を ISSUE=<番号> で渡す。完成の木が履歴に無ければ COMPLETE=<commit>、先に在る env のファイルの変更を見終えたら SEEN=<commit> で渡す
 setup-member-tree: export MEMBER_TREE_ENV = $(call literal_value,ENV)
 setup-member-tree: export MEMBER_TREE_STAGE = $(call literal_value,STAGE)
 setup-member-tree: export MEMBER_TREE_COMPLETE = $(call literal_value,COMPLETE)
@@ -29,6 +29,7 @@ setup-member-tree: export MEMBER_TREE_ISSUE = $(call literal_value,ISSUE)
 setup-member-tree:
 	@$(call RUN_SCRIPT,release/starting-tree,"$$@") starting-tree stage -env "$$MEMBER_TREE_ENV" -stage "$$MEMBER_TREE_STAGE" -complete "$$MEMBER_TREE_COMPLETE" -seen "$$MEMBER_TREE_SEEN" -issue "$$MEMBER_TREE_ISSUE"$(if $(filter 1,$(CONFIRMED)), -confirmed,)$(if $(DRY_RUN), -dry-run,)
 	@$(if $(filter 2 4,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env/admin/identity && $(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
+	@$(if $(filter 5,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env && $(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
 	@$(if $(filter 3,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env && $(MAKE) -j1 --no-print-directory $(MEMBER_ROOTS_REGENERATE) $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
 
 .PHONY: starting-tree-placed ## [CI] 完成の木から、メンバーの環境（KEEP=<env,...>。空なら無し）を置き終えた途中の木を作って、生成物を作り直す。段の検査の入力に使う

@@ -48,8 +48,8 @@ var (
 
 // runStage は、メンバーの env を1つ足す段の変更を作業ツリーに作ります。始める条件を満たさなければ、何も書きません。
 func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
-	if o.stage < stageAccount || o.stage > stageClose {
-		return xerrors.Wrapf(errUsage, "段 %d はまだ作れません（作れるのは段1 から段4 です）", o.stage)
+	if o.stage < stageAccount || o.stage > stageTidy {
+		return xerrors.Wrapf(errUsage, "段 %d はありません（段1 から段5 です）", o.stage)
 	}
 
 	if o.stage == stageAccount && o.confirmed {
@@ -79,9 +79,12 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 		return err
 	}
 
-	if o.stage == stageClose {
+	switch o.stage {
+	case stageClose:
 		err = readyToClose(t, o.env)
-	} else {
+	case stageTidy:
+		err = readyToTidy(t, o.env)
+	default:
 		err = ready(t, o.env, o.stage)
 	}
 
@@ -100,16 +103,28 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 		err = placeRoots(t, o, complete, w)
 	case stageClose:
 		err = closeAccount(t, o, complete, w)
+	case stageTidy:
+		err = tidyAccount(t, o, complete, w)
 	}
 
 	if err != nil {
 		return err
 	}
 
+	var left string
+
+	if o.stage == stageTidy {
+		if left, err = remainingStages(t); err != nil {
+			return err
+		}
+
+		left += "\n"
+	}
+
 	t.report(w)
 
 	if o.dry {
-		_, _ = fmt.Fprintln(w, "ℹ️ 計画だけを出しました。何も書いていません")
+		_, _ = fmt.Fprint(w, "ℹ️ 計画だけを出しました。何も書いていません\n"+left)
 
 		return nil
 	}
@@ -118,7 +133,7 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 		return xerrors.Join(errWrite, err, xerrors.New(restoreFailed))
 	}
 
-	_, _ = fmt.Fprintf(w, "✅ %s の段%d の変更を作りました。%s\n", o.env, o.stage, restoreFailed)
+	_, _ = fmt.Fprintf(w, "✅ %s の段%d の変更を作りました。%s\n%s", o.env, o.stage, restoreFailed, left)
 
 	return nil
 }
@@ -129,6 +144,7 @@ const (
 	stageFoundation = 2 // 土台とデプロイブランチの宣言
 	stageRoots      = 3 // 2つの root と CI
 	stageClose      = 4 // 立ち上げを閉じ、管理アカウントの state から手放す
+	stageTidy       = 5 // 手放した後の片付けと、払い出しの開始
 )
 
 type stageOptions struct {
@@ -222,7 +238,7 @@ func bootstrappingRange(src string, opened ...string) (hcl.Range, error) {
 
 		v, diags := a.Expr.Value(nil)
 		if diags.HasErrors() || !v.RawEquals(want) {
-			return hcl.Range{}, xerrors.Wrapf(errNotReady, "%s の %s が %q ではありません。段1 の前なら前の env の立ち上げを閉じ、段2 と段3 の前なら段1 を終えてください", adminIdentity, bootstrappingName, opened)
+			return hcl.Range{}, xerrors.Wrapf(errNotReady, "%s の %s が %q ではありません。段1 の前なら前の env の、段5 の前ならその env の立ち上げを閉じ、段2 から段4 の前なら段1 を終えてください", adminIdentity, bootstrappingName, opened)
 		}
 
 		return a.Expr.Range(), nil

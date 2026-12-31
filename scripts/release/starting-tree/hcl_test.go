@@ -140,6 +140,18 @@ func Test_block_matches(t *testing.T) {
 		}
 	})
 
+	t.Run("removed は from が同じときだけ当たる", func(t *testing.T) {
+		t.Parallel()
+		b := block{kind: "removed", target: "module.a"}
+		for src, want := range map[string]bool{
+			"removed {\n  from = module.a\n}\n":   true,
+			"removed {\n  from = module.ab\n}\n":  false,
+			"removed {\n  target = module.a\n}\n": false,
+		} {
+			assert.Equal(t, want, b.matches(src, first(t, src)), src)
+		}
+	})
+
 	t.Run("override は target が同じときだけ当たる", func(t *testing.T) {
 		t.Parallel()
 		b := block{kind: "override_module", target: "module.a"}

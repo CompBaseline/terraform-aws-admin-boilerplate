@@ -52,7 +52,14 @@ func rootsFiles() map[string]string {
 func foundedRepo(t *testing.T, env, keep string) (root, complete string) {
 	t.Helper()
 
-	root = repo(t, rootsFiles())
+	return foundedRepoOf(t, rootsFiles(), env, keep)
+}
+
+// foundedRepoOf は、完成の木 files から作る [foundedRepo] です。
+func foundedRepoOf(t *testing.T, files map[string]string, env, keep string) (root, complete string) {
+	t.Helper()
+
+	root = repo(t, files)
 	complete = head(t, root)
 
 	require.NoError(t, run([]string{"apply", "-keep", keep}, root, runGit(root), &bytes.Buffer{}))

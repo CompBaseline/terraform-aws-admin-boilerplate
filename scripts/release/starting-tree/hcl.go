@@ -23,7 +23,7 @@ const (
 	ledgerLookupName = "ops_ledger_key_lookup"
 )
 
-// block は、名前で指す HCL のブロックです。labels は全部を書きます。無名の locals は attrs の集合で、override は target で、別名の在る provider は
+// block は、名前で指す HCL のブロックです。labels は全部を書きます。無名の locals は attrs の集合で、override は target で、removed は target に書いた from で、別名の在る provider は
 // alias で決めます。
 type block struct {
 	kind   string
@@ -193,7 +193,12 @@ func (b block) matches(src string, got *hclsyntax.Block) bool {
 	}
 
 	if b.target != "" {
-		a, ok := got.Body.Attributes["target"]
+		name := "target"
+		if b.kind == "removed" {
+			name = "from"
+		}
+
+		a, ok := got.Body.Attributes[name]
 
 		return ok && src[a.Expr.Range().Start.Byte:a.Expr.Range().End.Byte] == b.target
 	}

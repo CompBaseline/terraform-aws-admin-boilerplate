@@ -4,8 +4,8 @@
 //	apply [-dry-run] [-keep <env,...>]
 //	                  メンバーの env の root・workflow・宣言の行を外し、値を開始の木のものに替える。commit はしない。
 //	                  -keep は、その env を置き終えた途中の木を作る。CI が、env を足す各段の木を検査するために使う
-//	stage -env <env> -stage <1|2|3|4> [-dry-run] [-complete <commit>] [-confirmed] [-seen <commit>] [-issue <番号>]
-//	                  メンバーの env を1つ足し、立ち上げを閉じる段の変更を作る。commit はしない。段2 から後は、木から分からない条件を並べ、
+//	stage -env <env> -stage <1|2|3|4|5> [-dry-run] [-complete <commit>] [-confirmed] [-seen <commit>] [-issue <番号>]
+//	                  メンバーの env を1つ足し、立ち上げを閉じて片付けるまでの段の変更を作る。commit はしない。段2 から後は、木から分からない条件を並べ、
 //	                  -confirmed が無ければ書かない。-seen は、先に在る env のファイルの変更を見終えた commit。-issue は prd の段4 だけで要る
 //	bring-up-values   開始の木に、bootstrap の段4 の間だけの値を入れる。CI が、その値の木を検査するために使う
 //
@@ -45,7 +45,7 @@ const (
 )
 
 var (
-	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] [-keep <env,...>] | stage -env <env> -stage <1|2|3|4> [-dry-run] [-complete <commit>] [-confirmed] [-seen <commit>] [-issue <番号>] | bring-up-values")
+	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] [-keep <env,...>] | stage -env <env> -stage <1|2|3|4|5> [-dry-run] [-complete <commit>] [-confirmed] [-seen <commit>] [-issue <番号>] | bring-up-values")
 	errState = xerrors.New("❌ 完成の木ではないので、始めません")
 	errDirty = xerrors.New("❌ 作業ツリーに変更が在るので、始めません")
 	errShape = xerrors.New("❌ 外す対象が、想定した形ではありません")

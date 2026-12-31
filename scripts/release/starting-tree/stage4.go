@@ -231,7 +231,7 @@ func releaseProvider(src, env string) (string, error) {
 		return "", err
 	}
 
-	want := block{kind: "provider", labels: []string{"aws"}, alias: env}
+	want := memberProvider(env)
 
 	b, err := onlyBlock(src, r.body, want)
 	if err != nil {

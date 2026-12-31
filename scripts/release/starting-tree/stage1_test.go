@@ -109,7 +109,7 @@ func Test_runStage(t *testing.T) {
 	})
 
 	for name, args := range map[string][]string{
-		"段が無い": {"-env", "log-archive"}, "まだ作れない段": {"-env", "log-archive", "-stage", "5"}, "env が無い": {"-stage", "1"},
+		"段が無い": {"-env", "log-archive"}, "知らない段": {"-env", "log-archive", "-stage", "6"}, "env が無い": {"-stage", "1"},
 		"管理アカウント": {"-env", "admin", "-stage", "1"}, "知らない引数": {"-env", "log-archive", "-stage", "1", "x"},
 		"段1 に -confirmed": {"-env", "log-archive", "-stage", "1", "-confirmed"}, "段1 に -seen": {"-env", "log-archive", "-stage", "1", "-seen", "x"},
 	} {
