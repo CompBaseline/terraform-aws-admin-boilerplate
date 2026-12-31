@@ -22,61 +22,87 @@ func Test_row_String(t *testing.T) {
 
 	t.Run("段と env を名指す", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, "段2 の dev", row{2, "dev", "log-archive"}.String())
+		assert.Equal(t, "段2 の dev", row{Stage: 2, Env: "dev", Keep: "log-archive"}.String())
 	})
 }
 
 func Test_allRows(t *testing.T) {
 	t.Parallel()
 
-	t.Run("段1 は最初と最後の env、段2 と段3 はメンバーの env の全部", func(t *testing.T) {
+	t.Run("どの env も段5 まで作り、Policy は、どの段と、監査の段の後の木にも掛ける", func(t *testing.T) {
 		t.Parallel()
 
-		envs := map[int][]string{}
+		envs, heavy, wired := map[int][]string{}, map[int]bool{}, map[string]bool{}
+
 		for _, r := range allRows() {
 			envs[r.Stage] = append(envs[r.Stage], r.Env)
+			if !r.Light {
+				heavy[r.Stage], wired[r.Wire] = true, true
+			}
 		}
 
-		require.Len(t, envs, 3)
-		assert.ElementsMatch(t, pushEnvs, envs[1])
-		assert.ElementsMatch(t, pendingenvs.Members(), envs[2])
-		assert.ElementsMatch(t, pendingenvs.Members(), envs[3])
+		require.Len(t, envs, 5)
+		assert.ElementsMatch(t, pendingenvs.Members(), envs[5])
+		assert.Len(t, heavy, 5)
+		assert.Equal(t, map[string]bool{"": true, "config": true, "reader": true}, wired)
+
+		for stage := range envs {
+			assert.Subset(t, envs[stage], pushEnvs, stage)
+		}
+	})
+
+	t.Run("始まりの木は、置く順の前の env をすべて持ち、要る監査の段を持つ", func(t *testing.T) {
+		t.Parallel()
+
+		want := map[string][2]string{
+			"log-archive": {"", ""}, "security": {"log-archive", "config"}, "dev": {"log-archive,security", "reader"},
+			"stg": {"log-archive,security,dev", ""}, "prd": {"log-archive,security,dev,stg", ""},
+		}
+		for _, r := range allRows() {
+			assert.Equal(t, want[r.Env], [2]string{r.Keep, r.Wire}, r)
+		}
 	})
 }
 
 func Test_selectRows(t *testing.T) {
 	t.Parallel()
 
-	t.Run("pull_request は、一番後の段の最初と最後の env の2行だけ", func(t *testing.T) {
+	pushed := []string{"段4 の log-archive", "段5 の log-archive", "段4 の prd", "段5 の prd"}
+	names := func(rows []row) []string {
+		out := make([]string, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, r.String())
+		}
+
+		return out
+	}
+
+	t.Run("pull_request は、後ろの2つの段の、最初と最後の env の4行だけ", func(t *testing.T) {
 		t.Parallel()
 
 		run, skipped, err := selectRows(allRows(), "pull_request")
 		require.NoError(t, err)
-		assert.Equal(t, []row{{3, "log-archive", ""}, {3, "prd", "log-archive,security,dev,stg"}}, run)
-		assert.Len(t, skipped, 10)
+		assert.Equal(t, pushed, names(run))
 		assert.ElementsMatch(t, allRows(), slices.Concat(run, skipped))
 	})
 
-	t.Run("workflow_dispatch は、12行の全部", func(t *testing.T) {
+	t.Run("workflow_dispatch は、17行の全部", func(t *testing.T) {
 		t.Parallel()
 
 		run, skipped, err := selectRows(allRows(), "workflow_dispatch")
 		require.NoError(t, err)
-		assert.Equal(t, []row{
-			{1, "log-archive", ""}, {1, "prd", "log-archive,dev,stg"},
-			{2, "log-archive", ""}, {2, "security", "log-archive"}, {2, "dev", "log-archive"}, {2, "stg", "log-archive,dev"}, {2, "prd", "log-archive,dev,stg"},
-			{3, "log-archive", ""}, {3, "security", "log-archive"}, {3, "dev", "log-archive"}, {3, "stg", "log-archive,dev"}, {3, "prd", "log-archive,security,dev,stg"},
-		}, run)
+		assert.Equal(t, allRows(), run)
+		assert.Len(t, run, 17)
 		assert.Empty(t, skipped)
 	})
 
 	t.Run("後の段を足すと、pull_request の行はその段へ移る", func(t *testing.T) {
 		t.Parallel()
 
-		later := []row{{4, "log-archive", ""}, {4, "dev", "log-archive"}, {4, "prd", "x"}}
+		later := []row{{Stage: 6, Env: "log-archive"}, {Stage: 6, Env: "dev"}, {Stage: 6, Env: "prd"}}
 		run, _, err := selectRows(slices.Concat(allRows(), later), "pull_request")
 		require.NoError(t, err)
-		assert.Equal(t, []row{later[0], later[2]}, run)
+		assert.Equal(t, []string{"段5 の log-archive", "段5 の prd", "段6 の log-archive", "段6 の prd"}, names(run))
 	})
 
 	for name, c := range map[string]struct {
@@ -86,8 +112,8 @@ func Test_selectRows(t *testing.T) {
 		"知らない起動": {allRows(), "push"},
 		"空の起動":   {allRows(), ""},
 		"行が無い":   {nil, "workflow_dispatch"},
-		"一番後の段に最後の env が無い":  {append(allRows(), row{4, "log-archive", ""}), "pull_request"},
-		"一番後の段に同じ env が2つ在る": {append(allRows(), row{3, "prd", ""}), "pull_request"},
+		"一番後の段に最後の env が無い":  {append(allRows(), row{Stage: 6, Env: "log-archive"}), "pull_request"},
+		"一番後の段に同じ env が2つ在る": {append(allRows(), row{Stage: 5, Env: "prd"}), "pull_request"},
 	} {
 		t.Run(name+"なら、行を返さずに errRows", func(t *testing.T) {
 			t.Parallel()
@@ -126,15 +152,17 @@ func Test_runRows(t *testing.T) {
 		t.Parallel()
 
 		rows, skipped := output(t, "pull_request")
-		assert.Equal(t, []map[string]any{{"stage": 3.0, "env": "log-archive", "keep": ""}, {"stage": 3.0, "env": "prd", "keep": "log-archive,security,dev,stg"}}, rows)
-		assert.Equal(t, "段1 の log-archive、段1 の prd、段2 の log-archive、段2 の security、段2 の dev、段2 の stg、段2 の prd、段3 の security、段3 の dev、段3 の stg", skipped)
+		require.Len(t, rows, 4)
+		assert.Equal(t, map[string]any{"stage": 4.0, "env": "log-archive", "keep": "", "wire": "", "light": false}, rows[0])
+		assert.Contains(t, skipped, "段3 の prd")
+		assert.NotContains(t, skipped, "段5 の prd")
 	})
 
 	t.Run("全部を走らせるなら、走らない行は空", func(t *testing.T) {
 		t.Parallel()
 
 		rows, skipped := output(t, "workflow_dispatch")
-		assert.Len(t, rows, 12)
+		assert.Len(t, rows, 17)
 		assert.Empty(t, skipped)
 	})
 
@@ -176,13 +204,16 @@ func Test_runRows(t *testing.T) {
 				assert.Equal(t, 1, strings.Count(text, fmt.Sprintf("make setup-member-tree ENV=\"$TARGET\" STAGE=%d ", r.Stage)), "%s: %s", job, r)
 			}
 
-			assert.Equal(t, 1, strings.Count(text, `if [ "$STAGE-$TARGET" = 3-log-archive ]; then`), "%s: 信頼先を替える行が、Pull Request で走る行でない", job)
+			assert.Equal(t, 1, strings.Count(text, `if [ "$TARGET" = log-archive ] && [ "$STAGE" -ge 3 ]; then`), "%s: 信頼先を替える行が、Pull Request で走る行でない", job)
+			assert.Equal(t, 1, strings.Count(text, `make setup-audit-tree STEP="$WIRE" `), "%s: 監査の段", job)
 
 			// 段を作る step の条件が誤っていても、行は在り、job は成功する。
 			for stage, cond := range map[int]string{
 				1: "steps.tree.outputs.stage == 'complete'",
 				2: "steps.tree.outputs.stage == 'complete' && matrix.stage >= 2",
 				3: "steps.tree.outputs.stage == 'complete' && matrix.stage >= 3",
+				4: "steps.tree.outputs.stage == 'complete' && matrix.stage >= 4",
+				5: "steps.tree.outputs.stage == 'complete' && matrix.stage >= 5",
 			} {
 				before, _, _ := strings.Cut(text, fmt.Sprintf("STAGE=%d ", stage))
 				ifs := regexp.MustCompile(`(?m)^        if: (.*)$`).FindAllStringSubmatch(before, -1)
@@ -192,5 +223,7 @@ func Test_runRows(t *testing.T) {
 		}
 
 		assert.Equal(t, 2, strings.Count(string(body), "\n      matrix:\n"))
+		// 軽い行で外すのは、この2つだけ。
+		assert.Equal(t, 2, strings.Count(string(body), "!matrix.light"))
 	})
 }

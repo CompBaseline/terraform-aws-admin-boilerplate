@@ -19,9 +19,12 @@ on:
       - '.github/workflows/terraform-drift.yaml'
       - '.makefiles/github/operation/starting-tree.mk'
       - '.makefiles/terraform/operation/ci.mk'
+      - 'conftest/hcl/root/decl.json'
       - 'docs/setup/scripts/check-plan.expected'
       - 'env/admin'
       - 'env/admin/**'
+      - 'env/log-archive'
+      - 'env/log-archive/**'
       - 'env/*/identity/main.tf'
       - 'env/*/identity/imports.tf'
       - 'env/*/identity/tests'
@@ -728,7 +731,7 @@ jobs:
           fi
         shell: bash
 
-  # 段1 から段3 の木の、宣言・文書・運用機構。
+  # 段1 から段5 の木の、宣言・文書・運用機構。
   member-declarations:
     needs: member-rows
     strategy:
@@ -866,6 +869,7 @@ jobs:
           TARGET: ${{ matrix.env }}
           STAGE: ${{ matrix.stage }}
           KEEP: ${{ matrix.keep }}
+          WIRE: ${{ matrix.wire }}
         run: |
           stage=$(make -s starting-tree-stage RUNNER_MODE=host)
           echo "$stage" >> "$GITHUB_OUTPUT"
@@ -880,12 +884,25 @@ jobs:
           perl -0pi -e 's/,\s*"bringing_up_reviewers": \["repository-owner"\]//g' .github/settings/environments.json
           if grep -q bringing_up_reviewers .github/settings/environments.json; then echo "::error::名指しが残っています"; exit 1; fi
           # 管理のリポジトリが完成の木と同じ木では、root に完成の木の信頼先を写す誤りが見えない。
-          if [ "$STAGE-$TARGET" = 3-log-archive ]; then
+          if [ "$TARGET" = log-archive ] && [ "$STAGE" -ge 3 ]; then
             find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "terraform-aws-admin-boilerplate"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
             if grep -rqF 'terraform-aws-admin-boilerplate' env --include='*.tf' || ! grep -qF '"example-admin"' env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
           fi
           git add -A
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before the stage'
+          if [ -n "$WIRE" ]; then
+            detectors=()
+            if [ "$WIRE" = config ]; then
+              # 完成の木と同じ ID では、渡した ID が書かれたかが見えない。
+              mkdir -p tmp
+              jq -er '.policy_plan.guardduty_wiring.source_arns[] | split(":")[3]' conftest/plan/decl.json | awk '{ printf "\"%s\" = \"%032x\"\n", $1, NR }' > tmp/detectors.txt
+              detectors=(DETECTORS_FILE=tmp/detectors.txt)
+            fi
+            make setup-audit-tree STEP="$WIRE" CONFIRMED=1 "${detectors[@]}" RUNNER_MODE=host
+            git add -A
+            make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
+            git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after the audit wiring'
+          fi
         shell: bash
 
       # 変わってよい行を、道具と別に持つ。
@@ -894,7 +911,10 @@ jobs:
         env:
           TARGET: ${{ matrix.env }}
         run: |
-          make setup-member-tree ENV="$TARGET" STAGE=1 RUNNER_MODE=host
+          # 最初の env の段1 には、確かめることが無い。
+          confirmed=(CONFIRMED=1)
+          if [ "$TARGET" = log-archive ]; then confirmed=(); fi
+          make setup-member-tree ENV="$TARGET" STAGE=1 "${confirmed[@]}" RUNNER_MODE=host
           want=$(printf '%s\n' \
             '--- a/docs/setup/scripts/check-plan.expected' \
             '+++ b/docs/setup/scripts/check-plan.expected' \
@@ -916,6 +936,7 @@ jobs:
           if [ "$(git diff HEAD --name-only)" != "$files" ] || [ -n "$(git diff HEAD --summary)" ]; then echo "::error::変わったファイルか mode が、段1 のものではありません"; git diff HEAD --raw; exit 1; fi
           if [ -n "$(git ls-files --others --exclude-standard)" ]; then echo "::error::追跡していないファイルが在ります"; exit 1; fi
           git add -A
+          make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
         shell: bash
 
       # 変わってよいファイルと消えてよい行を、道具と別に持つ。
@@ -965,6 +986,7 @@ jobs:
             if [ "$TARGET" = prd ]; then printf '%s\n' '{ "branch": "admin", "env": "admin", "from": ["release/"], "release_base": true },' "- 'admin'"; fi
           } | sort)
           if [ "$removed" != "$lines" ]; then echo "::error::消えた行が、段2 のものではありません"; diff <(echo "$lines") <(echo "$removed") || true; exit 1; fi
+          make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
         shell: bash
 
       # 足したものは完成の木と、ほかは直前の木と照らす。
@@ -983,6 +1005,7 @@ jobs:
           make setup-member-tree ENV="$TARGET" STAGE=3 CONFIRMED=1 RUNNER_MODE=host
           git add -A
           make starting-tree-compare-placed ENV="$TARGET" BASE="$BASE" BEFORE="$(git rev-parse HEAD)" RUNNER_MODE=host
+          make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
           modes=$(git diff --cached HEAD --no-renames --summary)
           unexpected=$(sed '/^ create mode 100644 /d' <<< "$modes")
           if [ -n "$unexpected" ]; then echo "::error::ファイルの mode が、段3 のものではありません"; echo "$modes"; exit 1; fi
@@ -995,6 +1018,102 @@ jobs:
             pending=$(jq -ec '.root_decl.pending_envs' conftest/hcl/root/decl.json)
             if [ "$pending" != '["prd"]' ]; then echo "::error::pending_envs が [\"prd\"] ではありません: ${pending}"; exit 1; fi
           fi
+        shell: bash
+
+      # 変わってよいファイルを、道具と別に持つ。
+      - name: Make the change of stage 4 and compare it with the list
+        if: steps.tree.outputs.stage == 'complete' && matrix.stage >= 4
+        env:
+          TARGET: ${{ matrix.env }}
+        run: |
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after stage 3'
+          # 段3 の後に人が外す、立ち上げの印と承認者の名指しを外す。
+          perl -0pi -e 's/,\s*"bringing_up_reviewers": \[[^\]]*\]//g' .github/settings/environments.json
+          perl -0pi -e 's/,\s*"bringing_up": true//g' .github/settings/branches.json
+          if grep -q bringing_up .github/settings/environments.json .github/settings/branches.json; then echo "::error::立ち上げの印が残っています"; exit 1; fi
+          make starting-tree-regenerate RUNNER_MODE=host
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before stage 4'
+          # 予告を通らない文の宣言は、prd だけに在る。
+          issue=()
+          if [ "$TARGET" = prd ]; then issue=(ISSUE=1); fi
+          make setup-member-tree ENV="$TARGET" STAGE=4 CONFIRMED=1 "${issue[@]}" RUNNER_MODE=host
+          git add -A
+          want=$({
+            printf 'D\t%s\n' \
+              docs/setup/scripts/check-plan-bootstrapping.expected \
+              env/admin/identity/tests/bootstrap-providers.tftest.hcl
+            printf 'M\t%s\n' \
+              conftest/hcl/root/decl.json \
+              conftest/plan/decl.json \
+              docs/setup/scripts/check-plan.expected \
+              env/admin/identity/main.tf \
+              env/admin/identity/providers.tf \
+              env/admin/identity/tests/imports.tftest.hcl \
+              "env/$TARGET/identity/imports.tf"
+          } | sort)
+          got=$(git diff --cached HEAD --no-renames --name-status | sort)
+          if [ "$got" != "$want" ]; then echo "::error::変わったファイルが、段4 のものではありません"; diff <(echo "$want") <(echo "$got") || true; exit 1; fi
+          # 手放す許可は、この env の一時の module の forget だけ。
+          extra=$(jq -r --arg m "${TARGET//-/_}" '.policy_plan.stateful_protection.allow | to_entries[] | .key as $k | .value[] | select($k != "admin-identity" or .actions != ["forget"] or (.address | test("^module\\.(state_backend|deployment_identity)_" + $m + "\\.") | not)) | .address' conftest/plan/decl.json)
+          if [ -n "$extra" ]; then echo "::error::手放す許可が、${TARGET} の一時の module の外に在ります: ${extra}"; exit 1; fi
+          make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
+        shell: bash
+
+      # 終わりの木は、次の env の行の始まりの木と同じになる。道具が2つの作り方で同じ木を出すことを見る。
+      - name: Make the change of stage 5 and compare it with the tree that the next env starts from
+        if: steps.tree.outputs.stage == 'complete' && matrix.stage >= 5
+        env:
+          TARGET: ${{ matrix.env }}
+          KEEP: ${{ matrix.keep }}
+          BASE: ${{ steps.tree.outputs.base }}
+        run: |
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after stage 4'
+          make setup-member-tree ENV="$TARGET" STAGE=5 CONFIRMED=1 RUNNER_MODE=host
+          git add -A
+          make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after stage 5'
+          end=$(git rev-parse HEAD)
+          if [ "$TARGET" = prd ]; then
+            # 残りは、運用の台帳と完成の木の記録だけ。
+            want=$(printf '%s\n' \
+              .github/starting-tree.json \
+              conftest/plan/decl.json \
+              env/admin/identity/main.tf \
+              env/dev/identity/main.tf \
+              env/log-archive/main.tf \
+              env/log-archive/outputs.tf \
+              env/log-archive/tests/account_baseline_wiring.tftest.hcl \
+              env/log-archive/tests/boundary_match.tftest.hcl \
+              env/log-archive/tests/finops_wiring.tftest.hcl \
+              env/log-archive/tests/ops_ledger_wiring.tftest.hcl \
+              env/log-archive/tests/policy-input.tftest.hcl \
+              env/log-archive/tests/wiring.tftest.hcl \
+              env/log-archive/tests/wiring_account.tftest.hcl \
+              env/prd/identity/main.tf \
+              env/security/identity/main.tf \
+              env/stg/identity/main.tf \
+              scripts/lib/cientry/cientry.go)
+            got=$(git diff --no-renames --name-only "$BASE" "$end")
+            if [ "$got" != "$want" ]; then echo "::error::完成の木との違いが、残りの段のものではありません"; diff <(echo "$want") <(echo "$got") || true; exit 1; fi
+            exit 0
+          fi
+          # detector の ID だけは、完成の木と違う値を渡している。
+          same_ids() {
+            perl -pi -e 's/= "[0-9a-f]{32}"/= "ID"/; s/:detector\/[0-9a-f]{32}"/:detector\/ID"/' conftest/plan/decl.json env/log-archive/main.tf
+            git add -A
+            git write-tree
+          }
+          got=$(same_ids)
+          git reset --quiet --hard "$BASE"
+          make starting-tree-placed KEEP="${KEEP:+$KEEP,}$TARGET" RUNNER_MODE=host
+          perl -0pi -e 's/,\s*"bringing_up_reviewers": \["repository-owner"\]//g' .github/settings/environments.json
+          if [ "$TARGET" = log-archive ]; then
+            find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "terraform-aws-admin-boilerplate"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
+          fi
+          want=$(same_ids)
+          if [ -z "$want" ] || [ "$got" != "$want" ]; then echo "::error::段5 の後の木が、次の env の始まりの木と違います"; git diff --stat "$want" "$got"; exit 1; fi
+          git reset --quiet --hard "$end"
         shell: bash
 
       - name: Regenerating changes nothing
@@ -1010,13 +1129,13 @@ jobs:
         run: make -k starting-tree-check adr-lint agent-rules-check check-paths-lint check-triggers-check contents-write-lint doc-link-lint egress-check host-entry-lint infra-code-gate job-tools-lint layer-check makefiles-readme-check md-lint notify-channel-lint oidc-job-lint ops-migrate-check pin-actions-check pin-runners-check release-checks-lint repo-settings-check required-check-lint resource-order-check root-check skill-lint tf-fmt-check tf-job-lint tf-lock-check RUNNER_MODE=host
 
       - name: Run the Go tests
-        if: steps.tree.outputs.stage == 'complete'
+        if: steps.tree.outputs.stage == 'complete' && !matrix.light
         env:
           REQUIRE_SHELLCHECK: '1'
           REQUIRE_NONROOT: '1'
         run: make go-test RUNNER_MODE=host
 
-  # 段1 から段3 の木の、Terraform と Policy。見る root は README.md の「Starting tree」。
+  # 段1 から段5 の木の、Terraform と Policy。見る root は README.md の「Starting tree」。
   member-policy:
     needs: member-rows
     strategy:
@@ -1170,6 +1289,7 @@ jobs:
           TARGET: ${{ matrix.env }}
           STAGE: ${{ matrix.stage }}
           KEEP: ${{ matrix.keep }}
+          WIRE: ${{ matrix.wire }}
         run: |
           stage=$(make -s starting-tree-stage RUNNER_MODE=host)
           echo "$stage" >> "$GITHUB_OUTPUT"
@@ -1184,12 +1304,24 @@ jobs:
           perl -0pi -e 's/,\s*"bringing_up_reviewers": \["repository-owner"\]//g' .github/settings/environments.json
           if grep -q bringing_up_reviewers .github/settings/environments.json; then echo "::error::名指しが残っています"; exit 1; fi
           # 理由は、member-declarations の同じ step の注釈が持つ。
-          if [ "$STAGE-$TARGET" = 3-log-archive ]; then
+          if [ "$TARGET" = log-archive ] && [ "$STAGE" -ge 3 ]; then
             find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "terraform-aws-admin-boilerplate"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
             if grep -rqF 'terraform-aws-admin-boilerplate' env --include='*.tf' || ! grep -qF '"example-admin"' env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
           fi
           git add -A
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before the stage'
+          if [ -n "$WIRE" ]; then
+            detectors=()
+            if [ "$WIRE" = config ]; then
+              # 完成の木と同じ ID では、渡した ID が書かれたかが見えない。
+              mkdir -p tmp
+              jq -er '.policy_plan.guardduty_wiring.source_arns[] | split(":")[3]' conftest/plan/decl.json | awk '{ printf "\"%s\" = \"%032x\"\n", $1, NR }' > tmp/detectors.txt
+              detectors=(DETECTORS_FILE=tmp/detectors.txt)
+            fi
+            make setup-audit-tree STEP="$WIRE" CONFIRMED=1 "${detectors[@]}" RUNNER_MODE=host
+            git add -A
+            git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after the audit wiring'
+          fi
         shell: bash
 
       # 変わってよい行を、道具と別に持つ。
@@ -1198,7 +1330,10 @@ jobs:
         env:
           TARGET: ${{ matrix.env }}
         run: |
-          make setup-member-tree ENV="$TARGET" STAGE=1 RUNNER_MODE=host
+          # 最初の env の段1 には、確かめることが無い。
+          confirmed=(CONFIRMED=1)
+          if [ "$TARGET" = log-archive ]; then confirmed=(); fi
+          make setup-member-tree ENV="$TARGET" STAGE=1 "${confirmed[@]}" RUNNER_MODE=host
           want=$(printf '%s\n' \
             '--- a/docs/setup/scripts/check-plan.expected' \
             '+++ b/docs/setup/scripts/check-plan.expected' \
@@ -1248,17 +1383,47 @@ jobs:
           git add -A
         shell: bash
 
+      - name: Make the change of stage 4
+        if: steps.tree.outputs.stage == 'complete' && matrix.stage >= 4
+        env:
+          TARGET: ${{ matrix.env }}
+        run: |
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after stage 3'
+          # 段3 の後に人が外す、立ち上げの印と承認者の名指しを外す。
+          perl -0pi -e 's/,\s*"bringing_up_reviewers": \[[^\]]*\]//g' .github/settings/environments.json
+          perl -0pi -e 's/,\s*"bringing_up": true//g' .github/settings/branches.json
+          if grep -q bringing_up .github/settings/environments.json .github/settings/branches.json; then echo "::error::立ち上げの印が残っています"; exit 1; fi
+          make starting-tree-regenerate RUNNER_MODE=host
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before stage 4'
+          # 予告を通らない文の宣言は、prd だけに在る。
+          issue=()
+          if [ "$TARGET" = prd ]; then issue=(ISSUE=1); fi
+          make setup-member-tree ENV="$TARGET" STAGE=4 CONFIRMED=1 "${issue[@]}" RUNNER_MODE=host
+          git add -A
+        shell: bash
+
+      - name: Make the change of stage 5
+        if: steps.tree.outputs.stage == 'complete' && matrix.stage >= 5
+        env:
+          TARGET: ${{ matrix.env }}
+        run: |
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after stage 4'
+          make setup-member-tree ENV="$TARGET" STAGE=5 CONFIRMED=1 RUNNER_MODE=host
+          git add -A
+        shell: bash
+
       - name: Run terraform validate and terraform test, and compare the plan with the expected one on the admin identity root
         if: steps.tree.outputs.stage == 'complete'
         run: make -k tf-validate tf-test check-plan-expected TF_ROOTS=env/admin/identity RUNNER_MODE=host
 
-      # 開始の木から作った段1 の木は、conftest/ が開始の木と同じ（上の照合）で、Rego のテストは job policy が、実行者の名前を入れた decl.json で走らせる。置いた env の在る木と、段2 と段3 の木は、ほかに見る job が無い。
+      # 開始の木から作った段1 の木は、conftest/ が開始の木と同じ（上の照合）で、Rego のテストは job policy が、実行者の名前を入れた decl.json で走らせる。置いた env の在る木と、段2 から後の木は、ほかに見る job が無い。
       - name: Apply the Policy to the plans
         if: steps.tree.outputs.stage == 'complete' && matrix.stage == 1 && matrix.keep == ''
         run: make tf-policy-eval RUNNER_MODE=host
 
       - name: Run the Rego tests and apply the Policy to the plans
-        if: steps.tree.outputs.stage == 'complete' && (matrix.stage >= 2 || matrix.keep != '')
+        if: steps.tree.outputs.stage == 'complete' && !matrix.light && (matrix.stage >= 2 || matrix.keep != '')
         run: make tf-policy RUNNER_MODE=host
 
       - name: Run terraform validate, terraform test and TFLint on the roots of the env
@@ -1266,6 +1431,11 @@ jobs:
         env:
           TARGET: ${{ matrix.env }}
         run: make -k tf-validate tf-test tf-lint TF_ROOTS="env/$TARGET" TF_UNITS_DIR="$RUNNER_TEMP/units" RUNNER_MODE=host
+
+      # 監査の段が変える2つの root は、env の root ではない。
+      - name: Run terraform validate, terraform test and TFLint on the roots that the audit wiring changes
+        if: steps.tree.outputs.stage == 'complete' && matrix.wire != '' && matrix.stage < 3
+        run: make -k tf-validate tf-test tf-lint TF_ROOTS="env/admin env/log-archive" TF_UNITS_DIR="$RUNNER_TEMP/units" RUNNER_MODE=host
 
       # 払い出しを止めた形の root は、完成の木に無い。形は env に依らないので、1つの env だけに掛ける。
       - name: Run the Security tools on the roots of the env
