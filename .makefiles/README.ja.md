@@ -258,6 +258,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `setup-repo` | リポジトリの初期化 |
 | `setup-starting-tree` | 完成の木から、メンバーのアカウントの環境の root と宣言を外し、管理アカウントだけの開始の木を作って、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示 |
 | `starting-tree-bring-up-values` | [CI] index に載せた開始の木に、bootstrap の段4 の間だけの値（Identity Center の無効と、実行者の名前）を入れる。index には載せない |
+| `starting-tree-chain` | [CI] HEAD の完成の木の写しの上で、開始の木から完成の木に戻るまでの変更を、手順書の順に続けて作り、1つずつ照らす。作業中の木は変えない。段ごとの行の木の hash（ROWS=&lt;JSON&gt;）を渡せば、同じ時点の木と照らす |
 | `starting-tree-check` | 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では残るべきものだけを、途中の木では環境ごとの段の組が揃っているかだけを見る。監査の配線の段はどの木でも見て、前の木の commit（BASE=&lt;SHA&gt;）を渡せば、そこからの移りも見る |
 | `starting-tree-compare` | [CI] 作り直しまで済ませて index に載せた開始の木を、完成の木の commit（BASE=&lt;SHA&gt;）と照らす |
 | `starting-tree-compare-placed` | [CI] 作り直しまで済ませて index に載せた、メンバーの環境（ENV=&lt;env&gt;）の段3 の木を、完成の木の commit（BASE=&lt;SHA&gt;）と、段3 の直前の木の commit（BEFORE=&lt;SHA&gt;）に照らす |

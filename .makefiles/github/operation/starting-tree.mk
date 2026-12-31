@@ -78,3 +78,8 @@ starting-tree-stage:
 starting-tree-rows: export STARTING_TREE_EVENT = $(call literal_value,EVENT)
 starting-tree-rows:
 	@$(call RUN_SCRIPT,release/starting-tree-check,"$$@") starting-tree-check rows -event "$$STARTING_TREE_EVENT"
+
+.PHONY: starting-tree-chain ## [CI] HEAD の完成の木の写しの上で、開始の木から完成の木に戻るまでの変更を、手順書の順に続けて作り、1つずつ照らす。作業中の木は変えない。段ごとの行の木の hash（ROWS=<JSON>）を渡せば、同じ時点の木と照らす
+starting-tree-chain: export STARTING_TREE_ROWS = $(call literal_value,ROWS)
+starting-tree-chain:
+	@$(call RUN_SCRIPT,release/starting-tree-check,"$$@") starting-tree-check chain -rows "$$STARTING_TREE_ROWS"
