@@ -133,7 +133,7 @@ func placeJobParts(src, complete string, names []string, edit func(*part) error)
 			return "", xerrors.Wrapf(errShape, "完成の木の egress の宣言に job %s の表がありません", name)
 		}
 
-		at := lastBefore(parts, from[:i])
+		at := lastBefore(parts, from[:i], "job")
 		if at < 0 {
 			return "", xerrors.Wrapf(errShape, "job %s の表を差し込む位置が決まりません", name)
 		}
@@ -159,17 +159,21 @@ func placeJobParts(src, complete string, names []string, edit func(*part) error)
 }
 
 func jobPart(parts []part, name string) int {
-	return slices.IndexFunc(parts, func(p part) bool { return p.kind == "job" && p.name == name })
+	return partIndex(parts, "job", name)
 }
 
-// lastBefore は、before の job の表のうち、parts にも在る最後のものの、parts での位置です。無ければ負。
-func lastBefore(parts, before []part) int {
+func partIndex(parts []part, kind, name string) int {
+	return slices.IndexFunc(parts, func(p part) bool { return p.kind == kind && p.name == name })
+}
+
+// lastBefore は、before の kind の表のうち、parts にも在る最後のものの、parts での位置です。無ければ負。
+func lastBefore(parts, before []part, kind string) int {
 	for _, b := range slices.Backward(before) {
-		if b.kind != "job" {
+		if b.kind != kind {
 			continue
 		}
 
-		if i := jobPart(parts, b.name); i >= 0 {
+		if i := partIndex(parts, kind, b.name); i >= 0 {
 			return i
 		}
 	}

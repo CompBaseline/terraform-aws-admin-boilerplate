@@ -1,7 +1,10 @@
 // Package main は、開始の木（管理アカウントだけの木）に、残るべきものが残り、変わってよいものだけが変わったことを確かめるツールです。
 //
-//	check                   git の index の木を読み、段を決める。完成の木なら、写しの上で道具を建てて走らせ、結果を照らす
+//	check                   git の index の木を読み、段を決める。完成の木なら、写しの上で道具を建てて走らせ、結果を照らす。
+//	                        途中の木なら、env ごとに、段の組が揃っているかを見る（中身は見ない）
 //	compare -base <commit>  作り直しまで済ませて index に載せた木を、base の完成の木と照らす
+//	placed -env <env> -base <commit> -before <commit>
+//	                        作り直しまで済ませて index に載せた env の段3 の木を、base の完成の木と、before の直前の木に照らす
 //	stage                   git の index の木の段を、GITHUB_OUTPUT の行の形で出す
 //	rows -event <種類>      起動の種類で走る段の木の検査の行を、GITHUB_OUTPUT の行の形で出す（木は読まない）
 //
@@ -37,10 +40,10 @@ import (
 const cmdTimeout = 3 * time.Minute
 
 var (
-	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check | compare -base <commit> | stage | rows -event <起動の種類>")
+	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check | compare -base <commit> | placed -env <env> -base <commit> -before <commit> | stage | rows -event <起動の種類>")
 	errStage   = xerrors.New("❌ 完成の木・開始の木・立ち上げの途中の木のどれでもありません")
 	errRead    = xerrors.New("❌ 木を読めません")
-	errDiffers = xerrors.New("❌ 開始の木が、残るべきものの一覧と食い違っています")
+	errDiffers = xerrors.New("❌ 木が、在るべきものの一覧と食い違っています")
 
 	errRecordShape = xerrors.New("❌ 完成の木の記録の形が誤っています")
 
@@ -100,11 +103,23 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 
 	base := fset.String("base", "", "")
 	event := fset.String("event", "", "")
+	env := fset.String("env", "", "")
+	last := fset.String("before", "", "")
 	if err := fset.Parse(args[1:]); err != nil || fset.NArg() != 0 {
 		return errUsage
 	}
 
+	if args[0] == "placed" {
+		if !slices.Contains(members, *env) || !objectID.MatchString(*base) || !objectID.MatchString(*last) || *event != "" {
+			return errUsage
+		}
+
+		return runPlaced(root, *env, *base, *last, exe, w)
+	}
+
 	switch {
+	case *env != "" || *last != "":
+		return errUsage
 	case args[0] == "rows" && *base == "" && *event != "":
 		return runRows(*event, w)
 	case *event != "":
@@ -145,11 +160,17 @@ func runCheck(root string, exe runner, w io.Writer) error {
 
 	switch kind {
 	case stagePartial:
-		_, _ = fmt.Fprintf(w, "✅ 立ち上げの途中の木です（まだ置いていない env: %s）\n", orNone(envs))
+		stages, bad := memberFindings(before)
+		if err := verdict(bad); err != nil {
+			return err
+		}
+
+		_, _ = fmt.Fprintf(w, "✅ 立ち上げの途中の木です（まだ置いていない env: %s）。段ごとの組が揃っているかだけを見ました。中身は見ていません\n   %s\n", orNone(envs), strings.Join(stages, "\n   "))
 
 		return nil
 	case stageStarting:
-		if err := verdict(remaining(before)); err != nil {
+		_, bad := memberFindings(before)
+		if err := verdict(append(remaining(before), bad...)); err != nil {
 			return err
 		}
 
@@ -385,7 +406,7 @@ func stage(dir string) (stageKind, []string, error) {
 	}
 
 	for _, env := range append([]string{"admin"}, envs.Placed(members)...) {
-		for _, root := range []string{"env/" + env, "env/" + env + "/identity"} {
+		for _, root := range []string{"env/" + env, identityRoot(env)} {
 			entries, err := os.ReadDir(filepath.Join(dir, root))
 			if err != nil || !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".tf") }) {
 				return "", nil, xerrors.Wrapf(errStage, "%s に root がなく、pending_envs にも載っていません", root)

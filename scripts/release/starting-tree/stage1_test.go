@@ -109,7 +109,7 @@ func Test_runStage(t *testing.T) {
 	})
 
 	for name, args := range map[string][]string{
-		"段が無い": {"-env", "log-archive"}, "まだ作れない段": {"-env", "log-archive", "-stage", "3"}, "env が無い": {"-stage", "1"},
+		"段が無い": {"-env", "log-archive"}, "まだ作れない段": {"-env", "log-archive", "-stage", "4"}, "env が無い": {"-stage", "1"},
 		"管理アカウント": {"-env", "admin", "-stage", "1"}, "知らない引数": {"-env", "log-archive", "-stage", "1", "x"},
 		"段1 に -confirmed": {"-env", "log-archive", "-stage", "1", "-confirmed"}, "段1 に -seen": {"-env", "log-archive", "-stage", "1", "-seen", "x"},
 	} {
@@ -828,4 +828,20 @@ func Test_parseBody(t *testing.T) {
 		_, err = parseBody("a = ", "x.tf")
 		require.ErrorIs(t, err, errShape)
 	})
+}
+
+func Test_placedFragments(t *testing.T) {
+	t.Parallel()
+
+	tr := opened(t, completeFiles())
+
+	got, err := placedFragments(tr, "dev", []string{workflowDir + "terraform-plan-dev.yaml", workflowDir + "none.yaml"})
+	require.NoError(t, err)
+	assert.Len(t, got, 3)
+	assert.Contains(t, strings.Join(got, "\n"), "terraform-plan-dev.yaml が既に在ります")
+	assert.Contains(t, strings.Join(got, "\n"), "env/dev/identity")
+
+	got, err = placedFragments(tr, "qa", nil)
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }

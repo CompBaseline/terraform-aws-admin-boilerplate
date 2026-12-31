@@ -1,0 +1,11 @@
+run "first" {
+  command = plan
+}
+
+# 払い出しが無い。
+run "no_service_provisioning" {
+  assert {
+    condition     = true
+    error_message = "security に、払い出しがあります。"
+  }
+}

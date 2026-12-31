@@ -1,0 +1,18 @@
+module "state_backend" {
+  source            = "../../../usecases/state-backend"
+  provision_service = false
+
+  project = "tabp"
+}
+
+module "deployment_identity" {
+  provision_service = false
+  source            = "../../../usecases/deployment-identity"
+  github            = { owner = "old" }
+
+  project = "tabp"
+}
+
+locals {
+  break_glass_arn    = "arn"
+}

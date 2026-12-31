@@ -130,6 +130,20 @@ func Test_run(t *testing.T) {
 	})
 }
 
+// failingAt は、道具を建てる go か、建てた道具（tool）のどちらかで err を返す実行です。tool で落とすときは、go は何もせずに成功する。
+func failingAt(at string, err error) func(string, string, ...string) (string, error) {
+	return func(dir, name string, args ...string) (string, error) {
+		switch filepath.Base(name) {
+		case at:
+			return "", err
+		case "go":
+			return "", nil
+		default:
+			return command(dir, name, args...)
+		}
+	}
+}
+
 func Test_runCheck(t *testing.T) {
 	t.Parallel()
 
@@ -161,13 +175,7 @@ func Test_runCheck(t *testing.T) {
 		t.Parallel()
 
 		boom := errors.New("boom")
-		err := runCheck(commitTree(t, sample(t, false)), func(dir, name string, args ...string) (string, error) {
-			if name == "go" {
-				return "", boom
-			}
-
-			return command(dir, name, args...)
-		}, &bytes.Buffer{})
+		err := runCheck(commitTree(t, sample(t, false)), failingAt("go", boom), &bytes.Buffer{})
 		require.ErrorIs(t, err, boom)
 	})
 
@@ -175,17 +183,7 @@ func Test_runCheck(t *testing.T) {
 		t.Parallel()
 
 		boom := errors.New("boom")
-		err := runCheck(commitTree(t, sample(t, false)), func(dir, name string, args ...string) (string, error) {
-			if name == "go" {
-				return "", nil
-			}
-
-			if filepath.Base(name) == "tool" {
-				return "", boom
-			}
-
-			return command(dir, name, args...)
-		}, &bytes.Buffer{})
+		err := runCheck(commitTree(t, sample(t, false)), failingAt("tool", boom), &bytes.Buffer{})
 		require.ErrorIs(t, err, boom)
 	})
 
@@ -198,14 +196,16 @@ func Test_runCheck(t *testing.T) {
 		assert.ErrorContains(t, err, "security-plan")
 	})
 
-	t.Run("足している途中の印の在る木は、一覧と照らさずに段を述べて通る", func(t *testing.T) {
+	t.Run("段の組が欠けた途中の木は、足りないものを名指して落ちる", func(t *testing.T) {
 		t.Parallel()
 
 		var out bytes.Buffer
 
 		files := swap(t, withRow(t, `{"branch": "security", "env": "security", "bringing_up": true}`), environmentsFile, "[", `[{"name": "security-plan"},`)
-		require.NoError(t, runCheck(commitTree(t, files), command, &out))
-		assert.Contains(t, out.String(), "立ち上げの途中の木です")
+		err := runCheck(commitTree(t, files), command, &out)
+		require.ErrorIs(t, err, errDiffers)
+		require.ErrorContains(t, err, "security: 段2 の組のうち、environment security-apply がありません")
+		assert.Empty(t, out.String())
 	})
 
 	t.Run("開始の木は、道具を起動せずに一覧だけを見る", func(t *testing.T) {
@@ -223,19 +223,20 @@ func Test_runCheck(t *testing.T) {
 		require.ErrorIs(t, runCheck(commitTree(t, broken), noTool, &bytes.Buffer{}), errDiffers)
 	})
 
-	t.Run("途中の木は、まだ置いていない env を出して通す", func(t *testing.T) {
+	t.Run("途中の木は、env ごとの段と、中身を見ていないことを出して通す", func(t *testing.T) {
 		t.Parallel()
 
-		files := sample(t, false)
-		delete(files, "env/dev/main.tf")
-		delete(files, "env/dev/identity/main.tf")
-		files[rootDeclFile] = `{"root_decl": {"pending_envs": ["dev", "stg"]}}`
+		files := realTree(t)
+		if stages, _ := memberFindings(files); !slices.Contains(stages, "log-archive: 立ち上げを終えた") {
+			t.Skip("log-archive を置き終えていない木")
+		}
+
 		files[recordFile] = sampleRecord
-		files = swap(t, files, branchesFile, `"env": "dev"`, `"env": "dev", "bringing_up": true`)
 
 		var out bytes.Buffer
 		require.NoError(t, runCheck(commitTree(t, files), command, &out))
-		assert.Contains(t, out.String(), "まだ置いていない env: dev）")
+		assert.Contains(t, out.String(), "中身は見ていません")
+		assert.Contains(t, out.String(), "log-archive: 立ち上げを終えた")
 	})
 
 	t.Run("作業ツリーではなく index の木を読む", func(t *testing.T) {

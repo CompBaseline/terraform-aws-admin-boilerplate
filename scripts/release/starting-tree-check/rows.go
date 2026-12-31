@@ -11,7 +11,7 @@ import (
 )
 
 // firstEnv は、最初に置く env です。後の env の木には、いつも先に在ります。
-const firstEnv = "log-archive"
+const firstEnv = logArchive
 
 var errRows = xerrors.New("❌ 段の木の検査の行を決められません")
 
@@ -27,7 +27,6 @@ func (r row) String() string { return fmt.Sprintf("段%d の %s", r.Stage, r.Env
 // pushEnvs は、push のたびに見る env です。置く順の最初と最後で、残りの env の木はこの2つの間に在ります。
 var pushEnvs = []string{firstEnv, "prd"}
 
-// allRows は、段の木の検査のすべての行です。
 func allRows() []row {
 	return []row{
 		{1, firstEnv, ""},
@@ -37,6 +36,12 @@ func allRows() []row {
 		{2, "dev", firstEnv},
 		{2, "stg", firstEnv + ",dev"},
 		{2, "prd", firstEnv + ",dev,stg"},
+		{3, firstEnv, ""},
+		{3, "security", firstEnv},
+		{3, "dev", firstEnv},
+		{3, "stg", firstEnv + ",dev"},
+		// 5つの env が揃う木は、この行だけが作る。
+		{3, "prd", firstEnv + ",security,dev,stg"},
 	}
 }
 
