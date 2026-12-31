@@ -135,6 +135,7 @@ func Test_inGroup(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, string(rest))
 		require.Error(t, cmd.Wait())
+		assert.Positive(t, cmd.WaitDelay)
 	})
 }
 

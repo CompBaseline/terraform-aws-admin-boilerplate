@@ -445,7 +445,7 @@ func (c *chain) compareRows(steps []chainStep, hashes map[string][2]string) erro
 		}
 	}
 
-	_, _ = fmt.Fprintf(c.w, "✅ 段ごとの行 %d 件の、始まりと終わりの木が、続けた列の同じ時点の木と同じです\nℹ️ 行の木と照らしていない時点（段ごとの検査を掛けていません）: %s\n", len(allRows()), orNone(rest))
+	_, _ = fmt.Fprintf(c.w, "✅ 段ごとの行 %d 件の、始まりと終わりの木が、続けた列の同じ時点の木と同じです\nℹ️ 行の出した木と照らしていない時点: %s\n", len(allRows()), orNone(rest))
 
 	return nil
 }

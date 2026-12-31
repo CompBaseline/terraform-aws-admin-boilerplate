@@ -54,11 +54,12 @@ func valuesOf(t tree) (origin, user values, err error) {
 	origin.owner = [4]string{m[2], m[4], m[6], m[8]}
 	user.owner = exampleOwner
 
-	if m = slackBlock.FindStringSubmatch(t[adminMainFile]); m == nil {
-		return values{}, values{}, xerrors.Wrapf(errChain, "%s に、Slack の宛先がありません", adminMainFile)
+	to := slackBlock.FindAllStringSubmatch(t[adminMainFile], -1)
+	if len(to) != 1 {
+		return values{}, values{}, xerrors.Wrapf(errChain, "%s の Slack の宛先が1つではありません（%d 個）", adminMainFile, len(to))
 	}
 
-	origin.slack, user.slack = [2]string{m[2], m[4]}, exampleSlack
+	origin.slack, user.slack = [2]string{to[0][2], to[0][4]}, exampleSlack
 
 	var policy struct {
 		Plan struct {
@@ -133,11 +134,11 @@ func (v values) toSlack(other values) func(string) string {
 	}
 }
 
-// sendsTo は、src の Slack の宛先が v のものかです。
+// sendsTo は、src の Slack の宛先が1つだけ在り、v のものかです。2つ在ると、片方の違いを隠したまま置き換えます。
 func (v values) sendsTo(src string) bool {
-	m := slackBlock.FindStringSubmatch(src)
+	m := slackBlock.FindAllStringSubmatch(src, -1)
 
-	return m != nil && [2]string{m[2], m[4]} == v.slack
+	return len(m) == 1 && [2]string{m[0][2], m[0][4]} == v.slack
 }
 
 // mixed は、ファイル f の管理のリポジトリの値のうち、v のものにほかの値が混ざった組を名指します。

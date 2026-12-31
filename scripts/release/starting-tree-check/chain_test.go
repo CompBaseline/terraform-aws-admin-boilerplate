@@ -721,7 +721,7 @@ func Test_chain_compareRows(t *testing.T) {
 		c.w = out
 		require.NoError(t, c.compareRows(chainSteps(), want))
 
-		_, rest, ok := strings.Cut(strings.TrimSpace(out.String()), "段ごとの検査を掛けていません）: ")
+		_, rest, ok := strings.Cut(strings.TrimSpace(out.String()), "行の出した木と照らしていない時点: ")
 		require.True(t, ok, out.String())
 
 		names := strings.Split(rest, ", ")

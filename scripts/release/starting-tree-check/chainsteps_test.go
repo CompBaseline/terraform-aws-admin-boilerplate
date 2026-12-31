@@ -89,9 +89,9 @@ func Test_wantState(t *testing.T) {
 
 		before, got := after(t, chainSteps(), "log-archive: 監査の段 reader"), after(t, chainSteps(), "dev: 段1")
 		assert.Contains(t, before, "dev: まだ置いていない")
-		assert.Contains(t, before, "始めた env: log-archive, security /")
+		assert.Contains(t, before, "始めた env: security, log-archive /")
 		assert.Contains(t, got, "dev: まだ置いていない")
-		assert.Contains(t, got, "始めた env: log-archive, security, dev /")
+		assert.Contains(t, got, "始めた env: security, log-archive, dev /")
 	})
 
 	t.Run("dev と stg を入れ替えた列は、同じ番目で違う状態になる", func(t *testing.T) {

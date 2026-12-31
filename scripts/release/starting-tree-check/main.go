@@ -27,6 +27,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -87,7 +88,11 @@ func inGroup(cmd *exec.Cmd) {
 }
 
 func command(dir, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeLimit(name))
+	// 別のグループの子には端末の割り込みが届かないので、受けて止め、一時の写しを片付けて終える。
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	ctx, cancel := context.WithTimeout(ctx, timeLimit(name))
 	defer cancel()
 
 	env, err := gitenv.EnvContext(ctx, os.Environ())

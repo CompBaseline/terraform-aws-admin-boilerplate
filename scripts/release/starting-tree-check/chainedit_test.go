@@ -55,7 +55,12 @@ func Test_valuesOf(t *testing.T) {
 			return swap(t, in, identityFile, "repository_id", "repository_no")
 		},
 		"Slack の宛先が無い": func(t *testing.T, in tree) tree { t.Helper(); return swap(t, in, adminMainFile, "team_id", "team_no") },
-		"宣言を読めない":      func(t *testing.T, in tree) tree { t.Helper(); return swap(t, in, policyDeclFile, "{", "") },
+		"Slack の宛先が2つ在る": func(t *testing.T, in tree) tree {
+			t.Helper()
+
+			return swap(t, in, adminMainFile, sampleSlack, sampleSlack+sampleSlack)
+		},
+		"宣言を読めない": func(t *testing.T, in tree) tree { t.Helper(); return swap(t, in, policyDeclFile, "{", "") },
 		"detector が無い": func(t *testing.T, in tree) tree {
 			t.Helper()
 			return swap(t, in, policyDeclFile, `"source_arns"`, `"other_arns"`)
@@ -142,6 +147,7 @@ func Test_values_sendsTo(t *testing.T) {
 		assert.False(t, values{slack: [2]string{"T1", "C2"}}.sendsTo(sampleSlack))
 		assert.False(t, values{slack: [2]string{"T2", "C1"}}.sendsTo(sampleSlack))
 		assert.False(t, values{}.sendsTo(""))
+		assert.False(t, values{slack: [2]string{"T1", "C1"}}.sendsTo(sampleSlack+strings.Replace(sampleSlack, "T1", "T2", 1)))
 	})
 }
 
@@ -257,6 +263,15 @@ func Test_chain_apply(t *testing.T) {
 		t.Parallel()
 
 		c, calls := making(t, tree{identityFile: sampleOwner})
+		record := c.exe
+		c.exe = func(dir, name string, args ...string) (string, error) {
+			// 道具は、index に載せていない変更が在れば始めない。
+			got, err := os.ReadFile(filepath.Join(dir, identityFile))
+			require.NoError(t, err)
+			assert.Equal(t, sampleOwner, string(got))
+
+			return record(dir, name, args...)
+		}
 		c.origin, c.user = values{owner: [4]string{"someone", "1", "source-repo", "2"}}, values{owner: exampleOwner}
 		require.NoError(t, c.apply(chainStep{env: "admin", op: opValues}))
 		require.Len(t, *calls, 1)
@@ -296,7 +311,8 @@ func Test_chain_apply(t *testing.T) {
 		got, err := os.ReadFile(filepath.Join(c.dir, detectorFile))
 		require.NoError(t, err)
 		assert.Equal(t, "\"us-east-1\" = \"a\"\n", string(got))
-		assert.Len(t, *calls, 1)
+		require.Len(t, *calls, 1)
+		assert.Contains(t, (*calls)[0], " DETECTORS_FILE="+detectorFile+" ")
 
 		c, calls = making(t, tree{detectorFile + "/x": ""})
 		require.ErrorIs(t, c.apply(chainStep{env: logArchive, op: opConfig}), errChain)
