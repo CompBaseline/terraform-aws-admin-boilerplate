@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -86,16 +87,18 @@ func editAdmin(t *tree) error {
 	return nil
 }
 
-// editLedgerLookup は、残る env の identity root が、運用の台帳の鍵を引かないようにします。鍵は log-archive に在り、すべての env を置くまで、
+// editLedgerLookup は、envs の identity root が運用の台帳の鍵を引くかを、on に替えます。鍵は log-archive に在り、すべての env を置くまで、
 // 登録簿の段（editRegistry）と揃えて引かない。log-archive の root は、この値を持たない。
-func editLedgerLookup(t *tree, envs []string) error {
+func editLedgerLookup(t *tree, envs []string, on bool) error {
+	from, to := cty.BoolVal(!on), strconv.FormatBool(on)
+
 	for _, env := range envs {
 		if env == cientry.LedgerEnv {
 			continue
 		}
 
 		file := "env/" + env + "/identity/main.tf"
-		if err := t.edit(file, func(s string) (string, error) { return setLocal(s, ledgerLookupName, cty.True, "false") }); err != nil {
+		if err := t.edit(file, func(s string) (string, error) { return setLocal(s, ledgerLookupName, from, to) }); err != nil {
 			return err
 		}
 	}

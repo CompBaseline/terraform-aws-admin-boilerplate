@@ -411,7 +411,7 @@ func remainingStages(t *tree) (string, error) {
 		return "", err
 	}
 
-	const ledger = "運用の台帳を置く段（docs/setup/ops-ledger.md）。台帳の段の変更を作る道具は、まだ在りません"
+	const ledger = "運用の台帳を置く監査の段 " + auditLedger + "、台帳の鍵の引き当てへ替えて立ち上げを終える監査の段 " + auditLedgerKey
 
 	if len(envs.Pending) == 0 {
 		return "残りの段: " + ledger, nil

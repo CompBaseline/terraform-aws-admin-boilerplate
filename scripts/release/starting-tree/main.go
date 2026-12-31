@@ -7,9 +7,10 @@
 //	stage -env <env> -stage <1|2|3|4|5> [-dry-run] [-complete <commit>] [-confirmed] [-seen <commit>] [-issue <番号>]
 //	                  メンバーの env を1つ足し、立ち上げを閉じて片付けるまでの段の変更を作る。commit はしない。段2 から後は、木から分からない条件を並べ、
 //	                  -confirmed が無ければ書かない。-seen は、先に在る env のファイルの変更を見終えた commit。-issue は prd の段4 だけで要る
-//	audit -step <config|reader> [-dry-run] [-complete <commit>] [-confirmed] [-detectors <ファイル>]
-//	                  env の段と段の間に要る、監査の配線を足す変更を作る。config は GuardDuty の受けと管理アカウントの Config、reader は証跡の
-//	                  読み手。config は、detector の ID の行だけのファイルを -detectors で受ける
+//	audit -step <config|reader|ledger|ledger-key> [-dry-run] [-complete <commit>] [-confirmed] [-detectors <ファイル>]
+//	                  env の段と段の間と、すべての env の後に要る、監査の配線を足す変更を作る。config は GuardDuty の受けと管理アカウントの
+//	                  Config、reader は証跡の読み手、ledger は運用の台帳。ledger-key は、各 env に台帳の鍵を引かせ、完成の木の記録を消して
+//	                  立ち上げを終える。config は、detector の ID の行だけのファイルを -detectors で受ける
 //	bring-up-values   開始の木に、bootstrap の段4 の間だけの値を入れる。CI が、その値の木を検査するために使う
 //
 // 生成物の作り直しは、入口の make target が後の段で行います。
@@ -48,7 +49,7 @@ const (
 )
 
 var (
-	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] [-keep <env,...>] | stage -env <env> -stage <1|2|3|4|5> [-dry-run] [-complete <commit>] [-confirmed] [-seen <commit>] [-issue <番号>] | audit -step <config|reader> [-dry-run] [-complete <commit>] [-confirmed] [-detectors <ファイル>] | bring-up-values")
+	errUsage = xerrors.New("❌ 使い方: starting-tree apply [-dry-run] [-keep <env,...>] | stage -env <env> -stage <1|2|3|4|5> [-dry-run] [-complete <commit>] [-confirmed] [-seen <commit>] [-issue <番号>] | audit -step <config|reader|ledger|ledger-key> [-dry-run] [-complete <commit>] [-confirmed] [-detectors <ファイル>] | bring-up-values")
 	errState = xerrors.New("❌ 完成の木ではないので、始めません")
 	errDirty = xerrors.New("❌ 作業ツリーに変更が在るので、始めません")
 	errShape = xerrors.New("❌ 外す対象が、想定した形ではありません")
@@ -315,6 +316,15 @@ func (s scope) envs() []string { return append([]string{keptEnv}, s.kept...) }
 
 // plan は、外すものと替える値をすべて木の上で決めます。作業ツリーへは書きません。
 func plan(t *tree, s scope) error {
+	if err := takeApart(t, s); err != nil {
+		return err
+	}
+
+	return addRecord(t)
+}
+
+// takeApart は、完成の木から s の外すものを外し、値を替えます。完成の木の記録は足しません。
+func takeApart(t *tree, s scope) error {
 	branches, err := deployBranches(t, s.gone)
 	if err != nil {
 		return err
@@ -327,11 +337,10 @@ func plan(t *tree, s scope) error {
 		func() error { return dropWorkflows(t, s.gone) },
 		func() error { return dropMakeTargets(t, s.gone) },
 		func() error { return withholdKept(t, s) },
-		func() error { return editLedgerLookup(t, s.envs()) },
-		func() error { return editRegistry(t) },
+		func() error { return editLedgerLookup(t, s.envs(), false) },
+		func() error { return editRegistry(t, deniedAlways, deniedLater) },
 		// egress の宣言は、残る root と残る job の両方から決まるので、ほかの後に決める。
 		func() error { return editJobDeclarations(t, s) },
-		func() error { return addRecord(t) },
 	} {
 		if err := step(); err != nil {
 			return err

@@ -324,6 +324,15 @@ func Test_plan(t *testing.T) {
 	})
 }
 
+func Test_takeApart(t *testing.T) {
+	t.Parallel()
+
+	tr := opened(t, completeFiles())
+	require.NoError(t, takeApart(tr, removing(pendingenvs.Members()...)))
+	assert.True(t, tr.removed["env/prd/identity/main.tf"])
+	assert.NotContains(t, tr.created, recordFile, "記録は足さない")
+}
+
 func Test_newScope(t *testing.T) {
 	t.Parallel()
 

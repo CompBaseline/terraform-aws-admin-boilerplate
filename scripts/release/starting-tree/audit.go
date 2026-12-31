@@ -21,6 +21,9 @@ const (
 	// auditConfig は、GuardDuty の受けと管理アカウントの Config を足す段。auditReader は、証跡の読み手を足す段。
 	auditConfig = "config"
 	auditReader = "reader"
+	// auditLedger は、運用の台帳を log-archive に置く段。auditLedgerKey は、各 env に台帳の鍵を引かせ、立ち上げを終える段。
+	auditLedger    = "ledger"
+	auditLedgerKey = "ledger-key"
 
 	baselineClass = "aws-baseline"
 )
@@ -30,6 +33,10 @@ var (
 	auditConfigText string
 	//go:embed templates/audit-reader-unconfirmed.txt
 	auditReaderText string
+	//go:embed templates/audit-ledger-unconfirmed.txt
+	auditLedgerText string
+	//go:embed templates/audit-ledger-key-unconfirmed.txt
+	auditLedgerKeyText string
 
 	regionName    = regexp.MustCompile(`^[a-z]{2}(?:-[a-z]+)+-[0-9]$`)
 	detectorLine  = regexp.MustCompile(`^\s*"([a-z]{2}(?:-[a-z]+)+-[0-9])"\s*=\s*"([0-9a-f]{32})"\s*$`)
@@ -37,7 +44,27 @@ var (
 	detectorValue = regexp.MustCompile(`= "[0-9a-f]{32}"`)
 	findingARNs   = []string{"policy_plan", "guardduty_wiring", "source_arns"}
 	baselineSkip  = []string{rootDeclKey, "required_callers", baselineUsecase, "except"}
+
+	// auditStarts は、監査の段ごとの、始める前の木の形です。段の名前の一覧も、これが持つ。
+	auditStarts = map[string]auditStart{
+		auditConfig:    {last: cientry.LedgerEnv, held: auditGroups, text: auditConfigText},
+		auditReader:    {last: securityEnv, held: []auditGroup{readerGroup, ledgerGroup}, config: true, text: auditReaderText},
+		auditLedger:    {last: promotionEnv, held: []auditGroup{ledgerGroup}, config: true, text: auditLedgerText},
+		auditLedgerKey: {last: promotionEnv, config: true, text: auditLedgerKeyText},
+	}
 )
+
+// auditStart は、監査の段を始める前の木の形です。
+type auditStart struct {
+	// last は、片付けまでを終えている最後の env。
+	last string
+	// held は、log-archive の workload root がまだ外しているもの。
+	held []auditGroup
+	// config は、管理アカウントが account-baseline を呼ぶか。
+	config bool
+	// text は、人が確かめること。
+	text string
+}
 
 type auditOptions struct {
 	step, complete, detectors string
@@ -59,8 +86,8 @@ func auditArgs(args []string) (auditOptions, error) {
 		return auditOptions{}, errUsage
 	}
 
-	if o.step != auditConfig && o.step != auditReader {
-		return auditOptions{}, xerrors.Wrapf(errUsage, "監査の段 %q はありません（%s か %s です）", o.step, auditConfig, auditReader)
+	if _, ok := auditStarts[o.step]; !ok {
+		return auditOptions{}, xerrors.Wrapf(errUsage, "監査の段 %q はありません（%s のどれかです）", o.step, strings.Join(slices.Sorted(maps.Keys(auditStarts)), "・"))
 	}
 
 	if (o.detectors != "") != (o.step == auditConfig) {
@@ -118,17 +145,19 @@ func runAudit(root string, git gitFunc, o auditOptions, w io.Writer) error {
 }
 
 func printAuditConfirmations(t *tree, step string, w io.Writer) error {
-	branches, err := deployBranches(t, []string{managementEnv, cientry.LedgerEnv})
+	envs := append([]string{managementEnv}, placementOrder...)
+
+	branches, err := deployBranches(t, envs)
 	if err != nil {
 		return err
 	}
 
-	text := auditReaderText
-	if step == auditConfig {
-		text = auditConfigText
+	names := map[string]string{"vault": branches[1], "record": recordFile}
+	for i, env := range envs {
+		names[env] = branches[i]
 	}
 
-	_, _ = fmt.Fprint(w, fill(text, map[string]string{"admin": branches[0], "vault": branches[1]}))
+	_, _ = fmt.Fprint(w, fill(auditStarts[step].text, names))
 
 	return nil
 }
@@ -151,16 +180,18 @@ func readyToWire(t *tree, step string) error {
 
 	placed, bad := placedMembers(t, envs)
 
-	last, held := cientry.LedgerEnv, auditGroups
-	if step == auditReader {
-		last, held = securityEnv, []auditGroup{readerGroup, ledgerGroup}
-	}
+	start := auditStarts[step]
+	last := start.last
 
 	// 1つ前の env の片付けまでが済み、その次の env はまだ無い。
 	if i := slices.Index(placementOrder, last); !slices.Contains(placed, last) {
 		bad = append(bad, last+" の root がそろっていません。段5 までを先に終えてください")
 	} else if slices.ContainsFunc(placed, func(env string) bool { return slices.Index(placementOrder, env) > i }) {
 		bad = append(bad, last+" より後の env の root が既に在ります")
+	}
+
+	if last == promotionEnv && len(envs.Pending) != 0 {
+		bad = append(bad, "まだ置いていない env が在ります（pending_envs: "+strings.Join(envs.Pending, ", ")+"）")
 	}
 
 	return allClear(t, "", bad, []func(*tree, string) ([]string, error){
@@ -170,7 +201,7 @@ func readyToWire(t *tree, step string) error {
 				return nil, nil
 			}
 
-			return heldProblems(t, held, step == auditReader)
+			return heldProblems(t, start.held, start.config)
 		}, leftovers,
 	})
 }
@@ -223,12 +254,8 @@ func heldProblems(t *tree, held []auditGroup, config bool) ([]string, error) {
 	return bad, nil
 }
 
-// hint は、g を戻す監査の段の入口です。戻す入口の無いものは空。
+// hint は、g を戻す監査の段の入口です。
 func (g auditGroup) hint() string {
-	if g.step == "" {
-		return ""
-	}
-
 	return "。make setup-audit-tree STEP=" + g.step + " を先に終えてください"
 }
 
@@ -245,8 +272,13 @@ func auditProblems(t *tree, env string) ([]string, error) {
 }
 
 func wireAudit(t *tree, o auditOptions, complete string) error {
-	if o.step == auditReader {
+	switch o.step {
+	case auditReader:
 		return restoreAudit(t, complete, []auditGroup{readerGroup})
+	case auditLedger:
+		return restoreAudit(t, complete, []auditGroup{ledgerGroup})
+	case auditLedgerKey:
+		return finishBringUp(t)
 	}
 
 	ids, err := readDetectors(o.detectors)
@@ -267,6 +299,29 @@ func wireAudit(t *tree, o auditOptions, complete string) error {
 	}
 
 	return restoreConfig(t, complete)
+}
+
+// finishBringUp は、各 env の identity root に台帳の鍵を引かせ、拒否を確かめる時点を戻し、完成の木の記録を消します。その後の木から、開始の木が
+// 外すものを1つずつ外せなければ、立ち上げで戻し損ねたものが在るので、その誤りを返します。人が立ち上げの間に変えた中身は、比べません。
+func finishBringUp(t *tree) error {
+	if err := editLedgerLookup(t, append([]string{managementEnv}, placementOrder...), true); err != nil {
+		return err
+	}
+
+	if err := editRegistry(t, deniedLater, deniedAlways); err != nil {
+		return err
+	}
+
+	if err := t.remove(recordFile); err != nil {
+		return err
+	}
+
+	all, err := newScope("")
+	if err != nil {
+		return err
+	}
+
+	return xerrors.Wrap(takeApart(t.clone(), all), "この段の後の木が、完成の木の形になりません")
 }
 
 // editIfChanged は、f が file を変えるときだけ木に載せます。組織の値が、完成の木の値と同じことも在る。
