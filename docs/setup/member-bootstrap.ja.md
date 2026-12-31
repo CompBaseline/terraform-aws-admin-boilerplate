@@ -41,6 +41,8 @@
 
 リポジトリの管理者が、次を順に行う。`<env>` は立ち上げる env である。`repo-settings-check` は `env/` の下の `deployment-identity` の呼び出しから env を数えるので、environment とデプロイブランチの `env` の宣言は、メンバーの module を足す段2 の Pull Request に入る。
 
+この手順書の昇格は、`admin` へのものも、昇格する head で取り除きの検証が成功していることを要る。昇格の Pull Request を開く前に、線の先頭で起動する（[`release.md`](release.md) の2節） <!-- remover:line -->
+
 1. 所有者のほかに、リポジトリへ書き込めるものが無いことを確かめる。人、GitHub App、deploy key を見る。3.3 で `<branch>` を保護するまでは、書き込めるものはその名前のブランチを作れる
 2. 段1 の Pull Request を merge して `admin` へ昇格し、apply が成功したことを確かめる。続けて、3.2 の 2 と、そのアカウントの break-glass の role で入れることと、`<branch>` が無いことを確かめる
 3. 段2 の Pull Request を線へ merge する。まだ昇格しない
@@ -51,7 +53,7 @@
    make setup-organization-baseline-member-env-secrets PROFILE=<管理アカウントの profile> ENVIRONMENTS=<env>-plan,<env>-apply,<env>-apply-identity,<env>-unlock-identity,<env>-unlock REPO=<owner>/<リポジトリ>
    ```
 
-6. `make repo-settings-drift` で、宣言と実態に承認者数の例外（同じ節）のほかにずれが無いことを確かめ、その出力を Pull Request に書く
+6. `make repo-settings-drift` で、宣言と実態のずれが次の2つだけであることを確かめ、その出力を Pull Request に書く。承認者数の例外（同じ節）と、`ruleset <branch>: 宣言の ruleset が実在しません` の行である。その ruleset は、3.3 でブランチを作った後に適用する
 7. `<branch>` という名前の以前のブランチの run を、終わったものも含めてすべて消し、一覧が空になるまで読み直す。1つでも残っている間は、3.3 でブランチを作る入口が拒む
 
    ```bash
@@ -129,6 +131,7 @@ CI の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ mod
    ```
 
 2. `make bringing-up-approvers-check` で、承認者が揃っていることをもう一度確かめ、線の先頭の `line-gate` が成功するまで待つ。手順4 が済むまで、線へ push しない
+   線の先頭で取り除きの検証も起動し、成功を待つ（[`release.md`](release.md) の2節） <!-- remover:line -->
 3. ブランチを作り、すぐに ruleset を適用する
 
    ```bash
@@ -137,7 +140,7 @@ CI の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ mod
    make setup-branch-protection-apply
    ```
 
-   作成は、apply の run を1つ起動する。**その job を承認せず、再実行せず、消さない。** 承認を待っていれば拒む。落ちていれば、そのままにする。最初の昇格が、この run を読む。実態の承認者数を手で下げているなら、適用の後に下げ直す（[`.github/settings/README.md`](../../.github/settings/README.md) の「実態の承認者数だけを下げる」）
+   作成は、apply の run を1つ起動する。**その job を承認せず、再実行せず、消さない。** 承認を待っていれば拒む。落ちていれば、そのままにする。最初の昇格が、この run を読む。実態の承認者数は、まだ下げない。宣言より低い間は、手順4 の2つのコマンドが落ちる
 4. ブランチを確かめ、environment をもう一度適用する。検査が落ちたら先へ進まない。ブランチを作り直してよいかと、先に消すものが出る
 
    ```bash
@@ -146,7 +149,8 @@ CI の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ mod
    make setup-environments-apply
    ```
 
-5. `.github/settings/branches.json` から、その env の印 `bringing_up` だけを外す Pull Request を線へ merge する。`bringing_up_reviewers` は残す
+5. ほかに承認できる人がいなければ、ここで実態の承認者数を下げる（[`.github/settings/README.md`](../../.github/settings/README.md) の「実態の承認者数だけを下げる」）
+6. `.github/settings/branches.json` から、その env の印 `bringing_up` だけを外す Pull Request を線へ merge する。`bringing_up_reviewers` は残す
 
 `make tag-*` と `make branch-*` は、`release_base` のブランチ（`production`）をここで作るまで落ちる。
 
@@ -154,7 +158,7 @@ CI の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ mod
 
 dev・stg・prd は dev → stg → prd の順に1つずつ昇格し、前の env で下の手順4〜9 を確かめてから次の env の昇格を開く。この順は手順で守る。検査が強制するのは一部だけで、prd への昇格が受け付けられるのは、同じ commit で dev か stg が既に成功しているときだけである（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定43）。
 
-1. release から `<branch>` への昇格の Pull Request を開く。1回の昇格が両方の root を当てる。`plan-<env>-identity` と `plan-<env>-workload` が、3.3 と同じものを示すことを確かめる
+1. prd では、これから昇格する head を、先に `develop` か `staging` へも昇格し、両方の root の apply が成功したことを確かめる。印を外す Pull Request で線が進んだので、dev と stg のそれまでの昇格は、この commit を持たない。その後、どの env でも、release から `<branch>` への昇格の Pull Request を開く。1回の昇格が両方の root を当てる。`plan-<env>-identity` と `plan-<env>-workload` が、3.3 と同じものを示すことを確かめる
 2. `gh pr checks <番号> --required` の一覧に `plan-<env>-identity` と `plan-<env>-workload` が在ることを確かめ、その出力を Pull Request に書く。欠けていれば、3.3 の手順3 の ruleset が適用されておらず、その plan が赤でも昇格を merge できる
 3. `make repo-settings-drift` で、宣言と実態に承認者数の例外（`.github/settings/README.md` の同じ節）のほかにずれが無いことを確かめ、その出力を Pull Request に書く
 4. merge し、その merge が起動した run の apply の job を承認し、その run の同じ attempt で `apply-<env>-identity` と `apply-<env>-workload` がこの順に成功したことを確かめる
@@ -201,7 +205,7 @@ dev・stg・prd は dev → stg → prd の順に1つずつ昇格し、前の en
 
 管理アカウントだけの木から始めた木では、1 と 3 の変更を、入口が作業ツリーに作る。commit はしない。1 は `make setup-member-tree ENV=<env> STAGE=4`、3 は `STAGE=5` である。`CONFIRMED=1` が無ければ、先に人が確かめることを出し、何も書かない。確かめた後に `CONFIRMED=1` を付けてもう一度走らせる。`prd` の段4 には、`organization_baseline.prod_without_preview` の項目が名指す issue の番号 `ISSUE=<番号>` も要る。順は次のとおり。
 
-- 段4 の前に、その env の 3.4 を終える。その env の承認者（`bringing_up_reviewers`）か印（`bringing_up`）が在る間、段4 は何も書かない
+- 段4 の前に、その env の 3.4 の手順1〜7 を終える。手順8〜10 は待たない。立ち上げを閉じるまで、2つの state が同じリソースを持つためである。手順8〜10 は、次の env を始める前に終える。その env の承認者（`bringing_up_reviewers`）か印（`bringing_up`）が在る間、段4 は何も書かない
 - 段4 の Pull Request を `admin` へ昇格し、下の 4 を終えてから段5 を始める
 - `dev`・`stg`・`prd` では、段5 は `env/<env>/identity` の払い出しも始める。その Pull Request を先に `admin` へ昇格し、`plan-admin-identity` が変更なしだったことを確かめてから、その env へ昇格する。`prd` では、先に同じ commit を `develop` か `staging` へ昇格し、apply が成功していることが要る（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定43）。その env の plan には、払い出しの resource の作成と、いま在る plan と apply-identity の role の policy の一覧の更新が出る。その apply の後に、[`service-handoff.md`](service-handoff.md) へ進む
 

@@ -39,6 +39,8 @@ On a tree that started as the management-account-only tree, two entry points mak
 
 The repository administrator does the following in order. `<env>` is the env being bootstrapped. `repo-settings-check` counts envs from the calls to `deployment-identity` under `env/`, so the `env` declarations of the environments and deploy branches go into the Pull Request of stage 2, which adds the member modules.
 
+Every promotion in this runbook, to `admin` too, needs the removal verification to have succeeded on the head it promotes. Start it on the tip of the line before opening the promotion Pull Request (section 2 of [`release.md`](release.md)) <!-- remover:line -->
+
 1. Confirm that nobody but the owner has write access to the repository: people, GitHub Apps and deploy keys. Until 3.3 protects `<branch>`, whoever can write can create a branch of that name
 2. Merge the Pull Request of stage 1, promote it to `admin`, and confirm that the apply succeeded. Then confirm 2 of 3.2, that the break-glass role of the account can be entered, and that `<branch>` does not exist
 3. Merge the Pull Request of stage 2 into the line. Do not promote it yet
@@ -49,7 +51,7 @@ The repository administrator does the following in order. `<env>` is the env bei
    make setup-organization-baseline-member-env-secrets PROFILE=<管理アカウントの profile> ENVIRONMENTS=<env>-plan,<env>-apply,<env>-apply-identity,<env>-unlock-identity,<env>-unlock REPO=<owner>/<リポジトリ>
    ```
 
-6. Confirm with `make repo-settings-drift` that the declaration and the actual state differ in nothing but the approver-count exception (same section), and write its output in the Pull Request
+6. Confirm with `make repo-settings-drift` that the declaration and the actual state differ in nothing but two things, and write its output in the Pull Request: the approver-count exception (same section), and the line `ruleset <branch>: 宣言の ruleset が実在しません`. That ruleset is applied after the branch is created in 3.3
 7. Delete every run of an earlier branch named `<branch>`, finished ones included, and read the list again until it is empty. The entry point that creates the branch in 3.3 refuses while one is left
 
    ```bash
@@ -127,6 +129,7 @@ After that Pull Request is merged into the line, the repository administrator do
    ```
 
 2. Confirm again with `make bringing-up-approvers-check` that the approvers are in place, and wait until `line-gate` of the head of the line succeeds. Do not push to the line until step 4 is done
+   Start the removal verification on the head of the line too, and wait for it to succeed (section 2 of [`release.md`](release.md)) <!-- remover:line -->
 3. Create the branch, and apply its ruleset right after
 
    ```bash
@@ -135,7 +138,7 @@ After that Pull Request is merged into the line, the repository administrator do
    make setup-branch-protection-apply
    ```
 
-   The creation starts one apply run. **Do not approve its jobs, do not re-run it, and do not delete it.** If it waits for approval, reject it. If it has failed, leave it as it is. The first promotion reads this run. If you lowered the actual required approval count by hand, lower it again after applying ("Lowering only the actual required approval count" in [`.github/settings/README.md`](../../.github/settings/README.md))
+   The creation starts one apply run. **Do not approve its jobs, do not re-run it, and do not delete it.** If it waits for approval, reject it. If it has failed, leave it as it is. The first promotion reads this run. Do not lower the actual required approval count yet: both commands of step 4 fail while it is lower than the declaration
 4. Confirm the branch, then apply the environments again. If the check fails, do not go on: it prints whether the branch may be created again and what to delete first
 
    ```bash
@@ -144,7 +147,8 @@ After that Pull Request is merged into the line, the repository administrator do
    make setup-environments-apply
    ```
 
-5. Merge into the line a Pull Request that removes only the mark `bringing_up` of the env from `.github/settings/branches.json`. Keep `bringing_up_reviewers`
+5. If nobody else can approve, lower the actual required approval count now ("Lowering only the actual required approval count" in [`.github/settings/README.md`](../../.github/settings/README.md))
+6. Merge into the line a Pull Request that removes only the mark `bringing_up` of the env from `.github/settings/branches.json`. Keep `bringing_up_reviewers`
 
 `make tag-*` and `make branch-*` fail until the `release_base` branch (`production`) is created here.
 
@@ -152,7 +156,7 @@ After that Pull Request is merged into the line, the repository administrator do
 
 Promote dev, stg and prd one at a time in the order dev -> stg -> prd, and open the next env's promotion only after confirming steps 4 to 9 below for the previous env. The procedure keeps this order. A check enforces only one part of it: a promotion to prd is accepted only when dev or stg already succeeded with the same commit ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 43).
 
-1. Open the promotion Pull Request from release to `<branch>`. One promotion applies both roots. Confirm that `plan-<env>-identity` and `plan-<env>-workload` show the same as in 3.3
+1. For prd, first promote the head that you are about to promote to `develop` or `staging` as well, and confirm that both applies succeeded. Removing the mark moved the line, so no earlier promotion of dev or stg has this commit. Then, for every env, open the promotion Pull Request from release to `<branch>`. One promotion applies both roots. Confirm that `plan-<env>-identity` and `plan-<env>-workload` show the same as in 3.3
 2. Confirm that `plan-<env>-identity` and `plan-<env>-workload` are in the list of `gh pr checks <number> --required`, and write that output in the Pull Request. If one is missing, the ruleset of step 3 of 3.3 is not applied, and the promotion can be merged while that plan is red
 3. Confirm with `make repo-settings-drift` that the declaration and the actual state differ in nothing but the approver-count exception (same section of `.github/settings/README.md`), and write its output in the Pull Request
 4. Merge, approve the apply jobs of the run that the merge starts, and confirm that `apply-<env>-identity` and `apply-<env>-workload` succeeded in this order in the same attempt of that run
@@ -199,7 +203,7 @@ If `deny-bootstrap-role` is missing from a closed account, because someone detac
 
 On a tree that started as the management-account-only tree, an entry point makes the changes of 1 and 3 in the working tree and commits nothing: `make setup-member-tree ENV=<env> STAGE=4` for 1, and `STAGE=5` for 3. Without `CONFIRMED=1` it prints what a person has to confirm first and writes nothing; run it again with `CONFIRMED=1` after confirming. For `prd`, stage 4 also needs `ISSUE=<number>`, the issue that the entries of `organization_baseline.prod_without_preview` name. The order is as follows.
 
-- Finish 3.4 for the env before stage 4. Stage 4 writes nothing while the approvers (`bringing_up_reviewers`) or the mark (`bringing_up`) of the env is there
+- Finish steps 1 to 7 of 3.4 for the env before stage 4. Do not wait for steps 8 to 10: until the bootstrap is closed, two states hold the same resources. Finish them before you start the next env. Stage 4 writes nothing while the approvers (`bringing_up_reviewers`) or the mark (`bringing_up`) of the env is there
 - Promote the Pull Request of stage 4 to `admin`, and finish 4 below before starting stage 5
 - For `dev`, `stg` and `prd`, stage 5 also starts the provisioning in `env/<env>/identity`. Promote its Pull Request to `admin` first and confirm that `plan-admin-identity` showed no changes, then promote it to the env. For `prd`, the same commit has to be promoted and applied on `develop` or `staging` first ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 43). The plan of the env shows the creation of the provisioned resources and the update of the policy lists of the existing plan and apply-identity roles. After that apply, go on to [`service-handoff.md`](service-handoff.md)
 
