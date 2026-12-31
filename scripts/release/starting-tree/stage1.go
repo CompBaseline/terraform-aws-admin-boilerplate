@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -37,6 +38,14 @@ const (
 	closedMessage   = `error_message = "管理アカウントの identity root が、立ち上げにアカウントを入れています（5つのメンバーアカウントはすべて閉じたまま）。"`
 )
 
+// openSecurityText と openServiceText は、security と、dev・stg・prd の段1 の前に人が確かめることです。
+var (
+	//go:embed templates/stage1-security.txt
+	openSecurityText string
+	//go:embed templates/stage1-service.txt
+	openServiceText string
+)
+
 var (
 	errNotReady = xerrors.New("❌ この env の段を始められる木ではありません")
 
@@ -52,8 +61,8 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 		return xerrors.Wrapf(errUsage, "段 %d はありません（段1 から段5 です）", o.stage)
 	}
 
-	if o.stage == stageAccount && o.confirmed {
-		return xerrors.Wrap(errUsage, "-confirmed は段2 から後で使います")
+	if o.stage == stageAccount && o.env == cientry.LedgerEnv && o.confirmed {
+		return xerrors.Wrapf(errUsage, "-confirmed は、%s では段2 から後で使います", cientry.LedgerEnv)
 	}
 
 	if o.seen != "" && o.stage != stageFoundation && o.stage != stageRoots {
@@ -96,7 +105,7 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 
 	switch o.stage {
 	case stageAccount:
-		err = openAccount(t, o.env)
+		err = startAccount(t, o, w)
 	case stageFoundation:
 		err = layFoundation(t, o, complete, w)
 	case stageRoots:
@@ -152,6 +161,26 @@ type stageOptions struct {
 	// issue は、Prod のアカウントを閉じるときに、予告を通らない文の宣言に書く issue の番号。無ければ 0。
 	stage, issue   int
 	dry, confirmed bool
+}
+
+// startAccount は、env の段1 の変更を木の上で決めます。log-archive のほかは、前に済ませる監査の段の昇格を、人が確かめた後です。
+func startAccount(t *tree, o stageOptions, w io.Writer) error {
+	text := openServiceText
+
+	switch o.env {
+	case cientry.LedgerEnv:
+		return openAccount(t, o.env)
+	case securityEnv:
+		text = openSecurityText
+	}
+
+	_, _ = fmt.Fprint(w, fill(text, map[string]string{"env": o.env}))
+
+	if !o.confirmed && !o.dry {
+		return errUnconfirmed
+	}
+
+	return openAccount(t, o.env)
 }
 
 // openAccount は、env のアカウントを立ち上げに入れます。立ち上げの中のアカウントには deny-bootstrap-role の SCP が付きません。
@@ -280,14 +309,14 @@ func ready(t *tree, env string, stage int) error {
 	placed, bad := placedMembers(t, envs)
 	bad = append(bad, orderProblems(env, placed)...)
 
-	checks := []func(*tree, string) ([]string, error){leftovers, branchRowProblems, environmentRowProblems, fragmentProblems}
+	checks := []func(*tree, string) ([]string, error){leftovers, auditProblems, branchRowProblems, environmentRowProblems, fragmentProblems}
 
 	switch stage {
 	case stageAccount:
 	case stageFoundation:
 		checks = append(checks, openedProblems)
 	case stageRoots:
-		checks = foundationChecks()
+		checks = append(foundationChecks(), auditProblems)
 	}
 
 	return allClear(t, env, bad, checks)
@@ -372,13 +401,17 @@ func placedMembers(t *tree, envs pendingenvs.Envs) ([]string, []string) {
 	return placed, bad
 }
 
-// orderProblems は、env を足す順に反するものを返します。log-archive は、ほかの env が記録を送る先。prd の昇格は、dev と stg の
+// orderProblems は、env を足す順に反するものを返します。log-archive は、ほかの env が記録を送る先。security は、dev・stg・prd の証跡を読む側。prd の昇格は、dev と stg の
 // 両方のデプロイブランチを先行に持つ。
 func orderProblems(env string, placed []string) []string {
 	var need, bad []string
 
 	if env != cientry.LedgerEnv {
 		need = append(need, cientry.LedgerEnv)
+	}
+
+	if slices.Contains(serviceEnvs, env) {
+		need = append(need, securityEnv)
 	}
 
 	if env == promotionEnv {

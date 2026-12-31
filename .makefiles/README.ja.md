@@ -249,7 +249,8 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
 | `sample-remove-paths-apply` | 取り除いた後の木を検査する検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
 | `sample-remove-remaining` | [CI] 残っているサンプルと費用の掛かる道具のパスと、一方だけを取り除いて確かめる区分を、GITHUB_OUTPUT の行の形で出す |
-| `setup-member-tree` | 開始の木か途中の木に、メンバーのアカウントの環境（ENV=&lt;env&gt;）を1つ足し、立ち上げを閉じて片付けるまでの段（STAGE=1 から 5）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。段2 から後は、出した条件を確かめた後に CONFIRMED=1 で作る。prd の段4 は、予告を通らない文の宣言に書く issue の番号を ISSUE=&lt;番号&gt; で渡す。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt;、先に在る env のファイルの変更を見終えたら SEEN=&lt;commit&gt; で渡す |
+| `setup-audit-tree` | env の段と段の間に要る、監査の配線を足す変更を作る。STEP=config は、log-archive を閉じた後に、GuardDuty の受けと管理アカウントの Config を足す。DETECTORS_FILE=&lt;ファイル&gt; に、setup-security-tooling-detectors の出したリージョンと ID の行だけを写して渡す（リポジトリの tmp/ の下に置く）。STEP=reader は、security を閉じた後に、証跡の読み手を足す。commit はしない。出した条件を確かめた後に CONFIRMED=1 で作る。DRY_RUN=1 で計画だけを表示。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt; で渡す |
+| `setup-member-tree` | 開始の木か途中の木に、メンバーのアカウントの環境（ENV=&lt;env&gt;）を1つ足し、立ち上げを閉じて片付けるまでの段（STAGE=1 から 5）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。log-archive の段1 のほかは、出した条件を確かめた後に CONFIRMED=1 で作る。prd の段4 は、予告を通らない文の宣言に書く issue の番号を ISSUE=&lt;番号&gt; で渡す。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt;、先に在る env のファイルの変更を見終えたら SEEN=&lt;commit&gt; で渡す |
 | `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。commit はしない。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |

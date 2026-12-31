@@ -68,8 +68,7 @@ func Test_tidyAccount(t *testing.T) {
 	t.Parallel()
 
 	for env, keep := range map[string]string{
-		// 監査の配線は、足した env の組で変わる。前後の木で、同じものを外している組だけを比べる。
-		"log-archive": "", "security": "log-archive,dev", "dev": "log-archive,security,stg", "stg": "log-archive,security,dev",
+		"log-archive": "", "security": "log-archive", "dev": "log-archive,security", "stg": "log-archive,security,dev",
 	} {
 		t.Run(env+" の段5 の後は、env を置き終えた木と同じになる", func(t *testing.T) {
 			t.Parallel()
@@ -119,7 +118,7 @@ func Test_tidyAccount(t *testing.T) {
 	t.Run("確かめた印が無ければ、確かめることを並べて errUnconfirmed", func(t *testing.T) {
 		t.Parallel()
 
-		root, _ := tidiableRepo(t, "dev", "log-archive", nil)
+		root, _ := tidiableRepo(t, "dev", "log-archive,security", nil)
 
 		var out bytes.Buffer
 		require.ErrorIs(t, run(tidyArgs("dev"), root, runGit(root), &out), errUnconfirmed)
@@ -132,7 +131,7 @@ func Test_tidyAccount(t *testing.T) {
 	t.Run("dry-run は、確かめた印が無くても計画と残りの段を出し、何も書かない", func(t *testing.T) {
 		t.Parallel()
 
-		root, _ := tidiableRepo(t, "dev", "log-archive", nil)
+		root, _ := tidiableRepo(t, "dev", "log-archive,security", nil)
 
 		var out bytes.Buffer
 		require.NoError(t, run(tidyArgs("dev", "-dry-run"), root, runGit(root), &out))
@@ -146,7 +145,7 @@ func Test_tidyAccount(t *testing.T) {
 
 		const other = "module.state_backend_stg.aws_s3_bucket.x"
 
-		root, _ := tidiableRepo(t, "dev", "log-archive", replaced(policyDeclFile, `"admin-identity": [`, `"admin-identity": [{"address": "`+other+`"}, `))
+		root, _ := tidiableRepo(t, "dev", "log-archive,security", replaced(policyDeclFile, `"admin-identity": [`, `"admin-identity": [{"address": "`+other+`"}, `))
 		err := run(tidyArgs("dev", "-confirmed"), root, runGit(root), &bytes.Buffer{})
 		require.ErrorIs(t, err, errNotReady)
 		require.ErrorContains(t, err, other)
@@ -185,7 +184,7 @@ func Test_readyToTidy(t *testing.T) {
 	t.Run("段4 を終えた木では始められる", func(t *testing.T) {
 		t.Parallel()
 
-		tr, _ := tidiableTree(t, "dev", "log-archive", nil)
+		tr, _ := tidiableTree(t, "dev", "log-archive,security", nil)
 		require.NoError(t, readyToTidy(tr, "dev"))
 	})
 
@@ -200,7 +199,7 @@ func Test_readyToTidy(t *testing.T) {
 	t.Run("段5 を2回は始められない", func(t *testing.T) {
 		t.Parallel()
 
-		root, _ := tidiableRepo(t, "dev", "log-archive", nil)
+		root, _ := tidiableRepo(t, "dev", "log-archive,security", nil)
 		require.NoError(t, run(tidyArgs("dev", "-confirmed"), root, runGit(root), &bytes.Buffer{}))
 		commitAll(t, root)
 		require.ErrorIs(t, run(tidyArgs("dev", "-confirmed"), root, runGit(root), &bytes.Buffer{}), errNotReady)
@@ -210,7 +209,7 @@ func Test_readyToTidy(t *testing.T) {
 		change changeTree
 		want   string
 	}{
-		"宣言に残っている":            {replaced(pendingenvs.DeclFile, `"security"`, `"dev", "security"`), pendingKey},
+		"宣言に残っている":            {replaced(pendingenvs.DeclFile, `"stg"`, `"dev", "stg"`), pendingKey},
 		"ほかの env の手放しが在る":     {appended(adminIdentity, "\nremoved {\n  from = module.state_backend_stg\n}\n"), "removed module.state_backend_stg"},
 		"取り込みの切り替えが有効":        {replaced("env/dev/identity/imports.tf", "default = false", "default = true"), "env/dev/identity/imports.tf"},
 		"立ち上げの間だけのファイルが残る":    {written(bootstrapProvidersTest, "run \"x\" {}\n"), bootstrapProvidersTest},
@@ -219,7 +218,7 @@ func Test_readyToTidy(t *testing.T) {
 		t.Run(name+"なら、名指して errNotReady", func(t *testing.T) {
 			t.Parallel()
 
-			tr, _ := tidiableTree(t, "dev", "log-archive", c.change)
+			tr, _ := tidiableTree(t, "dev", "log-archive,security", c.change)
 			err := readyToTidy(tr, "dev")
 			require.ErrorIs(t, err, errNotReady)
 			require.ErrorContains(t, err, c.want)
@@ -481,7 +480,7 @@ func Test_provisionRoot(t *testing.T) {
 	t.Run("払い出しの項目とテストを、完成の木の形へ戻す", func(t *testing.T) {
 		t.Parallel()
 
-		tr, complete := tidiableTree(t, "dev", "log-archive", nil)
+		tr, complete := tidiableTree(t, "dev", "log-archive,security", nil)
 		require.NoError(t, provisionRoot(tr, complete, "dev"))
 
 		files := tidyFiles()
@@ -496,7 +495,7 @@ func Test_provisionRoot(t *testing.T) {
 	t.Run("払い出しを既に始めた root は errShape", func(t *testing.T) {
 		t.Parallel()
 
-		tr, complete := tidiableTree(t, "dev", "log-archive", replacedAll("env/dev/identity/"+rootMain, "provision_service = false", "provision_service = true"))
+		tr, complete := tidiableTree(t, "dev", "log-archive,security", replacedAll("env/dev/identity/"+rootMain, "provision_service = false", "provision_service = true"))
 		require.ErrorIs(t, provisionRoot(tr, complete, "dev"), errShape)
 	})
 }
@@ -507,11 +506,11 @@ func Test_remainingStages(t *testing.T) {
 	t.Run("まだ足していない env が在れば、名指す", func(t *testing.T) {
 		t.Parallel()
 
-		tr, _ := tidiableTree(t, "dev", "log-archive", nil)
+		tr, _ := tidiableTree(t, "dev", "log-archive,security", nil)
 		got, err := remainingStages(tr)
 		require.NoError(t, err)
 
-		for _, env := range []string{"security", "stg", "prd"} {
+		for _, env := range []string{"stg", "prd"} {
 			assert.Contains(t, got, env)
 		}
 

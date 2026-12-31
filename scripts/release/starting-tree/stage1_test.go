@@ -61,6 +61,7 @@ func memberRepo(t *testing.T, keep string) string {
 	require.NoError(t, run([]string{"apply", "-keep", keep}, root, runGit(root), &bytes.Buffer{}))
 	unnameAdmin(t, root)
 	commitAll(t, root)
+	wireNext(t, root, keep)
 
 	return root
 }
@@ -77,7 +78,7 @@ func unnameAdmin(t *testing.T, root string) {
 func Test_runStage(t *testing.T) {
 	t.Parallel()
 
-	for env, keep := range map[string]string{"log-archive": "", "security": "log-archive", "dev": "log-archive", "prd": "log-archive,dev,stg"} {
+	for env, keep := range map[string]string{"log-archive": "", "security": "log-archive", "dev": "log-archive,security", "prd": "log-archive,security,dev,stg"} {
 		t.Run(env+" の段1 は、3つのファイルの1か所ずつだけを変える", func(t *testing.T) {
 			t.Parallel()
 
@@ -85,7 +86,7 @@ func Test_runStage(t *testing.T) {
 			identity, imports, expected := readFile(t, root, adminIdentity), readFile(t, root, adminImportsTest), readFile(t, root, expectedPlanFile)
 
 			var out bytes.Buffer
-			require.NoError(t, run([]string{"stage", "-env", env, "-stage", "1"}, root, runGit(root), &out))
+			require.NoError(t, run(startArgs(env), root, runGit(root), &out))
 
 			assert.Equal(t, "0\t1\t"+expectedPlanFile+"\n1\t1\t"+adminIdentity+"\n2\t2\t"+adminImportsTest+"\n", unstaged(t, root))
 			assert.Equal(t, strings.Replace(identity, "bootstrapping = []", `bootstrapping = ["`+env+`"]`, 1), readFile(t, root, adminIdentity))
@@ -193,6 +194,32 @@ func Test_runStage(t *testing.T) {
 	})
 }
 
+func Test_startAccount(t *testing.T) {
+	t.Parallel()
+
+	for env, c := range map[string]struct {
+		keep string
+		want []string
+	}{
+		"security": {"log-archive", []string{"監査の段 config", "setup-audit-evidence-writer-check"}},
+		"dev":      {"log-archive,security", []string{"監査の段 reader", "setup-audit-evidence-reader-check", "dev を足す"}},
+	} {
+		t.Run(env+" は、確かめた印が無ければ、確かめることを並べて errUnconfirmed", func(t *testing.T) {
+			t.Parallel()
+
+			root := memberRepo(t, c.keep)
+
+			var out bytes.Buffer
+			require.ErrorIs(t, run([]string{"stage", "-env", env, "-stage", "1"}, root, runGit(root), &out), errUnconfirmed)
+			assert.Empty(t, changedFiles(t, root))
+
+			for _, want := range c.want {
+				assert.Contains(t, out.String(), want)
+			}
+		})
+	}
+}
+
 type changeTree func(*testing.T, string)
 
 func appended(file, s string) changeTree {
@@ -229,7 +256,7 @@ func checkProblems(t *testing.T, f func(*tree, string) ([]string, error), cases 
 	problems := func(t *testing.T, change changeTree) []string {
 		t.Helper()
 
-		root := memberRepo(t, "log-archive")
+		root := memberRepo(t, "log-archive,security")
 		change(t, root)
 		commitAll(t, root)
 
@@ -265,14 +292,14 @@ func Test_ready(t *testing.T) {
 		change    changeTree
 		want      []string
 	}{
-		"置き終えた env": {"dev", "log-archive,dev", nil, []string{"pending_envs に載っていません"}},
-		"順に反する env": {"prd", "log-archive,dev", nil, []string{"prd より先に stg", "先行になる stg の行がありません"}},
-		"残りの在る木": {"dev", "log-archive", func(t *testing.T, root string) {
+		"置き終えた env": {"dev", "log-archive,security,dev", nil, []string{"pending_envs に載っていません"}},
+		"順に反する env": {"prd", "log-archive,security,dev", nil, []string{"prd より先に stg", "先行になる stg の行がありません"}},
+		"残りの在る木": {"dev", "log-archive,security", func(t *testing.T, root string) {
 			t.Helper()
 			appended(adminIdentity, "removed {\n  from = module.x\n}\n")(t, root)
 			appended(workflowDir+"terraform-plan-dev.yaml", "on: {}\n")(t, root)
 		}, []string{"removed", "terraform-plan-dev.yaml"}},
-		"どの検査の所見も落とさない木": {"dev", "log-archive", func(t *testing.T, root string) {
+		"どの検査の所見も落とさない木": {"dev", "log-archive,security", func(t *testing.T, root string) {
 			t.Helper()
 			rewrite(t, root, pendingenvs.DeclFile, `"pending_envs": [`, `"pending_envs": ["log-archive", `)
 			appended(bootstrappingPlanFile, "x\n")(t, root)
@@ -321,7 +348,7 @@ func Test_ready_unreadable(t *testing.T) {
 		t.Run(name+"は、空と読まずに誤りを返す", func(t *testing.T) {
 			t.Parallel()
 
-			root := memberRepo(t, "log-archive")
+			root := memberRepo(t, "log-archive,security")
 			c.change(t, root)
 			commitAll(t, root)
 
@@ -335,7 +362,7 @@ func Test_ready_unreadable(t *testing.T) {
 		t.Run(f+" が無ければ、名指して誤りを返す", func(t *testing.T) {
 			t.Parallel()
 
-			root := memberRepo(t, "log-archive")
+			root := memberRepo(t, "log-archive,security")
 			require.NoError(t, os.Remove(filepath.Join(root, f)))
 			commitAll(t, root)
 
@@ -358,10 +385,10 @@ func Test_placedMembers(t *testing.T) {
 		placed []string
 		want   []string
 	}{
-		"root の有無が宣言と合う木":        {pendingenvs.Envs{Pending: []string{"security", "stg", "prd"}}, nil, []string{"log-archive", "dev"}, nil},
-		"root の在る env が宣言に残る木":   {pendingenvs.Envs{Pending: []string{"security", "stg", "prd", "dev"}}, nil, []string{"log-archive", "dev"}, []string{"dev は root が在るのに"}},
-		"root の無い env が宣言から外れた木": {pendingenvs.Envs{Pending: []string{"security", "stg"}}, nil, []string{"log-archive", "dev"}, []string{"prd は root がそろっていないのに"}},
-		"identity root だけが欠けた木": {pendingenvs.Envs{Pending: []string{"security", "stg", "prd"}}, func(t *testing.T, root string) {
+		"root の有無が宣言と合う木":        {pendingenvs.Envs{Pending: []string{"stg", "prd"}}, nil, []string{"security", "log-archive", "dev"}, nil},
+		"root の在る env が宣言に残る木":   {pendingenvs.Envs{Pending: []string{"stg", "prd", "dev"}}, nil, []string{"security", "log-archive", "dev"}, []string{"dev は root が在るのに"}},
+		"root の無い env が宣言から外れた木": {pendingenvs.Envs{Pending: []string{"stg"}}, nil, []string{"security", "log-archive", "dev"}, []string{"prd は root がそろっていないのに"}},
+		"identity root だけが欠けた木": {pendingenvs.Envs{Pending: []string{"stg", "prd"}}, func(t *testing.T, root string) {
 			t.Helper()
 
 			dir, err := os.OpenRoot(root)
@@ -370,8 +397,8 @@ func Test_placedMembers(t *testing.T) {
 			defer func() { require.NoError(t, dir.Close()) }()
 
 			require.NoError(t, dir.RemoveAll("env/log-archive/identity"))
-		}, []string{"dev"}, []string{"log-archive は root がそろっていないのに"}},
-		"追跡していない .tf だけが在る木": {pendingenvs.Envs{Pending: []string{"security", "stg"}}, func(t *testing.T, root string) {
+		}, []string{"security", "dev"}, []string{"log-archive は root がそろっていないのに"}},
+		"追跡していない .tf だけが在る木": {pendingenvs.Envs{Pending: []string{"stg"}}, func(t *testing.T, root string) {
 			t.Helper()
 
 			for _, dir := range rootDirs("prd") {
@@ -380,12 +407,12 @@ func Test_placedMembers(t *testing.T) {
 			}
 
 			appended(".git/info/exclude", "\noverride.tf\n")(t, root)
-		}, []string{"log-archive", "dev"}, []string{"prd は root がそろっていないのに"}},
+		}, []string{"security", "log-archive", "dev"}, []string{"prd は root がそろっていないのに"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			root := memberRepo(t, "log-archive,dev")
+			root := memberRepo(t, "log-archive,security,dev")
 			if c.change != nil {
 				c.change(t, root)
 
@@ -836,9 +863,10 @@ func Test_orderProblems(t *testing.T) {
 	}{
 		"最初の log-archive":     {"log-archive", nil, 0},
 		"最初の security":        {"security", nil, 1},
-		"log-archive の後の dev": {"dev", []string{"log-archive"}, 0},
-		"最初の prd":             {"prd", nil, 3},
-		"dev と stg の後の prd":   {"prd", []string{"log-archive", "dev", "stg"}, 0},
+		"log-archive の後の dev": {"dev", []string{"log-archive"}, 1},
+		"security の後の dev":    {"dev", []string{"log-archive", "security"}, 0},
+		"最初の prd":             {"prd", nil, 4},
+		"dev と stg の後の prd":   {"prd", []string{"log-archive", "security", "dev", "stg"}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

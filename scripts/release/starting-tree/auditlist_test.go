@@ -29,6 +29,11 @@ const auditDecl = `    "ops_ledger": {
     "audit_evidence_reader": {
       "optional_roots": []
     },
+    "guardduty_wiring": {
+      "source_arns": [
+        "arn:aws:guardduty:ap-northeast-1:security:detector/0123456789abcdef0123456789abcdef"
+      ]
+    },
 `
 
 const auditMain = `locals {
@@ -60,6 +65,10 @@ module "audit_evidence" {
 }
 
 resource "aws_sns_topic" "t" {}
+
+module "account_baseline" {
+  source = "../../usecases/account-baseline"
+}
 
 locals {
   ops_envs      = []

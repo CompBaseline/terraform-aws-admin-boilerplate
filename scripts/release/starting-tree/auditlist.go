@@ -26,7 +26,9 @@ type auditCut struct {
 
 // auditGroup は、log-archive の workload root から一緒に外し、一緒に戻すものです。cuts の1つ目は main.tf に在り、外した形かどうかを決めます。
 type auditGroup struct {
-	name  string
+	name string
+	// step は、戻す監査の段。空なら、その入口はまだ無い。
+	step  string
 	cuts  []auditCut
 	files []string
 	// module は、Policy の宣言の、文書の組の行を外す module のアドレスです。空なら行は変えない。
@@ -40,6 +42,7 @@ var (
 	// findingGroup は、GuardDuty の finding の受けです。finding を書く detector は、security のアカウントに後から置く。
 	findingGroup = auditGroup{
 		name: "GuardDuty の finding の受け",
+		step: "config",
 		cuts: []auditCut{
 			{ledgerMain, []string{"locals.audit_evidence_writers", "audit_evidence_writers", "guardduty"}},
 			{ledgerMain, []string{"locals.audit_evidence_writers", "guardduty_finding_account_ids"}},
@@ -53,6 +56,7 @@ var (
 	// readerGroup は、証跡を読む security のアカウントです。読む role は、security の workload root が作る。
 	readerGroup = auditGroup{
 		name: "証跡の読み手",
+		step: "reader",
 		cuts: []auditCut{{ledgerMain, []string{"module audit_evidence", "audit_reader_account_id"}}},
 		mark: func(src string, on bool) (string, error) {
 			return swapValue(src, "[]", fmt.Sprintf("[%q]", ledgerWorkloadName), on, "policy_plan", "audit_evidence_reader", "optional_roots")

@@ -1,0 +1,8 @@
+監査の段 reader（証跡の読み手）の前に確かめること:
+  1. security の段5 の変更を昇格し、apply が成功している。その後の plan が変更なしである
+  2. make setup-audit-evidence-writer-check PROFILE=<log-archive の read-only の profile> が 0 で終わった
+  3. make setup-security-tooling-export-check PROFILE=<security の profile> が 0 で終わった
+  4. make setup-security-tooling-macie-check PROFILE=<security の profile> が 0 で終わった
+どれも、CI は見ません
+この変更は {vault} へ昇格します。その後、dev・stg・prd を足す前に、make setup-audit-evidence-reader-check で読み手の role を確かめます
+⚠️ 新しい組織の立ち上げは、この後の段で止まります。止まる所と理由は docs/setup/account.md の 2 に在り、その節が無くなるまで、実際の組織に当てないでください

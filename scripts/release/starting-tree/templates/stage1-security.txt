@@ -1,0 +1,3 @@
+security を足す前に確かめること:
+  1. 監査の段 config の変更を、log-archive、管理アカウントの順に昇格し、apply が成功している
+  2. GuardDuty の受けの Bucket と、使うリージョンの folder が在り、管理アカウントと log-archive の Config の配信・複製・保持が揃っている（make setup-audit-evidence-writer-check PROFILE=<log-archive の read-only の profile>）
