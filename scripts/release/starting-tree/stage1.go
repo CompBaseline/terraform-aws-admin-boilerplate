@@ -48,12 +48,12 @@ var (
 
 // runStage は、メンバーの env を1つ足す段の変更を作業ツリーに作ります。始める条件を満たさなければ、何も書きません。
 func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
-	if o.stage != 1 && o.stage != 2 {
-		return xerrors.Wrapf(errUsage, "段 %d はまだ作れません（作れるのは段1 と段2 です）", o.stage)
+	if o.stage < stageAccount || o.stage > stageRoots {
+		return xerrors.Wrapf(errUsage, "段 %d はまだ作れません（作れるのは段1 から段3 です）", o.stage)
 	}
 
-	if o.stage == 1 && (o.confirmed || o.seen != "") {
-		return xerrors.Wrap(errUsage, "-confirmed と -seen は段2 だけで使います")
+	if o.stage == stageAccount && (o.confirmed || o.seen != "") {
+		return xerrors.Wrap(errUsage, "-confirmed と -seen は段2 と段3 だけで使います")
 	}
 
 	if !slices.Contains(pendingenvs.Members(), o.env) {
@@ -77,10 +77,13 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 
 	_, _ = fmt.Fprintf(w, "完成の木: %s\n", complete)
 
-	if o.stage == 1 {
+	switch o.stage {
+	case stageAccount:
 		err = openAccount(t, o.env)
-	} else {
+	case stageFoundation:
 		err = layFoundation(t, o, complete, w)
+	case stageRoots:
+		err = placeRoots(t, o, complete, w)
 	}
 
 	if err != nil {
@@ -103,6 +106,13 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 
 	return nil
 }
+
+// メンバーの env を1つ足す段。
+const (
+	stageAccount    = 1 // アカウントを立ち上げに入れる
+	stageFoundation = 2 // 土台とデプロイブランチの宣言
+	stageRoots      = 3 // 2つの root と CI
+)
 
 type stageOptions struct {
 	env, complete, seen string
@@ -189,7 +199,7 @@ func bootstrappingRange(src string, opened ...string) (hcl.Range, error) {
 
 		v, diags := a.Expr.Value(nil)
 		if diags.HasErrors() || !v.RawEquals(want) {
-			return hcl.Range{}, xerrors.Wrapf(errNotReady, "%s の %s が %q ではありません。段1 の前なら前の env の立ち上げを閉じ、段2 の前なら段1 を終えてください", adminIdentity, bootstrappingName, opened)
+			return hcl.Range{}, xerrors.Wrapf(errNotReady, "%s の %s が %q ではありません。段1 の前なら前の env の立ち上げを閉じ、段2 と段3 の前なら段1 を終えてください", adminIdentity, bootstrappingName, opened)
 		}
 
 		return a.Expr.Range(), nil
@@ -232,8 +242,13 @@ func ready(t *tree, env string, stage int) error {
 	bad = append(bad, orderProblems(env, placed)...)
 
 	checks := []func(*tree, string) ([]string, error){identityProblems, bootstrapProblems, importProblems, instanceProblems, policyProblems, branchProblems, environmentProblems, fragmentProblems}
-	if stage != 1 {
+
+	switch stage {
+	case stageAccount:
+	case stageFoundation:
 		checks = append(checks, openedProblems)
+	case stageRoots:
+		checks = foundationChecks()
 	}
 
 	for _, f := range checks {
@@ -252,14 +267,14 @@ func ready(t *tree, env string, stage int) error {
 	return nil
 }
 
-// openedAccounts は、立ち上げの中のアカウントが、段1 の前なら無く、段2 の前なら env だけであることを確かめます。
+// openedAccounts は、立ち上げの中のアカウントが、段1 の前なら無く、段2 と段3 の前なら env だけであることを確かめます。
 func openedAccounts(t *tree, env string, stage int) error {
 	main, err := t.read(adminIdentity)
 	if err != nil {
 		return err
 	}
 
-	if stage == 1 {
+	if stage == stageAccount {
 		_, err = bootstrappingRange(main)
 	} else {
 		_, err = bootstrappingRange(main, env)
@@ -315,7 +330,23 @@ func orderProblems(env string, placed []string) []string {
 	return bad
 }
 
-func identityProblems(t *tree, _ string) ([]string, error) {
+func identityProblems(t *tree, env string) ([]string, error) {
+	bad, err := identityValueProblems(t, env)
+	if err != nil {
+		return nil, err
+	}
+
+	err = eachBlock(t, []string{path.Clean(adminIdentityDir)}, func(f string, b *hclsyntax.Block) {
+		if left := leftover(b); left != "" {
+			bad = append(bad, fmt.Sprintf("%s に、立ち上げの残りの %s が在ります", f, left))
+		}
+	})
+
+	return bad, err
+}
+
+// identityValueProblems は、管理アカウントの identity root の、bootstrap の間だけ違う値が、終えた後の値でなければ返します。
+func identityValueProblems(t *tree, _ string) ([]string, error) {
 	var bad []string
 
 	main, err := t.read(adminIdentity)
@@ -331,13 +362,7 @@ func identityProblems(t *tree, _ string) ([]string, error) {
 
 	slices.Sort(bad)
 
-	err = eachBlock(t, []string{path.Clean(adminIdentityDir)}, func(f string, b *hclsyntax.Block) {
-		if left := leftover(b); left != "" {
-			bad = append(bad, fmt.Sprintf("%s に、立ち上げの残りの %s が在ります", f, left))
-		}
-	})
-
-	return bad, err
+	return bad, nil
 }
 
 // eachBlock は、dirs の直下の .tf の、最上位の block を順に渡します。
@@ -614,10 +639,15 @@ func environmentProblems(t *tree, env string) ([]string, error) {
 }
 
 func fragmentProblems(t *tree, env string) ([]string, error) {
+	return placedFragments(t, env, workflowFiles(env))
+}
+
+// placedFragments は、env の workflow のうち workflows のものと、root を置くときに足す宣言の行が、もう在れば返します。
+func placedFragments(t *tree, env string, workflows []string) ([]string, error) {
 	var bad []string
 
-	for _, k := range workflowKinds {
-		if f := workflowDir + k + "-" + env + ".yaml"; t.tracked[f] {
+	for _, f := range workflows {
+		if t.tracked[f] {
 			bad = append(bad, f+" が既に在ります")
 		}
 	}

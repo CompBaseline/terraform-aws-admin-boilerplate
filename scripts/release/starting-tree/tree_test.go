@@ -401,3 +401,87 @@ func Test_tree_emptied(t *testing.T) {
 		assert.Equal(t, []string{"a/b/c", "a/b", "a"}, (&tree{removed: map[string]bool{"a/b/c/f": true, "g": true}}).emptied())
 	})
 }
+
+func Test_tree_has(t *testing.T) {
+	t.Parallel()
+
+	tr := opened(t, map[string]string{"a": "", "b": ""})
+	require.NoError(t, tr.remove("b"))
+	require.NoError(t, tr.create("c", ""))
+
+	for file, want := range map[string]bool{"a": true, "b": false, "c": true, "d": false} {
+		assert.Equal(t, want, tr.has(file), file)
+	}
+}
+
+func Test_tree_missingDirs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("無い親だけを、浅い順に返す", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, map[string]string{"a/x": ""})
+		require.NoError(t, tr.create("a/b/c/y", ""))
+		require.NoError(t, tr.create("a/z", ""))
+
+		got, err := tr.missingDirs()
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a/b", "a/b/c"}, got)
+	})
+
+	t.Run("親がリンクかファイルなら errShape", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, map[string]string{"a": ""})
+		require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(tr.root, "l")))
+
+		for _, f := range []string{"a/x", "l/x"} {
+			tr.created = map[string]string{f: ""}
+			_, err := tr.missingDirs()
+			require.Error(t, err, f)
+		}
+	})
+}
+
+func Test_tree_write_created(t *testing.T) {
+	t.Parallel()
+
+	t.Run("書けなければ、作ったディレクトリも残さない", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, map[string]string{"a": "x"})
+		require.NoError(t, tr.create("d/e/new", "1"))
+		tr.edits["gone/dir/file"] = "y"
+
+		require.Error(t, tr.write())
+		assert.NoDirExists(t, filepath.Join(tr.root, "d"))
+	})
+
+	t.Run("無いディレクトリを作って書く", func(t *testing.T) {
+		t.Parallel()
+
+		tr := opened(t, map[string]string{"a": "x"})
+		require.NoError(t, tr.create("d/e/new", "1"))
+		require.NoError(t, tr.write())
+		assert.Equal(t, "1", readFile(t, tr.root, "d/e/new"))
+	})
+}
+
+func Test_tree_namesAt(t *testing.T) {
+	t.Parallel()
+
+	tr := opened(t, map[string]string{"a/x": "", "a/b/y": "", "z": ""})
+
+	for at, want := range map[string][]string{"a": {"a/b/y", "a/x"}, "z": {"z"}} {
+		got, err := tr.namesAt(head(t, tr.root), at)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+
+	got, err := tr.namesAt(head(t, tr.root), "none")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	_, err = tr.namesAt(someID, "a")
+	require.Error(t, err)
+}

@@ -183,19 +183,77 @@ func Test_peerChange(t *testing.T) {
 		next, err := openTree(tr.root, tr.git)
 		require.NoError(t, err)
 
-		got, err := peerChange(next, peerFile{adminGate, plainGate}, complete, seen)
+		got, err := peerChange(next, peerFile{adminGate, "dev", plainGate}, complete, seen)
 		require.NoError(t, err)
 		require.NotEmpty(t, got)
 		assert.Contains(t, got[0], complete)
 	})
 
-	t.Run("完成の木に無いファイルは誤りを返す", func(t *testing.T) {
+	t.Run("見た時に root の無かった env のファイルは、その時の仮の形でなく、完成の木と比べる", func(t *testing.T) {
 		t.Parallel()
 
 		tr, complete := peerTree(t, nil)
-		_, err := peerChange(tr, peerFile{recordFile, plainRuleset}, complete, "")
-		require.Error(t, err)
+		require.NoError(t, os.MkdirAll(filepath.Join(tr.root, "env/dev/identity"), dirPerm))
+		writeAll(t, tr.root, map[string]string{adminGate: strings.Replace(peerGate, "make judge", "exit 1", 1), "env/dev/identity/main.tf": ""})
+		commitAll(t, tr.root)
+
+		seen := head(t, tr.root)
+
+		writeAll(t, tr.root, map[string]string{adminGate: peerGate})
+		commitAll(t, tr.root)
+
+		next, err := openTree(tr.root, tr.git)
+		require.NoError(t, err)
+
+		got, err := peerChange(next, peerFile{adminGate, "dev", plainGate}, complete, seen)
+		require.NoError(t, err)
+		assert.Empty(t, got)
 	})
+
+	same := func(s string) (string, error) { return s, nil }
+
+	t.Run("完成の木にだけ在るか、いまの木にだけ在るファイルは、変わったものに数える", func(t *testing.T) {
+		t.Parallel()
+
+		tr, complete := peerTree(t, nil)
+		got, err := peerChange(tr, peerFile{recordFile, managementEnv, same}, complete, "")
+		require.NoError(t, err)
+		assert.NotEmpty(t, got)
+
+		require.NoError(t, tr.remove(adminGate))
+		got, err = peerChange(tr, peerFile{adminGate, managementEnv, same}, complete, "")
+		require.NoError(t, err)
+		assert.NotEmpty(t, got)
+	})
+
+	t.Run("どちらにも無いファイルは、変わっていない", func(t *testing.T) {
+		t.Parallel()
+
+		tr, complete := peerTree(t, nil)
+		got, err := peerChange(tr, peerFile{"none", managementEnv, same}, complete, "")
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("比べる形にできないファイルは、名指して誤りを返す", func(t *testing.T) {
+		t.Parallel()
+
+		tr, complete := peerTree(t, nil)
+		_, err := peerChange(tr, peerFile{adminGate, managementEnv, plainRuleset}, complete, "")
+		require.ErrorIs(t, err, errShape)
+		require.ErrorContains(t, err, adminGate)
+	})
+}
+
+func Test_placedAt(t *testing.T) {
+	t.Parallel()
+
+	tr := opened(t, map[string]string{"env/dev/identity/renamed.tf": "", "env/dev/main.tf": "", "env/stg/identity/main.tf": ""})
+	for env, want := range map[string]bool{managementEnv: true, "dev": true, "stg": false, "prd": false} {
+		got, err := placedAt(tr, head(t, tr.root), env)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, env)
+	}
 }
 
 func Test_plainGate(t *testing.T) {
@@ -248,5 +306,160 @@ func Test_plainRuleset(t *testing.T) {
 			_, err := plainRuleset(src)
 			require.ErrorIs(t, err, errShape)
 		})
+	}
+}
+
+func Test_comparePeers(t *testing.T) {
+	t.Parallel()
+
+	tr, complete := peerTree(t, map[string]string{adminGate: strings.Replace(peerGate, "make judge", "make x", 1)})
+	require.NoError(t, comparePeers(tr, []peerFile{{adminRuleset, managementEnv, plainRuleset}}, complete, ""))
+	require.ErrorIs(t, comparePeers(tr, []peerFile{{adminRuleset, managementEnv, plainRuleset}, {adminGate, managementEnv, plainGate}}, complete, ""), errPeers)
+}
+
+func Test_peerFile_in(t *testing.T) {
+	t.Parallel()
+
+	tr, complete := peerTree(t, nil)
+
+	for file, want := range map[string]bool{adminGate: true, recordFile: false} {
+		got, err := peerFile{path: file}.in(tr, complete)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, file)
+	}
+
+	_, err := peerFile{path: adminGate}.in(tr, someID)
+	require.Error(t, err)
+}
+
+func Test_rootPeers(t *testing.T) {
+	t.Parallel()
+
+	const lock = "env/dev/.terraform.lock.hcl"
+
+	tr := opened(t, map[string]string{"env/dev/main.tf": "", "env/dev/identity/main.tf": "", lock: ""})
+	complete := head(t, tr.root)
+
+	writeAll(t, tr.root, map[string]string{"env/dev/new.tf": ""})
+	commitAll(t, tr.root)
+
+	next, err := openTree(tr.root, tr.git)
+	require.NoError(t, err)
+
+	paths := func(seen string, placed ...string) []string {
+		got, err := rootPeers(next, complete, seen, placed)
+		require.NoError(t, err)
+
+		out := make([]string, 0, len(got))
+		for _, f := range got {
+			out = append(out, f.path)
+		}
+
+		return out
+	}
+
+	admin := paths("")
+	assert.Len(t, admin, len(workflowKinds))
+	assert.Contains(t, admin, adminGate)
+
+	got := paths("", "dev")
+	assert.Subset(t, got, append([]string{"env/dev/main.tf", "env/dev/identity/main.tf", "env/dev/new.tf"}, workflowFiles("dev")...))
+	assert.NotContains(t, got, lock)
+
+	// 見た commit にだけ在るファイルも並べる。並べなければ、見た後に消したことが出ない。
+	seen := head(t, tr.root)
+
+	require.NoError(t, os.Remove(filepath.Join(tr.root, "env/dev/new.tf")))
+	commitAll(t, tr.root)
+
+	next, err = openTree(tr.root, tr.git)
+	require.NoError(t, err)
+	assert.NotContains(t, paths("", "dev"), "env/dev/new.tf")
+	assert.Contains(t, paths(seen, "dev"), "env/dev/new.tf")
+
+	_, err = rootPeers(next, complete, "", []string{"stg"})
+	require.ErrorIs(t, err, errShape)
+}
+
+func Test_plainWorkflow(t *testing.T) {
+	t.Parallel()
+
+	const src = "jobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: a/b@OLD # v1\n      - run: keep@this\n"
+
+	got, err := plainWorkflow(src)
+	require.NoError(t, err)
+
+	next, err := plainWorkflow(strings.NewReplacer("OLD # v1", "NEW # v2", "runs-on: x", "runs-on: y").Replace(src))
+	require.NoError(t, err)
+	assert.Equal(t, got, next)
+	assert.Contains(t, got, "keep@this")
+
+	other, err := plainWorkflow(strings.Replace(src, "a/b@", "a/c@", 1))
+	require.NoError(t, err)
+	assert.NotEqual(t, got, other)
+
+	_, err = plainWorkflow("on: {}\n")
+	require.ErrorIs(t, err, errShape)
+}
+
+func Test_plainIdentity(t *testing.T) {
+	t.Parallel()
+
+	plain := func(t *testing.T, src string) string {
+		t.Helper()
+
+		got, err := plainIdentity(src)
+		require.NoError(t, err)
+
+		return got
+	}
+
+	t.Run("払い出しの前と後の root は同じになる", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, plain(t, provisionedMain), plain(t, strings.Replace(withheldMain, `owner = "old"`, `owner = "new"`, 1)))
+
+		_, absent, _ := strings.Cut(notProvisionedTest, "\n\n")
+		off, err := withholdRuns(provisionedTest, absent)
+		require.NoError(t, err)
+		assert.Equal(t, plain(t, provisionedTest), plain(t, off))
+
+		input, err := dropBlocks(provisionedInput, []block{provisionedOverride})
+		require.NoError(t, err)
+		assert.Equal(t, plain(t, provisionedInput), plain(t, input))
+	})
+
+	t.Run("ほかの違いは残る", func(t *testing.T) {
+		t.Parallel()
+
+		for _, from := range []string{`project = "tabp"`, `break_glass_arn    = "arn"`} {
+			assert.NotEqual(t, plain(t, provisionedMain), plain(t, strings.Replace(provisionedMain, from, "x = 1", 1)), from)
+		}
+	})
+
+	t.Run("読めなければ誤りを返す", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := plainIdentity("a {")
+		require.Error(t, err)
+	})
+}
+
+func Test_stagedAttr(t *testing.T) {
+	t.Parallel()
+
+	r, err := readSource("variable \"import_bootstrap\" {}\nvariable \"x\" {}\nlocals {}\nmodule \"deployment_identity\" {}\nmodule \"state_backend\" {}\noutput \"x\" {}\n")
+	require.NoError(t, err)
+
+	for i, want := range [][]string{{"default"}, nil, {ledgerLookupName, "service_state_keys"}, {"github", "service", "provision_service", "service_state_key_arn"}, {"service", "provision_service"}, nil} {
+		var got []string
+
+		for _, name := range []string{"default", ledgerLookupName, "service_state_keys", "github", "service", "provision_service", "service_state_key_arn", "project"} {
+			if stagedAttr(r.body.Blocks[i], name) {
+				got = append(got, name)
+			}
+		}
+
+		assert.Equal(t, want, got, i)
 	}
 }

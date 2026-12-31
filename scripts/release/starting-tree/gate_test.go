@@ -237,12 +237,12 @@ func Test_lastBefore(t *testing.T) {
 
 	t.Run("在るもののうち最後を選び、job でない表は相手にしない", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, 1, lastBefore(parts, []part{{kind: "job", name: "a"}, {kind: "job", name: "x"}, {kind: "root", name: "r"}}))
+		assert.Equal(t, 1, lastBefore(parts, []part{{kind: "job", name: "a"}, {kind: "job", name: "x"}, {kind: "root", name: "r"}}, "job"))
 	})
 
 	t.Run("無ければ負", func(t *testing.T) {
 		t.Parallel()
-		assert.Negative(t, lastBefore(parts, []part{{kind: "job", name: "x"}}))
+		assert.Negative(t, lastBefore(parts, []part{{kind: "job", name: "x"}}, "job"))
 	})
 }
 
@@ -255,4 +255,12 @@ func Test_joinParts(t *testing.T) {
 		head, parts := splitParts(gateEgress)
 		assert.Equal(t, gateEgress, joinParts(head, parts))
 	})
+}
+
+func Test_partIndex(t *testing.T) {
+	t.Parallel()
+
+	parts := []part{{kind: "root", name: "a"}, {kind: "job", name: "a"}}
+	assert.Equal(t, 1, partIndex(parts, "job", "a"))
+	assert.Equal(t, -1, partIndex(parts, "type", "a"))
 }

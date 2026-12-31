@@ -433,3 +433,9 @@ func Test_scope_envs(t *testing.T) {
 		assert.Equal(t, []string{"admin", "dev"}, scope{kept: []string{"dev"}}.envs())
 	})
 }
+
+func Test_identityRoot(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, rootDirs("dev")[1]+"/", identityRoot("dev"))
+}

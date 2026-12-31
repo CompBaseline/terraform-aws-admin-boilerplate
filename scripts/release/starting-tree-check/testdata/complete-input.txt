@@ -1,0 +1,10 @@
+override_resource {
+  target = module.a.aws_iam_policy.other
+  values = { arn = "a" }
+}
+
+override_resource {
+  target          = module.a.aws_iam_policy.service_read
+  override_during = plan
+  values          = { arn = "a" }
+}

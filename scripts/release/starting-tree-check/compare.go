@@ -475,7 +475,7 @@ func compareEgress(before, after string) []string {
 		case "type":
 			return slices.Contains(goneTypes, name)
 		case "root":
-			return slices.ContainsFunc(members, func(env string) bool { return name == "env/"+env || name == "env/"+env+"/identity" })
+			return slices.ContainsFunc(members, func(env string) bool { return name == "env/"+env || name == identityRoot(env) })
 		default:
 			return false
 		}

@@ -1277,12 +1277,16 @@
       "name": "starting-tree",
       "workflow": "starting-tree.yaml",
       "paths": [
+        ".github/workflows/plan-gate.yaml",
         ".github/workflows/starting-tree.yaml",
+        ".github/workflows/terraform-drift.yaml",
         ".makefiles/github/operation/starting-tree.mk",
+        ".makefiles/terraform/operation/ci.mk",
         "docs/setup/scripts/check-plan.expected",
         "env/admin/**",
         "env/*/identity/main.tf",
         "env/*/identity/imports.tf",
+        "env/*/identity/tests/**",
         "scripts/release/starting-tree/**",
         "scripts/release/starting-tree-check/**"
       ],
