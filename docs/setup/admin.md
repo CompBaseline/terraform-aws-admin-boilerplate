@@ -13,18 +13,19 @@ Take the management account from an empty AWS account to the state where CI appl
 
 To set up a member account, go to the [member account runbook](account.md) after step 11. Its steps use the management account's Identity Center profiles and break-glass role.
 
-## 2. Known limitation: a new organization
+## 2. Not tried in a real organization
 
-> **Important**: Do not start in a new organization until this section is gone. The runbooks cover the member accounts too, but nobody has tried them in a real organization, for the reasons in [2 of the member account runbook](account.md#2-known-limitation-a-new-organization).
+> **Important**: Nobody has brought up a real organization with these steps. If a step does not reach its completion condition, do not go on. Section 4 has what to do for the failures that are known. For any other, record what happened in the Pull Request and hand back to the owner. [2 of the member account runbook](account.md#2-not-tried-in-a-real-organization) says what CI checks and what it does not see.
 
-The order of section 3 comes from reading the code and the declarations. It has not been tried in a real organization or on GitHub, and other stops may follow. The following are known to be unconfirmed.
+The order of section 3 comes from reading the code and the declarations. It has not been tried in a real organization or on GitHub, and stops other than these may follow. The following are known to be unconfirmed.
 
-| Step | Not confirmed |
-| --- | --- |
-| 1 | The points listed in [0-2](bootstrap.md#0-2-initialize-the-repository), and whether the apply run that the creation of `admin` starts waits for approval or fails |
-| 5 | Whether AWS accepts enabling the policy types for Inspector and GuardDuty in the order of the apply. If it refuses, there is no procedure to resume ([Stage 4 apply failed](bootstrap.md#stage-4-apply-failed)) |
-| 6 | Whether the temporary IAM user can authorize Slack in the console of Chatbot |
-| 7 | The admission of the first promotion against a real run |
+| Step | Not confirmed | If it does not hold |
+| --- | --- | --- |
+| 1 | The points listed in [0-2](bootstrap.md#0-2-initialize-the-repository) | Follow what 0-2 says about a stop |
+| 1 | Whether the apply run that the creation of `admin` starts waits for approval or fails | Reject it if it waits, and leave it if it failed. Do not re-run or delete it |
+| 5 | Whether AWS accepts enabling the policy types for Inspector and GuardDuty right after the same apply enables their trusted access | Stop without redoing. There is no procedure to resume ([Stage 4 apply failed](bootstrap.md#stage-4-apply-failed)) |
+| 6 | Whether the temporary IAM user can authorize Slack in the console of Chatbot | Stop |
+| 7 | The admission of the first promotion against a real run | Follow [Stage 5 CI apply failed](bootstrap.md#stage-5-ci-apply-failed) |
 
 Do not skip a check or lower a protection setting to get past a stop.
 

@@ -14,13 +14,25 @@
 | 管理アカウントの profile を持つ人 | environment の secret と、組織の側の確認 |
 | そのアカウントの break-glass の role を使う人 | アカウントの中の書き込み: 既定の VPC、代替の連絡先、Slack の認可 |
 
-## 2. 既知の制限: 新しい組織
+## 2. 実際の組織では試していないこと
 
-> **重要**: この節が無くなるまで、新しい組織の立ち上げを始めない。
+> **重要**: この手順で実際の組織を立ち上げた人はいない。完了条件を満たさない手順が在れば、先へ進まない。分かっている失敗の扱いは5節に在る。ほかは、起きたことを Pull Request に記録し、所有者へ戻す。
 
-手順を確かめたのは、CI が作る木の上だけである。実際の組織では誰も試していない。GitHub の承認と run の履歴、AWS の拒否、lock の解除は、所有者が確かめる必要がある。すべての段を続けて通す検査は、まだ無い。
+手で起動する CI の run は、すべての段の宣言を、この手順書の順に作り、木と、段から段への移りを照らす。 段の木には、Terraform のテストと、mock の plan に対する Policy も掛ける。どの木にどの検査を掛けるかは、[Starting tree](../../.github/workflows/README.md#starting-tree) が持つ。この run は、完成の木で走らせるものである。立ち上げの途中の木では、成功しても何も確かめていない。
 
-管理アカウントで確かめていないものは、[管理アカウントの手順書の 2](admin.md#2-known-limitation-a-new-organization) が並べる。
+CI は、段が人に求める確認がすべて済んだものとして木を作る。その確認も、GitHub の承認と昇格も、AWS の apply・拒否・復旧も見ない。確かめていないと分かっているのは次である。手順の番号は、4節の2つ目の表のものである。
+
+| 手順 | 確かめていないこと | 成り立たないとき |
+| --- | --- | --- |
+| 4 | state Bucket の鍵を作った後に apply が止まったときの復旧（[3.2](member-bootstrap.md#32-after-promotion-to-admin)） | 復旧の手順が同じ鍵だと確かめられたときだけ進む。ほかは止まる |
+| 8 | デプロイブランチの作成が起動する apply の run が、承認待ちで止まるか落ちるか | 待っていれば拒み、落ちていればそのままにする（[3.3](member-bootstrap.md#33-adding-both-roots)）。再実行も削除もしない |
+| 10 | 実際の run に対する、最初の昇格の受付 | bootstrap の手順書の[段5 の CI の apply が失敗した](bootstrap.md#stage-5-ci-apply-failed)に従う |
+| 12 | 両方の root の lock の解除 | 止まる |
+| 13 | 立ち上げを閉じた後に、SCP が `OrganizationAccountAccessRole` を明示の Deny で拒むこと | 止まる。この手順は終わっていない |
+
+管理アカウントで確かめていないものは、[管理アカウントの手順書の 2](admin.md#2-not-tried-in-a-real-organization) が並べる。[ops-ledger の手順書の 3.5](ops-ledger.md#35-what-is-not-confirmed) と [security-tooling の手順書の 4](security-tooling.md#4-what-has-not-been-confirmed) は、それぞれが持つ作業で確かめていないものを並べる。
+
+止まる所を抜けるために、検査を飛ばしたり、保護の設定を下げたりしない。
 
 ## 3. アカウントがどこに在るかを調べる
 

@@ -12,13 +12,25 @@ Take one member account from creation to the state where CI applies its workload
 | A person with the management account's profile | The secrets of the environments, and the checks on the organization side |
 | A person with that account's break-glass role | The writes inside the account: the default VPC, the security contact and the Slack authorization |
 
-## 2. Known limitation: a new organization
+## 2. Not tried in a real organization
 
-> **Important**: Do not start bringing up a new organization until this section is gone.
+> **Important**: Nobody has brought up a real organization with these steps. If a step does not reach its completion condition, do not go on. Section 5 has what to do for the failures that are known. For any other, record what happened in the Pull Request and hand back to the owner.
 
-The steps have been checked only on the trees that CI builds. Nobody has tried them in a real organization: the approvals and run history on GitHub, the denials in AWS and the lock release have to be confirmed by the owner. The check that runs every stage in one pass is not in place yet.
+The manual CI run builds the declarations of every stage in the order of this runbook, and compares the trees and the moves between stages. It also runs Terraform's own tests and the Policies on the trees of the stages, against mock plans. [Starting tree](../../.github/workflows/README.md#starting-tree) says which checks run on which tree. That run needs the complete tree. In the middle of a bring-up it checks nothing, even when it succeeds.
 
-[2 of the management account runbook](admin.md#2-known-limitation-a-new-organization) lists what is not confirmed in the management account.
+CI makes those trees as if a person had confirmed everything that a stage asks for. It sees neither those confirmations, nor the approvals and promotions on GitHub, nor the applies, denials and recoveries in AWS. The following are known to be unconfirmed. The step numbers are those of the second table of section 4.
+
+| Step | Not confirmed | If it does not hold |
+| --- | --- | --- |
+| 4 | Recovery when the apply stops after creating the key of the state Bucket ([3.2](member-bootstrap.md#32-after-promotion-to-admin)) | Go on only when the recovery confirms the same key. Otherwise stop |
+| 8 | Whether the apply run that the creation of the deploy branch starts waits for approval or fails | Reject it if it waits, and leave it if it failed ([3.3](member-bootstrap.md#33-adding-both-roots)). Do not re-run or delete it |
+| 10 | The admission of the first promotion against a real run | Follow [Stage 5 CI apply failed](bootstrap.md#stage-5-ci-apply-failed) of the bootstrap runbook |
+| 12 | The lock release on both roots | Stop |
+| 13 | That an SCP refuses `OrganizationAccountAccessRole` with an explicit deny after the bootstrap is closed | Stop. The step is not complete |
+
+[2 of the management account runbook](admin.md#2-not-tried-in-a-real-organization) lists what is not confirmed in the management account. [3.5 of the ops-ledger runbook](ops-ledger.md#35-what-is-not-confirmed) and [4 of the security-tooling runbook](security-tooling.md#4-what-has-not-been-confirmed) list what is not confirmed in the work they own.
+
+Do not skip a check or lower a protection setting to get past a stop.
 
 ## 3. Find where the account is
 

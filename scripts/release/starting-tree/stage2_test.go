@@ -188,17 +188,25 @@ func Test_layFoundation(t *testing.T) {
 	})
 }
 
+// saysUntried は、out が、実際の組織で試していないことを述べ、当てることを禁じてはいないかを見ます。
+func saysUntried(t *testing.T, out string) {
+	t.Helper()
+
+	assert.Contains(t, out, "⚠️ この手順で実際の組織を立ち上げた人はいません。確かめていないことは docs/setup/account.md の 2 に在ります")
+	assert.NotContains(t, out, "当てないでください")
+}
+
 func Test_unconfirmed(t *testing.T) {
 	t.Parallel()
 
-	t.Run("env とブランチの名前を入れて、実際の組織に当てられないことも出す", func(t *testing.T) {
+	t.Run("env とブランチの名前を入れて、実際の組織で試していないことも出す", func(t *testing.T) {
 		t.Parallel()
 
 		var out bytes.Buffer
 		unconfirmed(&out, "prd", "production")
 		assert.Contains(t, out.String(), "prd のアカウント")
 		assert.Contains(t, out.String(), "git/ref/heads/production'")
-		assert.Contains(t, out.String(), "docs/setup/account.md")
+		saysUntried(t, out.String())
 	})
 }
 

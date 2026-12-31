@@ -4,4 +4,4 @@
 どちらも、CI は見ません。鍵が無いと、昇格した各 env の plan が落ちます
 この変更は {admin}・{security}・{dev}・{stg}・{prd} へ昇格します。{prd} へは、同じ head を先に {dev} か {stg} へ昇格してからです。途中で落ちた env は、同じ head で当て直してください
 この変更は {record} を消すので、この後は setup-member-tree と setup-audit-tree を使えません
-⚠️ 新しい組織の立ち上げは、いまは始められません。理由は docs/setup/account.md の 2 に在り、その節が無くなるまで、実際の組織に当てないでください
+⚠️ この手順で実際の組織を立ち上げた人はいません。確かめていないことは docs/setup/account.md の 2 に在ります。完了条件を満たさなければ、次の段へ進まないでください

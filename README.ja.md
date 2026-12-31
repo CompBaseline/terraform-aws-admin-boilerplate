@@ -105,8 +105,9 @@ make setup-starting-tree    # 管理アカウントだけの開始の木を作�
 make setup-repo             # ブランチ・environment・ルールセット・ラベル・タグ・Private Vulnerability Reporting を初期化する
 ```
 
-**手順書どおりに進めても、新しい AWS の組織をメンバーアカウントまで立ち上げられない。** 止まる所と確かめていないことは、[`docs/setup/admin.md`](docs/setup/admin.md) と
-[`docs/setup/account.md`](docs/setup/account.md) の2節が並べる。どちらもコードと宣言を読んで作ったもので、実際の組織では試していない。
+**この手順書で実際の AWS の組織を立ち上げた人はいない。** 手順書は、管理アカウントからメンバーアカウントまでを扱う。
+CI が何を確かめ、何を見ないかは [`docs/setup/account.md`](docs/setup/account.md) の2節に在り、確かめていないことは、その節と
+[`docs/setup/admin.md`](docs/setup/admin.md) の2節が並べる。完了条件を満たさない手順が在れば、先へ進まない。
 
 `make setup-repo` は、リポジトリを1回だけ初期化する入口である。済んだリポジトリへ、変えた宣言を当て直すのは `make setup-environments-apply` と
 `make setup-branch-protection-apply` である。全体の順は [`docs/setup/bootstrap.md`](docs/setup/bootstrap.md#prepare-the-repository) が持つ。

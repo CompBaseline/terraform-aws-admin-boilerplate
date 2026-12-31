@@ -177,6 +177,7 @@ func Test_closeAccount(t *testing.T) {
 
 		var out bytes.Buffer
 		require.ErrorIs(t, run(closeArgs("dev", complete), root, runGit(root), &out), errUnconfirmed)
+		saysUntried(t, out.String())
 		assert.Contains(t, out.String(), "段3 の変更を develop へ昇格")
 		assert.Empty(t, changedFiles(t, root))
 	})
