@@ -250,19 +250,29 @@ func Test_leftoversOf(t *testing.T) {
 "state_backend": {"instances": {"state-backend": [{"env": "stg"}], "admin-identity": [{"env": "dev"}]}},
 "organization_baseline": {"prod_without_preview": [{"statement": "DenyUnusedRegions"}, {"statement": "x"}]}}}`
 
-	got, bad := leftoversOf(tree{policyDeclFile: decl})
+	got, bad := leftoversOf(tree{policyDeclFile: decl}, nil)
 	assert.Empty(t, bad)
 	assert.Equal(t, []string{"dev", logArchive, "prd"}, got, "例の plan の分は、残りでない")
 
 	got, bad = leftoversOf(tree{
-		policyDeclFile: `{}`, openedPlanFile: "add module.state_backend_stg.a.b\n",
+		policyDeclFile:                           `{}`,
 		identityRoot("security") + "/imports.tf": "variable \"import_bootstrap\" {\n  default = true\n}\n",
 		identityRoot("dev") + "/imports.tf":      "variable \"import_bootstrap\" {\n  default = false\n}\n",
-	})
+	}, nil)
 	assert.Empty(t, bad)
-	assert.Equal(t, []string{"security", "stg"}, got)
+	assert.Equal(t, []string{"security"}, got)
 
-	_, bad = leftoversOf(tree{policyDeclFile: "x"})
+	for _, f := range []string{openedPlanFile, openedTestFile} {
+		got, bad = leftoversOf(tree{policyDeclFile: `{}`, f: "# 見出しだけ\n"}, []string{"security", logArchive})
+		assert.Empty(t, bad)
+		assert.Equal(t, []string{"security"}, got, "最後に始めた env の残り: "+f)
+	}
+
+	got, bad = leftoversOf(tree{policyDeclFile: `{"policy_plan": {"organization_baseline": {"prod_without_preview": [{"statement": "DenyOrganizationAccountAccessRole"}]}}}`}, members)
+	assert.Empty(t, bad)
+	assert.Empty(t, got, "外れた SCP の付け直しは、残りでない")
+
+	_, bad = leftoversOf(tree{policyDeclFile: "x"}, nil)
 	assert.NotEmpty(t, bad)
 }
 

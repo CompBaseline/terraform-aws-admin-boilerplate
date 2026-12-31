@@ -52,8 +52,9 @@ const (
 	policyKey     = "policy_plan"
 	ledgerKey     = "ops_ledger"
 	lookupLocal   = "ops_ledger_key_lookup"
-	// openedPlanFile は、立ち上げの中のメンバーの、一時の module の期待する plan。
+	// openedPlanFile と openedTestFile は、立ち上げの中のメンバーが在る間だけのファイル。
 	openedPlanFile = "docs/setup/scripts/check-plan-bootstrapping.expected"
+	openedTestFile = identityDir + "/tests/bootstrap-providers.tftest.hcl"
 )
 
 // log-archive の workload root の、守る対象と policy の組。target のモジュールの名前だけを書く。
@@ -128,7 +129,7 @@ func auditFindings(t tree, stages []string) (auditState, []string) {
 
 	s := auditState{begun: begunEnvs(t, stages)}
 
-	left, bad := leftoversOf(t)
+	left, bad := leftoversOf(t, s.begun)
 	if len(bad) != 0 {
 		return s, bad
 	}
@@ -194,8 +195,8 @@ func begunEnvs(t tree, stages []string) []string {
 	return out
 }
 
-// leftoversOf は、立ち上げの間だけの値か許可が残る env です。
-func leftoversOf(t tree) ([]string, []string) {
+// leftoversOf は、立ち上げの間だけの値か許可が残る env です。env を名指さないファイルの残りは、begun のうち最後に始めた env のものと読みます。
+func leftoversOf(t tree, begun []string) ([]string, []string) {
 	var policy struct {
 		Plan struct {
 			Backend struct {
@@ -230,16 +231,24 @@ func leftoversOf(t tree) ([]string, []string) {
 			out = append(out, env)
 		}
 
-		if plan := t[openedPlanFile]; strings.Contains(plan, "module.state_backend_"+name+".") || strings.Contains(plan, "module.deployment_identity_"+name+".") {
-			out = append(out, env)
-		}
-
 		for _, rows := range policy.Plan.Protection.Allow {
 			for _, r := range rows {
 				if strings.HasPrefix(r.Address, "module.state_backend_"+name+".") || strings.HasPrefix(r.Address, "module.deployment_identity_"+name+".") {
 					out = append(out, env)
 				}
 			}
+		}
+	}
+
+	_, plan := t[openedPlanFile]
+	_, test := t[openedTestFile]
+
+	if plan || test {
+		order := slices.Concat([]string{logArchive, "security"}, serviceEnvs)
+		slices.Reverse(order)
+
+		if i := slices.IndexFunc(order, func(env string) bool { return slices.Contains(begun, env) }); i >= 0 {
+			out = append(out, order[i])
 		}
 	}
 
@@ -255,8 +264,9 @@ func leftoversOf(t tree) ([]string, []string) {
 	}
 
 	for _, r := range policy.Plan.Baseline.Unpreviewed {
-		// prd を閉じるときにだけ書く、予告を通らない文。
-		if r.Statement == "DenyUnusedRegions" || r.Statement == "DenyOrganizationAccountAccessRole" {
+		// prd を閉じるときにだけ書く、予告を通らない文。もう1つの DenyOrganizationAccountAccessRole は、閉じた後に外れた SCP を付け直す
+		// 変更（docs/setup/member-bootstrap.md の 3.4）も書くので、残りと読まない。
+		if r.Statement == "DenyUnusedRegions" {
 			out = append(out, "prd")
 		}
 	}

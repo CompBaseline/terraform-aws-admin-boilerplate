@@ -67,6 +67,8 @@
 
 env の root がまだ無い木に足すときは、`make setup-member-tree ENV=<env> STAGE=3` がこの Pull Request の変更を作る。`env/<env>/identity` と `env/<env>` と、それを動かす workflow を、この節が求める形（`import_bootstrap` は `true`、サービスの基盤への払い出しは無し）で足す。先に確かめることを出し、`CONFIRMED=1` を付けたときだけ変更を作る。
 
+この変更は workload root も足すので、3.5 をこの節と並べて行う。3.5 の手順1・2 はこの Pull Request の CI の plan の前、手順3〜5 は下の 3 の昇格の Pull Request の前、手順6 はその昇格の merge の前、手順7〜9 はその後である。
+
 `env/<env>/identity` を足す Pull Request の CI の `plan-<env>-identity` が、取り込み（import）だけを示すことを確かめる。add と destroy は0、update は state の鍵（`module.state_backend.module.kms.aws_kms_key.this`）の1件だけである
 import が読み戻さない属性（`deletion_window_in_days` と `bypass_policy_lockout_safety_check`）を state に書くだけで、API を呼ばない（AWS Provider の source で確かめた見込み）。そのほかの update が出たら、merge せず原因を調べる。件数と address を Pull Request に書く（読み方は [bootstrap 手順書](bootstrap.md#read-the-plan-of-a-promotion-pull-request) の「昇格の Pull Request の plan を読む」）。add が1件でもあれば merge しない。とくに鍵の取り込みが欠けると、新しい鍵ができる。CI の段 `ci-bootstrap-close` が次を機械で止める（[ADR-0604](../adr/0604-state-split-by-apply-role.md) 決定6）。管理アカウントの `plan-admin-identity` は、管理アカウントの state のそのメンバーの構成物が `env/<env>/identity` の `import` block に書かれていなければ落ちる（resource の block の単位。`for_each` の import の instance の一部の欠けは見ない）。メンバーの identity root の plan と apply の入口は、state が構成物を1件も持たない間（取り込みの前）、作成か削除を含む plan で落ちる。取り込みの apply が途中で落ちて state が構成物の一部を持つと、残りの作成はこれでは止まらない。この件数の確認は、それらが見ない update の中身を読むために行う。
 
@@ -114,7 +116,7 @@ import が読み戻さない属性（`deletion_window_in_days` と `bypass_polic
 
 管理アカウントだけの木から始めた木では、1 と 3 の変更を、入口が作業ツリーに作る。commit はしない。1 は `make setup-member-tree ENV=<env> STAGE=4`、3 は `STAGE=5` である。`CONFIRMED=1` が無ければ、先に人が確かめることを出し、何も書かない。確かめた後に `CONFIRMED=1` を付けてもう一度走らせる。`prd` の段4 には、`organization_baseline.prod_without_preview` の項目が名指す issue の番号 `ISSUE=<番号>` も要る。順は次のとおり。
 
-- 段3 は workload root も置くので、段4 の前に、その env の 3.5 を終える。その後、その env の承認者（`bringing_up_reviewers`）と印（`bringing_up`）を、[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定49 の条件（GitHub から分かるものは `make bringing-up-removable-check` が確かめる）で、1つの Pull Request で外す。どちらかが在る間、段4 は何も書かない
+- 段3 は workload root も置くので、段4 の前に、その env の 3.5 を、3.3 の述べる順で終える。その後、その env の承認者（`bringing_up_reviewers`）と印（`bringing_up`）を、[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定49 の条件（GitHub から分かるものは `make bringing-up-removable-check` が確かめる）で、1つの Pull Request で外す。どちらかが在る間、段4 は何も書かない
 - 段4 の Pull Request を `admin` へ昇格し、下の 4 を終えてから段5 を始める
 - `dev`・`stg`・`prd` では、段5 は `env/<env>/identity` の払い出しも始める。その Pull Request を先に `admin` へ昇格し、`plan-admin-identity` が変更なしだったことを確かめてから、その env へ昇格する。`prd` では、先に同じ commit を `develop` か `staging` へ昇格し、apply が成功していることが要る（同 決定43）。その env の plan には、払い出しの resource の作成と、いま在る plan と apply-identity の role の policy の一覧の更新が出る。その apply の後に、[`service-handoff.md`](service-handoff.md) へ進む
 

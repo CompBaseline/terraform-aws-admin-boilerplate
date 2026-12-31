@@ -180,7 +180,7 @@ jobs:
           echo "$stage" >> "$GITHUB_OUTPUT"
           case "$stage" in
             stage=complete) ;;
-            stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る検査はありません（${stage}）"; exit 0 ;;
+            stage=partial | stage=starting | stage=recovering) echo "::notice::完成の木ではないか、運用の台帳の復旧の間なので、開始の木を作る検査はありません（${stage}）"; exit 0 ;;
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
           # sample:begin
@@ -375,7 +375,7 @@ jobs:
           echo "$stage" >> "$GITHUB_OUTPUT"
           case "$stage" in
             stage=complete) ;;
-            stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る検査はありません（${stage}）"; exit 0 ;;
+            stage=partial | stage=starting | stage=recovering) echo "::notice::完成の木ではないか、運用の台帳の復旧の間なので、開始の木を作る検査はありません（${stage}）"; exit 0 ;;
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
           base=$(git rev-parse HEAD)
@@ -559,7 +559,7 @@ jobs:
           echo "$stage" >> "$GITHUB_OUTPUT"
           case "$stage" in
             stage=complete) ;;
-            stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る検査はありません（${stage}）"; exit 0 ;;
+            stage=partial | stage=starting | stage=recovering) echo "::notice::完成の木ではないか、運用の台帳の復旧の間なので、開始の木を作る検査はありません（${stage}）"; exit 0 ;;
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
           base=$(git rev-parse HEAD)
@@ -875,7 +875,7 @@ jobs:
           echo "$stage" >> "$GITHUB_OUTPUT"
           case "$stage" in
             stage=complete) ;;
-            stage=partial | stage=starting) echo "::notice::完成の木ではないので、段の木を作る検査はありません（${stage}）"; exit 0 ;;
+            stage=partial | stage=starting | stage=recovering) echo "::notice::完成の木ではないか、運用の台帳の復旧の間なので、段の木を作る検査はありません（${stage}）"; exit 0 ;;
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
           echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -885,8 +885,10 @@ jobs:
           if grep -q bringing_up_reviewers .github/settings/environments.json; then echo "::error::名指しが残っています"; exit 1; fi
           # 管理のリポジトリが完成の木と同じ木では、root に完成の木の信頼先を写す誤りが見えない。
           if [ "$TARGET" = log-archive ] && [ "$STAGE" -ge 3 ]; then
-            find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "terraform-aws-admin-boilerplate"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
-            if grep -rqF 'terraform-aws-admin-boilerplate' env --include='*.tf' || ! grep -qF '"example-admin"' env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
+            admin=$(sed -nE 's/^ +repository += "([^"]+)"$/\1/p' env/admin/identity/main.tf | head -n 1)
+            if [ -z "$admin" ]; then echo "::error::管理のリポジトリの名前を読めません"; exit 1; fi
+            ADMIN="$admin" find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "\Q$ENV{ADMIN}\E"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
+            if grep -rqF "\"$admin\"" env --include='*.tf' || ! grep -qF '"example-admin"' env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
           fi
           git add -A
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before the stage'
@@ -902,9 +904,9 @@ jobs:
             git add -A
             # 両方が完成の木の ID のままでも、互いには一致する。
             if [ "$WIRE" = config ]; then
-              for id in $(grep -oE '[0-9a-f]{32}' tmp/detectors.txt); do
-                if ! grep -qF "\"$id\"" env/log-archive/main.tf || ! grep -qF ":detector/$id\"" conftest/plan/decl.json; then echo "::error::渡した detector の ID が書かれていません"; exit 1; fi
-              done
+              while IFS='"' read -r _ region _ id _; do
+                if ! grep -qE "^ +\"$region\" += \"$id\"\$" env/log-archive/main.tf || ! grep -qE "\"arn:aws:guardduty:$region:[0-9]{12}:detector/$id\"" conftest/plan/decl.json; then echo "::error::渡した detector の ID が、${region} に書かれていません"; exit 1; fi
+              done < tmp/detectors.txt
             fi
             make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
             git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after the audit wiring'
@@ -1060,13 +1062,11 @@ jobs:
           } | sort)
           got=$(git diff --cached HEAD --no-renames --name-status | sort)
           if [ "$got" != "$want" ]; then echo "::error::変わったファイルが、段4 のものではありません"; diff <(echo "$want") <(echo "$got") || true; exit 1; fi
-          # 手放す許可は、この env の一時の module の forget だけ。
-          extra=$(jq -r --arg m "${TARGET//-/_}" '.policy_plan.stateful_protection.allow | to_entries[] | .key as $k | .value[] | select($k != "admin-identity" or .actions != ["forget"] or (.address | test("^module\\.(state_backend|deployment_identity)_" + $m + "\\.") | not)) | .address' conftest/plan/decl.json)
-          if [ -n "$extra" ]; then echo "::error::手放す許可が、${TARGET} の一時の module の外に在ります: ${extra}"; exit 1; fi
-          # 許可は、期待する plan に在った、保護の型の resource の全部にちょうど要る。
-          held=$(git show HEAD:docs/setup/scripts/check-plan-bootstrapping.expected | jq -rR --slurpfile d conftest/plan/decl.json 'select(startswith("add module.")) | ltrimstr("add ") as $a | ($a | gsub("\\[[^]]*\\]"; "") | split(".")[-2]) as $t | select($d[0].policy_plan.stateful_protection.protected_types | index($t)) | $a' | sort)
-          allowed=$(jq -r '.policy_plan.stateful_protection.allow["admin-identity"][].address' conftest/plan/decl.json | sort)
-          if [ -z "$held" ] || [ "$held" != "$allowed" ]; then echo "::error::手放す許可が、保護の型の resource と違います"; diff <(echo "$held") <(echo "$allowed") || true; exit 1; fi
+          # この段が足す許可は、期待する plan に在った、この env の一時の module の、保護の型の resource の forget だけ。
+          allow='.policy_plan.stateful_protection.allow | to_entries[] | .key as $k | .value[] | "\($k) \(.actions | join(",")) \(.address)"'
+          added=$(comm -13 <(git show HEAD:conftest/plan/decl.json | jq -r "$allow" | sort) <(jq -r "$allow" conftest/plan/decl.json | sort))
+          held=$(git show HEAD:docs/setup/scripts/check-plan-bootstrapping.expected | jq -rR --arg m "${TARGET//-/_}" --slurpfile d conftest/plan/decl.json 'select(startswith("add module.")) | ltrimstr("add ") as $a | ($a | gsub("\\[[^]]*\\]"; "") | split(".")[-2]) as $t | select($d[0].policy_plan.stateful_protection.protected_types | index($t)) | select($a | test("^module\\.(state_backend|deployment_identity)_" + $m + "\\.")) | "admin-identity forget \($a)"' | sort)
+          if [ -z "$held" ] || [ "$held" != "$added" ]; then echo "::error::段4 が足した手放す許可が、${TARGET} の一時の module の、保護の型の resource と違います"; diff <(echo "$held") <(echo "$added") || true; exit 1; fi
           make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
         shell: bash
 
@@ -1121,7 +1121,9 @@ jobs:
           make starting-tree-placed KEEP="${KEEP:+$KEEP,}$TARGET" RUNNER_MODE=host
           perl -0pi -e 's/,\s*"bringing_up_reviewers": \["repository-owner"\]//g' .github/settings/environments.json
           if [ "$TARGET" = log-archive ]; then
-            find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "terraform-aws-admin-boilerplate"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
+            admin=$(sed -nE 's/^ +repository += "([^"]+)"$/\1/p' env/admin/identity/main.tf | head -n 1)
+            if [ -z "$admin" ]; then echo "::error::管理のリポジトリの名前を読めません"; exit 1; fi
+            ADMIN="$admin" find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "\Q$ENV{ADMIN}\E"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
           fi
           want=$(same_ids)
           if [ -z "$want" ] || [ "$got" != "$want" ]; then echo "::error::段5 の後の木が、次の env の始まりの木と違います"; git diff --stat "$want" "$got"; exit 1; fi
@@ -1307,7 +1309,7 @@ jobs:
           echo "$stage" >> "$GITHUB_OUTPUT"
           case "$stage" in
             stage=complete) ;;
-            stage=partial | stage=starting) echo "::notice::完成の木ではないので、段の木を作る検査はありません（${stage}）"; exit 0 ;;
+            stage=partial | stage=starting | stage=recovering) echo "::notice::完成の木ではないか、運用の台帳の復旧の間なので、段の木を作る検査はありません（${stage}）"; exit 0 ;;
             *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
           esac
           echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -1317,8 +1319,10 @@ jobs:
           if grep -q bringing_up_reviewers .github/settings/environments.json; then echo "::error::名指しが残っています"; exit 1; fi
           # 理由は、member-declarations の同じ step の注釈が持つ。
           if [ "$TARGET" = log-archive ] && [ "$STAGE" -ge 3 ]; then
-            find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "terraform-aws-admin-boilerplate"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
-            if grep -rqF 'terraform-aws-admin-boilerplate' env --include='*.tf' || ! grep -qF '"example-admin"' env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
+            admin=$(sed -nE 's/^ +repository += "([^"]+)"$/\1/p' env/admin/identity/main.tf | head -n 1)
+            if [ -z "$admin" ]; then echo "::error::管理のリポジトリの名前を読めません"; exit 1; fi
+            ADMIN="$admin" find env -name '*.tf' -exec perl -0pi -e 's/owner( *)= "[^"]*"\n( *)owner_id( *)= "[^"]*"\n( *)repository( *)= "\Q$ENV{ADMIN}\E"\n( *)repository_id( *)= "[^"]*"/owner$1= "example-org"\n$2owner_id$3= "1234567"\n$4repository$5= "example-admin"\n$6repository_id$7= "7654321"/g' {} +
+            if grep -rqF "\"$admin\"" env --include='*.tf' || ! grep -qF '"example-admin"' env/admin/identity/main.tf; then echo "::error::管理のリポジトリの値を替えられません"; exit 1; fi
           fi
           git add -A
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree before the stage'

@@ -733,7 +733,7 @@ jobs:
           if [ "$stage" != "$before" ]; then echo "::error::取り除きが木の段を変えました: ${before} → ${stage}"; exit 1; fi
           case "$before" in
             stage=complete) ;;
-            stage=partial | stage=starting) echo "::notice::完成の木ではないので、開始の木を作る確かめはありません（${before}）"; exit 0 ;;
+            stage=partial | stage=starting | stage=recovering) echo "::notice::完成の木ではないか、運用の台帳の復旧の間なので、開始の木を作る確かめはありません（${before}）"; exit 0 ;;
             *) echo "::error::木の段を読めません: ${before}"; exit 1 ;;
           esac
           base=$(git rev-parse HEAD)
@@ -748,7 +748,7 @@ jobs:
         run: |
           # 言語で変わらない所なので、片方の job だけで見る。
           if [ "$LANG_CHOICE" != en ]; then exit 0; fi
-          if [ "$(cat "$RUNNER_TEMP/stage-before")" != stage=complete ]; then echo "::notice::完成の木ではないので、段の木を作る確かめはありません"; exit 0; fi
+          if [ "$(cat "$RUNNER_TEMP/stage-before")" != stage=complete ]; then echo "::notice::完成の木ではないか、運用の台帳の復旧の間なので、段の木を作る確かめはありません"; exit 0; fi
           base=$(git rev-parse HEAD)
           # 完成の木と同じ ID では、渡した ID が書かれたかが見えない。
           mkdir -p tmp
@@ -770,9 +770,9 @@ jobs:
             git add -A
             # 両方が完成の木の ID のままでも、互いには一致する。
             if [ "$env" = security ]; then
-              for id in $(grep -oE '[0-9a-f]{32}' tmp/detectors.txt); do
-                if ! grep -qF "\"$id\"" env/log-archive/main.tf || ! grep -qF ":detector/$id\"" conftest/plan/decl.json; then echo "::error::渡した detector の ID が書かれていません"; exit 1; fi
-              done
+              while IFS='"' read -r _ region _ id _; do
+                if ! grep -qE "^ +\"$region\" += \"$id\"\$" env/log-archive/main.tf || ! grep -qE "\"arn:aws:guardduty:$region:[0-9]{12}:detector/$id\"" conftest/plan/decl.json; then echo "::error::渡した detector の ID が、${region} に書かれていません"; exit 1; fi
+              done < tmp/detectors.txt
             fi
             # log-archive の前には、監査の段が無い。
             git diff --cached --quiet || git commit --quiet -m 'Chore: the tree after the audit wiring'

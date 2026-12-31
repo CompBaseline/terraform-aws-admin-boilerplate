@@ -227,15 +227,8 @@ func Test_runCheck(t *testing.T) {
 	t.Run("台帳を鍵の確認前へ戻した完成の木は、道具を起動せずに通す", func(t *testing.T) {
 		t.Parallel()
 
-		files := sample(t, false)
-		files[registryFile] = strings.ReplaceAll(files[registryFile], "DeniedAlways", "DeniedAfterStage2")
-
-		for f, src := range files {
-			files[f] = strings.ReplaceAll(src, "ops_ledger_key_lookup = true", "ops_ledger_key_lookup = false")
-		}
-
 		var out bytes.Buffer
-		require.NoError(t, runCheck(commitTree(t, files), "", failingAt("go", errors.New("boom")), &out))
+		require.NoError(t, runCheck(commitTree(t, recovering(t)), "", failingAt("go", errors.New("boom")), &out))
 		assert.Contains(t, out.String(), "開始の木は作っていません")
 	})
 
@@ -369,6 +362,27 @@ func Test_loadTree(t *testing.T) {
 	require.ErrorIs(t, err, errRead)
 }
 
+func Test_writeCommit(t *testing.T) {
+	t.Parallel()
+
+	root, work := commitTree(t, tree{"a": "1"}), t.TempDir()
+	require.NoError(t, os.Symlink("a", filepath.Join(root, "link")))
+	git(t, root, "add", "link")
+	git(t, root, "commit", "-q", "-m", "link")
+	place(t, root, tree{"a": "2"})
+	git(t, root, "add", "a")
+
+	before := git(t, root, "write-tree")
+	require.NoError(t, writeCommit(root, git(t, root, "rev-parse", "HEAD"), filepath.Join(work, "index"), filepath.Join(work, "tree"), command))
+	assert.Equal(t, before, git(t, root, "write-tree"), "root の index を変えない")
+
+	got, err := readTree(filepath.Join(work, "tree"))
+	require.NoError(t, err)
+	assert.Equal(t, tree{"a": "1", "link": "a"}, got, "リンクの在る commit も読む")
+
+	require.ErrorIs(t, writeCommit(root, strings.Repeat("0", 40), filepath.Join(work, "none"), filepath.Join(work, "x"), command), errRead)
+}
+
 func Test_writeIndex(t *testing.T) {
 	t.Parallel()
 
@@ -392,10 +406,24 @@ func Test_writeIndex(t *testing.T) {
 	})
 }
 
+// recovering は、運用の台帳を鍵の確認前へ戻した完成の木です。
+func recovering(t *testing.T) tree {
+	t.Helper()
+
+	files := sample(t, false)
+	files[registryFile] = strings.ReplaceAll(files[registryFile], "DeniedAlways", "DeniedAfterStage2")
+
+	for f, src := range files {
+		files[f] = strings.ReplaceAll(src, "ops_ledger_key_lookup = true", "ops_ledger_key_lookup = false")
+	}
+
+	return files
+}
+
 func Test_runStage(t *testing.T) {
 	t.Parallel()
 
-	for want, files := range map[string]tree{"complete": sample(t, false), "starting": sample(t, true), "partial": withRow(t, `{"branch": "security", "env": "security", "bringing_up": true}`)} {
+	for want, files := range map[string]tree{"recovering": recovering(t), "complete": sample(t, false), "starting": sample(t, true), "partial": withRow(t, `{"branch": "security", "env": "security", "bringing_up": true}`)} {
 		t.Run(want+" を1行で出す", func(t *testing.T) {
 			t.Parallel()
 
