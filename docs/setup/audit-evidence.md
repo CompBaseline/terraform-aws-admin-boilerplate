@@ -38,6 +38,8 @@ While the declaration `pending_envs` ([`conftest/hcl/root/README.md`](../../conf
 
 Run this before the changes that enable the organization trail (#473) and each account's Config delivery (#22; the delivery sources are `config_source_envs` in `env/log-archive/main.tf`). Make its result a precondition for starting those changes.
 
+While an organization is being brought up, the Config delivery of log-archive itself is an exception: it starts with the first apply of the log-archive workload root, before this confirmation. Whether the replicas of its objects count toward `PutRequests` has not been confirmed. If they do, the delivery-gap alarm is `OK` in an hour in which one arrives. If the alarm line is the only `❌` and the state is `OK`, wait until it returns to `ALARM` and run the entry point again. If it does not return, stop and hand back to the owner.
+
 1. With the log-archive profile, check the vault. The entry point prints each of the following as one line, `✅` or `❌`
    - Object Lock is enabled, and the default retention is COMPLIANCE for the number of days in `retention_days` of `env/log-archive/main.tf`
    - The Sid and Effect of the Bucket Policy statements exactly match the statements in `usecases/audit-evidence/internal/archive-bucket/policy.tf` (the Deny on TLS, deletion and retention; the Deny on replication outside the prefix that arrives from the Config landing Bucket; the CloudTrail Allow; and the read Allow for the security investigation role only when the module in `env/log-archive/main.tf` passes a 12-digit ID literal or `local.account_ids["<env>"]` to `audit_reader_account_id`). If `audit_reader_account_id` is absent or the literal `null`, the read statement is not expected. For any other expression (such as a conditional that can become `null` at run time), stop without starting the check. The vault has no Config statement. The statements' Action, Principal and Condition are not inspected (the plan Policy Test inspects them)
@@ -100,6 +102,25 @@ The lines show env names, counts, the passed `SINCE` time, the retention days an
 - It does not tell apart an environment of the same name in another organization
 
 The exit codes, the masking of 12-digit numbers and how to copy the results are the same as in section 2. Copy the results into the issue that enabled the organization trail, and also copy the per-delivery-source Config lines and the retention start line into the issue that enabled Config delivery (#22).
+
+### Confirmation after adding the reader
+
+Run this after the apply that promotes the change passing `audit_reader_account_id` to log-archive. Reading from another account needs the permission of both the vault's Bucket Policy and the evidence key's Key Policy, so one side alone is `❌`. With the log-archive profile, the entry point prints each of the following as one line.
+
+- The Bucket Policy statements that allow a principal other than an AWS service exactly match the declared statements for the security investigation role
+- The alias of the evidence key points to an Enabled key of this account, and the vault's default encryption names that key by its ARN
+- The Key Policy statements that allow a principal outside the account more than `kms:DescribeKey` exactly match the declared statement for the same role
+- The Key Policy has no Deny statement
+
+```sh
+make setup-audit-evidence-reader-check PROFILE=<log-archive の read-only の profile>
+```
+
+The expected statements are evaluated from the declarations of `usecases/audit-evidence` and `modules/kms`. It exits with 0 if everything is `✅`. It exits with 1 if there is a `❌`, if the reader is not passed yet, or if the credentials are not log-archive. It exits with 2 on an aws failure or when the declaration cannot be read.
+
+It does not check the IAM policy of the role, the key that existing objects use, or that a read succeeds. It does not look for extra Deny statements in the Bucket Policy either. Confirm that `drift-log-archive-workload` finishes with no drift in a drift run started after the promotion apply finished. A run started before that does not show the state after the reader was added.
+
+While an organization is being brought up, do this before adding the roots of dev, stg and prd.
 
 ## 4. Carry versions whose replication failed to the vault
 

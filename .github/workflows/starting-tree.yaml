@@ -1143,6 +1143,28 @@ jobs:
           git reset --quiet --hard "$end"
         shell: bash
 
+      # 運用の台帳が在って鍵をまだ引かない木は、この行だけが作る。
+      - name: Add the operations ledger and compare it with the list
+        if: steps.tree.outputs.stage == 'complete' && matrix.ledger
+        env:
+          BASE: ${{ steps.tree.outputs.base }}
+        run: |
+          make setup-audit-tree STEP=ledger CONFIRMED=1 RUNNER_MODE=host
+          git add -A
+          make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
+          want=$(printf '%s\n' \
+            .github/starting-tree.json \
+            env/admin/identity/main.tf \
+            env/dev/identity/main.tf \
+            env/prd/identity/main.tf \
+            env/security/identity/main.tf \
+            env/stg/identity/main.tf \
+            scripts/lib/cientry/cientry.go)
+          got=$(git diff --cached --no-renames --name-only "$BASE")
+          if [ "$got" != "$want" ]; then echo "::error::完成の木との違いが、残りの段のものではありません"; diff <(echo "$want") <(echo "$got") || true; exit 1; fi
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after the ledger'
+        shell: bash
+
       - name: Regenerating changes nothing
         if: steps.tree.outputs.stage == 'complete'
         run: |
@@ -1162,7 +1184,26 @@ jobs:
           REQUIRE_NONROOT: '1'
         run: make go-test RUNNER_MODE=host
 
-  # 段1 から段5 の木の、Terraform と Policy。見る root は README.md の「Starting tree」。
+      # 上の検査が途中の木を見るよう、完成の木へ戻す step は最後に置く。
+      - name: Finish the bring-up and compare the tree with the complete tree
+        if: steps.tree.outputs.stage == 'complete' && matrix.stage >= 5 && matrix.env == 'prd'
+        env:
+          BASE: ${{ steps.tree.outputs.base }}
+          LEDGER: ${{ matrix.ledger }}
+        run: |
+          if [ "$LEDGER" != true ]; then
+            make setup-audit-tree STEP=ledger CONFIRMED=1 RUNNER_MODE=host
+            git add -A
+            make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
+            git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after the ledger'
+          fi
+          make setup-audit-tree STEP=ledger-key CONFIRMED=1 RUNNER_MODE=host
+          git add -A
+          make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
+          if ! git diff --cached --quiet "$BASE"; then echo "::error::立ち上げを終えた木が、完成の木と違います"; git diff --cached --stat "$BASE"; exit 1; fi
+        shell: bash
+
+  # 段1 から段5 と、運用の台帳を置いた後の木の、Terraform と Policy。見る root は README.md の「Starting tree」。
   member-policy:
     needs: member-rows
     strategy:
@@ -1478,6 +1519,14 @@ jobs:
           git add -A
         shell: bash
 
+      - name: Add the operations ledger
+        if: steps.tree.outputs.stage == 'complete' && matrix.ledger
+        run: |
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after stage 5'
+          make setup-audit-tree STEP=ledger CONFIRMED=1 RUNNER_MODE=host
+          git add -A
+        shell: bash
+
       - name: Run terraform validate, terraform test and TFLint, and compare the plan with the expected one on the admin identity root
         if: steps.tree.outputs.stage == 'complete'
         run: make -k tf-validate tf-test tf-lint check-plan-expected TF_ROOTS=env/admin/identity RUNNER_MODE=host
@@ -1501,6 +1550,10 @@ jobs:
       - name: Run terraform validate, terraform test and TFLint on the roots that the audit wiring changes
         if: steps.tree.outputs.stage == 'complete' && matrix.wire != '' && matrix.stage < 3
         run: make -k tf-validate tf-test tf-lint TF_ROOTS="env/admin env/log-archive" TF_UNITS_DIR="$RUNNER_TEMP/units" RUNNER_MODE=host
+
+      - name: Run terraform validate, terraform test and TFLint on the root that holds the operations ledger
+        if: steps.tree.outputs.stage == 'complete' && matrix.ledger
+        run: make -k tf-validate tf-test tf-lint TF_ROOTS=env/log-archive TF_UNITS_DIR="$RUNNER_TEMP/units" RUNNER_MODE=host
 
       # 払い出しを止めた形の root は、完成の木に無い。形は env に依らないので、1つの env だけに掛ける。
       - name: Run the Security tools on the roots of the env

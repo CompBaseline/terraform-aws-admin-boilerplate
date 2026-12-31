@@ -12,6 +12,9 @@ import (
 )
 
 const (
+	// dev・stg と同じ ID にすると、memberEnvsByID が一覧を拒む。
+	retireAdmin      = "999999999999"
+	retireIDsParam   = "ssm get-parameter --name arn:aws:ssm:" + testRegion + ":" + retireAdmin + ":parameter/tabp/organization-baseline/account-ids"
 	retireCaller     = "arn:aws:sts::111111111111:assumed-role/tabp-break-glass/s"
 	retireAlias      = "alias/tabp-dev-ops-notification-us-east-1"
 	retireGetGroup   = "scheduler get-schedule-group --name tabp-dev-ops-us-east-1"
@@ -63,13 +66,13 @@ func retireWorld(t *testing.T, over map[string]awsResult) *fakeAWS {
 	cfg.SnsTopicArns = []string{opsTopicARN}
 
 	m := map[string]awsResult{
-		retireGetHome:   topicAttributes(opsTopicARN),
-		retireGetGroup:  fail(t, "An error occurred (ResourceNotFoundException) when calling the GetScheduleGroup operation"),
-		describeChats:   chatsJSON(cfg),
-		retireGetTopic:  retireTopicJSON(retireKeyARN),
-		describeOrg:     ok(`{"Organization":{"Id":"` + auditOrgID + `","MasterAccountId":"` + auditAdmin + `"}}`),
-		accountIDsParam: accountIDsOf(t, `{"dev":"111111111111","stg":"222222222222"}`),
-		retireDescribe:  retireKeyJSON("Enabled", "CUSTOMER"),
+		retireGetHome:  topicAttributes(opsTopicARN),
+		retireGetGroup: fail(t, "An error occurred (ResourceNotFoundException) when calling the GetScheduleGroup operation"),
+		describeChats:  chatsJSON(cfg),
+		retireGetTopic: retireTopicJSON(retireKeyARN),
+		describeOrg:    ok(`{"Organization":{"Id":"` + auditOrgID + `","MasterAccountId":"` + retireAdmin + `"}}`),
+		retireIDsParam: accountIDsOf(t, `{"dev":"111111111111","stg":"222222222222"}`),
+		retireDescribe: retireKeyJSON("Enabled", "CUSTOMER"),
 	}
 	maps.Copy(m, callerResult("111111111111", retireCaller))
 	maps.Copy(m, over)
@@ -173,13 +176,28 @@ func Test_retireOpsUsEast1(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				f := retireWorld(t, retireGoneWith(t, map[string]awsResult{accountIDsParam: accountIDsOf(t, ids)}))
+				f := retireWorld(t, retireGoneWith(t, map[string]awsResult{retireIDsParam: accountIDsOf(t, ids)}))
 				term, _ := tty("")
 				require.ErrorIs(t, retireOpsUsEast1(retireOptions(), retireClient(f), term), errPrecondition)
 				assert.Empty(t, f.writes())
 			})
 		}
 	})
+
+	for name, ids := range map[string]string{
+		"2つの env が資格情報のアカウント": `{"dev":"111111111111","stg":"111111111111"}`,
+		"ほかの2つの env が同じアカウント": `{"dev":"111111111111","stg":"222222222222","prd":"222222222222"}`,
+	} {
+		t.Run("一覧で"+name+"に解ければ errAWSResponse で、Topic を読まず、書かない", func(t *testing.T) {
+			t.Parallel()
+
+			f := retireWorld(t, retireGoneWith(t, map[string]awsResult{retireIDsParam: accountIDsOf(t, ids)}))
+			term, _ := tty("")
+			require.ErrorIs(t, retireOpsUsEast1(retireOptions(), retireClient(f), term), errAWSResponse)
+			assert.NotContains(t, f.joined(), retireGetHome)
+			assert.Empty(t, f.writes())
+		})
+	}
 
 	t.Run("Chatbot の構成の SnsTopicArns が無ければ errAWSResponse で書かない", func(t *testing.T) {
 		t.Parallel()
@@ -357,7 +375,7 @@ func Test_retireOpsUsEast1All(t *testing.T) {
 		dev := retireWithProfile(retireWorld(t, retireGone(t)), "bg-dev")
 		stg := retireWithProfile(retireWorld(t, retireGone(t)), "bg-stg")
 		maps.Copy(dev.responses, stg.responses)
-		dev.responses[strings.Replace(accountIDsParam, testRegion, "eu-west-1", 1)+" --profile bg-stg"] = accountIDsOf(t, `{"dev":"111111111111","stg":"222222222222"}`)
+		dev.responses[strings.Replace(retireIDsParam, testRegion, "eu-west-1", 1)+" --profile bg-stg"] = accountIDsOf(t, `{"dev":"111111111111","stg":"222222222222"}`)
 
 		files := retireFiles()
 		files[path.Join(testUsecase, opsEnvRoots, "stg", opsEnvMainFile)] = opsEnvMainTF("false")
@@ -373,7 +391,6 @@ func Test_retireOpsUsEast1All(t *testing.T) {
 		require.ErrorIs(t, err, errPrecondition)
 		assert.Empty(t, dev.writes())
 
-		// dev の組を alias を読むまで済ませてから、stg の組を起動する。
 		lastDev, firstStg, devAlias := retireProfileOrder(dev.calls)
 
 		require.GreaterOrEqual(t, devAlias, 0, "dev の alias を読んでいません")
@@ -495,46 +512,73 @@ func Test_requireBreakGlass(t *testing.T) {
 	})
 }
 
-func Test_requireEnvAccount(t *testing.T) {
+func topicAttributes(arn string) awsResult {
+	return ok(`{"Attributes":{"TopicArn":"` + arn + `","DisplayName":"marker-display"}}`)
+}
+
+func Test_hasOpsTopic(t *testing.T) {
 	t.Parallel()
 
-	world := func(t *testing.T, ids string) *fakeAWS {
-		t.Helper()
+	shape := opsShape{topics: []opsTopic{{"tabp-dev-ops-notification", testRegion}}}
+	caller := auditCaller{account: "111111111111", partition: "aws"}
 
-		return newFakeAWS(t, map[string]awsResult{
-			describeOrg:     ok(`{"Organization":{"Id":"` + auditOrgID + `","MasterAccountId":"` + auditAdmin + `"}}`),
-			accountIDsParam: accountIDsOf(t, ids),
-		})
-	}
-
-	t.Run("env のアカウントが資格情報のアカウントなら通す", func(t *testing.T) {
+	t.Run("資格情報のアカウントと partition と -region で Topic の ARN を組んで読む", func(t *testing.T) {
 		t.Parallel()
 
-		require.NoError(t, requireEnvAccount(opsOptions(retireFiles()), testClient(world(t, `{"dev":"111111111111"}`)), retireCallerAcct))
+		arn := "arn:aws-cn:sns:ap-northeast-1:222222222222:tabp-dev-ops-notification"
+		f := newFakeAWS(t, map[string]awsResult{"sns get-topic-attributes --topic-arn " + arn: topicAttributes(arn)})
+		caller := auditCaller{account: "222222222222", partition: "aws-cn"}
+
+		found, err := hasOpsTopic(opsOptions(opsFiles()), testClient(f), caller, shape)
+		require.NoError(t, err)
+		assert.True(t, found)
 	})
 
-	for name, ids := range map[string]string{"別のアカウント": `{"dev":"222222222222"}`, "env が無い": `{"stg":"111111111111"}`} {
-		t.Run(name+"なら errPrecondition", func(t *testing.T) {
+	t.Run("Topic の名前と -region を変えると、照会先も変わる", func(t *testing.T) {
+		t.Parallel()
+
+		arn := "arn:aws:sns:eu-west-1:111111111111:tabp-stg-alerts"
+		f := newFakeAWS(t, map[string]awsResult{"sns get-topic-attributes --topic-arn " + arn: topicAttributes(arn)})
+		o := opsOptions(opsFiles())
+		o.region = "eu-west-1"
+
+		found, err := hasOpsTopic(o, &client{aws: f.fn(), region: "eu-west-1"}, caller, opsShape{topics: []opsTopic{{"tabp-stg-alerts", "eu-west-1"}}})
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, "eu-west-1", lastRegion(f.calls[0]))
+	})
+
+	t.Run("NotFound なら無い", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFakeAWS(t, map[string]awsResult{retireGetHome: fail(t, "An error occurred (NotFound) when calling the GetTopicAttributes operation: x")})
+		found, err := hasOpsTopic(opsOptions(opsFiles()), testClient(f), caller, shape)
+		require.NoError(t, err)
+		assert.False(t, found)
+	})
+
+	failures := map[string]struct {
+		result awsResult
+		want   error
+	}{
+		"拒否は無いに数えない": {
+			fail(t, "An error occurred (AuthorizationError) when calling the GetTopicAttributes operation: arn:aws:sns:ap-northeast-1:111111111111:marker"), errAWSFailed,
+		},
+		"TopicArn の無い応答": {ok(`{"Attributes":{}}`), errAWSResponse},
+		"別の Topic の応答":   {topicAttributes(opsTopicARN + "-us-east-1"), errAWSResponse},
+	}
+
+	for name, tc := range failures {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(world(t, ids)), retireCallerAcct), errPrecondition)
+			f := newFakeAWS(t, map[string]awsResult{retireGetHome: tc.result})
+			found, err := hasOpsTopic(opsOptions(opsFiles()), testClient(f), caller, shape)
+			require.ErrorIs(t, err, tc.want)
+			assert.False(t, found)
+			assertNoIdentifiers(t, "", err)
 		})
 	}
-
-	t.Run("アカウントの ID の一覧を読めなければ errAWSFailed", func(t *testing.T) {
-		t.Parallel()
-
-		f := world(t, `{"dev":"111111111111"}`)
-		f.responses[accountIDsParam] = fail(t, "An error occurred (AccessDeniedException)")
-		require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(f), retireCallerAcct), errAWSFailed)
-	})
-
-	t.Run("組織を読めなければ errAWSFailed", func(t *testing.T) {
-		t.Parallel()
-
-		f := newFakeAWS(t, map[string]awsResult{describeOrg: fail(t, "An error occurred (AccessDeniedException)")})
-		require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(f), retireCallerAcct), errAWSFailed)
-	})
 }
 
 func Test_requireApplied(t *testing.T) {

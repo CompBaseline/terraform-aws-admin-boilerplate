@@ -18,7 +18,7 @@ workflow は、dev・admin・security・log-archive・stg・prd の6つの env �
 
 前提:
 
-- [`ops-ledger.md`](ops-ledger.md) の 3.3（段2）までが済んでいること。記録の Bucket と鍵が log-archive に在り、各 env の ops-migrate の role の IAM policy が鍵の完全な ARN を名指す
+- [`ops-ledger.md`](ops-ledger.md) の 3.3（段2）までが済んでいること。記録の Bucket と鍵が log-archive に在り、各 env の ops-migrate の role の IAM policy が鍵の完全な ARN を名指す。新しい組織では、これが立ち上げの最後の段なので、それより前は、どの env でも `ops-migrate` が動かない
 - 手元の `gh` が、対象のリポジトリの管理者として認証されていること（environment と secret を書く）
 - 手元の端末に、log-archive のアカウントの `<project>-read-only` の profile と、管理アカウントの profile が在ること
 

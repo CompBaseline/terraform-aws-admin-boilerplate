@@ -40,6 +40,8 @@ log-archive のアカウントの証跡の保管庫と Config の受けの Bucke
 
 組織の trail（#473）と、各アカウントの Config の配信（#22。配信元は `env/log-archive/main.tf` の `config_source_envs`）を有効にする変更の前に行い、結果をその変更の着手の条件にする。
 
+組織の立ち上げの途中では、log-archive 自身の Config の配信だけは例外で、この確認より前に、log-archive の workload root の最初の apply で始まる。その object の replica が `PutRequests` に数えられるかは、確かめていない。数えられるなら、replica が届いた1時間は、途絶の alarm が `OK` になる。`❌` が alarm の状態の行だけで、状態が `OK` なら、`ALARM` に戻るまで待って入口をもう一度打つ。戻らなければ、止まって所有者に返す。
+
 1. log-archive の profile で、保管庫を確かめる。入口は次を1行ずつ `✅`・`❌` で出す
    - Object Lock が有効で、既定の保持が COMPLIANCE・`env/log-archive/main.tf` の `retention_days` の日数であること
    - Bucket Policy の文の Sid と Effect が、`usecases/audit-evidence/internal/archive-bucket/policy.tf` の文（TLS と削除と保持の Deny、Config の受けの Bucket から届く prefix の外への複製の Deny、CloudTrail の Allow と、`env/log-archive/main.tf` の module が `audit_reader_account_id` に12桁の ID のリテラルか `local.account_ids["<env>"]` を渡すときだけ security の調査用の role の読み取りの Allow）とちょうど一致すること。`audit_reader_account_id` が無いかリテラルの `null` なら読み取りの文を期待せず、ほかの式（実行時に `null` になりうる条件式など）なら確認を始めずに止まる。Config の文は保管庫に無い。文の Action・Principal・Condition は見ない（plan の Policy Test が見る）
@@ -102,6 +104,25 @@ make setup-audit-evidence-writer-check PROFILE=<log-archive の read-only の pr
 - 別の組織に同じ名前の環境が在る場合は見分けない
 
 終了コード、12桁の数字の伏せ、結果の写し方は2節と同じである。結果は組織の trail を有効にした issue に写し、Config の配信元ごとの行と保持の起点の行は Config の配信を有効にした issue（#22）にも写す。
+
+### 読み手を足した後の確認
+
+`audit_reader_account_id` を渡す変更を log-archive へ昇格した apply の後に行う。別のアカウントからの読み取りには、保管庫の Bucket Policy と証跡の鍵の Key Policy の両方の許可が要るので、片方だけなら `❌` になる。log-archive の profile で、入口が次をそれぞれ1行で出す。
+
+- Bucket Policy の、AWS のサービスのほかの主体を許す文が、宣言の security の調査用の role の文とちょうど一致する
+- 証跡の鍵の alias が、このアカウントの Enabled の鍵を指し、保管庫の既定の暗号化が、その鍵を ARN で指す
+- Key Policy の、アカウントの外の主体に `kms:DescribeKey` を超えて許す文が、同じ role の宣言の文とちょうど一致する
+- Key Policy に Deny の文が無い
+
+```sh
+make setup-audit-evidence-reader-check PROFILE=<log-archive の read-only の profile>
+```
+
+期待する文は、`usecases/audit-evidence` と `modules/kms` の宣言を評価して組む。すべて `✅` なら 0 で終わる。`❌` が在るか、読み手をまだ渡していないか、資格情報が log-archive でなければ 1 で終わる。aws の失敗か、宣言を読めないときは 2 で終わる。
+
+role の IAM policy、既に在る object が使う鍵、実際に読めることは確かめない。Bucket Policy の余分な Deny も見ない。昇格の apply が終わった後に起動した drift の実行で、`drift-log-archive-workload` が drift なしで終わることを確かめる。それより前に起動した実行は、読み手を足した後の状態を示さない。
+
+組織の立ち上げの途中では、dev・stg・prd の root を足す前に行う。
 
 ## 4. 複製に失敗した版を保管庫へ運ぶ
 

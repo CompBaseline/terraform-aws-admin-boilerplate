@@ -27,8 +27,7 @@ type auditCut struct {
 
 // auditGroup は、log-archive の workload root から一緒に外し、一緒に戻すものです。cuts の1つ目は main.tf に在り、外した形かどうかを決めます。
 type auditGroup struct {
-	name string
-	// step は、戻す監査の段。空なら、その入口はまだ無い。
+	name  string
 	step  string
 	cuts  []auditCut
 	files []string
@@ -70,6 +69,7 @@ var (
 	// ledgerGroup は、運用の台帳です。すべての env の role が書くので、env をすべて置いた後に足す。
 	ledgerGroup = auditGroup{
 		name: "運用の台帳",
+		step: "ledger",
 		cuts: []auditCut{
 			{ledgerMain, []string{"module ops_ledger"}},
 			{ledgerMain, []string{"locals.ops_envs"}},

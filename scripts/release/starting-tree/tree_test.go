@@ -496,3 +496,41 @@ func Test_tree_namesAt(t *testing.T) {
 	_, err = tr.namesAt(someID, "a")
 	require.Error(t, err)
 }
+
+func Test_tree_clone(t *testing.T) {
+	t.Parallel()
+
+	changed := func(t *testing.T) *tree {
+		t.Helper()
+
+		tr := opened(t, map[string]string{"a": "1", "b": "1", "c": "1"})
+		require.NoError(t, tr.create("n", "1"))
+		require.NoError(t, tr.edit("a", func(string) (string, error) { return "2", nil }))
+		require.NoError(t, tr.remove("b"))
+
+		return tr
+	}
+
+	t.Run("まだ書いていない変更も写す", func(t *testing.T) {
+		t.Parallel()
+
+		tr := changed(t)
+		c := tr.clone()
+		assert.Equal(t, tr.files(func(string) bool { return true }), c.files(func(string) bool { return true }))
+		assert.Equal(t, "2", placedFile(t, c, "a"))
+	})
+
+	t.Run("写しを変えても、元は変わらない", func(t *testing.T) {
+		t.Parallel()
+
+		tr := changed(t)
+		c := tr.clone()
+		require.NoError(t, c.remove("c"))
+		require.NoError(t, c.remove("n"))
+		require.NoError(t, c.edit("a", func(string) (string, error) { return "3", nil }))
+
+		assert.True(t, tr.has("c"))
+		assert.True(t, tr.has("n"))
+		assert.Equal(t, "2", placedFile(t, tr, "a"))
+	})
+}

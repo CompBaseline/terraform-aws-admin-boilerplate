@@ -32,7 +32,7 @@ setup-member-tree:
 	@$(if $(filter 5,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env && $(MAKE) -j1 --no-print-directory $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
 	@$(if $(filter 3,$(STAGE)),$(if $(DRY_RUN),,{ $(MAKE) --no-print-directory tf-fmt TF_ROOTS=env && $(MAKE) -j1 --no-print-directory $(MEMBER_ROOTS_REGENERATE) $(STARTING_TREE_REGENERATE); } || $(STARTING_TREE_FAILED)))
 
-.PHONY: setup-audit-tree ## env の段と段の間に要る、監査の配線を足す変更を作る。STEP=config は、log-archive を閉じた後に、GuardDuty の受けと管理アカウントの Config を足す。DETECTORS_FILE=<ファイル> に、setup-security-tooling-detectors の出したリージョンと ID の行だけを写して渡す（リポジトリの tmp/ の下に置く）。STEP=reader は、security を閉じた後に、証跡の読み手を足す。commit はしない。出した条件を確かめた後に CONFIRMED=1 で作る。DRY_RUN=1 で計画だけを表示。完成の木が履歴に無ければ COMPLETE=<commit> で渡す
+.PHONY: setup-audit-tree ## env の段と段の間と、すべての env の後に要る、監査の配線を足す変更を作る。STEP=config は、log-archive を閉じた後に、GuardDuty の受けと管理アカウントの Config を足す。DETECTORS_FILE=<ファイル> に、setup-security-tooling-detectors の出したリージョンと ID の行だけを写して渡す（リポジトリの tmp/ の下に置く）。STEP=reader は、security を閉じた後に、証跡の読み手を足す。STEP=ledger は、すべての env を閉じた後に、運用の台帳を log-archive に置く。STEP=ledger-key は、その apply の後に、各 env に台帳の鍵を引かせ、完成の木の記録を消して立ち上げを終える。commit はしない。出した条件を確かめた後に CONFIRMED=1 で作る。DRY_RUN=1 で計画だけを表示。完成の木が履歴に無ければ COMPLETE=<commit> で渡す
 setup-audit-tree: export AUDIT_TREE_STEP = $(call literal_value,STEP)
 setup-audit-tree: export AUDIT_TREE_COMPLETE = $(call literal_value,COMPLETE)
 setup-audit-tree: export AUDIT_TREE_DETECTORS = $(call literal_value,DETECTORS_FILE)

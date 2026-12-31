@@ -20,7 +20,7 @@
 | --- | --- |
 | リポジトリの管理者 | environment・デプロイブランチ・保護設定の適用、昇格の Pull Request |
 | 管理アカウントの管理者の資格情報（`organization_admin` の permission set か、それに代わるもの）を持つ人 | environment の secret `AWS_ACCOUNT_ID` の設定 |
-| そのメンバーアカウントの break-glass の role（`/break-glass/<project>-break-glass`）へ切り替えられる人 | 既定の VPC の削除（3.3 の6）と、workload root の書き込みの人手の作業（3.5） |
+| そのメンバーアカウントの break-glass の role（`/break-glass/<project>-break-glass`）へ切り替えられる人 | 最初の plan の前の、既定の VPC の削除と Slack の認可（3.3）と、購読の張り直し（3.4） |
 
 [`organization-baseline.md`](organization-baseline.md) の 3.8 でアカウントを作り、3.5 の break-glass の role の確認を終えた後に行う。
 
@@ -37,20 +37,31 @@
 
 `env/admin/identity` にメンバーの `state-backend`・`deployment-identity` を足し、`.github/settings/` に environment とデプロイブランチを足す Pull Request は、`conftest/plan/decl.json` の `state_backend.instances` の `admin-identity` に、そのアカウントの2つの module の接頭辞と `creating`（理由）も足す。作成の plan では鍵の ARN が決まらず、`plan.state_backend_write_deny` が state Bucket の Bucket Policy と CI の role の IAM を読めないので、`creating` の間はその判定だけを止める（[`conftest/plan/README.md`](../../conftest/plan/README.md)）。
 
-> **重要**: 下の 2 と 3 では、新しい env のデプロイブランチを作れない。`make setup-deploy-branch-create` が作るのは、`bringing_up_reviewers` が名指す env のブランチだけで、その env の承認者が揃い、線が両方の root を持った後に限る。この順は、そのどれも用意しない。[メンバーアカウントの手順書の 2](account.md#2-known-limitation-a-new-organization) が無くなるまで始めない。
+管理アカウントだけの木から始めた木では、2つの入口が変更を作る。それぞれを別の Pull Request にする。`make setup-member-tree ENV=<env> STAGE=1` がアカウントを開き（`bootstrapping`）、`STAGE=2` が上の段落の並べるものを足す。`CONFIRMED=1` が無ければ、先に人が確かめることを出し、何も書かない。`log-archive` の段1 には、確かめることが無い。2つを分けるのは、2つ目の CI の plan がメンバーアカウントを読み、それを1つ目の apply だけが許すためである。
 
-その Pull Request の merge の前に、リポジトリの管理者が次を行う。`<env>` は立ち上げる env のそれぞれである。`repo-settings-check` は `env/` の下の `deployment-identity` の呼び出しから env を数えるので、environment とデプロイブランチの `env` の宣言は、メンバーの module を足すこの Pull Request に入る。
+リポジトリの管理者が、次を順に行う。`<env>` は立ち上げる env である。`repo-settings-check` は `env/` の下の `deployment-identity` の呼び出しから env を数えるので、environment とデプロイブランチの `env` の宣言は、メンバーの module を足す段2 の Pull Request に入る。
 
-1. `make setup-environments-apply` で、宣言した environment を作る
-2. `make deploy-branch-exists DEPLOY_ENV=<env>` で、デプロイブランチが在るかを確かめる。無ければ `make setup-deploy-branch-create DEPLOY_ENV=<env>` で作る（在れば失敗する）。`release_base` のブランチ（`production`）は env を持つので初期化では作られず、ここで作るまで `make tag-*`・`make branch-*` は落ちる
-3. `make setup-branch-protection-apply` で、デプロイブランチを ruleset の保護に入れる。実態の承認者数を手で下げているなら、適用の後に下げ直す（[`.github/settings/README.md`](../../.github/settings/README.md) の「実態の承認者数だけを下げる」）
-4. 管理アカウントの資格情報で、各 environment に secret `AWS_ACCOUNT_ID` を置く。値は組織の `<project>-<env>` のアカウントの ID で、組織の一覧から読んで gh の標準入力へ渡すので、画面にも引数にも出ない。既に在る secret は書かず、置き直すときだけ `REPLACE=1` を付ける
+この手順書の昇格は、`admin` へのものも、昇格する head で取り除きの検証が成功していることを要る。昇格の Pull Request を開く前に、線の先頭で起動する（[`release.md`](release.md) の2節） <!-- remover:line -->
+
+1. 所有者のほかに、リポジトリへ書き込めるものが無いことを確かめる。人、GitHub App、deploy key を見る。3.3 で `<branch>` を保護するまでは、書き込めるものはその名前のブランチを作れる
+2. 段1 の Pull Request を merge して `admin` へ昇格し、apply が成功したことを確かめる。続けて、3.2 の 2 と、そのアカウントの break-glass の role で入れることと、`<branch>` が無いことを確かめる
+3. 段2 の Pull Request を線へ merge する。まだ昇格しない
+4. `make setup-environments-apply` で、宣言した environment を作り、`make bringing-up-approvers-check` で、その env の承認者が揃っていることを確かめる。承認者は、role を作る前に要る
+5. 管理アカウントの資格情報で、各 environment に secret `AWS_ACCOUNT_ID` を置く。値は組織の `<project>-<env>` のアカウントの ID で、組織の一覧から読んで gh の標準入力へ渡すので、画面にも引数にも出ない。既に在る secret は書かず、置き直すときだけ `REPLACE=1` を付ける
 
    ```bash
    make setup-organization-baseline-member-env-secrets PROFILE=<管理アカウントの profile> ENVIRONMENTS=<env>-plan,<env>-apply,<env>-apply-identity,<env>-unlock-identity,<env>-unlock REPO=<owner>/<リポジトリ>
    ```
 
-5. `make repo-settings-drift` で、宣言と実態に承認者数の例外（同じ節）のほかにずれが無いことを確かめ、その出力を Pull Request に書く
+6. `make repo-settings-drift` で、宣言と実態のずれが次の2つだけであることを確かめ、その出力を Pull Request に書く。承認者数の例外（同じ節）と、`ruleset <branch>: 宣言の ruleset が実在しません` の行である。その ruleset は、3.3 でブランチを作った後に適用する
+7. `<branch>` という名前の以前のブランチの run を、終わったものも含めてすべて消し、一覧が空になるまで読み直す。1つでも残っている間は、3.3 でブランチを作る入口が拒む
+
+   ```bash
+   gh api --paginate 'repos/{owner}/{repo}/actions/runs?branch=<branch>' --jq '.workflow_runs[].id'
+   gh run delete <run の ID>
+   ```
+
+その後に、段2 の Pull Request を `admin` へ昇格する。
 
 ### 3.2 admin への昇格の後
 
@@ -63,42 +74,120 @@
    3. その Pull Request を昇格し、昇格の apply が残り（alias・Key Policy など）を作ることを確かめる
    4. 実環境で taint を起こして確かめてはいない。`OrganizationAccountAccessRole` が鍵を読めることは、作成の直後の既定の Key Policy に依る
 
-### 3.3 メンバーアカウントの identity root への取り込み
+### 3.3 両方の root を足す
 
-env の root がまだ無い木に足すときは、`make setup-member-tree ENV=<env> STAGE=3` がこの Pull Request の変更を作る。`env/<env>/identity` と `env/<env>` と、それを動かす workflow を、この節が求める形（`import_bootstrap` は `true`、サービスの基盤への払い出しは無し）で足す。先に確かめることを出し、`CONFIRMED=1` を付けたときだけ変更を作る。
+先に木を作り、最初の plan が読むものを用意し、その後に Pull Request を開く。
 
-この変更は workload root も足すので、3.5 をこの節と並べて行う。3.5 の手順1・2 はこの Pull Request の CI の plan の前、手順3〜5 は下の 3 の昇格の Pull Request の前、手順6 はその昇格の merge の前、手順7〜9 はその後である。
+`make setup-member-tree ENV=<env> STAGE=3` が、この Pull Request の変更を作る。`env/<env>/identity` と `env/<env>` と、それを動かす workflow を、この節が求める形（`import_bootstrap` は `true`、サービスの基盤への払い出しは無し）で足す。先に確かめることを出し、`CONFIRMED=1` を付けたときだけ変更を作る。手元の branch で走らせ、そこに commit する。下の入口はリージョンを env の root から読み、これより前の木にはその root が無い。
+
+メンバーアカウントの workload root（`env/<env>`）は、`ops-notification`・`finops`・`account-baseline` と、`env/<env>/main.tf` が並べるほかのユースケースを呼ぶ。`chat.slack` は `env/admin/main.tf` と同じ workspace と channel を指し、通知は管理アカウントと同じ channel に届く。channel の用意と ID の控え（[`ops-notification.md`](ops-notification.md) の 3.1・3.3）は、管理アカウントで済んでいるので行わない。`<env>` は `security` と `log-archive` と `dev` と `stg` と `prd` のそれぞれで、`<branch>` はその env のデプロイブランチ（`.github/settings/branches.json`。dev・stg・prd は `develop`・`staging`・`production`）である。
+
+メンバーアカウントへの割当は書き込みの権限を持たないので、そのアカウントでの書き込みの人手の作業は、そのアカウントの break-glass の role で行う。break-glass の role へは、[`organization-baseline.md`](organization-baseline.md) の 3.6 の手順1・2 で切り替える（CLI の profile は同 3.10）。使うたびに、使った日・アカウント・目的を記録し、同 3.6 の手順5 の出力と一緒に残す。break-glass の role で行うのは次に限る。
+
+- Chatbot への Slack の workspace の認可（下の手順1。アカウントごとに1回）
+- 既定の VPC の削除（下の手順3。アカウントごとに1回）
+- 購読の張り直し（`make setup-ops-notification-resubscribe`。3.4 の手順8）
+- account-baseline の代替の連絡先の parameter を置くこと（[`account-baseline.md`](account-baseline.md) の 3.2。アカウントごとに、workload root が account-baseline を呼ぶ変更の merge の前に1回と、連絡先を変えるとき）
+- 鍵と Topic の人手の削除。CI の apply の role はそれらの削除の権限を持たず、`plan.stateful_protection` も削除の plan を落とす。戻すときは、`conftest/plan/decl.json` の `stateful_protection.allow` に address と理由を足す Pull Request を経てから消す（鍵は削除の予約で、30日待つ）
+
+#### Pull Request を開く前
+
+次の手順が用意するものは、この Pull Request の最初の plan が読むので、開く前に済ませる。その plan がほかに要るものは、メンバーアカウントの手順書の[最初の plan の前](account.md#before-the-first-plan-step-6)が並べる。`env/<env>/imports.tf` が在れば、先に、それぞれの取り込みが名指すものが在ることを確かめる。その Pull Request の最初の plan が、もうそれを読むためである。`env/security/imports.tf` は、使うリージョンごとの Macie の session を取り込む。その session が security のアカウントに在ることが要る。
+
+手順1 には木が要らず、段3 は変更を作る前にその済みを求めるので、先に行う。ほかは段3 の木の中で行う。
+
+1. そのメンバーアカウントの break-glass の role で、Chatbot に Slack の workspace を認可する（[`ops-notification.md`](ops-notification.md) の 3.2）。workspace は管理アカウントと同じものを選ぶ。使ったことを記録する
+2. workspace と Chatbot の service-linked role を確かめる。workspace-check が出す team ID が、`env/<env>/main.tf` の `chat.slack` の `team_id` と同じであること。2つの入口は region を `env/<env>` の provider から読むので、`env/<env>` が在る木（workload root を足す Pull Request の branch）で走らせる。`ops-notification` は Chatbot の service-linked role を data source で読むので、手順1・2 はその Pull Request の CI の plan より前に済ませる（role が無いと `<env>-workload` の plan が落ちる）
+
+   ```sh
+   make setup-ops-notification-workspace-check PROFILE=<そのアカウントの profile> ENV=<env>
+   make setup-ops-notification-chatbot-role-check PROFILE=<そのアカウントの profile> ENV=<env>
+   ```
+
+   2つの入口は読むだけなので、`PROFILE` には、そのアカウントへの割当の `read_only` の profile を渡す。Chatbot の API は、使うリージョンの外への要求の拒否の `NotAction` に在る（[`ops-notification.md`](ops-notification.md) の 3.2）。
+
+3. そのアカウントの既定の VPC を消す。[`account-baseline.md`](account-baseline.md) の 3.6 の手順を、そのアカウントの break-glass の role の profile で行う。使うリージョンの外への要求の拒否（`deny-enable-region`）は、立ち上げの中のアカウントの break-glass の role だけを例外にする（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定9）ので、立ち上げを閉じた後には行えない。1つでも残っている間は、workload root の最初の plan が落ちる。
+   3.6 の 4 の出力（すべてのリージョンが「無い」）を、アカウントの ID を伏せて、段3 の Pull Request に書く
+
+#### plan を読む
 
 `env/<env>/identity` を足す Pull Request の CI の `plan-<env>-identity` が、取り込み（import）だけを示すことを確かめる。add と destroy は0、update は state の鍵（`module.state_backend.module.kms.aws_kms_key.this`）の1件だけである
 import が読み戻さない属性（`deletion_window_in_days` と `bypass_policy_lockout_safety_check`）を state に書くだけで、API を呼ばない（AWS Provider の source で確かめた見込み）。そのほかの update が出たら、merge せず原因を調べる。件数と address を Pull Request に書く（読み方は [bootstrap 手順書](bootstrap.md#read-the-plan-of-a-promotion-pull-request) の「昇格の Pull Request の plan を読む」）。add が1件でもあれば merge しない。とくに鍵の取り込みが欠けると、新しい鍵ができる。CI の段 `ci-bootstrap-close` が次を機械で止める（[ADR-0604](../adr/0604-state-split-by-apply-role.md) 決定6）。管理アカウントの `plan-admin-identity` は、管理アカウントの state のそのメンバーの構成物が `env/<env>/identity` の `import` block に書かれていなければ落ちる（resource の block の単位。`for_each` の import の instance の一部の欠けは見ない）。メンバーの identity root の plan と apply の入口は、state が構成物を1件も持たない間（取り込みの前）、作成か削除を含む plan で落ちる。取り込みの apply が途中で落ちて state が構成物の一部を持つと、残りの作成はこれでは止まらない。この件数の確認は、それらが見ない update の中身を読むために行う。
+
+CI の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ module の作成と、`env/<env>/imports.tf` が在ればそれが宣言する取り込みだけであることを確かめる。
 
 同じ Pull Request で、`env/<env>/identity/imports.tf` の変数 `import_bootstrap` の `default` を `true` にする。`import` block は `true` の間だけ働き、この段でほかの値なら `root-check`（`RT403`）が落とす。`import` block は、2つの module が払い出しの前に作る資源をすべて覆う。欠けたものが在るか、ID が違うか（state の鍵とその Key Policy は、ID をどこから引いたかを、その env の `tests/imports.tftest.hcl` が見る）、メンバーの root と管理アカウントの一時の module の address が揃わなければ、Policy の `plan.env_bootstrap_imports` がこの Pull Request を落とす。
 
 管理アカウントが `removed` block（`destroy = false`）で手放す前に、管理アカウントの plan の state に在るそのメンバーの資源の数と、メンバーの取り込みの plan が示す import の数が同じであることを突き合わせ、Pull Request に書く。足りなければ、`ci-bootstrap-close` の管理アカウントの照合と、メンバーの取り込みの前の plan の照合（作成を含む plan を落とす）が止める。
 
-その Pull Request の merge の後に、次を行う。`<env>` は立ち上げる env のそれぞれである。
+#### デプロイブランチを作る
 
-1. リポジトリの管理者が `make setup-branch-protection-apply` で、`<branch>` の ruleset に `plan-<env>-identity` を足す。実態の承認者数を手で下げているなら、適用の後に下げ直す（[`.github/settings/README.md`](../../.github/settings/README.md) の「実態の承認者数だけを下げる」）
-2. `make repo-settings-drift` で、宣言と実態に承認者数の例外（同じ節）のほかにずれが無いことを確かめ、その出力を昇格の Pull Request に書く
-3. release から `<branch>` への昇格の Pull Request で、`plan-<env>-identity` が上と同じ件数を示すことを確かめてから merge する。merge の後の `apply-<env>-identity` の job が成功したことを確かめる。その Pull Request が `env/<env>` も足したなら、1回の昇格が両方の root を当てるので、`apply-<env>-identity` と `apply-<env>-workload` がこの順に成功したことを確かめる
-4. 次の Pull Request の CI の `plan-<env>-identity` が変更なしを示すことを確かめ、Pull Request に書く。立ち上げを閉じる Pull Request の CI も同じことを求める（3.4）
-5. lock の解除を一度試す。[bootstrap 手順書](bootstrap.md#prepare-and-try-lock-release) の段5 の手順6 と同じ順で行い、`admin` を `<env>` に、workflow を `terraform-lock-hold-<env>.yaml`・`terraform-unlock-<env>.yaml`・`terraform-apply-<env>.yaml` に、job を `hold-<env>-identity`・`unlock-<env>-identity` に読み替える。run の URL を、立ち上げを閉じる Pull Request に書く
+その Pull Request の線への merge の後に、リポジトリの管理者が次を行う。[bootstrap 手順書の 0-3](bootstrap.md#0-3-create-the-deploy-branch-admin) の順を、`<env>` に読み替えたものである。
+
+1. `<env>-apply`・`<env>-unlock` に secret `AWS_ACCOUNT_ID` が在ることを確かめる。無ければ 3.1 の手順5 の入口で置く（既に在る secret は書かない）
+
+   ```bash
+   make setup-organization-baseline-member-env-secrets PROFILE=<管理アカウントの profile> ENVIRONMENTS=<env>-apply,<env>-unlock REPO=<owner>/<リポジトリ>
+   ```
+
+2. `make bringing-up-approvers-check` で、承認者が揃っていることをもう一度確かめ、線の先頭の `line-gate` が成功するまで待つ。手順4 が済むまで、線へ push しない
+   線の先頭で取り除きの検証も起動し、成功を待つ（[`release.md`](release.md) の2節） <!-- remover:line -->
+3. ブランチを作り、すぐに ruleset を適用する
+
+   ```bash
+   git fetch origin
+   make setup-deploy-branch-create DEPLOY_ENV=<env>
+   make setup-branch-protection-apply
+   ```
+
+   作成は、apply の run を1つ起動する。**その job を承認せず、再実行せず、消さない。** 承認を待っていれば拒む。落ちていれば、そのままにする。最初の昇格が、この run を読む。実態の承認者数は、まだ下げない。宣言より低い間は、手順4 の2つのコマンドが落ちる
+4. ブランチを確かめ、environment をもう一度適用する。検査が落ちたら先へ進まない。ブランチを作り直してよいかと、先に消すものが出る
+
+   ```bash
+   git fetch origin
+   make deploy-branch-created-check DEPLOY_ENV=<env>
+   make setup-environments-apply
+   ```
+
+5. ほかに承認できる人がいなければ、ここで実態の承認者数を下げる（[`.github/settings/README.md`](../../.github/settings/README.md) の「実態の承認者数だけを下げる」）
+6. `.github/settings/branches.json` から、その env の印 `bringing_up` だけを外す Pull Request を線へ merge する。`bringing_up_reviewers` は残す
+
+`make tag-*` と `make branch-*` は、`release_base` のブランチ（`production`）をここで作るまで落ちる。
+
+### 3.4 昇格して確かめる
+
+dev・stg・prd は dev → stg → prd の順に1つずつ昇格し、前の env で下の手順4〜9 を確かめてから次の env の昇格を開く。この順は手順で守る。検査が強制するのは一部だけで、prd への昇格が受け付けられるのは、同じ commit で dev か stg が既に成功しているときだけである（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定43）。
+
+1. prd では、これから昇格する head を、先に `develop` か `staging` へも昇格し、両方の root の apply が成功したことを確かめる。印を外す Pull Request で線が進んだので、dev と stg のそれまでの昇格は、この commit を持たない。その後、どの env でも、release から `<branch>` への昇格の Pull Request を開く。1回の昇格が両方の root を当てる。`plan-<env>-identity` と `plan-<env>-workload` が、3.3 と同じものを示すことを確かめる
+2. `gh pr checks <番号> --required` の一覧に `plan-<env>-identity` と `plan-<env>-workload` が在ることを確かめ、その出力を Pull Request に書く。欠けていれば、3.3 の手順3 の ruleset が適用されておらず、その plan が赤でも昇格を merge できる
+3. `make repo-settings-drift` で、宣言と実態に承認者数の例外（`.github/settings/README.md` の同じ節）のほかにずれが無いことを確かめ、その出力を Pull Request に書く
+4. prd では、merge の直前に `make promotion-order-check PR=<番号> HEAD=<SHA>` を走らせ、最後の行が `promotion-order: verdict accept` のときだけ merge する。`develop` や `staging` が進んでも、Pull Request の検査は緑のまま残るためである。merge し、その merge が起動した run の apply の job を承認し、その run の同じ attempt で `apply-<env>-identity` と `apply-<env>-workload` がこの順に成功したことを確かめる
+5. 立ち上げの承認者を外す。[立ち上げの承認者を外す](bootstrap.md#remove-the-bring-up-approvers)の手順を、`admin` を `<env>` に読み替えて行う。立ち上げる env は1度に1つなので、`bringing_up_reviewers` をすべて消しても、消えるのはこの env の分だけである
+6. 次の Pull Request の CI の `plan-<env>-identity` が変更なしを示すことを確かめ、Pull Request に書く。立ち上げを閉じる Pull Request の CI も同じことを求める（3.5）
+7. lock の解除を一度試す。[bootstrap 手順書](bootstrap.md#prepare-and-try-lock-release) の段5 の手順6 と同じ順で行い、`admin` を `<env>` に、workflow を `terraform-lock-hold-<env>.yaml`・`terraform-unlock-<env>.yaml`・`terraform-apply-<env>.yaml` に、job を `hold-<env>-identity`・`hold-<env>-workload`・`unlock-<env>-identity`・`unlock-<env>-workload` に読み替える。どちらの workflow も、両方の root の lock を扱う。run の URL を、立ち上げを閉じる Pull Request に書く
    1. `gh run list --workflow terraform-apply-<env>.yaml --branch <branch> --limit 5` で、走っている apply の run と待っている run が無いことを確かめる
-   2. `gh workflow run terraform-lock-hold-<env>.yaml --ref <branch>` の run が緑で、`hold-<env>-identity` のログに lock の ID と `Terraform Unlock が消せるのは <時刻> より後` の行が出ることを確かめる
-   3. その時刻を過ぎるまで待つ。待たずに起動すると、`Terraform Unlock` は新しすぎる lock として外さずに落ちる
-   4. `gh workflow run terraform-unlock-<env>.yaml --ref <branch>` の run が緑で、`unlock-<env>-identity` のログに 2 と同じ lock の ID が出ることを確かめる。段5 の手順6 の 3（一時 IAM user で lock file を見る）は行わず、この ID の一致で lock が外れたことを確かめる
+   2. `gh workflow run terraform-lock-hold-<env>.yaml --ref <branch>` の run が緑で、2つの hold の job がどちらも成功し、それぞれのログに lock の ID と `Terraform Unlock が消せるのは <時刻> より後` の行が出ることを確かめる
+   3. 2つの時刻の遅い方を過ぎるまで待つ。待たずに起動すると、`Terraform Unlock` は新しすぎる lock として外さずに落ちる
+   4. `gh workflow run terraform-unlock-<env>.yaml --ref <branch>` の run が緑で、`unlock-<env>-identity` と `unlock-<env>-workload` のログに、root ごとに 2 と同じ lock の ID が出ることを確かめる。段5 の手順6 の 3（一時 IAM user で lock file を見る）は行わず、この ID の一致で lock が外れたことを確かめる
    5. `<branch>` の最新の apply の run を「Re-run all jobs」で再実行し、緑で plan の要約が `No changes.` であることを確かめる。3 の間に lock で落ちた run があれば、それも再実行する
-6. そのアカウントの既定の VPC を消す。[`account-baseline.md`](account-baseline.md) の 3.6 の手順を、そのアカウントの break-glass の role の profile で行う。使うリージョンの外への要求の拒否（`deny-enable-region`）は、立ち上げの中のアカウントの break-glass の role だけを例外にする（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定9）ので、立ち上げを閉じる前に行う。
-   3.6 の 4 の出力（すべてのリージョンが「無い」）を、アカウントの ID を伏せて、立ち上げを閉じる Pull Request に書く
+8. 置いた Topic それぞれの購読を確かめる（[`ops-notification.md`](ops-notification.md) の 3.4 の手順1）。購読の無い Topic があれば、break-glass の role の profile で張り直し、使ったことを記録する
 
-取り込みの apply から立ち上げを閉じるまで、同じ構成物を管理アカウントとメンバーアカウントの両方の state が持つ。この間に `usecases/state-backend`・`usecases/deployment-identity`・`modules/s3`・`modules/kms` を変える Pull Request を release へ merge すると、先に昇格した側の apply が当て、他方の plan と drift に差分が出る。この間は、それらを変える Pull Request を merge しない。merge したなら、admin とメンバーの両方へ昇格してから閉じる。
+   ```sh
+   make setup-ops-notification-subscriptions-check PROFILE=<そのアカウントの profile> ENV=<env>
+   make setup-ops-notification-resubscribe PROFILE=<break-glass の role の profile> ENV=<env>
+   ```
 
-### 3.4 立ち上げを閉じる
+9. 次の 9時（Asia/Tokyo）に、channel に、そのアカウントが置いた Topic と同じ数の心拍が届くことを確かめ（`env/<env>/main.tf` が `notify_global_metric_alarms = true` を渡していなければ1通）、結果を Pull Request に書く。管理アカウントの心拍とは、本文の `env:` で区別する
+10. 次の drift の run で、`drift-<env>-workload` が drift なしで終わることを確かめる
 
-3.3 の5（lock の解除の試行）と6（既定の VPC の削除）の後に行う。3.3 の4（メンバーの identity root の plan が変更なし）と6 の結果は、この Pull Request の CI が求める（[ADR-0604](../adr/0604-state-split-by-apply-role.md) 決定6）。
+取り込みの apply から立ち上げを閉じるまで、同じ構成物を管理アカウントとメンバーアカウントの両方の state が持つ。この間に `usecases/state-backend`・`usecases/deployment-identity`・`modules/s3`・`modules/kms` を変える Pull Request を release へ merge すると、先に昇格した側の apply が当て、他方の plan と drift に差分が出る。この間は、それらを変える Pull Request を merge しない。merge したなら、admin とメンバーの両方へ昇格してから閉じる。2つの呼び出しの片方だけの引数も変えない。それは両方へ昇格しても収まらず、apply のたびに互いを戻し合う。2つの呼び出しを merge の前に比べる検査は無い。立ち上げを閉じる Pull Request は、メンバーの plan が変更なしであることを求めるので、そこで止まる。
+
+### 3.5 立ち上げを閉じる
+
+次がすべて成り立ってから始める。最初の昇格の同じ attempt で両方の root を当てた。その env の承認者と印が無い。両方の root で lock の解除を試した。メンバーの identity root の plan が変更なしである。既定の VPC が残っていない。メンバーへの昇格を待つ identity root の変更が無い。このうち、plan が変更なしであることと、既定の VPC が無いことは、この Pull Request の CI が求める（[ADR-0604](../adr/0604-state-split-by-apply-role.md) 決定6）。
 
 - 管理アカウントの identity root に `removed` block があると、メンバーの identity root の plan の入口の段 `ci-bootstrap-close` が、そのメンバーの plan が変更なしで、取り込んだ `module.state_backend`・`module.deployment_identity`（添字を付けずに呼ぶ）の resource を持つことを求める。満たさなければ、リリース線の gate が `call-terraform-plan-<env>` で落ちる
-- 同じ入口の段 `ci-bootstrap-close-vpc` は、そのメンバーを手放す `removed` block があるとき、メンバーの CI の plan の role で、既定で有効な全リージョン（`modules/default-regions`）の既定の VPC を数える。1つでも在るか、読めないリージョンがあれば、同じ gate で落ちる。ログにはリージョンと件数だけが出る。落ちたら、この Pull Request を merge せず、3.3 の6 をやり直す。立ち上げを閉じた後に残りに気づいても、`bootstrapping` に戻さない（戻すと `OrganizationAccountAccessRole` の統制まで開く）。
+- 同じ入口の段 `ci-bootstrap-close-vpc` は、そのメンバーを手放す `removed` block があるとき、メンバーの CI の plan の role で、既定で有効な全リージョン（`modules/default-regions`）の既定の VPC を数える。1つでも在るか、読めないリージョンがあれば、同じ gate で落ちる。ログにはリージョンと件数だけが出る。落ちたら、この Pull Request を merge せず、3.3 の手順3 をやり直す。立ち上げを閉じた後に残りに気づいても、`bootstrapping` に戻さない（戻すと `OrganizationAccountAccessRole` の統制まで開く）。
 - 管理アカウントの plan の入口の同じ段は、手放す env のメンバーの plan が gate に数えられることを求める。`removed` block のファイルを変えたリリース線宛の Pull Request で gate が走らせる（`.github/settings/checks.json` と `.github/settings/branches.json`）、`plan_env` がその env の required の検査があり、`.makefiles/terraform/operation/ci.mk` に `ci-plan-<env>-identity` があること
 - 管理アカウントの plan の入口の同じ段は、`removed` block の有無を問わず、メンバーの構成物（`module.<ユースケース>_<env>` の下）の削除と置換と、`moved` block でその module の外へ移すこと（メンバー同士の module の間も含む）を1件でも含む plan を落とす。手放しは `removed` block の管理からの除外（forget）であり、削除ではない。下の 1 で `removed` block に替えるはずの module が1つでも消えるだけだと、その module の resource は削除として plan に出る。管理アカウントの apply の入口（`ci-apply-admin-identity`）も、当てる直前の plan に同じ削除と移動の判定を掛ける（取り込みと順序は plan の入口だけが見る）
 - 管理アカウントの plan の入口の同じ段は、立ち上げを閉じたメンバー（identity root を持ち、一時の module も `removed` block も残らない）のどれかに、`deny-bootstrap-role` がまだ付いていなければ落とす。例外は2つで、通して、ログに env の名前を出す。1つは、変更の全部がその付けの作成である plan。もう1つは、`removed` block が在る間だけの、付けの無いメンバーの全部にその付けを作り、どのメンバーからも外さない plan で、ほかの変更が混ざっていてもよい。付けが戻るまで、その root に変更の在るほかの plan は、次の env を開くものも含めて落ちる。直し方は、下の「閉じたアカウントに `deny-bootstrap-role` が付いていないとき」に在る。管理アカウントの plan と apply の両方の入口は、identity root を持つメンバーからその付けを外す plan を落とすので、閉じた env を `bootstrapping` へ戻さない
@@ -116,9 +205,9 @@ import が読み戻さない属性（`deletion_window_in_days` と `bypass_polic
 
 管理アカウントだけの木から始めた木では、1 と 3 の変更を、入口が作業ツリーに作る。commit はしない。1 は `make setup-member-tree ENV=<env> STAGE=4`、3 は `STAGE=5` である。`CONFIRMED=1` が無ければ、先に人が確かめることを出し、何も書かない。確かめた後に `CONFIRMED=1` を付けてもう一度走らせる。`prd` の段4 には、`organization_baseline.prod_without_preview` の項目が名指す issue の番号 `ISSUE=<番号>` も要る。順は次のとおり。
 
-- 段3 は workload root も置くので、段4 の前に、その env の 3.5 を、3.3 の述べる順で終える。その後、その env の承認者（`bringing_up_reviewers`）と印（`bringing_up`）を、[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定49 の条件（GitHub から分かるものは `make bringing-up-removable-check` が確かめる）で、1つの Pull Request で外す。どちらかが在る間、段4 は何も書かない
+- 段4 の前に、その env の 3.4 の手順1〜7 を終える。手順8〜10 は待たない。立ち上げを閉じるまで、2つの state が同じリソースを持つためである。手順8〜10 は、次の env を始める前に終える。その env の承認者（`bringing_up_reviewers`）か印（`bringing_up`）が在る間、段4 は何も書かない
 - 段4 の Pull Request を `admin` へ昇格し、下の 4 を終えてから段5 を始める
-- `dev`・`stg`・`prd` では、段5 は `env/<env>/identity` の払い出しも始める。その Pull Request を先に `admin` へ昇格し、`plan-admin-identity` が変更なしだったことを確かめてから、その env へ昇格する。`prd` では、先に同じ commit を `develop` か `staging` へ昇格し、apply が成功していることが要る（同 決定43）。その env の plan には、払い出しの resource の作成と、いま在る plan と apply-identity の role の policy の一覧の更新が出る。その apply の後に、[`service-handoff.md`](service-handoff.md) へ進む
+- `dev`・`stg`・`prd` では、段5 は `env/<env>/identity` の払い出しも始める。その Pull Request を先に `admin` へ昇格し、`plan-admin-identity` が変更なしだったことを確かめてから、その env へ昇格する。`prd` では、先に同じ commit を `develop` か `staging` へ昇格し、apply が成功していることが要る（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定43）。その env の plan には、払い出しの resource の作成と、いま在る plan と apply-identity の role の policy の一覧の更新が出る。その apply の後に、[`service-handoff.md`](service-handoff.md) へ進む
 
 1. 1つの Pull Request で、次を同時に変える。`bootstrapping` から外すだけでは、provider と module が外したアカウントの ID を読めず、identity root の plan が落ちる
    - `bootstrapping` からそのアカウントの env を外す
@@ -145,52 +234,3 @@ import が読み戻さない属性（`deletion_window_in_days` と `bypass_polic
    3. `aws sts get-caller-identity --query Arn --output text` が `assumed-role/OrganizationAccountAccessRole/bootstrap-close-check` を返すことを確かめる。`GetCallerIdentity` は SCP で拒めないので、引き受けたことの確かめになる
    4. `aws iam list-account-aliases` が `AccessDenied` で拒まれ、文言に `with an explicit deny in a service control policy` が在ることを確かめる。拒むのは `deny-bootstrap-role` である
    5. `unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN` で資格情報を消す。Pull Request には 4 の文言の1行を、アカウントの ID を伏せて書く
-
-### 3.5 workload root の経路
-
-メンバーアカウントの workload root（`env/<env>`）は、`ops-notification`・`finops`・`account-baseline` と、`env/<env>/main.tf` が並べるほかのユースケースを呼ぶ。`chat.slack` は `env/admin/main.tf` と同じ workspace と channel を指し、通知は管理アカウントと同じ channel に届く。channel の用意と ID の控え（[`ops-notification.md`](ops-notification.md) の 3.1・3.3）は、管理アカウントで済んでいるので行わない。`<env>` は `security` と `log-archive` と `dev` と `stg` と `prd` のそれぞれで、`<branch>` はその env のデプロイブランチ（`.github/settings/branches.json`。dev・stg・prd は `develop`・`staging`・`production`）である。dev・stg・prd は dev → stg → prd の順に1つずつ昇格し、前の env の手順7-9 を確かめてから次の env の昇格を開く。この順は手順で守る。検査が強制するのは一部だけで、prd への昇格が受け付けられるのは、同じ commit で dev か stg が既に成功しているときだけである（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定43）。
-
-メンバーアカウントへの割当は書き込みの権限を持たないので、そのアカウントでの書き込みの人手の作業は、そのアカウントの break-glass の role で行う。break-glass の role へは、[`organization-baseline.md`](organization-baseline.md) の 3.6 の手順1・2 で切り替える（CLI の profile は同 3.10）。使うたびに、使った日・アカウント・目的を記録し、同 3.6 の手順5 の出力と一緒に残す。break-glass の role で行うのは次に限る。
-
-- Chatbot への Slack の workspace の認可（下の手順1。アカウントごとに1回）
-- 購読の張り直し（`make setup-ops-notification-resubscribe`。下の手順8）
-- account-baseline の代替の連絡先の parameter を置くこと（[`account-baseline.md`](account-baseline.md) の 3.2。アカウントごとに、workload root が account-baseline を呼ぶ変更の merge の前に1回と、連絡先を変えるとき）
-- 鍵と Topic の人手の削除。CI の apply の role はそれらの削除の権限を持たず、`plan.stateful_protection` も削除の plan を落とす。戻すときは、`conftest/plan/decl.json` の `stateful_protection.allow` に address と理由を足す Pull Request を経てから消す（鍵は削除の予約で、30日待つ）
-
-workload root を足す Pull Request の release への merge の前に行う。`env/<env>/imports.tf` が在れば、先に、それぞれの取り込みが名指すものが在ることを確かめる。その Pull Request の最初の plan が、もうそれを読むためである。`env/security/imports.tf` が取り込む組織の trail は管理アカウントが持つもので、新しい組織には無い。
-
-1. そのメンバーアカウントの break-glass の role で、Chatbot に Slack の workspace を認可する（[`ops-notification.md`](ops-notification.md) の 3.2）。workspace は管理アカウントと同じものを選ぶ。使ったことを記録する
-2. workspace と Chatbot の service-linked role を確かめる。workspace-check が出す team ID が、`env/<env>/main.tf` の `chat.slack` の `team_id` と同じであること。2つの入口は region を `env/<env>` の provider から読むので、`env/<env>` が在る木（workload root を足す Pull Request の branch）で走らせる。`ops-notification` は Chatbot の service-linked role を data source で読むので、手順1・2 はその Pull Request の CI の plan より前に済ませる（role が無いと `<env>-workload` の plan が落ちる）
-
-   ```sh
-   make setup-ops-notification-workspace-check PROFILE=<そのアカウントの profile> ENV=<env>
-   make setup-ops-notification-chatbot-role-check PROFILE=<そのアカウントの profile> ENV=<env>
-   ```
-
-   2つの入口は読むだけなので、`PROFILE` には、そのアカウントへの割当の `read_only` の profile を渡す。Chatbot の API は、使うリージョンの外への要求の拒否の `NotAction` に在る（[`ops-notification.md`](ops-notification.md) の 3.2）。
-
-その Pull Request の release への merge の後に、リポジトリの管理者が次を行う。
-
-3. `<env>-apply`・`<env>-unlock` に secret `AWS_ACCOUNT_ID` が在ることを確かめる。無ければ 3.1 の手順4 の入口で置く（既に在る secret は書かない）
-
-   ```bash
-   make setup-organization-baseline-member-env-secrets PROFILE=<管理アカウントの profile> ENVIRONMENTS=<env>-apply,<env>-unlock REPO=<owner>/<リポジトリ>
-   ```
-
-4. `make setup-branch-protection-apply` で、`<branch>` の ruleset に `plan-<env>-workload` を足す。`<branch>` への昇格の Pull Request より前に行う。適用の前に開いた昇格は `plan-<env>-workload` が赤でも merge でき、その merge が apply を起動する。この順を強制する検査は無いので、昇格の Pull Request を開いたら `gh pr checks <番号> --required` の一覧に `plan-<env>-workload` が在ることを確かめ、その出力を Pull Request に書く
-5. `make repo-settings-drift` で、宣言と実態にずれが無いことを確かめ、その出力を昇格の Pull Request に書く
-
-`<branch>` への昇格で、次を行う。
-
-6. 昇格の Pull Request の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ module の作成と、`env/<env>/imports.tf` が在ればそれが宣言する取り込みだけであることを確かめてから merge する
-7. merge の後に、`apply-<env>-identity` と `apply-<env>-workload` がこの順に成功したことを確かめる
-8. 置いた Topic それぞれの購読を確かめる（[`ops-notification.md`](ops-notification.md) の 3.4 の手順1）。購読の無い Topic があれば、break-glass の role の profile で張り直し、使ったことを記録する
-
-   ```sh
-   make setup-ops-notification-subscriptions-check PROFILE=<そのアカウントの profile> ENV=<env>
-   make setup-ops-notification-resubscribe PROFILE=<break-glass の role の profile> ENV=<env>
-   ```
-
-9. 次の 9時（Asia/Tokyo）に、channel に、そのアカウントが置いた Topic と同じ数の心拍が届くことを確かめ（`env/<env>/main.tf` が `notify_global_metric_alarms = true` を渡していなければ1通）、結果を Pull Request に書く。管理アカウントの心拍とは、本文の `env:` で区別する
-10. lock の解除を、3.3 の手順5 と同じ形で一度試す。ここでは2つの workflow が両方の root の lock を取って外すので、`hold-<env>-workload`・`unlock-<env>-workload` に加えて `hold-<env>-identity`・`unlock-<env>-identity` も見る。2つの hold の job がどちらも成功したことを確かめ、ログに出た2つの時刻の遅い方を過ぎるまで待ってから解除を起動する。root ごとに hold と unlock の lock の ID が同じで、再実行した apply が `No changes.` を示すことを確かめる
-11. 次の drift の run で、`drift-<env>-workload` が drift なしで終わることを確かめる

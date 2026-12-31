@@ -549,7 +549,7 @@ func Test_remainingStages(t *testing.T) {
 		}
 
 		assert.NotContains(t, got, "dev")
-		assert.Contains(t, got, "運用の台帳")
+		assert.True(t, strings.HasSuffix(got, "その後に運用の台帳を置く監査の段 ledger、台帳の鍵の引き当てへ替えて立ち上げを終える監査の段 ledger-key"), got)
 	})
 
 	t.Run("監査の段は、それを要る env の直前に述べる", func(t *testing.T) {
@@ -571,7 +571,7 @@ func Test_remainingStages(t *testing.T) {
 
 		got, err := remainingStages(opened(t, completeFiles()))
 		require.NoError(t, err)
-		assert.True(t, strings.HasPrefix(got, "残りの段: 運用の台帳"))
+		assert.Equal(t, "残りの段: 運用の台帳を置く監査の段 ledger、台帳の鍵の引き当てへ替えて立ち上げを終える監査の段 ledger-key", got)
 	})
 }
 

@@ -14,7 +14,7 @@ dev・stg・prd の identity root が払い出した値を、サービス基盤�
 
 前提は次のとおり。
 
-- その env の identity root の払い出しが apply され、契約の parameter が在ること。立ち上げでは、[メンバーアカウントの立ち上げ 手順書](member-bootstrap.md) の 3.4 の段5 が払い出しを始める。その apply が鍵の作成で落ちたときは 3.3 を行う
+- その env の identity root の払い出しが apply され、契約の parameter が在ること。立ち上げでは、[メンバーアカウントの立ち上げ 手順書](member-bootstrap.md) の 3.5 の段5 が払い出しを始める。その apply が鍵の作成で落ちたときは 3.3 を行う
 - 受け側のリポジトリに、environment `<env>-service-plan`・`<env>-service-apply`・`<env>-service-unlock` が在ること。environment の作成は受け側のリポジトリの立ち上げが持つ
 - 契約の版が上がったときは、値を置く前に、受け側の CI がその版に対応していること。受け側の CI は `SERVICE_CONTRACT_VERSION` と自分の対応する版が違えば止まる（repository-wide/ADR-0605 決定9）。版を変える apply の後は、そのたびに 3.1 と 3.2 をやり直す。版 4 は `cost_tag_key` を足す。受け側は契約の parameter からそれを読み、secret には置かない
 - `gh` が受け側のリポジトリへ認証されていること。環境変数 `GH_REPO`・`GH_HOST` が無いこと（在ると入口は書き込まない）

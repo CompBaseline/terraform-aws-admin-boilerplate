@@ -60,6 +60,14 @@ func trackedTree(root string, git gitFunc) (*tree, error) {
 	return t, nil
 }
 
+// clone は、まだ書いていない変更ごと写した木です。写しを変えても、t は変わりません。
+func (t *tree) clone() *tree {
+	return &tree{
+		root: t.root, git: t.git, tracked: maps.Clone(t.tracked),
+		edits: maps.Clone(t.edits), removed: maps.Clone(t.removed), created: maps.Clone(t.created),
+	}
+}
+
 // settled は、開始の木が、作り直しで書き換えても失うものの無い木かを確かめます。index に載っていない変更か追跡していないファイルが在れば
 // errDirty、消したはずのファイルが残っていれば errState です。
 func settled(git gitFunc, members []string) error {

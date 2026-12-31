@@ -269,7 +269,7 @@ func declaredLeftovers(policy leftoverDecl) []string {
 
 	for _, r := range policy.Plan.Baseline.Unpreviewed {
 		// prd を閉じるときにだけ書く、予告を通らない文。もう1つの DenyOrganizationAccountAccessRole は、閉じた後に外れた SCP を付け直す
-		// 変更（docs/setup/member-bootstrap.md の 3.4）も書くので、残りと読まない。
+		// 変更（docs/setup/member-bootstrap.md の 3.5）も書くので、残りと読まない。
 		if r.Statement == "DenyUnusedRegions" {
 			out = append(out, "prd")
 		}
