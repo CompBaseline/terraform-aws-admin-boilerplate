@@ -57,6 +57,9 @@ func TestCovered(t *testing.T) {
 		{"どこでもの名前は見本の名前で覆わない", []string{"**/x.tf"}, Input{Name: "*.tf", Kind: InputAnywhere, Target: ".tf"}, false},
 		{"空の名前は覆わない", []string{"**"}, Input{Name: "空", Kind: InputAnywhere}, false},
 		{"どこでものディレクトリは **/dir/** で覆う", []string{"**/.terraform/**"}, Input{Name: ".terraform", Kind: InputAnywhereTree, Target: ".terraform"}, true},
+		{"木の glob は同じ glob で覆う", []string{"docker/*/Dockerfile"}, GlobInput("docker/*/Dockerfile"), true},
+		{"木の glob は、いま当たるファイルだけでは覆わない", []string{"docker/tools/Dockerfile"}, GlobInput("docker/*/Dockerfile"), false},
+		{"make の定義の木は、拡張子の glob で覆う", []string{".makefiles/**/*.mk"}, PathInput(".makefiles/"), true},
 		{"直下の glob は同じ glob で覆う", []string{"x-*.yaml"}, GlobInput("x-*.yaml"), true},
 		{"直下の glob は ** で覆う", []string{"**"}, GlobInput("x-*.yaml"), true},
 		{"直下の glob は、いま当たるファイルだけでは覆わない", []string{"x-a.yaml"}, GlobInput("x-*.yaml"), false},
@@ -295,7 +298,7 @@ func TestGlobInput(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, PathInput("a/b.toml"), GlobInput("a/b.toml"), "glob の記号が無ければファイル")
-	assert.Equal(t, PathInput(".github/actions/"), GlobInput(".github/actions/**/action.yml"), "記号を含む segment より前のディレクトリの木")
+	assert.Equal(t, Input{Name: ".github/actions/", Kind: InputTree, Target: ".github/actions", Glob: ".github/actions/**/action.yml"}, GlobInput(".github/actions/**/action.yml"), "記号を含む segment より前のディレクトリの木")
 	assert.Equal(t, Input{Name: "x-*.yaml", Kind: InputGlob, Target: "x-*.yaml"}, GlobInput("x-*.yaml"), "直下の glob は glob そのもの")
 }
 
@@ -318,6 +321,49 @@ func TestCheckInputs(t *testing.T) {
 
 	_, err = CheckInputs(repo, decl, "none")
 	require.ErrorIs(t, err, ErrCoverage)
+}
+
+func TestCheckInputs_絞る検査(t *testing.T) {
+	t.Parallel()
+
+	repo := writeRepo(t, map[string]string{
+		".github/workflows/x.yaml": "jobs:\n  a:\n    steps:\n      - run: make c\n",
+		"scripts/go.mod":           "module scripts\n",
+		"scripts/lint/tool/m.go":   "package main\n\nimport _ \"scripts/lib/used\"\n",
+		"scripts/lib/used/u.go":    "package used\n",
+		"scripts/lib/other/o.go":   "package other\n",
+	})
+	inputs := func(name string, paths ...string) []Input {
+		got, err := CheckInputs(repo, declOf(Check{Name: name, Workflow: "x.yaml", Paths: paths}), name, GoToolInputs("lint/tool")...)
+		require.NoError(t, err)
+		return got
+	}
+
+	assert.NotContains(t, inputs("zizmor", "x"), PathInput(".makefiles/"), "使う定義は job-tools-lint が確かめる")
+	assert.Contains(t, inputs("zizmor", "x"), PathInput("Makefile"))
+	assert.Contains(t, inputs("c", "x"), PathInput(".makefiles/"), "絞らない検査は定義の全体を求める")
+	assert.Contains(t, inputs("c", "scripts/**"), PathInput("scripts/lib/"))
+	assert.Contains(t, inputs("c", "x"), PathInput("scripts/lib/used/"))
+	assert.NotContains(t, inputs("c", "x"), PathInput("scripts/lib/"))
+	assert.NotContains(t, inputs("c", "x"), PathInput("scripts/lib/other/"))
+}
+
+func Test_importedLibs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("lib の全体を求めない入力は、そのまま返す", func(t *testing.T) {
+		t.Parallel()
+		in := PathInputs("a", "scripts/lint/none/")
+		got, err := importedLibs(t.TempDir(), nil, in)
+		require.NoError(t, err)
+		assert.Equal(t, in, got)
+	})
+
+	t.Run("道具の package を読めなければ ErrCoverage", func(t *testing.T) {
+		t.Parallel()
+		_, err := importedLibs(t.TempDir(), []string{"x"}, GoToolInputs("lint/none"))
+		require.ErrorIs(t, err, ErrCoverage)
+	})
 }
 
 func TestReadDecl(t *testing.T) {

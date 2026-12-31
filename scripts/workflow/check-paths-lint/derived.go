@@ -88,8 +88,8 @@ func checksetTargets(target string, recipe []string) ([]string, error) {
 	return checkset.Targets(target)
 }
 
-// derivePaths は、検査 c の paths を、手で書く部分（Terraform の木と scripts/lib の外）の並びのまま、Terraform の木の拡張子の
-// glob と、道具の import の閉包の scripts/lib の package を字の順に続けたものにして返します。道具は paths に名指したものと、
+// derivePaths は、検査 c の paths を、手で書く部分（Terraform の木と scripts/lib の外）の並びのまま、検査が読む Terraform の木の
+// 拡張子の glob（[planGlobs]）と、道具の import の閉包の scripts/lib の package を字の順に続けたものにして返します。道具は paths に名指したものと、
 // workflow から辿った定義 walk の make の入口と go build が起動するもの。起動する道具が paths に無ければ、その文を findings に
 // 返す —— 道具の入力が paths に無いと、その変更で検査が走らない。launched は起動する道具。make の定義は導かずに手で書き、
 // 足りることは job-tools-lint が make の展開で確かめる。
@@ -113,7 +113,11 @@ func derivePaths(repo string, c checksdecl.Check, walk checksdecl.Run, db makedb
 	if err != nil {
 		return nil, nil, nil, xerrors.Join(errUnreadable, err)
 	}
-	want = append(slices.Clone(manual), treeGlobs()...)
+	globs, err := planGlobs(repo, c)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	want = append(slices.Clone(manual), globs...)
 	for _, d := range deps {
 		if strings.HasPrefix(d+"/", libPrefix) {
 			want = append(want, d+"/**")

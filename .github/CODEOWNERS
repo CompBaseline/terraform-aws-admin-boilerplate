@@ -59,6 +59,7 @@ scripts/lint/doc-pair-lint/           @Tomy-ch
 .github/settings/checks.json          @Tomy-ch
 .github/settings/rulesets/            @Tomy-ch
 scripts/lib/checksdecl/               @Tomy-ch
+scripts/lib/goimports/                @Tomy-ch
 scripts/release/ci-gate/                      @Tomy-ch
 .github/workflows/ci-gate.yaml        @Tomy-ch
 .github/workflows/plan-gate.yaml      @Tomy-ch

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"scripts/lib/checksdecl"
+	"scripts/lib/ghfiles"
 	"scripts/lib/cooldown"
 	"scripts/lib/lockfile"
 	"scripts/lib/testenv"
@@ -1910,9 +1911,11 @@ func Test_pathsInputs(t *testing.T) {
 	t.Parallel()
 
 	got := pathsInputs()
-	want := []checksdecl.Input{checksdecl.PathInput("docker/"), checksdecl.GlobInput(composePattern)}
-	want = append(want, checksdecl.PathInputs(lockFile,
-		".github/workflows/", ".github/workflows/", ".github/actions/", ".github/actions/",
+	want := []checksdecl.Input{checksdecl.GlobInput(dockerfilePattern), checksdecl.GlobInput(composePattern), checksdecl.PathInput(lockFile)}
+	for _, p := range ghfiles.Patterns() {
+		want = append(want, checksdecl.GlobInput(p))
+	}
+	want = append(want, checksdecl.PathInputs(
 		"scripts/toolchain/pin-images/", "scripts/lib/", "scripts/go.mod", "scripts/go.sum")...)
 	assert.Equal(t, want, got, "Dockerfile と workflow の glob は木に、直下の compose の glob は glob そのものに、lockfile はファイルになる")
 }

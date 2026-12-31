@@ -68,13 +68,13 @@ func Test_pathsInputs(t *testing.T) {
 		}
 	})
 
-	t.Run("在る agentScanRoots のディレクトリは、その下のどの深さも入力にする", func(t *testing.T) {
+	t.Run("agentScanRoots のファイルを入力にし、ディレクトリは check-paths-lint に任せる", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{".github/x": "", "Makefile": ""})
 		got, err := pathsInputs(root)
 		require.NoError(t, err)
-		assert.Contains(t, got, checksdecl.PathInput(".github/"))
+		assert.NotContains(t, got, checksdecl.PathInput(".github/"))
 		assert.Contains(t, got, checksdecl.PathInput("Makefile"))
 		assert.NotContains(t, got, checksdecl.PathInput(".github"))
 	})

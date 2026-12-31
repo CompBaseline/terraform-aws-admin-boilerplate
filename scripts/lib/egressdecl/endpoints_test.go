@@ -1308,6 +1308,36 @@ func TestModuleDirs(t *testing.T) {
 	})
 }
 
+func TestPlanDirs(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+	for f, body := range map[string]string{
+		"env/dev/main.tf":               "module \"a\" {\n  source = \"../../usecases/a\"\n}\n",
+		"env/dev/identity/main.tf":      "module \"m\" {\n  source = \"../../../modules/m\"\n}\n",
+		"env/half/identity/main.tf":     "locals {}\n",
+		"usecases/a/main.tf":            "module \"i\" {\n  source = \"./internal/i\"\n}\n",
+		"usecases/a/internal/i/main.tf": "locals {}\n",
+		"usecases/b/main.tf":            "locals {}\n",
+		"modules/m/main.tf":             "locals {}\n",
+	} {
+		p := filepath.Join(repo, filepath.FromSlash(f))
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
+		require.NoError(t, os.WriteFile(p, []byte(body), 0o600))
+	}
+
+	got, err := PlanDirs(repo, "dev")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"env/dev", "modules/m", "usecases/a"}, got, "2つの root から辿るものだけを、usecase と module の単位で返す")
+
+	got, err = PlanDirs(repo, "half")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"env/half"}, got, "置いていない root は辿らない")
+
+	_, err = PlanDirs(repo, "none")
+	require.ErrorIs(t, err, ErrNoTypes)
+}
+
 func TestReferenceDirs(t *testing.T) {
 	t.Parallel()
 

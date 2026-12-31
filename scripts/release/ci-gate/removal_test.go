@@ -714,6 +714,30 @@ func writeBranches(t *testing.T) string {
 	return dir
 }
 
+func Test_startsVerify(t *testing.T) {
+	t.Parallel()
+	reasons := []removaltouch.Reason{{File: "a.md"}}
+	one := func(name, path string) checksdecl.Decl {
+		return checksdecl.Decl{Checks: []checksdecl.Check{{Name: name, Paths: []string{path}}}}
+	}
+	both := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "go-lint", Paths: []string{"x"}}, {Name: "go-test", Paths: []string{"x"}}}}
+
+	t.Run("理由が無ければ起動しない", func(t *testing.T) {
+		t.Parallel()
+		assert.False(t, startsVerify(nil, both))
+	})
+	t.Run("どちらかの宣言で起動すれば起動する", func(t *testing.T) {
+		t.Parallel()
+		assert.False(t, startsVerify(reasons, both, both))
+		assert.True(t, startsVerify(reasons, both, one("go-lint", "*.md")))
+		assert.True(t, startsVerify(reasons, one("go-lint", "*.md"), both))
+	})
+	t.Run("どの宣言にも無い検査は、起動するとみなす", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, startsVerify(reasons, one("go-lint", "x")))
+	})
+}
+
 func Test_prChange(t *testing.T) {
 	t.Parallel()
 
@@ -763,6 +787,35 @@ func Test_prChange(t *testing.T) {
 			assert.Equal(t, c.want, strings.Contains(notes[0], "取り除きの機構を変える"))
 		})
 	}
+
+	for name, c := range map[string]struct {
+		lint, test []string
+		want       bool
+	}{
+		"関わるファイルが、走らせる検査のどれも起動しなければ、関わる変更とみなさない": {[]string{"**/*.go"}, []string{"scripts/**"}, false},
+		"1つでも起動すれば、関わる変更とみなす":                    {[]string{"**/*.go"}, []string{"*.json"}, true},
+		"paths が空の検査は常に起動する":                     {[]string{"**/*.go"}, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "removed", Select: checksdecl.SelectRemoval}, {Name: "go-lint", Paths: c.lint}, {Name: "go-test", Paths: c.test}}}
+			dir, base, head := selectRepo(t, map[string]string{"decl.json": "x\n", removaltouch.File: toolScope}, map[string]string{"decl.json": "y\n"})
+			ch, notes, err := prChange(hostGit(dir), d, d, options{declRev: base, base: base, head: head}, []string{"decl.json"})
+			require.NoError(t, err)
+			assert.Equal(t, c.want, ch.RemovalTouched)
+			assert.False(t, ch.RemovalToolTouched)
+			assert.Equal(t, !c.want, strings.Contains(notes[0], "起動するファイルではない"))
+		})
+	}
+
+	t.Run("機構を変える変更は、走らせる検査を起動しなくても関わる", func(t *testing.T) {
+		t.Parallel()
+		d := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "removed", Select: checksdecl.SelectRemoval}, {Name: "go-lint", Paths: []string{"x"}}, {Name: "go-test", Paths: []string{"x"}}}}
+		dir, base, head := selectRepo(t, map[string]string{"tool/a.go": "x\n", removaltouch.File: toolScope}, map[string]string{"tool/a.go": "y\n"})
+		ch, _, err := prChange(hostGit(dir), d, d, options{declRev: base, base: base, head: head}, []string{"tool/a.go"})
+		require.NoError(t, err)
+		assert.True(t, ch.RemovalTouched)
+	})
 
 	t.Run("判定に失敗すれば誤りを返す", func(t *testing.T) {
 		t.Parallel()

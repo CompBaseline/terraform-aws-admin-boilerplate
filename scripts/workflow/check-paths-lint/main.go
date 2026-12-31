@@ -131,6 +131,8 @@ const (
 	targetPyLock      = "py-lock-check"
 	targetNodeLock    = "node-tools-lock-check"
 	trivyFSWorkflow   = ".github/workflows/trivy-fs.yaml"
+	trivyConfigFlow   = ".github/workflows/trivy-config.yaml"
+	trivyConfigTool   = "terraform/iac-scan"
 	yarnLock          = "yarn.lock"
 )
 
@@ -179,11 +181,52 @@ func trivyInputs(tracked []string) []checksdecl.Input {
 	return append(out, present(tracked, trivyCwdFiles)...)
 }
 
+// trivyConfigSuffixes と trivyConfigNames は、`trivy config .`（mise.toml が pin する Trivy 0.77.0。--misconfig-scanners を渡さない
+// 既定）が、どこに置いても読むファイルの、名前の末尾と、名前です。既定の走査器は analyzer.TypeConfigFiles から YAML と JSON を
+// 除いたもの（pkg/flag/misconf_flags.go、pkg/fanal/analyzer/const.go）で、名前の規則は pkg/iac/detection/detect.go と
+// pkg/fanal/analyzer/config/{ansible,dockerfile,terraform} の Required が持つ。
+var (
+	trivyConfigSuffixes = []string{
+		".tf", ".tf.json", ".tfvars", ".tofu", ".tofu.json", ".yaml", ".yml", ".json", ".tpl", ".tgz", ".tar.gz", ".tfplan", ".ini",
+		".dockerfile", ".containerfile",
+	}
+	trivyConfigNames = []string{"ansible.cfg", "notes.txt", ".helmignore"}
+)
+
+// isTrivyConfig は、名前 base のファイルを Trivy の config の走査が読むかを返します。Ansible の走査器は、拡張子の無いファイルを
+// どれも読む。
+func isTrivyConfig(base string) bool {
+	low := strings.ToLower(base)
+	return path.Ext(base) == "" || slices.Contains(trivyConfigNames, low) ||
+		slices.ContainsFunc(trivyConfigSuffixes, func(s string) bool { return strings.HasSuffix(low, s) }) ||
+		strings.HasPrefix(low, "dockerfile.") || strings.HasPrefix(low, "containerfile.")
+}
+
+// trivyConfigInputs は、追跡しているファイル tracked のうち Trivy の config の走査が読むものと、それを起動する道具の入力を返します。
+func trivyConfigInputs(tracked []string) []checksdecl.Input {
+	return append(byName(tracked, isTrivyConfig), checksdecl.GoToolInputs(trivyConfigTool)...)
+}
+
+// agentScanDirs は、versions の agent-check が、エージェント専用の道具の名前を探すディレクトリです（scripts/toolchain/versions の
+// agentScanRoots）。md は探さない。
+var agentScanDirs = []string{".makefiles/", ".github/", "docker/", "scripts/"}
+
+// agentScanned は、追跡しているファイル tracked のうち、agentScanDirs の下の md でないものを返します。
+func agentScanned(tracked []string) []checksdecl.Input {
+	var out []checksdecl.Input
+	for _, f := range tracked {
+		if path.Ext(f) != ".md" && slices.ContainsFunc(agentScanDirs, func(d string) bool { return strings.HasPrefix(f, d) }) {
+			out = append(out, checksdecl.PathInput(f))
+		}
+	}
+	return out
+}
+
 // dockerIgnore は、versions-check の道具のイメージの build が context（リポジトリの直下）から読む除外の宣言です。
 const dockerIgnore = ".dockerignore"
 
-// versionsCandidates は、versions-check が読むのに、木に無いので paths に書けない入力の候補です。追跡しているファイルに
-// 在れば入力にする。versions の check も同じ候補を照らすが、候補を足す変更そのものでは versions-check が走らないので、
+// versionsCandidates は、versions-check が読む、探す範囲のファイル（agentScanned）と、木に無いので paths に書けない入力の候補の
+// うち、追跡しているファイルに在るものです。versions の check も同じ候補を照らすが、候補を足す変更そのものでは versions-check が走らないので、
 // 常に走るここでも照らす。
 func versionsCandidates(tracked []string) []checksdecl.Input {
 	out := present(tracked, append(slices.Clone(misetoml.LocalConfigFiles), dockerIgnore))
@@ -192,7 +235,7 @@ func versionsCandidates(tracked []string) []checksdecl.Input {
 			out = append(out, checksdecl.PathInput(d+"/"))
 		}
 	}
-	return out
+	return append(out, agentScanned(tracked)...)
 }
 
 // github-code-security:begin
@@ -214,7 +257,7 @@ var externals = []external{
 		dryRuns:  []dryRun{{target: targetDockerLint, line: "hadolint --config .hadolint.yaml docker/*/Dockerfile"}},
 		runLines: []runLine{{".github/workflows/repo-lint.yaml", "make docker-lint RUNNER_MODE=host 2>&1 | tee /tmp/hadolint.log", checksdecl.PartRef(repoLint, targetDockerLint)}},
 		inputs: func([]string) []checksdecl.Input {
-			return checksdecl.PathInputs(".hadolint.yaml", "docker/")
+			return []checksdecl.Input{checksdecl.PathInput(".hadolint.yaml"), checksdecl.GlobInput("docker/*/Dockerfile")}
 		},
 	},
 	{
@@ -246,6 +289,14 @@ var externals = []external{
 			{trivyFSWorkflow, "make -s trivy-license RUNNER_MODE=host TRIVY_FORMAT=json > trivy-license.json", ""},
 		},
 		inputs: trivyInputs,
+	},
+	{
+		check: "trivy-config",
+		runLines: []runLine{
+			{trivyConfigFlow, "make -s trivy-config RUNNER_MODE=host TRIVY_FORMAT=json > trivy-config.json", ""},
+			{trivyConfigFlow, "make -s trivy-config RUNNER_MODE=host TRIVY_FORMAT=sarif > trivy-config.sarif", ""},
+		},
+		inputs: trivyConfigInputs,
 	},
 	{
 		// versions の check は、workflow が走らせる target と、その target が読む入力を前提に入力を定める。

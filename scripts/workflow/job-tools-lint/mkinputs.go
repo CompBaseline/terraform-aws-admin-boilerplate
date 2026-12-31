@@ -504,7 +504,7 @@ func touches(targets string, reached []string) string {
 	return ""
 }
 
-// checkMkInputs は、宣言の絞る検査について、make の展開が名指す入力が paths に在ることと、paths に無い make の定義を読まなくても、
+// checkMkInputs は、宣言の make の定義を絞る検査と部分について、make の展開が名指す入力が paths に在ることと、paths に無い make の定義を読まなくても、
 // 検査が起動する make の展開・環境変数・終了が変わらないことを確かめ、食い違いを所見で返します。2つ目の値は比べた起動の数。
 func checkMkInputs(ctx context.Context, exp *expander, decl checksdecl.Decl, makes []stepMake, tracked []string, dir string) ([]lintreport.Finding, int, error) {
 	c, err := newMkComparer(exp, dir)
@@ -514,7 +514,7 @@ func checkMkInputs(ctx context.Context, exp *expander, decl checksdecl.Decl, mak
 	var out []lintreport.Finding
 	count := 0
 	known := checksdecl.TrackedNames(tracked)
-	for _, ck := range decl.Narrowed() {
+	for _, ck := range decl.MkNarrowed() {
 		msgs, n, err := c.check(ctx, decl, ck, makes, known)
 		if err != nil {
 			return nil, 0, xerrors.Wrapf(err, "検査 %s", ck.Name)
@@ -529,7 +529,7 @@ func checkMkInputs(ctx context.Context, exp *expander, decl checksdecl.Decl, mak
 
 // check は、検査 ck の paths に無い定義と、検査の make の展開が名指すのに paths に無い入力を、文で返します。2つ目の値は
 // 比べた起動の数。
-func (c *mkComparer) check(ctx context.Context, decl checksdecl.Decl, ck checksdecl.Check, makes []stepMake, known map[string]string) ([]string, int, error) {
+func (c *mkComparer) check(ctx context.Context, decl checksdecl.Decl, ck checksdecl.MkUnit, makes []stepMake, known map[string]string) ([]string, int, error) {
 	own, err := checkMakes(c.exp.repo, decl, ck, makes)
 	if err != nil {
 		return nil, 0, err
@@ -549,6 +549,9 @@ func (c *mkComparer) check(ctx context.Context, decl checksdecl.Decl, ck checksd
 	}
 	var msgs []string
 	for _, n := range uncoveredInputs(ck.Paths, lineInputs(lines, known)) {
+		if rootsElsewhere(ck.Check) && slices.Contains(rootNames, n) {
+			continue
+		}
 		msgs = append(msgs, "make の展開が名指す "+n+" が paths にありません")
 	}
 	if checksdecl.Covered(ck.Paths, checksdecl.PathInput(mkDir)) {
@@ -560,7 +563,7 @@ func (c *mkComparer) check(ctx context.Context, decl checksdecl.Decl, ck checksd
 			drop = append(drop, m)
 		}
 	}
-	hidden, err := c.hidden(ctx, ck, drop, walked)
+	hidden, err := c.hidden(ctx, ck.Check, drop, walked)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -607,10 +610,11 @@ func (c *mkComparer) hidden(ctx context.Context, ck checksdecl.Check, drop []str
 	return msgs, nil
 }
 
-// checkMakes は、makes のうち、検査 ck の workflow から辿る workflow の起動を返します。composite action が make を起動するか、
+// checkMakes は、makes のうち、検査 ck の workflow から辿る workflow の起動を返します。部分なら、if: でその部分を選ぶ step の起動
+// だけを返す。composite action が make を起動するか、
 // 起動が1つも無ければ errMkInputs —— 比べる相手が無いまま通さない。
-func checkMakes(repo string, decl checksdecl.Decl, ck checksdecl.Check, makes []stepMake) ([]stepMake, error) {
-	r, err := checktriggers.WalkCheck(repo, decl, ck)
+func checkMakes(repo string, decl checksdecl.Decl, ck checksdecl.MkUnit, makes []stepMake) ([]stepMake, error) {
+	r, err := checktriggers.WalkCheck(repo, decl, ck.Check)
 	if err != nil {
 		return nil, xerrors.Join(errMkInputs, err)
 	}
@@ -623,7 +627,7 @@ func checkMakes(repo string, decl checksdecl.Decl, ck checksdecl.Check, makes []
 	}
 	var out []stepMake
 	for _, m := range makes {
-		if files[m.Point.Job.File] {
+		if files[m.Point.Job.File] && (ck.Part == "" || strings.Contains(m.Point.Step.If, "'"+ck.Part+"'")) {
 			out = append(out, m)
 		}
 	}

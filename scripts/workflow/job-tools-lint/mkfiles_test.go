@@ -26,6 +26,14 @@ func Test_lineInputs(t *testing.T) {
 	}
 }
 
+func Test_rootsElsewhere(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, rootsElsewhere(checksdecl.Check{Name: "p", PlanEnv: "dev"}))
+	assert.True(t, rootsElsewhere(checksdecl.Check{Name: "trivy-config"}))
+	assert.False(t, rootsElsewhere(checksdecl.Check{Name: "terraform-gates"}), "木の全体を読む検査は、展開の名前で求める")
+}
+
 func Test_uncoveredInputs(t *testing.T) {
 	t.Parallel()
 

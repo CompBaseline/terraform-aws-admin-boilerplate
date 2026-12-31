@@ -66,8 +66,11 @@ func narrowedFiles() map[string]string {
 		"docker/images-pin.toml":                "\n",
 		"usecases/README.md":                    "x\n",
 	}
-	for _, tr := range checksdecl.TerraformTrees() {
+	for _, tr := range checksdecl.InputTrees() {
 		for _, e := range tr.Exts {
+			if tr.Dir == ".github/workflows" {
+				continue
+			}
 			files[tr.Dir+"/a/x."+e] = "\n"
 		}
 	}
@@ -190,11 +193,63 @@ func Test_isTreeGlob(t *testing.T) {
 	t.Run("木の全体と拡張子の glob だけを導く部分とする", func(t *testing.T) {
 		t.Parallel()
 		for p, want := range map[string]bool{
-			"env/**": true, "usecases/**/*.tf": true, "modules/**/*.old": true,
-			"usecases/a/README.md": false, "env/dev/**": false, "**/*.tf": false, "environment/**": false,
+			"env/**": true, "usecases/**/*.tf": true, "env/dev/**/*.tf": true, "env/admin/identity/*.tf": true,
+			"modules/**/*.old": false, "usecases/a/README.md": false, "env/dev/**": false, "**/*.tf": false, "environment/**": false,
 		} {
 			assert.Equal(t, want, isTreeGlob(p), p)
 		}
+	})
+}
+
+func Test_isTerraform(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, isTerraform("env/dev/main.tf"))
+	assert.False(t, isTerraform("environment/main.tf"))
+	assert.False(t, isTerraform("conftest/hcl/a.rego"))
+}
+
+func Test_planGlobs(t *testing.T) {
+	t.Parallel()
+
+	repo := writeRepo(t, map[string]string{
+		"conftest/hcl/root/decl.json": `{"root_decl": {"management_env": "admin", "usecases": {"state-backend": "bootstrap", "deployment-identity": "bootstrap"}}}`,
+		"env/admin/main.tf":           "locals {}\n",
+		"env/dev/main.tf":             "module \"a\" {\n  source = \"../../usecases/a\"\n}\n",
+		"usecases/a/main.tf":          "locals {}\n",
+		"usecases/b/main.tf":          "locals {}\n",
+	})
+
+	t.Run("plan でない検査は、木の全体の glob を返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := planGlobs(repo, checksdecl.Check{Name: "iac-scan"})
+		require.NoError(t, err)
+		assert.Equal(t, treeGlobs(), got)
+	})
+
+	t.Run("plan は、env の root と、root が呼ぶ usecase だけを返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := planGlobs(repo, checksdecl.Check{Name: "p", PlanEnv: "dev"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"usecases/a/**/*.tf", "usecases/a/**/*.hcl", "usecases/**/*.tftpl", "env/dev/**/*.tf", "env/dev/**/*.hcl", "env/admin/identity/*.tf",
+		}, got)
+	})
+
+	t.Run("管理アカウントの plan は、どの env の identity root も返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := planGlobs(repo, checksdecl.Check{Name: "p", PlanEnv: "admin"})
+		require.NoError(t, err)
+		assert.Contains(t, got, "env/*/identity/*.tf")
+		assert.NotContains(t, got, "usecases/a/**/*.tf")
+	})
+
+	t.Run("root か宣言を読めなければ errUnreadable", func(t *testing.T) {
+		t.Parallel()
+		_, err := planGlobs(repo, checksdecl.Check{Name: "p", PlanEnv: "none"})
+		require.ErrorIs(t, err, errUnreadable)
+		_, err = planGlobs(writeRepo(t, map[string]string{"env/dev/main.tf": "locals {}\n"}), checksdecl.Check{Name: "p", PlanEnv: "dev"})
+		require.ErrorIs(t, err, errUnreadable)
 	})
 }
 

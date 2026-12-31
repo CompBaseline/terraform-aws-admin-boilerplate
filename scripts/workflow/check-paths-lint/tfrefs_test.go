@@ -18,7 +18,7 @@ func refsOf(t *testing.T, f, src string, tracked ...string) (map[string]string, 
 	for _, p := range tracked {
 		files[p] = ""
 	}
-	refs, msgs, err := terraformRefs(writeRepo(t, files), append(tracked, f), true)
+	refs, msgs, err := terraformRefs(writeRepo(t, files), append(tracked, f), append(tracked, f), true)
 	require.NoError(t, err)
 	return refs, msgs
 }
@@ -52,7 +52,7 @@ func Test_terraformRefs(t *testing.T) {
 	t.Run("テストを読まない検査では、テストの式を見ない", func(t *testing.T) {
 		t.Parallel()
 		repo := writeRepo(t, map[string]string{"env/a.tftest.hcl": "run \"a\" {\n  x = file(var.p)\n}\n"})
-		refs, msgs, err := terraformRefs(repo, []string{"env/a.tftest.hcl"}, false)
+		refs, msgs, err := terraformRefs(repo, []string{"env/a.tftest.hcl"}, []string{"env/a.tftest.hcl"}, false)
 		require.NoError(t, err)
 		assert.Empty(t, refs)
 		assert.Empty(t, msgs)
@@ -95,7 +95,7 @@ func Test_terraformRefs(t *testing.T) {
 		t.Parallel()
 		repo := writeRepo(t, map[string]string{"env/a.tf": "locals {\n"})
 		for _, f := range []string{"env/a.tf", "env/none.tf"} {
-			_, _, err := terraformRefs(repo, []string{f}, true)
+			_, _, err := terraformRefs(repo, []string{f}, []string{f}, true)
 			require.ErrorIs(t, err, errUnreadable, f)
 		}
 	})

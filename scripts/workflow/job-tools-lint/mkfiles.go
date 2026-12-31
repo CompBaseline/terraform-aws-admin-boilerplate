@@ -42,7 +42,15 @@ func lineInputs(lines []string, known map[string]string) []string {
 var lineNames = map[string]string{
 	"scripts/":  "go の作業ディレクトリ。道具の package と lib は、それぞれ別に求める",
 	"conftest/": "Conftest の道具の名前。読む Policy は、下のディレクトリの名前で別に求める",
+	"docker/":   "hadolint に渡す glob docker/*/Dockerfile の頭。glob が当たるファイルは check-paths-lint が求める",
 }
+
+// rootNames は、TF_ROOTS の既定の値として展開に出る Terraform の木です。
+var rootNames = []string{"env/", "modules/", "usecases/"}
+
+// rootsElsewhere は、検査 ck の読む Terraform のファイルを、展開に出る木の名前でなく check-paths-lint が求めるかを返します。plan は
+// env の root から辿る usecase と module だけを、trivy-config は走査器が読む種類のファイルだけを読む。
+func rootsElsewhere(ck checksdecl.Check) bool { return ck.PlanEnv != "" || ck.Name == "trivy-config" }
 
 // uncoveredInputs は、names のうち、lineNames に無く、paths が覆わないものを返します。
 func uncoveredInputs(paths, names []string) []string {
