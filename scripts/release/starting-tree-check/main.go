@@ -74,10 +74,6 @@ func command(dir, name string, args ...string) (string, error) {
 		limit = makeTimeout
 	}
 
-	return commandWithin(limit, dir, name, args...)
-}
-
-func commandWithin(limit time.Duration, dir, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 
