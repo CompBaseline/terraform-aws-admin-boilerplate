@@ -66,7 +66,11 @@ func main() {
 
 	// 別のグループの子には端末の割り込みが届かないので、受けて止め、一時の写しを片付けて終える。
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+
 	err := run(os.Args[1:], ".", under(ctx), os.Stdout)
+	if err == nil {
+		err = ctx.Err()
+	}
 
 	stop()
 

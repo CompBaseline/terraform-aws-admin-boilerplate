@@ -414,11 +414,8 @@ func (c *chain) compareRows(steps []chainStep, hashes map[string][2]string) erro
 
 	var bad []string
 
-	seen := map[string]bool{}
-
 	for _, r := range allRows() {
 		first, last := r.span()
-		seen[last] = true
 
 		// 始まりの木は検出器の ID を持たないか、完成の木の ID を持つ。
 		for i, at := range []string{c.tips[first][0], c.tips[last][1]} {
@@ -437,17 +434,32 @@ func (c *chain) compareRows(steps []chainStep, hashes map[string][2]string) erro
 		return err
 	}
 
-	var rest []string
-
-	for _, s := range steps {
-		if !seen[s.String()] {
-			rest = append(rest, s.String())
-		}
-	}
-
-	_, _ = fmt.Fprintf(c.w, "✅ 段ごとの行 %d 件の、始まりと終わりの木が、続けた列の同じ時点の木と同じです\nℹ️ 行の出した木と照らしていない時点: %s\n", len(allRows()), orNone(rest))
+	_, _ = fmt.Fprintf(c.w, "✅ 段ごとの行 %d 件の、始まりと終わりの木が、続けた列の同じ時点の木と同じです\nℹ️ 行の出した木と照らしていない時点: %s\n", len(allRows()), orNone(unseen(steps)))
 
 	return nil
+}
+
+// unseen は、どの行の始まりの木でも終わりの木でもない時点の、step の名前です。
+func unseen(steps []chainStep) []string {
+	starts, ends := map[string]bool{}, map[string]bool{}
+
+	for _, r := range allRows() {
+		first, last := r.span()
+		starts[first], ends[last] = true, true
+	}
+
+	var out []string
+
+	for i, s := range steps {
+		// 始まりの木は、次の step を入れる前の木。
+		if ends[s.String()] || i+1 < len(steps) && starts[steps[i+1].String()] {
+			continue
+		}
+
+		out = append(out, s.String())
+	}
+
+	return out
 }
 
 // rowTree は、続けた列の commit の木を、行 r の値に直した木の hash を返します。

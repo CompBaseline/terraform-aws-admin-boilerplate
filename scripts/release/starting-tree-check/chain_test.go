@@ -710,6 +710,21 @@ func treeOf(t *testing.T, c *chain, commit string) string {
 	return git(t, c.dir, "rev-parse", commit+"^{tree}")
 }
 
+func Test_unseen(t *testing.T) {
+	t.Parallel()
+
+	t.Run("行の始まりの木と終わりの木の時点を除く", func(t *testing.T) {
+		t.Parallel()
+
+		got := unseen(chainSteps())
+		assert.Contains(t, got, "admin: "+opExecutor)
+		assert.NotContains(t, got, "admin: "+opCenter, "log-archive の段1 の始まり")
+		assert.NotContains(t, got, "log-archive: "+stageOp(5), "監査の段 config の始まりで、段5 の終わり")
+		assert.NotContains(t, got, "log-archive: "+opLedger, "台帳の行の終わり")
+		assert.Contains(t, got, "admin: "+opLedgerKey, "最後の時点")
+	})
+}
+
 func Test_chain_compareRows(t *testing.T) {
 	t.Parallel()
 
