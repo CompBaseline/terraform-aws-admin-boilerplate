@@ -181,6 +181,57 @@ func Test_appendMember(t *testing.T) {
 	})
 }
 
+func Test_addItems(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		src  string
+		path []string
+		want string
+	}{
+		"空の array は、開く行に合わせて字下げする": {"{\n  \"a\": []\n}", []string{"a"}, "{\n  \"a\": [\n    1,\n    2\n  ]\n}"},
+		"在る要素の後ろに、同じ字下げで足す":        {"{\n  \"a\": [\n    0\n  ]\n}", []string{"a"}, "{\n  \"a\": [\n    0,\n    1,\n    2\n  ]\n}"},
+		"1行の array は1行のまま":         {`{"a": [0, 0]}`, []string{"a"}, `{"a": [0, 0, 1, 2]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := addItems(c.src, []string{"1", "2"}, c.path...)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+
+	t.Run("空の object に、鍵と値を足す", func(t *testing.T) {
+		t.Parallel()
+		got, err := addItems(`{"a": {}}`, []string{`"b": 1`}, "a")
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"a": {"b": 1}}`, got)
+	})
+
+	t.Run("足す先が無ければ errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := addItems(`{}`, []string{"1"}, "a")
+		require.ErrorIs(t, err, errShape)
+	})
+}
+
+func Test_jsonRow(t *testing.T) {
+	t.Parallel()
+
+	t.Run("並びを保ち、引用符だけを逃がす", func(t *testing.T) {
+		t.Parallel()
+		got, err := jsonRow([][2]any{{"b", `x["y"]`}, {"a", []string{"<z>"}}, {"n", 1}})
+		require.NoError(t, err)
+		assert.Equal(t, `{"b": "x[\"y\"]", "a": ["<z>"], "n": 1}`, got)
+	})
+
+	t.Run("JSON にできない値は errShape", func(t *testing.T) {
+		t.Parallel()
+		_, err := jsonRow([][2]any{{"a", func() {}}})
+		require.ErrorIs(t, err, errShape)
+	})
+}
+
 func Test_valid(t *testing.T) {
 	t.Parallel()
 

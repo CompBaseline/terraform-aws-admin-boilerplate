@@ -23,16 +23,18 @@ const (
 	ledgerLookupName = "ops_ledger_key_lookup"
 )
 
-// block は、名前で指す HCL のブロックです。labels は全部を書きます。無名の locals は attrs の集合で、override は target で決めます。
+// block は、名前で指す HCL のブロックです。labels は全部を書きます。無名の locals は attrs の集合で、override は target で、別名の在る provider は
+// alias で決めます。
 type block struct {
 	kind   string
 	labels []string
 	attrs  []string
 	target string
+	alias  string
 }
 
 func (b block) String() string {
-	return strings.TrimSpace(fmt.Sprintf("%s %s %s%s", b.kind, strings.Join(b.labels, "."), strings.Join(b.attrs, ","), b.target))
+	return strings.TrimSpace(fmt.Sprintf("%s %s %s%s%s", b.kind, strings.Join(b.labels, "."), strings.Join(b.attrs, ","), b.target, b.alias))
 }
 
 // baselineBlocks は、env/admin/main.tf の account-baseline の呼び出しと、それだけが使うブロックです。
@@ -194,6 +196,17 @@ func (b block) matches(src string, got *hclsyntax.Block) bool {
 		a, ok := got.Body.Attributes["target"]
 
 		return ok && src[a.Expr.Range().Start.Byte:a.Expr.Range().End.Byte] == b.target
+	}
+
+	if b.alias != "" {
+		a, ok := got.Body.Attributes["alias"]
+		if !ok {
+			return false
+		}
+
+		v, diags := a.Expr.Value(nil)
+
+		return !diags.HasErrors() && v.RawEquals(cty.StringVal(b.alias))
 	}
 
 	return true

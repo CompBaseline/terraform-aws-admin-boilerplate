@@ -39,7 +39,7 @@ func foundationFiles() map[string]string {
 	f["usecases/state-backend/main.tf"] = f["usecases/organization-baseline/main.tf"]
 	f["usecases/deployment-identity/main.tf"] = f["usecases/organization-baseline/main.tf"]
 	f[adminGate], f[adminRuleset] = peerGate, peerRuleset
-	f[expectedPlanFile] = ""
+	f[expectedPlanFile] = "# 期待値\n"
 
 	var egress strings.Builder
 

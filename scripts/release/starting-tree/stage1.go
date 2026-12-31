@@ -48,12 +48,20 @@ var (
 
 // runStage は、メンバーの env を1つ足す段の変更を作業ツリーに作ります。始める条件を満たさなければ、何も書きません。
 func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
-	if o.stage < stageAccount || o.stage > stageRoots {
-		return xerrors.Wrapf(errUsage, "段 %d はまだ作れません（作れるのは段1 から段3 です）", o.stage)
+	if o.stage < stageAccount || o.stage > stageClose {
+		return xerrors.Wrapf(errUsage, "段 %d はまだ作れません（作れるのは段1 から段4 です）", o.stage)
 	}
 
-	if o.stage == stageAccount && (o.confirmed || o.seen != "") {
-		return xerrors.Wrap(errUsage, "-confirmed と -seen は段2 と段3 だけで使います")
+	if o.stage == stageAccount && o.confirmed {
+		return xerrors.Wrap(errUsage, "-confirmed は段2 から後で使います")
+	}
+
+	if o.seen != "" && o.stage != stageFoundation && o.stage != stageRoots {
+		return xerrors.Wrap(errUsage, "-seen は段2 と段3 だけで使います")
+	}
+
+	if (o.issue != 0) != (o.stage == stageClose && o.env == promotionEnv) {
+		return xerrors.Wrapf(errUsage, "-issue は、%s の段4 で要り、ほかでは使いません", promotionEnv)
 	}
 
 	if !slices.Contains(pendingenvs.Members(), o.env) {
@@ -71,7 +79,13 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 		return err
 	}
 
-	if err := ready(t, o.env, o.stage); err != nil {
+	if o.stage == stageClose {
+		err = readyToClose(t, o.env)
+	} else {
+		err = ready(t, o.env, o.stage)
+	}
+
+	if err != nil {
 		return err
 	}
 
@@ -84,6 +98,8 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 		err = layFoundation(t, o, complete, w)
 	case stageRoots:
 		err = placeRoots(t, o, complete, w)
+	case stageClose:
+		err = closeAccount(t, o, complete, w)
 	}
 
 	if err != nil {
@@ -112,12 +128,14 @@ const (
 	stageAccount    = 1 // アカウントを立ち上げに入れる
 	stageFoundation = 2 // 土台とデプロイブランチの宣言
 	stageRoots      = 3 // 2つの root と CI
+	stageClose      = 4 // 立ち上げを閉じ、管理アカウントの state から手放す
 )
 
 type stageOptions struct {
 	env, complete, seen string
-	stage               int
-	dry, confirmed      bool
+	// issue は、Prod のアカウントを閉じるときに、予告を通らない文の宣言に書く issue の番号。無ければ 0。
+	stage, issue   int
+	dry, confirmed bool
 }
 
 // openAccount は、env のアカウントを立ち上げに入れます。立ち上げの中のアカウントには deny-bootstrap-role の SCP が付きません。
@@ -132,7 +150,7 @@ func openAccount(t *tree, env string) error {
 			return "", err
 		}
 
-		return replaceOnce(s, closedMessage, fmt.Sprintf(`error_message = "管理アカウントの identity root が立ち上げに入れるのは %s だけです（ほかのメンバーアカウントは閉じたまま）。"`, env))
+		return replaceOnce(s, closedMessage, openedMessage(env))
 	}); err != nil {
 		return err
 	}
@@ -145,6 +163,11 @@ func openAccount(t *tree, env string) error {
 // openedCondition は、立ち上げの中のアカウントが env だけであることを見る、テストの条件です。
 func openedCondition(env string) string {
 	return strings.TrimSuffix(closedCondition, "[]") + fmt.Sprintf("[%q]", env)
+}
+
+// openedMessage は、[openedCondition] の assert の文です。
+func openedMessage(env string) string {
+	return fmt.Sprintf(`error_message = "管理アカウントの identity root が立ち上げに入れるのは %s だけです（ほかのメンバーアカウントは閉じたまま）。"`, env)
 }
 
 // deniedBootstrap は、env のアカウントに deny-bootstrap-role を付ける、期待値の行です。

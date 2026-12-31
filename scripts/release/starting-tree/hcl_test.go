@@ -127,6 +127,19 @@ func Test_block_matches(t *testing.T) {
 		assert.False(t, b.matches("", first(t, "locals {\n  a = 1\n  b = 1\n  c = 1\n}\n")))
 	})
 
+	t.Run("provider は alias が同じときだけ当たる", func(t *testing.T) {
+		t.Parallel()
+		b := block{kind: "provider", labels: []string{"aws"}, alias: "dev"}
+		for src, want := range map[string]bool{
+			"provider \"aws\" {\n  alias = \"dev\"\n}\n":   true,
+			"provider \"aws\" {\n  alias = \"stg\"\n}\n":   false,
+			"provider \"aws\" {\n  alias = local.dev\n}\n": false,
+			"provider \"aws\" {}\n":                        false,
+		} {
+			assert.Equal(t, want, b.matches(src, first(t, src)), src)
+		}
+	})
+
 	t.Run("override は target が同じときだけ当たる", func(t *testing.T) {
 		t.Parallel()
 		b := block{kind: "override_module", target: "module.a"}

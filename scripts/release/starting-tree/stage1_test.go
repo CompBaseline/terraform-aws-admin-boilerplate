@@ -109,7 +109,7 @@ func Test_runStage(t *testing.T) {
 	})
 
 	for name, args := range map[string][]string{
-		"段が無い": {"-env", "log-archive"}, "まだ作れない段": {"-env", "log-archive", "-stage", "4"}, "env が無い": {"-stage", "1"},
+		"段が無い": {"-env", "log-archive"}, "まだ作れない段": {"-env", "log-archive", "-stage", "5"}, "env が無い": {"-stage", "1"},
 		"管理アカウント": {"-env", "admin", "-stage", "1"}, "知らない引数": {"-env", "log-archive", "-stage", "1", "x"},
 		"段1 に -confirmed": {"-env", "log-archive", "-stage", "1", "-confirmed"}, "段1 に -seen": {"-env", "log-archive", "-stage", "1", "-seen", "x"},
 	} {
@@ -746,6 +746,11 @@ func Test_openedCondition(t *testing.T) {
 		t.Parallel()
 		assert.Equal(t, `condition     = keys(module.organization_baseline.bootstrapping_account_ids) == ["dev"]`, openedCondition("dev"))
 	})
+}
+
+func Test_openedMessage(t *testing.T) {
+	t.Parallel()
+	assert.Contains(t, openedMessage("dev"), "立ち上げに入れるのは dev だけです")
 }
 
 func Test_deniedBootstrap(t *testing.T) {

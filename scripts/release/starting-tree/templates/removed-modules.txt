@@ -1,0 +1,18 @@
+
+# {env} の構成物は、{env} の identity root（env/{env}/identity）が取り込んで持つ（repository-wide/ADR-0604 決定6、
+# docs/setup/member-bootstrap.md の 3.4）。管理から外すだけで、実体は消さない。
+removed {
+  from = module.state_backend_{n}
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = module.deployment_identity_{n}
+
+  lifecycle {
+    destroy = false
+  }
+}

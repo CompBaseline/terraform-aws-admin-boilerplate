@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"scripts/lib/xerrors"
@@ -173,6 +174,47 @@ func appendMember(src, member string, path ...string) (string, error) {
 	indent := src[strings.LastIndexAny(src[:last.start], ",{")+1 : last.start]
 
 	return src[:last.end] + "," + indent + member + src[last.end:], nil
+}
+
+// addItems は、path の指す object か array の最後に items（要素か、鍵と値の字面）を足します。空なら、開く括弧の行に合わせて字下げします。
+func addItems(src string, items []string, path ...string) (string, error) {
+	kids, closing, err := children(src, path...)
+	if err != nil {
+		return "", err
+	}
+
+	if len(kids) != 0 {
+		last := kids[len(kids)-1]
+		sep := "," + indentOf(src, last)
+
+		return src[:last.end] + sep + strings.Join(items, sep) + src[last.end:], nil
+	}
+
+	open := strings.LastIndexAny(src[:closing], "[{") + 1
+	line := src[strings.LastIndexByte(src[:open], '\n')+1 : open]
+	indent := "\n" + line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+
+	return src[:open] + indent + "  " + strings.Join(items, ","+indent+"  ") + indent + src[closing:], nil
+}
+
+// jsonRow は、鍵と値の組を、並びを保って1行の object にします。
+func jsonRow(fields [][2]any) (string, error) {
+	out := make([]string, 0, len(fields))
+
+	for _, f := range fields {
+		var b bytes.Buffer
+
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+
+		if err := enc.Encode(f[1]); err != nil {
+			return "", xerrors.Join(errShape, err)
+		}
+
+		out = append(out, fmt.Sprintf("%q: %s", f[0], strings.TrimSpace(b.String())))
+	}
+
+	return "{" + strings.Join(out, ", ") + "}", nil
 }
 
 func valid(src string) (string, error) {
