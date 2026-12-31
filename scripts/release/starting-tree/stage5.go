@@ -13,6 +13,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
 
 	"scripts/lib/cientry"
 	"scripts/lib/pendingenvs"
@@ -21,6 +22,11 @@ import (
 
 //go:embed templates/stage5-unconfirmed.txt
 var tidyUnconfirmedText string
+
+// serviceTrustText は、払い出しで信頼するリポジトリを人に見せる文です。{service} は、完成の木に在る値の字面。
+//
+//go:embed templates/stage5-service.txt
+var serviceTrustText string
 
 const stageFourFirst = "。段4 を先に終えてください"
 
@@ -38,6 +44,15 @@ func tidyAccount(t *tree, o stageOptions, complete string, w io.Writer) error {
 	}
 
 	_, _ = fmt.Fprint(w, fill(tidyUnconfirmedText, map[string]string{"admin": names[0], "env": o.env, "branch": names[1]}))
+
+	if provisions(o.env) {
+		trusted, err := trustedService(t, complete, o.env)
+		if err != nil {
+			return err
+		}
+
+		_, _ = fmt.Fprint(w, fill(serviceTrustText, map[string]string{"env": o.env, "service": trusted}))
+	}
 
 	if !o.confirmed && !o.dry {
 		return errUnconfirmed
@@ -93,8 +108,28 @@ func readyToTidy(t *tree, env string) error {
 	_, bad := placedMembers(t, envs)
 
 	return allClear(t, env, bad, []func(*tree, string) ([]string, error){
-		releasedProblems, identityValueProblems, bootstrapProblems, importProblems, instanceProblems, branchMarkProblems, reviewerProblems, countedProblems,
+		releasedProblems, identityValueProblems, bootstrapProblems, importProblems, closedImportProblems, instanceProblems, branchMarkProblems, reviewerProblems, countedProblems,
 	})
+}
+
+// closedImportProblems は、env の identity root に取り込みの切り替えが在り、戻してあることを確かめます。[importProblems] は、在るものしか
+// 見ません。
+func closedImportProblems(t *tree, env string) ([]string, error) {
+	file := identityRoot(env) + "imports.tf"
+	if !t.has(file) {
+		return []string{file + " がありません"}, nil
+	}
+
+	src, err := t.read(file)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := setDefault(src, importSwitch, cty.False, "true"); err != nil {
+		return []string{fmt.Sprintf("%s の variable %s の default が false ではありません%s", file, importSwitch, stageFourFirst)}, nil //nolint:nilerr // 所見に替える
+	}
+
+	return nil, nil
 }
 
 // releasedProblems は、管理アカウントの identity root に、env を手放す removed の組と provider だけが、1つずつ在ることを確かめます。
@@ -105,6 +140,13 @@ func releasedProblems(t *tree, env string) ([]string, error) {
 		left := leftover(b)
 		if b.Type == "removed" {
 			left += " " + releasedModule(b)
+			if !keepsResources(b) {
+				left += "（destroy が false でない）"
+			}
+		}
+
+		if left != "" && b.Type == "provider" && slices.ContainsFunc(b.Body.Blocks, func(in *hclsyntax.Block) bool { return in.Type == "assume_role" }) {
+			left += "（role を引き受けたまま）"
 		}
 
 		if left != "" {
@@ -155,6 +197,22 @@ func releasedModule(b *hclsyntax.Block) string {
 	}
 
 	return "module." + name.Name
+}
+
+// keepsResources は、removed block の b が、実体を消さないこと（lifecycle の destroy が字面の false）を返します。
+func keepsResources(b *hclsyntax.Block) bool {
+	if len(b.Body.Blocks) != 1 || b.Body.Blocks[0].Type != "lifecycle" {
+		return false
+	}
+
+	a := b.Body.Blocks[0].Body.Attributes["destroy"]
+	if a == nil {
+		return false
+	}
+
+	v, diags := a.Expr.Value(nil)
+
+	return !diags.HasErrors() && v.RawEquals(cty.False)
 }
 
 // removedBlocks は、段4 が main.tf に置いた、env の構成物を手放す block です。
@@ -210,9 +268,7 @@ func dropAllowances(src, env string) (string, error) {
 	}
 
 	if slices.ContainsFunc(kids, func(k span) bool { return k.key == realPlanRoot }) {
-		var n int
-
-		src, n, err = dropChildren(src, func(_, row string) (bool, error) { return releases(row, env) }, append(slices.Clone(where), realPlanRoot)...)
+		src, _, err = dropChildren(src, func(_, row string) (bool, error) { return releases(row, env) }, append(slices.Clone(where), realPlanRoot)...)
 		if err != nil {
 			return "", err
 		}
@@ -222,8 +278,8 @@ func dropAllowances(src, env string) (string, error) {
 			return "", err
 		}
 
-		// 空の配列を残すと、段4 の前の木に戻らない。
-		if n != 0 && len(left) == 0 {
+		// 空の配列を残すと、段4 の前の木に戻らない。当て終えた許可が先に消えた木でも、同じ。
+		if len(left) == 0 {
 			if src, _, err = dropChildren(src, func(key, _ string) (bool, error) { return key == realPlanRoot, nil }, where...); err != nil {
 				return "", err
 			}
@@ -260,6 +316,31 @@ func closes(_, row string) (bool, error) {
 	}
 
 	return e.Statement != "" && closingStatements[e.Policy] == e.Statement, nil
+}
+
+// trustedService は、払い出しが完成の木から戻す、サービスの基盤の側の値の字面です。完成の木を配った側のリポジトリが入っていることがある。
+func trustedService(t *tree, complete, env string) (string, error) {
+	src, err := completeFile(t, complete, identityRoot(env)+rootMain)
+	if err != nil {
+		return "", err
+	}
+
+	r, err := readSource(src)
+	if err != nil {
+		return "", err
+	}
+
+	b, err := r.module(deploymentIdentity)
+	if err != nil {
+		return "", err
+	}
+
+	service := r.attr(b.Body, "service")
+	if service == "" {
+		return "", xerrors.Wrapf(errShape, "完成の木の %s%s の module.%s に service がありません", identityRoot(env), rootMain, deploymentIdentity)
+	}
+
+	return service, nil
 }
 
 // provisionRoot は、env の identity root の払い出しを、完成の木の形で始めます。

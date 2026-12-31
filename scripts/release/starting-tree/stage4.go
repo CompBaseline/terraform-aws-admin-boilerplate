@@ -131,8 +131,8 @@ func importedProblems(t *tree, env string) ([]string, error) {
 		return nil, err
 	}
 
-	bad = slices.DeleteFunc(bad, func(s string) bool { return strings.HasPrefix(s, identityRoot(env)) })
 	file := identityRoot(env) + "imports.tf"
+	bad = slices.DeleteFunc(bad, func(s string) bool { return strings.HasPrefix(s, file+" ") })
 
 	src, err := t.read(file)
 	if err != nil {
@@ -356,6 +356,11 @@ func allowForget(src, expected, env string) (string, error) {
 			continue
 		}
 
+		// 一時の module の外の resource は、管理アカウント自身のもの。手放す許可を書くと、消えても Policy が止めない。
+		if !slices.ContainsFunc(temporaryModules(env), func(m string) bool { return strings.HasPrefix(address, m+".") }) {
+			return "", xerrors.Wrapf(errShape, "%s の %s は、%s の一時の module の外に在ります", bootstrappingPlanFile, address, env)
+		}
+
 		row, err := jsonRow([][2]any{{"address", address}, {"actions", []string{"forget"}}, {"reason", releaseReason(env)}})
 		if err != nil {
 			return "", err
@@ -437,9 +442,17 @@ func restoreLine(src, complete, line string) (string, error) {
 		return "", xerrors.Wrapf(errShape, "戻す行 %q が、完成の木に %d 個か、いまの木に既に在ります", line, n)
 	}
 
-	for _, before := range slices.Backward(all[:slices.Index(all, line)]) {
+	at := slices.Index(all, line)
+
+	for _, before := range slices.Backward(all[:at]) {
 		if before != "" && count(have, before) == 1 {
 			return strings.Join(slices.Insert(have, slices.Index(have, before)+1, line), "\n"), nil
+		}
+	}
+
+	for _, after := range all[at+1:] {
+		if after != "" && count(have, after) == 1 {
+			return strings.Join(slices.Insert(have, slices.Index(have, after), line), "\n"), nil
 		}
 	}
 

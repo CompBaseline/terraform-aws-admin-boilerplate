@@ -111,7 +111,9 @@ func Test_tidyAccount(t *testing.T) {
 		require.NoError(t, run(tidyArgs("prd", "-confirmed"), root, runGit(root), &out))
 		assert.NotContains(t, readFile(t, root, policyDeclFile), "DenyUnusedRegions")
 		assert.Contains(t, lastLine(out.String()), "残りの段: 運用の台帳")
-		assert.Contains(t, readFile(t, root, "env/prd/identity/"+rootMain), "provision_service = true")
+
+		main := "env/prd/identity/" + rootMain
+		assert.Equal(t, strings.Count(tidyFiles()[main], "provision_service = true"), strings.Count(readFile(t, root, main), "provision_service = true"))
 	})
 
 	t.Run("確かめた印が無ければ、確かめることを並べて errUnconfirmed", func(t *testing.T) {
@@ -123,6 +125,7 @@ func Test_tidyAccount(t *testing.T) {
 		require.ErrorIs(t, run(tidyArgs("dev"), root, runGit(root), &out), errUnconfirmed)
 		assert.Contains(t, out.String(), "段4 の変更を admin へ昇格")
 		assert.Contains(t, out.String(), "その後に develop へ昇格")
+		assert.Contains(t, out.String(), "service = { state_keys = local.service_state_keys }")
 		assert.Empty(t, changedFiles(t, root))
 	})
 
@@ -228,7 +231,8 @@ func Test_releasedProblems(t *testing.T) {
 	t.Parallel()
 
 	const (
-		pair     = "removed {\n  from = module.state_backend_dev\n}\nremoved {\n  from = module.deployment_identity_dev\n}\n"
+		keep     = "  lifecycle {\n    destroy = false\n  }\n"
+		pair     = "removed {\n  from = module.state_backend_dev\n" + keep + "}\nremoved {\n  from = module.deployment_identity_dev\n" + keep + "}\n"
 		provider = "provider \"aws\" {\n  alias = \"dev\"\n}\n"
 	)
 
@@ -236,12 +240,14 @@ func Test_releasedProblems(t *testing.T) {
 		src  string
 		want []string
 	}{
-		"組と provider だけ":   {pair + provider, nil},
-		"1つも無い":            {"", []string{"provider の alias dev", "removed module.state_backend_dev", "removed module.deployment_identity_dev"}},
-		"片方が2つ":            {pair + "removed {\n  from = module.state_backend_dev\n}\n" + provider, []string{"module.state_backend_dev が 2 個"}},
-		"ほかの env の module": {pair + provider + "removed {\n  from = module.state_backend_stg\n}\n", []string{"手放すものでない removed module.state_backend_stg"}},
-		"読めない from":        {pair + provider + "removed {\n  from = aws_s3_bucket.x\n}\n", []string{"手放すものでない removed "}},
-		"一時の module が残る":   {pair + provider + "module \"state_backend_dev\" {}\n", []string{"手放すものでない module.state_backend_dev"}},
+		"組と provider だけ":       {pair + provider, nil},
+		"1つも無い":                {"", []string{"provider の alias dev", "removed module.state_backend_dev", "removed module.deployment_identity_dev"}},
+		"片方が2つ":                {pair + "removed {\n  from = module.state_backend_dev\n" + keep + "}\n" + provider, []string{"module.state_backend_dev が 2 個"}},
+		"ほかの env の module":     {pair + provider + "removed {\n  from = module.state_backend_stg\n" + keep + "}\n", []string{"手放すものでない removed module.state_backend_stg"}},
+		"読めない from":            {pair + provider + "removed {\n  from = aws_s3_bucket.x\n" + keep + "}\n", []string{"手放すものでない removed "}},
+		"実体を消す removed":        {strings.Replace(pair, "= false", "= true", 1) + provider, []string{"removed module.state_backend_dev が 0 個", "destroy が false でない"}},
+		"role を引き受ける provider": {pair + "provider \"aws\" {\n  alias = \"dev\"\n  assume_role {}\n}\n", []string{"provider の alias dev が 0 個", "role を引き受けたまま"}},
+		"一時の module が残る":       {pair + provider + "module \"state_backend_dev\" {}\n", []string{"手放すものでない module.state_backend_dev"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -340,6 +346,55 @@ func Test_tidyDeclaration(t *testing.T) {
 	})
 }
 
+func Test_keepsResources(t *testing.T) {
+	t.Parallel()
+
+	for inner, want := range map[string]bool{
+		"lifecycle {\n    destroy = false\n  }\n": true,
+		"lifecycle {\n    destroy = true\n  }\n":  false,
+		"lifecycle {\n    destroy = var.x\n  }\n": false,
+		"lifecycle {}\n":                         false,
+		"":                                       false,
+		"provisioner \"x\" {}\n  lifecycle {}\n": false,
+	} {
+		body, err := parseHCL("removed {\n  from = module.a\n  " + inner + "}\n")
+		require.NoError(t, err)
+		assert.Equal(t, want, keepsResources(body.Blocks[0]), inner)
+	}
+}
+
+func Test_closedImportProblems(t *testing.T) {
+	t.Parallel()
+
+	const file = "env/dev/identity/imports.tf"
+
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"戻してある":          {map[string]string{file: "variable \"import_bootstrap\" {\n  default = false\n}\n"}, ""},
+		"戻していない":         {map[string]string{file: "variable \"import_bootstrap\" {\n  default = true\n}\n"}, "false ではありません"},
+		"切り替えが無い":        {map[string]string{file: "locals {}\n"}, "false ではありません"},
+		"imports.tf が無い": {map[string]string{"a": ""}, "がありません"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := closedImportProblems(opened(t, c.files), "dev")
+			require.NoError(t, err)
+
+			if c.want == "" {
+				assert.Empty(t, got)
+
+				return
+			}
+
+			require.Len(t, got, 1)
+			assert.Contains(t, got[0], c.want)
+		})
+	}
+}
+
 func Test_dropAllowances(t *testing.T) {
 	t.Parallel()
 
@@ -354,11 +409,11 @@ func Test_dropAllowances(t *testing.T) {
 	row := func(module string) string { return `{"address": "module.` + module + `.aws_s3_bucket.b"}` }
 
 	for name, c := range map[string]struct{ env, src, want string }{
-		"env の行だけなら、鍵ごと消す":    {"dev", decl(`"admin-identity": [`+row("state_backend_dev")+`, `+row("deployment_identity_dev")+`]`, ""), decl("", "")},
-		"ほかの行は残す":             {"dev", decl(`"x": [], "admin-identity": [`+row("state_backend")+`, `+row("state_backend_dev")+`]`, ""), decl(`"x": [], "admin-identity": [`+row("state_backend")+`]`, "")},
-		"元から空の鍵は残す":           {"dev", decl(`"admin-identity": []`, ""), decl(`"admin-identity": []`, "")},
-		"prd は、閉じる文だけを消す":     {"prd", decl("", closing+", "+other), decl("", other)},
-		"prd でなければ、文の宣言を変えない": {"dev", decl("", closing), decl("", closing)},
+		"env の行だけなら、鍵ごと消す":     {"dev", decl(`"admin-identity": [`+row("state_backend_dev")+`, `+row("deployment_identity_dev")+`]`, ""), decl("", "")},
+		"ほかの行は残す":              {"dev", decl(`"x": [], "admin-identity": [`+row("state_backend")+`, `+row("state_backend_dev")+`]`, ""), decl(`"x": [], "admin-identity": [`+row("state_backend")+`]`, "")},
+		"許可が先に消えて空の鍵だけなら、鍵も消す": {"dev", decl(`"admin-identity": []`, ""), decl("", "")},
+		"prd は、閉じる文だけを消す":      {"prd", decl("", closing+", "+other), decl("", other)},
+		"prd でなければ、文の宣言を変えない":  {"dev", decl("", closing), decl("", closing)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -471,4 +526,25 @@ func Test_remainingStages(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, strings.HasPrefix(got, "残りの段: 運用の台帳"))
 	})
+}
+
+func Test_trustedService(t *testing.T) {
+	t.Parallel()
+
+	const file = "env/dev/identity/main.tf"
+
+	of := func(t *testing.T, body string) (string, error) {
+		t.Helper()
+
+		tr := opened(t, map[string]string{file: "module \"deployment_identity\" {\n" + body + "}\n"})
+
+		return trustedService(tr, head(t, tr.root), "dev")
+	}
+
+	got, err := of(t, "  service = { github = { owner = \"o\" } }\n")
+	require.NoError(t, err)
+	assert.Equal(t, `{ github = { owner = "o" } }`, got)
+
+	_, err = of(t, "")
+	require.ErrorIs(t, err, errShape)
 }

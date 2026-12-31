@@ -110,6 +110,21 @@ func Test_closeAccount(t *testing.T) {
 
 			root, complete := closableRepo(t, env, nil)
 
+			protected := 0
+
+			for line := range strings.Lines(readFile(t, root, bootstrappingPlanFile)) {
+				if address, ok := strings.CutPrefix(strings.TrimSpace(line), "add "); ok {
+					kind, err := resourceType(address)
+					require.NoError(t, err)
+
+					if kind == "aws_s3_bucket" || kind == "aws_kms_key" {
+						protected++
+					}
+				}
+			}
+
+			require.NotZero(t, protected)
+
 			var out bytes.Buffer
 			require.NoError(t, run(closeArgs(env, complete, "-confirmed"), root, runGit(root), &out))
 
@@ -126,7 +141,10 @@ func Test_closeAccount(t *testing.T) {
 			left, err := leftovers(tr, "")
 			require.NoError(t, err)
 
-			left = slices.DeleteFunc(left, func(s string) bool { return strings.Contains(s, "stateful_protection.allow") })
+			allowed := func(s string) bool { return strings.Contains(s, "stateful_protection.allow") }
+			assert.Equal(t, protected, len(left)-len(slices.DeleteFunc(slices.Clone(left), allowed)))
+
+			left = slices.DeleteFunc(left, allowed)
 			want := []string{"removed", "removed", "provider の alias " + env}
 
 			if env == promotionEnv {
@@ -440,7 +458,7 @@ func Test_releasePolicy(t *testing.T) {
 	t.Run("prd は、予告の例外も足す", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := releasePolicy(src, expected, "prd", 12)
+		got, err := releasePolicy(src, strings.ReplaceAll(expected, "_dev.", "_prd."), "prd", 12)
 		require.NoError(t, err)
 		assert.Equal(t, 2, strings.Count(got, `"issue": 12`))
 	})
@@ -507,7 +525,7 @@ func Test_allowForget(t *testing.T) {
 		assert.Equal(t, map[string][]row{"env-admin": {{Address: "y"}}, realPlanRoot: append([]row{{Address: "x"}}, want...)}, rows(t, got))
 	})
 
-	for name, lines := range map[string]string{"保護の対象が1つも無い": "add module.a.aws_kms_alias.this\n", "アドレスを読めない": "add module.\n"} {
+	for name, lines := range map[string]string{"保護の対象が1つも無い": "add module.a.aws_kms_alias.this\n", "アドレスを読めない": "add module.\n", "管理アカウント自身のものが混ざる": expected + "add module.state_backend.aws_s3_bucket.this\n", "ほかの env のものが混ざる": expected + "add module.state_backend_stg.aws_s3_bucket.this\n"} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()
 			_, err := allowForget(decl(`{}`), lines, "dev")
@@ -576,6 +594,7 @@ func Test_restoreLine(t *testing.T) {
 	for name, c := range map[string]struct{ src, line, want string }{
 		"直前の行の後へ戻す":            {"# 頭\n\na\nc\n", "b", complete},
 		"直前の行も無ければ、その前の行の後へ戻す": {"# 頭\n\na\n", "c", "# 頭\n\na\nc\n"},
+		"前の行が1つも無ければ、後の行の前へ戻す": {"b\nc\n", "a", "a\nb\nc\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -589,7 +608,7 @@ func Test_restoreLine(t *testing.T) {
 		"既に在る":       {complete, complete, "b"},
 		"完成の木に無い":    {"a\n", complete, "x"},
 		"完成の木に2つ在る":  {"a\n", "a\nb\nb\n", "b"},
-		"前の行が1つも無い":  {"z\n", complete, "b"},
+		"前後の行が1つも無い": {"z\n", complete, "b"},
 		"前の行が2つ在るだけ": {"a\na\n", "a\nb\n", "b"},
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {

@@ -1,7 +1,7 @@
 段4 の前に確かめること:
   1. 段3 の変更を {branch} へ昇格し、2つの root の apply が成功している。その後の plan-{env}-identity が変更なしである
   2. lock の解除を一度試し、その run の URL が手元に在る（docs/setup/member-bootstrap.md の 3.3 の5）
-  3. {env} のアカウントの、使うリージョンの default VPC を消した（同じ 3.3 の6）
+  3. {env} のアカウントの、既定で有効な全リージョンの default VPC を消した（同じ 3.3 の6）
   4. {env} の identity root に、まだ {branch} へ昇格していない変更が無い
   5. 立ち上げ中の承認者を外す前に、ADR-0603 決定49 の条件を確かめた
 2・5 と、閉じた後に OrganizationAccountAccessRole が拒まれること（同じ 3.4 の4）は、CI が見ません

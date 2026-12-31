@@ -79,7 +79,8 @@ func (d *declarations) targets(env string) {
 	upper := strings.ToUpper(strings.ReplaceAll(env, "-", "_"))
 	fmt.Fprintf(&d.makes, "POLICY_NAMESPACES_%s_IDENTITY := plan.a\nPOLICY_NAMESPACES_%s_WORKLOAD := plan.b\n\n", upper, upper)
 
-	for kind, perRoot := range makeKinds {
+	for _, kind := range slices.Sorted(maps.Keys(makeKinds)) {
+		perRoot := makeKinds[kind]
 		names := []string{env}
 		if perRoot {
 			names = []string{env + "-identity", env + "-workload"}
