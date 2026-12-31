@@ -623,7 +623,6 @@ push から取り直しの run が作られるまで以前の成功が数えら�
   外してよい印の有無、2分の境界、合格の直前の head と base の変化（base を変えて戻した場合を含む）、base の変更が履歴に出るまでの待ちと5分の境界、同じ workflow の複数の run と試行（最も新しい run の最新の試行を使う）、rate limit の待ちを確かめる。
   runs の API と時計は差し替える
 - Static Analysis（make check-triggers-check）: 各検査の workflow の起動条件と run の題が、宣言から生成したものと一致すること
-- Static Analysis（make check-paths-lint）: 入力を宣言した検査について、どの入力も paths が覆い、paths に当たる追跡ファイルに入力でないものが無いこと（決定17）
 - Static Analysis（make repo-settings-check）: 各 ruleset の対象が宣言から生成されていること。線の接頭辞ごとと、
   デプロイブランチごとに ruleset がちょうど1つあり、すべての ruleset の対象を合わせると保護対象の全集合であること。
   各 ruleset の required が生成した一覧であること。どの ruleset も、決定21–26 の規則と required status check を持ち、

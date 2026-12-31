@@ -616,7 +616,6 @@ The shared rules are written once, and the number of rulesets is small. But rela
   the 2-minute boundary, a change of the head or the base right before passing (including a base changed and changed back), the wait until the change of the base appears in the history and its 5-minute boundary, several runs and attempts of the same workflow (the latest attempt of the newest run is used), and the wait on the rate limit.
   The runs API and the clock are replaced
 - Static Analysis (make check-triggers-check): the trigger conditions and the run title of each check's workflow match those generated from the declaration
-- Static Analysis (make check-paths-lint): for the checks whose inputs are declared, every input is covered by the paths, and no tracked file matched by the paths is outside the inputs (decision 17)
 - Static Analysis (make repo-settings-check): the target of each ruleset is generated from the declaration. For each line prefix and each deployment branch
   there is exactly one ruleset, and the targets of all rulesets together are the whole set of protected targets. The contexts each ruleset
   requires are the generated list. Every ruleset holds the rules of decisions 21–26 and the required status checks, writes an empty exclusion
