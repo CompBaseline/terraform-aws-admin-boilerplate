@@ -265,7 +265,7 @@ The target itself disappears in that commit, because the language is chosen once
 | `starting-tree-placed` | [CI] 完成の木から、メンバーの環境（KEEP=&lt;env,...&gt;。空なら無し）を置き終えた途中の木を作って、生成物を作り直す。段の検査の入力に使う |
 | `starting-tree-regenerate` | [CI] 開始の木と途中の木の生成物を作り直す |
 | `starting-tree-rows` | [CI] 起動の種類（EVENT=&lt;pull_request\|workflow_dispatch&gt;）で走る、段の木の検査の行を GITHUB_OUTPUT の行の形で出す |
-| `starting-tree-stage` | [CI] 木の段（complete・partial・starting）を GITHUB_OUTPUT の行の形で出す |
+| `starting-tree-stage` | [CI] 木の段（complete・partial・starting・recovering）を GITHUB_OUTPUT の行の形で出す |
 | `tag-line-resume` | 公開したタグの次の線の欠けた段を足す (VERSION=vX.Y.Z NEXT=patch\|minor\|major。タグは打ち直さない) |
 | `tag-major` | 必須の検査の記録が達成ならリリースタグ(vX+1.0.0)を作成し、次の線を切る (NEXT=patch\|minor\|major\|none) |
 | `tag-minor` | 必須の検査の記録が達成ならリリースタグ(vX.Y+1.0)を作成し、次の線を切る (NEXT=patch\|minor\|major\|none) |

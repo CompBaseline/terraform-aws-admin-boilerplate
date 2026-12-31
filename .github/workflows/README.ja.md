@@ -182,7 +182,8 @@ job `member-declarations` と `member-policy` は、`make setup-member-tree` が
 見ていない行を出す。知らない起動のときと、その4つの行のどれかが無いときは、何も見ずに終わるのではなく落ちる。
 段1 の行は、`log-archive` を開始の木で、`security` を監査の配線 `config` の後で、`prd` を先の4つの env を置き終えた木で見る。それぞれ `make starting-tree-placed` で入力の木を作り、
 runner の中だけで commit し、変わった行が、その env の段1 の行と一字一句同じでなければ落ちる。`member-declarations` は `declarations` と同じ検査と Go のテストを走らせ、`member-policy` は
-`env/admin/identity` の `terraform validate`・`terraform test`・plan の期待値との照合と、置き終えたすべての identity root と、`conftest/plan/decl.json` の `env_mock_roots` に在る workload root の plan への Policy の適用を走らせる。
+`env/admin/identity` の `terraform validate`・`terraform test`・TFLint・plan の期待値との照合と、置き終えたすべての identity root と、`conftest/plan/decl.json` の `env_mock_roots` に在る workload root の plan への Policy の適用を走らせる。
+段4 の木では、期待する plan の address から手放しの行を組み、管理アカウントの実 plan に掛けるのと同じ Policy が、それを拒まないことも見る。
 段2 の行は、`log-archive`・`dev`・`prd` に在る。それぞれ、先の env を置き終えた木に、同じ env の段1 の後で作る。段2 を通るどの行でも、変わったファイルと消えた行が、workflow の一覧とちょうど同じでなければ、`member-declarations` が落ちる。足した行は、ほかの検査が見る。
 段3 の行も、同じ3つの env に在る。同じ env の段1 と段2 と、`creating` を外す変更の後で作る。`prd` が `pending_envs` に残ったまま5つの env の root が揃う木は `prd` のものだけで、そうでなければ step が落ちる。段3 を通るどの行でも、`member-declarations` は、木を、完成の木と、段3 の直前の木に照らす（`make starting-tree-compare-placed`）。`member-policy` は、その env の2つの root の `terraform validate`・`terraform test`・TFLint も走らせる。
 段4 の行も、同じ3つの env に在る。一時の module を手放す許可を持つ木は、段4 のものだけのためである。変わったファイルが workflow の一覧と違うか、許可のどれかが、その env の一時の module の `forget` でなければ、`member-declarations` が落ちる。
@@ -194,8 +195,8 @@ Rego のテストは、軽い行と段1 の `log-archive` を除くすべての�
 
 `starting-tree.yaml` は必須にしない（`checks.json` の `required: false`）。最も長い検査を、2つ目の木でもう一度走らせるためである。これで失うものが5つある。
 
-- **Pull Request では、すべての木を見ない。** 段1 から段3 で止めた木の検査だけ、または `security`・`dev`・`stg` だけに出る誤りは、そこでは通る（段ごとに変えるものは、段5 へ進む途中で照らす）。軽い行では、Go のテストか Policy だけが見つける誤りは、すべての行を走らせても通る。この workflow が走った Pull Request を merge する前と、リリースのタグの前に、最後の head で `gh workflow run starting-tree.yaml --ref <branch>` を1回起動し、その run（`event` が `workflow_dispatch` で、`headSha` がその head のもの）が成功するまで先へ進まない。`--ref` はこのリポジトリの ref を名指すので、fork からの Pull Request では、変更を読んだ後に、その head をここへブランチとして push する
-- **運用の台帳の復旧の間は落ちる。** 台帳を鍵の確認前の形へ戻している間（[`ops-ledger.md`](../../docs/setup/ops-ledger.md) の 4）は、開始の木を作れないので、これが走るどの Pull Request でも落ちる。復旧はこれを待たずに merge し、元へ戻した後に走らせる
+- **Pull Request では、すべての木を見ない。** 段1 から段3 で止めた木の検査だけ、または `security`・`dev`・`stg` だけに出る誤りは、そこでは通る（段ごとに変えるものは、段5 へ進む途中で照らす）。軽い行では、Go のテストか Policy だけが見つける誤りは、すべての行を走らせても通る。この workflow が走った Pull Request を merge する前と、リリースのタグの前に、最後の head で `gh workflow run starting-tree.yaml --ref <branch>` を1回起動し、その run（`event` が `workflow_dispatch` で、`headSha` がその head のもの）が成功するまで先へ進まない。`--ref` はこのリポジトリの ref を名指すので、fork からの Pull Request では、変更を読んだ後に、その head をここへブランチとして push する。この条件は、完成の木のものである。開始の木と、立ち上げの途中の木では、木を作って検査する step を飛ばして run が成功するので、成功しても木については何も分からない。そこでは起動せず、Pull Request のほかの検査に頼る
+- **運用の台帳の復旧の間は、何も確かめない。** 台帳を鍵の確認前の形へ戻している間（[`ops-ledger.md`](../../docs/setup/ops-ledger.md) の 4）は、開始の木を作れないので、これと `sample-remove-scan.yaml` の同じ step は、知らせを出して成功し、木を作らない。元へ戻した後に走らせる
 - **merge を止めない。** これが走った Pull Request は、最後の head で完了して成功するまで merge しない。`make ci-verdict` はこれを読まないので、別に見る
 - **`checks.json` の paths でだけ走る。** ユースケースや Policy の変更が開始の木だけを壊しても、その Pull Request では気づけない。`conftest/plan/decl.json` の実物の値を読む Rego のテストも同じで、そこでは通り、次にこれが走ったときに落ちる。段が完成の木から写し、`checks.json` に無いファイル（env ごとの workflow、`admin` と `log-archive` のほかの workload root、`conftest/plan/decl.json`、ruleset、`branches.json`、`environments.json`、`egress.toml`）の変更も同じである。道具の知らない形なら、道具は何も書かずに止まる。ただし ruleset はそのまま写すので、生成物の作り直しで初めて落ちる。`workflow_dispatch` なら、どの ref でも走らせられる
 - **値を入れていない開始の木では、Rego のテストを走らせない。** 走るのは、値を入れた開始の木と、値の無い完成の木である

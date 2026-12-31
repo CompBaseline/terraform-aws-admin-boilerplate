@@ -252,7 +252,7 @@ func TestCheckDenied(t *testing.T) {
 	forgetting := change("aws_x", "module.state_backend_stg.aws_x.y", []string{"forget"}, x, nil)
 	t.Run("removed block が在れば、ほかの変更と一緒の付け直しを、env を名指して通す", func(t *testing.T) {
 		t.Parallel()
-		plan := strings.Replace(string(orgPlan(t, reattach("dev"), forgetting, change("aws_x", "aws_x.y", []string{"update"}, x, x))), "{", `{"output_changes": {"x": {"actions": ["update"]}},`, 1)
+		plan := strings.Replace(string(orgPlan(t, reattach("dev"), attachedTo("stg", "no-op"), forgetting, change("aws_x", "aws_x.y", []string{"update"}, x, x))), "{", `{"output_changes": {"x": {"actions": ["update"]}},`, 1)
 		lines, err := CheckDenied(deniedRepo(removedStg, "dev", "stg"), []byte(plan), deniedDecl())
 		require.NoError(t, err)
 		assert.Equal(t, []string{
@@ -265,6 +265,7 @@ func TestCheckDenied(t *testing.T) {
 		"付け直しが無い":              {forgetting},
 		"付け直しが2つ在る":            {forgetting, reattach("dev"), reattach("dev")},
 		"別のメンバーだけに付ける":         {forgetting, reattach("stg")},
+		"閉じる途中のメンバーに付かないまま":    {forgetting, reattach("dev")},
 		"閉じる途中のメンバーから付けを外す":    {forgetting, reattach("dev"), attachment([]string{"delete"}, ids(policyID, accountID("stg")), nil)},
 		"閉じる途中のメンバーの付けを作り直す":   {forgetting, reattach("dev"), attachedTo("stg", "delete", "create")},
 		"閉じる途中のメンバーの付けを手放す":    {forgetting, reattach("dev"), attachment([]string{"forget"}, ids(policyID, accountID("stg")), nil)},
@@ -285,7 +286,7 @@ func TestCheckDenied(t *testing.T) {
 		t.Parallel()
 		_, err := CheckDenied(deniedRepo(removedStg, "dev", "stg", "prd"), threeMembers(t, reattach("dev"), forgetting), deniedDecl())
 		require.ErrorIs(t, err, ErrDenied)
-		_, err = CheckDenied(deniedRepo(removedStg, "dev", "stg", "prd"), threeMembers(t, reattach("dev"), reattach("prd"), forgetting), deniedDecl())
+		_, err = CheckDenied(deniedRepo(removedStg, "dev", "stg", "prd"), threeMembers(t, reattach("dev"), reattach("prd"), reattach("stg"), forgetting), deniedDecl())
 		require.NoError(t, err)
 	})
 
@@ -328,7 +329,8 @@ func Test_reattachesWhileClosing(t *testing.T) {
 		rows  []map[string]any
 		want  bool
 	}{
-		"removed block と付け直し": {removedStg, []map[string]any{create}, true},
+		"閉じる途中のメンバーの付けが無いまま":  {removedStg, []map[string]any{create}, false},
+		"閉じる途中のメンバーにも付ける":     {removedStg, []map[string]any{create, attachment([]string{"create"}, nil, ids(policyID, accountID("stg")))}, true},
 		"removed block が無い":   {"", []map[string]any{create}, false},
 		"一時の module だけが在る":    {tempStg, []map[string]any{create}, false},
 		"付け直しが無い":             {removedStg, nil, false},

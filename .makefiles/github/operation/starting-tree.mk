@@ -70,7 +70,7 @@ starting-tree-compare-placed: export STARTING_TREE_BEFORE = $(call literal_value
 starting-tree-compare-placed:
 	@$(call RUN_SCRIPT,release/starting-tree-check,"$$@") starting-tree-check placed -env "$$STARTING_TREE_ENV" -base "$$STARTING_TREE_BASE" -before "$$STARTING_TREE_BEFORE"
 
-.PHONY: starting-tree-stage ## [CI] 木の段（complete・partial・starting）を GITHUB_OUTPUT の行の形で出す
+.PHONY: starting-tree-stage ## [CI] 木の段（complete・partial・starting・recovering）を GITHUB_OUTPUT の行の形で出す
 starting-tree-stage:
 	@$(call RUN_SCRIPT,release/starting-tree-check,stage)
 

@@ -34,7 +34,6 @@ import (
 	"time"
 
 	"scripts/lib/gitenv"
-	"scripts/lib/gittree"
 	"scripts/lib/pendingenvs"
 	"scripts/lib/workdir"
 	"scripts/lib/xerrors"
@@ -185,7 +184,7 @@ func runCheck(root, base string, exe runner, w io.Writer) error {
 		return err
 	}
 
-	if err := checkMove(root, base, audit, kind, exe, w); err != nil {
+	if err := checkMove(root, base, before[recordFile], audit, kind, exe, w); err != nil {
 		return err
 	}
 
@@ -261,9 +260,9 @@ func stagesOf(t tree, kind stageKind) ([]string, []string) {
 	return memberFindings(t)
 }
 
-// checkMove は、base の木から、いまの木の監査の配線 after への移りを確かめます。base が無ければ飛ばし、それを出力で述べます。base の commit を
+// checkMove は、base の木から、いまの木の監査の配線 after と記録 record への移りを確かめます。base が無ければ飛ばし、それを出力で述べます。base の commit を
 // 読めなければ誤りです。base の木がどの段でもなければ、それを直す変更を止めないよう、比べません。
-func checkMove(root, base string, after auditState, kind stageKind, exe runner, w io.Writer) error {
+func checkMove(root, base, record string, after auditState, kind stageKind, exe runner, w io.Writer) error {
 	if base == "" {
 		_, _ = fmt.Fprintln(w, "ℹ️ 前の木を渡されていないので、監査の配線の段の移りは見ていません")
 
@@ -281,16 +280,17 @@ func checkMove(root, base string, after auditState, kind stageKind, exe runner, 
 		return err
 	}
 
-	stages, _ := stagesOf(src, was)
+	rewritten := recordMoves(src[recordFile], record, kind == stageStarting)
+	stages, bad := stagesOf(src, was)
 
-	before, bad := auditFindings(src, stages)
-	if len(bad) != 0 {
-		_, _ = fmt.Fprintln(w, "⚠️ 前の木の監査の配線がどの段の形でもないので、段の移りは見ていません")
+	before, more := auditFindings(src, stages)
+	if len(bad)+len(more) != 0 {
+		_, _ = fmt.Fprintln(w, "⚠️ 前の木の env か監査の配線がどの段の形でもないので、段の移りは見ていません")
 
-		return nil
+		return verdict(rewritten)
 	}
 
-	return verdict(moveFindings(before, after, kind == stageStarting))
+	return verdict(append(rewritten, moveFindings(before, after, kind == stageStarting)...))
 }
 
 // writeIndex は、root の git の index の木を dir へ書き出します。作業ツリーの書きかけは読みません。
@@ -301,6 +301,20 @@ func writeIndex(root, dir string, exe runner) error {
 
 	return nil
 }
+
+// writeCommit は、commit の木を dir へ書き出します。writeIndex と同じ形で読めるよう、root の index でなく、新しい index のファイルを通します。
+func writeCommit(root, commit, index, dir string, exe runner) error {
+	for _, args := range [][]string{{"read-tree", commit}, {"checkout-index", "--all", "--prefix=" + dir + "/"}} {
+		if _, err := exe(root, "env", append([]string{"GIT_INDEX_FILE=" + index, "git"}, args...)...); err != nil {
+			return xerrors.Join(errRead, err)
+		}
+	}
+
+	return nil
+}
+
+// stageRecovering は、運用の台帳を鍵の確認前へ戻した完成の木を、stage が呼ぶ名前です。開始の木を作れるのは、鍵を確かめ終えた形からだけ。
+const stageRecovering = "recovering"
 
 var stageNames = map[stageKind]string{stageComplete: "complete", stagePartial: "partial", stageStarting: "starting"}
 
@@ -321,7 +335,21 @@ func runStage(root string, exe runner, w io.Writer) error {
 		return err
 	}
 
-	_, _ = fmt.Fprintf(w, "stage=%s\n", stageNames[kind])
+	name := stageNames[kind]
+
+	if kind == stageComplete {
+		t, err := readTree(dir)
+		if err != nil {
+			return err
+		}
+
+		// 台帳を読めない木は、check が落とす。
+		if form, _ := ledgerOf(t, true); form == ledgerPlaced {
+			name = stageRecovering
+		}
+	}
+
+	_, _ = fmt.Fprintf(w, "stage=%s\n", name)
 
 	return nil
 }
@@ -381,24 +409,23 @@ func loadStage(root, commit string, want stageKind, exe runner) (tree, error) {
 
 // loadTree は、commit の木（空なら index の木）を写しに書き出して読み、段を決めます。
 func loadTree(root, commit string, exe runner) (tree, stageKind, error) {
-	dir, cleanup, err := workdir.Temp("", workPrefix)
+	work, cleanup, err := workdir.Temp("", workPrefix)
 	if err != nil {
 		return nil, "", xerrors.Join(errRead, err)
 	}
 
 	defer cleanup()
 
+	dir := filepath.Join(work, "tree")
+
 	if commit == "" {
 		err = writeIndex(root, dir, exe)
 	} else {
-		var tar string
-		if tar, err = exe(root, "git", "archive", "--format=tar", commit); err == nil {
-			err = gittree.Untar([]byte(tar), dir)
-		}
+		err = writeCommit(root, commit, filepath.Join(work, "index"), dir, exe)
 	}
 
 	if err != nil {
-		return nil, "", xerrors.Join(errRead, err)
+		return nil, "", err
 	}
 
 	kind, _, err := stage(dir)
