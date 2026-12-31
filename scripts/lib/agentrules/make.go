@@ -815,6 +815,7 @@ var makeRules = []MakeRule{
 	{Target: "setup-audit-evidence-config-replication-retry", Claude: None, Confirm: true, Entry: "audit-config-replication-retry", Args: ``, Reason: confirmOnTerminal},
 	{Target: "setup-audit-evidence-guardduty-replication-backfill", Claude: None, Confirm: true, Entry: "audit-guardduty-replication-backfill", Args: ` -usecase "$(SETUP_AUDIT_ROOT)"`, Reason: confirmOnTerminal},
 	{Target: "setup-audit-evidence-guardduty-replication-retry", Claude: None, Confirm: true, Entry: "audit-guardduty-replication-retry", Args: ` -usecase "$(SETUP_AUDIT_ROOT)"`, Reason: confirmOnTerminal},
+	{Target: "setup-audit-tree", Claude: None, Reason: "作業ツリーの中の変更（追跡しているファイルと、足すファイル）だけで、commit せず、git で戻せる。作業ツリーに変更か追跡していないファイルが在れば始めない"},
 	{Target: "setup-aws-login", Claude: None, Reason: "手元の SSO の session を作るだけで、実環境とリポジトリを変えない"},
 	{Target: "setup-bootstrap-admin-identity-init", Claude: Ask},
 	{Target: "setup-bootstrap-admin-identity-plan", Claude: None, Reason: "lock を取らずに plan し、出力を tmp/plan/ に残す。prerequisite の setup-bootstrap-admin-identity-init が ask なので、判定は ask になる"},
