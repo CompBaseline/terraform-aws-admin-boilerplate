@@ -264,10 +264,12 @@ func (g auditGroup) hint() string {
 
 // auditProblems は、env を足す前に済ませる監査の段が、木に在ることを確かめます。
 func auditProblems(t *tree, env string) ([]string, error) {
-	switch env {
-	case cientry.LedgerEnv:
+	switch {
+	case env == cientry.LedgerEnv:
 		return nil, nil
-	case securityEnv:
+	case !t.has(ledgerMain):
+		return []string{ledgerMain + " がありません"}, nil
+	case env == securityEnv:
 		return heldProblems(t, []auditGroup{readerGroup, ledgerGroup}, true)
 	default:
 		return heldProblems(t, []auditGroup{ledgerGroup}, true)
@@ -568,15 +570,7 @@ func restoreBaselineClass(src, complete string) (string, error) {
 			continue
 		}
 
-		// 開始の木の後に人が変えた宛先は、残す。
-		classes := slices.DeleteFunc(slices.Clone(all), func(c string) bool { return c != baselineClass && !slices.Contains(now, c) })
-		for _, c := range now {
-			if !slices.Contains(classes, c) {
-				classes = append(classes, c)
-			}
-		}
-
-		if err := parts[at].setList("classes", classes); err != nil {
+		if err := parts[at].setList("classes", withBaseline(now, all)); err != nil {
 			return "", err
 		}
 
@@ -588,4 +582,17 @@ func restoreBaselineClass(src, complete string) (string, error) {
 	}
 
 	return joinParts(head, parts), nil
+}
+
+// withBaseline は、宛先のクラス now に baselineClass を、完成の木 all の並びで足します。開始の木の後に人が変えた宛先は、残します。
+func withBaseline(now, all []string) []string {
+	out := slices.DeleteFunc(slices.Clone(all), func(c string) bool { return c != baselineClass && !slices.Contains(now, c) })
+
+	for _, c := range now {
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+
+	return out
 }

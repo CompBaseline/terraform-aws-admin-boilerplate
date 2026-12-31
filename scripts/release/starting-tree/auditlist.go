@@ -15,10 +15,11 @@ const (
 	ledgerTests        = ledgerWorkload + "tests/"
 	ledgerWiring       = ledgerTests + "wiring.tftest.hcl"
 	ledgerPolicyInput  = ledgerTests + "policy-input.tftest.hcl"
+	ledgerIdentityTest = ledgerWorkload + "identity/" + rootImportsTest
 	ledgerWorkloadName = "log-archive-workload"
 )
 
-// auditCut は、log-archive の workload root のファイルの、外して戻すかたまり1つです。
+// auditCut は、log-archive の workload root か、それを読むテストのファイルの、外して戻すかたまり1つです。
 type auditCut struct {
 	file string
 	path []string
@@ -34,6 +35,8 @@ type auditGroup struct {
 	module string
 	// mark は、外している間だけ Policy の宣言に在る印を、入れるか（on）外すかします。無ければ nil。
 	mark func(src string, on bool) (string, error)
+	// usecase は、外している間はどの env も呼ばない usecase です。空なら、必須の検査の宣言は変えない。
+	usecase string
 }
 
 // 外すもののすべて。withholdAudit と restoreAudit の両方が、これだけを読みます。
@@ -49,6 +52,8 @@ var (
 			{ledgerWiring, []string{"run guardduty_finding_accounts_are_shared_accounts_without_retired"}},
 			{ledgerWiring, []string{"run guardduty_writer_reaches_audit_evidence"}},
 			{ledgerPolicyInput, []string{"override_resource module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this"}},
+			// workload root の受けの字面を、identity root のものと照らす。
+			{ledgerIdentityTest, []string{"run guardduty_finding_accounts_match_workload_root", "assert local.guardduty_finding_account_ids"}},
 		},
 		module: "module.audit_evidence.module.guardduty_landing[0]",
 	}
@@ -79,9 +84,10 @@ var (
 			{ledgerTests + "boundary_match.tftest.hcl", []string{ledgerOverride}},
 			{ledgerTests + "account_baseline_wiring.tftest.hcl", []string{ledgerOverride}},
 		},
-		files:  []string{ledgerTests + "ops_ledger_wiring.tftest.hcl"},
-		module: "module.ops_ledger",
-		mark:   markUnplaced,
+		files:   []string{ledgerTests + "ops_ledger_wiring.tftest.hcl"},
+		module:  "module.ops_ledger",
+		mark:    markUnplaced,
+		usecase: "ops-ledger",
 	}
 
 	auditGroups = []auditGroup{findingGroup, readerGroup, ledgerGroup}
@@ -163,10 +169,19 @@ func (g auditGroup) withholdFile(file, src string) (string, error) {
 		}
 	}
 
-	if file != policyDeclFile {
-		return src, nil
+	if file == releaseChecksFile {
+		return excludeUsecase(src, g.usecase)
 	}
 
+	if file == policyDeclFile {
+		return g.withholdPolicy(src)
+	}
+
+	return src, nil
+}
+
+// withholdPolicy は、Policy の宣言 src から g の行を外し、外している間の印を入れます。
+func (g auditGroup) withholdPolicy(src string) (string, error) {
 	if g.module != "" {
 		targets, err := g.policyTargets(src)
 		if err != nil {
@@ -201,10 +216,19 @@ func (g auditGroup) restoreFile(file, src, complete string) (string, error) {
 		}
 	}
 
-	if file != policyDeclFile {
-		return src, nil
+	if file == releaseChecksFile {
+		return includeUsecase(src, complete, g.usecase)
 	}
 
+	if file == policyDeclFile {
+		return g.restorePolicy(src, complete)
+	}
+
+	return src, nil
+}
+
+// restorePolicy は、Policy の宣言 src へ g の行を complete の字面のまま戻し、印を外します。
+func (g auditGroup) restorePolicy(src, complete string) (string, error) {
 	if g.module != "" {
 		targets, err := g.policyTargets(complete)
 		if err != nil {
@@ -229,7 +253,7 @@ func (g auditGroup) torn(t *tree, there bool) ([]string, error) {
 
 	flag := func(file string, has bool) {
 		if has != there {
-			bad = append(bad, fmt.Sprintf("%s の、%sの分が、%s と食い違っています", file, g.name, ledgerMain))
+			bad = append(bad, g.differs(file))
 		}
 	}
 
@@ -262,6 +286,15 @@ func (g auditGroup) torn(t *tree, there bool) ([]string, error) {
 		flag(file, t.has(file))
 	}
 
+	decls, err := g.tornDecls(t, there)
+
+	return slices.Compact(append(bad, decls...)), err
+}
+
+// tornDecls は、宣言のうち、g の分が there と食い違うものを名指します。
+func (g auditGroup) tornDecls(t *tree, there bool) ([]string, error) {
+	var bad []string
+
 	src, err := t.read(policyDeclFile)
 	if err != nil {
 		return nil, err
@@ -273,16 +306,40 @@ func (g auditGroup) torn(t *tree, there bool) ([]string, error) {
 			return nil, err
 		}
 
-		flag(policyDeclFile, len(targets) != 0)
+		if (len(targets) != 0) != there {
+			bad = append(bad, g.differs(policyDeclFile))
+		}
 	}
 
 	if g.mark != nil {
 		// 替え方は、替える前の形にだけ当たる。完成の形でも、外した形でもない値は、どちらも当たらない。
-		_, err := g.mark(src, there)
-		flag(policyDeclFile, (err == nil) == there)
+		if _, err := g.mark(src, there); err != nil {
+			bad = append(bad, g.differs(policyDeclFile))
+		}
 	}
 
-	return slices.Compact(bad), nil
+	if g.usecase != "" {
+		src, err := t.read(releaseChecksFile)
+		if err != nil {
+			return nil, err
+		}
+
+		called, err := callsUsecase(src, g.usecase)
+		if err != nil {
+			return nil, xerrors.Wrap(err, releaseChecksFile)
+		}
+
+		if called != there {
+			bad = append(bad, g.differs(releaseChecksFile))
+		}
+	}
+
+	return bad, nil
+}
+
+// differs は、file の、g の分の食い違いを名指す文です。
+func (g auditGroup) differs(file string) string {
+	return fmt.Sprintf("%s の、%sの分が、%s と食い違っています", file, g.name, ledgerMain)
 }
 
 // changed は、g を外すか戻すと中身の変わるファイルです。
@@ -294,6 +351,10 @@ func (g auditGroup) changed() []string {
 
 	if g.module != "" || g.mark != nil {
 		out = append(out, policyDeclFile)
+	}
+
+	if g.usecase != "" {
+		out = append(out, releaseChecksFile)
 	}
 
 	slices.Sort(out)

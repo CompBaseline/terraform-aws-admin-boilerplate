@@ -1,0 +1,42 @@
+locals {
+  account_ids = {}
+}
+
+locals {
+  retired = []
+  # finding のアカウント。
+  guardduty_finding_account_ids = []
+
+  audit_evidence_writers = {
+    config_source_accounts = []
+    # detector の ID。
+    guardduty = {
+      account_id = "a"
+      detectors = {
+        "ap-northeast-1" = "0123456789abcdef0123456789abcdef"
+      }
+    }
+  }
+}
+
+module "audit_evidence" {
+  source  = "../../usecases/audit-evidence"
+  writers = local.audit_evidence_writers
+  # 読む role は security が作る。
+  audit_reader_account_id = "s"
+}
+
+resource "aws_sns_topic" "t" {}
+
+module "account_baseline" {
+  source = "../../usecases/account-baseline"
+}
+
+locals {
+  ops_envs      = []
+  ops_role_arns = {}
+}
+
+module "ops_ledger" {
+  source = "../../usecases/ops-ledger"
+}

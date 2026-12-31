@@ -112,6 +112,7 @@ const (
 	makeFile         = ".makefiles/terraform/operation/ci.mk"
 	rootDeclFile     = "conftest/hcl/root/decl.json"
 	policyDeclFile   = "conftest/plan/decl.json"
+	releaseFile      = ".github/settings/release-checks.json"
 	registryFile     = "scripts/lib/cientry/cientry.go"
 	identityFile     = identityDir + "/main.tf"
 	recordFile       = ".github/starting-tree.json"
