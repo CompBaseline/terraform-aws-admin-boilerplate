@@ -102,7 +102,6 @@ func anomalyItems(c *client, operation, field string) ([]json.RawMessage, error)
 	return pagedItems(c, pagedList{args: []string{"ce", operation}, field: field, nextFlag: "--next-page-token", nextField: "NextPageToken"})
 }
 
-// isJSONNull は、raw が JSON の null か。
 func isJSONNull(raw json.RawMessage) bool {
 	return string(bytes.TrimSpace(raw)) == "null"
 }

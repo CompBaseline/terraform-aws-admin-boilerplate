@@ -37,7 +37,6 @@ func subscriptionJSON() string {
 	return `{"SubscriptionArn":"` + finopsSubscriptionARN + `","SubscriptionName":"marker-name","MonitorArnList":["` + finopsMonitorARN + `"]}`
 }
 
-// finopsOptions は、dev のアカウントで打つ options。
 func finopsOptions() options {
 	o := testOptions()
 	o.env = "dev"
@@ -50,7 +49,7 @@ func finopsAccountCalls() []string {
 	return []string{"sts get-caller-identity", dvOrg, dvIDsParam}
 }
 
-// finopsWorld は、資格情報が共有の一覧の dev のアカウントで、anomaly monitor も subscription も予算も無い世界に、over を重ねる。
+// finopsWorld の既定の資格情報は、共有の一覧の dev に解ける。
 func finopsWorld(t *testing.T, over map[string]awsResult) *fakeAWS {
 	t.Helper()
 
@@ -168,6 +167,26 @@ func Test_checkFinopsPreflight(t *testing.T) {
 			assert.Empty(t, out.String())
 			assert.Equal(t, finopsAccountCalls(), f.joined())
 			assertNoIdentifiers(t, "", err)
+		})
+	}
+
+	for name, c := range map[string]struct {
+		ids  awsResult
+		want error
+	}{
+		"空":        {accountIDsOf(t, `{}`), errPrecondition},
+		"JSON でない": {ok(`{"Parameter":{"Value":"{"}}`), errAWSResponse},
+		"値を持たない応答": {ok(`{"Parameter":{}}`), errAWSResponse},
+	} {
+		t.Run("共有の一覧が"+name+"なら、Cost Explorer と Budgets を読まない", func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			f := finopsWorld(t, map[string]awsResult{dvIDsParam: c.ids})
+			require.ErrorIs(t, checkFinopsPreflight(finopsOptions(), testClient(f), &out), c.want)
+			assert.Empty(t, out.String())
+			assert.Equal(t, finopsAccountCalls(), f.joined())
 		})
 	}
 

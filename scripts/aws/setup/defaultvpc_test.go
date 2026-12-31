@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"maps"
 	"path"
 	"strings"
 	"testing"
@@ -707,6 +708,19 @@ func Test_deleteDefaultVpcs(t *testing.T) {
 		term, _ := tty("")
 		require.ErrorIs(t, deleteDefaultVpcs(o, testClient(f), term), errPrecondition)
 		assert.NotContains(t, f.joined(), describeVpcs)
+	})
+
+	t.Run("資格情報の Account と ARN のアカウントが違えば、-apply でも、ほかを読まずに errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		m := dvMember(t)
+		maps.Copy(m, callerResult("111111111111", "arn:aws:sts::333333333333:assumed-role/r/s"))
+		f := newFakeAWS(t, m)
+		o := dvOptions()
+		o.apply = true
+		term, _ := tty(testProject + "\n")
+		require.ErrorIs(t, deleteDefaultVpcs(o, testClient(f), term), errAWSResponse)
+		assert.Equal(t, []string{"sts get-caller-identity"}, f.joined())
 	})
 
 	t.Run("-apply が無く、読めても依存の在るリージョンが在れば errNG で書かない", func(t *testing.T) {

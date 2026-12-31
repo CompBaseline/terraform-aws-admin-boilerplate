@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// retireAdmin は、管理アカウントの ID。dev・stg のどちらとも違う値にする（同じなら、照合が一覧ごと拒む）。
+	// dev・stg と同じ ID にすると、memberEnvsByID が一覧を拒む。
 	retireAdmin      = "999999999999"
 	retireIDsParam   = "ssm get-parameter --name arn:aws:ssm:" + testRegion + ":" + retireAdmin + ":parameter/tabp/organization-baseline/account-ids"
 	retireCaller     = "arn:aws:sts::111111111111:assumed-role/tabp-break-glass/s"
@@ -391,7 +391,6 @@ func Test_retireOpsUsEast1All(t *testing.T) {
 		require.ErrorIs(t, err, errPrecondition)
 		assert.Empty(t, dev.writes())
 
-		// dev の組を alias を読むまで済ませてから、stg の組を起動する。
 		lastDev, firstStg, devAlias := retireProfileOrder(dev.calls)
 
 		require.GreaterOrEqual(t, devAlias, 0, "dev の alias を読んでいません")

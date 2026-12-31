@@ -90,8 +90,8 @@ func retireOpsUsEast1All(o options, c *client, t *terminal) error {
 // retireOpsUsEast1 は、旧い address（module.us_east_1_topic）の撤去で CI の apply が state から外した us-east-1 の Topic・鍵・alias
 // の残りを読んで出す。書かない。Topic か alias が残っていれば errPrecondition で、所有者が扱う。
 //
-// 前提: env の root が us-east-1 の Topic を置かない。資格情報がそのアカウントの break-glass の role のセッションで、provider の
-// region の Topic が在る（別のアカウントを見ていない）。CI の apply が済んでいる（同じ apply が消す心拍の us-east-1 の schedule
+// 前提: env の root が us-east-1 の Topic を置かない。資格情報が、共有の一覧でその env に解けるアカウントの、break-glass の role の
+// セッションである。provider の region の Topic が在る。CI の apply が済んでいる（同じ apply が消す心拍の us-east-1 の schedule
 // group が無く、Chatbot の構成が us-east-1 の Topic を購読していない）。
 func retireOpsUsEast1(o options, c *client, t *terminal) error {
 	shape, err := readOpsShape(o)

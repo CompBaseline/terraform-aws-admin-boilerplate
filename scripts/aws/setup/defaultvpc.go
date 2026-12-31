@@ -37,7 +37,6 @@ type defaultVpc struct {
 	blockers []string
 }
 
-// deletable は、既定の VPC が在り、依存が無いか。
 func (d defaultVpc) deletable() bool {
 	return d.vpc != "" && len(d.blockers) == 0
 }
@@ -184,7 +183,6 @@ func readDefaultVpc(c *client, region string) (defaultVpc, error) {
 	return d, nil
 }
 
-// count は、n が正なら blockers に「what n」を足す。
 func (d *defaultVpc) count(n int, what string) {
 	if n > 0 {
 		d.blockers = append(d.blockers, fmt.Sprintf("%s %d", what, n))
