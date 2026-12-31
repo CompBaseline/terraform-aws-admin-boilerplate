@@ -1162,7 +1162,7 @@ truthy 側へ置く。
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | 完了 run の実測が無い（新設）。取り除いた後の木で、Security の4つの道具を1つの job で順に走らせる（`make iac-scan`） <!-- remover:line --> |
 | `iac-scan.yaml:iac-scan` | 40 | Checkov・KICS・Semgrep を順に走らせる。`tf-lint` と同じ式（4.4 + 2.8 + 3.2 分、余裕は 15 / 4.4）。走査の step の上限は1つ10分で、残りを報告の時間に残す |
 | `cooldown.yaml:cooldown` | 20 | 道具の版と Go モジュールを順に検査する。`tf-lint` と同じ式（2.1 + 2.0 分、余裕は 10 / 2.1） |
-| `starting-tree.yaml:member-chain` | 45 | 完了 run の実測が無い（新設）。立ち上げのすべての変更を続けて作り、変更ごとに検査し、最後に行の記録した木と照らす |
+| `starting-tree.yaml:member-chain` | 45 | 実測 7分未満（1回）。上限は、木を作るこの workflow のほかの job と同じに置く。立ち上げのすべての変更を続けて作り、変更ごとに検査し、最後に行の記録した木と照らす |
 | `starting-tree.yaml:declarations`、`starting-tree.yaml:terraform`、`starting-tree.yaml:policy`、`starting-tree.yaml:member-declarations`、`starting-tree.yaml:member-policy` | 45 | 完了 run の実測が無い（新設）。それぞれ開始の木か段の木を作り、完成の木で 45 を持つ検査の範囲を、全部ではなく、その木に在る root で走らせる |
 | `trivy-secret.yaml:trivy-secret` | 15 | 実測できる完了 run が無い（新設） |
 | `image-scan.yaml:scan` | 45 | 実測できる完了 run が無い（新設）。go_tools の段は mise で道具を20近く入れてからイメージを組む |

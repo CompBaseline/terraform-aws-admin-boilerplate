@@ -1159,7 +1159,7 @@ yet gets 15 minutes.
 | `sample-remove-scan.yaml:removed-iac-scan` | 45 | No measurement of a completed run (new). On the removed tree, runs the four Security tools in sequence in one job (`make iac-scan`) <!-- remover:line --> |
 | `iac-scan.yaml:iac-scan` | 40 | Runs Checkov, KICS and Semgrep in sequence. Computed as for `tf-lint` (4.4 + 2.8 + 3.2 minutes, margin 15 / 4.4). Each scan step is limited to 10 minutes, which leaves the rest of the job time to report |
 | `cooldown.yaml:cooldown` | 20 | Checks the tool versions and the Go modules in sequence. Computed as for `tf-lint` (2.1 + 2.0 minutes, margin 10 / 2.1) |
-| `starting-tree.yaml:member-chain` | 45 | No measurement of a completed run (new). Makes every change of the bring-up one after another, checks after each, and then compares the trees that the rows recorded |
+| `starting-tree.yaml:member-chain` | 45 | Measured under 7 minutes (one run). The limit is the same as the other jobs of this workflow that make trees. Makes every change of the bring-up one after another, checks after each, and then compares the trees that the rows recorded |
 | `starting-tree.yaml:declarations`, `starting-tree.yaml:terraform`, `starting-tree.yaml:policy`, `starting-tree.yaml:member-declarations`, `starting-tree.yaml:member-policy` | 45 | No measurement of a completed run (new). Each makes the starting tree or the tree of a stage and then runs, on the roots that tree has instead of all, the scope of the checks that have 45 on the complete tree |
 | `trivy-secret.yaml:trivy-secret` | 15 | No measurable completed run (new) |
 | `image-scan.yaml:scan` | 45 | No measurable completed run (new). The go_tools stage installs nearly 20 tools with mise before building the image |
