@@ -5,9 +5,10 @@ import "regexp"
 const (
 	expectedPlan  = "docs/setup/scripts/check-plan.expected"
 	adminProvider = identityDir + "/providers.tf"
-	importsTest   = identityDir + "/tests/imports.tftest.hcl"
+	importsTest   = identityDir + identityTest
 	inputTest     = identityDir + "/tests/policy-input.tftest.hcl"
 	bootstrapTest = identityDir + "/tests/bootstrap-providers.tftest.hcl"
+	wiringTest    = "wiring.tftest.hcl"
 )
 
 // deployBranch は、env のデプロイブランチの名前です。
@@ -77,7 +78,7 @@ func closingChanges(env string) []string {
 	// 払い出しを始めるのは、サービスの env だけ。
 	if env != logArchive && env != "security" {
 		root := identityRoot(env)
-		out = append(out, prefixed("M ", root+mainFile, root+"/tests/imports.tftest.hcl", root+"/tests/policy-input.tftest.hcl")...)
+		out = append(out, prefixed("M ", root+mainFile, root+identityTest, root+"/tests/policy-input.tftest.hcl")...)
 	}
 
 	return out
@@ -94,15 +95,15 @@ func auditChanges(op string) []string {
 	case opConfig:
 		return append(prefixed("M ", egressFile, workflowDir+"deploy-gate-admin.yaml", workflowDir+"terraform-apply.yaml", driftFile,
 			workflowDir+"terraform-lock-hold.yaml", workflowDir+"terraform-plan.yaml", workflowDir+"terraform-reimport.yaml", rootDeclFile, policyDeclFile,
-			adminMainFile, "env/admin/outputs.tf", adminTests+"boundary_match.tftest.hcl", adminTests+"finops_wiring.tftest.hcl", adminTests+"wiring.tftest.hcl",
-			adminTests+"wiring_account.tftest.hcl", vaultMain, identityRoot(logArchive)+"/tests/imports.tftest.hcl", vaultTests+"policy-input.tftest.hcl",
-			vaultTests+"wiring.tftest.hcl"),
+			adminMainFile, "env/admin/outputs.tf", adminTests+"boundary_match.tftest.hcl", adminTests+"finops_wiring.tftest.hcl", adminTests+wiringTest,
+			adminTests+"wiring_account.tftest.hcl", vaultMain, identityRoot(logArchive)+identityTest, vaultTests+"policy-input.tftest.hcl",
+			vaultTests+wiringTest),
 			"A "+adminTests+"account_baseline_wiring.tftest.hcl")
 	case opReader:
 		return prefixed("M ", policyDeclFile, vaultMain)
 	case opLedger:
 		return append(prefixed("M ", releaseFile, policyDeclFile, vaultMain, "env/log-archive/outputs.tf", vaultTests+"account_baseline_wiring.tftest.hcl",
-			vaultTests+"boundary_match.tftest.hcl", vaultTests+"finops_wiring.tftest.hcl", vaultTests+"policy-input.tftest.hcl", vaultTests+"wiring.tftest.hcl",
+			vaultTests+"boundary_match.tftest.hcl", vaultTests+"finops_wiring.tftest.hcl", vaultTests+"policy-input.tftest.hcl", vaultTests+wiringTest,
 			vaultTests+"wiring_account.tftest.hcl"), "A "+vaultTests+"ops_ledger_wiring.tftest.hcl")
 	case opLedgerKey:
 		out := append(prefixed("M ", registryFile, identityFile), "D "+recordFile)

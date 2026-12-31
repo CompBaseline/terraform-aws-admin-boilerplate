@@ -25,6 +25,8 @@ const (
 	notesDir     = ".github/release"
 	detectorFile = "tmp/detectors.txt"
 	chainOwner   = "@example-owner"
+	quiet        = "--quiet"
+	revParse     = "rev-parse"
 )
 
 var errChain = xerrors.New("❌ 立ち上げのすべての段を続けて作れません")
@@ -114,7 +116,7 @@ func (c *chain) make(args ...string) error {
 }
 
 func (c *chain) open(root string) error {
-	if _, err := c.exe(root, "git", "clone", "--quiet", "--config", "core.hooksPath=/dev/null", ".", c.dir); err != nil {
+	if _, err := c.exe(root, "git", "clone", quiet, "--config", "core.hooksPath=/dev/null", ".", c.dir); err != nil {
 		return xerrors.Join(errChain, err)
 	}
 
@@ -123,15 +125,15 @@ func (c *chain) open(root string) error {
 		{"config", "user.email", "chain@example.invalid"},
 		{"config", "commit.gpgsign", "false"},
 		{"config", "maintenance.auto", "false"},
-		{"switch", "--quiet", "-C", chainLine},
-		{"worktree", "add", "--quiet", "--detach", c.side},
+		{"switch", quiet, "-C", chainLine},
+		{"worktree", "add", quiet, "--detach", c.side},
 	} {
 		if _, err := c.git(args...); err != nil {
 			return err
 		}
 	}
 
-	base, err := c.git("rev-parse", "HEAD")
+	base, err := c.git(revParse, "HEAD")
 	if err != nil {
 		return err
 	}
@@ -149,12 +151,12 @@ func (c *chain) open(root string) error {
 
 // add は、変更 s を1つ作って線へ merge し、変わったものと、後の木の状態を照らします。
 func (c *chain) add(s chainStep, want string) error {
-	tip, err := c.git("rev-parse", "HEAD")
+	tip, err := c.git(revParse, "HEAD")
 	if err != nil {
 		return err
 	}
 
-	if _, err := c.git("switch", "--quiet", "-c", chainChange); err != nil {
+	if _, err := c.git("switch", quiet, "-c", chainChange); err != nil {
 		return err
 	}
 
@@ -164,17 +166,17 @@ func (c *chain) add(s chainStep, want string) error {
 
 	for _, args := range [][]string{
 		{"add", "--all"},
-		{"commit", "--quiet", "-m", s.String()},
-		{"switch", "--quiet", chainLine},
-		{"merge", "--quiet", "--no-ff", "-m", s.String(), chainChange},
-		{"branch", "--quiet", "-d", chainChange},
+		{"commit", quiet, "-m", s.String()},
+		{"switch", quiet, chainLine},
+		{"merge", quiet, "--no-ff", "-m", s.String(), chainChange},
+		{"branch", quiet, "-d", chainChange},
 	} {
 		if _, err := c.git(args...); err != nil {
 			return err
 		}
 	}
 
-	merged, err := c.git("rev-parse", "HEAD", "HEAD^1")
+	merged, err := c.git(revParse, "HEAD", "HEAD^1")
 	if err != nil {
 		return err
 	}
@@ -304,7 +306,7 @@ func (c *chain) finish() error {
 }
 
 func (c *chain) sideTree(commit string, edit func() error) (string, error) {
-	if _, err := c.exe(c.side, "git", "checkout", "--quiet", "--force", "--detach", commit); err != nil {
+	if _, err := c.exe(c.side, "git", "checkout", quiet, "--force", "--detach", commit); err != nil {
 		return "", xerrors.Join(errChain, err)
 	}
 
@@ -475,7 +477,7 @@ func (c *chain) rowTree(commit string, r row) (string, error) {
 	}
 
 	return c.sideTree(commit, func() error {
-		if _, err := c.exe(c.side, "git", "checkout", "--quiet", c.base, "--", ownersFile, notesDir); err != nil {
+		if _, err := c.exe(c.side, "git", "checkout", quiet, c.base, "--", ownersFile, notesDir); err != nil {
 			return xerrors.Join(errChain, err)
 		}
 
