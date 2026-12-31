@@ -239,8 +239,12 @@ released(env) := {
 	"change": {"actions": ["forget"], "before": bucket_after, "after": null, "after_unknown": {}},
 }
 
+# 立ち上げの段2・3 の木は、一時の module の instance も宣言する。閉じる変更の後と同じく、正規の行だけで見る。
+settled := json.patch(data.policy_plan, [{"op": "replace", "path": "/state_backend/instances", "value": object.filter(data.policy_plan.state_backend.instances, {"state-backend"})}])
+
 root_messages(root, rcs) := found if {
 	found := p.deny with input as [{"path": sprintf("inputs/%s.json", [root]), "contents": {"plan_format_version": "1.2", "resource_changes": rcs}}]
+		with data.policy_plan as settled
 }
 
 test_pass_released_member_bucket if {
