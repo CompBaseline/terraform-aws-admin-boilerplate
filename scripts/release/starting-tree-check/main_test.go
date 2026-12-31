@@ -312,6 +312,7 @@ func Test_checkMove(t *testing.T) {
 	base := git(t, starting, "rev-parse", "HEAD")
 
 	broken := commitTree(t, without(sample(t, true), identityFile))
+	torn := commitTree(t, swap(t, withRow(t, `{"branch": "security", "env": "security", "bringing_up": true}`), environmentsFile, "[", `[{"name": "security-plan"},`))
 	mixed := commitTree(t, swap(t, sample(t, true), "env/admin/main.tf", "module \"finops\"", "module \"b\" {\n  source = \"../../usecases/account-baseline\"\n}\n\nmodule \"finops\""))
 
 	for name, c := range map[string]struct {
@@ -322,17 +323,18 @@ func Test_checkMove(t *testing.T) {
 		says      string
 	}{
 		"前の木を渡さなければ飛ばし、それを述べる": {starting, "", auditState{}, stagePartial, nil, "渡されていない"},
-		"同じ段なら通る":                 {starting, base, auditState{ledger: ledgerUnplaced}, stagePartial, nil, ""},
-		"段を飛ばせば落ちる":               {starting, base, auditState{step: auditConfig, ledger: ledgerUnplaced}, stagePartial, errDiffers, ""},
-		"読めない commit は誤り":         {starting, strings.Repeat("0", 40), auditState{}, stagePartial, errRead, ""},
-		"前の木がどの段でもなければ飛ばし、述べる":    {broken, git(t, broken, "rev-parse", "HEAD"), auditState{}, stagePartial, nil, "どの段の木でもない"},
-		"前の木の配線がどの形でもなければ飛ばし、述べる": {mixed, git(t, mixed, "rev-parse", "HEAD"), auditState{}, stagePartial, nil, "どの段の形でもない"},
+		"同じ段なら通る":                    {starting, base, auditState{ledger: ledgerUnplaced}, stagePartial, nil, ""},
+		"段を飛ばせば落ちる":                  {starting, base, auditState{step: auditConfig, ledger: ledgerUnplaced}, stagePartial, errDiffers, ""},
+		"読めない commit は誤り":            {starting, strings.Repeat("0", 40), auditState{}, stagePartial, errRead, ""},
+		"前の木がどの段でもなければ飛ばし、述べる":       {broken, git(t, broken, "rev-parse", "HEAD"), auditState{}, stagePartial, nil, "どの段の木でもない"},
+		"前の木の env がどの段でもなければ飛ばし、述べる": {torn, git(t, torn, "rev-parse", "HEAD"), auditState{}, stagePartial, nil, "どの段の形でもない"},
+		"前の木の配線がどの形でもなければ飛ばし、述べる":    {mixed, git(t, mixed, "rev-parse", "HEAD"), auditState{}, stagePartial, nil, "どの段の形でもない"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			var out bytes.Buffer
-			require.ErrorIs(t, checkMove(c.dir, c.base, c.after, c.kind, command, &out), c.want)
+			require.ErrorIs(t, checkMove(c.dir, c.base, sampleRecord, c.after, c.kind, command, &out), c.want)
 			assert.Contains(t, out.String(), c.says)
 		})
 	}
@@ -368,7 +370,7 @@ func Test_writeCommit(t *testing.T) {
 	root, work := commitTree(t, tree{"a": "1"}), t.TempDir()
 	require.NoError(t, os.Symlink("a", filepath.Join(root, "link")))
 	git(t, root, "add", "link")
-	git(t, root, "commit", "-q", "-m", "link")
+	git(t, root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "commit", "-q", "-m", "link")
 	place(t, root, tree{"a": "2"})
 	git(t, root, "add", "a")
 
@@ -378,7 +380,7 @@ func Test_writeCommit(t *testing.T) {
 
 	got, err := readTree(filepath.Join(work, "tree"))
 	require.NoError(t, err)
-	assert.Equal(t, tree{"a": "1", "link": "a"}, got, "リンクの在る commit も読む")
+	assert.Equal(t, tree{"a": "1", "link": "link:a"}, got, "リンクの在る commit も読む")
 
 	require.ErrorIs(t, writeCommit(root, strings.Repeat("0", 40), filepath.Join(work, "none"), filepath.Join(work, "x"), command), errRead)
 }

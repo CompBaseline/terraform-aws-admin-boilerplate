@@ -41,6 +41,16 @@ func moveFindings(before, after auditState, starting bool) []string {
 	return out
 }
 
+// recordMoves は、完成の木の記録 before から after への書き換えを返します。道具は、記録の名指す木から戻す元を読みます。開始の木は、別の完成の木から
+// 作り直せるので見ません。
+func recordMoves(before, after string, starting bool) []string {
+	if starting || before == "" || after == "" || before == after {
+		return nil
+	}
+
+	return []string{recordFile + ": 立ち上げの途中で、完成の木の記録を書き換えています。段の変更を作る入口が、戻す元の木を読めなくなります"}
+}
+
 // recordFindings は、完成の木の記録を消す移りを見ます。
 func recordFindings(before, after auditState) []string {
 	switch {

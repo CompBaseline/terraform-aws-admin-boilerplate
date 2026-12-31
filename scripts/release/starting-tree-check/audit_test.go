@@ -262,8 +262,12 @@ func Test_leftoversOf(t *testing.T) {
 	assert.Empty(t, bad)
 	assert.Equal(t, []string{"security"}, got)
 
-	for _, f := range []string{openedPlanFile, openedTestFile} {
-		got, bad = leftoversOf(tree{policyDeclFile: `{}`, f: "# 見出しだけ\n"}, []string{"security", logArchive})
+	for f, src := range map[string]string{
+		openedPlanFile: "# 見出しだけ\n", openedTestFile: "# 見出しだけ\n",
+		identityDir + "/providers.tf": "locals {\n  bootstrap_session_kind = 1\n}\n",
+		identityDir + "/main.tf":      "data \"aws_iam_session_context\" \"current\" {\n}\n",
+	} {
+		got, bad = leftoversOf(tree{policyDeclFile: `{}`, f: src}, []string{"security", logArchive})
 		assert.Empty(t, bad)
 		assert.Equal(t, []string{"security"}, got, "最後に始めた env の残り: "+f)
 	}

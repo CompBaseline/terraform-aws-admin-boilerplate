@@ -518,6 +518,33 @@ test_pass_excepted_statement if {
 	count(p.deny) == 0 with input as owner_change([kept], [kept, new_statement]) with data.policy_plan as with_exceptions([exception])
 }
 
+# Prod のアカウントの立ち上げを閉じる変更。閉じるアカウントの例外が region の文から外れ、強い role を拒む policy が付く。
+closing_decl(es) := object.union(decl, {"organization_baseline": {
+	"policies": object.union(decl.organization_baseline.policies, {"deny-enable-region": policy_addr("deny-enable-region")}),
+	"prod_without_preview": es,
+}})
+
+closing_plan := attachment_plan(
+	[attach("deny-enable-region", "Workloads"), attach("deny-bootstrap-role", "dev-account"), attach_change("deny-bootstrap-role", "prd-account", false, true)],
+	[
+		scp("deny-enable-region", [object.union(except_principals([role_of("prd-account"), "x"]), {"Sid": "DenyUnusedRegions"})], [object.union(except_principals(["x"]), {"Sid": "DenyUnusedRegions"})]),
+		scp("deny-bootstrap-role", [object.union(new_statement, {"Sid": "DenyOrganizationAccountAccessRole"})], [object.union(new_statement, {"Sid": "DenyOrganizationAccountAccessRole"})]),
+	],
+)
+
+test_closing_a_prod_account_needs_both_exceptions if {
+	both := [
+		object.union(exception, {"policy": "deny-enable-region", "statement": "DenyUnusedRegions"}),
+		object.union(exception, {"policy": "deny-bootstrap-role", "statement": "DenyOrganizationAccountAccessRole"}),
+	]
+	count(p.deny) == 0 with input as closing_plan with data.policy_plan as closing_decl(both)
+	every e in both {
+		msgs := p.deny with input as closing_plan with data.policy_plan as closing_decl([e])
+		only(msgs, "[PLAN-OBT-01]")
+		count(msgs) == 1
+	}
+}
+
 # 1つの宣言で、同じ Sid の違う文を2つ通さない。
 test_violation_exception_matches_two_statements if {
 	second := object.union(new_statement, {"Action": "b:Delete"})

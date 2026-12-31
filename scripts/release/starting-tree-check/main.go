@@ -169,7 +169,7 @@ func runCheck(root, base string, exe runner, w io.Writer) error {
 		return err
 	}
 
-	if err := checkMove(root, base, audit, kind, exe, w); err != nil {
+	if err := checkMove(root, base, before[recordFile], audit, kind, exe, w); err != nil {
 		return err
 	}
 
@@ -245,9 +245,9 @@ func stagesOf(t tree, kind stageKind) ([]string, []string) {
 	return memberFindings(t)
 }
 
-// checkMove は、base の木から、いまの木の監査の配線 after への移りを確かめます。base が無ければ飛ばし、それを出力で述べます。base の commit を
+// checkMove は、base の木から、いまの木の監査の配線 after と記録 record への移りを確かめます。base が無ければ飛ばし、それを出力で述べます。base の commit を
 // 読めなければ誤りです。base の木がどの段でもなければ、それを直す変更を止めないよう、比べません。
-func checkMove(root, base string, after auditState, kind stageKind, exe runner, w io.Writer) error {
+func checkMove(root, base, record string, after auditState, kind stageKind, exe runner, w io.Writer) error {
 	if base == "" {
 		_, _ = fmt.Fprintln(w, "ℹ️ 前の木を渡されていないので、監査の配線の段の移りは見ていません")
 
@@ -265,16 +265,16 @@ func checkMove(root, base string, after auditState, kind stageKind, exe runner, 
 		return err
 	}
 
-	stages, _ := stagesOf(src, was)
+	stages, bad := stagesOf(src, was)
 
-	before, bad := auditFindings(src, stages)
-	if len(bad) != 0 {
-		_, _ = fmt.Fprintln(w, "⚠️ 前の木の監査の配線がどの段の形でもないので、段の移りは見ていません")
+	before, more := auditFindings(src, stages)
+	if len(bad)+len(more) != 0 {
+		_, _ = fmt.Fprintln(w, "⚠️ 前の木の env か監査の配線がどの段の形でもないので、段の移りは見ていません")
 
 		return nil
 	}
 
-	return verdict(moveFindings(before, after, kind == stageStarting))
+	return verdict(append(recordMoves(src[recordFile], record, kind == stageStarting), moveFindings(before, after, kind == stageStarting)...))
 }
 
 // writeIndex は、root の git の index の木を dir へ書き出します。作業ツリーの書きかけは読みません。

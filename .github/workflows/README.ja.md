@@ -182,7 +182,8 @@ job `member-declarations` と `member-policy` は、`make setup-member-tree` が
 見ていない行を出す。知らない起動のときと、その4つの行のどれかが無いときは、何も見ずに終わるのではなく落ちる。
 段1 の行は、`log-archive` を開始の木で、`security` を監査の配線 `config` の後で、`prd` を先の4つの env を置き終えた木で見る。それぞれ `make starting-tree-placed` で入力の木を作り、
 runner の中だけで commit し、変わった行が、その env の段1 の行と一字一句同じでなければ落ちる。`member-declarations` は `declarations` と同じ検査と Go のテストを走らせ、`member-policy` は
-`env/admin/identity` の `terraform validate`・`terraform test`・plan の期待値との照合と、置き終えたすべての identity root と、`conftest/plan/decl.json` の `env_mock_roots` に在る workload root の plan への Policy の適用を走らせる。
+`env/admin/identity` の `terraform validate`・`terraform test`・TFLint・plan の期待値との照合と、置き終えたすべての identity root と、`conftest/plan/decl.json` の `env_mock_roots` に在る workload root の plan への Policy の適用を走らせる。
+段4 の木では、期待する plan の address から手放しの行を組み、管理アカウントの実 plan に掛けるのと同じ Policy が、それを拒まないことも見る。
 段2 の行は、`log-archive`・`dev`・`prd` に在る。それぞれ、先の env を置き終えた木に、同じ env の段1 の後で作る。段2 を通るどの行でも、変わったファイルと消えた行が、workflow の一覧とちょうど同じでなければ、`member-declarations` が落ちる。足した行は、ほかの検査が見る。
 段3 の行も、同じ3つの env に在る。同じ env の段1 と段2 と、`creating` を外す変更の後で作る。`prd` が `pending_envs` に残ったまま5つの env の root が揃う木は `prd` のものだけで、そうでなければ step が落ちる。段3 を通るどの行でも、`member-declarations` は、木を、完成の木と、段3 の直前の木に照らす（`make starting-tree-compare-placed`）。`member-policy` は、その env の2つの root の `terraform validate`・`terraform test`・TFLint も走らせる。
 段4 の行も、同じ3つの env に在る。一時の module を手放す許可を持つ木は、段4 のものだけのためである。変わったファイルが workflow の一覧と違うか、許可のどれかが、その env の一時の module の `forget` でなければ、`member-declarations` が落ちる。

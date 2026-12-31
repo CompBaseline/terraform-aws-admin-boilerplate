@@ -86,6 +86,8 @@ type auditState struct {
 var auditBefore = map[string]auditStep{"security": auditConfig, "dev": auditReader, "stg": auditReader, "prd": auditReader}
 
 var (
+	// openedInput は、メンバーのアカウントへ入る provider のための、管理アカウントの identity root の宣言。
+	openedInput = regexp.MustCompile(`(?m)^\s+(?:bootstrap_session_kind|bootstrap_role|bootstrap_role_arns|bootstrap_session_names|member_break_glass_arns)\s*=|^data "aws_iam_session_context"`)
 	envName     = regexp.MustCompile(`"([a-z-]+)"`)
 	regionShape = regexp.MustCompile(`^[a-z]{2}(?:-[a-z]+)+-[0-9]$`)
 	detectorARN = regexp.MustCompile(`^arn:aws[a-z-]*:guardduty:([a-z]{2}(?:-[a-z]+)+-[0-9]):([0-9]{12}):detector/([0-9a-f]{32})$`)
@@ -195,7 +197,7 @@ func begunEnvs(t tree, stages []string) []string {
 	return out
 }
 
-// leftoversOf は、立ち上げの間だけの値か許可が残る env です。env を名指さないファイルの残りは、begun のうち最後に始めた env のものと読みます。
+// leftoversOf は、立ち上げの間だけの値か許可が残る env です。env を名指さない残りは、begun のうち最後に始めた env のものと読みます。
 func leftoversOf(t tree, begun []string) ([]string, []string) {
 	var policy struct {
 		Plan struct {
@@ -243,7 +245,13 @@ func leftoversOf(t tree, begun []string) ([]string, []string) {
 	_, plan := t[openedPlanFile]
 	_, test := t[openedTestFile]
 
-	if plan || test {
+	inputs := false
+
+	for f, src := range t {
+		inputs = inputs || path.Dir(f) == identityDir && strings.HasSuffix(f, ".tf") && openedInput.MatchString(src)
+	}
+
+	if plan || test || inputs {
 		order := slices.Concat([]string{logArchive, "security"}, serviceEnvs)
 		slices.Reverse(order)
 
