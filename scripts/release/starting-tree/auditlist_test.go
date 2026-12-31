@@ -27,6 +27,10 @@ var auditWiringRuns string
 //go:embed testdata/ledger-override.txt
 var ledgerOverrideText string
 
+// findingRun は、identity root の、workload root の受けの字面と照らすテスト。
+const findingRun = "run \"guardduty_finding_accounts_match_workload_root\" {\n  assert {\n    condition = length(file(\"../main.tf\")) > 0 && local.guardduty_finding_account_ids == toset([for id in local.account_ids : id])\n  }\n\n" +
+	"  assert {\n    condition = data.aws_ssm_parameter.account_ids.name == \"a\"\n  }\n}\n"
+
 // auditFixture は、完成の木の log-archive の workload root のうち、監査の配線を持つファイル。
 func auditFixture() map[string]string {
 	override := func(target string) string {
@@ -46,7 +50,8 @@ func auditFixture() map[string]string {
 			override("module.ops_ledger.module.local_ledger[0].aws_s3_bucket.this") +
 			override("module.ops_ledger.module.local_ledger_key[0].aws_kms_key.this") +
 			"run \"policy_input\" {\n  command = plan\n}\n",
-		ledgerWiring: "mock_provider \"aws\" {}\n\n" + ledgerOverrideText + auditWiringRuns,
+		ledgerIdentityTest: findingRun,
+		ledgerWiring:       "mock_provider \"aws\" {}\n\n" + ledgerOverrideText + auditWiringRuns,
 	}
 
 	for _, name := range []string{"wiring_account", "finops_wiring", "boundary_match", "account_baseline_wiring"} {

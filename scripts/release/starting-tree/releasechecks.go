@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"scripts/lib/xerrors"
 )
@@ -66,13 +67,19 @@ func includeUsecase(src, complete, name string) (string, error) {
 		return "", err
 	}
 
+	if len(kids) == 0 {
+		return "", xerrors.Wrapf(errShape, "%s の %s に行がありません", releaseChecksFile, calledUsecases)
+	}
+
 	for _, b := range slices.Backward(from[:at]) {
 		if i := slices.IndexFunc(kids, func(k span) bool { return k.key == b.key }); i >= 0 {
 			return src[:kids[i].end] + "," + row + src[kids[i].end:], nil
 		}
 	}
 
-	return "", xerrors.Wrapf(errShape, "%s の %s に、%s の前の行がありません", releaseChecksFile, calledUsecases, name)
+	open := strings.LastIndexAny(src[:kids[0].start], "[{") + 1
+
+	return src[:open] + row + "," + src[open:], nil
 }
 
 // ownedPackages は、対象の usecase のうち name だけが持つ package です。name が対象に無いか、1つも無ければ errShape。

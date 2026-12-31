@@ -115,6 +115,7 @@ func (s *sampler) files() {
 	s.out = tree{
 		"README.md":                 "x\n",
 		"usecases/finops/main.tf":   "x\n",
+		releaseFile:                 "{\"usecases\": {\"ops-ledger\": {}}}\n",
 		rulesetDir + "release.json": "{}\n",
 		rulesetDir + "hotfix.json":  "{}\n",
 		identityFile: "module \"a\" {\n  source = \"../../../usecases/state-backend\"\n}\n\nmodule \"b\" {\n  source = \"../../../usecases/deployment-identity\"\n}\n\n" +
@@ -136,6 +137,7 @@ func (s *sampler) files() {
 		s.out[recordFile] = sampleRecord
 	} else {
 		s.out[goneTests[0]] = "run \"x\" {}\n"
+		s.out["env/log-archive/identity"+identityTest] = findingText
 	}
 
 	var kinds strings.Builder

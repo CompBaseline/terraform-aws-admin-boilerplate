@@ -234,15 +234,12 @@ func (g auditGroup) hint() string {
 
 // auditProblems は、env を足す前に済ませる監査の段が、木に在ることを確かめます。
 func auditProblems(t *tree, env string) ([]string, error) {
-	// 足す順の誤りとして、別に名指す。
-	if !t.has(ledgerMain) {
+	switch {
+	case env == cientry.LedgerEnv:
 		return nil, nil
-	}
-
-	switch env {
-	case cientry.LedgerEnv:
-		return nil, nil
-	case securityEnv:
+	case !t.has(ledgerMain):
+		return []string{ledgerMain + " がありません"}, nil
+	case env == securityEnv:
 		return heldProblems(t, []auditGroup{readerGroup, ledgerGroup}, true)
 	default:
 		return heldProblems(t, []auditGroup{ledgerGroup}, true)

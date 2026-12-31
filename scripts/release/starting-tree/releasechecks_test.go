@@ -40,10 +40,18 @@ func Test_includeUsecase(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, releaseChecks, got, "元の字面へ戻る")
 
+	first := strings.Replace(releaseChecks, `"audit-evidence"`, `"swap"`, 1)
+	first = strings.Replace(strings.Replace(first, `"ops-ledger"`, `"audit-evidence"`, 1), `"swap"`, `"ops-ledger"`, 1)
+	first = strings.Replace(strings.Replace(strings.Replace(first, "plan.audit_evidence", "x", 1), "plan.env_ops_ledger", "plan.audit_evidence", 1), `"x"`, `"plan.env_ops_ledger"`, 1)
+	off1, err := excludeUsecase(first, "ops-ledger")
+	require.NoError(t, err)
+	got, err = includeUsecase(off1, first, "ops-ledger")
+	require.NoError(t, err)
+	assert.Equal(t, first, got, "先頭の行も元の字面へ戻る")
+
 	for name, src := range map[string]string{
 		"既に対象に在る":     releaseChecks,
 		"package が無い": strings.Replace(off, "plan.env_ops_ledger", "plan.other", 1),
-		"前の行が無い":      strings.Replace(off, `"audit-evidence": {`, `"other": {`, 1),
 	} {
 		_, err := includeUsecase(src, releaseChecks, "ops-ledger")
 		require.ErrorIs(t, err, errShape, name)

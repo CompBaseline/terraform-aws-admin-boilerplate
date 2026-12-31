@@ -121,7 +121,7 @@ func Test_runAudit(t *testing.T) {
 
 		assert.ElementsMatch(t, []string{
 			" M " + egressdecl.File, " M " + pendingenvs.DeclFile, " M " + policyDeclFile, " M " + adminMain, " M " + adminOutputs, " M " + adminTestFile,
-			" M " + ledgerMain, " M " + ledgerPolicyInput, " M " + ledgerWiring, "?? " + baselineTest,
+			" M " + ledgerMain, " M " + ledgerPolicyInput, " M " + ledgerWiring, " M " + ledgerIdentityTest, "?? " + baselineTest,
 		}, strings.Split(strings.TrimRight(changedFiles(t, root), "\n"), "\n"))
 		assert.Equal(t, groupNames([]auditGroup{readerGroup, ledgerGroup}), groupNames(withheldIn(t, root)))
 

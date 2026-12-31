@@ -170,6 +170,7 @@ func auditFindings(t tree, stages []string) (auditState, []string) {
 	}
 
 	bad = append(bad, formFindings(s.step, s.step.auditForm(ledger), facts)...)
+	bad = append(bad, pairedFindings(t, ledger, facts.finding)...)
 
 	if facts.finding {
 		bad = append(bad, detectorFindings(t)...)

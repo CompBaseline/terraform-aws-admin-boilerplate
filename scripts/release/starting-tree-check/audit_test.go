@@ -102,6 +102,17 @@ func auditTreeAt(t *testing.T, step auditStep, ledger string, pending ...string)
 		policyDeclFile: encode(t, map[string]any{"policy_plan": plan}), rootDeclFile: encode(t, map[string]any{"root_decl": root}),
 	}
 
+	checks := map[string]any{"a": map[string]any{}}
+	if ledger != ledgerUnplaced {
+		checks[ledgerUsecase] = map[string]any{}
+	}
+
+	out[releaseFile] = encode(t, map[string]any{"usecases": checks})
+
+	if want.finding {
+		out["env/log-archive/identity"+identityTest] = findingText
+	}
+
 	if step != auditComplete {
 		out[recordFile] = sampleRecord
 	}

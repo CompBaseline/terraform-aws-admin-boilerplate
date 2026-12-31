@@ -15,10 +15,11 @@ const (
 	ledgerTests        = ledgerWorkload + "tests/"
 	ledgerWiring       = ledgerTests + "wiring.tftest.hcl"
 	ledgerPolicyInput  = ledgerTests + "policy-input.tftest.hcl"
+	ledgerIdentityTest = ledgerWorkload + "identity/" + rootImportsTest
 	ledgerWorkloadName = "log-archive-workload"
 )
 
-// auditCut は、log-archive の workload root のファイルの、外して戻すかたまり1つです。
+// auditCut は、log-archive の workload root か、それを読むテストのファイルの、外して戻すかたまり1つです。
 type auditCut struct {
 	file string
 	path []string
@@ -52,6 +53,8 @@ var (
 			{ledgerWiring, []string{"run guardduty_finding_accounts_are_shared_accounts_without_retired"}},
 			{ledgerWiring, []string{"run guardduty_writer_reaches_audit_evidence"}},
 			{ledgerPolicyInput, []string{"override_resource module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this"}},
+			// workload root の受けの字面を、identity root のものと照らす。
+			{ledgerIdentityTest, []string{"run guardduty_finding_accounts_match_workload_root", "assert local.guardduty_finding_account_ids"}},
 		},
 		module: "module.audit_evidence.module.guardduty_landing[0]",
 	}

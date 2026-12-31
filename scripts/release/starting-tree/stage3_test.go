@@ -34,7 +34,7 @@ func placedStatus(env string) []string {
 		want = append(want, " M "+releaseChecksFile)
 
 		for f := range auditFixture() {
-			if strings.HasPrefix(f, ledgerWorkload) && f != ledgerMain && f != ledgerGroup.files[0] {
+			if strings.HasPrefix(f, ledgerWorkload) && f != ledgerMain && f != ledgerIdentityTest && f != ledgerGroup.files[0] {
 				want = append(want, "?? "+f)
 			}
 		}

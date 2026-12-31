@@ -163,6 +163,14 @@ func Test_placedDifferences(t *testing.T) {
 		})
 	}
 
+	t.Run("log-archive では、必須の検査の宣言も照らす", func(t *testing.T) {
+		t.Parallel()
+
+		still := tree{releaseFile: `{"usecases": {"ops-ledger": {"packages": ["p"]}}, "excluded_usecases": {}, "excluded_packages": {}}`}
+		assert.Contains(t, joined(placedDifferences(tree{}, still, still, logArchive)), "excluded_usecases に ops-ledger がありません")
+		assert.NotContains(t, joined(placedDifferences(tree{}, still, still, "dev")), "excluded_usecases")
+	})
+
 	t.Run("作り直しだけが変えるファイルは、変わってよい", func(t *testing.T) {
 		t.Parallel()
 

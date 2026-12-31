@@ -153,6 +153,11 @@ func placedRoot(complete, after tree, env string) []string {
 		root + identityInput: func(src string) (string, error) { return stagedInput(src, env) },
 	}
 
+	// 外したものごと、vaultFindings が照らす。
+	if env == logArchive {
+		delete(expected, root+identityTest)
+	}
+
 	var out []string
 
 	for _, f := range slices.Sorted(maps.Keys(expected)) {
