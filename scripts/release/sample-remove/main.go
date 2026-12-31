@@ -226,7 +226,6 @@ var manifest = []domain{
 			"scripts/release/sample-remove",
 			"scripts/lib/markers",
 			".github/workflows/sample-remove-check.yaml",
-			".github/workflows/sample-remove-tree.yaml",
 			".github/workflows/removed-tree-verify.yaml",
 			".github/workflows/removed-tree-rest.yaml",
 			".github/actions/apply-sample-removal",
@@ -241,7 +240,7 @@ var manifest = []domain{
 			"scripts/workflow/required-check-lint/removed_test.go",
 			".makefiles/github/operation/sample-remove.mk",
 		},
-		checks: []string{"sample-remove-check", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"},
+		checks: []string{"sample-remove-check", "sample-remove-scan", "removed-tree-verify", "removed-tree-rest"},
 		words:  []string{"setup-remove-"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
@@ -470,9 +469,6 @@ func runCheck(root string, ds []domain, list func(string) ([]string, error), w i
 	}
 	p, err := build(root, withChoice(rest, choiceEn), list)
 	if err != nil {
-		return err
-	}
-	if err := checkTree(root); err != nil {
 		return err
 	}
 	files, err := list(root)
@@ -882,8 +878,8 @@ func dropChecks(root string, ds []domain, p *plan) error {
 	return nil
 }
 
-// keptChecks は、checks から drop の検査を外し、残る検査の paths から ds が消すパスを落とします。dropped は、落とした path が
-// 在るか。落とすと paths が空になる検査は、常に走る検査に変わるので [errEmptiedPaths]。
+// keptChecks は、checks から drop の検査を外し、残る検査とその部分の paths から ds が消すパスを落とします。dropped は、落とした path が
+// 在るか。落とすと paths が空になる検査か部分は、常に走るものに変わるので [errEmptiedPaths]。
 func keptChecks(checks []checksdecl.Check, drop map[string]bool, ds []domain) (kept []checksdecl.Check, dropped bool, err error) {
 	for _, c := range checks {
 		if drop[c.Name] {
@@ -896,9 +892,30 @@ func keptChecks(checks []checksdecl.Check, drop map[string]bool, ds []domain) (k
 			}
 			c.Paths, dropped = paths, true
 		}
+		parts, partDropped, err := keptParts(c, ds)
+		if err != nil {
+			return nil, false, err
+		}
+		c.Parts, dropped = parts, dropped || partDropped
 		kept = append(kept, c)
 	}
 	return kept, dropped, nil
+}
+
+// keptParts は、検査 c の部分を、paths から ds が消すパスを落として返します。dropped と誤りは [keptChecks] と同じ。
+func keptParts(c checksdecl.Check, ds []domain) (parts []checksdecl.Part, dropped bool, err error) {
+	parts = slices.Clone(c.Parts)
+	for i, part := range parts {
+		paths := keptPaths(part.Paths, ds)
+		if len(paths) == len(part.Paths) {
+			continue
+		}
+		if len(paths) == 0 {
+			return nil, false, xerrors.Wrap(errEmptiedPaths, checksdecl.PartRef(c.Name, part.Name))
+		}
+		parts[i].Paths, dropped = paths, true
+	}
+	return parts, dropped, nil
 }
 
 // keptPaths は、paths のうち、ds が消すパスかその下だけを指すもの（末尾の `/**` を除いて比べる）を除いて返します。

@@ -29,10 +29,11 @@ func Test_deriversOf(t *testing.T) {
 		files := narrowedFiles()
 		files[".github/workflows/plan-gate.yaml"] = "jobs:\n  j:\n    steps:\n      - run: make gate-b\n"
 		files["scripts/terraform/extra/m.go"] = "package main\n"
-		files["env/a/x.tf"] = "locals {\n  a = file(\"${path.module}/README.md\")\n}\n"
+		files["env/a/x.tf"] = "resource \"aws_kms_key\" \"k\" {\n  description = file(\"${path.module}/README.md\")\n}\n\nlocals {\n  b = fileset(\"${path.module}/../../modules/a\", \"*.tf\")\n}\n"
 		files["env/a/README.md"] = "x\n"
+		files["conftest/hcl/root/decl.json"] = `{"root_decl": {"management_env": "admin", "usecases": {"state-backend": "bootstrap", "deployment-identity": "bootstrap"}}}`
 		c := narrowedCheck()
-		c.Name, c.PlanEnv = "p", "dev"
+		c.Name, c.PlanEnv = "p", "a"
 		decl := checksdecl.Decl{Checks: []checksdecl.Check{c}}
 		ders := deriversOf(decl)
 		_, blocking, _, err := derived(writeRepo(t, files), decl, mustDB(t), slices.Sorted(maps.Keys(files)), map[string]deriver{"p": ders["p"]})
@@ -42,6 +43,7 @@ func Test_deriversOf(t *testing.T) {
 			msgs = append(msgs, b.Message)
 		}
 		assert.Contains(t, strings.Join(msgs, "\n"), "env/a/README.md")
+		assert.Contains(t, strings.Join(msgs, "\n"), "入力 modules/a/", "呼ばない module を fileset で読む")
 		assert.Contains(t, strings.Join(msgs, "\n"), "plan-gate.yaml")
 		assert.Contains(t, strings.Join(msgs, "\n"), "scripts/terraform/extra", "前の job だけが起動する道具")
 	})
@@ -66,8 +68,11 @@ func narrowedFiles() map[string]string {
 		"docker/images-pin.toml":                "\n",
 		"usecases/README.md":                    "x\n",
 	}
-	for _, tr := range checksdecl.TerraformTrees() {
+	for _, tr := range checksdecl.InputTrees() {
 		for _, e := range tr.Exts {
+			if tr.Dir == ".github/workflows" {
+				continue
+			}
 			files[tr.Dir+"/a/x."+e] = "\n"
 		}
 	}
@@ -190,11 +195,63 @@ func Test_isTreeGlob(t *testing.T) {
 	t.Run("木の全体と拡張子の glob だけを導く部分とする", func(t *testing.T) {
 		t.Parallel()
 		for p, want := range map[string]bool{
-			"env/**": true, "usecases/**/*.tf": true, "modules/**/*.old": true,
-			"usecases/a/README.md": false, "env/dev/**": false, "**/*.tf": false, "environment/**": false,
+			"env/**": true, "usecases/**/*.tf": true, "env/dev/**/*.tf": true, "env/admin/identity/*.tf": true,
+			"modules/**/*.old": true, "modules/a/*.old": false, "usecases/a/README.md": false, "env/dev/**": false, "**/*.tf": false, "environment/**": false,
 		} {
 			assert.Equal(t, want, isTreeGlob(p), p)
 		}
+	})
+}
+
+func Test_isTerraform(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, isTerraform("env/dev/main.tf"))
+	assert.False(t, isTerraform("environment/main.tf"))
+	assert.False(t, isTerraform("conftest/hcl/a.rego"))
+}
+
+func Test_planGlobs(t *testing.T) {
+	t.Parallel()
+
+	repo := writeRepo(t, map[string]string{
+		"conftest/hcl/root/decl.json": `{"root_decl": {"management_env": "admin", "usecases": {"state-backend": "bootstrap", "deployment-identity": "bootstrap"}}}`,
+		"env/admin/main.tf":           "resource \"aws_kms_key\" \"k\" {}\n",
+		"env/dev/main.tf":             "module \"a\" {\n  source = \"../../usecases/a\"\n}\n",
+		"usecases/a/main.tf":          "resource \"aws_kms_key\" \"k\" {}\n",
+		"usecases/b/main.tf":          "resource \"aws_kms_key\" \"k\" {}\n",
+	})
+
+	t.Run("plan でない検査は、木の全体の glob を返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := planGlobs(repo, checksdecl.Check{Name: "iac-scan"})
+		require.NoError(t, err)
+		assert.Equal(t, treeGlobs(), got)
+	})
+
+	t.Run("plan は、env の root と、root が呼ぶ usecase だけを返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := planGlobs(repo, checksdecl.Check{Name: "p", PlanEnv: "dev"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"usecases/a/**/*.tf", "usecases/a/**/*.hcl", "usecases/**/*.tftpl", "env/dev/**/*.tf", "env/dev/**/*.hcl", "env/admin/identity/*.tf",
+		}, got)
+	})
+
+	t.Run("管理アカウントの plan は、どの env の identity root も返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := planGlobs(repo, checksdecl.Check{Name: "p", PlanEnv: "admin"})
+		require.NoError(t, err)
+		assert.Contains(t, got, "env/*/identity/*.tf")
+		assert.NotContains(t, got, "usecases/a/**/*.tf")
+	})
+
+	t.Run("root か宣言を読めなければ errUnreadable", func(t *testing.T) {
+		t.Parallel()
+		_, err := planGlobs(repo, checksdecl.Check{Name: "p", PlanEnv: "none"})
+		require.ErrorIs(t, err, errUnreadable)
+		_, err = planGlobs(writeRepo(t, map[string]string{"env/dev/main.tf": "resource \"aws_kms_key\" \"k\" {}\n"}), checksdecl.Check{Name: "p", PlanEnv: "dev"})
+		require.ErrorIs(t, err, errUnreadable)
 	})
 }
 
@@ -206,6 +263,14 @@ func Test_treeGlobs(t *testing.T) {
 		got := treeGlobs()
 		assert.Equal(t, []string{"usecases/**/*.tf", "usecases/**/*.hcl", "usecases/**/*.tftpl", "modules/**/*.tf"}, got[:4])
 	})
+}
+
+func Test_extGlobs(t *testing.T) {
+	t.Parallel()
+
+	got := extGlobs([]checksdecl.TerraformTree{{Dir: "a", Exts: []string{"x", "y"}}, {Dir: "b", Exts: []string{"x"}}})
+	assert.Equal(t, []string{"a/**/*.x", "a/**/*.y", "b/**/*.x"}, got)
+	assert.Empty(t, extGlobs(nil))
 }
 
 func Test_treeFindings(t *testing.T) {

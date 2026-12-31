@@ -17,22 +17,21 @@ import (
 // Input は、各検査の reusable workflow が持つ、取り除いた後の木で走らせるかの入力の名前。
 const Input = "remove_samples"
 
-// byRemovedIaCScan は、取り除いた後の木で IaC の走査の4つを既に持つ job を名指す理由。
-const byRemovedIaCScan = "sample-remove-scan の removed-iac-scan が取り除いた後の木で持つ"
+// byTreeBefore は、取り除く前の木の結果だけで見ると決めた検査の理由（ADR-0603 の保証範囲）。
+const byTreeBefore = "Terraform と Rego の検査は、取り除く前の木だけで走らせる"
 
 const byItself = "取り除いた後の木で検査を走らせる検査そのもの"
 
 // Excluded は、取り除いた後の木で呼ばない検査と、その理由。
 var Excluded = map[string]string{
 	"sample-remove-check": "取り除く道具の検査で、取り除いた後の木には無い",
-	"sample-remove-scan":  "取り除いた後の木の lint・terraform validate・terraform test・IaC の走査（removed-tf-lint・removed-tf-validate-test・removed-iac-scan）を走らせる検査そのもの",
-	"sample-remove-tree":  "取り除いた後の木で Policy を走らせる検査そのもの",
+	"sample-remove-scan":  "一方の区分だけを取り除いた木と、文書の言語を選んだ木で検査を走らせる検査そのもの",
 	"removed-tree-verify": byItself,
 	"removed-tree-rest":   byItself,
-	"terraform-gates":     "取り除いた後の木の fmt は sample-remove-check が、静的検査は sample-remove-scan の removed-tf-lint が、validate・test は同じ検査の removed-tf-validate-test が、Policy は sample-remove-tree が持つ。moved-detect は、取り除きが moved を伴わずに宣言を消すので、取り除いた後の木では落ちるのが正しい",
-	"infra-code-gate":     "sample-remove-scan の removed-tf-lint が取り除いた後の木で持つ",
-	"iac-scan":            byRemovedIaCScan,
-	"trivy-config":        byRemovedIaCScan,
+	"terraform-gates":     byTreeBefore + "。書式だけは sample-remove-check が取り除いた後の木で持つ",
+	"infra-code-gate":     "sample-remove-scan の、文書の言語を選んで取り除いた木の job が持つ",
+	"iac-scan":            byTreeBefore,
+	"trivy-config":        byTreeBefore,
 	"zizmor":              "結果を SARIF で既定ブランチの code scanning へ送る。取り除いた後の木の結果は送れず、送る workflow を木の検査から呼ぶことを required-check-lint が拒む",
 }
 

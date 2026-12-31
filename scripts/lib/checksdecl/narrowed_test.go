@@ -63,11 +63,41 @@ func Test_TerraformTree_Glob(t *testing.T) {
 	})
 }
 
-func Test_CoversTerraform(t *testing.T) {
+func Test_InputTrees(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Terraform の木に、Policy と make の定義と workflow の木を続ける", func(t *testing.T) {
+		t.Parallel()
+
+		var dirs []string
+		for _, tr := range InputTrees() {
+			dirs = append(dirs, tr.Dir)
+			assert.NotContains(t, tr.Exts, "md", "md は検査の入力でない")
+		}
+		assert.Equal(t, []string{"usecases", "modules", "env", "conftest/hcl", "conftest/plan", ".makefiles", ".github/workflows"}, dirs)
+	})
+}
+
+func Test_extGlob(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "a/b/**/*.rego", extGlob("a/b", "rego"))
+}
+
+func Test_under(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, under("env", "env"))
+	assert.True(t, under("env/dev", "env"))
+	assert.False(t, under("environment", "env"))
+	assert.False(t, under("env", "env/dev"))
+}
+
+func Test_coversExts(t *testing.T) {
 	t.Parallel()
 
 	var all []string
-	for _, tr := range TerraformTrees() {
+	for _, tr := range InputTrees() {
 		for _, e := range tr.Exts {
 			all = append(all, tr.Glob(e))
 		}
@@ -78,20 +108,42 @@ func Test_CoversTerraform(t *testing.T) {
 		dir   string
 		want  bool
 	}{
-		"全部の拡張子の glob は、木を覆う":       {all, "usecases/", true},
-		"木の下のディレクトリも覆う":             {all, "env/dev/", true},
-		"木の全体の glob も覆う":            {[]string{"env/**"}, "env/dev/", true},
-		"拡張子が1つ欠ければ覆わない":            {slices.DeleteFunc(slices.Clone(all), func(g string) bool { return g == "usecases/**/*.tftpl" }), "usecases/", false},
-		"いま在るファイルを並べても覆わない":         {[]string{"env/dev/main.tf", "env/dev/.terraform.lock.hcl"}, "env/dev/", false},
-		"浅い glob は覆わない":             {[]string{"env/*/*.tf", "env/*/*.hcl"}, "env/dev/", false},
-		"木でないディレクトリは、全体の glob を求める": {all, "docs/", false},
+		"全部の拡張子の glob は、木を覆う":       {all, "usecases", true},
+		"木の下のディレクトリも覆う":             {all, "env/dev", true},
+		"Terraform でない木も覆う":         {all, "conftest/hcl/root", true},
+		"木の中の祖先の拡張子の glob も覆う":      {[]string{"env/dev/**/*.tf", "env/dev/**/*.hcl"}, "env/dev/tests", true},
+		"木の中の glob は、木の全体を覆わない":     {[]string{"env/dev/**/*.tf", "env/dev/**/*.hcl"}, "env", false},
+		"木の中の glob は、隣のディレクトリを覆わない": {[]string{"env/dev/**/*.tf", "env/dev/**/*.hcl"}, "env/dev2", false},
+		"拡張子が1つ欠ければ覆わない":            {slices.DeleteFunc(slices.Clone(all), func(g string) bool { return g == "usecases/**/*.tftpl" }), "usecases", false},
+		"いま在るファイルを並べても覆わない":         {[]string{"env/dev/main.tf", "env/dev/.terraform.lock.hcl"}, "env/dev", false},
+		"浅い glob は覆わない":             {[]string{"env/*/*.tf", "env/*/*.hcl"}, "env/dev", false},
+		"docs の下は md を読むので覆わない":     {all, "usecases/a/docs/adr", false},
+		"木でないディレクトリは覆わない":           {all, "scripts", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, c.want, CoversTerraform(c.paths, c.dir))
+			assert.Equal(t, c.want, coversExts(c.paths, c.dir))
 		})
 	}
+}
+
+func Test_Decl_MkNarrowed(t *testing.T) {
+	t.Parallel()
+
+	t.Run("絞る検査と plan の検査と、絞る部分を返し、ほかは返さない", func(t *testing.T) {
+		t.Parallel()
+
+		d := Decl{Checks: []Check{
+			{Name: "go-lint"}, {Name: "zizmor"}, {Name: "p", PlanEnv: "dev"}, {Name: "iac-scan"},
+			{Name: "repo-lint", Workflow: "r.yaml", Parts: []Part{{Name: "docker-lint", Paths: []string{"x"}}, {Name: "other"}}},
+		}}
+		got := d.MkNarrowed()
+		require.Len(t, got, 4)
+		assert.Equal(t, []string{"zizmor", "p", "iac-scan", "docker-lint"}, []string{got[0].Name, got[1].Name, got[2].Name, got[3].Name})
+		assert.Empty(t, got[0].Part)
+		assert.Equal(t, MkUnit{Check: Check{Name: "docker-lint", Workflow: "r.yaml", Paths: []string{"x"}}, Part: PartRef("repo-lint", "docker-lint")}, got[3])
+	})
 }
 
 func Test_TrackedNames(t *testing.T) {

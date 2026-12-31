@@ -45,11 +45,6 @@ jobs:
       contents: read
       pull-requests: write
 
-  call-sample-remove-tree:
-    uses: ./.github/workflows/sample-remove-tree.yaml
-    permissions:
-      contents: read
-
   call-secret-scan:
     uses: ./.github/workflows/secret-scan.yaml
     permissions:

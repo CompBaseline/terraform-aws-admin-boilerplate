@@ -59,6 +59,7 @@ scripts/lint/doc-pair-lint/           @Tomy-ch
 .github/settings/checks.json          @Tomy-ch
 .github/settings/rulesets/            @Tomy-ch
 scripts/lib/checksdecl/               @Tomy-ch
+scripts/lib/goimports/                @Tomy-ch
 scripts/release/ci-gate/                      @Tomy-ch
 .github/workflows/ci-gate.yaml        @Tomy-ch
 .github/workflows/plan-gate.yaml      @Tomy-ch
@@ -192,7 +193,6 @@ scripts/lib/tfregion/                      @Tomy-ch
 # remover:begin
 .github/workflows/sample-remove-check.yaml @Tomy-ch
 .github/workflows/sample-remove-scan.yaml  @Tomy-ch
-.github/workflows/sample-remove-tree.yaml  @Tomy-ch
 .github/workflows/removed-tree-verify.yaml @Tomy-ch
 .github/workflows/removed-tree-rest.yaml   @Tomy-ch
 .github/workflows/removal-gate.yaml       @Tomy-ch

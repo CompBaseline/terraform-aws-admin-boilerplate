@@ -6,7 +6,6 @@
 //	iac-scan checkov [-base <dir>] <root>...
 //	iac-scan kics [-base <dir>] -fail-on <値> <root>...
 //	iac-scan semgrep [-base <dir>] -rules <tar.gz> -rules-sha256 <hex> <root>...
-//	iac-scan trivy-paths [-base <dir>]（trivy-config の検査の paths が、Trivy の config の走査が読むファイルを覆うか）
 //
 // 閾値（-severity・-fail-on）は呼び出し元の .mk が渡し、ここは決まった値の一覧と照らして、引数の定数へ写すだけです。
 // 一覧に無い値は使い方の誤りです。
@@ -63,8 +62,6 @@ func run(args []string, stdout, stderr io.Writer, r runner) error {
 		return runKics(rest, stderr, r)
 	case "semgrep":
 		return runSemgrep(rest, stderr, r)
-	case "trivy-paths":
-		return runTrivyPaths(rest, stderr)
 	default:
 		return xerrors.Wrapf(errUsage, "知らないサブコマンド %q", args[0])
 	}
@@ -78,5 +75,5 @@ func report(err error, w io.Writer) int {
 }
 
 func exitCode(err error) int {
-	return toolrun.ExitCode(err, errFindings, errCanary, errCoverage, errOutput, errTrivyPaths)
+	return toolrun.ExitCode(err, errFindings, errCanary, errCoverage, errOutput)
 }

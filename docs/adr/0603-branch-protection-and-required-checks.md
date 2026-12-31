@@ -130,7 +130,7 @@ than in an ordinary repository.
 17. Whether the checks of a Pull Request pass is decided by one gate. The gate reads a single declaration of the mapping between checks and paths from the commit of the Pull Request's
     base and from the tree of the merge result, and decides once, when it starts, the set of checks that must run on that Pull Request. A check that must run by either declaration is a check that must run,
     and a check that either declaration counts in pass or fail is counted in pass or fail. A check absent from the declaration of the merge result's tree is not waited for when it has the mark of decision 18.
-    **Only the declaration holds the condition for whether a check runs.** The trigger conditions of each check's workflow are generated from the declaration, and a check
+    **Only the declaration holds the condition for whether a check runs.** **A check is started only by a change to a file that can change its result: a file it inspects, its configuration, or a tool that runs it.** Being in the same directory as such a file is not a reason to start it. A check always runs only when a change to any file can change its result, or when it inspects the change itself or a state outside the change. The trigger conditions of each check's workflow are generated from the declaration, and a check
     does not skip a job by its own trigger condition. The one exception is a job that inspects nothing and only writes the check's result to the Pull Request; it runs only on the Pull Request event, and its result does not change the run's conclusion. The verdict job of the removal verification (decision 31) is not a check, so it is outside this rule. The gate receives the result of each check that must run as the conclusion of the run that the Pull Request event started
     for that check's workflow file against the commit of the Pull Request's head (the latest attempt of the newest run). Only a run whose title shows a Pull Request number and a base that match the number
     of the Pull Request being judged and its current base is counted, and, when the base has changed, only if the run was created after the last change of the base.
@@ -140,7 +140,7 @@ than in an ordinary repository.
 
     A check that inspects the tree after the samples are removed is marked in the declaration, and is selected not by path but by
     whether the change concerns the removal. There are two marks. One is for a check whose failure takes the context of the original work to fix; it is
-    selected when the change concerns the removal. The other is for a check whose failure is expected to be fixable later in one batch; it is selected only when the change
+    selected when a file whose change concerns the removal is also a file that starts one of the checks it runs on the tree after the removal, or when the change alters the removal mechanism. The other is for a check whose failure is expected to be fixable later in one batch; it is selected only when the change
     alters the removal mechanism (the removal tool, the tool that chooses the language, and the workflows that run them). The declaration of the removal's scope holds the list of
     the mechanism's files, and it is generated from the declaration of the removal tool. A change that meets any of the following concerns the removal.
 
@@ -575,7 +575,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
   That norms and explanatory documents hold branch names (the fourth reader of decision 2 is not checked).
   That the actual number of approvers matches the declaration (decisions 7 and 21). That the declaration of the mapping between checks and paths covers the actual inputs of the checks.
   That the rule for whether a change concerns the removal catches every change that alters the result on the tree after the removal (if it
-  does not, the gate skips them; the line verification runs the former on the line's push, and the removal verification runs the latter before the promotion). That the declaration's classification of "checks determined by the tree alone" is
+  does not, the gate skips them; the line verification runs the former on the line's push, and the removal verification runs the latter before the promotion). That the Terraform and Rego of the tree after the removal pass `terraform validate`, `terraform test`, TFLint, the static Conftest checks, the Policy Tests and the Security tools (these run on the tree before the removal; on the tree after it, only the Terraform format and the detection of in-infrastructure code are checked). That the declaration's classification of "checks determined by the tree alone" is
   correct. That a Pull Request in the same repository reports a context of the same name as the gate or the line verification in its own job
   (decision 34). The required judgment when the same commit has several gate checks of the same name (cancellation and re-run). That the gate's judgment code
   (scripts/release/ci-gate) is also from the Pull Request side. That a Pull Request rewrites the title of the runs of a check's workflow
@@ -610,7 +610,7 @@ The shared rules are written once, and the number of rulesets is small. But rela
 - Unit Test (scripts/release/ci-gate and the judgment of whether a change concerns the removal): for each of the four ways of matching in decision 17,
   confirm a change that concerns the removal and one that does not. Confirm the distance from a marker with the boundary pair of 3 and 4 lines.
   Confirm that a change whose regions cannot be interpreted concerns the removal, and that the gate fails when the diff cannot be taken.
-  Confirm that a change that alters the removal mechanism selects the checks of both marks, and that a change that concerns the removal without altering the mechanism selects only the checks of the first mark.
+  Confirm that a change that alters the removal mechanism selects the checks of both marks. Confirm that a change that concerns the removal without altering the mechanism selects only the checks of the first mark, and selects none when the file starts none of the checks run on the tree after the removal.
 - Unit Test (the queries of scripts/release/ci-gate): confirm an expected set of zero checks, a run not created within 5 minutes, a conclusion that is not success, the 60-minute timeout,
   a conclusion that is not success on a check that must not run, a run whose title shows a different Pull Request number or base and a run whose title cannot be read (neither is counted), a run created before or at the time of the last change of the base (not counted), the presence and absence of the mark that a check may be removed,
   the 2-minute boundary, a change of the head or the base right before passing (including a base changed and changed back), the wait until the change of the base appears in the history and its 5-minute boundary, several runs and attempts of the same workflow (the latest attempt of the newest run is used), and the wait on the rate limit.

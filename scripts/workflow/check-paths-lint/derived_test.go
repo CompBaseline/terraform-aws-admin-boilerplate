@@ -179,9 +179,59 @@ func Test_derived(t *testing.T) {
 		assert.Empty(t, drift)
 	})
 
+	t.Run("立ち上げの途中の木でも、足りない glob は drift にし、余る glob だけなら drift は無い", func(t *testing.T) {
+		t.Parallel()
+		repo := writeRepo(t, map[string]string{startingRecord: "{}\n"})
+		wide := func(_ string, _ checksdecl.Check, _ makedb.DB, _ []string) ([]string, []string, error) {
+			return []string{"usecases/a/**/*.tf"}, nil, nil
+		}
+		for p, want := range map[string]int{"usecases/a/**/*.tf": 0, "usecases/c/**/*.tf": 1} {
+			decl := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "a", PlanEnv: "x", Paths: []string{p, "usecases/b/**/*.tf"}}}}
+			_, _, drift, err := derived(repo, decl, makedb.DB{}, nil, map[string]deriver{"a": wide})
+			require.NoError(t, err)
+			assert.Len(t, drift, want, p)
+		}
+	})
+
 	t.Run("導く検査が宣言に無ければ errUnreadable", func(t *testing.T) {
 		t.Parallel()
 		_, _, _, err := derived("", checksdecl.Decl{}, makedb.DB{}, nil, ders)
+		require.ErrorIs(t, err, errUnreadable)
+	})
+}
+
+func Test_comparedPaths(t *testing.T) {
+	t.Parallel()
+	plan := checksdecl.Check{Name: "p", PlanEnv: "a", Paths: []string{"Makefile", "env/**", "usecases/a/**/*.tf", "usecases/b/**/*.tf"}}
+	want := []string{"Makefile", "usecases/a/**/*.tf", "modules/c/**/*.tf"}
+	record := map[string]string{startingRecord: "{}\n"}
+
+	t.Run("立ち上げの途中の木では、plan の検査の余る拡張子の glob だけを除く", func(t *testing.T) {
+		t.Parallel()
+		got, err := comparedPaths(writeRepo(t, record), plan, want)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"Makefile", "env/**", "usecases/a/**/*.tf"}, got)
+		assert.Len(t, plan.Paths, 4, "渡した宣言は変えない")
+	})
+
+	t.Run("記録の無い木では除かない", func(t *testing.T) {
+		t.Parallel()
+		got, err := comparedPaths(t.TempDir(), plan, want)
+		require.NoError(t, err)
+		assert.Equal(t, plan.Paths, got)
+	})
+
+	t.Run("plan でない検査では、途中の木でも除かない", func(t *testing.T) {
+		t.Parallel()
+		c := checksdecl.Check{Name: "g", Paths: plan.Paths}
+		got, err := comparedPaths(writeRepo(t, record), c, want)
+		require.NoError(t, err)
+		assert.Equal(t, plan.Paths, got)
+	})
+
+	t.Run("記録の在否を確かめられなければ errUnreadable", func(t *testing.T) {
+		t.Parallel()
+		_, err := comparedPaths(writeRepo(t, map[string]string{".github": "x"}), plan, want)
 		require.ErrorIs(t, err, errUnreadable)
 	})
 }

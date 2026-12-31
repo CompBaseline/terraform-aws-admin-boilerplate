@@ -500,6 +500,7 @@ func Test_run(t *testing.T) {
 		writeFile(t, root, checksdecl.File, strings.Replace(checksFixture,
 			`"name": "repo-settings-check", "workflow": "lint.yaml", "paths": []`,
 			`"name": "repo-settings-check", "workflow": "lint.yaml", "paths": [".github/settings/**"]`, 1))
+		writeFile(t, root, "scripts/repo/repo-settings/main.go", "package main\n")
 		err := run([]string{"check"}, fixedWD(root), githubClient{}, &bytes.Buffer{})
 		require.ErrorIs(t, err, checksdecl.ErrCoverage)
 		assert.Contains(t, err.Error(), dependabotFile)

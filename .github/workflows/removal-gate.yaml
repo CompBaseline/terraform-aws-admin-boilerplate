@@ -187,20 +187,12 @@ jobs:
       contents: read
       pull-requests: write
 
-  call-sample-remove-tree:
-    needs: select
-    if: ${{ needs.select.outputs.run == '' || contains(fromJSON(needs.select.outputs.run), 'sample-remove-tree') }}
-    uses: ./.github/workflows/sample-remove-tree.yaml
-    permissions:
-      contents: read
-
   # 出所の検査（ADR-0603 決定31）が読む判定。ここの needs に無い job を足すと、その job だけの再実行で、最新の試行から判定が消える。
   removed-tree-gate:
     needs:
       - call-sample-remove-scan
       - call-removed-tree-verify
       - call-removed-tree-rest
-      - call-sample-remove-tree
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -1,13 +1,42 @@
 package checksdecl
 
 import (
-	"path"
 	"slices"
 	"strings"
 )
 
 // narrowedChecks は、plan_env を持つ検査のほかに、paths を実際に読むものだけへ絞る検査です。
 var narrowedChecks = []string{"terraform-gates", "iac-scan"}
+
+// mkNarrowed は、[Decl.Narrowed] のほかに、paths の make の定義を、その検査が使うものだけへ絞る検査と部分です。使わない定義を
+// 外してよいことは、job-tools-lint が make の展開で確かめます。
+var mkNarrowed = []string{
+	"docker-lint", "egress-check", "pin-actions-check", "pin-images-check", "pin-runners-check", "repo-settings-check",
+	"versions-check", "cooldown", "zizmor", "go-test", "trivy-config", "trivy-fs",
+}
+
+// MkUnit は、make の定義を絞った検査か部分1つです。Part は、部分のとき、その [PartRef]。
+type MkUnit struct {
+	Check
+
+	Part string
+}
+
+// MkNarrowed は、paths の make の定義を、使うものだけへ絞る検査と部分を、宣言の順に返します。
+func (d Decl) MkNarrowed() []MkUnit {
+	var out []MkUnit
+	for _, c := range d.Checks {
+		if c.PlanEnv != "" || slices.Contains(narrowedChecks, c.Name) || slices.Contains(mkNarrowed, c.Name) {
+			out = append(out, MkUnit{Check: c})
+		}
+		for _, p := range c.Parts {
+			if slices.Contains(mkNarrowed, p.Name) {
+				out = append(out, MkUnit{Check: Check{Name: p.Name, Workflow: c.Workflow, Paths: p.Paths}, Part: PartRef(c.Name, p.Name)})
+			}
+		}
+	}
+	return out
+}
 
 // NarrowedNames は、名前で決まる絞る検査です。宣言に無いことを、導く側が落とすために使います。
 func NarrowedNames() []string { return slices.Clone(narrowedChecks) }
@@ -39,24 +68,41 @@ func TerraformTrees() []TerraformTree {
 	}
 }
 
-// Glob は、木の下のどの深さの、拡張子 ext のファイルにも当たる glob です。
-func (t TerraformTree) Glob(ext string) string { return t.Dir + "/**/*." + ext }
+// InputTrees は、全体の glob（<dir>/**）のほかに、検査が読む拡張子の glob の組でも覆える木です。木に在る、どの拡張子にも当たらない
+// ファイルは、検査が読まない md だけであることを check-paths-lint が確かめます。
+func InputTrees() []TerraformTree {
+	return append(TerraformTrees(),
+		TerraformTree{Dir: "conftest/hcl", Exts: []string{"rego", "json", "txtar"}},
+		TerraformTree{Dir: "conftest/plan", Exts: []string{"rego", "json"}},
+		TerraformTree{Dir: ".makefiles", Exts: []string{"mk"}},
+		TerraformTree{Dir: ".github/workflows", Exts: []string{"yaml"}},
+	)
+}
 
-// CoversTerraform は、paths が、ディレクトリ dir（[TerraformTrees] の木か、その下）の、検査が読むどの拡張子のファイルも、どの
-// 深さでも覆うかを返します。glob の形で決め、いま在るファイルは見ません —— 在るファイルだけを並べた paths は、次に足す
-// ファイルを落とします。dir がどの木の下でもなければ、dir の全部を覆うことを求めます。
-func CoversTerraform(paths []string, dir string) bool {
-	dir = path.Clean(dir)
-	if Covered(paths, Input{Name: dir, Kind: InputTree, Target: dir}) {
-		return true
+// extGlob は、ディレクトリ dir の下のどの深さの、拡張子 ext のファイルにも当たる glob です。
+func extGlob(dir, ext string) string { return dir + "/**/*." + ext }
+
+// Glob は、木の下のどの深さの、拡張子 ext のファイルにも当たる glob です。
+func (t TerraformTree) Glob(ext string) string { return extGlob(t.Dir, ext) }
+
+// under は、dir が base か、その下かを返します。
+func under(dir, base string) bool { return dir == base || strings.HasPrefix(dir, base+"/") }
+
+// coversExts は、paths が、ディレクトリ dir（[InputTrees] の木か、その下）の、検査が読むどの拡張子のファイルも、どの深さでも
+// 覆うかを返します。dir か、木の中の祖先の拡張子の glob を覆いとします。glob の形で決め、いま在るファイルは見ません —— 在る
+// ファイルだけを並べた paths は、次に足すファイルを落とします。docs/ の下は md を読むための入力なので、拡張子の glob では覆いません。
+func coversExts(paths []string, dir string) bool {
+	trees := InputTrees()
+	i := slices.IndexFunc(trees, func(t TerraformTree) bool { return under(dir, t.Dir) })
+	if i < 0 || strings.Contains(dir+"/", "/docs/") {
+		return false
 	}
-	for _, t := range TerraformTrees() {
-		if dir != t.Dir && !strings.HasPrefix(dir, t.Dir+"/") {
-			continue
-		}
-		return !slices.ContainsFunc(t.Exts, func(ext string) bool { return !slices.Contains(paths, t.Glob(ext)) })
-	}
-	return false
+	return !slices.ContainsFunc(trees[i].Exts, func(ext string) bool {
+		return !slices.ContainsFunc(paths, func(p string) bool {
+			base, ok := strings.CutSuffix(p, extGlob("", ext))
+			return ok && under(base, trees[i].Dir) && under(dir, base)
+		})
+	})
 }
 
 // TrackedNames は、追跡しているファイルと、その祖先のディレクトリの path から、入力の名前（ディレクトリは末尾に `/`）への対応です。
@@ -71,8 +117,5 @@ func TrackedNames(tracked []string) map[string]string {
 	return out
 }
 
-// CoversInput は、paths が入力 name（[TrackedNames] の値）を覆うかを返します。Terraform の木か、その下のディレクトリは、検査が
-// 読む拡張子の全部を覆えば覆います。
-func CoversInput(paths []string, name string) bool {
-	return Covered(paths, PathInput(name)) || strings.HasSuffix(name, "/") && CoversTerraform(paths, name)
-}
+// CoversInput は、paths が入力 name（[TrackedNames] の値）を覆うかを返します。
+func CoversInput(paths []string, name string) bool { return Covered(paths, PathInput(name)) }

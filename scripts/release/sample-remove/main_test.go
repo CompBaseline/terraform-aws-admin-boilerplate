@@ -148,14 +148,6 @@ func Test_run(t *testing.T) {
 			})
 		}
 
-		t.Run("check は取り除いた後の木の検査の paths が欠けていれば落とす", func(t *testing.T) {
-			t.Parallel()
-			root, list := fixtureTree(t)
-			writeChecks(t, root, withTree(treeFixture(), treeCheck, without("scripts/release/sample-remove/**")))
-			err := run([]string{"check"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &bytes.Buffer{})
-			require.ErrorIs(t, err, errTreePaths)
-		})
-
 		t.Run("check は取り除いた後に名前が残れば落とす", func(t *testing.T) {
 			t.Parallel()
 			root, list, p := fixturePlan(t)
@@ -862,6 +854,26 @@ func Test_keptPaths(t *testing.T) {
 	})
 }
 
+func Test_keptParts(t *testing.T) {
+	t.Parallel()
+	ds := []domain{{paths: []string{"lib/a"}}}
+
+	t.Run("消えるパスが無い部分は、そのまま返す", func(t *testing.T) {
+		t.Parallel()
+		parts := []checksdecl.Part{{Name: "p", Paths: []string{"b/**"}}, {Name: "q", Paths: []string{}}}
+		got, dropped, err := keptParts(checksdecl.Check{Name: "y", Parts: parts}, ds)
+		require.NoError(t, err)
+		assert.False(t, dropped)
+		assert.Equal(t, parts, got)
+	})
+
+	t.Run("消えるパスだけの部分は errEmptiedPaths", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := keptParts(checksdecl.Check{Name: "y", Parts: []checksdecl.Part{{Name: "p", Paths: []string{"lib/a/**"}}}}, ds)
+		require.ErrorIs(t, err, errEmptiedPaths)
+	})
+}
+
 func Test_keptChecks(t *testing.T) {
 	t.Parallel()
 	ds := []domain{{paths: []string{"lib/a"}}}
@@ -873,6 +885,23 @@ func Test_keptChecks(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, dropped)
 		assert.Equal(t, []checksdecl.Check{{Name: "y", Paths: []string{"b/**"}}, {Name: "z", Paths: []string{}}}, got)
+	})
+
+	t.Run("残る検査の部分の、消えるパスも落とし、渡した宣言は変えない", func(t *testing.T) {
+		t.Parallel()
+		checks := []checksdecl.Check{{Name: "y", Parts: []checksdecl.Part{{Name: "p", Paths: []string{"lib/a/**", "b/**"}}, {Name: "q", Paths: []string{}}}}}
+		got, dropped, err := keptChecks(checks, nil, ds)
+		require.NoError(t, err)
+		assert.True(t, dropped)
+		assert.Equal(t, []checksdecl.Part{{Name: "p", Paths: []string{"b/**"}}, {Name: "q", Paths: []string{}}}, got[0].Parts)
+		assert.Equal(t, []string{"lib/a/**", "b/**"}, checks[0].Parts[0].Paths)
+	})
+
+	t.Run("paths が空になる部分は errEmptiedPaths", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := keptChecks([]checksdecl.Check{{Name: "y", Parts: []checksdecl.Part{{Name: "p", Paths: []string{"lib/a/**"}}}}}, nil, ds)
+		require.ErrorIs(t, err, errEmptiedPaths)
+		assert.ErrorContains(t, err, "y:p")
 	})
 
 	t.Run("落とすパスが無ければ dropped は偽", func(t *testing.T) {

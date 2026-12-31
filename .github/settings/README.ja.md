@@ -106,7 +106,7 @@
 - `do_not_enforce_on_create` が無いか表の値と違う、デプロイブランチの ruleset が `strict_required_status_checks_policy` を `false` と書いていない
 - `rulesets/` に、宣言の ruleset のほかの `.json` が在る（適用も突合もされず、消えたはずの保護が宣言に在るように読める）
 - `checks.json` の `plan_env` が、`env` を持つデプロイブランチの無い env を名指す（その plan がどこでも required にならない）
-- `checks.json` が、デプロイブランチの env の plan を、`from` のどの線の Pull Request でも必須としていない。その `plan_env` の検査がちょうど1件で、`required` が `true`、`contexts` がちょうど `plan-<env>-identity` と `plan-<env>-workload`、`paths` が、`env/<env>/`・`usecases/`・`modules/` の下の、検査が読む拡張子（`scripts/lib/checksdecl` の `TerraformTrees`）の全部を、どの深さでも覆うこと（ADR-0603 決定12）。印 `bringing_up` が付き root がどちらも無い env だけは、その検査が無いこと
+- `checks.json` が、デプロイブランチの env の plan を、`from` のどの線の Pull Request でも必須としていない。その `plan_env` の検査がちょうど1件で、`required` が `true`、`contexts` がちょうど `plan-<env>-identity` と `plan-<env>-workload`、`paths` が、`env/<env>/` の下の、検査が読む拡張子（`scripts/lib/checksdecl` の `TerraformTrees`）の全部を、どの深さでも覆うこと（ADR-0603 決定12）。印 `bringing_up` が付き root がどちらも無い env だけは、その検査が無いこと
 - キーに英小文字・数字・`_` のほかの文字が在る、またはキーが重複する（検査した値と GitHub へ送る値が食い違いうる）
 - 下の各ルールの宣言内容（承認者数、bypass の列挙、`enforcement`・`target`、空と明示した `exclude`、`integration_id`）の欠け
 
@@ -190,9 +190,9 @@ gate が呼ぶ検査の一覧は `checks.json` が持ちます。群に分ける
 
 | 群 | 検査（`checks.json` の `name`） |
 | --- | --- |
-| 検査の設定と定義 | `repo-lint`（部分は `actions-lint`・`docker-lint`・`egress-check`・`pin-actions-check`・`pin-images-check`・`pin-runners-check`・`repo-settings-check`・`md-lint`・`hygiene`・`tidy-check`）、`commitlint`、`zizmor` |
+| 検査の設定と定義 | `repo-lint`（部分は `actions-lint`・`check-decl-lint`・`docker-lint`・`egress-check`・`pin-actions-check`・`pin-images-check`・`pin-runners-check`・`repo-settings-check`・`md-lint`・`doc-refs-lint`・`hygiene`・`tidy-check`）、`commitlint`、`zizmor` |
 | 宣言と実体のずれ | `cooldown`、`aws-cli-signature`、`versions-check` |
-| サンプルの除去 | `sample-remove-check`、`sample-remove-tree`・`removed-tree-verify`（`select` が `removal`）、`sample-remove-scan`・`removed-tree-rest`（`select` が `removal-tool`） <!-- remover:line --> |
+| サンプルの除去 | `sample-remove-check`、`removed-tree-verify`（`select` が `removal`）、`sample-remove-scan`・`removed-tree-rest`（`select` が `removal-tool`） <!-- remover:line --> |
 | コードと構成 | `secret-scan`、`go-lint`、`go-test`、`terraform-gates`、`iac-scan`、`trivy-config` |
 | plan（ADR-0603 決定12-14 の例外） | `terraform-plan-admin` |
 | 合否に数えない（`required` が `false`） | `govulncheck`、`trivy-fs`、`trivy-secret`、`trivy-release-gate` |
@@ -231,7 +231,7 @@ Pull Request の gate と線の検証が待つ検査と、その path の対応�
 | `plan_env` | plan の検査が plan する env。持つ検査は、base がその env のデプロイブランチの `from` の線である Pull Request でだけ走り、線の検証では走りません |
 | `contexts` | `plan_env` を持つ検査だけが、ちょうど `plan-<env>-identity` と `plan-<env>-workload` を持ちます。その env のデプロイブランチの ruleset（`rulesets/<branch>.json`）はこの名前の context を直接 required とし、`deploy-gate-<env>.yaml` の同名の判定の job が報告します |
 | `bases` | その検査が走る Pull Request の base の役割（`line`・`deploy`）。省略すると両方で走ります |
-| `select` | `removal` と `removal-tool` を受けます。持つ検査は、`paths` ではなく、変更がサンプルの取り除きに関わるか（`removal`）、取り除きの機構を変えるか（`removal-tool`）で走ります（ADR-0603 決定17）。`paths` を空にし、`parts` と `plan_env` を持たず、`scope` が `tree` で `required` が `true` の検査に限ります。線への push では走らず、昇格の前に取り除きの検証が走らせます（決定37）。判定の入力は [`removal-scope.json`](#removal-scopejson) です <!-- remover:line --> |
+| `select` | `removal` と `removal-tool` を受けます。持つ検査は、`paths` ではなく、サンプルの取り除きに関わる変更をしたファイルが、取り除いた後の木で走らせる検査のどれかを起動するファイルでもあるか、取り除きの機構を変えるか（`removal`）、取り除きの機構を変えるかだけ（`removal-tool`）で走ります（ADR-0603 決定17）。`paths` を空にし、`parts` と `plan_env` を持たず、`scope` が `tree` で `required` が `true` の検査に限ります。線への push では走らず、昇格の前に取り除きの検証が走らせます（決定37）。判定の入力は [`removal-scope.json`](#removal-scopejson) です <!-- remover:line --> |
 | `removable` | その検査を宣言から外してよい理由。空でない1行。省略すると、その検査を外す Pull Request は gate が失敗にします。gate は base の commit の宣言の印を読むので、印を足すことと検査を外すことは別の Pull Request になります（ADR-0603 決定18） |
 | `successor` | この検査を外した後に、同じ検査を走らせる検査の名前。`removable` と一緒にだけ置き、`parts` か `plan_env` を持つ検査には置けません。この検査を外す Pull Request は、merge の結果の宣言に名指した検査が在り、`required`・`scope`・`select`・`bases`・`paths` が元と同じかそれより広い条件で走る（字面で比べ、この検査の workflow の path は、名指した検査の workflow の path に読み替える）ときだけ gate を通ります。名指した検査が `parts` を持つなら、この検査と同じ名前の部分が要り、その部分の `paths` を比べます。名指した検査も `plan_env` を持てません。名指した検査は、その Pull Request まで無くてかまいません。その workflow が同じ道具を走らせるかは gate は確かめません |
 | `parts` | 1つの job の中で、自分の入力が変わったときだけ走る step の組（部分）の一覧。各部分は `name`（検査の名前とも他の部分の名前とも重ならない）と `paths`（意味は検査の `paths` と同じ）を持ちます。持つ検査の `paths` は部分の `paths` の和にします（どれかの部分が空なら空）。`plan_env` を持つ検査は持てません。選び方は [`.github/workflows/README.md`](../workflows/README.md) の「Pull Request の gate」 |

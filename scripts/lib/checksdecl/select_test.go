@@ -83,7 +83,7 @@ func TestDecl_Select(t *testing.T) {
 	})
 }
 
-func Test_touches(t *testing.T) {
+func TestTouches(t *testing.T) {
 	t.Parallel()
 
 	t.Run("正常系", func(t *testing.T) {
@@ -91,9 +91,10 @@ func Test_touches(t *testing.T) {
 
 		t.Run("どれかのファイルがどれかの path に当たれば真", func(t *testing.T) {
 			t.Parallel()
-			assert.True(t, touches([]string{"a/**", "b"}, []string{"x", "b"}))
-			assert.False(t, touches([]string{"a/**"}, []string{"x"}))
-			assert.False(t, touches([]string{"a/**"}, nil))
+			assert.True(t, Touches([]string{"a/**", "b"}, []string{"x", "b"}))
+			assert.False(t, Touches([]string{"a/**"}, []string{"x"}))
+			assert.False(t, Touches([]string{"a/**"}, nil))
+			assert.True(t, Touches(nil, nil), "paths が空の検査は常に走る")
 		})
 	})
 }

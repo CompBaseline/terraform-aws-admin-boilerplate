@@ -80,6 +80,37 @@ func Test_isTrivyLock(t *testing.T) {
 	}
 }
 
+func Test_isTrivyConfig(t *testing.T) {
+	t.Parallel()
+
+	for base, want := range map[string]bool{
+		"x.tf": true, "x.tf.json": true, "x.tfvars": true, "x.tofu": true, "x.yaml": true, "x.yml": true, "x.json": true, "x.tpl": true,
+		"x.tgz": true, "x.tar.gz": true, "x.tfplan": true, "x.ini": true, "ansible.cfg": true, "NOTES.txt": true, ".helmignore": true,
+		"Dockerfile": true, "Dockerfile.dev": true, "x.dockerfile": true, "Containerfile.dev": true, "Makefile": true, "tfplan": true,
+		"x.md": false, "x.go": false, "x.hcl": false, "x.mk": false, "x.txt": false, ".gitignore": false, "x.toml": false,
+	} {
+		t.Run(base, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, want, isTrivyConfig(base))
+		})
+	}
+}
+
+func Test_trivyConfigInputs(t *testing.T) {
+	t.Parallel()
+
+	got := trivyConfigInputs([]string{"env/a.tf", "docs/a.md", "x/Makefile"})
+	assert.Equal(t, append(checksdecl.PathInputs("env/a.tf", "x/Makefile"), checksdecl.GoToolInputs(trivyConfigTool)...), got)
+	assert.Empty(t, trivyConfigInputs([]string{"docs/a.md"}), "走査の対象が無ければ、道具の入力だけを返さない")
+}
+
+func Test_agentScanned(t *testing.T) {
+	t.Parallel()
+
+	got := agentScanned([]string{".github/a.yaml", ".github/README.md", "docker/x/a.sh", "scripts/a.go", "env/a.tf", "Makefile"})
+	assert.Equal(t, checksdecl.PathInputs(".github/a.yaml", "docker/x/a.sh", "scripts/a.go"), got)
+}
+
 func Test_present(t *testing.T) {
 	t.Parallel()
 
@@ -359,9 +390,9 @@ func Test_externals(t *testing.T) {
 			names = append(names, e.check)
 		}
 		// github-code-security:replace-begin
-		assert.ElementsMatch(t, []string{"docker-lint", "zizmor", "trivy-fs", "versions-check", "dependency-review"}, names)
+		assert.ElementsMatch(t, []string{"docker-lint", "zizmor", "trivy-fs", "trivy-config", "versions-check", "dependency-review"}, names)
 		// github-code-security:replace-with
-		// = assert.ElementsMatch(t, []string{"docker-lint", "zizmor", "trivy-fs", "versions-check"}, names)
+		// = assert.ElementsMatch(t, []string{"docker-lint", "zizmor", "trivy-fs", "trivy-config", "versions-check"}, names)
 		// github-code-security:replace-end
 	})
 
@@ -384,6 +415,10 @@ func Test_externals(t *testing.T) {
 		{".trivyignore", "trivy-fs", ".trivyignore"},
 		{"x/uv.lock", "trivy-fs", "x/uv.lock"},
 		{"web/yarn.lock", "trivy-fs", "web/"},
+		{"x/Dockerfile.dev", "trivy-config", "x/Dockerfile.dev"},
+		{"x/ansible.cfg", "trivy-config", "x/ansible.cfg"},
+		{"x/none", "trivy-config", "x/none"},
+		{"docker/new/x.sh", "versions-check", "docker/new/x.sh"},
 		{"x/requirements.txt", "trivy-fs", "x/requirements.txt"},
 		// github-code-security:begin
 		{"x/requirements.txt", "dependency-review", "x/requirements.txt"},
@@ -482,8 +517,8 @@ func Test_trivyInputs(t *testing.T) {
 func Test_versionsCandidates(t *testing.T) {
 	t.Parallel()
 
-	got := versionsCandidates([]string{"mise.toml", ".dockerignore", ".mise/conf.d/a.toml", "x"})
-	assert.Equal(t, checksdecl.PathInputs("mise.toml", ".dockerignore", ".mise/conf.d/"), got)
+	got := versionsCandidates([]string{"mise.toml", ".dockerignore", ".mise/conf.d/a.toml", "x", "docker/a", "docker/a.md"})
+	assert.Equal(t, checksdecl.PathInputs("mise.toml", ".dockerignore", ".mise/conf.d/", "docker/a"), got)
 }
 
 func Test_readRel(t *testing.T) {

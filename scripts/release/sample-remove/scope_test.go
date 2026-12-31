@@ -236,7 +236,7 @@ func Test_checkScope(t *testing.T) {
 			t.Parallel()
 			root, ds, p := scopeFixture(t)
 			deriveAndWrite(t, root, ds, p)
-			writeTree(t, root, map[string]string{checksdecl.File: selectChecksDecl("sample-remove-scan", "sample-remove-tree")})
+			writeTree(t, root, map[string]string{checksdecl.File: selectChecksDecl("sample-remove-scan", "removed-tree-verify")})
 			require.ErrorIs(t, checkScope(root, ds, p), errSelectChecks)
 		})
 
@@ -256,12 +256,12 @@ func Test_checkSelectChecks(t *testing.T) {
 	yes := true
 	declOf := func(sel map[string]string) checksdecl.Decl {
 		var d checksdecl.Decl
-		for _, n := range []string{"repo-lint", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"} {
+		for _, n := range []string{"repo-lint", "sample-remove-scan", "removed-tree-verify", "removed-tree-rest"} {
 			d.Checks = append(d.Checks, checksdecl.Check{Name: n, Scope: checksdecl.ScopeTree, Required: &yes, Select: sel[n]})
 		}
 		return d
 	}
-	all := map[string]string{"sample-remove-scan": checksdecl.SelectRemovalTool, "sample-remove-tree": checksdecl.SelectRemoval, "removed-tree-verify": checksdecl.SelectRemoval, "removed-tree-rest": checksdecl.SelectRemovalTool}
+	all := map[string]string{"sample-remove-scan": checksdecl.SelectRemovalTool, "removed-tree-verify": checksdecl.SelectRemoval, "removed-tree-rest": checksdecl.SelectRemovalTool}
 
 	t.Run("取り除いた後の木を検査する検査だけが select を持てば通す", func(t *testing.T) {
 		t.Parallel()
@@ -281,7 +281,7 @@ func Test_checkSelectChecks(t *testing.T) {
 	t.Run("同じ3件でも検査の名前が違えば errSelectChecks", func(t *testing.T) {
 		t.Parallel()
 		sel := maps.Clone(all)
-		delete(sel, "sample-remove-tree")
+		delete(sel, "removed-tree-verify")
 		sel["repo-lint"] = checksdecl.SelectRemoval
 		require.ErrorIs(t, checkSelectChecks(declOf(sel)), errSelectChecks)
 	})
@@ -289,14 +289,14 @@ func Test_checkSelectChecks(t *testing.T) {
 	t.Run("検査の名前が同じでも、値が入れ替われば errSelectChecks", func(t *testing.T) {
 		t.Parallel()
 		sel := maps.Clone(all)
-		sel["sample-remove-scan"], sel["sample-remove-tree"] = sel["sample-remove-tree"], sel["sample-remove-scan"]
+		sel["sample-remove-scan"], sel["removed-tree-verify"] = sel["removed-tree-verify"], sel["sample-remove-scan"]
 		require.ErrorIs(t, checkSelectChecks(declOf(sel)), errSelectChecks)
 	})
 
 	t.Run("取り除いた後の木を検査する検査が select を持たなければ errSelectChecks", func(t *testing.T) {
 		t.Parallel()
 		sel := maps.Clone(all)
-		delete(sel, "sample-remove-tree")
+		delete(sel, "removed-tree-verify")
 		require.ErrorIs(t, checkSelectChecks(declOf(sel)), errSelectChecks)
 	})
 }

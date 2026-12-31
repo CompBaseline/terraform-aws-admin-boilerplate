@@ -26,6 +26,15 @@ func Test_lineInputs(t *testing.T) {
 	}
 }
 
+func Test_namesElsewhere(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, rootNames, namesElsewhere(checksdecl.Check{Name: "p", PlanEnv: "dev"}))
+	assert.Equal(t, rootNames, namesElsewhere(checksdecl.Check{Name: "trivy-config"}))
+	assert.Equal(t, []string{"docker/"}, namesElsewhere(checksdecl.Check{Name: "docker-lint"}))
+	assert.Empty(t, namesElsewhere(checksdecl.Check{Name: "iac-scan"}), "ほかの検査は、展開の名前で求める")
+}
+
 func Test_uncoveredInputs(t *testing.T) {
 	t.Parallel()
 
