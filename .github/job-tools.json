@@ -160,7 +160,7 @@
     {
       "at": "starting-tree-check.command",
       "runs": "tool:starting-tree",
-      "reason": "index の木の写しの scripts から go で build した starting-tree を、build の出力のパスで起動する。ほかは名前で git と go を起動する"
+      "reason": "index の木の写しの scripts から go で build した starting-tree を、build の出力のパスで起動する。ほかは名前で git と go と、立ち上げの列の make を走らせる sh を起動する"
     },
     {
       "at": "tf-local.appliedCommand",

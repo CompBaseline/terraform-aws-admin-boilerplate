@@ -351,10 +351,10 @@ func Test_printAuditConfirmations(t *testing.T) {
 		keep  string
 		wants []string
 	}{
-		auditConfig:    {"log-archive", []string{"setup-audit-evidence-vault-check", "setup-audit-evidence-describe-key-check", "先に log-archive へ昇格", "admin へ昇格", "account.md"}},
-		auditReader:    {"log-archive,security", []string{"setup-audit-evidence-writer-check", "setup-security-tooling-export-check", "setup-security-tooling-macie-check", "log-archive へ昇格", "account.md"}},
-		auditLedger:    {"", []string{"-ci-ops-plan", "log-archive へ昇格", "ledger-key", "account.md"}},
-		auditLedgerKey: {"", []string{"setup-ops-ledger-stage2-check", "admin・security・" + dev + "・" + stg + "・" + prd + " へ昇格", prd + " へは、同じ head を先に " + dev + " か " + stg + " へ昇格", recordFile, "account.md"}},
+		auditConfig:    {"log-archive", []string{"setup-audit-evidence-vault-check", "setup-audit-evidence-describe-key-check", "先に log-archive へ昇格", "admin へ昇格"}},
+		auditReader:    {"log-archive,security", []string{"setup-audit-evidence-writer-check", "setup-security-tooling-export-check", "setup-security-tooling-macie-check", "log-archive へ昇格"}},
+		auditLedger:    {"", []string{"-ci-ops-plan", "log-archive へ昇格", "ledger-key"}},
+		auditLedgerKey: {"", []string{"setup-ops-ledger-stage2-check", "admin・security・" + dev + "・" + stg + "・" + prd + " へ昇格", prd + " へは、同じ head を先に " + dev + " か " + stg + " へ昇格", recordFile}},
 	} {
 		t.Run(step+" は、始める時点の木で、宣言のブランチの名前を入れて出す", func(t *testing.T) {
 			t.Parallel()
@@ -373,6 +373,7 @@ func Test_printAuditConfirmations(t *testing.T) {
 			var out bytes.Buffer
 			require.NoError(t, printAuditConfirmations(tr, step, &out))
 			assert.NotContains(t, out.String(), "{")
+			saysUntried(t, out.String())
 
 			for _, want := range c.wants {
 				assert.Contains(t, out.String(), want)

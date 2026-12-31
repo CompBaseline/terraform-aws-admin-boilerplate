@@ -7,4 +7,4 @@
 どれも、CI は見ません。結果の写し方は docs/setup/audit-evidence.md の 2 に在ります
 この変更は、先に {vault} へ昇格し、受けの apply が成功した後に {admin} へ昇格します。{admin} の Config は、受けの Bucket が在ることを前提にします
 書いた後、昇格の前に、同じ make setup-security-tooling-detectors をもう一度打ち、宣言と実物が同じことを確かめてください
-⚠️ 新しい組織の立ち上げは、この後の段で止まります。止まる所と理由は docs/setup/account.md の 2 に在り、その節が無くなるまで、実際の組織に当てないでください
+⚠️ この手順で実際の組織を立ち上げた人はいません。確かめていないことは docs/setup/account.md の 2 に在ります。完了条件を満たさなければ、次の段へ進まないでください

@@ -74,6 +74,7 @@ func Test_placeRoots(t *testing.T) {
 
 		var out bytes.Buffer
 		require.ErrorIs(t, run([]string{"stage", "-env", "dev", "-stage", "3"}, root, runGit(root), &out), errUnconfirmed)
+		saysUntried(t, out.String())
 		assert.Contains(t, out.String(), "environment dev-plan")
 		assert.Contains(t, out.String(), "git/ref/heads/develop")
 		assert.Empty(t, changedFiles(t, root))

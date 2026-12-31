@@ -8,6 +8,8 @@
 //	                        作り直しまで済ませて index に載せた env の段3 の木を、base の完成の木と、before の直前の木に照らす
 //	stage                   git の index の木の段を、GITHUB_OUTPUT の行の形で出す
 //	rows -event <種類>      起動の種類で走る段の木の検査の行を、GITHUB_OUTPUT の行の形で出す（木は読まない）
+//	chain [-rows <JSON>]    HEAD の完成の木の写しの上で、開始の木から完成の木に戻るまでの変更を続けて作り、1つずつ照らす。rows を渡せば、
+//	                        段ごとの行の木の hash とも照らす
 //
 // 残るべきものの一覧（decl.go）は、道具（starting-tree）と共有せず、道具のコードも import しません。共有すると、道具の外し過ぎと
 // 一緒に期待も縮みます。
@@ -25,10 +27,12 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"scripts/lib/gitenv"
@@ -40,7 +44,7 @@ import (
 const cmdTimeout = 3 * time.Minute
 
 var (
-	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check [-base <commit>] | compare -base <commit> | placed -env <env> -base <commit> -before <commit> | stage | rows -event <起動の種類>")
+	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check [-base <commit>] | compare -base <commit> | placed -env <env> -base <commit> -before <commit> | stage | rows -event <起動の種類> | chain [-rows <段ごとの行の出力の JSON>]")
 	errStage   = xerrors.New("❌ 完成の木・開始の木・立ち上げの途中の木のどれでもありません")
 	errRead    = xerrors.New("❌ 木を読めません")
 	errDiffers = xerrors.New("❌ 木が、在るべきものの一覧と食い違っています")
@@ -60,13 +64,52 @@ type runner func(dir, name string, args ...string) (string, error)
 func main() {
 	log.SetFlags(0)
 
-	if err := run(os.Args[1:], ".", command, os.Stdout); err != nil {
+	// 別のグループの子には端末の割り込みが届かないので、受けて止め、一時の写しを片付けて終える。
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+
+	err := run(os.Args[1:], ".", under(ctx), os.Stdout)
+	if err == nil {
+		err = ctx.Err()
+	}
+
+	stop()
+
+	if err != nil {
 		log.Fatal(err)
 	}
 }
 
-func command(dir, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+// shell は、続けて作る列の make だけが使います。
+const shell = "sh"
+
+func timeLimit(name string) time.Duration {
+	if name == shell {
+		return makeTimeout
+	}
+
+	return cmdTimeout
+}
+
+// inGroup は、時間の上限で、子の make が起動したものまで止め、残った出力の口を待ち続けないようにします。
+func inGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+}
+
+// under は、parent が終われば止まる runner を返します。終わった後の起動は、始めずに失敗します。
+func under(parent context.Context) runner {
+	return func(dir, name string, args ...string) (string, error) {
+		if err := parent.Err(); err != nil {
+			return "", xerrors.Wrap(err, filepath.Base(name))
+		}
+
+		return command(parent, dir, name, args...)
+	}
+}
+
+func command(parent context.Context, dir, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, timeLimit(name))
 	defer cancel()
 
 	env, err := gitenv.EnvContext(ctx, os.Environ())
@@ -76,6 +119,10 @@ func command(dir, name string, args ...string) (string, error) {
 
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // git・go と、写しの上で建てた道具だけを起動する
 	cmd.Dir, cmd.Env = dir, env
+
+	if name == shell {
+		inGroup(cmd)
+	}
 
 	out, err := cmd.Output()
 	if err != nil {
@@ -93,6 +140,11 @@ func command(dir, name string, args ...string) (string, error) {
 // workPrefix は、木の写しを置く作業ディレクトリの名前の頭です。
 const workPrefix = "starting-tree-check-"
 
+// placeable は、段3 の木を照らす env と2つの commit の指定が揃い、ほかの指定 rest が無いかです。
+func placeable(env, base, last, rest string) bool {
+	return rest == "" && slices.Contains(members, env) && objectID.MatchString(base) && objectID.MatchString(last)
+}
+
 func run(args []string, root string, exe runner, w io.Writer) error {
 	if len(args) == 0 {
 		return errUsage
@@ -105,12 +157,13 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 	event := fset.String("event", "", "")
 	env := fset.String("env", "", "")
 	last := fset.String("before", "", "")
+	rows := fset.String("rows", "", "")
 	if err := fset.Parse(args[1:]); err != nil || fset.NArg() != 0 {
 		return errUsage
 	}
 
 	if args[0] == "placed" {
-		if !slices.Contains(members, *env) || !objectID.MatchString(*base) || !objectID.MatchString(*last) || *event != "" {
+		if !placeable(*env, *base, *last, *event+*rows) {
 			return errUsage
 		}
 
@@ -118,8 +171,10 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 	}
 
 	switch {
-	case *env != "" || *last != "":
+	case *env != "" || *last != "" || *rows != "" && args[0] != "chain":
 		return errUsage
+	case args[0] == "chain" && *base+*event == "":
+		return runChain(root, *rows, chainSteps(), exe, w)
 	case args[0] == "rows" && *base == "" && *event != "":
 		return runRows(*event, w)
 	case *event != "":

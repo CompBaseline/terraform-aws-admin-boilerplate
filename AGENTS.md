@@ -26,9 +26,8 @@ Three constraints apply to all work.
   run in any env. The service platform repository's bring-up confirms the receiving side's check after authentication (decision 9), and dev acceptance using both
   repositories confirms the shared lock and the real environment's denial
 - Bringing up a new organization ([0603](docs/adr/0603-branch-protection-and-required-checks.md) decisions 35, 41 and 49, [0604](docs/adr/0604-state-split-by-apply-role.md) decision 14) —— the entry
-  points that make the change of each stage, the checks of the resulting trees and the runbooks exist, and CI runs the entry points and the checks on trees that it makes. No env is being
-  brought up, so nothing that needs GitHub or AWS has passed in any env: the approvers, the run history, the denials and the lock release. The check that runs every stage in one pass is not
-  written yet, and the runbooks still say not to start
+  points that make the change of each stage, the checks of the resulting trees and the runbooks exist. CI runs the entry points and the checks on trees that it makes, and its manual run goes
+  through every stage in one pass. No env is being brought up, so nothing that needs GitHub or AWS has passed in any env: the approvers, the run history, the denials and the lock release
 
 **Do not report that you "ran" a tool that is not wired.** Remove an item from this section as soon as it is wired, and delete the whole section once it is empty.
 

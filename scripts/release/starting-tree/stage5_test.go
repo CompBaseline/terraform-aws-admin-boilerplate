@@ -122,6 +122,7 @@ func Test_tidyAccount(t *testing.T) {
 
 		var out bytes.Buffer
 		require.ErrorIs(t, run(tidyArgs("dev"), root, runGit(root), &out), errUnconfirmed)
+		saysUntried(t, out.String())
 		assert.Contains(t, out.String(), "段4 の変更を admin へ昇格")
 		assert.Contains(t, out.String(), "その後に develop へ昇格")
 		assert.Contains(t, out.String(), "service = { state_keys = local.service_state_keys }")

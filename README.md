@@ -104,9 +104,9 @@ make setup-starting-tree    # 管理アカウントだけの開始の木を作�
 make setup-repo             # ブランチ・environment・ルールセット・ラベル・タグ・Private Vulnerability Reporting を初期化する
 ```
 
-**A new AWS organization cannot be brought up to its member accounts by following the runbooks.** Section 2 of [`docs/setup/admin.md`](docs/setup/admin.md)
-and of [`docs/setup/account.md`](docs/setup/account.md) lists where the work stops and what is not confirmed. The lists come from reading the code and the declarations, and
-have not been tried in a real organization.
+**Nobody has brought up a real AWS organization with these runbooks.** They cover the work from the management account to the member accounts.
+Section 2 of [`docs/setup/account.md`](docs/setup/account.md) says what CI checks and what it does not see, and lists with section 2 of
+[`docs/setup/admin.md`](docs/setup/admin.md) what is not confirmed. If a step does not reach its completion condition, do not go on.
 
 `make setup-repo` initializes the repository once. To apply a changed declaration to an initialized repository, use `make setup-environments-apply` and
 `make setup-branch-protection-apply`. [`docs/setup/bootstrap.md`](docs/setup/bootstrap.md#prepare-the-repository) owns the whole order.

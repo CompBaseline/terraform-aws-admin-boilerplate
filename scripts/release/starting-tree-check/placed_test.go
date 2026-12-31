@@ -190,11 +190,11 @@ func Test_runPlaced(t *testing.T) {
 		t.Parallel()
 
 		dir := commitTree(t, sample(t, true))
-		id, err := command(dir, "git", "rev-parse", "HEAD")
+		id, err := command(t.Context(), dir, "git", "rev-parse", "HEAD")
 		require.NoError(t, err)
 
 		id = strings.TrimSpace(id)
-		require.ErrorIs(t, run([]string{"placed", "-env", "dev", "-base", id, "-before", id}, dir, command, &bytes.Buffer{}), errStage)
+		require.ErrorIs(t, run([]string{"placed", "-env", "dev", "-base", id, "-before", id}, dir, under(t.Context()), &bytes.Buffer{}), errStage)
 	})
 
 	for name, args := range map[string][]string{
@@ -206,7 +206,7 @@ func Test_runPlaced(t *testing.T) {
 	} {
 		t.Run(name+"なら errUsage", func(t *testing.T) {
 			t.Parallel()
-			require.ErrorIs(t, run(args, ".", command, &bytes.Buffer{}), errUsage)
+			require.ErrorIs(t, run(args, ".", under(t.Context()), &bytes.Buffer{}), errUsage)
 		})
 	}
 }

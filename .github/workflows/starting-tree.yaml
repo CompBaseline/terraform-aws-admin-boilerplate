@@ -727,7 +727,7 @@ jobs:
           echo "$out" >> "$GITHUB_OUTPUT"
           skipped=$(sed -n 's/^skipped=//p' <<< "$out")
           if [ -n "$skipped" ]; then
-            note="この起動では見ていない段の木: ${skipped}。全部を見るのは手の起動（gh workflow run starting-tree.yaml --ref <branch>）だけです"
+            note="この起動では見ていない段の木: ${skipped}。すべての段を続けて作る検査（member-chain）も走りません。全部を見るのは手の起動（gh workflow run starting-tree.yaml --ref <branch>）だけです"
             echo "::notice::${note}"
             echo "$note" >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -744,6 +744,26 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    # 行ごとに別の名前で出す。同じ名前では、最後に終わった行の値だけが残る。
+    outputs:
+      tree-log-archive-1: ${{ steps.record.outputs.tree-log-archive-1 }}
+      tree-log-archive-2: ${{ steps.record.outputs.tree-log-archive-2 }}
+      tree-log-archive-3: ${{ steps.record.outputs.tree-log-archive-3 }}
+      tree-log-archive-4: ${{ steps.record.outputs.tree-log-archive-4 }}
+      tree-log-archive-5: ${{ steps.record.outputs.tree-log-archive-5 }}
+      tree-security-1: ${{ steps.record.outputs.tree-security-1 }}
+      tree-security-5: ${{ steps.record.outputs.tree-security-5 }}
+      tree-dev-2: ${{ steps.record.outputs.tree-dev-2 }}
+      tree-dev-3: ${{ steps.record.outputs.tree-dev-3 }}
+      tree-dev-4: ${{ steps.record.outputs.tree-dev-4 }}
+      tree-dev-5: ${{ steps.record.outputs.tree-dev-5 }}
+      tree-stg-5: ${{ steps.record.outputs.tree-stg-5 }}
+      tree-prd-1: ${{ steps.record.outputs.tree-prd-1 }}
+      tree-prd-2: ${{ steps.record.outputs.tree-prd-2 }}
+      tree-prd-3: ${{ steps.record.outputs.tree-prd-3 }}
+      tree-prd-4: ${{ steps.record.outputs.tree-prd-4 }}
+      tree-prd-5: ${{ steps.record.outputs.tree-prd-5 }}
+      tree-prd-5-ledger: ${{ steps.record.outputs.tree-prd-5-ledger }}
     steps:
       - name: Harden the runner
         id: harden-runner
@@ -1165,6 +1185,20 @@ jobs:
           git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after the ledger'
         shell: bash
 
+      # job member-chain が、続けて作った列の同じ時点の木と照らす。
+      - name: Record the trees that this row starts from and checks
+        id: record
+        if: steps.tree.outputs.stage == 'complete'
+        env:
+          NAME: tree-${{ matrix.env }}-${{ matrix.stage }}${{ matrix.ledger && '-ledger' || '' }}
+          BASE: ${{ steps.tree.outputs.base }}
+        run: |
+          first=$(git log --format=%T --fixed-strings --grep='the tree before the stage' "$BASE..HEAD" | tail -n 1)
+          last=$(git write-tree)
+          if [ -z "$first" ]; then echo "::error::始まりの木の commit がありません"; exit 1; fi
+          echo "${NAME}=${first} ${last}" >> "$GITHUB_OUTPUT"
+        shell: bash
+
       - name: Regenerating changes nothing
         if: steps.tree.outputs.stage == 'complete'
         run: |
@@ -1496,7 +1530,7 @@ jobs:
             jq -r --slurpfile i "$in" '[.[].failures[]?.msg] as $m | $i[0].resource_changes[].address as $a | select(any($m[]; contains($a))) | $a' "$RUNNER_TEMP/release/result.json" | sort
           }
           # ほかの変更のための許可は、この入力に相手が無く、使われない許可として拒まれるので外す。
-          jq --slurpfile i "$in" '[$i[0].resource_changes[].address] as $a | .policy_plan.stateful_protection.allow["admin-identity"] |= map(select(.address as $x | $a | index($x)))' conftest/plan/decl.json > "$RUNNER_TEMP/release/decl.json"
+          jq --slurpfile i "$in" '[$i[0].resource_changes[].address] as $a | .policy_plan.stateful_protection.allow["admin-identity"] |= map(select(.address as $x | $a | index($x))) | del(.policy_plan.stateful_protection.shorten_allow["admin-identity"])' conftest/plan/decl.json > "$RUNNER_TEMP/release/decl.json"
           got=$(refused "$RUNNER_TEMP/release/decl.json")
           if [ -n "$got" ]; then echo "::error::段4 の手放しを、実 plan に掛ける Policy が拒みます"; jq -r '.[].failures[]?.msg' "$RUNNER_TEMP/release/result.json" | grep -F "$got"; exit 1; fi
           # 許可の行の形の誤りは、address を名指さない。
@@ -1563,3 +1597,151 @@ jobs:
       - name: Run Checkov on the roots and what they call
         if: steps.tree.outputs.stage == 'complete' && matrix.stage == 3 && matrix.env == 'dev'
         run: make checkov RUNNER_MODE=host
+
+  # 開始の木から完成の木に戻るまでの変更を、1つの履歴に続けて重ねる。段ごとの行は始まりの木を別の作り方で作るので、前の env の残りと、長い履歴の誤りを見ない。
+  member-chain:
+    needs: member-declarations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        id: harden-runner
+        continue-on-error: true
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+      - name: Prepare to retry hardening the runner
+        if: steps.harden-runner.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          sudo -n true 2>/dev/null || { echo "::warning::sudo is unavailable; skipping the preparation"; exit 0; }
+          sudo timeout --kill-after=5 20 apt-get update || echo "::warning::apt-get update did not finish; keeping the current index"
+          list=/etc/apt/apt-mirrors.txt
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          grep -qs "mirror+file:$list" "$sources" || echo "::warning::apt does not read $list; the fallback mirror has no effect"
+          if grep -qsE '^[^#]*azure\.archive\.ubuntu\.com' "$list"; then
+            fallback=https://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+          else
+            fallback=https://azure.archive.ubuntu.com/ubuntu/
+          fi
+          if [ -n "$(tail -c1 "$list" 2>/dev/null)" ]; then echo | sudo tee -a "$list" >/dev/null || echo "::warning::could not end the apt mirror list with a newline"; fi
+          printf '%s\tpriority:0\n' "$fallback" | sudo tee -a "$list" >/dev/null || echo "::warning::could not add the fallback apt mirror"
+          for wait in 0 10 15 20; do
+            sleep "$wait"
+            if curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --location --max-time 8 https://github.com/bullfrogsec/agent/releases/download/v0.11.2/agent-amd64.tar.gz | gzip --test; then
+              exit 0
+            fi
+          done
+          echo "::warning::the agent download source did not respond; retrying anyway"
+          exit 1
+      - name: Harden the runner (retry)
+        id: harden-runner-retry
+        if: steps.harden-runner.outcome != 'success'
+        uses: bullfrogsec/bullfrog@7dee337d4575320b6d8cbe9a56d48d2fb765963a # v0.11.1
+        with:
+          egress-policy: block
+          dns-policy: allowed-domains-only
+          enable-sudo: false
+          allowed-ips: |
+            127.0.0.100
+          allowed-domains: |
+            api.github.com
+            github.com
+            codeload.github.com
+            objects.githubusercontent.com
+            raw.githubusercontent.com
+            release-assets.githubusercontent.com
+            *.actions.githubusercontent.com
+            productionresultssa30.blob.core.windows.net
+            productionresultssa31.blob.core.windows.net
+            productionresultssa32.blob.core.windows.net
+            mise.jdx.dev
+            mise-versions.jdx.dev
+            mise.en.dev
+            aquaproj.github.io
+            proxy.golang.org
+            sum.golang.org
+            index.golang.org
+            storage.googleapis.com
+            dl.google.com
+            go.dev
+            golang.org
+            nodejs.org
+            registry.npmjs.org
+            tuf-repo-cdn.sigstore.dev
+            rekor.sigstore.dev
+            fulcio.sigstore.dev
+            awscli.amazonaws.com
+            registry.terraform.io
+            releases.hashicorp.com
+            github-releases.githubusercontent.com
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: go node aqua:pnpm/pnpm shellcheck aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 検査の workflow の job には、条件を付けられない。
+      - name: Say that this trigger does not run the chain
+        if: github.event_name != 'workflow_dispatch'
+        run: echo "::notice::すべての段を続けて作る検査は、手で起動したときだけ走ります"
+        shell: bash
+
+      - name: Make every change of the bring-up in order and compare each tree
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TREES: ${{ toJSON(needs.member-declarations.outputs) }}
+        run: |
+          stage=$(make -s starting-tree-stage RUNNER_MODE=host)
+          case "$stage" in
+            stage=complete) ;;
+            stage=partial | stage=starting | stage=recovering) echo "::notice::完成の木ではないか、運用の台帳の復旧の間なので、段の木を作る検査はありません（${stage}）"; exit 0 ;;
+            *) echo "::error::木の段を読めません: ${stage}"; exit 1 ;;
+          esac
+          rows=$(jq -ec 'select(type == "object" and length > 0)' <<< "$TREES")
+          make starting-tree-chain ROWS="$rows" RUNNER_MODE=host | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
