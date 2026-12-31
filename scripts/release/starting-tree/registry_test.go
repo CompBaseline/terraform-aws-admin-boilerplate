@@ -28,8 +28,9 @@ func Test_editRegistry(t *testing.T) {
 		"種別が増えた": func(s string) string {
 			return strings.Replace(s, `{Name: Plan, EnvRole: "x"}`, `{Name: Plan, AssumeDeniedFrom: DeniedAlways}`, 1)
 		},
-		"種別が減った": func(s string) string { return strings.Replace(s, deniedAlways, deniedLater, 1) },
-		"Go でない": func(string) string { return "x" },
+		"種別が減った":      func(s string) string { return strings.Replace(s, deniedAlways, deniedLater, 1) },
+		"全部が先に替わっている": func(s string) string { return strings.ReplaceAll(s, deniedAlways, deniedLater) },
+		"Go でない":      func(string) string { return "x" },
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()

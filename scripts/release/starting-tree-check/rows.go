@@ -70,7 +70,7 @@ func allRows() []row {
 		{3, "prd", all, "", false, false},
 		{4, "prd", all, "", false, false},
 		{5, "prd", all, "", false, false},
-		// 運用の台帳を置いた後の木。pull_request で走る行にしない。鍵の引き当てまでの木の一致は、段5 の prd の行が見る。
+		// この行は手で起動したときだけ走る。鍵を引いた後の木と完成の木の一致は、Pull Request でも、台帳でない段5 の prd の行が見る。
 		{5, "prd", all, "", false, true},
 	}
 }

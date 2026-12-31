@@ -26,8 +26,7 @@ type auditCut struct {
 
 // auditGroup は、log-archive の workload root から一緒に外し、一緒に戻すものです。cuts の1つ目は main.tf に在り、外した形かどうかを決めます。
 type auditGroup struct {
-	name string
-	// step は、戻す監査の段。
+	name  string
 	step  string
 	cuts  []auditCut
 	files []string

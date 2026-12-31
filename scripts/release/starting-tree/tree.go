@@ -213,7 +213,6 @@ func (t *tree) has(file string) bool {
 }
 
 func (t *tree) remove(file string) error {
-	// まだ書いていないファイルは、足すのをやめるだけでよい。
 	if _, ok := t.created[file]; ok {
 		delete(t.created, file)
 

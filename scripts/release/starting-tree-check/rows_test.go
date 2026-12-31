@@ -189,6 +189,19 @@ func Test_runRows(t *testing.T) {
 		rows, skipped := output(t, "workflow_dispatch")
 		assert.Len(t, rows, 18)
 		assert.Empty(t, skipped)
+
+		var ledger, last []any
+
+		for _, r := range rows {
+			if r["ledger"] == true {
+				ledger = append(ledger, r["env"], r["stage"])
+			} else if r["env"] == "prd" && r["stage"] == 5.0 {
+				last = append(last, r["light"])
+			}
+		}
+
+		assert.Equal(t, []any{"prd", 5.0}, ledger, "台帳の行は、prd の段5 に1つだけ")
+		assert.Equal(t, []any{false}, last, "台帳でない prd の段5 も1つ在る")
 	})
 
 	t.Run("知らない起動なら、何も出さずに errRows", func(t *testing.T) {
@@ -247,13 +260,72 @@ func Test_runRows(t *testing.T) {
 			}
 		}
 
-		// 台帳の行の印を読む step が無いと、この行は段5 の木を見て成功する。
-		assert.Equal(t, 3, strings.Count(string(body), "\n        if: steps.tree.outputs.stage == 'complete' && matrix.ledger\n"))
-		assert.Equal(t, 3, strings.Count(string(body), "make setup-audit-tree STEP=ledger CONFIRMED=1 "))
-		assert.Equal(t, 1, strings.Count(string(body), "make setup-audit-tree STEP=ledger-key CONFIRMED=1 "))
-
 		assert.Equal(t, 2, strings.Count(string(body), "\n      matrix:\n"))
 		// 軽い行で外すのは、この2つだけ。
 		assert.Equal(t, 2, strings.Count(string(body), "!matrix.light"))
+	})
+
+	// 条件か中身が違うと、台帳の行は段5 の木を見て成功し、完成の木との照らしは走らないまま成功する。
+	t.Run("workflow の台帳の step は、条件と中身がそろい、木を見る検査より前に台帳を足す", func(t *testing.T) {
+		t.Parallel()
+
+		body, err := os.ReadFile("../../../.github/workflows/starting-tree.yaml")
+		require.NoError(t, err)
+
+		const (
+			ledger = "steps.tree.outputs.stage == 'complete' && matrix.ledger"
+			finish = "steps.tree.outputs.stage == 'complete' && matrix.stage >= 5 && matrix.env == 'prd'"
+			add    = "make setup-audit-tree STEP=ledger CONFIRMED=1 "
+		)
+
+		_, declarations, ok := strings.Cut(string(body), "\n  member-declarations:\n")
+		require.True(t, ok)
+		declarations, policy, ok := strings.Cut(declarations, "\n  member-policy:\n")
+		require.True(t, ok)
+
+		// step は、job の中の name の step の、条件、本文、始まりの位置を返す。
+		step := func(t *testing.T, job, name string) (cond, text string, at int) {
+			t.Helper()
+
+			at = strings.Index(job, "\n      - name: "+name+"\n")
+			require.NotEqual(t, -1, at, name)
+
+			text = job[at+1:]
+			if end := strings.Index(text, "\n      - name: "); end != -1 {
+				text = text[:end]
+			}
+
+			m := regexp.MustCompile(`(?m)^        if: (.*)$`).FindStringSubmatch(text)
+			require.Len(t, m, 2, name)
+
+			return m[1], text, at
+		}
+
+		cond, text, added := step(t, declarations, "Add the operations ledger and compare it with the list")
+		assert.Equal(t, ledger, cond)
+		assert.Contains(t, text, add)
+		assert.Contains(t, text, `if [ "$got" != "$want" ]; then`)
+
+		_, _, tests := step(t, declarations, "Run the Go tests")
+		assert.Less(t, added, tests)
+
+		cond, text, finished := step(t, declarations, "Finish the bring-up and compare the tree with the complete tree")
+		assert.Equal(t, finish, cond)
+		assert.Contains(t, text, `if [ "$LEDGER" != true ]; then`+"\n            "+add)
+		assert.Contains(t, text, "\n          make setup-audit-tree STEP=ledger-key CONFIRMED=1 ")
+		assert.Contains(t, text, `if ! git diff --cached --quiet "$BASE"; then`)
+		assert.Less(t, tests, finished)
+
+		cond, text, added = step(t, policy, "Add the operations ledger")
+		assert.Equal(t, ledger, cond)
+		assert.Contains(t, text, add)
+
+		cond, text, checked := step(t, policy, "Run terraform validate, terraform test and TFLint on the root that holds the operations ledger")
+		assert.Equal(t, ledger, cond)
+		assert.Contains(t, text, "make -k tf-validate tf-test tf-lint TF_ROOTS=env/log-archive ")
+
+		_, _, policies := step(t, policy, "Run the Rego tests and apply the Policy to the plans")
+		assert.Less(t, added, policies)
+		assert.Less(t, added, checked)
 	})
 }

@@ -62,8 +62,7 @@ type auditStart struct {
 	held []auditGroup
 	// config は、管理アカウントが account-baseline を呼ぶか。
 	config bool
-	// text は、人が確かめること。
-	text string
+	text   string
 }
 
 type auditOptions struct {
@@ -145,7 +144,12 @@ func runAudit(root string, git gitFunc, o auditOptions, w io.Writer) error {
 }
 
 func printAuditConfirmations(t *tree, step string, w io.Writer) error {
-	envs := append([]string{managementEnv}, placementOrder...)
+	text := auditStarts[step].text
+
+	// まだ置いていない env の行は、宣言に無い。文が名指すものだけを引く。
+	envs := append([]string{managementEnv, cientry.LedgerEnv}, slices.DeleteFunc(slices.Clone(placementOrder), func(env string) bool {
+		return env == cientry.LedgerEnv || !strings.Contains(text, "{"+env+"}")
+	})...)
 
 	branches, err := deployBranches(t, envs)
 	if err != nil {
@@ -157,7 +161,7 @@ func printAuditConfirmations(t *tree, step string, w io.Writer) error {
 		names[env] = branches[i]
 	}
 
-	_, _ = fmt.Fprint(w, fill(auditStarts[step].text, names))
+	_, _ = fmt.Fprint(w, fill(text, names))
 
 	return nil
 }
@@ -254,7 +258,6 @@ func heldProblems(t *tree, held []auditGroup, config bool) ([]string, error) {
 	return bad, nil
 }
 
-// hint は、g を戻す監査の段の入口です。
 func (g auditGroup) hint() string {
 	return "。make setup-audit-tree STEP=" + g.step + " を先に終えてください"
 }
@@ -276,7 +279,12 @@ func wireAudit(t *tree, o auditOptions, complete string) error {
 	case auditReader:
 		return restoreAudit(t, complete, []auditGroup{readerGroup})
 	case auditLedger:
-		return restoreAudit(t, complete, []auditGroup{ledgerGroup})
+		if err := restoreAudit(t, complete, []auditGroup{ledgerGroup}); err != nil {
+			return err
+		}
+
+		// 次の段が通らない木に台帳を置くと、鍵を引けないまま立ち上げが止まる。
+		return finishBringUp(t.clone())
 	case auditLedgerKey:
 		return finishBringUp(t)
 	}

@@ -96,6 +96,13 @@ func closedRepo(t *testing.T) (root, complete string) {
 	return root, complete
 }
 
+func dropped(file string) changeTree {
+	return func(t *testing.T, root string) {
+		t.Helper()
+		require.NoError(t, os.Remove(filepath.Join(root, file)))
+	}
+}
+
 func auditStep(t *testing.T, root, step string) {
 	t.Helper()
 
@@ -124,15 +131,20 @@ func Test_auditArgs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, auditOptions{step: auditReader}, got)
 
-	for _, step := range []string{auditLedger, auditLedgerKey} {
-		got, err = auditArgs([]string{"-step", step})
-		require.NoError(t, err)
-		assert.Equal(t, auditOptions{step: step}, got)
+	for _, step := range []string{"ledger", "ledger-key"} {
+		t.Run(step+" は、-step だけで受ける", func(t *testing.T) {
+			t.Parallel()
+
+			got, err := auditArgs([]string{"-step", step})
+			require.NoError(t, err)
+			assert.Equal(t, auditOptions{step: step}, got)
+		})
 	}
 
 	for name, args := range map[string][]string{
 		"段が無い": nil, "知らない段": {"-step", "x"}, "知らない引数": {"-step", "reader", "x"}, "知らないフラグ": {"-step", "reader", "-x"},
 		"config に -detectors が無い": {"-step", "config"}, "reader に -detectors": {"-step", "reader", "-detectors", "d"}, "ledger に -detectors": {"-step", "ledger", "-detectors", "d"},
+		"ledger-key に -detectors": {"-step", "ledger-key", "-detectors", "d"},
 	} {
 		_, err := auditArgs(args)
 		require.ErrorIs(t, err, errUsage, name)
@@ -239,20 +251,58 @@ func Test_runAudit(t *testing.T) {
 		require.ErrorIs(t, run([]string{"audit", "-step", auditLedgerKey, "-confirmed"}, root, git, &bytes.Buffer{}), errRecord, "2回目は、記録が無いので始めない")
 	})
 
-	for _, step := range []string{auditLedger, auditLedgerKey} {
-		t.Run(step+" は、確かめた印が無いか dry-run なら、何も書かない", func(t *testing.T) {
-			t.Parallel()
+	for step, wants := range map[string][]string{
+		auditLedger:    {"変える: " + ledgerMain},
+		auditLedgerKey: {"消す:   " + recordFile, "変える: " + adminIdentity, "変える: " + identityRoot("prd") + rootMain, "変える: " + registryFile},
+	} {
+		ready := func(t *testing.T) string {
+			t.Helper()
 
 			root, _ := closedRepo(t)
 			if step == auditLedgerKey {
 				auditStep(t, root, auditLedger)
 			}
 
-			args := []string{"audit", "-step", step}
-			require.ErrorIs(t, run(args, root, runGit(root), &bytes.Buffer{}), errUnconfirmed)
-			require.NoError(t, run(append(args, "-dry-run"), root, runGit(root), &bytes.Buffer{}))
+			return root
+		}
+
+		t.Run(step+" は、確かめた印が無ければ、何も書かずに errUnconfirmed", func(t *testing.T) {
+			t.Parallel()
+
+			root := ready(t)
+			require.ErrorIs(t, run([]string{"audit", "-step", step}, root, runGit(root), &bytes.Buffer{}), errUnconfirmed)
 			assert.Empty(t, changedFiles(t, root))
 		})
+
+		t.Run(step+" の dry-run は計画を出し、何も書かない", func(t *testing.T) {
+			t.Parallel()
+
+			root := ready(t)
+
+			var out bytes.Buffer
+			require.NoError(t, run([]string{"audit", "-step", step, "-dry-run"}, root, runGit(root), &out))
+			assert.Empty(t, changedFiles(t, root))
+
+			for _, want := range wants {
+				assert.Contains(t, out.String(), want)
+			}
+		})
+
+		for name, change := range map[string]changeTree{
+			"1つの root だけが先に鍵を引いている": replaced(identityRoot("dev")+rootMain, "ops_ledger_key_lookup = false", "ops_ledger_key_lookup = true"),
+			"登録簿の全部が先に戻っている":        replacedAll(registryFile, deniedLater, deniedAlways),
+			"env の workflow が欠けている": dropped(workflowDir + gateFile("dev")),
+		} {
+			t.Run(step+" は、"+name+"木に、何も書かずに errShape", func(t *testing.T) {
+				t.Parallel()
+
+				root := ready(t)
+				change(t, root)
+				commitAll(t, root)
+				require.ErrorIs(t, run([]string{"audit", "-step", step, "-confirmed"}, root, runGit(root), &bytes.Buffer{}), errShape)
+				assert.Empty(t, changedFiles(t, root))
+			})
+		}
 	}
 
 	t.Run("使うリージョンと違う ID なら、何も書かずに errUsage", func(t *testing.T) {
@@ -275,21 +325,40 @@ func Test_runAudit(t *testing.T) {
 func Test_printAuditConfirmations(t *testing.T) {
 	t.Parallel()
 
-	tr, _ := auditTree(t, "log-archive")
+	dev, stg, prd := branchOf["dev"], branchOf["stg"], branchOf["prd"]
 
-	for step, wants := range map[string][]string{
-		auditConfig:    {"setup-audit-evidence-vault-check", "setup-audit-evidence-describe-key-check", "先に log-archive へ昇格", "admin へ昇格", "account.md"},
-		auditReader:    {"setup-audit-evidence-writer-check", "setup-security-tooling-export-check", "setup-security-tooling-macie-check", "log-archive へ昇格", "account.md"},
-		auditLedger:    {"-ci-ops-plan", "log-archive へ昇格", "ledger-key", "account.md"},
-		auditLedgerKey: {"setup-ops-ledger-stage2-check", "先に dev か stg へ昇格", recordFile, "account.md"},
+	// keep は、その段を始める時点で置いてある env。残りの env のブランチは、宣言に無い。
+	for step, c := range map[string]struct {
+		keep  string
+		wants []string
+	}{
+		auditConfig:    {"log-archive", []string{"setup-audit-evidence-vault-check", "setup-audit-evidence-describe-key-check", "先に log-archive へ昇格", "admin へ昇格", "account.md"}},
+		auditReader:    {"log-archive,security", []string{"setup-audit-evidence-writer-check", "setup-security-tooling-export-check", "setup-security-tooling-macie-check", "log-archive へ昇格", "account.md"}},
+		auditLedger:    {"", []string{"-ci-ops-plan", "log-archive へ昇格", "ledger-key", "account.md"}},
+		auditLedgerKey: {"", []string{"setup-ops-ledger-stage2-check", "admin・security・" + dev + "・" + stg + "・" + prd + " へ昇格", prd + " へは、同じ head を先に " + dev + " か " + stg + " へ昇格", recordFile, "account.md"}},
 	} {
-		var out bytes.Buffer
-		require.NoError(t, printAuditConfirmations(tr, step, &out))
-		assert.NotContains(t, out.String(), "{")
+		t.Run(step+" は、始める時点の木で、宣言のブランチの名前を入れて出す", func(t *testing.T) {
+			t.Parallel()
 
-		for _, want := range wants {
-			assert.Contains(t, out.String(), want, step)
-		}
+			var tr *tree
+			if c.keep == "" {
+				root, _ := closedRepo(t)
+
+				var err error
+				tr, err = openTree(root, runGit(root))
+				require.NoError(t, err)
+			} else {
+				tr, _ = auditTree(t, c.keep)
+			}
+
+			var out bytes.Buffer
+			require.NoError(t, printAuditConfirmations(tr, step, &out))
+			assert.NotContains(t, out.String(), "{")
+
+			for _, want := range c.wants {
+				assert.Contains(t, out.String(), want)
+			}
+		})
 	}
 }
 
@@ -512,12 +581,9 @@ func Test_finishBringUp(t *testing.T) {
 	})
 
 	for name, change := range map[string]changeTree{
-		"1つの root だけが先に引いている": replaced("env/dev/identity/"+rootMain, "ops_ledger_key_lookup = false", "ops_ledger_key_lookup = true"),
-		"登録簿の1つだけが先に戻っている":    replaced(registryFile, "{Name: OpsPlan, AssumeDeniedFrom: "+deniedLater, "{Name: OpsPlan, AssumeDeniedFrom: "+deniedAlways),
-		"env の workflow が欠けている": func(t *testing.T, root string) {
-			t.Helper()
-			require.NoError(t, os.Remove(filepath.Join(root, workflowDir+gateFile("dev"))))
-		},
+		"1つの root だけが先に引いている":   replaced("env/dev/identity/"+rootMain, "ops_ledger_key_lookup = false", "ops_ledger_key_lookup = true"),
+		"登録簿の1つだけが先に戻っている":      replaced(registryFile, "{Name: OpsPlan, AssumeDeniedFrom: "+deniedLater, "{Name: OpsPlan, AssumeDeniedFrom: "+deniedAlways),
+		"env の workflow が欠けている": dropped(workflowDir + gateFile("dev")),
 	} {
 		t.Run(name+"木は errShape", func(t *testing.T) {
 			t.Parallel()
