@@ -151,7 +151,7 @@ func Test_runCheck(t *testing.T) {
 		t.Parallel()
 
 		dir := commitTree(t, sample(t, false))
-		err := runCheck(dir, fakeTool(t, without(sample(t, true), "README.md")), &bytes.Buffer{})
+		err := runCheck(dir, "", fakeTool(t, without(sample(t, true), "README.md")), &bytes.Buffer{})
 		require.ErrorIs(t, err, errDiffers)
 		assert.ErrorContains(t, err, "README.md")
 		assert.Empty(t, git(t, dir, "status", "--porcelain"))
@@ -161,21 +161,21 @@ func Test_runCheck(t *testing.T) {
 		t.Parallel()
 
 		other := swap(t, sample(t, true), recordFile, sampleID, strings.Repeat("a", 40))
-		err := runCheck(commitTree(t, sample(t, false)), fakeTool(t, other), &bytes.Buffer{})
+		err := runCheck(commitTree(t, sample(t, false)), "", fakeTool(t, other), &bytes.Buffer{})
 		require.ErrorIs(t, err, errDiffers)
 		assert.ErrorContains(t, err, recordFile)
 	})
 
 	t.Run("道具が何もしなければ落ちる", func(t *testing.T) {
 		t.Parallel()
-		require.ErrorIs(t, runCheck(commitTree(t, sample(t, false)), fakeTool(t, sample(t, false)), &bytes.Buffer{}), errDiffers)
+		require.ErrorIs(t, runCheck(commitTree(t, sample(t, false)), "", fakeTool(t, sample(t, false)), &bytes.Buffer{}), errDiffers)
 	})
 
 	t.Run("道具を建てられなければ、その誤りを返す", func(t *testing.T) {
 		t.Parallel()
 
 		boom := errors.New("boom")
-		err := runCheck(commitTree(t, sample(t, false)), failingAt("go", boom), &bytes.Buffer{})
+		err := runCheck(commitTree(t, sample(t, false)), "", failingAt("go", boom), &bytes.Buffer{})
 		require.ErrorIs(t, err, boom)
 	})
 
@@ -183,7 +183,7 @@ func Test_runCheck(t *testing.T) {
 		t.Parallel()
 
 		boom := errors.New("boom")
-		err := runCheck(commitTree(t, sample(t, false)), failingAt("tool", boom), &bytes.Buffer{})
+		err := runCheck(commitTree(t, sample(t, false)), "", failingAt("tool", boom), &bytes.Buffer{})
 		require.ErrorIs(t, err, boom)
 	})
 
@@ -191,7 +191,7 @@ func Test_runCheck(t *testing.T) {
 		t.Parallel()
 
 		files := swap(t, sample(t, true), environmentsFile, "[", `[{"name": "security-plan"},`)
-		err := runCheck(commitTree(t, files), command, &bytes.Buffer{})
+		err := runCheck(commitTree(t, files), "", command, &bytes.Buffer{})
 		require.ErrorIs(t, err, errDiffers)
 		assert.ErrorContains(t, err, "security-plan")
 	})
@@ -202,7 +202,7 @@ func Test_runCheck(t *testing.T) {
 		var out bytes.Buffer
 
 		files := swap(t, withRow(t, `{"branch": "security", "env": "security", "bringing_up": true}`), environmentsFile, "[", `[{"name": "security-plan"},`)
-		err := runCheck(commitTree(t, files), command, &out)
+		err := runCheck(commitTree(t, files), "", command, &out)
 		require.ErrorIs(t, err, errDiffers)
 		require.ErrorContains(t, err, "security: 段2 の組のうち、environment security-apply がありません")
 		assert.Empty(t, out.String())
@@ -217,10 +217,10 @@ func Test_runCheck(t *testing.T) {
 			return command(dir, name, args...)
 		}
 
-		require.NoError(t, runCheck(commitTree(t, sample(t, true)), noTool, &bytes.Buffer{}))
+		require.NoError(t, runCheck(commitTree(t, sample(t, true)), "", noTool, &bytes.Buffer{}))
 
 		broken := swap(t, sample(t, true), makeFile, " plan.finops", "")
-		require.ErrorIs(t, runCheck(commitTree(t, broken), noTool, &bytes.Buffer{}), errDiffers)
+		require.ErrorIs(t, runCheck(commitTree(t, broken), "", noTool, &bytes.Buffer{}), errDiffers)
 	})
 
 	t.Run("途中の木は、env ごとの段と、中身を見ていないことを出して通す", func(t *testing.T) {
@@ -234,7 +234,7 @@ func Test_runCheck(t *testing.T) {
 		files[recordFile] = sampleRecord
 
 		var out bytes.Buffer
-		require.NoError(t, runCheck(commitTree(t, files), command, &out))
+		require.NoError(t, runCheck(commitTree(t, files), "", command, &out))
 		assert.Contains(t, out.String(), "中身は見ていません")
 		assert.Contains(t, out.String(), "log-archive: 立ち上げを終えた")
 	})
@@ -244,12 +244,12 @@ func Test_runCheck(t *testing.T) {
 
 		dir := commitTree(t, sample(t, true))
 		place(t, dir, tree{makeFile: "書きかけ\n"})
-		require.NoError(t, runCheck(dir, command, &bytes.Buffer{}))
+		require.NoError(t, runCheck(dir, "", command, &bytes.Buffer{}))
 	})
 
 	t.Run("git の外では errRead", func(t *testing.T) {
 		t.Parallel()
-		require.ErrorIs(t, runCheck(t.TempDir(), command, &bytes.Buffer{}), errRead)
+		require.ErrorIs(t, runCheck(t.TempDir(), "", command, &bytes.Buffer{}), errRead)
 	})
 
 	t.Run("前後で差が無くても、残るべき context が元から違えば落ちる", func(t *testing.T) {
@@ -257,22 +257,22 @@ func Test_runCheck(t *testing.T) {
 		bad := func(starting bool) tree {
 			return swap(t, sample(t, starting), checksFile, "plan-admin-workload", "plan-other")
 		}
-		err := runCheck(commitTree(t, bad(false)), fakeTool(t, bad(true)), &bytes.Buffer{})
+		err := runCheck(commitTree(t, bad(false)), "", fakeTool(t, bad(true)), &bytes.Buffer{})
 		require.ErrorIs(t, err, errDiffers)
 		assert.ErrorContains(t, err, "plan-admin-workload がありません")
 	})
 
 	t.Run("段を決められない木は、道具を起動せずに errStage", func(t *testing.T) {
 		t.Parallel()
-		err := runCheck(commitTree(t, without(sample(t, false), identityFile)), command, &bytes.Buffer{})
+		err := runCheck(commitTree(t, without(sample(t, false), identityFile)), "", command, &bytes.Buffer{})
 		require.ErrorIs(t, err, errStage)
 	})
 
 	t.Run("写しが空か、道具が全部を消せば errRead", func(t *testing.T) {
 		t.Parallel()
 		empty := func(string, string, ...string) (string, error) { return "", nil }
-		require.ErrorIs(t, runCheck(t.TempDir(), empty, &bytes.Buffer{}), errRead)
-		require.ErrorIs(t, runCheck(commitTree(t, sample(t, false)), fakeTool(t, tree{}), &bytes.Buffer{}), errRead)
+		require.ErrorIs(t, runCheck(t.TempDir(), "", empty, &bytes.Buffer{}), errRead)
+		require.ErrorIs(t, runCheck(commitTree(t, sample(t, false)), "", fakeTool(t, tree{}), &bytes.Buffer{}), errRead)
 	})
 
 	for _, step := range []string{"init", "add", "commit"} {
@@ -281,7 +281,7 @@ func Test_runCheck(t *testing.T) {
 
 			boom := errors.New("boom")
 			dir := commitTree(t, sample(t, false))
-			err := runCheck(dir, func(at, name string, args ...string) (string, error) {
+			err := runCheck(dir, "", func(at, name string, args ...string) (string, error) {
 				assert.Equal(t, "git", name)
 
 				if at != dir && slices.Contains(args, step) {
@@ -294,6 +294,63 @@ func Test_runCheck(t *testing.T) {
 			require.ErrorIs(t, err, boom)
 		})
 	}
+}
+
+func Test_checkMove(t *testing.T) {
+	t.Parallel()
+
+	starting := commitTree(t, sample(t, true))
+	base := git(t, starting, "rev-parse", "HEAD")
+
+	broken := commitTree(t, without(sample(t, true), identityFile))
+	mixed := commitTree(t, swap(t, sample(t, true), "env/admin/main.tf", "module \"finops\"", "module \"b\" {\n  source = \"../../usecases/account-baseline\"\n}\n\nmodule \"finops\""))
+
+	for name, c := range map[string]struct {
+		dir, base string
+		after     auditState
+		kind      stageKind
+		want      error
+		says      string
+	}{
+		"前の木を渡さなければ飛ばし、それを述べる": {starting, "", auditState{}, stagePartial, nil, "渡されていない"},
+		"同じ段なら通る":                 {starting, base, auditState{ledger: ledgerUnplaced}, stagePartial, nil, ""},
+		"段を飛ばせば落ちる":               {starting, base, auditState{step: auditConfig, ledger: ledgerUnplaced}, stagePartial, errDiffers, ""},
+		"読めない commit は誤り":         {starting, strings.Repeat("0", 40), auditState{}, stagePartial, errRead, ""},
+		"前の木がどの段でもなければ飛ばし、述べる":    {broken, git(t, broken, "rev-parse", "HEAD"), auditState{}, stagePartial, nil, "どの段の木でもない"},
+		"前の木の配線がどの形でもなければ飛ばし、述べる": {mixed, git(t, mixed, "rev-parse", "HEAD"), auditState{}, stagePartial, nil, "どの段の形でもない"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+			require.ErrorIs(t, checkMove(c.dir, c.base, c.after, c.kind, command, &out), c.want)
+			assert.Contains(t, out.String(), c.says)
+		})
+	}
+}
+
+func Test_stagesOf(t *testing.T) {
+	t.Parallel()
+
+	stages, bad := stagesOf(sample(t, false), stageComplete)
+	assert.Empty(t, stages)
+	assert.Empty(t, bad)
+
+	stages, _ = stagesOf(sample(t, true), stageStarting)
+	assert.Len(t, stages, len(members))
+}
+
+func Test_loadTree(t *testing.T) {
+	t.Parallel()
+
+	dir := commitTree(t, sample(t, true))
+	got, kind, err := loadTree(dir, git(t, dir, "rev-parse", "HEAD"), command)
+	require.NoError(t, err)
+	assert.Equal(t, stageStarting, kind)
+	assert.Equal(t, sample(t, true), got)
+
+	_, _, err = loadTree(dir, strings.Repeat("0", 40), command)
+	require.ErrorIs(t, err, errRead)
 }
 
 func Test_writeIndex(t *testing.T) {

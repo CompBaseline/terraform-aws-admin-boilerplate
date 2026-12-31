@@ -21,7 +21,7 @@ func realTree(t *testing.T) tree {
 
 	out := tree{}
 
-	for _, dir := range []string{"env", ".github/workflows", ".github/settings", ".github/egress.toml", ".github/notify-channels.toml", ".makefiles/terraform", "conftest"} {
+	for _, dir := range []string{"env", ".github/workflows", ".github/settings", ".github/egress.toml", ".github/notify-channels.toml", ".makefiles/terraform", "conftest", registryFile} {
 		require.NoError(t, filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err

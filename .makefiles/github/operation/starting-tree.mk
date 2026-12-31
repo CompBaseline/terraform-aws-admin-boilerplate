@@ -54,9 +54,10 @@ starting-tree-regenerate:
 starting-tree-bring-up-values:
 	@$(call RUN_SCRIPT,release/starting-tree,bring-up-values)
 
-.PHONY: starting-tree-check ## 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では残るべきものだけを、途中の木では環境ごとの段の組が揃っているかだけを見る
+.PHONY: starting-tree-check ## 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では残るべきものだけを、途中の木では環境ごとの段の組が揃っているかだけを見る。監査の配線の段はどの木でも見て、前の木の commit（BASE=<SHA>）を渡せば、そこからの移りも見る
+starting-tree-check: export STARTING_TREE_BASE = $(call literal_value,BASE)
 starting-tree-check:
-	@$(call RUN_SCRIPT,release/starting-tree-check,check)
+	@$(call RUN_SCRIPT,release/starting-tree-check,"$$@") starting-tree-check check -base "$$STARTING_TREE_BASE"
 
 .PHONY: starting-tree-compare ## [CI] 作り直しまで済ませて index に載せた開始の木を、完成の木の commit（BASE=<SHA>）と照らす
 starting-tree-compare:
