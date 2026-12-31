@@ -1337,11 +1337,11 @@ func TestPlanDirs(t *testing.T) {
 
 	writeFile(t, repo, "env/lost/main.tf", "module \"a\" {\n  source = \"../../usecases/none\"\n}\n")
 	_, err = PlanDirs(repo, "lost")
-	require.Error(t, err, "呼び先の module が無い")
+	require.ErrorIs(t, err, ErrNoTerraform, "呼び先の module が無い")
 
 	writeFile(t, repo, "env/broken/main.tf", "module \"a\" {\n")
 	_, err = PlanDirs(repo, "broken")
-	require.Error(t, err, "HCL として読めない")
+	require.ErrorIs(t, err, errTerraformSyntax, "HCL として読めない")
 }
 
 func TestReferenceDirs(t *testing.T) {
