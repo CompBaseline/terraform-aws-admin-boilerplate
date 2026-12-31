@@ -249,7 +249,8 @@ The target itself disappears in that commit, because the language is chosen once
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
 | `sample-remove-paths-apply` | 取り除いた後の木を検査する検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
 | `sample-remove-remaining` | [CI] 残っているサンプルと費用の掛かる道具のパスと、一方だけを取り除いて確かめる区分を、GITHUB_OUTPUT の行の形で出す |
-| `setup-member-tree` | 開始の木か途中の木に、メンバーのアカウントの環境（ENV=&lt;env&gt;）を1つ足す段（STAGE=1 から 3）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。段2 と段3 は、出した条件を確かめた後に CONFIRMED=1 で作る。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt;、先に在る env のファイルの変更を見終えたら SEEN=&lt;commit&gt; で渡す |
+| `setup-audit-tree` | env の段と段の間に要る、監査の配線を足す変更を作る。STEP=config は、log-archive を閉じた後に、GuardDuty の受けと管理アカウントの Config を足す。DETECTORS_FILE=&lt;ファイル&gt; に、setup-security-tooling-detectors の出したリージョンと ID の行だけを写して渡す（リポジトリの tmp/ の下に置く）。STEP=reader は、security を閉じた後に、証跡の読み手を足す。commit はしない。出した条件を確かめた後に CONFIRMED=1 で作る。DRY_RUN=1 で計画だけを表示。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt; で渡す |
+| `setup-member-tree` | 開始の木か途中の木に、メンバーのアカウントの環境（ENV=&lt;env&gt;）を1つ足し、立ち上げを閉じて片付けるまでの段（STAGE=1 から 5）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。log-archive の段1 のほかは、出した条件を確かめた後に CONFIRMED=1 で作る。prd の段4 は、予告を通らない文の宣言に書く issue の番号を ISSUE=&lt;番号&gt; で渡す。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt;、先に在る env のファイルの変更を見終えたら SEEN=&lt;commit&gt; で渡す |
 | `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。commit はしない。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |
@@ -257,13 +258,13 @@ The target itself disappears in that commit, because the language is chosen once
 | `setup-repo` | リポジトリの初期化 |
 | `setup-starting-tree` | 完成の木から、メンバーのアカウントの環境の root と宣言を外し、管理アカウントだけの開始の木を作って、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示 |
 | `starting-tree-bring-up-values` | [CI] index に載せた開始の木に、bootstrap の段4 の間だけの値（Identity Center の無効と、実行者の名前）を入れる。index には載せない |
-| `starting-tree-check` | 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では残るべきものだけを、途中の木では環境ごとの段の組が揃っているかだけを見る |
+| `starting-tree-check` | 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では残るべきものだけを、途中の木では環境ごとの段の組が揃っているかだけを見る。監査の配線の段はどの木でも見て、前の木の commit（BASE=&lt;SHA&gt;）を渡せば、そこからの移りも見る |
 | `starting-tree-compare` | [CI] 作り直しまで済ませて index に載せた開始の木を、完成の木の commit（BASE=&lt;SHA&gt;）と照らす |
 | `starting-tree-compare-placed` | [CI] 作り直しまで済ませて index に載せた、メンバーの環境（ENV=&lt;env&gt;）の段3 の木を、完成の木の commit（BASE=&lt;SHA&gt;）と、段3 の直前の木の commit（BEFORE=&lt;SHA&gt;）に照らす |
 | `starting-tree-placed` | [CI] 完成の木から、メンバーの環境（KEEP=&lt;env,...&gt;。空なら無し）を置き終えた途中の木を作って、生成物を作り直す。段の検査の入力に使う |
 | `starting-tree-regenerate` | [CI] 開始の木と途中の木の生成物を作り直す |
 | `starting-tree-rows` | [CI] 起動の種類（EVENT=&lt;pull_request\|workflow_dispatch&gt;）で走る、段の木の検査の行を GITHUB_OUTPUT の行の形で出す |
-| `starting-tree-stage` | [CI] 木の段（complete・partial・starting）を GITHUB_OUTPUT の行の形で出す |
+| `starting-tree-stage` | [CI] 木の段（complete・partial・starting・recovering）を GITHUB_OUTPUT の行の形で出す |
 | `tag-line-resume` | 公開したタグの次の線の欠けた段を足す (VERSION=vX.Y.Z NEXT=patch\|minor\|major。タグは打ち直さない) |
 | `tag-major` | 必須の検査の記録が達成ならリリースタグ(vX+1.0.0)を作成し、次の線を切る (NEXT=patch\|minor\|major\|none) |
 | `tag-minor` | 必須の検査の記録が達成ならリリースタグ(vX.Y+1.0)を作成し、次の線を切る (NEXT=patch\|minor\|major\|none) |

@@ -525,7 +525,13 @@ jobs:
       - name: Check the starting tree
         id: starting-tree-check
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && !cancelled() && steps.setup.outcome == 'success' && (steps.changes.outputs.run == '' || contains(fromJSON(steps.changes.outputs.run), 'repo-lint:starting-tree-check'))
-        run: make starting-tree-check RUNNER_MODE=host
+        # 前の木は、Pull Request の merge commit の1つ目の親。payload の base.sha は、線が進んだ後の run で古いことがある。
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && format('{0}^1', github.sha) || '' }}
+        run: |
+          base=""
+          if [ -n "$BEFORE" ]; then base="$(git rev-parse --verify "$BEFORE")"; fi
+          make starting-tree-check RUNNER_MODE=host BASE="$base"
 
       # The checkout must be as clean as it was before the lints, or a later reader cannot tell a
       # real drift from this job's own leftovers. `docker/tools/node/node_modules` is ignored, so anything

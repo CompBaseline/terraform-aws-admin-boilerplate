@@ -1,0 +1,28 @@
+    "ops_ledger": {
+      "root": "env-log-archive"
+    },
+    "workload_roots": {
+      "log-archive-workload": {
+        "resource_policies": [
+          {"target": "module.ops_notification.module.kms.aws_kms_key.this", "policy": "p1"},
+          {"target": "module.audit_evidence.module.archive.aws_s3_bucket.this", "policy": "p2"},
+          {"target": "module.audit_evidence.module.config_landing[0].aws_s3_bucket.this", "policy": "p3"},
+          {"target": "module.audit_evidence.module.guardduty_landing[0].aws_s3_bucket.this", "policy": "p4"},
+          {"target": "module.audit_evidence.module.archive_key.aws_kms_key.this", "policy": "p5"},
+          {"target": "module.audit_evidence.module.access_log_key.aws_kms_key.this", "policy": "p6"},
+          {"target": "module.ops_ledger.module.ledger.aws_s3_bucket.this", "policy": "p7"},
+          {"target": "module.ops_ledger.module.ledger_key.aws_kms_key.this", "policy": "p8"},
+          {"target": "module.ops_ledger.module.access_log_key.aws_kms_key.this", "policy": "p9"},
+          {"target": "module.ops_ledger.module.local_ledger[0].aws_s3_bucket.this", "policy": "p10"},
+          {"target": "module.ops_ledger.module.local_ledger_key[0].aws_kms_key.this", "policy": "p11"}
+        ]
+      }
+    },
+    "audit_evidence_reader": {
+      "optional_roots": []
+    },
+    "guardduty_wiring": {
+      "source_arns": [
+        "arn:aws:guardduty:ap-northeast-1:security:detector/0123456789abcdef0123456789abcdef"
+      ]
+    },

@@ -1,7 +1,8 @@
 // Package main は、開始の木（管理アカウントだけの木）に、残るべきものが残り、変わってよいものだけが変わったことを確かめるツールです。
 //
-//	check                   git の index の木を読み、段を決める。完成の木なら、写しの上で道具を建てて走らせ、結果を照らす。
-//	                        途中の木なら、env ごとに、段の組が揃っているかを見る（中身は見ない）
+//	check [-base <commit>]  git の index の木を読み、段を決める。完成の木なら、写しの上で道具を建てて走らせ、結果を照らす。
+//	                        途中の木なら、env ごとに、段の組が揃っているかを見る（中身は見ない）。監査の配線は、どの木でも段の形と照らし、
+//	                        base を渡せば、その木からの移りが1段ずつかも見る
 //	compare -base <commit>  作り直しまで済ませて index に載せた木を、base の完成の木と照らす
 //	placed -env <env> -base <commit> -before <commit>
 //	                        作り直しまで済ませて index に載せた env の段3 の木を、base の完成の木と、before の直前の木に照らす
@@ -31,7 +32,6 @@ import (
 	"time"
 
 	"scripts/lib/gitenv"
-	"scripts/lib/gittree"
 	"scripts/lib/pendingenvs"
 	"scripts/lib/workdir"
 	"scripts/lib/xerrors"
@@ -40,7 +40,7 @@ import (
 const cmdTimeout = 3 * time.Minute
 
 var (
-	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check | compare -base <commit> | placed -env <env> -base <commit> -before <commit> | stage | rows -event <起動の種類>")
+	errUsage   = xerrors.New("❌ 使い方: starting-tree-check check [-base <commit>] | compare -base <commit> | placed -env <env> -base <commit> -before <commit> | stage | rows -event <起動の種類>")
 	errStage   = xerrors.New("❌ 完成の木・開始の木・立ち上げの途中の木のどれでもありません")
 	errRead    = xerrors.New("❌ 木を読めません")
 	errDiffers = xerrors.New("❌ 木が、在るべきものの一覧と食い違っています")
@@ -124,8 +124,8 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 		return runRows(*event, w)
 	case *event != "":
 		return errUsage
-	case args[0] == "check" && *base == "":
-		return runCheck(root, exe, w)
+	case args[0] == "check" && (*base == "" || objectID.MatchString(*base)):
+		return runCheck(root, *base, exe, w)
 	case args[0] == "compare" && objectID.MatchString(*base):
 		return runCompare(root, *base, exe, w)
 	case args[0] == "stage" && *base == "":
@@ -135,7 +135,7 @@ func run(args []string, root string, exe runner, w io.Writer) error {
 	}
 }
 
-func runCheck(root string, exe runner, w io.Writer) error {
+func runCheck(root, base string, exe runner, w io.Writer) error {
 	work, cleanup, err := workdir.Temp("", workPrefix)
 	if err != nil {
 		return xerrors.Join(errRead, err)
@@ -158,22 +158,29 @@ func runCheck(root string, exe runner, w io.Writer) error {
 		return err
 	}
 
+	stages, bad := stagesOf(before, kind)
+
+	if kind == stageStarting {
+		bad = append(remaining(before), bad...)
+	}
+
+	audit, more := auditFindings(before, stages)
+	if err := verdict(append(bad, more...)); err != nil {
+		return err
+	}
+
+	if err := checkMove(root, base, before[recordFile], audit, kind, exe, w); err != nil {
+		return err
+	}
+
 	switch kind {
 	case stagePartial:
-		stages, bad := memberFindings(before)
-		if err := verdict(bad); err != nil {
-			return err
-		}
+		stages = append(stages, "監査の配線: "+audit.step.String()+"（台帳: "+audit.ledger+"）")
 
-		_, _ = fmt.Fprintf(w, "✅ 立ち上げの途中の木です（まだ置いていない env: %s）。段ごとの組が揃っているかだけを見ました。中身は見ていません\n   %s\n", orNone(envs), strings.Join(stages, "\n   "))
+		_, _ = fmt.Fprintf(w, "✅ 立ち上げの途中の木です（まだ置いていない env: %s）。段ごとの組が揃っているかだけを見ました。監査の配線のほかは、中身は見ていません\n   %s\n", orNone(envs), strings.Join(stages, "\n   "))
 
 		return nil
 	case stageStarting:
-		_, bad := memberFindings(before)
-		if err := verdict(append(remaining(before), bad...)); err != nil {
-			return err
-		}
-
 		message, err := startingMessage(before)
 		if err != nil {
 			return err
@@ -183,6 +190,13 @@ func runCheck(root string, exe runner, w io.Writer) error {
 
 		return nil
 	case stageComplete:
+	}
+
+	// 道具は、台帳の鍵を確かめ終えた形からだけ作れる。
+	if audit.ledger == ledgerPlaced {
+		_, _ = fmt.Fprintf(w, "✅ 運用の台帳を「%s」へ戻した完成の木です（docs/setup/ops-ledger.md の復旧）。監査の配線だけを見ました。開始の木は作っていません\n", ledgerPlaced)
+
+		return nil
 	}
 
 	for _, args := range [][]string{
@@ -222,6 +236,48 @@ func runCheck(root string, exe runner, w io.Writer) error {
 	return nil
 }
 
+// stagesOf は、メンバーの env ごとの段の行と、所見です。完成の木では、どの env も置き終えているので見ません。
+func stagesOf(t tree, kind stageKind) ([]string, []string) {
+	if kind == stageComplete {
+		return nil, nil
+	}
+
+	return memberFindings(t)
+}
+
+// checkMove は、base の木から、いまの木の監査の配線 after と記録 record への移りを確かめます。base が無ければ飛ばし、それを出力で述べます。base の commit を
+// 読めなければ誤りです。base の木がどの段でもなければ、それを直す変更を止めないよう、比べません。
+func checkMove(root, base, record string, after auditState, kind stageKind, exe runner, w io.Writer) error {
+	if base == "" {
+		_, _ = fmt.Fprintln(w, "ℹ️ 前の木を渡されていないので、監査の配線の段の移りは見ていません")
+
+		return nil
+	}
+
+	src, was, err := loadTree(root, base, exe)
+	if errors.Is(err, errStage) {
+		_, _ = fmt.Fprintln(w, "⚠️ 前の木がどの段の木でもないので、監査の配線の段の移りは見ていません")
+
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	rewritten := recordMoves(src[recordFile], record, kind == stageStarting)
+	stages, bad := stagesOf(src, was)
+
+	before, more := auditFindings(src, stages)
+	if len(bad)+len(more) != 0 {
+		_, _ = fmt.Fprintln(w, "⚠️ 前の木の env か監査の配線がどの段の形でもないので、段の移りは見ていません")
+
+		return verdict(rewritten)
+	}
+
+	return verdict(append(rewritten, moveFindings(before, after, kind == stageStarting)...))
+}
+
 // writeIndex は、root の git の index の木を dir へ書き出します。作業ツリーの書きかけは読みません。
 func writeIndex(root, dir string, exe runner) error {
 	if _, err := exe(root, "git", "checkout-index", "--all", "--prefix="+dir+"/"); err != nil {
@@ -230,6 +286,20 @@ func writeIndex(root, dir string, exe runner) error {
 
 	return nil
 }
+
+// writeCommit は、commit の木を dir へ書き出します。writeIndex と同じ形で読めるよう、root の index でなく、新しい index のファイルを通します。
+func writeCommit(root, commit, index, dir string, exe runner) error {
+	for _, args := range [][]string{{"read-tree", commit}, {"checkout-index", "--all", "--prefix=" + dir + "/"}} {
+		if _, err := exe(root, "env", append([]string{"GIT_INDEX_FILE=" + index, "git"}, args...)...); err != nil {
+			return xerrors.Join(errRead, err)
+		}
+	}
+
+	return nil
+}
+
+// stageRecovering は、運用の台帳を鍵の確認前へ戻した完成の木を、stage が呼ぶ名前です。開始の木を作れるのは、鍵を確かめ終えた形からだけ。
+const stageRecovering = "recovering"
 
 var stageNames = map[stageKind]string{stageComplete: "complete", stagePartial: "partial", stageStarting: "starting"}
 
@@ -250,7 +320,21 @@ func runStage(root string, exe runner, w io.Writer) error {
 		return err
 	}
 
-	_, _ = fmt.Fprintf(w, "stage=%s\n", stageNames[kind])
+	name := stageNames[kind]
+
+	if kind == stageComplete {
+		t, err := readTree(dir)
+		if err != nil {
+			return err
+		}
+
+		// 台帳を読めない木は、check が落とす。
+		if form, _ := ledgerOf(t, true); form == ledgerPlaced {
+			name = stageRecovering
+		}
+	}
+
+	_, _ = fmt.Fprintf(w, "stage=%s\n", name)
 
 	return nil
 }
@@ -294,29 +378,9 @@ func treeID(dir, commit string, exe runner) (string, error) {
 	return id, nil
 }
 
-// loadStage は、commit の木（空なら index の木）を写しに書き出して読みます。段が want でなければ errStage。
+// loadStage は、commit の木（空なら index の木）を読みます。段が want でなければ errStage。
 func loadStage(root, commit string, want stageKind, exe runner) (tree, error) {
-	dir, cleanup, err := workdir.Temp("", workPrefix)
-	if err != nil {
-		return nil, xerrors.Join(errRead, err)
-	}
-
-	defer cleanup()
-
-	if commit == "" {
-		err = writeIndex(root, dir, exe)
-	} else {
-		var tar string
-		if tar, err = exe(root, "git", "archive", "--format=tar", commit); err == nil {
-			err = gittree.Untar([]byte(tar), dir)
-		}
-	}
-
-	if err != nil {
-		return nil, xerrors.Join(errRead, err)
-	}
-
-	kind, _, err := stage(dir)
+	t, kind, err := loadTree(root, commit, exe)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +389,38 @@ func loadStage(root, commit string, want stageKind, exe runner) (tree, error) {
 		return nil, xerrors.Wrapf(errStage, "%sのはずの木が%sです", want, kind)
 	}
 
-	return readTree(dir)
+	return t, nil
+}
+
+// loadTree は、commit の木（空なら index の木）を写しに書き出して読み、段を決めます。
+func loadTree(root, commit string, exe runner) (tree, stageKind, error) {
+	work, cleanup, err := workdir.Temp("", workPrefix)
+	if err != nil {
+		return nil, "", xerrors.Join(errRead, err)
+	}
+
+	defer cleanup()
+
+	dir := filepath.Join(work, "tree")
+
+	if commit == "" {
+		err = writeIndex(root, dir, exe)
+	} else {
+		err = writeCommit(root, commit, filepath.Join(work, "index"), dir, exe)
+	}
+
+	if err != nil {
+		return nil, "", err
+	}
+
+	kind, _, err := stage(dir)
+	if err != nil {
+		return nil, "", err
+	}
+
+	t, err := readTree(dir)
+
+	return t, kind, err
 }
 
 func verdict(findings []string) error {

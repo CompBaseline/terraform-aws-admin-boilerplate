@@ -15,10 +15,38 @@ import (
 	"scripts/lib/egressdecl"
 )
 
+// placedStatus は、env の段3 の後の git status の行です。
+func placedStatus(env string) []string {
+	want := []string{
+		" M " + egressdecl.File, " M " + checksFile, " M " + policyDeclFile, " M " + driftFile, " M " + planGateFile, " M " + makeFile, " M " + channelsFile,
+		" M " + workflowDir + gateFile(env), "?? env/" + env + "/main.tf",
+	}
+	for _, f := range []string{rootMain, "imports.tf", rootImportsTest, rootPolicyInput} {
+		want = append(want, "?? env/"+env+"/identity/"+f)
+	}
+	for _, f := range workflowFiles(env) {
+		if f != workflowDir+gateFile(env) {
+			want = append(want, "?? "+f)
+		}
+	}
+
+	if env == "log-archive" {
+		want = append(want, " M "+releaseChecksFile)
+
+		for f := range auditFixture() {
+			if strings.HasPrefix(f, ledgerWorkload) && f != ledgerMain && f != ledgerIdentityTest && f != ledgerGroup.files[0] {
+				want = append(want, "?? "+f)
+			}
+		}
+	}
+
+	return want
+}
+
 func Test_placeRoots(t *testing.T) {
 	t.Parallel()
 
-	for env, keep := range map[string]string{"log-archive": "", "security": "log-archive", "dev": "log-archive", "stg": "log-archive,dev", "prd": "log-archive,security,dev,stg"} {
+	for env, keep := range map[string]string{"log-archive": "", "security": "log-archive", "dev": "log-archive,security", "stg": "log-archive,security,dev", "prd": "log-archive,security,dev,stg"} {
 		t.Run(env+" の root と、それを動かす CI だけを足す", func(t *testing.T) {
 			t.Parallel()
 
@@ -27,30 +55,22 @@ func Test_placeRoots(t *testing.T) {
 			var out bytes.Buffer
 			require.NoError(t, run([]string{"stage", "-env", env, "-stage", "3", "-confirmed"}, root, runGit(root), &out))
 
-			want := []string{
-				" M " + egressdecl.File, " M " + checksFile, " M " + policyDeclFile, " M " + driftFile, " M " + planGateFile, " M " + makeFile, " M " + channelsFile,
-				" M " + workflowDir + gateFile(env), "?? env/" + env + "/main.tf",
-			}
-			for _, f := range []string{rootMain, "imports.tf", rootImportsTest, rootPolicyInput} {
-				want = append(want, "?? env/"+env+"/identity/"+f)
-			}
-			for _, f := range workflowFiles(env) {
-				if f != workflowDir+gateFile(env) {
-					want = append(want, "?? "+f)
-				}
+			if env == "log-archive" {
+				assert.Equal(t, groupNames(auditGroups), groupNames(withheldIn(t, root)))
 			}
 
-			assert.ElementsMatch(t, want, strings.Split(strings.TrimRight(changedFiles(t, root), "\n"), "\n"))
+			assert.ElementsMatch(t, placedStatus(env), strings.Split(strings.TrimRight(changedFiles(t, root), "\n"), "\n"))
 			assert.Contains(t, out.String(), "段3 の変更を作りました")
 			assert.Contains(t, out.String(), "退役中の鍵の ARN") // sample:line
 			assert.Equal(t, keep == "", strings.Contains(out.String(), "ほかの env と比べていません"))
+			assert.Equal(t, env == "security", strings.Contains(out.String(), "委任管理者"))
 		})
 	}
 
 	t.Run("確かめた印が無ければ、確かめることを並べて errUnconfirmed", func(t *testing.T) {
 		t.Parallel()
 
-		root, _ := foundedRepo(t, "dev", "log-archive")
+		root, _ := foundedRepo(t, "dev", "log-archive,security")
 
 		var out bytes.Buffer
 		require.ErrorIs(t, run([]string{"stage", "-env", "dev", "-stage", "3"}, root, runGit(root), &out), errUnconfirmed)
@@ -62,7 +82,7 @@ func Test_placeRoots(t *testing.T) {
 	t.Run("段2 の前なら、何も書かずに errNotReady", func(t *testing.T) {
 		t.Parallel()
 
-		root, _ := openedRepo(t, "dev", "log-archive")
+		root, _ := openedRepo(t, "dev", "log-archive,security")
 		require.ErrorIs(t, run([]string{"stage", "-env", "dev", "-stage", "3", "-confirmed"}, root, runGit(root), &bytes.Buffer{}), errNotReady)
 		assert.Empty(t, changedFiles(t, root))
 	})
@@ -76,7 +96,7 @@ func Test_checkRootPeers(t *testing.T) {
 	t.Run("先に在る env の root が変わっていれば、名指して errPeers。見た commit を渡せば通る", func(t *testing.T) {
 		t.Parallel()
 
-		root, complete := foundedRepo(t, "dev", "log-archive")
+		root, complete := foundedRepo(t, "dev", "log-archive,security")
 		writeAll(t, root, map[string]string{placed: "resource \"aws_sns_topic\" \"new\" {}\n"})
 		commitAll(t, root)
 
@@ -95,7 +115,7 @@ func Test_checkRootPeers(t *testing.T) {
 	t.Run("先に在る env のファイルを消した変更も、見た commit を渡せば通り、その後に消せばまた名指す", func(t *testing.T) {
 		t.Parallel()
 
-		root, complete := foundedRepo(t, "dev", "log-archive")
+		root, complete := foundedRepo(t, "dev", "log-archive,security")
 		check := func(seen string) error {
 			tr, err := openTree(root, runGit(root))
 			require.NoError(t, err)
@@ -121,7 +141,7 @@ func Test_checkRootPeers(t *testing.T) {
 	t.Run("読めない見た commit は errUsage", func(t *testing.T) {
 		t.Parallel()
 
-		tr, complete := foundedStage(t, "dev", "log-archive")
+		tr, complete := foundedStage(t, "dev", "log-archive,security")
 		require.ErrorIs(t, checkRootPeers(tr, stageOptions{env: "dev", seen: "HEAD"}, complete, &bytes.Buffer{}), errUsage)
 	})
 }
@@ -153,7 +173,7 @@ func Test_placeRootFiles(t *testing.T) {
 	t.Run("dev は、取り込みを入れ、払い出しと運用の記録の鍵を止め、いまの管理のリポジトリを信頼する", func(t *testing.T) {
 		t.Parallel()
 
-		tr, complete := foundedStage(t, "dev", "log-archive")
+		tr, complete := foundedStage(t, "dev", "log-archive,security")
 		require.NoError(t, placeRootFiles(tr, complete, "dev"))
 
 		main := placedFile(t, tr, "env/dev/identity/main.tf")
@@ -310,7 +330,7 @@ func Test_placeWorkflows(t *testing.T) {
 	t.Run("仮の形の検査を完成の形に替え、ほかの workflow を足す", func(t *testing.T) {
 		t.Parallel()
 
-		tr, complete := foundedStage(t, "dev", "log-archive")
+		tr, complete := foundedStage(t, "dev", "log-archive,security")
 		require.NoError(t, placeWorkflows(tr, complete, "dev"))
 
 		for _, f := range workflowFiles("dev") {
@@ -345,7 +365,7 @@ func Test_samePlaceholder(t *testing.T) {
 func Test_placeRootDeclarations(t *testing.T) {
 	t.Parallel()
 
-	tr, complete := foundedStage(t, "dev", "log-archive")
+	tr, complete := foundedStage(t, "dev", "log-archive,security")
 	require.NoError(t, placeRootFiles(tr, complete, "dev"))
 	require.NoError(t, placeRootDeclarations(tr, complete, "dev"))
 
@@ -396,7 +416,7 @@ func Test_placeRootEgress(t *testing.T) {
 	t.Run("足した型の表は、置いた root が使うものだけを残す", func(t *testing.T) {
 		t.Parallel()
 
-		tr, complete := foundedStage(t, "dev", "log-archive")
+		tr, complete := foundedStage(t, "dev", "log-archive,security")
 		require.NoError(t, tr.edit(egressdecl.File, func(s string) (string, error) { return dropTypes(s, []string{"aws_iam_", "aws_kms_"}), nil }))
 		require.NoError(t, placeRootFiles(tr, complete, "dev"))
 		require.NoError(t, placeRootEgress(tr, complete, "dev"))

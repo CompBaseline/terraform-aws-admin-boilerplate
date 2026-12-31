@@ -46,6 +46,14 @@ func commitAll(t *testing.T, root string) {
 func memberRepo(t *testing.T, keep string) string {
 	t.Helper()
 
+	root, _ := auditRepo(t, keep)
+	wireNext(t, root, keep)
+
+	return root
+}
+
+// closedFiles は、どのメンバーアカウントの立ち上げも終えた、小さな完成の木です。
+func closedFiles() map[string]string {
 	files := completeFiles()
 	files[adminIdentity] += strings.Replace(closedModule, "{\n", "{\n\tsource        = \"../../../usecases/organization-baseline\"\n", 1)
 	files["usecases/organization-baseline/main.tf"] = "resource \"aws_iam_role\" \"r\" {}\n"
@@ -57,12 +65,7 @@ func memberRepo(t *testing.T, keep string) string {
 		files[expectedPlanFile] += strings.Replace(deniedLine, "%s", env, 1)
 	}
 
-	root := repo(t, files)
-	require.NoError(t, run([]string{"apply", "-keep", keep}, root, runGit(root), &bytes.Buffer{}))
-	unnameAdmin(t, root)
-	commitAll(t, root)
-
-	return root
+	return files
 }
 
 // unnameAdmin は、管理アカウントの bootstrap を終えた後の木にする。
@@ -77,7 +80,7 @@ func unnameAdmin(t *testing.T, root string) {
 func Test_runStage(t *testing.T) {
 	t.Parallel()
 
-	for env, keep := range map[string]string{"log-archive": "", "security": "log-archive", "dev": "log-archive", "prd": "log-archive,dev,stg"} {
+	for env, keep := range map[string]string{"log-archive": "", "security": "log-archive", "dev": "log-archive,security", "prd": "log-archive,security,dev,stg"} {
 		t.Run(env+" の段1 は、3つのファイルの1か所ずつだけを変える", func(t *testing.T) {
 			t.Parallel()
 
@@ -85,7 +88,7 @@ func Test_runStage(t *testing.T) {
 			identity, imports, expected := readFile(t, root, adminIdentity), readFile(t, root, adminImportsTest), readFile(t, root, expectedPlanFile)
 
 			var out bytes.Buffer
-			require.NoError(t, run([]string{"stage", "-env", env, "-stage", "1"}, root, runGit(root), &out))
+			require.NoError(t, run(startArgs(env), root, runGit(root), &out))
 
 			assert.Equal(t, "0\t1\t"+expectedPlanFile+"\n1\t1\t"+adminIdentity+"\n2\t2\t"+adminImportsTest+"\n", unstaged(t, root))
 			assert.Equal(t, strings.Replace(identity, "bootstrapping = []", `bootstrapping = ["`+env+`"]`, 1), readFile(t, root, adminIdentity))
@@ -109,7 +112,7 @@ func Test_runStage(t *testing.T) {
 	})
 
 	for name, args := range map[string][]string{
-		"段が無い": {"-env", "log-archive"}, "まだ作れない段": {"-env", "log-archive", "-stage", "4"}, "env が無い": {"-stage", "1"},
+		"段が無い": {"-env", "log-archive"}, "知らない段": {"-env", "log-archive", "-stage", "6"}, "env が無い": {"-stage", "1"},
 		"管理アカウント": {"-env", "admin", "-stage", "1"}, "知らない引数": {"-env", "log-archive", "-stage", "1", "x"},
 		"段1 に -confirmed": {"-env", "log-archive", "-stage", "1", "-confirmed"}, "段1 に -seen": {"-env", "log-archive", "-stage", "1", "-seen", "x"},
 	} {
@@ -193,6 +196,32 @@ func Test_runStage(t *testing.T) {
 	})
 }
 
+func Test_startAccount(t *testing.T) {
+	t.Parallel()
+
+	for env, c := range map[string]struct {
+		keep string
+		want []string
+	}{
+		"security": {"log-archive", []string{"監査の段 config", "setup-audit-evidence-writer-check"}},
+		"dev":      {"log-archive,security", []string{"監査の段 reader", "setup-audit-evidence-reader-check", "dev を足す"}},
+	} {
+		t.Run(env+" は、確かめた印が無ければ、確かめることを並べて errUnconfirmed", func(t *testing.T) {
+			t.Parallel()
+
+			root := memberRepo(t, c.keep)
+
+			var out bytes.Buffer
+			require.ErrorIs(t, run([]string{"stage", "-env", env, "-stage", "1"}, root, runGit(root), &out), errUnconfirmed)
+			assert.Empty(t, changedFiles(t, root))
+
+			for _, want := range c.want {
+				assert.Contains(t, out.String(), want)
+			}
+		})
+	}
+}
+
 type changeTree func(*testing.T, string)
 
 func appended(file, s string) changeTree {
@@ -229,7 +258,7 @@ func checkProblems(t *testing.T, f func(*tree, string) ([]string, error), cases 
 	problems := func(t *testing.T, change changeTree) []string {
 		t.Helper()
 
-		root := memberRepo(t, "log-archive")
+		root := memberRepo(t, "log-archive,security")
 		change(t, root)
 		commitAll(t, root)
 
@@ -265,14 +294,14 @@ func Test_ready(t *testing.T) {
 		change    changeTree
 		want      []string
 	}{
-		"置き終えた env": {"dev", "log-archive,dev", nil, []string{"pending_envs に載っていません"}},
-		"順に反する env": {"prd", "log-archive,dev", nil, []string{"prd より先に stg", "先行になる stg の行がありません"}},
-		"残りの在る木": {"dev", "log-archive", func(t *testing.T, root string) {
+		"置き終えた env": {"dev", "log-archive,security,dev", nil, []string{"pending_envs に載っていません"}},
+		"順に反する env": {"prd", "log-archive,security,dev", nil, []string{"prd より先に stg", "先行になる stg の行がありません"}},
+		"残りの在る木": {"dev", "log-archive,security", func(t *testing.T, root string) {
 			t.Helper()
 			appended(adminIdentity, "removed {\n  from = module.x\n}\n")(t, root)
 			appended(workflowDir+"terraform-plan-dev.yaml", "on: {}\n")(t, root)
 		}, []string{"removed", "terraform-plan-dev.yaml"}},
-		"どの検査の所見も落とさない木": {"dev", "log-archive", func(t *testing.T, root string) {
+		"どの検査の所見も落とさない木": {"dev", "log-archive,security", func(t *testing.T, root string) {
 			t.Helper()
 			rewrite(t, root, pendingenvs.DeclFile, `"pending_envs": [`, `"pending_envs": ["log-archive", `)
 			appended(bootstrappingPlanFile, "x\n")(t, root)
@@ -321,7 +350,7 @@ func Test_ready_unreadable(t *testing.T) {
 		t.Run(name+"は、空と読まずに誤りを返す", func(t *testing.T) {
 			t.Parallel()
 
-			root := memberRepo(t, "log-archive")
+			root := memberRepo(t, "log-archive,security")
 			c.change(t, root)
 			commitAll(t, root)
 
@@ -335,7 +364,7 @@ func Test_ready_unreadable(t *testing.T) {
 		t.Run(f+" が無ければ、名指して誤りを返す", func(t *testing.T) {
 			t.Parallel()
 
-			root := memberRepo(t, "log-archive")
+			root := memberRepo(t, "log-archive,security")
 			require.NoError(t, os.Remove(filepath.Join(root, f)))
 			commitAll(t, root)
 
@@ -358,10 +387,10 @@ func Test_placedMembers(t *testing.T) {
 		placed []string
 		want   []string
 	}{
-		"root の有無が宣言と合う木":        {pendingenvs.Envs{Pending: []string{"security", "stg", "prd"}}, nil, []string{"log-archive", "dev"}, nil},
-		"root の在る env が宣言に残る木":   {pendingenvs.Envs{Pending: []string{"security", "stg", "prd", "dev"}}, nil, []string{"log-archive", "dev"}, []string{"dev は root が在るのに"}},
-		"root の無い env が宣言から外れた木": {pendingenvs.Envs{Pending: []string{"security", "stg"}}, nil, []string{"log-archive", "dev"}, []string{"prd は root がそろっていないのに"}},
-		"identity root だけが欠けた木": {pendingenvs.Envs{Pending: []string{"security", "stg", "prd"}}, func(t *testing.T, root string) {
+		"root の有無が宣言と合う木":        {pendingenvs.Envs{Pending: []string{"stg", "prd"}}, nil, []string{"security", "log-archive", "dev"}, nil},
+		"root の在る env が宣言に残る木":   {pendingenvs.Envs{Pending: []string{"stg", "prd", "dev"}}, nil, []string{"security", "log-archive", "dev"}, []string{"dev は root が在るのに"}},
+		"root の無い env が宣言から外れた木": {pendingenvs.Envs{Pending: []string{"stg"}}, nil, []string{"security", "log-archive", "dev"}, []string{"prd は root がそろっていないのに"}},
+		"identity root だけが欠けた木": {pendingenvs.Envs{Pending: []string{"stg", "prd"}}, func(t *testing.T, root string) {
 			t.Helper()
 
 			dir, err := os.OpenRoot(root)
@@ -370,8 +399,8 @@ func Test_placedMembers(t *testing.T) {
 			defer func() { require.NoError(t, dir.Close()) }()
 
 			require.NoError(t, dir.RemoveAll("env/log-archive/identity"))
-		}, []string{"dev"}, []string{"log-archive は root がそろっていないのに"}},
-		"追跡していない .tf だけが在る木": {pendingenvs.Envs{Pending: []string{"security", "stg"}}, func(t *testing.T, root string) {
+		}, []string{"security", "dev"}, []string{"log-archive は root がそろっていないのに"}},
+		"追跡していない .tf だけが在る木": {pendingenvs.Envs{Pending: []string{"stg"}}, func(t *testing.T, root string) {
 			t.Helper()
 
 			for _, dir := range rootDirs("prd") {
@@ -380,12 +409,12 @@ func Test_placedMembers(t *testing.T) {
 			}
 
 			appended(".git/info/exclude", "\noverride.tf\n")(t, root)
-		}, []string{"log-archive", "dev"}, []string{"prd は root がそろっていないのに"}},
+		}, []string{"security", "log-archive", "dev"}, []string{"prd は root がそろっていないのに"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			root := memberRepo(t, "log-archive,dev")
+			root := memberRepo(t, "log-archive,security,dev")
 			if c.change != nil {
 				c.change(t, root)
 
@@ -556,15 +585,26 @@ func Test_instanceProblems(t *testing.T) {
 	}
 }
 
-func Test_branchProblems(t *testing.T) {
+func Test_branchMarkProblems(t *testing.T) {
 	t.Parallel()
 
-	checkProblems(t, branchProblems, map[string]struct {
+	checkProblems(t, branchMarkProblems, map[string]struct {
 		change changeTree
 		want   string
 	}{
-		"bringing_up が残る木": {replaced(branchesFile, `"env": "log-archive"`, `"env": "log-archive", "bringing_up": true`), "log-archive の行に bringing_up"},
-		"env の行が既に在る木":     {replaced(branchesFile, `"deploy": [`, `"deploy": [{ "branch": "develop", "env": "dev" },`), "dev の行が既に在ります"},
+		"bringing_up が残る木":         {replaced(branchesFile, `"env": "log-archive"`, `"env": "log-archive", "bringing_up": true`), "log-archive の行に bringing_up"},
+		"bringing_up が false で残る木": {replaced(branchesFile, `"env": "log-archive"`, `"env": "log-archive", "bringing_up": false`), "log-archive の行に bringing_up"},
+	})
+}
+
+func Test_branchRowProblems(t *testing.T) {
+	t.Parallel()
+
+	checkProblems(t, branchRowProblems, map[string]struct {
+		change changeTree
+		want   string
+	}{
+		"env の行が既に在る木": {replaced(branchesFile, `"deploy": [`, `"deploy": [{ "branch": "develop", "env": "dev" },`), "dev の行が既に在ります"},
 	})
 
 	for _, gone := range []string{"dev", "stg"} {
@@ -572,7 +612,7 @@ func Test_branchProblems(t *testing.T) {
 			t.Parallel()
 
 			rows := map[string]string{"dev": `{"env": "stg"}`, "stg": `{"env": "dev"}`}
-			got, err := branchProblems(opened(t, map[string]string{branchesFile: `{"deploy": [{"env": "admin"}, ` + rows[gone] + `]}`}), "prd")
+			got, err := branchRowProblems(opened(t, map[string]string{branchesFile: `{"deploy": [{"env": "admin"}, ` + rows[gone] + `]}`}), "prd")
 			require.NoError(t, err)
 			require.Len(t, got, 1)
 			assert.Contains(t, got[0], "先行になる "+gone+" の行がありません")
@@ -580,16 +620,99 @@ func Test_branchProblems(t *testing.T) {
 	}
 }
 
-func Test_environmentProblems(t *testing.T) {
+func Test_deployRows(t *testing.T) {
 	t.Parallel()
 
-	checkProblems(t, environmentProblems, map[string]struct {
+	t.Run("行と env の名前を、書いた順に返す", func(t *testing.T) {
+		t.Parallel()
+
+		rows, names, err := deployRows(opened(t, map[string]string{branchesFile: `{"deploy": [{"env": "admin"}, {"env": "dev", "x": 1}]}`}))
+		require.NoError(t, err)
+		assert.Len(t, rows, 2)
+		assert.Equal(t, []string{"admin", "dev"}, names)
+	})
+
+	for name, src := range map[string]string{"JSON でない": "{", "行が無い": `{"deploy": []}`, "env の無い行が在る": `{"deploy": [{"branch": "x"}]}`} {
+		t.Run(name+"なら errShape", func(t *testing.T) {
+			t.Parallel()
+			_, _, err := deployRows(opened(t, map[string]string{branchesFile: src}))
+			require.ErrorIs(t, err, errShape)
+		})
+	}
+}
+
+func Test_reviewerProblems(t *testing.T) {
+	t.Parallel()
+
+	checkProblems(t, reviewerProblems, map[string]struct {
+		change changeTree
+		want   string
+	}{
+		"承認者の名指しが残る木": {replaced(environmentsFile, `"name": "log-archive-ops-plan"`, `"name": "log-archive-ops-plan", "bringing_up_reviewers": ["repository-owner"]`), "log-archive を名指しています"},
+	})
+}
+
+func Test_environmentRowProblems(t *testing.T) {
+	t.Parallel()
+
+	checkProblems(t, environmentRowProblems, map[string]struct {
 		change changeTree
 		want   string
 	}{
 		"env の行が既に在る木": {replaced(environmentsFile, "[\n", "[\n{ \"name\": \"dev-ops-plan\" },\n"), "dev-ops-plan"},
-		"承認者の名指しが残る木":  {replaced(environmentsFile, `"name": "log-archive-ops-plan"`, `"name": "log-archive-ops-plan", "bringing_up_reviewers": ["repository-owner"]`), "log-archive を名指しています"},
 	})
+}
+
+func Test_leftovers(t *testing.T) {
+	t.Parallel()
+
+	checkProblems(t, leftovers, map[string]struct {
+		change changeTree
+		want   string
+	}{
+		"手放す removed が残る木":  {appended(adminIdentity, "removed {\n  from = module.x\n}\n"), "removed"},
+		"立ち上げの間の plan が残る木": {appended(bootstrappingPlanFile, "x\n"), bootstrappingPlanFile},
+		"取り込みの切り替えが残る木":     {appended("env/log-archive/identity/imports.tf", "variable \"import_bootstrap\" {\n  default = true\n}\n"), importSwitch},
+		"一時の module の行が残る木": {replaced(policyDeclFile, `"state-backend": [{}]`, `"state-backend": [{}], "admin-identity": []`), "instances に admin-identity"},
+		"実行者の名前が残る木":        {replaced(policyDeclFile, `"bootstrap_executor_user_name": null`, `"bootstrap_executor_user_name": "x"`), executorKey},
+		"立ち上げ中の印が残る木":       {replaced(branchesFile, `"env": "log-archive"`, `"env": "log-archive", "bringing_up": true`), bringingUpKey},
+		"承認者の名指しが残る木":       {replaced(environmentsFile, `"name": "log-archive-ops-plan"`, `"name": "log-archive-ops-plan", "bringing_up_reviewers": ["repository-owner"]`), "を名指しています"},
+	})
+}
+
+func Test_collect(t *testing.T) {
+	t.Parallel()
+
+	say := func(s string) func(*tree, string) ([]string, error) {
+		return func(_ *tree, env string) ([]string, error) { return []string{s + env}, nil }
+	}
+
+	t.Run("所見を検査の順につなぐ", func(t *testing.T) {
+		t.Parallel()
+		got, err := collect(nil, "dev", []func(*tree, string) ([]string, error){say("a "), say("b ")})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a dev", "b dev"}, got)
+	})
+
+	t.Run("誤りを返した検査で打ち切る", func(t *testing.T) {
+		t.Parallel()
+		_, err := collect(nil, "dev", []func(*tree, string) ([]string, error){
+			say("a "), func(*tree, string) ([]string, error) { return nil, assert.AnError }, func(*tree, string) ([]string, error) { panic("呼ばない") },
+		})
+		require.ErrorIs(t, err, assert.AnError)
+	})
+}
+
+func Test_allClear(t *testing.T) {
+	t.Parallel()
+
+	found := []func(*tree, string) ([]string, error){func(*tree, string) ([]string, error) { return []string{"後"}, nil }}
+
+	require.NoError(t, allClear(nil, "dev", nil, nil))
+
+	err := allClear(nil, "dev", []string{"前"}, found)
+	require.ErrorIs(t, err, errNotReady)
+	require.ErrorContains(t, err, "- 前\n  - 後")
 }
 
 func Test_fragmentProblems(t *testing.T) {
@@ -652,6 +775,11 @@ func Test_openedCondition(t *testing.T) {
 		t.Parallel()
 		assert.Equal(t, `condition     = keys(module.organization_baseline.bootstrapping_account_ids) == ["dev"]`, openedCondition("dev"))
 	})
+}
+
+func Test_openedMessage(t *testing.T) {
+	t.Parallel()
+	assert.Contains(t, openedMessage("dev"), "立ち上げに入れるのは dev だけです")
 }
 
 func Test_deniedBootstrap(t *testing.T) {
@@ -737,9 +865,10 @@ func Test_orderProblems(t *testing.T) {
 	}{
 		"最初の log-archive":     {"log-archive", nil, 0},
 		"最初の security":        {"security", nil, 1},
-		"log-archive の後の dev": {"dev", []string{"log-archive"}, 0},
-		"最初の prd":             {"prd", nil, 3},
-		"dev と stg の後の prd":   {"prd", []string{"log-archive", "dev", "stg"}, 0},
+		"log-archive の後の dev": {"dev", []string{"log-archive"}, 1},
+		"security の後の dev":    {"dev", []string{"log-archive", "security"}, 0},
+		"最初の prd":             {"prd", nil, 4},
+		"dev と stg の後の prd":   {"prd", []string{"log-archive", "security", "dev", "stg"}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

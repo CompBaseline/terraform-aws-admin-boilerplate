@@ -272,6 +272,11 @@ func rootPeers(t *tree, complete, seen string, placed []string) ([]peerFile, err
 		out = append(out, peerFile{workflowDir + f + ".yaml", managementEnv, plainWorkflow})
 	}
 
+	held, added, err := heldGroups(t, seen, placed)
+	if err != nil {
+		return nil, err
+	}
+
 	for _, env := range placed {
 		dir := "env/" + env + "/"
 
@@ -296,9 +301,16 @@ func rootPeers(t *tree, complete, seen string, placed []string) ([]peerFile, err
 
 		for _, f := range slices.Compact(files) {
 			switch {
-			case strings.HasSuffix(f, "/.terraform.lock.hcl"):
+			case strings.HasSuffix(f, "/.terraform.lock.hcl"), slices.ContainsFunc(slices.Concat(held, added), func(g auditGroup) bool { return slices.Contains(g.files, f) }):
 			case slices.Contains(stagedFiles, strings.TrimPrefix(f, dir+"identity/")):
 				out = append(out, peerFile{f, env, plainIdentity})
+			case slices.Contains(auditFiles(), f):
+				from, err := completeFile(t, complete, f)
+				if err != nil {
+					return nil, err
+				}
+
+				out = append(out, peerFile{f, env, func(s string) (string, error) { return plainAudit(f, s, from, held, added) }})
 			default:
 				out = append(out, peerFile{f, env, func(s string) (string, error) { return s, nil }})
 			}
@@ -357,7 +369,11 @@ func plainIdentity(src string) (string, error) {
 		src = src[:c.start] + src[c.end:]
 	}
 
-	// 項目を除くと、残る行の桁と空行が、除く項目の有無で変わる。
+	return squeezedLines(src), nil
+}
+
+// squeezedLines は、空行と、行の中の空白の幅を除きます。項目を除くと、残る行の桁と空行が、除く項目の有無で変わるためです。
+func squeezedLines(src string) string {
 	var out []string
 
 	for line := range strings.SplitSeq(src, "\n") {
@@ -366,7 +382,7 @@ func plainIdentity(src string) (string, error) {
 		}
 	}
 
-	return strings.Join(out, "\n"), nil
+	return strings.Join(out, "\n")
 }
 
 // stagedAttr は、b の項目 name が、立ち上げの段か組織ごとに変わるものかを返します。

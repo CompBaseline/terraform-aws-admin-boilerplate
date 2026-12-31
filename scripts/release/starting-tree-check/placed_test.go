@@ -93,6 +93,20 @@ func placedTrees() (complete, before, after tree) {
 	return complete, before, after
 }
 
+func Test_placedFiles(t *testing.T) {
+	t.Parallel()
+
+	got := placedFiles(tree{"env/dev/main.tf": "", "env/dev/identity/main.tf": "", "env/dev2/main.tf": "", "README.md": ""}, "dev", devGate)
+
+	want := []string{"env/dev/main.tf", "env/dev/identity/main.tf"}
+	for _, k := range goneWorkflows {
+		want = append(want, workflowDir+k+"-dev.yaml")
+	}
+
+	require.Contains(t, want, devGate)
+	assert.ElementsMatch(t, slices.DeleteFunc(want, func(f string) bool { return f == devGate }), got)
+}
+
 func Test_placedDifferences(t *testing.T) {
 	t.Parallel()
 
@@ -148,6 +162,14 @@ func Test_placedDifferences(t *testing.T) {
 			assert.Contains(t, joined(placedDifferences(complete, before, wrong, "dev")), c.want)
 		})
 	}
+
+	t.Run("log-archive では、必須の検査の宣言も照らす", func(t *testing.T) {
+		t.Parallel()
+
+		still := tree{releaseFile: `{"usecases": {"ops-ledger": {"packages": ["p"]}}, "excluded_usecases": {}, "excluded_packages": {}}`}
+		assert.Contains(t, joined(placedDifferences(tree{}, still, still, logArchive)), "excluded_usecases に ops-ledger がありません")
+		assert.NotContains(t, joined(placedDifferences(tree{}, still, still, "dev")), "excluded_usecases")
+	})
 
 	t.Run("作り直しだけが変えるファイルは、変わってよい", func(t *testing.T) {
 		t.Parallel()
@@ -314,6 +336,14 @@ func Test_differingLine(t *testing.T) {
 	assert.Equal(t, "足りない行: b", differingLine("a\nb\n", "a\n"))
 	assert.Equal(t, "余る行: b", differingLine("a\n", "a\nb\n"))
 	assert.Equal(t, "在るべき行: a / 在る行: c", differingLine("a\n", "c\n"))
+	assert.Equal(t, "余る行: a = \"<ID>\"", differingLine("", "a = \"000000000000\"\n"), "ID を出さない")
+}
+
+func Test_rawDifference(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, rawDifference("a\n", "a\n"))
+	assert.Equal(t, "余る行: 000000000000", rawDifference("", "000000000000\n"))
 }
 
 func Test_placedItems(t *testing.T) {

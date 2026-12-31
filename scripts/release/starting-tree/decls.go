@@ -112,7 +112,7 @@ func editDeclarations(t *tree, scope scope) error {
 		}},
 		{environmentsFile, func(s string) (string, error) { return editEnvironments(s, scope) }},
 		{policyDeclFile, func(s string) (string, error) { return editMockRoots(s, members) }},
-		{pendingenvs.DeclFile, func(s string) (string, error) { return editRootDecl(s, members) }},
+		{pendingenvs.DeclFile, func(s string) (string, error) { return editRootDecl(s, scope) }},
 	} {
 		if err := t.edit(e.file, func(s string) (string, error) {
 			out, err := e.f(s)
@@ -335,10 +335,10 @@ func editMockRoots(src string, members []string) (string, error) {
 	return dropByField(out, "dir", identity, path...)
 }
 
-// editRootDecl は、メンバーの env をすべて pending_envs に載せ、account-baseline を呼ばない env に管理アカウントを足します。
-func editRootDecl(src string, members []string) (string, error) {
-	quoted := make([]string, 0, len(members))
-	for _, env := range members {
+// editRootDecl は、外す env をすべて pending_envs に載せ、管理アカウントが account-baseline を呼ばない木では、呼ばない env に足します。
+func editRootDecl(src string, s scope) (string, error) {
+	quoted := make([]string, 0, len(s.gone))
+	for _, env := range s.gone {
 		quoted = append(quoted, fmt.Sprintf("%q", env))
 	}
 
@@ -356,6 +356,10 @@ func editRootDecl(src string, members []string) (string, error) {
 
 	if len(except) != 0 {
 		return "", xerrors.Wrapf(errShape, "%s が空ではありません", strings.Join(path, "."))
+	}
+
+	if configKept(s.kept) {
+		return out, nil
 	}
 
 	return replaceValue(out, fmt.Sprintf("[%q]", keptEnv), path...)

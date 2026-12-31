@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zclconf/go-cty/cty"
 )
 
 const devAccount = "arn:aws:organizations::123456789012:account/o-exampleorg/111111111111"
@@ -237,6 +238,47 @@ func Test_openMockedOutput(t *testing.T) {
 			require.ErrorIs(t, err, errShape)
 		})
 	}
+}
+
+func Test_closeMockedOutput(t *testing.T) {
+	t.Parallel()
+
+	t.Run("入れた env のアカウントを外し、元の字面に戻す", func(t *testing.T) {
+		t.Parallel()
+
+		src, err := openMockedOutput(adminTest, "log-archive")
+		require.NoError(t, err)
+		got, err := closeMockedOutput(src, "log-archive")
+		require.NoError(t, err)
+		assert.Equal(t, adminTest, got)
+	})
+
+	t.Run("既に空か、別の env が入っていれば errShape", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := closeMockedOutput(adminTest, "dev")
+		require.ErrorIs(t, err, errShape)
+
+		src, err := openMockedOutput(adminTest, "log-archive")
+		require.NoError(t, err)
+		_, err = closeMockedOutput(src, "dev")
+		require.ErrorIs(t, err, errShape)
+	})
+}
+
+func Test_swapMockedOutput(t *testing.T) {
+	t.Parallel()
+
+	t.Run("env のアカウントの ID を forms に渡し、from と同じ値だけを替える", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := swapMockedOutput(adminTest, "log-archive", func(id string) (cty.Value, string) { return cty.EmptyObjectVal, "x" + id })
+		require.NoError(t, err)
+		assert.Contains(t, got, bootstrappingOutput+" = x444444444444")
+
+		_, err = swapMockedOutput(adminTest, "log-archive", func(string) (cty.Value, string) { return cty.True, "x" })
+		require.ErrorIs(t, err, errShape)
+	})
 }
 
 func Test_rootSource_output(t *testing.T) {

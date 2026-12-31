@@ -337,15 +337,16 @@ func Test_newScope(t *testing.T) {
 
 	t.Run("書いた env を残し、ほかを外す", func(t *testing.T) {
 		t.Parallel()
-		got, err := newScope("log-archive,dev")
+		got, err := newScope("log-archive,security,dev")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"log-archive", "dev"}, got.kept)
-		assert.ElementsMatch(t, []string{"security", "stg", "prd"}, got.gone)
+		assert.Equal(t, []string{"log-archive", "security", "dev"}, got.kept)
+		assert.ElementsMatch(t, []string{"stg", "prd"}, got.gone)
 	})
 
 	for name, keep := range map[string]string{
 		"知らない env": "qa", "管理アカウント": "admin", "重なり": "log-archive,log-archive", "空の要素": "log-archive,",
-		"log-archive の無い組": "dev", "dev と stg の無い prd": "log-archive,prd", "stg の無い、先頭の prd": "prd,log-archive,dev",
+		"log-archive の無い組": "dev", "security の無い dev": "log-archive,dev",
+		"dev と stg の無い prd": "log-archive,security,prd", "stg の無い、先頭の prd": "prd,log-archive,security,dev",
 		"すべての env": strings.Join(pendingenvs.Members(), ","),
 	} {
 		t.Run(name+"なら errUsage", func(t *testing.T) {
@@ -363,16 +364,16 @@ func Test_run_keep(t *testing.T) {
 		t.Parallel()
 
 		root := repo(t, completeFiles())
-		require.NoError(t, run([]string{"apply", "-keep", "log-archive,dev"}, root, runGit(root), &bytes.Buffer{}))
+		require.NoError(t, run([]string{"apply", "-keep", "log-archive,security,dev"}, root, runGit(root), &bytes.Buffer{}))
 
 		envs, err := pendingenvs.Read(os.ReadFile, os.ReadDir, root)
 		require.NoError(t, err)
-		assert.ElementsMatch(t, []string{"security", "stg", "prd"}, envs.Pending)
-		assert.ElementsMatch(t, []string{"security", "stg", "prd"}, envs.Unplaced)
+		assert.ElementsMatch(t, []string{"stg", "prd"}, envs.Pending)
+		assert.ElementsMatch(t, []string{"stg", "prd"}, envs.Unplaced)
 		assert.NotContains(t, readFile(t, root, environmentsFile), bringup.ReviewersKey)
 
 		makes := readFile(t, root, makeFile)
-		for _, env := range []string{"log-archive", "dev"} {
+		for _, env := range []string{"log-archive", "security", "dev"} {
 			assert.Contains(t, makes, "ci-plan-"+env+"-identity:")
 			assert.FileExists(t, filepath.Join(root, rulesetDir+branchOf[env]+".json"))
 		}

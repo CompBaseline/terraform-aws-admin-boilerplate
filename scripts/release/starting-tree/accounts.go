@@ -165,10 +165,27 @@ func constant(b *hclsyntax.Block, attr, key string) string {
 
 // openMockedOutput は、run withoutCenterRun が差し替える出力の、空の bootstrapping_account_ids に env のアカウントを入れます。
 func openMockedOutput(test, env string) (string, error) {
+	return swapMockedOutput(test, env, func(id string) (cty.Value, string) {
+		return cty.EmptyObjectVal, fmt.Sprintf("{ %q = %q }", env, id)
+	})
+}
+
+// closeMockedOutput は、[openMockedOutput] が入れた env のアカウントを外し、空に戻します。
+func closeMockedOutput(test, env string) (string, error) {
+	return swapMockedOutput(test, env, func(id string) (cty.Value, string) {
+		return cty.ObjectVal(map[string]cty.Value{env: cty.StringVal(id)}), "{}"
+	})
+}
+
+// swapMockedOutput は、run withoutCenterRun が差し替える bootstrapping_account_ids を、値が from のときだけ字面 to に替えます。from と to は、
+// env のアカウントの ID から forms が決めます。
+func swapMockedOutput(test, env string, forms func(id string) (from cty.Value, to string)) (string, error) {
 	ids, err := mockIDs(test, env)
 	if err != nil {
 		return "", err
 	}
+
+	from, to := forms(ids.member)
 
 	r, err := readSource(test)
 	if err != nil {
@@ -196,13 +213,13 @@ func openMockedOutput(test, env string) (string, error) {
 		return "", err
 	}
 
-	if v, diags := value.Value(nil); diags.HasErrors() || !v.RawEquals(cty.EmptyObjectVal) {
-		return "", xerrors.Wrapf(errShape, "run %s の %s が空ではありません", withoutCenterRun, bootstrappingOutput)
+	if v, diags := value.Value(nil); diags.HasErrors() || !v.RawEquals(from) {
+		return "", xerrors.Wrapf(errShape, "run %s の %s が、替える前の値ではありません", withoutCenterRun, bootstrappingOutput)
 	}
 
 	at := value.Range()
 
-	return test[:at.Start.Byte] + fmt.Sprintf("{ %q = %q }", env, ids.member) + test[at.End.Byte:], nil
+	return test[:at.Start.Byte] + to + test[at.End.Byte:], nil
 }
 
 // output は、override_module の b の outputs のうち、name の値の式です。ちょうど1つでなければ errShape。

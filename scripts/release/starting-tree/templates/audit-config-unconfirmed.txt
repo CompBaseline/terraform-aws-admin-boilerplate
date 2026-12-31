@@ -1,0 +1,10 @@
+監査の段 config（GuardDuty の受けと、管理アカウントの Config）の前に確かめること:
+  1. log-archive の段5 の変更を昇格し、apply が成功している。その後の plan が変更なしである
+  2. make setup-audit-evidence-vault-check PROFILE=<log-archive の read-only の profile> が 0 で終わった
+  3. make setup-audit-evidence-describe-key-check PROFILE=<管理アカウントの read-only の profile> が 0 で終わった
+  4. 配信の途絶のアラームが ALARM になるのを、一度見た
+  5. DETECTORS_FILE に、make setup-security-tooling-detectors PROFILE=<security の profile> の出した、リージョンと ID の行だけを写した
+どれも、CI は見ません。結果の写し方は docs/setup/audit-evidence.md の 2 に在ります
+この変更は、先に {vault} へ昇格し、受けの apply が成功した後に {admin} へ昇格します。{admin} の Config は、受けの Bucket が在ることを前提にします
+書いた後、昇格の前に、同じ make setup-security-tooling-detectors をもう一度打ち、宣言と実物が同じことを確かめてください
+⚠️ 新しい組織の立ち上げは、この後の段で止まります。止まる所と理由は docs/setup/account.md の 2 に在り、その節が無くなるまで、実際の組織に当てないでください

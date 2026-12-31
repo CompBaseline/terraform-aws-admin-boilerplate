@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -37,6 +38,14 @@ const (
 	closedMessage   = `error_message = "管理アカウントの identity root が、立ち上げにアカウントを入れています（5つのメンバーアカウントはすべて閉じたまま）。"`
 )
 
+// openSecurityText と openServiceText は、security と、dev・stg・prd の段1 の前に人が確かめることです。
+var (
+	//go:embed templates/stage1-security.txt
+	openSecurityText string
+	//go:embed templates/stage1-service.txt
+	openServiceText string
+)
+
 var (
 	errNotReady = xerrors.New("❌ この env の段を始められる木ではありません")
 
@@ -48,12 +57,20 @@ var (
 
 // runStage は、メンバーの env を1つ足す段の変更を作業ツリーに作ります。始める条件を満たさなければ、何も書きません。
 func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
-	if o.stage < stageAccount || o.stage > stageRoots {
-		return xerrors.Wrapf(errUsage, "段 %d はまだ作れません（作れるのは段1 から段3 です）", o.stage)
+	if o.stage < stageAccount || o.stage > stageTidy {
+		return xerrors.Wrapf(errUsage, "段 %d はありません（段1 から段5 です）", o.stage)
 	}
 
-	if o.stage == stageAccount && (o.confirmed || o.seen != "") {
-		return xerrors.Wrap(errUsage, "-confirmed と -seen は段2 と段3 だけで使います")
+	if o.stage == stageAccount && o.env == cientry.LedgerEnv && o.confirmed {
+		return xerrors.Wrapf(errUsage, "-confirmed は、%s では段2 から後で使います", cientry.LedgerEnv)
+	}
+
+	if o.seen != "" && o.stage != stageFoundation && o.stage != stageRoots {
+		return xerrors.Wrap(errUsage, "-seen は段2 と段3 だけで使います")
+	}
+
+	if (o.issue != 0) != (o.stage == stageClose && o.env == promotionEnv) {
+		return xerrors.Wrapf(errUsage, "-issue は、%s の段4 で要り、ほかでは使いません", promotionEnv)
 	}
 
 	if !slices.Contains(pendingenvs.Members(), o.env) {
@@ -71,7 +88,16 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 		return err
 	}
 
-	if err := ready(t, o.env, o.stage); err != nil {
+	switch o.stage {
+	case stageClose:
+		err = readyToClose(t, o.env)
+	case stageTidy:
+		err = readyToTidy(t, o.env)
+	default:
+		err = ready(t, o.env, o.stage)
+	}
+
+	if err != nil {
 		return err
 	}
 
@@ -79,21 +105,35 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 
 	switch o.stage {
 	case stageAccount:
-		err = openAccount(t, o.env)
+		err = startAccount(t, o, w)
 	case stageFoundation:
 		err = layFoundation(t, o, complete, w)
 	case stageRoots:
 		err = placeRoots(t, o, complete, w)
+	case stageClose:
+		err = closeAccount(t, o, complete, w)
+	case stageTidy:
+		err = tidyAccount(t, o, complete, w)
 	}
 
 	if err != nil {
 		return err
 	}
 
+	var left string
+
+	if o.stage == stageTidy {
+		if left, err = remainingStages(t); err != nil {
+			return err
+		}
+
+		left += "\n"
+	}
+
 	t.report(w)
 
 	if o.dry {
-		_, _ = fmt.Fprintln(w, "ℹ️ 計画だけを出しました。何も書いていません")
+		_, _ = fmt.Fprint(w, "ℹ️ 計画だけを出しました。何も書いていません\n"+left)
 
 		return nil
 	}
@@ -102,7 +142,7 @@ func runStage(root string, git gitFunc, o stageOptions, w io.Writer) error {
 		return xerrors.Join(errWrite, err, xerrors.New(restoreFailed))
 	}
 
-	_, _ = fmt.Fprintf(w, "✅ %s の段%d の変更を作りました。%s\n", o.env, o.stage, restoreFailed)
+	_, _ = fmt.Fprintf(w, "✅ %s の段%d の変更を作りました。%s\n%s", o.env, o.stage, restoreFailed, left)
 
 	return nil
 }
@@ -112,12 +152,35 @@ const (
 	stageAccount    = 1 // アカウントを立ち上げに入れる
 	stageFoundation = 2 // 土台とデプロイブランチの宣言
 	stageRoots      = 3 // 2つの root と CI
+	stageClose      = 4 // 立ち上げを閉じ、管理アカウントの state から手放す
+	stageTidy       = 5 // 手放した後の片付けと、払い出しの開始
 )
 
 type stageOptions struct {
 	env, complete, seen string
-	stage               int
-	dry, confirmed      bool
+	// issue は、Prod のアカウントを閉じるときに、予告を通らない文の宣言に書く issue の番号。無ければ 0。
+	stage, issue   int
+	dry, confirmed bool
+}
+
+// startAccount は、env の段1 の変更を木の上で決めます。log-archive のほかは、前に済ませる監査の段の昇格を、人が確かめた後です。
+func startAccount(t *tree, o stageOptions, w io.Writer) error {
+	text := openServiceText
+
+	switch o.env {
+	case cientry.LedgerEnv:
+		return openAccount(t, o.env)
+	case securityEnv:
+		text = openSecurityText
+	}
+
+	_, _ = fmt.Fprint(w, fill(text, map[string]string{"env": o.env}))
+
+	if !o.confirmed && !o.dry {
+		return errUnconfirmed
+	}
+
+	return openAccount(t, o.env)
 }
 
 // openAccount は、env のアカウントを立ち上げに入れます。立ち上げの中のアカウントには deny-bootstrap-role の SCP が付きません。
@@ -132,7 +195,7 @@ func openAccount(t *tree, env string) error {
 			return "", err
 		}
 
-		return replaceOnce(s, closedMessage, fmt.Sprintf(`error_message = "管理アカウントの identity root が立ち上げに入れるのは %s だけです（ほかのメンバーアカウントは閉じたまま）。"`, env))
+		return replaceOnce(s, closedMessage, openedMessage(env))
 	}); err != nil {
 		return err
 	}
@@ -145,6 +208,11 @@ func openAccount(t *tree, env string) error {
 // openedCondition は、立ち上げの中のアカウントが env だけであることを見る、テストの条件です。
 func openedCondition(env string) string {
 	return strings.TrimSuffix(closedCondition, "[]") + fmt.Sprintf("[%q]", env)
+}
+
+// openedMessage は、[openedCondition] の assert の文です。
+func openedMessage(env string) string {
+	return fmt.Sprintf(`error_message = "管理アカウントの identity root が立ち上げに入れるのは %s だけです（ほかのメンバーアカウントは閉じたまま）。"`, env)
 }
 
 // deniedBootstrap は、env のアカウントに deny-bootstrap-role を付ける、期待値の行です。
@@ -199,7 +267,7 @@ func bootstrappingRange(src string, opened ...string) (hcl.Range, error) {
 
 		v, diags := a.Expr.Value(nil)
 		if diags.HasErrors() || !v.RawEquals(want) {
-			return hcl.Range{}, xerrors.Wrapf(errNotReady, "%s の %s が %q ではありません。段1 の前なら前の env の立ち上げを閉じ、段2 と段3 の前なら段1 を終えてください", adminIdentity, bootstrappingName, opened)
+			return hcl.Range{}, xerrors.Wrapf(errNotReady, "%s の %s が %q ではありません。段1 の前なら前の env の、段5 の前ならその env の立ち上げを閉じ、段2 から段4 の前なら段1 を終えてください", adminIdentity, bootstrappingName, opened)
 		}
 
 		return a.Expr.Range(), nil
@@ -241,30 +309,55 @@ func ready(t *tree, env string, stage int) error {
 	placed, bad := placedMembers(t, envs)
 	bad = append(bad, orderProblems(env, placed)...)
 
-	checks := []func(*tree, string) ([]string, error){identityProblems, bootstrapProblems, importProblems, instanceProblems, policyProblems, branchProblems, environmentProblems, fragmentProblems}
+	checks := []func(*tree, string) ([]string, error){leftovers, auditProblems, branchRowProblems, environmentRowProblems, fragmentProblems}
 
 	switch stage {
 	case stageAccount:
 	case stageFoundation:
 		checks = append(checks, openedProblems)
 	case stageRoots:
-		checks = foundationChecks()
+		checks = append(foundationChecks(), auditProblems)
 	}
+
+	return allClear(t, env, bad, checks)
+}
+
+// allClear は、bad と checks の所見が1つも無いことを確かめます。在れば、まとめて名指して errNotReady。
+func allClear(t *tree, env string, bad []string, checks []func(*tree, string) ([]string, error)) error {
+	more, err := collect(t, env, checks)
+	if err != nil {
+		return err
+	}
+
+	if bad = append(bad, more...); len(bad) != 0 {
+		return xerrors.Wrapf(errNotReady, "\n  - %s", strings.Join(bad, "\n  - "))
+	}
+
+	return nil
+}
+
+// collect は、checks の所見を順につなぎます。誤りを返した検査で打ち切ります。
+func collect(t *tree, env string, checks []func(*tree, string) ([]string, error)) ([]string, error) {
+	var bad []string
 
 	for _, f := range checks {
 		more, err := f(t, env)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		bad = append(bad, more...)
 	}
 
-	if len(bad) != 0 {
-		return xerrors.Wrapf(errNotReady, "\n  - %s", strings.Join(bad, "\n  - "))
-	}
+	return bad, nil
+}
 
-	return nil
+// leftovers は、どの env の分かを問わず、メンバーの立ち上げの間だけ在るものが木に残っていれば返します。空なら残りは0。立ち上げの中の
+// アカウントの一覧（bootstrapping）は見ません。段によって正しい値が違うので、呼ぶ側が bootstrappingRange で見ます。
+func leftovers(t *tree, _ string) ([]string, error) {
+	return collect(t, "", []func(*tree, string) ([]string, error){
+		identityProblems, bootstrapProblems, importProblems, instanceProblems, policyProblems, branchMarkProblems, reviewerProblems,
+	})
 }
 
 // openedAccounts は、立ち上げの中のアカウントが、段1 の前なら無く、段2 と段3 の前なら env だけであることを確かめます。
@@ -308,13 +401,17 @@ func placedMembers(t *tree, envs pendingenvs.Envs) ([]string, []string) {
 	return placed, bad
 }
 
-// orderProblems は、env を足す順に反するものを返します。log-archive は、ほかの env が記録を送る先。prd の昇格は、dev と stg の
+// orderProblems は、env を足す順に反するものを返します。log-archive は、ほかの env が記録を送る先。security は、dev・stg・prd の証跡を読む側。prd の昇格は、dev と stg の
 // 両方のデプロイブランチを先行に持つ。
 func orderProblems(env string, placed []string) []string {
 	var need, bad []string
 
 	if env != cientry.LedgerEnv {
 		need = append(need, cientry.LedgerEnv)
+	}
+
+	if slices.Contains(serviceEnvs, env) {
+		need = append(need, securityEnv)
 	}
 
 	if env == promotionEnv {
@@ -565,46 +662,72 @@ func instanceProblems(t *tree, _ string) ([]string, error) {
 	return bad, nil
 }
 
-func branchProblems(t *tree, env string) ([]string, error) {
+// deployRows は、デプロイブランチの宣言の行を返します。行が無ければ errShape（管理アカウントの行は、どの木にも在る）。
+func deployRows(t *tree) ([]map[string]json.RawMessage, []string, error) {
 	src, err := t.read(branchesFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var decl struct {
 		Deploy []map[string]json.RawMessage `json:"deploy"`
 	}
 	if err := json.Unmarshal([]byte(src), &decl); err != nil {
-		return nil, xerrors.Join(errShape, err)
+		return nil, nil, xerrors.Join(errShape, err)
 	}
 
-	// 管理アカウントの行は、どの木にも在る。
 	if len(decl.Deploy) == 0 {
-		return nil, xerrors.Wrapf(errShape, "%s に deploy の行がありません", branchesFile)
+		return nil, nil, xerrors.Wrapf(errShape, "%s に deploy の行がありません", branchesFile)
 	}
 
-	var bad, rows []string
+	names := make([]string, 0, len(decl.Deploy))
 
 	for _, row := range decl.Deploy {
 		var name string
 		if err := json.Unmarshal(row["env"], &name); err != nil {
-			return nil, xerrors.Wrapf(errShape, "%s: env を読めない行が在ります: %v", branchesFile, err)
+			return nil, nil, xerrors.Wrapf(errShape, "%s: env を読めない行が在ります: %v", branchesFile, err)
 		}
 
-		rows = append(rows, name)
+		names = append(names, name)
+	}
 
+	return decl.Deploy, names, nil
+}
+
+// branchMarkProblems は、立ち上げ中の印が残るデプロイブランチの行を返します。
+func branchMarkProblems(t *tree, _ string) ([]string, error) {
+	rows, names, err := deployRows(t)
+	if err != nil {
+		return nil, err
+	}
+
+	var bad []string
+
+	for i, row := range rows {
 		if _, ok := row[bringingUpKey]; ok {
-			bad = append(bad, fmt.Sprintf("%s の %s の行に %s が残っています", branchesFile, name, bringingUpKey))
+			bad = append(bad, fmt.Sprintf("%s の %s の行に %s が残っています", branchesFile, names[i], bringingUpKey))
 		}
 	}
 
-	if slices.Contains(rows, env) {
+	return bad, nil
+}
+
+// branchRowProblems は、env のデプロイブランチの行がもう在るか、prd の先行の行が無ければ返します。
+func branchRowProblems(t *tree, env string) ([]string, error) {
+	_, names, err := deployRows(t)
+	if err != nil {
+		return nil, err
+	}
+
+	var bad []string
+
+	if slices.Contains(names, env) {
 		bad = append(bad, fmt.Sprintf("%s に %s の行が既に在ります", branchesFile, env))
 	}
 
 	if env == promotionEnv {
 		for _, before := range predecessors {
-			if !slices.Contains(rows, before) {
+			if !slices.Contains(names, before) {
 				bad = append(bad, fmt.Sprintf("%s に、%s の先行になる %s の行がありません", branchesFile, env, before))
 			}
 		}
@@ -613,21 +736,26 @@ func branchProblems(t *tree, env string) ([]string, error) {
 	return bad, nil
 }
 
-func environmentProblems(t *tree, env string) ([]string, error) {
+// reviewerProblems は、立ち上げ中の承認者が env を名指していれば返します。
+func reviewerProblems(t *tree, _ string) ([]string, error) {
 	src, err := t.read(environmentsFile)
 	if err != nil {
 		return nil, err
 	}
 
 	named, err := bringup.NamedEnv([]byte(src))
-	if err != nil {
+	if err != nil || named == "" {
 		return nil, err
 	}
 
-	var bad []string
+	return []string{fmt.Sprintf("%s の %s が %s を名指しています。その env の立ち上げを終えて外してから始めてください", environmentsFile, bringup.ReviewersKey, named)}, nil
+}
 
-	if named != "" {
-		bad = append(bad, fmt.Sprintf("%s の %s が %s を名指しています。その env の立ち上げを終えて外してから始めてください", environmentsFile, bringup.ReviewersKey, named))
+// environmentRowProblems は、env の environment の行がもう在れば返します。
+func environmentRowProblems(t *tree, env string) ([]string, error) {
+	src, err := t.read(environmentsFile)
+	if err != nil {
+		return nil, err
 	}
 
 	names := make([]string, 0, len(environmentKinds))
@@ -635,7 +763,7 @@ func environmentProblems(t *tree, env string) ([]string, error) {
 		names = append(names, env+"-"+k)
 	}
 
-	return appendRows(bad, src, environmentsFile, "name", names)
+	return appendRows(nil, src, environmentsFile, "name", names)
 }
 
 func fragmentProblems(t *tree, env string) ([]string, error) {
