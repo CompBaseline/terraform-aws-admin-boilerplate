@@ -95,12 +95,12 @@ func Uncovered(decl Decl, name string, inputs []Input) ([]Input, error) {
 		return nil, nil
 	}
 	var out []Input
-	seen := map[string]bool{}
+	seen := map[Input]bool{}
 	for _, in := range inputs {
-		if seen[in.Name] {
+		if seen[in] {
 			continue
 		}
-		seen[in.Name] = true
+		seen[in] = true
 		if !Covered(paths, in) {
 			out = append(out, in)
 		}

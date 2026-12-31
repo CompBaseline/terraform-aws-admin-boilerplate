@@ -84,6 +84,14 @@ func TestUncovered(t *testing.T) {
 		assert.Equal(t, PathInputs("a", "b/"), got)
 	})
 
+	t.Run("名前が同じでも glob の違う入力は、それぞれ確かめる", func(t *testing.T) {
+		t.Parallel()
+		in := []Input{GlobInput("d/**/a.yml"), GlobInput("d/**/a.yaml")}
+		got, err := Uncovered(declOf(Check{Name: "c", Paths: []string{"d/**/a.yml"}}), "c", in)
+		require.NoError(t, err)
+		assert.Equal(t, in[1:], got)
+	})
+
 	t.Run("paths が空なら常に走るので覆う", func(t *testing.T) {
 		t.Parallel()
 		got, err := Uncovered(declOf(Check{Name: "c", Paths: []string{}}), "c", inputs)

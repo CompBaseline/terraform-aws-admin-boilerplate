@@ -549,7 +549,7 @@ func (c *mkComparer) check(ctx context.Context, decl checksdecl.Decl, ck checksd
 	}
 	var msgs []string
 	for _, n := range uncoveredInputs(ck.Paths, lineInputs(lines, known)) {
-		if rootsElsewhere(ck.Check) && slices.Contains(rootNames, n) {
+		if slices.Contains(namesElsewhere(ck.Check), n) {
 			continue
 		}
 		msgs = append(msgs, "make の展開が名指す "+n+" が paths にありません")

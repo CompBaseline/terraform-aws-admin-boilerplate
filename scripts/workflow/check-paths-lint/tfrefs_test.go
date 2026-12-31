@@ -82,7 +82,7 @@ func Test_terraformRefs(t *testing.T) {
 		t.Parallel()
 		refs, msgs := refsOf(t, "env/dev/tests/x.tftest.hcl", "run \"a\" {\n  x = [for f in fileset(\".\", \"*.tf\") : file(f)]\n}\n")
 		assert.Empty(t, msgs)
-		assert.Empty(t, refs)
+		assert.Equal(t, map[string]string{"env/dev/": "env/dev/tests/x.tftest.hcl:2"}, refs)
 	})
 
 	t.Run("内側の for の回す並びの中では、外側の束縛で読む", func(t *testing.T) {
@@ -207,9 +207,10 @@ func Test_refWalker_fileset(t *testing.T) {
 			t.Parallel()
 			c, ok := exprOf(t, src).(*hclsyntax.FunctionCallExpr)
 			require.True(t, ok)
-			w := &refWalker{r: &tfRefs{}, dir: "env/dev"}
+			w := &refWalker{r: &tfRefs{refs: map[string]string{}}, dir: "env/dev"}
 			w.fileset(c, "x:1")
 			assert.Len(t, w.r.msgs, want)
+			assert.Len(t, w.r.refs, 1-want, "通す fileset は、探すディレクトリを読むものに足す")
 		})
 	}
 }

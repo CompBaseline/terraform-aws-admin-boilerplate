@@ -867,6 +867,23 @@ func Test_keptChecks(t *testing.T) {
 		assert.Equal(t, []checksdecl.Check{{Name: "y", Paths: []string{"b/**"}}, {Name: "z", Paths: []string{}}}, got)
 	})
 
+	t.Run("残る検査の部分の、消えるパスも落とし、渡した宣言は変えない", func(t *testing.T) {
+		t.Parallel()
+		checks := []checksdecl.Check{{Name: "y", Parts: []checksdecl.Part{{Name: "p", Paths: []string{"lib/a/**", "b/**"}}, {Name: "q", Paths: []string{}}}}}
+		got, dropped, err := keptChecks(checks, nil, ds)
+		require.NoError(t, err)
+		assert.True(t, dropped)
+		assert.Equal(t, []checksdecl.Part{{Name: "p", Paths: []string{"b/**"}}, {Name: "q", Paths: []string{}}}, got[0].Parts)
+		assert.Equal(t, []string{"lib/a/**", "b/**"}, checks[0].Parts[0].Paths)
+	})
+
+	t.Run("paths が空になる部分は errEmptiedPaths", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := keptChecks([]checksdecl.Check{{Name: "y", Parts: []checksdecl.Part{{Name: "p", Paths: []string{"lib/a/**"}}}}}, nil, ds)
+		require.ErrorIs(t, err, errEmptiedPaths)
+		assert.ErrorContains(t, err, "y:p")
+	})
+
 	t.Run("落とすパスが無ければ dropped は偽", func(t *testing.T) {
 		t.Parallel()
 		_, dropped, err := keptChecks([]checksdecl.Check{{Name: "y", Paths: []string{"b/**"}}}, nil, ds)

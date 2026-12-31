@@ -29,10 +29,11 @@ func Test_deriversOf(t *testing.T) {
 		files := narrowedFiles()
 		files[".github/workflows/plan-gate.yaml"] = "jobs:\n  j:\n    steps:\n      - run: make gate-b\n"
 		files["scripts/terraform/extra/m.go"] = "package main\n"
-		files["env/a/x.tf"] = "locals {\n  a = file(\"${path.module}/README.md\")\n}\n"
+		files["env/a/x.tf"] = "resource \"aws_kms_key\" \"k\" {\n  description = file(\"${path.module}/README.md\")\n}\n\nlocals {\n  b = fileset(\"${path.module}/../../modules/a\", \"*.tf\")\n}\n"
 		files["env/a/README.md"] = "x\n"
+		files["conftest/hcl/root/decl.json"] = `{"root_decl": {"management_env": "admin", "usecases": {"state-backend": "bootstrap", "deployment-identity": "bootstrap"}}}`
 		c := narrowedCheck()
-		c.Name, c.PlanEnv = "p", "dev"
+		c.Name, c.PlanEnv = "p", "a"
 		decl := checksdecl.Decl{Checks: []checksdecl.Check{c}}
 		ders := deriversOf(decl)
 		_, blocking, _, err := derived(writeRepo(t, files), decl, mustDB(t), slices.Sorted(maps.Keys(files)), map[string]deriver{"p": ders["p"]})
@@ -42,6 +43,7 @@ func Test_deriversOf(t *testing.T) {
 			msgs = append(msgs, b.Message)
 		}
 		assert.Contains(t, strings.Join(msgs, "\n"), "env/a/README.md")
+		assert.Contains(t, strings.Join(msgs, "\n"), "入力 modules/a/", "呼ばない module を fileset で読む")
 		assert.Contains(t, strings.Join(msgs, "\n"), "plan-gate.yaml")
 		assert.Contains(t, strings.Join(msgs, "\n"), "scripts/terraform/extra", "前の job だけが起動する道具")
 	})
@@ -214,10 +216,10 @@ func Test_planGlobs(t *testing.T) {
 
 	repo := writeRepo(t, map[string]string{
 		"conftest/hcl/root/decl.json": `{"root_decl": {"management_env": "admin", "usecases": {"state-backend": "bootstrap", "deployment-identity": "bootstrap"}}}`,
-		"env/admin/main.tf":           "locals {}\n",
+		"env/admin/main.tf":           "resource \"aws_kms_key\" \"k\" {}\n",
 		"env/dev/main.tf":             "module \"a\" {\n  source = \"../../usecases/a\"\n}\n",
-		"usecases/a/main.tf":          "locals {}\n",
-		"usecases/b/main.tf":          "locals {}\n",
+		"usecases/a/main.tf":          "resource \"aws_kms_key\" \"k\" {}\n",
+		"usecases/b/main.tf":          "resource \"aws_kms_key\" \"k\" {}\n",
 	})
 
 	t.Run("plan でない検査は、木の全体の glob を返す", func(t *testing.T) {
@@ -248,7 +250,7 @@ func Test_planGlobs(t *testing.T) {
 		t.Parallel()
 		_, err := planGlobs(repo, checksdecl.Check{Name: "p", PlanEnv: "none"})
 		require.ErrorIs(t, err, errUnreadable)
-		_, err = planGlobs(writeRepo(t, map[string]string{"env/dev/main.tf": "locals {}\n"}), checksdecl.Check{Name: "p", PlanEnv: "dev"})
+		_, err = planGlobs(writeRepo(t, map[string]string{"env/dev/main.tf": "resource \"aws_kms_key\" \"k\" {}\n"}), checksdecl.Check{Name: "p", PlanEnv: "dev"})
 		require.ErrorIs(t, err, errUnreadable)
 	})
 }

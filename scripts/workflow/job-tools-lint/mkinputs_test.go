@@ -621,11 +621,16 @@ func Test_checkMakes(t *testing.T) {
 	t.Run("部分では、その部分を選ぶ if: の step の起動だけを選ぶ", func(t *testing.T) {
 		t.Parallel()
 		mine, other := gateMakes()[0], gateMakes()[0]
-		mine.Point.Step.If = "contains(x, 'g/p')"
-		other.Point.Step.If = "contains(x, 'g/p2')"
-		got, err := checkMakes(mkTree(t, ""), checksdecl.Decl{}, checksdecl.MkUnit{Check: gateDecl().Checks[0], Part: "g/p"}, []stepMake{other, mine})
+		part := checksdecl.PartRef("g", "p")
+		mine.Point.Step = &wfStep{If: "contains(x, '" + part + "')"}
+		other.Point.Step = &wfStep{If: "contains(x, '" + part + "2')"}
+		unit := checksdecl.MkUnit{Check: gateDecl().Checks[0], Part: part}
+		got, err := checkMakes(mkTree(t, ""), checksdecl.Decl{}, unit, []stepMake{other, mine})
 		require.NoError(t, err)
 		assert.Equal(t, []stepMake{mine}, got)
+
+		_, err = checkMakes(mkTree(t, ""), checksdecl.Decl{}, unit, []stepMake{other})
+		require.ErrorIs(t, err, errMkInputs, "ほかの部分の起動しか無い")
 	})
 
 	t.Run("再利用の workflow の起動も選ぶ", func(t *testing.T) {

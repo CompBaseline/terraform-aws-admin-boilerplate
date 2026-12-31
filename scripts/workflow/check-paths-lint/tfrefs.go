@@ -160,7 +160,7 @@ func (r *tfRefs) add(name, at string) {
 	}
 }
 
-// fileset は、fileset の呼び出しが、検査が読む拡張子のファイルだけに当たることを確かめます。いま在るファイルでなく pattern の
+// fileset は、fileset の呼び出しが、検査が読む拡張子のファイルだけに当たることを確かめ、探すディレクトリを読むものに足します。いま在るファイルでなく pattern の
 // 形で決める —— 在るファイルで決めると、次に足す md を読む式が通る。
 func (w *refWalker) fileset(c *hclsyntax.FunctionCallExpr, at string) {
 	if len(c.Args) == 2 {
@@ -169,6 +169,7 @@ func (w *refWalker) fileset(c *hclsyntax.FunctionCallExpr, at string) {
 		if ok && lit {
 			for _, t := range checksdecl.TerraformTrees() {
 				if (dir == t.Dir || strings.HasPrefix(dir, t.Dir+"/")) && slices.ContainsFunc(t.Exts, func(e string) bool { return strings.HasSuffix(pat, "."+e) }) {
+					w.r.add(dir+"/", at)
 					return
 				}
 			}

@@ -32,6 +32,7 @@ on:
       - '.makefiles/versions.mk'
       - '.makefiles/security/tool-cooldown.mk'
       - '.makefiles/security/go-cooldown.mk'
+      - '.makefiles/security/semgrep.mk'
       - '.github/actions/go-modules'
       - '.github/actions/go-modules/**'
       - '.github/actions/setup-mise'

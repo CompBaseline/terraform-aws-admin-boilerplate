@@ -1315,15 +1315,13 @@ func TestPlanDirs(t *testing.T) {
 	for f, body := range map[string]string{
 		"env/dev/main.tf":               "module \"a\" {\n  source = \"../../usecases/a\"\n}\n",
 		"env/dev/identity/main.tf":      "module \"m\" {\n  source = \"../../../modules/m\"\n}\n",
-		"env/half/identity/main.tf":     "locals {}\n",
+		"env/half/identity/main.tf":     "resource \"aws_kms_key\" \"k\" {}\n",
 		"usecases/a/main.tf":            "module \"i\" {\n  source = \"./internal/i\"\n}\n",
-		"usecases/a/internal/i/main.tf": "locals {}\n",
-		"usecases/b/main.tf":            "locals {}\n",
-		"modules/m/main.tf":             "locals {}\n",
+		"usecases/a/internal/i/main.tf": "resource \"aws_kms_key\" \"k\" {}\n",
+		"usecases/b/main.tf":            "resource \"aws_kms_key\" \"k\" {}\n",
+		"modules/m/main.tf":             "resource \"aws_kms_key\" \"k\" {}\n",
 	} {
-		p := filepath.Join(repo, filepath.FromSlash(f))
-		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
-		require.NoError(t, os.WriteFile(p, []byte(body), 0o600))
+		writeFile(t, repo, f, body)
 	}
 
 	got, err := PlanDirs(repo, "dev")
@@ -1336,6 +1334,14 @@ func TestPlanDirs(t *testing.T) {
 
 	_, err = PlanDirs(repo, "none")
 	require.ErrorIs(t, err, ErrNoTypes)
+
+	writeFile(t, repo, "env/lost/main.tf", "module \"a\" {\n  source = \"../../usecases/none\"\n}\n")
+	_, err = PlanDirs(repo, "lost")
+	require.Error(t, err, "呼び先の module が無い")
+
+	writeFile(t, repo, "env/broken/main.tf", "module \"a\" {\n")
+	_, err = PlanDirs(repo, "broken")
+	require.Error(t, err, "HCL として読めない")
 }
 
 func TestReferenceDirs(t *testing.T) {

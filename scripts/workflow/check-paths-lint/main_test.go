@@ -101,6 +101,7 @@ func Test_trivyConfigInputs(t *testing.T) {
 
 	got := trivyConfigInputs([]string{"env/a.tf", "docs/a.md", "x/Makefile"})
 	assert.Equal(t, append(checksdecl.PathInputs("env/a.tf", "x/Makefile"), checksdecl.GoToolInputs(trivyConfigTool)...), got)
+	assert.Empty(t, trivyConfigInputs([]string{"docs/a.md"}), "走査の対象が無ければ、道具の入力だけを返さない")
 }
 
 func Test_agentScanned(t *testing.T) {

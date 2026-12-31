@@ -878,8 +878,8 @@ func dropChecks(root string, ds []domain, p *plan) error {
 	return nil
 }
 
-// keptChecks は、checks から drop の検査を外し、残る検査の paths から ds が消すパスを落とします。dropped は、落とした path が
-// 在るか。落とすと paths が空になる検査は、常に走る検査に変わるので [errEmptiedPaths]。
+// keptChecks は、checks から drop の検査を外し、残る検査とその部分の paths から ds が消すパスを落とします。dropped は、落とした path が
+// 在るか。落とすと paths が空になる検査か部分は、常に走るものに変わるので [errEmptiedPaths]。
 func keptChecks(checks []checksdecl.Check, drop map[string]bool, ds []domain) (kept []checksdecl.Check, dropped bool, err error) {
 	for _, c := range checks {
 		if drop[c.Name] {
@@ -891,6 +891,17 @@ func keptChecks(checks []checksdecl.Check, drop map[string]bool, ds []domain) (k
 				return nil, false, xerrors.Wrap(errEmptiedPaths, c.Name)
 			}
 			c.Paths, dropped = paths, true
+		}
+		c.Parts = slices.Clone(c.Parts)
+		for i, part := range c.Parts {
+			paths := keptPaths(part.Paths, ds)
+			if len(paths) == len(part.Paths) {
+				continue
+			}
+			if len(paths) == 0 {
+				return nil, false, xerrors.Wrap(errEmptiedPaths, checksdecl.PartRef(c.Name, part.Name))
+			}
+			c.Parts[i].Paths, dropped = paths, true
 		}
 		kept = append(kept, c)
 	}

@@ -203,8 +203,13 @@ func isTrivyConfig(base string) bool {
 }
 
 // trivyConfigInputs は、追跡しているファイル tracked のうち Trivy の config の走査が読むものと、それを起動する道具の入力を返します。
+// 読むものが無ければ何も返さない —— 道具の入力だけを覆って通さない。
 func trivyConfigInputs(tracked []string) []checksdecl.Input {
-	return append(byName(tracked, isTrivyConfig), checksdecl.GoToolInputs(trivyConfigTool)...)
+	scanned := byName(tracked, isTrivyConfig)
+	if len(scanned) == 0 {
+		return nil
+	}
+	return append(scanned, checksdecl.GoToolInputs(trivyConfigTool)...)
 }
 
 // agentScanDirs は、versions の agent-check が、エージェント専用の道具の名前を探すディレクトリです（scripts/toolchain/versions の
