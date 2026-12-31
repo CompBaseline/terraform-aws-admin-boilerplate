@@ -31,6 +31,7 @@ var (
 	//go:embed templates/audit-reader-unconfirmed.txt
 	auditReaderText string
 
+	regionName    = regexp.MustCompile(`^[a-z]{2}(?:-[a-z]+)+-[0-9]$`)
 	detectorLine  = regexp.MustCompile(`^\s*"([a-z]{2}(?:-[a-z]+)+-[0-9])"\s*=\s*"([0-9a-f]{32})"\s*$`)
 	detectorsAt   = append(slices.Clone(findingGroup.cuts[0].path), "detectors")
 	detectorValue = regexp.MustCompile(`= "[0-9a-f]{32}"`)
@@ -331,6 +332,10 @@ func readDetectors(file string) (map[string]string, error) {
 
 // sameRegions は、宣言のリージョンの組 got が、渡された ids のものとちょうど同じことを確かめます。
 func sameRegions(got []string, ids map[string]string) error {
+	if slices.ContainsFunc(got, func(r string) bool { return !regionName.MatchString(r) }) {
+		return xerrors.Wrap(errShape, "detector の宣言に、リージョンの名前でない値が在ります")
+	}
+
 	got, want := slices.Sorted(slices.Values(got)), slices.Sorted(maps.Keys(ids))
 	if !slices.Equal(got, want) {
 		return xerrors.Wrapf(errUsage, "-detectors のリージョン（%s）が、使うリージョン（%s）と違います", strings.Join(want, "・"), strings.Join(got, "・"))

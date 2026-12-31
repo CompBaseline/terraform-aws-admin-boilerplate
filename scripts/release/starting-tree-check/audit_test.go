@@ -243,17 +243,26 @@ func Test_begunEnvs(t *testing.T) {
 	assert.Empty(t, begunEnvs(tree{}, nil), "完成の木は、段の行を持たない")
 }
 
-func Test_allowancesOf(t *testing.T) {
+func Test_leftoversOf(t *testing.T) {
 	t.Parallel()
 
 	const decl = `{"policy_plan": {"stateful_protection": {"allow": {"admin-identity": [{"address": "module.state_backend_log_archive.a.b"}, {"address": "module.x.a.b"}]}},
+"state_backend": {"instances": {"state-backend": [{"env": "stg"}], "admin-identity": [{"env": "dev"}]}},
 "organization_baseline": {"prod_without_preview": [{"statement": "DenyUnusedRegions"}, {"statement": "x"}]}}}`
 
-	got, bad := allowancesOf(tree{policyDeclFile: decl})
+	got, bad := leftoversOf(tree{policyDeclFile: decl})
 	assert.Empty(t, bad)
-	assert.Equal(t, []string{logArchive, "prd"}, got)
+	assert.Equal(t, []string{"dev", logArchive, "prd"}, got, "例の plan の分は、残りでない")
 
-	_, bad = allowancesOf(tree{policyDeclFile: "x"})
+	got, bad = leftoversOf(tree{
+		policyDeclFile: `{}`, openedPlanFile: "add module.state_backend_stg.a.b\n",
+		identityRoot("security") + "/imports.tf": "variable \"import_bootstrap\" {\n  default = true\n}\n",
+		identityRoot("dev") + "/imports.tf":      "variable \"import_bootstrap\" {\n  default = false\n}\n",
+	})
+	assert.Empty(t, bad)
+	assert.Equal(t, []string{"security", "stg"}, got)
+
+	_, bad = leftoversOf(tree{policyDeclFile: "x"})
 	assert.NotEmpty(t, bad)
 }
 
@@ -311,7 +320,7 @@ func Test_orderFindings(t *testing.T) {
 		"受けの後の security":      {auditState{step: auditConfig, ledger: ledgerUnplaced, done: []string{logArchive}, begun: []string{"security"}}, nil},
 		"log-archive の前の dev": {auditState{step: auditNone, ledger: ledgerUnplaced, begun: []string{"dev"}}, []string{"dev の立ち上げ"}},
 		"閉じた後":                {auditState{step: auditClosed, ledger: ledgerUnplaced}, nil},
-		"閉じる前の台帳":             {auditState{step: auditReader, ledger: ledgerPlaced, done: []string{"security"}}, []string{"運用の台帳"}},
+		"閉じる前の台帳":             {auditState{step: auditReader, ledger: ledgerPlaced, done: []string{logArchive, "security"}}, []string{"運用の台帳"}},
 		"台帳の無い完成の木":           {auditState{step: auditComplete, ledger: ledgerUnplaced}, []string{recordFile}},
 		"鍵の確認前の完成の木":          {auditState{step: auditComplete, ledger: ledgerPlaced}, nil},
 	} {
@@ -369,6 +378,7 @@ func Test_factsOf(t *testing.T) {
 
 	for name, broken := range map[string]tree{
 		"読み手が条件式":            swap(t, files, vaultMain, readerText, "  audit_reader_account_id = false ? local.account_ids[\"security\"] : null\n"),
+		"読み手が security でない":  swap(t, files, vaultMain, readerText, strings.Replace(readerText, "security", "dev", 1)),
 		"except が無い":         swap(t, files, rootDeclFile, `"except"`, `"x"`),
 		"optional_roots が無い": swap(t, files, policyDeclFile, `"optional_roots"`, `"x"`),
 	} {
@@ -429,6 +439,7 @@ func Test_detectorFindings(t *testing.T) {
 		"detector/ の無い ARN": {policyDeclFile, ":detector/", ":", "detector の ARN でない"},
 		"別のアカウントの ARN":      {policyDeclFile, `"source_account": "333333333333"`, `"source_account": "000000000000"`, "source_account と違う"},
 		"regions と違う":       {policyDeclFile, `"us-east-1"`, `"us-west-2"`, "regions と source_arns"},
+		"regions に ID":      {policyDeclFile, `"us-east-1"`, `"` + other + `"`, "リージョンの名前でない値"},
 		"リージョンの鍵が ID":       {vaultMain, `"us-east-1"`, `"` + other + `"`, "リージョンの名前でない鍵"},
 		"ID が文字列でない":        {vaultMain, `"` + sampleDetector + `"`, "1", "文字列ではありません"},
 		"detectors が式の値":    {vaultMain, `"` + sampleDetector + `"`, "local.id", "文字列の組ではありません"},

@@ -768,6 +768,12 @@ jobs:
               *) ;;
             esac
             git add -A
+            # 両方が完成の木の ID のままでも、互いには一致する。
+            if [ "$env" = security ]; then
+              for id in $(grep -oE '[0-9a-f]{32}' tmp/detectors.txt); do
+                if ! grep -qF "\"$id\"" env/log-archive/main.tf || ! grep -qF ":detector/$id\"" conftest/plan/decl.json; then echo "::error::渡した detector の ID が書かれていません"; exit 1; fi
+              done
+            fi
             # log-archive の前には、監査の段が無い。
             git diff --cached --quiet || git commit --quiet -m 'Chore: the tree after the audit wiring'
             # 最初の env の段1 には、確かめることが無い。
@@ -794,6 +800,7 @@ jobs:
               git add -A
               git commit --quiet -m 'Chore: the tree before stage 3'
               make setup-member-tree ENV=dev STAGE=3 CONFIRMED=1 RUNNER_MODE=host
+              if [ ! -e env/dev/main.tf ] || ! grep -qE '^ +provision_service += false$' env/dev/identity/main.tf; then echo "::error::段3 の root がありません"; exit 1; fi
               git add -A
             fi
             echo "::endgroup::"

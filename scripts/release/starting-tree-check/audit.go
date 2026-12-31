@@ -52,6 +52,8 @@ const (
 	policyKey     = "policy_plan"
 	ledgerKey     = "ops_ledger"
 	lookupLocal   = "ops_ledger_key_lookup"
+	// openedPlanFile は、立ち上げの中のメンバーの、一時の module の期待する plan。
+	openedPlanFile = "docs/setup/scripts/check-plan-bootstrapping.expected"
 )
 
 // log-archive の workload root の、守る対象と policy の組。target のモジュールの名前だけを書く。
@@ -73,7 +75,7 @@ var (
 type auditState struct {
 	step   auditStep
 	ledger string
-	// done は、立ち上げを終え、pending_envs からも、手放すための許可からも外れた env。
+	// done は、立ち上げを終え、pending_envs からも、片付けの残りからも外れた env。
 	done []string
 	// begun は、段1 から後を始めた env。
 	begun []string
@@ -86,8 +88,8 @@ var (
 	envName     = regexp.MustCompile(`"([a-z-]+)"`)
 	regionShape = regexp.MustCompile(`^[a-z]{2}(?:-[a-z]+)+-[0-9]$`)
 	detectorARN = regexp.MustCompile(`^arn:aws[a-z-]*:guardduty:([a-z]{2}(?:-[a-z]+)+-[0-9]):([0-9]{12}):detector/([0-9a-f]{32})$`)
-	// readerShape は、証跡の読み手を渡していると読める式。null になり得る式は、有無を決められない。
-	readerShape = regexp.MustCompile(`^(?:local\.account_ids\["[a-z-]+"\]|"[0-9]{12}")$`)
+	// readerShape は、証跡の読み手の式。読む role は security が作る。
+	readerShape = regexp.MustCompile(`^local\.account_ids\["security"\]$`)
 )
 
 // auditFacts は、log-archive の workload root・管理アカウントの root・宣言から読んだ値です。
@@ -126,7 +128,7 @@ func auditFindings(t tree, stages []string) (auditState, []string) {
 
 	s := auditState{begun: begunEnvs(t, stages)}
 
-	left, bad := allowancesOf(t)
+	left, bad := leftoversOf(t)
 	if len(bad) != 0 {
 		return s, bad
 	}
@@ -192,10 +194,15 @@ func begunEnvs(t tree, stages []string) []string {
 	return out
 }
 
-// allowancesOf は、一時の module を手放すための許可が、Policy の宣言に残る env です。
-func allowancesOf(t tree) ([]string, []string) {
+// leftoversOf は、立ち上げの間だけの値か許可が残る env です。
+func leftoversOf(t tree) ([]string, []string) {
 	var policy struct {
 		Plan struct {
+			Backend struct {
+				Instances map[string][]struct {
+					Env string `json:"env"`
+				} `json:"instances"`
+			} `json:"state_backend"`
 			Protection struct {
 				Allow map[string][]struct {
 					Address string `json:"address"`
@@ -218,12 +225,32 @@ func allowancesOf(t tree) ([]string, []string) {
 	for _, env := range members {
 		name := strings.ReplaceAll(env, "-", "_")
 
+		// 取り込みの切り替えを戻していない。root が無ければ空。
+		if on, _ := argument(t[identityRoot(env)+"/imports.tf"], "variable.import_bootstrap", "default"); on == "true" {
+			out = append(out, env)
+		}
+
+		if plan := t[openedPlanFile]; strings.Contains(plan, "module.state_backend_"+name+".") || strings.Contains(plan, "module.deployment_identity_"+name+".") {
+			out = append(out, env)
+		}
+
 		for _, rows := range policy.Plan.Protection.Allow {
 			for _, r := range rows {
 				if strings.HasPrefix(r.Address, "module.state_backend_"+name+".") || strings.HasPrefix(r.Address, "module.deployment_identity_"+name+".") {
 					out = append(out, env)
 				}
 			}
+		}
+	}
+
+	for key, rows := range policy.Plan.Backend.Instances {
+		// 例の plan の分だけは、常に在る。
+		if key == "state-backend" {
+			continue
+		}
+
+		for _, r := range rows {
+			out = append(out, r.Env)
 		}
 	}
 
@@ -234,7 +261,9 @@ func allowancesOf(t tree) ([]string, []string) {
 		}
 	}
 
-	return out, nil
+	slices.Sort(out)
+
+	return slices.Compact(out), nil
 }
 
 // at は、memberFindings の行から、env の段の名前を返します。
@@ -396,7 +425,7 @@ func factsOf(t tree, placed bool) (auditFacts, []string) {
 	f.reader = err == nil && reader != "null"
 
 	if f.reader && !readerShape.MatchString(reader) {
-		return f, []string{vaultMain + ": audit_reader_account_id が、null か、local.account_ids の1つか、アカウントの ID のどれでもありません"}
+		return f, []string{vaultMain + ": audit_reader_account_id が、null でも、local.account_ids[\"security\"] でもありません"}
 	}
 
 	// finding のアカウントの一覧は書き手だけが読むので、片方だけが在る木は戻し忘れ。
@@ -481,6 +510,10 @@ func detectorFindings(t tree) []string {
 
 	if len(arns) == 0 {
 		return []string{policyDeclFile + ": guardduty_wiring の source_arns に行がありません"}
+	}
+
+	if slices.ContainsFunc(policy.Plan.Wiring.Regions, func(r string) bool { return !regionShape.MatchString(r) }) {
+		return []string{policyDeclFile + ": guardduty_wiring の regions に、リージョンの名前でない値が在ります"}
 	}
 
 	if bad := sameSet(policyDeclFile+" の guardduty_wiring の regions と source_arns", policy.Plan.Wiring.Regions, slices.Collect(maps.Keys(arns))); bad != nil {

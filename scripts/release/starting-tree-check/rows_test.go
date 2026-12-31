@@ -51,6 +51,19 @@ func Test_allRows(t *testing.T) {
 		}
 	})
 
+	t.Run("段と env の同じ行は無く、Security の道具を掛ける行が在る", func(t *testing.T) {
+		t.Parallel()
+
+		seen := map[string]bool{}
+		for _, r := range allRows() {
+			assert.False(t, seen[r.String()], r)
+			seen[r.String()] = true
+		}
+
+		// starting-tree.yaml の step の if が名指す行。
+		assert.True(t, seen[row{Stage: 3, Env: "dev"}.String()])
+	})
+
 	t.Run("始まりの木は、置く順の前の env をすべて持ち、要る監査の段を持つ", func(t *testing.T) {
 		t.Parallel()
 

@@ -406,12 +406,18 @@ func Test_readDetectors(t *testing.T) {
 func Test_sameRegions(t *testing.T) {
 	t.Parallel()
 
-	ids := map[string]string{"a": "1", "b": "2"}
-	require.NoError(t, sameRegions([]string{"b", "a"}, ids))
+	const a, b = "us-east-1", "us-west-2"
 
-	for name, got := range map[string][]string{"足りない": {"a"}, "多い": {"a", "b", "c"}, "重なる": {"a", "a"}, "空": nil} {
+	ids := map[string]string{a: "1", b: "2"}
+	require.NoError(t, sameRegions([]string{b, a}, ids))
+
+	for name, got := range map[string][]string{"足りない": {a}, "多い": {a, b, "eu-west-1"}, "重なる": {a, a}, "空": nil} {
 		require.ErrorIs(t, sameRegions(got, ids), errUsage, name)
 	}
+
+	err := sameRegions([]string{a, fixtureDetector}, ids)
+	require.ErrorIs(t, err, errShape)
+	assert.NotContains(t, err.Error(), fixtureDetector, "ID を出さない")
 }
 
 func Test_setDetectors(t *testing.T) {

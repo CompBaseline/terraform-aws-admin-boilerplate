@@ -114,8 +114,9 @@ import が読み戻さない属性（`deletion_window_in_days` と `bypass_polic
 
 管理アカウントだけの木から始めた木では、1 と 3 の変更を、入口が作業ツリーに作る。commit はしない。1 は `make setup-member-tree ENV=<env> STAGE=4`、3 は `STAGE=5` である。`CONFIRMED=1` が無ければ、先に人が確かめることを出し、何も書かない。確かめた後に `CONFIRMED=1` を付けてもう一度走らせる。`prd` の段4 には、`organization_baseline.prod_without_preview` の項目が名指す issue の番号 `ISSUE=<番号>` も要る。順は次のとおり。
 
+- 段3 は workload root も置くので、段4 の前に、その env の 3.5 を終える。その後、その env の承認者（`bringing_up_reviewers`）と印（`bringing_up`）を、[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定49 の条件（GitHub から分かるものは `make bringing-up-removable-check` が確かめる）で、1つの Pull Request で外す。どちらかが在る間、段4 は何も書かない
 - 段4 の Pull Request を `admin` へ昇格し、下の 4 を終えてから段5 を始める
-- `dev`・`stg`・`prd` では、段5 は `env/<env>/identity` の払い出しも始める。その Pull Request を先に `admin` へ昇格し、`plan-admin-identity` が変更なしだったことを確かめてから、その env へ昇格する。その env の plan には、払い出しの resource の作成と、いま在る plan と apply-identity の role の policy の一覧の更新が出る。その apply の後に、[`service-handoff.md`](service-handoff.md) へ進む
+- `dev`・`stg`・`prd` では、段5 は `env/<env>/identity` の払い出しも始める。その Pull Request を先に `admin` へ昇格し、`plan-admin-identity` が変更なしだったことを確かめてから、その env へ昇格する。`prd` では、先に同じ commit を `develop` か `staging` へ昇格し、apply が成功していることが要る（同 決定43）。その env の plan には、払い出しの resource の作成と、いま在る plan と apply-identity の role の policy の一覧の更新が出る。その apply の後に、[`service-handoff.md`](service-handoff.md) へ進む
 
 1. 1つの Pull Request で、次を同時に変える。`bootstrapping` から外すだけでは、provider と module が外したアカウントの ID を読めず、identity root の plan が落ちる
    - `bootstrapping` からそのアカウントの env を外す

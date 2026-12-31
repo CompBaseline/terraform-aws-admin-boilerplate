@@ -900,6 +900,12 @@ jobs:
             fi
             make setup-audit-tree STEP="$WIRE" CONFIRMED=1 "${detectors[@]}" RUNNER_MODE=host
             git add -A
+            # 両方が完成の木の ID のままでも、互いには一致する。
+            if [ "$WIRE" = config ]; then
+              for id in $(grep -oE '[0-9a-f]{32}' tmp/detectors.txt); do
+                if ! grep -qF "\"$id\"" env/log-archive/main.tf || ! grep -qF ":detector/$id\"" conftest/plan/decl.json; then echo "::error::渡した detector の ID が書かれていません"; exit 1; fi
+              done
+            fi
             make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
             git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'the tree after the audit wiring'
           fi
@@ -1057,6 +1063,10 @@ jobs:
           # 手放す許可は、この env の一時の module の forget だけ。
           extra=$(jq -r --arg m "${TARGET//-/_}" '.policy_plan.stateful_protection.allow | to_entries[] | .key as $k | .value[] | select($k != "admin-identity" or .actions != ["forget"] or (.address | test("^module\\.(state_backend|deployment_identity)_" + $m + "\\.") | not)) | .address' conftest/plan/decl.json)
           if [ -n "$extra" ]; then echo "::error::手放す許可が、${TARGET} の一時の module の外に在ります: ${extra}"; exit 1; fi
+          # 許可は、期待する plan に在った、保護の型の resource の全部にちょうど要る。
+          held=$(git show HEAD:docs/setup/scripts/check-plan-bootstrapping.expected | jq -rR --slurpfile d conftest/plan/decl.json 'select(startswith("add module.")) | ltrimstr("add ") as $a | ($a | gsub("\\[[^]]*\\]"; "") | split(".")[-2]) as $t | select($d[0].policy_plan.stateful_protection.protected_types | index($t)) | $a' | sort)
+          allowed=$(jq -r '.policy_plan.stateful_protection.allow["admin-identity"][].address' conftest/plan/decl.json | sort)
+          if [ -z "$held" ] || [ "$held" != "$allowed" ]; then echo "::error::手放す許可が、保護の型の resource と違います"; diff <(echo "$held") <(echo "$allowed") || true; exit 1; fi
           make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
         shell: bash
 
@@ -1096,6 +1106,8 @@ jobs:
               scripts/lib/cientry/cientry.go)
             got=$(git diff --no-renames --name-only "$BASE" "$end")
             if [ "$got" != "$want" ]; then echo "::error::完成の木との違いが、残りの段のものではありません"; diff <(echo "$want") <(echo "$got") || true; exit 1; fi
+            other=$(git diff --unified=0 "$BASE" "$end" -- 'env/*/identity/main.tf' | grep '^[-+][^-+]' | grep -vE '^[-+] +ops_ledger_key_lookup += (true|false)$' || true)
+            if [ -n "$other" ]; then echo "::error::identity root の違いが、台帳の鍵の引き当てだけではありません: ${other}"; exit 1; fi
             exit 0
           fi
           # detector の ID だけは、完成の木と違う値を渡している。
