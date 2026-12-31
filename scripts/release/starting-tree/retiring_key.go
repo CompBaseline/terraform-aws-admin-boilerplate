@@ -46,7 +46,7 @@ member_%s = %s
 `, retiringKeyID, key, retiringKeyARN, expr), nil
 }
 
-// warnRetiringKey は、旧の鍵を持つ木から作る段2 の変更を、新しい組織へ当てられないことを出します。
+// warnRetiringKey は、旧の鍵を持つ木から作る変更を、新しい組織へ当てられないことを出します。
 func warnRetiringKey(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "⚠️ この木から作る段2 の変更は、新しい組織に当てられません。退役中の鍵の ARN（output_key_arn）が、このリポジトリの組織の鍵を指すためです。サンプルを外した木から始めてください")
+	_, _ = fmt.Fprintln(w, "⚠️ この木から作る変更は、新しい組織に当てられません。退役中の鍵の ARN（output_key_arn）が、このリポジトリの組織の鍵を指すためです。サンプルを外した木から始めてください")
 }

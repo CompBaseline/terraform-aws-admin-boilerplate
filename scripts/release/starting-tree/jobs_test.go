@@ -327,3 +327,27 @@ func Test_typeHosts(t *testing.T) {
 	}
 	assert.Equal(t, []string{"a.test"}, typeHosts(parts, []string{"aws_a_"}))
 }
+
+func Test_sharedJob(t *testing.T) {
+	t.Parallel()
+
+	got := sharedJob([]string{"dev"})
+	for ref, want := range map[string]bool{
+		"terraform-drift.yaml:drift-dev-identity": true, "plan-gate.yaml:call-terraform-plan-dev": true,
+		"terraform-drift.yaml:drift-stg-identity": false, "terraform-drift.yaml:report": false, "terraform-apply-dev.yaml:apply": false,
+	} {
+		assert.Equal(t, want, got(ref), ref)
+	}
+}
+
+func Test_envJob(t *testing.T) {
+	t.Parallel()
+
+	got := envJob("dev")
+	for ref, want := range map[string]bool{
+		"terraform-drift.yaml:drift-dev-identity": true, "terraform-apply-dev.yaml:apply": true, "deploy-gate-dev.yaml:x": true,
+		"terraform-apply-stg.yaml:apply": false, "terraform-apply.yaml:apply": false,
+	} {
+		assert.Equal(t, want, got(ref), ref)
+	}
+}

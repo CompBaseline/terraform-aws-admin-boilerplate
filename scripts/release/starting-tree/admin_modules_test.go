@@ -154,6 +154,14 @@ func Test_addTemporaryModules_realTree(t *testing.T) {
 			main, err := os.ReadFile(filepath.Join(root, "env", env, "identity", "main.tf")) //nolint:gosec // env は固定の一覧
 			require.NoError(t, err)
 
+			// 写す元は、払い出しを始めた完成の木である。始める前の root は、引数が少ない。
+			call, err := source(t, string(main)).module(deploymentIdentity)
+			require.NoError(t, err)
+
+			if provisions(env) && source(t, string(main)).attr(call.Body, "provision_service") == "false" {
+				t.Skip("サービスの基盤への払い出しを始めていない root")
+			}
+
 			_, err = addTemporaryModules(string(admin), string(main), env)
 			require.NoError(t, err)
 		})

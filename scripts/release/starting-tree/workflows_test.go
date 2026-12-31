@@ -291,3 +291,32 @@ func Test_makeCut_inside(t *testing.T) {
 	require.NoError(t, c.inside(""))
 	assert.Empty(t, c.drop)
 }
+
+func Test_workflowFiles(t *testing.T) {
+	t.Parallel()
+
+	got := workflowFiles("dev")
+	assert.Len(t, got, len(workflowKinds))
+	assert.Contains(t, got, workflowDir+"terraform-apply-dev.yaml")
+}
+
+func Test_knownWorkflows(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, knownWorkflows([]string{workflowDir + "terraform-apply-dev.yaml", workflowDir + "new-stg.yaml", "docs/new-dev.yaml"}, []string{"dev"}))
+	require.ErrorIs(t, knownWorkflows([]string{workflowDir + "new-dev.yaml"}, []string{"dev"}), errShape)
+}
+
+func Test_dropMakeSections(t *testing.T) {
+	t.Parallel()
+
+	src := completeFiles()[makeFile]
+
+	got, err := dropMakeSections(src, []string{"dev"})
+	require.NoError(t, err)
+	assert.NotContains(t, got, "-dev")
+	assert.Contains(t, got, "ci-plan-stg-identity:")
+
+	_, err = dropMakeSections(got, []string{"dev"})
+	require.ErrorIs(t, err, errShape)
+}
