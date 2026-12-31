@@ -10,14 +10,21 @@
         {
           "name": "actions-lint",
           "paths": [
-            ".github/**",
-            "Makefile",
-            ".makefiles/**",
-            "mise.toml",
-            "mise.lock",
+            ".github/**/*.yaml",
+            ".github/**/*.yml",
+            ".github/notify-channels.toml",
+            ".github/settings/checks.json",
+            "**/Makefile",
+            "**/*.mk",
             "**/*.sh",
             "docker-compose.yaml",
-            "scripts/**"
+            "mise.toml",
+            "mise.lock",
+            "scripts/workflow/**/*.go",
+            "scripts/terraform/policy-rego*/**/*.go",
+            "scripts/lib/**/*.go",
+            "scripts/go.mod",
+            "scripts/go.sum"
           ]
         },
         {
@@ -136,17 +143,19 @@
           "paths": [
             "**/*.md",
             ".markdownlint-cli2.yaml",
-            ".agents/**",
+            ".agents/doc-*/*",
             ".github/workflows/repo-lint.yaml",
             ".github/settings/checks.json",
-            ".github/actions/**",
+            ".github/actions/**/*.yaml",
             "Makefile",
-            ".makefiles/**",
+            ".makefiles/**/*.mk",
             "mise.toml",
             "mise.lock",
             "docker/tools/node/**",
-            "scripts/lint/**",
-            "scripts/lib/**",
+            "scripts/lint/adr-lint/*.go",
+            "scripts/lint/doc-*/*.go",
+            "scripts/toolchain/node-tools/*.go",
+            "scripts/lib/**/*.go",
             "scripts/go.mod",
             "scripts/go.sum"
           ]
