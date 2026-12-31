@@ -197,61 +197,47 @@ func begunEnvs(t tree, stages []string) []string {
 	return out
 }
 
+// leftoverDecl は、Policy の宣言のうち、立ち上げの間だけの値か許可が載る所です。
+type leftoverDecl struct {
+	Plan struct {
+		Backend struct {
+			Instances map[string][]struct {
+				Env string `json:"env"`
+			} `json:"instances"`
+		} `json:"state_backend"`
+		Protection struct {
+			Allow map[string][]allowedRow `json:"allow"`
+		} `json:"stateful_protection"`
+		Baseline struct {
+			Unpreviewed []struct {
+				Statement string `json:"statement"`
+			} `json:"prod_without_preview"`
+		} `json:"organization_baseline"`
+	} `json:"policy_plan"`
+}
+
+type allowedRow struct {
+	Address string `json:"address"`
+}
+
 // leftoversOf は、立ち上げの間だけの値か許可が残る env です。env を名指さない残りは、begun のうち最後に始めた env のものと読みます。
 func leftoversOf(t tree, begun []string) ([]string, []string) {
-	var policy struct {
-		Plan struct {
-			Backend struct {
-				Instances map[string][]struct {
-					Env string `json:"env"`
-				} `json:"instances"`
-			} `json:"state_backend"`
-			Protection struct {
-				Allow map[string][]struct {
-					Address string `json:"address"`
-				} `json:"allow"`
-			} `json:"stateful_protection"`
-			Baseline struct {
-				Unpreviewed []struct {
-					Statement string `json:"statement"`
-				} `json:"prod_without_preview"`
-			} `json:"organization_baseline"`
-		} `json:"policy_plan"`
-	}
-
+	var policy leftoverDecl
 	if bad := decode(t, policyDeclFile, &policy); bad != nil {
 		return nil, bad
 	}
 
-	var out []string
+	out := declaredLeftovers(policy)
 
 	for _, env := range members {
-		name := strings.ReplaceAll(env, "-", "_")
-
 		// 取り込みの切り替えを戻していない。root が無ければ空。
-		if on, _ := argument(t[identityRoot(env)+"/imports.tf"], "variable.import_bootstrap", "default"); on == "true" {
+		on, _ := argument(t[identityRoot(env)+"/imports.tf"], "variable.import_bootstrap", "default")
+		if on == "true" || releaseAllowed(policy.Plan.Protection.Allow, env) {
 			out = append(out, env)
 		}
-
-		for _, rows := range policy.Plan.Protection.Allow {
-			for _, r := range rows {
-				if strings.HasPrefix(r.Address, "module.state_backend_"+name+".") || strings.HasPrefix(r.Address, "module.deployment_identity_"+name+".") {
-					out = append(out, env)
-				}
-			}
-		}
 	}
 
-	_, plan := t[openedPlanFile]
-	_, test := t[openedTestFile]
-
-	inputs := false
-
-	for f, src := range t {
-		inputs = inputs || path.Dir(f) == identityDir && strings.HasSuffix(f, ".tf") && openedInput.MatchString(src)
-	}
-
-	if plan || test || inputs {
+	if openedFiles(t) {
 		order := slices.Concat([]string{logArchive, "security"}, serviceEnvs)
 		slices.Reverse(order)
 
@@ -259,6 +245,15 @@ func leftoversOf(t tree, begun []string) ([]string, []string) {
 			out = append(out, order[i])
 		}
 	}
+
+	slices.Sort(out)
+
+	return slices.Compact(out), nil
+}
+
+// declaredLeftovers は、policy の行のうち、手放す許可のほかの残りの env です。
+func declaredLeftovers(policy leftoverDecl) []string {
+	var out []string
 
 	for key, rows := range policy.Plan.Backend.Instances {
 		// 例の plan の分だけは、常に在る。
@@ -279,9 +274,40 @@ func leftoversOf(t tree, begun []string) ([]string, []string) {
 		}
 	}
 
-	slices.Sort(out)
+	return out
+}
 
-	return slices.Compact(out), nil
+// releaseAllowed は、allow に、env の一時の module の resource を名指す行が在るかを返します。
+func releaseAllowed(allow map[string][]allowedRow, env string) bool {
+	name := strings.ReplaceAll(env, "-", "_")
+
+	for _, rows := range allow {
+		if slices.ContainsFunc(rows, func(r allowedRow) bool {
+			return strings.HasPrefix(r.Address, "module.state_backend_"+name+".") || strings.HasPrefix(r.Address, "module.deployment_identity_"+name+".")
+		}) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// openedFiles は、立ち上げの中のメンバーが在る間だけのファイルか宣言が、管理アカウントの側に在るかを返します。
+func openedFiles(t tree) bool {
+	_, plan := t[openedPlanFile]
+	_, test := t[openedTestFile]
+
+	if plan || test {
+		return true
+	}
+
+	for f, src := range t {
+		if path.Dir(f) == identityDir && strings.HasSuffix(f, ".tf") && openedInput.MatchString(src) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // at は、memberFindings の行から、env の段の名前を返します。
@@ -448,7 +474,7 @@ func factsOf(t tree, placed bool) (auditFacts, []string) {
 
 	// finding のアカウントの一覧は書き手だけが読むので、片方だけが在る木は戻し忘れ。
 	if _, err := localValue(t[vaultMain], "guardduty_finding_account_ids"); (err == nil) != f.finding {
-		return f, []string{fmt.Sprintf("%s: guardduty の書き手と guardduty_finding_account_ids の片方だけが在ります", vaultMain)}
+		return f, []string{vaultMain + ": guardduty の書き手と guardduty_finding_account_ids の片方だけが在ります"}
 	}
 
 	return f, nil

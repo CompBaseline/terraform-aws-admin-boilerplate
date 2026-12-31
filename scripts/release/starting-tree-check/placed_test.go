@@ -93,6 +93,20 @@ func placedTrees() (complete, before, after tree) {
 	return complete, before, after
 }
 
+func Test_placedFiles(t *testing.T) {
+	t.Parallel()
+
+	got := placedFiles(tree{"env/dev/main.tf": "", "env/dev/identity/main.tf": "", "env/dev2/main.tf": "", "README.md": ""}, "dev", devGate)
+
+	want := []string{"env/dev/main.tf", "env/dev/identity/main.tf"}
+	for _, k := range goneWorkflows {
+		want = append(want, workflowDir+k+"-dev.yaml")
+	}
+
+	require.Contains(t, want, devGate)
+	assert.ElementsMatch(t, slices.DeleteFunc(want, func(f string) bool { return f == devGate }), got)
+}
+
 func Test_placedDifferences(t *testing.T) {
 	t.Parallel()
 

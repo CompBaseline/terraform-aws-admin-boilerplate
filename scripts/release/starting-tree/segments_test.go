@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"testing"
 
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -8,39 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const segmentSrc = `# 先頭の注。
-locals {
-  a = 1
-  # b の注。
-  b = {
-    x = 1
-
-    # y の注。
-    y = {
-      z = 2
-    }
-  }
-}
-
-module "m" {
-  source = "./m"
-}
-
-run "r" {
-  assert {
-    condition = local.a == 1
-  }
-
-  # 2つ目。
-  assert {
-    condition = length(local.b.y) == 1
-  }
-}
-
-override_module {
-  target = module.m
-}
-`
+//go:embed testdata/segments.txt
+var segmentSrc string
 
 // segmentPaths は、segmentSrc の、名前で指せるかたまり。
 var segmentPaths = [][]string{

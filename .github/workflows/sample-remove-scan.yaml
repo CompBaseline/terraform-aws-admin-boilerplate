@@ -777,9 +777,9 @@ jobs:
             # log-archive の前には、監査の段が無い。
             git diff --cached --quiet || git commit --quiet -m 'Chore: the tree after the audit wiring'
             # 最初の env の段1 には、確かめることが無い。
-            confirmed=(CONFIRMED=1)
-            if [ "$env" = log-archive ]; then confirmed=(); fi
-            make setup-member-tree ENV="$env" STAGE=1 "${confirmed[@]}" RUNNER_MODE=host
+            confirmed=1
+            if [ "$env" = log-archive ]; then confirmed=""; fi
+            make setup-member-tree ENV="$env" STAGE=1 CONFIRMED="$confirmed" RUNNER_MODE=host
             git add -A
             git commit --quiet -m 'Chore: the tree after stage 1'
             make setup-member-tree ENV="$env" STAGE=2 CONFIRMED=1 RUNNER_MODE=host

@@ -29,10 +29,10 @@ type row struct {
 
 func (r row) String() string { return fmt.Sprintf("段%d の %s", r.Stage, r.Env) }
 
-// pushEnvs は、push のたびに見る env です。置く順の最初と最後で、残りの env の木はこの2つの間に在ります。
+// pushEnvs は、Pull Request で見る env です。置く順の最初と最後で、残りの env の木はこの2つの間に在ります。
 var pushEnvs = []string{firstEnv, "prd"}
 
-// pushStages は、push のたびに見る段の数です。後ろから数えます。段4 の木だけが、一時の module を手放す許可を持ちます。
+// pushStages は、Pull Request で見る段の数です。後ろから数えます。段4 の木だけが、一時の module を手放す許可を持ちます。
 const pushStages = 2
 
 func allRows() []row {
@@ -72,7 +72,9 @@ func selectRows(all []row, event string) (run, skipped []row, err error) {
 		last = max(last, r.Stage)
 	}
 
-	var want, found []string
+	want := make([]string, 0, pushStages*len(pushEnvs))
+
+	var found []string
 
 	for _, env := range pushEnvs {
 		for i := range pushStages {

@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"scripts/lib/gittree"
 	"scripts/lib/testenv"
 )
 
@@ -603,14 +602,11 @@ func Test_loadStage(t *testing.T) {
 		require.ErrorIs(t, err, errRead)
 	})
 
-	for name, tar := range map[string]string{"空の": "", "壊れた": "x"} {
-		t.Run(name+" tar は errRead", func(t *testing.T) {
-			t.Parallel()
-			_, err := loadStage(t.TempDir(), "c", stageComplete, func(string, string, ...string) (string, error) { return tar, nil })
-			require.ErrorIs(t, err, errRead)
-			require.ErrorIs(t, err, gittree.ErrTree)
-		})
-	}
+	t.Run("commit の木を書き出せなければ errRead", func(t *testing.T) {
+		t.Parallel()
+		_, err := loadStage(t.TempDir(), "c", stageComplete, func(string, string, ...string) (string, error) { return "", os.ErrPermission })
+		require.ErrorIs(t, err, errRead)
+	})
 }
 
 func Test_verdict(t *testing.T) {

@@ -35,7 +35,6 @@ func configArgs(t *testing.T, id string, more ...string) []string {
 	return append([]string{"audit", "-step", auditConfig, "-detectors", detectorsFile(t, "  \"ap-northeast-1\" = \""+id+"\"\n")}, more...)
 }
 
-// startArgs は、env の段1 の引数です。
 func startArgs(env string) []string {
 	args := []string{"stage", "-env", env, "-stage", "1"}
 	if env != "log-archive" {
@@ -446,15 +445,15 @@ func Test_setFindingARNs(t *testing.T) {
 		return `{"policy_plan": {"guardduty_wiring": {"source_arns": [` + arns + `], "x": 1}}}`
 	}
 
-	got, err := setFindingARNs(src(`"arn:aws:guardduty:a:t:detector/1", "arn:aws:guardduty:b:t:detector/2"`), map[string]string{"a": "p", "b": "q"})
+	got, err := setFindingARNs(src(`"arn:aws:guardduty:us-east-1:t:detector/1", "arn:aws:guardduty:us-west-2:t:detector/2"`), map[string]string{"us-east-1": "p", "us-west-2": "q"})
 	require.NoError(t, err)
-	assert.JSONEq(t, src(`"arn:aws:guardduty:a:t:detector/p", "arn:aws:guardduty:b:t:detector/q"`), got)
+	assert.JSONEq(t, src(`"arn:aws:guardduty:us-east-1:t:detector/p", "arn:aws:guardduty:us-west-2:t:detector/q"`), got)
 
-	_, err = setFindingARNs(src(`"arn:aws:guardduty:a:t:detector/1"`), map[string]string{"a": "p", "b": "q"})
+	_, err = setFindingARNs(src(`"arn:aws:guardduty:us-east-1:t:detector/1"`), map[string]string{"us-east-1": "p", "us-west-2": "q"})
 	require.ErrorIs(t, err, errUsage)
-	_, err = setFindingARNs(src(`"arn:aws:s3:::x"`), map[string]string{"a": "p"})
+	_, err = setFindingARNs(src(`"arn:aws:s3:::x"`), map[string]string{"us-east-1": "p"})
 	require.ErrorIs(t, err, errShape)
-	_, err = setFindingARNs(`{"policy_plan": {}}`, map[string]string{"a": "p"})
+	_, err = setFindingARNs(`{"policy_plan": {}}`, map[string]string{"us-east-1": "p"})
 	require.ErrorIs(t, err, errShape)
 }
 
@@ -536,4 +535,13 @@ classes = ["aws"]
 		_, err := restoreBaselineClass(src, complete)
 		require.ErrorIs(t, err, errShape, name)
 	}
+}
+
+func Test_withBaseline(t *testing.T) {
+	t.Parallel()
+
+	all := []string{"a", baselineClass, "b"}
+	assert.Equal(t, []string{"a", baselineClass, "b"}, withBaseline([]string{"b", "a"}, all), "完成の木の並び")
+	assert.Equal(t, []string{baselineClass, "b", "mine"}, withBaseline([]string{"mine", "b"}, all), "人が外したものは戻さず、足したものは残す")
+	assert.Equal(t, []string{"a", baselineClass, "b"}, all, "渡した一覧は変えない")
 }

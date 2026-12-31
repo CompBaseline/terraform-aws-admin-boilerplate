@@ -263,6 +263,25 @@ func Test_releasedProblems(t *testing.T) {
 	}
 }
 
+func Test_releasedName(t *testing.T) {
+	t.Parallel()
+
+	for src, want := range map[string]string{
+		"removed {\n  from = module.state_backend_dev\n  lifecycle {\n    destroy = false\n  }\n}": "removed module.state_backend_dev",
+		"removed {\n  from = module.state_backend_dev\n}":                                          "removed module.state_backend_dev（destroy が false でない）",
+		"provider \"aws\" {\n  alias  = \"dev\"\n  region = \"r\"\n}":                              "provider の alias dev",
+		"provider \"aws\" {\n  alias = \"dev\"\n  assume_role {}\n}":                               "provider の alias dev（role を引き受けたまま）",
+		"provider \"aws\" {\n  alias = \"dev\"\n}":                                                 "provider の alias dev（alias と region のほかの設定が在る）",
+		"module \"state_backend_dev\" {}":                                                          "module.state_backend_dev",
+		"provider \"aws\" {\n  region = \"r\"\n}":                                                  "",
+		"locals {}": "",
+	} {
+		parsed, err := parseHCL(src + "\n")
+		require.NoError(t, err)
+		assert.Equal(t, want, releasedName(parsed.Blocks[0]), src)
+	}
+}
+
 func Test_plainProvider(t *testing.T) {
 	t.Parallel()
 
@@ -564,7 +583,7 @@ func Test_trustedService(t *testing.T) {
 	of := func(t *testing.T, body string) (string, error) {
 		t.Helper()
 
-		tr := opened(t, map[string]string{file: "module \"deployment_identity\" {\n" + body + "}\n"})
+		tr := opened(t, map[string]string{file: "module \"deployment_identity\" {\n  source = \"" + usecaseSource("deployment_identity") + "\"\n" + body + "}\n"})
 
 		return trustedService(tr, head(t, tr.root), "dev")
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -278,6 +279,48 @@ func Test_leftoversOf(t *testing.T) {
 
 	_, bad = leftoversOf(tree{policyDeclFile: "x"}, nil)
 	assert.NotEmpty(t, bad)
+}
+
+func Test_declaredLeftovers(t *testing.T) {
+	t.Parallel()
+
+	for src, want := range map[string][]string{
+		`{}`: nil,
+		`{"policy_plan": {"state_backend": {"instances": {"state-backend": [{"env": "stg"}]}}}}`:                                     nil,
+		`{"policy_plan": {"state_backend": {"instances": {"admin-identity": [{"env": "dev"}]}}}}`:                                    {"dev"},
+		`{"policy_plan": {"organization_baseline": {"prod_without_preview": [{"statement": "DenyUnusedRegions"}]}}}`:                 {"prd"},
+		`{"policy_plan": {"organization_baseline": {"prod_without_preview": [{"statement": "DenyOrganizationAccountAccessRole"}]}}}`: nil,
+	} {
+		var policy leftoverDecl
+		require.NoError(t, json.Unmarshal([]byte(src), &policy))
+		assert.Equal(t, want, declaredLeftovers(policy), src)
+	}
+}
+
+func Test_releaseAllowed(t *testing.T) {
+	t.Parallel()
+
+	for address, want := range map[string]bool{
+		"module.state_backend_log_archive.a.b": true, "module.deployment_identity_log_archive.a.b": true,
+		"module.state_backend_log_archive_x.a.b": false, "module.state_backend_dev.a.b": false, "module.x.a.b": false,
+	} {
+		assert.Equal(t, want, releaseAllowed(map[string][]allowedRow{"env-dev": nil, "admin-identity": {{Address: "module.y.a.b"}, {Address: address}}}, logArchive), address)
+	}
+}
+
+func Test_openedFiles(t *testing.T) {
+	t.Parallel()
+
+	const local = "locals {\n  bootstrap_session_kind = 1\n}\n"
+
+	for f, want := range map[string]bool{
+		openedPlanFile: true, openedTestFile: true, identityDir + "/providers.tf": true,
+		identityDir + "/tests/x.tf": false, identityDir + "/x.txt": false, "env/dev/identity/main.tf": false,
+	} {
+		assert.Equal(t, want, openedFiles(tree{f: local}), f)
+	}
+
+	assert.False(t, openedFiles(tree{identityDir + "/main.tf": "locals {}\n"}))
 }
 
 func Test_at(t *testing.T) {

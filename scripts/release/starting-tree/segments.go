@@ -198,7 +198,7 @@ func joined(src string, all []segment, from int) []segment {
 func blockNames(src string, b *hclsyntax.Block) []string {
 	switch b.Type {
 	case "locals":
-		var out []string
+		out := make([]string, 0, len(b.Body.Attributes))
 		for name := range b.Body.Attributes {
 			out = append(out, "locals."+name)
 		}

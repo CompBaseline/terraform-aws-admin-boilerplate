@@ -15,6 +15,34 @@ import (
 	"scripts/lib/egressdecl"
 )
 
+// placedStatus は、env の段3 の後の git status の行です。
+func placedStatus(env string) []string {
+	want := []string{
+		" M " + egressdecl.File, " M " + checksFile, " M " + policyDeclFile, " M " + driftFile, " M " + planGateFile, " M " + makeFile, " M " + channelsFile,
+		" M " + workflowDir + gateFile(env), "?? env/" + env + "/main.tf",
+	}
+	for _, f := range []string{rootMain, "imports.tf", rootImportsTest, rootPolicyInput} {
+		want = append(want, "?? env/"+env+"/identity/"+f)
+	}
+	for _, f := range workflowFiles(env) {
+		if f != workflowDir+gateFile(env) {
+			want = append(want, "?? "+f)
+		}
+	}
+
+	if env == "log-archive" {
+		want = append(want, " M "+releaseChecksFile)
+
+		for f := range auditFixture() {
+			if strings.HasPrefix(f, ledgerWorkload) && f != ledgerMain && f != ledgerGroup.files[0] {
+				want = append(want, "?? "+f)
+			}
+		}
+	}
+
+	return want
+}
+
 func Test_placeRoots(t *testing.T) {
 	t.Parallel()
 
@@ -27,30 +55,11 @@ func Test_placeRoots(t *testing.T) {
 			var out bytes.Buffer
 			require.NoError(t, run([]string{"stage", "-env", env, "-stage", "3", "-confirmed"}, root, runGit(root), &out))
 
-			want := []string{
-				" M " + egressdecl.File, " M " + checksFile, " M " + policyDeclFile, " M " + driftFile, " M " + planGateFile, " M " + makeFile, " M " + channelsFile,
-				" M " + workflowDir + gateFile(env), "?? env/" + env + "/main.tf",
-			}
-			for _, f := range []string{rootMain, "imports.tf", rootImportsTest, rootPolicyInput} {
-				want = append(want, "?? env/"+env+"/identity/"+f)
-			}
-			for _, f := range workflowFiles(env) {
-				if f != workflowDir+gateFile(env) {
-					want = append(want, "?? "+f)
-				}
-			}
-
 			if env == "log-archive" {
-				for f := range auditFixture() {
-					if strings.HasPrefix(f, ledgerWorkload) && f != ledgerMain && f != ledgerGroup.files[0] {
-						want = append(want, "?? "+f)
-					}
-				}
-
 				assert.Equal(t, groupNames(auditGroups), groupNames(withheldIn(t, root)))
 			}
 
-			assert.ElementsMatch(t, want, strings.Split(strings.TrimRight(changedFiles(t, root), "\n"), "\n"))
+			assert.ElementsMatch(t, placedStatus(env), strings.Split(strings.TrimRight(changedFiles(t, root), "\n"), "\n"))
 			assert.Contains(t, out.String(), "段3 の変更を作りました")
 			assert.Contains(t, out.String(), "退役中の鍵の ARN") // sample:line
 			assert.Equal(t, keep == "", strings.Contains(out.String(), "ほかの env と比べていません"))

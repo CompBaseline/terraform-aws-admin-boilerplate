@@ -16,8 +16,8 @@ import (
 	"scripts/lib/pendingenvs"
 )
 
-const protectedDecl = `"stateful_protection": { "protected_types": ["aws_s3_bucket", "aws_kms_key"], "allow": {} },
-    "organization_baseline": { "prod_without_preview": [] },`
+const protectedDecl = `"stateful_protection": { "protected_types": ["aws_s3_bucket", "aws_kms_key"], "allow": {} },` + "\n    " +
+	`"organization_baseline": { "prod_without_preview": [] },`
 
 // closableFiles は、env の段3 までを当て、承認者と立ち上げ中の印を外した木です。段2 の置くものは生成器で作ります。
 func closableFiles(t *testing.T, env string) map[string]string {
@@ -101,6 +101,29 @@ func closeArgs(env, complete string, more ...string) []string {
 	return append(args, more...)
 }
 
+// protectedAdds は、期待する plan の src が足す resource のうち、protectedDecl の保護する型の数です。
+func protectedAdds(t *testing.T, src string) int {
+	t.Helper()
+
+	n := 0
+
+	for line := range strings.Lines(src) {
+		address, ok := strings.CutPrefix(strings.TrimSpace(line), "add ")
+		if !ok {
+			continue
+		}
+
+		kind, err := resourceType(address)
+		require.NoError(t, err)
+
+		if kind == "aws_s3_bucket" || kind == "aws_kms_key" {
+			n++
+		}
+	}
+
+	return n
+}
+
 func Test_closeAccount(t *testing.T) {
 	t.Parallel()
 
@@ -110,19 +133,7 @@ func Test_closeAccount(t *testing.T) {
 
 			root, complete := closableRepo(t, env, nil)
 
-			protected := 0
-
-			for line := range strings.Lines(readFile(t, root, bootstrappingPlanFile)) {
-				if address, ok := strings.CutPrefix(strings.TrimSpace(line), "add "); ok {
-					kind, err := resourceType(address)
-					require.NoError(t, err)
-
-					if kind == "aws_s3_bucket" || kind == "aws_kms_key" {
-						protected++
-					}
-				}
-			}
-
+			protected := protectedAdds(t, readFile(t, root, bootstrappingPlanFile))
 			require.NotZero(t, protected)
 
 			var out bytes.Buffer

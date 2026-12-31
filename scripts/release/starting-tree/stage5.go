@@ -151,22 +151,8 @@ func releasedProblems(t *tree, env string) ([]string, error) {
 	got := map[string]int{}
 
 	err := eachBlock(t, []string{path.Clean(adminIdentityDir)}, func(_ string, b *hclsyntax.Block) {
-		left := leftover(b)
-		if b.Type == "removed" {
-			left += " " + releasedModule(b)
-			if !keepsResources(b) {
-				left += "（destroy が false でない）"
-			}
-		}
-
-		if left != "" && b.Type == "provider" && slices.ContainsFunc(b.Body.Blocks, func(in *hclsyntax.Block) bool { return in.Type == "assume_role" }) {
-			left += "（role を引き受けたまま）"
-		} else if left != "" && b.Type == "provider" && !plainProvider(b) {
-			left += "（alias と region のほかの設定が在る）"
-		}
-
-		if left != "" {
-			got[left]++
+		if name := releasedName(b); name != "" {
+			got[name]++
 		}
 	})
 	if err != nil {
@@ -193,6 +179,31 @@ func releasedProblems(t *tree, env string) ([]string, error) {
 	}
 
 	return bad, nil
+}
+
+// releasedName は、立ち上げの残りの b の名前です。段4 の残す形と違えば、違いを添えます。残りでなければ空。
+func releasedName(b *hclsyntax.Block) string {
+	name := leftover(b)
+	if name == "" {
+		return ""
+	}
+
+	switch b.Type {
+	case "removed":
+		name += " " + releasedModule(b)
+		if !keepsResources(b) {
+			name += "（destroy が false でない）"
+		}
+	case "provider":
+		if slices.ContainsFunc(b.Body.Blocks, func(in *hclsyntax.Block) bool { return in.Type == "assume_role" }) {
+			name += "（role を引き受けたまま）"
+		} else if !plainProvider(b) {
+			name += "（alias と region のほかの設定が在る）"
+		}
+	default:
+	}
+
+	return name
 }
 
 // plainProvider は、b が、段4 の残す alias と region だけの provider かを返します。段5 は丸ごと消すので、ほかの設定が在れば人が足したもの。
@@ -238,8 +249,10 @@ func keepsResources(b *hclsyntax.Block) bool {
 
 // removedBlocks は、段4 が main.tf に置いた、env の構成物を手放す block です。
 func removedBlocks(env string) []block {
-	var out []block
-	for _, m := range temporaryModules(env) {
+	modules := temporaryModules(env)
+
+	out := make([]block, 0, len(modules))
+	for _, m := range modules {
 		out = append(out, block{kind: "removed", target: m})
 	}
 

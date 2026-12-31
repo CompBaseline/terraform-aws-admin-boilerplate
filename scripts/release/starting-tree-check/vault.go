@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -124,4 +125,38 @@ func vaultDecl(src string) (string, error) {
 	b, err := json.Marshal(v)
 
 	return string(b), err
+}
+
+// uncalledFindings は、必須の検査の宣言が、運用の台帳の usecase とその package を対象外へ移しただけの形でなければ返します。
+func uncalledFindings(before, after tree) []string {
+	const usecase, pkg = "ops-ledger", "plan.env_ops_ledger"
+
+	var was, is any
+	if bad := append(decode(before, releaseFile, &was), decode(after, releaseFile, &is)...); len(bad) != 0 {
+		return bad
+	}
+
+	var out []string
+
+	for key, name := range map[string]string{"excluded_usecases": usecase, "excluded_packages": pkg} {
+		rows, _ := dig(is, key).(map[string]any)
+		if reason, _ := rows[name].(string); reason == "" {
+			out = append(out, fmt.Sprintf("%s: %s に %s がありません", releaseFile, key, name))
+		}
+
+		delete(rows, name)
+	}
+
+	called, _ := dig(was, "usecases").(map[string]any)
+	if _, ok := called[usecase]; !ok {
+		out = append(out, fmt.Sprintf("%s: 直前の木の usecases に %s がありません", releaseFile, usecase))
+	}
+
+	delete(called, usecase)
+
+	if !reflect.DeepEqual(was, is) {
+		out = append(out, fmt.Sprintf("%s: %s を対象外へ移すほかに、値が変わっています%s", releaseFile, usecase, firstDifference("", was, is)))
+	}
+
+	return out
 }
