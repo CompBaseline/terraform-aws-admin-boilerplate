@@ -26,6 +26,8 @@ Prerequisites:
 
 The drift check plans the head of each env's deploy branch. The record counts a root as met only when the tree of the commit that root actually planned equals the tree of the pinned commit. Therefore, before tagging, align the heads of the six deploy branches (`admin`, `security`, `log-archive`, `develop`, `staging`, `production`) to the same tree.
 
+Merge the release notes for the version (`.github/release/<version>.md`) into the release line before you pin the commit to promote. The tag reads the notes from the head of `production`, so notes merged after the promotion need another promotion. From that merge until the tag, merge no other Pull Request into the line: its changes would be in the version but not in the notes.
+
 Promote the same commit of the release line to all six envs, and tag only after all the promotion Pull Requests are merged. Pin the commit to promote only after that commit's line verification (`line-gate`) succeeds. If the next commit lands on the same line before that success, the line verification run of the previous commit is cancelled, and a promotion Pull Request whose head is that commit cannot satisfy required (ADR-0603 decision 37). Two destinations accept a promotion only under more conditions. [`.github/workflows/README.md`](../../.github/workflows/README.md) owns them.
 
 - `admin`: the promotion must be the only open Pull Request targeting `admin`. Run `make promotion-lock-merge-check PR=<number> HEAD=<SHA>` just before the merge, and merge only when it returns 0
