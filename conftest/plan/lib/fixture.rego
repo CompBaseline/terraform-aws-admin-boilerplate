@@ -139,3 +139,73 @@ service_object_unreached_resources := [
 service_object_actions := ["s3:GetObject", "S3:PUTOBJECT", "s3:DeleteObjectVersion", "s3:GetObjectVersionTorrent", "s3:ListMultipartUploadParts", "s3:RenameObject", "s3:ObjectOwnerOverrideToBucketOwner", "s3:GetIncompleteUpload", "s3:*Annotation", "s3:GetIncomplete*", "s3:*", "*", "s3:Get*", "s3:*Object", "s3:G?tObject", "s?:GetObject", "s3:*Tagging", "s3:List*", "s3:AbortMultipartUploa?"]
 
 service_object_unrelated_actions := ["s3:ListBucket", "s3:GetBucketPolicy", "s3:GetBucketObjectLockConfiguration", "s3:ListAllMyBuckets", "kms:Decrypt", "s3:*BucketPolicy", "iam:*"]
+
+# 組織の作成のときだけ書く信頼アクセス（organization-baseline/ADR-0001 決定5）の入力。plan.stateful_protection と plan.input の
+# テストが同じ組を回す。state は落ちる規則の番号、input は PLAN-INPUT-09 で落ちるか。
+org_address := "module.organization_baseline.module.organization.aws_organizations_organization.this"
+
+org_pair := ["guardduty.amazonaws.com", "inspector2.amazonaws.com"]
+
+org_many := array.concat(org_pair, ["config.amazonaws.com", "iam.amazonaws.com"])
+
+org_values(principals) := {"feature_set": "ALL", "aws_service_access_principals": principals}
+
+org_row(actions, before, after, after_unknown) := {
+	"address": org_address,
+	"mode": "managed",
+	"type": "aws_organizations_organization",
+	"change": {"actions": actions, "before": before, "after": after, "after_unknown": after_unknown},
+}
+
+org_creation(principals) := org_row(["create"], null, org_values(principals), {})
+
+org_file(root, contents) := [{"path": sprintf("run/%s.json", [root]), "contents": object.union({"plan_format_version": "1.2"}, contents)}]
+
+org_plan(rcs) := org_file("admin-identity", {"resource_changes": rcs})
+
+org_role := {
+	"address": "module.x.aws_iam_role.this",
+	"mode": "managed",
+	"type": "aws_iam_role",
+	"change": {"actions": ["create"], "before": null, "after": {"name": "x"}, "after_unknown": {}},
+}
+
+org_old_row(actions) := object.union(org_row(actions, org_values(org_pair), null, {}), {"address": "module.old.aws_organizations_organization.this"})
+
+org_access_cases := {
+	"新しく作る": {"file": org_plan([org_creation(org_pair)]), "state": set(), "input": false},
+	"順だけが違う": {"file": org_plan([org_creation(array.reverse(org_pair))]), "state": set(), "input": false},
+	"reference で新しく作る": {"file": org_file("organization-baseline", {"resource_changes": [org_creation(org_pair)]}), "state": set(), "input": false},
+	"mock の plan は before を持たない": {"file": org_plan([json.remove(org_creation(org_pair), ["/change/before"])]), "state": set(), "input": false},
+	"ほかの型の resource も作る": {"file": org_plan([org_role, org_creation(org_pair)]), "state": set(), "input": false},
+	"主体がすべて決まっている": {"file": org_plan([org_row(["create"], null, org_values(org_pair), {"aws_service_access_principals": [false, false]})]), "state": set(), "input": false},
+	"決まらない印が真偽値でない": {"file": org_plan([org_row(["create"], null, org_values(org_pair), {"aws_service_access_principals": "true"})]), "state": {"08", "14"}, "input": true},
+	"mode が読めない": {"file": org_plan([object.union(org_creation(org_pair), {"mode": "invalid"})]), "state": {"14"}, "input": false},
+	"別の root": {"file": org_file("dev-identity", {"resource_changes": [org_creation(org_pair)]}), "state": {"08", "14"}, "input": true},
+	"別の address": {"address": "module.x.aws_organizations_organization.this", "file": org_plan([object.union(org_creation(org_pair), {"address": "module.x.aws_organizations_organization.this"})]), "state": {"08", "14"}, "input": true},
+	"余分な主体": {"file": org_plan([org_creation(org_many)]), "state": {"08", "14"}, "input": true},
+	"足りない主体": {"file": org_plan([org_creation(["guardduty.amazonaws.com"])]), "state": {"08", "14"}, "input": true},
+	"別の2つの主体": {"file": org_plan([org_creation(["config.amazonaws.com", "guardduty.amazonaws.com"])]), "state": {"08", "14"}, "input": true},
+	"同じ主体の重複": {"file": org_plan([org_creation(array.concat(org_pair, ["guardduty.amazonaws.com"]))]), "state": {"08", "14"}, "input": true},
+	"配列でない": {"file": org_plan([org_creation({"a": "guardduty.amazonaws.com", "b": "inspector2.amazonaws.com"})]), "state": {"08", "14"}, "input": true},
+	"空の一覧": {"file": org_plan([org_creation([])]), "state": {"08", "14"}, "input": true},
+	"書かない": {"file": org_plan([org_creation(null)]), "state": {"14"}, "input": false},
+	"全体が決まらない": {"file": org_plan([org_row(["create"], null, {"feature_set": "ALL"}, {"aws_service_access_principals": true})]), "state": {"14"}, "input": true},
+	"値が在り一部が決まらない": {"file": org_plan([org_row(["create"], null, org_values(org_pair), {"aws_service_access_principals": [false, true]})]), "state": {"08", "14"}, "input": true},
+	"消してから作る": {"file": org_plan([org_row(["delete", "create"], null, org_values(org_pair), {})]), "state": {"08", "14"}, "input": true},
+	"作ってから消す": {"file": org_plan([org_row(["create", "delete"], org_values(org_pair), org_values(org_pair), {})]), "state": {"08", "14"}, "input": true},
+	"前の値を持つ作成": {"file": org_plan([org_row(["create"], org_values(org_pair), org_values(org_pair), {})]), "state": {"14"}, "input": true},
+	"address を移した作成": {"file": org_plan([object.union(org_creation(org_pair), {"previous_address": "module.old.aws_organizations_organization.this"})]), "state": {"08", "14"}, "input": true},
+	"置換の残り": {"file": org_plan([object.union(org_creation(org_pair), {"deposed": "00000000"})]), "state": {"08", "14"}, "input": true},
+	"別の組織を管理から外す": {"file": org_plan([org_old_row(["forget"]), org_creation(org_pair)]), "state": {"08", "14"}, "input": true},
+	"変更の無い別の組織が在る": {"file": org_plan([object.union(org_row(["no-op"], org_values(null), org_values(null), {}), {"address": "module.old.aws_organizations_organization.this"}), org_creation(org_pair)]), "state": {"08", "14"}, "input": true},
+	"別の組織を消す": {"file": org_plan([org_old_row(["delete"]), org_creation(org_pair)]), "state": {"08", "14"}, "input": true},
+	"更新で2つに書き換える": {"file": org_plan([org_row(["update"], org_values(org_many), org_values(org_pair), {})]), "state": {"08"}, "input": true},
+	"更新で足す": {"file": org_plan([org_row(["update"], org_values(org_pair), org_values(org_many), {})]), "state": {"08"}, "input": true},
+	"更新で書き始める": {"file": org_plan([org_row(["update"], org_values(null), org_values(org_pair), {})]), "state": {"08"}, "input": true},
+	"更新で決まらない": {"file": org_plan([org_row(["update"], org_values(org_pair), {"feature_set": "ALL"}, {"aws_service_access_principals": true})]), "state": {"08"}, "input": true},
+	"更新で一覧が変わらない": {"file": org_plan([org_row(["update"], org_values(org_many), org_values(org_many), {})]), "state": set(), "input": true},
+	"変更なし": {"file": org_plan([org_row(["no-op"], org_values(org_many), org_values(org_many), {})]), "state": set(), "input": true},
+}
+
+org_undeclared := object.remove(data.policy_plan, ["organization_baseline"])
