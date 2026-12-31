@@ -132,7 +132,7 @@ func missingInputs(check string, paths []string, need map[string]string) []strin
 // isTreeGlob は、p が Terraform の木の全体か、木の中の拡張子の glob（導く部分）かを返します。
 func isTreeGlob(p string) bool {
 	for _, t := range checksdecl.TerraformTrees() {
-		if p == t.Dir+"/**" || strings.HasPrefix(p, t.Dir+"/") && slices.ContainsFunc(t.Exts, func(e string) bool { return strings.HasSuffix(p, "/*."+e) }) {
+		if p == t.Dir+"/**" || strings.HasPrefix(p, t.Dir+"/**/*.") || strings.HasPrefix(p, t.Dir+"/") && slices.ContainsFunc(t.Exts, func(e string) bool { return strings.HasSuffix(p, "/*."+e) }) {
 			return true
 		}
 	}

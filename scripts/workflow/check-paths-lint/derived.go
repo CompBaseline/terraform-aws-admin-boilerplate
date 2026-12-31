@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -191,13 +192,37 @@ func derived(repo string, decl checksdecl.Decl, db makedb.DB, tracked []string, 
 		for _, m := range msgs {
 			blocking = append(blocking, lintreport.Finding{File: checksdecl.File, Line: 1, Message: m})
 		}
-		if !slices.Equal(decl.Checks[i].Paths, want) {
+		paths, err := comparedPaths(repo, decl.Checks[i], want)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if !slices.Equal(paths, want) {
 			drift = append(drift, lintreport.Finding{File: checksdecl.File, Line: 1, Message: fmt.Sprintf(
 				"検査 %s の paths が、導いたものと違います（make check-paths-apply で書き直します）", name)})
 		}
 		wants[name] = want
 	}
 	return wants, blocking, drift, nil
+}
+
+// startingRecord は、立ち上げの間だけ木に在る、完成の木の記録です。
+const startingRecord = ".github/starting-tree.json"
+
+// comparedPaths は、検査 c の paths のうち、導いた並び want と比べるものを返します。立ち上げの途中の木では、root が呼ぶ usecase が
+// 完成の木より少ないので、plan の検査の、want に余る拡張子の glob を除く。足りない glob は、途中の木でも違いになる。
+func comparedPaths(repo string, c checksdecl.Check, want []string) ([]string, error) {
+	if c.PlanEnv == "" {
+		return c.Paths, nil
+	}
+	switch _, err := os.Stat(filepath.Join(repo, startingRecord)); {
+	case xerrors.Is(err, os.ErrNotExist):
+		return c.Paths, nil
+	case err != nil:
+		return nil, xerrors.Join(errUnreadable, err)
+	}
+	return slices.DeleteFunc(slices.Clone(c.Paths), func(p string) bool {
+		return isTreeGlob(p) && !strings.HasSuffix(p, "/**") && !slices.Contains(want, p)
+	}), nil
 }
 
 // apply は、wants が持つ各検査の paths をその値に替えて、宣言を書き直します。

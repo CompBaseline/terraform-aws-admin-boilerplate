@@ -119,7 +119,9 @@ func CoverageError(decl Decl, name string, inputs []Input) error {
 	}
 	names := make([]string, 0, len(missing))
 	for _, in := range missing {
-		names = append(names, in.Name)
+		if !slices.Contains(names, in.Name) {
+			names = append(names, in.Name)
+		}
 	}
 	return xerrors.Wrapf(ErrCoverage, "検査 %s が読む %s の変化が、%s の paths のどれにも、どの深さでも当たりません。その変更で検査が起動しません（ADR-0603 決定17）",
 		name, strings.Join(names, "・"), File)

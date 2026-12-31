@@ -196,7 +196,7 @@ func Test_isTreeGlob(t *testing.T) {
 		t.Parallel()
 		for p, want := range map[string]bool{
 			"env/**": true, "usecases/**/*.tf": true, "env/dev/**/*.tf": true, "env/admin/identity/*.tf": true,
-			"modules/**/*.old": false, "usecases/a/README.md": false, "env/dev/**": false, "**/*.tf": false, "environment/**": false,
+			"modules/**/*.old": true, "modules/a/*.old": false, "usecases/a/README.md": false, "env/dev/**": false, "**/*.tf": false, "environment/**": false,
 		} {
 			assert.Equal(t, want, isTreeGlob(p), p)
 		}

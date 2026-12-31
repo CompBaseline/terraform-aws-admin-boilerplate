@@ -1948,9 +1948,9 @@ func Test_checkPaths(t *testing.T) {
 		assert.Contains(t, err.Error(), composePattern)
 	})
 
-	t.Run("Dockerfile の木を見本の深さでしか覆わなければ ErrCoverage", func(t *testing.T) {
+	t.Run("Dockerfile の木を、いま在るファイルでしか覆わなければ ErrCoverage", func(t *testing.T) {
 		t.Parallel()
-		err := checkPaths(repo(t, strings.Replace(coveringPaths, `"docker/**"`, `"docker/*/Dockerfile", "docker/images-pin.toml"`, 1)))
+		err := checkPaths(repo(t, strings.Replace(coveringPaths, `"docker/**"`, `"docker/app/Dockerfile", "docker/images-pin.toml"`, 1)))
 		require.ErrorIs(t, err, checksdecl.ErrCoverage)
 		assert.Contains(t, err.Error(), "読む docker/ の変化")
 	})
