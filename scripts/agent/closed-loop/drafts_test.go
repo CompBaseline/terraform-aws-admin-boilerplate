@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -129,26 +128,55 @@ func Test_createIntegrationDraft(t *testing.T) {
 	}
 }
 
-func Test_integrationDrafts(t *testing.T) {
-	t.Parallel()
+func integrationDraftSourcesFixture(t *testing.T, used string) []byte {
+	t.Helper()
 	title, body := render(sampleSummary())
 	_, note := workerFinding(workerNote, []string{"feedback/tooling"})
-	sources := func(t *testing.T, used string) []byte {
-		t.Helper()
-		var feed bytes.Buffer
-		for _, n := range []int{1, 2, 3, 4} {
-			require.NoError(t, json.NewEncoder(&feed).Encode(map[string]any{
-				"number": n, "title": title, "body": body + note, "state": "open", "association": "MEMBER",
-				"labels": []string{"feedback", "feedback/tooling"},
-			}))
-		}
-		if used != "" {
-			require.NoError(t, json.NewEncoder(&feed).Encode(map[string]any{
-				"number": 91, "body": used, "author": "github-actions[bot]", "authorType": "Bot",
-			}))
-		}
-		return feed.Bytes()
+	var feed bytes.Buffer
+	for _, n := range []int{1, 2, 3, 4} {
+		require.NoError(t, json.NewEncoder(&feed).Encode(map[string]any{
+			"number": n, "title": title, "body": body + note, "state": "open", "association": "MEMBER",
+			"labels": []string{"feedback", "feedback/tooling"},
+		}))
 	}
+	if used != "" {
+		require.NoError(t, json.NewEncoder(&feed).Encode(map[string]any{
+			"number": 91, "body": used, "author": "github-actions[bot]", "authorType": "Bot",
+		}))
+	}
+	return feed.Bytes()
+}
+
+func integrationDraftRunner(t *testing.T, createErr bool, calls *int) runFunc {
+	t.Helper()
+	used := ""
+	return func(stdin []byte, tool string, args ...string) ([]byte, error) {
+		t.Helper()
+		switch {
+		case tool == "git":
+			return []byte("https://github.com/owner/repo"), nil
+		case args[0] == "repo":
+			return []byte("PUBLIC"), nil
+		case args[0] == "api":
+			return integrationDraftSourcesFixture(t, used), nil
+		case args[0] == "issue" && args[1] == "create":
+			*calls += 1
+			used, _, _ = strings.Cut(string(stdin), "\n")
+			assert.Equal(t, draftMarker+"1,2 -->", used)
+			assert.Contains(t, string(stdin), "- #1\n- #2\n")
+			if createErr {
+				return nil, errDraft
+			}
+			return []byte("https://github.com/owner/repo/issues/91\n"), nil
+		default:
+			t.Fatalf("想定外の呼び出し: %v", args)
+			return nil, nil
+		}
+	}
+}
+
+func Test_integrationDrafts(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, proposal string
 		wantErr        bool
@@ -164,29 +192,8 @@ func Test_integrationDrafts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			calls, used := 0, ""
-			run := func(stdin []byte, tool string, args ...string) ([]byte, error) {
-				switch {
-				case tool == "git":
-					return []byte("https://github.com/owner/repo"), nil
-				case args[0] == "repo":
-					return []byte("PUBLIC"), nil
-				case args[0] == "api":
-					return sources(t, used), nil
-				case args[0] == "issue" && args[1] == "create":
-					calls++
-					used, _, _ = strings.Cut(string(stdin), "\n")
-					assert.Equal(t, draftMarker+"1,2 -->", used)
-					assert.Contains(t, string(stdin), "- #1\n- #2\n")
-					if tc.createErr {
-						return nil, errDraft
-					}
-					return fmt.Appendf(nil, "https://github.com/owner/repo/issues/91\n"), nil
-				default:
-					t.Fatalf("想定外の呼び出し: %v", args)
-					return nil, nil
-				}
-			}
+			calls := 0
+			run := integrationDraftRunner(t, tc.createErr, &calls)
 			if tc.wantErr {
 				require.ErrorIs(t, integrationDrafts("publish-drafts", tc.proposal, run, io.Discard), errDraft)
 			} else {

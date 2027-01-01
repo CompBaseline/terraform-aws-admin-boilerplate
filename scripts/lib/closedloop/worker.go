@@ -37,15 +37,7 @@ func (s Store) Worker(session, action, id, note string) (string, error) {
 		if !ok {
 			return "", ErrNoWindow
 		}
-		if w.Worker && w.Closed == 0 {
-			return w.ID, nil
-		}
-		ev := Event{SessionID: session, Agent: w.Agent, Transcript: w.Transcript, worker: true}
-		if err := s.switchWindow(ev, now); err != nil {
-			return "", err
-		}
-		next, err := s.openWindow(session)
-		return next.ID, err
+		return s.startWorker(w, session, now)
 	case "status":
 		if !ok || !w.Worker || w.Closed != 0 {
 			return "", ErrNoWindow
@@ -59,6 +51,18 @@ func (s Store) Worker(session, action, id, note string) (string, error) {
 	default:
 		return "", ErrEvent
 	}
+}
+
+func (s Store) startWorker(w Window, session string, now time.Time) (string, error) {
+	if w.Worker && w.Closed == 0 {
+		return w.ID, nil
+	}
+	ev := Event{SessionID: session, Agent: w.Agent, Transcript: w.Transcript, worker: true}
+	if err := s.switchWindow(ev, now); err != nil {
+		return "", err
+	}
+	next, err := s.openWindow(session)
+	return next.ID, err
 }
 
 func (s Store) updateWorker(w Window, action, note string, now time.Time) (string, error) {

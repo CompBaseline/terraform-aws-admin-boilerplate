@@ -65,6 +65,23 @@ func TestStore_Worker(t *testing.T) {
 	})
 }
 
+func TestStore_startWorker(t *testing.T) {
+	t.Parallel()
+	t.Run("開いている担当窓をもう一度開始しても同じ窓を返す", func(t *testing.T) {
+		t.Parallel()
+		st := NewStore(t.TempDir(), t.TempDir())
+		ev := Event{Kind: EventSessionStart, Agent: "codex", SessionID: "worker-start"}
+		require.NoError(t, st.OnEvent(ev, false))
+		id, err := st.Worker(ev.SessionID, "start", "", "")
+		require.NoError(t, err)
+		w, err := st.readWindow(id)
+		require.NoError(t, err)
+		again, err := st.startWorker(w, ev.SessionID, time.Now())
+		require.NoError(t, err)
+		assert.Equal(t, id, again)
+	})
+}
+
 func TestStore_updateWorker(t *testing.T) {
 	t.Parallel()
 	t.Run("所見の更新で公開承認を取り消す", func(t *testing.T) {
