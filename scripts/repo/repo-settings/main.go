@@ -30,8 +30,14 @@
 //	delete-labels  リポジトリのラベルをすべて消す（make setup-repo の連鎖。管理者の資格情報を要する。以下同じ）
 //	create-labels  labels.json のラベルを作るか、同じ名前のものを宣言へ書き換える
 //	enable-workflows  disabled_fork の workflow を有効にする
-//	create-deploy-branch  env のデプロイブランチを、デフォルトブランチの先頭から作る（在れば失敗する）
+//	create-deploy-branch  立ち上げ中の env のデプロイブランチを、作る前の条件（ADR-0603 決定35）をすべて満たすときだけ、
+//	       デフォルトブランチの先頭から作る
+//	bringing-up-approvers  立ち上げ中の env の承認者（ADR-0603 決定49）が揃っていることを確かめる（読み取りのみ）
 //	deploy-branch-exists  env のデプロイブランチが在ることを GET で確かめる（無ければ失敗する）
+//	deploy-branch-created  作成して ruleset を適用したデプロイブランチが、ADR-0603 決定35 の条件を満たすことを確かめる（読み取りのみ）。
+//	       満たさなければ、作り直してよいかと、消すものを出す
+//	deploy-branch-runs  env のデプロイブランチの名前の run を、起動した更新で分けて出す（読み取りのみ。ADR-0603 決定49）
+//	bringing-up-removable  env の立ち上げの承認者を外してよいかのうち、GitHub から読める条件を確かめる（読み取りのみ。ADR-0603 決定49）
 //	delete-ruleset  宣言に無い名前の ruleset を、名前に当たるものがちょうど1件で、宣言の ruleset がどれも宣言どおりに
 //	       実在するとき（承認者数の例外を除く）だけ消す
 package main
@@ -70,7 +76,7 @@ const (
 )
 
 var (
-	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|delete-ruleset> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>]")
+	errUsage                             = xerrors.New("usage: repo-settings <apply|check|drift|sync|source|merge-source|merged-reporters|contract|contract-removal|deploy-branch|delete-labels|create-labels|enable-workflows|create-deploy-branch|deploy-branch-exists|deploy-branch-created|deploy-branch-runs|bringing-up-approvers|bringing-up-removable|delete-ruleset|setup-ready|line-run-started|setup-settled> [-repo owner/name] [-name <ruleset>] [-only ruleset|environments|vulnerability-reporting] [-base <ref> -base-sha <sha> -head-sha <sha> -default <branch>] [-pr <番号> -head <sha>] [-env <env>] [-stage before|apply]")
 	errRulesetDrift                      = xerrors.New("ruleset の宣言が branches.json・checks.json からずれています（make repo-settings-apply）")
 	errDrift                             = xerrors.New("宣言と実態がずれています")
 	errNoToken                           = xerrors.New("GITHUB_TOKEN がありません（gh auth login でログインするか、GITHUB_TOKEN を渡してください）")
@@ -95,8 +101,15 @@ const (
 	subCreateLabels       = "create-labels"
 	subEnableWorkflows    = "enable-workflows"
 	subCreateDeployBranch = "create-deploy-branch"
+	subBranchCreated      = "deploy-branch-created"
+	subBranchRuns         = "deploy-branch-runs"
+	subApprovers          = "bringing-up-approvers"
+	subRemovable          = "bringing-up-removable"
 	subContract           = "contract"
 	subContractRemoval    = "contract-removal"
+	subSetupReady         = "setup-ready"
+	subLineRunStarted     = "line-run-started"
+	subSetupSettled       = "setup-settled"
 )
 
 // allowedFlags は、サブコマンドごとに受け付ける flag の名前。
@@ -108,12 +121,15 @@ var allowedFlags = map[string]map[string]bool{
 	"deploy-branch": {"env": true},
 	subDeleteLabels: {"repo": true}, subCreateLabels: {"repo": true}, subEnableWorkflows: {"repo": true},
 	subCreateDeployBranch: {"repo": true, "env": true}, "deploy-branch-exists": {"repo": true, "env": true},
+	subBranchCreated: {"repo": true, "env": true}, subBranchRuns: {"repo": true, "env": true}, subApprovers: {"repo": true},
+	subRemovable:     {"repo": true, "env": true, "stage": true},
 	"delete-ruleset": {"repo": true, "name": true},
+	subSetupReady:    {"repo": true}, subLineRunStarted: {"repo": true}, subSetupSettled: {"repo": true},
 }
 
 // runFlags は、サブコマンドの後ろの flag の値。
 type runFlags struct {
-	repo, only, base, baseSHA, headSHA, def, env, name, pr, head string
+	repo, only, base, baseSHA, headSHA, def, env, name, pr, head, stage string
 }
 
 // run は引数を解釈してサブコマンドを呼びます。依存はすべて引数で受け取ります（scripts/README.md の Test Strategy）。
@@ -154,6 +170,7 @@ func parseFlags(sub string, rest []string) (runFlags, error) {
 	fs.StringVar(&f.name, "name", "", "delete-ruleset が消す ruleset の名前")
 	fs.StringVar(&f.pr, "pr", "", "昇格の Pull Request の番号")
 	fs.StringVar(&f.head, "head", "", "昇格の Pull Request の head の commit")
+	fs.StringVar(&f.stage, "stage", "", "立ち上げの承認者を外す確かめの段（before か apply）")
 	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 {
 		return runFlags{}, errUsage
 	}
@@ -199,10 +216,19 @@ func dispatch(ctx context.Context, sub, root string, f runFlags, c githubClient,
 		return deployBranch(root, f.env, out)
 	case "deploy-branch-exists":
 		return runDeployBranchExists(ctx, root, c, f, out)
+	case subApprovers:
+		if f.repo == "" {
+			return errNoRepo
+		}
+		return checkApprovers(ctx, root, c, f.repo, out)
+	case subBranchCreated, subBranchRuns, subRemovable:
+		return runBranchCheck(ctx, sub, root, c, f, out)
 	case "delete-ruleset":
 		return runDeleteRuleset(ctx, root, c, f, out)
 	case subDeleteLabels, subCreateLabels, subEnableWorkflows, subCreateDeployBranch:
 		return runSetup(ctx, sub, root, c, f.repo, f.env, out)
+	case subSetupReady, subLineRunStarted, subSetupSettled:
+		return runSetupCheck(ctx, sub, root, c, f.repo, out)
 	default:
 		return errUsage
 	}
@@ -217,6 +243,21 @@ func requireWriter(c githubClient, repo string) error {
 		return errNoToken
 	}
 	return nil
+}
+
+// runSetupCheck は、対象のリポジトリと資格情報を確かめてから、make setup-repo の読み取りの確かめのうち sub のものを呼びます。
+func runSetupCheck(ctx context.Context, sub, root string, c githubClient, repo string, out io.Writer) error {
+	if err := requireWriter(c, repo); err != nil {
+		return err
+	}
+	switch sub {
+	case subSetupReady:
+		return setupReady(ctx, root, c, repo, out)
+	case subLineRunStarted:
+		return lineRunStarted(ctx, root, c, repo, time.Sleep, realGit, out)
+	default:
+		return setupSettled(ctx, root, c, repo, out)
+	}
 }
 
 // runSync は、sync の対象（-only）と書き込みの前提を確かめてから syncSettings を呼びます。
@@ -254,6 +295,38 @@ func runDeployBranchExists(ctx context.Context, root string, c githubClient, f r
 	return deployBranchExists(ctx, root, c, f.repo, f.env, out)
 }
 
+// runBranchCheck は、-env と対象のリポジトリ（bringing-up-removable では -stage も）を、GitHub に問う前に確かめます。
+func runBranchCheck(ctx context.Context, sub, root string, c githubClient, f runFlags, out io.Writer) error {
+	if f.env == "" {
+		return errDeployEnvArg
+	}
+	if sub == subRemovable && f.stage != stageBefore && f.stage != stageApply {
+		return errStageArg
+	}
+	if f.repo == "" {
+		return errNoRepo
+	}
+	b, err := readBranches(root)
+	if err != nil {
+		return err
+	}
+	d, ok := b.DeployForEnv(f.env)
+	if !ok {
+		return xerrors.Wrapf(errNoDeployEnv, "%q", f.env)
+	}
+	if sub == subBranchCreated {
+		return checkCreatedBranch(ctx, root, c, f.repo, d, realGit, out)
+	}
+	if sub == subRemovable {
+		return checkRemovable(ctx, root, c, f.repo, d, f.stage, out)
+	}
+	a, err := newPromotionAPI(c, f.repo)
+	if err != nil {
+		return err
+	}
+	return checkBranchRuns(a, d, func(sha string) (string, error) { return applyFileAt(realGit.run, root, sha, d.Env) }, out)
+}
+
 // runDeleteRuleset は、-name と書き込みの前提を確かめてから deleteRuleset を呼びます。
 func runDeleteRuleset(ctx context.Context, root string, c githubClient, f runFlags, out io.Writer) error {
 	if f.name == "" {
@@ -279,6 +352,9 @@ func runSetup(ctx context.Context, sub, root string, c githubClient, repo, env s
 	case subCreateLabels:
 		return createLabels(ctx, root, c, repo, out)
 	case subEnableWorkflows:
+		if err := requireEnvironments(ctx, root, c, repo, out); err != nil {
+			return err
+		}
 		return enableWorkflows(ctx, c, repo, out)
 	default:
 		return createDeployBranch(ctx, root, c, repo, env, out)
@@ -288,8 +364,10 @@ func runSetup(ctx context.Context, sub, root string, c githubClient, repo, env s
 // declarations は、検証を通った人の書く宣言と、生成し直した ruleset の宣言と、起動条件を生成し直した apply の
 // workflow。
 type declarations struct {
-	branches               branches
-	environments           []environment
+	branches     branches
+	environments []environment
+	// bringingUp は、立ち上げ中として名指された env（ADR-0603 決定49）。無ければ空。
+	bringingUp             string
 	vulnerabilityReporting bool
 	rulesets               []rulesetDecl
 	workflows              []workflowEdit
@@ -312,8 +390,14 @@ func readDeclarations(root string) (declarations, error) {
 	if err := validatePromotionOrder(b); err != nil {
 		return declarations{}, err
 	}
-	envs, err := readEnvironments(filepath.Join(root, environmentsFile))
+	envs, named, err := readEnvironments(filepath.Join(root, environmentsFile))
 	if err != nil {
+		return declarations{}, err
+	}
+	if err := checkNamedMark(b, named); err != nil {
+		return declarations{}, err
+	}
+	if err := checkNamedPending(root, b, named); err != nil {
 		return declarations{}, err
 	}
 	pvr, err := readVulnerabilityReporting(filepath.Join(root, vulnerabilityReportingFile))
@@ -324,12 +408,24 @@ func readDeclarations(root string) (declarations, error) {
 	if err != nil {
 		return declarations{}, err
 	}
+	unplaced, err := unplacedMarked(root, b)
+	if err != nil {
+		return declarations{}, err
+	}
+	if unplaced != "" && !slices.Contains(identity, unplaced) {
+		identity = append(identity, unplaced)
+	}
 	if err := checkIdentityEnvironments(identity, envs); err != nil {
 		return declarations{}, xerrors.Wrapf(err, "%s", environmentsFile)
 	}
 	if err := checkDeployEnvs(identity, b); err != nil {
 		return declarations{}, xerrors.Wrapf(err, "%s", branchesFile)
 	}
+	// sample:begin
+	if err := checkPagesEnvironments(b, envs); err != nil {
+		return declarations{}, xerrors.Wrapf(err, "%s", environmentsFile)
+	}
+	// sample:end
 	workflows, err := renderApplyTriggers(root, b)
 	if err != nil {
 		return declarations{}, err
@@ -369,7 +465,7 @@ func readDeclarations(root string) (declarations, error) {
 	if err != nil {
 		return declarations{}, err
 	}
-	return declarations{branches: b, environments: envs, vulnerabilityReporting: pvr, rulesets: rulesets, workflows: workflows, sets: sets, marks: marks, exprs: exprs, dependabotLabels: dependabotLabels, dependabotCooldowns: dependabotCooldowns}, nil
+	return declarations{branches: b, environments: envs, bringingUp: named, vulnerabilityReporting: pvr, rulesets: rulesets, workflows: workflows, sets: sets, marks: marks, exprs: exprs, dependabotLabels: dependabotLabels, dependabotCooldowns: dependabotCooldowns}, nil
 }
 
 // loadDesired は宣言からあるべき実態を組みます。生成する区間がずれていればエラーにします
@@ -390,8 +486,15 @@ func loadDesired(root string) (desired, error) {
 		}
 		want.Rulesets = append(want.Rulesets, desiredRuleset{Name: r.spec.name, Body: body})
 	}
+	if d, ok := decl.branches.DeployForEnv(decl.bringingUp); ok && decl.bringingUp != "" {
+		want.BringingUp = &d
+	}
 	for _, e := range decl.environments {
-		want.Envs = append(want.Envs, desiredEnv{Name: e.Name, Patterns: environmentPatterns(decl.branches, e), Reviewers: e.Reviewers != nil})
+		de := desiredEnv{Name: e.Name, Patterns: environmentPatterns(decl.branches, e), Reviewers: e.Reviewers != nil || e.BringingUpReviewers != nil}
+		if want.BringingUp != nil && (e.DeployFrom == deployFromProtected || e.DeployFrom == deployFromProtectedPR) {
+			de.Withheld = want.BringingUp.Branch
+		}
+		want.Envs = append(want.Envs, de)
 	}
 	return want, nil
 }
@@ -487,6 +590,15 @@ func drift(ctx context.Context, root string, c githubClient, repo string, out io
 	for _, u := range unobserved {
 		fmt.Fprintf(out, "⚠️ 突合の対象外（観測できない）: %s\n", u)
 	}
+	stale, err := patternsWithoutBranch(c, repo, want, got)
+	if err != nil {
+		return err
+	}
+	findings = append(findings, stale...)
+	if held := d.withheld(); len(held) > 0 {
+		fmt.Fprintf(out, "🟡 立ち上げ中の env %s のブランチ %s を、作成を確かめるまで許していません（ずれには数えない）: %s\n",
+			want.BringingUp.Env, want.BringingUp.Branch, strings.Join(held, ", "))
+	}
 	exceptions := d.exceptions()
 	if total := len(findings) + len(exceptions); total > 0 {
 		fmt.Fprintf(out, "❌ %s: %s で宣言と実態のずれが %d 件あります\n", toolName, repo, total)
@@ -523,7 +635,8 @@ func drift(ctx context.Context, root string, c githubClient, repo string, out io
 }
 
 // syncSettings は drift と同じ差分を、only が指す側について GitHub への書き込みで解消します。
-// 要求はすべて組んでから送ります。宣言に無い ruleset と environment は消しません。
+// 要求はすべて組んでから送ります。ただし、立ち上げ中の env のデプロイブランチを許すパターンは、ほかの要求を送った後に作成を確かめて
+// から送り（[addWithheld]）、まだ無い ruleset はブランチを作るまで作りません（[holdRuleset]）。宣言に無い ruleset と environment は消しません。
 func syncSettings(ctx context.Context, root string, c githubClient, repo, only string, out io.Writer) error {
 	if only == onlyVulnerabilityReporting {
 		return syncVulnerabilityReporting(ctx, root, c, repo, out)
@@ -532,12 +645,18 @@ func syncSettings(ctx context.Context, root string, c githubClient, repo, only s
 	if err != nil {
 		return err
 	}
-	reqs := planRequests(d, want, repo, only)
-	for _, r := range reqs {
-		if err := c.do(ctx, r.Method, r.Path, r.Body, nil); err != nil {
+	notice := ""
+	if only == onlyRuleset {
+		if err := requireLineRun(root, c, repo, want, d, realGit); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "🔧 %s %s\n", r.Method, r.Path)
+		if d, notice, err = holdRuleset(c, repo, want, d); err != nil {
+			return err
+		}
+	}
+	reqs := planRequests(d, want, repo, only)
+	if err := send(ctx, c, reqs, out); err != nil {
+		return err
 	}
 	if only == onlyRuleset && len(d.UndeclaredRulesets) > 0 {
 		fmt.Fprintf(out, "⚠️ 宣言に無い ruleset は消していません（make repo-settings-drift はこれをずれとして報せます）: %s\n", strings.Join(d.UndeclaredRulesets, ", "))
@@ -547,9 +666,25 @@ func syncSettings(ctx context.Context, root string, c githubClient, repo, only s
 	}
 	if len(reqs) == 0 {
 		fmt.Fprintf(out, "✅ %s: %s の %s へ送る要求はありません\n", toolName, repo, only)
-		return nil
+	} else {
+		fmt.Fprintf(out, "✅ %s: %s へ %d 件の要求を送りました。make repo-settings-drift で結果を確かめてください\n", toolName, repo, len(reqs))
 	}
-	fmt.Fprintf(out, "✅ %s: %s へ %d 件の要求を送りました。make repo-settings-drift で結果を確かめてください\n", toolName, repo, len(reqs))
+	if notice != "" {
+		fmt.Fprintln(out, notice)
+	}
+	if held := d.withheld(); only == onlyEnvironments && len(held) > 0 {
+		return addWithheld(ctx, root, c, repo, *want.BringingUp, held, out)
+	}
+	return nil
+}
+
+func send(ctx context.Context, c githubClient, reqs []request, out io.Writer) error {
+	for _, r := range reqs {
+		if err := c.do(ctx, r.Method, r.Path, r.Body, nil); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "🔧 %s %s\n", r.Method, r.Path)
+	}
 	return nil
 }
 

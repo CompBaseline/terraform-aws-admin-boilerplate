@@ -13,15 +13,15 @@ go-test:
 	@$(GO_TOOL) $(GO_TEST_GIT_POISON) GOWORK=off go -C scripts test ./...
 
 # fuzz の対象1つあたりの時間（Go の時間の形）と、対象の数との積の上限（週次の job の上限 30 分から、失敗の入力を上げる
-# 時間を残す）。
-GO_FUZZ_TIME ?= 60s
+# 時間を残す）。GO_FUZZ_TIME を渡さなければ、総枠を対象の数で割る。1つあたりが 30 秒を下回る数になれば失敗する。
+GO_FUZZ_TIME ?=
 GO_FUZZ_MAX_TOTAL ?= 25m
 
-.PHONY: go-fuzz ## 運用機構の読み手の fuzz の対象を、それぞれ GO_FUZZ_TIME（既定 60s）ずつ走らせる（週次の go-fuzz-schedule.yaml）
+.PHONY: go-fuzz ## 運用機構の読み手を fuzz する（GO_FUZZ_TIME 未指定なら総枠内で各対象に最大 60s）
 ##
 ## 対象の列挙と起動は scripts/lint/go-fuzz が持つ。対象が0件なら失敗で終える。
 go-fuzz:
-	@$(call RUN_SCRIPT,lint/go-fuzz,run -fuzztime $(GO_FUZZ_TIME) -max-total $(GO_FUZZ_MAX_TOTAL))
+	@$(call RUN_SCRIPT,lint/go-fuzz,run $(if $(GO_FUZZ_TIME),-fuzztime $(GO_FUZZ_TIME)) -max-total $(GO_FUZZ_MAX_TOTAL))
 
 .PHONY: go-test-cover ## カバレッジ付きでテストを実行
 go-test-cover:

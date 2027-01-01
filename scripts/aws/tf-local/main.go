@@ -115,7 +115,7 @@ var verdicts = []error{
 	errRootCredentials, errStateKeyMissing, errStateKeyMismatch,
 	errPlanFailed, errPlanErrored, errLocalPlan,
 	errCIPolicy, policyresult.ErrViolation, errCIPermissions, errCIApplied, errCILive, bootstrapclose.ErrOrder, bootstrapclose.ErrUncounted,
-	bootstrapclose.ErrImports, bootstrapclose.ErrFirstImport, bootstrapclose.ErrMemberDelete, errCloseVPCFound,
+	bootstrapclose.ErrImports, bootstrapclose.ErrFirstImport, bootstrapclose.ErrMemberDelete, bootstrapclose.ErrDenied, errCloseVPCFound,
 	errApplyFailed, errApplyTimeout, errAssumeSucceeded,
 	errLockFresh, errLockForeign, errLockExists,
 	errCIFailed, errCIUnfinish,

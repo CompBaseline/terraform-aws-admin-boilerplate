@@ -3,7 +3,7 @@
 //	check            印の形と manifest と、取り除いた後の木の検査の paths と取り除きの範囲の宣言と、取り除いたものの名前が残らないことを確かめる（書き換えなし・CI 用）
 //	apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]
 //	                 選んだ区分の印の区間を取り除き、manifest のパスを消し、使われなくなった pin を外す
-//	paths-apply      取り除いた後の木で線の検証の検査を走らせる検査の paths と取り除きの範囲の宣言を、manifest と印から導いて書く
+//	paths-apply      取り除いた後の木を検査する検査の paths と取り除きの範囲の宣言を、manifest と印から導いて書く
 //
 // 文書の言語（language）は、取り除くかどうかではなく、残す言語を --lang で選ぶ区分である（language.go）。
 //
@@ -48,7 +48,6 @@ const (
 	gitTimeout = 60 * time.Second
 )
 
-// domain は、まとめて取り除く単位。
 type domain struct {
 	name string
 	// class は区分（classSample・classLicensed・classRemover）。書かなければサンプル。
@@ -63,29 +62,41 @@ type domain struct {
 	checks []string
 	// jsonKeys は、この domain が JSON の宣言へ持ち込んだ object のキー。取り除くと、そのキーの項を外す。
 	jsonKeys []jsonKey
+	// jsonElements は、この domain が、最上位が配列の JSON の宣言へ持ち込んだ要素。取り除くと、その要素を外す。
+	jsonElements []jsonElement
 	// words は、名前とパスのほかに、取り除いた後の木に残ってはならない言葉。取り除きの範囲の宣言には入れない —— 訳に触れる
 	// 変更のたびに、取り除いた木の重い検査を走らせない（ADR-0603 決定17）。
 	words []string
 	// leftovers は、取り除いた後の木で、取り除いたものの名前が残ってよいファイルと、その理由。
 	leftovers []leftover
-	// choice は、言語の区分で選んだ言語（[withChoice]）。
-	choice choice
+	// restored は、この domain を取り除く木で照らす [restoredLine] の一覧。
+	restored []restoredLine
+	choice   choice
 }
 
-// pathOfDomain は、パスか action と、それを持つ domain の名前を並べる書式です。
 const pathOfDomain = "%s（%s）"
 
 // translationSuffix は、正本の隣に置く日本語の訳の接尾辞です（ADR-0701 決定7）。
 const translationSuffix = ".ja.md"
 
-// makefilesReadme は、make の入口の表の生成物のパス。
+const (
+	workflowsDir = ".github/workflows"
+	gateWorkflow = workflowsDir + "/ci-gate.yaml"
+)
+
+const inRemovedTree = "%s を取り除く木"
+
 const makefilesReadme = ".makefiles/README.md"
 
 // makeRules は、make の入口ごとの許しの生成物。入口の名前が文書の言語の区分の名前を含む。
 const makeRules = ".codex/rules/make-targets.rules"
 
+const makeRulesLeftover = "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"
+
 // releaseNotes は、リリースノートの glob。過去のノートは派生リポジトリでは repo-setup が消すので、この許しは当たりが無くてもよい。
 const releaseNotes = ".github/release/**"
+
+const releaseNotesLeftover = "過去のリリースノートで、書いた時の木の形を述べる"
 
 // makefilesReadmeLeftover は、make の入口の表の生成物を許す理由。印を持てず、取り除く道具が残る木では、その入口の行が
 // licensed の domain の名前を持つ。
@@ -119,6 +130,23 @@ var manifest = []domain{
 		},
 	},
 	{
+		// 検査の結果を待たない gate（ADR-0603 決定18 の例外）。
+		name:  "ci-gate-compare",
+		paths: []string{"scripts/release/ci-gate/compare.go", "scripts/release/ci-gate/compare_test.go"},
+		leftovers: []leftover{
+			{makefilesReadme, makefilesReadmeLeftover},
+			{makeRules, makeRulesLeftover},
+		},
+		restored: []restoredLine{
+			{gateWorkflow, "        run: make ci-gate-poll RUNNER_MODE=host"},
+			{gateWorkflow, "          BASE_REF: ${{ github.base_ref }}"},
+			{gateWorkflow, "          GITHUB_TOKEN: ${{ github.token }}"},
+			{gateWorkflow, "    timeout-minutes: 70"},
+			{gateWorkflow, "      actions: read"},
+			{gateWorkflow, "      pull-requests: read"},
+		},
+	},
+	{
 		// このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読
 		// （security-tooling/ADR-0404 の「このリポジトリの運用（公式推奨からの逸脱）」）。
 		name: "securityhub-standards",
@@ -133,6 +161,52 @@ var manifest = []domain{
 		},
 	},
 	{
+		// 退役の途中の旧の出力の鍵の守り（deployment-identity/ADR-0201 決定4）と、その退役の入口。鍵を持つのはこのリポジトリの
+		// アカウントだけで、雛形から始める組織には在らない。
+		name: "retired-tfoutput-kms",
+		paths: []string{
+			"scripts/aws/setup/outputkeyretire.go",
+			"scripts/aws/setup/outputkeyretire_test.go",
+			"scripts/release/starting-tree/retiring_key.go",
+			"scripts/release/starting-tree/retiring_key_test.go",
+			".makefiles/setup/state-backend.mk",
+		},
+		words: []string{
+			"output_key_arn", "retiring_output_key", "ReadOutputKey", "DenyOutputKey", "ManageOutputKey", "module.output_kms",
+			"aws_kms_key.output", "aws_kms_alias.output", `"tfoutput"`, "state-backend-output-key",
+		},
+		leftovers: []leftover{
+			{makefilesReadme, makefilesReadmeLeftover},
+			{releaseNotes, releaseNotesLeftover},
+			{makeRules, makeRulesLeftover},
+		},
+	},
+	{
+		// 構成図のポータル（ADR-0704）。このリポジトリの見本の構成を公開するもので、派生リポジトリには残さない。
+		name: "arch-portal",
+		paths: []string{
+			"docs/adr/0704-architecture-portal.md",
+			"docs/portal",
+			"scripts/repo/arch-portal",
+			"python/terravision.in",
+			"python/pylock.terravision.toml",
+			".makefiles/portal.mk",
+			".github/workflows/portal.yaml",
+			"scripts/repo/repo-settings/pages.go",
+			"scripts/repo/repo-settings/pages_test.go",
+			"scripts/workflow/oidc-job-lint/pages.go",
+			"scripts/workflow/oidc-job-lint/pages_test.go",
+			"scripts/workflow/oidc-job-lint/pages-shape.yaml",
+		},
+		actions:      []string{"actions/deploy-pages"},
+		jsonElements: []jsonElement{{file: ".github/settings/environments.json", name: "github-pages"}},
+		words:        []string{"terravision", "portal_tools", "github-pages", "deploy-pages", "portal-site", "portal-released"},
+		leftovers: []leftover{
+			{makefilesReadme, makefilesReadmeLeftover},
+			{".claude/settings.json", "許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
+		},
+	},
+	{
 		// 文書の言語。消すパスは、片方の言語に畳むときだけ消す。
 		name:  nsLanguage,
 		class: classLanguage,
@@ -140,8 +214,8 @@ var manifest = []domain{
 		words: append([]string{nsPair, "canonicalize-doc", translationSuffix, "Japanese translation", "English canonical", "日本語の訳", "英語の正本"}, languageEntry...),
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
-			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
+			{releaseNotes, releaseNotesLeftover},
+			{makeRules, makeRulesLeftover},
 			{"scripts/lib/mddoc/**", "リンクの読み取りのテストの入力で、名前が .ja.md で終わるファイルを例に使う"},
 		},
 	},
@@ -152,7 +226,6 @@ var manifest = []domain{
 			"scripts/release/sample-remove",
 			"scripts/lib/markers",
 			".github/workflows/sample-remove-check.yaml",
-			".github/workflows/sample-remove-tree.yaml",
 			".github/workflows/removed-tree-verify.yaml",
 			".github/workflows/removed-tree-rest.yaml",
 			".github/actions/apply-sample-removal",
@@ -167,18 +240,18 @@ var manifest = []domain{
 			"scripts/workflow/required-check-lint/removed_test.go",
 			".makefiles/github/operation/sample-remove.mk",
 		},
-		checks: []string{"sample-remove-check", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"},
+		checks: []string{"sample-remove-check", "sample-remove-scan", "removed-tree-verify", "removed-tree-rest"},
 		words:  []string{"setup-remove-"},
 		leftovers: []leftover{
 			{makefilesReadme, makefilesReadmeLeftover},
-			{releaseNotes, "過去のリリースノートで、書いた時の木の形を述べる"},
-			{makeRules, "make の入口の許しの生成物で、取り除いた後に agent-rules が残った宣言から作り直す"},
+			{releaseNotes, releaseNotesLeftover},
+			{makeRules, makeRulesLeftover},
 		},
 	},
 }
 
 var (
-	errUsage   = xerrors.New("❌ usage: sample-remove <check|paths-apply|remaining|apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]>")
+	errUsage   = xerrors.New("❌ usage: sample-remove <check|paths-apply|remaining|samples-removed|apply [--class=sample|licensed|language] [--only=a,b] [--lang=en|ja|both] [--dry-run]>")
 	errNoFiles = xerrors.New("❌ git ls-files が1件も返しませんでした")
 	// errNoTargets は、印が1つも無いことを表す。manifest のパスだけでは、印の解釈が壊れて何も拾わなく
 	// なった状態と区別できない。
@@ -187,7 +260,9 @@ var (
 	errMissingPin      = xerrors.New("❌ manifest の action の pin が " + pinFile + " にありません")
 	errVersionedAction = xerrors.New("❌ manifest の action に版を書いています（版は " + pinFile + " が持ちます）")
 	errBadMarker       = xerrors.New("❌ 印を解釈できません")
+	errEmptiedPaths    = xerrors.New("❌ 取り除くと paths が空になり、常に走る検査に変わります")
 	errMissingCheck    = xerrors.New("❌ manifest の検査が " + checksdecl.File + " にありません")
+	errSamplesLeft     = xerrors.New("❌ サンプルが残っています。make setup-remove-samples か make setup-remove-all で取り除き、結果を commit してから、開始の木を作ってください")
 	errNoRemaining     = xerrors.New("❌ 取り除く区分が1つも残っていないのに、取り除く道具が在ります")
 	errRead            = xerrors.New("❌ ファイルを読めません")
 	// errStillListed は、書き直した宣言に外したはずの検査が残ること。読み手はキーを大文字小文字を問わず欄へ当てるが、
@@ -197,7 +272,6 @@ var (
 
 // plan は、apply が書き換えるものを書く前にすべて決めたもの。
 type plan struct {
-	// writes は、パス→新しい内容。
 	writes  map[string]string
 	deletes []string
 	// translations は、言語を選んで消す訳。消すパスと違い、取り除きの範囲の宣言に入れない（ADR-0603 決定17）。
@@ -211,7 +285,6 @@ type plan struct {
 	droppedJSONKeys      []string
 }
 
-// gone は、f を消すかを返します。
 func (p plan) gone(f string) bool { return under(f, p.deletes) || slices.Contains(p.translations, f) }
 
 func main() {
@@ -299,69 +372,56 @@ func run(args []string, root string, ds []domain, list func(string) ([]string, e
 	case args[0] == "check" && len(args) == 1:
 		return runCheck(root, ds, list, w)
 	case args[0] == "paths-apply" && len(args) == 1:
-		rest, err := remaining(root, ds, list, "")
-		if err != nil {
-			return err
-		}
-		p, err := build(root, withChoice(rest, choiceEn), list)
-		if err != nil {
-			return err
-		}
-		// 範囲の宣言を導けないなら、検査の宣言も書かない。
-		scope, err := deriveScope(root, rest, p)
-		if err != nil {
-			return err
-		}
-		if err := writeDerivedPaths(root, p); err != nil {
-			return err
-		}
-		if err := writeScope(root, scope); err != nil {
-			return err
-		}
-		fmt.Fprintf(w, "✅ sample-remove paths-apply: %s の %s の paths と、%s を書きました\n", checksdecl.File, removedtree.Verify.Check+"・"+removedtree.Rest.Check, removaltouch.File)
-		return nil
+		return runPathsApply(root, ds, list, w)
 	case args[0] == "remaining" && len(args) == 1:
 		return runRemaining(root, ds, list, w)
+	case args[0] == "samples-removed" && len(args) == 1:
+		return runSamplesRemoved(root, ds, list)
 	case args[0] == "apply":
-		a, err := parseApplyArgs(args[1:], ds)
-		if err != nil {
-			return err
-		}
-		rest, err := remaining(root, ds, list, a.lang)
-		if err != nil {
-			return err
-		}
-		if !slices.ContainsFunc(rest, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang != "" {
-			if err := checkDecided(root, a.lang); err != nil {
-				return err
-			}
-		}
-		sel := selection(rest, a)
-		if len(sel) == 0 {
-			fmt.Fprintln(w, "取り除くものはありません（選んだ区分は取り除き済みです）")
-			return nil
-		}
-		if slices.ContainsFunc(sel, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang == "" {
-			return errLanguageChoice
-		}
-		sel = withChoice(sel, a.lang)
-		p, err := buildKeeping(root, sel, list, removerPaths(rest, sel), nsWithout(namespaces(rest), namespaces(sel)))
-		if err != nil {
-			return err
-		}
-		if err := checkUntracked(root, sel, list); err != nil {
-			return err
-		}
-		reportSelection(w, sel)
-		report(w, p)
-		if a.dryRun {
-			fmt.Fprintln(w, "（--dry-run のため何も書き換えていません）")
-			return nil
-		}
-		return apply(root, p)
+		return runApply(args[1:], root, ds, list, w)
 	default:
 		return errUsage
 	}
+}
+
+// runApply は、args の選び方で取り除く計画を書き、--dry-run でなければ木へ反映します。
+func runApply(args []string, root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
+	a, err := parseApplyArgs(args, ds)
+	if err != nil {
+		return err
+	}
+	rest, err := remaining(root, ds, list, a.lang)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(rest, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang != "" {
+		if err := checkDecided(root, a.lang); err != nil {
+			return err
+		}
+	}
+	sel := selection(rest, a)
+	if len(sel) == 0 {
+		fmt.Fprintln(w, "取り除くものはありません（選んだ区分は取り除き済みです）")
+		return nil
+	}
+	if slices.ContainsFunc(sel, func(d domain) bool { return d.classOf() == classLanguage }) && a.lang == "" {
+		return errLanguageChoice
+	}
+	sel = withChoice(sel, a.lang)
+	p, err := buildKeeping(root, sel, list, removerPaths(rest, sel), nsWithout(namespaces(rest), namespaces(sel)))
+	if err != nil {
+		return err
+	}
+	if err := checkUntracked(root, sel, list); err != nil {
+		return err
+	}
+	reportSelection(w, sel)
+	report(w, p)
+	if a.dryRun {
+		fmt.Fprintln(w, "（--dry-run のため何も書き換えていません）")
+		return nil
+	}
+	return apply(root, p)
 }
 
 // remaining は、追跡されているファイルを一覧し、まだ取り除かれていない domain を返します。
@@ -376,6 +436,30 @@ func remaining(root string, ds []domain, list func(string) ([]string, error), la
 	return present(root, ds, files, lang)
 }
 
+// runPathsApply は、取り除いた後の木の検査の paths と、取り除きの範囲の宣言を導いて書きます。範囲を導けなければ、どちらも書かない。
+func runPathsApply(root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
+	rest, err := remaining(root, ds, list, "")
+	if err != nil {
+		return err
+	}
+	p, err := build(root, withChoice(rest, choiceEn), list)
+	if err != nil {
+		return err
+	}
+	scope, err := deriveScope(root, rest, p)
+	if err != nil {
+		return err
+	}
+	if err := writeDerivedPaths(root, p); err != nil {
+		return err
+	}
+	if err := writeScope(root, scope); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "✅ sample-remove paths-apply: %s の %s の paths と、%s を書きました\n", checksdecl.File, removedtree.Verify.Check+"・"+removedtree.Rest.Check, removaltouch.File)
+	return nil
+}
+
 // runCheck は、残っている domain をすべて取り除く木で印・manifest・取り除いた後の木の検査の paths・取り除きの範囲の宣言を
 // 確かめ、[scenarios] の取り除き方ごとに名前の残りを照らします。何も書き換えない。
 func runCheck(root string, ds []domain, list func(string) ([]string, error), w io.Writer) error {
@@ -385,9 +469,6 @@ func runCheck(root string, ds []domain, list func(string) ([]string, error), w i
 	}
 	p, err := build(root, withChoice(rest, choiceEn), list)
 	if err != nil {
-		return err
-	}
-	if err := checkTree(root); err != nil {
 		return err
 	}
 	files, err := list(root)
@@ -416,11 +497,14 @@ func checkScenarios(root string, rest []domain, list func(string) ([]string, err
 		if len(sc.removed) != len(rest) || choiceOf(sc.removed) != choiceEn {
 			others := nsWithout(namespaces(rest), namespaces(sc.removed))
 			if sp, err = buildKeeping(root, sc.removed, list, nil, others); err != nil {
-				return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
+				return xerrors.Wrapf(err, inRemovedTree, sc.label)
 			}
 		}
 		if err := checkLeftovers(root, sc.terms, files, sp); err != nil {
-			return xerrors.Wrapf(err, "%s を取り除く木", sc.label)
+			return xerrors.Wrapf(err, inRemovedTree, sc.label)
+		}
+		if err := checkRestored(root, sc.removed, sp); err != nil {
+			return xerrors.Wrapf(err, inRemovedTree, sc.label)
 		}
 	}
 	return nil
@@ -479,8 +563,7 @@ func uninterpreted(d domain) []string {
 	})
 }
 
-// withTranslations は、paths に、そのうちの文書 X.md の訳 X.ja.md（ADR-0701 決定7）を足して返します。消す文書の訳は
-// 正本と一緒に消えるので、消すパスの中と同じく、印を解釈しない。
+// withTranslations は、正本と一緒に消す訳を印の解釈から外すため、paths に足して返します。
 func withTranslations(paths []string) []string {
 	out := slices.Clone(paths)
 	for _, p := range paths {
@@ -615,7 +698,10 @@ func dropDerived(root string, ds []domain, files []string, p *plan) error {
 	if err := dropReleaseChecks(root, ds, p); err != nil {
 		return err
 	}
-	return dropJSONKeys(root, ds, p)
+	if err := dropJSONKeys(root, ds, p); err != nil {
+		return err
+	}
+	return dropJSONElements(root, ds, p)
 }
 
 // stripAll は、content から nss の名前空間の印の区間を順に取り除き、取り除いた内容と印の数を返します。名前空間の
@@ -720,7 +806,7 @@ func dropPrefixed(lines []string, prefix string) []string {
 func pinReferenced(root, action string, files []string, p *plan) (bool, error) {
 	uses := regexp.MustCompile(`uses:\s*["']?` + regexp.QuoteMeta(action) + `(/[^@\s]*)?@`)
 	for _, f := range files {
-		if !strings.HasPrefix(f, ".github/workflows/") && !strings.HasPrefix(f, ".github/actions/") {
+		if !strings.HasPrefix(f, workflowsDir+"/") && !strings.HasPrefix(f, ".github/actions/") {
 			continue
 		}
 		if p.gone(f) {
@@ -742,14 +828,15 @@ func pinReferenced(root, action string, files []string, p *plan) (bool, error) {
 }
 
 // dropChecks は、manifest の検査を gate の検査の宣言から外す書き換えを p へ加えます。宣言は lib/checksdecl で
-// 読み、外した後も同じ読み手で読め、線の検証が走らせる検査（TreeChecks）が残ることを確かめてから書く。宣言に
-// 無い名前は、外したつもりで残る経路になるのでエラーにする。複数の domain が名指す検査は1度だけ外す。
+// 読み、外した後も同じ読み手で読め、木だけで決まる必須の検査（TreeChecks）が残ることを確かめてから書く。宣言に
+// 無い名前は、外したつもりで残る経路になるのでエラーにする。複数の domain が名指す検査は1度だけ外す。残る検査の paths からは、
+// ds が消すパスを落とす（[keptPaths]）。外す検査も落とす path も無ければ書かない。
 func dropChecks(root string, ds []domain, p *plan) error {
 	targets := checkTargets(ds)
-	if len(targets) == 0 {
+	b, err := os.ReadFile(filepath.Clean(filepath.Join(root, checksdecl.File)))
+	if len(targets) == 0 && os.IsNotExist(err) {
 		return nil
 	}
-	b, err := os.ReadFile(filepath.Clean(filepath.Join(root, checksdecl.File)))
 	if err != nil {
 		return readErr(checksdecl.File, err)
 	}
@@ -764,11 +851,12 @@ func dropChecks(root string, ds []domain, p *plan) error {
 		}
 		drop[name] = true
 	}
-	kept := decl.Checks[:0:0]
-	for _, c := range decl.Checks {
-		if !drop[c.Name] {
-			kept = append(kept, c)
-		}
+	kept, dropped, err := keptChecks(decl.Checks, drop, ds)
+	if err != nil {
+		return err
+	}
+	if len(targets) == 0 && !dropped {
+		return nil
 	}
 	decl.Checks = kept
 	var buf bytes.Buffer
@@ -783,11 +871,60 @@ func dropChecks(root string, ds []domain, p *plan) error {
 		return xerrors.Join(errRead, xerrors.Wrapf(err, "%s を外した後", checksdecl.File))
 	}
 	if len(after.TreeChecks()) == 0 {
-		return xerrors.Wrapf(checksdecl.ErrNoChecks, "❌ %s を外した後に scope が tree で required の検査がありません（線の検証が何も見ません）", checksdecl.File)
+		return xerrors.Wrapf(checksdecl.ErrNoChecks, "❌ %s を外した後に scope が tree で required の検査がありません（木だけで決まる必須の検査が0件です）", checksdecl.File)
 	}
 	p.droppedChecks = append(p.droppedChecks, targets...)
 	p.writes[checksdecl.File] = buf.String()
 	return nil
+}
+
+// keptChecks は、checks から drop の検査を外し、残る検査とその部分の paths から ds が消すパスを落とします。dropped は、落とした path が
+// 在るか。落とすと paths が空になる検査か部分は、常に走るものに変わるので [errEmptiedPaths]。
+func keptChecks(checks []checksdecl.Check, drop map[string]bool, ds []domain) (kept []checksdecl.Check, dropped bool, err error) {
+	for _, c := range checks {
+		if drop[c.Name] {
+			continue
+		}
+		paths := keptPaths(c.Paths, ds)
+		if len(paths) != len(c.Paths) {
+			if len(paths) == 0 {
+				return nil, false, xerrors.Wrap(errEmptiedPaths, c.Name)
+			}
+			c.Paths, dropped = paths, true
+		}
+		parts, partDropped, err := keptParts(c, ds)
+		if err != nil {
+			return nil, false, err
+		}
+		c.Parts, dropped = parts, dropped || partDropped
+		kept = append(kept, c)
+	}
+	return kept, dropped, nil
+}
+
+// keptParts は、検査 c の部分を、paths から ds が消すパスを落として返します。dropped と誤りは [keptChecks] と同じ。
+func keptParts(c checksdecl.Check, ds []domain) (parts []checksdecl.Part, dropped bool, err error) {
+	parts = slices.Clone(c.Parts)
+	for i, part := range parts {
+		paths := keptPaths(part.Paths, ds)
+		if len(paths) == len(part.Paths) {
+			continue
+		}
+		if len(paths) == 0 {
+			return nil, false, xerrors.Wrap(errEmptiedPaths, checksdecl.PartRef(c.Name, part.Name))
+		}
+		parts[i].Paths, dropped = paths, true
+	}
+	return parts, dropped, nil
+}
+
+// keptPaths は、paths のうち、ds が消すパスかその下だけを指すもの（末尾の `/**` を除いて比べる）を除いて返します。
+func keptPaths(paths []string, ds []domain) []string {
+	var deletes []string
+	for _, d := range ds {
+		deletes = append(deletes, d.paths...)
+	}
+	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return under(strings.TrimSuffix(p, "/**"), deletes) })
 }
 
 // checkTargets は、manifest の検査の名前を、重ねずに manifest の順で返します。
@@ -873,7 +1010,6 @@ func rewriteReleaseChecks(raw []byte, drop []string) ([]byte, error) {
 	return []byte("{\n" + strings.Join(lines, ",\n") + "\n}\n"), nil
 }
 
-// rawField は、object の1つのキーと、その値の元の字面。
 type rawField struct {
 	key   string
 	value json.RawMessage

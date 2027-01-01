@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/orgdecl"
 	"scripts/lib/xerrors"
 )
 
@@ -485,7 +486,7 @@ func readGuardDutyMembers(c *client, partition, project string, org organization
 		m.accounts = append(m.accounts, a)
 		m.names[a.ID] = "宣言に無いアカウント " + a.Name
 
-		if env, ok := envOf[a.ID]; ok && slices.ContainsFunc(org.members, func(d memberAccount) bool { return d.env == env }) {
+		if env, ok := envOf[a.ID]; ok && slices.ContainsFunc(org.members, func(d orgdecl.Member) bool { return d.Env == env }) {
 			m.names[a.ID] = env
 		}
 	}

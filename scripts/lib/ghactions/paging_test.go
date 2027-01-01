@@ -115,11 +115,12 @@ func Test_appendRuns(t *testing.T) {
 	t.Parallel()
 
 	ok := Run{ID: 1, RunAttempt: 1, Path: ".github/workflows/" + testWorkflow, Status: "completed"}
+	accept := func(r Run) bool { return r.Path == ok.Path }
 
 	t.Run("行を足し、seen に id を記す", func(t *testing.T) {
 		t.Parallel()
 		seen := map[int64]bool{}
-		got, err := appendRuns(nil, []Run{ok}, "/p", testWorkflow, seen)
+		got, err := appendRuns(nil, []Run{ok}, "/p", accept, seen)
 		require.NoError(t, err)
 		assert.Equal(t, []Run{ok}, got)
 		assert.Equal(t, map[int64]bool{1: true}, seen)
@@ -127,15 +128,15 @@ func Test_appendRuns(t *testing.T) {
 
 	t.Run("既に読んだ run は落とす", func(t *testing.T) {
 		t.Parallel()
-		_, err := appendRuns(nil, []Run{ok}, "/p", testWorkflow, map[int64]bool{1: true})
+		_, err := appendRuns(nil, []Run{ok}, "/p", accept, map[int64]bool{1: true})
 		require.ErrorIs(t, err, ErrAPI)
 	})
 
-	t.Run("別の workflow の run は落とす", func(t *testing.T) {
+	t.Run("accept が偽の run は落とす", func(t *testing.T) {
 		t.Parallel()
 		other := ok
 		other.Path = ".github/workflows/other.yaml"
-		_, err := appendRuns(nil, []Run{other}, "/p", testWorkflow, map[int64]bool{})
+		_, err := appendRuns(nil, []Run{other}, "/p", accept, map[int64]bool{})
 		require.ErrorIs(t, err, ErrAPI)
 	})
 }

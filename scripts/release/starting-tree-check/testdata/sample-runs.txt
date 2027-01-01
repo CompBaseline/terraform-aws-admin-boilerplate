@@ -1,0 +1,6 @@
+# 無い。
+run "no_service_provisioning" {
+  assert {
+    error_message = "security に在ります。"
+  }
+}

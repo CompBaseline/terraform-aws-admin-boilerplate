@@ -36,6 +36,7 @@ The language must be decided too. Agents load documents into their working conte
    | A module's input / output list | The terraform-docs generated region |
    | The make targets listed and their descriptions | The `.PHONY: <name> ## <description>` declarations in `Makefile` and the files reached from it by `include`. The generated regions of `.makefiles/README.md` and `make help` are generated from these declarations |
    | Development history and change history | git |
+   | The page of diagrams to publish (the architecture portal) | ADR-0704. The declaration of the diagrams is in `docs/portal/`. The body of the page is generated and is not edited by hand <!-- sample:line --> |
 
 3. Document bodies do not record change history or how they came to be. A decision is written in its current form; git holds the history.
 4. Generated regions are not edited. A document with a generated region separates it from the human-written part with a machine-readable boundary (markers the generator defines).
@@ -66,6 +67,10 @@ The language must be decided too. Agents load documents into their working conte
 <!-- doc-pair:replace-with -->
 <!-- = 11. Documents intended for external publication follow decisions 6 and 7. -->
 <!-- doc-pair:replace-end -->
+
+<!-- sample:begin -->
+The page of the architecture portal (ADR-0704) is outside the scope of decision 11. It is written only in Japanese, and no English version is placed. The reason is that the page is generated output and each `README.md` holds the canonical description of the use case.
+<!-- sample:end -->
 
 ### Writing discipline
 

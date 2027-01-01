@@ -6,7 +6,7 @@
 
 **このファイルは説明書ではなく契約である。** `scripts/release/release` がタグを打つとき
 `git tag -a <v> -F .github/release/<v>.md` で本文として読み、`gh release create --notes-file` で
-GitHub Release の本文にもする（`scripts/release/release/main.go` の `notePath` / `tagSteps`）。
+GitHub Release の本文にもする（`scripts/release/release` の `notePath` / `createTagStep` / `createStep`）。
 **無ければタグが打てない。**
 
 形と文体の見本は `.github/release/` の既存のノートである。1件も無ければ、この回のノートが以後の見本になる。
@@ -30,7 +30,7 @@ GitHub Release の本文にもする（`scripts/release/release/main.go` の `no
 4. 答えが `^v[0-9]+\.[0-9]+\.[0-9]+$` に一致し、タグが origin に在り、commit へ解決でき、HEAD の祖先であることを確かめる。それを `<FROM_TAG>` とする。
 
 **タグが1つも無いとき（初回のリリース）**は、上の 3-4 の代わりに `origin/production` を比較元の
-候補として出す。選ばれたら `git merge-base --is-ancestor origin/production HEAD` で到達性を確かめる。タグは `production` の先頭に打つので（`scripts/release/release` の `tagSteps`）、まだ
+候補として出す。選ばれたら `git merge-base --is-ancestor origin/production HEAD` で到達性を確かめる。タグは `production` の先頭に打つので（`scripts/release/release` の `newTag`）、まだ
 一度もリリースしていない `production` の先頭が「前回のリリース」に当たる。選ばれた ref を
 `<FROM_TAG>` として以下を読み替え、概要に「初回のリリースで、比較元は `production` の
 `<短い SHA>`」と書く。`<NEW_VERSION>` は既存のタグからの加算ができないので、ブランチ由来の候補を

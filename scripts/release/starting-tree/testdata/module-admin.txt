@@ -1,0 +1,8 @@
+module "state_backend" {
+  source = "../../../usecases/state-backend"
+}
+
+module "deployment_identity" {
+  source = "../../../usecases/deployment-identity"
+  github = { owner = "now" }
+}

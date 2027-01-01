@@ -35,6 +35,43 @@ owned_document(type, arg, address) if {
 	strip_index(address) in addresses
 }
 
+# 組織を新しく作るときだけ書く信頼アクセス（organization-baseline/ADR-0001 決定5）。置換・取り込みの後の更新・ほかの root・
+# ほかの主体へ広がらないように、条件を宣言で緩められない形にする。
+created_access_principals := {"guardduty.amazonaws.com", "inspector2.amazonaws.com"}
+
+created_service_access(f, rc, arg) if {
+	arg == "aws_service_access_principals"
+	rc.type == "aws_organizations_organization"
+	object.get(rc, "mode", "managed") == "managed"
+	root_name(f.path) in {"admin-identity", "organization-baseline"}
+	rc.address == data.policy_plan.organization_baseline.organization
+	rc.change.actions == ["create"]
+	object.get(rc.change, "before", null) == null
+	object.get(rc, "previous_address", null) == null
+	object.get(rc, "deposed", null) == null
+	count([r | some r in f.contents.resource_changes; managed_organization(r)]) == 1
+	principals := rc.change.after[arg]
+	is_array(principals)
+	count(principals) == count(created_access_principals)
+	{p | some p in principals} == created_access_principals
+	known_value(object.get(object.get(rc.change, "after_unknown", {}), arg, false))
+}
+
+known_value(x) if x == false
+
+known_value(x) if {
+	is_array(x)
+	every v in x {
+		v == false
+	}
+}
+
+# mode の値が読めない行も、組織の resource として数える。
+managed_organization(r) if {
+	r.type == "aws_organizations_organization"
+	object.get(r, "mode", "managed") != "data"
+}
+
 documents contains {"path": c.path, "address": c.rc.address, "type": c.rc.type, "attr": arg, "change": c.rc.change} if {
 	some c in changes
 	is_object(inline_owned_documents)

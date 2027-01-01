@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/orgdecl"
 )
 
 func Test_hasServiceRole(t *testing.T) {
@@ -122,12 +124,12 @@ func Test_orgMembers_ids(t *testing.T) {
 func Test_scopeWant(t *testing.T) {
 	t.Parallel()
 
-	org := organization{members: []memberAccount{{env: "dev", ouPath: []string{"Workloads", "NonProd"}}, {env: "prd", ouPath: []string{"Workloads", "Prod"}}}}
+	org := organization{members: []orgdecl.Member{{Env: "dev", OUPath: []string{"Workloads", "NonProd"}}, {Env: "prd", OUPath: []string{"Workloads", "Prod"}}}}
 
 	t.Run("子の OU に置くメンバーも親の付け先の範囲に数え、ほかの OU のメンバーは数えない", func(t *testing.T) {
 		t.Parallel()
 
-		withSecurity := organization{members: append(slices.Clone(org.members), memberAccount{env: "log-archive", ouPath: []string{"Security"}})}
+		withSecurity := organization{members: append(slices.Clone(org.members), orgdecl.Member{Env: "log-archive", OUPath: []string{"Security"}})}
 		assert.Equal(t, []string{"dev", "prd"}, scopeWant([]string{"Workloads"}, withSecurity))
 	})
 
@@ -140,7 +142,7 @@ func Test_scopeWant(t *testing.T) {
 func Test_targetOUPath(t *testing.T) {
 	t.Parallel()
 
-	org := organization{members: []memberAccount{{env: "dev", ouPath: []string{"Workloads", "NonProd"}}}}
+	org := organization{members: []orgdecl.Member{{Env: "dev", OUPath: []string{"Workloads", "NonProd"}}}}
 
 	t.Run("メンバーの置き場から子の OU の path を取る", func(t *testing.T) {
 		t.Parallel()
@@ -325,7 +327,7 @@ func Test_readEffectivePolicy(t *testing.T) {
 func Test_readOrgMembers(t *testing.T) {
 	t.Parallel()
 
-	org := organization{members: []memberAccount{{env: "security"}, {env: "prd"}}}
+	org := organization{members: []orgdecl.Member{{Env: "security"}, {Env: "prd"}}}
 
 	t.Run("管理アカウントと ACTIVE でないアカウントを除き、宣言に無い名前に印を付ける", func(t *testing.T) {
 		t.Parallel()
@@ -417,7 +419,7 @@ func Test_memberAccountPartition(t *testing.T) {
 func Test_checkPolicyTargets(t *testing.T) {
 	t.Parallel()
 
-	org := organization{members: []memberAccount{{env: "prd", ouPath: []string{"Workloads", "Prod"}}}}
+	org := organization{members: []orgdecl.Member{{Env: "prd", OUPath: []string{"Workloads", "Prod"}}}}
 	targetsCall := "organizations list-targets-for-policy --policy-id p-1" + icOrg
 
 	checkWith := func(t *testing.T, targets string, declared []string, accounts map[string]string) (string, []string, bool, error) {
@@ -602,7 +604,7 @@ func Test_readParent(t *testing.T) {
 func Test_checkMembersPlaced(t *testing.T) {
 	t.Parallel()
 
-	org := organization{members: []memberAccount{{env: "prd", ouPath: []string{"Workloads", "Prod"}}, {env: "dev", ouPath: []string{"Workloads", "NonProd"}}}}
+	org := organization{members: []orgdecl.Member{{Env: "prd", OUPath: []string{"Workloads", "Prod"}}, {Env: "dev", OUPath: []string{"Workloads", "NonProd"}}}}
 	members := orgMembers{accounts: []orgAccount{{ID: "333333333333"}, {ID: "444444444444"}}, names: map[string]string{"333333333333": "prd", "444444444444": "dev"}}
 
 	placed := func(t *testing.T, f *fakeAWS, m orgMembers, want []string) string {

@@ -16,7 +16,7 @@ Agents start neither the entry points of this runbook nor the workflows (Trip-wi
 
 Prerequisites:
 
-- [`ops-ledger.md`](ops-ledger.md) is done through 3.3 (stage 2). The ledger Bucket and key exist in log-archive, and the IAM policy of each env's ops-migrate role names the key's full ARN
+- [`ops-ledger.md`](ops-ledger.md) is done through 3.3 (stage 2). The ledger Bucket and key exist in log-archive, and the IAM policy of each env's ops-migrate role names the key's full ARN. In a new organization this is the last step of the bring-up, so `ops-migrate` does not work in any env before it
 - The local `gh` is authenticated as an administrator of the target repository (it writes environments and secrets)
 - The local terminal has the `<project>-read-only` profile of the log-archive account and the management account profile
 

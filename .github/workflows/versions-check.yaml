@@ -11,17 +11,41 @@ on:
       - 'release/**'
       - 'hotfix/**'
     paths:
-      - '.github'
-      - '.github/**'
+      - '.github/actions'
+      - '.github/actions/**'
+      - '.github/**/*.yaml'
+      - '.github/**/*.yml'
+      - '.github/**/*.toml'
+      - '.github/**/*.json'
+      - '.github/CODEOWNERS'
       - 'Makefile'
-      - '.makefiles'
-      - '.makefiles/**'
-      - 'docker'
-      - 'docker/**'
+      - '.makefiles/**/*.mk'
+      - 'docker/*/Dockerfile'
+      - 'docker/images-pin.toml'
+      - 'docker/tools/node'
+      - 'docker/tools/node/**'
       - 'docker-compose.yaml'
       - '.lefthook.yaml'
-      - 'scripts'
-      - 'scripts/**'
+      - 'scripts/agent'
+      - 'scripts/agent/**'
+      - 'scripts/aws'
+      - 'scripts/aws/**'
+      - 'scripts/lib'
+      - 'scripts/lib/**'
+      - 'scripts/lint'
+      - 'scripts/lint/**'
+      - 'scripts/release'
+      - 'scripts/release/**'
+      - 'scripts/repo'
+      - 'scripts/repo/**'
+      - 'scripts/terraform'
+      - 'scripts/terraform/**'
+      - 'scripts/toolchain'
+      - 'scripts/toolchain/**'
+      - 'scripts/workflow'
+      - 'scripts/workflow/**'
+      - 'scripts/go.mod'
+      - 'scripts/go.sum'
       - 'mise.toml'
       - 'mise.lock'
       - 'python'
@@ -57,7 +81,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       comment-status: ${{ steps.versions.outputs.status }}
       comment-title: ${{ steps.versions.outputs.title }}
       comment-artifact: ${{ steps.comment-body.outputs.artifact-id }}
@@ -252,12 +278,24 @@ jobs:
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && steps.versions.outputs.status != 'success'
         run: exit 1
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- versions-result -->
+          statuses: |
+            ${{ steps.versions.outputs.status }}
+          body-files: |
+            /tmp/versions.log
+
   comment:
     needs: [versions-check]
     # remover:replace-begin
-    if: always() && github.event_name == 'pull_request' && !inputs.remove_samples
+    if: always() && github.event_name == 'pull_request' && !inputs.remove_samples && (needs.versions-check.result != 'success' || needs.versions-check.outputs.comment-quiet != 'true' || needs.versions-check.outputs.comment-status != 'success' || needs.versions-check.outputs.comment-artifact == '')
     # remover:replace-with
-    # = if: always() && github.event_name == 'pull_request'
+    # = if: always() && github.event_name == 'pull_request' && (needs.versions-check.result != 'success' || needs.versions-check.outputs.comment-quiet != 'true' || needs.versions-check.outputs.comment-status != 'success' || needs.versions-check.outputs.comment-artifact == '')
     # remover:replace-end
     runs-on: ubuntu-24.04
     timeout-minutes: 10

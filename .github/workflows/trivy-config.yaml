@@ -19,6 +19,42 @@ on:
     branches:
       - 'release/**'
       - 'hotfix/**'
+    paths:
+      - '.github/settings/checks.json'
+      - '.github/workflows/trivy-config.yaml'
+      - '.github/actions'
+      - '.github/actions/**'
+      - '.makefiles/runner.mk'
+      - '.makefiles/github/operation/release-tag.mk'
+      - '.makefiles/terraform/gates.mk'
+      - '.makefiles/security/trivy.mk'
+      - 'Makefile'
+      - 'mise.toml'
+      - 'mise.lock'
+      - 'scripts/terraform/iac-scan'
+      - 'scripts/terraform/iac-scan/**'
+      - 'scripts/lib/atomicwrite'
+      - 'scripts/lib/atomicwrite/**'
+      - 'scripts/lib/gitenv'
+      - 'scripts/lib/gitenv/**'
+      - 'scripts/lib/toolrun'
+      - 'scripts/lib/toolrun/**'
+      - 'scripts/lib/workdir'
+      - 'scripts/lib/workdir/**'
+      - 'scripts/lib/xerrors'
+      - 'scripts/lib/xerrors/**'
+      - 'scripts/go.mod'
+      - 'scripts/go.sum'
+      - '**/*.tf'
+      - '**/*.yaml'
+      - '**/*.yml'
+      - '**/*.json'
+      - 'docker/*/Dockerfile'
+      - '**/Makefile'
+      - '**/LICENSE'
+      - '.github/CODEOWNERS'
+      - 'scripts/**/testdata/fuzz'
+      - 'scripts/**/testdata/fuzz/**'
   push:
     branches:
       - 'release/**'
@@ -44,7 +80,9 @@ jobs:
       contents: read
       security-events: write # github-code-security:line
       actions: read
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       comment-status: "${{ steps.summarize.outputs.count == '0' && 'success' || 'findings' }}"
       comment-title: ${{ steps.summarize.outputs.title }}
       comment-artifact: ${{ steps.report.outputs.artifact-id }}
@@ -261,9 +299,21 @@ jobs:
             exit 1
           fi
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- trivy-config-result -->
+          statuses: |
+            ${{ steps.summarize.outputs.count == '0' && 'success' || 'findings' }}
+          body-files: |
+            trivy-config-summary.md
+
   comment:
     needs: [trivy-config]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && (needs.trivy-config.result != 'success' || needs.trivy-config.outputs.comment-quiet != 'true' || needs.trivy-config.outputs.comment-status != 'success' || needs.trivy-config.outputs.comment-artifact == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true

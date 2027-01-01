@@ -261,6 +261,27 @@ func TestDecl_TreeCheckDecls(t *testing.T) {
 	})
 }
 
+func TestDecl_LineCheckDecls(t *testing.T) {
+	t.Parallel()
+
+	yes := true
+	line := Check{Name: "line", Scope: ScopeTree, Required: &yes}
+	removal := Check{Name: "removal", Scope: ScopeTree, Required: &yes, Select: SelectRemoval}
+	tool := Check{Name: "tool", Scope: ScopeTree, Required: &yes, Select: SelectRemovalTool}
+
+	t.Run("木の検査のうち、選びの印を持つものをどちらの印でも外す", func(t *testing.T) {
+		t.Parallel()
+		d := Decl{Checks: []Check{removal, line, tool, {Name: "plan", Scope: ScopeTree, Required: &yes, PlanEnv: "admin"}}}
+		assert.Equal(t, []Check{line}, d.LineCheckDecls())
+		assert.Equal(t, []Check{removal, line, tool}, d.TreeCheckDecls(), "木の検査の一覧は変えない")
+	})
+	t.Run("印を持つ検査が無ければ、木の検査と同じ", func(t *testing.T) {
+		t.Parallel()
+		d := Decl{Checks: []Check{line}}
+		assert.Equal(t, d.TreeCheckDecls(), d.LineCheckDecls())
+	})
+}
+
 func TestDecl_TreeChecks(t *testing.T) {
 	t.Parallel()
 

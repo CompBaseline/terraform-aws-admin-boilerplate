@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/tffiles"
 	"scripts/lib/xerrors"
 )
 
@@ -50,9 +51,6 @@ func compareFiles(walked, listed []string) error {
 	return xerrors.Wrapf(errFileSetMismatch, "一覧に無いファイルを読みました: %v、一覧のファイルを読んでいません: %v", onlyWalked, onlyListed)
 }
 
-// configDirSuffixes は、ディレクトリの名前として持つことを errUnsupportedInput にする、構成ファイルの接尾辞です。
-var configDirSuffixes = []string{".tf", ".tf.json", ".tftest.hcl", ".tftest.json"}
-
 // parsedSuffixes は、構文として読むファイルの接尾辞です。
 var parsedSuffixes = []string{".tf", ".tftest.hcl"}
 
@@ -93,7 +91,7 @@ func walkAllFiles(base string, roots []string) ([]fileEntry, error) {
 				return xerrors.Wrapf(errSymlink, "%s", rel)
 			case e.IsDir() && e.Name() == ".terraform":
 				return filepath.SkipDir
-			case e.IsDir() && hasSuffix(e.Name(), configDirSuffixes):
+			case e.IsDir() && tffiles.IsConfigName(e.Name()):
 				return xerrors.Wrapf(errUnsupportedInput, "%s: 構成ファイルの名前を持つ、通常のファイルでないものがあります", rel)
 			case e.IsDir():
 				return nil

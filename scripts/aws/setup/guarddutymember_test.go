@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/orgdecl"
 )
 
 const (
@@ -618,7 +620,7 @@ func Test_guardDutyDetector_observedAgents(t *testing.T) {
 func Test_requireGuardDutyMember(t *testing.T) {
 	t.Parallel()
 
-	gdmOrg := organization{members: []memberAccount{{env: "security"}, {env: "prd"}, {env: "dev"}}}
+	gdmOrg := organization{members: []orgdecl.Member{{Env: "security"}, {Env: "prd"}, {Env: "dev"}}}
 
 	o := testOptions()
 	o.env = "prd"
@@ -689,7 +691,7 @@ func Test_requireGuardDutyMember(t *testing.T) {
 		assert.NotContains(t, f.ops(), imsAccountInfo)
 	})
 
-	wider := organization{members: append(slices.Clone(gdmOrg.members), memberAccount{env: "stg"})}
+	wider := organization{members: append(slices.Clone(gdmOrg.members), orgdecl.Member{Env: "stg"})}
 
 	for name, tc := range map[string]struct {
 		ids     awsResult
@@ -817,7 +819,7 @@ func Test_requireActiveAccount(t *testing.T) {
 func Test_missingMemberEnvs(t *testing.T) {
 	t.Parallel()
 
-	members := []memberAccount{{env: "security"}, {env: "log-archive"}, {env: "dev"}}
+	members := []orgdecl.Member{{Env: "security"}, {Env: "log-archive"}, {Env: "dev"}}
 
 	t.Run("対応表に無いメンバーの env を宣言の順に返す", func(t *testing.T) {
 		t.Parallel()

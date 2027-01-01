@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 
+	"scripts/lib/auditstage"
 	"scripts/lib/publicdiag"
 	"scripts/lib/xerrors"
 )
@@ -149,6 +150,8 @@ type auditDecl struct {
 	vault         map[string]string
 	landing       map[string]string
 	guardduty     *auditGuardDutyDecl
+	// reader は、保管庫の読み手のアカウントを渡すか。
+	reader bool
 }
 
 // auditGuardDutyDecl は、workload root が渡す GuardDuty の書き手。env は委任管理者のアカウントを引くアカウントの ID の
@@ -231,12 +234,11 @@ func readAuditDecl(o options) (auditDecl, error) {
 
 	vaultNames := []string{"deny_statements", "cloudtrail_statements"}
 
-	reader, err := passesAuditReader(attrs["audit_reader_account_id"])
-	if err != nil {
+	if d.reader, err = passesAuditReader(attrs["audit_reader_account_id"]); err != nil {
 		return auditDecl{}, err
 	}
 
-	if reader {
+	if d.reader {
 		vaultNames = append(vaultNames, "reader_statements")
 	}
 
@@ -273,6 +275,26 @@ func readAuditDecl(o options) (auditDecl, error) {
 // readGuardDutyWriter は、locals の audit_evidence_writers の guardduty を読む。guardduty が無ければ nil。account_id は
 // local.account_ids["<env>"] の形、detectors はリージョンの名前を字面のキーに持つ1件以上の object でなければ errDeclShape。
 func readGuardDutyWriter(body *hclsyntax.Body) (*auditGuardDutyDecl, error) {
+	writer, err := guardDutyWriterObject(body)
+	if err != nil || writer == nil {
+		return nil, err
+	}
+
+	env, detectors, err := guardDutyEnvAndDetectors(writer)
+	if err != nil {
+		return nil, err
+	}
+
+	regions, err := guardDutyDetectorRegions(detectors)
+	if err != nil {
+		return nil, err
+	}
+
+	return &auditGuardDutyDecl{env: env, regions: regions}, nil
+}
+
+// guardDutyWriterObject は、locals の audit_evidence_writers の guardduty の object の式。guardduty が無ければ nil。
+func guardDutyWriterObject(body *hclsyntax.Body) (*hclsyntax.ObjectConsExpr, error) {
 	attr, err := singleLocal(body, "audit_evidence_writers")
 	if err != nil {
 		return nil, err
@@ -297,17 +319,7 @@ func readGuardDutyWriter(body *hclsyntax.Body) (*auditGuardDutyDecl, error) {
 		return nil, xerrors.Wrap(errDeclShape, "audit_evidence_writers の guardduty がただ1つの object の式ではありません")
 	}
 
-	env, detectors, err := guardDutyEnvAndDetectors(writer)
-	if err != nil {
-		return nil, err
-	}
-
-	regions, err := guardDutyDetectorRegions(detectors)
-	if err != nil {
-		return nil, err
-	}
-
-	return &auditGuardDutyDecl{env: env, regions: regions}, nil
+	return writer, nil
 }
 
 // guardDutyWriterValues は、audit_evidence_writers の guardduty のキーの値をすべて返す。字面でないキーがあれば errDeclShape。
@@ -773,9 +785,9 @@ func auditNamesFor(project, region string, la auditCaller, w landingWriter) audi
 
 // checkAuditVault は、log-archive のアカウントの資格情報で、保管庫が書き手の配信の前の形で在ることを確かめる
 // （docs/setup/audit-evidence.md「書き手の前の確認」）。読めない応答と aws の失敗は確認に通さず errAWSFailed か
-// errAWSResponse で返す。
+// errAWSResponse で返す。組織の立ち上げの途中の木では、その段に在るものだけを求める（auditstage）。
 func checkAuditVault(o options, c *client, w io.Writer) error {
-	d, err := readAuditDecl(o)
+	d, p, err := readAuditProgress(o)
 	if err != nil {
 		return err
 	}
@@ -787,11 +799,12 @@ func checkAuditVault(o options, c *client, w io.Writer) error {
 
 	v := auditNames(o.project, o.region, la)
 	r := newReport(w, "log-archive の証跡の保管庫（書き手の前の確認）")
+	p.announce(r)
 
 	steps := []func() error{
 		func() error { return checkAuditObjectLock(c, r, v, d.days) },
 		func() error { return checkAuditBucketPolicy(c, r, v.bucket, "保管庫の Bucket Policy ", d.vault, 0) },
-		func() error { return checkAuditAlarm(c, r, v, "ALARM", "書き手の配信の前") },
+		func() error { return checkVaultAlarm(c, r, v, p.stage) },
 		func() error { return checkAuditDelivery(c, r, v) },
 	}
 
@@ -837,7 +850,7 @@ func checkAuditVault(o options, c *client, w io.Writer) error {
 		)
 	} else {
 		steps = append(steps, func() error {
-			fmt.Fprintln(w, "  GuardDuty の受けの Bucket は確かめていません（宣言の書き手に guardduty が無い）")
+			p.skipGuardDuty(r)
 
 			return nil
 		})
@@ -982,6 +995,13 @@ type metricAlarm struct {
 	Namespace    string           `json:"Namespace"`
 	MetricName   string           `json:"MetricName"`
 	Dimensions   []alarmDimension `json:"Dimensions"`
+	Statistic    string           `json:"Statistic"`
+	Unit         string           `json:"Unit"`
+	Period       int              `json:"Period"`
+	Evaluations  int              `json:"EvaluationPeriods"`
+	Threshold    *float64         `json:"Threshold"`
+	Comparison   string           `json:"ComparisonOperator"`
+	Missing      string           `json:"TreatMissingData"`
 }
 
 // notifiesOnly は、alarm の action が有効で、ALARM・OK・INSUFFICIENT_DATA の通知先がどれも topic だけであること。
@@ -1008,23 +1028,35 @@ func readMetricAlarms(c *client, names ...string) ([]metricAlarm, error) {
 	return *resp.Alarms, nil
 }
 
+const alarmNotifiesLine = "alarm の action が有効で、ALARM・OK・INSUFFICIENT_DATA の通知先がどれも ops-notification の Topic だけ"
+
 func checkAuditAlarm(c *client, r *report, v auditVault, state, when string) error {
-	alarms, err := readMetricAlarms(c, v.alarm)
-	if err != nil {
+	a, found, err := soleAuditAlarm(c, r, v)
+	if err != nil || !found {
 		return err
 	}
 
-	r.check(len(alarms) == 1 && alarms[0].Name == v.alarm, fmt.Sprintf("配信の途絶の alarm がただ1つ在る（%d 件）", len(alarms)))
-
-	if len(alarms) != 1 || alarms[0].Name != v.alarm {
-		return nil
-	}
-
-	a := alarms[0]
 	r.check(a.State == state, "alarm の状態が "+state+"（"+when+"）")
-	r.check(a.notifiesOnly(v.topicARN), "alarm の action が有効で、ALARM・OK・INSUFFICIENT_DATA の通知先がどれも ops-notification の Topic だけ")
+	r.check(a.notifiesOnly(v.topicARN), alarmNotifiesLine)
 
 	return nil
+}
+
+// soleAuditAlarm は、件数か名前が期待と違えば NG を報告し、found に false、err に nil を返す。
+func soleAuditAlarm(c *client, r *report, v auditVault) (metricAlarm, bool, error) {
+	alarms, err := readMetricAlarms(c, v.alarm)
+	if err != nil {
+		return metricAlarm{}, false, err
+	}
+
+	found := len(alarms) == 1 && alarms[0].Name == v.alarm
+	r.check(found, fmt.Sprintf("配信の途絶の alarm がただ1つ在る（%d 件）", len(alarms)))
+
+	if !found {
+		return metricAlarm{}, false, nil
+	}
+
+	return alarms[0], true, nil
 }
 
 func checkAuditDelivery(c *client, r *report, v auditVault) error {
@@ -1731,17 +1763,21 @@ const auditRetentionSlack = time.Hour
 
 // checkAuditWriter は、log-archive のアカウントの資格情報で、書き手が配信を始めた後の保管庫を確かめる
 // （docs/setup/audit-evidence.md「書き手の後の確認」）。配信された object が無ければ NG にする（書き手がまだ配信して
-// いないことを確認に通さない）。Config は、宣言の配信元の env ごとに見る。aws の失敗の文は、どの経路でも code と
-// 操作の名前だけにする。
+// いないことを確認に通さない）。Config は、宣言の配信元の env ごとに見る。組織の立ち上げの途中の木では、その段で配信して
+// いるはずの書き手だけを見る（auditstage）。aws の失敗の文は、どの経路でも code と操作の名前だけにする。
 func checkAuditWriter(o options, c *client, w io.Writer) error {
 	since, err := parseAuditSince(o.since)
 	if err != nil {
 		return err
 	}
 
-	d, err := readAuditDecl(o)
+	d, p, err := readAuditProgress(o)
 	if err != nil {
 		return err
+	}
+
+	if p.stage == auditstage.Vault {
+		return errNoWriterYet
 	}
 
 	la, err := readCaller(c)
@@ -1759,9 +1795,10 @@ func checkAuditWriter(o options, c *client, w io.Writer) error {
 	}
 
 	v := auditNames(o.project, o.region, la)
-	r := newReport(w, "log-archive の証跡の保管庫（書き手の後の確認）")
+	r := newReport(w, writerTitle(p.stage))
+	p.announce(r)
 
-	if err := checkAuditObjectRetention(c, r, v, auditTrailPrefix(org.id), d.days); err != nil {
+	if err := checkTrailDelivery(c, r, v, p.stage, auditTrailPrefix(org.id), d.days); err != nil {
 		return err
 	}
 
@@ -1774,7 +1811,7 @@ func checkAuditWriter(o options, c *client, w io.Writer) error {
 			return err
 		}
 
-		if err := checkConfigSources(c, r, w, v, d, ids, since); err != nil {
+		if err := checkConfigSources(c, r, v, d, p, ids, since); err != nil {
 			return err
 		}
 
@@ -1783,11 +1820,20 @@ func checkAuditWriter(o options, c *client, w io.Writer) error {
 		}
 	}
 
-	if err := checkAuditAlarm(c, r, v, "OK", "書き手の配信の後"); err != nil {
+	if err := checkWriterAlarm(c, r, v, p.stage); err != nil {
 		return err
 	}
 
 	return r.result()
+}
+
+// writerTitle は、Config 段で書き手全体を確認したと読めない見出しにする。
+func writerTitle(stage auditstage.Stage) string {
+	if stage == auditstage.Config {
+		return "Config の確認（" + auditEnv + "・" + managementEnv + "）"
+	}
+
+	return "log-archive の証跡の保管庫（書き手の後の確認）"
 }
 
 // auditAccountIDs は、配信元の env をアカウントの ID へ解く対応表。log-archive の資格情報で引けるのは、管理アカウントが

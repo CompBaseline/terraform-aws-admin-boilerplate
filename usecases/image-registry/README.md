@@ -1,6 +1,6 @@
 # image-registry
 
-A use case that stores, in one environment account, the container images pushed by the triggering side (the CI of an application that uses GBp). It owns ECR private repositories and the push roles that the triggering side assumes. It is a layer placed in the account regardless of whether an application exists, and it is called from the workload root of each environment account (dev / stg / prd) (#94. No account for shared infrastructure is set up. [image-registry/ADR-0001](docs/adr/0001-workload-root-in-each-environment-account.md)).
+A use case that stores, in one environment account, the container images pushed by the triggering side (the CI of an application repository). It owns ECR private repositories and the push roles that the triggering side assumes. It is a layer placed in the account regardless of whether an application exists, and it is called from the workload root of each environment account (dev / stg / prd) (#94. No account for shared infrastructure is set up. [image-registry/ADR-0001](docs/adr/0001-workload-root-in-each-environment-account.md)).
 
 ## Problem solved
 

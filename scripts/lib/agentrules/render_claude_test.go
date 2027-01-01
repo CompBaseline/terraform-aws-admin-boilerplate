@@ -101,6 +101,8 @@ func checkClaudePermissionsLists(t *testing.T) {
 		wantAsk = append(wantAsk, "Edit("+g.rule+")")
 	}
 	assert.Equal(t, wantAsk, got.Ask)
+	assert.Contains(t, got.Ask, "Edit(/python/pylock.graphify.toml)")
+	assert.Contains(t, got.Ask, "Edit(/python/pylock.terravision.toml)") // sample:line
 	assert.Equal(t, []string{
 		"Bash(git rebase)", "Bash(git rebase *)",
 		"Bash(git switch production)", "Bash(git switch develop)", "Bash(git switch release/*)", "Bash(git switch hotfix/*)",

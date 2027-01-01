@@ -19,9 +19,26 @@ Prerequisites:
 - The local terminal has two profiles of the IAM Identity Center `<project>-read-only` permission set: one for the management account and one for the log-archive account. Create the management account profile in 3.12 of [`organization-baseline.md`](organization-baseline.md). Create the log-archive profile by running `aws configure sso` with the same SSO session as the management account and choosing log-archive as the account and `<project>-read-only` as the role
 - The make entry points of this runbook only read, except for creating the jobs of 4 and 5. Each takes a profile (`PROFILE`) and reads the region from the provider region of the log-archive workload root
 
+### While an organization is being brought up
+
+While the declaration `pending_envs` ([`conftest/hcl/root/README.md`](../../conftest/hcl/root/README.md)) names an env that is not finished, `setup-audit-evidence-vault-check` and `setup-audit-evidence-writer-check` read from the tree how far the bring-up has gone and require only what exists at that stage. No argument selects the stage. In a tree without `pending_envs`, sections 2 and 3 apply as written.
+
+| Stage | Confirmation before the writers | Confirmation after the writers |
+| --- | --- | --- |
+| Only log-archive has roots, and no GuardDuty writer is passed | As in section 2. The GuardDuty landing Bucket is not checked | Stops with 1 without reading AWS, because there is no writer yet |
+| log-archive is finished, the GuardDuty writer is passed, and security has no roots | The delivery-gap alarm is checked for its configuration and notification targets, not its state | Only Config of the management account and log-archive. The organization trail and the state of the delivery-gap alarm are not checked |
+| security has roots, and the vault reader is not passed | Same as above | As in section 3, except that Config of an env without roots is not awaited |
+| The vault reader is passed. dev, stg and prd get their roots at this stage | Same as above | Same as above |
+
+- What was not checked is printed on indented lines that start with `確かめていません` and is listed again at the end, on a line that starts with `⚠️`. An exit code of 0 with that line does not mean that everything was checked. The line lists only what the stage leaves out; when the Bucket Policy does not match the declared delivery sources, the Config deliveries that were skipped for that reason are not on it
+- In a tree with `pending_envs`, `config_source_envs` must name the management account and all five member envs. Envs without roots are still compared with the Bucket Policy
+- Pass the vault reader only after security is finished, and add the roots of dev, stg and prd only after the reader is passed. A tree that fits none of these stages, or whose `pending_envs` cannot be read, stops with 1 without reading AWS
+
 ## 2. Confirmation before the writers
 
 Run this before the changes that enable the organization trail (#473) and each account's Config delivery (#22; the delivery sources are `config_source_envs` in `env/log-archive/main.tf`). Make its result a precondition for starting those changes.
+
+While an organization is being brought up, the Config delivery of log-archive itself is an exception: it starts with the first apply of the log-archive workload root, before this confirmation. Whether the replicas of its objects count toward `PutRequests` has not been confirmed. If they do, the delivery-gap alarm is `OK` in an hour in which one arrives. If the alarm line is the only `❌` and the state is `OK`, wait until it returns to `ALARM` and run the entry point again. If it does not return, stop and hand back to the owner.
 
 1. With the log-archive profile, check the vault. The entry point prints each of the following as one line, `✅` or `❌`
    - Object Lock is enabled, and the default retention is COMPLIANCE for the number of days in `retention_days` of `env/log-archive/main.tf`
@@ -51,7 +68,7 @@ Run this before the changes that enable the organization trail (#473) and each a
    make setup-audit-evidence-describe-key-check PROFILE=<管理アカウントの read-only の profile>
    ```
 
-Both exit with 0 if everything is `✅`, with 1 if there is a `❌` or the credentials do not fit the prerequisites, and with 2 on an aws failure, an unreadable response, or when the Terraform declaration cannot be read. 12-digit numbers in the output are masked. Copy the `✅` and `❌` lines into the Pull Request that enables the writers. Do not copy the aws failure lines, because the aws error text can contain the SSO session name (the user's name); write only the name of the failed operation in the Pull Request.
+Both exit with 0 if everything is `✅`, with 1 if there is a `❌` or the credentials do not fit the prerequisites, and with 2 on an aws failure, an unreadable response, or when the Terraform declaration cannot be read. 12-digit numbers in the output are masked. Copy the `✅` and `❌` lines, and any `確かめていません` and `⚠️` lines, into the Pull Request that enables the writers. Do not copy the aws failure lines, because the aws error text can contain the SSO session name (the user's name); write only the name of the failed operation in the Pull Request.
 
 ## 3. Confirmation after the writers
 
@@ -85,6 +102,25 @@ The lines show env names, counts, the passed `SINCE` time, the retention days an
 - It does not tell apart an environment of the same name in another organization
 
 The exit codes, the masking of 12-digit numbers and how to copy the results are the same as in section 2. Copy the results into the issue that enabled the organization trail, and also copy the per-delivery-source Config lines and the retention start line into the issue that enabled Config delivery (#22).
+
+### Confirmation after adding the reader
+
+Run this after the apply that promotes the change passing `audit_reader_account_id` to log-archive. Reading from another account needs the permission of both the vault's Bucket Policy and the evidence key's Key Policy, so one side alone is `❌`. With the log-archive profile, the entry point prints each of the following as one line.
+
+- The Bucket Policy statements that allow a principal other than an AWS service exactly match the declared statements for the security investigation role
+- The alias of the evidence key points to an Enabled key of this account, and the vault's default encryption names that key by its ARN
+- The Key Policy statements that allow a principal outside the account more than `kms:DescribeKey` exactly match the declared statement for the same role
+- The Key Policy has no Deny statement
+
+```sh
+make setup-audit-evidence-reader-check PROFILE=<log-archive の read-only の profile>
+```
+
+The expected statements are evaluated from the declarations of `usecases/audit-evidence` and `modules/kms`. It exits with 0 if everything is `✅`. It exits with 1 if there is a `❌`, if the reader is not passed yet, or if the credentials are not log-archive. It exits with 2 on an aws failure or when the declaration cannot be read.
+
+It does not check the IAM policy of the role, the key that existing objects use, or that a read succeeds. It does not look for extra Deny statements in the Bucket Policy either. Confirm that `drift-log-archive-workload` finishes with no drift in a drift run started after the promotion apply finished. A run started before that does not show the state after the reader was added.
+
+While an organization is being brought up, do this before adding the roots of dev, stg and prd.
 
 ## 4. Carry versions whose replication failed to the vault
 

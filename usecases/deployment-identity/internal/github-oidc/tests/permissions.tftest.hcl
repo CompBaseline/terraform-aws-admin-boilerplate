@@ -20,7 +20,7 @@ variables {
   github                       = { owner = "octo-org", owner_id = "123456", repository = "octo-repo", repository_id = "456789" }
   state_bucket_arn             = "arn:aws:s3:::tabp-admin-tfstate-123456789012-ap-northeast-1-an"
   state_key_arn                = "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-  output_key_arn               = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+  output_key_arn               = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
   plan_output_bucket_arn       = "arn:aws:s3:::tabp-admin-tfplan-123456789012-ap-northeast-1-an"
   apply_output_bucket_arn      = "arn:aws:s3:::tabp-admin-tfapply-123456789012-ap-northeast-1-an"
   break_glass_arns             = ["arn:aws:iam::123456789012:user/break-glass/break-glass-1", "arn:aws:iam::123456789012:user/break-glass/break-glass-2", "arn:aws:iam::123456789012:group/break-glass/break-glass", "arn:aws:iam::123456789012:role/break-glass/tabp-break-glass"]
@@ -286,12 +286,14 @@ run "policies" {
         Action   = ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]
         Resource = "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
       },
+      # sample:begin
       {
         Sid      = "ReadOutputKey"
         Effect   = "Allow"
         Action   = ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]
         Resource = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
       },
+      # sample:end
       { Sid = "SimulatePolicyDocuments", Effect = "Allow", Action = "iam:SimulateCustomPolicy", Resource = "*" },
       {
         Sid      = "ReadGitHubProvider"
@@ -469,7 +471,11 @@ run "policies" {
           "kms:UpdateAlias",
           "kms:UpdateKeyDescription",
         ]
+        # sample:replace-begin
         Resource = ["arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab", "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"]
+        # sample:replace-with
+        # = Resource = ["arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"]
+        # sample:replace-end
       },
       {
         Effect = "Deny"
@@ -633,12 +639,14 @@ run "policies" {
         Action   = ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]
         Resource = "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
       },
+      # sample:begin
       {
         Sid      = "ReadOutputKey"
         Effect   = "Allow"
         Action   = ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]
         Resource = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
       },
+      # sample:end
       {
         Sid       = "DenyLockoutSafetyBypass"
         Effect    = "Deny"
@@ -1961,8 +1969,12 @@ run "key_arn_follows_input" {
       policy_arns              = {}
       policy_types             = []
     }
+    # sample:replace-begin
     state_key_arn  = "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/abcdef01-2345-6789-abcd-ef0123456789"
     output_key_arn = "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789"
+    # sample:replace-with
+    # = state_key_arn = "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/abcdef01-2345-6789-abcd-ef0123456789"
+    # sample:replace-end
     break_glass_arns = [
       "arn:aws-us-gov:iam::210987654321:user/break-glass/break-glass-1",
       "arn:aws-us-gov:iam::210987654321:user/break-glass/break-glass-2",
@@ -2001,17 +2013,19 @@ run "key_arn_follows_input" {
       one([for s in jsondecode(aws_iam_role_policy.this["apply"].policy).Statement : s.Resource[0] if(s.Effect == "Deny" && contains(flatten([try(s.Action, [])]), "kms:ScheduleKeyDeletion") && !can(s.Condition))]),
       one([for s in jsondecode(aws_iam_role_policy.apply_identity.policy).Statement : s.Resource if s.Sid == "ReadStateKey"]),
       one([for s in jsondecode(aws_iam_policy.manage.policy).Statement : s.Resource if s.Sid == "ManageStateKey"]),
+      # sample:begin
       one([for s in jsondecode(aws_iam_role_policy.this["plan"].policy).Statement : s.Resource if s.Sid == "ReadOutputKey"]),
       one([for s in jsondecode(aws_iam_role_policy.this["apply"].policy).Statement : s.Resource[1] if(s.Effect == "Deny" && contains(flatten([try(s.Action, [])]), "kms:ScheduleKeyDeletion") && !can(s.Condition))]),
       one([for s in jsondecode(aws_iam_role_policy.apply_identity.policy).Statement : s.Resource if s.Sid == "ReadOutputKey"]),
+      # sample:end
       ] == [
       "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/abcdef01-2345-6789-abcd-ef0123456789",
       "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/abcdef01-2345-6789-abcd-ef0123456789",
       "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/abcdef01-2345-6789-abcd-ef0123456789",
       "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/abcdef01-2345-6789-abcd-ef0123456789",
-      "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789",
-      "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789",
-      "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789",
+      "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789", # sample:line
+      "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789", # sample:line
+      "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789", # sample:line
     ]
     error_message = "plan の読み取り、apply の Deny、apply-identity の読み取りと manage の policy の state の鍵の管理の Resource が、入力の鍵の ARN になっていません。"
   }
@@ -2027,6 +2041,7 @@ run "key_in_other_account" {
   expect_failures = [aws_iam_role_policy.apply_identity]
 }
 
+# sample:begin
 run "output_key_in_other_account" {
   command = plan
 
@@ -2037,6 +2052,7 @@ run "output_key_in_other_account" {
   expect_failures = [aws_iam_role_policy.apply_identity]
 }
 
+# sample:end
 run "key_in_other_region" {
   command = plan
 
@@ -2047,6 +2063,7 @@ run "key_in_other_region" {
   expect_failures = [aws_iam_role_policy.apply_identity]
 }
 
+# sample:begin
 run "output_key_in_other_region" {
   command = plan
 
@@ -2057,6 +2074,7 @@ run "output_key_in_other_region" {
   expect_failures = [aws_iam_role_policy.apply_identity]
 }
 
+# sample:end
 # 同じアカウントの alias の ARN は鍵ではない。root の validation の内側でも、precondition が鍵の形を見る。
 run "alias_arn_as_state_key" {
   command = plan
@@ -2078,6 +2096,7 @@ run "key_in_other_partition" {
   expect_failures = [aws_iam_role_policy.apply_identity]
 }
 
+# sample:begin
 run "output_key_in_other_partition" {
   command = plan
 
@@ -2088,6 +2107,7 @@ run "output_key_in_other_partition" {
   expect_failures = [aws_iam_role_policy.apply_identity]
 }
 
+# sample:end
 run "rejects_break_glass_role_name_with_underscore_in_admin" {
   command = plan
 

@@ -1,6 +1,7 @@
 # ADR-0604 決定11-13（stateful な resource の保護）。保護の対象として宣言した型の削除・置換・管理からの除外と、
 # 宣言した取り返しのつかない属性の変更を、root ごとの許可の宣言に載っていない限り落とす。別の resource と同じ設定を
-# 書く引数（ADR-0402 決定17 の宣言）を書く変更は、許可の宣言によらず落とす。入力の path の basename（.json を除く）を root の名前として読む。
+# 書く引数（ADR-0402 決定17 の宣言）を書く変更と、サービス基盤のリポジトリへ払い出した資源（宣言 service_provisioning）を
+# 作り直さずに失う変更は、許可の宣言によらず落とす。入力の path の basename（.json を除く）を root の名前として読む。
 package plan.stateful_protection
 
 import data.plan.lib
@@ -23,6 +24,55 @@ removals contains {"root": root_of(f.path), "path": f.path, "address": rc.addres
 	object.get(rc, "mode", "managed") == "managed"
 	some a in rc.change.actions
 	a in {"delete", "forget"}
+}
+
+# 払い出した資源の address の一覧（state-backend/ADR-0002、deployment-identity/ADR-0003）。型も root も問わない。
+default provisioned := null
+
+provisioned := data.policy_plan.service_provisioning.resources
+
+provisioned_ok if {
+	is_array(provisioned)
+	count(provisioned) > 0
+	count(provisioned) == count({a | some a in provisioned})
+	every a in provisioned {
+		is_string(a)
+		regex.match(`^module\.([^\s"]|"([^"\\]|\\.)*")+$`, a)
+	}
+}
+
+# 同じ変更に作成が在れば、払い出した資源は残る。
+provisioned_losses contains r if {
+	provisioned_ok
+	some r in removals
+	not "create" in r.actions
+	some a in [r.address, r.previous_address]
+	a in provisioned
+	not survives(r)
+}
+
+# 置換が途中で止まると、残った古い実体（deposed）の削除が、残り続ける実体と別の行に出る。
+survives(r) if {
+	some f in input
+	f.path == r.path
+	some rc in f.contents.resource_changes
+	rc.address == r.address
+	not rc.deposed
+	stays(rc.change.actions)
+}
+
+stays(actions) if "create" in actions
+
+stays(actions) if count([a | some a in actions; a in {"delete", "forget"}]) == 0
+
+# 一覧に無い address へ移す変更。通すと、次の plan で移した先を消しても、どの行にも当たらない。
+provisioned_moves contains {"path": f.path, "address": rc.address, "previous_address": rc.previous_address} if {
+	provisioned_ok
+	some f in input
+	some rc in f.contents.resource_changes
+	object.get(rc, "mode", "managed") == "managed"
+	rc.previous_address in provisioned
+	not rc.address in provisioned
 }
 
 allowed(r) if {
@@ -235,6 +285,7 @@ inline_writes contains {"path": f.path, "address": rc.address, "arg": arg} if {
 	rc.type in decl.protected_types
 	some arg, empty in inline_decl[rc.type]
 	not lib.owned_document(rc.type, arg, rc.address)
+	not lib.created_service_access(f, rc, arg)
 	is_object(rc.change.after)
 	object.get(rc.change.after, arg, empty) != baseline(rc.change, arg, empty)
 }
@@ -399,6 +450,21 @@ deny contains msg if {
 }
 
 deny contains msg if {
+	not provisioned_ok
+	msg := "[PLAN-STATE-00] 宣言の policy_plan.service_provisioning.resources が、module. で始まる address の、重複の無い空でない配列ではありません"
+}
+
+deny contains msg if {
+	some r in provisioned_losses
+	msg := sprintf("[PLAN-STATE-12] %s: サービス基盤のリポジトリへ払い出した %s を%sします。作り直さずに消す変更は通しません。許可の宣言（stateful_protection.allow）は、この規則に効きません", [r.path, r.address, verb(r.actions)])
+}
+
+deny contains msg if {
+	some r in provisioned_moves
+	msg := sprintf("[PLAN-STATE-13] %s: サービス基盤のリポジトリへ払い出した %s を、宣言 service_provisioning.resources に無い %s へ移します。同じ変更で、移した先の address を宣言に足してください（元の address は、どの root の state にも無くなってから外す）", [r.path, r.previous_address, r.address])
+}
+
+deny contains msg if {
 	some r in removals
 	r.type in decl.protected_types
 	not allowed(r)
@@ -462,6 +528,16 @@ deny contains msg if {
 deny contains msg if {
 	some w in inline_writes
 	msg := sprintf("[PLAN-STATE-08] %s: %s の %s を書く変更です。同じ設定は、それを書く別の resource で書いてください", [w.path, w.address, w.arg])
+}
+
+# 書かない作成と plan で決まらない作成は PLAN-STATE-08 に当たらないので、組織の作成はここで形を決める。
+deny contains msg if {
+	some f in input
+	some rc in f.contents.resource_changes
+	lib.managed_organization(rc)
+	"create" in rc.change.actions
+	not lib.created_service_access(f, rc, "aws_service_access_principals")
+	msg := sprintf("[PLAN-STATE-14] %s: 組織 %s を、organization-baseline/ADR-0001 決定5 の形のほかで作ります。管理アカウントの identity root で新しく作り、aws_service_access_principals に %s のちょうど2つを書いてください", [f.path, rc.address, concat("・", sort(lib.created_access_principals))])
 }
 
 deny contains msg if {

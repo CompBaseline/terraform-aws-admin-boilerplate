@@ -15,6 +15,7 @@ import (
 	"scripts/lib/driftrecord"
 	"scripts/lib/ownedattrs"
 	"scripts/lib/testenv"
+	"scripts/lib/toolrun"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,6 +28,10 @@ const (
 	branchesOK  = `{"deploy":[{"branch":"admin","env":"admin","from":["release/"]},{"branch":"production","release_base":true}],` +
 		`"lines":{"release":"release/","hotfix":"hotfix/"},"line_version":"v<major>.<minor>.<patch>","revert":"revert/"}`
 )
+
+const bringingUpBranches = `{"deploy":[{"branch":"admin","env":"admin","from":["release/"]},{"branch":"production","release_base":true},` +
+	`{"branch":"staging","env":"stg","from":["release/"],"bringing_up":true},{"branch":"develop","env":"dev","from":["release/"]}],` +
+	`"lines":{"release":"release/","hotfix":"hotfix/"},"line_version":"v<major>.<minor>.<patch>","revert":"revert/"}`
 
 var ownedADR = "20. 一覧。\n\n" + ownedHeader + "    | `aws_ecs_service` | `task_definition` | 登録と更新 |\n\n"
 
@@ -380,6 +385,291 @@ func Test_ciDriftTargetStep(t *testing.T) {
 	})
 }
 
+// newBringingUpFlow は、branches の宣言と、stg・dev・admin の drift の入口を持つ flow。
+func newBringingUpFlow(t *testing.T, branches string, knobs map[string]string) *flow {
+	t.Helper()
+	f := newDriftFlow(t, knobs)
+	writeRepo(t, f.d.root, map[string]string{branchdecl.File: branches,
+		cientry.Makefile: driftMakefile("stg-identity", "stg-workload", "dev-identity", "dev-workload", "admin-identity", "admin-workload")})
+	return f
+}
+
+func headsOf(names ...string) string {
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString(deploySHA + "\trefs/heads/" + n + "\n")
+	}
+	return b.String()
+}
+
+func Test_ciDriftTargetStep_bringingUp(t *testing.T) {
+	t.Parallel()
+
+	output := func(t *testing.T, f *flow) string {
+		t.Helper()
+		return readKnob(t, filepath.Dir(f.output), filepath.Base(f.output))
+	}
+
+	t.Run("印の付いた env のブランチが無ければ、手元の commit を書き、すべての root を false にして成功する", func(t *testing.T) {
+		t.Parallel()
+		f := newBringingUpFlow(t, bringingUpBranches, map[string]string{
+			stepGitLsRemote + ".out": headsOf("admin", "develop", "feature/staging", "staging-2"), stepGitHead + ".out": commitSHA + "\n",
+		})
+		require.NoError(t, f.step("ci-drift-target", "-env", "stg"))
+		assert.Equal(t, "sha="+commitSHA+"\npromoted-stg-identity=false\npromoted-stg-workload=false\n", output(t, f))
+		assert.Equal(t, []string{stepGitLsRemote, stepGitHead}, stepsOf(t, f.k), "無いブランチを fetch しない")
+		assert.Contains(t, readKnob(t, filepath.Dir(f.summary), filepath.Base(f.summary)), "stg は立ち上げ中で、デプロイブランチ staging がまだありません")
+	})
+
+	makefile := driftMakefile("stg-identity")
+	present := func(extra map[string]string) map[string]string {
+		k := map[string]string{
+			stepGitLsRemote + ".out": commitSHA + "\trefs/heads/admin\n" + commitSHA + "\trefs/heads/staging\n", stepGitHead + ".out": commitSHA + "\n",
+			stepGitRevParse + ".out": deploySHA + "\n",
+			stepGitCatFile + ".out":  deploySHA + " blob " + strconv.Itoa(len(makefile)) + "\n" + makefile + "\n",
+		}
+		for name, v := range extra {
+			k[name] = v
+		}
+		return k
+	}
+
+	t.Run("印の付いた env のブランチが在れば、一覧の後に先へ進んでいても、fetch した先頭の木で決める", func(t *testing.T) {
+		t.Parallel()
+		f := newBringingUpFlow(t, bringingUpBranches, present(nil))
+		require.NoError(t, f.step("ci-drift-target", "-env", "stg"))
+		assert.Equal(t, "sha="+deploySHA+"\npromoted-stg-identity=true\npromoted-stg-workload=false\n", output(t, f))
+		assert.Equal(t, []string{stepGitLsRemote, stepGitFetch, stepGitRevParse, stepGitCatFile}, stepsOf(t, f.k))
+		assert.Equal(t, "refs/heads/staging\n", readKnob(t, f.k, stepGitFetch+".stdin"))
+		assert.Equal(t, deploySHA+":"+cientry.Makefile+"\n", readKnob(t, f.k, stepGitCatFile+".stdin"))
+	})
+
+	for name, c := range map[string]struct {
+		knobs map[string]string
+		err   error
+		steps []string
+	}{
+		"一覧に在ったブランチの fetch が落ちる": {present(map[string]string{stepGitFetch + ".rc": "128"}), errDriftTarget, []string{stepGitLsRemote, stepGitFetch}},
+		"一覧の読み取りがシグナルで終わる":       {map[string]string{stepGitLsRemote + ".out": headsOf("admin"), stepGitLsRemote + ".signal": ""}, toolrun.ErrTool, []string{stepGitLsRemote}},
+		"手元の commit の読み取りがシグナルで終わる": {map[string]string{
+			stepGitLsRemote + ".out": headsOf("admin"), stepGitHead + ".out": commitSHA + "\n", stepGitHead + ".signal": "",
+		}, toolrun.ErrTool, []string{stepGitLsRemote, stepGitHead}},
+	} {
+		t.Run(name+"なら、昇格の前とは読まず、何も書かずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			f := newBringingUpFlow(t, bringingUpBranches, c.knobs)
+			require.ErrorIs(t, f.step("ci-drift-target", "-env", "stg"), c.err)
+			assert.Empty(t, output(t, f))
+			assert.Equal(t, c.steps, stepsOf(t, f.k))
+		})
+	}
+
+	// ls-remote の偽物は、env のブランチの無い一覧を返す。印の無い env がそれを読めば成功してしまう。
+	absent := map[string]string{stepGitLsRemote + ".out": headsOf("release/v1.0.0"), stepGitHead + ".out": commitSHA + "\n", stepGitFetch + ".rc": "128"}
+	unmarked := strings.Replace(bringingUpBranches, `,"bringing_up":true`, "", 1)
+	for env, branches := range map[string]string{"dev": bringingUpBranches, "stg": unmarked, "admin": unmarked} {
+		t.Run("印の無い "+env+" のブランチが無ければ、承認者の名指しが在っても、一覧を読まずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			f := newBringingUpFlow(t, branches, absent)
+			writeRepo(t, f.d.root, map[string]string{".github/settings/environments.json": `[{"name":"` + env + `-apply","bringing_up_reviewers":["repository-owner"]}]`})
+			require.ErrorIs(t, f.step("ci-drift-target", "-env", env), errDriftTarget)
+			assert.Empty(t, output(t, f))
+			assert.Equal(t, []string{stepGitFetch}, stepsOf(t, f.k))
+		})
+	}
+
+	t.Run("立ち上げ中の env の両方の root の job が skip されても、ほかの env の drift を通知する", func(t *testing.T) {
+		t.Parallel()
+		target := newBringingUpFlow(t, bringingUpBranches, map[string]string{stepGitLsRemote + ".out": headsOf("admin"), stepGitHead + ".out": commitSHA + "\n"})
+		require.NoError(t, target.step("ci-drift-target", "-env", "stg"))
+		needs := okNeeds(cleanJob, driftJob("2", digestA))
+		needs["drift-target-stg"] = needsJob{Result: "success", Outputs: target.outputs()}
+		needs["drift-infra-code-gate-stg"] = needsJob{Result: "success"}
+		needs["drift-stg-identity"], needs["drift-stg-workload"] = needsJob{Result: "skipped"}, needsJob{Result: "skipped"}
+		f := reportFlow(t, needs, "[]")
+		writeRepo(t, f.d.root, map[string]string{cientry.Makefile: driftMakefile("admin-identity", "admin-workload", "stg-identity", "stg-workload")})
+		require.NoError(t, f.report())
+		assert.Equal(t, "drift", f.outputs()["notify"])
+		assert.Equal(t, "- admin-identity: 0 件\n- admin-workload: 2 件", f.outputs()["details"])
+	})
+
+	t.Run("立ち上げ中の env が昇格の前に戻り、ほかの env がすべて clean なら、解消を通知し、issue を閉じるのは通知の後にする", func(t *testing.T) {
+		t.Parallel()
+		needs := okNeeds(cleanJob, cleanJob)
+		needs["drift-target-stg"] = needsJob{Result: "success", Outputs: map[string]string{"sha": commitSHA, "promoted-stg-identity": "false", "promoted-stg-workload": "false"}}
+		needs["drift-infra-code-gate-stg"] = needsJob{Result: "success"}
+		needs["drift-stg-identity"], needs["drift-stg-workload"] = needsJob{Result: "skipped"}, needsJob{Result: "skipped"}
+		f := reportFlow(t, needs, issuesJSON(t, reportIssue(t, "<!-- drift-digest: "+digestA+" -->")))
+		writeRepo(t, f.d.root, map[string]string{cientry.Makefile: driftMakefile("admin-identity", "admin-workload", "stg-identity", "stg-workload")})
+		require.NoError(t, f.report())
+		assert.Equal(t, "keep", f.outputs()["state"])
+		assert.Equal(t, "drift", f.outputs()["notify"])
+		assert.Equal(t, "close", f.outputs()["mark-state"])
+		assert.Contains(t, f.outputs()["headline"], "解消")
+	})
+
+	t.Run("admin に印を付けた宣言は、git を起動せずに失敗する", func(t *testing.T) {
+		t.Parallel()
+		f := newDriftFlow(t, absent)
+		writeRepo(t, f.d.root, map[string]string{branchdecl.File: strings.Replace(branchesOK, `"env":"admin",`, `"env":"admin","bringing_up":true,`, 1)})
+		require.ErrorIs(t, f.step("ci-drift-target", "-env", "admin"), errDriftTarget)
+		assert.Empty(t, f.calls())
+	})
+}
+
+func Test_driftTreeOf(t *testing.T) {
+	t.Parallel()
+	marked := branchdecl.DeployBranch{Branch: "staging", Env: "stg", BringingUp: true}
+
+	treeOf := func(t *testing.T, knobs map[string]string) (driftTree, []string, error) {
+		t.Helper()
+		f := newDriftFlow(t, knobs)
+		tree, err := driftTreeOf(f.d, f.d.environ, marked)
+		return tree, stepsOf(t, f.k), err
+	}
+
+	t.Run("一覧を読み切ってブランチが無ければ、手元の commit で、入口を持たない", func(t *testing.T) {
+		t.Parallel()
+		tree, _, err := treeOf(t, map[string]string{stepGitLsRemote + ".out": headsOf("admin"), stepGitHead + ".out": commitSHA + "\n"})
+		require.NoError(t, err)
+		assert.Equal(t, commitSHA, tree.sha)
+		assert.Empty(t, tree.entries)
+	})
+
+	for name, knobs := range map[string]map[string]string{
+		"一覧の読み取りが落ちる":        {stepGitLsRemote + ".out": headsOf("admin"), stepGitLsRemote + ".rc": "128"},
+		"一覧が空":               {stepGitLsRemote + ".out": ""},
+		"一覧が行の途中で切れている":      {stepGitLsRemote + ".out": headsOf("admin") + deploySHA + "\trefs/heads/stag"},
+		"一覧に読めない行が在る":        {stepGitLsRemote + ".out": headsOf("admin") + "warning: x\n"},
+		"一覧に同じブランチの行が2つ在る":   {stepGitLsRemote + ".out": headsOf("admin", "admin")},
+		"対象のブランチの後に読めない行が在る": {stepGitLsRemote + ".out": headsOf("staging") + "warning: x\n"},
+		"対象のブランチの行が2つ在る":     {stepGitLsRemote + ".out": headsOf("staging", "staging")},
+	} {
+		t.Run(name+"なら、git をほかに起動せずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			knobs[stepGitHead+".out"] = commitSHA + "\n"
+			_, steps, err := treeOf(t, knobs)
+			require.ErrorIs(t, err, errDriftTarget)
+			assert.Equal(t, []string{stepGitLsRemote}, steps)
+		})
+	}
+
+	t.Run("手元の commit を読めなければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := treeOf(t, map[string]string{stepGitLsRemote + ".out": headsOf("admin"), stepGitHead + ".out": "HEAD\n"})
+		require.ErrorIs(t, err, errDriftTarget)
+	})
+}
+
+func Test_originHeads(t *testing.T) {
+	t.Parallel()
+
+	t.Run("名前ごとの先頭を返す", func(t *testing.T) {
+		t.Parallel()
+		f := newDriftFlow(t, map[string]string{stepGitLsRemote + ".out": headsOf("admin", "staging")})
+		got, err := originHeads(f.d, f.d.environ)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"admin": deploySHA, "staging": deploySHA}, got)
+	})
+
+	t.Run("シグナルで終わっても、stdout と stderr の文をどこにも出さない", func(t *testing.T) {
+		t.Parallel()
+		f := newDriftFlow(t, map[string]string{
+			stepGitLsRemote + ".out": "stdout-text\n", stepGitLsRemote + ".stderr": "stderr-text\n", stepGitLsRemote + ".signal": "",
+		})
+		var stderr bytes.Buffer
+		f.d.stderr = &stderr
+		_, err := originHeads(f.d, f.d.environ)
+		require.ErrorIs(t, err, toolrun.ErrTool)
+		assert.NotContains(t, err.Error(), "stdout-text")
+		assert.NotContains(t, err.Error(), "stderr-text")
+		assert.Empty(t, stderr.String())
+	})
+
+	for name, knobs := range map[string]map[string]string{
+		"読めない行が在る": {stepGitLsRemote + ".out": headsOf("admin") + "remote: free-text\n"},
+		"0 以外で終わる": {stepGitLsRemote + ".out": "remote: free-text\n", stepGitLsRemote + ".rc": "128"},
+	} {
+		t.Run(name+"なら、stdout と stderr の文をどこにも出さずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			knobs[stepGitLsRemote+".stderr"] = "remote: free-text\n"
+			f := newDriftFlow(t, knobs)
+			var stderr bytes.Buffer
+			f.d.stderr = &stderr
+			_, err := originHeads(f.d, f.d.environ)
+			require.ErrorIs(t, err, errDriftTarget)
+			assert.NotContains(t, err.Error(), "free-text")
+			assert.Empty(t, stderr.String())
+		})
+	}
+}
+
+func Test_deployedTree(t *testing.T) {
+	t.Parallel()
+	makefile := driftMakefile("admin-identity")
+	admin := branchdecl.DeployBranch{Branch: "admin", Env: "admin"}
+	knobs := func(failed string) map[string]string {
+		k := map[string]string{
+			stepGitRevParse + ".out": deploySHA + "\n",
+			stepGitCatFile + ".out":  deploySHA + " blob " + strconv.Itoa(len(makefile)) + "\n" + makefile + "\n",
+		}
+		if failed != "" {
+			k[failed+".rc"] = "128"
+		}
+		return k
+	}
+
+	t.Run("デプロイブランチの先頭の commit と、その木の入口を返す", func(t *testing.T) {
+		t.Parallel()
+		f := newDriftFlow(t, knobs(""))
+		tree, err := deployedTree(f.d, f.d.environ, admin)
+		require.NoError(t, err)
+		assert.Equal(t, deploySHA, tree.sha)
+		require.Len(t, tree.entries, 1)
+		assert.Equal(t, "ci-drift-admin-identity", tree.entries[0].Target)
+		assert.Equal(t, "refs/heads/admin\n", readKnob(t, f.k, stepGitFetch+".stdin"))
+	})
+
+	order := []string{stepGitFetch, stepGitRevParse, stepGitCatFile}
+	for i, step := range order {
+		t.Run(step+" が 0 以外で終われば、正しい形の出力が在っても、そこで止まって失敗する", func(t *testing.T) {
+			t.Parallel()
+			f := newDriftFlow(t, knobs(step))
+			_, err := deployedTree(f.d, f.d.environ, admin)
+			require.ErrorIs(t, err, errDriftTarget)
+			assert.Equal(t, order[:i+1], stepsOf(t, f.k))
+		})
+	}
+}
+
+func Test_gitCommit(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		knobs map[string]string
+		want  string
+	}{
+		"commit の SHA を返す":      {map[string]string{stepGitHead + ".out": commitSHA + "\n"}, commitSHA},
+		"39桁の SHA は失敗する":        {map[string]string{stepGitHead + ".out": commitSHA[:39] + "\n"}, ""},
+		"40桁でも16進数でなければ失敗する":    {map[string]string{stepGitHead + ".out": commitSHA[:39] + "g\n"}, ""},
+		"41桁の16進数は失敗する":         {map[string]string{stepGitHead + ".out": commitSHA + "0\n"}, ""},
+		"SHA でない出力は失敗する":        {map[string]string{stepGitHead + ".out": "HEAD\n"}, ""},
+		"0 以外で終われば、出力が在っても失敗する": {map[string]string{stepGitHead + ".out": commitSHA + "\n", stepGitHead + ".rc": "128"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newDriftFlow(t, c.knobs)
+			got, err := gitCommit(f.d, f.d.environ, stepGitHead)
+			assert.Equal(t, c.want, got)
+			if c.want == "" {
+				require.ErrorIs(t, err, errDriftTarget)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 func Test_ciDriftLockStep(t *testing.T) {
 	t.Parallel()
 
@@ -627,6 +917,59 @@ func Test_ciRunDrift(t *testing.T) {
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 
+		t.Run("マスクで同じ表示になる別インスタンスの追加で件数と digest が変わる", func(t *testing.T) {
+			t.Parallel()
+			const a = `aws_organizations_policy.this[\"private-first\"]`
+			const b = `aws_organizations_policy.this[\"private-second\"]`
+			delta := func(address string) string {
+				return drifted(address, "aws_organizations_policy", `"update"`, `{}`, `{}`)
+			}
+			state := func(t *testing.T, drifts string) ciState {
+				t.Helper()
+				s := ciState{JSON: jsonFile(t, driftPlan(change(a, `"update"`), drifts)), Changes: []string{"update masked"}}
+				require.NoError(t, ciRunDrift(&s, d(t)))
+				return s
+			}
+			gone := func(address string) string {
+				return drifted(address, "aws_organizations_policy", `"delete"`, `{}`, `null`)
+			}
+			made := func(address string) string {
+				return drifted(address, "aws_organizations_policy", `"create"`, `null`, `{}`)
+			}
+			same, moved := state(t, gone(a)+","+made(b)), state(t, made(a)+","+gone(b))
+			assert.Len(t, same.Drift, 3)
+			assert.ElementsMatch(t, same.Drift, moved.Drift, "公開の行は同じ")
+			assert.Equal(t, 2, same.Count)
+			assert.Equal(t, 2, moved.Count)
+			assert.NotEqual(t, same.Digest, moved.Digest, "操作の所属だけの違い")
+
+			one := state(t, delta(a))
+			two := state(t, delta(a)+","+delta(b))
+			assert.Equal(t, 1, one.Count)
+			assert.Equal(t, 2, two.Count)
+			assert.NotEqual(t, one.Digest, two.Digest)
+			assert.NotContains(t, driftList(two.Drift), "private-")
+			saved, err := json.Marshal(two)
+			require.NoError(t, err)
+
+			f := newDriftFlow(t, nil)
+			two.Mode, two.Done, two.Root = ciModeDrift, driftRequired, "admin-identity"
+			_, finishErr := ciFinishDrift(two, f.d)
+			require.ErrorIs(t, finishErr, errDriftFound)
+			report := decideReport([]rootOutcome{{root: two.Root, kind: outcomeDrift, digest: two.Digest, count: two.Count}}, nil)
+			require.NotEmpty(t, report.Body)
+			require.NotEmpty(t, report.MarkBody)
+			for name, text := range map[string]string{
+				"保存する state":    string(saved),
+				"GITHUB_OUTPUT": readKnob(t, filepath.Dir(f.output), filepath.Base(f.output)),
+				"job summary":   readKnob(t, filepath.Dir(f.summary), filepath.Base(f.summary)),
+				"誤りの文":          finishErr.Error(),
+				"issue の本文":     report.Body + report.MarkBody + report.Details,
+			} {
+				assert.NotContains(t, text, "private-", name)
+			}
+		})
+
 		t.Run("output だけが変わる plan も drift にする", func(t *testing.T) {
 			t.Parallel()
 			s := ciState{JSON: jsonFile(t, driftPlan(change("a.b", `"no-op"`), "")), PlanChanged: true}
@@ -702,7 +1045,8 @@ func Test_driftItems(t *testing.T) {
 		t.Helper()
 		got, err := driftItems([]byte(driftPlan("", strings.Join(drift, ","))), owned)
 		require.NoError(t, err)
-		return got
+		public, _, _ := summarizeDrift(got)
+		return public
 	}
 
 	t.Run("正常系", func(t *testing.T) {
@@ -789,7 +1133,8 @@ func Test_driftItems(t *testing.T) {
 			t.Helper()
 			got, err := driftItems([]byte(in), owned)
 			require.NoError(t, err)
-			return got
+			public, _, _ := summarizeDrift(got)
+			return public
 		}
 		inlineDrift := roleDrift(hbModule, roleState("r", oldInline, `[]`), roleState("r", newInline, `[]`))
 		left := func(attrs ...string) []driftItem {
@@ -984,6 +1329,57 @@ func Test_changedAttrs(t *testing.T) {
 	})
 }
 
+func Test_summarizeDrift(t *testing.T) {
+	t.Parallel()
+	item := driftItem{Op: "update", Address: "masked"}
+	a := driftObservation{subject: "first", item: item}
+	b := driftObservation{subject: "second", item: item}
+	items, shared, count := summarizeDrift([]driftObservation{a, a, b})
+	assert.Equal(t, []driftItem{item, item}, items)
+	assert.Empty(t, shared, "伏せた address が重ならない")
+	assert.Equal(t, 2, count)
+
+	const (
+		first  = `aws_x.y["private-a"]`
+		second = `aws_x.y["private-b"]`
+		renam  = `aws_x.y["private-c"]`
+		public = "aws_x.y[<伏せた key>]"
+	)
+	obs := func(subject, op, address string) driftObservation {
+		return driftObservation{subject: subject, item: driftItem{Op: op, Address: address}}
+	}
+	digest := func(o ...driftObservation) string {
+		items, shared, _ := summarizeDrift(o)
+		assert.NotContains(t, strings.Join(shared, "\n"), "private-")
+		return itemsDigest(items, shared)
+	}
+	moved := "aws_x.old -> " + public
+	for name, pair := range map[string][2]string{
+		"1つの resource の2つの操作が、2つに分かれる": {
+			digest(obs(first, "delete", public), obs(first, "create", public), obs(second, "read", public)),
+			digest(obs(first, "delete", public), obs(second, "create", public), obs(second, "read", public)),
+		},
+		"操作の組が入れ替わる": {
+			digest(obs(first, "x", public), obs(first, "y", public), obs(second, "z", public)),
+			digest(obs(first, "x", public), obs(second, "y", public), obs(second, "z", public)),
+		},
+		"重なりが無い集合から、2つに分かれる": {
+			digest(obs(first, "delete", public), obs(first, "create", public)),
+			digest(obs(first, "delete", public), obs(second, "create", public)),
+		},
+		"move した resource の更新が、別の resource へ移る": {
+			digest(obs(first, "move", moved), obs(first, "update", public)),
+			digest(obs(first, "move", moved), obs(second, "update", public)),
+		},
+	} {
+		assert.NotEqual(t, pair[0], pair[1], name)
+	}
+	base := digest(obs(first, "x", public), obs(first, "y", public), obs(second, "z", public))
+	assert.Equal(t, base, digest(obs(second, "z", public), obs(first, "y", public), obs(first, "x", public)), "順に依らない")
+	assert.Equal(t, base, digest(obs(first, "x", public), obs(first, "x", public), obs(first, "y", public), obs(second, "z", public)), "同じ観測の重なりに依らない")
+	assert.Equal(t, base, digest(obs(renam, "x", public), obs(renam, "y", public), obs(second, "z", public)), "非公開の key の名前に依らない")
+}
+
 func Test_itemsDigest(t *testing.T) {
 	t.Parallel()
 
@@ -995,20 +1391,29 @@ func Test_itemsDigest(t *testing.T) {
 
 		t.Run("集合が同じなら順に依らず同じ値", func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, itemsDigest([]driftItem{a, b}), itemsDigest([]driftItem{b, a}))
-			assert.Equal(t, itemsDigest([]driftItem{a, b}), itemsDigest([]driftItem{a, b, a}))
+			assert.Equal(t, itemsDigest([]driftItem{a, b}, nil), itemsDigest([]driftItem{b, a}, nil))
+			assert.NotEqual(t, itemsDigest([]driftItem{a, b}, nil), itemsDigest([]driftItem{a, b, a}, nil))
 		})
 
 		t.Run("属性が変われば違う値", func(t *testing.T) {
 			t.Parallel()
 			c := a
 			c.Attrs = []string{"y"}
-			assert.NotEqual(t, itemsDigest([]driftItem{a}), itemsDigest([]driftItem{c}))
+			assert.NotEqual(t, itemsDigest([]driftItem{a}, nil), itemsDigest([]driftItem{c}, nil))
+		})
+
+		t.Run("重なりが無ければ、公開の行だけの値", func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, "e92441d5a59c8de1c07e00e956bac3ae2333edede90ce4c6536084e5f3e0ac30", itemsDigest([]driftItem{a}, nil))
+			assert.Equal(t, "90a83a19f74b959d5891cda7bc0f49bb057cf5d3014359bf6c6891a3cbaa8fe3", itemsDigest([]driftItem{a, b}, nil))
+			assert.Equal(t, "3e94fe096d76e6c33168bc649f974891d8eed22cd32c216d772d16e81e4ee136",
+				itemsDigest([]driftItem{{Op: "output", Address: "（root の output）"}}, nil))
+			assert.NotEqual(t, itemsDigest([]driftItem{a, b}, nil), itemsDigest([]driftItem{a, b}, []string{"x"}))
 		})
 
 		t.Run("項目が無ければ空", func(t *testing.T) {
 			t.Parallel()
-			assert.Empty(t, itemsDigest(nil))
+			assert.Empty(t, itemsDigest(nil, nil))
 		})
 	})
 }
@@ -1600,6 +2005,13 @@ func Test_decideReport(t *testing.T) {
 			t.Parallel()
 			r := decideReport([]rootOutcome{clean, {root: "admin-workload", kind: outcomeUnpromoted}}, nil)
 			assert.Equal(t, driftReport{State: "close", Notify: "none"}, r)
+		})
+
+		t.Run("昇格の前の root が在っても、ほかの root の drift を報告する", func(t *testing.T) {
+			t.Parallel()
+			r := decideReport([]rootOutcome{{root: "stg-identity", kind: outcomeUnpromoted}, {root: "stg-workload", kind: outcomeUnpromoted}, drift}, nil)
+			assert.Equal(t, decideReport([]rootOutcome{drift}, nil), r)
+			assert.Equal(t, "drift", r.Notify)
 		})
 
 		t.Run("drift の root が2つあるとき、並びを入れ替えても印は同じ", func(t *testing.T) {

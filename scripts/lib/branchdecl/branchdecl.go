@@ -88,6 +88,22 @@ type DeployBranch struct {
 	// After は、このブランチへの昇格の前に、同じ head を先頭に運び apply を成功させているべき先行のデプロイブランチ。
 	// どれか1つが満たせばよい。release_base の entry だけが持てる。
 	After []string `json:"after,omitempty"`
+	// BringingUp は、env を足している途中で、ブランチがまだ在るとは限らないことを表す（ADR-0603 決定50）。宣言に1つまでで、
+	// [AdminEnv] の entry は持てない。
+	BringingUp bool `json:"bringing_up,omitempty"`
+}
+
+// AdminEnv は、管理アカウントの env。ほかの env を足す構成要素を持つので、足している途中にはならない。
+const AdminEnv = "admin"
+
+// BringingUp は、bringing_up の印を持つデプロイブランチを返します。無ければ ok は false。
+func (b Branches) BringingUp() (DeployBranch, bool) {
+	for _, d := range b.Deploy {
+		if d.BringingUp {
+			return d, true
+		}
+	}
+	return DeployBranch{}, false
 }
 
 // ReleaseBase は、release_base の印を持つデプロイブランチを返します。[Validate] を通った宣言では必ず在る。
@@ -125,6 +141,15 @@ func ParseVersion(s string) (Version, bool) {
 		parts[i] = n
 	}
 	return Version{Major: parts[0], Minor: parts[1], Patch: parts[2]}, true
+}
+
+// ParseTag は、タグの名前 s を版として読みます。読んで書き戻した名前が s と違うもの（v01.2.3 など）は ok を false とする。
+func ParseTag(s string) (Version, bool) {
+	v, ok := ParseVersion(s)
+	if !ok || v.String() != s {
+		return Version{}, false
+	}
+	return v, true
 }
 
 // String は、[VersionForm] の形で版を返します。
@@ -245,9 +270,11 @@ var (
 	ErrEmpty = xerrors.New("宣言が1件もありません")
 )
 
+const bringingUpKey = "bringing_up"
+
 var branchKeys = map[string]bool{
 	"deploy": true, "lines": true, "line_version": true, "revert": true,
-	"branch": true, "env": true, "from": true, "release_base": true, "after": true,
+	"branch": true, "env": true, "from": true, "release_base": true, "after": true, bringingUpKey: true,
 	RoleRelease: true, RoleHotfix: true,
 }
 
@@ -257,7 +284,7 @@ func Read(path string) (Branches, error) {
 	if err := DecodeStrict(path, &b, branchKeys); err != nil {
 		return Branches{}, err
 	}
-	if err := rejectNullAfter(path); err != nil {
+	if err := rejectLooseValues(path); err != nil {
 		return Branches{}, err
 	}
 	if err := Validate(b); err != nil {
@@ -266,8 +293,9 @@ func Read(path string) (Branches, error) {
 	return b, nil
 }
 
-// encoding/json は after の null と省略を同じ nil にするため、明示的な null は別に検出します。
-func rejectNullAfter(path string) error {
+// rejectLooseValues は、after の null と、書かれた bringing_up の true でない値を拒みます。after の null と、bringing_up の null・false は、
+// 型に読んだ後では省略と区別できないので、JSON の値を直接確かめる。
+func rejectLooseValues(path string) error {
 	src, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return xerrors.Wrapf(err, "%s の読み取り", path)
@@ -286,12 +314,15 @@ func rejectNullAfter(path string) error {
 		if v, ok := d["after"]; ok && string(bytes.TrimSpace(v)) == "null" {
 			return xerrors.Wrapf(ErrDeclaration, "%s: deploy の after が null です。先行を持たないなら after を書かないでください", path)
 		}
+		if v, ok := d[bringingUpKey]; ok && string(bytes.TrimSpace(v)) != "true" {
+			return xerrors.Wrapf(ErrDeclaration, "%s: deploy の %s が %s です。書けるのは true だけです。足し終えたら、鍵ごと消してください", path, bringingUpKey, bytes.TrimSpace(v))
+		}
 	}
 	return nil
 }
 
 // Validate は、固定名と接頭辞の形と重複、線の役割が揃っていること、版の形、release_base の印がちょうど1つで
-// あること、デプロイブランチの env と from、revert の接頭辞の有無と、それが lines と重ならないことを
+// あること、bringing_up の印が1つまでであること、デプロイブランチの env と from、revert の接頭辞の有無と、それが lines と重ならないことを
 // 確かめます。
 func Validate(b Branches) error {
 	if len(b.Deploy) == 0 && b.Lines == (Lines{}) {
@@ -308,6 +339,9 @@ func Validate(b Branches) error {
 		return err
 	}
 	if err := validateAfter(b); err != nil {
+		return err
+	}
+	if err := validateBringingUp(b); err != nil {
 		return err
 	}
 	return validateRevert(b)
@@ -351,6 +385,23 @@ func validateDeployBranches(b Branches, seen map[string]bool) error {
 	}
 	if bases != 1 {
 		return xerrors.Wrapf(ErrDeclaration, "release_base の印を持つ deploy の entry が %d 件あります（ちょうど1件）", bases)
+	}
+	return nil
+}
+
+// validateBringingUp は、bringing_up の印が1つまでで、admin でない env を持つ entry に付くことを確かめます（ADR-0603 決定50）。
+func validateBringingUp(b Branches) error {
+	marked := ""
+	for _, d := range b.Deploy {
+		switch {
+		case !d.BringingUp:
+			continue
+		case d.Env == "" || d.Env == AdminEnv:
+			return xerrors.Wrapf(ErrDeclaration, "deploy の branch %q（env %q）は %s を持てません", d.Branch, d.Env, bringingUpKey)
+		case marked != "":
+			return xerrors.Wrapf(ErrDeclaration, "deploy の branch %q と %q が、どちらも %s を持ちます（1つまで）", marked, d.Branch, bringingUpKey)
+		}
+		marked = d.Branch
 	}
 	return nil
 }

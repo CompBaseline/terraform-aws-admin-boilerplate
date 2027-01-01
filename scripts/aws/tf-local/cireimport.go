@@ -30,7 +30,8 @@ import (
 //	ログへ流さない（ADR-0602 決定13）。
 //
 // 管理アカウントの identity root（identityRecoveryRoot）では、同じ4つの段が、回復の対象として宣言された taint を外す
-// （identity_recovery.go）。
+// （identity_recovery.go）。security の workload root（trailRecoveryRoot）で組織の trail が taint されていれば、同じ4つの段が
+// trail の taint だけを外す（trail_recovery.go）。
 
 const (
 	ciModeReimport = "reimport"
@@ -116,7 +117,7 @@ func bpaCLIArgs(values ...string) string {
 }
 
 // bpaTerraform は、root で terraform の段を起動して stdout を返します。extra は環境に足す値（TF_CLI_ARGS_<サブコマンド>）。
-// stderr は公開のログへ出さず、ランナーの中の全文（s.Out）にだけ足す（ADR-0602 決定13）。
+// stderr は公開のログへ出さず、ランナーの中の全文（s.Out）にだけ足す（ADR-0602 決定13）。非ゼロで終わったときも stdout を返す。
 func bpaTerraform(d deps, s ciState, step string, extra ...string) ([]byte, error) {
 	var out, errOut bytes.Buffer
 	cmd := d.tool(context.Background(), s.Dir, localEnv(d.environ, s.Profile, append([]string{"AWS_REGION=" + s.Region}, extra...)...), step)
@@ -129,7 +130,7 @@ func bpaTerraform(d deps, s ciState, step string, extra ...string) ([]byte, erro
 		return nil, xerrors.Wrap(err, step)
 	}
 	if code != 0 {
-		return nil, xerrors.Wrapf(errBPATerraform, "%s: exit status %d", step, code)
+		return out.Bytes(), xerrors.Wrapf(errBPATerraform, "%s: exit status %d", step, code)
 	}
 
 	return out.Bytes(), nil
@@ -369,7 +370,7 @@ func ciReimportTargetsStep(args []string, d deps, stdout io.Writer) (string, err
 	s.Done = slices.DeleteFunc(s.Done, func(stage string) bool {
 		return stage == stageReimportTargets || stage == stageReimportCheck || stage == stageReimportImport
 	})
-	s.BPARegions, s.IdentityTargets = nil, nil
+	s.BPARegions, s.IdentityTargets, s.TrailTarget = nil, nil, nil
 	if err := s.save(statePath); err != nil {
 		return "", err
 	}
@@ -402,6 +403,19 @@ func ciReimportTargetsStep(args []string, d deps, stdout io.Writer) (string, err
 	regions, err := bpaTaintedRegions(values)
 	if err != nil {
 		return "", err
+	}
+	if s.Root == trailRecoveryRoot {
+		if s.TrailTarget, err = trailReadTarget(s, declPath, values); err != nil {
+			return "", err
+		}
+	}
+	if s.TrailTarget != nil {
+		s.done(stageReimportTargets)
+		if len(regions) > 0 {
+			return fmt.Sprintf("✅ %sが taint されています。この起動では trail だけを扱います。VPC Block Public Access の %d region は、もう一度起動して取り込み直してください", trailLabel, len(regions)), s.save(statePath)
+		}
+
+		return "✅ " + trailLabel + "が taint されています", s.save(statePath)
 	}
 	for _, r := range regions {
 		if _, err := fmt.Fprintf(stdout, "%s: taint されています\n", r); err != nil {
@@ -447,6 +461,14 @@ func ciReimportCheckStep(args []string, d deps, stdout io.Writer) (string, error
 
 		return fmt.Sprintf("✅ %d 件は、state に記録された同じ実体が AWS に在り、作成を終えています。state の taint だけを外します", len(s.IdentityTargets)), s.save(statePath)
 	}
+	if s.TrailTarget != nil {
+		if err := trailCheckTarget(d, s, stdout); err != nil {
+			return "", err
+		}
+		s.done(stageReimportCheck)
+
+		return "✅ state に記録された同じ trail が AWS に在り、記録しています。state の taint だけを外します", s.save(statePath)
+	}
 	if err := bpaCheckRegions(d, s, s.BPARegions, stdout); err != nil {
 		return "", err
 	}
@@ -489,6 +511,14 @@ func ciReimportImportStep(args []string, d deps, stdout io.Writer) (string, erro
 
 		return "✅ state の taint を外しました", s.save(statePath)
 	}
+	if s.TrailTarget != nil {
+		if err := trailUntaint(d, s, declPath, stdout); err != nil {
+			return "", err
+		}
+		s.done(stageReimportImport)
+
+		return "✅ state の taint を外しました", s.save(statePath)
+	}
 	if len(s.BPARegions) > 0 {
 		if err := bpaImportRegions(d, s, s.BPARegions, stdout); err != nil {
 			return "", err
@@ -524,6 +554,13 @@ func ciReimportShowStep(args []string, d deps, stdout io.Writer) (string, error)
 		}
 
 		return "✅ taint は外れ、確かめた実体を指しています。plan-admin-identity で置換が消えたことを確かめてください（docs/setup/organization-baseline.md 3.3、docs/setup/member-bootstrap.md 3.2）", nil
+	}
+	if s.TrailTarget != nil {
+		if err := trailVerify(d, s, stdout); err != nil {
+			return "", err
+		}
+
+		return "✅ trail の taint は外れ、plan は trail を作り直しません。apply を走らせ直す前に、usecases/security-tooling/README.md の失敗の表のとおり残りの変更を確かめてください", nil
 	}
 	if len(s.BPARegions) == 0 {
 		return "✅ 取り込み直した対象はありません", nil

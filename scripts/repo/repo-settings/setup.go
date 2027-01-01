@@ -29,10 +29,7 @@ var (
 	errNoDeployBranch = xerrors.New("デプロイブランチがありません（make setup-deploy-branch-create で作ってください）")
 )
 
-var (
-	labelColor = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
-	objectSHA  = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
-)
+var labelColor = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
 
 // labelDecl は labels.json の1件です。
 type labelDecl struct {
@@ -238,46 +235,6 @@ func enableWorkflows(ctx context.Context, c githubClient, repo string, out io.Wr
 		return nil
 	}
 	fmt.Fprintf(out, "✅ ワークフローを %d 件有効化しました。\n", enabled)
-
-	return nil
-}
-
-// createDeployBranch は、env のデプロイブランチを、デフォルトブランチの先頭から作ります。既に在れば GitHub が
-// 拒むので、上書きしません。
-func createDeployBranch(ctx context.Context, root string, c githubClient, repo, env string, out io.Writer) error {
-	b, err := readBranches(root)
-	if err != nil {
-		return err
-	}
-	d, ok := b.DeployForEnv(env)
-	if !ok {
-		return xerrors.Wrapf(errNoDeployEnv, "%q", env)
-	}
-	var meta struct {
-		DefaultBranch string `json:"default_branch"`
-	}
-	if err := c.do(ctx, http.MethodGet, reposPrefix+repo, nil, &meta); err != nil {
-		return err
-	}
-	if meta.DefaultBranch == "" {
-		return xerrors.Wrapf(errUnexpectedResponse, "%s に default_branch がありません", repo)
-	}
-	var ref struct {
-		Object struct {
-			SHA string `json:"sha"`
-		} `json:"object"`
-	}
-	if err := c.do(ctx, http.MethodGet, reposPrefix+repo+"/git/ref/heads/"+escapeSegments(meta.DefaultBranch), nil, &ref); err != nil {
-		return err
-	}
-	if !objectSHA.MatchString(ref.Object.SHA) {
-		return xerrors.Wrapf(errUnexpectedResponse, "%s の先頭の sha %q", meta.DefaultBranch, ref.Object.SHA)
-	}
-	body := map[string]string{"ref": "refs/heads/" + d.Branch, "sha": ref.Object.SHA}
-	if err := c.do(ctx, http.MethodPost, reposPrefix+repo+"/git/refs", body, nil); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "✅ %s を %s の先頭 %s から作りました\n", d.Branch, meta.DefaultBranch, ref.Object.SHA)
 
 	return nil
 }

@@ -555,7 +555,7 @@ test_violation_confining_not_resource_bucket if {
 	fixture.has("[PLAN-SBW-03]", messages_with(replace(valid_statements, 6, s)))
 }
 
-# 段4 の実行者の例外を持つ文書は env の root にだけ現れ、Policy Test の入力には来ない。来たら落ちる。
+# 宣言した入力の範囲は、test_violation_executor_in_other_input が見る。
 test_violation_bootstrap_executor_shape if {
 	x := "arn:aws:iam::123456789012:user/tabp-bootstrap"
 	e4a := json.patch(other_than_kms, [{"op": "add", "path": "/Condition/ArnNotEquals", "value": {"aws:PrincipalArn": x}}])
@@ -1003,6 +1003,40 @@ test_pass_member_after_creation if {
 
 test_pass_member_creating if {
 	count(member_messages(member_creating(valid_statements, valid_key_statements), [creating_security])) == 0
+}
+
+# 作成の plan が免じるのは、決まらない本文だけ。
+with_body(address, policy, unknown) := [with_body_one(rc, address, policy, unknown) | some rc in member_creating(valid_statements, valid_key_statements)]
+
+with_body_one(rc, address, policy, unknown) := json.patch(rc, [
+	{"op": "replace", "path": "/change/after", "value": {"policy": policy}},
+	{"op": "replace", "path": "/change/after_unknown", "value": {"policy": unknown}},
+]) if rc.address == address
+
+with_body_one(rc, address, _, _) := rc if rc.address != address
+
+creating_bucket_policy := "module.sm.module.s3.aws_s3_bucket_policy.this"
+
+creating_plan_policy := "module.dm.aws_iam_role_policy.this[\"plan\"]"
+
+test_violation_creating_with_a_determined_unreadable_bucket_policy if {
+	every policy in ["{", "", null] {
+		msgs := member_messages(with_body(creating_bucket_policy, policy, false), [creating_security])
+		fixture.has("[PLAN-SBW-00] admin-identity の instance security: state Bucket の Bucket Policy \"module.sm.module.s3.aws_s3_bucket_policy.this\" の本文が決まっているのに、JSON の文書として読めません", msgs)
+	}
+}
+
+test_violation_creating_with_a_determined_unreadable_iam_policy if {
+	every policy in ["{", "", null] {
+		msgs := member_messages(with_body(creating_plan_policy, policy, false), [creating_security])
+		fixture.has("[PLAN-SBW-10] admin-identity の instance security: input/admin-identity.json: plan_role の IAM の policy module.dm.aws_iam_role_policy.this[\"plan\"] が plan で決まらないか、JSON の文書として読めません", msgs)
+	}
+}
+
+test_pass_creating_with_undetermined_policies if {
+	every address in [creating_bucket_policy, creating_plan_policy] {
+		count(member_messages(with_body(address, null, true), [creating_security])) == 0
+	}
 }
 
 # 正規の instance の fixture は root の名前のファイルに無いので、メンバーの宣言は求めない。
@@ -1587,6 +1621,7 @@ test_violation_state_key_arn_without_region if {
 	fixture.has("[PLAN-SBW-10] state の鍵 module.s.module.kms.aws_kms_key.this の ARN \"arn:aws:s3:ap-northeast-1:123456789012:key/x\" から region を読めず", messages_for(s3_arn, decl))
 	count({m | some m in messages_for(input_with(valid_statements, valid_key_statements), decl); contains(m, "region を読めず")}) == 0
 }
+# sample:begin
 
 # 管理から外す旧の出力の鍵の独立の Key Policy の forget は、変更の前の文書を現役の付与として読まない。
 retired_policy_forget := {"address": "module.s.module.output_kms.aws_kms_key_policy.this", "type": "aws_kms_key_policy", "change": {"actions": ["forget"], "before": {"policy": json.marshal({"Statement": [read_write(u, [sprintf("%s/apply/*", [pb])])]})}, "after": null, "after_unknown": {}}}
@@ -1595,3 +1630,4 @@ test_pass_retired_output_key_policy_forget if {
 	inp := json.patch(input_with(valid_statements, valid_key_statements), [{"op": "add", "path": "/1/contents/resource_changes/-", "value": retired_policy_forget}])
 	count(messages_for(inp, decl)) == 0
 }
+# sample:end

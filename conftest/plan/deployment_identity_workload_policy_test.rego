@@ -1991,9 +1991,25 @@ test_violation_audit_bucket_region_any_action if {
 # state の鍵から provider の region が決まらなければ落ちる。
 test_violation_provider_region_undetermined if {
 	rcs := array.concat(without(valid_world, apply_address), [apply_rc(array.concat(bootstrap_denies, apply_only))])
-	fixture.has("[PLAN-AWP-06] apply と plan の role の inline policy の state の鍵（ReadStateKey・DenyStateAndOutputKeyChange）から、provider の region が1つに決まりません（候補 []）", messages_for(rcs, decl))
-	two := array.concat(valid_apply, [{"Sid": "DenyStateAndOutputKeyChange", "Effect": "Allow", "Action": "kms:DescribeKey", "Resource": "arn:aws:kms:eu-west-1:123456789012:key/output"}])
-	fixture.has("[PLAN-AWP-06] apply と plan の role の inline policy の state の鍵（ReadStateKey・DenyStateAndOutputKeyChange）から、provider の region が1つに決まりません（候補 [\"ap-northeast-1\", \"eu-west-1\"]）", messages_for(array.concat(without(valid_world, apply_address), [apply_rc(two)]), decl))
+	fixture.has("[PLAN-AWP-06] apply と plan の role の inline policy の state の鍵（ReadStateKey）から、provider の region が1つに決まりません（候補 []）", messages_for(rcs, decl))
+	two := array.concat(valid_apply, [{"Sid": "ReadStateKey", "Effect": "Allow", "Action": "kms:DescribeKey", "Resource": "arn:aws:kms:eu-west-1:123456789012:key/output"}])
+	fixture.has("[PLAN-AWP-06] apply と plan の role の inline policy の state の鍵（ReadStateKey）から、provider の region が1つに決まりません（候補 [\"ap-northeast-1\", \"eu-west-1\"]）", messages_for(array.concat(without(valid_world, apply_address), [apply_rc(two)]), decl))
+}
+
+# region を決めるのは ReadStateKey の文だけで、ほかの Sid の文が名指す鍵は候補に数えない。
+test_provider_region_only_from_read_state_key if {
+	undetermined := "[PLAN-AWP-06] apply と plan の role の inline policy の state の鍵（ReadStateKey）から、provider の region が1つに決まりません（候補 []）"
+	sids := [
+		"DenyKeyChange",
+		"DenyStateAndOutputKeyChange", # sample:line
+	]
+	every sid in sids {
+		other := {"Sid": sid, "Effect": "Deny", "Action": "kms:ScheduleKeyDeletion", "Resource": "arn:aws:kms:eu-west-1:123456789012:key/state"}
+		without_read := array.concat(array.concat(bootstrap_denies, apply_only), [other])
+		fixture.has(undetermined, messages_for(array.concat(without(valid_world, apply_address), [apply_rc(without_read)]), decl))
+		beside := messages_for(array.concat(without(valid_world, apply_address), [apply_rc(array.concat(valid_apply, [other]))]), decl)
+		count([m | some m in beside; contains(m, "provider の region が1つに決まりません")]) == 0
+	}
 }
 
 # break-glass の ARN は統制の policy からだけ取る。plan の文が ManageBreakGlassRole と名乗っても、根拠にならない。

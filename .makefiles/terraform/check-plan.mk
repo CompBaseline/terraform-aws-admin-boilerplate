@@ -18,4 +18,4 @@ CHECK_PLAN_DATA = $(TF_GATES_DATA)/$(subst /,__,$(subst _,_u,$(patsubst $(TF_BAS
 check-plan-expected: tf-init
 	@mkdir -p "$(CHECK_PLAN_OUT)"
 	@TF_DATA_DIR="$(CHECK_PLAN_DATA)" $(TF) -chdir="$(CHECK_PLAN_ROOT)" test -filter=tests/imports.tftest.hcl -json -verbose > "$(CHECK_PLAN_OUT)/test.jsonl"; echo $$? > "$(CHECK_PLAN_OUT)/test.exit"
-	@$(call RUN_SCRIPT,aws/bootstrap-check,plan -mock -test-exit-file "$(CHECK_PLAN_REL)/test.exit" "$(CHECK_PLAN_REL)/test.jsonl")
+	@$(call RUN_SCRIPT,aws/bootstrap-check,plan -mock -test-exit-file "$(CHECK_PLAN_REL)/test.exit" -root "$(patsubst $(CURDIR)/%,%,$(abspath $(CHECK_PLAN_ROOT)))" "$(CHECK_PLAN_REL)/test.jsonl")

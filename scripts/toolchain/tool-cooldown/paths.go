@@ -8,7 +8,7 @@ import (
 
 // pathsCheck は、gate と audit を走らせる検査の、検査の宣言（checks.json）での名前です。paths が覆うべき理由は
 // checksdecl.CheckCoverage。
-const pathsCheck = "tool-cooldown"
+const pathsCheck = "cooldown"
 
 // pathsInputs は、gate と audit が読む入力です。道具の宣言（declarationPaths）とバイパス lockfile と、道具そのものを返す。
 var pathsInputs = slices.Concat(

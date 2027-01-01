@@ -135,59 +135,18 @@ func Test_run(t *testing.T) {
 			assert.Equal(t, "✅ sample-remove check: 印 4 個（2 ファイル）、manifest のパス 3 件、pin の action 2 件を確認しました\n", w.String())
 			assert.FileExists(t, filepath.Join(root, "scan.properties"))
 		})
-
-		t.Run("paths-apply は導いた paths を宣言へ書く", func(t *testing.T) {
-			t.Parallel()
-			root, list, p := fixturePlan(t)
-			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func([]string) []string { return []string{} }))
-			var w bytes.Buffer
-			require.NoError(t, run([]string{"paths-apply"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
-			assert.Equal(t, "✅ sample-remove paths-apply: "+checksdecl.File+" の "+removedtree.Verify.Check+"・"+removedtree.Rest.Check+" の paths と、"+removaltouch.File+" を書きました\n", w.String())
-			require.NoError(t, checkDerivedPaths(root, p))
-			require.NoError(t, checkScope(root, fixtureDomains, p))
-		})
-
-		t.Run("apply --dry-run は計画を書き、何も書き換えない", func(t *testing.T) {
-			t.Parallel()
-			root, list := fixtureTree(t)
-			var w bytes.Buffer
-			require.NoError(t, run([]string{"apply", "--dry-run"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
-			assert.Contains(t, w.String(), "消すパス（3 件）:")
-			assert.True(t, strings.HasSuffix(w.String(), "（--dry-run のため何も書き換えていません）\n"))
-			b, err := os.ReadFile(filepath.Join(root, "README.md"))
-			require.NoError(t, err)
-			assert.Contains(t, string(b), "sample:begin")
-			assert.FileExists(t, filepath.Join(root, "scan.properties"))
-		})
-
-		t.Run("apply は計画を書いてから反映する", func(t *testing.T) {
-			t.Parallel()
-			root, list := fixtureTree(t)
-			var w bytes.Buffer
-			require.NoError(t, run([]string{"apply"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
-			assert.Contains(t, w.String(), "外す pin（1 件）:")
-			assert.NoFileExists(t, filepath.Join(root, "scan.properties"))
-		})
 	})
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 
-		for _, args := range [][]string{nil, {"bogus"}, {"check", "x"}, {"paths-apply", "x"}, {"remaining", "x"}, {"apply", "--force"}, {"apply", "--dry-run", "x"}} {
+		for _, args := range [][]string{nil, {"bogus"}, {"check", "x"}, {"paths-apply", "x"}, {"remaining", "x"}, {"samples-removed", "x"}, {"apply", "--force"}, {"apply", "--dry-run", "x"}} {
 			t.Run("引数 "+strings.Join(args, " ")+" は使い方のエラーにする", func(t *testing.T) {
 				t.Parallel()
 				err := run(args, t.TempDir(), fixtureDomains, noList, &bytes.Buffer{})
 				require.ErrorIs(t, err, errUsage)
 			})
 		}
-
-		t.Run("check は取り除いた後の木の検査の paths が欠けていれば落とす", func(t *testing.T) {
-			t.Parallel()
-			root, list := fixtureTree(t)
-			writeChecks(t, root, withTree(treeFixture(), treeCheck, without("scripts/release/sample-remove/**")))
-			err := run([]string{"check"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &bytes.Buffer{})
-			require.ErrorIs(t, err, errTreePaths)
-		})
 
 		t.Run("check は取り除いた後に名前が残れば落とす", func(t *testing.T) {
 			t.Parallel()
@@ -198,7 +157,7 @@ func Test_run(t *testing.T) {
 			require.ErrorIs(t, err, errLeftover)
 		})
 
-		t.Run("check は取り除いた後の木の線の検証の検査の paths が導いたものと違えば落とす", func(t *testing.T) {
+		t.Run("check は取り除いた後の木の検査の paths が導いたものと違えば落とす", func(t *testing.T) {
 			t.Parallel()
 			root, list, p := fixturePlan(t)
 			writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, without("README.md")))
@@ -279,6 +238,47 @@ func Test_run(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "<!-- sample:line -->\n", string(b))
 		})
+	})
+}
+
+func Test_runApply(t *testing.T) {
+	t.Parallel()
+
+	t.Run("apply --dry-run は計画を書き、何も書き換えない", func(t *testing.T) {
+		t.Parallel()
+		root, list := fixtureTree(t)
+		var w bytes.Buffer
+		require.NoError(t, run([]string{"apply", "--dry-run"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
+		assert.Contains(t, w.String(), "消すパス（3 件）:")
+		assert.True(t, strings.HasSuffix(w.String(), "（--dry-run のため何も書き換えていません）\n"))
+		b, err := os.ReadFile(filepath.Join(root, "README.md"))
+		require.NoError(t, err)
+		assert.Contains(t, string(b), "sample:begin")
+		assert.FileExists(t, filepath.Join(root, "scan.properties"))
+	})
+
+	t.Run("apply は計画を書いてから反映する", func(t *testing.T) {
+		t.Parallel()
+		root, list := fixtureTree(t)
+		var w bytes.Buffer
+		require.NoError(t, run([]string{"apply"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
+		assert.Contains(t, w.String(), "外す pin（1 件）:")
+		assert.NoFileExists(t, filepath.Join(root, "scan.properties"))
+	})
+}
+
+func Test_runPathsApply(t *testing.T) {
+	t.Parallel()
+
+	t.Run("導いた paths を宣言へ書く", func(t *testing.T) {
+		t.Parallel()
+		root, list, p := fixturePlan(t)
+		writeChecks(t, root, withTree(withDerived(t, root, p, treeFixture()), removedtree.Rest.Check, func([]string) []string { return []string{} }))
+		var w bytes.Buffer
+		require.NoError(t, run([]string{"paths-apply"}, root, fixtureDomains, func(string) ([]string, error) { return list, nil }, &w))
+		assert.Equal(t, "✅ sample-remove paths-apply: "+checksdecl.File+" の "+removedtree.Verify.Check+"・"+removedtree.Rest.Check+" の paths と、"+removaltouch.File+" を書きました\n", w.String())
+		require.NoError(t, checkDerivedPaths(root, p))
+		require.NoError(t, checkScope(root, fixtureDomains, p))
 	})
 }
 
@@ -837,6 +837,87 @@ const fixtureChecks = `{
 }
 `
 
+func Test_keptPaths(t *testing.T) {
+	t.Parallel()
+
+	t.Run("消すパスとその下だけを除き、消すパスを含む広い glob と、名前の頭が同じだけのパスは残す", func(t *testing.T) {
+		t.Parallel()
+		ds := []domain{{paths: []string{"lib/a"}}, {paths: []string{"s/scope.json"}}}
+		got := keptPaths([]string{"lib/a/**", "lib/a/x.go", "s/scope.json", "lib/**", "lib/ab/**"}, ds)
+		assert.Equal(t, []string{"lib/**", "lib/ab/**"}, got)
+	})
+
+	t.Run("末尾が /** でない glob も、消すパスの下だけを指すなら除き、隣に当たりうるなら残す", func(t *testing.T) {
+		t.Parallel()
+		got := keptPaths([]string{"lib/a/*.go", "lib/a/*/x", "lib/a*"}, []domain{{paths: []string{"lib/a"}}})
+		assert.Equal(t, []string{"lib/a*"}, got)
+	})
+}
+
+func Test_keptParts(t *testing.T) {
+	t.Parallel()
+	ds := []domain{{paths: []string{"lib/a"}}}
+
+	t.Run("消えるパスが無い部分は、そのまま返す", func(t *testing.T) {
+		t.Parallel()
+		parts := []checksdecl.Part{{Name: "p", Paths: []string{"b/**"}}, {Name: "q", Paths: []string{}}}
+		got, dropped, err := keptParts(checksdecl.Check{Name: "y", Parts: parts}, ds)
+		require.NoError(t, err)
+		assert.False(t, dropped)
+		assert.Equal(t, parts, got)
+	})
+
+	t.Run("消えるパスだけの部分は errEmptiedPaths", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := keptParts(checksdecl.Check{Name: "y", Parts: []checksdecl.Part{{Name: "p", Paths: []string{"lib/a/**"}}}}, ds)
+		require.ErrorIs(t, err, errEmptiedPaths)
+	})
+}
+
+func Test_keptChecks(t *testing.T) {
+	t.Parallel()
+	ds := []domain{{paths: []string{"lib/a"}}}
+
+	t.Run("検査を外し、残る検査の消えるパスを落とす", func(t *testing.T) {
+		t.Parallel()
+		checks := []checksdecl.Check{{Name: "x"}, {Name: "y", Paths: []string{"lib/a/**", "b/**"}}, {Name: "z", Paths: []string{}}}
+		got, dropped, err := keptChecks(checks, map[string]bool{"x": true}, ds)
+		require.NoError(t, err)
+		assert.True(t, dropped)
+		assert.Equal(t, []checksdecl.Check{{Name: "y", Paths: []string{"b/**"}}, {Name: "z", Paths: []string{}}}, got)
+	})
+
+	t.Run("残る検査の部分の、消えるパスも落とし、渡した宣言は変えない", func(t *testing.T) {
+		t.Parallel()
+		checks := []checksdecl.Check{{Name: "y", Parts: []checksdecl.Part{{Name: "p", Paths: []string{"lib/a/**", "b/**"}}, {Name: "q", Paths: []string{}}}}}
+		got, dropped, err := keptChecks(checks, nil, ds)
+		require.NoError(t, err)
+		assert.True(t, dropped)
+		assert.Equal(t, []checksdecl.Part{{Name: "p", Paths: []string{"b/**"}}, {Name: "q", Paths: []string{}}}, got[0].Parts)
+		assert.Equal(t, []string{"lib/a/**", "b/**"}, checks[0].Parts[0].Paths)
+	})
+
+	t.Run("paths が空になる部分は errEmptiedPaths", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := keptChecks([]checksdecl.Check{{Name: "y", Parts: []checksdecl.Part{{Name: "p", Paths: []string{"lib/a/**"}}}}}, nil, ds)
+		require.ErrorIs(t, err, errEmptiedPaths)
+		assert.ErrorContains(t, err, "y:p")
+	})
+
+	t.Run("落とすパスが無ければ dropped は偽", func(t *testing.T) {
+		t.Parallel()
+		_, dropped, err := keptChecks([]checksdecl.Check{{Name: "y", Paths: []string{"b/**"}}}, nil, ds)
+		require.NoError(t, err)
+		assert.False(t, dropped)
+	})
+
+	t.Run("paths が空になる検査は errEmptiedPaths", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := keptChecks([]checksdecl.Check{{Name: "y", Paths: []string{"lib/a/**"}}}, nil, ds)
+		require.ErrorIs(t, err, errEmptiedPaths)
+	})
+}
+
 func Test_dropChecks(t *testing.T) {
 	t.Parallel()
 
@@ -853,6 +934,25 @@ func Test_dropChecks(t *testing.T) {
 			assert.Equal(t, "{\n  \"checks\": [\n    {\n      \"name\": \"a\",\n      \"workflow\": \"a.yaml\",\n      \"paths\": [],\n      \"scope\": \"tree\",\n      \"required\": true\n    }\n  ]\n}\n", p.writes[checksdecl.File])
 		})
 
+		t.Run("外す検査が無くても、残る検査の paths から消えるパスを落とす", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeTree(t, root, map[string]string{checksdecl.File: strings.Replace(fixtureChecks, `"x/**"`, `"x/**", "gone/**"`, 1)})
+			p := plan{writes: map[string]string{}}
+			require.NoError(t, dropChecks(root, []domain{{name: "x", paths: []string{"gone"}}}, &p))
+			assert.Contains(t, p.writes[checksdecl.File], "x/**")
+			assert.NotContains(t, p.writes[checksdecl.File], "gone")
+		})
+
+		t.Run("外す検査も落とすパスも無ければ書かない", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeTree(t, root, map[string]string{checksdecl.File: fixtureChecks})
+			p := plan{writes: map[string]string{}}
+			require.NoError(t, dropChecks(root, []domain{{name: "x", paths: []string{"gone"}}}, &p))
+			assert.Empty(t, p.writes)
+		})
+
 		t.Run("複数の domain が名指す検査は1度だけ外す", func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -864,7 +964,7 @@ func Test_dropChecks(t *testing.T) {
 			assert.NotContains(t, p.writes[checksdecl.File], "scan-check")
 		})
 
-		t.Run("manifest に検査が無ければ宣言を読まない", func(t *testing.T) {
+		t.Run("manifest に検査が無く、宣言も無ければ何もしない", func(t *testing.T) {
 			t.Parallel()
 			p := plan{writes: map[string]string{}}
 			require.NoError(t, dropChecks(t.TempDir(), []domain{{name: "x"}}, &p))
@@ -914,8 +1014,8 @@ func Test_dropChecks(t *testing.T) {
 			assert.Empty(t, p.droppedChecks)
 		})
 
-		// required-check-lint と ci-gate line は、線の検証の検査が無い宣言を ErrNoChecks で落とす。
-		t.Run("外すと線の検証が走らせる検査が0件になるなら誤りにする", func(t *testing.T) {
+		// required-check-lint は、木だけで決まる必須の検査が無い宣言を ErrNoChecks で落とす。
+		t.Run("外すと木だけで決まる必須の検査が0件になるなら誤りにする", func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			writeTree(t, root, map[string]string{checksdecl.File: `{"checks": [
@@ -944,6 +1044,9 @@ const fixtureReleaseChecks = "{\n" +
 	"  \"common_packages\": [],\n" +
 	"  \"usecases\": {\n" +
 	"    \"u\": {\n" +
+	"      \"envs\": [\n" +
+	"        \"dev\"\n" +
+	"      ],\n" +
 	"      \"packages\": [\n" +
 	"        \"plan.u\"\n" +
 	"      ]\n" +
@@ -1254,6 +1357,14 @@ func Test_withTranslations(t *testing.T) {
 func Test_deletePaths(t *testing.T) {
 	t.Parallel()
 
+	t.Run("manifest は訳を名指さない（言語を片方に畳むと、訳は先に消える）", func(t *testing.T) {
+		t.Parallel()
+		for _, d := range manifest {
+			for _, path := range d.paths {
+				assert.False(t, strings.HasSuffix(path, translationSuffix), "%s の %s", d.name, path)
+			}
+		}
+	})
 	t.Run("消すパスと、在る訳を manifest の順に返す", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
@@ -1359,16 +1470,18 @@ func Test_dropDerived(t *testing.T) {
 	t.Run("pin・gate の検査・必須の検査・JSON のキーを外す書き換えを加える", func(t *testing.T) {
 		t.Parallel()
 		root, list := fixtureTree(t)
-		writeTree(t, root, map[string]string{checksdecl.File: fixtureChecks, releasecheckdecl.File: fixtureReleaseChecks, "d.json": declFixture})
+		writeTree(t, root, map[string]string{checksdecl.File: fixtureChecks, releasecheckdecl.File: fixtureReleaseChecks, "d.json": declFixture, "e.json": elementsFixture})
 		ds := append(slices.Clone(fixtureDomains),
 			domain{name: "scan-check", checks: []string{"scan-check"}},
+			domain{name: "list", jsonElements: []jsonElement{{file: "e.json", name: "b"}}},
 			domain{name: "decl", jsonKeys: []jsonKey{{file: "d.json", object: []string{"decl", "types"}, key: "b"}}})
 		p := plan{writes: map[string]string{}, deletes: []string{".github/workflows/scan.yaml", "scan.properties", "tool"}}
 		require.NoError(t, dropDerived(root, ds, list, &p))
 		assert.Equal(t, []string{"acme/scan@v1"}, p.droppedPins)
 		assert.Equal(t, []string{"scan-check"}, p.droppedChecks)
 		assert.Equal(t, []string{"scan-check"}, p.droppedReleaseChecks)
-		assert.Equal(t, []string{"d.json: decl > types > b"}, p.droppedJSONKeys)
+		assert.Equal(t, []string{"d.json: decl > types > b", "e.json: b"}, p.droppedJSONKeys)
+		assert.Equal(t, "[\n  { \"name\": \"a\", \"x\": [1, 2] },\n  { \"name\": \"c\" }\n]\n", p.writes["e.json"])
 	})
 
 	t.Run("先の書き換えが誤れば後の書き換えを加えない", func(t *testing.T) {

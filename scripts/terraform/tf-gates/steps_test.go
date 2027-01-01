@@ -48,7 +48,7 @@ func Test_command(t *testing.T) {
 		stepFmtCheck:     {"terraform", "fmt", "-check", "-diff", "-recursive"},
 		stepInitReadonly: {"terraform", "init", "-backend=false", "-input=false", "-lockfile=readonly"},
 		stepValidate:     {"terraform", "validate", "-json"},
-		stepTest:         {"terraform", "test"},
+		stepTest:         {"terraform", "test", "-json"},
 		stepLintVersion:  {"tflint", "--version"},
 		stepLint:         {"tflint"},
 	} {
@@ -1259,6 +1259,22 @@ func Test_placeAliasStub(t *testing.T) {
 func Test_runTest(t *testing.T) {
 	t.Parallel()
 
+	t.Run("run が0件で終わった対象を失敗として記録する", func(t *testing.T) {
+		t.Parallel()
+		base := okTree(t, map[string]string{
+			"modules/a/tests/a.tftest.hcl": "# コメントのみ\n",
+			"modules/a/test.out":           `{"type":"test_summary","test_summary":{"status":"pass","passed":0,"failed":0,"errored":0,"skipped":0}}`,
+		})
+		tool, _ := fakeTool(t)
+		units := filepath.Join(t.TempDir(), "tf-test.json")
+		var out bytes.Buffer
+		require.ErrorIs(t, runTest([]string{"-units", units, "-base", base, "-data", "/d", "modules"}, &out, tool), errDirsFailed)
+		got, err := unitresult.Read(units)
+		require.NoError(t, err)
+		assert.Equal(t, []unitresult.Unit{{Stage: "tf-test", Unit: "modules/a", Status: unitresult.Failure}}, got)
+		assert.Contains(t, out.String(), "run が0件")
+	})
+
 	t.Run("-units を渡すと、test を起動したディレクトリごとの結果を書く", func(t *testing.T) {
 		t.Parallel()
 		base := okTree(t, map[string]string{"modules/notest/main.tf": ""})
@@ -1340,6 +1356,17 @@ func Test_runTest(t *testing.T) {
 		require.ErrorIs(t, err, errTool)
 		assert.Equal(t, 2, exitCode(err))
 	})
+}
+
+func Test_checkTestSummary(t *testing.T) {
+	t.Parallel()
+	const pass = `{"type":"test_summary","test_summary":{"status":"pass","passed":1,"failed":0,"errored":0}}`
+	require.NoError(t, checkTestSummary([]byte("{\"type\":\"version\"}\n"+pass)))
+	for _, output := range []string{"", "not JSON", pass + "\n" + pass, `{"type":"test_summary"}`,
+		`{"type":"test_summary","test_summary":{"status":"pass","passed":1}}`,
+		`{"type":"test_summary","test_summary":{"status":"fail","passed":1,"failed":1,"errored":0}}`} {
+		require.Error(t, checkTestSummary([]byte(output)), output)
+	}
 }
 
 // lintFixture は、AWS ruleset の版を報告する tflint --version の出力を持つ base、実行できる ruleset、その版を

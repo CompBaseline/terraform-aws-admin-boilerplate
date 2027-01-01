@@ -1,0 +1,14 @@
+
+run "member_modules_use_member_account" {
+  command = plan
+
+  assert {
+    condition     = local.member_break_glass_arns == { "{e}" = "arn:aws:iam::{a}:role/break-glass/{p}-break-glass" }
+    error_message = "メンバーの deployment-identity に渡す break-glass の ARN が、そのメンバーのアカウントの role の ARN になっていません。"
+  }
+
+  assert {
+    condition     = strcontains(module.state_backend_{n}.bucket_name, "{p}-{e}-tfstate-{a}-")
+    error_message = "メンバーの state-backend が、その env とメンバーのアカウントの provider で呼ばれていません。"
+  }
+}

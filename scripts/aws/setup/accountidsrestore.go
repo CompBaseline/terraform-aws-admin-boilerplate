@@ -76,7 +76,7 @@ func resolveMemberAccountIDs(c *client, project string, org organization) (map[s
 	ids := map[string]string{}
 
 	for _, m := range org.members {
-		ou, err := resolveOU(c, m.ouPath)
+		ou, err := resolveOU(c, m.OUPath)
 		if err != nil {
 			return nil, err
 		}
@@ -86,7 +86,7 @@ func resolveMemberAccountIDs(c *client, project string, org organization) (map[s
 			return nil, err
 		}
 
-		name := accountName(project, m.env)
+		name := accountName(project, m.Env)
 
 		var active []string
 
@@ -97,14 +97,14 @@ func resolveMemberAccountIDs(c *client, project string, org organization) (map[s
 		}
 
 		if len(active) != 1 {
-			return nil, xerrors.Wrap(errPrecondition, fmt.Sprintf("%s の直下に ACTIVE の %s が %d 個在ります（ちょうど1つのときだけ置き直します）", strings.Join(m.ouPath, "/"), name, len(active)))
+			return nil, xerrors.Wrap(errPrecondition, fmt.Sprintf("%s の直下に ACTIVE の %s が %d 個在ります（ちょうど1つのときだけ置き直します）", strings.Join(m.OUPath, "/"), name, len(active)))
 		}
 
 		if !accountID.MatchString(active[0]) {
 			return nil, xerrors.Wrap(errAWSResponse, name+" の ID が12桁ではありません")
 		}
 
-		ids[m.env] = active[0]
+		ids[m.Env] = active[0]
 	}
 
 	return ids, nil

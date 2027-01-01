@@ -521,6 +521,41 @@ func Test_classifyTreeFiles(t *testing.T) {
 	assert.Empty(t, others)
 }
 
+func Test_parseTree(t *testing.T) {
+	t.Parallel()
+
+	t.Run(".tf だけを名前の順に読み、local の式を返す", func(t *testing.T) {
+		t.Parallel()
+
+		_, read := fakeTree(map[string]string{"d/a.tf": "locals {\n  x = 1\n}\n", "d/b.tf": ""})
+
+		parsed, locals, reason := parseTree("d", []string{"b.tf", "README.md", "a.tf"}, read)
+
+		require.Empty(t, reason)
+		require.Len(t, parsed, 2)
+		assert.Equal(t, "d/a.tf", parsed[0].name)
+		assert.Equal(t, "d/b.tf", parsed[1].name)
+		assert.Equal(t, map[string]string{"x": cty.NumberIntVal(1).GoString()}, localValues(t, locals))
+	})
+
+	for name, tc := range map[string]struct {
+		names  []string
+		reason string
+	}{
+		"読まない形のファイルが在る": {[]string{"a.tf", "z.tf.json", "override.tf"}, "この確認が読まない形のファイルが在る（d/override.tf・d/z.tf.json）"},
+		".tf が無い":      {[]string{"README.md"}, "d に .tf が無い"},
+		"読めない .tf が在る": {[]string{"a.tf"}, "d/a.tf を読めない: "},
+	} {
+		t.Run(name+"なら理由を返す", func(t *testing.T) {
+			t.Parallel()
+
+			_, read := fakeTree(nil)
+			_, _, reason := parseTree("d", tc.names, read)
+			assert.Contains(t, reason, tc.reason)
+		})
+	}
+}
+
 func Test_parseTreeFiles(t *testing.T) {
 	t.Parallel()
 
@@ -692,5 +727,72 @@ func Test_moduleRefWalker_add(t *testing.T) {
 		w.refs = nil
 		w.add(traversalOf(t, "local.l"))
 		assert.Empty(t, w.refs, "たどった local はたどり直さない")
+	})
+}
+
+func enabledLocal(expr string) string {
+	return "locals {\n  identity_center_enabled = " + expr + "\n}\n"
+}
+
+func Test_identityCenterEnabled(t *testing.T) {
+	t.Parallel()
+
+	read := func(files map[string]string) (bool, error) {
+		list, readFile := fakeTree(files)
+
+		return identityCenterEnabled(identityDir, list, readFile)
+	}
+
+	for expr, want := range map[string]bool{"true": true, "false": false, "!true": false, "true ? true : false": true} {
+		t.Run("定数の式 "+expr+" は値で読む", func(t *testing.T) {
+			t.Parallel()
+
+			got, err := read(tree(enabledLocal(expr), ""))
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+
+	for name, files := range map[string]map[string]string{
+		"変数の参照":             tree(enabledLocal("var.x"), ""),
+		"local の参照":         tree(enabledLocal("local.y"), "locals {\n  y = true\n}\n"),
+		"関数の呼び出し":           tree(enabledLocal(`tobool("true")`), ""),
+		"文字列":               tree(enabledLocal(`"true"`), ""),
+		"null":              tree(enabledLocal("null"), ""),
+		"定義が無い":             tree("locals {\n  y = true\n}\n", ""),
+		"定義が2つ":             tree(enabledLocal("true"), enabledLocal("true")),
+		"HCL として読めない":       tree(enabledLocal(""), ""),
+		"tf.json が在る":       {identityDir + "/main.tf": enabledLocal("true"), identityDir + "/x.tf.json": "{}"},
+		"override のファイルが在る": {identityDir + "/main.tf": enabledLocal("true"), identityDir + "/override.tf": ""},
+		".tf が無い":           {},
+	} {
+		t.Run(name+"なら errIdentityCenter", func(t *testing.T) {
+			t.Parallel()
+
+			_, err := read(files)
+			require.ErrorIs(t, err, errIdentityCenter)
+		})
+	}
+
+	t.Run("値の在る .tf のほかに読めない .tf が在れば、その理由つきで errIdentityCenter", func(t *testing.T) {
+		t.Parallel()
+
+		list, readFile := fakeTree(tree(enabledLocal("true"), ""))
+		_, err := identityCenterEnabled(identityDir, list, func(name string) ([]byte, error) {
+			if filepath.Base(name) == "providers.tf" {
+				return nil, os.ErrPermission
+			}
+
+			return readFile(name)
+		})
+		require.ErrorIs(t, err, errIdentityCenter)
+		assert.Contains(t, err.Error(), "providers.tf")
+	})
+
+	t.Run("ディレクトリを列挙できなければ errIdentityCenter", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := identityCenterEnabled(filepath.Join(t.TempDir(), "missing"), readDirNames, os.ReadFile)
+		require.ErrorIs(t, err, errIdentityCenter)
 	})
 }
