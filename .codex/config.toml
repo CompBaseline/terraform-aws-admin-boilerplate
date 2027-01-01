@@ -2,7 +2,7 @@
 # 何をしてよいかの正本は AGENTS.md、Codex だけに当たる運用は CODEX.md が持つ。
 
 sandbox_mode = "workspace-write"
-approval_policy = "never"
+approval_policy = "on-request"
 allow_login_shell = false
 
 # 既定の上限（32 KiB）を超えた AGENTS.md は黙って切り捨てられるので、上限を広げておく。

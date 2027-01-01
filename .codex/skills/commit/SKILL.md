@@ -203,7 +203,7 @@ git commit -m "$(cat <<'EOF'
 
 <Optional body: what changed and why>
 
-Co-Authored-By: Codex {running model} <noreply@openai.com>
+Co-authored-by: Codex <noreply@openai.com>
 EOF
 )"
 ```
@@ -213,7 +213,9 @@ EOF
 - **Title**: `<Prefix>: <Japanese title>`, aim for 50 characters or fewer.
 - **Body**: Optional. If present, leave one blank line after the title and wrap around 72 characters. Prefer "why" over "what".
 - **Language**: Japanese (per the output rule in `AGENTS.md`).
-- **`Co-Authored-By` footer**: Required. `Codex <model> <noreply@openai.com>`, where `<model>` is the identity of the model actually executing the commit, as the harness states it — never guessed. Do not write a version number into this file: it would be the same fact in two places, and the copy nobody re-reads is the one that goes stale.
+- **Codex attribution** follows the [official Codex attribution format](https://github.com/openai/codex/blob/main/codex-rs/ext/git-attribution/src/world_state.rs).
+  Leave one blank line before the trailer block, preserve other trailers, and end the message with
+  `Co-authored-by: Codex <noreply@openai.com>` exactly once.
 - **`Refs:` footer (review-applied commits only)**: when a commit applies a finding from `$impl-review` or `$test-review`, say which finding in the body. Omit it for ordinary commits.
 - **HEREDOC**: Required (keeps the title + blank line + body + footer layout intact).
 - **Never use `-a`, `git add -A`, or `git add .`.** Always stage files by name (avoids sweeping in `.env` or credentials).
@@ -261,7 +263,7 @@ If `git add` or `git commit` fails for any group for another reason (file-path t
 - ❌ `--no-verify`
 - ✅ Japanese commit messages
 - ✅ HEREDOC for the message
-- ✅ `Co-Authored-By` footer
+- ✅ One Codex attribution trailer at the end
 - ✅ Stage only the files in the current group
 - ✅ `make ai-go-fmt` once at Step 0 before inspection
 - ✅ Capture `ORIGINAL_HEAD` at Step 1 for safe rollback
@@ -279,7 +281,7 @@ Before reporting completion, confirm:
 - [ ] Repository was not mid-merge / mid-rebase / mid-cherry-pick
 - [ ] The user approved the proposed grouping (unless `--dry-run`)
 - [ ] Each commit has a single prefix
-- [ ] Each commit message is in Japanese and includes the `Co-Authored-By` footer
+- [ ] Each commit message is in Japanese and ends with the Codex attribution trailer exactly once
 - [ ] Each commit message was passed via HEREDOC, and no commit used `--no-verify`
 - [ ] `git add` named files explicitly (no `-A` / `.`)
 - [ ] Generated artifacts co-located with their source change
