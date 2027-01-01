@@ -25,6 +25,29 @@ url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_
 url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924893"
 provenance = "github-attestations"
 
+[[tools."aqua:anchore/grype"]]
+version = "0.124.0"
+backend = "aqua:anchore/grype"
+specifiers = ["0.124.0"]
+
+[tools."aqua:anchore/grype"."platforms.linux-arm64"]
+checksum = "sha256:aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061409"
+provenance = "cosign"
+
+[tools."aqua:anchore/grype"."platforms.linux-x64"]
+checksum = "sha256:eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061407"
+provenance = "cosign"
+
+[tools."aqua:anchore/grype"."platforms.macos-arm64"]
+checksum = "sha256:0b7a3ebc5060c8b5d45c3f888c8d51c7d07b722326618c4bd3b1cfcffc5ed2e8"
+url = "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/anchore/grype/releases/assets/896061558"
+provenance = "cosign"
+
 [[tools."aqua:aquasecurity/trivy"]]
 version = "0.77.0"
 backend = "aqua:aquasecurity/trivy"
@@ -147,6 +170,26 @@ url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378332
 checksum = "sha256:b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"
 url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz"
 url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378332059"
+
+[[tools."aqua:google/osv-scanner"]]
+version = "2.8.1"
+backend = "aqua:google/osv-scanner"
+specifiers = ["2.8.1"]
+
+[tools."aqua:google/osv-scanner"."platforms.linux-arm64"]
+checksum = "sha256:883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_arm64"
+url_api = "https://api.github.com/repos/google/osv-scanner/releases/assets/919886885"
+
+[tools."aqua:google/osv-scanner"."platforms.linux-x64"]
+checksum = "sha256:57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64"
+url_api = "https://api.github.com/repos/google/osv-scanner/releases/assets/919886681"
+
+[tools."aqua:google/osv-scanner"."platforms.macos-arm64"]
+checksum = "sha256:93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5"
+url = "https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_darwin_arm64"
+url_api = "https://api.github.com/repos/google/osv-scanner/releases/assets/919886679"
 
 [[tools."aqua:hashicorp/terraform"]]
 version = "1.17.3"
@@ -275,24 +318,24 @@ url_api = "https://api.github.com/repos/terraform-linters/tflint/releases/assets
 provenance = "github-attestations"
 
 [[tools."aqua:trufflesecurity/trufflehog"]]
-version = "3.100.1"
+version = "3.101.0"
 backend = "aqua:trufflesecurity/trufflehog"
-specifiers = ["3.100.1"]
+specifiers = ["3.101.0"]
 
 [tools."aqua:trufflesecurity/trufflehog"."platforms.linux-arm64"]
-checksum = "sha256:017b4f2124199c164579caff85c07839be1c79f6e5908b0f1dd3bccc775c6452"
-url = "https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/trufflesecurity/trufflehog/releases/assets/784081838"
+checksum = "sha256:24238c8ce1fd697755db00a229378c629e1f99bef43649e26632e845c3dcf0ea"
+url = "https://github.com/trufflesecurity/trufflehog/releases/download/v3.101.0/trufflehog_3.101.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/trufflesecurity/trufflehog/releases/assets/924075547"
 
 [tools."aqua:trufflesecurity/trufflehog"."platforms.linux-x64"]
-checksum = "sha256:b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69"
-url = "https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/trufflesecurity/trufflehog/releases/assets/784081833"
+checksum = "sha256:6e23e5a51c4be627243c31300c3b00f0aa8582d8de691c6be1d0a0b4e4108b67"
+url = "https://github.com/trufflesecurity/trufflehog/releases/download/v3.101.0/trufflehog_3.101.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/trufflesecurity/trufflehog/releases/assets/924075549"
 
 [tools."aqua:trufflesecurity/trufflehog"."platforms.macos-arm64"]
-checksum = "sha256:baf7600403c029adcaabbc7efd262c5e26b7c654fb88d7334eb56682aaa2f000"
-url = "https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/trufflesecurity/trufflehog/releases/assets/784081997"
+checksum = "sha256:d6877745ab92dfec44e80b56c88e32c0605997e680daaf161c1c88200e6a5a8c"
+url = "https://github.com/trufflesecurity/trufflehog/releases/download/v3.101.0/trufflehog_3.101.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/trufflesecurity/trufflehog/releases/assets/924075541"
 
 [[tools."aqua:zizmorcore/zizmor"]]
 version = "1.33.1"
@@ -315,6 +358,32 @@ provenance = "github-attestations"
 checksum = "sha256:68516d45723aac36e9c87c47d56e8418009fcb919c6ceb44514d85b9d0c1c011"
 url = "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/zizmorcore/zizmor/releases/assets/780655957"
+provenance = "github-attestations"
+
+[[tools."github:opengrep/opengrep"]]
+version = "2.2.0"
+backend = "github:opengrep/opengrep"
+specifiers = ["2.2.0"]
+
+[tools."github:opengrep/opengrep".options]
+matching_regex = "^opengrep_(linux_(aarch64|x86)|osx_arm64)$"
+
+[tools."github:opengrep/opengrep"."platforms.linux-arm64"]
+checksum = "sha256:135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca"
+url = "https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_aarch64"
+url_api = "https://api.github.com/repos/opengrep/opengrep/releases/assets/890820441"
+provenance = "github-attestations"
+
+[tools."github:opengrep/opengrep"."platforms.linux-x64"]
+checksum = "sha256:c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74"
+url = "https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_linux_x86"
+url_api = "https://api.github.com/repos/opengrep/opengrep/releases/assets/890820430"
+provenance = "github-attestations"
+
+[tools."github:opengrep/opengrep"."platforms.macos-arm64"]
+checksum = "sha256:d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618"
+url = "https://github.com/opengrep/opengrep/releases/download/v2.2.0/opengrep_osx_arm64"
+url_api = "https://api.github.com/repos/opengrep/opengrep/releases/assets/890820435"
 provenance = "github-attestations"
 
 [[tools."github:rtk-ai/rtk"]]

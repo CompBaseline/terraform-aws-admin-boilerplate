@@ -69,6 +69,13 @@ sandbox・rules・環境変数の除外は事故を減らす歯止めであり�
   `sandbox_mode` を書いても親の設定（workspace-write）は上書きされない（codex-cli 0.174.0 で、子の役が
   作業ツリーへ書けることを確かめた）。
 
+## 任意のセキュリティ監査
+
+依存やイメージの一覧を調べる Grype、依存を監査する OSV-Scanner、指定した規則でソースを走査する
+Opengrep の版は `mise.toml` で固定します。利用者が監査を依頼したときに使い、ツールの出力を報告します。
+対象の一覧がある場合は、Grype に手元の SBOM を渡します。Opengrep では走査した規則とファイルを記録します。
+既存 CI のゲートはそれぞれの入力と判定を使います。
+
 ## Claude Code への依存
 
 `$full-verify` の背景の経路は、Claude 側の `.claude/skills/full-verify/scripts/run.sh` を通して
