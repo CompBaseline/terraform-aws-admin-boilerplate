@@ -20,7 +20,7 @@ variables {
   github                       = { owner = "octo-org", owner_id = "123456", repository = "octo-repo", repository_id = "456789" }
   state_bucket_arn             = "arn:aws:s3:::tabp-admin-tfstate-123456789012-ap-northeast-1-an"
   state_key_arn                = "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-  output_key_arn               = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+  output_key_arn               = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
   plan_output_bucket_arn       = "arn:aws:s3:::tabp-admin-tfplan-123456789012-ap-northeast-1-an"
   apply_output_bucket_arn      = "arn:aws:s3:::tabp-admin-tfapply-123456789012-ap-northeast-1-an"
   break_glass_arns             = ["arn:aws:iam::123456789012:user/break-glass/break-glass-1", "arn:aws:iam::123456789012:user/break-glass/break-glass-2", "arn:aws:iam::123456789012:group/break-glass/break-glass", "arn:aws:iam::123456789012:role/break-glass/tabp-break-glass"]
@@ -211,7 +211,7 @@ run "governance_follows_data_sources" {
       "arn:aws-us-gov:iam::210987654321:role/break-glass/t4bp-break-glass",
     ]
     state_key_arn                      = "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn                     = "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn                     = "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     bootstrap_read_role                = { name = "t4bp-bootstrap-read", path = "/bootstrap/" }
     bootstrap_member_account_ids       = { dev = "111111111111" }
     identity_center_instance_arn       = "arn:aws-us-gov:sso:::instance/ssoins-fedcba0987654321"
@@ -484,8 +484,12 @@ run "workload_regions_in_us_east_1" {
   state_key = "workload_regions_in_us_east_1"
 
   variables {
+    # sample:replace-begin
     state_key_arn  = "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
     output_key_arn = "arn:aws:kms:us-east-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    # sample:replace-with
+    # = state_key_arn = "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    # sample:replace-end
   }
   override_data {
     target = data.aws_region.current
@@ -528,7 +532,7 @@ run "workload_regions_in_aws_cn" {
     }
     state_bucket_arn        = "arn:aws-cn:s3:::tabp-admin-tfstate-123456789012-cn-north-1-an"
     state_key_arn           = "arn:aws-cn:kms:cn-north-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn          = "arn:aws-cn:kms:cn-north-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn          = "arn:aws-cn:kms:cn-north-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn  = "arn:aws-cn:s3:::tabp-admin-tfplan-123456789012-cn-north-1-an"
     apply_output_bucket_arn = "arn:aws-cn:s3:::tabp-admin-tfapply-123456789012-cn-north-1-an"
     break_glass_arns        = ["arn:aws-cn:iam::123456789012:user/break-glass/break-glass-1", "arn:aws-cn:iam::123456789012:group/break-glass/break-glass", "arn:aws-cn:iam::123456789012:role/break-glass/tabp-break-glass"]
@@ -638,7 +642,7 @@ run "workload_regions_in_aws_iso_b" {
     }
     state_bucket_arn        = "arn:aws-iso-b:s3:::tabp-admin-tfstate-123456789012-us-isob-east-1-an"
     state_key_arn           = "arn:aws-iso-b:kms:us-isob-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn          = "arn:aws-iso-b:kms:us-isob-east-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn          = "arn:aws-iso-b:kms:us-isob-east-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn  = "arn:aws-iso-b:s3:::tabp-admin-tfplan-123456789012-us-isob-east-1-an"
     apply_output_bucket_arn = "arn:aws-iso-b:s3:::tabp-admin-tfapply-123456789012-us-isob-east-1-an"
     break_glass_arns        = ["arn:aws-iso-b:iam::123456789012:user/break-glass/break-glass-1", "arn:aws-iso-b:iam::123456789012:group/break-glass/break-glass", "arn:aws-iso-b:iam::123456789012:role/break-glass/tabp-break-glass"]
@@ -768,9 +772,14 @@ run "baseline_arns_follow_data_sources" {
       policy_arns              = {}
       policy_types             = []
     }
+    # sample:replace-begin
     name_prefix    = "t4bp-dev"
     state_key_arn  = "arn:aws:kms:eu-west-1:210987654321:key/abcdef01-2345-6789-abcd-ef0123456789"
     output_key_arn = "arn:aws:kms:eu-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789"
+    # sample:replace-with
+    # = name_prefix   = "t4bp-dev"
+    # = state_key_arn = "arn:aws:kms:eu-west-1:210987654321:key/abcdef01-2345-6789-abcd-ef0123456789"
+    # sample:replace-end
     break_glass_arns = [
       "arn:aws:iam::210987654321:user/break-glass/break-glass-1",
       "arn:aws:iam::210987654321:user/break-glass/break-glass-2",
@@ -857,7 +866,7 @@ run "baseline_partition_unsupported_member" {
     bootstrap_read_role          = null
     bootstrap_member_account_ids = {}
     state_key_arn                = "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/abcdef01-2345-6789-abcd-ef0123456789"
-    output_key_arn               = "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789"
+    output_key_arn               = "arn:aws-us-gov:kms:us-gov-west-1:210987654321:key/5678abcd-2345-6789-abcd-ef0123456789" # sample:line
     break_glass_arns = [
       "arn:aws-us-gov:iam::210987654321:user/break-glass/break-glass-1",
       "arn:aws-us-gov:iam::210987654321:user/break-glass/break-glass-2",
@@ -1411,7 +1420,7 @@ run "identity_center_role_path_in_us_east_1" {
   variables {
     identity_center_instance_arn = "arn:aws:sso:::instance/ssoins-1234567890abcdef"
     state_key_arn                = "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws:kms:us-east-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws:kms:us-east-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
   }
 
   override_data {
@@ -1590,7 +1599,7 @@ run "no_account_alias_permissions_in_dev" {
     service_state_key_arn        = "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
     state_bucket_arn             = "arn:aws:s3:::tabp-dev-tfstate-111111111111-ap-northeast-1-an"
     state_key_arn                = "arn:aws:kms:ap-northeast-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws:kms:ap-northeast-1:111111111111:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn       = "arn:aws:s3:::tabp-dev-tfplan-111111111111-ap-northeast-1-an"
     apply_output_bucket_arn      = "arn:aws:s3:::tabp-dev-tfapply-111111111111-ap-northeast-1-an"
     bootstrap_read_role          = null
@@ -1945,7 +1954,7 @@ run "audit_evidence_buckets_follow_region" {
 
   variables {
     state_key_arn                = "arn:aws:kms:eu-west-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws:kms:eu-west-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws:kms:eu-west-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     name_prefix                  = "tabp-log-archive"
     env                          = "log-archive"
     audit_evidence_sources       = { config_account_ids = ["111111111111", "123456789012", "222222222222", "333333333333", "444444444444", "555555555555"], guardduty_finding_account_ids = ["222222222222", "111111111111", "123456789012", "333333333333", "444444444444", "555555555555", "666666666666"] }

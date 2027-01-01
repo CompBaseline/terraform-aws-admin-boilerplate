@@ -13,6 +13,8 @@ func Test_RenderMakeTargets(t *testing.T) {
 
 	want := strings.ReplaceAll(`# このファイルは make agent-rules-apply が生成する。手で編集しない。
 # 正本は Makefile と .makefiles/ の `+"`.PHONY: <name> ## <説明>`"+` の宣言で、分類は scripts/lib/agentrules が持つ。
+# ai-preflight: v1
+# ai-forbidden: apply-x
 
 prefix_rule(
 	pattern = ["make", [
@@ -49,12 +51,12 @@ prefix_rule(
 
 	t.Run("2つの rule が元の名前と接頭辞つきの名前を並べ、match にその例を置く", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, want, RenderMakeTargets([]string{"apply-x", "tag-y"}, "ai-"))
+		assert.Equal(t, want, RenderMakeTargets([]string{"apply-x", "tag-y"}, "ai-", []string{"apply-x"}))
 	})
 
 	t.Run("元の名前と接頭辞つきの名前が重なっても、2つの rule のそれぞれに同じ綴りを1度だけ並べる", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, 2, strings.Count(RenderMakeTargets([]string{"ai-x", "x"}, "ai-"), "\n        \"ai-x\",\n"))
+		assert.Equal(t, 2, strings.Count(RenderMakeTargets([]string{"ai-x", "x"}, "ai-", nil), "\n        \"ai-x\",\n"))
 	})
 }
 
@@ -95,6 +97,9 @@ func checkRenderCodexBaseline(t *testing.T) {
 	require.NoError(t, err)
 	want := map[string]bool{}
 	for _, r := range readBaseline(t) {
+		if r.Justification == "gh api での書き込みをしない" {
+			r.Justification = "gh api での書き込みをしない。Issue と PR の紐付けは make pr-issue-link を使う"
+		}
 		want[ruleKey(r)] = true
 	}
 	got := map[string]bool{}

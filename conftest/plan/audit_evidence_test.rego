@@ -955,6 +955,14 @@ guardduty_with_denies(denies) := replace(
 	key_policy([key_admin, key_trail, key_config, key_guardduty([detector]), describe_key(["222222222222"]), key_gd_replication(["444444444444", "666666666666"])]),
 )
 
+test_violation_guardduty_deny_with_principal_exception if {
+	extra := {"Effect": "Deny", "Principal": "*", "Action": "s3:GetObject", "Resource": "*", "Condition": {"StringNotEquals": {"aws:PrincipalArn": "x"}}}
+	every deny_statement in [extra, object.union(extra, {"Sid": "DenyExtra"})] {
+		want := sprintf("[PLAN-AUDIT-07] %s の Deny %s が、主体による例外（aws:PrincipalArn）を持ちます", [decl.guardduty_landing_bucket_policy, object.get(deny_statement, "Sid", "")])
+		want in msgs(guardduty_with_denies(array.concat(guardduty_denies, [deny_statement])))
+	}
+}
+
 test_violation_guardduty_deny_shape if {
 	every patch in [
 		[{"op": "replace", "path": "/Principal", "value": "*"}],

@@ -128,6 +128,86 @@ named_principal(a, s) if {
 	regex.match(`^arn:aws[a-z-]*:iam::[0-9]{12}:user/[A-Za-z0-9+=,.@_-]+$`, a)
 }
 
+# 名指しの Key Policy の IAM user の文は、宣言した段4 の実行者（lib/bootstrap_executor.rego）の1文だけ。宣言が null なら0文。
+deny contains msg if {
+	some e in lib.bootstrap_executor_shape_errors
+	msg := sprintf("[PLAN-KMS-17] %s", [e])
+}
+
+names_user(s) if {
+	is_array(named_user_sids)
+	object.get(s, "Sid", null) in named_user_sids
+}
+
+names_user(s) if {
+	walk(s, [_, v])
+	is_string(v)
+	contains(v, ":user/")
+}
+
+named_user_statements(body) := [s | some s in lib.statements(body); names_user(s)]
+
+named_user_arn(body) := sprintf("arn:%s:iam::%s:user/%s", [partition(body), account(body), lib.bootstrap_executor_user_name])
+
+# 実行者のアカウントは、名指しの role から決める。role が無いと、user の ARN を自分自身と比べることになる。
+named_role_exists(body) if {
+	some a in named_principals(body)
+	contains(a, ":role/")
+}
+
+named_user_actions := {a | some a in lib.lower_all(data.policy_plan.organization_baseline.ec2_report.key_administration_actions)}
+
+good_named_users(body) if {
+	not lib.bootstrap_executor_user_name
+	count(named_user_statements(body)) == 0
+}
+
+good_named_users(body) if {
+	found := named_user_statements(body)
+	count(found) == 1
+	named_role_exists(body)
+	s := found[0]
+	object.keys(s) == {"Sid", "Effect", "Principal", "Action", "Resource"}
+	is_array(named_user_sids)
+	s.Sid in named_user_sids
+	s.Effect == "Allow"
+	object.keys(s.Principal) == {"AWS"}
+	lib.as_array(s.Principal.AWS) == [named_user_arn(body)]
+	{a | some a in lib.lower_all(s.Action)} == named_user_actions
+	s.Resource == "*"
+}
+
+named_user_expected := "0件" if not lib.bootstrap_executor_user_name
+
+named_user_expected := sprintf("段4 の実行者 %q に、宣言の管理の Action のすべてを許す1件", [lib.bootstrap_executor_user_name]) if lib.bootstrap_executor_user_name
+
+deny contains msg if {
+	some r in key_policies
+	named_policy(r.document.address)
+	not good_named_users(r.body)
+	msg := sprintf("[PLAN-KMS-17] %s: %s の IAM user を名指す文が、宣言 bootstrap_executor_user_name と一致しません（%d 件。%s を期待）", [r.document.path, r.document.address, count(named_user_statements(r.body)), named_user_expected])
+}
+
+# 実行者を宣言した plan に名指しの Key Policy が無いと、上の規則は何も見ない。
+deny contains msg if {
+	lib.bootstrap_executor_user_name
+	is_array(named_administrators)
+	some address in named_administrators
+	count({r | some r in key_policies; r.document.address == address}) == 0
+	msg := sprintf("[PLAN-KMS-17] 段4 の実行者 %q を宣言しているのに、その文を持つ Key Policy %s が入力に無いか、読めません", [lib.bootstrap_executor_user_name, address])
+}
+
+named_administrators_listed if {
+	is_array(named_administrators)
+	count(named_administrators) > 0
+}
+
+deny contains msg if {
+	lib.bootstrap_executor_user_name
+	not named_administrators_listed
+	msg := sprintf("[PLAN-KMS-17] 段4 の実行者 %q を宣言しているのに、宣言 kms_key_policy.named_administrators に Key Policy がありません", [lib.bootstrap_executor_user_name])
+}
+
 named_principals(body) := {a | some s in allows(body); named_admin(s, body); some a in aws_principals(s)}
 
 named_accounts(body) := {split(a, ":")[4] | some a in named_principals(body)}

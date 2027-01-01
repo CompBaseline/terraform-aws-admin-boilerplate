@@ -35,11 +35,13 @@ variable "state_key_arn" {
   type        = string
 }
 
+# sample:begin
 variable "output_key_arn" {
   description = "退役中の旧の出力の鍵の ARN（identity root が鍵 ID から組む）。apply の role と boundary の鍵の Deny の Resource と、その鍵を Terraform の管理から外す apply の refresh の読み取り（plan と apply-identity の ReadOutputKey）にだけ使う（deployment-identity/ADR-0201 決定4）。"
   type        = string
 }
 
+# sample:end
 variable "plan_output_bucket_arn" {
   description = "plan の出力の Bucket の ARN。plan の role の書き込みと、Bucket の設定の Resource をこの Bucket に絞る。"
   type        = string

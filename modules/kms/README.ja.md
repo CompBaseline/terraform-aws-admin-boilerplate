@@ -91,7 +91,7 @@ SQS の文は2種類を持つ。`SqsSenderEvents` と `SqsSenderEventsBySource` 
 
 `kms:ViaService` は IAM の主体が AWS のサービスを経由して呼ぶ要求にだけ当たる条件で、role はこの鍵を直接は使えない。`via = "s3"` の文は、S3 が渡す暗号化コンテキスト `aws:s3:arn` で object を限る。Bucket Key を使う Bucket ではコンテキストが Bucket の ARN になるので、object では限れない（Amazon S3 User Guide「SSE-KMS」）。暗号化コンテキストに Bucket の ARN を置く文は `PLAN-KMS-12` が落とす。CloudWatch Logs の文はサービス principal に対する許可で、暗号化コンテキストで Log Group を名指して限る。CloudTrail の文は、組織の trail の `aws:SourceAccount` が trail を限らない管理アカウントを指すので、`aws:SourceArn` と暗号化コンテキストの trail の ARN の完全一致で限る（CloudTrail User Guide「Configure AWS KMS key policies for CloudTrail」の例はアカウント単位の wildcard）。Config の文は Config の文書のとおり `aws:SourceAccount` で限る。trail と Config のアカウントが鍵の外のアカウントのとき、`conftest/plan` の `PLAN-KMS-05` は `decl.json` の `kms_key_policy.cross_account_sources` に宣言した Key Policy でだけそれを受ける。SNS の文は、SNS が Topic の ARN を渡す暗号化コンテキスト `aws:sns:topicArn` で Topic を限る（Amazon SNS Developer Guide「Setting up Amazon SNS topic encryption」の Key Policy の例）。`kms:ViaService` はサービス principal の要求には当たらない（KMS の条件キーの文書）。EventBridge から暗号化した Topic へ送るとき、Key Policy の文には `aws:SourceAccount`・`aws:SourceArn`・`aws:SourceOrgID` の条件を置けない（Amazon SNS Developer Guide は、この3つを KMS の Key Policy に足せないと書く。Topic Policy の条件の話ではない）ので、`SnsPublisherEvents` は暗号化コンテキストだけで限る。Budgets と CloudWatch は `aws:SourceAccount` で限り、Topic では限らない。`CrossAccountDescribeKey` は、別のアカウントが鍵を key ARN か alias ARN でしか指せない（AWS KMS API Reference「DescribeKey」）ことを受け、`kms:RequestAlias` で alias の ARN を介した呼び出しに限る。相手のアカウントの誰に許すかは、そのアカウントの IAM が決める。
 
-Key Policy の文書が 32768 文字（KMS の `PutKeyPolicy`）を超えると落ちる（role の ARN が plan で決まれば plan で、決まらなければ apply で）。
+Key Policy の文書が 32,768 UTF-8 バイト（KMS の `PutKeyPolicy`）を超えると落ちる（role の ARN が plan で決まれば plan で、決まらなければ apply で）。
 
 ## まだ持たないもの
 

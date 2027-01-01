@@ -1,0 +1,3 @@
+# 版の正本は mise.toml の "pypi:terravision"。版の行は make versions-apply が書き、make versions-check が守る。
+# lockfile は make py-lock が作る。
+terravision==0.56.4

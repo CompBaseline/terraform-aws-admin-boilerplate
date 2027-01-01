@@ -1,0 +1,7 @@
+監査の段 ledger-key（台帳の鍵の引き当てと、立ち上げの終わり）の前に確かめること:
+  1. 監査の段 ledger の変更を {vault} へ昇格し、apply が成功している。2 は、手元の経路の Bucket とログの配信を見ない
+  2. make setup-ops-ledger-stage2-check PROFILE=<log-archive の read-only の profile> が 0 で終わった
+どちらも、CI は見ません。鍵が無いと、昇格した各 env の plan が落ちます
+この変更は {admin}・{security}・{dev}・{stg}・{prd} へ昇格します。{prd} へは、同じ head を先に {dev} か {stg} へ昇格してからです。途中で落ちた env は、同じ head で当て直してください
+この変更は {record} を消すので、この後は setup-member-tree と setup-audit-tree を使えません
+⚠️ この手順で実際の組織を立ち上げた人はいません。確かめていないことは docs/setup/account.md の 2 に在ります。完了条件を満たさなければ、次の段へ進まないでください

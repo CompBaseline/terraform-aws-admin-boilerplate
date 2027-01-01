@@ -8,13 +8,16 @@
 // 理由を付けた対象外）にちょうど1回ずつ振っていることを確かめます。
 //
 //   - `usecases/` の下のディレクトリ
-//   - `checks.json` の、線の検証が走らせる検査（scope が tree で required、plan_env を持たない。checksdecl.TreeChecks）
+//   - `checks.json` の、木だけで決まる必須の検査（scope が tree で required、plan_env を持たない。checksdecl.TreeChecks）
 //   - `conftest/plan` の、規則（行頭の `deny contains`）を持つ package
 //
-// あわせて、対象の usecase がそれぞれ env の root から呼ばれていることを確かめます。
+// あわせて、対象の usecase ごとに、宣言の envs と、module の source にその usecase を名指す env を両方向に照らします。宣言に在って
+// 呼ばなくてもよいのは、root の無い env（lib/pendingenvs）と、conftest/hcl/root の宣言 required_callers の except の env だけです。
+// 宣言の env の root がすべて在るのに呼び出しが0件なら、except が在っても落とします。
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -24,9 +27,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"scripts/lib/checksdecl"
 	"scripts/lib/lintreport"
+	"scripts/lib/pendingenvs"
 	"scripts/lib/policyresult"
 	"scripts/lib/releasecheckdecl"
 	"scripts/lib/xerrors"
@@ -35,6 +40,8 @@ import (
 const (
 	usecasesDir = "usecases"
 	policyDir   = "conftest/plan"
+	// managementEnv は、いつも在る env です。
+	managementEnv = "admin"
 	// readErrFormat は、読み取れなかった宣言かディレクトリの名前を添える誤りの書式です。
 	readErrFormat = "%s の読み取り"
 )
@@ -105,7 +112,12 @@ func run(args []string, out io.Writer, root string) error {
 		return err
 	}
 
-	findings := slices.Concat(checkUsecases(d, dirs, roots), checkChecks(d, checks), checkPackages(d, pkgs))
+	stage, err := readStage(root)
+	if err != nil {
+		return err
+	}
+
+	findings := slices.Concat(checkUsecases(d, dirs), checkCallers(d, roots, stage), checkChecks(d, checks), checkPackages(d, pkgs))
 
 	if len(findings) > 0 {
 		lintreport.Sort(findings)
@@ -162,7 +174,7 @@ func finding(msg string, args ...any) lintreport.Finding {
 	return lintreport.Finding{File: releasecheckdecl.File, Line: 1, Message: fmt.Sprintf(msg, args...)}
 }
 
-func checkUsecases(d releasecheckdecl.Decl, dirs []string, roots map[string][]string) []lintreport.Finding {
+func checkUsecases(d releasecheckdecl.Decl, dirs []string) []lintreport.Finding {
 	var out []lintreport.Finding
 	for _, dir := range dirs {
 		_, target := d.Usecases[dir]
@@ -178,9 +190,93 @@ func checkUsecases(d releasecheckdecl.Decl, dirs []string, roots map[string][]st
 		}
 	}
 
+	return out
+}
+
+// envStage の unplaced は root の無い env、except は usecase ごとの、呼び出しを一時に外す env です。
+type envStage struct {
+	unplaced []string
+	except   map[string][]string
+}
+
+// readStage は、root（リポジトリ直下）の conftest/hcl/root の宣言と env の root の有無から、env の段を読みます。
+func readStage(root string) (envStage, error) {
+	envs, err := pendingenvs.Read(os.ReadFile, os.ReadDir, root)
+	if err != nil {
+		return envStage{}, err
+	}
+
+	raw, err := os.ReadFile(filepath.Clean(filepath.Join(root, filepath.FromSlash(pendingenvs.DeclFile))))
+	if err != nil {
+		return envStage{}, xerrors.Join(pendingenvs.ErrDecl, err)
+	}
+
+	var decl struct {
+		Root struct {
+			RequiredCallers map[string]struct {
+				Except []string `json:"except"`
+			} `json:"required_callers"`
+		} `json:"root_decl"`
+	}
+	if err := json.Unmarshal(raw, &decl); err != nil {
+		return envStage{}, xerrors.Join(pendingenvs.ErrDecl, err)
+	}
+
+	except := map[string][]string{}
+	for name, c := range decl.Root.RequiredCallers {
+		except[name] = c.Except
+	}
+
+	return envStage{unplaced: envs.Unplaced, except: except}, nil
+}
+
+// envOf は、env の root のディレクトリ（env/<env> か env/<env>/identity）の env の名前を返します。
+func envOf(root string) string {
+	env, _, _ := strings.Cut(strings.TrimPrefix(root, "env/"), "/")
+
+	return env
+}
+
+// checkCallers は、対象の usecase ごとに、宣言の envs と実際に呼ぶ env を両方向に照らします。
+func checkCallers(d releasecheckdecl.Decl, roots map[string][]string, stage envStage) []lintreport.Finding {
+	var out []lintreport.Finding
 	for _, name := range d.TargetNames() {
-		if len(roots[name]) == 0 {
-			out = append(out, finding("対象の usecase %s を module の source に名指す env の root がありません", name))
+		declared := d.Usecases[name].Envs
+
+		var calling []string
+		for _, r := range roots[name] {
+			calling = append(calling, envOf(r))
+		}
+
+		out = append(out, checkDeclaredEnvs(name, declared, calling, stage)...)
+
+		for _, env := range slices.Compact(slices.Sorted(slices.Values(calling))) {
+			if !slices.Contains(declared, env) {
+				out = append(out, finding("env %s が usecase %s を呼びますが、usecases.%s.envs にありません", env, name, name))
+			}
+		}
+	}
+
+	return out
+}
+
+// checkDeclaredEnvs は、usecase name の宣言の envs（declared）が env の名前で、実際に呼ぶ env（calling）に在るかを照らします。root の
+// 無い env と、呼ばないと宣言した env（except）は外します。except は、宣言の env の root がすべて在って呼び出しが0件なら効きません。
+func checkDeclaredEnvs(name string, declared, calling []string, stage envStage) []lintreport.Finding {
+	known := append([]string{managementEnv}, pendingenvs.Members()...)
+
+	var except []string
+	if len(calling) > 0 || slices.ContainsFunc(declared, func(env string) bool { return slices.Contains(stage.unplaced, env) }) {
+		except = stage.except[name]
+	}
+
+	var out []lintreport.Finding
+	for _, env := range declared {
+		switch {
+		case !slices.Contains(known, env):
+			out = append(out, finding("usecases.%s.envs の %s は env の名前ではありません", name, env))
+		case !slices.Contains(calling, env) && !slices.Contains(stage.unplaced, env) && !slices.Contains(except, env):
+			out = append(out, finding("usecases.%s.envs の %s に、usecase %s を module の source に名指す root がありません", name, env, name))
 		}
 	}
 
@@ -194,13 +290,13 @@ func checkChecks(d releasecheckdecl.Decl, checks checksdecl.Decl) []lintreport.F
 	for _, c := range tree {
 		_, other := d.OtherChecks[c]
 		if !slices.Contains(d.CommonChecks, c) && !other {
-			out = append(out, finding("検査 %s（線の検証が走らせる検査）が common_checks にも other_checks にもありません", c))
+			out = append(out, finding("検査 %s（木だけで決まる必須の検査）が common_checks にも other_checks にもありません", c))
 		}
 	}
 
 	for _, c := range slices.Concat(d.CommonChecks, slices.Sorted(maps.Keys(d.OtherChecks))) {
 		if !slices.Contains(tree, c) {
-			out = append(out, finding("検査 %s は %s の、線の検証が走らせる検査（scope が tree で required、plan_env を持たない）にありません", c, checksdecl.File))
+			out = append(out, finding("検査 %s は %s の、木だけで決まる必須の検査（scope が tree で required、plan_env を持たない）にありません", c, checksdecl.File))
 		}
 	}
 

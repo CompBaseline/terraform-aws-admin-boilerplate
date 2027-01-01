@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"maps"
 	"path"
 	"strings"
 	"testing"
@@ -504,76 +505,6 @@ func Test_describeDefaultVpc(t *testing.T) {
 	})
 }
 
-func Test_requireDefaultVpcAccount(t *testing.T) {
-	t.Parallel()
-
-	t.Run("資格情報のアカウントが共有の一覧の env の ID なら、partition を返す", func(t *testing.T) {
-		t.Parallel()
-
-		got, err := requireDefaultVpcAccount(dvOptions(), testClient(newFakeAWS(t, dvMember(t))))
-		require.NoError(t, err)
-		assert.Equal(t, "aws", got)
-	})
-
-	t.Run("一覧で2つの env が同じアカウントに解ければ、照らさずに errAWSResponse", func(t *testing.T) {
-		t.Parallel()
-
-		m := dvMember(t)
-		m[dvIDsParam] = accountIDsOf(t, `{"dev":"111111111111","stg":"111111111111"}`)
-		_, err := requireDefaultVpcAccount(dvOptions(), testClient(newFakeAWS(t, m)))
-		require.ErrorIs(t, err, errAWSResponse)
-	})
-
-	t.Run("メンバーの env が管理アカウントに解ければ、照らさずに errAWSResponse", func(t *testing.T) {
-		t.Parallel()
-
-		m := dvMember(t)
-		m["sts get-caller-identity"] = callerResult("222222222222", "arn:aws:sts::222222222222:assumed-role/r/s")["sts get-caller-identity"]
-		m[dvIDsParam] = accountIDsOf(t, `{"dev":"222222222222"}`)
-		_, err := requireDefaultVpcAccount(dvOptions(), testClient(newFakeAWS(t, m)))
-		require.ErrorIs(t, err, errAWSResponse)
-	})
-
-	t.Run("一覧に env が無ければ errPrecondition", func(t *testing.T) {
-		t.Parallel()
-
-		o := dvOptions()
-		o.env = "prd"
-		_, err := requireDefaultVpcAccount(o, testClient(newFakeAWS(t, dvMember(t))))
-		require.ErrorIs(t, err, errPrecondition)
-	})
-
-	t.Run("admin は、一覧の admin（管理アカウント）と照らす", func(t *testing.T) {
-		t.Parallel()
-
-		m := dvMember(t)
-		m["sts get-caller-identity"] = callerResult("222222222222", "arn:aws:sts::222222222222:assumed-role/r/s")["sts get-caller-identity"]
-		o := dvOptions()
-		o.env = "admin"
-		got, err := requireDefaultVpcAccount(o, testClient(newFakeAWS(t, m)))
-		require.NoError(t, err)
-		assert.Equal(t, "aws", got)
-	})
-
-	t.Run("admin でメンバーの資格情報なら errPrecondition", func(t *testing.T) {
-		t.Parallel()
-
-		o := dvOptions()
-		o.env = "admin"
-		_, err := requireDefaultVpcAccount(o, testClient(newFakeAWS(t, dvMember(t))))
-		require.ErrorIs(t, err, errPrecondition)
-	})
-
-	t.Run("共有の一覧を読めなければ、照らさずに error", func(t *testing.T) {
-		t.Parallel()
-
-		m := dvMember(t)
-		m[dvIDsParam] = fail(t, "An error occurred (ParameterNotFound)")
-		_, err := requireDefaultVpcAccount(dvOptions(), testClient(newFakeAWS(t, m)))
-		require.ErrorIs(t, err, errAWSFailed)
-	})
-}
-
 // dvWorld は、集合の2つのリージョンの両方に依存の無い既定の VPC が在る世界。ap-northeast-1 は dvClean、us-east-1 は
 // us-east-1 の ID の既定の VPC を持つ。delete-vpc の後は、そのリージョンの既定の VPC が無くなる。byRegion で応答を足す。
 func dvWorld(t *testing.T, byRegion map[string]map[string]awsResult) (*fakeAWS, *client) {
@@ -777,6 +708,19 @@ func Test_deleteDefaultVpcs(t *testing.T) {
 		term, _ := tty("")
 		require.ErrorIs(t, deleteDefaultVpcs(o, testClient(f), term), errPrecondition)
 		assert.NotContains(t, f.joined(), describeVpcs)
+	})
+
+	t.Run("資格情報の Account と ARN のアカウントが違えば、-apply でも、ほかを読まずに errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		m := dvMember(t)
+		maps.Copy(m, callerResult("111111111111", "arn:aws:sts::333333333333:assumed-role/r/s"))
+		f := newFakeAWS(t, m)
+		o := dvOptions()
+		o.apply = true
+		term, _ := tty(testProject + "\n")
+		require.ErrorIs(t, deleteDefaultVpcs(o, testClient(f), term), errAWSResponse)
+		assert.Equal(t, []string{"sts get-caller-identity"}, f.joined())
 	})
 
 	t.Run("-apply が無く、読めても依存の在るリージョンが在れば errNG で書かない", func(t *testing.T) {

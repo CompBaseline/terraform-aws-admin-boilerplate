@@ -316,7 +316,19 @@ deny contains msg if {
 	stripped := lib.strip_index(rc.address)
 	state_shaped(stripped)
 	not state_bucket_address(f.path, rc.address)
+	not released_member_bucket(f.path, rc)
 	msg := sprintf("[PLAN-SBB-00] %s: %s は state Bucket の形の address なのに、宣言の instance にも払い出しの module（kms_key_policy.provisioned）にも当たりません", [f.path, rc.address])
+}
+
+# 立ち上げを閉じる変更が、管理アカウントの identity root の一時の module から手放す、メンバーの state Bucket。同じ変更で宣言の
+# instance も消えるので、宣言には当たらない。手放してよいかは stateful_protection の許可の行（PLAN-STATE-01）が見る。
+released_member_bucket(path, rc) if {
+	lib.root_name(path) == "admin-identity"
+	rc.change.actions == ["forget"]
+	object.get(rc.change, "after", null) == null
+	object.get(rc, "previous_address", null) == null
+	some env, _ in data.policy_plan.organization_baseline.accounts
+	rc.address == sprintf("module.state_backend_%s.%s", [replace(env, "-", "_"), relative])
 }
 
 state_shaped(stripped) if stripped == relative

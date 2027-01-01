@@ -441,6 +441,12 @@
       },
       {
         "module": "usecases/organization-baseline/internal/organization",
+        "resource": "aws_organizations_organization.this",
+        "after": "aws_iam_service_linked_role.guardduty",
+        "adr": "usecases/organization-baseline/docs/adr/0001-governance-in-management-identity-root.md"
+      },
+      {
+        "module": "usecases/organization-baseline/internal/organization",
         "resource": "aws_organizations_policy_attachment.management",
         "after": "aws_iam_service_linked_role.guardduty",
         "adr": "usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md"

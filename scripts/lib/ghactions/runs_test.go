@@ -213,7 +213,14 @@ func Test_samePagedQuery(t *testing.T) {
 
 	t.Run("頁の番号だけが違えば同じ問い", func(t *testing.T) {
 		t.Parallel()
-		assert.True(t, samePagedQuery(prefix+"created=%3E%3D2026-12-12T00%3A00%3A00Z&page=2&per_page=100", prefix, first))
+		assert.True(t, samePagedQuery(prefix+"created=%3E%3D2026-12-12T00%3A00%3A00Z&page=2&per_page=100", prefix, first, "page"))
+	})
+
+	t.Run("頁を送る問いの名前が違えば別の問い", func(t *testing.T) {
+		t.Parallel()
+		u := prefix + "after=X&created=%3E%3D2026-12-12T00%3A00%3A00Z&per_page=100"
+		assert.True(t, samePagedQuery(u, prefix, first, "after"))
+		assert.False(t, samePagedQuery(u, prefix, first, "page"))
 	})
 
 	for name, u := range map[string]string{
@@ -227,7 +234,42 @@ func Test_samePagedQuery(t *testing.T) {
 	} {
 		t.Run(name+"なら別の問い", func(t *testing.T) {
 			t.Parallel()
-			assert.False(t, samePagedQuery(u, prefix, first))
+			assert.False(t, samePagedQuery(u, prefix, first, "page"))
+		})
+	}
+}
+
+func Test_listRuns(t *testing.T) {
+	t.Parallel()
+	const body = `{"total_count": 1, "workflow_runs": [{"id": 7, "run_attempt": 1, "status": "completed", "head_sha": "` + shaA + `"}]}`
+	list := func(accept bool) ([]Run, error) {
+		return listRuns(API{G: &fixed{body: body}, Base: testBase}, "/actions/runs?", url.Values{}, func(Run) bool { return accept })
+	}
+
+	t.Run("受け入れた行を返す", func(t *testing.T) {
+		t.Parallel()
+		got, err := list(true)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, int64(7), got[0].ID)
+	})
+
+	t.Run("受け入れない行を、黙って落とさずに失敗する", func(t *testing.T) {
+		t.Parallel()
+		got, err := list(false)
+		require.ErrorIs(t, err, ErrAPI)
+		assert.Empty(t, got)
+	})
+}
+
+func Test_pageNumber(t *testing.T) {
+	t.Parallel()
+	for u, want := range map[string]string{
+		"https://x/a?page=2&per_page=100": "2", "https://x/a?per_page=100": "", "https://x/a?page=2&page=3": "", "https://x/%zz?page=2": "",
+	} {
+		t.Run(u, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, want, pageNumber(u))
 		})
 	}
 }

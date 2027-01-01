@@ -18,7 +18,7 @@ S3 の Bucket と、その不変条件を持つ一般 module（ADR-0102 決定12
 
 `kms_key_arn` は KMS の鍵の ARN（`key/<key-id>`）だけを受け、alias の ARN と多リージョンの鍵を拒み、既定値を持たない。多リージョンの鍵（`mrk-`）を拒むのは、`modules/kms` が多リージョンの鍵を作らないからである。S3 は Bucket の暗号化の設定で鍵を検証しないので、同じ場所の鍵であることを precondition で見る。Bucket Key を使わない理由は `usecases/state-backend/docs/adr/0101-sse-kms-with-state-key.md` が持つ。
 
-`object_writers` は書き込みを許す role の map で、1件以上を要り、既定値を持たない。key は Sid に入るので英小文字で始まる英数字に限り、`role_arn` は role の ARN（user・assumed-role・root・ワイルドカードを拒む）で互いに別、`keys` は1つ以上のワイルドカードを含まない key、`access` は `write`（`s3:PutObject` と `s3:DeleteObject`）か `delete`（`s3:DeleteObject` だけ）である。`bootstrap_executor` は bootstrap の間だけ書き込みを許す IAM user（path を持たない名前と `keys`）で、既定は `null`。ARN は module がアカウントと partition から組み、その user は `access = write` で入り、暗号化の方式の header の拒否の例外にも入る。どちらも AWS の Action の文字列や policy の文を受けない（ADR-0204 決定1・2）。
+`object_writers` は書き込みを許す role の map で、1件以上を要り、既定値を持たない。key は Sid に入るので英小文字で始まる英数字に限り、`role_arn` は role の ARN（user・assumed-role・root・ワイルドカードを拒む）で互いに別、`keys` は1つ以上のワイルドカードと IAM ポリシー変数の開始文字列 `${` を含まない key、`access` は `write`（`s3:PutObject` と `s3:DeleteObject`）か `delete`（`s3:DeleteObject` だけ）である。bootstrap の key にも同じ制限がある。`bootstrap_executor` は bootstrap の間だけ書き込みを許す IAM user（path を持たない名前と `keys`）で、既定は `null`。ARN は module がアカウントと partition から組み、その user は `access = write` で入り、暗号化の方式の header の拒否の例外にも入る。どちらも AWS の Action の文字列や policy の文を受けない（ADR-0204 決定1・2）。
 
 `noncurrent_version_retention_days` は1以上の整数を受け、既定値を持たない。現行版を失効させる消費者は、この module を使わず `internal/` に Bucket を置く（`usecases/state-backend/docs/adr/0201-plan-output-bucket.md`）。
 

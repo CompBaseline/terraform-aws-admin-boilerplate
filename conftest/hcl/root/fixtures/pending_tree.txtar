@@ -1,0 +1,531 @@
+-- env/admin/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "workload/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/admin/identity/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "identity/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/admin/identity/bootstrap_dev.tf --
+module "state_backend_dev" {
+  source            = "../../../usecases/state-backend"
+  env               = "dev"
+  provision_service = false
+}
+
+module "deployment_identity_dev" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "dev"
+  provision_service = false
+  cost_tag          = false
+}
+-- env/admin/identity/bootstrap_log-archive.tf --
+module "state_backend_log_archive" {
+  source            = "../../../usecases/state-backend"
+  env               = "log-archive"
+  provision_service = false
+}
+
+module "deployment_identity_log_archive" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "log-archive"
+  provision_service = false
+  cost_tag          = false
+}
+-- env/admin/identity/bootstrap_prd.tf --
+module "state_backend_prd" {
+  source            = "../../../usecases/state-backend"
+  env               = "prd"
+  provision_service = false
+}
+
+module "deployment_identity_prd" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "prd"
+  provision_service = false
+  cost_tag          = false
+}
+-- env/admin/identity/bootstrap_security.tf --
+module "state_backend_security" {
+  source            = "../../../usecases/state-backend"
+  env               = "security"
+  provision_service = false
+}
+
+module "deployment_identity_security" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "security"
+  provision_service = false
+  cost_tag          = false
+}
+-- env/admin/identity/bootstrap_stg.tf --
+module "state_backend_stg" {
+  source            = "../../../usecases/state-backend"
+  env               = "stg"
+  provision_service = false
+}
+
+module "deployment_identity_stg" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "stg"
+  provision_service = false
+  cost_tag          = false
+}
+-- env/admin/identity/main.tf --
+module "state_backend" {
+  source            = "../../../usecases/state-backend"
+  env               = "admin"
+  provision_service = false
+}
+
+module "deployment_identity" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "admin"
+  provision_service = false
+  cost_tag          = false
+}
+
+module "organization_baseline" {
+  source        = "../../../usecases/organization-baseline"
+  bootstrapping = []
+}
+
+locals {
+  bootstrap_executor_user_name = null
+  identity_center_enabled      = true
+}
+-- env/admin/identity/removed_dev.tf --
+removed {
+  from = module.state_backend_dev
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = module.deployment_identity_dev
+
+  lifecycle {
+    destroy = false
+  }
+}
+-- env/admin/identity/removed_log-archive.tf --
+removed {
+  from = module.state_backend_log_archive
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = module.deployment_identity_log_archive
+
+  lifecycle {
+    destroy = false
+  }
+}
+-- env/admin/identity/removed_prd.tf --
+removed {
+  from = module.state_backend_prd
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = module.deployment_identity_prd
+
+  lifecycle {
+    destroy = false
+  }
+}
+-- env/admin/identity/removed_security.tf --
+removed {
+  from = module.state_backend_security
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = module.deployment_identity_security
+
+  lifecycle {
+    destroy = false
+  }
+}
+-- env/admin/identity/removed_stg.tf --
+removed {
+  from = module.state_backend_stg
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = module.deployment_identity_stg
+
+  lifecycle {
+    destroy = false
+  }
+}
+-- env/admin/main.tf --
+module "account_baseline" {
+  source = "../../usecases/account-baseline"
+}
+
+module "finops" {
+  source   = "../../usecases/finops"
+  cost_tag = false
+}
+
+module "ops_notification" {
+  source = "../../usecases/ops-notification"
+  notify = false
+}
+-- env/dev/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "workload/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/dev/identity/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "identity/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/dev/identity/main.tf --
+module "state_backend" {
+  source            = "../../../usecases/state-backend"
+  env               = "dev"
+  provision_service = true
+
+  service = {
+    provisioning_grant = module.deployment_identity.service_provisioning_grant
+  }
+}
+
+module "deployment_identity" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "dev"
+  provision_service = true
+  cost_tag          = false
+  repositories      = local.repositories
+
+  service = {
+    bucket_names    = module.state_backend.service_bucket_names
+    key_alias_names = module.state_backend.service_key_alias_names
+  }
+}
+
+locals {
+  repositories = ["app"]
+}
+-- env/dev/main.tf --
+module "account_baseline" {
+  source = "../../usecases/account-baseline"
+}
+
+module "finops" {
+  source   = "../../usecases/finops"
+  cost_tag = false
+}
+
+module "ops_notification" {
+  source = "../../usecases/ops-notification"
+  notify = false
+}
+
+locals {
+  repositories = ["app"]
+}
+-- env/log-archive/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "workload/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/log-archive/identity/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "identity/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/log-archive/identity/main.tf --
+module "state_backend" {
+  source            = "../../../usecases/state-backend"
+  env               = "log-archive"
+  provision_service = false
+}
+
+module "deployment_identity" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "log-archive"
+  provision_service = false
+  cost_tag          = false
+}
+
+locals {
+  config_source_envs     = ["admin", "dev"]
+  guardduty_retired_envs = []
+}
+
+data "aws_ssm_parameter" "account_ids" {
+  name = "ids"
+
+  lifecycle {
+    postcondition {
+      condition     = alltrue([for e in local.guardduty_retired_envs : contains(keys(jsondecode(self.insecure_value)), e)])
+      error_message = "missing"
+    }
+  }
+}
+-- env/log-archive/main.tf --
+module "account_baseline" {
+  source = "../../usecases/account-baseline"
+}
+
+module "finops" {
+  source   = "../../usecases/finops"
+  cost_tag = false
+}
+
+module "ops_notification" {
+  source = "../../usecases/ops-notification"
+  notify = false
+}
+
+locals {
+  config_source_envs     = ["admin", "dev"]
+  guardduty_retired_envs = []
+}
+
+data "aws_ssm_parameter" "account_ids" {
+  name = "ids"
+
+  lifecycle {
+    postcondition {
+      condition     = alltrue([for e in local.guardduty_retired_envs : contains(keys(jsondecode(self.insecure_value)), e)])
+      error_message = "missing"
+    }
+  }
+}
+-- env/prd/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "workload/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/prd/identity/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "identity/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/prd/identity/main.tf --
+module "state_backend" {
+  source            = "../../../usecases/state-backend"
+  env               = "prd"
+  provision_service = true
+
+  service = {
+    provisioning_grant = module.deployment_identity.service_provisioning_grant
+  }
+}
+
+module "deployment_identity" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "prd"
+  provision_service = true
+  cost_tag          = false
+  repositories      = local.repositories
+
+  service = {
+    bucket_names    = module.state_backend.service_bucket_names
+    key_alias_names = module.state_backend.service_key_alias_names
+  }
+}
+
+locals {
+  repositories = ["app"]
+}
+-- env/prd/main.tf --
+module "account_baseline" {
+  source = "../../usecases/account-baseline"
+}
+
+module "finops" {
+  source   = "../../usecases/finops"
+  cost_tag = false
+}
+
+module "ops_notification" {
+  source = "../../usecases/ops-notification"
+  notify = false
+}
+
+locals {
+  repositories = ["app"]
+}
+-- env/security/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "workload/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/security/identity/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "identity/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/security/identity/main.tf --
+module "state_backend" {
+  source            = "../../../usecases/state-backend"
+  env               = "security"
+  provision_service = false
+}
+
+module "deployment_identity" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "security"
+  provision_service = false
+  cost_tag          = false
+}
+-- env/security/main.tf --
+module "account_baseline" {
+  source = "../../usecases/account-baseline"
+}
+
+module "finops" {
+  source   = "../../usecases/finops"
+  cost_tag = false
+}
+
+module "ops_notification" {
+  source = "../../usecases/ops-notification"
+  notify = false
+}
+
+module "security_tooling" {
+  source = "../../usecases/security-tooling"
+}
+-- env/stg/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "workload/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/stg/identity/backend.tf --
+terraform {
+  backend "s3" {
+    key          = "identity/terraform.tfstate"
+    region       = "ap-northeast-1"
+    use_lockfile = true
+    encrypt      = true
+  }
+}
+-- env/stg/identity/main.tf --
+module "state_backend" {
+  source            = "../../../usecases/state-backend"
+  env               = "stg"
+  provision_service = true
+
+  service = {
+    provisioning_grant = module.deployment_identity.service_provisioning_grant
+  }
+}
+
+module "deployment_identity" {
+  source            = "../../../usecases/deployment-identity"
+  env               = "stg"
+  provision_service = true
+  cost_tag          = false
+  repositories      = local.repositories
+
+  service = {
+    bucket_names    = module.state_backend.service_bucket_names
+    key_alias_names = module.state_backend.service_key_alias_names
+  }
+}
+
+locals {
+  repositories = ["app"]
+}
+-- env/stg/main.tf --
+module "account_baseline" {
+  source = "../../usecases/account-baseline"
+}
+
+module "finops" {
+  source   = "../../usecases/finops"
+  cost_tag = false
+}
+
+module "ops_notification" {
+  source = "../../usecases/ops-notification"
+  notify = false
+}
+
+locals {
+  repositories = ["app"]
+}
+-- usecases/account-baseline/main.tf --
+resource "aws_sqs_queue" "this" {}
+-- usecases/deployment-identity/main.tf --
+resource "aws_sqs_queue" "this" {}
+-- usecases/dns-zone/main.tf --
+resource "aws_sqs_queue" "this" {}
+-- usecases/finops/main.tf --
+resource "aws_sqs_queue" "this" {}
+-- usecases/ops-notification/main.tf --
+resource "aws_sqs_queue" "this" {}
+-- usecases/organization-baseline/main.tf --
+resource "aws_sqs_queue" "this" {}
+-- usecases/security-tooling/main.tf --
+resource "aws_sqs_queue" "this" {}
+-- usecases/state-backend/main.tf --
+resource "aws_sqs_queue" "this" {}

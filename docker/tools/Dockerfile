@@ -258,3 +258,64 @@ USER 65534:65534
 
 ENTRYPOINT []
 CMD []
+
+# sample:begin
+# ==============================================================================
+# portal_tools_builder: 構成図を描く道具を lockfile どおりに入れる
+# ==============================================================================
+# 段を分ける理由は ADR-0503 決定7 の後の段落、公開の決定は ADR-0704。
+FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS portal_tools_builder
+
+# pipefail 付きのシェルへ切り替える理由は go_tools_builder 段の SHELL 直上が持つ。
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+COPY --from=uv_dist /uv /usr/local/bin/uv
+
+# 値の理由は python_tools_builder 段の ENV 直上が持つ。
+ENV UV_PYTHON_DOWNLOADS=never \
+    UV_NO_CACHE=1 \
+    UV_CONCURRENT_DOWNLOADS=1
+
+WORKDIR /opt/portal-tools
+COPY python/pylock.terravision.toml ./
+RUN uv venv --no-config --python /usr/local/bin/python3 /opt/portal-tools/venv \
+    && uv pip sync --no-config --require-hashes --no-build \
+        --python /opt/portal-tools/venv/bin/python pylock.terravision.toml
+
+# ==============================================================================
+# portal_tools: 構成図を描く道具
+# ==============================================================================
+FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS portal_tools
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+RUN set -eu; \
+    declared_python="3.14.10"; \
+    actual_python="$(python3 -c 'import platform; print(platform.python_version())')"; \
+    [ "$declared_python" = "$actual_python" ] || { \
+      echo "Python の版がずれています: 宣言=$declared_python / ベースイメージ=$actual_python" >&2; \
+      echo "docker/tools/Dockerfile の FROM と mise.toml の python を揃えてください（make versions-apply）" >&2; exit 1; }
+
+# git: TerraVision は、git が PATH に無いと起動時に止まる。
+# 版を固定し、配布元から消えたら build を落とす（ADR-0503 決定7 の後の段落）。
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        git=1:2.39.5-0+deb12u3 \
+        graphviz=2.42.2-7+deb12u1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# venv は builder 段と同じパスの Python を指すので、同じベースイメージの同じパスへ置く。
+COPY --from=portal_tools_builder /opt/portal-tools/venv /opt/portal-tools/venv
+ENV PATH="/opt/portal-tools/venv/bin:$PATH" \
+    HOME=/tmp
+
+# 図の材料はここへ写され、描いた画像はここから取り出される（scripts/repo/arch-portal の draw）。
+RUN install -d -o 65534 -g 65534 /work/in /work/out
+WORKDIR /work
+
+# root で動かさない理由は go_tools 段の USER 直上が持つ。
+USER 65534:65534
+
+ENTRYPOINT []
+CMD []
+# sample:end

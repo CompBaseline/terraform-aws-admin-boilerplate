@@ -67,7 +67,8 @@ func driftItemsBucketCopy(t *testing.T) {
 		t.Helper()
 		got, err := driftItems([]byte(in), owned)
 		require.NoError(t, err)
-		return got
+		public, _, _ := summarizeDrift(got)
+		return public
 	}
 	both := bucketDrift(bucketState("b", oldPolicy, oldSSE), bucketState("b", newPolicy, newSSE))
 	policyOnly := bucketDrift(bucketState("b", oldPolicy, newSSE), bucketState("b", newPolicy, newSSE))

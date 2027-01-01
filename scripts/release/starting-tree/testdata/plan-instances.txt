@@ -1,0 +1,11 @@
+{
+  "policy_plan": {
+    "state_backend": {
+      "instances": {
+        "state-backend": [
+          { "name": "dev" }
+        ]
+      }
+    }
+  }
+}

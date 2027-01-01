@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"maps"
 	"math"
 	"os"
@@ -715,6 +714,30 @@ func writeBranches(t *testing.T) string {
 	return dir
 }
 
+func Test_startsVerify(t *testing.T) {
+	t.Parallel()
+	reasons := []removaltouch.Reason{{File: "a.md"}}
+	one := func(name, path string) checksdecl.Decl {
+		return checksdecl.Decl{Checks: []checksdecl.Check{{Name: name, Paths: []string{path}}}}
+	}
+	both := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "go-lint", Paths: []string{"x"}}, {Name: "go-test", Paths: []string{"x"}}}}
+
+	t.Run("理由が無ければ起動しない", func(t *testing.T) {
+		t.Parallel()
+		assert.False(t, startsVerify(nil, both))
+	})
+	t.Run("どちらかの宣言で起動すれば起動する", func(t *testing.T) {
+		t.Parallel()
+		assert.False(t, startsVerify(reasons, both, both))
+		assert.True(t, startsVerify(reasons, both, one("go-lint", "*.md")))
+		assert.True(t, startsVerify(reasons, one("go-lint", "*.md"), both))
+	})
+	t.Run("どの宣言にも無い検査は、起動するとみなす", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, startsVerify(reasons, one("go-lint", "x")))
+	})
+}
+
 func Test_prChange(t *testing.T) {
 	t.Parallel()
 
@@ -765,6 +788,35 @@ func Test_prChange(t *testing.T) {
 		})
 	}
 
+	for name, c := range map[string]struct {
+		lint, test []string
+		want       bool
+	}{
+		"関わるファイルが、走らせる検査のどれも起動しなければ、関わる変更とみなさない": {[]string{"**/*.go"}, []string{"scripts/**"}, false},
+		"1つでも起動すれば、関わる変更とみなす":                    {[]string{"**/*.go"}, []string{"*.json"}, true},
+		"paths が空の検査は常に起動する":                     {[]string{"**/*.go"}, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "removed", Select: checksdecl.SelectRemoval}, {Name: "go-lint", Paths: c.lint}, {Name: "go-test", Paths: c.test}}}
+			dir, base, head := selectRepo(t, map[string]string{"decl.json": "x\n", removaltouch.File: toolScope}, map[string]string{"decl.json": "y\n"})
+			ch, notes, err := prChange(hostGit(dir), d, d, options{declRev: base, base: base, head: head}, []string{"decl.json"})
+			require.NoError(t, err)
+			assert.Equal(t, c.want, ch.RemovalTouched)
+			assert.False(t, ch.RemovalToolTouched)
+			assert.Equal(t, !c.want, strings.Contains(notes[0], "起動するファイルではない"))
+		})
+	}
+
+	t.Run("機構を変える変更は、走らせる検査を起動しなくても関わる", func(t *testing.T) {
+		t.Parallel()
+		d := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "removed", Select: checksdecl.SelectRemoval}, {Name: "go-lint", Paths: []string{"x"}}, {Name: "go-test", Paths: []string{"x"}}}}
+		dir, base, head := selectRepo(t, map[string]string{"tool/a.go": "x\n", removaltouch.File: toolScope}, map[string]string{"tool/a.go": "y\n"})
+		ch, _, err := prChange(hostGit(dir), d, d, options{declRev: base, base: base, head: head}, []string{"tool/a.go"})
+		require.NoError(t, err)
+		assert.True(t, ch.RemovalTouched)
+	})
+
 	t.Run("判定に失敗すれば誤りを返す", func(t *testing.T) {
 		t.Parallel()
 		d := checksdecl.Decl{Checks: []checksdecl.Check{{Name: "removed", Select: checksdecl.SelectRemoval}}}
@@ -774,61 +826,52 @@ func Test_prChange(t *testing.T) {
 	})
 }
 
-// 選びの印を持つ検査は、束ねる workflow の run で受け取る。線では選ばずにすべてを待つので、どちらの印でも、run が来ないか
-// 落ちれば線の検証も落ちる。
+// 選びの印を持つ検査は、昇格の前の手動の起動で走らせるので、線の検証は待たない（ADR-0603 決定37）。
 func Test_runLinePoll_removal(t *testing.T) {
 	t.Parallel()
 	const (
 		removed = `{"name": "removed", "workflow": "removed.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal"}`
 		rest    = `{"name": "rest", "workflow": "rest.yaml", "paths": [], "scope": "tree", "required": true, "select": "removal-tool"}`
+		always  = `{"name": "always", "workflow": "always.yaml", "paths": [], "scope": "tree", "required": true}`
 	)
-	names := map[string]string{removed: "removed", rest: "rest"}
-	for name, c := range map[string]struct {
-		checks     []string
-		conclusion string
-		want       error
-		skipped    bool
-	}{
-		"束ねる run が success で、検査の job が在れば合格する":              {[]string{removed, rest}, "success", nil, false},
-		"束ねる run が success でも、removal-tool の検査が飛ばされていれば落ちる": {[]string{removed, rest}, "success", errNotGrouped, true},
-		"束ねる run が失敗なら落ちる":                                  {[]string{removed, rest}, "failure", errFailed, false},
-		"束ねる run が作られなければ落ちる":                               {[]string{removed, rest}, "", errNotStarted, false},
-		"removal の検査だけでも、run の失敗で落ちる":                       {[]string{removed}, "failure", errFailed, false},
-		"removal-tool の検査だけでも、run の失敗で落ちる":                  {[]string{rest}, "failure", errFailed, false},
-		"removal の検査だけでも、run が無ければ落ちる":                      {[]string{removed}, "", errNotStarted, false},
-		"removal-tool の検査だけでも、run が無ければ落ちる":                 {[]string{rest}, "", errNotStarted, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			var rs []wfRun
-			if c.conclusion != "" {
-				r := done(1, ".github/workflows/"+checktriggers.RemovalWorkflow, c.conclusion)
-				r.Event, r.HeadSHA, r.HeadBranch = "push", "head", "release/v0.2.0"
-				rs = append(rs, r)
-			}
-			list, _ := listSeq(t, runsQuery{headSHA: "head", event: "push", branch: "release/v0.2.0"}, runs(rs...), runs(rs...))
-			api, _ := fakeAPI(list)
-			api.jobs = removalJobs(c.skipped)
-			g := repoOf(`{"checks": [`+strings.Join(c.checks, ",")+`]}`, callTree(checktriggers.RemovalWorkflow, "removed", "rest"))
-			var out bytes.Buffer
-			err := runWith([]string{"line-poll", "--decl-rev", "head", "--event", "push", "--ref", "refs/heads/release/v0.2.0"}, g.reader(), ciEnv, &out, api, newFakeClock().clock())
-			for _, ch := range c.checks {
-				assert.Contains(t, out.String(), "| "+names[ch]+" | "+yesNo(true)+" | "+yesNo(true)+" |")
-			}
-			require.ErrorIs(t, err, c.want)
-		})
+	poll := func(t *testing.T, checks []string, rs ...wfRun) (string, error) {
+		t.Helper()
+		for i := range rs {
+			rs[i].Event, rs[i].HeadSHA, rs[i].HeadBranch = "push", "head", "release/v0.2.0"
+		}
+		list, _ := listSeq(t, runsQuery{headSHA: "head", event: "push", branch: "release/v0.2.0"}, runs(rs...))
+		api, _ := fakeAPI(list)
+		var out bytes.Buffer
+		err := runWith([]string{"line-poll", "--decl-rev", "head", "--event", "push", "--ref", "refs/heads/release/v0.2.0"},
+			repoOf(`{"checks": [`+strings.Join(checks, ",")+`]}`, nil).reader(), ciEnv, &out, api, newFakeClock().clock())
+		return out.String(), err
 	}
-}
 
-// removalJobs は、束ねる run の job の一覧を返す。skipped なら、removal-tool の検査の呼び出しが飛ばされている。
-func removalJobs(skipped bool) jobsLister {
-	rest := okJob("call-rest / rest")
-	if skipped {
-		rest = runJob{Name: "call-rest", Conclusion: "skipped"}
-	}
-	return func(context.Context, int64, int) ([]runJob, error) {
-		return []runJob{okJob("call-removed / removed"), rest}, nil
-	}
+	t.Run("束ねる workflow の run が無くても、ほかの検査が成功していれば合格し、待たない検査を成功と書かない", func(t *testing.T) {
+		t.Parallel()
+		out, err := poll(t, []string{removed, always, rest}, done(1, ".github/workflows/always.yaml", "success"))
+		require.NoError(t, err)
+		assert.Contains(t, out, "| always | はい | はい |")
+		assert.NotContains(t, out, "| removed |")
+		assert.NotContains(t, out, "| rest |")
+	})
+	t.Run("待つ検査が失敗なら落ちる", func(t *testing.T) {
+		t.Parallel()
+		_, err := poll(t, []string{removed, always}, done(1, ".github/workflows/always.yaml", "failure"))
+		require.ErrorIs(t, err, errFailed)
+	})
+	t.Run("取り除きの検査を挟んだ2件目の検査が失敗しても落ちる", func(t *testing.T) {
+		t.Parallel()
+		second := strings.ReplaceAll(always, "always", "second")
+		_, err := poll(t, []string{always, removed, second, rest}, done(1, ".github/workflows/always.yaml", "success"), done(2, ".github/workflows/second.yaml", "failure"))
+		require.ErrorIs(t, err, errFailed)
+		assert.ErrorContains(t, err, "second")
+	})
+	t.Run("待つ検査が1つも無ければ、合格にしない", func(t *testing.T) {
+		t.Parallel()
+		_, err := poll(t, []string{removed, rest})
+		require.ErrorIs(t, err, checksdecl.ErrNoChecks)
+	})
 }
 
 func Test_removalTool_grouped(t *testing.T) {

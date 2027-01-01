@@ -52,6 +52,7 @@ module "kms" {
   }
 }
 
+# sample:begin
 # 出力の Bucket は state の鍵で暗号化する（state-backend/ADR-0201 決定5）。使わない出力の鍵を、消さずに state から外す。CI の apply
 # の role は鍵を消せないので、削除の予約は所有者が break-glass の role で行う（deployment-identity/ADR-0201 決定18）。
 removed {
@@ -62,6 +63,7 @@ removed {
   }
 }
 
+# sample:end
 module "plan_output" {
   source = "./internal/plan-output"
 

@@ -19,7 +19,12 @@ import (
 
 const planOK = `{"@level":"info","type":"test_plan","test_plan":{"format_version":"1.2","provider_format_version":"1.0","provider_schemas":{"x":{}},"resource_changes":[]}}` + "\n"
 
-const envDeclJSON = `{"policy_plan":{"env_mock_roots":{"env-x":{"dir":"env/x","namespaces":["plan.env_x"]}}}}`
+// envDeclJSON と rootDeclJSON は、admin のほかの env の root がまだ無い木の宣言です。
+const envDeclJSON = `{"policy_plan":{"env_mock_roots":{"env-admin-identity":{"dir":"env/admin/identity","namespaces":["plan.env_x"]}},` +
+	`"deployment_identity_plan_reads":{"roots":["env-admin-identity","env-dev-identity"]},` +
+	`"deployment_identity_wildcard_allows":{"roots":["env-admin-identity","env-dev-identity"]}}}`
+
+const rootDeclJSON = `{"root_decl":{"management_env":"admin","usecases":{"state-backend":"bootstrap","deployment-identity":"bootstrap"},"pending_envs":["security","log-archive","dev","stg","prd"]}}`
 
 func Test_readEnvMockRoots(t *testing.T) {
 	t.Parallel()
@@ -28,7 +33,7 @@ func Test_readEnvMockRoots(t *testing.T) {
 		t.Parallel()
 		got, err := readEnvMockRoots([]byte(envDeclJSON))
 		require.NoError(t, err)
-		assert.Equal(t, map[string]envMockRoot{"env-x": {Dir: "env/x", Namespaces: []string{"plan.env_x"}}}, got)
+		assert.Equal(t, map[string]envMockRoot{"env-admin-identity": {Dir: "env/admin/identity", Namespaces: []string{"plan.env_x"}}}, got)
 	})
 
 	t.Run("root ごとの namespaces が並びの順だけ違えば、両方の root を読む", func(t *testing.T) {
@@ -124,7 +129,7 @@ func Test_command(t *testing.T) {
 		stepPlan:          {"terraform", "test", "-filter=tests/policy-input.tftest.hcl", "-json", "-verbose"},
 		stepVerify:        {"opa", "test", "rego", "layer-decl.json", "-f", "json", "--timeout", "60s"},
 		stepVerifyTimeout: {"opa", "test", "rego", "layer-decl.json", "-f", "json", "--timeout", "1ns"},
-		stepConftest:      {"conftest", "test", "--combine", "--all-namespaces", "--no-color", "-o", "json", "--policy", "rego", "--data", "data.json", "--data", "layer.json", "--data", "out/provider-schema.json", "out/inputs"},
+		stepConftest:      {"conftest", "test", "--combine", "--all-namespaces", "--no-color", "-o", "json", "--policy", "rego", "--data", "data.json", "--data", "layer.json", "--data", "env.json", "--data", "out/provider-schema.json", "out/inputs"},
 	} {
 		t.Run(step, func(t *testing.T) {
 			t.Parallel()
@@ -306,7 +311,7 @@ func Test_runPlan(t *testing.T) {
 		t.Helper()
 		return tree(t, map[string]string{
 			"usecases/a/reference/tests/policy-input.tftest.hcl": "", "usecases/a/reference/plan.out": planOK,
-			"env/x/tests/policy-input.tftest.hcl": "", "env/x/plan.out": planOK, "decl.json": envDeclJSON,
+			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "env/admin/identity/plan.out": planOK, "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
 		})
 	}
 	// -decl は後に渡した値を使うので、canaryFlags の -decl を基点の宣言で上書きする。
@@ -322,19 +327,32 @@ func Test_runPlan(t *testing.T) {
 		var canaryArgs []string
 		require.NoError(t, runPlan(planArgs(base, "tmp/run"), &bytes.Buffer{}, tool, passCanary(&canaryArgs), root))
 		assert.Equal(t, []string{"-data", "/cd", "-work", "tmp/cw", "-policy", "p", "-decl", filepath.Join(base, "decl.json"), "-layer", "l.json", "-reference", "r"}, canaryArgs, "-canary-work は検証した元の値のまま渡す")
-		assert.Equal(t, []string{filepath.Join(base, "usecases/a/reference") + " plan /d/usecases__a__reference", filepath.Join(base, "env/x") + " plan /d/env__x"}, calls())
+		assert.Equal(t, []string{filepath.Join(base, "usecases/a/reference") + " plan /d/usecases__a__reference", filepath.Join(base, "env/admin/identity") + " plan /d/env__admin__identity"}, calls())
 		assert.Equal(t, filepath.Join(root, "tmp", "run", "runs", "a.jsonl")+"\n", readText(t, filepath.Join(root, "tmp", "run", "plans.txt")))
-		assert.Equal(t, filepath.Join(root, "tmp", "run", "env", "runs", "env-x.jsonl")+"\n", readText(t, filepath.Join(root, "tmp", "run", "env", "plans.txt")))
+		assert.Equal(t, filepath.Join(root, "tmp", "run", "env", "runs", "env-admin-identity.jsonl")+"\n", readText(t, filepath.Join(root, "tmp", "run", "env", "plans.txt")))
 	})
 
 	t.Run("宣言の env の root が policy-input.tftest.hcl を持たなければ、本走査を起動せず名指して errFailed", func(t *testing.T) {
 		t.Parallel()
-		base := tree(t, map[string]string{"usecases/a/reference/tests/policy-input.tftest.hcl": "", "env/x/main.tf": "", "decl.json": envDeclJSON})
+		base := tree(t, map[string]string{"usecases/a/reference/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON})
 		tool, calls := fakeTool(t)
 		var canaryArgs []string
 		err := runPlan(planArgs(base, "tmp/run"), &bytes.Buffer{}, tool, passCanary(&canaryArgs), tree(t, nil))
 		require.ErrorIs(t, err, errFailed)
-		assert.Contains(t, err.Error(), "env-x（"+filepath.Join(base, "env/x")+" に tests/policy-input.tftest.hcl が無い）")
+		assert.Contains(t, err.Error(), "env-admin-identity（"+filepath.Join(base, "env/admin/identity")+" に tests/policy-input.tftest.hcl が無い）")
+		assert.Empty(t, calls())
+	})
+
+	t.Run("木に在る identity root を env_mock_roots が落としていれば、本走査を起動せず名指して errFailed", func(t *testing.T) {
+		t.Parallel()
+		base := planBase(t)
+		require.NoError(t, writeText(filepath.Join(base, "env", "dev", "main.tf"), ""))
+		require.NoError(t, writeText(filepath.Join(base, "env", "dev", "identity", "main.tf"), ""))
+		tool, calls := fakeTool(t)
+		var canaryArgs []string
+		err := runPlan(planArgs(base, "tmp/run"), &bytes.Buffer{}, tool, passCanary(&canaryArgs), tree(t, nil))
+		require.ErrorIs(t, err, errFailed)
+		assert.Contains(t, err.Error(), "env_mock_roots に無い env-dev-identity")
 		assert.Empty(t, calls())
 	})
 
@@ -351,7 +369,7 @@ func Test_runPlan(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{
 			"usecases/a/reference/tests/policy-input.tftest.hcl": "", "usecases/a/reference/fail-plan": "",
-			"env/x/tests/policy-input.tftest.hcl": "", "env/x/fail-plan": "", "decl.json": envDeclJSON,
+			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "env/admin/identity/fail-plan": "", "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
 		})
 		tool, calls := fakeTool(t)
 		var canaryArgs []string
@@ -360,31 +378,31 @@ func Test_runPlan(t *testing.T) {
 		require.ErrorIs(t, err, errFailed)
 		assert.Len(t, calls(), 2)
 		assert.Contains(t, w.String(), "❌ tf-policy が落ちたディレクトリ: "+filepath.Join(base, "usecases/a/reference"))
-		assert.Contains(t, w.String(), "❌ tf-policy が落ちたディレクトリ: "+filepath.Join(base, "env/x"))
+		assert.Contains(t, w.String(), "❌ tf-policy が落ちたディレクトリ: "+filepath.Join(base, "env/admin/identity"))
 	})
 
 	t.Run("reference の root だけが落ちても、env の root を走らせて errFailed", func(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{
 			"usecases/a/reference/tests/policy-input.tftest.hcl": "", "usecases/a/reference/fail-plan": "",
-			"env/x/tests/policy-input.tftest.hcl": "", "env/x/plan.out": planOK, "decl.json": envDeclJSON,
+			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "env/admin/identity/plan.out": planOK, "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
 		})
 		tool, calls := fakeTool(t)
 		var canaryArgs []string
 		root := tree(t, nil)
 		require.ErrorIs(t, runPlan(planArgs(base, "tmp/run"), &bytes.Buffer{}, tool, passCanary(&canaryArgs), root), errFailed)
 		assert.Len(t, calls(), 2)
-		assert.Equal(t, filepath.Join(root, "tmp", "run", "env", "runs", "env-x.jsonl")+"\n", readText(t, filepath.Join(root, "tmp", "run", "env", "plans.txt")))
+		assert.Equal(t, filepath.Join(root, "tmp", "run", "env", "runs", "env-admin-identity.jsonl")+"\n", readText(t, filepath.Join(root, "tmp", "run", "env", "plans.txt")))
 	})
 
 	t.Run("reference の root が落ちた後に env の root で道具を起動できなければ、errTool で終了コードは 2", func(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{
 			"usecases/a/reference/tests/policy-input.tftest.hcl": "", "usecases/a/reference/fail-plan": "",
-			"env/x/tests/policy-input.tftest.hcl": "", "decl.json": envDeclJSON,
+			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
 		})
 		fake, _ := fakeTool(t)
-		envPath := filepath.Join(base, "env/x")
+		envPath := filepath.Join(base, "env/admin/identity")
 		tool := missingWhere(fake, func(d, _ string) bool { return d == envPath })
 		var canaryArgs []string
 		err := runPlan(planArgs(base, "tmp/run"), &bytes.Buffer{}, tool, passCanary(&canaryArgs), tree(t, nil))
@@ -396,7 +414,7 @@ func Test_runPlan(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{
 			"usecases/a/reference/tests/policy-input.tftest.hcl": "", "usecases/a/reference/plan.out": planOK,
-			"env/x/tests/policy-input.tftest.hcl": "", "env/x/fail-plan": "", "decl.json": envDeclJSON,
+			"env/admin/identity/tests/policy-input.tftest.hcl": "", "env/admin/identity/main.tf": "", "env/admin/identity/fail-plan": "", "decl.json": envDeclJSON, "conftest/hcl/root/decl.json": rootDeclJSON,
 		})
 		tool, _ := fakeTool(t)
 		var canaryArgs []string

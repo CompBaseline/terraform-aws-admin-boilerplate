@@ -457,47 +457,12 @@ func Test_enableWorkflows(t *testing.T) {
 	})
 }
 
-func Test_createDeployBranch(t *testing.T) {
+func Test_deployBranchExists(t *testing.T) {
 	t.Parallel()
 
-	sha := strings.Repeat("a", 40)
 	root := t.TempDir()
 	writeFile(t, root, branchesFile, sourceBranches)
-	routes := func(defaultBranch, refPath, refBody string) map[string]fakeResponse {
-		return map[string]fakeResponse{
-			"GET /repos/o/r":           ok(`{"default_branch": "` + defaultBranch + `"}`),
-			"GET " + refPath:           ok(refBody),
-			"POST /repos/o/r/git/refs": {status: http.StatusCreated, body: `{}`},
-		}
-	}
-	mainRef := "/repos/o/r/git/ref/heads/main"
-
-	t.Run("デフォルトブランチ（/ を含む）の先頭から、env のデプロイブランチを作る", func(t *testing.T) {
-		t.Parallel()
-		f, c := newFakeGitHub(t, routes("release/v0.2.0", "/repos/o/r/git/ref/heads/release/v0.2.0", `{"object": {"sha": "`+sha+`"}}`))
-		var out bytes.Buffer
-		require.NoError(t, createDeployBranch(context.Background(), root, c, repo, "admin", &out))
-		w := f.writes()
-		require.Len(t, w, 1)
-		assert.Equal(t, "POST /repos/o/r/git/refs", targets(w)[0])
-		assert.JSONEq(t, `{"ref": "refs/heads/admin", "sha": "`+sha+`"}`, w[0].body)
-		assert.Equal(t, "✅ admin を release/v0.2.0 の先頭 "+sha+" から作りました\n", out.String())
-	})
-
-	t.Run("sha が64桁の16進でも作る", func(t *testing.T) {
-		t.Parallel()
-		long := strings.Repeat("b", 64)
-		f, c := newFakeGitHub(t, routes("main", mainRef, `{"object": {"sha": "`+long+`"}}`))
-		require.NoError(t, createDeployBranch(context.Background(), root, c, repo, "admin", &bytes.Buffer{}))
-		assert.Len(t, f.writes(), 1)
-	})
-
-	t.Run("宣言に無い env は GitHub に問わずに errNoDeployEnv", func(t *testing.T) {
-		t.Parallel()
-		f, c := newFakeGitHub(t, map[string]fakeResponse{})
-		require.ErrorIs(t, createDeployBranch(context.Background(), root, c, repo, "stg", &bytes.Buffer{}), errNoDeployEnv)
-		assert.Zero(t, requestCount(f))
-	})
+	branchPath := "GET /repos/o/r/branches/admin"
 
 	t.Run("branches.json が壊れていれば GitHub に問わずに失敗する", func(t *testing.T) {
 		t.Parallel()
@@ -509,66 +474,6 @@ func Test_createDeployBranch(t *testing.T) {
 		assert.NotErrorIs(t, err, errNoDeployEnv)
 		assert.Zero(t, requestCount(f))
 	})
-
-	t.Run("branches.json が無ければ GitHub に問わずに失敗する", func(t *testing.T) {
-		t.Parallel()
-		f, c := newFakeGitHub(t, map[string]fakeResponse{})
-		require.ErrorIs(t, createDeployBranch(context.Background(), t.TempDir(), c, repo, "admin", &bytes.Buffer{}), os.ErrNotExist)
-		assert.Zero(t, requestCount(f))
-	})
-
-	for name, c := range map[string]struct{ def, ref string }{
-		"default_branch が空": {"", `{"object": {"sha": "` + sha + `"}}`},
-		"object が無い":        {"main", `{}`},
-		"sha が無い":           {"main", `{"object": {}}`},
-		"sha が短い":           {"main", `{"object": {"sha": "abc"}}`},
-		"sha が41桁":          {"main", `{"object": {"sha": "` + sha + `a"}}`},
-		"sha が大文字":          {"main", `{"object": {"sha": "` + strings.ToUpper(sha) + `"}}`},
-	} {
-		t.Run(name+"なら作らずに errUnexpectedResponse", func(t *testing.T) {
-			t.Parallel()
-			ref := mainRef
-			if c.def == "" {
-				ref = "/repos/o/r/git/ref/heads/"
-			}
-			f, cl := newFakeGitHub(t, routes(c.def, ref, c.ref))
-			require.ErrorIs(t, createDeployBranch(context.Background(), root, cl, repo, "admin", &bytes.Buffer{}), errUnexpectedResponse)
-			assert.Empty(t, f.writes())
-		})
-	}
-
-	t.Run("リポジトリを読めなければ作らずに errHTTP", func(t *testing.T) {
-		t.Parallel()
-		f, c := newFakeGitHub(t, map[string]fakeResponse{"GET /repos/o/r": {status: http.StatusNotFound, body: `{}`}})
-		require.ErrorIs(t, createDeployBranch(context.Background(), root, c, repo, "admin", &bytes.Buffer{}), errHTTP)
-		assert.Empty(t, f.writes())
-	})
-
-	t.Run("デフォルトブランチの ref が 404（空のリポジトリ）なら作らずに errHTTP", func(t *testing.T) {
-		t.Parallel()
-		f, c := newFakeGitHub(t, map[string]fakeResponse{"GET /repos/o/r": ok(`{"default_branch": "main"}`)})
-		require.ErrorIs(t, createDeployBranch(context.Background(), root, c, repo, "admin", &bytes.Buffer{}), errHTTP)
-		assert.Empty(t, f.writes())
-	})
-
-	t.Run("既に在れば（422）上書きせずに errHTTP", func(t *testing.T) {
-		t.Parallel()
-		r := routes("main", mainRef, `{"object": {"sha": "`+sha+`"}}`)
-		r["POST /repos/o/r/git/refs"] = fakeResponse{status: http.StatusUnprocessableEntity, body: `{"message": "Reference already exists"}`}
-		f, c := newFakeGitHub(t, r)
-		err := createDeployBranch(context.Background(), root, c, repo, "admin", &bytes.Buffer{})
-		require.ErrorIs(t, err, errHTTP)
-		assert.Contains(t, err.Error(), "422")
-		assert.Len(t, f.writes(), 1)
-	})
-}
-
-func Test_deployBranchExists(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeFile(t, root, branchesFile, sourceBranches)
-	branchPath := "GET /repos/o/r/branches/admin"
 
 	t.Run("在れば読み取りだけで成功する", func(t *testing.T) {
 		t.Parallel()
@@ -655,9 +560,29 @@ func Test_escapeSegments(t *testing.T) {
 func Test_runSetup(t *testing.T) {
 	t.Parallel()
 
-	sha := strings.Repeat("a", 40)
 	root := labelsRoot(t, labelsDecl)
 	writeFile(t, root, branchesFile, sourceBranches)
+	writeFile(t, root, environmentsFile, environmentsFixture)
+
+	t.Run("立ち上げ中の env が名指されていなければ、enable-workflows は workflow のほかを何も問わない", func(t *testing.T) {
+		t.Parallel()
+		f, c := newFakeGitHub(t, map[string]fakeResponse{
+			"GET " + workflowListPath(1):                ok(`{"total_count": 1, "workflows": [{"id": 9, "name": "w", "state": "disabled_fork"}]}`),
+			"PUT /repos/o/r/actions/workflows/9/enable": noContent(),
+		})
+		require.NoError(t, runSetup(context.Background(), subEnableWorkflows, root, c, repo, "", &bytes.Buffer{}))
+		assert.Equal(t, 2, requestCount(f))
+	})
+
+	t.Run("名指しの間に environment が宣言と違えば、enable-workflows は1つも有効にしない", func(t *testing.T) {
+		t.Parallel()
+		s := newStandup(t)
+		s.routes[envListPath(1)] = ok(mustReplace(t, s.routes[envListPath(1)].body, `{"name": "x-unlock", "protection_rules": [`+ownerReviewers+`]`, `{"name": "x-unlock", "protection_rules": []`))
+		s.routes["GET "+workflowListPath(1)] = ok(`{"total_count": 1, "workflows": [{"id": 9, "name": "w", "state": "disabled_fork"}]}`)
+		f, c := newFakeGitHub(t, s.routes)
+		require.ErrorIs(t, runSetup(context.Background(), subEnableWorkflows, s.root, c, repo, "", &bytes.Buffer{}), errEarlyEnable)
+		assert.Empty(t, f.writes())
+	})
 
 	t.Run("create-deploy-branch に env が無ければ、GitHub に問わずに errDeployEnvArg", func(t *testing.T) {
 		t.Parallel()
@@ -688,15 +613,11 @@ func Test_runSetup(t *testing.T) {
 		"POST /repos/o/r/labels":                    {status: http.StatusCreated, body: `{}`},
 		"GET " + workflowListPath(1):                ok(`{"total_count": 1, "workflows": [{"id": 9, "name": "w", "state": "disabled_fork"}]}`),
 		"PUT /repos/o/r/actions/workflows/9/enable": noContent(),
-		"GET /repos/o/r":                            ok(`{"default_branch": "main"}`),
-		"GET /repos/o/r/git/ref/heads/main":         ok(`{"object": {"sha": "` + sha + `"}}`),
-		"POST /repos/o/r/git/refs":                  {status: http.StatusCreated, body: `{}`},
 	}
 	for sub, want := range map[string][]string{
-		"delete-labels":        {"DELETE /repos/o/r/labels/x"},
-		"create-labels":        {"POST /repos/o/r/labels", "POST /repos/o/r/labels"},
-		"enable-workflows":     {"PUT /repos/o/r/actions/workflows/9/enable"},
-		"create-deploy-branch": {"POST /repos/o/r/git/refs"},
+		"delete-labels":    {"DELETE /repos/o/r/labels/x"},
+		"create-labels":    {"POST /repos/o/r/labels", "POST /repos/o/r/labels"},
+		"enable-workflows": {"PUT /repos/o/r/actions/workflows/9/enable"},
 	} {
 		t.Run(sub+"はそのサブコマンドの書き込みだけをする", func(t *testing.T) {
 			t.Parallel()

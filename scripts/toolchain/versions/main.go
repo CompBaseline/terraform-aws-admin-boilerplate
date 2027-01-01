@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"maps"
 	"os"
@@ -60,13 +61,20 @@ const (
 	markdownlintTool = "npm:" + markdownlintPkg
 	commitlintTool   = "npm:" + commitlintPkg
 
-	// pypiPrefix は PyPI の道具のキーの接頭辞。写し側の名前は、キーからこれを外したもの。
 	pypiPrefix = "pypi:"
 	// graphifyTool は、ほかの PyPI の道具と違って宣言を要求する。.makefiles/python/tools.mk の make graphify-update が起動する。
 	graphifyTool = pypiPrefix + "graphifyy"
-	// pyToolsReqs は、uv が lockfile を解決する元の要求。extras はここが持ち、版の行は mise.toml の写しである。
+	// pyToolsReqs は、pyReqsFile が選ぶ共通の要求のファイル。
 	pyToolsReqs = "python/graphify.in"
 )
+
+// pyOwnReqs は、pyReqsFile が使う、パッケージ名から専用の要求のファイルへの対応。
+// sample:replace-begin
+var pyOwnReqs = map[string]string{"terravision": "python/terravision.in"}
+
+// sample:replace-with
+// = var pyOwnReqs = map[string]string{}
+// sample:replace-end
 
 var (
 	errUsage = xerrors.New("usage: versions <apply|check|lock|lock-check|agent-check|signature-check [base]>")
@@ -74,15 +82,10 @@ var (
 	errShape = xerrors.New("版の宣言または写しの形が想定と異なります")
 )
 
-// versionPattern は版の桁の並び。**1〜3桁を許す** —— `go = "1"` も `= "1.27"` も
-// `= "1.27.1"` も宣言として現れる。捕獲群を持たないので、これを使う正規表現の群番号は
-// この式の有無で動かない —— 群を1つ足すと dockerFromRe と bakedRe の後置きが `${3}` へ
-// ずれ、goDirectiveRe は版の桁を `${2}` として拾う。Go はどちらもエラーにしない。
-// **その不変条件は Test_versionPattern が固定する。**
+// versionPattern は1〜3桁の版に一致する。捕獲群を加えると呼び出し側の置換先がずれ、Go はエラーにしない。
 const versionPattern = `\d+(?:\.\d+){0,2}`
 
 var (
-	// goDirectiveRe は go.mod の `go` ディレクティブ。
 	goDirectiveRe = regexp.MustCompile(`(?m)^(go )` + versionPattern + `$`)
 	// versionRe は、宣言側から読んだ版がその形をしているかを見る。検める理由は applyRule の
 	// 当該チェックが持つ。
@@ -151,17 +154,58 @@ func pyPinRe(pkg string) *regexp.Regexp {
 	return regexp.MustCompile(`(?mi)^(` + strings.Join(parts, `[-_.]+`) + `(?:\[[a-z0-9._,-]+\])?==)` + versionPattern + `$`)
 }
 
-// pyReqLineRe は、pyToolsReqs に置いてよい要求の行の形です。
+// pyReqsFile は、専用の要求のファイルと lockfile を持つ道具には own のファイルを、ほかには pyToolsReqs を返す。
+// 要求のファイルは extras を持ち、版は mise.toml から写す。
+func pyReqsFile(own map[string]string, name string) string {
+	if f, ok := own[name]; ok {
+		return f
+	}
+
+	return pyToolsReqs
+}
+
+// pyReqsFiles は、要求のファイルをすべて、pyToolsReqs を先頭にして名前の順で返します。
+func pyReqsFiles(own map[string]string) []string {
+	return append([]string{pyToolsReqs}, slices.Compact(slices.Sorted(maps.Values(own)))...)
+}
+
+// readPyReqs は、要求のファイルをすべて1度ずつ読み、それぞれの要求が、そこに置く道具（tools のうち pyReqsFile が
+// そのファイルを返すもの）とちょうど同じであることを確かめて、中身を返します。own のファイルは、置く道具の宣言も
+// ファイルも無いときだけ飛ばします。片方だけが在れば落とします。
+func readPyReqs(root string, own map[string]string, tools []pypiTool) (map[string]string, error) {
+	byFile := map[string][]pypiTool{}
+	for _, p := range tools {
+		f := pyReqsFile(own, p.Name)
+		byFile[f] = append(byFile[f], p)
+	}
+	out := map[string]string{}
+	for _, f := range pyReqsFiles(own) {
+		data, err := os.ReadFile(filepath.Clean(filepath.Join(root, f)))
+		if f != pyToolsReqs && len(byFile[f]) == 0 && xerrors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, xerrors.Wrap(err, f)
+		}
+		if err := checkPyToolsReqs(f, data, byFile[f]); err != nil {
+			return nil, err
+		}
+		out[f] = string(data)
+	}
+
+	return out, nil
+}
+
 var pyReqLineRe = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[A-Za-z0-9._,-]+\])?==` + versionPattern + `$`)
 
-// checkPyToolsReqs は、pyToolsReqs の中身 data の要求が、空行とコメントを除いてどれも `<pkg>[<extras>]==<版>` の形で、
+// checkPyToolsReqs は、要求のファイル file の中身 data の要求が、空行とコメントを除いてどれも `<pkg>[<extras>]==<版>` の形で、
 // 名前の集合が tools と PEP 503 の名前でちょうど同じで、同じ名前が2度現れないことを検めます。tools が空なら、何も
 // 照らしていないので落とします。**宣言に無い要求や、`-r`・`--index-url`
 // のような option の行を足すと、mise.toml の版の宣言も tool-cooldown の gate も経ずにイメージへ入る** —— 版の写しの
 // rule は知っている名前の `==` の行しか見ない。
-func checkPyToolsReqs(data []byte, tools []pypiTool) error {
+func checkPyToolsReqs(file string, data []byte, tools []pypiTool) error {
 	if len(tools) == 0 {
-		return xerrors.Wrap(errShape, miseFile+" の [tools] に pypi の道具がありません")
+		return xerrors.Wrap(errShape, miseFile+" の [tools] に "+file+" へ置く pypi の道具がありません")
 	}
 	want := make([]string, 0, len(tools))
 	for _, p := range tools {
@@ -170,7 +214,7 @@ func checkPyToolsReqs(data []byte, tools []pypiTool) error {
 	sort.Strings(want)
 	// 版の rule（pyPinRe）は版の直後を行末に取るので、CR の残る行には当たらない。読めない形として落とす。
 	if strings.ContainsRune(string(data), '\r') {
-		return xerrors.Wrap(errShape, pyToolsReqs+": 改行は LF だけにする（CR を含みます）")
+		return xerrors.Wrap(errShape, file+": 改行は LF だけにする（CR を含みます）")
 	}
 	seen := map[string]bool{}
 	for line := range strings.Lines(string(data)) {
@@ -180,17 +224,17 @@ func checkPyToolsReqs(data []byte, tools []pypiTool) error {
 		}
 		m := pyReqLineRe.FindStringSubmatch(line)
 		if m == nil {
-			return xerrors.Wrapf(errShape, "%s: `<pkg>[<extras>]==<版>` の形でない行があります: %q", pyToolsReqs, line)
+			return xerrors.Wrapf(errShape, "%s: `<pkg>[<extras>]==<版>` の形でない行があります: %q", file, line)
 		}
 		name := pep503Name(m[1])
 		if seen[name] {
-			return xerrors.Wrapf(errShape, "%s: %s の要求が2つあります", pyToolsReqs, name)
+			return xerrors.Wrapf(errShape, "%s: %s の要求が2つあります", file, name)
 		}
 		seen[name] = true
 	}
 	got := slices.Sorted(maps.Keys(seen))
 	if !slices.Equal(got, want) {
-		return xerrors.Wrap(errShape, fmt.Sprintf("%s: 要求が %v、宣言は %v", pyToolsReqs, got, want))
+		return xerrors.Wrap(errShape, fmt.Sprintf("%s: 要求が %v、宣言は %v", file, got, want))
 	}
 
 	return nil
@@ -364,11 +408,10 @@ type declared struct {
 	UV           string
 	Markdownlint string
 	Commitlint   string
-	// Pypi は [tools] の `pypi:` の道具を、宣言の順で持つ。pyToolsReqs の版の rule は1つの道具に1つ作る。
+	// Pypi は [tools] の `pypi:` の道具を、宣言の順で持つ。要求のファイルの版の rule は1つの道具に1つ作る。
 	Pypi []pypiTool
 }
 
-// pypiTool は PyPI の道具1つの、パッケージ名（`pypi:` を外したもの）と版。
 type pypiTool struct {
 	Name    string
 	Version string
@@ -444,7 +487,7 @@ func run(args []string, root string, out io.Writer, tool toolFunc, tables source
 // **全部の rule を検証し終えるまで1バイトも書かない。** 途中で落ちると、前半だけが新しい版に
 // なった状態が残り、呼び出し側には「失敗した」としか見えない。
 //
-// mise.toml と pyToolsReqs は1度だけ読み、検査と rule の両方をその中身に当てる。読み直すと、間に足された
+// mise.toml と要求のファイルは1度だけ読み、検査と rule の両方をその中身に当てる。読み直すと、間に足された
 // PyPI の道具が名前の集合の検査だけを通り、版の rule を持たないまま残りうる。
 func applyAll(root string, dryRun bool, out io.Writer) error {
 	mise, err := os.ReadFile(filepath.Clean(filepath.Join(root, miseFile)))
@@ -458,11 +501,8 @@ func applyAll(root string, dryRun bool, out io.Writer) error {
 	if err := checkNodeToolsDeps(filepath.Join(root, nodeToolsPkg)); err != nil {
 		return err
 	}
-	reqs, err := os.ReadFile(filepath.Clean(filepath.Join(root, pyToolsReqs)))
+	reqs, err := readPyReqs(root, pyOwnReqs, v.Pypi)
 	if err != nil {
-		return xerrors.Wrap(err, pyToolsReqs)
-	}
-	if err := checkPyToolsReqs(reqs, v.Pypi); err != nil {
 		return err
 	}
 	disabled, err := checkDisableTools(mise)
@@ -473,7 +513,7 @@ func applyAll(root string, dryRun bool, out io.Writer) error {
 		return err
 	}
 
-	changes, err := plan(rules(v), root, map[string]string{pyToolsReqs: string(reqs)})
+	changes, err := plan(rules(v), root, reqs)
 	if err != nil {
 		return err
 	}
@@ -504,10 +544,8 @@ func applyAll(root string, dryRun bool, out io.Writer) error {
 	return nil
 }
 
-// rules は、宣言から写しへの対応を返します。**写し先の対応表はここが唯一の在処である。**
-// ただし mise.toml 側で何を読むかは parseMise が別に持つ —— 道具を足すときは、declared の
-// フィールド・parseMise の表の行・applyAll の成功報告・この表を揃える必要がある。PyPI の道具だけは [tools] の
-// `pypi:` のキーごとに pyToolsReqs の版の rule を1つ作るので、足すのは要求の行だけでよい。
+// rules は、宣言から写しへの対応を返します。固定の写しを足すときは、declared・parseMise・applyAll の成功報告も揃える。
+// PyPI の版の rule は [tools] の宣言から作る。専用の要求のファイルを持つ道具は pyOwnReqs に登録する。
 func rules(v declared) []rule {
 	const (
 		toolsDockerfile = "docker/tools/Dockerfile"
@@ -520,7 +558,11 @@ func rules(v declared) []rule {
 	fixed := []rule{
 		{label: "golang イメージ", file: toolsDockerfile, re: dockerFromRe("golang"), version: v.Go, count: 2},
 		{label: "node イメージ", file: toolsDockerfile, re: dockerFromRe("node"), version: v.Node, count: 2},
-		{label: "python イメージ", file: toolsDockerfile, re: dockerFromRe("python"), version: v.Python, count: 2},
+		// sample:replace-begin
+		{label: "python イメージ", file: toolsDockerfile, re: dockerFromRe("python"), version: v.Python, count: 4},
+		// sample:replace-with
+		// = {label: "python イメージ", file: toolsDockerfile, re: dockerFromRe("python"), version: v.Python, count: 2},
+		// sample:replace-end
 		{label: "uv イメージ", file: toolsDockerfile, re: dockerFromBareRe("ghcr.io/astral-sh/uv"), version: v.UV, count: 1},
 		{label: "go ディレクティブ", file: "scripts/go.mod", re: goDirectiveRe, version: v.Go, count: 1},
 		{label: "terraform の導入", file: hostToolsMk, re: miseInstallRe(terraformTool), version: v.Terraform, count: 1},
@@ -533,7 +575,11 @@ func rules(v declared) []rule {
 		// タグの行が合っていても、tag が指す中身がずれていればこちらが落とす。
 		{label: "go の照合値", file: toolsDockerfile, re: shellVarRe("declared_go"), version: v.Go, count: 1},
 		{label: "node の照合値", file: toolsDockerfile, re: shellVarRe("declared_node"), version: v.Node, count: 1},
-		{label: "python の照合値", file: toolsDockerfile, re: shellVarRe("declared_python"), version: v.Python, count: 1},
+		// sample:replace-begin
+		{label: "python の照合値", file: toolsDockerfile, re: shellVarRe("declared_python"), version: v.Python, count: 2},
+		// sample:replace-with
+		// = {label: "python の照合値", file: toolsDockerfile, re: shellVarRe("declared_python"), version: v.Python, count: 1},
+		// sample:replace-end
 		{label: "markdownlint の導入", file: nodeToolsPkg, re: npmDepRe(markdownlintPkg), version: v.Markdownlint, count: 1},
 		{label: "commitlint の導入", file: nodeToolsPkg, re: npmDepRe(commitlintPkg), version: v.Commitlint, count: 1},
 		{label: "pnpm の供給網の窓", file: pnpmWorkspace, re: bakedRe("minimumReleaseAge: ", "\n"),
@@ -543,7 +589,7 @@ func rules(v declared) []rule {
 	rs := make([]rule, 0, len(fixed)+len(v.Pypi))
 	rs = append(rs, fixed...)
 	for _, p := range v.Pypi {
-		rs = append(rs, rule{label: p.Name + " の導入", file: pyToolsReqs, re: pyPinRe(p.Name), version: p.Version, count: 1})
+		rs = append(rs, rule{label: p.Name + " の導入", file: pyReqsFile(pyOwnReqs, p.Name), re: pyPinRe(p.Name), version: p.Version, count: 1})
 	}
 
 	return rs

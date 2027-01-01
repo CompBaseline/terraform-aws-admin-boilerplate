@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"scripts/lib/branchdecl"
 	"scripts/lib/checksdecl"
 	"scripts/lib/ghactions"
@@ -276,11 +278,16 @@ func suitePath(a ghactions.API, paths map[int64]string, id int64) (string, error
 // trustedFiles は、trustedRoot が commit から書き出す宣言。
 var trustedFiles = []string{branchesFile, checksdecl.File}
 
-// trustedRoot は、手元の clone dir の commit sha の宣言（trustedFiles）と、workflowsDir の直下の workflow（git ls-tree を
+// trustedRoot は、[commitRoot] で trustedFiles を書き出します。
+func trustedRoot(run func(dir string, args ...string) (string, error), dir, sha string) (string, func(), error) {
+	return commitRoot(run, dir, sha, trustedFiles)
+}
+
+// commitRoot は、手元の clone dir の commit sha のファイル decls と、workflowsDir の直下の workflow（git ls-tree を
 // 再帰せずに読んだ項目のうち、mode が 100644 か 100755（通常のファイルの blob）で、.yaml か .yml のもの）を、git の object
 // から一時ディレクトリへ書き出し、その置き場と後片付けを返します。作業ツリーは読まない。object が無ければ（fetch していない）
 // 失敗する。大文字小文字だけが違う2つの path は、同じファイルへ書かれうるので失敗にし、既に在るファイルは上書きしない。
-func trustedRoot(run func(dir string, args ...string) (string, error), dir, sha string) (string, func(), error) {
+func commitRoot(run func(dir string, args ...string) (string, error), dir, sha string, decls []string) (string, func(), error) {
 	if !sourceSHAFormat.MatchString(sha) {
 		return "", nil, xerrors.Wrapf(errSourceGit, "信頼する commit %q が完全な SHA ではありません", sha)
 	}
@@ -289,7 +296,7 @@ func trustedRoot(run func(dir string, args ...string) (string, error), dir, sha 
 		return "", nil, xerrors.Wrap(err, "一時ディレクトリの作成")
 	}
 	files := map[string]string{}
-	for _, f := range trustedFiles {
+	for _, f := range decls {
 		files[f] = sha + ":" + f
 	}
 	listing, err := run(dir, "ls-tree", "-z", sha, "--", workflowsDir+"/")
@@ -380,14 +387,15 @@ func expectedReporters(root string, contexts []string) (map[string]string, error
 	return out, nil
 }
 
-// reportedName は、job が check run に付ける名前を返します。job の直下の name: の値（引用符を外す）か、無ければ id。
+// reportedName は、job が check run に付ける名前を返します。job の直下の name: の値（YAML として読めなければ字面）か、無ければ id。
 func reportedName(j workflow.Job) string {
 	for _, ln := range j.Lines {
 		if m := jobName.FindStringSubmatch(ln.Text); m != nil {
-			if v, err := strconv.Unquote(m[1]); err == nil {
-				return v
+			var name string
+			if yaml.Unmarshal([]byte(m[1]), &name) != nil {
+				return m[1]
 			}
-			return strings.Trim(m[1], "'")
+			return name
 		}
 	}
 	return j.ID

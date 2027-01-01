@@ -75,7 +75,11 @@ func run(args []string, g gitReader, getenv func(string) string, out io.Writer) 
 // runWith は、run に、workflow runs の API（零なら [envRuns] で作る）と時計を渡す形。api と c を使うのは poll・line-poll・verdict だけ。
 func runWith(args []string, g gitReader, getenv func(string) string, out io.Writer, api runsAPI, c clock) error {
 	if len(args) == 0 {
-		return xerrors.Wrap(errUsage, "ci-gate <changes|needs|poll|line-poll|verdict> [flags]")
+		// sample:replace-begin
+		return xerrors.Wrap(errUsage, "ci-gate <changes|needs|poll|line-poll|verdict|compare> [flags]")
+		// sample:replace-with
+		// = return xerrors.Wrap(errUsage, "ci-gate <changes|needs|poll|line-poll|verdict> [flags]")
+		// sample:replace-end
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet(sub, flag.ContinueOnError)
@@ -105,6 +109,11 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 		}
 		return runVerdict(number, g, api, getenv("GITHUB_REPOSITORY"), out)
 	}
+	// sample:begin
+	if sub == "compare" {
+		return runCompare(o, fs.NArg(), g, out)
+	}
+	// sample:end
 	if o.pr != "" {
 		return xerrors.Wrap(errUsage, "--pr は verdict で渡します")
 	}
@@ -140,8 +149,8 @@ func runWith(args []string, g gitReader, getenv func(string) string, out io.Writ
 		if sub == "poll" {
 			return runPoll(o, g, d, b, api, getenv, c, out)
 		}
-		tree := checksdecl.Decl{Checks: d.TreeCheckDecls()}
-		return runLinePoll(o, awaited{g.files(o.declRev), expectations(tree, tree.Names())}, b, api, getenv, c, out)
+		line := checksdecl.Decl{Checks: d.LineCheckDecls()}
+		return runLinePoll(o, awaited{g.files(o.declRev), expectations(line, line.Names())}, b, api, getenv, c, out)
 	default:
 		return xerrors.Wrapf(errUsage, "未知のサブコマンド %q", sub)
 	}
@@ -376,17 +385,26 @@ func reportWith(summary, title string, rows []row, verdict error, next []string,
 		fmt.Fprintf(&b, "\n✅ %d 件を確かめました\n", len(rows))
 	}
 	fmt.Fprint(out, b.String())
-	if summary != "" {
-		f, err := os.OpenFile(filepath.Clean(summary), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-		if err != nil {
-			return xerrors.Wrapf(errWrite, pathErrFormat, summary, err)
-		}
-		defer func() { _ = f.Close() }()
-		if _, err := fmt.Fprint(f, b.String()); err != nil {
-			return xerrors.Wrapf(errWrite, pathErrFormat, summary, err)
-		}
+	if err := appendSummary(summary, b.String()); err != nil {
+		return err
 	}
 	return verdict
+}
+
+// appendSummary は、summary が空なら何もしない。
+func appendSummary(summary, body string) error {
+	if summary == "" {
+		return nil
+	}
+	f, err := os.OpenFile(filepath.Clean(summary), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return xerrors.Wrapf(errWrite, pathErrFormat, summary, err)
+	}
+	defer func() { _ = f.Close() }()
+	if _, err := fmt.Fprint(f, body); err != nil {
+		return xerrors.Wrapf(errWrite, pathErrFormat, summary, err)
+	}
+	return nil
 }
 
 // mark は、表の判定の欄。合否に数えない検査は、結果によらず - にする。

@@ -15,32 +15,60 @@ on:
       - '.github/actions/setup-mise/**'
       - '.github/actions/go-modules'
       - '.github/actions/go-modules/**'
-      - '.github/workflows/go-test.yaml'
-      - '.github/settings/checks.json'
-      - '.github/workflows'
-      - '.github/workflows/**'
+      - '.github/actions/find-pr-comments'
+      - '.github/actions/find-pr-comments/**'
+      - '.github/settings/*.json'
+      - '.github/settings/rulesets'
+      - '.github/settings/rulesets/**'
+      - '.github/egress.toml'
+      - '.github/notify-channels.toml'
+      - '.github/workflows/**/*.yaml'
       - '**/*.go'
-      - 'scripts'
-      - 'scripts/**'
+      - 'scripts/lint/cover-gate'
+      - 'scripts/lint/cover-gate/**'
+      - 'scripts/lint/go-test-fails'
+      - 'scripts/lint/go-test-fails/**'
+      - 'scripts/lint/test-mapping'
+      - 'scripts/lint/test-mapping/**'
+      - 'scripts/**/testdata'
+      - 'scripts/**/testdata/**'
+      - 'scripts/agent/agent-hook/launch.sh'
+      - 'scripts/release/sample-remove/doc-language.state'
+      - 'scripts/release/starting-tree/templates'
+      - 'scripts/release/starting-tree/templates/**'
+      - 'scripts/toolchain/versions/awscli-team.hex'
+      - 'scripts/workflow/oidc-job-lint/pages-shape.yaml'
       - 'scripts/**/testdata/fuzz'
       - 'scripts/**/testdata/fuzz/**'
       - 'scripts/go.mod'
       - 'scripts/go.sum'
-      - '.makefiles'
-      - '.makefiles/**'
+      - '.makefiles/runner.mk'
+      - '.makefiles/go/test.mk'
+      - '.makefiles/github/operation/release-tag.mk'
+      - '.makefiles/python/tools.mk'
+      - '.makefiles/terraform/**/*.mk'
+      - '.makefiles/docker/lint.mk'
+      - '.makefiles/docker/node-tools.mk'
+      - '.makefiles/security/trivy.mk'
+      - '.makefiles/security/zizmor.mk'
       - 'Makefile'
-      - 'env'
-      - 'env/**'
-      - 'usecases/state-backend'
-      - 'usecases/state-backend/**'
-      - 'usecases/deployment-identity'
-      - 'usecases/deployment-identity/**'
-      - 'modules/s3'
-      - 'modules/s3/**'
+      - 'env/**/*.tf'
+      - 'env/**/*.hcl'
+      - 'usecases/account-baseline/**/*.tf'
+      - 'usecases/audit-evidence/**/*.tf'
+      - 'usecases/deployment-identity/**/*.tf'
+      - 'usecases/deployment-identity/README.md'
+      - 'usecases/dns-zone/**/*.tf'
+      - 'usecases/organization-baseline/**/*.tf'
+      - 'usecases/security-tooling/**/*.tf'
+      - 'usecases/state-backend/**/*.tf'
+      - 'modules/kms/**/*.tf'
+      - 'modules/s3/**/*.tf'
+      - 'docs/adr/0601-change-delivery-path.md'
       - 'docs/setup/bootstrap.md'
-      - 'conftest/plan/decl.json'
-      - 'ops'
-      - 'ops/**'
+      - 'conftest/**/*.rego'
+      - 'conftest/**/*.json'
+      - 'ops/*.json'
       - 'mise.toml'
       - 'mise.lock'
   push:
@@ -72,7 +100,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       comment-status: ${{ steps.comment.outputs.status }}
       comment-title: ${{ steps.comment.outputs.title }}
       comment-artifact: ${{ steps.comment-body.outputs.artifact-id }}
@@ -454,12 +484,24 @@ jobs:
           path: /tmp/go-test-comment.md
           if-no-files-found: ignore
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- go-test-result -->
+          statuses: |
+            ${{ steps.comment.outputs.status }}
+          body-files: |
+            /tmp/go-test-comment.md
+
   comment:
     needs: [go-test]
     # remover:replace-begin
-    if: always() && github.event_name == 'pull_request' && !inputs.remove_samples
+    if: always() && github.event_name == 'pull_request' && !inputs.remove_samples && (needs.go-test.result != 'success' || needs.go-test.outputs.comment-quiet != 'true' || needs.go-test.outputs.comment-status != 'success' || needs.go-test.outputs.comment-artifact == '')
     # remover:replace-with
-    # = if: always() && github.event_name == 'pull_request'
+    # = if: always() && github.event_name == 'pull_request' && (needs.go-test.result != 'success' || needs.go-test.outputs.comment-quiet != 'true' || needs.go-test.outputs.comment-status != 'success' || needs.go-test.outputs.comment-artifact == '')
     # remover:replace-end
     runs-on: ubuntu-24.04
     timeout-minutes: 10

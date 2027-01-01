@@ -20,7 +20,8 @@ var (
 type Change struct {
 	// Files は、変更したファイル。
 	Files []string
-	// RemovalTouched は、変更が取り除きに関わるか（ADR-0603 決定17）。select が [SelectRemoval] の検査を選ぶ。
+	// RemovalTouched は、取り除きに関わるファイルが取り除いた後の木で走らせる検査も起動するか、変更が取り除きの機構を変えるか
+	// （ADR-0603 決定17）。select が [SelectRemoval] の検査を選ぶ。
 	RemovalTouched bool
 	// RemovalToolTouched は、変更が取り除きの機構を変えるか。select が [SelectRemovalTool] の検査を選ぶ。
 	RemovalToolTouched bool
@@ -29,7 +30,7 @@ type Change struct {
 // Select は、変更 ch と Pull Request の base のブランチから、gate が走らせる検査の名前を宣言の順に返す。
 // 読み手は gate（ci-gate）と、gate が検査を数えるかを確かめる道具で、同じ規則で選ぶ。
 //
-//   - select が [SelectRemoval] の検査は、変更が取り除きに関わるときに走る。
+//   - select が [SelectRemoval] の検査は、[Change.RemovalTouched] のときに走る。
 //   - select が [SelectRemovalTool] の検査は、変更が取り除きの機構を変えるときに走る。
 //   - paths が空の検査は常に走る。
 //   - そうでなければ、変更したファイルのどれかが paths のどれかに当たるときに走る。
@@ -75,7 +76,7 @@ func (c Check) Selected(ch Change, baseRef string, b branchdecl.Branches) (bool,
 	case SelectRemovalTool:
 		return ch.RemovalToolTouched, nil
 	}
-	return len(c.Paths) == 0 || touches(c.Paths, ch.Files), nil
+	return Touches(c.Paths, ch.Files), nil
 }
 
 // SelectParts は、走らせる検査 checks のうち部分を持つものについて、変更したファイル files で走る部分を [PartRef] の字面で、
@@ -88,7 +89,7 @@ func (d Decl) SelectParts(files, checks []string) []string {
 			continue
 		}
 		for _, p := range c.Parts {
-			if len(p.Paths) == 0 || touches(p.Paths, files) {
+			if Touches(p.Paths, files) {
 				out = append(out, PartRef(c.Name, p.Name))
 			}
 		}
@@ -96,7 +97,11 @@ func (d Decl) SelectParts(files, checks []string) []string {
 	return out
 }
 
-func touches(patterns, files []string) bool {
+// Touches は、変更したファイル files が、paths patterns の検査を起動するかを返します。paths が空の検査は常に走る。
+func Touches(patterns, files []string) bool {
+	if len(patterns) == 0 {
+		return true
+	}
 	for _, f := range files {
 		for _, p := range patterns {
 			if MatchGlob(p, f) {

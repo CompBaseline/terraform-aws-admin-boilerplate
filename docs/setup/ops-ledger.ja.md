@@ -6,6 +6,8 @@
 
 手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
 
+新しい組織では、アカウントを立ち上げている間は、この手順書を行わない。[アカウントの間の順](account.md#order-across-the-accounts)の行6・7 が、prd を閉じた後に 3.1〜3.3 を呼ぶ。
+
 log-archive のアカウントに、ops-migrate の記録の Bucket と鍵（[`usecases/ops-ledger/README.md`](../../usecases/ops-ledger/README.md)）を置き、各 env の ops-migrate の role が記録を読み書きできる状態にする（[ADR-0606](../adr/0606-out-of-band-aws-operations.md) 決定12・16）。記録の Bucket は log-archive の workload root（`env/log-archive`）が作る。各 env の ops-migrate の role は、その env の identity root（deployment-identity）が作る（[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定24）。
 
 鍵の Key Policy は ops-migrate の role を名指し、log-archive のほかの env の role の IAM policy は鍵の完全な ARN を名指す。そのため、apply を次の順に分ける。
@@ -71,7 +73,7 @@ log-archive のアカウントに、ops-migrate の記録の Bucket と鍵（[`u
 
 ### 3.3 段2 に切り替える
 
-1. 段1 の宣言から始めたときは、1つの Pull Request で、次の2つを段2 に戻す（このリポジトリの宣言は既に段2 である）
+1. 段1 の宣言から始めたときは、1つの Pull Request で、次の2つを段2 に戻す（このリポジトリの宣言は既に段2 である）。立ち上げでは、`make setup-audit-tree STEP=ledger-key` が両方の変更を作る
    - admin・security・dev・stg・prd の identity root（`env/<env>/identity/main.tf`）の `local.ops_ledger_key_lookup` を `true` にする。log-archive の identity root には、この local が無い（鍵の Key Policy が log-archive の role を名指す）
    - CI の入口の登録簿（`scripts/lib/cientry/cientry.go`）の ops の3つの種別（`opsplan`・`opsapply`・`opsverify`）の `AssumeDeniedFrom` を `DeniedAfterStage2` から `DeniedAlways` にする。root の段と登録簿の一致は `TestCheckOpsStage` が見るので、片方だけを変えた Pull Request は go test で落ちる
 2. 段2 の宣言の merge の後、admin・security・dev・stg・prd の identity root を CI の昇格で apply する

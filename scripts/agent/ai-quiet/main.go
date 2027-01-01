@@ -3,9 +3,8 @@
 //
 //	ai-quiet -prefix <接頭辞> -log-dir <ログの置き場> -target <target> -exclude "<make の filter のパターン> ..."
 //
-// 成功のときは何も出さずに 0 で終わります。子の make が落ちたら、ログの場所と子の終了コードを1行出し、同じ終了コードで
-// 終わります。子を起動する前に止めるもの —— 使い方の誤り、静かに走らせられない名前、対象外の名前、同じ target の実行中、
-// ログを開けない —— は、理由を1行出して終了コード 2 です。子の make は環境の MAKE で起動し、呼び手の make の
+// 子の make が落ちたら、ログの場所と子の終了コードを1行出し、同じ終了コードで終わります。
+// 子の make は環境の MAKE で起動し、呼び手の make の
 // MAKEFLAGS をそのまま受け継ぎます（コマンドラインの変数と jobserver）。MAKEFLAGS がレシピを実行しないモード
 // （-n・-q・-t）を持つときは、ログへ回さずに子をそのまま走らせます —— 前回のログを、実行していない子の出力で上書き
 // しないため。
@@ -23,6 +22,7 @@ import (
 	"strings"
 	"syscall"
 
+	"scripts/lib/agentrules"
 	"scripts/lib/makefilter"
 	"scripts/lib/xerrors"
 )
@@ -35,11 +35,13 @@ const (
 )
 
 var (
-	errUsage    = xerrors.New("使い方: ai-quiet -prefix <接頭辞> -log-dir <ログの置き場> -target <target> -exclude \"<パターン> ...\"")
-	errName     = xerrors.New("静かに走らせられる target の名前ではありません")
-	errExcluded = xerrors.New("出力そのものを読む target なので、接頭辞を付けずに呼んでください")
-	errNoMake   = xerrors.New("環境の MAKE が空です（make のレシピから起動してください）")
-	errLog      = xerrors.New("ログを用意できません")
+	errUsage      = xerrors.New("使い方: ai-quiet -prefix <接頭辞> -log-dir <ログの置き場> -target <target> -exclude \"<パターン> ...\"")
+	errName       = xerrors.New("静かに走らせられる target の名前ではありません")
+	errExcluded   = xerrors.New("出力そのものを読む target なので、接頭辞を付けずに呼んでください")
+	errNoMake     = xerrors.New("環境の MAKE が空です（make のレシピから起動してください）")
+	errMakePolicy = xerrors.New("共通の禁止一覧を読めません。make agent-rules-apply で生成してください")
+	errForbidden  = xerrors.New("エージェントからの実行は禁止されています")
+	errLog        = xerrors.New("ログを用意できません")
 	// errChild は、子の make が 0 以外で終わったこと。終了コードは childError が運ぶ。
 	errChild = xerrors.New("子の make が失敗しました")
 )
@@ -127,6 +129,9 @@ func run(args []string, e env, root string, stdout, stderr io.Writer, d deps) er
 	if e.make == "" {
 		return fail(errNoMake)
 	}
+	if err := checkMakePolicy(root, name, stderr); err != nil {
+		return fail(err)
+	}
 
 	childArgs := []string{"--no-print-directory", "--", *target}
 	if noExec(e.makeflags) {
@@ -195,6 +200,39 @@ func realDir(root, rel string) error {
 		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 			return xerrors.Wrapf(errLog, "%s が symlink でないディレクトリではありません", cur)
 		}
+	}
+
+	return nil
+}
+
+func checkMakePolicy(root, target string, stderr io.Writer) error {
+	policyRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return xerrors.Wrapf(errMakePolicy, "%v", err)
+	}
+	defer func() { _ = policyRoot.Close() }()
+
+	data, err := policyRoot.ReadFile(agentrules.MakeTargetsFile)
+	if err != nil {
+		return xerrors.Wrapf(errMakePolicy, "%v", err)
+	}
+	schemaFound := false
+	for line := range strings.Lines(string(data)) {
+		switch strings.TrimRight(line, "\r\n") {
+		case agentrules.MakePreflightHeader:
+			schemaFound = true
+		case agentrules.MakePreflightDenyPrefix + target:
+			return errForbidden
+		}
+	}
+	if !schemaFound {
+		return errMakePolicy
+	}
+
+	switch target {
+	case "go-lint", "go-test", "go-test-cover", "editorconfig-check", "md-lint",
+		"tf-fmt-check", "tf-validate", "tf-lint", "tf-test", "tf-policy":
+		fmt.Fprintf(stderr, "警告: make %s はユーザーの明示的な指示を受けてから実行してください。確認済みであれば問題ありません。\n", target)
 	}
 
 	return nil

@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"scripts/lib/agentrules"
-	"scripts/lib/tfoutput"
+	"scripts/lib/auditstage"
+	"scripts/lib/orgdecl"
+	"scripts/lib/tfoutput" // sample:line
 	"scripts/lib/xerrors"
 
 	"github.com/stretchr/testify/assert"
@@ -73,16 +75,16 @@ func Test_entries(t *testing.T) {
 		"audit-guardduty-retire-drain-check":         {gdRootPath: auditGDRootTF},
 		"audit-guardduty-retire-removal-check":       {gdRootPath: retireRootTF([]string{"dev"})},
 		"ops-workspace-check":                        opsFiles(), "ops-subscriptions-check": opsFiles(), "ops-resubscribe": opsFiles(), "ops-us-east-1-retire": retireFiles(),
-		"state-backend-output-key-versions": okrFiles(t), "state-backend-output-key-retire": okrFiles(t),
+		"state-backend-output-key-versions": okrFiles(t), "state-backend-output-key-retire": okrFiles(t), // sample:line
 		"dns-delegation-values": dnsFiles(), "dns-signing-check": dnsFiles(), "dns-ksk-activate": dnsFiles(),
 		"dns-registrar-ns": dnsFiles(), "dns-registrar-ds": dnsFiles(),
 		"audit-vault-check":                auditFiles(auditRootTF, auditPolicyTF),
 		"audit-writer-check":               auditFiles(auditRootTF, auditPolicyTF),
+		"audit-reader-check":               arRunFiles(t),
 		"ops-ledger-stage2-check":          oplFiles(),
 		"ops-ledger-env-secrets":           {environmentsFile: oslEnvironment},
 		"account-baseline-preflight-check": abFiles(), "account-baseline-security-contact": abFiles(),
 		"account-baseline-default-vpc": dvFiles(),
-		"finops-preflight-check":       opsFiles(),
 		"ec2-report":                   ec2Files(), "ec2-report-check": ec2Files(), "ec2-impact": ec2Files(), "ec2-defaults-check": ec2Files(), "policy-usage": ec2Files(),
 		"output-read-check":           orFiles(),
 		"stack-instance-region-probe": {testUsecase + "/" + accessFile: orAccessTF},
@@ -93,6 +95,7 @@ func Test_entries(t *testing.T) {
 		"sectool-alarm-notify":          usageFiles(usageAlarmTF),
 		"sectool-aggregator-check":      aggFiles(),
 		"sectool-export-check":          exportFiles(),
+		"sectool-detectors":             dtFiles(dtRootTF),
 		"sectool-macie-check":           macieFiles(),
 		"sectool-access-analyzer-check": analyzerFiles(),
 		"sectool-macie-members":         macieFiles(),
@@ -110,6 +113,7 @@ func Test_entries(t *testing.T) {
 		"inspector-preflight-check": true, "inspector-member-status": true, "guardduty-check": true, "guardduty-member-check": true,
 		"account-baseline-preflight-check": true, "finops-preflight-check": true, "output-read-check": true, "ec2-report-check": true,
 		"sectool-aggregator-check": true, "member-accounts-check": true, "sectool-macie-check": true, "ops-ledger-stage2-check": true,
+		"sectool-detectors": true,
 	}
 
 	t.Run("run の表が entries のすべての入口を覆う", func(t *testing.T) {
@@ -173,11 +177,10 @@ func assertEntryWrites(t *testing.T) {
 		"ops-subscriptions-check":                    nil,
 		"ops-resubscribe":                            {"chatbot update-slack-channel-configuration"},
 		"ops-us-east-1-retire":                       nil,
-		"state-backend-output-key-versions":          nil,
-		"state-backend-output-key-retire":            {"kms put-key-policy", "kms schedule-key-deletion", "kms delete-alias"},
 		"audit-vault-check":                          nil,
 		"audit-describe-key-check":                   nil,
 		"audit-writer-check":                         nil,
+		"audit-reader-check":                         nil,
 		"audit-config-replication-retry":             {"s3control create-job"},
 		"audit-config-replication-retry-check":       nil,
 		"audit-guardduty-replication-retry":          {"s3control create-job"},
@@ -209,11 +212,17 @@ func assertEntryWrites(t *testing.T) {
 		"sectool-dlq-read":                           {"sqs receive-message"},
 		"sectool-alarm-notify":                       {"cloudwatch set-alarm-state"},
 		"sectool-export-check":                       nil,
+		"sectool-detectors":                          nil,
 		"sectool-macie-check":                        nil,
 		"sectool-access-analyzer-check":              nil,
 		"sectool-macie-members":                      {"macie2 create-member"},
 		"sectool-retired-regions-check":              nil,
 		"sectool-retired-regions-disable":            {"guardduty delete-detector", "securityhub disable-security-hub"},
+		// sample:begin
+
+		"state-backend-output-key-versions": nil,
+		"state-backend-output-key-retire":   {"kms put-key-policy", "kms schedule-key-deletion", "kms delete-alias"},
+		// sample:end
 	}
 	require.Equal(t, slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(entries)))
 
@@ -235,7 +244,7 @@ func assertCheckEntriesReadOnly(t *testing.T) {
 		}
 	}
 
-	assert.Equal(t, 42, checks)
+	assert.Equal(t, 43, checks)
 }
 
 func assertReadRulesHaveNoWrites(t *testing.T) {
@@ -285,8 +294,11 @@ func assertEntryNamedReads(t *testing.T) {
 		"audit-guardduty-replication-backfill":       {"s3api head-object"},
 		"audit-guardduty-replication-backfill-check": {"s3api head-object"},
 		"audit-guardduty-retire-drain-check":         {"s3api head-object"},
-		"state-backend-output-key-versions":          {"s3api head-object"},
-		"state-backend-output-key-retire":            {"s3api head-object"},
+		// sample:begin
+
+		"state-backend-output-key-versions": {"s3api head-object"},
+		"state-backend-output-key-retire":   {"s3api head-object"},
+		// sample:end
 	}
 
 	for name, e := range entries {
@@ -438,6 +450,9 @@ func entryRuns() map[string]entryRun {
 		"audit-vault-check": {[]string{"-usecase", testUsecase}, func(t *testing.T) *fakeAWS {
 			return newFakeAWS(t, vaultResponses(t))
 		}, "", describeDeliv},
+		"audit-reader-check": {[]string{"-usecase", testUsecase}, func(t *testing.T) *fakeAWS {
+			return newFakeAWS(t, arResponses(t))
+		}, "", arKeyPolicy},
 		"audit-writer-check": {[]string{"-usecase", testUsecase}, func(t *testing.T) *fakeAWS {
 			return newFakeAWS(t, writerResponses(t))
 		}, "", getRetention},
@@ -486,6 +501,7 @@ func entryRuns() map[string]entryRun {
 
 			return f
 		}, "tabp\n", updateCall(opsUSTopicARN)},
+		// sample:begin
 		// 版が1件在る Bucket を通し、R の client が namedReads の head-object を打つことを見る。
 		"state-backend-output-key-versions": {[]string{"-usecase", testUsecase, "-profiles", okrProfiles("ro-"), "-require-switched"}, func(t *testing.T) *fakeAWS {
 			return okrWorld(t, okrSpec{})
@@ -501,13 +517,14 @@ func entryRuns() map[string]entryRun {
 
 			return okrWorld(t, okrSpec{state: state})
 		}, "tabp\n", okrDelAlias("prd", true)},
+		// sample:end
 		"ops-us-east-1-retire": {[]string{"-usecase", testUsecase, "-profiles", "dev=bg-dev"}, func(t *testing.T) *fakeAWS {
 			return retireWithProfile(retireWorld(t, retireGone(t)), "bg-dev")
 		}, "", retireGetTopic + " --profile bg-dev"},
 		"account-baseline-preflight-check": {[]string{"-usecase", testUsecase, "-env", "dev"}, func(t *testing.T) *fakeAWS {
 			return preflightWorld(t, nil)
 		}, "", describeChannel},
-		"finops-preflight-check": {[]string{"-usecase", testUsecase, "-env", "dev"}, func(t *testing.T) *fakeAWS {
+		"finops-preflight-check": {[]string{"-env", "dev"}, func(t *testing.T) *fakeAWS {
 			return finopsWorld(t, nil)
 		}, "", getBudgets},
 		"account-baseline-security-contact": {[]string{"-usecase", testUsecase, "-env", "dev"}, func(t *testing.T) *fakeAWS {
@@ -603,6 +620,7 @@ func entryRuns() map[string]entryRun {
 			return f
 		}, "tabp\n", receiveDLQ},
 		"sectool-export-check":          {[]string{"-usecase", testUsecase}, exportWorld, "", describeDestination},
+		"sectool-detectors":             {[]string{"-usecase", testUsecase}, dtGood, "", dtGet(dtDigits)},
 		"sectool-macie-check":           {[]string{"-usecase", testUsecase}, macieWorld, "", getAutomatedDiscovery},
 		"sectool-access-analyzer-check": {[]string{"-usecase", testUsecase}, analyzerWorld, "", listOrgAnalyzers},
 		"sectool-macie-members":         {[]string{"-usecase", testUsecase, "-org-profile", icOrgProfile}, macieMembersRunWorld, "tabp\n", macieCreateMember},
@@ -767,6 +785,8 @@ func Test_exitCode(t *testing.T) {
 		"同じ名前のアカウントは 1":     {xerrors.Wrap(errAccountName, "x"), 1},
 		"OU が決まらなければ 1":     {xerrors.Wrap(errOUNotFound, "x"), 1},
 		"Root が決まらなければ 1":   {errNoRoot, 1},
+		"段を決められなければ 1":      {xerrors.Wrap(auditstage.ErrStage, "x"), 1},
+		"書き手の無い段は 1":        {errNoWriterYet, 1},
 		"メールの形の誤りは 2":       {errEmailShape, 2},
 		"メールの重複は 2":         {errEmailDuplicate, 2},
 		"確認コードの形の誤りは 2":     {errOTPShape, 2},
@@ -875,6 +895,7 @@ func Test_parseArgs(t *testing.T) {
 		assert.Empty(t, o.groups)
 	})
 
+	// sample:begin
 	okrVersions := []string{"state-backend-output-key-versions", "-project", "p", "-usecase", "u", "-profiles", "dev=a"}
 	okrRetire := []string{"state-backend-output-key-retire", "-project", "p", "-usecase", "u", "-profiles", "dev=b", "-read-profiles", "dev=a", "-evidence", "e.json"}
 
@@ -928,6 +949,7 @@ func Test_parseArgs(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.msg)
 		})
 	}
+	// sample:end
 
 	bad := map[string]struct {
 		args []string
@@ -963,9 +985,9 @@ func Test_parseArgs(t *testing.T) {
 		"ops- の Terraform を読む入口に -usecase が無い":      {[]string{"ops-subscriptions-check", "-project", "p", "-region", "r", "-env", "dev"}, "-usecase は"},
 		"ops-chatbot-role-check に -usecase":         {[]string{"ops-chatbot-role-check", "-project", "p", "-region", "r", "-env", "dev", "-usecase", "a"}, "-usecase は"},
 		"dns- の入口に -zone が無い":                       {[]string{"dns-signing-check", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev"}, "-zone は"},
-		"finops- の入口に -env が無い":                     {[]string{"finops-preflight-check", "-project", "p", "-region", "r", "-usecase", "a"}, "account-baseline-・finops-・dns-"},
-		"finops- の入口に -usecase が無い":                 {[]string{"finops-preflight-check", "-project", "p", "-region", "r", "-env", "dev"}, "-usecase は"},
-		"finops- の入口に -ids":                         {[]string{"finops-preflight-check", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-ids"}, "-ids は"},
+		"finops- の入口に -env が無い":                     {[]string{"finops-preflight-check", "-project", "p", "-region", "r"}, "account-baseline-・finops-・dns-"},
+		"finops- の入口に -usecase":                     {[]string{"finops-preflight-check", "-project", "p", "-region", "r", "-env", "dev", "-usecase", "a"}, "-usecase は"},
+		"finops- の入口に -ids":                         {[]string{"finops-preflight-check", "-project", "p", "-region", "r", "-env", "dev", "-ids"}, "-ids は"},
 		"account-baseline- の入口に -env が無い":           {[]string{"account-baseline-preflight-check", "-project", "p", "-region", "r", "-usecase", "a"}, "-env は"},
 		"account-baseline- の入口に -usecase が無い":       {[]string{"account-baseline-security-contact", "-project", "p", "-region", "r", "-env", "dev"}, "-usecase は"},
 		"ほかの入口に -zone":                              {[]string{"ops-subscriptions-check", "-project", "p", "-region", "r", "-usecase", "a", "-env", "dev", "-zone", "z"}, "-zone は"},
@@ -1394,7 +1416,7 @@ func Test_run(t *testing.T) {
 		d := testDeps(f, "", nil)
 		d.readFile = readFiles(fixtureFiles(usecaseMainTF, ouMainTF, "locals {\n  member_accounts = {}\n}\n"))
 
-		require.ErrorIs(t, run(args, &bytes.Buffer{}, d), errNoMemberAccounts)
+		require.ErrorIs(t, run(args, &bytes.Buffer{}, d), orgdecl.ErrNoMembers)
 		assert.Empty(t, f.calls)
 	})
 
@@ -1822,11 +1844,12 @@ func assertEntryFirstCalls(t *testing.T, name string, f *fakeAWS, readsCaller ma
 		assert.Equal(t, []string{"organizations list-accounts --profile " + icOrgProfile, "organizations describe-organization --profile " + icOrgProfile,
 			"sts get-caller-identity"}, f.joined()[:3])
 	case entries[name].perProfile:
-		// 主体の確かめは、組ごとの profile の client で行う。退役の鍵の入口は、読み取りの R を先に確かめる。
 		first := map[string]string{
-			"ops-us-east-1-retire":              "sts get-caller-identity --profile bg-dev",
+			"ops-us-east-1-retire": "sts get-caller-identity --profile bg-dev",
+			// sample:begin
 			"state-backend-output-key-versions": "sts get-caller-identity" + okrRead("admin"),
 			"state-backend-output-key-retire":   "sts get-caller-identity" + okrRead("admin"),
+			// sample:end
 		}
 		assert.Equal(t, first[name], f.joined()[0])
 	case len(entries[name].writes) > 0:
@@ -1857,8 +1880,10 @@ func Test_checkProfileArgs(t *testing.T) {
 		"-project が無ければ":                 {options{region: "r"}, entry{}, nil, "-project と -region は必須です"},
 		"profile ごとの入口に -env を渡せば":       {options{project: "p", profiles: "x"}, entry{perProfile: true}, map[string]bool{"env": true}, "-region と -env を受けず"},
 		"profile ごとの入口に -profiles が無ければ": {options{project: "p"}, entry{perProfile: true}, nil, "-profiles は"},
-		"受けない入口に -read-profiles を渡せば":    {options{project: "p", region: "r"}, entry{}, map[string]bool{"read-profiles": true}, "-read-profiles は state-backend-output-key-retire にだけ渡します"},
-		"受ける入口に -evidence が無ければ":         {options{project: "p", region: "r"}, entry{evidence: true}, nil, "-evidence は state-backend-output-key-retire にだけ必ず渡します"},
+		// sample:begin
+		"受けない入口に -read-profiles を渡せば": {options{project: "p", region: "r"}, entry{}, map[string]bool{"read-profiles": true}, "-read-profiles は state-backend-output-key-retire にだけ渡します"},
+		"受ける入口に -evidence が無ければ":      {options{project: "p", region: "r"}, entry{evidence: true}, nil, "-evidence は state-backend-output-key-retire にだけ必ず渡します"},
+		// sample:end
 	} {
 		t.Run(name+"、errUsage を返す", func(t *testing.T) {
 			t.Parallel()

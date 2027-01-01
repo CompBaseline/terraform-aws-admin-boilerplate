@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,6 +26,8 @@ const branchesJSON = `{
 `
 
 const gateYAML = `name: G
+on:
+  pull_request:
 jobs:
   deploy-source-check-%s:
     runs-on: ubuntu-24.04
@@ -45,6 +48,8 @@ jobs:
 `
 
 const applyYAML = `name: A
+on:
+  push:
 jobs:
   apply-%[1]s-identity:
     runs-on: ubuntu-24.04
@@ -56,6 +61,7 @@ jobs:
 
 const recoveryYAML = `name: R
 run-name: admin-recovery base=${{ inputs.base }} pr=${{ inputs.pr }}
+on: workflow_dispatch
 jobs:
   record:
     runs-on: ubuntu-24.04
@@ -93,6 +99,8 @@ func baseTree() tree {
 	tr := tree{
 		".github/settings/branches.json":                branchesJSON,
 		".github/workflows/terraform-apply-dev.yaml":    strings.ReplaceAll(applyYAML, "%[1]s", "dev"),
+		".github/workflows/terraform-apply.yaml":        strings.ReplaceAll(applyYAML, "%[1]s", "admin"),
+		".github/workflows/terraform-apply-prd.yaml":    strings.ReplaceAll(applyYAML, "%[1]s", "prd"),
 		".github/workflows/admin-recovery-approve.yaml": recoveryYAML,
 		".github/workflows/line-verify.yaml":            lineVerifyYAML,
 		".github/settings/checks.json":                  `{"checks": [{"name": "a"}]}`,
@@ -211,21 +219,36 @@ type result struct {
 	code int
 }
 
-const orderOK = "promotion-order: contract production develop terraform-apply-dev.yaml apply-dev-identity\n" +
+// orderOld・lockOld・egressOld は起動のイベントの行を持たない先頭の出力で、orderOK・lockOK・egressOK はそれを持つ先頭の出力。
+const orderOld = "promotion-order: contract production develop terraform-apply-dev.yaml apply-dev-identity\n" +
 	"promotion-order: contract production develop terraform-apply-dev.yaml apply-dev-workload\npromotion-order: verdict accept\n"
 
-const lockOK = "promotion-lock: contract job deploy-gate-admin.yaml deploy-source-check-admin\n" +
+const orderOK = orderOld + "promotion-order: contract event terraform-apply-dev.yaml push\n"
+
+const lockOld = "promotion-lock: contract job terraform-apply.yaml apply-admin-identity\n" +
+	"promotion-lock: contract job terraform-apply.yaml apply-admin-workload\n" +
+	"promotion-lock: contract job deploy-gate-admin.yaml deploy-source-check-admin\n" +
 	"promotion-lock: contract artifact-file deploy-gate-admin.yaml promotion-lock.json\n" +
 	"promotion-lock: contract artifact-name deploy-gate-admin.yaml promotion-lock-${{ github.run_attempt }}\n" +
 	"promotion-lock: contract run-name admin-recovery-approve.yaml admin-recovery base=${{ inputs.base }} pr=${{ inputs.pr }}\n" +
 	"promotion-lock: contract output deploy-gate-admin.yaml pr\n" +
 	"promotion-lock: contract output deploy-gate-admin.yaml mode\n"
 
+const lockOK = lockOld + "promotion-lock: contract event terraform-apply.yaml push\n" +
+	"promotion-lock: contract event deploy-gate-admin.yaml pull_request\n" +
+	"promotion-lock: contract event admin-recovery-approve.yaml workflow_dispatch\n"
+
+// egressOld と egressOK の <env>・<base>・<head> は偽の起動が引数の値に、<workflow> はその env の apply の workflow の名前に替える。
+const egressOld = "promotion-egress: read <env> base <base> jobs 4\npromotion-egress: read <env> head <head> jobs 4\npromotion-egress: verdict accept\n"
+
+const egressOK = "promotion-egress: read <env> base <base> jobs 4 event <workflow> push apply \"apply-<env>-identity\" \"apply-<env>-workload\"\n" +
+	"promotion-egress: read <env> head <head> jobs 4\npromotion-egress: verdict accept\n"
+
 const sourceOK = "repo-settings: contract event line-verify.yaml push\nrepo-settings: contract job line-verify.yaml line-gate\n"
 
 func okTools() *fakeTools {
 	return &fakeTools{outputs: map[string]result{
-		"promotion-egress read":    {out: "promotion-egress: verdict accept\n"},
+		"promotion-egress read":    {out: egressOK},
 		"promotion-order contract": {out: orderOK},
 		"promotion-lock contract":  {out: lockOK},
 		"repo-settings contract":   {out: sourceOK},
@@ -235,6 +258,9 @@ func okTools() *fakeTools {
 func (f *fakeTools) deps() deps {
 	return deps{
 		git: realGit,
+		lsRemote: func(dir string) ([]byte, error) {
+			return realGit(dir, "for-each-ref", "--format=%(objectname)%09refs/heads/%(refname:lstrip=3)", originPrefix)
+		},
 		build: func(_, pkg, out string) error {
 			f.builds = append(f.builds, pkg+"@"+filepath.Base(filepath.Dir(out)))
 			if pkg == f.failPkg {
@@ -251,7 +277,20 @@ func (f *fakeTools) deps() deps {
 			if !ok {
 				return "登録の無い呼び出し " + key + "\n", 99, nil
 			}
-			return r.out, r.code, nil
+			return fillArgs(r.out, args), r.code, nil
 		},
 	}
+}
+
+// fillArgs は、out の <env>・<base>・<head>・<workflow> を、read の引数 args の値から決まる字面に替えます。
+func fillArgs(out string, args []string) string {
+	for flag, mark := range map[string]string{"--env": "<env>", "--base-sha": "<base>", "--head-sha": "<head>"} {
+		if i := slices.Index(args, flag); i >= 0 && i+1 < len(args) {
+			out = strings.ReplaceAll(out, mark, args[i+1])
+			if flag == "--env" {
+				out = strings.ReplaceAll(out, "<workflow>", map[string]string{"admin": "terraform-apply.yaml", "prd": "terraform-apply-prd.yaml", "dev": "terraform-apply-dev.yaml"}[args[i+1]])
+			}
+		}
+	}
+	return out
 }

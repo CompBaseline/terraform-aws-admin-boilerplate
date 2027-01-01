@@ -33,6 +33,7 @@ The completion condition is the state the work achieves. The check commands (`ma
 | Work | Content | Performer | Completion condition |
 | --- | --- | --- | --- |
 | [Preparation](#preparation) | Gather MFA devices and so on | Human | All 5 items are in hand |
+| [Prepare the repository](#prepare-the-repository) (0-1 to 0-3) | The tree that has only the management account, the initial settings on GitHub, the deploy branch `admin` | Administrator | `make deploy-branch-created-check DEPLOY_ENV=admin` exits 0, and the environments are applied after it |
 | [Account preparation](#account-preparation) (1-0 to 2-4) | Initial account settings, temporary IAM user, `aws login`, contacts, Cost Explorer, tag on the existing anomaly detection | root, temporary IAM user | `make setup-bootstrap-check-account` reports `NG 0 件`, and the [3 visual checks](#2-3-check-the-account-preparation) hold |
 | [Stage 1](#stage-1-create-the-state-bucket) | Create the state Bucket with the CLI | Temporary IAM user | `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=stage1` reports `NG 0 件` |
 | [Stage 2](#stage-2-reconcile-with-a-plan) | Import into Terraform and compare the plan with the expected values | Temporary IAM user | `make bootstrap-check-plan` reports `不足 0 件、余剰 0 件`, and `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` reports `NG 0 件` |
@@ -58,6 +59,112 @@ Console labels follow the English UI.
 - [ ] A strong generated password for the temporary IAM user
 - [ ] AWS CLI 2.32.0 or later (`aws --version`). The repository's `make setup-host-tools-install` installs AWS CLI and Terraform when they are absent, verifying them against the checksums in `mise.lock` (it does not re-verify an already installed version. On an Intel Mac nothing is installed, because `mise.lock` has no entry for it. [README](../../README.md) "Usage")
 - [ ] A phone number you can keep receiving on (registered as the primary contact)
+
+### Prepare the repository
+
+A new organization starts from a tree that has only the management account. The administrator does 0-1 to 0-3 once, in order, on a local clone. Everything after this section reads that tree and its settings on GitHub.
+
+Until the bring-up ends, give nobody but the owner write permission to the repository.
+
+#### 0-1. Make the starting tree
+
+1. Create your repository from this one, and clone it. Decide now who approves Pull Requests: the declared rulesets require one approval, and nobody can approve their own. If you work alone, read "Lowering only the actual required approval count" in [`.github/settings/README.md`](../../.github/settings/README.md) first
+   Then remove the samples and commit ("Deriving from this repository" in the [README](../../README.md)) <!-- remover:line -->
+
+2. Replace every owner in `.github/CODEOWNERS` with your GitHub login, and commit. The first promotion in stage 5 is approved by the one person this file names
+
+3. Make the starting tree, check it, and commit. The tool starts only from a tree without changes. It removes the roots and the declarations of the member accounts, and names `admin` as the env being brought up (`bringing_up_reviewers` in `environments.json`)
+
+   ```bash
+   make setup-starting-tree
+   git add -A
+   make starting-tree-check
+   git commit
+   ```
+
+#### 0-2. Initialize the repository
+
+Run the following on the branch that holds the commit of 0-1, with `gh` able to administer the repository.
+
+```bash
+make setup-repo
+```
+
+It is done when the exit code is 0 and `✅ 初期化が完了しました` is displayed.
+
+> **Important**: It deletes every tag, moves the default branch, and deletes the branch you were on when that branch is a release line or a hotfix line. These cannot be undone.
+
+It first reads the clone, `origin` and the settings on GitHub. If anything is not in the state to start from, it names it and stops without changing any branch, tag or setting. It then writes in this order.
+
+1. Push the first release line (`release/v0.1.0`) and make it the default branch
+2. Apply the environments, and enable the workflows
+3. Delete the release notes of the source, and push that commit to the line
+4. Confirm that the line verification has a run for that commit, then apply the ruleset of the lines. The ruleset of `admin` is not applied yet
+5. Recreate the labels, and remove the remote `upstream`
+6. Confirm that the environments are as declared. If one that no declaration covers can be used from any branch, it names it and stops without deleting it
+7. Delete the tags, and push `v0.0.0`
+8. Enable Private Vulnerability Reporting
+
+- **If it stops partway, fix the cause and run `make setup-repo` again.** The result is the same as a run that did not stop, except for the old line that the remaining constraints name
+- **If it stops in item 4 because there is no run, the line is not protected yet.** Do the following, which the command also prints
+
+  ```text
+  リポジトリの Settings > Actions で Actions を許し、止まっている workflow を有効にする。git commit --allow-empty で空の commit を打ち、make setup-repo を打ち直す
+  ```
+
+- **If it stops in item 8, or in item 7 after `v0.0.0` reached `origin`, run only `make setup-vulnerability-reporting-apply`.** The rest is done
+- **It initializes only once.** When `v0.0.0` is on `origin`, it stops without changing anything. To apply a changed declaration afterwards, use `make setup-environments-apply` and `make setup-branch-protection-apply`
+
+Remaining constraints:
+
+- From the push of the line until item 4, the line has no ruleset. Anyone with write permission can push to it. This time includes applying the environments and waiting for the run
+- When the branch you were on is not a line (`main`, for example), it stays, and workflows can still be started by hand from it. Delete it if you do not need it
+- The labels are recreated each time you run it again
+- If it stops between switching to the line and deleting the old line in the clone, the old line stays in the clone only
+- A tag that exists only on `origin` is not deleted. Run `git fetch --tags` first to include it
+- Until `make setup-repo` ends, run no other `make setup-*` that writes to GitHub, except where this section says so. While the remote `upstream` remains, they may choose it as the target. If the ruleset of the line is applied before the commit of item 3 is pushed, the line refuses that push, and `make setup-repo` cannot go on
+- After item 4, do not add a commit to the line in the clone to fix a cause: the line accepts changes only through a Pull Request, and `make setup-repo` stops at the push
+
+Not confirmed on GitHub: that a push after the workflows are enabled starts a run, that the workflows are registered after the default branch moves, and what happens in a fork where Actions is turned off entirely.
+
+#### 0-3. Create the deploy branch `admin`
+
+While `admin` does not exist, whoever creates a branch of that name reaches the apply environments. Create it before the roles exist and before you open the first Pull Request: the check `promotion-compat` refuses a Pull Request into the line while a declared deploy branch is missing. `admin` is created from the head of the default branch, on the condition of [ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 35.
+
+1. Confirm that the approvers are in place
+
+   ```bash
+   git fetch origin
+   make bringing-up-approvers-check
+   ```
+
+2. Wait until the line verification (`line-gate`) of the head of the line succeeds. Do not push to the line until step 4 is done
+   Start the removal verification on the head of the line too, and wait for it to succeed (section 2 of [`release.md`](release.md)) <!-- remover:line -->
+
+3. Create the branch, and apply its ruleset right after
+
+   ```bash
+   make setup-deploy-branch-create DEPLOY_ENV=admin
+   make setup-branch-protection-apply
+   ```
+
+   The creation starts one run of `terraform-apply.yaml`. **Do not approve its jobs, do not re-run it, and do not delete it.** If it waits for approval, reject it. If it has failed, leave it as it is. The first promotion reads this run. Which of the two happens is not confirmed on GitHub
+
+4. Confirm the branch, then apply the environments again. This second apply allows `admin` in the plan environment
+
+   ```bash
+   git fetch origin
+   make deploy-branch-created-check DEPLOY_ENV=admin
+   make setup-environments-apply
+   ```
+
+   If `deploy-branch-created-check` fails, do not go on. It prints whether the branch may be created again and what to delete first
+
+5. If nobody else can approve, lower the actual required approval count now ([`.github/settings/README.md`](../../.github/settings/README.md))
+
+Approve no job that uses an environment of `admin` until the first promotion is merged ([Enable CI apply](#enable-ci-apply)).
+
+The scheduled drift check reports a failure for `admin` until the first promotion is applied. This is expected. `admin` cannot carry the mark `bringing_up`, so a missing branch is a failure. Once the branch exists, the role and the secret do not, and after that its tree does not hold the values you applied from local. This comes from reading the code; it has not been seen on GitHub.
 
 ### Account preparation
 
@@ -223,7 +330,7 @@ Run the following in bash (if you use fish or another shell, start `bash` first)
 
 > **Important**: Do not apply in stage 2.
 
-Before the first plan, set `identity_center_enabled` in the `locals` of `env/admin/identity/main.tf` to `false` (the `identity_center` of `module "organization_baseline"` becomes `null`) and commit it. At the same time, return the ops-migrate role to the stage 1 declaration (set `ops_ledger_key_lookup` of the identity roots other than log-archive to `false`, and set the three ops kinds in the CI entry registry to `DeniedAfterStage2`. The log-archive ledger key does not exist yet, so with the stage 2 declaration it fails on reading the ledger key. Return to stage 2 with 3.3 of the [ops-ledger runbook](ops-ledger.md)). Do not change any other line. While `identity_center` is null, the values passed are also null. Include this commit in the stage 3 Pull Request. IAM Identity Center can only be enabled after the organization exists, and with `identity_center` present the plan of stages 2-4 fails because it cannot read the Identity Center instance. Enable Identity Center after stage 5 with 3.3 of the [organization-baseline runbook](organization-baseline.md#33-enable-identity-center), and revert in its step 7.
+Before the first plan, set `identity_center_enabled` in the `locals` of `env/admin/identity/main.tf` to `false` (the `identity_center` of `module "organization_baseline"` becomes `null`) and commit it. The starting tree already holds the stage 1 declaration of the ops-migrate role (`ops_ledger_key_lookup` is `false`, and the three ops kinds in the CI entry registry are `DeniedAfterStage2`), because the log-archive ledger key does not exist yet. Leave it, and move to stage 2 with 3.3 of the [ops-ledger runbook](ops-ledger.md). Do not change any other line. While `identity_center` is null, the values passed are also null. Include this commit in the stage 3 Pull Request. IAM Identity Center can only be enabled after the organization exists, and with `identity_center` present the plan of stages 2-4 fails because it cannot read the Identity Center instance. Enable Identity Center after stage 5 with 3.3 of the [organization-baseline runbook](organization-baseline.md#33-enable-identity-center), and revert in its step 7.
 
 1. Run init. Add `TF_LOCAL_MISSING_STATE_KEY=sse-s3` to the `make` of stages 2 through 4
 
@@ -274,12 +381,9 @@ Edit `env/<env>/identity/main.tf`.
 
    `use_immutable_subject` must be `true`, and `sub_claim_prefix` must be `repo:<owner>@<owner_id>/<repo>@<repo_id>`. If it is `false`, **do not proceed** (unsupported in [`usecases/deployment-identity/README.md`](../../usecases/deployment-identity/README.md)).
 
-3. Set `bootstrap_executor_user_name` in the `locals` of `env/admin/identity/main.tf` to `"<temporary-iam-user-name>"`. The same value is passed to `module "state_backend"` and `module "organization_baseline"`. Return it to `null` in the first stage 5 change ([state-backend/ADR-0104](../../usecases/state-backend/docs/adr/0104-state-object-write-deny.md) decision 7, [organization-baseline/ADR-0102](../../usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md) decision 3)
+3. Set `bootstrap_executor_user_name` in the `locals` of `env/admin/identity/main.tf` to `"<temporary-iam-user-name>"`, and set `bootstrap_executor_user_name` in `policy_plan` of `conftest/plan/decl.json` to the same name in the same commit. The local is passed to `module "state_backend"` and `module "organization_baseline"`; the Policy Test reads the declaration, and rejects the plan when the two differ. Return both to `null` in the same change, the first stage 5 change ([state-backend/ADR-0104](../../usecases/state-backend/docs/adr/0104-state-object-write-deny.md) decision 7, [organization-baseline/ADR-0102](../../usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md) decision 3)
 
-4. Of the conditional expected-value files, delete those whose condition does not hold. `make check-plan-expected` reads every one present, added to [`scripts/check-plan.expected`](scripts/check-plan.expected)
-   - If the input `identity_center` of `module "organization_baseline"` is `null`, [`scripts/check-plan-identity-center.expected`](scripts/check-plan-identity-center.expected)
-
-5. Commit this change, open a Pull Request, and redo steps 1 and 2 of stage 2 on that commit. It is done when `make bootstrap-check-plan` matches and the `# commit:` line shows that commit
+4. Commit this change, open a Pull Request, and redo steps 1 and 2 of stage 2 on that commit. It is done when `make bootstrap-check-plan` matches and the `# commit:` line shows that commit
 
 ### Stage 4. Apply from local
 
@@ -287,27 +391,7 @@ Stage 4 is the exception of ADR-0602 decisions 9 and 10. Apply from the commit o
 
 #### Pre-apply preparation
 
-**What the administrator does beforehand**: On a local checkout of the default branch, do the following in order.
-
-- Confirm that the default branch is a release line (starting with `release/`). `make setup-repo` has created the first release line and made it the default. `admin` is created from the head of the default branch, and while the default branch is not a release line, promotion to `admin` is impossible
-
-  ```bash
-  gh repo view --json defaultBranchRef --jq .defaultBranchRef.name
-  ```
-
-- Apply the environments from the declaration. The apply and lock-release environments allow only the deploy branch `admin`. Do this before creating `admin` next
-
-  ```bash
-  make setup-environments-apply
-  ```
-
-- Create the deploy branch `admin` from the head of the default branch. It fails if it already exists. While `admin` does not exist, whoever creates a branch of that name reaches the apply environments, so create it before the stage 4 apply
-
-  ```bash
-  make setup-deploy-branch-create DEPLOY_ENV=admin
-  ```
-
-  The creating push starts `terraform-apply.yaml`. That run fails at the `Refuse stale commits` step of `apply-admin-identity` because the secret is absent (the apply secrets are placed in stage 5, and the CI role does not exist until the stage 4 apply). This red is expected. **Do not re-run this run**. A re-run tries to apply the commit at creation time. The first apply of `admin` is done by the run of merging the first Pull Request from the release line to `admin` in stage 5
+**What the administrator does beforehand**: The environments and the deploy branch `admin` exist ([0-2](#0-2-initialize-the-repository) and [0-3](#0-3-create-the-deploy-branch-admin)).
 
 - Place the secret `AWS_ACCOUNT_ID` (value: the management account ID) in `admin-plan`. With the temporary IAM user's credentials (`make setup-aws-login`), it reads the management account ID and passes it to gh's standard input. The value appears neither on screen nor in arguments. `REPO` is this repository where the secret goes (`<owner>/<repo>`), and it is shown as the destination before confirmation. It does not write a secret that already exists; add `REPLACE=1` only to re-place it
 
@@ -326,7 +410,7 @@ Stage 4 is the exception of ADR-0602 decisions 9 and 10. Apply from the commit o
    make deploy-branch-exists DEPLOY_ENV=admin
    ```
 
-   Move on when `setup-bootstrap-verify` reports `NG 0 件` with exit code 0 and `deploy-branch-exists` exits 0. If `setup-bootstrap-verify` has an NG, **stop** and confirm who created it and why. Do not take it in with `import`. However, as in the Chatbot and GuardDuty service-linked role rows of [Troubleshooting](#troubleshooting), after stacking the commit that imports a role whose retrieval succeeded and whose expected ARN and path you confirmed, only the NG of that row whose current reason is `エラーが返らなかった` may remain. For any other reason (`NoSuchEntity ではないエラー` and so on), stop. For the GuardDuty role, additionally confirm in the stage 2 plan that it is an import only with 0 updates before proceeding. If `deploy-branch-exists` fails, do not apply; return to creating `admin` in [Pre-apply preparation](#pre-apply-preparation).
+   Move on when `setup-bootstrap-verify` reports `NG 0 件` with exit code 0 and `deploy-branch-exists` exits 0. If `setup-bootstrap-verify` has an NG, **stop** and confirm who created it and why. Do not take it in with `import`. However, as in the Chatbot and GuardDuty service-linked role rows of [Troubleshooting](#troubleshooting), after stacking the commit that imports a role whose retrieval succeeded and whose expected ARN and path you confirmed, only the NG of that row whose current reason is `エラーが返らなかった` may remain. For any other reason (`NoSuchEntity ではないエラー` and so on), stop. For the GuardDuty role, additionally confirm in the stage 2 plan that it is an import only with 0 updates before proceeding. If `deploy-branch-exists` fails, do not apply; return to [0-3](#0-3-create-the-deploy-branch-admin).
 
 #### Plan and approval
 
@@ -345,7 +429,7 @@ Stage 4 is the exception of ADR-0602 decisions 9 and 10. Apply from the commit o
    If it reports `不足 0 件、余剰 0 件`, the `# commit:` line shows the commit noted in step 1, and there is no `未コミットの変更あり`, put that output in the Pull Request and move on (ADR-0602 decision 10). If any of these differs, do not apply; delete the plan file with `rm -f tmp/plan/admin-identity.tfplan` and fix the cause.
 
 5. Confirm that all of the following hold. If not, **do not apply**, and delete the plan file with `rm -f tmp/plan/admin-identity.tfplan`
-   - On the commit of step 1, the required checks other than plan have succeeded
+   - On the commit of step 1, every required check other than the plan and `ci-gate` has succeeded. Look at them one by one: `ci-gate` also collects the plan, which cannot succeed before the CI role exists
    - If the protection settings require approvers, approval has been obtained
 
 #### Apply and verification
@@ -394,44 +478,99 @@ Stage 4 is the exception of ADR-0602 decisions 9 and 10. Apply from the commit o
 
 10. Write the execution record in the Pull Request body: executor (the temporary IAM user), date and time, target account, applied commit, and the output of steps 8 and 9. Mask the account ID
 
-11. Merge after the Pull Request's CI plan (for a Pull Request to the release line, `admin-identity` of `terraform-plan.yaml`, which the gate calls through `call-terraform-plan-admin`) shows no changes. If it does not show no changes, do not merge
+11. Add every commit this Pull Request needs, such as the one with the Slack IDs, and re-run the CI plan on the last head. Then re-run `ci-gate`: it does not run again by itself when only the plan is re-run. Merge after the Pull Request's CI plan (for a Pull Request to the release line, `plan-admin` of `terraform-plan.yaml`, which the gate calls through `call-terraform-plan-admin`) shows no changes. If it does not show no changes, do not merge. The plan of the workload root shows the resources it will create
 
 ### Stage 5. Move to CI apply
 
 Changes after stage 4 are applied by CI (`apply-admin-identity` of `terraform-apply.yaml`) when merged into the release line and when the Pull Request from the release line to the deploy branch `admin` (promotion) is merged. Merging into the release line alone does not apply. **Humans do not apply.** The job rules are in "Apply job" of [`.github/workflows/README.md`](../../.github/workflows/README.md#apply-job). Use the temporary IAM user's commands after running the block of [stage 1, step 1](#stage-1-create-the-state-bucket).
 
-Stage 5 consists of three phases.
+Stage 5 consists of four phases.
 
 | Phase | Steps | Completion condition |
 | --- | --- | --- |
 | [Enable CI apply](#enable-ci-apply) | 1, 2 | The run of merging the first Pull Request from the release line to `admin` is green, and `apply-admin-identity` reports `No changes.` |
+| [Remove the bring-up approvers](#remove-the-bring-up-approvers) | - | `bringing_up_reviewers` is gone from the declaration and from GitHub |
 | [Apply the stage 5 changes](#apply-the-stage-5-changes) | 3, 4 | The re-run after each change reports `No changes.` |
 | [Prepare and try lock release](#prepare-and-try-lock-release) | 5, 6 | `Terraform Unlock` releases the lock `Terraform Lock Hold` left, and the following apply run is green with `No changes.` |
 
-> **Important**: Promote to `admin` the change that denies the temporary IAM user's writes (the change that returns the stage 3 `bootstrap_executor_user_name` to `null`, which removes the state Bucket write exception and the naming of the administrator of the EC2 account status report key. In an account that did not set it, the change that adds the write denial) only after finishing steps 5 and 6.
+> **Important**: Promote to `admin` the change that denies the temporary IAM user's writes (the change that returns both `bootstrap_executor_user_name` values of stage 3, in `env/admin/identity/main.tf` and in `conftest/plan/decl.json`, to `null`, which removes the state Bucket write exception and the naming of the administrator of the EC2 account status report key. In an account that did not set it, the change that adds the write denial) only after finishing steps 5 and 6.
 
 #### Enable CI apply
 
 1. The administrator, on a local checkout of the default branch, does the following in order
-   1. Re-apply the environments from the declaration. If they were applied in [Pre-apply preparation](#pre-apply-preparation) of stage 4 and the declaration has changed since, this aligns the actual state to the declaration
+   1. Re-apply the environments from the declaration. If the declaration has changed since [0-3](#0-3-create-the-deploy-branch-admin), this aligns the actual state to the declaration. If it refuses because the required approval count of the `admin` ruleset was lowered, restore the count, apply, and lower it again
 
       ```bash
       make setup-environments-apply
       ```
 
-   2. Place the secrets (value: the management account ID). `admin-apply` and `admin-unlock` are read by the workload root's apply and lock-release jobs
+   2. Place the secrets (value: the management account ID). `admin-apply` and `admin-unlock` are read by the workload root's apply and lock-release jobs, and the other two by those of the identity root
 
       ```bash
-      make setup-bootstrap-env-secrets ENVIRONMENTS=admin-apply-identity,admin-apply,admin-unlock REPO=<owner>/<リポジトリ>
+      make setup-bootstrap-env-secrets ENVIRONMENTS=admin-apply-identity,admin-apply,admin-unlock-identity,admin-unlock REPO=<owner>/<リポジトリ>
       ```
 
    3. Authorize the Slack workspace in the management account, and have the change that writes the team ID and channel ID into `env/admin/main.tf` merged into the release line beforehand. This is because the first run applies the workload root. The procedure is in [`ops-notification.md`](ops-notification.md)
+   4. Start the removal verification on the tip of the release line, and wait for it to succeed (section 2 of [`release.md`](release.md)). `deploy-source-check-admin` fails without it <!-- remover:line -->
 
-2. Open the first Pull Request from the release line to `admin`, and merge it after the required checks, including `deploy-source-check-admin`, plan, and `line-gate`, turn green (the same operation as item 2 of step 3 in [Apply the stage 5 changes](#apply-the-stage-5-changes)). Treat the run of that merge as the first run of `admin`, and confirm all of the following. The run of the push that created `admin` in the stage 4 preparation (the one that failed for lack of the secret) does not count. Leave the run URL in the issue (do not include the account ID)
+2. Make the first promotion. The run that the creation of `admin` started did not apply, so `deploy-source-check-admin` passes only with the owner's approval of this one promotion ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 41). The owner does items 2 and 3; an agent does not
+   1. Open the Pull Request from the release line to `admin`. Merge nothing into the line until this Pull Request is merged
+   2. Confirm all of the following, and write the confirmation in the Pull Request. No check confirms them
+      - The head of `admin` is the commit it was created from
+      - In every attempt of every apply run since the creation, no apply job of either root succeeded, and the step that authenticates to AWS did not start. A rejected job whose record shows no steps counts as not started. A record that is missing or cannot be read does not
+      - The head of the Pull Request contains the merge commit of the stage 4 Pull Request
+      - Every Pull Request merged into the line after that one that planned `env/admin/identity` showed no changes in that plan
+   3. Approve this promotion
+
+      ```bash
+      gh workflow run admin-recovery-approve.yaml -f base=<admin の先頭の SHA> -f run=<apply の run ID> -f attempt=<n> -f pr=<PR> -f head=<PR の head の SHA>
+      ```
+
+   4. After that run succeeds, re-run `deploy-source-check-admin`. The plan starts after it passes. Confirm that the plan of the identity root shows `No changes.`
+
+      ```bash
+      make pr-plan PR=<PR> CHECK=run-plan-admin-identity
+      ```
+
+   5. When every required check is green, confirm right before the merge that the admission still holds, and merge by "Promotion merge procedure" in [`.github/workflows/README.md`](../../.github/workflows/README.md#apply-job). If the base, the run, the attempt or the head has changed, start over from item 2
+
+      ```bash
+      make promotion-lock-merge-check PR=<PR> HEAD=<PR の head の SHA>
+      ```
+
+   6. In the run of that merge, approve `apply-admin-identity`, and after it succeeds, `apply-admin-workload`
+
+   Treat the run of that merge as the first run of `admin`, and confirm all of the following. Leave the run URL in the issue (do not include the account ID)
    - `apply-infra-code-gate`, `apply-resource-order-check`, `apply-layer-check`, `apply-root-check`, `apply-admin-identity`, and `apply-admin-workload` are green
    - The plan summary in the log of `apply-admin-identity` is `No changes.`. `apply-admin-workload` creates the workload root's resources
    - There are no Policy violations
    - The `OIDC の sub` line ends with `:environment:admin-apply-identity` for `apply-admin-identity` and with `:environment:admin-apply` for `apply-admin-workload`
+
+#### Remove the bring-up approvers
+
+While `bringing_up_reviewers` names `admin`, every apply, lock-hold and lock-release job of `admin` waits for approval. Remove it after both roots were applied in the run of step 2, and before you bring up a member account. `make bringing-up-removable-check` confirms the conditions that can be read from GitHub ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 49). It reads nothing from AWS: when you give up the bring-up instead, the owner confirms separately that the roles of the env do not exist.
+
+1. Look at the runs of branches named `admin`. Delete every run the command names as belonging to neither the creation nor a promotion merge, and run it again until it exits 0. Do not delete the run of the creation
+
+   ```bash
+   git fetch origin
+   make deploy-branch-runs-check DEPLOY_ENV=admin
+   ```
+
+2. Confirm the conditions before the declaration changes. It names every condition that fails. When it says that it cannot decide, the two roots succeeded only in different attempts of the run it names. The owner reads that run and, when it is the run of the latest promotion, re-runs all of its jobs. When both roots succeed in the same attempt, this check passes
+
+   ```bash
+   make bringing-up-removable-check DEPLOY_ENV=admin STAGE=before
+   ```
+
+3. Merge into the release line a Pull Request that deletes every `bringing_up_reviewers` from `.github/settings/environments.json`. Write the output of step 2 in the Pull Request
+
+4. While that line is the default branch, on a local checkout of its tip, confirm that the apply would remove these approvers and change nothing else, and run the apply right after it exits 0. Start no run of `admin` by hand in between: after this apply, the apply, lock-hold and lock-release jobs of `admin` no longer wait for approval
+
+   ```bash
+   git fetch origin
+   make bringing-up-removable-check DEPLOY_ENV=admin STAGE=apply && make setup-environments-apply
+   ```
 
 #### Apply the stage 5 changes
 
@@ -439,6 +578,7 @@ The targets are the changes in the stage 5 row of [`usecases/state-backend/READM
 
 3. Apply the changes one at a time. For each one, do the following
    1. Merge the change's Pull Request into the release line
+      Then start the removal verification on the tip of the line, and wait for it to succeed (section 2 of [`release.md`](release.md)) <!-- remover:line -->
    2. Open a Pull Request from the release line to `admin`. Merge it after the required checks, including `deploy-source-check-admin`, plan, and `line-gate`, turn green, and wait for the CI apply of `admin` to turn green
 
       ```bash
@@ -480,14 +620,12 @@ make pr-plan PR=<PR> CHECK=<check>
 
 #### Prepare and try lock release
 
-5. **Before merging** the Pull Request that adds the lock-release workflow (`terraform-unlock.yaml`), the administrator runs the following on a local checkout of that branch
+5. Confirm that `AWS_ACCOUNT_ID` is in the environments the lock release reads. Step 1 placed it
 
    ```bash
-   make setup-environments-apply
-   make setup-bootstrap-env-secrets ENVIRONMENTS=admin-unlock-identity REPO=<owner>/<リポジトリ>
+   gh secret list --env admin-unlock-identity
+   gh secret list --env admin-unlock
    ```
-
-   You may confirm with `make repo-settings-drift` that the declaration and the actual state match.
 
 6. Leave one lock each on the identity root and the workload root with `Terraform Lock Hold`, and release them with `Terraform Unlock`. Cancelling an apply run in the Actions screen leaves no lock (terraform releases the lock on the cancellation signal before stopping)
    1. Confirm that no `Terraform Apply` run is running or waiting on `admin`. A waiting apply run is replaced by the next start, does not run, and sends no notification
@@ -587,7 +725,7 @@ Record the deletion in the issue tracking the bootstrap. The deletion has no Pul
 | `make bootstrap-check-plan` ends with `検証できません` | Look at the reason shown. If init has not been done, redo from step 1 of stage 2; if the plan failed, fix the cause and redo step 2 of stage 2 |
 | `Chatbot の service-linked role がまだ無い` of `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` is NG | Chatbot was used before stage 4, and AWS has created the role. As is, the stage 4 apply fails on the duplicate name. Do not delete the role; stack on the Pull Request a commit that adds an `import` block to `env/admin/identity/imports.tf` (`to` is `module.deployment_identity.module.service_linked_roles.aws_iam_service_linked_role.chatbot[0]`, `id` is `arn:aws:iam::<account-id>:role/aws-service-role/management.chatbot.amazonaws.com/AWSServiceRoleForAWSChatbot`) and changes the line of the same address in [`scripts/check-plan.expected`](scripts/check-plan.expected) from `add` to `import`, then redo from stage 2. Only the NG of this row may remain. After the stage 4 apply, merge in a separate Pull Request the change that reverts the `import` block and the expected-value line ([deployment-identity/ADR-0002](../../usecases/deployment-identity/docs/adr/0002-account-prerequisite-service-linked-roles.md) decision 4) |
 | `GuardDuty の service-linked role が無い` of `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` is NG, with the reason `NoSuchEntity ではないエラー` | Whether the role exists could not be read. Do not read it as existing, and do not import it. If the reason's error code is `AccessDenied`, check and fix the `iam:GetRole` permission of the stage 4 executor's profile. For another code (`Throttling` and so on), fix according to the displayed cause. When the reason is only `NoSuchEntity ではないエラー` with no code (standard error is not displayed), type `aws iam get-role --role-name AWSServiceRoleForAmazonGuardDuty --profile tabp-bootstrap` again with the same profile as stage 4, check its standard error, and fix that cause. Then type `STAGE=before-apply` again |
-| `GuardDuty の service-linked role が無い` of `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` is NG, with the reason `エラーが返らなかった` | GuardDuty was enabled in the management account before stage 4, and AWS has created the role. As is, the stage 4 apply fails on the duplicate name. Do not delete the role. First confirm that `aws iam get-role --role-name AWSServiceRoleForAmazonGuardDuty --profile tabp-bootstrap` succeeds, that `Role.Path` is `/aws-service-role/guardduty.amazonaws.com/`, and that `Role.Arn` is the management account's `role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty`. If not, do not import it, and confirm who created it and why. Once confirmed, place `data "aws_partition" "current" {}` and `data "aws_caller_identity" "current" {}` in `env/admin/identity` (the same form as `env/dev/identity/providers.tf`), add an `import` block to `env/admin/identity/imports.tf` (`to` is `module.organization_baseline.module.organization.aws_iam_service_linked_role.guardduty`, `id` is `"arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty"`. Do not write the account ID), add an override for the import target to `env/admin/identity/tests/imports.tftest.hcl`, and stack on the Pull Request a commit that changes the line of the same address in [`scripts/check-plan.expected`](scripts/check-plan.expected) from `add` to `import`, then redo from stage 2. Confirm in the stage 2 plan that the role is an import only with 0 updates. If an update appears, go to the row below and do not proceed to stage 4. For `STAGE=before-apply` in stages 2 and 4, only the NG of this row may remain. After the stage 4 apply, merge in a separate Pull Request the change that reverts the data sources, the `import` block, the override, and the expected-value line ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decision 14) |
+| `GuardDuty の service-linked role が無い` of `make setup-bootstrap-verify PROFILE=tabp-bootstrap STAGE=before-apply` is NG, with the reason `エラーが返らなかった` | GuardDuty was enabled in the management account before stage 4, and AWS has created the role. As is, the stage 4 apply fails on the duplicate name. Do not delete the role. First confirm that `aws iam get-role --role-name AWSServiceRoleForAmazonGuardDuty --profile tabp-bootstrap` succeeds, that `Role.Path` is `/aws-service-role/guardduty.amazonaws.com/`, and that `Role.Arn` is the management account's `role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty`. If not, do not import it, and confirm who created it and why. Once confirmed, place `data "aws_partition" "current" {}` and `data "aws_caller_identity" "current" {}` in `env/admin/identity`, add an `import` block to `env/admin/identity/imports.tf` (`to` is `module.organization_baseline.module.organization.aws_iam_service_linked_role.guardduty`, `id` is `"arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty"`. Do not write the account ID), add an override for the import target to `env/admin/identity/tests/imports.tftest.hcl`, and stack on the Pull Request a commit that changes the line of the same address in [`scripts/check-plan.expected`](scripts/check-plan.expected) from `add` to `import`, then redo from stage 2. Confirm in the stage 2 plan that the role is an import only with 0 updates. If an update appears, go to the row below and do not proceed to stage 4. For `STAGE=before-apply` in stages 2 and 4, only the NG of this row may remain. After the stage 4 apply, merge in a separate Pull Request the change that reverts the data sources, the `import` block, the override, and the expected-value line ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decision 14) |
 | In the import plan of the row above, an update (description or tag) appears for the GuardDuty service-linked role | Read loads the existing role's description and tags into the state, and the declaration writes neither. The CI role has no update or tag permission on that role. Do not add a description or tags to the declaration to match (the Unit Test of `internal/organization` pins that it has no tags). Stop without applying, record the differing attributes and values, and the owner decides whether to return the existing role's values to the declaration's form or to make a change that alters the declaration (with an ADR). After returning them, take the stage 2 plan again, and proceed to stage 4 only once it is an import only with 0 updates |
 | In stage 2 or 4, "段1 の手順1 のブロックを先に実行する" appears about `unset_env` | Run the block of stage 1, step 1, and redo in the same shell |
 | The stage 4 apply failed, or a lock remained | [Stage 4 apply failed](#stage-4-apply-failed) |
@@ -631,7 +769,7 @@ credential_process = aws configure export-credentials --profile tabp-bootstrap -
 | Creating the StackSet failed for lack of trusted access for the organization | Do 3.5 of the [organization-baseline runbook](organization-baseline.md), and redo from step 4 without changing the commit |
 | A delegated administrator registration failed with `SERVICE_ACCESS_NOT_ENABLED` | Do 3.9 of the [organization-baseline runbook](organization-baseline.md), and redo from step 4 without changing the commit |
 | Creating the sharing destination (`aws_ram_principal_association`) failed because RAM sharing with the organization is disabled | Do 3.11 of the [organization-baseline runbook](organization-baseline.md), and redo from step 4 without changing the commit |
-| Within creating the organization, enabling a policy type (`INSPECTOR_POLICY`, `GUARDDUTY_POLICY`) failed | Stop without redoing, record the full error text and the organization lines of `terraform state list` in the Pull Request, and hand it back to the owner. The organization resource is created without trusted access and delegated administrator designation for Inspector and GuardDuty before enabling the types. Whether AWS refuses enabling in that order is not confirmed (the guarantee scope of [organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md)). Redoing on the same commit fails at the same place, and there is no resume procedure yet |
+| Within creating the organization, enabling trusted access (`EnableAWSServiceAccess`) or a policy type (`INSPECTOR_POLICY`, `GUARDDUTY_POLICY`) failed | Stop without redoing, record the full error text and the organization lines of `terraform state list` in the Pull Request, and hand it back to the owner. The creation of the organization enables trusted access for GuardDuty and Inspector and then enables the types, before their delegated administrators are designated. Whether AWS accepts enabling the types right after trusted access is not confirmed (the guarantee scope of [organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md)). Which state the organization resource is left in is not confirmed either, and there is no resume procedure yet |
 | Any other error | Add a commit that fixes the cause to the same Pull Request, and redo from step 4. Take the record again too |
 | In step 6 of a retry, `before-apply` returns NG (Bucket Policy, lifecycle, state key alias, organization, break-glass user, group, role, and so on) | Check with `terraform state list` whether it is in the state as something the previous apply created. If it is, treat it as confirmed by the plan difference in step 4. If not, stop until you confirm who placed it and why |
 | In step 4 of a retry, `make bootstrap-check-plan` shows as surplus a `destroy` of a StackSet or stack instance (`aws_cloudformation_stack_set.this` or `aws_cloudformation_stack_instances.this` under `module.organization_baseline.module.break_glass.` or `module.organization_baseline.module.bootstrap_access.`) (the previous apply stopped on a failed StackSet operation, and the resource remained tainted in the state) | In CloudFormation "StackSets", look at the failure reason left in the "Operations" of that StackSet (`<project>-break-glass` or `<project>-bootstrap-read`), and fix the cause. With the same environment settings as step 4, type `terraform -chdir=env/admin/identity show "$PWD/tmp/plan/admin-identity.tfplan"`, and confirm that the reason for replacement is taint (`is tainted, so must be replaced`). If the reason differs, stop without untainting. Once confirmed, delete the plan file with `rm -f tmp/plan/admin-identity.tfplan`, and with the same environment settings as step 4 type `env $unset_env AWS_PROFILE=tabp-bootstrap TF_CLI_CONFIG_FILE=/dev/null AWS_EC2_METADATA_DISABLED=true CHECKPOINT_DISABLE=1 terraform -chdir=env/admin/identity untaint '<address>'`. The stage 4 executor can write to the state ([state-backend/ADR-0104](../../usecases/state-backend/docs/adr/0104-state-object-write-deny.md) decision 7). Next, in the CloudFormation console's "Edit StackSet details", send an update of that StackSet without changing the template or parameters, and redeploy to the failed accounts (the deployment target is the organization Root, and the update reaches every stack instance). After the update operation succeeds and `make setup-organization-baseline-stack-instances-check PROFILE=tabp-bootstrap` shows every stack instance as `CURRENT`, redo from step 4 ("Failure handling" of [organization-baseline/ADR-0202](../../usecases/organization-baseline/docs/adr/0202-member-break-glass-via-stacksets.md)). If the operation keeps failing, or a `change` of that resource appears in the surplus, stop without proceeding and hand it back to the owner. This has not been confirmed by causing a failure in a real environment |
@@ -644,7 +782,7 @@ A failure arrives as a critical deploy notification (`notify.yaml`). Read the ca
 
 | Symptom | Action |
 | --- | --- |
-| The denial step failed for lack of a secret | Place the secret, and re-run with "Re-run failed jobs". Do not re-run the run of the push that created `admin` in [Pre-apply preparation](#pre-apply-preparation) of stage 4 |
+| The denial step failed for lack of a secret | Place the secret, and re-run with "Re-run failed jobs". Do not re-run the run that the creation of `admin` started ([0-3](#0-3-create-the-deploy-branch-admin)) |
 | The first apply of `admin` failed | There is no successful apply, so no revert branch is prepared. Merge a change that fixes the cause into the release line and promote it. To revert, merge a Pull Request that does `git revert -m 1 <failed-admin-merge>` on top of the head of the release line, then promote |
 | `deploy-source-check-<env>` failed on a promotion Pull Request | Look at the reason in the log. If the default branch is not a release line (during a hotfix, or before cutting the first release line), promote after the default branch returns to a release line. If it is unreachable or the trees do not match, follow "Apply job" of [`.github/workflows/README.md`](../../.github/workflows/README.md#apply-job) |
 | It failed with `AccessDenied`, and the same apply changes the apply-identity permissions | If, with `make ci-trail PROFILE=<read-only-principal-profile> RUN=<run ID> ATTEMPT=<n>` ("Look up denials in CloudTrail" below), the time of the denial is right after a successful permission update (`PutRolePolicy`, `CreatePolicyVersion`, `AttachRolePolicy`) of the same apply, it is IAM propagation delay. Run it again with "Re-run failed jobs", and when it turns green, delete the prepared revert branch. If the re-run also fails with the same `AccessDenied`, permissions are missing. Promote a change that fixes them |
@@ -706,7 +844,7 @@ aws s3api delete-object --bucket "$BUCKET" --expected-bucket-owner "$ACCOUNT_ID"
 ## Maintaining this document
 
 - A change that alters the work or numbers of the account preparation (1-0 to 2-4) updates `accountChecks` of `scripts/aws/bootstrap-check` in the same change. If they drift, the check passes by checking the old procedure, or the number at the start of a line disagrees with the procedure
-- A change that adds or removes an identity root resource updates [`scripts/check-plan.expected`](scripts/check-plan.expected) in the same change. Conditional resources that do not appear in the real plan of stages 2-4 go in per-condition files that only the mock comparison reads (the module of a member account under bootstrap goes in `scripts/check-plan-bootstrapping.expected`. While no account is under bootstrap, the file does not exist either. The IAM Identity Center permission sets and assignments, and the CI policies they need, go in [`scripts/check-plan-identity-center.expected`](scripts/check-plan-identity-center.expected)). When adding a condition, add `check-plan-<condition>.expected`, and write the condition for deleting it in step 4 of stage 3. CI's `make check-plan-expected` fails on drift and shows the missing and surplus lines as `NG`
+- A change that adds or removes an identity root resource updates [`scripts/check-plan.expected`](scripts/check-plan.expected) in the same change. Conditional resources that do not appear in the real plan of stages 2-4 go in per-condition files that only the mock comparison reads (the module of a member account under bootstrap goes in `scripts/check-plan-bootstrapping.expected`. While no account is under bootstrap, the file does not exist either. The IAM Identity Center permission sets and assignments, and the CI policies they need, go in [`scripts/check-plan-identity-center.expected`](scripts/check-plan-identity-center.expected). That file always exists, and the mock comparison reads it only while `identity_center_enabled` in the `locals` of `env/admin/identity/main.tf` is `true`). When adding a condition, add `check-plan-<condition>.expected`, and make either the file or the comparison follow the condition. CI's `make check-plan-expected` fails on drift and shows the missing and surplus lines as `NG`
 - A change that renames or adds the names of IAM users, groups, roles, or policies the identity root creates updates `beforeApplySteps` of `scripts/aws/bootstrap-check` in the same change. If the names drift, that check passes by checking something that does not exist
 - A change that adds apply-identity permissions updates `permissionSections` of `scripts/aws/bootstrap-check` in the same change (step 4 of stage 5). The table is also used by CI's `plan-admin-identity` to evaluate the plan documents
 - A change that alters `users` of the state key's Key Policy updates `keyPolicy` of `scripts/aws/bootstrap-check` and its statement count in the same change

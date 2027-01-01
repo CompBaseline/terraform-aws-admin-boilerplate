@@ -440,6 +440,24 @@ func Test_goModuleVersions(t *testing.T) {
 
 			require.Error(t, err)
 		})
+
+		t.Run("子の一覧の照会が 5xx なら、親の一覧で代えない", func(t *testing.T) {
+			t.Parallel()
+			client := fakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/example.com/mod/tool/@v/list" {
+					w.WriteHeader(http.StatusInternalServerError)
+
+					return
+				}
+				_, _ = w.Write([]byte("v9.0.0\n"))
+			})
+
+			versions, base, err := goModuleVersions(t.Context(), client, "example.com/mod/tool")
+
+			require.Error(t, err)
+			assert.Empty(t, versions)
+			assert.Empty(t, base)
+		})
 	})
 }
 

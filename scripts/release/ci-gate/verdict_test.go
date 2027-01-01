@@ -763,10 +763,32 @@ func Test_planVerdict(t *testing.T) {
 	assert.Equal(t, []string{"always", "go"}, p.should)
 	assert.Equal(t, []string{"a/b.go"}, p.files)
 
+	whole := w.git.trees["m"][checksdecl.File]
+	w.git.trees["m"][checksdecl.File] = strings.Replace(whole, `"scope"`, `"unknown": 1, "scope"`, 1)
+	_, err = planVerdict(w.reader(), s)
+	require.ErrorIs(t, err, checksdecl.ErrDecl)
+	assert.Contains(t, err.Error(), "（宣言の新しい形は、読む側を先に線へ入れる）")
+	w.git.trees["m"][checksdecl.File] = whole
+
 	delete(w.git.trees, "base")
 	_, err = planVerdict(w.reader(), s)
 	require.ErrorIs(t, err, errGit, "宛先の宣言を読めない")
 }
+
+// sample:begin
+func Test_runVerdict_weakened(t *testing.T) {
+	t.Parallel()
+	w := newVerdictWorld()
+	weak := strings.Replace(w.git.trees["m"][checksdecl.File], `"required": true`, `"required": false`, 1)
+	require.NotEqual(t, w.git.trees["m"][checksdecl.File], weak)
+	w.git.trees["m"][checksdecl.File] = weak
+	var out bytes.Buffer
+	err := runVerdict(7, w.reader(), w.api(), "o/r", &out)
+	require.ErrorIs(t, err, errWeakened, "gate が落とす宣言の変更を、確認のコマンドも落とす")
+	assert.NotContains(t, out.String(), "gh pr merge")
+}
+
+// sample:end
 
 func Test_snapshot_ownPull(t *testing.T) {
 	t.Parallel()

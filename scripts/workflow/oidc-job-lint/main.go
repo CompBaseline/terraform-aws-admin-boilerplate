@@ -365,6 +365,7 @@ func run(dir, envFile, checksFile, rootsDir string, targetsOf func(string) ([]st
 	targets, findings, groups, prGates := checkWorkflows(files, sources, envs, required, prGateKinds)
 	findings = append(findings, missingRequired(checksFile, dir, required, sources)...)
 	findings = append(findings, checkCallees(dir, sources)...)
+	findings = append(findings, checkPages(files, sources, envs.names)...) // sample:line
 	findings = append(findings, checkUnlockIsolation(groups)...)
 	findings = append(findings, checkHoldPairing(groups)...)
 	findings = append(findings, checkDriftIsolation(groups)...)
@@ -730,6 +731,9 @@ func checkOneJob(file string, job workflow.Job, w workflowInfo) (read, target bo
 		return true, false, []lintreport.Finding{{File: file, Line: at,
 			Message: fmt.Sprintf("job %s の permissions を読めません。write-all と1行の {} は使わず、権限を1行ずつ書いてください", job.ID)}}
 	}
+	if isPagesDeploy(file, job.ID) { // sample:line
+		return assumesRole(job), false, nil // sample:line
+	} // sample:line
 	if _, _, ok := reusableCall(job); ok && assumesRole(job) {
 		return true, false, checkCaller(file, job, values, w)
 	}
