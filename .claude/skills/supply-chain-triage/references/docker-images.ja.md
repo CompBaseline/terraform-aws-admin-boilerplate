@@ -79,7 +79,7 @@ docker buildx imagetools inspect "$IMG" --format '{{json .Image.Config.Labels}}'
 **このリポジトリは配布用のイメージを作らない。** `docker/` に在るのは道具を走らせるための
 ランナーのイメージだけで、署名も provenance も SBOM も出していない。したがってこの軸が見るのは、
 ベースイメージそのもの —— `docker/images-pin.toml` が digest で固定している上流である
-（[ADR-0503](../../../../docs/adr/0503-tool-execution-form.md)）。
+（[ADR-0021](../../../../docs/adr/0021-tool-execution-form.md)）。
 
 ## 軸 D —— 実際に何が変わったか
 

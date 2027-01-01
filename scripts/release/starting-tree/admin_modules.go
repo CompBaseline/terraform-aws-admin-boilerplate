@@ -273,7 +273,7 @@ func temporaryLocals(complete rootSource, env string) (string, error) {
 	var out strings.Builder
 
 	out.WriteString(`locals {
-# 立ち上げの中のメンバーの break-glass の role の ARN（organization-baseline/ADR-0203）。
+# 立ち上げの中のメンバーの break-glass の role の ARN（organization-baseline/ADR-0006）。
 member_break_glass_arns = {
 for env, id in module.organization_baseline.bootstrapping_account_ids :
 env => "arn:${data.aws_partition.current.partition}:iam::${id}:role${module.organization_baseline.member_break_glass_role.path}${module.organization_baseline.member_break_glass_role.name}"

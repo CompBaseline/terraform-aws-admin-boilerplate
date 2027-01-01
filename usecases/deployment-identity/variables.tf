@@ -14,7 +14,7 @@ variable "project" {
     error_message = "project は33文字以内にしてください。"
   }
 
-  # repository-wide/ADR-0210 決定5。
+  # repository-wide/ADR-0014 決定5。
   validation {
     condition     = alltrue([for w in module.project_token.cloud_words : contains([false], strcontains(var.project, w))])
     error_message = "project にクラウドの種類の名前（aws・gcp・azure など。一覧は modules/project-token の cloud_words）を含めないでください。"
@@ -32,7 +32,7 @@ variable "env" {
 }
 
 variable "github" {
-  description = "role を assume してよい GitHub のリポジトリ。所有者とリポジトリの名前と、変わらない数値の ID（`gh api repos/<owner>/<repo> --jq '.owner.id, .id'`）を受ける。`previous_repository` は、同じリポジトリの改名の前の名前で、改名の間だけ渡す（deployment-identity/ADR-0101 決定8）。既定は `null`。"
+  description = "role を assume してよい GitHub のリポジトリ。所有者とリポジトリの名前と、変わらない数値の ID（`gh api repos/<owner>/<repo> --jq '.owner.id, .id'`）を受ける。`previous_repository` は、同じリポジトリの改名の前の名前で、改名の間だけ渡す（deployment-identity/ADR-0004 決定8）。既定は `null`。"
   type = object({
     owner               = string
     owner_id            = string
@@ -86,7 +86,7 @@ variable "state_key_arn" {
 
 # sample:begin
 variable "output_key_arn" {
-  description = "退役中の旧の出力の鍵の ARN（identity root が鍵 ID から組む）。apply の role と boundary の鍵の Deny の Resource と、その鍵を Terraform の管理から外す apply の refresh の読み取り（plan と apply-identity の ReadOutputKey）にだけ使う（deployment-identity/ADR-0201 決定4）。"
+  description = "退役中の旧の出力の鍵の ARN（identity root が鍵 ID から組む）。apply の role と boundary の鍵の Deny の Resource と、その鍵を Terraform の管理から外す apply の refresh の読み取り（plan と apply-identity の ReadOutputKey）にだけ使う（deployment-identity/ADR-0005 決定4）。"
   type        = string
 
   # 多リージョンの鍵を受けない理由は variable.state_key_arn を参照。
@@ -226,7 +226,7 @@ variable "organization" {
       && alltrue([for t in var.organization.policy_types : contains(["SERVICE_CONTROL_POLICY", "RESOURCE_CONTROL_POLICY", "DECLARATIVE_POLICY_EC2", "GUARDDUTY_POLICY", "INSPECTOR_POLICY"], t)]),
       false,
     )
-    error_message = "organization の ARN は、それぞれ同じ組織 ID の Organizations の root・account・ou・policy の ARN にし、ID は決定21 の境界の形（組織 ID は o- と10文字、Root ID は r- と4文字、OU ID は ou- と4文字・8文字、policy ID は p- と8〜10文字）に、policy の型は organization-baseline が使う5つ（SCP・RCP・EC2 の declarative policy・GuardDuty と Inspector の policy）にしてください（deployment-identity/ADR-0201 決定21）。"
+    error_message = "organization の ARN は、それぞれ同じ組織 ID の Organizations の root・account・ou・policy の ARN にし、ID は決定21 の境界の形（組織 ID は o- と10文字、Root ID は r- と4文字、OU ID は ou- と4文字・8文字、policy ID は p- と8〜10文字）に、policy の型は organization-baseline が使う5つ（SCP・RCP・EC2 の declarative policy・GuardDuty と Inspector の policy）にしてください（deployment-identity/ADR-0005 決定21）。"
   }
 
   validation {
@@ -236,7 +236,7 @@ variable "organization" {
       && length(var.organization.policy_arns) <= 24,
       false,
     )
-    error_message = "organization の OU は organization-baseline の4つ（Security・Workloads・Prod・NonProd）、メンバーは5つの env、policy は24件までにしてください（deployment-identity/ADR-0201 決定21 の境界）。"
+    error_message = "organization の OU は organization-baseline の4つ（Security・Workloads・Prod・NonProd）、メンバーは5つの env、policy は24件までにしてください（deployment-identity/ADR-0005 決定21 の境界）。"
   }
 
   validation {
@@ -256,7 +256,7 @@ variable "organization" {
 }
 
 variable "management_account_id" {
-  description = "管理アカウントの ID。メンバーアカウント（env が `admin` でない）の identity root が、組織の data source（DescribeOrganization）で読んで渡す。workload の plan と apply の role と apply-identity の role に、管理アカウントが RAM で共有するアカウントの ID の一覧の parameter の、完全な ARN の `ssm:GetParameter` を与える（repository-wide/ADR-0605 決定5）。null なら与えない。管理アカウントでは渡さない。 env が `security` のときは必ず渡す。security の apply の role の組織の trail の StartLogging・UpdateTrail・GetTrailStatus・ListTags の Resource を、この ID の完全な ARN にする（CreateTrail と DescribeTrails は別の文。deployment-identity/ADR-0201 決定13）。"
+  description = "管理アカウントの ID。メンバーアカウント（env が `admin` でない）の identity root が、組織の data source（DescribeOrganization）で読んで渡す。workload の plan と apply の role と apply-identity の role に、管理アカウントが RAM で共有するアカウントの ID の一覧の parameter の、完全な ARN の `ssm:GetParameter` を与える（repository-wide/ADR-0028 決定5）。null なら与えない。管理アカウントでは渡さない。 env が `security` のときは必ず渡す。security の apply の role の組織の trail の StartLogging・UpdateTrail・GetTrailStatus・ListTags の Resource を、この ID の完全な ARN にする（CreateTrail と DescribeTrails は別の文。deployment-identity/ADR-0005 決定13）。"
   type        = string
   default     = null
 
@@ -277,7 +277,7 @@ variable "management_account_id" {
 }
 
 variable "organization_id" {
-  description = "組織の ID（`o-` で始まる）。env が `security` のときだけ、必ず渡す。security の identity root が、組織の data source（DescribeOrganization）で読んで渡す。security-tooling の boundary の、組織の trail の CloudWatch Logs への配送の log stream を、組織の trail の stream 名の接頭辞 `<組織の ID>_` に限る（deployment-identity/ADR-0201 決定15）。"
+  description = "組織の ID（`o-` で始まる）。env が `security` のときだけ、必ず渡す。security の identity root が、組織の data source（DescribeOrganization）で読んで渡す。security-tooling の boundary の、組織の trail の CloudWatch Logs への配送の log stream を、組織の trail の stream 名の接頭辞 `<組織の ID>_` に限る（deployment-identity/ADR-0005 決定15）。"
   type        = string
   default     = null
 
@@ -304,7 +304,7 @@ variable "log_archive_account_id" {
 }
 
 variable "ops_ledger_key_lookup" {
-  description = "ops-migrate の role の段（deployment-identity/ADR-0201 決定24）。true（段2）なら、log-archive の記録の鍵の alias の ARN（`arn:<partition>:kms:<region>:<ops_ledger_key_account_id>:alias/<project>-log-archive-ops-ledger`）から記録の鍵を引き、ops-migrate の role に、その鍵の完全な ARN を名指す鍵の文を置く。false（段1）なら鍵を引かず、鍵の文を置かない（log-archive の外の env では、記録の鍵の暗号化を伴う書き込みと読み取りが拒まれる）。true は、env が log-archive でなく、ops_ledger_key_account_id を渡すときに限る（log-archive の role は記録の鍵の Key Policy が名指す）。"
+  description = "ops-migrate の role の段（deployment-identity/ADR-0005 決定24）。true（段2）なら、log-archive の記録の鍵の alias の ARN（`arn:<partition>:kms:<region>:<ops_ledger_key_account_id>:alias/<project>-log-archive-ops-ledger`）から記録の鍵を引き、ops-migrate の role に、その鍵の完全な ARN を名指す鍵の文を置く。false（段1）なら鍵を引かず、鍵の文を置かない（log-archive の外の env では、記録の鍵の暗号化を伴う書き込みと読み取りが拒まれる）。true は、env が log-archive でなく、ops_ledger_key_account_id を渡すときに限る（log-archive の role は記録の鍵の Key Policy が名指す）。"
   type        = bool
   default     = false
   nullable    = false
@@ -317,7 +317,7 @@ variable "ops_ledger_key_lookup" {
 }
 
 variable "ops_ledger_key_account_id" {
-  description = "段2（ops_ledger_key_lookup が true）で記録の鍵の alias の ARN を組む、log-archive のアカウントの ID（deployment-identity/ADR-0201 決定24、repository-wide/ADR-0605 決定10）。鍵を探すことにだけ使い、返った鍵の ARN のアカウントは log_archive_account_id と照らす。メンバーアカウントの identity root は log_archive_account_id と同じ値を、管理アカウントの identity root はアカウントの ID の一覧の parameter から読んだ値を渡す。段1 では null でよい。"
+  description = "段2（ops_ledger_key_lookup が true）で記録の鍵の alias の ARN を組む、log-archive のアカウントの ID（deployment-identity/ADR-0005 決定24、repository-wide/ADR-0028 決定10）。鍵を探すことにだけ使い、返った鍵の ARN のアカウントは log_archive_account_id と照らす。メンバーアカウントの identity root は log_archive_account_id と同じ値を、管理アカウントの identity root はアカウントの ID の一覧の parameter から読んだ値を渡す。段1 では null でよい。"
   type        = string
   default     = null
 
@@ -328,7 +328,7 @@ variable "ops_ledger_key_account_id" {
 }
 
 variable "ops_topic_deletions" {
-  description = "ops-migrate の移行が消す SNS Topic の名前（deployment-identity/ADR-0201 決定24 の書き込みの操作）。ops-apply の role に、自分のアカウントの provider の region のこれらの Topic の完全な ARN への `sns:DeleteTopic` を置く。空なら置かない。名前は `<project>-<env>-` で始め、Terraform が置く Topic の名前とどちら向きにも前方一致させず、英数字と `-`・`_` だけの256文字以下で、10件以下にする。"
+  description = "ops-migrate の移行が消す SNS Topic の名前（deployment-identity/ADR-0005 決定24 の書き込みの操作）。ops-apply の role に、自分のアカウントの provider の region のこれらの Topic の完全な ARN への `sns:DeleteTopic` を置く。空なら置かない。名前は `<project>-<env>-` で始め、Terraform が置く Topic の名前とどちら向きにも前方一致させず、英数字と `-`・`_` だけの256文字以下で、10件以下にする。"
   type        = list(string)
   default     = []
   nullable    = false
@@ -402,7 +402,7 @@ variable "service" {
     error_message = "service.registry_project は英小文字と数字の1〜20文字にしてください（image-registry の project の形）。"
   }
 
-  # repository-wide/ADR-0210 決定4。
+  # repository-wide/ADR-0014 決定4。
   validation {
     condition     = var.service == null ? true : alltrue([for w in module.project_token.cloud_words : contains([false], strcontains(var.service.registry_project, w))])
     error_message = "service.registry_project にクラウドの種類の名前（aws・gcp・azure など。一覧は modules/project-token の cloud_words）を含めないでください。"
@@ -418,7 +418,7 @@ variable "service" {
     error_message = "service.contract_version は正の整数の文字列にしてください。"
   }
 
-  # 契約の parameter は cost_tag_key を必ず持つ（repository-wide/ADR-0605 決定8）。この項目は版 4 で足した（docs/setup/service-handoff.md）。
+  # 契約の parameter は cost_tag_key を必ず持つ（repository-wide/ADR-0028 決定8）。この項目は版 4 で足した（docs/setup/service-handoff.md）。
   validation {
     condition     = var.service == null ? true : try(tonumber(var.service.contract_version) >= 4, true)
     error_message = "service.contract_version は 4 以上にしてください（cost_tag_key を持つ契約の形は版 4 からです）。"
@@ -456,7 +456,7 @@ variable "service_state_key_arn" {
 }
 
 variable "audit_evidence_sources" {
-  description = "log-archive の audit-evidence の保管庫へ複製する送信元（deployment-identity/ADR-0201 決定15）。`config_account_ids` は AWS Config が配信するアカウントの ID の集合（空でよい）、`guardduty_finding_account_ids` は GuardDuty が書き出す finding の所属アカウントの ID の集合（空でよい。構成するときは委任管理者を含み、平常時は audit-evidence の `writers.guardduty.finding_account_ids` と同じ集合、finding のアカウントを外す途中はその集合を含む集合）。2つの集合はそれぞれ独立に0件以上16件以下とし、GuardDuty は委任管理者も1件に数える。退役中は identity root が渡す集合（workload root が先に外した ID を含む）で数える。この上限は、最も長い入力でも、2つの boundary と、GuardDuty の alarm の ARN を列挙する `-ci-apply-audit-evidence-2`・`-ci-apply-audit-evidence-read-2` を 5,529 文字以下に収めるためのもの（16件で最も長い `-read-2` は 5,000 文字、18件で 5,529 文字を超える。deployment-identity/ADR-0201 決定21）。audit-evidence の Config 用と GuardDuty 用の boundary の、受けの Bucket と保管庫の複製の Resource をこの値から組む。env が `log-archive` のときは必須で、ほかの env では渡さない。"
+  description = "log-archive の audit-evidence の保管庫へ複製する送信元（deployment-identity/ADR-0005 決定15）。`config_account_ids` は AWS Config が配信するアカウントの ID の集合（空でよい）、`guardduty_finding_account_ids` は GuardDuty が書き出す finding の所属アカウントの ID の集合（空でよい。構成するときは委任管理者を含み、平常時は audit-evidence の `writers.guardduty.finding_account_ids` と同じ集合、finding のアカウントを外す途中はその集合を含む集合）。2つの集合はそれぞれ独立に0件以上16件以下とし、GuardDuty は委任管理者も1件に数える。退役中は identity root が渡す集合（workload root が先に外した ID を含む）で数える。この上限は、最も長い入力でも、2つの boundary と、GuardDuty の alarm の ARN を列挙する `-ci-apply-audit-evidence-2`・`-ci-apply-audit-evidence-read-2` を 5,529 文字以下に収めるためのもの（16件で最も長い `-read-2` は 5,000 文字、18件で 5,529 文字を超える。deployment-identity/ADR-0005 決定21）。audit-evidence の Config 用と GuardDuty 用の boundary の、受けの Bucket と保管庫の複製の Resource をこの値から組む。env が `log-archive` のときは必須で、ほかの env では渡さない。"
   type = object({
     config_account_ids            = set(string)
     guardduty_finding_account_ids = set(string)
@@ -480,17 +480,17 @@ variable "audit_evidence_sources" {
 
   validation {
     condition     = var.audit_evidence_sources == null || try(length(var.audit_evidence_sources.config_account_ids) <= 16, true)
-    error_message = "audit_evidence_sources.config_account_ids は16件以下にしてください。最も長い入力でも、Config 用の boundary と audit-evidence の policy を 5,529 文字以下に収めるための上限です（deployment-identity/ADR-0201 決定21）。"
+    error_message = "audit_evidence_sources.config_account_ids は16件以下にしてください。最も長い入力でも、Config 用の boundary と audit-evidence の policy を 5,529 文字以下に収めるための上限です（deployment-identity/ADR-0005 決定21）。"
   }
 
   validation {
     condition     = var.audit_evidence_sources == null || try(length(var.audit_evidence_sources.guardduty_finding_account_ids) <= 16, true)
-    error_message = "audit_evidence_sources.guardduty_finding_account_ids は委任管理者と、identity root が外していない退役中の ID を含めて16件以下にしてください。最も長い入力でも、GuardDuty 用の boundary と、alarm の ARN を列挙する -ci-apply-audit-evidence-2・-read-2 を 5,529 文字以下に収めるための上限です（deployment-identity/ADR-0201 決定21）。"
+    error_message = "audit_evidence_sources.guardduty_finding_account_ids は委任管理者と、identity root が外していない退役中の ID を含めて16件以下にしてください。最も長い入力でも、GuardDuty 用の boundary と、alarm の ARN を列挙する -ci-apply-audit-evidence-2・-read-2 を 5,529 文字以下に収めるための上限です（deployment-identity/ADR-0005 決定21）。"
   }
 }
 
 variable "image_registry_repositories" {
-  description = "image-registry の repository の論理名の集合（deployment-identity/ADR-0201 決定13）。同じ env の workload root が image-registry の `repositories` に渡すキーと同じ集合で、repository `<project>-<env>/<論理名>` と push の role `<project>-<env>-ecr-publish-<論理名>` の完全な ARN をこの値から組む。env が dev・stg・prd のときだけ渡す（空でよい）。空のときは image-registry の管理と読み取りの policy を作らない。"
+  description = "image-registry の repository の論理名の集合（deployment-identity/ADR-0005 決定13）。同じ env の workload root が image-registry の `repositories` に渡すキーと同じ集合で、repository `<project>-<env>/<論理名>` と push の role `<project>-<env>-ecr-publish-<論理名>` の完全な ARN をこの値から組む。env が dev・stg・prd のときだけ渡す（空でよい）。空のときは image-registry の管理と読み取りの policy を作らない。"
   type        = set(string)
   default     = []
   nullable    = false
@@ -507,6 +507,6 @@ variable "image_registry_repositories" {
 
   validation {
     condition     = length(var.image_registry_repositories) <= 24
-    error_message = "image_registry_repositories の論理名は24件以下にしてください。push の role の書き込みの対の文は8件ずつ3枚の頁に置き、apply の role の managed policy は10枚までなので、25件以上は置けません（deployment-identity/ADR-0201 決定17・21）。"
+    error_message = "image_registry_repositories の論理名は24件以下にしてください。push の role の書き込みの対の文は8件ずつ3枚の頁に置き、apply の role の managed policy は10枚までなので、25件以上は置けません（deployment-identity/ADR-0005 決定17・21）。"
   }
 }

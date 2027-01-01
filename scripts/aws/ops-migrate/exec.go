@@ -81,7 +81,7 @@ func parseObservation(s string) (observation, bool) {
 	return o, true
 }
 
-// writeGuard は、書き込みの操作ごとの、前提と事後の読み取りです（ADR-0606 決定5・14 の planner）。read は対象を読む
+// writeGuard は、書き込みの操作ごとの、前提と事後の読み取りです（ADR-0029 決定5・14 の planner）。read は対象を読む
 // 読み取りの操作、ready は plan の時点の観測が書き込める状態か、done は、送った時刻が sentFrom から sentTo の間に
 // あるとき、観測が承認した効果を達成したと一意に決められるかです。
 type writeGuard struct {

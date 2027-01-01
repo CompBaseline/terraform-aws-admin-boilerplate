@@ -10,13 +10,13 @@
 //	reset-tags           タグをすべて消し、初期タグを打つ
 //	prune-release-notes  v0.0.0.md と README.md を残して、リリースノートを削除する（git は触らない）
 //
-// 順は make setup-repo が持つ（ADR-0702 決定24）。bootstrap・release-notes・reset-tags は、始めに git の側の前提を自分で確かめる。
+// 順は make setup-repo が持つ（ADR-0031 決定24）。bootstrap・release-notes・reset-tags は、始めに git の側の前提を自分で確かめる。
 // GitHub の設定は、デフォルトブランチ（bootstrap が、元の線を消す前に読む）と線の ruleset（reset-tags が読む）のほかは repo-settings の
 // setup-ready と setup-settled が確かめるので、この道具を直に打つと確かめられない。
 //
 // 初期のデフォルトブランチ（最初のリリース線）と、初期化前に居たら消す線は、分岐のパターンの宣言
-// （`.github/settings/branches.json`、ADR-0603 決定1）を直下から読む。デプロイブランチは作らない —— どれも env を持ち
-// （ADR-0603 決定36。持たないものがある宣言は、書き込みの前に落とす）、そこへの merge が apply を起動するので、
+// （`.github/settings/branches.json`、ADR-0026 決定1）を直下から読む。デプロイブランチは作らない —— どれも env を持ち
+// （ADR-0026 決定36。持たないものがある宣言は、書き込みの前に落とす）、そこへの merge が apply を起動するので、
 // make setup-deploy-branch-create が作る。
 //
 // 取り消しの効かない操作（タグの一括削除 / デフォルトブランチの移動）を含むため make のレシピにしない。理由は scripts/README.md の

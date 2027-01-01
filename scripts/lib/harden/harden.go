@@ -1,4 +1,4 @@
-// Package harden は、各 job の先頭に置く bullfrog の step の三つ組（本体・回復・再試行）の形を持ちます（ADR-0702 決定20）。
+// Package harden は、各 job の先頭に置く bullfrog の step の三つ組（本体・回復・再試行）の形を持ちます（ADR-0031 決定20）。
 // 本体は落ちても job を進め（continue-on-error）、回復の step は本体が成功しなかったときだけ apt の索引を更新し、
 // apt の取得元の一覧へ別のクラウドの公式のミラーを加え、agent の配布元が応答するかを確かめます。再試行は同じ条件で
 // 本体と同じ設定で走り、落ちれば job を落とします。生成は egress が、検査の job と
@@ -22,7 +22,7 @@ const (
 	// RetryIf は回復と再試行の step の条件。`!= 'success'` にする理由は scripts/README.md の lib/harden の行が持つ。
 	RetryIf = "steps." + ID + ".outcome != 'success'"
 	// Guard は、三つ組の後ろで status の関数（workflow.StatusFunc）を持つ step の if: が先頭に持つ条件
-	// （ADR-0702 決定20）。
+	// （ADR-0031 決定20）。
 	Guard = "(steps." + ID + ".outcome == 'success' || steps." + RetryID + ".outcome == 'success')"
 )
 

@@ -6,7 +6,7 @@
 
 ## 解決する問題
 
-消し残しや想定外の利用による費用の増加に、人が気づけるようにする。予算は超過と超過の予測を、異常の検知は期待値から外れた費用を知らせる。どちらも止める仕組みではない。Budgets の課金データの反映には数時間から1日の遅れがある（[finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md)）。Cost Anomaly Detection は検知まで最大24時間かかる。
+消し残しや想定外の利用による費用の増加に、人が気づけるようにする。予算は超過と超過の予測を、異常の検知は期待値から外れた費用を知らせる。どちらも止める仕組みではない。Budgets の課金データの反映には数時間から1日の遅れがある（[finops/ADR-0003](docs/adr/0003-notify-through-ops-notification.md)）。Cost Anomaly Detection は検知まで最大24時間かかる。
 
 ## 実行形態とネットワーク境界
 
@@ -17,7 +17,7 @@
 
 | 入力 | 型 | 意味 |
 | --- | --- | --- |
-| `project` | `string`（英小文字と数字、75文字以内） | 名前の先頭に置くプロジェクトの token。最も長い予算の名前（`<project>-log-archive-monthly-cost`）を Budgets の上限の100文字に収める。クラウドの種類の名前（`modules/project-token` の `cloud_words`）を部分にも含まない（[ADR-0210](../../docs/adr/0210-project-token-names-role-not-cloud.md)） |
+| `project` | `string`（英小文字と数字、75文字以内） | 名前の先頭に置くプロジェクトの token。最も長い予算の名前（`<project>-log-archive-monthly-cost`）を Budgets の上限の100文字に収める。クラウドの種類の名前（`modules/project-token` の `cloud_words`）を部分にも含まない（[ADR-0014](../../docs/adr/0014-project-token-names-role-not-cloud.md)） |
 | `env` | `admin` / `security` / `log-archive` / `dev` / `stg` / `prd` | 置くアカウントの env の token。`admin` の monitor はメンバーアカウントごと、ほかは AWS のサービスごとに費用を分ける（[finops/ADR-0001](docs/adr/0001-monitor-dimension-by-account.md)） |
 | `notification_topic_arn` | `string`（SNS の Topic の ARN。FIFO の Topic は受けない） | 同じアカウントの `ops-notification` の `topic_arn`。partition とアカウントが provider のものと違えば plan で落ちる。Budgets は別のアカウントの Topic へ通知できない |
 | `monthly_budget_usd` | `number`（0より大きく、小数2桁まで） | このアカウントの月の予算の額（USD）。管理アカウントでは組織全体の費用に対する予算になる |
@@ -33,7 +33,7 @@
 
 ## 持つもの
 
-- 予算1つ: 費用・月次・USD。アカウントの費用の全体を見て、filter を持たない。実績が85%と100%を超えたときと、予測が100%を超えたときに Topic へ通知する（[finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md)）
+- 予算1つ: 費用・月次・USD。アカウントの費用の全体を見て、filter を持たない。実績が85%と100%を超えたときと、予測が100%を超えたときに Topic へ通知する（[finops/ADR-0003](docs/adr/0003-notify-through-ops-notification.md)）
 - AWS managed monitor 1つと、それを指す subscription 1つ。subscription は即時（`IMMEDIATE`）に Topic へ通知する
 - 管理アカウントで `service_cost_tag_active` が `true` の間: コスト配分タグとしての key `<project>:service` の有効化。組織の全体で1つの設定である（[finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md) 決定5）
 
@@ -47,7 +47,7 @@ supported:
 
 unsupported:
 
-- 予算で止めること（予算の action）。予算は消し残しの検知に使う（[finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) 決定3）
+- 予算で止めること（予算の action）。予算は消し残しの検知に使う（[finops/ADR-0003](docs/adr/0003-notify-through-ops-notification.md) 決定3）
 - email の宛先と、日次・週次の異常の要約
 - 予算を filter（サービス、タグ、アカウント等）で絞ることと、タグで切ったワークロードの単位の予算
 - tag `<project>:service` の無い resource の作成を止めること。**付け忘れを止める検査は無い。** tag の無い resource の費用は、Cost Explorer で key の値が無いものとして現れ、人がそこで気づく
@@ -56,13 +56,13 @@ unsupported:
 - 予算と閾値の通知の並びを選ぶこと。閾値の割合（85%・100%・予測100%、異常の40%）は固定する
 - 別のアカウントの Topic への通知
 - 不正利用の即時の検知。遅れが大きいので、侵害の検知の代わりにならない（GuardDuty は `security-tooling` の責務）
-- 管理アカウントに bootstrap の前提として在る AWS services monitor と、その email の subscription を Terraform で持つこと（[finops/ADR-0001](docs/adr/0001-monitor-dimension-by-account.md)）。それらは人が tag `<project>:bootstrap` を付け（`make setup-bootstrap-check-account` が確かめる）、CI の apply の role に、その変更・削除を拒む Deny を置く。実際の要求での評価は確かめていない（[deployment-identity/ADR-0201](../deployment-identity/docs/adr/0201-enumerated-permissions.md) の保証範囲）
-- 1つのアカウントに複数の env を置く構成（[ADR-0604](../../docs/adr/0604-state-split-by-apply-role.md) 決定1）
+- 管理アカウントに bootstrap の前提として在る AWS services monitor と、その email の subscription を Terraform で持つこと（[finops/ADR-0001](docs/adr/0001-monitor-dimension-by-account.md)）。それらは人が tag `<project>:bootstrap` を付け（`make setup-bootstrap-check-account` が確かめる）、CI の apply の role に、その変更・削除を拒む Deny を置く。実際の要求での評価は確かめていない（[deployment-identity/ADR-0005](../deployment-identity/docs/adr/0005-enumerated-permissions.md) の保証範囲）
+- 1つのアカウントに複数の env を置く構成（[ADR-0027](../../docs/adr/0027-state-split-by-apply-role.md) 決定1）
 
 ## 所有者
 
 - 予算・monitor・subscription と、コスト配分タグの有効化は、このユースケースが所有する
-- tag を付けることは、サービス基盤のリポジトリが所有する。key は払い出しの契約の `cost_tag_key` で受け取る（[ADR-0605](../../docs/adr/0605-cross-account-values-via-shared-parameter.md) 決定8）
+- tag を付けることは、サービス基盤のリポジトリが所有する。key は払い出しの契約の `cost_tag_key` で受け取る（[ADR-0028](../../docs/adr/0028-cross-account-values-via-shared-parameter.md) 決定8）
 - 通知の Topic、その Topic Policy と鍵は `ops-notification` が所有する。このユースケースは Topic へ送るだけで、Topic Policy を持たない
 
 ## 依存するユースケースと判断 Issue
@@ -78,7 +78,7 @@ unsupported:
 - Contract Test: 公開 output を持たないので、`tests/contract.tftest.hcl` が各公開入力の届き先（Topic が予算と異常の通知の宛先に、額が予算に、閾値が異常の閾値に、`env` が monitor の次元に、`service_cost_tag_active` がコスト配分タグに）を固定する
 - Policy Test（`make tf-policy`）: `reference/tests/policy-input.tftest.hcl` の plan に対して、予算の action の作成と更新が無いこと、予算が通知を持ち、予算の通知と異常の subscription の宛先が同じ Topic 1つで email を持たないこと、頻度が `IMMEDIATE` であること、予算が費用を filter で絞らないこと、usecase の instance ごとに予算と subscription が1つずつあること、コスト配分タグが管理アカウントの workload root だけに在り、key が宣言のもので状態が `Active` で、1つの plan に1件までであることを確かめる。plan で決まらない値は 02-04 と 06 が落とす。同じ package はすべての workload root の実物の plan にも掛かり、コスト配分タグの削除は保護する型の宣言が落とす（`PLAN-FINOPS-*`。一覧は [`conftest/plan/README.md`](../../conftest/plan/README.md)）
 - Static Analysis（`make layer-check`・`make infra-code-gate`）: 層の規則と、resource の型の分類を、HCL のソースで確かめる。`make root-check` の `RT106` が、宣言 `required_callers.finops.except` に無いすべての workload root が finops をちょうど1回、`count`・`for_each` なしで呼ぶことを確かめる。`RT501` が、root が finops と deployment-identity に渡す `service_cost_tag_active` の組を確かめる。identity root だけに残った `true` は落とさない
-- 実環境テスト（Integration / E2E）: 持たない（[ADR-0401](../../docs/adr/0401-testing-policy.md)）。
+- 実環境テスト（Integration / E2E）: 持たない（[ADR-0017](../../docs/adr/0017-testing-policy.md)）。
 
 6つのアカウントの workload root（`env/admin`・`env/security`・`env/log-archive`・`env/dev`・`env/stg`・`env/prd`）が呼ぶ。次は、実際の AWS で確かめるテストを持たない。このうち API の拒否のように apply が失敗する形のものは、finops を呼ぶ root の CI の apply で現れる:
 
@@ -90,7 +90,7 @@ unsupported:
 - CI の role の権限が、Provider の実際の呼び出しを覆うこと
 - 有効にした key が Cost Explorer に現れること。apply の後に、[`docs/setup/finops.md`](../../docs/setup/finops.md) の 3.2 で人が読む
 
-## 公式実装の参照（[ADR-0206](../../docs/adr/0206-official-implementations-as-reference.md) 決定7・8）
+## 公式実装の参照（[ADR-0010](../../docs/adr/0010-official-implementations-as-reference.md) 決定7・8）
 
 参照日: 2026-11-19
 
@@ -109,20 +109,20 @@ unsupported:
 採用しなかった知見と理由:
 
 - key `<project>:service` への tag policy: 基本の規則は tag の無い作成を止めないので、付け忘れを塞がない（[finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md)）
-- 予算の action（COST02-BP05）: [finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) 決定3 が予算を停止機構にしない
-- タグで切ったワークロードの単位の予算（COST01-BP05）: 予算の filter を Provider と API の表現のまま受けることになる（[ADR-0204](../../docs/adr/0204-no-generic-escape-hatch.md)）
+- 予算の action（COST02-BP05）: [finops/ADR-0003](docs/adr/0003-notify-through-ops-notification.md) 決定3 が予算を停止機構にしない
+- タグで切ったワークロードの単位の予算（COST01-BP05）: 予算の filter を Provider と API の表現のまま受けることになる（[ADR-0008](../../docs/adr/0008-no-generic-escape-hatch.md)）
 - EventBridge で異常を受ける経路: subscription はどちらでも要り、event は Cost Anomaly Detection の home region に出るので、Topic へ届けるにはリージョンをまたぐ rule と role が要る。subscription が無いときに event が出るかは文書に無い
 - Provider の SNS の例の、同じアカウントの全主体へ Topic の操作を開く文: Topic Policy は `ops-notification` が持ち、このユースケースは写さない
 
 Security Hub の FSBP と CIS AWS Foundations Benchmark に、Budgets・Cost Explorer・Cost Anomaly Detection を対象にするコントロールは無い。`make trivy-config`・`checkov`・`kics`・`semgrep` は、予算・monitor・subscription の型に固有の所見を出さず、`kics` はコスト配分タグの型に固有の所見を出さない。KICS の e592a0c5（IAM Access Analyzer）は型によらず出る所見で、ほかの module と同じ理由で `internal/` の3つの `main.tf` で抑止している。
 
-## 公式推奨からの逸脱（[ADR-0207](../../docs/adr/0207-default-value-policy.md) 決定11）
+## 公式推奨からの逸脱（[ADR-0011](../../docs/adr/0011-default-value-policy.md) 決定11）
 
 - 予算をタグで切ったワークロードの単位に持たない（AWS Well-Architected COST01-BP05 の後半）: [finops/ADR-0001](docs/adr/0001-monitor-dimension-by-account.md)
 
-予算の通知の閾値（85%・100%・予測100%）と異常の通知の割合（40%）は、明確な公式推奨が無いので独自判断とした（[finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) 決定6）。
+予算の通知の閾値（85%・100%・予測100%）と異常の通知の割合（40%）は、明確な公式推奨が無いので独自判断とした（[finops/ADR-0003](docs/adr/0003-notify-through-ops-notification.md) 決定6）。
 
 ## 版
 
 - Terraform は `>= 1.11.0, < 2.0.0`。下限は、呼ぶ `internal/cost-anomaly` の宣言（テストの `override_during` の要求。1.11.0 から）である。Terraform は呼ぶ module の `required_version` も満たすことを求める。reference の宣言も、テストの `override_during` の要求で `>= 1.11.0`
-- AWS Provider の下限は、本体・internal・reference のそれぞれが使う引数と振る舞いから導いた版を、各 `versions.tf` が宣言する（ADR-0205 決定7）。テストに使う版と reference の lock は `providers/` の正本が持つ
+- AWS Provider の下限は、本体・internal・reference のそれぞれが使う引数と振る舞いから導いた版を、各 `versions.tf` が宣言する（ADR-0009 決定7）。テストに使う版と reference の lock は `providers/` の正本が持つ

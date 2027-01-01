@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	// errNotTerminal: 手順の実行は端末からの入力でしか書き込まない（ADR-0702 決定27）。
+	// errNotTerminal: 手順の実行は端末からの入力でしか書き込まない（ADR-0031 決定27）。
 	errNotTerminal     = xerrors.New("標準入力が端末ではありません。書き込みは端末から起動したときだけ行います")
 	errNoInput         = xerrors.New("入力が尽きました")
 	errAccountMismatch = xerrors.New("入力したアカウントの ID が資格情報のアカウントと一致しないので、書き込みません")

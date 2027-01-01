@@ -252,7 +252,7 @@ test_RO003_deny_module_with_shared_prefix if {
 	contains(m, "modules/a に構成ファイルがありません")
 }
 
-# 管理アカウントへの GuardDuty の policy の付けの2つの依存（organization-baseline/ADR-0101 決定14）。実の宣言に2つが在ることは
+# 管理アカウントへの GuardDuty の policy の付けの2つの依存（organization-baseline/ADR-0002 決定14）。実の宣言に2つが在ることは
 # usecases/organization-baseline の Contract Test が見る。
 management_rules := [{
 	"module": "m",

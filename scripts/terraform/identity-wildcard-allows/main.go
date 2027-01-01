@@ -1,5 +1,5 @@
 // Package main は、github-oidc の Condition の無い接頭辞の ARN の Allow の宣言
-// （conftest/plan/decl.json の deployment_identity_wildcard_allows）を、deployment-identity/ADR-0201
+// （conftest/plan/decl.json の deployment_identity_wildcard_allows）を、deployment-identity/ADR-0005
 // 決定13 の組の表へ反映・検証し、identity root の plan から宣言の組の案を出すツール。
 //
 //	apply              宣言から ADR の組の表の区間を書く
@@ -28,14 +28,14 @@ import (
 
 const (
 	declPath = "conftest/plan/decl.json"
-	adrPath  = "usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md"
+	adrPath  = "usecases/deployment-identity/docs/adr/0005-enumerated-permissions.md"
 	filePerm = 0o644
 )
 
 // doc-pair:begin
 
 // adrTranslationPath は adrPath の日本語の訳です。在れば、同じ組の表を訳の区間にも書く。
-const adrTranslationPath = "usecases/deployment-identity/docs/adr/0201-enumerated-permissions.ja.md"
+const adrTranslationPath = "usecases/deployment-identity/docs/adr/0005-enumerated-permissions.ja.md"
 
 // doc-pair:end
 

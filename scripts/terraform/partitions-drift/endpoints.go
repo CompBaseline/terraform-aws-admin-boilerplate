@@ -31,7 +31,7 @@ var (
 type partitionSet map[string][]string
 
 // parseEndpoints は、`partitions` の map から partition と region の ID を読みます。読んだ集合は、
-// 同じファイルの `*PartitionID` と `*RegionID` の const の集合と突き合わせます（ADR-0702 決定15）。
+// 同じファイルの `*PartitionID` と `*RegionID` の const の集合と突き合わせます（ADR-0031 決定15）。
 func parseEndpoints(src []byte) (partitionSet, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), endpointsSourceTag, src, parser.SkipObjectResolution)
 	if err != nil {

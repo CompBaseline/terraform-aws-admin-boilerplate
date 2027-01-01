@@ -14,7 +14,7 @@ import (
 	"scripts/lib/workflow"
 )
 
-// ops-migrate の job（ADR-0606 決定12。.github/workflows/README.md の「ops-migrate の job」）の形。
+// ops-migrate の job（ADR-0029 決定12。.github/workflows/README.md の「ops-migrate の job」）の形。
 //
 // 資格情報は ops-migrate が実行 ID を session 名にして引き受けるので、ops の job は ci-aws-credentials を使わず、
 // `make ci-ops<mode>-<env>` の入口をちょうど1回走らせる。environment は入口の種別の role の `<env>-<role>` で、
@@ -90,12 +90,12 @@ func checkOpsJob(file string, job workflow.Job, permissions []string, kind strin
 }
 
 // checkOpsEnvironment は、job の environment が字面で want に一致し、宣言に在ることを検査します。role の信頼条件は
-// environment の名前で job を限る（ADR-0602 決定14）。
+// environment の名前で job を限る（ADR-0025 決定14）。
 func checkOpsEnvironment(job workflow.Job, want string, envs environments, finding func(int, string, ...any) lintreport.Finding) []lintreport.Finding {
 	env, at := environment(job)
 	switch {
 	case env == "":
-		return []lintreport.Finding{finding(job.Number, "environment を字面で %s と宣言してください。role の信頼条件は environment の名前で job を限ります（ADR-0602 決定14）", want)}
+		return []lintreport.Finding{finding(job.Number, "environment を字面で %s と宣言してください。role の信頼条件は environment の名前で job を限ります（ADR-0025 決定14）", want)}
 	case env != want:
 		return []lintreport.Finding{finding(at, "environment %s が、入口の role の %s と一致しません", env, want)}
 	case !slices.Contains(envs.names, env):
@@ -105,7 +105,7 @@ func checkOpsEnvironment(job workflow.Job, want string, envs environments, findi
 }
 
 // checkOpsLines は、job が ops の入口のほかに CI の入口・資格情報の入口・拒否の確認・terraform を走らせないことを
-// 検査します。資格情報は ops-migrate が実行 ID を session 名にして引き受ける（ADR-0606 決定12）。
+// 検査します。資格情報は ops-migrate が実行 ID を session 名にして引き受ける（ADR-0029 決定12）。
 func checkOpsLines(job workflow.Job, kind string, entry workflow.Line, finding func(int, string, ...any) lintreport.Finding) []lintreport.Finding {
 	var findings []lintreport.Finding
 	for _, l := range job.Lines {
@@ -161,7 +161,7 @@ func opsStepFindings(step workflow.Step, kind string, entry workflow.Line, gener
 }
 
 // checkOpsApprove は、approve の行の再確認の environment（`<env>-ops-approve`）を使う job を検査します。再確認は承認だけを
-// 受け、資格情報を持たず、CI の入口を走らせない。apply は、この job の run の題と承認を照らす（ADR-0606 決定12）。
+// 受け、資格情報を持たず、CI の入口を走らせない。apply は、この job の run の題と承認を照らす（ADR-0029 決定12）。
 func checkOpsApprove(file string, job workflow.Job, envs environments, w workflowInfo) []lintreport.Finding {
 	finding := func(line int, format string, args ...any) lintreport.Finding {
 		return lintreport.Finding{File: file, Line: line, Message: fmt.Sprintf("job %s: ", job.ID) + fmt.Sprintf(format, args...)}
@@ -313,7 +313,7 @@ func workflowEnv(fileEnv string, envs map[string]int) string {
 
 // checkOpsRoleCounts は、ops の workflow が plan・apply・verify の job をちょうど1つずつ持ち、approve の job を、
 // 承認者を持つ env では1つ、デプロイブランチの merge を承認とする env（[cientry.OpsMergeApproved]）では持たないことを
-// 検査します（ADR-0606 決定12）。役割の欠けた workflow は、その mode を黙って何もせずに通す。env が決まらない
+// 検査します（ADR-0029 決定12）。役割の欠けた workflow は、その mode を黙って何もせずに通す。env が決まらない
 // workflow は、承認者を持つ env の形で数える。
 func checkOpsRoleCounts(file, env string, roles map[string]int) []lintreport.Finding {
 	var findings []lintreport.Finding

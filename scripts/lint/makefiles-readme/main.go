@@ -6,7 +6,7 @@
 //	help    宣言を名前の順に、色付きの名前と説明で標準出力へ出す
 //
 // **正本は make target の宣言である。** `Makefile` から `include` を辿った各ファイルの
-// `.PHONY: <name> ## <説明>` の行で、読み方は scripts/lib/makedecl が持つ（ADR-0701 決定2）。
+// `.PHONY: <name> ## <説明>` の行で、読み方は scripts/lib/makedecl が持つ（ADR-0030 決定2）。
 //
 // 区間は README の「Per-area sections」（日本語の文書では「領域ごとの節」）の `###` の節ごとに1つ置き、印にディレクトリを
 // 持たせる。宣言は、宣言したファイルの `.makefiles/` からのディレクトリ（`Makefile` と `.makefiles/` 直下は `.`）
@@ -171,7 +171,7 @@ func run(args []string, root string, out io.Writer, lang doclang.Lang) error {
 
 // doc-pair:begin
 
-// readmeTranslations は、正本の隣に在る訳（ADR-0701 決定7）を返します。無ければ空を返す。訳の生成区間は正本と同じバイトで
+// readmeTranslations は、正本の隣に在る訳（ADR-0030 決定7）を返します。無ければ空を返す。訳の生成区間は正本と同じバイトで
 // なければならない（doc-pair-lint が照らす）ので、訳にも同じ区間を書く。
 func readmeTranslations(root string) ([]readmeDoc, error) {
 	_, err := os.Stat(filepath.Join(root, readmeTranslation))

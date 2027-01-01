@@ -298,7 +298,7 @@ func countChanges(p planJSON) (planCounts, error) {
 }
 
 // planChanges は、`terraform show -json` の resource_changes から、変わる resource の address と操作の一覧を作ります。
-// 一覧の件数は plan の stream の change_summary と突き合わせ、食い違えば失敗します（ADR-0702 決定15）。
+// 一覧の件数は plan の stream の change_summary と突き合わせ、食い違えば失敗します（ADR-0031 決定15）。
 // 値を読まない型で受けるので、属性の値は一覧に入らない。address の key は許可の文法に当たるものだけを残す
 // （publicdiag.MaskAddress）。
 func planChanges(data []byte, stream streamDiag) ([]string, error) {

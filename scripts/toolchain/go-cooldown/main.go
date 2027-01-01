@@ -309,7 +309,7 @@ func parseGoMod(content []byte) ([]requirement, error) {
 //
 // `git show <ref>:<path>` は「ref が無い」と「その ref に path が無い」を同じ exit 128 で
 // 返すので、ref の解決を先に分けて確かめる。混同すると、前者を後者と読んで**比較対象を
-// 失ったまま0件で通る**経路が開く（ADR-0702 決定13）。
+// 失ったまま0件で通る**経路が開く（ADR-0031 決定13）。
 func added(base string, current []requirement) ([]requirement, error) {
 	before, present, err := baseRequirements(base)
 	if err != nil {
@@ -568,7 +568,7 @@ func bypassesAt(base string) (map[string]bypass, error) {
 // introduced は、gate が落とすバイパスの違反を、変更が持ち込んだものに絞る。変更が足すか上げるか外した
 // require に掛かるエントリと、base から足されたか書き換えられたエントリの違反だけが残る。期限切れのように
 // 日付が進んだだけで生じる違反は、変更と無関係に全 Pull Request を落とすので audit（スケジュール実行）が
-// 落とす（ADR-0603 決定11）。
+// 落とす（ADR-0026 決定11）。
 func introduced(violations []violation, changed []requirement, current, base map[string]bypass) []violation {
 	touched := make(map[string]bool, len(changed))
 	for _, r := range changed {

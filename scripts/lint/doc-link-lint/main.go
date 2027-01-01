@@ -4,7 +4,7 @@
 //	doc-link-lint [-root <リポジトリ直下>]
 //
 // 文書を読めない・文書が0件・パスを持つリポジトリの中へのリンクの使用が0件・抽出の件数が素朴な数えと食い違う
-// （ADR-0702 決定15）は終了コード 2。どれにも当たらなければ、解決しないリンクと、参照の定義が定まらない文書は 1。
+// （ADR-0031 決定15）は終了コード 2。どれにも当たらなければ、解決しないリンクと、参照の定義が定まらない文書は 1。
 package main
 
 import (
@@ -26,7 +26,7 @@ var (
 	errUsage     = xerrors.New("使い方: doc-link-lint [-root <リポジトリ直下>]")
 	errNoDocs    = xerrors.New("git の追跡する Markdown の文書が0件です")
 	errNoLinks   = xerrors.New("パスを持つリポジトリの中へのリンクが0件です（リンクの抽出が何も拾っていません）")
-	errLinkCount = xerrors.New("リンクの抽出の件数が、素朴な数えと食い違います（ADR-0702 決定15）")
+	errLinkCount = xerrors.New("リンクの抽出の件数が、素朴な数えと食い違います（ADR-0031 決定15）")
 	errFindings  = xerrors.New("解決しないリンクがあります")
 )
 

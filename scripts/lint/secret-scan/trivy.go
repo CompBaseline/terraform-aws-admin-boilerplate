@@ -27,7 +27,7 @@ var trivySteps = map[string]string{"table": stepTrivyTable, "json": stepTrivyJSO
 // 落としているので、秘密の走査はここだけが持ちます。severity では絞りません —— 秘密に「軽微な漏洩」は無い。
 //
 // Trivy の結果は所見のあるファイルしか載せず、走査した件数を報告しません。走査が対象を失っても「所見なし」と区別
-// できないので（ADR-0702 決定13）、本走査の前に、実行時に作った偽の token を canary として検出させます。canary は
+// できないので（ADR-0031 決定13）、本走査の前に、実行時に作った偽の token を canary として検出させます。canary は
 // 抑止のファイルを読まず、終了コード 0 で走らせ、結果の RuleID で検出を見ます —— `--exit-code 1` の非0は、検出と
 // Trivy 自身の異常終了を区別できない。canary の置き場は本走査の前に消します（本走査は root の tmp/ も読む）。
 func runTrivy(args []string, stdout, log io.Writer, r runner) error {

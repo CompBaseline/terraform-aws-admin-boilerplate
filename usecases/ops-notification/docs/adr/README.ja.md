@@ -6,23 +6,23 @@
 
 ## 一覧
 
-### 00 配置
+### 配置
 
 | ID | タイトル | Status |
 | --- | --- | --- |
 | [0001](0001-topic-per-account-in-workload-root.md) | 通知の Topic を各アカウントの workload root に置き、us-east-1 の Topic は us-east-1 の alarm を持つアカウントにだけ置き、アカウントを越えて送らない | Accepted |
 
-### 01 送り手と死活
+### 送り手と死活
 
 Topic へ何が届くか（送り手）と、届く経路が働いているか（心拍）を、Topic の入口の判断として1つの群に置く。
 
 | ID | タイトル | Status |
 | --- | --- | --- |
-| [0101](0101-fixed-publishers.md) | Topic の送り手を budgets・cloudwatch・costalerts・events（us-east-1 の Topic は cloudwatch）に固定し、入力にしない | Accepted |
-| [0102](0102-daily-heartbeat.md) | 通知経路の死活を、毎日 09:00（Asia/Tokyo）の心拍で人が見る | Accepted |
+| [0002](0002-fixed-publishers.md) | Topic の送り手を budgets・cloudwatch・costalerts・events（us-east-1 の Topic は cloudwatch）に固定し、入力にしない | Accepted |
+| [0003](0003-daily-heartbeat.md) | 通知経路の死活を、毎日 09:00（Asia/Tokyo）の心拍で人が見る | Accepted |
 
-### 02 宛先
+### 宛先
 
 | ID | タイトル | Status |
 | --- | --- | --- |
-| [0201](0201-chat-destination-read-only.md) | 通知の宛先を Chatbot の Slack の channel にし、guardrail と channel role を同じ読み取りの policy で絞る | Accepted |
+| [0004](0004-chat-destination-read-only.md) | 通知の宛先を Chatbot の Slack の channel にし、guardrail と channel role を同じ読み取りの policy で絞る | Accepted |

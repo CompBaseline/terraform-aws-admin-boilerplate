@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-10-21
 - Scope: repository-wide
-- Related: ADR-0101, ADR-0102, ADR-0202, ADR-0702
+- Related: ADR-0002, ADR-0003, ADR-0006, ADR-0031
 
 This ADR supersedes the preceding ADR, which treated numbers as identifiers. What changed is only **the numbering scheme and the handling of identity** (decisions 4-11). The other decisions carry over unchanged.
 
@@ -34,7 +34,7 @@ Therefore, moving identity to the title in the file name and treating the number
 1. Design decisions are recorded as ADRs. Design decisions are not conveyed only through code, code comments, or Pull Request descriptions.
 2. ADRs are treated as immutable. A change to the content is made by superseding with a new ADR, not by rewriting the existing ADR. Fixing typos and fixing reference links are exempt from this. Settling a choice whose outcomes are already written in the body, by the tool that removes parts of this repository, is not a change to the content.
    <!-- sample:begin -->
-   **While this repository is distributed as a template, immutability does not apply.** A change to the content of an Accepted ADR is made by rewriting its body, keeping it in a form that states only the decisions in force now. git holds the old body. This is because what downstream receives is the decisions at that point, not a chain of reversals. A rewrite may be applied to any Accepted ADR (including 0101, which holds the principles). If, after a rewrite, one ADR holds several decisions that should be read independently, it may be split. As an exception to "the next slot in that group" of decision 10, the split-off ADR is placed right after the original number, and the later ADRs in that group are renumbered later in the sequence to make room. When shifting, the updates decision 7 lists are made in the same change. A rewrite is also a change of decisions and still requires human approval (the *Stop points* and *Protected documents* of AGENTS.md). This override does not pass to derived repositories. Removing the sample removes this region, and only the general form above remains.
+   **While this repository is distributed as a template, immutability does not apply.** A change to the content of an Accepted ADR is made by rewriting its body, keeping it in a form that states only the decisions in force now. git holds the old body. This is because what downstream receives is the decisions at that point, not a chain of reversals. A rewrite may be applied to any Accepted ADR (including ADR-0002, which holds the principles). If, after a rewrite, one ADR holds several decisions that should be read independently, it may be split. Place the split-off ADR immediately after the original ADR and renumber later ADRs in the same scope. When shifting, the updates decision 7 lists are made in the same change. A rewrite is also a change of decisions and still requires human approval (the *Stop points* and *Protected documents* of AGENTS.md). This override does not pass to derived repositories. Removing the sample removes this region, and only the general form above remains.
    <!-- sample:end -->
 3. Status is one of `Proposed` / `Accepted` / `Superseded by <scope>/<slug>` / `Deprecated`.
 
@@ -42,7 +42,7 @@ Therefore, moving identity to the title in the file name and treating the number
 
 4. **The identity of an ADR is `<scope>/<slug>`.** The slug is the file name without the number (`kebab-case-title`). `repository-wide/architecture-principles` and `ecs-web-service/architecture-principles` are different ADRs.
 5. **A number expresses order and membership. It is not an identifier.** It exists so that the reading order and the boundaries of concerns can be read from the list, not to point to a decision.
-6. **When an ADR is deleted, the later numbers in its group may be closed up.** There is no obligation to leave a gap. Numbers are not closed up across groups —— **keeping the renumbering inside a group is the reason for taking the form of decision 10.**
+6. **When an ADR is deleted, close up the later numbers within the same scope.**
 7. When decision 6 is applied, all of the following are done in the same change. Splitting them leaves references broken right after the close-up.
 
    - Renaming the files
@@ -53,11 +53,9 @@ Therefore, moving identity to the title in the file name and treating the number
 
 8. **The cost of decision 6 is accepted.** Number references left in the git history (commit messages, Pull Request bodies, conversation records) point elsewhere after renumbering. These cannot be fixed retroactively.
 9. To lighten decision 8, **when an ADR body refers to an ADR, it writes both the number and the title**. A number-only reference leads readers to the wrong decision after renumbering.
-10. File names are `NNNN-kebab-case-title.md`. The number has four digits: **the first two are the group, and the last two are the slot within the group.** A group expresses a boundary of concerns, and a slot expresses order within it. Groups are taken consecutively from 00, and a new group is added at the end with the next number.
+10. File names are `NNNN-kebab-case-title.md`. Use consecutive four-digit numbers starting at `0001` in each scope. Assign a new ADR the next number. The index may group ADRs by concern.
 
-    A new ADR enters the group its decision belongs to, at the next slot in that group. **A decision that fits no group is a sign that the way groups are cut does not match reality** —— do not force it into a nearby group; first decide whether to create a new group.
-
-11. The numbering scheme is independent per scope. Numbers do not need to be unique across the repository. The way groups are cut is also independent per scope, and a use-case scope does not need to have the same groups as repository-wide. An `ADR-NNNN` without a scope points to an ADR in the same scope as the ADR it is written in. To point to an ADR in another scope, prefix the scope.
+11. The numbering scheme is independent per scope. An `ADR-NNNN` without a scope points to an ADR in the same scope as the ADR it is written in. To point to an ADR in another scope, prefix the scope.
 
 ### Placement
 
@@ -166,7 +164,7 @@ Number references in the history can be resolved. But the mapping table grows wi
 
 ## Verification
 
-The following are subject to static checks (the Static Analysis layer of ADR-0401).
+The following are subject to static checks (the Static Analysis layer of ADR-0017).
 
 - File names conform to `NNNN-kebab-case-title.md` (decision 10)
 - Numbers do not collide within the same scope (decision 11)
@@ -179,7 +177,7 @@ The following are subject to static checks (the Static Analysis layer of ADR-040
 - **Every `ADR-NNNN` without a scope that an ADR body refers to exists in the same scope** (decisions 7, 9 and 11)
 - Every `<scope>/ADR-NNNN` that an ADR body refers to exists in that scope (decision 11)
 - Each scope's index matches that scope's actual files, and the index's Status column matches the body's Status (decision 12)
-- Each row of each scope's index sits under a group heading, and the first two digits of its number match that group (decisions 2 and 10)
+- Each scope has consecutive ADR numbers starting at `0001` (decisions 6 and 10)
 - A root ADR body does not name a specific use case's directory (`usecases/<use-case>/`) or a path under it (decision 19)
 
 The override of decision 2 (rewriting bodies while distributed) cannot be judged by machine. <!-- sample:line -->

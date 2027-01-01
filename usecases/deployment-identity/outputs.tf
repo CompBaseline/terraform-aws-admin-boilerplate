@@ -24,7 +24,7 @@ output "unlock_role_arn" {
 }
 
 output "ops_role_arns" {
-  description = "ops-migrate の role の ARN（key は plan・apply・verify）。GitHub Actions の environment `<env>-ops-plan`・`<env>-ops-apply`・`<env>-ops-verify` の job が assume する（deployment-identity/ADR-0201 決定24）。log-archive の ops-ledger の書き手と読み手に渡す。"
+  description = "ops-migrate の role の ARN（key は plan・apply・verify）。GitHub Actions の environment `<env>-ops-plan`・`<env>-ops-apply`・`<env>-ops-verify` の job が assume する（deployment-identity/ADR-0005 決定24）。log-archive の ops-ledger の書き手と読み手に渡す。"
   value = {
     plan   = module.github_oidc.role_arns["ops_plan"]
     apply  = module.github_oidc.role_arns["ops_apply"]
@@ -33,12 +33,12 @@ output "ops_role_arns" {
 }
 
 output "github_oidc_provider_arn" {
-  description = "GitHub Actions の OIDC provider の ARN。このアカウントで、本リポジトリの外の CI を信頼する role（ADR-0602 決定19）が信頼条件の Principal に使う。"
+  description = "GitHub Actions の OIDC provider の ARN。このアカウントで、本リポジトリの外の CI を信頼する role（ADR-0025 決定19）が信頼条件の Principal に使う。"
   value       = module.github_oidc.oidc_provider_arn
 }
 
 output "permissions_boundary_arns" {
-  description = "IAM の role を作る workload root の usecase ごとの permissions boundary の ARN（key は usecase の名前。audit-evidence は Config 用と GuardDuty 用の audit-evidence-config・audit-evidence-guardduty）。各 role には対応する ARN を1つ付ける。audit-evidence は Config と GuardDuty の組ごとに、その組の ARN を付ける。image-registry は、image_registry_repositories の論理名ごとの image-registry-<論理名> を、その論理名の push の role に付ける。image-registry の key は、provision_service が true のときだけ在る、サービス基盤のリポジトリが作る push の role 専用の boundary（deployment-identity/ADR-0201 決定15）。"
+  description = "IAM の role を作る workload root の usecase ごとの permissions boundary の ARN（key は usecase の名前。audit-evidence は Config 用と GuardDuty 用の audit-evidence-config・audit-evidence-guardduty）。各 role には対応する ARN を1つ付ける。audit-evidence は Config と GuardDuty の組ごとに、その組の ARN を付ける。image-registry は、image_registry_repositories の論理名ごとの image-registry-<論理名> を、その論理名の push の role に付ける。image-registry の key は、provision_service が true のときだけ在る、サービス基盤のリポジトリが作る push の role 専用の boundary（deployment-identity/ADR-0005 決定15）。"
   value       = module.github_oidc.permissions_boundary_arns
 }
 
@@ -58,7 +58,7 @@ output "ec2_report_manage_role_arn" {
 }
 
 output "service_handoff" {
-  description = "払い出しの引き渡しの値（repository-wide/ADR-0605 決定7。契約の parameter と共通の5項目: account_id・role_arns（plan・backend・resource・unlock）・state_bucket・state_key_arn・contract_version）。role の ARN は role の resource に依存する。provision_service が false なら null。"
+  description = "払い出しの引き渡しの値（repository-wide/ADR-0028 決定7。契約の parameter と共通の5項目: account_id・role_arns（plan・backend・resource・unlock）・state_bucket・state_key_arn・contract_version）。role の ARN は role の resource に依存する。provision_service が false なら null。"
   value       = module.github_oidc.service_handoff
 }
 
@@ -78,6 +78,6 @@ output "organization_policy_attach_role_arn" {
 }
 
 output "identity_center_owner_tag" {
-  description = "IAM Identity Center の permission set の所有の tag（key から値への1件の map）。管理アカウントの CI は、この tag を持つ permission set だけを管理できる。`organization-baseline` の provider の別名 `aws.permission_set_owner` の既定の tag にそのまま渡す（deployment-identity/ADR-0201 決定3）。"
+  description = "IAM Identity Center の permission set の所有の tag（key から値への1件の map）。管理アカウントの CI は、この tag を持つ permission set だけを管理できる。`organization-baseline` の provider の別名 `aws.permission_set_owner` の既定の tag にそのまま渡す（deployment-identity/ADR-0005 決定3）。"
   value       = module.github_oidc.identity_center_owner_tag
 }

@@ -1,6 +1,6 @@
 // ref-record-lint は、各ユースケースと各一般 module の README が、公式実装の参照記録を持つことを検査します。
 //
-// **ADR-0206 が自らの検証方法として挙げた項目を、そのまま実行するのがこのツールです。** 参照記録は散文であり、
+// **ADR-0010 が自らの検証方法として挙げた項目を、そのまま実行するのがこのツールです。** 参照記録は散文であり、
 // 節が消えても、採らなかった知見の理由が抜けても、何も赤くなりません。
 //
 // 対象は usecases/ と modules/ の直下のディレクトリで、その README.md が次を満たすことを見ます。
@@ -17,11 +17,11 @@
 // `Reference date:` の行と2つのラベルの行は、字下げせず行頭から書き、一覧の項目にしません。`- Reference date:` や字下げした行は、
 // その行として数えません。
 //
-// 記録の中身が正しいこと、公式実装と一致することは見ません（ADR-0206 の検証方法のレビュー）。
+// 記録の中身が正しいこと、公式実装と一致することは見ません（ADR-0010 の検証方法のレビュー）。
 //
 // 対象の集合は、ディレクトリの列挙と git の追跡ファイルの2つの経路で得て突き合わせます。見出しの数も、
 // フェンスと HTML コメントを読む経路と生の行の経路で数えて突き合わせ、フェンスかコメントの中に見出しの形の行が
-// 在れば食い違いとして扱います（ADR-0702 決定15）。CRLF の改行は LF として読みます。
+// 在れば食い違いとして扱います（ADR-0031 決定15）。CRLF の改行は LF として読みます。
 package main
 
 import (
@@ -103,7 +103,7 @@ const (
 	msgSetext    = "ref-record-lint は setext 見出し（段落の直後の `=` か `-` だけの行）を読みません。`#` の見出しにするか、前に空行を置きます"
 )
 
-// scanRoots は、対象のディレクトリを直下に持つ root。ADR-0206 決定8 が記録の置き場とする2つ。
+// scanRoots は、対象のディレクトリを直下に持つ root。ADR-0010 決定8 が記録の置き場とする2つ。
 var scanRoots = []string{"usecases", "modules"}
 
 var (
@@ -195,7 +195,7 @@ func run(args []string, out io.Writer, lister listFunc, lang doclang.Lang) error
 		lintreport.Sort(findings)
 		fmt.Fprintf(out, "❌ %s: %d 件の違反\n\n", toolName, len(findings))
 		fmt.Fprintln(out, lintreport.Format(findings))
-		fmt.Fprintf(out, "\n記録の項目は ADR-0206 決定8、検査する形は scripts/README.md の %s 行が持つ。\n", toolName)
+		fmt.Fprintf(out, "\n記録の項目は ADR-0010 決定8、検査する形は scripts/README.md の %s 行が持つ。\n", toolName)
 		return xerrors.Wrapf(errViolations, "%d 件", len(findings))
 	}
 
@@ -633,7 +633,7 @@ type followups struct {
 	lines    map[int]bool
 }
 
-// checkFollowups は、節の追従レビュー（ADR-0206 決定12・13）の行を検査します。追従レビューの行が無いことは
+// checkFollowups は、節の追従レビュー（ADR-0010 決定12・13）の行を検査します。追従レビューの行が無いことは
 // 違反ではありません。行を形で拾う経路（元の行が行頭から `Follow-up review` で始まる行と、followupMalformed の崩れた
 // 形）と、isFollowupCandidate で印を外して拾う経路の2つで拾い、行の番号の集合が食い違えば、片方が拾い損ねた形が
 // あるので errCountMismatch を返します。end は節の最後の元の行の番号で、置き場はそこまでの元の行で見ます。

@@ -18,7 +18,7 @@ import (
 
 const (
 	envDir = "env"
-	// orgUsecase を呼ぶ root のアカウントが、管理アカウントである（ADR-0604 決定3）。
+	// orgUsecase を呼ぶ root のアカウントが、管理アカウントである（ADR-0027 決定3）。
 	orgUsecase   = "organization-baseline"
 	orgModule    = "usecases/" + orgUsecase + "/internal/organization"
 	identityRoot = "identity"

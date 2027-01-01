@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
@@ -10,7 +10,7 @@ locals {
   partition = data.aws_partition.current.partition
 }
 
-# Config が組織のアカウントの一覧を読むときに引き受ける role（security-tooling/ADR-0302 決定2・3）。信頼を、このアカウントの
+# Config が組織のアカウントの一覧を読むときに引き受ける role（security-tooling/ADR-0008 決定2・3）。信頼を、このアカウントの
 # 要求に限る。aggregator が role を引き受けるときに aws:SourceAccount を載せることは、公式の文書で決まらない。載せなければ
 # aggregator の source の状態が失敗になる（README の失敗の表）。
 resource "aws_iam_role" "this" {
@@ -35,8 +35,8 @@ resource "aws_iam_role" "this" {
   }
 }
 
-# 公式の CLI の手順が示す4つの Action を、inline policy に列挙して持つ（security-tooling/ADR-0302 決定3）。
-# どれも resource-level 権限を持たないので、Action ごとの文にする（ADR-0301 決定9）。
+# 公式の CLI の手順が示す4つの Action を、inline policy に列挙して持つ（security-tooling/ADR-0008 決定3）。
+# どれも resource-level 権限を持たないので、Action ごとの文にする（ADR-0015 決定9）。
 resource "aws_iam_role_policy" "this" {
   name = "read-organization"
   role = aws_iam_role.this.name
@@ -59,7 +59,7 @@ resource "aws_iam_role_policy_attachments_exclusive" "this" {
   policy_arns = []
 }
 
-# 組織の aggregator（security-tooling/ADR-0302 決定1）。provider の region に1つ置き、すべてのリージョンを集める。
+# 組織の aggregator（security-tooling/ADR-0008 決定1）。provider の region に1つ置き、すべてのリージョンを集める。
 resource "aws_config_configuration_aggregator" "this" {
   name = var.name
 

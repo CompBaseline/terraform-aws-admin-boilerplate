@@ -1,5 +1,5 @@
 # GuardDuty の finding の書き出しの、送り手（env/security）と受け手（env/log-archive）の workload root の配線を、2つの
-# mock の plan で宣言の期待値と照らす（security-tooling/ADR-0104）。この入力には plan.input を掛けないので、入力の形もここで見る。
+# mock の plan で宣言の期待値と照らす（security-tooling/ADR-0005）。この入力には plan.input を掛けないので、入力の形もここで見る。
 package plan.env_guardduty_wiring
 
 import data.plan.lib
@@ -117,7 +117,7 @@ destinations := [rc |
 ]
 
 # sample:replace-begin
-# このリポジトリの開発に使う組織では、有効化の policy が GuardDuty を止める間は書き出し先を置かない（security-tooling/ADR-0104 の
+# このリポジトリの開発に使う組織では、有効化の policy が GuardDuty を止める間は書き出し先を置かない（security-tooling/ADR-0005 の
 # 「このリポジトリの運用」）。送り手の plan に書き出し先が1つも無い形を受け、1つでも在れば宣言のリージョンのすべてにちょうど1件を
 # 求める。
 deny contains msg if {
@@ -141,7 +141,7 @@ deny contains msg if {
 
 # sample:begin
 # 止める形の0件は、書き出し先の型の変更が無いことで読む。型を欠くか違う取り出しが0件に見えないよう、address の resource の型の
-# 位置（resource の名前と添字の直前）が書き出し先の型を名指す変更には、その型を求める（security-tooling/ADR-0104 の「このリポジトリの運用」）。
+# 位置（resource の名前と添字の直前）が書き出し先の型を名指す変更には、その型を求める（security-tooling/ADR-0005 の「このリポジトリの運用」）。
 names_destination_type(addr) if regex.match(sprintf(`(^|\.)%s\.[A-Za-z0-9_-]+(\[.*\])?$`, [lib.address_type(decl.destination)]), addr)
 
 deny contains msg if {
@@ -196,7 +196,7 @@ string_equals(s) := c if {
 	is_object(c)
 } else := {}
 
-# 送り手をまだ置いていない間は、detector が決まるまで受けの Bucket を置けない（security-tooling/ADR-0104 の検証方法）。
+# 送り手をまだ置いていない間は、detector が決まるまで受けの Bucket を置けない（security-tooling/ADR-0005 の検証方法）。
 # address を読めない変更は、受けの module の下に在るものとして数える。
 landing_not_placed if {
 	not security_root in placed_roots

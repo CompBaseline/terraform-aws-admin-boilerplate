@@ -96,7 +96,7 @@ built from the same table. The three hooks below do not stop work. They find bin
 | --- | --- | --- | --- |
 | session-start | SessionStart | Passes one line about the current checkout (worktree or branch, the base line, and the commits ahead and behind) to the context | Passes a fixed line giving only the kind to the context, exit 0 |
 | doc-router | PreToolUse for Edit and Write | Before the write, passes the documents that govern the edit target (the nearest README and the line in `.agents/doc-router/routes.conf`) to the context. It does not look at edit targets outside the working tree of the hook's cwd | Same as above |
-| closed-loop | SessionStart, PreCompact, SessionEnd | Timestamps the work window (ADR-0703). At SessionStart, it starts detached without waiting for the sending of closed windows (`make closed-loop-send`) | Prints nothing to stdout, prints a fixed line giving only the kind to stderr, exit 0 |
+| closed-loop | SessionStart, PreCompact, SessionEnd | Timestamps the work window (ADR-0032). At SessionStart, it starts detached without waiting for the sending of closed windows (`make closed-loop-send`) | Prints nothing to stdout, prints a fixed line giving only the kind to stderr, exit 0 |
 
 ## Remaining risks
 
@@ -118,7 +118,7 @@ The settings and command-guard are a brake against running things by mistake. Th
 
 ## rtk
 
-rtk is a tool that shrinks shell output to save context. `mise.toml` pins its version (the proviso of ADR-0501 decision 33).
+rtk is a tool that shrinks shell output to save context. `mise.toml` pins its version (the proviso of ADR-0019 decision 33).
 *Commands to use* in AGENTS.md owns the forms you may use and what to read in the original. Codex does not use rtk (`.codex/rules/rtk.rules`).
 `make versions-check` (`agent-check` in `scripts/toolchain/versions`) confirms that rtk does not appear in the tracked
 files of `Makefile`, `.makefiles/`, `.github/`, `docker/`, `docker-compose.yaml`, `.lefthook.yaml` and `scripts/` (excluding Markdown, and `scripts/toolchain/versions/agenttools*.go`, which holds the check's table itself).

@@ -426,7 +426,7 @@ default instance_management_account := null
 # 無いことを、使う package が求める。形の誤りは plan.deployment_identity_policy_inventory が 00 で報告する。
 default instance_env := null
 
-# instance の宣言の log_archive_account_id（deployment-identity/ADR-0201 決定17）。["declared", <12桁か null>] か、キーが無ければ
+# instance の宣言の log_archive_account_id（deployment-identity/ADR-0005 決定17）。["declared", <12桁か null>] か、キーが無ければ
 # ["missing", null]。キーの欠落を null と扱わない。値の形は使う package（plan.deployment_identity_workload_key_aliases）が見る。
 log_archive_decl(e) := ["declared", e.log_archive_account_id] if "log_archive_account_id" in object.keys(e)
 

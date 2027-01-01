@@ -1,8 +1,8 @@
 # Migration for changes to internal resource addresses
 
-Checks [ADR-0202](../../../docs/adr/0202-internal-topology-as-implementation-detail.md) decision 6 (a change to an internal resource address
+Checks [ADR-0006](../../../docs/adr/0006-internal-topology-as-implementation-detail.md) decision 6 (a change to an internal resource address
 provides a migration such as a `moved` block in the same change) against the HCL source (the Static Analysis in the same ADR's Verification;
-[ADR-0501](../../../docs/adr/0501-development-tooling-composition.md) decision 5 assigns it to Conftest as a convention on the structure of the source).
+[ADR-0019](../../../docs/adr/0019-development-tooling-composition.md) decision 5 assigns it to Conftest as a convention on the structure of the source).
 What is required is owned by the ADR and is not restated here.
 
 It is started with `make moved-check`. In CI, `tf-lint` in `terraform-gates.yaml` (run on Pull Requests to a line, on pushes to a line, and in the manual verification)

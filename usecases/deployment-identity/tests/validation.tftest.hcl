@@ -58,7 +58,7 @@ run "accepts_boundary_inputs" {
   }
 }
 
-# 入力 organization は、決定21 の境界（ID の形、policy の型、OU とメンバーの key、policy の件数）の中だけを受ける（deployment-identity/ADR-0201 決定21）。
+# 入力 organization は、決定21 の境界（ID の形、policy の型、OU とメンバーの key、policy の件数）の中だけを受ける（deployment-identity/ADR-0005 決定21）。
 # 実の組織の形（SCP の ID は8文字、ほかの型は10文字、自前の policy は16件）と、境界の最長（10文字の ID の RCP を24件）を受ける。
 run "accepts_organization_real_shape" {
   command = plan
@@ -522,7 +522,7 @@ run "accepts_prd" {
   }
 }
 
-# image_registry_repositories は公開入力の上限の24件・20文字まで受け、25件を拒む（deployment-identity/ADR-0201 決定17）。
+# image_registry_repositories は公開入力の上限の24件・20文字まで受け、25件を拒む（deployment-identity/ADR-0005 決定17）。
 run "accepts_24_image_registry_repositories_of_20_chars" {
   command = plan
 
@@ -549,7 +549,7 @@ run "rejects_25_image_registry_repositories" {
   expect_failures = [var.image_registry_repositories]
 }
 
-# ops_topic_deletions は自分の env の接頭辞の Topic の名前だけを受け、ops-apply の role に渡す（deployment-identity/ADR-0201 決定24）。
+# ops_topic_deletions は自分の env の接頭辞の Topic の名前だけを受け、ops-apply の role に渡す（deployment-identity/ADR-0005 決定24）。
 run "accepts_ops_topic_deletions" {
   command = plan
 
@@ -1645,7 +1645,7 @@ run "rejects_security_without_management_account_id" {
   expect_failures = [var.management_account_id]
 }
 
-# organization_id は、env が security のときだけ、必ず渡す（deployment-identity/ADR-0201 決定15）。
+# organization_id は、env が security のときだけ、必ず渡す（deployment-identity/ADR-0005 決定15）。
 run "rejects_security_without_organization_id" {
   command = plan
 
@@ -2409,7 +2409,7 @@ run "service_state_key_arn_alias" {
   expect_failures = [var.service_state_key_arn]
 }
 
-# audit_evidence_sources は、env が log-archive のときだけ渡す（deployment-identity/ADR-0201 決定15）。
+# audit_evidence_sources は、env が log-archive のときだけ渡す（deployment-identity/ADR-0005 決定15）。
 run "rejects_log_archive_without_audit_evidence_sources" {
   command = plan
 
@@ -2507,7 +2507,7 @@ run "rejects_null_guardduty_finding_account_ids" {
   expect_failures = [var.audit_evidence_sources]
 }
 
-# 2つの集合はそれぞれ独立に16件までで、一方だけが17件でも拒否する（deployment-identity/ADR-0201 決定15）。件数は集合の要素で数え、
+# 2つの集合はそれぞれ独立に16件までで、一方だけが17件でも拒否する（deployment-identity/ADR-0005 決定15）。件数は集合の要素で数え、
 # 重ねて渡した ID は1件になる。
 run "accepts_both_audit_evidence_sources_at_cap" {
   command = plan
@@ -2585,7 +2585,7 @@ run "rejects_seventeen_guardduty_finding_account_ids_without_config" {
 }
 
 # 退役の途中に上限の16件にいる identity root が、workload root が先に外した ID（888888888888）を保持したまま新しい ID を足すと
-# 17件になり拒否する（deployment-identity/ADR-0201 決定15、docs/setup/audit-evidence.md の 6）。委任管理者（222222222222）は残す。
+# 17件になり拒否する（deployment-identity/ADR-0005 決定15、docs/setup/audit-evidence.md の 6）。委任管理者（222222222222）は残す。
 run "rejects_guardduty_new_account_while_retiring_at_cap" {
   command = plan
 

@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// readmeFile は、usecase の説明を引く文書です（ADR-0704 決定8）。無いときに、もう一方の言語の文書へ替えない。
+	// readmeFile は、usecase の説明を引く文書です（ADR-0033 決定8）。無いときに、もう一方の言語の文書へ替えない。
 	// doc-pair:replace-begin
 	readmeFile = "README.ja.md"
 	// doc-pair:replace-with

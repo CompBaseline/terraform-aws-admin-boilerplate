@@ -24,7 +24,7 @@
 .terraform/
 
 # **state を追跡しない。** state は sensitive な値を平文で保持するため、1度の誤コミットで
-# 全量が漏れる。正は S3 backend が持つ（ADR-0602）。
+# 全量が漏れる。正は S3 backend が持つ（ADR-0025）。
 *.tfstate
 *.tfstate.*
 *.tfstate.backup
@@ -54,7 +54,7 @@ override.tf.json
 terraform.rc
 
 # lock file は env と reference の root と providers/ の正本でだけ管理する。root でない module のディレクトリの
-# lock は tf-gates の init が正本から写すもので、追跡しない（ADR-0205 決定9）。
+# lock は tf-gates の init が正本から写すもので、追跡しない（ADR-0009 決定9）。
 modules/**/.terraform.lock.hcl
 usecases/**/.terraform.lock.hcl
 !usecases/*/reference/.terraform.lock.hcl
@@ -79,7 +79,7 @@ coverage.out
 # コンテナで解決する依存
 # ------------------------------------------------------------------------------
 
-# npm エコシステムの道具は lockfile から入れる派生物である（ADR-0503 決定17）。ホストの経路は
+# npm エコシステムの道具は lockfile から入れる派生物である（ADR-0021 決定17）。ホストの経路は
 # docker/tools/node の下へ入れる。
 node_modules/
 

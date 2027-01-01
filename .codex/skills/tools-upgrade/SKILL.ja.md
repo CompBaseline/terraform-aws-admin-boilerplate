@@ -47,7 +47,7 @@
 
 - `mise.toml` の `[tools]` —— **ユーザーが明示的に承認したエントリだけ**
 - `providers/providers.toml` —— 同じく承認した provider だけ。lock は `make tf-providers-lock` の出力としてのみ
-- `.github/tool-cooldown-bypass.toml` —— 理由と失効期限を書けるときだけ（ADR-0702 決定18）
+- `.github/tool-cooldown-bypass.toml` —— 理由と失効期限を書けるときだけ（ADR-0031 決定18）
 - `scripts/go.mod` / `docker/tools/Dockerfile` —— `make versions-apply` の出力としてのみ
 - `docker/tools/node/package.json` / `docker/tools/node/pnpm-workspace.yaml` / `docker/tools/node/pnpm-lock.yaml` —— `make versions-apply` と `make node-tools-lock` の出力としてのみ
 - `python/graphify.in` / `python/pylock.graphify.toml` —— それぞれ `make versions-apply` と `make py-lock` の出力としてのみ
@@ -66,7 +66,7 @@ make tool-cooldown-outdated
 
 **「上流を確認できず」を0件でないまま進めない。** それは「最新である」とは違う。確認できなかった
 ものを「変わっていない」と読むのが、このリポジトリが繰り返し塞いでいる故障の形である
-（ADR-0702 決定14）。1件でもあればコマンドは非0で終わるが、内訳は同じ出力の「上流を確認できなかった」
+（ADR-0031 決定14）。1件でもあればコマンドは非0で終わるが、内訳は同じ出力の「上流を確認できなかった」
 節にある。再実行で消そうとせず、ノイズとして読み飛ばさず、その節を読む。
 
 ### 2. 窓待ちを triage する（判断が変わるときだけ）
@@ -123,7 +123,7 @@ digest の貼り直しまで含めて持っている。
 
 `npm:` の道具（`npm:markdownlint-cli2` / `npm:@commitlint/cli`）を上げたなら、版を
 `docker/tools/node/package.json` へ写し、lockfile を作り直す。mise.toml の `npm:` のキーは版の宣言
-だけで、道具はその lockfile から入る（ADR-0503 決定1・17）。lockfile を作り直さないと、CI と
+だけで、道具はその lockfile から入る（ADR-0021 決定1・17）。lockfile を作り直さないと、CI と
 `RUNNER_MODE=host` の起動が frozen の不一致で落ちる。
 
 ```sh
@@ -142,7 +142,7 @@ make ai-py-lock-check
 ```
 
 `npm:` と同じく `mise.toml` のキーは版の宣言だけに使う。イメージのビルドと `RUNNER_MODE=host` の
-起動では lockfile からハッシュを照合して wheel を同期する（ADR-0503 決定1・14-16）。
+起動では lockfile からハッシュを照合して wheel を同期する（ADR-0021 決定1・14-16）。
 古い lockfile を残すと `make py-lock-check` が宣言とのずれを検出し、実行環境に新しい版が入らない。
 直接の依存には `tool-cooldown` が窓を掛ける。推移的な依存の窓で `make ai-py-lock` が落ちたら、
 そこで止まり、窓が明けるのを待つ。推移的な依存を窓から外す方法は無い。
@@ -172,10 +172,10 @@ CI は変更したファイルで検査を選ぶ（`.github/settings/checks.json
 ## 注記
 
 - **上流を確認できなかったものを「最新」と読まない。** 数が0でないまま報告を終えない。
-- **バイパスは最後の手段である。** 理由を書けないものは抑止せず、値そのものを直す（ADR-0501 決定13）。
-  バイパスには期限が要り、期限切れ・3ヶ月超・対象不存在はゲートを落とす（ADR-0702 決定18）。
+- **バイパスは最後の手段である。** 理由を書けないものは抑止せず、値そのものを直す（ADR-0019 決定13）。
+  バイパスには期限が要り、期限切れ・3ヶ月超・対象不存在はゲートを落とす（ADR-0031 決定18）。
 - 版を下げる方向の「更新」を採らない。解決結果が pin より小さいなら、それは解決の失敗である。
-- 道具はそのまま実行する。version manager のサブコマンドで包まない（ADR-0501 決定20）。
+- 道具はそのまま実行する。version manager のサブコマンドで包まない（ADR-0019 決定20）。
 - このスキルは push しない。
 
 ## 確認の一覧

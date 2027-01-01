@@ -91,7 +91,7 @@ run "invariants" {
       aws_cloudwatch_log_delivery.access_log.delivery_source_name == aws_cloudwatch_log_delivery_source.access_log.name &&
       aws_cloudwatch_log_delivery.access_log.delivery_destination_arn == "arn:aws:logs:ap-northeast-1:123456789012:delivery-destination:tabp-log-archive-ops-ledger-access-log"
     )
-    error_message = "サーバーアクセスログが、この Bucket の delivery source から入力の宛先へ配送されていません（ops-ledger/ADR-0103）。"
+    error_message = "サーバーアクセスログが、この Bucket の delivery source から入力の宛先へ配送されていません（ops-ledger/ADR-0004）。"
   }
 
   assert {

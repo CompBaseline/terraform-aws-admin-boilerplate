@@ -1,5 +1,5 @@
 # deployment-identity の apply の role の workload の policy と、apply の role が作る role の permissions boundary の形
-# （deployment-identity/ADR-0201 決定5・13-17）。IAM の書き込みは小文字の usecase の接頭辞に限り、ある usecase の接頭辞の
+# （deployment-identity/ADR-0005 決定5・13-17）。IAM の書き込みは小文字の usecase の接頭辞に限り、ある usecase の接頭辞の
 # role の書き込みはその usecase の boundary を条件に持ち、PassRole はその usecase の渡し先に限り、boundary の Deny は
 # apply の role の Deny と同じ文であることを見る。env を限った policy と boundary（lib.env_excluded）は、評価している
 # instance の env でなければ求めず、その usecase の接頭辞への書き込みも許さない。
@@ -50,7 +50,7 @@ policy_suffixes := {
 }
 
 # usecase ごとの組: IAM の名前の接頭辞と、その role を渡してよいサービス。boundary は boundaries の同じ key が持つ。1つの usecase が
-# 2つ以上の boundary を持つとき（audit-evidence の Config 用と GuardDuty 用。deployment-identity/ADR-0201 決定15）は、追加の boundary の
+# 2つ以上の boundary を持つとき（audit-evidence の Config 用と GuardDuty 用。deployment-identity/ADR-0005 決定15）は、追加の boundary の
 # key から usecase の名前への対応を boundary_usecases（省ける）が持つ。shared_deny（省ける。書くなら false だけ）は、その boundary が
 # apply の role と共有の Deny を持たないこと（audit-evidence の2つ。決定15）を宣言し、PLAN-AWP-05 はその boundary に Deny が無いことを見る。
 
@@ -108,7 +108,7 @@ well_formed_shared_deny(k, u) if {
 	endswith(wl.boundaries[k], sprintf("aws_iam_policy.boundary[\"%s\"]", [k]))
 }
 
-# 論理名ごとの boundary（deployment-identity/ADR-0201 決定14・15）。boundary_patterns（省ける）は usecase を key にし、key_prefix で
+# 論理名ごとの boundary（deployment-identity/ADR-0005 決定14・15）。boundary_patterns（省ける）は usecase を key にし、key_prefix で
 # 始まる boundary の instance を plan から見つける。key の残りが論理名で、その boundary は usecase の接頭辞の後ろが
 # role_prefix と論理名の role の組になる。組の role の書き込みは、その論理名の boundary にだけ許す（PLAN-AWP-02）。宣言は見つけるだけで、
 # 可否は論理名の一致で決める。
@@ -142,7 +142,7 @@ index_key(address) := parts[0][1] if {
 }
 
 # push の role の書き込みの、論理名ごとの対の文の頁（image_registry_roles。省ける）。宣言した address のうち入力に在るものを、apply の
-# role の policy として見る（deployment-identity/ADR-0201 決定14・17）。名前は <name_prefix>-ci-apply-image-registry-<index key>。
+# role の policy として見る（deployment-identity/ADR-0005 決定14・17）。名前は <name_prefix>-ci-apply-image-registry-<index key>。
 default roles_pages := []
 
 roles_pages := wl.image_registry_roles if "image_registry_roles" in object.keys(wl)
@@ -247,7 +247,7 @@ well_formed if {
 	nonempty_string(apply_policy)
 }
 
-# 不付与の Action は、サービスと名前を wildcard なしで書く（deployment-identity/ADR-0201 決定18）。
+# 不付与の Action は、サービスと名前を wildcard なしで書く（deployment-identity/ADR-0005 決定18）。
 well_formed_ungranted if {
 	is_array(wl.ungranted_actions)
 	count(wl.ungranted_actions) > 0
@@ -494,7 +494,7 @@ iam_write(a) if {
 
 matches(a, name) if glob.match(a, null, name)
 
-# iam:PermissionsBoundary を受ける role の書き込み（Service Authorization Reference。deployment-identity/ADR-0201 決定14）。
+# iam:PermissionsBoundary を受ける role の書き込み（Service Authorization Reference。deployment-identity/ADR-0005 決定14）。
 role_writes := {
 	"iam:attachrolepolicy", "iam:createrole", "iam:deleterole", "iam:deleterolepolicy", "iam:detachrolepolicy",
 	"iam:putrolepermissionsboundary", "iam:putrolepolicy", "iam:updateassumerolepolicy", "iam:updaterole",
@@ -532,7 +532,7 @@ service_linked(s, a, r) if {
 	lib.as_array(object.get(object.get(object.get(s, "Condition", {}), "StringEquals", {}), key, [])) == [service]
 }
 
-# resource-level 権限を持たない、アカウントに1つの IAM の設定（password policy）の書き込み（deployment-identity/ADR-0201 決定5・13）。
+# resource-level 権限を持たない、アカウントに1つの IAM の設定（password policy）の書き込み（deployment-identity/ADR-0005 決定5・13）。
 account_iam_write(a, r) if {
 	r == "*"
 	a in {lower(x) | some x in wl.account_iam_writes}
@@ -550,7 +550,7 @@ deny contains msg if {
 	not usecase_iam_arn(r)
 	not service_linked(x.s, a, r)
 	not account_iam_write(a, r)
-	msg := sprintf("[PLAN-AWP-01] %s: %s の Allow が %s を %s に許しています。IAM の書き込みは、同じアカウントの、小文字の宣言した usecase の接頭辞（%v）の role と policy に限ってください（deployment-identity/ADR-0201 決定13）", [x.path, x.address, a, r, sort(usecase_prefixes)])
+	msg := sprintf("[PLAN-AWP-01] %s: %s の Allow が %s を %s に許しています。IAM の書き込みは、同じアカウントの、小文字の宣言した usecase の接頭辞（%v）の role と policy に限ってください（deployment-identity/ADR-0005 決定13）", [x.path, x.address, a, r, sort(usecase_prefixes)])
 }
 
 # --- PLAN-AWP-02: role の書き込みの boundary の条件 ---
@@ -565,7 +565,7 @@ deny contains msg if {
 	some a in actions(x.s)
 	role_write(a)
 	not boundary_bound(x.s)
-	msg := sprintf("[PLAN-AWP-02] %s: %s の Allow が %s を、条件 StringEquals の iam:PermissionsBoundary を宣言した boundary %v に限らずに許しています（deployment-identity/ADR-0201 決定14）", [x.path, x.address, a, sort(boundary_arns)])
+	msg := sprintf("[PLAN-AWP-02] %s: %s の Allow が %s を、条件 StringEquals の iam:PermissionsBoundary を宣言した boundary %v に限らずに許しています（deployment-identity/ADR-0005 決定14）", [x.path, x.address, a, sort(boundary_arns)])
 }
 
 boundary_bound(s) if {
@@ -584,11 +584,11 @@ deny contains msg if {
 	k := usecase_of(r)
 	some v in condition_values(x.s, "StringEquals", "iam:PermissionsBoundary")
 	not v in usecases[k].boundaries
-	msg := sprintf("[PLAN-AWP-02] %s: %s の Allow が usecase %s の role %s への %s を、その usecase の boundary %v でない %v を条件に許しています（deployment-identity/ADR-0201 決定14）", [x.path, x.address, k, r, a, sort(usecases[k].boundaries), v])
+	msg := sprintf("[PLAN-AWP-02] %s: %s の Allow が usecase %s の role %s への %s を、その usecase の boundary %v でない %v を条件に許しています（deployment-identity/ADR-0005 決定14）", [x.path, x.address, k, r, a, sort(usecases[k].boundaries), v])
 }
 
 # 組を持つ usecase の role の書き込みは、組の role の完全な ARN にだけ、その組の boundary（と、宣言に在れば usecase の名前の boundary）
-# を条件に許す（deployment-identity/ADR-0201 決定14）。接頭辞の pattern や、別の組の boundary を通さない。
+# を条件に許す（deployment-identity/ADR-0005 決定14）。接頭辞の pattern や、別の組の boundary を通さない。
 deny contains msg if {
 	some x in workload_allows
 	some a in actions(x.s)
@@ -597,7 +597,7 @@ deny contains msg if {
 	k := usecase_of(r)
 	k in paired_usecases
 	not paired_role(r)
-	msg := sprintf("[PLAN-AWP-02] %s: %s の Allow が usecase %s の role への %s を、組の role の完全な ARN でない %s に許しています（deployment-identity/ADR-0201 決定14）", [x.path, x.address, k, a, r])
+	msg := sprintf("[PLAN-AWP-02] %s: %s の Allow が usecase %s の role への %s を、組の role の完全な ARN でない %s に許しています（deployment-identity/ADR-0005 決定14）", [x.path, x.address, k, a, r])
 }
 
 deny contains msg if {
@@ -609,7 +609,7 @@ deny contains msg if {
 	r in p.roles
 	some v in condition_values(x.s, "StringEquals", "iam:PermissionsBoundary")
 	not v in p.allowed
-	msg := sprintf("[PLAN-AWP-02] %s: %s の Allow が組 %s の role %s への %s を、その組の boundary %v でない %v を条件に許しています（deployment-identity/ADR-0201 決定14）", [x.path, x.address, b, r, a, sort(p.allowed), v])
+	msg := sprintf("[PLAN-AWP-02] %s: %s の Allow が組 %s の role %s への %s を、その組の boundary %v でない %v を条件に許しています（deployment-identity/ADR-0005 決定14）", [x.path, x.address, b, r, a, sort(p.allowed), v])
 }
 
 # 組の各 role の管理（作成・boundary の差し替え・更新・削除・inline policy）は、組の許す boundary のすべてを条件に許す（boundary_usecases
@@ -645,7 +645,7 @@ deny contains msg if {
 	some r in resources(s)
 	r != "*"
 	r != sprintf("arn:%s:ecr:%s:%s:repository/%s/%s", [partition, provider_region, account, name_prefix, logical])
-	msg := sprintf("[PLAN-AWP-02] %s: %s（組 %s の boundary）の Allow が、論理名 %s の repository（provider の region とこのアカウント）の外の %s を許しています（deployment-identity/ADR-0201 決定15）", [doc(address).document.path, address, b, logical, r])
+	msg := sprintf("[PLAN-AWP-02] %s: %s（組 %s の boundary）の Allow が、論理名 %s の repository（provider の region とこのアカウント）の外の %s を許しています（deployment-identity/ADR-0005 決定15）", [doc(address).document.path, address, b, logical, r])
 }
 
 deny contains msg if {
@@ -655,7 +655,7 @@ deny contains msg if {
 	some r in resources(s)
 	r == "*"
 	not login_only(s)
-	msg := sprintf("[PLAN-AWP-02] %s: %s（組 %s の boundary）の Allow が、ecr:GetAuthorizationToken だけでない文で Resource \"*\" を許しています（deployment-identity/ADR-0201 決定15）", [doc(address).document.path, address, b])
+	msg := sprintf("[PLAN-AWP-02] %s: %s（組 %s の boundary）の Allow が、ecr:GetAuthorizationToken だけでない文で Resource \"*\" を許しています（deployment-identity/ADR-0005 決定15）", [doc(address).document.path, address, b])
 }
 
 deny contains msg if {
@@ -663,11 +663,11 @@ deny contains msg if {
 	some s in lib.statements(doc(address).body)
 	s.Effect == "Allow"
 	"NotResource" in object.keys(s)
-	msg := sprintf("[PLAN-AWP-02] %s: %s（組 %s の boundary）の Allow が NotResource で許しています（deployment-identity/ADR-0201 決定15）", [doc(address).document.path, address, b])
+	msg := sprintf("[PLAN-AWP-02] %s: %s（組 %s の boundary）の Allow が NotResource で許しています（deployment-identity/ADR-0005 決定15）", [doc(address).document.path, address, b])
 }
 
 # pattern を宣言した usecase の名前の boundary は、サービス基盤のリポジトリが作る push の role 専用（決定15）。Allow は、ログインだけの
-# 文と、push の語彙（image-registry/ADR-0102 決定1。plan.image_registry_publisher の publish_actions）のちょうど8つを、ほかの token の repository の範囲
+# 文と、push の語彙（image-registry/ADR-0003 決定1。plan.image_registry_publisher の publish_actions）のちょうど8つを、ほかの token の repository の範囲
 # （repository/<token>-<env>/*）に、条件 ArnLike の aws:PrincipalArn で同じ範囲の push の role（role/<token>-<env>-ecr-publish-*）に
 # 限って許す文だけにする。本リポジトリの repository に重なる Resource や条件の無い文を許すと、
 # 論理名ごとの boundary を付けない role が push できる。
@@ -679,7 +679,7 @@ deny contains msg if {
 	s.Effect == "Allow"
 	not login_only(s)
 	not service_publish(s)
-	msg := sprintf("[PLAN-AWP-02] %s: %s（usecase %s の名前の boundary）の Allow %v が、ログインだけの文でも、ほかの token の repository の範囲をその範囲の push の role に限った文でもありません（deployment-identity/ADR-0201 決定15）", [doc(address).document.path, address, u, object.get(s, "Sid", "")])
+	msg := sprintf("[PLAN-AWP-02] %s: %s（usecase %s の名前の boundary）の Allow %v が、ログインだけの文でも、ほかの token の repository の範囲をその範囲の push の role に限った文でもありません（deployment-identity/ADR-0005 決定15）", [doc(address).document.path, address, u, object.get(s, "Sid", "")])
 }
 
 service_publish(s) if {
@@ -714,7 +714,7 @@ deny contains msg if {
 	some r in p.roles
 	some a in pair_role_manage
 	granted_boundaries(r, a) != p.allowed
-	msg := sprintf("[PLAN-AWP-02] 組 %s の role %s への %s を許す boundary が %v で、組の許す boundary %v と一致しません（deployment-identity/ADR-0201 決定14・15）", [b, r, a, sort(granted_boundaries(r, a)), sort(p.allowed)])
+	msg := sprintf("[PLAN-AWP-02] 組 %s の role %s への %s を許す boundary が %v で、組の許す boundary %v と一致しません（deployment-identity/ADR-0005 決定14・15）", [b, r, a, sort(granted_boundaries(r, a)), sort(p.allowed)])
 }
 
 paired_role(r) if {
@@ -730,7 +730,7 @@ deny contains msg if {
 	matches(a, "iam:passrole")
 	not passed_to_declared(x.s)
 	not service_linked_pass_only(x.s, a)
-	msg := sprintf("[PLAN-AWP-03] %s: %s の Allow が iam:PassRole を、条件 StringEquals の iam:PassedToService を宣言したサービス %v に限らずに許しています（deployment-identity/ADR-0201 決定14）", [x.path, x.address, sort(passed_to_services)])
+	msg := sprintf("[PLAN-AWP-03] %s: %s の Allow が iam:PassRole を、条件 StringEquals の iam:PassedToService を宣言したサービス %v に限らずに許しています（deployment-identity/ADR-0005 決定14）", [x.path, x.address, sort(passed_to_services)])
 }
 
 # service-linked role だけを渡す文は、渡し先を PLAN-AWP-01 の service_linked がその role のサービスに結び付けて見る。
@@ -759,7 +759,7 @@ deny contains msg if {
 	k := usecase_of(r)
 	some v in condition_values(x.s, "StringEquals", "iam:PassedToService")
 	not v in usecases[k].passed_to_services
-	msg := sprintf("[PLAN-AWP-03] %s: %s の Allow が usecase %s の role %s を、その usecase の渡し先 %v でない %v へ渡すことを許しています（deployment-identity/ADR-0201 決定14）", [x.path, x.address, k, r, usecases[k].passed_to_services, v])
+	msg := sprintf("[PLAN-AWP-03] %s: %s の Allow が usecase %s の role %s を、その usecase の渡し先 %v でない %v へ渡すことを許しています（deployment-identity/ADR-0005 決定14）", [x.path, x.address, k, r, usecases[k].passed_to_services, v])
 }
 
 # Resource を持たない PassRole の Allow は、どの role を渡すのかを見られない。
@@ -768,7 +768,7 @@ deny contains msg if {
 	some a in actions(x.s)
 	matches(a, "iam:passrole")
 	count(resources(x.s)) == 0
-	msg := sprintf("[PLAN-AWP-03] %s: %s の iam:PassRole の Allow が Resource を持ちません（deployment-identity/ADR-0201 決定14）", [x.path, x.address])
+	msg := sprintf("[PLAN-AWP-03] %s: %s の iam:PassRole の Allow が Resource を持ちません（deployment-identity/ADR-0005 決定14）", [x.path, x.address])
 }
 
 # 渡してよい role を名指したサービスへは、その role の ARN だけを渡せる。
@@ -781,7 +781,7 @@ deny contains msg if {
 	some v in condition_values(x.s, "StringEquals", "iam:PassedToService")
 	names := usecases[k].passed_roles[v]
 	not r in {named_role_arn(k, n) | some n in names}
-	msg := sprintf("[PLAN-AWP-03] %s: %s の Allow が usecase %s の role %s を %s へ渡すことを許しています。%s へ渡してよい role は、名指した %v だけです（deployment-identity/ADR-0201 決定14）", [x.path, x.address, k, r, v, v, sort(names)])
+	msg := sprintf("[PLAN-AWP-03] %s: %s の Allow が usecase %s の role %s を %s へ渡すことを許しています。%s へ渡してよい role は、名指した %v だけです（deployment-identity/ADR-0005 決定14）", [x.path, x.address, k, r, v, v, sort(names)])
 }
 
 # 名指した role の ARN。partition とアカウントは workload の policy の ARN から取る。
@@ -793,7 +793,7 @@ deny contains msg if {
 	some v, names in u.passed_roles
 	some n in names
 	not named_pass_used(named_role_arn(k, n), v)
-	msg := sprintf("[PLAN-AWP-03] 宣言 deployment_identity.workload.usecases.%s.passed_roles の %s を %s へ渡す iam:PassRole の Allow が、入力にありません。使わなくなったなら宣言から外してください（deployment-identity/ADR-0201 決定14）", [k, named_role_arn(k, n), v])
+	msg := sprintf("[PLAN-AWP-03] 宣言 deployment_identity.workload.usecases.%s.passed_roles の %s を %s へ渡す iam:PassRole の Allow が、入力にありません。使わなくなったなら宣言から外してください（deployment-identity/ADR-0005 決定14）", [k, named_role_arn(k, n), v])
 }
 
 named_pass_used(arn, v) if {
@@ -811,7 +811,7 @@ deny contains msg if {
 	some a in actions(x.s)
 	matches(a, "iam:attachrolepolicy")
 	not policy_arn_bound(x.s)
-	msg := sprintf("[PLAN-AWP-04] %s: %s の Allow が iam:AttachRolePolicy を、条件 ArnLike か ArnEquals の iam:PolicyARN を宣言した usecase の接頭辞の policy に限らずに許しています（deployment-identity/ADR-0201 決定14）", [x.path, x.address])
+	msg := sprintf("[PLAN-AWP-04] %s: %s の Allow が iam:AttachRolePolicy を、条件 ArnLike か ArnEquals の iam:PolicyARN を宣言した usecase の接頭辞の policy に限らずに許しています（deployment-identity/ADR-0005 決定14）", [x.path, x.address])
 }
 
 policy_arn_values(s) := array.concat(condition_values(s, "ArnLike", "iam:PolicyARN"), condition_values(s, "ArnEquals", "iam:PolicyARN"))
@@ -833,7 +833,7 @@ deny contains msg if {
 	k := usecase_of(r)
 	some v in policy_arn_values(x.s)
 	usecase_of(v) != k
-	msg := sprintf("[PLAN-AWP-04] %s: %s の Allow が usecase %s の role %s に、ほかの usecase の policy %s を付けることを許しています（deployment-identity/ADR-0201 決定14）", [x.path, x.address, k, r, v])
+	msg := sprintf("[PLAN-AWP-04] %s: %s の Allow が usecase %s の role %s に、ほかの usecase の policy %s を付けることを許しています（deployment-identity/ADR-0005 決定14）", [x.path, x.address, k, r, v])
 }
 
 # --- PLAN-AWP-05: boundary の Deny と apply の role の Deny ---
@@ -844,7 +844,7 @@ denies(address) := {s | some s in lib.statements(doc(address).body); s.Effect ==
 # instance の env の分は在ることを、ほかの env の分は無いことを求める。env を持たない正規の instance では、どの env の分も
 # ほかの env の分である（lib.env_excluded と同じ読み方）。
 # sample:begin
-# このリポジトリの開発に使う組織の、security の Security Hub CSPM の標準の購読の Deny（security-tooling/ADR-0404 の「このリポジトリの
+# このリポジトリの開発に使う組織の、security の Security Hub CSPM の標準の購読の Deny（security-tooling/ADR-0013 の「このリポジトリの
 # 運用（公式推奨からの逸脱）」）。宣言（JSON）は印を持てないので、取り除くと消えるここに置く。リージョンを限る Deny でもある。
 sample_env_only_apply_denies := {"security": {"DenySecurityHubOutsideUsedRegions"}}
 
@@ -881,7 +881,7 @@ required_env_apply_denies := env_apply_denies(lib.instance_env) if {
 # = } else := set()
 # sample:replace-end
 
-# リージョンの集合（repository-wide/ADR-0209。宣言 default_regions）を持たない partition では、Terraform はリージョンを限る
+# リージョンの集合（repository-wide/ADR-0013。宣言 default_regions）を持たない partition では、Terraform はリージョンを限る
 # Deny（宣言 regional_denies）を、それが覆う Allow ごと置かない。partition は apply の role の policy の ARN から1つに決める。
 # 決まらなければ、置くものとして求める。
 apply_partitions := {split(r, ":")[1] |
@@ -923,7 +923,7 @@ deny contains msg if {
 	well_formed
 	doc(apply_policy)
 	count(apply_bootstrap_denies) == 0
-	msg := sprintf("[PLAN-AWP-05] apply の role の %s に、boundary と共有する Deny（%v を除く Deny）がありません（deployment-identity/ADR-0201 決定5・15）", [apply_policy, sort(apply_only_sids)])
+	msg := sprintf("[PLAN-AWP-05] apply の role の %s に、boundary と共有する Deny（%v を除く Deny）がありません（deployment-identity/ADR-0005 決定5・15）", [apply_policy, sort(apply_only_sids)])
 }
 
 deny contains msg if {
@@ -932,7 +932,7 @@ deny contains msg if {
 	some b in shared_deny_boundaries
 	doc(b)
 	denies(b) != apply_bootstrap_denies
-	msg := sprintf("[PLAN-AWP-05] %s: %s の Deny が、apply の role %s の Deny（%v を除く）と同じ文ではありません（deployment-identity/ADR-0201 決定5・15）", [doc(b).document.path, b, apply_policy, sort(apply_only_sids)])
+	msg := sprintf("[PLAN-AWP-05] %s: %s の Deny が、apply の role %s の Deny（%v を除く）と同じ文ではありません（deployment-identity/ADR-0005 決定5・15）", [doc(b).document.path, b, apply_policy, sort(apply_only_sids)])
 }
 
 deny contains msg if {
@@ -941,7 +941,7 @@ deny contains msg if {
 	b := wl.boundaries[k]
 	doc(b)
 	count(denies(b)) > 0
-	msg := sprintf("[PLAN-AWP-05] %s: %s は共有の Deny を持たない boundary（boundary_usecases の shared_deny）ですが、Deny を持ちます（deployment-identity/ADR-0201 決定15）", [doc(b).document.path, b])
+	msg := sprintf("[PLAN-AWP-05] %s: %s は共有の Deny を持たない boundary（boundary_usecases の shared_deny）ですが、Deny を持ちます（deployment-identity/ADR-0005 決定15）", [doc(b).document.path, b])
 }
 
 deny contains msg if {
@@ -949,7 +949,7 @@ deny contains msg if {
 	doc(apply_policy)
 	some sid in (({x | some x in wl.apply_only_denies} | required_env_apply_denies) - omitted_regional_denies)
 	count({s | some s in denies(apply_policy); object.get(s, "Sid", "") == sid}) == 0
-	msg := sprintf("[PLAN-AWP-05] apply の role の %s に、宣言した apply の role だけの Deny %s がありません（deployment-identity/ADR-0201 決定5）", [apply_policy, sid])
+	msg := sprintf("[PLAN-AWP-05] apply の role の %s に、宣言した apply の role だけの Deny %s がありません（deployment-identity/ADR-0005 決定5）", [apply_policy, sid])
 }
 
 # sample:replace-begin
@@ -984,10 +984,10 @@ deny contains msg if {
 	well_formed
 	doc(apply_policy)
 	not boundary_removal_denied
-	msg := sprintf("[PLAN-AWP-05] apply の role の %s が、iam:DeleteRolePermissionsBoundary を Resource \"*\" の条件なしの Deny で拒んでいません（deployment-identity/ADR-0201 決定14）", [apply_policy])
+	msg := sprintf("[PLAN-AWP-05] apply の role の %s が、iam:DeleteRolePermissionsBoundary を Resource \"*\" の条件なしの Deny で拒んでいません（deployment-identity/ADR-0005 決定14）", [apply_policy])
 }
 
-# --- PLAN-AWP-06: 公開名から組んだ完全な ARN の文（deployment-identity/ADR-0201 決定13・14・17） ---
+# --- PLAN-AWP-06: 公開名から組んだ完全な ARN の文（deployment-identity/ADR-0005 決定13・14・17） ---
 # apply と plan の role に付く文書（inline と managed policy）の、同じ Action を許すすべての Allow を見る。別の Sid・別の頁・inline に
 # 足した Allow で、公開名の外を許す迂回も落とす。provider の region に置く名前の region の一致は terraform test が見る。
 
@@ -1076,7 +1076,7 @@ deny contains msg if {
 	some r in resources(x.s)
 	not named_arn(family, r)
 	not group_schedules_deletion(a, r)
-	msg := sprintf("[PLAN-AWP-06] %s: %s（%s の role）の Allow が %s を %s に許しています。公開名から組んだ完全な ARN に限ってください（deployment-identity/ADR-0201 決定13）", [x.path, x.address, x.role, a, r])
+	msg := sprintf("[PLAN-AWP-06] %s: %s（%s の role）の Allow が %s を %s に許しています。公開名から組んだ完全な ARN に限ってください（deployment-identity/ADR-0005 決定13）", [x.path, x.address, x.role, a, r])
 }
 
 group_schedules_deletion("scheduler:deleteschedule", r) if group_schedules_arn(r)
@@ -1087,7 +1087,7 @@ deny contains msg if {
 	x.role == "plan"
 	some a in actions(x.s)
 	covers(a, "iam:listinstanceprofilesforrole")
-	msg := sprintf("[PLAN-AWP-06] %s: %s（plan の role）の Allow が iam:ListInstanceProfilesForRole を許しています。apply の role だけに与えてください（deployment-identity/ADR-0201 決定14・17）", [x.path, x.address])
+	msg := sprintf("[PLAN-AWP-06] %s: %s（plan の role）の Allow が iam:ListInstanceProfilesForRole を許しています。apply の role だけに与えてください（deployment-identity/ADR-0005 決定14・17）", [x.path, x.address])
 }
 
 # Bucket の ARN は region とアカウントを持たないので、作成は account regional namespace の条件で限る（決定13）。
@@ -1096,7 +1096,7 @@ deny contains msg if {
 	some a in actions(x.s)
 	covers(a, "s3:createbucket")
 	condition_values(x.s, "StringEquals", "s3:x-amz-bucket-namespace") != ["account-regional"]
-	msg := sprintf("[PLAN-AWP-06] %s: %s（%s の role）の Allow が s3:CreateBucket を、条件 StringEquals の s3:x-amz-bucket-namespace を account-regional に限らずに許しています（deployment-identity/ADR-0201 決定13）", [x.path, x.address, x.role])
+	msg := sprintf("[PLAN-AWP-06] %s: %s（%s の role）の Allow が s3:CreateBucket を、条件 StringEquals の s3:x-amz-bucket-namespace を account-regional に限らずに許しています（deployment-identity/ADR-0005 決定13）", [x.path, x.address, x.role])
 }
 
 # instance の provider の region。plan に region を持つ resource が無いので、同じ instance の plan と apply の role の inline policy
@@ -1137,11 +1137,11 @@ deny contains msg if {
 	parts := regex.find_all_string_submatch_n(pattern, r, 1)
 	count(parts) == 1
 	parts[0][1] != provider_region
-	msg := sprintf("[PLAN-AWP-06] %s: %s（%s の role）の Allow が、provider の region（%s）の外の %s を許しています（deployment-identity/ADR-0201 決定13）", [x.path, x.address, x.role, provider_region, r])
+	msg := sprintf("[PLAN-AWP-06] %s: %s（%s の role）の Allow が、provider の region（%s）の外の %s を許しています（deployment-identity/ADR-0005 決定13）", [x.path, x.address, x.role, provider_region, r])
 }
 
 # ops-notification の boundary の、心拍の role の publish と、SNS 経由の鍵の暗号操作は、provider の region の通常の Topic と鍵だけに
-# 限る（deployment-identity/ADR-0201 決定15・16。このリポジトリの env は us-east-1 の Topic を置かない）。文が無いときも落とす。
+# 限る（deployment-identity/ADR-0005 決定15・16。このリポジトリの env は us-east-1 の Topic を置かない）。文が無いときも落とす。
 ops_boundary_allows := [s | some s in lib.statements(doc(declared_boundaries["ops-notification"]).body); s.Effect == "Allow"]
 
 ops_publish_statements := [s |
@@ -1169,14 +1169,14 @@ deny contains msg if {
 	doc(declared_boundaries["ops-notification"])
 	some [kind, statements] in [["sns:Publish", ops_publish_statements], ["SNS 経由の kms:Decrypt・kms:GenerateDataKey", ops_sns_key_statements]]
 	count(statements) == 0
-	msg := sprintf("[PLAN-AWP-08] %s: ops-notification の boundary に、%s の Allow の文がありません（deployment-identity/ADR-0201 決定15・16）", [declared_boundaries["ops-notification"], kind])
+	msg := sprintf("[PLAN-AWP-08] %s: ops-notification の boundary に、%s の Allow の文がありません（deployment-identity/ADR-0005 決定15・16）", [declared_boundaries["ops-notification"], kind])
 }
 
 deny contains msg if {
 	well_formed
 	some s in ops_publish_statements
 	sort(lib.as_array(s.Resource)) != ops_publish_want
-	msg := sprintf("[PLAN-AWP-08] %s: ops-notification の boundary の sns:Publish の Resource が %v ではありません（%v。deployment-identity/ADR-0201 決定15）", [declared_boundaries["ops-notification"], ops_publish_want, lib.as_array(s.Resource)])
+	msg := sprintf("[PLAN-AWP-08] %s: ops-notification の boundary の sns:Publish の Resource が %v ではありません（%v。deployment-identity/ADR-0005 決定15）", [declared_boundaries["ops-notification"], ops_publish_want, lib.as_array(s.Resource)])
 }
 
 deny contains msg if {
@@ -1188,7 +1188,7 @@ deny contains msg if {
 		"kms:ViaService": sort(lib.as_array(s.Condition.StringEquals["kms:ViaService"])),
 	}
 	got != ops_sns_key_want
-	msg := sprintf("[PLAN-AWP-08] %s: ops-notification の boundary の SNS 経由の鍵の文が %v ではありません（%v。deployment-identity/ADR-0201 決定16）", [declared_boundaries["ops-notification"], ops_sns_key_want, got])
+	msg := sprintf("[PLAN-AWP-08] %s: ops-notification の boundary の SNS 経由の鍵の文が %v ではありません（%v。deployment-identity/ADR-0005 決定16）", [declared_boundaries["ops-notification"], ops_sns_key_want, got])
 }
 
 management := endswith(name_prefix, "-admin")
@@ -1253,7 +1253,7 @@ pair_allowed("plan", a, r) if {
 }
 
 # サービス基盤のリポジトリの CI の4つの role の refresh の読み取り（plan と apply-identity が共有する払い出しの読み取りの policy。
-# deployment-identity/ADR-0003、ADR-0201 決定7・21）。払い出しを持つ env の plan の role だけに、完全な ARN の4本を許す。
+# deployment-identity/ADR-0003、ADR-0005 決定7・21）。払い出しを持つ env の plan の role だけに、完全な ARN の4本を許す。
 pair_allowed("plan", a, r) if {
 	sprintf("%v", [lib.instance_env]) in {"dev", "stg", "prd"}
 	a in role_read_actions
@@ -1320,7 +1320,7 @@ pair_allowed("plan", a, r) if {
 	r in break_glass_role_arns
 }
 
-# account status report の role と Bucket は、apply の role の共有の Deny（Action が "*" で条件なしの文）が名指す ARN だけ（ec2_report を受けたときに在る。deployment-identity/ADR-0201 決定5）。
+# account status report の role と Bucket は、apply の role の共有の Deny（Action が "*" で条件なしの文）が名指す ARN だけ（ec2_report を受けたときに在る。deployment-identity/ADR-0005 決定5）。
 ec2_report_arns contains x if {
 	some s in denies(apply_policy)
 	lib.as_array(object.get(s, "Action", [])) == ["*"]
@@ -1354,7 +1354,7 @@ pair_allowed("apply", a, r) if {
 	r == iam_arn("policy", sprintf("%s-ops-chat-read", [name_prefix]))
 }
 
-# plan の CI の policy の読み取りは、名前を書き切った完全な ARN に限る（deployment-identity/ADR-0201 決定7）。
+# plan の CI の policy の読み取りは、名前を書き切った完全な ARN に限る（deployment-identity/ADR-0005 決定7）。
 pair_allowed("plan", a, r) if {
 	a in pair_families.policy_read
 	prefix := iam_arn("policy", sprintf("%s-ci-", [name_prefix]))
@@ -1391,10 +1391,10 @@ deny contains msg if {
 	covers(a, m)
 	some r in resources(x.s)
 	not pair_allowed(x.role, m, r)
-	msg := sprintf("[PLAN-AWP-06] %s: %s（%s の role）の Allow が %s を %s に許しています。用途ごとの主体・Action・Resource の組に限ってください（deployment-identity/ADR-0201 決定13・17）", [x.path, x.address, x.role, m, r])
+	msg := sprintf("[PLAN-AWP-06] %s: %s（%s の role）の Allow が %s を %s に許しています。用途ごとの主体・Action・Resource の組に限ってください（deployment-identity/ADR-0005 決定13・17）", [x.path, x.address, x.role, m, r])
 }
 
-# GuardDuty の受けの Bucket の folder の object（audit-evidence/ADR-0106 決定9）は、どの頁の Allow でも、主体ごとの Action と、
+# GuardDuty の受けの Bucket の folder の object（audit-evidence/ADR-0007 決定9）は、どの頁の Allow でも、主体ごとの Action と、
 # Bucket のアカウントを自分に限る条件 s3:ResourceAccount の組に限る（決定13）。
 guardduty_folder(r) := r == sprintf("arn:%s:s3:::%s-audit-gd-%s-%s-an/AWSLogs/*/GuardDuty/*/", [partition, name_prefix, account, provider_region])
 
@@ -1411,7 +1411,7 @@ deny contains msg if {
 	some m in {"s3:getobject", "s3:getobjecttagging", "s3:putobject", "s3:deleteobject"}
 	covers(a, m)
 	not folder_allowed(x, m, r)
-	msg := sprintf("[PLAN-AWP-06] %s: %s（%s の role）の Allow が %s を %s に許しています。GuardDuty の受けの Bucket の folder は、主体ごとの Action と条件 StringEquals の s3:ResourceAccount（自分のアカウント）の組に限ってください（deployment-identity/ADR-0201 決定13）", [x.path, x.address, x.role, m, r])
+	msg := sprintf("[PLAN-AWP-06] %s: %s（%s の role）の Allow が %s を %s に許しています。GuardDuty の受けの Bucket の folder は、主体ごとの Action と条件 StringEquals の s3:ResourceAccount（自分のアカウント）の組に限ってください（deployment-identity/ADR-0005 決定13）", [x.path, x.address, x.role, m, r])
 }
 
 folder_allowed(x, m, r) if {
@@ -1431,7 +1431,7 @@ reaches_guardduty_folder(r) if {
 
 reaches_guardduty_folder(r) if lib.iam_match(r, guardduty_folder_object)
 
-# --- PLAN-AWP-07: apply の role に与えない Action（deployment-identity/ADR-0201 決定18） ---
+# --- PLAN-AWP-07: apply の role に与えない Action（deployment-identity/ADR-0005 決定18） ---
 
 ungranted := {lower(x) | some x in wl.ungranted_actions} if well_formed
 
@@ -1441,7 +1441,7 @@ deny contains msg if {
 	some a in actions(x.s)
 	some m in ungranted
 	covers(a, m)
-	msg := sprintf("[PLAN-AWP-07] %s: %s（apply の role）の Allow が %s で %s を許しています。deployment_identity.workload.ungranted_actions の Action は apply の role に与えません（deployment-identity/ADR-0201 決定18）", [x.path, x.address, a, m])
+	msg := sprintf("[PLAN-AWP-07] %s: %s（apply の role）の Allow が %s で %s を許しています。deployment_identity.workload.ungranted_actions の Action は apply の role に与えません（deployment-identity/ADR-0005 決定18）", [x.path, x.address, a, m])
 }
 
 # NotAction の Allow は、名指して除いていない Action をすべて許す。
@@ -1451,7 +1451,7 @@ deny contains msg if {
 	"NotAction" in object.keys(x.s)
 	some m in ungranted
 	not not_action_excludes(x.s, m)
-	msg := sprintf("[PLAN-AWP-07] %s: %s（apply の role）の NotAction の Allow が %s を除いていません。deployment_identity.workload.ungranted_actions の Action は apply の role に与えません（deployment-identity/ADR-0201 決定18）", [x.path, x.address, m])
+	msg := sprintf("[PLAN-AWP-07] %s: %s（apply の role）の NotAction の Allow が %s を除いていません。deployment_identity.workload.ungranted_actions の Action は apply の role に与えません（deployment-identity/ADR-0005 決定18）", [x.path, x.address, m])
 }
 
 not_action_excludes(s, m) if {

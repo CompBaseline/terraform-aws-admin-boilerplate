@@ -145,7 +145,7 @@ var (
 )
 
 // extendExcludes は、typos の設定の [files] の extend-exclude を読みます。文字列の配列として解釈できない値、
-// [files] の外の extend-exclude、重複は errRead です（ADR-0702 決定14）。
+// [files] の外の extend-exclude、重複は errRead です（ADR-0031 決定14）。
 func extendExcludes(cfg string) ([]string, error) {
 	section := ""
 	var value strings.Builder

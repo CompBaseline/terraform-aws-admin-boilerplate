@@ -11,7 +11,7 @@ Produces `docs/context-map.md`: one page that places every candidate `make conta
 and characterises the places this repository touches something it does not own — the candidates judged
 external, and the consumers found by looking for the inbound direction — using Evans's relationship
 vocabulary for the edges. The map's ownership is
-[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decision 2.
+[ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) decision 2.
 It is an English canonical with a Japanese translation (the `.ja.md` beside it) <!-- doc-pair:line -->
 (decisions 6 and 7), and both are written or synced through `/canonicalize-doc` in the same change. <!-- doc-pair:line -->
 
@@ -48,13 +48,13 @@ each boundary here:
 | Term | Reading here |
 | --- | --- |
 | Conformist | Follow the other side's model as is. The shape where internal resources follow the provider's schema |
-| Anticorruption Layer | Do not let the other side's representation leak inside. Not passing the provider's representation through to a public `variable` ([ADR-0204](../../../docs/adr/0204-no-generic-escape-hatch.md)) |
-| Published Language | A contract published as a document or a declaration. A use case's public contract (the README of [ADR-0102](../../../docs/adr/0102-use-case-centric-scope.md) decision 2), the parameter of a handoff contract |
+| Anticorruption Layer | Do not let the other side's representation leak inside. Not passing the provider's representation through to a public `variable` ([ADR-0008](../../../docs/adr/0008-no-generic-escape-hatch.md)) |
+| Published Language | A contract published as a document or a declaration. A use case's public contract (the README of [ADR-0003](../../../docs/adr/0003-use-case-centric-scope.md) decision 2), the parameter of a handoff contract |
 | Open Host Service | An entry point designed for many consumers |
 | Customer-Supplier | A relationship where the upstream accepts the downstream's requirements. The upstream coordinates with the downstream when it changes |
-| Separate Ways | A relationship judged out of scope and not connected (ADR-0102 decisions 5 and 7) |
+| Separate Ways | A relationship judged out of scope and not connected (ADR-0003 decisions 5 and 7) |
 
-External Terraform modules are never an edge: [ADR-0205](../../../docs/adr/0205-module-dependency-policy.md)
+External Terraform modules are never an edge: [ADR-0009](../../../docs/adr/0009-module-dependency-policy.md)
 decision 5 forbids them, and `make contact-points` does not list them.
 
 ## Step 0. Confirm scope
@@ -168,10 +168,10 @@ translation (the `.ja.md` beside it) with `/canonicalize-doc` in the same change
 - **`Diagram`** — a mermaid diagram of nodes and labelled edges, no styling beyond the labels.
 - **`What this map does not cover`** — what is deliberately excluded and why: use case to use case contracts
   (owned by each `usecases/<use-case>/README.md`, linked rather than restated), external modules
-  (always zero, ADR-0205 decision 5).
+  (always zero, ADR-0009 decision 5).
 
 Keep the prose about *relationships*. How an integration works mechanically belongs to the use case's
-README or ADR; link, do not restate. Do not write history or dates into the map (ADR-0701 decision 3).
+README or ADR; link, do not restate. Do not write history or dates into the map (ADR-0030 decision 3).
 
 ## Step 6. Closing
 

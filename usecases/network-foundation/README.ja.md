@@ -11,7 +11,7 @@ VPC の中に資源を置くユースケース（VPC Endpoint、ECS、RDS など
 ## 実行形態とネットワーク境界
 
 - AWS の上で動く処理は無い。資源は Terraform が作る
-- **外部 egress を持たない。** Internet Gateway・NAT Gateway・egress-only Internet Gateway・VPC peering を持たず、どの Route Table も local の外への経路を持たない（[network-foundation/ADR-0102](docs/adr/0102-routes-owned-by-network-foundation.md)）。保証するのは経路の層だけで、Route 53 Resolver を経由した DNS による外部への到達は塞がない（「保証しないもの」）
+- **外部 egress を持たない。** Internet Gateway・NAT Gateway・egress-only Internet Gateway・VPC peering を持たず、どの Route Table も local の外への経路を持たない（[network-foundation/ADR-0003](docs/adr/0003-routes-owned-by-network-foundation.md)）。保証するのは経路の層だけで、Route 53 Resolver を経由した DNS による外部への到達は塞がない（「保証しないもの」）
 - subnet は公開 IP も IPv6 も自動で割り当てない
 - 既定の Security Group は規則を持たない。VPC の中の通信の許可は、守られる側の module の Security Group が持つ
 
@@ -19,7 +19,7 @@ VPC の中に資源を置くユースケース（VPC Endpoint、ECS、RDS など
 
 | 入力 | 型 | 意味 |
 | --- | --- | --- |
-| `project` | `string` | 資源の名前の先頭。英小文字と数字で 42 文字以下。クラウドの種類の名前（`modules/project-token` の `cloud_words`）を部分にも含まない（[ADR-0210](../../docs/adr/0210-project-token-names-role-not-cloud.md)） |
+| `project` | `string` | 資源の名前の先頭。英小文字と数字で 42 文字以下。クラウドの種類の名前（`modules/project-token` の `cloud_words`）を部分にも含まない（[ADR-0014](../../docs/adr/0014-project-token-names-role-not-cloud.md)） |
 | `env` | `string` | `dev` / `stg` / `prd` |
 | `cidr` | `string` | VPC の IPv4 の CIDR。RFC 1918 の範囲の `/16` から `/24` で、ホスト部が 0、172.17.0.0/16 と重ならない |
 | `availability_zone_ids` | `list(string)` | subnet を置く AZ の ID（例: `apne1-az1`）。2 個から 4 個、重ねない。位置が subnet の CIDR を決めるので、足すときは末尾に足し、途中を消さない |
@@ -36,7 +36,7 @@ VPC の中に資源を置くユースケース（VPC Endpoint、ECS、RDS など
 | `private_route_table_ids` | `list(string)` | gateway 型の VPC Endpoint（S3・DynamoDB）の関連付けを置くユースケース（`private-aws-access`）。同じ順 |
 | `flow_logs_log_group_arn` | `string` | ログの所在。VPC Flow Logs の Log Group の ARN（末尾の `:*` を持たない） |
 
-基盤系アラームの通知先は受けない。通知に値する metric を出す resource を持たない（[network-foundation/ADR-0202](docs/adr/0202-no-alarm-topic.md)）。
+基盤系アラームの通知先は受けない。通知に値する metric を出す resource を持たない（[network-foundation/ADR-0005](docs/adr/0005-no-alarm-topic.md)）。
 
 ## 持つもの
 
@@ -45,7 +45,7 @@ VPC の中に資源を置くユースケース（VPC Endpoint、ECS、RDS など
 | `modules/kms` | Flow Logs の Log Group を暗号化する鍵（alias `<project>-<env>-network-flow-logs`） |
 | `modules/log-group` | Flow Logs の Log Group（`/<project>/<env>/network-foundation/vpc-flow-logs`） |
 | `modules/vpc` | VPC、既定の Security Group と main Route Table の封鎖、Flow Logs（`ALL`）とその配送 role（`<project>-<env>-vpc-flow-logs`） |
-| `internal/subnet-tiers` | `private` と `isolated` の tier ごと AZ ごとの subnet と Route Table（経路は空）、subnet ごとの明示の関連付け（[network-foundation/ADR-0101](docs/adr/0101-two-tiers-and-fixed-cidr-slots.md)） |
+| `internal/subnet-tiers` | `private` と `isolated` の tier ごと AZ ごとの subnet と Route Table（経路は空）、subnet ごとの明示の関連付け（[network-foundation/ADR-0002](docs/adr/0002-two-tiers-and-fixed-cidr-slots.md)） |
 
 subnet の CIDR は、VPC を 16 に分けた4つずつの slot から、tier と AZ の位置で切り出す。slot 0 が `private`、slot 1 が `isolated`、slot 2・3 は公開の入口と外部 egress の tier のために空けてある。
 
@@ -65,11 +65,11 @@ subnet の CIDR は、VPC を 16 に分けた4つずつの slot から、tier �
 | supported | 各環境のアカウントに VPC を1つ、AZ を 2 個から 4 個、IPv4 だけ |
 | unsupported | IPv6（`modules/vpc`） |
 | unsupported | Transit Gateway・Site-to-Site VPN・Direct Connect、組織の外のアカウントとの接続 |
-| unsupported | VPC peering（同じアカウントの中を含む）。環境ごとに VPC は1つで、つなぐ相手の VPC が無い（[network-foundation/ADR-0001](docs/adr/0001-one-vpc-per-environment-account.md)）。アカウントをまたぐ接続は既定で許さない（[ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 決定18） |
+| unsupported | VPC peering（同じアカウントの中を含む）。環境ごとに VPC は1つで、つなぐ相手の VPC が無い（[network-foundation/ADR-0001](docs/adr/0001-one-vpc-per-environment-account.md)）。アカウントをまたぐ接続は既定で許さない（[ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 決定18） |
 | unsupported | IPAM からの CIDR の割り当てと、追加の IPv4 CIDR。入力が AWS の表現になる |
 | unsupported | AZ が1つの構成と5つ以上の構成 |
-| unsupported | tier の自由な追加と subnet の CIDR の指定、custom の Network ACL（[network-foundation/ADR-0101](docs/adr/0101-two-tiers-and-fixed-cidr-slots.md)） |
-| unsupported | このユースケースの Route Table へ他のユースケースが直接経路を書く構成（[network-foundation/ADR-0102](docs/adr/0102-routes-owned-by-network-foundation.md)） |
+| unsupported | tier の自由な追加と subnet の CIDR の指定、custom の Network ACL（[network-foundation/ADR-0002](docs/adr/0002-two-tiers-and-fixed-cidr-slots.md)） |
+| unsupported | このユースケースの Route Table へ他のユースケースが直接経路を書く構成（[network-foundation/ADR-0003](docs/adr/0003-routes-owned-by-network-foundation.md)） |
 
 ## 所有者
 
@@ -93,7 +93,7 @@ subnet の CIDR は、VPC を 16 に分けた4つずつの slot から、tier �
 | Unit | `internal/subnet-tiers/tests/`、`tests/composition.tftest.hcl` | CIDR の割り付け、AZ を末尾に足しても既存の CIDR が動かないこと、subnet の属性、Route Table の経路の空、関連付け、名前 |
 | Contract | `tests/contract.tftest.hcl`、`tests/validation.tftest.hcl` | 出力の配線と型、入力の許容値 |
 | Policy | `conftest/plan/network_foundation.rego`（入力は `reference/tests/policy-input.tftest.hcl` の plan） | 既定の Security Group の規則の空、Flow Logs の `ALL`、配送 role の trust、Route Table の経路と経路の伝播の空、ユースケースの下に宣言の外の型が無いこと、Flow Logs の Log Group がこのユースケースの鍵で暗号化されること |
-| Integration / E2E | 持たない（[ADR-0401](../../docs/adr/0401-testing-policy.md)） | 下の「保証しないもの」の各項 |
+| Integration / E2E | 持たない（[ADR-0017](../../docs/adr/0017-testing-policy.md)） | 下の「保証しないもの」の各項 |
 
 ## 保証しないもの
 
@@ -107,7 +107,7 @@ subnet の CIDR は、VPC を 16 に分けた4つずつの slot から、tier �
 - Policy が掛かるのは reference の plan だけである。env の plan に掛けるかは env への配線（#813）で決める
 - `availability_zone_ids` の途中の削除と並べ替えで subnet が置換になること。止める検査は無い（#813）
 
-## 公式実装の参照（[ADR-0206](../../docs/adr/0206-official-implementations-as-reference.md) 決定7・8）
+## 公式実装の参照（[ADR-0010](../../docs/adr/0010-official-implementations-as-reference.md) 決定7・8）
 
 参照日: 2026-11-19
 
@@ -124,18 +124,18 @@ subnet の CIDR は、VPC を 16 に分けた4つずつの slot から、tier �
 
 採用しなかった知見と理由:
 
-- `aws-ia/vpc` の `aws_route` の個別の resource: 帯域外の経路が plan に出ない（[network-foundation/ADR-0102](docs/adr/0102-routes-owned-by-network-foundation.md)）
+- `aws-ia/vpc` の `aws_route` の個別の resource: 帯域外の経路が plan に出ない（[network-foundation/ADR-0003](docs/adr/0003-routes-owned-by-network-foundation.md)）
 - `aws-ia/vpc` の public subnet の公開 IP の自動の割り当て: EC2.15
-- `aws-ia/vpc` の `az_count` と、tier・NAT・TGW・IPv6 を入力で切り替える構成: [network-foundation/ADR-0101](docs/adr/0101-two-tiers-and-fixed-cidr-slots.md)
-- EC2.10（EC2 の interface 型の endpoint）: `private-aws-access` が持つ。VPC の中から EC2 の API を呼ぶ消費者が居ない間は endpoint を置かず、逸脱として記録している（[private-aws-access/ADR-0101](../private-aws-access/docs/adr/0101-endpoints-derived-from-consumer-capabilities.md) 決定8）
+- `aws-ia/vpc` の `az_count` と、tier・NAT・TGW・IPv6 を入力で切り替える構成: [network-foundation/ADR-0002](docs/adr/0002-two-tiers-and-fixed-cidr-slots.md)
+- EC2.10（EC2 の interface 型の endpoint）: `private-aws-access` が持つ。VPC の中から EC2 の API を呼ぶ消費者が居ない間は endpoint を置かず、逸脱として記録している（[private-aws-access/ADR-0002](../private-aws-access/docs/adr/0002-endpoints-derived-from-consumer-capabilities.md) 決定8）
 - EC2.172（VPC Block Public Access）: アカウント・リージョン単位の設定で、VPC を親に取らない。`account-baseline` が両向きを止める形（`block-bidirectional`）で持つ。このユースケースは Internet Gateway を持たないので、この設定と両立する
 - EC2.16・EC2.21（Network ACL）: custom の Network ACL を作らない。既定の Network ACL は EC2.21 の対象外
 
-## 公式推奨からの逸脱（[ADR-0207](../../docs/adr/0207-default-value-policy.md) 決定11）
+## 公式推奨からの逸脱（[ADR-0011](../../docs/adr/0011-default-value-policy.md) 決定11）
 
 このユースケース自身の逸脱は無い。`modules/vpc` の逸脱（配送 role に `logs:CreateLogGroup` を持たせない）を引き継ぐ。記録は [`modules/vpc/README.md`](../../modules/vpc/README.md) の「公式推奨からの逸脱」が持つ。
 
 ## 版
 
-- AWS Provider の下限は、本体・internal・reference のそれぞれが使う引数と振る舞いから導いた版を、各 `versions.tf` が宣言する（ADR-0205 決定7）。テストに使う版と reference の lock は `providers/` の正本が持つ
+- AWS Provider の下限は、本体・internal・reference のそれぞれが使う引数と振る舞いから導いた版を、各 `versions.tf` が宣言する（ADR-0009 決定7）。テストに使う版と reference の lock は `providers/` の正本が持つ
 - Terraform は `>= 1.9.0, < 2.0.0`。下限は、variable の validation がほかの object（`project` の validation が読む `modules/project-token` の出力）を読むことの要求である（1.9.0 から）

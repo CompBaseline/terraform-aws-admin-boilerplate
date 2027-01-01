@@ -32,7 +32,7 @@ Use this skill when the user wants to:
 Do NOT use it for:
 
 - Editing canonical documents (`docs/**`, `README.md`, ADRs) — ownership is held by
-  [ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decision 2, and
+  [ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) decision 2, and
   the bodies of Accepted ADRs are guarded by *Protected documents* in `AGENTS.md`.
 - Other AI tools' configuration (.cursor/, .gemini/, .github/copilot-instructions.md) — outside
   the scope of `AGENTS.md` *Protection of agent configuration files*.
@@ -118,7 +118,7 @@ not fit this repository.
 <!-- = - Write the body of a new `SKILL.md` in English. -->
 <!-- doc-pair:replace-end -->
 - The skill's *runtime behavior*, however, follows
-  [ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decisions 6-11: the user-facing
+  [ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) decisions 6-11: the user-facing
   output the skill produces outside documents (responses, code comments, the `description` of `variable` /
   <!-- doc-pair:replace-begin -->
   `output`, commit messages, Pull Requests) is in **Japanese**, and documents are a pair of an English
@@ -127,7 +127,7 @@ not fit this repository.
   <!-- = `output`, commit messages, Pull Requests) is in **Japanese**, and documents are in English. -->
   <!-- = When you write a skill, bake that requirement into its instructions. -->
   <!-- doc-pair:replace-end -->
-- **`SKILL.md` is the English canonical, with the Japanese translation `SKILL.ja.md` beside it** (ADR-0701 <!-- doc-pair:line -->
+- **`SKILL.md` is the English canonical, with the Japanese translation `SKILL.ja.md` beside it** (ADR-0030 <!-- doc-pair:line -->
   decisions 6 and 7). A change that adds or changes a skill runs `/canonicalize-doc` in the same change to sync <!-- doc-pair:line -->
   the translation. The translation has no frontmatter. A change that edits a skill still in the untranslated <!-- doc-pair:line -->
   grace and not yet paired, however, does not create a translation (pairing is done by the area-wide <!-- doc-pair:line -->
@@ -144,7 +144,7 @@ turns red when something it names disappears.**
   wiring progresses.
 - **Do not point with `/<name>` at a skill not in `.claude/skills/`.** When an import or a new skill adds a
   skill, add the reference **in that same round**.
-- **Do not write about a tool that is not wired as if it exists** (ADR-0701 decision 13).
+- **Do not write about a tool that is not wired as if it exists** (ADR-0030 decision 13).
 - **Open ADR numbers and decision numbers before citing them.** A number is an order, not an identity, and can
   be compacted (ADR-0001 decisions 5-9).
 

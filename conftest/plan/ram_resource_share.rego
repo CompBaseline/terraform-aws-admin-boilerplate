@@ -1,5 +1,5 @@
-# RAM の共有が組織の外の principal を許さないこと（repository-wide/ADR-0605、ADR-0301 決定18）。Security の道具は
-# aws_ram_resource_share の allow_external_principals を見ないので、Policy が持つ（ADR-0402 決定4）。宣言に依らず、
+# RAM の共有が組織の外の principal を許さないこと（repository-wide/ADR-0028、ADR-0015 決定18）。Security の道具は
+# aws_ram_resource_share の allow_external_principals を見ないので、Policy が持つ（ADR-0018 決定4）。宣言に依らず、
 # 入力のすべての共有に掛かる。
 package plan.ram_resource_share
 

@@ -9,7 +9,7 @@ output "account_ids" {
 }
 
 output "account_ids_parameter_arn" {
-  description = "メンバーアカウントの env から ID への map（JSON）を持ち、RAM で組織へ共有する parameter の ARN。メンバーの root がこの ARN で読む（repository-wide/ADR-0605）。"
+  description = "メンバーアカウントの env から ID への map（JSON）を持ち、RAM で組織へ共有する parameter の ARN。メンバーの root がこの ARN で読む（repository-wide/ADR-0028）。"
   value       = module.account_ids.parameter_arn
 }
 

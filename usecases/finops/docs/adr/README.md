@@ -4,15 +4,15 @@ Design decisions that apply only to the `finops` use case. [`docs/adr/`](../../.
 
 ## Index
 
-### 00 Placement
+### Placement
 
 | ID | Title | Status |
 | --- | --- | --- |
 | [0001](0001-monitor-dimension-by-account.md) | Place budget and anomaly detection in every account, and split the monitor dimension between the management account and member accounts | Accepted |
 | [0002](0002-separate-service-costs-by-one-tag-key.md) | Tell apart the costs of several services in one account by one tag key, and do not split budgets | Accepted |
 
-### 01 Notification
+### Notification
 
 | ID | Title | Status |
 | --- | --- | --- |
-| [0101](0101-notify-through-ops-notification.md) | Send budget and anomaly notifications only to one Topic in the same account, and do not use budgets as a stopping mechanism | Accepted |
+| [0003](0003-notify-through-ops-notification.md) | Send budget and anomaly notifications only to one Topic in the same account, and do not use budgets as a stopping mechanism | Accepted |

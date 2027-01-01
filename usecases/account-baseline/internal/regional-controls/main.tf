@@ -1,10 +1,10 @@
 # kics-scan disable=e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 # 引数なしで、このアカウントで有効なリージョンを返す。
 data "aws_regions" "enabled" {}
 
-# 既定の VPC は持たない（account-baseline/ADR-0105 決定1・3）。在れば plan を止める。読み取りの失敗と拒否も plan を止める。
+# 既定の VPC は持たない（account-baseline/ADR-0006 決定1・3）。在れば plan を止める。読み取りの失敗と拒否も plan を止める。
 # 消すのは所有者の一度だけの入口（同 決定2、docs/setup/account-baseline.md の 3.6）で、ここでは消さない。
 data "aws_vpcs" "default" {
   for_each = var.regions
@@ -19,7 +19,7 @@ data "aws_vpcs" "default" {
   lifecycle {
     postcondition {
       condition     = length(self.ids) == 0
-      error_message = "${each.key} に既定の VPC が在ります（${join(", ", self.ids)}）。make setup-account-baseline-default-vpc-check で依存を確かめ、-delete で消します（account-baseline/ADR-0105）。"
+      error_message = "${each.key} に既定の VPC が在ります（${join(", ", self.ids)}）。make setup-account-baseline-default-vpc-check で依存を確かめ、-delete で消します（account-baseline/ADR-0006）。"
     }
   }
 }
@@ -34,7 +34,7 @@ resource "aws_ebs_encryption_by_default" "this" {
   lifecycle {
     precondition {
       condition     = length(setsubtract(data.aws_regions.enabled.names, var.regions)) == 0
-      error_message = "このアカウントで、account-baseline の宣言の外のリージョンが有効になっています（${join(", ", sort(setsubtract(data.aws_regions.enabled.names, var.regions)))}）。opt-in のリージョンは使えません（account-baseline/ADR-0101）。"
+      error_message = "このアカウントで、account-baseline の宣言の外のリージョンが有効になっています（${join(", ", sort(setsubtract(data.aws_regions.enabled.names, var.regions)))}）。opt-in のリージョンは使えません（account-baseline/ADR-0002）。"
     }
   }
 }

@@ -24,7 +24,7 @@ locals {
     "kms:UpdateKeyDescription",
   ]
 
-  # 送り手は cloudwatch だけ（ops-notification/ADR-0101 決定1）。文は modules/kms と modules/sns の同じ送り手の文と同じ形にする。
+  # 送り手は cloudwatch だけ（ops-notification/ADR-0002 決定1）。文は modules/kms と modules/sns の同じ送り手の文と同じ形にする。
   key_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

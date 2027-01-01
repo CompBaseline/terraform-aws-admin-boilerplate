@@ -309,7 +309,7 @@ test_violation_service_boundary_from_other_module if {
 }
 
 # image-registry の論理名ごとの boundary の書き込みと読み取りの policy と、対の文の頁は、image_registry_boundary_policies と
-# workload.image_registry_roles に宣言したときだけ env に限れる（deployment-identity/ADR-0201 決定14・17・21）。
+# workload.image_registry_roles に宣言したときだけ env に限れる（deployment-identity/ADR-0005 決定14・17・21）。
 manage_2 := sprintf("%saws_iam_policy.manage_2[0]", [g])
 
 boundary_read := sprintf("%saws_iam_policy.boundary_read[0]", [g])

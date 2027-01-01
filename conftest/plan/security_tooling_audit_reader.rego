@@ -1,4 +1,4 @@
-# security-tooling の、証跡の保管庫を読む調査用の role の不変条件（security-tooling/ADR-0501 決定1-3）。
+# security-tooling の、証跡の保管庫を読む調査用の role の不変条件（security-tooling/ADR-0014 決定1-3）。
 # CI の実 plan の規則の数は名前空間の rego ファイルで数えるので、package を分ける。
 package plan.security_tooling_audit_reader
 
@@ -63,7 +63,7 @@ empty(x) if {
 # --- 検査する資源の外から取る期待 ---
 
 # 読み手の permission set の名前は宣言から、role の名前と保管庫の Bucket と鍵は、同じ plan の組織の trail から取る。trail と
-# 調査用の role は、同じ入力 archive を受ける（security-tooling/ADR-0501 決定1・3）。
+# 調査用の role は、同じ入力 archive を受ける（security-tooling/ADR-0014 決定1・3）。
 st_decl := object.get(data.policy_plan, "security_tooling", {})
 
 permission_set := v if {
@@ -275,7 +275,7 @@ decrypt_ok if {
 	rs := lib.as_array(s.Resource)
 	rs == [trail_string("kms_key_id")]
 	regex.match(`^arn:aws(?:-[a-z]+)*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]+$`, rs[0])
-	# 別のアカウントの鍵に限る。同じアカウントの鍵の暗号操作は、Key Policy の名指しだけで足りる（repository-wide/ADR-0301 決定12）。
+	# 別のアカウントの鍵に限る。同じアカウントの鍵の暗号操作は、Key Policy の名指しだけで足りる（repository-wide/ADR-0015 決定12）。
 	split(rs[0], ":")[1] == boundary_partition
 	split(rs[0], ":")[4] != boundary_account
 	object.keys(s.Condition) == {"StringEquals", "StringLike"}
@@ -310,7 +310,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-SECTOOL-16] %s の DecryptArchiveViaS3 が、組織の trail の鍵と同じ、別のアカウントの鍵1つの kms:Decrypt だけを、その鍵のリージョンの S3 を経て、保管庫の AWSLogs/ の下の暗号化コンテキストに限る Allow ではありません", [address("role_policy")])
 }
 
-# PLAN-IAM-04 の除外の宣言が、この文を名指すこと（repository-wide/ADR-0301 決定12 の但し書き）。
+# PLAN-IAM-04 の除外の宣言が、この文を名指すこと（repository-wide/ADR-0015 決定12 の但し書き）。
 deny contains msg if {
 	well_formed
 	object.get(data.policy_plan, "cross_account_key_readers", null) != [{"address": address("role_policy"), "sid": "DecryptArchiveViaS3"}]

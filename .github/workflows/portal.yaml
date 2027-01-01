@@ -1,7 +1,7 @@
 name: Architecture Portal
 
-# 構成図のページを作り、手動の起動で publish を選んだときだけ GitHub Pages へ公開する（ADR-0704）。
-# 形を変えるときは、scripts/workflow/oidc-job-lint/pages-shape.yaml も合わせる（ADR-0704 決定15）。
+# 構成図のページを作り、手動の起動で publish を選んだときだけ GitHub Pages へ公開する（ADR-0033）。
+# 形を変えるときは、scripts/workflow/oidc-job-lint/pages-shape.yaml も合わせる（ADR-0033 決定15）。
 on:
   workflow_dispatch:
     inputs:

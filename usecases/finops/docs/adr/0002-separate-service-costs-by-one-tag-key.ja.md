@@ -5,7 +5,7 @@
 - Status: Accepted
 - Date: 2026-12-27
 - Scope: finops
-- Related: repository-wide/ADR-0204, repository-wide/ADR-0207, repository-wide/ADR-0604, repository-wide/ADR-0605, finops/ADR-0001, deployment-identity/ADR-0003, deployment-identity/ADR-0201
+- Related: repository-wide/ADR-0008, repository-wide/ADR-0011, repository-wide/ADR-0027, repository-wide/ADR-0028, finops/ADR-0001, deployment-identity/ADR-0003, deployment-identity/ADR-0005
 
 ## Context
 
@@ -17,7 +17,7 @@ dev・stg・prd のアカウントには、サービス基盤から複数のサ�
 
 1. サービスの費用を見分ける tag の key を、`<本リポジトリの project>:service` の1つにする。
 2. 値は、そのサービスの論理名（英小文字・数字・ハイフン）とする。サービス基盤の中で共有する資源は `shared` とし、`shared` をサービスの名前に使わない。
-3. key は、サービス基盤への引き渡しの契約（repository-wide/ADR-0605 (cross-account-values-via-shared-parameter) 決定8）に載せて渡す。サービスの名前と値の一覧は、本リポジトリが受け取らず、持たない。
+3. key は、サービス基盤への引き渡しの契約（repository-wide/ADR-0028 (cross-account-values-via-shared-parameter) 決定8）に載せて渡す。サービスの名前と値の一覧は、本リポジトリが受け取らず、持たない。
 4. この key で分けるのは、費用を見ることまでとする。予算と異常の検知は、アカウントの単位のままにする（finops/ADR-0001 決定2・3・5）。
 5. key をコスト配分タグとして有効にする resource を、管理アカウントの `finops` が持つ。有効にできるのは管理アカウントだけのためである。
 6. 有効にする段階を、真偽の入力 `service_cost_tag_active` で表す（既定なし、null 不可。`true` は `env` が `admin` のときだけ）。key の付いた資源が請求のデータに現れるまでは有効化の API が失敗するので、現れるまで `false` にする。`false` は「ここでは管理していない」の意味で、AWS の側で key が無効であることは表さない。
@@ -56,7 +56,7 @@ ECS の task とその volume にしか付かず、データベースやロー�
 | Maintainability | 低 | 高 | 低 | 低 | 中 | 高 |
 | Scope Control | 低 | 高 | 低 | 低 | 中 | 高 |
 
-評価軸の定義は repository-wide/ADR-0101 (architecture-principles) を参照する。
+評価軸の定義は repository-wide/ADR-0002 (architecture-principles) を参照する。
 
 ## 保証範囲
 

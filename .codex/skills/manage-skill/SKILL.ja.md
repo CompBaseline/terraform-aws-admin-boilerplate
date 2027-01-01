@@ -23,7 +23,7 @@
 次には使わない。
 
 - 正典となる文書の編集（`docs/**`、`README.md`、ADR）—— 所有は
-  [ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) 決定2 が持ち、
+  [ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) 決定2 が持ち、
   Accepted ADR の本文は `AGENTS.md` の *保護された文書* が守る。
 - 他の AI ツールの設定（.cursor/、.gemini/、.github/copilot-instructions.md）—— `AGENTS.md`
   *エージェント設定ファイルの保護* の範囲外。
@@ -102,7 +102,7 @@ improve）で続けてよいかを訊く。**「公式の手順に従った」�
 <!-- doc-pair:replace-with -->
 <!-- = - 新しく書く `SKILL.md` の本体は日本語で書く。 -->
 <!-- doc-pair:replace-end -->
-- ただしスキルの*実行時の振る舞い*は [ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md)
+- ただしスキルの*実行時の振る舞い*は [ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md)
   決定6-11 に従う。文書の外の利用者向け出力（応答、コードコメント、`variable` / `output` の
   <!-- doc-pair:replace-begin -->
   `description`、commit message、Pull Request）は**日本語**で、文書は英語の正本と日本語の訳の対とする。
@@ -111,7 +111,7 @@ improve）で続けてよいかを訊く。**「公式の手順に従った」�
   <!-- = `description`、commit message、Pull Request）も、文書も**日本語**である。 -->
   <!-- = スキルの指示にもこの言語の割当を反映する。 -->
   <!-- doc-pair:replace-end -->
-- **`SKILL.md` は英語の正本とし、日本語の訳 SKILL.ja.md を隣に置く**（ADR-0701 決定6・7）。 <!-- doc-pair:line -->
+- **`SKILL.md` は英語の正本とし、日本語の訳 SKILL.ja.md を隣に置く**（ADR-0030 決定6・7）。 <!-- doc-pair:line -->
   スキルを加える・変えるときは、同じ変更で `$canonicalize-doc` を使って訳を合わせる。 <!-- doc-pair:line -->
   訳に frontmatter は置かない。 <!-- doc-pair:line -->
   ただし未訳の猶予の対象で、まだ対になっていないスキルの手直しでは訳を作らない。対にするのは区分ごとの `migrate` で行う。 <!-- doc-pair:line -->
@@ -127,7 +127,7 @@ improve）で続けてよいかを訊く。**「公式の手順に従った」�
   **スキルへ写さず、そこを指す** —— 写しは配線が進んでも動かない。
 - **`.codex/skills/` に無いスキルを ドル記号付きの名前 で指さない。** 輸入や新設でスキルが増えるなら、
   参照を足すのは**その回**である。
-- **未配線の道具を、存在するものとして書かない**（ADR-0701 決定13）。
+- **未配線の道具を、存在するものとして書かない**（ADR-0030 決定13）。
 - **ADR の番号と決定番号は、引く前に開く。** 番号は identity ではなく順序であり、詰められることが
   ある（ADR-0001 決定5-9）。
 

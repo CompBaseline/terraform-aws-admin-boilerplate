@@ -7,8 +7,8 @@ description: >-
 # Official Implementation Follow-up Review
 
 Check whether the findings recorded in the `Official implementation reference` section of a use case or general module
-([ADR-0206](../../../docs/adr/0206-official-implementations-as-reference.md) decision 8) **still match what the official
-source says now**, and append the result to that section. This skill runs on the follow-up triggers ADR-0206 decision 12
+([ADR-0010](../../../docs/adr/0010-official-implementations-as-reference.md) decision 8) **still match what the official
+source says now**, and append the result to that section. This skill runs on the follow-up triggers ADR-0010 decision 12
 defines. It carries out what decision 13 requires: "record the judgment and its date even when nothing changes".
 
 ## Contract
@@ -17,16 +17,16 @@ defines. It carries out what decision 13 requires: "record the judgment and its 
 | --- | --- |
 | **Owns** | Re-reading the pairs of a reference record (the official source, and the adopt / reject decision derived from it), a three-value verdict per pair, appending the `Follow-up review:` line |
 | **Never** | Rulings. Do not rewrite settings, `.tf`, ADRs, or the `Adopted findings:` / `Findings not adopted and reasons:` lists. Do not recommend which side moves |
-| **Starts when** | An ADR-0206 decision 12 trigger (a security advisory, an AWS Provider major update, the yearly review), or nobody can say when a record was last checked |
+| **Starts when** | An ADR-0010 decision 12 trigger (a security advisory, an AWS Provider major update, the yearly review), or nobody can say when a record was last checked |
 | **Stops when** | For every pair in scope, a verdict and its premise, or the reason it is unjudged, is recorded |
 
 ## Do NOT use this skill for
 
-- **The first reference record of a new resource** — that is part of implementing it (ADR-0206 decisions 2, 7, 8).
+- **The first reference record of a new resource** — that is part of implementing it (ADR-0010 decisions 2, 7, 8).
 - **Drift between a README and the tree** — `back-prop`. That skill asks whether a declaration matches its own tree. This one asks whether a record matches **what the official source says**.
 - **Reviewing a change** — `$impl-review`.
-- **Deciding whether to change a setting** — ADR-0206 decision 13 says that a setting changed as a result of follow-up
-  goes through [ADR-0207](../../../docs/adr/0207-default-value-policy.md). This skill stops at observation. A change is separate, later work.
+- **Deciding whether to change a setting** — ADR-0010 decision 13 says that a setting changed as a result of follow-up
+  goes through [ADR-0011](../../../docs/adr/0011-default-value-policy.md). This skill stops at observation. A change is separate, later work.
 
 ## Step 0 — Fix the scope
 
@@ -43,10 +43,10 @@ Confirm in one question the trigger and the information that trigger needs, such
 
 ### Yearly extraction
 
-The periodic review of ADR-0206 decision 12 is **per target use case**. Extract mechanically. Do not mix in judgment.
+The periodic review of ADR-0010 decision 12 is **per target use case**. Extract mechanically. Do not mix in judgment.
 
 - The targets are `usecases/*/README.md`. General modules (`modules/*/README.md`) enter scope only on the advisory and
-  Provider major triggers, and by explicit selection (the yearly wording of ADR-0206 decision 12 targets use cases).
+  Provider major triggers, and by explicit selection (the yearly wording of ADR-0010 decision 12 targets use cases).
 - From each README's `Official implementation reference` section (including when an ADR citation follows the heading),
   take the date of the last `Follow-up review:` line **whose scope is `all items`, whose `unjudged` count is 0, and whose
   no difference, deviation declared and difference counts sum to the `items` count**.
@@ -65,7 +65,7 @@ and state the range you looked at). If an API or a data source is named, also se
 - From each matching general module and use case `internal/`, walk back the `source` references. Walk through
   intermediate modules too, and identify the calling modules, use cases and envs.
 - Read and write only the READMEs of use cases and general modules that hold the reference record matching the usage
-  (ADR-0206 decision 8). List usages in envs and `internal/` in the report together with the matching reference record.
+  (ADR-0010 decision 8). List usages in envs and `internal/` in the report together with the matching reference record.
 
 ## Step 1 — Read both sides, in this run
 
@@ -74,16 +74,16 @@ Do not judge from memory. **The premise you write down is what a human uses to r
 1. **The record side.** Read the whole `Official implementation reference` section of each README in scope. Pairs come in three kinds.
    - An item under `Adopted findings:` — does the source still say so?
    - An item under `Findings not adopted and reasons:` — does the state of the source still match the reason?
-   - A Security Hub control that was checked and is not followed — does an ADR-0207 decision 11 deviation record exist?
+   - A Security Hub control that was checked and is not followed — does an ADR-0011 decision 11 deviation record exist?
 
    A line that states the "primary sources referenced" or the result of a Registry search is a list of sources, not a pair.
    Give it no verdict. Use it as a lead to find the sources of pairs. If a document such a list points to can no longer
    be opened, write that under `気づいたこと（判定の外）` in the report.
 
    **Before judging, count every pair in scope per README.** Use that number as the `items` count of the `Follow-up review:` line.
-2. **The source side.** Start from the source and version the pair names. ADR-0206 decision 3 defines the kinds of source.
+2. **The source side.** Start from the source and version the pair names. ADR-0010 decision 3 defines the kinds of source.
    - For arguments of an AWS Provider resource / data source, confirm the current version in the order Terraform MCP
-     Server → Terraform Registry → Provider documentation ([ADR-0501](../../../docs/adr/0501-development-tooling-composition.md) decision 21).
+     Server → Terraform Registry → Provider documentation ([ADR-0019](../../../docs/adr/0019-development-tooling-composition.md) decision 21).
      If the Terraform MCP Server is not available, confirm from the documentation of the matching version on the Terraform Registry
    - Confirm AWS documentation, Security Hub controls, and advisories with the web reading capability available in Codex,
      and record the URL and the fetch date. If the reading capability is not available or the source cannot be opened, treat that source as unread
@@ -102,14 +102,14 @@ the scope fixed in Step 0 and this skill's procedure.
 | --- | --- |
 | **no difference** | The source readable now says what the record took as its premise. For a finding not adopted, the state of the source still matches the reason |
 | **difference** | They disagree, and **no record states it** |
-| **deviation declared** | It departs from the official recommendation, but the ADR-0207 decision 11 record can be identified. For a use case, that use case's ADR. For a general module, that module's README. When a general module's deviation comes from a use case's constraint, both that use case's ADR and the module README that refers to it are required |
+| **deviation declared** | It departs from the official recommendation, but the ADR-0011 decision 11 record can be identified. For a use case, that use case's ADR. For a general module, that module's README. When a general module's deviation comes from a use case's constraint, both that use case's ADR and the module README that refers to it are required |
 
 **Telling the last two apart is the whole of this skill.** Departing from the official recommendation is not a defect in
 itself. The defect is departing without anyone knowing.
 
 - Give "deviation declared" only when you can name every record the table above requires, by use case ADR and decision
   number and by module README section and item. Use the root ADRs, the README's `Findings not adopted and reasons:`, and
-  suppression reasons for detection results ([ADR-0501](../../../docs/adr/0501-development-tooling-composition.md) decision 13) only as leads to the matching record.
+  suppression reasons for detection results ([ADR-0019](../../../docs/adr/0019-development-tooling-composition.md) decision 13) only as leads to the matching record.
 - When you land on "difference", check again for an overlooked record in that use case's ADR or that module's README.
 - Do not create a fourth value. There is no "minor difference" to soften a finding.
 
@@ -145,7 +145,7 @@ Follow-up review: 2027-01-20 (trigger: yearly; scope: all items; versions read: 
 - Write the date, scope, version and counts **together**. A fresh date next to a stale premise claims a check that did not happen.
 - Do not rewrite: `Reference date:` and the AWS Provider version of the first reference (they record the start), the
   `Adopted findings:` / `Findings not adopted and reasons:` lists, the table of Security Hub controls checked, `.tf`,
-  ADRs. Adding, removing or correcting a finding is later work that goes through ADR-0207, the same as changing a setting.
+  ADRs. Adding, removing or correcting a finding is later work that goes through ADR-0011, the same as changing a setting.
 
 After writing, run `make ai-md-lint` once with `MD_GLOBS` set to the READMEs you wrote and confirm its exit code.
 `ref-record-lint` checks all of `usecases/` and `modules/`. Leave it to CI and report it as 「CI で確かめる」. *Commands to use* in `AGENTS.md` decides whether to run a check locally.
@@ -166,8 +166,8 @@ unjudged: <n>（<README の項目と原典> —— <原典に届かなかった�
 - <README> の <項目> ↔ <原典と版>
   - 原典: <前提。逐語か位置>
   - こちら: <記録の項目と、それが当たる .tf の address / ADR の決定>
-  - **どちらを動かすかは決めない。** 選べる手は3つ —— 原典へ合わせる（ADR-0207 に従う設定の変更）/ 逸脱を
-    宣言する（ADR-0207 決定11 に従い、usecase は当該 ADR、一般 module は当該 README に記録。一般 module の逸脱が
+  - **どちらを動かすかは決めない。** 選べる手は3つ —— 原典へ合わせる（ADR-0011 に従う設定の変更）/ 逸脱を
+    宣言する（ADR-0011 決定11 に従い、usecase は当該 ADR、一般 module は当該 README に記録。一般 module の逸脱が
     usecase の制約に由来する場合は、usecase の ADR と、そこを参照する module の README の両方に記録）/ 対を外す
     （適用外になった根拠があるときに限る）
 

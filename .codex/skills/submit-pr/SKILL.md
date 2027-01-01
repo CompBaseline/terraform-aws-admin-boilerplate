@@ -37,7 +37,7 @@ Bail out if any of the following:
 - `git status --porcelain` is non-empty → tell the user to run `$commit` (or stash) first.
 - `gh auth status` fails → tell the user to run `gh auth login`.
 
-**Do not copy the protected-branch patterns** (ADR-0603 decisions 1-3, `AGENTS.md` *Git conventions*). The single declaration is
+**Do not copy the protected-branch patterns** (ADR-0026 decisions 1-3, `AGENTS.md` *Git conventions*). The single declaration is
 `.github/settings/branches.json`. The include of each ruleset under `.github/settings/rulesets/` is
 generated from it, and `make repo-settings-check` verifies that together they match the full set of protected targets. Read the generated side, so you do not reassemble the globs:
 
@@ -276,7 +276,7 @@ On push failure (non-fast-forward, permission denied, network error, etc.), repo
 (`.lefthook.yaml`). **The other checks do not pass through here.** CI owns them, so a push is not "the last check".
 
 When a leak is detected, the first move is to **revoke** the credential, not to remove it from history
-([ADR-0302](../../../docs/adr/0302-secret-leak-detection.md) decision 4). Once it is pushed,
+([ADR-0016](../../../docs/adr/0016-secret-leak-detection.md) decision 4). Once it is pushed,
 rewriting history does not undo the fact of the leak.
 
 At push time CI has not said anything yet. **Do not write 「検証済み」 in the Step 8 report** —
@@ -309,7 +309,7 @@ gh pr edit <number> [--title "<new-title>"] [--body-file "<body-file>"]
 Stamp only right after creating a new PR; skip it when updating an existing PR.
 
 ```bash
-make -s closed-loop-mark NAME=prOpenedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=prOpenedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 ### Check the originating issue's link
@@ -337,7 +337,7 @@ Print the PR URL and a brief summary in Japanese. **Wait for the CI result with 
 and include its verdict in this report.** If anything failed, read it from the failed step's log and report it
 (`AGENTS.md` *Commands to use*) — pulling the whole run's log mixes in a large amount of output unrelated to the failure.
 **Do not write 「検証済み」 for a pull request whose checks are failing** (whether it may merge is the same as whether it may be
-applied to the real environment; [ADR-0601](../../../docs/adr/0601-change-delivery-path.md) decision 10).
+applied to the real environment; [ADR-0024](../../../docs/adr/0024-change-delivery-path.md) decision 10).
 
 For the create path:
 

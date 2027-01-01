@@ -149,7 +149,7 @@ skill the single point through which the other two are remembered.
 ## Step 1 — Gather Context
 
 ```bash
-make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 - Resolve the base ref and produce the review target: `git diff <base>...HEAD` (`git diff` if uncommitted),
@@ -195,7 +195,7 @@ In addition to the common content, give `doc-accuracy` the list of target docume
 that contain changed lines; for explicit paths, the whole document), and the tree to check against (the working tree by default; the
 tree at that commit when a commit is named). Give the Codex of Step 2a the same conditions.
 Put only the English canonicals in the list of target documents, not the Japanese translations (`*.ja.md`) — `make doc-pair-lint` <!-- doc-pair:line -->
-checks mechanically that a translation's structure matches its canonical (ADR-0701 decision 7). Semantic drift in a translation's <!-- doc-pair:line -->
+checks mechanically that a translation's structure matches its canonical (ADR-0030 decision 7). Semantic drift in a translation's <!-- doc-pair:line -->
 sentences is owned by the side-by-side reading of `/canonicalize-doc` within the change that altered the translation. <!-- doc-pair:line -->
 **In the same message, start the Codex of Step 2a in the background.**
 
@@ -207,7 +207,7 @@ sentences is owned by the side-by-side reading of `/canonicalize-doc` within the
 | `security` | 2 | always | Least privilege, credential paths, secret exposure, injection |
 | `correctness` | 2 | always | Logic errors, boundaries, error handling |
 | `declaration-drift` | 3 | When a declaration is touched | Whether every reader of the declaration follows it. Duplicated versions, patterns and allowlists |
-| `doc-accuracy` | 3 | When documents (`**/README.md`, `docs/**`, `usecases/*/docs/**`; excluding `.claude/**` and `.codex/**`) are touched | Whether the changed prose claims match the tree, and whether the change adds claims with no means of checking (ADR-0701 decisions 12 and 13). The ripple to readers of a changed declaration is `declaration-drift`'s. When the two return the same fact, fold it into one and write it in `declaration-drift`'s frame |
+| `doc-accuracy` | 3 | When documents (`**/README.md`, `docs/**`, `usecases/*/docs/**`; excluding `.claude/**` and `.codex/**`) are touched | Whether the changed prose claims match the tree, and whether the change adds claims with no means of checking (ADR-0030 decisions 12 and 13). The ripple to readers of a changed declaration is `declaration-drift`'s. When the two return the same fact, fold it into one and write it in `declaration-drift`'s frame |
 
 Every prompt must include: the lens name and its definition, the base ref, the changed-file list and the diff, and
 **pointers to the ADRs that own the area** (`docs/adr/README.md` and the paths of the relevant ADRs).

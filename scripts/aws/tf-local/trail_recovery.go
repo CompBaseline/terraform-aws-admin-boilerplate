@@ -14,7 +14,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// security の workload root で、作成の直後の読み取りに失敗した組織の trail の taint を外す段（ADR-0602 決定13。ci.mk の
+// security の workload root で、作成の直後の読み取りに失敗した組織の trail の taint を外す段（ADR-0025 決定13。ci.mk の
 // ci-reimport-security-workload）。対象は decl.json の trail_recovery が名指す root の、security_tooling.trail の1件だけで、
 // 原因と撤回の条件は usecases/security-tooling/README.md の失敗の表が持つ。
 //

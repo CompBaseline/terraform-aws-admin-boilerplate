@@ -3,7 +3,7 @@
 CI workflow definitions. They divide into gates that stop Pull Requests, the supply-chain cooldown, scans for secrets and misconfiguration,
 and gates that act at the release promotion boundary.
 
-The tool assignment is owned by [ADR-0501](../../docs/adr/0501-development-tooling-composition.md) decision 4,
+The tool assignment is owned by [ADR-0019](../../docs/adr/0019-development-tooling-composition.md) decision 4,
 and the check definitions by `.makefiles/`. This directory owns **only the trigger conditions and the constraints specific to GitHub Actions**.
 
 ## Trigger policy
@@ -13,7 +13,7 @@ and the check definitions by `.makefiles/`. This directory owns **only the trigg
 | Pull Request gate | Pull Requests targeting a line | Each check's workflow starts itself on that Pull Request and reports lint / tests / drift between declaration and reality. How the results stop the merge is in *Pull Request gate* |
 | Line verification | Push to a line | The workflow of each required check determined by the tree alone, except those with `select`, starts on that push without path filtering, and `line-gate.yaml` waits for their runs. Promotion to a deploy branch waits for its success |
 | Removal verification | Manual, by the person who promotes, with the line selected | `removal-gate.yaml` runs every check with `select` (the checks on the tree after removal) against the tip of the line, and `removed-tree-gate` judges them. Promotion to a deploy branch waits for its success <!-- remover:line --> |
-| Manual verification | Manual | `scheduled-verify.yaml` runs every required check determined by the tree alone against the chosen ref (the manual-run row of ADR-0401 decision 8). It stops no merge and no promotion, and has no notification. Creating a Release tag needs its results |
+| Manual verification | Manual | `scheduled-verify.yaml` runs every required check determined by the tree alone against the chosen ref (the manual-run row of ADR-0017 decision 8). It stops no merge and no promotion, and has no notification. Creating a Release tag needs its results |
 | Starting tree | Pull Requests targeting a line that touch its paths, and manual | `starting-tree.yaml` makes the starting tree and the trees of the stages that add a member env, and checks them. A Pull Request sees four of the stage trees, a manual run all of them. It is not required (*Starting tree*) |
 | Path to deploy branches | Pull Requests targeting a deploy branch | The per-target `deploy-gate-<env>.yaml` reports the source of the commit entering the deploy branch and the plan of the target env. `deploy-gate.yaml` holds the check common to all targets (`call-trivy-release-gate`) |
 | Supply-chain cooldown | Pull Request (judged by the gate) and weekly | Stops adoption of just-published versions with a window and collects expired bypasses |
@@ -27,7 +27,7 @@ and the check definitions by `.makefiles/`. This directory owns **only the trigg
 | Agent configuration report | Weekly and manual | `agent-config-scan.yaml` scans the agent and skill definitions and MCP declarations under `.claude/` and `.codex/`, and puts the findings in the job summary and an artifact. It gives the tool no write permission. It fails when it cannot fetch the rules and the scan cannot stand. It stops nothing |
 | Reader fuzzing | Weekly and manual | `go-fuzz-schedule.yaml` divides a 25-minute budget among the Go fuzz targets of the hand-written readers in `scripts/`, with up to 60 seconds per target by default. Manual dispatch accepts an optional duration of 1–999 seconds per target and rejects a duration that exceeds the total budget. Target enumeration and launch are owned by `scripts/lint/go-fuzz`, which fails when there are zero targets. It uploads failing inputs as an artifact and notifies the maintenance channel of failures. It stops nothing |
 | Knowledge graph publication | Push to the release_base deploy branch and to each line, and manual | `graphify.yaml` uploads the knowledge graph of the Terraform configuration (AST only; it uses no LLM API and no key) and its provenance (`provenance.json`) as an artifact (`graphify-<run attempt>`, retained 90 days). A later push does not cancel a running publication; publications run one at a time per branch, and a waiting one is replaced by that of a later trigger on the branch (push, manual run or re-run). It stops nothing and calls no gate. The publishing step points graphify's output at a file on the runner and writes to the log only a one-line failure and, when the graph holds absolute paths of the machine, the field names, counts and first positions without the values. Fetching it locally is `make graphify-fetch`. The workflow of the published branch decides the form of the artifact, so after a change to that form a published branch without the change (a deploy branch before the promotion, or another line) cannot be fetched from until the change reaches it and is published (a manual run does not help, because it uses the workflow of that branch) |
-| Architecture diagram publication | Manual | `portal.yaml` builds and checks the page of the architecture diagrams (ADR-0704). With `publish` it deploys the page to GitHub Pages, only from the commit of a published release and only on the first attempt; without it, it uploads the page as the artifact `portal-preview` (retained 14 days). It stops nothing and calls no gate. `make oidc-job-lint` fixes the whole shape of the workflow. The procedure is in section 7 of [`docs/setup/release.md`](../../docs/setup/release.md) <!-- sample:line --> |
+| Architecture diagram publication | Manual | `portal.yaml` builds and checks the page of the architecture diagrams (ADR-0033). With `publish` it deploys the page to GitHub Pages, only from the commit of a published release and only on the first attempt; without it, it uploads the page as the artifact `portal-preview` (retained 14 days). It stops nothing and calls no gate. `make oidc-job-lint` fixes the whole shape of the workflow. The procedure is in section 7 of [`docs/setup/release.md`](../../docs/setup/release.md) <!-- sample:line --> |
 | Upstream report | Weekly and manual | Writes to an issue versions newer than the declaration and drift between hand-copied lists and upstream. It stops nothing |
 | apply | Push to a deploy branch that has an env | Applies the identity root and the workload root of that env's account, in this order. It notifies failures and prepares a revert branch that undoes the failure |
 | Unlock | Dispatched manually by a human | Removes a state lock left beyond the apply job's timeout |
@@ -57,11 +57,11 @@ the `repo-settings/` row). Comparisons of values moved into `env:` or step / job
 
 ## Pull Request gate
 
-**The `ci-gate` of this repository only confirms that no check was removed from the declaration without permission, and finishes without reading the results of the checks** (the exception of ADR-0603 decision 18). The rest of this section describes the judgment of `make ci-verdict` and the gate of the tree after the removal. <!-- sample:line -->
+**The `ci-gate` of this repository only confirms that no check was removed from the declaration without permission, and finishes without reading the results of the checks** (the exception of ADR-0026 decision 18). The rest of this section describes the judgment of `make ci-verdict` and the gate of the tree after the removal. <!-- sample:line -->
 
 The checks of Pull Requests targeting a line (marker `# branch-set: gate`) are judged in one context by job `ci-gate` of `ci-gate.yaml`
-(ADR-0603 decisions 17 and 18). The line rulesets (`release`, `hotfix`) require
-`ci-gate`, and directly `promotion-compat` and `commitlint`, which the gate judges too (ADR-0603 decision 35). Which checks run on which paths is owned by [`checks.json`](../settings/checks.json) (key semantics are in
+(ADR-0026 decisions 17 and 18). The line rulesets (`release`, `hotfix`) require
+`ci-gate`, and directly `promotion-compat` and `commitlint`, which the gate judges too (ADR-0026 decision 35). Which checks run on which paths is owned by [`checks.json`](../settings/checks.json) (key semantics are in
 "checks.json" of [`.github/settings/README.md`](../settings/README.md)). The judgment is owned by `scripts/release/ci-gate` (`poll`).
 
 - **Only the declaration holds the conditions for running.** Each check's workflow, other than those a grouping workflow starts (next item), starts itself on `pull_request`. Its `types`, `branches`, and `paths`
@@ -109,16 +109,16 @@ The checks of Pull Requests targeting a line (marker `# branch-set: gate`) are j
   The judgment step counts as success only steps skipped because they were not selected, and fails when no step of a selected part exists. The gate
   reads only the conclusion of that run. The shape is checked by `make required-check-lint` and `make actions-cutoff-lint`
 - **A new head cancels the gate of the earlier head.** The `concurrency` of `ci-gate.yaml` is a fixed group with `cancel-in-progress: true`, and the gate of the new head
-  reports. If the gate's run cannot start, `ci-gate` is not reported and the merge stops (ADR-0603 decision 18)
+  reports. If the gate's run cannot start, `ci-gate` is not reported and the merge stops (ADR-0026 decision 18)
 - **After changing the base, push or reopen the Pull Request.** The checks do not trigger on `edited`, so a changed base does not start them, and the gate, which counts only runs
   created after the change, fails. This holds even when the base is changed back. A push or closing and reopening the Pull Request starts them. Editing only the title or the body reruns only the gate
-- **Only the gate triggers on `edited`.** The judgment depends on base, so it reruns when base is changed. Skipping title-only edits with a job `if:` would make `ci-gate` skipped (counted as success) and could overwrite a failed `ci-gate`, so it does not skip. Multiple `ci-gate` checks on the same SHA are accepted (ADR-0603's non-guarantees)
+- **Only the gate triggers on `edited`.** The judgment depends on base, so it reruns when base is changed. Skipping title-only edits with a job `if:` would make `ci-gate` skipped (counted as success) and could overwrite a failed `ci-gate`, so it does not skip. Multiple `ci-gate` checks on the same SHA are accepted (ADR-0026's non-guarantees)
 
 ### Line verification
 
 On each push to a line, the workflow of every check in `checks.json` whose `scope` is `tree`, whose `required` is `true`, and that has no
 `plan_env` or `select` starts itself against that commit's tree without path filtering. `line-gate.yaml` (marker `# branch-set: lines`) queries the `push` runs for that commit and that line created from 1 minute before its own run onward (the newest run per workflow file), and its only job
-`line-gate` (`make ci-line-poll`) reports in one context (ADR-0603 decisions 37 and 38). The declaration is read from the tree of the pushed
+`line-gate` (`make ci-line-poll`) reports in one context (ADR-0026 decisions 37 and 38). The declaration is read from the tree of the pushed
 commit.
 
 - It passes only when the run of every one of those checks is `success`. It fails on events other than push and on refs that are not lines
@@ -137,7 +137,7 @@ commit.
 
 The checks with `select` (those that inspect the tree after removal) do not run on a push to a line. The person who promotes starts
 `removal-gate.yaml` once on the tip of the line (`gh workflow run removal-gate.yaml --ref <line>`), and the run calls all of them without
-selecting. Its verdict job `removed-tree-gate` (`make ci-needs-judge`) waits for every call and requires their success (ADR-0603 decisions 37 and 38).
+selecting. Its verdict job `removed-tree-gate` (`make ci-needs-judge`) waits for every call and requires their success (ADR-0026 decisions 37 and 38).
 
 - It has no `inputs`. The definition that runs is that of the selected commit's tree, so the person who starts it cannot change what is checked
 - `removed-tree-gate` runs only on a manual trigger that selected a branch and is skipped on a Pull Request, so its name is not made required. `deploy-source-check-<env>` reads the run instead ("Path to deploy branches")
@@ -150,7 +150,7 @@ selecting. Its verdict job `removed-tree-gate` (`make ci-needs-judge`) waits for
 ### Manual verification
 
 `scheduled-verify.yaml` calls every required check determined by the tree alone, those with `select` included, against the ref chosen on manual dispatch
-(the manual-run row of ADR-0401 decision 8). The `make tag-*` targets that create a new tag dispatch it by this file name on `production`,
+(the manual-run row of ADR-0017 decision 8). The `make tag-*` targets that create a new tag dispatch it by this file name on `production`,
 record the results in the Release, and stop before the tag if a required result is missing ([`docs/setup/release.md`](../../docs/setup/release.md)). It has no judgment job (`line-gate`). This keeps the manual run's
 check-runs out of the `line-gate` context that promotion waits for. It has no notification: whoever dispatches it reads the result.
 `make required-check-lint` confirms that it triggers only on `workflow_dispatch` without `inputs`
@@ -214,14 +214,14 @@ Pull Request does not rerun the code checks; it waits for line verification's `l
 
 | workflow | job | What it reports |
 | --- | --- | --- |
-| `deploy-gate-<env>.yaml` | `deploy-source-check-<env>` | The source of the commit entering that target (ADR-0603 decision 31; the judgment's content is in "Apply job"). The egress permission admission in the same job (ADR-0603 decision 46) opens the target's tip tree and the head tree as data and does not execute their code |
+| `deploy-gate-<env>.yaml` | `deploy-source-check-<env>` | The source of the commit entering that target (ADR-0026 decision 31; the judgment's content is in "Apply job"). The egress permission admission in the same job (ADR-0026 decision 46) opens the target's tip tree and the head tree as data and does not execute their code |
 | `deploy-gate-admin.yaml` | `plan-admin-identity`, `plan-admin-workload` | The plan judgment of env `admin` ("Plan job") |
 | `deploy-gate-<env>.yaml` (`<env>` is `security`, `log-archive`, `dev`, `stg`, `prd`) | `plan-<env>-identity`, `plan-<env>-workload` | The plan judgment of member-account envs ("Plan job") |
 
 - **Target-dependent checks are placed in per-target workflows and trigger only on Pull Requests targeting that target.** Promotion carries the tip
   commit of one line to all targets side by side, so the promotion Pull Requests share the same head commit. Checks attach to commits, so
   if target-dependent judgments (tree match of the source check, that env's plan) were reported under the same name for all targets, another target's success or skip
-  would be indistinguishable from this target's failure and could satisfy the required check (the same reason as ADR-0603 decision 38). Skipping by looking at the target in a job `if:`
+  would be indistinguishable from this target's failure and could satisfy the required check (the same reason as ADR-0026 decision 38). Skipping by looking at the target in a job `if:`
   is not adopted either. A workflow for a different target does not trigger, so no check of that name attaches. That the triggers match exactly the targets that require them
   is checked by `make required-check-lint`; that a `pull_request` workflow holding a plan job is the `deploy-gate-<env>.yaml` of the credentials' env
   with the marker `deploy-env:<env>` is checked by `make oidc-job-lint`
@@ -231,16 +231,16 @@ Pull Request does not rerun the code checks; it waits for line verification's `l
   the declaration. The egress permission admission (`make promotion-egress-gate`) also runs with the base commit's code; the head tree is extracted from local git
   objects and only read as data, and that tree's Makefile, Go, and Terraform are not executed.
   The job definition itself is the Pull Request side's and can be rewritten. `deploy-gate-<env>.yaml` and
-  `scripts/repo/repo-settings/` are placed under code owners (ADR-0603's non-guarantees)
+  `scripts/repo/repo-settings/` are placed under code owners (ADR-0026's non-guarantees)
 - The judgment depends on base, so `deploy-gate-<env>.yaml` also triggers on `pull_request` `edited` (including base changes).
   For a Pull Request whose base was changed to a deploy branch with an env, the source check and plan for the new base's target run. That `types`
   includes `opened`, `synchronize`, `reopened`, `edited` is checked by `make required-check-lint`
 - **Admission code and the shape of the declarations it reads do not go in the same change.** Promotion admission reads the head tree with the target tip's code, so
   if a shape the admission code does not know (a kind of `ci.mk` entry point or a non-entry target, a field of the egress declaration, the names of workflow jobs, artifacts, or run-names,
   keys of the admission output, a make entry point called on the base commit) enters a line, promotions carrying that change stop at every target. First land only the admission code
-  change and promote it to every deploy branch that has an env, then add the shape (ADR-0603 decision 52). Exclusions that the registry-to-entry-point correspondence
+  change and promote it to every deploy branch that has an env, then add the shape (ADR-0026 decision 52). Exclusions that the registry-to-entry-point correspondence
   tests need during that time are removed in the change that adds the shape. A line Pull Request with the order reversed is failed by `promotion-compat.yaml`, which the line rulesets require directly,
-  when the code at a tip cannot read the shape (ADR-0603 decision 50). A shape that old code skips is not failed, so whoever adds it confirms that the first promotion is finished. This check builds the admission tool from `scripts` at the tip of each deploy branch (`refs/remotes/origin/<branch>`)
+  when the code at a tip cannot read the shape (ADR-0026 decision 50). A shape that old code skips is not failed, so whoever adds it confirms that the first promotion is finished. This check builds the admission tool from `scripts` at the tip of each deploy branch (`refs/remotes/origin/<branch>`)
   and has it read the merge tree. The `scope` in `checks.json` is `pr`, so line verification does not wait for it (decision 51)
 - `call-trivy-release-gate` calls `trivy-release-gate.yaml` unconditionally, because the trigger's `branches:` limits base
   to deploy branches
@@ -250,9 +250,9 @@ Pull Request does not rerun the code checks; it waits for line verification's `l
 A context that a ruleset directly requires **must be reported** before merge. GitHub does not read a check with no report
 as "not applicable"; it keeps waiting — the Pull Request never becomes mergeable. Therefore the `pull_request` of the workflow that reports that context
 has no `paths:`, and `branches:` is limited to a list generated from `branches.json`, either with the marker `# branch-set: <set>`
-or between the check-triggers markers (ADR-0603 decision 16). `line-gate` reports on push.
+or between the check-triggers markers (ADR-0026 decision 16). `line-gate` reports on push.
 
-`make required-check-lint` takes the `rulesets/` declarations, `checks.json`, and `branches.json` as input and checks the following (ADR-0603 decisions 19 and 20; the full rules
+`make required-check-lint` takes the `rulesets/` declarations, `checks.json`, and `branches.json` as input and checks the following (ADR-0026 decisions 19 and 20; the full rules
 are in the `required-check-lint/` row of [`scripts/README.md`](../../scripts/README.md)).
 
 - Exactly one job reports each directly required context; it does not call a reusable workflow and has no `name:` or `strategy:`;
@@ -299,7 +299,7 @@ are in the `required-check-lint/` row of [`scripts/README.md`](../../scripts/REA
 
 The workflows named by `checks.json`, except those a grouping workflow starts, start themselves on `pull_request` and, if line verification waits for them, on a push to a line. They are also called via `workflow_call` from `scheduled-verify.yaml` and `<x>-schedule.yaml`,
 and the checks a grouping workflow starts are called from `removal-gate.yaml` or `plan-gate.yaml`. Whether to run is decided by the trigger generated from the declaration or by the caller;
-the workflow does not skip on its own conditions (ADR-0603 decisions 16, 17, and 19).
+the workflow does not skip on its own conditions (ADR-0026 decisions 16, 17, and 19).
 
 - **Their `pull_request` trigger, and their `push` trigger if line verification waits for them, are only the generated ones.** The workflow of a check that starts itself places these only between the check-triggers markers ("Pull Request gate").
   The checks a grouping workflow starts trigger on neither, and `removal-gate.yaml` has the generated `workflow_dispatch` in place of `push`.
@@ -312,7 +312,7 @@ the workflow does not skip on its own conditions (ADR-0603 decisions 16, 17, and
   inspected (such as conditions inside the shell of `run:`), are owned by the `required-check-lint/` row of [scripts/README.md](../../scripts/README.md)
 - **In a check, only the job `comment` writes to the Pull Request.** The jobs that run the check execute code fetched from outside, so their token has no `pull-requests: write`. The check job hands over
   the status and the title as job outputs and the body as an artifact, and `comment` waits for every other job, downloads the body, and calls `upsert-pr-comment`. It inspects nothing, so it is the one job that skips
-  on its own condition (it runs only on a Pull Request, and in most checks only when there is something to write; "Result comments") and the one job with `continue-on-error` (ADR-0603 decision 17). `make required-check-lint` holds it to that shape; a job of that name with any other step is an ordinary check job.
+  on its own condition (it runs only on a Pull Request, and in most checks only when there is something to write; "Result comments") and the one job with `continue-on-error` (ADR-0026 decision 17). `make required-check-lint` holds it to that shape; a job of that name with any other step is an ordinary check job.
   A workflow that calls the check still grants `pull-requests: write`, because GitHub does not let a called job exceed its caller; the check jobs do not receive it.
   If the download itself fails, the comment reads as cut off although the check finished; the verdict of the check is unchanged.
   On a Pull Request from a fork the token is read-only, so no comment appears and the verdict is unchanged
@@ -346,7 +346,7 @@ The shape is checked by `make required-check-lint`.
 ### Dependency on infra-code detection
 
 A job that runs `terraform` with AWS credentials depends on the success of infra-code detection
-(ADR-0601 decision 9, ADR-0103). `needs:` cannot cross workflows, so a job that runs `make infra-code-gate` is placed inside the workflow
+(ADR-0024 decision 9, ADR-0004). `needs:` cannot cross workflows, so a job that runs `make infra-code-gate` is placed inside the workflow
 holding that job, and the job depends on it via `needs:`. The exception is a job in a workflow that triggers only on `workflow_call`.
 A called workflow does not start until the caller's job starts, so it suffices that the caller's job has in `needs:` the
 detection job in the caller's workflow and, if it has an `if:`, places `needs.<detection-id>.result == 'success'` as one term of its top-level conjunction (`&&`).
@@ -361,7 +361,7 @@ and that those `paths` cover every input the detection reads is confirmed by `ma
 
 ### Plan job
 
-The plan job assumes the plan role via OIDC under environment `admin-plan` (ADR-0602 decision 14) and plans the management account's
+The plan job assumes the plan role via OIDC under environment `admin-plan` (ADR-0025 decision 14) and plans the management account's
 identity root and workload root. There are two placements.
 
 | job | Trigger | Judgment |
@@ -381,7 +381,7 @@ Line verification does not wait for plan ("Line verification").
   checks out the Pull Request's base commit and runs `make ci-needs-judge`. The plan rows are in the body job's log and
   not in the judgment job's log (the `CHECK` of `make pr-plan` is the body job's name). The shape is checked by `make required-check-lint`
 
-- **The identity root plan also judges the order of closing bootstrap (ADR-0604 decision 6).** Stage `ci-bootstrap-close` reads
+- **The identity root plan also judges the order of closing bootstrap (ADR-0027 decision 6).** Stage `ci-bootstrap-close` reads
   the `removed` blocks of the management account's identity root in the checked-out tree. A member plan, if there is a `removed` block releasing that env,
   is required to have no changes and to hold the resources of the imported module. The management account's plan requires that the member plans of the
   released envs be counted by the gate. Whether a Pull Request closing bootstrap can be merged into the release line is decided by
@@ -389,7 +389,7 @@ Line verification does not wait for plan ("Line verification").
 
 - **The full plan text is not written to public logs.** The full text goes to the plan output Bucket, and the log and job summary
   show only the exit code, counts, object key, SHA-256, version ID, and, among values derived from the full text, those matching the permitted grammar
-  (`scripts/lib/publicdiag`) (ADR-0602 decision 13, `.makefiles/terraform/operation/ci.mk`).
+  (`scripts/lib/publicdiag`) (ADR-0025 decision 13, `.makefiles/terraform/operation/ci.mk`).
   These are failure diagnostics (AWS service, operation, error code, denied Action, file and line of a condition failure), addresses of changing
   resources, and rule IDs and counts of Policy violations; the violation messages go to the full text. The full text holds, in order,
   the `-json` streams of init, plan, and apply, and the human-readable plan diff (`terraform show`). The evaluation of the CI role's policy
@@ -401,7 +401,7 @@ Line verification does not wait for plan ("Line verification").
   wired, run it with an IAM user that only reads CloudTrail, and do not run it with root credentials
   ("Pulling denials from CloudTrail" in `docs/setup/bootstrap.md`)
 - **The full text is read by the version ID in the log, and its SHA-256 is verified.** The plan role can write to any key under `pr/*` and `branch/*`,
-  so the latest version read without specifying a version may have been written by another run (ADR-0602's non-guarantees).
+  so the latest version read without specifying a version may have been written by another run (ADR-0025's non-guarantees).
   After `aws s3api get-object --bucket <Bucket> --key <key> --version-id <version-id> plan.txt`,
   confirm that `openssl dgst -sha256 -binary plan.txt | base64` matches the sha256 in the log. The full text is encrypted with the state key,
   and the reading principal needs decryption under the Key Policy. The Key Policy allows decryption only to the CI role, so
@@ -409,19 +409,19 @@ Line verification does not wait for plan ("Line verification").
 - **The AWS account ID is placed in secret `AWS_ACCOUNT_ID` of environment `admin-plan`.** The declaration
   (`environments.json`) holds no secrets, so an administrator places it. Without it, the refusal step fails
 - **Pull Requests from forks and Dependabot fail in a step before credentials are obtained.** They are not skipped
-  (ADR-0602 decision 14). Pull Requests from the Copilot coding agent run only when a human approves the workflow run.
+  (ADR-0025 decision 14). Pull Requests from the Copilot coding agent run only when a human approves the workflow run.
   Do not enable repository settings that skip this approval (no check reconciles the setting)
 - **After assuming the plan role and before planning, it confirms that assuming the apply-family roles is denied.**
   `make ci-assume-denied` uses the same job's OIDC token to assume every other role of the kinds triggered by `pull_request`
   (`DeniedRoles` in `scripts/lib/cientry` derives them from the registry), and
   fails unless all of them are STS `AccessDenied`. It also checks the three ops-migrate roles (ops-plan, ops-apply, ops-verify).
-  While identity roots outside log-archive are declared at stage 1 (`ops_ledger_key_lookup = false`; deployment-identity/ADR-0201 decision 24),
+  While identity roots outside log-archive are declared at stage 1 (`ops_ledger_key_lookup = false`; deployment-identity/ADR-0005 decision 24),
   an account without the role can exist, so `AssumeDeniedFrom` in the registry excludes it from this check (consistency with the stage is
   checked by the tests of `lib/cientry`). It holds no credentials. This step of the plan job cannot be skipped, and
   if it is missing, `make oidc-job-lint` fails. Failed assumes are recorded in CloudTrail per run (session names start with `gha-denied-`)
 - **A plan targeting the release line is a diff against the management account's current state.** What is applied to the management account is
   the tree of deploy branch `admin`, so changes merged into the release line but not yet promoted to `admin` also appear in the diff
-  (ADR-0603 decision 13). That diff can be larger than the change the release line Pull Request adds
+  (ADR-0026 decision 13). That diff can be larger than the change the release line Pull Request adds
 - The job's shape (environment, role taken, trigger, refusal step, denial confirmation, terraform path, what may be placed in `run:` and `env:`) is
   checked by `make oidc-job-lint`. The body of the refusal step is shell and cannot be selected by its text; code owner review owns it
 - **A workflow holding a plan job triggers only on `workflow_call`, or only on `pull_request` of `deploy-gate-<env>.yaml`.**
@@ -434,7 +434,7 @@ Line verification does not wait for plan ("Line verification").
 ### Apply job
 
 `apply-admin-identity` and `apply-admin-workload` of `terraform-apply.yaml` trigger on a push to deploy branch
-`admin` of the management account (env `admin`), assume a role via OIDC (ADR-0602 decision 14), and apply the management account's roots.
+`admin` of the management account (env `admin`), assume a role via OIDC (ADR-0025 decision 14), and apply the management account's roots.
 `apply-admin-identity` takes the apply-identity role under environment `admin-apply-identity` and applies the identity root;
 `apply-admin-workload` takes the apply role under environment `admin-apply` and applies the workload root. They are not path-filtered.
 Member-account roots are applied in the same shape by `apply-<env>-identity` and `apply-<env>-workload` of the per-env `terraform-apply-<env>.yaml`,
@@ -444,7 +444,7 @@ mapped to envs by `branches.json` (`security` and `log-archive` are the same as 
 `on.push.branches` is generated from `branches.json` by `make repo-settings-apply`, and `make repo-settings-check`
 fails on drift ("branches.json" in [`.github/settings/README.md`](../settings/README.md)).
 
-- **Only `admin` applies to the management account** (ADR-0601 decision 4). The release line (`release/*`) and
+- **Only `admin` applies to the management account** (ADR-0024 decision 4). The release line (`release/*`) and
   the hotfix line (`hotfix/*`) are lines that collect changes, and their pushes do not trigger apply. If multiple
   branches apply to one state, a push from a lagging branch re-applies an old configuration. The deployment branch policy of environments `admin-apply-identity`
   and `admin-apply` allows only `admin`
@@ -452,7 +452,7 @@ fails on drift ("branches.json" in [`.github/settings/README.md`](../settings/RE
   runs apply. On Pull Requests targeting `admin`, the source check and plan of `deploy-gate-admin.yaml` run. `admin` advances only by
   Pull Request merges (ruleset)
 - **Which commits may enter `admin` is determined by reachability, not by branch name.** `deploy-source-check-admin` (`deploy-gate-admin.yaml`), required by the `admin` ruleset,
-  passes only Pull Requests that satisfy all of the following (ADR-0603 decision 31). It does not look at the head branch name — a branch matching a protection pattern
+  passes only Pull Requests that satisfy all of the following (ADR-0026 decision 31). It does not look at the head branch name — a branch matching a protection pattern
   can be created with write permission, but only administrators can change the default branch
   - The default branch is one of the `from` lines of `admin` (`release/`) and is not a deploy branch itself
   - The head commit is an ancestor of `origin/<default-branch>`
@@ -460,12 +460,12 @@ fails on drift ("branches.json" in [`.github/settings/README.md`](../settings/RE
 
   As a result, the `admin` tree always matches the tree of a commit reviewed on the release line. Feature branches and
   the hotfix line cannot enter `admin`
-- **Promotions to `admin` are admitted one at a time (ADR-0603 decisions 40-42).** After the source check, the same job judges admission with `make promotion-lock-gate`.
+- **Promotions to `admin` are admitted one at a time (ADR-0026 decisions 40-42).** After the source check, the same job judges admission with `make promotion-lock-gate`.
   It passes only when the trigger's base is the current tip of `admin`, the latest attempt of the apply for that tip succeeded for both identity and workload
   (or the owner approved recovery), and the Pull Request is the only open Pull Request targeting `admin`. The evaluated tuple is kept in the job's
   outputs and an artifact (`promotion-lock-<attempt>`), and the plan job starts after this job succeeds. A merge into `admin`
   is performed only when `make promotion-lock-merge-check PR=<number> HEAD=<SHA>`, run just before the merge, returns 0
-- **Promotion to `production` is admitted after the preceding apply succeeds (ADR-0603 decisions 43-45).** After the source check, `deploy-source-check-prd`
+- **Promotion to `production` is admitted after the preceding apply succeeds (ADR-0026 decisions 43-45).** After the source check, `deploy-source-check-prd`
   judges admission with `make promotion-order-gate`. It passes only when the tip of one of the predecessors named by `after` in `branches.json` (`develop`,
   `staging`) is a merge commit with the same tree that has this head as its second parent, and in the latest
   attempt of the apply for the push to that tip, the identity and workload applies succeeded. It does not add required contexts. The merge is performed only when
@@ -473,14 +473,14 @@ fails on drift ("branches.json" in [`.github/settings/README.md`](../settings/RE
 - **Promotion carries only commits whose line verification, and removal verification where the tree holds it, succeeded.** The `admin` ruleset requires `deploy-source-check-admin`, plan, and
   `line-gate`,
   and does not require `ci-gate`. A promotion Pull Request does not rerun the code checks;
-  it waits for the head commit's `line-gate` ("Line verification"), and where the tree holds the removal verification, `deploy-source-check-<env>` fails until that succeeds too (ADR-0601 decision 10)
-- **The success of both verifications is verified by run, not by name (ADR-0603 decisions 31 and 38).** Required checks are matched only by name and reporting app,
+  it waits for the head commit's `line-gate` ("Line verification"), and where the tree holds the removal verification, `deploy-source-check-<env>` fails until that succeeds too (ADR-0024 decision 10)
+- **The success of both verifications is verified by run, not by name (ADR-0026 decisions 31 and 38).** Required checks are matched only by name and reporting app,
   and can be satisfied by a `pull_request` workflow in the head tree running a job of the same name. `deploy-source-check-<env>`,
   in addition to the three above, confirms that the head commit has a run of the line verification (the workflow file that the head's tree holds) triggered by a push to the default branch, that its latest
   attempt succeeded, and that job `line-gate` of that attempt succeeded, using the trigger event, branch,
   workflow file, and attempt and job conclusions that GitHub attaches to the run. After reading the job results it re-reads the run, and if the attempt, status, or conclusion
   changed (a rerun started), it does not count as success. It requires a manually started `removal-gate.yaml` run and its job `removed-tree-gate` in the same way when the head's tree holds the removal verification. A run missing record fields is an unreadable error even if other runs succeeded
-- **Promotion merge procedure (ADR-0603 decision 31).** For every deploy branch, do the following in order. The job definition is the head tree's, so
+- **Promotion merge procedure (ADR-0026 decision 31).** For every deploy branch, do the following in order. The job definition is the head tree's, so
   re-take the same verification locally and pin the merge to the verified head
   1. After `git fetch origin`, run `make promotion-source-check PR=<number> HEAD=<SHA>` and proceed only on 0. On success it
      prints the merge command last
@@ -490,15 +490,15 @@ fails on drift ("branches.json" in [`.github/settings/README.md`](../settings/RE
      required contexts, the workflow files that report them) are derived by reading, from git objects, the tree of the merge commit's first parent (the target's tip before the merge),
      not the working tree — the working tree may be the promoted, not-yet-trusted tree. If a workflow other than the expected one reported a
      check with a required name, it notifies and stops the next promotion
-- **Every deploy branch has an env (ADR-0603 decision 36).** The source check is imposed by the rulesets of deploy branches that have an env,
+- **Every deploy branch has an env (ADR-0026 decision 36).** The source check is imposed by the rulesets of deploy branches that have an env,
   so `make repo-settings-check` fails on a deploy branch without an env
 - **To stop, do not merge the Pull Request targeting `admin`.** Subsequent applies occur only on merges into `admin`
-  (ADR-0601 decision 19). Do not move the default branch
+  (ADR-0024 decision 19). Do not move the default branch
 - **Promotions are approved when opened and merged immediately when green.** This is the same for every deploy branch. When CI is green and the plan rows and
-  the list of changing resources match the expectations in the body, merge immediately. Stopping before merge happens only in the cases of ADR-0601 decision 10.
+  the list of changing resources match the expectations in the body, merge immediately. Stopping before merge happens only in the cases of ADR-0024 decision 10.
   Merges into the release line are not stopped. Merging during the CI of a promotion Pull Request only advances the head and
-  reruns that CI; no unverified tree enters (`deploy-source-check-<env>`, ADR-0603 decision 31). A merge into the release line
-  does not reach the real environment until the next promotion, and an apply failure is fixed by a subsequent apply (ADR-0601 decision 19), so do not wait for the apply
+  reruns that CI; no unverified tree enters (`deploy-source-check-<env>`, ADR-0026 decision 31). A merge into the release line
+  does not reach the real environment until the next promotion, and an apply failure is fixed by a subsequent apply (ADR-0024 decision 19), so do not wait for the apply
   to finish either
 - **During a hotfix, no deploy branch can be promoted to.** When `scripts/release/release` moves the default branch to `hotfix/*`,
   the default branch is not a `from` line, so `deploy-source-check-<env>` fails. After closing the hotfix, an administrator
@@ -510,7 +510,7 @@ fails on drift ("branches.json" in [`.github/settings/README.md`](../settings/RE
 - **The Pull Request's plan is not carried over.** The job re-plans with the pushed commit, applies Policy to that plan
   (for the identity root, `plan.stateful_protection`, `plan.kms_key_policy`, `plan.resource_policy_exclusive`, `plan.s3_bucket_namespace`,
   `plan.state_backend_write_deny`, `plan.state_backend_bucket`; for the workload root, what `POLICY_NAMESPACES_<ENV>_WORKLOAD` in `ci.mk` lists per root. `plan.stateful_protection` and `plan.s3_bucket_namespace` apply to every root. Why other Policies do not apply to the actual plan of the workload root is in the
-  non-guarantees of `usecases/ops-notification/README.md`), and applies only a plan that passed (ADR-0601 decision 6, ADR-0604 decision 11,
+  non-guarantees of `usecases/ops-notification/README.md`), and applies only a plan that passed (ADR-0024 decision 6, ADR-0027 decision 11,
   `CI_APPLY` in `.makefiles/terraform/operation/ci.mk`). The plan takes the lock. A plan with no changes is also applied
 - **Old commits are not applied.** A rerun uses the original run's commit and payload, so the job `if:` does not stop old
   runs. A step before credentials are obtained (`refuse-stale`) re-fetches the tip commit of the triggering branch with
@@ -524,7 +524,7 @@ fails on drift ("branches.json" in [`.github/settings/README.md`](../settings/RE
   the object holding the full text, and diagnostic rows matching the permitted grammar; the job summary shows only counts, apply success or failure,
   the same key, SHA-256, version ID, and diagnostic rows (same as the plan job; the job summary is written on the failure path too). The full apply text is placed, for the identity root, under
   `apply/` in the same Bucket as the full plan text by the apply-identity role, and for the workload root, in the apply output Bucket by the apply role
-  (ADR-0602 decision 13). After the Bucket name and key are obtained, a failure anywhere in plan, Policy, or apply
+  (ADR-0025 decision 13). After the Bucket name and key are obtained, a failure anywhere in plan, Policy, or apply
   places the full text before failing. apply is sent SIGINT after a time shorter than the job's `timeout-minutes`
   (`applyTimeout` of `scripts/aws/tf-local`), and if terraform stops on it, the full text is placed before failing.
   When stopped by job cancel or reaching `timeout-minutes`, and when writing to the storage fails, the full text cannot be placed
@@ -545,11 +545,11 @@ fails on drift ("branches.json" in [`.github/settings/README.md`](../settings/RE
     includes its `result == 'success'`. The identity root's apply writes the apply role's permissions and permissions boundary,
     and the workload root's apply uses them, so they are applied in order within the same run
 - **Per root, place one each of plan, apply, unlock, and lock-hold jobs.** Roots are limited to `env/<env>/identity/` (identity root) and
-  `env/<env>/` (workload root) (ADR-0604 decision 5), and each needs one or more plan jobs triggered by Pull Requests and
-  exactly one apply job, one unlock job, and one lock-hold job. A state reimport job (ADR-0602 decision 13)
+  `env/<env>/` (workload root) (ADR-0027 decision 5), and each needs one or more plan jobs triggered by Pull Requests and
+  exactly one apply job, one unlock job, and one lock-hold job. A state reimport job (ADR-0025 decision 13)
   is placed at most once, only in roots that have a type to reimport. The make entry point is `ci-<kind>-<env>-<root>`
   (kind is a kind in the registry of `scripts/lib/cientry`; `<root>` is `identity` or `workload`). A change that adds a root adds those jobs in the same change.
-  Placement and missing or extra jobs are failed by `make oidc-job-lint`, and the usecases a root calls and the backend configuration (key is the value of ADR-0604 decision 7, using a
+  Placement and missing or extra jobs are failed by `make oidc-job-lint`, and the usecases a root calls and the backend configuration (key is the value of ADR-0027 decision 7, using a
   lock file) are failed by `make root-check`
 - **Per env, exactly one each of the apply workflow, the unlock workflow, and the lock-hold workflow is placed.** If one workflow held applies for multiple envs,
   `on.push.branches` could not be fixed to one deploy branch (`make repo-settings-check`). The apply jobs of the same env's
@@ -581,7 +581,7 @@ Not guaranteed:
   revert judgment detects it as a mismatch between the trees of `admin`'s tip and its second parent and does not prepare a revert. The reconciliation just before the merge
   (`make promotion-lock-merge-check`) looks only up to the admission tuple (the Pull Request's head, the tip of `admin`, the apply attempt), and
   does not look at the tip of the default branch or the tree of the completed merge. It also does not see merges that do not call the reconciliation (the GitHub UI, etc.) or interruptions between the reconciliation and the
-  completion of the merge (ADR-0603 decision 40 and its guarantee scope)
+  completion of the merge (ADR-0026 decision 40 and its guarantee scope)
 
 ### Unlock job
 
@@ -593,13 +593,13 @@ identity root (`identity/terraform.tfstate.tflock`). `unlock-admin-workload` ass
 environment `admin-unlock` and removes the workload root's lock file (`workload/terraform.tfstate.tflock`).
 One dispatch looks at both roots and does nothing for a root with no lock. When an apply job stops on timeout, cancel, or
 runner failure, the lock file remains and later applies fail to acquire the lock. Once the write denial
-(ADR-0604 decision 9) is in place and the bootstrap temporary IAM user's exception is removed, the only IAM principals that can write to the state Bucket are the CI roles, so a human removes it with this job.
+(ADR-0027 decision 9) is in place and the bootstrap temporary IAM user's exception is removed, the only IAM principals that can write to the state Bucket are the CI roles, so a human removes it with this job.
 
 - **The unlock-identity and unlock roles can only remove the lock file of their respective roots.** All they hold is listing the state Bucket with the prefix limited to the lock file's
   key, and reading and deleting the lock file. Decryption is allowed by the state key's Key Policy only for
   the same lock file object. They do not hold `s3:PutObject` or `s3:DeleteObjectVersion`
-  (deployment-identity/ADR-0201 decisions 9 and 11). The environments are separate from the apply environments and allow only deploy branch
-  `admin` (ADR-0602 decisions 13-14)
+  (deployment-identity/ADR-0005 decisions 9 and 11). The environments are separate from the apply environments and allow only deploy branch
+  `admin` (ADR-0025 decisions 13-14)
 - **It does not join the apply concurrency group.** This workflow has its own group with `cancel-in-progress: false`.
   It neither makes apply runs wait nor cancels them, and unlock runs are serialized among themselves. Safety against apply is
   provided by the following three
@@ -623,10 +623,10 @@ runner failure, the lock file remains and later applies fail to acquire the lock
   operation with no kind), so in the workload root (the root holding the VPC BPA reimport entry point) it also deletes those two.
   The reimport jobs of the management account's identity root and of the security workload root take the lock with `terraform untaint` (`Operation` is `untaint`), so in those roots
   it deletes that too. In member-account identity roots it deletes only `OperationTypePlan` and `OperationTypeApply`. A lock whose `Who` does not start with `runner@`, and a lock whose `Operation`
-  is not in this per-root set, fail even when old, printing the ID and so on (ADR-0604 decision 8). The lock of a human's local apply
+  is not in this per-root set, fail even when old, printing the ID and so on (ADR-0027 decision 8). The lock of a human's local apply
   is removed with `terraform force-unlock` by the person who ran that apply
 - **It deletes without specifying a version.** Under versioning this becomes a delete marker, and the deleted lock's version remains for the lifecycle days
-  (state-backend/ADR-0103). The log shows the deleted lock's version ID and the delete marker's version ID, so
+  (state-backend/ADR-0005). The log shows the deleted lock's version ID and the delete marker's version ID, so
   the version can be traced from the run's log. A lock without a version ID (outside versioning) is not deleted, and it fails
 - **It does not call terraform.** `terraform force-unlock` requires init and reads the lock ID from the lock file, so
   the ID check becomes self-referential and the delete carries no condition
@@ -658,7 +658,7 @@ Not guaranteed:
   values written by the lock's writer, and a lock with the same `Operation` taken outside those jobs by a user starting with `runner@` is also deleted once it exceeds the threshold
 - **That an unreadable lock file is removed.** A lock file whose content cannot be read as a Terraform lock, and a
   lock file without a version ID, are not deleted, and it fails. After the temporary IAM user's writes are denied,
-  the repository has no procedure to remove them (ADR-0602 decision 9)
+  the repository has no procedure to remove them (ADR-0025 decision 9)
 - **That the people who can dispatch it are restricted.** Anyone with write permission can dispatch it. No environment reviewer is placed —
   so that it can be removed during an incident even when only one person is available. What executes is only the workflow and
   code at `admin`'s tip, and what it can do is limited to deleting one lock file that exceeds the threshold
@@ -673,7 +673,7 @@ take the same environment and role as each root's apply job (for the identity ro
 `admin-apply` and apply), take a lock on the state of the management account's roots, and leave it without releasing it. One dispatch leaves a lock on both roots,
 so applies of both roots stop until the lock is removed after the threshold. The unlock role's permissions (listing, reading, and deleting the lock file, and decrypting it)
 are not used until an incident that leaves a lock occurs, so at bootstrap stage 5 the lock this job leaves is removed with `Terraform Unlock`,
-evaluating them once for real before an incident (ADR-0604 decision 8). Cancelling an apply run in the Actions UI leaves no lock —
+evaluating them once for real before an incident (ADR-0027 decision 8). Cancelling an apply run in the Actions UI leaves no lock —
 terraform releases the lock on the cancellation signal (SIGINT, SIGTERM) before stopping.
 
 - **The lock is taken by terraform itself.** `CI_HOLD` (`.makefiles/terraform/operation/ci.mk`), after init, confirms that there is no
@@ -726,14 +726,14 @@ Not guaranteed:
 
 `reimport-<env>-workload` of `terraform-reimport.yaml` (`admin`) and `terraform-reimport-<env>.yaml` is dispatched by a human via `workflow_dispatch`,
 takes the same environment (`<env>-apply`) and role (apply) as that env's workload root apply job, and, without changing AWS resources, reimports into the state a resource
-that the provider tainted even though apply finished as declared on the AWS side (ADR-0602 decision 13).
+that the provider tainted even though apply finished as declared on the AWS side (ADR-0025 decision 13).
 The target type is VPC Block Public Access. The cause and the conditions for withdrawal are owned by the failure mode table in `usecases/account-baseline/README.md`, and
 the procedure from dispatch to rerunning apply by `docs/setup/account-baseline.md` 3.3.
 
 - **It does not take the target region as input.** `CI_REIMPORT` (`.makefiles/terraform/operation/ci.mk`), after init, derives the tainted VPC Block Public Access
   instances from the state via `terraform show -json` (`ci-reimport-targets`) and handles only those regions. If there is no taint,
   it does not read each region's VPC Block Public Access settings, does not change the state, and succeeds (credential confirmation, reading the state Bucket and key,
-  init, and reading the state do run). The only trigger is manual dispatch with no inputs (ADR-0602 decision 14)
+  init, and reading the state do run). The only trigger is manual dispatch with no inputs (ADR-0025 decision 14)
 - **Before changing the state, it confirms that the AWS side is as declared.** For each region it reads `ec2 describe-vpc-block-public-access-options`
   and confirms that the mode is the declared one (`block-bidirectional`) and the state is `update-complete` (`ci-reimport-check`). If even one
   differs, it fails without touching the state. Wait for propagation and dispatch again
@@ -751,7 +751,7 @@ the procedure from dispatch to rerunning apply by `docs/setup/account-baseline.m
   `strategy` (matrix) is placed on the job. One dispatch rewrites the state of only one root in one job. It is not placed in the unlock workflow
   either (`make oidc-job-lint`)
 - **The stderr of terraform and aws is not written to public logs.** terraform's stderr is placed only in the full text inside the runner, and aws failures
-  show only fields matching the permitted grammar. Reconciliation failures show only the names of differing fields, not values (ADR-0602 decision 13)
+  show only fields matching the permitted grammar. Reconciliation failures show only the names of differing fields, not values (ADR-0025 decision 13)
 - **Dispatch from `<env>`'s deploy branch** (`gh workflow run terraform-reimport-<env>.yaml --ref <branch>`; for `admin`,
   `terraform-reimport.yaml --ref admin`). Refusal of old commits (`refuse-stale`) and the dependency on detection (`reimport-infra-code-gate`) are
   the same as the apply job. It does not depend on the order, layer, or root checks — because it does not apply
@@ -771,7 +771,7 @@ Not guaranteed:
   in the apply diagnostics
 
 In the security workload root, `reimport-security-workload` also removes the taint of the organization trail, which CI's apply leaves when it fails in the read right after
-creation (ADR-0602 decision 13). The target is only the address `security_tooling.trail` that `trail_recovery` of `conftest/plan/decl.json` makes a target, and the cause, the
+creation (ADR-0025 decision 13). The target is only the address `security_tooling.trail` that `trail_recovery` of `conftest/plan/decl.json` makes a target, and the cause, the
 procedure and the conditions for withdrawal are owned by the failure table in `usecases/security-tooling/README.md`. The rules above apply, with these differences.
 
 - **One dispatch handles only one of the two.** If the trail is tainted, the run handles only the trail and ends, and the log says how many regions of VPC Block Public Access remain.
@@ -787,7 +787,7 @@ procedure and the conditions for withdrawal are owned by the failure table in `u
 `reimport-admin-identity` of `terraform-reimport-admin-identity.yaml` for the management account's identity root runs the same entry point stage
 (`CI_REIMPORT`) with the same environment (`admin-apply-identity`) and role (apply-identity) as the identity root's apply job, and,
 without changing AWS resources, removes, among taints left by a CI apply that failed after creation, the taints of addresses declared as recovery targets
-(ADR-0602 decision 13). The targets are the permission sets in `identity_recovery` of `conftest/plan/decl.json` and the state keys of members under bootstrap derived from the
+(ADR-0025 decision 13). The targets are the permission sets in `identity_recovery` of `conftest/plan/decl.json` and the state keys of members under bootstrap derived from the
 `admin-identity` prefix of `state_backend.instances`; the cause and the conditions for withdrawal are owned by the failure mode tables in
 `usecases/organization-baseline/README.md` and `usecases/state-backend/README.md`, and the procedure by
 `docs/setup/organization-baseline.md` 3.3 and `docs/setup/member-bootstrap.md` 3.2. Of the rules above, taking no input,
@@ -817,35 +817,35 @@ Not guaranteed:
 
 `drift-admin-identity` and `drift-admin-workload` of `terraform-drift.yaml` trigger on the daily schedule and on `workflow_dispatch` with no
 inputs, take the plan role under environment `admin-plan`, plan the management account's identity root and
-workload root, and detect drift (ADR-0601 decision 12). Detection is a notification; it neither applies nor auto-remediates (decisions 13 and 14 of the same).
+workload root, and detect drift (ADR-0024 decision 12). Detection is a notification; it neither applies nor auto-remediates (decisions 13 and 14 of the same).
 Member-account roots are looked at in the same shape by `drift-target-<env>`, `drift-infra-code-gate-<env>`, `drift-<env>-identity`, and
 `drift-<env>-workload` of the same workflow, under environment `<env>-plan`.
 It has no new role or environment — the plan role's trust condition limits jobs by environment name and does not look at event or ref
-(ADR-0602 decision 14).
+(ADR-0025 decision 14).
 
 - **The tree planned is the tip commit of deploy branch `admin`.** What is applied to AWS is the deploy branch's tree, so
   planning the tree of the default branch where the schedule runs would always show unpromoted changes in the diff, indistinguishable from drift.
   `drift-target-admin`, which holds no credentials, fetches the tip commit from git with `make ci-target-drift` (the branch name is derived from
   `branches.json`), and the detection job `drift-infra-code-gate-admin` and the drift jobs check out that commit
-  (satisfying ADR-0601 decision 9 with the same commit). Manual dispatch is also done from the default branch, and the tree planned is the tip of the deploy branch,
+  (satisfying ADR-0024 decision 9 with the same commit). Manual dispatch is also done from the default branch, and the tree planned is the tip of the deploy branch,
   not the dispatched ref
 - **Roots before promotion are not judged.** Promotion is looked at per root. For each drift entry point in the default branch's tree,
   `drift-target-admin` outputs to `promoted-<env>-<root>` whether the deploy branch tree's `ci.mk` has the same entry point, and the drift job of a root that does not have it (between the merge
   of the change adding the entry point and its promotion) does not run. The report judges on the set excluding roots before promotion, and
   writes the count of roots before promotion to the job summary. Only in a pass where no promoted root exists does it leave the issue unchanged and send no notification.
   Failures of the tree job and the detection job are failures regardless of promotion
-- **An env being brought up does not stop the judgment of the other envs.** For an env marked `bringing_up` in `branches.json` (ADR-0603 decision 50),
+- **An env being brought up does not stop the judgment of the other envs.** For an env marked `bringing_up` in `branches.json` (ADR-0026 decision 50),
   when the complete list of branches on origin does not hold the deploy branch, `drift-target-<env>` outputs the commit it checked out and marks every root as before promotion.
   The deploy branch of an env without the mark (the management account's env cannot carry it) is a failure when it is missing, because a deleted branch
   and one not created yet cannot be told apart. While the mark remains, the deletion of a created branch is also read as before creation:
   drift found in that env leaves the judged set, and when at least one other root is judged and all of them are clean, an open drift issue is treated as resolved and closes after the `notify-drift` job succeeds
-- **The judgment is based on one `terraform plan -detailed-exitcode` and two fields of the plan JSON** (ADR-0501 decision 4).
+- **The judgment is based on one `terraform plan -detailed-exitcode` and two fields of the plan JSON** (ADR-0019 decision 4).
   If `resource_changes` (difference from the declaration) has even one entry or the exit code is 2, it is drift. For `resource_drift` (difference between the previous state and the refreshed
-  reality), it excludes only items whose changed top-level attributes are all pairs (resource type and attribute) in the list of ADR-0601 decision 20, and
+  reality), it excludes only items whose changed top-level attributes are all pairs (resource type and attribute) in the list of ADR-0024 decision 20, and
   if any remain, it is drift. The list is read from the ADR's table by `scripts/lib/ownedattrs`, and if it cannot be read, no judgment is made.
-  Items that are merely stale Terraform-internal copies of individual resources of roles and buckets in the same module are also excluded under the condition of ADR-0601 decision 12.
-  Deletions and replacements are not excluded even for resource types in the list. Results of `check` blocks (ADR-0601 decision 23) are not read. The plan takes no
-  lock (ADR-0604 decision 8) and applies no Policy — because it makes no apply decision
+  Items that are merely stale Terraform-internal copies of individual resources of roles and buckets in the same module are also excluded under the condition of ADR-0024 decision 12.
+  Deletions and replacements are not excluded even for resource types in the list. Results of `check` blocks (ADR-0024 decision 23) are not read. The plan takes no
+  lock (ADR-0027 decision 8) and applies no Policy — because it makes no apply decision
 - **The planned commit and tree are recorded.** The drift job writes the checked-out commit and its tree to outputs `planned-sha` and `planned-tree`. The report job (`report`), which holds no credentials, assembles per-root records (`scripts/lib/driftrecord`) from the needs outputs and uploads them as artifact `drift-records-<attempt>`. The drift job cannot call actions after obtaining credentials (`make oidc-job-lint`), so the report job uploads the records. Records are assembled only for jobs whose plan stage finished; other jobs (failed at or before the plan stage, or before promotion) have no record, and the drift report does not stop even with zero records. A clean record is written only when the job succeeded
 - **A pass that overlaps with apply is not judged.** It checks for the state lock file before and after plan, and if present, the result is inconclusive. This avoids mistaking
   the in-progress reality of an apply for drift and opening an issue. Inconclusive is notified as failure, and the issue is not changed
@@ -890,7 +890,7 @@ Not guaranteed:
   a push-triggered watcher stops at the same time, so placing a watcher inside GitHub only moves the shape of the failure. The way to notice is issue
   updates and the run list
 - **That resources created outside Terraform and in neither the declaration nor the state are detected** (including missed imports). plan does not handle them
-  (ADR-0601's non-guarantees)
+  (ADR-0024's non-guarantees)
 - **That an apply that ran and ended only during the plan overlapped.** The lock file is looked at only before and after plan, so an apply that started and
   ended in between is not seen. That pass's drift is re-confirmed by the next pass against the reality after the apply
 - **That the `sub` of the OIDC token of a schedule run takes the environment form.** GitHub's documentation gives the `sub` of a job referencing an environment
@@ -908,12 +908,12 @@ When an apply job of `terraform-apply.yaml` fails after evaluating the commit's 
 decides whether to prepare a revert branch that returns the declaration to the commit of the last successful apply, and `revert-push` pushes it.
 A human opens the Pull Request from the notification's URL and reverts through the usual path (checks, review, and merge into the release line, then promotion to `admin` and
 apply). CI does not create
-the Pull Request and does not merge it. It does not re-apply the previous commit. The decision is owned by ADR-0601 decisions 17-19, and this section owns
+the Pull Request and does not merge it. It does not re-apply the previous commit. The decision is owned by ADR-0024 decisions 17-19, and this section owns
 the operational details.
 
 - **The identity root's apply job writes the result after the retry to outputs.** When the first apply has the shape in which only requests allowed by a change of permissions effective on its own role
   (an inline policy, attaching a managed policy, the version of an attached policy) can be rejected due to IAM propagation delay, the retry stage from `ci-retry-arm` retries exactly once within the same job
-  (ADR-0601 decision 17; the conditions are in `tf-local/` of `scripts/README.md`). `failure` and the apply step's result are that final result;
+  (ADR-0024 decision 17; the conditions are in `tf-local/` of `scripts/README.md`). `failure` and the apply step's result are that final result;
   if it recovered, revert and the workload apply's wait read it as success, and if it did not recover, `failure` is passed to the next stage as `apply` (or `timeout` if the second apply was cut off)
 - **Only failures that can be caused by the commit's content are reverted.** The apply entry point (the stages of `scripts/aws/tf-local` launched by `CI_APPLY` in `.makefiles/terraform/operation/ci.mk`)
   writes the failed stage to the apply job's outputs `failure`, and `scripts/aws/apply-revert` reads it. plan, Policy, apply, and
@@ -929,7 +929,7 @@ the operational details.
   worktree — in every one of these cases it prepares nothing and notifies the reason.
   If the trees are the same, the cause of the failure is not in the commit's content, and no next revert is created even if the apply after merging the revert fails
 - **The revert is not created on `admin`; it is created on the release line commit carried by the failed merge and targets the default
-  branch** (ADR-0601 decision 17). The tip `H` of `admin` is a promotion merge, and its second parent `H^2` is the release line
+  branch** (ADR-0024 decision 17). The tip `H` of `admin` is a promotion merge, and its second parent `H^2` is the release line
   commit it carried. `revert-plan` confirms that the default branch is a `from` line of `admin`, that `H^2` is an ancestor of
   `origin/<default-branch>`, and that the tree of `H^2` matches the tree of `H`
   (the same judgment as `deploy-source-check-admin`). Then it reverts the merges in the range on top of `H^2`, newest first, with `-m 1`, and
@@ -953,7 +953,7 @@ the operational details.
   and pushes without `--force`. The token is handed by gh's credential helper from
   `GH_TOKEN` for that one push only. The job's shape is checked by `make contents-write-lint`, and the revert range, order, and `-m 1` by
   the tests of `scripts/aws/apply-revert` on the `revert-plan` side. The push entry point (`apply-revert.mk`) only calls git and gh
-  in a fixed order and has no tests (ADR-0702 decision 25)
+  in a fixed order and has no tests (ADR-0031 decision 25)
 - **The branch name is determined from the `revert` prefix in `branches.json` and the run number** (`revert/apply-<run>`).
   A rerun of the same run gets the same name, and if a branch with the same tree exists, it only notifies without pushing. The declaration is read by `repo-settings` and
   `apply-revert` with the same reader (`scripts/lib/branchdecl`), and if the prefix is missing or overlaps `lines`, both fail
@@ -993,7 +993,7 @@ Not guaranteed:
 
 ## ops-migrate jobs
 
-`ops-migrate-<env>.yaml` performs AWS writes outside the Terraform declaration ([ADR-0606](../../docs/adr/0606-out-of-band-aws-operations.md)),
+`ops-migrate-<env>.yaml` performs AWS writes outside the Terraform declaration ([ADR-0029](../../docs/adr/0029-out-of-band-aws-operations.md)),
 dispatched once at a time by the owner via `workflow_dispatch` with a selected mode. There is one workflow for each of the six envs dev, admin, security, log-archive, stg, and prd. The procedure is owned by
 [`docs/setup/ops-migrate.md`](../../docs/setup/ops-migrate.md).
 
@@ -1006,7 +1006,7 @@ dispatched once at a time by the owner via `workflow_dispatch` with a selected m
 | `verify` | `verify` | `<env>-ops-verify` | `contents: read`, `id-token: write` | `make ci-opsverify-<env>`. Reconciles the records against CloudTrail management events |
 
 Each mode is a separate run because apply checks the title and approval of **its own run**, and the re-confirmation of approve lines as the title and approval of **a different run**
-(ADR-0606 decision 12). An env that treats a deploy branch merge as approval (currently dev) treats the merge into the deploy branch as approval and has neither the approve mode nor
+(ADR-0029 decision 12). An env that treats a deploy branch merge as approval (currently dev) treats the merge into the deploy branch as approval and has neither the approve mode nor
 environment approval. That env's apply checks and records its own run's title and the OIDC token's `environment`, `ref`, `sha`, and
 `actor`. The outputs of the previous run (plan's `manifest_key`, `manifest_digest`, `manifest_version_id`,
 `execution_id`, and in envs with approvers `approve_line_digests` and the approve run's ID) are passed by the owner as inputs of the next dispatch. Artifacts and job outputs are not used.
@@ -1027,10 +1027,10 @@ The shape is as follows.
   awaiting approval counts as pending, and it could be silently cancelled by a later dispatch. Mutual exclusion of attempts is owned by
   the ops-migrate records (`If-None-Match` on `attempt-<k>`)
 - **The branches it can be dispatched from are limited by the environment.** The `deploy_from` of the ops environments is that env's deploy branch (`deploy-branch`), and
-  `can_admins_bypass` is false. The role's trust condition limits jobs by environment name (ADR-0602 decision 14), so
+  `can_admins_bypass` is false. The role's trust condition limits jobs by environment name (ADR-0025 decision 14), so
   jobs of unmerged workflows cannot assume the role and cannot receive re-confirmation approval either
 - `make setup-environments-apply` resolves `repository-owner` in `environments.json` and sets that user as the sole approver for `<env>-ops-apply` and
-  `<env>-ops-approve` in envs with approvers. `make repo-settings-drift` checks the setting (ADR-0603 decision 49).
+  `<env>-ops-approve` in envs with approvers. `make repo-settings-drift` checks the setting (ADR-0026 decision 49).
   `prevent_self_review` is false, so the designated approver can approve their own dispatch
 
 Rerun handling:
@@ -1038,7 +1038,7 @@ Rerun handling:
 - **A plan re-run creates a new manifest.** The execution ID includes the attempt, so the previous manifest remains unused
 - **ops-migrate refuses an apply re-run.** If the `run_attempt` of the OIDC token passed to STS is not 1, it stops before touching the approval records and
   the ledger Bucket. Resumption is done by a new dispatch with the same inputs. The history check before resumption and the resumption types are
-  owned by ADR-0606 decision 14
+  owned by ADR-0029 decision 14
 - **Pending reconciliation is waited out by dispatching again with the same inputs.** Dispatch verify at least 15 minutes after apply ends. A verify before CloudTrail
   delivery catches up fails as pending reconciliation. In that case, dispatch verify again with the same inputs
 
@@ -1183,7 +1183,7 @@ nothing for the Pull Request.
 
 ## Notification triggers
 
-Notifications are split into four channels by recipient. The two deploy channels are split by the environment's role ([ADR-0604](../../docs/adr/0604-state-split-by-apply-role.md) decision 1).
+Notifications are split into four channels by recipient. The two deploy channels are split by the environment's role ([ADR-0027](../../docs/adr/0027-state-split-by-apply-role.md) decision 1).
 
 | Channel | What it sends |
 | --- | --- |
@@ -1280,10 +1280,10 @@ The window is **7 days** (`defaultWindowDays` in `scripts/toolchain/go-cooldown/
 does not exist. What the window buys is the time until malicious code is built and shipped.
 
 Emergency bypasses are held by [`go-cooldown-bypass.toml`](../go-cooldown-bypass.toml), and every entry has an expiry
-([ADR-0702](../../docs/adr/0702-repository-operations-substrate.md) decision 18). Expiry arrives even when `go.mod`
+([ADR-0031](../../docs/adr/0031-repository-operations-substrate.md) decision 18). Expiry arrives even when `go.mod`
 does not change. **That is why the scheduled run is needed** — the bypass violations the Pull Request gate fails are limited to
 entries applying to requires the change touched and entries the change adds or rewrites. This avoids failing every Pull Request on an expiry
-caused only by the date advancing ([ADR-0603](../../docs/adr/0603-branch-protection-and-required-checks.md)
+caused only by the date advancing ([ADR-0026](../../docs/adr/0026-branch-protection-and-required-checks.md)
 decision 11). Those are failed by the scheduled audit.
 
 ## AWS CLI signature
@@ -1291,14 +1291,14 @@ decision 11). Those are failed by the scheduled audit.
 The AWS CLI distributor does not publish checksums, so the AWS CLI checksums in `mise.lock` are values mise computed
 from the distribution when the lock was created. The distributor publishes PGP signatures for the Linux zip, so `aws-cli-signature.yaml`
 confirms that those checksums are the values of a distribution whose signature was checked with the distributor's key (`scripts/toolchain/versions/awscli-team.hex`; the fingerprint is in the declaration of `scripts/toolchain/versions`)
-([ADR-0503](../../docs/adr/0503-tool-execution-form.md) decision 2).
+([ADR-0021](../../docs/adr/0021-tool-execution-form.md) decision 2).
 
 On Pull Requests it runs only for changes that touch the verification inputs (`mise.lock`, `mise.toml`, the key, the verification implementation and its dependencies, the trigger definition)
 (`paths` in `checks.json`). When it runs, it passes without contacting the distributor only when the files changed in base...HEAD are
 only `mise.toml` and `mise.lock` and the AWS CLI entry is the same as in base.
 Everything else — including changes to the key or the verification implementation — checks both Linux distributions. base is the base SHA of the same event as the gate's change judgment, and the full history is fetched. If base cannot be read, it fails.
 No check that fails merely because time passes is placed — expiry of the key fails only changes that alter the verification inputs and
-`make mise-lock`, which recreates the lock ([ADR-0603](../../docs/adr/0603-branch-protection-and-required-checks.md)
+`make mise-lock`, which recreates the lock ([ADR-0026](../../docs/adr/0026-branch-protection-and-required-checks.md)
 decision 11). The macOS pkg is not checked, because the distributor publishes no signature for it.
 
 ## Runner containment
@@ -1323,7 +1323,7 @@ Whether the job fails is decided by the retry. The body's text and rationale are
 The retry succeeds only when the agent writes the readiness marker (`/var/run/bullfrog/agent-ready`). If the main step
 fails after starting the agent, recovery sees that sudo is gone and ends without doing anything, and the retry can fail at installation after sudo was removed — it fails safe,
 but loses the path of succeeding on the marker of a late-starting agent. Either way, the job never proceeds without network restriction
-(confirmed in `action/src/main.ts` of v0.11.1. A Pull Request that bumps the version re-confirms it. ADR-0702 decision 23).
+(confirmed in `action/src/main.ts` of v0.11.1. A Pull Request that bumps the version re-confirms it. ADR-0031 decision 23).
 
 **A step with a status function (`always()`, `failure()`, `cancelled()`) has bullfrog's success at the head of its condition.**
 A status function removes the implicit `success()`, so the step runs even in a job where both the main step and the retry failed, and then there is no
@@ -1333,7 +1333,7 @@ rewrite it (humans write the expression). Status functions are written only insi
 flow style, or inside `run:` fails as an unreadable shape. YAML anchors and aliases are not used for the same reason. A job's `if:` decides another job, and that job's bullfrog protects it, so it is out of scope.
 It checks outbound connections and name resolution against the list and rejects everything else — a compromised action or tool download
 cannot exfiltrate to a destination the job has no use for. sudo is removed because in a job that keeps sudo, a step can remove the network restriction
-itself. The decision and the accepted limits are owned by [ADR-0702](../../docs/adr/0702-repository-operations-substrate.md)
+itself. The decision and the accepted limits are owned by [ADR-0031](../../docs/adr/0031-repository-operations-substrate.md)
 decisions 20-23.
 
 This step is **placed inline in every job. This is a constraint, not a preference.**
@@ -1357,7 +1357,7 @@ the needed destinations are not visible from YAML.
 | `base` | GitHub API / web / codeload, `objects` / `raw` / `release-assets.githubusercontent.com`, `*.actions.githubusercontent.com`, and among the result and cache stores, the `productionresultssa<N>.blob.core.windows.net` numbers the bullfrog agent does not allow by default (how to add them is in the declaration's comments). IP `127.0.0.100` (the reason and the condition for removing it are in the declaration's comments. An IP passes without domain judgment, so the declaration's check rejects anything outside `127.0.0.0/8`) | **Applied implicitly to every job.** Not written in `classes` |
 | `mise` | mise's own distributor and every backend `mise.toml` resolves — aqua / GitHub releases, the Go toolchain and module proxy, the node distributor, the npm registry (used by pnpm, which installs npm tools from the lockfile, and by tool-cooldown, which looks up publication times of `npm:` declarations), the Terraform Registry (added via `extra` by the tool-cooldown job that looks up provider publication times and lists), PyPI and python.org (added via `extra` by the tool-cooldown job that looks up publication times and lists for `pypi:` declarations and Python), and Sigstore (mise verifies artifact attestations) | Every job that installs tools. Gate, line verification, and source check jobs that install Go with `setup-go` and build the `scripts/` tools also declare this class |
 | `go` | Where mise looks up the list of Go versions, the Go toolchain distributor, the module proxy (a subset of `mise`) | Jobs that install only Go, build the `scripts/` tools, and install no other tools (Checkov / KICS / Semgrep) |
-| `terraform` | The Terraform Registry and provider distributors | Jobs that run Terraform (by [ADR-0205](../../docs/adr/0205-module-dependency-policy.md), no external modules are fetched) |
+| `terraform` | The Terraform Registry and provider distributors | Jobs that run Terraform (by [ADR-0009](../../docs/adr/0009-module-dependency-policy.md), no external modules are fetched) |
 | `trivy` | The OCI distributors of the vulnerability DB and checks bundle | Jobs that run Trivy |
 | `docker-hub` | Docker Hub's registry, auth, and layer distributors (R2 and S3 only for Docker Hub's Bucket hosts) | Jobs that run tools with upstream images (Checkov / KICS / Semgrep), and the job that builds the docker/tools image (Versions Check; the uv image and wheel distributors fetched by the `python_tools` stage are added via `extra`) |
 | `deps-dev` | deps.dev (package supply-chain information) | Jobs that evaluate dependencies (Scorecard and others) |
@@ -1369,7 +1369,7 @@ the needed destinations are not visible from YAML.
 | `aws-audit` | `aws` plus CloudWatch Logs and monitoring endpoints | Jobs that handle with Terraform a workload root holding the evidence vault |
 | `aws-trail` | `aws` plus CloudWatch Logs, monitoring, CloudTrail, EventBridge, and SQS endpoints, and GuardDuty and Macie endpoints (each region in `used-regions`) | Jobs that handle with Terraform the workload root (security) holding the organization trail, the Log Group receiving it, the rule and dead-letter queue for GuardDuty finding notifications, the GuardDuty finding export destination, and Macie's organization settings and the security session |
 | `aws-baseline` | `aws` plus IAM Access Analyzer, EC2, EMR, and SSM (each region in the `default-regions` set), the Config and ECR APIs (each region in `used-regions`), and Account endpoints | Jobs that handle with Terraform a workload root holding account and region safety settings (account-baseline) |
-| `aws-bootstrap-close` | `aws` plus EC2 endpoints (each region in the `default-regions` set) | The member identity root's plan job (the bootstrap-closing stage reads the default VPC of each region in the set. [ADR-0604](../../docs/adr/0604-state-split-by-apply-role.md) decision 6) |
+| `aws-bootstrap-close` | `aws` plus EC2 endpoints (each region in the `default-regions` set) | The member identity root's plan job (the bootstrap-closing stage reads the default VPC of each region in the set. [ADR-0027](../../docs/adr/0027-state-split-by-apply-role.md) decision 6) |
 | `aws-ops` | `aws-state` plus KMS and SNS endpoints in the provider's region | The ops-migrate plan and apply jobs (they call the services of typed operations with the SDK) |
 | `aws-ops-trail` | `aws-state` plus CloudTrail endpoints (each region in the `default-regions` set) | The ops-migrate verification (verify) job |
 
@@ -1390,7 +1390,7 @@ the roots CI runs and the jobs that run them, and `type` holds the destinations 
 `make egress-check` follows modules by relative path from each root to collect types, and fails on a type matching no `type`,
 a job without the `type` destinations, and a job that allows `type` destinations but is named by no root.
 The roots a job actually runs are read from the CI entry points `make ci-<kind>-*` the job calls (kind is a kind in the registry of `scripts/lib/cientry`),
-from the call arguments in `.makefiles/terraform/operation/ci.mk` (placement is ADR-0604 decision 5), and it fails if they disagree with the `root` naming.
+from the call arguments in `.makefiles/terraform/operation/ci.mk` (placement is ADR-0027 decision 5), and it fails if they disagree with the `root` naming.
 `type` destinations are required only of jobs that call an entry point of a kind that runs Terraform in that root (`Terraform` in the registry) —
 a job that calls only entry points of kinds that do not run Terraform is not required to have them. The distinction is derived from the entry points called, so if the unlock job
 also called an entry point of a kind that runs Terraform, that job would be required to have the type destinations. It fails if no job naming a root calls an entry point of a kind that
@@ -1427,7 +1427,7 @@ Putting 1 and 3 in the same change, or promoting 3 before 2, is expected to bloc
 (no run has confirmed it). Blocked destinations appear, as above, in bullfrog's verdict table. The fix is to restore the removed class or
 `extra` and apply again.
 
-Promotion admission (ADR-0603 decisions 46-48) expands, from the tree at the tip of the target deploy branch at judgment time, the destinations each root of that env needs.
+Promotion admission (ADR-0026 decisions 46-48) expands, from the tree at the tip of the target deploy branch at judgment time, the destinations each root of that env needs.
 If the job in the head tree that runs that root's Terraform does not pass any of those destinations, `make promotion-egress-gate` of
 `deploy-source-check-<env>` fails. The needed destinations are expanded from the tip tree's `type`, `region_set`, and HCL, so a promotion that removes the last
 allowance of a destination for a type still present in the tip tree, in the same change as the module, fails (it passes if another class or `extra` keeps the same destination).
@@ -1440,9 +1440,9 @@ do not substitute for it. When there is no apply run, there are two or more, the
 
 After the judgment, admission reads the open Pull Requests with the target as base (including drafts), and passes only when there is exactly the one target Pull Request and its head is the judged
 head. It then re-reads the apply evidence and the tip. While two or more Pull Requests are open for the same target, none passes
-(ADR-0603 decision 46). Decide which one to keep, close the others, then close and reopen that one to re-take admission and plan. There is no redo just before
+(ADR-0026 decision 46). Decide which one to keep, close the others, then close and reopen that one to re-take admission and plan. There is no redo just before
 merge. Admission looks at the tip and head trees at admission time and the apply job's conclusion, and does not see reruns of apply after admission or that
-deletion finished in real AWS (ADR-0603's guarantee scope). Admission records the tip, the apply run and attempt, the per-root evidence state and the conditions imposed,
+deletion finished in real AWS (ADR-0026's guarantee scope). Admission records the tip, the apply run and attempt, the per-root evidence state and the conditions imposed,
 and the number of open Pull Requests in step outputs and the job summary. What runs is the base commit's code, and the head tree is opened as data, so
 a change that alters the writing or meaning of `.github/egress.toml`, the shape of workflow jobs, or the shape of `ci.mk` entry points first promotes the reader
 to each deploy branch before using it.
@@ -1457,7 +1457,7 @@ The labels named by `runs-on:` have [`.github/runners-pin.toml`](../runners-pin.
 `make pin-runners-apply` writes them into each workflow, and `make pin-runners-check` fails on drift.
 Do not hand-edit labels — the check rejects it.
 
-**What is pinned and what is not is owned by [ADR-0505](../../docs/adr/0505-ci-runner-label-pinning.md).**
+**What is pinned and what is not is owned by [ADR-0023](../../docs/adr/0023-ci-runner-label-pinning.md).**
 What stops is only the OS version being swapped; image updates under the same label do not stop.
 
 ## Shared composite actions
@@ -1483,7 +1483,7 @@ mismatch fails the job.
 Tool versions stay in [`mise.toml`](../../mise.toml). The caller passes only the specification of the tools it needs.
 The action installs tools with `MISE_LOCKED` only from the sources and checksums in [`mise.lock`](../../mise.lock), and does not query
 the GitHub API for versions or sources — querying would make the CI of concurrent Pull Requests share the `GITHUB_TOKEN` API limit, and jobs that hit
-the limit fail (ADR-0503 decision 2). Tools not in the lock and versions differing from the declaration fail without being installed.
+the limit fail (ADR-0021 decision 2). Tools not in the lock and versions differing from the declaration fail without being installed.
 When changing a version, rewrite the lock with `make mise-lock`. Drift between the lock and the declaration is failed by `make versions-check`.
 `make actions-mise-pin-lint` rejects a mismatch among the action's version, digest, and cache key. To update mise
 itself, raise `min_version` in `mise.toml` and run `make pin-mise-resolve` — it writes the version and checksums into the action and
@@ -1528,7 +1528,7 @@ saved during that time**. `pull_request_target` and `workflow_run` run in the ba
 the PR head there leaves a cache where privileged runs read it. Do not combine these two.
 Workflows that handle untrusted code turn caching off.
 
-A restored cache is used only after being matched against fixed values (ADR-0103 decision 11). The mise binary is matched by digest, and Go
+A restored cache is used only after being matched against fixed values (ADR-0004 decision 11). The mise binary is matched by digest, and Go
 modules by `go.sum` ([Go module fetch](#go-module-fetch)).
 
 ### PR comment fences
@@ -1574,7 +1574,7 @@ the fence is added** — a body cut there loses its closing fence.
   read them in the shell as `"$VAR"` — the value arrives there as data.
 - Exceptions to zizmor audits are placed in `.github/zizmor.yml`. `ignore` is per file, and a **new** workflow that hits
   the same audit fails. Entries are not kept as a permanent allowlist; they are removed as soon as the original finding is fixed
-  ([ADR-0501](../../docs/adr/0501-development-tooling-composition.md) decision 13).
+  ([ADR-0019](../../docs/adr/0019-development-tooling-composition.md) decision 13).
 - **GitHub automatically disables scheduled workflows with no commits for 60 days, and does so silently.**
   Keeping them alive is outside this template's scope — no keepalive job is provided. Expect to re-enable a repository
   that has gone quiet from the Actions tab.

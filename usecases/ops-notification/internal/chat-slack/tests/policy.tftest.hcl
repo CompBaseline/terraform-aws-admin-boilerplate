@@ -50,7 +50,7 @@ run "policies" {
         },
       ]
     }
-    error_message = "読み取りの policy の文書が、ops-notification/ADR-0201 の read の Action 集合になっていません。"
+    error_message = "読み取りの policy の文書が、ops-notification/ADR-0004 の read の Action 集合になっていません。"
   }
 
   assert {
@@ -102,7 +102,7 @@ run "alarms_in_us_east_1_provider" {
   }
 }
 
-# us-east-1 の Topic を置かないアカウントでは、alarm の読み取りを provider の region に限る（ops-notification/ADR-0201 決定2）。
+# us-east-1 の Topic を置かないアカウントでは、alarm の読み取りを provider の region に限る（ops-notification/ADR-0004 決定2）。
 run "alarms_without_us_east_1" {
   command = plan
 

@@ -1,4 +1,4 @@
-# 段4 の実行者の例外（PLAN-SBW-13。state-backend/ADR-0104 決定7）のテスト。入力は、CI が渡す1つの root の plan の形で組む。
+# 段4 の実行者の例外（PLAN-SBW-13。state-backend/ADR-0006 決定7）のテスト。入力は、CI が渡す1つの root の plan の形で組む。
 package plan.state_backend_write_deny_test
 
 import data.plan.fixture

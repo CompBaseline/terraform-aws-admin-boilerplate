@@ -387,7 +387,7 @@ unattended run. It must contain:
 | Per-step deliverables | Lets a partially-finished run be resumed or handed over |
 | Chosen options **and rejected ones, with reasons** | Trip-wire 2 fires when a rejected option is later adopted |
 | Gate table | Fixes at plan time whether runtime verification is required, so it cannot be quietly dropped |
-| Official check (only for a plan that creates or changes an AWS resource) | The sources checked against ([ADR-0206](../../../docs/adr/0206-official-implementations-as-reference.md) decision 3), the findings against the Security Hub controls, and what was adopted and not adopted with the reasons (decisions 5, 7 and 8 of the same). A control not followed is shown at plan approval as the stop point of [ADR-0207](../../../docs/adr/0207-default-value-policy.md) decision 11. `AGENTS.md` lists this check as a rule with no gate, so without a section in the plan the check silently drops out |
+| Official check (only for a plan that creates or changes an AWS resource) | The sources checked against ([ADR-0010](../../../docs/adr/0010-official-implementations-as-reference.md) decision 3), the findings against the Security Hub controls, and what was adopted and not adopted with the reasons (decisions 5, 7 and 8 of the same). A control not followed is shown at plan approval as the stop point of [ADR-0011](../../../docs/adr/0011-default-value-policy.md) decision 11. `AGENTS.md` lists this check as a rule with no gate, so without a section in the plan the check silently drops out |
 
 ### 3c — Plan review
 
@@ -424,7 +424,7 @@ approving again; the run continues to the next stopping point on its own.
 Record the time when the user approves the plan.
 
 ```bash
-make -s closed-loop-mark NAME=planApprovedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=planApprovedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 ## Step 4 — Implement, watching five trip-wires
@@ -433,7 +433,7 @@ The plan is approved and implementation begins — the boundary between deciding
 only this skill knows:
 
 ```bash
-make -s closed-loop-mark NAME=implStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=implStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 Follow the approved plan. These triggers are deliberately mechanical — relying on you to *notice* that
@@ -572,7 +572,7 @@ gh api "repos/<owner>/<repo>/rules/branches/$(gh pr view <pr> --json baseRefName
 **Being green and having looked are different things.** When a check says "no findings", confirm its
 scanned count or exit code (`$repo-ops` §4). A check that reports no count is itself a finding.
 
-**Whether to merge is the same as whether to apply to a real environment** (ADR-0601 decision 10). Never
+**Whether to merge is the same as whether to apply to a real environment** (ADR-0024 decision 10). Never
 merge a Pull Request whose verification failed.
 
 Never report a tool that is not wired as "run by CI". When reporting, open `AGENTS.md` *Current wiring
@@ -597,7 +597,7 @@ what runtime verification found, and ask the user to merge. Verify the PR is mer
 Record the merge after confirming it succeeded.
 
 ```bash
-make -s closed-loop-mark NAME=mergedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=mergedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 ## Step 9 — Close out

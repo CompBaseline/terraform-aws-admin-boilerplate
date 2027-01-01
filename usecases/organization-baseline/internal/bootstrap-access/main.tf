@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 
@@ -8,7 +8,7 @@ data "aws_partition" "current" {}
 
 data "aws_region" "current" {}
 
-# メンバーアカウントの立ち上げの読み取りの role（organization-baseline/ADR-0203）。description は ASCII に限る。
+# メンバーアカウントの立ち上げの読み取りの role（organization-baseline/ADR-0006）。description は ASCII に限る。
 resource "aws_cloudformation_stack_set" "this" {
   name             = var.role_name
   description      = "Read-only role for bootstrapping member accounts"
@@ -24,7 +24,7 @@ resource "aws_cloudformation_stack_set" "this" {
     active = true
   }
 
-  # 権限はメンバーの state-backend と deployment-identity の refresh に要る読み取りだけで、state の object と鍵の暗号操作を含まない（organization-baseline/ADR-0203）。
+  # 権限はメンバーの state-backend と deployment-identity の refresh に要る読み取りだけで、state の object と鍵の暗号操作を含まない（organization-baseline/ADR-0006）。
   # 管理アカウントの plan の role の読みを覆うことは plan.organization_baseline_bootstrap_read が見る。
   # Principal に role の ARN を書くと、role を作り直したときに一意 ID がずれて信頼が壊れるので、アカウントの root と aws:PrincipalArn で限る。
   template_body = templatefile("${path.module}/templates/member-bootstrap-read-role.json.tftpl", {

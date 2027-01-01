@@ -53,7 +53,7 @@ type ledgerScope struct {
 }
 
 // runVerify は、記録した試行と plan の session の窓の CloudTrail の管理 event を、名指したリージョンのすべてから引き、
-// 承認行と両方向に照らします（ADR-0606 決定17）。manifest の制御ファイルの digest と試行の記録（承認の記録を含む）を
+// 承認行と両方向に照らします（ADR-0029 決定17）。manifest の制御ファイルの digest と試行の記録（承認の記録を含む）を
 // 先に照らす。一致でない行か承認行の無い要求が在れば errVerifyFindings、それが無く配信を待つ間の行か plan の
 // session が在れば errVerifyPending です。配信を待ち終えて plan の session の event が0件なら errTrail です。
 func runVerify(ctx context.Context, f verifyFlags, workdir string, out io.Writer, d deps) error {

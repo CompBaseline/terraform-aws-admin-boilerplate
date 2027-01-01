@@ -1,4 +1,4 @@
-# 証跡の保管庫を読む調査用の role の値（security-tooling/ADR-0501）。
+# 証跡の保管庫を読む調査用の role の値（security-tooling/ADR-0014）。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "111111111111" }

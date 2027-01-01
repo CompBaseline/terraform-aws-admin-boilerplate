@@ -311,12 +311,12 @@ run "bucket_attributes" {
 
   assert {
     condition     = aws_s3_bucket.this.object_lock_enabled == false
-    error_message = "object_lock_enabled が false ではありません（state-backend/ADR-0102 決定2）。"
+    error_message = "object_lock_enabled が false ではありません（state-backend/ADR-0004 決定2）。"
   }
 
   assert {
     condition     = aws_s3_bucket_versioning.this.mfa == null
-    error_message = "版管理に mfa を渡しています（state-backend/ADR-0102 決定1）。"
+    error_message = "版管理に mfa を渡しています（state-backend/ADR-0004 決定1）。"
   }
 
   assert {

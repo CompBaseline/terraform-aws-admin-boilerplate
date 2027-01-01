@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	errNotConfirmed = xerrors.New("作成したデプロイブランチが、ADR-0603 決定35 の条件を満たしません")
+	errNotConfirmed = xerrors.New("作成したデプロイブランチが、ADR-0026 決定35 の条件を満たしません")
 	errUnobserved   = xerrors.New("ruleset に観測できない欄が在ります。管理者の資格情報で確かめてください")
 	errNoApplyFile  = xerrors.New("env の apply の workflow をちょうど1件に決められません")
 )
@@ -37,7 +37,7 @@ type createdFacts struct {
 // promoted は、この名前のブランチへ Pull Request が merge されたことが在るかを返します。
 func (f createdFacts) promoted() bool { return f.life.promoted || len(f.pulls) > 0 }
 
-// problems は、ADR-0603 決定35 が ruleset の適用の後に求める条件のうち、満たさないものを返します。昇格の merge を受けていれば、
+// problems は、ADR-0026 決定35 が ruleset の適用の後に求める条件のうち、満たさないものを返します。昇格の merge を受けていれば、
 // 作成の確かめの対象でないので、それだけを返す。
 func (f createdFacts) problems() []string {
 	if f.promoted() {
@@ -68,7 +68,7 @@ func (f createdFacts) problems() []string {
 	return out
 }
 
-// checkCreatedBranch は、d のデプロイブランチが、作成し、ruleset を適用した後の条件（ADR-0603 決定35）を満たすことを、読み取りだけで
+// checkCreatedBranch は、d のデプロイブランチが、作成し、ruleset を適用した後の条件（ADR-0026 決定35）を満たすことを、読み取りだけで
 // 確かめます。満たさなければ、満たさない条件のすべてと、作り直してよいかを出して errNotConfirmed。読み切れないものが在れば、
 // 満たさないとは言わずに、何も消さないよう出して、その誤りを返す。
 //
@@ -106,7 +106,7 @@ func confirmCreated(ctx context.Context, root string, c githubClient, repo strin
 // writeRecreate は、作り直してよいかと、作り直す前に管理者が消すものを出します。昇格の merge を受けたブランチは作り直せない。
 func writeRecreate(out io.Writer, branch string, f createdFacts) {
 	if f.promoted() {
-		fmt.Fprintf(out, "%s は昇格の merge を受けているので、作り直してはいけません（ADR-0603 決定35）。ruleset も外さないでください\n", branch)
+		fmt.Fprintf(out, "%s は昇格の merge を受けているので、作り直してはいけません（ADR-0026 決定35）。ruleset も外さないでください\n", branch)
 		return
 	}
 	fmt.Fprintf(out, "まだ昇格の merge を受けていません。直せなければ、立ち上げの承認者を付けたまま、次の順に消して作り直します: ruleset %s、ブランチ %s、run %s\n",
@@ -216,7 +216,7 @@ func applyFileOf(root, env string) (string, error) {
 }
 
 // rulesetProblems は、名前が branch の宣言の ruleset と、実態の違いを返します。通常の突合が例外として分ける承認者数の違い
-// （ADR-0603 決定7）も違いに数える —— ここで確かめた ruleset を根拠に、branch が plan の environment に入る。読み取りの権限で
+// （ADR-0026 決定7）も違いに数える —— ここで確かめた ruleset を根拠に、branch が plan の environment に入る。読み取りの権限で
 // 観測できない欄が在れば errUnobserved。
 func rulesetProblems(ctx context.Context, root string, c githubClient, repo, branch string) ([]string, error) {
 	want, err := loadDesired(root)
@@ -239,7 +239,7 @@ func rulesetProblems(ctx context.Context, root string, c githubClient, repo, bra
 	return slices.Concat(d.findings(), d.exceptions()), nil
 }
 
-// lineProblem は、commit sha が、デフォルトブランチ def の線で、昇格の head に求める検証（ADR-0603 決定31）を満たさない理由を返します。
+// lineProblem は、commit sha が、デフォルトブランチ def の線で、昇格の head に求める検証（ADR-0026 決定31）を満たさない理由を返します。
 // 読めないものが在れば、理由ではなく誤りを返す。
 func lineProblem(root string, a ghactions.API, d branchdecl.DeployBranch, def, sha string, ops gitOps) (error, error) {
 	if !d.FromLine(def) {

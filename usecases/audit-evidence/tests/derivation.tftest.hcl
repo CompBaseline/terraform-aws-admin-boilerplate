@@ -162,7 +162,7 @@ run "guardduty_key_policy_wiring" {
     error_message = "証跡の鍵の GuardDuty の文が、writers.guardduty のアカウントとリージョンごとの detector から組んだ ARN を要求元にしていません。"
   }
 
-  # GuardDuty の受けの Bucket の複製の role と folder を書く role（audit-evidence/ADR-0106 決定4・9）。
+  # GuardDuty の受けの Bucket の複製の role と folder を書く role（audit-evidence/ADR-0007 決定4・9）。
   assert {
     condition = { for s in jsondecode(module.archive_key.key_policy).Statement : s.Sid => [s.Principal.AWS, s.Condition] if contains(["RolesViaS3ReadWrite0", "RolesViaS3ReplicationRead0", "RolesViaS3ReplicationWrite0"], s.Sid) } == {
       RolesViaS3ReadWrite0 = [["arn:aws:iam::123456789012:role/tabp-log-archive-ci-apply"], {
@@ -298,7 +298,7 @@ run "describe_key_absent_without_outside_accounts" {
   }
 }
 
-# Config と GuardDuty を併せて渡したとき、証跡の鍵が2つの複製の role をどちらも名指す（audit-evidence/ADR-0106 決定4）。
+# Config と GuardDuty を併せて渡したとき、証跡の鍵が2つの複製の role をどちらも名指す（audit-evidence/ADR-0007 決定4）。
 run "both_landings_key_policy_wiring" {
   command = plan
 
@@ -346,7 +346,7 @@ run "both_landings_key_policy_wiring" {
   }
 }
 
-# 証跡を読む security の調査用の role（audit-evidence/ADR-0102 決定2・ADR-0201 決定6）。Bucket Policy と Key Policy が、アカウントの ID
+# 証跡を読む security の調査用の role（audit-evidence/ADR-0003 決定2・ADR-0005 決定6）。Bucket Policy と Key Policy が、アカウントの ID
 # と公開契約の名前から組んだ同じ role を名指す。
 run "audit_reader_wiring" {
   command = plan
@@ -382,7 +382,7 @@ run "audit_reader_absent" {
   }
 }
 
-# 各組の2つの role は、その組の boundary を持つ（deployment-identity/ADR-0201 決定15）。取り違えると、組の boundary が
+# 各組の2つの role は、その組の boundary を持つ（deployment-identity/ADR-0005 決定15）。取り違えると、組の boundary が
 # 許す受けの Bucket と保管庫の接頭辞が合わず、複製が拒まれる。
 run "boundaries_follow_pairs" {
   command = plan

@@ -115,7 +115,7 @@ func titleMatches(title, kind, env, executionID, digest, version string, lines [
 	return slices.Equal(slices.Compact(slices.Clone(got)), got) && slices.Equal(got, want)
 }
 
-// buildApproval は、照らし終えた apply の文脈 a と起動の値 f から、承認の記録を組みます（ADR-0606 決定12・15）。apply の
+// buildApproval は、照らし終えた apply の文脈 a と起動の値 f から、承認の記録を組みます（ADR-0029 決定12・15）。apply の
 // run（f.RunID）は、env の ops-migrate の workflow の最初の attempt の workflow_dispatch の run（fromOpsWorkflow）で、apply を
 // 起動している実行中（in_progress）の run で、題が `ops-apply <env> <実行 ID> <digest> <版 ID>` にちょうど当たることを要する。
 //
@@ -172,7 +172,7 @@ func buildApproval(a applyContext, f applyFlags) (approvalRecord, error) {
 // deployBranchRecord は、デプロイブランチの merge を承認とする env の承認の記録を、STS に渡した token の claim（a.s.Claims）
 // から組みます。run_id の claim が apply の run（f.RunID）、environment の claim が environment（`<env>-ops-apply`）、ref の
 // claim が a.deployRef、sha の claim が40桁の小文字の16進で、actor の claim があることを要する。approve の行と再確認の run は
-// 受けない（ADR-0606 決定12・15）。
+// 受けない（ADR-0029 決定12・15）。
 func deployBranchRecord(a applyContext, f applyFlags, environment string) (approvalRecord, error) {
 	c := a.s.Claims
 	switch {
@@ -238,7 +238,7 @@ func manifestBasis(m manifest, env string) string {
 }
 
 // buildLocalApproval は、手元の経路の apply の承認の記録を、manifest の契機と、試行の主体の session の ARN と、所有者の
-// 確認の打ち込みの時刻から組みます（ADR-0606 決定19）。
+// 確認の打ち込みの時刻から組みます（ADR-0029 決定19）。
 func buildLocalApproval(m manifest, digest, version, env, sessionARN string, confirmed time.Time) (approvalRecord, error) {
 	if m.Local == nil {
 		return approvalRecord{}, xerrors.Wrap(errNotApproved, "manifest が手元の経路のものではありません")

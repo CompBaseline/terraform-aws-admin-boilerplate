@@ -42,14 +42,14 @@ func TestFind(t *testing.T) {
 		t.Parallel()
 
 		repo := t.TempDir()
-		writeFile(t, filepath.Join(repo, "docs/adr/0103-infrastructure-code-gate.md"), "x")
+		writeFile(t, filepath.Join(repo, "docs/adr/0004-infrastructure-code-gate.md"), "x")
 		writeFile(t, filepath.Join(repo, "usecases/x/docs/adr/0001-fn-runtime.md"), "x")
 
 		tests := map[string]struct {
 			id   string
 			want string
 		}{
-			"root scope の slug を引く":    {id: "repository-wide/infrastructure-code-gate", want: filepath.Join("docs", "adr", "0103-infrastructure-code-gate.md")},
+			"root scope の slug を引く":    {id: "repository-wide/infrastructure-code-gate", want: filepath.Join("docs", "adr", "0004-infrastructure-code-gate.md")},
 			"ユースケースの scope の slug を引く": {id: "x/fn-runtime", want: filepath.Join("usecases", "x", "docs", "adr", "0001-fn-runtime.md")},
 		}
 		for name, tt := range tests {
@@ -66,7 +66,7 @@ func TestFind(t *testing.T) {
 		t.Parallel()
 
 		repo := t.TempDir()
-		writeFile(t, filepath.Join(repo, "docs/adr/0103-infrastructure-code-gate.md"), "x")
+		writeFile(t, filepath.Join(repo, "docs/adr/0004-infrastructure-code-gate.md"), "x")
 		writeFile(t, filepath.Join(repo, "docs/adr/0104-infrastructure-code-gate.md"), "x")
 		writeFile(t, filepath.Join(repo, "docs/adr/0200-Upper.md"), "x")
 		require.NoError(t, os.MkdirAll(filepath.Join(repo, "docs/adr/0300-dir-named.md"), 0o750))

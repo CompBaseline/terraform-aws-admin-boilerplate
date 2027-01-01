@@ -7,8 +7,8 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// 組み込みの拒否（ADR-0606 決定11）。制御ファイルより前に当て、制御ファイルでは上書きできない。
-// 一覧の変更は、ここと ADR-0606 の変更として行う。
+// 組み込みの拒否（ADR-0029 決定11）。制御ファイルより前に当て、制御ファイルでは上書きできない。
+// 一覧の変更は、ここと ADR-0029 の変更として行う。
 
 const maxElement = 4096
 
@@ -42,7 +42,7 @@ var escapeOptions = map[string]bool{
 var uriSchemePrefix = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://`)
 
 // builtinOps は、AWS の中で任意の実行か権限の昇格になる操作の閉じた一覧です（サービス → 操作）。
-// この一覧は完全にならない。既定の拒否と、操作を literal で名指す match と、role の権限で補う（ADR-0606 保証範囲）。
+// この一覧は完全にならない。既定の拒否と、操作を literal で名指す match と、role の権限で補う（ADR-0029 保証範囲）。
 var builtinOps = map[string][]string{
 	"ssm":            {"send-command", "start-session", "start-automation-execution", "create-association", "update-association"},
 	"ecs":            {"execute-command", "run-task", "start-task"},

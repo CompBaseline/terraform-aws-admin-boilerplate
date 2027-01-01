@@ -97,7 +97,7 @@ git diff --name-only "origin/${BASE}...HEAD"
 文脈を集める前に、レビューの開始を記録する。
 
 ```bash
-make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 - ベースの ref を解決し、レビューの対象を作る: `git diff <base>...HEAD`（未コミットなら HEAD との差分と未追跡の対象ファイルを確認）、
@@ -144,7 +144,7 @@ make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に
 | `security` | 2 | 常に | 最小権限、資格情報の経路、秘密の露出、注入 |
 | `correctness` | 2 | 常に | 論理の誤り、境界、エラーの扱い |
 | `declaration-drift` | 3 | 宣言を触れたとき | 宣言を読む側がすべて追随しているか。版・パターン・許可リストの二重化 |
-| `doc-accuracy` | 3 | 文書（`**/README.md`・`docs/**`・`usecases/*/docs/**`。`.claude/**`・`.codex/**` を除く）を触れたとき | 変わった散文の主張を木で確かめ、検査手段の無い主張や未配線の道具の記述を見る（ADR-0701 決定12・13） |
+| `doc-accuracy` | 3 | 文書（`**/README.md`・`docs/**`・`usecases/*/docs/**`。`.claude/**`・`.codex/**` を除く）を触れたとき | 変わった散文の主張を木で確かめ、検査手段の無い主張や未配線の道具の記述を見る（ADR-0030 決定12・13） |
 
 各プロンプトには必ず含める: レンズ名とその定義、base ref と変更ファイル一覧と diff、そして
 **その領域を所有する ADR へのポインタ**（`docs/adr/README.md` と、該当する ADR のパス）。
@@ -153,7 +153,7 @@ make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に
 その文書全体を見る。照合先の木は既定で作業ツリーとし、commit を指定した場合はその時点の木を渡す。
 対象文書の一覧は英語の正本に限り、日本語の訳（`*.ja.md`）は一覧とこのレンズに渡す diff から除く。 <!-- doc-pair:line -->
 対の構造の一致は `make doc-pair-lint` が検査する <!-- doc-pair:line -->
-（ADR-0701 決定7）。 <!-- doc-pair:line -->
+（ADR-0030 決定7）。 <!-- doc-pair:line -->
 訳の意味のずれは、訳を変えた変更の中で `$canonicalize-doc` の読み合わせで確かめる。 <!-- doc-pair:line -->
 
 ### `adr-placement` レンズの定義

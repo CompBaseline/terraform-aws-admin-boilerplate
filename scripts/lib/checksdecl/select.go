@@ -21,7 +21,7 @@ type Change struct {
 	// Files は、変更したファイル。
 	Files []string
 	// RemovalTouched は、取り除きに関わるファイルが取り除いた後の木で走らせる検査も起動するか、変更が取り除きの機構を変えるか
-	// （ADR-0603 決定17）。select が [SelectRemoval] の検査を選ぶ。
+	// （ADR-0026 決定17）。select が [SelectRemoval] の検査を選ぶ。
 	RemovalTouched bool
 	// RemovalToolTouched は、変更が取り除きの機構を変えるか。select が [SelectRemovalTool] の検査を選ぶ。
 	RemovalToolTouched bool

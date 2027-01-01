@@ -1,6 +1,6 @@
 name: CodeQL
 
-# scripts/ の運用機構（go）と workflow（actions）を、データの流れで見る週次の報告。何も止めない（ADR-0501 決定6）。
+# scripts/ の運用機構（go）と workflow（actions）を、データの流れで見る週次の報告。何も止めない（ADR-0019 決定6）。
 #
 # 解析の job は書き込みの権限を持たず、SARIF を artifact に置くだけにする。code scanning へ上げるのは、
 # 何も実行しない upload の job だけである。

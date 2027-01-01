@@ -4,7 +4,7 @@
 //	         docker/tools/Dockerfile と .github/actions/setup-mise/action.yaml の写しを書き換える
 //	check    2つの写しが宣言と一致し、互いに同じ配布物を指していることを検査する（通信しない）
 //
-// 版の宣言は mise.toml の min_version である（ADR-0503 決定2）。mise にとっては下限だが、このリポジトリでは
+// 版の宣言は mise.toml の min_version である（ADR-0021 決定2）。mise にとっては下限だが、このリポジトリでは
 // CI とイメージが入れる版として読む。
 //
 // check が守るのは版の一致と、Dockerfile の amd64 と action の照合値が同じ値であることまでである。action の

@@ -1,4 +1,4 @@
-# サービス基盤のリポジトリへの払い出しの権限（deployment-identity/ADR-0003、state-backend/ADR-0002、deployment-identity/ADR-0201 決定3）。
+# サービス基盤のリポジトリへの払い出しの権限（deployment-identity/ADR-0003、state-backend/ADR-0002、deployment-identity/ADR-0005 決定3）。
 mock_provider "aws" {
   mock_resource "aws_iam_policy" {
     defaults = { arn = "arn:aws:iam::111111111111:policy/mock" }
@@ -249,7 +249,7 @@ run "service_in_dev" {
     error_message = "dev で、role に付く managed policy のどれかが、払い出しの検査の走査の候補にありません。"
   }
 
-  # 本リポジトリの apply の role（workload）は、払い出しの構成物を名指す Allow を持たない（repository-wide/ADR-0604 決定16）。
+  # 本リポジトリの apply の role（workload）は、払い出しの構成物を名指す Allow を持たない（repository-wide/ADR-0027 決定16）。
   # role と boundary の名前は決定5 の Deny の pattern（`<project>-<env>-ci-*`）に入る。
   assert {
     condition     = alltrue([for d in concat([aws_iam_role_policy.this["apply"].policy], [for p in [aws_iam_policy.workload, aws_iam_policy.workload_2, aws_iam_policy.workload_3, aws_iam_policy.workload_read, aws_iam_policy.workload_read_2] : p.policy]) : alltrue([for st in jsondecode(d).Statement : st.Effect != "Allow" || !strcontains(jsonencode(st), "tabp-svc-") && !strcontains(jsonencode(st), "service-contract")])]) && anytrue([for st in jsondecode(aws_iam_role_policy.this["apply"].policy).Statement : st.Effect == "Deny" && flatten([st.Action]) == ["*"] && contains(flatten([st.Resource]), "arn:aws:iam::111111111111:role/tabp-dev-ci-*")])
@@ -737,7 +737,7 @@ run "service_ci_roles" {
     error_message = "資源の role の inline policy が期待と違います。"
   }
 
-  # 信頼条件は immutable 形式の sub と ID の完全一致で、ワイルドカードを含まない（deployment-identity/ADR-0101 決定2、ADR-0003 決定2）。
+  # 信頼条件は immutable 形式の sub と ID の完全一致で、ワイルドカードを含まない（deployment-identity/ADR-0004 決定2、ADR-0003 決定2）。
   assert {
     condition = { for k, r in aws_iam_role.service : k => jsondecode(r.assume_role_policy).Statement } == {
       for k in ["plan", "backend", "resource", "unlock"] : k => [{

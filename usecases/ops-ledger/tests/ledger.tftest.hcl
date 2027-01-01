@@ -101,11 +101,11 @@ run "log_archive_bucket" {
         destination_arn = "arn:aws:logs:ap-northeast-1:123456789012:delivery-destination:tabp-log-archive-ops-ledger-access-log"
       }
     )
-    error_message = "サーバーアクセスログが、CloudWatch Logs の Log Group へ配送されていません（ops-ledger/ADR-0103）。"
+    error_message = "サーバーアクセスログが、CloudWatch Logs の Log Group へ配送されていません（ops-ledger/ADR-0004）。"
   }
 }
 
-# plan の role は manifest だけ、apply の role は `<env>/` の下を書ける（ops-ledger/ADR-0102）。文の完全一致は internal/ledger-bucket/tests/policy.tftest.hcl が持つ。
+# plan の role は manifest だけ、apply の role は `<env>/` の下を書ける（ops-ledger/ADR-0003）。文の完全一致は internal/ledger-bucket/tests/policy.tftest.hcl が持つ。
 run "writer_wiring" {
   command = apply
 
@@ -201,7 +201,7 @@ run "key_users" {
   }
 }
 
-# 手元の経路の記録は、CI の記録と別の Bucket と鍵に置き、Allow は local_writers の role だけを名指す（ops-ledger/ADR-0102 決定7、ADR-0201 決定2）。
+# 手元の経路の記録は、CI の記録と別の Bucket と鍵に置き、Allow は local_writers の role だけを名指す（ops-ledger/ADR-0003 決定7、ADR-0005 決定2）。
 # 拒否の文の完全一致は internal/ledger-bucket/tests/policy.tftest.hcl が持つ。
 run "local_ledger_wiring" {
   command = apply
@@ -247,7 +247,7 @@ run "local_ledger_wiring" {
     error_message = "手元の経路の記録の Bucket が、local_writers の role の env の接頭辞の外の書き込みと、local_writers でない主体の書き込みを拒んでいません。"
   }
 
-  # 経路の分離（repository-wide/ADR-0606 決定19）。
+  # 経路の分離（repository-wide/ADR-0029 決定19）。
   assert {
     condition     = !strcontains(module.ledger.bucket_policy, "break-glass") && !strcontains(module.ledger_key.key_policy, "break-glass") && !strcontains(module.local_ledger[0].bucket_policy, "ci-ops") && !strcontains(module.local_ledger_key[0].key_policy, "ci-ops")
     error_message = "CI の記録の Bucket か鍵が break-glass の role を名指すか、手元の経路の記録の Bucket か鍵が CI の ops-migrate の role を名指しています。"
@@ -274,7 +274,7 @@ run "local_ledger_wiring" {
         destination_arn = module.ledger.access_log_delivery.destination_arn
       }
     )
-    error_message = "2つの記録の Bucket のサーバーアクセスログが、別々の delivery source から同じ delivery destination へ配送されていないか、Log Group の受け口が名指す delivery source がその2つでありません（ops-ledger/ADR-0103）。"
+    error_message = "2つの記録の Bucket のサーバーアクセスログが、別々の delivery source から同じ delivery destination へ配送されていないか、Log Group の受け口が名指す delivery source がその2つでありません（ops-ledger/ADR-0004）。"
   }
 }
 
@@ -296,7 +296,7 @@ run "no_local_writers" {
   }
 }
 
-# 6つの env の CI の書き手と読み手と、手元の経路の break-glass の role（repository-wide/ADR-0606 決定19）。
+# 6つの env の CI の書き手と読み手と、手元の経路の break-glass の role（repository-wide/ADR-0029 決定19）。
 # Bucket Policy の上限は 20 KB（Amazon S3 User Guide「Bucket policies for Amazon S3」）、Key Policy の上限は 32 KB（AWS KMS Developer Guide「Quotas」）。
 run "policy_lengths_with_six_envs" {
   command = apply

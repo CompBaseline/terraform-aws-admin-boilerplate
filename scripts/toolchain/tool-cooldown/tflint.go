@@ -28,7 +28,7 @@ var (
 
 // parseTflintPlugins は .tflint.hcl の `plugin` block が固定する版を読む。
 //
-// 読めない記述は読み飛ばさずエラーにする（ADR-0702 決定14）。読み飛ばすと、その plugin は窓を
+// 読めない記述は読み飛ばさずエラーにする（ADR-0031 決定14）。読み飛ばすと、その plugin は窓を
 // 掛けられないまま TFLint に使われる。どの block が対象かは tflintPluginTool が決める。
 func parseTflintPlugins(content []byte) ([]tool, error) {
 	var p tflintParser

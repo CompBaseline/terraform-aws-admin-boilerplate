@@ -1,6 +1,6 @@
 // editorconfig-gate は、.editorconfig の宣言とファイルの一致の検査（make editorconfig-check）を持ちます。1回の
 // 起動の目的はこの検査で、その前提として3つの canary と、設定の確認・走査の範囲の突き合わせを先に走らせ、どれかが
-// 落ちれば本走査（引数なしの editorconfig-checker）を起動しません（ADR-0702 決定24・25）。
+// 落ちれば本走査（引数なしの editorconfig-checker）を起動しません（ADR-0031 決定24・25）。
 //
 //	editorconfig-gate check -work <dir> -editorconfig <.editorconfig> -checker-config <.editorconfig-checker.json>
 //
@@ -12,7 +12,7 @@
 //
 // 範囲の突き合わせは、本走査の対象（-dry-run の一覧）が、git の追跡ファイル（git ls-files --stage）から作業ツリーから
 // 消えたもの（git ls-files --deleted）・submodule・excludedNames の名前を引いたものを、すべて含むことを確かめます
-// （ADR-0702 決定15）。-dry-run だけに在るもの（未追跡のファイル）は許します。editorconfig-checker も git から
+// （ADR-0031 決定15）。-dry-run だけに在るもの（未追跡のファイル）は許します。editorconfig-checker も git から
 // 一覧を得るので、独立しているのは除外の層です —— 道具の既定の除外と excludedNames が食い違えば落ちます。パスは
 // どちらも同じリポジトリの git が返す形で比べます（macOS では core.precomposeunicode により NFC）。改行を含むパスは
 // 1行1パスの -dry-run に載り得ないので、必ず欠けとして落ちます。

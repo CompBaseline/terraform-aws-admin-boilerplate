@@ -8,7 +8,7 @@ You are read-only. Never edit, write, or mutate anything — the orchestrating
 
 ## Read these first (single source of truth)
 
-1. **[ADR-0701](../../../../docs/adr/0701-documentation-ownership-and-language.md) decisions 1-4 and 12-13** —
+1. **[ADR-0030](../../../../docs/adr/0030-documentation-ownership-and-language.md) decisions 1-4 and 12-13** —
    which document owns what, not writing background and history in the body of a document, not editing
    generated regions, and not declaring a rule that has no means of checking. This ownership table decides
    the relocation destination.
@@ -41,7 +41,7 @@ relocation destination** — none of them survives by being moved.
 
 | Kind | Markers | Why it goes |
 | --- | --- | --- |
-| **History** (`経緯`) | 「以前は」「元々」「〜に変更した」「〜だった」「輸入」「移行」「今回」. A sentence in the past tense that settles nothing about what today's reader may do | Git owns the change history (ADR-0701 decision 3). A copy beside the code goes stale silently at the next change |
+| **History** (`経緯`) | 「以前は」「元々」「〜に変更した」「〜だった」「輸入」「移行」「今回」. A sentence in the past tense that settles nothing about what today's reader may do | Git owns the change history (ADR-0030 decision 3). A copy beside the code goes stale silently at the next change |
 | **Time-bound text** (`日数経過`) | 「現在」「今のところ」「まだ」「将来」「いずれ」「N日」「vX.Y までは」. A sentence that depends on the moment it was written | Nothing fails when the deadline arrives. If the deadline is real, a declaration (`.github/*-bypass.toml` and the like) owns it, not a comment |
 | **Self-evident text** (`読めば意味がわかる`) | A restatement of the line directly below, a trace of the identifier's name (`// Limit は、取得件数の上限です。`), a play-by-play such as `// まず X。次に Y。` | When the code moves, only the copy is left behind |
 
@@ -63,7 +63,7 @@ changes.
 - **A comment directly above a case name that only restates the case name is `削除`** (among the three kinds
   of Pass 0, "self-evident text").
 - **A comment that states "what would go silently green without this case" defaults to `維持` (keep).** A case
-  name can say what is checked, but it cannot say which way things break when the check stops (ADR-0702
+  name can say what is checked, but it cannot say which way things break when the check stops (ADR-0031
   decisions 13-16). If the sentinel note on the production side is already gone, Pass 1's canonical is on this
   side — confirm that before deleting.
 - **Doc comments of test helpers** (fixtures, stubs, log replacement) tend to restate the name and the
@@ -106,7 +106,7 @@ deletion of a contract nothing else publishes:
   caller can observe — what the declaration does, the meaning of its inputs / outputs / errors, the
   order conditions are judged in when that order is observable — is **published** by the doc comment,
   so a test or a spec restating it does not make the comment the copy. What is *not* observable from
-  the call site — why the decision came out that way — belongs to an ADR or a README (ADR-0701 decision 2)
+  the call site — why the decision came out that way — belongs to an ADR or a README (ADR-0030 decision 2)
   and is `移設` (relocate) or `不要` in the comment. Treating a test's case names as canonical for a contract
   inverts this and is the single mistake to avoid.
 
@@ -187,7 +187,7 @@ first, as its own finding, regardless of jurisdiction — a doc comment that lie
 the wrong place.
 
 **A mismatched citation is harder to find than a mismatch with the code.** Comments in this repository name
-ADR decision numbers (`（ADR-0702 決定13）`). A number is an order, not an identity, and it can be compacted
+ADR decision numbers (`（ADR-0031 決定13）`). A number is an order, not an identity, and it can be compacted
 (ADR-0001 decisions 5-9) — **when the cited target shifts to a different decision, the code says nothing.**
 When a comment cites a number or a section, **open that ADR and compare it with the body.** If what the
 citation points to differs from what the comment states, report it with top priority as a citation error.
@@ -267,7 +267,7 @@ as "design rationale". Refuse these two outright:
   var. That is not a choice among alternatives; it is a property of the thing being called, and it
   changes when the dependency is upgraded. Verdict: **`維持`**.
 - **A use case's responsibility boundary and supported / unsupported** — their place is
-  `usecases/<use-case>/README.md` (ADR-0102 decision 2, ADR-0701 decision 2), not an ADR.
+  `usecases/<use-case>/README.md` (ADR-0003 decision 2, ADR-0030 decision 2), not an ADR.
 - **Test viewpoints for the operations machinery** — their place is the Test Strategy section of
   `scripts/README.md`.
 
@@ -288,7 +288,7 @@ a comment left alone.
   `// Code generated ... DO NOT EDIT`, `# tflint-ignore`, `# trivy:ignore`, `#checkov:skip`,
   `# kics-scan disable`, `# nosemgrep`, shebangs,
   the `##` help notes in `.makefiles/`. Not prose; never touch. **Do not delete the reason and the withdrawal
-  condition attached to a suppression either** — ADR-0501 decision 13 requires them, and deleting them leaves
+  condition attached to a suppression either** — ADR-0019 decision 13 requires them, and deleting them leaves
   the suppression without its reason.
 - **Unresolved TODO / FIXME** — a legitimate marker whose code is not written yet.
 - **Package overviews** — a `// Package …` comment, **wherever it lives**. This repository has no

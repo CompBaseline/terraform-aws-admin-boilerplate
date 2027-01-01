@@ -17,7 +17,7 @@ var (
 )
 
 // deleteRuleset は、宣言に無い名前の ruleset を消します。名前に当たるものがちょうど1件で、宣言の ruleset がどれも
-// 宣言どおりに実在するとき（[checkReplaced]）だけ消し、ほかのときは何も消さずに失敗します（ADR-0603 決定35）。
+// 宣言どおりに実在するとき（[checkReplaced]）だけ消し、ほかのときは何も消さずに失敗します（ADR-0026 決定35）。
 func deleteRuleset(ctx context.Context, root string, c githubClient, repo, name string, out io.Writer) error {
 	want, err := loadDesired(root)
 	if err != nil {
@@ -55,7 +55,7 @@ func deleteRuleset(ctx context.Context, root string, c githubClient, repo, name 
 	return nil
 }
 
-// checkReplaced は、宣言の ruleset want がどれもちょうど1件ずつ実在し、承認者数（ADR-0603 決定7 の例外）のほかに宣言との
+// checkReplaced は、宣言の ruleset want がどれもちょうど1件ずつ実在し、承認者数（ADR-0026 決定7 の例外）のほかに宣言との
 // 違いが無いことを確かめます。観測できない欄（書き込み権限の無い読み取りには返らない bypass_actors）があるときも
 // 失敗します。
 func checkReplaced(ctx context.Context, c githubClient, repo string, want []desiredRuleset, ids map[string][]int64) error {

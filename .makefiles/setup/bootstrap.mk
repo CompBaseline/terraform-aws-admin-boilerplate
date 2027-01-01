@@ -1,12 +1,12 @@
 ## bootstrap の手順書（docs/setup/bootstrap.md）の、人が実行する手順の実行（.makefiles/README.md の `setup/`、
-## ADR-0702 決定26・27）。資格情報は bootstrap の一時 IAM user の profile（TF_BOOTSTRAP_PROFILE）で、組織より前に行う。
+## ADR-0031 決定26・27）。資格情報は bootstrap の一時 IAM user の profile（TF_BOOTSTRAP_PROFILE）で、組織より前に行う。
 
 # ENVIRONMENTS・REPO は人が渡す値（.makefiles/README.md の `setup/`）。
 setup-bootstrap-%: export SETUP_ENVIRONMENTS = $(call literal_value,ENVIRONMENTS)
 setup-bootstrap-%: export SETUP_REPO = $(call literal_value,REPO)
 
 # $(1)=入口 $(2)=入口に足す引数
-# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define SETUP_BOOTSTRAP_RUN
 @set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); region=$$($(call TF_LOCAL,region "$(TF_BASE)/env/admin/identity")); env $$unset_env AWS_PROFILE=$(TF_BOOTSTRAP_PROFILE) AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -region "$$region" $(2)
 endef

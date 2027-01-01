@@ -111,7 +111,7 @@ func resolveMemberAccountIDs(c *client, project string, org organization) (map[s
 }
 
 // restoreAccountIDs は、消えたアカウントの ID の一覧の parameter を宣言と同じ形で置き直す。RAM の共有は書かない ——
-// 置き直した後の管理アカウントの identity root の apply がそろえる（repository-wide/ADR-0605 決定11）。
+// 置き直した後の管理アカウントの identity root の apply がそろえる（repository-wide/ADR-0028 決定11）。
 func restoreAccountIDs(o options, c *client, t *terminal, org organization) error {
 	name := "/" + o.project + accountIDsParameter
 

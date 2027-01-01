@@ -377,7 +377,7 @@ func checkGuardDutyMember(o options, c *client, w io.Writer, org organization) e
 
 		// sample:begin
 		// 止める形（policies.tf の guardduty_on が false）では、detector が1つだけ在って DISABLED であることを求める
-		// （security-tooling/ADR-0104 の「このリポジトリの運用」）。
+		// （security-tooling/ADR-0005 の「このリポジトリの運用」）。
 		if d.off {
 			checkStoppedDetector(w, r, region, det, n, features)
 

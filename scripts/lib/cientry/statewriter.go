@@ -42,7 +42,7 @@ var (
 )
 
 // StateWriterRoles は state Bucket に書き込む role を、重複を除いて登録簿の順で返します。lock を取らない
-// 種別（[LockSkip]）の role は state にも lock file にも書かないので含めません（ADR-0604 決定8）。
+// 種別（[LockSkip]）の role は state にも lock file にも書かないので含めません（ADR-0027 決定8）。
 func StateWriterRoles() []string {
 	return std.stateWriterRoles()
 }
@@ -90,7 +90,7 @@ func (r registry) checkStateWriterRoles(name string, got []string) error {
 //
 // 値は `flatten([for <env> in [<文字列>, ...] : [for <role> in [<文字列>, ...] : "...-ci-${<role>}"]])` の形に限り、内側の for の
 // 集まりが role の一覧です。これ以外の形、role の形でない要素、重複、0件は [ErrStateWriterParse] です。読めた件数は、
-// 字句の列から数えた内側の for の集まりの文字列の数と突き合わせます（ADR-0702 決定15）。
+// 字句の列から数えた内側の for の集まりの文字列の数と突き合わせます（ADR-0031 決定15）。
 func parseSCPStateWriterRoles(src []byte) ([]string, error) {
 	file, diags := hclsyntax.ParseConfig(src, StateWriterSCPFile, hcl.InitialPos)
 	if diags.HasErrors() {

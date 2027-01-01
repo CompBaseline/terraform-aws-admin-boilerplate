@@ -20,7 +20,7 @@ type desired struct {
 	// OwnerID は、記号 [reviewerRepositoryOwner] を解いた承認者のユーザー ID。承認者を宣言した environment が
 	// 在るときだけ observe が埋める。
 	OwnerID int64
-	// BringingUp は、立ち上げ中として名指された env のデプロイブランチ（ADR-0603 決定49）。無ければ nil。
+	// BringingUp は、立ち上げ中として名指された env のデプロイブランチ（ADR-0026 決定49）。無ければ nil。
 	BringingUp *branchdecl.DeployBranch
 }
 
@@ -35,7 +35,7 @@ type desiredEnv struct {
 	Name      string
 	Patterns  []string
 	Reviewers bool
-	// Withheld は、Patterns のうち、実態に無ければ、作成を確かめるまで足さないもの（立ち上げ中の env のデプロイブランチ。ADR-0603
+	// Withheld は、Patterns のうち、実態に無ければ、作成を確かめるまで足さないもの（立ち上げ中の env のデプロイブランチ。ADR-0026
 	// 決定35）。無ければ空。
 	Withheld string
 }
@@ -115,7 +115,7 @@ type rulesetDiff struct {
 	Missing  bool
 	ID       int64
 	Findings []string
-	// Exceptions は ADR-0603 決定7 の例外に当たる差分（pull_request のルールの承認者数）。Findings とは分けて報せる。
+	// Exceptions は ADR-0026 決定7 の例外に当たる差分（pull_request のルールの承認者数）。Findings とは分けて報せる。
 	Exceptions []string
 }
 
@@ -161,7 +161,7 @@ func (d diff) findings() []string {
 	return out
 }
 
-// exceptions は、ADR-0603 決定7 の例外に当たる ruleset の差分を、findings と同じ形で返します。
+// exceptions は、ADR-0026 決定7 の例外に当たる ruleset の差分を、findings と同じ形で返します。
 func (d diff) exceptions() []string {
 	var out []string
 	for _, r := range d.Rulesets {
@@ -263,7 +263,7 @@ func diffRules(want, got any) ([]string, []string) {
 	return out, exceptions
 }
 
-// diffChangedRule は、宣言と実態で異なる type t のルールどうしの所見を、ほかの差分（1つ目）と ADR-0603 決定7 の
+// diffChangedRule は、宣言と実態で異なる type t のルールどうしの所見を、ほかの差分（1つ目）と ADR-0026 決定7 の
 // 例外に当たる承認者数の相違（2つ目）に分けて返します。どちらも高々1件である。
 func diffChangedRule(t string, want, got any) ([]string, []string) {
 	approval, others := true, true
@@ -282,7 +282,7 @@ func diffChangedRule(t string, want, got any) ([]string, []string) {
 
 const approvalCountKey = "required_approving_review_count"
 
-// splitApprovalCount は pull_request のルールどうしについて、ADR-0603 決定7 の例外に当たる承認者数のずれかと、
+// splitApprovalCount は pull_request のルールどうしについて、ADR-0026 決定7 の例外に当たる承認者数のずれかと、
 // それ以外の相違があるかを返します。例外に当たるのは、宣言と実態の承認者数がともに数で、実態が宣言より少ない
 // ときだけです。実態が多い、承認者数を持たない、数でないときは、承認者数の相違もそれ以外の相違に数えます。
 func splitApprovalCount(want, got any) (approval, others bool) {

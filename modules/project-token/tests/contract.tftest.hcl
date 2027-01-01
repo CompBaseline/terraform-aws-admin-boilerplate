@@ -6,7 +6,7 @@ run "cloud_words" {
       "aws", "amazon", "gcp", "google", "azure", "microsoft", "oracle",
       "alibaba", "aliyun", "alicloud", "ibm", "tencent", "huawei",
     ])
-    error_message = "cloud_words が、ADR-0210 決定2 の13語と一致しません。"
+    error_message = "cloud_words が、ADR-0014 決定2 の13語と一致しません。"
   }
 
   assert {

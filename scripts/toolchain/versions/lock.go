@@ -95,7 +95,7 @@ const candidateDir = "tmp"
 //
 // 候補は root の下の一時ディレクトリに mise.toml と既存の mise.lock を写して作り、checkLock と verify（AWS CLI の
 // 署名の照合）が両方通ったそのファイルだけを root の mise.lock へ rename します。どちらかが落ちれば、root の
-// mise.lock は1バイトも変えません（ADR-0503 決定2）。並んで走る writeLock は排他し、置く直前に root の mise.toml と
+// mise.lock は1バイトも変えません（ADR-0021 決定2）。並んで走る writeLock は排他し、置く直前に root の mise.toml と
 // mise.lock が写した時点のままかを確かめて、その間の手での編集を古い候補で上書きしません（確かめと置き換えの間の
 // 編集は捕まえません）。
 func writeLock(root string, out io.Writer, tool toolFunc, tables sourceTables, verify func(dir string, out io.Writer) error) (err error) {
@@ -301,7 +301,7 @@ func unchanged(path string, want []byte) error {
 
 // checkLock は、mise.lock が mise.toml の宣言と同じ道具・版を持ち、lockfile_platforms の各 platform の取得元が
 // 宣言の指す配布元であることを検めます。mise.lock は CI とイメージのビルドが道具を引く唯一の出所なので
-// （ADR-0503 決定2）、ここで見ない取得元は誰も見ません。
+// （ADR-0021 決定2）、ここで見ない取得元は誰も見ません。
 func checkLock(root string, tables sourceTables) error {
 	tools, err := lockTools(root)
 	if err != nil {
@@ -377,7 +377,7 @@ var unverifiedSources = map[string]string{}
 // 経ずに、名指した repo の Release を取る経路なので、新しい owner が mise.toml の1行だけで入らないようにします。
 var githubOwners = map[string]string{
 	"terraform-linters": "TFLint の公式の org。.tflint.hcl の plugin も同じ org に限る（scripts/toolchain/tool-cooldown の tflintTrustedOrg）",
-	"trustabl":          "エージェントの設定の走査の道具（ADR-0501 決定6）の配布元。aqua の registry に定義が無く、上流の action も同じ repo の Release を取る",
+	"trustabl":          "エージェントの設定の走査の道具（ADR-0019 決定6）の配布元。aqua の registry に定義が無く、上流の action も同じ repo の Release を取る",
 }
 
 var checksumRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)

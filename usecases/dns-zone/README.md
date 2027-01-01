@@ -10,14 +10,14 @@ Use cases with a public surface (`static-web`, `public-api-alb`, and so on) writ
 
 - No processing runs on AWS. Terraform creates the resources
 - The zone is public only and has no VPC. It does not own private zones (`vpc`) or VPC associations
-- Route 53 authoritative servers answer public DNS. The zone is signed with DNSSEC ([dns-zone/ADR-0302](docs/adr/0302-dnssec-with-own-key.md))
-- Resources placed in us-east-1 (the query log Log Group and key, the resource policy, the DNSSEC key, the DNSSEC alarms) are there because Route 53 accepts them only in that region. It is not a communication path ([dns-zone/ADR-0303](docs/adr/0303-us-east-1-by-region-argument.md))
+- Route 53 authoritative servers answer public DNS. The zone is signed with DNSSEC ([dns-zone/ADR-0006](docs/adr/0006-dnssec-with-own-key.md))
+- Resources placed in us-east-1 (the query log Log Group and key, the resource policy, the DNSSEC key, the DNSSEC alarms) are there because Route 53 accepts them only in that region. It is not a communication path ([dns-zone/ADR-0007](docs/adr/0007-us-east-1-by-region-argument.md))
 
 ## Public contract
 
 | Input | Type | Meaning |
 | --- | --- | --- |
-| `project` | `string` (lowercase letters and digits, up to 42 characters) | The leading token of names. It does not contain a cloud-kind name (`cloud_words` of `modules/project-token`) even as a part ([ADR-0210](../../docs/adr/0210-project-token-names-role-not-cloud.md)) |
+| `project` | `string` (lowercase letters and digits, up to 42 characters) | The leading token of names. It does not contain a cloud-kind name (`cloud_words` of `modules/project-token`) even as a part ([ADR-0014](../../docs/adr/0014-project-token-names-role-not-cloud.md)) |
 | `env` | `dev` / `stg` / `prd` | The env token of the account where the zone is placed. The prd zone is `apex_domain`; the others are `<env>.<apex_domain>` |
 | `apex_domain` | `string` (lowercase FQDN, no trailing dot, up to 240 characters) | The apex of the registered domain. Registration is a human procedure ([`docs/setup/dns-zone.md`](../../docs/setup/dns-zone.md)) |
 | `delegations` | `map(object({ name_servers = list(string), ds_record = optional(string) }))` | Values for delegating from the prd zone to the dev and stg zones. The key is `dev` or `stg`. `name_servers` is the child zone's output `name_servers` (four Route 53 name servers without duplicates), and `ds_record` is the child zone's output `ds_record` (`<key tag> 13 2 <digest>`). Environments other than prd pass an empty map (passing values fails at plan) |
@@ -29,7 +29,7 @@ No input has a default value.
 
 | Output | Consumer |
 | --- | --- |
-| `zone_id` | Use cases that write records ([dns-zone/ADR-0102](docs/adr/0102-records-written-by-target-owner.md) decision 2) |
+| `zone_id` | Use cases that write records ([dns-zone/ADR-0003](docs/adr/0003-records-written-by-target-owner.md) decision 2) |
 | `zone_arn` | The Resource of the permissions of the role that writes records (`deployment-identity`) |
 | `zone_name` | Use cases that write records, and the name narrowing of the permission to write records. It has no trailing dot |
 | `name_servers` | `delegations` of prd for dev and stg; the domain's registrar for prd (copied by a human) |
@@ -51,20 +51,20 @@ No input has a default value.
 
 | Not owned yet | Change that adds it |
 | --- | --- |
-| Accelerated recovery of the zone's control plane | When availability of changes to the prd zone becomes a requirement. Added as a typed bool ([dns-zone/ADR-0201](docs/adr/0201-zone-replacement-and-deletion-stopped.md)) |
+| Accelerated recovery of the zone's control plane | When availability of changes to the prd zone becomes a requirement. Added as a typed bool ([dns-zone/ADR-0004](docs/adr/0004-zone-replacement-and-deletion-stopped.md)) |
 | Record set protection (protection against changes to the apex NS and SOA) | When the AWS Provider has a resource for it |
-| Allowing the query log through a per-Resource resource policy (`resource_arn`) | When it is confirmed through AWS documentation or a real environment that Route 53 accepts that form ([dns-zone/ADR-0301](docs/adr/0301-query-logging-in-us-east-1.md)) |
+| Allowing the query log through a per-Resource resource policy (`resource_arn`) | When it is confirmed through AWS documentation or a real environment that Route 53 accepts that form ([dns-zone/ADR-0005](docs/adr/0005-query-logging-in-us-east-1.md)) |
 
 ## supported / unsupported
 
 | Category | Item |
 | --- | --- |
 | supported | One public zone in each environment account. prd is the apex and delegates to dev and stg. DNSSEC signing and the query log |
-| unsupported | This use case writing records other than NS and DS. Records are written by the use case that owns what they point to ([dns-zone/ADR-0102](docs/adr/0102-records-written-by-target-owner.md)) |
+| unsupported | This use case writing records other than NS and DS. Records are written by the use case that owns what they point to ([dns-zone/ADR-0003](docs/adr/0003-records-written-by-target-owner.md)) |
 | unsupported | Owning all records of the zone exclusively (`aws_route53_records_exclusive`). It deletes other use cases' records |
 | unsupported | Private zones and VPC associations, Route 53 Resolver |
 | unsupported | Grandchild delegation (zones further below the dev and stg zones), and delegation from zones other than prd |
-| unsupported | Writing delegations using another account's state, provider or role ([ADR-0301](../../docs/adr/0301-least-privilege-policy.md) decision 18). A human copies the values into the env values ([dns-zone/ADR-0101](docs/adr/0101-delegation-values-passed-by-input.md)) |
+| unsupported | Writing delegations using another account's state, provider or role ([ADR-0015](../../docs/adr/0015-least-privilege-policy.md) decision 18). A human copies the values into the env values ([dns-zone/ADR-0002](docs/adr/0002-delegation-values-passed-by-input.md)) |
 | unsupported | Reusable delegation sets, domain registration (Route 53 Domains), health checks and failover records |
 | unsupported | Zones without DNSSEC, zones without a query log |
 | unsupported | Applying AWS Shield Advanced to the zone. It is a paid contract made at the account or organization level and is not decided per zone |
@@ -99,11 +99,11 @@ No input has a default value.
 | Unit | `internal/*/tests/`, `tests/composition.tftest.hcl` | Derivation of the zone name, fixing of `force_destroy` and accelerated recovery, the name, type and TTL of the delegation NS and DS, the DNSSEC key's kind, region and Key Policy, the query log Log Group's name and resource policy and that the retention period and deletion protection reach the Log Group, the alarms' metric, region and notification target, and that environments other than prd cannot have delegations (`tests/composition.tftest.hcl`) |
 | Contract | `tests/contract.tftest.hcl`, `tests/validation.tftest.hcl` | Output wiring, allowed input values |
 | Policy | `conftest/plan/dns_zone.rego` and `conftest/plan/stateful_protection.rego` (input is the plan of `reference/tests/policy-input.tftest.hcl`) | The table below |
-| Integration / E2E | Not held ([ADR-0401](../../docs/adr/0401-testing-policy.md)) | Each item of "What it does not guarantee" below |
+| Integration / E2E | Not held ([ADR-0017](../../docs/adr/0017-testing-policy.md)) | Each item of "What it does not guarantee" below |
 
 | Policy | What it checks |
 | --- | --- |
-| `PLAN-STATE-*` | Stops replacement, deletion and removal from management of the zone, the KSK and DNSSEC signing unless the root declares permission ([dns-zone/ADR-0201](docs/adr/0201-zone-replacement-and-deletion-stopped.md)) |
+| `PLAN-STATE-*` | Stops replacement, deletion and removal from management of the zone, the KSK and DNSSEC signing unless the root declares permission ([dns-zone/ADR-0004](docs/adr/0004-zone-replacement-and-deletion-stopped.md)) |
 | `PLAN-DNS-00` | The shape of the declaration, that each declared address is in the input with the declared type, and that the alarms and the delegation NS and DS records are of the declared count |
 | `PLAN-DNS-01` | The zone's `force_destroy` and accelerated recovery are explicit `false` |
 | `PLAN-DNS-02` | The query log points to a Log Group encrypted with the declared key with retention of 365 days or more, the Log Group, its key and the resource policy are in us-east-1, and the resource policy allows only that Log Group to Route 53 |
@@ -125,7 +125,7 @@ No input has a default value.
 - Policy applies only to the reference plan. Whether it applies to the env plan is decided by wiring into the env (#814)
 - That a change to `name` of `aws_route53_zone` becomes a replacement (Provider behavior). If it becomes a replacement, `PLAN-STATE-*` stops it
 
-## Official implementation reference ([ADR-0206](../../docs/adr/0206-official-implementations-as-reference.md) decision 7 and 8)
+## Official implementation reference ([ADR-0010](../../docs/adr/0010-official-implementations-as-reference.md) decision 7 and 8)
 
 Reference date: 2026-11-20
 
@@ -147,15 +147,15 @@ Adopted findings:
 Findings not adopted and reasons:
 
 - Route53.1 (health check tags): it does not own health checks
-- Reusable delegation sets: stopping zone replacement does not create a dangling window ([dns-zone/ADR-0101](docs/adr/0101-delegation-values-passed-by-input.md))
-- Accelerated recovery: it belongs to availability requirements, and the zone cannot be deleted while it is enabled ([dns-zone/ADR-0201](docs/adr/0201-zone-replacement-and-deletion-stopped.md))
+- Reusable delegation sets: stopping zone replacement does not create a dangling window ([dns-zone/ADR-0002](docs/adr/0002-delegation-values-passed-by-input.md))
+- Accelerated recovery: it belongs to availability requirements, and the zone cannot be deleted while it is enabled ([dns-zone/ADR-0004](docs/adr/0004-zone-replacement-and-deletion-stopped.md))
 - Record set protection: the AWS Provider has no resource for it
-- The form in the Provider example that allows `kms:*` to the account root in the Key Policy: cryptographic operations are not placed on IAM delegation ([ADR-0301](../../docs/adr/0301-least-privilege-policy.md) decision 12)
+- The form in the Provider example that allows `kms:*` to the account root in the Key Policy: cryptographic operations are not placed on IAM delegation ([ADR-0015](../../docs/adr/0015-least-privilege-policy.md) decision 12)
 
-## Deviations from official recommendations ([ADR-0207](../../docs/adr/0207-default-value-policy.md) decision 11)
+## Deviations from official recommendations ([ADR-0011](../../docs/adr/0011-default-value-policy.md) decision 11)
 
 - **If KMS.4 (automatic key rotation) produces a Finding for the DNSSEC key.** Asymmetric keys cannot have automatic rotation. The recommendation departed from is KMS.4; the reason is that the key kind is determined by the Route 53 requirement (`ECC_NIST_P256`); the impact is that key rotation is owned by a human procedure (KSK rotation); there is no alternative; the review condition is when KMS supports automatic rotation of asymmetric keys. The Security Hub documentation does not state how asymmetric keys are treated, and whether a Finding appears has not been confirmed
 
 ## Versions
 
-- Each `versions.tf` of the main module, internal and reference declares the lower bound of the AWS Provider derived from the arguments and behavior each uses (ADR-0205 decision 7). The resource `region` argument (AWS Provider v6) is used as a literal ([dns-zone/ADR-0303](docs/adr/0303-us-east-1-by-region-argument.md)). The version used for tests and the reference lock are held by the canonical source in `providers/`
+- Each `versions.tf` of the main module, internal and reference declares the lower bound of the AWS Provider derived from the arguments and behavior each uses (ADR-0009 decision 7). The resource `region` argument (AWS Provider v6) is used as a literal ([dns-zone/ADR-0007](docs/adr/0007-us-east-1-by-region-argument.md)). The version used for tests and the reference lock are held by the canonical source in `providers/`

@@ -1,7 +1,7 @@
 // adr-lint は ADR の構造を検査します。
 //
 // **ADR-0001 が自らの検証方法として挙げた項目を、そのまま実行するのがこのツールです。**
-// 規範を定めた ADR が自分の検査手段を持たない状態は、ADR-0401 決定3（検証できない主張を
+// 規範を定めた ADR が自分の検査手段を持たない状態は、ADR-0017 決定3（検証できない主張を
 // 保証として扱わない）に自ら反します。
 //
 //  1. ファイル名が NNNN-kebab-case-title.md に適合すること
@@ -17,12 +17,8 @@
 //  11. 本文が参照する、scope を伴う `<scope>/ADR-NNNN` が、その scope に実在すること
 //  12. 同一 scope 内で slug が重複しないこと
 //  13. ユースケースの名前が kebab-case であること
-//  14. 索引の各行が群の見出し（`### NN <題>`）の下にあり、番号の前二桁がその群と一致すること
 //
-// 11 の抽出は、正規表現を使わない経路で数えた件数と行ごとに突き合わせます（ADR-0702 決定15）。
-// 14 は、ADR-0001 決定2 の上書きの区間（ADR を分けて後続の番号を後ろへずらす）から要る。スロット 99 を越えて
-// ずらした番号は、ファイル名の上では次の群の番号になり、既存の番号とぶつからなければ 2 も 7 も通る。群が
-// どれかを宣言しているのは索引の見出しだけなので、そこと突き合わせる。欠番は決定6 が許すので、連続は見ない。
+// 11 の抽出は、正規表現を使わない経路で数えた件数と行ごとに突き合わせます（ADR-0031 決定15）。
 // 6 と 7 は、番号が identity ではなく順序になったことから要る（ADR-0001 決定5-9）。
 // 番号は削除に伴って詰められるため、**参照が黙って別の決定を指す**経路が開く。
 //
@@ -31,7 +27,7 @@
 // 7 が無ければ、2つのファイルが同じ番号を名乗っていても全件が緑で通る。
 //
 // 8 が 6 と別に要るのは、**参照の主要な書式が docs/adr/ の外に在る**からです。AGENTS.md や
-// 各 README が ADR を指すときの形は `[0101](docs/adr/0101-architecture-principles.md)` であり、
+// 各 README が ADR を指すときの形は `[0002](docs/adr/0002-architecture-principles.md)` であり、
 // 6 の走査はそこへ届きません。番号を詰めた瞬間、外側のリンクは実在する**別の**決定を指します。
 // リンクの文言（`[0101]`）と指し先の番号を突き合わせるのは、詰め直しの取りこぼしが
 // 「指す先が無い」形ではなく「文言だけが古い」形で現れるためです。
@@ -79,7 +75,7 @@ const (
 
 // doc-pair:begin
 
-// translationSuffix は、正本の隣に置く日本語の訳の接尾辞です（ADR-0701 決定7）。訳は番号・slug・索引・
+// translationSuffix は、正本の隣に置く日本語の訳の接尾辞です（ADR-0030 決定7）。訳は番号・slug・索引・
 // メタデータの検査に数えず、本文の参照だけを正本と同じ規則で照らす。
 const translationSuffix = ".ja.md"
 
@@ -93,10 +89,7 @@ var (
 	// 宛先は identity の `<scope>/<slug>` で書く（ADR-0001 決定3・4）。slug の形は fileName の第2群と同じ。
 	supersededBy = regexp.MustCompile(`^Superseded by\s+(` + scopeChars + `)/([a-z0-9]+(?:-[a-z0-9]+)*)\s*$`)
 	indexRow     = regexp.MustCompile(`^\|\s*\[(\d{4})\]\(([^)]+)\)\s*\|`)
-	// 索引の群の見出し（ADR-0001 決定10 の前二桁）。`##` までの見出しは群の区切りを外す。
 	// 見出しの字下げは3桁まで（CommonMark）。
-	groupHeading   = regexp.MustCompile(`^ {0,3}###[ \t]+(\d{2})(?:[ \t]|$)`)
-	sectionHeading = regexp.MustCompile(`^ {0,3}#{1,3}(?:[ \t]|$)`)
 	// Status は行の最後のセルとする。最後のセルならタイトルに `|` や `](` が入っても位置がずれない。
 	// リンクのセルと Status の間にセルが1つも無い行は、Status 列を持たない。
 	indexStatus = regexp.MustCompile(`^\|\s*\[\d{4}\]\([^)]+\)\s*\|.*\|[ \t]*([^|]*?)[ \t]*\|[ \t]*$`)
@@ -122,7 +115,7 @@ var (
 	externalLink = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*:|/)`)
 )
 
-// 番兵（ADR-0702 決定13・15）。検査対象0件、および抽出の取りこぼしを、成功として終えない。
+// 番兵（ADR-0031 決定13・15）。検査対象0件、および抽出の取りこぼしを、成功として終えない。
 var (
 	errNoADR       = xerrors.New("ADR が1件も見つかりません")
 	errNoMarkdown  = xerrors.New("ADR を指し得る Markdown が1件も見つかりません")
@@ -130,7 +123,7 @@ var (
 	errNoScopedRef = xerrors.New("scope を伴う ADR 参照を含む行から、参照を取り出しきれません")
 )
 
-// scope の発見で、置き場所を解釈できなかったときの失敗。どれも黙って検査の外へ倒さない（ADR-0702 決定14）。
+// scope の発見で、置き場所を解釈できなかったときの失敗。どれも黙って検査の外へ倒さない（ADR-0031 決定14）。
 var (
 	errSymlink       = xerrors.New("シンボリックリンクは scope の置き場所として扱いません")
 	errReservedScope = xerrors.New("root scope と同じ名前のユースケースは置けません")
@@ -426,7 +419,7 @@ func collect(root string) ([]doc, []lintreport.Finding, error) {
 	return docs, findings, nil
 }
 
-// checkNumbers は同一 scope 内での番号の重複を検出します。削除に伴う詰め直しは許容します（ADR-0001 決定5-7）。
+// checkNumbers は scope 内の欠番と番号の重複を検出します（ADR-0001 決定6・10）。
 func checkNumbers(docs []doc, root string) []lintreport.Finding {
 	seen := make(map[int][]string, len(docs))
 	for _, d := range docs {
@@ -440,6 +433,15 @@ func checkNumbers(docs []doc, root string) []lintreport.Finding {
 	}
 	sort.Ints(numbers)
 
+	for i, n := range numbers {
+		if n != i+1 {
+			findings = append(findings, lintreport.Finding{
+				File: root, Line: 1,
+				Message: fmt.Sprintf("ADR 番号は %04d の位置に %04d があります。0001 から連番で付けてください", i+1, n),
+			})
+			break
+		}
+	}
 	for _, n := range numbers {
 		names := seen[n]
 		if len(names) <= 1 {
@@ -712,7 +714,7 @@ func checkCrossReferences(docs []doc) []lintreport.Finding {
 // scope を伴わない参照は checkCrossReferences が自 scope で引きます。Status 行は checkSupersede が
 // 見るので、ここでは読みません。
 //
-// **抽出の件数を、正規表現を使わない経路で数えた件数と行ごとに突き合わせます**（ADR-0702 決定15）。
+// **抽出の件数を、正規表現を使わない経路で数えた件数と行ごとに突き合わせます**（ADR-0031 決定15）。
 // scope を伴う参照が0件なのは正常な状態なので、0件そのものは落としません。木全体や行の有無で
 // 突き合わせると、取り出せた参照が1件在るだけで別の取りこぼしが隠れます。
 func checkScopedReferences(scopes []scopeDocs) ([]lintreport.Finding, int, error) {
@@ -811,10 +813,8 @@ func isScopeChar(b byte) bool {
 // Status 列は、索引の行が指すファイルが実ファイルと一致するときだけ本文と比べます。番号の詰め直しの
 // 途中では、行が別の ADR の Status を持っているためです。
 //
-// 各行は群の見出し（`### NN <題>`）の下に置かれ、番号の前二桁がその群と一致しなければなりません（冒頭の 14）。
-// `##` までの見出しは群を区切り、`####` 以下は区切りません。コードフェンスと HTML コメントの中は、見出しも行も
+// コードフェンスと HTML コメントの中は、行を
 // 読みません。一覧の項目の中の見出しは、項目の外の見出しと区別しません。
-// 見出しを読めなくなった日は、全行が群の外として落ちます。次の群の見出しの下へ移されたずらしの行は、変わった後の索引だけからは元の群を知れないので、ここでは落とせません。
 func checkIndex(root string, docs []doc) ([]lintreport.Finding, error) {
 	path := filepath.Join(root, indexFile)
 	raw, err := os.ReadFile(filepath.Clean(path))
@@ -848,12 +848,10 @@ type indexEntry struct {
 	line     int
 }
 
-// parseIndex は、path の索引の内容 content から ADR の行を番号ごとに読み出し、群の見出しとの食い違いと
-// 番号の重複を違反として返します。重複した行は最初の行だけを残します。
+// parseIndex は索引から ADR の行を番号ごとに読み出し、番号の重複を違反として返します。重複した行は最初の行だけを残します。
 func parseIndex(path, content string) (map[int]indexEntry, []lintreport.Finding) {
 	var findings []lintreport.Finding
 	listed := make(map[int]indexEntry)
-	group := -1 // いまの行が属する群の見出しの番号。見出しの下でなければ -1
 	var scan mdscan.Scanner
 	for i, text := range strings.Split(content, "\n") {
 		// フェンスの中は例示であり、HTML コメントの中は読み手に見えない。どちらの見出しも行も索引ではない。
@@ -862,22 +860,12 @@ func parseIndex(path, content string) (map[int]indexEntry, []lintreport.Finding)
 			continue
 		}
 		line := r.Visible
-		if g := groupHeading.FindStringSubmatch(line); g != nil {
-			group, _ = strconv.Atoi(g[1])
-			continue
-		}
-		if sectionHeading.MatchString(line) {
-			group = -1
-			continue
-		}
 		m := indexRow.FindStringSubmatch(line)
 		if m == nil {
 			continue
 		}
 		num, _ := strconv.Atoi(m[1])
-		if f, ok := indexGroupFinding(path, i+1, num, group); ok {
-			findings = append(findings, f)
-		}
+
 		if first, dup := listed[num]; dup {
 			findings = append(findings, lintreport.Finding{
 				File: path, Line: i + 1,
@@ -888,24 +876,6 @@ func parseIndex(path, content string) (map[int]indexEntry, []lintreport.Finding)
 		listed[num] = parseIndexEntry(m[2], i+1, line)
 	}
 	return listed, findings
-}
-
-// indexGroupFinding は、索引の line 行目の ADR-num が群 group（見出しの下でなければ -1）に属さないとき、
-// その違反と true を返します。
-func indexGroupFinding(path string, line, num, group int) (lintreport.Finding, bool) {
-	switch {
-	case group < 0:
-		return lintreport.Finding{
-			File: path, Line: line,
-			Message: fmt.Sprintf("索引の ADR-%04d の行が群の見出し（`### NN <題>`）の下にありません", num),
-		}, true
-	case num/100 != group:
-		return lintreport.Finding{
-			File: path, Line: line,
-			Message: fmt.Sprintf("索引の ADR-%04d が群 %02d の見出しの下にあります。番号の前二桁が群と一致しません（スロット 99 を越えてずらしていないか。ADR-0001 決定2・10）", num, group),
-		}, true
-	}
-	return lintreport.Finding{}, false
 }
 
 // parseIndexEntry は、索引の line 行目 text が指すファイル file と、行の最後のセルの Status を返します。
@@ -1076,7 +1046,7 @@ func linkFindings(
 // requireReferences は、ADR への道筋を含む行が在るのにリンクを1件も取り出せなかった置き場所があれば、
 // 名前順で最初のものを errNoReference で返します。
 //
-// **抽出の件数を、独立した経路で得た件数と突き合わせる**（ADR-0702 決定15）。実在する ADR の
+// **抽出の件数を、独立した経路で得た件数と突き合わせる**（ADR-0031 決定15）。実在する ADR の
 // ファイル名を含む行は在るのに、リンクを1件も取り出せないなら、壊れているのは解析の側である。
 // 突き合わせが無ければ、文書が解析の効かない書式（reference-style link など）へ寄った日に、
 // この検査は「外からの参照 0 件」で緑を返し続ける。

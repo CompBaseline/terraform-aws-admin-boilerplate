@@ -92,7 +92,7 @@ test_violation_declared_root_without_the_namespace if {
 }
 
 # sample:begin
-# このリポジトリの開発に使う組織の止める形（security-tooling/ADR-0104 の「このリポジトリの運用」）: 送り手の plan に書き出し先が
+# このリポジトリの開発に使う組織の止める形（security-tooling/ADR-0005 の「このリポジトリの運用」）: 送り手の plan に書き出し先が
 # 無く、受け手は止める前の detector の ID を許したまま。
 test_pass_sample_no_destination_while_stopped if {
 	count(p.deny) == 0 with input as inputs([], [ok_policy])

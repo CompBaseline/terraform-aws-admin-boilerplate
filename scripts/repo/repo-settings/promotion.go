@@ -23,12 +23,12 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// 昇格を merge する手順の前後の確かめ（ADR-0603 決定31）。required の check は名前と報告元の app でしか照合されないので、
+// 昇格を merge する手順の前後の確かめ（ADR-0026 決定31）。required の check は名前と報告元の app でしか照合されないので、
 // merge の前に出所の検査を今の状態で取り直し、merge の後に required の名前の check の報告元の workflow のファイルを照らす。
 
 var (
 	errPromotionPR = xerrors.New("Pull Request が昇格の確かめの対象ではありません")
-	errReporter    = xerrors.New("required の名前の check の報告元が、期待する workflow と合いません（ADR-0603 決定31）。次の昇格を止めてください")
+	errReporter    = xerrors.New("required の名前の check の報告元が、期待する workflow と合いません（ADR-0026 決定31）。次の昇格を止めてください")
 	errNoReporter  = xerrors.New("required の context を報告する workflow を宣言から1つに決められません")
 	jobName        = regexp.MustCompile(`^ {4}name:[ \t]*(.*?)[ \t]*$`)
 )

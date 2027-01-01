@@ -1,6 +1,6 @@
 # vended-log-group
 
-A general module that creates the receiving end for logs that AWS services write through CloudWatch Logs V2 permissions delivery (delivery source, delivery destination, delivery) (ADR-0102 decisions 12 and 15). One call creates one Log Group, a resource policy that allows the delivery service to write to it, and a delivery destination that targets it. Use it for Log Groups that a sending service writes to through V2 permissions delivery to CloudWatch Logs, such as S3 server access logs, CloudFront standard logs (v2), and ALB / NLB access logs. For a Log Group whose writer is an IAM principal, use [`modules/log-group`](../log-group/README.md).
+A general module that creates the receiving end for logs that AWS services write through CloudWatch Logs V2 permissions delivery (delivery source, delivery destination, delivery) (ADR-0003 decisions 12 and 15). One call creates one Log Group, a resource policy that allows the delivery service to write to it, and a delivery destination that targets it. Use it for Log Groups that a sending service writes to through V2 permissions delivery to CloudWatch Logs, such as S3 server access logs, CloudFront standard logs (v2), and ALB / NLB access logs. For a Log Group whose writer is an IAM principal, use [`modules/log-group`](../log-group/README.md).
 
 ## What it owns
 
@@ -18,7 +18,7 @@ A general module that creates the receiving end for logs that AWS services write
 
 | Output | Consumer |
 | --- | --- |
-| `log_group_name`, `log_group_arn` | The same values as `modules/log-group`. However, `log_group_arn` and the Resource of the resource policy statement are built from the partition, region, account, and `name` rather than from the resource's `arn`, so the value is known even in a create plan. The resource policy's `resource_arn` references the parent Log Group's `arn` (ADR-0102 decision 18), so it is unknown in a create plan; `plan.log_group` in `conftest/plan` builds the ARN from that reference, the Log Group name, and data read before the plan, and checks it |
+| `log_group_name`, `log_group_arn` | The same values as `modules/log-group`. However, `log_group_arn` and the Resource of the resource policy statement are built from the partition, region, account, and `name` rather than from the resource's `arn`, so the value is known even in a create plan. The resource policy's `resource_arn` references the parent Log Group's `arn` (ADR-0003 decision 18), so it is unknown in a create plan; `plan.log_group` in `conftest/plan` builds the ARN from that reference, the Log Group name, and data read before the plan, and checks it |
 | `delivery_destination_arn` | The destination of the `aws_cloudwatch_log_delivery` that the sending module places. It is known only after the resource policy, so a delivery that names it is also created after the resource policy |
 | `resource_policy` | The Log Group's resource policy document (JSON). The calling usecase's Unit Test checks the wiring of the accepted delivery sources (`aws:SourceArn`) |
 
@@ -38,24 +38,24 @@ If the Log Group has no resource policy, AWS automatically creates a policy when
 
 ## Why there are two modules
 
-This module does not call `modules/log-group`; it holds the same Log Group declaration itself. The resource policy is an attachment that takes the Log Group as its parent, and it is placed in the same module as its parent (ADR-0102 decision 18). Calling `modules/log-group` would put the parent in a different module. Conversely, giving `modules/log-group` a resource policy would attach an unneeded Allow to Log Groups whose writer is an IAM principal, and toggling its presence by input would be the switch that decision 15 refers to. The duplicated declaration is a duplication that ADR-0205 decision 11 permits, and the `tests/` of both modules check from the same viewpoint that the values are the same.
+This module does not call `modules/log-group`; it holds the same Log Group declaration itself. The resource policy is an attachment that takes the Log Group as its parent, and it is placed in the same module as its parent (ADR-0003 decision 18). Calling `modules/log-group` would put the parent in a different module. Conversely, giving `modules/log-group` a resource policy would attach an unneeded Allow to Log Groups whose writer is an IAM principal, and toggling its presence by input would be the switch that decision 15 refers to. The duplicated declaration is a duplication that ADR-0009 decision 11 permits, and the `tests/` of both modules check from the same viewpoint that the values are the same.
 
 ## What it does not own
 
 | Not owned | Where it goes |
 | --- | --- |
-| Delivery source and delivery | Placed in the module that owns the sending resource (a Bucket, etc.). A delivery source takes the sending resource as its parent (ADR-0102 decision 18) |
+| Delivery source and delivery | Placed in the module that owns the sending resource (a Bucket, etc.). A delivery source takes the sending resource as its parent (ADR-0003 decision 18) |
 | V1 permissions delivery (AWS WAF) | Does not use a delivery destination, and the resource policy has a different shape (account-wide). Revisit when a usecase that needs it starts |
 | Route 53 public DNS query logs | Does not use a delivery destination; uses an account-wide resource policy in us-east-1 (`route53.amazonaws.com`). `internal/query-log` of `dns-zone` owns it |
 | Destinations other than CloudWatch Logs, such as S3 or Firehose | A different kind of destination. Revisit when a usecase that needs it starts |
-| Delivery from another account (`PutDeliveryDestinationPolicy`) | Out of scope (ADR-0301 decision 18) |
+| Delivery from another account (`PutDeliveryDestinationPolicy`) | Out of scope (ADR-0015 decision 18) |
 | `output_format` of the delivery destination | Not set. The accepted formats are determined by the sending side's log type, and AWS's S3 example also omits it. A general module does not know the sending side's log type |
 | Each item of "What it does not own" in `modules/log-group` | Same destination |
 
 ## What it does not guarantee
 
 - Each item of "What it does not guarantee" in `modules/log-group` (the key's Key Policy, symmetric key, `kms:DescribeKey`, key disablement, shortening retention days, rejecting `0`, `null`)
-- `tests/` checks the resource policy document and the delivery destination's target with a mock apply. This belongs to the Unit Test (ADR-0501 decision 9)
+- `tests/` checks the resource policy document and the delivery destination's target with a mock apply. This belongs to the Unit Test (ADR-0019 decision 9)
 - `tests/contract.tftest.hcl` checks the output names and meanings, and that `log_group_arn` is known at plan time
 - `depends_on` owns the ordering in which the resource policy is created after the Log Group and the delivery destination after the resource policy. The ordering does not appear in a mock plan or apply, so no test checks it
 - No test verifies that AWS does not automatically create a resource policy, that AWS does not add statements to the Terraform policy, or that not setting `output_format` does not cause a perpetual diff on read-back. Verify it by the plan after the first consumer's CI apply showing `No changes.`, and by `aws logs describe-resource-policies --resource-arn <Log Group ARN> --policy-scope RESOURCE` returning one entry
@@ -68,7 +68,7 @@ This module does not call `modules/log-group`; it holds the same Log Group decla
 
 Same as `modules/log-group`. In this module, the version that introduced `resource_arn` on `aws_cloudwatch_log_resource_policy` sets the lower bound.
 
-## Official implementation reference (ADR-0206 decisions 7 and 8)
+## Official implementation reference (ADR-0010 decisions 7 and 8)
 
 Reference date: 2026-11-13
 
@@ -86,10 +86,10 @@ Findings not adopted and reasons:
 - Bundling policies by the `/aws/vendedlogs/*` prefix: not needed, because Terraform owns a policy per Log Group
 - Leaving the resource policy to automatic creation by AWS: the policy would be placed outside Terraform's management
 
-## Deviations from official recommendations (ADR-0207 decision 11)
+## Deviations from official recommendations (ADR-0011 decision 11)
 
 Every use case that uses this module inherits the following deviation.
 
 | Target | Reason | Origin | Impact (security / availability / cost) | Alternative | Review condition |
 | --- | --- | --- | --- | --- | --- |
-| Set `aws:SourceArn` in the resource policy to the ARNs of the delivery sources named in `delivery_sources`, rather than `arn:<partition>:logs:<region>:<account>:*` from the example in the CloudWatch Logs destination documentation | Blocks a principal that can create deliveries in the same account from writing to this Log Group from its own delivery source (ADR-0301 decisions 2 and 9) | Not a constraint of a use case but an invariant of this module | Security: blocks writes from delivery sources in the same account that are not named. Availability: if the value carried in `aws:SourceArn` is not the delivery source's ARN, delivery does not arrive ("What it does not guarantee"). Cost: unchanged | The documentation example's `:*` | When the first consumer's delivery does not arrive with the named delivery source's ARN. When AWS documents the value of `aws:SourceArn` for the CloudWatch Logs destination |
+| Set `aws:SourceArn` in the resource policy to the ARNs of the delivery sources named in `delivery_sources`, rather than `arn:<partition>:logs:<region>:<account>:*` from the example in the CloudWatch Logs destination documentation | Blocks a principal that can create deliveries in the same account from writing to this Log Group from its own delivery source (ADR-0015 decisions 2 and 9) | Not a constraint of a use case but an invariant of this module | Security: blocks writes from delivery sources in the same account that are not named. Availability: if the value carried in `aws:SourceArn` is not the delivery source's ARN, delivery does not arrive ("What it does not guarantee"). Cost: unchanged | The documentation example's `:*` | When the first consumer's delivery does not arrive with the named delivery source's ARN. When AWS documents the value of `aws:SourceArn` for the CloudWatch Logs destination |

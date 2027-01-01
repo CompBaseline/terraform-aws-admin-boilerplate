@@ -24,7 +24,7 @@ run "region" {
       aws_sns_topic.this.region,
       aws_sns_topic_policy.this.region,
     ] == ["us-east-1", "us-east-1", "us-east-1", "us-east-1", "us-east-1"]
-    error_message = "鍵・alias・Key Policy・Topic・Topic Policy が us-east-1 に置かれていません（repository-wide/ADR-0208 決定1）。"
+    error_message = "鍵・alias・Key Policy・Topic・Topic Policy が us-east-1 に置かれていません（repository-wide/ADR-0012 決定1）。"
   }
 }
 

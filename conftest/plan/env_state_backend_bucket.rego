@@ -1,4 +1,4 @@
-# plan.state_backend_bucket を、env の identity root の mock の plan に掛ける（state-backend/ADR-0102）。env の入力には
+# plan.state_backend_bucket を、env の identity root の mock の plan に掛ける（state-backend/ADR-0004）。env の入力には
 # reference の package が掛からないので、判定はそちらに置いたまま呼び、root ごとに state Bucket が在ることをここで見る。
 package plan.env_state_backend_bucket
 

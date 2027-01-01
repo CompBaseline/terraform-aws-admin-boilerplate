@@ -1,4 +1,4 @@
-# GuardDuty の受けの Bucket（audit-evidence/ADR-0106 決定1・4-6・9）。Config の受けの Bucket は landing.tftest.hcl が見る。
+# GuardDuty の受けの Bucket（audit-evidence/ADR-0007 決定1・4-6・9）。Config の受けの Bucket は landing.tftest.hcl が見る。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }
@@ -68,7 +68,7 @@ run "folders" {
       "ap-northeast-1" = ["tabp-log-archive-audit-gd-123456789012-ap-northeast-1-an", "AWSLogs/444444444444/GuardDuty/ap-northeast-1/", null, null, null]
       "us-east-1"      = ["tabp-log-archive-audit-gd-123456789012-ap-northeast-1-an", "AWSLogs/444444444444/GuardDuty/us-east-1/", null, null, null]
     })
-    error_message = "folder が、detector のリージョンごとに `AWSLogs/<account>/GuardDuty/<Region>/` の空の object になっていません（audit-evidence/ADR-0106 決定9）。"
+    error_message = "folder が、detector のリージョンごとに `AWSLogs/<account>/GuardDuty/<Region>/` の空の object になっていません（audit-evidence/ADR-0007 決定9）。"
   }
 }
 
@@ -100,7 +100,7 @@ run "replication" {
       ["guardduty-to-vault-444444444444", 0, "Enabled", "AWSLogs/444444444444/GuardDuty/", var.vault, var.kms_key_arn, "Disabled", "Enabled", "Enabled"],
       ["guardduty-to-vault-666666666666", 1, "Enabled", "AWSLogs/666666666666/GuardDuty/", var.vault, var.kms_key_arn, "Disabled", "Enabled", "Enabled"],
     ]
-    error_message = "GuardDuty の受けの Bucket の複製のルールが、finding のアカウントごとに AWSLogs/<アカウント>/GuardDuty/ を証跡の鍵で保管庫へ運ぶ1ルールずつになっていません（key AWSLogs/ を運ばない。audit-evidence/ADR-0106 決定3）。"
+    error_message = "GuardDuty の受けの Bucket の複製のルールが、finding のアカウントごとに AWSLogs/<アカウント>/GuardDuty/ を証跡の鍵で保管庫へ運ぶ1ルールずつになっていません（key AWSLogs/ を運ばない。audit-evidence/ADR-0007 決定3）。"
   }
 
   assert {
@@ -109,7 +109,7 @@ run "replication" {
       { Sid = "ReadSourceObjects", Effect = "Allow", Action = ["s3:GetObjectLegalHold", "s3:GetObjectRetention", "s3:GetObjectVersionAcl", "s3:GetObjectVersionForReplication", "s3:GetObjectVersionTagging"], Resource = "${var.landing}/*" },
       { Sid = "ReplicateGuardDuty", Effect = "Allow", Action = ["s3:ReplicateObject", "s3:ReplicateTags"], Resource = ["${var.vault}/AWSLogs/444444444444/GuardDuty/*", "${var.vault}/AWSLogs/666666666666/GuardDuty/*"] },
     ]
-    error_message = "GuardDuty の複製の role の権限が、受けの Bucket の読み取りと、保管庫の finding のアカウントごとの GuardDuty の prefix への複製だけになっていません（audit-evidence/ADR-0106 決定4）。"
+    error_message = "GuardDuty の複製の role の権限が、受けの Bucket の読み取りと、保管庫の finding のアカウントごとの GuardDuty の prefix への複製だけになっていません（audit-evidence/ADR-0007 決定4）。"
   }
 
   assert {
@@ -148,7 +148,7 @@ run "replication_follows_finding_accounts" {
 
   assert {
     condition     = [for o in aws_s3_object.folder : o.key] == ["AWSLogs/555555555555/GuardDuty/ap-northeast-1/"]
-    error_message = "folder が、finding のアカウントに広がらず委任管理者のアカウントだけに置かれていません（audit-evidence/ADR-0106 決定9）。"
+    error_message = "folder が、finding のアカウントに広がらず委任管理者のアカウントだけに置かれていません（audit-evidence/ADR-0007 決定9）。"
   }
 
   assert {
@@ -167,7 +167,7 @@ run "alarms" {
       "666666666666-failed"  = ["tabp-log-archive-audit-gd-replication-666666666666-failed", "GuardDuty の受けの Bucket から保管庫への複製に失敗した版があります。", "OperationsFailedReplication", "guardduty-to-vault-666666666666"]
       "666666666666-delayed" = ["tabp-log-archive-audit-gd-replication-666666666666-delayed", "GuardDuty の受けの Bucket から保管庫への複製が1時間を超えて滞っています。", "ReplicationLatency", "guardduty-to-vault-666666666666"]
     }
-    error_message = "GuardDuty の受けの Bucket の複製の alarm が、finding のアカウントの規則ごとに、その規則を見る失敗と滞りの2つずつになっていません（audit-evidence/ADR-0106 決定7）。"
+    error_message = "GuardDuty の受けの Bucket の複製の alarm が、finding のアカウントの規則ごとに、その規則を見る失敗と滞りの2つずつになっていません（audit-evidence/ADR-0007 決定7）。"
   }
 
   assert {
@@ -192,7 +192,7 @@ run "bucket_policy" {
       { Sid = "AWSGuardDutyGetBucketLocation", Effect = "Allow", Principal = { Service = "guardduty.amazonaws.com" }, Action = "s3:GetBucketLocation", Resource = var.landing, Condition = { StringEquals = { "aws:SourceAccount" = "444444444444", "aws:SourceArn" = var.detectors } } },
       { Sid = "AWSGuardDutyWrite", Effect = "Allow", Principal = { Service = "guardduty.amazonaws.com" }, Action = "s3:PutObject", Resource = "${var.landing}/*", Condition = { StringEquals = { "aws:SourceAccount" = "444444444444", "aws:SourceArn" = var.detectors } } },
     ]
-    error_message = "GuardDuty の受けの Bucket Policy が、folder を書く role を folder の key に限った例外の Deny と、GuardDuty の Deny 2文と Allow 2文になっていません（audit-evidence/ADR-0106 決定6、ADR-0102 決定1・2）。"
+    error_message = "GuardDuty の受けの Bucket Policy が、folder を書く role を folder の key に限った例外の Deny と、GuardDuty の Deny 2文と Allow 2文になっていません（audit-evidence/ADR-0007 決定6、ADR-0003 決定1・2）。"
   }
 }
 

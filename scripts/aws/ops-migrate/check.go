@@ -177,7 +177,7 @@ func checkRule(r rule, now time.Time) []finding {
 		}
 	}
 	if r.Action == actionApprove && len(r.Env) > 0 && !slices.ContainsFunc(r.Env, func(e string) bool { return !cientry.OpsMergeApproved(e) }) {
-		add(xerrors.Wrapf(errMergeApprove, "approve の env %q が、デプロイブランチの merge を承認とする env だけです（ADR-0606 決定12）", r.Env))
+		add(xerrors.Wrapf(errMergeApprove, "approve の env %q が、デプロイブランチの merge を承認とする env だけです（ADR-0029 決定12）", r.Env))
 	}
 	if r.Expires != "" {
 		t, err := parseExpires(r.Expires)
@@ -238,7 +238,7 @@ func compileMatch(match []string) ([]elem, []error) {
 	return elems, errs
 }
 
-// matchFormErrors は、2要素以上の解釈できた match の形（ADR-0606 決定10）の誤りを返します。
+// matchFormErrors は、2要素以上の解釈できた match の形（ADR-0029 決定10）の誤りを返します。
 func matchFormErrors(r rule, elems []elem) []error {
 	var errs []error
 	for _, e := range elems[:2] {

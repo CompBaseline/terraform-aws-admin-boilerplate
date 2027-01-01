@@ -1,6 +1,6 @@
 name: Agent Config Scan
 
-# .claude/・.codex/ のエージェントとスキルの定義と MCP の宣言の危ない形を見る週次の報告。何も止めない（ADR-0501 決定6）。
+# .claude/・.codex/ のエージェントとスキルの定義と MCP の宣言の危ない形を見る週次の報告。何も止めない（ADR-0019 決定6）。
 #
 # 道具は mise.toml の版で入れて CLI を直接走らせる。上流の action は道具の版と規則の版を既定で latest にするので使わない。
 # 道具に書き込みの権限を渡さず、所見は job の要約と artifact にだけ出す。

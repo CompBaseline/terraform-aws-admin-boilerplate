@@ -1,16 +1,16 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_region" "home" {}
 
-# Config.1 は、recorder が service-linked role を使うことを求める（account-baseline/ADR-0102）。
+# Config.1 は、recorder が service-linked role を使うことを求める（account-baseline/ADR-0003）。
 resource "aws_iam_service_linked_role" "config" {
   aws_service_name = "config.amazonaws.com"
 }
 
 resource "aws_config_configuration_recorder" "this" {
-  #checkov:skip=CKV2_AWS_48:グローバルな resource は provider のリージョンだけで記録する（Config.1 の注記、account-baseline/ADR-0102）。ちょうど1つのリージョンで記録することは PLAN-ACB-03 が見る。撤回: Checkov がリージョンをまたいだ記録を数えるようになったとき
+  #checkov:skip=CKV2_AWS_48:グローバルな resource は provider のリージョンだけで記録する（Config.1 の注記、account-baseline/ADR-0003）。ちょうど1つのリージョンで記録することは PLAN-ACB-03 が見る。撤回: Checkov がリージョンをまたいだ記録を数えるようになったとき
   for_each = var.regions
 
   region   = each.key

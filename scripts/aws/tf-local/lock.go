@@ -34,17 +34,17 @@ const (
 	// operationtype_string.go から写す。
 	planOperation  = "OperationTypePlan"
 	applyOperation = "OperationTypeApply"
-	// state の取り込み直しの job（ADR-0602 決定13）が取る lock の Operation。`terraform import` は種別の無い operation
+	// state の取り込み直しの job（ADR-0025 決定13）が取る lock の Operation。`terraform import` は種別の無い operation
 	// （backendrun.OperationTypeInvalid）で lock を取り、`terraform state rm` は理由の文字列 "state-rm" を Operation に
 	// 書く（command/state_rm.go の stateLocker.Lock）。
 	importOperation  = "OperationTypeInvalid"
 	stateRmOperation = "state-rm"
-	// 管理アカウントの identity root と security の workload root で taint を外す job（ADR-0602 決定13）が取る lock の Operation。`terraform untaint` は
+	// 管理アカウントの identity root と security の workload root で taint を外す job（ADR-0025 決定13）が取る lock の Operation。`terraform untaint` は
 	// 理由の文字列 "untaint" を Operation に書く（command/untaint.go の stateLocker.Lock）。
 	untaintOperation = "untaint"
 )
 
-// ciOperations は、lock の解除が消してよい lock の Operation（ADR-0604 決定8）。import と state rm は、VPC BPA の取り込み
+// ciOperations は、lock の解除が消してよい lock の Operation（ADR-0027 決定8）。import と state rm は、VPC BPA の取り込み
 // 直しの入口を置く workload root の lock だけに、untaint は taint を外す入口を置く管理アカウントの identity root と security の
 // workload root の lock だけに許す（ciOperationsFor）。
 var ciOperations = []string{planOperation, applyOperation}

@@ -14,12 +14,12 @@ var ErrUnknown = xerrors.New("検査の組がありません")
 
 // sets は、組の名前（make の入口のターゲット）から、走らせる検査の make のターゲットへの対応です。
 var sets = map[string][]string{
-	// TFLint と、同じ層の Conftest の検査と、Terraform の外の AWS の操作の制御ファイルの検査（ADR-0501 決定4、ADR-0606 決定9-11）。
+	// TFLint と、同じ層の Conftest の検査と、Terraform の外の AWS の操作の制御ファイルの検査（ADR-0019 決定4、ADR-0029 決定9-11）。
 	// moved-detect は検査する commit の最初の親と比べるので、組に入れない（呼び手が別に走らせる）。
 	"tf-static-check": {"tf-lint", "resource-order-check", "layer-check", "root-check", "moved-verify", "ops-migrate-check"},
 	// tf-init を共有するので、1回の make で走らせる。
 	"tf-validate-test": {"tf-validate", "tf-test", "check-plan-expected"},
-	// Security の4つの道具（ADR-0501 決定6）。
+	// Security の4つの道具（ADR-0019 決定6）。
 	"iac-scan": {"checkov", "kics", "semgrep", "trivy-config"},
 }
 

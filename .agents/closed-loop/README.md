@@ -1,6 +1,6 @@
 # closed-loop
 
-Configuration for the observation loop of agent work ([ADR-0703](../../docs/adr/0703-closed-loop-feedback.md)). The decisions are owned by the ADR, and the sending itself by [`scripts/agent/closed-loop`](../../scripts/agent/closed-loop/main.go) and [`scripts/lib/closedloop`](../../scripts/lib/closedloop/window.go).
+Configuration for the observation loop of agent work ([ADR-0032](../../docs/adr/0032-closed-loop-feedback.md)). The decisions are owned by the ADR, and the sending itself by [`scripts/agent/closed-loop`](../../scripts/agent/closed-loop/main.go) and [`scripts/lib/closedloop`](../../scripts/lib/closedloop/window.go).
 
 Fields of `config.json`:
 

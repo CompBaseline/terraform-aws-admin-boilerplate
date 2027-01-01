@@ -1,4 +1,4 @@
-## 公開する構成図（ADR-0704）
+## 公開する構成図（ADR-0033）
 ##
 ## 材料は reference の plan だけ。plan を読む段と取り出す段は Policy Test と同じ道具（scripts/terraform/tf-policy）が持ち、
 ## 宣言（docs/portal/diagrams.json）との照合と図の材料の組み立て、コンテナへ写して描く段は scripts/repo/arch-portal が持つ。

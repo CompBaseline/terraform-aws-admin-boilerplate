@@ -614,7 +614,7 @@ func hasRecord(dir string) (bool, error) {
 	return true, nil
 }
 
-// bringingUp は、branches.json の行のうち、足している途中の印（bringing_up。ADR-0603 決定50）の在る行の env を返します。無ければ空。
+// bringingUp は、branches.json の行のうち、足している途中の印（bringing_up。ADR-0026 決定50）の在る行の env を返します。無ければ空。
 // 印が true でない、2つ以上在る、メンバーの env の行でない、root の無い env（unplaced）の行に印が無い（同 決定12）のは errStage です。
 func bringingUp(dir string, unplaced []string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, branchesFile)) //nolint:gosec // 自分が書き出した写しの下だけを読む

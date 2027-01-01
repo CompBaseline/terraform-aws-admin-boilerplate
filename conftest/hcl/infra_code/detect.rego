@@ -1,4 +1,4 @@
-# インフラ内コードの検出（ADR-0103 決定9・10）。input は scripts/terraform/hcl-input が走査の root の下から作る JSON
+# インフラ内コードの検出（ADR-0004 決定9・10）。input は scripts/terraform/hcl-input が走査の root の下から作る JSON
 # で、path はリポジトリの root からの相対パス。入力の形と数の検査は input.rego が持つ。
 package infra_code
 
@@ -28,7 +28,7 @@ provider_keys := {"command_blocks"}
 
 item_keys := {"id", "owner", "source", "language", "adr", "repository", "reasons"}
 
-# reason_code は、許可リストの項目の reasons に書く理由の符号（ADR-0103 決定12）。型（決定9）、provisioner、provider の
+# reason_code は、許可リストの項目の reasons に書く理由の符号（ADR-0004 決定12）。型（決定9）、provisioner、provider の
 # 設定の exec、中を読めない provider の設定、宣言した provider の block（command_block:<block>）。
 reason_code := `^(type|provisioner|provider_exec|unresolved|command_block:[a-z0-9_]+(\.[a-z0-9_]+)*)$`
 
@@ -105,7 +105,7 @@ deny contains msg if {
 deny contains msg if {
 	some d in detected
 	not d.id in allowlisted
-	msg := sprintf("IC011 [許可リストに無い] %s: %s（%s）はインフラ内コードです → allowlist に項目を足し、本リポジトリ所有なら ADR-0103 決定13 の ADR を書く", [d.path, d.id, d.reason])
+	msg := sprintf("IC011 [許可リストに無い] %s: %s（%s）はインフラ内コードです → allowlist に項目を足し、本リポジトリ所有なら ADR-0004 決定13 の ADR を書く", [d.path, d.id, d.reason])
 }
 
 deny contains msg if {
@@ -119,7 +119,7 @@ deny contains msg if {
 	some key in must_execute
 	decl.types[key]
 	decl.types[key].executes_code != true
-	msg := sprintf("IC012 [分類の誤り] %s はコードを実行させる型です（ADR-0103 決定9） → executes_code を true にする", [key])
+	msg := sprintf("IC012 [分類の誤り] %s はコードを実行させる型です（ADR-0004 決定9） → executes_code を true にする", [key])
 }
 
 deny contains msg if {

@@ -22,7 +22,7 @@ import (
 
 const (
 	auditEnv = "log-archive"
-	// auditRetentionMode は、log-archive の既定の保持の mode（audit-evidence/ADR-0101 決定2）。
+	// auditRetentionMode は、log-archive の既定の保持の mode（audit-evidence/ADR-0002 決定2）。
 	auditRetentionMode = "COMPLIANCE"
 	// auditRootFile は、-usecase（保管庫を呼ぶ workload root。env/log-archive）の中で module "audit_evidence" を持つファイル。
 	auditRootFile = "main.tf"
@@ -31,7 +31,7 @@ const (
 	// Bucket Policy の文を持つファイル。
 	auditPolicyFile        = "internal/archive-bucket/policy.tf"
 	auditLandingPolicyFile = "internal/landing/policy.tf"
-	// auditReplicationRule は、受けの Bucket から保管庫への複製のルールの ID（audit-evidence/ADR-0106 決定3）。
+	// auditReplicationRule は、受けの Bucket から保管庫への複製のルールの ID（audit-evidence/ADR-0007 決定3）。
 	auditReplicationRule = "config-to-vault"
 	// auditConfigDelivery は、Config の配信元のアカウントごとの文の Sid の接頭辞（Sid は接頭辞にアカウント ID を続ける）。
 	auditConfigDelivery = "AWSConfigBucketDelivery"
@@ -68,9 +68,9 @@ type auditVault struct {
 	landingARN  string
 	landingBase string
 	// landingRules は、受けの Bucket の複製のルールの ID。GuardDuty の受けの Bucket では finding のアカウントごとに1つ
-	// （withFindingAccounts が組む。audit-evidence/ADR-0106 決定3）。
+	// （withFindingAccounts が組む。audit-evidence/ADR-0007 決定3）。
 	landingRules []string
-	// landingPrefixes は、複製のルールの ID から、そのルールの filter の prefix へ（audit-evidence/ADR-0106 決定3）。
+	// landingPrefixes は、複製のルールの ID から、そのルールの filter の prefix へ（audit-evidence/ADR-0007 決定3）。
 	landingPrefixes map[string]string
 	// replicationAlarms は複製の失敗と滞りの alarm の名前、alarmLabels はその行の頭（同じ順）。
 	replicationAlarms []string
@@ -80,7 +80,7 @@ type auditVault struct {
 	rowPrefix string
 }
 
-// landingWriter は、受けの Bucket の書き手の種類（audit-evidence/ADR-0106 決定1）。token は名前の
+// landingWriter は、受けの Bucket の書き手の種類（audit-evidence/ADR-0007 決定1）。token は名前の
 // `<project>-<env>-audit-<token>`、rule は複製のルールの ID（決定3）、label は出力に使う書き手の名前。
 type landingWriter struct {
 	token string
@@ -104,7 +104,7 @@ func (w landingWriter) backfillDescription(landing string) string {
 	return w.rule + " NONE backfill " + landing
 }
 
-// replicationJobKind は、受けの Bucket の版を運ぶ S3 Batch Replication の job の種類（audit-evidence/ADR-0106 決定8）。
+// replicationJobKind は、受けの Bucket の版を運ぶ S3 Batch Replication の job の種類（audit-evidence/ADR-0007 決定8）。
 // statuses は生成する manifest が選ぶ複製の状態、target は確認の文で運ぶ版を言う句。
 type replicationJobKind struct {
 	statuses    []string
@@ -724,7 +724,7 @@ func landingRowPrefix(w landingWriter) string {
 }
 
 // withFindingAccounts は、GuardDuty の受けの Bucket の複製のルールと alarm を、finding のアカウントの対応表 ids
-// （findingIDs が外す env を除いたもの。security-tooling/ADR-0402 決定5）のアカウントごとに組む。行の頭は env の名前で、
+// （findingIDs が外す env を除いたもの。security-tooling/ADR-0011 決定5）のアカウントごとに組む。行の頭は env の名前で、
 // ID を載せない。
 func withFindingAccounts(v auditVault, ids map[string]string) auditVault {
 	envs := slices.Sorted(maps.Keys(ids))
@@ -808,7 +808,7 @@ func checkAuditVault(o options, c *client, w io.Writer) error {
 		func() error { return checkAuditDelivery(c, r, v) },
 	}
 
-	// 受けの Bucket は、Config の配信元が在るときだけ在る（audit-evidence/ADR-0106 決定1）。
+	// 受けの Bucket は、Config の配信元が在るときだけ在る（audit-evidence/ADR-0007 決定1）。
 	if sources := len(d.configSources); sources > 0 {
 		steps = append(steps,
 			func() error { return checkLandingObjectLock(c, r, v) },
@@ -1097,7 +1097,7 @@ func checkAuditDelivery(c *client, r *report, v auditVault) error {
 }
 
 // checkLandingObjectLock は、受けの Bucket が Object Lock を持たないことを確かめる。Config は Object Lock の既定の
-// 保持を持つ Bucket へ配信できない（audit-evidence/ADR-0106）。
+// 保持を持つ Bucket へ配信できない（audit-evidence/ADR-0007）。
 func checkLandingObjectLock(c *client, r *report, v auditVault) error {
 	var resp struct {
 		Config *struct {
@@ -1170,7 +1170,7 @@ func ruleIDsMatch(rules []replicationRule, v auditVault) bool {
 	return slices.Equal(ids, v.landingRules)
 }
 
-// carries は、ルールが Enabled で、SSE-KMS の object を、保管庫へ送ること（audit-evidence/ADR-0106 決定3）。
+// carries は、ルールが Enabled で、SSE-KMS の object を、保管庫へ送ること（audit-evidence/ADR-0007 決定3）。
 func (rule replicationRule) carries(v auditVault) bool {
 	return rule.Status == "Enabled" && rule.Source.SSEKMS.Status == "Enabled" && rule.Destination.Bucket == v.bucketARN
 }
@@ -1254,7 +1254,7 @@ func eachReplicationAlarm(c *client, r *report, v auditVault, each func(label st
 }
 
 // checkGuardDutyFolders は、GuardDuty の受けの Bucket に、detector のリージョンごとの folder
-// （AWSLogs/<委任管理者のアカウント>/GuardDuty/<リージョン>/）が 0 byte で在ることを確かめる（audit-evidence/ADR-0106
+// （AWSLogs/<委任管理者のアカウント>/GuardDuty/<リージョン>/）が 0 byte で在ることを確かめる（audit-evidence/ADR-0007
 // 決定9）。委任管理者のアカウントの ID は、アカウントの ID の対応表から宣言の env で引く。行にアカウントの ID は載せない。
 func checkGuardDutyFolders(c *client, r *report, v auditVault, ids map[string]string, g *auditGuardDutyDecl) error {
 	account := ids[g.env]
@@ -1291,7 +1291,7 @@ func checkGuardDutyFolders(c *client, r *report, v auditVault, ids map[string]st
 
 // checkGuardDutyPrefixes は、GuardDuty の受けの Bucket の AWSLogs/ の直下のアカウントの prefix のうち、その
 // `AWSLogs/<アカウント>/GuardDuty/` を運ぶ Enabled の複製のルール（保管庫へ送るもの）が無いものを数える。そのアカウントの
-// finding は、どの複製のルールにも当たらず、保管庫に入らないまま受けの Bucket の失効で消えうる（audit-evidence/ADR-0106 の
+// finding は、どの複製のルールにも当たらず、保管庫に入らないまま受けの Bucket の失効で消えうる（audit-evidence/ADR-0007 の
 // 検証方法）。この件数から、既に消えた版は分からない。外れた prefix は数だけを出し、ID を載せない。外した env のアカウント
 // retired の prefix は、外す前の確認（checkGuardDutyRetireDrain）が版を照らしたので数えず、その数を別に出す。委任管理者 admin の
 // prefix は folder（決定9）が在るので一覧に必ず現れる。現れなければ一覧を読めていないとして errAWSResponse。
@@ -1354,7 +1354,7 @@ func checkGuardDutyPrefixes(c *client, r *report, v auditVault, admin string, re
 }
 
 // checkAuditDescribeKey は、管理アカウントの資格情報で、log-archive の鍵の DescribeKey が alias の ARN では通り、
-// key の ARN では拒まれることを確かめる（audit-evidence/ADR-0201 決定5、Key Policy の kms:RequestAlias）。
+// key の ARN では拒まれることを確かめる（audit-evidence/ADR-0008 決定5、Key Policy の kms:RequestAlias）。
 // 拒否でない失敗は、拒まれたことの証拠にしない。
 func checkAuditDescribeKey(o options, c *client, w io.Writer) error {
 	admin, err := readCaller(c)
@@ -1443,7 +1443,7 @@ func checkAuditDescribeKey(o options, c *client, w io.Writer) error {
 }
 
 // retryReplication は、log-archive のアカウントの資格情報で、書き手 w の受けの Bucket の複製の状態が FAILED の版を
-// 保管庫へ運ぶ S3 Batch Replication の job を作る（audit-evidence/ADR-0106 決定8）。manifest は S3 が生成し、manifest と
+// 保管庫へ運ぶ S3 Batch Replication の job を作る（audit-evidence/ADR-0007 決定8）。manifest は S3 が生成し、manifest と
 // 完了の report を保存しない。名前は資格情報のアカウントから組むので、受けの Bucket（アカウント ID を名前に持つ）と
 // 保管庫への複製のルールが読めることを、資格情報が log-archive のアカウントであることの確かめにする。FAILED の版が
 // 在るかは読まないので、確認を受ければ毎回 job を作る。
@@ -1466,7 +1466,7 @@ func retryReplication(o options, c *client, t *terminal, w landingWriter, kind r
 	run := o.now().UTC().Format("20060102T150405.000000000Z")
 
 	// 状態を持たない版は、運ぶ前に現行・非現行の版ごとに出し、候補として残して後の確認（checkGuardDutyBackfill）が
-	// 照らす（audit-evidence/ADR-0106 決定8）。列挙か状態の読み取りが落ちるか、候補が0件なら job を作らない。
+	// 照らす（audit-evidence/ADR-0007 決定8）。列挙か状態の読み取りが落ちるか、候補が0件なら job を作らない。
 	var candidates []backfillCandidate
 
 	if kind.perRun {
@@ -1561,7 +1561,7 @@ func checkBatchReplicationRole(c *client, v auditVault) (string, error) {
 
 // perRunBackfillCandidates は、資格情報が log-archive の break-glass の role のセッションであることを確かめ、受けの Bucket の
 // 版を出して、複製の状態を持たない版を候補として返す。job は所有者が break-glass の role の profile で作る
-// （audit-evidence/ADR-0106 決定8）。role の名前は organization-baseline の公開契約。
+// （audit-evidence/ADR-0007 決定8）。role の名前は organization-baseline の公開契約。
 func perRunBackfillCandidates(o options, c *client, t *terminal, la auditCaller, v auditVault, ids map[string]string) ([]backfillCandidate, error) {
 	var who struct {
 		Arn string `json:"Arn"`
@@ -1660,7 +1660,7 @@ func createReplicationJob(c *client, v auditVault, la auditCaller, w landingWrit
 
 // checkReplicationRetry は、log-archive のアカウントの資格情報で、retryReplication が書き手 lw について作った job のうち
 // 最も新しいもの（list-jobs が返す90日以内）が Complete で、失敗した task が無いことを確かめる。job は完了の report を
-// 保存しないので、版ごとの失敗の理由は読めない（audit-evidence/ADR-0106 の保証範囲）。
+// 保存しないので、版ごとの失敗の理由は読めない（audit-evidence/ADR-0007 の保証範囲）。
 func checkReplicationRetry(o options, c *client, w io.Writer, lw landingWriter, kind replicationJobKind) error {
 	la, err := readCaller(c)
 	if err != nil {
@@ -1680,7 +1680,7 @@ func jobDescription(w landingWriter, v auditVault, kind replicationJobKind, run 
 }
 
 // checkLatestJob は、Description が description の S3ReplicateObject の job のうち最も新しいもの（list-jobs が返す
-// 90日以内）が Complete で、失敗した task が無く、成功した task が1件以上在ることを確かめる（audit-evidence/ADR-0106
+// 90日以内）が Complete で、失敗した task が無く、成功した task が1件以上在ることを確かめる（audit-evidence/ADR-0007
 // 決定8）。
 func checkLatestJob(c *client, w io.Writer, la auditCaller, title, description string) error {
 	var resp struct {
@@ -1802,7 +1802,7 @@ func checkAuditWriter(o options, c *client, w io.Writer) error {
 		return err
 	}
 
-	// 受けの Bucket は、Config の配信元が在るときだけ在る（audit-evidence/ADR-0106 決定1）。
+	// 受けの Bucket は、Config の配信元が在るときだけ在る（audit-evidence/ADR-0007 決定1）。
 	if len(d.configSources) == 0 {
 		fmt.Fprintln(w, "  Config の配信は確かめていません（宣言の配信元 config_source_envs が0件）")
 	} else {
@@ -1936,7 +1936,7 @@ func checkAuditObjectRetention(c *client, r *report, v auditVault, prefix string
 const auditLandingPrefix = "AWSLogs/"
 
 // headObjectRead は、版の複製の状態と保持を読む操作。既定の読み取りの動詞に当たらないので、使う入口の namedReads に
-// 完全一致で名指す（repository-wide/ADR-0702 決定26）。
+// 完全一致で名指す（repository-wide/ADR-0031 決定26）。
 const headObjectRead = "s3api head-object"
 
 // s3api の読み取りの操作の名前と、その誤りの文言に使う名前。
@@ -2188,7 +2188,7 @@ func readBackfillCandidates(o options, v auditVault) (backfillRecord, error) {
 }
 
 // checkGuardDutyBackfill は、log-archive のアカウントの資格情報で、状態を持たない版を運ぶ job の後に、最新の job を確かめ
-// （checkReplicationRetry）、job を作る前に残した候補の key と version ID の組をすべて照らす（audit-evidence/ADR-0106
+// （checkReplicationRetry）、job を作る前に残した候補の key と version ID の組をすべて照らす（audit-evidence/ADR-0007
 // 決定8）。組ごとに、受けの Bucket のその版の複製の状態が COMPLETED で、保管庫の同じ key と version ID の版が replica で
 // Object Lock の保持を持つことを確かめる。版を読めない組を含め、確かめられなかった組を NG の行として出す。
 func checkGuardDutyBackfill(o options, c *client, w io.Writer) error {

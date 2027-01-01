@@ -1,4 +1,4 @@
-# Log Group と、break-glass・root・sts:AssumeRoot の使用の metric filter と alarm の値（security-tooling/ADR-0102 決定2・3）。
+# Log Group と、break-glass・root・sts:AssumeRoot の使用の metric filter と alarm の値（security-tooling/ADR-0003 決定2・3）。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }

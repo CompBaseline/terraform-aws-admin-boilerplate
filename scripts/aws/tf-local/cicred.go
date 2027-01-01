@@ -22,7 +22,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// CI の資格情報の段。どちらも OIDC の token を GitHub Actions から取り、aws だけを起動する（ADR-0702 決定24）。
+// CI の資格情報の段。どちらも OIDC の token を GitHub Actions から取り、aws だけを起動する（ADR-0031 決定24）。
 //
 //	ci-credentials は、token で role を1回だけ assume し、使い捨てのランナーの ~/.aws に役割の profile を置く。
 //	ci-assume-denied は、同じ token で pull_request で起動しない種別の role（cientry.DeniedRoles）を assume し、

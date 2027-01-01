@@ -10,7 +10,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// 再開の型（ADR-0606 決定14）。書き込みの操作だけが持つ。
+// 再開の型（ADR-0029 決定14）。書き込みの操作だけが持つ。
 const (
 	resumeToken         = "token"
 	resumePostcondition = "postcondition"

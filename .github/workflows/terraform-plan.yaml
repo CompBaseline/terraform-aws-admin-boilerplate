@@ -329,7 +329,7 @@ jobs:
             ssm.us-west-2.amazonaws.com
             account.us-east-1.amazonaws.com
 
-      # skip ではなく失敗にする（ADR-0602 決定14）。fork と Dependabot の run は secret を受けない。
+      # skip ではなく失敗にする（ADR-0025 決定14）。fork と Dependabot の run は secret を受けない。
       - name: Refuse untrusted Pull Requests
         id: refuse-untrusted
         env:

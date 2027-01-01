@@ -19,7 +19,7 @@ import (
 // lib は、区分ではなく共有のパッケージを置くディレクトリ。
 const lib = "lib"
 
-// ErrNoTool は、scripts の木に道具が1つも無いことを表す番兵（ADR-0702 決定13）。
+// ErrNoTool は、scripts の木に道具が1つも無いことを表す番兵（ADR-0031 決定13）。
 var ErrNoTool = xerrors.New("道具の置き場が1つも見つかりません")
 
 // Expr は、置き場の正規表現の本体（アンカーを持たない）。ほかの正規表現へ埋め込むときに使う。

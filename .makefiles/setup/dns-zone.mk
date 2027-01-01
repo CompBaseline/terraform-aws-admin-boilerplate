@@ -1,6 +1,6 @@
 ## dns-zone の手順書（docs/setup/dns-zone.md）の、人が実行する確認と手順の実行
-## （.makefiles/README.md の `setup/`、ADR-0702 決定26・27）。zone を置くアカウントの profile で行う。
-## 端末からの入力を読むので、ホストで起動する（ADR-0504 決定1・3）。
+## （.makefiles/README.md の `setup/`、ADR-0031 決定26・27）。zone を置くアカウントの profile で行う。
+## 端末からの入力を読むので、ホストで起動する（ADR-0022 決定1・3）。
 
 SETUP_DNS_USECASE = usecases/dns-zone
 
@@ -10,7 +10,7 @@ setup-dns-zone-%: export SETUP_ENV = $(call literal_value,ENV)
 setup-dns-zone-%: export SETUP_ZONE = $(call literal_value,ZONE)
 
 # $(1)=入口、$(2)=入口に固有の引数
-# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define SETUP_DNS_RUN
 @set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); region=$$($(call TF_LOCAL,region "$(TF_BASE)/env/$$SETUP_ENV")); env $$unset_env AWS_PROFILE="$$SETUP_PROFILE" AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -region "$$region" -usecase "$(SETUP_DNS_USECASE)" -env "$$SETUP_ENV" -zone "$$SETUP_ZONE"$(2)
 endef

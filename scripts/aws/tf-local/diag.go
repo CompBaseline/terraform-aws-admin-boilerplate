@@ -79,7 +79,7 @@ type streamDiag struct {
 }
 
 // reconciled は、error の行の数が、公開した診断の行と、読めなかった error の行の和に一致するかを返します
-// （ADR-0702 決定15）。
+// （ADR-0031 決定15）。
 func (d streamDiag) reconciled() bool {
 	return d.Errors == len(d.Lines)+d.UnparsedErrors
 }
@@ -244,7 +244,7 @@ func diagReport(d streamDiag, exitCode int) []string {
 }
 
 // policyLines は、Policy の違反を、名前空間ごと・規則の ID ごとの件数の行にします。違反の文は plan の値を含むので
-// 公開せず、全文へ置く（ADR-0602 決定13）。ID の無い文は、規則の ID の欄を伏せて数える。
+// 公開せず、全文へ置く（ADR-0025 決定13）。ID の無い文は、規則の ID の欄を伏せて数える。
 func policyLines(entries []policyresult.Entry) []string {
 	type key struct{ ns, rule string }
 
@@ -292,7 +292,7 @@ func policyMessages(entries []policyresult.Entry) string {
 }
 
 // ciRunTool は、CI の段で aws を起動する runTool です。stderr は公開のログへそのまま流さず、失敗したときだけ、aws CLI
-// の error の文の許可の文法に当たる欄を stderr へ出す（ADR-0602 決定13）。
+// の error の文の許可の文法に当たる欄を stderr へ出す（ADR-0025 決定13）。
 func ciRunTool(tool toolFunc, dir string, env []string, step string, stderr io.Writer, operands ...string) ([]byte, error) {
 	var buf bytes.Buffer
 

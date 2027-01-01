@@ -1,6 +1,6 @@
 # https://trivy.dev/latest/docs/configuration/filtering/
 #
-# 抑止の条件は ADR-0501 決定13 に従う（.gitleaks.toml / .hadolint.yaml と共通）。
+# 抑止の条件は ADR-0019 決定13 に従う（.gitleaks.toml / .hadolint.yaml と共通）。
 
 misconfigurations:
   - id: DS-0026

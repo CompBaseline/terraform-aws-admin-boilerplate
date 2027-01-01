@@ -2,7 +2,7 @@
 
 # AWS と Terraform（worker）
 
-Provider の schema の確かめ方は `AGENTS.md` *正典となる文書* と ADR-0501 決定21、テストの層は ADR-0401 決定4、
+Provider の schema の確かめ方は `AGENTS.md` *正典となる文書* と ADR-0019 決定21、テストの層は ADR-0017 決定4、
 実 AWS の優先順位は `AGENTS.md` *使うコマンド* が持つ。ここに書くのは、クラスタでの分担と、踏んだ落とし穴である。
 
 ## 1. 分担
@@ -21,7 +21,7 @@ Provider の schema の確かめ方は `AGENTS.md` *正典となる文書* と A
 
 - 宣言の値の一覧（NotAction・鍵の利用者など）を変えるときは、写しの全部（policies・access・
   `conftest/plan/decl.json`・tftest）と件数の期待値を一緒に直す。
-- 公開の出力を消すのは破壊的変更である。experimental の usecase は ADR-0102 決定21 で免除されるが、stable は
+- 公開の出力を消すのは破壊的変更である。experimental の usecase は ADR-0003 決定21 で免除されるが、stable は
   v1.0.0 の後に入れられない。
 - 出力を消しても、手順書がその resource を名前で読んでいるなら、名前の Unit Test に名前の assert を足して固定する。
   README の Contract の行も、指すテストのファイルと件数を一緒に直す。

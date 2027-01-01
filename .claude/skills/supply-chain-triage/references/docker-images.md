@@ -77,7 +77,7 @@ docker buildx imagetools inspect "$IMG" --format '{{json .Image.Config.Labels}}'
 **This repository does not build images for distribution.** `docker/` holds only runner images for
 running tools, and they publish no signature, no provenance and no SBOM. So this axis looks at the
 base image itself — the upstream that `docker/images-pin.toml` pins by digest
-([ADR-0503](../../../../docs/adr/0503-tool-execution-form.md)).
+([ADR-0021](../../../../docs/adr/0021-tool-execution-form.md)).
 
 ## Axis D — what actually changed
 

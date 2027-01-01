@@ -1,5 +1,5 @@
-## docs/setup/security-tooling.md の入口（.makefiles/README.md の `setup/`、ADR-0702 決定26・27）。
-## 端末からの入力を読むので、ホストで起動する（ADR-0504 決定1・3）。
+## docs/setup/security-tooling.md の入口（.makefiles/README.md の `setup/`、ADR-0031 決定26・27）。
+## 端末からの入力を読むので、ホストで起動する（ADR-0022 決定1・3）。
 
 SETUP_SECTOOL_USECASE = usecases/security-tooling
 
@@ -8,14 +8,14 @@ setup-security-tooling-%: export SETUP_PROFILE = $(call literal_value,PROFILE)
 setup-security-tooling-%: export SETUP_ORG_PROFILE = $(call literal_value,ORG_PROFILE)
 setup-security-tooling-%: export SETUP_KIND = $(call literal_value,KIND)
 
-# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define SETUP_SECTOOL_RUN
 @set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); region=$$($(call TF_LOCAL,region "$(TF_BASE)/env/security")); env $$unset_env AWS_PROFILE="$$SETUP_PROFILE" AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -region "$$region" -usecase "$(SETUP_SECTOOL_USECASE)"$(2)
 endef
 
 # security の root がまだ無いうちにも打つので、region は log-archive の workload root から読む。使うリージョンと detector の状態の
 # 宣言は organization-baseline が持つ。
-# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define SETUP_DETECTORS_RUN
 @set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); region=$$($(call TF_LOCAL,region "$(TF_BASE)/env/log-archive")); env $$unset_env AWS_PROFILE="$$SETUP_PROFILE" AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -region "$$region"$(2)
 endef

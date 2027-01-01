@@ -1,5 +1,5 @@
 # github-oidc が生成する policy の、Condition の無い接頭辞の ARN の Allow を、宣言した文と両方向に照らす
-# （repository-wide/ADR-0301 決定11、deployment-identity/ADR-0201 決定13）。identity root ごとの mock の plan を読む。
+# （repository-wide/ADR-0015 決定11、deployment-identity/ADR-0005 決定13）。identity root ごとの mock の plan を読む。
 # この入力には plan.input を掛けないので、入力の形もここで見る。
 package plan.env_deployment_identity_wildcard_allows
 

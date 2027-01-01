@@ -127,17 +127,16 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "ADR 1 件")
 	})
 
-	t.Run("スロット 99 を越えてずらした番号が元の群の見出しの下に残れば、既存の番号とぶつからなくても落とす", func(t *testing.T) {
+	t.Run("欠番を拒否する", func(t *testing.T) {
 		t.Parallel()
 		root := writeADRs(t, map[string]string{
-			"0199-a.md": soundADRNo("0199"),
-			"0200-b.md": soundADRNo("0200"),
-			"README.md": "# ADR\n\n### 01 原則\n\n| ID | タイトル | Status |\n| --- | --- | --- |\n" + row("0199", "0199-a.md") + "\n" + row("0200", "0200-b.md") + "\n",
+			"0001-a.md": soundADR,
+			"0003-b.md": soundADRNo("0003"),
+			"README.md": index(row("0001", "0001-a.md"), row("0003", "0003-b.md")),
 		})
 		var out bytes.Buffer
 		require.Error(t, run(args(root), &out))
-		assert.Contains(t, out.String(), "索引の ADR-0200 が群 01 の見出しの下にあります")
-		assert.Contains(t, out.String(), "1 件の不整合")
+		assert.Contains(t, out.String(), "ADR 番号は 0002 の位置に 0003 があります")
 	})
 
 	// doc-pair:begin
@@ -1664,15 +1663,15 @@ func Test_checkNumbers(t *testing.T) {
 		t.Run("重複が複数あれば番号の昇順で並べる", func(t *testing.T) {
 			t.Parallel()
 			docs := []doc{
-				{name: "0009-x.md", number: 9},
-				{name: "0009-y.md", number: 9},
-				{name: "0002-p.md", number: 2},
-				{name: "0002-q.md", number: 2},
+				{name: "0002-x.md", number: 2},
+				{name: "0002-y.md", number: 2},
+				{name: "0001-p.md", number: 1},
+				{name: "0001-q.md", number: 1},
 			}
 			findings := checkNumbers(docs, "docs/adr")
 			require.Len(t, findings, 2)
-			assert.Contains(t, findings[0].Message, "番号 0002")
-			assert.Contains(t, findings[1].Message, "番号 0009")
+			assert.Contains(t, findings[0].Message, "番号 0001")
+			assert.Contains(t, findings[1].Message, "番号 0002")
 		})
 	})
 }
@@ -2516,7 +2515,7 @@ func Test_checkIndex(t *testing.T) {
 			assert.Empty(t, findings)
 		})
 
-		t.Run("番号の前二桁が載っている群の見出しと一致すれば、欠番やスロット 00 があっても違反は無い", func(t *testing.T) {
+		t.Run("フェンスやコメントの中の索引行を無視する", func(t *testing.T) {
 			t.Parallel()
 			root := writeADRs(t, map[string]string{
 				"0101-a.md": soundADRNo("0101"),
@@ -2548,77 +2547,6 @@ func Test_checkIndex(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
-
-		// 決定2 の上書きでスロット 99 の次へずらした番号は、ファイル名の上では次の群の番号になる。既存の番号と
-		// ぶつからないので、番号の重複も見出しの番号の検査も通る。
-		t.Run("スロット 99 を越えてずらした番号が元の群の見出しの下に残れば落とす", func(t *testing.T) {
-			t.Parallel()
-			root := writeADRs(t, map[string]string{
-				"0199-a.md": soundADRNo("0199"),
-				"0200-b.md": soundADRNo("0200"),
-				"README.md": "# ADR\n### 01 原則\n| ID | タイトル | Status |\n| --- | --- | --- |\n" + row("0199", "0199-a.md") + "\n" + row("0200", "0200-b.md") + "\n",
-			})
-			docs := []doc{
-				{path: filepath.Join(root, "0199-a.md"), name: "0199-a.md", number: 199, source: soundADRNo("0199")},
-				{path: filepath.Join(root, "0200-b.md"), name: "0200-b.md", number: 200, source: soundADRNo("0200")},
-			}
-			findings, err := checkIndex(root, docs)
-			require.NoError(t, err)
-			require.Len(t, findings, 1)
-			assert.Equal(t, filepath.Join(root, "README.md"), findings[0].File)
-			assert.Equal(t, 6, findings[0].Line)
-			assert.Equal(t, "索引の ADR-0200 が群 01 の見出しの下にあります。番号の前二桁が群と一致しません（スロット 99 を越えてずらしていないか。ADR-0001 決定2・10）", findings[0].Message)
-		})
-
-		t.Run("前の群の番号が次の群の見出しの下にあっても落とす", func(t *testing.T) {
-			t.Parallel()
-			root := writeADRs(t, map[string]string{
-				"0199-a.md": soundADRNo("0199"),
-				"README.md": "# ADR\n### 02 契約\n| ID | タイトル | Status |\n| --- | --- | --- |\n" + row("0199", "0199-a.md") + "\n",
-			})
-			findings, err := checkIndex(root, []doc{{path: filepath.Join(root, "0199-a.md"), name: "0199-a.md", number: 199, source: soundADRNo("0199")}})
-			require.NoError(t, err)
-			require.Len(t, findings, 1)
-			assert.Equal(t, 5, findings[0].Line)
-			assert.Contains(t, findings[0].Message, "索引の ADR-0199 が群 02 の見出しの下にあります")
-		})
-
-		t.Run("重複した行が別の群の見出しの下にあれば、重複と群の不一致の両方を落とす", func(t *testing.T) {
-			t.Parallel()
-			root := writeADRs(t, map[string]string{
-				"0001-a.md": soundADR,
-				"README.md": "# ADR\n### 00 運用\n| --- |\n| --- |\n" + row("0001", "0001-a.md") + "\n### 01 原則\n" + row("0001", "0001-a.md") + "\n",
-			})
-			findings, err := checkIndex(root, docsOf(root, "0001-a.md"))
-			require.NoError(t, err)
-			assert.Equal(t, []lintreport.Finding{
-				{File: filepath.Join(root, "README.md"), Line: 7, Message: "索引の ADR-0001 が群 01 の見出しの下にあります。番号の前二桁が群と一致しません（スロット 99 を越えてずらしていないか。ADR-0001 決定2・10）"},
-				{File: filepath.Join(root, "README.md"), Line: 7, Message: "索引に ADR-0001 の行が重複しています（最初の行は 5 行目）"},
-			}, findings)
-		})
-
-		// 見出しの読み方が壊れた日に、全行が群の外として落ちる（黙って緑にならない）ことも、ここが固定する。
-		notInGroup := map[string]string{
-			"群の見出しが1つも無い":        "# ADR\n\n| ID | タイトル | Status |\n| --- | --- | --- |\n" + row("0001", "0001-a.md") + "\n",
-			"`##` の見出しで群が区切られた後": "# ADR\n### 00 群\n## 読む順序\n| --- |\n" + row("0001", "0001-a.md") + "\n",
-			"前二桁でない見出し":          "# ADR\n### 0 群\n\n| --- |\n" + row("0001", "0001-a.md") + "\n",
-			"番号の後に空白が無い見出し":      "# ADR\n### 00群\n\n| --- |\n" + row("0001", "0001-a.md") + "\n",
-			// 有効な群の後の不正な `###` も群を区切る。区切らなければ、前の群の番号のまま通る。
-			"有効な群の後の、群でない `###` の見出し": "# ADR\n### 00 群\n### 00群\n\n" + row("0001", "0001-a.md") + "\n",
-			"字下げした `##` の見出しで区切られた後":  "# ADR\n### 00 群\n  ## 別節\n\n" + row("0001", "0001-a.md") + "\n",
-		}
-		for name, readme := range notInGroup {
-			t.Run(name+"なら、群の見出しの下にない行として落とす", func(t *testing.T) {
-				t.Parallel()
-				root := writeADRs(t, map[string]string{"0001-a.md": soundADR, "README.md": readme})
-				findings, err := checkIndex(root, docsOf(root, "0001-a.md"))
-				require.NoError(t, err)
-				require.Len(t, findings, 1)
-				assert.Equal(t, filepath.Join(root, "README.md"), findings[0].File)
-				assert.Equal(t, 5, findings[0].Line)
-				assert.Equal(t, "索引の ADR-0001 の行が群の見出し（`### NN <題>`）の下にありません", findings[0].Message)
-			})
-		}
 
 		t.Run("索引に載っていなければ落とす", func(t *testing.T) {
 			t.Parallel()
@@ -2762,8 +2690,8 @@ func Test_canonicalName(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"訳のファイル名は正本のファイル名に読み替える", "0701-documentation-ownership-and-language.ja.md", "0701-documentation-ownership-and-language.md"},
-		{"正本のファイル名はそのまま返す", "0701-documentation-ownership-and-language.md", "0701-documentation-ownership-and-language.md"},
+		{"訳のファイル名は正本のファイル名に読み替える", "0030-documentation-ownership-and-language.ja.md", "0030-documentation-ownership-and-language.md"},
+		{"正本のファイル名はそのまま返す", "0030-documentation-ownership-and-language.md", "0030-documentation-ownership-and-language.md"},
 		{"ja の字を含むだけの名前は読み替えない", "0002-ja-md-notes.md", "0002-ja-md-notes.md"},
 	}
 	for _, tt := range tests {
@@ -3046,44 +2974,14 @@ func Test_parseIndex(t *testing.T) {
 		assert.Len(t, listed, 1)
 	})
 
-	t.Run("群の外の行と重複した行を違反にし、最初の行を残す", func(t *testing.T) {
+	t.Run("重複した行を違反にし、最初の行を残す", func(t *testing.T) {
 		t.Parallel()
 		content := "# ADR\n" + row("0001", "0001-a.md") + "\n### 00 群\n" + row("0001", "0001-b.md") + "\n"
 		listed, findings := parseIndex("README.md", content)
 		assert.Equal(t, []lintreport.Finding{
-			{File: "README.md", Line: 2, Message: "索引の ADR-0001 の行が群の見出し（`### NN <題>`）の下にありません"},
 			{File: "README.md", Line: 4, Message: "索引に ADR-0001 の行が重複しています（最初の行は 2 行目）"},
 		}, findings)
 		assert.Equal(t, "0001-a.md", listed[1].file)
-	})
-}
-
-func Test_indexGroupFinding(t *testing.T) {
-	t.Parallel()
-
-	t.Run("番号の前二桁が群と一致すれば false を返す", func(t *testing.T) {
-		t.Parallel()
-		_, ok := indexGroupFinding("README.md", 5, 102, 1)
-		assert.False(t, ok)
-	})
-
-	t.Run("群の見出しの下に無ければ違反を返す", func(t *testing.T) {
-		t.Parallel()
-		f, ok := indexGroupFinding("README.md", 5, 1, -1)
-		assert.True(t, ok)
-		assert.Equal(t, lintreport.Finding{
-			File: "README.md", Line: 5,
-			Message: "索引の ADR-0001 の行が群の見出し（`### NN <題>`）の下にありません",
-		}, f)
-	})
-
-	t.Run("番号の前二桁が群と食い違えば違反を返す", func(t *testing.T) {
-		t.Parallel()
-		f, ok := indexGroupFinding("README.md", 7, 200, 1)
-		assert.True(t, ok)
-		assert.Equal(t, "README.md", f.File)
-		assert.Equal(t, 7, f.Line)
-		assert.Contains(t, f.Message, "索引の ADR-0200 が群 01 の見出しの下にあります")
 	})
 }
 

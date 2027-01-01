@@ -1,6 +1,6 @@
 // gofmt-gate は、運用機構（scripts/）の Go が gofmt で整形済みであることの検査（make go-fmt-check）を持ちます。
 // 1回の起動の目的は整形の検査で、その前提として canary を先に走らせ、落ちれば本走査（gofmt -l .）を起動しません
-// （ADR-0702 決定24・25）。
+// （ADR-0031 決定24・25）。
 //
 //	gofmt-gate check -work <dir> -dir <scripts>
 //

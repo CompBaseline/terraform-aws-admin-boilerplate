@@ -41,7 +41,7 @@ Do NOT use it for:
 ## What you may change
 
 - `scripts/go.mod` / `scripts/go.sum` — only the modules the advisory names
-- `.github/go-cooldown-bypass.toml` — only when you can write the reason, the corresponding issue and the expiry date (ADR-0702 decision 18)
+- `.github/go-cooldown-bypass.toml` — only when you can write the reason, the corresponding issue and the expiry date (ADR-0031 decision 18)
 - `.trivyignore.yaml` — **suppression is the last resort**. Do not suppress what you cannot give a reason for; fix the value instead
 
 **Not lifted**: `AGENTS.md` / `LICENSE` / the bodies of Accepted ADRs, generated output (*Trip-wires* 4).
@@ -124,7 +124,7 @@ the date its window opens, and, if you dragged in a parent, the reason. **Do not
 - **Vulnerabilities with no fixed version** hide behind the `--ignore-unfixed` of `trivy-fs`. `make trivy-fs-release`
   looks at them too — it is the release promotion gate.
 - An addition to `.trivyignore.yaml` is a **new suppression**, which is a stop point in `AGENTS.md`
-  (ADR-0501 decision 13). Present the reason, the impact and the condition for withdrawal, and get the user's approval before adding it.
+  (ADR-0019 decision 13). Present the reason, the impact and the condition for withdrawal, and get the user's approval before adding it.
 - This skill does not push.
 
 ## Checklist

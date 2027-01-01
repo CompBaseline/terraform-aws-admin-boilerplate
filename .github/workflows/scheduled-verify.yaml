@@ -1,7 +1,7 @@
 name: Scheduled Verify
 
 # 手動の起動で、木だけで決まる必須の検査のすべてを選んだ ref に走らせる（.github/workflows/README.md）。
-# 手動の起動の check-run が昇格の条件を満たさないよう、line-gate は線の検証にだけ置く（ADR-0603 決定38）。
+# 手動の起動の check-run が昇格の条件を満たさないよう、line-gate は線の検証にだけ置く（ADR-0026 決定38）。
 
 on:
   workflow_dispatch:

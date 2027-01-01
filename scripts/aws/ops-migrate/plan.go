@@ -96,7 +96,7 @@ func (f commonFlags) validate() error {
 var ciOpsRolePattern = regexp.MustCompile(`^([a-z0-9]{1,32})-([a-z][a-z0-9-]{0,31})-ci-ops-(?:plan|apply|verify)$`)
 
 // checkLedgerBucket は、-ledger-bucket の名前の全体が、起動の経路の記録の Bucket の正規の名前
-// `<project>-log-archive-ops-<ledger|local>-<12桁>-<region>-an` であることを確かめます（ADR-0606 決定19。CI の経路は
+// `<project>-log-archive-ops-<ledger|local>-<12桁>-<region>-an` であることを確かめます（ADR-0029 決定19。CI の経路は
 // ops-ledger、手元の経路は ops-local）。project は、手元の経路では -project、CI の経路では -role-arn の名前
 // （`<project>-<env>-ci-ops-<用途>`）から取る。region は -region です。アカウントの12桁は log-archive のアカウントで、
 // 起動の値から決まらないので形だけを照らす。違えば errUsage です。
@@ -131,7 +131,7 @@ type loadedControl struct {
 	digest string
 }
 
-// loadControl は、制御ファイルを読み、静的な検査（ADR-0606 決定9-11）を掛け、照合に使える形と digest を返します。
+// loadControl は、制御ファイルを読み、静的な検査（ADR-0029 決定9-11）を掛け、照合に使える形と digest を返します。
 // 検査が落ちれば errViolation です。
 func loadControl(workdir, path string, now time.Time) (loadedControl, error) {
 	file := path
@@ -206,7 +206,7 @@ type planner struct {
 }
 
 // lines は、移行のファイルの行から manifest の行を組みます。置き換えの後の argv を、
-// 組み込みの拒否・制御ファイルの照合・manifest に使う（ADR-0606 決定1・4・11）。各行の書き込みは phase: apply の
+// 組み込みの拒否・制御ファイルの照合・manifest に使う（ADR-0029 決定1・4・11）。各行の書き込みは phase: apply の
 // ルールに allow か approve で当たり、前提の読み取りは phase: plan と phase: apply の両方で allow に当たらなければ
 // errDenied です（plan が読み、apply が書き込みの直前に読み直す）。前提の期待は観測で埋める。ルールの期限は、各読み取り
 // の直前に clock の時刻で照らす。
@@ -271,7 +271,7 @@ func (p planner) line(ctx context.Context, raw []string, n int) (manifestLine, e
 }
 
 // runPlan は、読み取りだけを行い、manifest を証跡の Bucket の、plan の session の AssumedRoleId の下の key に
-// `If-None-Match: *` で置き、その key と、Put が返した版 ID と digest を出します（ADR-0606 決定3-5・12・16）。
+// `If-None-Match: *` で置き、その key と、Put が返した版 ID と digest を出します（ADR-0029 決定3-5・12・16）。
 func runPlan(ctx context.Context, f planFlags, workdir string, out io.Writer, d deps) error {
 	switch {
 	case !validMigrationPath(f.Migration, f.Control):
@@ -279,7 +279,7 @@ func runPlan(ctx context.Context, f planFlags, workdir string, out io.Writer, d 
 	case f.Local == "" && !roleARNPattern.MatchString(f.ApplyRoleARN):
 		return xerrors.Wrap(errUsage, "-apply-role-arn の形が誤っています")
 	case f.Local != "" && f.ApplyRoleARN != f.RoleARN:
-		// 手元の経路の apply も同じ break-glass の role で実行する（ADR-0606 決定19）。
+		// 手元の経路の apply も同じ break-glass の role で実行する（ADR-0029 決定19）。
 		return xerrors.Wrap(errUsage, "手元の経路の -apply-role-arn は -role-arn と同じ break-glass の role です")
 	case !repositoryPattern.MatchString(f.Repository):
 		return xerrors.Wrap(errUsage, "-repository の形が誤っています")
@@ -443,7 +443,7 @@ func checkPlanTrigger(f planFlags) error {
 }
 
 // checkRegions は照合時の `LookupEvents` が ops role のリージョン Deny に当たらないよう、manifest
-// のリージョンを制限する（deployment-identity/ADR-0201 決定24）。
+// のリージョンを制限する（deployment-identity/ADR-0005 決定24）。
 func checkRegions(workdir string, f planFlags, regions []string) error {
 	if f.AllowedRegionsFile == "" {
 		return xerrors.Wrap(errUsage, "-allowed-regions-file がありません")

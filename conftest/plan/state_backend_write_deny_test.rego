@@ -904,7 +904,7 @@ test_violation_key_policy_star_principal if {
 output_reader := {"Sid": "PermissionSetsViaS3Read0", "Effect": "Allow", "Principal": {"AWS": "*"}, "Action": "kms:Decrypt", "Resource": "*", "Condition": {"StringEquals": {"kms:ViaService": "s3.ap-northeast-1.amazonaws.com"}}}
 
 # state の鍵が state と lock file と出力の2つの Bucket の object を許す形で、role ごとの和が IAM と一致すれば 06・10 を通す
-# （state-backend/ADR-0201 決定9・10）。
+# （state-backend/ADR-0009 決定9・10）。
 test_pass_state_key_with_output_objects if {
 	count({m | some m in messages_on(valid_statements, valid_key_statements, decl); regex.match(`^\[PLAN-SBW-(06|10)\]`, m)}) == 0
 }
@@ -1415,7 +1415,7 @@ test_violation_marker_without_change if {
 	fixture.has("[PLAN-SBW-00] input/admin-identity.json: module.sx.module.plan_output.aws_s3_bucket.this は宣言に無い instance を見つける印の address なのに、change を object で持っていません", msgs)
 }
 
-# --- 12: 出力の2つの Bucket の Bucket Policy（state-backend/ADR-0201 決定8） ---
+# --- 12: 出力の2つの Bucket の Bucket Policy（state-backend/ADR-0009 決定8） ---
 
 sbw12(msgs) := {m | some m in msgs; startswith(m, "[PLAN-SBW-12]")}
 

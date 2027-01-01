@@ -1,4 +1,4 @@
-# CloudTrail が引き受ける role の値（security-tooling/ADR-0101 決定5）。
+# CloudTrail が引き受ける role の値（security-tooling/ADR-0002 決定5）。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }

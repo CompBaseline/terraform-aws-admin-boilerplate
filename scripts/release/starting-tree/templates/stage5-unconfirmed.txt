@@ -3,5 +3,5 @@
   2. 閉じた {env} のアカウントで、OrganizationAccountAccessRole の操作が SCP の明示の Deny で拒まれる（docs/setup/member-bootstrap.md の、立ち上げを閉じる節）
 2 は、CI が見ません
 この変更は、先に {admin} へ昇格して変更なしを確かめ、その後に {branch} へ昇格します
-prd では、{branch} の前に、同じ commit を develop か staging へ昇格し、2つの root の apply が成功していることが要ります（ADR-0603 決定43）
+prd では、{branch} の前に、同じ commit を develop か staging へ昇格し、2つの root の apply が成功していることが要ります（ADR-0026 決定43）
 ⚠️ この手順で実際の組織を立ち上げた人はいません。確かめていないことは docs/setup/account.md の 2 に在ります。完了条件を満たさなければ、次の段へ進まないでください

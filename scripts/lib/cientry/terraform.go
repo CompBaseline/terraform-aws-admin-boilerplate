@@ -53,7 +53,7 @@ var (
 // `"${var.name_prefix}-<文字列>"`、environment は `"${var.env}-<文字列>"` の、変数1つと固定の文字列1つからなる引用符の
 // template に限ります。envs は、その role を作る env を引用符の文字列のリテラルで並べた空でない tuple で、env の形
 // （[ValidEnv]）の重複の無い値に限ります。これ以外の形、キー・name・environment の重複、0行は [ErrTerraformParse] です。
-// 読めた行数は、字句の列から数えた environment の属性の数と突き合わせます（ADR-0702 決定15）。
+// 読めた行数は、字句の列から数えた environment の属性の数と突き合わせます（ADR-0031 決定15）。
 func ParseTerraformRoles(src []byte) ([]TerraformRole, error) {
 	file, diags := hclsyntax.ParseConfig(src, TerraformRolesFile, hcl.InitialPos)
 	if diags.HasErrors() {

@@ -45,7 +45,7 @@ data "aws_partition" "current" {}
 data "aws_region" "current" {}
 
 # 段2の plan には、log-archive の記録鍵 alias が存在し、identity root の role にその alias 経由の `DescribeKey`
-# が許可されていることが必要（deployment-identity/ADR-0201 決定24、repository-wide/ADR-0605 決定10）。
+# が許可されていることが必要（deployment-identity/ADR-0005 決定24、repository-wide/ADR-0028 決定10）。
 data "aws_kms_key" "ops_ledger" {
   count = var.ops_ledger_key_lookup ? 1 : 0
 
@@ -59,7 +59,7 @@ data "aws_kms_key" "ops_ledger" {
   }
 }
 
-# repository-wide/ADR-0210 決定2。
+# repository-wide/ADR-0014 決定2。
 module "project_token" {
   source = "../../modules/project-token"
 }

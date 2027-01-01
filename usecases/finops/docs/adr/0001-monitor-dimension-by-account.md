@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-19
 - Scope: finops
-- Related: repository-wide/ADR-0102, repository-wide/ADR-0202, repository-wide/ADR-0204, repository-wide/ADR-0206, repository-wide/ADR-0207, finops/ADR-0101
+- Related: repository-wide/ADR-0003, repository-wide/ADR-0006, repository-wide/ADR-0008, repository-wide/ADR-0010, repository-wide/ADR-0011, finops/ADR-0003
 
 ## Context
 
@@ -19,7 +19,7 @@ The management account has the AWS services monitor and the email subscription f
 2. A budget watches the whole of that account's cost. The management account's budget watches the whole of the organization's cost. Budgets are not narrowed by cost filters.
 3. Place one AWS managed monitor. The dimension is per member account (`LINKED_ACCOUNT`) in the management account (`env = "admin"`), and per AWS service (`SERVICE`) in the other accounts. The dimension is derived from `env` and is not an input.
 4. `finops` does not handle the AWS services monitor that exists in the management account as a bootstrap prerequisite, or its email subscription. It does not take them in and does not recreate them.
-5. Do not adopt holding budgets per workload cut by tags (the second half of COST01-BP05). It departs from the official recommendation, so it is recorded in "Deviation from the official recommendation" below (repository-wide/ADR-0207 (default-value-policy) decision 11).
+5. Do not adopt holding budgets per workload cut by tags (the second half of COST01-BP05). It departs from the official recommendation, so it is recorded in "Deviation from the official recommendation" below (repository-wide/ADR-0011 (default-value-policy) decision 11).
 
 ## Alternatives considered
 
@@ -33,7 +33,7 @@ The organization-wide budget and per-member-account anomaly detection (which can
 
 ### Option C: `finops` holds the management account's AWS services monitor
 
-Either a person deletes the automatically created monitor and then `finops` creates it, or it is taken in with import. Detection stops between the deletion and the apply, and the bootstrap procedure and `make setup-bootstrap-check-account` (`scripts/aws/bootstrap-check`) need rewriting. Import is outside the range of repository-wide/ADR-0202 (internal-topology-as-implementation-detail) decision 7.
+Either a person deletes the automatically created monitor and then `finops` creates it, or it is taken in with import. Detection stops between the deletion and the apply, and the bootstrap procedure and `make setup-bootstrap-check-account` (`scripts/aws/bootstrap-check`) need rewriting. Import is outside the range of repository-wide/ADR-0006 (internal-topology-as-implementation-detail) decision 7.
 
 ### Evaluation
 
@@ -45,7 +45,7 @@ Either a person deletes the automatically created monitor and then `finops` crea
 | Maintainability | Low | High | Low | High |
 | Scope Control | Low (cross-account notification is needed) | Medium (does not watch the whole organization) | Low | High |
 
-For the definitions of the axes, see repository-wide/ADR-0101 (architecture-principles).
+For the definitions of the axes, see repository-wide/ADR-0002 (architecture-principles).
 
 ## What is deliberately given up
 
@@ -70,8 +70,8 @@ The management account's workload root and the CI roles need Budgets and Cost Ex
 ## Deviation from the official recommendation
 
 - Recommendation departed from: the second half (budgets per workload) of AWS Well-Architected COST01-BP05 "Set a budget for the overall account spend, and a budget for the workload by using tags"
-- Reason: cutting budgets per workload means passing tag names and values to the budget filters (`cost_filter`, `filter_expression`) in the Provider and API representation as they are (repository-wide/ADR-0204 (no-generic-escape-hatch)). This use case holds the cost allocation tag that separates services for viewing (finops/ADR-0002), but does not cut budgets by it
-- Use case constraint: one account holds only one env (repository-wide/ADR-0604 (state-split-by-apply-role) decision 1). The budget for the whole account's cost becomes that env's budget. One env can hold several services, and finops/ADR-0002 separates their costs for viewing only
+- Reason: cutting budgets per workload means passing tag names and values to the budget filters (`cost_filter`, `filter_expression`) in the Provider and API representation as they are (repository-wide/ADR-0008 (no-generic-escape-hatch)). This use case holds the cost allocation tag that separates services for viewing (finops/ADR-0002), but does not cut budgets by it
+- Use case constraint: one account holds only one env (repository-wide/ADR-0027 (state-split-by-apply-role) decision 1). The budget for the whole account's cost becomes that env's budget. One env can hold several services, and finops/ADR-0002 separates their costs for viewing only
 - Impact: for cost, the budget does not detect overruns per part within one account. The `SERVICE` monitor watches per-service anomalies. There is no impact on security or availability
 - Alternatives: the option of receiving tag names and values as typed inputs and building the filters. This use case would have to hold the amount, the destination and the list of services, and it is not adopted (finops/ADR-0002)
 - Conditions for revisiting: when detecting overruns per service becomes necessary. When the service names are received as typed inputs

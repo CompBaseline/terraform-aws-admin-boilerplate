@@ -3,13 +3,13 @@
 - Status: Accepted
 - Date: 2026-12-24
 - Scope: image-registry
-- Related: repository-wide/ADR-0301, repository-wide/ADR-0604
+- Related: repository-wide/ADR-0015, repository-wide/ADR-0027
 
 ## Context
 
 It is decided that use cases with a shared foundation are split per resource and placed in each environment account, and that no account for the shared foundation is created (#94). The beginning of the README and the input `env` state the location of this use case. The judgment that chose it and the options discarded are not recorded.
 
-State splits the root per applying role (repository-wide/ADR-0604 (state-split-by-apply-role) decisions 2-5). This use case is not a bootstrap component, so it goes in the workload root, not the identity root.
+State splits the root per applying role (repository-wide/ADR-0027 (state-split-by-apply-role) decisions 2-5). This use case is not a bootstrap component, so it goes in the workload root, not the identity root.
 
 ## Decision
 
@@ -20,7 +20,7 @@ State splits the root per applying role (repository-wide/ADR-0604 (state-split-b
 
 ### Option A: Place repositories in an account for the shared foundation, and pull from each environment account
 
-Not adopted by the judgment of the shared foundation's owner (#94). The repository policy would allow pull by another account. That would create an exception to the policy of not allowing cross-account access by default (repository-wide/ADR-0301 (least-privilege-policy) decision 18), where there are only three environments and the benefit of sharing is small.
+Not adopted by the judgment of the shared foundation's owner (#94). The repository policy would allow pull by another account. That would create an exception to the policy of not allowing cross-account access by default (repository-wide/ADR-0015 (least-privilege-policy) decision 18), where there are only three environments and the benefit of sharing is small.
 
 ### Option B: Place them in the management account
 
@@ -35,7 +35,7 @@ The management account holds no workloads. As in Option A, it requires cross-acc
 
 - Validation checks that `env` is one of dev, stg and prd.
 - Which account is applied to is decided by the env root and the apply path. This use case does not check it.
-- No check directly verifies that there is no replication between accounts. It relies on the enumeration of the apply role's permissions (deployment-identity/ADR-0201 (enumerated-permissions) decision 13) containing no ECR replication operation.
+- No check directly verifies that there is no replication between accounts. It relies on the enumeration of the apply role's permissions (deployment-identity/ADR-0005 (enumerated-permissions) decision 13) containing no ECR replication operation.
 
 ## Verification
 

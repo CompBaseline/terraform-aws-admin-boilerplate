@@ -1,5 +1,5 @@
-# bootstrap の段4 の実行者（path の無い一時 IAM user）の宣言 bootstrap_executor_user_name（state-backend/ADR-0104 決定7、
-# organization-baseline/ADR-0102 決定3）。state の Bucket Policy の例外（PLAN-SBW-13）と EC2 の report の鍵の管理の文
+# bootstrap の段4 の実行者（path の無い一時 IAM user）の宣言 bootstrap_executor_user_name（state-backend/ADR-0006 決定7、
+# organization-baseline/ADR-0003 決定3）。state の Bucket Policy の例外（PLAN-SBW-13）と EC2 の report の鍵の管理の文
 # （PLAN-KMS-17）が、同じ1つの宣言を読む。
 package plan.lib
 

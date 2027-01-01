@@ -1,5 +1,5 @@
 # 読み手の名前は、env が渡す名前（<project>-terraform-plan）と別の値を渡す。名前を固定した実装を落とす。
-# GuardDuty の finding の通知の配線（security-tooling/ADR-0103 決定4・8）。rule・queue・alarm の値は internal/finding-notification の、
+# GuardDuty の finding の通知の配線（security-tooling/ADR-0004 決定4・8）。rule・queue・alarm の値は internal/finding-notification の、
 # Key Policy の文の形は modules/kms の Unit Test が見る。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
@@ -51,7 +51,7 @@ variables {
 run "notification_wired" {
   command = apply
 
-  # SCP deny-detection-stop が守る名前（security-tooling/ADR-0201 決定1）。
+  # SCP deny-detection-stop が守る名前（security-tooling/ADR-0006 決定1）。
   assert {
     condition = [
       module.finding_notification.rule_name,

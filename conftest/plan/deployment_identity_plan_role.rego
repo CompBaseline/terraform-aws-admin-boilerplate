@@ -1,4 +1,4 @@
-# deployment-identity の plan の role の権限（ADR-0602 決定13、deployment-identity/ADR-0201 決定8・17）。
+# deployment-identity の plan の role の権限（ADR-0025 決定13、deployment-identity/ADR-0005 決定8・17）。
 package plan.deployment_identity_plan_role
 
 import data.plan.deployment_identity_bootstrap_assume as bootstrap_assume
@@ -24,7 +24,7 @@ plan_output(resource) if {
 	not lib.policy_variable(resource)
 }
 
-# plan の role に付けてよい customer managed policy の address（deployment-identity/ADR-0201 決定17）。評価している instance の
+# plan の role に付けてよい customer managed policy の address（deployment-identity/ADR-0005 決定17）。評価している instance の
 # env でない env に限った policy（lib.env_excluded）は除く。
 raw_managed_policies := object.get(cfg, "managed_policies", [])
 
@@ -66,7 +66,7 @@ read_only(action) if {
 	startswith(parts[1], v)
 }
 
-# 動詞が読み取りの形でない読み取りの Action（deployment-identity/ADR-0201 決定13）。
+# 動詞が読み取りの形でない読み取りの Action（deployment-identity/ADR-0005 決定13）。
 read_actions := object.get(cfg, "read_actions", [])
 
 # 宣言に許す動詞。ほかの動詞の書き込みを読み取りとして通さないよう、拒む動詞ではなく許す動詞を挙げる。
@@ -181,10 +181,10 @@ deny contains msg if {
 	action != "s3:putobject"
 	not read_only(action)
 	not bootstrap_read_assume(a.statement, action)
-	msg := sprintf("[PLAN-ROLE-02] %s: plan の role の Allow に変更系の Action %s があります（ADR-0602 決定13）", [a.path, action])
+	msg := sprintf("[PLAN-ROLE-02] %s: plan の role の Allow に変更系の Action %s があります（ADR-0025 決定13）", [a.path, action])
 }
 
-# メンバーの立ち上げの読み取りの role の引き受けは、書き込みを与えない（organization-baseline/ADR-0203）。形は PLAN-ASSUME-01 が見る。
+# メンバーの立ち上げの読み取りの role の引き受けは、書き込みを与えない（organization-baseline/ADR-0006）。形は PLAN-ASSUME-01 が見る。
 bootstrap_read_assume(s, "sts:assumerole") if {
 	resources := lib.as_array(object.get(s, "Resource", []))
 	count(resources) > 0
@@ -282,7 +282,7 @@ deny contains msg if {
 }
 
 # reference の plan とメンバーの形では、root ごとの宣言（env_deployment_identity_plan_reads が照らす）の和集合の外の Action を落とす
-# （deployment-identity/ADR-0201 決定8）。立ち上げの読み取りの role の引き受けは、メンバーの立ち上げの間だけ現れるので宣言の外に置く。
+# （deployment-identity/ADR-0005 決定8）。立ち上げの読み取りの role の引き受けは、メンバーの立ち上げの間だけ現れるので宣言の外に置く。
 plan_reads := object.get(data.policy_plan, "deployment_identity_plan_reads", {})
 
 plan_reads_policies := object.get(plan_reads, "policies", {})
@@ -333,7 +333,7 @@ declared_plan_actions := {lower(x) |
 else := set()
 
 # 本リポジトリの CI の role に、払い出した Bucket の object の読み書きを与えない（state-backend/ADR-0002 決定4、repository-wide/
-# ADR-0604 決定16）。判定は lib/service_buckets.rego による。
+# ADR-0027 決定16）。判定は lib/service_buckets.rego による。
 deny contains msg if {
 	some a in allows
 	some arn in lib.service_bucket_arns

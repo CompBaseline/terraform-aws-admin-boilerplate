@@ -1,5 +1,5 @@
 # root が組んだ ARN は、同じテストで送り側の output と照らす
-# （ADR-0102 決定16 のただし書き）。deployment-identity の入力は identity root（env/dev/identity）と同じ project と env にする。
+# （ADR-0003 決定16 のただし書き）。deployment-identity の入力は identity root（env/dev/identity）と同じ project と env にする。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "111111111111" }

@@ -156,10 +156,10 @@ Do these in order.
 
 1. **Keep the evidence.** Note the time and the name of the notification. Do not delete or stop resources, and do not delete records
 2. **Tell the platform owner at once.** If they do not answer, tell the person your organization decided
-3. **Identify the target by reading only.** Read the account, the principal, the kind of credential and the operations since it was first used. Read the organization trail with the `read_only` profile of the security account, in the Log Group `<project>-security-sec-cloudtrail-logs`. Only when you need the body of the vault, use the `audit_reader` profile of the security account to assume `<project>-security-sec-audit-reader` ([security-tooling/ADR-0501](../../usecases/security-tooling/docs/adr/0501-audit-evidence-reader-role.md)). Both keep records for the number of days their env root declares, so the vault does not necessarily hold older ones, and it holds only what was delivered. That a person can read a body there has not been confirmed in the real environment
+3. **Identify the target by reading only.** Read the account, the principal, the kind of credential and the operations since it was first used. Read the organization trail with the `read_only` profile of the security account, in the Log Group `<project>-security-sec-cloudtrail-logs`. Only when you need the body of the vault, use the `audit_reader` profile of the security account to assume `<project>-security-sec-audit-reader` ([security-tooling/ADR-0014](../../usecases/security-tooling/docs/adr/0014-audit-evidence-reader-role.md)). Both keep records for the number of days their env root declares, so the vault does not necessarily hold older ones, and it holds only what was delivered. That a person can read a body there has not been confirmed in the real environment
 4. **The platform owner decides the containment, and a person who holds the permission carries it out.** Use the table below. Before stopping a role that several people or jobs share, read who else has a session and what stops with it
 5. **Keep reading the scope.** Read whether the principal created or changed other credentials, roles or trust policies. If it did, return to 3 for each of them
-6. **Make the lasting fix through Git.** A change made by hand to a declared resource appears as drift. Declare it or return it in a Pull Request ([ADR-0601](../adr/0601-change-delivery-path.md) decision 13)
+6. **Make the lasting fix through Git.** A change made by hand to a declared resource appears as drift. Declare it or return it in a Pull Request ([ADR-0024](../adr/0024-change-delivery-path.md) decision 13)
 
 | Credential | How to stop it | Who | What remains |
 | --- | --- | --- | --- |
@@ -175,8 +175,8 @@ Do these in order.
 | Service resource (instance role, application key) | The service side decides how | The service side. The platform owner decides whether the platform side stops it first | Tell the service side at once |
 
 - Do not use the credential in question for the work. If it is `organization_admin`, use break-glass
-- In a member account, Identity Center gives no write permission. The break-glass role is used, and the SCPs still deny it changing the account's safe-side settings, the evidence vault, and the break-glass and Identity Center roles ([organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) decision 5)
-- Root and `sts:AssumeRoot` are the last resort ([ADR-0301](../adr/0301-least-privilege-policy.md) decision 19)
+- In a member account, Identity Center gives no write permission. The break-glass role is used, and the SCPs still deny it changing the account's safe-side settings, the evidence vault, and the break-glass and Identity Center roles ([organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) decision 5)
+- Root and `sts:AssumeRoot` are the last resort ([ADR-0015](../adr/0015-least-privilege-policy.md) decision 19)
 - Record each use of break-glass with the user, the target account and role, the time, the operation, the result and the purpose. It fires the alarms of 3.1, and step 4 of 3.1 compares these with the event. For the monthly test and the other confirmations, add the same items to their records. For the alarm test, record the name of the alarm and the time of the change
 - The steps in the table have not been tried in this repository's accounts
 

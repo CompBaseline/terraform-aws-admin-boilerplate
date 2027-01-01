@@ -56,7 +56,7 @@ The names the three cluster skills and their references use are the headings of 
 - The push hooks run locally on every push; they are not left to CI. Push with `RUNNER_MODE=host` in front of `git push`. The variable name is `RUNNER_MODE` (`.makefiles/runner.mk`); if you
   misspell it, the pre-push scans run in docker. If docker appears in the pre-push log, you are not on host.
 - The rule for a cancelled sibling run covers runs of the CI Gate workflow only. Editing a PR's title or body starts it too, and the gate can read the cancelled run
-  (ADR-0603 decision 17).
+  (ADR-0026 decision 17).
 - Run helper scripts with `/usr/bin/python3 -I` (`.claude/skills/cluster-worker/references/local-checks.md` §8).
 - The declared required checks are in `.github/settings/checks.json`.
 - The merge check: `make ci-verdict PR=<number>`. It reads the CI of a Pull Request into a line, for every check the declaration
@@ -99,7 +99,7 @@ None of the rules in `.claude/skills/cluster-bootstrap/references/stricter-rules
    make ai-makefiles-readme-check ai-agent-rules-check ai-egress-check ai-skill-lint ai-versions-check RUNNER_MODE=host
    ```
 
-2. The compatibility of the promotion intake (ADR-0603 decision 50). A green `promotion-compat` on each PR is the verdict for
+2. The compatibility of the promotion intake (ADR-0026 decision 50). A green `promotion-compat` on each PR is the verdict for
    that PR going in alone. `make promotion-compat-check` is the CI entry point, but it also runs locally when the inputs are
    passed as environment variables (the canonical source of the inputs is the description in
    `scripts/release/promotion-compat/main.go`). It reads the head of each deployment branch from
@@ -156,7 +156,7 @@ make -s closed-loop-mark NAME=mergedAt >/dev/null 2>&1 || true
 - Each stamp adds a time, so stamp once per PR.
 - The stamp goes into the current window. If this window was compacted by hand, cleared, closed and resumed, or replaced after the PR was opened, do
   not stamp: the merge would be filed under other work.
-- A manual compaction switches the observation window (ADR-0703 decision 4), so the PR and its merge would land in two windows.
+- A manual compaction switches the observation window (ADR-0032 decision 4), so the PR and its merge would land in two windows.
   Automatic compaction does not switch it.
 
 ## Owner's manual steps

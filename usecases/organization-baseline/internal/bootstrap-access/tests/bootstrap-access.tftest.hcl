@@ -72,7 +72,7 @@ run "role" {
     error_message = "inline policy は1つだけにしてください。"
   }
 
-  # 書き込みと、state の object・鍵の暗号操作を与えない。SSM は払い出しの契約の2文だけ（organization-baseline/ADR-0203 決定4）。
+  # 書き込みと、state の object・鍵の暗号操作を与えない。SSM は払い出しの契約の2文だけ（organization-baseline/ADR-0006 決定4）。
   assert {
     condition = alltrue([
       for s in jsondecode(aws_cloudformation_stack_set.this.template_body).Resources.BootstrapReadRole.Properties.Policies[0].PolicyDocument.Statement : s.Effect == "Allow" && alltrue([
@@ -99,7 +99,7 @@ run "role" {
     error_message = "CI の role の読み取りは、置き先のアカウントの <project>-*-ci-* の role に限ってください。"
   }
 
-  # kms:ListAliases のほかは、置き先のアカウントの名前の形に限る（organization-baseline/ADR-0203 決定4）。
+  # kms:ListAliases のほかは、置き先のアカウントの名前の形に限る（organization-baseline/ADR-0006 決定4）。
   assert {
     condition = {
       for s in jsondecode(aws_cloudformation_stack_set.this.template_body).Resources.BootstrapReadRole.Properties.Policies[0].PolicyDocument.Statement : s.Sid => s.Resource if !contains(["ReadCiRoles", "ReadServiceContract", "DescribeServiceContract"], s.Sid)

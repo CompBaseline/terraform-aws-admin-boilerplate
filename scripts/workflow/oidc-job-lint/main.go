@@ -1,26 +1,26 @@
 // oidc-job-lint は、AWS の role を OIDC で assume する job（job の permissions に `id-token: write` を持つ job）が、
-// ADR-0602・ADR-0601・ADR-0604 の制約を満たすことを検査します。
+// ADR-0025・ADR-0024・ADR-0027 の制約を満たすことを検査します。
 //
 // 解いている問題:
 //
-// role の信頼条件は environment の名前で job を限る（ADR-0602 決定14）。その限定が効くのは、job の側が
+// role の信頼条件は environment の名前で job を限る（ADR-0025 決定14）。その限定が効くのは、job の側が
 // environment を字面で宣言し、役割に合った role だけを取り、plan と apply の起動条件が分かれている
 // 間だけである。どれが崩れても、AWS の側の検査はすべて緑のまま通る。
 //
 // どの workflow にも:
 //
 //   - workflow 全体の permissions に id-token を置かない —— すべての job が token を取れるようになる
-//   - 長期のアクセスキーを参照しない（ADR-0602 決定12）
+//   - 長期のアクセスキーを参照しない（ADR-0025 決定12）
 //
 // 対象の job に:
 //
 //   - environment を字面で宣言し、その名前が environments.json に在る
 //   - `make ci-aws-credentials CI_ENV=<env> CI_ROLE=<役割> RUNNER_MODE=host` だけの run: をちょうど1回持ち、
 //     `<env>-<役割>` が environment の名前と一致する。CI_ENV と CI_ROLE は、job のちょうど1つの入口
-//     `make ci-<種別>-<env>-<root>` の env と、root と種別が決める role（entryCredential。ADR-0604 決定3・4・8）に一致する。
+//     `make ci-<種別>-<env>-<root>` の env と、root と種別が決める role（entryCredential。ADR-0027 決定3・4・8）に一致する。
 //     入口を2つ以上持てるのは下の plan の job だけで、そのときはすべての入口がこれに一致する
 //   - `needs` に、同じ workflow の中で `make infra-code-gate` を走らせる job を持ち、job の if: を持つなら
-//     その job の成功を条件に含め、status の関数・論理和・否定を置かない（ADR-0601 決定9）。検出の job は
+//     その job の成功を条件に含め、status の関数・論理和・否定を置かない（ADR-0024 決定9）。検出の job は
 //     needs:・if:・continue-on-error:・working-directory:・defaults:・env:・shell:・container:・services: を持たず、
 //     run: は `make infra-code-gate`（-k と RUNNER_MODE=host だけ）に限る。ただし起動が workflow_call だけの workflow の
 //     needs: を持たない job は、検出の待ちを呼び出し元へ委ねられる（delegate.go）。呼ばれた workflow は呼び出し元の
@@ -55,22 +55,22 @@
 //     別の mapping に書いた行を env: と取り違え、エスケープや明示のキーで書いた if: を見落とす
 //   - plan の job は、workflow の起動が workflow_call だけか、deploy-gate-<env>.yaml（<env> は資格情報の CI_ENV）の、
 //     印 `# branch-set: deploy-env:<env>` の branches を持つ pull_request だけで、id が refuse-untrusted で if: と continue-on-error: を持たない step を
-//     資格情報の取得より前に置き（ADR-0602 決定14）、terraform を `make ci-plan-*` でだけ、ちょうど1回走らせる
-//     （lock を取らない経路。ADR-0604 決定8）。起動が workflow_call だけの workflow の plan の job に限り、同じ env の
+//     資格情報の取得より前に置き（ADR-0025 決定14）、terraform を `make ci-plan-*` でだけ、ちょうど1回走らせる
+//     （lock を取らない経路。ADR-0027 決定8）。起動が workflow_call だけの workflow の plan の job に限り、同じ env の
 //     root ごとに1つの `make ci-plan-<env>-<root>` を複数走らせてよい（checkPlanEntries）。そのときどの入口の env と
 //     root が決める role も資格情報の CI_ENV と CI_ROLE に一致し、資格情報は最初の入口より前に取り、拒否の確認は資格情報の
 //     後で最初の入口より前に1回だけ置く。root の網羅は、この job をその入口のすべての root で数える。
-//     deploy-gate-<env>.yaml の plan の job は受付の job を待てる（ADR-0603 の
+//     deploy-gate-<env>.yaml の plan の job は受付の job を待てる（ADR-0026 の
 //     admin の受付の決定）。資格情報を取った後で plan の入口より前に
 //     `make ci-assume-denied CI_ENV=<env> RUNNER_MODE=host` だけの run: をちょうど1回持ち、その CI_ENV は資格情報と
 //     同じである —— この job の token で apply 系の role の assume が拒否されることを確かめる。この step は
 //     plan と drift の job のほかに置かない
-//   - apply の job は、workflow の起動が push と入力の無い workflow_dispatch だけで（ADR-0602 決定14）、
+//   - apply の job は、workflow の起動が push と入力の無い workflow_dispatch だけで（ADR-0025 決定14）、
 //     push に paths を持たず、concurrency を持ち、workflow 全体と job に在る concurrency が
 //     すべて cancel-in-progress: false で —— 後から起動した run が、実行中の apply を途中で止めない ——、id が refuse-stale で
 //     if: と continue-on-error: を持たない step を資格情報の取得より前に置き
 //     （古い commit の再実行を拒む。その step は先頭を git ls-remote で取って比べ、REST API を呼ぶ道具を書かない）、terraform を `make ci-apply-*` でだけ、ちょうど1回走らせる（Policy を通った plan だけを
-//     apply する経路。ADR-0604 決定11）
+//     apply する経路。ADR-0027 決定11）
 //   - lock の解除の job（`make ci-unlock-*` を持つ job）は、外す root の lock の解除の role（identity root は
 //     unlock-identity、ほかの root は unlock）を取り、workflow の起動が
 //     入力の無い workflow_dispatch だけで、cancel-in-progress: false の concurrency と refuse-stale の step を持ち、
@@ -83,9 +83,9 @@
 //     cancel-in-progress: false の concurrency と refuse-stale の step を持ち、terraform を `make ci-hold-*` でだけ
 //     1回走らせ、同じ workflow に他の CI の入口を持つ job を置かない。environment と concurrency の group は
 //     字面で書き、`make ci-hold-<env>-<root>` に対して `make ci-apply-<env>-<root>` を走らせるただ1つの apply の job の
-//     environment と、字面の group に一致する —— 同じ group なので apply と並んで lock を奪い合わない（ADR-0604 決定8）
+//     environment と、字面の group に一致する —— 同じ group なので apply と並んで lock を奪い合わない（ADR-0027 決定8）
 //   - plan と apply と lock を残す job は lock の解除の role を取らない —— lock file を消す権限は lock の解除の job だけが持つ
-//   - drift の job（`make ci-drift-*` を持つ job。ADR-0601 決定12）は、plan の role を取り、workflow の起動が schedule と
+//   - drift の job（`make ci-drift-*` を持つ job。ADR-0024 決定12）は、plan の role を取り、workflow の起動が schedule と
 //     入力の無い workflow_dispatch だけで、id が refuse-off-default で if: と continue-on-error: を持たない step を資格情報より
 //     前に置き、plan の job と同じく資格情報の後で入口より前に `make ci-assume-denied` をちょうど1回持ち、terraform を
 //     `make ci-drift-*` でだけ1回走らせる。job の id は `drift-<env>-<root>` で、needs は同じ workflow の
@@ -98,7 +98,7 @@
 //     失敗の通知 `notify-failure` と drift の通知 `notify-drift`（どちらも needs に report、if: は決めた形だけ）と、drift の通知が
 //     届いた後に issue の印を書く `mark-report`（needs に report と notify-drift、if: は決めた形だけ、資格情報を持たず
 //     upsert-report-issue を使う）を持つ
-//   - ops-migrate の job（`make ci-ops<mode>-<env>` を持つ job。ADR-0606 決定12）は、ci-aws-credentials と
+//   - ops-migrate の job（`make ci-ops<mode>-<env>` を持つ job。ADR-0029 決定12）は、ci-aws-credentials と
 //     ci-assume-denied を使わず（role は ops-migrate が実行 ID を session 名にして引き受ける）、入口をちょうど1回走らせ、
 //     environment を字面の `<env>-<入口の role>` とし、workflow の起動は workflow_dispatch だけで、permissions は
 //     contents: read と id-token: write（apply の job だけ actions: read も）に限り、検出の job を待ち、run: は入口だけで、
@@ -118,7 +118,7 @@
 // Pull Request の必須検査の workflow は、検査の宣言（checks.json）の required: true の検査の workflow である。
 //
 // 対象の job が1つも無いときと、検査の宣言に required: true の検査が無いときは、違反とは別の終了コード 2 で
-// 失敗します（ADR-0702 決定13）。
+// 失敗します（ADR-0031 決定13）。
 package main
 
 import (
@@ -218,7 +218,7 @@ var (
 	rootCheck   = makeRun(`root-check`)
 	sourceCheck = makeRun(`deploy-source-check`)
 	lockRun     = makeRun(`promotion-lock-gate`)
-	// egressRun は、egress の許可の受付（ADR-0603 決定46）。
+	// egressRun は、egress の許可の受付（ADR-0026 決定46）。
 	egressRun = makeRun(`promotion-egress-gate`)
 	lockCheck = regexp.MustCompile(sourceCheck.String() + `|` + lockRun.String() + `|` + egressRun.String())
 	// 論理和と否定は、status の関数（workflow.StatusFunc）と同じく、検出の失敗を越えて job を走らせうる。!= は比較なので除く。
@@ -716,7 +716,7 @@ func longKeyFindings(file, source string) []lintreport.Finding {
 	for i, text := range strings.Split(source, "\n") {
 		if !commentLine.MatchString(text) && longKey.MatchString(text) {
 			findings = append(findings, lintreport.Finding{File: file, Line: i + 1,
-				Message: "長期のアクセスキーを参照しています。OIDC で role を assume してください（ADR-0602 決定12）"})
+				Message: "長期のアクセスキーを参照しています。OIDC で role を assume してください（ADR-0025 決定12）"})
 		}
 	}
 	return findings
@@ -845,7 +845,7 @@ func checkJob(file string, job workflow.Job, permissions []string, envs environm
 	env, envLine := environment(job)
 	switch {
 	case env == "":
-		findings = append(findings, finding(job.Number, "environment を字面で宣言してください。role の信頼条件は environment の名前で job を限ります（ADR-0602 決定14）"))
+		findings = append(findings, finding(job.Number, "environment を字面で宣言してください。role の信頼条件は environment の名前で job を限ります（ADR-0025 決定14）"))
 	case !slices.Contains(envs.names, env):
 		findings = append(findings, finding(envLine, "environment %s が environments.json にありません", env))
 	}
@@ -1011,14 +1011,14 @@ func checkPlanEntries(job workflow.Job, cred workflow.Line, w workflowInfo, find
 		env, want, ok := entryCredential(cientry.Plan, envRoot)
 		switch {
 		case !ok:
-			findings = append(findings, finding(e.Number, "入口 make ci-plan-%s の root を読めません。<env>-identity か <env>-workload の名前にしてください（ADR-0604 決定5）", envRoot))
+			findings = append(findings, finding(e.Number, "入口 make ci-plan-%s の root を読めません。<env>-identity か <env>-workload の名前にしてください（ADR-0027 決定5）", envRoot))
 			continue
 		case seen[envRoot]:
 			findings = append(findings, finding(e.Number, "入口 make ci-plan-%s を2回走らせています。plan の job の入口は root ごとに1つにしてください", envRoot))
 		case env != credEnv:
 			findings = append(findings, finding(e.Number, "入口 make ci-plan-%s の env %s が、資格情報の CI_ENV=%s と違います。plan の job の入口はすべて同じ env にしてください", envRoot, env, credEnv))
 		case want != credRole:
-			findings = append(findings, finding(e.Number, "入口 make ci-plan-%s の root が決める role %s が、資格情報の CI_ROLE=%s と違います（ADR-0604 決定3・4）", envRoot, want, credRole))
+			findings = append(findings, finding(e.Number, "入口 make ci-plan-%s の root が決める role %s が、資格情報の CI_ROLE=%s と違います（ADR-0027 決定3・4）", envRoot, want, credRole))
 		}
 		seen[envRoot] = true
 	}
@@ -1029,7 +1029,7 @@ func checkPlanEntries(job workflow.Job, cred workflow.Line, w workflowInfo, find
 // 起動のイベント（pull_request）だけであるかを返します。pull_request で起動するのは、env（資格情報の CI_ENV）の
 // デプロイブランチ宛の Pull Request の plan の workflow（deploy-gate-<env>.yaml）で、pull_request の branches の印が
 // deploy-env:<env> のものに限る。ほかの宛先で起動すると、同じ名前の required の check が skip で付き、同じ commit の
-// 別の Pull Request の required を成功として満たす（ADR-0603 決定38 と同じ理由）。印の集合が ruleset の required と
+// 別の Pull Request の required を成功として満たす（ADR-0026 決定38 と同じ理由）。印の集合が ruleset の required と
 // 一致することは required-check-lint が見る。workflow_call だけの workflow の呼び出し元は checkCallees が限る。
 func planTriggerAllowed(w workflowInfo, keys []string, env string) bool {
 	if slices.Equal(keys, []string{eventWorkflowCall}) {
@@ -1301,7 +1301,7 @@ func refusalEnvShapeFindings(step workflow.Step, id string, values map[string][]
 
 // checkUntrustedBody は、refuse-untrusted の step の run: が、HEAD_REPO_ID と REPO_ID が違うとき、ACTOR が
 // dependabot[bot] のときに失敗する行を持ち、ほかに ACCOUNT_ID の有無の検査の行だけを持つことを
-// 検査します（ADR-0602 決定14）。比較を条件・subshell・文字列・行末のコメントに
+// 検査します（ADR-0025 決定14）。比較を条件・subshell・文字列・行末のコメントに
 // 包むと拒否が働かないので、行全体で一致させる。コメントと空の行は読まない。
 func checkUntrustedBody(step workflow.Step, finding func(int, string, ...any) lintreport.Finding) []lintreport.Finding {
 	findings, body := runBody(step, refuseUntrusted, finding)
@@ -1317,7 +1317,7 @@ func checkUntrustedBody(step workflow.Step, finding func(int, string, ...any) li
 			continue
 		}
 		if !slices.ContainsFunc(untrustedOptional, matches) {
-			findings = append(findings, finding(l.Number, "step %s の run: には、拒否の比較と ACCOUNT_ID の有無の検査のほかを書かないでください。拒否は失敗にします（ADR-0602 決定14）", refuseUntrusted))
+			findings = append(findings, finding(l.Number, "step %s の run: には、拒否の比較と ACCOUNT_ID の有無の検査のほかを書かないでください。拒否は失敗にします（ADR-0025 決定14）", refuseUntrusted))
 		}
 	}
 	if slices.Contains(seen, false) {
@@ -1774,7 +1774,7 @@ func checkRefusalKeys(read stepNode, step workflow.Step, id string, finding func
 	for i := 0; i+1 < len(read.mapping.Content); i += 2 {
 		k := read.mapping.Content[i]
 		if k.Kind != yaml.ScalarNode || !slices.Contains(refusalKeys, k.Value) {
-			findings = append(findings, finding(read.line(k), "step %s に置けるキーは %s だけです（%s）。ほかのキーは拒否を skip するか、run: を実行させません（ADR-0602 決定14）", id, strings.Join(refusalKeys, "・"), k.Value))
+			findings = append(findings, finding(read.line(k), "step %s に置けるキーは %s だけです（%s）。ほかのキーは拒否を skip するか、run: を実行させません（ADR-0025 決定14）", id, strings.Join(refusalKeys, "・"), k.Value))
 		}
 	}
 	if ids := read.values("id"); len(ids) != 1 || ids[0].Kind != yaml.ScalarNode || ids[0].Value != id {
@@ -1852,7 +1852,7 @@ func checkTriggerForm(w workflowInfo, kind string, finding func(int, string, ...
 	}
 	for _, l := range w.on["workflow_dispatch"] {
 		if inputsKey.MatchString(l.Text) {
-			findings = append(findings, finding(l.Number, "%s の workflow_dispatch に inputs を置かないでください。ref や commit を入力に取らせません（ADR-0602 決定14）", kind))
+			findings = append(findings, finding(l.Number, "%s の workflow_dispatch に inputs を置かないでください。ref や commit を入力に取らせません（ADR-0025 決定14）", kind))
 		}
 	}
 	return findings
@@ -1908,19 +1908,19 @@ func checkRole(job workflow.Job, cred workflow.Line, role, kind string, finding 
 	envRoot := entryRuns[kind].FindStringSubmatch(entries[0].Text)[1]
 	env, want, ok := entryCredential(kind, envRoot)
 	if !ok {
-		return append(findings, finding(entries[0].Number, "入口 make ci-%s-%s の root を読めません。<env>-identity か <env>-workload の名前にしてください（ADR-0604 決定5）", kind, envRoot))
+		return append(findings, finding(entries[0].Number, "入口 make ci-%s-%s の root を読めません。<env>-identity か <env>-workload の名前にしてください（ADR-0027 決定5）", kind, envRoot))
 	}
 	if role != want {
 		switch kind {
 		case cientry.Unlock:
 			findings = append(findings, finding(cred.Number, "lock の解除の job は %s の role を取ってください（%s）。その root の lock file を消す権限だけを持つ role です", want, role))
 		case cientry.Hold:
-			findings = append(findings, finding(cred.Number, "lock を残す job は %s の role を取ってください（%s）。その root の apply の job と同じ role で lock を取ります（ADR-0604 決定8）", want, role))
+			findings = append(findings, finding(cred.Number, "lock を残す job は %s の role を取ってください（%s）。その root の apply の job と同じ role で lock を取ります（ADR-0027 決定8）", want, role))
 		case cientry.Reimport:
-			findings = append(findings, finding(cred.Number, "state の取り込み直しの job は %s の role を取ってください（%s）。その root の apply の job と同じ role で state を直します（ADR-0602 決定13）", want, role))
+			findings = append(findings, finding(cred.Number, "state の取り込み直しの job は %s の role を取ってください（%s）。その root の apply の job と同じ role で state を直します（ADR-0025 決定13）", want, role))
 		default:
 			if !isUnlockRole(role) {
-				findings = append(findings, finding(cred.Number, "%s の job は %s の role を取ってください（%s）。入口 make ci-%s-%s の root が決める role です（ADR-0604 決定3・4）", kind, want, role, kind, envRoot))
+				findings = append(findings, finding(cred.Number, "%s の job は %s の role を取ってください（%s）。入口 make ci-%s-%s の root が決める role です（ADR-0027 決定3・4）", kind, want, role, kind, envRoot))
 			}
 		}
 	}
@@ -1946,7 +1946,7 @@ func eventsAllowed(keys []string, k cientry.Kind) bool {
 }
 
 // entryCredential は、入口 make ci-<kind>-<envRoot> の envRoot を末尾の -identity か -workload で切り、
-// 資格情報が取るべき env と role を返します（ADR-0604 決定3・4・8）。どちらの接尾辞でもないか、env が空か、種別が登録簿に
+// 資格情報が取るべき env と role を返します（ADR-0027 決定3・4・8）。どちらの接尾辞でもないか、env が空か、種別が登録簿に
 // 無ければ ok を偽にする。
 func entryCredential(kind, envRoot string) (env, role string, ok bool) {
 	k, ok := cientry.Lookup(kind)
@@ -2050,7 +2050,7 @@ func checkHoldEntry(job workflow.Job, finding func(int, string, ...any) lintrepo
 	return findings
 }
 
-// checkReimport は、taint された resource を state に取り込み直す job（ADR-0602 決定13）を検査します。入口の本数と
+// checkReimport は、taint された resource を state に取り込み直す job（ADR-0025 決定13）を検査します。入口の本数と
 // terraform の直接の実行は checkReimportEntry が、apply の job との group と environment の一致は checkHoldPairing が見る。
 func checkReimport(job workflow.Job, cred workflow.Line, w workflowInfo, finding func(int, string, ...any) lintreport.Finding) []lintreport.Finding {
 	var findings []lintreport.Finding
@@ -2401,7 +2401,7 @@ var (
 	targetGate = gate{noun: "drift の木の解決", label: "drift の木の job", check: "make ci-target-drift CI_ENV=<env>", marks: targetRun}
 	// applyGates は、apply の job が検出に加えて必ず待ち、Pull Request の必須検査も走らせる検査である。
 	applyGates = []gate{orderGate, layerGate, rootGate}
-	// sourceGate は、Pull Request の head が線から来たことの検査（ADR-0603 決定31）。受付の job が昇格の受付と併せて、
+	// sourceGate は、Pull Request の head が線から来たことの検査（ADR-0026 決定31）。受付の job が昇格の受付と併せて、
 	// base の commit の検査のコードと宣言で走らせる。
 	sourceGate = gate{noun: "Pull Request の出所の検査", label: "出所の検査の job", check: "make deploy-source-check", marks: sourceCheck, env: sourceEnvKeys}
 	// lockGate は base の commit のコードと宣言で走らせる。Pull Request 自身に受付の判定を変えさせないため。
@@ -2410,7 +2410,7 @@ var (
 	lockGate      = gate{noun: "出所の検査と昇格の受付", label: "受付の job", check: "make deploy-source-check と make promotion-lock-gate と make promotion-egress-gate", marks: lockCheck, env: lockEnvKeys}
 )
 
-// checkDetection は、job が同じ workflow の検出の job の成功を待つことを検査します（ADR-0601 決定9）。
+// checkDetection は、job が同じ workflow の検出の job の成功を待つことを検査します（ADR-0024 決定9）。
 // needs に置けるのは検出の job と applyGates の検査の job で、どれも同じ形の規則で見ます。workload root の apply の
 // job に限り、同じ env の identity root の apply の job も置ける（upstreamApply）。job の if: は、status の関数で失敗を
 // 越えないよう、検出の成功と、needs のすべての検査と identity root の apply の成功を含むときだけ認めます。if: は
@@ -2429,7 +2429,7 @@ func checkDetection(job workflow.Job, jobs []workflow.Job, gateEnv string, downl
 		findings = append(findings, finding(job.Number, "plan の job の needs に、受付の job %s%s を置いてください。受付の前に plan を始めます", lockJobPrefix, gateEnv))
 	}
 	if len(dn.detectors) == 0 {
-		return append(findings, finding(job.Number, "needs に、make infra-code-gate を走らせる job を同じ workflow の中に置いてください。資格情報を取る job は検出より先にコードを実行しません（ADR-0601 決定9）"))
+		return append(findings, finding(job.Number, "needs に、make infra-code-gate を走らせる job を同じ workflow の中に置いてください。資格情報を取る job は検出より先にコードを実行しません（ADR-0024 決定9）"))
 	}
 	findings = append(findings, dn.gateJobFindings(finding)...)
 	// drift の job の if: は、木の job と検出の job の成功と昇格の済みを checkDriftTree が見る（if: を欠けば違反にする）。
@@ -2674,7 +2674,7 @@ func checkGateJob(d workflow.Job, g gate, allowed []string, finding func(int, st
 }
 
 // gateGenerated は、検査の job d のうち、検査の規則で見逃す行の番号の集合を返します。egress が生成した bullfrog の三つ組
-// （harden.GeneratedLines。ADR-0702 決定20）と、正本と同じ go-modules の download の step（[gate] の inline）の行である。
+// （harden.GeneratedLines。ADR-0031 決定20）と、正本と同じ go-modules の download の step（[gate] の inline）の行である。
 func gateGenerated(d workflow.Job, g gate) map[int]bool {
 	generated := maps.Clone(harden.GeneratedLines(d))
 	if generated == nil {
@@ -2743,7 +2743,7 @@ func checkApplyGate(job workflow.Job, jobs []workflow.Job, g gate, finding func(
 func checkHidden(job workflow.Job, cred workflow.Line, refusal string, w workflowInfo, finding func(int, string, ...any) lintreport.Finding) []lintreport.Finding {
 	findings := checkInherited(w.preamble, job.Lines, finding)
 	findings = append(findings, forbiddenJobKeys(job, "資格情報を取る job に %s: を置かないでください", finding)...)
-	// egress が生成した回復の step の run: は見逃す（harden.GeneratedLines。ADR-0702 決定20）。
+	// egress が生成した回復の step の run: は見逃す（harden.GeneratedLines。ADR-0031 決定20）。
 	generated := harden.GeneratedLines(job)
 	handoff := ""
 	if refusal == refuseUntrusted {
@@ -2927,7 +2927,7 @@ func stepRunLine(step workflow.Step) (workflow.Line, bool) {
 }
 
 // checkRefusal は、id の step が資格情報の取得より前に在り、if: と continue-on-error: を持たないことを検査します。
-// 拒否は skip ではなく失敗にします（ADR-0602 決定14）。
+// 拒否は skip ではなく失敗にします（ADR-0025 決定14）。
 func checkRefusal(job workflow.Job, cred workflow.Line, id string, finding func(int, string, ...any) lintreport.Finding) []lintreport.Finding {
 	var findings []lintreport.Finding
 	refused := false
@@ -2939,7 +2939,7 @@ func checkRefusal(job workflow.Job, cred workflow.Line, id string, finding func(
 		refused = step.Number < cred.Number && !slices.ContainsFunc(step.Lines, func(l workflow.Line) bool { return l.Number == cred.Number })
 		for _, l := range step.Lines {
 			if stepIf.MatchString(l.Text) || stepContinue.MatchString(l.Text) {
-				findings = append(findings, finding(l.Number, "step %s に if: と continue-on-error: を置かないでください。拒否は skip ではなく失敗にします（ADR-0602 決定14）", id))
+				findings = append(findings, finding(l.Number, "step %s に if: と continue-on-error: を置かないでください。拒否は skip ではなく失敗にします（ADR-0025 決定14）", id))
 			}
 		}
 		if id == refuseStale || id == refuseOffDefault {
@@ -2947,7 +2947,7 @@ func checkRefusal(job workflow.Job, cred workflow.Line, id string, finding func(
 		}
 	}
 	if !refused {
-		findings = append(findings, finding(cred.Number, "資格情報を取る前に、id が %s の step を置いてください（ADR-0602 決定14）", id))
+		findings = append(findings, finding(cred.Number, "資格情報を取る前に、id が %s の step を置いてください（ADR-0025 決定14）", id))
 	}
 	return findings
 }
@@ -2987,7 +2987,7 @@ func checkStaleBody(step workflow.Step, id, events string, finding func(int, str
 		case next == len(seq) && !account && accountRefusal.MatchString(l.Text):
 			account = true
 		default:
-			findings = append(findings, finding(l.Number, "step %s の run: には、ブランチの先頭を取って比べる決まった並びの行のほかを書かないでください（ADR-0602 決定14）", id))
+			findings = append(findings, finding(l.Number, "step %s の run: には、ブランチの先頭を取って比べる決まった並びの行のほかを書かないでください（ADR-0025 決定14）", id))
 		}
 	}
 	if next < len(seq) {
@@ -2997,7 +2997,7 @@ func checkStaleBody(step workflow.Step, id, events string, finding func(int, str
 }
 
 // checkTerraform は、job が terraform を entry の make でだけ走らせることを検査します。plan の入口は lock を
-// 取らず（ADR-0604 決定8）、apply の入口は Policy を通った plan だけを apply する（同 決定11）ので、
+// 取らず（ADR-0027 決定8）、apply の入口は Policy を通った plan だけを apply する（同 決定11）ので、
 // 役割の違う入口も認めません。
 func checkTerraform(job workflow.Job, kind string, finding func(int, string, ...any) lintreport.Finding) []lintreport.Finding {
 	var findings []lintreport.Finding
@@ -3475,7 +3475,7 @@ func notifiesSuccess(j workflow.Job, apply string) bool {
 	})
 }
 
-// checkRootCoverage は、rootsDir の下で *.tf を持つディレクトリが ADR-0604 決定5 の配置（<env>/ と <env>/identity/）
+// checkRootCoverage は、rootsDir の下で *.tf を持つディレクトリが ADR-0027 決定5 の配置（<env>/ と <env>/identity/）
 // にだけ在り、各 root に、Pull Request で起動する workflow の plan の job が1つ以上、apply の job と lock の解除の job と
 // lock を残す job と drift の job がちょうど1つずつあることを検査します。数えるのは対象の job（assumesRole）
 // だけである。見た root の数を返し、0件なら errNoTarget にする。
@@ -3530,7 +3530,7 @@ func (w *rootWalk) visit(path string, d fs.DirEntry, err error) error {
 }
 
 // rootOf は、rootsDir の下のディレクトリ path が *.tf を持てば、その root の名前（<env> は <env>-workload、<env>/identity は
-// <env>-identity）を返します。ADR-0604 決定5 の配置の外なら空の名前とその違反を、*.tf を持たなければ空の名前だけを返す。
+// <env>-identity）を返します。ADR-0027 決定5 の配置の外なら空の名前とその違反を、*.tf を持たなければ空の名前だけを返す。
 func rootOf(rootsDir, path string) (string, []lintreport.Finding, error) {
 	tf, err := filepath.Glob(filepath.Join(path, "*.tf"))
 	if err != nil || len(tf) == 0 {
@@ -3548,7 +3548,7 @@ func rootOf(rootsDir, path string) (string, []lintreport.Finding, error) {
 		return parts[0] + identitySuffix, nil, nil
 	}
 	return "", []lintreport.Finding{{File: path, Line: 1,
-		Message: fmt.Sprintf("root %s が ADR-0604 決定5 の配置（<env>/ と <env>/identity/）の外にあります", filepath.ToSlash(rel))}}, nil
+		Message: fmt.Sprintf("root %s が ADR-0027 決定5 の配置（<env>/ と <env>/identity/）の外にあります", filepath.ToSlash(rel))}}, nil
 }
 
 // rootPathFindings は、root に、Pull Request で起動する workflow の plan の job が1つ以上、apply・lock の解除・lock を残す・
@@ -3571,10 +3571,10 @@ func rootPathFindings(rootsDir, root string, files []string, sources map[string]
 		findings = append(findings, lintreport.Finding{File: rootsDir, Line: 1, Message: fmt.Sprintf("root %s の lock を残す job が %d 件です（1件を期待）", root, n)})
 	}
 	if n := count(cientry.Reimport, false); n > 1 {
-		findings = append(findings, lintreport.Finding{File: rootsDir, Line: 1, Message: fmt.Sprintf("root %s の state の取り込み直しの job が %d 件です（多くとも1件。ADR-0602 決定13）", root, n)})
+		findings = append(findings, lintreport.Finding{File: rootsDir, Line: 1, Message: fmt.Sprintf("root %s の state の取り込み直しの job が %d 件です（多くとも1件。ADR-0025 決定13）", root, n)})
 	}
 	if n := count(cientry.Drift, false); n != 1 {
-		findings = append(findings, lintreport.Finding{File: rootsDir, Line: 1, Message: fmt.Sprintf("root %s の drift を検出する job が %d 件です（1件を期待。ADR-0601 決定12）", root, n)})
+		findings = append(findings, lintreport.Finding{File: rootsDir, Line: 1, Message: fmt.Sprintf("root %s の drift を検出する job が %d 件です（1件を期待。ADR-0024 決定12）", root, n)})
 	}
 	return findings
 }
@@ -3618,7 +3618,7 @@ const (
 	driftMarkIf = "needs.report.result == 'success' && needs.notify-drift.result == 'success' && needs.report.outputs.mark-state != ''"
 )
 
-// checkDrift は、drift の job を検査します（ADR-0601 決定12）。起動は schedule と入力の無い workflow_dispatch だけで、
+// checkDrift は、drift の job を検査します（ADR-0024 決定12）。起動は schedule と入力の無い workflow_dispatch だけで、
 // 資格情報の前に refuse-off-default の step を置き、plan の job と同じく拒否の確認を持ち、terraform を make ci-drift-* で
 // だけ走らせる。job の名前・待つ job・checkout する commit・if: は、報告の job が入口から job を引けて、検出と plan が
 // 同じ commit を見る形に限る。
@@ -3654,7 +3654,7 @@ func checkDrift(job workflow.Job, cred workflow.Line, w workflowInfo, finding fu
 
 // checkDriftTree は、drift の job が env の drift の木の job `drift-target-<env>` と検出の job `drift-infra-code-gate-<env>` を
 // needs に持ち、if: が両方の成功と昇格の済みを含み、drift の job と検出の job が drift の木の job の commit を checkout する
-// ことを検査します。検出と plan が別の commit を見ると、検出を経ていない木を資格情報で動かす（ADR-0601 決定9）。
+// ことを検査します。検出と plan が別の commit を見ると、検出を経ていない木を資格情報で動かす（ADR-0024 決定9）。
 func checkDriftTree(job workflow.Job, env, envRoot string, jobs []workflow.Job, finding func(int, string, ...any) lintreport.Finding) []lintreport.Finding {
 	var findings []lintreport.Finding
 	target, gateID := "drift-target-"+env, "drift-infra-code-gate-"+env
@@ -3765,7 +3765,7 @@ func checkDriftIsolation(records []groupRecord) []lintreport.Finding {
 }
 
 // checkDriftWiring は、drift の job を持つ workflow が、結果を issue と通知に残す job を持つことを検査します
-// （ADR-0601 の検証方法）。報告の job は drift の job が落ちても走り、drift の job の skip と空の result を失敗と読む。
+// （ADR-0024 の検証方法）。報告の job は drift の job が落ちても走り、drift の job の skip と空の result を失敗と読む。
 // 失敗の通知は報告の job が成功しなかったときにも送る。drift の job を持つかを返す。
 func checkDriftWiring(file, source string) (bool, []lintreport.Finding) {
 	split := workflow.SplitJobs(source)

@@ -1,6 +1,6 @@
 package layer
 
-# LY401（ADR-0102 決定16）と、その宣言 singletons の形（LY001）。
+# LY401（ADR-0003 決定16）と、その宣言 singletons の形（LY001）。
 
 ly401(name) := with_id(denies(fx(name)), "LY401")
 

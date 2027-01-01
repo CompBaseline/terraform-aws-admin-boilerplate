@@ -29,7 +29,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// agentTools は、エージェントが作業の中で直接呼ぶ道具（ADR-0501 決定33 の但し書き）。鍵は mise.toml の [tools] の鍵、
+// agentTools は、エージェントが作業の中で直接呼ぶ道具（ADR-0019 決定33 の但し書き）。鍵は mise.toml の [tools] の鍵、
 // 値はコマンドの名前。
 var agentTools = map[string]string{
 	"aqua:rtk-ai/rtk": "rtk",

@@ -88,7 +88,7 @@ run "role" {
   }
 }
 
-# us-east-1 の Topic を置かないアカウントでは、信頼と権限が provider の region の1組だけになる（ops-notification/ADR-0102 決定2）。
+# us-east-1 の Topic を置かないアカウントでは、信頼と権限が provider の region の1組だけになる（ops-notification/ADR-0003 決定2）。
 run "role_without_us_east_1" {
   command = plan
 

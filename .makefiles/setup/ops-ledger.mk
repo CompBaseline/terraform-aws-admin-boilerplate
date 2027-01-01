@@ -1,6 +1,6 @@
 ## ops-ledger の手順書（docs/setup/ops-ledger.md）と ops-migrate の手順書（docs/setup/ops-migrate.md）の、人が実行する確認と
-## 手順の実行（.makefiles/README.md の `setup/`、ADR-0702 決定26）。log-archive の記録の鍵と Bucket を読み取りだけで確かめ、
-## その値を ops の environment の secret に置く。scripts/aws/setup を起動するので、ホストで起動する（ADR-0504 決定1・3）。
+## 手順の実行（.makefiles/README.md の `setup/`、ADR-0031 決定26）。log-archive の記録の鍵と Bucket を読み取りだけで確かめ、
+## その値を ops の environment の secret に置く。scripts/aws/setup を起動するので、ホストで起動する（ADR-0022 決定1・3）。
 
 # 記録の Bucket を呼ぶ workload root。region はその provider の region で、retention_days はその module の字面から読む。
 SETUP_OPS_LEDGER_ROOT = env/log-archive
@@ -11,7 +11,7 @@ setup-ops-ledger-%: export SETUP_ENVIRONMENTS = $(call literal_value,ENVIRONMENT
 setup-ops-ledger-%: export SETUP_REPO = $(call literal_value,REPO)
 
 # $(1)=入口 $(2)=入口に足す引数
-# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define SETUP_OPS_LEDGER_RUN
 @set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); region=$$($(call TF_LOCAL,region "$(TF_BASE)/$(SETUP_OPS_LEDGER_ROOT)")); env $$unset_env AWS_PROFILE="$$SETUP_PROFILE" AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -region "$$region" $(2)
 endef

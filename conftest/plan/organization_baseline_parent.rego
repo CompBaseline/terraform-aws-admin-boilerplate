@@ -1,5 +1,5 @@
 # 既に在る組織への変更で、作る OU の親と、作るか移すメンバーアカウントの置き先と移動元が plan で決まり、変更前の組織の
-# 構成の policy がその完全な ARN への作成・移動を許すこと（deployment-identity/ADR-0201 決定4）。親と、その下の OU やそこへ置くアカウントは、
+# 構成の policy がその完全な ARN への作成・移動を許すこと（deployment-identity/ADR-0005 決定4）。親と、その下の OU やそこへ置くアカウントは、
 # 別の昇格で足す。組織を作る変更（段4 の手元の apply）は、変更前の state に組織が無いので見ない。
 package plan.organization_baseline_parent
 

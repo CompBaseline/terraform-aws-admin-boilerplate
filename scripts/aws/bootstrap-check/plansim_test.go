@@ -717,7 +717,7 @@ func Test_planPermissionGroups(t *testing.T) {
 		assert.Equal(t, planPermTotal, total)
 	})
 
-	keyPropertyHeading := "# 鍵の性質の条件で限った作成と設定（deployment-identity/ADR-0201 決定3・4）"
+	keyPropertyHeading := "# 鍵の性質の条件で限った作成と設定（deployment-identity/ADR-0005 決定3・4）"
 	keyPropertyGroup := func(t *testing.T, groups []planGroup) planGroup {
 		t.Helper()
 
@@ -785,8 +785,8 @@ func Test_planPermissionGroups(t *testing.T) {
 		fixed := fixedItems(t, groups, false)
 
 		assert.Equal(t, []string{
-			"# 統制の構成物と apply-identity の policy（deployment-identity/ADR-0201 決定3・5・7・22） | この区分の前提の managed policy が plan で付いていない（条件つきの " + strconv.Itoa(governanceGated) + " 行を確かめない）",
-			"# 委任管理者の指定（deployment-identity/ADR-0201 決定7・21、repository-wide/ADR-0209 決定4） | この区分の前提の managed policy が plan で付いていない（条件つきの " + strconv.Itoa(delegatedGated) + " 行を確かめない）",
+			"# 統制の構成物と apply-identity の policy（deployment-identity/ADR-0005 決定3・5・7・22） | この区分の前提の managed policy が plan で付いていない（条件つきの " + strconv.Itoa(governanceGated) + " 行を確かめない）",
+			"# 委任管理者の指定（deployment-identity/ADR-0005 決定7・21、repository-wide/ADR-0013 決定4） | この区分の前提の managed policy が plan で付いていない（条件つきの " + strconv.Itoa(delegatedGated) + " 行を確かめない）",
 		}, fixed)
 	})
 
@@ -800,7 +800,7 @@ func Test_planPermissionGroups(t *testing.T) {
 		got := fixedItems(t, planPermissionGroups(n, p, false, testKeyARN, "", unreadInstance, testOrg), true)
 
 		assert.Equal(t, []string{
-			"# IAM Identity Center の permission set と割当（deployment-identity/ADR-0201 決定3・4・5・7・21） | この区分の前提の managed policy が plan で付いていない（付けない構成。条件つきの " + strconv.Itoa(identityCenterGated) + " 行を確かめない）",
+			"# IAM Identity Center の permission set と割当（deployment-identity/ADR-0005 決定3・4・5・7・21） | この区分の前提の managed policy が plan で付いていない（付けない構成。条件つきの " + strconv.Itoa(identityCenterGated) + " 行を確かめない）",
 		}, got)
 	})
 
@@ -814,7 +814,7 @@ func Test_planPermissionGroups(t *testing.T) {
 		got := fixedItems(t, planPermissionGroups(n, p, true, testKeyARN, "", unreadInstance, testOrg), false)
 
 		assert.Equal(t, []string{
-			"# IAM Identity Center の permission set と割当（deployment-identity/ADR-0201 決定3・4・5・7・21） | apply-identity: plan の後に IAM Identity Center の permission set か割当が在るのに、IAM Identity Center の書き込みと読み取りの policy が付いていない",
+			"# IAM Identity Center の permission set と割当（deployment-identity/ADR-0005 決定3・4・5・7・21） | apply-identity: plan の後に IAM Identity Center の permission set か割当が在るのに、IAM Identity Center の書き込みと読み取りの policy が付いていない",
 		}, got)
 	})
 
@@ -837,7 +837,7 @@ func Test_planPermissionGroups(t *testing.T) {
 		}, fixed)
 	})
 
-	workloadHeadings := []string{"# workload の権限の policy と permissions boundary（deployment-identity/ADR-0201 決定5・13-17）", "# budgets と Cost Anomaly Detection（deployment-identity/ADR-0201 決定13）"}
+	workloadHeadings := []string{"# workload の権限の policy と permissions boundary（deployment-identity/ADR-0005 決定5・13-17）", "# budgets と Cost Anomaly Detection（deployment-identity/ADR-0005 決定13）"}
 
 	for name, apply := range map[string]rolePolicies{
 		"absent":         {docs: []string{"{}"}},
@@ -1385,7 +1385,7 @@ func Test_checkPlanPermissions(t *testing.T) {
 
 	governance4Changes := governance4PlanChanges
 	createKeyByDoc := createKeyByDocument
-	keyPropertySummary := "# 鍵の性質の条件で限った作成と設定（deployment-identity/ADR-0201 決定3・4）: ok "
+	keyPropertySummary := "# 鍵の性質の条件で限った作成と設定（deployment-identity/ADR-0005 決定3・4）: ok "
 	governance4Total := planPermTotal - keyPropertyRows + keyPropertyGated + 1
 
 	t.Run("governance-4 が plan で付き、その文書が対称暗号の鍵の作成を許せば、作成を限る2行と注記が ok", func(t *testing.T) {

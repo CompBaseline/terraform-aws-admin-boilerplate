@@ -30,7 +30,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// CI の plan と apply の入口の段（ci.mk の CI_PLAN と CI_APPLY）。段ごとに起動する道具は ADR-0702 決定3・24 に従い、
+// CI の plan と apply の入口の段（ci.mk の CI_PLAN と CI_APPLY）。段ごとに起動する道具は ADR-0031 決定3・24 に従い、
 // 下に並べる。段の間の値は state のファイル（所有者だけが読める）が運ぶ。
 //
 //	ci-prepare は aws だけを起動し、init の値・出力の Bucket・key を求め、全文の1行目を書く。
@@ -41,18 +41,18 @@ import (
 //	permissions と同じ表で simulate にかける。管理アカウントの identity root の plan の入口でだけ要る段で、要るかは
 //	ci-prepare が入口の値から決めて state に残す（permissionsRequired）。
 //	ci-bootstrap-close は道具を起動せず、identity root の plan を、管理アカウントの identity root の removed block と
-//	メンバーの identity root の import block に照らす（lib/bootstrapclose。ADR-0604 決定6）。identity root の plan の入口と
+//	メンバーの identity root の import block に照らす（lib/bootstrapclose。ADR-0027 決定6）。identity root の plan の入口と
 //	apply の入口で要る段で、要るかは ci-prepare が state に残す（closeRequired）。管理アカウントでは、強い role を拒む SCP が
 //	メンバーに付いたままであることも確かめる。
 //	ci-bootstrap-close-vpc は aws だけを起動し、メンバーの identity root の plan の入口で、その env を手放す removed block が
-//	在るとき、集合のすべてのリージョンの既定の VPC を読む（closevpc.go。ADR-0604 決定6）。
+//	在るとき、集合のすべてのリージョンの既定の VPC を読む（closevpc.go。ADR-0027 決定6）。
 //	ci-upload は aws だけを起動し、全文を出力の Bucket に置く。
 //	ci-finish は道具を起動せず、job summary と GITHUB_OUTPUT を書いて、state の判定で終わる。
 //
 // prepare と init が落ちれば、make はそこで止まる（全文はランナーの外に出さない）。それより後の段は make の `-` で
 // 続き、前の段の失敗を state で知って何もしない。upload は必ず走り、finish が最後に落とす。全文は公開される
 // ログに出さない。ログと job summary へは、終了コード・件数・key・SHA-256・版 ID と、許可の文法に当たる診断の行
-// （scripts/lib/publicdiag）だけを出す。aws CLI の stderr も文法に当たる欄だけを出す（ADR-0602 決定13）。
+// （scripts/lib/publicdiag）だけを出す。aws CLI の stderr も文法に当たる欄だけを出す（ADR-0025 決定13）。
 // plan と apply の段の失敗の種類（state の stage）は scripts/aws/apply-revert の revertKinds と skipKinds が読む。
 // drift の入口（CI_DRIFT）の段は cidrift.go が持ち、prepare・init・plan・upload はここの段を使う。
 
@@ -652,7 +652,7 @@ func failureKind(step string, code int, out []byte) string {
 	return step
 }
 
-// ciPlanStep は ci-plan です。lock の扱いは登録簿の種別が持つ。apply の入口の plan は lock を取る —— ADR-0604
+// ciPlanStep は ci-plan です。lock の扱いは登録簿の種別が持つ。apply の入口の plan は lock を取る —— ADR-0027
 // 決定8 の plan は plan の job の plan である。plan が失敗しても show を試し、判定は planSummary が持つ。
 func ciPlanStep(args []string, d deps, stdout io.Writer) (string, error) {
 	var retry bool
@@ -710,7 +710,7 @@ func ciRunPlan(s *ciState, d deps, stdout io.Writer) (string, error) {
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
-	// lock を取らない種別（plan の入口）は -lock=false で plan する（ADR-0604 決定8）。
+	// lock を取らない種別（plan の入口）は -lock=false で plan する（ADR-0027 決定8）。
 	step := stepCIPlanLock
 	if k, ok := cientry.Lookup(s.Mode); ok && k.Lock == cientry.LockSkip {
 		step = stepCIPlanNoLock
@@ -912,7 +912,7 @@ func ciRunPolicy(s ciState, d deps, stdout io.Writer, parent string, policy poli
 	_, runErr := toolrun.Exec(cmd)
 	entries, parseErr := policyresult.Parse(result.Bytes())
 	// conftest の stderr と違反の文は plan の値を含みうるので、全文へ置く。ログへは規則の ID と件数、stderr の行数だけを
-	// 出す（ADR-0602 決定13）。
+	// 出す（ADR-0025 決定13）。
 	if err := appendHidden(s, conftestErr.String()+policyMessages(entries)); err != nil {
 		return err
 	}
@@ -962,7 +962,7 @@ func ciRunPolicy(s ciState, d deps, stdout io.Writer, parent string, policy poli
 		}
 	}
 	// 評価が0件・件数の食い違いなど、違反のほかの理由で落ちた名前空間が1つでもあれば、Policy を評価できなかった
-	// ことになる（ADR-0702 決定13）。ほかの名前空間に違反があっても評価できなかった側を優先し、違反だけのときに
+	// ことになる（ADR-0031 決定13）。ほかの名前空間に違反があっても評価できなかった側を優先し、違反だけのときに
 	// 限って判定（errCIPolicy）にする。
 	if len(unestablished) > 0 {
 		return xerrors.Wrapf(errors.Join(unestablished...), "Policy を評価できません（%s）", strings.Join(failed, " "))
@@ -1071,7 +1071,7 @@ var deferredLine = regexp.MustCompile(`(?m)^# 作る組織の資源の ARN の�
 // 写し、bootstrap-check を project と region の operand で
 // 1回だけ起動します。bootstrap-check の出力は、12桁の数字を伏せてから stdout と stderr へ
 // 出します（bootstrap-check も伏せる。二重の守り）。bootstrap-check が書いた aws の error の文は全文へ足し、ログには
-// 在ることだけを出します（ADR-0602 決定13）。起動できない・シグナルで終わったときは評価できなかったとし、その文を
+// 在ることだけを出します（ADR-0025 決定13）。起動できない・シグナルで終わったときは評価できなかったとし、その文を
 // 全文へ足せないときは、一致なら評価できなかった、不一致ならその判定に足します。
 func ciRunPermissions(s ciState, d deps, stdout io.Writer, parent, decl string) error {
 	if s.Promotion && s.PullRequestPlan {
@@ -1140,7 +1140,7 @@ func maskDigits(s string) string {
 	return twelveDigits.ReplaceAllString(s, "<account>")
 }
 
-// closeRequired は、入口が立ち上げを閉じる順序の段（ADR-0604 決定6）を要ること。identity root の plan の入口と apply の
+// closeRequired は、入口が立ち上げを閉じる順序の段（ADR-0027 決定6）を要ること。identity root の plan の入口と apply の
 // 入口で要る。apply の入口は、当てる直前の plan を判定する —— Pull Request の plan の後の state の変化を見る場所である。
 // management が空なら
 // 要らない —— apply の入口では、ciPrepareState が root の宣言を読めずに先に落ちる。
@@ -1346,7 +1346,7 @@ func ciCloseManagement(fsys fs.FS, root string, targets []bootstrapclose.Target)
 	return bootstrapclose.CheckManagement(targets, checks, entries, branches)
 }
 
-// ciApplyStep は ci-apply です。Policy を通った plan だけを apply し（ADR-0601 決定6、ADR-0604 決定11）、limit を
+// ciApplyStep は ci-apply です。Policy を通った plan だけを apply し（ADR-0024 決定6、ADR-0027 決定11）、limit を
 // 過ぎれば SIGINT を送って打ち切る。SIGINT を受けた terraform は state を書いて lock を外してから止まる。
 func ciApplyStep(args []string, d deps, stdout io.Writer) (string, error) {
 	var limit time.Duration
@@ -1421,7 +1421,7 @@ func applyGate(s *ciState, d deps, statePath string, limit time.Duration, retry 
 	if !retry && s.retryInProgress() {
 		return limit, "", s.refuseRetry(statePath, "やり直しの state に、やり直しでない apply を当てません", nil)
 	}
-	// 立ち上げを閉じる順序の段を要る入口は、その判定を通った plan だけを当てる（ADR-0604 決定6）。
+	// 立ち上げを閉じる順序の段を要る入口は、その判定を通った plan だけを当てる（ADR-0027 決定6）。
 	if s.Stage != "" || !slices.Contains(s.Done, stagePolicy) || (s.Close && !slices.Contains(s.Done, stageClose)) {
 		return limit, "前の段が終わっていないので apply しません", nil
 	}

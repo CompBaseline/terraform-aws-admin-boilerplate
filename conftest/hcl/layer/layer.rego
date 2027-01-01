@@ -1,4 +1,4 @@
-# 層の規則の検査（ADR-0102 決定14・16・17・18、ADR-0301 決定21 と、その検証方法）。
+# 層の規則の検査（ADR-0003 決定14・16・17・18、ADR-0015 決定21 と、その検証方法）。
 #
 # 入力は HCL のソースから作る JSON で、その形を読むのは lib.hcl_input だけである。
 # 形が崩れているか独立の数と食い違えば LY004 だけで落とし、それを読む規則は評価しない（hcl.doc が undefined）。
@@ -95,7 +95,7 @@ well_formed_reasons(x) if {
 	}
 }
 
-# Policy Test は、保護の対象の型の分をここから導く（ADR-0402 決定17）。
+# Policy Test は、保護の対象の型の分をここから導く（ADR-0018 決定17）。
 well_formed_unrelated(x) if {
 	is_object(x)
 	every t, args in x {
@@ -117,8 +117,8 @@ unrelated_deprecated := object.get(decl, "unrelated_deprecated_arguments", null)
 inline_owned := object.get(decl, "inline_owned", null)
 
 # inline_owned_modules は、親の型・引数ごとに、その引数で設定の集合全体を排他に持つ module のディレクトリと、理由（reason）と、
-# plan の上のその親の address（addresses。index key を除いた形）。ADR-0102 決定18 の但し書きを module で限る形で、inline_owned
-# と違い、宣言した module の外の同じ型には効かない。plan の検査は addresses をここから読む（ADR-0402 決定17）。無ければ空。
+# plan の上のその親の address（addresses。index key を除いた形）。ADR-0003 決定18 の但し書きを module で限る形で、inline_owned
+# と違い、宣言した module の外の同じ型には効かない。plan の検査は addresses をここから読む（ADR-0018 決定17）。無ければ空。
 inline_owned_modules := object.get(decl, "inline_owned_modules", {})
 
 well_formed_module_owned(x) if {
@@ -258,7 +258,7 @@ deny contains msg if {
 	msg := sprintf("LY310 [当たらない排他の module の宣言] inline_owned_modules.%s.%s の %s の address %s が、%s を書く %s.%s を指していません → address を直す", [t, arg, d, a, arg, t, name])
 }
 
-# 当たらない宣言は、消えた module への例外として残り続ける（ADR-0702 決定18）。
+# 当たらない宣言は、消えた module への例外として残り続ける（ADR-0031 決定18）。
 deny contains msg if {
 	some [t, arg, d] in module_owned_triples
 	count({c | some c in resources; type_of(c) == t; hcl.dir(c.path) == d; written_arg(c, arg)}) == 0
@@ -300,7 +300,7 @@ non_empty_string(s) if {
 	s != ""
 }
 
-# singletons は、アカウントかリージョンに1つしか置けない型から、それを持つユースケースの名前の配列へ（ADR-0102 決定16）。
+# singletons は、アカウントかリージョンに1つしか置けない型から、それを持つユースケースの名前の配列へ（ADR-0003 決定16）。
 well_formed_owners(owners) if {
 	is_array(owners)
 	count(owners) > 0
@@ -380,20 +380,20 @@ in_usecase(path) if layer(hcl.dir(path)) == "usecase"
 deny contains msg if {
 	some b in hcl.tf_blocks(hcl.doc, "resource")
 	in_usecase(b.file)
-	msg := sprintf("LY101 [usecase の resource] %s が resource %s.%s を持ちます（ADR-0102 決定14）→ module に置き、usecase は module を合成する", [b.file, b.labels[0], b.labels[1]])
+	msg := sprintf("LY101 [usecase の resource] %s が resource %s.%s を持ちます（ADR-0003 決定14）→ module に置き、usecase は module を合成する", [b.file, b.labels[0], b.labels[1]])
 }
 
 deny contains msg if {
 	some b in hcl.tf_blocks(hcl.doc, "provider")
 	in_usecase(b.file)
-	msg := sprintf("LY102 [usecase の provider] %s が provider %s を持ちます（ADR-0102 決定14）→ provider は env の root に置く", [b.file, b.labels[0]])
+	msg := sprintf("LY102 [usecase の provider] %s が provider %s を持ちます（ADR-0003 決定14）→ provider は env の root に置く", [b.file, b.labels[0]])
 }
 
 deny contains msg if {
 	some p in hcl.tf_paths(hcl.doc)
 	in_usecase(p)
 	some kind in hcl.root_only_kinds(hcl.doc, p)
-	msg := sprintf("LY103 [root 専用の block] %s が %s を持ちます。usecase は env から呼ばれる子 module です（ADR-0102 決定14）→ env の root に置く", [p, kind])
+	msg := sprintf("LY103 [root 専用の block] %s が %s を持ちます。usecase は env から呼ばれる子 module です（ADR-0003 決定14）→ env の root に置く", [p, kind])
 }
 
 # --- 検査(2): module の source が指す先（決定17） ---
@@ -407,20 +407,20 @@ target(c) := hcl.module_target(c.dir, c.source)
 deny contains msg if {
 	some c in calls
 	not relative(c.source)
-	msg := sprintf("LY201 [相対パスでない source] %s の module.%s の source がリポジトリ内の相対パス（./ か ../ で始まるリテラル）ではありません（ADR-0102 決定17、ADR-0205 決定3）", [c.path, c.name])
+	msg := sprintf("LY201 [相対パスでない source] %s の module.%s の source がリポジトリ内の相対パス（./ か ../ で始まるリテラル）ではありません（ADR-0003 決定17、ADR-0009 決定3）", [c.path, c.name])
 }
 
 deny contains msg if {
 	some c in calls
 	relative(c.source)
 	not target(c)
-	msg := sprintf("LY202 [root の外] %s の module.%s の source %s が走査の root の外を指します（ADR-0102 決定17）", [c.path, c.name, c.source])
+	msg := sprintf("LY202 [root の外] %s の module.%s の source %s が走査の root の外を指します（ADR-0003 決定17）", [c.path, c.name, c.source])
 }
 
 deny contains msg if {
 	some c in calls
 	not layer(c.dir)
-	msg := sprintf("LY205 [層が決まらない] %s は module を呼びますが、どの層の置き場（ADR-0102 決定12）にもありません", [c.path])
+	msg := sprintf("LY205 [層が決まらない] %s は module を呼びますが、どの層の置き場（ADR-0003 決定12）にもありません", [c.path])
 }
 
 deny contains msg if {
@@ -428,7 +428,7 @@ deny contains msg if {
 	t := target(c)
 	layer(c.dir)
 	not allowed(c.dir, t)
-	msg := sprintf("LY203 [層が許さない先] %s（%s）の module.%s が %s を指します（ADR-0102 決定17）", [c.path, layer(c.dir), c.name, t])
+	msg := sprintf("LY203 [層が許さない先] %s（%s）の module.%s が %s を指します（ADR-0003 決定17）", [c.path, layer(c.dir), c.name, t])
 }
 
 allowed(d, t) if {
@@ -464,7 +464,7 @@ module_graph := {d: {t | some c in calls; c.dir == d; t := target(c); t in dirs}
 deny contains msg if {
 	some d in dirs
 	d in graph.reachable(module_graph, module_graph[d])
-	msg := sprintf("LY206 [循環] %s の module の呼び出しが自分に戻ります（ADR-0102 決定17）", [d])
+	msg := sprintf("LY206 [循環] %s の module の呼び出しが自分に戻ります（ADR-0003 決定17）", [d])
 }
 
 # --- 検査(3): attachment 型の親が同じ module に在ること（決定18） ---
@@ -571,7 +571,7 @@ deny contains msg if {
 	ls := leaves(c, at.refs)
 	bad := {l | some l in ls; not allowed_leaf(c, types, l)}
 	not_same_module(ls, bad)
-	msg := sprintf("LY301 [親の同居] %s の %s の %s が、同じ module の親（%s）だけを参照していません: %s（ADR-0102 決定18）→ 親の resource と同じ module に置き、親を参照する", [c.path, address(c), arg, concat(", ", types), describe(ls, bad)])
+	msg := sprintf("LY301 [親の同居] %s の %s の %s が、同じ module の親（%s）だけを参照していません: %s（ADR-0003 決定18）→ 親の resource と同じ module に置き、親を参照する", [c.path, address(c), arg, concat(", ", types), describe(ls, bad)])
 }
 
 not_same_module(ls, _) if count(ls) == 0
@@ -613,7 +613,7 @@ deny contains msg if {
 	not module_owned(c, t, arg)
 	written_arg(c, arg)
 	ats := sort({at | some [t3, arg3, at] in parent_argument_decl; t3 == t; arg3 == arg})
-	msg := sprintf("LY304 [親の inline の引数] %s の %s が %s を書いています。同じ設定を attachment 型（%s）が書くので、値を問わず書きません（ADR-0102 決定18）→ attachment 型の resource で書く", [c.path, address(c), arg, concat(", ", ats)])
+	msg := sprintf("LY304 [親の inline の引数] %s の %s が %s を書いています。同じ設定を attachment 型（%s）が書くので、値を問わず書きません（ADR-0003 決定18）→ attachment 型の resource で書く", [c.path, address(c), arg, concat(", ", ats)])
 }
 
 deny contains msg if {
@@ -630,7 +630,7 @@ deny contains msg if {
 	some l in leaves(c, at.refs)
 	startswith(l, concat("", [t, "."]))
 	allowed_leaf(c, types, l)
-	msg := sprintf("LY307 [排他の引数の親への attachment] %s の %s が、%s を排他に持つと宣言した親 %s を指しています（ADR-0102 決定18）→ 親の %s で書く", [c.path, address(c), arg, l, arg])
+	msg := sprintf("LY307 [排他の引数の親への attachment] %s の %s が、%s を排他に持つと宣言した親 %s を指しています（ADR-0003 決定18）→ 親の %s で書く", [c.path, address(c), arg, l, arg])
 }
 
 # module で限って排他に持つ引数の親へは、同じ module の attachment 型を置かない（attachment は親と同じ module に置く。決定18）。
@@ -648,7 +648,7 @@ deny contains msg if {
 	some l in leaves(c, at.refs)
 	startswith(l, concat("", [t, "."]))
 	allowed_leaf(c, types, l)
-	msg := sprintf("LY307 [排他の引数の親への attachment] %s の %s が、%s を module %s で排他に持つと宣言した親 %s を指しています（ADR-0102 決定18）→ 親の %s で書く", [c.path, address(c), arg, hcl.dir(c.path), l, arg])
+	msg := sprintf("LY307 [排他の引数の親への attachment] %s の %s が、%s を module %s で排他に持つと宣言した親 %s を指しています（ADR-0003 決定18）→ 親の %s で書く", [c.path, address(c), arg, hcl.dir(c.path), l, arg])
 }
 
 # --- 決定18 の文書全体の attachment の重複（LY305・LY308） ---
@@ -817,17 +817,17 @@ undecided_pair(c1, c2, l) if {
 deny contains msg if {
 	some [c1, c2, l] in whole_document_pair
 	equal_pair(c1, c2, l)
-	msg := sprintf("LY305 [文書全体の重複] %s の %s と %s が、同じ親 %s の文書全体を書きます（ADR-0102 決定18）→ 1つの resource にまとめる", [c1.path, address(c1), address(c2), l])
+	msg := sprintf("LY305 [文書全体の重複] %s の %s と %s が、同じ親 %s の文書全体を書きます（ADR-0003 決定18）→ 1つの resource にまとめる", [c1.path, address(c1), address(c2), l])
 }
 
 deny contains msg if {
 	some [c1, c2, l] in whole_document_pair
 	not equal_pair(c1, c2, l)
 	undecided_pair(c1, c2, l)
-	msg := sprintf("LY308 [判定できない文書全体の重複] %s の %s と %s が、同じ親 %s を指し、同じ instance かを参照から判定できません（ADR-0102 決定18）→ 1つの resource にまとめるか、別々の instance をリテラルの添字で指す", [c1.path, address(c1), address(c2), l])
+	msg := sprintf("LY308 [判定できない文書全体の重複] %s の %s と %s が、同じ親 %s を指し、同じ instance かを参照から判定できません（ADR-0003 決定18）→ 1つの resource にまとめるか、別々の instance をリテラルの添字で指す", [c1.path, address(c1), address(c2), l])
 }
 
-# --- ADR-0301 決定21: role への managed policy の付与が policy を参照すること（LY309） ---
+# --- ADR-0015 決定21: role への managed policy の付与が policy を参照すること（LY309） ---
 
 policy_attachment_type := "aws_iam_role_policy_attachment"
 
@@ -1095,14 +1095,14 @@ deny contains msg if {
 	type_of(c) == policy_attachment_type
 	some at in resource_attrs(c, "policy_arn")
 	v := policy_violation(c, at)
-	msg := sprintf("LY309 [policy の参照] %s の %s の policy_arn が、同じ module の aws_iam_policy の参照と AWS managed policy の ARN だけに決まりません: %s（ADR-0301 決定21）→ 同じ module に aws_iam_policy を置いて参照するか、AWS managed policy の ARN をリテラルか partition だけ data.aws_partition から組むテンプレートで書く%s", [c.path, address(c), v, policy_hint(c, at, v)])
+	msg := sprintf("LY309 [policy の参照] %s の %s の policy_arn が、同じ module の aws_iam_policy の参照と AWS managed policy の ARN だけに決まりません: %s（ADR-0015 決定21）→ 同じ module に aws_iam_policy を置いて参照するか、AWS managed policy の ARN をリテラルか partition だけ data.aws_partition から組むテンプレートで書く%s", [c.path, address(c), v, policy_hint(c, at, v)])
 }
 
 deny contains msg if {
 	some c in resources
 	type_of(c) == policy_attachment_type
 	count(resource_attrs(c, "policy_arn")) == 0
-	msg := sprintf("LY309 [policy の参照] %s の %s が policy_arn を書いていません（ADR-0301 決定21）→ policy_arn に、同じ module の aws_iam_policy の参照か AWS managed policy の ARN を書く", [c.path, address(c)])
+	msg := sprintf("LY309 [policy の参照] %s の %s が policy_arn を書いていません（ADR-0015 決定21）→ policy_arn に、同じ module の aws_iam_policy の参照か AWS managed policy の ARN を書く", [c.path, address(c)])
 }
 
 # --- 決定18 の分類の網羅: Provider の schema との突き合わせ（LY306） ---
@@ -1164,7 +1164,7 @@ deny contains msg if {
 	some t in declared_parent_types
 	some arg in schema[t].deprecated
 	not arg in classified_args(t)
-	msg := sprintf("LY306 [分類されていない非推奨の引数] 親の型 %s の非推奨の引数 %s が、どの attachment 型の parent_arguments にも unrelated_deprecated_arguments にもありません（ADR-0102 決定18）→ 同じ設定を書く attachment 型の parent_arguments か、理由とともに unrelated_deprecated_arguments に置く", [t, arg])
+	msg := sprintf("LY306 [分類されていない非推奨の引数] 親の型 %s の非推奨の引数 %s が、どの attachment 型の parent_arguments にも unrelated_deprecated_arguments にもありません（ADR-0003 決定18）→ 同じ設定を書く attachment 型の parent_arguments か、理由とともに unrelated_deprecated_arguments に置く", [t, arg])
 }
 
 declared_args := parent_argument_pairs | {[t, arg] | some t, args in unrelated_deprecated; some arg, _ in args} | owned_pairs
@@ -1246,10 +1246,10 @@ deny contains msg if {
 	owners := singletons[type_of(c)]
 	well_formed_owners(owners)
 	not owned_by(c.path, owners)
-	msg := sprintf("LY401 [単一の型の持ち主] %s の %s は、アカウントかリージョンに1つしか置けない型で、持ち主のユースケース（%s）の外で宣言されています。後から apply した側が黙って上書きします（ADR-0102 決定16）→ 持ち主のユースケースに置き、ほかのユースケースは識別子を受け取る", [c.path, address(c), concat(", ", owners)])
+	msg := sprintf("LY401 [単一の型の持ち主] %s の %s は、アカウントかリージョンに1つしか置けない型で、持ち主のユースケース（%s）の外で宣言されています。後から apply した側が黙って上書きします（ADR-0003 決定16）→ 持ち主のユースケースに置き、ほかのユースケースは識別子を受け取る", [c.path, address(c), concat(", ", owners)])
 }
 
-# --- Terraform 本体の下限（ADR-0205 決定8、ADR-0502 決定2。LY501〜LY504） ---
+# --- Terraform 本体の下限（ADR-0009 決定8、ADR-0020 決定2。LY501〜LY504） ---
 
 # 読める required_version は、`>= x.y.z` だけか、`>= x.y.z, < a.b.c` の文字列。下限の項を2つ持つ形や、ほかの演算子は
 # 読まない（どれが実効の下限かを決めない）。
@@ -1298,19 +1298,19 @@ deny contains msg if {
 	p := bound_of(c.dir)
 	q := bound_of(t)
 	semver.compare(q, p) > 0
-	msg := sprintf("LY501 [下限の逆転] %s の required_version の下限 %s が、呼ぶ module.%s（%s）の下限 %s を下回ります。Terraform は呼ぶ module の required_version も満たすことを求めます（ADR-0205 決定8）→ 呼び手の下限を %s 以上にする", [c.dir, p, c.name, t, q, q])
+	msg := sprintf("LY501 [下限の逆転] %s の required_version の下限 %s が、呼ぶ module.%s（%s）の下限 %s を下回ります。Terraform は呼ぶ module の required_version も満たすことを求めます（ADR-0009 決定8）→ 呼び手の下限を %s 以上にする", [c.dir, p, c.name, t, q, q])
 }
 
 deny contains msg if {
 	some [d, e, _, _] in version_decls
 	not lower_bound(e)
-	msg := sprintf("LY502 [下限を読めない] %s の required_version を `>= x.y.z` か `>= x.y.z, < a.b.c` の文字列として読めません（ADR-0205 決定8）→ `>= x.y.z, < 2.0.0` の形で書く", [d])
+	msg := sprintf("LY502 [下限を読めない] %s の required_version を `>= x.y.z` か `>= x.y.z, < a.b.c` の文字列として読めません（ADR-0009 決定8）→ `>= x.y.z, < 2.0.0` の形で書く", [d])
 }
 
 deny contains msg if {
 	some d in version_dirs
 	decl_count(d) > 1
-	msg := sprintf("LY502 [下限を読めない] %s が required_version を2つ以上宣言しています（ADR-0205 決定8）→ 1つにする", [d])
+	msg := sprintf("LY502 [下限を読めない] %s が required_version を2つ以上宣言しています（ADR-0009 決定8）→ 1つにする", [d])
 }
 
 deny contains msg if {
@@ -1318,7 +1318,7 @@ deny contains msg if {
 	some d in call_ends(c)
 	d in dirs
 	not d in version_dirs
-	msg := sprintf("LY502 [下限を読めない] %s は module の呼び出し（%s の module.%s）に関わりますが、required_version を宣言していません（ADR-0205 決定8）→ versions.tf に宣言する", [d, c.dir, c.name])
+	msg := sprintf("LY502 [下限を読めない] %s は module の呼び出し（%s の module.%s）に関わりますが、required_version を宣言していません（ADR-0009 決定8）→ versions.tf に宣言する", [d, c.dir, c.name])
 }
 
 default terraform_pin := null
@@ -1337,10 +1337,10 @@ deny contains msg if {
 deny contains msg if {
 	some [d, e, _, _] in version_decls
 	lower_bound(e) == terraform_pin
-	msg := sprintf("LY503 [pin と同じ下限] %s の required_version の下限 %s が、mise.toml の Terraform の pin と同じです。CLI を上げるたびに下限が上がる構造になります（ADR-0502 決定2）→ 下限は使う機能から導く", [d, terraform_pin])
+	msg := sprintf("LY503 [pin と同じ下限] %s の required_version の下限 %s が、mise.toml の Terraform の pin と同じです。CLI を上げるたびに下限が上がる構造になります（ADR-0020 決定2）→ 下限は使う機能から導く", [d, terraform_pin])
 }
 
-# --- 発火側が所有する属性（ADR-0601 決定20 と、その検証方法の Static Analysis） ---
+# --- 発火側が所有する属性（ADR-0024 決定20 と、その検証方法の Static Analysis） ---
 # 一覧は ADR の表を tf-local owned-attrs が読んで data.owned_attributes に渡す。ここは一覧を持たない。
 
 well_formed_fired(x) if {
@@ -1365,7 +1365,7 @@ fired_pairs := {[p.type, p.attribute] | some p in data.owned_attributes} if fire
 
 deny contains msg if {
 	not fired_list_ok
-	msg := "LY311 [一覧の形] data.owned_attributes が、type と attribute（空でない文字列。attribute は all でない）だけを持つ項目の空でない配列ではありません → make layer-check から起動し、tf-local owned-attrs が ADR-0601 決定20 の表を読めることを確かめる"
+	msg := "LY311 [一覧の形] data.owned_attributes が、type と attribute（空でない文字列。attribute は all でない）だけを持つ項目の空でない配列ではありません → make layer-check から起動し、tf-local owned-attrs が ADR-0024 決定20 の表を読めることを確かめる"
 }
 
 # ignore_changes は、最上位の resource の直下の lifecycle の ignore_changes 属性を返す。
@@ -1398,7 +1398,7 @@ deny contains msg if {
 	ic.expr.kind == "traversal"
 	ic.expr.root == "all"
 	count(ic.expr.steps) == 0
-	msg := sprintf("LY312 [ignore_changes の外れ] %s の resource %s の lifecycle.ignore_changes が all です（ADR-0601 決定20 は all を用いない）→ 一覧の属性だけを並べる", [ic.file, ic.address])
+	msg := sprintf("LY312 [ignore_changes の外れ] %s の resource %s の lifecycle.ignore_changes が all です（ADR-0024 決定20 は all を用いない）→ 一覧の属性だけを並べる", [ic.file, ic.address])
 }
 
 deny contains msg if {
@@ -1414,7 +1414,7 @@ deny contains msg if {
 	not ignore_changes_ok(ic)
 	not all_keyword(ic.expr)
 	not empty_literal(ic.expr)
-	msg := sprintf("LY312 [ignore_changes の外れ] %s の resource %s の lifecycle.ignore_changes に、ADR-0601 決定20 の一覧の外のもの（一覧に無い属性、引用符の文字列、属性の一部の指定、式）があります。許すのは %s の一覧の属性名だけです → 一覧に足すなら ADR-0601 を改める", [ic.file, ic.address, ic.type])
+	msg := sprintf("LY312 [ignore_changes の外れ] %s の resource %s の lifecycle.ignore_changes に、ADR-0024 決定20 の一覧の外のもの（一覧に無い属性、引用符の文字列、属性の一部の指定、式）があります。許すのは %s の一覧の属性名だけです → 一覧に足すなら ADR-0024 を改める", [ic.file, ic.address, ic.type])
 }
 
 empty_literal(e) if {
@@ -1428,7 +1428,7 @@ all_keyword(e) if {
 	count(e.steps) == 0
 }
 
-# --- project の token の語（repository-wide/ADR-0210 決定5。LY601） ---
+# --- project の token の語（repository-wide/ADR-0014 決定5。LY601） ---
 
 project_token_source := "modules/project-token"
 
@@ -1479,10 +1479,10 @@ deny contains msg if {
 	b.labels == ["project"]
 	layer(hcl.dir(b.file)) == "usecase"
 	not cloud_word_validation(b)
-	msg := sprintf("LY601 [project の token の語] %s の variable \"project\" が、同じディレクトリから呼ぶ %s の cloud_words の各語を含まないことを alltrue で確かめる validation を持ちません（ADR-0210 決定5）→ module を呼び、condition を alltrue([for w in module.<名前>.cloud_words : contains([false], strcontains(var.project, w))]) にする", [b.file, project_token_source])
+	msg := sprintf("LY601 [project の token の語] %s の variable \"project\" が、同じディレクトリから呼ぶ %s の cloud_words の各語を含まないことを alltrue で確かめる validation を持ちません（ADR-0014 決定5）→ module を呼び、condition を alltrue([for w in module.<名前>.cloud_words : contains([false], strcontains(var.project, w))]) にする", [b.file, project_token_source])
 }
 
-# --- HCL の入力（hcl-input の出力。ADR-0501 決定5） ---
+# --- HCL の入力（hcl-input の出力。ADR-0019 決定5） ---
 
 deny contains msg if {
 	some e in hcl.input_errors

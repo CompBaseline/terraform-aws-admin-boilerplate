@@ -1,4 +1,4 @@
-# scripts/workflow/oidc-job-lint/pages.go が .github/workflows/portal.yaml に求める全体の形（ADR-0704）。起動しない。
+# scripts/workflow/oidc-job-lint/pages.go が .github/workflows/portal.yaml に求める全体の形（ADR-0033）。起動しない。
 name: Architecture Portal
 on:
   workflow_dispatch:

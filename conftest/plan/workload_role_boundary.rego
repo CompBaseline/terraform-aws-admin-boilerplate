@@ -1,5 +1,5 @@
 # workload root の usecase が作る IAM の role が、その usecase の permissions boundary を持つこと（deployment-identity/
-# ADR-0201 決定14・15）。boundary は identity root の plan に在り、workload root の plan とは env が違いうるので、ARN の
+# ADR-0005 決定14・15）。boundary は identity root の plan に在り、workload root の plan とは env が違いうるので、ARN の
 # 形（<name_prefix>-ci-boundary-<usecase>）と、role の名前とアカウントとの一致で見る。role の存在は、module ごとに宣言した
 # root（その module を呼ぶ root）の入力のファイルにだけ求める。
 package plan.workload_role_boundary
@@ -81,5 +81,5 @@ deny contains msg if {
 deny contains msg if {
 	some r in roles
 	not bounded(r)
-	msg := sprintf("[PLAN-WRB-01] %s: %s の permissions_boundary %v が、同じアカウントの <name_prefix>-ci-boundary-%s ではないか、role の名前が <name_prefix>-%s で始まりません（deployment-identity/ADR-0201 決定14・15）", [r.path, r.rc.address, object.get(r.rc.change.after, "permissions_boundary", null), r.decl.usecase, r.decl.iam_prefix])
+	msg := sprintf("[PLAN-WRB-01] %s: %s の permissions_boundary %v が、同じアカウントの <name_prefix>-ci-boundary-%s ではないか、role の名前が <name_prefix>-%s で始まりません（deployment-identity/ADR-0005 決定14・15）", [r.path, r.rc.address, object.get(r.rc.change.after, "permissions_boundary", null), r.decl.usecase, r.decl.iam_prefix])
 }

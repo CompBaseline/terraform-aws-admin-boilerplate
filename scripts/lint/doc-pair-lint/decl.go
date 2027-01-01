@@ -280,7 +280,7 @@ func stripComment(l string) string {
 	return l
 }
 
-// countTables は、表の見出しを行の字面で数え、parseDecl が読んだ表の数と突き合わせます（ADR-0702 決定15）。
+// countTables は、表の見出しを行の字面で数え、parseDecl が読んだ表の数と突き合わせます（ADR-0031 決定15）。
 func countTables(content string, d decl) error {
 	counts := map[string]int{}
 	for _, m := range countRe.FindAllStringSubmatch(content, -1) {

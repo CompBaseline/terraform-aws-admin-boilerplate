@@ -190,7 +190,7 @@ run "names_follow_inputs" {
   }
 }
 
-# 改名の間は、同じ ID の新旧2つの名前の sub を並べ、ほかの条件は変えない（deployment-identity/ADR-0101 決定8）。
+# 改名の間は、同じ ID の新旧2つの名前の sub を並べ、ほかの条件は変えない（deployment-identity/ADR-0004 決定8）。
 run "trust_with_previous_repository" {
   command = apply
 

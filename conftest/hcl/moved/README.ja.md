@@ -2,9 +2,9 @@
 
 # 内部の resource address の変更の移行手段
 
-[ADR-0202](../../../docs/adr/0202-internal-topology-as-implementation-detail.md) 決定6（内部の resource address の変更は、
+[ADR-0006](../../../docs/adr/0006-internal-topology-as-implementation-detail.md) 決定6（内部の resource address の変更は、
 `moved` block 等の移行手段を同じ変更で提供する）を、HCL のソースで検査する（同 ADR の検証方法の Static Analysis。
-[ADR-0501](../../../docs/adr/0501-development-tooling-composition.md) 決定5 がソースの構造の規約として Conftest に割り当てる）。
+[ADR-0019](../../../docs/adr/0019-development-tooling-composition.md) 決定5 がソースの構造の規約として Conftest に割り当てる）。
 何を求めるかは ADR が持ち、ここには再掲しない。
 
 起動は `make moved-check` で、CI では `terraform-gates.yaml` の `tf-lint`（線への Pull Request・線への push・手動の検証で

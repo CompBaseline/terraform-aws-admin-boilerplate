@@ -1,4 +1,4 @@
-## 層の規則の検査（ADR-0102 決定14・17・18。ADR-0501 決定5 がソースの構造の規約として Conftest に割り当てるもの）
+## 層の規則の検査（ADR-0003 決定14・17・18。ADR-0019 決定5 がソースの構造の規約として Conftest に割り当てるもの）
 ##
 ## 判定は conftest/hcl/layer/ の Rego が持つ（規則は conftest/hcl/layer/README.md）。
 ## ここが持つのは、道具を起動する順だけである。前の段が落ちれば、make はそこで止まり Conftest を起動しない。
@@ -41,7 +41,7 @@ layer-schema: layer-inputs
 	@$(call RUN_SCRIPT_HOST,terraform/provider-schema,fetch -dir "$(LY_SCHEMA_DIR)")
 	@$(call RUN_SCRIPT,terraform/provider-schema,merge -provider $(LY_AWS_PROVIDER) -dir "$(LY_SCHEMA_DIR)" -out $(LY_OUT)/schema.json)
 
-.PHONY: layer-owned ## 層の検査に渡す ADR-0601 決定20 の一覧（ignore_changes に置ける組）を、ADR の表から作る
+.PHONY: layer-owned ## 層の検査に渡す ADR-0024 決定20 の一覧（ignore_changes に置ける組）を、ADR の表から作る
 layer-owned:
 	@mkdir -p $(LY_OUT)
 	@$(call RUN_SCRIPT,aws/tf-local,owned-attrs) > $(LY_OUT)/owned.json

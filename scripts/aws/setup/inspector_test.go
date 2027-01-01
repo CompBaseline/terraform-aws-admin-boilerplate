@@ -95,7 +95,7 @@ func Test_readInspectorShape(t *testing.T) {
 		assert.Equal(t, inspectorShape{env: "security", regions: map[string][]string{"aws": {"ap-northeast-1", "us-east-1"}}}, got)
 	})
 
-	// 実際の organization-baseline は、指定を使うリージョン（provider のリージョンと us-east-1）に置く（repository-wide/ADR-0209）。
+	// 実際の organization-baseline は、指定を使うリージョン（provider のリージョンと us-east-1）に置く（repository-wide/ADR-0013）。
 	t.Run("実際の organization-baseline から、-region と us-east-1 を読む", func(t *testing.T) {
 		t.Parallel()
 

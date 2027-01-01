@@ -1,5 +1,5 @@
 // Package main は、CI の run が AWS で拒まれた・失敗した呼び出しを、CloudTrail の event history から引くツール。
-// CI の apply と plan の全文は CI の role しか復号できないので、人の手元の診断は CloudTrail が持つ（ADR-0602 決定13）。
+// CI の apply と plan の全文は CI の role しか復号できないので、人の手元の診断は CloudTrail が持つ（ADR-0025 決定13）。
 // aws だけを起動して読み、何も作らず、何も変えない。資格情報を変える環境変数の外し方と AWS_PROFILE は make が整える。
 //
 //	ci-trail -run <run ID> -attempt <n> -root-region <region> -regions-file <modules/default-regions/outputs.tf>
@@ -7,10 +7,10 @@
 //
 // CI の role の session 名は `gha-<run>-<attempt>` である（scripts/aws/tf-local の ci-credentials）。その session の
 // AssumeRoleWithWebIdentity の event から一時の access key ID を取り、その key の event を、root の region と
-// us-east-1 と ADR-0209 の集合で引く。CI がメンバーへ引き受けた role の key は、-member-profile の資格情報で引く
+// us-east-1 と ADR-0013 の集合で引く。CI がメンバーへ引き受けた role の key は、-member-profile の資格情報で引く
 // （メンバーの role からさらに引き受けた role は追わない）。出力は既定で、許可の文法（scripts/lib/publicdiag）に
 // 当たる欄だけの行である。-raw は errorMessage をそのまま出すので、人の端末だけで使う。root の資格情報では引かない
-// （ADR-0301 決定19 の最後の手段を日常に使わない）。終了コードは、0 が引けた（拒否が無いことを含む）、2 が引けない
+// （ADR-0015 決定19 の最後の手段を日常に使わない）。終了コードは、0 が引けた（拒否が無いことを含む）、2 が引けない
 // （引数の誤り、session か event が見えないことを含む）。
 package main
 
@@ -50,7 +50,7 @@ var (
 	errEnv       = xerrors.New("❌ 資格情報を変える環境変数が外されていません（make ci-trail から起動してください）")
 	errNoProfile = xerrors.New("❌ AWS_PROFILE が空です。make ci-trail PROFILE=<profile> から起動してください")
 	errRoot      = xerrors.New("❌ root の資格情報では引きません（読み取り専用の主体の profile を使ってください）")
-	errRegions   = xerrors.New("❌ ADR-0209 のリージョンの集合を読めません")
+	errRegions   = xerrors.New("❌ ADR-0013 のリージョンの集合を読めません")
 	errSession   = xerrors.New("❌ その run の CI の session が CloudTrail に見つかりません（run ID・attempt・-since と、event history への反映の遅れを確かめてください）")
 	errNoEvents  = xerrors.New("❌ session の key の event が1件も見えません（event history への反映の遅れを待って、引き直してください）")
 	errEvents    = xerrors.New("❌ CloudTrail の応答を読めません")

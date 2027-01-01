@@ -1,7 +1,7 @@
 # kics-scan disable=f861041c-8c9f-4156-acfc-5e6e524f5884,e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
-# f861041c（アクセスログ）: 持たない（usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md 決定6）。撤回: 同 ADR が変わったとき。
+# f861041c（アクセスログ）: 持たない（usecases/organization-baseline/docs/adr/0003-ec2-account-status-report.md 決定6）。撤回: 同 ADR が変わったとき。
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -18,19 +18,19 @@ locals {
   role_path   = "/ec2-report/"
   role_arn    = "arn:${local.partition}:iam::${local.account}:role${local.role_path}${local.name}"
 
-  # organization-baseline/ADR-0102 決定2。
+  # organization-baseline/ADR-0003 決定2。
   retention_days = 30
 
-  # 参照が、同じ apply で付ける作成の権限の後に Bucket と role の作成を置く（organization-baseline/ADR-0102 決定5）。
+  # 参照が、同じ apply で付ける作成の権限の後に Bucket と role の作成を置く（organization-baseline/ADR-0003 決定5）。
   manage_role_ready = startswith(var.manage_role_arn, "arn:${local.partition}:iam::${local.account}:role/")
 }
 
 # 版管理は aws_s3_bucket_versioning.this が有効にする。このルールは非推奨の inline の versioning しか認めない。撤回: ルールが分離した resource を認めたとき。
 # nosemgrep: terraform.aws.best-practice.aws-s3-bucket-versioning-not-enabled
 resource "aws_s3_bucket" "this" {
-  #checkov:skip=CKV_AWS_18:S3 サーバーアクセスログを持たない（usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md 決定6）。撤回: 同 ADR が変わったとき
-  #checkov:skip=CKV2_AWS_62:書き込みを知らせる相手が無い。読み手は make の入口が report の ID で取りに行く（usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md 決定1）。撤回: 通知を受ける読み手を足したとき
-  #checkov:skip=CKV_AWS_144:report は30日で消える一時の出力で、リージョン障害に備えて複製しない（usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md 決定2・6）。撤回: 保持を延ばす要件ができたとき
+  #checkov:skip=CKV_AWS_18:S3 サーバーアクセスログを持たない（usecases/organization-baseline/docs/adr/0003-ec2-account-status-report.md 決定6）。撤回: 同 ADR が変わったとき
+  #checkov:skip=CKV2_AWS_62:書き込みを知らせる相手が無い。読み手は make の入口が report の ID で取りに行く（usecases/organization-baseline/docs/adr/0003-ec2-account-status-report.md 決定1）。撤回: 通知を受ける読み手を足したとき
+  #checkov:skip=CKV_AWS_144:report は30日で消える一時の出力で、リージョン障害に備えて複製しない（usecases/organization-baseline/docs/adr/0003-ec2-account-status-report.md 決定2・6）。撤回: 保持を延ばす要件ができたとき
   bucket           = local.bucket_name
   bucket_namespace = "account-regional"
   force_destroy    = false

@@ -37,7 +37,7 @@ variable "topic_arn" {
 }
 
 variable "us_east_1" {
-  description = "us-east-1 の Topic を置くアカウントで、購読する us-east-1 の Topic の ARN（この module と同じ partition・アカウント）。置かないアカウントでは null で、alarm の読み取りも provider の region に限る（ops-notification/ADR-0001 決定1、ADR-0201 決定1・2）。"
+  description = "us-east-1 の Topic を置くアカウントで、購読する us-east-1 の Topic の ARN（この module と同じ partition・アカウント）。置かないアカウントでは null で、alarm の読み取りも provider の region に限る（ops-notification/ADR-0001 決定1、ADR-0005 決定1・2）。"
   type = object({
     topic_arn = string
   })

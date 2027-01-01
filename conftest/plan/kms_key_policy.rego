@@ -1,5 +1,5 @@
-# Key Policy が鍵の利用者を名指し、外へ開かないこと（ADR-0301 決定1・12・18）。Security の道具は aws_kms_key_policy の
-# 文書を見ないので、Policy が持つ（ADR-0402 決定4）。00 のほかの規則は文書ごとに見る。
+# Key Policy が鍵の利用者を名指し、外へ開かないこと（ADR-0015 決定1・12・18）。Security の道具は aws_kms_key_policy の
+# 文書を見ないので、Policy が持つ（ADR-0018 決定4）。00 のほかの規則は文書ごとに見る。
 package plan.kms_key_policy
 
 import data.plan.lib
@@ -83,7 +83,7 @@ describe_only(s) if {
 	regex.match(`^alias/[A-Za-z0-9/_-]+$`, alias)
 }
 
-# アカウントへ管理を委任せず、管理と読み取りを同じアカウントの role に名指す Key Policy（organization-baseline/ADR-0102 決定3）。
+# アカウントへ管理を委任せず、管理と読み取りを同じアカウントの role に名指す Key Policy（organization-baseline/ADR-0003 決定3）。
 # 宣言した Key Policy でだけ、名指しの管理の文を委任の代わりに読む。管理の文は、Effect Allow、Principal は wildcard の無い
 # role（宣言した Sid の文では path の無い IAM user も）だけ、Action は暗号操作と wildcard を含まない名前だけ、Condition と Not* 無しの形に限る。
 named_administrators := object.get(object.get(data.policy_plan, "kms_key_policy", {}), "named_administrators", [])
@@ -120,7 +120,7 @@ named_user_sids := object.get(object.get(data.policy_plan, "kms_key_policy", {})
 
 named_principal(a, _) if regex.match(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/[^*?]+$`, a)
 
-# path の無い IAM user は、宣言した Sid の文でだけ受ける（organization-baseline/ADR-0102 決定3 の段4 の実行者）。
+# path の無い IAM user は、宣言した Sid の文でだけ受ける（organization-baseline/ADR-0003 決定3 の段4 の実行者）。
 named_principal(a, s) if {
 	# in は object の値も照合するので、配列に限る。
 	is_array(named_user_sids)
@@ -380,7 +380,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-KMS-01] %s: %s が Principal \"*\" に許可しています", [r.document.path, r.document.address])
 }
 
-# 出力の object の人の読み手の文（state-backend/ADR-0201 決定10、ADR-0301 決定12）。permission set の割当を作り直すと role の ARN の
+# 出力の object の人の読み手の文（state-backend/ADR-0009 決定10、ADR-0015 決定12）。permission set の割当を作り直すと role の ARN の
 # 接尾辞が変わるので、Principal を "*" にし、aws:PrincipalArn の条件で読み手を名指す。01 の例外の形は permission_set_reader が持つ。
 declared_output_reader := data.policy_plan.state_backend.output_reader_permission_set if {
 	is_string(data.policy_plan.state_backend.output_reader_permission_set)
@@ -466,7 +466,7 @@ permission_set_role_pattern(v, partition, acct, permission_set) if {
 	regex.match(sprintf(`^arn:%s:iam::%s:role/aws-reserved/sso\.amazonaws\.com/([a-z]{2}(-[a-z]+)+-[0-9]/)?AWSReservedSSO_%s_\*$`, [partition, acct, name]), v)
 }
 
-# dead-letter queue の鍵の読み手の文（ADR-0301 決定12）。SQS は暗号化コンテキストを文書にしていないので、queue では限らない。
+# dead-letter queue の鍵の読み手の文（ADR-0015 決定12）。SQS は暗号化コンテキストを文書にしていないので、queue では限らない。
 # 例外は、宣言した root の、宣言した address の Key Policy にだけ当たる。
 declared_dlq_key_policy := v if {
 	v := object.get(object.get(data.policy_plan, "security_tooling", {}), "dlq_key_policy", null)
@@ -570,7 +570,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-KMS-03] %s: %s が、委任のアカウントの ARN でない %s に許可しています", [r.document.path, r.document.address, a])
 }
 
-# 別のアカウントの role の S3 を経た読み取りの文（repository-wide/ADR-0301 決定12 の但し書き。modules/kms の
+# 別のアカウントの role の S3 を経た読み取りの文（repository-wide/ADR-0015 決定12 の但し書き。modules/kms の
 # CrossAccountRolesViaS3Read）。03 の例外は、kms_key_policy.cross_account_readers に宣言した Key Policy の、形がちょうど次の文に限る:
 # Effect Allow、Principal は委任と同じ partition の別のアカウントの wildcard の無い role 1つ、Action は kms:Decrypt だけ、Resource は "*"、
 # Condition は StringEquals の kms:ViaService（S3 の1つ）と StringLike の kms:EncryptionContext:aws:s3:arn だけ、Not* 無し。object の値は 12 が見る。
@@ -613,7 +613,7 @@ s3_decrypt_reader_account(s, r) := parts[0][2] if {
 	object.keys(s.Condition.StringLike) == {"kms:EncryptionContext:aws:s3:arn"}
 }
 
-# modules/kms の CrossAccountRolesViaS3Write に対応する PLAN-KMS-03 の例外（repository-wide/ADR-0301 決定12）。object の所有アカウントとリージョンは PLAN-KMS-12 が検査する。
+# modules/kms の CrossAccountRolesViaS3Write に対応する PLAN-KMS-03 の例外（repository-wide/ADR-0015 決定12）。object の所有アカウントとリージョンは PLAN-KMS-12 が検査する。
 cross_account_writers := object.get(object.get(data.policy_plan, "kms_key_policy", {}), "cross_account_writers", [])
 
 cross_account_writer(s, r, acct) if {
@@ -723,7 +723,7 @@ allowed_source(v, s, r) if {
 	foreign_source(v, r.body)
 }
 
-# 鍵の外のアカウントの要求元は、宣言した Key Policy の、宣言したサービスだけの文に限って受ける（ADR-0301 決定18）。
+# 鍵の外のアカウントの要求元は、宣言した Key Policy の、宣言したサービスだけの文に限って受ける（ADR-0015 決定18）。
 cross_account_sources := object.get(object.get(data.policy_plan, "kms_key_policy", {}), "cross_account_sources", {})
 
 cross_account_statement(s, address) if {
@@ -965,7 +965,7 @@ own_object_arn(v, s, body) if {
 	regex.match(sprintf(`^arn:%s:s3:::[a-z0-9][a-z0-9.-]*-%s-%s-an/.+$`, [partition(body), account(body), region]), v)
 }
 
-# 書く key が実行ごとに決まる Bucket は、接頭辞の pattern で限る（ADR-0301 決定11）。受けるのは鍵の生成を許す文の
+# 書く key が実行ごとに決まる Bucket は、接頭辞の pattern で限る（ADR-0015 決定11）。受けるのは鍵の生成を許す文の
 # StringLike・ArnLike の値で、Bucket を固定し、/ で区切った接頭辞の末尾に * を1つだけ持つものに限る。
 own_object_prefix(v, op, s, body) if {
 	op in {"stringlike", "arnlike"}
@@ -1377,7 +1377,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-KMS-16] %s: 払い出す鍵 %s の委任のアカウント %s が、鍵のアカウントと違います", [r.document.path, r.document.address, acct])
 }
 
-# 排他に持つ鍵の Key Policy を、別の aws_kms_key_policy が書き換えない（ADR-0102 決定18 の但し書き。HCL では LY307）。
+# 排他に持つ鍵の Key Policy を、別の aws_kms_key_policy が書き換えない（ADR-0003 決定18 の但し書き。HCL では LY307）。
 owned_key_refs contains v if {
 	some c in lib.changes
 	c.rc.type == "aws_kms_key"

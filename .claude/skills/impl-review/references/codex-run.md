@@ -134,7 +134,7 @@ done
   same way — do not send what could not be checked. Remove the tree in §6 and write "未実行（<標準エラーの1行>）" in the
   report. Return the judgment of what to mask to a human (the caller states the detection in that run's report).
 - `--redact` keeps the detected value itself out of the output.
-- `--ignore-gitleaks-allow` disables any `gitleaks:allow` marker placed on a line ([ADR-0302](../../../../docs/adr/0302-secret-leak-detection.md) decision 9).
+- `--ignore-gitleaks-allow` disables any `gitleaks:allow` marker placed on a line ([ADR-0016](../../../../docs/adr/0016-secret-leak-detection.md) decision 9).
   Anyone can write an issue body, so do not send a marked line as is.
 - Read `grep`'s no-match (1) and read failure (2 or more) separately. Placed in an `if` condition, a failure blends into
   no-match and a file that could not be checked is sent.

@@ -1,4 +1,4 @@
-# state Bucket に Object Lock と MFA delete を掛けず、版管理を Enabled に保つこと（state-backend/ADR-0102 決定1-3）。
+# state Bucket に Object Lock と MFA delete を掛けず、版管理を Enabled に保つこと（state-backend/ADR-0004 決定1-3）。
 # 対象は state-backend の instance ごとの state Bucket と、払い出しの module の state Bucket（state-backend/ADR-0002）。
 # Bucket と versioning は宣言の bucket の address から同じ module の中に導き、同じファイルの中で突き合わせる。
 package plan.state_backend_bucket
@@ -130,7 +130,7 @@ after_unknown(rc) := object.get(rc.change, "after_unknown", {})
 deny contains msg if {
 	some t in targets
 	not object_lock_disabled(t.rc)
-	msg := sprintf("[PLAN-SBB-01] %s: %sstate Bucket %s の object_lock_enabled が plan で false に決まりません（state-backend/ADR-0102 決定2）", [t.path, t.label, t.rc.address])
+	msg := sprintf("[PLAN-SBB-01] %s: %sstate Bucket %s の object_lock_enabled が plan で false に決まりません（state-backend/ADR-0004 決定2）", [t.path, t.label, t.rc.address])
 }
 
 object_lock_disabled(rc) if {
@@ -147,7 +147,7 @@ deny contains msg if {
 	c.rc.type == "aws_s3_bucket_object_lock_configuration"
 	is_object(c.rc.change.after)
 	not other_bucket(c.rc, idents(t))
-	msg := sprintf("[PLAN-SBB-02] %s: %s が state Bucket %s を指すか、指す先が plan で決まりません（state-backend/ADR-0102 決定2）", [t.path, c.rc.address, name(t)])
+	msg := sprintf("[PLAN-SBB-02] %s: %s が state Bucket %s を指すか、指す先が plan で決まりません（state-backend/ADR-0004 決定2）", [t.path, c.rc.address, name(t)])
 }
 
 other_bucket(rc, ids) if {
@@ -172,7 +172,7 @@ deny contains msg if {
 	is_object(c.rc.change.after)
 	c.rc.address != versioning_address(t)
 	extra_versioning(c.rc, t)
-	msg := sprintf("[PLAN-SBB-03] %s: %s が state Bucket %s の versioning（%s）のほかに版管理を書きます（state-backend/ADR-0102 決定3）", [t.path, c.rc.address, t.rc.address, versioning_address(t)])
+	msg := sprintf("[PLAN-SBB-03] %s: %s が state Bucket %s の versioning（%s）のほかに版管理を書きます（state-backend/ADR-0004 決定3）", [t.path, c.rc.address, t.rc.address, versioning_address(t)])
 }
 
 # 同じ module の versioning でも、指す先が別の Bucket に決まっていれば（index key の違う Bucket の versioning）数えない。
@@ -205,7 +205,7 @@ deny contains msg if {
 	named(t)
 	some v in versionings(t)
 	some problem in versioning_problems(v, idents(t))
-	msg := sprintf("[PLAN-SBB-03] %s: %s の%s（state-backend/ADR-0102 決定1・3）", [t.path, v.address, problem])
+	msg := sprintf("[PLAN-SBB-03] %s: %s の%s（state-backend/ADR-0004 決定1・3）", [t.path, v.address, problem])
 }
 
 versioning_problems(v, state) := {problem |

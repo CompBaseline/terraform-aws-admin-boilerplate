@@ -1,5 +1,5 @@
 ## 版のずれ検出。存在理由と検出条件は scripts/toolchain/versions/main.go の package doc
-## （ADR-0501 決定19）を見よ。
+## （ADR-0019 決定19）を見よ。
 
 .PHONY: versions-apply ## mise.toml の版を Dockerfile / go.mod の写しへ反映
 .PHONY: versions-check ## 写しと mise.lock が mise.toml 通りか検証（書き換えなし・CI用）

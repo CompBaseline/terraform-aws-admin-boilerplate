@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 locals {
   # Identity Center が管理アカウントに作る organization_admin の role。接尾辞は割当ごとに Identity Center が決め、
@@ -10,7 +10,7 @@ locals {
   region_condition = { StringEquals = { "ec2:Region" = local.region } }
   org_arn_prefix   = "arn:${local.partition}:organizations::${local.account}"
 
-  # resource 型を持たない Action は、Action ごとの別の文にする（repository-wide/ADR-0301 決定9）。
+  # resource 型を持たない Action は、Action ごとの別の文にする（repository-wide/ADR-0015 決定9）。
   wildcard_statements = concat(
     [for a in ["ec2:StartDeclarativePoliciesReport", "ec2:DescribeDeclarativePoliciesReports"] : {
       Sid = replace(title(replace(a, ":", " ")), " ", ""), Effect = "Allow", Action = a, Resource = "*", Condition = local.region_condition
@@ -57,7 +57,7 @@ resource "aws_iam_role" "this" {
   }
 }
 
-# 権限は organization-baseline/ADR-0102 決定4。組織の resource は作る前に組織の ID が決まらないので pattern で書く。
+# 権限は organization-baseline/ADR-0003 決定4。組織の resource は作る前に組織の ID が決まらないので pattern で書く。
 resource "aws_iam_role_policy" "this" {
   name = "ec2-report"
   role = aws_iam_role.this.name

@@ -34,7 +34,7 @@ var (
 	// 当たる（誤検出の側に倒し、受け入れる）。
 	forbiddenBuiltin = regexp.MustCompile(`\bhttp\.send\b|\bnet\.[a-z_]+\b|\bopa\.runtime\b`)
 	// parseConfig は、HCL を Conftest のパーサで読む組み込み関数です。HCL の検査の入力は hcl-input の JSON
-	// なので、テストの fixture も含めて使わない（ADR-0501 決定5）。
+	// なので、テストの fixture も含めて使わない（ADR-0019 決定5）。
 	parseConfig = regexp.MustCompile(`\bparse_(config(_file|_bytes)?|combined_config_files)\s*\(`)
 )
 
@@ -142,7 +142,7 @@ func scanParseConfig(dir, rel string) ([]lintreport.Finding, error) {
 		src := string(raw)
 		if loc := parseConfig.FindStringIndex(src); loc != nil {
 			findings = append(findings, lintreport.Finding{File: path.Join(filepath.ToSlash(rel), p), Line: strings.Count(src[:loc[0]], "\n") + 1,
-				Message: "parse_config で HCL を読んでいます。入力とテストの fixture は hcl-input の JSON にする（ADR-0501 決定5）"})
+				Message: "parse_config で HCL を読んでいます。入力とテストの fixture は hcl-input の JSON にする（ADR-0019 決定5）"})
 		}
 		return nil
 	})
@@ -293,7 +293,7 @@ func (s *regoSuite) scanTest(rel, pkg, src string, parse func(src string) ([]byt
 	return nil
 }
 
-// checkPairs は、deny の ID ごとに違反と非違反のテストが各1つ以上あることを検査します（ADR-0402 決定8）。
+// checkPairs は、deny の ID ごとに違反と非違反のテストが各1つ以上あることを検査します（ADR-0018 決定8）。
 // ID を持たないテストの名前が ID を名乗るなら、その ID の deny が実在することも見ます。
 func checkPairs(suite *regoSuite) []lintreport.Finding {
 	have := map[string]map[string]bool{}

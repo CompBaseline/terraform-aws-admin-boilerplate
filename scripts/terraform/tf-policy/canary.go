@@ -59,7 +59,7 @@ type canaryCase struct {
 }
 
 // runCanary は、Policy Test の段を実物の terraform・opa・Conftest・mock provider で通しで走らせ、違反の無い入力で通り、
-// Go の単体テストでは作れない落ち方で落ちることを確かめます（ADR-0402 決定18）。[errTool] のときは、ケースの判定に
+// Go の単体テストでは作れない落ち方で落ちることを確かめます（ADR-0018 決定18）。[errTool] のときは、ケースの判定に
 // 畳まず [errTool] を返し、それまでに落ちたケースは文面にだけ添えます。root はリポジトリ直下です。
 func runCanary(args []string, w io.Writer, tool toolFunc, root string) error {
 	fset := flag.NewFlagSet("tf-policy plan の canary", flag.ContinueOnError)

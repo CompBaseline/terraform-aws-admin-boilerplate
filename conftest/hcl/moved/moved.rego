@@ -1,4 +1,4 @@
-# ADR-0202 決定6 の検査。tf-local policy-result が規則を数えられるよう、deny contains は行頭に置く。
+# ADR-0006 決定6 の検査。tf-local policy-result が規則を数えられるよう、deny contains は行頭に置く。
 package moved
 
 import data.lib.hcl_input as hcl
@@ -329,5 +329,5 @@ deny contains msg if {
 	some [d, a] in gone
 	not retired_root(d)
 	not cov4(d, a)
-	msg := sprintf("MV101 [移行手段が無い] %s の %s が消えましたが、それを from に名指す moved か removed が、%s にも、そのすべての呼び手（module.<呼び出し>. を前に足した address）にもありません（ADR-0202 決定6）", [d, a, d])
+	msg := sprintf("MV101 [移行手段が無い] %s の %s が消えましたが、それを from に名指す moved か removed が、%s にも、そのすべての呼び手（module.<呼び出し>. を前に足した address）にもありません（ADR-0006 決定6）", [d, a, d])
 }

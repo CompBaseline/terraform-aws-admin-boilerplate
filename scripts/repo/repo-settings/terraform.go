@@ -44,9 +44,9 @@ var (
 )
 
 // identityEnvs は env/ の下の .tf を読み、source が deployment-identity を指す module の env の値を返します。
-// source と env はリテラルの文字列に限る。それ以外は読めないものとしてエラーにする（ADR-0702 決定14）。
+// source と env はリテラルの文字列に限る。それ以外は読めないものとしてエラーにする（ADR-0031 決定14）。
 // .tf.json と symlink は読めない形式としてエラーにする。
-// 見分けた module の件数は、ソースの字面に現れる deployment-identity の件数と突き合わせる（ADR-0702 決定15）。
+// 見分けた module の件数は、ソースの字面に現れる deployment-identity の件数と突き合わせる（ADR-0031 決定15）。
 func identityEnvs(root string) ([]string, error) {
 	target := filepath.Join(root, identityUseCaseDir)
 	seen := map[string]bool{}
@@ -183,7 +183,7 @@ func checkIdentityEnvironments(envs []string, declared []environment) error {
 
 // checkDeployEnvs は、deployment-identity の各 env にデプロイブランチが1つ在り、env を持つデプロイブランチが
 // どれも deployment-identity の env を指すことを見ます。apply の environment は env のデプロイブランチだけを許す
-// （ADR-0602 決定14）ので、それが無い env の apply はどこからも起動できない。
+// （ADR-0025 決定14）ので、それが無い env の apply はどこからも起動できない。
 func checkDeployEnvs(envs []string, b branches) error {
 	known := map[string]bool{}
 	var problems []string

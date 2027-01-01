@@ -139,7 +139,7 @@ run "project_hyphen" {
   expect_failures = [var.project]
 }
 
-# 語ごとの網羅はここだけに置く。ほかの usecase は aws の1件だけを持ち、validation の形は LY601 が固定する（repository-wide/ADR-0210 決定5）。
+# 語ごとの網羅はここだけに置く。ほかの usecase は aws の1件だけを持ち、validation の形は LY601 が固定する（repository-wide/ADR-0014 決定5）。
 run "project_cloud_word_aws" {
   command = plan
 
@@ -283,7 +283,7 @@ run "project_cloud_word_huawei" {
   expect_failures = [var.project]
 }
 
-# oci を語に置かないので、social は通る（repository-wide/ADR-0210 決定2）。
+# oci を語に置かないので、social は通る（repository-wide/ADR-0014 決定2）。
 run "project_social" {
   command = plan
 

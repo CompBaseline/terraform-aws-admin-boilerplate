@@ -213,7 +213,7 @@ var canaryRego = map[string]string{
 
 // applyCanary は、本走査の前に、applyPolicy が実物の Conftest で、一覧の package だけを評価し、違反のある入力で違反を
 // 返し、root の無い env と払い出しの始まっていない env の一覧が、互いに取り違えられずに Policy に届くことを
-// 確かめます（ADR-0702 決定25）。dir の下に fixture を建てます。期待どおりでなければ errCanary です。
+// 確かめます（ADR-0031 決定25）。dir の下に fixture を建てます。期待どおりでなければ errCanary です。
 func applyCanary(dir string, w io.Writer, tool toolFunc) error {
 	for rel, body := range canaryRego {
 		if err := writeText(filepath.Join(dir, "rego", filepath.FromSlash(rel)), body); err != nil {

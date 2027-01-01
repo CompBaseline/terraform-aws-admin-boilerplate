@@ -166,7 +166,7 @@ type selector struct {
 }
 
 // selectChecks は、[mergeDecls] が決めた検査 judged のうち、sels のどれかの宣言で走るべき検査の名前を judged の順に返す
-// （ADR-0603 決定17）。Pull Request の木の側の宣言には judged を渡す —— 別の検査から移した部分は、base の paths でも走る。
+// （ADR-0026 決定17）。Pull Request の木の側の宣言には judged を渡す —— 別の検査から移した部分は、base の paths でも走る。
 func selectChecks(judged checksdecl.Decl, ch checksdecl.Change, baseRef string, sels ...selector) ([]string, error) {
 	should := map[string]bool{}
 	for _, s := range sels {

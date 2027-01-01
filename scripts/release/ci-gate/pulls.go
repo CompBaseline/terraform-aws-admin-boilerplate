@@ -229,7 +229,7 @@ func (own ownPull) unchanged(s pullState, counted time.Time) error {
 }
 
 // ownRuns は、list の返す run のうち、own が起動し、最後の base の変更 changed より後に作られたものだけを返す runsLister を返す
-// （ADR-0603 決定17）。
+// （ADR-0026 決定17）。
 func ownRuns(list runsLister, own ownPull, changed time.Time) runsLister {
 	return func(ctx context.Context, q runsQuery) ([]wfRun, rateInfo, error) {
 		runs, rate, err := list(ctx, q)

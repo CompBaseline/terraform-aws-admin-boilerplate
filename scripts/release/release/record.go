@@ -258,7 +258,7 @@ func realDir(dir string) error {
 }
 
 // checkPermission は、token の持ち主がリポジトリへ書き込め、管理者の権限を持つことを確かめる。タグの後の Release の
-// 作成とデフォルトブランチの切り替え（管理者だけができる、ADR-0603 決定31）が拒まれてタグだけが公開されないよう、
+// 作成とデフォルトブランチの切り替え（管理者だけができる、ADR-0026 決定31）が拒まれてタグだけが公開されないよう、
 // タグの前に止める。
 func (c recorder) checkPermission() error {
 	var repo struct {

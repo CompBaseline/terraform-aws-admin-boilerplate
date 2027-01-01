@@ -4,7 +4,7 @@
 
 The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
 
-A person confirms the path that delivers GuardDuty findings in the security account to the `ops-notification` Slack channel ([`usecases/security-tooling/README.md`](../../usecases/security-tooling/README.md), [security-tooling/ADR-0103](../../usecases/security-tooling/docs/adr/0103-guardduty-finding-notification.md)). The rule, dead-letter queue, key, and alarms are created when CI applies the security workload root. What a person does is the confirmation after the apply, the monthly delivery confirmation, and the reading when a notification did not arrive.
+A person confirms the path that delivers GuardDuty findings in the security account to the `ops-notification` Slack channel ([`usecases/security-tooling/README.md`](../../usecases/security-tooling/README.md), [security-tooling/ADR-0004](../../usecases/security-tooling/docs/adr/0004-guardduty-finding-notification.md)). The rule, dead-letter queue, key, and alarms are created when CI applies the security workload root. What a person does is the confirmation after the apply, the monthly delivery confirmation, and the reading when a notification did not arrive.
 
 What to do after a notification arrives is in the [notification response runbook](notification-response.md).
 
@@ -59,7 +59,7 @@ If anything differs, it prints `❌` and ends NG. It prints two things that do n
 
 Do this once right after setting up the path, and in the monthly break-glass test ([`organization-baseline.md`](organization-baseline.md) 3.6, step 4). The only principal that can create a sample finding in the security account is the break-glass role. Record the date of use and the purpose.
 
-In the organization used to develop this repository, do not do this while the enablement policy stops GuardDuty. Do it in the first monthly test after enabling it again ([security-tooling/ADR-0103](../../usecases/security-tooling/docs/adr/0103-guardduty-finding-notification.md) decision 7). <!-- sample:line -->
+In the organization used to develop this repository, do not do this while the enablement policy stops GuardDuty. Do it in the first monthly test after enabling it again ([security-tooling/ADR-0004](../../usecases/security-tooling/docs/adr/0004-guardduty-finding-notification.md) decision 7). <!-- sample:line -->
 
 ```sh
 make setup-security-tooling-sample-findings PROFILE=<security の break-glass の role の profile>
@@ -114,10 +114,10 @@ Right after placing the aggregator, data may not be aggregated yet. On `❌`, wa
 
 ### 3.5 Stop GuardDuty and Security Hub outside the used regions
 
-Do this exactly once, after the promotion apply of the change (#1024) that narrows the GuardDuty, Inspector, and Security Hub delegated administrator designations to the used regions (the provider region and us-east-1; repository-wide/ADR-0209 decisions 1 and 8). The security account's detectors and hubs remain even in regions whose designation was removed, so a person stops them. Do this before the promotion of the following two changes. Once either is attached to the Security OU, it also applies to the break-glass role.
+Do this exactly once, after the promotion apply of the change (#1024) that narrows the GuardDuty, Inspector, and Security Hub delegated administrator designations to the used regions (the provider region and us-east-1; repository-wide/ADR-0013 decisions 1 and 8). The security account's detectors and hubs remain even in regions whose designation was removed, so a person stops them. Do this before the promotion of the following two changes. Once either is attached to the Security OU, it also applies to the break-glass role.
 
-- The change that extends `deny-detection-stop` to the Security OU (it denies operations that stop GuardDuty and Security Hub; security-tooling/ADR-0201)
-- The change that extends the denial of requests outside the used regions to the Security OU (it denies even reads in those regions; organization-baseline/ADR-0101 decision 12)
+- The change that extends `deny-detection-stop` to the Security OU (it denies operations that stop GuardDuty and Security Hub; security-tooling/ADR-0006)
+- The change that extends the denial of requests outside the used regions to the Security OU (it denies even reads in those regions; organization-baseline/ADR-0002 decision 12)
 
 After these two are in, the entry points in this section stop as follows.
 
@@ -143,9 +143,9 @@ make setup-security-tooling-retired-regions-check PROFILE=<security の profile>
 
 ### 3.6 Confirm the GuardDuty finding export destination
 
-Do this with the security account's credentials after the promotion apply that sets the finding export destination on the security workload root, and before alarms or audits (security-tooling/ADR-0104). Before setting the export destination, confirm with the log-archive read-only profile that the GuardDuty receiving Bucket and folders exist in the log-archive workload root (both are readable, not 404). Also read that the receiving Bucket's Bucket Policy (`aws s3api get-bucket-policy`) has the two GuardDuty Allow statements `AWSGuardDutyGetBucketLocation` and `AWSGuardDutyWrite`, that the Resource of `AWSGuardDutyGetBucketLocation` is the receiving Bucket's ARN and the Resource of `AWSGuardDutyWrite` is that ARN with `/*` appended, and that the filter prefix of the replication rule (`aws s3api get-bucket-replication`) is `AWSLogs/<security-account>/GuardDuty/` (audit-evidence/ADR-0102 decision 2, ADR-0106 decision 3). After retrying the creation of the export destination, whether or not it succeeded, record with the log-archive read-only profile the number of versions (`aws s3api list-object-versions`) of the object whose key is exactly `AWSLogs/` in the receiving Bucket, and the size of each version. If there are no versions, record 0 (the verification method of audit-evidence/ADR-0106).
+Do this with the security account's credentials after the promotion apply that sets the finding export destination on the security workload root, and before alarms or audits (security-tooling/ADR-0005). Before setting the export destination, confirm with the log-archive read-only profile that the GuardDuty receiving Bucket and folders exist in the log-archive workload root (both are readable, not 404). Also read that the receiving Bucket's Bucket Policy (`aws s3api get-bucket-policy`) has the two GuardDuty Allow statements `AWSGuardDutyGetBucketLocation` and `AWSGuardDutyWrite`, that the Resource of `AWSGuardDutyGetBucketLocation` is the receiving Bucket's ARN and the Resource of `AWSGuardDutyWrite` is that ARN with `/*` appended, and that the filter prefix of the replication rule (`aws s3api get-bucket-replication`) is `AWSLogs/<security-account>/GuardDuty/` (audit-evidence/ADR-0003 decision 2, audit-evidence/ADR-0007 decision 3). After retrying the creation of the export destination, whether or not it succeeded, record with the log-archive read-only profile the number of versions (`aws s3api list-object-versions`) of the object whose key is exactly `AWSLogs/` in the receiving Bucket, and the size of each version. If there are no versions, record 0 (the verification method of audit-evidence/ADR-0007).
 
-In the organization used to develop this repository, do not place the export destination while the enablement policy stops GuardDuty. `export-check` makes the absence of an export destination in every used region its condition for `✅`. The order for restoring it is owned by "How this repository operates" in [security-tooling/ADR-0104](../../usecases/security-tooling/docs/adr/0104-guardduty-finding-export.md). <!-- sample:line -->
+In the organization used to develop this repository, do not place the export destination while the enablement policy stops GuardDuty. `export-check` makes the absence of an export destination in every used region its condition for `✅`. The order for restoring it is owned by "How this repository operates" in [security-tooling/ADR-0005](../../usecases/security-tooling/docs/adr/0005-guardduty-finding-export.md). <!-- sample:line -->
 
 ```sh
 aws s3api head-object --profile <log-archive の read-only の profile> --bucket <project>-log-archive-audit-gd-<log-archive のアカウント>-<region>-an --key AWSLogs/<security のアカウント>/GuardDuty/<region>/
@@ -165,7 +165,7 @@ make setup-security-tooling-export-check PROFILE=<security の profile>
 
 ### 3.7 Add existing member accounts as Macie members
 
-Do this once, after the promotion apply that sets Macie on the security workload root (security-tooling/ADR-0403). The organization configuration `autoEnable` enables only accounts that newly join the organization, and does not make existing accounts members (Macie User Guide). Terraform does not own the members ([security-tooling README](../../usecases/security-tooling/README.md#why-macie-members-are-added-through-an-entry-point)).
+Do this once, after the promotion apply that sets Macie on the security workload root (security-tooling/ADR-0012). The organization configuration `autoEnable` enables only accounts that newly join the organization, and does not make existing accounts members (Macie User Guide). Terraform does not own the members ([security-tooling README](../../usecases/security-tooling/README.md#why-macie-members-are-added-through-an-entry-point)).
 
 Prerequisites:
 
@@ -185,11 +185,11 @@ make setup-security-tooling-macie-members PROFILE=<security の break-glass の 
 - If everything is `Enabled`, it ends with `✅` without writing anything. If there is something to add, after accepting the typed project name, it adds only the `足す` pairs with `CreateMember` (it does not invite). This is the only write operation
 - After adding, it re-reads every pair and prints `❌` for any pair that is not `Enabled`
 - If it fails partway, it stops there and prints the pairs added and the `残り:` pairs. Running it again restarts from the reads, and the added pairs become `済み`
-- There is no entry point that removes added members. `deny-detection-stop` denies `DisassociateMember` and `DeleteMember` (security-tooling/ADR-0201)
+- There is no entry point that removes added members. `deny-detection-stop` denies `DisassociateMember` and `DeleteMember` (security-tooling/ADR-0006)
 
 ### 3.8 Confirm Macie
 
-Do this with the security account's credentials after 3.7 and before audits (security-tooling/ADR-0403). It only reads.
+Do this with the security account's credentials after 3.7 and before audits (security-tooling/ADR-0012). It only reads.
 
 ```sh
 make setup-security-tooling-macie-check PROFILE=<security の profile>
@@ -199,11 +199,11 @@ make setup-security-tooling-macie-check PROFILE=<security の profile>
 - From the organization read and the account ID list the management account shares, it expects the accounts other than security as Macie members. If the credentials' account ID differs from the security ID in the list, it stops without reading Macie. If the list has no account other than security, it stops without reading Macie
 - The used regions (the provider region and us-east-1) are read from the declaration of the Macie module in `usecases/security-tooling`. If the declaration cannot be read, it stops without reading Macie
 - For each used region, it reads that the security Macie session is `ENABLED`, that the organization configuration `autoEnable` is `true`, and that each expected member's relationship status is `Enabled`. Items that do not match and items that could not be read are `❌`, and it moves on to other items and regions. A member line's `❌` is accompanied by the 3.7 entry point
-- For each used region, it also reads that the automated sensitive data discovery `status` is `ENABLED` and that automatic enablement for members (`autoEnableOrganizationMembers`) is `ALL` (security-tooling/ADR-0403 decision 8). While it is `ALL`, the per-member state cannot be changed, so this line confirms that it is enabled down to the members. Values that do not match and settings that could not be read are `❌`
+- For each used region, it also reads that the automated sensitive data discovery `status` is `ENABLED` and that automatic enablement for members (`autoEnableOrganizationMembers`) is `ALL` (security-tooling/ADR-0012 decision 8). While it is `ALL`, the per-member state cannot be changed, so this line confirms that it is enabled down to the members. Values that do not match and settings that could not be read are `❌`
 
 ### 3.9 Confirm that the usage alarm reaches Slack
 
-Do this once after placing the security workload root, with the credentials of the security account's break-glass role (security-tooling/ADR-0102, the promotion condition of ADR-0001 decision 6). Record the date of use and the purpose.
+Do this once after placing the security workload root, with the credentials of the security account's break-glass role (security-tooling/ADR-0003, the promotion condition of ADR-0001 decision 6). Record the date of use and the purpose.
 
 ```sh
 make setup-security-tooling-alarm-notify PROFILE=<security の break-glass の role の profile>
@@ -219,7 +219,7 @@ make setup-security-tooling-alarm-notify PROFILE=<security の break-glass の r
 
 ### 3.10 Confirm the IAM Access Analyzer organization analyzer
 
-Do this with the security account's credentials after the security workload root is applied and before audits ([security-tooling/ADR-0303](../../usecases/security-tooling/docs/adr/0303-organization-access-analyzer.md)). It only reads.
+Do this with the security account's credentials after the security workload root is applied and before audits ([security-tooling/ADR-0009](../../usecases/security-tooling/docs/adr/0009-organization-access-analyzer.md)). It only reads.
 
 ```sh
 make setup-security-tooling-access-analyzer-check PROFILE=<security の profile>

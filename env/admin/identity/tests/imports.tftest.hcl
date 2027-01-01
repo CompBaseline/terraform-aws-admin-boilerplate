@@ -124,7 +124,7 @@ override_resource {
   target = module.state_backend.module.s3.aws_s3_bucket_versioning.this
 }
 
-# 段2 の記録の鍵の読み（repository-wide/ADR-0605 決定10）。鍵を探す ID はアカウントの ID の一覧の parameter から読み、
+# 段2 の記録の鍵の読み（repository-wide/ADR-0028 決定10）。鍵を探す ID はアカウントの ID の一覧の parameter から読み、
 # 返った鍵は organization_baseline の log-archive のアカウントの有効な鍵にする。
 override_data {
   target          = data.aws_ssm_parameter.account_ids[0]
@@ -229,7 +229,7 @@ run "admin_identity_center" {
     error_message = "organization-baseline の Identity Center のインスタンスとメンバーアカウントが、deployment-identity の Identity Center の権限の Resource へ渡っていません（local.identity_center_enabled が false なら、権限が null ではありません）。"
   }
 
-  # permission set の provider の別名の既定の tag は、deployment-identity が払い出す所有の tag である（deployment-identity/ADR-0201 決定3）。
+  # permission set の provider の別名の既定の tag は、deployment-identity が払い出す所有の tag である（deployment-identity/ADR-0005 決定3）。
   assert {
     condition     = module.deployment_identity.identity_center_owner_tag == { "tabp:permission-set-owner" = "organization-baseline" }
     error_message = "deployment-identity が払い出す permission set の所有の tag が、tabp:permission-set-owner = organization-baseline ではありません。"
@@ -347,7 +347,7 @@ run "no_service_provisioning" {
   }
 }
 
-# ops-migrate の3つの role（deployment-identity/ADR-0201 決定24）。段の local と登録簿の一致は scripts/lib/cientry の
+# ops-migrate の3つの role（deployment-identity/ADR-0005 決定24）。段の local と登録簿の一致は scripts/lib/cientry の
 # TestCheckOpsStage が、記録の鍵の読みと検査は deployment-identity のテストが、段の両方の値で見る。
 run "ops_roles" {
   command = plan
@@ -363,7 +363,7 @@ run "ops_roles" {
 }
 # sample:begin
 
-# 退役中の旧の出力の鍵の ARN は、state の鍵の ARN の頭に literal の鍵 ID を継いで組む（deployment-identity/ADR-0201 決定4）。
+# 退役中の旧の出力の鍵の ARN は、state の鍵の ARN の頭に literal の鍵 ID を継いで組む（deployment-identity/ADR-0005 決定4）。
 run "retiring_output_key_arn" {
   command = plan
 

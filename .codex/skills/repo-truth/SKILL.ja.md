@@ -41,7 +41,7 @@
 **正本を特定する作業は、それを読む作業とは別の段である** —— そして答えが正しいかを決めるのは
 そちらの段である。
 
-なお文書の正本には、同じ場所に日本語の訳 `X.ja.md` が在る（ADR-0701 決定7）。 <!-- doc-pair:line -->
+なお文書の正本には、同じ場所に日本語の訳 `X.ja.md` が在る（ADR-0030 決定7）。 <!-- doc-pair:line -->
 訳は正本の後を追うので、訳でなく正本の `X.md` を読む。 <!-- doc-pair:line -->
 
 だからこのスキルの出力は、根拠と推論を分ける。不確かさへの礼儀が目的なのではない。読み手が覆せるのは、根拠が見えている
@@ -94,7 +94,7 @@
 | Rule —— ここで何をすべきか | 支配する文書 | **規則は未定義かもしれない** —— それ自体が所見だが、手順 2 が所有する索引を尽くした後に限る |
 | Rationale —— なぜこうなっているか | `docs/adr/`（root）と `usecases/<use-case>/docs/adr/`（当該ユースケース） | 決定は暗黙に下され、記録されなかった |
 | Procedure —— ここでどう行うか | `.makefiles/**`, `.lefthook.yaml`, `.github/workflows/`, `scripts/README.md` | **正規の手順が存在しないかもしれない** —— 基準は同じ。欠落を埋めるためにコマンドを作り出さない |
-| Contract —— この module は何を約束するか | `usecases/<use-case>/README.md` の supported / unsupported と公開 `variable` / `output` | 責務外と判断されたか、まだ書かれていない（ADR-0102 決定5・7） |
+| Contract —— この module は何を約束するか | `usecases/<use-case>/README.md` の supported / unsupported と公開 `variable` / `output` | 責務外と判断されたか、まだ書かれていない（ADR-0003 決定5・7） |
 | Vocabulary —— ここでその語が何を意味するか | 支配する定義とその使われ方 | 定義されていない語と、例から推した使い方とを区別する |
 | History —— いつ、なぜ変わったか | `git log`, merged PRs | — |
 

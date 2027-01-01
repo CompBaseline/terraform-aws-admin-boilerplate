@@ -114,7 +114,7 @@ unused_ci_exceptions := [sprintf("arn:aws:iam::%s:role/tabp-%s-ci-%s", [unused_a
 	some suffix in ["plan", "apply"]
 ]
 
-# 立ち上げの中の env の break-glass の role。valid は deny-bootstrap-role を付けないので、5つの env がすべて立ち上げの中である（organization-baseline/ADR-0101 決定9）。
+# 立ち上げの中の env の break-glass の role。valid は deny-bootstrap-role を付けないので、5つの env がすべて立ち上げの中である（organization-baseline/ADR-0002 決定9）。
 unused_break_glass_exceptions := [sprintf("arn:aws:iam::%s:role/break-glass/tabp-break-glass", [unused_account_ids[env]]) | some env in ["security", "log-archive", "dev", "stg", "prd"]]
 
 unused_exceptions := array.concat(unused_ci_exceptions, unused_break_glass_exceptions)
@@ -212,7 +212,7 @@ baseline_statement(sid, actions, exceptions) := {"Sid": sid, "Effect": "Deny", "
 # policies.tf と同じ順。Statement[0] が安全側の設定の停止と変更の Action。
 stop_statement := baseline_statement("DenyBaselineStop", baseline_actions, apply_roles("tabp"))
 
-# 既定の VPC と既定の subnet の作成は、主体の例外を持たない2つ目の文で拒む（account-baseline/ADR-0201 決定7）。
+# 既定の VPC と既定の subnet の作成は、主体の例外を持たない2つ目の文で拒む（account-baseline/ADR-0007 決定7）。
 default_vpc_statement := {"Sid": "DenyDefaultVpcCreation", "Effect": "Deny", "Action": ["ec2:CreateDefaultSubnet", "ec2:CreateDefaultVpc"], "Resource": "*"}
 
 change(address, type, after) := {"address": address, "type": type, "change": {"actions": ["create"], "after": after, "after_unknown": {}}}
@@ -862,7 +862,7 @@ test_violation_unused_regions_break_glass_exceptions if {
 	}
 }
 
-# 立ち上げの中の env は、plan に deny-bootstrap-role の付与が無いメンバーの env（organization-baseline/ADR-0101 決定9）。
+# 立ち上げの中の env は、plan に deny-bootstrap-role の付与が無いメンバーの env（organization-baseline/ADR-0002 決定9）。
 test_unused_bootstrapping_envs if {
 	p.unused_bootstrapping_envs == {"security", "log-archive", "dev", "stg", "prd"} with input as valid with data.policy_plan as pp(decl)
 	p.unused_bootstrapping_envs == {"log-archive", "dev", "stg", "prd"} with input as account_plan("ou-exam-security") with data.policy_plan as pp(account_decl)
@@ -1283,7 +1283,7 @@ r4(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の Action 
 
 r5(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の Action が、安全側の設定の停止と変更の Action と既定の VPC の作成の Action の両方に跨るか、どちらも含みません", [i])
 
-r6(i, extra, missing) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d]（%s の Action）の Action が、account-baseline/ADR-0201 決定1 の一覧と一致しません（余分 %v、不足 %v）", [i, stop_label, extra, missing])
+r6(i, extra, missing) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d]（%s の Action）の Action が、account-baseline/ADR-0007 決定1 の一覧と一致しません（余分 %v、不足 %v）", [i, stop_label, extra, missing])
 
 r7(a) := sprintf("[PLAN-ORG-09] deny-baseline-stop が %s を拒んでいません", [a])
 
@@ -1695,7 +1695,7 @@ test_violation_vault_ledger_key_alias_missing if {
 	fixture.has("[PLAN-ORG-11] protect-log-vault が、鍵の変更を alias alias/tabp-log-archive-ops-local* の鍵について拒んでいません", msgs)
 }
 
-# 手元の経路の記録の Bucket・alias・配送元（ops-ledger/ADR-0105 決定1）。
+# 手元の経路の記録の Bucket・alias・配送元（ops-ledger/ADR-0006 決定1）。
 test_violation_vault_local_resource_missing if {
 	vault_has(vault_with(0, with_key(vault_statements[0], "Resource", ["arn:aws:s3:::tabp-log-archive-audit-*", "arn:aws:s3:::tabp-log-archive-ops-ledger-*"])), "[PLAN-ORG-11] protect-log-vault が s3:putbucketpolicy を local-bucket について")
 	vault_has(vault_with(2, with_key(vault_statements[2], "Resource", ["arn:aws:kms:*:*:alias/tabp-log-archive-audit*", "arn:aws:kms:*:*:alias/tabp-log-archive-ops-ledger*"])), "[PLAN-ORG-11] protect-log-vault が kms:updatealias を local-alias について")
@@ -1756,7 +1756,7 @@ test_violation_vault_exception if {
 	}
 }
 
-# Bucket の文の root のセッションの例外（Null aws:AssumedRoot = true）は、その形でだけ、Bucket の文でだけ受ける（ops-ledger/ADR-0105 決定2）。
+# Bucket の文の root のセッションの例外（Null aws:AssumedRoot = true）は、その形でだけ、Bucket の文でだけ受ける（ops-ledger/ADR-0006 決定2）。
 test_violation_vault_bucket_root_session_value if {
 	every v in [{}, {"aws:AssumedRoot": true}] {
 		c := object.union(vault_exception, {"Null": v})
@@ -2722,7 +2722,7 @@ test_violation_inspector_disable_regions_alone if {
 # sample:replace-end
 
 # sample:begin
-# このリポジトリの開発に使う組織の止める形（security-tooling/ADR-0401 の「このリポジトリの運用」）: 有効にするリージョンを
+# このリポジトリの開発に使う組織の止める形（security-tooling/ADR-0010 の「このリポジトリの運用」）: 有効にするリージョンを
 # すべて空にし、点検の間に有効にするリージョンを無効にするリージョンへ移す。
 inspector_stop(regions) := {"enable_in_regions": {"@@assign": []}, "disable_in_regions": {"@@assign": regions}}
 
@@ -3021,7 +3021,7 @@ test_violation_guardduty_block_contents if {
 }
 
 # sample:begin
-# このリポジトリの開発に使う組織の止める形（security-tooling/ADR-0402 の「このリポジトリの運用」）: どのブロックも、宣言の
+# このリポジトリの開発に使う組織の止める形（security-tooling/ADR-0011 の「このリポジトリの運用」）: どのブロックも、宣言の
 # 保護プランと agent の管理をすべて disabled で持つ。
 gd_off := {"status": {"@@assign": "disabled"}}
 
@@ -3117,7 +3117,7 @@ test_violation_guardduty_attached_to_root if {
 	only(inspector_msgs(inp, d), "[PLAN-ORG-02] Root に guardduty-enablement が付いています")
 }
 
-# 宣言を保ったまま、実際の付けから1つを落とす（organization-baseline/ADR-0101 決定14）。
+# 宣言を保ったまま、実際の付けから1つを落とす（organization-baseline/ADR-0002 決定14）。
 guardduty_without(target) := fixture.plan(array.concat(
 	array.concat(base_without_guardduty, [guardduty_policy(guardduty_address, valid_guardduty_doc)]),
 	array.concat([policy(k, d) | some k, d in valid_docs], [a | some a in valid_attachments; not dropped_attachment(a, target)]),
@@ -3186,7 +3186,7 @@ test_violation_extra_raw_name_target_kept_with_mark if {
 	}
 }
 
-# --- 既定の VPC の作成の文（account-baseline/ADR-0201 決定7） ---
+# --- 既定の VPC の作成の文（account-baseline/ADR-0007 決定7） ---
 
 r_dv_keys(i) := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d]（既定の VPC の作成）の key が Sid・Effect・Action・Resource の4つではありません。条件で主体を外さないでください", [i])
 
@@ -3204,7 +3204,7 @@ test_violation_default_vpc_statement_with_exception if {
 test_violation_default_vpc_statement_action_missing if {
 	got := baseline_raw_violations(array.concat(valid_statements, [set_key(default_vpc_statement, "Action", ["ec2:CreateDefaultVpc"])]))
 	got == {
-		sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[1]（既定の VPC の作成 の Action）の Action が、account-baseline/ADR-0201 決定7 の一覧と一致しません（余分 %v、不足 %v）", [set(), {"ec2:createdefaultsubnet"}]),
+		sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[1]（既定の VPC の作成 の Action）の Action が、account-baseline/ADR-0007 決定7 の一覧と一致しません（余分 %v、不足 %v）", [set(), {"ec2:createdefaultsubnet"}]),
 		r7("ec2:createdefaultsubnet"),
 	}
 }

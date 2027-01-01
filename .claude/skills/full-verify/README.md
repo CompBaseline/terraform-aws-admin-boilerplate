@@ -58,7 +58,7 @@ the code) is also in scope.
 ### Fixing the Basis (Source of Truth)
 
 - The source of truth for intent is `CLAUDE.md` / `AGENTS.md` / `README.md` and `docs/adr/**` (the ownership
-  table of ADR-0701 decision 2). These always exist in this repository, so the run never falls into the "intent is undocumented" path.
+  table of ADR-0030 decision 2). These always exist in this repository, so the run never falls into the "intent is undocumented" path.
 - When a use case is touched, that use case's `usecases/<use-case>/README.md` and
   `usecases/<use-case>/docs/adr/` are also part of the basis (ADR-0001 decisions 12-14). Never judge by reading only the root ADRs.
 - Points that cannot be verified are not filled in by guessing — they are explicitly stated in the

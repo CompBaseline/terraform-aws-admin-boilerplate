@@ -100,7 +100,7 @@ func readExportRegions(o options) ([]string, error) {
 // sample:begin
 
 // exportSwitch は、export.tf の locals の、書き出し先の module を置くかの切り替え（このリポジトリの開発に使う組織が、有効化の
-// policy が GuardDuty を止める間は false にする。security-tooling/ADR-0104 の「このリポジトリの運用」）。
+// policy が GuardDuty を止める間は false にする。security-tooling/ADR-0005 の「このリポジトリの運用」）。
 const exportSwitch = "guardduty_export_on"
 
 // exportSwitchCount は、attr が count = local.guardduty_export_on ? 1 : 0 の字面か。
@@ -296,7 +296,7 @@ func describeExport(r exportRegion, dest string) string {
 }
 
 // checkFindingExport は、使うリージョンの各リージョンに detector と書き出し先が1つずつ在り、状態が PUBLISHING で、宛先の ARN が
-// GuardDuty の受けの Bucket の ARN と一致することを、読み取りだけで確かめる（security-tooling/ADR-0104）。object は読まない。
+// GuardDuty の受けの Bucket の ARN と一致することを、読み取りだけで確かめる（security-tooling/ADR-0005）。object は読まない。
 func checkFindingExport(o options, c *client, w io.Writer) error {
 	if err := requireSecurityAccount(o, c); err != nil {
 		return err

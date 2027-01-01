@@ -1,5 +1,5 @@
 
-# 立ち上げの中のメンバーアカウントの provider（organization-baseline/ADR-0203、deployment-identity/ADR-0201 決定22）。
+# 立ち上げの中のメンバーアカウントの provider（organization-baseline/ADR-0006、deployment-identity/ADR-0005 決定22）。
 # 引き受けてよい主体は、管理アカウントの IAM の Allow とメンバーの role の信頼条件が限る。
 data "aws_iam_session_context" "current" {
   arn = data.aws_caller_identity.current.arn

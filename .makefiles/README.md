@@ -6,12 +6,12 @@ Definitions of `make` targets. The `Makefile` at the repository root assembles t
 
 make holds only the **order** in which it invokes the operations substrate (`scripts/`) and tools, and light conditional branching. Judgment, computation,
 iteration, and processing scripts belong to the operations substrate's Go, and so do the tests
-([0702](../docs/adr/0702-repository-operations-substrate.md) decisions 24 and 25).
+([0031](../docs/adr/0031-repository-operations-substrate.md) decisions 24 and 25).
 What each tool checks is owned by [`scripts/README.md`](../scripts/README.md). This document owns only their invocation.
 
 **Do not write the target list by hand.** The canonical list is the `Makefile` and, in the files reached from it through `include`, the
 `.PHONY: <name> ## <description>` declarations. The tables in the per-area sections are what `make makefiles-readme-apply` writes from those declarations as
-generated regions, and `make help` prints its list from the same declarations ([0701](../docs/adr/0701-documentation-ownership-and-language.md) decisions 2 and 4).
+generated regions, and `make help` prints its list from the same declarations ([0030](../docs/adr/0030-documentation-ownership-and-language.md) decisions 2 and 4).
 Do not edit inside a region by hand; fix the declaration and regenerate. `make makefiles-readme-check` fails on drift between a region and the declarations.
 The prose outside the tables holds only what the declarations cannot express.
 
@@ -60,7 +60,7 @@ tables. The tables are split into sections by the directory, relative to `.makef
 
 ### Check invocation
 
-Define a check in one place, and express differences in the execution environment only through the invocation prefix ([0503](../docs/adr/0503-tool-execution-form.md) decisions 8-9).
+Define a check in one place, and express differences in the execution environment only through the invocation prefix ([0021](../docs/adr/0021-tool-execution-form.md) decisions 8-9).
 `runner.mk` assembles the prefix, and `RUNNER_MODE` (default `container`, `host` in CI) switches it.
 
 | Form | What it invokes | When to use |
@@ -69,11 +69,11 @@ Define a check in one place, and express differences in the execution environmen
 | `$(NODE_TOOL)` | The npm-side tool runner. On host, it installs the lockfile of `docker/tools/node` frozen and then invokes the installed tool (`exec` of `scripts/toolchain/node-tools`) | markdownlint-cli2, commitlint |
 | `$(PY_TOOL)` | The PyPI-side tool runner. On host, it checks `python/pylock.graphify.toml` as a declaration-and-lockfile pair, syncs it into a venv with hash verification, and then invokes the venv's tool (`exec` of `scripts/toolchain/python-tools`) | graphify |
 | `$(call RUN_SCRIPT,<name>,<args>)` | Builds and invokes `scripts/<name>` | Checks this repository wrote |
-| `$(call RUN_SCRIPT_HOST,<name>,<args>)` | Same as above, but without going through the container | Entry points that fall under the host rows of ADR-0503 decision 4 (those that invoke `aws` with live credentials, those that need prerequisites the tool runner's provisioning stage lacks, and lockfile generation and verification). The category of each entry point is held by the marker `# host(<category>/<tool>): <category> — <reason>` directly above the entry point's declaration (vocabulary and how it is checked: `scripts/workflow/host-entry-lint`, `make host-entry-lint`). Examples: rewriting the copy of the mise binary in the image (the container path builds the image before invocation, and fails there if the copied mise is below the lower bound in mise.toml); calling `docker` (tools that upstream distributes as images — Checkov / KICS / Semgrep CE — are invoked by `scripts/terraform/iac-scan` without mounting; ADR-0503 decisions 4 and 7); fixing or checking an image build's input (the copy) (without assuming that image can be built); invoking a child make (the child make picks the prefix per check and invokes the host's terraform or docker; `scripts/release/check-set`); calling the GitHub API (via `RUN_SCRIPT_HOST_GITHUB`, which passes the token only to the invoked tool, not to the build); entry points that only read a list (`make help`; it is the `Makefile`'s default goal, so `make` with no arguments is the same) |
-| No prefix (`terraform` directly) | The host's terraform | Terraform-side checks (ADR-0503 decisions 4 and 5). Only TFLint goes through `$(GO_TOOL)` |
+| `$(call RUN_SCRIPT_HOST,<name>,<args>)` | Same as above, but without going through the container | Entry points that fall under the host rows of ADR-0021 decision 4 (those that invoke `aws` with live credentials, those that need prerequisites the tool runner's provisioning stage lacks, and lockfile generation and verification). The category of each entry point is held by the marker `# host(<category>/<tool>): <category> — <reason>` directly above the entry point's declaration (vocabulary and how it is checked: `scripts/workflow/host-entry-lint`, `make host-entry-lint`). Examples: rewriting the copy of the mise binary in the image (the container path builds the image before invocation, and fails there if the copied mise is below the lower bound in mise.toml); calling `docker` (tools that upstream distributes as images — Checkov / KICS / Semgrep CE — are invoked by `scripts/terraform/iac-scan` without mounting; ADR-0021 decisions 4 and 7); fixing or checking an image build's input (the copy) (without assuming that image can be built); invoking a child make (the child make picks the prefix per check and invokes the host's terraform or docker; `scripts/release/check-set`); calling the GitHub API (via `RUN_SCRIPT_HOST_GITHUB`, which passes the token only to the invoked tool, not to the build); entry points that only read a list (`make help`; it is the `Makefile`'s default goal, so `make` with no arguments is the same) |
+| No prefix (`terraform` directly) | The host's terraform | Terraform-side checks (ADR-0021 decisions 4 and 5). Only TFLint goes through `$(GO_TOOL)` |
 
 The reason the last one is needed differs by caller, and each reduces to "a prerequisite the tool runner cannot provide"
-— the image is built so that no version manager remains in the provisioning stage ([0503](../docs/adr/0503-tool-execution-form.md) decision 11),
+— the image is built so that no version manager remains in the provisioning stage ([0021](../docs/adr/0021-tool-execution-form.md) decision 11),
 the tool runner cannot be built if the image's mise binary is below the lower bound, the tool runner has no `docker`, a child make invokes host tools, `git` / `gh` / the GitHub API use the host's credentials, an entry point that only reads a list must not require docker. **Which one applies is held by
 the comment in the calling `.mk`.**
 
@@ -119,9 +119,9 @@ exits 0. On failure it prints one line with the log location and the child make'
 ### Relation to local hooks
 
 `.lefthook.yaml` only calls `make <target>` and defines no checks. Authority lies with CI; the checks placed in
-hooks are limited to what is too late to find after a push ([0501](../docs/adr/0501-development-tooling-composition.md) decision 26):
+hooks are limited to what is too late to find after a push ([0019](../docs/adr/0019-development-tooling-composition.md) decision 26):
 the message at commit, and the leak of secrets and the shape of workflows at push. `make push-hook-lint` checks that no push skips them.
-**Do not create a check that holds only in a hook** ([0702](../docs/adr/0702-repository-operations-substrate.md) decision 19).
+**Do not create a check that holds only in a hook** ([0031](../docs/adr/0031-repository-operations-substrate.md) decision 19).
 
 ## Per-area sections
 
@@ -188,7 +188,7 @@ Checks for workflows and actions, commit messages, the egress SSOT, pinning of a
 | `check-callers-apply` | 検査の宣言（checks.json）から、検査を呼ぶ workflow（手動の検証ほか）の呼び出しの job を印の間へ書く |
 | `check-decl-lint` | 検査と job の宣言を、木の全体と照らす検査 |
 | `check-paths-apply` | 検査の宣言のうち paths を導く検査の、Terraform の木の拡張子の glob と scripts/lib の部分を導いて書く |
-| `check-paths-lint` | 検査の宣言の paths が、道具の外の走査器が読む入力を覆い、空の paths が常に走らせる理由を持ち、導く検査の paths が導いたものと一致することを検査（ADR-0603 決定17） |
+| `check-paths-lint` | 検査の宣言の paths が、道具の外の走査器が読む入力を覆い、空の paths が常に走らせる理由を持ち、導く検査の paths が導いたものと一致することを検査（ADR-0026 決定17） |
 | `check-triggers-apply` | 検査の宣言（checks.json）と分岐の宣言（branches.json）から、各検査の workflow の起動条件・題・concurrency を印の間へ書く |
 | `check-triggers-check` | 各検査の workflow の起動条件・題・concurrency が、宣言から生成したものと一致することを検査 |
 | `commitlint` | 直近の commit message を検査 |
@@ -210,10 +210,10 @@ Checks for workflows and actions, commit messages, the egress SSOT, pinning of a
 | `policy-rego-check` | CI の Rego のテストの job が terraform を走らせない形か（届くコードと workflow）を検査 |
 | `pr-comment-fence-lint` | PR コメント本文が Markdown を壊さないことを検査 |
 | `pr-comment-secret-lint` | PR へコメントする job に GITHUB_TOKEN 以外の secret を渡していないか検査 |
-| `push-hook-lint` | 手元の pre-push が、push の後では遅い検査を push の差分によらず毎回起動する形であることを検査（ADR-0501 決定26） |
+| `push-hook-lint` | 手元の pre-push が、push の後では遅い検査を push の差分によらず毎回起動する形であることを検査（ADR-0019 決定26） |
 | `release-checks-lint` | usecase ごとの必須の検査の宣言（release-checks.json）を、usecase・検査・Policy の package・env の呼び出しと突き合わせる |
 | `required-check-lint` | 保護設定が required とした context の報告 job と起動条件を検査 |
-| `runner-token-lint` | GitHub の token が運用機構のビルドとコンテナの環境に渡らず、起動した道具と build の secret にだけ渡ることを検査（ADR-0503 決定4・12） |
+| `runner-token-lint` | GitHub の token が運用機構のビルドとコンテナの環境に渡らず、起動した道具と build の secret にだけ渡ることを検査（ADR-0021 決定4・12） |
 | `setup-workflows-enable` | disabled_fork 状態のワークフローを一括で有効化します |
 | `shell-brace-lint` | make のレシピ・*.sh・workflow の run で、波括弧の無い変数の直後に全角の文字が来る形を検査 |
 | `shell-lint` | ファイルとして置かれたシェルスクリプトを検査 |
@@ -287,21 +287,21 @@ The protection-settings judgment and writes to GitHub are owned by `scripts/repo
 
 | Target | Description |
 | --- | --- |
-| `bringing-up-approvers-check` | 立ち上げ中の env の承認者（ADR-0603 決定49）が揃っていることを確かめる（読み取りのみ。role とブランチを作る前） |
+| `bringing-up-approvers-check` | 立ち上げ中の env の承認者（ADR-0026 決定49）が揃っていることを確かめる（読み取りのみ。role とブランチを作る前） |
 | `bringing-up-removable-check` | DEPLOY_ENV の立ち上げの承認者を外してよいかのうち、GitHub から読める条件を確かめる（STAGE=before は外す Pull Request の前、STAGE=apply は merge の後の適用の直前。読み取りのみ。管理者の資格情報。先に git fetch） |
-| `ci-changes` | [CI] Pull Request の gate で走るべき検査を決め、GITHUB_OUTPUT の run へ書く（ADR-0603 決定17） |
-| `ci-gate-compare` | [CI] Pull Request の gate の判定を、検査の宣言が無断で外されていないことだけで行う。検査の結果は読まない（ADR-0603 決定18 の例外） |
-| `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0603 決定17・18） |
-| `ci-line-poll` | [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0603 決定37・38） |
+| `ci-changes` | [CI] Pull Request の gate で走るべき検査を決め、GITHUB_OUTPUT の run へ書く（ADR-0026 決定17） |
+| `ci-gate-compare` | [CI] Pull Request の gate の判定を、検査の宣言が無断で外されていないことだけで行う。検査の結果は読まない（ADR-0026 決定18 の例外） |
+| `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0026 決定17・18） |
+| `ci-line-poll` | [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0026 決定37・38） |
 | `ci-needs-judge` | [CI] needs のすべての job が success であることの判定 |
 | `ci-verdict` | 線へ merge する前に、Pull Request（PR=）の走るべき検査がすべて成功しているかを1回読み、head を固定した merge のコマンドを出す（GitHub へは書き込まない。宛先の先端の木で打つ） |
-| `deploy-branch-created-check` | 作って ruleset を適用した DEPLOY_ENV のデプロイブランチが、作成の条件（ADR-0603 決定35）を満たすことを確かめる（読み取りのみ。管理者の資格情報。先に git fetch） |
+| `deploy-branch-created-check` | 作って ruleset を適用した DEPLOY_ENV のデプロイブランチが、作成の条件（ADR-0026 決定35）を満たすことを確かめる（読み取りのみ。管理者の資格情報。先に git fetch） |
 | `deploy-branch-exists` | DEPLOY_ENV のデプロイブランチが在ることを確かめる（読み取りのみ。bootstrap の段4 の apply の前） |
 | `deploy-branch-runs-check` | DEPLOY_ENV のデプロイブランチの名前の run を、起動した更新で分け、ほかのものが無いことを確かめる（読み取りのみ。立ち上げの承認者を外す前。先に git fetch） |
-| `deploy-source-check` | [CI] デプロイブランチへ入る Pull Request の head を検査する（ADR-0603 決定31） |
-| `promotion-compat-check` | [CI] 線の Pull Request の merge の木を、各デプロイブランチの先頭の昇格の受付が読めるかを確かめる（ADR-0603 決定50） |
+| `deploy-source-check` | [CI] デプロイブランチへ入る Pull Request の head を検査する（ADR-0026 決定31） |
+| `promotion-compat-check` | [CI] 線の Pull Request の merge の木を、各デプロイブランチの先頭の昇格の受付が読めるかを確かめる（ADR-0026 決定50） |
 | `promotion-egress-gate` | [CI] 昇格を、宛先の env の root が要る egress の宛先を head の job の許可が通すときだけ受け付ける判定 |
-| `promotion-lock-gate` | [CI] admin への昇格を1件ずつ受け付ける判定（ADR-0603 決定40〜42） |
+| `promotion-lock-gate` | [CI] admin への昇格を1件ずつ受け付ける判定（ADR-0026 決定40〜42） |
 | `promotion-lock-merge-check` | admin への merge の直前に、受付の組が今も成り立つかを照らす（PR=・HEAD=） |
 | `promotion-order-check` | prd への merge の前に、先行の apply の成功を今の応答で照らす（PR=・HEAD=） |
 | `promotion-order-gate` | [CI] prd への昇格を、先行（develop か staging）の apply の成功で受け付ける判定 |
@@ -311,7 +311,7 @@ The protection-settings judgment and writes to GitHub are owned by `scripts/repo
 | `repo-settings-check` | 保護設定の宣言が整合しているか検証（書き換えなし・CI用） |
 | `repo-settings-drift` | 保護設定の宣言と GitHub の実態を突き合わせる（読み取りのみ） |
 | `setup-branch-protection-apply` | ruleset の宣言（rulesets/）を対象リポジトリの ruleset へ適用（宣言に無い ruleset は消さない。立ち上げ中の env のデプロイブランチの、まだ無い ruleset は、ブランチが在るときだけ作る） |
-| `setup-deploy-branch-create` | 立ち上げ中の DEPLOY_ENV のデプロイブランチを、作る前の条件（ADR-0603 決定35）を満たすときだけ、デフォルトブランチの先頭から作る（先に git fetch） |
+| `setup-deploy-branch-create` | 立ち上げ中の DEPLOY_ENV のデプロイブランチを、作る前の条件（ADR-0026 決定35）を満たすときだけ、デフォルトブランチの先頭から作る（先に git fetch） |
 | `setup-environments-apply` | environments.json を対象リポジトリの environment へ適用（立ち上げ中の env のデプロイブランチは、作成を確かめてから plan に許す。先に git fetch） |
 | `setup-gh-login` | ghコマンドでログインを行います |
 | `setup-labels-create` | .github/settings/labels.json に基づいてラベルを作成 |
@@ -383,7 +383,7 @@ Markdown style, ADR structure, existence of skill references, and this document'
 
 ### `python/`
 
-Lockfile generation and verification for PyPI-side tools, and the knowledge graph ([0503](../docs/adr/0503-tool-execution-form.md) decisions 14-18). `graphify-update`, `graphify-query`, `graphify-fetch`, `graphify-source-branch`, and `graphify-publish` are not placed on the required-check path.
+Lockfile generation and verification for PyPI-side tools, and the knowledge graph ([0021](../docs/adr/0021-tool-execution-form.md) decisions 14-18). `graphify-update`, `graphify-query`, `graphify-fetch`, `graphify-source-branch`, and `graphify-publish` are not placed on the required-check path.
 
 The knowledge graph of the public branches (the deployment branch of `branches.json`'s release_base, and each line) is published by `graphify.yaml` on every push
 as an artifact (retained for 90 days). Running `make graphify-fetch` in a working worktree uses `GRAPHIFY_BRANCH` if set;
@@ -425,7 +425,7 @@ Secret scanning, vulnerability and configuration scanning, and the supply-chain 
 | `push-refs` | push する commit が、secret-scan の範囲（HEAD まで）か公開済みかを検査（標準入力は git が pre-push へ渡す ref の一覧） |
 | `secret-scan` | push 予定の commit 範囲に秘密が無いことを検査 |
 | `secret-scan-history` | 全履歴を走査（検出ルールの更新で過去が対象になるため定期実行する） |
-| `secret-scan-line` | HEAD から届く履歴を走査（線への push。ADR-0302 決定6） |
+| `secret-scan-line` | HEAD から届く履歴を走査（線への push。ADR-0016 決定6） |
 | `secret-suppression-lint` | 秘密の走査の抑止が、理由つきの fingerprint・path 単位であることを検査 |
 | `secret-suppression-lint-line` | secret-suppression-lint を、fingerprint の commit を HEAD から届く履歴と照らして検査 |
 | `semgrep` | Terraform の誤設定を Semgrep CE で検査（所見があれば落ちる） |
@@ -441,7 +441,7 @@ Secret scanning, vulnerability and configuration scanning, and the supply-chain 
 | `trivy-license` | 依存のライセンスを列挙（報告のみ） |
 | `trivy-secret` | 作業ツリーの秘密を検査（gitleaks との重複は意図的） |
 | `trufflehog-history` | 全履歴を trufflehog で走査 |
-| `trufflehog-line` | HEAD から届く履歴を trufflehog で走査（線への push。ADR-0302 決定6） |
+| `trufflehog-line` | HEAD から届く履歴を trufflehog で走査（線への push。ADR-0016 決定6） |
 | `trufflehog-scan` | push 予定の commit 範囲を trufflehog で走査 |
 | `trufflehog-worktree` | commit 前の作業ツリーを trufflehog で走査 |
 | `zizmor` | workflow の template injection を high でゲート |
@@ -463,17 +463,17 @@ agreement between the bootstrap plan's expected values and the identity root), a
 | `check-plan-expected` | bootstrap の plan の期待値が identity root の mock の plan と一致するかを検査 |
 | `contact-points` | Terraform のソースから接触点の候補（provider・state の置き場・共有の parameter ほか）を TSV で出す（0件なら失敗） |
 | `iac-scan` | Security の4つの道具（Checkov・KICS・Semgrep・Trivy の config）をまとめて走らせる |
-| `identity-wildcard-allows-apply` | 宣言 deployment_identity_wildcard_allows から ADR-0201 の組の表の区間を書く |
-| `identity-wildcard-allows-check` | ADR-0201 の根拠の表と宣言の組の対応と、組の表の区間が宣言からの生成と一致するかを検証（書き換えなし） |
+| `identity-wildcard-allows-apply` | 宣言 deployment_identity_wildcard_allows から ADR-0005 の組の表の区間を書く |
+| `identity-wildcard-allows-check` | ADR-0005 の根拠の表と宣言の組の対応と、組の表の区間が宣言からの生成と一致するかを検証（書き換えなし） |
 | `identity-wildcard-allows-propose` | 直前の tf-policy の identity root の plan と宣言の差と、直す途中の行の組の案を出す（書き換えなし） |
 | `infra-code-decl-check` | 許可リストの宣言を ADR・ソースの所在・code owner の宣言・検査の宣言（checks.json）と突き合わせる |
 | `infra-code-detect` | Terraform の構成からインフラ内コードを検出し、読んだファイルと block を独立の経路と突き合わせる |
-| `infra-code-gate` | インフラ内コードを検出し、許可リストに無いものを落とす（ADR-0103） |
+| `infra-code-gate` | インフラ内コードを検出し、許可リストに無いものを落とす（ADR-0004） |
 | `infra-code-verify` | 検出の Rego のテストを走らせ、各 deny に違反と非違反のテストがあることを検査 |
 | `layer-check` | 層の規則（usecase 直下の block、module の source の向き、attachment 型の親の同居と共存）を HCL のソースで検査する |
 | `layer-detect` | Terraform の構成を層の規則で検査し、読んだファイルを独立の走査と突き合わせる |
 | `layer-inputs` | 層の検査の入力を、HCL の構文の木とは別の経路で数える |
-| `layer-owned` | 層の検査に渡す ADR-0601 決定20 の一覧（ignore_changes に置ける組）を、ADR の表から作る |
+| `layer-owned` | 層の検査に渡す ADR-0024 決定20 の一覧（ignore_changes に置ける組）を、ADR の表から作る |
 | `layer-schema` | 層の検査に渡す AWS Provider の schema の一覧（lock した版ごとの和）を作る |
 | `layer-verify` | 層の検査の Rego のテストを走らせ、各 deny に違反と非違反のテストがあることを検査 |
 | `moved-check` | 内部の resource address の変更が、同じ変更で moved か removed を持つことを、最初の親の木と比べて検査する |
@@ -505,7 +505,7 @@ agreement between the bootstrap plan's expected values and the identity root), a
 ### `terraform/operation/`
 
 Entry points that run Terraform. `local.mk` is for a person's local machine (logging in to AWS, init and plan of env roots); `ci.mk` is for
-CI (plan and apply after assuming a role through OIDC). `ops-local.mk` is the local path of ops-migrate (ADR-0606 decision 19):
+CI (plan and apply after assuming a role through OIDC). `ops-local.mk` is the local path of ops-migrate (ADR-0029 decision 19):
 the owner runs the AWS CLI's `sts assume-role` with the profile of the break-glass IAM user to create a credentials file, and
 `scripts/aws/ops-migrate` reads only that file.
 
@@ -526,7 +526,7 @@ and evaluates with that version's `plan-permissions`. In a promotion, only when 
 is undetermined. A recovery promotion (mode `recovery`) only checks the promotion-lock, is exempt from evaluating the preceding version,
 and does not allow deferral. For a plan that is not a promotion, deferral is allowed only when `ci-prepare` confirmed a Pull Request to a line that carries changes
 to that deployment branch (`GITHUB_EVENT_NAME`, `GITHUB_BASE_REF` and the branch declaration); if `bootstrap-check` does not report the number of removed elements, the stage fails.
-It does not replace the checks required at the promotion (deployment-identity/ADR-0201 decision 23). The identity root plan entry points
+It does not replace the checks required at the promotion (deployment-identity/ADR-0005 decision 23). The identity root plan entry points
 (`ci-plan-<env>-identity`) and apply entry points (`ci-apply-<env>-identity`)
 then invoke the stage `ci-bootstrap-close` to judge the order of closing the bootstrap. Whether the stage is needed is likewise decided by `tf-local ci-prepare`
 from the entry point's values (plan or apply, env, identity), and an apply entry point applies only a plan that passed that stage. The member identity root plan entry points
@@ -546,7 +546,7 @@ the identity root's region invokes `scripts/aws/bootstrap-check account`, passin
 `setup-bootstrap-check-account`, `setup/bootstrap.mk`). The profile of entry points that invoke Terraform (`TF_LOCAL_PROFILE`) has no common default.
 `setup-bootstrap-admin-identity-init` and `setup-bootstrap-admin-identity-plan` use `TF_BOOTSTRAP_PROFILE` as the default, and each CI entry point sets a profile with the same name as its role
 (that one line is checked by `scripts/lib/cientry`). Invoking these two entry points with `TF_LOCAL_PROFILE` empty makes `tf-local` reject the empty `-profile`. Entry points that span stages (`setup-bootstrap-verify`, `ci-trail`, `setup-sso-login`)
-have no default profile and pass `PROFILE` literally. If it is empty, the operations substrate fails without invoking aws (ADR-0702 decision 26).
+have no default profile and pass `PROFILE` literally. If it is empty, the operations substrate fails without invoking aws (ADR-0031 decision 26).
 `setup-bootstrap-verify` invokes `scripts/aws/bootstrap-check verify`, passing `STAGE` and, when non-empty, `BOOTSTRAP_EXECUTOR` and `POLICY_SOURCE`. When `POLICY_SOURCE=reference`, it also passes the output location of `make tf-policy` (`-out`) as `-reference-dir`.
 bootstrap-check owns invoking aws.
 `check-plan-expected` compares the mock plan of run `check_plan` in `env/admin/identity` with `check-plan.expected` plus the conditional expected values `check-plan-*.expected`, using `scripts/aws/bootstrap-check plan -mock`. It passes the directory of that root as `-root`, and `check-plan-identity-center.expected` is added only while `identity_center_enabled` in the locals there is `true`.

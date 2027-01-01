@@ -129,7 +129,7 @@ func childEnv(base, env []string) []string {
 }
 
 // client は、aws に --output json と --region を付けて起動する。読み取りの操作（isRead）はどれも起動してよく、
-// 書き込みの操作は writes に在るものだけを起動する（ADR-0702 決定26・27）。
+// 書き込みの操作は writes に在るものだけを起動する（ADR-0031 決定26・27）。
 type client struct {
 	aws    awsFunc
 	region string
@@ -256,7 +256,7 @@ func (c *client) writeIn(region string, args ...string) error {
 }
 
 // writeSecret は write と同じだが、secret を引数に載せず、所有者だけが読める一時ファイルの JSON として
-// --cli-input-json で渡す（ADR-0702 決定27）。一時ファイルは起動の後に消す。
+// --cli-input-json で渡す（ADR-0031 決定27）。一時ファイルは起動の後に消す。
 func (c *client) writeSecret(secret map[string]any, args ...string) error {
 	return c.writeSecretIn("", secret, args...)
 }

@@ -1,5 +1,5 @@
 # CI の plan と apply の role に付く Allow が組織の trail に許す範囲を、Sid や Condition で絞らずに検査する
-# （deployment-identity/ADR-0201 決定13・17・18）。管理アカウントの ID は plan.deployment_identity_instances が渡す。
+# （deployment-identity/ADR-0005 決定13・17・18）。管理アカウントの ID は plan.deployment_identity_instances が渡す。
 package plan.deployment_identity_organization_trail
 
 import data.plan.lib
@@ -97,7 +97,7 @@ default owner_shown := "（組めない）"
 
 owner_shown := owner_arn
 
-# 委任管理者（security）の CreateTrail の認可も、管理アカウントの trail の ARN で評価される（deployment-identity/ADR-0201 決定13）。
+# 委任管理者（security）の CreateTrail の認可も、管理アカウントの trail の ARN で評価される（deployment-identity/ADR-0005 決定13）。
 allowed_resource(t) := owner_arn if placement[t]
 
 covers(s, t) if {
@@ -199,7 +199,7 @@ deny contains msg if {
 	some x in allows
 	some t in denied_actions
 	covers(x.s, t)
-	msg := sprintf("[PLAN-DIOT-01] %s の Allow が %s を許しています。trail の削除・logging の停止・selector と tag の書き込みは与えません（deployment-identity/ADR-0201 決定18）", [x.address, t])
+	msg := sprintf("[PLAN-DIOT-01] %s の Allow が %s を許しています。trail の削除・logging の停止・selector と tag の書き込みは与えません（deployment-identity/ADR-0005 決定18）", [x.address, t])
 }
 
 deny contains msg if {
@@ -207,7 +207,7 @@ deny contains msg if {
 	some x in allows
 	some t, _ in object.union(placement, describe_placement)
 	covers(x.s, t)
-	msg := sprintf("[PLAN-DIOT-01] %s の Allow が %s を許しています。組織の trail の権限は、env が security の instance にだけ置きます（deployment-identity/ADR-0201 決定13）", [x.address, t])
+	msg := sprintf("[PLAN-DIOT-01] %s の Allow が %s を許しています。組織の trail の権限は、env が security の instance にだけ置きます（deployment-identity/ADR-0005 決定13）", [x.address, t])
 }
 
 deny contains msg if {
@@ -216,7 +216,7 @@ deny contains msg if {
 	some t, _ in placement
 	covers(x.s, t)
 	not resource_ok(x.s, t)
-	msg := sprintf("[PLAN-DIOT-01] %s の Allow が %s を %v に許しています。CreateTrail・StartLogging・UpdateTrail・GetTrailStatus・ListTags は管理アカウントの組織の trail（%s）に限ってください（deployment-identity/ADR-0201 決定13）", [x.address, t, object.get(x.s, "Resource", object.get(x.s, "NotResource", null)), owner_shown])
+	msg := sprintf("[PLAN-DIOT-01] %s の Allow が %s を %v に許しています。CreateTrail・StartLogging・UpdateTrail・GetTrailStatus・ListTags は管理アカウントの組織の trail（%s）に限ってください（deployment-identity/ADR-0005 決定13）", [x.address, t, object.get(x.s, "Resource", object.get(x.s, "NotResource", null)), owner_shown])
 }
 
 # --- PLAN-DIOT-02: 文と policy の分け方 ---
@@ -227,21 +227,21 @@ deny contains msg if {
 	some t, k in object.union(placement, describe_placement)
 	covers(x.s, t)
 	x.key != k
-	msg := sprintf("[PLAN-DIOT-02] %s の Allow が %s を許しています。この Action は %v にだけ置きます（deployment-identity/ADR-0201 決定13・17）", [x.address, t, object.get(wl, k, k)])
+	msg := sprintf("[PLAN-DIOT-02] %s の Allow が %s を許しています。この Action は %v にだけ置きます（deployment-identity/ADR-0005 決定13・17）", [x.address, t, object.get(wl, k, k)])
 }
 
 deny contains msg if {
 	some x in allows
 	covers(x.s, "cloudtrail:createtrail")
 	lib.lower_all(object.get(x.s, "Action", [])) != ["cloudtrail:createtrail"]
-	msg := sprintf("[PLAN-DIOT-02] %s の CreateTrail を許す Allow が、CreateTrail だけを Action に持つ作成専用の文ではありません（deployment-identity/ADR-0201 決定13）", [x.address])
+	msg := sprintf("[PLAN-DIOT-02] %s の CreateTrail を許す Allow が、CreateTrail だけを Action に持つ作成専用の文ではありません（deployment-identity/ADR-0005 決定13）", [x.address])
 }
 
 deny contains msg if {
 	some x in allows
 	covers(x.s, "cloudtrail:describetrails")
 	lib.lower_all(object.get(x.s, "Action", [])) != ["cloudtrail:describetrails"]
-	msg := sprintf("[PLAN-DIOT-02] %s の DescribeTrails を許す Allow が、DescribeTrails だけを Action に持つ文ではありません（deployment-identity/ADR-0201 決定13）", [x.address])
+	msg := sprintf("[PLAN-DIOT-02] %s の DescribeTrails を許す Allow が、DescribeTrails だけを Action に持つ文ではありません（deployment-identity/ADR-0005 決定13）", [x.address])
 }
 
 # --- PLAN-DIOT-03: 在るべき文 ---
@@ -262,7 +262,7 @@ deny contains msg if {
 	some k, wants in required
 	some want in wants
 	not present(k, want)
-	msg := sprintf("[PLAN-DIOT-03] %v に、Action %v だけを %s に許す、Condition の無い Allow がありません（deployment-identity/ADR-0201 決定13）", [object.get(wl, k, k), want.actions, want.resource])
+	msg := sprintf("[PLAN-DIOT-03] %v に、Action %v だけを %s に許す、Condition の無い Allow がありません（deployment-identity/ADR-0005 決定13）", [object.get(wl, k, k), want.actions, want.resource])
 }
 
 present(k, want) if {

@@ -270,7 +270,7 @@ func requireEc2ImpactAccount(o options, c *client, w io.Writer, org organization
 	return want, nil
 }
 
-// splitEc2Regions は、使えるリージョンを、読む使うリージョン（-region と us-east-1。repository-wide/ADR-0209 決定8）と、
+// splitEc2Regions は、使えるリージョンを、読む使うリージョン（-region と us-east-1。repository-wide/ADR-0013 決定8）と、
 // 読まないリージョンに分ける。どちらも整列を保つ。
 func splitEc2Regions(region string, usable []string) (read, skipped []string) {
 	for _, r := range usable {

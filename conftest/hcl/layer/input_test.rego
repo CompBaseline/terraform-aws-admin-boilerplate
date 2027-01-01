@@ -55,7 +55,7 @@ denies_raw(doc, listed, d, parsed, counts) := result if {
 		with data.owned_attributes as fixture_owned
 }
 
-# fixture_owned は、ADR-0601 決定20 の一覧の写し（tf-local owned-attrs の出力の形）。
+# fixture_owned は、ADR-0024 決定20 の一覧の写し（tf-local owned-attrs の出力の形）。
 fixture_owned := [
 	{"type": "aws_ecs_service", "attribute": "task_definition"},
 	{"type": "aws_organizations_organization", "attribute": "aws_service_access_principals"},
@@ -233,7 +233,7 @@ test_LY002_allow_listed_matches_read if {
 	count(with_id(denies(fx("ok_module")), "LY002")) == 0
 }
 
-# --- LY004（入力の形と、独立の経路の数との突き合わせ。ADR-0702 決定15） ---
+# --- LY004（入力の形と、独立の経路の数との突き合わせ。ADR-0031 決定15） ---
 
 ly004(doc, parsed, counts) := with_id(denies_raw(doc, listed_of(fx("ok_module")), fixture_decl, parsed, counts), "LY004")
 

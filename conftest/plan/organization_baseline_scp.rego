@@ -1,5 +1,5 @@
-# organization-baseline の SCP・RCP の形と付け先（organization-baseline/ADR-0101、ADR-0301 決定19、ADR-0602 決定11。
-# conftest/plan/README.md の plan.organization_baseline_scp）。付け先は OU と Root の address と plan の値で判定する（ADR-0402 決定13）。
+# organization-baseline の SCP・RCP の形と付け先（organization-baseline/ADR-0002、ADR-0015 決定19、ADR-0025 決定11。
+# conftest/plan/README.md の plan.organization_baseline_scp）。付け先は OU と Root の address と plan の値で判定する（ADR-0018 決定13）。
 package plan.organization_baseline_scp
 
 import data.plan.lib
@@ -30,16 +30,16 @@ statement_policies := {
 	"deny-detection-stop", "preview-scp", "preview-rcp",
 }
 
-# Prod へ広げる前の文を NonProd にだけ効かせる policy と、その種類（organization-baseline/ADR-0101 決定4）。
+# Prod へ広げる前の文を NonProd にだけ効かせる policy と、その種類（organization-baseline/ADR-0002 決定4）。
 preview_policies := {"preview-scp": "SERVICE_CONTROL_POLICY", "preview-rcp": "RESOURCE_CONTROL_POLICY"}
 
-# Inspector の policy の宣言（organization-baseline/ADR-0101 決定13、security-tooling/ADR-0401 決定2）。
+# Inspector の policy の宣言（organization-baseline/ADR-0002 決定13、security-tooling/ADR-0010 決定2）。
 inspector_decl := object.get(ob, "inspector", null)
 
-# GuardDuty の policy の宣言（organization-baseline/ADR-0101 決定14、security-tooling/ADR-0402 決定2）。
+# GuardDuty の policy の宣言（organization-baseline/ADR-0002 決定14、security-tooling/ADR-0011 決定2）。
 guardduty_decl := object.get(ob, "guardduty", null)
 
-# リージョンの集合は repository-wide/ADR-0209 の写し（data.policy_plan.default_regions。正は modules/default-regions）。
+# リージョンの集合は repository-wide/ADR-0013 の写し（data.policy_plan.default_regions。正は modules/default-regions）。
 default_region_list := object.get(object.get(data.policy_plan, "default_regions", {}), "aws", null)
 
 required_ous := {"Workloads", "Prod"}
@@ -62,7 +62,7 @@ attachment_declared(key) if {
 	count(declared_targets[key]) > 0
 }
 
-# 本体だけを置き、どこにも付けない policy（organization-baseline/ADR-0101 決定4）。付け先の並びは空でよい。
+# 本体だけを置き、どこにも付けない policy（organization-baseline/ADR-0002 決定4）。付け先の並びは空でよい。
 unattached_policies := {"deny-detection-stop"}
 
 attachment_declared(key) if {
@@ -83,7 +83,7 @@ target_names[id] := env if {
 	is_string(id)
 }
 
-# 管理アカウントへの直の付けは Management と読む（organization-baseline/ADR-0101 決定14）。メンバーのアカウントの ID と重なる
+# 管理アカウントへの直の付けは Management と読む（organization-baseline/ADR-0002 決定14）。メンバーのアカウントの ID と重なる
 # 宣言の組み立ての誤りは PLAN-ORG-00 が拒み、名前を2つ持たせない。
 management_id := organization.master_account_id
 
@@ -506,7 +506,7 @@ principal_exceptions(s) := {v |
 }
 
 # 立ち上げの中の env の break-glass の role は、アカウントの ID で限った ARN のときだけ、使うリージョンの外への要求の拒否の
-# 例外にできる（organization-baseline/ADR-0101 決定9）。
+# 例外にできる（organization-baseline/ADR-0002 決定9）。
 bootstrap_break_glass_exception("deny-enable-region", s, v) if {
 	s in unused_regions_statements
 	v in unused_bootstrap_break_glass
@@ -527,7 +527,7 @@ governance_roles_shape if {
 	not s.Condition
 }
 
-# 外せるのは StackSet の実行の role だけで、その名前の role はメンバーの主体に作らせない（organization-baseline/ADR-0202）。
+# 外せるのは StackSet の実行の role だけで、その名前の role はメンバーの主体に作らせない（organization-baseline/ADR-0005）。
 governance_roles_shape if {
 	some s in statements("protect-governance-roles")
 	s.Effect == "Deny"
@@ -546,7 +546,7 @@ stacksets_exec_protected if {
 	}
 }
 
-# メンバーの IAM Identity Center の role と SAML provider への書き込みの拒否（organization-baseline/ADR-0101 決定5）。
+# メンバーの IAM Identity Center の role と SAML provider への書き込みの拒否（organization-baseline/ADR-0002 決定5）。
 identity_center_resources := {"arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*", "arn:aws:iam::*:saml-provider/AWSSSO_*"}
 
 identity_center_actions := {"iam:Attach*", "iam:Create*", "iam:Delete*", "iam:Detach*", "iam:PassRole", "iam:Put*", "iam:Tag*", "iam:Untag*", "iam:Update*"}
@@ -609,8 +609,8 @@ deny contains msg if {
 	msg := sprintf("[PLAN-ORG-07] RCP %s が %s を拒みます", [key, action])
 }
 
-# account-baseline の設定を止める Action（account-baseline/ADR-0201 決定1）。既定の VPC と既定の subnet の作成は、主体の例外を
-# 持たない2つ目の文で拒む（同 決定7、account-baseline/ADR-0105 決定4）。
+# account-baseline の設定を止める Action（account-baseline/ADR-0007 決定1）。既定の VPC と既定の subnet の作成は、主体の例外を
+# 持たない2つ目の文で拒む（同 決定7、account-baseline/ADR-0006 決定4）。
 baseline_actions := {
 	"stop": {
 		"access-analyzer:createarchiverule", "access-analyzer:deleteanalyzer", "access-analyzer:updatearchiverule",
@@ -631,7 +631,7 @@ baseline_kind_labels := {"stop": "安全側の設定の停止と変更", "defaul
 
 baseline_default_vpc(s) if baseline_kind(s) == "default_vpc"
 
-# 種類ごとの Action の一覧を持つ account-baseline/ADR-0201 の決定。
+# 種類ごとの Action の一覧を持つ account-baseline/ADR-0007 の決定。
 baseline_decisions := {"stop": "決定1", "default_vpc": "決定7"}
 
 # 主体の例外（ArnNotLike の aws:PrincipalArn）を持つ文の種類。
@@ -680,7 +680,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-ORG-09] deny-baseline-stop の Statement[%d] の key が Sid・Effect・Action・Resource・Condition の5つではありません", [i])
 }
 
-# 既定の VPC の作成の文は、CI の apply の role を含むどの主体にも効く（account-baseline/ADR-0201 決定7）。
+# 既定の VPC の作成の文は、CI の apply の role を含むどの主体にも効く（account-baseline/ADR-0007 決定7）。
 deny contains msg if {
 	some i, s in baseline_statements
 	baseline_kind(s) == "default_vpc"
@@ -724,7 +724,7 @@ deny contains msg if {
 	want := baseline_actions[kind]
 	got != want
 	msg := sprintf(
-		"[PLAN-ORG-09] deny-baseline-stop の Statement[%d]（%s の Action）の Action が、account-baseline/ADR-0201 %s の一覧と一致しません（余分 %v、不足 %v）",
+		"[PLAN-ORG-09] deny-baseline-stop の Statement[%d]（%s の Action）の Action が、account-baseline/ADR-0007 %s の一覧と一致しません（余分 %v、不足 %v）",
 		[i, baseline_kind_labels[kind], baseline_decisions[kind], got - want, want - got],
 	)
 }
@@ -783,7 +783,7 @@ deny contains msg if {
 	msg := "[PLAN-ORG-09] deny-baseline-stop の policy の name から project が決まりません（<project>-deny-baseline-stop の形ではありません）"
 }
 
-# account-baseline/ADR-0201 決定4。
+# account-baseline/ADR-0007 決定4。
 deny contains msg if {
 	content("deny-enable-region")
 	not enable_region_shape
@@ -797,9 +797,9 @@ enable_region_shape if {
 	not s.Condition
 }
 
-# 証跡の保管庫と ops-migrate の記録を守る SCP（audit-evidence/ADR-0105、ops-ledger/ADR-0105）。Action ごとに、拒む Resource の種類を持つ。
+# 証跡の保管庫と ops-migrate の記録を守る SCP（audit-evidence/ADR-0006、ops-ledger/ADR-0006）。Action ごとに、拒む Resource の種類を持つ。
 # project の token は例外の role の名前から読み、Resource と alias の pattern を同じ token で組む。例外は log-archive のアカウントの
-# role に限る（ops-ledger/ADR-0105 決定2）。
+# role に限る（ops-ledger/ADR-0006 決定2）。
 vault_exception_projects contains project if {
 	some s in statements("protect-log-vault")
 	some v in lib.as_array(object.get(object.get(object.get(s, "Condition", {}), "ArnNotLike", {}), "aws:PrincipalArn", []))
@@ -838,7 +838,7 @@ vault_resources := {
 	"ledger-log-group": sprintf(`^arn:aws:logs:\*:\*:log-group:%s-log-archive-ops-ledger\*$`, [vault_project]),
 	"ledger-delivery-source": sprintf(`^arn:aws:logs:\*:\*:delivery-source:%s-log-archive-ops-ledger\*$`, [vault_project]),
 	"ledger-delivery-destination": sprintf(`^arn:aws:logs:\*:\*:delivery-destination:%s-log-archive-ops-ledger\*$`, [vault_project]),
-	# 手元の経路の記録（ops-ledger/ADR-0105 決定1）。delivery destination と Log Group は CI の経路の記録と共有する。
+	# 手元の経路の記録（ops-ledger/ADR-0006 決定1）。delivery destination と Log Group は CI の経路の記録と共有する。
 	"local-bucket": sprintf(`^arn:aws:s3:::%s-log-archive-ops-local-\*$`, [vault_project]),
 	"local-alias": sprintf(`^arn:aws:kms:\*:\*:alias/%s-log-archive-ops-local\*$`, [vault_project]),
 	"local-delivery-source": sprintf(`^arn:aws:logs:\*:\*:delivery-source:%s-log-archive-ops-local\*$`, [vault_project]),
@@ -855,15 +855,15 @@ vault_base_kind(kind) := vault_record_kinds[kind]
 
 vault_base_kind(kind) := kind if not vault_record_kinds[kind]
 
-# 鍵は alias の条件で名指す（audit-evidence/ADR-0105 決定4）。
+# 鍵は alias の条件で名指す（audit-evidence/ADR-0006 決定4）。
 vault_key_aliases := {sprintf("alias/%s-log-archive-%s*", [vault_project, k]) | some k in {"audit", "ops-ledger", "ops-local"}}
 
 vault_ci_apply := sprintf("arn:aws:iam::%s:role/%s-log-archive-ci-apply", [log_archive_account_id, vault_project])
 
-# 受けの Bucket（Config と GuardDuty）ごとの Batch Replication の role（audit-evidence/ADR-0106 決定8）。
+# 受けの Bucket（Config と GuardDuty）ごとの Batch Replication の role（audit-evidence/ADR-0007 決定8）。
 vault_batch_replications := {sprintf("arn:aws:iam::*:role/%s-log-archive-audit-%s-batch-replication", [vault_project, k]) | some k in {"cfg", "gd"}}
 
-# 例外にしてよい主体（audit-evidence/ADR-0105 決定2）。
+# 例外にしてよい主体（audit-evidence/ADR-0006 決定2）。
 vault_exceptions(kind) := {vault_ci_apply} | vault_batch_replications if kind == "inventory"
 
 vault_exceptions(kind) := {vault_ci_apply} if kind != "inventory"
@@ -933,7 +933,7 @@ vault_audit_required contains [a, "alarm"] if {
 	}
 }
 
-# 種類ごとに許す条件の根拠は audit-evidence/ADR-0105 決定4-6。
+# 種類ごとに許す条件の根拠は audit-evidence/ADR-0006 決定4-6。
 vault_operators(kind) := {"ArnNotLike", "Null"} if kind == "bucket"
 
 vault_operators(kind) := {"ArnNotLike", "ForAnyValue:StringLike"} if kind == "key"
@@ -1038,7 +1038,7 @@ vault_exception_shape(v) if v == vault_ci_apply
 
 vault_exception_shape(v) if v in vault_batch_replications
 
-# 組織の検知を止める操作と隠す操作を拒む SCP（security-tooling/ADR-0201）。例外は security のアカウントの CI の apply の role で、
+# 組織の検知を止める操作と隠す操作を拒む SCP（security-tooling/ADR-0006）。例外は security のアカウントの CI の apply の role で、
 # アカウントの ID は plan の security のアカウントから、project は例外の role の名前から読む。
 security_account_id := after(accounts.security.address).id
 
@@ -1396,7 +1396,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-ORG-10] アカウント %s が宣言した OU %s に置かれていないか、置き先が plan で決まりません", [env, a.ou])
 }
 
-# Inspector の有効化の policy（organization-baseline/ADR-0101 決定13。scan type とリージョンは security-tooling/ADR-0401 決定2）。
+# Inspector の有効化の policy（organization-baseline/ADR-0002 決定13。scan type とリージョンは security-tooling/ADR-0010 決定2）。
 inspector_key := "inspector-scans"
 
 inspector_changes := [c | some c in policy_changes; object.get(c.rc.change.after, "type", null) == "INSPECTOR_POLICY"]
@@ -1542,15 +1542,15 @@ region_set := {r | some r in default_region_list}
 
 code_unavailable := {r | some r in inspector_decl.lambda_code_unavailable_regions}
 
-# Inspector の scan を有効にするリージョンは、委任管理者を指定する使うリージョン（security-tooling/ADR-0401 決定2、
-# repository-wide/ADR-0209 決定1・8）。写しは SCP の条件と同じ宣言 unused_regions.used_regions を読む。
+# Inspector の scan を有効にするリージョンは、委任管理者を指定する使うリージョン（security-tooling/ADR-0010 決定2、
+# repository-wide/ADR-0013 決定1・8）。写しは SCP の条件と同じ宣言 unused_regions.used_regions を読む。
 wanted_regions(name) := declared_used_regions - code_unavailable if name == sprintf("%s.%s", [code_parent, code_key])
 
 wanted_regions(name) := declared_used_regions if name != sprintf("%s.%s", [code_parent, code_key])
 
 # sample:begin
 # このリポジトリの開発に使う組織では、月に1回の点検の間のほかは、有効にするリージョンを無効にするリージョンへ移す
-# （security-tooling/ADR-0401 の「このリポジトリの運用（公式推奨からの逸脱）」）。文書が止める形かは、scan type の
+# （security-tooling/ADR-0010 の「このリポジトリの運用（公式推奨からの逸脱）」）。文書が止める形かは、scan type の
 # すべての有効にするリージョンが空であることで読む。止める形と点検の間の形のどちらかちょうどを受け、混在を拒む。
 inspector_off if {
 	count(scan_entries) > 0
@@ -1600,7 +1600,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-ORG-13] 宣言の lambda_code_unavailable_regions に default_regions.aws の外のリージョン %v があります", [extra])
 }
 
-# GuardDuty の有効化の policy（organization-baseline/ADR-0101 決定14。保護プランとリージョンは security-tooling/ADR-0402
+# GuardDuty の有効化の policy（organization-baseline/ADR-0002 決定14。保護プランとリージョンは security-tooling/ADR-0011
 # 決定2・3）。リージョンのブロックは default を継がないので、どのブロックも宣言の保護プランをすべて持つ。
 guardduty_key := "guardduty-enablement"
 
@@ -1648,7 +1648,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-ORG-14] %s の文書の enablement が object ではありません", [guardduty_key])
 }
 
-# ブロックは使うリージョンだけ（repository-wide/ADR-0209 決定1・8）。default は集合の外と将来のリージョンに当たるので置かない。
+# ブロックは使うリージョンだけ（repository-wide/ADR-0013 決定1・8）。default は集合の外と将来のリージョンに当たるので置かない。
 deny contains msg if {
 	count(declared_used_regions) > 0
 	is_object(guardduty_enablement)
@@ -1659,7 +1659,7 @@ deny contains msg if {
 
 # sample:begin
 # このリポジトリの開発に使う組織では、prd に計算資源を置くまで、どのブロックも保護プランと agent の管理をすべて disabled で
-# 書く（security-tooling/ADR-0402 の「このリポジトリの運用（公式推奨からの逸脱）」）。ブロックごとに、すべて enabled の形か
+# 書く（security-tooling/ADR-0011 の「このリポジトリの運用（公式推奨からの逸脱）」）。ブロックごとに、すべて enabled の形か
 # すべて disabled の形のどちらかちょうどを受け、ブロックの間の混在を拒む。
 disabled_status := {"status": {"@@assign": "disabled"}}
 
@@ -1677,7 +1677,7 @@ guardduty_modes := {m | some _, b in guardduty_enablement; m := guardduty_mode_o
 # sample:end
 
 # sample:replace-begin
-# 値は @@assign の enabled だけか、disabled だけ。子の policy の演算子の制限は置かない（security-tooling/ADR-0402 決定4）。
+# 値は @@assign の enabled だけか、disabled だけ。子の policy の演算子の制限は置かない（security-tooling/ADR-0011 決定4）。
 deny contains msg if {
 	guardduty_decl_valid
 	is_object(guardduty_enablement)
@@ -1695,7 +1695,7 @@ deny contains msg if {
 }
 
 # sample:replace-with
-# = # 値は @@assign の enabled だけ。disabled と子の policy の演算子の制限は置かない（security-tooling/ADR-0402 決定4）。
+# = # 値は @@assign の enabled だけ。disabled と子の policy の演算子の制限は置かない（security-tooling/ADR-0011 決定4）。
 # = deny contains msg if {
 # = 	guardduty_decl_valid
 # = 	is_object(guardduty_enablement)
@@ -1705,8 +1705,8 @@ deny contains msg if {
 # = }
 # sample:replace-end
 
-# 使うリージョンの外への要求の拒否（repository-wide/ADR-0209、organization-baseline/ADR-0101）。宣言 unused_regions の
-# not_actions は organization-baseline/ADR-0101 決定12 の NotAction（AWS の例の SCP の一覧と chatbot:*）、used_regions は使うリージョン。
+# 使うリージョンの外への要求の拒否（repository-wide/ADR-0013、organization-baseline/ADR-0002）。宣言 unused_regions の
+# not_actions は organization-baseline/ADR-0002 決定12 の NotAction（AWS の例の SCP の一覧と chatbot:*）、used_regions は使うリージョン。
 unused_regions := object.get(ob, "unused_regions", {})
 
 declared_used_regions := {r | some r in lib.as_array(object.get(unused_regions, "used_regions", []))}
@@ -1754,7 +1754,7 @@ well_formed_used_regions if {
 	count({r | some r in used_region_values}) == count(used_region_values)
 }
 
-# 使うリージョンの外への要求の拒否の文は、deny-enable-region の NotAction の文（organization-baseline/ADR-0101 決定12）。
+# 使うリージョンの外への要求の拒否の文は、deny-enable-region の NotAction の文（organization-baseline/ADR-0002 決定12）。
 # DenyEnableRegion の文の形は PLAN-ORG-09 が見る。
 unused_regions_statements := [s | some s in statements("deny-enable-region"); "NotAction" in object.keys(s)]
 
@@ -1821,7 +1821,7 @@ unused_regions_requested(s) if {
 deny contains msg if {
 	some s in unused_regions_statements
 	not s.Condition.Null == {"aws:AssumedRoot": "true"}
-	msg := "[PLAN-ORG-15] deny-enable-region の使うリージョンの外への要求の拒否が、条件 Null aws:AssumedRoot = true で sts:AssumeRoot の特権のセッションを外していません（organization-baseline/ADR-0101 決定8）"
+	msg := "[PLAN-ORG-15] deny-enable-region の使うリージョンの外への要求の拒否が、条件 Null aws:AssumedRoot = true で sts:AssumeRoot の特権のセッションを外していません（organization-baseline/ADR-0002 決定8）"
 }
 
 deny contains msg if {
@@ -1870,7 +1870,7 @@ unused_regions_exceptions(s) if {
 	count(values) == 10 + count(unused_extra_exceptions)
 }
 
-# CI の role のほかの例外。立ち上げの中の env の break-glass の role（organization-baseline/ADR-0101 決定9）の、
+# CI の role のほかの例外。立ち上げの中の env の break-glass の role（organization-baseline/ADR-0002 決定9）の、
 # 宣言のアカウントの ID と plan の break-glass の role の path と名前から組んだ ARN。
 unused_extra_exceptions contains v if some v in unused_bootstrap_break_glass
 

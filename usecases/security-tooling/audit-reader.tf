@@ -1,4 +1,4 @@
-# 証跡の保管庫を読む調査用の role（security-tooling/ADR-0501）。名前は audit-evidence が名前から組んで Bucket Policy と Key Policy に
+# 証跡の保管庫を読む調査用の role（security-tooling/ADR-0014）。名前は audit-evidence が名前から組んで Bucket Policy と Key Policy に
 # 名指す公開契約である。
 locals {
   audit_reader_role_name = "${var.project}-security-sec-audit-reader"

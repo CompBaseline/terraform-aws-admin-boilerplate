@@ -1,5 +1,5 @@
-# IAM Access Analyzer の組織の外部アクセスの analyzer（security-tooling/ADR-0303）。委任管理者が組織を対象に置く分析なので、
-# 使うリージョンに置く（repository-wide/ADR-0209 決定1）。名前は deployment-identity の security の CI の role の Resource が
+# IAM Access Analyzer の組織の外部アクセスの analyzer（security-tooling/ADR-0009）。委任管理者が組織を対象に置く分析なので、
+# 使うリージョンに置く（repository-wide/ADR-0013 決定1）。名前は deployment-identity の security の CI の role の Resource が
 # 組んで指す。
 locals {
   organization_analyzer_name = "${var.project}-organization-external"

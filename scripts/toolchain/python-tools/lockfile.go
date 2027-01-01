@@ -18,7 +18,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// window は、推移的な依存に掛ける供給網の窓です（ADR-0503 決定18）。
+// window は、推移的な依存に掛ける供給網の窓です（ADR-0021 決定18）。
 const window = cooldown.RegistryWindowDays * 24 * time.Hour
 
 // lockVersion は、読める pylock.toml の lock-version です。形が変われば知らない行として落ちるとは限らないので、版で止める。
@@ -177,7 +177,7 @@ func normalizeName(name string) string {
 
 // parseLock は `uv pip compile --format pylock.toml` が書く形の lockfile を読みます。
 //
-// 読むのはその形だけで、知らない行はエラーにします（ADR-0702 決定14）。読み飛ばすと、その配布物は照合されないまま
+// 読むのはその形だけで、知らない行はエラーにします（ADR-0031 決定14）。読み飛ばすと、その配布物は照合されないまま
 // 入る。wheel 以外の配布物の key は読めない行ではなく、照合で落とすために控える。コメントは1行目の requirements の行
 // だけを受け、それ以外のコメントは読めない行とする。
 func parseLock(b []byte) (lockFile, error) {

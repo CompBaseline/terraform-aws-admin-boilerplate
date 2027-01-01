@@ -1,4 +1,4 @@
-// Package commentjob は、検査の結果を Pull Request へ書くだけの job（ADR-0603 決定17 の例外）の形を持ちます。検査の step を1つも
+// Package commentjob は、検査の結果を Pull Request へ書くだけの job（ADR-0026 決定17 の例外）の形を持ちます。検査の step を1つも
 // 持てない形なので、飛んでも落ちても検査は欠けない。required-check-lint が job の skip と失敗の規則から外す job と、リリースの
 // 記録が飛んでよいとする job を、同じ判定で決める。
 package commentjob

@@ -1,5 +1,5 @@
-# apply の role の workload の鍵の alias 操作と、log-archive の鍵の読み取りの形（deployment-identity/ADR-0201 決定13・17、
-# repository-wide/ADR-0301 決定11）。apply の role に付く policy で alias 操作に当たる Allow の文は、workload の policy の、
+# apply の role の workload の鍵の alias 操作と、log-archive の鍵の読み取りの形（deployment-identity/ADR-0005 決定13・17、
+# repository-wide/ADR-0015 決定11）。apply の role に付く policy で alias 操作に当たる Allow の文は、workload の policy の、
 # env の usecase の公開名の完全な alias ARN への文と、鍵の4条件を持つ鍵への文の、2つの形のどれかでなければならない。
 # 自アカウントの外の鍵に届く kms:DescribeKey の Allow の文は、2つ目の読み取りの policy の、kms:RequestAlias で
 # audit-evidence の公開名に限った形でなければならない。同じ Action を別の文で許して条件を迂回する形は落ちる。
@@ -179,7 +179,7 @@ placed_alias(s, r, w) if {
 	alias_shape(s, w)
 }
 
-# 鍵側の権限は workload policy の鍵側の文で検査する（deployment-identity/ADR-0201 決定17・24）。
+# 鍵側の権限は workload policy の鍵側の文で検査する（deployment-identity/ADR-0005 決定17・24）。
 placed_alias(s, r, w) if {
 	kind(r.document) == "workload_3"
 	name_parts(w)[1] == "log-archive"
@@ -290,7 +290,7 @@ deny contains msg if {
 
 # 入力 log_archive_account_id の期待値は、decl.json の instance の宣言（正規の instance は deployment_identity、メンバーは
 # state_backend.instances の各項）が持つ。mock の test_plan は configuration を持たないので、module の引数は plan から読まない
-# （ADR-0402 決定11）。検出できるのは、宣言した期待値と生成した権限の差までである。
+# （ADR-0018 決定11）。検出できるのは、宣言した期待値と生成した権限の差までである。
 declared_log_archive := lib.instance_log_archive if lib.member_form
 
 declared_log_archive := lib.log_archive_decl(lib.instance_di_cfg) if not lib.member_form

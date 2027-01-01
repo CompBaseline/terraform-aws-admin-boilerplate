@@ -2,7 +2,7 @@
 
 # 手元の検査（worker）
 
-`/cluster-worker` §6 の詳細である。どの層が何を検出するかは ADR-0401 決定4、道具の割当は ADR-0501 決定4 が持つ。
+`/cluster-worker` §6 の詳細である。どの層が何を検出するかは ADR-0017 決定4、道具の割当は ADR-0019 決定4 が持つ。
 Terraform の変更が merge の前に何を通すかは `AGENTS.md` *使うコマンド* が持つ。ここに書くのは、クラスタで手元に残る
 検査と、このリポジトリで踏んだ落とし穴である。
 
@@ -81,7 +81,7 @@ CI のものが1回で通るように書く。
     rg -o '"([^"\\]|\\.){5,}"' <file> | sort | uniq -c | awk '$1>=3'
     ```
 
-- 検査のテストは、実物のファイルを読まず一時ディレクトリの fixture で組む（ADR-0702 決定17）。実物の木への当ては、
+- 検査のテストは、実物のファイルを読まず一時ディレクトリの fixture で組む（ADR-0031 決定17）。実物の木への当ては、
   その検査を走らせる CI の job で確かめる。その検査を走らせる job がまだ無ければ、make の入口を手元で走らせる。
 - 対象が0件のときに落ちる番兵を足したら、既存の fixture に正しい対象を1つ足す口を作り、0件のケースは素の fixture で別に
   固定する。
@@ -104,7 +104,7 @@ CI のものが1回で通るように書く。
 - CI の Linux でだけ出る揺らぎの再現には何度も走らせる必要があり、`/cluster-worker` §6 の例外に入らない。先に統括へ訊く。
   やり方は、golang の alpine イメージで `go test -count=N` を回して再現させる（`-race` には
   gcc・musl-dev と `CGO_ENABLED=1`）。
-- 診断の文を CI の公開の面（run のログ・PR のコメント）へ出すときは、git・gh の stderr も ADR-0602 決定13 の対象
+- 診断の文を CI の公開の面（run のログ・PR のコメント）へ出すときは、git・gh の stderr も ADR-0025 決定13 の対象
   として扱う。生の文は出さず、`scripts/lib/publicdiag` の形にする。生の文は手元の実行の経路だけに置く。
 - Go の版上げは `/go-upgrade`、道具の版は `/tools-upgrade`、image の digest は `/images-pin` が持つ。その手順の中で
   踏んだ落とし穴:
@@ -153,7 +153,7 @@ CI のものが1回で通るように書く。
   呼ぶ形があり、root の validate では捕まらない。`rg -l 'usecases/<usecase>"' -g '*.tftest.hcl'` で洗う。
 - usecase の内部の module に入力を足したら、その module 自身の `tests/` も直す。祖先の `tests/` を
   `fd -t d '^tests$' usecases/<usecase>` で洗い、その directory が走ったことを CI のログで確かめて、報告に名指す。
-- Terraform のファイルを足したら、Security の道具が4つともそれを読んだことを CI で確かめる（ADR-0501 決定6 の
+- Terraform のファイルを足したら、Security の道具が4つともそれを読んだことを CI で確かめる（ADR-0019 決定6 の
   Checkov・KICS・Trivy・semgrep）。semgrep の規則は `.makefiles/security/semgrep.mk` が固定した commit から取る。
 - checkov は `*.tftest.hcl` も解釈し、`error_message` の補間の中の複数行の式・入れ子の補間・`format` の `%` で
   「Parsing errors」（所見0件）で落ちる。error_message は決まった文か、1行の単純な補間にする。
@@ -179,5 +179,5 @@ CI のものが1回で通るように書く。
 - make 3.81 の癖: target 固有の `override export` を受けない。パターン固有の変数では `$*` が空になる。コマンド
   ラインの値は target ごとの代入より勝つので、同じ名前で `X: export X = …` と書くと未指定のとき再帰で落ちる。
   レシピから子の make を起動する道具を呼ぶ行には `MAKE='$(MAKE)'` を置く。
-- make のレシピをテストの対象にしない。判定・計算・分岐は Go（`scripts/`）へ置き、テストも Go が持つ（ADR-0702）。
+- make のレシピをテストの対象にしない。判定・計算・分岐は Go（`scripts/`）へ置き、テストも Go が持つ（ADR-0031）。
   .mk のテストに手を入れる必要が出たら、着手の前に統括へ知らせる。

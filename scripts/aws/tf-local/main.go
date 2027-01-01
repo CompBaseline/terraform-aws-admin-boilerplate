@@ -12,12 +12,12 @@
 //	    評価が rego の `deny contains` の数でなければ失敗する。-policy は dir の下の rego を走査して、
 //	    package ごとに突き合わせる。-target は、掛けた先（reference の入力か、宣言 env_mock_roots の env の root の入力か）の package だけを突き合わせる
 //	tf-local owned-attrs
-//	    ADR-0601 決定20 の一覧を、層の検査（conftest/hcl/layer）の data の JSON で出す
+//	    ADR-0024 決定20 の一覧を、層の検査（conftest/hcl/layer）の data の JSON で出す
 //	tf-local sso-login -profile <profile>
 //	    profile の IAM Identity Center の session を、aws sso login を人の端末につないで取り直す
 //
 // 入口の段は、1回の起動で1つの目的の道具（aws か terraform か conftest か bootstrap-check か git）だけを、固定の引数で
-// 起動する（ADR-0702 決定3・24）。人の手元の段は local.go と sso.go、CI の資格情報の段は cicred.go、plan と apply の段は ciflow.go、
+// 起動する（ADR-0031 決定3・24）。人の手元の段は local.go と sso.go、CI の資格情報の段は cicred.go、plan と apply の段は ciflow.go、
 // lock の解除と lock を残す段は cihold.go、taint された VPC BPA を state に取り込み直す段は cireimport.go、drift の検出の段は cidrift.go
 // が持つ。値を決められない入力はすべて失敗し（終了コードは下）、make はその時点で後の段を起動しない。make のレシピに分岐を置かず、判断はすべてここのテストで固定する。
 //
@@ -29,7 +29,7 @@
 // backend block は式を持てないので、Bucket 名・state の鍵の alias 名・role 名の規則をここに写す。Bucket 名と alias 名の正本は
 // modules/s3 と usecases/state-backend、role 名の正本は usecases/deployment-identity で、写しのずれはテストが
 // env/admin/identity のテストの期待値と docs/setup/bootstrap.md の段1、deployment-identity の .tf に
-// 突き合わせて見る（ADR-0702 決定17 の但し書き）。
+// 突き合わせて見る（ADR-0031 決定17 の但し書き）。
 package main
 
 import (
@@ -385,7 +385,7 @@ func envUnset(environ []string) (string, error) {
 	return strings.Join(flags, " "), nil
 }
 
-// planHeader は、どの commit に対する plan かを返します（ADR-0602 決定10 の、その commit に対する plan の
+// planHeader は、どの commit に対する plan かを返します（ADR-0025 決定10 の、その commit に対する plan の
 // 結果の記録）。git が答えられなければ、どの commit の plan かを残せないので失敗します。
 func planHeader(git func(args ...string) (string, error)) (string, error) {
 	commit, err := git("rev-parse", "HEAD")

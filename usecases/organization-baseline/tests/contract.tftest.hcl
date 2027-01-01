@@ -1,4 +1,4 @@
-# 公開 output の名前と、それが返す値の配線を固定する（repository-wide/ADR-0202 決定4）。
+# 公開 output の名前と、それが返す値の配線を固定する（repository-wide/ADR-0006 決定4）。
 mock_provider "aws" {
   mock_data "aws_ssm_parameter" {
     defaults = { value = "{\"security\":\"security@example.com\",\"log-archive\":\"log-archive@example.com\",\"dev\":\"dev@example.com\",\"stg\":\"stg@example.com\",\"prd\":\"prd@example.com\"}" }
@@ -169,12 +169,12 @@ run "outputs" {
 
   assert {
     condition     = module.organization.delegated_admin.regions == module.default_regions.used_by_partition["aws"] && module.organization.delegated_admin.account_id == output.account_ids["security"]
-    error_message = "セキュリティのサービスの委任管理者が、security のアカウントに、repository-wide/ADR-0209 の使うリージョンの各リージョンで指定されていません。"
+    error_message = "セキュリティのサービスの委任管理者が、security のアカウントに、repository-wide/ADR-0013 の使うリージョンの各リージョンで指定されていません。"
   }
 
   assert {
     condition     = module.organization.delegated_admin.service_regions == { for k in ["guardduty", "inspector2", "securityhub", "macie"] : k => module.default_regions.used_by_partition["aws"] }
-    error_message = "GuardDuty・Inspector・Security Hub・Macie の指定のリージョンが、それぞれ repository-wide/ADR-0209 の使うリージョンと違います。"
+    error_message = "GuardDuty・Inspector・Security Hub・Macie の指定のリージョンが、それぞれ repository-wide/ADR-0013 の使うリージョンと違います。"
   }
 
   assert {
@@ -213,7 +213,7 @@ run "outputs" {
   }
 }
 
-# identity_center の有無によらず、report の構成物を作る（organization-baseline/ADR-0102）。
+# identity_center の有無によらず、report の構成物を作る（organization-baseline/ADR-0003）。
 run "organization_output" {
   command = apply
 
@@ -272,7 +272,7 @@ run "ec2_report_without_identity_center" {
 }
 
 
-# Key Policy の管理は apply-identity（鍵の削除を除く）と break-glass の role に、読み取りは plan の role に名指す（organization-baseline/ADR-0102 決定3・5）。
+# Key Policy の管理は apply-identity（鍵の削除を除く）と break-glass の role に、読み取りは plan の role に名指す（organization-baseline/ADR-0003 決定3・5）。
 run "ec2_report_key_principals" {
   command = plan
 
@@ -292,7 +292,7 @@ run "ec2_report_key_principals" {
   }
 }
 
-# 段4 の実行者は、state-backend と同じ入力で受け、report の鍵の管理者として名指す（organization-baseline/ADR-0102 決定3）。
+# 段4 の実行者は、state-backend と同じ入力で受け、report の鍵の管理者として名指す（organization-baseline/ADR-0003 決定3）。
 run "ec2_report_key_bootstrap_executor" {
   command = plan
 
@@ -385,7 +385,7 @@ run "identity_center_partition" {
 }
 
 # Inspector の policy が scan を有効にするリージョンは、usecase の root が default-regions から渡す集合で決まる
-# （repository-wide/ADR-0209、security-tooling/ADR-0401 決定2）。集合を差し替え、root が集合を literal で渡す形を見分ける。
+# （repository-wide/ADR-0013、security-tooling/ADR-0010 決定2）。集合を差し替え、root が集合を literal で渡す形を見分ける。
 run "inspector_regions_follow_used_regions" {
   command = plan
   # 前の run の state（Identity Center の割当）を引き継がない。
@@ -398,7 +398,7 @@ run "inspector_regions_follow_used_regions" {
   }
 
   # sample:replace-begin
-  # 切り替えの値の側（点検の間は有効、止める間は無効）が使うリージョンを持ち、反対の側は空（security-tooling/ADR-0401 の
+  # 切り替えの値の側（点検の間は有効、止める間は無効）が使うリージョンを持ち、反対の側は空（security-tooling/ADR-0010 の
   # 「このリポジトリの運用」）。
   assert {
     condition     = keys(module.organization.inspector_mode.scan) == keys(module.organization.inspector_regions.scan) && length(module.organization.inspector_regions.scan) == 3 && alltrue([for k in keys(module.organization.inspector_regions.scan) : (module.organization.inspector_mode.on ? module.organization.inspector_regions.scan[k] : module.organization.inspector_mode.scan[k]) == toset(["us-east-1", "us-west-1"]) && length(module.organization.inspector_mode.on ? module.organization.inspector_mode.scan[k] : module.organization.inspector_regions.scan[k]) == 0])
@@ -425,7 +425,7 @@ run "inspector_regions_follow_used_regions" {
 }
 
 # provider のリージョンが us-east-1 なら、使うリージョンは us-east-1 の1つで、リージョンごとの指定もそこに1つずつ
-# （repository-wide/ADR-0209 決定8）。
+# （repository-wide/ADR-0013 決定8）。
 run "delegated_admin_in_us_east_1" {
   command   = plan
   state_key = "delegated_admin_in_us_east_1"
@@ -442,7 +442,7 @@ run "delegated_admin_in_us_east_1" {
 }
 
 # GuardDuty の policy がブロックを持つリージョンは、usecase の root が default-regions から渡す使うリージョンで決まる
-# （repository-wide/ADR-0209、security-tooling/ADR-0402 決定3）。集合を差し替え、root が集合を literal で渡す形を見分ける。
+# （repository-wide/ADR-0013、security-tooling/ADR-0011 決定3）。集合を差し替え、root が集合を literal で渡す形を見分ける。
 run "guardduty_regions_follow_used_regions" {
   command   = plan
   state_key = "inspector"
@@ -470,7 +470,7 @@ run "guardduty_declaration_copy" {
 }
 
 # sample:begin
-# このリポジトリの開発に使う組織の切り替え（security-tooling/ADR-0402 の「このリポジトリの運用」）: 出力の on が policies.tf の
+# このリポジトリの開発に使う組織の切り替え（security-tooling/ADR-0011 の「このリポジトリの運用」）: 出力の on が policies.tf の
 # guardduty_on の代入の行（行頭から始まる /* */ の外で、値の後ろは行末までのコメントだけ）の字面と一致し、usecase から見た文書の status が、その値の1つだけであること。
 run "guardduty_mode_follows_switch" {
   command   = plan
@@ -483,7 +483,7 @@ run "guardduty_mode_follows_switch" {
 }
 
 # sample:end
-# 管理アカウントへの GuardDuty の policy の付けの順序（organization-baseline/ADR-0101 決定14）を、resource_order の宣言が持つこと。
+# 管理アカウントへの GuardDuty の policy の付けの順序（organization-baseline/ADR-0002 決定14）を、resource_order の宣言が持つこと。
 # 宣言から消すと、HCL の depends_on を外しても検査が赤にならない。
 run "management_attachment_order_declared" {
   command   = plan
@@ -498,7 +498,7 @@ run "management_attachment_order_declared" {
   }
 }
 
-# Lambda code scanning を提供するリージョンの期待値（security-tooling/ADR-0401 決定2）。変えるときは、Inspector User Guide の
+# Lambda code scanning を提供するリージョンの期待値（security-tooling/ADR-0010 決定2）。変えるときは、Inspector User Guide の
 # Regions and endpoints で提供を確かめてから、期待値か policies.tf の inspector_code_unavailable_regions を直す。
 run "inspector_code_regions" {
   command   = plan
@@ -522,7 +522,7 @@ run "inspector_code_regions" {
       "ap-northeast-1", "ap-southeast-1", "ap-southeast-2", "eu-central-1", "eu-north-1",
       "eu-west-1", "eu-west-2", "us-east-1", "us-east-2", "us-west-2",
     ])
-    error_message = "既定で有効なリージョンのうち Lambda code scanning を提供するリージョンが、security-tooling/ADR-0401 決定2 の10リージョンと違います。"
+    error_message = "既定で有効なリージョンのうち Lambda code scanning を提供するリージョンが、security-tooling/ADR-0010 決定2 の10リージョンと違います。"
   }
 
   # PLAN-ORG-13 が引く写し（conftest/plan/decl.json）が、Terraform の一覧とずれないこと。使うリージョンが提供の在るリージョン

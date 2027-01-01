@@ -2,11 +2,11 @@
 locals {
   project = "tabp"
   env     = "dev"
-  # ops-migrate の role の段（deployment-identity/ADR-0201 決定24）。true（段2）は log-archive の記録の鍵を alias から引き、
+  # ops-migrate の role の段（deployment-identity/ADR-0005 決定24）。true（段2）は log-archive の記録の鍵を alias から引き、
   # role に鍵の文を置く。CI の入口の登録簿の、ops の role の assume の拒否を確かめ始める時点と一致させる（scripts/lib/cientry）。
   ops_ledger_key_lookup = true
   # image-registry の repository の論理名。workload root（env/dev/main.tf）の同じ local と同じ字面にする。conftest/hcl/root の検査が
-  # 一致を見る（deployment-identity/ADR-0201 決定13）。
+  # 一致を見る（deployment-identity/ADR-0005 決定13）。
   image_registry_repositories = ["app"]
 }
 
@@ -81,12 +81,12 @@ module "deployment_identity" {
   image_registry_repositories = local.image_registry_repositories
 }
 
-# repository-wide/ADR-0605 決定1。
+# repository-wide/ADR-0028 決定1。
 data "aws_organizations_organization" "this" {
   return_organization_only = true
 }
 
-# log-archive の ID は、管理アカウントが RAM で組織へ共有するアカウントの ID の一覧から、完全な ARN で読む（repository-wide/ADR-0605
+# log-archive の ID は、管理アカウントが RAM で組織へ共有するアカウントの ID の一覧から、完全な ARN で読む（repository-wide/ADR-0028
 # 決定2・5）。account-baseline の Config の配信先の鍵の ARN を、workload root が alias の ARN から引くためである。
 data "aws_ssm_parameter" "account_ids" {
   name = "arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.region}:${data.aws_organizations_organization.this.master_account_id}:parameter/${local.project}/organization-baseline/account-ids"
@@ -99,7 +99,7 @@ locals {
 }
 # sample:begin
 
-# 退役中の旧の出力の鍵（deployment-identity/ADR-0201 決定4）。alias から引くと、削除の予約の後に鍵を引けず plan が落ちるので、ID で持つ。
+# 退役中の旧の出力の鍵（deployment-identity/ADR-0005 決定4）。alias から引くと、削除の予約の後に鍵を引けず plan が落ちるので、ID で持つ。
 locals {
   retiring_output_key_id  = "c8043aa9-5aaf-4a6b-ab5e-90915a0cbfe0"
   retiring_output_key_arn = "${split("key/", module.state_backend.state_key_arn)[0]}key/${local.retiring_output_key_id}"

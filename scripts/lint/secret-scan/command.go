@@ -52,7 +52,7 @@ const (
 	stepTrivySARIF  = "trivy-sarif"
 )
 
-// scanMode は、git の履歴を読む走査の範囲です（ADR-0302 決定6）。
+// scanMode は、git の履歴を読む走査の範囲です（ADR-0016 決定6）。
 //
 //   - modeRange: 範囲の起点 rev から HEAD まで（Pull Request・ローカル）
 //   - modeLine: HEAD を解決した commit から届く履歴（線への push）
@@ -120,7 +120,7 @@ const (
 //
 // gitleaks の設定と抑止は明示で渡します。省くと gitleaks は環境変数 GITLEAKS_CONFIG と走査先の .gitleaks.toml を
 // 探し、本走査の設定が環境で黙って差し替わります。`--ignore-gitleaks-allow` と trufflehog の `--no-ignore-tag` は、
-// 行に置く無視の印を効かせません（ADR-0302 決定9）。trufflehog は候補を発行元の API へ送って確かめず
+// 行に置く無視の印を効かせません（ADR-0016 決定9）。trufflehog は候補を発行元の API へ送って確かめず
 // （`--no-verification`。同 決定2）、`--fail-on-scan-errors` を外しません —— 外すと、範囲の起点が解決できないときも
 // 0件の走査として 0 で終わります。
 func command(dir string, env []string, step, rev string) *exec.Cmd {

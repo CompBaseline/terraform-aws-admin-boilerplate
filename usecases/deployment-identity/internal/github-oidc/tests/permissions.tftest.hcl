@@ -725,7 +725,7 @@ run "policies" {
     error_message = "apply-identity の role の manage の policy の名前が <name_prefix>-ci-apply-identity-manage になっていません。"
   }
 
-  # deployment-identity/ADR-0201 決定21。
+  # deployment-identity/ADR-0005 決定21。
   assert {
     condition = jsondecode(aws_iam_policy.manage.policy).Statement == [
       {
@@ -930,7 +930,7 @@ run "policies" {
     error_message = "CI の role か customer managed policy の名前が `<name_prefix>-ci-` で始まらず、apply の role の CI の名前の Deny の pattern に入りません。"
   }
 
-  # deployment-identity/ADR-0201 決定13・14・17。
+  # deployment-identity/ADR-0005 決定13・14・17。
   assert {
     condition = jsondecode(aws_iam_policy.workload_read.policy).Statement == [
       {
@@ -1021,7 +1021,7 @@ run "policies" {
     error_message = "workload-read と workload-read-2 を合わせた文の Sid が、決めた集合（重複なし）になっていません。"
   }
 
-  # 管理アカウントでは account-ids の読みを足し、log-archive の ID を受けなければ鍵の DescribeKey を置かない（deployment-identity/ADR-0201 決定17）。
+  # 管理アカウントでは account-ids の読みを足し、log-archive の ID を受けなければ鍵の DescribeKey を置かない（deployment-identity/ADR-0005 決定17）。
   assert {
     condition = aws_iam_policy.workload_read_2.name == "tabp-admin-ci-apply-workload-read-2" && [for s in jsondecode(aws_iam_policy.workload_read_2.policy).Statement : s if contains(["ReadSecurityContactParameter", "ReadAccountIdsParameterForWorkload", "DescribeLogArchiveKeys", "DescribeOrganization"], s.Sid)] == [
       { Sid = "ReadSecurityContactParameter", Effect = "Allow", Action = "ssm:GetParameter", Resource = "arn:aws:ssm:ap-northeast-1:123456789012:parameter/tabp/account-baseline/security-contact" },
@@ -1250,7 +1250,7 @@ run "policies" {
     error_message = "apply の role の workload の policy と boundary の名前が、<name_prefix>-ci-apply-workload・<name_prefix>-ci-apply-workload-read・<name_prefix>-ci-apply-workload-2・<name_prefix>-ci-apply-workload-3 と <name_prefix>-ci-boundary-<usecase> になっていません。"
   }
 
-  # deployment-identity/ADR-0201 決定5・15・16。
+  # deployment-identity/ADR-0005 決定5・15・16。
   assert {
     condition = jsondecode(aws_iam_policy.boundary["ops-notification"].policy).Statement == concat(
       [
@@ -1304,7 +1304,7 @@ run "policies" {
     error_message = "Identity Center の Read・List の Action の写しが 58 件ではありません。"
   }
 
-  # deployment-identity/ADR-0201 決定7・21。管理アカウントの plan と apply-identity の role が共有する統制の読み取り。
+  # deployment-identity/ADR-0005 決定7・21。管理アカウントの plan と apply-identity の role が共有する統制の読み取り。
   assert {
     condition     = aws_iam_policy.governance_read[0].name == "tabp-admin-ci-governance-read"
     error_message = "統制の読み取りの customer managed policy の名前が <name_prefix>-ci-governance-read になっていません。"
@@ -1462,7 +1462,7 @@ run "policies" {
   }
 
   # 組織の構成は、既存の Root・OU を完全な ARN で、作った直後の OU とアカウントだけを組織 ID と Root ID を固定した
-  # pattern で与える（deployment-identity/ADR-0201 決定4・決定13 の例外表の G1〜G3）。
+  # pattern で与える（deployment-identity/ADR-0005 決定4・決定13 の例外表の G1〜G3）。
   assert {
     condition = jsonencode(jsondecode(aws_iam_policy.governance_5[0].policy).Statement) == jsonencode([
       { Sid = "ManagePolicyTypes", Effect = "Allow", Action = ["organizations:DisablePolicyType", "organizations:EnablePolicyType"], Resource = ["arn:aws:organizations::123456789012:root/o-exampleorg/r-ab12"] },
@@ -1482,7 +1482,7 @@ run "policies" {
   }
 
   # Organizations policy は、入力の型に限り tag の無い要求の作成と（決定4）、作った policy の型ごとの読み戻し（G4）と、
-  # 既存の policy の更新・削除・付け外しを与える（deployment-identity/ADR-0201 決定4）。
+  # 既存の policy の更新・削除・付け外しを与える（deployment-identity/ADR-0005 決定4）。
   assert {
     condition = jsonencode(jsondecode(aws_iam_policy.governance_6[0].policy).Statement) == jsonencode([
       {
@@ -1583,7 +1583,7 @@ run "policies" {
     error_message = "admin: role に付く managed policy のどれかが、GuardDuty の SLR の文を数える policy の集合に無く、走査から漏れます。"
   }
 
-  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0201 決定3）。
+  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0005 決定3）。
   assert {
     condition = jsonencode({
       for r, a in aws_iam_role_policy_attachments_exclusive.this : r => sort(flatten([
@@ -1881,7 +1881,7 @@ run "policies" {
     error_message = "メンバーの role の StackSet と立ち上げの引き受けの customer managed policy の文書が、StackSet の作成と更新、stack instance の操作、立ち上げの中のメンバーの OrganizationAccountAccessRole の引き受けだけになっていません。"
   }
 
-  # deployment-identity/ADR-0201 決定20 と「与えないもの」。
+  # deployment-identity/ADR-0005 決定20 と「与えないもの」。
   assert {
     condition = alltrue(flatten([
       for d in [aws_iam_policy.workload.policy, aws_iam_policy.workload_read.policy, aws_iam_policy.workload_2.policy, aws_iam_policy.workload_read_2.policy, aws_iam_policy.workload_3.policy, aws_iam_role_policy.this["plan"].policy] : [
@@ -1910,7 +1910,7 @@ run "policies" {
     error_message = "workload の policy の Resource \"*\" の文が、resource-level 権限を持たない Action の文だけになっていません。"
   }
 
-  # deployment-identity/ADR-0201 決定13。
+  # deployment-identity/ADR-0005 決定13。
   assert {
     condition = one([
       for s in jsondecode(aws_iam_role_policy.this["apply"].policy).Statement : [s.Effect, s.Condition, contains(s.Action, "ce:UntagResource"), contains(s.Action, "ce:TagResource")]

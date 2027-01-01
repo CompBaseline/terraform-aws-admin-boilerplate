@@ -166,7 +166,7 @@ func editEnvironments(src string, s scope) (string, error) {
 	return nameBringingUp(out, managementEnv)
 }
 
-// nameBringingUp は、environment の宣言 src で、env を立ち上げ中として名指します（ADR-0603 決定49）。承認者を置く environment の行ごとに、
+// nameBringingUp は、environment の宣言 src で、env を立ち上げ中として名指します（ADR-0026 決定49）。承認者を置く environment の行ごとに、
 // [bringup.ReviewersKey] を足す。行がちょうど1つでない、どこかの行に既に名指しが在る、のどちらも errShape。
 func nameBringingUp(src, env string) (string, error) {
 	named, err := bringup.NamedEnv([]byte(src))

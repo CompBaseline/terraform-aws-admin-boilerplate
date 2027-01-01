@@ -253,7 +253,7 @@ run "policy_length" {
 
   assert {
     condition     = keys(aws_iam_policy.boundary) == ["ops-notification"] && alltrue([for p in values(aws_iam_policy.boundary) : length(p.policy) <= 5529])
-    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0201 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
+    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0005 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
   }
 
   assert {
@@ -267,7 +267,7 @@ run "policy_length" {
   }
 
   # 統制の読み取りの3つの policy と、委任管理者の指定と組織の構成と Organizations policy の policy（-governance-2・-5・-6）は、入力の境界で上限の 90%（5,529 文字）に収める
-  # （deployment-identity/ADR-0201 決定21）。
+  # （deployment-identity/ADR-0005 決定21）。
   assert {
     condition     = length(concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6)) == 6 && alltrue([for p in concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6) : length(p.policy) <= 5529])
     error_message = "統制の読み取りの policy か、委任管理者の指定・組織の構成・Organizations policy の policy が無いか、上限の 90%（5,529 文字）を超えています: ${join(", ", [for p in concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6) : "${p.name}=${length(p.policy)}"])}"
@@ -404,7 +404,7 @@ run "policy_length_governance_read" {
   }
 
   # 統制の読み取りの3つの policy と、委任管理者の指定と組織の構成と Organizations policy の policy（-governance-2・-5・-6）は、入力の境界で上限の 90%（5,529 文字）に収める
-  # （deployment-identity/ADR-0201 決定21）。
+  # （deployment-identity/ADR-0005 決定21）。
   assert {
     condition     = length(concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6)) == 6 && alltrue([for p in concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6) : length(p.policy) <= 5529])
     error_message = "統制の読み取りの policy か、委任管理者の指定・組織の構成・Organizations policy の policy が無いか、上限の 90%（5,529 文字）を超えています: ${join(", ", [for p in concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6) : "${p.name}=${length(p.policy)}"])}"
@@ -556,7 +556,7 @@ run "policy_length_governance_read_aws" {
   }
 
   # 統制の読み取りの3つの policy と、委任管理者の指定と組織の構成と Organizations policy の policy（-governance-2・-5・-6）は、入力の境界で上限の 90%（5,529 文字）に収める
-  # （deployment-identity/ADR-0201 決定21）。
+  # （deployment-identity/ADR-0005 決定21）。
   assert {
     condition     = length(concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6)) == 6 && alltrue([for p in concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6) : length(p.policy) <= 5529])
     error_message = "統制の読み取りの policy か、委任管理者の指定・組織の構成・Organizations policy の policy が無いか、上限の 90%（5,529 文字）を超えています: ${join(", ", [for p in concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6) : "${p.name}=${length(p.policy)}"])}"
@@ -774,11 +774,11 @@ run "policy_length_outside_admin" {
 
   assert {
     condition     = keys(aws_iam_policy.boundary) == ["audit-evidence-config", "audit-evidence-guardduty", "ops-notification"] && alltrue([for p in values(aws_iam_policy.boundary) : length(p.policy) <= 5529])
-    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0201 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
+    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0005 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
   }
 
   # 公開入力の上限（各16件）の Config と GuardDuty を同時に渡しても、両 boundary は 5,529 文字以内に収まり、
-  # 保管庫の複製は各 ID の完全な接頭辞だけを許す（deployment-identity/ADR-0201 決定15・21）。
+  # 保管庫の複製は各 ID の完全な接頭辞だけを許す（deployment-identity/ADR-0005 決定15・21）。
   assert {
     condition     = alltrue([for k in ["audit-evidence-config", "audit-evidence-guardduty"] : length(aws_iam_policy.boundary[k].policy) <= 5529]) && [for p in [aws_iam_policy.audit_evidence_2[0], aws_iam_policy.audit_evidence_read_2[0]] : length(one(jsondecode(p.policy).Statement).Resource)] == [32, 32]
     error_message = "Config と GuardDuty が各16件のとき、audit-evidence の boundary が上限の 90%（5,529 文字）を超えているか、長さを測る alarm の専用の頁が 32 の ARN を持っていません。"
@@ -1018,7 +1018,7 @@ run "policy_length_aws" {
 
   assert {
     condition     = keys(aws_iam_policy.boundary) == ["ops-notification"] && alltrue([for p in values(aws_iam_policy.boundary) : length(p.policy) <= 5529])
-    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0201 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
+    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0005 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
   }
 
   assert {
@@ -1032,7 +1032,7 @@ run "policy_length_aws" {
   }
 
   # 統制の読み取りの3つの policy と、委任管理者の指定と組織の構成と Organizations policy の policy（-governance-2・-5・-6）は、入力の境界で上限の 90%（5,529 文字）に収める
-  # （deployment-identity/ADR-0201 決定21）。
+  # （deployment-identity/ADR-0005 決定21）。
   assert {
     condition     = length(concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6)) == 6 && alltrue([for p in concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6) : length(p.policy) <= 5529])
     error_message = "統制の読み取りの policy か、委任管理者の指定・組織の構成・Organizations policy の policy が無いか、上限の 90%（5,529 文字）を超えています: ${join(", ", [for p in concat(aws_iam_policy.governance_read, aws_iam_policy.governance_read_2, aws_iam_policy.governance_read_3, aws_iam_policy.governance_2, aws_iam_policy.governance_5, aws_iam_policy.governance_6) : "${p.name}=${length(p.policy)}"])}"
@@ -1118,7 +1118,7 @@ run "policy_length_aws" {
     error_message = "aws の partition の境界の入力で、長さを測る plan・apply-identity の inline policy、manage、workload の読み取りの policy に、aws でだけ置く Chatbot の service-linked role の文が入っていません。"
   }
 
-  # 委任管理者の指定のリージョンの Deny は、使うリージョン（provider の region と us-east-1）に限る（repository-wide/ADR-0209 決定4・8）。
+  # 委任管理者の指定のリージョンの Deny は、使うリージョン（provider の region と us-east-1）に限る（repository-wide/ADR-0013 決定4・8）。
   assert {
     condition     = [for d in [aws_iam_policy.governance_read_3[0].policy, aws_iam_policy.governance_2[0].policy, aws_iam_role_policy.this["plan"].policy] : one([for s in jsondecode(d).Statement : s.Condition.StringNotEquals["aws:RequestedRegion"] if s.Sid == "DenyDelegatedAdminOutsideRegions"])] == [["ap-southeast-2", "us-east-1"], ["ap-southeast-2", "us-east-1"], ["ap-southeast-2", "us-east-1"]]
     error_message = "-governance-read-3 と -governance-2 と plan の inline policy の委任管理者の指定のリージョンの Deny が、使うリージョン（provider の region と us-east-1）の外を拒んでいません。"
@@ -1262,7 +1262,7 @@ run "policy_length_outside_admin_aws" {
 
   assert {
     condition     = keys(aws_iam_policy.boundary) == ["audit-evidence-config", "audit-evidence-guardduty", "ops-notification"] && alltrue([for p in values(aws_iam_policy.boundary) : length(p.policy) <= 5529])
-    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0201 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
+    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0005 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
   }
 
   assert {
@@ -1286,7 +1286,7 @@ run "policy_length_outside_admin_aws" {
   }
 
   # 公開入力の上限（各16件）の Config と GuardDuty を同時に渡しても、両 boundary は 5,529 文字以内に収まり、
-  # 保管庫の複製は各 ID の完全な接頭辞だけを許す（deployment-identity/ADR-0201 決定15・21）。
+  # 保管庫の複製は各 ID の完全な接頭辞だけを許す（deployment-identity/ADR-0005 決定15・21）。
   assert {
     condition     = alltrue([for k in ["audit-evidence-config", "audit-evidence-guardduty"] : length(aws_iam_policy.boundary[k].policy) <= 5529]) && [for p in [aws_iam_policy.audit_evidence_2[0], aws_iam_policy.audit_evidence_read_2[0]] : length(one(jsondecode(p.policy).Statement).Resource)] == [32, 32]
     error_message = "Config と GuardDuty が各16件のとき、audit-evidence の boundary が上限の 90%（5,529 文字）を超えているか、長さを測る alarm の専用の頁が 32 の ARN を持っていません。"
@@ -1554,7 +1554,7 @@ run "policy_length_security" {
 
   assert {
     condition     = keys(aws_iam_policy.boundary) == ["ops-notification", "security-tooling"] && alltrue([for p in values(aws_iam_policy.boundary) : length(p.policy) <= 5529])
-    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0201 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
+    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0005 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
   }
 
   assert {
@@ -1788,7 +1788,7 @@ run "policy_length_security_aws" {
 
   assert {
     condition     = keys(aws_iam_policy.boundary) == ["ops-notification", "security-tooling"] && alltrue([for p in values(aws_iam_policy.boundary) : length(p.policy) <= 5529])
-    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0201 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
+    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0005 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
   }
 
   assert {
@@ -2038,7 +2038,7 @@ run "policy_length_image_registry" {
 
   assert {
     condition     = keys(aws_iam_policy.boundary) == concat(["image-registry"], [for k in sort(var.image_registry_repositories) : "image-registry-${k}"], ["ops-notification"]) && alltrue([for p in values(aws_iam_policy.boundary) : length(p.policy) <= 5529])
-    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0201 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
+    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0005 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
   }
 
   assert {
@@ -2084,7 +2084,7 @@ run "policy_length_image_registry" {
   }
 
   # サービス基盤の CI の role の inline policy（role ごとの inline の上限 10,240 文字）と 役割ごとの CI の boundary（それぞれ 6,144 文字）を、入力の境界で
-  # 上限の 90% に収める（deployment-identity/ADR-0201 決定21、ADR-0003 決定3-5）。
+  # 上限の 90% に収める（deployment-identity/ADR-0005 決定21、ADR-0003 決定3-5）。
   assert {
     condition     = length(aws_iam_role_policy.service) == 4 && alltrue([for p in values(aws_iam_role_policy.service) : length(p.policy) <= 9216]) && length(aws_iam_policy.service_boundary) == 4 && alltrue([for k, p in aws_iam_policy.service_boundary : length(p.policy) <= (k == "resource" ? 6000 : 5529)])
     error_message = "サービス基盤の CI の inline policy か boundary が無いか、上限の 90%（資源の boundary は 6,000 文字）を超えています: partition=${data.aws_partition.current.partition} ${join(", ", concat([for k, p in aws_iam_role_policy.service : "${k}=${length(p.policy)}"], [for k, p in aws_iam_policy.service_boundary : "${k}-boundary=${length(p.policy)}"]))}"
@@ -2358,7 +2358,7 @@ run "policy_length_image_registry_aws" {
 
   assert {
     condition     = keys(aws_iam_policy.boundary) == concat(["image-registry"], [for k in sort(var.image_registry_repositories) : "image-registry-${k}"], ["ops-notification"]) && alltrue([for p in values(aws_iam_policy.boundary) : length(p.policy) <= 5529])
-    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0201 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
+    error_message = "boundary が無いか、上限の 90%（5,529 文字。deployment-identity/ADR-0005 決定21）を超えています: env=${var.env} partition=${data.aws_partition.current.partition} ${join(", ", [for k, p in aws_iam_policy.boundary : "${k}=${length(p.policy)}"])}"
   }
 
   assert {
@@ -2434,7 +2434,7 @@ run "policy_length_image_registry_aws" {
   }
 
   # サービス基盤の CI の role の inline policy（role ごとの inline の上限 10,240 文字）と 役割ごとの CI の boundary（それぞれ 6,144 文字）を、入力の境界で
-  # 上限の 90% に収める（deployment-identity/ADR-0201 決定21、ADR-0003 決定3-5）。
+  # 上限の 90% に収める（deployment-identity/ADR-0005 決定21、ADR-0003 決定3-5）。
   assert {
     condition     = length(aws_iam_role_policy.service) == 4 && alltrue([for p in values(aws_iam_role_policy.service) : length(p.policy) <= 9216]) && length(aws_iam_policy.service_boundary) == 4 && alltrue([for k, p in aws_iam_policy.service_boundary : length(p.policy) <= (k == "resource" ? 6000 : 5529)])
     error_message = "サービス基盤の CI の inline policy か boundary が無いか、上限の 90%（資源の boundary は 6,000 文字）を超えています: partition=${data.aws_partition.current.partition} ${join(", ", concat([for k, p in aws_iam_role_policy.service : "${k}=${length(p.policy)}"], [for k, p in aws_iam_policy.service_boundary : "${k}-boundary=${length(p.policy)}"]))}"

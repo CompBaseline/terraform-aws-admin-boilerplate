@@ -87,7 +87,7 @@ func diffStructure(a, b mddoc.Structure) []string {
 	return append(out, diffRegions(a.Regions, b.Regions)...)
 }
 
-// diffFragments は、リンクの `#` の後ろの並びの食い違いを返します。訳のリンクは正本と同じ指し先を持つ（ADR-0701 決定7）。
+// diffFragments は、リンクの `#` の後ろの並びの食い違いを返します。訳のリンクは正本と同じ指し先を持つ（ADR-0030 決定7）。
 // ほかのファイルを指すリンクは `#` の後ろの字面を比べる。同じ文書の中のアンカーだけのリンクは、字面が見出しの言語で
 // 変わるので、それぞれの文書の中で当たる場所（何番目の見出しか、どの明示のアンカーか）を比べる（fragmentKey）。
 // 指し先の並びが食い違うときは、その食い違いだけを挙げる。

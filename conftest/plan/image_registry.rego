@@ -1,5 +1,5 @@
-# image-registry の repository・lifecycle・repository policy の形（image-registry/ADR-0202・0203）。
-# 不変タグ・repository 単位の scan on push・CMK・public の policy は Security の道具が見るので、ここで重ねない（ADR-0402 決定3）。
+# image-registry の repository・lifecycle・repository policy の形（image-registry/ADR-0005・0006）。
+# 不変タグ・repository 単位の scan on push・CMK・public の policy は Security の道具が見るので、ここで重ねない（ADR-0018 決定3）。
 package plan.image_registry
 
 import data.plan.lib
@@ -15,7 +15,7 @@ declared_keys := ["repository", "lifecycle_policy", "repository_policy", "key_po
 declared := [a | some k in declared_keys; a := cfg[k]]
 
 # repository の宣言は repository_modules の先頭の module の下に書く。先頭が変わると、ほかの module へ展開できなくなる。共有鍵の
-# Key Policy は宣言した address のまま照合する（provider の別名ごとに分けた呼び出し。image-registry/ADR-0201 決定4）。
+# Key Policy は宣言した address のまま照合する（provider の別名ごとに分けた呼び出し。image-registry/ADR-0004 決定4）。
 default modules := []
 
 modules := cfg.repository_modules if well_formed_modules(cfg.repository_modules)
@@ -171,7 +171,7 @@ deny contains msg if {
 }
 
 # 決定2 の2文のほかの文も、Resource と NotResource を持たない。Resource を持つ文書は、"*" でも ECR が文書ごと受けない
-# （image-registry/ADR-0202 の「公式推奨から外れる点」）。NotResource も同じに扱う。
+# （image-registry/ADR-0005 の「公式推奨から外れる点」）。NotResource も同じに扱う。
 deny contains msg if {
 	some p in repository_policies
 	some s in lib.statements(p.body)
@@ -222,7 +222,7 @@ own(p) := {"repository": r, "role": role, "account": [m2[1], m2[2]]} if {
 	m2 := regex.find_all_string_submatch_n(`^arn:(aws[a-z-]*):iam::([0-9]{12}):policy/.+$`, m.rc.change.after.permissions_boundary, 1)[0]
 }
 
-# 文は repository に付く。Resource も NotResource も持たない（持つと、"*" でも ECR が受けない。image-registry/ADR-0202 決定4）。
+# 文は repository に付く。Resource も NotResource も持たない（持つと、"*" でも ECR が受けない。image-registry/ADR-0005 決定4）。
 repository_scoped(s) if {
 	count({"Resource", "NotResource"} & object.keys(s)) == 0
 }
@@ -258,7 +258,7 @@ denies_image_deletion(p) if {
 }
 
 # 照らす元のアカウントと partition は、同じ usecase の instance の鍵の AccountKeyAdministration から取り、env が渡した主体の
-# ARN からは取らない（ADR-0102 決定16）。
+# ARN からは取らない（ADR-0003 決定16）。
 deny contains msg if {
 	some i in registry_instances
 	not source(i.path, i.instance)
@@ -331,7 +331,7 @@ principal_changes(address) := {c |
 usecase_instance(address) := regex.replace(address, `\.module\.[a-z0-9_]+(\[[^\]]*\])?\.[a-z0-9_]+\.[a-z0-9_]+$`, "")
 
 # 鍵の alias（alias/<name_prefix>-ecr）は project から導き、ほかの project の token の repository の名前には依らない
-# （image-registry/ADR-0201 決定5）。同じ鍵の module の instance の alias から読み、2つ以上か、形が合わなければ決めない。
+# （image-registry/ADR-0004 決定5）。同じ鍵の module の instance の alias から読み、2つ以上か、形が合わなければ決めない。
 name_prefix(c) := prefix if {
 	names := [object.get(m.rc.change.after, "name", null) |
 		some m in managed

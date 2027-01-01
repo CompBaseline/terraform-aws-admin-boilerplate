@@ -15,7 +15,7 @@ reason = "リリースノートの周り（ノートと、その書き方の REA
 
 [[exempt]]
 path = ".github/pull_request_template.md"
-reason = "GitHub が雛形として読むのは pull_request_template.md の1本だけで、対にすると日本語で書く PR 本文（ADR-0701 決定9）の雛形が英語になる"
+reason = "GitHub が雛形として読むのは pull_request_template.md の1本だけで、対にすると日本語で書く PR 本文（ADR-0030 決定9）の雛形が英語になる"
 
 [[exempt]]
 path = "docs/v1.0-plan/**"

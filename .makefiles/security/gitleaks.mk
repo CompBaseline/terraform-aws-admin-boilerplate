@@ -12,7 +12,7 @@ secret-scan:
 push-refs:
 	@$(call RUN_SCRIPT,lint/secret-scan,push-refs)
 
-.PHONY: secret-scan-line ## HEAD から届く履歴を走査（線への push。ADR-0302 決定6）
+.PHONY: secret-scan-line ## HEAD から届く履歴を走査（線への push。ADR-0016 決定6）
 secret-scan-line:
 	@$(call RUN_SCRIPT,lint/secret-scan,gitleaks-line)
 

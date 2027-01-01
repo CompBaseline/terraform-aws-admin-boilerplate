@@ -14,7 +14,7 @@ import (
 var errDependabotCooldown = xerrors.New("Dependabot の cooldown が、更新を取り込むときの窓を下回っています")
 
 // dependabotWindows は、ecosystem ごとに、その更新を取り込むときに掛かる窓（日）。docker・docker-compose・
-// github-actions は digest / SHA の固定を解決し直す窓、gomod は go-cooldown の gate の窓である（ADR-0501 決定17）。
+// github-actions は digest / SHA の固定を解決し直す窓、gomod は go-cooldown の gate の窓である（ADR-0019 決定17）。
 var dependabotWindows = map[string]int{
 	"docker":         cooldown.PinWindowDays,
 	"docker-compose": cooldown.PinWindowDays,

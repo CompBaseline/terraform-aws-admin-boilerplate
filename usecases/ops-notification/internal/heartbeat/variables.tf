@@ -33,7 +33,7 @@ variable "topic_arn" {
 }
 
 variable "us_east_1_name" {
-  description = "us-east-1 の Topic を置くアカウントで、その心拍の schedule group と schedule の名前（`<project>-<env>-ops-us-east-1`）。置かないアカウントでは null（ops-notification/ADR-0001 決定1、ADR-0102 決定1）。"
+  description = "us-east-1 の Topic を置くアカウントで、その心拍の schedule group と schedule の名前（`<project>-<env>-ops-us-east-1`）。置かないアカウントでは null（ops-notification/ADR-0001 決定1、ADR-0003 決定1）。"
   type        = string
   nullable    = true
 

@@ -5,18 +5,18 @@ locals {
   access_log_name = "${local.name}-access-log"
   account         = data.aws_caller_identity.current.account_id
 
-  # 保持の使い分けの根拠は ops-ledger/ADR-0101。
+  # 保持の使い分けの根拠は ops-ledger/ADR-0002。
   retention = { mode = "COMPLIANCE", days = var.retention_days }
 
   writer_pairs = module.ledger.principals.writers
   reader_pairs = module.ledger.principals.readers
 
-  # 手元の経路の記録は、CI の記録と別の Bucket と鍵に置く（repository-wide/ADR-0606 決定16・19、ops-ledger/ADR-0001 決定1・3）。
+  # 手元の経路の記録は、CI の記録と別の Bucket と鍵に置く（repository-wide/ADR-0029 決定16・19、ops-ledger/ADR-0001 決定1・3）。
   local_name            = "${var.project}-${var.env}-ops-local"
   local_access_log_name = "${local.local_name}-access-log"
-  # 2つの Bucket のアクセスログは、同じ Log Group と delivery destination へ送る（ops-ledger/ADR-0103 決定1）。
+  # 2つの Bucket のアクセスログは、同じ Log Group と delivery destination へ送る（ops-ledger/ADR-0004 決定1）。
   access_log_sources = concat([local.access_log_name], length(var.local_writers) > 0 ? [local.local_access_log_name] : [])
-  # 1つの role を2つの経路に置かない。両方の Bucket の module が、自分の入力の precondition で、鍵と Bucket Policy の書き込みより前に拒む（ops-ledger/ADR-0102 決定3、ADR-0201 決定4）。
+  # 1つの role を2つの経路に置かない。両方の Bucket の module が、自分の入力の precondition で、鍵と Bucket Policy の書き込みより前に拒む（ops-ledger/ADR-0003 決定3、ADR-0005 決定4）。
   ci_principal_arns  = toset(flatten(concat([for _, w in var.writers : concat(tolist(w.plan), tolist(w.apply))], [for _, arns in var.readers : tolist(arns)])))
   local_writer_arns  = toset(flatten([for _, arns in var.local_writers : tolist(arns)]))
   local_writer_pairs = flatten([for e in sort(keys(var.local_writers)) : [for a in sort(var.local_writers[e]) : { env = e, arn = a }]])
@@ -35,11 +35,11 @@ module "ledger_key" {
     cross_account_s3_writers = [for p in local.writer_pairs : { arn = p.arn, object_prefixes = ["${module.ledger.bucket_arn}/${p.env}/"] } if split(":", p.arn)[4] != local.account]
     cross_account_s3_readers = [for p in concat([for w in local.writer_pairs : w if w.role == "apply"], local.reader_pairs) : { arn = p.arn, object_prefixes = ["${module.ledger.bucket_arn}/${p.env}/"] } if split(":", p.arn)[4] != local.account]
   }
-  # 別のアカウントの書き手と読み手が、identity root で記録の鍵の ARN を alias から引く（deployment-identity/ADR-0201 決定24）。
+  # 別のアカウントの書き手と読み手が、identity root で記録の鍵の ARN を alias から引く（deployment-identity/ADR-0005 決定24）。
   describe_key_accounts = toset([for p in concat(local.writer_pairs, local.reader_pairs) : split(":", p.arn)[4] if split(":", p.arn)[4] != local.account])
 }
 
-# 手元の経路の記録の鍵は、break-glass の role に apply の書き手と同じ形を許す。鍵の ARN は出力から受けるので、DescribeKey を許さない（ops-ledger/ADR-0201 決定2）。
+# 手元の経路の記録の鍵は、break-glass の role に apply の書き手と同じ形を許す。鍵の ARN は出力から受けるので、DescribeKey を許さない（ops-ledger/ADR-0007 決定2）。
 module "local_ledger_key" {
   count  = length(var.local_writers) > 0 ? 1 : 0
   source = "../../modules/kms"
@@ -93,7 +93,7 @@ module "local_ledger" {
   kms_key_arn   = module.local_ledger_key[0].key_arn
   retention     = local.retention
   force_destroy = false
-  # break-glass の role は、CI の apply の role と同じ書き手の形を持つ（ops-ledger/ADR-0102 決定7）。
+  # break-glass の role は、CI の apply の role と同じ書き手の形を持つ（ops-ledger/ADR-0003 決定7）。
   writers                    = { for e, arns in var.local_writers : e => { apply = arns } }
   readers                    = {}
   access_log_source_name     = local.local_access_log_name
@@ -156,7 +156,7 @@ moved {
   to   = module.ledger.aws_cloudwatch_log_delivery.access_log
 }
 
-# repository-wide/ADR-0210 決定2。
+# repository-wide/ADR-0014 決定2。
 module "project_token" {
   source = "../../modules/project-token"
 }

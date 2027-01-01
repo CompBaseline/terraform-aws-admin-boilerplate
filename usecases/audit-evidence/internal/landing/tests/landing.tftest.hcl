@@ -132,7 +132,7 @@ run "replication_rule" {
   }
 }
 
-# 複製と失効のルールを作る順序（audit-evidence/ADR-0106 決定3）を、resource_order の宣言が持つこと。宣言から消すと、HCL の
+# 複製と失効のルールを作る順序（audit-evidence/ADR-0007 決定3）を、resource_order の宣言が持つこと。宣言から消すと、HCL の
 # depends_on を外しても検査が赤にならない。
 run "replication_order_declared" {
   command = plan
@@ -227,7 +227,7 @@ run "bucket_policy" {
       { Sid = "AWSConfigBucketDelivery111111111111", Effect = "Allow", Principal = { Service = "config.amazonaws.com" }, Action = "s3:PutObject", Resource = "${var.landing}/AWSLogs/111111111111/Config/*", Condition = { StringEquals = { "s3:x-amz-acl" = "bucket-owner-full-control", "aws:SourceAccount" = "111111111111" } } },
       { Sid = "AWSConfigBucketDelivery222222222222", Effect = "Allow", Principal = { Service = "config.amazonaws.com" }, Action = "s3:PutObject", Resource = "${var.landing}/AWSLogs/222222222222/Config/*", Condition = { StringEquals = { "s3:x-amz-acl" = "bucket-owner-full-control", "aws:SourceAccount" = "222222222222" } } },
     ]
-    error_message = "受けの Bucket Policy が、主体の例外の無い3つの Deny と、アカウントごとの Config の Allow になっていません（audit-evidence/ADR-0106 決定6）。"
+    error_message = "受けの Bucket Policy が、主体の例外の無い3つの Deny と、アカウントごとの Config の Allow になっていません（audit-evidence/ADR-0007 決定6）。"
   }
 }
 

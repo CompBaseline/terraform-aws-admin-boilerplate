@@ -18,7 +18,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// state の取り込み直しの入口（ci.mk の CI_REIMPORT。ADR-0602 決定13）の段。VPC Block Public Access の create が、AWS 側では
+// state の取り込み直しの入口（ci.mk の CI_REIMPORT。ADR-0025 決定13）の段。VPC Block Public Access の create が、AWS 側では
 // 宣言どおりに入ったのに provider の waiter に失敗にされて taint されたときに、AWS の resource を変えずに state だけを直す。
 // 原因と撤回の条件は usecases/account-baseline/README.md の故障モードの表、手順は docs/setup/account-baseline.md 3.3 が持つ。
 //
@@ -27,7 +27,7 @@ import (
 //	読み取りで確かめる。ci-reimport-import（terraform）が、taint がまだ付いていることを確かめ直してから、region ごとに
 //	state から外して `<region>@<region>` で import し、ci-reimport-show（terraform）が取り込んだ state の id・region・mode
 //	を確かめる。対象が無ければ、AWS の設定を読まず、state も変えずに終わる。CI の段は terraform と aws の stderr を公開の
-//	ログへ流さない（ADR-0602 決定13）。
+//	ログへ流さない（ADR-0025 決定13）。
 //
 // 管理アカウントの identity root（identityRecoveryRoot）では、同じ4つの段が、回復の対象として宣言された taint を外す
 // （identity_recovery.go）。security の workload root（trailRecoveryRoot）で組織の trail が taint されていれば、同じ4つの段が
@@ -117,7 +117,7 @@ func bpaCLIArgs(values ...string) string {
 }
 
 // bpaTerraform は、root で terraform の段を起動して stdout を返します。extra は環境に足す値（TF_CLI_ARGS_<サブコマンド>）。
-// stderr は公開のログへ出さず、ランナーの中の全文（s.Out）にだけ足す（ADR-0602 決定13）。非ゼロで終わったときも stdout を返す。
+// stderr は公開のログへ出さず、ランナーの中の全文（s.Out）にだけ足す（ADR-0025 決定13）。非ゼロで終わったときも stdout を返す。
 func bpaTerraform(d deps, s ciState, step string, extra ...string) ([]byte, error) {
 	var out, errOut bytes.Buffer
 	cmd := d.tool(context.Background(), s.Dir, localEnv(d.environ, s.Profile, append([]string{"AWS_REGION=" + s.Region}, extra...)...), step)

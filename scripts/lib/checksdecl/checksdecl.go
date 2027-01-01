@@ -1,5 +1,5 @@
 // Package checksdecl は、検査と path の対応の宣言（`.github/settings/checks.json`）を読む
-// （ADR-0603 決定17・19・20）。複数の道具がこの宣言を読む。各々が読むと、
+// （ADR-0026 決定17・19・20）。複数の道具がこの宣言を読む。各々が読むと、
 // 一方だけが読める宣言が生まれ、もう一方は黙って検査の対象を失う。
 package checksdecl
 
@@ -18,7 +18,7 @@ import (
 const File = ".github/settings/checks.json"
 
 // 検査の scope（tree: 木だけで決まる検査、change: 変更の範囲で決まる検査、pr: 変更の外の状態で結果が変わり、Pull Request
-// でだけ走らせる検査）と、走る base の役割。線の検証は pr の検査を待たない（ADR-0603 決定51）。
+// でだけ走らせる検査）と、走る base の役割。線の検証は pr の検査を待たない（ADR-0026 決定51）。
 const (
 	ScopeTree   = "tree"
 	ScopeChange = "change"
@@ -28,7 +28,7 @@ const (
 	BaseDeploy = "deploy"
 
 	// SelectRemoval は、サンプルを取り除いた後の木を検査する検査を、path ではなく変更が取り除きに関わるかで選ぶ印
-	// （ADR-0603 決定17）。
+	// （ADR-0026 決定17）。
 	SelectRemoval = "removal"
 	// SelectRemovalTool は、取り除いた後の木を検査する検査のうち、取り除きの機構を変えるときにだけ選ぶものの印。
 	SelectRemovalTool = "removal-tool"
@@ -37,7 +37,7 @@ const (
 var (
 	// ErrDecl は、宣言を読めないか、形が誤っていることを表す。
 	ErrDecl = xerrors.New("検査の宣言を解釈できません")
-	// ErrNoChecks は、宣言に検査が1つも無いことを表す（ADR-0702 決定13）。
+	// ErrNoChecks は、宣言に検査が1つも無いことを表す（ADR-0031 決定13）。
 	ErrNoChecks = xerrors.New("検査の宣言に検査がありません")
 
 	nameRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -68,7 +68,7 @@ type Check struct {
 	// Select は、paths に代わる選び方。値は [SelectRemoval] か [SelectRemovalTool] で、持つ検査は
 	// [Change.RemovalTouched] か [Change.RemovalToolTouched] で走る。
 	Select string `json:"select,omitempty"`
-	// Removable は、この検査を宣言から外す Pull Request を gate が通してよい理由（ADR-0603 決定18）。無ければ通さない。gate は
+	// Removable は、この検査を宣言から外す Pull Request を gate が通してよい理由（ADR-0026 決定18）。無ければ通さない。gate は
 	// base の宣言の値を読むので、印を足す Pull Request と外す Pull Request は分かれる。
 	Removable Reason `json:"removable,omitempty"`
 	// Successor は、Removable と一緒にだけ置く、同じ検査を引き継ぐ検査の名前。gate は base の値を読み、外す Pull Request の木で
@@ -329,14 +329,14 @@ func (d Decl) Names() []string {
 
 // CallerPrefix は、検査を呼ぶ caller の job の id の接頭辞。skip された caller の job はその id を名前とする check を
 // 作るので、検査の job と名前を分け、skipped（成功と数える）の check が同じ
-// 名前の required の context に重ならないようにする（ADR-0603 決定38）。
+// 名前の required の context に重ならないようにする（ADR-0026 決定38）。
 const CallerPrefix = "call-"
 
 // CallerJob は、検査 name を呼ぶ caller の job の id を返す。
 func CallerJob(name string) string { return CallerPrefix + name }
 
 // TreeChecks は、木だけで決まる検査（scope が tree で required、かつ plan_env を持たないもの）の名前を宣言の
-// 順に返す。plan を外す根拠は ADR-0603 決定13 が持つ。
+// 順に返す。plan を外す根拠は ADR-0026 決定13 が持つ。
 func (d Decl) TreeChecks() []string {
 	decls := d.TreeCheckDecls()
 	out := make([]string, 0, len(decls))
@@ -358,7 +358,7 @@ func (d Decl) TreeCheckDecls() []Check {
 }
 
 // LineCheckDecls は、[Decl.TreeCheckDecls] のうち、線への push で走らせて線の検証が待つ検査を、宣言の順に返す。取り除いた後の木を
-// 検査するもの（select を持つもの）は、昇格の前の手動の起動で走らせるので含まない（ADR-0603 決定37）。
+// 検査するもの（select を持つもの）は、昇格の前の手動の起動で走らせるので含まない（ADR-0026 決定37）。
 func (d Decl) LineCheckDecls() []Check {
 	return slices.DeleteFunc(d.TreeCheckDecls(), func(c Check) bool { return c.Select != "" })
 }

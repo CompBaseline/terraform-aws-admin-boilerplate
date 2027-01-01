@@ -1,4 +1,4 @@
-# 立ち上げの中のメンバーアカウントへの引き受け（repository-wide/ADR-0604 決定6、deployment-identity/ADR-0201 決定22。
+# 立ち上げの中のメンバーアカウントへの引き受け（repository-wide/ADR-0027 決定6、deployment-identity/ADR-0005 決定22。
 # conftest/plan/README.md の plan.deployment_identity_bootstrap_assume）。
 package plan.deployment_identity_bootstrap_assume
 
@@ -54,7 +54,7 @@ assume_statements contains {"document": r.document, "statement": s} if {
 	assumes(s, action)
 }
 
-# 引き受けと、引き受けに session tag と source identity を付ける Action（deployment-identity/ADR-0201 決定22）。
+# 引き受けと、引き受けに session tag と source identity を付ける Action（deployment-identity/ADR-0005 決定22）。
 assume_actions := ["sts:assumerole", "sts:tagsession", "sts:setsourceidentity"]
 
 assumes(s, action) if {
@@ -114,7 +114,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-ASSUME-03] %s: %s が sts:AssumeRole・sts:TagSession・sts:SetSourceIdentity のどれかを許します。メンバーの引き受けは、plan の role の inline policy と %s だけに置いてください", [x.document.path, x.document.address, apply_identity_policy])
 }
 
-# メンバーの形では引き受けをどこにも置かない（deployment-identity/ADR-0201 決定22 は引き受けを管理アカウントにだけ与える）。
+# メンバーの形では引き受けをどこにも置かない（deployment-identity/ADR-0005 決定22 は引き受けを管理アカウントにだけ与える）。
 deny contains msg if {
 	lib.member_form
 	some x in assume_statements

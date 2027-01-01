@@ -485,7 +485,7 @@ func formatPaths(paths []string) string {
 	return "[\n" + strings.Join(lines, ",\n") + "\n      ]"
 }
 
-// canonicalDoc は、日本語の訳（`X.ja.md`。ADR-0701 決定7）を正本のパス `X.md` に読み替えます。訳は正本と同じ名前を
+// canonicalDoc は、日本語の訳（`X.ja.md`。ADR-0030 決定7）を正本のパス `X.md` に読み替えます。訳は正本と同じ名前を
 // 持つので、正本への許しを訳にも当てる。訳でなければそのまま返す。
 func canonicalDoc(f string) string {
 	if base, ok := strings.CutSuffix(f, translationSuffix); ok {

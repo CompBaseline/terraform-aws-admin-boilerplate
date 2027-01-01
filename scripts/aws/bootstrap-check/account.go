@@ -209,7 +209,7 @@ func parseAccountArgs(args []string) (accountOptions, error) {
 }
 
 // query は、aws の呼び出しに --output と --region を付けて起動し、同じ引数の結果を使い回す。terse なら、失敗の理由に
-// stderr の文を使わず、許可の文法に当たる欄だけを使う（公開されるログに出す経路で使う。ADR-0602 決定13）。detail が
+// stderr の文を使わず、許可の文法に当たる欄だけを使う（公開されるログに出す経路で使う。ADR-0025 決定13）。detail が
 // 在れば、terse の失敗の stderr の文全体（前後の空白を除く）を、同じ文は1度だけ書く。
 type query struct {
 	aws    awsFunc

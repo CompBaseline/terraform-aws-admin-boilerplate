@@ -1821,7 +1821,7 @@ test_violation_not_action_only_iam_reads if {
 	fixture.has(sprintf("[PLAN-APPLY-02] p.json: %s の Allow の NotAction が、service-linked role %s への", [read_policy_address, slr_arn]), msgs)
 }
 
-# --- 管理アカウントでだけ拒む統制の Action（deployment-identity/ADR-0201 決定5）---
+# --- 管理アカウントでだけ拒む統制の Action（deployment-identity/ADR-0005 決定5）---
 
 # bootstrap の modules の外に置き、PLAN-APPLY-02・03 の対象にしない。
 governance_policy_address := "module.governance_marker.aws_iam_policy.governance[0]"
@@ -2052,7 +2052,7 @@ test_declared_contract_parameter_type if {
 }
 
 # push の role の書き込みの対の文の頁（workload.image_registry_roles）は、宣言した address のうち入力に在るものだけを apply の role に
-# 付けてよい policy に足す（deployment-identity/ADR-0201 決定14・17）。2枚目からは無くてよい。
+# 付けてよい policy に足す（deployment-identity/ADR-0005 決定14・17）。2枚目からは無くてよい。
 roles_page_address(key) := sprintf("%saws_iam_policy.image_registry_roles[\"%s\"]", [g, key])
 
 roles_page_arn := sprintf("arn:aws:iam::%s:policy/ci-apply-image-registry-roles", [account])

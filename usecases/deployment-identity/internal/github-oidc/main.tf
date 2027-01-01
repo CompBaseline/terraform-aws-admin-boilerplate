@@ -1,12 +1,12 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たず、tag の書き込みの権限も持たない（deployment-identity/ADR-0201）。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たず、tag の書き込みの権限も持たない（deployment-identity/ADR-0005）。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 data "aws_partition" "current" {}
 
-# thumbprint_list は書かない（deployment-identity/ADR-0101 決定4）。
+# thumbprint_list は書かない（deployment-identity/ADR-0004 決定4）。
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
   client_id_list = ["sts.amazonaws.com"]
@@ -15,7 +15,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 locals {
   issuer = "token.actions.githubusercontent.com"
 
-  # immutable 形式の sub（deployment-identity/ADR-0101 決定2・7）。改名の前の名前は、同じ ID の2つ目の値として並べる（同 決定8）。
+  # immutable 形式の sub（deployment-identity/ADR-0004 決定2・7）。改名の前の名前は、同じ ID の2つ目の値として並べる（同 決定8）。
   sub_prefixes = [for r in compact([var.github.repository, var.github.previous_repository]) : "repo:${var.github.owner}@${var.github.owner_id}/${r}@${var.github.repository_id}"]
   # 値が1つなら文字列、2つなら配列にする。条件式は型の違う2つの値を返せないので、tuple の添字で選ぶ。
   subs = { for k, r in local.roles : k => [for p in local.sub_prefixes : "${p}:environment:${r.environment}"] }
@@ -31,7 +31,7 @@ locals {
     ops_verify      = { name = "${var.name_prefix}-ci-ops-verify", environment = "${var.env}-ops-verify" }
   }
 
-  # apply-identity は他の role を管理する権限を持つので、resource を分けて先に書き込む（deployment-identity/ADR-0201 決定4）。
+  # apply-identity は他の role を管理する権限を持つので、resource を分けて先に書き込む（deployment-identity/ADR-0005 決定4）。
   ci_roles = { for k, r in local.roles : k => r if k != "apply_identity" }
 
   # role の作成を待たずに決まる ARN。apply-identity の policy が、まだ無い role を管理する権限を先に持てる。
@@ -89,7 +89,7 @@ resource "aws_iam_role_policies_exclusive" "this" {
   policy_names = [local.all_policies[each.key].name]
 }
 
-# apply-identity の role に env によらず付ける（deployment-identity/ADR-0201 決定21）。
+# apply-identity の role に env によらず付ける（deployment-identity/ADR-0005 決定21）。
 resource "aws_iam_policy" "manage" {
   name = local.manage_policy_name
   policy = jsonencode({
@@ -98,7 +98,7 @@ resource "aws_iam_policy" "manage" {
   })
 }
 
-# 管理アカウントの apply-identity の role にだけ付ける（deployment-identity/ADR-0201 決定7）。
+# 管理アカウントの apply-identity の role にだけ付ける（deployment-identity/ADR-0005 決定7）。
 resource "aws_iam_policy" "governance" {
   count = local.management ? 1 : 0
 
@@ -112,7 +112,7 @@ resource "aws_iam_policy" "governance" {
   depends_on = [aws_iam_role_policy.apply_identity]
 }
 
-# 組織の型・OU・アカウントの構成（deployment-identity/ADR-0201 決定4・7）。管理アカウントの apply-identity の role にだけ付ける。
+# 組織の型・OU・アカウントの構成（deployment-identity/ADR-0005 決定4・7）。管理アカウントの apply-identity の role にだけ付ける。
 resource "aws_iam_policy" "governance_5" {
   count = local.management ? 1 : 0
 
@@ -141,7 +141,7 @@ resource "aws_iam_policy" "governance_5" {
   }
 }
 
-# Organizations policy の更新・削除・付け外し（deployment-identity/ADR-0201 決定4・7）。管理アカウントの apply-identity の role にだけ付ける。
+# Organizations policy の更新・削除・付け外し（deployment-identity/ADR-0005 決定4・7）。管理アカウントの apply-identity の role にだけ付ける。
 resource "aws_iam_policy" "governance_6" {
   count = local.management ? 1 : 0
 
@@ -158,7 +158,7 @@ resource "aws_iam_policy" "governance_6" {
   }
 }
 
-# 委任管理者の指定と解除（deployment-identity/ADR-0201 決定7・21）。
+# 委任管理者の指定と解除（deployment-identity/ADR-0005 決定7・21）。
 resource "aws_iam_policy" "governance_2" {
   count = local.management ? 1 : 0
 
@@ -171,7 +171,7 @@ resource "aws_iam_policy" "governance_2" {
   depends_on = [aws_iam_role_policy.apply_identity]
 }
 
-# 統制の構成物の読み取り。管理アカウントの plan と apply-identity の role に付ける（deployment-identity/ADR-0201 決定7・21）。
+# 統制の構成物の読み取り。管理アカウントの plan と apply-identity の role に付ける（deployment-identity/ADR-0005 決定7・21）。
 # apply-identity の inline policy から文を受け取るので、inline policy の書き込みに依存させない（決定21）。
 resource "aws_iam_policy" "governance_read" {
   count = local.management ? 1 : 0
@@ -184,7 +184,7 @@ resource "aws_iam_policy" "governance_read" {
 }
 
 # 委任管理者の指定と、既存の組織の構成物の読み取り。管理アカウントの plan と apply-identity の role に付ける
-# （deployment-identity/ADR-0201 決定4・7・21）。
+# （deployment-identity/ADR-0005 決定4・7・21）。
 resource "aws_iam_policy" "governance_read_3" {
   count = local.management ? 1 : 0
 
@@ -221,7 +221,7 @@ resource "terraform_data" "policy_structures" {
 }
 
 # IAM Identity Center の permission set・付与・割当の読み取り。管理アカウントの plan の role に付ける
-# （deployment-identity/ADR-0201 決定7・21）。
+# （deployment-identity/ADR-0005 決定7・21）。
 resource "aws_iam_policy" "governance_read_2" {
   count = local.identity_center ? 1 : 0
 
@@ -235,7 +235,7 @@ resource "aws_iam_policy" "governance_read_2" {
 }
 
 # IAM Identity Center の permission set・付与・割当の書き込みと読み取り。読みを同じ付与で届け、作成の直後の読み戻しを
-# 作成と同じ反映に揃える（deployment-identity/ADR-0201 決定21）。
+# 作成と同じ反映に揃える（deployment-identity/ADR-0005 決定21）。
 resource "aws_iam_policy" "governance_3" {
   count = local.identity_center ? 1 : 0
 
@@ -249,7 +249,7 @@ resource "aws_iam_policy" "governance_3" {
   depends_on = [aws_iam_role_policy.apply_identity, aws_iam_policy.members, aws_iam_role_policy_attachment.members]
 }
 
-# EC2 の account status report の Bucket と role の作成と設定（deployment-identity/ADR-0201 決定3・7）。
+# EC2 の account status report の Bucket と role の作成と設定（deployment-identity/ADR-0005 決定3・7）。
 resource "aws_iam_policy" "governance_4" {
   count = local.ec2_report ? 1 : 0
 
@@ -274,7 +274,7 @@ resource "aws_iam_policy" "members" {
   depends_on = [aws_iam_role_policy.apply_identity]
 }
 
-# apply の role の workload の権限（deployment-identity/ADR-0201 決定17）。文を workload-2 へ移すときに権限が途切れないよう、
+# apply の role の workload の権限（deployment-identity/ADR-0005 決定17）。文を workload-2 へ移すときに権限が途切れないよう、
 # workload-2 の更新の後に更新する。
 resource "aws_iam_policy" "workload" {
   name = local.workload_policy_name
@@ -297,7 +297,7 @@ resource "aws_iam_policy" "workload_read" {
   depends_on = [aws_iam_role_policy.apply_identity, aws_iam_policy.workload_read_2, aws_iam_role_policy_attachment.workload_read_2, aws_iam_role_policy_attachment.plan_workload_read_2]
 }
 
-# env の root がユースケースへ渡す値と、S3 の Bucket・CloudWatch Logs・metric alarm の読み取り（deployment-identity/ADR-0201 決定17・21）。
+# env の root がユースケースへ渡す値と、S3 の Bucket・CloudWatch Logs・metric alarm の読み取り（deployment-identity/ADR-0005 決定17・21）。
 resource "aws_iam_policy" "workload_read_2" {
   name = local.workload_read_2_policy_name
   policy = jsonencode({
@@ -308,7 +308,7 @@ resource "aws_iam_policy" "workload_read_2" {
   depends_on = [aws_iam_role_policy.apply_identity]
 }
 
-# account-baseline と finops の管理（deployment-identity/ADR-0201 決定17・21）。
+# account-baseline と finops の管理（deployment-identity/ADR-0005 決定17・21）。
 resource "aws_iam_policy" "workload_2" {
   name = local.workload_2_policy_name
   policy = jsonencode({
@@ -319,7 +319,7 @@ resource "aws_iam_policy" "workload_2" {
   depends_on = [aws_iam_role_policy.apply_identity]
 }
 
-# S3 の Bucket・CloudWatch Logs・metric alarm の管理（deployment-identity/ADR-0201 決定13・17）。
+# S3 の Bucket・CloudWatch Logs・metric alarm の管理（deployment-identity/ADR-0005 決定13・17）。
 resource "aws_iam_policy" "workload_3" {
   name = local.workload_3_policy_name
   policy = jsonencode({
@@ -330,7 +330,7 @@ resource "aws_iam_policy" "workload_3" {
   depends_on = [aws_iam_role_policy.apply_identity]
 }
 
-# security-tooling の管理と読み取り。security の apply の role と、読み取りは plan の role にも付ける（deployment-identity/ADR-0201 決定13・17）。
+# security-tooling の管理と読み取り。security の apply の role と、読み取りは plan の role にも付ける（deployment-identity/ADR-0005 決定13・17）。
 resource "aws_iam_policy" "security_tooling" {
   count = local.security ? 1 : 0
 
@@ -355,7 +355,7 @@ resource "aws_iam_policy" "security_tooling_read" {
   depends_on = [aws_iam_role_policy.apply_identity]
 }
 
-# audit-evidence の管理。log-archive の apply の role に付ける（deployment-identity/ADR-0201 決定13・17）。
+# audit-evidence の管理。log-archive の apply の role に付ける（deployment-identity/ADR-0005 決定13・17）。
 resource "aws_iam_policy" "audit_evidence" {
   count = local.object_lock_configurable ? 1 : 0
 
@@ -368,7 +368,7 @@ resource "aws_iam_policy" "audit_evidence" {
   depends_on = [aws_iam_role_policy.apply_identity]
 }
 
-# audit-evidence の読み取り。log-archive の plan と apply の role に付ける（deployment-identity/ADR-0201 決定13・17）。
+# audit-evidence の読み取り。log-archive の plan と apply の role に付ける（deployment-identity/ADR-0005 決定13・17）。
 resource "aws_iam_policy" "audit_evidence_read" {
   count = local.object_lock_configurable ? 1 : 0
 
@@ -381,7 +381,7 @@ resource "aws_iam_policy" "audit_evidence_read" {
   depends_on = [aws_iam_role_policy.apply_identity]
 }
 
-# GuardDuty の受けの Bucket の複製の alarm の完全な ARN の管理（apply の role）と読み取り（plan と apply の role）（deployment-identity/ADR-0201 決定13・17）。
+# GuardDuty の受けの Bucket の複製の alarm の完全な ARN の管理（apply の role）と読み取り（plan と apply の role）（deployment-identity/ADR-0005 決定13・17）。
 # 長さは finding の所属アカウントの件数で伸びるので、IAM の上限（6,144 文字）を超える文書を plan で止める（決定21）。
 resource "aws_iam_policy" "audit_evidence_2" {
   count = local.guardduty_alarm_policies ? 1 : 0
@@ -415,7 +415,7 @@ resource "aws_iam_policy" "audit_evidence_read_2" {
   }
 }
 
-# image-registry の管理と読み取り。dev・stg・prd の apply の role と、読み取りは plan の role にも付ける（deployment-identity/ADR-0201 決定13・17）。
+# image-registry の管理と読み取り。dev・stg・prd の apply の role と、読み取りは plan の role にも付ける（deployment-identity/ADR-0005 決定13・17）。
 resource "aws_iam_policy" "image_registry" {
   count = local.image_registry_policies ? 1 : 0
 
@@ -456,7 +456,7 @@ resource "aws_iam_policy" "image_registry_read" {
   }
 }
 
-# push の role の書き込みの、論理名ごとの対の文の頁。apply の role に付ける（deployment-identity/ADR-0201 決定14・17）。
+# push の role の書き込みの、論理名ごとの対の文の頁。apply の role に付ける（deployment-identity/ADR-0005 決定14・17）。
 resource "aws_iam_policy" "image_registry_roles" {
   for_each = local.image_registry_roles_page_documents
 
@@ -488,7 +488,7 @@ resource "aws_iam_role_policy_attachment" "image_registry_roles" {
 }
 
 # image-registry の論理名ごとの boundary の作成・版の更新・削除（manage-2）と読み取り（boundary-read）。manage-2 は apply-identity の
-# role に、boundary-read は apply-identity と plan の role に付ける（deployment-identity/ADR-0201 決定21）。
+# role に、boundary-read は apply-identity と plan の role に付ける（deployment-identity/ADR-0005 決定21）。
 resource "aws_iam_policy" "manage_2" {
   count = local.image_registry_policies ? 1 : 0
 
@@ -530,14 +530,14 @@ resource "aws_iam_role_policy_attachment" "plan_boundary_read" {
   depends_on = [aws_iam_role_policy_attachment.manage_2]
 }
 
-# apply の role が作る role の permissions boundary。role を作る usecase ごとに1つ（deployment-identity/ADR-0201 決定15）。
+# apply の role が作る role の permissions boundary。role を作る usecase ごとに1つ（deployment-identity/ADR-0005 決定15）。
 resource "aws_iam_policy" "boundary" {
   for_each = local.boundary_policy_names
 
   name   = each.value
   policy = local.boundary_documents[each.key]
 
-  # 送信元の集合は入力で増やせるので、IAM の上限（6,144 文字）を超える文書を plan で止める（deployment-identity/ADR-0201 決定21）。
+  # 送信元の集合は入力で増やせるので、IAM の上限（6,144 文字）を超える文書を plan で止める（deployment-identity/ADR-0005 決定21）。
   lifecycle {
     precondition {
       condition     = length(local.boundary_documents[each.key]) <= 6144
@@ -554,7 +554,7 @@ resource "aws_iam_policy" "boundary" {
   depends_on = [aws_iam_role_policy.apply_identity, aws_iam_role_policy_attachment.manage_2, aws_iam_role_policy_attachment.boundary_read]
 }
 
-# 付け外しは policy ごとの attachment に持たせ、policy_arn で policy を参照する（repository-wide/ADR-0301 決定21、deployment-identity/ADR-0201 決定7）。
+# 付け外しは policy ごとの attachment に持たせ、policy_arn で policy を参照する（repository-wide/ADR-0015 決定21、deployment-identity/ADR-0005 決定7）。
 resource "aws_iam_role_policy_attachment" "manage" {
   role       = aws_iam_role.apply_identity.name
   policy_arn = aws_iam_policy.manage.arn
@@ -704,7 +704,7 @@ resource "aws_iam_role_policy_attachment" "image_registry_read" {
   policy_arn = aws_iam_policy.image_registry_read[0].arn
 }
 
-# plan の role は workload の読み取りを apply の role と同じ policy で受ける（deployment-identity/ADR-0201 決定17）。
+# plan の role は workload の読み取りを apply の role と同じ policy で受ける（deployment-identity/ADR-0005 決定17）。
 resource "aws_iam_role_policy_attachment" "plan_workload_read" {
   role       = aws_iam_role.this["plan"].name
   policy_arn = aws_iam_policy.workload_read.arn

@@ -1,6 +1,6 @@
 # 管理アカウントの apply-identity と plan の role に付くすべての policy の、Organizations の Allow が、決定4 の完全な
 # ARN と例外表の行（G1〜G4）の組に収まり、Organizations policy の作成を決定4 の1つの組（宣言した型と tag の無い要求に
-# 限る文）だけで許すこと（deployment-identity/ADR-0201 決定4・13）。
+# 限る文）だけで許すこと（deployment-identity/ADR-0005 決定4・13）。
 # 文の Sid では見ない。
 package plan.deployment_identity_organization
 

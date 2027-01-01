@@ -3,11 +3,11 @@
 - Status: Accepted
 - Date: 2026-11-19
 - Scope: audit-evidence
-- Related: repository-wide/ADR-0102, repository-wide/ADR-0206, audit-evidence/ADR-0101
+- Related: repository-wide/ADR-0003, repository-wide/ADR-0010, audit-evidence/ADR-0002
 
 ## Context
 
-Audit evidence must be placed where the recorded principals cannot delete it or make it unreadable. AWS SRA requires collecting the organization's evidence in a dedicated Log Archive account and making that storage immutable ("Log storage in the Log Archive account MUST be immutable"). This repository uses the log storage (log-archive) account for storing the organization's audit logs (repository-wide/ADR-0604 (state-split-by-apply-role) decision 1).
+Audit evidence must be placed where the recorded principals cannot delete it or make it unreadable. AWS SRA requires collecting the organization's evidence in a dedicated Log Archive account and making that storage immutable ("Log storage in the Log Archive account MUST be immutable"). This repository uses the log storage (log-archive) account for storing the organization's audit logs (repository-wide/ADR-0027 (state-split-by-apply-role) decision 1).
 
 The writers are the organization trail (owned by the management account) and AWS Config in each account. The shape of the writers still moves (GuardDuty finding export may be added).
 
@@ -15,7 +15,7 @@ The writers are the organization trail (owned by the management account) and AWS
 
 1. Place exactly one pair of archive Bucket and key in the log-archive account. `env` accepts only `log-archive`.
 2. Do not hold a configuration placed in other accounts (admin, security, dev, stg, prd).
-3. This use case starts as experimental (repository-wide/ADR-0102 (use-case-centric-scope) decisions 19-22). Only backward compatibility of the public contract is exempted.
+3. This use case starts as experimental (repository-wide/ADR-0003 (use-case-centric-scope) decisions 19-22). Only backward compatibility of the public contract is exempted.
 4. The condition for promotion to stable is meeting all of the following.
    - CI applies to the log-archive account, and the CI plan after that shows no changes
    - The organization trail and Config deliveries arrive, and the delivered objects are confirmed to carry the default retention
@@ -42,7 +42,7 @@ The principal who performed the operations holds the records of the management a
 | Maintainability | Low | Medium | High |
 | Scope Control | Low | Medium | High |
 
-For the definitions of the axes, see repository-wide/ADR-0101 (architecture-principles).
+For the definitions of the axes, see repository-wide/ADR-0002 (architecture-principles).
 
 ## What is deliberately given up
 

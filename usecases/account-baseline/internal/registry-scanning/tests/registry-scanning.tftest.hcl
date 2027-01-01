@@ -25,16 +25,16 @@ run "enhanced_continuous_for_all_repositories_per_region" {
       }
     })
     # sample:replace-begin
-    error_message = "registry のスキャンの設定が、切り替え inspector_on の値の scan_type（true なら ENHANCED、false なら BASIC）・継続スキャン・filter * の規則1つになっていません（account-baseline/ADR-0104 決定1 と「このリポジトリの運用」）。"
+    error_message = "registry のスキャンの設定が、切り替え inspector_on の値の scan_type（true なら ENHANCED、false なら BASIC）・継続スキャン・filter * の規則1つになっていません（account-baseline/ADR-0005 決定1 と「このリポジトリの運用」）。"
     # sample:replace-with
-    # = error_message = "registry のスキャンの設定が、ENHANCED・継続スキャン・filter * の規則1つになっていません（account-baseline/ADR-0104 決定1）。"
+    # = error_message = "registry のスキャンの設定が、ENHANCED・継続スキャン・filter * の規則1つになっていません（account-baseline/ADR-0005 決定1）。"
     # sample:replace-end
   }
 }
 
 # sample:begin
 # このリポジトリの開発に使う組織では、registry の切り替えは organization-baseline の Inspector の切り替えと同じ値で、どちらもちょうど1つの
-# literal の代入である（account-baseline/ADR-0104 の「このリポジトリの運用」）。値はテストから読めないので、代入の行の字面から読む。
+# literal の代入である（account-baseline/ADR-0005 の「このリポジトリの運用」）。値はテストから読めないので、代入の行の字面から読む。
 run "inspector_switch_follows_organization_baseline" {
   command = plan
 

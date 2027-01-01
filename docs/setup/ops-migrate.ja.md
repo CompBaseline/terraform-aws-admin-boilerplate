@@ -4,9 +4,9 @@
 
 ## 1. 設定の概要
 
-Terraform の宣言の外の AWS の書き込み（[ADR-0606](../adr/0606-out-of-band-aws-operations.md)）を、CI の経路（`ops-migrate-<env>.yaml`）で起動できる状態にし、dev で最初の plan から照合までを実際の要求で通す。workflow の形と再実行の扱いは [`.github/workflows/README.md`](../../.github/workflows/README.md#ops-migrate-jobs) の「ops-migrate の job」が持つ。
+Terraform の宣言の外の AWS の書き込み（[ADR-0029](../adr/0029-out-of-band-aws-operations.md)）を、CI の経路（`ops-migrate-<env>.yaml`）で起動できる状態にし、dev で最初の plan から照合までを実際の要求で通す。workflow の形と再実行の扱いは [`.github/workflows/README.md`](../../.github/workflows/README.md#ops-migrate-jobs) の「ops-migrate の job」が持つ。
 
-workflow は、dev・admin・security・log-archive・stg・prd の6つの env に1つずつ在る。dev は、デプロイブランチ `develop` への merge を承認とし、environment の承認と `approve` の行を持たない（ADR-0606 決定12）。ほかの5つの env は、apply の承認と `approve` の行の再確認を受ける（3.7）。
+workflow は、dev・admin・security・log-archive・stg・prd の6つの env に1つずつ在る。dev は、デプロイブランチ `develop` への merge を承認とし、environment の承認と `approve` の行を持たない（ADR-0029 決定12）。ほかの5つの env は、apply の承認と `approve` の行の再確認を受ける（3.7）。
 
 | 実施者 | 担当 |
 | --- | --- |
@@ -24,7 +24,7 @@ workflow は、dev・admin・security・log-archive・stg・prd の6つの env �
 
 ## 2. 設定完了後の状態
 
-- GitHub の environment `<env>-ops-plan`・`-ops-apply`・`-ops-verify` が6つの env に在り、`-ops-approve` が dev を除く5つの env に在る。dev を除く env の `-ops-apply` と `-ops-approve` の承認者がリポジトリの所有者1人で、`dev-ops-apply` は承認者を持たない。`make repo-settings-drift` の、ADR-0603 決定7 の例外（承認者数の要件）の外のずれが0件である
+- GitHub の environment `<env>-ops-plan`・`-ops-apply`・`-ops-verify` が6つの env に在り、`-ops-approve` が dev を除く5つの env に在る。dev を除く env の `-ops-apply` と `-ops-approve` の承認者がリポジトリの所有者1人で、`dev-ops-apply` は承認者を持たない。`make repo-settings-drift` の、ADR-0026 決定7 の例外（承認者数の要件）の外のずれが0件である
 - 6つの env の ops の environment に、secret `AWS_ACCOUNT_ID`・`OPS_LEDGER_BUCKET`（plan・apply・照合）と `OPS_LEDGER_KEY_ARN`（照合）が在る。`-ops-approve` には secret を置かない
 - dev で、受け入れの移行のファイルの plan・apply・verify が通り、3.4 の性質を確かめている
 - 承認者を持つ env で、その env の最初の起動の受け入れ（3.8）が通っている。stg が prd より先である
@@ -43,9 +43,9 @@ merge までの間、ほかの checkout（承認者を宣言していない版�
    make setup-environments-apply
    ```
 
-   承認者の記号 `repository-owner` は ADR-0603 決定49 に従って解く。
+   承認者の記号 `repository-owner` は ADR-0026 決定49 に従って解く。
 
-2. 突き合わせる。出力の「ADR-0603 決定7 の例外（承認者数の要件）に当たるずれ」の外のずれが0件で、ops の environment の行が1件も無いことを確かめる。そうでなければ merge しない
+2. 突き合わせる。出力の「ADR-0026 決定7 の例外（承認者数の要件）に当たるずれ」の外のずれが0件で、ops の environment の行が1件も無いことを確かめる。そうでなければ merge しない
 
    ```sh
    make repo-settings-drift
@@ -90,7 +90,7 @@ env を、デプロイブランチの merge を承認とする形へ移す変更
 
 - 書き込みの行を1つ以上持つ。中身と、それに当たる `ops/control.json` の dev に限った `allow` のルールは所有者が決める。移行のファイルは0行を受けず、行は書き込みの操作に限るので、読み取りだけでは受け入れを通せない。dev の plan は、`approve` のルールに当たる行で止まる。env を限らない `approve` に当たる操作を dev で通すときは、`allow` を dev に、`approve` を承認者を持つ env に限って、2つのルールに分ける（`ops-migrate check` は、env の重なる `allow` と `approve` を拒む）
 - 行の操作は、ops-migrate の型付きの操作の表（`scripts/aws/ops-migrate/op.go`）に在るものに限る
-- その書き込みの権限（dev の ops-apply の role の inline policy の Action と対象）は、この段では無い。[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定24 のとおり、その移行のファイルを足す変更が、権限も足す。受け入れの Pull Request は、移行のファイルと、`ops/control.json` のルールと、その権限を一緒に持つ
+- その書き込みの権限（dev の ops-apply の role の inline policy の Action と対象）は、この段では無い。[deployment-identity/ADR-0005](../../usecases/deployment-identity/docs/adr/0005-enumerated-permissions.md) 決定24 のとおり、その移行のファイルを足す変更が、権限も足す。受け入れの Pull Request は、移行のファイルと、`ops/control.json` のルールと、その権限を一緒に持つ
 
 例（表に在る型だけを使う。このリポジトリの受け入れの形）:
 
@@ -136,13 +136,13 @@ apply か verify が落ちて Topic が残ったときは、所有者が break-g
 
 ### 3.5 手元の経路（break-glass の role）
 
-ADR-0606 決定19 の契機に当たる作業だけを、所有者が手元から行う。記録は、CI の経路と別の、手元の経路の記録の Bucket と鍵に置く（ADR-0606 決定16）。契機は、CI の用途の role の要求が SCP で拒まれる作業（`scp-denied`）、そのアカウントのどの CI の role も引き受けられない間の作業（`ci-unreachable`）、dev の採用の試験（`adoption-test`、dev だけ）の3つである。エージェントはこの入口を起動しない（決定20）。
+ADR-0029 決定19 の契機に当たる作業だけを、所有者が手元から行う。記録は、CI の経路と別の、手元の経路の記録の Bucket と鍵に置く（ADR-0029 決定16）。契機は、CI の用途の role の要求が SCP で拒まれる作業（`scp-denied`）、そのアカウントのどの CI の role も引き受けられない間の作業（`ci-unreachable`）、dev の採用の試験（`adoption-test`、dev だけ）の3つである。エージェントはこの入口を起動しない（決定20）。
 
 - 入口は `make ops-migrate-local-plan`・`ops-migrate-local-apply`・`ops-migrate-local-verify` で、ホストで起動する。どれも、break-glass の IAM user の profile（`PROFILE`）で、その env のアカウントの `role/break-glass/tabp-break-glass` を `sts assume-role` で引き受け（session の名前は実行 ID）、資格情報を `tmp/ops-local/<実行 ID>/` の 0600 のファイルへ書いてから、`scripts/aws/ops-migrate` を `-local` で起動する。資格情報は段と試行ごとに取り直す
 - ops-migrate は、各段の最初に、その資格情報で `sts get-caller-identity` を1回送り、主体がその env の break-glass の role の、実行 ID の session であることを確かめる。照合は、この要求を session ごとに1件だけ除く
 - 標準入力が端末でなければ、plan も apply も書かない。確認の詳細と打ち込みの促しは標準エラーに出る。apply は、契機と根拠と各行の argv を表示し、manifest の digest の先頭12桁と project の名前の打ち込みを求める。`approve` の行の直前にも、その行の argv と digest を表示して打ち込みを求める
-- 使い始める前に、手元の経路の記録の Bucket と鍵が、log-archive の identity root（apply の role の権限）、log-archive の workload root（Bucket と鍵の作成）、管理アカウントの identity root（SCP `protect-log-vault` への `<project>-log-archive-ops-local` の追加）の順に当たっていることと、SCP・鍵の alias・Bucket Policy・Key Policy を読み取りで確かめる（ops-ledger/ADR-0105 の、SCP の前の未保護の期間を閉じる）
-- break-glass の role の引き受けは通知される（ADR-0301 決定19）。起動の前に、通知が届く時刻を決めておく
+- 使い始める前に、手元の経路の記録の Bucket と鍵が、log-archive の identity root（apply の role の権限）、log-archive の workload root（Bucket と鍵の作成）、管理アカウントの identity root（SCP `protect-log-vault` への `<project>-log-archive-ops-local` の追加）の順に当たっていることと、SCP・鍵の alias・Bucket Policy・Key Policy を読み取りで確かめる（ops-ledger/ADR-0006 の、SCP の前の未保護の期間を閉じる）
+- break-glass の role の引き受けは通知される（ADR-0015 決定19）。起動の前に、通知が届く時刻を決めておく
 - 値: `ENV`・`ACCOUNT`（その env のアカウントの ID）・`EXECUTION_ID`（英小文字・数字・ハイフン）・`LEDGER_BUCKET` と `LEDGER_KEY_ARN`（手元の経路の記録の Bucket `<project>-log-archive-ops-local-<アカウント ID>-<region>-an` と、その鍵の ARN。CI の記録の Bucket と鍵ではない。log-archive の workload root の出力 `ops_ledger` の `local_bucket_name` と `local_kms_key_arn` から一組で取る）・`REGION`・`REGIONS`（照合で CloudTrail を引くリージョン）・`REPO`・`MIGRATION`・`TRIGGER`・`TRIGGER_BASIS`（契機の根拠: SCP の拒否の CloudTrail の event ID か、CI の role を引き受けられないことの記録か、採用の試験の使い捨ての資源を作った記録）
 
 1. plan する。出力の `manifest_key`・`digest`・`version_id` を控える
@@ -165,7 +165,7 @@ ADR-0606 決定19 の契機に当たる作業だけを、所有者が手元か�
 
 ### 3.6 採用の試験（dev、手元の経路）
 
-ADR-0606 の「検証方法」の採用の試験を、dev で手元の経路の `adoption-test` の契機で行う。確かめるのは、受理の直後に止めた実行の再開が二重に送らないこと、未確定の行を特定できること、照合が機構を通らない要求を挙げることの3つである。
+ADR-0029 の「検証方法」の採用の試験を、dev で手元の経路の `adoption-test` の契機で行う。確かめるのは、受理の直後に止めた実行の再開が二重に送らないこと、未確定の行を特定できること、照合が機構を通らない要求を挙げることの3つである。
 
 1. 所有者が、break-glass の role で、Terraform の名前と重ならない使い捨ての SNS の Topic を2つ dev に作る
 2. 移行のファイル（その2つの Topic の `sns delete-topic` の2行。ARN の書き方は 3.4 の例と同じく `${account_id}` を使う）と、`ops/control.json` のルール（2つの Topic の `sns delete-topic` を `phase` `apply`・`env` `dev`・`expires` に試験の窓で許す `allow` と、同じ Topic の `sns get-topic-attributes` を `phase` `apply` で許すルール）を足す変更を merge する。手元の経路の主体は break-glass の role なので、dev の ops-apply の role の権限（`ops_topic_deletions`）は足さない
@@ -207,7 +207,7 @@ admin・security・log-archive・stg・prd の `<env>-ops-apply` と `<env>-ops-
 
 ### 3.8 承認者を持つ env の最初の起動の受け入れ
 
-承認者を持つ env の経路（apply の承認、`approve` の行の再確認、`actions: read` の `GITHUB_TOKEN` での承認の読み取り）は、その env の workflow を足した後の最初の起動で、`approve` の行を持つ移行のファイルで確かめる。prd より前に stg で確かめる（ADR-0606 の検証方法）。
+承認者を持つ env の経路（apply の承認、`approve` の行の再確認、`actions: read` の `GITHUB_TOKEN` での承認の読み取り）は、その env の workflow を足した後の最初の起動で、`approve` の行を持つ移行のファイルで確かめる。prd より前に stg で確かめる（ADR-0029 の検証方法）。
 
 移行のファイルの形は 3.4 の例と同じで、dev を env に読み替え、使い捨ての SNS Topic `<project>-<env>-ops-accept` の `sns delete-topic` を1行持つ。違いは、`ops/control.json` の、その行に当たるルールの `action` を `approve`（`env` はその env、`phase` は `apply`、`expires` は受け入れの窓）にすることである。受け入れの Pull Request は、その env の identity root の `ops_topic_deletions`、移行のファイル、`approve` のルール、同じ Topic の `sns get-topic-attributes` を `phase` `apply` で許すルールを一緒に足す。起動は 3.7 の順に、approve の run を挟んで行う。受け入れの後は、3.4 と同じく、権限と2つのルールを外す Pull Request を出す。
 
@@ -215,7 +215,7 @@ admin・security・log-archive・stg・prd の `<env>-ops-apply` と `<env>-ops-
 
 | 症状 | 対処 |
 | --- | --- |
-| `make setup-environments-apply` が組織所有のリポジトリの承認者を解けない | デフォルトブランチの `.github/CODEOWNERS` が全体で同じ個人1人を名指しし、そのユーザーが書き込み権限を持つことを確かめる（ADR-0603 決定49） |
+| `make setup-environments-apply` が組織所有のリポジトリの承認者を解けない | デフォルトブランチの `.github/CODEOWNERS` が全体で同じ個人1人を名指しし、そのユーザーが書き込み権限を持つことを確かめる（ADR-0026 決定49） |
 | job が environment の保護で始まらない | 起動したブランチが、その env のデプロイブランチでない。そのブランチから起動し直す |
 | dev の plan が、`approve` のルールに当たる行で止まる | dev は `approve` の行を持たない。その操作を dev で通すなら、`allow` を dev に、`approve` を承認者を持つ env に限った2つのルールに分ける（3.4） |
 | dev の apply が、OIDC の claim（`environment`・`ref`・`sha`・`actor`）で止まる | `develop` から、`dev-ops-apply` の job で起動していない。`--ref develop` で起動し直す |

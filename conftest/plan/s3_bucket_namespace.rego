@@ -1,4 +1,4 @@
-# すべての aws_s3_bucket を account regional namespace で作る（ADR-0207 決定1・7）。PLAN-KMS-12（ADR-0301 決定12）はこの性質を前提に、
+# すべての aws_s3_bucket を account regional namespace で作る（ADR-0011 決定1・7）。PLAN-KMS-12（ADR-0015 決定12）はこの性質を前提に、
 # Bucket の名前で所有を読む。
 package plan.s3_bucket_namespace
 

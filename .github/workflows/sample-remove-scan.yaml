@@ -4,7 +4,7 @@ name: Sample Remove Scan
 # doc-language:begin
 # 文書の言語だけを選んだ木（folded-language）と、残りの区分も取り除いた木（folded-language-tree）の検査も持つ。
 # doc-language:end
-# Pull Request では、変更が取り除きの機構を変えるときに選ばれる（ADR-0603 決定17）。
+# Pull Request では、変更が取り除きの機構を変えるときに選ばれる（ADR-0026 決定17）。
 
 on:
   workflow_call:

@@ -9,7 +9,7 @@ Go と Terraform 側のテストを、敵対的に、偏りを抑えてレビュ
 このリポジトリのテストが守っているのは、機能ではなく**ゲートである**。
 
 > 検査器が検査をやめたとき、報告されるのはエラーではなく緑である。
-> （[ADR-0702](../../../docs/adr/0702-repository-operations-substrate.md) 決定16）
+> （[ADR-0031](../../../docs/adr/0031-repository-operations-substrate.md) 決定16）
 
 したがって「テストが通った」は「ツールが働いている」の証拠にならない。テストが**退化した入力**
 —— 対象0件、読めないファイル、解釈できない構文 —— に対してエラーを主張していなければ、その
@@ -18,7 +18,7 @@ Go と Terraform 側のテストを、敵対的に、偏りを抑えてレビュ
 ## 使う場面
 
 - commit / PR の前に、変更に含まれる `*_test.go` に対して。
-- 新しい運用機構（`scripts/<tool>/`）を足した直後。ADR-0702 決定16 はテストの存在を要求するが、
+- 新しい運用機構（`scripts/<tool>/`）を足した直後。ADR-0031 決定16 はテストの存在を要求するが、
   **存在することと、検査をやめた状態を落とすことは別**である。
 - カバレッジは高いのにリグレッションが素通りするとき。構造としては準拠しているが意味が薄い、の兆候。
 - 特定パッケージの単独監査として。
@@ -37,9 +37,9 @@ Go と Terraform 側のテストを、敵対的に、偏りを抑えてレビュ
 - [`scripts/README.md`](../../../scripts/README.md) の **Test Strategy** 節 —— このリポジトリの
   テスト観点の正本。レイヤーの README は無く、ここが唯一の持ち主である。**この節をハードコードで
   複製しない**（ドキュメントが動いた瞬間にずれる）。実行時に読み、そこにある観点を適用する。
-- [`docs/adr/0702-repository-operations-substrate.md`](../../../docs/adr/0702-repository-operations-substrate.md)
+- [`docs/adr/0031-repository-operations-substrate.md`](../../../docs/adr/0031-repository-operations-substrate.md)
   決定13-17 —— 検査の規律とテストの要件。観点の根拠がここにある。
-- [`docs/adr/0401-testing-policy.md`](../../../docs/adr/0401-testing-policy.md) —— レイヤーと責務の表。
+- [`docs/adr/0017-testing-policy.md`](../../../docs/adr/0017-testing-policy.md) —— レイヤーと責務の表。
   対象が `usecases/**` / `modules/**` / `env/**` 側のテストである場合の観点はこちらが持つ。
 - 対象の `*_test.go`。
 - 対応する subject（同パッケージの、`_test` を除いた `.go`）。**code-origin の2レンズ（Lens 4 / Lens 5）
@@ -57,10 +57,10 @@ Go と Terraform 側のテストを、敵対的に、偏りを抑えてレビュ
 
 | 区分 | 対象 | 観点の正本 |
 | --- | --- | --- |
-| 運用機構 | `scripts/**/*_test.go` | [`scripts/README.md`](../../../scripts/README.md) Test Strategy 節、[ADR-0702](../../../docs/adr/0702-repository-operations-substrate.md) 決定13-17 |
-| インフラ | `usecases/<use-case>/tests/**`、`usecases/<use-case>/reference/**`、`env/**`、`*.tftest.hcl`、Policy Test | [ADR-0401](../../../docs/adr/0401-testing-policy.md) 決定4 のレイヤー表、[ADR-0402](../../../docs/adr/0402-policy-test-scope-and-verification.md) |
+| 運用機構 | `scripts/**/*_test.go` | [`scripts/README.md`](../../../scripts/README.md) Test Strategy 節、[ADR-0031](../../../docs/adr/0031-repository-operations-substrate.md) 決定13-17 |
+| インフラ | `usecases/<use-case>/tests/**`、`usecases/<use-case>/reference/**`、`env/**`、`*.tftest.hcl`、Policy Test | [ADR-0017](../../../docs/adr/0017-testing-policy.md) 決定4 のレイヤー表、[ADR-0018](../../../docs/adr/0018-policy-test-scope-and-verification.md) |
 
-**インフラ側のレンズは層の割当を見る。** ADR-0401 決定4 は故障モードごとに検出手段を割り当てており、
+**インフラ側のレンズは層の割当を見る。** ADR-0017 決定4 は故障モードごとに検出手段を割り当てており、
 テストがどの層に属するかは書き手の好みではない。
 
 | 層 | 検出する故障モード | 実 AWS |
@@ -75,18 +75,18 @@ Go と Terraform 側のテストを、敵対的に、偏りを抑えてレビュ
 インフラ側で追加に見るもの:
 
 - **層の取り違え。** 実 AWS を要さずに検出できる故障モードを Integration / E2E へ置いていないか
-  （ADR-0401 決定5-6、ADR-0501 決定30）。逆に、resource 間の結合でしか出ない故障を Unit で
+  （ADR-0017 決定5-6、ADR-0019 決定30）。逆に、resource 間の結合でしか出ない故障を Unit で
   検出したつもりになっていないか。
-- **`terraform plan` の成功を正しさの根拠にしていないか**（ADR-0401 決定1）。
+- **`terraform plan` の成功を正しさの根拠にしていないか**（ADR-0017 決定1）。
 - **example がテストから参照されているか**（決定11-13）。参照されない example は
   documentation でも fixture でもなくなる。
 - **security invariant が Policy Test として実装されているか**（決定18-20）。**レビューでの目視確認に
   依存した invariant は「保証されている」と扱えない。** 実装されていない invariant を README や ADR が
-  保証として述べていれば、それは finding（ADR-0701 決定12）。
+  保証として述べていれば、それは finding（ADR-0030 決定12）。
 - **破棄の失敗を検出できる構成か**（決定14-16）。実 AWS を使うテストで、残留 resource を特定できる
   手段が無ければ finding。
-- **Security と Policy の境界**（ADR-0402 決定1-3）—— 「このリポジトリの ADR を読まなければ書けないルールか」で
-  分かれる。読まずに書けるルールが Conftest 側に居たら、それは Security の道具（ADR-0501 決定6）の取り分である。
+- **Security と Policy の境界**（ADR-0018 決定1-3）—— 「このリポジトリの ADR を読まなければ書けないルールか」で
+  分かれる。読まずに書けるルールが Conftest 側に居たら、それは Security の道具（ADR-0019 決定6）の取り分である。
   道具の**いずれか**が既定ルールで持つ検査を Policy として重ねて書いていれば、Policy 側を削る（決定3）。
 
 **`usecases/<use-case>/` を触ったなら、そのユースケースの `docs/adr/` も観点の出所になる**
@@ -128,8 +128,8 @@ policy である。
 
 対象ごとに:
 
-1. `scripts/**` が対象なら `scripts/README.md` の Test Strategy 節と ADR-0702 決定13-17 を読む（各1回）。
-2. `usecases/**` / `modules/**` / `env/**` が対象なら ADR-0401 決定4-20、ADR-0402、および
+1. `scripts/**` が対象なら `scripts/README.md` の Test Strategy 節と ADR-0031 決定13-17 を読む（各1回）。
+2. `usecases/**` / `modules/**` / `env/**` が対象なら ADR-0017 決定4-20、ADR-0018、および
    `usecases/<use-case>/README.md` と `usecases/<use-case>/docs/adr/` を読む。
 3. subject を読む。
 4. 同パッケージの sibling test を読む。
@@ -146,7 +146,7 @@ Lens 4（テストがある関数の中で、各分岐が到達され、固有�
 （Lens 1 / 2 / 3）はテストファイルまたは規約から読み始める。テストファイル起点の読み方では構造上
 見えない「到達可能だが未検証のコード」を拾うのが、この code-origin の対です。
 
-各 subagent には同じ手順 1 のコンテキスト束（Test Strategy 節、ADR-0702 決定13-17、対象テスト、
+各 subagent には同じ手順 1 のコンテキスト束（Test Strategy 節、ADR-0031 決定13-17、対象テスト、
 subject、sibling test）を渡し、レンズのプロンプトだけを変える。
 
 ### Lens 1: 構造準拠
@@ -165,7 +165,7 @@ subject、sibling test）を渡し、レンズのプロンプトだけを変え�
   `require.NotNil` / `require.True` は、**後続のコードがそれ無しでは panic する / 無意味になる場合に
   限り**正しい。後で誰も使わない値に対する `require.NotNil` は終端なので `assert.*` へ。
 - 失敗モードがパッケージレベルのセンチネルであり、テストが `require.ErrorIs` で到達していること。
-- フィクスチャが `t.TempDir()` の下にあり、リポジトリの実物を読んでいないこと（ADR-0702 決定17）。
+- フィクスチャが `t.TempDir()` の下にあり、リポジトリの実物を読んでいないこと（ADR-0031 決定17）。
   **実物を読むテストは1件でも違反**。今日のリポジトリの内容で通ったり落ちたりするようになる。
 - 外界（`git` / `docker` / `gh` / レジストリ）が、その境界で差し替えられていること。
 
@@ -184,7 +184,7 @@ subject の入力経路それぞれについて、次の退化形が**エラー�
 
 | 退化形 | 対応するケースが無いとどうなるか |
 | --- | --- |
-| 走査結果が**0件** | 「ゲートが外れた」と「合格した」が区別できない（ADR-0702 決定13） |
+| 走査結果が**0件** | 「ゲートが外れた」と「合格した」が区別できない（ADR-0031 決定13） |
 | 対象ファイルが読めない / 存在しない | 黙って対象範囲が縮む |
 | 解釈できない構文（別記法の YAML、引用符付きキー、フロースタイル、壊れた TOML） | 取りこぼしが合格として報告される（決定14） |
 | 抽出件数が独立経路の件数と食い違う | 抽出器が壊れても誰も気付かない（決定15） |
@@ -260,7 +260,7 @@ subject から読み始める。単一の仕事は、subject の公開シンボ�
 
 1. **シンボル表を建てる。** subject（生成物でも `*_test.go` でもない `.go`）から、テストが期待される
    シンボルを列挙する: 公開の関数・メソッド・構築子、および分岐を持つ非公開のパッケージレベル関数。
-   ADR-0702 決定16 は「検査ロジック」全体を対象にしているので、`run` から呼ばれる純関数は
+   ADR-0031 決定16 は「検査ロジック」全体を対象にしているので、`run` から呼ばれる純関数は
    非公開でも対象。
 2. **各シンボルを `TestXxx` へ突き合わせる。** 本体が `t.Skip` だけのものは、理由が「なぜ検証不能か」
    を述べている場合に限り満たされているとみなす。「他のテストがカバーしている」と述べる skip は
@@ -306,7 +306,7 @@ verifier 通過: CONFIRMED <n> 件 / PLAUSIBLE <m> 件 / REFUTED <k> 件（REFUT
 - [<severity>] <subject file:line> — <退化形>に対応するケースが無い
   - このまま壊れると: <検査が何も見なくなる経路の一文>
   - 提案: t.Run("<case name>", ...)
-  - 出典: `scripts/README.md` Test Strategy / ADR-0702 決定<n>
+  - 出典: `scripts/README.md` Test Strategy / ADR-0031 決定<n>
   - verifier: CONFIRMED / PLAUSIBLE
 
 ## 構造準拠（修正必須）
@@ -348,7 +348,7 @@ verifier 通過: CONFIRMED <n> 件 / PLAUSIBLE <m> 件 / REFUTED <k> 件（REFUT
 
 重大度の対応:
 
-- **修正必須**（Lens 1 構造準拠 / Lens 2 退化入力）— `scripts/README.md` Test Strategy と ADR-0702 の
+- **修正必須**（Lens 1 構造準拠 / Lens 2 退化入力）— `scripts/README.md` Test Strategy と ADR-0031 の
   規律に対する違反。CONFIRMED → 修正必須、PLAUSIBLE → 確認推奨。
 - **補完推奨**（Lens 5）— シンボルにテストが1つも無い。CONFIRMED → 補完推奨、PLAUSIBLE → 確認推奨。
 - **再考**（Lens 3 / Lens 4 Axis B）— 通るが明らかにするものが少ない。CONFIRMED → 再考、PLAUSIBLE → 補強候補。
@@ -395,7 +395,7 @@ branch × meaning を所管し、本スキルの外にこれらを報告する�
 
 - [ ] スコープを解決した（変更ファイル / base 比較 / 明示パス）。
 - [ ] 対象の `*_test.go` それぞれについて subject を特定した。
-- [ ] `scripts/README.md` Test Strategy 節と ADR-0702 決定13-17 を手順 1 で読んだ。
+- [ ] `scripts/README.md` Test Strategy 節と ADR-0031 決定13-17 を手順 1 で読んだ。
 - [ ] 対象区分に当たる全観点を調べ、委任の可否を報告した。
 - [ ] Lens 2 が、subject の各入力経路について退化形の表を突き合わせた。
 - [ ] Lens 5 がシンボル表を建ててから Lens 4 の分岐解析が走り、ゼロテストのシンボルを二重報告していない。

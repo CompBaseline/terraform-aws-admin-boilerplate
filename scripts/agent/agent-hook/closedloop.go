@@ -37,7 +37,7 @@ var closedLoopKinds = map[string]string{
 	agentrules.EventSessionEnd:   closedloop.EventSessionEnd,
 }
 
-// runClosedLoop は、hook の事象を、binary を照らした木（prepare）のclone の打刻の置き場へ反映し（ADR-0703 決定4・8）、SessionStart では
+// runClosedLoop は、hook の事象を、binary を照らした木（prepare）のclone の打刻の置き場へ反映し（ADR-0032 決定4・8）、SessionStart では
 // 送出を待たずに切り離して起動します（決定12）。どの誤りでも exit 0 で stdout に何も出さない（決定24）。
 //
 // エージェントは表の側の -agent で決め、hook の入力からは推さない。fork は新しい session なので startup として窓を開く。

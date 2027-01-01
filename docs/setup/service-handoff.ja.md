@@ -6,7 +6,7 @@
 
 手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
 
-dev・stg・prd の identity root が払い出した値を、サービス基盤のリポジトリの保護された environment に secret として置く（repository-wide/ADR-0605 決定7）。値は、その env の払い出しの契約の parameter（`/<project>/deployment-identity/service-contract`。同 決定8）から入口が読む。人は値を写さない。
+dev・stg・prd の identity root が払い出した値を、サービス基盤のリポジトリの保護された environment に secret として置く（repository-wide/ADR-0028 決定7）。値は、その env の払い出しの契約の parameter（`/<project>/deployment-identity/service-contract`。同 決定8）から入口が読む。人は値を写さない。
 
 | 実施者 | 担当 |
 | --- | --- |
@@ -16,7 +16,7 @@ dev・stg・prd の identity root が払い出した値を、サービス基盤�
 
 - その env の identity root の払い出しが apply され、契約の parameter が在ること。立ち上げでは、[メンバーアカウントの立ち上げ 手順書](member-bootstrap.md) の 3.5 の段5 が払い出しを始める。その apply が鍵の作成で落ちたときは 3.3 を行う
 - 受け側のリポジトリに、environment `<env>-service-plan`・`<env>-service-apply`・`<env>-service-unlock` が在ること。environment の作成は受け側のリポジトリの立ち上げが持つ
-- 契約の版が上がったときは、値を置く前に、受け側の CI がその版に対応していること。受け側の CI は `SERVICE_CONTRACT_VERSION` と自分の対応する版が違えば止まる（repository-wide/ADR-0605 決定9）。版を変える apply の後は、そのたびに 3.1 と 3.2 をやり直す。版 4 は `cost_tag_key` を足す。受け側は契約の parameter からそれを読み、secret には置かない
+- 契約の版が上がったときは、値を置く前に、受け側の CI がその版に対応していること。受け側の CI は `SERVICE_CONTRACT_VERSION` と自分の対応する版が違えば止まる（repository-wide/ADR-0028 決定9）。版を変える apply の後は、そのたびに 3.1 と 3.2 をやり直す。版 4 は `cost_tag_key` を足す。受け側は契約の parameter からそれを読み、secret には置かない
 - `gh` が受け側のリポジトリへ認証されていること。環境変数 `GH_REPO`・`GH_HOST` が無いこと（在ると入口は書き込まない）
 
 入口は、region を `ENV` の identity root（`env/<ENV>/identity`）の provider の region から読む。
@@ -60,7 +60,7 @@ dev・stg・prd の identity root が払い出した値を、サービス基盤�
    ```
 
    - 3つの environment のそれぞれに、管理する secret（apply は6つ、ほかは5つ）が在り、どれも `SINCE` 以後に更新されていることを確かめる
-   - secret の値は GitHub から読めないので、値の一致は確かめない。受け側の CI は認証の後に照合する（repository-wide/ADR-0605 決定9）。照合の範囲は同 決定9 が持つ
+   - secret の値は GitHub から読めないので、値の一致は確かめない。受け側の CI は認証の後に照合する（repository-wide/ADR-0028 決定9）。照合の範囲は同 決定9 が持つ
 
 ### 3.3 払い出しの apply が鍵の作成で落ちたとき
 

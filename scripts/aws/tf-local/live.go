@@ -23,7 +23,7 @@ import (
 )
 
 // ci-live-permissions は、管理アカウントへの通常の昇格で、promotion-lock が名指した先行する apply の版の表を、CI の role の
-// 実際の本文で評価する段。回復の扱いを含む契約は deployment-identity/ADR-0201 決定23 の5・6。
+// 実際の本文で評価する段。回復の扱いを含む契約は deployment-identity/ADR-0005 決定23 の5・6。
 
 const (
 	stageLivePermissions = "live-permissions"
@@ -142,7 +142,7 @@ func pullRequestToLine(environ []string, dep branchdecl.DeployBranch, baseRef st
 	return envValue(environ, "GITHUB_EVENT_NAME") == "pull_request" && envValue(environ, "GITHUB_BASE_REF") == baseRef && dep.FromLine(baseRef)
 }
 
-// deferralAllowed は、権限の段に延期を許すこと。条件は deployment-identity/ADR-0201 決定23 の6。
+// deferralAllowed は、権限の段に延期を許すこと。条件は deployment-identity/ADR-0005 決定23 の6。
 func deferralAllowed(s ciState) bool {
 	if s.Promotion {
 		return slices.Contains(s.Done, stageLivePermissions) && s.Lock.Mode == lockModeNormal

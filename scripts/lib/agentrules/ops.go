@@ -269,7 +269,7 @@ var ops = []Op{
 	{
 		ID: "aws.codex", Pattern: [][]string{{"aws"}},
 		Codex: Forbidden, CodexFile: localRules,
-		Reason: "AWS の API を呼ばない。確かめは mock・plan・CI で行う（ADR-0501 決定30）",
+		Reason: "AWS の API を呼ばない。確かめは mock・plan・CI で行う（ADR-0019 決定30）",
 	},
 	{
 		ID: "install.codex", Pattern: [][]string{{"sudo", "brew", "npm", "pnpm", "pip", "pip3", "uv", "go"}, {"install", "add", "i"}},

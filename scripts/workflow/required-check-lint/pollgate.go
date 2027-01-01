@@ -59,7 +59,7 @@ const compareMinutes = 9
 // sample:end
 
 // sample:replace-begin
-// gatePoll は、run を問い合わせない gate の形（ADR-0603 決定18 の例外）。
+// gatePoll は、run を問い合わせない gate の形（ADR-0026 決定18 の例外）。
 var gatePoll = pollSpec{
 	job:      gateJob,
 	event:    "pull_request",
@@ -93,7 +93,7 @@ var gatePoll = pollSpec{
 // = }
 // sample:replace-end
 
-// pollMinutes は、問い合わせの時間切れ（ADR-0603 決定18）。判定の job の timeout-minutes はこれより長くする —— 先に job が
+// pollMinutes は、問い合わせの時間切れ（ADR-0026 決定18）。判定の job の timeout-minutes はこれより長くする —— 先に job が
 // 打ち切られると、未着と未完の検査を名指せない。
 const pollMinutes = 60
 

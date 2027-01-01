@@ -4,7 +4,7 @@
 //	partitions-drift -lock <.terraform.lock.hcl> -copy <*.tftest.hcl> [-summary-out <md>] [-state-out <path>]
 //
 // 比べる版は、provider の版の正本の lock が固定する版です。root でない module の `terraform test` も、その版で
-// 走ります（ADR-0205 決定9）。終了コードは 0 が一致、1 がずれ、2 が確認不能です。
+// 走ります（ADR-0009 決定9）。終了コードは 0 が一致、1 がずれ、2 が確認不能です。
 // make を通すと非0の終了コードは区別できないので、-state-out に同じ判定を match・drift・unconfirmed で書きます。
 package main
 

@@ -38,7 +38,7 @@ git rev-parse --verify CHERRY_PICK_HEAD 2>/dev/null  # detect ongoing cherry-pic
 git rev-parse --verify REBASE_HEAD 2>/dev/null       # detect ongoing rebase
 ```
 
-**保護対象のパターンを写さない**（ADR-0603 決定1-3、`AGENTS.md` *Git 規約*）。単一の宣言は
+**保護対象のパターンを写さない**（ADR-0026 決定1-3、`AGENTS.md` *Git 規約*）。単一の宣言は
 `.github/settings/branches.json` で、`.github/settings/rulesets/` の各 ruleset の include は
 そこから生成され、合わせると保護対象の全集合と一致することを `make repo-settings-check` が見る。glob を組み直さずに済む生成側を読む:
 

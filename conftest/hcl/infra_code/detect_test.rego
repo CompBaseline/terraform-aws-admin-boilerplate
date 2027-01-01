@@ -340,7 +340,7 @@ test_IC011_deny_provider_exec_in_attribute_form if {
 # provider の中の、中を読めない式（条件など）と、キーがリテラルでないオブジェクトは、exec を隠せるので検出する。
 test_IC011_deny_provider_unresolved_expression if {
 	every c in ["IC011_deny_provider_unresolved_conditional", "IC011_deny_provider_unresolved_object_key"] {
-		with_id(denies(fx(c), base_decl), "IC011") == {"IC011 [許可リストに無い] m/main.tf: m#provider.helm（解けない式）はインフラ内コードです → allowlist に項目を足し、本リポジトリ所有なら ADR-0103 決定13 の ADR を書く"}
+		with_id(denies(fx(c), base_decl), "IC011") == {"IC011 [許可リストに無い] m/main.tf: m#provider.helm（解けない式）はインフラ内コードです → allowlist に項目を足し、本リポジトリ所有なら ADR-0004 決定13 の ADR を書く"}
 	}
 }
 
@@ -364,7 +364,7 @@ test_IC011_deny_provider_for_over_exec_key if {
 		with data.hcl_parsed_files as parsed_of(doc)
 		with data.hcl_block_counts as counts_of(doc)
 	codes == {"unresolved"}
-	with_id(denies(doc, base_decl), "IC011") == {"IC011 [許可リストに無い] m/main.tf: m#provider.aws（解けない式）はインフラ内コードです → allowlist に項目を足し、本リポジトリ所有なら ADR-0103 決定13 の ADR を書く"}
+	with_id(denies(doc, base_decl), "IC011") == {"IC011 [許可リストに無い] m/main.tf: m#provider.aws（解けない式）はインフラ内コードです → allowlist に項目を足し、本リポジトリ所有なら ADR-0004 決定13 の ADR を書く"}
 	d := object.union(base_decl, {"allowlist": [{"id": "m#provider.aws", "owner": "external", "repository": "github.com/o/r", "reasons": ["unresolved"]}]})
 	count(denies(doc, d)) == 0
 }
@@ -393,7 +393,7 @@ for_result_exec_detected(doc) if {
 
 must_execute_decl(v) := object.union(base_decl, {"types": object.union(base_decl.types, {k: {"executes_code": v} | some k in must_execute})})
 
-# ADR-0103 決定9 が名指す型の集合を、規則の must_execute とは別に書いて突き合わせる。
+# ADR-0004 決定9 が名指す型の集合を、規則の must_execute とは別に書いて突き合わせる。
 must_execute_expected := {
 		"resource.aws_instance",
 		"resource.aws_launch_configuration",
@@ -430,7 +430,7 @@ command_provider_non_literal := ["IC011_deny_command_provider_reference", "IC011
 
 test_IC011_deny_command_provider_non_literal_value if {
 	every c in command_provider_non_literal {
-		with_id(denies(fx(c), base_decl), "IC011") == {"IC011 [許可リストに無い] m/providers.tf: m#provider.runner（解けない式）はインフラ内コードです → allowlist に項目を足し、本リポジトリ所有なら ADR-0103 決定13 の ADR を書く"}
+		with_id(denies(fx(c), base_decl), "IC011") == {"IC011 [許可リストに無い] m/providers.tf: m#provider.runner（解けない式）はインフラ内コードです → allowlist に項目を足し、本リポジトリ所有なら ADR-0004 決定13 の ADR を書く"}
 	}
 }
 
@@ -504,5 +504,5 @@ test_IC011_deny_command_block_not_in_reasons if {
 }
 
 test_IC011_deny_command_provider_nested_non_literal if {
-	with_id(denies(fx("IC011_deny_command_provider_nested_reference"), base_decl), "IC011") == {"IC011 [許可リストに無い] m/providers.tf: m#provider.runner（解けない式）はインフラ内コードです → allowlist に項目を足し、本リポジトリ所有なら ADR-0103 決定13 の ADR を書く"}
+	with_id(denies(fx("IC011_deny_command_provider_nested_reference"), base_decl), "IC011") == {"IC011 [許可リストに無い] m/providers.tf: m#provider.runner（解けない式）はインフラ内コードです → allowlist に項目を足し、本リポジトリ所有なら ADR-0004 決定13 の ADR を書く"}
 }

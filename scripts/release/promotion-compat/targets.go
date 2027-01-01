@@ -31,7 +31,7 @@ const (
 	leftOut
 )
 
-// decide は、ADR-0603 決定50 の表です。base と merge の宣言での状態と、ブランチの有無から扱いを決め、表が検査か除外としない組は
+// decide は、ADR-0026 決定50 の表です。base と merge の宣言での状態と、ブランチの有無から扱いを決め、表が検査か除外としない組は
 // どれも拒否にします。
 func decide(base, merge state, exists bool) outcome {
 	switch {
@@ -117,7 +117,7 @@ func classify(name string, base, merge branchdecl.Branches, tip, named string) t
 		if tip == "" {
 			exists = "在りません"
 		}
-		t.reason = fmt.Sprintf("base は%s、merge の木は%sで、ブランチは%s（ADR-0603 決定50 の表）", from, to, exists)
+		t.reason = fmt.Sprintf("base は%s、merge の木は%sで、ブランチは%s（ADR-0026 決定50 の表）", from, to, exists)
 	}
 	return t
 }
@@ -158,7 +158,7 @@ func oneMark(base, merge branchdecl.Branches) error {
 }
 
 // namedEnv は、merge の宣言 md に印が在るとき、merge の木の environment の宣言が名指す env を返します。印が無ければ読まず、空を返す
-// —— 印を外した後も、足した承認者は残る（ADR-0603 決定49）。
+// —— 印を外した後も、足した承認者は残る（ADR-0026 決定49）。
 func namedEnv(d deps, dir, merge string, md branchdecl.Branches) (string, error) {
 	if _, ok := md.BringingUp(); !ok {
 		return "", nil

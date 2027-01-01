@@ -1,4 +1,4 @@
-# account-baseline の安全側の設定の形（account-baseline/ADR-0101・0102、ADR-0402 決定1・2）。リージョンごとの設定が宣言の
+# account-baseline の安全側の設定の形（account-baseline/ADR-0002・0003、ADR-0018 決定1・2）。リージョンごとの設定が宣言の
 # リージョンの集合のすべてに、Config の記録が宣言の使うリージョンのすべてに在り、値が安全側で、password policy の値が
 # 持ち主の間で同じであること。アカウントかリージョンに1つの型を持ち主の外が宣言しないことは、層の検査
 # （conftest/hcl/layer の LY401）が持つ。
@@ -10,12 +10,12 @@ default decl := null
 
 decl := data.policy_plan.account_baseline
 
-# リージョンの集合は repository-wide/ADR-0209 の写し（data.policy_plan.default_regions。正は modules/default-regions）。
+# リージョンの集合は repository-wide/ADR-0013 の写し（data.policy_plan.default_regions。正は modules/default-regions）。
 default region_list := null
 
 region_list := data.policy_plan.default_regions.aws
 
-# Config の記録のリージョンは、使うリージョン（account-baseline/ADR-0102 決定1、repository-wide/ADR-0209 決定8）。写しは
+# Config の記録のリージョンは、使うリージョン（account-baseline/ADR-0003 決定1、repository-wide/ADR-0013 決定8）。写しは
 # organization-baseline の SCP の条件と同じもの（data.policy_plan.organization_baseline.unused_regions.used_regions）を読む。重複が無く、
 # us-east-1 を含み、既定で有効な集合の中に在り、home と us-east-1 の2つまでであること（同 決定8）。
 default used_region_list := null
@@ -106,7 +106,7 @@ regions_of(path, instance, type) := {r |
 	r := after(c, "region")
 }
 
-# リージョンごとの設定と Config は、どの instance にも在る（account-baseline/ADR-0101・0102）。instance はどちらかの型を
+# リージョンごとの設定と Config は、どの instance にも在る（account-baseline/ADR-0002・0003）。instance はどちらかの型を
 # 持つ module から数え、両方の型をその instance ごとに求める。片方の型だけから数えると、もう片方を丸ごと欠く instance を見落とす。
 instances contains {"path": c.path, "instance": instance_of(c.rc.address)} if {
 	some type in array.concat(regional_types, config_types)

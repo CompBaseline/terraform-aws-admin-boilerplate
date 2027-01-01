@@ -1,4 +1,4 @@
-# 委任管理者の指定が使うリージョンごとに有効にした、このアカウントの Macie の session を取り込む（security-tooling/ADR-0403 決定3）。
+# 委任管理者の指定が使うリージョンごとに有効にした、このアカウントの Macie の session を取り込む（security-tooling/ADR-0012 決定3）。
 # session は作れない（CI の role は EnableMacie を持たない）。ID はアカウントの ID で、リージョンは @ の後に書く（AWS Provider の
 # Enhanced Region Support）。
 locals {

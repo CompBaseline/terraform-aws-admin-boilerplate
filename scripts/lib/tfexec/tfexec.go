@@ -16,7 +16,7 @@ func DataDir(data, rel string) string {
 }
 
 // Env は、environ から AWS_ で始まる変数を外し、SDK が資格情報を探す先を塞いだ環境に extra を足して返します。
-// 資格情報を持つ手元でも、持たない CI と同じ条件で走らせるためです（ADR-0401 決定6）。SDK が読む変数は名前を
+// 資格情報を持つ手元でも、持たない CI と同じ条件で走らせるためです（ADR-0017 決定6）。SDK が読む変数は名前を
 // 列挙しきれないので、接頭辞で外します。
 func Env(environ []string, extra ...string) []string {
 	env := make([]string, 0, len(environ)+4+len(extra))

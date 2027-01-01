@@ -1,7 +1,7 @@
 # Local checks (worker)
 
-This is the detail of `/cluster-worker` §6. Which layer detects what is owned by ADR-0401 decision 4, and the tool
-assignment by ADR-0501 decision 4. What a change to Terraform passes before the merge is owned by `AGENTS.md` *Commands to
+This is the detail of `/cluster-worker` §6. Which layer detects what is owned by ADR-0017 decision 4, and the tool
+assignment by ADR-0019 decision 4. What a change to Terraform passes before the merge is owned by `AGENTS.md` *Commands to
 use*. What is written here is what is left to run locally in a cluster, and the pitfalls hit in this repository.
 
 **Checks run in CI (`/cluster-worker` §6).** A line below that says how to run a check applies only when an exception there lets
@@ -85,7 +85,7 @@ Write so that the CI ones pass the first time:
     rg -o '"([^"\\]|\\.){5,}"' <file> | sort | uniq -c | awk '$1>=3'
     ```
 
-- Build tests of checks with fixtures in a temporary directory, not by reading real files (ADR-0702 decision 17).
+- Build tests of checks with fixtures in a temporary directory, not by reading real files (ADR-0031 decision 17).
   Confirm the effect on the real tree in the CI job that runs that check. If no job runs it yet, run its make entry point locally.
 - When you add a sentinel that fails when there are zero targets, create a way to add one correct target to the
   existing fixture, and pin the zero case separately with a bare fixture.
@@ -111,7 +111,7 @@ Write so that the CI ones pass the first time:
   first. The way is looping `go test -count=N` in the golang alpine image (`-race`
   needs gcc, musl-dev and `CGO_ENABLED=1`).
 - When you put diagnostic text on CI's public surfaces (run logs, PR comments), treat git and gh stderr as subject to
-  ADR-0602 decision 13 too. Do not output raw text; use the form of `scripts/lib/publicdiag`. Keep raw text only on the
+  ADR-0025 decision 13 too. Do not output raw text; use the form of `scripts/lib/publicdiag`. Keep raw text only on the
   local execution path.
 - Go version upgrades are owned by `/go-upgrade`, tool versions by `/tools-upgrade`, and image digests by
   `/images-pin`. Pitfalls hit inside those procedures:
@@ -172,7 +172,7 @@ Write so that the CI ones pass the first time:
   with `fd -t d '^tests$' usecases/<usecase>`, confirm in CI's log that those directories ran, and
   name them in the report.
 - When you add a Terraform file, confirm in CI that all four Security tools read it (Checkov, KICS, Trivy
-  and semgrep of ADR-0501 decision 6). semgrep's rules come from the commit pinned by `.makefiles/security/semgrep.mk`.
+  and semgrep of ADR-0019 decision 6). semgrep's rules come from the commit pinned by `.makefiles/security/semgrep.mk`.
 - checkov also parses `*.tftest.hcl`, and fails with "Parsing errors" (zero findings) on multi-line expressions,
   nested interpolations, and `%` of `format` inside interpolations in `error_message`. Make error_message a fixed
   sentence or a simple one-line interpolation.
@@ -203,4 +203,4 @@ Quirks that hold in any repository are in `.claude/skills/cluster-worker/referen
   Command-line values beat per-target assignments, so writing `X: export X = …` with the same name fails recursively
   when unspecified. Put `MAKE='$(MAKE)'` on recipe lines that call a tool which starts a child make.
 - Do not make make recipes the subject of tests. Put verdicts, calculations and branches in Go (`scripts/`), and Go owns
-  the tests too (ADR-0702). If you need to touch a .mk test, tell the lead before starting.
+  the tests too (ADR-0031). If you need to touch a .mk test, tell the lead before starting.

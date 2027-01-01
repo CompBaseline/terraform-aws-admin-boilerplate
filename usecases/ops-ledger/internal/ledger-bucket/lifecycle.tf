@@ -5,7 +5,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 
   # 現在の版は失効させない。保持の日数を縮めたとき、保持の中の key に lifecycle が delete marker を置くと、同じ key への
-  # If-None-Match の書き込みがまた通る（ops-ledger/ADR-0101）。
+  # If-None-Match の書き込みがまた通る（ops-ledger/ADR-0002）。
   rule {
     id     = "expire-noncurrent"
     status = "Enabled"

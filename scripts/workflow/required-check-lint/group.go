@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	// detectInfraJob は、資格情報を取る job の前に、インフラのコードの検出を走らせる job の id（ADR-0601 決定9）。中身は
+	// detectInfraJob は、資格情報を取る job の前に、インフラのコードの検出を走らせる job の id（ADR-0024 決定9）。中身は
 	// oidc-job-lint が見る。
 	detectInfraJob = "detect-infra-code"
 	// pullRequestOnly は、選びの step を Pull Request の起動に限る式。ほかの起動では出力が空になり、全部を走らせる。
@@ -60,7 +60,7 @@ type checkGroup struct {
 	checks []checksdecl.Check
 	// detect が真なら、呼び出しは [detectInfraJob] の成功も待つ。
 	detect bool
-	// manual が真なら、手動でも起動し、[removalGateSpec] の job がすべての呼び出しの成功を判定する（ADR-0603 決定37）。
+	// manual が真なら、手動でも起動し、[removalGateSpec] の job がすべての呼び出しの成功を判定する（ADR-0026 決定37）。
 	manual bool
 }
 
@@ -147,7 +147,7 @@ func (g checkGroup) ownJobs(fixed []string) []string {
 }
 
 // removalGateFindings は、取り除きの検証の workflow d が [removalGateName] の名前を持ち、Pull Request と手動でだけ起動し、
-// 判定の job がちょうど1つ在って、g の検査の呼び出しのすべてを待ち、[removalGateSpec] の step だけでその成功を判定することを検査します（ADR-0603 決定19）。
+// 判定の job がちょうど1つ在って、g の検査の呼び出しのすべてを待ち、[removalGateSpec] の step だけでその成功を判定することを検査します（ADR-0026 決定19）。
 func removalGateFindings(g checkGroup, d wfDoc, download gomodules.Download) []lintreport.Finding {
 	var findings []lintreport.Finding
 	add := func(line int, format string, args ...any) {

@@ -1,6 +1,6 @@
 package layer
 
-# LY311・LY312（ADR-0601 決定20）。fixture と一覧の data は input_test.rego の denies が渡す。
+# LY311・LY312（ADR-0024 決定20）。fixture と一覧の data は input_test.rego の denies が渡す。
 
 owned_denies(doc, owned) := result if {
 	result := deny with input as doc
@@ -65,7 +65,7 @@ test_LY312_deny_all if {
 
 test_LY312_deny_outside_list if {
 	every name in ["LY312_deny_unlisted", "LY312_deny_string", "LY312_deny_partial", "LY312_deny_mixed", "LY312_deny_other_type", "LY312_deny_cross_pair"] {
-		only_with(with_id(denies(fx(name)), "LY312"), "lifecycle.ignore_changes に、ADR-0601 決定20 の一覧の外のもの")
+		only_with(with_id(denies(fx(name)), "LY312"), "lifecycle.ignore_changes に、ADR-0024 決定20 の一覧の外のもの")
 	}
 }
 

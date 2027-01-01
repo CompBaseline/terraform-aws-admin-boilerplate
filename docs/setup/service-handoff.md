@@ -4,7 +4,7 @@
 
 The order across the runbooks is owned by the [management account runbook](admin.md) and the [member account runbook](account.md).
 
-Place the values that the dev, stg and prd identity roots provisioned as secrets in the protected environments of the service platform repository (repository-wide/ADR-0605 decision 7). The entry point reads the values from that env's provisioning contract parameter (`/<project>/deployment-identity/service-contract`; decision 8 of the same). A human does not copy the values.
+Place the values that the dev, stg and prd identity roots provisioned as secrets in the protected environments of the service platform repository (repository-wide/ADR-0028 decision 7). The entry point reads the values from that env's provisioning contract parameter (`/<project>/deployment-identity/service-contract`; decision 8 of the same). A human does not copy the values.
 
 | Performed by | Responsibility |
 | --- | --- |
@@ -14,7 +14,7 @@ The prerequisites are as follows.
 
 - The provisioning of that env's identity root has been applied and the contract parameter exists. In a bring-up, stage 5 of 3.5 of the [member account bootstrap runbook](member-bootstrap.md) starts the provisioning. If that apply failed while creating the key, perform 3.3
 - The receiving repository has the environments `<env>-service-plan`, `<env>-service-apply` and `<env>-service-unlock`. Creating the environments belongs to the bootstrap of the receiving repository
-- When the version of the contract went up, the receiving CI supports that version before the values are placed. The receiving CI stops when `SERVICE_CONTRACT_VERSION` and the version it supports differ (repository-wide/ADR-0605 decision 9). After every apply that changes the version, redo 3.1 and 3.2. Version 4 adds `cost_tag_key`, which the receiving side reads from the contract parameter; it is not placed as a secret
+- When the version of the contract went up, the receiving CI supports that version before the values are placed. The receiving CI stops when `SERVICE_CONTRACT_VERSION` and the version it supports differ (repository-wide/ADR-0028 decision 9). After every apply that changes the version, redo 3.1 and 3.2. Version 4 adds `cost_tag_key`, which the receiving side reads from the contract parameter; it is not placed as a secret
 - `gh` is authenticated to the receiving repository. The environment variables `GH_REPO` and `GH_HOST` are not set (if they are, the entry point does not write)
 
 The entry point reads the region from the provider region of the identity root of `ENV` (`env/<ENV>/identity`).
@@ -58,7 +58,7 @@ The entry point reads the region from the provider region of the identity root o
    ```
 
    - It confirms that each of the three environments has the managed secrets (six for apply, five for the others) and that all were updated at or after `SINCE`
-   - Secret values cannot be read from GitHub, so it does not confirm that the values match. The receiving CI reconciles them after authentication (repository-wide/ADR-0605 decision 9). The scope of the reconciliation belongs to decision 9 of the same
+   - Secret values cannot be read from GitHub, so it does not confirm that the values match. The receiving CI reconciles them after authentication (repository-wide/ADR-0028 decision 9). The scope of the reconciliation belongs to decision 9 of the same
 
 ### 3.3 When the provisioning apply fails while creating the key
 

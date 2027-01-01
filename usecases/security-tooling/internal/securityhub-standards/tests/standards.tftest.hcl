@@ -1,4 +1,4 @@
-# security のアカウントの Security Hub CSPM の標準の購読（security-tooling/ADR-0404 の「このリポジトリの運用（公式推奨からの逸脱）」）。
+# security のアカウントの Security Hub CSPM の標準の購読（security-tooling/ADR-0013 の「このリポジトリの運用（公式推奨からの逸脱）」）。
 mock_provider "aws" {
   mock_data "aws_partition" {
     defaults = { partition = "aws" }

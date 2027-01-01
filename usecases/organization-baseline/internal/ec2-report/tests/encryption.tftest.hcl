@@ -39,7 +39,7 @@ run "default_encryption" {
   }
 }
 
-# modules/kms と同じ不変条件（organization-baseline/ADR-0102 決定5）。
+# modules/kms と同じ不変条件（organization-baseline/ADR-0003 決定5）。
 run "key_properties" {
   command = plan
 
@@ -59,7 +59,7 @@ run "key_properties" {
   }
 }
 
-# Key Policy はアカウントへ管理を委任せず、管理・読み取り・暗号操作の相手を名指す（organization-baseline/ADR-0102 決定3）。
+# Key Policy はアカウントへ管理を委任せず、管理・読み取り・暗号操作の相手を名指す（organization-baseline/ADR-0003 決定3）。
 run "key_policy" {
   command = plan
 
@@ -268,7 +268,7 @@ run "rejects_report_role_as_plan_role" {
   expect_failures = [aws_kms_key_policy.this]
 }
 
-# 段4 の実行者は、渡したときだけ鍵の管理者として名指す（organization-baseline/ADR-0102 決定3）。
+# 段4 の実行者は、渡したときだけ鍵の管理者として名指す（organization-baseline/ADR-0003 決定3）。
 run "key_policy_with_bootstrap_executor" {
   command = plan
 

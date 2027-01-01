@@ -33,7 +33,7 @@ type resourceChange struct {
 // decodePlan は1つの root の jsonl を読み、test_plan のすべての Provider の resource の型ごとの schema を
 // 返します。値を1つずつ読むので、AWS Provider の schema を含む長い行も読めます。test_plan の値が
 // ちょうど1件でないもの、schema に resource の型が無いもの、resource_changes に managed の変更が無いか、
-// その型が schema に無いもの（ADR-0702 決定15 の独立の経路）、同じ型を2つの Provider が持つものはエラーです。
+// その型が schema に無いもの（ADR-0031 決定15 の独立の経路）、同じ型を2つの Provider が持つものはエラーです。
 func decodePlan(name string, r io.Reader) (map[string]resourceSchema, error) {
 	plans, err := testPlanLines(name, r)
 	if err != nil {

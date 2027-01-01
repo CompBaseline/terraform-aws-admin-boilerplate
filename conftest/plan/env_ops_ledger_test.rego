@@ -434,7 +434,7 @@ test_violation_unversioned_reads if {
 	fixture.has(bad_statement("ci", "AllowReaddev"), p.deny) with input as with_set("ci", replace_sid("ci", "AllowReaddev", plan_reader), ok_key("ci"))
 }
 
-# CI の記録の Bucket の Allow は break-glass の role を名指さない（ops-ledger/ADR-0102 決定7）。
+# CI の記録の Bucket の Allow は break-glass の role を名指さない（ops-ledger/ADR-0003 決定7）。
 test_violation_ci_bucket_names_break_glass if {
 	every s in [
 		object.union(apply_allow("ci", "dev"), {"Principal": {"AWS": sort([role("ci", "dev", "apply"), role("local", "dev", "break_glass")])}}),
@@ -446,7 +446,7 @@ test_violation_ci_bucket_names_break_glass if {
 	}
 }
 
-# 手元の経路の記録の Bucket の Allow は local_writers の role だけを名指し、plan の書き手と読み手を持たない（ops-ledger/ADR-0102 決定7）。
+# 手元の経路の記録の Bucket の Allow は local_writers の role だけを名指し、plan の書き手と読み手を持たない（ops-ledger/ADR-0003 決定7）。
 test_violation_local_bucket_names_ci_role if {
 	every s in [
 		object.union(apply_allow("local", "dev"), {"Principal": {"AWS": sort([role("local", "dev", "break_glass"), role("ci", "dev", "apply")])}}),
@@ -548,7 +548,7 @@ test_violation_key_other_bucket_context if {
 	}
 }
 
-# 相手の組の role と宣言に無い主体への暗号の Allow（repository-wide/ADR-0606 決定19、ops-ledger/ADR-0201 決定2）。
+# 相手の組の role と宣言に無い主体への暗号の Allow（repository-wide/ADR-0029 決定19、ops-ledger/ADR-0007 決定2）。
 test_violation_key_extra_crypto_allow if {
 	ci_in_local := object.union(key_statement("local", "dev", "break_glass", ["kms:Decrypt", "kms:GenerateDataKey"]), {"Sid": "X", "Principal": {"AWS": [role("ci", "dev", "apply")]}})
 	fixture.has(key_bad("local", "X"), p.deny) with input as with_set("local", ok_statements("local"), array.concat(ok_key("local"), [ci_in_local]))
@@ -645,7 +645,7 @@ test_violation_local_scope_principals if {
 	}
 }
 
-# env の root の入力の形（ADR-0402 決定11）。configuration を持たず、Bucket の ID を plan で与えるので、両方の Object Lock の
+# env の root の入力の形（ADR-0018 決定11）。configuration を持たず、Bucket の ID を plan で与えるので、両方の Object Lock の
 # 設定の bucket が決まっている。
 test_pass_env_input_without_configuration if {
 	known := [json.patch(object_lock(k, ok_retention), [{"op": "add", "path": "/change/after/bucket", "value": bucket_name_of[k]}, {"op": "replace", "path": "/change/after_unknown", "value": {}}]) | some k in ["ci", "local"]]

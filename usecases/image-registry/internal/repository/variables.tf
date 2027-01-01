@@ -48,7 +48,7 @@ variable "publisher" {
     environment   = string
   })
 
-  # 信頼条件の sub に `*` `?` `:` `/` `@` が入らないよう、GitHub が名前に許す文字に限る（ADR-0602 決定15・19）。
+  # 信頼条件の sub に `*` `?` `:` `/` `@` が入らないよう、GitHub が名前に許す文字に限る（ADR-0025 決定15・19）。
   validation {
     condition     = length(var.publisher.owner) <= 39 && can(regex("^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$", var.publisher.owner))
     error_message = "publisher.owner は英数字とハイフンだけの39文字以内で、先頭と末尾を英数字にしてください。"

@@ -120,7 +120,7 @@ func checkRoots(base string, roots []string) ([]string, error) {
 // 相対パスを返します。名前がちょうど `.terraform` のもの（`.terraform.lock.hcl` は写す）と、通常のファイルの md は写しません
 // （検査の paths が md を持たないので、写すと、md の変更で結果が変わりえても検査が起動しない）。symlink か通常の
 // ファイルでないもの（symlink の root を含む）、読めないファイル、写したファイルが0件の root があるときは成功させません
-// （ADR-0702 決定13・14）。
+// （ADR-0031 決定13・14）。
 func stageTerraform(base string, roots []string, dst string) ([]string, error) {
 	roots, err := checkRoots(base, roots)
 	if err != nil {

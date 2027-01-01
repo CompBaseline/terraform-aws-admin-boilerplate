@@ -15,7 +15,7 @@ import (
 
 const roleARNsSubject = "role_arns の "
 
-// サービス基盤のリポジトリへの引き渡し（repository-wide/ADR-0605 決定7、deployment-identity/ADR-0003）。送り側の値を、
+// サービス基盤のリポジトリへの引き渡し（repository-wide/ADR-0028 決定7、deployment-identity/ADR-0003）。送り側の値を、
 // 受け側の役割ごとの environment（`<env>-service-<役割>`）に secret として置き、置いたことを更新の時刻で確かめる。値は
 // 読み戻せないので、値の一致は確かめない。
 const (
@@ -28,7 +28,7 @@ const (
 )
 
 // handoffEnvSpec は、受け側の environment の役割と、そこに置く role の secret の名前ごとの CI の role の役割。apply の
-// environment は backend と resource の2つの role を置く（repository-wide/ADR-0605 決定7）。
+// environment は backend と resource の2つの role を置く（repository-wide/ADR-0028 決定7）。
 type handoffEnvSpec struct {
 	name  string
 	roles []handoffRoleSecret
@@ -73,7 +73,7 @@ func isCostTagKey(raw json.RawMessage, project string) bool {
 	return json.Unmarshal(raw, &key) == nil && key == project+":service"
 }
 
-// serviceHandoff は、払い出しの契約の parameter（repository-wide/ADR-0605 決定8）の値の形。role_arns は4つの役割の固定の
+// serviceHandoff は、払い出しの契約の parameter（repository-wide/ADR-0028 決定8）の値の形。role_arns は4つの役割の固定の
 // キー。引き渡しに使わない項目（OIDC provider・push の role の boundary・出力の Bucket・image-registry・費用の tag の key）は、在ることだけを
 // 許し、secret に置かない。
 type serviceHandoff struct {

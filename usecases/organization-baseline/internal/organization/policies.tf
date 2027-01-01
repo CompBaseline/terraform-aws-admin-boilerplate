@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 locals {
   organization_id = aws_organizations_organization.this.id
@@ -20,16 +20,16 @@ locals {
   # audit-evidence の構成物の名前の先頭（`<project>-<env>-audit`）。
   vault_prefix  = "${var.project}-log-archive-audit"
   ledger_prefix = "${var.project}-log-archive-ops-ledger"
-  # 手元の経路の記録の Bucket・鍵・配送元（ops-ledger/ADR-0105 決定1）。配送先と Log Group は ledger_prefix の側を共有する。
+  # 手元の経路の記録の Bucket・鍵・配送元（ops-ledger/ADR-0006 決定1）。配送先と Log Group は ledger_prefix の側を共有する。
   local_ledger_prefix = "${var.project}-log-archive-ops-local"
   vault_exception     = { ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::${aws_organizations_account.this["log-archive"].id}:role/${var.project}-log-archive-ci-apply" } }
 
-  # security-tooling の構成物の名前。security-tooling の README の固定の名前と security-tooling/ADR-0201 決定1 の名前に揃える。
+  # security-tooling の構成物の名前。security-tooling の README の固定の名前と security-tooling/ADR-0006 決定1 の名前に揃える。
   organization_trail_name = "${var.project}-organization"
   detection_prefix        = "${var.project}-security-sec-cloudtrail-logs"
   guardduty_notification  = "${var.project}-security-sec-guardduty"
-  # 既定で有効な全リージョンの統制を読み書きする、メンバーの workload の CI の role（repository-wide/ADR-0209）と、
-  # 立ち上げの中のアカウントの break-glass の role（organization-baseline/ADR-0101 決定9）。名前だけでなく、そのアカウントの ID で限る。
+  # 既定で有効な全リージョンの統制を読み書きする、メンバーの workload の CI の role（repository-wide/ADR-0013）と、
+  # 立ち上げの中のアカウントの break-glass の role（organization-baseline/ADR-0002 決定9）。名前だけでなく、そのアカウントの ID で限る。
   unused_region_exception_patterns = distinct(concat(
     flatten([
       for env in ["security", "log-archive", "dev", "stg", "prd"] : [
@@ -39,7 +39,7 @@ locals {
     [for env in ["security", "log-archive", "dev", "stg", "prd"] : "arn:aws:iam::${aws_organizations_account.this[env].id}:role${var.break_glass_role_path}${var.break_glass_role_name}" if contains(var.bootstrapping, env)],
   ))
 
-  # 例外は名前だけでなく security のアカウントの ID で限る（security-tooling/ADR-0201 決定2）。
+  # 例外は名前だけでなく security のアカウントの ID で限る（security-tooling/ADR-0006 決定2）。
   detection_exception = { ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::${aws_organizations_account.this["security"].id}:role/${var.project}-security-ci-apply" } }
 
   leave_and_close_statements = [{
@@ -49,7 +49,7 @@ locals {
     Resource = "*"
   }]
 
-  # Prod より先に NonProd にだけ効かせる文（organization-baseline/ADR-0101 決定4）。文は local に1つだけ書き、ここと、後の昇格で
+  # Prod より先に NonProd にだけ効かせる文（organization-baseline/ADR-0002 決定4）。文は local に1つだけ書き、ここと、後の昇格で
   # それを足す policy の両方から参照する。字面が違えば、別の文として plan.organization_baseline_transition が落とす。
   preview_scp_statements = []
   preview_rcp_statements = []
@@ -92,7 +92,7 @@ locals {
         Effect   = "Deny"
         Action   = ["iam:Attach*", "iam:Create*", "iam:Delete*", "iam:Detach*", "iam:PassRole", "iam:Put*", "iam:Tag*", "iam:Untag*", "iam:Update*"]
         Resource = local.break_glass_role_arn_pattern
-        # StackSet の service-linked role は SCP の外だが、role を作る stacksets-exec-* は SCP を受ける（organization-baseline/ADR-0202）。
+        # StackSet の service-linked role は SCP の外だが、role を作る stacksets-exec-* は SCP を受ける（organization-baseline/ADR-0005）。
         Condition = { ArnNotLike = { "aws:PrincipalArn" = local.stacksets_exec_role_arn_pattern } }
         }, {
         # 例外は名前で当たるので、その名前の role をメンバーの主体に作らせない。作るのは SCP の外の service-linked role である。
@@ -101,7 +101,7 @@ locals {
         Action   = ["iam:Attach*", "iam:Create*", "iam:Delete*", "iam:Detach*", "iam:PassRole", "iam:Put*", "iam:Tag*", "iam:Untag*", "iam:Update*"]
         Resource = local.stacksets_exec_role_arn_pattern
         }, {
-        # 立ち上げの読み取りの role も StackSet が置く（organization-baseline/ADR-0203）。
+        # 立ち上げの読み取りの role も StackSet が置く（organization-baseline/ADR-0006）。
         Sid       = "DenyBootstrapReadRoleChange"
         Effect    = "Deny"
         Action    = ["iam:Attach*", "iam:Create*", "iam:Delete*", "iam:Detach*", "iam:PassRole", "iam:Put*", "iam:Tag*", "iam:Untag*", "iam:Update*"]
@@ -234,7 +234,7 @@ locals {
           Condition = local.detection_exception
         },
         {
-          # 例外を置かない（security-tooling/ADR-0201 決定3）。
+          # 例外を置かない（security-tooling/ADR-0006 決定3）。
           Sid      = "DenyOrganizationTrailStop"
           Effect   = "Deny"
           Action   = ["cloudtrail:DeleteTrail", "cloudtrail:StopLogging"]
@@ -338,7 +338,7 @@ locals {
             "sqs:StartMessageMoveTask",
           ]
           Resource = "arn:aws:sqs:*:*:${local.guardduty_notification}-*"
-          # sts:AssumeRoot の root のセッションの回復（queue policy の解除）は拒まない（organization-baseline/ADR-0101 決定8、PLAN-ORG-04）。
+          # sts:AssumeRoot の root のセッションの回復（queue policy の解除）は拒まない（organization-baseline/ADR-0002 決定8、PLAN-ORG-04）。
           Condition = merge(local.detection_exception, { Null = { "aws:AssumedRoot" = "true" } })
         },
         {
@@ -357,7 +357,7 @@ locals {
         },
       ]
     }
-    # 中身は account-baseline が決める（account-baseline/ADR-0201）。
+    # 中身は account-baseline が決める（account-baseline/ADR-0007）。
     deny-baseline-stop = {
       description = "account-baseline のアカウント単位の安全側の設定を、CI の apply の role の外が止めることと変えることを拒む。既定の VPC と既定の subnet の作成は、どの主体にも拒む。"
       statements = [{
@@ -391,14 +391,14 @@ locals {
           ArnNotLike = { "aws:PrincipalArn" = local.baseline_apply_role_patterns }
         }
         }, {
-        # 既定の VPC は消したまま置く。作り直しは CI の apply の role にも開けない（account-baseline/ADR-0105 決定4）。
+        # 既定の VPC は消したまま置く。作り直しは CI の apply の role にも開けない（account-baseline/ADR-0006 決定4）。
         Sid      = "DenyDefaultVpcCreation"
         Effect   = "Deny"
         Action   = ["ec2:CreateDefaultSubnet", "ec2:CreateDefaultVpc"]
         Resource = "*"
       }]
     }
-    # 中身は audit-evidence が決める（audit-evidence/ADR-0105）。ops-migrate の記録の Bucket・鍵・配送の分は ops-ledger/ADR-0105 が決める。
+    # 中身は audit-evidence が決める（audit-evidence/ADR-0006）。ops-migrate の記録の Bucket・鍵・配送の分は ops-ledger/ADR-0006 が決める。
     protect-log-vault = {
       description = "log-archive の証跡の保管庫と ops-migrate の記録の Bucket・鍵・配送・alarm・role を、log-archive の CI の apply の role の外が変えることを拒む。"
       statements = [
@@ -429,7 +429,7 @@ locals {
             "s3:PutReplicationConfiguration",
           ]
           Resource = [for p in [local.vault_prefix, local.ledger_prefix, local.local_ledger_prefix] : "arn:aws:s3:::${p}-*"]
-          # sts:AssumeRoot の root のセッションの回復（Bucket Policy の解除）は拒まない（organization-baseline/ADR-0101 決定8、PLAN-ORG-04）。
+          # sts:AssumeRoot の root のセッションの回復（Bucket Policy の解除）は拒まない（organization-baseline/ADR-0002 決定8、PLAN-ORG-04）。
           Condition = merge(local.vault_exception, { Null = { "aws:AssumedRoot" = "true" } })
         },
         {
@@ -534,14 +534,14 @@ locals {
     deny-enable-region = {
       description = "opt-in のリージョンを有効にすることと、使うリージョンの外への要求を拒む。後者は global のサービスと、メンバーの workload の CI の plan・apply の role を外す。"
       statements = [
-        # account-baseline/ADR-0201 決定4。
+        # account-baseline/ADR-0007 決定4。
         {
           Sid      = "DenyEnableRegion"
           Effect   = "Deny"
           Action   = "account:EnableRegion"
           Resource = "*"
         },
-        # organization-baseline/ADR-0101 決定12、repository-wide/ADR-0209 決定9。
+        # organization-baseline/ADR-0002 決定12、repository-wide/ADR-0013 決定9。
         {
           Sid    = "DenyUnusedRegions"
           Effect = "Deny"
@@ -557,7 +557,7 @@ locals {
             "wafv2:*", "wellarchitected:*",
           ]
           Resource = "*"
-          # AWS の例の条件に、sts:AssumeRoot の特権のセッションを外す条件を足す（organization-baseline/ADR-0101 決定8）。
+          # AWS の例の条件に、sts:AssumeRoot の特権のセッションを外す条件を足す（organization-baseline/ADR-0002 決定8）。
           Condition = {
             StringNotEquals = { "aws:RequestedRegion" = sort(var.used_regions) }
             ArnNotLike      = { "aws:PrincipalArn" = local.unused_region_exception_patterns }
@@ -675,13 +675,13 @@ locals {
     }
   }
 
-  # scan type とリージョンの正本は security-tooling/ADR-0401 決定2。
+  # scan type とリージョンの正本は security-tooling/ADR-0010 決定2。
   inspector_scan_types = ["ec2_scanning", "ecr_scanning", "lambda_standard_scanning"]
   # 集合のうち、Inspector が Lambda code scanning を提供しないリージョン。集合にリージョンが足されて Contract Test が赤になったら、
   # Inspector User Guide の Regions and endpoints でそのリージョンの提供を確かめてから、この一覧か期待値を直す。
   inspector_code_unavailable_regions = ["ap-northeast-2", "ap-northeast-3", "ap-south-1", "ca-central-1", "eu-west-3", "sa-east-1", "us-west-1"]
   # sample:begin
-  # このリポジトリの開発に使う組織では、月に1回の点検の間だけ true にする（security-tooling/ADR-0401 の
+  # このリポジトリの開発に使う組織では、月に1回の点検の間だけ true にする（security-tooling/ADR-0010 の
   # 「このリポジトリの運用（公式推奨からの逸脱）」）。false の間は、有効にするリージョンを無効にするリージョンへ移す。
   # 点検の PR はこの値だけを変える。make setup-organization-baseline-inspector-check もこの値を literal として読む。
   inspector_on = false
@@ -712,12 +712,12 @@ locals {
     }
   }
 
-  # 保護プランとリージョンの正本は security-tooling/ADR-0402 決定2・3。リージョンのブロックは default を継がないので、
+  # 保護プランとリージョンの正本は security-tooling/ADR-0011 決定2・3。リージョンのブロックは default を継がないので、
   # どのブロックも全部の保護プランを書く。
   guardduty_features       = ["foundational", "s3_data_events", "eks_audit_logs", "ebs_malware_protection", "rds_login_events", "lambda_network_logs", "ai_protection"]
   guardduty_runtime_agents = ["eks_addon_management", "ec2_agent_management", "ecs_fargate_agent_management"]
   # sample:begin
-  # このリポジトリの開発に使う組織では、prd に計算資源を置くまで false にする（security-tooling/ADR-0402 の
+  # このリポジトリの開発に使う組織では、prd に計算資源を置くまで false にする（security-tooling/ADR-0011 の
   # 「このリポジトリの運用（公式推奨からの逸脱）」）。false の間は、どのブロックも保護プランと agent の管理を disabled で書く。
   # 戻す PR はこの値だけを変える。make setup-organization-baseline-guardduty-check と -member-check もこの値を literal として読む。
   guardduty_on     = false
@@ -776,7 +776,7 @@ locals {
     },
   )
 
-  # policy と、その付け先の OU（organization-baseline/ADR-0101 決定5〜7・13・14）。
+  # policy と、その付け先の OU（organization-baseline/ADR-0002 決定5〜7・13・14）。
   policy_targets = {
     deny-state-write               = ["Security", "Workloads"]
     protect-governance-roles       = ["Security", "Workloads"]
@@ -804,7 +804,7 @@ locals {
     { "deny-leave-and-close/root" = { policy = "deny-leave-and-close", target_id = local.root_id } },
     { for a in flatten([for p, ous in local.policy_targets : [for ou in ous : { policy = p, ou = ou }]]) :
     "${a.policy}/${lower(a.ou)}" => { policy = a.policy, target_id = local.ou_ids[a.ou] } },
-    # 立ち上げを終えたアカウントでは、OrganizationAccountAccessRole を使わせない（organization-baseline/ADR-0101）。
+    # 立ち上げを終えたアカウントでは、OrganizationAccountAccessRole を使わせない（organization-baseline/ADR-0002）。
     { for k, a in aws_organizations_account.this : "deny-bootstrap-role/${k}" => { policy = "deny-bootstrap-role", target_id = a.id } if !contains(var.bootstrapping, k) },
   )
 }
@@ -830,7 +830,7 @@ resource "aws_organizations_policy_attachment" "this" {
   depends_on = [aws_guardduty_organization_admin_account.this, aws_inspector2_delegated_admin_account.this]
 
   lifecycle {
-    # 付けは、CI の role に付け外しの権限が付いた後に作る（deployment-identity/ADR-0201 決定4）。
+    # 付けは、CI の role に付け外しの権限が付いた後に作る（deployment-identity/ADR-0005 決定4）。
     precondition {
       condition     = var.policy_attach_role_arn != ""
       error_message = "policy_attach_role_arn が空です。"
@@ -838,8 +838,8 @@ resource "aws_organizations_policy_attachment" "this" {
   }
 }
 
-# GuardDuty の policy が管理アカウントで GuardDuty を有効にする前提の role（organization-baseline/ADR-0101 決定14）。
-# description と tag を書かない。CI の role は、この role の更新・tag・削除を持たない（deployment-identity/ADR-0201 決定3）。
+# GuardDuty の policy が管理アカウントで GuardDuty を有効にする前提の role（organization-baseline/ADR-0002 決定14）。
+# description と tag を書かない。CI の role は、この role の更新・tag・削除を持たない（deployment-identity/ADR-0005 決定3）。
 resource "aws_iam_service_linked_role" "guardduty" {
   aws_service_name = "guardduty.amazonaws.com"
 
@@ -856,7 +856,7 @@ resource "aws_organizations_policy_attachment" "management" {
   depends_on = [aws_iam_service_linked_role.guardduty, aws_guardduty_organization_admin_account.this]
 
   lifecycle {
-    # 付けは、CI の role に付け外しの権限が付いた後に作る（deployment-identity/ADR-0201 決定4）。
+    # 付けは、CI の role に付け外しの権限が付いた後に作る（deployment-identity/ADR-0005 決定4）。
     precondition {
       condition     = var.policy_attach_role_arn != ""
       error_message = "policy_attach_role_arn が空です。"

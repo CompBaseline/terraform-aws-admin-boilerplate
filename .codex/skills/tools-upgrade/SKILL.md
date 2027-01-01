@@ -53,7 +53,7 @@ Invoking this skill counts as an instruction to edit configuration files at the 
 
 - `mise.toml` `[tools]` — **only the entries the user explicitly approved**
 - `providers/providers.toml` — likewise only the approved providers. The lock only as the output of `make tf-providers-lock`
-- `.github/tool-cooldown-bypass.toml` — only when you can write a reason and an expiry (ADR-0702 decision 18)
+- `.github/tool-cooldown-bypass.toml` — only when you can write a reason and an expiry (ADR-0031 decision 18)
 - `scripts/go.mod` / `docker/tools/Dockerfile` — only as the output of `make versions-apply`
 - `docker/tools/node/package.json` / `docker/tools/node/pnpm-workspace.yaml` / `docker/tools/node/pnpm-lock.yaml` — only as the output of `make versions-apply` and `make node-tools-lock`
 - `python/graphify.in` / `python/pylock.graphify.toml` — only as the output of `make versions-apply` and `make py-lock` respectively
@@ -71,7 +71,7 @@ make tool-cooldown-outdated
 The output carries three counts: **upgradable now / held by the window / upstream unconfirmed**.
 
 **Do not proceed while "upstream unconfirmed" is non-zero.** It is not the same as "latest". Reading what could not be
-confirmed as "unchanged" is the failure shape this repository keeps closing off (ADR-0702 decision 14). With even one
+confirmed as "unchanged" is the failure shape this repository keeps closing off (ADR-0031 decision 14). With even one
 entry the command exits non-zero, and the breakdown is in the `上流を確認できなかった` section of the same output. Do
 not try to clear it by re-running, and do not skip it as noise. Read that section.
 
@@ -129,7 +129,7 @@ with it.
 
 If you upgraded an `npm:` tool (`npm:markdownlint-cli2` / `npm:@commitlint/cli`), copy the version into
 `docker/tools/node/package.json` and regenerate the lockfile. The `npm:` key in mise.toml only declares the version,
-and the tool is installed from that lockfile (ADR-0503 decisions 1 and 17). Without regenerating the lockfile, CI and
+and the tool is installed from that lockfile (ADR-0021 decisions 1 and 17). Without regenerating the lockfile, CI and
 `RUNNER_MODE=host` startup fail on a frozen mismatch.
 
 ```sh
@@ -148,7 +148,7 @@ make ai-py-lock-check
 ```
 
 As with `npm:`, use the key in `mise.toml` only to declare the version. The image build and `RUNNER_MODE=host`
-startup verify hashes from the lockfile and sync the wheels (ADR-0503 decisions 1 and 14-16).
+startup verify hashes from the lockfile and sync the wheels (ADR-0021 decisions 1 and 14-16).
 If a stale lockfile remains, `make py-lock-check` detects drift from the declaration, and the new version never reaches
 the runtime environment. `tool-cooldown` applies the window to direct dependencies. If the window on a transitive
 dependency makes `make ai-py-lock` fail, stop there and wait for the window to clear. There is no way to exempt a
@@ -179,10 +179,10 @@ the output of each gate you ran, and the gates left to CI. **Do not commit or pu
 ## Notes
 
 - **Do not treat an entry whose upstream you could not confirm as "latest".** Do not finish the report while the count is non-zero.
-- **A bypass is the last resort.** Do not suppress what you cannot give a reason for; fix the value itself (ADR-0501 decision 13).
-  A bypass needs an expiry, and an expired, over-three-months, or targetless entry fails the gate (ADR-0702 decision 18).
+- **A bypass is the last resort.** Do not suppress what you cannot give a reason for; fix the value itself (ADR-0019 decision 13).
+  A bypass needs an expiry, and an expired, over-three-months, or targetless entry fails the gate (ADR-0031 decision 18).
 - Do not take an "upgrade" that lowers a version. A resolved version smaller than the pin is a resolution failure.
-- Run tools directly. Do not wrap them in a version manager subcommand (ADR-0501 decision 20).
+- Run tools directly. Do not wrap them in a version manager subcommand (ADR-0019 decision 20).
 - This skill does not push.
 
 ## Checklist

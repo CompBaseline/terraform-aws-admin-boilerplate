@@ -1,6 +1,6 @@
 # kics-scan disable=f861041c-8c9f-4156-acfc-5e6e524f5884,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
-# f861041c（アクセスログ）: S3 サーバーアクセスログは CloudWatch Logs へ配送する（usecases/audit-evidence/docs/adr/0104-server-access-logs-to-cloudwatch.md）。撤回: KICS が CloudWatch Logs への配送を認めたとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# f861041c（アクセスログ）: S3 サーバーアクセスログは CloudWatch Logs へ配送する（usecases/audit-evidence/docs/adr/0005-server-access-logs-to-cloudwatch.md）。撤回: KICS が CloudWatch Logs への配送を認めたとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -15,9 +15,9 @@ locals {
 # 版管理は aws_s3_bucket_versioning.this が有効にする。このルールは非推奨の inline の versioning しか認めない。撤回: ルールが分離した resource を認めたとき。
 # nosemgrep: terraform.aws.best-practice.aws-s3-bucket-versioning-not-enabled
 resource "aws_s3_bucket" "this" {
-  #checkov:skip=CKV_AWS_18:S3 サーバーアクセスログは CloudWatch Logs へ配送する（usecases/audit-evidence/docs/adr/0104-server-access-logs-to-cloudwatch.md）。撤回: Checkov が CloudWatch Logs への配送を認めたとき
-  #checkov:skip=CKV2_AWS_62:event notification を持たない（usecases/audit-evidence/docs/adr/0103-deviations-replication-mfa-delete-notifications.md）。撤回: 同 ADR が変わったとき
-  #checkov:skip=CKV_AWS_144:リージョン間の複製を持たない（usecases/audit-evidence/docs/adr/0103-deviations-replication-mfa-delete-notifications.md）。撤回: 同 ADR が変わったとき
+  #checkov:skip=CKV_AWS_18:S3 サーバーアクセスログは CloudWatch Logs へ配送する（usecases/audit-evidence/docs/adr/0005-server-access-logs-to-cloudwatch.md）。撤回: Checkov が CloudWatch Logs への配送を認めたとき
+  #checkov:skip=CKV2_AWS_62:event notification を持たない（usecases/audit-evidence/docs/adr/0004-deviations-replication-mfa-delete-notifications.md）。撤回: 同 ADR が変わったとき
+  #checkov:skip=CKV_AWS_144:リージョン間の複製を持たない（usecases/audit-evidence/docs/adr/0004-deviations-replication-mfa-delete-notifications.md）。撤回: 同 ADR が変わったとき
   bucket           = local.bucket_name
   bucket_namespace = "account-regional"
   # Object Lock は有効にした後は止められない（Amazon S3 User Guide「Object Lock considerations」）。
@@ -58,7 +58,7 @@ resource "aws_s3_bucket_versioning" "this" {
   }
 }
 
-# 既定の保持は必須。CloudTrail は保持を指定せず、Config の履歴は複製で保持を持たないまま届く（audit-evidence/ADR-0101 決定2）。
+# 既定の保持は必須。CloudTrail は保持を指定せず、Config の履歴は複製で保持を持たないまま届く（audit-evidence/ADR-0002 決定2）。
 resource "aws_s3_bucket_object_lock_configuration" "this" {
   bucket = aws_s3_bucket.this.id
 

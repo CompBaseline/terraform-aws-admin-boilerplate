@@ -65,7 +65,7 @@ type domain struct {
 	// jsonElements は、この domain が、最上位が配列の JSON の宣言へ持ち込んだ要素。取り除くと、その要素を外す。
 	jsonElements []jsonElement
 	// words は、名前とパスのほかに、取り除いた後の木に残ってはならない言葉。取り除きの範囲の宣言には入れない —— 訳に触れる
-	// 変更のたびに、取り除いた木の重い検査を走らせない（ADR-0603 決定17）。
+	// 変更のたびに、取り除いた木の重い検査を走らせない（ADR-0026 決定17）。
 	words []string
 	// leftovers は、取り除いた後の木で、取り除いたものの名前が残ってよいファイルと、その理由。
 	leftovers []leftover
@@ -76,7 +76,7 @@ type domain struct {
 
 const pathOfDomain = "%s（%s）"
 
-// translationSuffix は、正本の隣に置く日本語の訳の接尾辞です（ADR-0701 決定7）。
+// translationSuffix は、正本の隣に置く日本語の訳の接尾辞です（ADR-0030 決定7）。
 const translationSuffix = ".ja.md"
 
 const (
@@ -130,7 +130,7 @@ var manifest = []domain{
 		},
 	},
 	{
-		// 検査の結果を待たない gate（ADR-0603 決定18 の例外）。
+		// 検査の結果を待たない gate（ADR-0026 決定18 の例外）。
 		name:  "ci-gate-compare",
 		paths: []string{"scripts/release/ci-gate/compare.go", "scripts/release/ci-gate/compare_test.go"},
 		leftovers: []leftover{
@@ -148,7 +148,7 @@ var manifest = []domain{
 	},
 	{
 		// このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読
-		// （security-tooling/ADR-0404 の「このリポジトリの運用（公式推奨からの逸脱）」）。
+		// （security-tooling/ADR-0013 の「このリポジトリの運用（公式推奨からの逸脱）」）。
 		name: "securityhub-standards",
 		paths: []string{
 			"usecases/security-tooling/securityhub-standards.tf",
@@ -161,7 +161,7 @@ var manifest = []domain{
 		},
 	},
 	{
-		// 退役の途中の旧の出力の鍵の守り（deployment-identity/ADR-0201 決定4）と、その退役の入口。鍵を持つのはこのリポジトリの
+		// 退役の途中の旧の出力の鍵の守り（deployment-identity/ADR-0005 決定4）と、その退役の入口。鍵を持つのはこのリポジトリの
 		// アカウントだけで、雛形から始める組織には在らない。
 		name: "retired-tfoutput-kms",
 		paths: []string{
@@ -182,10 +182,10 @@ var manifest = []domain{
 		},
 	},
 	{
-		// 構成図のポータル（ADR-0704）。このリポジトリの見本の構成を公開するもので、派生リポジトリには残さない。
+		// 構成図のポータル（ADR-0033）。このリポジトリの見本の構成を公開するもので、派生リポジトリには残さない。
 		name: "arch-portal",
 		paths: []string{
-			"docs/adr/0704-architecture-portal.md",
+			"docs/adr/0033-architecture-portal.md",
 			"docs/portal",
 			"scripts/repo/arch-portal",
 			"python/terravision.in",
@@ -274,7 +274,7 @@ var (
 type plan struct {
 	writes  map[string]string
 	deletes []string
-	// translations は、言語を選んで消す訳。消すパスと違い、取り除きの範囲の宣言に入れない（ADR-0603 決定17）。
+	// translations は、言語を選んで消す訳。消すパスと違い、取り除きの範囲の宣言に入れない（ADR-0026 決定17）。
 	translations  []string
 	markerCount   int
 	markedFiles   []string
@@ -643,7 +643,7 @@ func deletePaths(root string, ds []domain) ([]string, error) {
 				return nil, xerrors.Wrapf(errMissingPath, pathOfDomain, path, d.name)
 			}
 			out = append(out, path)
-			// 消す文書の訳（ADR-0701 決定7）も消す。訳だけが残ると、正本の無い訳になる。
+			// 消す文書の訳（ADR-0030 決定7）も消す。訳だけが残ると、正本の無い訳になる。
 			if ja, ok := existingTranslation(root, path); ok {
 				out = append(out, ja)
 			}

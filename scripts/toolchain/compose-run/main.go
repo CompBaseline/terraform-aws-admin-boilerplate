@@ -1,5 +1,5 @@
 // Package main は、ツールランナー（docker compose の service）のイメージを用意して、その service で道具を起動する
-// ツール（ADR-0503 決定4・8）。
+// ツール（ADR-0021 決定4・8）。
 //
 //	compose-run run <service> [command...]
 //	compose-run check-build -target <段> -tag <ref> [-iidfile <path>] <service>
@@ -194,7 +194,7 @@ func runCheckBuild(ctx context.Context, args []string, d deps) (int, error) {
 }
 
 // runEnv は、environ から GitHub の token の変数を外します。token はイメージの build の secret にだけ渡すもので、
-// 起動には要らない（ADR-0503 決定4・12）。
+// 起動には要らない（ADR-0021 決定4・12）。
 func runEnv(environ []string) []string {
 	out := make([]string, 0, len(environ))
 	for _, kv := range environ {

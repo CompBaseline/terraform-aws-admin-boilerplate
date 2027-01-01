@@ -1,11 +1,11 @@
 name: CI Gate
 
 # sample:replace-begin
-# 線へ入る Pull Request の gate（ADR-0603 決定17・18。流れは .github/workflows/README.md の
+# 線へ入る Pull Request の gate（ADR-0026 決定17・18。流れは .github/workflows/README.md の
 # 「Pull Request の gate」）。この gate は、検査の宣言が無断で外されるか必須でなくなることと、引き継ぎの不足を落とす。宣言を
 # 確かめられなければ失敗し、検査の結果は読まない（決定18 の例外）。結果は、merge の前に make ci-verdict で確かめる。
 # sample:replace-with
-# = # 線へ入る Pull Request の検査の合否を、1つの gate が決める（ADR-0603 決定17・18。流れは .github/workflows/README.md の
+# = # 線へ入る Pull Request の検査の合否を、1つの gate が決める（ADR-0026 決定17・18。流れは .github/workflows/README.md の
 # = # 「Pull Request の gate」）。gate は起動した時に一度だけ走るべき検査の集合を宣言から決め、各検査の workflow が自身で起動した
 # = # run の結論を問い合わせる。
 # sample:replace-end

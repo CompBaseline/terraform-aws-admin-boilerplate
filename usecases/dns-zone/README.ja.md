@@ -12,14 +12,14 @@
 
 - AWS の上で動く処理は無い。資源は Terraform が作る
 - zone は公開の zone だけで、VPC を持たない。private zone（`vpc`）と VPC の関連付けを持たない
-- 公開の DNS への応答は Route 53 の権威サーバが行う。zone は DNSSEC で署名する（[dns-zone/ADR-0302](docs/adr/0302-dnssec-with-own-key.md)）
-- us-east-1 に置く資源（クエリログの Log Group と鍵、resource policy、DNSSEC の鍵、DNSSEC の alarm）は、Route 53 がその region にしか受けないためである。通信の経路ではない（[dns-zone/ADR-0303](docs/adr/0303-us-east-1-by-region-argument.md)）
+- 公開の DNS への応答は Route 53 の権威サーバが行う。zone は DNSSEC で署名する（[dns-zone/ADR-0006](docs/adr/0006-dnssec-with-own-key.md)）
+- us-east-1 に置く資源（クエリログの Log Group と鍵、resource policy、DNSSEC の鍵、DNSSEC の alarm）は、Route 53 がその region にしか受けないためである。通信の経路ではない（[dns-zone/ADR-0007](docs/adr/0007-us-east-1-by-region-argument.md)）
 
 ## 公開契約
 
 | 入力 | 型 | 意味 |
 | --- | --- | --- |
-| `project` | `string`（英小文字と数字、42文字以内） | 名前の先頭の token。クラウドの種類の名前（`modules/project-token` の `cloud_words`）を部分にも含まない（[ADR-0210](../../docs/adr/0210-project-token-names-role-not-cloud.md)） |
+| `project` | `string`（英小文字と数字、42文字以内） | 名前の先頭の token。クラウドの種類の名前（`modules/project-token` の `cloud_words`）を部分にも含まない（[ADR-0014](../../docs/adr/0014-project-token-names-role-not-cloud.md)） |
 | `env` | `dev` / `stg` / `prd` | zone を置くアカウントの env の token。prd の zone は `apex_domain`、ほかは `<env>.<apex_domain>` |
 | `apex_domain` | `string`（小文字の FQDN、末尾のドットを持たない、240文字以内） | 登録したドメインの apex。登録は人の手順（[`docs/setup/dns-zone.md`](../../docs/setup/dns-zone.md)） |
 | `delegations` | `map(object({ name_servers = list(string), ds_record = optional(string) }))` | prd の zone から dev・stg の zone へ委任する値。key は `dev` か `stg`。`name_servers` は子の zone の出力 `name_servers`（Route 53 の name server を重ねずに4つ）、`ds_record` は子の zone の出力 `ds_record`（`<key tag> 13 2 <digest>`）。prd のほかは空の map を渡す（渡すと plan で落ちる） |
@@ -31,7 +31,7 @@
 
 | 出力 | 使う側 |
 | --- | --- |
-| `zone_id` | record を書くユースケース（[dns-zone/ADR-0102](docs/adr/0102-records-written-by-target-owner.md) 決定2） |
+| `zone_id` | record を書くユースケース（[dns-zone/ADR-0003](docs/adr/0003-records-written-by-target-owner.md) 決定2） |
 | `zone_arn` | record を書く role の権限の Resource（`deployment-identity`） |
 | `zone_name` | record を書くユースケースと、record を書く権限の名前の絞り込み。末尾のドットを持たない |
 | `name_servers` | dev・stg では prd の `delegations`、prd ではドメインの registrar（人が写す） |
@@ -53,20 +53,20 @@
 
 | まだ持たないもの | 足す変更 |
 | --- | --- |
-| zone の control plane の accelerated recovery | prd の zone の変更の可用性を要件にしたとき。型付きの bool として足す（[dns-zone/ADR-0201](docs/adr/0201-zone-replacement-and-deletion-stopped.md)） |
+| zone の control plane の accelerated recovery | prd の zone の変更の可用性を要件にしたとき。型付きの bool として足す（[dns-zone/ADR-0004](docs/adr/0004-zone-replacement-and-deletion-stopped.md)） |
 | record set protection（apex の NS・SOA の変更の保護） | AWS Provider が resource を持ったとき |
-| Resource ごとの resource policy（`resource_arn`）でのクエリログの許可 | Route 53 がその形を受けることを、AWS の文書か実環境で確かめたとき（[dns-zone/ADR-0301](docs/adr/0301-query-logging-in-us-east-1.md)） |
+| Resource ごとの resource policy（`resource_arn`）でのクエリログの許可 | Route 53 がその形を受けることを、AWS の文書か実環境で確かめたとき（[dns-zone/ADR-0005](docs/adr/0005-query-logging-in-us-east-1.md)） |
 
 ## supported / unsupported
 
 | 区分 | 項目 |
 | --- | --- |
 | supported | 各環境のアカウントに公開の zone を1つ。prd が apex で、dev と stg へ委任する。DNSSEC の署名とクエリログ |
-| unsupported | NS と DS のほかの record をこのユースケースが書くこと。record は指す先を持つユースケースが書く（[dns-zone/ADR-0102](docs/adr/0102-records-written-by-target-owner.md)） |
+| unsupported | NS と DS のほかの record をこのユースケースが書くこと。record は指す先を持つユースケースが書く（[dns-zone/ADR-0003](docs/adr/0003-records-written-by-target-owner.md)） |
 | unsupported | zone の record をすべて排他に持つこと（`aws_route53_records_exclusive`）。他のユースケースの record を消す |
 | unsupported | private zone と VPC の関連付け、Route 53 Resolver |
 | unsupported | 孫の委任（dev・stg の zone のさらに下の zone）と、prd のほかの zone からの委任 |
-| unsupported | 別のアカウントの state・provider・role を使った委任の書き込み（[ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 決定18）。値は人が env の値へ写す（[dns-zone/ADR-0101](docs/adr/0101-delegation-values-passed-by-input.md)） |
+| unsupported | 別のアカウントの state・provider・role を使った委任の書き込み（[ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 決定18）。値は人が env の値へ写す（[dns-zone/ADR-0002](docs/adr/0002-delegation-values-passed-by-input.md)） |
 | unsupported | reusable delegation set、ドメインの登録（Route 53 Domains）、health check と failover の record |
 | unsupported | DNSSEC を使わない zone、クエリログを持たない zone |
 | unsupported | AWS Shield Advanced の zone への適用。アカウントか組織の単位で結ぶ有償の契約で、zone ごとに決めない |
@@ -101,11 +101,11 @@
 | Unit | `internal/*/tests/`、`tests/composition.tftest.hcl` | zone の名前の導出、`force_destroy` と accelerated recovery の固定、委任の NS と DS の名前・型・TTL、DNSSEC の鍵の種別と region と Key Policy、クエリログの Log Group の名前と resource policy と、保持日数と削除の保護が Log Group に届くこと、alarm の metric と region と通知先、prd のほかの環境が委任を持てないこと（`tests/composition.tftest.hcl`） |
 | Contract | `tests/contract.tftest.hcl`、`tests/validation.tftest.hcl` | 出力の配線、入力の許容値 |
 | Policy | `conftest/plan/dns_zone.rego` と `conftest/plan/stateful_protection.rego`（入力は `reference/tests/policy-input.tftest.hcl` の plan） | 下の表 |
-| Integration / E2E | 持たない（[ADR-0401](../../docs/adr/0401-testing-policy.md)） | 下の「保証しないもの」の各項 |
+| Integration / E2E | 持たない（[ADR-0017](../../docs/adr/0017-testing-policy.md)） | 下の「保証しないもの」の各項 |
 
 | Policy | 何を見るか |
 | --- | --- |
-| `PLAN-STATE-*` | zone・KSK・DNSSEC の署名の置換・削除・管理からの除外を、root の許可の宣言が無い限り止める（[dns-zone/ADR-0201](docs/adr/0201-zone-replacement-and-deletion-stopped.md)） |
+| `PLAN-STATE-*` | zone・KSK・DNSSEC の署名の置換・削除・管理からの除外を、root の許可の宣言が無い限り止める（[dns-zone/ADR-0004](docs/adr/0004-zone-replacement-and-deletion-stopped.md)） |
 | `PLAN-DNS-00` | 宣言の形と、宣言した address が宣言どおりの型で入力にあり、alarm と委任の NS・DS の record が宣言した件数であること |
 | `PLAN-DNS-01` | zone の `force_destroy` と accelerated recovery が明示の `false` |
 | `PLAN-DNS-02` | クエリログが、宣言した鍵で暗号化した保持 365 日以上の Log Group を指し、Log Group・その鍵・resource policy が us-east-1 にあり、resource policy が Route 53 にその Log Group だけを許すこと |
@@ -127,7 +127,7 @@
 - Policy が掛かるのは reference の plan だけである。env の plan に掛けるかは env への配線（#814）で決める
 - `aws_route53_zone` の `name` の変更が置換になること（Provider の挙動）。置換になれば `PLAN-STATE-*` が止める
 
-## 公式実装の参照（[ADR-0206](../../docs/adr/0206-official-implementations-as-reference.md) 決定7・8）
+## 公式実装の参照（[ADR-0010](../../docs/adr/0010-official-implementations-as-reference.md) 決定7・8）
 
 参照日: 2026-11-20
 
@@ -149,15 +149,15 @@
 採用しなかった知見と理由:
 
 - Route53.1（health check の tag）: health check を持たない
-- reusable delegation set: zone の置換を止める方が宙づりの窓を作らない（[dns-zone/ADR-0101](docs/adr/0101-delegation-values-passed-by-input.md)）
-- accelerated recovery: 可用性の要件に属し、有効な間は zone を削除できない（[dns-zone/ADR-0201](docs/adr/0201-zone-replacement-and-deletion-stopped.md)）
+- reusable delegation set: zone の置換を止める方が宙づりの窓を作らない（[dns-zone/ADR-0002](docs/adr/0002-delegation-values-passed-by-input.md)）
+- accelerated recovery: 可用性の要件に属し、有効な間は zone を削除できない（[dns-zone/ADR-0004](docs/adr/0004-zone-replacement-and-deletion-stopped.md)）
 - record set protection: AWS Provider に resource が無い
-- Provider の例の、Key Policy でアカウントの root に `kms:*` を許す形: 暗号操作を IAM の委任に載せない（[ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 決定12）
+- Provider の例の、Key Policy でアカウントの root に `kms:*` を許す形: 暗号操作を IAM の委任に載せない（[ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 決定12）
 
-## 公式推奨からの逸脱（[ADR-0207](../../docs/adr/0207-default-value-policy.md) 決定11）
+## 公式推奨からの逸脱（[ADR-0011](../../docs/adr/0011-default-value-policy.md) 決定11）
 
 - **KMS.4（鍵の自動 rotation）が DNSSEC の鍵に Finding を出す場合。** 非対称の鍵は自動 rotation を持てない。外れる推奨は KMS.4、理由は鍵の種別が Route 53 の要件（`ECC_NIST_P256`）で決まること、影響は鍵の rotation を人の手順（KSK の rotation）が持つこと、代替案は無い、見直し条件は KMS が非対称の鍵の自動 rotation を持ったとき。Security Hub の文書は非対称の鍵の扱いを書いておらず、Finding が出るかは確かめていない
 
 ## 版
 
-- AWS Provider の下限は、本体・internal・reference のそれぞれが使う引数と振る舞いから導いた版を、各 `versions.tf` が宣言する（ADR-0205 決定7）。resource の `region` 引数（AWS Provider v6）を literal で使う（[dns-zone/ADR-0303](docs/adr/0303-us-east-1-by-region-argument.md)）。テストに使う版と reference の lock は `providers/` の正本が持つ
+- AWS Provider の下限は、本体・internal・reference のそれぞれが使う引数と振る舞いから導いた版を、各 `versions.tf` が宣言する（ADR-0009 決定7）。resource の `region` 引数（AWS Provider v6）を literal で使う（[dns-zone/ADR-0007](docs/adr/0007-us-east-1-by-region-argument.md)）。テストに使う版と reference の lock は `providers/` の正本が持つ

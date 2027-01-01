@@ -1,5 +1,5 @@
 // check-paths-lint は、検査の宣言（.github/settings/checks.json）の paths が、検査の読む入力を覆うかを検査します
-// （ADR-0603 決定17）。
+// （ADR-0026 決定17）。
 //
 // 解いている問題:
 //

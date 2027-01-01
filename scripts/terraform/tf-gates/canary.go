@@ -27,7 +27,7 @@ const (
 )
 
 // runValidateCanary は、実物の terraform と AWS Provider で validate と判定の全体を走らせ、非推奨の引数で落ち、
-// 宣言に当たる警告と非推奨の無い構成で通ることを確かめます（ADR-0501 決定13）。Provider の版は -reference の
+// 宣言に当たる警告と非推奨の無い構成で通ることを確かめます（ADR-0019 決定13）。Provider の版は -reference の
 // lock に揃えます。抑止の宣言の detail は、canary の出力から取ります（版で文言が変わるため）。[errTool] の
 // ときは、ケースの判定に畳まず [errTool] を返し、それまでに落ちたケースは文面にだけ添えます。root はリポジトリ直下です。
 func runValidateCanary(args []string, w io.Writer, tool toolFunc, root string) error {
