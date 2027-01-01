@@ -29,22 +29,26 @@ import (
 	"scripts/lib/xerrors"
 )
 
+const opengrepOwner = "opengrep"
+
 // agentTools は、エージェントが作業の中で直接呼ぶ道具（ADR-0501 決定33 の但し書き）。鍵は mise.toml の [tools] の鍵、
 // 値はコマンドの名前。
 var agentTools = map[string]string{
-	"aqua:anchore/grype":       "grype",
-	"aqua:google/osv-scanner":  "osv-scanner",
-	"github:opengrep/opengrep": "opengrep",
-	"github:rtk-ai/rtk":        "rtk",
+	"aqua:anchore/grype":                            "grype",
+	"aqua:google/osv-scanner":                       "osv-scanner",
+	"github:" + opengrepOwner + "/" + opengrepOwner: opengrepOwner,
+	"github:rtk-ai/rtk":                             "rtk",
 }
 
 // agentScanRoots は、エージェント専用の道具を呼んではならない経路（build・test・CI と必須の検査、ローカルの hook）。
-// agentScanSelf は、その中で表そのものを持つファイル。Markdown は文書なので照らさない。
+// agentScanSelf は、その中で道具名をデータとして宣言するファイル。Markdown は文書なので照らさない。
 var (
 	agentScanRoots = []string{"Makefile", ".makefiles", ".github", "docker", "docker-compose.yaml", ".lefthook.yaml", "scripts"}
 	agentScanSelf  = map[string]bool{
 		"scripts/toolchain/versions/agenttools.go":      true,
 		"scripts/toolchain/versions/agenttools_test.go": true,
+		// tool-cooldown が版別のデータとして読む表。レシピやスクリプトを起動しない。
+		".github/tool-cooldown-bypass.toml": true,
 	}
 )
 

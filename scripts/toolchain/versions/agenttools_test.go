@@ -919,6 +919,19 @@ func Test_scanAgentFiles(t *testing.T) {
 		assert.Contains(t, err.Error(), "a.mk:2")
 	})
 
+	t.Run("待機の例外表の宣言だけを除き同名から始まる実行ファイルは検査する", func(t *testing.T) {
+		t.Parallel()
+		const data = ".github/tool-cooldown-bypass.toml"
+		files := []indexFile{
+			{path: data, mode: modeFile, body: []byte(`"github:rtk-ai/rtk@1.4.0" = { expires = 2027-01-06, issue = 236, reason = "test" }`)},
+			{path: data + ".sh", mode: modeExec, body: []byte("rtk ls\n")},
+		}
+		_, err := scanAgentFiles(files, patterns, nil)
+		require.ErrorIs(t, err, errAgentToolUsed)
+		assert.Contains(t, err.Error(), data+".sh:1")
+		assert.NotContains(t, err.Error(), data+":")
+	})
+
 	t.Run("symlink は errAgentScanLink", func(t *testing.T) {
 		t.Parallel()
 		_, err := scanAgentFiles([]indexFile{{path: "l", mode: modeSymlink, body: []byte("rtk")}}, patterns, nil)
