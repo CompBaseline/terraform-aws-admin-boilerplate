@@ -391,6 +391,35 @@ func Test_fetchOwner(t *testing.T) {
 		assert.Empty(t, f.writes())
 	})
 
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"owner が無ければ失敗する", `{}`},
+		{"owner の id が無ければ失敗する", `{"owner": {"type": "User"}}`},
+		{"owner の id が0なら失敗する", `{"owner": {"id": 0, "type": "User"}}`},
+		{"owner の type が無ければ失敗する", `{"owner": {"id": 42}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, c := newFakeGitHub(t, map[string]fakeResponse{"GET /repos/o/r": ok(tc.body)})
+			_, err := fetchOwner(context.Background(), c, repo)
+			require.ErrorIs(t, err, errUnexpectedResponse)
+		})
+	}
+
+	t.Run("リポジトリを読めなければ失敗する", func(t *testing.T) {
+		t.Parallel()
+		_, c := newFakeGitHub(t, map[string]fakeResponse{})
+		_, err := fetchOwner(context.Background(), c, repo)
+		require.ErrorIs(t, err, errHTTP)
+	})
+}
+
+func Test_fetchOrganizationApprover(t *testing.T) {
+	t.Parallel()
+
 	t.Run("組織のリポジトリの承認者を解決する", func(t *testing.T) {
 		t.Parallel()
 		for _, permission := range []string{"admin", "write"} {
@@ -401,7 +430,7 @@ func Test_fetchOwner(t *testing.T) {
 					"GET /repos/o/r/contents/.github/CODEOWNERS":         codeownersResponse("* @Maintainer\n.github/ @Maintainer\n"),
 					"GET /repos/o/r/collaborators/Maintainer/permission": ok(`{"permission":"` + permission + `","user":{"id":77,"login":"maintainer","type":"User"}}`),
 				})
-				got, err := fetchOwner(context.Background(), c, repo)
+				got, err := fetchOrganizationApprover(context.Background(), c, repo)
 				require.NoError(t, err)
 				assert.Equal(t, int64(77), got)
 				assert.Empty(t, f.writes())
@@ -431,36 +460,11 @@ func Test_fetchOwner(t *testing.T) {
 				routes["GET /repos/o/r/collaborators/Maintainer/permission"] = ok(tc.permission)
 			}
 			f, c := newFakeGitHub(t, routes)
-			_, err := fetchOwner(context.Background(), c, repo)
+			_, err := fetchOrganizationApprover(context.Background(), c, repo)
 			require.ErrorIs(t, err, tc.want)
 			assert.Empty(t, f.writes())
 		})
 	}
-
-	cases := []struct {
-		name string
-		body string
-	}{
-		{"owner が無ければ失敗する", `{}`},
-		{"owner の id が無ければ失敗する", `{"owner": {"type": "User"}}`},
-		{"owner の id が0なら失敗する", `{"owner": {"id": 0, "type": "User"}}`},
-		{"owner の type が無ければ失敗する", `{"owner": {"id": 42}}`},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			_, c := newFakeGitHub(t, map[string]fakeResponse{"GET /repos/o/r": ok(tc.body)})
-			_, err := fetchOwner(context.Background(), c, repo)
-			require.ErrorIs(t, err, errUnexpectedResponse)
-		})
-	}
-
-	t.Run("リポジトリを読めなければ失敗する", func(t *testing.T) {
-		t.Parallel()
-		_, c := newFakeGitHub(t, map[string]fakeResponse{})
-		_, err := fetchOwner(context.Background(), c, repo)
-		require.ErrorIs(t, err, errHTTP)
-	})
 }
 
 func codeownersResponse(content string) fakeResponse {

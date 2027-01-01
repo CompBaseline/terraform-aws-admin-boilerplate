@@ -3,10 +3,11 @@ package codeowners
 
 import (
 	"bufio"
-	"fmt"
 	"io"
 	"regexp"
 	"strings"
+
+	"scripts/lib/xerrors"
 )
 
 // Path はこのリポジトリが使う CODEOWNERS のパスです。
@@ -24,12 +25,12 @@ func SoleUser(r io.Reader) (string, error) {
 			continue
 		}
 		if len(fields) < 2 {
-			return "", fmt.Errorf("所有者の無い行があります: %q", sc.Text())
+			return "", xerrors.Newf("所有者の無い行があります: %q", sc.Text())
 		}
 		for _, o := range fields[1:] {
 			m := ownerToken.FindStringSubmatch(o)
 			if m == nil {
-				return "", fmt.Errorf("個人の所有者でない欄 %q があります", o)
+				return "", xerrors.Newf("個人の所有者でない欄 %q があります", o)
 			}
 			owners[m[1]] = true
 		}
@@ -38,7 +39,7 @@ func SoleUser(r io.Reader) (string, error) {
 		return "", err
 	}
 	if len(owners) != 1 {
-		return "", fmt.Errorf("所有者が1人ではありません（%d 人）", len(owners))
+		return "", xerrors.Newf("所有者が1人ではありません（%d 人）", len(owners))
 	}
 	for o := range owners {
 		return o, nil

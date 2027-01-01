@@ -137,7 +137,7 @@ func soleOwner(path string) (string, error) {
 	if err != nil {
 		return "", xerrors.Wrapf(errUsage, pathErrFormat, path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	owner, err := codeowners.SoleUser(f)
 	if err != nil {
 		return "", xerrors.Wrapf(errUsage, pathErrFormat, path, err)
