@@ -120,6 +120,8 @@
 
 ## rtk
 
+mise がこのリポジトリの実行環境を設定すると、以前に同意していても rtk の利用統計の送信を無効にする。
+
 rtk はシェルの出力を縮めて文脈を節約する道具で、版は `mise.toml` が pin する（ADR-0501 決定33 の但し書き）。
 使ってよい形と、原文で読むものは AGENTS.md の *使うコマンド* が持つ。Codex は rtk を使わない（`.codex/rules/rtk.rules`）。
 `Makefile`・`.makefiles/`・`.github/`・`docker/`・`docker-compose.yaml`・`.lefthook.yaml`・`scripts/` の追跡された
