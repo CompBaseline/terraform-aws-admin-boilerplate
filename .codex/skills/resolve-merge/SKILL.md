@@ -134,7 +134,8 @@ Skip this step and you get a merge that is green locally and red on the next, un
 ## Step 5 — There are only two ways to finish
 
 **If everything was resolved mechanically** — report the classes you resolved, and what you rebuilt even though it did not conflict.
-Run `git add`, but **do not commit** — `$commit` owns that.
+Run `git add`, then hand the staged merge to $commit. The merge commit runs its normal `commit-msg`
+hook. If the hook fails, read its diagnostic and fix the reported problem before retrying.
 
 **If even one thing remains** — **stop with the markers left in place.** State the remaining paths and why they are not
 mechanical. Include what you partly resolved in the report.

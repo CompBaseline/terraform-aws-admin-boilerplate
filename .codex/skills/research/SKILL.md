@@ -105,7 +105,7 @@ solves a different domain problem with the same structure, so it shares no vocab
 question — a tool that checks image pins can share its structure with one that checks action pins.
 Enumerate what a layer actually contains and look at each one's shape; do not grep for the concept.
 
-For a question about Terraform structure, start with `$graphify` and follow its graph selection and
+For a question about code structure, start with $graphify-code and follow its graph selection and
 freshness procedure. For layers outside its scope, enumerate the relevant packages or directories
 and read their implementations. Use text search to confirm a candidate or trace a known symbol.
 

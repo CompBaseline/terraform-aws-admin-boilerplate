@@ -172,8 +172,8 @@ Two things `repo-ops` section 0 establishes that this skill must not soften:
 
 ### Trace callers before making a scope claim
 
-For Terraform, start with `$graphify`. Its procedure owns graph selection and freshness checks.
-For Go operations tooling, list packages with `go -C scripts list ./...` and trace callers in
+For structural lookup, start with $graphify-code to select the graph, check freshness and trace the path.
+For Go operations tooling, also list packages with `go -C scripts list ./...` and trace callers in
 `scripts/` with `rg`. State the searched scope before claiming that only one caller exists.
 
 - **A node, an edge, or a generated summary is never the evidence.** It is how you reached the file;

@@ -13,6 +13,10 @@ exclude_slash_tmp = true
 exclude_tmpdir_env_var = true
 network_access = true
 
+[agents]
+# このリポジトリの独立レビューで .codex/agents/ の役を使う。
+enabled = true
+
 [shell_environment_policy]
 inherit = "core"
 # 既定の除外（KEY・SECRET・TOKEN を含む名前）に加え、AWS と GitHub の資格情報の環境変数を渡さない。

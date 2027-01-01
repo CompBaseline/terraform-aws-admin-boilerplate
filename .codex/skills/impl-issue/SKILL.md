@@ -427,6 +427,10 @@ Record the time when the user approves the plan.
 make -s closed-loop-mark NAME=planApprovedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
 ```
 
+For a plan that scaffolds both a module and a use case, record the two specification paths separately
+and run $verify-spec against both before generation. A missing or unverified specification or a violation
+stops generation. Keep suggestions in the plan.
+
 ## Step 4 — Implement, watching five trip-wires
 
 The plan is approved and implementation begins — the boundary between deciding and building, which

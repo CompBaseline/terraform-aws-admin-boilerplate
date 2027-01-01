@@ -400,7 +400,10 @@ token needs Actions read permission.
 
 | Target | Description |
 | --- | --- |
+| `graphify-affected` | 知識グラフで ID の参照元と影響を調べる（Q=ノードID、GRAPH=グラフ） |
+| `graphify-explain` | 知識グラフで ID の定義と辺を調べる（Q=ノードID、GRAPH=グラフ） |
 | `graphify-fetch` | 作業のベースの公開ブランチの共有グラフを取得し、取得元のブランチ・生成元の commit・手元の HEAD との関係（一致・古い・先行・分岐・不明）を出す（GRAPHIFY_BRANCH で明示。照合の手順は /graphify） |
+| `graphify-path` | 知識グラフで2点の経路を調べる（Q=起点、TO=終点、UNDIRECTED=1 で向きを問わない） |
 | `graphify-publish` | 知識グラフと生成元の情報（provenance.json）を tmp/graphify/publish/ へ書く（公開の workflow 用。公開ブランチの ref 以外では落とす） |
 | `graphify-query` | 知識グラフへ問う（Q='問い'。既定は make graphify-update の出力、GRAPH=&lt;graph.json&gt; で make graphify-fetch の取得分。LLM を呼ばない） |
 | `graphify-source-branch` | make graphify-fetch が取得元にする公開ブランチの名前だけを出す（GRAPHIFY_BRANCH で明示） |

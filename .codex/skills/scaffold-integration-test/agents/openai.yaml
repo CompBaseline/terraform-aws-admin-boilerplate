@@ -1,0 +1,4 @@
+interface:
+  display_name: "scaffold-integration-test"
+  short_description: "参照構成と root の結合を検証する"
+  default_prompt: "$scaffold-integration-test を使い、対象の場所と手順を確認して。"

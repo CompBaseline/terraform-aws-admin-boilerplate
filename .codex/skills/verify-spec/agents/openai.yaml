@@ -1,0 +1,4 @@
+interface:
+  display_name: "verify-spec"
+  short_description: "生成前にモジュールとユースケースの仕様を照合する"
+  default_prompt: "$verify-spec を使い、対象の場所と手順を確認して。"
