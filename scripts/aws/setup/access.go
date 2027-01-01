@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"scripts/lib/orgdecl"
 	"scripts/lib/xerrors"
 )
 
@@ -313,13 +314,13 @@ func checkAccountQuota(o options, c *client, w io.Writer, org organization) erro
 	var adding []string
 
 	for _, m := range org.members {
-		_, ok, err := accountNamed(accounts, accountName(o.project, m.env))
+		_, ok, err := accountNamed(accounts, accountName(o.project, m.Env))
 		if err != nil {
 			return err
 		}
 
 		if !ok {
-			adding = append(adding, m.env)
+			adding = append(adding, m.Env)
 		}
 	}
 
@@ -353,7 +354,7 @@ func checkMemberAccounts(o options, c *client, w io.Writer, org organization) er
 	}
 
 	for _, m := range org.members {
-		ou, err := resolveOU(c, m.ouPath)
+		ou, err := resolveOU(c, m.OUPath)
 		if err != nil {
 			return err
 		}
@@ -363,14 +364,14 @@ func checkMemberAccounts(o options, c *client, w io.Writer, org organization) er
 			return err
 		}
 
-		name := accountName(o.project, m.env)
+		name := accountName(o.project, m.Env)
 
 		a, inOU, err := accountNamed(under, name)
 		if err != nil {
 			return err
 		}
 
-		where := strings.Join(m.ouPath, "/")
+		where := strings.Join(m.OUPath, "/")
 		found := true
 
 		switch {
@@ -394,11 +395,11 @@ func checkMemberAccounts(o options, c *client, w io.Writer, org organization) er
 		}
 
 		if idsErr == nil {
-			checkSharedMemberID(r, ids, m.env, name, a.ID, found)
+			checkSharedMemberID(r, ids, m.Env, name, a.ID, found)
 		}
 
 		if found && o.showIDs {
-			fmt.Fprintf(w, "   %s の ID: %s\n", m.env, a.ID)
+			fmt.Fprintf(w, "   %s の ID: %s\n", m.Env, a.ID)
 		}
 	}
 
@@ -445,11 +446,11 @@ func checkSharedMemberID(r *report, ids map[string]string, env, name, id string,
 }
 
 // extraEnvs は、共有の parameter の env のうち、対応表に無いもの（昇順）。
-func extraEnvs(ids map[string]string, members []memberAccount) []string {
+func extraEnvs(ids map[string]string, members []orgdecl.Member) []string {
 	var extra []string
 
 	for env := range ids {
-		if !slices.ContainsFunc(members, func(m memberAccount) bool { return m.env == env }) {
+		if !slices.ContainsFunc(members, func(m orgdecl.Member) bool { return m.Env == env }) {
 			extra = append(extra, env)
 		}
 	}
@@ -518,7 +519,7 @@ type stackInstance struct {
 }
 
 // checkStackSetInstances は、1つの StackSet の stack instance を、メンバーアカウントのそれぞれが持ち、すべて CURRENT であるか確かめる。
-func checkStackSetInstances(c *client, r *report, name, project string, accounts []orgAccount, members []memberAccount) error {
+func checkStackSetInstances(c *client, r *report, name, project string, accounts []orgAccount, members []orgdecl.Member) error {
 	var instances struct {
 		Summaries *[]stackInstance `json:"Summaries"`
 	}
@@ -532,13 +533,13 @@ func checkStackSetInstances(c *client, r *report, name, project string, accounts
 	}
 
 	for _, m := range members {
-		a, ok, err := accountNamed(accounts, accountName(project, m.env))
+		a, ok, err := accountNamed(accounts, accountName(project, m.Env))
 		if err != nil {
 			return err
 		}
 
 		if !ok {
-			r.ng(fmt.Sprintf("%s の stack instance を持つ %s が組織に在る", name, accountName(project, m.env)))
+			r.ng(fmt.Sprintf("%s の stack instance を持つ %s が組織に在る", name, accountName(project, m.Env)))
 
 			continue
 		}

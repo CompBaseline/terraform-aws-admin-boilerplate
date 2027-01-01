@@ -1,0 +1,26 @@
+module "state_backend" {
+  source            = "../../../usecases/state-backend"
+  provision_service = true
+
+  project = "tabp"
+  service = {
+    state_keys = local.service_state_keys
+  }
+}
+
+module "deployment_identity" {
+  provision_service = true
+  source            = "../../../usecases/deployment-identity"
+  github            = { owner = "old" }
+  service = {
+    state_keys = local.service_state_keys
+  }
+  service_state_key_arn = module.state_backend.service_state_key_arn
+
+  project = "tabp"
+}
+
+locals {
+  service_state_keys = ["service"]
+  break_glass_arn    = "arn"
+}

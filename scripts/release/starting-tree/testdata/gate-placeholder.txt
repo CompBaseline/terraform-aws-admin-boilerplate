@@ -1,0 +1,13 @@
+  # required の context。
+  plan-dev-ROOT:
+    runs-on: x
+    permissions:
+      contents: none
+    steps:
+      - name: Harden the runner
+        uses: h
+
+      - name: Report that the root does not exist yet
+        run: |
+          echo "❌ env dev の ROOT root がまだありません"
+          exit 1

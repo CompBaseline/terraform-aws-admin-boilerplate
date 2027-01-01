@@ -22,6 +22,7 @@ import (
 	"scripts/lib/cientry"
 	"scripts/lib/driftrecord"
 	"scripts/lib/gitenv"
+	"scripts/lib/githeads"
 	"scripts/lib/ownedattrs"
 	"scripts/lib/publicdiag"
 	"scripts/lib/toolrun"
@@ -32,8 +33,8 @@ import (
 // CI の drift の検出の段（ci.mk の CI_DRIFT と、ci-target-drift・ci-report-drift）。ADR-0601 決定12 の検出を、env の
 // デプロイブランチの先頭の木に対する plan で行う。
 //
-//	ci-drift-target は git だけを起動し、デプロイブランチの先頭の commit と、デフォルトブランチの木の drift の入口ごとに
-//	デプロイブランチの木の ci.mk がその入口を持つか（root ごとの昇格が済んだか）を GITHUB_OUTPUT に書く。
+//	ci-drift-target は git だけを起動し、driftTreeOf が選んだ commit と、デフォルトブランチの木の drift の入口ごとに、
+//	root の昇格が済んだかを GITHUB_OUTPUT に書く。
 //	ci-drift-lock は aws だけを起動し、plan の前と後に lock file の有無を見る。在れば apply と重なったとする。
 //	ci-drift は道具を起動せず、plan の JSON の resource_changes と resource_drift から drift を判定する。resource_drift
 //	からは ADR-0601 決定20 の一覧（lib/ownedattrs）の組だけを外す。
@@ -54,6 +55,9 @@ const (
 	stepGitFetch    = "git-fetch-deploy"
 	stepGitRevParse = "git-rev-parse-fetch-head"
 	stepGitCatFile  = "git-cat-file-ci-mk"
+	// stepGitHead（手元の commit）と stepGitLsRemote（origin のブランチの一覧）は、ci-retry-head も起動する。
+	stepGitHead     = "git-rev-parse-head"
+	stepGitLsRemote = "git-ls-remote-heads-origin"
 
 	verdictClean        = "clean"
 	verdictDrift        = "drift"
@@ -101,6 +105,12 @@ type driftItem struct {
 	Op      string   `json:"op"`
 	Address string   `json:"address"`
 	Attrs   []string `json:"attrs,omitempty"`
+}
+
+// driftObservation の未加工の subject は判定中だけ使い、保存・表示・digest には渡さない。
+type driftObservation struct {
+	subject string
+	item    driftItem
 }
 
 func (i driftItem) String() string {
@@ -169,10 +179,9 @@ func deployTarget(root, env string) (branchdecl.DeployBranch, error) {
 	return dep, nil
 }
 
-// ciDriftTargetStep は ci-drift-target です。env のデプロイブランチの先頭を取り、デフォルトブランチの木（d.root）の ci.mk の
-// env の drift の入口ごとに、デプロイブランチの木の ci.mk が同じ入口を持てば promoted-<env>-<root>=true とします。無い root
-// （昇格の前）は false で成功し、その root の drift の job を走らせない。デフォルトブランチの木に env の drift の入口が無ければ
-// 失敗する。
+// ciDriftTargetStep は ci-drift-target です。デフォルトブランチの木（d.root）の ci.mk の env の drift の入口ごとに、driftTreeOf が
+// 返した木が同じ入口を持てば promoted-<env>-<root>=true、無ければ（昇格の前）false とし、false の root の drift の job は
+// 走らせない。デフォルトブランチの木に env の drift の入口が無ければ失敗する。
 func ciDriftTargetStep(args []string, d deps, stdout io.Writer) (string, error) {
 	fs := flag.NewFlagSet("ci-drift-target", flag.ContinueOnError)
 	fs.SetOutput(d.stderr)
@@ -186,7 +195,7 @@ func ciDriftTargetStep(args []string, d deps, stdout io.Writer) (string, error) 
 	if !cientry.ValidEnv(*env) {
 		return "", errToken
 	}
-	branch, err := deployBranch(d.root, *env)
+	dep, err := deployTarget(d.root, *env)
 	if err != nil {
 		return "", err
 	}
@@ -207,35 +216,16 @@ func ciDriftTargetStep(args []string, d deps, stdout io.Writer) (string, error) 
 	if err != nil {
 		return "", xerrors.Wrap(errDriftTarget, err.Error())
 	}
-	if _, err := gitStep(d, gitEnv, stepGitFetch, "refs/heads/"+branch+"\n"); err != nil {
-		return "", err
-	}
-	out, err := gitStep(d, gitEnv, stepGitRevParse, "")
+	tree, err := driftTreeOf(d, gitEnv, dep)
 	if err != nil {
 		return "", err
-	}
-	sha := strings.TrimSpace(string(out))
-	if !sha1Pattern.MatchString(sha) {
-		return "", xerrors.Wrap(errDriftTarget, "rev-parse が commit を返しません")
-	}
-	out, err = gitStep(d, gitEnv, stepGitCatFile, sha+":"+cientry.Makefile+"\n")
-	if err != nil {
-		return "", err
-	}
-	blob, err := catFileBlob(out)
-	if err != nil {
-		return "", err
-	}
-	entries, err := cientry.Parse(string(blob))
-	if err != nil {
-		return "", xerrors.Wrapf(errDriftTarget, "%s の %s を読めません: %v", branch, cientry.Makefile, err)
 	}
 	var outputs strings.Builder
-	outputs.WriteString("sha=" + sha + "\n")
-	lines := []string{fmt.Sprintf("%s のデプロイブランチ %s の先頭: %s", *env, branch, sha)}
+	outputs.WriteString("sha=" + tree.sha + "\n")
+	lines := []string{tree.title}
 	for _, w := range wanted {
 		root := w.Env + "-" + string(w.Root)
-		promoted := slices.ContainsFunc(entries, func(e cientry.Entry) bool { return e.Target == w.Target })
+		promoted := slices.ContainsFunc(tree.entries, func(e cientry.Entry) bool { return e.Target == w.Target })
 		fmt.Fprintf(&outputs, "%s%s=%t\n", promotedPrefix, root, promoted)
 		lines = append(lines, fmt.Sprintf("- %s: drift の入口が%s", root, map[bool]string{true: "あります", false: "ありません。昇格の前なので drift を判定しません"}[promoted]))
 	}
@@ -251,6 +241,90 @@ func ciDriftTargetStep(args []string, d deps, stdout io.Writer) (string, error) 
 	}
 
 	return "✅ drift の木を決めました", nil
+}
+
+// driftTree は、drift の job が checkout する木。
+type driftTree struct {
+	sha     string
+	title   string
+	entries []cientry.Entry
+}
+
+// driftTreeOf は、env の drift の木を決めます。デプロイブランチの先頭の木とする。bringing_up の印（ADR-0603 決定50）を持つ env で、
+// origin のブランチの一覧を読み切ってブランチが無いときだけ、手元の commit の木とし、入口を空にする。印の無い env のブランチが
+// 無ければ、消えたことと区別できないので失敗する。
+func driftTreeOf(d deps, env []string, dep branchdecl.DeployBranch) (driftTree, error) {
+	if !dep.BringingUp {
+		return deployedTree(d, env, dep)
+	}
+	heads, err := originHeads(d, env)
+	if err != nil {
+		return driftTree{}, err
+	}
+	if _, ok := heads[dep.Branch]; ok {
+		return deployedTree(d, env, dep)
+	}
+	sha, err := gitCommit(d, env, stepGitHead)
+	if err != nil {
+		return driftTree{}, err
+	}
+
+	return driftTree{sha: sha, title: fmt.Sprintf("%s は立ち上げ中で、デプロイブランチ %s がまだありません。手元の commit: %s", dep.Env, dep.Branch, sha)}, nil
+}
+
+// originHeads は、origin のブランチの名前 → 先頭の SHA を読み切ります。git の stderr と読めない行はリモートの自由文を含みうるので、
+// 公開されるログにも誤りにも出さない（ADR-0602 決定13）。
+func originHeads(d deps, env []string) (map[string]string, error) {
+	d.stderr = io.Discard
+	out, err := gitStep(d, env, stepGitLsRemote, "")
+	if err != nil {
+		return nil, err
+	}
+	heads, err := githeads.Parse(string(out), "\t", githeads.Prefix)
+	if err != nil {
+		return nil, xerrors.Wrapf(errDriftTarget, "origin のブランチの一覧（%d バイト）を読み切れません", len(out))
+	}
+
+	return heads, nil
+}
+
+// deployedTree は、デプロイブランチの先頭の木と、その ci.mk の入口を返します。
+func deployedTree(d deps, env []string, dep branchdecl.DeployBranch) (driftTree, error) {
+	if _, err := gitStep(d, env, stepGitFetch, githeads.Prefix+dep.Branch+"\n"); err != nil {
+		return driftTree{}, err
+	}
+	sha, err := gitCommit(d, env, stepGitRevParse)
+	if err != nil {
+		return driftTree{}, err
+	}
+	out, err := gitStep(d, env, stepGitCatFile, sha+":"+cientry.Makefile+"\n")
+	if err != nil {
+		return driftTree{}, err
+	}
+	blob, err := catFileBlob(out)
+	if err != nil {
+		return driftTree{}, err
+	}
+	entries, err := cientry.Parse(string(blob))
+	if err != nil {
+		return driftTree{}, xerrors.Wrapf(errDriftTarget, "%s の %s を読めません: %v", dep.Branch, cientry.Makefile, err)
+	}
+
+	return driftTree{sha: sha, title: fmt.Sprintf("%s のデプロイブランチ %s の先頭: %s", dep.Env, dep.Branch, sha), entries: entries}, nil
+}
+
+// gitCommit は、rev-parse の段（step）が返す commit の SHA を返します。
+func gitCommit(d deps, env []string, step string) (string, error) {
+	out, err := gitStep(d, env, step, "")
+	if err != nil {
+		return "", err
+	}
+	sha := strings.TrimSpace(string(out))
+	if !sha1Pattern.MatchString(sha) {
+		return "", xerrors.Wrapf(errDriftTarget, "%s が commit を返しません", step)
+	}
+
+	return sha, nil
 }
 
 // ciDriftLockStep は ci-drift-lock です。-at before は init の後、-at after は plan の後に、lock file の有無を見ます。
@@ -362,36 +436,63 @@ func ciRunDrift(s *ciState, d deps) error {
 	if err != nil {
 		return xerrors.Wrap(errDriftJSON, "ファイルを読めません")
 	}
-	drifted, err := driftItems(data, ownedattrs.NewSet(pairs))
+	observations, err := driftItems(data, ownedattrs.NewSet(pairs))
 	if err != nil {
 		return err
 	}
-	items := make([]driftItem, 0, len(s.Changes))
-	for _, c := range s.Changes {
-		op, address, _ := strings.Cut(c, " ")
-		items = append(items, driftItem{Op: op, Address: address})
+	planned, _, err := planObservations(data)
+	if err != nil {
+		return err
 	}
-	if s.PlanChanged && len(items) == 0 {
-		items = append(items, driftItem{Op: "output", Address: "（root の output）"})
+	var shared []string
+	s.Drift, shared, s.Count = summarizeDrift(append(planned, observations...))
+	if s.PlanChanged && len(planned) == 0 {
+		s.Drift = append([]driftItem{{Op: "output", Address: "（root の output）"}}, s.Drift...)
+		s.Count++
 	}
-	items = append(items, drifted...)
-	s.Drift = items
-	subjects := map[string]bool{}
-	for _, i := range items {
-		subjects[i.Address] = true
-	}
-	s.Count = len(subjects)
-	s.Digest = itemsDigest(items)
+	s.Digest = itemsDigest(s.Drift, shared)
 	switch {
 	case s.Overlap:
 		s.Verdict = verdictInconclusive
-	case len(items) > 0:
+	case len(s.Drift) > 0:
 		s.Verdict = verdictDrift
 	default:
 		s.Verdict = verdictClean
 	}
 
 	return nil
+}
+
+// summarizeDrift は、観測を、公開する項目と、address の数にまとめます。
+//
+// shared は、伏せた address が同じになる resource が2つ以上あるときの、resource ごとの公開の行の束です。公開の行の並びだけでは、
+// 操作がその間で入れ替わっても digest が変わらないので、[itemsDigest] へだけ渡します。未加工の address は持ちません。
+func summarizeDrift(observations []driftObservation) (items []driftItem, shared []string, count int) {
+	subjects := map[string]map[string]bool{}
+	masked := map[string][]string{}
+	for _, o := range observations {
+		if subjects[o.subject] == nil {
+			subjects[o.subject] = map[string]bool{}
+			public := publicdiag.MaskAddress(o.subject, addressKey)
+			masked[public] = append(masked[public], o.subject)
+		}
+		line := o.item.String()
+		if !subjects[o.subject][line] {
+			subjects[o.subject][line] = true
+			items = append(items, o.item)
+		}
+	}
+	for _, same := range masked {
+		if len(same) < 2 {
+			continue
+		}
+		for _, subject := range same {
+			shared = append(shared, strings.Join(slices.Sorted(maps.Keys(subjects[subject])), "\t"))
+		}
+	}
+	slices.Sort(shared)
+
+	return items, shared, len(subjects)
 }
 
 type resourceDrift struct {
@@ -410,7 +511,7 @@ type resourceDrift struct {
 // 項目のうち、変わった最上位の属性が1つ以上あり、そのすべてが owned の組（resource type と属性）であるものだけを外す。
 // 削除（after が null）・置換・作成と、変わった属性を読めない update は外さない。no-op は変化ではないので数えない。
 // update は、role とバケットの写しの古さ（roleCopyStale・bucketCopyStale、ADR-0601 決定12）のときも外す。値は比べるだけで項目に入れない。
-func driftItems(data []byte, owned ownedattrs.Set) ([]driftItem, error) {
+func driftItems(data []byte, owned ownedattrs.Set) ([]driftObservation, error) {
 	var p struct {
 		FormatVersion   string          `json:"format_version"`
 		ResourceDrift   []resourceDrift `json:"resource_drift"`
@@ -434,16 +535,15 @@ func driftItems(data []byte, owned ownedattrs.Set) ([]driftItem, error) {
 		children = collectRoleChildren(p.PriorState.Values.RootModule)
 		buckets = collectBucketSiblings(p.PriorState.Values.RootModule)
 	}
-	planned := plannedActions(p.ResourceChanges)
-	ctx := driftContext{owned: owned, children: children, buckets: buckets, planned: planned}
-	var out []driftItem
+	ctx := driftContext{owned: owned, children: children, buckets: buckets, planned: plannedActions(p.ResourceChanges)}
+	var out []driftObservation
 	for _, r := range p.ResourceDrift {
 		item, keep, err := ctx.item(r)
 		if err != nil {
 			return nil, err
 		}
 		if keep {
-			out = append(out, item)
+			out = append(out, driftObservation{subject: r.Address, item: item})
 		}
 	}
 
@@ -688,8 +788,8 @@ func changedAttrs(before, after json.RawMessage) ([]string, error) {
 	return out, nil
 }
 
-// itemsDigest は、項目の集合の SHA-256 を返します。集合が同じなら順に依らず同じ値になる。項目が無ければ空文字。
-func itemsDigest(items []driftItem) string {
+// itemsDigest は、公開項目とその出現回数と、[summarizeDrift] の shared の SHA-256 を返します。項目が無ければ空文字。
+func itemsDigest(items []driftItem, shared []string) string {
 	if len(items) == 0 {
 		return ""
 	}
@@ -698,7 +798,11 @@ func itemsDigest(items []driftItem) string {
 		lines[i] = item.String()
 	}
 	slices.Sort(lines)
-	sum := sha256.Sum256([]byte(strings.Join(slices.Compact(lines), "\n")))
+	text := strings.Join(lines, "\n")
+	if len(shared) > 0 {
+		text += "\n\n" + strings.Join(shared, "\n")
+	}
+	sum := sha256.Sum256([]byte(text))
 
 	return hex.EncodeToString(sum[:])
 }

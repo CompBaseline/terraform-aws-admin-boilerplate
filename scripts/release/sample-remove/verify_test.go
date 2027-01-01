@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +13,7 @@ import (
 
 	"scripts/lib/checkcallers"
 	"scripts/lib/checksdecl"
+	"scripts/lib/checktriggers"
 	"scripts/lib/releasecheckdecl"
 	"scripts/lib/removedtree"
 	"scripts/lib/testenv"
@@ -99,6 +101,137 @@ func Test_afterContent(t *testing.T) {
 	})
 }
 
+func Test_checkRestored(t *testing.T) {
+	t.Parallel()
+	const line = "    run: make wait"
+	ds := []domain{{name: "x", restored: []restoredLine{{"gate.yaml", line}}}}
+	planned := func(content string) plan { return plan{writes: map[string]string{"gate.yaml": content}} }
+
+	t.Run("取り除いた後の中身に行がちょうど1回在れば通る", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{"gate.yaml": "いまの中身は見ない\n"})
+		require.NoError(t, checkRestored(root, ds, planned("a\n"+line+"\nb\n")))
+	})
+
+	for name, content := range map[string]string{
+		"行が無い":      "a\n",
+		"行が2回在る":    line + "\n" + line + "\n",
+		"字下げが違う":    "  " + line + "\n",
+		"コメントに在るだけ": "# =" + line + "\n",
+		"後ろに続く語が在る": line + " || true\n",
+		"ファイルが空":    "",
+	} {
+		t.Run(name+"なら errRestored", func(t *testing.T) {
+			t.Parallel()
+			require.ErrorIs(t, checkRestored(t.TempDir(), ds, planned(content)), errRestored)
+		})
+	}
+
+	t.Run("取り除いた後の木にファイルが無ければ errRestored", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, checkRestored(t.TempDir(), ds, plan{deletes: []string{"gate.yaml"}}), errRestored)
+	})
+
+	t.Run("ファイルを読めなければ errRead", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorIs(t, checkRestored(t.TempDir(), ds, plan{}), errRead)
+	})
+}
+
+func Test_countRestored(t *testing.T) {
+	t.Parallel()
+	r := restoredLine{"gate.yaml", "two"}
+
+	t.Run("行の全体が一致した回数だけを返す", func(t *testing.T) {
+		t.Parallel()
+		n, err := countRestored(t.TempDir(), r, plan{writes: map[string]string{"gate.yaml": "two\n two\ntwo\ntwo x\n"}})
+		require.NoError(t, err)
+		assert.Equal(t, 2, n)
+	})
+
+	t.Run("取り除いた後の木に無いファイルは、いま在っても0を返す", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{"gate.yaml": "two\n"})
+		n, err := countRestored(root, r, plan{deletes: []string{"gate.yaml"}})
+		require.NoError(t, err)
+		assert.Zero(t, n)
+	})
+
+	t.Run("読めないファイルは errRead にする", func(t *testing.T) {
+		t.Parallel()
+		_, err := countRestored(t.TempDir(), r, plan{})
+		require.ErrorIs(t, err, errRead)
+	})
+}
+
+func Test_checkRestored_everyLine(t *testing.T) {
+	t.Parallel()
+	ds := []domain{
+		{name: "none"},
+		{name: "met", restored: []restoredLine{{"gate.yaml", "zero"}}},
+		{name: "x", restored: []restoredLine{{"gate.yaml", "one"}, {"gate.yaml", "two"}}},
+	}
+	require.NoError(t, checkRestored(t.TempDir(), ds, plan{writes: map[string]string{"gate.yaml": "zero\none\ntwo\n"}}))
+	err := checkRestored(t.TempDir(), ds, plan{writes: map[string]string{"gate.yaml": "zero\none\n"}})
+	require.ErrorIs(t, err, errRestored, "後の domain の、後の行も照らす")
+	assert.Contains(t, err.Error(), "gate.yaml の `two`（0 回）")
+	assert.NotContains(t, err.Error(), "`one`")
+}
+
+// 行を減らすと、待つ gate に戻らない木を check が通す。サンプルの区分から外すと、サンプルだけを取り除く木で照らさなくなる。
+func Test_manifest_restoresWaitingGate(t *testing.T) {
+	t.Parallel()
+	i := slices.IndexFunc(manifest, func(d domain) bool { return d.name == "ci-gate-compare" })
+	require.GreaterOrEqual(t, i, 0)
+	assert.Equal(t, classSample, manifest[i].classOf())
+	assert.ElementsMatch(t, []restoredLine{
+		{".github/workflows/ci-gate.yaml", "        run: make ci-gate-poll RUNNER_MODE=host"},
+		{".github/workflows/ci-gate.yaml", "          BASE_REF: ${{ github.base_ref }}"},
+		{".github/workflows/ci-gate.yaml", "          GITHUB_TOKEN: ${{ github.token }}"},
+		{".github/workflows/ci-gate.yaml", "    timeout-minutes: 70"},
+		{".github/workflows/ci-gate.yaml", "      actions: read"},
+		{".github/workflows/ci-gate.yaml", "      pull-requests: read"},
+	}, manifest[i].restored)
+}
+
+// triggerWorkflow は、on・題・concurrency の印の間に word を置き、印の外に tail を置いた workflow。
+func triggerWorkflow(word, tail string) string {
+	return "name: x\n" + checktriggers.TitleBeginMarker + "\nrun-name: " + word + "\n" + checktriggers.TitleEndMarker + "\non:\n" +
+		checktriggers.BeginMarker + "\n  pull_request: # " + word + "\n" + checktriggers.EndMarker + "\n" +
+		checktriggers.ConcurrencyBeginMarker + "\nconcurrency: " + word + "\n" + checktriggers.ConcurrencyEndMarker + "\njobs:\n" + tail
+}
+
+func Test_withoutTriggerRegions(t *testing.T) {
+	t.Parallel()
+
+	src := triggerWorkflow("scan", "  gone:\n")
+	t.Run("workflow の3つの印の間だけを空にし、外は残す", func(t *testing.T) {
+		t.Parallel()
+		got, err := withoutTriggerRegions(".github/workflows/x.yaml", src)
+		require.NoError(t, err)
+		assert.NotContains(t, got, "scan")
+		assert.Contains(t, got, "name: x\n")
+		assert.Contains(t, got, "jobs:\n  gone:\n")
+	})
+	t.Run("印の無い workflow と、直下の workflow でないファイルはそのまま返す", func(t *testing.T) {
+		t.Parallel()
+		for f, body := range map[string]string{
+			".github/workflows/x.yaml": "on: push\n", ".github/workflows/README.md": src, ".github/workflows/sub/x.yaml": src, "docs/x.yaml": src,
+		} {
+			got, err := withoutTriggerRegions(f, body)
+			require.NoError(t, err)
+			assert.Equal(t, body, got, f)
+		}
+	})
+	t.Run("印を読めなければ誤り", func(t *testing.T) {
+		t.Parallel()
+		_, err := withoutTriggerRegions(".github/workflows/x.yaml", strings.Replace(src, checktriggers.EndMarker+"\n", "", 1))
+		require.ErrorIs(t, err, errRead)
+	})
+}
+
 func Test_withoutCallerRegions(t *testing.T) {
 	t.Parallel()
 
@@ -153,6 +286,12 @@ func Test_checkLeftovers(t *testing.T) {
 			require.NoError(t, checkLeftovers(root, fixtureDomains, list, p))
 		})
 
+		t.Run("check-triggers の印の間の名前は残りに数えない", func(t *testing.T) {
+			t.Parallel()
+			root, list, p := leftoverTree(t, map[string]string{".github/workflows/x.yaml": triggerWorkflow("scan", "  a:\n")})
+			require.NoError(t, checkLeftovers(root, fixtureDomains, list, p))
+		})
+
 		t.Run("許しに当たるファイルの残りは通す", func(t *testing.T) {
 			t.Parallel()
 			root, list, p := leftoverTree(t, map[string]string{"notes/old.md": "SCAN の経緯\n"})
@@ -180,6 +319,19 @@ func Test_checkLeftovers(t *testing.T) {
 
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
+
+		t.Run("check-triggers の印の外と、作り直さない入れ子のファイルの名前は残りに数える", func(t *testing.T) {
+			t.Parallel()
+			for f, body := range map[string]string{
+				".github/workflows/x.yaml":     triggerWorkflow("a", "  scan:\n"),
+				".github/workflows/sub/x.yaml": triggerWorkflow("scan", "  a:\n"),
+			} {
+				root, list, p := leftoverTree(t, map[string]string{f: body})
+				err := checkLeftovers(root, fixtureDomains, list, p)
+				require.ErrorIs(t, err, errLeftover, f)
+				assert.ErrorContains(t, err, f)
+			}
+		})
 
 		t.Run("取り除いた後に名前が大文字小文字を問わず残れば落とす", func(t *testing.T) {
 			t.Parallel()
@@ -284,7 +436,7 @@ func Test_derivedPaths(t *testing.T) {
 		})
 
 		for _, sel := range []string{checksdecl.SelectRemoval, checksdecl.SelectRemovalTool} {
-			t.Run("取り除いた後の木の線の検証の検査が select に "+sel+" を持てば、呼ぶ検査を問わず空を返す", func(t *testing.T) {
+			t.Run("取り除いた後の木の検査が select に "+sel+" を持てば、呼ぶ検査を問わず空を返す", func(t *testing.T) {
 				t.Parallel()
 				root, _, p := fixturePlan(t)
 				d := withExcluded(treeFixture())
@@ -344,7 +496,7 @@ func Test_derivedPaths(t *testing.T) {
 			require.ErrorIs(t, err, errMissingPath)
 		})
 
-		t.Run("除外の名前が線の検証の検査に無ければ ErrStaleExclusion にする", func(t *testing.T) {
+		t.Run("除外の名前が木だけで決まる必須の検査に無ければ ErrStaleExclusion にする", func(t *testing.T) {
 			t.Parallel()
 			root, _, p := fixturePlan(t)
 			_, err := derivedPaths(root, p, treeFixture(), removedtree.Rest)

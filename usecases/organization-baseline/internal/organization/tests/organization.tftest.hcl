@@ -61,8 +61,13 @@ run "organization" {
   }
 
   assert {
+    condition     = toset(aws_organizations_organization.this.aws_service_access_principals) == toset(["guardduty.amazonaws.com", "inspector2.amazonaws.com"])
+    error_message = "組織を作るときに有効にする信頼アクセスは、GuardDuty と Inspector のちょうど2つです。"
+  }
+
+  assert {
     condition     = aws_organizations_aws_service_access.iam.service_principal == "iam.amazonaws.com"
-    error_message = "Terraform が持つ信頼アクセスは IAM だけです。"
+    error_message = "独立した resource で持つ信頼アクセスは IAM だけです。"
   }
 
   assert {

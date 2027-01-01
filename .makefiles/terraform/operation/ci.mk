@@ -165,8 +165,8 @@ endef
 
 # $(1)=env $(2)=root。apply が AWS 側では宣言どおりに終えたのに provider が taint した VPC Block Public Access を、apply の role で
 # state にだけ取り込み直す（ADR-0602 決定13）。管理アカウントの identity root では、回復の対象として宣言された taint を、
-# apply-identity の role で同じ実体と作成の完了を確かめてから外す。AWS の resource を変えず、apply しない。taint が無ければ
-# 何も変えない。
+# apply-identity の role で同じ実体と作成の完了を確かめてから外す。security の workload root で組織の trail が taint されていれば、
+# 同じ trail と確かめてから、その taint だけを外す。AWS の resource を変えず、apply しない。taint が無ければ何も変えない。
 define CI_REIMPORT
 @mkdir -p "$(CI_PLAN_DIR)"
 -@$(call TF_LOCAL,plan-header) > "$(CI_PLAN_DIR)/$(1)-$(2).header"
@@ -356,7 +356,7 @@ ci-hold-security-workload: TF_LOCAL_PROFILE := $(call CI_PROFILE,security,apply)
 ci-hold-security-workload:
 	@$(call CI_HOLD,security,workload)
 
-.PHONY: ci-reimport-security-workload ## [CI] security アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない）
+.PHONY: ci-reimport-security-workload ## [CI] security アカウントの workload root の state で、組織の trail の taint を外すか、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない）
 ci-reimport-security-workload: TF_LOCAL_PROFILE := $(call CI_PROFILE,security,apply)
 ci-reimport-security-workload:
 	@$(call CI_REIMPORT,security,workload)

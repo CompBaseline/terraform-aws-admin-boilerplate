@@ -22,3 +22,8 @@ FND = "FND"
 mis = "mis"
 # adr-lint のテストが、Status の誤綴りを不正な値として与える fixture。撤回: そのケースが無くなったとき。
 Acceptd = "Acceptd"
+# sample:begin
+# PyPI のパッケージ certifi の名前。構成図を描く道具の lockfile（python/pylock.terravision.toml）に現れる。
+# 撤回: この lockfile から certifi が無くなったとき。
+certifi = "certifi"
+# sample:end

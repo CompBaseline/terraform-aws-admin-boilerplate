@@ -652,8 +652,9 @@ func Test_github_newestShared(t *testing.T) {
 		t.Parallel()
 
 		var seen []string
-		_, _, _, err := github{gh: scripted(runList("push", 43, 42), nil, &seen), repo: testRepo}.newestShared(t.Context(), "production")
+		_, _, skipped, err := github{gh: scripted(runList("push", 43, 42), nil, &seen), repo: testRepo}.newestShared(t.Context(), "production")
 		require.ErrorIs(t, err, errNoRun)
+		assert.Equal(t, []int64{43, 42}, runIDs(skipped))
 		assert.Contains(t, err.Error(), "production の成功した実行 2 件")
 	})
 
@@ -661,8 +662,9 @@ func Test_github_newestShared(t *testing.T) {
 		t.Parallel()
 
 		var seen []string
-		_, _, _, err := github{gh: scripted(runList("push", 1000+runLimit-1, 1000), nil, &seen), repo: testRepo}.newestShared(t.Context(), "production")
+		_, _, skipped, err := github{gh: scripted(runList("push", 1000+runLimit-1, 1000), nil, &seen), repo: testRepo}.newestShared(t.Context(), "production")
 		require.ErrorIs(t, err, errRunLimit)
+		assert.Len(t, skipped, runLimit)
 		require.NotErrorIs(t, err, errNoRun)
 	})
 }

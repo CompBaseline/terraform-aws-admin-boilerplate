@@ -241,3 +241,147 @@ func Test_decodeAccountIDs(t *testing.T) {
 		})
 	}
 }
+
+func Test_requireEnvAccount(t *testing.T) {
+	t.Parallel()
+
+	world := func(t *testing.T, ids string) *fakeAWS {
+		t.Helper()
+
+		return newFakeAWS(t, map[string]awsResult{
+			describeOrg:    ok(`{"Organization":{"Id":"` + auditOrgID + `","MasterAccountId":"` + retireAdmin + `"}}`),
+			retireIDsParam: accountIDsOf(t, ids),
+		})
+	}
+
+	t.Run("env のアカウントが資格情報のアカウントなら通す", func(t *testing.T) {
+		t.Parallel()
+
+		require.NoError(t, requireEnvAccount(opsOptions(retireFiles()), testClient(world(t, `{"dev":"111111111111"}`)), retireCallerAcct))
+	})
+
+	for name, ids := range map[string]string{"別のアカウント": `{"dev":"222222222222"}`, "env が無い": `{"stg":"111111111111"}`} {
+		t.Run(name+"なら errPrecondition", func(t *testing.T) {
+			t.Parallel()
+
+			require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(world(t, ids)), retireCallerAcct), errPrecondition)
+		})
+	}
+
+	for name, ids := range map[string]string{
+		"env とほかの env が資格情報のアカウント": `{"dev":"111111111111","stg":"111111111111"}`,
+		"ほかの2つの env が同じアカウント":      `{"dev":"111111111111","stg":"222222222222","prd":"222222222222"}`,
+		"ほかの env が管理アカウント":         `{"dev":"111111111111","stg":"` + retireAdmin + `"}`,
+	} {
+		t.Run("一覧で"+name+"に解ければ、env のアカウントでも errAWSResponse", func(t *testing.T) {
+			t.Parallel()
+
+			require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(world(t, ids)), retireCallerAcct), errAWSResponse)
+		})
+	}
+
+	t.Run("アカウントの ID の一覧を読めなければ errAWSFailed", func(t *testing.T) {
+		t.Parallel()
+
+		f := world(t, `{"dev":"111111111111"}`)
+		f.responses[retireIDsParam] = fail(t, "An error occurred (AccessDeniedException)")
+		require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(f), retireCallerAcct), errAWSFailed)
+	})
+
+	t.Run("組織を読めなければ errAWSFailed", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFakeAWS(t, map[string]awsResult{describeOrg: fail(t, "An error occurred (AccessDeniedException)")})
+		require.ErrorIs(t, requireEnvAccount(opsOptions(retireFiles()), testClient(f), retireCallerAcct), errAWSFailed)
+	})
+}
+
+func Test_readEnvCaller(t *testing.T) {
+	t.Parallel()
+
+	t.Run("資格情報のアカウントが共有の一覧の env の ID なら、アカウントと partition を返す", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := readEnvCaller(dvOptions(), testClient(newFakeAWS(t, dvMember(t))))
+		require.NoError(t, err)
+		assert.Equal(t, auditCaller{account: "111111111111", partition: "aws"}, got)
+	})
+
+	t.Run("一覧で2つの env が同じアカウントに解ければ、照らさずに errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		m := dvMember(t)
+		m[dvIDsParam] = accountIDsOf(t, `{"dev":"111111111111","stg":"111111111111"}`)
+		_, err := readEnvCaller(dvOptions(), testClient(newFakeAWS(t, m)))
+		require.ErrorIs(t, err, errAWSResponse)
+	})
+
+	t.Run("メンバーの env が管理アカウントに解ければ、照らさずに errAWSResponse", func(t *testing.T) {
+		t.Parallel()
+
+		m := dvMember(t)
+		m["sts get-caller-identity"] = callerResult("222222222222", "arn:aws:sts::222222222222:assumed-role/r/s")["sts get-caller-identity"]
+		m[dvIDsParam] = accountIDsOf(t, `{"dev":"222222222222"}`)
+		_, err := readEnvCaller(dvOptions(), testClient(newFakeAWS(t, m)))
+		require.ErrorIs(t, err, errAWSResponse)
+	})
+
+	t.Run("一覧に env が無ければ errPrecondition", func(t *testing.T) {
+		t.Parallel()
+
+		o := dvOptions()
+		o.env = "prd"
+		_, err := readEnvCaller(o, testClient(newFakeAWS(t, dvMember(t))))
+		require.ErrorIs(t, err, errPrecondition)
+	})
+
+	t.Run("admin は、一覧の admin（管理アカウント）と照らす", func(t *testing.T) {
+		t.Parallel()
+
+		m := dvMember(t)
+		m["sts get-caller-identity"] = callerResult("222222222222", "arn:aws:sts::222222222222:assumed-role/r/s")["sts get-caller-identity"]
+		o := dvOptions()
+		o.env = "admin"
+		got, err := readEnvCaller(o, testClient(newFakeAWS(t, m)))
+		require.NoError(t, err)
+		assert.Equal(t, auditCaller{account: "222222222222", partition: "aws"}, got)
+	})
+
+	t.Run("admin でメンバーの資格情報なら errPrecondition", func(t *testing.T) {
+		t.Parallel()
+
+		o := dvOptions()
+		o.env = "admin"
+		_, err := readEnvCaller(o, testClient(newFakeAWS(t, dvMember(t))))
+		require.ErrorIs(t, err, errPrecondition)
+	})
+
+	t.Run("共有の一覧を読めなければ、照らさずに error", func(t *testing.T) {
+		t.Parallel()
+
+		m := dvMember(t)
+		m[dvIDsParam] = fail(t, "An error occurred (ParameterNotFound)")
+		_, err := readEnvCaller(dvOptions(), testClient(newFakeAWS(t, m)))
+		require.ErrorIs(t, err, errAWSFailed)
+	})
+
+	t.Run("一覧に在る別の env の資格情報なら errPrecondition", func(t *testing.T) {
+		t.Parallel()
+
+		m := dvMember(t)
+		m[dvIDsParam] = accountIDsOf(t, `{"dev":"333333333333","stg":"111111111111"}`)
+		_, err := readEnvCaller(dvOptions(), testClient(newFakeAWS(t, m)))
+		require.ErrorIs(t, err, errPrecondition)
+	})
+
+	t.Run("組織を読めなければ、一覧を読まずに error", func(t *testing.T) {
+		t.Parallel()
+
+		m := dvMember(t)
+		m[dvOrg] = fail(t, "An error occurred (AccessDeniedException) when calling the DescribeOrganization operation: x")
+		f := newFakeAWS(t, m)
+		_, err := readEnvCaller(dvOptions(), testClient(f))
+		require.ErrorIs(t, err, errAWSFailed)
+		assert.Equal(t, []string{"sts get-caller-identity", dvOrg}, f.joined())
+	})
+}

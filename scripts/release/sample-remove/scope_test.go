@@ -32,7 +32,7 @@ func scopeFixture(t *testing.T) (string, []domain, plan) {
 		checksdecl.File:              selectChecksDecl(slices.Collect(maps.Keys(selectChecks))...),
 	})
 	ds := []domain{
-		{name: "paid", class: classLicensed, paths: []string{"paid.yaml"}, checks: []string{"paid-check"}, jsonKeys: []jsonKey{{file: "conf/decl.json", object: []string{"a"}, key: "k"}}},
+		{name: "paid", class: classLicensed, paths: []string{"paid.yaml"}, checks: []string{"paid-check"}, jsonKeys: []jsonKey{{file: "conf/decl.json", object: []string{"a"}, key: "k"}}, jsonElements: []jsonElement{{file: "conf/list.json", name: "n"}}},
 		{name: "tool", class: classRemover, paths: []string{"scripts/tool", "docs/guide.md"}},
 	}
 	return root, ds, plan{deletes: []string{"paid.yaml", "scripts/tool", "docs/guide.md"}}
@@ -76,7 +76,7 @@ func Test_deriveScope(t *testing.T) {
 			assert.Equal(t, []string{"docs/guide.md", "paid", "paid-check", "paid.yaml", "scripts/tool", "tool"}, got.Terms)
 			assert.Equal(t, []string{
 				pinFile, egressFile, checksdecl.File, releasecheckdecl.File, removaltouch.File,
-				"conf/decl.json", "docs/guide.md", "paid.yaml", "scripts/lib/a/**", "scripts/lib/b/**", "scripts/tool/**",
+				"conf/decl.json", "conf/list.json", "docs/guide.md", "paid.yaml", "scripts/lib/a/**", "scripts/lib/b/**", "scripts/tool/**",
 			}, got.Paths)
 			assert.Equal(t, []string{"docs/guide.md", "scripts/tool/**"}, got.ToolPaths, "import する package・書き換える宣言・ほかの区分のパスは機構に入れない")
 		})
@@ -236,7 +236,7 @@ func Test_checkScope(t *testing.T) {
 			t.Parallel()
 			root, ds, p := scopeFixture(t)
 			deriveAndWrite(t, root, ds, p)
-			writeTree(t, root, map[string]string{checksdecl.File: selectChecksDecl("sample-remove-scan", "sample-remove-tree")})
+			writeTree(t, root, map[string]string{checksdecl.File: selectChecksDecl("sample-remove-scan", "removed-tree-verify")})
 			require.ErrorIs(t, checkScope(root, ds, p), errSelectChecks)
 		})
 
@@ -256,12 +256,12 @@ func Test_checkSelectChecks(t *testing.T) {
 	yes := true
 	declOf := func(sel map[string]string) checksdecl.Decl {
 		var d checksdecl.Decl
-		for _, n := range []string{"repo-lint", "sample-remove-scan", "sample-remove-tree", "removed-tree-verify", "removed-tree-rest"} {
+		for _, n := range []string{"repo-lint", "sample-remove-scan", "removed-tree-verify", "removed-tree-rest"} {
 			d.Checks = append(d.Checks, checksdecl.Check{Name: n, Scope: checksdecl.ScopeTree, Required: &yes, Select: sel[n]})
 		}
 		return d
 	}
-	all := map[string]string{"sample-remove-scan": checksdecl.SelectRemovalTool, "sample-remove-tree": checksdecl.SelectRemoval, "removed-tree-verify": checksdecl.SelectRemoval, "removed-tree-rest": checksdecl.SelectRemovalTool}
+	all := map[string]string{"sample-remove-scan": checksdecl.SelectRemovalTool, "removed-tree-verify": checksdecl.SelectRemoval, "removed-tree-rest": checksdecl.SelectRemovalTool}
 
 	t.Run("取り除いた後の木を検査する検査だけが select を持てば通す", func(t *testing.T) {
 		t.Parallel()
@@ -281,7 +281,7 @@ func Test_checkSelectChecks(t *testing.T) {
 	t.Run("同じ3件でも検査の名前が違えば errSelectChecks", func(t *testing.T) {
 		t.Parallel()
 		sel := maps.Clone(all)
-		delete(sel, "sample-remove-tree")
+		delete(sel, "removed-tree-verify")
 		sel["repo-lint"] = checksdecl.SelectRemoval
 		require.ErrorIs(t, checkSelectChecks(declOf(sel)), errSelectChecks)
 	})
@@ -289,14 +289,14 @@ func Test_checkSelectChecks(t *testing.T) {
 	t.Run("検査の名前が同じでも、値が入れ替われば errSelectChecks", func(t *testing.T) {
 		t.Parallel()
 		sel := maps.Clone(all)
-		sel["sample-remove-scan"], sel["sample-remove-tree"] = sel["sample-remove-tree"], sel["sample-remove-scan"]
+		sel["sample-remove-scan"], sel["removed-tree-verify"] = sel["removed-tree-verify"], sel["sample-remove-scan"]
 		require.ErrorIs(t, checkSelectChecks(declOf(sel)), errSelectChecks)
 	})
 
 	t.Run("取り除いた後の木を検査する検査が select を持たなければ errSelectChecks", func(t *testing.T) {
 		t.Parallel()
 		sel := maps.Clone(all)
-		delete(sel, "sample-remove-tree")
+		delete(sel, "removed-tree-verify")
 		require.ErrorIs(t, checkSelectChecks(declOf(sel)), errSelectChecks)
 	})
 }

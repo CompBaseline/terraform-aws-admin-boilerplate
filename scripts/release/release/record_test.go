@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +23,7 @@ import (
 	"scripts/lib/driftrecord"
 	"scripts/lib/fakeexec"
 	"scripts/lib/ghactions"
+	"scripts/lib/publishedrelease"
 	"scripts/lib/releaserecord"
 	"scripts/lib/xerrors"
 )
@@ -38,7 +38,7 @@ const (
 	verifyID       = 11
 	driftID        = 22
 	checksJSON     = `{"common_checks":["terraform-gates"],"other_checks":{},"common_packages":[],` +
-		`"usecases":{"finops":{"packages":["plan.finops"]}},"excluded_usecases":{},"excluded_packages":{}}`
+		`"usecases":{"finops":{"envs":["prd"],"packages":["plan.finops"]}},"excluded_usecases":{},"excluded_packages":{}}`
 )
 
 // fakeAPI は、URL ごとに応答の列を返す偽の REST。列の最後の応答は繰り返す。登録の無い URL は ErrAPI。
@@ -272,7 +272,11 @@ func Test_recorder_record(t *testing.T) {
 			} else {
 				require.ErrorIs(t, err, c.want)
 			}
-			rec, err := readRecord(filepath.Join(fx.c.dir, recordAsset))
+			name := publishedrelease.RecordAsset
+			if c.want != nil {
+				name = unmetRecordFile
+			}
+			rec, err := readRecord(filepath.Join(fx.c.dir, name))
 			require.NoError(t, err)
 			assert.Equal(t, c.want == nil, rec.Met)
 		})
@@ -284,7 +288,7 @@ func Test_recorder_record(t *testing.T) {
 		setArtifact(t, fx.api, driftID, 5, "drift-records-1", map[string]string{"d.json": driftJSON("admin-workload", treeSHA, "drift")})
 		_, err := fx.c.record(recordDecl, "production", "v1.0.0")
 		require.ErrorIs(t, err, errUnmet)
-		rec, err := readRecord(filepath.Join(fx.c.dir, recordAsset))
+		rec, err := readRecord(filepath.Join(fx.c.dir, unmetRecordFile))
 		require.NoError(t, err)
 		assert.False(t, rec.Met)
 	})
@@ -908,14 +912,56 @@ func Test_recorder_write(t *testing.T) {
 		assert.Contains(t, string(notes), "| finops | drift | 1/1 | 達成 |")
 	})
 
+	t.Run("表を書けなければ、前の記録と表をどちらも変えない", func(t *testing.T) {
+		t.Parallel()
+		c := recorder{dir: t.TempDir()}
+		names := []string{publishedrelease.RecordAsset, tableFile}
+		for _, name := range names {
+			require.NoError(t, os.WriteFile(filepath.Join(c.dir, name), []byte("前の達成"), 0o600))
+		}
+		require.NoError(t, os.WriteFile(filepath.Join(c.dir, tableFile+".atomicwrite.tmp"), nil, 0o600))
+		_, err := c.write(releaserecord.Record{Met: true}, "note\n")
+		require.ErrorIs(t, err, os.ErrExist)
+		for _, name := range names {
+			got, err := os.ReadFile(filepath.Join(c.dir, name))
+			require.NoError(t, err)
+			assert.Equal(t, "前の達成", string(got), name)
+		}
+	})
+
 	t.Run("未達なら記録と表を書いたうえで errUnmet で、本文を書かない", func(t *testing.T) {
 		t.Parallel()
 		c := recorder{dir: t.TempDir()}
+		rec := releaserecord.Record{Met: false, Usecases: []releaserecord.Usecase{{
+			Name: "finops", Rows: []releaserecord.Row{{Check: "tf-lint", Unit: "u", Status: releaserecord.Unmet}},
+		}}}
+		_, err := c.write(rec, "note\n")
+		require.ErrorIs(t, err, errUnmet)
+		got, err := readRecord(filepath.Join(c.dir, unmetRecordFile))
+		require.NoError(t, err)
+		assert.Equal(t, rec.Usecases, got.Usecases)
+		table, err := os.ReadFile(filepath.Join(c.dir, unmetTableFile))
+		require.NoError(t, err)
+		assert.Equal(t, rec.Table(), string(table))
+		assert.NoFileExists(t, filepath.Join(c.dir, "notes.md"))
+	})
+
+	// 前の実行が push したタグが後から届くと、その Release を揃えるのに、前の達成の記録が要る。
+	t.Run("未達の記録は、前の実行の達成の記録と表と本文を書き換えない", func(t *testing.T) {
+		t.Parallel()
+		c := recorder{dir: t.TempDir()}
+		kept := []string{publishedrelease.RecordAsset, tableFile, "notes.md"}
+		for _, name := range kept {
+			require.NoError(t, os.WriteFile(filepath.Join(c.dir, name), []byte("前の達成"), 0o600))
+		}
 		_, err := c.write(releaserecord.Record{Met: false}, "note\n")
 		require.ErrorIs(t, err, errUnmet)
-		assert.FileExists(t, filepath.Join(c.dir, recordAsset))
-		assert.FileExists(t, filepath.Join(c.dir, tableFile))
-		assert.NoFileExists(t, filepath.Join(c.dir, "notes.md"))
+		assert.Contains(t, err.Error(), unmetRecordFile)
+		for _, name := range kept {
+			got, err := os.ReadFile(filepath.Join(c.dir, name))
+			require.NoError(t, err)
+			assert.Equal(t, "前の達成", string(got), name)
+		}
 	})
 }
 
@@ -1028,53 +1074,6 @@ func Test_samePage(t *testing.T) {
 			assert.Equal(t, want, samePage(u, "https://x/a?b=1"))
 		})
 	}
-}
-
-func Test_resolveRepo(t *testing.T) {
-	t.Parallel()
-
-	out := func(fetch, push, gh string) func(string, ...string) (string, error) {
-		return func(name string, args ...string) (string, error) {
-			switch {
-			case name == "gh":
-				return gh, nil
-			case slices.Contains(args, "--push"):
-				return push, nil
-			default:
-				return fetch, nil
-			}
-		}
-	}
-
-	for _, remote := range []string{"git@github.com:o/r.git\n", "https://github.com/o/r\n", "ssh://git@github.com/O/R.git"} {
-		t.Run(strings.TrimSpace(remote)+" と gh の o/r は同じ", func(t *testing.T) {
-			t.Parallel()
-			got, err := resolveRepo(out(remote, remote, "o/r\n"))
-			require.NoError(t, err)
-			assert.Equal(t, "o/r", got)
-		})
-	}
-
-	cases := map[string]func(string, ...string) (string, error){
-		"gh の対象が違う":           out("git@github.com:o/r.git", "git@github.com:o/r.git", "fork/r"),
-		"push の URL が違う":      out("git@github.com:o/r.git", "git@github.com:fork/r.git", "o/r"),
-		"push の URL の1つが違う":   out("git@github.com:o/r.git", "git@github.com:o/r.git\ngit@github.com:fork/r.git", "o/r"),
-		"origin が GitHub でない": out("/tmp/repo", "/tmp/repo", "o/r"),
-		"push の URL が返らない":    out("git@github.com:o/r.git", "", "o/r"),
-	}
-	for name, f := range cases {
-		t.Run(name+"なら errRepo", func(t *testing.T) {
-			t.Parallel()
-			_, err := resolveRepo(f)
-			require.ErrorIs(t, err, errRepo)
-		})
-	}
-
-	t.Run("gh を読めなければその誤り", func(t *testing.T) {
-		t.Parallel()
-		_, err := resolveRepo(func(string, ...string) (string, error) { return "", errFakeCommand })
-		require.ErrorIs(t, err, errFakeCommand)
-	})
 }
 
 func tarOf(t *testing.T, entries []*tar.Header, bodies map[string]string) []byte {
@@ -1220,23 +1219,6 @@ func Test_realDir(t *testing.T) {
 	})
 }
 
-func Test_parseRecord(t *testing.T) {
-	t.Parallel()
-
-	t.Run("未知のキーは errResumeRecord", func(t *testing.T) {
-		t.Parallel()
-		_, err := parseRecord("r", []byte(`{"met":true,"extra":1}`))
-		require.ErrorIs(t, err, errResumeRecord)
-	})
-
-	t.Run("記録を読む", func(t *testing.T) {
-		t.Parallel()
-		rec, err := parseRecord("r", []byte(`{"met":true,"release":"v1.0.0"}`))
-		require.NoError(t, err)
-		assert.Equal(t, releaserecord.Record{Met: true, Release: "v1.0.0"}, rec)
-	})
-}
-
 //nolint:paralleltest // 子が t.Chdir を使うため並列化不可
 func Test_hostTree(t *testing.T) {
 
@@ -1281,10 +1263,10 @@ func Test_hostRecord(t *testing.T) {
 	})
 
 	//nolint:paralleltest // PATH を差し替えるため並列化不可
-	t.Run("origin と gh の対象が違えば token を読む前に errRepo", func(t *testing.T) {
+	t.Run("origin と gh の対象が違えば token を読む前に publishedrelease.ErrRepo", func(t *testing.T) {
 		fakeGitGh(t, "git@github.com:o/r.git", "fork/r")
 		_, err := hostRecord(recordDecl, "production", "v1.0.0")
-		require.ErrorIs(t, err, errRepo)
+		require.ErrorIs(t, err, publishedrelease.ErrRepo)
 	})
 }
 
@@ -1308,18 +1290,18 @@ func Test_readRecord(t *testing.T) {
 		"余分な値":     `{"met":true}{}`,
 		"JSON でない": `nope`,
 	} {
-		t.Run(name+"なら errResumeRecord", func(t *testing.T) {
+		t.Run(name+"なら publishedrelease.ErrRecord", func(t *testing.T) {
 			t.Parallel()
 			p := filepath.Join(t.TempDir(), "r.json")
 			require.NoError(t, os.WriteFile(p, []byte(body), 0o600))
 			_, err := readRecord(p)
-			require.ErrorIs(t, err, errResumeRecord)
+			require.ErrorIs(t, err, publishedrelease.ErrRecord)
 		})
 	}
 
-	t.Run("無ければ errResumeRecord", func(t *testing.T) {
+	t.Run("無ければ publishedrelease.ErrRecord", func(t *testing.T) {
 		t.Parallel()
 		_, err := readRecord(filepath.Join(t.TempDir(), "none.json"))
-		require.ErrorIs(t, err, errResumeRecord)
+		require.ErrorIs(t, err, publishedrelease.ErrRecord)
 	})
 }

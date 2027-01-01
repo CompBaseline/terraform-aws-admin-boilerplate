@@ -15,6 +15,8 @@ on:
       - '.github/actions/setup-mise/**'
       - '.github/actions/go-modules'
       - '.github/actions/go-modules/**'
+      - '.github/actions/find-pr-comments'
+      - '.github/actions/find-pr-comments/**'
       - '.github/workflows/go-lint.yaml'
       - '.github/settings/checks.json'
       - 'scripts/**/*.go'
@@ -23,6 +25,7 @@ on:
       - '.golangci.yaml'
       - '.makefiles/go'
       - '.makefiles/go/**'
+      - '.makefiles/runner.mk'
       - 'Makefile'
       - 'mise.toml'
       - 'mise.lock'
@@ -55,7 +58,9 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       comment-status: ${{ steps.comment.outputs.status }}
       comment-title: ${{ steps.comment.outputs.title }}
       comment-artifact: ${{ steps.comment-body.outputs.artifact-id }}
@@ -290,12 +295,24 @@ jobs:
           path: /tmp/go-lint-comment.log
           if-no-files-found: ignore
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- golangci-lint-result -->
+          statuses: |
+            ${{ steps.comment.outputs.status }}
+          body-files: |
+            /tmp/go-lint-comment.log
+
   comment:
     needs: [go-lint]
     # remover:replace-begin
-    if: always() && github.event_name == 'pull_request' && !inputs.remove_samples
+    if: always() && github.event_name == 'pull_request' && !inputs.remove_samples && (needs.go-lint.result != 'success' || needs.go-lint.outputs.comment-quiet != 'true' || needs.go-lint.outputs.comment-status != 'success' || needs.go-lint.outputs.comment-artifact == '')
     # remover:replace-with
-    # = if: always() && github.event_name == 'pull_request'
+    # = if: always() && github.event_name == 'pull_request' && (needs.go-lint.result != 'success' || needs.go-lint.outputs.comment-quiet != 'true' || needs.go-lint.outputs.comment-status != 'success' || needs.go-lint.outputs.comment-artifact == '')
     # remover:replace-end
     runs-on: ubuntu-24.04
     timeout-minutes: 10

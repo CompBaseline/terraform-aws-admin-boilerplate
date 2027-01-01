@@ -1,5 +1,5 @@
 // Package checktriggers は、検査の宣言（.github/settings/checks.json）と分岐の宣言（.github/settings/branches.json）から、
-// 各検査の workflow が自身で起動する条件（on.pull_request と on.push）、起動した Pull Request の番号と base を載せる run の題、
+// 各検査の workflow が自身で起動する条件（on.pull_request・on.push・on.workflow_dispatch）、起動した Pull Request の番号と base を載せる run の題、
 // 続けての起動で前の run を取り消す concurrency を作ります。
 //
 // 作る区間は、workflow の `on:` の直下の [BeginMarker] と [EndMarker] の行の間と、最上位の [TitleBeginMarker] と
@@ -47,7 +47,7 @@ const (
 	jobsLine     = "jobs:"
 
 	// RemovalWorkflow は、取り除きに関わるかで選ぶ検査（select を持つ検査）をまとめて起動する workflow。GitHub の
-	// paths では表せない選び方なので、線への Pull Request で常に起動し、その中で判定する。
+	// paths では表せない選び方なので、線への Pull Request で常に起動し、その中で判定する。手動の起動では全部を呼ぶ。
 	RemovalWorkflow = "removal-gate.yaml"
 	// PlanWorkflow は、plan の検査をまとめて起動する workflow。資格情報を取る job は、インフラ内コードの検出の後にだけ呼ぶので
 	// （ADR-0601 決定9）、plan の workflow は自身では起動しない。どの plan を呼ぶかは、その中で判定する。
@@ -62,6 +62,8 @@ const (
 	PullRequest Event = "pull_request"
 	// Push は、線への push。
 	Push Event = "push"
+	// Manual は、入力を持たない手動の起動。取り除きの検証（[RemovalWorkflow]）だけに置く。
+	Manual Event = "workflow_dispatch"
 )
 
 // pullRequestTypes は、on.pull_request の types。edited を含めると、本文や題を直すたびに検査が走り直し、push と重なると2組
@@ -104,7 +106,7 @@ var (
 )
 
 // Events は、生成するイベントの一覧を返します。
-func Events() []Event { return []Event{PullRequest, Push} }
+func Events() []Event { return []Event{PullRequest, Push, Manual} }
 
 // paths が空なら path で絞らない。
 type trigger struct {
@@ -132,7 +134,8 @@ func Render(d checksdecl.Decl, b branchdecl.Branches, events []Event) (map[strin
 		if err != nil {
 			return nil, err
 		}
-		if len(ts) == 0 {
+		// 取り除く道具を外したリポジトリには、手動で起動する検査が無い。
+		if len(ts) == 0 && e != Manual {
 			return nil, xerrors.Wrapf(ErrEmpty, "%s", e)
 		}
 		for file, t := range ts {
@@ -202,7 +205,7 @@ func uniqueWorkflows(d checksdecl.Decl) error {
 }
 
 // triggers は、イベント e で起動する workflow のファイル名ごとの起動条件を返します。push は、線の検証が path で絞らずに
-// 走らせる検査（[checksdecl.Decl.TreeCheckDecls]）に、どの線でも置く。
+// 走らせる検査（[checksdecl.Decl.LineCheckDecls]）に、どの線でも置く。手動の起動は、残りの木の検査をまとめる workflow に置く。
 func triggers(d checksdecl.Decl, b branchdecl.Branches, e Event) (map[string]trigger, error) {
 	out := map[string]trigger{}
 	switch e {
@@ -225,8 +228,12 @@ func triggers(d checksdecl.Decl, b branchdecl.Branches, e Event) (map[string]tri
 			put(out, c, trigger{event: e, branches: branches, paths: paths})
 		}
 	case Push:
-		for _, c := range d.TreeCheckDecls() {
+		for _, c := range d.LineCheckDecls() {
 			put(out, c, trigger{event: e, branches: globs(b.Lines.Prefixes())})
+		}
+	case Manual:
+		if len(d.TreeCheckDecls()) > len(d.LineCheckDecls()) {
+			out[RemovalWorkflow] = trigger{event: e}
 		}
 	default:
 		return nil, xerrors.Wrapf(ErrPlace, "知らないイベント %q", e)
@@ -414,7 +421,7 @@ func (r layout) verify(lines []string) error {
 	if err := r.title.enclosed(lines, 0, "run-name"); err != nil {
 		return err
 	}
-	if err := r.on.enclosed(lines, 2, string(PullRequest), string(Push)); err != nil {
+	if err := r.on.enclosed(lines, 2, string(PullRequest), string(Push), string(Manual)); err != nil {
 		return err
 	}
 	return r.concurrency.enclosed(lines, 0, "concurrency")
@@ -564,4 +571,19 @@ func Replace(src []byte, want Regions) ([]byte, error) {
 		return nil, xerrors.Wrapf(ErrPlace, "%v", err)
 	}
 	return []byte(out.String()), nil
+}
+
+// WalkCheck は、宣言 d の検査 c の workflow を [checksdecl.WalkRun] で辿ります。plan の検査は [PlanWorkflow] の中から呼ばれるので、
+// それが plan の前に走らせる job も入れる。ほかの plan の workflow は辿らない。
+func WalkCheck(repo string, d checksdecl.Decl, c checksdecl.Check) (checksdecl.Run, error) {
+	if c.PlanEnv == "" {
+		return checksdecl.WalkRun(repo, c.Workflow)
+	}
+	var plans []string
+	for _, p := range d.Checks {
+		if p.PlanEnv != "" {
+			plans = append(plans, p.Workflow)
+		}
+	}
+	return checksdecl.WalkRun(repo, c.Workflow, checksdecl.Caller{Workflow: PlanWorkflow, Skip: plans})
 }

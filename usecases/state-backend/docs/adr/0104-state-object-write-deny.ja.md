@@ -79,12 +79,13 @@ repository-wide/ADR-0202 (internal-topology-as-implementation-detail) 決定7 �
   - 条件キー `s3:x-amz-server-side-encryption-aws-kms-key-id` の値が、ARN 以外で鍵を名指した要求でどう表れるか
   - multipart の部分の upload と完了の要求で、S3 が暗号化の条件キーを埋めるか、埋めるならどの形か。鍵 ID の形で埋めるなら、state が multipart で書かれる大きさになったとき決定5 が書き込みを拒む
   - 方式の header が `aws:kms` で鍵 ID の header が無い要求を、S3 が `aws/s3` と既定の暗号化の鍵のどちらで暗号化するか（S3 User Guide の記述が食い違う）
-  - 段4 の実行者の例外が段5 の最初の変更で外れること。Policy Test は env の root を入力にしないので、見るのは `docs/setup/bootstrap.md` 段5 の成功条件だけである
+  - 段4 の実行者の例外が段5 の最初の変更で外れること。`PLAN-SBW-13` は、宣言と違う例外と、例外を宣言している間の Bucket Policy の変更を拒むが、除去より前に入り、Bucket Policy を変えない変更は通る。時期を見るのは `docs/setup/bootstrap.md` 段5 の成功条件だけである
+  - 例外が Terraform の外で戻らないこと。Bucket Policy を書ける主体が AWS の API で例外を戻し、その後に宣言も戻すと、plan に変更が無く、`PLAN-SBW-13` は通る
 
 ## 検証方法
 
 - Unit Test: `modules/s3/tests/policy.tftest.hcl` が文書の完全一致を、`tests/writers.tftest.hcl` が入力の検査を見る
-- Policy Test: `plan.state_backend_write_deny`（`PLAN-SBW-00`〜`12`。08 は TLS の拒否が在ること、09 は Deny でない文が無いこと、10 は CI の role の IAM と Key Policy が state の object を同じ範囲に限ること、11 は creating をその instance の state の鍵を作る間だけ宣言すること、12 は出力の2つの Bucket の書き込みの拒否の例外が書き手の role と一致すること。root ごとの `state_backend.instances` に宣言した instance ごとに見る）と、`plan.resource_policy_exclusive`（`PLAN-RPE-00`〜`03`。00 は宣言した resource と policy が入力に在ること、03 は出力の2つの Bucket の Bucket Policy の文の数が宣言と一致すること。03 は state Bucket の Bucket Policy を対象にしない。宣言した Bucket Policy が state Bucket を指し、state Bucket を指す（または指す先が plan で決まらない）`aws_s3_bucket_policy` が宣言した1つだけであること。Bucket Policy は Bucket に1つで、宣言の外の resource が同じ Bucket を指すと置き換えるので、`plan.state_backend_write_deny` が読まない文書が実体になりうる）
+- Policy Test: `plan.state_backend_write_deny`（`PLAN-SBW-00`〜`13`。08 は TLS の拒否が在ること、09 は Deny でない文が無いこと、10 は CI の role の IAM と Key Policy が state の object を同じ範囲に限ること、11 は creating をその instance の state の鍵を作る間だけ宣言すること、12 は出力の2つの Bucket の書き込みの拒否の例外が書き手の role と一致すること、13 は管理アカウントの identity root の plan で、決定7 の例外が、宣言の `bootstrap_executor_user_name` が null なら無いこと、そうでなければその user 1人だけが決定7 の形で在り、Bucket Policy に変更が無いこと。root ごとの `state_backend.instances` に宣言した instance ごとに見る）と、`plan.resource_policy_exclusive`（`PLAN-RPE-00`〜`03`。00 は宣言した resource と policy が入力に在ること、03 は出力の2つの Bucket の Bucket Policy の文の数が宣言と一致すること。03 は state Bucket の Bucket Policy を対象にしない。宣言した Bucket Policy が state Bucket を指し、state Bucket を指す（または指す先が plan で決まらない）`aws_s3_bucket_policy` が宣言した1つだけであること。Bucket Policy は Bucket に1つで、宣言の外の resource が同じ Bucket を指すと置き換えるので、`plan.state_backend_write_deny` が読まない文書が実体になりうる）
 - Contract Test: `ci_role_arns` の apply・apply_identity・unlock_identity・unlock と `bootstrap_executor_user_name` が `modules/s3` の例外へ届くこと
 - 手順: 段5 の成功条件の、例外に無い主体の、存在しない key への `delete-object` が `AccessDenied` を返すこと（`docs/setup/bootstrap.md`）
 
@@ -92,7 +93,7 @@ repository-wide/ADR-0202 (internal-topology-as-implementation-detail) 決定7 �
 
 - `ci_role_arns` が `apply` を要る（公開契約の破壊的変更）
 - 段5 の後、残った lock file を消せるのは lock の解除の role（CI の経路）だけになる
-- 新しいアカウントの bootstrap は、段3 で `bootstrap_executor_user_name` を入れ、段5 の最初の変更で外す
+- 新しいアカウントの bootstrap は、段3 で `bootstrap_executor_user_name` を入れ、段5 の最初の変更で外す。管理アカウントでは、Policy Test の宣言の同じ名前も、同じ変更で入れて外す
 
 ## 見直し条件
 

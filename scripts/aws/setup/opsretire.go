@@ -9,6 +9,7 @@ import (
 
 const (
 	kmsNotFound       = "(NotFoundException)"
+	topicNotFound     = "(NotFound)"
 	schedulerNotFound = "(ResourceNotFoundException)"
 )
 
@@ -89,8 +90,8 @@ func retireOpsUsEast1All(o options, c *client, t *terminal) error {
 // retireOpsUsEast1 は、旧い address（module.us_east_1_topic）の撤去で CI の apply が state から外した us-east-1 の Topic・鍵・alias
 // の残りを読んで出す。書かない。Topic か alias が残っていれば errPrecondition で、所有者が扱う。
 //
-// 前提: env の root が us-east-1 の Topic を置かない。資格情報がそのアカウントの break-glass の role のセッションで、provider の
-// region の Topic が在る（別のアカウントを見ていない）。CI の apply が済んでいる（同じ apply が消す心拍の us-east-1 の schedule
+// 前提: env の root が us-east-1 の Topic を置かない。資格情報が、共有の一覧でその env に解けるアカウントの、break-glass の role の
+// セッションである。provider の region の Topic が在る。CI の apply が済んでいる（同じ apply が消す心拍の us-east-1 の schedule
 // group が無く、Chatbot の構成が us-east-1 の Topic を購読していない）。
 func retireOpsUsEast1(o options, c *client, t *terminal) error {
 	shape, err := readOpsShape(o)
@@ -181,6 +182,28 @@ func presence(found bool) string {
 	return "無い"
 }
 
+// hasOpsTopic は、caller のアカウントに、-env の ops-notification の Topic（provider の region）が在るか。
+func hasOpsTopic(o options, c *client, caller auditCaller, shape opsShape) (bool, error) {
+	arn := "arn:" + caller.partition + ":sns:" + o.region + ":" + caller.account + ":" + shape.topics[0].name
+
+	var resp struct {
+		Attributes struct {
+			TopicArn string `json:"TopicArn"`
+		} `json:"Attributes"`
+	}
+
+	found, err := c.readOptional(topicNotFound, &resp, "sns", "get-topic-attributes", "--topic-arn", arn)
+	if err != nil {
+		return false, quietAWS("sns get-topic-attributes", err)
+	}
+
+	if found && resp.Attributes.TopicArn != arn {
+		return false, xerrors.Wrap(errAWSResponse, "sns get-topic-attributes: TopicArn が、求めた Topic のものではありません")
+	}
+
+	return found, nil
+}
+
 // requireBreakGlass は、資格情報がそのアカウントの <project>-break-glass の role のセッションであることを求める。
 func requireBreakGlass(o options, c *client, caller auditCaller) error {
 	var who struct {
@@ -193,26 +216,6 @@ func requireBreakGlass(o options, c *client, caller auditCaller) error {
 
 	if !strings.HasPrefix(who.Arn, "arn:"+caller.partition+":sts::"+caller.account+":assumed-role/"+o.project+"-break-glass/") {
 		return xerrors.Wrapf(errPrecondition, "資格情報が env %s のアカウントの %s-break-glass の role のセッションではありません", o.env, o.project)
-	}
-
-	return nil
-}
-
-// requireEnvAccount は、資格情報のアカウントが、組織の管理アカウントが共有するメンバーアカウントの ID の parameter で env に
-// 当たるアカウントであることを求める（同じ組織の別の env の profile を渡す誤りを止める）。
-func requireEnvAccount(o options, c *client, caller auditCaller) error {
-	org, err := readOrgIdentity(c)
-	if err != nil {
-		return err
-	}
-
-	ids, err := readAccountIDs(c, caller.partition, o.project, org.management)
-	if err != nil {
-		return err
-	}
-
-	if ids[o.env] != caller.account {
-		return xerrors.Wrapf(errPrecondition, "資格情報のアカウントが、組織の env %s のアカウントではありません", o.env)
 	}
 
 	return nil

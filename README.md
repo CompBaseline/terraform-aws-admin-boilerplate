@@ -91,15 +91,27 @@ differences between execution environments are expressed only by the launch pref
 
 ## Deriving from this repository
 
+<!-- remover:begin -->
+Remove the samples first. What they are is described later in this section. While samples remain, `make setup-starting-tree` stops without changing the tree.
+
 ```sh
-make setup-repo    # タグ・ブランチ・ラベル・ルールセット・environment・Private Vulnerability Reporting を初期化する
+make setup-remove-samples   # サンプルを取り除く。確かめて commit してから次へ
 ```
 
-**A new AWS organization cannot be brought up today by following the runbooks.** [`docs/setup/admin.md`](docs/setup/admin.md)
-lists where the work stops. The list comes from reading the code and the declarations, and has not been tried in a real
-organization.
+<!-- remover:end -->
+```sh
+make setup-starting-tree    # 管理アカウントだけの開始の木を作る。確かめて commit してから次へ
+make setup-repo             # ブランチ・environment・ルールセット・ラベル・タグ・Private Vulnerability Reporting を初期化する
+```
 
-**It includes irreversible operations** (bulk tag deletion, moving the default branch). Before running it, read what
+**Nobody has brought up a real AWS organization with these runbooks.** They cover the work from the management account to the member accounts.
+Section 2 of [`docs/setup/account.md`](docs/setup/account.md) says what CI checks and what it does not see, and lists with section 2 of
+[`docs/setup/admin.md`](docs/setup/admin.md) what is not confirmed. If a step does not reach its completion condition, do not go on.
+
+`make setup-repo` initializes the repository once. To apply a changed declaration to an initialized repository, use `make setup-environments-apply` and
+`make setup-branch-protection-apply`. [`docs/setup/bootstrap.md`](docs/setup/bootstrap.md#prepare-the-repository) owns the whole order.
+
+**`make setup-repo` includes irreversible operations** (bulk tag deletion, moving the default branch). Before running it, read what
 [`scripts/repo/repo-setup/`](scripts/repo/repo-setup/) does.
 
 <!-- remover:begin -->

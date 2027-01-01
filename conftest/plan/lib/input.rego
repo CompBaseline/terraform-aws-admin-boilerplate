@@ -67,7 +67,14 @@ inline_writes contains {"path": c.path, "address": c.rc.address, "arg": arg} if 
 	some c in lib.changes
 	some arg, empty in lib.inline_arguments[c.rc.type]
 	not lib.owned_document(c.rc.type, arg, c.rc.address)
+	not created_service_access(c, arg)
 	inline_written(c.rc.change, arg, empty)
+}
+
+created_service_access(c, arg) if {
+	some f in input
+	f.path == c.path
+	lib.created_service_access(f, c.rc, arg)
 }
 
 well_formed_owned_modules(x) if {

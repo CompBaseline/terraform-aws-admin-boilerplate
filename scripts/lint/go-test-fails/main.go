@@ -36,7 +36,7 @@ var (
 	// ghPrefix は `gh run view --log` の行の接頭辞です。時刻の手前の [^0-9]* は BOM を吸います。
 	ghPrefix = regexp.MustCompile(`^[^\t]*\t[^\t]*\t[^0-9]*[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z `)
 	passed   = regexp.MustCompile(`^(ok|\?)[[:space:]]`)
-	coverage = regexp.MustCompile(`coverage: [0-9.]+% of statements`)
+	coverage = regexp.MustCompile(`^(?:\t[^\t[:space:]]+\t\t)?coverage: [0-9]+(?:\.[0-9]+)?% of statements[ \t]*$`)
 )
 
 func main() {

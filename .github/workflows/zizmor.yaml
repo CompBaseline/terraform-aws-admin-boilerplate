@@ -11,15 +11,16 @@ on:
       - 'release/**'
       - 'hotfix/**'
     paths:
-      - '.github/workflows'
-      - '.github/workflows/**'
+      - '.github/workflows/**/*.yaml'
       - '.github/actions'
       - '.github/actions/**'
       - '.github/zizmor.yml'
       - '.github/settings/checks.json'
       - 'Makefile'
-      - '.makefiles'
-      - '.makefiles/**'
+      - '.makefiles/runner.mk'
+      - '.makefiles/github/operation/release-tag.mk'
+      - '.makefiles/terraform/gates.mk'
+      - '.makefiles/security/zizmor.mk'
       - 'mise.toml'
       - 'mise.lock'
       - 'scripts/go.mod'
@@ -48,7 +49,9 @@ jobs:
     permissions:
       contents: read
       security-events: write # github-code-security:line
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       comment-status: ${{ steps.zizmor.outputs.status }}
       comment-title: ${{ steps.zizmor.outputs.title }}
       comment-artifact: ${{ steps.report.outputs.artifact-id }}
@@ -227,9 +230,21 @@ jobs:
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && steps.zizmor.outputs.status != 'success'
         run: exit 1
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- zizmor-result -->
+          statuses: |
+            ${{ steps.zizmor.outputs.status }}
+          body-files: |
+            zizmor.log
+
   comment:
     needs: [zizmor]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && (needs.zizmor.result != 'success' || needs.zizmor.outputs.comment-quiet != 'true' || needs.zizmor.outputs.comment-status != 'success' || needs.zizmor.outputs.comment-artifact == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true

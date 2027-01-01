@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/bootstrapclose"
 	"scripts/lib/checksdecl"
 	"scripts/lib/cooldown"
 	"scripts/lib/ghactions"
@@ -51,7 +52,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: x-apply-identity
     steps:
-      - run: make ci-apply
+      - run: make ci-apply-x-identity
 `
 	identityRootFixture = `module "deployment_identity" {
   source = "../../../usecases/deployment-identity"
@@ -63,6 +64,16 @@ jobs:
 // editorconfig-checker-enable
 
 // writeRepo は、release.json だけを差し替えられる宣言の一式を建てます。
+// writeRootDecl は、管理アカウントの env が management で、pending の env の立ち上げが終わっていない root の宣言を書きます。
+func writeRootDecl(t *testing.T, root, management string, pending ...string) {
+	t.Helper()
+	decl := map[string]any{"management_env": management, "usecases": map[string]string{"state-backend": "bootstrap"}}
+	if len(pending) > 0 {
+		decl["pending_envs"] = pending
+	}
+	writeFile(t, root, bootstrapclose.DeclFile, mustJSON(t, map[string]any{"root_decl": decl}))
+}
+
 func writeRepo(t *testing.T, release string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -75,6 +86,7 @@ func writeRepo(t *testing.T, release string) string {
 	writeFile(t, root, vulnerabilityReportingFile, `{"enabled": true}`)
 	writeFile(t, root, dependabotFile, dependabotFixture)
 	writeFile(t, root, labelsFile, labelsFixture)
+	writeRootDecl(t, root, "x")
 	writeFile(t, root, "env/x/identity/main.tf", identityRootFixture)
 	writeFile(t, root, ".github/workflows/apply.yaml", applyWorkflowFixture)
 	writeFile(t, root, ".github/workflows/lint.yaml", "on:\n  push:\n    branches: # branch-set: deploy\n      - 'main'\n  pull_request:\nconcurrency:\n  group: ${{ github.ref }}\njobs:\n  a:\n    steps: []\n")
@@ -246,6 +258,78 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "✅")
 		assert.Empty(t, f.writes())
 	})
+	t.Run("deploy-branch-created は -env と -repo を受け付け、作成の確かめまで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		f, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"deploy-branch-created", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "作られたまま")
+		assert.Empty(t, f.writes())
+	})
+	t.Run("deploy-branch-runs は -env と -repo を受け付け、run の分類まで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		f, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"deploy-branch-runs", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "それ以外 0 件")
+		assert.Empty(t, f.writes())
+	})
+	t.Run("deploy-branch-runs は、手元で apply の workflow を改名しても、作成した commit の木の名前で run を数える", func(t *testing.T) {
+		t.Parallel()
+		r := newCreatedRepo(t)
+		require.NoError(t, os.Rename(filepath.Join(r.root, applyFile), filepath.Join(r.root, ".github/workflows/renamed.yaml")))
+		_, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"deploy-branch-runs", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "✅")
+	})
+	t.Run("bringing-up-removable は -env・-stage・-repo を受け付け、確かめを終えるまで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newStandup(t)
+		r.created(t)
+		f, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.ErrorIs(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=before"}, fixedWD(r.root), c, &out), errNotRemovable)
+		assert.Contains(t, out.String(), "両方の root が成功したものがありません")
+		assert.Empty(t, f.writes())
+	})
+	for _, stage := range []string{stageBefore, stageApply} {
+		t.Run("bringing-up-removable の段 "+stage+" は、昇格の commit の木で改名した workflow と job の成功を証拠にする", func(t *testing.T) {
+			t.Parallel()
+			r := newRemovable(t, stage)
+			const renamed = ".github/workflows/renamed.yaml"
+			require.NoError(t, os.Remove(filepath.Join(r.root, applyFile)))
+			writeFile(t, r.root, renamed, mustReplace(t, standupWorkflow, "  apply-workload:\n", "  apply-workload:\n    name: 当てる\n"))
+			r.promote(t, commitTree(t, r.root))
+			r.runs[1].Path = renamed
+			r.sync(t)
+			r.routes[jobsPath(2, 1)] = ok(mustReplace(t, r.routes[jobsPath(2, 1)].body, removableWorkload, "当てる"))
+			_, c := newFakeGitHub(t, r.routes)
+			var out bytes.Buffer
+			require.NoError(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=" + stage}, fixedWD(r.root), c, &out))
+			assert.Contains(t, out.String(), "✅ repo-settings: 段 "+stage)
+		})
+	}
+	for _, tc := range []struct{ file, state, body string }{
+		{branchesFile, "無ければ", ""},
+		{branchesFile, "壊れていれば", "{"},
+		{environmentsFile, "無ければ", ""},
+		{environmentsFile, "壊れていれば", "{"},
+	} {
+		t.Run("bringing-up-removable は、"+tc.file+" が"+tc.state+"、GitHub に問わずに失敗する", func(t *testing.T) {
+			t.Parallel()
+			r := newRemovable(t, stageBefore)
+			require.NoError(t, os.Remove(filepath.Join(r.root, tc.file)))
+			if tc.body != "" {
+				writeFile(t, r.root, tc.file, tc.body)
+			}
+			f, c := newFakeGitHub(t, r.routes)
+			require.Error(t, run([]string{"bringing-up-removable", "-repo=o/r", "-env=x", "-stage=before"}, fixedWD(r.root), c, &bytes.Buffer{}))
+			assert.Zero(t, requestCount(f))
+		})
+	}
 	t.Run("enable-workflows は -repo が無ければ errNoRepo", func(t *testing.T) {
 		t.Parallel()
 		require.ErrorIs(t, run([]string{"enable-workflows"}, fixedWD(t.TempDir()), githubClient{token: "t"}, &bytes.Buffer{}), errNoRepo)
@@ -256,16 +340,19 @@ func Test_run(t *testing.T) {
 	})
 	t.Run("create-deploy-branch は -env と -repo を受け付け、作成まで届く", func(t *testing.T) {
 		t.Parallel()
-		root := t.TempDir()
-		writeFile(t, root, branchesFile, sourceBranches)
-		f, c := newFakeGitHub(t, map[string]fakeResponse{
-			"GET /repos/o/r":                    ok(`{"default_branch": "main"}`),
-			"GET /repos/o/r/git/ref/heads/main": ok(`{"object": {"sha": "` + strings.Repeat("a", 40) + `"}}`),
-			"POST /repos/o/r/git/refs":          {status: http.StatusCreated, body: `{}`},
-		})
-		require.NoError(t, run([]string{"create-deploy-branch", "-repo=o/r", "-env=admin"}, fixedWD(root), c, &bytes.Buffer{}))
+		r := newStandup(t)
+		f, c := newFakeGitHub(t, r.routes)
+		require.NoError(t, run([]string{"create-deploy-branch", "-repo=o/r", "-env=x"}, fixedWD(r.root), c, &bytes.Buffer{}))
 		require.Len(t, f.writes(), 1)
-		assert.Contains(t, f.writes()[0].body, `"refs/heads/admin"`)
+		assert.Contains(t, f.writes()[0].body, `"refs/heads/main"`)
+	})
+	t.Run("bringing-up-approvers は -repo を受け付け、承認者の確かめまで届く", func(t *testing.T) {
+		t.Parallel()
+		r := newStandup(t)
+		_, c := newFakeGitHub(t, r.routes)
+		var out bytes.Buffer
+		require.NoError(t, run([]string{"bringing-up-approvers", "-repo=o/r"}, fixedWD(r.root), c, &out))
+		assert.Contains(t, out.String(), "立ち上げ中の env x")
 	})
 	t.Run("delete-labels は -repo を受け付け、削除まで届く", func(t *testing.T) {
 		t.Parallel()
@@ -355,13 +442,13 @@ func Test_run(t *testing.T) {
 		_, c := newFakeGitHub(t, reporterRoutes(t, r, expectedRuns, expectedSuites))
 		var out bytes.Buffer
 		require.NoError(t, run([]string{"merged-reporters", "-repo=o/r", "-pr", "7", "-head", r.head}, fixedWD(r.dir), c, &out))
-		assert.Contains(t, out.String(), "required の名前の check 3 件")
+		assert.Contains(t, out.String(), "required の名前の check 4 件")
 		require.ErrorIs(t, run([]string{"merge-source", "-repo=o/r", "-pr", "7", "-head", r.head}, fixedWD(r.dir), c, &bytes.Buffer{}), errPromotionPR,
 			"merge 済みの Pull Request を merge-source は受け付けない")
 	})
 	t.Run("usage はすべてのサブコマンドを名指す", func(t *testing.T) {
 		t.Parallel()
-		for _, sub := range []string{"apply", "check", "drift", "sync", "source", "merge-source", "merged-reporters", "deploy-branch", "delete-labels", "create-labels", "enable-workflows", "create-deploy-branch", "deploy-branch-exists", "delete-ruleset"} {
+		for _, sub := range []string{"apply", "check", "drift", "sync", "source", "merge-source", "merged-reporters", "deploy-branch", "delete-labels", "create-labels", "enable-workflows", "create-deploy-branch", "deploy-branch-exists", "deploy-branch-created", "deploy-branch-runs", "bringing-up-approvers", "bringing-up-removable", "delete-ruleset"} {
 			assert.Contains(t, errUsage.Error(), sub)
 		}
 	})
@@ -413,6 +500,7 @@ func Test_run(t *testing.T) {
 		writeFile(t, root, checksdecl.File, strings.Replace(checksFixture,
 			`"name": "repo-settings-check", "workflow": "lint.yaml", "paths": []`,
 			`"name": "repo-settings-check", "workflow": "lint.yaml", "paths": [".github/settings/**"]`, 1))
+		writeFile(t, root, "scripts/repo/repo-settings/main.go", "package main\n")
 		err := run([]string{"check"}, fixedWD(root), githubClient{}, &bytes.Buffer{})
 		require.ErrorIs(t, err, checksdecl.ErrCoverage)
 		assert.Contains(t, err.Error(), dependabotFile)
@@ -896,13 +984,11 @@ func Test_applyOrCheck(t *testing.T) {
 		assert.Equal(t, edited, string(got))
 	})
 
-	t.Run("checks.json の plan の context が変われば、check はその env の ruleset のずれを報せる", func(t *testing.T) {
+	t.Run("checks.json の plan の context が root の名前から外れれば、宣言を書き換えずに失敗する", func(t *testing.T) {
 		t.Parallel()
 		root := writeRepo(t, releaseFixture)
 		writeFile(t, root, checksdecl.File, strings.Replace(checksFixture, `"plan-x-workload"`, `"plan-x-other"`, 1))
-		err := applyOrCheck(root, true, &bytes.Buffer{})
-		require.ErrorIs(t, err, errRulesetDrift)
-		require.ErrorContains(t, err, mainFile)
+		require.ErrorIs(t, applyOrCheck(root, false, &bytes.Buffer{}), errPlanRow)
 		got, err := os.ReadFile(filepath.Join(root, mainFile))
 		require.NoError(t, err)
 		assert.Equal(t, mainFixture, string(got))

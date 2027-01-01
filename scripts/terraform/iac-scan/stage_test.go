@@ -240,6 +240,33 @@ func Test_stageTerraform(t *testing.T) {
 		assert.Equal(t, "resource \"x\" \"y\" {}\n", string(got))
 	})
 
+	t.Run("md だけを飛ばし、ほかの拡張子と、md で終わらない名前は写す", func(t *testing.T) {
+		t.Parallel()
+		base := tree(t, map[string]string{
+			"env/a/README.md": "", "env/a/docs/x.y.md": "", "env/a/main.tf": "", "env/a/x.tftest.hcl": "", "env/a/t.json.tftpl": "",
+			"env/a/x.json": "", "env/a/README.md.tf": "", "env/a/md": "", "env/a/OTHER.MD": "",
+		})
+		dst := t.TempDir()
+		staged, err := stageTerraform(base, []string{"env"}, dst)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{"env/a/main.tf", "env/a/x.tftest.hcl", "env/a/t.json.tftpl", "env/a/x.json", "env/a/README.md.tf", "env/a/md", "env/a/OTHER.MD"}, staged)
+		assert.NoFileExists(t, filepath.Join(dst, "env", "a", "README.md"))
+	})
+
+	t.Run("symlink の md は、飛ばさずに落とす", func(t *testing.T) {
+		t.Parallel()
+		base := tree(t, map[string]string{"env/a/main.tf": ""})
+		require.NoError(t, os.Symlink("main.tf", filepath.Join(base, "env", "a", "x.md")))
+		_, err := stageTerraform(base, []string{"env"}, t.TempDir())
+		require.ErrorIs(t, err, errInput)
+	})
+
+	t.Run("md しか無い root は errNoTargets", func(t *testing.T) {
+		t.Parallel()
+		_, err := stageTerraform(tree(t, map[string]string{"env/README.md": ""}), []string{"env"}, t.TempDir())
+		require.ErrorIs(t, err, errNoTargets)
+	})
+
 	t.Run("名前が .terraform のファイルも飛ばす", func(t *testing.T) {
 		t.Parallel()
 		base := tree(t, map[string]string{"env/a/main.tf": "", "env/a/.terraform": ""})

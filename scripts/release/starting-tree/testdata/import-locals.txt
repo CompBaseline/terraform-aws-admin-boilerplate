@@ -1,0 +1,10 @@
+locals {
+  accounts = merge(jsondecode(data.aws_ssm_parameter.account_ids.insecure_value), { admin = data.aws_organizations_organization.this.master_account_id })
+  alarms   = length(toset([for e, id in local.accounts : id if !contains([], e)])) > 0
+  repos    = []
+  registry = length(local.repos) > 0
+  roles    = { plan = "p", apply = "a" }
+  output   = replace(module.state_backend.name, "-tfplan-", "-tfapply-")
+  slr      = data.aws_partition.current.partition == "aws" ? { "${data.aws_caller_identity.current.account_id}:chatbot" = 0 } : {}
+  looped   = local.looped
+}

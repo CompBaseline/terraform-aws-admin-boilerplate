@@ -24,7 +24,11 @@ No consumer (such as a use case that places ECS) uses this use case's outputs ye
     - In the plan of an env that calls this use case, a Policy Test (`PLAN-PAA-06`) checks that the ingress rules are only 443/tcp from references to the declared consumers' Security Groups, and that the pairs of protected Security Group and source exactly match the declared set of consumers
     - The first consumer's module can use `ingress_from` and the two outputs without changing their shapes
 
-7. Judge the conditions of decision 6 at the earlier of two points: the change that adds the first consumer use case, and the cut of the v1.0.0 release. If they cannot be met, fix the public contract or delete this use case. If it continues after a fix, append the next judgment point to this decision. Do not continue as experimental without a judgment point. Both promotion and deletion pass human judgment.
+7. Judge the conditions of decision 6 at the judgment point below. If they cannot be met there, fix the public contract or delete this use case. If it continues after a fix, write the next judgment point in this decision. Do not continue as experimental without a judgment point. Promotion, continuation and deletion all pass human judgment.
+
+    - Judgment at v1.0.0 of the management-side repository: the conditions are not met, because no env calls this use case and it has no consumer. It continues as experimental without a change to the public contract, because no consumer exists to show what to fix. Continuing without a fix is allowed only for this judgment.
+    - Next judgment point: the change that adds the first consumer use case. If the repository that holds the judgment cuts its next major version before that change, the judgment point is that cut.
+    - Repository that holds the judgment: the management-side repository, until its v1.0.0 tree is copied to the service platform repository. After the copy, it is the service platform repository, and its next major version is its v1.0.0. After the copy, the management-side repository does not judge, adds no env call and no consumer, and removes this use case no later than the cut of its next major version.
 
 ## Alternatives considered
 
@@ -55,6 +59,7 @@ A contract with no consumer would become subject to the backward-compatibility g
 - A Policy (`PLAN-PAA-04`) checks in the reference plan that no resource of a type outside the declaration exists under this use case.
 - Experimental removes only the backward-compatibility guarantee of the public contract. It does not remove typed inputs, least privilege, Static Analysis, Contract Test, Policy Test or Unit Test (repository-wide/ADR-0102 decisions 20 and 21).
 - Not guaranteed: that a capability's operations from an allowed Security Group actually succeed through the endpoint, and that a Security Group that is not allowed actually cannot reach it (reachability in the live environment; repository-wide/ADR-0401 (testing-policy) decisions 5 and 12). `PLAN-PAA-06` checks the shape and pairs of the rules, but none of the plan, the promotion apply or drift checks that the rules work as intended on the AWS side
+- Not guaranteed: that a passed judgment point of decision 7 is found by machine. No check reads it. A person looks at it when cutting a major version.
 
 ## Verification
 

@@ -182,12 +182,14 @@ run "admin_break_glass_arns" {
   }
 }
 
+# local.identity_center_enabled が false の間は、組織の Identity Center のインスタンスも、それを読む権限も無い（docs/setup/bootstrap.md 段2）。
+# 割当と所有の tag は local と名前から決まるので、どちらの値でも同じに見る。
 run "admin_identity_center" {
   command = plan
 
   assert {
-    condition     = local.identity_center_enabled && module.organization_baseline.identity_center_instance_arn == "arn:aws:sso:::instance/ssoins-0000000000000000"
-    error_message = "管理アカウントの identity root が、Identity Center の permission set と割当を組んでいません。"
+    condition     = module.organization_baseline.identity_center_instance_arn == (local.identity_center_enabled ? "arn:aws:sso:::instance/ssoins-0000000000000000" : null)
+    error_message = "管理アカウントの identity root の Identity Center のインスタンスが、local.identity_center_enabled と合っていません（true なら permission set と割当を組み、false なら null）。"
   }
 
   assert {
@@ -217,14 +219,14 @@ run "admin_identity_center" {
 
   # organization-baseline のインスタンスと、割当を置くメンバーアカウントだけが、deployment-identity の Identity Center の権限へ届くこと。
   assert {
-    condition = one([for s in jsondecode(module.deployment_identity.identity_center_read_policy).Statement : s.Resource if s.Sid == "ReadIdentityCenterInstance"]) == "arn:aws:sso:::instance/ssoins-0000000000000000" && one([for s in jsondecode(module.deployment_identity.identity_center_read_policy).Statement : s.Resource if s.Sid == "ReadIdentityCenterPermissionSets"]) == "arn:aws:sso:::permissionSet/ssoins-0000000000000000/*" && one([for s in jsondecode(module.deployment_identity.identity_center_read_policy).Statement : s.Resource if s.Sid == "ReadIdentityCenterAssignments"]) == [
+    condition = !local.identity_center_enabled ? module.deployment_identity.identity_center_read_policy == null : one([for s in jsondecode(module.deployment_identity.identity_center_read_policy).Statement : s.Resource if s.Sid == "ReadIdentityCenterInstance"]) == "arn:aws:sso:::instance/ssoins-0000000000000000" && one([for s in jsondecode(module.deployment_identity.identity_center_read_policy).Statement : s.Resource if s.Sid == "ReadIdentityCenterPermissionSets"]) == "arn:aws:sso:::permissionSet/ssoins-0000000000000000/*" && one([for s in jsondecode(module.deployment_identity.identity_center_read_policy).Statement : s.Resource if s.Sid == "ReadIdentityCenterAssignments"]) == [
       "arn:aws:sso:::account/123456789012",
       "arn:aws:sso:::account/111111111111",
       "arn:aws:sso:::account/222222222222",
       "arn:aws:sso:::account/333333333333",
       "arn:aws:sso:::account/444444444444",
     ]
-    error_message = "organization-baseline の Identity Center のインスタンスとメンバーアカウントが、deployment-identity の Identity Center の権限の Resource へ渡っていません。"
+    error_message = "organization-baseline の Identity Center のインスタンスとメンバーアカウントが、deployment-identity の Identity Center の権限の Resource へ渡っていません（local.identity_center_enabled が false なら、権限が null ではありません）。"
   }
 
   # permission set の provider の別名の既定の tag は、deployment-identity が払い出す所有の tag である（deployment-identity/ADR-0201 決定3）。
@@ -359,6 +361,7 @@ run "ops_roles" {
     error_message = "ops-migrate の role の ARN が、tabp-admin-ci-ops-{plan,apply,verify} になっていません。"
   }
 }
+# sample:begin
 
 # 退役中の旧の出力の鍵の ARN は、state の鍵の ARN の頭に literal の鍵 ID を継いで組む（deployment-identity/ADR-0201 決定4）。
 run "retiring_output_key_arn" {
@@ -375,3 +378,4 @@ run "retiring_output_key_arn" {
     error_message = "退役中の旧の出力の鍵の ARN が、state の鍵と同じ partition・リージョン・アカウントの、literal の鍵 ID の ARN になっていません。"
   }
 }
+# sample:end

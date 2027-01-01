@@ -253,6 +253,18 @@ func Test_countLines(t *testing.T) {
 		assert.Equal(t, 2, got)
 	})
 
+	t.Run("先頭のブロックコメントを飛ばして宣言を数える", func(t *testing.T) {
+		t.Parallel()
+		src := "/* note */ output \"x\" {}\n/* note\nignored {}\n */ /* next note */ module \"a\" {}\nlocals {\n  /* note */ nested {}\n}\n"
+		p := filepath.Join(writeTree(t, map[string]string{"a.tf": src}), "a.tf")
+		got, err := countLines(p, blockLine)
+		require.NoError(t, err)
+		assert.Equal(t, 3, got)
+		modules, err := countLines(p, moduleLine)
+		require.NoError(t, err)
+		assert.Equal(t, 1, modules)
+	})
+
 	t.Run("読めなければ errWalk", func(t *testing.T) {
 		t.Parallel()
 		_, err := countLines(filepath.Join(t.TempDir(), "missing.tf"), regexp.MustCompile(`x`))

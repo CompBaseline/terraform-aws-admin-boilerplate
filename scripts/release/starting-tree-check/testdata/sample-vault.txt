@@ -1,0 +1,20 @@
+locals {
+  guardduty_finding_account_ids = []
+  audit_evidence_writers = {
+    guardduty = {
+      account_id = local.account_ids["security"]
+      detectors = {
+        "us-east-1" = "0123456789abcdef0123456789abcdef"
+      }
+    }
+  }
+}
+
+module "audit_evidence" {
+  source                  = "../../usecases/audit-evidence"
+  audit_reader_account_id = local.account_ids["security"]
+}
+
+module "ops_ledger" {
+  source = "../../usecases/ops-ledger"
+}

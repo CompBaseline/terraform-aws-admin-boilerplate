@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -92,6 +94,8 @@ type world struct {
 	onJobs   func(w *world)
 	// rowHead は、n 回目の run の一覧の行の head_sha を差し替える（問いと合わない応答を作る）。
 	rowHead map[int]string
+	// rowEvent は、n 回目の run の一覧の行の event を差し替える。
+	rowEvent map[int]string
 	// history は、一覧から外れた過去の attempt（"<branch>/<sha>" → run）。その attempt の job は読める。
 	history map[string][]run1
 	pull    map[string]any
@@ -220,8 +224,12 @@ func (w *world) runsOf(wf string, q url.Values) (any, error) {
 	if h, ok := w.rowHead[w.runReads]; ok {
 		rowSHA = h
 	}
+	event := "push"
+	if e, ok := w.rowEvent[w.runReads]; ok {
+		event = e
+	}
 	for _, r := range w.applies[branch+"/"+sha] {
-		rows = append(rows, map[string]any{"id": r.id, "run_attempt": r.attempt, "head_sha": rowSHA, "head_branch": branch, "event": "push", "path": ".github/workflows/" + wf, "status": r.status})
+		rows = append(rows, map[string]any{"id": r.id, "run_attempt": r.attempt, "head_sha": rowSHA, "head_branch": branch, "event": event, "path": ".github/workflows/" + wf, "status": r.status})
 	}
 	return map[string]any{"total_count": len(rows), "workflow_runs": rows}, nil
 }
@@ -270,4 +278,19 @@ func rootJobs(env string, r run1, attempt int) []any {
 		}
 	}
 	return js
+}
+
+// askedEvents は、読んだ URL の calls のうち、起動のイベントで絞った run の問いの `<workflow> <event>` を、重複を除き並べて返します。
+func askedEvents(t *testing.T, calls []string) []string {
+	t.Helper()
+	var out []string
+	for _, c := range calls {
+		u, err := url.Parse(c)
+		require.NoError(t, err)
+		if e := u.Query().Get("event"); e != "" {
+			out = append(out, path.Base(path.Dir(u.Path))+" "+e)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

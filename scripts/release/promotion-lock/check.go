@@ -140,13 +140,13 @@ func sameAttempt(a api, r request, v verdict) error {
 // gateVerdict は、head の sha の gate の run のうち最も新しいものの最新の attempt で、受付の job が成功していれば、その attempt
 // の artifact から受付の組を読みます。
 func gateVerdict(a api, r request) (verdict, error) {
-	rs, err := ghactions.Runs(a, gateWorkflow, url.Values{"event": {"pull_request"}, "head_sha": {r.head}})
+	rs, err := ghactions.Runs(a, gateWorkflow, url.Values{"event": {gateEvent}, "head_sha": {r.head}})
 	if err != nil {
 		return verdict{}, err
 	}
 	var last *workflowRun
 	for i := range rs {
-		if rs[i].HeadSHA != r.head || rs[i].Event != "pull_request" || rs[i].RunNumber < 1 {
+		if rs[i].HeadSHA != r.head || rs[i].Event != gateEvent || rs[i].RunNumber < 1 {
 			return verdict{}, xerrors.Wrapf(errAPI, "head %s の受付の run %d の記録が問いと合いません", r.head, rs[i].ID)
 		}
 		if last == nil || rs[i].RunNumber > last.RunNumber {

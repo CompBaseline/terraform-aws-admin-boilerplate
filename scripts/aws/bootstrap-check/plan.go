@@ -44,6 +44,7 @@ var (
 	errTestFailed         = xerrors.New("terraform test が落ちました。plan を検証できません")
 	errMockNotPassed      = xerrors.New("tests/imports.tftest.hcl の run \"check_plan\" が pass で終わっていません。plan を検証できません")
 	errMockPlanCount      = xerrors.New("tests/imports.tftest.hcl の run \"check_plan\" の plan が1件ではありません。plan を検証できません")
+	errIdentityCenter     = xerrors.New("identity root の local.identity_center_enabled を true か false に読めません。plan を検証できません")
 	errMockVersion        = xerrors.New("plan の形の版が想定と違います。plan を検証できません")
 )
 
@@ -64,7 +65,7 @@ func checkPlan(o options, out io.Writer, d deps) error {
 	}
 
 	if o.mock && d.conditional != "" {
-		if expected, err = withConditional(expected, d); err != nil {
+		if expected, err = withConditional(expected, o.root, d); err != nil {
 			return err
 		}
 	}
@@ -93,19 +94,11 @@ func checkPlan(o options, out io.Writer, d deps) error {
 	return compare(out, "plan", expected, actual, o.partial)
 }
 
-// withConditional は、期待値に、条件つきの期待値のファイル（d.conditional の glob に当たるもの）の行を足す。ファイルは
-// 条件が成り立つ構成でだけ置く（無ければその条件の resource が plan に残ったとき余剰で落ちる）。ファイルをまたぐ重複は拒む。
-func withConditional(expected []string, d deps) ([]string, error) {
-	paths, err := filepath.Glob(d.conditional)
+// withConditional は、期待値に、条件つきの期待値のファイル（conditionalPaths が選ぶもの）の行を足す。ファイルをまたぐ重複は拒む。
+func withConditional(expected []string, root string, d deps) ([]string, error) {
+	paths, err := conditionalPaths(root, d)
 	if err != nil {
-		return nil, xerrors.Wrap(errExpectedUnreadable, d.conditional)
-	}
-
-	// Glob は読めないディレクトリを0件として返すので、0件なら置き場を読めることを確かめる。
-	if len(paths) == 0 {
-		if _, err := os.ReadDir(filepath.Dir(d.conditional)); err != nil {
-			return nil, xerrors.Wrapf(errExpectedUnreadable, "%s: %v", filepath.Dir(d.conditional), err)
-		}
+		return nil, err
 	}
 
 	owner := map[string]string{}
@@ -140,6 +133,42 @@ func withConditional(expected []string, d deps) ([]string, error) {
 	sort.Strings(out)
 
 	return out, nil
+}
+
+// conditionalPaths は、mock の plan に足す期待値のファイル。d.identityCenter のほかは、条件が成り立つ構成でだけ置く（無ければ、
+// その条件の resource が plan に残ったとき余剰で落ちる）。d.identityCenter はどの構成でも置き、root の
+// local.identity_center_enabled が true の間だけ足す。その間は、無ければ失敗にする。
+func conditionalPaths(root string, d deps) ([]string, error) {
+	paths, err := filepath.Glob(d.conditional)
+	if err != nil {
+		return nil, xerrors.Wrap(errExpectedUnreadable, d.conditional)
+	}
+
+	// Glob は読めないディレクトリを0件として返すので、0件なら置き場を読めることを確かめる。
+	if len(paths) == 0 {
+		if _, err := os.ReadDir(filepath.Dir(d.conditional)); err != nil {
+			return nil, xerrors.Wrapf(errExpectedUnreadable, "%s: %v", filepath.Dir(d.conditional), err)
+		}
+	}
+
+	if d.identityCenter == "" {
+		return paths, nil
+	}
+
+	enabled, err := identityCenterEnabled(root, d.listDir, d.readFile)
+	if err != nil {
+		return nil, err
+	}
+
+	if !enabled {
+		return slices.DeleteFunc(paths, func(p string) bool { return p == d.identityCenter }), nil
+	}
+
+	if !slices.Contains(paths, d.identityCenter) {
+		return nil, xerrors.Wrapf(errExpectedUnreadable, "%s が無い（%s の local.%s は true）", d.identityCenter, root, identityCenterLocal)
+	}
+
+	return paths, nil
 }
 
 func readInput(path string, d deps) ([]byte, error) {

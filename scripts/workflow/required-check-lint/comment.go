@@ -80,10 +80,9 @@ func (s checkSteps) commentPart(d wfDoc, t string) bool {
 	return false
 }
 
-// comments は、検査の workflow d の commentJob の形と、ほかの job が書き込みの権限（[writeGrantFindings]）も
-// prCommentAction の step も持たないことを検査します。
+// comments は、Pull Request へ書くのが commentJob だけで、それを飛ばす条件が書くことを落とさないことを検査します。
 func (s checkSteps) comments(d wfDoc) []lintreport.Finding {
-	findings := writeGrantFindings(d)
+	findings := append(writeGrantFindings(d), commentjob.QuietFindings(d.commentShape())...)
 	for _, j := range d.jobs {
 		if j.id == commentJob {
 			findings = append(findings, commentjob.Findings(d.commentShape(), j.commentShape())...)
@@ -104,17 +103,17 @@ func (s checkSteps) comments(d wfDoc) []lintreport.Finding {
 	return findings
 }
 
-// callGrantFindings は、reusable workflow を呼ぶ job j が、Pull Request へ書く権限を宣言の検査の workflow にだけ渡すことを検査します。
+// callGrantFindings は、reusable workflow を呼ぶ job j が、Pull Request を読み書きする権限を宣言の検査の workflow にだけ渡すことを検査します。
 func (s checkSteps) callGrantFindings(d wfDoc, j wfJob) []lintreport.Finding {
 	k, v := j.get("uses")
 	_, perms := j.get("permissions")
-	if k == nil || perms == nil || !grantsPullRequestsWrite(perms) {
+	if k == nil || perms == nil || !grantsPullRequestsWrite(perms) && !commentjob.ReadsPullRequests(perms) {
 		return nil
 	}
 	if name, ok := localWorkflow(j); ok && s.checked[name] {
 		return nil
 	}
-	return []lintreport.Finding{{File: d.file, Line: k.Line, Message: fmt.Sprintf("検査の workflow の job `%s` が、宣言の検査でない reusable workflow `%s` へ `%s: write` を渡します。渡した先の job は、だれも照らしません", j.id, yamlnode.Scalar(v), pullRequestsScope)}}
+	return []lintreport.Finding{{File: d.file, Line: k.Line, Message: fmt.Sprintf("検査の workflow の job `%s` が、宣言の検査でない reusable workflow `%s` へ `%s` の権限を渡します。渡した先の job は、だれも照らしません", j.id, yamlnode.Scalar(v), pullRequestsScope)}}
 }
 
 // writeGrantFindings は、検査の workflow d で、commentJob のほかに Pull Request へ書ける権限を持つ所が無いことを検査します。reusable

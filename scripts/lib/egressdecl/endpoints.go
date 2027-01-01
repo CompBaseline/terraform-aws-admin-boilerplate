@@ -115,6 +115,35 @@ func ModuleDirs(repo, root string) ([]string, error) {
 	return dirs, nil
 }
 
+// PlanDirs は、env の2つの root（env/<env> と env/<env>/identity）の plan が読む Terraform の置き場を、repo 直下からのスラッシュ区切りの
+// パスで重複なく返す。env/<env> と、[ModuleDirs] で辿れる usecases/<名前>・modules/<名前> である。.tf の無い root（立ち上げの途中）は
+// 辿らない。どちらの root も無ければ ErrNoTypes。
+func PlanDirs(repo, env string) ([]string, error) {
+	base := path.Join("env", env)
+	seen := map[string]bool{}
+	for _, root := range []string{base, path.Join(base, "identity")} {
+		files, err := filepath.Glob(filepath.Join(repo, filepath.FromSlash(root), "*.tf"))
+		if err != nil {
+			return nil, xerrors.Wrap(err, "glob "+root)
+		}
+		if len(files) == 0 {
+			continue
+		}
+		dirs, err := ModuleDirs(repo, root)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range dirs {
+			segs := strings.SplitN(d, "/", 3)
+			seen[path.Join(segs[:min(len(segs), 2)]...)] = true
+		}
+	}
+	if len(seen) == 0 {
+		return nil, xerrors.Wrap(ErrNoTypes, base)
+	}
+	return sortedKeys(seen), nil
+}
+
 // ReferenceDirs は、usecase の reference の root が module を辿って読むディレクトリを、repo 直下からのスラッシュ区切りの
 // パスで重複なく返す。CheckReferenceRegions と同じ root を同じ辿り方で読む。reference の root が無ければ
 // ErrNoReferenceRoots。

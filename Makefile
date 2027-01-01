@@ -10,6 +10,8 @@ include .makefiles/github/operation/release-branch.mk
 include .makefiles/github/operation/release-tag.mk
 include .makefiles/github/operation/apply-revert.mk
 include .makefiles/github/operation/pr-plan.mk
+include .makefiles/github/operation/pr-issue-link.mk
+include .makefiles/github/operation/starting-tree.mk
 include .makefiles/github/setting/github.mk
 include .makefiles/github/setting/repo-settings.mk
 include .makefiles/github/setting/label-setting.mk
@@ -58,6 +60,7 @@ include .makefiles/terraform/root.mk
 include .makefiles/terraform/moved.mk
 include .makefiles/terraform/policy-timeout.mk
 include .makefiles/terraform/policy.mk
+include .makefiles/portal.mk # sample:line
 include .makefiles/terraform/check-plan.mk
 include .makefiles/terraform/partitions-drift.mk
 include .makefiles/terraform/check-sets.mk
@@ -77,7 +80,7 @@ include .makefiles/setup/finops.mk
 include .makefiles/setup/security-tooling.mk
 include .makefiles/setup/service-handoff.mk
 override AI_QUIET_EXCLUDE += setup-%
-include .makefiles/setup/state-backend.mk
+include .makefiles/setup/state-backend.mk # sample:line
 # Docker関連
 include .makefiles/docker/lint.mk
 include .makefiles/docker/pin.mk

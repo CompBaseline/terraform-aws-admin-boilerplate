@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +14,7 @@ import (
 
 	"scripts/lib/checksdecl"
 	"scripts/lib/lintreport"
+	"scripts/lib/pendingenvs"
 	"scripts/lib/policyresult"
 	"scripts/lib/releasecheckdecl"
 )
@@ -29,10 +31,12 @@ const declJSON = `{
 	"common_checks": ["terraform-gates"],
 	"other_checks": {"go-lint": "運用機構の Go"},
 	"common_packages": ["plan.input"],
-	"usecases": {"state-backend": {"packages": ["plan.state_backend"]}},
+	"usecases": {"state-backend": {"envs": ["dev"], "packages": ["plan.state_backend"]}},
 	"excluded_usecases": {"dns-zone": "サービス側へ移す"},
 	"excluded_packages": {"plan.dns_zone": "対象外の usecase の package"}
 }`
+
+const rootDeclJSON = `{"root_decl": {"required_callers": {"finops": {"except": []}}}}`
 
 // tree は、宣言と木が合う最小のリポジトリを root に建て、over のファイルで上書き（空文字は削除）します。
 func tree(t *testing.T, over map[string]string) string {
@@ -42,6 +46,7 @@ func tree(t *testing.T, over map[string]string) string {
 		".github/settings/release-checks.json": declJSON,
 		".github/settings/checks.json":         checksJSON,
 		"usecases/state-backend/main.tf":       "",
+		"conftest/hcl/root/decl.json":          rootDeclJSON,
 		"usecases/dns-zone/main.tf":            "",
 		"conftest/plan/input.rego":             "package plan.input\n\ndeny contains msg if {\n\tmsg := \"x\"\n}\n",
 		"conftest/plan/state_backend.rego":     "package plan.state_backend\n\ndeny contains msg if {\n\tmsg := \"x\"\n}\n",
@@ -76,6 +81,28 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "usecase 2 件（対象 1・対象外 1）、検査 2 件、package 3 件")
 	})
 
+	twoEnvs := strings.Replace(declJSON, `"envs": ["dev"]`, `"envs": ["dev", "stg"]`, 1)
+	pendingStg := `{"root_decl": {"pending_envs": ["stg"]}}`
+
+	t.Run("root の無い env の呼び出しは求めない", func(t *testing.T) {
+		t.Parallel()
+		require.NoError(t, run(nil, &bytes.Buffer{}, tree(t, map[string]string{".github/settings/release-checks.json": twoEnvs, pendingenvs.DeclFile: pendingStg})))
+	})
+
+	t.Run("except の env の呼び出しは求めない", func(t *testing.T) {
+		t.Parallel()
+		require.NoError(t, run(nil, &bytes.Buffer{}, tree(t, map[string]string{
+			".github/settings/release-checks.json": twoEnvs, pendingenvs.DeclFile: `{"root_decl": {"required_callers": {"state-backend": {"except": ["stg"]}}}}`,
+		})))
+	})
+
+	for name, body := range map[string]string{"無い": "", "JSON でない": "{"} {
+		t.Run("root の宣言が"+name+"なら ErrDecl", func(t *testing.T) {
+			t.Parallel()
+			require.ErrorIs(t, run(nil, &bytes.Buffer{}, tree(t, map[string]string{pendingenvs.DeclFile: body})), pendingenvs.ErrDecl)
+		})
+	}
+
 	violations := []struct {
 		name string
 		over map[string]string
@@ -85,17 +112,20 @@ func Test_run(t *testing.T) {
 		{"宣言した usecase のディレクトリが無い", map[string]string{"usecases/dns-zone/main.tf": ""}, "usecase dns-zone のディレクトリ usecases/dns-zone がありません"},
 		{"対象の usecase を呼ぶ env の root が無い", map[string]string{
 			"env/dev/identity/main.tf": "module \"s\" {\n  source = \"../../../usecases/dns-zone\"\n}\n",
-		}, "対象の usecase state-backend を module の source に名指す env の root がありません"},
-		{"線の検証の検査が宣言のどちらにも無い", map[string]string{".github/settings/checks.json": `{"checks": [
+		}, "usecases.state-backend.envs の dev に、usecase state-backend を module の source に名指す root がありません"},
+		{"pending_envs に残る env の両方の root が在るのに呼び出しが無い", map[string]string{
+			".github/settings/release-checks.json": twoEnvs, pendingenvs.DeclFile: pendingStg, "env/stg/main.tf": "locals {}\n", "env/stg/identity/main.tf": "locals {}\n",
+		}, "usecases.state-backend.envs の stg に"},
+		{"木だけで決まる必須の検査が宣言のどちらにも無い", map[string]string{".github/settings/checks.json": `{"checks": [
 	{"name": "terraform-gates", "workflow": "terraform-gates.yaml", "paths": [], "scope": "tree", "required": true},
 	{"name": "go-lint", "workflow": "go-lint.yaml", "paths": [], "scope": "tree", "required": true},
 	{"name": "md-lint", "workflow": "md-lint.yaml", "paths": [], "scope": "tree", "required": true}
-]}`}, "検査 md-lint（線の検証が走らせる検査）が common_checks にも other_checks にもありません"},
-		{"宣言の検査が線の検証の検査でない（plan・required でない・change）", map[string]string{".github/settings/release-checks.json": `{
+]}`}, "検査 md-lint（木だけで決まる必須の検査）が common_checks にも other_checks にもありません"},
+		{"宣言の検査が木だけで決まる必須の検査でない（plan・required でない・change）", map[string]string{".github/settings/release-checks.json": `{
 	"common_checks": ["terraform-gates", "terraform-plan-dev", "sonarcloud"],
 	"other_checks": {"go-lint": "運用機構の Go", "commitlint": "変更の検査"},
 	"common_packages": ["plan.input"],
-	"usecases": {"state-backend": {"packages": ["plan.state_backend"]}},
+	"usecases": {"state-backend": {"envs": ["dev"], "packages": ["plan.state_backend"]}},
 	"excluded_usecases": {"dns-zone": "サービス側へ移す"},
 	"excluded_packages": {"plan.dns_zone": "対象外の usecase の package"}
 }`}, "検査 terraform-plan-dev は"},
@@ -114,14 +144,14 @@ func Test_run(t *testing.T) {
 		})
 	}
 
-	t.Run("宣言の required でない検査と change の検査も、線の検証の検査でないと落とす", func(t *testing.T) {
+	t.Run("宣言の required でない検査と change の検査も、木だけで決まる必須の検査でないと落とす", func(t *testing.T) {
 		t.Parallel()
 		var out bytes.Buffer
 		err := run(nil, &out, tree(t, map[string]string{".github/settings/release-checks.json": `{
 	"common_checks": ["terraform-gates", "sonarcloud"],
 	"other_checks": {"go-lint": "運用機構の Go", "commitlint": "変更の検査"},
 	"common_packages": ["plan.input"],
-	"usecases": {"state-backend": {"packages": ["plan.state_backend"]}},
+	"usecases": {"state-backend": {"envs": ["dev"], "packages": ["plan.state_backend"]}},
 	"excluded_usecases": {"dns-zone": "サービス側へ移す"},
 	"excluded_packages": {"plan.dns_zone": "対象外の usecase の package"}
 }`}))
@@ -154,9 +184,9 @@ func Test_run(t *testing.T) {
 			"usecase state-backend のディレクトリ usecases/state-backend がありません"},
 		{"共通の package が Policy の木に無い", map[string]string{"conftest/plan/input.rego": ""}, "package plan.input が conftest/plan の規則を持つ package にありません"},
 		{"usecase の package が Policy の木に無い", map[string]string{"conftest/plan/state_backend.rego": ""}, "package plan.state_backend が conftest/plan の規則を持つ package にありません"},
-		{"線の検証が走らせる検査が1つも無い", map[string]string{".github/settings/checks.json": `{"checks": [
+		{"木だけで決まる必須の検査が1つも無い", map[string]string{".github/settings/checks.json": `{"checks": [
 	{"name": "commitlint", "workflow": "commitlint.yaml", "paths": [], "scope": "change", "required": true}
-]}`}, "検査 terraform-gates は .github/settings/checks.json の、線の検証が走らせる検査"},
+]}`}, "検査 terraform-gates は .github/settings/checks.json の、木だけで決まる必須の検査"},
 	}
 	for _, c := range missing {
 		t.Run(c.name+"なら違反を出して落ちる", func(t *testing.T) {
@@ -269,20 +299,119 @@ func messages(fs []lintreport.Finding) []string {
 func Test_checkUsecases(t *testing.T) {
 	t.Parallel()
 
-	t.Run("ディレクトリと宣言が合い、対象が呼ばれていれば違反を返さない", func(t *testing.T) {
+	t.Run("ディレクトリと宣言が合えば違反を返さない", func(t *testing.T) {
 		t.Parallel()
-		got := checkUsecases(decl(t), []string{"dns-zone", "state-backend"}, map[string][]string{"state-backend": {"env/dev/identity"}})
+		got := checkUsecases(decl(t), []string{"dns-zone", "state-backend"})
 		assert.Empty(t, got)
 	})
 
-	t.Run("振られていないディレクトリ、無いディレクトリ、呼ばれない対象をそれぞれ返す", func(t *testing.T) {
+	t.Run("振られていないディレクトリと無いディレクトリをそれぞれ返す", func(t *testing.T) {
 		t.Parallel()
-		got := messages(checkUsecases(decl(t), []string{"state-backend", "finops"}, map[string][]string{"dns-zone": {"env/dev"}}))
+		got := messages(checkUsecases(decl(t), []string{"state-backend", "finops"}))
 		assert.ElementsMatch(t, []string{
 			"usecase finops が usecases にも excluded_usecases にもありません",
 			"usecase dns-zone のディレクトリ usecases/dns-zone がありません",
-			"対象の usecase state-backend を module の source に名指す env の root がありません",
 		}, got)
+	})
+}
+
+func Test_checkCallers(t *testing.T) {
+	t.Parallel()
+
+	with := func(envs ...string) releasecheckdecl.Decl {
+		return releasecheckdecl.Decl{Usecases: map[string]releasecheckdecl.Usecase{"finops": {Envs: envs}}}
+	}
+	calls := func(roots ...string) map[string][]string { return map[string][]string{"finops": roots} }
+
+	for name, c := range map[string]struct {
+		decl  releasecheckdecl.Decl
+		roots map[string][]string
+		stage envStage
+		want  []string
+	}{
+		"identity と workload のどちらの root の呼び出しも、その env の呼び出しに数える": {with("admin", "dev"), calls("env/admin/identity", "env/dev"), envStage{}, nil},
+		"root の在る env の呼び出しが消えた": {with("admin", "dev"), calls("env/admin"), envStage{}, []string{
+			"usecases.finops.envs の dev に、usecase finops を module の source に名指す root がありません",
+		}},
+		"宣言に無い env が呼ぶ":               {with("admin"), calls("env/admin", "env/dev", "env/dev/identity"), envStage{}, []string{"env dev が usecase finops を呼びますが、usecases.finops.envs にありません"}},
+		"root の無い env だけが呼ばない":        {with("admin", "dev"), calls("env/admin"), envStage{unplaced: []string{"dev"}}, nil},
+		"宣言の env がすべて無ければ、呼び出しは0件でよい": {with("dev"), nil, envStage{unplaced: []string{"dev"}}, nil},
+		"宣言の env の1つでも在れば、呼び出しの0件を落とす": {with("dev", "stg"), nil, envStage{unplaced: []string{"dev"}}, []string{
+			"usecases.finops.envs の stg に、usecase finops を module の source に名指す root がありません",
+		}},
+		"except の env は呼ばなくてよい":                     {with("admin", "dev"), calls("env/admin"), envStage{except: map[string][]string{"finops": {"dev"}}}, nil},
+		"root の無い env が宣言に在る間は、except が残りをすべて外してよい": {with("admin", "dev"), nil, envStage{unplaced: []string{"dev"}, except: map[string][]string{"finops": {"admin"}}}, nil},
+		"宣言の env の root がすべて在れば、except がすべてを外しても呼び出しの0件を落とす": {with("admin"), nil, envStage{except: map[string][]string{"finops": {"admin"}}}, []string{
+			"usecases.finops.envs の admin に、usecase finops を module の source に名指す root がありません",
+		}},
+		"except の env でも、宣言に無いまま呼べば落とす": {with("admin"), calls("env/admin", "env/dev"), envStage{except: map[string][]string{"finops": {"dev"}}}, []string{"env dev が usecase finops を呼びますが、usecases.finops.envs にありません"}},
+		"2つ目の usecase の不足も落とす": {releasecheckdecl.Decl{Usecases: map[string]releasecheckdecl.Usecase{"finops": {Envs: []string{"dev"}}, "state-backend": {Envs: []string{"dev", "stg"}}}}, map[string][]string{"finops": {"env/dev"}, "state-backend": {"env/dev"}}, envStage{}, []string{
+			"usecases.state-backend.envs の stg に、usecase state-backend を module の source に名指す root がありません",
+		}},
+		"ほかの usecase の except は効かない": {with("admin"), nil, envStage{except: map[string][]string{"account-baseline": {"admin"}}}, []string{
+			"usecases.finops.envs の admin に、usecase finops を module の source に名指す root がありません",
+		}},
+		"知らない env の名前": {with("admin", "qa"), calls("env/admin"), envStage{}, []string{"usecases.finops.envs の qa は env の名前ではありません"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.ElementsMatch(t, c.want, messages(checkCallers(c.decl, c.roots, c.stage)))
+		})
+	}
+}
+
+func Test_readStage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("root の無い env と、usecase ごとの except を読む", func(t *testing.T) {
+		t.Parallel()
+		got, err := readStage(tree(t, map[string]string{pendingenvs.DeclFile: `{"root_decl": {"pending_envs": ["stg", "prd"], "required_callers": {"account-baseline": {"except": ["admin"]}, "finops": {"except": ["dev"]}}}}`}))
+		require.NoError(t, err)
+		assert.Equal(t, envStage{unplaced: []string{"stg", "prd"}, except: map[string][]string{"account-baseline": {"admin"}, "finops": {"dev"}}}, got)
+	})
+
+	t.Run("宣言が無ければ ErrDecl", func(t *testing.T) {
+		t.Parallel()
+		_, err := readStage(tree(t, map[string]string{pendingenvs.DeclFile: ""}))
+		require.ErrorIs(t, err, pendingenvs.ErrDecl)
+	})
+
+	t.Run("except の形が違えば ErrDecl", func(t *testing.T) {
+		t.Parallel()
+		_, err := readStage(tree(t, map[string]string{pendingenvs.DeclFile: `{"root_decl": {"required_callers": {"finops": {"except": "admin"}}}}`}))
+		require.ErrorIs(t, err, pendingenvs.ErrDecl)
+	})
+}
+
+func Test_checkDeclaredEnvs(t *testing.T) {
+	t.Parallel()
+
+	missing := []string{"usecases.finops.envs の dev に、usecase finops を module の source に名指す root がありません"}
+
+	for name, c := range map[string]struct {
+		declared, calling []string
+		stage             envStage
+		want              []string
+	}{
+		"呼ぶ env がそろえば空":     {[]string{"admin", "dev"}, []string{"dev", "admin"}, envStage{}, nil},
+		"env の名前でなければ名指す":   {[]string{"qa"}, []string{"qa"}, envStage{}, []string{"usecases.finops.envs の qa は env の名前ではありません"}},
+		"呼ばないと宣言した env は外す": {[]string{"admin", "dev"}, []string{"admin"}, envStage{except: map[string][]string{"finops": {"dev"}}}, nil},
+		"root がすべて在って呼び出しが0件なら、呼ばないと宣言した env も名指す": {[]string{"dev"}, nil, envStage{except: map[string][]string{"finops": {"dev"}}}, missing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.ElementsMatch(t, c.want, messages(checkDeclaredEnvs("finops", c.declared, c.calling, c.stage)))
+		})
+	}
+}
+
+func Test_envOf(t *testing.T) {
+	t.Parallel()
+
+	t.Run("workload root と identity root のどちらからも、env の名前を返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "log-archive", envOf("env/log-archive"))
+		assert.Equal(t, "log-archive", envOf("env/log-archive/identity"))
 	})
 }
 
@@ -297,20 +426,33 @@ func Test_checkChecks(t *testing.T) {
 		return d
 	}
 
-	t.Run("線の検証の検査がちょうど宣言にあれば違反を返さない", func(t *testing.T) {
+	t.Run("木だけで決まる必須の検査がちょうど宣言にあれば違反を返さない", func(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, checkChecks(decl(t), parse(t, checksJSON)))
 	})
 
-	t.Run("振られていない検査と、線の検証の検査でない宣言をそれぞれ返す", func(t *testing.T) {
+	for _, sel := range []string{checksdecl.SelectRemoval, checksdecl.SelectRemovalTool} {
+		t.Run("select が "+sel+" の検査も、宣言へ振ることを求める", func(t *testing.T) {
+			t.Parallel()
+			selected := func(name string) string {
+				from := `{"name": "go-lint", "workflow": "go-lint.yaml", "paths": [], "scope": "tree", "required": true}`
+				require.Contains(t, checksJSON, from)
+				return strings.Replace(checksJSON, from, `{"name": "`+name+`", "workflow": "`+name+`.yaml", "paths": [], "scope": "tree", "required": true, "select": "`+sel+`"}`, 1)
+			}
+			assert.Empty(t, checkChecks(decl(t), parse(t, selected("go-lint"))))
+			assert.Contains(t, messages(checkChecks(decl(t), parse(t, selected("removed")))), "検査 removed（木だけで決まる必須の検査）が common_checks にも other_checks にもありません")
+		})
+	}
+
+	t.Run("振られていない検査と、木だけで決まる必須の検査でない宣言をそれぞれ返す", func(t *testing.T) {
 		t.Parallel()
 		got := messages(checkChecks(decl(t), parse(t, `{"checks": [
 	{"name": "terraform-gates", "workflow": "terraform-gates.yaml", "paths": [], "scope": "tree", "required": true},
 	{"name": "md-lint", "workflow": "md-lint.yaml", "paths": [], "scope": "tree", "required": true}
 ]}`)))
 		assert.ElementsMatch(t, []string{
-			"検査 md-lint（線の検証が走らせる検査）が common_checks にも other_checks にもありません",
-			"検査 go-lint は .github/settings/checks.json の、線の検証が走らせる検査（scope が tree で required、plan_env を持たない）にありません",
+			"検査 md-lint（木だけで決まる必須の検査）が common_checks にも other_checks にもありません",
+			"検査 go-lint は .github/settings/checks.json の、木だけで決まる必須の検査（scope が tree で required、plan_env を持たない）にありません",
 		}, got)
 	})
 }

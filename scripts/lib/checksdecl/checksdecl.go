@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	"scripts/lib/branchdecl"
@@ -174,8 +175,8 @@ func Parse(raw []byte) (Decl, error) {
 	return d, nil
 }
 
-// validSelect は、select を持つ検査 c の形を検めます。select の検査は、線の検証が絞らずに走らせる検査（scope が tree で
-// required）に限る —— 線の検証に無い検査を規則で省くと、省いた変更で誰も走らせない。
+// validSelect は、select を持つ検査 c の形を検めます。Pull Request で省いた検査も昇格の前に走るよう、select は scope が tree で
+// required の検査に限る。
 func validSelect(c Check, at func(string, ...any) error) error {
 	switch {
 	case c.Select == "":
@@ -334,8 +335,8 @@ const CallerPrefix = "call-"
 // CallerJob は、検査 name を呼ぶ caller の job の id を返す。
 func CallerJob(name string) string { return CallerPrefix + name }
 
-// TreeChecks は、線の検証が走らせる検査（scope が tree で required、かつ plan_env を持たないもの）の名前を宣言の
-// 順に返す。plan の扱いは ADR-0603 決定13・35 が持つ。
+// TreeChecks は、木だけで決まる検査（scope が tree で required、かつ plan_env を持たないもの）の名前を宣言の
+// 順に返す。plan を外す根拠は ADR-0603 決定13 が持つ。
 func (d Decl) TreeChecks() []string {
 	decls := d.TreeCheckDecls()
 	out := make([]string, 0, len(decls))
@@ -354,6 +355,12 @@ func (d Decl) TreeCheckDecls() []Check {
 		}
 	}
 	return out
+}
+
+// LineCheckDecls は、[Decl.TreeCheckDecls] のうち、線への push で走らせて線の検証が待つ検査を、宣言の順に返す。取り除いた後の木を
+// 検査するもの（select を持つもの）は、昇格の前の手動の起動で走らせるので含まない（ADR-0603 決定37）。
+func (d Decl) LineCheckDecls() []Check {
+	return slices.DeleteFunc(d.TreeCheckDecls(), func(c Check) bool { return c.Select != "" })
 }
 
 // JoinNames は、名前をコンマと空白で区切って返す。

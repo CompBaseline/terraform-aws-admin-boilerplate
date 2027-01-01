@@ -13,6 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"scripts/lib/goimports"
 	"scripts/lib/xerrors"
 )
 
@@ -36,6 +37,8 @@ type Input struct {
 	Name   string
 	Kind   InputKind
 	Target string
+	// Glob は、入力が glob で決まるとき、その glob。paths に同じ glob が在れば覆う。
+	Glob string
 }
 
 // PathInput は、path p の入力を返します。末尾が `/` ならディレクトリで、その下のどの深さのファイルの変化も入力とする。
@@ -57,13 +60,16 @@ func PathInputs(ps ...string) []Input {
 
 // Covered は、paths のどれかが入力 in を覆うかを返します。ディレクトリとどこにでも置けるものは、どの深さの、どの名前にも
 // 当たると形で決まる glob（[CoversTree]・[CoversSuffix]・[CoversAnywhereTree]）だけを覆いとする —— 見本の深さや名前に
-// だけ当たる glob を通さない。
+// だけ当たる glob を通さない。[InputTrees] のディレクトリは、検査が読む拡張子の glob の組でも覆う。
 func Covered(paths []string, in Input) bool {
+	if in.Glob != "" && slices.Contains(paths, in.Glob) {
+		return true
+	}
 	switch in.Kind {
 	case InputFile:
 		return slices.ContainsFunc(paths, func(g string) bool { return MatchGlob(g, in.Target) })
 	case InputTree:
-		return slices.ContainsFunc(paths, func(g string) bool { return CoversTree(g, in.Target) })
+		return slices.ContainsFunc(paths, func(g string) bool { return CoversTree(g, in.Target) }) || coversExts(paths, in.Target)
 	case InputAnywhere:
 		return in.Target != "" && slices.ContainsFunc(paths, func(g string) bool { return CoversSuffix(g, in.Target) })
 	case InputAnywhereTree:
@@ -89,12 +95,12 @@ func Uncovered(decl Decl, name string, inputs []Input) ([]Input, error) {
 		return nil, nil
 	}
 	var out []Input
-	seen := map[string]bool{}
+	seen := map[Input]bool{}
 	for _, in := range inputs {
-		if seen[in.Name] {
+		if seen[in] {
 			continue
 		}
-		seen[in.Name] = true
+		seen[in] = true
 		if !Covered(paths, in) {
 			out = append(out, in)
 		}
@@ -113,7 +119,9 @@ func CoverageError(decl Decl, name string, inputs []Input) error {
 	}
 	names := make([]string, 0, len(missing))
 	for _, in := range missing {
-		names = append(names, in.Name)
+		if !slices.Contains(names, in.Name) {
+			names = append(names, in.Name)
+		}
 	}
 	return xerrors.Wrapf(ErrCoverage, "検査 %s が読む %s の変化が、%s の paths のどれにも、どの深さでも当たりません。その変更で検査が起動しません（ADR-0603 決定17）",
 		name, strings.Join(names, "・"), File)
@@ -124,7 +132,10 @@ var gatePaths = []string{File}
 
 // makePaths は、step が make を起動する検査の入力です。Makefile はすべての .mk を読み込むので、どれか1つの変化で
 // どの target も変わりうる。
-var makePaths = []string{"Makefile", ".makefiles/"}
+var makePaths = []string{"Makefile", mkTree}
+
+// mkTree は、make の定義の置き場です。
+const mkTree = ".makefiles/"
 
 // makeRun は、step の run の1行が make を起動する形です。`/usr/bin/make` のような path の付いた起動も拾う。
 var makeRun = regexp.MustCompile(`(?:^|[\s;|&(])(?:\S*/)?make(?:\s|$)`)
@@ -155,6 +166,7 @@ type runFacts struct {
 	uses   []string
 	usesGo bool
 	usesMk bool
+	runs   []string
 }
 
 // scalar は、node が文字列のスカラーならその値を返します。欄が無ければ空、文字列でなければ ErrCoverage。
@@ -196,6 +208,9 @@ func readSteps(f string, steps []step, jobUses []*yaml.Node) (runFacts, error) {
 		run, err := scalar(f, &st.Run, "run")
 		if err != nil {
 			return facts, err
+		}
+		if run != "" {
+			facts.runs = append(facts.runs, run)
 		}
 		for _, line := range strings.Split(run, "\n") {
 			if l := strings.TrimSpace(line); !strings.HasPrefix(l, "#") && makeRun.MatchString(l) {
@@ -242,19 +257,20 @@ func readRunFile(repo, f string, isWorkflow bool) (runFacts, error) {
 // fileErrFormat は、読めない定義のファイルの名前と原因を並べる形です。
 const fileErrFormat = "%s: %v"
 
-// runFile は、RunInputs が読む定義1つです。
 type runFile struct {
 	file       string
 	isWorkflow bool
 }
 
-// runWalk は、RunInputs が定義を辿る途中の状態です。ps は集めた入力の path、seen は辿った呼び先、queue はまだ読んでいない定義。
+// runWalk の ps は、検査の入力として集めた path です。
 type runWalk struct {
-	repo                       string
-	ps                         []string
-	seen                       map[string]bool
-	queue                      []runFile
-	usesMise, usesGo, usesMake bool
+	repo  string
+	ps    []string
+	seen  map[string]bool
+	queue []runFile
+	// skip は、呼ぶ側の workflow ごとの、辿らない workflow の名前。
+	skip             map[string][]string
+	usesMise, usesGo bool
 }
 
 // visit は、定義が呼ぶリポジトリの中の呼び先 u を入力に加え、まだ辿っていなければ読む定義に積みます。action の定義
@@ -284,40 +300,97 @@ func (w *runWalk) visit(u string) error {
 	return nil
 }
 
-// RunInputs は、workflow（.github/workflows の下の名前）が走らせる検査の、道具の外側の入力を返します。検査の宣言
-// （gatePaths）、workflow 自身、step が呼ぶリポジトリの中の action と job が呼ぶ再利用の workflow（入れ子も辿る）、どれかが
-// make を起動するなら make の定義（makePaths）、setup-mise を呼ぶなら版の宣言（mise.toml・mise.lock）、go-modules か
-// actions/setup-go を呼ぶなら scripts/go.mod・scripts/go.sum を返す。定義を読めないか、YAML として解釈できないか、
+// visitAll は、定義 file の呼び先 uses を、skip のものを除いて順に [runWalk.visit] します。
+func (w *runWalk) visitAll(file string, uses []string) error {
+	for _, u := range uses {
+		if strings.HasPrefix(u, ".github/workflows/") && slices.Contains(w.skip[file], path.Base(u)) {
+			continue
+		}
+		if err := w.visit(u); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RunFile は、検査の workflow から辿った workflow か composite action の定義1つです。Runs は step の run の本文、UsesMake は
+// そのどれかが make を起動するか。
+type RunFile struct {
+	File     string
+	Runs     []string
+	UsesMake bool
+}
+
+// Run は、workflow から辿った定義と、道具の外側の入力です。Files の先頭は workflow 自身。
+type Run struct {
+	Files  []RunFile
+	inputs []string
+}
+
+// Inputs は、make の定義を除いた、道具の外側の入力を返します。
+func (r Run) Inputs() []Input { return PathInputs(r.inputs...) }
+
+// UsesMake は、辿った定義のどれかが make を起動するかを返します。
+func (r Run) UsesMake() bool {
+	return slices.ContainsFunc(r.Files, func(f RunFile) bool { return f.UsesMake })
+}
+
+// Caller は、検査の workflow を job として呼ぶ workflow です。Skip は、Workflow が呼んでも辿らない workflow の名前（ほかの検査のもの）。
+type Caller struct {
+	Workflow string
+	Skip     []string
+}
+
+// WalkRun は、workflow（.github/workflows の下の名前）と、その step が呼ぶリポジトリの中の action と job が呼ぶ再利用の workflow を、
+// 入れ子も辿って読みます。入力は、検査の宣言（gatePaths）、辿った定義、setup-mise を呼ぶなら版の宣言（mise.toml・mise.lock）、
+// go-modules か actions/setup-go を呼ぶなら scripts/go.mod・scripts/go.sum。定義を読めないか、YAML として解釈できないか、
 // workflow が job を持たないか、uses と run が文字列でなければ ErrCoverage —— 読む入力を決められないまま覆いを確かめない。
-func RunInputs(repo, workflow string) ([]Input, error) {
+// callers は、workflow を job として呼ぶ workflow です。同じように辿る。
+func WalkRun(repo, workflow string, callers ...Caller) (Run, error) {
 	wf := path.Join(".github/workflows", workflow)
 	w := &runWalk{repo: repo, ps: slices.Concat(gatePaths, []string{wf}), seen: map[string]bool{wf: true}, queue: []runFile{{wf, true}}}
+	w.skip = map[string][]string{}
+	for _, c := range callers {
+		f := path.Join(".github/workflows", c.Workflow)
+		w.skip[f] = c.Skip
+		w.ps = append(w.ps, f)
+		w.seen[f] = true
+		w.queue = append(w.queue, runFile{f, true})
+	}
+	var out Run
 	for len(w.queue) > 0 {
 		it := w.queue[0]
 		w.queue = w.queue[1:]
 		facts, err := readRunFile(repo, it.file, it.isWorkflow)
 		if err != nil {
-			return nil, err
+			return Run{}, err
 		}
 		w.usesGo = w.usesGo || facts.usesGo
-		w.usesMake = w.usesMake || facts.usesMk
-		for _, u := range facts.uses {
-			if err := w.visit(u); err != nil {
-				return nil, err
-			}
+		out.Files = append(out.Files, RunFile{File: it.file, Runs: facts.runs, UsesMake: facts.usesMk})
+		if err := w.visitAll(it.file, facts.uses); err != nil {
+			return Run{}, err
 		}
 	}
-	ps := w.ps
-	if w.usesMake {
-		ps = append(ps, makePaths...)
-	}
 	if w.usesMise {
-		ps = append(ps, "mise.toml", "mise.lock")
+		w.ps = append(w.ps, "mise.toml", "mise.lock")
 	}
 	if w.usesGo {
-		ps = append(ps, "scripts/go.mod", "scripts/go.sum")
+		w.ps = append(w.ps, "scripts/go.mod", "scripts/go.sum")
 	}
-	return PathInputs(ps...), nil
+	out.inputs = w.ps
+	return out, nil
+}
+
+// RunInputs は、[WalkRun] の入力に、どれかの定義が make を起動するなら make の定義の全体（makePaths）を足して返します。
+func RunInputs(repo, workflow string) ([]Input, error) {
+	r, err := WalkRun(repo, workflow)
+	if err != nil {
+		return nil, err
+	}
+	if !r.UsesMake() {
+		return r.Inputs(), nil
+	}
+	return append(r.Inputs(), PathInputs(makePaths...)...), nil
 }
 
 // actionFile は、action のディレクトリ dir の定義ファイル（action.yaml か action.yml）の path を返します。
@@ -332,7 +405,7 @@ func actionFile(repo, dir string) (string, error) {
 }
 
 // GlobInput は、glob p が当たりうるファイルを覆う入力を返します。glob の記号を含む最初の segment より前のディレクトリが
-// あればその木を、記号を含まなければ p のファイルを返す。直下のファイルに当てる glob は、木を求めるとリポジトリの全体に
+// あればその木（同じ glob でも覆える）を、記号を含まなければ p のファイルを返す。直下のファイルに当てる glob は、木を求めるとリポジトリの全体に
 // なるので、glob そのものを入力にする（[InputGlob]）。
 func GlobInput(p string) Input {
 	segs := strings.Split(p, "/")
@@ -341,20 +414,24 @@ func GlobInput(p string) Input {
 	case i < 0:
 		return PathInput(p)
 	case i > 0:
-		return PathInput(strings.Join(segs[:i], "/") + "/")
+		in := PathInput(strings.Join(segs[:i], "/") + "/")
+		in.Glob = p
+		return in
 	}
 	return Input{Name: p, Kind: InputGlob, Target: p}
 }
 
 // GoToolInputs は、RUN_SCRIPT が build する Go の道具の入力を返します。dir は道具の置き場（scripts からの相対の
-// <区分>/<道具>。lib/tooldir）。道具の package と、それが import しうる scripts/lib の全体と、module の宣言を返す。
+// <区分>/<道具>。lib/tooldir）。道具の package と、それが import しうる scripts/lib の全体と、module の宣言を返す。lib の全体は、
+// [CheckInputs] が、道具が実際に import する package に替えることがある。
 func GoToolInputs(dir string) []Input {
 	return PathInputs("scripts/"+dir+"/", "scripts/lib/", "scripts/go.mod", "scripts/go.sum")
 }
 
-// CheckInputs は、検査か部分 name の workflow が走らせる検査の [RunInputs] と、道具が読む tool を合わせて返します。
+// CheckInputs は、検査か部分 name の workflow が走らせる検査の [RunInputs] と、道具が読む tool を合わせて返します。make の定義を
+// 絞る検査（[Decl.MkNarrowed]）では、使う定義が paths に在ることを job-tools-lint が確かめるので、定義の全体を求めない。
 func CheckInputs(repo string, decl Decl, name string, tool ...Input) ([]Input, error) {
-	_, workflow, ok := decl.Unit(name)
+	paths, workflow, ok := decl.Unit(name)
 	if !ok {
 		return nil, xerrors.Wrapf(ErrCoverage, "%s に検査 %s がありません", File, name)
 	}
@@ -362,7 +439,41 @@ func CheckInputs(repo string, decl Decl, name string, tool ...Input) ([]Input, e
 	if err != nil {
 		return nil, err
 	}
+	if slices.Contains(mkNarrowed, name) {
+		run = slices.DeleteFunc(run, func(in Input) bool { return in == PathInput(mkTree) })
+	}
+	tool, err = importedLibs(repo, paths, tool)
+	if err != nil {
+		return nil, err
+	}
 	return slices.Concat(run, tool), nil
+}
+
+// libTree は、どの道具も import しうる package の置き場です。
+const libTree = "scripts/lib"
+
+// importedLibs は、入力 inputs の scripts/lib の全体を、paths がそれを覆わなければ、inputs の道具（scripts/<区分>/<道具>/）が
+// 直接・間接に import する scripts の package に替えて返します。
+func importedLibs(repo string, paths []string, inputs []Input) ([]Input, error) {
+	lib := PathInput(libTree + "/")
+	if !slices.Contains(inputs, lib) || Covered(paths, lib) {
+		return inputs, nil
+	}
+	var tools []string
+	for _, in := range inputs {
+		if in.Kind == InputTree && strings.Count(in.Target, "/") == 2 && strings.HasPrefix(in.Target, "scripts/") && !under(in.Target, libTree) {
+			tools = append(tools, in.Target)
+		}
+	}
+	deps, err := goimports.Closure(repo, tools)
+	if err != nil {
+		return nil, xerrors.Join(ErrCoverage, err)
+	}
+	out := slices.DeleteFunc(slices.Clone(inputs), func(in Input) bool { return in == lib })
+	for _, d := range deps {
+		out = append(out, PathInput(d+"/"))
+	}
+	return out, nil
 }
 
 // ReadDecl は、リポジトリ repo の宣言を読みます。
@@ -403,25 +514,18 @@ type AlwaysRunCheck struct {
 // AlwaysRun は、paths を空にして常に走らせる検査です。paths の glob では、読む入力を覆えないか、覆っても省ける変更が
 // 無い。
 var AlwaysRun = []AlwaysRunCheck{
-	{Name: "actions-lint", Reason: "required-check-lint が、宣言の glob を追跡しているファイルの全体と照らす。どこの削除と改名でも判定が変わる"},
-	// doc-pair:replace-begin
-	{Name: "md-lint", Reason: "plan-ref-lint・doc-router-lint・doc-link-lint・doc-pair-lint・skill-lint が、追跡しているファイルの全体の中身と在否を読む"},
-	// doc-pair:replace-with
-	// = {Name: "md-lint", Reason: "plan-ref-lint・doc-router-lint・doc-link-lint・skill-lint が、追跡しているファイルの全体の中身と在否を読む"},
-	// doc-pair:replace-end
+	{Name: "check-decl-lint", Reason: "required-check-lint が、宣言の glob を追跡しているファイルの全体と照らす。どこの削除と改名でも判定が変わる"},
+	{Name: "doc-refs-lint", Reason: "plan-ref-lint・doc-router-lint・doc-link-lint・skill-lint が、追跡しているファイルの全体の中身と在否を読む"},
 	{Name: "hygiene", Reason: "typos と editorconfig-checker が、追跡しているファイルの全体を走査する"},
 	{Name: "commitlint", Reason: "入力が木のファイルではなく、範囲の commit message である。線への push でも走らない"},
 	{Name: "secret-scan", Reason: "範囲の全 commit の全ファイルを走査する。gate の差分は正味なので、途中の commit で足して消した秘密はどの paths にも現れない"},
 	{Name: "trivy-secret", Reason: "秘密の走査が、拡張子を問わず木の全体を読む"},
+	{Name: "starting-tree-check", Reason: "完成の木から作った木を、追跡しているファイルの全体で一覧と照らす。どこの追加・削除・変更でも、作れるかと残るべきものが変わる"},
 	// remover:begin
 	{Name: "sample-remove-check", Reason: "サンプルの印は中身で決まり、どのファイルにも置ける。取り除いた後の git grep も木の全体を読む"},
 	// remover:end
 	{Name: "promotion-compat", Reason: "読む場所をデプロイブランチの先頭のコードが決め、先頭は Pull Request と無関係に動く"},
 	{Name: "trivy-release-gate", Reason: "bases が deploy なので、線宛ての gate では paths より先に外れる。デプロイブランチでは deploy-gate が無条件に呼ぶ"},
-	// sonarcloud:begin
-	{Name: "sonarcloud", Reason: "走査は docs と Markdown を除く木の全体（テストの *_test.go と *.tftest.hcl も別に取り込む）で、否定の glob が無いので、省けるのは docs と直下の Markdown だけの変更に限られる"},
-	// sonarcloud:end
-	{Name: "trivy-config", Reason: "Trivy の config の走査の Ansible が、拡張子の無いファイルをどこからでも読む（iac-scan trivy-paths が確かめる）"},
 }
 
 // Units は、paths を自分で持つ単位（部分を持たない検査と、部分）を宣言の順に返します。部分を持つ検査の paths は部分から

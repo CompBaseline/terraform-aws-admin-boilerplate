@@ -9,6 +9,7 @@ import (
 
 	"scripts/lib/checksdecl"
 	"scripts/lib/removaltouch"
+	"scripts/lib/removedtree"
 	"scripts/lib/xerrors"
 )
 
@@ -77,8 +78,36 @@ func prChange(g gitReader, tree, base checksdecl.Decl, o options, files []string
 	if err != nil {
 		return checksdecl.Change{}, nil, err
 	}
-	ch.RemovalTouched, ch.RemovalToolTouched = len(reasons) > 0, tool
-	return ch, []string{removalNote(reasons, tool)}, nil
+	ch.RemovalTouched, ch.RemovalToolTouched = tool || startsVerify(reasons, tree, base), tool
+	note := removalNote(reasons, tool)
+	if len(reasons) > 0 && !ch.RemovalTouched {
+		note += "。取り除いた後の木で走らせる " + checksdecl.JoinNames(removedtree.Verify.Names()) + " を起動するファイルではない"
+	}
+	return ch, []string{note}, nil
+}
+
+// startsVerify は、取り除きに関わるファイル（reasons の File）のどれかが、取り除いた後の木で走らせる検査（[removedtree.Verify]）を
+// 起動するファイルでもあるかを、宣言 decls のどれかの paths で返す。どの宣言にも無い検査は、起動の条件が分からないので、起動すると
+// みなす。
+func startsVerify(reasons []removaltouch.Reason, decls ...checksdecl.Decl) bool {
+	if len(reasons) == 0 {
+		return false
+	}
+	files := make([]string, 0, len(reasons))
+	for _, r := range reasons {
+		files = append(files, r.File)
+	}
+	return slices.ContainsFunc(removedtree.Verify.Names(), func(name string) bool {
+		found := false
+		for _, d := range decls {
+			paths, _, ok := d.Unit(name)
+			if ok && checksdecl.Touches(paths, files) {
+				return true
+			}
+			found = found || ok
+		}
+		return !found
+	})
 }
 
 func readScope(g gitReader, rev string) (removaltouch.Scope, error) {

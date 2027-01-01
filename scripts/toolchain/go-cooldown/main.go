@@ -408,6 +408,9 @@ func publishedAt(ctx context.Context, client *http.Client, r requirement) (time.
 	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
 		return time.Time{}, xerrors.Wrap(err, "decode "+url)
 	}
+	if info.Time.IsZero() {
+		return time.Time{}, xerrors.Newf("%s: module proxy の応答に公開時刻がありません", r.key())
+	}
 	return info.Time, nil
 }
 

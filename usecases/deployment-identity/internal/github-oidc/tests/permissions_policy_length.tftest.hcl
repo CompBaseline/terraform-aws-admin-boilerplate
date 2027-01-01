@@ -20,7 +20,7 @@ variables {
   github                       = { owner = "octo-org", owner_id = "123456", repository = "octo-repo", repository_id = "456789" }
   state_bucket_arn             = "arn:aws:s3:::tabp-admin-tfstate-123456789012-ap-northeast-1-an"
   state_key_arn                = "arn:aws:kms:ap-northeast-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-  output_key_arn               = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+  output_key_arn               = "arn:aws:kms:ap-northeast-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
   plan_output_bucket_arn       = "arn:aws:s3:::tabp-admin-tfplan-123456789012-ap-northeast-1-an"
   apply_output_bucket_arn      = "arn:aws:s3:::tabp-admin-tfapply-123456789012-ap-northeast-1-an"
   break_glass_arns             = ["arn:aws:iam::123456789012:user/break-glass/break-glass-1", "arn:aws:iam::123456789012:user/break-glass/break-glass-2", "arn:aws:iam::123456789012:group/break-glass/break-glass", "arn:aws:iam::123456789012:role/break-glass/tabp-break-glass"]
@@ -127,7 +127,7 @@ run "policy_length" {
     identity_center_member_account_ids = { for i, e in ["dev", "stg", "prd", "security", "log-archive"] : e => format("%012d", i + 11) }
     state_bucket_arn                   = format("arn:aws-us-gov:s3:::%063d", 1)
     state_key_arn                      = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn                     = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn                     = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn             = format("arn:aws-us-gov:s3:::%063d", 2)
     apply_output_bucket_arn            = format("arn:aws-us-gov:s3:::%063d", 3)
     break_glass_arns = [
@@ -366,7 +366,7 @@ run "policy_length_governance_read" {
     identity_center_member_account_ids = { for i, e in ["dev", "stg", "prd", "security", "log-archive"] : e => format("%012d", i + 11) }
     state_bucket_arn                   = format("arn:aws-us-gov:s3:::%063d", 1)
     state_key_arn                      = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn                     = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn                     = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn             = format("arn:aws-us-gov:s3:::%063d", 2)
     apply_output_bucket_arn            = format("arn:aws-us-gov:s3:::%063d", 3)
     # break-glass の組のうち、統制の読み取りの policy が最も長くなる組（user 1・group 1・role 2）。role は ARN と StackSet の
@@ -518,7 +518,7 @@ run "policy_length_governance_read_aws" {
     identity_center_member_account_ids = { for i, e in ["dev", "stg", "prd", "security", "log-archive"] : e => format("%012d", i + 11) }
     state_bucket_arn                   = format("arn:aws:s3:::%063d", 1)
     state_key_arn                      = "arn:aws:kms:ap-southeast-2:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn                     = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn                     = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn             = format("arn:aws:s3:::%063d", 2)
     apply_output_bucket_arn            = format("arn:aws:s3:::%063d", 3)
     # break-glass の組のうち、統制の読み取りの policy が最も長くなる組（user 1・group 1・role 2）。role は ARN と StackSet の
@@ -678,7 +678,7 @@ run "policy_length_outside_admin" {
     name_prefix                  = "abcdefghijklmnopqrstuvwxyz0123456-log-archive"
     state_bucket_arn             = format("arn:aws-us-gov:s3:::%063d", 1)
     state_key_arn                = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn       = format("arn:aws-us-gov:s3:::%063d", 2)
     apply_output_bucket_arn      = format("arn:aws-us-gov:s3:::%063d", 3)
     break_glass_arns             = [for i in range(4) : format("arn:aws-us-gov:iam::123456789012:group/break-glass/%0128d", i)]
@@ -893,7 +893,7 @@ run "policy_length_aws" {
     identity_center_member_account_ids = { for i, e in ["dev", "stg", "prd", "security", "log-archive"] : e => format("%012d", i + 11) }
     state_bucket_arn                   = format("arn:aws:s3:::%063d", 1)
     state_key_arn                      = "arn:aws:kms:ap-southeast-2:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn                     = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn                     = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn             = format("arn:aws:s3:::%063d", 2)
     apply_output_bucket_arn            = format("arn:aws:s3:::%063d", 3)
     break_glass_arns = [
@@ -1167,7 +1167,7 @@ run "policy_length_outside_admin_aws" {
     name_prefix                  = "abcdefghijklmnopqrstuvwxyz0123456-log-archive"
     state_bucket_arn             = format("arn:aws:s3:::%063d", 1)
     state_key_arn                = "arn:aws:kms:ap-southeast-2:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn       = format("arn:aws:s3:::%063d", 2)
     apply_output_bucket_arn      = format("arn:aws:s3:::%063d", 3)
     break_glass_arns             = [for i in range(4) : format("arn:aws:iam::123456789012:group/break-glass/%0128d", i)]
@@ -1458,7 +1458,7 @@ run "policy_length_security" {
     name_prefix                  = "abcdefghijklmnopqrstuvwxyz0123456789-security"
     state_bucket_arn             = format("arn:aws-us-gov:s3:::%063d", 1)
     state_key_arn                = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn       = format("arn:aws-us-gov:s3:::%063d", 2)
     apply_output_bucket_arn      = format("arn:aws-us-gov:s3:::%063d", 3)
     break_glass_arns             = [for i in range(4) : format("arn:aws-us-gov:iam::123456789012:group/break-glass/%0128d", i)]
@@ -1693,7 +1693,7 @@ run "policy_length_security_aws" {
     name_prefix                  = "abcdefghijklmnopqrstuvwxyz0123456789-security"
     state_bucket_arn             = format("arn:aws:s3:::%063d", 1)
     state_key_arn                = "arn:aws:kms:ap-southeast-2:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn       = format("arn:aws:s3:::%063d", 2)
     apply_output_bucket_arn      = format("arn:aws:s3:::%063d", 3)
     break_glass_arns             = [for i in range(4) : format("arn:aws:iam::123456789012:group/break-glass/%0128d", i)]
@@ -1942,7 +1942,7 @@ run "policy_length_image_registry" {
     name_prefix                  = "abcdefghijklmnopqrstuvwxyz0123456789ab-dev"
     state_bucket_arn             = format("arn:aws-us-gov:s3:::%063d", 1)
     state_key_arn                = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn       = format("arn:aws-us-gov:s3:::%063d", 2)
     apply_output_bucket_arn      = format("arn:aws-us-gov:s3:::%063d", 3)
     break_glass_arns             = [for i in range(4) : format("arn:aws-us-gov:iam::123456789012:group/break-glass/%0128d", i)]
@@ -2131,7 +2131,7 @@ run "policy_length_image_registry_max" {
     name_prefix                  = "abcdefghijklmnopqrstuvwxyz0123456789ab-dev"
     state_bucket_arn             = format("arn:aws-us-gov:s3:::%063d", 1)
     state_key_arn                = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws-us-gov:kms:us-isof-south-1:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn       = format("arn:aws-us-gov:s3:::%063d", 2)
     apply_output_bucket_arn      = format("arn:aws-us-gov:s3:::%063d", 3)
     break_glass_arns             = [for i in range(4) : format("arn:aws-us-gov:iam::123456789012:group/break-glass/%0128d", i)]
@@ -2263,7 +2263,7 @@ run "policy_length_image_registry_aws" {
     name_prefix                  = "abcdefghijklmnopqrstuvwxyz0123456789ab-dev"
     state_bucket_arn             = format("arn:aws:s3:::%063d", 1)
     state_key_arn                = "arn:aws:kms:ap-southeast-2:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn       = format("arn:aws:s3:::%063d", 2)
     apply_output_bucket_arn      = format("arn:aws:s3:::%063d", 3)
     break_glass_arns             = [for i in range(4) : format("arn:aws:iam::123456789012:group/break-glass/%0128d", i)]
@@ -2480,7 +2480,7 @@ run "policy_length_image_registry_aws_max" {
     name_prefix                  = "abcdefghijklmnopqrstuvwxyz0123456789ab-dev"
     state_bucket_arn             = format("arn:aws:s3:::%063d", 1)
     state_key_arn                = "arn:aws:kms:ap-southeast-2:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
-    output_key_arn               = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab"
+    output_key_arn               = "arn:aws:kms:ap-southeast-2:123456789012:key/5678abcd-12ab-34cd-56ef-1234567890ab" # sample:line
     plan_output_bucket_arn       = format("arn:aws:s3:::%063d", 2)
     apply_output_bucket_arn      = format("arn:aws:s3:::%063d", 3)
     break_glass_arns             = [for i in range(4) : format("arn:aws:iam::123456789012:group/break-glass/%0128d", i)]

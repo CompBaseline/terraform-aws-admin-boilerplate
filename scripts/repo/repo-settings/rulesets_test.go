@@ -13,6 +13,7 @@ import (
 
 	"scripts/lib/branchdecl"
 	"scripts/lib/checksdecl"
+	"scripts/lib/requiredchecks"
 	"scripts/lib/testenv"
 )
 
@@ -82,14 +83,14 @@ var (
 
 	mainContexts = []string{"deploy-source-check-x", "plan-x-identity", "plan-x-workload", contextLineGate}
 
-	releaseFixture = rulesetFixture("release", "refs/heads/release/**/*", true, contextGate)
-	hotfixFixture  = rulesetFixture("hotfix", "refs/heads/hotfix/**/*", true, contextGate)
+	releaseFixture = rulesetFixture("release", "refs/heads/release/**/*", true, requiredchecks.LineContexts()...)
+	hotfixFixture  = rulesetFixture("hotfix", "refs/heads/hotfix/**/*", true, requiredchecks.LineContexts()...)
 	mainFixture    = rulesetFixture("main", "refs/heads/main", false, mainContexts...)
-	staleRelease   = rulesetFixture("release", "refs/heads/old", true, contextGate)
-	staleHotfix    = rulesetFixture("hotfix", "refs/heads/old", true, contextGate)
+	staleRelease   = rulesetFixture("release", "refs/heads/old", true, requiredchecks.LineContexts()...)
+	staleHotfix    = rulesetFixture("hotfix", "refs/heads/old", true, requiredchecks.LineContexts()...)
 
-	releaseSpec = rulesetSpec{path: releaseFile, name: "release", role: roleLine, include: "refs/heads/release/**/*", contexts: []string{contextGate}}
-	hotfixSpec  = rulesetSpec{path: hotfixFile, name: "hotfix", role: roleLine, include: "refs/heads/hotfix/**/*", contexts: []string{contextGate}}
+	releaseSpec = rulesetSpec{path: releaseFile, name: "release", role: roleLine, include: "refs/heads/release/**/*", contexts: requiredchecks.LineContexts()}
+	hotfixSpec  = rulesetSpec{path: hotfixFile, name: "hotfix", role: roleLine, include: "refs/heads/hotfix/**/*", contexts: requiredchecks.LineContexts()}
 	mainSpec    = rulesetSpec{path: mainFile, name: "main", role: roleDeploy, include: "refs/heads/main", contexts: mainContexts}
 )
 
@@ -314,7 +315,7 @@ func Test_rulesetSpecs(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []rulesetSpec{
 			releaseSpec, hotfixSpec, mainSpec,
-			{path: rulesetFile("b"), name: "b", role: roleDeploy, include: "refs/heads/b", contexts: []string{"deploy-source-check-y", contextLineGate}},
+			{path: rulesetFile("b"), name: "b", role: roleDeploy, include: "refs/heads/b", contexts: []string{"deploy-source-check-y", "plan-y-identity", "plan-y-workload", contextLineGate}},
 		}, got)
 	})
 
@@ -379,11 +380,11 @@ func Test_deployContexts(t *testing.T) {
 ]}`))
 	require.NoError(t, err)
 
-	t.Run("その宛先の決定31 の検査、その env の plan を宣言の順、線の検証の順に並べる", func(t *testing.T) {
+	t.Run("その宛先の決定31 の検査、その env の2つの root の plan、線の検証の順に並べる", func(t *testing.T) {
 		t.Parallel()
 		got, err := deployContexts("x", checks)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"deploy-source-check-x", "a1", "a2", "b1", contextLineGate}, got)
+		assert.Equal(t, []string{"deploy-source-check-x", "plan-x-identity", "plan-x-workload", contextLineGate}, got)
 	})
 
 	// 昇格は同じ head の commit をすべての宛先へ並べて運ぶ。宛先 x の出所の検査が木の不一致で落ちても、宛先 y の成功は
@@ -401,11 +402,11 @@ func Test_deployContexts(t *testing.T) {
 		assert.NotContains(t, y, "deploy-source-check-x")
 	})
 
-	t.Run("plan の無い env は決定31 の検査と線の検証だけ", func(t *testing.T) {
+	t.Run("checks.json に plan の検査が無い env でも、plan を required とする", func(t *testing.T) {
 		t.Parallel()
 		got, err := deployContexts("z", checks)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"deploy-source-check-z", contextLineGate}, got)
+		assert.Equal(t, []string{"deploy-source-check-z", "plan-z-identity", "plan-z-workload", contextLineGate}, got)
 	})
 
 	plan := func(name, env string, contexts ...string) string {

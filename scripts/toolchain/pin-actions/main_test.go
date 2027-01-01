@@ -2134,13 +2134,14 @@ func Test_pathsInputs(t *testing.T) {
 	), dedupInputs(got), "走査対象の glob は固定の接頭辞の木に、lockfile はファイルになる")
 }
 
-// dedupInputs は、ins を Name の重複を除いて順に返します。ghfiles.Patterns の .yaml と .yml は同じ木になる。
+// dedupInputs は、ins を Name の重複と Glob を除いて順に返します。ghfiles.Patterns の .yaml と .yml は同じ木になる。
 func dedupInputs(ins []checksdecl.Input) []checksdecl.Input {
 	seen := map[string]bool{}
 	var out []checksdecl.Input
 	for _, in := range ins {
 		if !seen[in.Name] {
 			seen[in.Name] = true
+			in.Glob = ""
 			out = append(out, in)
 		}
 	}

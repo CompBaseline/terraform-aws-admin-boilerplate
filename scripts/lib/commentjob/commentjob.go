@@ -101,9 +101,14 @@ func Findings(w Workflow, j Job) []lintreport.Finding {
 	if _, v := j.get("needs"); !needsAllOthers(w, v) {
 		add(j.Line, "の needs に、ほかの job をすべて1度ずつ並べてください。待たない job の結果は、書く前に空になります")
 	}
-	want := terms(w)
-	if _, v := j.get("if"); !sameTerms(v, want) {
-		add(j.Line, "の if: は `%s` にします", strings.Join(want, " && "))
+	if want := terms(w); !hasTerms(j, want) {
+		src, ok := sourceOf(j)
+		switch {
+		case !ok:
+			add(j.Line, "の if: は `%s` にします", strings.Join(want, " && "))
+		case !hasTerms(j, append(want, src.term())):
+			add(j.Line, "の if: は `%s` にします。書くことが無いときに飛ばすなら、項 `%s` だけを足します", strings.Join(want, " && "), src.term())
+		}
 	}
 	if _, v := j.get(continueOnErrorKey); yamlnode.Scalar(v) != "true" {
 		add(j.Line, "に `%s: true` がありません。書き込みの失敗で検査の run が落ちます", continueOnErrorKey)
