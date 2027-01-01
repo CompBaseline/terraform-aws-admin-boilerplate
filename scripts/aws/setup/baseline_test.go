@@ -9,6 +9,8 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/orgdecl"
 )
 
 func parseHCL(t *testing.T, src string) *hclsyntax.Body {
@@ -218,7 +220,7 @@ func Test_readOrgShape(t *testing.T) {
 		src, _, found := strings.Cut(ouMainTF, `resource "aws_organizations_organizational_unit"`)
 		require.True(t, found)
 		_, err := readOrgShape(readFiles(fixtureFiles(usecaseMainTF, src, accountsTF)), testUsecase)
-		require.ErrorIs(t, err, errOUShape)
+		require.ErrorIs(t, err, orgdecl.ErrOUShape)
 	})
 }
 

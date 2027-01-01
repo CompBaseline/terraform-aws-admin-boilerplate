@@ -2,7 +2,7 @@
 # の permission set と割当（usecases/organization-baseline の入力 identity_center）と、それに要る CI の権限の policy の、管理アカウントの
 # identity root の plan。Identity Center は段5 の後に有効にするので、段2-4 の実 plan には現れない。
 # 書式は check-plan.expected と同じ。割当の行は env/admin/identity の identity_center の割当と1行ずつ
-# 対応する。identity_center が null の採用者は、このファイルを消す（docs/setup/bootstrap.md の段3）。
+# 対応する。identity root の local.identity_center_enabled が false の間は読まれないので、置いたままにする。
 
 add module.deployment_identity.module.github_oidc.aws_iam_policy.governance_3[0]
 add module.deployment_identity.module.github_oidc.aws_iam_policy.governance_read_2[0]

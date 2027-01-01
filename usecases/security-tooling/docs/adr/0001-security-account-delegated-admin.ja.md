@@ -5,7 +5,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Scope: security-tooling
-- Related: repository-wide/ADR-0102, repository-wide/ADR-0206, repository-wide/ADR-0207, repository-wide/ADR-0301, repository-wide/ADR-0604, security-tooling/ADR-0101, security-tooling/ADR-0102
+- Related: repository-wide/ADR-0102, repository-wide/ADR-0206, repository-wide/ADR-0207, repository-wide/ADR-0301, repository-wide/ADR-0602, repository-wide/ADR-0604, security-tooling/ADR-0101, security-tooling/ADR-0102
 
 ## Context
 
@@ -59,7 +59,7 @@ security のアカウントの配線を待たずに、組織の trail と通知�
 ## 保証範囲
 
 - 保証すること: `security-tooling` を呼ぶ root が、security のアカウントの workload root（`env/security/`）だけであること（Static Analysis。`conftest/hcl/root` の宣言した env の workload root だけが呼ぶ usecase の規則）
-- 保証しないこと: AWS Provider の `aws_cloudtrail` が、委任管理者のアカウントから作った組織の trail を、作成の直後に読めること（hashicorp/terraform-provider-aws#51505。最初の apply は trail を作ったまま失敗し、state から外して import し直す手順を `security-tooling` の README の失敗の表が持つ）
+- 保証しないこと: AWS Provider の `aws_cloudtrail` が、委任管理者のアカウントから作った組織の trail を、作成の直後に読めること（hashicorp/terraform-provider-aws#51505。最初の apply は trail を作ったまま失敗し、trail が state に taint で残る。state に記録された trail と AWS の trail が同じと確かめてから taint だけを外す手順を、`security-tooling` の README の失敗の表が持つ（repository-wide/ADR-0602 (bootstrap-and-ci-authentication) 決定13））
 
 ## 検証方法
 

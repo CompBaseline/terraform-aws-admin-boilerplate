@@ -26,9 +26,11 @@ import (
 	"go/token"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -130,16 +132,19 @@ type subject struct {
 	candidates []string // 規約が認める TestXxx の名前
 }
 
+type testIndex map[string]map[string][]testFunc
+
 // testFunc は、テストファイルが宣言している TestXxx 1件です。
 type testFunc struct {
+	pkg  string
 	file string
 	line int
 }
 
 // scan は root を走査し、対象と TestXxx、および skip の書き方の違反を集めます。
-func scan(root string) (map[string][]subject, map[string]map[string]testFunc, []lintreport.Finding, error) {
+func scan(root string) (map[string][]subject, testIndex, []lintreport.Finding, error) {
 	subjects := map[string][]subject{}
-	tests := map[string]map[string]testFunc{}
+	tests := testIndex{}
 	var findings []lintreport.Finding
 
 	fset := token.NewFileSet()
@@ -166,7 +171,7 @@ func scan(root string) (map[string][]subject, map[string]map[string]testFunc, []
 
 		if strings.HasSuffix(path, testSuffix) {
 			if tests[dir] == nil {
-				tests[dir] = map[string]testFunc{}
+				tests[dir] = map[string][]testFunc{}
 			}
 			findings = append(findings, indexTestFile(fset, file, rel, dir, tests)...)
 			return nil
@@ -181,7 +186,7 @@ func scan(root string) (map[string][]subject, map[string]map[string]testFunc, []
 }
 
 // indexTestFile は、テストファイルの TestXxx を控え、skip の書き方を検査します。
-func indexTestFile(fset *token.FileSet, file *ast.File, rel, dir string, tests map[string]map[string]testFunc) []lintreport.Finding {
+func indexTestFile(fset *token.FileSet, file *ast.File, rel, dir string, tests testIndex) []lintreport.Finding {
 	var findings []lintreport.Finding
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -189,7 +194,8 @@ func indexTestFile(fset *token.FileSet, file *ast.File, rel, dir string, tests m
 			continue
 		}
 		line := fset.Position(fn.Pos()).Line
-		tests[dir][fn.Name.Name] = testFunc{file: rel, line: line}
+		name := fn.Name.Name
+		tests[dir][name] = append(tests[dir][name], testFunc{pkg: file.Name.Name, file: rel, line: line})
 		findings = append(findings, checkSkip(fset, fn, rel)...)
 	}
 	return findings
@@ -315,8 +321,26 @@ func receiverName(recv *ast.FieldList) (string, bool) {
 	}
 }
 
+// frames は、candidates の名前の TestXxx の枠を、名前と宣言の位置の形で返します。
+//
+// 同じ package の同じ名前の宣言は、build の条件が分けたファイルにしか置けないので、1つの枠として数えます。条件が重なる
+// 2つの宣言はここでは見えず、その条件のコンパイルだけが落とします。
+func frames(candidates []string, tests map[string][]testFunc) []string {
+	found := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		byPkg := map[string][]string{}
+		for _, d := range tests[c] {
+			byPkg[d.pkg] = append(byPkg[d.pkg], fmt.Sprintf("%s:%d", d.file, d.line))
+		}
+		for _, pkg := range slices.Sorted(maps.Keys(byPkg)) {
+			found = append(found, c+"（"+strings.Join(byPkg[pkg], "、")+"）")
+		}
+	}
+	return found
+}
+
 // matchSubjects は、対象1件ごとに TestXxx がちょうど1つ在ることを検査します。
-func matchSubjects(subjects map[string][]subject, tests map[string]map[string]testFunc) []lintreport.Finding {
+func matchSubjects(subjects map[string][]subject, tests testIndex) []lintreport.Finding {
 	var findings []lintreport.Finding
 	dirs := make([]string, 0, len(subjects))
 	for dir := range subjects {
@@ -326,12 +350,7 @@ func matchSubjects(subjects map[string][]subject, tests map[string]map[string]te
 
 	for _, dir := range dirs {
 		for _, s := range subjects[dir] {
-			var found []string
-			for _, c := range s.candidates {
-				if _, ok := tests[dir][c]; ok {
-					found = append(found, c)
-				}
-			}
+			found := frames(s.candidates, tests[dir])
 			switch len(found) {
 			case 1:
 				continue

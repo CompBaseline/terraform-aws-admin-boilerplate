@@ -21,9 +21,26 @@ log-archive のアカウントの証跡の保管庫と Config の受けの Bucke
 - 手元の端末に、IAM Identity Center の `<project>-read-only` の permission set の profile が、管理アカウントと log-archive のアカウントの2つ在ること。管理アカウントの profile は [`organization-baseline.md`](organization-baseline.md) の 3.12 で作る。log-archive の profile は、`aws configure sso` を管理アカウントと同じ SSO の session で実行し、アカウントに log-archive、role に `<project>-read-only` を選んで作る
 - この手順書の make の入口は、4 と 5 の job の作成を除いて読み取りだけである。どれも profile（`PROFILE`）を受け、region を log-archive の workload root の provider の region から読む
 
+### 組織の立ち上げの途中
+
+宣言 `pending_envs`（[`conftest/hcl/root/README.md`](../../conftest/hcl/root/README.md)）が終わっていない env を名指す間、`setup-audit-evidence-vault-check` と `setup-audit-evidence-writer-check` は、立ち上げがどこまで進んだかを木から読み、その段に在るものだけを求める。段を選ぶ引数は無い。`pending_envs` の無い木では、2節と3節の記述どおりである。
+
+| 段 | 書き手の前の確認 | 書き手の後の確認 |
+| --- | --- | --- |
+| log-archive だけに root が在り、GuardDuty の書き手を渡していない | 2節のとおり。GuardDuty の受けの Bucket は確かめない | 書き手がまだ無いので、AWS を読まずに 1 で止まる |
+| log-archive が終わり、GuardDuty の書き手を渡し、security に root が無い | 配信の途絶の alarm は、状態でなく、構成と通知先を見る | 管理アカウントと log-archive の Config だけを見る。組織の trail と、配信の途絶の alarm の状態は確かめない |
+| security に root が在り、保管庫の読み手を渡していない | 上と同じ | 3節のとおり。ただし、root の無い env の Config は待たない |
+| 保管庫の読み手を渡している。dev・stg・prd の root はこの段で置く | 上と同じ | 上と同じ |
+
+- 確かめていないものは、字下げした、`確かめていません` で始まる行に出し、最後に、`⚠️` で始まる行にもう一度並べる。その行が在れば、終了コードが 0 でも、すべてを確かめたことにはならない。この行に並ぶのは、段によって省いたものだけである。Bucket Policy が宣言の配信元と合わないために省いた Config の配信は、並ばない
+- `pending_envs` の在る木では、`config_source_envs` が管理アカウントとメンバーの env の5つをすべて名指していなければならない。root の無い env も、Bucket Policy とは突き合わせる
+- 保管庫の読み手は security が終わってから渡し、dev・stg・prd の root は読み手を渡してから足す。どの段にも当たらない木と、`pending_envs` を読めない木は、AWS を読まずに 1 で止まる
+
 ## 2. 書き手の前の確認
 
 組織の trail（#473）と、各アカウントの Config の配信（#22。配信元は `env/log-archive/main.tf` の `config_source_envs`）を有効にする変更の前に行い、結果をその変更の着手の条件にする。
+
+組織の立ち上げの途中では、log-archive 自身の Config の配信だけは例外で、この確認より前に、log-archive の workload root の最初の apply で始まる。その object の replica が `PutRequests` に数えられるかは、確かめていない。数えられるなら、replica が届いた1時間は、途絶の alarm が `OK` になる。`❌` が alarm の状態の行だけで、状態が `OK` なら、`ALARM` に戻るまで待って入口をもう一度打つ。戻らなければ、止まって所有者に返す。
 
 1. log-archive の profile で、保管庫を確かめる。入口は次を1行ずつ `✅`・`❌` で出す
    - Object Lock が有効で、既定の保持が COMPLIANCE・`env/log-archive/main.tf` の `retention_days` の日数であること
@@ -53,7 +70,7 @@ log-archive のアカウントの証跡の保管庫と Config の受けの Bucke
    make setup-audit-evidence-describe-key-check PROFILE=<管理アカウントの read-only の profile>
    ```
 
-どちらも、すべて `✅` なら 0、`❌` が在るか資格情報が前提に合わなければ 1、aws の失敗、読めない応答、Terraform の宣言を読めないときは 2 で終わる。出力の12桁の数字は伏せる。結果は `✅`・`❌` の行を、書き手を有効にする Pull Request に写す。aws の失敗の行は、aws のエラーの文が SSO のセッション名（利用者の名前）を含みうるので写さず、Pull Request には失敗した操作の名前だけを書く。
+どちらも、すべて `✅` なら 0、`❌` が在るか資格情報が前提に合わなければ 1、aws の失敗、読めない応答、Terraform の宣言を読めないときは 2 で終わる。出力の12桁の数字は伏せる。結果は `✅`・`❌` の行と、在れば `確かめていません` と `⚠️` の行を、書き手を有効にする Pull Request に写す。aws の失敗の行は、aws のエラーの文が SSO のセッション名（利用者の名前）を含みうるので写さず、Pull Request には失敗した操作の名前だけを書く。
 
 ## 3. 書き手の後の確認
 
@@ -87,6 +104,25 @@ make setup-audit-evidence-writer-check PROFILE=<log-archive の read-only の pr
 - 別の組織に同じ名前の環境が在る場合は見分けない
 
 終了コード、12桁の数字の伏せ、結果の写し方は2節と同じである。結果は組織の trail を有効にした issue に写し、Config の配信元ごとの行と保持の起点の行は Config の配信を有効にした issue（#22）にも写す。
+
+### 読み手を足した後の確認
+
+`audit_reader_account_id` を渡す変更を log-archive へ昇格した apply の後に行う。別のアカウントからの読み取りには、保管庫の Bucket Policy と証跡の鍵の Key Policy の両方の許可が要るので、片方だけなら `❌` になる。log-archive の profile で、入口が次をそれぞれ1行で出す。
+
+- Bucket Policy の、AWS のサービスのほかの主体を許す文が、宣言の security の調査用の role の文とちょうど一致する
+- 証跡の鍵の alias が、このアカウントの Enabled の鍵を指し、保管庫の既定の暗号化が、その鍵を ARN で指す
+- Key Policy の、アカウントの外の主体に `kms:DescribeKey` を超えて許す文が、同じ role の宣言の文とちょうど一致する
+- Key Policy に Deny の文が無い
+
+```sh
+make setup-audit-evidence-reader-check PROFILE=<log-archive の read-only の profile>
+```
+
+期待する文は、`usecases/audit-evidence` と `modules/kms` の宣言を評価して組む。すべて `✅` なら 0 で終わる。`❌` が在るか、読み手をまだ渡していないか、資格情報が log-archive でなければ 1 で終わる。aws の失敗か、宣言を読めないときは 2 で終わる。
+
+role の IAM policy、既に在る object が使う鍵、実際に読めることは確かめない。Bucket Policy の余分な Deny も見ない。昇格の apply が終わった後に起動した drift の実行で、`drift-log-archive-workload` が drift なしで終わることを確かめる。それより前に起動した実行は、読み手を足した後の状態を示さない。
+
+組織の立ち上げの途中では、dev・stg・prd の root を足す前に行う。
 
 ## 4. 複製に失敗した版を保管庫へ運ぶ
 

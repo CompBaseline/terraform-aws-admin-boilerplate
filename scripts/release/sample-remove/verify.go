@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"scripts/lib/atomicwrite"
 	"scripts/lib/checkcallers"
 	"scripts/lib/checksdecl"
+	"scripts/lib/checktriggers"
 	"scripts/lib/releasecheckdecl"
 	"scripts/lib/removedtree"
 	"scripts/lib/xerrors"
@@ -27,8 +30,9 @@ var (
 	errLeftover = xerrors.New("❌ 取り除いた後の木に、取り除いたものの名前が残ります")
 	// errNoLeftoverTargets: 何も照らさない照合は、残りが無いことと区別できない。
 	errNoLeftoverTargets = xerrors.New("❌ 取り除いた後の木で、照らすファイルか取り除いたものの名前が0件です")
+	errRestored          = xerrors.New("❌ 取り除いた後の木に、元の形に戻るはずの行がちょうど1回ありません")
 	errStaleLeftover     = xerrors.New("❌ 取り除いた後の木の残りの許しが、どの残りにも当たりません")
-	errDerivedPaths      = xerrors.New("❌ 取り除いた後の木の線の検証の検査の paths が、manifest と印から導いたものと違います（make sample-remove-paths-apply で書き直します）")
+	errDerivedPaths      = xerrors.New("❌ 取り除いた後の木の検査の paths が、manifest と印から導いたものと違います（make sample-remove-paths-apply で書き直します）")
 )
 
 // leftoverTerms は、取り除いたものの名前です。manifest の領域の名前と、消すパスと、外す検査の名前。
@@ -54,6 +58,49 @@ func afterContent(root, f string, p plan) (string, error) {
 		return "", readErr(f, err)
 	}
 	return string(b), nil
+}
+
+// restoredLine は、取り除いた後の木のファイル path に、ちょうど1回在らなければならない行。取り除くと元の形に戻る宣言が、印の誤りで
+// 戻らないことを、印を読む側と独立に落とす。
+type restoredLine struct{ path, line string }
+
+// checkRestored は、ds を取り除いた後の木に、ds の [domain.restored] の行がちょうど1回ずつ在ることを確かめます。ファイルが
+// 取り除いた後の木に無ければ、行も無いとして誤りにする。
+func checkRestored(root string, ds []domain, p plan) error {
+	var missing []string
+	for _, d := range ds {
+		for _, r := range d.restored {
+			n, err := countRestored(root, r, p)
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				missing = append(missing, fmt.Sprintf("%s の `%s`（%d 回）", r.path, strings.TrimSpace(r.line), n))
+			}
+		}
+	}
+	if len(missing) > 0 {
+		return xerrors.Wrap(errRestored, strings.Join(missing, "、"))
+	}
+	return nil
+}
+
+// countRestored は、取り除いた後の木の r.path に r.line が在る回数を返します。ファイルが取り除いた後の木に無ければ 0。
+func countRestored(root string, r restoredLine, p plan) (int, error) {
+	if p.gone(r.path) {
+		return 0, nil
+	}
+	content, err := afterContent(root, r.path, p)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for l := range strings.Lines(content) {
+		if strings.TrimSuffix(l, "\n") == r.line {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // checkLeftovers は、取り除いた後の木（消すパスを除いた files の、p の書き換えの後の中身）に、取り除いたものの名前が
@@ -83,6 +130,10 @@ func checkLeftovers(root string, ds []domain, files []string, p plan) error {
 			return err
 		}
 		content, err = withoutCallerRegions(f, content)
+		if err != nil {
+			return err
+		}
+		content, err = withoutTriggerRegions(f, content)
 		if err != nil {
 			return err
 		}
@@ -140,7 +191,7 @@ func unallowedHits(f, content string, ds []domain, allows []ownedLeftover) []str
 // 取り除いた後に make check-callers-apply が、取り除いた後の検査の宣言から作り直す。印の外は照らす。
 func withoutCallerRegions(f, content string) (string, error) {
 	for _, t := range checkcallers.Targets() {
-		if f != ".github/workflows/"+t.File {
+		if f != workflowsDir+"/"+t.File {
 			continue
 		}
 		out, err := checkcallers.Replace([]byte(content), "")
@@ -150,6 +201,19 @@ func withoutCallerRegions(f, content string) (string, error) {
 		return string(out), nil
 	}
 	return content, nil
+}
+
+// withoutTriggerRegions は、f が workflowsDir の直下の、check-triggers の印を持つ workflow なら、その印の間を空にした content を返します。印の間は、
+// 取り除いた後に make check-triggers-apply が検査の宣言から作り直す。作り直しの漏れは required-check-lint が落とす。どちらも直下だけを見るので、入れ子のファイルは照らす。宣言そのものは照らす。
+func withoutTriggerRegions(f, content string) (string, error) {
+	if path.Dir(f) != workflowsDir || filepath.Ext(f) != ".yaml" || !checktriggers.HasMarker([]byte(content)) {
+		return content, nil
+	}
+	out, err := checktriggers.Replace([]byte(content), checktriggers.Regions{})
+	if err != nil {
+		return "", xerrors.Join(errRead, xerrors.Wrap(err, f))
+	}
+	return string(out), nil
 }
 
 func normalizeTerm(s string) string { return strings.ReplaceAll(strings.ToLower(s), "_", "-") }
@@ -177,8 +241,12 @@ func termHits(content string, terms []string) []string {
 	return hits
 }
 
+// treeExtras は、呼ぶ検査の paths の外で、取り除いた後の木を変えるものです。取り除く道具とそれが import するパッケージ、
+// 取り除く手順の起動の定義、job の封じ込めの宣言。
+var treeExtras = []string{"scripts/release/sample-remove/**", "scripts/lib/**", ".makefiles/**", "Makefile", ".github/egress.toml"}
+
 // derivedPaths は、取り除いた後の木で組 g の検査を走らせる検査の paths を返します。その検査が select を持つ（gate が
-// 取り除きに関わるかで選ぶ）なら空を返す。そうでなければ規則は [treeCoverage] と同じで、呼ぶ検査のどれかが常に走る（paths が
+// 取り除きに関わるかで選ぶ）なら空を返す。そうでなければ、呼ぶ検査のどれかが常に走る（paths が
 // 空）なら空を返す —— 取り除いた後の木の結果は、元の検査を走らせる変更のどれでも変わりうる。そうでなければ、呼ぶ検査の
 // paths、自身の workflow、消すパス（ディレクトリは配下の全部）、印を持つファイル、取り除き方と検査の集合を決める
 // [treeExtras] と宣言のファイルを、字の順に重ねずに返す。
@@ -190,7 +258,7 @@ func derivedPaths(root string, p plan, decl checksdecl.Decl, g removedtree.Group
 	if err != nil {
 		return nil, err
 	}
-	out := []string{".github/workflows/" + g.Workflow}
+	out := []string{workflowsDir + "/" + g.Workflow}
 	for _, c := range checks {
 		if len(c.Paths) == 0 {
 			return []string{}, nil

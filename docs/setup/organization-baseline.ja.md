@@ -125,7 +125,7 @@ role の引き受けは連鎖なので、セッションは1時間を超えず�
 
 ### 3.4 break-glass の資格情報を設定する
 
-管理アカウントの管理者の資格情報で行う。メンバーアカウントを作る変更より前に終える。break-glass の user（`usecases/organization-baseline` の宣言の user）が apply で作られていなければ、書き込む入口は書き込まずに止まり、確認の入口は `❌` を出す。
+管理アカウントの管理者の資格情報で行う。新しい組織では、[bootstrap 手順書](bootstrap.md) の段4 の apply が break-glass の user とメンバーアカウントを一緒に作るので、その apply の後、一時 IAM user を消す前に行う。それ以外では、メンバーアカウントを作る変更より前に終える。break-glass の user（`usecases/organization-baseline` の宣言の user）が apply で作られていなければ、書き込む入口は書き込まずに止まり、確認の入口は `❌` を出す。
 
 1. `make setup-organization-baseline-break-glass-login PROFILE=<管理アカウントの profile>` で、パスワードの無い user に、コンソールのパスワードを置く。パスワードは表示されない打ち込みで2回入れ、引数と shell の履歴に残らない。password policy に合わなければ AWS が拒む（アクセスキーは作らない。group の policy が拒む）
 2. それぞれに、フィッシングに強い MFA（FIDO）を登録する。TOTP（認証アプリの仮想 MFA と、ハードウェアの TOTP の装置）は使わない
@@ -240,7 +240,7 @@ SCP の文のうち2つは、作るアカウントに左右される。作る変
 
 ### 3.9 サービスの信頼アクセスを有効にする
 
-CloudTrail・AWS Config・IAM Access Analyzer の分はセキュリティのサービスの委任管理者を security のアカウントに指定する変更の merge より前に、EC2 の分は EC2 の declarative policy の account status report を作る前に要る。どちらか早い方の前に、まとめて1回行う。新しく使う管理アカウントでは、段4 の apply が組織を作った後に、3.5 と一緒に行う（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定1）。CloudTrail・AWS Config・IAM Access Analyzer の委任管理者の登録は、信頼アクセスが有効でないと拒まれる（Organizations の `SERVICE_ACCESS_NOT_ENABLED`）。GuardDuty・Inspector・Security Hub・Amazon Macie は、指定の API が信頼アクセスを有効にするので、ここでは行わない。Amazon Macie の指定は、security のアカウントの各リージョンで Macie そのものも有効にする（Amazon Macie User Guide の、組織の委任管理者の指定の頁）。EC2 の信頼アクセスは、EC2 の declarative policy（`ec2-defaults`）を付ける前に見る account status report（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定7）の作成に要る（Amazon EC2 API Reference「StartDeclarativePoliciesReport」）。policy の種類の有効化（木の `enabled_policy_types`）は、信頼アクセスを含まない（AWS Organizations User Guide の EC2 の declarative policy の始め方）。
+CloudTrail・AWS Config・IAM Access Analyzer の分はセキュリティのサービスの委任管理者を security のアカウントに指定する変更の merge より前に、EC2 の分は EC2 の declarative policy の account status report を作る前に要る。どちらか早い方の前に、まとめて1回行う。新しく使う管理アカウントでは、段4 の apply が組織を作った後に、3.5 と一緒に行う（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定1）。CloudTrail・AWS Config・IAM Access Analyzer の委任管理者の登録は、信頼アクセスが有効でないと拒まれる（Organizations の `SERVICE_ACCESS_NOT_ENABLED`）。GuardDuty・Inspector・Security Hub・Amazon Macie は、指定の API が信頼アクセスを有効にするので、ここでは行わない。段4 の apply が組織を作るときは、GuardDuty と Inspector の分をその作成が先に有効にしている（[organization-baseline/ADR-0001](../../usecases/organization-baseline/docs/adr/0001-governance-in-management-identity-root.md) 決定5）。Amazon Macie の指定は、security のアカウントの各リージョンで Macie そのものも有効にする（Amazon Macie User Guide の、組織の委任管理者の指定の頁）。EC2 の信頼アクセスは、EC2 の declarative policy（`ec2-defaults`）を付ける前に見る account status report（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定7）の作成に要る（Amazon EC2 API Reference「StartDeclarativePoliciesReport」）。policy の種類の有効化（木の `enabled_policy_types`）は、信頼アクセスを含まない（AWS Organizations User Guide の EC2 の declarative policy の始め方）。
 
 1. `make setup-organization-baseline-service-access PROFILE=<管理アカウントの profile>` を実行する。CloudTrail・AWS Config・IAM Access Analyzer・EC2 の信頼アクセスのうち無効なものを差分として示し、project の名前の入力を受けてから有効にし、確かめ直す。既にすべて有効なら何もしない
 2. `make setup-organization-baseline-service-access-check PROFILE=<管理アカウントの profile>` の出力を Pull Request に書く（4つの信頼アクセスが有効である）
@@ -352,6 +352,7 @@ CI の plan と apply の全文は、state の鍵の Key Policy が読み手に�
 3. 終えたら、`~/.aws/config` から `[profile <名前>]` の節を消す（`aws` に節を消すコマンドは無い）。SSO から取った role の資格情報は `~/.aws/cli/cache` に残り、permission set のセッションの長さが過ぎるまで使えるので、`~/.aws/cli/cache` の file もすべて消す（ほかの profile の分は、次の呼び出しで取り直す）
 4. `aws configure list-profiles | grep -E '^[0-9]{12}_|terraform-plan-temp|org-admin-temp'` が何も出さないことを確かめる。ポータルの既定の名前（`<アカウント ID>_<permission set>`）の節が出たら、前の Access keys の写しの残りなので消す
 
+<!-- sample:begin -->
 #### 旧の出力の鍵を退役する
 
 2つの出力の Bucket を state の鍵へ寄せ、旧の出力の鍵を Terraform の state から外す変更の apply が、6つの identity root（admin・security・log-archive・dev・stg・prd）で済んだ後に行う。旧の出力の鍵は、本リポジトリの `alias/<project>-<env>-tfoutput` の6本と、払い出しの `alias/<project>-svc-<env>-tfoutput`（dev・stg・prd）の3本である。CI の role は鍵の削除を予約できないので、break-glass の role で予約する（[state-backend/ADR-0002](../../usecases/state-backend/docs/adr/0002-service-state-backend.md) 決定7、[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定18）。
@@ -415,6 +416,7 @@ CI の plan と apply の全文は、state の鍵の Key Policy が読み手に�
 
 - 6つの root: `module.state_backend.module.output_kms.aws_kms_key.this`・`module.state_backend.module.output_kms.aws_kms_key_policy.this`・`module.state_backend.module.output_kms.aws_kms_alias.this`
 - dev・stg・prd では加えて: `module.state_backend.module.service_backend[0].aws_kms_key.output`・`module.state_backend.module.service_backend[0].aws_kms_alias.output`
+<!-- sample:end -->
 
 ### 3.13 Identity Center の user が MFA を失ったとき
 

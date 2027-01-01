@@ -6,6 +6,11 @@ variable "project" {
     condition     = can(regex("^[a-z0-9]+$", var.project)) && length(var.project) <= 13
     error_message = "project は英小文字と数字だけの13文字以内にしてください。"
   }
+
+  validation {
+    condition     = !anytrue([for p in ["xn--", "sthree-", "amzn-s3-demo-"] : startswith("${var.project}-", p)])
+    error_message = "Bucket の名前が S3 の予約している接頭辞（xn--、sthree-、amzn-s3-demo-）で始まるので、project を sthree にしないでください。"
+  }
 }
 
 variable "manage_role_arn" {

@@ -40,7 +40,11 @@ func writeChecksDecl(t *testing.T, root, name string, paths []string) {
 		{"name": name, "workflow": "versions-check.yaml", "paths": paths, "scope": "tree", "required": true},
 	}})
 	require.NoError(t, err)
-	writeTree(t, root, map[string]string{checksdecl.File: string(decl), ".github/workflows/versions-check.yaml": pathsWorkflow})
+	files := map[string]string{checksdecl.File: string(decl), ".github/workflows/versions-check.yaml": pathsWorkflow}
+	for _, tool := range pathsTools {
+		files["scripts/"+tool+"/main.go"] = "package main\n"
+	}
+	writeTree(t, root, files)
 }
 
 func Test_pathsInputs(t *testing.T) {
@@ -51,7 +55,7 @@ func Test_pathsInputs(t *testing.T) {
 		got, err := pathsInputs(t.TempDir())
 		require.NoError(t, err)
 		for _, want := range []string{miseFile, "mise.lock", pyToolsReqs, layerDeclFile, setupMiseAction, toolsDockerfile,
-			hostToolsMake, "scripts/go.mod", "docker/tools/node/", "python/", "docker/", "Makefile", ".github",
+			hostToolsMake, "scripts/go.mod", "docker/tools/node/", "python/", "Makefile", ".github",
 			"scripts/toolchain/versions/", "scripts/toolchain/pin-mise/", "scripts/toolchain/pin-pnpm/", "scripts/toolchain/node-tools/", "scripts/toolchain/python-tools/", "scripts/lib/"} {
 			assert.Contains(t, got, checksdecl.PathInput(want))
 		}
@@ -68,13 +72,13 @@ func Test_pathsInputs(t *testing.T) {
 		}
 	})
 
-	t.Run("在る agentScanRoots のディレクトリは、その下のどの深さも入力にする", func(t *testing.T) {
+	t.Run("agentScanRoots のファイルを入力にし、ディレクトリは check-paths-lint に任せる", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{".github/x": "", "Makefile": ""})
 		got, err := pathsInputs(root)
 		require.NoError(t, err)
-		assert.Contains(t, got, checksdecl.PathInput(".github/"))
+		assert.NotContains(t, got, checksdecl.PathInput(".github/"))
 		assert.Contains(t, got, checksdecl.PathInput("Makefile"))
 		assert.NotContains(t, got, checksdecl.PathInput(".github"))
 	})

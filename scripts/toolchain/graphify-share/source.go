@@ -328,10 +328,10 @@ func (g github) newestShared(ctx context.Context, branch string) (r workflowRun,
 	}
 
 	if truncated {
-		return workflowRun{}, 0, nil, xerrors.Wrapf(errRunLimit, "%s の新しい方から %d 件に、失効していない %s<試行> がありません", branch, len(runs), artifactPrefix)
+		return workflowRun{}, 0, skipped, xerrors.Wrapf(errRunLimit, "%s の新しい方から %d 件に、失効していない %s<試行> がありません", branch, len(runs), artifactPrefix)
 	}
 
-	return workflowRun{}, 0, nil, xerrors.Wrapf(errNoRun, "%s の成功した実行 %d 件に、失効していない %s<試行> がありません", branch, len(runs), artifactPrefix)
+	return workflowRun{}, 0, skipped, xerrors.Wrapf(errNoRun, "%s の成功した実行 %d 件に、失効していない %s<試行> がありません", branch, len(runs), artifactPrefix)
 }
 
 // artifactID は、実行 run の試行の、失効していない共有グラフの artifact の ID を返します。無ければ ok は false。

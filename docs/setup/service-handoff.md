@@ -12,7 +12,7 @@ Place the values that the dev, stg and prd identity roots provisioned as secrets
 
 The prerequisites are as follows.
 
-- The provisioning of that env's identity root has been applied and the contract parameter exists. If that apply failed while creating the key, perform 3.3
+- The provisioning of that env's identity root has been applied and the contract parameter exists. In a bring-up, stage 5 of 3.5 of the [member account bootstrap runbook](member-bootstrap.md) starts the provisioning. If that apply failed while creating the key, perform 3.3
 - The receiving repository has the environments `<env>-service-plan`, `<env>-service-apply` and `<env>-service-unlock`. Creating the environments belongs to the bootstrap of the receiving repository
 - When the version of the contract went up, the receiving CI supports that version before the values are placed. The receiving CI stops when `SERVICE_CONTRACT_VERSION` and the version it supports differ (repository-wide/ADR-0605 decision 9). After every apply that changes the version, redo 3.1 and 3.2. Version 4 adds `cost_tag_key`, which the receiving side reads from the contract parameter; it is not placed as a secret
 - `gh` is authenticated to the receiving repository. The environment variables `GH_REPO` and `GH_HOST` are not set (if they are, the entry point does not write)

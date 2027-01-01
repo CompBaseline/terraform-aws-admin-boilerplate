@@ -1210,8 +1210,8 @@ func checkMakeRulesReadSetup(t *testing.T) {
 // wantFreeTargets は、読み取りと確かめないまま規則なしにした target の期待。
 // 本体の一覧から作らない。
 var wantFreeTargets = []string{
-	"setup-account-baseline-default-vpc-check", "setup-aws-login", "setup-bootstrap-admin-identity-plan", "setup-gh-login",
-	"setup-labels-create", "setup-organization-baseline-ec2-report", "setup-organization-baseline-ec2-report-cancel",
+	"setup-account-baseline-default-vpc-check", "setup-audit-tree", "setup-aws-login", "setup-bootstrap-admin-identity-plan", "setup-gh-login",
+	"setup-labels-create", "setup-member-tree", "setup-organization-baseline-ec2-report", "setup-organization-baseline-ec2-report-cancel",
 	// remover:begin
 	"setup-remove-all",
 	// doc-language:begin
@@ -1220,7 +1220,7 @@ var wantFreeTargets = []string{
 	"setup-remove-licensed",
 	"setup-remove-samples",
 	// remover:end
-	"setup-security-tooling-dlq-read", "setup-sso-login",
+	"setup-security-tooling-dlq-read", "setup-sso-login", "setup-starting-tree",
 }
 
 // wantAskTargets は、名指しで ask に残す、実環境と GitHub の設定を変える取り消しにくい書き込みの target の期待。本体の
@@ -1251,7 +1251,8 @@ var wantTerminalTargets = []string{
 	"setup-organization-baseline-stack-instance-region-probe", "setup-organization-baseline-stacksets-access",
 	"setup-security-tooling-alarm-notify", "setup-security-tooling-macie-members",
 	"setup-security-tooling-retired-regions-disable", "setup-security-tooling-sample-findings",
-	"setup-service-handoff-set", "setup-state-backend-output-key-retire",
+	"setup-service-handoff-set",
+	"setup-state-backend-output-key-retire", // sample:line
 }
 
 // wantRenamed は、setup- へ改名する前の名前の期待。本体の表から作らない（改名の commit の差分を読んで挙げた）。
@@ -1285,6 +1286,7 @@ var wantReadTargets = []string{
 	"setup-audit-evidence-guardduty-replication-retry-check",
 	"setup-audit-evidence-guardduty-retire-drain-check",
 	"setup-audit-evidence-guardduty-retire-removal-check",
+	"setup-audit-evidence-reader-check",
 	"setup-audit-evidence-vault-check",
 	"setup-audit-evidence-writer-check",
 	"setup-bootstrap-check-account",
@@ -1322,12 +1324,13 @@ var wantReadTargets = []string{
 	"setup-organization-baseline-stacksets-access-check",
 	"setup-security-tooling-access-analyzer-check",
 	"setup-security-tooling-aggregator-check",
+	"setup-security-tooling-detectors",
 	"setup-security-tooling-export-check",
 	"setup-security-tooling-macie-check",
 	"setup-security-tooling-notification-check",
 	"setup-security-tooling-retired-regions-check",
 	"setup-service-handoff-check",
-	"setup-state-backend-output-key-versions",
+	"setup-state-backend-output-key-versions", // sample:line
 }
 
 func Test_UnmaskVars(t *testing.T) {

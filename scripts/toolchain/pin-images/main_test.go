@@ -14,6 +14,7 @@ import (
 
 	"scripts/lib/checksdecl"
 	"scripts/lib/cooldown"
+	"scripts/lib/ghfiles"
 	"scripts/lib/lockfile"
 	"scripts/lib/testenv"
 	"scripts/lib/xerrors"
@@ -1080,6 +1081,19 @@ func Test_digestAgeDays(t *testing.T) {
 
 func Test_quarantine(t *testing.T) {
 	t.Parallel()
+
+	t.Run("経過日数は候補の digest を固定して読む", func(t *testing.T) {
+		t.Parallel()
+		ref := imageRef{image: "alpine", tag: "3.24"}
+		fresh := dockerTool(t, dockerStubBody(digestFresh, time.Now().UTC()))
+		tool := func(ctx context.Context, dir string, env []string, step string, operands ...string) *exec.Cmd {
+			assert.Equal(t, []string{ref.image + "@" + digestFresh}, operands)
+			return fresh(ctx, dir, env, step, operands...)
+		}
+		use, _, err := quarantine(t.Context(), tool, ref, ref.key(), digestFresh, 14, map[string]string{ref.key(): digestStale})
+		require.NoError(t, err)
+		assert.Equal(t, digestStale, use)
+	})
 	ref := imageRef{image: "alpine", tag: "3.24"}
 	key := ref.key()
 	existing := map[string]string{key: digestStale}
@@ -1897,9 +1911,11 @@ func Test_pathsInputs(t *testing.T) {
 	t.Parallel()
 
 	got := pathsInputs()
-	want := []checksdecl.Input{checksdecl.PathInput("docker/"), checksdecl.GlobInput(composePattern)}
-	want = append(want, checksdecl.PathInputs(lockFile,
-		".github/workflows/", ".github/workflows/", ".github/actions/", ".github/actions/",
+	want := []checksdecl.Input{checksdecl.GlobInput(dockerfilePattern), checksdecl.GlobInput(composePattern), checksdecl.PathInput(lockFile)}
+	for _, p := range ghfiles.Patterns() {
+		want = append(want, checksdecl.GlobInput(p))
+	}
+	want = append(want, checksdecl.PathInputs(
 		"scripts/toolchain/pin-images/", "scripts/lib/", "scripts/go.mod", "scripts/go.sum")...)
 	assert.Equal(t, want, got, "Dockerfile と workflow の glob は木に、直下の compose の glob は glob そのものに、lockfile はファイルになる")
 }
@@ -1911,6 +1927,7 @@ func Test_checkPaths(t *testing.T) {
 		t.Helper()
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, "docker-compose.yaml"), "")
+		writeFile(t, filepath.Join(root, "docker", "app", "Dockerfile"), "")
 		writeChecks(t, root, paths)
 		return root
 	}
@@ -1932,9 +1949,9 @@ func Test_checkPaths(t *testing.T) {
 		assert.Contains(t, err.Error(), composePattern)
 	})
 
-	t.Run("Dockerfile の木を見本の深さでしか覆わなければ ErrCoverage", func(t *testing.T) {
+	t.Run("Dockerfile の木を、いま在るファイルでしか覆わなければ ErrCoverage", func(t *testing.T) {
 		t.Parallel()
-		err := checkPaths(repo(t, strings.Replace(coveringPaths, `"docker/**"`, `"docker/*/Dockerfile", "docker/images-pin.toml"`, 1)))
+		err := checkPaths(repo(t, strings.Replace(coveringPaths, `"docker/**"`, `"docker/app/Dockerfile", "docker/images-pin.toml"`, 1)))
 		require.ErrorIs(t, err, checksdecl.ErrCoverage)
 		assert.Contains(t, err.Error(), "読む docker/ の変化")
 	})

@@ -69,10 +69,10 @@ test_RT001_deny_missing_service_provisioning if {
 test_RT401_deny_provision_values if {
 	msgs := with_id(svc_denies(fx("RT401_deny_provision_values")), "RT401")
 	msgs == {
-		"RT401 [払い出しの真偽値] env/mem/identity/main.tf の module.state_backend の provision_service が、参照や関数の呼び出しを含まない true ではありません（宣言 service_provisioning.envs）",
-		"RT401 [払い出しの真偽値] env/mem/identity/main.tf の module.deployment_identity の provision_service が、参照や関数の呼び出しを含まない true ではありません（宣言 service_provisioning.envs）",
-		"RT401 [払い出しの真偽値] env/mgmt/identity/main.tf の module.state_backend の provision_service が、参照や関数の呼び出しを含まない false ではありません（宣言 service_provisioning.envs）",
-		"RT401 [払い出しの真偽値] env/mgmt/identity/main.tf の module.deployment_identity の provision_service が、参照や関数の呼び出しを含まない false ではありません（宣言 service_provisioning.envs）",
+		"RT401 [払い出しの真偽値] env/mem/identity/main.tf の module.state_backend の provision_service が、参照や関数の呼び出しを含まない true ではありません（true は、宣言 service_provisioning.envs の env で、env/mgmt/identity に一時の module も removed も無いときだけ）",
+		"RT401 [払い出しの真偽値] env/mem/identity/main.tf の module.deployment_identity の provision_service が、参照や関数の呼び出しを含まない true ではありません（true は、宣言 service_provisioning.envs の env で、env/mgmt/identity に一時の module も removed も無いときだけ）",
+		"RT401 [払い出しの真偽値] env/mgmt/identity/main.tf の module.state_backend の provision_service が、参照や関数の呼び出しを含まない false ではありません（true は、宣言 service_provisioning.envs の env で、env/mgmt/identity に一時の module も removed も無いときだけ）",
+		"RT401 [払い出しの真偽値] env/mgmt/identity/main.tf の module.deployment_identity の provision_service が、参照や関数の呼び出しを含まない false ではありません（true は、宣言 service_provisioning.envs の env で、env/mgmt/identity に一時の module も removed も無いときだけ）",
 	}
 }
 

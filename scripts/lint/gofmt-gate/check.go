@@ -15,6 +15,8 @@ import (
 	"scripts/lib/xerrors"
 )
 
+const workError = "-work %v"
+
 // runCheck は、.go の0件の番兵・canary・本走査を、この順に走らせます。前の段が落ちれば、後の段を起動しません。
 // root はリポジトリ直下です。-work の検証は [workdir.Resolve] が持ちます。
 func runCheck(args []string, w io.Writer, tool toolFunc, root string) error {
@@ -31,16 +33,21 @@ func runCheck(args []string, w io.Writer, tool toolFunc, root string) error {
 	if !filepath.IsLocal(*dir) {
 		return xerrors.Wrapf(errUsage, "-dir %q はリポジトリ直下からの相対パスで、外へ出ないものに限ります", *dir)
 	}
-	if _, err := workdir.Resolve(root, *work); err != nil {
-		return xerrors.Wrapf(errUsage, "-work %v", err)
+	workPath, err := workdir.Resolve(root, *work)
+	if err != nil {
+		return xerrors.Wrapf(errUsage, workError, err)
 	}
-	n, err := countGoFiles(filepath.Join(root, *dir))
+	excluded, err := filepath.EvalSymlinks(workPath)
+	if err != nil && !os.IsNotExist(err) {
+		return xerrors.Wrapf(errRead, workError, err)
+	}
+	n, err := countGoFiles(filepath.Join(root, *dir), excluded)
 	if err != nil {
 		return err
 	}
 	fixture, err := workdir.Recreate(root, *work)
 	if err != nil {
-		return xerrors.Wrapf(errRead, "-work %v", err)
+		return xerrors.Wrapf(errRead, workError, err)
 	}
 	defer workdir.Cleanup(root, *work, w)
 	if err := runCanary(fixture, w, tool); err != nil {
@@ -56,7 +63,7 @@ func runCheck(args []string, w io.Writer, tool toolFunc, root string) error {
 
 // countGoFiles は、dir の下の .go を gofmt と同じ選び方（. で始まらない名前）で数えます。dir が無い・読めないなら
 // errRead、0件なら errNoInput です。
-func countGoFiles(dir string) (int, error) {
+func countGoFiles(dir, excluded string) (int, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
 		return 0, xerrors.Wrapf(errRead, "%v", err)
@@ -64,10 +71,20 @@ func countGoFiles(dir string) (int, error) {
 	if !info.IsDir() {
 		return 0, xerrors.Wrapf(errRead, "%s はディレクトリではありません", dir)
 	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return 0, xerrors.Wrapf(errRead, "%v", err)
+	}
 	n := 0
-	err = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(realDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if path == excluded {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if !d.IsDir() && !strings.HasPrefix(d.Name(), ".") && strings.HasSuffix(d.Name(), ".go") {
 			n++

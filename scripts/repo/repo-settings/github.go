@@ -126,7 +126,7 @@ type rulesetRef struct {
 func fetchRepositoryRulesets(ctx context.Context, c githubClient, repo string) ([]rulesetRef, error) {
 	var out []rulesetRef
 	for page := 1; ; page++ {
-		var list []struct {
+		var list *[]struct {
 			ID         int64  `json:"id"`
 			Name       string `json:"name"`
 			SourceType string `json:"source_type"`
@@ -134,7 +134,10 @@ func fetchRepositoryRulesets(ctx context.Context, c githubClient, repo string) (
 		if err := c.do(ctx, http.MethodGet, pagedPath(reposPrefix+repo+"/rulesets?includes_parents=false", page), nil, &list); err != nil {
 			return nil, err
 		}
-		for _, r := range list {
+		if list == nil {
+			return nil, xerrors.Wrapf(errUnexpectedResponse, "ruleset の一覧が null です")
+		}
+		for _, r := range *list {
 			if r.SourceType == "" {
 				return nil, xerrors.Wrapf(errUnexpectedResponse, "ruleset %d に source_type がありません", r.ID)
 			}
@@ -142,7 +145,7 @@ func fetchRepositoryRulesets(ctx context.Context, c githubClient, repo string) (
 				out = append(out, rulesetRef{ID: r.ID, Name: r.Name})
 			}
 		}
-		if len(list) < perPage {
+		if len(*list) < perPage {
 			return out, nil
 		}
 	}
@@ -275,7 +278,7 @@ type apiReviewer struct {
 // apiProtectionRule は、environment の protection_rules の1件の応答。
 type apiProtectionRule struct {
 	Type              string         `json:"type"`
-	WaitTimer         int            `json:"wait_timer"`
+	WaitTimer         *int           `json:"wait_timer"`
 	Reviewers         *[]apiReviewer `json:"reviewers"`
 	PreventSelfReview *bool          `json:"prevent_self_review"`
 }
@@ -351,7 +354,11 @@ func applyProtectionRules(le *liveEnv, rules []apiProtectionRule) {
 			}
 			le.Reviewers = append(le.Reviewers, liveReviewers(*r.Reviewers)...)
 		case "wait_timer":
-			le.WaitTimer = r.WaitTimer
+			if r.WaitTimer == nil {
+				le.WaitTimerMissing = true
+				continue
+			}
+			le.WaitTimer = *r.WaitTimer
 		}
 	}
 }

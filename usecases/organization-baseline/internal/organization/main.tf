@@ -11,11 +11,16 @@ resource "aws_organizations_organization" "this" {
     "RESOURCE_CONTROL_POLICY",
     "SERVICE_CONTROL_POLICY",
   ]
+  # 組織を作るときだけ効く。GuardDuty と Inspector の policy の種類の有効化が、信頼アクセスを前提にする（organization-baseline/ADR-0001 決定5）。
+  aws_service_access_principals = ["guardduty.amazonaws.com", "inspector2.amazonaws.com"]
+
+  # 信頼アクセスの有効化がこの role を作っても、名前が重複しない順にする（同 決定5）。
+  depends_on = [aws_iam_service_linked_role.guardduty]
 
   lifecycle {
     prevent_destroy = true
-    # 信頼アクセスは各サービスの側で有効化する（organization-baseline/ADR-0001）。この一覧は authoritative で、
-    # 書かなければ apply がサービスの側で有効化したものを外す。
+    # 作った後の信頼アクセスは各サービスの側で有効化する（同 決定5）。この一覧は authoritative で、無視しなければ
+    # apply がサービスの側で有効化したものを外す。
     ignore_changes = [aws_service_access_principals]
   }
 }

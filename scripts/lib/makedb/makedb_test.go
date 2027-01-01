@@ -77,6 +77,7 @@ func TestDB_Reach(t *testing.T) {
 		t.Parallel()
 		got, err := db.Reach([]string{"a"}, noExtra)
 		require.NoError(t, err)
+		assert.Equal(t, []string{"a", "b", "c", "d"}, got.Targets)
 		assert.Contains(t, got.Texts, "go run $(TOOL_FLAGS) ./$(1)")
 		assert.Contains(t, got.Texts, "-trimpath $(call RUN_SCRIPT,terraform/flagged)")
 		assert.Contains(t, got.Texts, "@first\n@second")

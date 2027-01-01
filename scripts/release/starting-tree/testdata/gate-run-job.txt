@@ -1,0 +1,8 @@
+  # 規則は README。
+  run-plan-dev-ROOT:
+    needs: [detect-infra-code]
+    environment: dev-plan
+    permissions:
+      id-token: write
+    steps:
+      - run: make ci-aws-credentials

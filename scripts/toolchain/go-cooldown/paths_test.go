@@ -27,10 +27,11 @@ var pathsCovering = []string{
 func writeChecksDecl(t *testing.T, dir, name string, paths []string) {
 	t.Helper()
 	decl, err := json.Marshal(map[string]any{"checks": []map[string]any{
-		{"name": name, "workflow": "go-cooldown.yaml", "paths": paths, "scope": "change", "required": true},
+		{"name": name, "workflow": "cooldown.yaml", "paths": paths, "scope": "change", "required": true},
 	}})
 	require.NoError(t, err)
-	for p, body := range map[string]string{checksdecl.File: string(decl), ".github/workflows/go-cooldown.yaml": pathsWorkflow} {
+	for p, body := range map[string]string{checksdecl.File: string(decl), ".github/workflows/cooldown.yaml": pathsWorkflow,
+		"scripts/toolchain/go-cooldown/main.go": "package main\n"} {
 		full := filepath.Join(dir, filepath.FromSlash(p))
 		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
 		require.NoError(t, os.WriteFile(full, []byte(body), 0o600))

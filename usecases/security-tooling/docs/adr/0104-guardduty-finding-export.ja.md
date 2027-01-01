@@ -73,7 +73,7 @@ us-east-1 の委任管理者の finding とメンバーの finding が、90 日�
 | 決定 | Unit Test（`terraform test`、mock の plan） | plan の外 |
 | --- | --- | --- |
 | 1 | `internal/finding-export/tests/`: regions の各リージョンに書き出し先と detector の読みが1つずつ。空の集合とリージョンの名前でない値を拒む。`tests/export.tftest.hcl`: 集合が使うリージョン、`used_by_partition` の外の partition で止まる。`tests/notification_us_east_1.tftest.hcl`: provider の region が us-east-1 なら1つ | 書き出し先を、親の detector と同じ module に置かない分類は、層の宣言（`conftest/hcl/layer/decl.json` の `not_attachments`）が持つ。detector を Terraform で作る変更を止める検査は無い |
-| 2 | 書き出し先の region・detector・宛先・鍵・種類・tag の完全一致。alias の鍵・別の partition の鍵を拒む。`tests/export.tftest.hcl`: 宛先が入力 `finding_export_bucket_name` の Bucket と `archive` の鍵 | `env/log-archive/tests/wiring.tftest.hcl` は、root が組む GuardDuty の書き手のアカウント ID と detector のリージョンの集合を見る。audit-evidence の Unit Test は、渡された書き手について、受けの Bucket Policy と Key Policy の文と folder を見る。`PLAN-AUDIT-03`・`05`・`07` は、reference の plan で、受けの Bucket の文と鍵の文の detector の集合、Deny 2文、folder の例外、失効の filter を見る。`tf-policy` は `env/security` と `env/log-archive` の workload root のどちらかの mock の plan を取得できなければ失敗する。`PLAN-GDW-00` は、結合した入力に各 root の plan がちょうど1件あることを求める。`PLAN-GDW-01` は security の各リージョンの書き出し先の `destination_arn` を、`PLAN-GDW-02` は log-archive の受けの Bucket Policy の `AWSGuardDutyWrite` の `StringEquals` にある `aws:SourceAccount` と `aws:SourceArn` の集合を、それぞれ `conftest/plan/decl.json` の期待値と照らす。 |
+| 2 | 書き出し先の region・detector・宛先・鍵・種類・tag の完全一致。alias の鍵・別の partition の鍵を拒む。`tests/export.tftest.hcl`: 宛先が入力 `finding_export_bucket_name` の Bucket と `archive` の鍵 | `env/log-archive/tests/wiring.tftest.hcl` は、root が組む GuardDuty の書き手のアカウント ID と detector のリージョンの集合を見る。audit-evidence の Unit Test は、渡された書き手について、受けの Bucket Policy と Key Policy の文と folder を見る。`PLAN-AUDIT-03`・`05`・`07` は、reference の plan で、受けの Bucket の文と鍵の文の detector の集合、Deny 2文、folder の例外、失効の filter を見る。`tf-policy` は `env/security` と `env/log-archive` の workload root のどちらかの mock の plan を取得できなければ失敗する。`PLAN-GDW-00` は、結合した入力に各 root の plan がちょうど1件あることを求める。`PLAN-GDW-01` は security の各リージョンの書き出し先の `destination_arn` を、`PLAN-GDW-02` は log-archive の受けの Bucket Policy の `AWSGuardDutyWrite` の `StringEquals` にある `aws:SourceAccount` と `aws:SourceArn` の集合を、それぞれ `conftest/plan/decl.json` の期待値と照らす。組織を立ち上げる途中では、これらの検査は、まだ置いていない root の plan を求めない。`env/security` の workload root を置いていない間、`PLAN-GDW-02` は、受けの Bucket の module の下に変更が1件も無いことを条件に、受けの Bucket Policy の無い plan も受ける。 |
 | 3 | — | 保管庫の保持は audit-evidence が持つ |
 | 4 | deployment-identity の `tests/permissions_security.tftest.hcl` が、security-tooling の2つの policy の全文（受けの Bucket の S3 の2文を含む）と、plan と apply の role の使うリージョンの外の Deny（provider の region が us-east-1 のときも）を見る | `PLAN-REGION-01`・`02` が、region を `*` にした Allow が使うリージョンの Deny で限られることを reference の plan で見る |
 | 5 | — | 入口の Go のテスト（`scripts/aws/setup`）が、状態・宛先（GuardDuty の受けの Bucket の ARN との一致）・数の判定と、書き込まないことを見る。人が security の workload の apply の後に入口を打ち、最初の finding の後に受けの Bucket のアクセスログと保管庫の replica を読む |
@@ -86,7 +86,7 @@ us-east-1 の委任管理者の finding とメンバーの finding が、90 日�
 - security の workload root の job は、使うリージョンの GuardDuty の endpoint へ出る（`.github/egress.toml`）
 - 書き出し先が在る間、保管庫に finding の replica が `retention_days` の間残り、消せない
 - この usecase の昇格は、log-archive の workload root に GuardDuty の受けの Bucket と folder が在った後に当てる
-- log-archive の `writers.guardduty` の detector を変える変更は、この usecase の集合と同じ時に当てる
+- log-archive の `writers.guardduty` の detector を変える変更は、この usecase の集合と同じ時に当てる。security の workload root がまだ無い最初の立ち上げには当たらず、先に `writers.guardduty` へ detector を渡し、この usecase の集合はその後に当てる
 
 <!-- sample:begin -->
 ## このリポジトリの運用

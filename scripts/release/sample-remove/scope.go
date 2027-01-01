@@ -24,7 +24,6 @@ const egressFile = ".github/egress.toml"
 // 関わらない入力の変更でその検査を省く。値を取り違えると、直すのに元の作業の文脈が要る検査を、機構を変えない変更で省く。
 var selectChecks = map[string]string{
 	"sample-remove-scan":     checksdecl.SelectRemovalTool,
-	"sample-remove-tree":     checksdecl.SelectRemoval,
 	removedtree.Verify.Check: checksdecl.SelectRemoval,
 	removedtree.Rest.Check:   checksdecl.SelectRemovalTool,
 }
@@ -48,10 +47,8 @@ func toolPaths(rest []domain, paths []string) []string {
 	return out
 }
 
-// deriveScope は、残っている domain rest と、それをすべて取り除く plan p から、取り除きの範囲の宣言を導きます（ADR-0603
-// 決定17）。名前空間と名前は rest の印の名前空間と [leftoverTerms]。パスは、消すパス（ディレクトリは配下の全部）、取り除く
-// 道具が import する scripts の package、取り除きが書き換える宣言（検査の宣言・pin・usecase ごとの必須の検査・文書の言語・jsonKeys の
-// ファイル・取り除いた後の木の検査の job の外向きの通信の宣言）と、この宣言自身を、字の順に重ねずに並べる。機構のパスは [toolPaths]。
+// deriveScope は、残る domain をすべて取り除く計画から、取り除きの検査を起動する範囲を導きます（ADR-0603 決定17）。
+// 取り除きで書き換える宣言を足したら、そのパスも範囲に含める。
 func deriveScope(root string, rest []domain, p plan) (removaltouch.Scope, error) {
 	var paths []string
 	for _, d := range p.deletes {
@@ -82,6 +79,9 @@ func deriveScope(root string, rest []domain, p plan) (removaltouch.Scope, error)
 	for _, d := range rest {
 		for _, k := range d.jsonKeys {
 			paths = append(paths, k.file)
+		}
+		for _, e := range d.jsonElements {
+			paths = append(paths, e.file)
 		}
 	}
 	slices.Sort(paths)

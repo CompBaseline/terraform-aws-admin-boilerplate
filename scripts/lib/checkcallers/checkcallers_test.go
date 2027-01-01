@@ -166,6 +166,18 @@ func Test_treeChecks(t *testing.T) {
 		require.Len(t, got, 1)
 		assert.Equal(t, "a.yaml", got[0].Workflow)
 	})
+
+	t.Run("取り除きで選ぶ検査も、どちらの印でも返す", func(t *testing.T) {
+		t.Parallel()
+		yes := true
+		d := checksdecl.Decl{Checks: []checksdecl.Check{
+			{Name: "r", Workflow: "r.yaml", Scope: checksdecl.ScopeTree, Required: &yes, Select: checksdecl.SelectRemoval},
+			{Name: "rt", Workflow: "rt.yaml", Scope: checksdecl.ScopeTree, Required: &yes, Select: checksdecl.SelectRemovalTool},
+		}}
+		got, err := treeChecks(d)
+		require.NoError(t, err)
+		assert.Equal(t, d.Checks, got)
+	})
 }
 
 func TestRender(t *testing.T) {

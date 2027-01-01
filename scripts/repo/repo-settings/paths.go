@@ -3,18 +3,19 @@ package main
 import (
 	"slices"
 
+	"scripts/lib/bootstrapclose"
 	"scripts/lib/checksdecl"
 )
 
 // pathsCheck は、check を走らせる検査の、検査の宣言（checks.json）での名前です。paths が覆うべき理由は checksdecl.CheckCoverage。
 const pathsCheck = "repo-settings-check"
 
-// pathsInputs は、check が読む入力です。readDeclarations が読む宣言と Dependabot の設定、ref の比較を探す workflow と
+// pathsInputs は、check が読む入力です。readDeclarations が読む宣言（立ち上げの終わっていない env の宣言を含む）と Dependabot の設定、ref の比較を探す workflow と
 // action、identityEnvs が走査する env の Terraform と、道具そのものを返す。
 var pathsInputs = slices.Concat(
 	checksdecl.PathInputs(
 		branchesFile, environmentsFile, vulnerabilityReportingFile, rulesetsDir+"/", labelsFile, checksdecl.File,
-		dependabotFile, workflowsDir+"/", actionsDir+"/", envDir+"/",
+		dependabotFile, bootstrapclose.DeclFile, workflowsDir+"/", actionsDir+"/", envDir+"/",
 	),
 	checksdecl.GoToolInputs("repo/"+toolName),
 )

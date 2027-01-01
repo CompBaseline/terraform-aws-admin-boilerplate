@@ -117,7 +117,8 @@ func checkRoots(base string, roots []string) ([]string, error) {
 }
 
 // stageTerraform は、base の下の roots（checkRoots で確かめる）を dst へ同じ相対パスで写し、写したファイルの `/` 区切りの
-// 相対パスを返します。名前がちょうど `.terraform` のものは写しません（`.terraform.lock.hcl` は写す）。symlink か通常の
+// 相対パスを返します。名前がちょうど `.terraform` のもの（`.terraform.lock.hcl` は写す）と、通常のファイルの md は写しません
+// （検査の paths が md を持たないので、写すと、md の変更で結果が変わりえても検査が起動しない）。symlink か通常の
 // ファイルでないもの（symlink の root を含む）、読めないファイル、写したファイルが0件の root があるときは成功させません
 // （ADR-0702 決定13・14）。
 func stageTerraform(base string, roots []string, dst string) ([]string, error) {
@@ -150,6 +151,8 @@ func stageTerraform(base string, roots []string, dst string) ([]string, error) {
 				return os.MkdirAll(to, 0o750)
 			case !e.Type().IsRegular():
 				return xerrors.Newf("%s は通常のファイルではありません（%s）", p, e.Type())
+			case filepath.Ext(p) == ".md":
+				return nil
 			}
 			staged = append(staged, filepath.ToSlash(rel))
 

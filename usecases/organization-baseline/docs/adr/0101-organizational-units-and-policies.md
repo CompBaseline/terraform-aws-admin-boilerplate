@@ -178,7 +178,7 @@ See repository-wide/ADR-0101 (architecture-principles) for the definitions of th
 - Not guaranteed: the members' service-linked roles (a precondition for the enablement policy to take effect)
 - Not guaranteed: the denial of operations that stop or hide the organization's detection. `deny-detection-stop` has no attachment target (decision 4)
 - Not guaranteed: after `deny-detection-stop` is attached, the enablement policy can enable the services. The AWS documentation does not describe the principal that performs enablement through the policy
-- Not guaranteed: when standing up a new organization from scratch, AWS accepts enabling the type before trusted access and the designation of the delegated administrator
+- Not guaranteed: when standing up a new organization from scratch, AWS accepts enabling the types right after trusted access and before the designation of the delegated administrator (organization-baseline/ADR-0001 decision 5). It is not tested in a live environment
 - Not guaranteed: Inspector in the management account. This policy is attached to OUs, and the management account is not in an OU
 - Not guaranteed: GuardDuty finds the role when the policy is attached right after the role is placed in the management account (IAM propagation delay)
 - Not guaranteed: members and the delegated administrator are denied operations that stop the scan types the policy holds (AWS specification; it is a request that stops things if not denied, so it is not tested in a live environment). The behavior when the type is disabled and when the policy is removed

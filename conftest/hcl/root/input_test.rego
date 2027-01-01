@@ -1,7 +1,23 @@
 package root
 
 # fixture は conftest/hcl/root/fixtures の txtar を hcl-input fixtures が JSON にしたもの（data.fixtures）。
-fx(name) := data.fixtures[name]
+# RT602 は管理アカウントの identity root に2つの local を求めるので、それを主題にしない fixture には、完成した木の値を足す。
+fx(name) := completed(data.fixtures[name])
+
+stage_file := "env/mgmt/identity/main.tf"
+
+completed(doc) := object.union(doc, {"blocks": array.concat(doc.blocks, [stage_block(stage_file, [
+	stage_local("bootstrap_executor_user_name", {"kind": "literal", "value": null}),
+	stage_local("identity_center_enabled", {"kind": "literal", "value": true}),
+])])}) if {
+	stage_file in parsed_of(doc)
+}
+
+completed(doc) := doc if not stage_file in parsed_of(doc)
+
+stage_block(file, attrs) := {"file": file, "line": 1, "type": "locals", "labels": [], "blocks": [], "attributes": attrs}
+
+stage_local(name, expr) := {"path": name, "parent": -1, "line": 1, "expr": expr, "refs": []}
 
 fixture_decl := {
 	"management_env": "mgmt",
@@ -442,6 +458,7 @@ fixture_cases := {
 	"RT206_deny_empty_kms_key_id",
 	"RT206_deny_kms_key_id",
 	"ok_tree",
+	"pending_tree",
 }
 
 test_fixtures_present if {

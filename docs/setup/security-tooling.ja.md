@@ -21,8 +21,9 @@ security のアカウントの GuardDuty の finding を、`ops-notification` �
 | break-glass を使える人 | 使用の alarm が Slack まで届くことの確かめ（3.9） |
 | security のアカウントを読める人 | IAM Access Analyzer の組織の外部アクセスの analyzer の確かめ（3.10） |
 | security のアカウントを読める人と、請求を読める人 | Security Hub CSPM の費用の確かめ（3.11） |
+| security のアカウントを読める人 | GuardDuty の detector の ID の読み取り（3.12） |
 
-この手順書の make の入口は、region を security の workload root（`env/security`）の provider の region から読む。通知の経路は、その1リージョンにだけ在る。ほかのリージョンの finding は通知されない。
+この手順書の make の入口は、region を security の workload root（`env/security`）の provider の region から読む。3.12 だけは、log-archive の workload root から読む。通知の経路は、その1リージョンにだけ在る。ほかのリージョンの finding は通知されない。
 
 ## 2. 設定完了後の状態
 
@@ -240,6 +241,19 @@ Security Hub CSPM の標準を組織で有効にするかを決める前に行�
 3. 無料期間の中なら、同じアカウントとリージョンで使い続けたときの月の費用の見積もりを読む（AWS Security Hub CSPM の料金の頁）。期間が終わっていれば、請求で Security Hub CSPM と AWS Config の額を読む。
 4. メンバーのアカウントに広げたときの額は、security check の単価、finding の取り込みの単価と月の無料の枠、構成項目の単価（料金の頁）を使い、アカウントとリージョンの数と資源の数から見積もる。
 5. 額と、それを保守費として出せるかを、費用の持ち主と相談する。
+
+### 3.12 GuardDuty の detector の ID を読む
+
+`env/log-archive/main.tf` の `audit_evidence_writers.guardduty.detectors` に detector の ID を書く前と、その変更の昇格の直前に行う。detector を作り直すと、ID が変わる。
+
+```sh
+make setup-security-tooling-detectors PROFILE=<security の profile>
+```
+
+- ID を出すのは、資格情報が ACTIVE の `<project>-security` のアカウントで、使うリージョンのそれぞれに、宣言どおりの状態の detector がちょうど1つ在るときだけ。1つのリージョンでも合わなければ、どの ID も出さない
+- 宣言に ID が既に在れば照らす。ID だけが違えば、実物の ID を出して 1 で終わる。出た値で宣言を直す
+- リージョンは `env/log-archive` の provider から読むので、`env/security` がまだ無くても動く
+- 組織の立ち上げの途中では、リージョンと ID の行だけをファイルに写し、`make setup-audit-tree STEP=config` に `DETECTORS_FILE` で渡す（[アカウントの間の順](account.md#order-across-the-accounts)の行2）。そのファイルは commit しない
 
 ## 4. 確かめていないこと
 

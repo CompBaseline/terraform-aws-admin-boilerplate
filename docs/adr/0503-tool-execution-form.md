@@ -81,6 +81,10 @@ In addition, **when one check has two definitions, one of them rots**. A configu
    Package ecosystem tools are run directly after being installed onto the host in the form of decision 17, from the same lockfile as the container.
    The same applies when the host path is chosen locally.
 
+   <!-- sample:begin -->
+   The tool that draws the diagrams (ADR-0704) runs in the tool runner image in CI too. It needs an OS package (Graphviz), which neither mise nor a lockfile can pin. No path that runs on the host is placed for this tool, and the part of decision 17 about the host path does not apply. In CI the runner's network restriction makes it impossible to mount host paths, so only the input to draw is copied into the container and only the drawn images are taken out. While drawing, it is not connected to a network. The image stage is separate for this tool, and Graphviz is not put into the stages of other tools. The OS package is installed with its version written out. When that version disappears from the distribution source, the build fails and does not move to another version.
+   <!-- sample:end -->
+
 ### One place of definition
 
 8. **Do not create a definition per execution environment for the same check.** A check's definition is placed in one place, and the difference between execution environments is expressed only by the launch prefix.

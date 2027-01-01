@@ -1,0 +1,19 @@
+
+run "{name}" {
+  command = plan
+
+  override_data {
+    target = data.aws_iam_session_context.current
+    values = { issuer_arn = "{issuer}" }
+  }
+
+  assert {
+    condition     = local.bootstrap_role_arns == { "{e}" = "arn:aws:iam::{a}:role/{role}" }
+    error_message = "{message}で、メンバーの provider が引き受ける role が違います。"
+  }
+
+  assert {
+    condition     = local.bootstrap_session_names == { "{e}" = "{p}-{e}-bootstrap-{kind}" }
+    error_message = "{message}で、立ち上げの session の名前が違います。"
+  }
+}
