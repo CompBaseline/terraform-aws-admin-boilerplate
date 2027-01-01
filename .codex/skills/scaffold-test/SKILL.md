@@ -262,11 +262,13 @@ Run in order.
 
 1. `make ai-go-fmt` — formats the new test file. If files outside the target get formatted, present that diff
    to the user.
-2. Run only the generated tests: `GOWORK=off go -C scripts test ./<package> -run '^(<generated TestXxx>|…)$'`. The next step needs them
-   to pass first.
-3. **Confirm the degenerate-input cases by perturbation.** This is the costliest defect in this repository, so
-   once you write a "case that asserts an error", **in a working copy made under tmp/, temporarily remove the guard on the subject side, confirm that the case
-   FAILs, and restore it.** A case that stays green under perturbation guards nothing.
+2. Run only the generated tests locally when the result is needed to continue under *Commands to use*
+   in `AGENTS.md`: `GOWORK=off go -C scripts test ./<package> -run '^(<generated TestXxx>|…)$'`.
+   Otherwise, verify the unmodified baseline in CI and report 「CI で確かめる」 until the result is available.
+3. **Confirm the degenerate-input cases by perturbation.** Before perturbing the subject, establish that the
+   affected test passes against the unchanged subject. Then, **in a working copy made under tmp/, temporarily
+   remove the guard on the subject side, confirm that the case FAILs, and restore it.** This checks whether
+   the assertion detects the fault.
    This is mandatory for degenerate-input cases; for ordinary cases, do it for the ones meant to pin a regression.
 
 Lint, the full test run, `test-mapping` and the coverage floor are left to CI (*Commands to use* in `AGENTS.md` decides whether to run a check locally). Report them as 「CI で確かめる」.
@@ -322,6 +324,6 @@ Before reporting completion, confirm:
 - [ ] Every error assert is `require.*`, and every terminal-value check is `assert.*`.
 - [ ] Fixtures are under `t.TempDir()`, and nothing reads the repository's real files.
 - [ ] Did not edit the subject's source file.
-- [ ] `make ai-go-fmt` ran and the generated tests passed. The report says 「CI で確かめる」 for `go-lint`, the full `go-test`,
+- [ ] `make ai-go-fmt` ran and the generated tests passed or were deferred to CI. The report says 「CI で確かめる」 for `go-lint`, the full `go-test`,
       `test-mapping` and `cover-gate`.
 - [ ] Confirmed the degenerate-input cases by perturbation.

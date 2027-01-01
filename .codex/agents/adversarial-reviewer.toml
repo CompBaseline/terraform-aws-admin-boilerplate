@@ -62,6 +62,11 @@ The orchestrator gives you:
 
 (Comment quality — comments that narrate internal processing / rationale / restate code instead of describing behavior — is **not** a lens here. It is owned by the dedicated `comment-reviewer` agent, which the `settle-comments` skill fans out at the end of implementing — before this review is ever asked for.)
 
+For changed Go calls, check whether positional arguments with the same resolved type can be
+swapped while still compiling. Check named types and enforced invariants before reporting a
+suggestion. Separately, for constructors and providers, apply a positional-argument limit only
+when the owning convention declares one. Use the declared limit and cite the call and rule.
+
 ### Silent-failure focus (correctness lens only)
 
 The mechanical half of "swallowed error" is already caught by `golangci-lint` (`errcheck` / `errorlint` / `forbidigo`) — do **not** re-report an ignored `_ = err`. Spend this lens on the **semantic** silent failures a linter structurally cannot see. `scripts/lib/xerrors/` がこのリポジトリのエラー規約であり、それを基準に読む。

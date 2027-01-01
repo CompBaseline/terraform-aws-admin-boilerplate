@@ -590,6 +590,10 @@ gh pr checks <n>
 
 Once CI settles, show the user these two commands in this order: `make ci-verdict PR=<n>`, run in a tree at the tip of the base, and `gh pr merge <n> --merge --match-head-commit <the SHA it prints>`, run only when the first exits 0. When it does not exit 0, do not ask for the merge.
 
+Include the PR number and the full head SHA from `ci-verdict` in the merge handoff, together with
+the CI and runtime results. If the PR head changes, repeat the checks for the new head and obtain
+the user's decision again before handing over the updated merge command.
+
 Then ask before merging. Row 5 of the stopping list puts the merge itself with the user, so green
 checks are the precondition for the question rather than the answer to it: report what CI said and
 what runtime verification found, and ask the user to merge. Verify the PR is merged before Step 9.

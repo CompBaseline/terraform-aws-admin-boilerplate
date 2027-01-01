@@ -275,6 +275,8 @@ On push failure (non-fast-forward, permission denied, network error, etc.), repo
 `pre-push` runs only what is too late to find after a push: the scan for secrets, the commit messages, and the shape of the workflows
 (`.lefthook.yaml`). **The other checks do not pass through here.** CI owns them, so a push is not "the last check".
 
+Keep the hook enabled. For a hook failure, diagnose the failed command with `$repo-ops` §9 before retrying.
+
 When a leak is detected, the first move is to **revoke** the credential, not to remove it from history
 ([ADR-0302](../../../docs/adr/0302-secret-leak-detection.md) decision 4). Once it is pushed,
 rewriting history does not undo the fact of the leak.
@@ -333,8 +335,10 @@ When setting or checking was impossible because of connectivity or permissions, 
 
 ## Step 8. Report
 
-Print the PR URL and a brief summary in Japanese. **Wait for the CI result with `gh pr checks --watch`,
-and include its verdict in this report.** If anything failed, read it from the failed step's log and report it
+After creating or updating the PR, record its head SHA and wait for the checks for that head. Use
+`gh pr checks --watch` to wait, then fetch the check list again and confirm that the PR head still matches.
+If the head changed, restart verification for the new head. Print the PR URL and the verdict in Japanese.
+If anything failed, read it from the failed step's log and report it
 (`AGENTS.md` *Commands to use*) — pulling the whole run's log mixes in a large amount of output unrelated to the failure.
 **Do not write 「検証済み」 for a pull request whose checks are failing** (whether it may merge is the same as whether it may be
 applied to the real environment; [ADR-0601](../../../docs/adr/0601-change-delivery-path.md) decision 10).

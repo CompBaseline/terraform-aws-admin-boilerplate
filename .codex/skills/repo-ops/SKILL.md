@@ -262,6 +262,11 @@ make secret-scan; echo "EXIT=$?"
 **Piping loses the exit code.** With `| tail`, you get `tail`'s result, so
 judge by the summary symbols, or by the exit code without a pipe.
 
+Keep the hook enabled. Compare the failing command with `.lefthook.yaml` and the exact ref and range
+being pushed. When the failure looks unrelated to the diff, check for an unrelated local change,
+an unexpected runner or tool version, or a stale runner image before retrying. Report the blocker if
+the failure remains.
+
 When `push-refs` fails, the push contains a commit that the scan does not see: the scan ends at HEAD. Check out the branch you are pushing, then push again.
 
 **CI is the authority** (ADR-0501 decision 26). Do not create a check that holds only in a hook.
