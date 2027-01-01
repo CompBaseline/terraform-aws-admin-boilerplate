@@ -291,7 +291,7 @@ func Test_gateFindings(t *testing.T) {
 		got := gateFindings(in, srcs)
 		require.NotEmpty(t, got)
 		assert.Equal(t, "wf/deploy-gate-admin.yaml", got[0].File)
-		assert.Contains(t, messages(got), "egress の許可の受付（ADR-0603 決定46）: ")
+		assert.Contains(t, messages(got), "egress の許可の受付（ADR-0026 決定46）: ")
 		assert.Contains(t, messages(got), "`make promotion-egress-gate RUNNER_MODE=host` の step がちょうど1つ要ります（実際: 0）")
 	})
 

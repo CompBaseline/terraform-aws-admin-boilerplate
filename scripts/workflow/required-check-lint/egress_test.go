@@ -103,7 +103,7 @@ func Test_egressFindings(t *testing.T) {
 			require.NotEmpty(t, got)
 			for _, f := range got {
 				assert.Equal(t, "wf/deploy-gate-prd.yaml", f.File)
-				assert.True(t, strings.HasPrefix(f.Message, "egress の許可の受付（ADR-0603 決定46）: "), f.Message)
+				assert.True(t, strings.HasPrefix(f.Message, "egress の許可の受付（ADR-0026 決定46）: "), f.Message)
 			}
 			assert.Contains(t, messages(got), c.want)
 		})

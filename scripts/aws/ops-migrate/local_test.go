@@ -442,7 +442,7 @@ func Test_console_confirmApply(t *testing.T) {
 
 		var out bytes.Buffer
 		require.NoError(t, newConsole(deps{stdin: strings.NewReader(typed(digest)), stderr: &out}).confirmApply(m, digest, "v1", testProject))
-		assert.Equal(t, "手元の経路の apply（ADR-0606 決定19）\n契機: adoption-test\n根拠: 使い捨ての Topic\nenv=dev region="+testRegion+
+		assert.Equal(t, "手元の経路の apply（ADR-0029 決定19）\n契機: adoption-test\n根拠: 使い捨ての Topic\nenv=dev region="+testRegion+
 			" execution_id="+testExecution+"\nmanifest_digest="+digest+"\nmanifest_version_id=v1\n行: 1 件\n"+
 			"診断: service=sns; operation=DeleteTopic\n"+
 			`行 1（approve）: ["sns","delete-topic","--topic-arn","`+testTopic+`"]`+"\n"+

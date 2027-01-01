@@ -100,7 +100,7 @@ func Test_summarizeProblems(t *testing.T) {
 		assert.Contains(t, err.Error(), "エラーのあるディレクトリ 2 件、警告 3 件、件数の合わない抑止 1 件")
 		assert.Equal(t,
 			"❌ tf-validate が落ちたディレクトリ: a b\n"+
-				"❌ tf-validate: 抑止されない警告が 3 件あります（抑止は ig.yaml。ADR-0501 決定13）\n"+
+				"❌ tf-validate: 抑止されない警告が 3 件あります（抑止は ig.yaml。ADR-0019 決定13）\n"+
 				"❌ tf-validate: 件数の合わない抑止の宣言が 1 件あります\n",
 			out.String())
 	})

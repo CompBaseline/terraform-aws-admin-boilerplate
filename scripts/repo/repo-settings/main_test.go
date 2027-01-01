@@ -609,7 +609,7 @@ func Test_readDeclarations(t *testing.T) {
 		{"ruleset の宣言が無ければ失敗する", func(root string) {
 			require.NoError(t, os.Remove(filepath.Join(root, releaseFile)))
 		}, errMissingRuleset},
-		{"ruleset の宣言が ADR-0603 を満たさなければ失敗する", func(root string) {
+		{"ruleset の宣言が ADR-0026 を満たさなければ失敗する", func(root string) {
 			writeFile(t, root, releaseFile, strings.Replace(staleRelease, `"bypass_actors": []`, `"bypass_actors": [1]`, 1))
 		}, errRulesetPolicy},
 		{"信頼条件の environment が宣言に揃っていなければ失敗する", func(root string) {
@@ -1125,7 +1125,7 @@ func Test_drift(t *testing.T) {
 		require.ErrorIs(t, drift(context.Background(), writeRepo(t, releaseFixture), c, repo, &out), errDrift)
 		assert.Equal(t, strings.Join([]string{
 			"❌ repo-settings: o/r で宣言と実態のずれが 1 件あります",
-			"  ADR-0603 決定7 の例外（承認者数の要件）に当たるずれ:",
+			"  ADR-0026 決定7 の例外（承認者数の要件）に当たるずれ:",
 			"  - ruleset release: ルール pull_request の required_approving_review_count が宣言と異なります",
 		}, "\n")+"\n", out.String())
 		assert.Empty(t, f.writes())
@@ -1142,7 +1142,7 @@ func Test_drift(t *testing.T) {
 		assert.Equal(t, strings.Join([]string{
 			"❌ repo-settings: o/r で宣言と実態のずれが 2 件あります",
 			"  - ruleset release: ルール pull_request が宣言と異なります",
-			"  ADR-0603 決定7 の例外（承認者数の要件）に当たるずれ:",
+			"  ADR-0026 決定7 の例外（承認者数の要件）に当たるずれ:",
 			"  - ruleset release: ルール pull_request の required_approving_review_count が宣言と異なります",
 		}, "\n")+"\n", out.String())
 	})

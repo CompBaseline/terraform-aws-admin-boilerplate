@@ -281,7 +281,7 @@ var goodLock = []string{
 	"          name: promotion-lock",
 }
 
-// goodEgress は、受付の job の egress の許可の受付（ADR-0603 決定46）の step。
+// goodEgress は、受付の job の egress の許可の受付（ADR-0026 決定46）の step。
 var goodEgress = []string{
 	"      - name: Accept the egress allowance",
 	"        env:",
@@ -523,7 +523,7 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "呼び出し先 ./.github/workflows/plan.yaml が "+wf+" にありません")
 	})
 
-	// 検出の待ちの呼び出し元への委ね（ADR-0601 決定9）。呼ばれた側の資格情報を取る job が検出を待たずに済むのは、
+	// 検出の待ちの呼び出し元への委ね（ADR-0024 決定9）。呼ばれた側の資格情報を取る job が検出を待たずに済むのは、
 	// 呼び出し元の job がすべて自分の workflow の検出の job の成功を待つときだけである。
 	t.Run("呼び出し元が検出の成功を待てば、検出の job を持たない呼ばれた側の合わせた plan の job は違反0件", func(t *testing.T) {
 		t.Parallel()
@@ -3611,7 +3611,7 @@ func Test_checkRefusal(t *testing.T) {
 func Test_checkStaleBody(t *testing.T) {
 	t.Parallel()
 
-	const other = "step refuse-stale の run: には、ブランチの先頭を取って比べる決まった並びの行のほかを書かないでください（ADR-0602 決定14）\n"
+	const other = "step refuse-stale の run: には、ブランチの先頭を取って比べる決まった並びの行のほかを書かないでください（ADR-0025 決定14）\n"
 	const missing = "step refuse-stale は、auth=$(printf ...)、test -n \"$auth\"、echo \"::add-mask::$auth\"、head=$(git -c ... ls-remote ... | awk ...) と、test \"$SHA\" = \"$head\" の並びで、ブランチの先頭を1つに決めて run の commit と比べてください。失敗は || exit 1 か || { echo \"...\"; exit 1; } にします\n"
 	const rest = "step refuse-stale に REST API を呼ぶ道具を書かないでください（gh・curl・wget・api.github.com・GITHUB_API_URL・github-script）。ブランチの先頭は git ls-remote で取ります\n"
 	const folded = "step refuse-stale の run: は `run: |` の block scalar で書いてください。`>` と plain scalar は行を1行に畳みます\n"
@@ -6436,7 +6436,7 @@ func Test_checkRootCoverage(t *testing.T) {
 			n, findings, err := checkRootCoverage(root, rootJobs("admin-identity"))
 			require.NoError(t, err)
 			assert.Equal(t, 1, n)
-			assert.Equal(t, "root "+dir+" が ADR-0604 決定5 の配置（<env>/ と <env>/identity/）の外にあります\n", messages(findings))
+			assert.Equal(t, "root "+dir+" が ADR-0027 決定5 の配置（<env>/ と <env>/identity/）の外にあります\n", messages(findings))
 		})
 	}
 
@@ -6475,7 +6475,7 @@ func Test_checkRootCoverage(t *testing.T) {
 			j := rootJobs(four...)
 			j["drift.yaml"] = strings.Replace(j["drift.yaml"], "make ci-drift-admin-workload", "echo", 1)
 			return j
-		}, "root admin-workload の drift を検出する job が 0 件です（1件を期待。ADR-0601 決定12）", 1},
+		}, "root admin-workload の drift を検出する job が 0 件です（1件を期待。ADR-0024 決定12）", 1},
 		"drift の job が2つの root は違反": {dirs, func() map[string]string {
 			j := rootJobs(four...)
 			j["drift2.yaml"] = j["drift.yaml"]
@@ -7681,7 +7681,7 @@ func Test_checkUntrustedBody(t *testing.T) {
 
 	const compares = "          test \"$HEAD_REPO_ID\" = \"$REPO_ID\" || exit 1\n          test \"$ACTOR\" != \"dependabot[bot]\" || exit 1"
 	const planMissing = "step refuse-untrusted は、test \"$HEAD_REPO_ID\" = \"$REPO_ID\"、test \"$ACTOR\" != \"dependabot[bot]\" を1行ずつ書き、|| exit 1 か || { echo \"...\"; exit 1; } で拒んでください\n"
-	const other = "step refuse-untrusted の run: には、拒否の比較と ACCOUNT_ID の有無の検査のほかを書かないでください。拒否は失敗にします（ADR-0602 決定14）\n"
+	const other = "step refuse-untrusted の run: には、拒否の比較と ACCOUNT_ID の有無の検査のほかを書かないでください。拒否は失敗にします（ADR-0025 決定14）\n"
 	const folded = "step refuse-untrusted の run: は `run: |` の block scalar で書いてください。`>` と plain scalar は行を1行に畳みます\n"
 	bodyOf := func(t *testing.T, src, id string) string {
 		t.Helper()
@@ -8779,7 +8779,7 @@ func Test_checkRootCoverage_reimport(t *testing.T) {
 		jobs["reimport2.yaml"] = "on:\n  workflow_dispatch:\njobs:\n  c:\n" + rootPerm + "    steps:\n      - run: make ci-reimport-security-workload RUNNER_MODE=host\n"
 		_, findings, err = checkRootCoverage(rootsWith(t, "admin", "security"), jobs)
 		require.NoError(t, err)
-		assert.Equal(t, "root security-workload の state の取り込み直しの job が 2 件です（多くとも1件。ADR-0602 決定13）\n", messages(findings))
+		assert.Equal(t, "root security-workload の state の取り込み直しの job が 2 件です（多くとも1件。ADR-0025 決定13）\n", messages(findings))
 	})
 
 	for name, c := range map[string]struct {
@@ -8788,7 +8788,7 @@ func Test_checkRootCoverage_reimport(t *testing.T) {
 	}{
 		"取り込み直しの job が無い root は違反にしない（多くとも1つ）": {0, ""},
 		"取り込み直しの job が1つなら違反0件":                {1, ""},
-		"取り込み直しの job が2つなら違反":                  {2, "root admin-workload の state の取り込み直しの job が 2 件です（多くとも1件。ADR-0602 決定13）\n"},
+		"取り込み直しの job が2つなら違反":                  {2, "root admin-workload の state の取り込み直しの job が 2 件です（多くとも1件。ADR-0025 決定13）\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
