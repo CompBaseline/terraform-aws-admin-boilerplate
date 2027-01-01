@@ -65,8 +65,9 @@ var (
 		`^(?:"([^"]+)"|(` + BareKeyPattern + `))\s*=\s*\{.*\bversion\s*=\s*"([^"]+)".*\}\s*(?:#.*)?$`,
 	)
 	// minVersionRe は最上位の `min_version = "値"`。
-	minVersionRe  = regexp.MustCompile(`^(?:"min_version"|'min_version'|min_version)\s*=\s*"([^"]+)"\s*(?:#.*)?$`)
-	settingItemRe = regexp.MustCompile(`^"([^"]+)"$`)
+	minVersionRe   = regexp.MustCompile(`^(?:"min_version"|'min_version'|min_version)\s*=\s*"([^"]+)"\s*(?:#.*)?$`)
+	settingItemRe  = regexp.MustCompile(`^"([^"]+)"$`)
+	assetPatternRe = regexp.MustCompile(`[,]\s*matching_regex\s*=\s*'([^']+)'\s*\}`)
 )
 
 // Entry は `[tools]` の宣言1件です。
@@ -75,6 +76,8 @@ type Entry struct {
 	Key string
 	// Version は宣言された版の文字列。形の検査はしない —— 何が版として妥当かは呼び手が決める。
 	Version string
+	// AssetPattern は配布物を選ぶ matching_regex です。
+	AssetPattern string
 }
 
 // Parse は `[tools]` の宣言を、書かれた順で返します。
@@ -113,7 +116,11 @@ func Parse(content []byte) ([]Entry, error) {
 				strconv.Itoa(lineNo)+"行目: "+key+"（"+strconv.Itoa(prev)+"行目にもあります）")
 		}
 		seen[key] = lineNo
-		entries = append(entries, Entry{Key: key, Version: version})
+		entry := Entry{Key: key, Version: version}
+		if m := assetPatternRe.FindStringSubmatch(line); m != nil {
+			entry.AssetPattern = m[1]
+		}
+		entries = append(entries, entry)
 	}
 	if err := sc.Err(); err != nil {
 		return nil, xerrors.Wrap(err, scanContext)

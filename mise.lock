@@ -251,26 +251,6 @@ url = "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-darwin-arm64
 url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/894790862"
 provenance = "github-attestations"
 
-[[tools."aqua:rtk-ai/rtk"]]
-version = "1.3.0"
-backend = "aqua:rtk-ai/rtk"
-specifiers = ["1.3.0"]
-
-[tools."aqua:rtk-ai/rtk"."platforms.linux-arm64"]
-checksum = "sha256:85f401e991136827a447fa0e0441cf85e69d5ef0b2a99d94a825a9fae3b2192b"
-url = "https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/rtk-ai/rtk/releases/assets/811764144"
-
-[tools."aqua:rtk-ai/rtk"."platforms.linux-x64"]
-checksum = "sha256:cdef84131115926a1a9c42aa4ec24cdadfac430d757f90424d3c07876aa83163"
-url = "https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/rtk-ai/rtk/releases/assets/811764110"
-
-[tools."aqua:rtk-ai/rtk"."platforms.macos-arm64"]
-checksum = "sha256:f815ede4d19294150fb4d5cd6be337a2007ac621b8d3f669f5c9dce7996ef134"
-url = "https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/rtk-ai/rtk/releases/assets/811764136"
-
 [[tools."aqua:terraform-linters/tflint"]]
 version = "0.66.0"
 backend = "aqua:terraform-linters/tflint"
@@ -336,6 +316,29 @@ checksum = "sha256:68516d45723aac36e9c87c47d56e8418009fcb919c6ceb44514d85b9d0c1c
 url = "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/zizmorcore/zizmor/releases/assets/780655957"
 provenance = "github-attestations"
+
+[[tools."github:rtk-ai/rtk"]]
+version = "1.4.0"
+backend = "github:rtk-ai/rtk"
+specifiers = ["1.4.0"]
+
+[tools."github:rtk-ai/rtk".options]
+matching_regex = "^rtk-oss-.*[.](tar[.]gz|zip)$"
+
+[tools."github:rtk-ai/rtk"."platforms.linux-arm64"]
+checksum = "sha256:3ee81b89d0e10da1f5de4bf9041763bf97f013ebaf6b09e7b0fa68b20dcd31a3"
+url = "https://github.com/rtk-ai/rtk/releases/download/v1.4.0/rtk-oss-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/rtk-ai/rtk/releases/assets/889513707"
+
+[tools."github:rtk-ai/rtk"."platforms.linux-x64"]
+checksum = "sha256:73a40ba6c7a1c4d2dc92f59976dfb043203e52d714d20efc906297a254a7a838"
+url = "https://github.com/rtk-ai/rtk/releases/download/v1.4.0/rtk-oss-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/rtk-ai/rtk/releases/assets/889513704"
+
+[tools."github:rtk-ai/rtk"."platforms.macos-arm64"]
+checksum = "sha256:a8914701b8b7406924b48f2427e819c79fc6e0a56c7f4ef871301cf4fe1b56cc"
+url = "https://github.com/rtk-ai/rtk/releases/download/v1.4.0/rtk-oss-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/rtk-ai/rtk/releases/assets/889513696"
 
 [[tools."github:terraform-linters/tflint-ruleset-aws"]]
 version = "0.50.0"

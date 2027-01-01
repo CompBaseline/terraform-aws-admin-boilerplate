@@ -21,9 +21,9 @@ import (
 	"scripts/lib/xerrors"
 )
 
-var testAgentTools = map[string]string{"aqua:rtk-ai/rtk": "rtk"}
+var testAgentTools = map[string]string{"github:rtk-ai/rtk": "rtk"}
 
-const agentMise = "[tools]\n\"aqua:rtk-ai/rtk\" = \"1.3.0\"\n"
+const agentMise = "[tools]\n\"github:rtk-ai/rtk\" = \"1.3.0\"\n"
 
 var testRoots = []string{".makefiles", ".github", "docker", ".lefthook.yaml"}
 
@@ -673,7 +673,7 @@ func Test_indexMise(t *testing.T) {
 
 		got, err := indexMise(root, gitIndexFiles)
 		require.NoError(t, err)
-		_, ok := misetoml.Lookup(got, "aqua:rtk-ai/rtk")
+		_, ok := misetoml.Lookup(got, "github:rtk-ai/rtk")
 		assert.True(t, ok)
 	})
 
@@ -826,7 +826,7 @@ func Test_agentPatterns(t *testing.T) {
 		got, err := agentPatterns(entriesOf(t, agentMise), testAgentTools)
 		require.NoError(t, err)
 		require.Len(t, got, 2)
-		assert.True(t, got[0].MatchString("x aqua:rtk-ai/rtk y"))
+		assert.True(t, got[0].MatchString("x github:rtk-ai/rtk y"))
 		assert.True(t, got[1].MatchString("\t@rtk ls"))
 	})
 
@@ -850,7 +850,7 @@ func Test_agentPatterns(t *testing.T) {
 		t.Parallel()
 		_, err := agentPatterns(entriesOf(t, "[tools]\ngo = \"1.27.1\"\n"), testAgentTools)
 		require.ErrorIs(t, err, errAgentToolOrphan)
-		assert.Contains(t, err.Error(), "aqua:rtk-ai/rtk")
+		assert.Contains(t, err.Error(), "github:rtk-ai/rtk")
 	})
 }
 

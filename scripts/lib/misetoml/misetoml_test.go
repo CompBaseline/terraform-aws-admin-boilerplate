@@ -17,6 +17,14 @@ import (
 
 func TestParse(t *testing.T) {
 	t.Parallel()
+	t.Run("配布物を選ぶ条件を宣言から読む", func(t *testing.T) {
+		t.Parallel()
+		got, err := misetoml.Parse([]byte(`[tools]
+"github:rtk-ai/rtk" = { version = "1.4.0", matching_regex = '^rtk-oss-' }
+`))
+		require.NoError(t, err)
+		assert.Equal(t, []misetoml.Entry{{Key: "github:rtk-ai/rtk", Version: "1.4.0", AssetPattern: "^rtk-oss-"}}, got)
+	})
 
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
