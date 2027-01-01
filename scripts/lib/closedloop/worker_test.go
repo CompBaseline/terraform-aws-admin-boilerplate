@@ -2,6 +2,7 @@ package closedloop
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,6 +62,29 @@ func TestStore_Worker(t *testing.T) {
 		next, err := st.Worker(event.SessionID, "start", "", "")
 		require.NoError(t, err)
 		assert.NotEqual(t, id, next)
+	})
+}
+
+func TestStore_updateWorker(t *testing.T) {
+	t.Parallel()
+	t.Run("所見の更新で公開承認を取り消す", func(t *testing.T) {
+		t.Parallel()
+		st := NewStore(t.TempDir(), t.TempDir())
+		ev := Event{Kind: EventSessionStart, Agent: "codex", SessionID: "worker-checkpoint"}
+		require.NoError(t, st.OnEvent(ev, false))
+		id, err := st.Worker(ev.SessionID, "start", "", "")
+		require.NoError(t, err)
+		_, err = st.Worker(ev.SessionID, "checkpoint", id, "第1稿")
+		require.NoError(t, err)
+		require.NoError(t, st.ApproveFinding(id, "第1稿"))
+		w, err := st.readWindow(id)
+		require.NoError(t, err)
+		_, err = st.updateWorker(w, "checkpoint", "第2稿", time.Now())
+		require.NoError(t, err)
+		w, err = st.readWindow(id)
+		require.NoError(t, err)
+		assert.Equal(t, "第2稿", w.Checkpoint)
+		assert.False(t, w.FindingApproved)
 	})
 }
 

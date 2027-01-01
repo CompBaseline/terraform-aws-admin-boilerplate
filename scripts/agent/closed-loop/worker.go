@@ -31,6 +31,21 @@ type workerObservation struct {
 	counts counts
 }
 
+func findingCategories(cfg closedloop.Config) []string {
+	labels := make([]string, 0, len(cfg.Rules))
+	for _, rule := range cfg.Rules {
+		labels = append(labels, rule.Label)
+	}
+	return labels
+}
+
+func approvedFinding(w closedloop.Window, labels []string) (string, string) {
+	if !w.FindingApproved {
+		return "", ""
+	}
+	return workerFinding(w.Checkpoint, labels)
+}
+
 func workerFinding(note string, labels []string) (string, string) {
 	note = strings.TrimSpace(strings.ReplaceAll(note, "\r\n", "\n"))
 	category, rest, ok := strings.Cut(note, "\n")

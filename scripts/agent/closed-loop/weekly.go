@@ -90,26 +90,41 @@ func weekly(run runFunc, cfg closedloop.Config, p period, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	workerCount := 0
-	measured, workerTotals := 0, counts{}
+	var observations map[string]workerObservation
 	if sink != 0 {
-		observations, err := workerObservations(run, repo, sink)
+		observations, err = workerObservations(run, repo, sink)
 		if err != nil {
 			return err
 		}
-		for _, observation := range observations {
-			if p.contains(time.Unix(observation.closed, 0)) {
-				workerCount++
-				if observation.counts.known {
-					measured++
-					workerTotals.toolCalls += observation.counts.toolCalls
-					workerTotals.toolFailures += observation.counts.toolFailures
-					workerTotals.interrupts += observation.counts.interrupts
-				}
-			}
-		}
 	}
 	fmt.Fprint(out, renderWeekly(p, fold(aggregate(issues, p), cfg)))
+	renderWeeklyTimings(issues, p, out)
+	if sink != 0 {
+		workerCount, measured, totals := workerTotals(observations, p)
+		fmt.Fprintf(out, "\n担当窓の計測コメント: %d 件\n", workerCount)
+		fmt.Fprintf(out, "件数を取得できた窓: %d 件、ツール呼び出し: %d 件、失敗: %d 件、中断: %d 件\n",
+			measured, totals.toolCalls, totals.toolFailures, totals.interrupts)
+	}
+	return nil
+}
+
+func workerTotals(observations map[string]workerObservation, p period) (total, measured int, totals counts) {
+	for _, observation := range observations {
+		if !p.contains(time.Unix(observation.closed, 0)) {
+			continue
+		}
+		total++
+		if observation.counts.known {
+			measured++
+			totals.toolCalls += observation.counts.toolCalls
+			totals.toolFailures += observation.counts.toolFailures
+			totals.interrupts += observation.counts.interrupts
+		}
+	}
+	return
+}
+
+func renderWeeklyTimings(issues []feedbackIssue, p period, out io.Writer) {
 	var workSecs, waitSecs int64
 	workWindows, waitWindows := 0, 0
 	for _, issue := range issues {
@@ -129,12 +144,6 @@ func weekly(run runFunc, cfg closedloop.Config, p period, out io.Writer) error {
 	if waitWindows != 0 {
 		fmt.Fprintf(out, "PR 作成からマージまで: %d 秒（%d 窓）\n", waitSecs, waitWindows)
 	}
-	if sink != 0 {
-		fmt.Fprintf(out, "\n担当窓の計測コメント: %d 件\n", workerCount)
-		fmt.Fprintf(out, "件数を取得できた窓: %d 件、ツール呼び出し: %d 件、失敗: %d 件、中断: %d 件\n",
-			measured, workerTotals.toolCalls, workerTotals.toolFailures, workerTotals.interrupts)
-	}
-	return nil
 }
 
 var weeklyPhase = regexp.MustCompile(`(?m)^  - \{from: ([a-zA-Z]+), to: ([a-zA-Z]+), sec: (-?[0-9]+)\}$`)
@@ -153,8 +162,12 @@ func weeklyTiming(issue feedbackIssue, p period) (work int64, workOK bool, wait 
 	if !p.contains(time.Unix(closed, 0)) {
 		return
 	}
+	return sumWeeklyPhases(weeklyPhase.FindAllStringSubmatch(body, -1))
+}
+
+func sumWeeklyPhases(phases [][]string) (work int64, workOK bool, wait int64, waitOK bool) {
 	from, valid, foundPR := "openedAt", true, false
-	for _, m := range weeklyPhase.FindAllStringSubmatch(body, -1) {
+	for _, m := range phases {
 		sec, _ := strconv.ParseInt(m[3], 10, 64)
 		valid = valid && m[1] == from && sec >= 0
 		from = m[2]

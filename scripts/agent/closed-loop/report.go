@@ -97,19 +97,13 @@ func sendDry(st closedloop.Store, cfg closedloop.Config, run runFunc, out io.Wri
 		fmt.Fprintf(out, "宛先: %s\n", ghRepo(repo))
 	}
 	n := 0
-	labels := make([]string, 0, len(cfg.Rules))
-	for _, rule := range cfg.Rules {
-		labels = append(labels, rule.Label)
-	}
+	labels := findingCategories(cfg)
 	for _, w := range pending(ws, idx) {
 		if idx[w.ID].State == stateSending {
 			fmt.Fprintf(out, "\n%s は前の送出が途中で止まった窓: 送出済みかを先に確かめる\n", w.ID)
 		}
 		s := summarize(w, cfg)
-		category, finding := workerFinding(w.Checkpoint, labels)
-		if !w.FindingApproved {
-			category, finding = "", ""
-		}
+		category, finding := approvedFinding(w, labels)
 		if !w.Worker && finding == "" {
 			continue
 		}

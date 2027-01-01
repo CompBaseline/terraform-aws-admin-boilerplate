@@ -226,6 +226,51 @@ func Test_weeklyTiming(t *testing.T) {
 	}
 }
 
+func Test_workerTotals(t *testing.T) {
+	t.Parallel()
+	t.Run("期間に閉じた窓から取得できた件数を足す", func(t *testing.T) {
+		t.Parallel()
+		total, measured, totals := workerTotals(map[string]workerObservation{
+			"known":   {closed: t0.Unix(), counts: counts{known: true, toolCalls: 3, toolFailures: 1}},
+			"unknown": {closed: t0.Unix()},
+			"future":  {closed: t0.Add(time.Second).Unix(), counts: counts{known: true, toolCalls: 5}},
+		}, until(t0))
+		assert.Equal(t, 2, total)
+		assert.Equal(t, 1, measured)
+		assert.Equal(t, 3, totals.toolCalls)
+		assert.Equal(t, 1, totals.toolFailures)
+	})
+}
+
+func Test_renderWeeklyTimings(t *testing.T) {
+	t.Parallel()
+	t.Run("有効な作業時間だけを出力する", func(t *testing.T) {
+		t.Parallel()
+		s := sampleSummary()
+		s.closed = t0.Unix()
+		s.phases = []phase{{from: "openedAt", to: "prOpenedAt", sec: 10}, {from: "prOpenedAt", to: "mergedAt", sec: -20}}
+		_, body := render(s)
+		var out bytes.Buffer
+		renderWeeklyTimings([]feedbackIssue{{Body: body}}, until(t0), &out)
+		assert.Contains(t, out.String(), "10 秒（1 窓）")
+		assert.NotContains(t, out.String(), "マージまで")
+	})
+}
+
+func Test_sumWeeklyPhases(t *testing.T) {
+	t.Parallel()
+	t.Run("連続した作業時間を足し途中で切れた待ち時間を除く", func(t *testing.T) {
+		t.Parallel()
+		text := "  - {from: openedAt, to: commitAt, sec: 10}\n" +
+			"  - {from: commitAt, to: prOpenedAt, sec: 20}\n" +
+			"  - {from: commitAt, to: mergedAt, sec: 30}"
+		work, workOK, _, waitOK := sumWeeklyPhases(weeklyPhase.FindAllStringSubmatch(text, -1))
+		assert.EqualValues(t, 30, work)
+		assert.True(t, workOK)
+		assert.False(t, waitOK)
+	})
+}
+
 func Test_asOf(t *testing.T) {
 	t.Parallel()
 	at := t0.AddDate(0, 0, 5)

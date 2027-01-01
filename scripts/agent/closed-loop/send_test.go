@@ -360,6 +360,26 @@ func Test_send(t *testing.T) {
 	})
 }
 
+func Test_sender_sendFinding(t *testing.T) {
+	t.Parallel()
+	t.Run("所見を送出して作成番号を記録する", func(t *testing.T) {
+		t.Parallel()
+		st := newRepo(t)
+		closedWindow(t, st, "s1", workTranscript(t))
+		ws, err := st.Windows()
+		require.NoError(t, err)
+		require.Len(t, ws, 1)
+		f := newFake()
+		sd := sender{st: st, cfg: loadConfig(t, st), run: f.run, repo: "someone/downstream", labels: f.labels,
+			idx: map[string]indexEntry{}, log: &bytes.Buffer{}}
+		category, finding := workerFinding(workerNote, f.labels)
+		require.NotEmpty(t, finding)
+		require.NoError(t, sd.sendFinding(ws[0], category, finding))
+		assert.Len(t, f.creates(), 1)
+		assert.Equal(t, indexEntry{State: stateSent, Issue: 101}, indexOf(t, st)[ws[0].ID])
+	})
+}
+
 func Test_sender_one(t *testing.T) {
 	t.Parallel()
 	newSender := func(t *testing.T, st closedloop.Store, f *fakeGH) sender {

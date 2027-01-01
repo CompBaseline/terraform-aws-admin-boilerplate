@@ -1,6 +1,9 @@
 package closedloop
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"time"
+)
 
 // Worker は、担当の開始、現在の窓の照会、公開用の所見の保存、または完了を記録します。
 // checkpoint と finish には呼び出し元 session の担当窓 ID が必要です。finding では窓 ID を省略できます。
@@ -52,28 +55,32 @@ func (s Store) Worker(session, action, id, note string) (string, error) {
 		if !ok || !w.Worker || w.ID != id {
 			return "", ErrNoWindow
 		}
-		if w.Closed != 0 {
-			if action == "finish" {
-				return w.ID, nil
-			}
-			return "", ErrNoWindow
-		}
-		if action == "finish" {
-			w.Closed = now.UnixMilli()
-		} else {
-			w.Checkpoint = note
-			w.FindingApproved = false
-		}
-		if err := writeMeta(filepath.Join(s.Root, "windows", w.ID), w); err != nil {
-			return "", err
-		}
-		return w.ID, nil
+		return s.updateWorker(w, action, note, now)
 	default:
 		return "", ErrEvent
 	}
 }
 
-// Finding は、今から確認できる未完了の窓の所見を返します。
+func (s Store) updateWorker(w Window, action, note string, now time.Time) (string, error) {
+	if w.Closed != 0 {
+		if action == "finish" {
+			return w.ID, nil
+		}
+		return "", ErrNoWindow
+	}
+	if action == "finish" {
+		w.Closed = now.UnixMilli()
+	} else {
+		w.Checkpoint = note
+		w.FindingApproved = false
+	}
+	if err := writeMeta(filepath.Join(s.Root, "windows", w.ID), w); err != nil {
+		return "", err
+	}
+	return w.ID, nil
+}
+
+// Finding は、窓が開いていて所見があれば、その所見を返します。
 func (s Store) Finding(id string) (string, error) {
 	if !ValidWindowID(id) {
 		return "", ErrNoWindow

@@ -269,8 +269,12 @@ jobs:
         with:
           go-version-file: scripts/go.mod
           cache: false
+      - name: Fetch Go modules
+        uses: ./.github/actions/go-modules
+        with:
+          cache: "false"
       - name: Build closed-loop
-        run: go -C scripts build -o "$RUNNER_TEMP/closed-loop" ./agent/closed-loop
+        run: GOWORK=off go -C scripts build -o "$RUNNER_TEMP/closed-loop" ./agent/closed-loop
       - name: Collect public feedback
         id: source
         env:
@@ -402,8 +406,12 @@ jobs:
         with:
           go-version-file: scripts/go.mod
           cache: false
+      - name: Fetch Go modules
+        uses: ./.github/actions/go-modules
+        with:
+          cache: "false"
       - name: Build closed-loop
-        run: go -C scripts build -o "$RUNNER_TEMP/closed-loop" ./agent/closed-loop
+        run: GOWORK=off go -C scripts build -o "$RUNNER_TEMP/closed-loop" ./agent/closed-loop
       - name: Publish validated proposals
         env:
           GH_TOKEN: ${{ github.token }}

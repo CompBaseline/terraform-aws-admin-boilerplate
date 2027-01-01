@@ -23,11 +23,7 @@ func approveFinding(st closedloop.Store, id string, interactive bool, in io.Read
 	if err != nil {
 		return err
 	}
-	labels := make([]string, 0, len(cfg.Rules))
-	for _, rule := range cfg.Rules {
-		labels = append(labels, rule.Label)
-	}
-	category, body := workerFinding(note, labels)
+	category, body := workerFinding(note, findingCategories(cfg))
 	if body == "" {
 		return errFindingApproval
 	}

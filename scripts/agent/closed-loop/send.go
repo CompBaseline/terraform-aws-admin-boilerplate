@@ -191,14 +191,7 @@ func (sd sender) one(w closedloop.Window) error {
 			return sd.record(id, indexEntry{State: stateSent, Issue: n})
 		}
 	}
-	labels := make([]string, 0, len(sd.cfg.Rules))
-	for _, rule := range sd.cfg.Rules {
-		labels = append(labels, rule.Label)
-	}
-	category, finding := workerFinding(w.Checkpoint, labels)
-	if !w.FindingApproved {
-		category, finding = "", ""
-	}
+	category, finding := approvedFinding(w, findingCategories(sd.cfg))
 	if w.Worker && !sending && finding == "" {
 		return sd.workerMetrics(w, 0)
 	}
@@ -212,6 +205,11 @@ func (sd sender) one(w closedloop.Window) error {
 		}
 		return sd.record(id, indexEntry{State: stateEmpty})
 	}
+	return sd.sendFinding(w, category, finding)
+}
+
+func (sd sender) sendFinding(w closedloop.Window, category, finding string) error {
+	id := w.ID
 	s := summarize(w, sd.cfg)
 	title, body := render(s)
 	if err := validate(title, body); err != nil {
