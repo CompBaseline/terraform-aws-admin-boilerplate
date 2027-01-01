@@ -69,7 +69,7 @@ graphify-affected graphify-explain:
 graphify-path:
 	@test -n "$$GRAPHIFY_QUERY" && test -n "$$GRAPHIFY_END" && test -f "$$GRAPHIFY_GRAPH"
 	@set --; if [ "$$GRAPHIFY_UNDIRECTED" = 1 ]; then set -- --undirected; fi; \
-	  $(GRAPHIFY_LOOKUP) path "$$GRAPHIFY_QUERY" "$$GRAPHIFY_END" --graph "$$GRAPHIFY_GRAPH" "$$@"
+		$(GRAPHIFY_LOOKUP) path "$$GRAPHIFY_QUERY" "$$GRAPHIFY_END" --graph "$$GRAPHIFY_GRAPH" "$$@"
 
 override AI_QUIET_EXCLUDE += graphify-query graphify-affected graphify-path graphify-explain
 
