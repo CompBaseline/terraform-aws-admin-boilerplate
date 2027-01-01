@@ -13,7 +13,12 @@ If the destination does not have a `rules` label, the issue is sent without that
 
 Stamps and the send queue are in one location per clone, `closed-loop/` under `git rev-parse --git-common-dir` (decision 8). `make closed-loop-report` shows every window there: whether it was sent, the seconds between its stages, and findings such as a window that was never closed or stamps out of order. `make closed-loop-send-dry` shows the destination, candidate labels, title and body that the next send would create, without starting `gh`. It does not look at the destination, so it cannot tell whether a label exists there or whether a window whose send stopped partway already has its Issue. Stamps still held in a checkout are not in it.
 
-The title of a Feedback Issue is `[feedback] <window identifier>`, and its body is one identifying line and one fenced block marked `yaml closed-loop` (decision 20). Keys of the block:
+Set up the dedicated worker observation Issue as described in ADR-0703 decision 28. Use `make closed-loop-send-dry` to inspect the candidate route before sending. The dry run cannot verify the sink or its comments. In a public repository, the manual weekly run's `create_drafts` option proposes integration Issues when `CLAUDE_CODE_TOKEN` is configured. The job checks that the chosen ref is the default branch.
+
+Before the window closes, review the proposed text at a terminal with `make -s closed-loop-approve WINDOW=<id>`.
+Type the displayed window identifier only after confirming the text may be public. Saving another checkpoint clears approval (ADR-0703 decision 32).
+
+The title of a Feedback Issue is `[feedback] <window identifier>`. Its metrics are one identifying line and one fenced block marked `yaml closed-loop` (decision 20). Keys of the block:
 
 | Key | Meaning |
 | --- | --- |

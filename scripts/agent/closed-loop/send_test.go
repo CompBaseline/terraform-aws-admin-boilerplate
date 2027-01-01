@@ -366,6 +366,19 @@ func Test_sender_one(t *testing.T) {
 		t.Helper()
 		return sender{st: st, cfg: loadConfig(t, st), run: f.run, repo: "someone/downstream", labels: f.labels, idx: map[string]indexEntry{}, log: &bytes.Buffer{}}
 	}
+	t.Run("打刻があっても公開できる所見がなければ起票しない", func(t *testing.T) {
+		t.Parallel()
+		st := newRepo(t)
+		closedWindow(t, st, "s1", workTranscript(t))
+		ws, err := st.Windows()
+		require.NoError(t, err)
+		f := newFake()
+		w := ws[0]
+		w.Checkpoint = strings.ReplaceAll(workerNote, "原因を表示する。", "該当なし。")
+		require.NoError(t, newSender(t, st, f).one(w))
+		assert.Empty(t, f.creates())
+		assert.Equal(t, stateEmpty, indexOf(t, st)[w.ID].State)
+	})
 	t.Run("打刻の無い Codex の窓は送らずに empty と記録する", func(t *testing.T) {
 		t.Parallel()
 		st := newRepo(t)

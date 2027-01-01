@@ -250,6 +250,13 @@ PR・issue・commit は公開の面である。この節が、公開の文面の
 
 ## 8. 区切りの要約
 
+担当開始時に `make -s closed-loop-worker STEP=start` を実行し、返る窓 ID を run record に残す。
+自動コンパクション後は `make -s closed-loop-worker STEP=status` で復元する。保留の報告、引き継ぎ、完了の前に
+公開用の所見を `make -s closed-loop-worker STEP=checkpoint WINDOW=<id>` の標準入力へ渡す。
+先頭行に設定済みの `kind: <category>` を書き、見出しは `## Friction`、`## Evidence`、`## Suggested Improvement` を使う。
+公開できる所見が無ければ空にする。完了時は最後の打刻後に `make -s closed-loop-worker STEP=finish WINDOW=<id>` を実行する。
+窓を記録できない場合は既存の Feedback の送出経路を使う。手動コンパクション後も担当が続く場合は新しい窓を開始する。
+
 head を返すとき、統括から merge の知らせを受けたとき、担当が替わるときに、応答の最後に所有者がその窓で /compact に
 貼れる1ブロックを置く。窓は自分で /compact を打てない。
 

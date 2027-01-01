@@ -15,7 +15,12 @@
 
 打刻と送出の待ちは、clone に1つの置き場（`git rev-parse --git-common-dir` の下の `closed-loop/`）に在ります（決定8）。`make closed-loop-report` は、そこに在るすべての窓について、送ったか、段の間の秒数、所見（閉じていない窓や、前後した打刻など）を出します。`make closed-loop-send-dry` は、次の送出が作る予定の宛先と label の候補と題と本文を、`gh` を起動せずに出します。送り先を見ないので、label が送り先に在るかと、送出が途中で止まった窓の Issue が既に在るかは分かりません。checkout に一時的に置いたままの打刻は、そこに入りません。
 
-Feedback Issue の題は `[feedback] <窓の識別子>` で、本文は識別の1行と、`yaml closed-loop` の印の付いた囲み1つです（決定20）。囲みのキー:
+ADR-0703 決定28に従って、担当窓の専用観測 Issue を用意します。`make closed-loop-send-dry` で送出経路の候補を確認できます。dry run では送出先とコメントの存在を照合しません。公開リポジトリで `CLAUDE_CODE_TOKEN` を設定すると、週次ワークフローの手動実行で `create_drafts` を指定して統合案を起票できます。ジョブは選んだ ref が既定ブランチかを確認します。
+
+窓が閉じる前に、人が端末で `make -s closed-loop-approve WINDOW=<id>` を使って公開予定の本文を確認します。
+公開してよい場合だけ、表示された窓 ID を入力します。所見を保存し直すと承認は失効します（ADR-0703 決定32）。
+
+Feedback Issue の題は `[feedback] <窓の識別子>` です。計測値は識別の1行と、`yaml closed-loop` の印の付いた囲み1つで表します（決定20）。囲みのキー:
 
 | キー | 意味 |
 | --- | --- |
