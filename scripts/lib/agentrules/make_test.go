@@ -1110,9 +1110,9 @@ func Test_MakeRules(t *testing.T) {
 
 		t.Run("規則なしの ci-trail は、ci-trail を -raw の条件つきで呼ぶ1行に限る", checkMakeRulesCITrail)
 
-		t.Run("名指しの deny は ops-migrate-local-apply だけ", func(t *testing.T) {
+		t.Run("名指しの deny は実環境の操作と所見の公開承認", func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, []string{"ops-migrate-local-apply"}, rulesByClass(Deny))
+			assert.ElementsMatch(t, []string{"ops-migrate-local-apply", "closed-loop-approve"}, rulesByClass(Deny))
 		})
 
 		t.Run("確かめずに規則なしにした target は、宣言から独立に書いた期待とちょうど同じ", func(t *testing.T) {

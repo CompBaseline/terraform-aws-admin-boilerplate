@@ -140,11 +140,13 @@ and the build of the Claude Code hook binary. What lives where is owned by `.cod
 | `agent-rules-apply` | Codex の rules・hook、Claude Code の設定、make の共通禁止一覧を宣言から生成 |
 | `agent-rules-check` | Codex の rules・hook、Claude Code の設定、make の共通禁止一覧が宣言どおりか検証（読み取りのみ） |
 | `clean-ai-logs` | make ai-&lt;target&gt; のログ（tmp/ai-logs）を消す |
+| `closed-loop-approve` | [所有者] 開いている窓の所見を端末に表示し、窓 ID の入力で公開を承認する（WINDOW=） |
 | `closed-loop-mark` | 動かしている session の開いた窓に段の時刻を打刻する（NAME=&lt;.agents/closed-loop/config.json の段の名前&gt;。開いた窓が無ければ何もしない） |
 | `closed-loop-report` | この clone の窓の、送出の状態と、段の間の秒数と、所見（閉じていない、打刻が前後しているなど）を出す（何も書かない） |
 | `closed-loop-send` | 閉じて未送出の窓を、origin の issue tracker へ Feedback Issue として送る（結果は git の共通ディレクトリの下の closed-loop/send.log） |
 | `closed-loop-send-dry` | closed-loop-send が送る予定の宛先と label の候補と題と本文を出す（gh を起動せず、何も書かない） |
 | `closed-loop-weekly` | origin の feedback の Issue を分類ごとに集計して Markdown の表を出す（Issue を読むだけ。週次の workflow が Job Summary へ写す）。期間は FROM=・TO=（YYYY-MM-DD。JST の完了した日で両端を含む。既定は直近に完了した月曜から日曜） |
+| `closed-loop-worker` | 担当窓を開始、照会、保存、完了するか、現在の窓に公開用の所見を保存する（STEP=start\|status\|checkpoint\|finish\|finding、checkpoint と finish は WINDOW=、所見は標準入力） |
 | `sync-ai-handoff` | sync-ai の移植の契約を Codex へ非対話で渡し、対象の変更を報告する（CONTRACT=&lt;tmp/skills/sync-ai/ の下の契約&gt; TARGETS="&lt;.codex/skills/&lt;name&gt; か .codex/agents/&lt;file&gt;&gt; ..."、モデルは MODEL=、上限は TIMEOUT=&lt;Go の期間&gt;） |
 
 <!-- END_MAKE_TARGETS agents/ -->
@@ -398,7 +400,10 @@ token needs Actions read permission.
 
 | Target | Description |
 | --- | --- |
+| `graphify-affected` | 知識グラフで ID の参照元と影響を調べる（Q=ノードID、GRAPH=グラフ） |
+| `graphify-explain` | 知識グラフで ID の定義と辺を調べる（Q=ノードID、GRAPH=グラフ） |
 | `graphify-fetch` | 作業のベースの公開ブランチの共有グラフを取得し、取得元のブランチ・生成元の commit・手元の HEAD との関係（一致・古い・先行・分岐・不明）を出す（GRAPHIFY_BRANCH で明示。照合の手順は /graphify） |
+| `graphify-path` | 知識グラフで2点の経路を調べる（Q=起点、TO=終点、UNDIRECTED=1 で向きを問わない） |
 | `graphify-publish` | 知識グラフと生成元の情報（provenance.json）を tmp/graphify/publish/ へ書く（公開の workflow 用。公開ブランチの ref 以外では落とす） |
 | `graphify-query` | 知識グラフへ問う（Q='問い'。既定は make graphify-update の出力、GRAPH=&lt;graph.json&gt; で make graphify-fetch の取得分。LLM を呼ばない） |
 | `graphify-source-branch` | make graphify-fetch が取得元にする公開ブランチの名前だけを出す（GRAPHIFY_BRANCH で明示） |

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,30 @@ func parseIssues(t *testing.T, items ...map[string]any) []feedbackIssue {
 
 func Test_weekly(t *testing.T) {
 	t.Parallel()
+	t.Run("担当窓は窓の終了日で数え、同じ ID を重ねない", func(t *testing.T) {
+		t.Parallel()
+		f := newFake()
+		f.list = "[]"
+		s := sampleSummary()
+		s.closed = t0.Unix()
+		_, body := render(s)
+		comment := listOf(t, map[string]any{"body": workerCommentMarker + body, "association": "MEMBER"})
+		comment = strings.TrimSuffix(strings.TrimPrefix(comment, "["), "]")
+		run := func(stdin []byte, tool string, args ...string) ([]byte, error) {
+			joined := strings.Join(args, " ")
+			switch {
+			case strings.Contains(joined, "labels="+workerSinkLabel):
+				return []byte(`{"number":91,"body":"<!-- closed-loop-worker-sink:v1 -->"}`), nil
+			case strings.Contains(joined, "/issues/91/comments"):
+				return []byte(comment + "\n" + comment), nil
+			default:
+				return f.run(stdin, tool, args...)
+			}
+		}
+		var out bytes.Buffer
+		require.NoError(t, weekly(run, weeklyConfig, until(t0), &out))
+		assert.Contains(t, out.String(), "担当窓の計測コメント: 1 件")
+	})
 	t.Run("origin の feedback の Issue を読むだけで、書き換えない", func(t *testing.T) {
 		t.Parallel()
 		f := newFake()
@@ -68,10 +93,14 @@ func Test_weekly(t *testing.T) {
 		require.NoError(t, weekly(f.run, weeklyConfig, until(t0.AddDate(0, 0, 30)), &out))
 		assert.Contains(t, out.String(), "| feedback/tooling | 2 | 1 | 2 | 1 | 1 | 0 | 0 | 0 |")
 		for _, c := range f.calls {
+			if slices.Contains(c, "--paginate") {
+				assert.Contains(t, strings.Join(c, " "), "labels="+workerSinkLabel)
+				continue
+			}
 			if c[0] == "gh" {
 				assert.Equal(t, []string{"issue", "list"}, c[1:3], "gh は issue list だけ")
 				assert.Equal(t, "github.com/someone/downstream", flagValue(c, "--repo"))
-				assert.ElementsMatch(t, []string{"number", "state", "stateReason", "createdAt", "closedAt", "labels"}, strings.Split(flagValue(c, "--json"), ","))
+				assert.ElementsMatch(t, []string{"number", "state", "stateReason", "createdAt", "closedAt", "labels", "body"}, strings.Split(flagValue(c, "--json"), ","))
 			}
 		}
 	})
@@ -152,7 +181,7 @@ func Test_weekly(t *testing.T) {
 		var out bytes.Buffer
 		require.NoError(t, weekly(f.run, weeklyConfig, until(t0), &out))
 		assert.Contains(t, out.String(), "| "+uncategorized+" | 999 | 999 | 999 |")
-		assert.Equal(t, "1000", flagValue(f.calls[len(f.calls)-1], "--limit"))
+		assert.Equal(t, "1000", flagValue(f.calls[1], "--limit"))
 		f = newFake()
 		f.list = listOf(t, items...)
 		out.Reset()
@@ -164,6 +193,81 @@ func Test_weekly(t *testing.T) {
 		f := newFake()
 		f.origin = ""
 		require.ErrorIs(t, weekly(f.run, weeklyConfig, until(t0), &bytes.Buffer{}), errNoOrigin)
+	})
+}
+
+func Test_weeklyTiming(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name               string
+		work, wait         int64
+		wantWork, wantWait bool
+	}{
+		{"正常", 10, 20, true, true},
+		{"作業時間が逆順", -10, 20, false, true},
+		{"マージ待ちが逆順", 10, -20, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := sampleSummary()
+			s.closed = t0.Unix()
+			s.phases = []phase{{from: "openedAt", to: "prOpenedAt", sec: tc.work}, {from: "prOpenedAt", to: "mergedAt", sec: tc.wait}}
+			_, body := render(s)
+			work, workOK, wait, waitOK := weeklyTiming(feedbackIssue{Body: body}, until(t0))
+			assert.Equal(t, tc.wantWork, workOK)
+			assert.Equal(t, tc.wantWait, waitOK)
+			if workOK {
+				assert.Equal(t, tc.work, work)
+			}
+			if waitOK {
+				assert.Equal(t, tc.wait, wait)
+			}
+		})
+	}
+}
+
+func Test_workerTotals(t *testing.T) {
+	t.Parallel()
+	t.Run("期間に閉じた窓から取得できた件数を足す", func(t *testing.T) {
+		t.Parallel()
+		total, measured, totals := workerTotals(map[string]workerObservation{
+			"known":   {closed: t0.Unix(), counts: counts{known: true, toolCalls: 3, toolFailures: 1}},
+			"unknown": {closed: t0.Unix()},
+			"future":  {closed: t0.Add(time.Second).Unix(), counts: counts{known: true, toolCalls: 5}},
+		}, until(t0))
+		assert.Equal(t, 2, total)
+		assert.Equal(t, 1, measured)
+		assert.Equal(t, 3, totals.toolCalls)
+		assert.Equal(t, 1, totals.toolFailures)
+	})
+}
+
+func Test_renderWeeklyTimings(t *testing.T) {
+	t.Parallel()
+	t.Run("有効な作業時間だけを出力する", func(t *testing.T) {
+		t.Parallel()
+		s := sampleSummary()
+		s.closed = t0.Unix()
+		s.phases = []phase{{from: "openedAt", to: "prOpenedAt", sec: 10}, {from: "prOpenedAt", to: "mergedAt", sec: -20}}
+		_, body := render(s)
+		var out bytes.Buffer
+		renderWeeklyTimings([]feedbackIssue{{Body: body}}, until(t0), &out)
+		assert.Contains(t, out.String(), "10 秒（1 窓）")
+		assert.NotContains(t, out.String(), "マージまで")
+	})
+}
+
+func Test_sumWeeklyPhases(t *testing.T) {
+	t.Parallel()
+	t.Run("連続した作業時間を足し途中で切れた待ち時間を除く", func(t *testing.T) {
+		t.Parallel()
+		text := "  - {from: openedAt, to: commitAt, sec: 10}\n" +
+			"  - {from: commitAt, to: prOpenedAt, sec: 20}\n" +
+			"  - {from: commitAt, to: mergedAt, sec: 30}"
+		work, workOK, _, waitOK := sumWeeklyPhases(weeklyPhase.FindAllStringSubmatch(text, -1))
+		assert.EqualValues(t, 30, work)
+		assert.True(t, workOK)
+		assert.False(t, waitOK)
 	})
 }
 

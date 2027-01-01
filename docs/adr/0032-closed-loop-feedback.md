@@ -44,7 +44,7 @@ Also, this repository is copied and used by its users. The findings of work at t
 
 ### Dispatch
 
-12. Dispatch is done in the background at the next SessionStart after the window closes. It does not send at SessionEnd.
+12. Dispatch is done in the background at the next SessionStart after the window closes, or after explicit worker completion under decision 26. It does not send at SessionEnd.
 13. Dispatch has a lock and a per-window dispatch index. Even when started concurrently, only one Issue is created from one window. A window already dispatched is not sent. A window whose dispatch failed remains unsent and is carried over to the next run.
 14. The destination is determined only from that checkout's `origin`. The destination repository name or URL is written neither in code nor in settings. If there is no `origin`, or it does not resolve as a GitHub repository, nothing is sent.
 15. Downstream findings are closed in the downstream issue tracker and are not collected upstream. There is no path that sends upstream.
@@ -67,6 +67,16 @@ Also, this repository is copied and used by its users. The findings of work at t
 
 24. A failure at any stage of the loop does not stop terraform runs, commits or agent work. Hooks and post-commit always exit 0. The post-commit stamp is not a check, so it does not fall under ADR-0031 decision 19 (do not create checks that hold only in hooks).
 25. The loop's machinery is kept in copies as well. In a copy, by decisions 14 and 15, it closes in that copy's issue tracker.
+
+### Worker assignments and integration proposals
+
+26. An explicitly started cluster-worker assignment has a marked window. Its identifier stays with the assignment through automatic compaction. A worker can save a checkpoint before reporting a block or handing over. Completing the assignment closes the window before dispatch. Normal hook boundaries continue to apply. Dispatch still runs outside the worker's context.
+27. A finding specifically prepared for publication must have a configured category, friction, evidence and an improvement. The sender checks every section before attaching it to a regular Feedback Issue. Raw transcripts, tool output, and excerpts are outside this route. Findings under decisions 26 and 30 are the exception to the fixed-fields-only body in decisions 18–20.
+28. A worker window without a publishable finding goes to a dedicated observation Issue as a structured comment. It contains only the window identifier and permitted metrics. A human sets up one open Issue with the `feedback-worker-observations` label and `<!-- closed-loop-worker-sink:v1 -->` as the first line of the body. Dispatch reconciles the window identifier before retrying. Weekly aggregation accepts comments only from repository owners, members or collaborators and counts each identifier once by the window's close time.
+29. The weekly aggregation job holds read access and reports the deterministic aggregation described in decision 22. On the default branch, a scheduled run or an explicit manual run with `create_drafts` can propose and create integration Issues from public Feedback Issues in the same repository. The model receives only published Feedback Issue material and cannot call GitHub. A separate job with Issue write access validates its suggestions and creates an Issue only for a group of existing sources not already recorded. It cannot edit or close source Issues or modify skills, rules or settings. A human decides whether to adopt a proposal.
+30. Codex and Claude can save a finding for the current ordinary window without starting a worker assignment. Ordinary Feedback Issues require the same explicit, publishable finding as decision 27. Metrics without a finding are still visible locally. Worker windows with only metrics continue to use decision 28.
+31. Weekly timing comparisons use complete sequences of stage stamps. A negative interval excludes the affected sequence from the comparison. The recorded value remains visible in the individual observation.
+32. Before a finding can be published, a human reviews the proposed text at a terminal and types that window's identifier to approve it. The approval applies only to the reviewed text. Saving the finding again clears the approval, and closed windows cannot be approved. An unapproved worker window can send only metrics under decision 28.
 
 ## Alternatives considered
 
@@ -116,7 +126,7 @@ The decisions can be gathered in one ADR. But ADR-0031's areas are the checks an
 
 ## Guarantee scope
 
-- Guaranteed: the body of a Feedback Issue consists only of lines of fixed forms, and contains no quotations, paths, account information or numbers of 12 or more digits (decisions 18-20). At most one Issue is created from one window (decision 13). The destination is only `origin` (decisions 14 and 15). A failure of the loop does not stop terraform runs or commits (decision 24)
+- Guaranteed: the metrics block consists of fixed-form lines. The worker finding route requires the explicit checkpoint and validates its sections before attaching them (decisions 18–20 and 27). The destination is only `origin` (decisions 14 and 15). A failure of the loop does not stop terraform runs or commits (decision 24)
 - Not guaranteed: that classification is correct. A human reassigns it in triage
 - Not guaranteed: that no stamp is missed. If a skill's procedure is skipped, stage times are missing. Missing values are sent as missing (their lines are omitted) and are not filled in
 - Not guaranteed: that the content of the work cannot be inferred from reference numbers or skill names. Only references that may be public are allowed by name
@@ -124,7 +134,7 @@ The decisions can be gathered in one ADR. But ADR-0031's areas are the checks an
 
 ## Verification
 
-- Tests of `scripts/agent/closed-loop`: building the body does not produce, from inputs containing quotations, paths, account information or 12-digit numbers, lines containing them. A body containing even one line that does not match the fixed forms is not sent (decisions 18-20)
+- Tests of `scripts/agent/closed-loop`: metrics follow the fixed form, an invalid checkpoint is rejected, trusted observation comments are deduplicated by window, and proposal sources are checked before creating an Issue (decisions 18–20 and 27–29)
 - Same: even when two dispatches are started concurrently, only one Issue is created from one window. A window already dispatched is not sent. A failed window remains unsent and is sent on the next run (decision 13)
 - Same: the destination is determined from `origin`, and if `origin` is another repository, it sends only to that repository. If there is no `origin` or it does not resolve, nothing is sent. It holds no upstream repository name (decisions 14 and 15)
 - Same: if the destination has no `feedback` label, nothing is sent and the window remains unsent. If `gh` is absent or not authenticated, nothing is sent and it does not end in failure (decisions 16 and 17)
@@ -142,6 +152,7 @@ The decisions can be gathered in one ADR. But ADR-0031's areas are the checks an
 - The procedures of the skills that stamp (impl-issue, impl-review, submit-pr) gain one stamp line.
 - Creating the `feedback` label and the category labels at the destination becomes a human step. If they are not created, nothing is sent.
 - A weekly workflow is added, and the egress declaration needs the GitHub API destination.
+- The proposal job requires the `CLAUDE_CODE_TOKEN` secret. The publication job checks the proposed Issue numbers and categories against their sources, validates the title and prose, then uses its own write permission. A created Issue reserves the sources of the batch. If publication stops partway, rerun the failed job with the same proposal to reuse the Issues already created and publish the remaining ones.
 
 ## Conditions for revisiting
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "scaffold-controller"
+  short_description: "環境ルートで入力と出力を配線する"
+  default_prompt: "$scaffold-controller を使い、対象の場所と手順を確認して。"

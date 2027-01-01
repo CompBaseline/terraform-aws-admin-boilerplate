@@ -66,6 +66,13 @@ instructions in CODEX.md, the server-side declarations (ruleset), and CI.
   `sandbox_mode` in a role file does not override the parent setting (workspace-write) (confirmed with codex-cli 0.174.0 that a child role
   can write to the working tree).
 
+## Optional security audits
+
+The pins in `mise.toml` cover Grype for dependency or image inventories, OSV-Scanner for dependency audits,
+and Opengrep for source scans with explicitly selected rules. Use them for an audit requested by the user and
+report their native output. Use a local SBOM with Grype when the artifact is already inventoried. Record the
+rules and files used by Opengrep. The existing CI gates keep their own inputs and verdicts.
+
 ## Dependency on Claude Code
 
 The background path of `$full-verify` starts `claude -p` through the Claude-side `.claude/skills/full-verify/scripts/run.sh`.

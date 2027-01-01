@@ -1,0 +1,4 @@
+interface:
+  display_name: "graphify-code"
+  short_description: "固定版のグラフで依存と参照を調べる"
+  default_prompt: "$graphify-code を使い、対象の場所と手順を確認して。"

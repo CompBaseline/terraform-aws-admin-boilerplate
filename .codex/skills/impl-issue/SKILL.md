@@ -427,6 +427,10 @@ Record the time when the user approves the plan.
 make -s closed-loop-mark NAME=planApprovedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
+For a plan that scaffolds both a module and a use case, record the two specification paths separately
+and run $verify-spec against both before generation. A missing or unverified specification or a violation
+stops generation. Keep suggestions in the plan.
+
 ## Step 4 — Implement, watching five trip-wires
 
 The plan is approved and implementation begins — the boundary between deciding and building, which
@@ -589,6 +593,10 @@ gh pr checks <n>
 ```
 
 Once CI settles, show the user these two commands in this order: `make ci-verdict PR=<n>`, run in a tree at the tip of the base, and `gh pr merge <n> --merge --match-head-commit <the SHA it prints>`, run only when the first exits 0. When it does not exit 0, do not ask for the merge.
+
+Include the PR number and the full head SHA from `ci-verdict` in the merge handoff, together with
+the CI and runtime results. If the PR head changes, repeat the checks for the new head and obtain
+the user's decision again before handing over the updated merge command.
 
 Then ask before merging. Row 5 of the stopping list puts the merge itself with the user, so green
 checks are the precondition for the question rather than the answer to it: report what CI said and

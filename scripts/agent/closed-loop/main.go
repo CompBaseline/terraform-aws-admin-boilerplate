@@ -1,7 +1,8 @@
-// closed-loop は、閉じた窓の件数と分類とエージェントの種類と時刻と参照だけを、checkout の origin の issue tracker へ送ります（ADR-0032）。
+// closed-loop は、閉じた窓の観測を checkout の origin の issue tracker へ送ります（ADR-0032）。
 //
 //	closed-loop send
-//	    閉じて未送出の窓を Feedback Issue として送る。SessionStart の hook が背景で起動する。標準出力に何も出さず、
+//	    承認済みの公開用所見がある窓は Feedback Issue として送る。承認済みの所見がない担当窓は専用 Issue に計測コメントを送る。
+//	    SessionStart の hook か担当の完了が背景で起動する。標準出力に何も出さず、
 //	    結果を置き場の send.log に足す。送らずに終える理由（origin・gh・label が無い、別の送出が走っている）は
 //	    失敗ではない。
 //
@@ -22,6 +23,13 @@
 //	    スキルと git の post-commit が make closed-loop-mark で起動する。名前を引数で渡さなければ環境変数
 //	    CLOSED_LOOP_MARK から読む（make が名前を shell の本文に埋めないため）。開いた窓が無ければ何もせずに 0 で終える。
 //
+//	closed-loop worker start|status|checkpoint|finish|finding
+//	    担当窓の開始、照会、所見の保存、完了を記録する。checkpoint と finish は CLOSED_LOOP_WINDOW を使う。
+//	    finding は担当窓の指定を必要とせず、現在の窓に標準入力から公開用の所見を保存する。
+//
+//	closed-loop draft-prompt | publish-proposals | publish-drafts
+//	    公開済み Feedback の候補を読むか、GitHub Actions の定期実行または明示した手動実行で検証済みの統合案を起票する。
+//
 // 作業ディレクトリをリポジトリ直下として読む。終了コードは、成功と送らずに終えたときが 0、送れなかった窓があるか置き場が
 // 読めないときが 1、使い方の誤りが 2。hook はどの終了コードでも作業を止めない（決定24）。
 package main
@@ -37,6 +45,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/term"
+
 	"scripts/lib/closedloop"
 	"scripts/lib/gitenv"
 	"scripts/lib/xerrors"
@@ -44,7 +54,7 @@ import (
 
 const logFile = "send.log"
 
-var errUsage = xerrors.New("使い方が誤っています（closed-loop send | send-dry | report | weekly | mark [<段の名前>]）")
+var errUsage = xerrors.New("使い方が誤っています（closed-loop send | send-dry | report | weekly | mark [<段の名前>] | worker <操作>）")
 
 func main() {
 	st, err := closedloop.Open(context.Background(), ".")
@@ -56,6 +66,16 @@ func main() {
 }
 
 func run(args []string, st closedloop.Store, r runFunc, getenv func(string) string, out io.Writer) int {
+	if len(args) == 1 && args[0] == "approve-finding" {
+		interactive := sessionOf(getenv) == "" && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+		return shown(approveFinding(st, getenv("CLOSED_LOOP_WINDOW"), interactive, os.Stdin, out), out)
+	}
+	if len(args) == 1 && slices.Contains([]string{"draft-prompt", "publish-drafts", "publish-proposals"}, args[0]) {
+		return runDrafts(args[0], r, getenv, out)
+	}
+	if len(args) == 2 && args[0] == "worker" {
+		return runWorker(st, args[1], getenv, os.Stdin, out)
+	}
 	if len(args) > 0 && args[0] == "mark" && len(args) <= 2 {
 		name := getenv("CLOSED_LOOP_MARK")
 		if len(args) == 2 {
@@ -67,9 +87,24 @@ func run(args []string, st closedloop.Store, r runFunc, getenv func(string) stri
 		fmt.Fprintf(out, "closed-loop: %v\n", errUsage)
 		return 2
 	}
+	return runOperation(args[0], st, r, getenv, out)
+}
+
+func runDrafts(action string, r runFunc, getenv func(string) string, out io.Writer) int {
+	event := getenv("GITHUB_EVENT_NAME")
+	if action != "draft-prompt" && (getenv("GITHUB_ACTIONS") != "true" || (event != "schedule" && event != "workflow_dispatch")) {
+		return shown(errDraft, out)
+	}
+	if action == "publish-proposals" {
+		return shown(publishProposals(getenv("CLOSED_LOOP_DRAFTS"), r, out), out)
+	}
+	return shown(integrationDrafts(action, getenv("CLOSED_LOOP_DRAFTS"), r, out), out)
+}
+
+func runOperation(action string, st closedloop.Store, r runFunc, getenv func(string) string, out io.Writer) int {
 	cfg, err := closedloop.LoadConfig(st.Repo)
 	if err != nil {
-		if args[0] == "weekly" {
+		if action == "weekly" {
 			// 週次の出力は Job Summary に載るので、設定の値を含む文言を出さない。
 			fmt.Fprintf(out, "closed-loop: %s（%s）\n", closedloop.ErrConfig.Error(), closedloop.ConfigFile)
 		} else {
@@ -77,7 +112,8 @@ func run(args []string, st closedloop.Store, r runFunc, getenv func(string) stri
 		}
 		return 1
 	}
-	if args[0] == "weekly" {
+	switch action {
+	case "weekly":
 		p, err := resolvePeriod(getenv("CLOSED_LOOP_FROM"), getenv("CLOSED_LOOP_TO"), st.Now())
 		if err != nil {
 			fmt.Fprintf(out, "closed-loop: %v\n", err)
@@ -88,11 +124,9 @@ func run(args []string, st closedloop.Store, r runFunc, getenv func(string) stri
 			return 1
 		}
 		return 0
-	}
-	if args[0] == "report" {
+	case "report":
 		return shown(report(st, cfg, out), out)
-	}
-	if args[0] == "send-dry" {
+	case "send-dry":
 		return shown(sendDry(st, cfg, r, out), out)
 	}
 	log, closeLog := openLog(st.Root)
@@ -108,6 +142,34 @@ func run(args []string, st closedloop.Store, r runFunc, getenv func(string) stri
 		fmt.Fprintf(log, "closed-loop: %v\n", err)
 		return 1
 	}
+}
+
+func runWorker(st closedloop.Store, action string, getenv func(string) string, in io.Reader, out io.Writer) int {
+	note := ""
+	if action == "checkpoint" || action == "finding" {
+		data, err := io.ReadAll(io.LimitReader(in, 4097))
+		if err != nil || len(data) > 4096 {
+			fmt.Fprintln(out, "closed-loop: 所見は 4096 バイト以内で標準入力から渡してください")
+			return 2
+		}
+		note = string(data)
+		if strings.TrimSpace(note) != "" {
+			cfg, err := closedloop.LoadConfig(st.Repo)
+			if err != nil {
+				return shown(err, out)
+			}
+			if _, public := workerFinding(note, findingCategories(cfg)); public == "" {
+				fmt.Fprintln(out, "closed-loop: 所見を保存できません。分類と公開用の3項目を確かめてください")
+				return 2
+			}
+		}
+	}
+	id, err := st.Worker(sessionOf(getenv), action, getenv("CLOSED_LOOP_WINDOW"), note)
+	if err != nil {
+		return shown(err, out)
+	}
+	fmt.Fprintln(out, id)
+	return 0
 }
 
 // shown は、標準出力に出すだけの下位コマンドの終了コードを返します。

@@ -887,6 +887,7 @@ var makeRules = []MakeRule{
 
 	// deny。
 	{Target: "ops-migrate-local-apply", Claude: Deny, Reason: "実環境へ manifest を実行する（AGENTS.md トリップワイヤ 8）"},
+	{Target: "closed-loop-approve", Claude: Deny, Reason: "公開する所見の本文は利用者が端末で確かめて承認する（ADR-0032 決定32）"},
 }
 
 // renamedTargets は、setup- へ改名する前の名前から今の名前への対。生成物には今の名前だけを出し、改名の前の宣言を持つ

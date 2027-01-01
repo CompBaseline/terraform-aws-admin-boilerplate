@@ -92,10 +92,8 @@ repository as it stands, or the diff in this window, and no amount of code readi
 the ambiguity is in the asker. Send it to `question` rather than picking a reading, because picking
 one produces a confident answer to a question nobody asked.
 
-**This repository does not yet have a tool that builds a structural index.** Even once one is
-installed, it is a **tool this step uses**, not a destination for the question — an index result
-carries neither the separation of evidence from interpretation, nor a declaration of the range
-scanned, nor the distinction between `未定義` and `確認できず`.
+For Terraform structure, use `$graphify` as a navigation aid. Keep the evidence, interpretation, and
+searched scope in this skill's answer, including the distinction between `未定義` and `確認できず`.
 
 ## Step 1 — Classify what is being asked
 
@@ -174,21 +172,17 @@ Two things `repo-ops` section 0 establishes that this skill must not soften:
 
 ### Trace callers before making a scope claim
 
-**This repository does not yet have a structural index.** Until one is installed, the substitute is
-to pull the structure directly with Go tooling — list the packages with `go -C scripts list ./...`,
-count the callers with `rg -n "<symbol>" scripts/`, and attach the counted range to the answer. A
-claim that "only X does this" **does not hold unless it says how far you counted**.
-
-The principles that still hold once an index is installed come first:
+For structural lookup, start with $graphify-code to select the graph, check freshness and trace the path.
+For Go operations tooling, also list packages with `go -C scripts list ./...` and trace callers in
+`scripts/` with `rg`. State the searched scope before claiming that only one caller exists.
 
 - **A node, an edge, or a generated summary is never the evidence.** It is how you reached the file;
   open that file and cite it. A graph answer that was not confirmed in source stays Interpretation.
 - **State freshness whenever you used it.** Say which commit the index is from. For a question about
   uncommitted work, the index is blind — rebuild it or use `rg`. For a small diff, the latter is
   cheaper.
-- **Its absence is normal.** Fall back to index
-  reading, search, `git log`, and direct reading — and record the frontier accordingly, because a
-  structural sweep you could not run is part of what was left uncovered.
+- If the graph is unavailable, report that and scope any findings from direct source reading,
+  search, or `git log` to what you actually examined.
 
 ## Step 3 — Read the primary sources, and mark the seam
 

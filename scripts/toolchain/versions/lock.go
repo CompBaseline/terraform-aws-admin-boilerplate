@@ -139,7 +139,7 @@ func writeLock(root string, out io.Writer, tool toolFunc, tables sourceTables, v
 	if err != nil {
 		return err
 	}
-	lock, err := copyFile(filepath.Join(root, misetoml.LockFile), filepath.Join(dir, misetoml.LockFile), false)
+	lock, err := seedLock(root, dir, keys)
 	if err != nil {
 		return err
 	}
@@ -179,6 +179,21 @@ func writeLock(root string, out io.Writer, tool toolFunc, tables sourceTables, v
 	}
 
 	return xerrors.Wrap(os.Rename(filepath.Join(dir, misetoml.LockFile), filepath.Join(root, misetoml.LockFile)), misetoml.LockFile)
+}
+
+func seedLock(root, dir string, keys []string) ([]byte, error) {
+	original, err := copyFile(filepath.Join(root, misetoml.LockFile), filepath.Join(dir, misetoml.LockFile), false)
+	if err != nil {
+		return nil, err
+	}
+	retained, err := misetoml.RetainLockTools(original, keys)
+	// 読める節だけを絞り、壊れた lock は mise にそのまま渡す。候補は生成後に検証する。
+	if err == nil && !bytes.Equal(retained, original) {
+		if err := os.WriteFile(filepath.Join(dir, misetoml.LockFile), retained, 0o600); err != nil {
+			return nil, xerrors.Wrap(err, misetoml.LockFile)
+		}
+	}
+	return original, nil
 }
 
 // declaredMise は最上位の min_version を返します。未宣言か、読み取れた値が x.y.z に合わなければ errShape です。
@@ -341,6 +356,7 @@ func checkLock(root string, tables sourceTables) error {
 			continue
 		}
 		problems = append(problems, checkSources(t.Key, e, platforms, tables)...)
+		problems = append(problems, checkAssetPattern(t, e)...)
 	}
 	for _, e := range locked {
 		if _, extra := byKey[e.Key]; extra {
@@ -353,6 +369,27 @@ func checkLock(root string, tables sourceTables) error {
 	}
 
 	return nil
+}
+
+func checkAssetPattern(tool misetoml.Entry, locked misetoml.LockEntry) []string {
+	if tool.AssetPattern != locked.AssetPattern {
+		return []string{tool.Key + " の配布物パターンが宣言と一致しません"}
+	}
+	if tool.AssetPattern == "" {
+		return nil
+	}
+	pattern, err := regexp.Compile(tool.AssetPattern)
+	if err != nil {
+		return []string{tool.Key + " の配布物パターンを解釈できません"}
+	}
+	var problems []string
+	for _, platform := range slices.Sorted(maps.Keys(locked.Platforms)) {
+		asset, err := url.Parse(locked.Platforms[platform].URL)
+		if err != nil || !pattern.MatchString(path.Base(asset.Path)) {
+			problems = append(problems, tool.Key+" の "+platform+" の配布物が宣言のパターンに一致しません")
+		}
+	}
+	return problems
 }
 
 // shortBackends は、mise.toml が短い名前で宣言する道具と、その名前が解決されるべき backend です。lock の backend を
@@ -376,8 +413,10 @@ var unverifiedSources = map[string]string{}
 // githubOwners は、github: の backend で取ってよい owner と、その理由です。github: は aqua の registry の定義を
 // 経ずに、名指した repo の Release を取る経路なので、新しい owner が mise.toml の1行だけで入らないようにします。
 var githubOwners = map[string]string{
+	opengrepOwner:       "Opengrep の公式配布元。2.2.0 の Linux 配布物を aqua で解決できないため、公式リリースを使う",
 	"terraform-linters": "TFLint の公式の org。.tflint.hcl の plugin も同じ org に限る（scripts/toolchain/tool-cooldown の tflintTrustedOrg）",
 	"trustabl":          "エージェントの設定の走査の道具（ADR-0019 決定6）の配布元。aqua の registry に定義が無く、上流の action も同じ repo の Release を取る",
+	"rtk-ai":            "RTK の公式 OSS 配布物を選ぶため、上流の Release を参照する",
 }
 
 var checksumRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)

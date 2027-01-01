@@ -36,9 +36,7 @@ func skipped(err error) bool {
 	return xerrors.Is(err, errNoOrigin) || xerrors.Is(err, errNoGh) || xerrors.Is(err, errNoLabel) || xerrors.Is(err, errLocked)
 }
 
-// 送出索引の窓の状態。sending は Issue を作る直前に書き、作った後に sent へ進める。sending のまま残った窓は、作った後に
-// 落ちた回かもしれないので、次の回に作る前に送り先の Issue を本文の識別行の完全一致で探す。empty は decide が
-// 送らないと決めた窓。
+// sending は、Issue または専用コメントの書き込み結果が確定していない状態です。
 const (
 	stateSending = "sending"
 	stateSent    = "sent"
@@ -56,8 +54,9 @@ const (
 )
 
 type indexEntry struct {
-	State string `json:"state"`
-	Issue int    `json:"issue,omitempty"`
+	State      string `json:"state"`
+	Issue      int    `json:"issue,omitempty"`
+	WorkerSink int    `json:"workerSink,omitempty"`
 }
 
 var githubRemote = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
@@ -129,7 +128,7 @@ type sender struct {
 	log    io.Writer
 }
 
-// send は、閉じて未送出の窓を origin へ Feedback Issue として送ります（決定12-17）。
+// send は、公開用の所見と担当窓の計測値を origin の所定の送出先へ送ります（決定12-17・27-30）。
 func send(st closedloop.Store, cfg closedloop.Config, run runFunc, log io.Writer) error {
 	release, ok, err := closedloop.TryLock(filepath.Join(st.Root, lockFile))
 	if err != nil {
@@ -176,11 +175,13 @@ func send(st closedloop.Store, cfg closedloop.Config, run runFunc, log io.Writer
 	return xerrors.Join(errs...)
 }
 
-// one は、閉じた窓 w を1件送ります。
-// sending のまま残った窓は、何を送るかを決める前に、作った Issue が在るかを先に確かめる。
 func (sd sender) one(w closedloop.Window) error {
 	id := w.ID
-	sending := sd.idx[id].State == stateSending
+	entry := sd.idx[id]
+	if entry.WorkerSink != 0 {
+		return sd.workerMetrics(w, entry.WorkerSink)
+	}
+	sending := entry.State == stateSending
 	if sending {
 		n, err := findIssue(sd.run, sd.repo, id)
 		if err != nil {
@@ -190,21 +191,34 @@ func (sd sender) one(w closedloop.Window) error {
 			return sd.record(id, indexEntry{State: stateSent, Issue: n})
 		}
 	}
-	s, v, err := sd.prepare(w)
-	if err != nil {
-		return err
+	category, finding := approvedFinding(w, findingCategories(sd.cfg))
+	if w.Worker && !sending && finding == "" {
+		return sd.workerMetrics(w, 0)
 	}
-	if v != sendIt {
+	if finding == "" {
 		if sending {
-			// 一度送ると決めて作れなかった窓は、transcript が読めなくなっても empty にせず、送れるまで持ち越す。
 			return nil
 		}
-		if v == recordEmpty {
-			return sd.record(id, indexEntry{State: stateEmpty})
+		_, v, err := sd.prepare(w)
+		if err != nil || v == retryLater {
+			return err
 		}
-		return nil
+		return sd.record(id, indexEntry{State: stateEmpty})
 	}
+	return sd.sendFinding(w, category, finding)
+}
+
+func (sd sender) sendFinding(w closedloop.Window, category, finding string) error {
+	id := w.ID
+	s := summarize(w, sd.cfg)
 	title, body := render(s)
+	if err := validate(title, body); err != nil {
+		return err
+	}
+	body += finding
+	if !slices.Contains(s.labels, category) {
+		s.labels = append(s.labels, category)
+	}
 	if err := sd.record(id, indexEntry{State: stateSending}); err != nil {
 		return err
 	}

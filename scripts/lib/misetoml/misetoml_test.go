@@ -17,6 +17,14 @@ import (
 
 func TestParse(t *testing.T) {
 	t.Parallel()
+	t.Run("配布物を選ぶ条件を宣言から読む", func(t *testing.T) {
+		t.Parallel()
+		got, err := misetoml.Parse([]byte(`[tools]
+"github:example/tool" = { version = "1.4.0", matching_regex = '^tool-oss-' }
+`))
+		require.NoError(t, err)
+		assert.Equal(t, []misetoml.Entry{{Key: "github:example/tool", Version: "1.4.0", AssetPattern: "^tool-oss-"}}, got)
+	})
 
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
@@ -148,7 +156,7 @@ func TestParse(t *testing.T) {
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 
-		// **読み飛ばすと、その道具は検査の対象から外れたままゲートが緑を返す**（ADR-0702 決定14）。
+		// **読み飛ばすと、その道具は検査の対象から外れたままゲートが緑を返す**（ADR-0031 決定14）。
 		for _, tt := range []struct {
 			name string
 			line string

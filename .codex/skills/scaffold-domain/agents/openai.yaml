@@ -1,0 +1,4 @@
+interface:
+  display_name: "scaffold-domain"
+  short_description: "契約と不変条件から Terraform モジュールを作る"
+  default_prompt: "$scaffold-domain を使い、対象の場所と手順を確認して。"

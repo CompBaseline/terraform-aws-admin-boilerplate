@@ -105,10 +105,9 @@ solves a different domain problem with the same structure, so it shares no vocab
 question — a tool that checks image pins can share its structure with one that checks action pins.
 Enumerate what a layer actually contains and look at each one's shape; do not grep for the concept.
 
-**If a tool that looks things up by structure exists, this is where to use it** — a precedent that shares no
-word with the question is the one case text search structurally cannot reach. **This repository has no such index yet.**
-Without one, this step substitutes enumeration: list the candidate areas (the tools in `scripts/`, `usecases/<use-case>/`)
-with `ls` and look at the shape of each one. **Do not grep for the concept** — it is a means known not to reach.
+For a question about code structure, start with $graphify-code and follow its graph selection and
+freshness procedure. For layers outside its scope, enumerate the relevant packages or directories
+and read their implementations. Use text search to confirm a candidate or trace a known symbol.
 
 Confirm any candidate in source before calling it isomorphic — structural closeness does not mean it solves
 a problem of the same shape. If you could not run the structural sweep, say so — a sweep that did not run

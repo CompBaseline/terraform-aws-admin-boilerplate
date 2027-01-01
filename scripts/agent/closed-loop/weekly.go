@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -29,6 +30,7 @@ var errWeekly = xerrors.New("feedback の Issue を読み切れません")
 
 type feedbackIssue struct {
 	Number      int        `json:"number"`
+	Body        string     `json:"body"`
 	State       string     `json:"state"`
 	StateReason string     `json:"stateReason"`
 	CreatedAt   time.Time  `json:"createdAt"`
@@ -69,7 +71,7 @@ func weekly(run runFunc, cfg closedloop.Config, p period, out io.Writer) error {
 		return err
 	}
 	data, err := run(nil, "gh", "issue", "list", "--repo", ghRepo(repo), "--label", closedloop.BaseLabel, "--state", "all",
-		"--limit", strconv.Itoa(issueLimit), "--json", "number,state,stateReason,createdAt,closedAt,labels")
+		"--limit", strconv.Itoa(issueLimit), "--json", "number,state,stateReason,createdAt,closedAt,labels,body")
 	if err != nil {
 		return xerrors.Wrap(errWeekly, "gh issue list が失敗しました")
 	}
@@ -84,8 +86,108 @@ func weekly(run runFunc, cfg closedloop.Config, p period, out io.Writer) error {
 	if err := checkReasons(issues); err != nil {
 		return err
 	}
+	sink, err := workerSink(run, repo)
+	if err != nil {
+		return err
+	}
+	var observations map[string]workerObservation
+	if sink != 0 {
+		observations, err = workerObservations(run, repo, sink)
+		if err != nil {
+			return err
+		}
+	}
 	fmt.Fprint(out, renderWeekly(p, fold(aggregate(issues, p), cfg)))
+	renderWeeklyTimings(issues, p, out)
+	if sink != 0 {
+		workerCount, measured, totals := workerTotals(observations, p)
+		fmt.Fprintf(out, "\n担当窓の計測コメント: %d 件\n", workerCount)
+		fmt.Fprintf(out, "件数を取得できた窓: %d 件、ツール呼び出し: %d 件、失敗: %d 件、中断: %d 件\n",
+			measured, totals.toolCalls, totals.toolFailures, totals.interrupts)
+	}
 	return nil
+}
+
+func workerTotals(observations map[string]workerObservation, p period) (total, measured int, totals counts) {
+	for _, observation := range observations {
+		if !p.contains(time.Unix(observation.closed, 0)) {
+			continue
+		}
+		total++
+		if observation.counts.known {
+			measured++
+			totals.toolCalls += observation.counts.toolCalls
+			totals.toolFailures += observation.counts.toolFailures
+			totals.interrupts += observation.counts.interrupts
+		}
+	}
+	return
+}
+
+func renderWeeklyTimings(issues []feedbackIssue, p period, out io.Writer) {
+	var workSecs, waitSecs int64
+	workWindows, waitWindows := 0, 0
+	for _, issue := range issues {
+		work, workOK, wait, waitOK := weeklyTiming(issue, p)
+		if workOK {
+			workSecs += work
+			workWindows++
+		}
+		if waitOK {
+			waitSecs += wait
+			waitWindows++
+		}
+	}
+	if workWindows != 0 {
+		fmt.Fprintf(out, "\nPR 作成までの作業時間: %d 秒（%d 窓）\n", workSecs, workWindows)
+	}
+	if waitWindows != 0 {
+		fmt.Fprintf(out, "PR 作成からマージまで: %d 秒（%d 窓）\n", waitSecs, waitWindows)
+	}
+}
+
+var weeklyPhase = regexp.MustCompile(`(?m)^  - \{from: ([a-zA-Z]+), to: ([a-zA-Z]+), sec: (-?[0-9]+)\}$`)
+
+func weeklyTiming(issue feedbackIssue, p period) (work int64, workOK bool, wait int64, waitOK bool) {
+	facts, _, ok := strings.Cut(strings.ReplaceAll(issue.Body, "\r\n", "\n"), "\n"+fence+"\n")
+	if !ok {
+		return
+	}
+	body := facts + "\n" + fence + "\n"
+	fields := bodyForm.FindStringSubmatch(body)
+	if fields == nil || validate("[feedback] "+fields[1], body) != nil {
+		return
+	}
+	closed, _ := strconv.ParseInt(workerClose.FindStringSubmatch(body)[1], 10, 64)
+	if !p.contains(time.Unix(closed, 0)) {
+		return
+	}
+	return sumWeeklyPhases(weeklyPhase.FindAllStringSubmatch(body, -1))
+}
+
+func sumWeeklyPhases(phases [][]string) (work int64, workOK bool, wait int64, waitOK bool) {
+	from, valid, foundPR := "openedAt", true, false
+	for _, m := range phases {
+		sec, _ := strconv.ParseInt(m[3], 10, 64)
+		valid = valid && m[1] == from && sec >= 0
+		from = m[2]
+		if !foundPR {
+			work += sec
+			if from == "prOpenedAt" {
+				workOK, valid, foundPR = valid, true, true
+			}
+			if from == "mergedAt" {
+				return
+			}
+			continue
+		}
+		wait += sec
+		if from == "mergedAt" {
+			waitOK = valid
+			return
+		}
+	}
+	return
 }
 
 // checkReasons は、閉じた Issue の理由を知らないか、閉じた時刻が無ければ誤りを返します。

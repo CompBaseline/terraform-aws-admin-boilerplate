@@ -65,16 +65,20 @@ type Event struct {
 	Source     string // session-start の startup・resume・clear・compact
 	Trigger    string // pre-compact の manual・auto
 	Transcript string // 送らない。手元で件数を数えるときだけ読む
+	worker     bool
 }
 
 // Window は、1つの窓の meta と打刻です。時刻は Unix のミリ秒で、窓は [Opened, Closed) の半開区間です。
 type Window struct {
-	ID         string `json:"id"`
-	Agent      string `json:"agent"`
-	SessionID  string `json:"session"`
-	Transcript string `json:"transcript"`
-	Opened     int64  `json:"openedMs"`
-	Closed     int64  `json:"closedMs"`
+	ID              string `json:"id"`
+	Agent           string `json:"agent"`
+	SessionID       string `json:"session"`
+	Transcript      string `json:"transcript"`
+	Opened          int64  `json:"openedMs"`
+	Closed          int64  `json:"closedMs"`
+	Worker          bool   `json:"worker,omitempty"`
+	Checkpoint      string `json:"checkpoint,omitempty"`
+	FindingApproved bool   `json:"findingApproved,omitempty"`
 	// Marks は、段の名前ごとの時刻。早い順。
 	Marks map[string][]int64 `json:"-"`
 }
@@ -254,7 +258,7 @@ func (s Store) open(ev Event, now time.Time) error {
 	}
 	w := Window{
 		ID:    "w" + now.Format("20060102T150405Z") + "-" + hex.EncodeToString(b),
-		Agent: ev.Agent, SessionID: ev.SessionID, Transcript: ev.Transcript, Opened: now.UnixMilli(),
+		Agent: ev.Agent, SessionID: ev.SessionID, Transcript: ev.Transcript, Opened: now.UnixMilli(), Worker: ev.worker,
 	}
 	if err := s.create(w); err != nil {
 		return err

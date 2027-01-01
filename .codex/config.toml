@@ -2,7 +2,7 @@
 # 何をしてよいかの正本は AGENTS.md、Codex だけに当たる運用は CODEX.md が持つ。
 
 sandbox_mode = "workspace-write"
-approval_policy = "never"
+approval_policy = "on-request"
 allow_login_shell = false
 
 # 既定の上限（32 KiB）を超えた AGENTS.md は黙って切り捨てられるので、上限を広げておく。
@@ -12,6 +12,10 @@ project_doc_max_bytes = 65536
 exclude_slash_tmp = true
 exclude_tmpdir_env_var = true
 network_access = true
+
+[agents]
+# このリポジトリの独立レビューで .codex/agents/ の役を使う。
+enabled = true
 
 [shell_environment_policy]
 inherit = "core"

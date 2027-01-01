@@ -11,6 +11,17 @@ Show the user any step that changes state. A human applies it to AWS or GitHub s
 When a step cannot be undone (touching a protected branch, rewriting history, applying to a real environment),
 follow `AGENTS.md` *Trip-wires* and **stop without running it**.
 
+For GitHub inspections, use the relevant GitHub CLI subcommand or a read-only `gh api` request from
+the target repository's worktree. Use the API for effective rules and settings when the CLI subcommands
+do not expose them. If the CLI cannot read a value, report the endpoint and the access problem.
+Use Chrome only for a step that requires the UI. A CLI denial also applies to the equivalent action
+in the browser.
+
+The `gh api` prefix matches write requests as well as reads. Scope any new allow rule to the read command
+that needs approval. Follow [CODEX.md](../../../CODEX.md) for writes. For GitHub settings, inspect the
+[settings declaration and entry points](../../../.github/settings/README.md) and give the owner the
+applicable procedure for applying changes.
+
 Most symptoms in this repository come from the following three facts.
 
 1. **A check can run in two places.** `RUNNER_MODE=container` (the default) runs inside an image built from
@@ -261,6 +272,11 @@ make secret-scan; echo "EXIT=$?"
 
 **Piping loses the exit code.** With `| tail`, you get `tail`'s result, so
 judge by the summary symbols, or by the exit code without a pipe.
+
+Keep the hook enabled. Compare the failing command with `.lefthook.yaml` and the exact ref and range
+being pushed. When the failure looks unrelated to the diff, check for an unrelated local change,
+an unexpected runner or tool version, or a stale runner image before retrying. Report the blocker if
+the failure remains.
 
 When `push-refs` fails, the push contains a commit that the scan does not see: the scan ends at HEAD. Check out the branch you are pushing, then push again.
 

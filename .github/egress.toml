@@ -471,6 +471,13 @@ classes = ["mise"]
 [job."closed-loop-weekly.yaml:weekly"]
 classes = ["mise"]
 
+[job."closed-loop-weekly.yaml:propose"]
+classes = ["go"]
+extra = ["api.anthropic.com", "claude.ai", "downloads.claude.ai", "registry.npmjs.org", "bun.sh", "storage.googleapis.com"]
+
+[job."closed-loop-weekly.yaml:publish"]
+classes = ["go"]
+
 [job."repo-lint.yaml:repo-lint"]
 classes = ["mise"]
 

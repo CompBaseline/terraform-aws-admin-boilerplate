@@ -37,6 +37,24 @@ specifiers = ["1.10.0"]
 
 func TestParseLock(t *testing.T) {
 	t.Parallel()
+	t.Run("配布物選択のオプションを読む", func(t *testing.T) {
+		t.Parallel()
+		entries, err := misetoml.ParseLock([]byte(`lockfile_version = 3
+[[tools."github:example/tool"]]
+version = "1.4.0"
+backend = "github:example/tool"
+
+[tools."github:example/tool".options]
+matching_regex = "^tool-oss-"
+
+[tools."github:example/tool"."platforms.linux-x64"]
+url = "https://github.com/example/tool/releases/download/v1.4.0/tool-oss-linux.tar.gz"
+`))
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		assert.Equal(t, "^tool-oss-", entries[0].AssetPattern)
+		assert.Contains(t, entries[0].Platforms["linux-x64"].URL, "tool-oss")
+	})
 
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
@@ -123,6 +141,20 @@ func TestParseLock(t *testing.T) {
 
 		require.ErrorIs(t, err, bufio.ErrTooLong)
 		assert.Nil(t, got)
+	})
+}
+
+func TestRetainLockTools(t *testing.T) {
+	t.Parallel()
+	t.Run("外した backend の節だけを生成候補から除く", func(t *testing.T) {
+		t.Parallel()
+		data, err := misetoml.RetainLockTools([]byte(soundLock), []string{"actionlint"})
+		require.NoError(t, err)
+		entries, err := misetoml.ParseLock(data)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		assert.Equal(t, "actionlint", entries[0].Key)
+		assert.NotEmpty(t, entries[0].Platforms["linux-x64"].Checksum)
 	})
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,8 @@ func clock(ms int64) string {
 // stateName は、窓の送出の状態を人の読む言葉で返します。
 func stateName(w closedloop.Window, e indexEntry) string {
 	switch {
+	case e.State == stateSent && e.WorkerSink != 0:
+		return "計測コメント送出済み #" + strconv.Itoa(e.WorkerSink)
 	case e.State == stateSent:
 		return "送出済み #" + strconv.Itoa(e.Issue)
 	case e.State == stateEmpty:
@@ -94,12 +97,14 @@ func sendDry(st closedloop.Store, cfg closedloop.Config, run runFunc, out io.Wri
 		fmt.Fprintf(out, "宛先: %s\n", ghRepo(repo))
 	}
 	n := 0
+	labels := findingCategories(cfg)
 	for _, w := range pending(ws, idx) {
 		if idx[w.ID].State == stateSending {
-			fmt.Fprintf(out, "\n%s は前の送出が途中で止まった窓: 作った Issue が在るかを先に確かめ、在れば作らない\n", w.ID)
+			fmt.Fprintf(out, "\n%s は前の送出が途中で止まった窓: 送出済みかを先に確かめる\n", w.ID)
 		}
 		s := summarize(w, cfg)
-		if decide(s, st.Now().Sub(time.UnixMilli(w.Closed))) != sendIt {
+		category, finding := approvedFinding(w, labels)
+		if !w.Worker && finding == "" {
 			continue
 		}
 		title, body := render(s)
@@ -107,6 +112,14 @@ func sendDry(st closedloop.Store, cfg closedloop.Config, run runFunc, out io.Wri
 			return xerrors.Wrapf(err, "%s", w.ID)
 		}
 		n++
+		if w.Worker && (finding == "" || idx[w.ID].WorkerSink != 0) {
+			fmt.Fprintf(out, "\n%s: 専用観測 Issue のコメント候補\n%s", w.ID, workerCommentMarker+body)
+			continue
+		}
+		body += finding
+		if !slices.Contains(s.labels, category) {
+			s.labels = append(s.labels, category)
+		}
 		fmt.Fprintf(out, "\n%s\nlabel の候補: %s\n", title, strings.Join(s.labels, ", "))
 		fmt.Fprintf(out, "\n%s", body)
 	}
