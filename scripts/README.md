@@ -138,6 +138,11 @@ Checks and procedure execution that use real-environment credentials (ADR-0702 d
 
 Tool versions and pins, the supply-chain cooldown, and the outbound declarations.
 
+The lock generator carries forward only the entries that the manifest still declares.
+When a tool selects a named release asset, the lock check compares the selection expression with the
+manifest and checks each locked asset filename against it. This keeps the OSS build selected even when
+the same release also offers a proxy or a build with additional features.
+
 |Script|Description|Caller|
 |---|---|---|
 |`go-cooldown/`|Checks `go.mod` against the supply-chain cooldown window using the publish time the Go module proxy reports (`<module>/@v/<version>.info`). It needs no added dependency. `gate` compares with the base ref and fails if any **direct** requirement the change adds or raises was published within the window. Indirect requirements are only reported —— MVS can keep an indirect dependency above the floor of a direct dependency, and a Pull Request cannot lower it. `audit` lists every requirement and does not fail on the window itself, because existing dependencies are treated as grandfathered. `audit` fails when an entry in `.github/go-cooldown-bypass.toml` is expired, exceeds 3 months, or matches nothing in `go.mod`. `gate` fails only when that entry applies to a requirement the change touched, or the change added or rewrote the entry —— so that a violation caused only by the date advancing does not fail every Pull Request ([ADR-0603](../docs/adr/0603-branch-protection-and-required-checks.md) decision 11). An invalid entry loses its effect, so an expired bypass never keeps passing that module. Unlike pnpm's `minimumReleaseAge`, Go does not enforce the window at resolution time —— this check is not a detector for a mechanism that enforces the window, but the guard itself.|`make go-cooldown-gate BASE=<ref>` / `make go-cooldown-audit`|

@@ -188,7 +188,8 @@ func seedLock(root, dir string, keys []string) ([]byte, error) {
 	}
 	retained, err := misetoml.RetainLockTools(original, keys)
 	if err != nil {
-		return nil, err
+		// 既存の lock が壊れている場合も、mise が修復した候補を後段で検証する。
+		return original, nil
 	}
 	if !bytes.Equal(retained, original) {
 		if err := os.WriteFile(filepath.Join(dir, misetoml.LockFile), retained, 0o600); err != nil {

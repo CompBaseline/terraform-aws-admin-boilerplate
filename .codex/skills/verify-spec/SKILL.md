@@ -16,7 +16,7 @@ When $scaffold-endpoint calls this skill, require both paths explicitly. Report 
 
 Start the two applicable read-only validators in parallel. Give each one its own logical identity, contract file path, and the path to the governing ADR index. The domain validator checks the module boundary, inputs, outputs, invariants and verification for each promise. The use-case validator checks the public scope, wiring, type mappings, ownership and the contracts of the actual dependencies. Use the role instructions of the [module validator](../../agents/spec-validator-domain.toml) and the [use-case validator](../../agents/spec-validator-usecase.toml). If delegation is unavailable, run both procedures inline, module first.
 
-Record the actual file and the validator's final summary. Missing, unreadable, or unparseable summaries leave that input unverified. Keep each layer's findings separate so the parent can identify which one blocked generation.
+Record the actual file and the validator's final summary. Missing, unreadable, or summaries that cannot be parsed leave that input unverified. Keep each layer's findings separate so the parent can identify which one blocked generation.
 
 ## Report and close
 

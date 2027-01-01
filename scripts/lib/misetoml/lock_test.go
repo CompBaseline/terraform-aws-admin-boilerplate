@@ -40,20 +40,20 @@ func TestParseLock(t *testing.T) {
 	t.Run("配布物選択のオプションを読む", func(t *testing.T) {
 		t.Parallel()
 		entries, err := misetoml.ParseLock([]byte(`lockfile_version = 3
-[[tools."github:rtk-ai/rtk"]]
+[[tools."github:example/tool"]]
 version = "1.4.0"
-backend = "github:rtk-ai/rtk"
+backend = "github:example/tool"
 
-[tools."github:rtk-ai/rtk".options]
-matching_regex = "^rtk-oss-"
+[tools."github:example/tool".options]
+matching_regex = "^tool-oss-"
 
-[tools."github:rtk-ai/rtk"."platforms.linux-x64"]
-url = "https://github.com/rtk-ai/rtk/releases/download/v1.4.0/rtk-oss-linux.tar.gz"
+[tools."github:example/tool"."platforms.linux-x64"]
+url = "https://github.com/example/tool/releases/download/v1.4.0/tool-oss-linux.tar.gz"
 `))
 		require.NoError(t, err)
 		require.Len(t, entries, 1)
-		assert.Equal(t, "^rtk-oss-", entries[0].AssetPattern)
-		assert.Contains(t, entries[0].Platforms["linux-x64"].URL, "rtk-oss")
+		assert.Equal(t, "^tool-oss-", entries[0].AssetPattern)
+		assert.Contains(t, entries[0].Platforms["linux-x64"].URL, "tool-oss")
 	})
 
 	t.Run("正常系", func(t *testing.T) {

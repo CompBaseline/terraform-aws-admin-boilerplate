@@ -45,15 +45,15 @@ func Test_checkAssetPattern(t *testing.T) {
 		name, lockedPattern, asset string
 		wantProblem                bool
 	}{
-		{name: "宣言が選んだ OSS 配布物", lockedPattern: "^rtk-oss-", asset: "rtk-oss-linux.tar.gz"},
-		{name: "配布物の選択条件が異なる", lockedPattern: "^rtk-", asset: "rtk-oss-linux.tar.gz", wantProblem: true},
-		{name: "同じ配布元にある対象外の配布物", lockedPattern: "^rtk-oss-", asset: "rtk-linux.tar.gz", wantProblem: true},
+		{name: "宣言が選んだ OSS 配布物", lockedPattern: "^tool-oss-", asset: "tool-oss-linux.tar.gz"},
+		{name: "配布物の選択条件が異なる", lockedPattern: "^tool-", asset: "tool-oss-linux.tar.gz", wantProblem: true},
+		{name: "同じ配布元にある対象外の配布物", lockedPattern: "^tool-oss-", asset: "tool-linux.tar.gz", wantProblem: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tool := misetoml.Entry{Key: "github:rtk-ai/rtk", AssetPattern: "^rtk-oss-"}
+			tool := misetoml.Entry{Key: "github:example/tool", AssetPattern: "^tool-oss-"}
 			locked := misetoml.LockEntry{AssetPattern: tc.lockedPattern, Platforms: map[string]misetoml.LockPlatform{
-				"linux-x64": {URL: "https://github.com/rtk-ai/rtk/releases/download/v1.4.0/" + tc.asset},
+				"linux-x64": {URL: "https://github.com/example/tool/releases/download/v1.4.0/" + tc.asset},
 			}}
 			assert.Equal(t, tc.wantProblem, len(checkAssetPattern(tool, locked)) != 0)
 		})
@@ -878,25 +878,25 @@ func Test_seedLock(t *testing.T) {
 version = "1.7.12"
 backend = "aqua:rhysd/actionlint"
 
-[[tools."github:rtk-ai/rtk"]]
+[[tools."github:example/tool"]]
 version = "1.4.0"
-backend = "github:rtk-ai/rtk"
-[tools."github:rtk-ai/rtk".options]
-matching_regex = "^rtk-oss-"
-[tools."github:rtk-ai/rtk"."platforms.linux-x64"]
-url = "https://github.com/rtk-ai/rtk/releases/download/v1.4.0/rtk-oss-linux.tar.gz"
+backend = "github:example/tool"
+[tools."github:example/tool".options]
+matching_regex = "^tool-oss-"
+[tools."github:example/tool"."platforms.linux-x64"]
+url = "https://github.com/example/tool/releases/download/v1.4.0/tool-oss-linux.tar.gz"
 `
 		root := lockRepo(t, lockMise, lock)
 		candidate := t.TempDir()
-		original, err := seedLock(root, candidate, []string{"github:rtk-ai/rtk"})
+		original, err := seedLock(root, candidate, []string{"github:example/tool"})
 		require.NoError(t, err)
 		assert.Equal(t, lock, string(original))
 		entries, err := misetoml.ParseLockFile(filepath.Join(candidate, misetoml.LockFile))
 		require.NoError(t, err)
 		require.Len(t, entries, 1)
-		assert.Equal(t, "github:rtk-ai/rtk", entries[0].Key)
-		assert.Equal(t, "^rtk-oss-", entries[0].AssetPattern)
-		assert.Contains(t, entries[0].Platforms["linux-x64"].URL, "rtk-oss-linux")
+		assert.Equal(t, "github:example/tool", entries[0].Key)
+		assert.Equal(t, "^tool-oss-", entries[0].AssetPattern)
+		assert.Contains(t, entries[0].Platforms["linux-x64"].URL, "tool-oss-linux")
 	})
 }
 
@@ -936,19 +936,19 @@ func Test_checkLock(t *testing.T) {
 	t.Run("配布物の選択条件が宣言と異なる lock を拒否する", func(t *testing.T) {
 		t.Parallel()
 		root := lockRepo(t, `[tools]
-"github:rtk-ai/rtk" = { version = "1.4.0", matching_regex = '^rtk-oss-' }
+"github:example/tool" = { version = "1.4.0", matching_regex = '^tool-oss-' }
 [settings]
 lockfile_platforms = ["linux-x64"]
 `, `lockfile_version = 3
-[[tools."github:rtk-ai/rtk"]]
+[[tools."github:example/tool"]]
 version = "1.4.0"
-backend = "github:rtk-ai/rtk"
-[tools."github:rtk-ai/rtk".options]
-matching_regex = "^rtk-"
-[tools."github:rtk-ai/rtk"."platforms.linux-x64"]
-url = "https://github.com/rtk-ai/rtk/releases/download/v1.4.0/rtk-oss-linux.tar.gz"
+backend = "github:example/tool"
+[tools."github:example/tool".options]
+matching_regex = "^tool-"
+[tools."github:example/tool"."platforms.linux-x64"]
+url = "https://github.com/example/tool/releases/download/v1.4.0/tool-oss-linux.tar.gz"
 `)
-		err := checkLock(root, sourceTables{githubOwners: map[string]string{"rtk-ai": "公式 OSS の配布元"}})
+		err := checkLock(root, sourceTables{githubOwners: map[string]string{"example": "公式 OSS の配布元"}})
 		require.ErrorIs(t, err, errLock)
 		assert.ErrorContains(t, err, "配布物パターンが宣言と一致しません")
 	})

@@ -23,7 +23,11 @@ Ask the user the five groups below together. Resolve names against live declarat
 - **Fixtures.** Add the expected value and the explicit test input to the existing fixture. For a shared fixture, clone mutable values in Go and use per-run Terraform inputs for variations. A fixture opt-out skips only the shared default.
 - **Tests.** Extend the contract and reference fixtures for changes to requiredness or outputs. Add positive, missing and invalid-input cases and one case per exposed accessor or consumer. For conversions assert the typed result and test rejection. For collections assert absence of mutation across tests or between calls. For every root-specific value, test the exact forwarding and include an omitted-value case where defaults apply.
 - **Environment wiring.** Add overrides only to roots that need them, reconcile explicit root values with the actual CI input, and show an operator placeholder only where that agrees with the owning instructions.
+<!-- doc-pair:replace-begin -->
 - **Documentation.** Update the public contract and the instructions that own input values. Use $canonicalize-doc to sync the approved descriptions and notes. Keep generated Terraform inputs and outputs owned by their generator.
+<!-- doc-pair:replace-with -->
+<!-- = - **Documentation.** Update the public contract and the instructions that own input values with the approved description and notes. Keep generated Terraform inputs and outputs owned by their generator. -->
+<!-- doc-pair:replace-end -->
 
 ## Present and confirm the plan
 

@@ -245,7 +245,8 @@ func checkProposalPlan(groups []proposedConcern, bodies []string, eligible map[i
 }
 
 func createProposal(run runFunc, repo string, concern proposedConcern, body string) (int, error) {
-	args := []string{"issue", "create", "--repo", ghRepo(repo), "--title", "[feedback integration] " + concern.Title, "--body-file", "-", "--label", integrationLabel}
+	args := make([]string, 0, 10+2*len(concern.Categories))
+	args = append(args, "issue", "create", "--repo", ghRepo(repo), "--title", "[feedback integration] "+concern.Title, "--body-file", "-", "--label", integrationLabel)
 	for _, label := range concern.Categories {
 		args = append(args, "--label", label)
 	}

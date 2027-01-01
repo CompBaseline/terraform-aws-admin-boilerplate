@@ -47,6 +47,12 @@ python-tools-image-check:
 
 ## Q と GRAPH は空白や $ を含みうるので、make にも sh -c の本文にも展開させず、環境から引数として渡す（versions.mk の BASE と同じ）。
 unexport Q GRAPH TO UNDIRECTED
+ifeq ($(RUNNER_MODE),host)
+GRAPHIFY_LOOKUP = $(PY_TOOL) graphify
+else
+GRAPHIFY_LOOKUP = $(PY_TOOL) env GRAPHIFY_NO_AUTO_REFRESH=1 graphify
+endif
+graphify-query graphify-affected graphify-path graphify-explain: export GRAPHIFY_NO_AUTO_REFRESH = 1
 graphify-query graphify-affected graphify-path graphify-explain: export GRAPHIFY_QUERY = $(call literal_value,Q)
 graphify-query graphify-affected graphify-path graphify-explain: export GRAPHIFY_GRAPH = $(or $(call literal_value,GRAPH),tmp/graphify/graphify-out/graph.json)
 graphify-path: export GRAPHIFY_END = $(call literal_value,TO)
@@ -54,16 +60,16 @@ graphify-path: export GRAPHIFY_UNDIRECTED = $(call literal_value,UNDIRECTED)
 graphify-query:
 	@test -n "$$GRAPHIFY_QUERY" || { echo "❌ graphify-query: Q='問い' を渡してください" >&2; exit 2; }
 	@test -f "$$GRAPHIFY_GRAPH" || { echo "❌ graphify-query: 知識グラフ $$GRAPHIFY_GRAPH がありません。make graphify-update か make graphify-fetch を先に走らせてください" >&2; exit 2; }
-	@$(PY_TOOL) env GRAPHIFY_NO_AUTO_REFRESH=1 graphify query "$$GRAPHIFY_QUERY" --graph "$$GRAPHIFY_GRAPH"
+	@$(GRAPHIFY_LOOKUP) query "$$GRAPHIFY_QUERY" --graph "$$GRAPHIFY_GRAPH"
 
 graphify-affected graphify-explain:
 	@test -n "$$GRAPHIFY_QUERY" && test -f "$$GRAPHIFY_GRAPH"
-	@$(PY_TOOL) env GRAPHIFY_NO_AUTO_REFRESH=1 graphify $(patsubst graphify-%,%,$@) "$$GRAPHIFY_QUERY" --graph "$$GRAPHIFY_GRAPH"
+	@$(GRAPHIFY_LOOKUP) $(patsubst graphify-%,%,$@) "$$GRAPHIFY_QUERY" --graph "$$GRAPHIFY_GRAPH"
 
 graphify-path:
 	@test -n "$$GRAPHIFY_QUERY" && test -n "$$GRAPHIFY_END" && test -f "$$GRAPHIFY_GRAPH"
 	@set --; if [ "$$GRAPHIFY_UNDIRECTED" = 1 ]; then set -- --undirected; fi; \
-	  $(PY_TOOL) env GRAPHIFY_NO_AUTO_REFRESH=1 graphify path "$$GRAPHIFY_QUERY" "$$GRAPHIFY_END" --graph "$$GRAPHIFY_GRAPH" "$$@"
+	  $(GRAPHIFY_LOOKUP) path "$$GRAPHIFY_QUERY" "$$GRAPHIFY_END" --graph "$$GRAPHIFY_GRAPH" "$$@"
 
 override AI_QUIET_EXCLUDE += graphify-query graphify-affected graphify-path graphify-explain
 
