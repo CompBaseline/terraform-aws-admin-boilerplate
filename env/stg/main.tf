@@ -107,8 +107,8 @@ module "image_registry" {
   repositories = { for k in local.image_registry_repositories : k => {
     retained_images = 30
     publisher = {
-      owner         = "Tomy-ch"
-      owner_id      = "182787471"
+      owner         = "CompBaseline"
+      owner_id      = "375507375"
       repository    = "go-boilerplate"
       repository_id = "1012007660"
       environment   = "${local.env}-publish"

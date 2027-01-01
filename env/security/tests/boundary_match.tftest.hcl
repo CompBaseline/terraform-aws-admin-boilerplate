@@ -80,8 +80,8 @@ run "sender" {
     env                     = "security"
     organization_id         = "o-abcdefghij"
     github = {
-      owner         = "Tomy-ch"
-      owner_id      = "182787471"
+      owner         = "CompBaseline"
+      owner_id      = "375507375"
       repository    = "terraform-aws-admin-boilerplate"
       repository_id = "1370808564"
     }

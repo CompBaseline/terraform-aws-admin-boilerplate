@@ -171,7 +171,7 @@ func Test_computeDiff(t *testing.T) {
 		got := live{Envs: map[string]liveEnv{"copilot": {CanAdminsBypass: boolPtr(false), Reviewers: []liveReviewer{{Type: reviewerTypeUser, ID: 42}}, PreventSelfReview: boolPtr(false)}}}
 		assert.Empty(t, computeDiff(w, got).findings())
 		w.OwnerID = 7
-		assert.Equal(t, []string{"environment copilot: 承認者がリポジトリの所有者だけではありません"}, computeDiff(w, got).findings())
+		assert.Equal(t, []string{"environment copilot: 承認者が宣言から解決したユーザー1人と一致しません"}, computeDiff(w, got).findings())
 	})
 
 	t.Run("environment の差分を集める", func(t *testing.T) {
@@ -697,10 +697,10 @@ func Test_diffReviewers(t *testing.T) {
 		{"宣言しない environment の型の読めない承認者もずれとする", false, liveEnv{Reviewers: []liveReviewer{{}}}, owner, []string{"承認者が設定されています"}},
 		{"所有者だけが承認者で prevent_self_review が偽なら差分が無い", true, matching, owner, nil},
 		{"承認者が無ければずれとする", true, liveEnv{}, owner, []string{"承認者が設定されていません"}},
-		{"ほかの User が承認者ならずれとする", true, liveEnv{Reviewers: []liveReviewer{user(7)}, PreventSelfReview: boolPtr(false)}, owner, []string{"承認者がリポジトリの所有者だけではありません"}},
-		{"所有者とほかの承認者が居ればずれとする", true, liveEnv{Reviewers: []liveReviewer{user(owner), user(7)}, PreventSelfReview: boolPtr(false)}, owner, []string{"承認者がリポジトリの所有者だけではありません"}},
-		{"同じ ID の Team はずれとする", true, liveEnv{Reviewers: []liveReviewer{{Type: "Team", ID: owner}}, PreventSelfReview: boolPtr(false)}, owner, []string{"承認者がリポジトリの所有者だけではありません"}},
-		{"所有者の ID が無ければ ID を読めない承認者もずれとする", true, liveEnv{Reviewers: []liveReviewer{{Type: reviewerTypeUser}}, PreventSelfReview: boolPtr(false)}, 0, []string{"承認者がリポジトリの所有者だけではありません"}},
+		{"ほかの User が承認者ならずれとする", true, liveEnv{Reviewers: []liveReviewer{user(7)}, PreventSelfReview: boolPtr(false)}, owner, []string{"承認者が宣言から解決したユーザー1人と一致しません"}},
+		{"所有者とほかの承認者が居ればずれとする", true, liveEnv{Reviewers: []liveReviewer{user(owner), user(7)}, PreventSelfReview: boolPtr(false)}, owner, []string{"承認者が宣言から解決したユーザー1人と一致しません"}},
+		{"同じ ID の Team はずれとする", true, liveEnv{Reviewers: []liveReviewer{{Type: "Team", ID: owner}}, PreventSelfReview: boolPtr(false)}, owner, []string{"承認者が宣言から解決したユーザー1人と一致しません"}},
+		{"所有者の ID が無ければ ID を読めない承認者もずれとする", true, liveEnv{Reviewers: []liveReviewer{{Type: reviewerTypeUser}}, PreventSelfReview: boolPtr(false)}, 0, []string{"承認者が宣言から解決したユーザー1人と一致しません"}},
 		{"prevent_self_review が真ならずれとする", true, liveEnv{Reviewers: []liveReviewer{user(owner)}, PreventSelfReview: boolPtr(true)}, owner, []string{"起動した本人の承認を禁じています"}},
 		{"prevent_self_review が応答に無ければずれとする", true, liveEnv{Reviewers: []liveReviewer{user(owner)}}, owner, []string{"prevent_self_review が応答にありません"}},
 		{"protection_rules を観測していなければ、承認者は別のずれに任せる", true, liveEnv{RulesMissing: true}, owner, nil},

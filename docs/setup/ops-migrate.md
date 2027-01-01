@@ -41,7 +41,7 @@ Until the merge, do not run `make setup-environments-apply` from any other check
    make setup-environments-apply
    ```
 
-   The approver symbol `repository-owner` is resolved to the repository owner's ID. If the owner is not a personal account, the run stops.
+   The tool resolves `repository-owner` as specified in ADR-0603 decision 49.
 
 2. Reconcile. Confirm there is zero drift outside "ADR-0603 決定7 の例外（承認者数の要件）に当たるずれ" in the output, and no rows for the ops environments at all. Otherwise, do not merge
 
@@ -213,7 +213,7 @@ The migration file has the same shape as the example in 3.4, with dev read as th
 
 | Symptom | Action |
 | --- | --- |
-| `make setup-environments-apply` stops because the owner is not a personal account | The approver symbol resolves only a personal owner (ADR-0603 decision 49). It cannot be used in an organization-owned repository |
+| `make setup-environments-apply` cannot resolve the approver for an organization-owned repository | Confirm that `.github/CODEOWNERS` on the default branch names one individual throughout and that this user has write access (ADR-0603 decision 49) |
 | A job does not start because of environment protection | The branch it was started from is not that env's deploy branch. Start again from that branch |
 | The dev plan stops at a row matching an `approve` rule | dev has no `approve` rows. To pass that operation in dev, split it into two rules: `allow` limited to dev and `approve` limited to the envs with approvers (3.4) |
 | The dev apply stops on an OIDC claim (`environment`, `ref`, `sha`, `actor`) | It was not started from `develop` in the `dev-ops-apply` job. Start again with `--ref develop` |

@@ -153,7 +153,7 @@ func unmergedProblems(run func(dir string, args ...string) (string, error), root
 	return out, nil
 }
 
-// knownOwner は、observe が、承認者を宣言した environment が無いために owner を 0 のまま返したときだけ、GitHub から所有者の ID を読みます。
+// knownOwner は、observe が、承認者を宣言した environment が無いために owner を 0 のまま返したときだけ、承認者を解決します。
 func knownOwner(ctx context.Context, c githubClient, repo string, owner int64) (int64, error) {
 	if owner != 0 {
 		return owner, nil

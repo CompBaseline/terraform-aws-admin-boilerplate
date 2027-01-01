@@ -1029,9 +1029,9 @@ The shape is as follows.
 - **The branches it can be dispatched from are limited by the environment.** The `deploy_from` of the ops environments is that env's deploy branch (`deploy-branch`), and
   `can_admins_bypass` is false. The role's trust condition limits jobs by environment name (ADR-0602 decision 14), so
   jobs of unmerged workflows cannot assume the role and cannot receive re-confirmation approval either
-- **The approver is the single owner.** The approvers of `<env>-ops-apply` and `<env>-ops-approve` in envs with approvers are placed by `make setup-environments-apply`, which resolves the symbol
-  `repository-owner` in `environments.json` to the owner's ID, and checked by `make repo-settings-drift`
-  (ADR-0603 decision 49). `prevent_self_review` is false, and the owner approves their own dispatch
+- `make setup-environments-apply` resolves `repository-owner` in `environments.json` and sets that user as the sole approver for `<env>-ops-apply` and
+  `<env>-ops-approve` in envs with approvers. `make repo-settings-drift` checks the setting (ADR-0603 decision 49).
+  `prevent_self_review` is false, so the designated approver can approve their own dispatch
 
 Rerun handling:
 

@@ -36,8 +36,8 @@ module "deployment_identity" {
   project = "tabp"
   env     = "security"
   github = {
-    owner         = "Tomy-ch"
-    owner_id      = "182787471"
+    owner         = "CompBaseline"
+    owner_id      = "375507375"
     repository    = "terraform-aws-admin-boilerplate"
     repository_id = "1370808564"
   }

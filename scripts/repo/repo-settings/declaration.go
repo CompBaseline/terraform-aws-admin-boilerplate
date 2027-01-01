@@ -39,7 +39,7 @@ type environment struct {
 	// CanAdminsBypass は省略を許さないためにポインタで受ける。
 	CanAdminsBypass *bool `json:"can_admins_bypass"`
 	// Reviewers は承認者（ADR-0603 決定49）。省略と空の一覧を分けるためにポインタで受ける。値は記号
-	// [reviewerRepositoryOwner] だけで、適用と突合がリポジトリの所有者の ID に解く。
+	// [reviewerRepositoryOwner] だけを受ける（ADR-0603 決定49）。
 	Reviewers *[]string `json:"reviewers"`
 	// BringingUpReviewers は、立ち上げの間だけの承認者。値の形は [bringup.NamedEnv] が確かめる。
 	BringingUpReviewers json.RawMessage `json:"bringing_up_reviewers"`

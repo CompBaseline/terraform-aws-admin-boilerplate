@@ -45,9 +45,9 @@ Everything else is added in the same shape (an input value or attribute, and its
 
 | What to add | Consumer that adds it |
 | --- | --- |
-| Subscriptions to SQS and their DLQ (`redrive_policy`) | realtime-delivery ([Tomy-ch/terraform-aws-service-boilerplate#47](https://github.com/Tomy-ch/terraform-aws-service-boilerplate/issues/47)), email-delivery ([Tomy-ch/terraform-aws-service-boilerplate#48](https://github.com/Tomy-ch/terraform-aws-service-boilerplate/issues/48)) |
-| Publishing from SES configuration sets | email-delivery ([Tomy-ch/terraform-aws-service-boilerplate#48](https://github.com/Tomy-ch/terraform-aws-service-boilerplate/issues/48)) |
-| Sending to `sms-voice` and platform applications | sms-push-delivery ([Tomy-ch/terraform-aws-service-boilerplate#50](https://github.com/Tomy-ch/terraform-aws-service-boilerplate/issues/50)) |
+| Subscriptions to SQS and their DLQ (`redrive_policy`) | realtime-delivery ([CompBaseline/terraform-aws-service-boilerplate#47](https://github.com/CompBaseline/terraform-aws-service-boilerplate/issues/47)), email-delivery ([CompBaseline/terraform-aws-service-boilerplate#48](https://github.com/CompBaseline/terraform-aws-service-boilerplate/issues/48)) |
+| Publishing from SES configuration sets | email-delivery ([CompBaseline/terraform-aws-service-boilerplate#48](https://github.com/CompBaseline/terraform-aws-service-boilerplate/issues/48)) |
+| Sending to `sms-voice` and platform applications | sms-push-delivery ([CompBaseline/terraform-aws-service-boilerplate#50](https://github.com/CompBaseline/terraform-aws-service-boilerplate/issues/50)) |
 | email and https subscriptions | The consumer that needs them. Unconfirmed subscriptions remain in AWS on destroy (the NOTE of `aws_sns_topic_subscription` in the AWS Provider), and there is no means to check delivery and continued subscription |
 | Delivery status logging (`*_failure_feedback_role_arn` and its role) | The consumer that needs it. The daily heartbeat of ops-notification checks the liveness of the path |
 | Topics in another region such as us-east-1 | The consumer that needs a Topic in that region holds it in `internal/`. This module creates the Topic in the region of the provider it is called with, and has no `region` input ([ADR-0208](../../docs/adr/0208-us-east-1-resources-by-region-argument.md) decision 2). `ops-notification` holds the us-east-1 notification Topic |

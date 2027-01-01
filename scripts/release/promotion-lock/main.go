@@ -22,7 +22,6 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -37,13 +36,14 @@ import (
 	"time"
 
 	"scripts/lib/branchdecl"
+	"scripts/lib/codeowners"
 	"scripts/lib/ghactions"
 	"scripts/lib/xerrors"
 )
 
 const (
 	apiRoot       = "https://api.github.com"
-	codeownersRel = ".github/CODEOWNERS"
+	codeownersRel = codeowners.Path
 )
 
 // activeWindow は、M4 で状態を絞らずに読む apply の run の作成の幅。GitHub の文書の workflow の run の実行の上限に合わせた
@@ -60,9 +60,7 @@ const (
 var (
 	errUsage = xerrors.New("入力が誤っています")
 	errWrite = xerrors.New("出力先に書けません")
-	// ownerToken は、CODEOWNERS の所有者の欄（team を含まない個人）。
-	ownerToken = regexp.MustCompile(`^@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)$`)
-	repoName   = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 )
 
 func main() {
@@ -134,41 +132,17 @@ func declarations(dir string) (string, string, error) {
 // pathErrFormat は、読めないか書けないパスと、その理由を添える形。
 const pathErrFormat = "%s: %v"
 
-// soleOwner は、CODEOWNERS の所有者の欄がすべて同じ1人の個人であるとき、その login を返します。
 func soleOwner(path string) (string, error) {
 	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return "", xerrors.Wrapf(errUsage, pathErrFormat, path, err)
 	}
-	defer func() { _ = f.Close() }()
-	owners := map[string]bool{}
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
-		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
-			continue
-		}
-		if len(fields) < 2 {
-			return "", xerrors.Wrapf(errUsage, "%s: 所有者の無い行があります: %q", path, sc.Text())
-		}
-		for _, o := range fields[1:] {
-			m := ownerToken.FindStringSubmatch(o)
-			if m == nil {
-				return "", xerrors.Wrapf(errUsage, "%s: 個人の所有者でない欄 %q があります", path, o)
-			}
-			owners[m[1]] = true
-		}
-	}
-	if err := sc.Err(); err != nil {
+	defer f.Close()
+	owner, err := codeowners.SoleUser(f)
+	if err != nil {
 		return "", xerrors.Wrapf(errUsage, pathErrFormat, path, err)
 	}
-	if len(owners) != 1 {
-		return "", xerrors.Wrapf(errUsage, "%s の所有者が1人ではありません（%d 人）", path, len(owners))
-	}
-	for o := range owners {
-		return o, nil
-	}
-	return "", nil
+	return owner, nil
 }
 
 func runGate(a api, args []string, getenv func(string) string, branch, owner string, out io.Writer) error {

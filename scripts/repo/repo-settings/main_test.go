@@ -1051,8 +1051,8 @@ func Test_drift(t *testing.T) {
 		_, c := newFakeGitHub(t, routes)
 		var out bytes.Buffer
 		require.ErrorIs(t, drift(context.Background(), writeRepo(t, releaseFixture), c, repo, &out), errDrift)
-		assert.Contains(t, out.String(), "  - environment x-ops-apply: 承認者がリポジトリの所有者だけではありません\n")
-		assert.Contains(t, out.String(), "  - environment x-ops-approve: 承認者がリポジトリの所有者だけではありません\n")
+		assert.Contains(t, out.String(), "  - environment x-ops-apply: 承認者が宣言から解決したユーザー1人と一致しません\n")
+		assert.Contains(t, out.String(), "  - environment x-ops-approve: 承認者が宣言から解決したユーザー1人と一致しません\n")
 	})
 
 	t.Run("所有者が User でなければ、environment を問わずに失敗する", func(t *testing.T) {
@@ -1060,7 +1060,7 @@ func Test_drift(t *testing.T) {
 		routes := liveRoutes(t)
 		routes["GET /repos/o/r"] = ok(`{"visibility": "public", "owner": {"id": 42, "type": "Organization"}}`)
 		f, c := newFakeGitHub(t, routes)
-		require.ErrorIs(t, drift(context.Background(), writeRepo(t, releaseFixture), c, repo, &bytes.Buffer{}), errOwnerNotUser)
+		require.ErrorIs(t, drift(context.Background(), writeRepo(t, releaseFixture), c, repo, &bytes.Buffer{}), errNotFound)
 		for _, r := range f.requests {
 			assert.NotEqual(t, envListPath(1), "GET "+r.target)
 		}

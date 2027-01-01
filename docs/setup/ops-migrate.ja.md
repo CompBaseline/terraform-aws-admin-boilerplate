@@ -43,7 +43,7 @@ merge までの間、ほかの checkout（承認者を宣言していない版�
    make setup-environments-apply
    ```
 
-   承認者の記号 `repository-owner` は、リポジトリの所有者の ID に解いて置く。所有者が個人のアカウントでなければ止まる。
+   承認者の記号 `repository-owner` は ADR-0603 決定49 に従って解く。
 
 2. 突き合わせる。出力の「ADR-0603 決定7 の例外（承認者数の要件）に当たるずれ」の外のずれが0件で、ops の environment の行が1件も無いことを確かめる。そうでなければ merge しない
 
@@ -215,7 +215,7 @@ admin・security・log-archive・stg・prd の `<env>-ops-apply` と `<env>-ops-
 
 | 症状 | 対処 |
 | --- | --- |
-| `make setup-environments-apply` が、所有者が個人のアカウントでないと止まる | 承認者の記号は個人の所有者だけを解く（ADR-0603 決定49）。組織の所有するリポジトリでは使えない |
+| `make setup-environments-apply` が組織所有のリポジトリの承認者を解けない | デフォルトブランチの `.github/CODEOWNERS` が全体で同じ個人1人を名指しし、そのユーザーが書き込み権限を持つことを確かめる（ADR-0603 決定49） |
 | job が environment の保護で始まらない | 起動したブランチが、その env のデプロイブランチでない。そのブランチから起動し直す |
 | dev の plan が、`approve` のルールに当たる行で止まる | dev は `approve` の行を持たない。その操作を dev で通すなら、`allow` を dev に、`approve` を承認者を持つ env に限った2つのルールに分ける（3.4） |
 | dev の apply が、OIDC の claim（`environment`・`ref`・`sha`・`actor`）で止まる | `develop` から、`dev-ops-apply` の job で起動していない。`--ref develop` で起動し直す |

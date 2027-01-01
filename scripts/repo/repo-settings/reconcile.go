@@ -17,7 +17,7 @@ type desired struct {
 	Rulesets               []desiredRuleset
 	Envs                   []desiredEnv
 	VulnerabilityReporting bool
-	// OwnerID は、記号 [reviewerRepositoryOwner] を解いたリポジトリの所有者の ID。承認者を宣言した environment が
+	// OwnerID は、記号 [reviewerRepositoryOwner] を解いた承認者のユーザー ID。承認者を宣言した environment が
 	// 在るときだけ observe が埋める。
 	OwnerID int64
 	// BringingUp は、立ち上げ中として名指された env のデプロイブランチ（ADR-0603 決定49）。無ければ nil。
@@ -30,7 +30,7 @@ type desiredRuleset struct {
 	Body map[string]any
 }
 
-// Patterns が nil なら deployment branch policy を持たない。Reviewers は、リポジトリの所有者だけを承認者とすること。
+// Patterns が nil なら deployment branch policy を持たない。Reviewers は、解決したユーザー1人を承認者とすること。
 type desiredEnv struct {
 	Name      string
 	Patterns  []string
@@ -516,7 +516,7 @@ func diffReviewers(want bool, got liveEnv, owner int64) []string {
 	}
 	var out []string
 	if owner == 0 || len(got.Reviewers) != 1 || got.Reviewers[0] != (liveReviewer{Type: reviewerTypeUser, ID: owner}) {
-		out = append(out, "承認者がリポジトリの所有者だけではありません")
+		out = append(out, "承認者が宣言から解決したユーザー1人と一致しません")
 	}
 	switch {
 	case got.PreventSelfReview == nil:
@@ -632,7 +632,7 @@ func patternRequest(envPath, pattern string) request {
 }
 
 // envPutRequest は、environment の本体を宣言の形へ書き換える PUT を組みます。custom は宣言のパターンだけを許す
-// policy を、gated はリポジトリの所有者 owner を承認者に持つことを表す。承認者を持たない environment は null を
+// policy を、gated は owner を唯一の承認者に持つことを表す。承認者を持たない environment は null を
 // 送り、実在の承認者を外す。
 func envPutRequest(envPath string, custom, gated bool, owner int64) request {
 	var policy *branchPolicy

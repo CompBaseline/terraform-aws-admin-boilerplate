@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"scripts/lib/codeowners"
 	"scripts/lib/xerrors"
 )
 
@@ -29,9 +31,8 @@ var (
 	errUnexpectedResponse = xerrors.New("GitHub API の応答が想定した形ではありません")
 	errRequest            = xerrors.New("GitHub API へ要求できませんでした")
 	// errNotFound は 404 の応答。errHTTP の一種なので、errHTTP で判定する呼び出し側はそのまま落ちる。
-	errNotFound     = xerrors.Wrap(errHTTP, "404")
-	errNoRulesets   = xerrors.New("突合する ruleset の宣言がありません")
-	errOwnerNotUser = xerrors.New("リポジトリの所有者が User ではないので、承認者の記号 " + reviewerRepositoryOwner + " を解けません")
+	errNotFound   = xerrors.Wrap(errHTTP, "404")
+	errNoRulesets = xerrors.New("突合する ruleset の宣言がありません")
 )
 
 // githubClient は GitHub REST API の呼び出し。base はテストで差し替える。
@@ -259,12 +260,58 @@ func fetchOwner(ctx context.Context, c githubClient, repo string) (int64, error)
 		return 0, err
 	}
 	switch {
-	case meta.Owner == nil || meta.Owner.ID == 0 || meta.Owner.Type == "":
+	case meta.Owner == nil || meta.Owner.ID <= 0 || meta.Owner.Type == "":
 		return 0, xerrors.Wrapf(errUnexpectedResponse, "%s の owner の id と type を読めません", repo)
-	case meta.Owner.Type != reviewerTypeUser:
-		return 0, xerrors.Wrapf(errOwnerNotUser, "%s の owner の type は %q です", repo, meta.Owner.Type)
+	case meta.Owner.Type == reviewerTypeUser:
+		return meta.Owner.ID, nil
+	case meta.Owner.Type == "Organization":
+		return fetchOrganizationApprover(ctx, c, repo)
+	default:
+		return 0, xerrors.Wrapf(errUnexpectedResponse, "%s の owner の type %q から承認者を解決できません", repo, meta.Owner.Type)
 	}
-	return meta.Owner.ID, nil
+}
+
+func fetchOrganizationApprover(ctx context.Context, c githubClient, repo string) (int64, error) {
+	repoPath := reposPrefix + repo
+	filePath := repoPath + "/contents/" + codeowners.Path
+	var file struct {
+		Type     string `json:"type"`
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+	}
+	if err := c.do(ctx, http.MethodGet, filePath, nil, &file); err != nil {
+		return 0, err
+	}
+	if file.Type != "file" || file.Encoding != "base64" {
+		return 0, xerrors.Wrapf(errUnexpectedResponse, "%s を base64 のファイルとして読めません", filePath)
+	}
+	content, err := base64.StdEncoding.DecodeString(file.Content)
+	if err != nil {
+		return 0, xerrors.Wrapf(errUnexpectedResponse, "%s を base64 からデコードできません: %v", filePath, err)
+	}
+	login, err := codeowners.SoleUser(bytes.NewReader(content))
+	if err != nil {
+		return 0, xerrors.Wrapf(errUnexpectedResponse, "%s: %v", filePath, err)
+	}
+
+	var access struct {
+		Permission string `json:"permission"`
+		User       struct {
+			ID    int64  `json:"id"`
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"user"`
+	}
+	if err := c.do(ctx, http.MethodGet, repoPath+"/collaborators/"+url.PathEscape(login)+"/permission", nil, &access); err != nil {
+		return 0, err
+	}
+	if access.User.ID <= 0 || access.User.Type != reviewerTypeUser || !strings.EqualFold(access.User.Login, login) {
+		return 0, xerrors.Wrapf(errUnexpectedResponse, "%s の承認者 %q のユーザー ID を確認できません", repo, login)
+	}
+	if access.Permission != "admin" && access.Permission != "write" {
+		return 0, xerrors.Wrapf(errUnexpectedResponse, "%s の承認者 %q に書き込み権限がありません", repo, login)
+	}
+	return access.User.ID, nil
 }
 
 // apiReviewer は、environment の required_reviewers の規則の承認者1件の応答。

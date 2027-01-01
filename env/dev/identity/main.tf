@@ -48,8 +48,8 @@ module "deployment_identity" {
   project = "tabp"
   env     = "dev"
   github = {
-    owner         = "Tomy-ch"
-    owner_id      = "182787471"
+    owner         = "CompBaseline"
+    owner_id      = "375507375"
     repository    = "terraform-aws-admin-boilerplate"
     repository_id = "1370808564"
   }
@@ -65,8 +65,8 @@ module "deployment_identity" {
   ops_ledger_key_account_id = jsondecode(data.aws_ssm_parameter.account_ids.insecure_value)["log-archive"]
   service = {
     github = {
-      owner         = "Tomy-ch"
-      owner_id      = "182787471"
+      owner         = "CompBaseline"
+      owner_id      = "375507375"
       repository    = "terraform-aws-service-boilerplate"
       repository_id = "1494671082"
     }

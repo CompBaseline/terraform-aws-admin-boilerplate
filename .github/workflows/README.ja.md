@@ -1032,9 +1032,9 @@ environment の承認を持たない。その env の apply は、自分の run 
 - **起動できるブランチは environment が限る。** ops の environment の `deploy_from` は、その env のデプロイブランチ（`deploy-branch`）で、
   `can_admins_bypass` は false である。role の信頼条件は environment の名前で job を限る（ADR-0602 決定14）ので、
   merge されていない workflow の job は role を引き受けられず、再確認の承認も受けられない
-- **承認者は所有者1人である。** 承認者を持つ env の `<env>-ops-apply` と `<env>-ops-approve` の承認者は、`environments.json` の記号
-  `repository-owner` を `make setup-environments-apply` が所有者の ID に解いて置き、`make repo-settings-drift` が照らす
-  （ADR-0603 決定49）。`prevent_self_review` は false で、所有者は自分の起動を承認する
+- `make setup-environments-apply` は `environments.json` の `repository-owner` を解き、承認者を持つ env の `<env>-ops-apply` と
+  `<env>-ops-approve` にその1人を置く。`make repo-settings-drift` が設定を照合する（ADR-0603 決定49）。
+  `prevent_self_review` は false で、指定された承認者は自分の起動を承認できる
 
 再実行の扱い:
 

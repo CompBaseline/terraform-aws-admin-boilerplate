@@ -198,6 +198,7 @@
             "scripts/lib/checksdecl/**",
             "scripts/lib/checktriggers/**",
             "scripts/lib/cientry/**",
+            "scripts/lib/codeowners/**",
             "scripts/lib/cooldown/**",
             "scripts/lib/doclang/**",
             "scripts/lib/ghactions/**",

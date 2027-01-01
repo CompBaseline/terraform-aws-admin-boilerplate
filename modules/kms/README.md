@@ -97,7 +97,7 @@ It holds `users.roles[*].via = "s3"` (the state key of `state-backend`), `users.
 
 | What is added | Consumer that adds it |
 | --- | --- |
-| Permissions to other accounts and `aws_kms_grant` | data-refresh ([Tomy-ch/terraform-aws-service-boilerplate#72](https://github.com/Tomy-ch/terraform-aws-service-boilerplate/issues/72)). The method (Key Policy or grant) is undecided |
+| Permissions to other accounts and `aws_kms_grant` | data-refresh ([CompBaseline/terraform-aws-service-boilerplate#72](https://github.com/CompBaseline/terraform-aws-service-boilerplate/issues/72)). The method (Key Policy or grant) is undecided |
 | Keys in another region such as us-east-1 | The consumer that needs a key in that region holds it in `internal/`. This module creates one key in the region of the provider it is called with and has no `region` input ([ADR-0208](../../docs/adr/0208-us-east-1-resources-by-region-argument.md) decision 2). `dns-zone` holds the keys for Route 53 query logs and DNSSEC, and `ops-notification` holds the key for the us-east-1 notification Topic |
 
 ## What it does not guarantee

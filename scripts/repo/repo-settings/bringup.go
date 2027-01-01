@@ -201,7 +201,7 @@ func checkApprovers(ctx context.Context, root string, c githubClient, repo strin
 		return xerrors.Wrapf(errApprovers, "env %s: %d 件", want.BringingUp.Env, len(problems))
 	}
 	names := bringup.ApproverEnvironments(want.BringingUp.Env)
-	fmt.Fprintf(out, "✅ %s: 立ち上げ中の env %s の environment %d 件（%s）の承認者は、リポジトリの所有者だけです\n",
+	fmt.Fprintf(out, "✅ %s: 立ち上げ中の env %s の environment %d 件（%s）の承認者は、宣言から解決したユーザー1人です\n",
 		toolName, want.BringingUp.Env, len(names), strings.Join(names, "・"))
 	return nil
 }

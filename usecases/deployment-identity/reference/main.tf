@@ -12,8 +12,8 @@ module "deployment_identity" {
   project = "tabp"
   env     = "admin"
   github = {
-    owner         = "Tomy-ch"
-    owner_id      = "182787471"
+    owner         = "CompBaseline"
+    owner_id      = "375507375"
     repository    = "terraform-aws-admin-boilerplate"
     repository_id = "1370808564"
   }
@@ -66,8 +66,8 @@ module "deployment_identity_security" {
   env             = "security"
   organization_id = "o-abcdefghij"
   github = {
-    owner         = "Tomy-ch"
-    owner_id      = "182787471"
+    owner         = "CompBaseline"
+    owner_id      = "375507375"
     repository    = "terraform-aws-admin-boilerplate"
     repository_id = "1370808564"
   }
@@ -99,8 +99,8 @@ module "deployment_identity_log_archive" {
   env                    = "log-archive"
   audit_evidence_sources = { config_account_ids = ["111111111111", "123456789012", "222222222222", "333333333333", "444444444444", "555555555555"], guardduty_finding_account_ids = ["222222222222", "111111111111", "123456789012", "333333333333", "444444444444", "555555555555", "666666666666"] }
   github = {
-    owner         = "Tomy-ch"
-    owner_id      = "182787471"
+    owner         = "CompBaseline"
+    owner_id      = "375507375"
     repository    = "terraform-aws-admin-boilerplate"
     repository_id = "1370808564"
   }
@@ -136,8 +136,8 @@ module "deployment_identity_dev" {
   # Policy Test の PLAN-OPS-08 が、移行の Topic の削除の文を plan で検査する（deployment-identity/ADR-0201 決定24）。
   ops_topic_deletions = ["tabp-dev-ops-accept"]
   github = {
-    owner         = "Tomy-ch"
-    owner_id      = "182787471"
+    owner         = "CompBaseline"
+    owner_id      = "375507375"
     repository    = "terraform-aws-admin-boilerplate"
     repository_id = "1370808564"
   }
@@ -172,8 +172,8 @@ module "deployment_identity_stg" {
   env                         = "stg"
   image_registry_repositories = ["app"]
   github = {
-    owner         = "Tomy-ch"
-    owner_id      = "182787471"
+    owner         = "CompBaseline"
+    owner_id      = "375507375"
     repository    = "terraform-aws-admin-boilerplate"
     repository_id = "1370808564"
   }
@@ -207,8 +207,8 @@ module "deployment_identity_prd" {
   env                         = "prd"
   image_registry_repositories = ["app"]
   github = {
-    owner         = "Tomy-ch"
-    owner_id      = "182787471"
+    owner         = "CompBaseline"
+    owner_id      = "375507375"
     repository    = "terraform-aws-admin-boilerplate"
     repository_id = "1370808564"
   }
