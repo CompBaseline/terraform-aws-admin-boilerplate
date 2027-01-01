@@ -31,17 +31,25 @@ type draftIssue struct {
 }
 
 func draftSources(run runFunc, repo string) ([]draftFeedback, map[int]bool, error) {
+	data, err := readDraftIssues(run, repo)
+	if err != nil {
+		return nil, nil, err
+	}
+	return parseDraftSources(data)
+}
+
+func readDraftIssues(run runFunc, repo string) ([]byte, error) {
 	visibility, err := run(nil, "gh", "repo", "view", ghRepo(repo), "--json", "visibility", "--jq", ".visibility")
 	if err != nil || strings.TrimSpace(string(visibility)) != "PUBLIC" {
-		return nil, nil, errDraft
+		return nil, errDraft
 	}
 	path := "repos/" + repo + "/issues?state=all&per_page=100"
 	data, err := run(nil, "gh", "api", ghHostFlag, ghHost, "--paginate", path,
 		"--jq", ".[] | select(.pull_request == null) | {number, body, state, title, association: .author_association, author: .user.login, authorType: .user.type, labels: [.labels[].name]}")
 	if err != nil {
-		return nil, nil, errDraft
+		return nil, errDraft
 	}
-	return parseDraftSources(data)
+	return data, nil
 }
 
 func parseDraftSources(data []byte) ([]draftFeedback, map[int]bool, error) {
@@ -55,8 +63,11 @@ func parseDraftSources(data []byte) ([]draftFeedback, map[int]bool, error) {
 		} else if err != nil || item.Number < 1 {
 			return nil, nil, errDraft
 		}
-		trusted := slices.Contains([]string{"OWNER", "MEMBER", "COLLABORATOR"}, item.Association)
+		trusted := trustedDraftAuthor(item)
 		markDraftReferences(item, trusted, used)
+		if _, _, err := inspectProposal(item, used); err != nil {
+			return nil, nil, err
+		}
 		if trusted {
 			if source, ok := candidateFinding(item); ok {
 				sources = append(sources, source)
@@ -68,6 +79,10 @@ func parseDraftSources(data []byte) ([]draftFeedback, map[int]bool, error) {
 		sources = sources[:25]
 	}
 	return sources, used, nil
+}
+
+func trustedDraftAuthor(item draftIssue) bool {
+	return slices.Contains([]string{"OWNER", "MEMBER", "COLLABORATOR"}, item.Association)
 }
 
 func markDraftReferences(item draftIssue, trusted bool, used map[int]bool) {
@@ -119,7 +134,7 @@ func integrationDrafts(action, proposal string, run runFunc, out io.Writer) erro
 		return err
 	}
 	if action == "draft-prompt" {
-		if len(sources) < 2 {
+		if len(sources) == 0 {
 			return nil
 		}
 		return json.NewEncoder(out).Encode(sources)

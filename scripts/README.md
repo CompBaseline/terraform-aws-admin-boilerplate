@@ -239,8 +239,9 @@ Placed outside the areas of ADR-0702, and follows only its language and check di
 
 `make closed-loop-worker` manages the assignment window and stores the worker's explicit publication checkpoint.
 Dispatch attaches an accepted checkpoint to an ordinary Feedback Issue or sends fixed-form metrics to the
-dedicated observation Issue. The weekly report counts those comments once per window. The manual proposal
-job passes only public Feedback Issue findings to the model and a separate job validates the proposed Issue numbers.
+dedicated observation Issue. The weekly report counts those comments once per window. On the weekly schedule
+or a manual run with `create_drafts`, the proposal job passes only public Feedback Issue findings to the model,
+and a separate job validates the proposed Issue numbers before creating Issues.
 
 |Script|Description|Caller|
 |---|---|---|

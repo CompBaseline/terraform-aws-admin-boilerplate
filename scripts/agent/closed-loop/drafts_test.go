@@ -35,6 +35,32 @@ func Test_draftSources(t *testing.T) {
 	})
 }
 
+func Test_readDraftIssues(t *testing.T) {
+	t.Parallel()
+	t.Run("公開リポジトリから候補一覧を取得する", func(t *testing.T) {
+		t.Parallel()
+		run := func(_ []byte, _ string, args ...string) ([]byte, error) {
+			if args[0] == "repo" {
+				return []byte("PUBLIC"), nil
+			}
+			assert.Contains(t, args, "repos/owner/repo/issues?state=all&per_page=100")
+			return []byte("{\"number\":3}\n"), nil
+		}
+		data, err := readDraftIssues(run, "owner/repo")
+		require.NoError(t, err)
+		assert.Contains(t, string(data), "\"number\":3")
+	})
+}
+
+func Test_trustedDraftAuthor(t *testing.T) {
+	t.Parallel()
+	t.Run("共同編集者を認め外部の投稿者を除く", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, trustedDraftAuthor(draftIssue{Association: "COLLABORATOR"}))
+		assert.False(t, trustedDraftAuthor(draftIssue{Association: "CONTRIBUTOR"}))
+	})
+}
+
 func Test_parseDraftSources(t *testing.T) {
 	t.Parallel()
 	t.Run("未承認の投稿者の番号を取り込まない", func(t *testing.T) {

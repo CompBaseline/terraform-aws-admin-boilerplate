@@ -145,7 +145,7 @@ func Test_runDrafts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, actions, event string }{
 		{name: "ローカルからの起動を拒否する"},
-		{name: "定期実行からの起動を拒否する", actions: "true", event: "schedule"},
+		{name: "push からの起動を拒否する", actions: "true", event: "push"},
 		{name: "手動起動の値だけあっても拒否する", event: "workflow_dispatch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -160,29 +160,25 @@ func Test_runDrafts(t *testing.T) {
 			assert.Empty(t, f.calls)
 		})
 	}
-	t.Run("GitHub Actions の手動起動から候補の検索に進む", func(t *testing.T) {
-		t.Parallel()
-		env := func(k string) string {
-			return map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch", "CLOSED_LOOP_DRAFTS": `{"groups":[]}`}[k]
-		}
-		var calls []string
-		run := func(_ []byte, tool string, args ...string) ([]byte, error) {
-			calls = append(calls, tool+" "+args[0])
-			switch args[0] {
-			case "remote":
-				return []byte("https://github.com/owner/repo"), nil
-			case "repo":
-				return []byte("PUBLIC"), nil
-			case "api":
-				return nil, nil
-			default:
-				t.Fatalf("想定外の呼び出し: %v", args)
-				return nil, nil
+	for _, event := range []string{"workflow_dispatch", "schedule"} {
+		t.Run(event+" から候補の検索に進む", func(t *testing.T) {
+			t.Parallel()
+			f := newFake()
+			env := func(k string) string {
+				return map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": event, "CLOSED_LOOP_DRAFTS": `{"groups":[]}`}[k]
 			}
-		}
-		assert.Equal(t, 0, runDrafts("publish-drafts", run, env, &bytes.Buffer{}))
-		assert.Equal(t, []string{"git remote", "gh repo", "gh api"}, calls)
-	})
+			run := func(stdin []byte, tool string, args ...string) ([]byte, error) {
+				if tool == "gh" && args[0] == "repo" {
+					return []byte("PUBLIC"), nil
+				}
+				return f.run(stdin, tool, args...)
+			}
+			var out bytes.Buffer
+			require.Equal(t, 0, runDrafts("publish-drafts", run, env, &out), out.String())
+			assert.Len(t, f.calls, 2)
+			assert.Empty(t, f.creates())
+		})
+	}
 }
 
 func Test_runOperation(t *testing.T) {

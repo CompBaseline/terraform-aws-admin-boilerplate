@@ -27,8 +27,8 @@
 //	    担当窓の開始、照会、所見の保存、完了を記録する。checkpoint と finish は CLOSED_LOOP_WINDOW を使う。
 //	    finding は担当窓の指定を必要とせず、現在の窓に標準入力から公開用の所見を保存する。
 //
-//	closed-loop draft-prompt | publish-drafts
-//	    公開済み Feedback の候補を読むか、明示した GitHub Actions の手動実行で検証済みの統合案を起票する。
+//	closed-loop draft-prompt | publish-proposals | publish-drafts
+//	    公開済み Feedback の候補を読むか、GitHub Actions の定期実行または明示した手動実行で検証済みの統合案を起票する。
 //
 // 作業ディレクトリをリポジトリ直下として読む。終了コードは、成功と送らずに終えたときが 0、送れなかった窓があるか置き場が
 // 読めないときが 1、使い方の誤りが 2。hook はどの終了コードでも作業を止めない（決定24）。
@@ -70,7 +70,7 @@ func run(args []string, st closedloop.Store, r runFunc, getenv func(string) stri
 		interactive := sessionOf(getenv) == "" && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 		return shown(approveFinding(st, getenv("CLOSED_LOOP_WINDOW"), interactive, os.Stdin, out), out)
 	}
-	if len(args) == 1 && (args[0] == "draft-prompt" || args[0] == "publish-drafts") {
+	if len(args) == 1 && slices.Contains([]string{"draft-prompt", "publish-drafts", "publish-proposals"}, args[0]) {
 		return runDrafts(args[0], r, getenv, out)
 	}
 	if len(args) == 2 && args[0] == "worker" {
@@ -91,8 +91,12 @@ func run(args []string, st closedloop.Store, r runFunc, getenv func(string) stri
 }
 
 func runDrafts(action string, r runFunc, getenv func(string) string, out io.Writer) int {
-	if action == "publish-drafts" && (getenv("GITHUB_ACTIONS") != "true" || getenv("GITHUB_EVENT_NAME") != "workflow_dispatch") {
+	event := getenv("GITHUB_EVENT_NAME")
+	if action != "draft-prompt" && (getenv("GITHUB_ACTIONS") != "true" || (event != "schedule" && event != "workflow_dispatch")) {
 		return shown(errDraft, out)
+	}
+	if action == "publish-proposals" {
+		return shown(publishProposals(getenv("CLOSED_LOOP_DRAFTS"), r, out), out)
 	}
 	return shown(integrationDrafts(action, getenv("CLOSED_LOOP_DRAFTS"), r, out), out)
 }
