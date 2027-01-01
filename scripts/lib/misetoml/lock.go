@@ -27,6 +27,7 @@ var (
 	lockEntryRe = regexp.MustCompile(`^\[\[tools\.(?:"([^"]+)"|(` + BareKeyPattern + `))\]\]$`)
 	// lockPlatformRe は platform の見出し `[tools.<key>."platforms.<platform>"]`。
 	lockPlatformRe = regexp.MustCompile(`^\[tools\.(?:"([^"]+)"|(` + BareKeyPattern + `))\."platforms\.([a-z0-9_-]+)"\]$`)
+	lockOptionsRe  = regexp.MustCompile(`^\[tools\.(?:"([^"]+)"|(` + BareKeyPattern + `))\.options\]$`)
 	// lockStringRe は `name = "値"`。
 	lockStringRe = regexp.MustCompile(`^([a-z_]+)\s*=\s*"([^"]*)"$`)
 	// lockArrayRe は1行の文字列の配列 `name = ["値", ...]`。
@@ -43,6 +44,8 @@ type LockEntry struct {
 	Version string
 	// Backend は mise が解決した backend（`aqua:owner/repo` など）。
 	Backend string
+	// AssetPattern は lock に記録された matching_regex です。
+	AssetPattern string
 	// Platforms は platform の名前（`linux-x64` など）ごとの取得元。
 	Platforms map[string]LockPlatform
 }
@@ -81,12 +84,36 @@ func ParseLock(content []byte) ([]LockEntry, error) {
 	return p.entries, nil
 }
 
-// lockParser は、ParseLock が行を順に読む間の状態です。cur は読んでいる entry、platform は読んでいる platform の名前
-// （entry の直下なら空）、format は lockfile_version を読んだか、seen は見た道具の key、fields は cur の中で見た key。
+// RetainLockTools は keys に含まれる既存の節を、元の順序と本文を保って返します。
+func RetainLockTools(content []byte, keys []string) ([]byte, error) {
+	if len(content) == 0 {
+		return content, nil
+	}
+	if _, err := ParseLock(content); err != nil {
+		return nil, err
+	}
+	keep := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		keep[key] = true
+	}
+	var out bytes.Buffer
+	write := true
+	for line := range bytes.SplitAfterSeq(content, []byte("\n")) {
+		if m := lockEntryRe.FindStringSubmatch(string(bytes.TrimSpace(line))); m != nil {
+			write = keep[m[1]+m[2]]
+		}
+		if write {
+			out.Write(line)
+		}
+	}
+	return out.Bytes(), nil
+}
+
 type lockParser struct {
 	entries  []LockEntry
 	cur      *LockEntry
 	platform string
+	options  bool
 	format   bool
 	seen     map[string]bool
 	fields   map[string]bool
@@ -98,10 +125,27 @@ func (p *lockParser) line(line, where string) error {
 		return p.entry(m[1]+m[2], where)
 	}
 	if m := lockPlatformRe.FindStringSubmatch(line); m != nil {
+		p.options = false
 		return p.platformHeader(m[1]+m[2], m[3], where)
+	}
+	if m := lockOptionsRe.FindStringSubmatch(line); m != nil {
+		if p.cur == nil || p.cur.Key != m[1]+m[2] || p.fields["options"] {
+			return xerrors.Wrap(ErrInvalidLock, where)
+		}
+		p.options = true
+		p.fields["options"] = true
+		return nil
 	}
 	if p.cur == nil {
 		return p.formatLine(line, where)
+	}
+	if p.options {
+		m := lockStringRe.FindStringSubmatch(line)
+		if m == nil || m[1] != "matching_regex" || m[2] == "" || p.cur.AssetPattern != "" {
+			return xerrors.Wrap(ErrInvalidLock, where)
+		}
+		p.cur.AssetPattern = m[2]
+		return nil
 	}
 	if err := lockField(p.cur, p.platform, line, p.fields); err != nil {
 		return xerrors.Wrap(err, where)
@@ -118,6 +162,7 @@ func (p *lockParser) entry(key, where string) error {
 	p.seen[key] = true
 	p.entries = append(p.entries, LockEntry{Key: key, Platforms: map[string]LockPlatform{}})
 	p.cur, p.platform, p.fields = &p.entries[len(p.entries)-1], "", map[string]bool{}
+	p.options = false
 
 	return nil
 }

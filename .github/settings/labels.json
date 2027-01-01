@@ -80,6 +80,16 @@
     "color": "fbca04"
   },
   {
+    "name": "feedback-integration",
+    "description": "公開済み Feedback Issue を根拠にした統合案（ADR-0703）",
+    "color": "fbca04"
+  },
+  {
+    "name": "feedback-worker-observations",
+    "description": "担当窓の定型計測コメントを記録する専用 Issue（ADR-0703）",
+    "color": "fef2c0"
+  },
+  {
     "name": "feedback/tooling",
     "description": "Feedback Issue の分類: ツールの呼び出しの失敗があった窓",
     "color": "fef2c0"

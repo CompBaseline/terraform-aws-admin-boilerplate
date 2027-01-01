@@ -33,6 +33,15 @@ conventions; this document only supplements them and does not override them. Whe
 - When running a quiet Make target locally, use the shared `make ai-<target>` entry point.
 - Before pushing, run `make secret-scan trufflehog-scan RUNNER_MODE=host`.
 
+## Feedback
+
+Save a finding while the current window is open by passing it on standard input to
+`make -s closed-loop-worker STEP=finding`. Use a configured `kind: <category>`, followed by
+`## Friction`, `## Evidence`, and `## Suggested Improvement`. Use only public-ready evidence.
+Give the returned window identifier to the person who can review and approve the proposed text at a terminal.
+Keep the finding local when approval is absent. The local report still shows the window's measurements.
+See [ADR-0703](docs/adr/0703-closed-loop-feedback.md) decisions 27, 30, and 32.
+
 ## Secrets
 
 - `tmp/` is gitignored and can hold unmasked values such as plan output and logs. Do not copy its contents into a Pull

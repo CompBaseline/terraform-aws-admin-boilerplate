@@ -1,8 +1,7 @@
 # エージェントの作業の観測の循環（ADR-0703）の入口。送出の本体は scripts/agent/closed-loop が持つ。closed-loop-send は、
 # SessionStart の hook（agent-hook closed-loop）も、待たずに切り離して起動する。
 #
-# どれもホストで走らせる。読む transcript はホストのエージェントの置き場に在り、送出は利用者の gh の認証を使う。
-# send は token を渡さず、gh が自分で持つ github.com の認証を使う（closed-loop が gh の宛先を github.com に固定する）。
+# 読む transcript はホストのエージェントの置き場に在る。送出はホストの gh の認証を使う。
 # ビルドには GITHUB_TOKEN・GH_TOKEN・MAKEFLAGS・MFLAGS を渡さない（RUN_SCRIPT_HOST_ARGS）。
 # weekly は workflow が渡す GH_TOKEN を、起動する道具にだけ渡し、ビルドには渡さない（RUN_SCRIPT_HOST_GITHUB）。
 
@@ -31,6 +30,21 @@ closed-loop-mark: export GOTMPDIR = $(CURDIR)/$(SCRIPT_BIN)
 closed-loop-mark:
 	@test -w "$$(go env GOCACHE)" || export GOCACHE="$(CURDIR)/tmp/go-build"; $(call RUN_SCRIPT_HOST,agent/closed-loop,mark)
 
+.PHONY: closed-loop-worker ## 担当窓を開始、照会、保存、完了するか、現在の窓に公開用の所見を保存する（STEP=start|status|checkpoint|finish|finding、checkpoint と finish は WINDOW=、所見は標準入力）
+unexport WINDOW STEP
+closed-loop-worker: export CLOSED_LOOP_WINDOW = $(call literal_value,WINDOW)
+closed-loop-worker: export CLOSED_LOOP_WORKER_STEP = $(call literal_value,STEP)
+# host(agent/closed-loop): host-state — ホストの Git 共通ディレクトリへ担当窓を記録する
+closed-loop-worker:
+	@$(call RUN_SCRIPT_HOST_ARGS,agent/closed-loop) worker "$$CLOSED_LOOP_WORKER_STEP" && \
+		if [ "$$CLOSED_LOOP_WORKER_STEP" = finish ]; then make -s closed-loop-send </dev/null >/dev/null 2>&1 & fi
+
+.PHONY: closed-loop-approve ## [所有者] 開いている窓の所見を端末に表示し、窓 ID の入力で公開を承認する（WINDOW=）
+closed-loop-approve: export CLOSED_LOOP_WINDOW = $(call literal_value,WINDOW)
+# host(agent/closed-loop): host-state — ホストの窓に利用者が入力した承認を記録する
+closed-loop-approve:
+	@$(call RUN_SCRIPT_HOST_ARGS,agent/closed-loop) approve-finding
+
 .PHONY: closed-loop-weekly ## origin の feedback の Issue を分類ごとに集計して Markdown の表を出す（Issue を読むだけ。週次の workflow が Job Summary へ写す）。期間は FROM=・TO=（YYYY-MM-DD。JST の完了した日で両端を含む。既定は直近に完了した月曜から日曜）
 # make がコマンドラインの値を recipe の環境へ渡すときに展開しないよう、FROM と TO を unexport する。
 unexport FROM TO
@@ -40,4 +54,4 @@ closed-loop-weekly: export CLOSED_LOOP_TO = $(call literal_value,TO)
 closed-loop-weekly:
 	@$(call RUN_SCRIPT_HOST_GITHUB,agent/closed-loop,weekly,GH_TOKEN)
 
-override AI_QUIET_EXCLUDE += closed-loop-report closed-loop-send-dry closed-loop-weekly
+override AI_QUIET_EXCLUDE += closed-loop-report closed-loop-send-dry closed-loop-weekly closed-loop-worker closed-loop-approve

@@ -109,6 +109,9 @@ func closedWindow(t *testing.T, st closedloop.Store, session, transcript string)
 	ev := closedloop.Event{Kind: closedloop.EventSessionStart, Agent: "claude", SessionID: session, Source: "startup", Transcript: transcript}
 	require.NoError(t, at(0).OnEvent(ev, false))
 	require.NoError(t, at(20).Mark(session, "commitAt"))
+	id, err := at(20).Worker(session, "finding", "", workerNote)
+	require.NoError(t, err)
+	require.NoError(t, at(20).ApproveFinding(id, workerNote))
 	ev.Kind = closedloop.EventSessionEnd
 	require.NoError(t, at(60).OnEvent(ev, false))
 }
@@ -149,6 +152,9 @@ func (f *fakeGH) run(stdin []byte, name string, args ...string) ([]byte, error) 
 		if f.authFail {
 			return nil, errors.New("not logged in")
 		}
+		return nil, nil
+	case name == "gh" && slices.Contains(args, "--paginate") &&
+		strings.Contains(strings.Join(args, " "), "labels="+workerSinkLabel):
 		return nil, nil
 	case name == "gh" && args[0] == "api" && slices.Contains(args, "--paginate"):
 		return f.recentIssues()

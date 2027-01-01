@@ -60,6 +60,7 @@ func Test_stateName(t *testing.T) {
 	t.Parallel()
 	done := closedloop.Window{Closed: 1}
 	assert.Equal(t, "送出済み #7", stateName(done, indexEntry{State: stateSent, Issue: 7}))
+	assert.Equal(t, "計測コメント送出済み #91", stateName(done, indexEntry{State: stateSent, WorkerSink: 91}))
 	assert.Equal(t, "中身が無いので送らない", stateName(done, indexEntry{State: stateEmpty}))
 	assert.Contains(t, stateName(done, indexEntry{State: stateSending}), "送出の途中")
 	assert.Equal(t, "未送出", stateName(done, indexEntry{}))

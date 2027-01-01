@@ -119,6 +119,10 @@ The settings and command-guard are a brake against running things by mistake. Th
 ## rtk
 
 rtk is a tool that shrinks shell output to save context. `mise.toml` pins its version (the proviso of ADR-0501 decision 33).
+Use the pinned RTK OSS release for local output filtering. The mise environment sets `RTK_TELEMETRY_DISABLED=1`
+even for a user who previously opted in and sets `RTK_ONRAMP_DISABLED=1` to suppress setup prompts for remote
+pipelines and the proxy. Start the agent with this checkout's mise environment. Any owner-managed hook must
+inherit both variables and resolve the pinned OSS binary. Use local filters and leave remote pipelines and the proxy disabled.
 *Commands to use* in AGENTS.md owns the forms you may use and what to read in the original. Codex does not use rtk (`.codex/rules/rtk.rules`).
 `make versions-check` (`agent-check` in `scripts/toolchain/versions`) confirms that rtk does not appear in the tracked
 files of `Makefile`, `.makefiles/`, `.github/`, `docker/`, `docker-compose.yaml`, `.lefthook.yaml` and `scripts/` (excluding Markdown, and `scripts/toolchain/versions/agenttools*.go`, which holds the check's table itself).

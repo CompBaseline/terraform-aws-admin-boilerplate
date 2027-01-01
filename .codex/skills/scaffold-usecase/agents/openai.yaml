@@ -1,0 +1,4 @@
+interface:
+  display_name: "scaffold-usecase"
+  short_description: "宣言済みの境界を使ってユースケースを組む"
+  default_prompt: "$scaffold-usecase を使い、対象の場所と手順を確認して。"

@@ -282,6 +282,14 @@ files point here).
 
 ## 8. The summary at seams
 
+At assignment start, run `make -s closed-loop-worker STEP=start` and keep the returned window ID in the run record.
+After automatic compaction, restore it with `make -s closed-loop-worker STEP=status`. Before a blocked report, handoff
+or completion, save a public-ready note through stdin to `make -s closed-loop-worker STEP=checkpoint WINDOW=<id>`.
+Use a configured `kind: <category>` on the first line and the headings `## Friction`, `## Evidence`, and
+`## Suggested Improvement`. Leave the note empty if there is no publishable finding. On completion, run
+`make -s closed-loop-worker STEP=finish WINDOW=<id>` after the final marks. If the tool cannot record the window,
+keep using the existing Feedback delivery path. After a manual compaction, start a new window if the assignment continues.
+
 When you hand back the head, when the lead tells you of a merge, and when the assignment changes, end the reply with
 one block that the owner can paste into /compact in that window. A window cannot run /compact itself.
 

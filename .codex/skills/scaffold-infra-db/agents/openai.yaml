@@ -1,0 +1,4 @@
+interface:
+  display_name: "scaffold-infra-db"
+  short_description: "内部の AWS リソースを公開契約へ対応づける"
+  default_prompt: "$scaffold-infra-db を使い、対象の場所と手順を確認して。"

@@ -199,7 +199,7 @@ git commit -m "$(cat <<'EOF'
 
 <Optional body: what changed and why>
 
-Co-Authored-By: Codex {running model} <noreply@openai.com>
+Co-authored-by: Codex <noreply@openai.com>
 EOF
 )"
 ```
@@ -209,7 +209,9 @@ EOF
 - **title**: `<Prefix>: <Japanese title>`。50 文字以内を目安にする。
 - **body**: 任意。書くなら title の後に空行を1行置き、72 文字前後で折り返す。「何を」より「なぜ」を優先する。
 - **言語**: 日本語（`AGENTS.md` の出力の規則に従う）。
-- **`Co-Authored-By` の footer**: 必須。`Codex <model> <noreply@openai.com>` の形で、`<model>` は commit を実際に実行しているモデルの名乗りを、harness が述べるとおりに書く —— 推測しない。このファイルに version の番号を書かない。同じ事実が2箇所に在ることになり、誰も読み返さない側の写しが古くなる。
+- **Codex の共同著者表記**は [Codex 公式の書式](https://github.com/openai/codex/blob/main/codex-rs/ext/git-attribution/src/world_state.rs) に従う。
+  フッタの前に空行を1行置き、ほかのフッタを保持し、メッセージ末尾に
+  `Co-authored-by: Codex <noreply@openai.com>` を1回だけ記載する。
 - **`Refs:` の footer（レビューを反映した commit だけ）**: commit が `$impl-review` か `$test-review` の指摘を反映するときは、どの指摘かを body に書く。通常の commit では省く。
 - **HEREDOC**: 必須（title・空行・body・footer の並びを崩さない）。
 - **`-a`、`git add -A`、`git add .` を決して使わない。** ファイルは常に名前で stage する（`.env` や資格情報を巻き込まないため）。
@@ -257,7 +259,7 @@ message の検査が落としたら、commit は作られない。message を直
 - ❌ `--no-verify`
 - ✅ 日本語の commit message
 - ✅ message は HEREDOC で渡す
-- ✅ `Co-Authored-By` の footer
+- ✅ メッセージ末尾に Codex の共同著者表記を1回
 - ✅ 現在のグループのファイルだけを stage する
 - ✅ 点検の前に、手順 0 で `make ai-go-fmt` を1回
 - ✅ 安全に巻き戻せるよう、手順 1 で `ORIGINAL_HEAD` を取る
@@ -275,7 +277,7 @@ message の検査が落としたら、commit は作られない。message を直
 - [ ] リポジトリは merge・rebase・cherry-pick の途中ではなかった
 - [ ] ユーザーが分け方の提案を承認した（`--dry-run` を除く）
 - [ ] 各 commit の接頭辞は1つである
-- [ ] 各 commit message は日本語で、`Co-Authored-By` の footer を含む
+- [ ] 各 commit message は日本語で、末尾に Codex の共同著者表記が1回ある
 - [ ] 各 commit message を HEREDOC で渡し、`--no-verify` を使っていない
 - [ ] `git add` はファイルを明示して名指した（`-A` / `.` なし）
 - [ ] 生成物を、その元の変更と同じ commit に置いた

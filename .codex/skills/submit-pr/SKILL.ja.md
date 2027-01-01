@@ -271,6 +271,8 @@ push が失敗したら（non-fast-forward、権限の拒否、ネットワー�
 `pre-push` が走らせるのは、push の後に見つけても遅いものだけである。秘密の走査、commit message、workflow の形
 （`.lefthook.yaml`）。**ほかの検査はここを通らない。** それらは CI が持つので、push は「最後の検査」ではない。
 
+hook は有効にしておく。hook が失敗したら、`$repo-ops` §9 に沿って失敗したコマンドを調べてから再試行する。
+
 混入を検出した場合の第一手は当該資格情報の**失効**であり、履歴からの除去ではない
 （[ADR-0302](../../../docs/adr/0302-secret-leak-detection.md) 決定4）。push 済みであれば、
 履歴を書き換えても漏洩の事実は取り消せない。
@@ -329,8 +331,9 @@ gh pr view <number> --json closingIssuesReferences --jq '.closingIssuesReference
 
 ## 手順 8. 報告
 
-PR の URL と短い要約を日本語で表示する。**CI の結果を `gh pr checks --watch` で待ち、
-その判定をこの報告に含める。** 落ちたものがあれば、失敗したステップのログから読んで報告する
+PR を作成または更新したら head SHA を記録し、その head の検査の結果を待つ。`gh pr checks --watch` で待機し、
+その後に検査一覧を取り直して PR の head が一致することを確認する。head が変わっていれば、新しい head から確認をやり直す。
+PR の URL と判定を日本語で報告する。落ちたものがあれば、失敗したステップのログから読んで報告する
 （`AGENTS.md` *使うコマンド*）—— 実行全体のログを引くと、失敗と無関係な出力が大量に混じる。
 **検査が落ちている Pull Request を「検証済み」と書かない**（merge の可否は実環境への適用の可否と
 同義である。[ADR-0601](../../../docs/adr/0601-change-delivery-path.md) 決定10）。

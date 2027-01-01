@@ -8,6 +8,9 @@
 .PHONY: python-tools-image-check ## python_tools のイメージを組み、lockfile のハッシュ照合つきの同期を実際に通す
 .PHONY: graphify-update ## 手元の木から Terraform の構成の知識グラフを tmp/graphify/ へ作る（LLM を呼ばない。必須の検査ではない）
 .PHONY: graphify-query ## 知識グラフへ問う（Q='問い'。既定は make graphify-update の出力、GRAPH=<graph.json> で make graphify-fetch の取得分。LLM を呼ばない）
+.PHONY: graphify-affected ## 知識グラフで ID の参照元と影響を調べる（Q=ノードID、GRAPH=グラフ）
+.PHONY: graphify-path ## 知識グラフで2点の経路を調べる（Q=起点、TO=終点、UNDIRECTED=1 で向きを問わない）
+.PHONY: graphify-explain ## 知識グラフで ID の定義と辺を調べる（Q=ノードID、GRAPH=グラフ）
 .PHONY: graphify-fetch ## 作業のベースの公開ブランチの共有グラフを取得し、取得元のブランチ・生成元の commit・手元の HEAD との関係（一致・古い・先行・分岐・不明）を出す（GRAPHIFY_BRANCH で明示。照合の手順は /graphify）
 .PHONY: graphify-source-branch ## make graphify-fetch が取得元にする公開ブランチの名前だけを出す（GRAPHIFY_BRANCH で明示）
 .PHONY: graphify-publish ## 知識グラフと生成元の情報（provenance.json）を tmp/graphify/publish/ へ書く（公開の workflow 用。公開ブランチの ref 以外では落とす）
@@ -43,15 +46,32 @@ python-tools-image-check:
 	@docker run --rm "$$(sed -n 1p tmp/python-tools-image-check.iid)" git --version
 
 ## Q と GRAPH は空白や $ を含みうるので、make にも sh -c の本文にも展開させず、環境から引数として渡す（versions.mk の BASE と同じ）。
-unexport Q GRAPH
-graphify-query: export GRAPHIFY_QUERY = $(call literal_value,Q)
-graphify-query: export GRAPHIFY_GRAPH = $(or $(call literal_value,GRAPH),tmp/graphify/graphify-out/graph.json)
+unexport Q GRAPH TO UNDIRECTED
+ifeq ($(RUNNER_MODE),host)
+GRAPHIFY_LOOKUP = $(PY_TOOL) graphify
+else
+GRAPHIFY_LOOKUP = $(PY_TOOL) env GRAPHIFY_NO_AUTO_REFRESH=1 graphify
+endif
+graphify-query graphify-affected graphify-path graphify-explain: export GRAPHIFY_NO_AUTO_REFRESH = 1
+graphify-query graphify-affected graphify-path graphify-explain: export GRAPHIFY_QUERY = $(call literal_value,Q)
+graphify-query graphify-affected graphify-path graphify-explain: export GRAPHIFY_GRAPH = $(or $(call literal_value,GRAPH),tmp/graphify/graphify-out/graph.json)
+graphify-path: export GRAPHIFY_END = $(call literal_value,TO)
+graphify-path: export GRAPHIFY_UNDIRECTED = $(call literal_value,UNDIRECTED)
 graphify-query:
 	@test -n "$$GRAPHIFY_QUERY" || { echo "❌ graphify-query: Q='問い' を渡してください" >&2; exit 2; }
 	@test -f "$$GRAPHIFY_GRAPH" || { echo "❌ graphify-query: 知識グラフ $$GRAPHIFY_GRAPH がありません。make graphify-update か make graphify-fetch を先に走らせてください" >&2; exit 2; }
-	@$(PY_TOOL) graphify query "$$GRAPHIFY_QUERY" --graph "$$GRAPHIFY_GRAPH"
+	@$(GRAPHIFY_LOOKUP) query "$$GRAPHIFY_QUERY" --graph "$$GRAPHIFY_GRAPH"
 
-override AI_QUIET_EXCLUDE += graphify-query
+graphify-affected graphify-explain:
+	@test -n "$$GRAPHIFY_QUERY" && test -f "$$GRAPHIFY_GRAPH"
+	@$(GRAPHIFY_LOOKUP) $(patsubst graphify-%,%,$@) "$$GRAPHIFY_QUERY" --graph "$$GRAPHIFY_GRAPH"
+
+graphify-path:
+	@test -n "$$GRAPHIFY_QUERY" && test -n "$$GRAPHIFY_END" && test -f "$$GRAPHIFY_GRAPH"
+	@set --; if [ "$$GRAPHIFY_UNDIRECTED" = 1 ]; then set -- --undirected; fi; \
+		$(GRAPHIFY_LOOKUP) path "$$GRAPHIFY_QUERY" "$$GRAPHIFY_END" --graph "$$GRAPHIFY_GRAPH" "$$@"
+
+override AI_QUIET_EXCLUDE += graphify-query graphify-affected graphify-path graphify-explain
 
 ## GRAPHIFY_BRANCH は make にも sh -c の本文にも展開させず、別の名前の環境から引数として渡す（Q と同じ）。
 unexport GRAPHIFY_BRANCH

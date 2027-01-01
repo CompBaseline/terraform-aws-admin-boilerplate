@@ -1,0 +1,4 @@
+interface:
+  display_name: "scaffold-endpoint"
+  short_description: "機能を仕様から結合検証まで通す"
+  default_prompt: "$scaffold-endpoint を使い、対象の場所と手順を確認して。"

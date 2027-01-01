@@ -120,6 +120,11 @@
 
 ## rtk
 
+ローカル出力のフィルターには固定した RTK OSS の配布物を使う。mise の実行環境は、以前に同意していても
+`RTK_TELEMETRY_DISABLED=1` を設定し、`RTK_ONRAMP_DISABLED=1` で外部パイプラインとプロキシの
+設定案内を止める。エージェントはこの checkout の mise 環境で起動する。所有者が管理する hook は両変数を
+引き継ぎ、固定した OSS の実行ファイルを使う。ローカルのフィルターを使い、外部パイプラインとプロキシは無効にする。
+
 rtk はシェルの出力を縮めて文脈を節約する道具で、版は `mise.toml` が pin する（ADR-0501 決定33 の但し書き）。
 使ってよい形と、原文で読むものは AGENTS.md の *使うコマンド* が持つ。Codex は rtk を使わない（`.codex/rules/rtk.rules`）。
 `Makefile`・`.makefiles/`・`.github/`・`docker/`・`docker-compose.yaml`・`.lefthook.yaml`・`scripts/` の追跡された
