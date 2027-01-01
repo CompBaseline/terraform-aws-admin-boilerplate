@@ -1,6 +1,8 @@
 package checktriggers
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -36,7 +38,11 @@ const prHead = "  pull_request:\n    types: [opened, synchronize, reopened]\n"
 
 func TestEvents(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []Event{PullRequest, Push}, Events())
+
+	t.Run("Pull Request・push・手動の順に返す", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []Event{PullRequest, Push, Manual}, Events())
+	})
 }
 
 func TestRender(t *testing.T) {
@@ -91,16 +97,52 @@ func TestRender(t *testing.T) {
 		assert.Equal(t, "concurrency:\n  group: always-${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.ref || github.run_id }}\n  cancel-in-progress: true\n", got["always.yaml"].Concurrency)
 	})
 
-	t.Run("push は木の検査だけを、bases でも path でも絞らずに、どの線でも起動する", func(t *testing.T) {
+	t.Run("push は線の検証が待つ検査だけを、bases でも path でも絞らずに、どの線でも起動する", func(t *testing.T) {
 		t.Parallel()
 		got, err := Render(all, branches(), []Event{Push})
 		require.NoError(t, err)
 		assert.Equal(t, map[string]string{
-			"always.yaml":   "  push:\n" + bothLines,
-			"paths.yaml":    "  push:\n" + bothLines,
-			"deploy.yaml":   "  push:\n" + bothLines,
-			RemovalWorkflow: "  push:\n" + bothLines,
+			"always.yaml": "  push:\n" + bothLines,
+			"paths.yaml":  "  push:\n" + bothLines,
+			"deploy.yaml": "  push:\n" + bothLines,
 		}, on(got))
+	})
+
+	t.Run("手動の起動は、取り除きの検証の workflow だけに、入力なしで置く", func(t *testing.T) {
+		t.Parallel()
+		got, err := Render(all, branches(), []Event{Manual})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{RemovalWorkflow: "  workflow_dispatch:\n"}, on(got))
+	})
+
+	t.Run("取り除きの検証の workflow は、Pull Request と手動だけで起動し、手動の run を取り消さない", func(t *testing.T) {
+		t.Parallel()
+		got, err := Render(all, branches(), Events())
+		require.NoError(t, err)
+		assert.Equal(t, prHead+bothLines+"  workflow_dispatch:\n", got[RemovalWorkflow].On)
+		assert.Equal(t, "concurrency:\n  group: removal-gate-${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.ref || github.run_id }}\n  cancel-in-progress: true\n", got[RemovalWorkflow].Concurrency)
+	})
+
+	for _, sel := range []string{checksdecl.SelectRemoval, checksdecl.SelectRemovalTool} {
+		t.Run("取り除きで選ぶ検査が "+sel+" の1件だけでも、手動の起動を置く", func(t *testing.T) {
+			t.Parallel()
+			got, err := Render(decl(check("a", nil), check("s", func(c *checksdecl.Check) { c.Select = sel })), branches(), []Event{Manual})
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{RemovalWorkflow: "  workflow_dispatch:\n"}, on(got))
+		})
+	}
+
+	t.Run("手動の起動だけを求めて対象が0件なら ErrEmpty", func(t *testing.T) {
+		t.Parallel()
+		_, err := Render(decl(check("a", nil)), branches(), []Event{Manual})
+		require.ErrorIs(t, err, ErrEmpty)
+	})
+
+	t.Run("取り除きで選ぶ検査が無ければ、手動の起動を置かずに成功する", func(t *testing.T) {
+		t.Parallel()
+		got, err := Render(decl(check("a", nil)), branches(), Events())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"a.yaml": prHead + bothLines + "  push:\n" + bothLines}, on(got))
 	})
 
 	t.Run("2つのイベントは、渡した順に同じ区間へ並ぶ", func(t *testing.T) {
@@ -503,6 +545,22 @@ func Test_locate(t *testing.T) {
 	}
 }
 
+func TestExtract_manual(t *testing.T) {
+	t.Parallel()
+
+	t.Run("手動の起動を含む生成した区間を書き込み、同じ区間として読み直せる", func(t *testing.T) {
+		t.Parallel()
+		want, err := Render(decl(check("a", nil), check("r", func(c *checksdecl.Check) { c.Select = checksdecl.SelectRemoval })), branches(), Events())
+		require.NoError(t, err)
+		require.Contains(t, want[RemovalWorkflow].On, "workflow_dispatch:")
+		src, err := Replace([]byte(bare), want[RemovalWorkflow])
+		require.NoError(t, err)
+		got, err := Extract(src)
+		require.NoError(t, err)
+		assert.Equal(t, want[RemovalWorkflow], got)
+	})
+}
+
 func Test_span_mark(t *testing.T) {
 	t.Parallel()
 	s := span{-1, -1}
@@ -713,4 +771,27 @@ func FuzzExtract(f *testing.F) {
 			assert.Equal(t, body, r)
 		}
 	})
+}
+
+func TestWalkCheck(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+	dir := filepath.Join(repo, ".github", "workflows")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	for f, job := range map[string]string{"c.yaml": "steps:\n      - run: make c", PlanWorkflow: "steps:\n      - run: make parent\n  o:\n    uses: ./.github/workflows/other-plan.yaml"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, f), []byte("jobs:\n  a:\n    "+job+"\n"), 0o600))
+	}
+
+	for name, tc := range map[string]struct {
+		env  string
+		want int
+	}{"plan の検査は、まとめて起動する workflow も辿る": {"dev", 2}, "ほかの検査は、自分の workflow だけを辿る": {"", 1}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := WalkCheck(repo, decl(checksdecl.Check{Workflow: "other-plan.yaml", PlanEnv: "stg"}), checksdecl.Check{Workflow: "c.yaml", PlanEnv: tc.env})
+			require.NoError(t, err)
+			assert.Len(t, got.Files, tc.want)
+		})
+	}
 }

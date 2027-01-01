@@ -17,20 +17,12 @@ const workflowsDir = ".github/workflows"
 // isApplySuffix は、push で起動する種別の role の environment の接尾辞かを返します。push で起動しない種別が
 // 同じ role を使う job は、接尾辞ではなく入口（sharedEnvEntry）で除く。
 func isApplySuffix(suffix string) bool {
-	return roleSuffixOf(suffix, cientry.EventPush)
+	return cientry.RoleSuffixOf(suffix, cientry.EventPush)
 }
 
 // isPullRequestSuffix は、pull_request で起動する種別の role の environment の接尾辞かを返します。
 func isPullRequestSuffix(suffix string) bool {
-	return roleSuffixOf(suffix, cientry.EventPullRequest)
-}
-
-// roleSuffixOf は、suffix が、起動として event を許す種別のどれかの root の種類の role の接尾辞 `-<role>` かを返します。
-func roleSuffixOf(suffix, event string) bool {
-	return slices.ContainsFunc(cientry.Kinds(), func(k cientry.Kind) bool {
-		return !k.EnvOnly() && slices.Contains(k.Events, event) &&
-			(suffix == "-"+k.Role(cientry.RootIdentity) || suffix == "-"+k.Role(cientry.RootWorkload))
-	})
+	return cientry.RoleSuffixOf(suffix, cientry.EventPullRequest)
 }
 
 // sharedEnvKinds は、push で起動しない種別のうち、push で起動する種別と role を共有するもの。その入口を走らせる
@@ -158,15 +150,29 @@ func applyEnvs(src string) ([]string, error) {
 	return envs, nil
 }
 
-// jobApplyEnvs は、1つの job の environment: の行が名指す apply の environment の env を、行の順に返します（重複を
-// 除かない）。[applyEnvs] と同じ行を失敗させ、sharedEnvKinds の入口を走らせる job の environment は数えない。
+// jobApplyEnvs は、[jobApplyEnvironments] の environment の env を返します。
 func jobApplyEnvs(job workflow.Job) ([]string, error) {
+	names, err := jobApplyEnvironments(job)
+	if err != nil {
+		return nil, err
+	}
+	var envs []string
+	for _, name := range names {
+		env, _ := identityBase(name)
+		envs = append(envs, env)
+	}
+	return envs, nil
+}
+
+// jobApplyEnvironments は、1つの job の environment: の行が名指す apply の environment の名前を、行の順に返します（重複を
+// 除かない）。[applyEnvs] と同じ行を失敗させ、sharedEnvKinds の入口を走らせる job の environment は数えない。
+func jobApplyEnvironments(job workflow.Job) ([]string, error) {
 	shared := isSharedEnvJob(job)
 	if shared && hasEntry(job, otherEntry) {
 		return nil, xerrors.Wrapf(errTrigger, "job %s が apply と environment を共有する入口（%s）とほかの CI の入口を併せ持ちます。apply の job かを決められません", job.ID, sharedEnvNames())
 	}
 	from, to, hasSteps := workflow.StepsSpan(job)
-	var envs []string
+	var names []string
 	for i, l := range job.Lines {
 		if (hasSteps && i >= from && i < to) || !anyEnvironment.MatchString(l.Text) {
 			continue
@@ -179,9 +185,9 @@ func jobApplyEnvs(job workflow.Job) ([]string, error) {
 		if !ok || shared || !isApplySuffix(suffix) {
 			continue
 		}
-		envs = append(envs, env)
+		names = append(names, env+suffix)
 	}
-	return envs, nil
+	return names, nil
 }
 
 // sharedEnvNames は sharedEnvKinds の入口の接頭辞を「・」でつなぎます。

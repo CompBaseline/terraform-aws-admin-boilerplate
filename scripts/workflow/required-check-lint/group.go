@@ -40,17 +40,33 @@ var selectSpec = pollSpec{
 	perms: map[string]string{"contents": "read"},
 }
 
+// removalGateIf の always() は、呼んだ検査が落ちても判定を走らせるため。
+const removalGateIf = "${{ always() && github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' }}"
+
+// removalGateName は、secret-scan.yaml が、起動元が取り除きの検証であることを github.workflow で見分ける名前。
+const removalGateName = "Removal Gate"
+
+var removalGateSpec = pollSpec{
+	job:      "removed-tree-gate",
+	checkout: map[string]string{"persist-credentials": "false"},
+	run:      needsJudgeRun,
+	env:      map[string]string{"NEEDS": needsEnv},
+	perms:    map[string]string{"contents": "read"},
+}
+
 // checkGroup は、線への Pull Request で起動し、checks のうち選んだものを workflow_call で呼ぶ workflow。
 type checkGroup struct {
 	file   string
 	checks []checksdecl.Check
 	// detect が真なら、呼び出しは [detectInfraJob] の成功も待つ。
 	detect bool
+	// manual が真なら、手動でも起動し、[removalGateSpec] の job がすべての呼び出しの成功を判定する（ADR-0603 決定37）。
+	manual bool
 }
 
 // checkGroups は、宣言 d の検査をまとめる workflow を返します。検査が0件のものは含まない。
 func checkGroups(d checksdecl.Decl) []checkGroup {
-	removal := checkGroup{file: checktriggers.RemovalWorkflow}
+	removal := checkGroup{file: checktriggers.RemovalWorkflow, manual: true}
 	plan := checkGroup{file: checktriggers.PlanWorkflow, detect: true}
 	for _, c := range d.Checks {
 		switch {
@@ -75,6 +91,9 @@ func groupFindings(in gateInput, want map[string]checktriggers.Regions, byName m
 		case ok:
 			findings = append(findings, groupJobsFindings(g, d, byName, in.checksPath)...)
 			findings = append(findings, selectJobFindings(d, in.download)...)
+			if g.manual {
+				findings = append(findings, removalGateFindings(g, d, in.download)...)
+			}
 		case !failed[g.file] && !generated:
 			findings = append(findings, lintreport.Finding{File: filepath.Join(in.workflowsDir, g.file), Line: 1,
 				Message: fmt.Sprintf("%s がありません（%s の検査 %d 件を呼ぶ workflow です）", g.file, in.checksPath, len(g.checks))})
@@ -105,8 +124,8 @@ func groupJobsFindings(g checkGroup, d wfDoc, byName map[string]wfDoc, checksPat
 			if called, ok := byName[c.Workflow]; ok {
 				groupGrantFindings(j, called, add)
 			}
-		} else if !slices.Contains(fixed, j.id) {
-			add(j.line, "job `%s` を置けません。この workflow は、%s の検査を呼ぶ job と %s だけを持ちます", j.id, checksPath, strings.Join(fixed, "・"))
+		} else if own := g.ownJobs(fixed); !slices.Contains(own, j.id) {
+			add(j.line, "job `%s` を置けません。この workflow は、%s の検査を呼ぶ job と %s だけを持ちます", j.id, checksPath, strings.Join(own, "・"))
 		}
 	}
 	for _, c := range g.checks {
@@ -118,6 +137,76 @@ func groupJobsFindings(g checkGroup, d wfDoc, byName map[string]wfDoc, checksPat
 		add(1, oneJobFormat, detectInfraJob, seen[detectInfraJob])
 	}
 	return findings
+}
+
+func (g checkGroup) ownJobs(fixed []string) []string {
+	if !g.manual {
+		return fixed
+	}
+	return append(slices.Clone(fixed), removalGateSpec.job)
+}
+
+// removalGateFindings は、取り除きの検証の workflow d が [removalGateName] の名前を持ち、Pull Request と手動でだけ起動し、
+// 判定の job がちょうど1つ在って、g の検査の呼び出しのすべてを待ち、[removalGateSpec] の step だけでその成功を判定することを検査します（ADR-0603 決定19）。
+func removalGateFindings(g checkGroup, d wfDoc, download gomodules.Download) []lintreport.Finding {
+	var findings []lintreport.Finding
+	add := func(line int, format string, args ...any) {
+		findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: fmt.Sprintf(format, args...)})
+	}
+	if _, v := yamlnode.Lookup(d.root, "name"); yamlnode.Scalar(v) != removalGateName {
+		add(1, "name: は `%s` にします。secret-scan.yaml が、走査の範囲をこの名前で選びます", removalGateName)
+	}
+	for _, e := range d.events {
+		if e.name != string(checktriggers.PullRequest) && e.name != string(checktriggers.Manual) {
+			add(e.line, "%s で起動できません。取り除きの検証は、Pull Request と、入力の無い手動の起動だけで起動します", e.name)
+		}
+	}
+	var jobs []wfJob
+	for _, j := range d.jobs {
+		if j.id == removalGateSpec.job {
+			jobs = append(jobs, j)
+		}
+	}
+	if len(jobs) != 1 {
+		add(1, oneJobFormat, removalGateSpec.job, len(jobs))
+		return findings
+	}
+	j := jobs[0]
+	jobAdd := func(line int, format string, args ...any) {
+		add(line, "job `%s` "+format, append([]any{j.id}, args...)...)
+	}
+	removalGateKeyFindings(g, j, jobAdd)
+	pollStepsFindings(d, j, removalGateSpec, download, jobAdd)
+	return findings
+}
+
+// removalGateKeyFindings は、判定の job j の key と needs と if: を検査します。needs から漏れた呼び出しの失敗は、判定に現れない。
+func removalGateKeyFindings(g checkGroup, j wfJob, add func(int, string, ...any)) {
+	allowed := []string{"needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"}
+	for i := 0; i+1 < len(j.node.Content); i += 2 {
+		if k := j.node.Content[i]; !slices.Contains(allowed, k.Value) {
+			add(k.Line, "に %s: を置けません。置ける key は %s です", k.Value, strings.Join(allowed, ", "))
+		}
+	}
+	want := make([]string, 0, len(g.checks))
+	for _, c := range g.checks {
+		want = append(want, checksdecl.CallerJob(c.Name))
+	}
+	slices.Sort(want)
+	var got []string
+	if _, needs := j.get("needs"); needs != nil {
+		got, _ = yamlnode.Needs(needs)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		add(j.line, "の needs: は %s だけにします", strings.Join(want, ", "))
+	}
+	if _, v := j.get("if"); strings.TrimSpace(yamlnode.Scalar(v)) != removalGateIf {
+		add(j.line, "の if: は `%s` にします", removalGateIf)
+	}
+	if _, p := j.get("permissions"); !yamlnode.IsScalarMap(p, removalGateSpec.perms) {
+		add(j.line, "の permissions は %s だけにします", yamlnode.JoinPairs(removalGateSpec.perms))
+	}
 }
 
 // groupCallFindings は、検査 c を呼ぶ job j が、fixed の job をちょうど待ち、選びの式だけを if: に持って、宣言の workflow を

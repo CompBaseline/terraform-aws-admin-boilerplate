@@ -1,0 +1,67 @@
+# scripts/workflow/oidc-job-lint/pages.go が .github/workflows/portal.yaml に求める全体の形（ADR-0704）。起動しない。
+name: Architecture Portal
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '公開する（公開済みのリリースの commit から起動したときだけ通る）。選ばなければ、確認用のページを artifact に上げる'
+        type: boolean
+        required: false
+        default: false
+permissions: {}
+concurrency:
+  group: portal
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-<版>
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@<SHA>
+        with:
+          persist-credentials: false
+      - name: Setup mise and required tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa go
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Match the starting commit to a published release
+        if: inputs.publish
+        run: make portal-released RUNNER_MODE=host
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Build and check the page
+        run: make portal-site RUNNER_MODE=host
+        env:
+          PORTAL_PUBLISH: ${{ inputs.publish }}
+      - name: Upload the preview
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@<SHA>
+        with:
+          name: portal-preview
+          path: tmp/arch-portal/artifact/artifact.tar
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the page to publish
+        if: inputs.publish
+        uses: actions/upload-artifact@<SHA>
+        with:
+          name: github-pages
+          path: tmp/arch-portal/artifact/artifact.tar
+          if-no-files-found: error
+          retention-days: 1
+  deploy:
+    needs: build
+    if: inputs.publish && github.run_attempt == 1
+    runs-on: ubuntu-<版>
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment: github-pages
+    steps:
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@<SHA>

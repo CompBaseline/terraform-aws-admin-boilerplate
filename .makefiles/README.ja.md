@@ -86,9 +86,13 @@ make が持つのは、運用機構（`scripts/`）と道具を呼び出す**順
 
 ### エージェントの静かな入口
 
+`make ai-<target>` は、子の make を起動する前に `.codex/rules/make-targets.rules` にある共通の禁止一覧を読む。
+`make agent-rules-apply` は、Codex と Claude Code の双方が禁止するターゲットから、この一覧を生成する。一覧を読めない場合や
+禁止のターゲットは 2 で終了する。警告対象の検査は標準エラーに警告を出して続ける。各エージェントの承認規則も適用される。
+
 `make ai-<target>` は `<target>` を子の make で走らせ、標準出力と標準エラーをまとめて `tmp/ai-logs/<target>.txt` へ
-上書きで書く（入口は `agents/quiet.mk`、判定とログと終了コードの扱いは `scripts/agent/ai-quiet`）。成功のときは何も
-出さずに 0 で終わる。失敗のときは、ログの場所と子の make の終了コードを1行出し、同じ終了コードで終わる。外側の
+上書きで書く（入口は `agents/quiet.mk`、判定とログと終了コードの扱いは `scripts/agent/ai-quiet`）。成功のときは
+0 で終わる。失敗のときは、ログの場所と子の make の終了コードを1行出し、同じ終了コードで終わる。外側の
 make が出す `make: *** [ai-<target>] Error N` はそのまま残る。
 
 - **文面は加工しない。** 色の制御文字も件数の行もログに残る。成否は子の make の終了コードだけで決める
@@ -133,8 +137,8 @@ Claude Code の hook の binary の build。何をどこに置くかは `.codex/
 | Target | Description |
 | --- | --- |
 | `agent-hook-build` | Claude Code と Codex の hook の binary（tmp/bin/agent-hook）を、入力の hash を埋め込んで build |
-| `agent-rules-apply` | エージェントに走らせない・確かめてから走らせる操作の Codex の rules（.codex/rules/）と、hook の表を含む Claude Code の設定（.claude/settings.json）と Codex の hook（.codex/hooks.json）を宣言から生成 |
-| `agent-rules-check` | .codex/rules/ と .claude/settings.json と .codex/hooks.json が宣言どおりか検証（書き換えなし。無い生成物もずれとする） |
+| `agent-rules-apply` | Codex の rules・hook、Claude Code の設定、make の共通禁止一覧を宣言から生成 |
+| `agent-rules-check` | Codex の rules・hook、Claude Code の設定、make の共通禁止一覧が宣言どおりか検証（読み取りのみ） |
 | `clean-ai-logs` | make ai-&lt;target&gt; のログ（tmp/ai-logs）を消す |
 | `closed-loop-mark` | 動かしている session の開いた窓に段の時刻を打刻する（NAME=&lt;.agents/closed-loop/config.json の段の名前&gt;。開いた窓が無ければ何もしない） |
 | `closed-loop-report` | この clone の窓の、送出の状態と、段の間の秒数と、所見（閉じていない、打刻が前後しているなど）を出す（何も書かない） |
@@ -176,12 +180,14 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | --- | --- |
 | `actionlint` | workflow の構文と run: のシェルを検査 |
 | `actions-cutoff-lint` | 打ち切られた job でも PR に結果が残ることを検査 |
+| `actions-def-lint` | GitHub Actions の定義の検査のうち、定義と道具のファイルだけを読むもの |
 | `actions-lint` | GitHub Actions の定義を検査（actionlint + composite + シェル） |
 | `actions-mise-pin-lint` | mise 導入 action の版・digest・キャッシュキーの三点一致を検査 |
 | `actions-shellcheck` | composite action の run: を検査 |
 | `base-branch` | 最新のリリースラインのブランチ名を1行で出力する（線の形は branches.json） |
 | `check-callers-apply` | 検査の宣言（checks.json）から、検査を呼ぶ workflow（手動の検証ほか）の呼び出しの job を印の間へ書く |
-| `check-paths-apply` | 検査の宣言のうち paths を導く検査（terraform-gates）の scripts/lib の部分を、道具の import の閉包から導いて書く |
+| `check-decl-lint` | 検査と job の宣言を、木の全体と照らす検査 |
+| `check-paths-apply` | 検査の宣言のうち paths を導く検査の、Terraform の木の拡張子の glob と scripts/lib の部分を導いて書く |
 | `check-paths-lint` | 検査の宣言の paths が、道具の外の走査器が読む入力を覆い、空の paths が常に走らせる理由を持ち、導く検査の paths が導いたものと一致することを検査（ADR-0603 決定17） |
 | `check-triggers-apply` | 検査の宣言（checks.json）と分岐の宣言（branches.json）から、各検査の workflow の起動条件・題・concurrency を印の間へ書く |
 | `check-triggers-check` | 各検査の workflow の起動条件・題・concurrency が、宣言から生成したものと一致することを検査 |
@@ -193,7 +199,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `egress-apply` | .github/egress.toml を各 job の先頭の bullfrog の step の三つ組へ反映 |
 | `egress-check` | bullfrog の step の三つ組が SSOT と生成の形どおりで、status の関数を持つ step の if: が bullfrog の成功で始まるか検証（書き換えなし・CI/hook用） |
 | `go-modules-lint` | Go のモジュールの取得が go-modules の action を通り、復元した cache を go.sum と突き合わせることを検査 |
-| `job-tools-lint` | job の make の入口が起動する道具を、その job の前の step が供給しているかを検査（.github/job-tools.json） |
+| `job-tools-lint` | job の make の入口が起動する道具を、その job の前の step が供給しているかと、paths を導く検査の paths が make の展開の使うものを持つかを検査（.github/job-tools.json） |
 | `notify-channel-lint` | notify.yaml を呼ぶ job が、宣言した系統の secret を渡しているか検査 |
 | `oidc-job-lint` | OIDC で role を assume する job の environment・役割・起動条件を検査 |
 | `pin-actions-apply` | lockfile を元に uses: を SHA へ固定 |
@@ -240,15 +246,28 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `ci-revert-plan` | [CI] apply の失敗を戻す revert のブランチを用意するかと、その範囲を決める |
 | `ci-revert-push` | [CI] ci-revert-plan が決めた範囲を revert し、GH_TOKEN で push する |
 | `hotfix-patch` | hotfixブランチ(vX.Y.Z+1)を作成して、デフォルトブランチに設定(現在のタグ基準) |
+| `pr-issue-link` | PR と Issue を Development 欄で紐付けて照合（PR=&lt;番号&gt; ISSUE=&lt;番号&gt;） |
 | `pr-plan` | Pull Request（PR=）の plan の検査（CHECK=）の job のログから、変わる resource と件数の行を出す（読み取りのみ） |
 | `sample-remove-check` | 取り除く区分の印と manifest を検査（書き換えなし・CI 用） |
-| `sample-remove-paths-apply` | 取り除いた後の木で線の検証の検査を走らせる検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
+| `sample-remove-paths-apply` | 取り除いた後の木を検査する検査（removed-tree-verify・removed-tree-rest）の paths を、manifest と印から導いて checks.json へ書く |
 | `sample-remove-remaining` | [CI] 残っているサンプルと費用の掛かる道具のパスと、一方だけを取り除いて確かめる区分を、GITHUB_OUTPUT の行の形で出す |
+| `setup-audit-tree` | env の段と段の間と、すべての env の後に要る、監査の配線を足す変更を作る。STEP=config は、log-archive を閉じた後に、GuardDuty の受けと管理アカウントの Config を足す。DETECTORS_FILE=&lt;ファイル&gt; に、setup-security-tooling-detectors の出したリージョンと ID の行だけを写して渡す（リポジトリの tmp/ の下に置く）。STEP=reader は、security を閉じた後に、証跡の読み手を足す。STEP=ledger は、すべての env を閉じた後に、運用の台帳を log-archive に置く。STEP=ledger-key は、その apply の後に、各 env に台帳の鍵を引かせ、完成の木の記録を消して立ち上げを終える。commit はしない。出した条件を確かめた後に CONFIRMED=1 で作る。DRY_RUN=1 で計画だけを表示。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt; で渡す |
+| `setup-member-tree` | 開始の木か途中の木に、メンバーのアカウントの環境（ENV=&lt;env&gt;）を1つ足し、立ち上げを閉じて片付けるまでの段（STAGE=1 から 5）の変更を作る。commit はしない。DRY_RUN=1 で計画だけを表示。log-archive の段1 のほかは、出した条件を確かめた後に CONFIRMED=1 で作る。prd の段4 は、予告を通らない文の宣言に書く issue の番号を ISSUE=&lt;番号&gt; で渡す。完成の木が履歴に無ければ COMPLETE=&lt;commit&gt;、先に在る env のファイルの変更を見終えたら SEEN=&lt;commit&gt; で渡す |
 | `setup-remove-all` | 残っている区分（サンプル、費用の掛かる道具、文書の言語）をすべて取り除き、取り除く道具も消して、生成物を作り直す。commit はしない。言語を選んでいなければ LANG_CHOICE=en・ja・both が要る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-doc-language` | 文書を LANG_CHOICE=en（英語だけ）・ja（日本語だけ）・both（両方）のどれかに決め、生成物を作り直して、結果を1つ commit する。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-licensed` | private で費用が掛かる道具を取り除き、生成物を作り直す。commit はしない。ONLY=sonarcloud か ONLY=github-code-security で絞る。DRY_RUN=1 で計画だけを表示 |
 | `setup-remove-samples` | サンプルを取り除き、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示 |
 | `setup-repo` | リポジトリの初期化 |
+| `setup-starting-tree` | 完成の木から、メンバーのアカウントの環境の root と宣言を外し、管理アカウントだけの開始の木を作って、生成物を作り直す。commit はしない。DRY_RUN=1 で計画だけを表示 |
+| `starting-tree-bring-up-values` | [CI] index に載せた開始の木に、bootstrap の段4 の間だけの値（Identity Center の無効と、実行者の名前）を入れる。index には載せない |
+| `starting-tree-chain` | [CI] HEAD の完成の木の写しの上で、開始の木から完成の木に戻るまでの変更を、手順書の順に続けて作り、1つずつ照らす。作業中の木は変えない。段ごとの行の木の hash（ROWS=&lt;JSON&gt;）を渡せば、同じ時点の木と照らす |
+| `starting-tree-check` | 完成の木から開始の木を作れ、残るべきものが残るかを検査（書き換えなし）。開始の木では残るべきものだけを、途中の木では環境ごとの段の組が揃っているかだけを見る。監査の配線の段はどの木でも見て、前の木の commit（BASE=&lt;SHA&gt;）を渡せば、そこからの移りも見る |
+| `starting-tree-compare` | [CI] 作り直しまで済ませて index に載せた開始の木を、完成の木の commit（BASE=&lt;SHA&gt;）と照らす |
+| `starting-tree-compare-placed` | [CI] 作り直しまで済ませて index に載せた、メンバーの環境（ENV=&lt;env&gt;）の段3 の木を、完成の木の commit（BASE=&lt;SHA&gt;）と、段3 の直前の木の commit（BEFORE=&lt;SHA&gt;）に照らす |
+| `starting-tree-placed` | [CI] 完成の木から、メンバーの環境（KEEP=&lt;env,...&gt;。空なら無し）を置き終えた途中の木を作って、生成物を作り直す。段の検査の入力に使う |
+| `starting-tree-regenerate` | [CI] 開始の木と途中の木の生成物を作り直す |
+| `starting-tree-rows` | [CI] 起動の種類（EVENT=&lt;pull_request\|workflow_dispatch&gt;）で走る、段の木の検査の行を GITHUB_OUTPUT の行の形で出す |
+| `starting-tree-stage` | [CI] 木の段（complete・partial・starting・recovering）を GITHUB_OUTPUT の行の形で出す |
 | `tag-line-resume` | 公開したタグの次の線の欠けた段を足す (VERSION=vX.Y.Z NEXT=patch\|minor\|major。タグは打ち直さない) |
 | `tag-major` | 必須の検査の記録が達成ならリリースタグ(vX+1.0.0)を作成し、次の線を切る (NEXT=patch\|minor\|major\|none) |
 | `tag-minor` | 必須の検査の記録が達成ならリリースタグ(vX.Y+1.0)を作成し、次の線を切る (NEXT=patch\|minor\|major\|none) |
@@ -268,12 +287,17 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 
 | Target | Description |
 | --- | --- |
+| `bringing-up-approvers-check` | 立ち上げ中の env の承認者（ADR-0603 決定49）が揃っていることを確かめる（読み取りのみ。role とブランチを作る前） |
+| `bringing-up-removable-check` | DEPLOY_ENV の立ち上げの承認者を外してよいかのうち、GitHub から読める条件を確かめる（STAGE=before は外す Pull Request の前、STAGE=apply は merge の後の適用の直前。読み取りのみ。管理者の資格情報。先に git fetch） |
 | `ci-changes` | [CI] Pull Request の gate で走るべき検査を決め、GITHUB_OUTPUT の run へ書く（ADR-0603 決定17） |
+| `ci-gate-compare` | [CI] Pull Request の gate の判定を、検査の宣言が無断で外されていないことだけで行う。検査の結果は読まない（ADR-0603 決定18 の例外） |
 | `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0603 決定17・18） |
 | `ci-line-poll` | [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0603 決定37・38） |
 | `ci-needs-judge` | [CI] needs のすべての job が success であることの判定 |
 | `ci-verdict` | 線へ merge する前に、Pull Request（PR=）の走るべき検査がすべて成功しているかを1回読み、head を固定した merge のコマンドを出す（GitHub へは書き込まない。宛先の先端の木で打つ） |
+| `deploy-branch-created-check` | 作って ruleset を適用した DEPLOY_ENV のデプロイブランチが、作成の条件（ADR-0603 決定35）を満たすことを確かめる（読み取りのみ。管理者の資格情報。先に git fetch） |
 | `deploy-branch-exists` | DEPLOY_ENV のデプロイブランチが在ることを確かめる（読み取りのみ。bootstrap の段4 の apply の前） |
+| `deploy-branch-runs-check` | DEPLOY_ENV のデプロイブランチの名前の run を、起動した更新で分け、ほかのものが無いことを確かめる（読み取りのみ。立ち上げの承認者を外す前。先に git fetch） |
 | `deploy-source-check` | [CI] デプロイブランチへ入る Pull Request の head を検査する（ADR-0603 決定31） |
 | `promotion-compat-check` | [CI] 線の Pull Request の merge の木を、各デプロイブランチの先頭の昇格の受付が読めるかを確かめる（ADR-0603 決定50） |
 | `promotion-egress-gate` | [CI] 昇格を、宛先の env の root が要る egress の宛先を head の job の許可が通すときだけ受け付ける判定 |
@@ -286,9 +310,9 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `repo-settings-apply` | branches.json と checks.json から ruleset の宣言（rulesets/）の生成する区間と workflow の起動条件（apply の workflow と印 branch-set の行）を生成 |
 | `repo-settings-check` | 保護設定の宣言が整合しているか検証（書き換えなし・CI用） |
 | `repo-settings-drift` | 保護設定の宣言と GitHub の実態を突き合わせる（読み取りのみ） |
-| `setup-branch-protection-apply` | ruleset の宣言（rulesets/）を対象リポジトリの ruleset へ適用（宣言に無い ruleset は消さない） |
-| `setup-deploy-branch-create` | DEPLOY_ENV のデプロイブランチを、デフォルトブランチの先頭から作る（管理者が bootstrap で1回） |
-| `setup-environments-apply` | environments.json を対象リポジトリの environment へ適用 |
+| `setup-branch-protection-apply` | ruleset の宣言（rulesets/）を対象リポジトリの ruleset へ適用（宣言に無い ruleset は消さない。立ち上げ中の env のデプロイブランチの、まだ無い ruleset は、ブランチが在るときだけ作る） |
+| `setup-deploy-branch-create` | 立ち上げ中の DEPLOY_ENV のデプロイブランチを、作る前の条件（ADR-0603 決定35）を満たすときだけ、デフォルトブランチの先頭から作る（先に git fetch） |
+| `setup-environments-apply` | environments.json を対象リポジトリの environment へ適用（立ち上げ中の env のデプロイブランチは、作成を確かめてから plan に許す。先に git fetch） |
 | `setup-gh-login` | ghコマンドでログインを行います |
 | `setup-labels-create` | .github/settings/labels.json に基づいてラベルを作成 |
 | `setup-labels-delete-all` | すべてのラベルを削除（既存ラベル含む） |
@@ -308,7 +332,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `cover-gate` | 総カバレッジが下限以上かを検査 |
 | `go-fmt` | Go を整形 |
 | `go-fmt-check` | 整形済みであることを検査 |
-| `go-fuzz` | 運用機構の読み手の fuzz の対象を、それぞれ GO_FUZZ_TIME（既定 60s）ずつ走らせる（週次の go-fuzz-schedule.yaml） |
+| `go-fuzz` | 運用機構の読み手を fuzz する（GO_FUZZ_TIME 未指定なら総枠内で各対象に最大 60s） |
 | `go-lint` | Go を golangci-lint で検査 |
 | `go-test` | 運用機構のテストを実行 |
 | `go-test-cover` | カバレッジ付きでテストを実行 |
@@ -526,7 +550,7 @@ identity root の region で `scripts/aws/bootstrap-check account` を起動し�
 既定の profile を持たず、`PROFILE` を字面のまま渡す。空なら運用機構が aws を起動せずに失敗する（ADR-0702 決定26）。
 `setup-bootstrap-verify` は `scripts/aws/bootstrap-check verify` を起動し、`STAGE` と、空でなければ `BOOTSTRAP_EXECUTOR`・`POLICY_SOURCE` を渡す。`POLICY_SOURCE=reference` のときは、`make tf-policy` の出力の置き場（`-out`）も `-reference-dir` で渡す。
 aws の起動は bootstrap-check が持つ。
-`check-plan-expected` は、`env/admin/identity` の run `check_plan` の mock の plan を、`check-plan.expected` に在るだけの `check-plan-*.expected`（条件つきの期待値）を足したものと `scripts/aws/bootstrap-check plan -mock` で突き合わせる。
+`check-plan-expected` は、`env/admin/identity` の run `check_plan` の mock の plan を、`check-plan.expected` に条件つきの期待値の `check-plan-*.expected` を足したものと `scripts/aws/bootstrap-check plan -mock` で突き合わせる。その root のディレクトリを `-root` で渡し、`check-plan-identity-center.expected` は、そこの locals の `identity_center_enabled` が `true` の間だけ足す。
 
 <!-- BEGIN_MAKE_TARGETS terraform/operation/ -->
 
@@ -606,7 +630,7 @@ aws の起動は bootstrap-check が持つ。
 | `ci-reimport-dev-workload` | [CI] dev アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-reimport-log-archive-workload` | [CI] log-archive アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-reimport-prd-workload` | [CI] prd アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
-| `ci-reimport-security-workload` | [CI] security アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
+| `ci-reimport-security-workload` | [CI] security アカウントの workload root の state で、組織の trail の taint を外すか、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-reimport-stg-workload` | [CI] stg アカウントの workload root の state に、taint された VPC Block Public Access を取り込み直す（AWS 側は変えない） |
 | `ci-report-drift` | [CI] drift の job の結果（CI_NEEDS）と開いている issue から、issue の本文・開閉・通知を決める |
 | `ci-report-drift-records` | [CI] drift の job の outputs（CI_NEEDS）から、plan した commit と木と判定の記録を書く |
@@ -643,7 +667,7 @@ aws の起動は bootstrap-check が持つ。
 `setup-<手順書>-<手順>` と、読み取りだけの `-check` とする。`local.mk` の `setup-bootstrap-check-account` と同じく
 `tf-local env-unset` の変数を外し、`PROFILE`（`bootstrap.mk` は bootstrap の profile）と identity root の region で
 `scripts/aws/setup` を起動する。`ops-notification.mk`・`dns-zone.mk`・`account-baseline.mk`・`finops.mk` は各アカウントで行う手順で、region は `ENV` の
-workload root（`env/<ENV>`）の provider の region とし（`account-baseline.mk` の既定の VPC の2つの入口だけは、立ち上げの間に在る identity root（`env/<ENV>/identity`））、`ENV` を `-env` にも渡す。`finops.mk` は `-usecase` に、アカウントの確かめに使う Topic の名前を持つ `usecases/ops-notification` を渡す。`audit-evidence.mk` は log-archive の保管庫と Config の受けの Bucket の読み取りだけの確認と、複製に失敗した版を運ぶ job の作成で、
+workload root（`env/<ENV>`）の provider の region とし（`account-baseline.mk` の既定の VPC の2つの入口だけは、立ち上げの間に在る identity root（`env/<ENV>/identity`））、`ENV` を `-env` にも渡す。`audit-evidence.mk` は log-archive の保管庫と Config の受けの Bucket の読み取りだけの確認と、複製に失敗した版を運ぶ job の作成で、
 region と確認の `-usecase` を log-archive の workload root（`env/log-archive`）とし、`PROFILE` を入口ごとに log-archive か管理アカウントの profile にする。
 `ops-ledger.mk` は log-archive の記録の鍵と Bucket の読み取りだけの確認と、その値を ops の environment の secret に置く手順（`env-secrets`）で、region と `-usecase` を `audit-evidence.mk` と同じ `env/log-archive` とし、log-archive の profile を `PROFILE` で、`env-secrets` は加えて `ENVIRONMENTS`・`REPO` と省ける `REPLACE` を受ける。
 人が渡す値（organization-baseline の `PROFILE`・`ORG_PROFILE`・`DENY_PROFILES`・`MEMBER_ENV`・`OU`・`ACTIONS`・`DAYS`・`UNTIL`・`REGIONS`・`MAX_GB`・`REPORT_ID`・`IDC_USER`・`ENVIRONMENTS`・`REPO`、bootstrap の `ENVIRONMENTS`・`REPO`、
@@ -665,7 +689,7 @@ SCP・RCP で拒む範囲を広げる前の調べの `policy-usage` は、securi
 | 入口 | 外してよい条件 |
 | --- | --- |
 | `setup-ops-notification-us-east-1-retire` | 6つのアカウントすべてで成功で終わり、旧い鍵それぞれの削除が完了した記録が在る。鍵の ID は、旧い Topic と alias の両方が無くなる前に控える。両方が無くなると、この入口からは鍵を辿れない |
-| `setup-state-backend-output-key-versions`、`setup-state-backend-output-key-retire` | 退役した9本の鍵の削除が完了した記録が在り、どの identity root も退役した鍵を名指していない。入口が確かめるのは削除の予約までである。予約のときに鍵ごとの ID・アカウント・リージョンを控え、予定日の後にその値で `aws kms describe-key` を走らせて、9本とも `NotFoundException` になったことを記録する |
+| `setup-state-backend-output-key-versions`、`setup-state-backend-output-key-retire` | 退役した9本の鍵の削除が完了した記録が在り、どの identity root も退役した鍵を名指していない。入口が確かめるのは削除の予約までである。予約のときに鍵ごとの ID・アカウント・リージョンを控え、予定日の後にその値で `aws kms describe-key` を走らせて、9本とも `NotFoundException` になったことを記録する <!-- sample:line -->|
 
 入口を外す変更は、それを呼ぶ手順書の手順も一緒に外す。
 
@@ -686,8 +710,9 @@ SCP・RCP で拒む範囲を広げる前の調べの `policy-usage` は、securi
 | `setup-audit-evidence-guardduty-replication-retry-check` | GuardDuty の受けの Bucket の複製の失敗の後: guardduty-replication-retry が作った最新の job が Complete で、失敗した task が無く、運んだ版が在る（PROFILE=&lt;log-archive の read-only の profile&gt;） |
 | `setup-audit-evidence-guardduty-retire-drain-check` | finding のアカウントを外す前: GuardDuty の受けの Bucket の、その env のアカウントの prefix の下の現行・非現行の版（0 byte の版を含む）を終わりまで読み、どれも複製の状態が COMPLETED で、保管庫に同じ key と version ID の replica が COMPLIANCE の期限内の保持付きで在る（PROFILE=&lt;log-archive の read-only の profile&gt; ENV=&lt;外す env&gt;） |
 | `setup-audit-evidence-guardduty-retire-removal-check` | workload root が finding のアカウントを外した昇格の後: その env の複製の失敗と滞りの alarm が無く、残すアカウントの複製のルールと、名前の接頭辞で metric・composite・log の種類とも読んだ複製の alarm（ほかの alarm が無く、どれもそのルールの metric を見る）が宣言と一致し、外した env のほかの prefix がどれも複製のルールに運ばれる（PROFILE=&lt;log-archive の read-only の profile&gt; ENV=&lt;外した env&gt;） |
-| `setup-audit-evidence-vault-check` | 書き手の前の確認: 保管庫の Object Lock の既定の保持・Bucket Policy の文・配信の途絶の alarm・アクセスログの delivery と、Config と GuardDuty の受けの Bucket の Object Lock・Bucket Policy の文・複製のルール・複製の alarm、GuardDuty の folder（PROFILE=&lt;log-archive の read-only の profile&gt;） |
-| `setup-audit-evidence-writer-check` | 書き手の後の確認: 組織の trail が配信した object の保持と、Config の配信元の env ごとの、受けの Bucket に配信した object と保管庫の replica の保持（COMPLIANCE で期限が作成から retention_days の日数以上）、宣言と Bucket Policy の配信元の一致、複製の失敗と滞りの alarm が ALARM でなく、配信の途絶の alarm が OK（PROFILE=&lt;log-archive の read-only の profile&gt;、Config の配信を時刻以後に限るなら SINCE=&lt;UTC の時刻&gt;） |
+| `setup-audit-evidence-reader-check` | 読み手を足した後の確認: 保管庫の Bucket Policy と証跡の鍵の Key Policy の両方が、宣言の調査用の role ちょうど1つに、宣言の文どおりの読み取りを許す（PROFILE=&lt;log-archive の read-only の profile&gt;） |
+| `setup-audit-evidence-vault-check` | 書き手の前の確認: 保管庫の Object Lock の既定の保持・Bucket Policy の文・配信の途絶の alarm・アクセスログの delivery と、Config と GuardDuty の受けの Bucket の Object Lock・Bucket Policy の文・複製のルール・複製の alarm、GuardDuty の folder。組織の立ち上げの途中の木では、その段に在るものだけを見て、確かめていないものを最後に挙げる（PROFILE=&lt;log-archive の read-only の profile&gt;） |
+| `setup-audit-evidence-writer-check` | 書き手の後の確認: 組織の trail が配信した object の保持と、Config の配信元の env ごとの、受けの Bucket に配信した object と保管庫の replica の保持（COMPLIANCE で期限が作成から retention_days の日数以上）、宣言と Bucket Policy の配信元の一致、複製の失敗と滞りの alarm が ALARM でなく、配信の途絶の alarm が OK。組織の立ち上げの途中の木では、その段に在るものだけを見て、確かめていないものを最後に挙げる（PROFILE=&lt;log-archive の read-only の profile&gt;、Config の配信を時刻以後に限るなら SINCE=&lt;UTC の時刻&gt;） |
 | `setup-bootstrap-anomaly-tag` | 2-4: AWS services monitor とその通知に tag &lt;project&gt;:bootstrap を付ける |
 | `setup-bootstrap-contacts` | 2-1: 主の連絡先と、BILLING・OPERATIONS・SECURITY の代替連絡先を入力して置く |
 | `setup-bootstrap-env-secrets` | 段4・段5: admin の environment に secret AWS_ACCOUNT_ID（資格情報のアカウントの ID）を置く。在れば書かない（ENVIRONMENTS=&lt;env&gt;[,&lt;env&gt;...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
@@ -697,7 +722,7 @@ SCP・RCP で拒む範囲を広げる前の調べの `policy-usage` は、securi
 | `setup-dns-zone-registrar-ds` | 3.4: registrar の NS の切り替えが行き渡った後に、Route 53 Domains の registrar に KSK の DS を足す（PROFILE=&lt;prd の profile&gt; ENV=prd ZONE=&lt;apex_domain&gt;） |
 | `setup-dns-zone-registrar-ns` | 3.4: Route 53 Domains の registrar の NS を zone の NS に替える（PROFILE=&lt;prd の profile&gt; ENV=prd ZONE=&lt;apex_domain&gt;） |
 | `setup-dns-zone-signing-check` | 3.5・4 の確認: 署名が SIGNING で、KSK がただ1つ ACTIVE で、その KMS の鍵が要件に合う（PROFILE=&lt;profile&gt; ENV=&lt;env&gt; ZONE=&lt;zone&gt;） |
-| `setup-finops-preflight-check` | 配線の前: そのアカウントに env の ops-notification の Topic が在り、anomaly monitor と subscription と予算が無い（PROFILE=&lt;そのアカウントの read-only の profile&gt; ENV=&lt;メンバーの env&gt;） |
+| `setup-finops-preflight-check` | 配線の前: 資格情報が共有の一覧の ENV のアカウントで、anomaly monitor と subscription と予算が無い（PROFILE=&lt;そのアカウントの read-only の profile&gt; ENV=&lt;メンバーの env&gt;） |
 | `setup-ops-ledger-env-secrets` | ops-migrate の CI の経路: ops の environment に secret OPS_LEDGER_BUCKET（照合の environment には OPS_LEDGER_KEY_ARN も）を、log-archive の記録の Bucket の名前と、鍵の alias が指す鍵から置く。在れば書かない（PROFILE=&lt;log-archive の read-only の profile&gt; ENVIRONMENTS=&lt;env&gt;-ops-&lt;plan\|apply\|verify&gt;[,...] REPO=&lt;owner&gt;/&lt;repo&gt;、置き直すなら REPLACE=1） |
 | `setup-ops-ledger-stage2-check` | identity root の段2 の前: 記録の鍵の alias が Enabled の鍵を指し、Key Policy が local ops_envs の log-archive のほかの env のアカウントの root に alias を指した DescribeKey だけを許し、記録の Bucket の既定の保持が COMPLIANCE・retention_days の日数（PROFILE=&lt;log-archive の read-only の profile&gt;） |
 | `setup-ops-notification-chatbot-role-check` | 1 の前提: Chatbot の service-linked role が在る（PROFILE=&lt;そのアカウントの profile&gt; ENV=&lt;env&gt;） |
@@ -744,6 +769,7 @@ SCP・RCP で拒む範囲を広げる前の調べの `policy-usage` は、securi
 | `setup-security-tooling-access-analyzer-check` | 3.10: 使うリージョンのそれぞれで、組織の外部アクセスの analyzer が宣言の名前の1つだけで ACTIVE であることを、読み取りで確かめる（PROFILE=&lt;security の profile&gt;） |
 | `setup-security-tooling-aggregator-check` | 3.4: Config の組織の aggregator の構成・source の状態・集まったデータの範囲を、読み取りで確かめる（PROFILE=&lt;security の profile&gt;） |
 | `setup-security-tooling-alarm-notify` | 3.9: 使用の alarm を1つ ALARM にし、Slack に届くことを人が見て、OK に戻ったことを確かめる（PROFILE=&lt;security の break-glass の role の profile&gt;、種類を選ぶなら KIND=&lt;種類&gt;） |
+| `setup-security-tooling-detectors` | GuardDuty の detector の ID を env/log-archive へ書く前と、security の昇格の前: 使うリージョンのそれぞれで detector がちょうど1つで、状態が宣言どおりなら ID を出し、env/log-archive の宣言に ID が在れば照らす（PROFILE=&lt;security の profile&gt;） |
 | `setup-security-tooling-dlq-read` | 3.3: dead-letter queue の message を受け取り、失敗の理由と finding の ID を出す。消さない（PROFILE=&lt;読み手の permission set の profile&gt;） |
 | `setup-security-tooling-export-check` | 3.6: 使うリージョンの GuardDuty の finding の書き出し先が、宛先の GuardDuty の受けの Bucket へ PUBLISHING であることを、読み取りで確かめる（PROFILE=&lt;security の profile&gt;） |
 | `setup-security-tooling-macie-check` | 3.8: 使うリージョンのそれぞれで、Macie の session・組織の設定・メンバーの状態と、自動の機微データ検出が ENABLED かつ ALL であることを、読み取りで確かめる（PROFILE=&lt;security の profile&gt;） |
@@ -793,6 +819,10 @@ PATH="$d:$PATH" make mise-lock' _ <版> <OS>-<arch>
 | `mise-lock` | mise.toml の版から mise.lock を書き直す（上流の API を引くので手元で走らせる。AWS CLI の署名を照らせた lock だけを置く） |
 | `pin-mise-check` | Dockerfile と setup-mise の mise 本体の版と照合値が宣言どおりか検証（書き換えなし・CI用） |
 | `pin-mise-resolve` | mise.toml の min_version の mise 本体の版と配布物の sha256 を Dockerfile と setup-mise へ書く |
+| `portal-draw` | 構成図を描く（網につながないコンテナの中で TerraVision を起動する） |
+| `portal-graph` | reference の plan を構成図の宣言と照らし、図の材料を作る（描かない） |
+| `portal-released` | 起動の commit が、公開済みのリリースの1つであることを確かめる（構成図の公開の前。GitHub を読むだけ） |
+| `portal-site` | 構成図のページを作り、公開前の検査をして、公開する tar に入れる（PORTAL_PUBLISH=true\|false が必須。公開はしない） |
 | `setup-host-tools-install` | ホストで実行する道具を mise.toml の版で導入 |
 | `tool-image-prune` | 14日使われていないツールランナーの共有のイメージを消す（使用中のものと、起動の記録が無いものは残す） |
 | `versions-apply` | mise.toml の版を Dockerfile / go.mod の写しへ反映 |

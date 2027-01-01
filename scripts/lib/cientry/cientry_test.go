@@ -1806,3 +1806,36 @@ func Test_checkEntryLines(t *testing.T) {
 		assert.ErrorContains(t, err, "TF_LOCAL_PROFILE の行が 2 行です")
 	})
 }
+
+func TestRoleSuffixOf(t *testing.T) {
+	t.Parallel()
+
+	for _, k := range Kinds() {
+		if k.EnvOnly() {
+			continue
+		}
+		for _, root := range []Root{RootIdentity, RootWorkload} {
+			suffix := "-" + k.Role(root)
+			for _, event := range k.Events {
+				t.Run(k.Name+" の "+suffix+" は "+event+" の種別の接尾辞", func(t *testing.T) {
+					t.Parallel()
+					assert.True(t, RoleSuffixOf(suffix, event))
+				})
+			}
+		}
+	}
+
+	for name, c := range map[string]struct{ suffix, event string }{
+		"登録簿に無い role":                 {"-other", EventPush},
+		"ハイフンの無い role":                {"apply", EventPush},
+		"どの種別も許さないイベント":               {"-apply", "schedule"},
+		"role を持つ種別が許さない":             {"-unlock", EventPush},
+		"env を対象とする種別の role":          {"-ops-plan", EventWorkflowDispatch},
+		"env を対象とする種別の空の root の role": {"-", EventWorkflowDispatch},
+	} {
+		t.Run(name+"は接尾辞ではない", func(t *testing.T) {
+			t.Parallel()
+			assert.False(t, RoleSuffixOf(c.suffix, c.event))
+		})
+	}
+}

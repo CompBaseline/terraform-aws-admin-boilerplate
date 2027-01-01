@@ -19,7 +19,7 @@
 
 - 宣言を変える Pull Request は、merge の後に管理者が適用します。例外は、線の required の context の改名です（「線の required の context の改名」）。CI は保護設定を書き込みません（ADR-0603 決定30）。適用は `make setup-repo` も呼びます。
 - 突合は人が手元で実行します。保護設定は人が管理者の資格情報で守るもので、CI の定期実行で重ねて見ることはしません。適用の後と、管理画面で設定が変わったと疑うときに `make repo-settings-drift` を実行し、ずれがあれば失敗します。直すのは、宣言を実態へ寄せる Pull Request か、宣言の再適用です（ADR-0601 決定13）。
-- ruleset は名前で実態と対応させます。`make setup-branch-protection-apply` は、宣言の ruleset ごとに、実在しなければ POST、ずれていれば PUT を組んで送ります。宣言に無い名前の ruleset は消さず、その名前を出すだけです。`make repo-settings-drift` はそれをずれとして報告し、人が消すか宣言へ足します。同じ名前の ruleset が実態に2件あれば、突合も適用も失敗します（適用は何も送りません）。
+- ruleset は名前で実態と対応させます。`make setup-branch-protection-apply` は、宣言の ruleset ごとに、実在しなければ POST、ずれていれば PUT を組んで送ります。宣言に無い名前の ruleset は消さず、その名前を出すだけです。`make repo-settings-drift` はそれをずれとして報告し、人が消すか宣言へ足します。同じ名前の ruleset が実態に2件あれば、突合も適用も失敗します（適用は何も送りません）。`bringing_up_reviewers` が名指す env のデプロイブランチがまだ無い間、適用は、そのブランチの ruleset を作らず、名前を出します。その ruleset は、作成時にも検査を求めるからです。その ruleset が既に在れば、ほかと同じく宣言に合わせ、消さずに名前を出します。
 - 宣言に無い ruleset は `make setup-ruleset-delete-undeclared RULESET=<名前>` で消します。名前は `make repo-settings-drift` が出した宣言に無い ruleset の名前を使います。入口は、宣言に在る名前と、名前に当たる ruleset が0件か2件以上のとき、宣言の ruleset がどれも宣言どおりに実在すると確かめられないときは、何も消さずに失敗します（承認者数が少ないことでは止まりません）。管理者の資格情報で実行し、消した後に `make repo-settings-drift` で、その名前が報告されないことを確かめます。
 - 適用は、宣言に無い environment を消しません。消すと secret ごと失われるためで、突合がそれを報告し、人が消すか宣言へ足します。
 - **読み取りの権限の突合は ruleset の `bypass_actors` を見ません。** GitHub はこの値を ruleset への write 権限を持つ呼び出しにしか返しません（ADR-0603 決定6）。その権限が無ければ、突合は「対象外」と出力し、比べたことにはしません。`bypass_actors` が空であることは、宣言の側を `repo-settings-check` が見て、実態の側は管理者が自分の資格情報で `make repo-settings-drift` を実行したときに見ます。
@@ -48,6 +48,7 @@
 | `env` | そのブランチの env。`deployment-identity` の env のどれかで、その env の environment の宣言を要します（`repo-settings-check` が見る）。そのブランチへの merge が apply するのは、その env の root（`env/<env>/`）と apply の job が在るときだけです |
 | `from` | そのデプロイブランチが変更を受け取る線の接頭辞の一覧。各要素は `lines` のどれかで、重複できません。`env` を持つ要素だけが持ち、持つときは1つ以上が必須です |
 | `release_base` | タグを打ち、新しい線を切る基点のブランチの印。宣言にちょうど1つ置きます。`env` を持つなら初期化はそれを作らず（初期のデフォルトブランチは最初のリリース線）、`make setup-deploy-branch-create` で作るまで `make tag-*`・`make branch-*` は落ちます |
+| `bringing_up` | 足している途中の env の印（ADR-0603 決定50）。`true` だけを受け、多くて1つの要素に置け、管理アカウントの env には置けません。`promotion-compat` は、これからそのブランチを検査するか、除くか、変更を拒むかを決めます。env の root がどちらも無い間は、`checks.json` にその `plan_env` の検査を置けず、その env は `deployment-identity` にまだ無くてかまいません |
 
 - デプロイブランチへ入る Pull Request は、デフォルトブランチがその `from` の線のどれかであり、head の commit がデフォルトブランチから到達でき、merge の結果の木が head の木と一致するときだけ merge できます（ADR-0603 決定31）。これを見るのが required の `deploy-source-check-<env>` です（[`.github/workflows/README.md`](../workflows/README.md) の「apply の job」）。
 - `env` を持つ要素は、`env/` の root が `deployment-identity` へ渡す `env` とちょうど対応します。`env` ごとにデプロイブランチが1つ在り、`env` を持つ要素がどれも `deployment-identity` の `env` を指すことを `repo-settings-check` が見ます。デプロイブランチの無い env は落ちます。
@@ -68,17 +69,23 @@
 | `deploy_from` | `protected`（保護対象のブランチだけ）、`protected-and-pull-requests`（同 + Pull Request の ref `refs/pull/*/merge`）、`deploy-branch`（名前の env のデプロイブランチ1つだけ。`deployment-identity` の `<env>-<role>` の名前にだけ使えます）、`any`（deployment branch policy を持たない） |
 | `can_admins_bypass` | 管理者による保護の迂回。`false` だけを受けます（ADR-0602 決定14） |
 | `reviewers` | 承認者（ADR-0603 決定49）。記号 `"repository-owner"` の1要素の一覧 `["repository-owner"]` だけを受けます。承認者を持つ env の ops-migrate の apply の environment `<env>-ops-apply` と承認の environment `<env>-ops-approve` には必須で、ほかの environment は空の一覧も含めて持てません。デプロイブランチの merge を承認とする env（`scripts/lib/cientry` の `OpsMergeApproved`。いまは dev）の `<env>-ops-apply` は持てず、その env の `<env>-ops-approve` は宣言できません（ADR-0606 決定12） |
+| `bringing_up_reviewers` | env を足している間の承認者（ADR-0603 決定49）。値は `["repository-owner"]` で、立ち上げ中の1つの env を名指します。その env の environment のうち、そのデプロイブランチだけを許し、role を持つものの全部 —— `<env>-plan` と `<env>-ops-approve` のほか —— に置き、ほかには置きません。そうでなければ `repo-settings-check` が落ち、印 `bringing_up` の付いた env が、名指した env でないときと、名指した env が管理アカウントのものでも `pending_envs`（[`conftest/hcl/root`](../../conftest/hcl/root/README.md)）に在るものでもないときも落ちます。管理アカウントの env は印を持たず、この鍵だけで名指します。`promotion-compat` も、印の付いた env と照らすために読みます |
 
 - パターンはこのファイルに書きません。`deploy_from` の種類から、`branches.json` を都度展開します。environment のパターンの `*` は `/` に当たらないので、`lines` は1階層（`release/*`）だけを許します。ruleset が保護する集合より狭く、許可の側は狭い方へ倒れます。
 - 名前の接尾辞の role が `deploy_from` を決めます。登録簿で `pull_request` で起動する種別の role の名前は `protected-and-pull-requests` だけ、ほかの role の名前は `deploy-branch` だけを受け、`repo-settings-check` が見ます（ADR-0602 決定14）。`pull_request` で起動しない種別の environment は、保護パターンに当たる新しいブランチからは使えません。
+- `github-pages` は、構成図を公開する environment です（ADR-0704）。`deploy_from` の値 `release-base`（`branches.json` で `release_base` を持つデプロイブランチ1つだけを許す）を使えるのはこの environment だけで、この environment はほかの値を使えません。`repo-settings-check` が、この両方と、展開がちょうどその1本であることを見ます。 <!-- sample:line -->
 - 新しい environment を参照する workflow は、その environment を `make setup-environments-apply` で宣言から作り、必要な secret を置いてから merge します。先に merge すると、走った workflow が GitHub に保護なしの environment を作らせます。手順は [`docs/setup/bootstrap.md`](../../docs/setup/bootstrap.md) の段5 が持ちます。
   - environment を信頼条件に持つ role を足す変更は、その environment を参照する workflow をまだ足さなくても、role が作られる前に同じ手順を行います。role の信頼条件は environment の名前で限り、ブランチの制限は environment が持つので（ADR-0602 決定14）、environment が無いまま role が在ると、その名前を workflow に書いたブランチが、保護なしの environment を GitHub に作らせて role を引き受けられます。
 - 承認の environment `<env>-ops-approve` は登録簿の role を持たず、対の `<env>-ops-apply` から決まります。`deploy_from` は対と同じものだけを受け、パターンは対の env から展開します。片方だけの宣言は `repo-settings-check` が落とします。ただし、デプロイブランチの merge を承認とする env の `<env>-ops-apply` は対を持ちません。ops-migrate の承認だけの run の job が使います（ADR-0606）。
-- 承認者は `reviewers` を宣言した environment だけが持ちます。
+- 承認者は `reviewers` か `bringing_up_reviewers` を宣言した environment だけが持ちます。
   - 適用（`make setup-environments-apply`）は、`GET /repos/{owner}/{repo}` の `owner` を読み、`type` が `User` でなければ何も送らずに失敗します。`User` なら、記号をその `id` に解き、`reviewers` を `[{"type": "User", "id": <id>}]`、`prevent_self_review` を `false` として送ります。承認者は所有者だけなので、自分の起動した run を承認できなければ誰も承認できません。
   - 突合（`make repo-settings-drift`）は、`protection_rules` の `required_reviewers` の `reviewers[].type`・`reviewers[].reviewer.id` と `prevent_self_review` を読み、承認者がちょうど所有者（`User`）1件で `prevent_self_review` が `false` であることを要求します。所有者を読めなければ失敗します。
   - ほかの environment は承認者を持たず、どの environment も待機時間を持たず、突合は実態にそれらが無いことを要求します。ADR-0601 決定7 が任意とする機構を、ops-migrate の承認のほかには使わない選択です。
   - ほかの environment に承認者を置かないのは、単独メンテナで承認できる人が自分しかいないためです。 <!-- sample:line -->
+- `bringing_up_reviewers` が名指す間、その env のデプロイブランチは、作成を確かめるまで plan の environment に足しません（ADR-0603 決定35）。
+  - `make setup-environments-apply` は、ほかを適用した後に `make deploy-branch-created-check` と同じ確かめを走らせ、通ったときだけブランチを足します。通らなければ、適用は失敗で終わり、満たさない条件を名指します。ブランチがまだ無ければ、足さずに成功で終わります。
+  - `make repo-settings-drift` は、足りないパターンを、ずれに数えずに出します。ブランチが無いのに、それを許すパターンが在れば、ずれに数えます。
+  - 鍵を外すと、鍵が足した承認者だけが外れます。外す前に、ADR-0603 決定49 の条件を確かめてください。GitHub から読めるものは `make bringing-up-removable-check` が確かめ、残りは所有者が確かめます。
 - `copilot` は Copilot coding agent が作る environment です。宣言に含め、管理者の迂回を無効にします。
 - `can_admins_bypass` は GitHub の REST の文書に載っていない値です。適用はこれを送り、突合は応答の値を見ます。適用の後も突合が「迂回が有効」と報告するなら、environment の設定画面で "Allow administrators to bypass configured protection rules" を外してください。
 
@@ -88,8 +95,8 @@
 
 | ファイル | 対象（include） | required の context | `do_not_enforce_on_create` |
 | --- | --- | --- | --- |
-| `<線の役割>.json`（`release.json`・`hotfix.json`） | その役割の線（`<接頭辞>**/*`） | `ci-gate` | `true` |
-| `<branch>.json`（デプロイブランチごとに1つ） | そのデプロイブランチ | `deploy-source-check-<env>`、`checks.json` でその env を `plan_env` に持つ検査の `contexts`、`line-gate` の順 | `false` |
+| `<線の役割>.json`（`release.json`・`hotfix.json`） | その役割の線（`<接頭辞>**/*`） | 順に `ci-gate`、`promotion-compat`、`commitlint` | `true` |
+| `<branch>.json`（デプロイブランチごとに1つ） | そのデプロイブランチ | `deploy-source-check-<env>`、`plan-<env>-identity`、`plan-<env>-workload`、`line-gate` の順 | `false` |
 
 ファイルは人が書きます。`make repo-settings-apply` は、include と、required の context の一覧（`integration_id` を含む）の2つの区間だけを `branches.json` と `checks.json` から生成し、この区間を手で書き換えると `repo-settings-check` が落ちます。`repo-settings-check` はあわせて次を落とします。
 
@@ -99,6 +106,7 @@
 - `do_not_enforce_on_create` が無いか表の値と違う、デプロイブランチの ruleset が `strict_required_status_checks_policy` を `false` と書いていない
 - `rulesets/` に、宣言の ruleset のほかの `.json` が在る（適用も突合もされず、消えたはずの保護が宣言に在るように読める）
 - `checks.json` の `plan_env` が、`env` を持つデプロイブランチの無い env を名指す（その plan がどこでも required にならない）
+- `checks.json` が、デプロイブランチの env の plan を、`from` のどの線の Pull Request でも必須としていない。その `plan_env` の検査がちょうど1件で、`required` が `true`、`contexts` がちょうど `plan-<env>-identity` と `plan-<env>-workload`、`paths` が、`env/<env>/` の下の、検査が読む拡張子（`scripts/lib/checksdecl` の `TerraformTrees`）の全部を、どの深さでも覆うこと（ADR-0603 決定12）。印 `bringing_up` が付き root がどちらも無い env だけは、その検査が無いこと
 - キーに英小文字・数字・`_` のほかの文字が在る、またはキーが重複する（検査した値と GitHub へ送る値が食い違いうる）
 - 下の各ルールの宣言内容（承認者数、bypass の列挙、`enforcement`・`target`、空と明示した `exclude`、`integration_id`）の欠け
 
@@ -167,24 +175,25 @@ GitHub の案内は、ruleset に Code Quality の閾値を宣言する**前に*
 required とする context は、その赤が変更そのものについての事実であるものに限ります
 （ADR-0603 決定9-11）。継承した状態を報告するチェックは入れません。固定した版の道具の
 取得（TFLint の ruleset と、`providers/` の正本が固定する provider を含む）は、取得先の障害で赤になっても
-再実行で消え、判定を変えません。例外は次の表の「例外」の行で、どれも required を置く ruleset をデプロイブランチの
-ものに限ります。
+再実行で消え、判定を変えません。例外は、次の表の「例外」に決定を挙げた行です。
 
 | ruleset | required の context | 例外 |
 | --- | --- | --- |
 | 線（`release`・`hotfix`） | `ci-gate`。gate が `checks.json` の検査を呼んで判定する（[`.github/workflows/README.md`](../workflows/README.md) の「Pull Request の gate」） | 無し |
+| 線（`release`・`hotfix`） | `commitlint`。Pull Request の commit を確かめる。commit は履歴に残り、merge の後は直せない。線の検証は走らせない | 無し |
+| 線（`release`・`hotfix`） | `promotion-compat`。線の検証は走らせない（ADR-0603 決定51） | ADR-0603 決定51。デプロイブランチの先頭に依り、変更に誤りが無くても赤になりうる |
 | デプロイブランチ（`<branch>`） | `deploy-source-check-<env>`（`<env>` はそのデプロイブランチの `env`） | ADR-0603 決定32。デフォルトブランチの名前と到達性、デプロイブランチの今の木に依り、変更に誤りが無くても赤になりうる。検査のコードと宣言は Pull Request の base の commit のものを使う。`deploy-source-check-<env>` はその宛先宛の Pull Request でだけ報告されるので、同じ head の commit のほかの宛先の結果がその宛先の required を満たさない。宛先を区別しない共通の `deploy-source-check` は required にしない（[`.github/workflows/README.md`](../workflows/README.md) の「デプロイブランチへの経路」） |
 | デプロイブランチ（`<branch>`） | その env の root ごとの plan の判定（`plan-<env>-identity`・`plan-<env>-workload`） | ADR-0603 決定12-14。AWS の状態と資格情報の取得に依存し、変更に誤りが無くても赤になりうる。fork と Dependabot の Pull Request では拒否の step で失敗するので、それらは merge できない |
-| デプロイブランチ（`<branch>`） | `line-gate` | ADR-0603 決定39。線への push ごとに、その commit の木で木だけで決まる検査をすべて走らせた結果で、変更の外の理由で赤になると昇格が止まる |
+| デプロイブランチ（`<branch>`） | `line-gate` | ADR-0603 決定39。線への push ごとに、その commit の木で木だけで決まる検査を、`select` を持つものを除いてすべて走らせた結果で、変更の外の理由で赤になると昇格が止まる |
 
 gate が呼ぶ検査の一覧は `checks.json` が持ちます。群に分けると次のとおりです。
 
 | 群 | 検査（`checks.json` の `name`） |
 | --- | --- |
-| 検査の設定と定義 | `repo-lint`（部分は `actions-lint`・`docker-lint`・`egress-check`・`pin-actions-check`・`pin-images-check`・`pin-runners-check`・`repo-settings-check`・`md-lint`・`hygiene`・`tidy-check`）、`commitlint`、`zizmor` |
-| 宣言と実体のずれ | `tool-cooldown`、`go-cooldown`、`aws-cli-signature`、`versions-check` |
-| サンプルの除去 | `sample-remove-check`、`sample-remove-tree`・`removed-tree-verify`（`select` が `removal`）、`sample-remove-scan`・`removed-tree-rest`（`select` が `removal-tool`） <!-- remover:line --> |
-| コードと構成 | `secret-scan`、`go-lint`、`go-test`、`terraform-gates`、`checkov`、`kics`、`semgrep`、`trivy-config` |
+| 検査の設定と定義 | `repo-lint`（部分は `actions-lint`・`check-decl-lint`・`docker-lint`・`egress-check`・`pin-actions-check`・`pin-images-check`・`pin-runners-check`・`repo-settings-check`・`md-lint`・`doc-refs-lint`・`hygiene`・`tidy-check`）、`commitlint`、`zizmor` |
+| 宣言と実体のずれ | `cooldown`、`aws-cli-signature`、`versions-check` |
+| サンプルの除去 | `sample-remove-check`、`removed-tree-verify`（`select` が `removal`）、`sample-remove-scan`・`removed-tree-rest`（`select` が `removal-tool`） <!-- remover:line --> |
+| コードと構成 | `secret-scan`、`go-lint`、`go-test`、`terraform-gates`、`iac-scan`、`trivy-config` |
 | plan（ADR-0603 決定12-14 の例外） | `terraform-plan-admin` |
 | 合否に数えない（`required` が `false`） | `govulncheck`、`trivy-fs`、`trivy-secret`、`trivy-release-gate` |
 | 合否に数えない（GitHub Code Security が要る） | `dependency-review` <!-- github-code-security:line --> |
@@ -217,18 +226,19 @@ Pull Request の gate と線の検証が待つ検査と、その path の対応�
 | `name` | 検査の名前。小文字・数字・ハイフンで、重複できません。検査を呼ぶ workflow（手動の検証と、まとめる workflow）は、それを job `call-<name>` で呼びます |
 | `workflow` | 検査の workflow の `.github/workflows/` の下のファイル名（`.yaml`）。手動の検証か、まとめる workflow が呼ぶなら、`workflow_call` で起動できなければなりません |
 | `paths` | 変更したファイル（base と head の merge-base から head まで。rename は削除と追加に分ける）のどれかが当たれば走る path の一覧。空の配列は常に走ります。`/` で区切った segment の列で、segment は `path.Match` の形か segment 全体の `**`（0個以上の segment）だけを受けます。否定・波括弧・先頭と末尾の `/` は受けません |
-| `scope` | `tree`（木だけで決まる検査）、`change`（変更の範囲で決まる検査）、`pr`（デプロイブランチの先頭のような変更の外の状態で結果が変わり、Pull Request でだけ走らせる検査。ADR-0603 決定50・51）のどれか。線の検証は `tree` で `required` が `true` の検査だけを待ちます |
+| `scope` | `tree`（木だけで決まる検査）、`change`（変更の範囲で決まる検査）、`pr`（デプロイブランチの先頭のような変更の外の状態で結果が変わり、Pull Request でだけ走らせる検査。ADR-0603 決定50・51）のどれか。線の検証は `tree` で `required` が `true` の検査のうち、`select` を持たないものだけを待ちます |
 | `required` | `true` なら gate の合否に数えます。`false` の検査も走らせて判定の表に載せますが、合否に数えません。省略できません |
 | `plan_env` | plan の検査が plan する env。持つ検査は、base がその env のデプロイブランチの `from` の線である Pull Request でだけ走り、線の検証では走りません |
-| `contexts` | `plan_env` を持つ検査だけが1つ以上持ちます。その env のデプロイブランチの ruleset（`rulesets/<branch>.json`）が直接 required とする context で、`deploy-gate-<env>.yaml` の同名の判定の job が報告します |
+| `contexts` | `plan_env` を持つ検査だけが、ちょうど `plan-<env>-identity` と `plan-<env>-workload` を持ちます。その env のデプロイブランチの ruleset（`rulesets/<branch>.json`）はこの名前の context を直接 required とし、`deploy-gate-<env>.yaml` の同名の判定の job が報告します |
 | `bases` | その検査が走る Pull Request の base の役割（`line`・`deploy`）。省略すると両方で走ります |
-| `select` | `removal` と `removal-tool` を受けます。持つ検査は、`paths` ではなく、変更がサンプルの取り除きに関わるか（`removal`）、取り除きの機構を変えるか（`removal-tool`）で走ります（ADR-0603 決定17）。`paths` を空にし、`parts` と `plan_env` を持たず、`scope` が `tree` で `required` が `true` の検査に限ります。判定の入力は [`removal-scope.json`](#removal-scopejson) です <!-- remover:line --> |
+| `select` | `removal` と `removal-tool` を受けます。持つ検査は、`paths` ではなく、サンプルの取り除きに関わる変更をしたファイルが、取り除いた後の木で走らせる検査のどれかを起動するファイルでもあるか、取り除きの機構を変えるか（`removal`）、取り除きの機構を変えるかだけ（`removal-tool`）で走ります（ADR-0603 決定17）。`paths` を空にし、`parts` と `plan_env` を持たず、`scope` が `tree` で `required` が `true` の検査に限ります。線への push では走らず、昇格の前に取り除きの検証が走らせます（決定37）。判定の入力は [`removal-scope.json`](#removal-scopejson) です <!-- remover:line --> |
 | `removable` | その検査を宣言から外してよい理由。空でない1行。省略すると、その検査を外す Pull Request は gate が失敗にします。gate は base の commit の宣言の印を読むので、印を足すことと検査を外すことは別の Pull Request になります（ADR-0603 決定18） |
 | `successor` | この検査を外した後に、同じ検査を走らせる検査の名前。`removable` と一緒にだけ置き、`parts` か `plan_env` を持つ検査には置けません。この検査を外す Pull Request は、merge の結果の宣言に名指した検査が在り、`required`・`scope`・`select`・`bases`・`paths` が元と同じかそれより広い条件で走る（字面で比べ、この検査の workflow の path は、名指した検査の workflow の path に読み替える）ときだけ gate を通ります。名指した検査が `parts` を持つなら、この検査と同じ名前の部分が要り、その部分の `paths` を比べます。名指した検査も `plan_env` を持てません。名指した検査は、その Pull Request まで無くてかまいません。その workflow が同じ道具を走らせるかは gate は確かめません |
 | `parts` | 1つの job の中で、自分の入力が変わったときだけ走る step の組（部分）の一覧。各部分は `name`（検査の名前とも他の部分の名前とも重ならない）と `paths`（意味は検査の `paths` と同じ）を持ちます。持つ検査の `paths` は部分の `paths` の和にします（どれかの部分が空なら空）。`plan_env` を持つ検査は持てません。選び方は [`.github/workflows/README.md`](../workflows/README.md) の「Pull Request の gate」 |
 
 - 未知のキー、欠けたキー、名前の重複、形の誤った値、解釈できない path は、どの読み手でも誤りです。読み飛ばすと、その検査が「走るべきでない」と判定されて gate が黙って範囲を縮めます。検査が0件の宣言は、`ci-gate` と `required-check-lint` では合格と区別して終了コード 2 で落ちます。
-- `paths` が検査の実際の入力を覆っていることは、どの検査も見ません（ADR-0603 の保証しないこと）。ただし `terraform-gates` の `scripts/lib` の部分は、`make check-paths-apply` が道具の import から導いて書き、`make check-paths-lint` が一致を確かめます。覆っていなければ gate は Pull Request でその検査を省き、`scope` が `tree` なら線の検証が線への push で走らせます。
+- 新しいキーか値を足すときは、Pull Request を2つに分ける。先に、読む側（`scripts/lib/checksdecl` と、それを使う道具・テスト・説明）だけを線へ入れる。その後の Pull Request で、`checks.json` にその形を書く。`make ci-verdict` は宛先の先端の道具で宣言を読み、知らない形を拒むので、1つにまとめた Pull Request は確かめられず、merge できない。 <!-- sample:line -->
+- `paths` が検査の実際の入力を覆っていることは、どの検査も見ません（ADR-0603 の保証しないこと）。ただし `terraform-gates`・`iac-scan` と `plan_env` を持つ検査は、導く部分を `make check-paths-apply` が書き、残りを `make check-paths-lint` と `make job-tools-lint` が、[`scripts/README.md`](../../scripts/README.md) のそれぞれの行に書いた限界の中で確かめます。覆っていなければ gate は Pull Request でその検査を省き、`scope` が `tree` で `select` を持たなければ、線の検証が線への push で走らせます。
 
 <!-- remover:begin -->
 ## removal-scope.json
@@ -253,7 +263,7 @@ gate は、変更したファイルが次のどれかに当たれば、変更が
 - 足した行が、`terms` のどれかを大文字小文字とハイフン・アンダースコアの違いを問わずに含む
 
 印を解釈できないファイルと、行の差分を取れないファイルの変更は、関わるものとします。差分を読めないときは gate が失敗します。
-選ばれずに省いた検査は、線の検証が線への push で走らせます。
+選ばれずに省いた検査は、昇格の前に取り除きの検証が走らせます。
 
 <!-- remover:end -->
 ## release-checks.json
@@ -262,20 +272,21 @@ gate は、変更したファイルが次のどれかに当たれば、変更が
 
 | キー | 意味 |
 | --- | --- |
-| `common_checks` | すべての対象の usecase に当たる検査（`checks.json` の `name`）。結果はリポジトリ全体の1つの単位で、usecase ごとの結果ではありません。線の検証が走らせる検査（`scope` が `tree` で `required`、`plan_env` を持たない）だけを置けます。空にできません |
-| `other_checks` | 線の検証が走らせる検査のうち、usecase の Terraform を検査しないものと、その理由 |
+| `common_checks` | すべての対象の usecase に当たる検査（`checks.json` の `name`）。結果はリポジトリ全体の1つの単位で、usecase ごとの結果ではありません。木だけで決まる必須の検査（`scope` が `tree` で `required`、`plan_env` を持たない）だけを置けます。空にできません |
+| `other_checks` | 木だけで決まる必須の検査のうち、usecase の Terraform を検査しないものと、その理由 |
 | `common_packages` | usecase を問わず、入力に在る resource の全体に掛かる Policy の package。結果は入力ごとの1つの単位で、特定の usecase の plan が検査された証跡としては読みません。どの入力（reference・env の mock・CI の plan）に掛かるかは、package ごとに [`conftest/plan/README.md`](../../conftest/plan/README.md) が持ちます |
-| `usecases` | 対象の usecase（`usecases/` の下のディレクトリの名前）ごとに、その usecase の構成物を宣言の address か型で見る Policy の package（`packages`、空にできない） |
+| `usecases` | 対象の usecase（`usecases/` の下のディレクトリの名前）ごとに、すべての env が在るときに root がそれを呼ぶ env（`envs`、空にできない）と、その usecase の構成物を宣言の address か型で見る Policy の package（`packages`、空にできない） |
 | `excluded_usecases` | 対象外の usecase と、その理由 |
 | `excluded_packages` | 対象外の package と、その理由 |
 
 - 未知のキー、欠けたキー（空なら `[]` か `{}` と書く）、同じ object の中の重なるキー、空の名前と理由、重複、1つの名前を2つの側に置くことは、読み手で誤りです。
 - `make release-checks-lint`（`make actions-lint` が呼ぶ）は、次を落とします。
-  - `usecases/` の下のディレクトリ、線の検証が走らせる検査、`conftest/plan` の規則を持つ package のうち、どちらの側にも無いもの
+  - `usecases/` の下のディレクトリ、木だけで決まる必須の検査、`conftest/plan` の規則を持つ package のうち、どちらの側にも無いもの
   - 宣言に在るのに木に無いもの
-  - env の root から module の source に名指されない対象の usecase
+  - `envs` の env のうち、root がその usecase を module の source に名指さないもの。まだ root の無い env（`pending_envs`）と、`required_callers` の `except` の env は除く（どちらも [`conftest/hcl/root`](../../conftest/hcl/root/README.md)）。`envs` のすべての env に root が在るのに、どれもその usecase を呼ばないときは、`except` は効かない
+  - 対象の usecase を root が module の source に名指すのに、その `envs` に無い env
   - 走査が何も見なかったとき（`usecases/` の下にディレクトリが無い、env に usecase の呼び出しが無い）は、違反と区別して終了コード 2 で落ちます。
-- plan の検査（`plan_env` を持つ検査）は、線の検証で走らないので置けません。
+- plan の検査（`plan_env` を持つ検査）は、木だけでは決まらないので置けません。
 
 ## private-vulnerability-reporting.json
 

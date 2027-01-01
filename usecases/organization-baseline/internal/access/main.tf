@@ -48,7 +48,7 @@ locals {
       Resource  = flatten([for b in var.bootstrap_bucket_arns : [b, "${b}/*"]])
     },
     { Sid = "DenyStateKeyChange", Effect = "Deny", NotAction = ["kms:Describe*", "kms:Get*", "kms:List*"], Resource = var.state_key_arn },
-    { Sid = "DenyOutputKeyChange", Effect = "Deny", NotAction = ["kms:Describe*", "kms:Get*", "kms:List*"], Resource = var.output_key_arn },
+    { Sid = "DenyOutputKeyChange", Effect = "Deny", NotAction = ["kms:Describe*", "kms:Get*", "kms:List*"], Resource = var.output_key_arn }, # sample:line
     # 管理アカウントには SCP が効かないので、メンバーの SCP と同じ形で拒む（repository-wide/ADR-0209）。
     # NotAction は AWS の例の SCP（aws-samples/service-control-policy-examples の Region-controls）の一覧と chatbot:*（organization-baseline/ADR-0101 決定12）。
     {

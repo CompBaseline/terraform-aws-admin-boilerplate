@@ -18,6 +18,9 @@ const (
 	// gateJob は、この道具の gate を走らせる required の job。
 	gateJob          = "deploy-source-check-admin"
 	recoveryWorkflow = "admin-recovery-approve.yaml"
+	// gateEvent と recoveryEvent は、gate の run と承認の run を探すときに問う起動のイベント。
+	gateEvent     = "pull_request"
+	recoveryEvent = "workflow_dispatch"
 	// artifactPrefix は、gate の run が上げる、判定の組の artifact の名前の頭。後ろに run の attempt を付ける。
 	artifactPrefix = "promotion-lock-"
 	// artifactNameExpr は、gate の workflow が artifact を上げるときの名前の式。check の readArtifact は、その式が
@@ -143,7 +146,7 @@ func soleOpen(a api, branch string, pr int, head string) error {
 // recoveryApproved は、base・run・attempt・Pull Request・head が一致する成功した承認の run を、所有者がちょうど1件起動した
 // ときだけ真を返します。
 func recoveryApproved(a api, owner string, failed applyAttempt, base string, pr int, head string) (bool, error) {
-	rs, err := ghactions.Runs(a, recoveryWorkflow, url.Values{"event": {"workflow_dispatch"}, "status": {"success"}})
+	rs, err := ghactions.Runs(a, recoveryWorkflow, url.Values{"event": {recoveryEvent}, "status": {"success"}})
 	if err != nil {
 		return false, err
 	}
@@ -177,7 +180,7 @@ func ownerApproval(r ghactions.Run, owner string, failed applyAttempt, base stri
 	if r.Event == "" || r.Conclusion == "" {
 		return false, xerrors.Wrapf(errAPI, "回復の承認の run %d の event か結論を読めません", r.ID)
 	}
-	if r.Event != "workflow_dispatch" || r.Status != "completed" || r.Conclusion != "success" {
+	if r.Event != recoveryEvent || r.Status != "completed" || r.Conclusion != "success" {
 		return false, nil
 	}
 	if r.Actor == nil || r.Actor.Login == "" {

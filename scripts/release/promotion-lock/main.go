@@ -12,8 +12,8 @@
 //
 //	promotion-lock contract
 //	    リリース線への Pull Request の互換の検査が、デプロイブランチの先頭のコードで走らせる。受付が GitHub で探す workflow・
-//	    job・artifact・run-name の形と、gate が GITHUB_OUTPUT へ書く鍵を、`promotion-lock: contract <種類> <workflow> <値>` の
-//	    行で出す。種類は job（job の名前）・artifact-file（artifact の中のファイル）・artifact-name（upload の name の式）・
+//	    job・起動のイベント・artifact・run-name の形と、gate が GITHUB_OUTPUT へ書く鍵を、`promotion-lock: contract <種類> <workflow> <値>` の
+//	    行で出す。種類は job（job の名前）・event（run を問う起動のイベント）・artifact-file（artifact の中のファイル）・artifact-name（upload の name の式）・
 //	    run-name（承認の workflow の run-name の式）・output（鍵）。値は行の残り全体で、空白を含みうる。GitHub にも宣言にも
 //	    触れない。入力: 無し
 //
@@ -231,25 +231,33 @@ func runMergeCheck(a api, args []string, branch, owner string, now func() time.T
 	return nil
 }
 
-// runContract は、受付が GitHub で探す workflow・job・artifact・run-name の形と、gate が GITHUB_OUTPUT へ書く鍵を、
+// runContract は、受付が GitHub で探す workflow・job・起動のイベント・artifact・run-name の形と、gate が GITHUB_OUTPUT へ書く鍵を、
 // `promotion-lock: contract <種類> ...` の行で出します。GitHub にも木にも触れない。
 func runContract(args []string, out io.Writer) error {
 	if len(args) != 0 {
 		return xerrors.Wrapf(errUsage, "contract は引数を取りません: %v", args)
 	}
 	for _, line := range contractLines() {
-		fmt.Fprintf(out, "promotion-lock: contract %s\n", line)
+		if _, err := fmt.Fprintf(out, "promotion-lock: contract %s\n", line); err != nil {
+			return xerrors.Wrap(errWrite, err.Error())
+		}
 	}
 	return nil
 }
 
+// eventLine は、起動のイベントの契約の行の種類。
+const eventLine = "event "
+
 // contractLines は、runContract が出す行の本体。output の鍵は outputLines から取り、gate が書く鍵と別に持たない。
 func contractLines() []string {
-	lines := make([]string, 0, len(applyJobs)+4)
+	lines := make([]string, 0, len(applyJobs)+7)
 	for _, j := range applyJobs {
 		lines = append(lines, "job "+applyWorkflow+" "+j)
 	}
 	lines = append(lines, "job "+gateWorkflow+" "+gateJob,
+		eventLine+applyWorkflow+" "+ghactions.ApplyEvent,
+		eventLine+gateWorkflow+" "+gateEvent,
+		eventLine+recoveryWorkflow+" "+recoveryEvent,
 		"artifact-file "+gateWorkflow+" "+lockFile,
 		"artifact-name "+gateWorkflow+" "+artifactNameExpr,
 		"run-name "+recoveryWorkflow+" "+recoveryRunName)

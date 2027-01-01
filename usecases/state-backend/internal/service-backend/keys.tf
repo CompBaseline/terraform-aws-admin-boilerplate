@@ -148,6 +148,7 @@ resource "aws_kms_alias" "state" {
   name          = local.alias_names.state
   target_key_id = aws_kms_key.state.key_id
 }
+# sample:begin
 
 # 出力の Bucket は state の鍵で暗号化する。使わない出力の鍵と alias を、消さずに state から外す。削除の予約は所有者が break-glass の
 # role で行う（state-backend/ADR-0002 決定7 はどの CI の role にも kms:ScheduleKeyDeletion を許さない）。
@@ -166,3 +167,4 @@ removed {
     destroy = false
   }
 }
+# sample:end

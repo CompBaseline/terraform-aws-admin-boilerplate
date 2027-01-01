@@ -8,6 +8,9 @@ import (
 	"scripts/lib/xerrors"
 )
 
+// ApplyEvent は、apply の run を探すときに問う起動のイベント。
+const ApplyEvent = "push"
+
 var (
 	// ErrNoApply は、sha への push の apply の run が無いこと（まだ起動していないか、push されていない）。
 	ErrNoApply = xerrors.New("apply の run がありません")
@@ -64,7 +67,7 @@ func LatestApply(a API, workflow, branch, sha string, jobs []string) (Apply, err
 
 // latestRun は、workflow の、branch の sha への push で起動した唯一の run を返します。誤りは [LatestApply] と同じ。
 func latestRun(a API, workflow, branch, sha string) (Run, error) {
-	rs, err := Runs(a, workflow, url.Values{"event": {"push"}, "branch": {branch}, "head_sha": {sha}})
+	rs, err := Runs(a, workflow, url.Values{"event": {ApplyEvent}, "branch": {branch}, "head_sha": {sha}})
 	if err != nil {
 		return Run{}, err
 	}
@@ -75,7 +78,7 @@ func latestRun(a API, workflow, branch, sha string) (Run, error) {
 		return Run{}, xerrors.Wrapf(ErrManyApplies, "%s の %s の push の %s が %d 件", branch, sha, workflow, len(rs))
 	}
 	r := rs[0]
-	if r.HeadSHA != sha || r.Event != "push" || r.HeadBranch != branch {
+	if r.HeadSHA != sha || r.Event != ApplyEvent || r.HeadBranch != branch {
 		return Run{}, xerrors.Wrapf(ErrAPI, "apply の run %d の記録が問いと合いません", r.ID)
 	}
 	return r, nil

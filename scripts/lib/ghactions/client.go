@@ -25,6 +25,8 @@ var (
 	// ErrAPI は、GitHub の REST を読めないか、応答が問いと合わないこと。
 	ErrAPI   = xerrors.New("GitHub の REST を読めません")
 	nextLink = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
+	// nextRel は、nextLink で読めない書き方も含めて、次の頁の指定が在ること。
+	nextRel = regexp.MustCompile(`(?i);\s*rel\s*=\s*["']?(?:[^"',;]*\s)?next(?:["'\s,;]|$)`)
 )
 
 // urlErrFormat は、読めなかった URL と誤りを ErrAPI に添える書式。
@@ -45,7 +47,7 @@ type HTTPGetter struct {
 	MaxBody  int64
 }
 
-// Get は、u を1回読み、本体と次の頁の URL を返します。200 でなければ [ErrAPI]。
+// Get は、u を1回読み、本体と次の頁の URL を返します。200 でないか、次の頁の指定が読めないか2つ以上在れば [ErrAPI]。
 func (h HTTPGetter) Get(u string) ([]byte, string, error) {
 	ctx, cancel := context.WithDeadline(context.Background(), h.Deadline)
 	defer cancel()
@@ -75,7 +77,12 @@ func (h HTTPGetter) Get(u string) ([]byte, string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", xerrors.Wrapf(ErrAPI, "%s: HTTP %d", u, resp.StatusCode)
 	}
-	return body, parseNext(resp.Header.Get("Link")), nil
+	link := strings.Join(resp.Header.Values("Link"), ", ")
+	next := parseNext(link)
+	if n := len(nextRel.FindAllString(link, -1)); n > 1 || (n == 1 && next == "") {
+		return nil, "", xerrors.Wrapf(ErrAPI, "%s: 次の頁の指定を読めません: %q", u, link)
+	}
+	return body, next, nil
 }
 
 func parseNext(link string) string {

@@ -1,0 +1,7 @@
+# 管理から外す（removed の forget）にも、state に記録した元の provider の設定が要る。forget はメンバーの API を呼ばないので、メンバーの role を
+# 引き受けない。
+# tflint-ignore: terraform_unused_declarations # forget に要り、resource が使わない。手放した後の片付け（member-bootstrap.md の、立ち上げを閉じる節）で消す
+provider "aws" {
+  alias  = "{e}"
+  region = {r}
+}

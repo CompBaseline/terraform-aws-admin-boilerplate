@@ -100,7 +100,7 @@ func Test_removedFindings(t *testing.T) {
 	t.Run("正常系", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("除外の外の線の検証の検査をちょうど呼び、呼ばれる側が取り除きを当てれば通す", func(t *testing.T) {
+		t.Run("除外の外の木だけで決まる必須の検査をちょうど呼び、呼ばれる側が取り除きを当てれば通す", func(t *testing.T) {
 			t.Parallel()
 			in, byName := removedInput(t, removedDecl(), files)
 			assert.Empty(t, removedFindings(in, byName, map[string]bool{}))
@@ -133,14 +133,14 @@ func Test_removedFindings(t *testing.T) {
 			assert.Contains(t, messages(removedFindings(in, byName, map[string]bool{})), "の job `select` の checkout の直後に")
 		})
 
-		t.Run("除外の名前が線の検証の検査に無ければ落とす", func(t *testing.T) {
+		t.Run("除外の名前が木だけで決まる必須の検査に無ければ落とす", func(t *testing.T) {
 			t.Parallel()
 			decl := removedDecl()
-			decl.Checks = slices.DeleteFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == "kics" })
+			decl.Checks = slices.DeleteFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == "iac-scan" })
 			in, byName := removedInput(t, decl, files)
 			got := removedFindings(in, byName, map[string]bool{})
 			require.Len(t, got, 1)
-			assert.Contains(t, got[0].Message, "kics")
+			assert.Contains(t, got[0].Message, "iac-scan")
 			assert.Contains(t, got[0].Message, removedtree.ErrStaleExclusion.Error())
 		})
 

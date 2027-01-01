@@ -27,6 +27,9 @@
   （`make setup-service-handoff-set`・`make setup-service-handoff-check`）は在るが、値を置く受け側の environment が無いので、どの env でも
   実行していない。受け側の認証の後の照合（決定9）はサービス基盤のリポジトリの立ち上げが、共有の排他と実環境の拒否の確かめは両方の
   リポジトリを使う dev の受け入れが確かめる
+- 新しい組織の立ち上げ（[0603](docs/adr/0603-branch-protection-and-required-checks.md) 決定35・41・49、[0604](docs/adr/0604-state-split-by-apply-role.md) 決定14）——
+  各段の変更を作る入口、できた木の検査、手順書は在る。CI は、自分で作る木に入口と検査を走らせ、手で起動した run は、すべての段を続けて通す。立ち上げている env が無いので、
+  GitHub か AWS の実物が要るもの（承認者、run の履歴、拒否、lock の解除）は、まだどの env でも通していない
 
 **未配線の道具について「実行した」と報告しない。** 配線され次第この節から外し、この節が空になったとき節ごと削除する。
 
@@ -209,7 +212,7 @@
 - **ブランチ名と保護対象のパターンは単一の宣言が持つ**（[0603](docs/adr/0603-branch-protection-and-required-checks.md) 決定1-3）。同じパターンを2箇所へ書かない。宣言は `.github/settings/branches.json` である。
 - **Pull Request の title と body は日本語**（[0701](docs/adr/0701-documentation-ownership-and-language.md) 決定9）。body には *手を止めてよい場所* の「それ以外」で下した決定を書く。
 - **デプロイブランチへの merge の可否は、実環境への適用の可否と同義である。リリース線へ merge した commit も、昇格でそのまま適用される**（[0601](docs/adr/0601-change-delivery-path.md) 決定10）。検証が失敗している Pull Request を merge しない。
-- **線へ merge する前に、`make ci-verdict PR=<番号>` で確かめる。** 終了コードが 0 のときだけ、表示された head を指定して merge する。0 でないとき、読めないときは merge しない。auto-merge を使わない（ADR-0603 決定18）。 <!-- sample:line -->
+- **線へ merge する前に、`make ci-verdict PR=<番号>` で確かめる。** 終了コードが 0 のときだけ、表示された head を指定して merge する。0 でないとき、読めないときは merge しない。auto-merge を使わない（ADR-0603 決定18）。このリポジトリの `ci-gate` は結果を読まずに成功するので、緑でも根拠にしない。所有者の決定による、このリポジトリだけの例外である —— 確認のコマンドは人も打てるので、制約3 の「エージェント無しで通る」は変わらない。トリップワイヤ3（安全側の設定を弱める）に当たる変更であり、この1つの外へ広げない。 <!-- sample:line -->
 
 ## 言語
 

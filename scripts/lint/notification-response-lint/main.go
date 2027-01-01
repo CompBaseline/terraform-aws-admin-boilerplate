@@ -792,11 +792,23 @@ func (m *module) referred(t hcl.Traversal) hclsyntax.Expression {
 	if len(t) != 2 {
 		return nil
 	}
-	name := t[1].(hcl.TraverseAttr).Name
-	if t.RootName() == "local" {
+	root := t.RootName()
+	var name string
+	switch step := t[1].(type) {
+	case hcl.TraverseAttr:
+		name = step.Name
+	case hcl.TraverseIndex:
+		if root != "local" || step.Key.Type() != cty.String || !step.Key.IsKnown() || step.Key.IsNull() {
+			return nil
+		}
+		name = step.Key.AsString()
+	default:
+		return nil
+	}
+	if root == "local" {
 		return m.locals[name]
 	}
-	if b := m.resources[t.RootName()+"."+name]; b != nil && b.Body.Attributes["for_each"] != nil {
+	if b := m.resources[root+"."+name]; b != nil && b.Body.Attributes["for_each"] != nil {
 		return b.Body.Attributes["for_each"].Expr
 	}
 

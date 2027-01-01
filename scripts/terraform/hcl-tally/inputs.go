@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -22,7 +21,7 @@ const causeFormat = "%s: %v"
 
 var (
 	// blockLine は、トップレベルの block の行頭です。terraform fmt の木では、トップレベルの block は行頭に在り、
-	// 入れ子は字下げされます。ヒアドキュメントやブロックコメントの中の行頭の一致は数え過ぎになり、検査の入力の規則で
+	// 入れ子は字下げされます。ヒアドキュメントの中の行頭の一致は数え過ぎになり、検査の入力の規則で
 	// 落ちます（通す向きには壊れない）。
 	blockLine = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*([ \t]+("[^"]*"|[A-Za-z_][A-Za-z0-9_-]*))*[ \t]*\{`)
 	// moduleLine は、module block の行頭です。ラベルは引用符で囲むか識別子で書けます。
@@ -187,23 +186,16 @@ func listFiles(base string, roots []string) ([]string, error) {
 	return slices.Compact(files), nil
 }
 
-// countLines は、p の行のうち re に当たるものの数を返します。
 func countLines(p string, re *regexp.Regexp) (int, error) {
-	f, err := os.Open(filepath.Clean(p))
+	src, err := os.ReadFile(filepath.Clean(p))
 	if err != nil {
 		return 0, xerrors.Wrapf(errWalk, causeFormat, p, err)
 	}
-	defer func() { _ = f.Close() }()
 	n := 0
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for sc.Scan() {
-		if re.MatchString(sc.Text()) {
+	for line := range strings.SplitSeq(stripComments(string(src)), "\n") {
+		if re.MatchString(line) {
 			n++
 		}
-	}
-	if err := sc.Err(); err != nil {
-		return 0, xerrors.Wrapf(errWalk, causeFormat, p, err)
 	}
 
 	return n, nil

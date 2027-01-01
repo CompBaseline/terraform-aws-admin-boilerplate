@@ -16,7 +16,7 @@
 | そのアカウントの profile を持つ人 | 配線の前の確認と、parameter を置くこと |
 | リポジトリの管理者 | root が account-baseline を呼ぶ Pull Request と、apply の後の plan の確認 |
 
-各アカウント（admin・security・log-archive・dev・stg・prd）のそれぞれで、そのアカウントの profile で行う。メンバーアカウントへの割当は書き込みの権限を持たないので、メンバーでの 3.2 は、そのアカウントの break-glass の role の profile で行い、使ったことを記録する（[`member-bootstrap.md`](member-bootstrap.md) の 3.5）。この手順書の make の入口は、region を `ENV` の workload root（`env/<ENV>`）の provider の region から読み、その root が無い env では動かない。3.6 の既定の VPC の2つの入口だけは、identity root（`env/<ENV>/identity`）から読む。
+各アカウント（admin・security・log-archive・dev・stg・prd）のそれぞれで、そのアカウントの profile で行う。メンバーアカウントへの割当は書き込みの権限を持たないので、メンバーでの 3.2 は、そのアカウントの break-glass の role の profile で行い、使ったことを記録する（[`member-bootstrap.md`](member-bootstrap.md) の 3.3）。この手順書の make の入口は、region を `ENV` の workload root（`env/<ENV>`）の provider の region から読み、その root が無い env では動かない。3.6 の既定の VPC の2つの入口だけは、identity root（`env/<ENV>/identity`）から読む。
 
 そのアカウントの identity root が、workload root より先に apply されていること。CI の plan と apply の role が parameter を読む権限は、identity root の `deployment-identity` が持つ（`usecases/account-baseline/README.md` の「依存するユースケースと判断 Issue」）。
 
@@ -78,6 +78,7 @@
    - region のそれぞれで、resource を state から外し、`<region>@<region>` で import する
    - 取り込んだ state の id と region がその region で、mode が宣言のとおりで、taint が外れたことを確かめる
    - taint が無ければ、何も変えずに成功する
+   - security で組織の trail も taint されていれば、その起動は trail の taint だけを外して終わる（[`usecases/security-tooling/README.md`](../../usecases/security-tooling/README.md) の失敗の表）。VPC Block Public Access の取り込み直しは、もう一度起動する
 3. CI の apply を走らせ直す前に、workload root の plan で、取り込み直した resource の replace が消え、残りの変更が、止まった apply が作るはずだった resource の作成だけであることを確かめる。drift の run（`gh workflow run terraform-drift.yaml`）の `drift-<env>-workload` の job summary で見る。続けてよいのは、手順2 のすべての run（途中で落ちた run を含む）のログが `<region>: taint されています` と名指した region の、どの VPC Block Public Access にも作成（`create`）と置換の行が無く、ほかの変更が、止まった apply が作るはずだった resource の作成だけのときに限る。名指した region の作成か置換が残っていれば、apply を走らせ直さずに止める（下の「途中で落ちたとき」）
    - drift の run では、job の成否ではなく job summary の中身で読む。変わる resource の一覧は、plan の変更の行と、state と読み直した実態の差の行を、分けずに並べる。plan の側の件数は plan の要約の行が持つ
    - 初めての apply の直後は、作成したときの state と読み直した実態の差（属性の名前が付いた `update` の行。`tags` や `recording_group` など）で判定が drift になり、job が赤になることがある。同じ resource に plan の変更の行が無ければ、この差は宣言との差ではなく、手順4 の apply が state を書き直すと消える
@@ -87,7 +88,7 @@
 
 ### 3.6 既定の VPC を一度だけ消す
 
-各アカウントの、既定で有効な全リージョン（`usecases/account-baseline` の module `regional_controls` の `regions` が引く集合）の既定の VPC を、依存の無いものだけ一度だけ消す（[account-baseline/ADR-0105](../../usecases/account-baseline/docs/adr/0105-no-default-vpc.md) 決定2、[ADR-0601](../adr/0601-change-delivery-path.md) 決定11 の例外）。所有者が行う。メンバーアカウントでは、立ち上げの間（[`member-bootstrap.md`](member-bootstrap.md) の 3.3 の6）に、そのアカウントの break-glass の role の profile で行い、使った日と目的を Pull Request に書く。使うリージョンの外への要求を SCP が拒み、例外になる人の主体は、立ち上げの中のアカウントの break-glass の role だけである（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定9）。
+各アカウントの、既定で有効な全リージョン（`usecases/account-baseline` の module `regional_controls` の `regions` が引く集合）の既定の VPC を、依存の無いものだけ一度だけ消す（[account-baseline/ADR-0105](../../usecases/account-baseline/docs/adr/0105-no-default-vpc.md) 決定2、[ADR-0601](../adr/0601-change-delivery-path.md) 決定11 の例外）。所有者が行う。メンバーアカウントでは、立ち上げの間（[`member-bootstrap.md`](member-bootstrap.md) の 3.3）に、そのアカウントの break-glass の role の profile で行い、使った日と目的を Pull Request に書く。使うリージョンの外への要求を SCP が拒み、例外になる人の主体は、立ち上げの中のアカウントの break-glass の role だけである（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定9）。
 管理アカウントでは、EC2 に書ける profile で行う。
 
 1. 確かめだけを打ち、リージョンごとに「無い」「消す」「書かない（依存の数）」「読めない」を見る。この入口は書かない
@@ -97,7 +98,7 @@
    ```
 
    - 依存として数えるのは、ENI・instance・VPC endpoint・NAT gateway・peering（要求側と受け側）・既定でない subnet・既定でない security group・既定でない network ACL・VPN gateway の接続・Transit Gateway の接続・egress-only IGW・flow log・main でない経路表（関連付けの無いものを含む）・2つ目からの IGW と、main の経路表の local と既定の経路（IGW へ）のほかの経路である。どれかが在るリージョンは「書かない」
-   - 入口は、region を、そのアカウントの identity root（`env/<env>/identity`。管理アカウントは `env/admin/identity`）の provider から読む。workload root は立ち上げを閉じた後に足すので、立ち上げの間は無い
+   - 入口は、region を、そのアカウントの identity root（`env/<env>/identity`。管理アカウントは `env/admin/identity`）の provider から読む
    - 資格情報のアカウントが、管理アカウントが共有するアカウントの ID の一覧（parameter `/<project>/organization-baseline/account-ids`）の `ENV` の ID（admin は管理アカウント）でなければ、EC2 を読まずに止まる。profile は、その parameter を `ssm:GetParameter` で読めること。一覧で2つの env が同じアカウントに解けるときも止まる
    - 「書かない」か「読めない」リージョンが在れば NG で終わる。どちらも消さない
    - 既定の subnet を暗黙に使う起動設定（launch template ほか）は、この数には現れない。使っていないことを、利用者に確かめる

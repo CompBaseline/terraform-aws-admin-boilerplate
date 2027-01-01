@@ -17,6 +17,12 @@ decl_keys := {"root", "retention_days", "sets"}
 
 set_keys := {"bucket_policy", "object_lock", "key_policy", "roles"}
 
+# 記録の Bucket をまだ置いていない間だけ、宣言が持つ印。
+unplaced_key := "unplaced"
+
+# 記録の usecase の module。宣言から導くと、address の書き誤りが「まだ置いていない」に見える。
+ledger_module := ["ops_ledger"]
+
 address_keys := ["bucket_policy", "object_lock", "key_policy"]
 
 # 組ごとの Bucket の名前の中ほどと、role の種類。手元の経路の break-glass の role は、CI の apply の role と同じ書き手の形を持ち、
@@ -32,7 +38,7 @@ reader_kinds := {"apply", "break_glass", "verify"}
 well_formed_set(k, s) if {
 	is_object(s)
 	object.keys(s) == set_keys
-	every x in address_keys { is_string(s[x]) }
+	every x in address_keys { lib.under_module(s[x], ledger_module) }
 	is_object(s.roles)
 	count(s.roles) > 0
 	every e, r in s.roles {
@@ -50,10 +56,26 @@ all_roles := [a | some s in decl.sets; some r in s.roles; some a in r]
 
 all_addresses := [s[x] | some s in decl.sets; some x in address_keys]
 
+# 記録の Bucket を呼ぶ root。宣言から選べると、置いていない env の root を指して照合を外せる。
+ledger_root := "env-log-archive"
+
+marked if decl[unplaced_key] == true
+
+well_formed_keys if object.keys(decl) == decl_keys
+
+well_formed_keys if {
+	object.keys(decl) == decl_keys | {unplaced_key}
+	marked
+}
+
+wired if lib.unplaced_root(ledger_root)
+
+wired if "plan.env_ops_ledger" in object.get(object.get(env_roots, ledger_root, {}), "namespaces", [])
+
 well_formed_decl if {
 	is_object(decl)
-	object.keys(decl) == decl_keys
-	is_string(decl.root)
+	well_formed_keys
+	decl.root == ledger_root
 	is_number(decl.retention_days)
 	decl.retention_days >= 1
 	is_object(decl.sets)
@@ -62,19 +84,29 @@ well_formed_decl if {
 	count({a | some a in all_roles}) == count(all_roles)
 	count({a | some a in all_addresses}) == count(all_addresses)
 	is_object(env_roots)
-	"plan.env_ops_ledger" in object.get(object.get(env_roots, decl.root, {}), "namespaces", [])
+	wired
 	is_string(want_version)
 }
 
 deny contains msg if {
 	not well_formed_decl
-	msg := "[PLAN-OPL-00] 宣言 ops_ledger・env_mock_roots・plan_format_version の形が違います（ops_ledger は root・retention_days（1以上の数）・sets だけを持ち、sets は ci と local だけを持ち、各組は bucket_policy・object_lock・key_policy の address と roles（env から、ci は plan・apply・verify の、local は break_glass の role の完全な ARN への object）だけを持ち、6つの address と両方の組のすべての role が重ならず、root が env_mock_roots に在り plan.env_ops_ledger を掛け、plan_format_version が文字列）"
+	msg := "[PLAN-OPL-00] 宣言 ops_ledger・env_mock_roots・plan_format_version の形が違います（ops_ledger は root・retention_days（1以上の数）・sets と、記録の Bucket をまだ置いていない間の unplaced（true だけ）だけを持ち、sets は ci と local だけを持ち、各組は bucket_policy・object_lock・key_policy の address（module.ops_ledger の下）と roles（env から、ci は plan・apply・verify の、local は break_glass の role の完全な ARN への object）だけを持ち、6つの address と両方の組のすべての role が重ならず、root は env-log-archive で、その env を置いていないときのほかは env_mock_roots に在り plan.env_ops_ledger を掛け、plan_format_version が文字列）"
+}
+
+root_checked if {
+	well_formed_decl
+	not lib.unplaced_root(ledger_root)
+}
+
+checked if {
+	root_checked
+	not marked
 }
 
 files := [f | some f in input; lib.root_name(f.path) == decl.root]
 
 deny contains msg if {
-	well_formed_decl
+	root_checked
 	count(files) != 1
 	msg := sprintf("[PLAN-OPL-00] 入力に root %s の plan が %d 件です（ちょうど1件を求めます）", [decl.root, count(files)])
 }
@@ -86,17 +118,31 @@ file := files[0] if {
 }
 
 deny contains msg if {
-	well_formed_decl
+	root_checked
 	some f in files
 	not f.contents.plan_format_version == want_version
 	msg := sprintf("[PLAN-OPL-00] %s: plan_format_version が %s ではありません（入力の形が変わった可能性があります）", [f.path, want_version])
 }
 
 deny contains msg if {
-	well_formed_decl
+	root_checked
 	some f in files
-	not is_array(f.contents.resource_changes)
+	not is_array(object.get(f, ["contents", "resource_changes"], null))
 	msg := sprintf("[PLAN-OPL-00] %s: resource_changes が配列ではありません", [f.path])
+}
+
+label(rc) := rc.address if {
+	is_string(rc.address)
+	trim_space(rc.address) != ""
+} else := "address の無い変更"
+
+# address を読めない変更は、記録の usecase の下に在るものとして数える。
+deny contains msg if {
+	root_checked
+	marked
+	some rc in file.contents.resource_changes
+	not lib.outside_module(rc, ledger_module)
+	msg := sprintf("[PLAN-OPL-00] %s: 宣言 ops_ledger が unplaced なのに、記録の usecase の下に %s が在ります。記録の Bucket を置く変更で unplaced を外してください", [file.path, label(rc)])
 }
 
 changes_of(address) := [rc |
@@ -112,7 +158,7 @@ after(rc) := a if {
 } else := {}
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	file
 	some s in decl.sets
 	some x in address_keys
@@ -130,12 +176,20 @@ retention(k) := r if {
 	r := defaults[0]
 }
 
+# 保持を読めない設定では retention が未定義で、not の中に直に書くと規則が黙る。
+retention_ok(k) if {
+	compliant(retention(k))
+	every rc in changes_of(decl.sets[k].object_lock) {
+		not lib.unknown_value(object.get(rc, ["change", "after_unknown", "rule"], false))
+	}
+}
+
 deny contains msg if {
-	well_formed_decl
+	checked
 	file
 	some k, s in decl.sets
 	count(changes_of(s.object_lock)) == 1
-	not compliant(retention(k))
+	not retention_ok(k)
 	msg := sprintf("[PLAN-OPL-01] %s: %s の既定の保持が、COMPLIANCE の %d 日（years を持たない）ではありません（plan で決まらない値も含みます）", [file.path, s.object_lock, decl.retention_days])
 }
 
@@ -182,7 +236,7 @@ referenced_bucket(rc) := b if {
 }
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, s in decl.sets
 	bucket(k)
 	lock_change(k)
@@ -210,7 +264,7 @@ statements_of[k] := lib.as_array(object.get(policy_document(s.bucket_policy), "S
 statements(k) := statements_of[k]
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	file
 	some s in decl.sets
 	some x in ["bucket_policy", "key_policy"]
@@ -240,7 +294,7 @@ bucket_one[k] := b if {
 bucket(k) := bucket_one[k]
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, s in decl.sets
 	policy_document(s.bucket_policy)
 	count(buckets(k)) != 1
@@ -271,7 +325,7 @@ if_none_match_enforced(k) if {
 }
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, s in decl.sets
 	bucket(k)
 	not if_none_match_enforced(k)
@@ -296,7 +350,7 @@ non_writer_denied(k) if {
 }
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, s in decl.sets
 	bucket(k)
 	not non_writer_denied(k)
@@ -322,7 +376,7 @@ scope_denied(k, e) if {
 }
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, s in decl.sets
 	bucket(k)
 	some e, _ in s.roles
@@ -341,7 +395,7 @@ deletion_denied(k) if {
 }
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, s in decl.sets
 	bucket(k)
 	not deletion_denied(k)
@@ -391,7 +445,7 @@ allows_of[k] := [s | some s in statements_of[k]; s.Effect != "Deny"] if some k, 
 matched[k] := [{[x[0], x[1]] | some x in expected_shapes[k]; x[2] == c} | some s in allows_of[k]; c := canonical(s)] if expected_shapes[k]
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, d in decl.sets
 	some i, s in allows_of[k]
 	count(matched[k][i]) == 0
@@ -399,7 +453,7 @@ deny contains msg if {
 }
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, d in decl.sets
 	some x in expected_shapes[k]
 	n := count([m | some m in matched[k]; [x[0], x[1]] in m])
@@ -460,7 +514,7 @@ granted(k, a) := {x |
 }
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, d in decl.sets
 	bucket(k)
 	some e, r in d.roles
@@ -470,7 +524,7 @@ deny contains msg if {
 }
 
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, d in decl.sets
 	bucket(k)
 	some s in key_statements(k)
@@ -483,7 +537,7 @@ deny contains msg if {
 
 # 相手の組の role と宣言に無い主体は、鍵の管理と DescribeKey のほかを許されない（repository-wide/ADR-0606 決定19、ops-ledger/ADR-0201 決定2）。
 deny contains msg if {
-	well_formed_decl
+	checked
 	some k, d in decl.sets
 	bucket(k)
 	some s in key_statements(k)

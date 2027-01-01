@@ -6,11 +6,11 @@
 sync-ai-handoff:
 	@$(call RUN_SCRIPT_HOST_ARGS,agent/sync-ai) -contract "$(CONTRACT)"$(foreach t,$(TARGETS), -target "$(t)")$(if $(MODEL), -model "$(MODEL)")$(if $(TIMEOUT), -timeout "$(TIMEOUT)")
 
-.PHONY: agent-rules-apply ## エージェントに走らせない・確かめてから走らせる操作の Codex の rules（.codex/rules/）と、hook の表を含む Claude Code の設定（.claude/settings.json）と Codex の hook（.codex/hooks.json）を宣言から生成
+.PHONY: agent-rules-apply ## Codex の rules・hook、Claude Code の設定、make の共通禁止一覧を宣言から生成
 agent-rules-apply:
 	@$(call RUN_SCRIPT,agent/agent-rules,apply)
 
-.PHONY: agent-rules-check ## .codex/rules/ と .claude/settings.json と .codex/hooks.json が宣言どおりか検証（書き換えなし。無い生成物もずれとする）
+.PHONY: agent-rules-check ## Codex の rules・hook、Claude Code の設定、make の共通禁止一覧が宣言どおりか検証（読み取りのみ）
 agent-rules-check:
 	@$(call RUN_SCRIPT,agent/agent-rules,check)
 

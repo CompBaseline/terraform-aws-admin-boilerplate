@@ -232,7 +232,7 @@ func Test_validateDeployBranches(t *testing.T) {
 	})
 }
 
-func Test_rejectNullAfter(t *testing.T) {
+func Test_rejectLooseValues(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
@@ -246,10 +246,14 @@ func Test_rejectNullAfter(t *testing.T) {
 		"after が空白を挟んだ null でも拒む":         {`{"deploy": [{"branch": "production", "after":  null }]}`, ErrDeclaration},
 		"deploy の要素の after が配列なら通す":       {`{"deploy": [{"branch": "production", "after": ["develop"]}]}`, nil},
 		"deploy が配列でなければ拒む":               {`{"deploy": 1}`, ErrDeclaration},
+		"bringing_up が true なら通す":         {`{"deploy": [{"branch": "develop", "bringing_up": true}]}`, nil},
+		"bringing_up が false なら拒む":        {`{"deploy": [{"branch": "develop", "bringing_up": false}]}`, ErrDeclaration},
+		"bringing_up が null なら拒む":         {`{"deploy": [{"branch": "develop", "bringing_up": null}]}`, ErrDeclaration},
+		"bringing_up が文字列なら拒む":            {`{"deploy": [{"branch": "develop", "bringing_up": "true"}]}`, ErrDeclaration},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			err := rejectNullAfter(writeFile(t, c.body))
+			err := rejectLooseValues(writeFile(t, c.body))
 			if c.want == nil {
 				require.NoError(t, err)
 				return
@@ -260,7 +264,7 @@ func Test_rejectNullAfter(t *testing.T) {
 
 	t.Run("読めなければ誤りにする", func(t *testing.T) {
 		t.Parallel()
-		require.ErrorIs(t, rejectNullAfter(filepath.Join(t.TempDir(), "missing.json")), os.ErrNotExist)
+		require.ErrorIs(t, rejectLooseValues(filepath.Join(t.TempDir(), "missing.json")), os.ErrNotExist)
 	})
 }
 
@@ -788,4 +792,94 @@ func TestBranches_IsLine(t *testing.T) {
 			assert.Equal(t, c.want, b.IsLine(c.in))
 		})
 	}
+}
+
+func TestParseTag(t *testing.T) {
+	t.Parallel()
+
+	t.Run("読んで書き戻した名前が同じなら版を返す", func(t *testing.T) {
+		t.Parallel()
+		v, ok := ParseTag("v1.10.0")
+		assert.True(t, ok)
+		assert.Equal(t, Version{Major: 1, Minor: 10}, v)
+	})
+
+	for _, s := range []string{"v01.2.3", "v1.02.3", "1.2.3", "v1.2", "v1.2.3-rc1", "v1.2.3 ", "", "v99999999999999999999.0.0"} {
+		t.Run(s+" は読まない", func(t *testing.T) {
+			t.Parallel()
+			_, ok := ParseTag(s)
+			assert.False(t, ok)
+		})
+	}
+}
+
+func Test_bringingUp(t *testing.T) {
+	t.Parallel()
+	const tail = `], "lines": {"release": "release/", "hotfix": "hotfix/"}, "line_version": "v<major>.<minor>.<patch>", "revert": "revert/"}`
+	row := func(branch, env, rest string) string {
+		return `{"branch": "` + branch + `", "env": "` + env + `", "from": ["release/"]` + rest + `}`
+	}
+	const mark = `, "bringing_up": true`
+	admin := row("admin", "admin", `, "release_base": true`)
+
+	for name, c := range map[string]struct {
+		rows []string
+		want string
+		err  bool
+	}{
+		"印が無ければ ok は false":         {[]string{admin, row("develop", "dev", "")}, "", false},
+		"印の付いた entry を返す":           {[]string{admin, row("develop", "dev", mark)}, "develop", false},
+		"release_base の entry にも付く": {[]string{row("admin", "admin", ""), row("production", "prd", `, "release_base": true`+mark)}, "production", false},
+		"2つ以上は拒む":                   {[]string{admin, row("develop", "dev", mark), row("staging", "stg", mark)}, "", true},
+		"admin の env には付けられない":      {[]string{row("main", "admin", `, "release_base": true`+mark)}, "", true},
+		"env の無い entry には付けられない":    {[]string{admin, `{"branch": "develop"` + mark + `}`}, "", true},
+		"true のほかは拒む":               {[]string{admin, row("develop", "dev", `, "bringing_up": false`)}, "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b, err := Read(writeFile(t, `{"deploy": [`+strings.Join(c.rows, ", ")+tail))
+			if c.err {
+				require.ErrorIs(t, err, ErrDeclaration)
+				return
+			}
+			require.NoError(t, err)
+			d, ok := b.BringingUp()
+			assert.Equal(t, c.want != "", ok)
+			assert.Equal(t, c.want, d.Branch)
+		})
+	}
+}
+
+func Test_validateBringingUp(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		deploy []DeployBranch
+		ok     bool
+	}{
+		"印が無い":             {[]DeployBranch{{Branch: "a", Env: "dev"}}, true},
+		"印が1つ":             {[]DeployBranch{{Branch: "a", Env: "dev", BringingUp: true}, {Branch: "b", Env: "stg"}}, true},
+		"印が2つ":             {[]DeployBranch{{Branch: "a", Env: "dev", BringingUp: true}, {Branch: "b", Env: "stg", BringingUp: true}}, false},
+		"env の無い entry の印": {[]DeployBranch{{Branch: "a", BringingUp: true}}, false},
+		"admin の印":         {[]DeployBranch{{Branch: "a", Env: AdminEnv, BringingUp: true}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			err := validateBringingUp(Branches{Deploy: c.deploy})
+			if c.ok {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, ErrDeclaration)
+		})
+	}
+}
+
+func TestBranches_BringingUp(t *testing.T) {
+	t.Parallel()
+	_, ok := Branches{Deploy: []DeployBranch{{Branch: "a", Env: "dev"}}}.BringingUp()
+	assert.False(t, ok)
+	want := DeployBranch{Branch: "b", Env: "stg", BringingUp: true}
+	got, ok := Branches{Deploy: []DeployBranch{{Branch: "a", Env: "dev"}, want}}.BringingUp()
+	assert.True(t, ok)
+	assert.Equal(t, want, got)
 }

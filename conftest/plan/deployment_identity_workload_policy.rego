@@ -1106,7 +1106,7 @@ state_key_regions contains m[1] if {
 	some address in [apply_policy, plan_policy]
 	r := doc(address)
 	some s in lib.statements(r.body)
-	object.get(s, "Sid", "") in {"ReadStateKey", "DenyStateAndOutputKeyChange"}
+	object.get(s, "Sid", "") == "ReadStateKey"
 	some x in resources(s)
 	is_string(x)
 	some m in regex.find_all_string_submatch_n(sprintf(`^arn:%s:kms:([a-z]{2}(?:-[a-z]+)+-[0-9]+):%s:key/[^*?/]+$`, [partition, account]), x, 1)
@@ -1121,7 +1121,7 @@ deny contains msg if {
 	well_formed
 	doc(apply_policy)
 	count(state_key_regions) != 1
-	msg := sprintf("[PLAN-AWP-06] apply と plan の role の inline policy の state の鍵（ReadStateKey・DenyStateAndOutputKeyChange）から、provider の region が1つに決まりません（候補 %v）。region を持つ公開名と Bucket の名前を照合できません", [sort(state_key_regions)])
+	msg := sprintf("[PLAN-AWP-06] apply と plan の role の inline policy の state の鍵（ReadStateKey）から、provider の region が1つに決まりません（候補 %v）。region を持つ公開名と Bucket の名前を照合できません", [sort(state_key_regions)])
 }
 
 # 通常の Topic と心拍の schedule は provider の region に置く。audit-evidence の Bucket の名前の region も provider の region で

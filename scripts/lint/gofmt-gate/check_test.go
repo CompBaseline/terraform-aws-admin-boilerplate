@@ -50,6 +50,15 @@ func steps(calls []string) []string {
 func Test_runCheck(t *testing.T) {
 	t.Parallel()
 
+	t.Run("canary の残骸だけでは本走査の対象が0件なので落とす", func(t *testing.T) {
+		t.Parallel()
+		root := repoRoot(t)
+		writeFile(t, filepath.Join(root, "tmp", "gofmt-gate", "stale.go"), "package stale\n")
+		f := passingFake(t)
+		require.ErrorIs(t, runCheck([]string{"-work", "tmp/gofmt-gate", "-dir", "tmp"}, new(bytes.Buffer), f.Tool(), root), errNoInput)
+		assert.Empty(t, f.Calls())
+	})
+
 	t.Run("canary・本走査の順に走り、本走査が何も挙げなければ件数を出して通る", func(t *testing.T) {
 		t.Parallel()
 		root := repoRoot(t)
@@ -150,20 +159,20 @@ func Test_countGoFiles(t *testing.T) {
 			writeFile(t, filepath.Join(dir, filepath.FromSlash(p)), "x\n")
 		}
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, "dir.go"), 0o750))
-		n, err := countGoFiles(dir)
+		n, err := countGoFiles(dir, "")
 		require.NoError(t, err)
 		assert.Equal(t, 3, n)
 	})
 
 	t.Run("空のディレクトリは errNoInput", func(t *testing.T) {
 		t.Parallel()
-		_, err := countGoFiles(t.TempDir())
+		_, err := countGoFiles(t.TempDir(), "")
 		require.ErrorIs(t, err, errNoInput)
 	})
 
 	t.Run("無いディレクトリは errRead", func(t *testing.T) {
 		t.Parallel()
-		_, err := countGoFiles(filepath.Join(t.TempDir(), "none"))
+		_, err := countGoFiles(filepath.Join(t.TempDir(), "none"), "")
 		require.ErrorIs(t, err, errRead)
 	})
 
@@ -171,7 +180,7 @@ func Test_countGoFiles(t *testing.T) {
 		t.Parallel()
 		p := filepath.Join(t.TempDir(), "a.go")
 		writeFile(t, p, "package a\n")
-		_, err := countGoFiles(p)
+		_, err := countGoFiles(p, "")
 		require.ErrorIs(t, err, errRead)
 	})
 
@@ -184,7 +193,7 @@ func Test_countGoFiles(t *testing.T) {
 		require.NoError(t, os.MkdirAll(locked, 0o750))
 		require.NoError(t, os.Chmod(locked, 0))
 		t.Cleanup(func() { _ = os.Chmod(locked, 0o750) })
-		_, err := countGoFiles(dir)
+		_, err := countGoFiles(dir, "")
 		require.ErrorIs(t, err, errRead)
 	})
 }

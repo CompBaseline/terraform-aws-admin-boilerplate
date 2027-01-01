@@ -1308,6 +1308,42 @@ func TestModuleDirs(t *testing.T) {
 	})
 }
 
+func TestPlanDirs(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+	for f, body := range map[string]string{
+		"env/dev/main.tf":               "module \"a\" {\n  source = \"../../usecases/a\"\n}\n",
+		"env/dev/identity/main.tf":      "module \"m\" {\n  source = \"../../../modules/m\"\n}\n",
+		"env/half/identity/main.tf":     "resource \"aws_kms_key\" \"k\" {}\n",
+		"usecases/a/main.tf":            "module \"i\" {\n  source = \"./internal/i\"\n}\n",
+		"usecases/a/internal/i/main.tf": "resource \"aws_kms_key\" \"k\" {}\n",
+		"usecases/b/main.tf":            "resource \"aws_kms_key\" \"k\" {}\n",
+		"modules/m/main.tf":             "resource \"aws_kms_key\" \"k\" {}\n",
+	} {
+		writeFile(t, repo, f, body)
+	}
+
+	got, err := PlanDirs(repo, "dev")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"env/dev", "modules/m", "usecases/a"}, got, "2つの root から辿るものだけを、usecase と module の単位で返す")
+
+	got, err = PlanDirs(repo, "half")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"env/half"}, got, "置いていない root は辿らない")
+
+	_, err = PlanDirs(repo, "none")
+	require.ErrorIs(t, err, ErrNoTypes)
+
+	writeFile(t, repo, "env/lost/main.tf", "module \"a\" {\n  source = \"../../usecases/none\"\n}\n")
+	_, err = PlanDirs(repo, "lost")
+	require.ErrorIs(t, err, ErrNoTerraform, "呼び先の module が無い")
+
+	writeFile(t, repo, "env/broken/main.tf", "module \"a\" {\n")
+	_, err = PlanDirs(repo, "broken")
+	require.ErrorIs(t, err, errTerraformSyntax, "HCL として読めない")
+}
+
 func TestReferenceDirs(t *testing.T) {
 	t.Parallel()
 

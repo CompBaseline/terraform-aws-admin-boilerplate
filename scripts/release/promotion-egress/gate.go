@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 
+	"scripts/lib/cientry"
 	"scripts/lib/ghactions"
 	"scripts/lib/workdir"
 	"scripts/lib/xerrors"
@@ -82,11 +83,15 @@ func extractAndRead(c checkout, env, tip, head string) (treeFacts, treeFacts, er
 	return base, cand, nil
 }
 
-// readSide は、read が読めた木1つの記録。
+// readSide は、read が読めた木1つの記録。asked は、基準の木だけが持つ。
 type readSide struct {
 	side, sha string
 	jobs      int
+	asked     *askedApply
 }
+
+// askedApply は、受付が apply の run と結果を問う workflow の名前と、root ごとの job の名前（REST の job の一覧での名前）。
+type askedApply struct{ workflow, identity, workload string }
 
 // readTrees は、extractAndRead を走らせ、読めた木の記録を返します。どちらかを読めなければ、記録は空で誤りを返す。
 func readTrees(c checkout, env, tip, head string) ([]readSide, error) {
@@ -94,5 +99,7 @@ func readTrees(c checkout, env, tip, head string) ([]readSide, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []readSide{{side: "base", sha: tip, jobs: len(base.allowed)}, {side: "head", sha: head, jobs: len(cand.allowed)}}, nil
+	id, wl := base.roots[cientry.RootIdentity].apply, base.roots[cientry.RootWorkload].apply
+	asked := &askedApply{workflow: id.workflow, identity: id.name, workload: wl.name}
+	return []readSide{{side: "base", sha: tip, jobs: len(base.allowed), asked: asked}, {side: "head", sha: head, jobs: len(cand.allowed)}}, nil
 }

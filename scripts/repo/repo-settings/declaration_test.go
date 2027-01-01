@@ -38,7 +38,7 @@ func Test_readEnvironments(t *testing.T) {
 	t.Run("宣言を読む", func(t *testing.T) {
 		t.Parallel()
 		p := writeFile(t, t.TempDir(), "e.json", `[{"name": "x-plan", "deploy_from": "protected-and-pull-requests", "can_admins_bypass": false}]`)
-		envs, err := readEnvironments(p)
+		envs, _, err := readEnvironments(p)
 		require.NoError(t, err)
 		require.Len(t, envs, 1)
 		assert.Equal(t, "x-plan", envs[0].Name)
@@ -47,7 +47,7 @@ func Test_readEnvironments(t *testing.T) {
 	t.Run("解釈できなければ失敗する", func(t *testing.T) {
 		t.Parallel()
 		p := writeFile(t, t.TempDir(), "e.json", `[{"name": "x", "deploy_from": "any", "can_admins_bypass": false, "wait_timer": 0}]`)
-		_, err := readEnvironments(p)
+		_, _, err := readEnvironments(p)
 		require.ErrorIs(t, err, errDeclaration)
 	})
 
@@ -56,7 +56,7 @@ func Test_readEnvironments(t *testing.T) {
 		p := writeFile(t, t.TempDir(), "e.json", `[
 			{"name": "x-ops-apply", "deploy_from": "deploy-branch", "can_admins_bypass": false, "reviewers": ["repository-owner"]},
 			{"name": "x-ops-approve", "deploy_from": "deploy-branch", "can_admins_bypass": false, "reviewers": ["repository-owner"]}]`)
-		envs, err := readEnvironments(p)
+		envs, _, err := readEnvironments(p)
 		require.NoError(t, err)
 		require.Len(t, envs, 2)
 		require.NotNil(t, envs[1].Reviewers)
@@ -66,33 +66,33 @@ func Test_readEnvironments(t *testing.T) {
 	t.Run("dev の apply は reviewers の省略を許し、明示した null を拒む", func(t *testing.T) {
 		t.Parallel()
 		omitted := writeFile(t, t.TempDir(), "e.json", `[{"name": "dev-ops-apply", "deploy_from": "deploy-branch", "can_admins_bypass": false}]`)
-		envs, err := readEnvironments(omitted)
+		envs, _, err := readEnvironments(omitted)
 		require.NoError(t, err)
 		require.Len(t, envs, 1)
 		assert.Nil(t, envs[0].Reviewers)
 		explicit := writeFile(t, t.TempDir(), "e.json", `[{"name": "dev-ops-apply", "deploy_from": "deploy-branch", "can_admins_bypass": false, "reviewers": null}]`)
-		_, err = readEnvironments(explicit)
+		_, _, err = readEnvironments(explicit)
 		require.ErrorIs(t, err, errDeclaration)
 	})
 
 	t.Run("承認者を持てないほかの environment の明示した null も拒む", func(t *testing.T) {
 		t.Parallel()
 		p := writeFile(t, t.TempDir(), "e.json", `[{"name": "x", "deploy_from": "any", "can_admins_bypass": false, "reviewers": null}]`)
-		_, err := readEnvironments(p)
+		_, _, err := readEnvironments(p)
 		require.ErrorIs(t, err, errDeclaration)
 	})
 
 	t.Run("承認者を持てない environment の空の一覧も拒む", func(t *testing.T) {
 		t.Parallel()
 		p := writeFile(t, t.TempDir(), "e.json", `[{"name": "x", "deploy_from": "any", "can_admins_bypass": false, "reviewers": []}]`)
-		_, err := readEnvironments(p)
+		_, _, err := readEnvironments(p)
 		require.ErrorIs(t, err, errDeclaration)
 	})
 
 	t.Run("規則に反すれば失敗する", func(t *testing.T) {
 		t.Parallel()
 		p := writeFile(t, t.TempDir(), "e.json", `[]`)
-		_, err := readEnvironments(p)
+		_, _, err := readEnvironments(p)
 		require.ErrorIs(t, err, errEmptyDeclaration)
 	})
 
@@ -109,7 +109,7 @@ func Test_readEnvironments(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			p := writeFile(t, t.TempDir(), "e.json", tc.body)
-			_, err := readEnvironments(p)
+			_, _, err := readEnvironments(p)
 			require.ErrorIs(t, err, errDeclaration)
 		})
 	}

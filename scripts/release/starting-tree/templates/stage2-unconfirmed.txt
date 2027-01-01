@@ -1,0 +1,8 @@
+段2 の前に確かめること:
+  1. 段1 の変更を昇格し、apply が成功している
+  2. {env} のアカウントが在り、break-glass の role で入れる
+  3. 読み取りの role の StackSet が CURRENT である: make setup-organization-baseline-stack-instances-check
+  4. デプロイブランチ {branch} が、まだ無い。1つ目が成功し、2つ目が 404 になる:
+      gh api 'repos/{owner}/{repo}' --jq .full_name
+      gh api 'repos/{owner}/{repo}/git/ref/heads/{branch}'
+⚠️ この手順で実際の組織を立ち上げた人はいません。確かめていないことは docs/setup/account.md の 2 に在ります。完了条件を満たさなければ、次の段へ進まないでください

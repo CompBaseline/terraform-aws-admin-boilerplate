@@ -94,7 +94,7 @@ variable "plan_output_retention_days" {
 }
 
 variable "provision_service" {
-  description = "サービス基盤のリポジトリへ backend 一式（3つの Bucket と2本の鍵）を払い出すか（state-backend/ADR-0002 決定9）。true は env が dev・stg・prd のどれかで、service を渡すときに限る。払い出しを置くかはこの値だけで決める。どの root が true にするかは同 決定10 が決め、root の Unit Test が見る。"
+  description = "サービス基盤のリポジトリへ backend 一式（3つの Bucket と、それらが共有する鍵）を払い出すか（state-backend/ADR-0002 決定9）。true は env が dev・stg・prd のどれかで、service を渡すときに限る。払い出しを置くかはこの値だけで決める。どの root が true にするかは同 決定10 が決め、root の Unit Test が見る。"
   type        = bool
   nullable    = false
 

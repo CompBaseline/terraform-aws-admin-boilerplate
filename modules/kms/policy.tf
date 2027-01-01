@@ -357,6 +357,10 @@ locals {
   )
 
   policy = jsonencode({ Version = "2012-10-17", Statement = local.statements })
+
+  # Base64 は UTF-8 の3バイトを4文字にし、末尾の = は元のバイトに数えない。
+  policy_base64 = base64encode(local.policy)
+  policy_bytes  = length(local.policy_base64) * 3 / 4 - (length(local.policy_base64) - length(trim(local.policy_base64, "=")))
 }
 
 resource "aws_kms_key_policy" "this" {
@@ -411,8 +415,8 @@ resource "aws_kms_key_policy" "this" {
     }
 
     precondition {
-      condition     = length(local.policy) <= 32768
-      error_message = "Key Policy が 32768 文字を超えます（${length(local.policy)} 文字）。users を減らしてください。"
+      condition     = local.policy_bytes <= 32768
+      error_message = "Key Policy が 32768 バイトを超えます（${local.policy_bytes} バイト）。users を減らしてください。"
     }
   }
 }

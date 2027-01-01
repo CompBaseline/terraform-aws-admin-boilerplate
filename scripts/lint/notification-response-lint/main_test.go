@@ -937,6 +937,14 @@ func Test_objectValue(t *testing.T) {
 func Test_module_keys(t *testing.T) {
 	t.Parallel()
 
+	t.Run("静的な文字列添字で local の object を参照する", func(t *testing.T) {
+		t.Parallel()
+		m := mod(t, "a", "locals {\n  o = { a = 1 }\n  ref = local[\"o\"]\n}\n")
+		got, err := m.keys(m.locals["ref"], 0)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a"}, got)
+	})
+
 	m := mod(t, "a", "locals {\n  o = { a = 1, \"b\" = 2 }\n  ref = local.o\n  loop = local.loop\n  empty = {}\n  set = toset([\"a\"])\n  deep = local.o.a\n}\nresource \"t\" \"n\" {\n  for_each = local.ref\n}\nlocals {\n  viares = t.n\n}\n")
 	for _, name := range []string{"o", "ref", "viares"} {
 		got, err := m.keys(m.locals[name], 0)

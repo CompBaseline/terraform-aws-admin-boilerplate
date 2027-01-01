@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -209,6 +211,25 @@ func readFiles(files map[string]string) func(string) ([]byte, error) {
 		}
 
 		return []byte(s), nil
+	}
+}
+
+// readDirs は、files の path から、ディレクトリの直下のファイルの一覧を返す。直下に何も無ければ os.ErrNotExist。
+func readDirs(files map[string]string) func(string) ([]fs.DirEntry, error) {
+	return func(dir string) ([]fs.DirEntry, error) {
+		m := fstest.MapFS{}
+
+		for name := range files {
+			if path.Dir(name) == path.Clean(dir) {
+				m[path.Base(name)] = &fstest.MapFile{}
+			}
+		}
+
+		if len(m) == 0 {
+			return nil, os.ErrNotExist
+		}
+
+		return m.ReadDir(".")
 	}
 }
 
