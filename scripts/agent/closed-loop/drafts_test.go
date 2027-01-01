@@ -160,7 +160,7 @@ func integrationDraftRunner(t *testing.T, createErr bool, calls *int) runFunc {
 		case args[0] == "api":
 			return integrationDraftSourcesFixture(t, used), nil
 		case args[0] == "issue" && args[1] == "create":
-			*calls += 1
+			*calls++
 			used, _, _ = strings.Cut(string(stdin), "\n")
 			assert.Equal(t, draftMarker+"1,2 -->", used)
 			assert.Contains(t, string(stdin), "- #1\n- #2\n")
