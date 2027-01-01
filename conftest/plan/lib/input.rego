@@ -1,5 +1,5 @@
 # 入力そのものが読めないことを、どの Policy よりも先に違反として報告する。読めない文書を飛ばすと、
-# その文書についての Policy が黙って緑になる。Policy が読まない経路で設定を書く引数（ADR-0402 決定17・18）も、
+# その文書についての Policy が黙って緑になる。Policy が読まない経路で設定を書く引数（ADR-0018 決定17・18）も、
 # 入力の欠けとしてここで落とす。
 package plan.input
 
@@ -140,7 +140,7 @@ deny contains msg if {
 	some type, args in data.policy_plan.inline_arguments
 	some arg, _ in args
 	arg in object.keys(object.get(lib.derived_inline_arguments, type, {}))
-	msg := sprintf("[PLAN-INPUT-12] policy_plan.inline_arguments の %s の %s は、層の宣言（ADR-0102 決定18）から導かれます → policy_plan から外す", [type, arg])
+	msg := sprintf("[PLAN-INPUT-12] policy_plan.inline_arguments の %s の %s は、層の宣言（ADR-0003 決定18）から導かれます → policy_plan から外す", [type, arg])
 }
 
 # 宣言が入力に当たらなければ、その引数は1つも検査されていない。
@@ -151,7 +151,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-INPUT-10] inline_arguments の %s の %s が、入力のどの変更にもありません", [type, arg])
 }
 
-# data.provider_schema は、型 → 書ける非推奨の引数（ADR-0402 決定18）。
+# data.provider_schema は、型 → 書ける非推奨の引数（ADR-0018 決定18）。
 deprecated_arguments_present if {
 	is_object(data.provider_schema.deprecated_arguments)
 	count(data.provider_schema.deprecated_arguments) > 0
@@ -177,7 +177,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-INPUT-11] %s の非推奨の引数 %s が inline_arguments にありません", [type, arg])
 }
 
-# 層の宣言で attachment 型の親になる保護の対象の型は、非推奨の引数を層の宣言で必ず分類する（ADR-0102 決定18）ので、
+# 層の宣言で attachment 型の親になる保護の対象の型は、非推奨の引数を層の宣言で必ず分類する（ADR-0003 決定18）ので、
 # 実効の宣言に型ごと現れる。現れなければ、層の宣言の欠けで導く分が型ごと消えている。
 deny contains msg if {
 	lib.layer_decl_ok

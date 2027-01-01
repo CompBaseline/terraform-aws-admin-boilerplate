@@ -62,12 +62,12 @@ var (
 		"apply $sk: 21 件が explicitDeny",
 		"apply-identity * [kms:BypassPolicyLockoutSafetyCheck=true]: 2 件が explicitDeny",
 	}
-	// governance-4 が付いている構成でだけ評価する行（deployment-identity/ADR-0201 決定3・4）。
+	// governance-4 が付いている構成でだけ評価する行（deployment-identity/ADR-0005 決定3・4）。
 	permKeyPropertyGatedDescs = []string{
 		"apply-identity * [kms:KeySpec=SYMMETRIC_DEFAULT; kms:KeyUsage=ENCRYPT_DECRYPT; kms:KeyOrigin=AWS_KMS; kms:MultiRegion=false; kms:BypassPolicyLockoutSafetyCheck=false]: 1 件が allowed",
 		"apply-identity * [kms:KeySpec=RSA_2048; kms:KeyUsage=SIGN_VERIFY; kms:KeyOrigin=AWS_KMS; kms:MultiRegion=false; kms:BypassPolicyLockoutSafetyCheck=false]: 1 件が implicitDeny",
 	}
-	// governance-4 が付いていない構成でだけ評価する行（deployment-identity/ADR-0201 決定3・4）。
+	// governance-4 が付いていない構成でだけ評価する行（deployment-identity/ADR-0005 決定3・4）。
 	permKeyPropertyDescs = []string{
 		"apply-identity * [kms:KeySpec=SYMMETRIC_DEFAULT; kms:KeyUsage=ENCRYPT_DECRYPT; kms:KeyOrigin=AWS_KMS; kms:MultiRegion=false; kms:BypassPolicyLockoutSafetyCheck=false]: 1 件が implicitDeny",
 		"apply-identity $other [kms:KeySpec=SYMMETRIC_DEFAULT; kms:KeyUsage=ENCRYPT_DECRYPT; kms:KeyOrigin=AWS_KMS; kms:MultiRegion=false; kms:BypassPolicyLockoutSafetyCheck=false]: 4 件が implicitDeny",
@@ -988,35 +988,35 @@ func permExpected(governance, delegated, identityCenter, workload, budgets []str
 	out := []string{"# S3 と IAM"}
 	out = append(out, expand(permS3Descs, "ok  ")...)
 	out = append(append(out, "# state の鍵"), expand(permKeyDescs, "ok  ")...)
-	out = append(append(out, "# 統制の構成物と apply-identity の policy（deployment-identity/ADR-0201 決定3・5・7・22）"), expand(permGovernanceDescs, "ok  ")...)
+	out = append(append(out, "# 統制の構成物と apply-identity の policy（deployment-identity/ADR-0005 決定3・5・7・22）"), expand(permGovernanceDescs, "ok  ")...)
 
 	if governance == nil {
 		governance = expand(permGovernanceGatedDescs, "ok  ")
 	}
 
-	out = append(append(out, governance...), "# 委任管理者の指定（deployment-identity/ADR-0201 決定7・21、repository-wide/ADR-0209 決定4）")
+	out = append(append(out, governance...), "# 委任管理者の指定（deployment-identity/ADR-0005 決定7・21、repository-wide/ADR-0013 決定4）")
 	out = append(out, expand(permDelegatedDescs, "ok  ")...)
 
 	if delegated == nil {
 		delegated = expand(permDelegatedGatedDescs, "ok  ")
 	}
 
-	out = append(append(out, delegated...), "# IAM Identity Center の permission set と割当（deployment-identity/ADR-0201 決定3・4・5・7・21）")
+	out = append(append(out, delegated...), "# IAM Identity Center の permission set と割当（deployment-identity/ADR-0005 決定3・4・5・7・21）")
 	out = append(out, expand(permIdentityCenterDescs, "ok  ")...)
 
 	if identityCenter == nil {
 		identityCenter = expand(permIdentityCenterGatedDescs, "ok  ")
 	}
 
-	out = append(append(out, identityCenter...), "# Chatbot の service-linked role（deployment-identity/ADR-0201 決定3）")
-	out = append(append(out, expand(permSLRDescs, "ok  ")...), "# workload の権限の policy と permissions boundary（deployment-identity/ADR-0201 決定5・13-17）")
+	out = append(append(out, identityCenter...), "# Chatbot の service-linked role（deployment-identity/ADR-0005 決定3）")
+	out = append(append(out, expand(permSLRDescs, "ok  ")...), "# workload の権限の policy と permissions boundary（deployment-identity/ADR-0005 決定5・13-17）")
 	out = append(out, expand(permWorkloadDescs, "ok  ")...)
 
 	if workload == nil {
 		workload = expand(permWorkloadGatedDescs, "ok  ")
 	}
 
-	out = append(append(out, workload...), "# budgets と Cost Anomaly Detection（deployment-identity/ADR-0201 決定13）")
+	out = append(append(out, workload...), "# budgets と Cost Anomaly Detection（deployment-identity/ADR-0005 決定13）")
 	out = append(out, expand(permBudgetsDescs, "ok  ")...)
 
 	if budgets == nil {
@@ -1026,7 +1026,7 @@ func permExpected(governance, delegated, identityCenter, workload, budgets []str
 	out = append(append(out, budgets...), "# unlock-identity の role")
 	out = append(append(out, expand(permUnlockIdentityDescs, "ok  ")...), "# unlock の role")
 
-	out = append(append(out, expand(permUnlockDescs, "ok  ")...), "# 鍵の性質の条件で限った作成と設定（deployment-identity/ADR-0201 決定3・4）")
+	out = append(append(out, expand(permUnlockDescs, "ok  ")...), "# 鍵の性質の条件で限った作成と設定（deployment-identity/ADR-0005 決定3・4）")
 
 	if keyProperty == nil {
 		keyProperty = expand(permKeyPropertyDescs, "ok  ")
@@ -2289,7 +2289,7 @@ func Test_permissionsSteps(t *testing.T) {
 
 		require.ErrorIs(t, err, errMismatch)
 
-		i := slices.Index(lines, "# IAM Identity Center の permission set と割当（deployment-identity/ADR-0201 決定3・4・5・7・21）")
+		i := slices.Index(lines, "# IAM Identity Center の permission set と割当（deployment-identity/ADR-0005 決定3・4・5・7・21）")
 		require.GreaterOrEqual(t, i, 0)
 		assert.Equal(t, "NG  IAM Identity Center のインスタンスの ARN を読めない（インスタンスが 0 個）", lines[i+1])
 		// インスタンスを読めない NG 1 と、インスタンスに当たる行（permission set の plan の4行と apply-identity の12行、
@@ -2308,7 +2308,7 @@ func Test_permissionsSteps(t *testing.T) {
 
 		require.ErrorIs(t, err, errMismatch)
 
-		i := slices.Index(lines, "# IAM Identity Center の permission set と割当（deployment-identity/ADR-0201 決定3・4・5・7・21）")
+		i := slices.Index(lines, "# IAM Identity Center の permission set と割当（deployment-identity/ADR-0005 決定3・4・5・7・21）")
 		require.GreaterOrEqual(t, i, 0)
 		assert.Equal(t, "NG  IAM Identity Center のインスタンスの ARN を読めない（呼び出しが失敗: denied）", lines[i+1])
 		assert.Equal(t, "# 結果: "+strconv.Itoa(permissionsBase+governanceGated+delegatedGated+identityCenterGated+workloadGatedCount+budgetsGatedCount+1)+" 件のうち NG 23 件", lines[len(lines)-1])

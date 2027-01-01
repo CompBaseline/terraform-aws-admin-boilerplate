@@ -22,7 +22,7 @@ module "kms" {
   }
 }
 
-# 呼び手が別名ごとに所有の tag の対を付け分けられるよう、module の呼び出しを分ける（image-registry/ADR-0201 決定4）。
+# 呼び手が別名ごとに所有の tag の対を付け分けられるよう、module の呼び出しを分ける（image-registry/ADR-0004 決定4）。
 module "repository" {
   source   = "./internal/repository"
   for_each = local.repositories
@@ -57,7 +57,7 @@ module "project_repository" {
   permissions_boundary_arn = var.permissions_boundary_arn
 }
 
-# repository-wide/ADR-0210 決定2。
+# repository-wide/ADR-0014 決定2。
 module "project_token" {
   source = "../../modules/project-token"
 }

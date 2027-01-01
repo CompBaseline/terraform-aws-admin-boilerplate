@@ -1,5 +1,5 @@
 # kics-scan disable=e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10,e592a0c5-5bdb-414c-9066-5dba7cdea370,084c6686-2a70-4710-91b1-000393e54c12,7dbba512-e244-42dc-98bb-422339827967
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
 # 084c6686（Shield Advanced）: アカウントか組織の単位で結ぶ有償の契約で、zone ごとに決めない（README の unsupported）。撤回: 組織が Shield Advanced を採るとき。
 # 7dbba512（query log の Log Group）: Log Group は internal/query-log が持ち、入力で受ける。KICS は module をまたぐ参照を解けない。query log が宣言した Log Group を指すことは conftest/plan の PLAN-DNS-02 が見る。撤回: KICS が module をまたぐ参照を解くようになったとき。
@@ -14,8 +14,8 @@ locals {
 resource "aws_route53_zone" "this" {
   name                        = var.zone_name
   comment                     = "${var.name} public hosted zone"
-  force_destroy               = false # 管理外の record を含めて消さない（dns-zone/ADR-0201）
-  enable_accelerated_recovery = false # dns-zone/ADR-0201
+  force_destroy               = false # 管理外の record を含めて消さない（dns-zone/ADR-0004）
+  enable_accelerated_recovery = false # dns-zone/ADR-0004
 }
 
 resource "aws_route53_query_log" "this" {
@@ -44,7 +44,7 @@ resource "aws_route53_hosted_zone_dnssec" "this" {
   depends_on = [aws_route53_key_signing_key.this]
 }
 
-# 委任の NS と DS は、子の zone のアカウントの apply の出力を env の値へ写したもの（dns-zone/ADR-0101）。
+# 委任の NS と DS は、子の zone のアカウントの apply の出力を env の値へ写したもの（dns-zone/ADR-0002）。
 resource "aws_route53_record" "delegation_ns" {
   for_each = var.delegations
 
@@ -67,7 +67,7 @@ resource "aws_route53_record" "delegation_ds" {
   allow_overwrite = false
 }
 
-# DNSSEC の署名が止まる故障と、KSK が鍵を使えなくなった状態を通知する（dns-zone/ADR-0302）。
+# DNSSEC の署名が止まる故障と、KSK が鍵を使えなくなった状態を通知する（dns-zone/ADR-0006）。
 resource "aws_cloudwatch_metric_alarm" "dnssec" {
   for_each = {
     internal_failure = "DNSSECInternalFailure"

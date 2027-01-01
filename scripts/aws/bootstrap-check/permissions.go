@@ -452,7 +452,7 @@ func identityCenterInstance(q *query) (instanceRef, error) {
 
 // orgRef は、委任管理者の指定が呼び手の権限で読むアカウントと OU の、実際の組織の ARN。reason が空でなければ
 // 読めなかった理由。統制の権限は組織 ID を固定した完全な ARN なので、架空の組織の ARN では評価できない
-// （deployment-identity/ADR-0201 決定4）。値はログに出さない。
+// （deployment-identity/ADR-0005 決定4）。値はログに出さない。
 type orgRef struct {
 	account string
 	ou      string
@@ -732,7 +732,7 @@ func governanceGateOf(n names, got []string) (gateResult, gateResult) {
 }
 
 // identityCenterGate は、apply-identity の role に IAM Identity Center の書き込みと読み取りの policy（governance-3）が付いているか。
-// 読み取りの governance-read-2 は plan の role にだけ付く（deployment-identity/ADR-0201 決定21）。
+// 読み取りの governance-read-2 は plan の role にだけ付く（deployment-identity/ADR-0005 決定21）。
 func identityCenterGate(q *query, n names) (gateResult, error) {
 	got, reason, err := attachedNames(q, n.roleName(n.applyIdentity))
 	if err != nil {
@@ -853,15 +853,15 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 	inslr := iam + ":role/aws-service-role/inspector2.amazonaws.com/AWSServiceRoleForAmazonInspector2"
 	inAgentlessSlr := iam + ":role/aws-service-role/agentless.inspector2.amazonaws.com/AWSServiceRoleForAmazonInspector2Agentless"
 	inAmiSlr := iam + ":role/aws-service-role/ami.inspector2.amazonaws.com/AWSServiceRoleForAmazonInspector2Ami"
-	// 管理アカウントの GuardDuty の SLR（organization-baseline/ADR-0101 決定14）。名前で引く GetRole は、role が見えないと
+	// 管理アカウントの GuardDuty の SLR（organization-baseline/ADR-0002 決定14）。名前で引く GetRole は、role が見えないと
 	// path を持たない ARN で評価される。
 	gdslr := iam + ":role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty"
 	gdslrByName := iam + ":role/AWSServiceRoleForAmazonGuardDuty"
-	// どの role にも与えない、GuardDuty の SLR の更新・tag・削除（deployment-identity/ADR-0201 決定3）。
+	// どの role にも与えない、GuardDuty の SLR の更新・tag・削除（deployment-identity/ADR-0005 決定3）。
 	gdslrWrites := []string{actUpdateRole, actUpdateRoleDescription, "iam:TagRole", "iam:UntagRole", actDeleteServiceLinkedRole, "iam:GetServiceLinkedRoleDeletionStatus"}
 	delegatedRegional := []string{"guardduty:EnableOrganizationAdminAccount", "guardduty:DisableOrganizationAdminAccount", "inspector2:EnableDelegatedAdminAccount", "inspector2:DisableDelegatedAdminAccount", "macie2:EnableOrganizationAdminAccount", "macie2:DisableOrganizationAdminAccount"}
 	delegatedLists := []string{"guardduty:ListOrganizationAdminAccounts", "inspector2:ListDelegatedAdminAccounts", actMacieListOrganizationAdminAccounts}
-	// 委任管理者の指定の読み取りは、plan と apply-identity の role が共有する governance-read-3 に置く（deployment-identity/ADR-0201 決定7・21）。
+	// 委任管理者の指定の読み取りは、plan と apply-identity の role が共有する governance-read-3 に置く（deployment-identity/ADR-0005 決定7・21）。
 	gr3 := n.policyARN(policyGovernanceRead3)
 	hub := func(r string) string { return "arn:aws:securityhub:" + r + ":" + n.account + ":hub/default" }
 	mp := n.policyARN(ai + "-manage")
@@ -875,7 +875,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 	serviceName := func(svc string) []string { return []string{ctxEntry("iam:AWSServiceName", svc, "string")} }
 	ss, _, _, _ := stackSetARNs(n, n.project+suffixBreakGlass)
 
-	// IAM Identity Center（deployment-identity/ADR-0201 決定3・4・5・7・21）。permission set と管理アカウントの role の名前の
+	// IAM Identity Center（deployment-identity/ADR-0005 決定3・4・5・7・21）。permission set と管理アカウントの role の名前の
 	// 末尾の ID は作るまで決まらないので、ダミーにする。
 	gr2 := n.policyARN("governance-read-2")
 	var icLead []step
@@ -893,7 +893,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 	icOtherRole := icPath + "AWSReservedSSO_other-read-only_0123456789abcdef"
 	saml := iam + ":saml-provider/AWSSSO_0123456789abcdef_DO_NOT_DELETE"
 	psReads := []string{"sso:DescribePermissionSet", "sso:GetInlinePolicyForPermissionSet", "sso:ListManagedPoliciesInPermissionSet", "sso:ListTagsForResource"}
-	// permission set の側は所有の tag で限る（deployment-identity/ADR-0201 決定3）。所有の tag を持つ permission set と、持たないか別の値の
+	// permission set の側は所有の tag で限る（deployment-identity/ADR-0005 決定3）。所有の tag を持つ permission set と、持たないか別の値の
 	// permission set を、資源の tag の context で区別する。
 	ownerKey := n.project + ":permission-set-owner"
 	owned := []string{ctxEntry(keyResourceTagPrefix+ownerKey, ownerOrganizationBaseline, "string")}
@@ -980,7 +980,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 	rec := "arn:aws:config:" + n.region + ":" + n.account + ":configuration-recorder/" + n.prefix + "/abc"
 	an := "arn:aws:access-analyzer:" + n.region + ":" + n.account + ":analyzer/" + n.prefix + "-external"
 	cslr := iam + ":role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfig"
-	// リージョンごとの構成物は repository-wide/ADR-0209 の集合に限る。集合の外は opt-in の af-south-1 で見る。
+	// リージョンごとの構成物は repository-wide/ADR-0013 の集合に限る。集合の外は opt-in の af-south-1 で見る。
 	optIn := "af-south-1"
 	recOut := "arn:aws:config:" + optIn + ":" + n.account + ":configuration-recorder/" + n.prefix + "/abc"
 	inCtx := []string{ctxEntry(keyRequestedRegion, n.region, "string")}
@@ -1010,7 +1010,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 	boundary := []string{ctxEntry("iam:PermissionsBoundary", bp, "string")}
 	passed := func(svc string) []string { return []string{ctxEntry("iam:PassedToService", svc, "string")} }
 
-	// 予算は finops の公開名だけを許す（deployment-identity/ADR-0201 決定13）。ほかの名前の予算は拒まれる。
+	// 予算は finops の公開名だけを許す（deployment-identity/ADR-0005 決定13）。ほかの名前の予算は拒まれる。
 	budget := "arn:aws:budgets::" + n.account + ":budget/" + n.prefix + "-monthly-cost"
 	otherBudget := "arn:aws:budgets::" + n.account + ":budget/" + n.prefix + "-x"
 	monitor := "arn:aws:ce::" + n.account + ":anomalymonitor/x"
@@ -1074,7 +1074,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 			simCtx(explicitDeny, ai, "*", bypass, actKMSCreateKey, actKMSPutKeyPolicy),
 		}},
 		{
-			heading: "# 統制の構成物と " + ai + " の policy（deployment-identity/ADR-0201 決定3・5・7・22）",
+			heading: "# 統制の構成物と " + ai + " の policy（deployment-identity/ADR-0005 決定3・5・7・22）",
 			rows: []simRow{
 				sim(allowed, ai, gp, manage...),
 				sim(implicitDeny, ai, iam+":policy/other", "iam:CreatePolicy", actCreatePolicyVersion, actGetPolicy),
@@ -1089,7 +1089,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 				simCtx(allowed, ai, n.roleARN(ai), policyARN(mbp), actAttachRolePolicy),
 				sim(allowed, plan, mbp, actGetPolicy, actGetPolicyVersion),
 				sim(explicitDeny, apply, mbp, actCreatePolicyVersion),
-				// plan の role は立ち上げの読み取りの role だけを引き受ける。apply の role は引き受けない（deployment-identity/ADR-0201 決定22）。
+				// plan の role は立ち上げの読み取りの role だけを引き受ける。apply の role は引き受けない（deployment-identity/ADR-0005 決定22）。
 				sim(implicitDeny, plan, oaar, actSTSAssumeRole),
 				sim(implicitDeny, apply, oaar, actSTSAssumeRole),
 				sim(allowed, plan, "*", "organizations:DescribeOrganization", "organizations:ListRoots", "organizations:ListAccounts", "iam:ListOrganizationsFeatures", "iam:GetAccountPasswordPolicy", actSSOListInstances),
@@ -1101,13 +1101,13 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 					actSSODeleteAccountAssignment, "sso:PutPermissionsPolicy", "sts:AssumeRoot"),
 				sim(implicitDeny, apply, "*", "sso:DescribePermissionSet", "sso:GetPermissionSet", actSSOListAccountAssignments, actSSOListInstances),
 				simCtx(allowed, ai, n.roleARN(ai), policyARN(gp3), actAttachRolePolicy),
-				// account status report の policy（deployment-identity/ADR-0201 決定7）。
+				// account status report の policy（deployment-identity/ADR-0005 決定7）。
 				sim(allowed, ai, gp4, manage...),
 				simCtx(allowed, ai, n.roleARN(ai), policyARN(gp4), actAttachRolePolicy),
 				simCtx(implicitDeny, ai, n.roleARN(plan), policyARN(gp4), actAttachRolePolicy),
 				sim(explicitDeny, apply, gp4, actCreatePolicyVersion),
 				sim(explicitDeny, apply, bg, actUpdateAssumeRolePolicy, actAttachRolePolicy),
-				// EC2 の account status report の Bucket と role（deployment-identity/ADR-0201 決定5）。
+				// EC2 の account status report の Bucket と role（deployment-identity/ADR-0005 決定5）。
 				sim(explicitDeny, apply, rb, actS3PutBucketPolicy),
 				sim(explicitDeny, apply, rr, actUpdateAssumeRolePolicy),
 				sim(allowed, plan, principals, actSSMGetParameter),
@@ -1122,7 +1122,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 				simCtx(allowed, ai, bg, policyARN(admin), actAttachRolePolicy),
 				sim(implicitDeny, ai, "*", "organizations:DeleteOrganization"),
 				sim(implicitDeny, ai, bg, actDeleteRole),
-				// EC2 の account status report の Bucket・鍵・role の作成と設定（deployment-identity/ADR-0201 決定3・4）。削除は与えない。
+				// EC2 の account status report の Bucket・鍵・role の作成と設定（deployment-identity/ADR-0005 決定3・4）。削除は与えない。
 				sim(allowed, ai, rb, actS3CreateBucket, actS3PutBucketPolicy, actS3PutLifecycleConfiguration),
 				sim(implicitDeny, ai, rb, actS3DeleteBucket),
 				sim(allowed, ai, rr, actCreateRole, actPutRolePolicy),
@@ -1136,7 +1136,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 			reportGate: true,
 		},
 		{
-			heading: "# 委任管理者の指定（deployment-identity/ADR-0201 決定7・21、repository-wide/ADR-0209 決定4）",
+			heading: "# 委任管理者の指定（deployment-identity/ADR-0005 決定7・21、repository-wide/ADR-0013 決定4）",
 			rows: []simRow{
 				sim(allowed, ai, gp2, manage...),
 				simCtx(allowed, ai, n.roleARN(ai), policyARN(gp2), actAttachRolePolicy),
@@ -1198,7 +1198,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 			unknownNote: "  apply-identity の role の managed policy を確かめられないので（上の NG）、委任管理者の指定と解除の権限は確かめない",
 		},
 		{
-			heading: "# IAM Identity Center の permission set と割当（deployment-identity/ADR-0201 決定3・4・5・7・21）",
+			heading: "# IAM Identity Center の permission set と割当（deployment-identity/ADR-0005 決定3・4・5・7・21）",
 			lead:    icLead,
 			rows: []simRow{
 				sim(allowed, ai, gp3, manage...),
@@ -1217,7 +1217,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 			reportGate: true,
 			absentOK:   true,
 		},
-		{heading: "# Chatbot の service-linked role（deployment-identity/ADR-0201 決定3）", rows: []simRow{
+		{heading: "# Chatbot の service-linked role（deployment-identity/ADR-0005 決定3）", rows: []simRow{
 			simCtx(allowed, ai, slr, serviceName("management.chatbot.amazonaws.com"), actCreateServiceLinkedRole),
 			simCtx(implicitDeny, ai, slr, serviceName(spConfig), actCreateServiceLinkedRole),
 			sim(allowed, ai, slr, actGetRole, actUpdateRole),
@@ -1226,7 +1226,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 			sim(implicitDeny, plan, slr, actUpdateRole, actCreateServiceLinkedRole),
 		}},
 		{
-			heading: "# workload の権限の policy と permissions boundary（deployment-identity/ADR-0201 決定5・13-17）",
+			heading: "# workload の権限の policy と permissions boundary（deployment-identity/ADR-0005 決定5・13-17）",
 			rows: []simRow{
 				sim(allowed, ai, wp, manage...),
 				sim(allowed, ai, wrp, manage...),
@@ -1267,7 +1267,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 			},
 			gate: gateWorkload,
 			gated: []simRow{
-				// env の root が account-baseline へ渡す値の読み取り（deployment-identity/ADR-0201 決定17）。
+				// env の root が account-baseline へ渡す値の読み取り（deployment-identity/ADR-0005 決定17）。
 				sim(allowed, plan, contact, actSSMGetParameter),
 				sim(allowed, apply, contact, actSSMGetParameter),
 				simCtx(allowed, apply, or, boundary, actCreateRole, actPutRolePolicy, actDeleteRole),
@@ -1304,7 +1304,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 			reportGate: true,
 		},
 		{
-			heading: "# budgets と Cost Anomaly Detection（deployment-identity/ADR-0201 決定13）",
+			heading: "# budgets と Cost Anomaly Detection（deployment-identity/ADR-0005 決定13）",
 			rows: []simRow{
 				sim(allowed, plan, budget, "budgets:ViewBudget", "budgets:ListTagsForResource"),
 				sim(allowed, plan, monitor, "ce:GetAnomalyMonitors", "ce:ListTagsForResource"),
@@ -1349,7 +1349,7 @@ func permissionSections(n names, sk, skReason string, ic instanceRef, org orgRef
 		// 管理アカウントの apply-identity の role は、account status report の policy（governance-4）で鍵の性質の条件に合う
 		// 鍵の作成と設定を持つ。付いていれば作成が対称暗号の鍵でだけ通ることを、無い構成ではそれらを許さないことを見る。
 		{
-			heading: "# 鍵の性質の条件で限った作成と設定（deployment-identity/ADR-0201 決定3・4）",
+			heading: "# 鍵の性質の条件で限った作成と設定（deployment-identity/ADR-0005 決定3・4）",
 			gate:    gateEc2Report,
 			gated: []simRow{
 				simCtx(allowed, ai, "*", bypassOffCtx("SYMMETRIC_DEFAULT", "ENCRYPT_DECRYPT"), actKMSCreateKey),
@@ -1388,7 +1388,7 @@ func markUnreadOrgRows(sections []section, org orgRef) {
 	}
 }
 
-// otherRegion は、workload の権限が及ばない region。権限は provider の region と us-east-1 に及ぶ（ADR-0208 決定4）。
+// otherRegion は、workload の権限が及ばない region。権限は provider の region と us-east-1 に及ぶ（ADR-0012 決定4）。
 func otherRegion(n names) string {
 	if n.region == "us-west-2" {
 		return "eu-west-1"
@@ -1399,7 +1399,7 @@ func otherRegion(n names) string {
 
 // stackSetARNs は、name の StackSet の UpdateStackSet と stack instance の操作が当たる resource（stackset・stackset-target・
 // UpdateStackSet の type・stack instance の操作の type）の ARN。stackset-target は region を持たない。type はアカウントを持たず、
-// region は UpdateStackSet では `*` という字面、stack instance の操作では展開先になる（deployment-identity/ADR-0201 決定4）。
+// region は UpdateStackSet では `*` という字面、stack instance の操作では展開先になる（deployment-identity/ADR-0005 決定4）。
 // 末尾の ID は作るまで決まらないので、ダミーにする。
 func stackSetARNs(n names, name string) (string, string, string, string) {
 	id := name + ":00000000-0000-0000-0000-0000000000b0"
@@ -1418,7 +1418,7 @@ func stackInstanceRows(n names, other string) []simRow {
 	// policy の type の Resource は StackSet の名前を含まないので、type には別の名前の行を持たない。
 	xss, xst, _, _ := stackSetARNs(n, n.project+"-other")
 	yss, yst, _, _ := stackSetARNs(n, n.project+"-break-glass-x")
-	// 立ち上げの読み取りの role の StackSet も、同じ文で作り・更新でき、削除できない（organization-baseline/ADR-0203）。
+	// 立ち上げの読み取りの role の StackSet も、同じ文で作り・更新でき、削除できない（organization-baseline/ADR-0006）。
 	rss, rst, _, _ := stackSetARNs(n, n.project+"-bootstrap-read")
 	zss, zst, _, _ := stackSetARNs(n, n.project+"-bootstrap-read-x")
 	// 別の region を展開先にした type。TargetRegion は条件に合う provider の region にし、stack instance の操作の type の文が
@@ -1426,8 +1426,8 @@ func stackInstanceRows(n names, other string) []simRow {
 	oty := arnPrefixCFN + other + "::type/resource/AWS-IAM-Role"
 	ai := n.applyIdentity
 	inst := []string{"cloudformation:CreateStackInstances", "cloudformation:UpdateStackInstances"}
-	// TargetRegion は type の評価にだけ付く（deployment-identity/ADR-0201 決定4）。付かないキーを context に与える行は、IAM が見ないものを確かめる。
-	// type の条件は一覧を受けるキー（ArrayOfString）を provider の region に限る（deployment-identity/ADR-0201 決定4）。
+	// TargetRegion は type の評価にだけ付く（deployment-identity/ADR-0005 決定4）。付かないキーを context に与える行は、IAM が見ないものを確かめる。
+	// type の条件は一覧を受けるキー（ArrayOfString）を provider の region に限る（deployment-identity/ADR-0005 決定4）。
 	// provider の region だけの一覧は、条件が StringEquals なら implicitDeny になるので、StringEquals で書いた条件を見つける。
 	// 同じ region を2つ並べた一覧は、`,` を含む1つの値として渡ったときに allowed にならない。
 	tr := func(first string, rest ...string) []string {
@@ -1674,7 +1674,7 @@ func outputDocument(e verifyEnv, bucket, module string) (string, string, error) 
 }
 
 // outputPolicySteps は、出力の2つの Bucket の Bucket Policy が書き手を拒まず、書き手の外と削除を拒むことの確認
-// （state-backend/ADR-0201 決定8）。
+// （state-backend/ADR-0009 決定8）。
 func outputPolicySteps(e verifyEnv) ([]step, error) {
 	n := e.n
 

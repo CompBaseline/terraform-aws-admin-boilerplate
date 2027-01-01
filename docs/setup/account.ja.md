@@ -95,7 +95,7 @@ CI の role が無いのにアカウントの state Bucket が在るか、role �
 
 既定の VPC を消せるのは、手順13 の前だけである。立ち上げを閉じた後は、既定の VPC が残っていても、アカウントを `bootstrapping` へ戻さない。
 
-dev・stg・prd は、この順に1つずつ昇格する。prd への昇格が受け付けられるのは、同じ commit で dev か stg が既に成功しているときだけである（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定43）。
+dev・stg・prd は、この順に1つずつ昇格する。prd への昇格が受け付けられるのは、同じ commit で dev か stg が既に成功しているときだけである（[ADR-0026](../adr/0026-branch-protection-and-required-checks.md) 決定43）。
 
 ### 最初の plan の前（手順6）
 

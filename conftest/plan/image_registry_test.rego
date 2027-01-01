@@ -498,7 +498,7 @@ test_violation_key_policy_unreadable if {
 	fixture.has(ecr13, p.deny) with input as registry(replace(4, unknown))
 }
 
-# name_prefix は同じ鍵の module の alias から取る。ほかの project の token の repository が在っても割れない（image-registry/ADR-0201 決定5）。
+# name_prefix は同じ鍵の module の alias から取る。ほかの project の token の repository が在っても割れない（image-registry/ADR-0004 決定5）。
 test_pass_key_policy_name_prefix_with_other_project_repository if {
 	web := "module.image_registry.module.repository[\"svc/api\"]"
 	others := [

@@ -1,4 +1,4 @@
-# ops-notification の合成の不変条件（ops-notification/ADR-0001・0101・0102・0201、ADR-0301 決定7・12）。Topic Policy と Key Policy と
+# ops-notification の合成の不変条件（ops-notification/ADR-0001・0002・0003・0004、ADR-0015 決定7・12）。Topic Policy と Key Policy と
 # IAM は別の module が組むので、送り手と publish する role が両方の文書で一致することを、ここで突き合わせる。
 package plan.ops_notification
 
@@ -119,7 +119,7 @@ deny contains msg if {
 }
 
 # 置く条件を持つ前の呼び出し（module.us_east_1_topic）の構成物は、removed で state から外すだけにする（usecases/ops-notification の
-# main.tf の removed、deployment-identity/ADR-0201 決定18）。forget の外の操作で残れば、置き方の照合の外に残るので落とす。
+# main.tf の removed、deployment-identity/ADR-0005 決定18）。forget の外の操作で残れば、置き方の照合の外に残るので落とす。
 retired_module := "module.us_east_1_topic."
 
 # 削除は lib.changes に載らないので、入力を直に読む。
@@ -226,7 +226,7 @@ deny contains msg if {
 	some t in topics
 	got := service_principals(body(t.topic_policy))
 	got != t.publishers
-	msg := sprintf("[PLAN-NOTIFY-01] %s の送り手 %v が、宣言の送り手 %v と一致しません（ops-notification/ADR-0101）", [t.topic_policy, sort(got), sort(t.publishers)])
+	msg := sprintf("[PLAN-NOTIFY-01] %s の送り手 %v が、宣言の送り手 %v と一致しません（ops-notification/ADR-0002）", [t.topic_policy, sort(got), sort(t.publishers)])
 }
 
 deny contains msg if {
@@ -299,7 +299,7 @@ deny contains msg if {
 	some res in lib.as_array(object.get(s, "Resource", []))
 	lib.policy_variable(res)
 	lib.iam_match(lib.policy_variable_as_wildcard(res), t.arn)
-	msg := sprintf("[PLAN-NOTIFY-03] %s の Allow の Resource %s が policy 変数（${...}）を含み、Topic %s へ publish できるかが plan で決まりません。policy 変数を使わずに値を書いてください（ADR-0402 決定21）", [r.document.address, res, t.arn])
+	msg := sprintf("[PLAN-NOTIFY-03] %s の Allow の Resource %s が policy 変数（${...}）を含み、Topic %s へ publish できるかが plan で決まりません。policy 変数を使わずに値を書いてください（ADR-0018 決定21）", [r.document.address, res, t.arn])
 }
 
 publishing_policies contains {"address": r.document.address, "role": object.get(c.rc.change.after, "role", null), "topic": t.arn} if {
@@ -338,7 +338,7 @@ deny contains msg if {
 
 trust(address) := json.unmarshal(after(address).assume_role_policy) if is_string(after(address).assume_role_policy)
 
-# 置いた schedule group の ARN の並び。provider の region、置くなら us-east-1 の順（ops-notification/ADR-0102 決定2）。
+# 置いた schedule group の ARN の並び。provider の region、置くなら us-east-1 の順（ops-notification/ADR-0003 決定2）。
 group_arns(m) := array.concat([value(m, ["heartbeat", "schedule_group", "arn"])], [a | placed(m); a := value(m, ["heartbeat", "us_east_1_schedule_group", "arn"])])
 
 heartbeat_trust(m) := {
@@ -479,7 +479,7 @@ deny contains msg if {
 	policy := addr(m, ["chat", "policy"])
 	body(policy)
 	chat_policy_actions(policy) != read_actions
-	msg := sprintf("[PLAN-NOTIFY-07] %s の Action %v が、read の Action 集合 %v と一致しません（ops-notification/ADR-0201）", [policy, sort(chat_policy_actions(policy)), sort(read_actions)])
+	msg := sprintf("[PLAN-NOTIFY-07] %s の Action %v が、read の Action 集合 %v と一致しません（ops-notification/ADR-0004）", [policy, sort(chat_policy_actions(policy)), sort(read_actions)])
 }
 
 deny contains msg if {
@@ -498,7 +498,7 @@ read_statement(s) if {
 }
 
 # alarm を読む Resource は、provider の region と、us-east-1 の Topic を置く呼び出しでは us-east-1 の、このアカウントの alarm に
-# 限る（ops-notification/ADR-0201 決定2）。
+# 限る（ops-notification/ADR-0004 決定2）。
 read_resources(policy) := {r |
 	some s in lib.statements(body(policy))
 	not alarm_statement(s)
@@ -518,7 +518,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-NOTIFY-07] %s の Resource %v が、置いた region の alarm %v の外です", [policy, sort(extra), sort(alarm_resources(m))])
 }
 
-# resource-level の権限を alarm に持つ Action（ops-notification/ADR-0201 決定2 の表の1行目）。
+# resource-level の権限を alarm に持つ Action（ops-notification/ADR-0004 決定2 の表の1行目）。
 alarm_actions := {"cloudwatch:describealarmhistory", "cloudwatch:describealarms", "cloudwatch:listtagsforresource"}
 
 alarm_statement(s) if {
@@ -551,7 +551,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-NOTIFY-07] %s の alarm を読む文の Resource %v が、置いた region の alarm %v と一致しません", [policy, sort(got), sort(alarm_resources(m))])
 }
 
-# us-east-1 の Topic・鍵・心拍は us-east-1 に置く（ops-notification/ADR-0001 決定1、repository-wide/ADR-0208 決定1）。
+# us-east-1 の Topic・鍵・心拍は us-east-1 に置く（ops-notification/ADR-0001 決定1、repository-wide/ADR-0012 決定1）。
 deny contains msg if {
 	some m, _ in calls
 	placed(m)

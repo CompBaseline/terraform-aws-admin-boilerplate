@@ -471,7 +471,7 @@ func primaryEmail(c *client, accountID string) (string, error) {
 }
 
 // changePrimaryEmail は、主のメールの変更を始め、確認コードを受けて確定し、読み直して確かめる。
-// 確認コードは引数に載せず、一時ファイルで渡す（ADR-0702 決定27）。
+// 確認コードは引数に載せず、一時ファイルで渡す（ADR-0031 決定27）。
 func changePrimaryEmail(c *client, t *terminal, accountID, next string) error {
 	if err := c.write("account", "start-primary-email-update", flagAccountID, accountID, "--primary-email", next); err != nil {
 		return err

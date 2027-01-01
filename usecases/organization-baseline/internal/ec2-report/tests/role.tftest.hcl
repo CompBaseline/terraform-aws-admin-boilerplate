@@ -33,7 +33,7 @@ run "role" {
     error_message = "role_arn が path と名前から組んだ ARN ではありません。"
   }
 
-  # 管理アカウントの organization_admin の permission set の role だけが引き受ける（organization-baseline/ADR-0102 決定4）。
+  # 管理アカウントの organization_admin の permission set の role だけが引き受ける（organization-baseline/ADR-0003 決定4）。
   assert {
     condition = jsondecode(aws_iam_role.this.assume_role_policy) == {
       Version = "2012-10-17"

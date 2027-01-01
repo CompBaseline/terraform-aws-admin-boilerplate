@@ -24,7 +24,7 @@ const notAncestor = 1
 const endOfOptions = "--end-of-options"
 
 var (
-	errSource       = xerrors.New("デプロイブランチへ入れてよい commit ではありません（ADR-0603 決定31）")
+	errSource       = xerrors.New("デプロイブランチへ入れてよい commit ではありません（ADR-0026 決定31）")
 	errSourceGit    = xerrors.New("git の出力を読めません")
 	errNoDeployEnv  = xerrors.New("env のデプロイブランチが branches.json にありません")
 	sourceSHAFormat = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -78,7 +78,7 @@ type sourceRequest struct {
 	base, baseSHA, headSHA, def string
 }
 
-// checkSource は、Pull Request の head の commit をデプロイブランチ base へ入れてよいかを決めます（ADR-0603 決定31）。
+// checkSource は、Pull Request の head の commit をデプロイブランチ base へ入れてよいかを決めます（ADR-0026 決定31）。
 // base がデプロイブランチでなければ対象外として成功する。そうなら次をすべて要求する。
 //
 //   - デフォルトブランチがデプロイブランチでなく、その entry の from の線のどれかである
@@ -87,7 +87,7 @@ type sourceRequest struct {
 //   - head に、その木の形（[headShape]）が求める run（線の検証と、別に持つ木では取り除きの検証）の成功が、デフォルトブランチに
 //     ついてある（verify。[verifyLine]）
 //
-// head のブランチ名とリポジトリは見ない（理由は ADR-0603 決定31）。
+// head のブランチ名とリポジトリは見ない（理由は ADR-0026 決定31）。
 // 宣言は root（base の commit を取り出した木）のものを読み、env を持たないデプロイブランチがあれば失敗する（決定36）。
 func checkSource(root string, req sourceRequest, ops gitOps, verify lineVerifier, out io.Writer) error {
 	b, err := readBranches(root)

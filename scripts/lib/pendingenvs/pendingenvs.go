@@ -23,7 +23,7 @@ const (
 // ErrDecl は、宣言を読めないか、宣言の形か root の組が誤っていること。
 var ErrDecl = xerrors.New("❌ 立ち上げの終わっていない env の宣言を読めません")
 
-// Members は、名指せる env（メンバーの env。ADR-0604 決定1）。
+// Members は、名指せる env（メンバーの env。ADR-0027 決定1）。
 func Members() []string { return []string{"security", "log-archive", "dev", "stg", "prd"} }
 
 // Envs は、宣言 pending_envs の読み取りの結果。

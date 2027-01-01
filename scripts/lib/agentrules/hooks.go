@@ -179,7 +179,7 @@ func hookGroups(rows []HookRow, agent, contract string) (map[string][]hookGroup,
 //
 // 木の直下を取れないか、起動部が読める通常のファイルでないとき、起動部が binary を起動できないときの終わり方は下位コマンド
 // ごとに違う。command-guard は固定の1行を stderr に出して exit 2（その呼び出しを止める）で、起動部の終了値と出力をそのまま
-// 返す。closed-loop は exit 0（ADR-0703 決定24）。ほかの知らせの hook は、固定の1行を文脈へ
+// 返す。closed-loop は exit 0（ADR-0032 決定24）。ほかの知らせの hook は、固定の1行を文脈へ
 // 渡して exit 0。契約の版は、宣言の表を読む command-guard にだけ渡す —— Codex の hook は command の字面が変わるたびに
 // 信頼し直すまで走らないので、表に関わらない行の字面を宣言の変更で動かさない。
 func hookCommand(h HookRow, contract string) string {

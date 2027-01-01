@@ -92,15 +92,15 @@ pr-comment-fence-lint:
 actions-mise-pin-lint:
 	@$(call RUN_SCRIPT,workflow/actions-mise-pin-lint,)
 
-.PHONY: runner-token-lint ## GitHub の token が運用機構のビルドとコンテナの環境に渡らず、起動した道具と build の secret にだけ渡ることを検査（ADR-0503 決定4・12）
+.PHONY: runner-token-lint ## GitHub の token が運用機構のビルドとコンテナの環境に渡らず、起動した道具と build の secret にだけ渡ることを検査（ADR-0021 決定4・12）
 runner-token-lint:
 	@$(call RUN_SCRIPT,workflow/runner-token-lint,)
 
-.PHONY: push-hook-lint ## 手元の pre-push が、push の後では遅い検査を push の差分によらず毎回起動する形であることを検査（ADR-0501 決定26）
+.PHONY: push-hook-lint ## 手元の pre-push が、push の後では遅い検査を push の差分によらず毎回起動する形であることを検査（ADR-0019 決定26）
 push-hook-lint:
 	@$(call RUN_SCRIPT,workflow/push-hook-lint,)
 
-.PHONY: check-paths-lint ## 検査の宣言の paths が、道具の外の走査器が読む入力を覆い、空の paths が常に走らせる理由を持ち、導く検査の paths が導いたものと一致することを検査（ADR-0603 決定17）
+.PHONY: check-paths-lint ## 検査の宣言の paths が、道具の外の走査器が読む入力を覆い、空の paths が常に走らせる理由を持ち、導く検査の paths が導いたものと一致することを検査（ADR-0026 決定17）
 check-paths-lint:
 	@$(call RUN_SCRIPT,workflow/check-paths-lint,)
 

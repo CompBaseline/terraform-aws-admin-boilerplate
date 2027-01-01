@@ -8,7 +8,7 @@ variable "project" {
     error_message = "project は英小文字と数字だけにしてください。"
   }
 
-  # repository-wide/ADR-0210 決定5。
+  # repository-wide/ADR-0014 決定5。
   validation {
     condition     = alltrue([for w in module.project_token.cloud_words : contains([false], strcontains(var.project, w))])
     error_message = "project にクラウドの種類の名前（aws・gcp・azure など。一覧は modules/project-token の cloud_words）を含めないでください。"
@@ -30,7 +30,7 @@ variable "retention_days" {
   type        = number
   nullable    = false
 
-  # 範囲の根拠は audit-evidence/ADR-0101 決定3。
+  # 範囲の根拠は audit-evidence/ADR-0002 決定3。
   validation {
     condition     = var.retention_days >= 365 && var.retention_days <= 3653 && floor(var.retention_days) == var.retention_days
     error_message = "retention_days は 365 以上 3653 以下の整数にしてください。"
@@ -97,7 +97,7 @@ variable "writers" {
     error_message = "writers.guardduty.detectors は、リージョンの名前（例: ap-northeast-1）から detector の ID（英数字の 1-300 文字）への1件以上の map にしてください。"
   }
 
-  # 書き出しの key は finding のアカウントの prefix を持つので、委任管理者自身の finding の prefix も複製する（audit-evidence/ADR-0106 決定3）。
+  # 書き出しの key は finding のアカウントの prefix を持つので、委任管理者自身の finding の prefix も複製する（audit-evidence/ADR-0007 決定3）。
   validation {
     condition     = alltrue([for g in var.writers.guardduty == null ? [] : [var.writers.guardduty] : try(alltrue([for a in g.finding_account_ids : can(regex("^[0-9]{12}$", a))]) && contains(g.finding_account_ids, g.account_id), false)])
     error_message = "writers.guardduty.finding_account_ids は12桁のアカウントの ID の集合で、writers.guardduty.account_id を含めてください。"

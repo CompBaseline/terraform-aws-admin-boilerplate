@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_partition" "current" {}
 
@@ -12,7 +12,7 @@ data "aws_guardduty_detector" "this" {
 }
 
 # 委任管理者の書き出し先は、同じリージョンのメンバーの finding も運ぶ。prefix を付けず、GuardDuty が書く
-# AWSLogs/<account>/GuardDuty/<region>/ を GuardDuty の受けの Bucket の Bucket Policy の Allow に合わせる（security-tooling/ADR-0104）。
+# AWSLogs/<account>/GuardDuty/<region>/ を GuardDuty の受けの Bucket の Bucket Policy の Allow に合わせる（security-tooling/ADR-0005）。
 resource "aws_guardduty_publishing_destination" "this" {
   for_each = var.regions
 

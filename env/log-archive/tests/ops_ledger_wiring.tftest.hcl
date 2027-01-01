@@ -1,4 +1,4 @@
-# ops-migrate の記録の Bucket の配線（repository-wide/ADR-0606 決定12・16）。Bucket Policy の形は Policy Test の
+# ops-migrate の記録の Bucket の配線（repository-wide/ADR-0029 決定12・16）。Bucket Policy の形は Policy Test の
 # plan.env_ops_ledger（PLAN-OPL-*）が、この root の mock の plan で見る。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
@@ -70,7 +70,7 @@ run "ops_roles_follow_the_naming_rule" {
       stg           = "arn:aws:iam::555555555555:role/break-glass/tabp-break-glass"
       prd           = "arn:aws:iam::666666666666:role/break-glass/tabp-break-glass"
     }
-    error_message = "手元の経路の主体が、6つの env のアカウントの break-glass の role（path /break-glass/、名前 tabp-break-glass）になっていません（repository-wide/ADR-0606 決定19）。"
+    error_message = "手元の経路の主体が、6つの env のアカウントの break-glass の role（path /break-glass/、名前 tabp-break-glass）になっていません（repository-wide/ADR-0029 決定19）。"
   }
 
   assert {
@@ -85,7 +85,7 @@ run "ops_roles_follow_the_naming_rule" {
 
   assert {
     condition     = output.ops_ledger.local_bucket_name == "tabp-log-archive-ops-local-123456789012-ap-northeast-1-an" && output.ops_ledger.local_bucket_arn == "arn:aws:s3:::tabp-log-archive-ops-local-123456789012-ap-northeast-1-an"
-    error_message = "手元の経路の記録の Bucket が、このアカウントの tabp-log-archive-ops-local の名前になっていません（repository-wide/ADR-0606 決定16）。"
+    error_message = "手元の経路の記録の Bucket が、このアカウントの tabp-log-archive-ops-local の名前になっていません（repository-wide/ADR-0029 決定16）。"
   }
 
   assert {

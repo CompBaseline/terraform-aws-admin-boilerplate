@@ -1500,7 +1500,7 @@ test_violation_named_admin_with_wildcard_principal if {
 }
 
 # 段4 の実行者（path の無い IAM user）は、宣言した間だけ、管理アカウントの identity root の plan でだけ、名指しの管理の文に入れる
-# （organization-baseline/ADR-0102 決定3）。
+# （organization-baseline/ADR-0003 決定3）。
 bootstrap_user_arn := named_user("user/tabp-bootstrap")
 
 # named_user は、名指しの role と同じアカウントの、resource の部分が principal の ARN。
@@ -1731,7 +1731,7 @@ test_violation_named_user_sid_declaration_malformed if {
 	}
 }
 
-# modules/kms/tests/policy.tftest.hcl の permission_set_reader の期待値と同じ文（state-backend/ADR-0201 決定10）。
+# modules/kms/tests/policy.tftest.hcl の permission_set_reader の期待値と同じ文（state-backend/ADR-0009 決定10）。
 reader := {
 	"Sid": "PermissionSetsViaS3Read0",
 	"Effect": "Allow",
@@ -2059,7 +2059,7 @@ test_pass_image_registry_key_policy_in_workload_root if {
 	}
 }
 
-# 別のアカウントの role の S3 を経た読み取り（repository-wide/ADR-0301 決定12 の但し書き）。鍵のアカウントは root の文から取る。
+# 別のアカウントの role の S3 を経た読み取り（repository-wide/ADR-0015 決定12 の但し書き）。鍵のアカウントは root の文から取る。
 key_account := split(root.Principal.AWS, ":")[4]
 
 reader_statement := {

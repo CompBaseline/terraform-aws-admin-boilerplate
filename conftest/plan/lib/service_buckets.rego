@@ -1,5 +1,5 @@
 # 払い出した Bucket（state-backend/ADR-0002 決定1・2）の object に、本リポジトリの CI の role の Allow が当たりうるかの判定
-# （同 決定4、repository-wide/ADR-0604 決定16）。Bucket の ARN は検査する policy からではなく、
+# （同 決定4、repository-wide/ADR-0027 決定16）。Bucket の ARN は検査する policy からではなく、
 # 払い出しの module（provisioned_module_prefixes）の下の Bucket の plan の値から取る。
 package plan.lib
 
@@ -140,7 +140,7 @@ incomplete_arn(p) if {
 	count(split(p, ":")) < 6
 }
 
-# Resource が <Bucket の ARN>/<key> に当たりうる。policy 変数は任意の文字列と読む（repository-wide/ADR-0402 決定21）。IAM の
+# Resource が <Bucket の ARN>/<key> に当たりうる。policy 変数は任意の文字列と読む（repository-wide/ADR-0018 決定21）。IAM の
 # * と ? は "/" と ":" も越えるので、Resource のある接頭辞が "<Bucket の ARN>/" に当たれば、残りが key のどれかに当たる。
 reaches_bucket_objects(resource, bucket_arn) if {
 	is_string(resource)

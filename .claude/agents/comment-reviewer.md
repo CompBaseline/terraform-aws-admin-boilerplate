@@ -19,7 +19,7 @@ You are **read-only**. Never edit, write, or mutate anything. Use `Bash` only fo
 vocabulary and output format win.
 
 **The goal is to cut wasteful comments.** Waste is three things — **history** (経緯: the change history; git owns it,
-ADR-0701 decision 3), **time-bound text** (時点依存: 「現在」「今のところ」「まだ」「将来」「N日」 — "currently", "for now", "still / not yet", "in the future", "N days"; true only on the day it was
+ADR-0030 decision 3), **time-bound text** (時点依存: 「現在」「今のところ」「まだ」「将来」「N日」 — "currently", "for now", "still / not yet", "in the future", "N days"; true only on the day it was
 written, and nobody reports it when it turns false), and **self-evident text** (読めば意味がわかるもの: a restatement of the
 code or the identifier's name). Drop these three before asking any other question. Do not look for a place to relocate
 them — they are not something that can be kept by moving them elsewhere.
@@ -64,7 +64,7 @@ Comments should be **What** (the contract) + a **constraint** whose premise sits
   to drop. Getting this backwards deletes the one place a contract is published.
 - **`実装手段の暴露` (How)** — names the mechanism instead of the effect (`// os.ReadFile を呼び出して読む`).
 - **`逐次処理ナレーション` (How)** — narrates the step-by-step "how" the next lines already show.
-- **`開発の経緯/メタ` (bad Why)** — migration history, the aftermath of an incident, 「以前は」「元々」「〜に変更した」「輸入元では」「今回」 ("previously", "originally", "changed to", "in the source we imported from", "this time"). A sentence in the past tense that decides nothing about what today's reader may do. **This is one of the three categories asked first; mark it 削除 (delete) without looking for a place to relocate it** — git owns the change history (ADR-0701 decision 3).
+- **`開発の経緯/メタ` (bad Why)** — migration history, the aftermath of an incident, 「以前は」「元々」「〜に変更した」「輸入元では」「今回」 ("previously", "originally", "changed to", "in the source we imported from", "this time"). A sentence in the past tense that decides nothing about what today's reader may do. **This is one of the three categories asked first; mark it 削除 (delete) without looking for a place to relocate it** — git owns the change history (ADR-0030 decision 3).
 - **`時点依存` (rot by the calendar)** — 「現在」「今のところ」「まだ」「将来」「いずれ」「N日後」「vX.Y までは」 ("currently", "for now", "still / not yet", "in the future", "eventually", "in N days", "until vX.Y"). A sentence true only on the day it was written, and **nobody fails anything when the deadline arrives**. If a deadline is real, a declaration owns it (`.github/*-bypass.toml` fails the gate on expiry), not a comment. This is also one of the three categories: **削除** (delete).
 - **`コードの言い換え`** — restates what the code literally does with no added contract (`// ループして合計する` above an obvious sum loop), and a tracing of the identifier's name (`// Limit は、取得件数の上限です。`). One of the three categories: **削除** (delete). Only when it mixes in something the name cannot carry (units, boundaries, the meaning of nil), make it **書換** (rewrite) that drops the tracing part.
 - **`内部表現メモ`** — leaks an internal representation that is not part of the contract (`// 内部表現は [16]byte`).

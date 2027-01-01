@@ -26,7 +26,7 @@ const (
 var (
 	// serviceAccessPrincipals は、3.9 で信頼アクセスを有効にするサービス。委任管理者の指定の API が
 	// 信頼アクセスを有効にするサービス（GuardDuty・Inspector・Security Hub）は含めない。EC2 は、declarative policy の
-	// account status report の作成に要る（organization-baseline/ADR-0101 決定7）。
+	// account status report の作成に要る（organization-baseline/ADR-0002 決定7）。
 	serviceAccessPrincipals = []string{"access-analyzer.amazonaws.com", "cloudtrail.amazonaws.com", "config.amazonaws.com", "ec2.amazonaws.com"}
 
 	errQuotaNotFound = xerrors.New("Organizations のアカウント数の quota がただ1つに決まりません")

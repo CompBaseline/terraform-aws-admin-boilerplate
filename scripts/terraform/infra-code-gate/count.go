@@ -17,7 +17,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// countedSuffixes は、Terraform が構成として読むファイルです（ADR-0103 決定11）。読んだファイルの集合と find の
+// countedSuffixes は、Terraform が構成として読むファイルです（ADR-0004 決定11）。読んだファイルの集合と find の
 // 一覧との突き合わせは hcl-input が持ち、ここは走査の対象が0件でないこと、root の外に構成ファイルが無いことに使います。
 var countedSuffixes = []string{".tf", ".tf.json", ".tftest.hcl", ".tftest.json", ".tfquery.hcl"}
 

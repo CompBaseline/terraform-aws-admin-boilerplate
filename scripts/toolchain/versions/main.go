@@ -6,10 +6,10 @@
 //	                 読む入力を覆うことも見る
 //	lock             mise.lock を書き直す
 //	lock-check       mise.lock が宣言どおりかを検査する
-//	agent-check      エージェントが直接呼ぶ道具（ADR-0501 決定33 の但し書き）を、build・test・CI の経路が呼んでいないかを検査する
+//	agent-check      エージェントが直接呼ぶ道具（ADR-0019 決定33 の但し書き）を、build・test・CI の経路が呼んでいないかを検査する
 //	signature-check  mise.lock の AWS CLI の照合値を配布元の署名で照らす
 //
-// **版の正本は mise.toml である**（ADR-0501 決定19）。Dockerfile の `FROM golang:` や
+// **版の正本は mise.toml である**（ADR-0019 決定19）。Dockerfile の `FROM golang:` や
 // go.mod の `go` ディレクティブは同じ事実の写しであり、写しは放っておくと古くなる。
 //
 // ずれの捕まりにくさがこの道具の存在理由である。`mise.toml` の go と Dockerfile の
@@ -306,7 +306,7 @@ func checkLayerPin(path string) error {
 
 // checkDisableTools は、mise.toml の中身 content の [settings] の disable_tools が、[tools] が宣言する `npm:` と `pypi:` の道具と
 // ちょうど同じ集合であることを検め、外した道具の数を返します。**npm・pypi の道具が外れていないと、mise が
-// リポジトリの lockfile を読まずに推移的な依存を解決し直して入れる**（ADR-0503 決定1）。余りは、宣言した道具を
+// リポジトリの lockfile を読まずに推移的な依存を解決し直して入れる**（ADR-0021 決定1）。余りは、宣言した道具を
 // mise の外へ黙って落とす。外す道具が1つも無い宣言は、何も照らしていないので落とす。
 func checkDisableTools(content []byte) (int, error) {
 	entries, err := misetoml.Parse(content)
@@ -551,7 +551,7 @@ func rules(v declared) []rule {
 		toolsDockerfile = "docker/tools/Dockerfile"
 		hostToolsMk     = ".makefiles/host-tools.mk"
 		// 層の検査（conftest/hcl/layer）が、required_version の下限が pin と同じでないことを見るために読む pin
-		// （ADR-0502 決定2）。Rego は最上位の terraform_pin を読むので、照合も最上位の字下げ（2つの空白）の行に限る。
+		// （ADR-0020 決定2）。Rego は最上位の terraform_pin を読むので、照合も最上位の字下げ（2つの空白）の行に限る。
 		layerDecl = layerDeclFile
 	)
 
@@ -571,7 +571,7 @@ func rules(v declared) []rule {
 		{label: "python の導入", file: hostToolsMk, re: miseInstallRe("python"), version: v.Python, count: 1},
 		{label: "uv の導入", file: hostToolsMk, re: miseInstallRe(uvTool), version: v.UV, count: 1},
 		{label: "層の検査の terraform の pin", file: layerDecl, re: topLevelJSONRe("terraform_pin"), version: v.Terraform, count: 1},
-		// ベースイメージの実ランタイムと突き合わせる側の値（ADR-0503 決定3）。イメージの
+		// ベースイメージの実ランタイムと突き合わせる側の値（ADR-0021 決定3）。イメージの
 		// タグの行が合っていても、tag が指す中身がずれていればこちらが落とす。
 		{label: "go の照合値", file: toolsDockerfile, re: shellVarRe("declared_go"), version: v.Go, count: 1},
 		{label: "node の照合値", file: toolsDockerfile, re: shellVarRe("declared_node"), version: v.Node, count: 1},
@@ -611,7 +611,7 @@ func pypiReport(tools []pypiTool) string {
 // 呼び手が検査に使った中身を渡すもので、そのファイルは読み直さずにこれへ rule を当てます。
 func plan(rs []rule, root string, read map[string]string) (map[string]string, error) {
 	// **rule が0件なら何も検査していない。** 表が空になったことを「一致」と報告しない
-	// （ADR-0702 決定13）。
+	// （ADR-0031 決定13）。
 	if len(rs) == 0 {
 		return nil, xerrors.Wrap(errShape, "対応表が空です")
 	}

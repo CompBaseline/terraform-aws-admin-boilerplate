@@ -648,7 +648,7 @@ func skipSpaces(s string, i int) int {
 
 // normalizeDest は、指し先から `#` の後ろを除きます（アンカーは diffFragments が別に比べる）。ページの中のアンカーだけの
 // 指し先は "#" として残し、件数を保ちます。
-// 訳は正本と同じ指し先を持つ（ADR-0701 決定7）ので、*.ja.md は読み替えない。 // doc-pair:line
+// 訳は正本と同じ指し先を持つ（ADR-0030 決定7）ので、*.ja.md は読み替えない。 // doc-pair:line
 func normalizeDest(d string) string {
 	if i := strings.IndexByte(d, '#'); i >= 0 {
 		d = d[:i]

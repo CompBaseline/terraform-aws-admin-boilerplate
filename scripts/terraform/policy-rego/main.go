@@ -1,4 +1,4 @@
-// policy-rego は、Policy の木（conftest/plan）の Rego のテストを走らせ、結果を判定します（ADR-0402、ADR-0501 決定4・8）。
+// policy-rego は、Policy の木（conftest/plan）の Rego のテストを走らせ、結果を判定します（ADR-0018、ADR-0019 決定4・8）。
 // opa test の入力、出力の形式、ケースごとの上限と、合否の判定はここが持ちます。手元の make tf-policy と、CI の Rego の
 // テストの job（tf-policy-rego と tf-policy）が、同じこのコマンドを呼びます。
 //
@@ -26,7 +26,7 @@ const (
 	policyDir = "conftest/plan"
 	// layerDecl は、Policy が data として読む層の宣言です（conftest/plan/README.md の「入力」）。
 	layerDecl = "conftest/hcl/layer/decl.json"
-	// timeoutDecl は、ケースごとの上限（opa test --timeout）だけを宣言する make のファイルです（ADR-0402 の検証方法は、
+	// timeoutDecl は、ケースごとの上限（opa test --timeout）だけを宣言する make のファイルです（ADR-0018 の検証方法は、
 	// 上限を .makefiles/ が宣言することを求める）。手元も CI も、このファイルを読む。
 	timeoutDecl = ".makefiles/terraform/policy-timeout.mk"
 	reportsDir  = "tmp/tf-policy/reports"

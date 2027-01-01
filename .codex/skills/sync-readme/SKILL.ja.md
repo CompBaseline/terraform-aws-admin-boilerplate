@@ -8,8 +8,8 @@ README を、その直下に実際に在るファイル・ディレクトリの�
 
 **このスキルが直すのは「何が在るか」であって「それが何を保証するか」ではない。** 責務境界、
 supported / unsupported、公開契約は `usecases/<use-case>/README.md` そのものが所有する
-（[ADR-0102](../../../docs/adr/0102-use-case-centric-scope.md) 決定2、
-[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) 決定2）。
+（[ADR-0003](../../../docs/adr/0003-use-case-centric-scope.md) 決定2、
+[ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) 決定2）。
 一覧が古いことと、保証が間違っていることは別の欠陥であり、後者をこのスキルが書き足さない。
 
 ## 使う場面
@@ -26,7 +26,7 @@ supported / unsupported、公開契約は `usecases/<use-case>/README.md` その
 - README の**内容**を書くこと（上記のとおり、所有は当の README とその ADR にある）。
 - 宣言と実体のずれ —— README が述べる保証が、コードの振る舞いと食い違っていること。
   `$impl-review` の `declaration-drift` レンズが持つ。
-- **terraform-docs の生成区間**（`AGENTS.md` トリップワイヤ4、ADR-0701 決定4）。生成区間を
+- **terraform-docs の生成区間**（`AGENTS.md` トリップワイヤ4、ADR-0030 決定4）。生成区間を
   編集することは、判断を待たずに作業を止める条件である。
 
 ## 最初の段: 入力を確かめる
@@ -39,7 +39,7 @@ supported / unsupported、公開契約は `usecases/<use-case>/README.md` その
 
 **これらが確定するまで、ファイルツリーを読まず、何も書かない。**
 
-**README は英語の正本で、同じ場所に日本語の訳 `README.ja.md` が在る**（ADR-0701 決定6-7）。先に正本を直し、同じ変更で訳を合わせる。 <!-- doc-pair:line -->
+**README は英語の正本で、同じ場所に日本語の訳 `README.ja.md` が在る**（ADR-0030 決定6-7）。先に正本を直し、同じ変更で訳を合わせる。 <!-- doc-pair:line -->
 
 ## 同期の仕組み
 
@@ -65,7 +65,7 @@ README が書いているエントリと、実際のエントリを突き合わ�
 ### 触れないもの
 
 - **terraform-docs の生成区間。** 生成器が定めたマーカの内側は、人が書く区間ではない。
-  `variable` / `output` の一覧はそこが持つので、README の散文へ写さない（ADR-0701 決定2）。
+  `variable` / `output` の一覧はそこが持つので、README の散文へ写さない（ADR-0030 決定2）。
 - 隠しファイル・隠しディレクトリ（`.git`、`.DS_Store` 等）—— README が明示的に書いている場合を除く。
 - `.gitignore` に掛かるもの（`tmp/`、ビルド成果物）。
 - 生成物 —— `.terraform.lock.hcl`、`docker/images-pin.toml`、`.github/actions-pin.toml`、
@@ -75,14 +75,14 @@ README が書いているエントリと、実際のエントリを突き合わ�
 ## リポジトリの慣習
 
 <!-- doc-pair:replace-begin -->
-- README の正本は英語で、`README.ja.md` はその日本語の訳である（ADR-0701 決定6-7）。HCL の識別子、
+- README の正本は英語で、`README.ja.md` はその日本語の訳である（ADR-0030 決定6-7）。HCL の識別子、
   ファイル名・ディレクトリ名、技術用語は、どちらでも綴りを変えない。
 <!-- doc-pair:replace-with -->
 <!-- = - README は日本語で書く。HCL の識別子、ファイル名・ディレクトリ名、技術用語は、綴りを変えない。 -->
 <!-- doc-pair:replace-end -->
 - 既存の節の順序と体裁（表・箇条書き・散文）を保つ。ユーザーが明示的に再構成を求めた場合を除く。
 - **まだ正しい散文をそのまま残す。** 文体を理由に書き直さない。差分を最小にする。
-- **変更履歴と経緯を書かない**（ADR-0701 決定3）。「以前は」「〜に変更した」は git が持つ。
+- **変更履歴と経緯を書かない**（ADR-0030 決定3）。「以前は」「〜に変更した」は git が持つ。
 
 ## 変更してよい範囲
 

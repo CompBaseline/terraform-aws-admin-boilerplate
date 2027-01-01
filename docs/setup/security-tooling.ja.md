@@ -6,7 +6,7 @@
 
 手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
 
-security のアカウントの GuardDuty の finding を、`ops-notification` の Slack の channel へ届ける経路を、人が確かめる（[`usecases/security-tooling/README.md`](../../usecases/security-tooling/README.md)、[security-tooling/ADR-0103](../../usecases/security-tooling/docs/adr/0103-guardduty-finding-notification.md)）。rule・dead-letter queue・鍵・alarm は、security の workload root を CI が apply して作る。人が行うのは、apply の後の確かめと、毎月の到達の確かめと、通知が届かなかったときの読み取りである。
+security のアカウントの GuardDuty の finding を、`ops-notification` の Slack の channel へ届ける経路を、人が確かめる（[`usecases/security-tooling/README.md`](../../usecases/security-tooling/README.md)、[security-tooling/ADR-0004](../../usecases/security-tooling/docs/adr/0004-guardduty-finding-notification.md)）。rule・dead-letter queue・鍵・alarm は、security の workload root を CI が apply して作る。人が行うのは、apply の後の確かめと、毎月の到達の確かめと、通知が届かなかったときの読み取りである。
 
 通知が届いた後にすることは、[通知を受けた後の手順書](notification-response.md)に在る。
 
@@ -61,7 +61,7 @@ make setup-security-tooling-notification-check PROFILE=<security の profile>
 
 経路を置いた直後に1回と、毎月の break-glass の試験（[`organization-baseline.md`](organization-baseline.md) の 3.6 の手順4）で行う。security のアカウントで sample finding を作れる人の主体は、break-glass の role だけである。使った日と目的を記録する。
 
-このリポジトリの開発に使う組織では、有効化の policy が GuardDuty を止める間は行わない。有効に戻した後の最初の毎月の試験で行う（[security-tooling/ADR-0103](../../usecases/security-tooling/docs/adr/0103-guardduty-finding-notification.md) 決定7）。 <!-- sample:line -->
+このリポジトリの開発に使う組織では、有効化の policy が GuardDuty を止める間は行わない。有効に戻した後の最初の毎月の試験で行う（[security-tooling/ADR-0004](../../usecases/security-tooling/docs/adr/0004-guardduty-finding-notification.md) 決定7）。 <!-- sample:line -->
 
 ```sh
 make setup-security-tooling-sample-findings PROFILE=<security の break-glass の role の profile>
@@ -116,10 +116,10 @@ aggregator を置いた直後は、まだ集まっていないことが在る。
 
 ### 3.5 使うリージョンの外の GuardDuty と Security Hub を止める
 
-GuardDuty・Inspector・Security Hub の委任管理者の指定を使うリージョン（provider の region と us-east-1。repository-wide/ADR-0209 決定1・8）へ絞る変更（#1024）の昇格の apply の後に、1回だけ行う。指定を外したリージョンにも、security のアカウントの detector と hub は残るので、人が止める。次の2つの変更の昇格より前に行う。どちらも、Security の OU に付いた後は break-glass の role にも効く。
+GuardDuty・Inspector・Security Hub の委任管理者の指定を使うリージョン（provider の region と us-east-1。repository-wide/ADR-0013 決定1・8）へ絞る変更（#1024）の昇格の apply の後に、1回だけ行う。指定を外したリージョンにも、security のアカウントの detector と hub は残るので、人が止める。次の2つの変更の昇格より前に行う。どちらも、Security の OU に付いた後は break-glass の role にも効く。
 
-- `deny-detection-stop` を Security の OU へ広げる変更（GuardDuty と Security Hub を止める操作を拒む。security-tooling/ADR-0201）
-- 使うリージョンの外への要求の拒否を Security の OU へ広げる変更（そのリージョンの読み取りから拒む。organization-baseline/ADR-0101 決定12）
+- `deny-detection-stop` を Security の OU へ広げる変更（GuardDuty と Security Hub を止める操作を拒む。security-tooling/ADR-0006）
+- 使うリージョンの外への要求の拒否を Security の OU へ広げる変更（そのリージョンの読み取りから拒む。organization-baseline/ADR-0002 決定12）
 
 この2つが入った後に、この節の入口が止まるのは次のとおりである。
 
@@ -145,9 +145,9 @@ make setup-security-tooling-retired-regions-check PROFILE=<security の profile>
 
 ### 3.6 GuardDuty の finding の書き出し先を確かめる
 
-security の workload root へ finding の書き出し先を当てる昇格の apply の後と、alarm や監査の前に、security のアカウントの資格情報で行う（security-tooling/ADR-0104）。書き出し先を当てる前に、log-archive の workload root に GuardDuty の受けの Bucket と folder が在ることを、log-archive の read-only の profile で確かめておく（どちらも 404 でなく読めること）。受けの Bucket の Bucket Policy（`aws s3api get-bucket-policy`）に、GuardDuty の Allow の `AWSGuardDutyGetBucketLocation`・`AWSGuardDutyWrite` の2文が在り、`AWSGuardDutyGetBucketLocation` の Resource が受けの Bucket の ARN、`AWSGuardDutyWrite` の Resource がその ARN に `/*` を付けた値であることと、複製のルール（`aws s3api get-bucket-replication`）の filter の prefix が `AWSLogs/<security のアカウント>/GuardDuty/` であることも読む（audit-evidence/ADR-0102 決定2、ADR-0106 決定3）。書き出し先の作成を再試行した後は、成否にかかわらず、log-archive の read-only の profile で、受けの Bucket の key がちょうど `AWSLogs/` の object の版（`aws s3api list-object-versions`）の数と各版の大きさを記録する。版が無ければ0件と記録する（audit-evidence/ADR-0106 の検証方法）。
+security の workload root へ finding の書き出し先を当てる昇格の apply の後と、alarm や監査の前に、security のアカウントの資格情報で行う（security-tooling/ADR-0005）。書き出し先を当てる前に、log-archive の workload root に GuardDuty の受けの Bucket と folder が在ることを、log-archive の read-only の profile で確かめておく（どちらも 404 でなく読めること）。受けの Bucket の Bucket Policy（`aws s3api get-bucket-policy`）に、GuardDuty の Allow の `AWSGuardDutyGetBucketLocation`・`AWSGuardDutyWrite` の2文が在り、`AWSGuardDutyGetBucketLocation` の Resource が受けの Bucket の ARN、`AWSGuardDutyWrite` の Resource がその ARN に `/*` を付けた値であることと、複製のルール（`aws s3api get-bucket-replication`）の filter の prefix が `AWSLogs/<security のアカウント>/GuardDuty/` であることも読む（audit-evidence/ADR-0003 決定2、audit-evidence/ADR-0007 決定3）。書き出し先の作成を再試行した後は、成否にかかわらず、log-archive の read-only の profile で、受けの Bucket の key がちょうど `AWSLogs/` の object の版（`aws s3api list-object-versions`）の数と各版の大きさを記録する。版が無ければ0件と記録する（audit-evidence/ADR-0007 の検証方法）。
 
-このリポジトリの開発に使う組織では、有効化の policy が GuardDuty を止める間は書き出し先を置かない。`export-check` は、使うリージョンのすべてで書き出し先が無いことを `✅` の条件にする。戻すときの順は [security-tooling/ADR-0104](../../usecases/security-tooling/docs/adr/0104-guardduty-finding-export.md) の「このリポジトリの運用」が持つ。 <!-- sample:line -->
+このリポジトリの開発に使う組織では、有効化の policy が GuardDuty を止める間は書き出し先を置かない。`export-check` は、使うリージョンのすべてで書き出し先が無いことを `✅` の条件にする。戻すときの順は [security-tooling/ADR-0005](../../usecases/security-tooling/docs/adr/0005-guardduty-finding-export.md) の「このリポジトリの運用」が持つ。 <!-- sample:line -->
 
 ```sh
 aws s3api head-object --profile <log-archive の read-only の profile> --bucket <project>-log-archive-audit-gd-<log-archive のアカウント>-<region>-an --key AWSLogs/<security のアカウント>/GuardDuty/<region>/
@@ -167,7 +167,7 @@ make setup-security-tooling-export-check PROFILE=<security の profile>
 
 ### 3.7 既に在るメンバーアカウントを Macie のメンバーに足す
 
-security の workload root へ Macie を当てる昇格の apply の後に、1回行う（security-tooling/ADR-0403）。組織の設定の `autoEnable` は、組織に新しく加わるアカウントだけを有効にし、既に在るアカウントはメンバーにしない（Macie User Guide）。Terraform はメンバーを持たない（[security-tooling の README](../../usecases/security-tooling/README.md#why-macie-members-are-added-through-an-entry-point)）。
+security の workload root へ Macie を当てる昇格の apply の後に、1回行う（security-tooling/ADR-0012）。組織の設定の `autoEnable` は、組織に新しく加わるアカウントだけを有効にし、既に在るアカウントはメンバーにしない（Macie User Guide）。Terraform はメンバーを持たない（[security-tooling の README](../../usecases/security-tooling/README.md#why-macie-members-are-added-through-an-entry-point)）。
 
 前提:
 
@@ -187,11 +187,11 @@ make setup-security-tooling-macie-members PROFILE=<security の break-glass の 
 - すべて `Enabled` なら、何も書かずに `✅` で終わる。足すものが在れば、project の名前の打ち込みを受けてから、`足す` の組だけを `CreateMember` で足す（招待はしない）。書き込みの操作はこれだけである
 - 足し終えたら、すべての組を読み直し、`Enabled` でない組を `❌` で出す
 - 途中で失敗したら、そこで止め、足した組と `残り:` の組を出す。打ち直すと、読み取りからやり直し、足した組は `済み` になる
-- 足したメンバーを外す入口は無い。`DisassociateMember`・`DeleteMember` は `deny-detection-stop` が拒む（security-tooling/ADR-0201）
+- 足したメンバーを外す入口は無い。`DisassociateMember`・`DeleteMember` は `deny-detection-stop` が拒む（security-tooling/ADR-0006）
 
 ### 3.8 Macie を確かめる
 
-3.7 の後と、監査の前に、security のアカウントの資格情報で行う（security-tooling/ADR-0403）。読み取りだけである。
+3.7 の後と、監査の前に、security のアカウントの資格情報で行う（security-tooling/ADR-0012）。読み取りだけである。
 
 ```sh
 make setup-security-tooling-macie-check PROFILE=<security の profile>
@@ -201,11 +201,11 @@ make setup-security-tooling-macie-check PROFILE=<security の profile>
 - 組織の読み取りと、管理アカウントが共有するアカウントの ID の一覧から、security のほかのアカウントを Macie のメンバーとして期待する。資格情報のアカウントの ID が一覧の security の ID と違えば、Macie を読まずに止まる。一覧に security のほかのアカウントが無ければ、Macie を読まずに止まる
 - 使うリージョン（provider の region と us-east-1）は、`usecases/security-tooling` の Macie の module の宣言から読む。宣言が読めなければ、Macie を読まずに止まる
 - 使うリージョンごとに、security の Macie の session が `ENABLED` で、組織の設定の `autoEnable` が `true` で、期待するメンバーのそれぞれの関係の状態が `Enabled` であることを読む。外れた項目と、読めなかった項目は `❌` で、ほかの項目とリージョンへ進む。メンバーの行の `❌` には、3.7 の入口を添える
-- 使うリージョンごとに、自動の機微データ検出の `status` が `ENABLED` で、メンバーへの自動の有効化（`autoEnableOrganizationMembers`）が `ALL` であることも読む（security-tooling/ADR-0403 決定8）。`ALL` の間はメンバーごとの状態を変えられないので、メンバーまで有効であることをこの行で見る。外れた値と、読めなかった設定は `❌` になる
+- 使うリージョンごとに、自動の機微データ検出の `status` が `ENABLED` で、メンバーへの自動の有効化（`autoEnableOrganizationMembers`）が `ALL` であることも読む（security-tooling/ADR-0012 決定8）。`ALL` の間はメンバーごとの状態を変えられないので、メンバーまで有効であることをこの行で見る。外れた値と、読めなかった設定は `❌` になる
 
 ### 3.9 使用の alarm が Slack まで届くことを確かめる
 
-security の workload root を置いた後に1回、security のアカウントの break-glass の role の資格情報で行う（security-tooling/ADR-0102、ADR-0001 決定6 の昇格の条件）。使った日と目的を記録する。
+security の workload root を置いた後に1回、security のアカウントの break-glass の role の資格情報で行う（security-tooling/ADR-0003、ADR-0001 決定6 の昇格の条件）。使った日と目的を記録する。
 
 ```sh
 make setup-security-tooling-alarm-notify PROFILE=<security の break-glass の role の profile>
@@ -221,7 +221,7 @@ make setup-security-tooling-alarm-notify PROFILE=<security の break-glass の r
 
 ### 3.10 IAM Access Analyzer の組織の analyzer を確かめる
 
-security の workload root の apply の後と、監査の前に、security のアカウントの資格情報で行う（[security-tooling/ADR-0303](../../usecases/security-tooling/docs/adr/0303-organization-access-analyzer.md)）。読み取りだけである。
+security の workload root の apply の後と、監査の前に、security のアカウントの資格情報で行う（[security-tooling/ADR-0009](../../usecases/security-tooling/docs/adr/0009-organization-access-analyzer.md)）。読み取りだけである。
 
 ```sh
 make setup-security-tooling-access-analyzer-check PROFILE=<security の profile>

@@ -164,20 +164,20 @@ The only thing written is **the body of a layer's `README.md`**, for approved it
 describing what the tree does now**. A proposal to add text as a rule, guarantee or convention ("do X", "guarantee X") stays
 report-only unless a check that would fail it can be named. With or without approval, it would add a claim with no means of
 checking to a document
-([ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decision 12, `AGENTS.md` *Trip-wires* 6).
+([ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) decision 12, `AGENTS.md` *Trip-wires* 6).
 
 The following are not written. They are report-only.
 
 | Not written | Reason |
 | --- | --- |
 | A mismatch between a Contract table and the tree | The paragraph below |
-| A change to supported / unsupported | Judging a requirement out of scope is a stop point ([ADR-0102](../../../docs/adr/0102-use-case-centric-scope.md) decisions 5 and 7, `AGENTS.md` *Where you may stop*) |
-| The `Official implementation reference` section | Owned by `interpretation-audit` ([ADR-0206](../../../docs/adr/0206-official-implementations-as-reference.md) decisions 8, 12 and 13) |
+| A change to supported / unsupported | Judging a requirement out of scope is a stop point ([ADR-0003](../../../docs/adr/0003-use-case-centric-scope.md) decisions 5 and 7, `AGENTS.md` *Where you may stop*) |
+| The `Official implementation reference` section | Owned by `interpretation-audit` ([ADR-0010](../../../docs/adr/0010-official-implementations-as-reference.md) decisions 8, 12 and 13) |
 | terraform-docs generated regions | Generated artifacts (`AGENTS.md` *Trip-wires* 4) |
 | `AGENTS.md`, ADR bodies | Protected documents (`AGENTS.md` *Protected documents*) |
 | Implementation code | Outside this skill's scope |
 
-A Contract table is README prose, but it states the public contract ([ADR-0201](../../../docs/adr/0201-public-interface-policy.md)).
+A Contract table is README prose, but it states the public contract ([ADR-0005](../../../docs/adr/0005-public-interface-policy.md)).
 A mismatch between the table and the tree is a disagreement between two sources that claim authority (`AGENTS.md` *Trip-wires* 5).
 Do not align the README to the tree here. Show both locations, keep it report-only, and return the choice of which to move
 to the user. Changing a `variable` / `output` on the tree side is a change to the public contract.

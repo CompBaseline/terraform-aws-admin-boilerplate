@@ -2,7 +2,7 @@
 
 # default-regions
 
-partition ごとの、AWS が既定で有効とするリージョン（opt-in でないもの）の集合を出力する一般 module（ADR-0102 決定12、[ADR-0209](../../docs/adr/0209-default-regions-for-regional-controls.md)）。resource と provider を持たない。リージョンごとの安全側の設定を置く usecase と、それを apply する CI の role の権限が、同じ集合を読む。使うリージョン（呼ぶ側の provider のリージョンと us-east-1）の集合も出す。
+partition ごとの、AWS が既定で有効とするリージョン（opt-in でないもの）の集合を出力する一般 module（ADR-0003 決定12、[ADR-0013](../../docs/adr/0013-default-regions-for-regional-controls.md)）。resource と provider を持たない。リージョンごとの安全側の設定を置く usecase と、それを apply する CI の role の権限が、同じ集合を読む。使うリージョン（呼ぶ側の provider のリージョンと us-east-1）の集合も出す。
 
 ## 持つもの
 
@@ -17,13 +17,13 @@ partition ごとの、AWS が既定で有効とするリージョン（opt-in �
 
 ## 持たないもの
 
-- `aws` の外の partition の集合。key を置かないので、読む usecase は plan を止めるか、文を置かない（ADR-0209 決定2・4）
-- opt-in のリージョン（ADR-0209 の意図的に捨てるもの）
-- 利用者の入力。集合を入力にしない（ADR-0204 決定2、ADR-0208 決定3）。`home_region` は利用者の入力ではなく、呼ぶ側の provider のリージョンである
+- `aws` の外の partition の集合。key を置かないので、読む usecase は plan を止めるか、文を置かない（ADR-0013 決定2・4）
+- opt-in のリージョン（ADR-0013 の意図的に捨てるもの）
+- 利用者の入力。集合を入力にしない（ADR-0008 決定2、ADR-0012 決定3）。`home_region` は利用者の入力ではなく、呼ぶ側の provider のリージョンである
 
 ## 写し
 
-Terraform を読まない道具のための写しは次の3つに限る（ADR-0209 決定6）。
+Terraform を読まない道具のための写しは次の3つに限る（ADR-0013 決定6）。
 
 - `conftest/plan/decl.json` の `default_regions.aws`: account-baseline の reference の plan のリージョンとずれると `PLAN-ACB-01` が、CI の role の Deny（使うリージョンに限る service の外の Action）とずれると `PLAN-REGION-02` が落とす
 - `conftest/plan/decl.json` の `organization_baseline.unused_regions.used_regions`: 使うリージョン（`used_by_partition`）の写し。SCP と Inspector の policy のリージョン（`PLAN-ORG-*`）、account-baseline の Config の型のリージョン（`PLAN-ACB-01`）、CI の role の Deny のうち使うリージョンに限る service の Action のもの（`PLAN-REGION-02`）とずれると落ちる
@@ -38,7 +38,7 @@ Terraform を読まない道具のための写しは次の3つに限る（ADR-02
 
 - Terraform は `>= 1.6.0, < 2.0.0`。provider を持たない。下限はテストが使う `expect_failures` の要求である（`terraform test` の 1.6.0 から）
 
-## 公式実装の参照（ADR-0206 決定7・8）
+## 公式実装の参照（ADR-0010 決定7・8）
 
 参照日: 2026-11-25
 
@@ -53,5 +53,5 @@ Terraform を読まない道具のための写しは次の3つに限る（ADR-02
 
 採用しなかった知見と理由:
 
-- `data.aws_regions` で有効なリージョンを読むこと: 結果がアカウントの状態で変わり、plan の時点で API を呼ぶ。CI の role の権限と egress の宛先を、固定の集合で列挙できない（[ADR-0209](../../docs/adr/0209-default-regions-for-regional-controls.md) 決定3）
+- `data.aws_regions` で有効なリージョンを読むこと: 結果がアカウントの状態で変わり、plan の時点で API を呼ぶ。CI の role の権限と egress の宛先を、固定の集合で列挙できない（[ADR-0013](../../docs/adr/0013-default-regions-for-regional-controls.md) 決定3）
 - SSM の公開 parameter（`/aws/service/global-infrastructure/regions`）から集合を組むこと: opt-in のリージョンも含み、plan の時点で API を呼ぶ。同じ理由で採らない

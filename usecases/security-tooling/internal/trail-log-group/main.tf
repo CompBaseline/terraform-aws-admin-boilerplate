@@ -1,13 +1,13 @@
 # kics-scan disable=ef0b316a-211e-42f1-888e-64efe172b755,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10,e592a0c5-5bdb-414c-9066-5dba7cdea370
 # ef0b316a（保持日数）: KICS は変数参照の値を解けず、許容値に無いと判定する。許容値への限定は usecase の variables.tf の validation が持つ。撤回: KICS が変数参照の値を解くようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 data "aws_partition" "current" {}
 
-# metric filter は Log Group と同じ module に置く（ADR-0102 決定18、layer の LY301）。modules/log-group は filter を持たないので、
+# metric filter は Log Group と同じ module に置く（ADR-0003 決定18、layer の LY301）。modules/log-group は filter を持たないので、
 # Log Group をここで作る（modules/log-group の README の「持たないもの」）。
 resource "aws_cloudwatch_log_group" "this" {
   name                        = var.name
@@ -26,11 +26,11 @@ resource "aws_cloudwatch_log_group" "this" {
 }
 
 locals {
-  # break-glass の user と role は path /break-glass/ で見分ける（organization-baseline/ADR-0201 決定1・4）。アカウントは組織の全体。
+  # break-glass の user と role は path /break-glass/ で見分ける（organization-baseline/ADR-0004 決定1・4）。アカウントは組織の全体。
   break_glass_user = "arn:${data.aws_partition.current.partition}:iam::*:user/break-glass/*"
   break_glass_role = "arn:${data.aws_partition.current.partition}:iam::*:role/break-glass/*"
 
-  # 欄の名前は AWS の文書に無いか例が無いので、実際の事象の形に合わせる（security-tooling/ADR-0102 決定2）。
+  # 欄の名前は AWS の文書に無いか例が無いので、実際の事象の形に合わせる（security-tooling/ADR-0003 決定2）。
   patterns = {
     # Security Hub の CloudWatch.1 の文字列そのまま。項を足すと、その control が filter を認めない。
     "root-usage"              = "{$.userIdentity.type=\"Root\" && $.userIdentity.invokedBy NOT EXISTS && $.eventType !=\"AwsServiceEvent\"}"

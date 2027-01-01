@@ -1,8 +1,8 @@
 # deployment-identity の CI の role で、ARN の region を `*` にした Allow が、同じ role の inline policy か、同じ role に付く
-# customer managed policy の aws:RequestedRegion の Deny で宣言のリージョンに限られていること（repository-wide/ADR-0209 決定4、ADR-0301 決定11 の但し書き）。
-# 費用の掛かる検知と記録の service の Action は使うリージョンに、ほかは既定で有効な集合に限る（ADR-0209 決定1・8）。
-# region を名指す Allow の ARN は、使うリージョンのものに限ること（ADR-0208 決定4、ADR-0209 決定4）。security の組織の
-# analyzer の作成と読み取りの Allow は、使うリージョンのその名前の ARN のちょうどの集合であること（security-tooling/ADR-0303 決定3）。
+# customer managed policy の aws:RequestedRegion の Deny で宣言のリージョンに限られていること（repository-wide/ADR-0013 決定4、ADR-0015 決定11 の但し書き）。
+# 費用の掛かる検知と記録の service の Action は使うリージョンに、ほかは既定で有効な集合に限る（ADR-0013 決定1・8）。
+# region を名指す Allow の ARN は、使うリージョンのものに限ること（ADR-0012 決定4、ADR-0013 決定4）。security の組織の
+# analyzer の作成と読み取りの Allow は、使うリージョンのその名前の ARN のちょうどの集合であること（security-tooling/ADR-0009 決定3）。
 package plan.deployment_identity_region_deny
 
 import data.plan.lib
@@ -29,7 +29,7 @@ well_formed_regions if {
 
 declared_regions := {r | some r in region_list} if well_formed_regions
 
-# 使うリージョンの写しは SCP と同じもの（repository-wide/ADR-0209 決定6）を読み、新しく増やさない。
+# 使うリージョンの写しは SCP と同じもの（repository-wide/ADR-0013 決定6）を読み、新しく増やさない。
 default used_region_list := null
 
 used_region_list := object.get(ur, "used_regions", null) if {
@@ -126,8 +126,8 @@ wildcard_allows contains {"role": role, "path": r.document.path, "address": r.do
 }
 
 # apply-identity は、使うリージョンに置く resource（委任管理者の指定）の Action だけを見る。ほかの region が `*` の Allow
-# （StackSet の type の ARN）は、cloudformation:TargetRegion の条件で provider の region に限る（deployment-identity/ADR-0201
-# 決定4）もので、repository-wide/ADR-0209 の集合に置く resource ではない。
+# （StackSet の type の ARN）は、cloudformation:TargetRegion の条件で provider の region に限る（deployment-identity/ADR-0005
+# 決定4）もので、repository-wide/ADR-0013 の集合に置く resource ではない。
 checked_action(role, _) if role != "apply_identity"
 
 checked_action("apply_identity", a) if used_action(a)
@@ -155,8 +155,8 @@ named_region_allows contains {"role": role, "path": r.document.path, "address": 
 }
 
 # リージョンを限る Deny: Resource が "*" だけで、条件が StringNotEquals の aws:RequestedRegion だけのもの。plan と apply の role
-# は inline policy からだけ（deployment-identity/ADR-0201 決定13）、apply-identity は inline policy と、その role に付く customer
-# managed policy から拾う（repository-wide/ADR-0209 決定4、委任管理者の Deny は ADR-0201 決定7 の -governance-2 に在る）。
+# は inline policy からだけ（deployment-identity/ADR-0005 決定13）、apply-identity は inline policy と、その role に付く customer
+# managed policy から拾う（repository-wide/ADR-0013 決定4、委任管理者の Deny は ADR-0005 決定7 の -governance-2 に在る）。
 region_denies contains {"role": role, "path": r.document.path, "actions": lib.lower_all(s.Action), "regions": {v | some v in lib.as_array(s.Condition.StringNotEquals["aws:RequestedRegion"])}} if {
 	some role, cfg in roles
 	some r in lib.readable
@@ -209,7 +209,7 @@ deny contains msg if {
 deny contains msg if {
 	some x in wildcard_allows
 	not covered(x.role, x.action)
-	msg := sprintf("[PLAN-REGION-01] %s: %s の Allow が、ARN の region を * にして %s を許していますが、%s の role の Deny の置き場（plan と apply は inline policy、apply-identity は inline policy とその role に付く customer managed policy）に、それを aws:RequestedRegion が宣言のリージョンの外のとき拒む Deny がありません（使うリージョンに限る service の Action は使うリージョンの外。repository-wide/ADR-0209 決定4）", [x.path, x.address, x.action, x.role])
+	msg := sprintf("[PLAN-REGION-01] %s: %s の Allow が、ARN の region を * にして %s を許していますが、%s の role の Deny の置き場（plan と apply は inline policy、apply-identity は inline policy とその role に付く customer managed policy）に、それを aws:RequestedRegion が宣言のリージョンの外のとき拒む Deny がありません（使うリージョンに限る service の Action は使うリージョンの外。repository-wide/ADR-0013 決定4）", [x.path, x.address, x.action, x.role])
 }
 
 deny contains msg if {
@@ -226,7 +226,7 @@ deny contains msg if {
 	well_formed_used_services
 	some d in region_denies
 	mixed(d)
-	msg := sprintf("[PLAN-REGION-04] %s: %s の role の aws:RequestedRegion の Deny %v が、使うリージョンに限る service（%v）の Action とほかの Action を混ぜています。集合ごとに Deny を分けてください（repository-wide/ADR-0209 決定4）", [d.path, d.role, sort(d.actions), sort(used_services)])
+	msg := sprintf("[PLAN-REGION-04] %s: %s の role の aws:RequestedRegion の Deny %v が、使うリージョンに限る service（%v）の Action とほかの Action を混ぜています。集合ごとに Deny を分けてください（repository-wide/ADR-0013 決定4）", [d.path, d.role, sort(d.actions), sort(used_services)])
 }
 
 # Action を拒む Deny を置かずに Resource で使うリージョンに限る Allow（IAM Access Analyzer の analyzer の作成）は、region を
@@ -235,11 +235,11 @@ deny contains msg if {
 	well_formed_used_regions
 	some x in named_region_allows
 	not x.region in declared_used_regions
-	msg := sprintf("[PLAN-REGION-08] %s: %s の role の %s の Allow の Resource %s が、使うリージョン %v の外のリージョン %s を名指しています（CI の role の Allow が名指すリージョンは使うリージョンに限る。repository-wide/ADR-0208 決定4、ADR-0209 決定4）", [x.path, x.role, x.address, x.resource, sort(declared_used_regions), x.region])
+	msg := sprintf("[PLAN-REGION-08] %s: %s の role の %s の Allow の Resource %s が、使うリージョン %v の外のリージョン %s を名指しています（CI の role の Allow が名指すリージョンは使うリージョンに限る。repository-wide/ADR-0012 決定4、ADR-0013 決定4）", [x.path, x.role, x.address, x.resource, sort(declared_used_regions), x.region])
 }
 
-# security の組織の analyzer（security-tooling/ADR-0303 決定3）の作成と読み取りは、Action を拒む Deny を持たず、Resource の
-# ARN だけで使うリージョンに限られる（ADR-0209 決定4）。region が `?` を含む ARN と Resource "*" は 08 が見ないので、
+# security の組織の analyzer（security-tooling/ADR-0009 決定3）の作成と読み取りは、Action を拒む Deny を持たず、Resource の
+# ARN だけで使うリージョンに限られる（ADR-0013 決定4）。region が `?` を含む ARN と Resource "*" は 08 が見ないので、
 # 作成の文と読み取りの文がそれぞれ1つ在り、Resource が使うリージョンのこの名前の ARN の集合にちょうど一致することと、
 # この名前の analyzer に当たるほかの Allow が、使うリージョンの、この名前の ARN だけを名指すことを見る。
 oa := object.get(di, "organization_analyzer", null)
@@ -413,7 +413,7 @@ deny contains msg if {
 	oa_target
 	not oa_readable
 	c := oa_policy_changes.security_tooling
-	msg := sprintf("[PLAN-REGION-09] %s: %s の名前（接尾辞 %s）か、%s の ARN から、組織の analyzer の project・partition・アカウントを読めません（security-tooling/ADR-0303 決定3）", [c.path, c.rc.address, oa.policy_suffix, object.get(wl, "policy", "")])
+	msg := sprintf("[PLAN-REGION-09] %s: %s の名前（接尾辞 %s）か、%s の ARN から、組織の analyzer の project・partition・アカウントを読めません（security-tooling/ADR-0009 決定3）", [c.path, c.rc.address, oa.policy_suffix, object.get(wl, "policy", "")])
 }
 
 deny contains msg if {
@@ -430,7 +430,7 @@ deny contains msg if {
 		object.get(t.statement, "Sid", null) == x.sid
 	]
 	not oa_statement_ok(found, x.action)
-	msg := sprintf("[PLAN-REGION-09] %s: %s に、Sid %s の Allow がちょうど1つ在り、Condition を持たず、Action が %s だけで、Resource が使うリージョン %v の analyzer %s の ARN のちょうどの集合である形になっていません（security-tooling/ADR-0303 決定3、repository-wide/ADR-0209 決定4）", [c.path, c.rc.address, x.sid, x.action, sort(declared_used_regions), oa_name])
+	msg := sprintf("[PLAN-REGION-09] %s: %s に、Sid %s の Allow がちょうど1つ在り、Condition を持たず、Action が %s だけで、Resource が使うリージョン %v の analyzer %s の ARN のちょうどの集合である形になっていません（security-tooling/ADR-0009 決定3、repository-wide/ADR-0013 決定4）", [c.path, c.rc.address, x.sid, x.action, sort(declared_used_regions), oa_name])
 }
 
 # Condition は、使うリージョンのどれかを外しうるので持たない。
@@ -453,7 +453,7 @@ deny contains msg if {
 	some t in oa_role_statements
 	oa_grants(t.statement)
 	not oa_resources_ok(lib.as_array(object.get(t.statement, "Resource", [])))
-	msg := sprintf("[PLAN-REGION-09] %s: %s の role の %s の Allow %v が、組織の analyzer %s の作成か読み取りを、使うリージョン %v の、この名前の ARN の外まで許しています（security-tooling/ADR-0303 決定3、repository-wide/ADR-0209 決定4）", [t.path, t.role, t.address, object.get(t.statement, "Sid", null), oa_name, sort(declared_used_regions)])
+	msg := sprintf("[PLAN-REGION-09] %s: %s の role の %s の Allow %v が、組織の analyzer %s の作成か読み取りを、使うリージョン %v の、この名前の ARN の外まで許しています（security-tooling/ADR-0009 決定3、repository-wide/ADR-0013 決定4）", [t.path, t.role, t.address, object.get(t.statement, "Sid", null), oa_name, sort(declared_used_regions)])
 }
 
 # 使うリージョンの集合を持たない partition では、Terraform は2つの文を置かない。宣言の Sid の文と、この名前の analyzer に
@@ -471,7 +471,7 @@ deny contains msg if {
 	not oa_supported
 	some t in oa_role_statements
 	oa_declared_sid_hit(t)
-	msg := sprintf("[PLAN-REGION-09] %s: %s の role の %s で、使うリージョンの集合を持たない partition %s に、組織の analyzer %s の宣言した Sid の文 %v が残っています（Terraform はこの partition で文を置かない。security-tooling/ADR-0303 決定2・3）", [t.path, t.role, t.address, oa_partition, oa_name, object.get(t.statement, "Sid", null)])
+	msg := sprintf("[PLAN-REGION-09] %s: %s の role の %s で、使うリージョンの集合を持たない partition %s に、組織の analyzer %s の宣言した Sid の文 %v が残っています（Terraform はこの partition で文を置かない。security-tooling/ADR-0009 決定2・3）", [t.path, t.role, t.address, oa_partition, oa_name, object.get(t.statement, "Sid", null)])
 }
 
 deny contains msg if {
@@ -482,7 +482,7 @@ deny contains msg if {
 	not oa_declared_sid_hit(t)
 	t.statement.Effect == "Allow"
 	oa_grants(t.statement)
-	msg := sprintf("[PLAN-REGION-09] %s: %s の role の %s の Allow %v が、使うリージョンの集合を持たない partition %s で、組織の analyzer %s の作成か読み取りを許しています（Terraform はこの partition で文を置かない。security-tooling/ADR-0303 決定2・3）", [t.path, t.role, t.address, object.get(t.statement, "Sid", null), oa_partition, oa_name])
+	msg := sprintf("[PLAN-REGION-09] %s: %s の role の %s の Allow %v が、使うリージョンの集合を持たない partition %s で、組織の analyzer %s の作成か読み取りを許しています（Terraform はこの partition で文を置かない。security-tooling/ADR-0009 決定2・3）", [t.path, t.role, t.address, object.get(t.statement, "Sid", null), oa_partition, oa_name])
 }
 
 deny contains msg if {
@@ -495,7 +495,7 @@ deny contains msg if {
 	some d in region_denies
 	some a in d.actions
 	regex.match(`[*?]`, split(a, ":")[0])
-	msg := sprintf("[PLAN-REGION-07] %s: %s の role の aws:RequestedRegion の Deny の Action %s が、service の部分に wildcard を持ちます。使うリージョンに限る service とほかの service のどちらの集合で限るかを決められないので、service を名指してください（repository-wide/ADR-0209 決定4）", [d.path, d.role, a])
+	msg := sprintf("[PLAN-REGION-07] %s: %s の role の aws:RequestedRegion の Deny の Action %s が、service の部分に wildcard を持ちます。使うリージョンに限る service とほかの service のどちらの集合で限るかを決められないので、service を名指してください（repository-wide/ADR-0013 決定4）", [d.path, d.role, a])
 }
 
 deny contains msg if {
@@ -518,7 +518,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-REGION-03] %s の role の policy %q が入力に無いか、読めません。address が変わったなら data.policy_plan.deployment_identity を直してください", [role, address])
 }
 
-# --- PLAN-REGION-11: 既定の VPC（account-baseline/ADR-0105 決定3・5） ---
+# --- PLAN-REGION-11: 既定の VPC（account-baseline/ADR-0006 決定3・5） ---
 
 # 既定の VPC の削除と作成の Action。plan と apply の role は、どれも許さない（削除は所有者の一度だけの入口が持つ）。
 default_vpc_writes := {
@@ -565,14 +565,14 @@ deny contains msg if {
 	some x in plan_apply_allows
 	some t in default_vpc_writes
 	covers_action(x.s, t)
-	msg := sprintf("[PLAN-REGION-11] %s: %s の role の %s の Allow が %s を許しています。既定の VPC の削除と作成は CI の role に与えません（account-baseline/ADR-0105 決定5）", [x.path, x.role, x.address, t])
+	msg := sprintf("[PLAN-REGION-11] %s: %s の role の %s の Allow が %s を許しています。既定の VPC の削除と作成は CI の role に与えません（account-baseline/ADR-0006 決定5）", [x.path, x.role, x.address, t])
 }
 
 deny contains msg if {
 	some x in plan_apply_allows
 	covers_action(x.s, "ec2:describevpcs")
 	not describe_vpcs_shape(x.s)
-	msg := sprintf("[PLAN-REGION-11] %s: %s の role の %s の、ec2:DescribeVpcs を許す Allow が、Resource \"*\" と、ec2:Region を既定で有効な集合ちょうどに限る条件だけの形ではありません（account-baseline/ADR-0105 決定3、repository-wide/ADR-0209 決定4）", [x.path, x.role, x.address])
+	msg := sprintf("[PLAN-REGION-11] %s: %s の role の %s の、ec2:DescribeVpcs を許す Allow が、Resource \"*\" と、ec2:Region を既定で有効な集合ちょうどに限る条件だけの形ではありません（account-baseline/ADR-0006 決定3、repository-wide/ADR-0013 決定4）", [x.path, x.role, x.address])
 }
 
 deny contains msg if {
@@ -580,11 +580,11 @@ deny contains msg if {
 	some x in plan_apply_allows
 	covers_action(x.s, "ec2:describevpcs")
 	not covered(x.role, "ec2:describevpcs")
-	msg := sprintf("[PLAN-REGION-11] %s: %s の role の inline policy に、ec2:DescribeVpcs を既定で有効な集合の外で拒む aws:RequestedRegion の Deny がありません（repository-wide/ADR-0209 決定4）", [x.path, x.role])
+	msg := sprintf("[PLAN-REGION-11] %s: %s の role の inline policy に、ec2:DescribeVpcs を既定で有効な集合の外で拒む aws:RequestedRegion の Deny がありません（repository-wide/ADR-0013 決定4）", [x.path, x.role])
 }
 
 # account-baseline のリージョンごとの読み取り（EBS の既定の暗号化）を持つ role には、既定の VPC の読み取りも在る
-# （account-baseline/ADR-0105 決定3）。文が消えると、Allow とそれを拒む Deny がともに消え、上の2つの規則は何も見ない。
+# （account-baseline/ADR-0006 決定3）。文が消えると、Allow とそれを拒む Deny がともに消え、上の2つの規則は何も見ない。
 baseline_reader(role) if {
 	some x in plan_apply_allows
 	x.role == role
@@ -604,5 +604,5 @@ deny contains msg if {
 	some role in ["plan", "apply"]
 	baseline_reader(role)
 	not describe_vpcs_ready(role)
-	msg := sprintf("[PLAN-REGION-11] %s の role が account-baseline のリージョンごとの読み取りを持つのに、ec2:DescribeVpcs を既定で有効な集合に限って許す Allow と、集合の外で拒む Deny の組がありません（account-baseline/ADR-0105 決定3）", [role])
+	msg := sprintf("[PLAN-REGION-11] %s の role が account-baseline のリージョンごとの読み取りを持つのに、ec2:DescribeVpcs を既定で有効な集合に限って許す Allow と、集合の外で拒む Deny の組がありません（account-baseline/ADR-0006 決定3）", [role])
 }

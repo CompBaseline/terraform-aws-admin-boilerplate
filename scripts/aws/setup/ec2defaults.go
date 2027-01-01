@@ -50,7 +50,7 @@ type ec2DefaultsGet struct {
 }
 
 // planEc2Defaults は、期待値 want を、属性の名前の順の読み取りと、path の順の項目にする。期待値が1つも無いか、項目が ec2Items に
-// 無いか、属性を読む操作が ec2DefaultsReads に無ければ errDeclShape（何も判定しないまま成功させない。ADR-0702 決定13）。
+// 無いか、属性を読む操作が ec2DefaultsReads に無ければ errDeclShape（何も判定しないまま成功させない。ADR-0031 決定13）。
 func planEc2Defaults(want map[string]ec2Expectation) ([]ec2DefaultsGet, error) {
 	if len(want) == 0 {
 		return nil, xerrors.Wrap(errDeclShape, "ec2-defaults が値を課す項目が1つもありません")

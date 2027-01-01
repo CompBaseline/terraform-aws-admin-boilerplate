@@ -5,7 +5,7 @@ locals {
   # us-east-1 にしか出ない metric の alarm の通知先。その alarm を置くアカウントにだけ置く（ops-notification/ADR-0001 決定1）。
   us_east_1_topic_name = "${local.topic_name}-us-east-1"
 
-  # 送り手は入力にせず固定する（ops-notification/ADR-0101）。
+  # 送り手は入力にせず固定する（ops-notification/ADR-0002）。
   publishers = toset(["budgets", "cloudwatch", "costalerts", "events"])
 
   key_users = {
@@ -83,7 +83,7 @@ module "chat" {
 }
 
 # 置く条件を持つ前の呼び出し（count なし）の Topic・Topic Policy・鍵・Key Policy・alias を、消さずに state から外す。CI の apply の
-# role は鍵と Topic を消せないので、置かないアカウントでは所有者が break-glass の role で消す（deployment-identity/ADR-0201
+# role は鍵と Topic を消せないので、置かないアカウントでは所有者が break-glass の role で消す（deployment-identity/ADR-0005
 # 決定18、docs/setup/ops-notification.md の 4）。
 removed {
   from = module.us_east_1_topic
@@ -93,7 +93,7 @@ removed {
   }
 }
 
-# repository-wide/ADR-0210 決定2。
+# repository-wide/ADR-0014 決定2。
 module "project_token" {
   source = "../../modules/project-token"
 }

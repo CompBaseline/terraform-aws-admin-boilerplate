@@ -1,8 +1,8 @@
-## Terraform 側の検査（ADR-0501 決定4・28）
+## Terraform 側の検査（ADR-0019 決定4・28）
 ##
-## 実行経路は .makefiles/README.md の表が持つ（ADR-0503 決定4・5）。
+## 実行経路は .makefiles/README.md の表が持つ（ADR-0021 決定4・5）。
 ## 対象のディレクトリの選び方、root の判定、ディレクトリごとの起動と失敗の集約、validate の判定は scripts/terraform/tf-gates が
-## 持つ。ここが持つのは段を起動する順だけである（ADR-0702 決定24・25）。terraform を起動する段はホストで走る
+## 持つ。ここが持つのは段を起動する順だけである（ADR-0031 決定24・25）。terraform を起動する段はホストで走る
 ## （terraform は提供段のコンテナに無い）。tf-lint は TFLint のあるツールランナーで走る。
 ##
 ## 走査の対象が0件なら失敗する。
@@ -17,7 +17,7 @@ export TF_PLUGIN_CACHE_DIR ?= $(CURDIR)/tmp/terraform-plugin-cache
 # 経路ごとに違う。
 TFLINT_RULESET_host = $(shell mise where github:terraform-linters/tflint-ruleset-aws 2>/dev/null)/tflint-ruleset-aws
 TFLINT_RULESET_container = /usr/local/bin/tflint-ruleset-aws
-# 資格情報を持つ手元でも、持たない CI と同じ条件で走らせる（ADR-0401 決定6）。SDK が資格情報を
+# 資格情報を持つ手元でも、持たない CI と同じ条件で走らせる（ADR-0017 決定6）。SDK が資格情報を
 # 読む環境変数は名前を列挙しきれないので、AWS_ で始まるものをすべて外してから与える。Go の道具は lib/tfexec で同じ環境を自分で組む。
 AWS_ENV_UNSET = $$(env | sed -n 's/^\(AWS_[A-Za-z0-9_]*\)=.*/-u \1/p')
 TF_ENV = env $(AWS_ENV_UNSET) \
@@ -32,7 +32,7 @@ TF = $(TF_ENV) $(TF_BIN)
 # 無い root を飛ばすのは、root の一部だけを持つ fixture で検査を走らせる canary だけである（-allow-missing-roots）。
 TF_GATES_ROOTS_FLAG ?=
 # validate の canary は実物の AWS Provider を使い、版は state-backend の reference の lock に揃える（plugin cache に
-# 無ければ取得する）。tf-gates validate が本走査の前に同じ起動の中で走らせる（ADR-0702 決定25）。
+# 無ければ取得する）。tf-gates validate が本走査の前に同じ起動の中で走らせる（ADR-0031 決定25）。
 TF_VALIDATE_CANARY_DIR = tmp/tf-validate-canary
 TF_VALIDATE_CANARY_FLAGS = -canary-data "$(abspath $(TF_VALIDATE_CANARY_DIR))/data" -canary-work "$(TF_VALIDATE_CANARY_DIR)/work" -canary-reference usecases/state-backend/reference
 # host(terraform/tf-gates): terraform — ホストの terraform を起動する（決定5）

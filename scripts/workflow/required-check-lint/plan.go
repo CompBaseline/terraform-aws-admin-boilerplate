@@ -48,7 +48,7 @@ func planBodyFindings(in gateInput, byName map[string]wfDoc) []lintreport.Findin
 }
 
 // absentRootFindings は、デプロイブランチの ruleset が plan を求めるのに、plan_env の検査の無い env について、env が足している途中の
-// 印を持つことと、その context を報告する job が必ず失敗する形（[absentRootJobFindings]）であることを検査します（ADR-0603 決定12・19）。
+// 印を持つことと、その context を報告する job が必ず失敗する形（[absentRootJobFindings]）であることを検査します（ADR-0026 決定12・19）。
 func absentRootFindings(in gateInput, docs []wfDoc) []lintreport.Finding {
 	var findings []lintreport.Finding
 	for _, b := range in.branches.Deploy {

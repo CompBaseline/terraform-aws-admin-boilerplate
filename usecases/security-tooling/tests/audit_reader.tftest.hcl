@@ -1,4 +1,4 @@
-# 証跡の保管庫を読む調査用の role の名前と有無（security-tooling/ADR-0501 決定1・3）。role と inline policy の値は
+# 証跡の保管庫を読む調査用の role の名前と有無（security-tooling/ADR-0014 決定1・3）。role と inline policy の値は
 # internal/audit-reader の Unit Test と、Policy Test（plan.security_tooling_audit_reader）が見る。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {

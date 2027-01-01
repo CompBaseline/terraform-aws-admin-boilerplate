@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 # 鍵は、最初の CreateKey から最終の Key Policy を持つ。同じ鍵を指す aws_kms_key_policy は置かない（state-backend/ADR-0002
 # 決定7。層の宣言の inline_owned_modules）。文書は conftest/plan の plan.kms_key_policy が見る（kms_key_policy.provisioned）。
@@ -97,7 +97,7 @@ locals {
           StringLike   = { "kms:EncryptionContext:aws:s3:arn" = [for p in module.apply_output.writer_object_prefixes[var.service_role_arns.backend] : "${p}*"] }
         }
       },
-      # 人の読み手は permission set の role に限り、両方の出力の Bucket の object の復号だけ（state-backend/ADR-0201 決定10）。
+      # 人の読み手は permission set の role に限り、両方の出力の Bucket の object の復号だけ（state-backend/ADR-0009 決定10）。
       # permission set の role の ARN の接尾辞は割当の作り直しで変わるので、名前の pattern で名指す。identity source が
       # us-east-1 のとき path に region の段は無い（IAM Identity Center User Guide「Referencing permission sets in resource policies」）。
       {

@@ -1,6 +1,6 @@
 # vpc
 
-A general module that creates one VPC in a shape that always carries the per-VPC invariants (ADR-0102 decisions 12 and 15). One call creates the VPC, the lockdown of its default Security Group and main Route Table, and per-VPC Flow Logs with their delivery role. It does not have subnets, Route Tables, routes, Internet Gateways or NAT Gateways. Those go in the `internal/` of the usecase that owns the VPC (`network-foundation`).
+A general module that creates one VPC in a shape that always carries the per-VPC invariants (ADR-0003 decisions 12 and 15). One call creates the VPC, the lockdown of its default Security Group and main Route Table, and per-VPC Flow Logs with their delivery role. It does not have subnets, Route Tables, routes, Internet Gateways or NAT Gateways. Those go in the `internal/` of the usecase that owns the VPC (`network-foundation`).
 
 ## What it owns
 
@@ -21,7 +21,7 @@ A general module that creates one VPC in a shape that always carries the per-VPC
 | Output | Consumer |
 | --- | --- |
 | `vpc_id` | Modules that place subnets, Route Tables, Security Groups and VPC Endpoints |
-| `vpc_cidr` | Modules that carve subnet CIDRs. CIDR allowances that cannot be written as Security Group references (ADR-0301 decision 14) |
+| `vpc_cidr` | Modules that carve subnet CIDRs. CIDR allowances that cannot be written as Security Group references (ADR-0015 decision 14) |
 
 The IDs of the default Security Group and the main Route Table are not output. Neither must be used, and without outputting them there is no path to reference them from outside the module.
 
@@ -39,7 +39,7 @@ trust policy:
 | --- | --- | --- | --- |
 | `AllowVpcFlowLogsOfThisAccount` | `vpc-flow-logs.amazonaws.com` | `sts:AssumeRole` | `aws:SourceAccount` is the same account, and `aws:SourceArn` is `vpc-flow-log/*` in the same partition, Region and account |
 
-`aws:SourceArn` is not narrowed to the flow log ID because the ID is decided after the role, and the role and the flow log would form a cycle (ADR-0301 decision 11). IAM role for publishing flow logs in the Amazon VPC User Guide permits `*` when the ID is unknown. As a result, other flow logs in the same account and Region can also assume this role, and what they can write to is limited to the input Log Group.
+`aws:SourceArn` is not narrowed to the flow log ID because the ID is decided after the role, and the role and the flow log would form a cycle (ADR-0015 decision 11). IAM role for publishing flow logs in the Amazon VPC User Guide permits `*` when the ID is unknown. As a result, other flow logs in the same account and Region can also assume this role, and what they can write to is limited to the input Log Group.
 
 permission policy:
 
@@ -53,7 +53,7 @@ It does not have `logs:CreateLogGroup`. Terraform creates the Log Group first, a
 
 ### `log_format`
 
-A fixed field set: the 14 fields of the AWS default (v2) plus the following. The order follows the table in Flow log records of the Amazon VPC User Guide. No official recommendation defines a field set, so this falls under priority 6 (own judgment) of ADR-0207 decision 3. The record of reasons required by decision 4 is held by the design record of the first usecase that calls this module.
+A fixed field set: the 14 fields of the AWS default (v2) plus the following. The order follows the table in Flow log records of the Amazon VPC User Guide. No official recommendation defines a field set, so this falls under priority 6 (own judgment) of ADR-0011 decision 3. The record of reasons required by decision 4 is held by the design record of the first usecase that calls this module.
 
 | Field | Purpose |
 | --- | --- |
@@ -71,23 +71,23 @@ The ECS fields (v7) are not included because they require `ecs:ListClusters` on 
 
 | Not included | Where it goes |
 | --- | --- |
-| Subnets, Route Tables, routes, Route Table associations | The `internal/` of the usecase that owns the VPC. The set of tiers and whether there is external egress vary by environment, and would become a switch that changes the presence of resources by input (ADR-0102 decision 15). Routes go in the same module as the Route Table (decision 18 of the same) |
-| Internet Gateway, NAT Gateway, Elastic IP | Same as above. The default has no external egress, and each usecase has only the range it needs (ADR-0301 decision 16) |
+| Subnets, Route Tables, routes, Route Table associations | The `internal/` of the usecase that owns the VPC. The set of tiers and whether there is external egress vary by environment, and would become a switch that changes the presence of resources by input (ADR-0003 decision 15). Routes go in the same module as the Route Table (decision 18 of the same) |
+| Internet Gateway, NAT Gateway, Elastic IP | Same as above. The default has no external egress, and each usecase has only the range it needs (ADR-0015 decision 16) |
 | `aws_main_route_table_association` | The main Route Table is not replaced. The Provider forbids using it together with `aws_default_route_table`. Subnets are explicitly associated with custom Route Tables |
 | Network ACL (including management of the default NACL) | Managing the default NACL with no rules stops all traffic, and writing rules makes it the same as the AWS default. NACLs for tiers that need subnet-layer blocking go in the `internal/` of the usecase that owns the VPC |
-| IPv6 (`aws_vpc_ipv6_cidr_block_association`, `aws_egress_only_internet_gateway`, and so on) | Out of responsibility (ADR-0102 decisions 5 and 7). IPv6 addresses are public by default, and a check extending the egress invariant to IPv6 would be needed |
+| IPv6 (`aws_vpc_ipv6_cidr_block_association`, `aws_egress_only_internet_gateway`, and so on) | Out of responsibility (ADR-0003 decisions 5 and 7). IPv6 addresses are public by default, and a check extending the egress invariant to IPv6 would be needed |
 | CIDR allocation from IPAM | The input would become an AWS representation. Revisit when starting a usecase that needs it |
 | Additional IPv4 CIDRs | Same as above |
 | DNS Firewall, Resolver query logs, VPC Block Public Access exclusions | Associations whose parent is the VPC, with no owner decided |
-| `aws_security_group` and rules | An input of the protected side's module (ADR-0102 decision 18) |
+| `aws_security_group` and rules | An input of the protected side's module (ADR-0003 decision 18) |
 | VPC Endpoint | `private-aws-access` |
 | Log Group and key | The calling usecase creates them with `modules/kms` and `modules/log-group` and passes the ARN. The calling usecase decides the unit of the key |
-| Destinations in another account (`deliver_cross_account_role`) and S3 or Firehose destinations | Other accounts are out of responsibility (ADR-0301 decision 18). The destination is limited to CloudWatch Logs |
-| tag | Attached only through the common single input (ADR-0204 decision 5). This module does not have that input |
+| Destinations in another account (`deliver_cross_account_role`) and S3 or Firehose destinations | Other accounts are out of responsibility (ADR-0015 decision 18). The destination is limited to CloudWatch Logs |
+| tag | Attached only through the common single input (ADR-0008 decision 5). This module does not have that input |
 
 ## What it does not guarantee
 
-- Values derived from inputs and fixed values (the VPC attributes, the emptiness of the default Security Group and the main Route Table, the Flow Logs attributes, the delivery role documents, validations and preconditions) are checked by `tests/` with mock plan and apply. They belong to Unit Test (ADR-0501 decision 9). The emptiness of rules and routes is checked at plan, so removing the empty list from the declaration makes the value unknown and fails the test
+- Values derived from inputs and fixed values (the VPC attributes, the emptiness of the default Security Group and the main Route Table, the Flow Logs attributes, the delivery role documents, validations and preconditions) are checked by `tests/` with mock plan and apply. They belong to Unit Test (ADR-0019 decision 9). The emptiness of rules and routes is checked at plan, so removing the empty list from the declaration makes the value unknown and fails the test
 - Not having IPv6, Internet Gateway or NAT Gateway resources rests only on their absence from the declaration. No check stops them. The layer check stops unclassified types (LY303), but once a type is classified it does not stop its addition to this module
 - Only `tests/` checks that the default Security Group has no rules. For a mutation that added egress to `0.0.0.0/0` on the default Security Group, Checkov and Trivy reported no findings. KICS 9a4ef195 flags declaring rules but is suppressed. For Flow Logs presence, a mutation that removed `aws_flow_log` was confirmed to fail Checkov CKV2_AWS_11 and Trivy AWS-0178. Neither has a Policy check, and those are added in the same change as the first reference root that includes this module
 - No Policy check covers the Condition of the delivery role's trust policy. Same as above
@@ -100,10 +100,10 @@ The ECS fields (v7) are not included because they require `ecs:ListClusters` on 
 
 ## Versions
 
-- `versions.tf` declares the AWS Provider lower bound derived from the arguments and behavior this module uses (ADR-0205 decision 7). Every argument and behavior used exists since the first 6.x release. The default Security Group's `ingress` and `egress` and the main Route Table's `route` are attribute-as-blocks: omitting them ignores existing rules and routes, and an empty list deletes them all (the documentation and source among the primary sources below). The canonical in `providers/` holds the version used for tests
+- `versions.tf` declares the AWS Provider lower bound derived from the arguments and behavior this module uses (ADR-0009 decision 7). Every argument and behavior used exists since the first 6.x release. The default Security Group's `ingress` and `egress` and the main Route Table's `route` are attribute-as-blocks: omitting them ignores existing rules and routes, and an empty list deletes them all (the documentation and source among the primary sources below). The canonical in `providers/` holds the version used for tests
 - Terraform is `>= 1.7.0, < 2.0.0`. The lower bound is the requirement of `mock_provider`, which the tests use
 
-## Official implementation reference (ADR-0206 decisions 7 and 8)
+## Official implementation reference (ADR-0010 decisions 7 and 8)
 
 Reference date: 2026-11-19
 
@@ -121,16 +121,16 @@ Adopted findings:
 Findings not adopted and reasons:
 
 - Flow Logs disabled by default in `aws-ia/vpc`: it violates EC2.6
-- The `aws-ia/vpc` delivery role's trust policy without a Condition, and permissions with Resource `*`: they violate least privilege (ADR-0301 decisions 8, 9 and 11)
+- The `aws-ia/vpc` delivery role's trust policy without a Condition, and permissions with Resource `*`: they violate least privilege (ADR-0015 decisions 8, 9 and 11)
 - `aws-ia/vpc` not managing the default Security Group and the main Route Table: EC2.2 and Subnet route tables above
 - Automatic public IP assignment on public subnets in `aws-ia/vpc`: EC2.15. This module does not have subnets
-- The `aws-ia/vpc` structure that switches tiers, NAT, IPv6, Transit Gateway and so on by input: ADR-0102 decision 15, ADR-0101 decision 9
+- The `aws-ia/vpc` structure that switches tiers, NAT, IPv6, Transit Gateway and so on by input: ADR-0003 decision 15, ADR-0002 decision 9
 - VPC Block Public Access (EC2.172): an account- and Region-level setting whose parent is not the VPC. Outside the scope of this module
 
-## Deviations from official recommendations (ADR-0207 decision 11)
+## Deviations from official recommendations (ADR-0011 decision 11)
 
 Every use case that uses this module inherits the following deviation.
 
 | Target | Reason | Origin | Impact (security / availability / cost) | Alternative | Review condition |
 | --- | --- | --- | --- | --- | --- |
-| The delivery role is not given `logs:CreateLogGroup`. IAM role for publishing flow logs in the Amazon VPC User Guide lists five Actions, including this one, as the permissions the role must have at least | No path is left for the service to create a Log Group without retention or a key when the Log Group disappears (ADR-0301 decisions 2 and 9, "What it does not own" of `modules/log-group`) | An invariant of this module, not a use case constraint | For security, it blocks implicit creation of a Log Group without the retention and encryption invariants. For availability, if delivery requires `logs:CreateLogGroup`, Flow Logs do not arrive ("What it does not guarantee"). Cost does not change | Have all five Actions and narrow the Resource of `logs:CreateLogGroup` to the input Log Group | When Flow Logs records do not arrive at the Log Group after the first consumer's apply |
+| The delivery role is not given `logs:CreateLogGroup`. IAM role for publishing flow logs in the Amazon VPC User Guide lists five Actions, including this one, as the permissions the role must have at least | No path is left for the service to create a Log Group without retention or a key when the Log Group disappears (ADR-0015 decisions 2 and 9, "What it does not own" of `modules/log-group`) | An invariant of this module, not a use case constraint | For security, it blocks implicit creation of a Log Group without the retention and encryption invariants. For availability, if delivery requires `logs:CreateLogGroup`, Flow Logs do not arrive ("What it does not guarantee"). Cost does not change | Have all five Actions and narrow the Resource of `logs:CreateLogGroup` to the input Log Group | When Flow Logs records do not arrive at the Log Group after the first consumer's apply |

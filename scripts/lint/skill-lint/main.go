@@ -108,7 +108,7 @@ var (
 	headingRef = regexp.MustCompile(`^#{1,6} \S`)
 )
 
-// 番兵（ADR-0702 決定13-14）。「違反が無かった」と「何も見なかった」を区別するため、
+// 番兵（ADR-0031 決定13-14）。「違反が無かった」と「何も見なかった」を区別するため、
 // 何も見なかったものは違反（1）とは別の終了コードで返す。
 var (
 	errNoSkill      = xerrors.New("スキルを1件も見つけられません")
@@ -117,10 +117,10 @@ var (
 	errNoMakeTarget = xerrors.New("make のターゲットを1件も読めません")
 	errNoReference  = xerrors.New("文書から参照を1件も読めません")
 	// errSpanMismatch は、位置を持つ span の抽出と lib/mdscan の抽出が食い違ったことを表します
-	// （ADR-0702 決定15）。片方が壊れた日に、そこだけ検査が消えるのを防ぎます。
+	// （ADR-0031 決定15）。片方が壊れた日に、そこだけ検査が消えるのを防ぎます。
 	errSpanMismatch = xerrors.New("inline code span の抽出が lib/mdscan と食い違います")
 	// errUnreachedMakefile は、.makefiles/ の .mk を makefile から include で辿れなかったことを表します
-	// （ADR-0702 決定15）。include の読み方が壊れた日に、そこのターゲットが黙って集合から落ちるのを防ぎます。
+	// （ADR-0031 決定15）。include の読み方が壊れた日に、そこのターゲットが黙って集合から落ちるのを防ぎます。
 	errUnreachedMakefile = xerrors.New("makefile から include で辿れない .mk があります")
 	// errQuietDecl は、静かに走らせる入口の接頭辞（AI_QUIET_PREFIX）か対象外（AI_QUIET_EXCLUDE）の宣言を読めないことを
 	// 表します。

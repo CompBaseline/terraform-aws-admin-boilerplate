@@ -1,5 +1,5 @@
-# 証跡を保管する Bucket の不変条件（audit-evidence/ADR-0101・0102）。保持の設定と Bucket Policy の形は
-# 本リポジトリの設計で、Security の道具の既定のルールは持たない（ADR-0402 決定2・3）。
+# 証跡を保管する Bucket の不変条件（audit-evidence/ADR-0002・0003）。保持の設定と Bucket Policy の形は
+# 本リポジトリの設計で、Security の道具の既定のルールは持たない（ADR-0018 決定2・3）。
 package plan.audit_evidence
 
 import data.plan.lib
@@ -8,10 +8,10 @@ decl := object.get(data.policy_plan, "audit_evidence", {})
 
 base_keys := ["bucket", "bucket_policy", "object_lock_configuration", "lifecycle_configuration", "key_policy", "metric_alarm"]
 
-# Config の配信元が無い instance は受けの Bucket と複製を置かない（audit-evidence/ADR-0106 決定1）。
+# Config の配信元が無い instance は受けの Bucket と複製を置かない（audit-evidence/ADR-0007 決定1）。
 landing_keys := ["landing_bucket", "landing_bucket_policy", "replication_configuration"]
 
-# GuardDuty の書き手が無い instance は、GuardDuty の受けの Bucket と複製を置かない（audit-evidence/ADR-0106 決定1）。
+# GuardDuty の書き手が無い instance は、GuardDuty の受けの Bucket と複製を置かない（audit-evidence/ADR-0007 決定1）。
 guardduty_landing_keys := ["guardduty_landing_bucket", "guardduty_landing_bucket_policy", "guardduty_replication_configuration", "guardduty_lifecycle_configuration", "guardduty_replication_role_policy"]
 
 declared_keys := array.concat(array.concat(base_keys, landing_keys), guardduty_landing_keys)
@@ -169,8 +169,8 @@ source_limited(s) if {
 	every v in source_values(s) { lib.fixed_value(v) }
 }
 
-# 書き手はサービスだけで、各 Allow は要求元を wildcard と policy 変数の無い値で限る（confused deputy。ADR-0301 決定18）。
-# サービスのほかの Allow は、security の調査用の role の読み取りの2文だけ（audit-evidence/ADR-0102 決定2）。
+# 書き手はサービスだけで、各 Allow は要求元を wildcard と policy 変数の無い値で限る（confused deputy。ADR-0015 決定18）。
+# サービスのほかの Allow は、security の調査用の role の読み取りの2文だけ（audit-evidence/ADR-0003 決定2）。
 deny contains msg if {
 	some s in statements
 	s.Effect == "Allow"
@@ -224,7 +224,7 @@ bucket_readers := {reader_role(s) | some s in statements; reader_statement(s)}
 
 reader_sids := {s.Sid | some s in statements; reader_statement(s)}
 
-# 読み手の2文は揃って在り、同じ role を名指し、証跡の鍵の Key Policy の読み手の文と同じ role である（audit-evidence/ADR-0201
+# 読み手の2文は揃って在り、同じ role を名指し、証跡の鍵の Key Policy の読み手の文と同じ role である（audit-evidence/ADR-0008
 # 決定6）。Key Policy の読み手の文は Sid でなく形で拾う: Bucket のアカウントの外の role を名指す Allow（Codex の推奨。#925）。
 key_reader_statements := [s |
 	some s in lib.statements(key_policy)
@@ -246,7 +246,7 @@ key_readers := {a |
 }
 
 # 期待の読み手は、保管庫の Bucket の名前（<project>-<env>-audit-<account>-<region>-an）から project と region を、Key Policy の
-# DescribeKey の文から組織のアカウントを取って組む（audit-evidence/ADR-0201 決定5・6）。
+# DescribeKey の文から組織のアカウントを取って組む（audit-evidence/ADR-0008 決定5・6）。
 bucket_parts := m[0] if {
 	m := regex.find_all_string_submatch_n(`^arn:(aws[a-z-]*):s3:::([a-z0-9]+)-[a-z-]+-audit-[0-9]{12}-([a-z0-9-]+)-an$`, bucket_arn, 1)
 	count(m) == 1
@@ -352,7 +352,7 @@ expected_reader_account := v if {
 }
 
 # 共有のアカウントの一覧は、宣言した root の、照らす policy と同じ plan のファイルの prior_state の data だけから、ちょうど1件を読む
-# （ADR-0402 決定11 の保管庫の読み手の例外）。ほかの plan の値へは寄らない。
+# （ADR-0018 決定11 の保管庫の読み手の例外）。ほかの plan の値へは寄らない。
 shared_records := [r |
 	some f in input
 	f.path == policy_path
@@ -417,7 +417,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-AUDIT-05] %s が読み取りを許す調査用の role %v と、%s が復号を許す別のアカウントの role %v が一致しません", [address("bucket_policy"), sort(bucket_readers), address("key_policy"), sort(key_readers)])
 }
 
-# Deny は principal の例外を持たない。9文の形は Bucket の ARN と既定の保持から決まる（audit-evidence/ADR-0102 決定1）。
+# Deny は principal の例外を持たない。9文の形は Bucket の ARN と既定の保持から決まる（audit-evidence/ADR-0003 決定1）。
 bucket_arn := after("bucket").arn if is_string(object.get(after("bucket"), "arn", null))
 
 # 作成の plan では Bucket の ARN は決まらないが、名前は決まる。ARN を名前と、鍵の Key Policy のアカウントへの委任の
@@ -542,7 +542,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-AUDIT-05] %s が書き込みを許す Config のアカウント %v と、%s が暗号化を許すアカウント %v が一致しません", [address("landing_bucket_policy"), landing_config, address("key_policy"), key_config])
 }
 
-# GuardDuty の書き出しは GuardDuty の受けの Bucket が受け、同じリージョンの複製で保管庫へ運ぶ（audit-evidence/ADR-0106）。
+# GuardDuty の書き出しは GuardDuty の受けの Bucket が受け、同じリージョンの複製で保管庫へ運ぶ（audit-evidence/ADR-0007）。
 # 保管庫は GuardDuty の Allow を持たない。受けの Bucket が無いときは空の文書として読み、鍵が GuardDuty に開いたままの形を
 # 一致の検査で落とす。
 guardduty_policy := json.unmarshal(after("guardduty_landing_bucket_policy").policy) if {
@@ -638,7 +638,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-AUDIT-05] %s が Bucket の位置の読み取りを許す GuardDuty の detector %v と、書き込みを許す detector %v が一致しません", [address("guardduty_landing_bucket_policy"), location, write])
 }
 
-# 位置の読み取りは受けの Bucket の ARN を、書き込みは受けの Bucket のすべての object を対象にする（audit-evidence/ADR-0102 決定2）。
+# 位置の読み取りは受けの Bucket の ARN を、書き込みは受けの Bucket のすべての object を対象にする（audit-evidence/ADR-0003 決定2）。
 guardduty_resources := {"s3:getbucketlocation": guardduty_arn, "s3:putobject": guardduty_objects}
 
 deny contains msg if {
@@ -650,8 +650,8 @@ deny contains msg if {
 	msg := sprintf("[PLAN-AUDIT-07] %s の GuardDuty の Allow %v の Resource が、%s だけではありません", [address("guardduty_landing_bucket_policy"), object.get(s, "Sid", ""), want])
 }
 
-# GuardDuty の Allow の Principal は GuardDuty の service principal だけで、Action ごとにちょうど1文（audit-evidence/ADR-0102 決定2）。
-# GuardDuty の受けの Bucket の Allow は GuardDuty の文だけ（audit-evidence/ADR-0106 決定6）。
+# GuardDuty の Allow の Principal は GuardDuty の service principal だけで、Action ごとにちょうど1文（audit-evidence/ADR-0003 決定2）。
+# GuardDuty の受けの Bucket の Allow は GuardDuty の文だけ（audit-evidence/ADR-0007 決定6）。
 deny contains msg if {
 	some s in lib.statements(guardduty_body)
 	s.Effect == "Allow"
@@ -744,7 +744,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-AUDIT-03] %s の Deny %s が、Principal guardduty.amazonaws.com と期待の Action・Resource・Condition を持ちません", [address("guardduty_landing_bucket_policy"), sid])
 }
 
-# folder を書く role の例外（audit-evidence/ADR-0106 決定6・9）。例外は、サービスでない主体の書き込みの Deny から1つの role を
+# folder を書く role の例外（audit-evidence/ADR-0007 決定6・9）。例外は、サービスでない主体の書き込みの Deny から1つの role を
 # 外す形と、その role の書き込みを folder の key に限る Deny の対だけで、role は受けの Bucket のアカウントの CI の apply の role。
 # GuardDuty の Allow の条件は、StringEquals の aws:SourceAccount と aws:SourceArn の2つだけで、aws:SourceArn は detector の
 # ARN であること（GuardDuty User Guide「Exporting generated findings to Amazon S3」の例の形）。演算子を分けると、要求元の値が
@@ -820,7 +820,7 @@ folder_denies_match if {
 	b.Condition == {"ArnEquals": {"aws:PrincipalArn": writer}}
 }
 
-# 受けの Bucket の Deny のうち、例外を持たない2文（audit-evidence/ADR-0106 決定6）。サービスでない主体の書き込みの Deny は、
+# 受けの Bucket の Deny のうち、例外を持たない2文（audit-evidence/ADR-0007 決定6）。サービスでない主体の書き込みの Deny は、
 # folder の例外の対で見る。
 expected_guardduty_landing_denies := {
 	"DenyInsecureTransport": {"actions": {"s3:*"}, "resources": {guardduty_arn, guardduty_objects}, "condition": {"Bool": {"aws:SecureTransport": "false"}}},
@@ -866,7 +866,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-AUDIT-07] %s の Deny %v が、主体による例外（%s）を持ちます", [address("guardduty_landing_bucket_policy"), object.get(s, "Sid", ""), k])
 }
 
-# folder は 0 byte なので、失効は 0 byte を超える object に限る（audit-evidence/ADR-0106 決定5・9）。mock の plan は設定しない
+# folder は 0 byte なので、失効は 0 byte を超える object に限る（audit-evidence/ADR-0007 決定5・9）。mock の plan は設定しない
 # filter の大きさにも 0 を入れるので、この規則が意味を持つのは実際の provider の plan である。
 guardduty_expiration_keeps_folders(rule) if {
 	filters := object.get(rule, "filter", [])
@@ -944,7 +944,7 @@ has_size_filter(rule) if {
 }
 
 # GuardDuty の書き出しの key は finding のアカウントの prefix を持つ。受けの Bucket は、finding のアカウントごとに
-# AWSLogs/<アカウント>/GuardDuty/ を1ルールで運び、ほかは運ばない（audit-evidence/ADR-0106 決定3）。委任管理者は、書き込みを
+# AWSLogs/<アカウント>/GuardDuty/ を1ルールで運び、ほかは運ばない（audit-evidence/ADR-0007 決定3）。委任管理者は、書き込みを
 # 許す detector の ARN のアカウントで、1つに決まらなければ複製のルールを確かめずに落とす。
 guardduty_writer_accounts := {split(d, ":")[4] | some d in guardduty_sources(guardduty_body, "s3:putobject")}
 
@@ -1093,7 +1093,7 @@ guardduty_rules_match(accounts) if {
 	count({r.priority | some r in guardduty_rules}) == count(guardduty_rules)
 }
 
-# 複製の role が保管庫へ書ける範囲は、finding のアカウントの GuardDuty の prefix だけ（audit-evidence/ADR-0106 決定4）。
+# 複製の role が保管庫へ書ける範囲は、finding のアカウントの GuardDuty の prefix だけ（audit-evidence/ADR-0007 決定4）。
 guardduty_role_statements := lib.statements(json.unmarshal(after("guardduty_replication_role_policy").policy)) if {
 	is_string(object.get(after("guardduty_replication_role_policy"), "policy", null))
 }
@@ -1117,9 +1117,9 @@ deny contains msg if {
 	msg := sprintf("[PLAN-AUDIT-07] %s が %s を許す宛先 %v が、finding のアカウントの保管庫の prefix %v と一致しません", [address("guardduty_replication_role_policy"), action, sort(guardduty_role_replicate_resources(action)), sort(expected)])
 }
 
-# 証跡の鍵が複製の role に暗号化を許す宛先も、finding のアカウントの保管庫の prefix だけ（audit-evidence/ADR-0201 決定1）。
+# 証跡の鍵が複製の role に暗号化を許す宛先も、finding のアカウントの保管庫の prefix だけ（audit-evidence/ADR-0008 決定1）。
 # role の ARN は、受けの Bucket の名前（`<name>-<account>-<region>-an`）の name とアカウントから、複製の role の名前の規則
-# （`<name>-replication`。audit-evidence/ADR-0106 決定4）で組む。role を作る plan でも、Key Policy を照らせる。
+# （`<name>-replication`。audit-evidence/ADR-0007 決定4）で組む。role を作る plan でも、Key Policy を照らせる。
 guardduty_replication_role := sprintf("arn:%s:iam::%s:role/%s-replication", [split(bucket_arn, ":")[1], m[2], m[1]]) if {
 	m := regex.find_all_string_submatch_n(`^(.+)-([0-9]{12})-[a-z0-9-]+-an$`, object.get(after("guardduty_landing_bucket"), "bucket", ""), 1)[0]
 }
@@ -1157,7 +1157,7 @@ deny contains msg if {
 
 # 外のアカウントが alias から鍵を知る DescribeKey の文（modules/kms の CrossAccountDescribeKey）は、Config が配信する
 # アカウントのうち鍵のアカウントの外と、組織の trail を作るアカウントに置く。鍵のアカウントは root への委任が DescribeKey を
-# 持つ（audit-evidence/ADR-0201 決定5）。trail を作るアカウントは plan に現れないので、Config の外は1つまでを見る。どの
+# 持つ（audit-evidence/ADR-0008 決定5）。trail を作るアカウントは plan に現れないので、Config の外は1つまでを見る。どの
 # アカウントかは Unit Test が入力から固定する。形は plan.kms_key_policy の PLAN-KMS-13 が見る。
 describe_key_accounts := {split(r.arn, ":")[4] | some r in key_roots; r.describe_only}
 
@@ -1187,7 +1187,7 @@ one_trail_creator(extra) if {
 	count(extra & key_accounts) == 0
 }
 
-# Config の配信は受けの Bucket が受け、同じリージョンの複製で保管庫へ運ぶ（audit-evidence/ADR-0106）。保管庫は Config の
+# Config の配信は受けの Bucket が受け、同じリージョンの複製で保管庫へ運ぶ（audit-evidence/ADR-0007）。保管庫は Config の
 # Allow を持たず、複製を Config の prefix の外で拒む。受けの Bucket は Object Lock を持たない（Config は Object Lock の既定の
 # 保持を持つ Bucket へ配信できない）。
 landing_policy := json.unmarshal(after("landing_bucket_policy").policy) if {
@@ -1287,7 +1287,7 @@ replication_rule_matches(r, prefix, u) if {
 	replica_key_ok(d.encryption_configuration[0], u)
 }
 
-# replica の鍵は、宣言の Key Policy が付く証跡の鍵（audit-evidence/ADR-0106 決定3）。鍵を作る plan では、鍵の ID と
+# replica の鍵は、宣言の Key Policy が付く証跡の鍵（audit-evidence/ADR-0007 決定3）。鍵を作る plan では、鍵の ID と
 # replica の鍵の ARN のどちらも決まらないので、両方が決まらないときだけ照らさない。
 replica_key_ok(e, _) if e.replica_kms_key_id == vault_key_arn
 

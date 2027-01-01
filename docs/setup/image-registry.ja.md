@@ -6,7 +6,7 @@
 
 手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
 
-dev・stg・prd の workload root が `image-registry` を呼び、CI の apply が repository と push の role を作る（[`usecases/image-registry/README.md`](../../usecases/image-registry/README.md)）。push の role の信頼条件は、発火側のリポジトリ（`Tomy-ch/go-boilerplate`）の environment `<env>-publish` の名前までしか見ない。そのため、environment の保護は発火側のリポジトリで人が置く（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定19）。
+dev・stg・prd の workload root が `image-registry` を呼び、CI の apply が repository と push の role を作る（[`usecases/image-registry/README.md`](../../usecases/image-registry/README.md)）。push の role の信頼条件は、発火側のリポジトリ（`Tomy-ch/go-boilerplate`）の environment `<env>-publish` の名前までしか見ない。そのため、environment の保護は発火側のリポジトリで人が置く（[ADR-0025](../adr/0025-bootstrap-and-ci-authentication.md) 決定19）。
 
 | 実施者 | 担当 |
 | --- | --- |
@@ -27,7 +27,7 @@ environment を置くのは、image-registry を呼ぶ変更を含む最初の�
 
 ### 3.0 発火側の OIDC の `sub` の形を確かめる
 
-push の role の信頼条件は、所有者と repository の ID を含む immutable 形式の `sub` だけを受ける（[image-registry/ADR-0101](../../usecases/image-registry/docs/adr/0101-publisher-trust.md)）。
+push の role の信頼条件は、所有者と repository の ID を含む immutable 形式の `sub` だけを受ける（[image-registry/ADR-0002](../../usecases/image-registry/docs/adr/0002-publisher-trust.md)）。
 
 ```bash
 gh api repos/CompBaseline/go-boilerplate/actions/oidc/customization/sub

@@ -15,7 +15,7 @@ import (
 const migrationVersion = 1
 
 // migration は、移行のファイルです。各行は型付きの操作1つの argv（aws を含まない）で、書き込みの操作に限る。Basis は
-// 対象が宣言の外である根拠で、state から外した Pull Request の番号か、Terraform が作らない理由のどちらか1つ（ADR-0606
+// 対象が宣言の外である根拠で、state から外した Pull Request の番号か、Terraform が作らない理由のどちらか1つ（ADR-0029
 // 決定1）。
 type migration struct {
 	Version int        `json:"version"`
@@ -35,7 +35,7 @@ var (
 	accountID     = regexp.MustCompile(`^[0-9]{12}$`)
 )
 
-// accountPlaceholder は、移行のファイルの値に書ける唯一の置き換えの印です（ADR-0606 決定1）。
+// accountPlaceholder は、移行のファイルの値に書ける唯一の置き換えの印です（ADR-0029 決定1）。
 const accountPlaceholder = "${account_id}"
 
 // decodeMigration は、移行のファイルを厳しく読みます。未知の鍵・重複した鍵・null・余分な内容と、根拠の欠けか両方の
@@ -131,7 +131,7 @@ func parseLine(argv []string) (operation, error) {
 }
 
 // substituteAccount は、argv の値にある accountPlaceholder を plan の session の account に置き換えます。値以外の `$` と、
-// 値の中の accountPlaceholder の外の `$` は errMigration です（ADR-0606 決定1）。
+// 値の中の accountPlaceholder の外の `$` は errMigration です（ADR-0029 決定1）。
 func substituteAccount(argv []string, account string) ([]string, error) {
 	if !accountID.MatchString(account) {
 		return nil, xerrors.Wrap(errMigration, "置き換えの account が12桁の数字ではありません")

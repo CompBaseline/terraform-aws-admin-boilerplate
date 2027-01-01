@@ -27,7 +27,7 @@
 //
 // contents の権限は、値が read か none と読めなければ書き込みとして扱います。`contents: write` の行と run: の行は、
 // job の permissions と step として読めた数とは別の経路で数え直し、合わなければ落とします。
-// 対象の job が1つも無ければ、違反とは別の終了コード 2 で失敗します（ADR-0702 決定13）。
+// 対象の job が1つも無ければ、違反とは別の終了コード 2 で失敗します（ADR-0031 決定13）。
 package main
 
 import (
@@ -266,7 +266,7 @@ func checkSteps(job workflow.Job, finding findingFunc) []lintreport.Finding {
 	var findings []lintreport.Finding
 	runs := 0
 	// egress が生成した bullfrog の三つ組の continue-on-error:・if:・run: は見逃し、run: の数にも入れない
-	// （harden.GeneratedLines。ADR-0702 決定20）。
+	// （harden.GeneratedLines。ADR-0031 決定20）。
 	generated := harden.GeneratedLines(job)
 	for _, step := range workflow.SplitSteps(job) {
 		f, n := checkStep(step, generated, finding)

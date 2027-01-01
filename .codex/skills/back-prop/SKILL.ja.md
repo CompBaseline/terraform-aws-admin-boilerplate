@@ -150,20 +150,20 @@ back-prop drift の検出結果（範囲: <X>、種別: <選んだ種別>）
 
 書くのは、承認を得た項目について、**いまの木の振る舞いを述べる層の `README.md` の本文**に限る。
 規則・保証・慣習として追記する案で、それを落とす検査を名指せないものは報告に残す
-（[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) 決定12、`AGENTS.md` *トリップワイヤ* 6）。
+（[ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) 決定12、`AGENTS.md` *トリップワイヤ* 6）。
 
 次は書かず、報告だけにする。
 
 | 書かないもの | 理由 |
 | --- | --- |
 | Contract の表と木の食い違い | 下の段落 |
-| supported / unsupported の変更 | 要求を責務外と判断することは停止点である（[ADR-0102](../../../docs/adr/0102-use-case-centric-scope.md) 決定5・7、`AGENTS.md` *手を止めてよい場所*） |
-| `Official implementation reference` の節 | `interpretation-audit` が持つ（[ADR-0206](../../../docs/adr/0206-official-implementations-as-reference.md) 決定8・12・13） |
+| supported / unsupported の変更 | 要求を責務外と判断することは停止点である（[ADR-0003](../../../docs/adr/0003-use-case-centric-scope.md) 決定5・7、`AGENTS.md` *手を止めてよい場所*） |
+| `Official implementation reference` の節 | `interpretation-audit` が持つ（[ADR-0010](../../../docs/adr/0010-official-implementations-as-reference.md) 決定8・12・13） |
 | terraform-docs の生成区間 | 生成物である（`AGENTS.md` *トリップワイヤ* 4） |
 | `AGENTS.md`、ADR の本文 | 保護された文書である（`AGENTS.md` *保護された文書*） |
 | 実装コード | このスキルの範囲の外 |
 
-Contract の表は README の本文だが、公開契約を述べる（[ADR-0201](../../../docs/adr/0201-public-interface-policy.md)）。
+Contract の表は README の本文だが、公開契約を述べる（[ADR-0005](../../../docs/adr/0005-public-interface-policy.md)）。
 表と木が食い違うのは、権威を主張する2つの情報源の食い違いであり（`AGENTS.md` *トリップワイヤ* 5）、ここで README を
 木に合わせない。両方の位置を示して報告だけにし、どちらを動かすかをユーザーへ返す。木の側の `variable` / `output` を
 変えることは公開契約の変更である。

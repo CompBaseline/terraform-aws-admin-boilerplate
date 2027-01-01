@@ -1,6 +1,6 @@
 // required-check-lint は、保護設定が required とした context を報告する job が実在し、その workflow の
 // 起動条件が check を取りこぼさない形であることと、検査の workflow の起動条件と呼び出しが検査の宣言と一致することを
-// 検査します（ADR-0603 決定16-20・38）。
+// 検査します（ADR-0026 決定16-20・38）。
 //
 // 解いている問題:
 //
@@ -56,7 +56,7 @@ var (
 func main() {
 	log.SetFlags(0)
 	if err := run(os.Args[1:], func() ([]string, error) { return gitLsFiles(".") }, os.Stdout); err != nil {
-		// 0件は違反（1）とは別の終了コードで返す（ADR-0702 決定13）。
+		// 0件は違反（1）とは別の終了コードで返す（ADR-0031 決定13）。
 		if xerrors.Is(err, requiredchecks.ErrNone) || xerrors.Is(err, checksdecl.ErrNoChecks) || xerrors.Is(err, errNoFiles) {
 			log.Printf("❌ required-check-lint: %v", err)
 			os.Exit(2)

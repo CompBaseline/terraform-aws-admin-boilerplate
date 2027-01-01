@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	// pagesEnvironment は、構成図を GitHub Pages へ公開する environment の名前（ADR-0704）。
+	// pagesEnvironment は、構成図を GitHub Pages へ公開する environment の名前（ADR-0033）。
 	pagesEnvironment = "github-pages"
 	// deployFromReleaseBase は、release_base のデプロイブランチ1つだけを許す種類。pagesEnvironment だけが使う。
 	deployFromReleaseBase = "release-base"

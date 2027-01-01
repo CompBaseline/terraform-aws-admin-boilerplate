@@ -213,7 +213,7 @@ variable "users" {
     error_message = "users.services.guardduty に同じ detector を重ねないでください。"
   }
 
-  # 別のアカウントの role は ARN の完全一致で名指す（repository-wide/ADR-0301 決定12 の但し書き）。
+  # 別のアカウントの role は ARN の完全一致で名指す（repository-wide/ADR-0015 決定12 の但し書き）。
   validation {
     condition     = alltrue([for r in var.users.cross_account_s3_readers : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$", r.arn))])
     error_message = "users.cross_account_s3_readers[*].arn は IAM role の ARN にしてください。user・root・ワイルドカードは受けません。"

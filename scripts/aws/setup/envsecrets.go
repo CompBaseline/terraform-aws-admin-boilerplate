@@ -56,7 +56,7 @@ func hostGH(bin string) ghFunc {
 	}
 }
 
-// ghOps は、gh で起動してよい操作（ADR-0702 決定26）。
+// ghOps は、gh で起動してよい操作（ADR-0031 決定26）。
 var ghOps = [][]string{{"secret", "set"}, {"secret", "list"}}
 
 func runGH(gh ghFunc, stdin []byte, args ...string) ([]byte, error) {

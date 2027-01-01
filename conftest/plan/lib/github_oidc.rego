@@ -1,4 +1,4 @@
-# GitHub Actions の OIDC を信頼する role の信頼条件の共通の形（ADR-0602 決定14 の第1項・決定15・決定19）。
+# GitHub Actions の OIDC を信頼する role の信頼条件の共通の形（ADR-0025 決定14 の第1項・決定15・決定19）。
 package plan.lib
 
 github_issuer := "token.actions.githubusercontent.com"
@@ -32,7 +32,7 @@ github_sub_consistent(eq) if {
 	m[0][2] == eq[sprintf("%s:repository_id", [github_issuer])]
 }
 
-# 改名の間の sub（deployment-identity/ADR-0101 決定8）: 1つの字面か、リポジトリの名前だけが違う2つの字面の配列。
+# 改名の間の sub（deployment-identity/ADR-0004 決定8）: 1つの字面か、リポジトリの名前だけが違う2つの字面の配列。
 # 名前の部分だけを外した形が2つで一致し、名前が違うことを見る。
 github_sub_renamed_pattern := `^(repo:[^/@:*?]+@[0-9]+/)([^/@:*?]+)(@[0-9]+:environment:[^:*?]+)$`
 
@@ -65,12 +65,12 @@ github_subs_consistent(eq) if {
 	}
 }
 
-# plan の role が引き受けてよいのは、メンバーの立ち上げの読み取りの role だけである（deployment-identity/ADR-0201 決定22）。
+# plan の role が引き受けてよいのは、メンバーの立ち上げの読み取りの role だけである（deployment-identity/ADR-0005 決定22）。
 # env の入力にも掛ける package が読むので、deny を持たない共有の package に置く。
 bootstrap_read_role_arn := `^arn:aws:iam::([0-9]{12}):role/bootstrap/[a-z0-9]+-bootstrap-read$`
 
 # sample:begin
-# plan の role の Allow の Action のうち、サンプル（security の Security Hub CSPM の標準の購読。security-tooling/ADR-0404 の
+# plan の role の Allow の Action のうち、サンプル（security の Security Hub CSPM の標準の購読。security-tooling/ADR-0013 の
 # 「このリポジトリの運用（公式推奨からの逸脱）」）だけが足すもの。宣言（JSON）は印を持てないので、ここに置く。
 # 使う側は、address と root ごとの小文字の集合（sample_plan_read_actions_for）と、小文字の和集合（sample_plan_read_action_set）を
 # 和で足し、その項を自分の印で囲む。取り除くと、この宣言も使う側の項も消える。

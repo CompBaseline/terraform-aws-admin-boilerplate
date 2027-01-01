@@ -23,7 +23,7 @@ const (
 	// guardDutyFoundational は、detector の基本の検知（CloudTrail・DNS・Flow Logs）の key。どのリージョンの block にも要る。
 	guardDutyFoundational = "foundational"
 	guardDutyEnabled      = "enabled"
-	// guardDutyManagement は、policy を直に付ける管理アカウントの表示の名前（organization-baseline/ADR-0101 決定14）。
+	// guardDutyManagement は、policy を直に付ける管理アカウントの表示の名前（organization-baseline/ADR-0002 決定14）。
 	guardDutyManagement = "管理アカウント"
 )
 
@@ -95,7 +95,7 @@ func readGuardDutyDecl(o options) (guardDutyDecl, error) {
 // sample:begin
 
 // wantStatus は、policy の保護プランと agent の管理の status の期待。policies.tf の guardduty_on（このリポジトリの開発に使う
-// 組織の切り替え。security-tooling/ADR-0402 の「このリポジトリの運用」）が false なら disabled。
+// 組織の切り替え。security-tooling/ADR-0011 の「このリポジトリの運用」）が false なら disabled。
 func (d guardDutyDecl) wantStatus() string {
 	if d.off {
 		return "disabled"
@@ -500,7 +500,7 @@ func readGuardDutyMembers(c *client, partition, project string, org organization
 
 // checkGuardDuty は、GuardDuty の有効化の policy を付けた後の受け入れの確認: 資格情報が組織の管理アカウントのもので
 // あることを確かめてから、Root で GUARDDUTY_POLICY が有効で、policy の付け先（宣言の OU と、直に付く管理アカウント。
-// organization-baseline/ADR-0101 決定14）と、OU の付けが覆うメンバー（実際の範囲）が宣言と一致し、範囲のメンバーと管理アカウントの
+// organization-baseline/ADR-0002 決定14）と、OU の付けが覆うメンバー（実際の範囲）が宣言と一致し、範囲のメンバーと管理アカウントの
 // 実効の policy が宣言と一致すること。範囲に無いメンバーには、実効の GuardDuty の policy が無いことだけを求める。アカウントは、組織が共有するアカウントの ID の対応表で ID から env へ解く。Organizations と
 // その対応表だけを読み、判定できない応答では止まる。メンバーの側の detector は guardduty-member-check が見る。
 func checkGuardDuty(o options, c *client, w io.Writer, org organization) error {

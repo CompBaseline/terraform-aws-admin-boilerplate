@@ -2,11 +2,11 @@
 locals {
   identity_state_key = "${var.state_bucket_arn}/identity/terraform.tfstate"
   workload_state_key = "${var.state_bucket_arn}/workload/terraform.tfstate"
-  # pr/ は Pull Request の plan、branch/ は保護ブランチの plan（deployment-identity/ADR-0201 決定8）。
+  # pr/ は Pull Request の plan、branch/ は保護ブランチの plan（deployment-identity/ADR-0005 決定8）。
   plan_output_keys = ["${var.plan_output_bucket_arn}/pr/*", "${var.plan_output_bucket_arn}/branch/*"]
 
   state_key_read_actions = ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]
-  # deployment-identity/ADR-0201 決定5。
+  # deployment-identity/ADR-0005 決定5。
   state_key_administration_actions = [
     "kms:CancelKeyDeletion",
     "kms:CreateAlias",
@@ -36,7 +36,7 @@ locals {
 
   iam_arn_prefix  = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}"
   ci_arn_patterns = ["${local.iam_arn_prefix}:role/${var.name_prefix}-ci-*", "${local.iam_arn_prefix}:policy/${var.name_prefix}-ci-*"]
-  # break-glass の Deny は path の pattern で書く（deployment-identity/ADR-0201 決定5）。入力はこの prefix の下に限る。
+  # break-glass の Deny は path の pattern で書く（deployment-identity/ADR-0005 決定5）。入力はこの prefix の下に限る。
   break_glass_arn_prefixes = [for t in ["group", "role", "user"] : "${local.iam_arn_prefix}:${t}/break-glass/"]
 
   workload_policy_name        = "${var.name_prefix}-ci-apply-workload"
@@ -200,7 +200,7 @@ locals {
     [for a in values(local.service_boundary_arns) : a if local.service_provisioned],
   )))
 
-  # 統制の構成物（organization-baseline）は管理アカウントの identity root だけが持つ（deployment-identity/ADR-0201 決定3）。
+  # 統制の構成物（organization-baseline）は管理アカウントの identity root だけが持つ（deployment-identity/ADR-0005 決定3）。
   management = var.env == "admin"
 
   org_arn_prefix = "arn:${data.aws_partition.current.partition}:organizations::${data.aws_caller_identity.current.account_id}"
@@ -221,23 +221,23 @@ locals {
   org_create_policy_arns                   = var.organization == null || length(try(var.organization.policy_types, [])) == 0 ? [] : ["${local.org_arn_prefix}:policy/${var.organization.id}/*/p-*"]
   member_account_emails_parameter_arn      = "arn:${data.aws_partition.current.partition}:ssm:${local.regional_arn_suffix}:parameter/${trimsuffix(var.name_prefix, "-${var.env}")}/organization-baseline/member-account-emails"
   identity_center_principals_parameter_arn = "arn:${data.aws_partition.current.partition}:ssm:${local.regional_arn_suffix}:parameter/${trimsuffix(var.name_prefix, "-${var.env}")}/organization-baseline/identity-center-principals"
-  # アカウントの ID の一覧は、organization-baseline が parameter に書き、RAM で組織へ共有する（repository-wide/ADR-0605）。
+  # アカウントの ID の一覧は、organization-baseline が parameter に書き、RAM で組織へ共有する（repository-wide/ADR-0028）。
   account_ids_parameter_arn = "arn:${data.aws_partition.current.partition}:ssm:${local.regional_arn_suffix}:parameter/${trimsuffix(var.name_prefix, "-${var.env}")}/organization-baseline/account-ids"
-  # メンバーアカウントは、管理アカウントの ID から共有の parameter の完全な ARN を組む（repository-wide/ADR-0605 決定5）。
+  # メンバーアカウントは、管理アカウントの ID から共有の parameter の完全な ARN を組む（repository-wide/ADR-0028 決定5）。
   shared_account_ids_parameter_arns = [for id in compact([var.management_account_id]) : "arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.region}:${id}:parameter/${trimsuffix(var.name_prefix, "-${var.env}")}/organization-baseline/account-ids" if !local.management]
   # 共有の ARN の末尾の ID は作るまで決まらない。
   account_ids_share_arns = ["arn:${data.aws_partition.current.partition}:ram:${local.regional_arn_suffix}:resource-share/*"]
-  # 共有の名前は organization-baseline の README の公開名 <project>-account-ids（deployment-identity/ADR-0201 決定4）。
+  # 共有の名前は organization-baseline の README の公開名 <project>-account-ids（deployment-identity/ADR-0005 決定4）。
   account_ids_share_name_condition = { StringEquals = { "ram:ResourceShareName" = "${trimsuffix(var.name_prefix, "-${var.env}")}-account-ids" } }
 
-  # IAM Identity Center（deployment-identity/ADR-0201 決定3・4）。permission set の ID は作るまで決まらない。
+  # IAM Identity Center（deployment-identity/ADR-0005 決定3・4）。permission set の ID は作るまで決まらない。
   identity_center              = local.management && var.identity_center_instance_arn != null
   identity_center_instance_arn = coalesce(var.identity_center_instance_arn, "-")
   identity_center_scope_arns = [
     local.identity_center_instance_arn,
     "arn:${data.aws_partition.current.partition}:sso:::permissionSet/${regex("[^/]+$", local.identity_center_instance_arn)}/*",
   ]
-  # permission set の所有の tag（deployment-identity/ADR-0201 決定3）。organization-baseline が permission set にだけ付ける。
+  # permission set の所有の tag（deployment-identity/ADR-0005 決定3）。organization-baseline が permission set にだけ付ける。
   identity_center_owner_tag       = { key = "${trimsuffix(var.name_prefix, "-${var.env}")}:permission-set-owner", value = "organization-baseline" }
   identity_center_owner_condition = { StringEquals = { "aws:ResourceTag/${local.identity_center_owner_tag.key}" = local.identity_center_owner_tag.value } }
   identity_center_read_actions    = ["sso:DescribePermissionSet", "sso:GetInlinePolicyForPermissionSet", "sso:ListAccountAssignments", "sso:ListManagedPoliciesInPermissionSet", "sso:ListTagsForResource"]
@@ -260,9 +260,9 @@ locals {
   # sets in resource policies」）。identity source が us-east-1 のとき path に region が無い。
   identity_center_role_arn = "${local.iam_arn_prefix}:role/aws-reserved/sso.amazonaws.com/${data.aws_region.current.region == "us-east-1" ? "" : "${data.aws_region.current.region}/"}AWSReservedSSO_${trimsuffix(var.name_prefix, "-${var.env}")}-*"
   # 管理アカウントへの割当で、Identity Center が呼び手の権限で行う IAM の要求（forward access sessions）だけに限る条件
-  # （deployment-identity/ADR-0201 決定3・4）。
+  # （deployment-identity/ADR-0005 決定3・4）。
   identity_center_via_sso = { "ForAnyValue:StringEquals" = { "aws:CalledVia" = ["sso.amazonaws.com"] } }
-  # permission set に付ける AWS managed policy の閉じた一覧（organization-baseline/ADR-0204）。
+  # permission set に付ける AWS managed policy の閉じた一覧（organization-baseline/ADR-0007）。
   identity_center_managed_policy_arns = [for p in ["ReadOnlyAccess", "job-function/Billing", "AWSSupportAccess", "AdministratorAccess"] : "arn:${data.aws_partition.current.partition}:iam::aws:policy/${p}"]
 
   break_glass_user_arns  = [for a in var.break_glass_arns : a if strcontains(a, ":user/")]
@@ -270,12 +270,12 @@ locals {
   break_glass_role_arns  = [for a in var.break_glass_arns : a if strcontains(a, ":role/")]
   administrator_access   = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AdministratorAccess"
 
-  # メンバーへ role を配る StackSet の名前は、配る role の名前と同じである。ARN の末尾の ID は作るまで決まらないので `:*` で書く（deployment-identity/ADR-0201 決定3・4）。
+  # メンバーへ role を配る StackSet の名前は、配る role の名前と同じである。ARN の末尾の ID は作るまで決まらないので `:*` で書く（deployment-identity/ADR-0005 決定3・4）。
   cfn_arn_prefix       = "arn:${data.aws_partition.current.partition}:cloudformation:${local.regional_arn_suffix}"
   bootstrap_read_names = [for r in [var.bootstrap_read_role] : r.name if r != null]
   stack_set_names      = concat([for a in local.break_glass_role_arns : regex("[^/]+$", a)], local.bootstrap_read_names)
   stack_set_arns       = [for n in local.stack_set_names : "${local.cfn_arn_prefix}:stackset/${n}:*"]
-  # UpdateStackSet と stack instance の操作は、stackset-target と type の resource 型も要る（Service Authorization Reference）。ARN の形は deployment-identity/ADR-0201 決定4。
+  # UpdateStackSet と stack instance の操作は、stackset-target と type の resource 型も要る（Service Authorization Reference）。ARN の形は deployment-identity/ADR-0005 決定4。
   stack_instance_arns = concat(
     local.stack_set_arns,
     [for n in local.stack_set_names : "arn:${data.aws_partition.current.partition}:cloudformation::${data.aws_caller_identity.current.account_id}:stackset-target/${n}:*"],
@@ -327,7 +327,7 @@ locals {
   governance_3_policy_name = "${var.name_prefix}-ci-apply-identity-governance-3"
   governance_3_policy_arns = [for a in ["${local.iam_arn_prefix}:policy/${local.governance_3_policy_name}"] : a if local.management]
 
-  # EC2 の account status report の Bucket と role の作成と設定（決定3・7。organization-baseline/ADR-0102）。
+  # EC2 の account status report の Bucket と role の作成と設定（決定3・7。organization-baseline/ADR-0003）。
   governance_4_policy_name = "${var.name_prefix}-ci-apply-identity-governance-4"
   governance_4_policy_arns = [for a in ["${local.iam_arn_prefix}:policy/${local.governance_4_policy_name}"] : a if local.management]
 
@@ -339,7 +339,7 @@ locals {
 
   regional_arn_suffix = "${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}"
   # 名前を `<name_prefix>-` で始める pattern で限る workload の構成物（鍵・Log Group・alarm ほか）の region（決定13）。
-  # 置かれる region は provider の region と us-east-1（repository-wide/ADR-0208 決定4・5）。
+  # 置かれる region は provider の region と us-east-1（repository-wide/ADR-0012 決定4・5）。
   workload_regions      = distinct(concat([data.aws_region.current.region], data.aws_partition.current.partition == "aws" ? ["us-east-1"] : []))
   workload_arn_suffixes = [for r in local.workload_regions : "${r}:${data.aws_caller_identity.current.account_id}"]
   workload_key_arns     = [for x in local.workload_arn_suffixes : "arn:${data.aws_partition.current.partition}:kms:${x}:key/*"]
@@ -374,17 +374,17 @@ locals {
   anomaly_detection_arns = [for t in ["anomalymonitor", "anomalysubscription"] : "arn:${data.aws_partition.current.partition}:ce::${data.aws_caller_identity.current.account_id}:${t}/*"]
   # project は英小文字と数字だけなので（usecases/deployment-identity の variables.tf）、name_prefix の最初の - の前が project である。
   bootstrap_tag_key = "${split("-", var.name_prefix)[0]}:bootstrap"
-  # アカウントの前提の構成物（deployment-identity/ADR-0201 決定3）。aws 以外の partition にはこの role が無いので、文を置かない。
+  # アカウントの前提の構成物（deployment-identity/ADR-0005 決定3）。aws 以外の partition にはこの role が無いので、文を置かない。
   chatbot_slr_arn = "${local.iam_arn_prefix}:role/aws-service-role/management.chatbot.amazonaws.com/AWSServiceRoleForAWSChatbot"
   chatbot_slr_read_statements = [for s in [
     { Sid = "ReadChatbotServiceLinkedRole", Effect = "Allow", Action = "iam:GetRole", Resource = local.chatbot_slr_arn },
   ] : s if data.aws_partition.current.partition == "aws"]
   # account-baseline の構成物（決定13）。リージョンごとの構成物は、Config と registry のスキャンの設定が使うリージョンに、ほかが
-  # repository-wide/ADR-0209 の集合のすべてに在る。ARN の region を `*` にして、region の Deny で限る（ADR-0209 決定4、repository-wide/ADR-0301 決定11 の但し書き）。
-  # 集合を持たない partition では account-baseline を plan できないので、リージョンごとの文と Deny を置かない（account-baseline/ADR-0101 決定2）。
+  # repository-wide/ADR-0013 の集合のすべてに在る。ARN の region を `*` にして、region の Deny で限る（ADR-0013 決定4、repository-wide/ADR-0015 決定11 の但し書き）。
+  # 集合を持たない partition では account-baseline を plan できないので、リージョンごとの文と Deny を置かない（account-baseline/ADR-0002 決定2）。
   baseline_regions   = sort(tolist(lookup(module.default_regions.by_partition, data.aws_partition.current.partition, toset([]))))
   baseline_supported = length(local.baseline_regions) > 0
-  # 費用の掛かる記録（Config）と委任管理者の指定は、使うリージョン（repository-wide/ADR-0209 決定8）にだけ在る。opt-in の
+  # 費用の掛かる記録（Config）と委任管理者の指定は、使うリージョン（repository-wide/ADR-0013 決定8）にだけ在る。opt-in の
   # リージョン（同 意図的に捨てるもの）は、provider の region でも許さない。
   used_regions = sort(tolist(setintersection(
     lookup(module.default_regions.used_by_partition, data.aws_partition.current.partition, toset([])),
@@ -406,7 +406,7 @@ locals {
     { Sid = "ReadAccountPublicAccessBlock", Effect = "Allow", Action = "s3:GetAccountPublicAccessBlock", Resource = "*" },
     { Sid = "ReadPasswordPolicy", Effect = "Allow", Action = "iam:GetAccountPasswordPolicy", Resource = "*" },
   ]
-  # registry のスキャンの設定で管理アカウントを外すのは、Inspector の範囲に合わせるため（security-tooling/ADR-0401 決定6）。
+  # registry のスキャンの設定で管理アカウントを外すのは、Inspector の範囲に合わせるため（security-tooling/ADR-0010 決定6）。
   # resource-level 権限を持たず、削除も同じ PutRegistryScanningConfiguration で BASIC に戻す。
   registry_scanning_read_statements   = local.management ? [] : [{ Sid = "ReadRegistryScanningConfiguration", Effect = "Allow", Action = "ecr:GetRegistryScanningConfiguration", Resource = "*" }]
   registry_scanning_manage_statements = local.management ? [] : [{ Sid = "PutRegistryScanningConfiguration", Effect = "Allow", Action = "ecr:PutRegistryScanningConfiguration", Resource = "*" }]
@@ -424,7 +424,7 @@ locals {
     { Sid = "ReadEbsEncryptionByDefault", Effect = "Allow", Action = "ec2:GetEbsEncryptionByDefault", Resource = "*", Condition = local.ec2_region_condition },
     { Sid = "DescribeRegions", Effect = "Allow", Action = "ec2:DescribeRegions", Resource = "*", Condition = local.ec2_region_condition },
     { Sid = "ReadVpcBlockPublicAccess", Effect = "Allow", Action = "ec2:DescribeVpcBlockPublicAccessOptions", Resource = "*", Condition = local.ec2_region_condition },
-    # 既定の VPC が無いことの検査（account-baseline/ADR-0105 決定3）。削除の権限は与えない（同 決定5）。
+    # 既定の VPC が無いことの検査（account-baseline/ADR-0006 決定3）。削除の権限は与えない（同 決定5）。
     { Sid = "ReadDefaultVpcs", Effect = "Allow", Action = "ec2:DescribeVpcs", Resource = "*", Condition = local.ec2_region_condition },
     { Sid = "ReadEmrBlockPublicAccess", Effect = "Allow", Action = "elasticmapreduce:GetBlockPublicAccessConfiguration", Resource = "*" },
   ], local.registry_scanning_read_statements)
@@ -456,7 +456,7 @@ locals {
       Resource  = "arn:${data.aws_partition.current.partition}:kms:${data.aws_region.current.region}:${id}:key/*"
       Condition = { StringEquals = { "kms:RequestAlias" = ["alias/${local.project}-log-archive-audit", local.ops_ledger_alias_name] } }
     }],
-    # メンバーアカウントの env の root は、組織の ID と管理アカウントの ID を data source で読む（repository-wide/ADR-0605 決定1）。
+    # メンバーアカウントの env の root は、組織の ID と管理アカウントの ID を data source で読む（repository-wide/ADR-0028 決定1）。
     [for s in [{ Sid = "DescribeOrganization", Effect = "Allow", Action = "organizations:DescribeOrganization", Resource = "*" }] : s if !local.management],
     local.storage_read_statements,
     local.ops_ledger_read_statements,
@@ -663,19 +663,19 @@ locals {
   # ARN で評価される（決定13）。
   organization_trail_name = "${trimsuffix(var.name_prefix, "-${var.env}")}-organization"
   organization_trail_arn  = var.management_account_id == null ? null : "arn:${data.aws_partition.current.partition}:cloudtrail:${data.aws_region.current.region}:${var.management_account_id}:trail/${local.organization_trail_name}"
-  # GuardDuty の finding の通知（決定13）。名前は security-tooling/ADR-0201 決定1 が決める。
+  # GuardDuty の finding の通知（決定13）。名前は security-tooling/ADR-0006 決定1 が決める。
   finding_notification_rule_arn  = "arn:${data.aws_partition.current.partition}:events:${local.regional_arn_suffix}:rule/${var.name_prefix}-sec-guardduty"
   finding_notification_queue_arn = "arn:${data.aws_partition.current.partition}:sqs:${local.regional_arn_suffix}:${var.name_prefix}-sec-guardduty-dlq"
-  # GuardDuty の finding の書き出し先（決定13、security-tooling/ADR-0104）。region は使うリージョンを列挙し、detector と書き出し先の
+  # GuardDuty の finding の書き出し先（決定13、security-tooling/ADR-0005）。region は使うリージョンを列挙し、detector と書き出し先の
   # ID の位置だけを `*` にする（決定13 の例外表の GD1・GD2）。
   finding_detector_arns    = [for r in local.used_regions : "arn:${data.aws_partition.current.partition}:guardduty:${r}:${data.aws_caller_identity.current.account_id}:detector/*"]
   finding_destination_arns = [for a in local.finding_detector_arns : "${a}/publishingdestination/*"]
   # Config の組織の aggregator（決定13・14・18）。ARN の末尾は AWS が振る ID で、名前で名指せない（Service Authorization Reference）。
   config_aggregator_arn      = "arn:${data.aws_partition.current.partition}:config:${local.regional_arn_suffix}:config-aggregator/*"
   config_aggregator_role_arn = "${local.iam_arn_prefix}:role/${local.usecase_iam_all["security-tooling"].prefix}config-org"
-  # IAM Access Analyzer の組織の外部アクセスの analyzer（決定13、security-tooling/ADR-0303）。名前は security-tooling の公開契約。
-  # 同じ Action を account-baseline の analyzer が repository-wide/ADR-0209 の集合のすべてで使うので、Action を拒む Deny を置かず、
-  # Resource を使うリージョンの ARN に限る（ADR-0209 決定4）。削除と tag の書き込みは与えない（決定18）。
+  # IAM Access Analyzer の組織の外部アクセスの analyzer（決定13、security-tooling/ADR-0009）。名前は security-tooling の公開契約。
+  # 同じ Action を account-baseline の analyzer が repository-wide/ADR-0013 の集合のすべてで使うので、Action を拒む Deny を置かず、
+  # Resource を使うリージョンの ARN に限る（ADR-0013 決定4）。削除と tag の書き込みは与えない（決定18）。
   organization_analyzer_arns = [for r in local.used_regions : "arn:${data.aws_partition.current.partition}:access-analyzer:${r}:${data.aws_caller_identity.current.account_id}:analyzer/${trimsuffix(var.name_prefix, "-${var.env}")}-organization-external"]
   # Provider は tag を GetAnalyzer の応答から取り、ListTagsForResource を呼ばない。
   security_tooling_analyzer_manage_statements = [for s in [{ Sid = "CreateOrganizationAnalyzers", Effect = "Allow", Action = "access-analyzer:CreateAnalyzer", Resource = local.organization_analyzer_arns }] : s if length(local.used_regions) > 0]
@@ -706,7 +706,7 @@ locals {
           Null                     = { "events:TargetArn" = "false" }
         }
       },
-      # message の読み・削除・消去・移動・送信は与えない（security-tooling/ADR-0201 決定1）。
+      # message の読み・削除・消去・移動・送信は与えない（security-tooling/ADR-0006 決定1）。
       { Sid = "ManageFindingNotificationQueue", Effect = "Allow", Action = ["sqs:CreateQueue", "sqs:DeleteQueue", "sqs:SetQueueAttributes"], Resource = local.finding_notification_queue_arn },
     ],
     local.security_tooling_finding_export_manage_statements,
@@ -735,7 +735,7 @@ locals {
   # CreatePublishingDestination は resource 型を持たない（Service Authorization Reference）。tag を付けないので TagResource を
   # 与えない。GuardDuty は書き出しを設定する主体に、宛先の Bucket の GetBucketLocation と PutObject を求める（GuardDuty User
   # Guide「Exporting generated findings to Amazon S3」）。宛先の GuardDuty の受けの Bucket の Bucket Policy はこの role を許さない
-  # （security-tooling/ADR-0104 決定4）。S3 の Action の aws:RequestedRegion は Bucket のリージョンなので、region の Deny に入れない。
+  # （security-tooling/ADR-0005 決定4）。S3 の Action の aws:RequestedRegion は Bucket のリージョンなので、region の Deny に入れない。
   security_tooling_finding_export_manage_statements = [for s in [
     { Sid = "GuarddutyCreatePublishingDestination", Effect = "Allow", Action = "guardduty:CreatePublishingDestination", Resource = "*", Condition = { Null = { "aws:TagKeys" = "true" } } },
     { Sid = "ManageFindingPublishingDestinations", Effect = "Allow", Action = ["guardduty:DeletePublishingDestination", "guardduty:UpdatePublishingDestination"], Resource = local.finding_destination_arns },
@@ -754,7 +754,7 @@ locals {
     # ListDetectors は resource 型を持たない（Service Authorization Reference）。
     { Sid = "GuarddutyListDetectors", Effect = "Allow", Action = "guardduty:ListDetectors", Resource = "*" },
   ] : s if local.baseline_supported && length(local.used_regions) > 0]
-  # 書き出し先の Action は、使うリージョンの外を拒む（repository-wide/ADR-0209 決定4）。plan と apply の role の inline policy に置き、
+  # 書き出し先の Action は、使うリージョンの外を拒む（repository-wide/ADR-0013 決定4）。plan と apply の role の inline policy に置き、
   # boundary へ写さない（決定5 が boundary にも置くと名指す Deny の外。DenyBaseline* と同じ）。
   finding_export_region_deny = { for role, statements in {
     plan  = local.security_tooling_finding_export_read_statements
@@ -766,7 +766,7 @@ locals {
       Resource  = "*"
       Condition = { StringNotEquals = { "aws:RequestedRegion" = local.used_regions } }
   }] : s if local.security && length(statements) > 0] }
-  # Macie の委任管理者の組織の設定と自分の session（決定13、repository-wide/ADR-0209 決定4）。書き込みは組織の設定の更新だけで、
+  # Macie の委任管理者の組織の設定と自分の session（決定13、repository-wide/ADR-0013 決定4）。書き込みは組織の設定の更新だけで、
   # 既存のアカウントのメンバーへの登録は所有者の書き込みの入口が行うので、メンバーの権限は与えない。どの Action も resource 型を
   # 持たない（Service Authorization Reference）ので、Action ごとの文にし、DenyMacieOutsideUsedRegions で使うリージョンに限る。
   security_tooling_macie_manage_statements = [for a in ["macie2:UpdateOrganizationConfiguration"] : { Sid = replace(title(replace(a, ":", " ")), " ", ""), Effect = "Allow", Action = a, Resource = "*" } if local.baseline_supported]
@@ -783,10 +783,10 @@ locals {
       Condition = { StringNotEquals = { "aws:RequestedRegion" = local.used_regions } }
   }] : s if local.security && length(statements) > 0] }
   # sample:begin
-  # このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読（security-tooling/ADR-0404 の
+  # このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読（security-tooling/ADR-0013 の
   # 「このリポジトリの運用（公式推奨からの逸脱）」）。Provider の購読の resource は、作成に BatchEnableStandards、読みと待ちに
   # GetEnabledStandards、削除に BatchDisableStandards を呼ぶ。3つとも resource 型 hub を持つ（Service Authorization Reference）ので、
-  # Resource を使うリージョンの hub の ARN に限り、DenySecurityHubOutsideUsedRegions で使うリージョンの外を拒む（ADR-0209 決定4）。
+  # Resource を使うリージョンの hub の ARN に限り、DenySecurityHubOutsideUsedRegions で使うリージョンの外を拒む（ADR-0013 決定4）。
   securityhub_hub_arns                           = [for r in local.used_regions : "arn:${data.aws_partition.current.partition}:securityhub:${r}:${data.aws_caller_identity.current.account_id}:hub/default"]
   security_tooling_securityhub_manage_statements = [for s in [{ Sid = "ManageSecurityHubStandards", Effect = "Allow", Action = ["securityhub:BatchDisableStandards", "securityhub:BatchEnableStandards"], Resource = local.securityhub_hub_arns }] : s if length(local.used_regions) > 0]
   security_tooling_securityhub_read_statements   = [for s in [{ Sid = "ReadSecurityHubStandards", Effect = "Allow", Action = "securityhub:GetEnabledStandards", Resource = local.securityhub_hub_arns }] : s if length(local.used_regions) > 0]
@@ -823,13 +823,13 @@ locals {
     ],
   )
 
-  # 受けの Bucket（Config と GuardDuty）の複製のルール（決定13）。受けの Bucket と複製の role の名前は audit-evidence/ADR-0106
+  # 受けの Bucket（Config と GuardDuty）の複製のルール（決定13）。受けの Bucket と複製の role の名前は audit-evidence/ADR-0007
   # 決定1・4 が決める。audit-evidence の role は inline policy だけを持つので、customer managed policy の付与と書き込みを置かない。
   # 保管の Bucket と受けの2つの Bucket の名前は audit-evidence の README の固定の名前で、Bucket を置く workload root のアカウントと
   # region を持つ。log-archive の identity root と workload root は同じ region に在る（決定13）。
   audit_evidence_bucket_arns         = { for k in ["", "cfg-", "gd-"] : k => "arn:${data.aws_partition.current.partition}:s3:::${local.usecase_iam_all["audit-evidence"].prefix}${k}${data.aws_caller_identity.current.account_id}-${data.aws_region.current.region}-an" }
   audit_evidence_landing_bucket_arns = [for k in ["cfg-", "gd-"] : local.audit_evidence_bucket_arns[k]]
-  # Config 用と GuardDuty 用の boundary の Resource（決定15）。受けの Bucket と保管庫の名前は audit-evidence/ADR-0106 決定1 の規則から
+  # Config 用と GuardDuty 用の boundary の Resource（決定15）。受けの Bucket と保管庫の名前は audit-evidence/ADR-0007 決定1 の規則から
   # 完全に組み（上の audit_evidence_bucket_arns）、送信元の ID で保管庫の接頭辞を固定する。送信元が無い組は3文を置かない。
   audit_evidence_sources = coalesce(var.audit_evidence_sources, { config_account_ids = toset([]), guardduty_finding_account_ids = toset([]) })
   audit_evidence_boundary_s3 = {
@@ -840,11 +840,11 @@ locals {
       { landing = local.audit_evidence_bucket_arns["gd-"], objects = ["${local.audit_evidence_bucket_arns["gd-"]}/AWSLogs/*"], vault = [for a in sort(tolist(local.audit_evidence_sources.guardduty_finding_account_ids)) : "${local.audit_evidence_bucket_arns[""]}/AWSLogs/${a}/GuardDuty/*"] },
     ]
   }
-  # 組ごとの複製の role と Batch Replication の role（audit-evidence/ADR-0106 決定4・8）。
+  # 組ごとの複製の role と Batch Replication の role（audit-evidence/ADR-0007 決定4・8）。
   audit_evidence_pair_roles = { for k, t in { config = "cfg", guardduty = "gd" } : k => [for r in ["replication", "batch-replication"] : "${local.iam_arn_prefix}:role/${local.usecase_iam_all["audit-evidence"].prefix}${t}-${r}"] }
-  # GuardDuty の受けの Bucket の folder（audit-evidence/ADR-0106 決定9）。Bucket Policy が、この role の書き込みを folder の key に限る。
-  # Bucket は名前の規則（audit-evidence/ADR-0106 決定1）から組む。folder の key は委任管理者のアカウントとリージョンを持ち、
-  # この root では決まらないので pattern で書き、Bucket のアカウントをこのアカウントに限る（repository-wide/ADR-0301 決定11）。
+  # GuardDuty の受けの Bucket の folder（audit-evidence/ADR-0007 決定9）。Bucket Policy が、この role の書き込みを folder の key に限る。
+  # Bucket は名前の規則（audit-evidence/ADR-0007 決定1）から組む。folder の key は委任管理者のアカウントとリージョンを持ち、
+  # この root では決まらないので pattern で書き、Bucket のアカウントをこのアカウントに限る（repository-wide/ADR-0015 決定11）。
   own_account_bucket_condition = { StringEquals = { "s3:ResourceAccount" = data.aws_caller_identity.current.account_id } }
   audit_evidence_folder_arn    = "arn:${data.aws_partition.current.partition}:s3:::${local.usecase_iam_all["audit-evidence"].prefix}gd-${data.aws_caller_identity.current.account_id}-${data.aws_region.current.region}-an/AWSLogs/*/GuardDuty/*/"
   audit_evidence_manage_statements = concat(
@@ -875,7 +875,7 @@ locals {
     { Sid = "ReadAuditEvidenceRoles", Effect = "Allow", Action = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies"], Resource = local.usecase_role_arns["audit-evidence"] },
     { Sid = "ReadGuardDutyFolders", Effect = "Allow", Action = ["s3:GetObject", "s3:GetObjectTagging"], Resource = local.audit_evidence_folder_arn, Condition = local.own_account_bucket_condition },
   ]
-  # GuardDuty の受けの Bucket の複製の alarm は、identity root 側の finding の所属アカウントの ID ごとに2つ（audit-evidence/ADR-0106）。
+  # GuardDuty の受けの Bucket の複製の alarm は、identity root 側の finding の所属アカウントの ID ごとに2つ（audit-evidence/ADR-0007）。
   # ARN の account と region は log-archive のもので、所属アカウントの ID は alarm の名前に入る（決定13・15）。
   guardduty_alarm_arns = [for x in flatten([
     for a in sort(tolist(local.audit_evidence_sources.guardduty_finding_account_ids)) : [for k in ["delayed", "failed"] : "${local.usecase_iam_all["audit-evidence"].prefix}gd-replication-${a}-${k}"]
@@ -1058,7 +1058,7 @@ locals {
       # boundary は 6,144 文字が上限なので、Sid に service の名前を入れない。
       [for a in ["cloudwatch:DescribeAlarmsForMetric", "cloudwatch:GetMetricData", "cloudwatch:GetMetricStatistics", "cloudwatch:GetMetricWidgetImage", "cloudwatch:ListMetrics"] : { Sid = title(split(":", a)[1]), Effect = "Allow", Action = a, Resource = "*" }],
     )
-    # CloudTrail が引き受ける role の、provider の region の自分の Log Group への配送（security-tooling/ADR-0101 決定5）。
+    # CloudTrail が引き受ける role の、provider の region の自分の Log Group への配送（security-tooling/ADR-0002 決定5）。
     "security-tooling" = concat([
       # Log Group は security-tooling の README の公開名。stream は CloudTrail が名前を決める2つの形（このアカウントの
       # `<account>_CloudTrail_<region>` と、組織の trail の `<組織の ID>_<account>_CloudTrail_<region>`。量に応じて `_<n>` が付く）に限る
@@ -1069,7 +1069,7 @@ locals {
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = [for p in concat(["${data.aws_caller_identity.current.account_id}_CloudTrail_*"], [for o in compact([var.organization_id]) : "${o}_*_CloudTrail_*"]) : "arn:${data.aws_partition.current.partition}:logs:${local.regional_arn_suffix}:log-group:${local.usecase_iam_all["security-tooling"].prefix}cloudtrail-logs:log-stream:${p}"]
       },
-      # customer managed key で暗号化した Log Group への配送の上限（security-tooling/ADR-0101 決定5、決定16）。Action は
+      # customer managed key で暗号化した Log Group への配送の上限（security-tooling/ADR-0002 決定5、決定16）。Action は
       # CloudWatch Logs User Guide の例の組を、鍵の Resource を持つものに限って列挙する。
       {
         Sid       = "UseKeysViaLogs"
@@ -1082,7 +1082,7 @@ locals {
       # Config が引き受ける role の、組織の読み取りの上限（決定15）。AWS の managed policy AWSConfigRoleForOrganizations の
       # 4つで、どれも resource-level 権限を持たないので、Action ごとの文にする。
       [for a in ["organizations:DescribeOrganization", "organizations:ListAWSServiceAccessForOrganization", "organizations:ListAccounts", "organizations:ListDelegatedAdministrators"] : { Sid = title(split(":", a)[1]), Effect = "Allow", Action = a, Resource = "*" }],
-      # 調査用の role の、log-archive の保管庫の読み取りと、S3 を経た証跡の鍵の復号の上限（security-tooling/ADR-0501 決定1、決定15・16）。
+      # 調査用の role の、log-archive の保管庫の読み取りと、S3 を経た証跡の鍵の復号の上限（security-tooling/ADR-0014 決定1、決定15・16）。
       flatten([for id in compact([var.log_archive_account_id]) : [
         { Sid = "ReadArchiveBucket", Effect = "Allow", Action = ["s3:ListBucket", "s3:ListBucketVersions"], Resource = local.audit_archive_bucket_arn },
         { Sid = "ReadArchiveObjects", Effect = "Allow", Action = ["s3:GetObject", "s3:GetObjectVersion"], Resource = "${local.audit_archive_bucket_arn}/AWSLogs/*" },
@@ -1106,7 +1106,7 @@ locals {
       { Sid = "LandingObjects", Effect = "Allow", Action = ["s3:GetObjectLegalHold", "s3:GetObjectRetention", "s3:GetObjectVersionAcl", "s3:GetObjectVersionForReplication", "s3:GetObjectVersionTagging", "s3:InitiateReplication"], Resource = x.objects },
       { Sid = "ReplicateToVault", Effect = "Allow", Action = ["s3:ReplicateObject", "s3:ReplicateTags"], Resource = x.vault },
     ]]), [local.audit_evidence_boundary_key_statement])
-    # push の role の語彙（image-registry/ADR-0102）。KMS の暗号操作は置かない。push と pull の暗号操作は ECR が作る grant が持つ
+    # push の role の語彙（image-registry/ADR-0003）。KMS の暗号操作は置かない。push と pull の暗号操作は ECR が作る grant が持つ
     # （`modules/kms` の `via = "ecr"`）。
     # サービス基盤のリポジトリが作る push の role 専用（deployment-identity/ADR-0003 決定5・7）。払い出しの token の repository の範囲と
     # push の role の範囲を対にし、本リポジトリの repository を許さない。払い出しの無い env では boundary を作らない。
@@ -1136,7 +1136,7 @@ locals {
   }
   image_registry_login = { Sid = "RegistryLogin", Effect = "Allow", Action = "ecr:GetAuthorizationToken", Resource = "*" }
 
-  # Resource "*" でしか与えられない Action は、Action ごとの別の文にする（deployment-identity/ADR-0201 決定1）。
+  # Resource "*" でしか与えられない Action は、Action ごとの別の文にする（deployment-identity/ADR-0005 決定1）。
   governance_wildcard_read_actions = [
     "iam:GetAccountPasswordPolicy",
     "iam:ListOrganizationsFeatures",
@@ -1176,14 +1176,14 @@ locals {
     ],
   ) : s if local.management]
 
-  # インスタンスとアカウントは完全な ARN に、permission set は所有の tag の対に限る（deployment-identity/ADR-0201 決定3）。
+  # インスタンスとアカウントは完全な ARN に、permission set は所有の tag の対に限る（deployment-identity/ADR-0005 決定3）。
   identity_center_read_statements = [for s in [
     { Sid = "ReadIdentityCenterInstance", Effect = "Allow", Action = local.identity_center_read_actions, Resource = local.identity_center_instance_arn },
     { Sid = "ReadIdentityCenterPermissionSets", Effect = "Allow", Action = local.identity_center_read_actions, Resource = local.identity_center_scope_arns[1], Condition = local.identity_center_owner_condition },
     { Sid = "ReadIdentityCenterAssignments", Effect = "Allow", Action = "sso:ListAccountAssignments", Resource = local.identity_center_account_arns },
   ] : s if local.identity_center]
 
-  # permission set の削除は与えない（deployment-identity/ADR-0201 決定3）。
+  # permission set の削除は与えない（deployment-identity/ADR-0005 決定3）。
   # 決定3 の管理アカウントの Identity Center の role への IAM の書き込み（決定7）。-apply-identity-members が持つ。
   identity_center_iam_statements = [
     {
@@ -1274,7 +1274,7 @@ locals {
     { Sid = "SsoPutPermissionsPolicy", Effect = "Allow", Action = "sso:PutPermissionsPolicy", Resource = "*" },
   ]
 
-  # アカウントの ID の一覧の parameter と共有の読み（repository-wide/ADR-0605）。統制の読み取りの policy に置く（決定21）。
+  # アカウントの ID の一覧の parameter と共有の読み（repository-wide/ADR-0028）。統制の読み取りの policy に置く（決定21）。
   account_ids_read_statements = [for s in concat(
     [for a in ["ram:GetResourceShareAssociations", "ram:GetResourceShares", "ssm:DescribeParameters"] : { Sid = replace(title(replace(a, ":", " ")), " ", ""), Effect = "Allow", Action = a, Resource = "*" }],
     [
@@ -1283,7 +1283,7 @@ locals {
     ],
   ) : s if local.management]
 
-  # 立ち上げの中のメンバーアカウントへの引き受け（repository-wide/ADR-0604 決定6、deployment-identity/ADR-0201 決定22）。
+  # 立ち上げの中のメンバーアカウントへの引き受け（repository-wide/ADR-0027 決定6、deployment-identity/ADR-0005 決定22）。
   bootstrap_account_ids = sort(distinct(values(var.bootstrap_member_account_ids)))
   bootstrap_assume_arns = {
     plan           = [for r in [var.bootstrap_read_role] : [for id in local.bootstrap_account_ids : "arn:${data.aws_partition.current.partition}:iam::${id}:role${r.path}${r.name}"] if r != null]
@@ -1294,7 +1294,7 @@ locals {
     apply_identity = [for s in [{ Sid = "AssumeBootstrapAccessRoles", Effect = "Allow", Action = "sts:AssumeRole", Resource = local.bootstrap_assume_arns.apply_identity }] : s if local.management && length(local.bootstrap_account_ids) > 0]
   }
 
-  # EC2 の account status report の Bucket と role（organization-baseline/ADR-0102。deployment-identity/ADR-0201 決定3）。
+  # EC2 の account status report の Bucket と role（organization-baseline/ADR-0003。deployment-identity/ADR-0005 決定3）。
   ec2_report       = local.management && var.ec2_report != null
   ec2_report_input = coalesce(var.ec2_report, { bucket_arn = "-", role_arn = "-", key_alias_name = "-" })
   ec2_report_read_statements = [for s in [
@@ -1308,8 +1308,8 @@ locals {
   ] : s if local.ec2_report]
   # 鍵は作るまで ARN が決まらないので、provider の region の key/* を鍵の性質の条件で限る（決定4）。
   ec2_report_key_arns = "arn:${data.aws_partition.current.partition}:kms:${local.regional_arn_suffix}:key/*"
-  # Bucket・role の削除は与えない（deployment-identity/ADR-0201 決定3）。鍵は Key Policy を置くまで IAM で設定し、
-  # 置いた後は Key Policy の名指しで管理する（organization-baseline/ADR-0102 決定3）。
+  # Bucket・role の削除は与えない（deployment-identity/ADR-0005 決定3）。鍵は Key Policy を置くまで IAM で設定し、
+  # 置いた後は Key Policy の名指しで管理する（organization-baseline/ADR-0003 決定3）。
   ec2_report_manage_statements = [for s in [
     { Sid = "CreateEc2ReportBucket", Effect = "Allow", Action = "s3:CreateBucket", Resource = local.ec2_report_input.bucket_arn },
     { Sid = "ManageEc2ReportBucket", Effect = "Allow", Action = concat(local.bucket_configure_actions, ["s3:PutLifecycleConfiguration"]), Resource = local.ec2_report_input.bucket_arn },
@@ -1352,7 +1352,7 @@ locals {
       Resource = "arn:${data.aws_partition.current.partition}:kms:${local.regional_arn_suffix}:${local.ec2_report_input.key_alias_name}"
     },
   ] : s if local.ec2_report]
-  # deployment-identity/ADR-0201 決定5。
+  # deployment-identity/ADR-0005 決定5。
   ec2_report_protected_arns = local.ec2_report ? [local.ec2_report_input.role_arn, local.ec2_report_input.bucket_arn, "${local.ec2_report_input.bucket_arn}/*"] : []
 
   governance_wildcard_write_actions = [
@@ -1366,7 +1366,7 @@ locals {
     "organizations:CreateOrganization",
   ]
 
-  # 組織の削除・メンバーの閉鎖・組織からの除外と、prevent_destroy を持つ構成物の削除は与えない（deployment-identity/ADR-0201 決定3）。
+  # 組織の削除・メンバーの閉鎖・組織からの除外と、prevent_destroy を持つ構成物の削除は与えない（deployment-identity/ADR-0005 決定3）。
   governance_manage_statements = concat(
     [for a in local.governance_wildcard_write_actions : { Sid = replace(title(replace(a, ":", " ")), " ", ""), Effect = "Allow", Action = a, Resource = "*" }],
     [for a in ["organizations:DisableAWSServiceAccess", "organizations:EnableAWSServiceAccess"] : {
@@ -1439,17 +1439,17 @@ locals {
     ],
   )
 
-  # メンバーアカウントへ role を配る StackSet と、立ち上げの中のメンバーの引き受け（deployment-identity/ADR-0201 決定7・22）。
+  # メンバーアカウントへ role を配る StackSet と、立ち上げの中のメンバーの引き受け（deployment-identity/ADR-0005 決定7・22）。
   members_manage_statements = [for s in concat(
     # StackSet に tag を付けないので、tag を伴う作成を拒む。
     [{ Sid = "CloudformationCreateStackSet", Effect = "Allow", Action = "cloudformation:CreateStackSet", Resource = "*", Condition = { Null = { "aws:TagKeys" = "true" } } }],
     [
-      # StackSet と stack instance の削除は与えない。メンバーの break-glass と立ち上げの読み取りの role が消える（deployment-identity/ADR-0201「与えないもの」）。
+      # StackSet と stack instance の削除は与えない。メンバーの break-glass と立ち上げの読み取りの role が消える（deployment-identity/ADR-0005「与えないもの」）。
       # stackset・stackset-target と type は、残る範囲が違うので文を分ける（決定13 の例外表の S1〜S3）。
       { Sid = "UpdateMemberRoleStackSets", Effect = "Allow", Action = "cloudformation:UpdateStackSet", Resource = local.stack_instance_arns },
       { Sid = "UpdateMemberRoleStackSetType", Effect = "Allow", Action = "cloudformation:UpdateStackSet", Resource = [local.stack_set_type_arn] },
       { Sid = "ManageMemberRoleStackInstances", Effect = "Allow", Action = local.stack_instance_actions, Resource = local.stack_instance_arns },
-      # TargetRegion は type の評価にだけ付くので、条件はこの文に置く。ForAllValues は空の一覧にも成り立つので、Null を外さない（deployment-identity/ADR-0201 決定4）。
+      # TargetRegion は type の評価にだけ付くので、条件はこの文に置く。ForAllValues は空の一覧にも成り立つので、Null を外さない（deployment-identity/ADR-0005 決定4）。
       {
         Sid      = "LimitMemberRoleStackInstanceRegions"
         Effect   = "Allow"
@@ -1464,7 +1464,7 @@ locals {
     local.bootstrap_assume_statements.apply_identity,
   ) : s if local.management]
 
-  # 委任管理者の指定（organization-baseline の internal/delegated-admin。deployment-identity/ADR-0201 決定7）。
+  # 委任管理者の指定（organization-baseline の internal/delegated-admin。deployment-identity/ADR-0005 決定7）。
   # 指定するサービスの主体。Config と Access Analyzer は Organizations の API で、ほかはサービスの API で指定する。
   delegated_admin_service_principals = ["access-analyzer.amazonaws.com", "cloudtrail.amazonaws.com", "config.amazonaws.com", "guardduty.amazonaws.com", "inspector2.amazonaws.com", "securityhub.amazonaws.com"]
   # Macie は指定だけを Organizations に登録させ、解除の登録は許さない（Macie の文書が指定に挙げるのは EnableAWSServiceAccess と
@@ -1477,9 +1477,9 @@ locals {
   inspector_slr_arn           = "${local.iam_arn_prefix}:role/aws-service-role/inspector2.amazonaws.com/AWSServiceRoleForAmazonInspector2"
   inspector_agentless_slr_arn = "${local.iam_arn_prefix}:role/aws-service-role/agentless.inspector2.amazonaws.com/AWSServiceRoleForAmazonInspector2Agentless"
   inspector_ami_slr_arn       = "${local.iam_arn_prefix}:role/aws-service-role/ami.inspector2.amazonaws.com/AWSServiceRoleForAmazonInspector2Ami"
-  # GuardDuty の policy が管理アカウントで GuardDuty を有効にする前提の SLR（organization-baseline/ADR-0101 決定14）。
+  # GuardDuty の policy が管理アカウントで GuardDuty を有効にする前提の SLR（organization-baseline/ADR-0002 決定14）。
   guardduty_slr_arn = "${local.iam_arn_prefix}:role/aws-service-role/guardduty.amazonaws.com/AWSServiceRoleForAmazonGuardDuty"
-  # GuardDuty・Inspector・Security Hub・Macie の指定はリージョンごとで、ADR-0209 決定8 の使うリージョンに置く。Security Hub の Action は
+  # GuardDuty・Inspector・Security Hub・Macie の指定はリージョンごとで、ADR-0013 決定8 の使うリージョンに置く。Security Hub の Action は
   # 管理アカウントの hub を resource に取る（Service Authorization Reference）。
   delegated_admin_regional_read_actions   = ["guardduty:ListOrganizationAdminAccounts", "inspector2:ListDelegatedAdminAccounts"]
   delegated_admin_regional_manage_actions = ["guardduty:DisableOrganizationAdminAccount", "guardduty:EnableOrganizationAdminAccount", "inspector2:DisableDelegatedAdminAccount", "inspector2:EnableDelegatedAdminAccount", "macie2:DisableOrganizationAdminAccount", "macie2:EnableOrganizationAdminAccount"]
@@ -1637,7 +1637,7 @@ locals {
     [for a in local.delegated_admin_regional_manage_actions : { Sid = replace(title(replace(a, ":", " ")), " ", ""), Effect = "Allow", Action = a, Resource = "*" } if local.baseline_supported],
     [for s in [{ Sid = "ManageSecurityHubAdminAccounts", Effect = "Allow", Action = local.securityhub_manage_actions, Resource = local.securityhub_hub_arn }] : s if local.baseline_supported],
   )
-  # リージョンごとの Action は使うリージョンの外を拒む（ADR-0209 決定4・8）。
+  # リージョンごとの Action は使うリージョンの外を拒む（ADR-0013 決定4・8）。
   delegated_admin_region_deny = { for role, actions in {
     plan  = concat(local.delegated_admin_regional_read_actions, local.macie_read_actions, local.securityhub_read_actions)
     apply = concat(local.delegated_admin_regional_read_actions, local.macie_read_actions, local.delegated_admin_regional_manage_actions, local.securityhub_read_actions, local.securityhub_manage_actions)
@@ -1684,7 +1684,7 @@ locals {
     },
   ]
 
-  # apply-identity の role の、核の外の権限（deployment-identity/ADR-0201 決定21）。
+  # apply-identity の role の、核の外の権限（deployment-identity/ADR-0005 決定21）。
   manage_statements = concat([
     # s3:PutLifecycleConfiguration は DeleteBucketLifecycle の権限も兼ねる。
     { Sid = "ConfigureBuckets", Effect = "Allow", Action = concat(local.bucket_configure_actions, ["s3:PutLifecycleConfiguration"]), Resource = local.bucket_arns },
@@ -1701,7 +1701,7 @@ locals {
       ]
       Resource = aws_iam_openid_connect_provider.github.arn
     },
-    # state の鍵とその alias を作る権限は与えない（deployment-identity/ADR-0201 決定3）。
+    # state の鍵とその alias を作る権限は与えない（deployment-identity/ADR-0005 決定3）。
     { Sid = "ManageStateKey", Effect = "Allow", Action = ["kms:EnableKeyRotation", "kms:PutKeyPolicy"], Resource = var.state_key_arn },
     ], [for s in [
       {
@@ -1713,9 +1713,9 @@ locals {
       },
       { Sid = "UpdateChatbotServiceLinkedRole", Effect = "Allow", Action = "iam:UpdateRole", Resource = local.chatbot_slr_arn },
     ] : s if data.aws_partition.current.partition == "aws"],
-    # メンバーアカウントの identity root は、管理アカウントの ID を data source で読む（repository-wide/ADR-0605 決定1）。
+    # メンバーアカウントの identity root は、管理アカウントの ID を data source で読む（repository-wide/ADR-0028 決定1）。
     [for s in [{ Sid = "DescribeOrganization", Effect = "Allow", Action = "organizations:DescribeOrganization", Resource = "*" }] : s if !local.management],
-    # メンバーアカウントの identity root は、log-archive の ID を共有の parameter から読む（repository-wide/ADR-0605 決定2）。
+    # メンバーアカウントの identity root は、log-archive の ID を共有の parameter から読む（repository-wide/ADR-0028 決定2）。
     [for a in local.shared_account_ids_parameter_arns : { Sid = "ReadAccountIdsParameter", Effect = "Allow", Action = "ssm:GetParameter", Resource = a }],
     local.ops_ledger_describe_statements,
     local.ci_policy_attach_statements,
@@ -1726,7 +1726,7 @@ locals {
   # 決定1。apply-identity と apply の role に同じ文で置く。
   lockout_bypass_deny_statement = { Sid = "DenyLockoutSafetyBypass", Effect = "Deny", Action = ["kms:CreateKey", "kms:PutKeyPolicy"], Resource = "*", Condition = { Bool = { "kms:BypassPolicyLockoutSafetyCheck" = "true" } } }
 
-  # apply の role の統制の Deny（deployment-identity/ADR-0201 決定5）。Resource "*" で、条件を付けない。
+  # apply の role の統制の Deny（deployment-identity/ADR-0005 決定5）。Resource "*" で、条件を付けない。
   governance_change_actions = concat(
     [for v in ["Accept", "Attach", "Cancel", "Close", "Create", "Decline", "Delete", "Deregister", "Detach", "Disable", "Enable", "Invite", "Leave", "Move", "Put", "Register", "Remove", "Tag", "Terminate", "Untag", "Update"] : "organizations:${v}*"],
     ["account:CloseAccount"],
@@ -1739,7 +1739,7 @@ locals {
     ["sts:AssumeRoot"],
   )
 
-  # apply の role と boundary が共有する Deny（deployment-identity/ADR-0201 決定5・15）。boundary を決定21 の 90% に収めるため、
+  # apply の role と boundary が共有する Deny（deployment-identity/ADR-0005 決定5・15）。boundary を決定21 の 90% に収めるため、
   # Sid を付けず、Action が "*" で条件の無い拒否は Resource を1つの文に連ねる。
   bootstrap_deny_statements = concat([
     {
@@ -1766,7 +1766,7 @@ locals {
     # sample:replace-end
     { Effect = "Deny", Action = local.governance_change_actions, Resource = "*" },
     ],
-    # サービス基盤のリポジトリへ払い出した3つの Bucket とその object（repository-wide/ADR-0604 決定16）と、払い出しの契約の parameter
+    # サービス基盤のリポジトリへ払い出した3つの Bucket とその object（repository-wide/ADR-0027 決定16）と、払い出しの契約の parameter
     # （書くのは apply-identity の role だけ。deployment-identity/ADR-0003 決定6）。払い出す env でだけ置く。
     [for a in [concat(flatten([for b in local.service_bucket_arns : [b, "${b}/*"]]), [local.service_contract_parameter_arn])] : { Effect = "Deny", Action = "*", Resource = a } if local.service_provisioned],
   )
@@ -1851,7 +1851,7 @@ locals {
       local.chatbot_slr_read_statements,
     )
 
-    # 範囲と、各 Action が要る理由は deployment-identity/ADR-0201 決定9（unlock は決定11）。
+    # 範囲と、各 Action が要る理由は deployment-identity/ADR-0005 決定9（unlock は決定11）。
     unlock_identity = [
       { Sid = "ListIdentityLock", Effect = "Allow", Action = "s3:ListBucket", Resource = var.state_bucket_arn, Condition = { StringEquals = { "s3:prefix" = "identity/terraform.tfstate.tflock" } } },
       { Sid = "RemoveIdentityLock", Effect = "Allow", Action = ["s3:DeleteObject", "s3:GetObject"], Resource = "${local.identity_state_key}.tflock" },
@@ -1909,7 +1909,7 @@ resource "aws_iam_role_policy" "apply_identity" {
       error_message = "identity_center_instance_arn は管理アカウント（env が admin）でだけ、role と同じ partition のインスタンスの ARN を渡してください。identity_center_member_account_ids は identity_center_instance_arn を渡すときだけ空でない値にできます。"
     }
 
-    # report の構成物は管理アカウントの identity root だけが持つ（organization-baseline/ADR-0102）。
+    # report の構成物は管理アカウントの identity root だけが持つ（organization-baseline/ADR-0003）。
     precondition {
       condition = var.ec2_report == null || (local.management && alltrue([
         startswith(try(var.ec2_report.role_arn, ""), "${local.iam_arn_prefix}:role/"),
@@ -1957,7 +1957,7 @@ resource "aws_iam_role_policy" "this" {
   depends_on = [aws_iam_role_policy_attachment.plan_governance_read]
 
   lifecycle {
-    # 記録の鍵の文は、log-archive の Key Policy の名指しの写しとして、同じ鍵だけを名指す（repository-wide/ADR-0301 決定12）。
+    # 記録の鍵の文は、log-archive の Key Policy の名指しの写しとして、同じ鍵だけを名指す（repository-wide/ADR-0015 決定12）。
     precondition {
       condition = var.ops_ledger_key_arn == null || (
         !local.object_lock_configurable && var.log_archive_account_id != null &&

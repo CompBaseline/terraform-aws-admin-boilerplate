@@ -367,7 +367,7 @@ run "state_key_id_from_alias" {
 }
 
 # sample:begin
-# 退役中の旧の出力の鍵の ARN は、state の鍵の ARN の頭に literal の鍵 ID を継いで組む（deployment-identity/ADR-0201 決定4）。
+# 退役中の旧の出力の鍵の ARN は、state の鍵の ARN の頭に literal の鍵 ID を継いで組む（deployment-identity/ADR-0005 決定4）。
 run "retiring_output_key_arn" {
   command = plan
 
@@ -387,7 +387,7 @@ run "break_glass_arn" {
   }
 }
 
-# audit-evidence の boundary の送信元（deployment-identity/ADR-0201 決定15）。共有の ID の一覧と管理アカウントの ID から、Config は
+# audit-evidence の boundary の送信元（deployment-identity/ADR-0005 決定15）。共有の ID の一覧と管理アカウントの ID から、Config は
 # config_source_envs の6つの env を、GuardDuty の finding の所属アカウントは全部から、この root の guardduty_retired_envs の env を除いて引く。
 run "audit_evidence_sources_from_shared_ids" {
   command = plan
@@ -449,7 +449,7 @@ run "guardduty_finding_accounts_match_workload_root" {
   }
 }
 
-# 退役の中間状態（deployment-identity/ADR-0201 決定15、docs/setup/audit-evidence.md の 6）。共有の一覧に、workload root だけが
+# 退役の中間状態（deployment-identity/ADR-0005 決定15、docs/setup/audit-evidence.md の 6）。共有の一覧に、workload root だけが
 # guardduty_retired_envs に足した env（legacy）を置く。identity root は自分の退役の一覧の env だけを除くので、legacy の ID を保持し、
 # workload root と同じ一覧から引く集合（legacy も除く）との差はその ID だけになる。workload root の値はこの root のテストから
 # 読めないので、両 root が同じ式で引くことは guardduty_finding_accounts_match_workload_root が、退役の一覧の包含は
@@ -506,7 +506,7 @@ run "no_service_provisioning" {
   }
 }
 
-# log-archive の ops-migrate の role は、記録の鍵の Key Policy が名指すので、identity root は記録の鍵を引かない（deployment-identity/ADR-0201 決定24）。
+# log-archive の ops-migrate の role は、記録の鍵の Key Policy が名指すので、identity root は記録の鍵を引かない（deployment-identity/ADR-0005 決定24）。
 run "ops_roles" {
   command = plan
 

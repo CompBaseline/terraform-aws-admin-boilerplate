@@ -266,7 +266,7 @@ func CheckImports(fsys fs.FS, plan []byte, d Decl) ([]string, error) {
 
 // CheckFirstImport は、メンバーの identity root の plan（JSON）を確かめる。state が bootstrap の構成物の resource を1件も
 // 持たない（取り込みの前）なら、plan は作成も削除も含んではならない。取り込みの書き漏れは、既に在る構成物の作成になる。
-// state が構成物を1件でも持てば何も求めない —— 取り込みが途中で落ちた後の作成は見ない（ADR-0604 決定6 の字義）。
+// state が構成物を1件でも持てば何も求めない —— 取り込みが途中で落ちた後の作成は見ない（ADR-0027 決定6 の字義）。
 // 返す文は件数だけを持つ。
 func CheckFirstImport(plan []byte, d Decl) ([]string, error) {
 	p, err := parsePlan(plan)

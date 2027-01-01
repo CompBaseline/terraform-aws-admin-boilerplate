@@ -10,7 +10,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// 禁じる値の種類（ADR-0704 決定14）。
+// 禁じる値の種類（ADR-0033 決定14）。
 const (
 	valueAccount  = "12桁の数字"
 	valueARN      = "ARN"

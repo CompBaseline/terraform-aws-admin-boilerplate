@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
@@ -12,11 +12,11 @@ locals {
   region     = data.aws_region.current.region
   bucket_arn = "arn:${local.partition}:s3:::${var.archive.bucket_name}"
   # identity source が us-east-1 のとき path に region の段は無い（IAM Identity Center User Guide「Referencing permission sets
-  # in resource policies」）。名前の後ろの接尾辞は割当の作り直しで変わるので、_* で受ける（security-tooling/ADR-0501 決定2）。
+  # in resource policies」）。名前の後ろの接尾辞は割当の作り直しで変わるので、_* で受ける（security-tooling/ADR-0014 決定2）。
   permission_set_role_pattern = "arn:${local.partition}:iam::${local.account}:role/aws-reserved/sso.amazonaws.com/${var.identity_center_region == "us-east-1" ? "" : "${var.identity_center_region}/"}AWSReservedSSO_${var.permission_set_name}_*"
 }
 
-# 証跡の保管庫を読む調査用の role（security-tooling/ADR-0501 決定1・2）。
+# 証跡の保管庫を読む調査用の role（security-tooling/ADR-0014 決定1・2）。
 resource "aws_iam_role" "this" {
   name                 = var.role_name
   max_session_duration = 3600
@@ -43,7 +43,7 @@ resource "aws_iam_role" "this" {
   }
 }
 
-# 鍵の復号は、log-archive の証跡の鍵の Key Policy がこの role を名指す文の写しである（repository-wide/ADR-0301 決定12 の但し書き）。
+# 鍵の復号は、log-archive の証跡の鍵の Key Policy がこの role を名指す文の写しである（repository-wide/ADR-0015 決定12 の但し書き）。
 resource "aws_iam_role_policy" "this" {
   name = "read-archive"
   role = aws_iam_role.this.name

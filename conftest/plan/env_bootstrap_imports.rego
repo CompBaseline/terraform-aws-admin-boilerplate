@@ -1,5 +1,5 @@
 # 管理アカウントの identity root が立ち上げで作った構成物を、メンバーの identity root が過不足なく、正しい ID で取り込むこと
-# （ADR-0604 決定6）。identity root ごとの、取り込みを働かせた mock の plan を読む。
+# （ADR-0027 決定6）。identity root ごとの、取り込みを働かせた mock の plan を読む。
 package plan.env_bootstrap_imports
 
 import data.plan.lib

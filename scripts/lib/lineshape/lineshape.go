@@ -1,4 +1,4 @@
-// Package lineshape は、commit の木が、線の検証と取り除きの検証をどの形で持つかを決める（ADR-0603 決定31）。デプロイ
+// Package lineshape は、commit の木が、線の検証と取り除きの検証をどの形で持つかを決める（ADR-0026 決定31）。デプロイ
 // ブランチの受付と、線への Pull Request の互換の検査が、同じ判定を使う。
 package lineshape
 
@@ -45,7 +45,7 @@ const (
 )
 
 // ErrShape は、木がどの形でもないことを表す。
-var ErrShape = xerrors.New("線の検証と取り除きの検証の形を決められない木です（ADR-0603 決定31）")
+var ErrShape = xerrors.New("線の検証と取り除きの検証の形を決められない木です（ADR-0026 決定31）")
 
 // ErrRead は、形を決めるファイルを木から読めないことを表す。
 var ErrRead = xerrors.New("線の検証の形を決めるファイルを読めません")

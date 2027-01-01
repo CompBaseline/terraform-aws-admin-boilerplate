@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 locals {
   # メンバーアカウントの env と、それを置く OU。行を足すとアカウントが作られ、行を消す変更は prevent_destroy が止める。
@@ -49,7 +49,7 @@ resource "aws_organizations_account" "this" {
   }
 }
 
-# 閉じるアカウントは、組織から外さず Terraform の追跡だけを外す。閉じるのは管理アカウントの所有者の手（organization-baseline/ADR-0101）。
+# 閉じるアカウントは、組織から外さず Terraform の追跡だけを外す。閉じるのは管理アカウントの所有者の手（organization-baseline/ADR-0002）。
 # removed は for_each の instance を名指せないので、単独の address へ移してから外す。
 moved {
   from = aws_organizations_account.this["sandbox"]

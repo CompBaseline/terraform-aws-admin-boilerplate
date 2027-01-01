@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で、この module の resource を親に取らない。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_availability_zones" "available" {
   state = "available"
@@ -12,7 +12,7 @@ data "aws_availability_zones" "available" {
 }
 
 locals {
-  # slot 2・3 は公開の入口と外部 egress の tier のために空ける（network-foundation/ADR-0101 決定2）。
+  # slot 2・3 は公開の入口と外部 egress の tier のために空ける（network-foundation/ADR-0002 決定2）。
   tier_slots = {
     private  = 0
     isolated = 1

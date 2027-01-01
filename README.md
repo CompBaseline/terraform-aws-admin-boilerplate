@@ -2,12 +2,12 @@
 
 **A reference implementation that encodes a limited set of AWS architectures and use cases into Terraform in a safe and
 reproducible form.** It is not a general-purpose Terraform module collection; **it puts assurability ahead of freedom**
-([ADR-0101](docs/adr/0101-architecture-principles.md)).
+([ADR-0002](docs/adr/0002-architecture-principles.md)).
 
 Having no opening that accepts anything is the nature of this repository. Configuration is typed and finite
-([ADR-0203](docs/adr/0203-typed-configuration-policy.md)), there is no escape hatch that passes arbitrary values
-([ADR-0204](docs/adr/0204-no-generic-escape-hatch.md)), and nothing depends on external Terraform modules
-([ADR-0205](docs/adr/0205-module-dependency-policy.md)). Each of these is guarded by checks, and the conventions are
+([ADR-0007](docs/adr/0007-typed-configuration-policy.md)), there is no escape hatch that passes arbitrary values
+([ADR-0008](docs/adr/0008-no-generic-escape-hatch.md)), and nothing depends on external Terraform modules
+([ADR-0009](docs/adr/0009-module-dependency-policy.md)). Each of these is guarded by checks, and the conventions are
 written down as ADRs instead of being left as tacit knowledge.
 
 ## Scope of responsibility
@@ -18,8 +18,8 @@ It owns neither the resources that run a service nor business logic.
 | Owner | What it owns |
 | --- | --- |
 | This repository (management platform) | The organization and its accounts, account-level and region-level settings, detection, audit evidence, billing, CI authentication, and the handover to the service platform |
-| The service platform repository | The service resources inside the environment accounts ([ADR-0604](docs/adr/0604-state-split-by-apply-role.md) decision 14) |
-| Application repositories | Business logic, presentation, and business data ([ADR-0103](docs/adr/0103-infrastructure-code-gate.md)) |
+| The service platform repository | The service resources inside the environment accounts ([ADR-0027](docs/adr/0027-state-split-by-apply-role.md) decision 14) |
+| Application repositories | Business logic, presentation, and business data ([ADR-0004](docs/adr/0004-infrastructure-code-gate.md)) |
 
 The responsibilities of this repository are the following.
 
@@ -28,7 +28,7 @@ The responsibilities of this repository are the following.
 3. Manage the settings of the accounts it hands over as IaC.
 4. Oversee security, audit evidence, billing, and audit in one place.
 5. Decide the entry points and the upper limits of permissions: CI authentication, human access, break-glass, and the boundaries of the roles handed to the service side.
-6. Keep the handover to the service side as a versioned contract ([ADR-0605](docs/adr/0605-cross-account-values-via-shared-parameter.md)).
+6. Keep the handover to the service side as a versioned contract ([ADR-0028](docs/adr/0028-cross-account-values-via-shared-parameter.md)).
 7. Own the account lifecycle, from creation to closure.
 
 **This repository does not directly request changes to individual services.** This is a limit it places on itself, not a lack of ability:
@@ -60,7 +60,7 @@ per account. Individual resources built on top of them also belong to the servic
 ## Usage
 
 [`mise.toml`](mise.toml) declares the tools in one place. All three execution paths read this file
-([ADR-0503](docs/adr/0503-tool-execution-form.md) decision 1).
+([ADR-0021](docs/adr/0021-tool-execution-form.md) decision 1).
 
 ```sh
 mise install                 # ホストへ道具を導入する（mise.toml の全エントリ。npm: の道具は除く。エージェント向けの rtk も入る）
@@ -82,7 +82,7 @@ differences between execution environments are expressed only by the launch pref
 ## Reading order
 
 1. [`docs/adr/README.md`](docs/adr/README.md) —— **the only place where the list of repository-wide accepted decisions exists.**
-   The first two digits of a number are the concern group, and the last two digits are the slot within the group.
+   Each scope uses consecutive numbers starting at `0001`.
 2. [`AGENTS.md`](AGENTS.md) —— how to work in this repository. It is written for AI coding agents, but it also holds
    as conventions when a human reads it.
 3. [`scripts/README.md`](scripts/README.md) —— what the operations tooling checks.

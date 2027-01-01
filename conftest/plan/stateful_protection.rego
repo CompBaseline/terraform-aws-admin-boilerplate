@@ -1,6 +1,6 @@
-# ADR-0604 決定11-13（stateful な resource の保護）。保護の対象として宣言した型の削除・置換・管理からの除外と、
+# ADR-0027 決定11-13（stateful な resource の保護）。保護の対象として宣言した型の削除・置換・管理からの除外と、
 # 宣言した取り返しのつかない属性の変更を、root ごとの許可の宣言に載っていない限り落とす。別の resource と同じ設定を
-# 書く引数（ADR-0402 決定17 の宣言）を書く変更と、サービス基盤のリポジトリへ払い出した資源（宣言 service_provisioning）を
+# 書く引数（ADR-0018 決定17 の宣言）を書く変更と、サービス基盤のリポジトリへ払い出した資源（宣言 service_provisioning）を
 # 作り直さずに失う変更は、許可の宣言によらず落とす。入力の path の basename（.json を除く）を root の名前として読む。
 package plan.stateful_protection
 
@@ -126,7 +126,7 @@ well_formed_change(rc) if {
 	is_array(rc.change.actions)
 }
 
-# state-backend/ADR-0103 決定7（保持日数の短縮）。保護の対象に宣言した lifecycle で、有効な規則が版を消す
+# state-backend/ADR-0005 決定7（保持日数の短縮）。保護の対象に宣言した lifecycle で、有効な規則が版を消す
 # 日数の最小か失効の日付の最早が、変更の前（priors）より早くなる変更を落とす。前に無ければ、どの値も早くなったと読む。
 lifecycle_type := "aws_s3_bucket_lifecycle_configuration"
 
@@ -328,7 +328,7 @@ shorten_matched(root, address) if {
 	r.address == address
 }
 
-# image-registry/ADR-0203（保持件数の短縮）。タグ付きのイメージを残す件数が、変更の前より少なくなる変更を落とす。
+# image-registry/ADR-0006（保持件数の短縮）。タグ付きのイメージを残す件数が、変更の前より少なくなる変更を落とす。
 image_lifecycle_type := "aws_ecr_lifecycle_policy"
 
 retained(state) := n if {
@@ -397,7 +397,7 @@ verb(actions) := "削除" if actions == ["delete"]
 
 verb(actions) := "管理から除外" if actions == ["forget"]
 
-# state Bucket と lifecycle の型を必ず含める（決定11、state-backend/ADR-0103 決定7）。宣言が崩れると、下の規則は未定義になって黙る。
+# state Bucket と lifecycle の型を必ず含める（決定11、state-backend/ADR-0005 決定7）。宣言が崩れると、下の規則は未定義になって黙る。
 well_formed(d) if {
 	is_array(d.protected_types)
 	"aws_s3_bucket" in d.protected_types

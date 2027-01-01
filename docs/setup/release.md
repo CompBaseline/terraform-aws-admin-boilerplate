@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-Push the Release tag, and in the same run cut the next release line and make it the default branch. Before the tag, pin the head commit of the base branch (`production`). For that commit, confirm the results of the required checks declared per management-side use case (`.github/settings/release-checks.json`). Push the tag only when all of them are met ([ADR-0601](../adr/0601-change-delivery-path.md) decision 25). Attach the record to the Release as an asset, and put the met/unmet table in the body. Tag creation and line creation are one run so that no gap opens between publishing the Release and switching the line, in which a merge could land on the old line.
+Push the Release tag, and in the same run cut the next release line and make it the default branch. Before the tag, pin the head commit of the base branch (`production`). For that commit, confirm the results of the required checks declared per management-side use case (`.github/settings/release-checks.json`). Push the tag only when all of them are met ([ADR-0024](../adr/0024-change-delivery-path.md) decision 25). Attach the record to the Release as an asset, and put the met/unmet table in the body. Tag creation and line creation are one run so that no gap opens between publishing the Release and switching the line, in which a merge could land on the old line.
 
 | Performed by | Responsibility |
 | --- | --- |
@@ -28,7 +28,7 @@ The drift check plans the head of each env's deploy branch. The record counts a 
 
 Merge the release notes for the version (`.github/release/<version>.md`) into the release line before you pin the commit to promote. The tag reads the notes from the head of `production`, so notes merged after the promotion need another promotion. From that merge until the tag, merge no other Pull Request into the line: when its changes are promoted they are in the version but not in the notes, and when they are not promoted the tag that also cuts the next line stops. If a fix is necessary, update the notes with it, and start over from pinning the commit.
 
-Promote the same commit of the release line to all six envs, and tag only after all the promotion Pull Requests are merged. Pin the commit to promote only after that commit's line verification (`line-gate`) succeeds. If the next commit lands on the same line before that success, the line verification run of the previous commit is cancelled, and a promotion Pull Request whose head is that commit cannot satisfy required (ADR-0603 decision 37). Two destinations accept a promotion only under more conditions. [`.github/workflows/README.md`](../../.github/workflows/README.md) owns them.
+Promote the same commit of the release line to all six envs, and tag only after all the promotion Pull Requests are merged. Pin the commit to promote only after that commit's line verification (`line-gate`) succeeds. If the next commit lands on the same line before that success, the line verification run of the previous commit is cancelled, and a promotion Pull Request whose head is that commit cannot satisfy required (ADR-0026 decision 37). Two destinations accept a promotion only under more conditions. [`.github/workflows/README.md`](../../.github/workflows/README.md) owns them.
 
 - `admin`: the promotion must be the only open Pull Request targeting `admin`. Run `make promotion-lock-merge-check PR=<number> HEAD=<SHA>` just before the merge, and merge only when it returns 0
 - `production`: promote after `develop` or `staging`, once both the identity and workload applies of that promotion have succeeded. Run `make promotion-order-check PR=<number> HEAD=<SHA>` just before the merge, and merge only when its last line is `promotion-order: verdict accept`
@@ -163,7 +163,7 @@ If creating the Release or attaching the asset fails after the tag is pushed, ad
 <!-- sample:begin -->
 ## 7. Publish the architecture diagrams
 
-`.github/workflows/portal.yaml` builds the page of the architecture diagrams and publishes it to GitHub Pages ([ADR-0704](../adr/0704-architecture-portal.md)). Nothing starts it automatically.
+`.github/workflows/portal.yaml` builds the page of the architecture diagrams and publishes it to GitHub Pages ([ADR-0033](../adr/0033-architecture-portal.md)). Nothing starts it automatically.
 
 | Performed by | Responsibility |
 | --- | --- |

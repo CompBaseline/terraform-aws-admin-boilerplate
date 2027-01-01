@@ -76,7 +76,7 @@
   },
   {
     "name": "feedback",
-    "description": "エージェントの作業の観測の Feedback Issue（ADR-0703）。無ければ送出しない",
+    "description": "エージェントの作業の観測の Feedback Issue（ADR-0032）。無ければ送出しない",
     "color": "fbca04"
   },
   {

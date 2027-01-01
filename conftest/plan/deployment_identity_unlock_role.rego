@@ -1,4 +1,4 @@
-# deployment-identity の lock を外す role（unlock_roles の各 role）の権限（ADR-0602 決定13、deployment-identity/ADR-0201 決定9・11。
+# deployment-identity の lock を外す role（unlock_roles の各 role）の権限（ADR-0025 決定13、deployment-identity/ADR-0005 決定9・11。
 # conftest/plan/README.md の plan.deployment_identity_unlock_role）。
 # IAM（deployment-identity）と Key Policy（state-backend）は別の root の plan に在るので、結合した入力で突き合わせる。
 package plan.deployment_identity_unlock_role
@@ -158,7 +158,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-UNLOCK-00] lock file の key（data.policy_plan.deployment_identity.%s.lock_key）が宣言にありません", [n])
 }
 
-# 理由は deployment-identity/ADR-0201 決定11。
+# 理由は deployment-identity/ADR-0005 決定11。
 deny contains msg if {
 	some n in names
 	some m in names

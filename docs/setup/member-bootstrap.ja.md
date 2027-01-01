@@ -6,7 +6,7 @@
 
 手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
 
-メンバーアカウント（第1波は security・log-archive、第2波は dev・stg・prd）に、その identity root の前提（`state-backend` と `deployment-identity`）を置く。resource は管理アカウントの identity root（`env/admin/identity`）が、立ち上げの中のアカウントへの provider で作り、admin への昇格で CI の apply-identity の role が apply する（[organization-baseline/ADR-0203](../../usecases/organization-baseline/docs/adr/0203-member-bootstrap-read-role.md)、[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定22）。
+メンバーアカウント（第1波は security・log-archive、第2波は dev・stg・prd）に、その identity root の前提（`state-backend` と `deployment-identity`）を置く。resource は管理アカウントの identity root（`env/admin/identity`）が、立ち上げの中のアカウントへの provider で作り、admin への昇格で CI の apply-identity の role が apply する（[organization-baseline/ADR-0006](../../usecases/organization-baseline/docs/adr/0006-member-bootstrap-read-role.md)、[deployment-identity/ADR-0005](../../usecases/deployment-identity/docs/adr/0005-enumerated-permissions.md) 決定22）。
 
 立ち上げの中のアカウントが在る間だけ、`env/admin/identity/providers.tf` がそのアカウントの provider と、引き受ける role を選ぶ仕組みを持つ。立ち上げの中のアカウントが無い間は、provider も仕組みも無い。新しいアカウントを立ち上げる変更が、次の規則で戻す。
 
@@ -14,7 +14,7 @@
 - 引き受けた session の名前は `tabp-<env>-bootstrap-<apply|plan>` である。CloudTrail で、メンバーでの操作が CI の apply と plan のどちらによるものかを見分ける
 - 立ち上げの中のアカウントは、`env/admin/identity/main.tf` の `bootstrapping` にあるものだけである。外したアカウントでは、SCP（`deny-bootstrap-role`）と管理アカウントの IAM の Allow の両方から引き受けが消える
 - メンバーアカウントの identity root（`env/<env>/identity`）は、立ち上げで作った構成物を `import` block で取り込む。env のデプロイブランチ（`<branch>`）への昇格の merge で、その root の apply の job（`terraform-apply-<env>.yaml`）が取り込みを apply する
-- 立ち上げの module が `env/admin/identity` に在る間は、新しいリポジトリの bootstrap の段2-4 を行えない（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定8、[`bootstrap.md`](bootstrap.md) の 2-5）。`make setup-bootstrap-check-account` が、その間の木を NG にする
+- 立ち上げの module が `env/admin/identity` に在る間は、新しいリポジトリの bootstrap の段2-4 を行えない（[ADR-0025](../adr/0025-bootstrap-and-ci-authentication.md) 決定8、[`bootstrap.md`](bootstrap.md) の 2-5）。`make setup-bootstrap-check-account` が、その間の木を NG にする
 
 | 実施者 | 担当 |
 | --- | --- |
@@ -68,7 +68,7 @@
 1. 昇格の apply の job が成功したことを確かめる
 2. `make setup-organization-baseline-stack-instances-check PROFILE=<管理アカウントの profile>` で、立ち上げの読み取りの StackSet の stack instance が、立ち上げの中のアカウントで `CURRENT` であることを確かめる
 3. すぐに、`state_backend.instances` からそのアカウントの `creating` を外す Pull Request を作る。apply が途中で落ち、鍵を作り終えたアカウントと作っていないアカウントが混じったら、作り終えたアカウントの `creating` だけを先に外してから、残りを当て直す（作り終えた鍵に `creating` が残ると、当て直しの plan も下の理由で落ちる）。作成を終えた鍵に `creating` が残ると、すべての Pull Request の `plan-admin-identity` が `PLAN-SBW-11` で落ちる。その Pull Request の CI の `plan-admin-identity` が、変更を示さず、`plan.state_backend_write_deny` をすべて通ることを確かめ、Pull Request に書く
-4. 昇格の apply が鍵の作成の後で落ちて、鍵が管理アカウントの state に taint されて残ると、次の `plan-admin-identity` は鍵の置換を示し、`PLAN-STATE-01` で落ちる。置換を許す宣言（`stateful_protection.allow`）は足さない。次の順で回復する（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定13、[`usecases/state-backend/README.md`](../../usecases/state-backend/README.md) の故障モード）
+4. 昇格の apply が鍵の作成の後で落ちて、鍵が管理アカウントの state に taint されて残ると、次の `plan-admin-identity` は鍵の置換を示し、`PLAN-STATE-01` で落ちる。置換を許す宣言（`stateful_protection.allow`）は足さない。次の順で回復する（[ADR-0025](../adr/0025-bootstrap-and-ci-authentication.md) 決定13、[`usecases/state-backend/README.md`](../../usecases/state-backend/README.md) の故障モード）
    1. 管理アカウントのデプロイブランチから `gh workflow run terraform-reimport-admin-identity.yaml --ref admin` で、taint を外す入口を起動する。入口は、そのアカウントの `OrganizationAccountAccessRole` を引き受けて、同じ鍵が在り、有効で削除の予約が無いことを確かめてから、state の鍵の taint を外す。確かめられないか、回復の対象として宣言されていない taint があれば、何も変えずに止まる。止まったら走らせ直さず、出力と run を Pull Request に記録して所有者に返す
    2. 3 と同じ形の Pull Request で、そのアカウントの `creating` を外す。taint を外した鍵は作り直されないので、`creating` が残る間は `PLAN-SBW-11` で落ちる。この Pull Request の `plan-admin-identity` には、3 の「変更を示さず」を当てない。鍵の置換が消え、変更がそのアカウントの鍵の alias と Key Policy など残りの作成だけで、`plan.state_backend_write_deny` をすべて通ることを確かめ、Pull Request に書く。その Pull Request の `plan-admin-identity` が、そのアカウントの state Bucket か role の作成を示すとき（apply が鍵より前の resource でも途中で落ちた）は、`creating` を外すと Bucket か role の ARN が読めず `PLAN-SBW-00` で、残すと `PLAN-SBW-11` で落ちる。そのときは進まず、plan の行と run を Pull Request に記録して所有者に返す
    3. その Pull Request を昇格し、昇格の apply が残り（alias・Key Policy など）を作ることを確かめる
@@ -106,13 +106,13 @@
 
    2つの入口は読むだけなので、`PROFILE` には、そのアカウントへの割当の `read_only` の profile を渡す。Chatbot の API は、使うリージョンの外への要求の拒否の `NotAction` に在る（[`ops-notification.md`](ops-notification.md) の 3.2）。
 
-3. そのアカウントの既定の VPC を消す。[`account-baseline.md`](account-baseline.md) の 3.6 の手順を、そのアカウントの break-glass の role の profile で行う。使うリージョンの外への要求の拒否（`deny-enable-region`）は、立ち上げの中のアカウントの break-glass の role だけを例外にする（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定9）ので、立ち上げを閉じた後には行えない。1つでも残っている間は、workload root の最初の plan が落ちる。
+3. そのアカウントの既定の VPC を消す。[`account-baseline.md`](account-baseline.md) の 3.6 の手順を、そのアカウントの break-glass の role の profile で行う。使うリージョンの外への要求の拒否（`deny-enable-region`）は、立ち上げの中のアカウントの break-glass の role だけを例外にする（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定9）ので、立ち上げを閉じた後には行えない。1つでも残っている間は、workload root の最初の plan が落ちる。
    3.6 の 4 の出力（すべてのリージョンが「無い」）を、アカウントの ID を伏せて、段3 の Pull Request に書く
 
 #### plan を読む
 
 `env/<env>/identity` を足す Pull Request の CI の `plan-<env>-identity` が、取り込み（import）だけを示すことを確かめる。add と destroy は0、update は state の鍵（`module.state_backend.module.kms.aws_kms_key.this`）の1件だけである
-import が読み戻さない属性（`deletion_window_in_days` と `bypass_policy_lockout_safety_check`）を state に書くだけで、API を呼ばない（AWS Provider の source で確かめた見込み）。そのほかの update が出たら、merge せず原因を調べる。件数と address を Pull Request に書く（読み方は [bootstrap 手順書](bootstrap.md#read-the-plan-of-a-promotion-pull-request) の「昇格の Pull Request の plan を読む」）。add が1件でもあれば merge しない。とくに鍵の取り込みが欠けると、新しい鍵ができる。CI の段 `ci-bootstrap-close` が次を機械で止める（[ADR-0604](../adr/0604-state-split-by-apply-role.md) 決定6）。管理アカウントの `plan-admin-identity` は、管理アカウントの state のそのメンバーの構成物が `env/<env>/identity` の `import` block に書かれていなければ落ちる（resource の block の単位。`for_each` の import の instance の一部の欠けは見ない）。メンバーの identity root の plan と apply の入口は、state が構成物を1件も持たない間（取り込みの前）、作成か削除を含む plan で落ちる。取り込みの apply が途中で落ちて state が構成物の一部を持つと、残りの作成はこれでは止まらない。この件数の確認は、それらが見ない update の中身を読むために行う。
+import が読み戻さない属性（`deletion_window_in_days` と `bypass_policy_lockout_safety_check`）を state に書くだけで、API を呼ばない（AWS Provider の source で確かめた見込み）。そのほかの update が出たら、merge せず原因を調べる。件数と address を Pull Request に書く（読み方は [bootstrap 手順書](bootstrap.md#read-the-plan-of-a-promotion-pull-request) の「昇格の Pull Request の plan を読む」）。add が1件でもあれば merge しない。とくに鍵の取り込みが欠けると、新しい鍵ができる。CI の段 `ci-bootstrap-close` が次を機械で止める（[ADR-0027](../adr/0027-state-split-by-apply-role.md) 決定6）。管理アカウントの `plan-admin-identity` は、管理アカウントの state のそのメンバーの構成物が `env/<env>/identity` の `import` block に書かれていなければ落ちる（resource の block の単位。`for_each` の import の instance の一部の欠けは見ない）。メンバーの identity root の plan と apply の入口は、state が構成物を1件も持たない間（取り込みの前）、作成か削除を含む plan で落ちる。取り込みの apply が途中で落ちて state が構成物の一部を持つと、残りの作成はこれでは止まらない。この件数の確認は、それらが見ない update の中身を読むために行う。
 
 CI の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ module の作成と、`env/<env>/imports.tf` が在ればそれが宣言する取り込みだけであることを確かめる。
 
@@ -156,7 +156,7 @@ CI の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ mod
 
 ### 3.4 昇格して確かめる
 
-dev・stg・prd は dev → stg → prd の順に1つずつ昇格し、前の env で下の手順4〜9 を確かめてから次の env の昇格を開く。この順は手順で守る。検査が強制するのは一部だけで、prd への昇格が受け付けられるのは、同じ commit で dev か stg が既に成功しているときだけである（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定43）。
+dev・stg・prd は dev → stg → prd の順に1つずつ昇格し、前の env で下の手順4〜9 を確かめてから次の env の昇格を開く。この順は手順で守る。検査が強制するのは一部だけで、prd への昇格が受け付けられるのは、同じ commit で dev か stg が既に成功しているときだけである（[ADR-0026](../adr/0026-branch-protection-and-required-checks.md) 決定43）。
 
 1. prd では、これから昇格する head を、先に `develop` か `staging` へも昇格し、両方の root の apply が成功したことを確かめる。印を外す Pull Request で線が進んだので、dev と stg のそれまでの昇格は、この commit を持たない。その後、どの env でも、release から `<branch>` への昇格の Pull Request を開く。1回の昇格が両方の root を当てる。`plan-<env>-identity` と `plan-<env>-workload` が、3.3 と同じものを示すことを確かめる
 2. `gh pr checks <番号> --required` の一覧に `plan-<env>-identity` と `plan-<env>-workload` が在ることを確かめ、その出力を Pull Request に書く。欠けていれば、3.3 の手順3 の ruleset が適用されておらず、その plan が赤でも昇格を merge できる
@@ -184,7 +184,7 @@ dev・stg・prd は dev → stg → prd の順に1つずつ昇格し、前の en
 
 ### 3.5 立ち上げを閉じる
 
-次がすべて成り立ってから始める。最初の昇格の同じ attempt で両方の root を当てた。その env の承認者と印が無い。両方の root で lock の解除を試した。メンバーの identity root の plan が変更なしである。既定の VPC が残っていない。メンバーへの昇格を待つ identity root の変更が無い。このうち、plan が変更なしであることと、既定の VPC が無いことは、この Pull Request の CI が求める（[ADR-0604](../adr/0604-state-split-by-apply-role.md) 決定6）。
+次がすべて成り立ってから始める。最初の昇格の同じ attempt で両方の root を当てた。その env の承認者と印が無い。両方の root で lock の解除を試した。メンバーの identity root の plan が変更なしである。既定の VPC が残っていない。メンバーへの昇格を待つ identity root の変更が無い。このうち、plan が変更なしであることと、既定の VPC が無いことは、この Pull Request の CI が求める（[ADR-0027](../adr/0027-state-split-by-apply-role.md) 決定6）。
 
 - 管理アカウントの identity root に `removed` block があると、メンバーの identity root の plan の入口の段 `ci-bootstrap-close` が、そのメンバーの plan が変更なしで、取り込んだ `module.state_backend`・`module.deployment_identity`（添字を付けずに呼ぶ）の resource を持つことを求める。満たさなければ、リリース線の gate が `call-terraform-plan-<env>` で落ちる
 - 同じ入口の段 `ci-bootstrap-close-vpc` は、そのメンバーを手放す `removed` block があるとき、メンバーの CI の plan の role で、既定で有効な全リージョン（`modules/default-regions`）の既定の VPC を数える。1つでも在るか、読めないリージョンがあれば、同じ gate で落ちる。ログにはリージョンと件数だけが出る。落ちたら、この Pull Request を merge せず、3.3 の手順3 をやり直す。立ち上げを閉じた後に残りに気づいても、`bootstrapping` に戻さない（戻すと `OrganizationAccountAccessRole` の統制まで開く）。
@@ -196,7 +196,7 @@ dev・stg・prd は dev → stg → prd の順に1つずつ昇格し、前の en
 - `removed` block の `from` は `module.<ユースケース>_<env>`（`-` は `_`）の module 1つ、`destroy` は `false` にする。管理アカウントの identity root のほかの形の `removed` block は、段が読めずに落とす
 - `removed` block がある間（この Pull Request の merge から、3 の後片付けの merge まで）は、そのメンバーの identity root に差分を出す Pull Request と、そのメンバーへの昇格の Pull Request も、同じ段で落ちる。release にそのメンバーへ昇格していない identity root の変更があれば、先に昇格してから閉じる。閉じた後に詰んだら、admin へ昇格する前ならこの Pull Request を revert し、apply の後なら 3 の後片付けを先に merge する
 
-閉じたアカウントに `deny-bootstrap-role` が付いていないとき（だれかが手で外したか、1 の apply が付ける前に止まったとき）は、Pull Request と `admin` への昇格で付け直す（[ADR-0601](../adr/0601-change-delivery-path.md) 決定13）。env を `bootstrapping` へ戻さない。
+閉じたアカウントに `deny-bootstrap-role` が付いていないとき（だれかが手で外したか、1 の apply が付ける前に止まったとき）は、Pull Request と `admin` への昇格で付け直す（[ADR-0024](../adr/0024-change-delivery-path.md) 決定13）。env を `bootstrapping` へ戻さない。
 
 - だれかが手で外したときと、3 の後片付けの後に付けだけが残ったときは、その Pull Request は、`env/admin/identity` の plan に出るほかの変更を持たない。直す宣言が無ければ、その root のコメントだけを変える。plan に出るのが付けの作成だけで、段のログが env を名指すことを確かめる
 - アカウントが Prod に在るなら、付けが無い間は、`conftest/plan/decl.json` の `organization_baseline.prod_without_preview` に `deny-bootstrap-role` の文 `DenyOrganizationAccountAccessRole` が要る（`PLAN-OBT-01`）。消した後なら足し、在れば残し、付けが戻った後に取り除く（`PLAN-OBT-03`）
@@ -207,7 +207,7 @@ dev・stg・prd は dev → stg → prd の順に1つずつ昇格し、前の en
 
 - 段4 の前に、その env の 3.4 の手順1〜7 を終える。手順8〜10 は待たない。立ち上げを閉じるまで、2つの state が同じリソースを持つためである。手順8〜10 は、次の env を始める前に終える。その env の承認者（`bringing_up_reviewers`）か印（`bringing_up`）が在る間、段4 は何も書かない
 - 段4 の Pull Request を `admin` へ昇格し、下の 4 を終えてから段5 を始める
-- `dev`・`stg`・`prd` では、段5 は `env/<env>/identity` の払い出しも始める。その Pull Request を先に `admin` へ昇格し、`plan-admin-identity` が変更なしだったことを確かめてから、その env へ昇格する。`prd` では、先に同じ commit を `develop` か `staging` へ昇格し、apply が成功していることが要る（[ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定43）。その env の plan には、払い出しの resource の作成と、いま在る plan と apply-identity の role の policy の一覧の更新が出る。その apply の後に、[`service-handoff.md`](service-handoff.md) へ進む
+- `dev`・`stg`・`prd` では、段5 は `env/<env>/identity` の払い出しも始める。その Pull Request を先に `admin` へ昇格し、`plan-admin-identity` が変更なしだったことを確かめてから、その env へ昇格する。`prd` では、先に同じ commit を `develop` か `staging` へ昇格し、apply が成功していることが要る（[ADR-0026](../adr/0026-branch-protection-and-required-checks.md) 決定43）。その env の plan には、払い出しの resource の作成と、いま在る plan と apply-identity の role の policy の一覧の更新が出る。その apply の後に、[`service-handoff.md`](service-handoff.md) へ進む
 
 1. 1つの Pull Request で、次を同時に変える。`bootstrapping` から外すだけでは、provider と module が外したアカウントの ID を読めず、identity root の plan が落ちる
    - `bootstrapping` からそのアカウントの env を外す
@@ -215,7 +215,7 @@ dev・stg・prd は dev → stg → prd の順に1つずつ昇格し、前の en
    - そのアカウントの provider から `assume_role` を外し、alias だけを残す。`removed` の管理からの除外にも、state に記録した元の provider の設定が要る。除外はメンバーの API を呼ばないので、引き受けは要らない
    - `env/<env>/identity/imports.tf` の変数 `import_bootstrap` の `default` を `false` に戻す。`true` の間は、`root-check`（`RT403`）がこの Pull Request を落とす
    - alias だけを残した provider を、TFLint は未使用と報告する。未使用の検出の抑止を、理由と、3 の後片付けで消すことを添えて付ける
-   - 使う先の無くなる、立ち上げの provider の仕組みを消す。`providers.tf` の locals の `bootstrap_session_kind`・`bootstrap_role`・`bootstrap_role_arns`・`bootstrap_session_names` と、それが読む data source の `aws_caller_identity`・`aws_partition`・`aws_iam_session_context`、`main.tf` の `member_break_glass_arns`、`tests/bootstrap-providers.tftest.hcl` である。新しいメンバーアカウントを立ち上げる変更が、仕組みとテストを戻す（[organization-baseline/ADR-0203](../../usecases/organization-baseline/docs/adr/0203-member-bootstrap-read-role.md)、[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定22）
+   - 使う先の無くなる、立ち上げの provider の仕組みを消す。`providers.tf` の locals の `bootstrap_session_kind`・`bootstrap_role`・`bootstrap_role_arns`・`bootstrap_session_names` と、それが読む data source の `aws_caller_identity`・`aws_partition`・`aws_iam_session_context`、`main.tf` の `member_break_glass_arns`、`tests/bootstrap-providers.tftest.hcl` である。新しいメンバーアカウントを立ち上げる変更が、仕組みとテストを戻す（[organization-baseline/ADR-0006](../../usecases/organization-baseline/docs/adr/0006-member-bootstrap-read-role.md)、[deployment-identity/ADR-0005](../../usecases/deployment-identity/docs/adr/0005-enumerated-permissions.md) 決定22）
    - `conftest/hcl/root/decl.json` の `pending_envs` から env を外す。配列が空になるなら、キーごと消す
    - `conftest/plan/decl.json` の `state_backend.instances` の `admin-identity` から、そのアカウントの要素を消す。配列が空になるなら `admin-identity` のキーごと、`instances` が空になるなら `instances` ごと消す
    - `conftest/plan/decl.json` の `stateful_protection.allow` の `admin-identity`（形は [`conftest/plan/README.md`](../../conftest/plan/README.md) の `stateful_protection` の行）に、`removed` にした保護の型の resource の address を、`actions` を `["forget"]` にし、理由を添えて足す。管理からの除外は、許可の宣言が無いと Policy Test（`plan.stateful_protection`）が落とす。閉じ終えた後の変更で、その項目を取り除く

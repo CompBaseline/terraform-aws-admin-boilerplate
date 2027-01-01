@@ -12,7 +12,7 @@ Dead weight means three things.
 
 | Dead weight | What is wrong with it | Verdict |
 | --- | --- | --- |
-| **History** (`経緯`) — 「以前は」「〜に変更した」「元々は」「輸入元では」 | Git owns the change history. A copy kept beside the code goes stale silently at the next change (ADR-0701 decision 3) | **`削除`** (delete) |
+| **History** (`経緯`) — 「以前は」「〜に変更した」「元々は」「輸入元では」 | Git owns the change history. A copy kept beside the code goes stale silently at the next change (ADR-0030 decision 3) | **`削除`** (delete) |
 | **Time-bound text** (`日数経過`) — 「現在」「今のところ」「まだ」「将来」「v1.0.0 までは」「14日後に」 | A sentence that is true only on the day it was written. On the day it is read it has become false, and nothing reports that it has | **`削除`** |
 | **Self-evident text** (`読めば意味がわかるもの`) — a restatement of the code, a restatement of the identifier's name, a play-by-play of the steps | It writes twice what reading the code already tells you. When the code moves, only the copy is left behind | **`削除`** |
 
@@ -38,7 +38,7 @@ Do NOT use for:
 
 ## Why this skill exists (read this before judging anything)
 
-[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decision 1 says "one document owns
+[ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) decision 1 says "one document owns
 one rule; the others refer to it and do not restate it", and decision 3 says "do not write change history or
 background in the body of a document". Code comments are under the same discipline. Comments still keep
 growing. There are two structural reasons, and understanding them is the condition for this skill to work:
@@ -94,7 +94,7 @@ a contract nothing else publishes:
   argues for keeping it.
 - **Which copy disappears is not decided per run.** A doc comment **publishes the contract visible to the
   caller**, so a test restating it does not demote the comment to a copy. What can be dropped is the content
-  the caller cannot observe — why the decision came out that way. The ownership table of ADR-0701 decision 2
+  the caller cannot observe — why the decision came out that way. The ownership table of ADR-0030 decision 2
   decides who owns that.
 
 ### Pass 2 — Jurisdiction (where the remainder that cannot be cut goes)
@@ -126,7 +126,7 @@ the same shapes. What changes is only how test-specific structure is handled.
   `t.Run("検査対象の job が0件なら成功で返さない", ...)`.
 - **A comment that states "what would go silently green without this case" defaults to `維持`.**
   It is a non-obvious Why: a case name can say *what is checked*, but it cannot say *which way things break
-  when the check stops* (ADR-0702 decisions 13-16). It can be the only text that stops that on the day the
+  when the check stops* (ADR-0031 decisions 13-16). It can be the only text that stops that on the day the
   test shrinks — if the sentinel note on the production side was judged `不要` and is gone, Pass 1's
   canonical has moved to this side. **Which copy disappears is not decided anew on every run.**
 - **The doc comments of test helpers** (fixture construction, stubs, log replacement) tend to restate the name
@@ -199,21 +199,21 @@ and a scan that never claims to find paraphrase is more useful than a judgment c
 
 | Question | Source of truth |
 | --- | --- |
-| Which document owns what (deciding the relocation destination) | The ownership table of [ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decisions 1-2 |
+| Which document owns what (deciding the relocation destination) | The ownership table of [ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) decisions 1-2 |
 | Whether a design decision goes to root or to a use case | [ADR-0001](../../../docs/adr/0001-adr-process-and-placement.md) decisions 12-14. **The placement itself expresses the scope of ownership** |
-| Do not write background or history in the body of a document | ADR-0701 decision 3 |
-| Do not declare a rule with no means of checking / do not write a tool that is not wired as if it existed | ADR-0701 decisions 12-13 |
+| Do not write background or history in the body of a document | ADR-0030 decision 3 |
+| Do not declare a rule with no means of checking / do not write a tool that is not wired as if it existed | ADR-0030 decisions 12-13 |
 | Where an ADR goes and how it is revised | [ADR-0001](../../../docs/adr/0001-adr-process-and-placement.md), `docs/adr/README.md` |
-| Viewpoints and discipline for the operations machinery (`scripts/**`) | [`scripts/README.md`](../../../scripts/README.md), [ADR-0702](../../../docs/adr/0702-repository-operations-substrate.md) |
+| Viewpoints and discipline for the operations machinery (`scripts/**`) | [`scripts/README.md`](../../../scripts/README.md), [ADR-0031](../../../docs/adr/0031-repository-operations-substrate.md) |
 | Workflow rules | [`.github/workflows/README.md`](../../../.github/workflows/README.md) |
-| A use case's responsibility boundary and public contract | `usecases/<use-case>/README.md` (ADR-0102 decision 2) |
+| A use case's responsibility boundary and public contract | `usecases/<use-case>/README.md` (ADR-0003 decision 2) |
 
 Read them on every run and apply them as they are. They may have changed, and a remembered version is not
 enough.
 
 **No document in this repository owns what a comment may contain yet.** This skill currently holds those
 criteria — that is itself an ADR candidate, and when you notice it, state it in the addendum. Measured against
-ADR-0701 decision 1 (one document owns one rule), a skill holding a rule is a provisional state.
+ADR-0030 decision 1 (one document owns one rule), a skill holding a rule is a provisional state.
 
 ### Relocating is not dumping — each destination has an entry bar
 
@@ -227,7 +227,7 @@ refuse outright:
   property of the thing being called, and it changes when the dependency is upgraded. Its place is the
   comment at the call site. Verdict: `維持`.
 - **A use case's responsibility boundary and supported / unsupported** are owned by
-  `usecases/<use-case>/README.md` (ADR-0102 decision 2, ADR-0701 decision 2). Do not send them to an ADR.
+  `usecases/<use-case>/README.md` (ADR-0003 decision 2, ADR-0030 decision 2). Do not send them to an ADR.
 - **Test viewpoints for the operations machinery** are owned by the Test Strategy section of `scripts/README.md`.
 
 **When you choose an ADR as the destination, decide between root and use case** (ADR-0001 decisions 12-14).
@@ -295,11 +295,11 @@ rg --files --hidden <scope> -g '*.go'
 
 Bring non-Go files (`*.tf`, shell, Dockerfile, `.makefiles/*.mk`, `.github/**/*.yaml`, `docker-compose.yaml`)
 into scope by the same criteria. **They are the higher risk** — `revive` does not look at them, and the most
-normative prose in this repository sits in the comments of workflows and Makefiles (ADR-0701 decision 9
+normative prose in this repository sits in the comments of workflows and Makefiles (ADR-0030 decision 9
 includes code comments in its scope). Include them when they fall inside the chosen scope.
 
 Generated regions are out of scope. The regions terraform-docs writes are separated from human-written
-regions by markers the generator defines (ADR-0701 decision 4); do not edit them.
+regions by markers the generator defines (ADR-0030 decision 4); do not edit them.
 
 Rank by comment volume so the sweep starts where the payoff is, and tell the user the ranking:
 
@@ -495,7 +495,7 @@ For each non-`維持` finding, in descending impact order:
    decision is a repository-policy call, not a comment-cleanup call.
    Ask: 「root ADR を新規に起こす」 / 「use-case ADR（`usecases/<use-case>/docs/adr/`）として起こす」 /
    「既存 ADR-NNNN を改訂する」 / 「ADR ではなく README へ」 / 「今回は移設しない」.
-   An ADR is a pair of an English canonical and a Japanese translation (ADR-0701 decisions 6 and 7). Write the <!-- doc-pair:line -->
+   An ADR is a pair of an English canonical and a Japanese translation (ADR-0030 decisions 6 and 7). Write the <!-- doc-pair:line -->
    relocated prose in the canonical, and in the same change align the translation with the `sync` of <!-- doc-pair:line -->
    `$canonicalize-doc`. <!-- doc-pair:line -->
    If you chose an ADR,
@@ -560,7 +560,7 @@ because no human read the edits one at a time.
 - **Functional comments / directives** — `//go:generate`, `//nolint`, `//go:build`, `//go:embed`,
   `# tflint-ignore`, `# trivy:ignore`, `#checkov:skip`, `# kics-scan disable`, `# nosemgrep`, shebangs, the `##` help notes in `.makefiles/`. These are not prose.
   **Do not delete the reason and the withdrawal condition attached to a suppression (`//nolint` etc.)** —
-  ADR-0501 decision 13 requires them, and deleting them leaves the suppression without its reason.
+  ADR-0019 decision 13 requires them, and deleting them leaves the suppression without its reason.
 - **The quality of the destination document itself.** This skill only **appends** to a destination; it does
   not audit what is already there.
 
@@ -587,4 +587,4 @@ both the comments a change just added and the ones the file was already carrying
 the body they now form.
 
 All user-visible output — findings, questions, proposed prose, summaries — is written in **Japanese**
-(ADR-0701 decision 9, `AGENTS.md` *Language*).
+(ADR-0030 decision 9, `AGENTS.md` *Language*).

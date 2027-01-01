@@ -1,5 +1,5 @@
 # workload root は identity root の state を読めないので、permissions boundary の ARN を名前の規則から組む
-# （ADR-0102 決定16 のただし書き、deployment-identity/ADR-0201 決定15）。
+# （ADR-0003 決定16 のただし書き、deployment-identity/ADR-0005 決定15）。
 data "aws_caller_identity" "current" {}
 
 data "aws_partition" "current" {}
@@ -37,7 +37,7 @@ module "finops" {
 
 data "aws_region" "current" {}
 
-# log-archive のアカウントの ID は、管理アカウントの ID の一覧の parameter から読む（repository-wide/ADR-0605）。
+# log-archive のアカウントの ID は、管理アカウントの ID の一覧の parameter から読む（repository-wide/ADR-0028）。
 data "aws_ssm_parameter" "account_ids" {
   name = "/tabp/organization-baseline/account-ids"
 }
@@ -50,7 +50,7 @@ data "aws_ssm_parameter" "security_contact" {
 locals {
   log_archive_account_id = jsondecode(data.aws_ssm_parameter.account_ids.insecure_value)["log-archive"]
   # Config の受けの Bucket と鍵の alias の名前は、audit-evidence の README の固定の名前の規則で組む。Config は保管庫へ
-  # 直接は配信できず、受けの Bucket が複製で保管庫へ運ぶ（audit-evidence/ADR-0106）。
+  # 直接は配信できず、受けの Bucket が複製で保管庫へ運ぶ（audit-evidence/ADR-0007）。
   audit_evidence_name           = "tabp-log-archive-audit"
   config_delivery_bucket_name   = "${local.audit_evidence_name}-cfg-${local.log_archive_account_id}-${data.aws_region.current.region}-an"
   config_delivery_key_alias_arn = "arn:${data.aws_partition.current.partition}:kms:${data.aws_region.current.region}:${local.log_archive_account_id}:alias/${local.audit_evidence_name}"
@@ -62,7 +62,7 @@ locals {
 }
 
 # Config の s3_kms_key_arn は鍵の ARN を求める。別のアカウントの alias は DescribeKey で alias の ARN から引く
-# （audit-evidence/ADR-0201 決定5）。
+# （audit-evidence/ADR-0008 決定5）。
 data "aws_kms_key" "config_delivery" {
   key_id = local.config_delivery_key_alias_arn
 }

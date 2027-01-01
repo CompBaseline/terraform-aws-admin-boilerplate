@@ -329,7 +329,7 @@ test_violation_policy_variable_in_resource if {
 	}
 }
 
-# --- 宣言した customer managed policy（deployment-identity/ADR-0201 決定7） ---
+# --- 宣言した customer managed policy（deployment-identity/ADR-0005 決定7） ---
 
 governance_arn := "arn:aws:iam::123456789012:policy/ci-apply-identity-governance"
 
@@ -383,7 +383,7 @@ test_violation_governance_policy_writes_outside_apply if {
 	fixture.has("[PLAN-AIO-03]", messages_for(with_governance([create_org, write], attached_governance), gdecl))
 }
 
-# --- manage と統制の2つの customer managed policy（deployment-identity/ADR-0201 決定7・21） ---
+# --- manage と統制の2つの customer managed policy（deployment-identity/ADR-0005 決定7・21） ---
 
 manage_arn := "arn:aws:iam::123456789012:policy/ci-apply-identity-manage"
 

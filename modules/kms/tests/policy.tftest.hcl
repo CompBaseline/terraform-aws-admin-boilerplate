@@ -124,7 +124,7 @@ run "single_role" {
   }
 }
 
-# organization-baseline の report の鍵は、この module を使わずに同じ管理の Action を名指す（organization-baseline/ADR-0102 決定3）。
+# organization-baseline の report の鍵は、この module を使わずに同じ管理の Action を名指す（organization-baseline/ADR-0003 決定3）。
 # その集合の宣言（conftest/plan/decl.json）が、この module の集合と同じであることを見る。
 run "administration_actions_match_ec2_report_declaration" {
   command = plan
@@ -1382,7 +1382,7 @@ run "sqs_statements_follow_partition_region_and_account" {
   }
 }
 
-# 別のアカウントの role の S3 を経た読み取り（repository-wide/ADR-0301 決定12 の但し書き）。鍵のアカウントを差し替えて、別のアカウントの
+# 別のアカウントの role の S3 を経た読み取り（repository-wide/ADR-0015 決定12 の但し書き）。鍵のアカウントを差し替えて、別のアカウントの
 # role と、鍵のアカウントの namespace の Bucket を組む。
 run "cross_account_s3_readers" {
   command = plan

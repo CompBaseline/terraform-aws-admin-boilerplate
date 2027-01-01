@@ -345,7 +345,7 @@ run "state_key_id_from_alias" {
 }
 
 # sample:begin
-# 退役中の旧の出力の鍵の ARN は、state の鍵の ARN の頭に literal の鍵 ID を継いで組む（deployment-identity/ADR-0201 決定4）。
+# 退役中の旧の出力の鍵の ARN は、state の鍵の ARN の頭に literal の鍵 ID を継いで組む（deployment-identity/ADR-0005 決定4）。
 run "retiring_output_key_arn" {
   command = plan
 
@@ -365,7 +365,7 @@ run "break_glass_arn" {
   }
 }
 
-# log-archive の ID は、管理アカウントが共有するアカウントの ID の一覧を、完全な ARN で読む（repository-wide/ADR-0605 決定5）。
+# log-archive の ID は、管理アカウントが共有するアカウントの ID の一覧を、完全な ARN で読む（repository-wide/ADR-0028 決定5）。
 run "account_ids_parameter_arn" {
   command = plan
 
@@ -390,7 +390,7 @@ run "no_service_provisioning" {
   }
 }
 
-# ops-migrate の3つの role（deployment-identity/ADR-0201 決定24）。段の local と登録簿の一致は scripts/lib/cientry の
+# ops-migrate の3つの role（deployment-identity/ADR-0005 決定24）。段の local と登録簿の一致は scripts/lib/cientry の
 # TestCheckOpsStage が、記録の鍵の読みと検査は deployment-identity のテストが、段の両方の値で見る。
 run "ops_roles" {
   command = plan

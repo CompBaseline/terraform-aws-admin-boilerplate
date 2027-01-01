@@ -100,7 +100,7 @@ test_violation_delete_of_account_baseline_settings_under_declaration if {
 	count({m | some m in msgs; contains(m, "[PLAN-STATE-01]")}) == count(account_baseline_types)
 }
 
-# 宣言（decl.json）を差し替えずに読む。security の Macie の session（security-tooling/ADR-0403 決定3）が保護の対象から外れると、
+# 宣言（decl.json）を差し替えずに読む。security の Macie の session（security-tooling/ADR-0012 決定3）が保護の対象から外れると、
 # ここが落ちる。
 macie_sessions := [sprintf("module.security_tooling.module.macie.aws_macie2_account.this[%q]", [r]) | some r in ["ap-northeast-1", "us-east-1"]]
 
@@ -682,7 +682,7 @@ test_violation_inline_message_names_the_argument if {
 	msgs == {"[PLAN-STATE-08] p.json: module.x.aws_kms_key.this の policy を書く変更です。同じ設定は、それを書く別の resource で書いてください"}
 }
 
-# 作成で書かない引数は plan で決まらない。書いた値が決まらない場合と区別できないので通す（ADR-0604 保証しないこと）。
+# 作成で書かない引数は plan で決まらない。書いた値が決まらない場合と区別できないので通す（ADR-0027 保証しないこと）。
 test_pass_inline_unknown_on_create if {
 	au := {"policy": true, "versioning": true}
 	msgs := stateful_protection.deny with input as fixture.plan([inline_change("aws_s3_bucket", ["create"], null, {}, au)]) with data.policy_plan.stateful_protection as inline_decl
@@ -737,7 +737,7 @@ test_violation_inline_argument_cleared_on_update if {
 	}
 }
 
-# 置換の作成も、書かない引数が plan で決まらない。作成と同じく通す（ADR-0604 保証しないこと）。
+# 置換の作成も、書かない引数が plan で決まらない。作成と同じく通す（ADR-0027 保証しないこと）。
 test_pass_inline_unknown_on_replace if {
 	msgs := stateful_protection.deny with input as fixture.plan([inline_change("aws_kms_key", ["delete", "create"], {"policy": "{}"}, {}, {"policy": true})]) with data.policy_plan.stateful_protection as {"protected_types": ["aws_s3_bucket", "aws_s3_bucket_lifecycle_configuration", "aws_ecr_lifecycle_policy", "aws_kms_key"], "allow": {"p": [{"address": "module.x.aws_kms_key.this", "reason": "鍵を作り直す"}]}}
 	count(msgs) == 0
@@ -852,7 +852,7 @@ test_violation_delete_replace_forget_of_topic_under_declaration if {
 	}
 }
 
-# 組織の trail の置換と削除と forget は、宣言の protected_types により、allow が無ければ落ちる（deployment-identity/ADR-0201
+# 組織の trail の置換と削除と forget は、宣言の protected_types により、allow が無ければ落ちる（deployment-identity/ADR-0005
 # 決定18）。allow の例外に左右されないよう、allow は空にして読む。
 test_violation_delete_replace_forget_of_trail_under_declaration if {
 	trail := "module.security_tooling.module.organization_trail.aws_cloudtrail.this"
@@ -869,7 +869,7 @@ test_pass_declared_protected_types if {
 	}
 }
 
-# 宣言の protected_types は、証跡の保管の Object Lock の設定の削除と置換を落とす（audit-evidence/ADR-0101）。
+# 宣言の protected_types は、証跡の保管の Object Lock の設定の削除と置換を落とす（audit-evidence/ADR-0002）。
 test_violation_delete_or_replace_of_object_lock_configuration if {
 	lock := "module.audit_evidence.module.archive.aws_s3_bucket_object_lock_configuration.this"
 	every actions in [["delete"], ["delete", "create"]] {
@@ -880,7 +880,7 @@ test_violation_delete_or_replace_of_object_lock_configuration if {
 	}
 }
 
-# dns-zone の3型。zone を消すと名前が失われ、KSK を置換すると DS record が変わる（dns-zone/ADR-0201）。
+# dns-zone の3型。zone を消すと名前が失われ、KSK を置換すると DS record が変わる（dns-zone/ADR-0004）。
 dns_zone := "module.dns_zone.module.zone.aws_route53_zone.this"
 
 dns_ksk := "module.dns_zone.module.zone.aws_route53_key_signing_key.this"
@@ -954,7 +954,7 @@ test_violation_dns_zone_types_under_real_declaration if {
 	count({m | some m in msgs; contains(m, "[PLAN-STATE-01]")}) == 3
 }
 
-# 実の宣言で、Config の aggregator が保護の型である（security-tooling/ADR-0302 決定5）。
+# 実の宣言で、Config の aggregator が保護の型である（security-tooling/ADR-0008 決定5）。
 test_real_declaration_protects_config_aggregator if {
 	"aws_config_configuration_aggregator" in data.policy_plan.stateful_protection.protected_types
 	a := "module.security_tooling.module.config_aggregator.aws_config_configuration_aggregator.this"
@@ -966,7 +966,7 @@ test_real_declaration_protects_config_aggregator if {
 	count(stateful_protection.deny) == 0 with input as fixture.plan([change(a, "aws_config_configuration_aggregator", ["create"])])
 }
 
-# 宣言（decl.json）を差し替えずに読む。security の workload root の組織の analyzer（security-tooling/ADR-0303 決定4）の削除と、
+# 宣言（decl.json）を差し替えずに読む。security の workload root の組織の analyzer（security-tooling/ADR-0009 決定4）の削除と、
 # 両方の順の置換が落ちる。root の許可の宣言に入れると、ここが落ちる。
 org_analyzers := [sprintf("module.security_tooling.module.access_analyzer.aws_accessanalyzer_analyzer.this[%q]", [r]) | some r in ["ap-northeast-1", "us-east-1"]]
 

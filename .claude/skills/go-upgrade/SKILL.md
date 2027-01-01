@@ -7,7 +7,7 @@ description: >-
 # Go Version Upgrade
 
 The procedure for upgrading the Go version that the operations tooling under `scripts/` uses. **Go in this repository is the
-implementation language of the operations tooling, not the language of the deliverable (Terraform)** (ADR-0702 decision 6). Upgrading it does not affect `modules/`.
+implementation language of the operations tooling, not the language of the deliverable (Terraform)** (ADR-0031 decision 6). Upgrading it does not affect `modules/`.
 
 ## First Step: Confirm the target version
 
@@ -66,7 +66,7 @@ the bypass does not let it through — do not proceed until the provenance is co
 go = "<TARGET>"
 ```
 
-**This is the only source of truth for the version** (ADR-0501 decision 19). Everything else is a copy, and step 4 propagates it.
+**This is the only source of truth for the version** (ADR-0019 decision 19). Everything else is a copy, and step 4 propagates it.
 
 ### 3. Switch the local Go — **the user's job**
 
@@ -144,7 +144,7 @@ Do not raise major versions automatically (`go get -u` does not cross them by de
 
 After refreshing, **`make ai-go-cooldown-gate BASE=origin/$(make -s base-branch)` judges it** — a just-published
 version stops at the 7-day window. If it stops, read `repo-ops` §5. **Bypass only when you can write a reason and an expiry**
-(ADR-0702 decision 18).
+(ADR-0031 decision 18).
 
 ### 8. Verify
 

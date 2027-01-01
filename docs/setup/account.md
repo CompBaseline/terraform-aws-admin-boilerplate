@@ -93,7 +93,7 @@ After the bring-up is finished, do not run section 2 of the [audit-evidence runb
 
 The default VPC can be deleted only before step 13. After the bootstrap is closed, do not put the account back into `bootstrapping`, even if a default VPC remains.
 
-Promote dev, stg and prd one at a time in this order. A promotion to prd is accepted only when dev or stg already succeeded with the same commit ([ADR-0603](../adr/0603-branch-protection-and-required-checks.md) decision 43).
+Promote dev, stg and prd one at a time in this order. A promotion to prd is accepted only when dev or stg already succeeded with the same commit ([ADR-0026](../adr/0026-branch-protection-and-required-checks.md) decision 43).
 
 ### Before the first plan (step 6)
 

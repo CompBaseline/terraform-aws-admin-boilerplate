@@ -2,7 +2,7 @@
 
 # sns
 
-暗号化した SNS の Topic と、その Topic Policy を持つ一般 module（ADR-0102 決定12・15）。呼び出し1回が、Topic 1つと Topic Policy 1文書を作る。Topic へ publish できるのは同じアカウントの AWS のサービスと、IAM で `sns:Publish` を与えた同じアカウントの role だけで、他のアカウントからの publish の口を持たない。
+暗号化した SNS の Topic と、その Topic Policy を持つ一般 module（ADR-0003 決定12・15）。呼び出し1回が、Topic 1つと Topic Policy 1文書を作る。Topic へ publish できるのは同じアカウントの AWS のサービスと、IAM で `sns:Publish` を与えた同じアカウントの role だけで、他のアカウントからの publish の口を持たない。
 
 ## 持つもの
 
@@ -52,7 +52,7 @@ IAM の role の `sns:Publish` は Topic Policy に書かない。同じアカ�
 | `sms-voice` と platform application の送信 | sms-push-delivery（[CompBaseline/terraform-aws-service-boilerplate#50](https://github.com/CompBaseline/terraform-aws-service-boilerplate/issues/50)） |
 | email・https の subscription | 要る消費者。未確認の subscription は destroy で AWS に残り（AWS Provider の `aws_sns_topic_subscription` の NOTE）、届くことと購読が続くことを検査する手段を持たない |
 | 配送状況のログ（`*_failure_feedback_role_arn` と、その role） | 要る消費者。経路の死活は ops-notification の毎日の心拍が見る |
-| us-east-1 など別の region の Topic | その region の Topic を要る消費者が `internal/` に持つ。この module は呼ばれた provider の region に Topic を作り、`region` の入力を持たない（[ADR-0208](../../docs/adr/0208-us-east-1-resources-by-region-argument.md) 決定2）。us-east-1 の通知の Topic は `ops-notification` が持つ |
+| us-east-1 など別の region の Topic | その region の Topic を要る消費者が `internal/` に持つ。この module は呼ばれた provider の region に Topic を作り、`region` の入力を持たない（[ADR-0012](../../docs/adr/0012-us-east-1-resources-by-region-argument.md) 決定2）。us-east-1 の通知の Topic は `ops-notification` が持つ |
 
 ## 持たないもの
 
@@ -62,7 +62,7 @@ IAM の role の `sns:Publish` は Topic Policy に書かない。同じアカ�
 
 ## 保証しないもの
 
-- 入力から導いた値（Topic の固定値、Topic Policy の文書、validation と precondition、出力）は `tests/` が mock の plan と apply で見る。Unit Test に属する（ADR-0501 決定9）。`aws_sns_topic` の inline の `policy` を書かないことは、mock の plan で値が決まらないのでテストが見ていない
+- 入力から導いた値（Topic の固定値、Topic Policy の文書、validation と precondition、出力）は `tests/` が mock の plan と apply で見る。Unit Test に属する（ADR-0019 決定9）。`aws_sns_topic` の inline の `policy` を書かないことは、mock の plan で値が決まらないのでテストが見ていない
 - Topic Policy の文書の security invariant（TLS の Deny、Allow の Principal がサービス principal であること、Allow の Action が `sns:Publish` だけであること、条件が自アカウントの固定値であること、Topic ごとに Topic Policy が1つであること、CloudWatch・EventBridge・Budgets のそれぞれを許すなら、Topic の名前の先頭の要素（project）に `-` を続けた接頭辞の外の alarm・rule・budget を拒む Deny を、その送り手の主体の Deny としてちょうど1つ持つこと（`PLAN-SNS-06`））は、`conftest/plan` の `plan.sns_topic_policy`（`PLAN-SNS-*`）が `ops-notification` の reference の root の plan で見る。inline の `policy` を書かないことは `plan.input`（`PLAN-INPUT-09`）が、Topic の削除と置換を拒むことは `plan.stateful_protection` が見る
 - Topic Policy と鍵の Key Policy が同じ送り手を名指すことは、module の境界の外（呼び出す usecase が同じ値を両方へ渡す）である。`ops-notification` の分は `plan.ops_notification`（`PLAN-NOTIFY-01`）が見る
 - Topic へ通知する alarm の名前が Deny の接頭辞で始まることは、`plan.metric_alarm_actions`（`PLAN-ALARM-02`）が、その名前空間を掛ける workload root（security・log-archive）の実 plan で、同じ plan に Topic Policy が在る alarm について見る。同じ plan に宛先の Topic が在る（作成の plan では名前で見分ける）のに、その Topic Policy から CloudWatch の Deny の接頭辞を読めなければ落とす。ほかの root の alarm と、Topic を別の root に持つ alarm は見ない
@@ -82,10 +82,10 @@ IAM の role の `sns:Publish` は Topic Policy に書かない。同じアカ�
 
 ## 版
 
-- AWS Provider の下限は、この module が使う引数と振る舞いから導いた版を `versions.tf` が宣言する（ADR-0205 決定7）。使う引数と振る舞いは、どれも 6.x の最初の版から在る。テストに使う版は `providers/` の正本が持つ
+- AWS Provider の下限は、この module が使う引数と振る舞いから導いた版を `versions.tf` が宣言する（ADR-0009 決定7）。使う引数と振る舞いは、どれも 6.x の最初の版から在る。テストに使う版は `providers/` の正本が持つ
 - Terraform は `>= 1.7.0, < 2.0.0`。下限はテストが使う `mock_provider` の要求である
 
-## 公式実装の参照（ADR-0206 決定7・8）
+## 公式実装の参照（ADR-0010 決定7・8）
 
 参照日: 2026-11-19、AWS Provider v6.70.0
 
@@ -98,7 +98,7 @@ IAM の role の `sns:Publish` は Topic Policy に書かない。同じアカ�
 | --- | --- |
 | SNS.4（AWS Foundational Security Best Practices。Topic Policy が公開アクセスを許さない） | `Principal "*"` の Allow を出さず、Allow の条件を固定値だけにする |
 | SNS.1（KMS での保存時の暗号化。AWS 管理鍵でも満たす） | customer managed key を必須にする。コントロールより強い側である |
-| SNS.3（tag） | tag を持たない。tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。SNS.3 は AWS Foundational Security Best Practices の標準に入らない。CIS AWS Foundations Benchmark の SNS の項目は確かめていない |
+| SNS.3（tag） | tag を持たない。tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。SNS.3 は AWS Foundational Security Best Practices の標準に入らない。CIS AWS Foundations Benchmark の SNS の項目は確かめていない |
 
 採用した知見:
 
@@ -118,12 +118,12 @@ IAM の role の `sns:Publish` は Topic Policy に書かない。同じアカ�
 - `aws_iam_policy_document`: mock の下で文書を確かめられない
 - TLS の Deny を `sns:*` に広げる: 公式の例は `sns:Publish` で、広げる根拠を一次資料で持てない
 
-## 公式推奨からの逸脱（ADR-0207 決定11）
+## 公式推奨からの逸脱（ADR-0011 決定11）
 
 この module を使うすべてのユースケースが、次の逸脱を引き継ぐ。
 
 | 対象 | 理由 | 由来 | 影響（security / availability / cost） | 代替案 | 見直し条件 |
 | --- | --- | --- | --- | --- | --- |
-| CloudWatch の Allow に、例の `ArnLike aws:SourceArn`（`arn:<partition>:cloudwatch:<region>:<account>:alarm:*`）を置かず、`aws:SourceAccount` の固定値だけで許す。alarm の名前の限定は、`ArnNotLike aws:SourceArn`（`…:alarm:<publisher_name_prefix>*`）の Deny で持つ | 例のワイルドカードの ARN は `aws:SourceAccount` と同じ範囲（アカウントのすべての alarm）しか限らない。Security Hub SNS.4 の規則（AWS Config `sns-topic-no-public-access`）は、固定値だけで許す policy を非公開とみなし、ワイルドカードを含む条件をそうみなさない。名前で限ると接頭辞の外の alarm からの偽の通知を拒めるが、Allow の条件に置くと SNS.4 が PASSED にならないので、Deny に置く（#956） | ユースケースの制約ではなく、この module の判断。鍵の側の同じ判断は `modules/kms/README.md` が持つ | security は、例より強まる（接頭辞の外の alarm を拒む）。availability は、CloudWatch が `aws:SourceArn` を載せないなら、Deny が正しい通知まで拒む（上の「保証しないもの」）。cost は変わらない | 例のとおり Allow に `ArnLike aws:SourceArn` を置く（SNS.4 が PASSED にならない）。Deny を置かない（接頭辞の外の alarm からの偽の通知を拒めない） | 実環境で、CloudWatch の通知が `aws:SourceArn` で拒まれたと分かったとき。SNS.4 が Deny を持つ Topic Policy を FAILED にしたとき。AWS が例か SNS.4 の規則を改めたとき。AWS Provider の major 更新時（ADR-0206 決定12） |
-| Budgets の Allow に、例の `ArnLike aws:SourceArn`（`arn:<partition>:budgets::<account>:*`）を置かず、`aws:SourceAccount` の固定値だけで限る。budget の名前の限定は、`ArnNotLike aws:SourceArn`（`…:budget/<publisher_name_prefix>*`）の Deny で持つ | ワイルドカードの ARN は `aws:SourceAccount` と同じ範囲（アカウントのすべての budget）しか限らない。SNS.4 は、ワイルドカードを含む条件の Allow を非公開とみなさない。文書は budget の名前を含む ARN の形を示さない。載る値は実際の AWS で確かめていない（上の「保証しないもの」） | ユースケースの制約ではなく、この module の判断。鍵の側の同じ判断は `modules/kms/README.md` が持つ | security は、例より強まる（接頭辞の外の budget を拒む）。availability は、Budgets が `aws:SourceArn` を載せないなら、Deny が正しい通知まで拒む（上の「保証しないもの」）。cost は変わらない | 例のとおり `ArnLike aws:SourceArn` を足す（SNS.4 が PASSED にならない）。Deny を置かない（接頭辞の外の budget からの通知を拒めない） | 実環境で、Budgets の通知が `aws:SourceArn` で拒まれたと分かったとき。AWS が例か SNS.4 の規則を改めたとき。AWS Provider の major 更新時（ADR-0206 決定12） |
-| EventBridge の Allow に、例に無い `aws:SourceAccount` の固定値の条件を置き、rule の名前の限定を `ArnNotLike aws:SourceArn`（`…:rule/<publisher_name_prefix>*`）の Deny で持つ | 例の条件の無い Allow は、サービス principal の要求元を限らない。Security Hub SNS.4 の規則（AWS Config `sns-topic-no-public-access`）は、条件の無いサービス principal の Allow を公開とみなしうる。rule の名前で限ると、接頭辞の外の rule からの通知を拒める。載る値は実際の AWS で確かめていない（上の「保証しないもの」） | ユースケースの制約ではなく、この module の判断 | security は、要求元を自分のアカウントの、接頭辞の内の rule に限る側へ強まる。availability は、EventBridge の送信が `aws:SourceAccount` か `aws:SourceArn` を載せないなら拒まれる（上の「保証しないもの」）。cost は変わらない | 例のとおり条件の無い Allow にする。Deny を置かない（接頭辞の外の rule からの通知を拒めない） | 実環境で、EventBridge の送信が `aws:SourceAccount` か `aws:SourceArn` で拒まれたと分かったとき。AWS が例を改めたとき。AWS Provider の major 更新時（ADR-0206 決定12） |
+| CloudWatch の Allow に、例の `ArnLike aws:SourceArn`（`arn:<partition>:cloudwatch:<region>:<account>:alarm:*`）を置かず、`aws:SourceAccount` の固定値だけで許す。alarm の名前の限定は、`ArnNotLike aws:SourceArn`（`…:alarm:<publisher_name_prefix>*`）の Deny で持つ | 例のワイルドカードの ARN は `aws:SourceAccount` と同じ範囲（アカウントのすべての alarm）しか限らない。Security Hub SNS.4 の規則（AWS Config `sns-topic-no-public-access`）は、固定値だけで許す policy を非公開とみなし、ワイルドカードを含む条件をそうみなさない。名前で限ると接頭辞の外の alarm からの偽の通知を拒めるが、Allow の条件に置くと SNS.4 が PASSED にならないので、Deny に置く（#956） | ユースケースの制約ではなく、この module の判断。鍵の側の同じ判断は `modules/kms/README.md` が持つ | security は、例より強まる（接頭辞の外の alarm を拒む）。availability は、CloudWatch が `aws:SourceArn` を載せないなら、Deny が正しい通知まで拒む（上の「保証しないもの」）。cost は変わらない | 例のとおり Allow に `ArnLike aws:SourceArn` を置く（SNS.4 が PASSED にならない）。Deny を置かない（接頭辞の外の alarm からの偽の通知を拒めない） | 実環境で、CloudWatch の通知が `aws:SourceArn` で拒まれたと分かったとき。SNS.4 が Deny を持つ Topic Policy を FAILED にしたとき。AWS が例か SNS.4 の規則を改めたとき。AWS Provider の major 更新時（ADR-0010 決定12） |
+| Budgets の Allow に、例の `ArnLike aws:SourceArn`（`arn:<partition>:budgets::<account>:*`）を置かず、`aws:SourceAccount` の固定値だけで限る。budget の名前の限定は、`ArnNotLike aws:SourceArn`（`…:budget/<publisher_name_prefix>*`）の Deny で持つ | ワイルドカードの ARN は `aws:SourceAccount` と同じ範囲（アカウントのすべての budget）しか限らない。SNS.4 は、ワイルドカードを含む条件の Allow を非公開とみなさない。文書は budget の名前を含む ARN の形を示さない。載る値は実際の AWS で確かめていない（上の「保証しないもの」） | ユースケースの制約ではなく、この module の判断。鍵の側の同じ判断は `modules/kms/README.md` が持つ | security は、例より強まる（接頭辞の外の budget を拒む）。availability は、Budgets が `aws:SourceArn` を載せないなら、Deny が正しい通知まで拒む（上の「保証しないもの」）。cost は変わらない | 例のとおり `ArnLike aws:SourceArn` を足す（SNS.4 が PASSED にならない）。Deny を置かない（接頭辞の外の budget からの通知を拒めない） | 実環境で、Budgets の通知が `aws:SourceArn` で拒まれたと分かったとき。AWS が例か SNS.4 の規則を改めたとき。AWS Provider の major 更新時（ADR-0010 決定12） |
+| EventBridge の Allow に、例に無い `aws:SourceAccount` の固定値の条件を置き、rule の名前の限定を `ArnNotLike aws:SourceArn`（`…:rule/<publisher_name_prefix>*`）の Deny で持つ | 例の条件の無い Allow は、サービス principal の要求元を限らない。Security Hub SNS.4 の規則（AWS Config `sns-topic-no-public-access`）は、条件の無いサービス principal の Allow を公開とみなしうる。rule の名前で限ると、接頭辞の外の rule からの通知を拒める。載る値は実際の AWS で確かめていない（上の「保証しないもの」） | ユースケースの制約ではなく、この module の判断 | security は、要求元を自分のアカウントの、接頭辞の内の rule に限る側へ強まる。availability は、EventBridge の送信が `aws:SourceAccount` か `aws:SourceArn` を載せないなら拒まれる（上の「保証しないもの」）。cost は変わらない | 例のとおり条件の無い Allow にする。Deny を置かない（接頭辞の外の rule からの通知を拒めない） | 実環境で、EventBridge の送信が `aws:SourceAccount` か `aws:SourceArn` で拒まれたと分かったとき。AWS が例を改めたとき。AWS Provider の major 更新時（ADR-0010 決定12） |

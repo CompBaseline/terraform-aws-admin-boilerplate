@@ -1,7 +1,7 @@
-# ツールチェーンの pin（ADR-0501 決定19）。**ここが持つのは版の宣言だけ**である。
-# 版を並べ直した設定を他に置かない（ADR-0503 決定2）。
+# ツールチェーンの pin（ADR-0019 決定19）。**ここが持つのは版の宣言だけ**である。
+# 版を並べ直した設定を他に置かない（ADR-0021 決定2）。
 #
-# 実行経路ごとの分担は ADR-0503 決定1、コンテナ内の Go / npm / PyPI の分担は docker/tools/README.md。
+# 実行経路ごとの分担は ADR-0021 決定1、コンテナ内の Go / npm / PyPI の分担は docker/tools/README.md。
 #
 # **宣言を読む実装は scripts/lib/misetoml だけである**（理由は同パッケージの doc）。写しを持つ側は
 # 読み手ではなく、`make versions-apply` がここから書き `make versions-check` が守る —— 写し先の
@@ -10,12 +10,12 @@
 # backend（`aqua:` / `npm:` 等）は、短い名前で一意に解決できないものだけ明示する。レジストリ上で
 # 複数 backend を持つツールは、既定 backend が差し替わると取得元が黙って変わる。
 #
-# **未使用の道具を pin だけ置かない**（ADR-0501 決定33）。ここに在るものは、`.makefiles/` か
+# **未使用の道具を pin だけ置かない**（ADR-0019 決定33）。ここに在るものは、`.makefiles/` か
 # `.github/workflows/` か `docker/tools/Dockerfile` が呼ぶ。例外は決定33 の但し書きの、エージェントが作業の中で
 # 直接呼ぶ道具で、build・test・CI と必須の検査の経路へは入れない。
 #
 # min_version は mise にとっては下限だが、このリポジトリでは CI とイメージのビルドが入れる mise 本体の版の宣言
-# として読む（ADR-0503 決定2）。x.y.z で書く。写しは `make pin-mise-resolve` が docker/tools/Dockerfile と
+# として読む（ADR-0021 決定2）。x.y.z で書く。写しは `make pin-mise-resolve` が docker/tools/Dockerfile と
 # .github/actions/setup-mise/action.yaml へ書き、`make pin-mise-check` が守る。
 min_version = "2026.12.6"
 
@@ -25,7 +25,7 @@ min_version = "2026.12.6"
 # 言語ランタイム
 # ==============================================================================
 
-# 運用機構の実装言語（ADR-0702 決定6）。
+# 運用機構の実装言語（ADR-0031 決定6）。
 go = "1.27.5"
 
 # npm エコシステムの道具のためのランタイム。
@@ -39,28 +39,28 @@ python = "3.14.10"
 # 実行エンジンと、ローカルの git hook
 # ==============================================================================
 
-# 実行エンジン（ADR-0502 決定1）。OpenTofu を採らない理由は同 ADR 決定3。
+# 実行エンジン（ADR-0020 決定1）。OpenTofu を採らない理由は同 ADR 決定3。
 # module が宣言する required_version は、使用する機能から導かれる下限であって
 # この pin と同じ値ではない（同 決定2）。
 "aqua:hashicorp/terraform" = "1.17.3"
 
-# Static Analysis の権威（ADR-0501 決定4）。`terraform validate` の代替ではなく補完（同 決定5）。
+# Static Analysis の権威（ADR-0019 決定4）。`terraform validate` の代替ではなく補完（同 決定5）。
 "aqua:terraform-linters/tflint" = "0.66.0"
 
 # TFLint の AWS ruleset。取り方と置き場の渡し方は .tflint.hcl が持つ。
 "github:terraform-linters/tflint-ruleset-aws" = "0.50.0"
 
-# Security の道具の1つ（ADR-0501 決定4・決定6）。Terraform の IaC 走査と、Secret Scan の検出器（ADR-0302 決定2）を兼ねる。
+# Security の道具の1つ（ADR-0019 決定4・決定6）。Terraform の IaC 走査と、Secret Scan の検出器（ADR-0016 決定2）を兼ねる。
 "aqua:aquasecurity/trivy" = "0.77.0"
 
-# Secret Scan の検出器（ADR-0302 決定2）。
+# Secret Scan の検出器（ADR-0016 決定2）。
 "aqua:gitleaks/gitleaks" = "8.30.1"
 
-# Secret Scan の検出器（ADR-0302 決定2）。AGPL-3.0 の利用の前提は ADR-0302「影響」が持つ。
+# Secret Scan の検出器（ADR-0016 決定2）。AGPL-3.0 の利用の前提は ADR-0016「影響」が持つ。
 "aqua:trufflesecurity/trufflehog" = "3.100.1"
 
-# bootstrap の段1 が state backend の実体を作る道具（ADR-0602 決定4）。**ホストで実行する理由は
-# ADR-0504 が持つ。**
+# bootstrap の段1 が state backend の実体を作る道具（ADR-0025 決定4）。**ホストで実行する理由は
+# ADR-0022 が持つ。**
 # 配布物は GitHub ではなく awscli.amazonaws.com から来る（aqua の定義が `type: http`）。
 "aqua:aws/aws-cli" = "2.36.40"
 
@@ -81,17 +81,17 @@ shellcheck = "0.12.0"
 # ツールランナーの Dockerfile を検査する。
 hadolint = "2.17.0"
 
-# 役割は ADR-0501 決定4・5・8。mise のレジストリは aqua と asdf の2つの backend を持つ。
+# 役割は ADR-0019 決定4・5・8。mise のレジストリは aqua と asdf の2つの backend を持つ。
 "aqua:open-policy-agent/conftest" = "0.71.1"
 
 # Policy Test の Rego のテストを走らせる（.makefiles/terraform/policy.mk）。版は tf-policy opa-parity が Conftest の内蔵の OPA と突き合わせる。
 "aqua:open-policy-agent/opa" = "1.21.1"
 
-# 供給網の衛生の報告。action ではなく CLI を直接実行する理由は ADR-0501 決定6。
+# 供給網の衛生の報告。action ではなく CLI を直接実行する理由は ADR-0019 決定6。
 "aqua:ossf/scorecard" = "5.7.0"
 
 # エージェントの設定の走査（.github/workflows/agent-config-scan.yaml）。上流の action ではなく CLI を直接実行し、版をここと
-# workflow の規則の版（--rules-ref）に置く（ADR-0501 決定6）。
+# workflow の規則の版（--rules-ref）に置く（ADR-0019 決定6）。
 "github:trustabl/agent-reliability-analyzer" = "0.1.18"
 
 "aqua:crate-ci/typos" = "1.53.0"
@@ -104,26 +104,26 @@ golangci-lint = "2.16.0"
 # 運用機構（scripts/）の Go の依存の既知脆弱性を報告する。
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
 
-# ローカルの git hook。速いフィードバックのために置き、CI の代替としない（ADR-0501 決定26）。
+# ローカルの git hook。速いフィードバックのために置き、CI の代替としない（ADR-0019 決定26）。
 lefthook = "2.3.3"
 
-# エージェントがシェルの出力を縮めて読む補助（ADR-0501 決定33 の但し書き。使い方は AGENTS.md の使うコマンド）。
+# エージェントがシェルの出力を縮めて読む補助（ADR-0019 決定33 の但し書き。使い方は AGENTS.md の使うコマンド）。
 "aqua:rtk-ai/rtk" = "1.3.0"
 
-# --- npm エコシステム（ADR-0503 決定14） ---
+# --- npm エコシステム（ADR-0021 決定14） ---
 
 # 版を変えたら make pin-pnpm-resolve で Dockerfile の写しと照合値を書き直す。
 "aqua:pnpm/pnpm" = "12.30.1"
 
 # 版を変えたら make versions-apply と make node-tools-lock で package.json と lockfile へ写す。
 
-# Markdown の体裁（既製品を使う理由は ADR-0501 決定3）。
+# Markdown の体裁（既製品を使う理由は ADR-0019 決定3）。
 "npm:markdownlint-cli2" = "0.25.0"
 
 # commit message の検査。規約の正本は commitlint.config.js。
 "npm:@commitlint/cli" = "21.3.0"
 
-# --- PyPI エコシステム（ADR-0503 決定14） ---
+# --- PyPI エコシステム（ADR-0021 決定14） ---
 
 # lockfile の生成と、lockfile からの同期（.makefiles/python/tools.mk）。
 "aqua:astral-sh/uv" = "0.14.0"
@@ -134,12 +134,12 @@ lefthook = "2.3.3"
 "pypi:graphifyy" = "0.9.132"
 
 # sample:begin
-# 公開する構成図を描く道具（ADR-0704）。要求と lockfile は python/terravision.in と python/pylock.terravision.toml。
+# 公開する構成図を描く道具（ADR-0033）。要求と lockfile は python/terravision.in と python/pylock.terravision.toml。
 "pypi:terravision" = "0.56.4"
 # sample:end
 
 [settings]
-# `npm:` と `pypi:` の道具は版の宣言だけを [tools] に置き、mise には入れさせない（ADR-0503 決定1）。
+# `npm:` と `pypi:` の道具は版の宣言だけを [tools] に置き、mise には入れさせない（ADR-0021 決定1）。
 # mise の npm・pypi backend はリポジトリの lockfile を読まずに推移的な依存を解決し直すので、入れるのは
 # docker/tools/node と python/ の lockfile である（決定17）。
 # sample:replace-begin
@@ -147,5 +147,5 @@ disable_tools = ["npm:@commitlint/cli", "npm:markdownlint-cli2", "pypi:graphifyy
 # sample:replace-with
 # = disable_tools = ["npm:@commitlint/cli", "npm:markdownlint-cli2", "pypi:graphifyy"]
 # sample:replace-end
-# CI のランナーと、手元とイメージのビルドの platform（ADR-0503 決定2）。
+# CI のランナーと、手元とイメージのビルドの platform（ADR-0021 決定2）。
 lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64"]

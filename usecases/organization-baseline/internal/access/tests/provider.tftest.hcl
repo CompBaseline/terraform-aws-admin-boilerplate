@@ -57,7 +57,7 @@ variables {
   # sample:replace-end
 }
 
-# permission set だけを、所有の tag を既定の tag に持つ provider の別名で作る（organization-baseline/ADR-0204 決定1）。
+# permission set だけを、所有の tag を既定の tag に持つ provider の別名で作る（organization-baseline/ADR-0007 決定1）。
 run "permission_sets_use_owner_provider" {
   command = apply
 

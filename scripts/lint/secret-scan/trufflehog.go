@@ -17,7 +17,7 @@ import (
 )
 
 // 抑止は path の正規表現で置きます（trufflehog は fingerprint の抑止を持たない）。各エントリの理由はファイルが
-// 持ちます。履歴にだけ残る検出の抑止は全履歴の走査にだけ足します（ADR-0302 決定9）。抑止のファイルを足すときは、
+// 持ちます。履歴にだけ残る検出の抑止は全履歴の走査にだけ足します（ADR-0016 決定9）。抑止のファイルを足すときは、
 // scripts/lint/secret-suppression-lint の対象にも足します。
 const (
 	trufflehogExclude        = ".trufflehog-exclude-paths.txt"
@@ -98,7 +98,7 @@ func parseTrufflehogFlags(name string, args []string, ranged bool, log io.Writer
 // runTrufflehogGit は、trufflehog-range・trufflehog-line・trufflehog-history を走らせます。canary が通れば、抑止の
 // 写しを固定名のファイルへ置いて、root で本走査を起動します。本走査の stdout は要求された形のまま stdout へ書きます。
 // 範囲の走査は範囲と作業ツリーの抑止だけを、線と全履歴の走査は履歴にだけ残る検出の抑止も足した和集合を使います
-// （ADR-0302 決定9）。
+// （ADR-0016 決定9）。
 func runTrufflehogGit(args []string, mode scanMode, stdout, log io.Writer, r runner) error {
 	work := trufflehogWork[mode]
 	from, format, err := parseTrufflehogFlags("secret-scan "+work, args, mode == modeRange, log)

@@ -9,7 +9,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 )
 
-// lexDecls は、構文の木を組み立てずに、字句の並びから突き合わせに使う宣言を拾います（ADR-0702 決定15 の別の経路）。
+// lexDecls は、構文の木を組み立てずに、字句の並びから突き合わせに使う宣言を拾います（ADR-0031 決定15 の別の経路）。
 // 行の頭の識別子にラベルが続き `{` で終わるものを block の頭とし、括弧の入れ子で block の階層を追います。拾うのは、
 // トップレベルの kinds の resource・data、terraform の中の backend と required_providers、required_providers の中の
 // 要求（行の頭の `<名前> =`）。コメント・文字列・ヒアドキュメントは字句が別の種類の token にするので、中の宣言に似た

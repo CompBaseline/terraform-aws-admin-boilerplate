@@ -55,7 +55,7 @@ run "fixed_publishers" {
 
   assert {
     condition     = local.publishers == toset(["budgets", "cloudwatch", "costalerts", "events"])
-    error_message = "送り手が budgets・cloudwatch・costalerts・events の4つになっていません（ops-notification/ADR-0101）。"
+    error_message = "送り手が budgets・cloudwatch・costalerts・events の4つになっていません（ops-notification/ADR-0002）。"
   }
 
   assert {

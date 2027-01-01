@@ -14,7 +14,7 @@ prefix_rule(
 prefix_rule(
     pattern = ["aws"],
     decision = "forbidden",
-    justification = "AWS の API を呼ばない。確かめは mock・plan・CI で行う（ADR-0501 決定30）",
+    justification = "AWS の API を呼ばない。確かめは mock・plan・CI で行う（ADR-0019 決定30）",
 )
 prefix_rule(
     pattern = [["sudo", "brew", "npm", "pnpm", "pip", "pip3", "uv", "go"], ["install", "add", "i"]],

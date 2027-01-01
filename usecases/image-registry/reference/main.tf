@@ -6,14 +6,14 @@ data "aws_caller_identity" "current" {}
 
 data "aws_partition" "current" {}
 
-# 渡す ARN は、deployment-identity の公開の名前の規則に合わせる（ADR-0102 決定16）。
+# 渡す ARN は、deployment-identity の公開の名前の規則に合わせる（ADR-0003 決定16）。
 locals {
   account_arn = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}"
 }
 
 module "image_registry" {
   source = "../"
-  # shared_key の渡し方は image-registry/ADR-0201 決定4。
+  # shared_key の渡し方は image-registry/ADR-0004 決定4。
   providers = {
     aws                    = aws
     aws.shared_key         = aws

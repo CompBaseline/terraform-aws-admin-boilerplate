@@ -50,7 +50,7 @@ const (
 // .claude/skills/scaffold-test/SKILL.md の規則2）。
 var coveringTest = regexp.MustCompile(`Test[A-Z_]`)
 
-// 番兵（ADR-0702 決定13）。検査対象0件を成功として終えない。
+// 番兵（ADR-0031 決定13）。検査対象0件を成功として終えない。
 var errNoSubject = xerrors.New("検査対象の関数・メソッドが1件も見つかりません")
 
 // errMismatch は、関数・メソッドと TestXxx の対応の不整合です。

@@ -13,7 +13,7 @@ import (
 // errWeakened は、base の宣言が必須とする検査を、外してよい印の無いまま Pull Request が必須でなくすることを表す。
 var errWeakened = xerrors.New("外してよい印の無い検査が、必須でなくなっています")
 
-// runCompare は、base と merge の結果の木の検査の宣言だけを比べる。検査の run は読まない（ADR-0603 決定18 の例外）。rest は flag でない
+// runCompare は、base と merge の結果の木の検査の宣言だけを比べる。検査の run は読まない（ADR-0026 決定18 の例外）。rest は flag でない
 // 引数の数。
 func runCompare(o options, rest int, g gitReader, out io.Writer) error {
 	if o.merge == "" || o.declRev != "" || o.base != "" || o.baseRef != "" || o.event != "" || o.ref != "" || o.output != "" || o.pr != "" || rest != 0 {

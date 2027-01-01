@@ -3,7 +3,7 @@
 #
 # Policy for this file:
 #   - No audit is disabled, except one that fundamentally conflicts with another
-#     required check so no line can satisfy both (ADR-0501 決定13). Such an entry
+#     required check so no line can satisfy both (ADR-0019 決定13). Such an entry
 #     states the conflict and its withdrawal condition. Every other entry is either
 #     a documented false positive or an explicitly accepted baseline for a
 #     pre-existing finding.
@@ -15,14 +15,14 @@
 #     on high severity only).
 
 rules:
-  # ローカルアクションの参照に `$/...` 記法を使えという規則。規則ごと無効にする（ADR-0501 決定13 の但し書き）。
+  # ローカルアクションの参照に `$/...` 記法を使えという規則。規則ごと無効にする（ADR-0019 決定13 の但し書き）。
   # actionlint が `$/` を「ref が無い不正な形式」として落とすため、2つの必須検査が同じ行について
   # 反対のことを言い、どの行も両方を満たせない。`./` は runner が受け付ける記法で、動作に差は無い。
   # 撤回条件: actionlint が `$/` 記法へ対応したとき（rhysd/actionlint#711）。
   self-repository:
     disable: true
 
-  # 資格情報を作業ツリーに残す checkout。ADR-0103 決定11 が、検出に依存せず terraform を走らせる job に
+  # 資格情報を作業ツリーに残す checkout。ADR-0004 決定11 が、検出に依存せず terraform を走らせる job に
   # 禁じている。既定の severity はゲートの閾値（high）に届かないので、上げてゲートにする。
   artipacked:
     remap:

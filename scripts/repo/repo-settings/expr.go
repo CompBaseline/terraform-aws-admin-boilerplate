@@ -13,7 +13,7 @@ import (
 
 // Actions の式（docs.github.com の Expressions）を字句と構文として読み、ブランチの名前か ref を値に持つ値を、
 // 式の中で作った文字列と比べる項を探す。文法は Expressions の演算子・関数・リテラルで閉じており、読めないものは
-// errExpression で落とす（ADR-0702 決定14）。
+// errExpression で落とす（ADR-0031 決定14）。
 
 type tokenKind int
 
@@ -632,7 +632,7 @@ var (
 	exprOpenWrap = "${{"
 )
 
-// literalCounts は、[walkExpr] と同じ [exprCounts] を、構文木を経ずに字面から数えます（ADR-0702 決定15）。
+// literalCounts は、[walkExpr] と同じ [exprCounts] を、構文木を経ずに字面から数えます（ADR-0031 決定15）。
 // 守るのは字句解析と木の走査が節を落とさないことで、ref を見分ける規則そのものの誤りは守らない。
 func literalCounts(src string) exprCounts {
 	s := literalRe.ReplaceAllString(src, "''")

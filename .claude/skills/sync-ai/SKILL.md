@@ -54,7 +54,7 @@ Do not infer the direction from file modification times. If both sides have chan
 
 Read the whole source unit — `SKILL.md`, `agents/openai.yaml`, `references/`, `prompts/`, `scripts/`.
 If the receiving side exists, read it too.
-Do not read the Japanese translations (`SKILL.ja.md` and other `*.ja.md`; ADR-0701 decision 7) — <!-- doc-pair:line -->
+Do not read the Japanese translations (`SKILL.ja.md` and other `*.ja.md`; ADR-0030 decision 7) — <!-- doc-pair:line -->
 what is ported is the canonical, and the receiving side produces its translation from its own canonical. <!-- doc-pair:line -->
 
 **You may bundle units.** Each handoff to Codex costs money. Put units with the same direction in one contract,

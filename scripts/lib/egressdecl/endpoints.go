@@ -23,7 +23,7 @@ var (
 	ErrNoTerraform     = xerrors.New("Terraform の設定ファイル（*.tf）が無いディレクトリがあります")
 	errTerraformSyntax = xerrors.New("Terraform の設定を解釈できません")
 	errModuleSource    = xerrors.New("module の source が相対パスのリテラルではありません")
-	// ErrNoTypes は root から型を 1 件も集められなかったエラー（ADR-0702 決定13）。
+	// ErrNoTypes は root から型を 1 件も集められなかったエラー（ADR-0031 決定13）。
 	ErrNoTypes = xerrors.New("root から resource / data source の型が 1 件も見つかりません")
 	// ErrTypeUnmapped は root の型に当たる type が宣言に無いエラー。
 	ErrTypeUnmapped = xerrors.New("SSOT の type に当たらない resource / data source の型があります")
@@ -40,7 +40,7 @@ var (
 	errBlockCount   = xerrors.New("Terraform のブロックの件数が字面と解析で一致しません")
 	// ErrNoReferenceRoots は usecase の reference の root が 1 件も無いエラー。
 	ErrNoReferenceRoots = xerrors.New("usecases/*/reference の root が 1 件もありません")
-	// errReferenceMissing は reference の root を持たない usecase のエラー（ADR-0401 決定9）。持たない usecase は、
+	// errReferenceMissing は reference の root を持たない usecase のエラー（ADR-0017 決定9）。持たない usecase は、
 	// region の解決の事前の検査から黙って外れる。
 	errReferenceMissing = xerrors.New("reference の root を持たない usecase があります")
 )
@@ -170,7 +170,7 @@ func ReferenceDirs(repo string) ([]string, error) {
 }
 
 // CheckReferenceRegions は usecase の reference の root を辿り、どのブロックの region も読めることを確かめる。宛先は
-// 求めない（ADR-0702 決定20）。
+// 求めない（ADR-0031 決定20）。
 func CheckReferenceRegions(repo string) error {
 	dirs, err := filepath.Glob(filepath.Join(repo, "usecases", "*", "reference"))
 	if err != nil {
@@ -224,7 +224,7 @@ func Covers(allowed []string, h string) bool {
 }
 
 // collectTypes は root から相対パスの module を辿り、使われる resource / data source の型とそれを置く region、
-// 読んだディレクトリを整列して返す。読み取りは repo の中に閉じる。型が 1 件も無い root は拒む（ADR-0702 決定13）。
+// 読んだディレクトリを整列して返す。読み取りは repo の中に閉じる。型が 1 件も無い root は拒む（ADR-0031 決定13）。
 func collectTypes(repo, root string) (typeRegions, []string, error) {
 	r, err := os.OpenRoot(repo)
 	if err != nil {

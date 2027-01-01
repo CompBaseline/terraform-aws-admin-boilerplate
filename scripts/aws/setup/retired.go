@@ -13,7 +13,7 @@ import (
 )
 
 // defaultRegionsOutputs は、既定で有効なリージョンの集合を持つ module の outputs.tf（-usecase からの相対パス。
-// repository-wide/ADR-0209 決定2）。
+// repository-wide/ADR-0013 決定2）。
 const defaultRegionsOutputs = "../../modules/default-regions/" + moduleOutputsFile
 
 // hubNotEnabled は、Security Hub が有効でないリージョンで describe-hub が返す error code（AWS CLI がそのまま出す名前を仮定する。
@@ -32,7 +32,7 @@ type retiredRegion struct {
 func (r retiredRegion) clean() bool { return len(r.detectors) == 0 && !r.hub }
 
 // retiredRegions は、既定で有効なリージョン（modules/default-regions の by_partition の aws）から、使うリージョン
-// （-region と us-east-1。repository-wide/ADR-0209 決定8）を除いた集合を、整列して返す。
+// （-region と us-east-1。repository-wide/ADR-0013 決定8）を除いた集合を、整列して返す。
 func retiredRegions(o options) ([]string, error) {
 	outputs, err := parseFile(o.readFile, path.Join(o.usecase, defaultRegionsOutputs))
 	if err != nil {
@@ -198,7 +198,7 @@ func readAllRetired(c *client, regions []string) ([]retiredRegion, error) {
 }
 
 // checkRetiredRegions は、security のアカウントで、使うリージョンの外の各リージョンに GuardDuty の detector と Security Hub が
-// 無いことを、読み取りだけで確かめる。在れば、そのリージョンを ❌ で出す（#1024。repository-wide/ADR-0209 決定1）。
+// 無いことを、読み取りだけで確かめる。在れば、そのリージョンを ❌ で出す（#1024。repository-wide/ADR-0013 決定1）。
 func checkRetiredRegions(o options, c *client, w io.Writer) error {
 	regions, err := retiredRegions(o)
 	if err != nil {
@@ -248,7 +248,7 @@ func stopDetector(c *client, r *report, region, id string) {
 // disableRetiredRegions は、security のアカウントで、使うリージョンの外の各リージョンの GuardDuty の detector と Security Hub を、
 // project の名前の打ち込みを受けてから止める。すでにすべて止まっていれば、打ち込みも書き込みもせずに通す。detector は、消す
 // 直前に finding の数を読み直し、1件でも在れば消さずに ❌ で出す（消すと finding は戻せない。GuardDuty User Guide）。書き込みの
-// 後に止めたリージョンを読み直し、止まっていないリージョンを ❌ で出す（repository-wide/ADR-0702 決定27）。
+// 後に止めたリージョンを読み直し、止まっていないリージョンを ❌ で出す（repository-wide/ADR-0031 決定27）。
 func disableRetiredRegions(o options, c *client, t *terminal) error {
 	regions, err := retiredRegions(o)
 	if err != nil {

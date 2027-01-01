@@ -24,7 +24,7 @@ type target struct {
 }
 
 // scan は走査の範囲です。allowMissing が true のときだけ、無い root を飛ばします。既定は、宣言した root が
-// 1つでも無ければ落とします —— 黙って範囲が縮むと、対象が減ったことと合格が区別できない（ADR-0702 決定13）。
+// 1つでも無ければ落とします —— 黙って範囲が縮むと、対象が減ったことと合格が区別できない（ADR-0031 決定13）。
 // 飛ばすのは、root の一部だけを持つ fixture で検査を走らせる canary のためです。
 type scan struct {
 	base         string

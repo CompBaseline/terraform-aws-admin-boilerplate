@@ -1,4 +1,4 @@
-# security-tooling の Log Group と、CloudTrail が引き受ける role の不変条件（security-tooling/ADR-0101 決定5）。
+# security-tooling の Log Group と、CloudTrail が引き受ける role の不変条件（security-tooling/ADR-0002 決定5）。
 package plan.security_tooling
 
 import data.plan.lib

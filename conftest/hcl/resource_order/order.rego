@@ -1,7 +1,7 @@
 # resource の作成の順序の検査。宣言した module の resource が、depends_on に宣言した resource を持つこと。
 #
 # 入力は scripts/terraform/hcl-input が走査の root の下から作る JSON。make が別の経路で数えた
-# 構成ファイルの一覧（data.resource_order_files）と、入力が読んだファイルを突き合わせる（ADR-0702 決定15）。
+# 構成ファイルの一覧（data.resource_order_files）と、入力が読んだファイルを突き合わせる（ADR-0031 決定15）。
 package resource_order
 
 import data.lib.hcl_input as hcl
@@ -14,7 +14,7 @@ default listed := set()
 
 listed := {p | some p in data.resource_order_files} if is_array(data.resource_order_files)
 
-# JSON の構成は検査が解釈しないので、数えたうえで落とす（ADR-0501 決定5、ADR-0103 決定11）。
+# JSON の構成は検査が解釈しないので、数えたうえで落とす（ADR-0019 決定5、ADR-0004 決定11）。
 is_tf_json(path) if endswith(path, ".tf.json")
 
 doc := input if hcl.input_ok

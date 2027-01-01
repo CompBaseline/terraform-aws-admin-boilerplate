@@ -1,5 +1,5 @@
-# GuardDuty の finding の通知（security-tooling/ADR-0103）。rule・dead-letter queue・その鍵と alias・alarm の名前と接頭辞は、
-# organization-baseline の SCP deny-detection-stop が守る名前である（security-tooling/ADR-0201 決定1）。
+# GuardDuty の finding の通知（security-tooling/ADR-0004）。rule・dead-letter queue・その鍵と alias・alarm の名前と接頭辞は、
+# organization-baseline の SCP deny-detection-stop が守る名前である（security-tooling/ADR-0006 決定1）。
 locals {
   finding_notification_name = "${var.project}-security-sec-guardduty"
   finding_dlq_name          = "${local.finding_notification_name}-dlq"
@@ -7,7 +7,7 @@ locals {
 
 data "aws_region" "current" {}
 
-# dead-letter queue の鍵。EventBridge の文は、アカウントで限る文と、rule と queue の ARN で限る文の2つを持つ（security-tooling/ADR-0103 決定4）。
+# dead-letter queue の鍵。EventBridge の文は、アカウントで限る文と、rule と queue の ARN で限る文の2つを持つ（security-tooling/ADR-0004 決定4）。
 module "finding_dlq_key" {
   source = "../../modules/kms"
 

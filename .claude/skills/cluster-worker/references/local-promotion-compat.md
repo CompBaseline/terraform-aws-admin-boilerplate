@@ -1,7 +1,7 @@
 # Changes that touch the promotion admission (worker)
 
-The rules for the promotion admission (ADR-0603 decisions 40-52), the admission compatibility check (decision 50), and
-the two-stage order (decision 52) are owned by ADR-0603. What is written here is what a worker opening a PR checks in
+The rules for the promotion admission (ADR-0026 decisions 40-52), the admission compatibility check (decision 50), and
+the two-stage order (decision 52) are owned by ADR-0026. What is written here is what a worker opening a PR checks in
 advance.
 
 ## 1. Why care is needed

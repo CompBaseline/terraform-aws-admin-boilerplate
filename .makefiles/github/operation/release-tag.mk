@@ -3,7 +3,7 @@
 # 本当にリリースするしかないため、手順と中止条件をシェルに置かない。
 # git / gh はホストの認証情報を使うのでツールランナーは経由しない。
 # タグの前に、基点の先頭の commit を固定し、scheduled-verify を基点で、drift を既定のブランチで起動して待ち（所要は docs/setup/release.md の 3）、
-# 管理側の usecase ごとの必須の検査の記録が達成でなければタグを打たない（ADR-0601 決定25。手順は docs/setup/release.md）。
+# 管理側の usecase ごとの必須の検査の記録が達成でなければタグを打たない（ADR-0024 決定25。手順は docs/setup/release.md）。
 # タグと Release の後に、同じ commit から NEXT の種別で上げた次の release の線を切り、既定のブランチにする（NEXT=none は切らない）。
 # 線は GitHub の refs API で新しく作る（既に在る ref は更新しない）。
 # 最新のタグの Release か記録が欠けていれば、次のタグを打たない。揃えられないときだけ、tag-version に ABANDON=<その版> を足して進む。

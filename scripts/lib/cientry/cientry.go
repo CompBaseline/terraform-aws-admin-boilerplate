@@ -51,7 +51,7 @@ const (
 
 var events = []string{EventPullRequest, EventPush, EventWorkflowDispatch, EventSchedule}
 
-// Root は入口が触れる root の種類です（ADR-0604 決定5）。
+// Root は入口が触れる root の種類です（ADR-0027 決定5）。
 type Root string
 
 // root の種類。
@@ -60,7 +60,7 @@ const (
 	RootWorkload Root = "workload"
 )
 
-// Dir は、env の root のディレクトリを、リポジトリの直下からの相対パスで返します（ADR-0604 決定5）。
+// Dir は、env の root のディレクトリを、リポジトリの直下からの相対パスで返します（ADR-0027 決定5）。
 func (r Root) Dir(env string) string {
 	if r == RootIdentity {
 		return path.Join("env", env, "identity")
@@ -87,7 +87,7 @@ const (
 	// DeniedAlways は、role を作る identity root の段によらず確かめる。
 	DeniedAlways DenyStage = iota
 	// DeniedAfterStage2 は、identity root が段2（`ops_ledger_key_lookup = true`）に入ってから拒否を確かめる
-	// （deployment-identity/ADR-0201 決定24）。
+	// （deployment-identity/ADR-0005 決定24）。
 	DeniedAfterStage2
 )
 
@@ -103,7 +103,7 @@ type Kind struct {
 	// 持つ種別だけが立てられる。
 	Daily bool
 	// IdentityRole と WorkloadRole は、identity root と workload root の入口が取る role
-	// （ADR-0604 決定3・4・8）。EnvRole を持つ種別では空。
+	// （ADR-0027 決定3・4・8）。EnvRole を持つ種別では空。
 	IdentityRole string
 	WorkloadRole string
 	// EnvRole は、root を持たず env を対象とする種別の入口が取る role。root の種類の role を持つ種別では空。
@@ -248,7 +248,7 @@ func (r registry) splitEnvironment(name string) (string, string, bool) {
 	return "", "", false
 }
 
-// callPrefix は入口の呼び出しの行の字面。読めた入口の件数と突き合わせる（ADR-0702 決定15）。
+// callPrefix は入口の呼び出しの行の字面。読めた入口の件数と突き合わせる（ADR-0031 決定15）。
 const callPrefix = "\t@$(call CI_"
 
 // nonEntries は ci- で始まるが入口ではないターゲット。root を持たない。名前は種別の入口の接頭辞
@@ -270,12 +270,12 @@ var std = func() registry {
 			IdentityRole: "unlock-identity", WorkloadRole: "unlock"},
 		Kind{Name: Hold, Terraform: true, Lock: LockKeep, Events: []string{EventWorkflowDispatch},
 			IdentityRole: applyIdentityRole, WorkloadRole: "apply"},
-		// state の取り込み直し（ADR-0602 決定13）。入口は対象の型を持つ root にだけ置く。
+		// state の取り込み直し（ADR-0025 決定13）。入口は対象の型を持つ root にだけ置く。
 		Kind{Name: Reimport, Terraform: true, Lock: LockRelease, Events: []string{EventWorkflowDispatch},
 			IdentityRole: applyIdentityRole, WorkloadRole: "apply"},
 		Kind{Name: Drift, Terraform: true, Lock: LockSkip, Events: []string{EventSchedule, EventWorkflowDispatch}, Daily: true,
 			IdentityRole: "plan", WorkloadRole: "plan"},
-		// 資格情報は ops-migrate が引き受ける（ADR-0606 決定12・17、deployment-identity/ADR-0201 決定24）。
+		// 資格情報は ops-migrate が引き受ける（ADR-0029 決定12・17、deployment-identity/ADR-0005 決定24）。
 		Kind{Name: OpsPlan, Terraform: false, Lock: LockSkip, Events: []string{EventWorkflowDispatch},
 			EnvRole: "ops-plan", AssumeDeniedFrom: DeniedAlways},
 		Kind{Name: OpsApply, Terraform: false, Lock: LockSkip, Events: []string{EventWorkflowDispatch},
@@ -511,7 +511,7 @@ func (r registry) opsRoles() []string {
 	return r.rolesFor(func(k Kind) bool { return slices.Contains(opsKinds, k.Name) })
 }
 
-// OpsMergeApproved は、env が ops-migrate でデプロイブランチの merge を承認とする env かを返します（ADR-0606 決定12）。
+// OpsMergeApproved は、env が ops-migrate でデプロイブランチの merge を承認とする env かを返します（ADR-0029 決定12）。
 // その env の apply は environment の承認を読まず、承認の environment（`<env>-ops-approve`）を持たない。集合はここだけが
 // 持ち、environment の承認者の有無から導かない。
 func OpsMergeApproved(env string) bool {

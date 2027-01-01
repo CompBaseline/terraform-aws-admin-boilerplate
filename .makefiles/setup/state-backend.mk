@@ -1,7 +1,7 @@
 ## state-backend の旧の出力の鍵の退役（docs/setup/organization-baseline.md の 3.12 の「旧の出力の鍵を退役する」）の、人が実行する入口
-## （.makefiles/README.md の `setup/`、ADR-0702 決定26・27）。6つの env のアカウントを1回で回し、組の確かめと、env ごとの
+## （.makefiles/README.md の `setup/`、ADR-0031 決定26・27）。6つの env のアカウントを1回で回し、組の確かめと、env ごとの
 ## region（identity root の provider）と profile での繰り返しは setup の入口が持つ。端末からの入力を読むので、ホストで起動する
-## （ADR-0504 決定1・3）。
+## （ADR-0022 決定1・3）。
 
 SETUP_STATE_BACKEND_USECASE = usecases/state-backend
 
@@ -10,7 +10,7 @@ setup-state-backend-output-key-retire: export SETUP_READ_PROFILES = $(call liter
 setup-state-backend-output-key-retire: export SETUP_EVIDENCE = $(call literal_value,EVIDENCE)
 
 # $(1)=入口 $(2)=入口に足す引数
-# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define SETUP_STATE_BACKEND_RUN
 @set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); env $$unset_env AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -usecase "$(SETUP_STATE_BACKEND_USECASE)" -profiles "$$SETUP_PROFILES" $(2)
 endef

@@ -1,4 +1,4 @@
-# 各 role の Action は ops-migrate が送る API から導く（deployment-identity/ADR-0201 決定24、repository-wide/ADR-0606
+# 各 role の Action は ops-migrate が送る API から導く（deployment-identity/ADR-0005 決定24、repository-wide/ADR-0029
 # 決定12・17）。
 locals {
   ops_ledger_account_id = local.object_lock_configurable ? data.aws_caller_identity.current.account_id : var.log_archive_account_id
@@ -7,9 +7,9 @@ locals {
   ops_records_arn       = "${coalesce(local.ops_ledger_bucket_arn, "-")}/${var.env}/*"
   ops_manifest_arn      = "${coalesce(local.ops_ledger_bucket_arn, "-")}/${var.env}/*/manifest.json"
   # aws:userid は assumed-role の session で `<role の ID>:<session の名前>` になり、session の名前は実行 ID
-  # （repository-wide/ADR-0606 決定12、deployment-identity/ADR-0201 決定24）。
+  # （repository-wide/ADR-0029 決定12、deployment-identity/ADR-0005 決定24）。
   ops_own_manifest_arn = "${coalesce(local.ops_ledger_bucket_arn, "-")}/${var.env}/$${aws:userid}/manifest.json"
-  # log-archive の role は Key Policy が名指すので、IAM の鍵の文を置かない（repository-wide/ADR-0301 決定12）。
+  # log-archive の role は Key Policy が名指すので、IAM の鍵の文を置かない（repository-wide/ADR-0015 決定12）。
   ops_ledger_key = !local.object_lock_configurable && var.ops_ledger_key_arn != null
 
   # 記録の Bucket は Bucket Key を使わないため、KMS の暗号化コンテキストには object の ARN が入る。
@@ -20,7 +20,7 @@ locals {
     }
   }
 
-  # 読み取り対象は Terraform 宣言の外にあり、名前を列挙できない。SNS Topic の条件キーは tag に限られる（ADR-0606 決定3、
+  # 読み取り対象は Terraform 宣言の外にあり、名前を列挙できない。SNS Topic の条件キーは tag に限られる（ADR-0029 決定3、
   # 例外表 OM1）。
   ops_read_statements = [
     { Sid = "ReadTargetKeys", Effect = "Allow", Action = "kms:DescribeKey", Resource = local.workload_key_arns, Condition = local.workload_key_conditions },
@@ -62,7 +62,7 @@ locals {
   }
 
   # この Deny のリージョン集合は、ops-migrate が manifest
-  # のリージョンを検査する集合と揃える（repository-wide/ADR-0209）。
+  # のリージョンを検査する集合と揃える（repository-wide/ADR-0013）。
   ops_regions = local.baseline_supported ? local.baseline_regions : [data.aws_region.current.region]
   ops_statements = { for k, allow in local.ops_allow_statements : k => concat(allow, [{
     Sid       = "DenyOpsOutsideRegions"
@@ -86,7 +86,7 @@ locals {
   # `s3:BypassGovernanceRetention` は与えない（決定17・27）。
   ops_ledger_name       = "${var.name_prefix}-ops-ledger"
   ops_ledger_access_log = "${local.ops_ledger_name}-access-log"
-  # 手元の経路の記録の Bucket と鍵（repository-wide/ADR-0606 決定16、ops-ledger/ADR-0001 決定3）。Log Group と配送先は CI の経路と共有する。
+  # 手元の経路の記録の Bucket と鍵（repository-wide/ADR-0029 決定16、ops-ledger/ADR-0001 決定3）。Log Group と配送先は CI の経路と共有する。
   ops_local_name         = "${var.name_prefix}-ops-local"
   ops_local_access_log   = "${local.ops_local_name}-access-log"
   ops_ledger_bucket_arns = [coalesce(local.ops_ledger_bucket_arn, "-"), "arn:${data.aws_partition.current.partition}:s3:::${local.project}-log-archive-ops-local-${data.aws_caller_identity.current.account_id}-${data.aws_region.current.region}-an"]

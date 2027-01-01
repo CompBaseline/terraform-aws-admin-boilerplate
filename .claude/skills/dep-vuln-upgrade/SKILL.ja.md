@@ -36,7 +36,7 @@ FATAL で落ちても、ログの下だけ読むと「所見なし」に見え�
 ## 変更してよい範囲
 
 - `scripts/go.mod` / `scripts/go.sum` —— 勧告が名指ししたモジュールだけ
-- `.github/go-cooldown-bypass.toml` —— 理由と失効期限を書けるときだけ（ADR-0702 決定18）
+- `.github/go-cooldown-bypass.toml` —— 理由と失効期限を書けるときだけ（ADR-0031 決定18）
 - `.trivyignore.yaml` —— **抑止は最後の手段である**。理由を書けないものは抑止せず、値を直す
 
 **解除されないもの**: `AGENTS.md` / `LICENSE` / Accepted ADR の本文、生成物（*トリップワイヤ* 4）。
@@ -118,7 +118,7 @@ make trivy-fs       # govulncheck が出した勧告なら make govulncheck
 - **修正版の無い脆弱性**は `trivy-fs` の `--ignore-unfixed` に隠れる。`make trivy-fs-release` が
   それを含めて見る —— リリース昇格のゲートである。
 - `.trivyignore.yaml` への追加は**新規の抑止**であり、`AGENTS.md` の停止点に当たる
-  （ADR-0501 決定13）。理由・影響・撤回条件を書けないなら抑止しない。
+  （ADR-0019 決定13）。理由・影響・撤回条件を書けないなら抑止しない。
 - このスキルは push しない。
 
 ## 確認の一覧

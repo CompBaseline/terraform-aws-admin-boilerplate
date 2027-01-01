@@ -155,6 +155,6 @@ run "key_policy_allows_logs_only_for_this_log_group" {
     condition = length(setintersection([for s in jsondecode(aws_kms_key_policy.this.policy).Statement : s.Action if s.Sid == "AccountKeyAdministration"][0], [
       "kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:ReEncrypt*", "kms:CreateGrant", "kms:*",
     ])) == 0
-    error_message = "管理の委任が暗号操作か grant を含んでいます（ADR-0301 決定12）。"
+    error_message = "管理の委任が暗号操作か grant を含んでいます（ADR-0015 決定12）。"
   }
 }

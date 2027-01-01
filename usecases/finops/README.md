@@ -4,7 +4,7 @@ A use case that gives one account a monthly budget (AWS Budgets) and cost anomal
 
 ## Problem solved
 
-It lets people notice cost increases caused by leftover resources or unexpected usage. The budget reports overruns and forecast overruns. Anomaly detection reports costs that deviate from the expected value. Neither is a mechanism that stops anything. Budgets reflects billing data with a delay of several hours to one day ([finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md)). Cost Anomaly Detection takes up to 24 hours to detect.
+It lets people notice cost increases caused by leftover resources or unexpected usage. The budget reports overruns and forecast overruns. Anomaly detection reports costs that deviate from the expected value. Neither is a mechanism that stops anything. Budgets reflects billing data with a delay of several hours to one day ([finops/ADR-0003](docs/adr/0003-notify-through-ops-notification.md)). Cost Anomaly Detection takes up to 24 hours to detect.
 
 ## Execution form and network boundary
 
@@ -15,7 +15,7 @@ It lets people notice cost increases caused by leftover resources or unexpected 
 
 | Input | Type | Meaning |
 | --- | --- | --- |
-| `project` | `string` (lowercase letters and digits, at most 75 characters) | The project token placed at the start of names. It keeps the longest budget name (`<project>-log-archive-monthly-cost`) within the Budgets limit of 100 characters. It does not contain a cloud-kind word (`cloud_words` of `modules/project-token`), not even as a part ([ADR-0210](../../docs/adr/0210-project-token-names-role-not-cloud.md)) |
+| `project` | `string` (lowercase letters and digits, at most 75 characters) | The project token placed at the start of names. It keeps the longest budget name (`<project>-log-archive-monthly-cost`) within the Budgets limit of 100 characters. It does not contain a cloud-kind word (`cloud_words` of `modules/project-token`), not even as a part ([ADR-0014](../../docs/adr/0014-project-token-names-role-not-cloud.md)) |
 | `env` | `admin` / `security` / `log-archive` / `dev` / `stg` / `prd` | The env token of the account it is placed in. The `admin` monitor splits costs by member account; the others split costs by AWS service ([finops/ADR-0001](docs/adr/0001-monitor-dimension-by-account.md)) |
 | `notification_topic_arn` | `string` (ARN of an SNS Topic. A FIFO Topic is not accepted) | The `topic_arn` of `ops-notification` in the same account. If the partition or account differs from the provider's, plan fails. Budgets cannot notify a Topic in another account |
 | `monthly_budget_usd` | `number` (greater than 0, at most 2 decimal places) | The monthly budget amount (USD) of this account. In the management account it is a budget for the cost of the whole organization |
@@ -31,7 +31,7 @@ Names are determined by the inputs. The budget is `<project>-<env>-monthly-cost`
 
 ## What it owns
 
-- One budget: cost, monthly, USD. It covers all costs of the account and has no filter. It notifies the Topic when actual spend exceeds 85% and 100%, and when the forecast exceeds 100% ([finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md))
+- One budget: cost, monthly, USD. It covers all costs of the account and has no filter. It notifies the Topic when actual spend exceeds 85% and 100%, and when the forecast exceeds 100% ([finops/ADR-0003](docs/adr/0003-notify-through-ops-notification.md))
 - One AWS managed monitor and one subscription pointing at it. The subscription notifies the Topic immediately (`IMMEDIATE`)
 - In the management account, while `service_cost_tag_active` is `true`: the activation of the key `<project>:service` as a cost allocation tag. It is one setting for the whole organization ([finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md) decision 5)
 
@@ -45,7 +45,7 @@ supported:
 
 unsupported:
 
-- Stopping with a budget (budget actions). The budget is used to detect leftovers ([finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) decision 3)
+- Stopping with a budget (budget actions). The budget is used to detect leftovers ([finops/ADR-0003](docs/adr/0003-notify-through-ops-notification.md) decision 3)
 - Email recipients, and daily or weekly anomaly summaries
 - Narrowing the budget with a filter (service, tag, account, etc.), and budgets per workload cut by tags
 - Stopping a resource from being created without the tag `<project>:service`. **No check stops an omission.** The cost of an untagged resource appears in Cost Explorer as having no value for the key, and a person notices it there
@@ -54,13 +54,13 @@ unsupported:
 - Choosing the set of budget and threshold notifications. The threshold percentages (85%, 100%, forecast 100%, and 40% for anomalies) are fixed
 - Notifying a Topic in another account
 - Immediate detection of abuse. The delay is large, so it is not a substitute for compromise detection (GuardDuty is the responsibility of `security-tooling`)
-- Holding in Terraform the AWS services monitor that exists in the management account as a bootstrap precondition, and its email subscription ([finops/ADR-0001](docs/adr/0001-monitor-dimension-by-account.md)). A person attaches the tag `<project>:bootstrap` to them (`make setup-bootstrap-check-account` checks this), and the CI apply role carries a Deny that refuses changing or deleting them. Evaluation against actual requests has not been checked (the guarantee scope of [deployment-identity/ADR-0201](../deployment-identity/docs/adr/0201-enumerated-permissions.md))
-- A configuration that places multiple envs in one account ([ADR-0604](../../docs/adr/0604-state-split-by-apply-role.md) decision 1)
+- Holding in Terraform the AWS services monitor that exists in the management account as a bootstrap precondition, and its email subscription ([finops/ADR-0001](docs/adr/0001-monitor-dimension-by-account.md)). A person attaches the tag `<project>:bootstrap` to them (`make setup-bootstrap-check-account` checks this), and the CI apply role carries a Deny that refuses changing or deleting them. Evaluation against actual requests has not been checked (the guarantee scope of [deployment-identity/ADR-0005](../deployment-identity/docs/adr/0005-enumerated-permissions.md))
+- A configuration that places multiple envs in one account ([ADR-0027](../../docs/adr/0027-state-split-by-apply-role.md) decision 1)
 
 ## Owners
 
 - This use case owns the budget, the monitor, the subscription, and the activation of the cost allocation tag
-- The service platform repository owns attaching the tag. It receives the key as `cost_tag_key` of the provisioning contract ([ADR-0605](../../docs/adr/0605-cross-account-values-via-shared-parameter.md) decision 8)
+- The service platform repository owns attaching the tag. It receives the key as `cost_tag_key` of the provisioning contract ([ADR-0028](../../docs/adr/0028-cross-account-values-via-shared-parameter.md) decision 8)
 - `ops-notification` owns the notification Topic, its Topic Policy, and its key. This use case only sends to the Topic and has no Topic Policy
 
 ## Dependent use cases and decision Issues
@@ -76,7 +76,7 @@ unsupported:
 - Contract Test: it has no public output, so `tests/contract.tftest.hcl` pins where each public input arrives (the Topic as the recipient of budget and anomaly notifications, the amount in the budget, the threshold as the anomaly threshold, `env` as the monitor dimension, `service_cost_tag_active` as the cost allocation tag)
 - Policy Test (`make tf-policy`): against the plan of `reference/tests/policy-input.tftest.hcl`, it checks that no budget action is created or updated, that the budget has notifications, that the recipients of budget notifications and of the anomaly subscription are the same single Topic with no email, that the frequency is `IMMEDIATE`, that the budget does not narrow costs with a filter, and that there is exactly one budget and one subscription per usecase instance, and that a cost allocation tag is only in the management account's workload root with the declared key and status `Active`, at most one per plan. Values not determined at plan time fail at 02-04 and 06. The same package applies to the real plan of every workload root, and the protected types fail deletion of the cost allocation tag (`PLAN-FINOPS-*`. The list is in [`conftest/plan/README.md`](../../conftest/plan/README.md))
 - Static Analysis (`make layer-check`, `make infra-code-gate`): checks the layer rules and the classification of resource types on the HCL source. `RT106` of `make root-check` checks that every workload root not in the declaration `required_callers.finops.except` calls finops exactly once, without `count` or `for_each`. `RT501` checks the pair of `service_cost_tag_active` that the roots pass to finops and deployment-identity; it does not fail `true` left only in the identity root
-- Real-environment tests (Integration / E2E): none ([ADR-0401](../../docs/adr/0401-testing-policy.md)).
+- Real-environment tests (Integration / E2E): none ([ADR-0017](../../docs/adr/0017-testing-policy.md)).
 
 The workload roots of the six accounts (`env/admin`, `env/security`, `env/log-archive`, `env/dev`, `env/stg`, `env/prd`) call it. The following have no test that checks them on real AWS. Of these, the ones that take the form of a failing apply, such as an API refusal, surface in the CI apply of the roots that call finops:
 
@@ -88,7 +88,7 @@ The workload roots of the six accounts (`env/admin`, `env/security`, `env/log-ar
 - That the CI role's permissions cover the Provider's actual calls
 - That the activated key appears in Cost Explorer. After the apply, a person reads it by 3.2 of [`docs/setup/finops.md`](../../docs/setup/finops.md)
 
-## Official implementation reference ([ADR-0206](../../docs/adr/0206-official-implementations-as-reference.md) decisions 7 and 8)
+## Official implementation reference ([ADR-0010](../../docs/adr/0010-official-implementations-as-reference.md) decisions 7 and 8)
 
 Reference date: 2026-11-19
 
@@ -107,20 +107,20 @@ Adopted findings:
 Findings not adopted and reasons:
 
 - Tag policies for the key `<project>:service`: their basic rules do not stop a creation without the tag, so they would not close the omission ([finops/ADR-0002](docs/adr/0002-separate-service-costs-by-one-tag-key.md))
-- Budget actions (COST02-BP05): [finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) decision 3 does not make the budget a stopping mechanism
-- Budgets per workload cut by tags (COST01-BP05): it would mean receiving the budget filter in the Provider and API representation as is ([ADR-0204](../../docs/adr/0204-no-generic-escape-hatch.md))
+- Budget actions (COST02-BP05): [finops/ADR-0003](docs/adr/0003-notify-through-ops-notification.md) decision 3 does not make the budget a stopping mechanism
+- Budgets per workload cut by tags (COST01-BP05): it would mean receiving the budget filter in the Provider and API representation as is ([ADR-0008](../../docs/adr/0008-no-generic-escape-hatch.md))
 - Receiving anomalies through EventBridge: a subscription is required either way, and events are emitted in the home region of Cost Anomaly Detection, so delivering them to the Topic requires a cross-region rule and role. The documentation does not say whether events are emitted without a subscription
 - The statement in the Provider's SNS example that opens Topic operations to all principals in the same account: `ops-notification` holds the Topic Policy, and this use case does not copy it
 
 Security Hub FSBP and CIS AWS Foundations Benchmark have no control targeting Budgets, Cost Explorer, or Cost Anomaly Detection. `make trivy-config`, `checkov`, `kics`, and `semgrep` report no findings specific to the types of the budget, monitor, and subscription, and `kics` reports none specific to the cost allocation tag. KICS e592a0c5 (IAM Access Analyzer) is a finding raised regardless of type, and it is suppressed in the three `main.tf` files under `internal/` for the same reason as in other modules.
 
-## Deviations from official recommendations ([ADR-0207](../../docs/adr/0207-default-value-policy.md) decision 11)
+## Deviations from official recommendations ([ADR-0011](../../docs/adr/0011-default-value-policy.md) decision 11)
 
 - Budgets are not held per workload cut by tags (the latter half of AWS Well-Architected COST01-BP05): [finops/ADR-0001](docs/adr/0001-monitor-dimension-by-account.md)
 
-The budget notification thresholds (85%, 100%, forecast 100%) and the anomaly notification percentage (40%) are an independent judgment because there is no clear official recommendation ([finops/ADR-0101](docs/adr/0101-notify-through-ops-notification.md) decision 6).
+The budget notification thresholds (85%, 100%, forecast 100%) and the anomaly notification percentage (40%) are an independent judgment because there is no clear official recommendation ([finops/ADR-0003](docs/adr/0003-notify-through-ops-notification.md) decision 6).
 
 ## Versions
 
 - Terraform is `>= 1.11.0, < 2.0.0`. The lower bound is the declaration of the called `internal/cost-anomaly` (required by `override_during` in tests, available from 1.11.0). Terraform requires that the `required_version` of called modules is also satisfied. The reference declaration is also `>= 1.11.0` because of the `override_during` requirement in tests
-- For the AWS Provider lower bound, each `versions.tf` declares the version derived from the arguments and behavior used by the main module, internal, and reference respectively (ADR-0205 decision 7). The canonical source under `providers/` holds the version used in tests and the reference lock
+- For the AWS Provider lower bound, each `versions.tf` declares the version derived from the arguments and behavior used by the main module, internal, and reference respectively (ADR-0009 decision 7). The canonical source under `providers/` holds the version used in tests and the reference lock

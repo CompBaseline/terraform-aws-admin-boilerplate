@@ -1,4 +1,4 @@
-# GuardDuty の finding の通知の rule・target・dead-letter queue・alarm の不変条件（security-tooling/ADR-0103 決定1-5・8）。
+# GuardDuty の finding の通知の rule・target・dead-letter queue・alarm の不変条件（security-tooling/ADR-0004 決定1-5・8）。
 # 期待の partition・リージョン・アカウントと project は、通知の module の外の値（CloudTrail が引き受ける role の inline policy の
 # Resource と、Log Group の名前。security_tooling.rego）から取る。通知の module が組んだ値を、同じ module の値と比べない。
 # alarm の3つの action が1件ずつで同じ Topic であることは、plan.metric_alarm_actions（PLAN-ALARM-01）も見る。
@@ -490,7 +490,7 @@ users_match(users) if {
 	{u | some u in users} == key_user_statements
 }
 
-# 委任は1つで、暗号操作を持たない（repository-wide/ADR-0301 決定12）。
+# 委任は1つで、暗号操作を持たない（repository-wide/ADR-0015 決定12）。
 delegations := [s | some s in key_statements; delegation(s)]
 
 delegation_ok(s) if {
@@ -526,7 +526,7 @@ delegations_ok if {
 }
 
 # queue policy の親。queue の URL は作成の plan で決まらないので、そのときは configuration の queue_url が、同じ module の
-# 宣言した queue の参照であることを見る（repository-wide/ADR-0402 決定11 のただし書き）。参照の一覧は式の形を持たないので、
+# 宣言した queue の参照であることを見る（repository-wide/ADR-0018 決定11 のただし書き）。参照の一覧は式の形を持たないので、
 # 関数や文字列の結合で変形した式は、素の参照と見分けられない。
 module_of(address) := regex.replace(address, `\.?[a-z0-9_]+\.[A-Za-z0-9_-]+(\[[^\]]*\])?$`, "")
 
@@ -670,7 +670,7 @@ deny contains msg if {
 
 # 宣言した module の下の rule・target・queue・queue policy・alarm は、宣言と同じ集合にする。queue の redrive の設定は、
 # 置かない（dead-letter queue は消費者を持たない）ので、宣言に無く、在れば落ちる。SCP deny-detection-stop が守る名前
-# （security-tooling/ADR-0201 決定1）は、宣言した resource の名前の完全一致で見ている。宣言の外の resource は、その外に出うる。
+# （security-tooling/ADR-0006 決定1）は、宣言した resource の名前の完全一致で見ている。宣言の外の resource は、その外に出うる。
 module_types := {"aws_cloudwatch_event_rule", "aws_cloudwatch_event_target", "aws_sqs_queue", "aws_sqs_queue_policy", "aws_sqs_queue_redrive_policy", "aws_sqs_queue_redrive_allow_policy", "aws_cloudwatch_metric_alarm", "aws_cloudwatch_composite_alarm"}
 
 deny contains msg if {

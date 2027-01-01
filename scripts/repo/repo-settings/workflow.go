@@ -80,7 +80,7 @@ type workflowEdit struct {
 }
 
 // renderApplyTriggers は、apply の environment を使う job を持つ workflow の on.push.branches を、その env の
-// デプロイブランチ1つへ生成し直します（ADR-0603 決定2-3）。env は job の environment の名前から決めるので、
+// デプロイブランチ1つへ生成し直します（ADR-0026 決定2-3）。env は job の environment の名前から決めるので、
 // workflow に印は要らない。対象が1件も無いとき、1つの workflow が複数の env の apply を持つとき、env のデプロイ
 // ブランチが無いとき、on.push.branches をブロック形式の一覧で持たないときは失敗する。書き込みはしない。
 func renderApplyTriggers(root string, b branches) ([]workflowEdit, error) {
@@ -130,7 +130,7 @@ func renderApplyTriggers(root string, b branches) ([]workflowEdit, error) {
 
 // applyEnvs は、workflow の job が使う apply の environment の env を、重複を除いて返します。job の
 // environment: を字下げ4桁のスカラー以外（mapping、式、アンカー、別の字下げ）で書いた行があれば失敗する
-// —— 読めない形を対象外と読むと、その workflow の起動条件が宣言から外れる（ADR-0702 決定14）。job の
+// —— 読めない形を対象外と読むと、その workflow の起動条件が宣言から外れる（ADR-0031 決定14）。job の
 // steps: の列（[workflow.StepsSpan]）の中の行は step の入力なので読まない。sharedEnvKinds の入口を走らせる
 // job の environment は、読めることだけを確かめて数えない。その入口とほかの CI の入口を併せ持つ job は失敗する
 // —— 数えないと apply の environment が起動条件の生成から黙って外れる。

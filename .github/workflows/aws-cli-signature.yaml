@@ -4,7 +4,7 @@ run-name: ${{ github.event.pull_request && format('pr={0} base={1} action={2}', 
 # check-triggers-title:end
 
 # Checks mise.lock's AWS CLI Linux checksums against the publisher's PGP signatures
-# (ADR-0503 決定2; when it runs: .github/workflows/README.md「AWS CLI の署名」).
+# (ADR-0021 決定2; when it runs: .github/workflows/README.md「AWS CLI の署名」).
 
 on:
   # check-triggers:begin

@@ -1,9 +1,9 @@
-// Package ownedattrs は、ADR-0601 決定20 の一覧（Desired State から除く、発火側が所有する属性）を、
+// Package ownedattrs は、ADR-0024 決定20 の一覧（Desired State から除く、発火側が所有する属性）を、
 // resource type と属性の組として読みます。
 //
 // 読み手は drift の判定（scripts/aws/tf-local の ci-drift）で、plan の resource_drift から外す組をここから得ます。
 // 一覧の写しを持たず、ADR の表を正本として読みます。表が無い・0行・形が崩れているときは、外す組を推測せずに
-// 失敗します（ADR-0702 決定13・14）。
+// 失敗します（ADR-0031 決定13・14）。
 package ownedattrs
 
 import (
@@ -19,7 +19,7 @@ import (
 )
 
 // File は一覧を持つ ADR の、リポジトリの直下からのパスです。
-const File = "docs/adr/0601-change-delivery-path.md"
+const File = "docs/adr/0024-change-delivery-path.md"
 
 // HeaderRow は、言語 lang の文書での、一覧の表の見出しの行です。
 func HeaderRow(lang doclang.Lang) string {
@@ -34,13 +34,13 @@ var (
 	attrName     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 	// ErrRead は File を読めないことを表します。
-	ErrRead = xerrors.New("ADR-0601 決定20 の一覧を読めません")
+	ErrRead = xerrors.New("ADR-0024 決定20 の一覧を読めません")
 	// ErrNoTable は一覧の表がちょうど1つではないことを表します。
-	ErrNoTable = xerrors.New("ADR-0601 決定20 の一覧の表がちょうど1つではありません")
+	ErrNoTable = xerrors.New("ADR-0024 決定20 の一覧の表がちょうど1つではありません")
 	// ErrEmpty は一覧の表が1行も持たないことを表します。
-	ErrEmpty = xerrors.New("ADR-0601 決定20 の一覧の表に行がありません")
+	ErrEmpty = xerrors.New("ADR-0024 決定20 の一覧の表に行がありません")
 	// ErrMalformed は一覧の表の形を読めないことを表します。
-	ErrMalformed = xerrors.New("ADR-0601 決定20 の一覧の表の形を読めません")
+	ErrMalformed = xerrors.New("ADR-0024 決定20 の一覧の表の形を読めません")
 )
 
 // Pair は一覧の1行の resource type と属性です。
@@ -125,7 +125,7 @@ func parseRow(text string) (Pair, error) {
 	if err != nil {
 		return Pair{}, xerrors.Wrap(err, "属性")
 	}
-	// `all` は属性の全体を表し、ADR-0601 決定20 が禁じる。外す組として受けると、その type の変化をすべて外す。
+	// `all` は属性の全体を表し、ADR-0024 決定20 が禁じる。外す組として受けると、その type の変化をすべて外す。
 	if attr == "all" {
 		return Pair{}, xerrors.Wrap(ErrMalformed, "属性 all は一覧に置けません")
 	}

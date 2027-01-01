@@ -26,7 +26,7 @@ const (
 
 // doc-pair:begin
 
-// translationExt は、正本の隣に置く日本語の訳の接尾辞です（ADR-0701 決定7）。訳は役の定義ではないので
+// translationExt は、正本の隣に置く日本語の訳の接尾辞です（ADR-0030 決定7）。訳は役の定義ではないので
 // 役の集合に数えず、本文の make の参照だけを正本と同じ規則で照らす。
 const translationExt = ".ja.md"
 
@@ -49,7 +49,7 @@ type subject struct {
 // platformOnly は、片方の環境にだけ在ってよいスキルとエージェントと、その理由です。
 //
 // 理由が空の項目と、対象がもう両方に在るか、どちらにも無い項目はゲートを落とします
-// （ADR-0702 決定18）。例外は、それを要した事情が消えた日に、一緒に消えなければならない。
+// （ADR-0031 決定18）。例外は、それを要した事情が消えた日に、一緒に消えなければならない。
 var platformOnly = map[subject]string{
 	{kind: kindSkill, name: "sync-ai"}:           "Claude から Codex への受け渡しを起動するスキルである。Codex の側からは受け渡しを起動できず、Codex へ移すと自分自身を呼ぶ形になる",
 	{kind: kindSkill, name: "cluster-bootstrap"}: "Claude Code の窓どうしのメッセージと、窓ごとの worktree への出入り（EnterWorktree・ExitWorktree）を前提にしたクラスタの立ち上げである。Codex の窓はクラスタに加わらず、Codex はレビューの段としてだけ呼ばれる",

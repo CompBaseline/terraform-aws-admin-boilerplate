@@ -66,7 +66,7 @@ variables {
     }
     policy_types = ["DECLARATIVE_POLICY_EC2", "GUARDDUTY_POLICY", "INSPECTOR_POLICY", "RESOURCE_CONTROL_POLICY", "SERVICE_CONTROL_POLICY"]
   }
-  # 共有の Deny の期待値（deployment-identity/ADR-0201 決定5 の (5)・(6)）。
+  # 共有の Deny の期待値（deployment-identity/ADR-0005 決定5 の (5)・(6)）。
   expected_state_key_admin_actions = [
     "kms:CancelKeyDeletion",
     "kms:CreateAlias",
@@ -376,7 +376,7 @@ run "image_registry_in_dev" {
     error_message = "dev の role の managed policy の排他の一覧に、image-registry の管理と対の文の頁（apply）と読み取り（apply と plan）と、manage-2（apply-identity）と boundary-read（apply-identity と plan）が入っていないか、ほかの一覧に混ざっています。"
   }
 
-  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0201 決定13）。
+  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0005 決定13）。
   assert {
     condition = jsonencode([for s in jsondecode(aws_iam_policy.workload.policy).Statement : s if contains(["ManageWorkloadKeyAliases", "ManageWorkloadKeyAliasTargets"], s.Sid)]) == jsonencode([
       { Sid = "ManageWorkloadKeyAliases", Effect = "Allow", Action = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"], Resource = ["arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-dev-ops-notification", "arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-dev-ecr"] },
@@ -681,7 +681,7 @@ run "image_registry_in_stg" {
     error_message = "image_registry_in_stg: role に付く managed policy のどれかが、GuardDuty の SLR の文を数える policy の集合に無く、走査から漏れます。"
   }
 
-  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0201 決定3）。
+  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0005 決定3）。
   assert {
     condition = jsonencode({
       for r, a in aws_iam_role_policy_attachments_exclusive.this : r => sort(flatten([
@@ -700,7 +700,7 @@ run "image_registry_in_stg" {
     error_message = "image_registry_in_stg: GuardDuty の SLR を名指す文が、role ごとの期待と違います。"
   }
 
-  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0201 決定13）。
+  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0005 決定13）。
   assert {
     condition = jsonencode([for s in jsondecode(aws_iam_policy.workload.policy).Statement : s if contains(["ManageWorkloadKeyAliases", "ManageWorkloadKeyAliasTargets"], s.Sid)]) == jsonencode([
       { Sid = "ManageWorkloadKeyAliases", Effect = "Allow", Action = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"], Resource = ["arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-stg-ops-notification", "arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-stg-ecr"] },
@@ -875,7 +875,7 @@ run "image_registry_in_prd" {
     error_message = "image_registry_in_prd: role に付く managed policy のどれかが、GuardDuty の SLR の文を数える policy の集合に無く、走査から漏れます。"
   }
 
-  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0201 決定3）。
+  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0005 決定3）。
   assert {
     condition = jsonencode({
       for r, a in aws_iam_role_policy_attachments_exclusive.this : r => sort(flatten([
@@ -894,7 +894,7 @@ run "image_registry_in_prd" {
     error_message = "image_registry_in_prd: GuardDuty の SLR を名指す文が、role ごとの期待と違います。"
   }
 
-  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0201 決定13）。
+  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0005 決定13）。
   assert {
     condition = jsonencode([for s in jsondecode(aws_iam_policy.workload.policy).Statement : s if contains(["ManageWorkloadKeyAliases", "ManageWorkloadKeyAliasTargets"], s.Sid)]) == jsonencode([
       { Sid = "ManageWorkloadKeyAliases", Effect = "Allow", Action = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"], Resource = ["arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-prd-ops-notification", "arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-prd-ecr"] },
@@ -918,7 +918,7 @@ run "image_registry_in_prd" {
   }
 }
 
-# S3 の Bucket・CloudWatch Logs（metric filter を含む）・metric alarm の権限（deployment-identity/ADR-0201 決定13・17・18）。Object Lock の既定の保持の
+# S3 の Bucket・CloudWatch Logs（metric filter を含む）・metric alarm の権限（deployment-identity/ADR-0005 決定13・17・18）。Object Lock の既定の保持の
 # 書き込みは log-archive だけに置く。
 run "storage_permissions_in_log_archive" {
   command = plan
@@ -1027,7 +1027,7 @@ run "storage_permissions_in_log_archive" {
     error_message = "log-archive の Bucket の文の Resource が、アカウントと region から組んだ3つの Bucket（Object Lock は保管の Bucket、複製は2つの受けの Bucket）になっていません。"
   }
 
-  # deployment-identity/ADR-0201 決定18。
+  # deployment-identity/ADR-0005 決定18。
   assert {
     condition = alltrue(flatten([
       for d in [aws_iam_policy.workload.policy, aws_iam_policy.workload_read.policy, aws_iam_policy.workload_2.policy, aws_iam_policy.workload_read_2.policy, aws_iam_policy.workload_3.policy] : [

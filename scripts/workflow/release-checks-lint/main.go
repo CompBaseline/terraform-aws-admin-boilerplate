@@ -1,5 +1,5 @@
 // release-checks-lint は、usecase ごとの必須の検査の宣言（`.github/settings/release-checks.json`）を、木の実物と
-// 突き合わせます（ADR-0702 決定13-16）。
+// 突き合わせます（ADR-0031 決定13-16）。
 //
 // 解いている問題:
 //

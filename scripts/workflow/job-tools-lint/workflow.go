@@ -51,7 +51,7 @@ type wfFile struct {
 
 // readWorkflow は、path の workflow を構造として読みます。複数の文書・アンカー・エイリアス・マージキー・重複した key は、
 // 検査が読む値と GitHub が読む値を食い違わせうるので読めないとします。読んだ step を、字面の走査（lib/workflow）の
-// step と job ごとに照らし、1つでも取り損ねていれば errMismatch を返します（ADR-0702 決定15）。
+// step と job ごとに照らし、1つでも取り損ねていれば errMismatch を返します（ADR-0031 決定15）。
 func readWorkflow(path string, raw []byte) (wfFile, error) {
 	root, err := decodeStrict(path, raw)
 	if err != nil {

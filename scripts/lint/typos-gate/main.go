@@ -1,11 +1,11 @@
 // typos-gate は、綴りの検査（make typos）を持ちます。1回の起動の目的は綴りの検査で、その前提として canary と
 // 走査の範囲の突き合わせを先に走らせ、どちらかが落ちれば本走査（typos --format brief）を起動しません
-// （ADR-0702 決定24・25）。
+// （ADR-0031 決定24・25）。
 //
 //	typos-gate check -work <dir> -config <.typos.toml>
 //
 // 範囲の突き合わせは、本走査の対象（typos --files）が git の一覧を覆っていることを、独立の経路の突き合わせで確かめます
-// （ADR-0702 決定15）。作業ツリーから消えた追跡ファイル（git ls-files --deleted）は引きます。ほかに外れてよいのは、
+// （ADR-0031 決定15）。作業ツリーから消えた追跡ファイル（git ls-files --deleted）は引きます。ほかに外れてよいのは、
 // expectedExcludes に当たるものと、typos が走査から外す自身の設定ファイルだけです。**expectedExcludes は
 // .typos.toml の [files] の extend-exclude と意図して二重に持つ独立の宣言です。**
 // 設定から期待を導くと、設定へ足した除外がそのまま「外れてよい」になり、範囲の縮みが何も赤くしません。両者が集合と

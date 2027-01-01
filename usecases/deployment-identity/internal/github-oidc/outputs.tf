@@ -32,7 +32,7 @@ output "governance_read_3_policy" {
 
 output "oidc_provider_arn" {
   description = "GitHub Actions の OIDC provider の ARN。"
-  # 作成の plan でも、この出力と workload root が組んだ ARN を照らせること（ADR-0102 決定16）。
+  # 作成の plan でも、この出力と workload root が組んだ ARN を照らせること（ADR-0003 決定16）。
   value = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/${trimprefix(aws_iam_openid_connect_provider.github.url, "https://")}"
 }
 
@@ -70,7 +70,7 @@ output "identity_center_manage_role_arn" {
   description = "IAM Identity Center の permission set・付与・割当を書き込む role（apply-identity）の ARN。その書き込みと読み取りの policy を role に付けた後に決まる。Identity Center のインスタンスを受けないときは null。"
   value       = local.identity_center ? local.role_arns["apply_identity"] : null
 
-  # 受け手の permission set の作成を付与の後に置く（organization-baseline/ADR-0204 決定11）。割当の読み取り（plan の role の
+  # 受け手の permission set の作成を付与の後に置く（organization-baseline/ADR-0007 決定11）。割当の読み取り（plan の role の
   # governance-read-2）にも依存させ、割当を消す apply では、消し終えてから読み取りの文を縮める。
   depends_on = [aws_iam_role_policy_attachment.governance_3, aws_iam_policy.members, aws_iam_role_policy_attachment.members, aws_iam_policy.governance_read_2, aws_iam_role_policy_attachment.plan_governance_read_2]
 }
@@ -79,7 +79,7 @@ output "ec2_report_manage_role_arn" {
   description = "EC2 の account status report の Bucket と role を作る role（apply-identity）の ARN。その作成と読み取りの policy を role に付けた後に決まる。ec2_report を受けないときは null。"
   value       = local.ec2_report ? local.role_arns["apply_identity"] : null
 
-  # 受け手の Bucket と role の作成を付与の後に置く（organization-baseline/ADR-0102 決定5）。
+  # 受け手の Bucket と role の作成を付与の後に置く（organization-baseline/ADR-0003 決定5）。
   depends_on = [aws_iam_role_policy_attachment.governance_4, aws_iam_role_policy_attachment.governance_read]
 }
 
@@ -96,7 +96,7 @@ output "workload_policies" {
 }
 
 output "service_handoff" {
-  description = "払い出しの引き渡しの値（repository-wide/ADR-0605 決定7。契約の parameter と共通の5項目）。role の ARN は名前から組み、role の作成を待つ依存を持つ。provision_service が false なら null。"
+  description = "払い出しの引き渡しの値（repository-wide/ADR-0028 決定7。契約の parameter と共通の5項目）。role の ARN は名前から組み、role の作成を待つ依存を持つ。provision_service が false なら null。"
   value = local.service_provisioned ? {
     account_id       = data.aws_caller_identity.current.account_id
     role_arns        = local.service_handoff_role_arns
@@ -120,7 +120,7 @@ output "organization_policy_attach_role_arn" {
   description = "組織の policy を付け外す role（apply-identity）の ARN。その権限を持つ統制の policy の本文の更新と role への付与の後に決まる。organization を受けないときは null。"
   value       = var.organization == null ? null : local.role_arns["apply_identity"]
 
-  # 受け手の policy の付けを、統制の policy の本文の更新と付与の後に置く（deployment-identity/ADR-0201 決定4）。付けの読み取り
+  # 受け手の policy の付けを、統制の policy の本文の更新と付与の後に置く（deployment-identity/ADR-0005 決定4）。付けの読み取り
   # （governance-read-3）にも依存させ、付けを消す apply では、消し終えてから読み取りの文を縮める。
   depends_on = [aws_iam_policy.governance_6, aws_iam_role_policy_attachment.governance_6, aws_iam_policy.governance_read_3, aws_iam_role_policy_attachment.governance_read_3, aws_iam_role_policy_attachment.plan_governance_read_3]
 }

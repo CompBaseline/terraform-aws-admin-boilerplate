@@ -1,11 +1,11 @@
-// Package branchdecl は、分岐のパターンの単一宣言（`.github/settings/branches.json`、ADR-0603 決定1）を読み、
+// Package branchdecl は、分岐のパターンの単一宣言（`.github/settings/branches.json`、ADR-0026 決定1）を読み、
 // 検証する。
 //
 // 読み手は repo-settings（ruleset・environment・workflow の起動条件の生成と、デプロイブランチへ入る
 // Pull Request の検査）、apply-revert（revert のブランチの名前と、revert を置く commit の判定）、base-branch
 // （最新のリリースライン）、release（タグの基点と線の名前）、repo-setup（初期化で作るブランチと消す線）、
 // required-check-lint（宛先ごとの印の集合の展開）、graphify-share（知識グラフの公開ブランチ）である。
-// 同じ宣言を各々が別の規則で読むと、一方の検査を通る宣言がもう一方で壊れる（ADR-0702 決定11）。
+// 同じ宣言を各々が別の規則で読むと、一方の検査を通る宣言がもう一方で壊れる（ADR-0031 決定11）。
 package branchdecl
 
 import (
@@ -76,7 +76,7 @@ func (l Lines) Prefix(role string) (prefix string, ok bool) {
 	return "", false
 }
 
-// DeployBranch は、デプロイブランチ1つの宣言である（ADR-0601 決定4）。
+// DeployBranch は、デプロイブランチ1つの宣言である（ADR-0024 決定4）。
 type DeployBranch struct {
 	Branch string `json:"branch"`
 	// Env は、そのブランチへの merge が apply する env。空なら apply しない。
@@ -88,7 +88,7 @@ type DeployBranch struct {
 	// After は、このブランチへの昇格の前に、同じ head を先頭に運び apply を成功させているべき先行のデプロイブランチ。
 	// どれか1つが満たせばよい。release_base の entry だけが持てる。
 	After []string `json:"after,omitempty"`
-	// BringingUp は、env を足している途中で、ブランチがまだ在るとは限らないことを表す（ADR-0603 決定50）。宣言に1つまでで、
+	// BringingUp は、env を足している途中で、ブランチがまだ在るとは限らないことを表す（ADR-0026 決定50）。宣言に1つまでで、
 	// [AdminEnv] の entry は持てない。
 	BringingUp bool `json:"bringing_up,omitempty"`
 }
@@ -236,12 +236,12 @@ func (b Branches) DeployForBranch(branch string) (DeployBranch, bool) {
 // ErrNoEnv は、env を持たないデプロイブランチが宣言にあることを表す。[ErrDeclaration] の一種である。
 var ErrNoEnv = xerrors.Wrap(ErrDeclaration, "env を持たないデプロイブランチがあります")
 
-// RequireEnv は、env を持たないデプロイブランチがあれば [ErrNoEnv] を返します（ADR-0603 決定36）。
+// RequireEnv は、env を持たないデプロイブランチがあれば [ErrNoEnv] を返します（ADR-0026 決定36）。
 // [Validate] とは別に、デプロイブランチを作るか保護設定を生成する道具が書き込みの前に呼びます。
 func (b Branches) RequireEnv() error {
 	for _, d := range b.Deploy {
 		if d.Env == "" {
-			return xerrors.Wrapf(ErrNoEnv, "デプロイブランチ %s が env を持ちません。デプロイブランチはどれも env を持ちます（ADR-0603 決定36）", d.Branch)
+			return xerrors.Wrapf(ErrNoEnv, "デプロイブランチ %s が env を持ちません。デプロイブランチはどれも env を持ちます（ADR-0026 決定36）", d.Branch)
 		}
 	}
 	return nil
@@ -389,7 +389,7 @@ func validateDeployBranches(b Branches, seen map[string]bool) error {
 	return nil
 }
 
-// validateBringingUp は、bringing_up の印が1つまでで、admin でない env を持つ entry に付くことを確かめます（ADR-0603 決定50）。
+// validateBringingUp は、bringing_up の印が1つまでで、admin でない env を持つ entry に付くことを確かめます（ADR-0026 決定50）。
 func validateBringingUp(b Branches) error {
 	marked := ""
 	for _, d := range b.Deploy {

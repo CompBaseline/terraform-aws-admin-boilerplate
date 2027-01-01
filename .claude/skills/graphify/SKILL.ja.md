@@ -99,5 +99,5 @@ make graphify-query GRAPH=tmp/graphify/shared/<ID>/graph.json Q='...'   # 取得
 ## 注意
 
 - グラフに外部の Terraform module への辺が無いことを、外部 module に依存していない根拠として述べない。
-  外部 module への依存を禁じているのは ADR-0205 であり、グラフはそれを確かめる手段ではない。
+  外部 module への依存を禁じているのは ADR-0009 であり、グラフはそれを確かめる手段ではない。
 - `tmp/graphify/` は作業用の置き場で、消してよい。消したら次の `make graphify-update` が作り直す。

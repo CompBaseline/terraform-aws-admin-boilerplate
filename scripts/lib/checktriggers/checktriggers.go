@@ -50,7 +50,7 @@ const (
 	// paths では表せない選び方なので、線への Pull Request で常に起動し、その中で判定する。手動の起動では全部を呼ぶ。
 	RemovalWorkflow = "removal-gate.yaml"
 	// PlanWorkflow は、plan の検査をまとめて起動する workflow。資格情報を取る job は、インフラ内コードの検出の後にだけ呼ぶので
-	// （ADR-0601 決定9）、plan の workflow は自身では起動しない。どの plan を呼ぶかは、その中で判定する。
+	// （ADR-0024 決定9）、plan の workflow は自身では起動しない。どの plan を呼ぶかは、その中で判定する。
 	PlanWorkflow = "plan-gate.yaml"
 )
 

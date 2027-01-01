@@ -1,5 +1,5 @@
 # role の managed policy の付け外しの持ち主は、policy ごとの aws_iam_role_policy_attachment である
-# （ADR-0301 決定21）。aws_iam_role_policy_attachments_exclusive は破棄で policy を外さないので、
+# （ADR-0015 決定21）。aws_iam_role_policy_attachments_exclusive は破棄で policy を外さないので、
 # 載せる ARN ごとに同じ role への attachment が1つずつ在ることを求める。
 package plan.iam_role_attachment_pairing
 

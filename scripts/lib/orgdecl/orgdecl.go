@@ -1,5 +1,5 @@
 // Package orgdecl は、organization-baseline の Terraform から、メンバーアカウントの env と、それを置く OU の階層を読みます。
-// どちらも Terraform が正本で、読む側は写しを持ちません（ADR-0702 決定12）。
+// どちらも Terraform が正本で、読む側は写しを持ちません（ADR-0031 決定12）。
 package orgdecl
 
 import (

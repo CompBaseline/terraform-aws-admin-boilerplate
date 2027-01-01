@@ -3,7 +3,7 @@ output "arns" {
   value       = local.arns
 }
 
-# EC2 の account status report の鍵の Key Policy（organization-baseline/ADR-0102 決定5）が使う。computed の arn を読まず
+# EC2 の account status report の鍵の Key Policy（organization-baseline/ADR-0003 決定5）が使う。computed の arn を読まず
 # 名前から組み、role を作る plan でも Key Policy の文書が決まるようにする。role を読むのは作成を待つ依存のためで、KMS は存在しない principal を名指す
 # Key Policy を拒む。
 output "role_arn" {

@@ -1,4 +1,4 @@
-# Config の組織の aggregator と、Config が引き受ける role の値（security-tooling/ADR-0302）。
+# Config の組織の aggregator と、Config が引き受ける role の値（security-tooling/ADR-0008）。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }

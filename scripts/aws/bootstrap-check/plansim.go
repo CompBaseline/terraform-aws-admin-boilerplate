@@ -14,7 +14,7 @@ import (
 )
 
 // plan-permissions の role ごとの文書は plan の resource から導き、address の表を持たない（planDocuments）。
-// 出力に ARN と context の値を出さない理由は ADR-0602 決定13。
+// 出力に ARN と context の値を出さない理由は ADR-0025 決定13。
 
 const (
 	typeRolePolicy          = "aws_iam_role_policy"
@@ -33,7 +33,7 @@ var (
 	errPlanPermEmpty  = xerrors.New("plan に resource_changes がありません。権限を評価できません")
 	errPlanPermNoDocs = xerrors.New("plan から文書を決められた CI の role が1つもありません。権限を評価できません")
 	errPlanPermDecl   = xerrors.New("Policy Test の宣言（conftest/plan/decl.json）を読めないか、宣言の形が違います。権限を評価できません")
-	// errCanary は、落ちるべき文書が NG にならないこと。評価器が文書を見ていないので、本走査をしない（ADR-0702 決定25）。
+	// errCanary は、落ちるべき文書が NG にならないこと。評価器が文書を見ていないので、本走査をしない（ADR-0031 決定25）。
 	errCanary         = xerrors.New("落ちるべき文書が simulate で NG になりません。権限を評価できません")
 	errPlanPermDetail = xerrors.New("aws の error の文を -detail のファイルへ書けません")
 )
@@ -263,7 +263,7 @@ func only(changes []planChange, typ, key, roleName string) []planChange {
 // roleDocuments は、roleName の role の文書。inline は aws_iam_role_policy の文書、managed は
 // aws_iam_role_policy_attachments_exclusive の policy_arns の ARN に当たる aws_iam_policy（managedPolicyARN）の文書である。inline の数は
 // aws_iam_role_policies_exclusive の policy_names の数と、managed の数は policy_arns の数と突き合わせ、合わなければ
-// 決められない（ADR-0702 決定15）。
+// 決められない（ADR-0031 決定15）。
 func roleDocuments(changes []planChange, n names, roleName string, structures structureDecl) rolePolicies {
 	exclusive := only(changes, typeRolePolicies, "role_name", roleName)
 	attachments := only(changes, typeRoleAttachments, "role_name", roleName)
@@ -692,7 +692,7 @@ func runCanary(q *query, n names, rows []simRow) error {
 }
 
 // checkPlanPermissions は、plan の文書を permissions の表で評価する。aws の失敗は許可の文法に当たる欄だけを出し、aws の
-// error の文そのものは、-detail が在ればそのファイルへ書く（CI では全文へ足され、公開のログには出ない。ADR-0602 決定13）。
+// error の文そのものは、-detail が在ればそのファイルへ書く（CI では全文へ足され、公開のログには出ない。ADR-0025 決定13）。
 func checkPlanPermissions(o planPermOptions, out io.Writer, d deps) (err error) {
 	profile, err := awsProfile(d.getenv)
 	if err != nil {

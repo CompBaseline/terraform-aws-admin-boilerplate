@@ -1,4 +1,4 @@
-// Package main は、usecase の見本（reference）の plan から、公開する構成図を作るツール（ADR-0704）。
+// Package main は、usecase の見本（reference）の plan から、公開する構成図を作るツール（ADR-0033）。
 //
 //	graph  図の宣言（docs/portal/diagrams.json）を plan と照らし、TerraVision の graph と注釈と、ページの材料を書く
 //	draw   graph を、網につながないコンテナへ写して描き、画像を取り出す

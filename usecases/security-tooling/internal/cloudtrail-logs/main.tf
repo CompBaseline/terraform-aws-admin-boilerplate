@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -14,7 +14,7 @@ locals {
   log_group_arn = "arn:${local.partition}:logs:${data.aws_region.current.region}:${local.account}:log-group:${var.name}"
 }
 
-# CloudTrail が Log Group へ配送するときに引き受ける role（security-tooling/ADR-0101 決定5）。信頼に条件を置かない
+# CloudTrail が Log Group へ配送するときに引き受ける role（security-tooling/ADR-0002 決定5）。信頼に条件を置かない
 # （CloudTrail User Guide の role の例。委任管理者の配置で渡る aws:SourceArn の値は文書に無い）。
 resource "aws_iam_role" "this" {
   name                 = var.name
@@ -37,7 +37,7 @@ resource "aws_iam_role" "this" {
   }
 }
 
-# 鍵の暗号操作は IAM で与えず、Log Group の鍵の Key Policy（親の module.log_key）が role を名指す（ADR-0301 決定12、security-tooling/ADR-0101 決定5）。
+# 鍵の暗号操作は IAM で与えず、Log Group の鍵の Key Policy（親の module.log_key）が role を名指す（ADR-0015 決定12、security-tooling/ADR-0002 決定5）。
 resource "aws_iam_role_policy" "this" {
   name = "deliver"
   role = aws_iam_role.this.name

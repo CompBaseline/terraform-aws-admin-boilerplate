@@ -1,4 +1,4 @@
-# Macie の組織の設定と security の Macie の session（security-tooling/ADR-0403）。
+# Macie の組織の設定と security の Macie の session（security-tooling/ADR-0012）。
 mock_provider "aws" {}
 
 variables {

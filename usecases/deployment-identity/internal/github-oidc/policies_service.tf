@@ -1,4 +1,4 @@
-# サービス基盤のリポジトリへの払い出し（deployment-identity/ADR-0003、state-backend/ADR-0002、deployment-identity/ADR-0201 決定3）。
+# サービス基盤のリポジトリへの払い出し（deployment-identity/ADR-0003、state-backend/ADR-0002、deployment-identity/ADR-0005 決定3）。
 # 払い出しは provision_service が true の identity root（dev・stg・prd）だけが持ち、その apply-identity の role が作り
 # 設定する。CI の4つの role は `<project>-<env>-ci-service-` で始め、決定5 の Deny（`role/<project>-<env>-ci-*`）に入れる。
 locals {
@@ -10,14 +10,14 @@ locals {
   service_role_arns   = [for r in ["plan", "backend", "resource", "unlock"] : "${local.iam_arn_prefix}:role/${var.name_prefix}-ci-service-${r}"]
   # CI の4つの role に1つずつ付ける boundary（deployment-identity/ADR-0003 決定5）。作成と版の更新は ManageCiPolicies が持つ。
   service_boundary_arns = { for r in ["plan", "backend", "resource", "unlock"] : r => "${local.iam_arn_prefix}:policy/${var.name_prefix}-ci-service-${r}-boundary" }
-  # 受け側が名前で引く、払い出しの契約（repository-wide/ADR-0605 決定8）。
+  # 受け側が名前で引く、払い出しの契約（repository-wide/ADR-0028 決定8）。
   service_contract_parameter_arn = "arn:${data.aws_partition.current.partition}:ssm:${local.regional_arn_suffix}:parameter/${local.project}/deployment-identity/service-contract"
 
   # identity root の plan と apply-identity の refresh が読む。apply-identity の inline policy（決定21 の核）は入力の境界で
   # 上限を超えるので、plan と apply-identity が共有する policy に置く（管理アカウントの governance-read と同じ形）。
   service_read_policy_name = "${var.name_prefix}-ci-service-read"
   service_read_policy_arns = [for a in ["${local.iam_arn_prefix}:policy/${local.service_read_policy_name}"] : a if local.service_provisioned]
-  # 払い出しの作成・設定・削除は、払い出す env の apply-identity の role にだけ付ける policy に置く（deployment-identity/ADR-0201 決定7・21）。
+  # 払い出しの作成・設定・削除は、払い出す env の apply-identity の role にだけ付ける policy に置く（deployment-identity/ADR-0005 決定7・21）。
   service_manage_policy_name = "${var.name_prefix}-ci-apply-identity-service"
   service_manage_policy_arns = [for a in ["${local.iam_arn_prefix}:policy/${local.service_manage_policy_name}"] : a if local.service_provisioned]
   service_read_statements = [for s in [

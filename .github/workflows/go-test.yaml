@@ -64,7 +64,7 @@ on:
       - 'usecases/state-backend/**/*.tf'
       - 'modules/kms/**/*.tf'
       - 'modules/s3/**/*.tf'
-      - 'docs/adr/0601-change-delivery-path.md'
+      - 'docs/adr/0024-change-delivery-path.md'
       - 'docs/setup/bootstrap.md'
       - 'conftest/**/*.rego'
       - 'conftest/**/*.json'

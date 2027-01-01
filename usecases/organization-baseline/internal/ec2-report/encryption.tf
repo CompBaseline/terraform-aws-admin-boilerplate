@@ -1,9 +1,9 @@
 # kics-scan disable=7ebc9038-0bde-479a-acc4-6ed7b6758899,e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # 7ebc9038（鍵の inline の policy）: Key Policy は aws_kms_key_policy が持つ。inline と併用すると互いに上書きする（AWS Provider の aws_kms_key の NOTE）。文書は conftest/plan の plan.kms_key_policy と plan.organization_baseline_ec2_report が見る。撤回: KICS が aws_kms_key_policy の文書を見るようになったとき。
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
-# Key Policy はアカウントへ管理を委任しない（organization-baseline/ADR-0102 決定3・6）。
+# Key Policy はアカウントへ管理を委任しない（organization-baseline/ADR-0003 決定3・6）。
 locals {
   # modules/kms の administration_actions と同じ集合。
   key_administration_actions = [
@@ -67,7 +67,7 @@ resource "aws_kms_key_policy" "this" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = concat([
-      # 鍵の削除は break-glass の role にだけ許す（organization-baseline/ADR-0102 決定3）。
+      # 鍵の削除は break-glass の role にだけ許す（organization-baseline/ADR-0003 決定3）。
       {
         Sid       = "ApplyIdentityKeyAdministration"
         Effect    = "Allow"
@@ -102,7 +102,7 @@ resource "aws_kms_key_policy" "this" {
         }
       },
       ],
-      # 段4 の apply が Key Policy を置くので、lockout の安全検査が呼び手の名指しを求める（organization-baseline/ADR-0102 決定3）。
+      # 段4 の apply が Key Policy を置くので、lockout の安全検査が呼び手の名指しを求める（organization-baseline/ADR-0003 決定3）。
       [for u in compact([var.bootstrap_executor_user_name]) : {
         Sid       = "BootstrapExecutorKeyAdministration"
         Effect    = "Allow"

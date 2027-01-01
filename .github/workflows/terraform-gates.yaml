@@ -92,7 +92,7 @@ on:
       - 'conftest/hcl/**/*.rego'
       - 'conftest/hcl/**/*.json'
       - 'conftest/hcl/**/*.txtar'
-      - 'docs/adr/0601-change-delivery-path.md'
+      - 'docs/adr/0024-change-delivery-path.md'
       - 'docs/setup/scripts/check-plan*'
       - 'usecases/deployment-identity/README.md'
       - 'usecases/deployment-identity/docs/adr/0201-enumerated-permissions*.md'
@@ -320,7 +320,7 @@ jobs:
           fetch-depth: 2
 
       # go: この job の検査が走らせる scripts/ の道具をここからビルドする。どの検査がどれを走らせるかは .makefiles/terraform/ が持つ。
-      # conftest: 順序の検査と層の検査と root の検査と moved の検査が使う。terraform: 層の検査が lock した AWS Provider の schema を取る（ADR-0102 決定18 の分類の網羅）。
+      # conftest: 順序の検査と層の検査と root の検査と moved の検査が使う。terraform: 層の検査が lock した AWS Provider の schema を取る（ADR-0003 決定18 の分類の網羅）。
       - name: Setup mise and required tools
         id: setup
         uses: ./.github/actions/setup-mise
@@ -328,8 +328,8 @@ jobs:
           tools: aqua:terraform-linters/tflint github:terraform-linters/tflint-ruleset-aws aqua:hashicorp/terraform aqua:open-policy-agent/conftest aqua:open-policy-agent/opa go
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # TFLint と、TFLint と同じ層の Conftest の検査（ADR-0501 決定4）と、Terraform の外の AWS の操作の制御ファイルの検査
-      # （ADR-0606 決定9-11）。一覧は scripts/lib/checkset が持ち、検査ごとに名前と合否を1行ずつ出す。
+      # TFLint と、TFLint と同じ層の Conftest の検査（ADR-0019 決定4）と、Terraform の外の AWS の操作の制御ファイルの検査
+      # （ADR-0029 決定9-11）。一覧は scripts/lib/checkset が持ち、検査ごとに名前と合否を1行ずつ出す。
       # この step には if: を置かない（oidc-job-lint が、飛ばせない形かを見る）。最初に置けば、ほかの検査の失敗で飛ばない。
       - name: Run TFLint and the static Conftest checks
         id: tf-static-check

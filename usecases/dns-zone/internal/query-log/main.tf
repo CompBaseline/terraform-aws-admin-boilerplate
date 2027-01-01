@@ -1,11 +1,11 @@
 # kics-scan disable=7ebc9038-0bde-479a-acc4-6ed7b6758899,ef0b316a-211e-42f1-888e-64efe172b755,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10,e592a0c5-5bdb-414c-9066-5dba7cdea370
 # 7ebc9038（鍵の inline の policy）: Key Policy は aws_kms_key_policy が持つ。inline と併用すると互いに上書きする（AWS Provider の aws_kms_key の NOTE）。文書は conftest/plan の plan.kms_key_policy が見る。撤回: KICS が aws_kms_key_policy の文書を見るようになったとき。
 # ef0b316a（保持日数）: KICS は変数参照の値を解けず、許容値に無いと判定する。許容値への限定は usecase の variables.tf の validation が持つ。撤回: KICS が変数参照の値を解くようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
 
 # Route 53 は公開の Hosted Zone のクエリログを us-east-1 の Log Group にしか送らない（Route 53 Developer Guide「Public DNS query logging」）。
-# region を literal で書くのは egress の宣言の検査が宛先を literal から導くため（dns-zone/ADR-0303）。
+# region を literal で書くのは egress の宣言の検査が宛先を literal から導くため（dns-zone/ADR-0007）。
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
@@ -16,7 +16,7 @@ locals {
   log_group_name = "/aws/route53/${var.zone_name}"
   log_group_arn  = "arn:${local.partition}:logs:us-east-1:${local.account}:log-group:${local.log_group_name}"
 
-  # modules/kms と同じ委任。暗号操作と kms:CreateGrant を含まない（ADR-0301 決定12）。
+  # modules/kms と同じ委任。暗号操作と kms:CreateGrant を含まない（ADR-0015 決定12）。
   administration_actions = [
     "kms:CancelKeyDeletion",
     "kms:CreateAlias",

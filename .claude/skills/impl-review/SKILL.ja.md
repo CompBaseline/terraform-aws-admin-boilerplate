@@ -137,7 +137,7 @@ git diff --name-only "origin/${BASE}...HEAD"
 ## 手順 1 —— 文脈を集める
 
 ```bash
-make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 - ベースの ref を解決し、レビューの対象を作る: `git diff <base>...HEAD`（未コミットなら `git diff`）、
@@ -182,7 +182,7 @@ make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に
 `doc-accuracy` には、共通の中身に加えて、対象の文書の一覧と行の方針（diff の範囲なら変わった行を含む文、明示のパスなら
 文書の全体）と、照合に使う木（既定は作業ツリー、commit を名指すならその時点の木）を渡す。手順 2a の Codex にも同じ条件を渡す。
 対象の文書の一覧には英語の正本だけを入れ、日本語の訳（`*.ja.md`）は入れない —— 訳と正本の構造の一致は `make doc-pair-lint` が <!-- doc-pair:line -->
-機械で見る（ADR-0701 決定7）。 <!-- doc-pair:line -->
+機械で見る（ADR-0030 決定7）。 <!-- doc-pair:line -->
 訳の文の意味のずれは、訳を変えた変更の中で `/canonicalize-doc` の読み合わせが持つ。 <!-- doc-pair:line -->
 **同じメッセージで手順 2a の Codex を background で起動する。**
 
@@ -194,7 +194,7 @@ make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に
 | `security` | 2 | 常に | 最小権限、資格情報の経路、秘密の露出、注入 |
 | `correctness` | 2 | 常に | 論理の誤り、境界、エラーの扱い |
 | `declaration-drift` | 3 | 宣言を触れたとき | 宣言を読む側がすべて追随しているか。版・パターン・許可リストの二重化 |
-| `doc-accuracy` | 3 | 文書（`**/README.md`・`docs/**`・`usecases/*/docs/**`。`.claude/**`・`.codex/**` を除く）を触れたとき | 変わった散文の主張が木と合っているか、検査手段の無い主張を足していないか（ADR-0701 決定12・13）。変わった宣言を読む側への波及は `declaration-drift` が見る。2つが同じ事実を返したら1件に畳み、`declaration-drift` の枠で書く |
+| `doc-accuracy` | 3 | 文書（`**/README.md`・`docs/**`・`usecases/*/docs/**`。`.claude/**`・`.codex/**` を除く）を触れたとき | 変わった散文の主張が木と合っているか、検査手段の無い主張を足していないか（ADR-0030 決定12・13）。変わった宣言を読む側への波及は `declaration-drift` が見る。2つが同じ事実を返したら1件に畳み、`declaration-drift` の枠で書く |
 
 各プロンプトには必ず含める: レンズ名とその定義、base ref と変更ファイル一覧と diff、そして
 **その領域を所有する ADR へのポインタ**（`docs/adr/README.md` と、該当する ADR のパス）。

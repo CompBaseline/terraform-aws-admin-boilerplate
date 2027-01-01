@@ -173,10 +173,10 @@ func planMacieMembers(region string, members, current map[string]string) macieRe
 }
 
 // addMacieMembers は、使うリージョンの各リージョンで、共有のアカウントの ID の一覧の security のほかのアカウントのうち、Macie の
-// メンバーでないものを、project の名前の打ち込みを受けてから委任管理者のメンバーに足す（security-tooling/ADR-0403）。
+// メンバーでないものを、project の名前の打ち込みを受けてから委任管理者のメンバーに足す（security-tooling/ADR-0012）。
 // 前提（security の資格情報、管理アカウントの資格情報、メール、委任管理者、security の session）が崩れているか、期待しない状態の
 // メンバーが在れば書かない。すべて Enabled なら書かずに通す。メールは引数にも出力にも載せず、所有者だけが読める一時ファイルで
-// aws へ渡す（repository-wide/ADR-0702 決定27）。書き込みの後にすべてを読み直す。
+// aws へ渡す（repository-wide/ADR-0031 決定27）。書き込みの後にすべてを読み直す。
 func addMacieMembers(o options, c *client, t *terminal) error {
 	caller, err := readCaller(c)
 	if err != nil {

@@ -159,7 +159,7 @@ run "role" {
 
   assert {
     condition     = aws_iam_role_policy_attachments_exclusive.this.policy_arns == toset(["arn:aws:iam::aws:policy/AdministratorAccess"])
-    error_message = "break-glass の role に付けるのは AdministratorAccess だけです（ADR-0301 決定19）。"
+    error_message = "break-glass の role に付けるのは AdministratorAccess だけです（ADR-0015 決定19）。"
   }
 
   assert {
@@ -250,7 +250,7 @@ run "password_policy" {
       aws_iam_account_password_policy.this.hard_expiry == false &&
       aws_iam_account_password_policy.this.allow_users_to_change_password
     )
-    error_message = "password は90日で失効し、失効した user が自分で変えられること（hard_expiry を有効にしない。organization-baseline/ADR-0201 決定5）。"
+    error_message = "password は90日で失効し、失効した user が自分で変えられること（hard_expiry を有効にしない。organization-baseline/ADR-0004 決定5）。"
   }
 
   assert {

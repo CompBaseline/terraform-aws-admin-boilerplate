@@ -14,7 +14,7 @@ uses an LLM, and no API key is asked for. Report to the user in Japanese.
 The extractor may miss dynamic expressions, `for_each` expansion, and values passed in from outside. Never conclude
 the absence of a dependency, non-use, or safety from a missing edge. On safety and non-use, answer only within what checks such as `terraform validate`,
 TFLint and Policy Test actually showed. Depending on external Terraform modules is forbidden by
-[ADR-0205](../../../docs/adr/0205-module-dependency-policy.md), and the graph cannot confirm compliance.
+[ADR-0009](../../../docs/adr/0009-module-dependency-policy.md), and the graph cannot confirm compliance.
 When asked about repository facts in general, point to `$repo-truth`.
 
 ## 1. Fetch the shared graph or build a graph

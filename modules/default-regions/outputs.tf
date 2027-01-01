@@ -1,5 +1,5 @@
 # 既定で有効なリージョンは、2019年3月20日より前に提供されたもので、無効にできない（AWS Account Management Reference Guide）。
-# 集合は増えも減りもしないので、literal で持つ（repository-wide/ADR-0209）。
+# 集合は増えも減りもしないので、literal で持つ（repository-wide/ADR-0013）。
 output "by_partition" {
   description = "partition を key にした、AWS が既定で有効とするリージョン（opt-in でないもの）の集合。持たない partition の key は置かない"
   value = {
@@ -11,7 +11,7 @@ output "by_partition" {
   }
 }
 
-# us-east-1 は、global のサービスの要求が向かうリージョンである（repository-wide/ADR-0209）。
+# us-east-1 は、global のサービスの要求が向かうリージョンである（repository-wide/ADR-0013）。
 output "used_by_partition" {
   description = "partition を key にした、使うリージョン（home_region と us-east-1）の集合"
   value = {

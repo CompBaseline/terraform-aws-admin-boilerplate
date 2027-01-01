@@ -325,7 +325,7 @@ test_violation_read_actions_unused if {
 	}
 }
 
-# --- plan の role に付けてよい customer managed policy（deployment-identity/ADR-0201 決定17）---
+# --- plan の role に付けてよい customer managed policy（deployment-identity/ADR-0005 決定17）---
 
 read_policy_address := "module.x.aws_iam_policy.workload_read"
 
@@ -428,7 +428,7 @@ test_violation_bootstrap_read_assume_not_action if {
 	fixture.has("[PLAN-ROLE-01]", p.deny) with input as with_role([s], []) with data.policy_plan.deployment_identity as decl
 }
 
-# --- env を限った policy（deployment_identity.env_only_policies。deployment-identity/ADR-0201 決定17）---
+# --- env を限った policy（deployment_identity.env_only_policies。deployment-identity/ADR-0005 決定17）---
 
 security_read_address := "module.x.aws_iam_policy.security_tooling_read[0]"
 

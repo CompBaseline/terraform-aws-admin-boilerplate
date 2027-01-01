@@ -1,6 +1,6 @@
-## サービス基盤のリポジトリへの引き渡し（docs/setup/service-handoff.md、repository-wide/ADR-0605 決定7）の、人が実行する入口
-## （.makefiles/README.md の `setup/`、ADR-0702 決定26・27）。払い出しを持つ env のアカウントの profile で行い、gh で受け側の
-## リポジトリの environment に secret を置く。scripts/aws/setup を起動するので、ホストで起動する（ADR-0504 決定1・3）。
+## サービス基盤のリポジトリへの引き渡し（docs/setup/service-handoff.md、repository-wide/ADR-0028 決定7）の、人が実行する入口
+## （.makefiles/README.md の `setup/`、ADR-0031 決定26・27）。払い出しを持つ env のアカウントの profile で行い、gh で受け側の
+## リポジトリの environment に secret を置く。scripts/aws/setup を起動するので、ホストで起動する（ADR-0022 決定1・3）。
 
 setup-service-handoff-%: export SETUP_PROFILE = $(call literal_value,PROFILE)
 setup-service-handoff-%: export SETUP_ENV = $(call literal_value,ENV)

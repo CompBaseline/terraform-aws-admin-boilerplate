@@ -251,7 +251,7 @@ test_violation_used_services_malformed if {
 	}
 }
 
-# 宣言の一覧は、ADR-0209 決定1 の費用の掛かる検知と記録の service と、その委任管理者の service。ecr を数えるのは、registry の
+# 宣言の一覧は、ADR-0013 決定1 の費用の掛かる検知と記録の service と、その委任管理者の service。ecr を数えるのは、registry の
 # ENHANCED のスキャンが Inspector の検知だから。
 test_declared_used_region_services if {
 	data.policy_plan.deployment_identity.used_region_services == ["config", "ecr", "guardduty", "inspector2", "macie2", "securityhub"]
@@ -266,7 +266,7 @@ test_pass_config_and_registry_scanning_in_one_used_region_deny if {
 	count(messages_for(w, di, regions)) == 0
 }
 
-# --- customer managed policy の Deny（repository-wide/ADR-0209 決定4）---
+# --- customer managed policy の Deny（repository-wide/ADR-0013 決定4）---
 
 hub := "arn:aws:securityhub:*:123456789012:hub/default"
 
@@ -377,7 +377,7 @@ test_violation_deny_on_other_role_does_not_cover if {
 	fixture.has(sprintf("[PLAN-REGION-01] p.json: %s の Allow が、ARN の region を * にして securityhub:enableorganizationadminaccount を許していますが、apply_identity の role", [governance_address]), messages_for(rcs, di, regions))
 }
 
-# plan と apply の role の Deny は inline policy に置く（deployment-identity/ADR-0201 決定13）。managed policy にだけ在る Deny は
+# plan と apply の role の Deny は inline policy に置く（deployment-identity/ADR-0005 決定13）。managed policy にだけ在る Deny は
 # 覆いと数えない。
 test_violation_plan_apply_deny_only_in_managed if {
 	rcs := array.concat(
@@ -795,7 +795,7 @@ test_violation_organization_analyzer_decl_malformed if {
 
 # --- PLAN-REGION-08（診断の完全一致）---
 
-msg08(role, address, res, region) := sprintf("[PLAN-REGION-08] p.json: %s の role の %s の Allow の Resource %s が、使うリージョン %v の外のリージョン %s を名指しています（CI の role の Allow が名指すリージョンは使うリージョンに限る。repository-wide/ADR-0208 決定4、ADR-0209 決定4）", [role, address, res, regions, region])
+msg08(role, address, res, region) := sprintf("[PLAN-REGION-08] p.json: %s の role の %s の Allow の Resource %s が、使うリージョン %v の外のリージョン %s を名指しています（CI の role の Allow が名指すリージョンは使うリージョンに限る。repository-wide/ADR-0012 決定4、ADR-0013 決定4）", [role, address, res, regions, region])
 
 only08(msgs) := {m | some m in msgs; startswith(m, "[PLAN-REGION-08]")}
 
@@ -856,9 +856,9 @@ test_named_region_not_resource_left_to_iam_05 if {
 
 # --- PLAN-REGION-09（診断の完全一致）---
 
-oa_shape_msg(address, sid, action) := sprintf("[PLAN-REGION-09] p.json: %s に、Sid %s の Allow がちょうど1つ在り、Condition を持たず、Action が %s だけで、Resource が使うリージョン %v の analyzer tabp-organization-external の ARN のちょうどの集合である形になっていません（security-tooling/ADR-0303 決定3、repository-wide/ADR-0209 決定4）", [address, sid, action, regions])
+oa_shape_msg(address, sid, action) := sprintf("[PLAN-REGION-09] p.json: %s に、Sid %s の Allow がちょうど1つ在り、Condition を持たず、Action が %s だけで、Resource が使うリージョン %v の analyzer tabp-organization-external の ARN のちょうどの集合である形になっていません（security-tooling/ADR-0009 決定3、repository-wide/ADR-0013 決定4）", [address, sid, action, regions])
 
-oa_extra_msg(role, address, sid) := sprintf("[PLAN-REGION-09] p.json: %s の role の %s の Allow %v が、組織の analyzer tabp-organization-external の作成か読み取りを、使うリージョン %v の、この名前の ARN の外まで許しています（security-tooling/ADR-0303 決定3、repository-wide/ADR-0209 決定4）", [role, address, sid, regions])
+oa_extra_msg(role, address, sid) := sprintf("[PLAN-REGION-09] p.json: %s の role の %s の Allow %v が、組織の analyzer tabp-organization-external の作成か読み取りを、使うリージョン %v の、この名前の ARN の外まで許しています（security-tooling/ADR-0009 決定3、repository-wide/ADR-0013 決定4）", [role, address, sid, regions])
 
 create_shape := oa_shape_msg(st_address, "CreateOrganizationAnalyzers", "access-analyzer:CreateAnalyzer")
 
@@ -892,7 +892,7 @@ test_violation_organization_analyzer_mixed_account_or_partition if {
 
 # --- PLAN-REGION-09（project・partition・アカウント、policy 変数、Condition）---
 
-oa_unreadable_msg := sprintf("[PLAN-REGION-09] p.json: %s の名前（接尾辞 -security-ci-apply-security-tooling）か、%s の ARN から、組織の analyzer の project・partition・アカウントを読めません（security-tooling/ADR-0303 決定3）", [st_address, workload_address])
+oa_unreadable_msg := sprintf("[PLAN-REGION-09] p.json: %s の名前（接尾辞 -security-ci-apply-security-tooling）か、%s の ARN から、組織の analyzer の project・partition・アカウントを読めません（security-tooling/ADR-0009 決定3）", [st_address, workload_address])
 
 # 管理の policy の名前が宣言の接尾辞で終わらなければ、文の有無を見ずに通さない。
 test_violation_organization_analyzer_project_unreadable if {
@@ -927,9 +927,9 @@ test_violation_organization_analyzer_condition if {
 	oa_only(oa_msgs([cond], [read_st(oa_arns(regions))])) == {create_shape}
 }
 
-oa_unsupported_msg(role, address, sid) := sprintf("[PLAN-REGION-09] p.json: %s の role の %s で、使うリージョンの集合を持たない partition aws-cn に、組織の analyzer tabp-organization-external の宣言した Sid の文 %v が残っています（Terraform はこの partition で文を置かない。security-tooling/ADR-0303 決定2・3）", [role, address, sid])
+oa_unsupported_msg(role, address, sid) := sprintf("[PLAN-REGION-09] p.json: %s の role の %s で、使うリージョンの集合を持たない partition aws-cn に、組織の analyzer tabp-organization-external の宣言した Sid の文 %v が残っています（Terraform はこの partition で文を置かない。security-tooling/ADR-0009 決定2・3）", [role, address, sid])
 
-oa_unsupported_grant_msg(role, address, sid) := sprintf("[PLAN-REGION-09] p.json: %s の role の %s の Allow %v が、使うリージョンの集合を持たない partition aws-cn で、組織の analyzer tabp-organization-external の作成か読み取りを許しています（Terraform はこの partition で文を置かない。security-tooling/ADR-0303 決定2・3）", [role, address, sid])
+oa_unsupported_grant_msg(role, address, sid) := sprintf("[PLAN-REGION-09] p.json: %s の role の %s の Allow %v が、使うリージョンの集合を持たない partition aws-cn で、組織の analyzer tabp-organization-external の作成か読み取りを許しています（Terraform はこの partition で文を置かない。security-tooling/ADR-0009 決定2・3）", [role, address, sid])
 
 cn_workload := "arn:aws-cn:iam::123456789012:policy/tabp-security-ci-apply-workload"
 

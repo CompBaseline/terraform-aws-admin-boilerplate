@@ -1,7 +1,7 @@
 name: Terraform Drift
 
 # 管理アカウントの identity root と workload root と、メンバーアカウントの identity root を、デプロイブランチの先頭の木で
-# 毎日 plan し、drift を検出する（ADR-0601 決定12）。適用は起動しない（同 決定14）。規則は README.md の「drift の job」。手順の定義は
+# 毎日 plan し、drift を検出する（ADR-0024 決定12）。適用は起動しない（同 決定14）。規則は README.md の「drift の job」。手順の定義は
 # .makefiles/terraform/operation/ci.mk だけが持つ。
 
 on:
@@ -147,7 +147,7 @@ jobs:
         id: target
         run: make ci-target-drift CI_ENV=admin RUNNER_MODE=host
 
-  # terraform-apply.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0601 決定9）。
+  # terraform-apply.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0024 決定9）。
   drift-infra-code-gate-admin:
     needs: drift-target-admin
     runs-on: ubuntu-24.04
@@ -438,7 +438,7 @@ jobs:
             cloudtrail.ap-northeast-1.amazonaws.com
             sso.ap-northeast-1.amazonaws.com
 
-      # skip ではなく失敗にする（ADR-0602 決定14）。environment admin-plan は保護ブランチと Pull Request の ref を許すので、
+      # skip ではなく失敗にする（ADR-0025 決定14）。environment admin-plan は保護ブランチと Pull Request の ref を許すので、
       # 定期の起動と手動の起動のほかで、デフォルトブランチのほかの workflow の定義から plan の role を取らせない。
       - name: Refuse runs outside the default branch
         id: refuse-off-default
@@ -965,7 +965,7 @@ jobs:
         id: target
         run: make ci-target-drift CI_ENV=security RUNNER_MODE=host
 
-  # terraform-apply-security.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0601 決定9）。
+  # terraform-apply-security.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0024 決定9）。
   drift-infra-code-gate-security:
     needs: drift-target-security
     runs-on: ubuntu-24.04
@@ -1784,7 +1784,7 @@ jobs:
         id: target
         run: make ci-target-drift CI_ENV=log-archive RUNNER_MODE=host
 
-  # terraform-apply-log-archive.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0601 決定9）。
+  # terraform-apply-log-archive.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0024 決定9）。
   drift-infra-code-gate-log-archive:
     needs: drift-target-log-archive
     runs-on: ubuntu-24.04
@@ -2585,7 +2585,7 @@ jobs:
         id: target
         run: make ci-target-drift CI_ENV=dev RUNNER_MODE=host
 
-  # terraform-apply-dev.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0601 決定9）。
+  # terraform-apply-dev.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0024 決定9）。
   drift-infra-code-gate-dev:
     needs: drift-target-dev
     runs-on: ubuntu-24.04
@@ -3382,7 +3382,7 @@ jobs:
         id: target
         run: make ci-target-drift CI_ENV=stg RUNNER_MODE=host
 
-  # terraform-apply-stg.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0601 決定9）。
+  # terraform-apply-stg.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0024 決定9）。
   drift-infra-code-gate-stg:
     needs: drift-target-stg
     runs-on: ubuntu-24.04
@@ -4179,7 +4179,7 @@ jobs:
         id: target
         run: make ci-target-drift CI_ENV=prd RUNNER_MODE=host
 
-  # terraform-apply-prd.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0601 決定9）。
+  # terraform-apply-prd.yaml の apply-infra-code-gate と同じ検出を、drift の job が plan する commit に掛ける（ADR-0024 決定9）。
   drift-infra-code-gate-prd:
     needs: drift-target-prd
     runs-on: ubuntu-24.04

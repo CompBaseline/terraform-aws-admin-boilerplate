@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -11,12 +11,12 @@ locals {
   region    = data.aws_region.current.region
   partition = data.aws_partition.current.partition
 
-  # us-east-1 の Topic を置くアカウントでだけ、その schedule を置く（ops-notification/ADR-0001 決定1、ADR-0102 決定1）。
+  # us-east-1 の Topic を置くアカウントでだけ、その schedule を置く（ops-notification/ADR-0001 決定1、ADR-0003 決定1）。
   # 数は名前だけから決める。Topic の ARN は鍵の Key Policy が名指すこの role の後に決まるので、数に使うと循環する。
   us_east_1_count = var.us_east_1_name == null ? 0 : 1
   topic_arns      = concat([var.topic_arn], var.us_east_1_name == null ? [] : [var.us_east_1_topic_arn])
 
-  # Amazon Q Developer in chat applications の custom notification の形（ops-notification/ADR-0102）。
+  # Amazon Q Developer in chat applications の custom notification の形（ops-notification/ADR-0003）。
   # region で、どちらの Topic を通った心拍かを区別する。
   # jsonencode は < > を \u003c \u003e に変え、Scheduler は生の input のトークンしか置換しないので戻す。
   messages = { for k, r in { this = local.region, us_east_1 = "us-east-1" } : k => replace(replace(jsonencode({
@@ -67,7 +67,7 @@ resource "aws_iam_role" "this" {
   }
 }
 
-# 鍵の暗号操作は IAM で与えず、Topic の鍵の Key Policy が名指す（ADR-0301 決定12）。
+# 鍵の暗号操作は IAM で与えず、Topic の鍵の Key Policy が名指す（ADR-0015 決定12）。
 resource "aws_iam_role_policy" "this" {
   name = "publish"
   role = aws_iam_role.this.name
@@ -104,7 +104,7 @@ resource "aws_iam_role_policy_attachments_exclusive" "this" {
 }
 
 resource "aws_scheduler_schedule" "this" {
-  #checkov:skip=CKV_AWS_297:本文は機微な値を持たない固定の文で、CMK は守りを足さない（usecases/ops-notification/docs/adr/0102-daily-heartbeat.md 決定7）。撤回: 本文が機微な値を持つとき
+  #checkov:skip=CKV_AWS_297:本文は機微な値を持たない固定の文で、CMK は守りを足さない（usecases/ops-notification/docs/adr/0003-daily-heartbeat.md 決定7）。撤回: 本文が機微な値を持つとき
   name                         = var.name
   group_name                   = aws_scheduler_schedule_group.this.name
   schedule_expression          = "cron(0 9 * * ? *)"
@@ -121,7 +121,7 @@ resource "aws_scheduler_schedule" "this" {
     role_arn = aws_iam_role.this.arn
     input    = local.messages.this
 
-    # retry の上限は 1 日未満に収める（ops-notification/ADR-0102 決定3）。
+    # retry の上限は 1 日未満に収める（ops-notification/ADR-0003 決定3）。
     retry_policy {
       maximum_event_age_in_seconds = 3600
       maximum_retry_attempts       = 185
@@ -133,7 +133,7 @@ resource "aws_scheduler_schedule" "this" {
 }
 
 resource "aws_scheduler_schedule" "us_east_1" {
-  #checkov:skip=CKV_AWS_297:本文は機微な値を持たない固定の文で、CMK は守りを足さない（usecases/ops-notification/docs/adr/0102-daily-heartbeat.md 決定7）。撤回: 本文が機微な値を持つとき
+  #checkov:skip=CKV_AWS_297:本文は機微な値を持たない固定の文で、CMK は守りを足さない（usecases/ops-notification/docs/adr/0003-daily-heartbeat.md 決定7）。撤回: 本文が機微な値を持つとき
   count                        = local.us_east_1_count
   region                       = "us-east-1"
   name                         = var.us_east_1_name

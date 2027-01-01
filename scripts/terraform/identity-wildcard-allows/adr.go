@@ -589,7 +589,7 @@ func renderADR(content string, d decl) (string, error) {
 
 // doc-pair:begin
 
-// copyRegions は、訳 dst の組の表の区間の中身を、正本 src の同じ区間の中身で置き換えます（ADR-0701 決定7。生成区間は
+// copyRegions は、訳 dst の組の表の区間の中身を、正本 src の同じ区間の中身で置き換えます（ADR-0030 決定7。生成区間は
 // 正本と訳で同じバイト）。訳の見出しは訳されているので、節の位置は問わない。
 func copyRegions(dst, src string) (string, error) {
 	srcLines := strings.Split(src, "\n")

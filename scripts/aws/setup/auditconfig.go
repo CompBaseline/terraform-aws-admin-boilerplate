@@ -207,7 +207,7 @@ func (s deliveryStatement) sourceAccounts() ([]string, bool) {
 }
 
 // checkConfigSourcePolicy は、受けの Bucket の Bucket Policy の配信の文（deliveryStatement.delivers）が、宣言の配信元
-// sources とアカウントの集合で一致し、数も同じであることを確かめる（ADR-0702 決定15 の独立した経路の突き合わせ）。
+// sources とアカウントの集合で一致し、数も同じであることを確かめる（ADR-0031 決定15 の独立した経路の突き合わせ）。
 // 一致すれば true。行には env の名前と件数だけを出す。
 func checkConfigSourcePolicy(c *client, r *report, w io.Writer, v auditVault, sources []configSource) (bool, error) {
 	var resp struct {
@@ -548,7 +548,7 @@ func checkConfigSource(c *client, r *report, w io.Writer, v auditVault, src conf
 
 // checkConfigReplica は、受けの Bucket の object obj について、保管庫の同じ key に replica が在り、COMPLIANCE の保持が、
 // 受けの Bucket での作成から days 日以上（auditRetentionSlack 未満の不足は許す）付くことを確かめる。
-// 保持の起点は保証しないので（audit-evidence/ADR-0106 の検証方法）、受けの Bucket での作成からの差を確認にせず出す。
+// 保持の起点は保証しないので（audit-evidence/ADR-0007 の検証方法）、受けの Bucket での作成からの差を確認にせず出す。
 func checkConfigReplica(c *client, r *report, w io.Writer, v auditVault, label string, obj landingObject, days int) error {
 	var ret struct {
 		Retention *struct {

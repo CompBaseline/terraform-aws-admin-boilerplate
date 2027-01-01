@@ -32,7 +32,7 @@ var (
 )
 
 // renderBranchSets は、印 `# branch-set: <集合>` を持つ行を、分岐のパターンの宣言から生成し直します
-// （ADR-0603 決定2-3）。対象は .github/workflows の workflow で、印を置けるのは on.<event>.branches(-ignore) の
+// （ADR-0026 決定2-3）。対象は .github/workflows の workflow で、印を置けるのは on.<event>.branches(-ignore) の
 // キーの行と、if: の行である。印の無い branches(-ignore) の一覧は、apply の workflow の on.push.branches
 // （[renderApplyTriggers] が生成する）のほかはエラーにする —— 宣言の外にパターンが残る。applyPaths は
 // apply の workflow の root からの位置で、そこに印を置くこともエラーにする。書き込みはしない。
@@ -343,7 +343,7 @@ var (
 )
 
 // checkRefLiterals は、workflow と composite action の式（`${{ }}` と if: の値）が、ブランチの名前か ref を
-// 値に持つ値を、式の中で作った文字列と比べていないことを確かめます（ADR-0603 検証方法。判定は
+// 値に持つ値を、式の中で作った文字列と比べていないことを確かめます（ADR-0026 検証方法。判定は
 // [refComparisons]）。印 `# branch-set:` の行では、生成した項（[renderIfLine] が書き換える部分）だけを除いて
 // 見る。読んだ式の数を返す。対象のファイルか式が1件も無いとき、`${{` と if: のキーの字面の数が読めた数と
 // 食い違うとき、式として読めないものがあるときは失敗する。

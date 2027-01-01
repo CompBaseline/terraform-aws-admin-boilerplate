@@ -2,7 +2,7 @@ locals {
   name_prefix = "${var.project}-${var.env}"
 }
 
-# partition ごとの、既定で有効なリージョン（repository-wide/ADR-0209）。
+# partition ごとの、既定で有効なリージョン（repository-wide/ADR-0013）。
 module "default_regions" {
   source = "../../modules/default-regions"
 
@@ -35,7 +35,7 @@ module "regional_controls" {
   regions     = module.default_regions.by_partition[data.aws_partition.current.partition]
 }
 
-# 管理アカウントは Inspector の範囲の外なので置かない（account-baseline/ADR-0104 決定2）。
+# 管理アカウントは Inspector の範囲の外なので置かない（account-baseline/ADR-0005 決定2）。
 module "registry_scanning" {
   source = "./internal/registry-scanning"
   count  = var.env == "admin" ? 0 : 1
@@ -57,7 +57,7 @@ moved {
   to   = module.config_recorder
 }
 
-# repository-wide/ADR-0210 決定2。
+# repository-wide/ADR-0014 決定2。
 module "project_token" {
   source = "../../modules/project-token"
 }

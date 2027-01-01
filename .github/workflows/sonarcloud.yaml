@@ -4,7 +4,7 @@ run-name: ${{ github.event.pull_request && format('pr={0} base={1} action={2}', 
 # check-triggers-title:end
 
 # 保守性（重複・複雑度）の報告。必須検査にせず、quality gate の結果では落とさない。Pull Request の
-# 解析が新しく報告した所見に影響の重大度 BLOCKER か HIGH があれば findings の job を落とす（ADR-0501 決定6）。
+# 解析が新しく報告した所見に影響の重大度 BLOCKER か HIGH があれば findings の job を落とす（ADR-0019 決定6）。
 
 # Pull requests only: on the free plan, analysing a branch that is not the organisation's main
 # branch is refused, and reading its quality gate returns 403.

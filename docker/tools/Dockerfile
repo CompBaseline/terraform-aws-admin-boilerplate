@@ -1,5 +1,5 @@
 # 道具を提供するイメージ。**版の出所はこのファイルではない。** 版の出所・段構成と、
-# **terraform をここへ足さない**理由は docker/tools/README.md が持つ（ADR-0503 決定1・2・5・10・11）。
+# **terraform をここへ足さない**理由は docker/tools/README.md が持つ（ADR-0021 決定1・2・5・10・11）。
 
 
 # ==============================================================================
@@ -24,7 +24,7 @@ ENV MISE_DATA_DIR=/root/.local/share/mise \
     # ホスト側の MISE_DISABLE_TOOLS をコンテナへ持ち込ませない。導入する道具は [tools] の
     # 宣言だけで決まる。
     MISE_DISABLE_TOOLS="" \
-    # 道具を mise.lock の取得元と照合値からだけ入れる（ADR-0503 決定2）。
+    # 道具を mise.lock の取得元と照合値からだけ入れる（ADR-0021 決定2）。
     MISE_LOCKED=1
 # 版と照合値は make pin-mise-resolve が mise.toml の min_version から書く写しで、make pin-mise-check が守る。
 ARG TARGETARCH
@@ -48,7 +48,7 @@ WORKDIR /app
 COPY mise.toml mise.lock ./
 RUN mise trust mise.toml
 
-# ベースイメージの Go が mise.toml の宣言と一致することを強制する（ADR-0503 決定3）。
+# ベースイメージの Go が mise.toml の宣言と一致することを強制する（ADR-0021 決定3）。
 #
 # 値をここで mise.toml から直接読まない理由は mise.toml 冒頭が持つ。焼き込みは
 # `make versions-apply` が書き `versions-check` が守る。
@@ -59,7 +59,7 @@ RUN set -eu; \
       echo "Go の版がずれています: 宣言=$declared_go / ベースイメージ=$actual" >&2; \
       echo "docker/tools/Dockerfile の FROM と mise.toml の go を揃えてください（make versions-apply）" >&2; exit 1; }
 
-# トークンの渡し方と未認証時の制限は docker/tools/README.md が持つ（ADR-0503 決定12）。
+# トークンの渡し方と未認証時の制限は docker/tools/README.md が持つ（ADR-0021 決定12）。
 # go: backend は mise.toml の go を mise 管理の Go として要求するが、この段の Go はベースイメージが
 # 提供する（版の一致は上の RUN が守る）。
 RUN --mount=type=secret,id=github_token \
@@ -103,7 +103,7 @@ RUN mkdir /out \
 # ==============================================================================
 FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS go_tools
 
-# git: 運用機構とそのテストが git を実際に起動する（ADR-0503 決定6）。
+# git: 運用機構とそのテストが git を実際に起動する（ADR-0021 決定6）。
 # make: レシピをコンテナ側で実行する経路のため。
 RUN apt-get update \
     && apt-get install -y --no-install-recommends bash ca-certificates git make \
@@ -164,7 +164,7 @@ RUN set -eu; \
     ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm; \
     [ "$(pnpm --version)" = "$pnpm_version" ]
 
-# frozen で入れる根拠は ADR-0503 決定17・18。package.json の版は make versions-apply が mise.toml から書く写しである。
+# frozen で入れる根拠は ADR-0021 決定17・18。package.json の版は make versions-apply が mise.toml から書く写しである。
 WORKDIR /opt/node-tools
 COPY docker/tools/node/package.json docker/tools/node/pnpm-lock.yaml docker/tools/node/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --prod --store-dir /tmp/pnpm-store
@@ -172,7 +172,7 @@ RUN pnpm install --frozen-lockfile --prod --store-dir /tmp/pnpm-store
 # ==============================================================================
 # node_tools: npm エコシステムの道具
 # ==============================================================================
-# pnpm と curl はこの段へ持ち込まない（ADR-0503 決定11）。
+# pnpm と curl はこの段へ持ち込まない（ADR-0021 決定11）。
 FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS node_tools
 
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
@@ -202,7 +202,7 @@ CMD []
 # python_tools_builder: uv で道具を lockfile どおりに入れる
 # ==============================================================================
 # PyPI の道具は glibc の段に置く。musl（alpine）では aarch64 の wheel が揃わず、wheel だけで解けない
-# （ADR-0503 決定16）。uv は上流が配布するイメージから取り、digest は docker/images-pin.toml が持つ。
+# （ADR-0021 決定16）。uv は上流が配布するイメージから取り、digest は docker/images-pin.toml が持つ。
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv_dist
 
 FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS python_tools_builder
@@ -219,7 +219,7 @@ ENV UV_PYTHON_DOWNLOADS=never \
     UV_NO_CACHE=1 \
     UV_CONCURRENT_DOWNLOADS=1
 
-# ハッシュ照合つきで、wheel だけを入れる根拠は ADR-0503 決定15-17。lockfile は make py-lock が作る。
+# ハッシュ照合つきで、wheel だけを入れる根拠は ADR-0021 決定15-17。lockfile は make py-lock が作る。
 WORKDIR /opt/python-tools
 COPY python/pylock.graphify.toml ./
 RUN uv venv --no-config --python /usr/local/bin/python3 /opt/python-tools/venv \
@@ -229,7 +229,7 @@ RUN uv venv --no-config --python /usr/local/bin/python3 /opt/python-tools/venv \
 # ==============================================================================
 # python_tools: PyPI エコシステムの道具
 # ==============================================================================
-# uv はこの段へ持ち込まない（ADR-0503 決定11）。
+# uv はこの段へ持ち込まない（ADR-0021 決定11）。
 FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS python_tools
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -263,7 +263,7 @@ CMD []
 # ==============================================================================
 # portal_tools_builder: 構成図を描く道具を lockfile どおりに入れる
 # ==============================================================================
-# 段を分ける理由は ADR-0503 決定7 の後の段落、公開の決定は ADR-0704。
+# 段を分ける理由は ADR-0021 決定7 の後の段落、公開の決定は ADR-0033。
 FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS portal_tools_builder
 
 # pipefail 付きのシェルへ切り替える理由は go_tools_builder 段の SHELL 直上が持つ。
@@ -297,7 +297,7 @@ RUN set -eu; \
       echo "docker/tools/Dockerfile の FROM と mise.toml の python を揃えてください（make versions-apply）" >&2; exit 1; }
 
 # git: TerraVision は、git が PATH に無いと起動時に止まる。
-# 版を固定し、配布元から消えたら build を落とす（ADR-0503 決定7 の後の段落）。
+# 版を固定し、配布元から消えたら build を落とす（ADR-0021 決定7 の後の段落）。
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         git=1:2.39.5-0+deb12u3 \

@@ -1,4 +1,4 @@
-# finops の予算と通知の形（finops/ADR-0001・0101、ADR-0402 決定1・2）。予算を停止機構にせず、費用を filter で絞らず、
+# finops の予算と通知の形（finops/ADR-0001・0003、ADR-0018 決定1・2）。予算を停止機構にせず、費用を filter で絞らず、
 # 予算と異常の通知を Topic 1つへだけ送る。plan で決まらない値は、違反の有無を判定できないので落とす。
 package plan.finops
 

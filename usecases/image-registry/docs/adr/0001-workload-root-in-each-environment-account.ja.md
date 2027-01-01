@@ -5,13 +5,13 @@
 - Status: Accepted
 - Date: 2026-12-24
 - Scope: image-registry
-- Related: repository-wide/ADR-0301, repository-wide/ADR-0604
+- Related: repository-wide/ADR-0015, repository-wide/ADR-0027
 
 ## Context
 
 共有の基盤を持つユースケースを資源ごとに分け、各環境のアカウントに置き、共有基盤用のアカウントを設けないことは決まっている（#94）。このユースケースの置き場所は README の冒頭と入力 `env` が述べているが、それを選んだ判断と捨てた案は記録されていない。
 
-state は apply する role ごとに root を分ける（repository-wide/ADR-0604 (state-split-by-apply-role) 決定2-5）。このユースケースは bootstrap の構成物ではないので、identity root ではなく workload root に置く。
+state は apply する role ごとに root を分ける（repository-wide/ADR-0027 (state-split-by-apply-role) 決定2-5）。このユースケースは bootstrap の構成物ではないので、identity root ではなく workload root に置く。
 
 ## Decision
 
@@ -22,7 +22,7 @@ state は apply する role ごとに root を分ける（repository-wide/ADR-06
 
 ### 案A: 共有基盤用のアカウントに repository を置き、各環境のアカウントから pull する
 
-共有基盤の持ち主の判断（#94）で採らなかった。repository policy が別のアカウントの pull を許すことになり、cross-account access を既定で許容しない方針（repository-wide/ADR-0301 (least-privilege-policy) 決定18）の例外を、環境が3つで共有の利点が小さいところに作ることになる。
+共有基盤の持ち主の判断（#94）で採らなかった。repository policy が別のアカウントの pull を許すことになり、cross-account access を既定で許容しない方針（repository-wide/ADR-0015 (least-privilege-policy) 決定18）の例外を、環境が3つで共有の利点が小さいところに作ることになる。
 
 ### 案B: 管理アカウントに置く
 
@@ -37,7 +37,7 @@ state は apply する role ごとに root を分ける（repository-wide/ADR-06
 
 - `env` が dev・stg・prd のどれかであることは validation が見る。
 - どのアカウントに apply するかは env の root と apply の経路が決める。このユースケースは見ない。
-- アカウント間の複製を持たないことを直接照らす検査は無い。apply の role の権限の列挙（deployment-identity/ADR-0201 (enumerated-permissions) 決定13）に ECR の複製の操作が無いことに依る。
+- アカウント間の複製を持たないことを直接照らす検査は無い。apply の role の権限の列挙（deployment-identity/ADR-0005 (enumerated-permissions) 決定13）に ECR の複製の操作が無いことに依る。
 
 ## 検証方法
 

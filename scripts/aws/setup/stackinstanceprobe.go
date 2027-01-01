@@ -28,7 +28,7 @@ const stackSetLabel = "StackSet "
 // stack-instance-region-probe は、管理アカウントの apply-identity の role の、stack instance の操作の文
 // （usecases/deployment-identity/internal/github-oidc/policies.tf の ManageMemberRoleStackInstances と
 // LimitMemberRoleStackInstanceRegions）が、UpdateStackInstances の実際の要求で region を限るかを実測する
-// （ADR-0702 決定27 の認可の実測、deployment-identity/ADR-0201 決定4）。
+// （ADR-0031 決定27 の認可の実測、deployment-identity/ADR-0005 決定4）。
 
 const (
 	probePrefix     = "g559p"
@@ -52,7 +52,7 @@ const (
 )
 
 var (
-	// stackInstanceProbeWrites に足せるのは、ADR-0702 決定27 の認可の実測の閉じた一覧の操作だけである。
+	// stackInstanceProbeWrites に足せるのは、ADR-0031 決定27 の認可の実測の閉じた一覧の操作だけである。
 	stackInstanceProbeWrites = []string{
 		"cloudformation create-stack-set", "iam create-role", "iam put-role-policy", "sts assume-role",
 		"cloudformation update-stack-instances", "cloudformation delete-stack-set", "iam delete-role-policy", "iam delete-role",
@@ -374,7 +374,7 @@ func probeStackInstanceRegions(o options, c *client, t *terminal) (err error) {
 	return p.run(principal, userID)
 }
 
-// preconditions は、書く前の読み取り（ADR-0702 決定27）。
+// preconditions は、書く前の読み取り（ADR-0031 決定27）。
 func (p *probe) preconditions() (principal, userID string, err error) {
 	if p.o.region == usEast1 {
 		return "", "", xerrors.Wrap(errPrecondition, "provider の region が us-east-1 なので、regions の3通りを分けられません")
@@ -788,7 +788,7 @@ func (p *probe) waitOperation(id string) (string, error) {
 
 // verdict は、stop が nil でなければ、途中で止まった role と、その後の打たなかった role も NG の行に出す。
 func (p *probe) verdict(results [][]result, stop error) error {
-	r := newReport(p.w, "判定: UpdateStackInstances の regions の認可（ADR-0702 決定27 の認可の実測）")
+	r := newReport(p.w, "判定: UpdateStackInstances の regions の認可（ADR-0031 決定27 の認可の実測）")
 	cases := regionCases(p.o.region)
 	reason := "対照（D0・A）が期待と違うので、"
 

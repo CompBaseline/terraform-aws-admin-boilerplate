@@ -1,5 +1,5 @@
 // repo-settings は、リポジトリの保護設定 —— ブランチの ruleset、デプロイの environment、Private Vulnerability
-// Reporting —— を、宣言から生成・適用し、実態と突き合わせます（ADR-0603 決定1-7、ADR-0702 決定10-12）。
+// Reporting —— を、宣言から生成・適用し、実態と突き合わせます（ADR-0026 決定1-7、ADR-0031 決定10-12）。
 //
 // 人が書く宣言は3つです。
 //
@@ -8,7 +8,7 @@
 //	.github/settings/private-vulnerability-reporting.json Private Vulnerability Reporting を有効にするか
 //
 // ruleset の宣言は、保護対象の種類（線の役割とデプロイブランチ）ごとに .github/settings/rulesets/ に1つ置きます
-// （ADR-0603 決定35）。人が書くファイルで、対象（include）と required の context の一覧だけを branches.json と
+// （ADR-0026 決定35）。人が書くファイルで、対象（include）と required の context の一覧だけを branches.json と
 // .github/settings/checks.json から生成します。apply の environment を使う workflow は、
 // on.push.branches をその env のデプロイブランチへ生成します。ほかの workflow は、印 `# branch-set: <集合>` を持つ
 // 行を生成します。environment のパターンはファイルへ書き出さず、適用と突合のたびに展開します。
@@ -21,23 +21,23 @@
 //	       checks.json の自身の paths が check の読む入力を覆うことも見る
 //	drift  実態を GET で読み、宣言との差分を報せる。宣言に無い名前の ruleset が実在すれば、それも差分とする
 //	sync   drift と同じ差分を、GitHub への書き込みで解消する（管理者の資格情報を要する）
-//	source デプロイブランチへ入る Pull Request の head を検査する（ADR-0603 決定31。線の検証の run を GitHub から読む）
+//	source デプロイブランチへ入る Pull Request の head を検査する（ADR-0026 決定31。線の検証の run を GitHub から読む）
 //	merge-source  昇格を merge する直前に、Pull Request（-pr・-head）の出所の検査を今の状態で取り直す（読み取りのみ）
 //	merged-reporters  昇格を merge した後に、required の名前の check の報告元の workflow を照らす（読み取りのみ）
 //	contract  source が GitHub で探す線の検証の workflow・event・job を `repo-settings: contract <種類> <workflow> <値>` の
-//	       行で出す（ADR-0603 決定50。GitHub にも木にも触れない）
+//	       行で出す（ADR-0026 決定50。GitHub にも木にも触れない）
 //	deploy-branch  env のデプロイブランチの名前を出す
 //	delete-labels  リポジトリのラベルをすべて消す（make setup-repo の連鎖。管理者の資格情報を要する。以下同じ）
 //	create-labels  labels.json のラベルを作るか、同じ名前のものを宣言へ書き換える
 //	enable-workflows  disabled_fork の workflow を有効にする
-//	create-deploy-branch  立ち上げ中の env のデプロイブランチを、作る前の条件（ADR-0603 決定35）をすべて満たすときだけ、
+//	create-deploy-branch  立ち上げ中の env のデプロイブランチを、作る前の条件（ADR-0026 決定35）をすべて満たすときだけ、
 //	       デフォルトブランチの先頭から作る
-//	bringing-up-approvers  立ち上げ中の env の承認者（ADR-0603 決定49）が揃っていることを確かめる（読み取りのみ）
+//	bringing-up-approvers  立ち上げ中の env の承認者（ADR-0026 決定49）が揃っていることを確かめる（読み取りのみ）
 //	deploy-branch-exists  env のデプロイブランチが在ることを GET で確かめる（無ければ失敗する）
-//	deploy-branch-created  作成して ruleset を適用したデプロイブランチが、ADR-0603 決定35 の条件を満たすことを確かめる（読み取りのみ）。
+//	deploy-branch-created  作成して ruleset を適用したデプロイブランチが、ADR-0026 決定35 の条件を満たすことを確かめる（読み取りのみ）。
 //	       満たさなければ、作り直してよいかと、消すものを出す
-//	deploy-branch-runs  env のデプロイブランチの名前の run を、起動した更新で分けて出す（読み取りのみ。ADR-0603 決定49）
-//	bringing-up-removable  env の立ち上げの承認者を外してよいかのうち、GitHub から読める条件を確かめる（読み取りのみ。ADR-0603 決定49）
+//	deploy-branch-runs  env のデプロイブランチの名前の run を、起動した更新で分けて出す（読み取りのみ。ADR-0026 決定49）
+//	bringing-up-removable  env の立ち上げの承認者を外してよいかのうち、GitHub から読める条件を確かめる（読み取りのみ。ADR-0026 決定49）
 //	delete-ruleset  宣言に無い名前の ruleset を、名前に当たるものがちょうど1件で、宣言の ruleset がどれも宣言どおりに
 //	       実在するとき（承認者数の例外を除く）だけ消す
 package main
@@ -366,7 +366,7 @@ func runSetup(ctx context.Context, sub, root string, c githubClient, repo, env s
 type declarations struct {
 	branches     branches
 	environments []environment
-	// bringingUp は、立ち上げ中として名指された env（ADR-0603 決定49）。無ければ空。
+	// bringingUp は、立ち上げ中として名指された env（ADR-0026 決定49）。無ければ空。
 	bringingUp             string
 	vulnerabilityReporting bool
 	rulesets               []rulesetDecl
@@ -606,7 +606,7 @@ func drift(ctx context.Context, root string, c githubClient, repo string, out io
 			fmt.Fprintf(out, "  - %s\n", f)
 		}
 		if len(exceptions) > 0 {
-			fmt.Fprintln(out, "  ADR-0603 決定7 の例外（承認者数の要件）に当たるずれ:")
+			fmt.Fprintln(out, "  ADR-0026 決定7 の例外（承認者数の要件）に当たるずれ:")
 			for _, f := range exceptions {
 				fmt.Fprintf(out, "  - %s\n", f)
 			}

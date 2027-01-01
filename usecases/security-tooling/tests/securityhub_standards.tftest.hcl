@@ -1,4 +1,4 @@
-# このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読（security-tooling/ADR-0404 の
+# このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読（security-tooling/ADR-0013 の
 # 「このリポジトリの運用（公式推奨からの逸脱）」）。値の形は internal/securityhub-standards の Unit Test が見る。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
@@ -35,7 +35,7 @@ run "subscriptions_follow_switch" {
   }
 }
 
-# provider の region が us-east-1 なら、置く値で購読するのは us-east-1 だけである（repository-wide/ADR-0209 決定8）。
+# provider の region が us-east-1 なら、置く値で購読するのは us-east-1 だけである（repository-wide/ADR-0013 決定8）。
 run "subscriptions_follow_home_us_east_1" {
   command = plan
 

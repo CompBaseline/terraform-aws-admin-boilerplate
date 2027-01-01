@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -12,7 +12,7 @@ locals {
   partition = data.aws_partition.current.partition
 }
 
-# guardrail と channel role に同じ policy を置く（ops-notification/ADR-0201）。guardrail を省くと AdministratorAccess になる。
+# guardrail と channel role に同じ policy を置く（ops-notification/ADR-0004）。guardrail を省くと AdministratorAccess になる。
 resource "aws_iam_policy" "read" {
   name   = "${var.name}-read"
   path   = "/"
@@ -29,7 +29,7 @@ resource "aws_iam_role" "this" {
       Effect    = "Allow"
       Principal = { Service = "chatbot.amazonaws.com" }
       Action    = "sts:AssumeRole"
-      # 要求元をアカウントで限る（confused deputy。ops-notification/ADR-0201 決定5）。
+      # 要求元をアカウントで限る（confused deputy。ops-notification/ADR-0004 決定5）。
       Condition = { StringEquals = { "aws:SourceAccount" = local.account } }
     }]
   })
@@ -47,7 +47,7 @@ resource "aws_iam_role_policies_exclusive" "this" {
   policy_names = []
 }
 
-# 付け外しは attachment に持たせ、policy_arn で policy を参照する（repository-wide/ADR-0301 決定21）。
+# 付け外しは attachment に持たせ、policy_arn で policy を参照する（repository-wide/ADR-0015 決定21）。
 resource "aws_iam_role_policy_attachment" "read" {
   role       = aws_iam_role.this.name
   policy_arn = aws_iam_policy.read.arn
@@ -58,7 +58,7 @@ resource "aws_iam_role_policy_attachments_exclusive" "this" {
   policy_arns = [aws_iam_role_policy_attachment.read.policy_arn]
 }
 
-# identity root が先に作る service-linked role を名前で読み、無ければ plan で落とす（ops-notification/ADR-0201 決定9）。
+# identity root が先に作る service-linked role を名前で読み、無ければ plan で落とす（ops-notification/ADR-0004 決定9）。
 data "aws_iam_role" "chatbot_service_linked" {
   name = "AWSServiceRoleForAWSChatbot"
 
@@ -70,7 +70,7 @@ data "aws_iam_role" "chatbot_service_linked" {
   }
 }
 
-# Chatbot の API は us-east-2・us-west-2・eu-west-1・ap-southeast-1 にだけ在り、Provider はほかの region を us-west-2 へ寄せる（ops-notification/ADR-0201）。
+# Chatbot の API は us-east-2・us-west-2・eu-west-1・ap-southeast-1 にだけ在り、Provider はほかの region を us-west-2 へ寄せる（ops-notification/ADR-0004）。
 resource "aws_chatbot_slack_channel_configuration" "this" {
   region                      = "us-west-2"
   configuration_name          = var.name
@@ -100,7 +100,7 @@ resource "aws_chatbot_slack_channel_configuration" "this" {
       error_message = "us_east_1.topic_arn が、この module と同じアカウントと partition の us-east-1 の Topic ではありません。"
     }
 
-    # Chatbot の構成の region（us-west-2）と us-east-1 は aws の partition の region（ops-notification/ADR-0001 決定1、ADR-0201 決定6）。
+    # Chatbot の構成の region（us-west-2）と us-east-1 は aws の partition の region（ops-notification/ADR-0001 決定1、ADR-0005 決定6）。
     precondition {
       condition     = local.partition == "aws"
       error_message = "Chatbot の構成の region（us-west-2）は aws の partition の region です。このユースケースは aws の partition の外では動きません（ops-notification/ADR-0001 決定1）。"

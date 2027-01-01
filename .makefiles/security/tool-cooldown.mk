@@ -2,9 +2,9 @@
 ##
 ## **このターゲット群だけはホストで実行する。** 検査の入力が version manager 自身だからである
 ## —— mise.toml の短縮名がどの backend へ解決されるかは、mise に聞くほかない。ツールランナーの
-## 提供段には version manager を残していないため（ADR-0503 決定11）、コンテナ経由では成立しない。
+## 提供段には version manager を残していないため（ADR-0021 決定11）、コンテナ経由では成立しない。
 ##
-## CI でも ADR-0503 決定7 のとおり実行環境へ直接用意するので、同じ経路で動く。
+## CI でも ADR-0021 決定7 のとおり実行環境へ直接用意するので、同じ経路で動く。
 ##
 ## GitHub API は未認証だと 60 req/hour（IP 単位）で1回の実行を賄えないため GITHUB_TOKEN を渡す。
 ## CI は workflow が渡し、手元では gh から借りる。
@@ -29,7 +29,7 @@ tool-cooldown-candidate:
 
 .PHONY: tool-cooldown-audit ## 宣言全件の cooldown 状況を棚卸し（警告のみ・ゲートしない）
 ## バイパスの期限切れだけは失敗させる。**期限は宣言が変わらなくても訪れる**ため、
-## このターゲットは定期実行にも載せる（ADR-0702 決定18）。
+## このターゲットは定期実行にも載せる（ADR-0031 決定18）。
 # host(toolchain/tool-cooldown): github — GitHub の API で版の齢を引く
 tool-cooldown-audit:
 	@$(call RUN_SCRIPT_HOST_GITHUB,toolchain/tool-cooldown,audit $(COOLDOWN_REPORT))

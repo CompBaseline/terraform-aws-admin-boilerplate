@@ -1,5 +1,5 @@
 // promotion-compat は、線へ入る Pull Request の merge の木を、env を持つ各デプロイブランチの先頭のコードの昇格の受付が
-// 読めるかを確かめます（ADR-0603 決定50〜52）。
+// 読めるかを確かめます（ADR-0026 決定50〜52）。
 //
 //	promotion-compat check
 //	    線の Pull Request の gate から呼ぶ。入力: BASE_SHA（Pull Request の base の commit）・MERGE_SHA（merge の結果の

@@ -1,4 +1,4 @@
-// Package removaltouch は、Pull Request の変更が、サンプルの取り除きに関わるかを判定する（ADR-0603 決定17）。gate は、
+// Package removaltouch は、Pull Request の変更が、サンプルの取り除きに関わるかを判定する（ADR-0026 決定17）。gate は、
 // 宣言で select が removal の検査（取り除いた後の木を検査する検査）を、この判定が関わるとしたときだけ走らせる。
 //
 // 判定に使う名前空間・名前・パスは、取り除きの範囲の宣言（[File]）が持つ。宣言は sample-remove が manifest から書き、
@@ -24,7 +24,7 @@ const File = ".github/settings/removal-scope.json"
 // Context は、変更した行を、取り除きの区間の印からこの行数以内なら関わるとする幅。
 const Context = 3
 
-// 当たり方（ADR-0603 決定17 の4つ）と、区間を解釈できないファイル。
+// 当たり方（ADR-0026 決定17 の4つ）と、区間を解釈できないファイル。
 const (
 	RuleRegion   = "区間か印の前後"
 	RuleMarker   = "印の行の増減"

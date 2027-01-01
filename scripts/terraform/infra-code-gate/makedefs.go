@@ -32,7 +32,7 @@ var checkSetWord = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])check-set(?:[^A-Za-z0
 var (
 	errMakeDefs = xerrors.New("起動の定義（make）を解けません")
 
-	// protectedEntries は、ADR-0103 決定14 が検出の道具の起点とする make の入口です。インフラ内コード・resource の順序・
+	// protectedEntries は、ADR-0004 決定14 が検出の道具の起点とする make の入口です。インフラ内コード・resource の順序・
 	// 層・root の各検査と、決定11 の制約と検出への job の依存を確かめる検査。
 	protectedEntries = []string{
 		"infra-code-gate", "resource-order-check", "layer-check", "root-check",
@@ -400,7 +400,7 @@ func subMakeTargets(text string) ([]string, error) {
 }
 
 // checkSetJudges は、組の入口のうち、組が entries のどれかを含むものがあるかを返します。その入口では、check-set が
-// entries の検査の合否を判定する（ADR-0103 決定14 の結果の判定）。組の入口は、recipe が checkSetLine の1行だけで、
+// entries の検査の合否を判定する（ADR-0004 決定14 の結果の判定）。組の入口は、recipe が checkSetLine の1行だけで、
 // target の名前が lib/checkset の組である rule とする。check-set をそのほかの形（変数・target ごとの変数の中、ほかの
 // 字面、ほかの行と並べる、組でない target）で起動することはエラーです。読めない形を判定の外に置くと、check-set が
 // code owner の対象から黙って外れるか、入口の名前と違う組を走らせる。すべての定義を見てから返す。

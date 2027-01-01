@@ -1,7 +1,7 @@
 # Resource creation order
 
 Checks against the HCL source that a resource in a declared module has the declared resource in its `depends_on`
-(the resource creation order that [ADR-0501](../../../docs/adr/0501-development-tooling-composition.md) decision 5 assigns to Conftest as a convention on the structure of the source).
+(the resource creation order that [ADR-0019](../../../docs/adr/0019-development-tooling-composition.md) decision 5 assigns to Conftest as a convention on the structure of the source).
 The order does not appear in the output of `terraform show -json` (decision 5 of the same), so the Policy layer
 (`conftest/plan/`) does not see it. Which order to keep is decided by the use case ADR that the declaration's `adr` names.
 
@@ -23,7 +23,7 @@ runs it. The apply job waits for it to succeed ("Apply job" in [`.github/workflo
 | `RO003` | The declared module's directory has no `.tf` | If the module moved, fix the declaration's `module` |
 | `RO004` | The module does not have exactly one of the declared resource. If `after` is `var.<name>`, the module does not have exactly one of that variable | If the address or the input name changed, fix the declaration |
 | `RO005` | The resource's `depends_on` does not have the declared resource | Restore `depends_on`. To change the order, change the `adr` decision first |
-| `RO006` | The scan roots have a JSON configuration (`.tf.json`). The check does not interpret it (ADR-0501 decision 5, ADR-0103 decision 11) | Write it in HCL (`.tf`) |
+| `RO006` | The scan roots have a JSON configuration (`.tf.json`). The check does not interpret it (ADR-0019 decision 5, ADR-0004 decision 11) | Write it in HCL (`.tf`) |
 | `RO007` | The shape of the input (the hcl-input JSON) is wrong. Or the set of files read as syntax and the top-level block counts differ from the independent count. On a broken input, the rules that read it are not evaluated | Start it from `make resource-order-check`. A difference in block counts means a block-head shape is at the start of a line in a heredoc or block comment |
 | `RO008` | In a call rule, the module does not have exactly one `module.<call>`, its `source` does not point to `target`, or it does not pass `value` (`var.<name>` or an attribute of it, `module.<name>.<output>`, or `module.<name>[<n>].<output>` for a fixed instance of a call with `count`; `n` is an integer of 0 or more written without leading 0) as is to its `input`. `[<n>]` matches only when the expression index is a numeric literal whose value is `n`; a string index, splat, or variable or expression index does not match. The order identifier does not reach the callee's `depends_on` | Pass the input as is. To change the order, change the `adr` decision first |
 

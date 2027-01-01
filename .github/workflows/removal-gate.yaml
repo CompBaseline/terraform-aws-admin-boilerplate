@@ -3,9 +3,9 @@ name: Removal Gate
 run-name: ${{ github.event.pull_request && format('pr={0} base={1} action={2}', github.event.pull_request.number, github.base_ref, github.event.action) || github.workflow }}
 # check-triggers-title:end
 
-# 取り除きに関わるかで選ぶ検査（checks.json の select）をまとめて起動する（ADR-0603 決定17）。GitHub の paths では表せない選び方
+# 取り除きに関わるかで選ぶ検査（checks.json の select）をまとめて起動する（ADR-0026 決定17）。GitHub の paths では表せない選び方
 # なので、線への Pull Request で常に起動し、gate と同じ判定で、関わるときだけ呼ぶ。手動の起動では絞らずに
-# すべてを呼ぶ（ADR-0603 決定37。昇格の手順は docs/setup/release.md）。
+# すべてを呼ぶ（ADR-0026 決定37。昇格の手順は docs/setup/release.md）。
 
 on:
   # check-triggers:begin
@@ -187,7 +187,7 @@ jobs:
       contents: read
       pull-requests: write
 
-  # 出所の検査（ADR-0603 決定31）が読む判定。ここの needs に無い job を足すと、その job だけの再実行で、最新の試行から判定が消える。
+  # 出所の検査（ADR-0026 決定31）が読む判定。ここの needs に無い job を足すと、その job だけの再実行で、最新の試行から判定が消える。
   removed-tree-gate:
     needs:
       - call-sample-remove-scan

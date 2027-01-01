@@ -88,7 +88,7 @@ run "account_delegation_is_exactly_the_administration_actions" {
       "kms:GetKeyPolicy", "kms:ListGrants", "kms:ListKeyPolicies", "kms:ListResourceTags", "kms:PutKeyPolicy", "kms:RevokeGrant",
       "kms:ScheduleKeyDeletion", "kms:TagResource", "kms:UntagResource", "kms:UpdateAlias", "kms:UpdateKeyDescription",
     ])
-    error_message = "管理の委任の Action が、鍵の管理の17個ちょうどではありません（暗号操作と grant を含めない。ADR-0301 決定12）。"
+    error_message = "管理の委任の Action が、鍵の管理の17個ちょうどではありません（暗号操作と grant を含めない。ADR-0015 決定12）。"
   }
 }
 

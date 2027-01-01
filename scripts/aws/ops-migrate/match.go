@@ -152,7 +152,7 @@ func matchElems(pattern []elem, argv []string) bool {
 	return ok && matchElems(pattern[1:], argv[1:])
 }
 
-// decide は、argv を、組み込みの拒否、上から順のルールの順に照らします（ADR-0606 決定9-11）。count は記録して次へ
+// decide は、argv を、組み込みの拒否、上から順のルールの順に照らします（ADR-0029 決定9-11）。count は記録して次へ
 // 進み、最初に当たった終端のルールで決め、どれにも当たらなければ拒否する。plan の段では、許したとしても読み取りの
 // 閉じた一覧（opCatalog の write でない操作）に無い操作を拒む。
 func decide(rules []compiledRule, argv []string, phase, env string, now time.Time) decision {

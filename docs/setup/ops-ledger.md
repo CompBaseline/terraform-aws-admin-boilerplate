@@ -6,7 +6,7 @@ The order across the runbooks is owned by the [management account runbook](admin
 
 In a new organization, do not run this runbook while an account is being brought up. Rows 6 and 7 of the [order across the accounts](account.md#order-across-the-accounts) call 3.1 to 3.3 after prd is closed.
 
-Place the ops-migrate record Bucket and key ([`usecases/ops-ledger/README.md`](../../usecases/ops-ledger/README.md)) in the log-archive account, and bring each env's ops-migrate roles to a state where they can read and write records ([ADR-0606](../adr/0606-out-of-band-aws-operations.md) decisions 12 and 16). The log-archive workload root (`env/log-archive`) creates the record Bucket. Each env's identity root (deployment-identity) creates that env's ops-migrate roles ([deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) decision 24).
+Place the ops-migrate record Bucket and key ([`usecases/ops-ledger/README.md`](../../usecases/ops-ledger/README.md)) in the log-archive account, and bring each env's ops-migrate roles to a state where they can read and write records ([ADR-0029](../adr/0029-out-of-band-aws-operations.md) decisions 12 and 16). The log-archive workload root (`env/log-archive`) creates the record Bucket. Each env's identity root (deployment-identity) creates that env's ops-migrate roles ([deployment-identity/ADR-0005](../../usecases/deployment-identity/docs/adr/0005-enumerated-permissions.md) decision 24).
 
 The key's Key Policy names the ops-migrate roles, and the IAM policies of the roles in the envs other than log-archive name the key's full ARN. The apply is therefore split into the following order.
 
@@ -14,7 +14,7 @@ The key's Key Policy names the ops-migrate roles, and the IAM policies of the ro
 | --- | --- | --- |
 | identity stage 1 | The identity roots of the six envs (`ops_ledger_key_lookup = false`) | The three ops-migrate roles. No statement for the key |
 | Record Bucket | The log-archive workload root (CI promotion apply) | The record Bucket, key, alias, and access logs. The Key Policy names each env's roles |
-| Local-path record Bucket | The log-archive workload root (CI promotion apply) | The record Bucket for the local path (ADR-0606 decision 19) (`<project>-log-archive-ops-local`), key, alias, and access log delivery source. The Key Policy and Bucket Policy name only each env's break-glass role |
+| Local-path record Bucket | The log-archive workload root (CI promotion apply) | The record Bucket for the local path (ADR-0029 decision 19) (`<project>-log-archive-ops-local`), key, alias, and access log delivery source. The Key Policy and Bucket Policy name only each env's break-glass role |
 | identity stage 2 | The identity roots of admin, security, dev, stg, and prd (`ops_ledger_key_lookup = true`) | Each role's IAM policy names the key's full ARN looked up from the alias. The CI entry registry starts confirming the denial of assume for the three ops kinds |
 | First plan | Dispatching ops-plan in dev | Plan writes pass with real requests (3.5) |
 
@@ -79,9 +79,9 @@ Note: a local apply (break-glass role) cannot create the records. The existing `
 
 ### 3.4 Scope of protection
 
-The part of `protect-log-vault` that protects the records ([ops-ledger/ADR-0105](../../usecases/ops-ledger/docs/adr/0105-ledger-config-changed-only-by-ci-apply.md)) does not deny the following.
+The part of `protect-log-vault` that protects the records ([ops-ledger/ADR-0006](../../usecases/ops-ledger/docs/adr/0006-ledger-config-changed-only-by-ci-apply.md)) does not deny the following.
 
-- Removing the record Bucket's Bucket Policy and changing its settings by a root session of `sts:AssumeRoot`. The Bucket statement exempts root sessions, as for the vault (the recovery path; organization-baseline/ADR-0101 decision 8)
+- Removing the record Bucket's Bucket Policy and changing its settings by a root session of `sts:AssumeRoot`. The Bucket statement exempts root sessions, as for the vault (the recovery path; organization-baseline/ADR-0002 decision 8)
 - Operations by principals of the management account (SCPs do not apply to the management account)
 
 ### 3.5 What is not confirmed

@@ -1,5 +1,5 @@
 // Package tfregion は、Terraform の root の providers.tf から、provider の region を読みます。region は literal に限る
-// （ADR-0208 決定1）ので、行の形で読みます。
+// （ADR-0012 決定1）ので、行の形で読みます。
 package tfregion
 
 import (

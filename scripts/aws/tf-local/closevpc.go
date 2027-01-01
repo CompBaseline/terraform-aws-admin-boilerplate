@@ -18,15 +18,15 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// 立ち上げを閉じる段の既定の VPC の読み取り（ci-bootstrap-close-vpc。repository-wide/ADR-0604 決定6、
-// account-baseline/ADR-0105 決定2）。メンバーの identity root の plan の入口で、その env を手放す removed block が在るとき、
-// 集合（repository-wide/ADR-0209 決定2）のすべてのリージョンで既定の VPC を数える。読むのは plan の role で、SCP の
-// 使うリージョンの外への要求の拒否の例外である（organization-baseline/ADR-0101 決定12）。
+// 立ち上げを閉じる段の既定の VPC の読み取り（ci-bootstrap-close-vpc。repository-wide/ADR-0027 決定6、
+// account-baseline/ADR-0006 決定2）。メンバーの identity root の plan の入口で、その env を手放す removed block が在るとき、
+// 集合（repository-wide/ADR-0013 決定2）のすべてのリージョンで既定の VPC を数える。読むのは plan の role で、SCP の
+// 使うリージョンの外への要求の拒否の例外である（organization-baseline/ADR-0002 決定12）。
 
 const (
 	stepCICloseVPC = "ec2-describe-default-vpcs"
 
-	// defaultRegionCount は、repository-wide/ADR-0209 決定2 の既定で有効なリージョンの数です。
+	// defaultRegionCount は、repository-wide/ADR-0013 決定2 の既定で有効なリージョンの数です。
 	defaultRegionCount     = 17
 	defaultRegionPartition = "aws"
 )
@@ -38,7 +38,7 @@ var (
 )
 
 // ciBootstrapCloseVPCStep は ci-bootstrap-close-vpc です。前の段が終わっていないか、その env を手放す removed block が
-// 無ければ何もしません。リージョンごとに件数と判定だけを出し、VPC とアカウントの ID は出しません（ADR-0602 決定13）。
+// 無ければ何もしません。リージョンごとに件数と判定だけを出し、VPC とアカウントの ID は出しません（ADR-0025 決定13）。
 func ciBootstrapCloseVPCStep(args []string, d deps, stdout io.Writer) (string, error) {
 	var regionsFile string
 	statePath, err := ciStepArgs("ci-bootstrap-close-vpc", args, d, func(fs *flag.FlagSet) {
@@ -108,7 +108,7 @@ func ciRunCloseVPC(s ciState, d deps, regionsFile string, stdout io.Writer) erro
 		case err != nil:
 			unread++
 			line = r + ": 読めません"
-		// 既定の VPC はリージョンに高々1つである。ほかの値は、公開のログに出さずに読めない応答とする（ADR-0602 決定13）。
+		// 既定の VPC はリージョンに高々1つである。ほかの値は、公開のログに出さずに読めない応答とする（ADR-0025 決定13）。
 		case perr != nil || n < 0 || n > 1:
 			unread++
 			line = r + ": 応答が件数ではありません"
@@ -133,7 +133,7 @@ func ciRunCloseVPC(s ciState, d deps, regionsFile string, stdout io.Writer) erro
 }
 
 // closeVPCRegions は、modules/default-regions の output by_partition の aws の `toset([...])` の文字列の literal を
-// 読みます。ほかの形、リージョンの名前でない要素、重複、repository-wide/ADR-0209 決定2 の数と違う集合は拒みます
+// 読みます。ほかの形、リージョンの名前でない要素、重複、repository-wide/ADR-0013 決定2 の数と違う集合は拒みます
 // （読めた分だけを読むと、読まなかったリージョンの既定の VPC を見落とす）。
 func closeVPCRegions(readFile func(string) ([]byte, error), path string) ([]string, error) {
 	src, err := readFile(path)

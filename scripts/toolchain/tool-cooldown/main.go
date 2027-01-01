@@ -47,7 +47,7 @@ import (
 const (
 	miseFile = "mise.toml"
 	// miseSelfKey は、mise.toml の min_version が宣言する mise 本体を、[tools] の道具と同じ窓に掛けるときの名前。
-	// min_version はこのリポジトリでは CI と道具のイメージが入れる mise の版の宣言で（ADR-0503 決定2）、配布元は
+	// min_version はこのリポジトリでは CI と道具のイメージが入れる mise の版の宣言で（ADR-0021 決定2）、配布元は
 	// jdx/mise の GitHub Release である。
 	miseSelfKey = "github:jdx/mise"
 	bypassFile  = ".github/tool-cooldown-bypass.toml" //nolint:gosec // 資格情報ではなくバイパス lockfile のパス
@@ -251,7 +251,7 @@ func run(args []string, client *http.Client, now time.Time, launch toolFunc) err
 		return xerrors.Wrap(err, "❌ 宣言ファイルの解析")
 	}
 
-	// **検査対象が0件なら成功で終わらない**（ADR-0702 決定13）。見るのは差分（gate の targets）
+	// **検査対象が0件なら成功で終わらない**（ADR-0031 決定13）。見るのは差分（gate の targets）
 	// ではなく宣言の全体である。差分が0件なのは正常な状態だが、宣言そのものが0件なのは読み取りが
 	// 壊れた状態である。
 	if countFrom(declared, miseFile) == 0 {
@@ -1160,7 +1160,7 @@ func parseBypasses(r io.Reader) (map[string]bypass, error) {
 }
 
 // validateBypasses はバイパス自身の規約違反と、そのせいで無効になったキーを返す。無効になった
-// キーは hasBypass で効力を失う。期限必須・上限3ヶ月・対象存在の規約自体は ADR-0702 決定18 が持つ。
+// キーは hasBypass で効力を失う。期限必須・上限3ヶ月・対象存在の規約自体は ADR-0031 決定18 が持つ。
 func validateBypasses(bypasses map[string]bypass, declared []tool, today time.Time) ([]violation, map[string]struct{}) {
 	inDeclarations := make(map[string]struct{}, len(declared))
 	for _, t := range declared {
@@ -1223,7 +1223,7 @@ func bypassesAt(base string, launch toolFunc) (map[string]bypass, error) {
 
 // introduced は、バイパスの違反のうち変更が持ち込んだものだけを返します。変更が足したか消した道具の版（changed）に
 // 掛かるものと、base から足されたか変わったエントリのものです。期限切れのように時間の経過だけで生じた違反は、変更の事実ではないので
-// gate では数えず、audit が落とします（ADR-0603 決定11）。
+// gate では数えず、audit が落とします（ADR-0026 決定11）。
 func introduced(violations []violation, changedTools []tool, current, base map[string]bypass) []violation {
 	added := make(map[string]bool, len(changedTools))
 	for _, t := range changedTools {
@@ -1276,7 +1276,7 @@ func hasBypass(bypasses map[string]bypass, invalid map[string]struct{}, t tool) 
 
 // report は結果を標準出力へ書き、終了コードを非ゼロにすべき件数を返す。audit は窓内の finding では
 // 落ちない。ただしバイパス自身の規約違反だけは audit でも失敗させる（定期実行を要する理由は
-// ADR-0702 決定18）。
+// ADR-0031 決定18）。
 func report(res checkResult, github bool) int {
 	//nolint:gosec // sub は gate / audit / candidate のいずれかに限定済み
 	log.Printf("ℹ️ tool-cooldown %s: 対象 %d 件 / 窓 リリース %d 日・レジストリ %d 日",

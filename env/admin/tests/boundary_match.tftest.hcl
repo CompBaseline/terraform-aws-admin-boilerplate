@@ -1,6 +1,6 @@
 # root が組んだ permissions boundary の ARN が、送り側の deployment-identity が公開する
 # permissions_boundary_arns["ops-notification"] と一致することを、両方を同じテストで走らせて確かめる
-# （ADR-0102 決定16 のただし書き）。deployment-identity の入力は identity root（env/admin/identity）と同じ project と env にする。
+# （ADR-0003 決定16 のただし書き）。deployment-identity の入力は identity root（env/admin/identity）と同じ project と env にする。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }

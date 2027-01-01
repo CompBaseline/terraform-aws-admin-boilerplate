@@ -1,6 +1,6 @@
 # providers
 
-The canonical source of provider versions (ADR-0205 decision 9).
+The canonical source of provider versions (ADR-0009 decision 9).
 
 | File | Role |
 | --- | --- |

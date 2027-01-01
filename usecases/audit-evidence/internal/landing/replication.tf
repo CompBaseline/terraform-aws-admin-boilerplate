@@ -1,18 +1,18 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 locals {
   # GuardDuty の書き出しの key は finding のアカウントの prefix を持つので、そのアカウントごとに1ルールで運ぶ。key AWSLogs/ と
-  # 書き手の prefix の外は運ばない（audit-evidence/ADR-0106 決定3）。
+  # 書き手の prefix の外は運ばない（audit-evidence/ADR-0007 決定3）。
   replication_rules = local.guardduty == null ? [{ id = "config-to-vault", prefix = "AWSLogs/" }] : [
     for a in local.finding_accounts : { id = "guardduty-to-vault-${a}", prefix = "AWSLogs/${a}/GuardDuty/" }
   ]
-  # 保管庫の、この書き手の prefix にだけ複製する（audit-evidence/ADR-0106 決定4）。
+  # 保管庫の、この書き手の prefix にだけ複製する（audit-evidence/ADR-0007 決定4）。
   vault_writer_prefixes = local.guardduty == null ? [for a in local.config_accounts : "${local.vault_arn}/AWSLogs/${a}/Config/*"] : [for a in local.finding_accounts : "${local.vault_arn}/AWSLogs/${a}/GuardDuty/*"]
 }
 
-# trust に条件を付けない（audit-evidence/ADR-0106 決定4）。
+# trust に条件を付けない（audit-evidence/ADR-0007 決定4）。
 resource "aws_iam_role" "replication" {
   name                 = "${var.name}-replication"
   max_session_duration = 3600
@@ -34,7 +34,7 @@ resource "aws_iam_role" "replication" {
   }
 }
 
-# 鍵の暗号操作は IAM で与えず、証跡の鍵の Key Policy が名指す（ADR-0301 決定12）。
+# 鍵の暗号操作は IAM で与えず、証跡の鍵の Key Policy が名指す（ADR-0015 決定12）。
 resource "aws_iam_role_policy" "replication" {
   name = "replicate"
   role = aws_iam_role.replication.name
@@ -73,7 +73,7 @@ resource "aws_iam_role_policy_attachments_exclusive" "replication" {
   policy_arns = []
 }
 
-# 複製の metrics は RTC を使わずに有効にする（audit-evidence/ADR-0106 決定3）。
+# 複製の metrics は RTC を使わずに有効にする（audit-evidence/ADR-0007 決定3）。
 resource "aws_s3_bucket_replication_configuration" "this" {
   bucket = aws_s3_bucket.this.id
   role   = aws_iam_role.replication.arn
@@ -115,7 +115,7 @@ resource "aws_s3_bucket_replication_configuration" "this" {
   }
 
   # 版管理の前の複製のルールは拒まれ、role の権限の前の複製は失敗する。同じ Bucket の他の設定の要求と重ねない
-  # （audit-evidence/ADR-0106 決定3）。
+  # （audit-evidence/ADR-0007 決定3）。
   depends_on = [
     aws_s3_bucket_versioning.this,
     aws_iam_role_policies_exclusive.replication,
@@ -127,7 +127,7 @@ resource "aws_s3_bucket_replication_configuration" "this" {
 }
 
 # S3 が生成する manifest の job は、複製元の Bucket の inventory の設定を書く（Amazon S3 User Guide
-# 「Configuring an IAM role for S3 Batch Replication」）。manifest と完了の report は保存しない（audit-evidence/ADR-0106 決定8）。
+# 「Configuring an IAM role for S3 Batch Replication」）。manifest と完了の report は保存しない（audit-evidence/ADR-0007 決定8）。
 resource "aws_iam_role" "batch_replication" {
   name                 = "${var.name}-batch-replication"
   max_session_duration = 3600

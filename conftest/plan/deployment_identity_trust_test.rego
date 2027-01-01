@@ -181,7 +181,7 @@ test_violation_apply_identity_role_inspected if {
 	fixture.has("[PLAN-TRUST-04]", p.deny) with input as fixture.plan([provider, role([statement({"StringEquals": eq})]), broken])
 }
 
-# 改名の間の sub（deployment-identity/ADR-0101 決定8）: 同じ ID で、リポジトリの名前だけが違う2つの字面。
+# 改名の間の sub（deployment-identity/ADR-0004 決定8）: 同じ ID で、リポジトリの名前だけが違う2つの字面。
 renamed(subs) := trust([statement({"StringEquals": object.union(eq, {"token.actions.githubusercontent.com:sub": subs})})])
 
 test_pass_renamed_repository_subject if {

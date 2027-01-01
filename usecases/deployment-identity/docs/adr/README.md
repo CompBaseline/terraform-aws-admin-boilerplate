@@ -4,7 +4,7 @@ Design decisions that apply only to the `deployment-identity` use case. Reposito
 
 ## Index
 
-### 00 Placement
+### Placement
 
 | ID | Title | Status |
 | --- | --- | --- |
@@ -12,14 +12,14 @@ Design decisions that apply only to the `deployment-identity` use case. Reposito
 | [0002](0002-account-prerequisite-service-linked-roles.md) | Create the service-linked roles that workload root use cases presuppose in the identity root first | Accepted |
 | [0003](0003-service-ci-roles.md) | Hand off the service platform repository's CI roles and boundaries in the dev, stg and prd identity roots | Accepted |
 
-### 01 Trust conditions
+### Trust conditions
 
 | ID | Title | Status |
 | --- | --- | --- |
-| [0101](0101-trust-by-immutable-environment-subject.md) | Limit trust conditions to an immutable-format environment sub and the repository and owner IDs | Accepted |
+| [0004](0004-trust-by-immutable-environment-subject.md) | Limit trust conditions to an immutable-format environment sub and the repository and owner IDs | Accepted |
 
-### 02 Permissions
+### Permissions
 
 | ID | Title | Status |
 | --- | --- | --- |
-| [0201](0201-enumerated-permissions.md) | Grant CI role permissions as an enumeration of Actions derived from the APIs the Provider calls | Accepted |
+| [0005](0005-enumerated-permissions.md) | Grant CI role permissions as an enumeration of Actions derived from the APIs the Provider calls | Accepted |

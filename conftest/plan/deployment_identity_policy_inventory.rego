@@ -1,4 +1,4 @@
-# customer managed policy の集合が、宣言 deployment_identity.customer_managed_policies と一致すること（deployment-identity/ADR-0201 決定21）。
+# customer managed policy の集合が、宣言 deployment_identity.customer_managed_policies と一致すること（deployment-identity/ADR-0005 決定21）。
 # terraform test は同じ型の resource を列挙できないので、列挙はここが持つ（conftest/plan/README.md）。
 package plan.deployment_identity_policy_inventory
 
@@ -41,7 +41,7 @@ di_decl := object.get(data.policy_plan, "deployment_identity", {})
 
 workload_decl := object.get(di_decl, "workload", {})
 
-# env を限ってよい address（deployment-identity/ADR-0201 決定13・15・17）。
+# env を限ってよい address（deployment-identity/ADR-0005 決定13・15・17）。
 env_limitable := (({a |
 	some k in ["security_tooling", "security_tooling_read", "audit_evidence", "audit_evidence_read", "audit_evidence_2", "audit_evidence_read_2", "image_registry", "image_registry_read"]
 	a := object.get(workload_decl, k, null)
@@ -49,7 +49,7 @@ env_limitable := (({a |
 } | {a | some _, a in object.get(workload_decl, "boundaries", {}); is_string(a)}) | service_read_pages) | image_registry_boundary_pages
 
 # image-registry の論理名ごとの boundary の書き込み（manage-2）と読み取り（boundary-read）の policy と、push の role の書き込みの対の
-# 文の頁（deployment_identity.image_registry_boundary_policies と workload.image_registry_roles。deployment-identity/ADR-0201
+# 文の頁（deployment_identity.image_registry_boundary_policies と workload.image_registry_roles。deployment-identity/ADR-0005
 # 決定14・17・21）。image-registry を置く env にだけ在る。
 image_registry_boundary_pages := {a |
 	some _, a in object.get(di_decl, "image_registry_boundary_policies", {})
@@ -60,7 +60,7 @@ image_registry_boundary_pages := {a |
 }
 
 # サービス基盤のリポジトリへの払い出しの読み取りの policy と、払い出しの CI の boundary（deployment_identity.service_read_policy・
-# service_boundary_policies。deployment-identity/ADR-0201 決定7・21、ADR-0003 決定5・8）。払い出しを持つ env にだけ在る。
+# service_boundary_policies。deployment-identity/ADR-0005 決定7・21、ADR-0003 決定5・8）。払い出しを持つ env にだけ在る。
 service_read_pages := {a |
 	some k in ["service_read_policy", "service_manage_policy"]
 	a := object.get(di_decl, k, null)
@@ -142,7 +142,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-CMP-01] deployment_identity.customer_managed_policies の %s が、aws_iam_policy として入力にありません。address が変わったなら宣言を直してください", [a])
 }
 
-# --- PLAN-CMP-02: env を限った policy（deployment-identity/ADR-0201 決定13・17） ---
+# --- PLAN-CMP-02: env を限った policy（deployment-identity/ADR-0005 決定13・17） ---
 
 instance_policies contains {"path": c.path, "address": c.rc.address} if {
 	some c in lib.changes

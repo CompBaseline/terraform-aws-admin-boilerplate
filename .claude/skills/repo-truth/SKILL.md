@@ -50,7 +50,7 @@ does not exclude them, and they rank the same as the canonical.
 **Identifying the canonical is a separate step from reading it** — and that step is the one that
 decides whether the answer is correct.
 
-Each canonical has its Japanese translation `X.ja.md` beside it (ADR-0701 decision 7). The translation <!-- doc-pair:line -->
+Each canonical has its Japanese translation `X.ja.md` beside it (ADR-0030 decision 7). The translation <!-- doc-pair:line -->
 follows the canonical, so read the canonical `X.md`, not the translation. <!-- doc-pair:line -->
 
 That is why this skill's output separates Evidence from Interpretation. The point is not politeness
@@ -109,7 +109,7 @@ The classification decides what counts as an answer, and — more importantly �
 | Rule — what should be done here | the governing document | **the rule may be undefined** — a finding in its own right, but only once Step 2 has exhausted the owning index |
 | Rationale — why is it this way | `docs/adr/` (root) and `usecases/<use-case>/docs/adr/` (the use case in question) | the decision was made implicitly and never recorded |
 | Procedure — how is it done here | `.makefiles/**`, `.lefthook.yaml`, `.github/workflows/`, `scripts/README.md` | **no canonical procedure may exist** — same bar; never invent a command to close the gap |
-| Contract — what does this module promise | the supported / unsupported lists and the public `variable` / `output` in `usecases/<use-case>/README.md` | it was judged out of scope, or it is not written yet (ADR-0102 decisions 5 and 7) |
+| Contract — what does this module promise | the supported / unsupported lists and the public `variable` / `output` in `usecases/<use-case>/README.md` | it was judged out of scope, or it is not written yet (ADR-0003 decisions 5 and 7) |
 | History — when and why did it change | `git log`, merged PRs | — |
 
 A question often carries an unstated assumption about which kind it is. "How do I run only the

@@ -2,9 +2,9 @@
 
 # root の構成と backend 設定の不変条件
 
-[ADR-0604](../../../docs/adr/0604-state-split-by-apply-role.md) 決定2-4 の root が呼ぶ usecase の構成と、同 決定7・8 の
+[ADR-0027](../../../docs/adr/0027-state-split-by-apply-role.md) 決定2-4 の root が呼ぶ usecase の構成と、同 決定7・8 の
 backend 設定の不変条件を、HCL のソースで検査する（同 ADR の検証方法の Static Analysis。
-[ADR-0501](../../../docs/adr/0501-development-tooling-composition.md) 決定5 がソースの構造の規約として Conftest に割り当てる）。
+[ADR-0019](../../../docs/adr/0019-development-tooling-composition.md) 決定5 がソースの構造の規約として Conftest に割り当てる）。
 1つの env の workload root だけが呼ぶと usecase の ADR が決めた usecase の呼び出し元も、同じ入力で検査する
 （[security-tooling/ADR-0001](../../../usecases/security-tooling/docs/adr/0001-security-account-delegated-admin.md) 決定1 の検証方法）。
 すべての workload root から呼ぶと usecase の ADR が決めた usecase の呼び出しが在ることも、同じ入力で検査する
@@ -44,7 +44,7 @@ Rego のテスト（`root-verify`）と、`scripts/terraform/hcl-input`・`scrip
 | `RT108` | workload root が、宣言 `uncalled_usecases` の usecase を呼ぶ（Terraform が構成として読まないファイルの呼び出しは数えない）。宣言 `global_metric_alarms` の `usecases` のどれかが `uncalled_usecases` に無い | 呼び出しを外す。宣言の抜けは足す。呼ぶ必要があるなら、宣言と、その usecase の持ち手を見直す |
 | `RT301` | 宣言 `shared_locals` の root のトップレベルの locals に、名前がちょうど1つでない（無い、2つ以上ある）。値が種類のリテラルでない（`env` は env の名前の文字列、`env_list` は重複の無い env の名前の空でない配列、`name_list` は重複の無い、小文字・数字・ハイフンの20文字以内の論理名の配列で空でよい。参照・関数の呼び出しを含む値はリテラルでない）。値の字面が root の間で違う（配列は順序も見る） | 宣言の root の locals を同じ字面にそろえる |
 | `RT302` | 宣言 `local_arguments` の root に、名前の合う `module` block がちょうど1つでない。その引数が無いか、`local.<名前>` の参照そのもの（関数・添字・変換・リテラルを含まない）でない | 引数に local をそのまま渡す |
-| `RT303` | 宣言 `retired_envs` の2つの root（`superset`・`subset`）のトップレベルの locals に、`name` の local がちょうど1つでない。値が重複の無い env の名前（英小文字で始まる英小文字・数字・ハイフン。数字だけのアカウントの ID は受けない）の配列（空でもよい）のリテラルでない（形の違う値はメッセージに出さない）。`protected_envs` の env を含む。`subset` の root の値が `superset` の root の値の部分集合でない。各 root に `data "<source.type>" "<source.name>"` がちょうど1つでないか、その block がちょうど1つの `lifecycle` の中にちょうど1つの `postcondition` を持たないか、その `condition` が `alltrue([for <変数> in local.<name> : contains(keys(jsondecode(self.<source.attribute>)), <変数>)])` の式の木（for は反復変数を1つだけ持ち、`if`・キー・`...` を持たない）で、式の中の参照が `local.<name>` と `self.<source.attribute>` だけ、でない（文字列の中の写しは block として数えない）（deployment-identity/ADR-0201 決定15） | 外す env は `superset` の root から先に足し、`subset` の root には `superset` に在る env だけを置く。`protected_envs` の env は置かない。共有の一覧の data source に、外す env がその JSON のキーに在ることを見る postcondition を置く |
+| `RT303` | 宣言 `retired_envs` の2つの root（`superset`・`subset`）のトップレベルの locals に、`name` の local がちょうど1つでない。値が重複の無い env の名前（英小文字で始まる英小文字・数字・ハイフン。数字だけのアカウントの ID は受けない）の配列（空でもよい）のリテラルでない（形の違う値はメッセージに出さない）。`protected_envs` の env を含む。`subset` の root の値が `superset` の root の値の部分集合でない。各 root に `data "<source.type>" "<source.name>"` がちょうど1つでないか、その block がちょうど1つの `lifecycle` の中にちょうど1つの `postcondition` を持たないか、その `condition` が `alltrue([for <変数> in local.<name> : contains(keys(jsondecode(self.<source.attribute>)), <変数>)])` の式の木（for は反復変数を1つだけ持ち、`if`・キー・`...` を持たない）で、式の中の参照が `local.<name>` と `self.<source.attribute>` だけ、でない（文字列の中の写しは block として数えない）（deployment-identity/ADR-0005 決定15） | 外す env は `superset` の root から先に足し、`subset` の root には `superset` に在る env だけを置く。`protected_envs` の env は置かない。共有の一覧の data source に、外す env がその JSON のキーに在ることを見る postcondition を置く |
 | `RT401` | 払い出しの2つの usecase（宣言 `service_provisioning` の `backend`・`identity`）を呼ぶ identity root の `provision_service` が、参照や関数の呼び出しを含まない値として、宣言の `envs` のうち払い出しの始まった env で `true`、ほかで `false` になっていない（「払い出しの始まり」。定数の式は hcl-input が値に畳むので、字面ではなく値を見る。deployment-identity/ADR-0003 決定9、state-backend/ADR-0002 決定10） | 宣言の env の identity root では、払い出しが始まったら `provision_service = true` を、ほかではどこでも `false` を書く |
 | `RT402` | identity root が払い出しの2つの usecase をそれぞれちょうど1回呼ばない（「立ち上げの終わっていない env」の一時の module は別に数える）。立ち上げ中の env の一時の module が、揃った1組でない。管理アカウントの identity root の `removed` block が、一時の module を手放す形でないか、env の `removed` block が揃った1組でないか、同じ env の一時の module と同居する（「払い出しの始まり」）。`pending_envs` が在る間に、管理アカウントの identity root の2つの usecase の呼び出しが、`bootstrapping` の env の一時の module でも、`env` が管理アカウントの env の名前のリテラルで `providers` を持たない呼び出しでもない。宣言の `envs` のうち払い出しの始まった env の identity root で、`identity` の usecase の `service` の `bucket_names`・`key_alias_names` が同じ root の `backend` の usecase の出力 `service_bucket_names`・`service_key_alias_names` の、`backend` の usecase の `service` の `provisioning_grant` が同じ root の `identity` の usecase の出力 `service_provisioning_grant` の、ただ1つの参照でない。`service` がリテラルでない key を持つ（deployment-identity/ADR-0003 決定9、state-backend/ADR-0002 決定6） | 同じ root の出力を1回だけ参照する |
 | `RT403` | `import` block か変数 `import_bootstrap` を持つメンバーの env の identity root に、`default` が「取り込みが働く間」のリテラルの値である `variable "import_bootstrap"` が、ちょうど1つ無い。その root の `import` block の `for_each` が `var.import_bootstrap` を参照しないか、`for_each` が無い | `default` を段の値にし、すべての `import` をその変数で止められる形にする |
@@ -65,12 +65,12 @@ root はディレクトリの位置で決める。`env/<env>/` を workload root
 `.tf` を読む。名前が `.` で始まるディレクトリと `tests` という名前の env も、位置が合えば root として読む。
 
 `env/` の下でそれ以外の位置（`.terraform` の下を除く）に `.tf` を置くこと（決定5 の配置）と、各 root に plan・apply・
-lock の解除・lock を残す job があることは、`make oidc-job-lint` が見る（ADR-0501 決定5）。
+lock の解除・lock を残す job があることは、`make oidc-job-lint` が見る（ADR-0019 決定5）。
 
 `module` の `source` は、ディレクトリと結んで `.` と `..` を字面で解いた後のパスで判定する（`lib.hcl_input.module_target`。
 層の検査と同じ解き方）。解いた先が `usecases/<名前>` で、`<名前>` が宣言に在れば、その種類の usecase を呼ぶとみなす。
 env の root が `usecases/<名前>` 以外（usecase の下のディレクトリ、別の root、ローカルの module、実在しない先）を呼ぶことは、
-層の検査の `LY203`・`LY204` が落とす（ADR-0102 決定17）。`RT101`-`RT103`・`RT105` はその検査を通った入力を前提にする。
+層の検査の `LY203`・`LY204` が落とす（ADR-0003 決定17）。`RT101`-`RT103`・`RT105` はその検査を通った入力を前提にする。
 apply の job と Pull Request の必須検査が両方の検査を走らせることは、`make oidc-job-lint` が見る。
 
 ## 宣言
@@ -79,7 +79,7 @@ apply の job と Pull Request の必須検査が両方の検査を走らせる�
 
 - `management_env`: 管理アカウントの env の名前。統制の usecase を呼べる identity root は `env/<management_env>/identity/`
   だけである
-- `usecases`: usecase のディレクトリ名から、それが持つ構成物の種類（[ADR-0602](../../../docs/adr/0602-bootstrap-and-ci-authentication.md)
+- `usecases`: usecase のディレクトリ名から、それが持つ構成物の種類（[ADR-0025](../../../docs/adr/0025-bootstrap-and-ci-authentication.md)
   決定1 の `bootstrap` か `control`）へ。identity root が呼べるのは、ここに在る usecase だけである
 - `workload_bound`: usecase のディレクトリ名から、それを呼べる唯一の workload root の env の名前へ。usecase の ADR が呼び出し元を
   1つの env の workload root に限ると決めたものを置く。ほかの workload root からの呼び出しは `RT105` が、identity root からの
@@ -89,11 +89,11 @@ apply の job と Pull Request の必須検査が両方の検査を走らせる�
   `except` は、usecase の README の手順が呼び出しを一時的に外す間だけ置く。
   宣言から消すか空にすると `RT106` が何も見ないので `RT001` で落とす
 - `shared_locals`（必須）: 同じ字面を持つべき locals の組の、空でない配列。宣言から消すと、`RT301` が何も比べないまま通らないよう `RT001` で落とす。組の `dirs` は root のディレクトリ（2つ以上）、`names` は local の名前から値の種類
-  （`env`・`env_list`・`name_list`）へ。env の下に共有の module を置けない（ADR-0102 決定17）ので、2つの root に同じ一覧を書き、その一致をここで見る。
-  - log-archive の workload root と identity root が、audit-evidence の送信元の env（`config_source_envs`）を同じ字面で持つこと（deployment-identity/ADR-0201 決定15）
-  - dev・stg・prd の workload root と identity root が、image-registry の repository の論理名（`image_registry_repositories`）を同じ字面で持つこと（deployment-identity/ADR-0201 決定13）
-- `local_arguments`（任意。在れば空でない配列）: root の `module` の引数に local をそのまま渡すべき組。組の `dirs` は root のディレクトリ、`module` は module の名前、`argument` は引数の名前、`local` は渡す local の名前。`shared_locals` が字面の一致を見る local を、引数が変換も除外もせずに受けることを `RT302` が見る。dev・stg・prd の identity root が `deployment_identity` の `image_registry_repositories` に local をそのまま渡すこと（deployment-identity/ADR-0201 決定13）。宣言から外したときに黙って比べなくならないよう、その env の identity root のテスト（`tests/imports.tftest.hcl`）がこの宣言と `shared_locals` の組を名指して見る。workload root の側は、`image-registry` の repository のキーが local と同じ集合であることを、その env の `tests/image_registry_wiring.tftest.hcl` が見る
-- `retired_envs`（省ける）: 2つの root が同じ名前の local で持つ、外す env の一覧の組。`superset` と `subset` は root のディレクトリ、`name` は local の名前、`protected_envs` はどちらの一覧にも置けない env、`source` は外す env の実在を postcondition で見る共有の一覧の data source（`data.aws_ssm_parameter.account_ids` の `insecure_value`）。log-archive の workload root（`superset`）と identity root（`subset`）が、GuardDuty の finding の所属アカウントから外す env（`guardduty_retired_envs`）を持ち、identity root の一覧が workload root の一覧の部分集合で、委任管理者の security を含まないことを `RT303` が見る（deployment-identity/ADR-0201 決定15、[`docs/setup/audit-evidence.md`](../../../docs/setup/audit-evidence.md) の 6）。宣言に無ければ `RT303` は何も見ない。実際の宣言がこの2つの root と local を名指すことは `env/log-archive/identity/tests/imports.tftest.hcl` が見る
+  （`env`・`env_list`・`name_list`）へ。env の下に共有の module を置けない（ADR-0003 決定17）ので、2つの root に同じ一覧を書き、その一致をここで見る。
+  - log-archive の workload root と identity root が、audit-evidence の送信元の env（`config_source_envs`）を同じ字面で持つこと（deployment-identity/ADR-0005 決定15）
+  - dev・stg・prd の workload root と identity root が、image-registry の repository の論理名（`image_registry_repositories`）を同じ字面で持つこと（deployment-identity/ADR-0005 決定13）
+- `local_arguments`（任意。在れば空でない配列）: root の `module` の引数に local をそのまま渡すべき組。組の `dirs` は root のディレクトリ、`module` は module の名前、`argument` は引数の名前、`local` は渡す local の名前。`shared_locals` が字面の一致を見る local を、引数が変換も除外もせずに受けることを `RT302` が見る。dev・stg・prd の identity root が `deployment_identity` の `image_registry_repositories` に local をそのまま渡すこと（deployment-identity/ADR-0005 決定13）。宣言から外したときに黙って比べなくならないよう、その env の identity root のテスト（`tests/imports.tftest.hcl`）がこの宣言と `shared_locals` の組を名指して見る。workload root の側は、`image-registry` の repository のキーが local と同じ集合であることを、その env の `tests/image_registry_wiring.tftest.hcl` が見る
+- `retired_envs`（省ける）: 2つの root が同じ名前の local で持つ、外す env の一覧の組。`superset` と `subset` は root のディレクトリ、`name` は local の名前、`protected_envs` はどちらの一覧にも置けない env、`source` は外す env の実在を postcondition で見る共有の一覧の data source（`data.aws_ssm_parameter.account_ids` の `insecure_value`）。log-archive の workload root（`superset`）と identity root（`subset`）が、GuardDuty の finding の所属アカウントから外す env（`guardduty_retired_envs`）を持ち、identity root の一覧が workload root の一覧の部分集合で、委任管理者の security を含まないことを `RT303` が見る（deployment-identity/ADR-0005 決定15、[`docs/setup/audit-evidence.md`](../../../docs/setup/audit-evidence.md) の 6）。宣言に無ければ `RT303` は何も見ない。実際の宣言がこの2つの root と local を名指すことは `env/log-archive/identity/tests/imports.tftest.hcl` が見る
 
 - `global_metric_alarms`（必須）: us-east-1 にしか出ない metric の alarm を持つ usecase（`usecases`）と、その通知先を置くかを受ける usecase（`notifier`。`required_callers` の usecase）の入力の名前（`input`）。`RT107` が見る（[ops-notification/ADR-0001](../../../usecases/ops-notification/docs/adr/0001-topic-per-account-in-workload-root.md) 決定1）。宣言から消すと `RT107` が何も見ないまま通らないよう `RT001` で落とす。`input` の名前が実体とずれると、どの呼び出しも入力を渡さないとして `RT107` で落ちる
 - `uncalled_usecases`（必須）: このリポジトリの workload root が呼ばない usecase の名前の配列。`RT108` が見る。us-east-1 にしか出ない metric の alarm の通知先（us-east-1 の Topic・鍵・心拍・Chatbot の購読）の持ち手はサービス基盤のリポジトリで、このリポジトリの workload root は `notify_global_metric_alarms` を true にしない。そのため、`global_metric_alarms` の `usecases`（いまは `dns-zone`）をすべて含める。`RT107` だけでは、その usecase を呼ぶ root に true を求めて通るので、抜けは `RT108` で落とす。宣言から消すと `RT108` が何も見ないまま通らないよう `RT001` で落とす
@@ -108,7 +108,7 @@ apply の job と Pull Request の必須検査が両方の検査を走らせる�
 管理アカウントの env と `bootstrap` の usecase から、立ち上げを閉じる `removed` block の `from` を解く。`bootstrap` と
 `control` のほかの種類があれば、その段は読めずに落ちる。
 
-ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに当たるかはこの宣言が持つ。bootstrap か統制の構成物を
+ADR-0025 決定1 は構成物の種類を定義し、どの usecase がどれに当たるかはこの宣言が持つ。bootstrap か統制の構成物を
 持つ usecase を足す変更は、同じ変更でこの宣言に足す。宣言に在って実在しない usecase は `RT004` で落ちる。
 
 ## 立ち上げの終わっていない env
@@ -134,7 +134,7 @@ ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに
 ## 払い出しの始まり
 
 `service_provisioning.envs` の env は、立ち上げを閉じ終えるまで、サービス基盤のリポジトリへ払い出さない。どこに居るかは、管理アカウントの identity root が示す
-（[ADR-0604](../../../docs/adr/0604-state-split-by-apply-role.md) 決定14、[state-backend/ADR-0002](../../../usecases/state-backend/docs/adr/0002-service-state-backend.md) 決定10）。
+（[ADR-0027](../../../docs/adr/0027-state-split-by-apply-role.md) 決定14、[state-backend/ADR-0002](../../../usecases/state-backend/docs/adr/0002-service-state-backend.md) 決定10）。
 
 | 管理アカウントの identity root | 払い出し | `provision_service` |
 | --- | --- | --- |
@@ -163,7 +163,7 @@ ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに
 
 ## 取り込みが働く間
 
-メンバーの identity root は、管理アカウントの identity root がその env のために作ったものを、`import` block で引き取る（[ADR-0604](../../../docs/adr/0604-state-split-by-apply-role.md) 決定6）。
+メンバーの identity root は、管理アカウントの identity root がその env のために作ったものを、`import` block で引き取る（[ADR-0027](../../../docs/adr/0027-state-split-by-apply-role.md) 決定6）。
 無いものを指す `import` は plan を失敗させるので、引き渡しの間だけ働かせる。メンバーの identity root の変数 `import_bootstrap` が働かせ、`RT403` がその `default` を見る。
 
 | 管理アカウントの identity root | `import_bootstrap` の `default` |
@@ -183,7 +183,7 @@ ADR-0602 決定1 は構成物の種類を定義し、どの usecase がどれに
 | local | 立ち上げの値 | 許す間 |
 | --- | --- | --- |
 | `identity_center_enabled` | `false`（permission set も割当も無い） | 管理アカウントのほかの env の root が1つも無く、`pending_envs` がメンバーの env をすべて名指す |
-| `bootstrap_executor_user_name` | 一時の IAM user の名前（state-backend/ADR-0104 決定7） | 同じ間で、かつ `identity_center_enabled` が `false` |
+| `bootstrap_executor_user_name` | 一時の IAM user の名前（state-backend/ADR-0006 決定7） | 同じ間で、かつ `identity_center_enabled` が `false` |
 
 保証するのは「メンバーの root が1つも無い」ところまでである。メンバーに `bootstrapping` の印だけが付いた木は通る。メンバーの最初の root を足す変更は、2つの値を戻すまで落ちる。
 

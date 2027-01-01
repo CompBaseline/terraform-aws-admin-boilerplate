@@ -4,12 +4,12 @@
 
 **限定された AWS アーキテクチャとユースケースを、安全かつ再現可能な形で Terraform へエンコードした
 参照実装。** 汎用の Terraform module collection ではなく、**自由度より保証可能性を優先する**
-（[ADR-0101](docs/adr/0101-architecture-principles.md)）。
+（[ADR-0002](docs/adr/0002-architecture-principles.md)）。
 
 何でも書ける口を持たないことが、このリポジトリの性質である。設定は型付きで有限であり
-（[ADR-0203](docs/adr/0203-typed-configuration-policy.md)）、任意の値を通す脱出口を持たず
-（[ADR-0204](docs/adr/0204-no-generic-escape-hatch.md)）、外部 Terraform module へ依存しない
-（[ADR-0205](docs/adr/0205-module-dependency-policy.md)）。いずれも検査で守られており、
+（[ADR-0007](docs/adr/0007-typed-configuration-policy.md)）、任意の値を通す脱出口を持たず
+（[ADR-0008](docs/adr/0008-no-generic-escape-hatch.md)）、外部 Terraform module へ依存しない
+（[ADR-0009](docs/adr/0009-module-dependency-policy.md)）。いずれも検査で守られており、
 規約は暗黙知にせず ADR として明文化している。
 
 ## 責務の範囲
@@ -20,8 +20,8 @@
 | 持ち主 | 持つもの |
 | --- | --- |
 | このリポジトリ（管理基盤） | 組織とアカウント、アカウント単位とリージョン単位の設定、検知、証跡、請求、CI の認証、サービス基盤への払い出し |
-| サービス基盤のリポジトリ | 環境アカウントの中のサービス資源（[ADR-0604](docs/adr/0604-state-split-by-apply-role.md) 決定14） |
-| アプリケーションのリポジトリ | 業務ロジック、画面、業務のデータ（[ADR-0103](docs/adr/0103-infrastructure-code-gate.md)） |
+| サービス基盤のリポジトリ | 環境アカウントの中のサービス資源（[ADR-0027](docs/adr/0027-state-split-by-apply-role.md) 決定14） |
+| アプリケーションのリポジトリ | 業務ロジック、画面、業務のデータ（[ADR-0004](docs/adr/0004-infrastructure-code-gate.md)） |
 
 このリポジトリの責務は次のとおりである。
 
@@ -30,7 +30,7 @@
 3. 払い出すアカウントの設定を IaC で管理する。
 4. セキュリティ、証跡、請求、監査を1か所で監督する。
 5. 入口と権限の上限を決める。CI の認証、人のアクセス、break-glass、サービス側へ渡す role の boundary がこれに当たる。
-6. サービス側への払い出しを、版の付いた契約として保つ（[ADR-0605](docs/adr/0605-cross-account-values-via-shared-parameter.md)）。
+6. サービス側への払い出しを、版の付いた契約として保つ（[ADR-0028](docs/adr/0028-cross-account-values-via-shared-parameter.md)）。
 7. アカウントの作成から閉鎖までを受け持つ。
 
 **このリポジトリは、個々のサービスへ直接の変更要求をしない。** できないのではなく、しないと決めている。
@@ -62,7 +62,7 @@
 ## 使い方
 
 道具は [`mise.toml`](mise.toml) が1箇所で宣言する。3つの実行経路すべてがこのファイルを読む
-（[ADR-0503](docs/adr/0503-tool-execution-form.md) 決定1）。
+（[ADR-0021](docs/adr/0021-tool-execution-form.md) 決定1）。
 
 ```sh
 mise install                 # ホストへ道具を導入する（mise.toml の全エントリ。npm: の道具は除く。エージェント向けの rtk も入る）
@@ -83,7 +83,7 @@ make md-lint RUNNER_MODE=host  # ホストで実行する（npm の道具は起�
 ## 読む順序
 
 1. [`docs/adr/README.md`](docs/adr/README.md) —— **repository-wide の受理された決定の一覧が存在する唯一の場所。**
-   番号は前二桁が関心事の群、後二桁が群内のスロットである。
+   番号は scope ごとに `0001` から連番で採る。
 2. [`AGENTS.md`](AGENTS.md) —— このリポジトリでどう作業するか。AI コーディングエージェント向けだが、
    人が読んでも規約として通る。
 3. [`scripts/README.md`](scripts/README.md) —— 運用機構が何を検査しているか。

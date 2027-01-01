@@ -112,7 +112,7 @@ run "topic_policy" {
         },
       ]
     }
-    error_message = "Topic Policy が、TLS でない publish の Deny、接頭辞の外の alarm を拒む Deny、cloudwatch だけの送り手の Allow になっていません（ops-notification/ADR-0101）。"
+    error_message = "Topic Policy が、TLS でない publish の Deny、接頭辞の外の alarm を拒む Deny、cloudwatch だけの送り手の Allow になっていません（ops-notification/ADR-0002）。"
   }
 }
 

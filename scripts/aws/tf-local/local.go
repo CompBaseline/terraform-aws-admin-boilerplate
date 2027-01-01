@@ -22,7 +22,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// 人の手元の入口（local.mk）の段。1回の起動は1つの目的を持ち、その目的の道具だけを起動する（ADR-0702 決定24）。
+// 人の手元の入口（local.mk）の段。1回の起動は1つの目的を持ち、その目的の道具だけを起動する（ADR-0031 決定24）。
 // 段ごとの目的は localPrepare・localInit・localPlan の doc が、起動の引数と値の渡し方は command の doc が持つ。
 
 const (
@@ -290,7 +290,7 @@ type localState struct {
 	InitArgs []string `json:"init_args"`
 }
 
-// localRoot は、env と root（identity か workload）から root のディレクトリを返します（ADR-0604 決定5）。
+// localRoot は、env と root（identity か workload）から root のディレクトリを返します（ADR-0027 決定5）。
 func localRoot(base, env, root string) (string, error) {
 	if !cientry.ValidEnv(env) {
 		return "", errToken
@@ -437,7 +437,7 @@ func localInit(args []string, d deps, stdout, stderr io.Writer) (string, error) 
 	return "✅ " + s.Dir + " を init しました", nil
 }
 
-// localPlan は、lock を取らずに plan を起動し（ADR-0604 決定8）、header と出力を log に書き、端末にも出します。
+// localPlan は、lock を取らずに plan を起動し（ADR-0027 決定8）、header と出力を log に書き、端末にも出します。
 // log はアカウント ID を含むので、所有者だけが読める権限で毎回作り直します。
 func localPlan(args []string, d deps, stdout, stderr io.Writer) (string, error) {
 	fs := flag.NewFlagSet("local-plan", flag.ContinueOnError)

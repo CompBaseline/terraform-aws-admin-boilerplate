@@ -2,7 +2,7 @@
 
 # vpc
 
-VPC を1つ、VPC 単位の不変条件を必ず持つ形で作る一般 module（ADR-0102 決定12・15）。呼び出し1回が、VPC と、その既定の Security Group と main Route Table の封鎖と、VPC 単位の Flow Logs とその配送 role を作る。subnet・Route Table・経路・Internet Gateway・NAT Gateway は持たない。それらは VPC を持つ usecase（`network-foundation`）の `internal/` に置く。
+VPC を1つ、VPC 単位の不変条件を必ず持つ形で作る一般 module（ADR-0003 決定12・15）。呼び出し1回が、VPC と、その既定の Security Group と main Route Table の封鎖と、VPC 単位の Flow Logs とその配送 role を作る。subnet・Route Table・経路・Internet Gateway・NAT Gateway は持たない。それらは VPC を持つ usecase（`network-foundation`）の `internal/` に置く。
 
 ## 持つもの
 
@@ -23,7 +23,7 @@ VPC を1つ、VPC 単位の不変条件を必ず持つ形で作る一般 module�
 | 出力 | 使う側 |
 | --- | --- |
 | `vpc_id` | subnet・Route Table・Security Group・VPC Endpoint を置く module |
-| `vpc_cidr` | subnet の CIDR を切り出す module。Security Group の参照で書けない CIDR の許可（ADR-0301 決定14） |
+| `vpc_cidr` | subnet の CIDR を切り出す module。Security Group の参照で書けない CIDR の許可（ADR-0015 決定14） |
 
 既定の Security Group と main Route Table の ID は出力しない。どちらも使ってはならないもので、出さなければ module の外から参照する経路が無い。
 
@@ -41,7 +41,7 @@ trust policy:
 | --- | --- | --- | --- |
 | `AllowVpcFlowLogsOfThisAccount` | `vpc-flow-logs.amazonaws.com` | `sts:AssumeRole` | `aws:SourceAccount` が同じアカウント、`aws:SourceArn` が同じ partition・リージョン・アカウントの `vpc-flow-log/*` |
 
-`aws:SourceArn` を flow log の ID まで絞らないのは、ID が role より後に決まり、role と flow log が循環するからである（ADR-0301 決定11）。Amazon VPC User Guide の IAM role for publishing flow logs は、ID が未知のときに `*` を使うことを認めている。このため同じアカウントとリージョンの別の flow log もこの role を引き受けられ、書ける先は入力の Log Group に限られる。
+`aws:SourceArn` を flow log の ID まで絞らないのは、ID が role より後に決まり、role と flow log が循環するからである（ADR-0015 決定11）。Amazon VPC User Guide の IAM role for publishing flow logs は、ID が未知のときに `*` を使うことを認めている。このため同じアカウントとリージョンの別の flow log もこの role を引き受けられ、書ける先は入力の Log Group に限られる。
 
 permission policy:
 
@@ -55,7 +55,7 @@ permission policy:
 
 ### `log_format`
 
-AWS の既定（v2）の14項目に、次を足した固定の項目集合である。順序は Amazon VPC User Guide の Flow log records の表の順。項目集合を定める公式の推奨は無く、ADR-0207 決定3 の優先順位6（独自判断）に当たる。決定4 の理由の記録は、この module を呼ぶ最初の usecase の設計記録が持つ。
+AWS の既定（v2）の14項目に、次を足した固定の項目集合である。順序は Amazon VPC User Guide の Flow log records の表の順。項目集合を定める公式の推奨は無く、ADR-0011 決定3 の優先順位6（独自判断）に当たる。決定4 の理由の記録は、この module を呼ぶ最初の usecase の設計記録が持つ。
 
 | 項目 | 用途 |
 | --- | --- |
@@ -73,23 +73,23 @@ ECS の項目（v7）は Flow Logs を作る主体に `ecs:ListClusters` を要�
 
 | 持たないもの | 行き先 |
 | --- | --- |
-| subnet・Route Table・経路・Route Table の関連付け | VPC を持つ usecase の `internal/`。tier の集合と外部 egress の有無は環境で変わり、入力で resource の有無を変える切り替えになる（ADR-0102 決定15）。経路は Route Table と同じ module に置く（同 決定18） |
-| Internet Gateway・NAT Gateway・Elastic IP | 同上。既定は外部 egress を持たず、usecase ごとに必要な範囲だけを持つ（ADR-0301 決定16） |
+| subnet・Route Table・経路・Route Table の関連付け | VPC を持つ usecase の `internal/`。tier の集合と外部 egress の有無は環境で変わり、入力で resource の有無を変える切り替えになる（ADR-0003 決定15）。経路は Route Table と同じ module に置く（同 決定18） |
+| Internet Gateway・NAT Gateway・Elastic IP | 同上。既定は外部 egress を持たず、usecase ごとに必要な範囲だけを持つ（ADR-0015 決定16） |
 | `aws_main_route_table_association` | main Route Table を差し替えない。Provider は `aws_default_route_table` との併用を禁じている。subnet は custom の Route Table へ明示的に関連付ける |
 | Network ACL（既定の NACL の管理を含む） | 既定の NACL を規則なしで管理下に置くと全通信が止まり、規則を書くと AWS の既定と同じになる。subnet 層の遮断が要る tier の NACL は、VPC を持つ usecase の `internal/` |
-| IPv6（`aws_vpc_ipv6_cidr_block_association`・`aws_egress_only_internet_gateway` など） | 責務外（ADR-0102 決定5・7）。IPv6 アドレスは既定で公開され、egress の不変条件を IPv6 に広げる検査が要る |
+| IPv6（`aws_vpc_ipv6_cidr_block_association`・`aws_egress_only_internet_gateway` など） | 責務外（ADR-0003 決定5・7）。IPv6 アドレスは既定で公開され、egress の不変条件を IPv6 に広げる検査が要る |
 | IPAM からの CIDR の割り当て | 入力が AWS の表現になる。要る usecase の着手時に見直す |
 | 追加の IPv4 CIDR | 同上 |
 | DNS Firewall・Resolver のクエリログ・VPC Block Public Access の除外 | VPC を親に取る関連付けで、所有者が決まっていない |
-| `aws_security_group` と規則 | 守られる側の module の入力（ADR-0102 決定18） |
+| `aws_security_group` と規則 | 守られる側の module の入力（ADR-0003 決定18） |
 | VPC Endpoint | `private-aws-access` |
 | Log Group と鍵 | 呼ぶ usecase が `modules/kms` と `modules/log-group` で作り、ARN を渡す。鍵の単位は呼ぶ usecase が決める |
-| 別のアカウントの宛先（`deliver_cross_account_role`）と S3・Firehose の宛先 | 別のアカウントは責務外（ADR-0301 決定18）。宛先は CloudWatch Logs に限る |
-| tag | 共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない |
+| 別のアカウントの宛先（`deliver_cross_account_role`）と S3・Firehose の宛先 | 別のアカウントは責務外（ADR-0015 決定18）。宛先は CloudWatch Logs に限る |
+| tag | 共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない |
 
 ## 保証しないもの
 
-- 入力から導いた値と固定の値（VPC の属性、既定の Security Group と main Route Table が空であること、Flow Logs の属性、配送 role の文書、validation と precondition）は `tests/` が mock の plan と apply で見る。Unit Test に属する（ADR-0501 決定9）。規則と経路の空は plan で見るので、宣言から空の list を消すと値が unknown になってテストが落ちる
+- 入力から導いた値と固定の値（VPC の属性、既定の Security Group と main Route Table が空であること、Flow Logs の属性、配送 role の文書、validation と precondition）は `tests/` が mock の plan と apply で見る。Unit Test に属する（ADR-0019 決定9）。規則と経路の空は plan で見るので、宣言から空の list を消すと値が unknown になってテストが落ちる
 - IPv6・Internet Gateway・NAT Gateway の resource を持たないことは、宣言にそれらが無いことだけによる。どの検査も止めない。層の検査は未分類の型を止めるが（LY303）、型が分類された後はこの module への追加を止めない
 - 既定の Security Group の規則が空であることを見るのは `tests/` だけである。既定の Security Group に `0.0.0.0/0` への egress を足した変異に、Checkov と Trivy は所見を出さなかった。KICS の 9a4ef195 は規則の宣言を咎めるが抑止している。Flow Logs の存在は、`aws_flow_log` を消した変異で Checkov の CKV2_AWS_11 と Trivy の AWS-0178 が落とすことを確かめた。どちらも Policy で見る検査は無く、この module を含む最初の reference の root と同じ変更で足す
 - 配送 role の trust policy の Condition を Policy で見る検査は無い。同上
@@ -102,10 +102,10 @@ ECS の項目（v7）は Flow Logs を作る主体に `ecs:ListClusters` を要�
 
 ## 版
 
-- AWS Provider の下限は、この module が使う引数と振る舞いから導いた版を `versions.tf` が宣言する（ADR-0205 決定7）。使う引数と振る舞いは、どれも 6.x の最初の版から在る。既定の Security Group の `ingress`・`egress` と main Route Table の `route` は attribute-as-blocks で、省略は既存の規則と経路の無視、空の list は全削除になる（下の一次資料の文書とソース）。テストに使う版は `providers/` の正本が持つ
+- AWS Provider の下限は、この module が使う引数と振る舞いから導いた版を `versions.tf` が宣言する（ADR-0009 決定7）。使う引数と振る舞いは、どれも 6.x の最初の版から在る。既定の Security Group の `ingress`・`egress` と main Route Table の `route` は attribute-as-blocks で、省略は既存の規則と経路の無視、空の list は全削除になる（下の一次資料の文書とソース）。テストに使う版は `providers/` の正本が持つ
 - Terraform は `>= 1.7.0, < 2.0.0`。下限はテストが使う `mock_provider` の要求である
 
-## 公式実装の参照（ADR-0206 決定7・8）
+## 公式実装の参照（ADR-0010 決定7・8）
 
 参照日: 2026-11-19
 
@@ -123,16 +123,16 @@ ECS の項目（v7）は Flow Logs を作る主体に `ecs:ListClusters` を要�
 採用しなかった知見と理由:
 
 - `aws-ia/vpc` の Flow Logs の既定の無効: EC2.6 に反する
-- `aws-ia/vpc` の配送 role の Condition の無い trust policy と、Resource `*` の permission: 最小権限に反する（ADR-0301 決定8・9・11）
+- `aws-ia/vpc` の配送 role の Condition の無い trust policy と、Resource `*` の permission: 最小権限に反する（ADR-0015 決定8・9・11）
 - `aws-ia/vpc` が既定の Security Group と main Route Table を管理しないこと: 上の EC2.2 と Subnet route tables
 - `aws-ia/vpc` の public subnet の公開 IP の自動割り当て: EC2.15。この module は subnet を持たない
-- `aws-ia/vpc` の tier・NAT・IPv6・Transit Gateway などを入力で切り替える構成: ADR-0102 決定15、ADR-0101 決定9
+- `aws-ia/vpc` の tier・NAT・IPv6・Transit Gateway などを入力で切り替える構成: ADR-0003 決定15、ADR-0002 決定9
 - VPC Block Public Access（EC2.172）: アカウント・リージョン単位の設定で、VPC を親に取らない。この module の範囲外
 
-## 公式推奨からの逸脱（ADR-0207 決定11）
+## 公式推奨からの逸脱（ADR-0011 決定11）
 
 この module を使うすべてのユースケースが、次の逸脱を引き継ぐ。
 
 | 対象 | 理由 | 由来 | 影響（security / availability / cost） | 代替案 | 見直し条件 |
 | --- | --- | --- | --- | --- | --- |
-| 配送 role に `logs:CreateLogGroup` を持たせない。Amazon VPC User Guide の IAM role for publishing flow logs は、role が少なくとも持つ権限としてこれを含む5つの Action を挙げる | Log Group が消えたときに、サービスが保持日数と鍵の無い Log Group を作る経路を残さない（ADR-0301 決定2・9、`modules/log-group` の「持たないもの」） | ユースケースの制約ではなく、この module の不変条件 | security は、保持日数と暗号化の不変条件を持たない Log Group の暗黙の作成を塞ぐ。availability は、配送が `logs:CreateLogGroup` を要するなら Flow Logs が届かない（「保証しないもの」）。cost は変わらない | 5つの Action をすべて持ち、`logs:CreateLogGroup` の Resource を入力の Log Group に絞る | 最初の消費者の apply の後に、Flow Logs の record が Log Group へ届かなかったとき |
+| 配送 role に `logs:CreateLogGroup` を持たせない。Amazon VPC User Guide の IAM role for publishing flow logs は、role が少なくとも持つ権限としてこれを含む5つの Action を挙げる | Log Group が消えたときに、サービスが保持日数と鍵の無い Log Group を作る経路を残さない（ADR-0015 決定2・9、`modules/log-group` の「持たないもの」） | ユースケースの制約ではなく、この module の不変条件 | security は、保持日数と暗号化の不変条件を持たない Log Group の暗黙の作成を塞ぐ。availability は、配送が `logs:CreateLogGroup` を要するなら Flow Logs が届かない（「保証しないもの」）。cost は変わらない | 5つの Action をすべて持ち、`logs:CreateLogGroup` の Resource を入力の Log Group に絞る | 最初の消費者の apply の後に、Flow Logs の record が Log Group へ届かなかったとき |

@@ -14,7 +14,7 @@ locals {
     local.guardduty == null ? [] : [for a in sort(local.guardduty.finding_account_ids) : "${local.bucket_arn}/AWSLogs/${a}/GuardDuty/*"],
   )
 
-  # Bucket と鍵の設定の変更の拒否は、Bucket Policy ではなく SCP が持つ（audit-evidence/ADR-0102 決定6）。
+  # Bucket と鍵の設定の変更の拒否は、Bucket Policy ではなく SCP が持つ（audit-evidence/ADR-0003 決定6）。
   deny_statements = [
     {
       Sid       = "DenyInsecureTransport"
@@ -84,7 +84,7 @@ locals {
       Resource  = local.objects
       Condition = { Null = { "s3:object-lock-event-hold" = "false" } }
     },
-    # 複製で書けるのは、受けの Bucket から届く書き手ごとの prefix だけにする（audit-evidence/ADR-0102 決定1）。保持と mode の
+    # 複製で書けるのは、受けの Bucket から届く書き手ごとの prefix だけにする（audit-evidence/ADR-0003 決定1）。保持と mode の
     # 条件キーは s3:ReplicateObject に無いので、replica が保持を運べないことは複製元が Object Lock を持たないことで保つ。
     merge(concat(
       [{
@@ -98,7 +98,7 @@ locals {
     )...),
   ]
 
-  # 証跡を読む security の調査用の role（audit-evidence/ADR-0102 決定2、security-tooling/ADR-0501）。別のアカウントの主体の読み取りは、
+  # 証跡を読む security の調査用の role（audit-evidence/ADR-0003 決定2、security-tooling/ADR-0014）。別のアカウントの主体の読み取りは、
   # Bucket Policy と主体の IAM policy の両方の許可を要る。決定1 の Deny はこの role にも掛かる。
   reader_statements = var.reader_role_arn == null ? [] : [
     { Sid = "AuditReaderListBucket", Effect = "Allow", Principal = { AWS = var.reader_role_arn }, Action = ["s3:ListBucket", "s3:ListBucketVersions"], Resource = local.bucket_arn },
@@ -148,6 +148,6 @@ resource "aws_s3_bucket_policy" "this" {
   })
 
   # 同じ Bucket への PutBucketPolicy と PutPublicAccessBlock の並行は OperationAborted で落ちうる。既定の保持の後に置くのは
-  # audit-evidence/ADR-0101 決定2 による。
+  # audit-evidence/ADR-0002 決定2 による。
   depends_on = [aws_s3_bucket_public_access_block.this, aws_s3_bucket_ownership_controls.this, aws_s3_bucket_object_lock_configuration.this]
 }

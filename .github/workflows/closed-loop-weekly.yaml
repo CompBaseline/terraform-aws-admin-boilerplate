@@ -1,6 +1,6 @@
 name: Closed-loop Weekly
 
-# エージェントの作業の観測の Feedback Issue を、分類ごとに週次で集計して Job Summary とログに出す（ADR-0703 決定22-23）。
+# エージェントの作業の観測の Feedback Issue を、分類ごとに週次で集計して Job Summary とログに出す（ADR-0032 決定22-23）。
 # Issue を読むだけで書き換えず、必須の検査には入れない。
 
 on:

@@ -1,6 +1,6 @@
 # ADRs and documents (worker)
 
-Which document owns what is owned by ADR-0701 decisions 2 and 3. How changes to an Accepted ADR are handled is owned by
+Which document owns what is owned by ADR-0030 decisions 2 and 3. How changes to an Accepted ADR are handled is owned by
 `AGENTS.md` *Stop points* and ADR-0001 decision 2. What is written here is the practice for presenting wording in a
 cluster, and the pitfalls hit while writing documents.
 
@@ -42,7 +42,7 @@ cluster, and the pitfalls hit while writing documents.
 - When checking an expected value such as "N sentences" or "N items" in a document, follow the history of changes to the
   count in the check code with `git log -S`, and state from which commit it has been N.
 - Changing only the reference inside a suppression's reason is not a new suppression (it does not hit the stop point of
-  ADR-0501 decision 13). Confirm that the ID, scope and withdrawal condition are unchanged, and write it in the body as
+  ADR-0019 decision 13). Confirm that the ID, scope and withdrawal condition are unchanged, and write it in the body as
   "所有者の委任による判断".
 - Look up a provider's tier (official, partner, community) from `tier` in the Terraform Registry API. Confirm it before
   writing "official provider", and put it in the reference record.
@@ -53,8 +53,8 @@ cluster, and the pitfalls hit while writing documents.
 
 - Make confirmations and procedures that people run locally executable as a single command. Do not line up long command
   sequences and expected values in a runbook for people to copy. First see whether it can be aligned with an existing
-  make entry point. Propose its location and implementation language following ADR-0702 (operations tooling in Go, in
-  `scripts/`) and ADR-0701.
+  make entry point. Propose its location and implementation language following ADR-0031 (operations tooling in Go, in
+  `scripts/`) and ADR-0030.
 - The one-line form handed to the owner (including the fish terminal) is
   `.claude/skills/cluster-lead/references/decisions-and-owner.md` §3.
 

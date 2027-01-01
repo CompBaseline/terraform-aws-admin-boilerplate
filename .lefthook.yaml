@@ -1,7 +1,7 @@
-# ローカルの git hook（ADR-0501 決定26 / ADR-0702 決定19）。CI の代替にしない ——
+# ローカルの git hook（ADR-0019 決定26 / ADR-0031 決定19）。CI の代替にしない ——
 # hook でのみ成立する検査を作らない。
 #
-# コマンドは素で書く（ADR-0503 決定8。検査の定義は `.makefiles/` が1箇所で持つ）。
+# コマンドは素で書く（ADR-0021 決定8。検査の定義は `.makefiles/` が1箇所で持つ）。
 #
 # 導入: `lefthook install` で .git/hooks に配置する。
 
@@ -12,13 +12,13 @@ commit-msg:
     commitlint:
       run: cat {1} | make -s commitlint-msg
 
-# 窓に commit の時刻を打刻する（ADR-0703 決定7）。検査ではなく、どの失敗でも commit を止めない（同 決定24）。
+# 窓に commit の時刻を打刻する（ADR-0032 決定7）。検査ではなく、どの失敗でも commit を止めない（同 決定24）。
 post-commit:
   commands:
     closed-loop-mark:
       run: make -s closed-loop-mark NAME=commitAt >/dev/null 2>&1 || true
 
-# push の後に見つけても遅いものだけを置く（ADR-0501 決定26）。
+# push の後に見つけても遅いものだけを置く（ADR-0019 決定26）。
 #
 # どの項目も、必ず在る1ファイルを files で渡し、run のコメントで使う。lefthook は、run がファイルの一覧を使わない項目を、push する
 # ファイルが0件のとき飛ばして成功と報告する。一覧は両端の差分なので、秘密を足す commit と消す commit を一緒に push すると0件に
@@ -26,7 +26,7 @@ post-commit:
 pre-push:
   parallel: true
   commands:
-    # 秘密の走査の範囲（ADR-0302 決定6 の表）に入らない commit の push を拒む（同 決定7）。
+    # 秘密の走査の範囲（ADR-0016 決定6 の表）に入らない commit の push を拒む（同 決定7）。
     push-refs:
       files: echo .lefthook.yaml
       use_stdin: true

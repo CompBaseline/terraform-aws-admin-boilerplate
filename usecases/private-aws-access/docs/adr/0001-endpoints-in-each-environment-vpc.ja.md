@@ -5,7 +5,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Scope: private-aws-access
-- Related: repository-wide/ADR-0102, repository-wide/ADR-0204, private-aws-access/ADR-0101, private-aws-access/ADR-0201
+- Related: repository-wide/ADR-0003, repository-wide/ADR-0008, private-aws-access/ADR-0002, private-aws-access/ADR-0003
 
 ## Context
 
@@ -16,11 +16,11 @@
 ## Decision
 
 1. VPC を持つ各環境のアカウント（dev・stg・prd）で、AWS の service への interface 型と gateway 型の VPC Endpoint、その Security Group と ingress の規則、endpoint policy、endpoint の alarm を、このユースケースだけが持つ。
-2. VPC・subnet・Route Table を持たない。`network-foundation` の出力（`vpc_id`・`private_subnet_ids`・`private_route_table_ids`）を、env から入力で受ける（repository-wide/ADR-0102 (use-case-centric-scope) 決定16）。data source で VPC を引かない。
+2. VPC・subnet・Route Table を持たない。`network-foundation` の出力（`vpc_id`・`private_subnet_ids`・`private_route_table_ids`）を、env から入力で受ける（repository-wide/ADR-0003 (use-case-centric-scope) 決定16）。data source で VPC を引かない。
 3. endpoint を使う消費者は endpoint を作らない。消費者は自分の Security Group の ID と、使う機能を `ingress_from` に渡し、このユースケースの出力（機能ごとの Security Group の ID、S3 の prefix list の ID）を自分の Security Group の egress の規則の宛先に使う。
 4. 消費者の Security Group とその egress の規則は、消費者の module が持つ。このユースケースは持たない。
-5. tag を付けない。共通の tag の入力が配線されるまで、module ごとの tag の入力を作らない（repository-wide/ADR-0204 (no-generic-escape-hatch) 決定5）。
-6. experimental で始める（repository-wide/ADR-0102 決定19）。stable へ昇格する条件は、次のすべてを満たすことである。
+5. tag を付けない。共通の tag の入力が配線されるまで、module ごとの tag の入力を作らない（repository-wide/ADR-0008 (no-generic-escape-hatch) 決定5）。
+6. experimental で始める（repository-wide/ADR-0003 決定19）。stable へ昇格する条件は、次のすべてを満たすことである。
 
     - このユースケースを呼ぶ env のデプロイブランチの apply で作成が通り、その後の drift の検出が差を出さない
     - このユースケースを呼ぶ env の plan で、ingress の規則が、宣言した消費者の Security Group の参照からの 443/tcp だけで、守られる Security Group と送信元の組が宣言した消費者の集合とちょうど一致することを、Policy Test（`PLAN-PAA-06`）が見る
@@ -44,7 +44,7 @@
 
 ### 案C: 一般 module `modules/vpc-endpoint` を置く
 
-endpoint の集合、機能ごとの Security Group の分け方、endpoint policy の形は、このユースケースの設計であり、どのユースケースでも同じ形で成立する機構ではない（repository-wide/ADR-0102 決定15）。
+endpoint の集合、機能ごとの Security Group の分け方、endpoint policy の形は、このユースケースの設計であり、どのユースケースでも同じ形で成立する機構ではない（repository-wide/ADR-0003 決定15）。
 
 ### 案D: stable で始める
 
@@ -59,14 +59,14 @@ endpoint の集合、機能ごとの Security Group の分け方、endpoint poli
 
 - usecase の直下が resource と provider を持たないことは、層の検査が見る。
 - このユースケースの下に、宣言の外の型の resource が無いことは、Policy（`PLAN-PAA-04`）が reference の plan で見る。
-- experimental が外すのは公開契約の後方互換の保証だけである。型付きの入力、最小権限、Static Analysis・Contract Test・Policy Test・Unit Test は外さない（repository-wide/ADR-0102 決定20・21）。
-- 保証しないこと：許可した Security Group から機能の操作が endpoint を通って実際に成功すること、許可していない Security Group から実際に届かないこと（実環境の到達。repository-wide/ADR-0401 (testing-policy) 決定5・12）。規則の形と組は `PLAN-PAA-06` が見るが、AWS の側で規則が意図どおりに効くことは、plan・昇格の apply・drift のどれも見ない
+- experimental が外すのは公開契約の後方互換の保証だけである。型付きの入力、最小権限、Static Analysis・Contract Test・Policy Test・Unit Test は外さない（repository-wide/ADR-0003 決定20・21）。
+- 保証しないこと：許可した Security Group から機能の操作が endpoint を通って実際に成功すること、許可していない Security Group から実際に届かないこと（実環境の到達。repository-wide/ADR-0017 (testing-policy) 決定5・12）。規則の形と組は `PLAN-PAA-06` が見るが、AWS の側で規則が意図どおりに効くことは、plan・昇格の apply・drift のどれも見ない
 - 保証しないこと：決定7 の判定の時点を過ぎたことを、機械で見つけること。どの検査も読まない。major の版を切るときに、人が見る
 
 ## 検証方法
 
 - `tests/contract.tftest.hcl`・`tests/validation.tftest.hcl`・`tests/composition.tftest.hcl` と、`internal/` の2つの module のテスト。
-- 決定6 の1つ目の条件は、このユースケースを env から呼ぶ変更の後に、デプロイブランチの apply と drift の検出（repository-wide/ADR-0601 (change-delivery-path) 決定12）が見る。2つ目の条件は、このユースケースを呼ぶ env の plan に当てる Policy Test（`PLAN-PAA-06`）が見る。いま `PLAN-PAA-06` が掛かるのは reference の plan だけで、env の plan には掛かっていない（`scripts/terraform/tf-policy` は `plan.env_` の名前空間だけを env の mock の plan に当てる）。このユースケースを最初に呼ぶ env を足す変更で、その env の mock の plan と消費者の宣言に同じ検査を配線する。3つ目の条件は、まだどの検査も見ない。VPC に workload を置く最初の消費者のユースケースを足す変更で確かめる。
+- 決定6 の1つ目の条件は、このユースケースを env から呼ぶ変更の後に、デプロイブランチの apply と drift の検出（repository-wide/ADR-0024 (change-delivery-path) 決定12）が見る。2つ目の条件は、このユースケースを呼ぶ env の plan に当てる Policy Test（`PLAN-PAA-06`）が見る。いま `PLAN-PAA-06` が掛かるのは reference の plan だけで、env の plan には掛かっていない（`scripts/terraform/tf-policy` は `plan.env_` の名前空間だけを env の mock の plan に当てる）。このユースケースを最初に呼ぶ env を足す変更で、その env の mock の plan と消費者の宣言に同じ検査を配線する。3つ目の条件は、まだどの検査も見ない。VPC に workload を置く最初の消費者のユースケースを足す変更で確かめる。
 
 ## 影響
 

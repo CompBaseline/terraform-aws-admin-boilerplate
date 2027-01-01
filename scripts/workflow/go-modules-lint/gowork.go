@@ -64,7 +64,7 @@ func goworkText(file string, line int, text string, perLine bool) (int, []lintre
 			}
 			at := starts[i] + strings.Count(body[:m[0]], "\n")
 			findings = append(findings, lintreport.Finding{File: file, Line: at, Message: fmt.Sprintf(
-				"go の起動 %q が GOWORK=off を持ちません。直前に GOWORK=off を置くか、同じ本文の前で export します（ADR-0103 決定14）",
+				"go の起動 %q が GOWORK=off を持ちません。直前に GOWORK=off を置くか、同じ本文の前で export します（ADR-0004 決定14）",
 				strings.TrimSpace(body[m[3]:m[1]]))})
 		}
 	}
@@ -196,7 +196,7 @@ func checkComposeGowork(path string) ([]lintreport.Finding, error) {
 		}
 	}
 	return []lintreport.Finding{{File: path, Line: max(env.Line, 1), Message: fmt.Sprintf(
-		"service %s の environment に %s: \"off\" を置きます（ADR-0103 決定14）", composeService, goworkComposeKey)}}, nil
+		"service %s の environment に %s: \"off\" を置きます（ADR-0004 決定14）", composeService, goworkComposeKey)}}, nil
 }
 
 // checkStepsGowork は、step の run: の go の起動を確かめ、起動の数と違反を返します。

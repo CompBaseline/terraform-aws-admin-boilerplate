@@ -1,6 +1,6 @@
 locals {
   # Log Group・鍵の alias・role で同じ名前。接頭辞 <project>-security-sec- は deployment-identity の security-tooling の組が
-  # role の書き込みと boundary の配送を限る範囲（deployment-identity/ADR-0201 決定14・15）。
+  # role の書き込みと boundary の配送を限る範囲（deployment-identity/ADR-0005 決定14・15）。
   name = "${var.project}-security-sec-cloudtrail-logs"
 }
 
@@ -22,7 +22,7 @@ module "log_key" {
   }
 }
 
-# Log Group と、break-glass・root・sts:AssumeRoot の使用の metric filter と alarm（security-tooling/ADR-0102）。
+# Log Group と、break-glass・root・sts:AssumeRoot の使用の metric filter と alarm（security-tooling/ADR-0003）。
 module "log_group" {
   source = "./internal/trail-log-group"
 
@@ -32,7 +32,7 @@ module "log_group" {
   notify_topic_arn = var.notify_topic_arn
 }
 
-# repository-wide/ADR-0210 決定2。
+# repository-wide/ADR-0014 決定2。
 module "project_token" {
   source = "../../modules/project-token"
 }

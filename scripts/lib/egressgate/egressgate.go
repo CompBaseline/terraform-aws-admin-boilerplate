@@ -1,4 +1,4 @@
-// Package egressgate は、昇格の egress の許可の受付（ADR-0603 決定46）が、宛先の出所の検査の job から起動される形かを
+// Package egressgate は、昇格の egress の許可の受付（ADR-0026 決定46）が、宛先の出所の検査の job から起動される形かを
 // 判定します。
 //
 // 読み手は2つある。required-check-lint は線の木の workflow がこの形であることを検査し、promotion-egress は判定の時点の
@@ -20,7 +20,7 @@ import (
 const (
 	// JobPrefix は、受付を置く出所の検査の job の id の頭。後ろに宛先の env が付く（required の context の名前）。
 	JobPrefix = "deploy-source-check-"
-	// SourceRun は、出所の検査（ADR-0603 決定31）の step の run:。
+	// SourceRun は、出所の検査（ADR-0026 決定31）の step の run:。
 	SourceRun = "make deploy-source-check RUNNER_MODE=host"
 	// Run は、受付の step の run:。
 	Run = "make promotion-egress-gate RUNNER_MODE=host"
@@ -29,7 +29,7 @@ const (
 // ErrSyntax は、workflow を YAML として読めないこと。
 var ErrSyntax = xerrors.New("workflow を YAML として読めません")
 
-// priorRuns は、同じ job に在れば受付より前に置く step の run:（admin の直列化の受付・prd の順序の受付。ADR-0603 決定40・43）。
+// priorRuns は、同じ job に在れば受付より前に置く step の run:（admin の直列化の受付・prd の順序の受付。ADR-0026 決定40・43）。
 var priorRuns = []string{"make promotion-lock-gate RUNNER_MODE=host", "make promotion-order-gate RUNNER_MODE=host"}
 
 // stepKeys は受付の step に置けるキー。if・continue-on-error は受付を飛ばすか失敗を無視し、shell・working-directory は

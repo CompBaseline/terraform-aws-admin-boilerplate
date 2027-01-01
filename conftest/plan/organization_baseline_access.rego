@@ -1,4 +1,4 @@
-# IAM Identity Center の permission set と割当の形（ADR-0301 決定10・19、organization-baseline/ADR-0204。
+# IAM Identity Center の permission set と割当の形（ADR-0015 決定10・19、organization-baseline/ADR-0007。
 # conftest/plan/README.md の plan.organization_baseline_access）。
 package plan.organization_baseline_access
 
@@ -12,7 +12,7 @@ declared_sets := object.get(access, "permission_sets", {})
 
 administrator_access_suffix := ":iam::aws:policy/AdministratorAccess"
 
-# 文書を作らずに permission set へ権限を付ける型。付与は排他の resource だけで持つ（organization-baseline/ADR-0204 決定1）。
+# 文書を作らずに permission set へ権限を付ける型。付与は排他の resource だけで持つ（organization-baseline/ADR-0007 決定1）。
 forbidden_types := {
 	"aws_ssoadmin_customer_managed_policy_attachment",
 	"aws_ssoadmin_customer_managed_policy_attachments_exclusive",
@@ -360,7 +360,7 @@ deny contains msg if {
 
 # 03: 管理アカウントの CI の role・policy・OIDC provider（deployment-identity の reference の plan）は、それぞれ protected_resources の
 # どれかに当たる。Deny は CI の role と policy を prefix の pattern で名指すので、pattern の外の名前を作ると Deny が外れる
-# （ADR-0301 決定11 の但し書きの検査。organization-baseline/ADR-0204 決定3）。account の部分は reference ごとに違うので比べない。
+# （ADR-0015 決定11 の但し書きの検査。organization-baseline/ADR-0007 決定3）。account の部分は reference ごとに違うので比べない。
 ci_decl := object.get(data.policy_plan, "deployment_identity", {})
 
 ci_module := object.get(ci_decl, "module", "")
@@ -485,7 +485,7 @@ deny contains msg if {
 	msg := "[PLAN-IDC-04] AdministratorAccess を付ける permission set の、管理アカウントへの USER の割当がありません"
 }
 
-# 05: 使うリージョンの外への要求の Deny（repository-wide/ADR-0209 決定9）。条件と読みの外の NotAction を持つのはこの Sid の文
+# 05: 使うリージョンの外への要求の Deny（repository-wide/ADR-0013 決定9）。条件と読みの外の NotAction を持つのはこの Sid の文
 # だけで、その形をこの規則が閉じる（03 の例外）。NotAction と使うリージョンは、メンバーの SCP（PLAN-ORG-15）と同じ宣言で照らす。
 region_deny_sid := "DenyUnusedRegions"
 
@@ -543,7 +543,7 @@ region_deny_shape(s) if {
 }
 
 # 06: 宣言した引き受けの inline policy は、宣言した permission set にだけ付き、その割当の先のアカウントの調査用の role への
-# sts:AssumeRole の Allow 1文だけを持つ（organization-baseline/ADR-0204 決定12）。03 の例外は、この形を満たす宣言の address に限る。
+# sts:AssumeRole の Allow 1文だけを持つ（organization-baseline/ADR-0007 決定12）。03 の例外は、この形を満たす宣言の address に限る。
 assume_role_policy(rc) if {
 	declaration_shape
 	rc.address == assume_role.inline_policy
@@ -559,7 +559,7 @@ assume_role_assignments := [rc |
 
 assume_role_targets := {rc.change.after.target_id | some rc in assume_role_assignments}
 
-# 調査用の role は security のアカウントにだけ在る（organization-baseline/ADR-0204 決定12）。その ID は、割当とは独立に、
+# 調査用の role は security のアカウントにだけ在る（organization-baseline/ADR-0007 決定12）。その ID は、割当とは独立に、
 # 宣言 organization_baseline.accounts の security の address の aws_organizations_account から読む。
 assume_role_account_env := "security"
 

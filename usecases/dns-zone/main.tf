@@ -30,7 +30,7 @@ module "zone" {
   delegations         = var.delegations
 }
 
-# repository-wide/ADR-0210 決定2。
+# repository-wide/ADR-0014 決定2。
 module "project_token" {
   source = "../../modules/project-token"
 }

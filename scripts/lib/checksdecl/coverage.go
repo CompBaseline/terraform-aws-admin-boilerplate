@@ -123,7 +123,7 @@ func CoverageError(decl Decl, name string, inputs []Input) error {
 			names = append(names, in.Name)
 		}
 	}
-	return xerrors.Wrapf(ErrCoverage, "検査 %s が読む %s の変化が、%s の paths のどれにも、どの深さでも当たりません。その変更で検査が起動しません（ADR-0603 決定17）",
+	return xerrors.Wrapf(ErrCoverage, "検査 %s が読む %s の変化が、%s の paths のどれにも、どの深さでも当たりません。その変更で検査が起動しません（ADR-0026 決定17）",
 		name, strings.Join(names, "・"), File)
 }
 
@@ -487,7 +487,7 @@ func ReadDecl(repo string) (Decl, error) {
 
 // CheckCoverage は、リポジトリ repo の宣言を読み、検査か部分 name の paths が、workflow の [RunInputs] と tool を覆うことを
 // 確かめます。覆わない入力があれば、それを名指す ErrCoverage を返す。各検査の workflow は paths に当たる変更でだけ起動するので、
-// 読む入力を覆わない paths では、判定を変える変更で検査が走らない（ADR-0603 決定17）。各道具の check がこれを呼び、
+// 読む入力を覆わない paths では、判定を変える変更で検査が走らない（ADR-0026 決定17）。各道具の check がこれを呼び、
 // 読む入力の定義を読む側の隣に置く。
 func CheckCoverage(repo, name string, tool ...Input) error {
 	decl, err := ReadDecl(repo)

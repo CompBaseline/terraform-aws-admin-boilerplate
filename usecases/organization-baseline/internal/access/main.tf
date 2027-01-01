@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 # インスタンスは人が有効にする（organization-baseline/ADR-0001 決定4）。0件（未有効か別のリージョン）と2件以上を plan で落とす。
 data "aws_ssoadmin_instances" "this" {
   lifecycle {
@@ -14,7 +14,7 @@ data "aws_ssoadmin_instances" "this" {
 locals {
   instance_arn = one(data.aws_ssoadmin_instances.this.arns)
 
-  # 閉じた一覧（organization-baseline/ADR-0204 決定1）。
+  # 閉じた一覧（organization-baseline/ADR-0007 決定1）。
   permission_sets = {
     read_only          = { managed_policy = "ReadOnlyAccess", session = "PT8H" }
     terraform_plan     = { managed_policy = "ReadOnlyAccess", session = "PT1H" }
@@ -26,10 +26,10 @@ locals {
 
   iam_arn_prefix = "arn:${var.partition}:iam::${var.management_account_id}"
 
-  # 誤操作を止める Deny で、境界ではない（organization-baseline/ADR-0204 決定3）。
+  # 誤操作を止める Deny で、境界ではない（organization-baseline/ADR-0007 決定3）。
   organization_admin_denies = [
     { Sid = "DenyAssumeRoot", Effect = "Deny", Action = "sts:AssumeRoot", Resource = "*" },
-    # 閉鎖を拒む SCP（deny-leave-and-close）は管理アカウントに効かない（organization-baseline/ADR-0204 決定3）。
+    # 閉鎖を拒む SCP（deny-leave-and-close）は管理アカウントに効かない（organization-baseline/ADR-0007 決定3）。
     { Sid = "DenyCloseAccount", Effect = "Deny", Action = "organizations:CloseAccount", Resource = "*" },
     {
       Sid       = "DenyCiIdentityChange"
@@ -49,8 +49,8 @@ locals {
     },
     { Sid = "DenyStateKeyChange", Effect = "Deny", NotAction = ["kms:Describe*", "kms:Get*", "kms:List*"], Resource = var.state_key_arn },
     { Sid = "DenyOutputKeyChange", Effect = "Deny", NotAction = ["kms:Describe*", "kms:Get*", "kms:List*"], Resource = var.output_key_arn }, # sample:line
-    # 管理アカウントには SCP が効かないので、メンバーの SCP と同じ形で拒む（repository-wide/ADR-0209）。
-    # NotAction は AWS の例の SCP（aws-samples/service-control-policy-examples の Region-controls）の一覧と chatbot:*（organization-baseline/ADR-0101 決定12）。
+    # 管理アカウントには SCP が効かないので、メンバーの SCP と同じ形で拒む（repository-wide/ADR-0013）。
+    # NotAction は AWS の例の SCP（aws-samples/service-control-policy-examples の Region-controls）の一覧と chatbot:*（organization-baseline/ADR-0002 決定12）。
     {
       Sid    = "DenyUnusedRegions"
       Effect = "Deny"
@@ -70,7 +70,7 @@ locals {
   ]
 }
 
-# 名前は ForceNew で、変えると全割当の role が作り直される（organization-baseline/ADR-0204 決定2。消されないように決定6）。
+# 名前は ForceNew で、変えると全割当の role が作り直される（organization-baseline/ADR-0007 決定2。消されないように決定6）。
 resource "aws_ssoadmin_permission_set" "this" {
   provider = aws.permission_set_owner
   for_each = local.permission_sets
@@ -82,7 +82,7 @@ resource "aws_ssoadmin_permission_set" "this" {
   lifecycle {
     prevent_destroy = true
 
-    # 参照が、同じ apply で付ける書き込みの権限の後に作成を置く（organization-baseline/ADR-0204 決定11）。
+    # 参照が、同じ apply で付ける書き込みの権限の後に作成を置く（organization-baseline/ADR-0007 決定11）。
     precondition {
       condition     = var.manage_role_arn != null && startswith(coalesce(var.manage_role_arn, "-"), "${local.iam_arn_prefix}:role/")
       error_message = "identity_center を渡すときは、identity_center_manage_role_arn に deployment-identity の identity_center_manage_role_arn（管理アカウントの role の ARN）を渡してください。"
@@ -104,7 +104,7 @@ resource "aws_ssoadmin_permission_set_inline_policy" "organization_admin" {
   inline_policy      = jsonencode({ Version = "2012-10-17", Statement = local.organization_admin_denies })
 }
 
-# 名前は security-tooling の公開契約（security-tooling/ADR-0501 決定3。organization-baseline/ADR-0204 決定12）。
+# 名前は security-tooling の公開契約（security-tooling/ADR-0014 決定3。organization-baseline/ADR-0007 決定12）。
 resource "aws_ssoadmin_permission_set_inline_policy" "audit_reader" {
   instance_arn       = local.instance_arn
   permission_set_arn = aws_ssoadmin_permission_set.this["audit_reader"].arn
@@ -178,7 +178,7 @@ locals {
   principals = jsondecode(data.aws_ssm_parameter.principals.value)
 }
 
-# key は人が付けた label。ID を address に載せない（organization-baseline/ADR-0204 決定8）。
+# key は人が付けた label。ID を address に載せない（organization-baseline/ADR-0007 決定8）。
 resource "aws_ssoadmin_account_assignment" "management" {
   for_each = { for a in var.management_assignments : "${a.permission_set}/${a.user}" => a }
 
@@ -211,7 +211,7 @@ resource "aws_ssoadmin_account_assignment" "member" {
       error_message = "member_assignments の account は、メンバーアカウントの対応表の env にしてください。"
     }
 
-    # 引き受ける role は security のアカウントにだけ在る（organization-baseline/ADR-0204 決定12）。
+    # 引き受ける role は security のアカウントにだけ在る（organization-baseline/ADR-0007 決定12）。
     precondition {
       condition     = each.value.permission_set != "audit_reader" || each.value.account == "security"
       error_message = "audit_reader は security のアカウントへだけ割り当ててください。"

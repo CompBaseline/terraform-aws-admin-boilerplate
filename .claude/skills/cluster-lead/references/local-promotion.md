@@ -1,7 +1,7 @@
 # Promotion, tags and lines (lead)
 
 The part of the merge work that is specific to this repository: `/cluster-lead` §5. The rules of promotion themselves (match
-against the promotion's expectations) are owned by `AGENTS.md` *Git conventions* and ADR-0601 decision 10, and the procedure
+against the promotion's expectations) are owned by `AGENTS.md` *Git conventions* and ADR-0024 decision 10, and the procedure
 for merging a promotion PR is owned by the `apply の job` (apply job) section of `.github/workflows/README.md`. How to call make
 targets is in `local.md` *Checks and load* (`local.md` is `.claude/skills/cluster-bootstrap/references/local.md`).
 
@@ -24,7 +24,7 @@ If the lead runs promotions with its own helper, also see whether that mechanism
 - **The owner is the approver of promotions.** Only within the range the owner delegated to the lead by standing answer
   (the promotion row of `local.md` *Rows added to the standing answers*; by default it stays with the owner) does the lead
   open and merge. Unexpected changes (including destroy) and irreversible changes are stopped and raised to the owner
-  before merge even when delegated (ADR-0601 decision 10).
+  before merge even when delegated (ADR-0024 decision 10).
 - While the owner is away, only the envs approved before stepping away (`/cluster-lead` §8).
 
 ## 3. Batching
@@ -39,7 +39,7 @@ If the lead runs promotions with its own helper, also see whether that mechanism
   when a destroy or an unexpected resource appears.
 - Separate changes that must be applied in a set order from ordinary batches, and run them through an ordered
   promotion.
-- For a change that adds a declaration shape the intake reads (ADR-0603 decision 52), promote the intake code change to
+- For a change that adds a declaration shape the intake reads (ADR-0026 decision 52), promote the intake code change to
   every env first, then merge the PR that adds the declaration. Do not mix it into a batch.
 
 ## 4. Opening and merging
@@ -56,9 +56,9 @@ is no reason for them to wait on each other). For each env, do the following.
 
 2. Check that the required checks turn green, and that the plan lines and the list of changing resources match the
    expectation.
-3. Additional checks per destination: for prd, `make ai-promotion-order-check PR=<number> HEAD=<SHA>` (ADR-0603 decision
+3. Additional checks per destination: for prd, `make ai-promotion-order-check PR=<number> HEAD=<SHA>` (ADR-0026 decision
    43; proceed only when the last line is `promotion-order: verdict accept`); for admin,
-   `make ai-promotion-lock-merge-check PR=<number> HEAD=<SHA>` (ADR-0603 decisions 40-42; proceed only on 0). When called
+   `make ai-promotion-lock-merge-check PR=<number> HEAD=<SHA>` (ADR-0026 decisions 40-42; proceed only on 0). When called
    through ai-, read the verdict line from the log under `tmp/ai-logs/`.
 4. After `git fetch origin`, run `make ai-promotion-source-check PR=<number> HEAD=<SHA>`. Proceed only on 0, and merge
    with **the merge command it prints last** (`gh pr merge <number> --repo <owner/name> --merge --match-head-commit <SHA>`).
@@ -77,7 +77,7 @@ is no reason for them to wait on each other). For each env, do the following.
 
 - **Stop and consult only for the env that differs from the expectation.** Do not stop the other envs.
 - If a merge into the line in the middle of a promotion moves the head, close the old promotion PR that is still open
-  and then reopen it (an open PR left for the same destination fails the intake — ADR-0603 decision 46).
+  and then reopen it (an open PR left for the same destination fails the intake — ADR-0026 decision 46).
 - For a transient failure in the middle of a promotion, run `gh run rerun --failed`, then move only that env forward
   again.
 - Sometimes only the CI role can read the full text of an apply failure. Look for the cause in CloudTrail deny events

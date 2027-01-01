@@ -1,4 +1,4 @@
-// promotion-lock は、admin のデプロイブランチへの昇格を1件ずつ受け付けます（ADR-0603 決定40〜42、ADR-0601
+// promotion-lock は、admin のデプロイブランチへの昇格を1件ずつ受け付けます（ADR-0026 決定40〜42、ADR-0024
 // 決定19）。
 //
 //	promotion-lock gate
@@ -48,7 +48,7 @@ const (
 
 // activeWindow は、M4 で状態を絞らずに読む apply の run の作成の幅。GitHub の文書の workflow の run の実行の上限に合わせた
 // 値で、上限が実際にこの値であることは確かめていない。それより前に作られた run の再実行は、状態ごとの問いだけが拾う
-// （ADR-0603 の保証範囲の「保証しないこと」）。
+// （ADR-0026 の保証範囲の「保証しないこと」）。
 const activeWindow = 35 * 24 * time.Hour
 
 // apiTimeout は、GitHub の REST への1回の要求の上限。budget は判定全体の上限で、出所の検査の job の timeout-minutes より短くする。

@@ -66,7 +66,7 @@ variables {
     }
     policy_types = ["DECLARATIVE_POLICY_EC2", "GUARDDUTY_POLICY", "INSPECTOR_POLICY", "RESOURCE_CONTROL_POLICY", "SERVICE_CONTROL_POLICY"]
   }
-  # 共有の Deny の期待値（deployment-identity/ADR-0201 決定5 の (5)・(6)）。
+  # 共有の Deny の期待値（deployment-identity/ADR-0005 決定5 の (5)・(6)）。
   expected_state_key_admin_actions = [
     "kms:CancelKeyDeletion",
     "kms:CreateAlias",
@@ -347,7 +347,7 @@ run "role_arns_follow_data_sources" {
     error_message = "apply の role の break-glass の Deny の pattern が、partition・アカウントから組まれていません。"
   }
 
-  # 集合を持たない partition では、リージョンごとの文も Deny も置かない（repository-wide/ADR-0209 決定4）。アカウントに1つの設定の文は残す。
+  # 集合を持たない partition では、リージョンごとの文も Deny も置かない（repository-wide/ADR-0013 決定4）。アカウントに1つの設定の文は残す。
   assert {
     condition = [for p in [aws_iam_policy.workload_2.policy, aws_iam_policy.workload_read.policy, aws_iam_role_policy.this["plan"].policy, aws_iam_role_policy.this["apply"].policy] : [
       for st in [for x in jsondecode(p).Statement : x if contains(keys(x), "Sid")] : st.Sid if contains(["ReadConfigRecorders", "ReadAnalyzers", "ReadSsmServiceSettings", "ReadDeliveryChannels", "ReadRetentionConfigurations", "ReadEbsEncryptionByDefault", "DescribeRegions", "ReadVpcBlockPublicAccess", "ReadDefaultVpcs", "ReadEmrBlockPublicAccess", "ManageConfigRecorders", "CreateAnalyzers", "UpdateSsmServiceSettings", "PutDeliveryChannels", "PutRetentionConfigurations", "EnableEbsEncryptionByDefault", "ModifyVpcBlockPublicAccess", "PutEmrBlockPublicAccess", "ReadRegistryScanningConfiguration", "PutRegistryScanningConfiguration", "DenyBaselineOutsideRegions", "DenyBaselineOutsideUsedRegions"], st.Sid)
@@ -417,7 +417,7 @@ run "chatbot_slr_absent_outside_aws" {
     values = { account_id = "210987654321" }
   }
 
-  # workload の policy の CreateChatbotServiceLinkedRole は partition で分けない（deployment-identity/ADR-0201 決定3）ので、この検査の対象の外である。
+  # workload の policy の CreateChatbotServiceLinkedRole は partition で分けない（deployment-identity/ADR-0005 決定3）ので、この検査の対象の外である。
   assert {
     condition = [for p in [
       aws_iam_role_policy.apply_identity.policy,
@@ -538,7 +538,7 @@ run "apply_output_bucket_arn_follows_input" {
   }
 }
 
-# 統制の構成物は管理アカウントの identity root だけが持つ（deployment-identity/ADR-0201 決定3）。apply の role の Deny は env を問わない。
+# 統制の構成物は管理アカウントの identity root だけが持つ（deployment-identity/ADR-0005 決定3）。apply の role の Deny は env を問わない。
 run "no_governance_in_dev" {
   command = apply
 
@@ -699,7 +699,7 @@ run "no_governance_in_dev" {
     error_message = "dev の apply-identity の role の manage の policy の Sid が、固定した11の一覧（払い出しの文は別の policy。記録の鍵の DescribeKey と、apply と plan の role への付与を含む）と一致しません。"
   }
 
-  # メンバーの identity root は管理アカウントの ID を data source で読む（deployment-identity/ADR-0201 の data.aws_organizations_organization の行）。
+  # メンバーの identity root は管理アカウントの ID を data source で読む（deployment-identity/ADR-0005 の data.aws_organizations_organization の行）。
   assert {
     condition     = [for s in jsondecode(aws_iam_policy.manage.policy).Statement : s if s.Sid == "DescribeOrganization"] == [{ Sid = "DescribeOrganization", Effect = "Allow", Action = "organizations:DescribeOrganization", Resource = "*" }]
     error_message = "dev の apply-identity の role の manage の policy に、Resource \"*\" の organizations:DescribeOrganization の文がありません。"
@@ -812,7 +812,7 @@ run "no_governance_in_dev" {
     error_message = "dev の apply-identity の role の managed policy が manage と払い出しの読み取りの policy と manage-2 と boundary-read だけでないか、apply の role の managed policy が workload と image-registry の policy（対の文の頁を含む）だけになっていません。"
   }
 
-  # メンバーの password policy は account-baseline が apply の role で置く（deployment-identity/ADR-0201 決定5）。
+  # メンバーの password policy は account-baseline が apply の role で置く（deployment-identity/ADR-0005 決定5）。
   assert {
     condition = [
       [for st in jsondecode(aws_iam_policy.workload_2.policy).Statement : [st.Action, st.Resource] if st.Sid == "UpdatePasswordPolicy"],
@@ -830,7 +830,7 @@ run "no_governance_in_dev" {
     error_message = "dev の plan の role の managed policy が、workload と image-registry の読み取りの policy と boundary-read だけになっていません。"
   }
 
-  # メンバーには account-ids の読みを置かず、log-archive の鍵の DescribeKey は入力のアカウントの key/* に限る（deployment-identity/ADR-0201 決定17）。
+  # メンバーには account-ids の読みを置かず、log-archive の鍵の DescribeKey は入力のアカウントの key/* に限る（deployment-identity/ADR-0005 決定17）。
   assert {
     condition = [for s in jsondecode(aws_iam_policy.workload_read_2.policy).Statement : s if contains(["ReadSecurityContactParameter", "ReadAccountIdsParameterForWorkload", "DescribeLogArchiveKeys", "DescribeOrganization"], s.Sid)] == [
       { Sid = "ReadSecurityContactParameter", Effect = "Allow", Action = "ssm:GetParameter", Resource = "arn:aws:ssm:ap-northeast-1:123456789012:parameter/tabp/account-baseline/security-contact" },
@@ -855,7 +855,7 @@ run "no_governance_in_dev" {
     error_message = "no_governance_in_dev: role に付く managed policy のどれかが、GuardDuty の SLR の文を数える policy の集合に無く、走査から漏れます。"
   }
 
-  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0201 決定3）。
+  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0005 決定3）。
   assert {
     condition = jsonencode({
       for r, a in aws_iam_role_policy_attachments_exclusive.this : r => sort(flatten([
@@ -876,7 +876,7 @@ run "no_governance_in_dev" {
 }
 
 # security だけが security-tooling の policy と boundary を持ち、共有の workload の policy の文書は env で変えない
-# （deployment-identity/ADR-0201 決定13・14・15・17・18）。
+# （deployment-identity/ADR-0005 決定13・14・15・17・18）。
 run "finding_notification_in_us_east_1" {
   command   = apply
   state_key = "finding_notification_in_us_east_1"
@@ -994,7 +994,7 @@ run "finding_notification_in_us_east_1" {
     error_message = "us-east-1 の security の組織の trail の管理と読み取りの文が、region と管理アカウントの ID に追従していません。"
   }
 
-  # Macie の Allow は使うリージョンの外を、plan と apply の role の inline policy の Deny で拒む（repository-wide/ADR-0209 決定4）。
+  # Macie の Allow は使うリージョンの外を、plan と apply の role の inline policy の Deny で拒む（repository-wide/ADR-0013 決定4）。
   assert {
     condition = [for r in ["plan", "apply"] : [for st in jsondecode(aws_iam_role_policy.this[r].policy).Statement : [st.Effect, st.Action, st.Resource, st.Condition] if(st.Effect == "Deny" && contains(flatten([try(st.Action, [])]), "macie2:GetMacieSession"))]] == [
       [["Deny", ["macie2:DescribeOrganizationConfiguration", "macie2:GetMacieSession"], "*", { StringNotEquals = { "aws:RequestedRegion" = ["us-east-1"] } }]],
@@ -1072,7 +1072,7 @@ run "finding_notification_in_us_east_1" {
     error_message = "provider の region が us-east-1 のとき、組織の analyzer の作成と読み取りの Resource が、us-east-1 の analyzer の ARN だけになっていません。"
   }
 
-  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0201 決定13）。
+  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0005 決定13）。
   assert {
     condition = jsonencode([for s in jsondecode(aws_iam_policy.workload.policy).Statement : s if contains(["ManageWorkloadKeyAliases", "ManageWorkloadKeyAliasTargets"], s.Sid)]) == jsonencode([
       { Sid = "ManageWorkloadKeyAliases", Effect = "Allow", Action = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"], Resource = ["arn:aws:kms:us-east-1:123456789012:alias/tabp-security-ops-notification", "arn:aws:kms:us-east-1:123456789012:alias/tabp-security-sec-cloudtrail-logs", "arn:aws:kms:us-east-1:123456789012:alias/tabp-security-sec-guardduty-dlq"] },
@@ -1183,7 +1183,7 @@ run "security_tooling_in_aws_cn" {
   }
   # sample:end
 
-  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0201 決定13）。
+  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0005 決定13）。
   assert {
     condition = jsonencode([for s in jsondecode(aws_iam_policy.workload.policy).Statement : s if contains(["ManageWorkloadKeyAliases", "ManageWorkloadKeyAliasTargets"], s.Sid)]) == jsonencode([
       { Sid = "ManageWorkloadKeyAliases", Effect = "Allow", Action = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"], Resource = ["arn:aws-cn:kms:cn-north-1:123456789012:alias/tabp-security-ops-notification", "arn:aws-cn:kms:cn-north-1:123456789012:alias/tabp-security-sec-cloudtrail-logs", "arn:aws-cn:kms:cn-north-1:123456789012:alias/tabp-security-sec-guardduty-dlq"] },
@@ -1465,7 +1465,7 @@ run "security_tooling_in_security" {
     error_message = "plan と apply の role の inline policy に、GuardDuty の書き出し先の Action を使うリージョンの外で拒む Deny が1つずつありません。"
   }
 
-  # Macie の Allow は使うリージョンの外を、plan と apply の role の inline policy の Deny で拒む（repository-wide/ADR-0209 決定4）。
+  # Macie の Allow は使うリージョンの外を、plan と apply の role の inline policy の Deny で拒む（repository-wide/ADR-0013 決定4）。
   assert {
     condition = [for r in ["plan", "apply"] : [for st in jsondecode(aws_iam_role_policy.this[r].policy).Statement : [st.Effect, st.Action, st.Resource, st.Condition] if(st.Effect == "Deny" && contains(flatten([try(st.Action, [])]), "macie2:GetMacieSession"))]] == [
       [["Deny", ["macie2:DescribeOrganizationConfiguration", "macie2:GetMacieSession"], "*", { StringNotEquals = { "aws:RequestedRegion" = ["ap-northeast-1", "us-east-1"] } }]],
@@ -1675,7 +1675,7 @@ run "security_tooling_in_security" {
     error_message = "security_tooling_in_security: role に付く managed policy のどれかが、GuardDuty の SLR の文を数える policy の集合に無く、走査から漏れます。"
   }
 
-  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0201 決定3）。
+  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0005 決定3）。
   assert {
     condition = jsonencode({
       for r, a in aws_iam_role_policy_attachments_exclusive.this : r => sort(flatten([
@@ -1694,7 +1694,7 @@ run "security_tooling_in_security" {
     error_message = "security_tooling_in_security: GuardDuty の SLR を名指す文が、role ごとの期待と違います。"
   }
 
-  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0201 決定13）。
+  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0005 決定13）。
   assert {
     condition = jsonencode([for s in jsondecode(aws_iam_policy.workload.policy).Statement : s if contains(["ManageWorkloadKeyAliases", "ManageWorkloadKeyAliasTargets"], s.Sid)]) == jsonencode([
       { Sid = "ManageWorkloadKeyAliases", Effect = "Allow", Action = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"], Resource = ["arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-security-ops-notification", "arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-security-sec-cloudtrail-logs", "arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-security-sec-guardduty-dlq"] },
@@ -1725,7 +1725,7 @@ run "security_tooling_in_security" {
   }
   # sample:begin
 
-  # Security Hub CSPM の標準の購読の Action は、plan と apply の role の inline policy の Deny で、使うリージョンの外を拒む（repository-wide/ADR-0209 決定4）。
+  # Security Hub CSPM の標準の購読の Action は、plan と apply の role の inline policy の Deny で、使うリージョンの外を拒む（repository-wide/ADR-0013 決定4）。
   assert {
     condition = [for r in ["plan", "apply"] : [for st in jsondecode(aws_iam_role_policy.this[r].policy).Statement : [st.Sid, st.Effect, st.Action, st.Resource, st.Condition] if strcontains(jsonencode(st), "securityhub:")]] == [
       [["DenySecurityHubOutsideUsedRegions", "Deny", ["securityhub:GetEnabledStandards"], "*", { StringNotEquals = { "aws:RequestedRegion" = ["ap-northeast-1", "us-east-1"] } }]],
@@ -1975,7 +1975,7 @@ run "no_governance_in_log_archive" {
     error_message = "security でない env の policy に、組織の analyzer の ARN があります（組織の analyzer の権限は security にだけ置く）。"
   }
 
-  # メンバーは管理アカウントが共有する account-ids の parameter を、完全な ARN で読む（repository-wide/ADR-0605 決定5）。
+  # メンバーは管理アカウントが共有する account-ids の parameter を、完全な ARN で読む（repository-wide/ADR-0028 決定5）。
   assert {
     condition = [
       [for s in jsondecode(aws_iam_policy.workload_read_2.policy).Statement : s if contains(["ReadSecurityContactParameter", "ReadAccountIdsParameterForWorkload", "DescribeLogArchiveKeys", "DescribeOrganization"], s.Sid)],
@@ -2133,7 +2133,7 @@ run "no_governance_in_log_archive" {
     error_message = "no_governance_in_log_archive: role に付く managed policy のどれかが、GuardDuty の SLR の文を数える policy の集合に無く、走査から漏れます。"
   }
 
-  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0201 決定3）。
+  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0005 決定3）。
   assert {
     condition = jsonencode({
       for r, a in aws_iam_role_policy_attachments_exclusive.this : r => sort(flatten([

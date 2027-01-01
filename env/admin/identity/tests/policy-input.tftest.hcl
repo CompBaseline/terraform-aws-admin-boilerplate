@@ -247,7 +247,7 @@ override_resource {
   override_during = plan
 }
 
-# 段2 の記録の鍵の読み（repository-wide/ADR-0605 決定10）。鍵を探す ID はアカウントの ID の一覧の parameter から読み、
+# 段2 の記録の鍵の読み（repository-wide/ADR-0028 決定10）。鍵を探す ID はアカウントの ID の一覧の parameter から読み、
 # 返った鍵は organization_baseline の log-archive のアカウントの有効な鍵にする。
 override_data {
   target          = data.aws_ssm_parameter.account_ids[0]

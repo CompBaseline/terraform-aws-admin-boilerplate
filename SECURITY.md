@@ -39,7 +39,7 @@ rewrites the table above to fit its own operation.
 
 ## Checks this repository applies to itself
 
-[ADR-0501](docs/adr/0501-development-tooling-composition.md) decision 4 owns the assignment of detection means, and [ADR-0302](docs/adr/0302-secret-leak-detection.md) decision 2 owns the decision to treat secret leakage as an independent layer and the assignment of its detection means.
+[ADR-0019](docs/adr/0019-development-tooling-composition.md) decision 4 owns the assignment of detection means, and [ADR-0016](docs/adr/0016-secret-leak-detection.md) decision 2 owns the decision to treat secret leakage as an independent layer and the assignment of its detection means.
 
 | Layer | Means | Where it runs |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ rewrites the table above to fit its own operation.
 | Dependency vulnerabilities | Trivy fs | CI. Report only on a Pull Request; blocking is decided at promotion |
 | Tool runner image vulnerabilities | Trivy image (report only) | Weekly and manual |
 | **Dependencies this Pull Request adds** | Dependency Review | CI (looks only at the Pull Request's diff) <!-- github-code-security:line --> |
-| Configuration misconfigurations | Trivy config / Checkov / KICS / Semgrep CE (four tools with different rule sources; ADR-0501 decision 6) | Blocks in CI. Thresholds are owned by each definition under `.makefiles/security/` |
+| Configuration misconfigurations | Trivy config / Checkov / KICS / Semgrep CE (four tools with different rule sources; ADR-0019 decision 6) | Blocks in CI. Thresholds are owned by each definition under `.makefiles/security/` |
 | Workflow definitions | zizmor (blocks at high) / actionlint / shellcheck | CI |
 | Runner egress | bullfrog (`egress-policy: block`, `enable-sudo: false`) | Every job. The allowlist's single source of truth is `.github/egress.toml` |
 | Versions too new in the supply chain | go-cooldown / tool-cooldown | Pull Requests and weekly |
@@ -61,4 +61,4 @@ rewrites the table above to fit its own operation.
 Everything else only shows its findings. When red becomes the normal state, the habit of stopping at red breaks first.
 
 **To tolerate a detection, write the reason and the withdrawal condition in the suppression file.** Do not disable in bulk
-([ADR-0501](docs/adr/0501-development-tooling-composition.md) decision 13).
+([ADR-0019](docs/adr/0019-development-tooling-composition.md) decision 13).

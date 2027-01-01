@@ -98,7 +98,7 @@
 | --- | --- | --- | --- |
 | session-start | SessionStart | いまの checkout の1行（worktree か、branch、base の線と前後の commit 数）を文脈へ渡す | 種類だけの固定の1行を文脈へ渡し、exit 0 |
 | doc-router | Edit・Write の PreToolUse | 編集先を統べる文書（最も近い README と `.agents/doc-router/routes.conf` の行）を、書く前に文脈へ渡す。hook の cwd の作業ツリーの外の編集先は見ない | 同上 |
-| closed-loop | SessionStart・PreCompact・SessionEnd | 作業の窓を打刻する（ADR-0703）。SessionStart では、閉じた窓の送出（`make closed-loop-send`）を待たずに切り離して起動する | stdout に何も出さず、種類だけの固定の1行を stderr に出し、exit 0 |
+| closed-loop | SessionStart・PreCompact・SessionEnd | 作業の窓を打刻する（ADR-0032）。SessionStart では、閉じた窓の送出（`make closed-loop-send`）を待たずに切り離して起動する | stdout に何も出さず、種類だけの固定の1行を stderr に出し、exit 0 |
 
 ## 残るリスク
 
@@ -120,7 +120,7 @@
 
 ## rtk
 
-rtk はシェルの出力を縮めて文脈を節約する道具で、版は `mise.toml` が pin する（ADR-0501 決定33 の但し書き）。
+rtk はシェルの出力を縮めて文脈を節約する道具で、版は `mise.toml` が pin する（ADR-0019 決定33 の但し書き）。
 使ってよい形と、原文で読むものは AGENTS.md の *使うコマンド* が持つ。Codex は rtk を使わない（`.codex/rules/rtk.rules`）。
 `Makefile`・`.makefiles/`・`.github/`・`docker/`・`docker-compose.yaml`・`.lefthook.yaml`・`scripts/` の追跡された
 ファイル（Markdown と、検査の表そのものを持つ `scripts/toolchain/versions/agenttools*.go` を除く）に rtk が現れないことは、`make versions-check`（`scripts/toolchain/versions` の `agent-check`）が

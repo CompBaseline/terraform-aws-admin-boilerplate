@@ -25,7 +25,7 @@ var scannedPattern = regexp.MustCompile(`(?:^|[^0-9])([0-9]+) commits scanned`)
 const commitHeader = "commit "
 
 // runCount は、gitleaks の出力 out から走査した commit の数を読み、git が独立に数えた数と突き合わせます
-// （ADR-0702 決定15）。**gitleaks は git を読めなくても「0 commits scanned」で 0 を返す**ので、走査した数を
+// （ADR-0031 決定15）。**gitleaks は git を読めなくても「0 commits scanned」で 0 を返す**ので、走査した数を
 // 比べなければ、何も見なかった走査が所見なしの走査として通ります。
 //
 // 走査した数が minimum 以上であることを求めます。numstat（走査と同じ範囲の numstat の出力）が nil でなければ、

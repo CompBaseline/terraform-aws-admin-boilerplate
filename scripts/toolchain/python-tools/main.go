@@ -1,4 +1,4 @@
-// Package main は、PyPI 側の道具（python/ の lockfile が固定する道具）をホストで扱うツール（ADR-0503 決定14-18）。
+// Package main は、PyPI 側の道具（python/ の lockfile が固定する道具）をホストで扱うツール（ADR-0021 決定14-18）。
 //
 //	lock -in <in> -out <lockfile>                         uv で .in から lockfile を作り、照合を通してから置き換える
 //	lock-check -in <in> -lockfile <lockfile>              canary の後に、lockfile が wheel だけ・ハッシュつき・宣言どおり・窓の外かを検証する

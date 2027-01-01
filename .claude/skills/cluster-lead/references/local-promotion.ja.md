@@ -3,7 +3,7 @@
 # 昇格、タグと線（統括）
 
 merge の作業のうち、このリポジトリに固有の部分である（`/cluster-lead` §5）。昇格の規則そのもの（昇格の見込みとの照合）は
-`AGENTS.md` *Git 規約* と ADR-0601 決定10 が、昇格の PR の merge の手順は `.github/workflows/README.md` の「apply の job」の節が
+`AGENTS.md` *Git 規約* と ADR-0024 決定10 が、昇格の PR の merge の手順は `.github/workflows/README.md` の「apply の job」の節が
 持つ。make の target の呼び方は `local.md` *検査と負荷*（`local.md` は `.claude/skills/cluster-bootstrap/references/local.md`）。
 
 ## 1. 昇格が走っていないか
@@ -23,7 +23,7 @@ gh run list --workflow terraform-apply-<env>.yaml --limit 5 --json status,create
 
 - **昇格の承認者は所有者である。** 所有者が常設の答えで統括に委ねた範囲（`local.md` *常設の答えに足す行* の昇格の
   行。既定は所有者のまま）だけ、統括が開いて merge する。見込みに無い変更（destroy を含む）と取り消せない変更は、委任があっても merge の前に所有者へ
-  止める（ADR-0601 決定10）。
+  止める（ADR-0024 決定10）。
 - 所有者の不在中は、離れる前に承認された env だけ（`/cluster-lead` §8）。
 
 ## 3. 束ねる
@@ -35,7 +35,7 @@ gh run list --workflow terraform-apply-<env>.yaml --limit 5 --json status,create
   など足し算が成り立たないときは、その env を止めて確かめる。見込みの数は古い base の PR の plan を足すので膨らみやすい。
   実際の plan が少ないこと自体は止める理由にしない。destroy と、見込みに無い resource が出たら止める。
 - 当てる順が決まっている変更は、普通の束と分け、順の昇格で流す。
-- 受付が読む宣言の形を足す変更（ADR-0603 決定52）は、受付のコードの変更を先に全 env へ昇格させ、その後に宣言を足す
+- 受付が読む宣言の形を足す変更（ADR-0026 決定52）は、受付のコードの変更を先に全 env へ昇格させ、その後に宣言を足す
   PR を merge する。束に混ぜない。
 
 ## 4. 開いて、merge する
@@ -50,9 +50,9 @@ env ごとに次を行う。
    ```
 
 2. 必須検査が緑になり、plan の行と変わる resource の一覧が見込みと一致するかを見る。
-3. 宛先ごとの追加の照らし: prd は `make ai-promotion-order-check PR=<番号> HEAD=<SHA>`（ADR-0603 決定43。最後の行が
+3. 宛先ごとの追加の照らし: prd は `make ai-promotion-order-check PR=<番号> HEAD=<SHA>`（ADR-0026 決定43。最後の行が
    `promotion-order: verdict accept` のときだけ進む）、admin は `make ai-promotion-lock-merge-check PR=<番号> HEAD=<SHA>`
-   （ADR-0603 決定40-42。0 のときだけ進む）。ai- で呼んだときは、判定の行を `tmp/ai-logs/` の下のログから読む。
+   （ADR-0026 決定40-42。0 のときだけ進む）。ai- で呼んだときは、判定の行を `tmp/ai-logs/` の下のログから読む。
 4. `git fetch origin` の後で `make ai-promotion-source-check PR=<番号> HEAD=<SHA>` を打つ。0 のときだけ進み、**それが最後に
    出す merge のコマンド**（`gh pr merge <番号> --repo <owner/name> --merge --match-head-commit <SHA>`）で merge する。
    ai- で呼んだときは、そのコマンドを `tmp/ai-logs/promotion-source-check.txt` から読む。
@@ -70,7 +70,7 @@ env ごとに次を行う。
 
 - **見込みと違う env だけ止めて諮る。** 他の env は止めない。
 - 昇格の途中で線へ merge して先頭が動いたら、開いたままの古い昇格の PR を閉じてから開き直す（同じ宛先に open な PR が
-  残ると受付が通らない —— ADR-0603 決定46）。
+  残ると受付が通らない —— ADR-0026 決定46）。
 - 昇格の途中の一時的な失敗は、`gh run rerun --failed` の後に、その env だけ進め直す。
 - apply の失敗の全文は CI の role しか読めないことがある。原因は CloudTrail の拒否のイベントで探す（統括が read-only で
   引くか、権限の要る読み取りなら所有者の段）。権限の更新の数秒後の AccessDenied は反映の遅れで、失敗した job の走らせ

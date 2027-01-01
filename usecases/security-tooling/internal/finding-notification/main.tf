@@ -1,5 +1,5 @@
 # kics-scan disable=e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10,e39f87f5-0abf-488b-864c-63ee1f588140
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 # e39f87f5（S3 の通知）: SQS の queue を持つファイルに aws_s3_bucket_notification が無いことを落とす。この queue は EventBridge の dead-letter queue で、S3 のイベントの送り先ではない。撤回: KICS がこの query を通知の送り先を持つ Bucket に限ったとき。
 
 data "aws_caller_identity" "current" {}
@@ -17,7 +17,7 @@ locals {
   queue_arn = "${local.arn_prefix}:sqs:${local.arn_suffix}:${local.queue_name}"
 }
 
-# GuardDuty の finding のすべて。severity で絞らない（security-tooling/ADR-0103 決定1）。
+# GuardDuty の finding のすべて。severity で絞らない（security-tooling/ADR-0004 決定1）。
 resource "aws_cloudwatch_event_rule" "this" {
   name          = var.name
   description   = "GuardDuty の finding を ops-notification の Topic へ送る。"
@@ -95,7 +95,7 @@ resource "aws_cloudwatch_event_target" "this" {
 
 locals {
   # dead-letter queue の2つの metric の名前の綴りは、公式の頁の間で Dlq と DLQ が食い違う。監視の頁の表の綴りで置く
-  # （security-tooling/ADR-0103 の「保証しないこと」）。
+  # （security-tooling/ADR-0004 の「保証しないこと」）。
   count_alarms = {
     "failed"     = { metric = "FailedInvocations", what = "Topic への配送に失敗しました" }
     "dlq-sent"   = { metric = "InvocationsSentToDlq", what = "配送できなかった event を dead-letter queue へ送りました" }
@@ -125,7 +125,7 @@ resource "aws_cloudwatch_metric_alarm" "count" {
   insufficient_data_actions = [var.notify_topic_arn]
 }
 
-# 試行のうち成功した割合。再試行で後から成功した失敗も拾う（security-tooling/ADR-0103 決定5）。
+# 試行のうち成功した割合。再試行で後から成功した失敗も拾う（security-tooling/ADR-0004 決定5）。
 resource "aws_cloudwatch_metric_alarm" "success_rate" {
   alarm_name          = "${var.name}-success-rate"
   alarm_description   = "GuardDuty の finding の通知の rule で、Topic への配送の試行に成功しなかったものが在ります。"

@@ -10,15 +10,15 @@ The VPC of `network-foundation` has no route out of the VPC. A workload in the V
 
 - Nothing runs on AWS. Terraform creates the resources
 - **Do not add external egress.** It holds no NAT Gateway, Internet Gateway or route. The only things it adds are endpoints to AWS services
-- Only 443/tcp from the Security Groups of the consumers passed in `ingress_from` reaches the interface endpoints. A rule opens only to the endpoints of the capabilities that consumer uses ([private-aws-access/ADR-0101](docs/adr/0101-endpoints-derived-from-consumer-capabilities.md) decision 4)
-- An endpoint passes only the Actions of a capability, and only for requests from principals of this account to resources of this account ([private-aws-access/ADR-0201](docs/adr/0201-endpoint-policy-boundary.md))
+- Only 443/tcp from the Security Groups of the consumers passed in `ingress_from` reaches the interface endpoints. A rule opens only to the endpoints of the capabilities that consumer uses ([private-aws-access/ADR-0002](docs/adr/0002-endpoints-derived-from-consumer-capabilities.md) decision 4)
+- An endpoint passes only the Actions of a capability, and only for requests from principals of this account to resources of this account ([private-aws-access/ADR-0003](docs/adr/0003-endpoint-policy-boundary.md))
 - The S3 gateway endpoint passes only reads of the ECR layer Bucket. A gateway endpoint has no Security Group, so the egress rules of the consumer's Security Group decide which consumers can reach S3
 
 ## Public contract
 
 | Input | Type | Meaning |
 | --- | --- | --- |
-| `project` | `string` | The prefix of resource names. Lowercase letters and digits, 42 characters or fewer. It does not contain a cloud-kind name (`cloud_words` of `modules/project-token`) even as a substring ([ADR-0210](../../docs/adr/0210-project-token-names-role-not-cloud.md)) |
+| `project` | `string` | The prefix of resource names. Lowercase letters and digits, 42 characters or fewer. It does not contain a cloud-kind name (`cloud_words` of `modules/project-token`) even as a substring ([ADR-0014](../../docs/adr/0014-project-token-names-role-not-cloud.md)) |
 | `env` | `string` | `dev` / `stg` / `prd` |
 | `vpc_id` | `string` | The ID of the VPC that holds the endpoints. `vpc_id` of `network-foundation` |
 | `subnet_ids` | `list(string)` | The IDs of the subnets that hold the ENIs of the interface endpoints. `private_subnet_ids` of `network-foundation`. 2 to 4 entries, no duplicates |
@@ -47,7 +47,7 @@ There is no output for log locations. This use case holds no Log Group. Traffic 
 
 | Component | Contents |
 | --- | --- |
-| `internal/interface-endpoints` | A Security Group per capability (`<project>-<env>-vpce-<capability>`) and its ingress rules, the interface endpoints and endpoint policies, and a `PacketsDropped` alarm per endpoint (`<project>-<env>-vpce-<service>-packets-dropped`. [private-aws-access/ADR-0202](docs/adr/0202-endpoint-alarm.md)) |
+| `internal/interface-endpoints` | A Security Group per capability (`<project>-<env>-vpce-<capability>`) and its ingress rules, the interface endpoints and endpoint policies, and a `PacketsDropped` alarm per endpoint (`<project>-<env>-vpce-<service>-packets-dropped`. [private-aws-access/ADR-0004](docs/adr/0004-endpoint-alarm.md)) |
 | `internal/gateway-endpoint` | The S3 gateway endpoint and its endpoint policy, and the associations to Route Tables |
 
 ## What it does not own yet
@@ -71,9 +71,9 @@ These are not out of scope; they are added when a consumer starts. The change th
 | Category | Item |
 | --- | --- |
 | supported | The configuration that places, in the private tier of the `network-foundation` VPC, interface endpoints derived from the capability vocabulary and an S3 gateway endpoint |
-| unsupported | Inputs with which env selects the set of endpoints (service names, enable booleans). The set is derived from the capabilities consumers use ([private-aws-access/ADR-0101](docs/adr/0101-endpoints-derived-from-consumer-capabilities.md) decision 1) |
+| unsupported | Inputs with which env selects the set of endpoints (service names, enable booleans). The set is derived from the capabilities consumers use ([private-aws-access/ADR-0002](docs/adr/0002-endpoints-derived-from-consumer-capabilities.md) decision 1) |
 | unsupported | Permitting reach to the endpoints by CIDR or prefix list, and specifying endpoint policy statements or conditions |
-| unsupported | Reaching, through the endpoints, resources (ECR, Secrets Manager, Log Group) of another account in the same organization ([private-aws-access/ADR-0201](docs/adr/0201-endpoint-policy-boundary.md) decision 6) |
+| unsupported | Reaching, through the endpoints, resources (ECR, Secrets Manager, Log Group) of another account in the same organization ([private-aws-access/ADR-0003](docs/adr/0003-endpoint-policy-boundary.md) decision 6) |
 | unsupported | Interface endpoints for S3 and DynamoDB, and configurations that resolve and use the endpoint names from on-premises or another VPC |
 | unsupported | Reaching services in another region through the endpoints. The gateway endpoint reaches only S3 in the same region |
 | unsupported | ECR pull through cache. The first pull needs a route out of the VPC |
@@ -94,7 +94,7 @@ These are not out of scope; they are added when a consumer starts. The change th
 
 ## Dependent use cases and decision Issues
 
-- Dependent use cases: `network-foundation` (`vpc_id`, `private_subnet_ids`, `private_route_table_ids`), `ops-notification` (`topic_arn`). For both, env passes the outputs to the inputs inside the same workload root ([ADR-0604](../../docs/adr/0604-state-split-by-apply-role.md))
+- Dependent use cases: `network-foundation` (`vpc_id`, `private_subnet_ids`, `private_route_table_ids`), `ops-notification` (`topic_arn`). For both, env passes the outputs to the inputs inside the same workload root ([ADR-0027](../../docs/adr/0027-state-split-by-apply-role.md))
 - Decisions: #94 (owner of shared foundations), #83 (state split)
 
 ## Verification
@@ -104,7 +104,7 @@ These are not out of scope; they are added when a consumer starts. The change th
 | Unit | `internal/interface-endpoints/tests/`, `internal/gateway-endpoint/tests/`, `tests/composition.tftest.hcl` | Exact match of the set of endpoints, Security Groups and rules derived from consumers and capabilities; exact match of the endpoint policy statements; private DNS; the shape of the alarms; rejection of services that cannot carry an endpoint policy and of a Topic in another account; names |
 | Contract | `tests/contract.tftest.hcl`, `tests/validation.tftest.hcl` | Output wiring, types and keys; boundaries of the allowed input values |
 | Policy | `conftest/plan/private_aws_access.rego` (input is the plan of `reference/tests/policy-input.tftest.hcl`) | That the endpoints, Security Groups, rules and alarms of the reference configuration match the declaration in both directions; that the conditions of the Allow statements point at the declared account; that no type outside the declaration exists |
-| Integration / E2E | Not held ([ADR-0401](../../docs/adr/0401-testing-policy.md)) | "What it does not guarantee" below |
+| Integration / E2E | Not held ([ADR-0017](../../docs/adr/0017-testing-policy.md)) | "What it does not guarantee" below |
 
 ## What it does not guarantee
 
@@ -126,7 +126,7 @@ These are not out of scope; they are added when a consumer starts. The change th
 - Policy applies only to the reference plan. Whether to apply it to the env plan is decided by the change that wires env
 - `terraform test` cannot reference resources of child modules from assertions, so the tests directly under this use case check only the outputs of child modules. The child modules' tests and Policy check the resource contents
 
-## Official implementation reference ([ADR-0206](../../docs/adr/0206-official-implementations-as-reference.md) decisions 7 and 8)
+## Official implementation reference ([ADR-0010](../../docs/adr/0010-official-implementations-as-reference.md) decisions 7 and 8)
 
 Reference date: 2026-12-08
 
@@ -151,20 +151,20 @@ Adopted findings:
 
 Findings not adopted and reasons:
 
-- "The endpoint Security Group allows 443 from the private subnet CIDR" in the ECR and ECS documentation: referencing Security Groups narrows the source to the permitted consumers instead of the whole subnet ([ADR-0301](../../docs/adr/0301-least-privilege-policy.md) decision 14)
-- "The S3 gateway endpoint may allow everything" in the ECR documentation: [private-aws-access/ADR-0201](docs/adr/0201-endpoint-policy-boundary.md) option D
+- "The endpoint Security Group allows 443 from the private subnet CIDR" in the ECR and ECS documentation: referencing Security Groups narrows the source to the permitted consumers instead of the whole subnet ([ADR-0015](../../docs/adr/0015-least-privilege-policy.md) decision 14)
+- "The S3 gateway endpoint may allow everything" in the ECR documentation: [private-aws-access/ADR-0003](docs/adr/0003-endpoint-policy-boundary.md) option D
 - `"*"` in `Action` and organization-level conditions in the data perimeter examples: options A and B of the same
 - The statements in the data perimeter examples for AWS service principals (`aws:PrincipalIsAWSService`) and the list of AWS-owned Buckets: no consumer makes the calls that need them from inside the VPC
-- `aws_vpc_endpoint_policy` and the three association types: [private-aws-access/ADR-0101](docs/adr/0101-endpoints-derived-from-consumer-capabilities.md) option D, [ADR-0201](docs/adr/0201-endpoint-policy-boundary.md) decision 5
+- `aws_vpc_endpoint_policy` and the three association types: [private-aws-access/ADR-0002](docs/adr/0002-endpoints-derived-from-consumer-capabilities.md) option D, [ADR-0003](docs/adr/0003-endpoint-policy-boundary.md) decision 5
 - EC2.10, EC2.57, EC2.58 and EC2.60 of Security Hub: the deviation below
 
-## Deviations from official recommendations ([ADR-0207](../../docs/adr/0207-default-value-policy.md) decision 11)
+## Deviations from official recommendations ([ADR-0011](../../docs/adr/0011-default-value-policy.md) decision 11)
 
-It does not follow EC2.10, EC2.57, EC2.58 and EC2.60 of AWS Security Hub. In a VPC with no consumer that uses `image_pull`, it does not follow EC2.55 and EC2.56 either. It does not place an endpoint that no consumer calls from inside the VPC merely to satisfy a control. [private-aws-access/ADR-0101](docs/adr/0101-endpoints-derived-from-consumer-capabilities.md) decision 8 owns the record.
+It does not follow EC2.10, EC2.57, EC2.58 and EC2.60 of AWS Security Hub. In a VPC with no consumer that uses `image_pull`, it does not follow EC2.55 and EC2.56 either. It does not place an endpoint that no consumer calls from inside the VPC merely to satisfy a control. [private-aws-access/ADR-0002](docs/adr/0002-endpoints-derived-from-consumer-capabilities.md) decision 8 owns the record.
 
-The alarm threshold is this repository's judgment, because AWS has no recommended value ([private-aws-access/ADR-0202](docs/adr/0202-endpoint-alarm.md) decision 3).
+The alarm threshold is this repository's judgment, because AWS has no recommended value ([private-aws-access/ADR-0004](docs/adr/0004-endpoint-alarm.md) decision 3).
 
 ## Versions
 
-- Each `versions.tf` declares the lower bound of AWS Provider, derived from the arguments and behavior that the root, internal and reference each use (ADR-0205 decision 7). The canonical source under `providers/` owns the version used for tests and the reference lock
+- Each `versions.tf` declares the lower bound of AWS Provider, derived from the arguments and behavior that the root, internal and reference each use (ADR-0009 decision 7). The canonical source under `providers/` owns the version used for tests and the reference lock
 - Terraform is `>= 1.9.0, < 2.0.0`. The lower bound is required because variable validation reads other objects (the output of `modules/project-token` read by the `project` validation) (from 1.9.0)

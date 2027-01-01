@@ -1,13 +1,13 @@
 ---
 name: canonicalize-doc
 description: >-
-  Create or sync the English-canonical `X.md` / Japanese-translation `X.ja.md` pair that ADR-0701 decisions 6-7 require for every Markdown document — ADRs, READMEs, `docs/**`, skills, agent definitions, `AGENTS.md`. Two directions: migrate (move today's Japanese into `X.ja.md` with `git mv`, then write the English `X.md`) and sync (the canonical changed; bring `X.ja.md` back in line). It keeps headings, code blocks, link targets, generated regions and markers 1:1, writes the translation note and no frontmatter on the translation, and leaves the verdict of `make doc-pair-lint` to CI. Use it whenever a document is added or edited (the same change must update both sides), when an area of the tree is being migrated to pairs, or on 「訳を作って」「対を合わせて」「英語の正本にして」「canonicalize-doc」. It is also the one exception to "never read `*.ja.md`": it may read the single pair it was pointed at, for the duration of the run. Do NOT use it to decide what a document says (the owning document per ADR-0701 decision 2; README listings are `sync-readme`), to change a decision while translating an ADR (that is a stop point under ADR-0001 decision 2), or for documents the exemption list in the doc-pair declaration names.
+  Create or sync the English-canonical `X.md` / Japanese-translation `X.ja.md` pair that ADR-0030 decisions 6-7 require for every Markdown document — ADRs, READMEs, `docs/**`, skills, agent definitions, `AGENTS.md`. Two directions: migrate (move today's Japanese into `X.ja.md` with `git mv`, then write the English `X.md`) and sync (the canonical changed; bring `X.ja.md` back in line). It keeps headings, code blocks, link targets, generated regions and markers 1:1, writes the translation note and no frontmatter on the translation, and leaves the verdict of `make doc-pair-lint` to CI. Use it whenever a document is added or edited (the same change must update both sides), when an area of the tree is being migrated to pairs, or on 「訳を作って」「対を合わせて」「英語の正本にして」「canonicalize-doc」. It is also the one exception to "never read `*.ja.md`": it may read the single pair it was pointed at, for the duration of the run. Do NOT use it to decide what a document says (the owning document per ADR-0030 decision 2; README listings are `sync-readme`), to change a decision while translating an ADR (that is a stop point under ADR-0001 decision 2), or for documents the exemption list in the doc-pair declaration names.
 ---
 
 # Canonicalize Doc
 
 Create or sync the pair of a document's English canonical `X.md` and its Japanese translation `X.ja.md`. The canonical source of the rules is
-[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decisions 6-9; do not copy them here.
+[ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) decisions 6-9; do not copy them here.
 This skill owns only the procedure, and how to protect the part the check does not examine (the meaning of the translated text).
 
 ## Shape of a pair (what the check examines)
@@ -31,17 +31,17 @@ shape by hand; if any part breaks, the check fails.
 
 ## When to Use
 
-- In a change that adds or edits a document, bring the other side in line (ADR-0701 decision 7: change both sides in the same change, canonical first).
+- In a change that adds or edits a document, bring the other side in line (ADR-0030 decision 7: change both sides in the same change, canonical first).
 - Migration: turn a document that still has only one Japanese file into a pair of an English canonical and a Japanese translation.
 - Re-align a pair that has drifted (doc-pair-lint failed, or a review found a drift in meaning).
 
 Do NOT use it for:
 
-- Deciding the **content** of a document. The ownership table of ADR-0701 decision 2 owns what is written where, and
+- Deciding the **content** of a document. The ownership table of ADR-0030 decision 2 owns what is written where, and
   `sync-readme` owns README listings. This skill only carries the language across.
 - Changing a decision while translating an ADR. Keep the decisions' numbers, count and meaning 1:1. If you want to change the meaning,
   that is an amendment of the ADR and a stop point (ADR-0001 decision 2).
-- Fixing the contents of generated regions (the generator owns them; ADR-0701 decision 4).
+- Fixing the contents of generated regions (the generator owns them; ADR-0030 decision 4).
 
 ## First Step: Confirm Input
 
@@ -90,7 +90,7 @@ as a rename.
   `description`) in the canonical.
 - `sync`: carry the canonical's diff into the translation. Do not rewrite other parts of the translation.
 - Keep the heading structure, list nesting, table columns, link targets, code blocks, generated regions and markers as they are.
-- Do not translate: identifiers, file paths, commands, code, and what ADR-0701 decision 8 says stays in English.
+- Do not translate: identifiers, file paths, commands, code, and what ADR-0030 decision 8 says stays in English.
 - Put ADR decision numbers, `ADR-NNNN` references and `<scope>/ADR-NNNN` references at the same places with the same numbers on both sides.
 - Write English in concise declarative sentences. One claim per sentence. Add no meaning, drop none, and do not soften it ("〜しない" is "do not"; "〜する" is an imperative or a present-tense assertion; do not soften to "should" or "may want to"). Keep bold emphasis where the original has it.
 - Align terms with the translations already used by existing English canonicals (正本 canonical, 訳 translation, 決定 decision, 停止点 stop point, トリップワイヤ
@@ -98,7 +98,7 @@ as a rename.
   未配線 not wired, and so on). When unsure, check how English canonicals use a term with `rg -i '<candidate>' -g '*.md' -g '!*.ja.md'`. Report any new term.
 - Keep headings short, as noun phrases or imperatives. When the same heading appears in several documents (such as the names of ADR sections), use the same English in every document.
   Refer to AGENTS.md sections by the heading names of its English canonical.
-- Links in the translation point to the same targets as the canonical (ADR-0701 decision 7: the translation has the same link targets as the canonical). Do not point only the translation at `Y.ja.md`.
+- Links in the translation point to the same targets as the canonical (ADR-0030 decision 7: the translation has the same link targets as the canonical). Do not point only the translation at `Y.ja.md`.
 - For the `=` lines of a removal replace region (the lines that come back after removal), keep the marker kind, namespace and order, and translate only the text after `=`.
   It is English in the canonical and Japanese in the translation — copying Japanese text into the canonical brings a Japanese sentence back into the English canonical after removal. Do not write
   a marker's shape (such as `# <namespace>:<word>`) in the text.

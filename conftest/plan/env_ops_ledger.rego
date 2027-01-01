@@ -1,5 +1,5 @@
 # ops-migrate の記録の Bucket（ops-ledger）を、それを呼ぶ workload root（env/log-archive）の mock の plan で照らす
-# （repository-wide/ADR-0606 決定12・16・19、ops-ledger/ADR-0001・0101・0102・0201）。この入力には plan.input を掛けないので、入力の形もここで見る。
+# （repository-wide/ADR-0029 決定12・16・19、ops-ledger/ADR-0001・0002・0003・0007）。この入力には plan.input を掛けないので、入力の形もここで見る。
 # 記録は経路ごとに1組（CI の経路の ci と手元の経路の local）の Bucket と鍵を持ち、各組に同じ規則を当てる。
 package plan.env_ops_ledger
 
@@ -26,7 +26,7 @@ ledger_module := ["ops_ledger"]
 address_keys := ["bucket_policy", "object_lock", "key_policy"]
 
 # 組ごとの Bucket の名前の中ほどと、role の種類。手元の経路の break-glass の role は、CI の apply の role と同じ書き手の形を持ち、
-# plan の書き手と読み手を持たない（ops-ledger/ADR-0001 決定3、ADR-0102 決定7）。
+# plan の書き手と読み手を持たない（ops-ledger/ADR-0001 決定3、ADR-0003 決定7）。
 set_names := {"ci": "ops-ledger", "local": "ops-local"}
 
 set_kinds := {"ci": {"plan", "apply", "verify"}, "local": {"break_glass"}}
@@ -313,7 +313,7 @@ plain(s) if {
 	every k in ["NotAction", "NotResource", "NotPrincipal"] { not k in object.keys(s) }
 }
 
-# 02: key が在れば失敗する条件付きの書き込み（If-None-Match）だけを受ける（repository-wide/ADR-0606 決定16）。
+# 02: key が在れば失敗する条件付きの書き込み（If-None-Match）だけを受ける（repository-wide/ADR-0029 決定16）。
 if_none_match_enforced(k) if {
 	some s in statements(k)
 	s.Effect == "Deny"
@@ -332,7 +332,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-OPL-02] %s: %s に、すべての主体の %s への s3:PutObject だけを、s3:if-none-match の無い要求で拒む Deny がありません", [file.path, s.bucket_policy, objects(k)])
 }
 
-# 02: 書き手でない主体の書き込みを、その組の書き手の role の集合で拒む（ops-ledger/ADR-0102 決定1・7）。
+# 02: 書き手でない主体の書き込みを、その組の書き手の role の集合で拒む（ops-ledger/ADR-0003 決定1・7）。
 writers_of(k) := {a | some r in decl.sets[k].roles; some kind, a in r; kind != "verify"}
 
 non_writer_denied(k) if {
@@ -357,7 +357,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-OPL-02] %s: %s に、%s への s3:PutObject を、その組の書き手の role（%v）の外のすべての主体に拒む Deny がありません", [file.path, s.bucket_policy, objects(k), sort(writers_of(k))])
 }
 
-# 02: 各 env の書き手を、その env の接頭辞の下に閉じ込める（ops-ledger/ADR-0102 決定2・7）。同じアカウントの break-glass の
+# 02: 各 env の書き手を、その env の接頭辞の下に閉じ込める（ops-ledger/ADR-0003 決定2・7）。同じアカウントの break-glass の
 # role は AdministratorAccess を持つので、この Deny が書ける範囲を強制する。
 env_writers(k, e) := {a | some kind, a in decl.sets[k].roles[e]; kind != "verify"}
 
@@ -469,7 +469,7 @@ role_index[k] := {a: [e, kind] | some e, r in s.roles; some kind, a in r} if som
 
 role_of(k, a) := role_index[k][a]
 
-# 手元の経路の break-glass の role は、CI の apply の role と同じ書き手である（ops-ledger/ADR-0201 決定2）。
+# 手元の経路の break-glass の role は、CI の apply の role と同じ書き手である（ops-ledger/ADR-0007 決定2）。
 role_actions := {"plan": {"kms:generatedatakey"}, "apply": {"kms:decrypt", "kms:generatedatakey"}, "break_glass": {"kms:decrypt", "kms:generatedatakey"}, "verify": {"kms:decrypt"}}
 
 # 鍵の管理（modules/kms の AccountKeyAdministration）と alias 越しの DescribeKey の Action。これのほかを許す Allow は、
@@ -535,7 +535,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-OPL-05] %s: %s の文 %v が、1つの env の宣言の role に、S3 を経たその env の接頭辞の下の役割の暗号操作だけを許す形ではありません", [file.path, d.key_policy, object.get(s, "Sid", "(Sid なし)")])
 }
 
-# 相手の組の role と宣言に無い主体は、鍵の管理と DescribeKey のほかを許されない（repository-wide/ADR-0606 決定19、ops-ledger/ADR-0201 決定2）。
+# 相手の組の role と宣言に無い主体は、鍵の管理と DescribeKey のほかを許されない（repository-wide/ADR-0029 決定19、ops-ledger/ADR-0007 決定2）。
 deny contains msg if {
 	checked
 	some k, d in decl.sets

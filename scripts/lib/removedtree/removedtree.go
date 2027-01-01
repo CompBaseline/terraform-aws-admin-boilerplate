@@ -17,7 +17,7 @@ import (
 // Input は、各検査の reusable workflow が持つ、取り除いた後の木で走らせるかの入力の名前。
 const Input = "remove_samples"
 
-// byTreeBefore は、取り除く前の木の結果だけで見ると決めた検査の理由（ADR-0603 の保証範囲）。
+// byTreeBefore は、取り除く前の木の結果だけで見ると決めた検査の理由（ADR-0026 の保証範囲）。
 const byTreeBefore = "Terraform と Rego の検査は、取り除く前の木だけで走らせる"
 
 const byItself = "取り除いた後の木で検査を走らせる検査そのもの"

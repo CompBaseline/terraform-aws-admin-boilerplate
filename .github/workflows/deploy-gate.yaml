@@ -1,6 +1,6 @@
 name: Deploy Gate
 
-# env を持つデプロイブランチへ入る Pull Request の、すべての宛先に共通の検査。宛先に依る出所の検査（ADR-0603 決定31）と
+# env を持つデプロイブランチへ入る Pull Request の、すべての宛先に共通の検査。宛先に依る出所の検査（ADR-0026 決定31）と
 # その env の plan は、宛先ごとの deploy-gate-<env>.yaml が持つ。
 
 on:

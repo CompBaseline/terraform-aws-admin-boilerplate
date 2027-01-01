@@ -27,7 +27,7 @@ const (
 	treeCheckDesc = "段2-4 の前提 " + identityDir + " が立ち上げの中のメンバーアカウントを持たない"
 )
 
-// treeCheck は、新しいリポジトリの段2-4 を行える木かを確かめる（ADR-0602 決定8）。aws は起動しない。
+// treeCheck は、新しいリポジトリの段2-4 を行える木かを確かめる（ADR-0025 決定8）。aws は起動しない。
 // 立ち上げの間の木では、メンバーの provider の引き受け先が、段4 の apply が作るアカウントの ID に依る。
 // base は、段2 の plan が読む木の根（make の TF_BASE）。
 func treeCheck(base string, listDir func(string) ([]string, error), readFile func(string) ([]byte, error)) check {

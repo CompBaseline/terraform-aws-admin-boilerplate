@@ -1,5 +1,5 @@
 # サービス基盤のリポジトリへ払い出した state Bucket と出力の2つの Bucket の Bucket Policy（state-backend/ADR-0002 決定4、
-# repository-wide/ADR-0604 決定16）。払い出しの module は kms_key_policy.provisioned の鍵の address から導き、state-backend の
+# repository-wide/ADR-0027 決定16）。払い出しの module は kms_key_policy.provisioned の鍵の address から導き、state-backend の
 # instance として数えない（lib/instances.rego）ので、その Bucket Policy はここで見る。
 package plan.service_backend
 
@@ -179,7 +179,7 @@ deny contains msg if {
 }
 
 # 書き込みの拒否の例外（ArnNotEquals）に、サービス基盤の role の外の主体を置かない。本リポジトリの CI の role に払い出した
-# Bucket の object の書き込みを許さない（repository-wide/ADR-0604 決定16）。
+# Bucket の object の書き込みを許さない（repository-wide/ADR-0027 決定16）。
 deny contains msg if {
 	some m in modules
 	some a in [state_policy(m), output_policy(m, "plan_output"), output_policy(m, "apply_output")]
@@ -259,7 +259,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-SVB-04] %s: 払い出しの出力の Bucket の Bucket Policy %s に、object の書き込みをサービス基盤の %s の role の外に拒否する文が %d 件です（1件を期待）", [m.path, output_policy(m, kind), role, n])
 }
 
-# 書き手を自分の接頭辞の外への書き込みで閉じ込める（state-backend/ADR-0201 決定8 の形。plan は pr/・branch/、apply は apply/）。
+# 書き手を自分の接頭辞の外への書き込みで閉じ込める（state-backend/ADR-0009 決定8 の形。plan は pr/・branch/、apply は apply/）。
 output_prefixes := {"plan_output": ["pr/", "branch/"], "apply_output": ["apply/"]}
 
 deny contains msg if {

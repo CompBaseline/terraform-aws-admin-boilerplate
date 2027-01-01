@@ -89,7 +89,7 @@ func readMacieRegions(o options) ([]string, error) {
 }
 
 // macieMembers は、共有のアカウントの ID の一覧から、Macie のメンバーにするアカウント（security のほかのすべて）の env から
-// ID への対応を返す。管理アカウントは一覧に無い（メンバーにしない。security-tooling/ADR-0403）。1つも無ければ errAWSResponse
+// ID への対応を返す。管理アカウントは一覧に無い（メンバーにしない。security-tooling/ADR-0012）。1つも無ければ errAWSResponse
 // （確かめる対象の無い確認を通さない）。
 func macieMembers(ids map[string]string) (map[string]string, error) {
 	members := map[string]string{}
@@ -218,7 +218,7 @@ func readAutomatedDiscovery(c *client, region string) (automatedDiscovery, error
 }
 
 // judgeAutomatedDiscovery は、自動の機微データ検出が ENABLED で、メンバーへの自動の有効化が ALL であるかと、その行。
-// ALL の間はメンバーごとの状態を変えられないので、ALL であることがメンバーまで有効であることを表す（security-tooling/ADR-0403 決定8）。
+// ALL の間はメンバーごとの状態を変えられないので、ALL であることがメンバーまで有効であることを表す（security-tooling/ADR-0012 決定8）。
 func judgeAutomatedDiscovery(region string, d automatedDiscovery) (bool, string) {
 	ok := d.status == macieDiscoveryEnabled && d.autoEnable == macieDiscoveryAll
 
@@ -228,7 +228,7 @@ func judgeAutomatedDiscovery(region string, d automatedDiscovery) (bool, string)
 // checkMacie は、使うリージョンの各リージョンで、security の Macie の session が ENABLED で、委任管理者の組織の設定の
 // autoEnable が true で、共有のアカウントの ID の一覧の security のほかのアカウントのそれぞれが Macie のメンバーとして
 // Enabled で、自動の機微データ検出が ENABLED かつメンバーへの自動の有効化が ALL であることを、読み取りだけで確かめる
-// （security-tooling/ADR-0403）。読めなければ ❌ にする。
+// （security-tooling/ADR-0012）。読めなければ ❌ にする。
 func checkMacie(o options, c *client, w io.Writer) error {
 	caller, err := readCaller(c)
 	if err != nil {

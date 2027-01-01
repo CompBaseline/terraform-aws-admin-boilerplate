@@ -1,4 +1,4 @@
-# 組織の trail の引数（security-tooling/ADR-0101 決定1-5）。
+# 組織の trail の引数（security-tooling/ADR-0002 決定1-5）。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }

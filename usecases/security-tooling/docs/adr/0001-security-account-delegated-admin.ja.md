@@ -5,11 +5,11 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Scope: security-tooling
-- Related: repository-wide/ADR-0102, repository-wide/ADR-0206, repository-wide/ADR-0207, repository-wide/ADR-0301, repository-wide/ADR-0602, repository-wide/ADR-0604, security-tooling/ADR-0101, security-tooling/ADR-0102
+- Related: repository-wide/ADR-0003, repository-wide/ADR-0010, repository-wide/ADR-0011, repository-wide/ADR-0015, repository-wide/ADR-0025, repository-wide/ADR-0027, security-tooling/ADR-0002, security-tooling/ADR-0003
 
 ## Context
 
-AWS SRA は、組織の CloudTrail を CloudTrail の委任管理者のアカウントから管理することを求める（「SHOULD be managed from a CloudTrail delegated administrator account」）。本リポジトリは、組織の検知を security のアカウントの委任管理者で持ち、検知を調べる日常の作業を security のアカウントで行い、管理アカウントに入れない（repository-wide/ADR-0604 (state-split-by-apply-role) 決定1）。
+AWS SRA は、組織の CloudTrail を CloudTrail の委任管理者のアカウントから管理することを求める（「SHOULD be managed from a CloudTrail delegated administrator account」）。本リポジトリは、組織の検知を security のアカウントの委任管理者で持ち、検知を調べる日常の作業を security のアカウントで行い、管理アカウントに入れない（repository-wide/ADR-0027 (state-split-by-apply-role) 決定1）。
 
 組織の trail の所有者は、委任管理者が作っても管理アカウントである（AWS CloudTrail User Guide「Organization trails and event data stores only exist in the management account」）。trail を作るときの CloudWatch Logs の Log Group と、CloudTrail が引き受ける role は、作る呼び出しをしたアカウントに在るものに限られる（同 Guide「Both the CloudWatch Logs log group and log role must exist in the calling account」）。
 
@@ -18,27 +18,27 @@ AWS SRA は、組織の CloudTrail を CloudTrail の委任管理者のアカウ
 ## Decision
 
 1. `security-tooling` は、security のアカウントの workload root（`env/security/`）だけが呼ぶ。管理アカウントとほかのメンバーアカウントの root は呼ばない。
-2. 組織の trail は、CloudTrail の委任管理者の security のアカウントから作る。Log Group と、CloudTrail が引き受ける role も security のアカウントに置く（security-tooling/ADR-0101）。
-3. 管理アカウントの事象の通知（break-glass・root・`sts:AssumeRoot`）も、security のアカウントで持つ（security-tooling/ADR-0102）。
+2. 組織の trail は、CloudTrail の委任管理者の security のアカウントから作る。Log Group と、CloudTrail が引き受ける role も security のアカウントに置く（security-tooling/ADR-0002）。
+3. 管理アカウントの事象の通知（break-glass・root・`sts:AssumeRoot`）も、security のアカウントで持つ（security-tooling/ADR-0003）。
 4. 委任管理者の指定は `organization-baseline` が持ち、CloudTrail の信頼アクセスは人の手順で有効にする（organization-baseline/ADR-0001 決定5）。このユースケースは、そのどちらも持たない。
-5. このユースケースは experimental で始める（repository-wide/ADR-0102 (use-case-centric-scope) 決定19-22）。免除されるのは公開契約の後方互換性だけである。
+5. このユースケースは experimental で始める（repository-wide/ADR-0003 (use-case-centric-scope) 決定19-22）。免除されるのは公開契約の後方互換性だけである。
 6. stable へ昇格する条件は、次のすべてを満たすことである。
    - security のアカウントへ CI が apply し、その後の CI の plan が変更なしを示す
    - 組織の trail が logging の状態で、`audit-evidence` の Bucket と Log Group の両方に事象が届く
-   - security-tooling/ADR-0102 の alarm が、`set-alarm-state` で Slack まで届く
+   - security-tooling/ADR-0003 の alarm が、`set-alarm-state` で Slack まで届く
    - 毎月の break-glass の試験（`docs/setup/organization-baseline.md` 3.6）で、サインインと role の引き受けの alarm が鳴る
-   - GuardDuty の sample finding が、provider の region から Slack まで届く（security-tooling/ADR-0103 (guardduty-finding-notification)）
+   - GuardDuty の sample finding が、provider の region から Slack まで届く（security-tooling/ADR-0004 (guardduty-finding-notification)）
 7. security のアカウントへの配線が、v1.0.0 の版を切るまでに入らないときは、このユースケースを削除する。
 
 ## 検討した代替案
 
 ### 案A: 管理アカウントの workload root（`env/admin/`）が組織の trail を作る
 
-SRA の委任管理者の形から外れる。Log Group と alarm が管理アカウントに入り、SCP で守れない。組織のすべてのアカウントの管理イベントが管理アカウントの Log Group に入り、repository-wide/ADR-0604 (state-split-by-apply-role) 決定1（検知を調べる日常の作業は security のアカウントで行い、管理アカウントに入れない）に反する。security のアカウントの配線を待たずに置ける。
+SRA の委任管理者の形から外れる。Log Group と alarm が管理アカウントに入り、SCP で守れない。組織のすべてのアカウントの管理イベントが管理アカウントの Log Group に入り、repository-wide/ADR-0027 (state-split-by-apply-role) 決定1（検知を調べる日常の作業は security のアカウントで行い、管理アカウントに入れない）に反する。security のアカウントの配線を待たずに置ける。
 
 ### 案B: trail と通知を、管理アカウントの別のユースケースにする
 
-このユースケースの残り（GuardDuty ほか）は security のアカウントに置くので、同じユースケースを2つのアカウントから別の形で呼ぶことを避けるには、分けるしかない。repository-wide/ADR-0102 決定3（1つのユースケースは1つのアーキテクチャ）は満たすが、案A と同じく SRA から外れ、決定1〜3 の配置（trail・Log Group・通知を security のアカウントに置く）を書き換える。
+このユースケースの残り（GuardDuty ほか）は security のアカウントに置くので、同じユースケースを2つのアカウントから別の形で呼ぶことを避けるには、分けるしかない。repository-wide/ADR-0003 決定3（1つのユースケースは1つのアーキテクチャ）は満たすが、案A と同じく SRA から外れ、決定1〜3 の配置（trail・Log Group・通知を security のアカウントに置く）を書き換える。
 
 ### 評価
 
@@ -50,16 +50,16 @@ SRA の委任管理者の形から外れる。Log Group と alarm が管理ア�
 | Maintainability | 中 | 低 | 高 |
 | Scope Control | 低（管理アカウントに日常の調べ物が入る） | 中 | 高 |
 
-評価軸の定義は repository-wide/ADR-0101 (architecture-principles) を参照する。
+評価軸の定義は repository-wide/ADR-0002 (architecture-principles) を参照する。
 
 ## 意図的に捨てるもの
 
-security のアカウントの配線を待たずに、組織の trail と通知を置くこと。配線までの間、90日を超える監査の記録も、repository-wide/ADR-0301 決定19 の通知も無い。
+security のアカウントの配線を待たずに、組織の trail と通知を置くこと。配線までの間、90日を超える監査の記録も、repository-wide/ADR-0015 決定19 の通知も無い。
 
 ## 保証範囲
 
 - 保証すること: `security-tooling` を呼ぶ root が、security のアカウントの workload root（`env/security/`）だけであること（Static Analysis。`conftest/hcl/root` の宣言した env の workload root だけが呼ぶ usecase の規則）
-- 保証しないこと: AWS Provider の `aws_cloudtrail` が、委任管理者のアカウントから作った組織の trail を、作成の直後に読めること（hashicorp/terraform-provider-aws#51505。最初の apply は trail を作ったまま失敗し、trail が state に taint で残る。state に記録された trail と AWS の trail が同じと確かめてから taint だけを外す手順を、`security-tooling` の README の失敗の表が持つ（repository-wide/ADR-0602 (bootstrap-and-ci-authentication) 決定13））
+- 保証しないこと: AWS Provider の `aws_cloudtrail` が、委任管理者のアカウントから作った組織の trail を、作成の直後に読めること（hashicorp/terraform-provider-aws#51505。最初の apply は trail を作ったまま失敗し、trail が state に taint で残る。state に記録された trail と AWS の trail が同じと確かめてから taint だけを外す手順を、`security-tooling` の README の失敗の表が持つ（repository-wide/ADR-0025 (bootstrap-and-ci-authentication) 決定13））
 
 ## 検証方法
 

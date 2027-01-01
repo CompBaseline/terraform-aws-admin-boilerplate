@@ -85,7 +85,7 @@ var (
 //
 // 読めない include は ErrRead で落とす —— make 自身も落ちるが、ここで黙って飛ばすとその分の宣言が欠ける。
 // MakefilesDir の下の `.mk` が1つでも辿られなければ ErrUnincluded で落とす。include の解釈が
-// 壊れたことを、走査と独立の経路（ディレクトリの走査）との差で見るためである（ADR-0702 決定15）。
+// 壊れたことを、走査と独立の経路（ディレクトリの走査）との差で見るためである（ADR-0031 決定15）。
 // 無いと扱うのは MakefilesDir そのものが無いときだけで、読めない MakefilesDir は ErrRead で落とす。
 // 空白で字下げした include も辿り、tab で始まる include は recipe と区別できないので ErrShape で落とす。
 // 読むのは root を開いた os.Root の中だけで、木の外を指す symlink も読まない。

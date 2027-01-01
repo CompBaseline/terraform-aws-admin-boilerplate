@@ -1,8 +1,8 @@
 # kics-scan disable=f861041c-8c9f-4156-acfc-5e6e524f5884,c5b31ab9-0f26-4a49-b8aa-4cc064392f4d,e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
-# f861041c（アクセスログ）: 持たない（usecases/state-backend/docs/adr/0105-no-server-access-logs.md）。撤回: 同 ADR が変わったとき。
-# c5b31ab9（MFA delete）: 掛けない（usecases/state-backend/docs/adr/0102-no-mfa-delete-or-object-lock.md）。撤回: 同 ADR が変わったとき。
+# f861041c（アクセスログ）: 持たない（usecases/state-backend/docs/adr/0007-no-server-access-logs.md）。撤回: 同 ADR が変わったとき。
+# c5b31ab9（MFA delete）: 掛けない（usecases/state-backend/docs/adr/0004-no-mfa-delete-or-object-lock.md）。撤回: 同 ADR が変わったとき。
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -18,13 +18,13 @@ locals {
 resource "aws_s3_bucket" "this" {
   depends_on = [var.create_after]
 
-  #checkov:skip=CKV_AWS_18:S3 サーバーアクセスログを持たない（usecases/state-backend/docs/adr/0105-no-server-access-logs.md）。撤回: 同 ADR が変わったとき
-  #checkov:skip=CKV2_AWS_62:通知はこの module に足さない（README、root の ADR-0102 決定15・18）。撤回: 通知をこの module の責務にしたとき
+  #checkov:skip=CKV_AWS_18:S3 サーバーアクセスログを持たない（usecases/state-backend/docs/adr/0007-no-server-access-logs.md）。撤回: 同 ADR が変わったとき
+  #checkov:skip=CKV2_AWS_62:通知はこの module に足さない（README、root の ADR-0003 決定15・18）。撤回: 通知をこの module の責務にしたとき
   #checkov:skip=CKV_AWS_144:リージョン間の複製は state-backend の責務外（usecases/state-backend/README.md）。撤回: 責務に入れたとき
   bucket           = local.bucket_name
   bucket_namespace = "account-regional"
   force_destroy    = false
-  # 書かなければ作成の plan で決まらず、PLAN-SBB-01 が落とす（usecases/state-backend/docs/adr/0102-no-mfa-delete-or-object-lock.md）。
+  # 書かなければ作成の plan で決まらず、PLAN-SBB-01 が落とす（usecases/state-backend/docs/adr/0004-no-mfa-delete-or-object-lock.md）。
   object_lock_enabled = false
 
   lifecycle {

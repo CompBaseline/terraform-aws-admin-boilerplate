@@ -6,7 +6,7 @@
 
 手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
 
-管理アカウントに AWS Organizations の組織と OU、SCP・RCP・declarative policy、root の資格情報の中央管理、break-glass、IAM Identity Center の permission set と割当を置く（[`usecases/organization-baseline/README.md`](../../usecases/organization-baseline/README.md)）。resource は bootstrap の段4 が管理アカウントの identity root の apply で作り（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定1）、以後の変更は CI の apply-identity の role が apply する。人が行うのは、Terraform が持たない有効化と資格情報の設定、apply の後の確認である。
+管理アカウントに AWS Organizations の組織と OU、SCP・RCP・declarative policy、root の資格情報の中央管理、break-glass、IAM Identity Center の permission set と割当を置く（[`usecases/organization-baseline/README.md`](../../usecases/organization-baseline/README.md)）。resource は bootstrap の段4 が管理アカウントの identity root の apply で作り（[ADR-0025](../adr/0025-bootstrap-and-ci-authentication.md) 決定1）、以後の変更は CI の apply-identity の role が apply する。人が行うのは、Terraform が持たない有効化と資格情報の設定、apply の後の確認である。
 
 | 実施者 | 担当 |
 | --- | --- |
@@ -23,7 +23,7 @@
 ## 2. 設定完了後の状態
 
 - 管理アカウントが組織の管理アカウントで、Security・Workloads（Prod・NonProd）の OU が在る
-- Root には組織からの離脱とアカウントの閉鎖の拒否だけが付き、立ち上げを終えたメンバーアカウントには `deny-bootstrap-role` が直接付き、管理アカウントには GuardDuty の有効化の policy だけが直接付き、ほかの policy は、本体だけを置く `deny-detection-stop` を除いて、付け先（`usecases/organization-baseline/internal/organization/policies.tf` の `local.policy_targets`。[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4-7）に付いている
+- Root には組織からの離脱とアカウントの閉鎖の拒否だけが付き、立ち上げを終えたメンバーアカウントには `deny-bootstrap-role` が直接付き、管理アカウントには GuardDuty の有効化の policy だけが直接付き、ほかの policy は、本体だけを置く `deny-detection-stop` を除いて、付け先（`usecases/organization-baseline/internal/organization/policies.tf` の `local.policy_targets`。[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定4-7）に付いている
 - Inspector の有効化の policy（`inspector-scans`。型は `INSPECTOR_POLICY`）が Security・Workloads に付き、付け先の OU の下に置く宣言のメンバー（security・log-archive・dev・stg・prd）の Inspector の EC2・ECR・Lambda standard の scan が宣言のリージョンで、Lambda code の scan が宣言のリージョンのうち提供の在るリージョンで有効である（3.16）
 - GuardDuty の有効化の policy（`guardduty-enablement`。型は `GUARDDUTY_POLICY`）が Security・Workloads に付き、管理アカウントに直に付き、管理アカウントに GuardDuty の service-linked role が在り、付け先の OU の下に置く宣言のメンバー（security・log-archive・dev・stg・prd）と管理アカウントの GuardDuty が、使うリージョンのそれぞれで、宣言の保護プランと Runtime Monitoring の agent の管理を有効にしている（3.17）
 - root の資格情報の中央管理が有効で、この後に作るメンバーアカウントは root の資格情報を持たない
@@ -47,7 +47,7 @@
 
 #### organization_admin の一時の profile
 
-`organization_admin` は日常の profile にしない（[organization-baseline/ADR-0204](../../usecases/organization-baseline/docs/adr/0204-identity-center-permission-sets.md) 決定7）。書き込む作業のたびに、AWS access portal の短期の資格情報から一時の profile を置き、終えたら消す。
+`organization_admin` は日常の profile にしない（[organization-baseline/ADR-0007](../../usecases/organization-baseline/docs/adr/0007-identity-center-permission-sets.md) 決定7）。書き込む作業のたびに、AWS access portal の短期の資格情報から一時の profile を置き、終えたら消す。
 
 - `aws configure sso` で `organization_admin` の profile を作らない。`<project>-read-only` の profile と同じ SSO のセッションを使うので、毎日の `aws sso login` だけで `organization_admin` の資格情報も取れるようになる。例外は 3.12 の手順9 の拒否の確かめだけで、そこでは [SSO の一時の profile](#sso-の一時の-profile) の `<project>-org-admin-temp-sso` を置き、確かめを終えたら消す。書き込む作業には使わない
 - ポータルの環境変数を貼ったシェルでは、`make` の `setup-` の入口は動かない。入口は資格情報の環境変数を外し、`PROFILE=` の profile だけを使う
@@ -60,7 +60,7 @@
 
 #### account status report の role の profile
 
-3.15 の入口は、`organization_admin` の一時の profile から、report を始める role（`<project>-ec2-report`。管理アカウントの `organization_admin` の permission set の role だけが引き受ける）へ切り替えた profile で動く。`~/.aws/config` に次の profile を1回置く。role の ARN は `env/admin/identity` の出力 `ec2_report_role_arn` である（[organization-baseline/ADR-0102](../../usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md)）。
+3.15 の入口は、`organization_admin` の一時の profile から、report を始める role（`<project>-ec2-report`。管理アカウントの `organization_admin` の permission set の role だけが引き受ける）へ切り替えた profile で動く。`~/.aws/config` に次の profile を1回置く。role の ARN は `env/admin/identity` の出力 `ec2_report_role_arn` である（[organization-baseline/ADR-0003](../../usecases/organization-baseline/docs/adr/0003-ec2-account-status-report.md)）。
 
 - profile の名前: `<project>-ec2-report`
 - `role_arn`: `arn:aws:iam::<管理アカウントの ID>:role/ec2-report/<project>-ec2-report`
@@ -81,7 +81,7 @@ role の引き受けは連鎖なので、セッションは1時間を超えず�
 
 次の CI の plan が変更を示さないことを確かめる。
 
-組織で細粒度の Billing の Action が有効であることを確かめる（[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定20）。この組織は段4 で作ったので、AWS の文書では有効のはずである（[Migrating access control for AWS Billing](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/migrate-granularaccess-whatis.html)）。コンソールの上の検索に **Bulk Policy Migrator** と入れ、**Manage new IAM actions** の **Migrate accounts** タブに、移行の残っているアカウントが無いことを見る（[Confirming your migration](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/migrate-granularaccess-console.html#migrate-console-complete)）。残っていれば、finops を置く前に止めて、ADR-0201 決定20 の見直しを起こす。
+組織で細粒度の Billing の Action が有効であることを確かめる（[deployment-identity/ADR-0005](../../usecases/deployment-identity/docs/adr/0005-enumerated-permissions.md) 決定20）。この組織は段4 で作ったので、AWS の文書では有効のはずである（[Migrating access control for AWS Billing](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/migrate-granularaccess-whatis.html)）。コンソールの上の検索に **Bulk Policy Migrator** と入れ、**Manage new IAM actions** の **Migrate accounts** タブに、移行の残っているアカウントが無いことを見る（[Confirming your migration](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/migrate-granularaccess-console.html#migrate-console-complete)）。残っていれば、finops を置く前に止めて、ADR-0005 決定20 の見直しを起こす。
 
 ### 3.3 Identity Center を有効にする
 
@@ -111,8 +111,8 @@ role の引き受けは連鎖なので、セッションは1時間を超えず�
    - `make setup-organization-baseline-identity-center-user-check PROFILE=<管理アカウントの profile> IDC_USER=<user 名>` で user が在ることを確かめる（ID は手順6 の入口が名前から引く）。同じ出力が、すべての user の名前が環境の接尾辞（`-admin` とメンバーアカウントの env）で終わらないことを確かめる
 5. メンバーアカウントへ入る人の group と、証跡の保管庫を読む人の group をコンソールの「グループを作成」で作り、手順4 の user を入れる。group の名前にも環境の接尾辞を付けない。group の ID は手順6 の入口が名前から引く
 6. 割当の主体の parameter を置く。ID は repository・Pull Request・issue に書かない
-   - user と group に label を付ける。label は `env/admin/identity/main.tf` の `identity_center` が user と group を名指す識別子で、英小文字で始まり英小文字・数字・ハイフンだけの32文字以内にする。resource の address と公開の CI のログに載るので、人の名前とメールを使わない（[organization-baseline/ADR-0204](../../usecases/organization-baseline/docs/adr/0204-identity-center-permission-sets.md) 決定8）。同じ label を user と group の両方に付けない
-   - `env/admin/identity/main.tf` の `locals` の `identity_center` は、管理アカウントへ入る user の label を `owner`、メンバーアカウントへ入る group の label を `operators`、security のアカウントで証跡の保管庫を読む group の label を `auditors`（permission set `audit_reader`。[organization-baseline/ADR-0204](../../usecases/organization-baseline/docs/adr/0204-identity-center-permission-sets.md) 決定12）として書いてある。ほかの label を使うなら、手順7 の同じ Pull Request で `env/admin/identity/main.tf` の label を直す
+   - user と group に label を付ける。label は `env/admin/identity/main.tf` の `identity_center` が user と group を名指す識別子で、英小文字で始まり英小文字・数字・ハイフンだけの32文字以内にする。resource の address と公開の CI のログに載るので、人の名前とメールを使わない（[organization-baseline/ADR-0007](../../usecases/organization-baseline/docs/adr/0007-identity-center-permission-sets.md) 決定8）。同じ label を user と group の両方に付けない
+   - `env/admin/identity/main.tf` の `locals` の `identity_center` は、管理アカウントへ入る user の label を `owner`、メンバーアカウントへ入る group の label を `operators`、security のアカウントで証跡の保管庫を読む group の label を `auditors`（permission set `audit_reader`。[organization-baseline/ADR-0007](../../usecases/organization-baseline/docs/adr/0007-identity-center-permission-sets.md) 決定12）として書いてある。ほかの label を使うなら、手順7 の同じ Pull Request で `env/admin/identity/main.tf` の label を直す
    - 次の入口で置く。user 名と group 名から ID を引き、今の値との差を示し、project の名前の入力を受けてから置き直し、読み直して確かめる。label と名前は `,` で区切って並べられる。`,` を含む名前は渡せない。入力に無い label は parameter から消える。user・group を足すとき、label を変えるときも、すべての label を渡して同じ入口で置き直す。形が違うか、割当が名指す label が無ければ、次の plan が落ちる。`identity_center` が既に入っている環境で割当の label を足す Pull Request は、その plan の前にこの入口で、すべての label に新しい label を加えて置き直す
 
      ```bash
@@ -121,7 +121,7 @@ role の引き受けは連鎖なので、セッションは1時間を超えず�
 
      この出力は ID を伏せないので、Pull Request と issue に貼らない
 
-7. [bootstrap 手順書](bootstrap.md#stage-2-reconcile-with-a-plan) の段2 の最初の plan の前に `false` にした、`env/admin/identity/main.tf` の `locals` の `identity_center_enabled` を `true` に戻す Pull Request を出す。割当は label で書き、管理アカウントへは user、メンバーアカウントへは group で入れる。`identity_center` が null の間は permission set を作らない。`organization_admin` の割当は1つ以上要る。昇格の apply は、CI の apply-identity の role に Identity Center の書き込みの権限を付けてから permission set を作る（[organization-baseline/ADR-0204](../../usecases/organization-baseline/docs/adr/0204-identity-center-permission-sets.md) 決定11）。IAM の反映の遅れで `sso:CreatePermissionSet` が拒まれたら、失敗した job を走らせ直す。作成の直後の読み戻しが拒まれて permission set が tainted で残ると、次の plan は `prevent_destroy` で止まる。そのときは、管理アカウントのデプロイブランチから `gh workflow run terraform-reimport-admin-identity.yaml --ref admin` で taint を外す入口を起動する。入口は、同じ permission set が在り、所有の tag で読めることを確かめてから state の taint を外し、宣言の外の taint があるか確かめられなければ何も変えずに止まる（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定13）。成功したら、失敗した job を走らせ直す。入口が止まったときは、作ったばかりの permission set には割当も付与も無いので、permission set を消せる人の資格情報で IAM Identity Center のコンソールから、plan が置換を示す permission set を消し、失敗した job を走らせ直す。管理アカウントへの割当では、Identity Center が CI の apply-identity の role の権限で管理アカウントの IAM に role を作り、SAML provider（`AWSSSO_<ID>_DO_NOT_DELETE`）が無ければ作る。この IAM の権限は、Identity Center を経た要求（`aws:CalledVia` に `sso.amazonaws.com`）に限る（[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定3・4）。昇格の apply で割当（`aws_ssoadmin_account_assignment`）が失敗したら、失敗した step の出力の失敗の理由で、拒まれた Action と対象を確かめる。`iam:CreateSAMLProvider` か `iam:UpdateSAMLProvider` の拒否なら、走らせ直さずに issue にする（この2つの要求がこの条件に当たるかは、同 ADR の保証範囲の「保証しないこと」に置く）。昇格の後に 3.10 を行う
+7. [bootstrap 手順書](bootstrap.md#stage-2-reconcile-with-a-plan) の段2 の最初の plan の前に `false` にした、`env/admin/identity/main.tf` の `locals` の `identity_center_enabled` を `true` に戻す Pull Request を出す。割当は label で書き、管理アカウントへは user、メンバーアカウントへは group で入れる。`identity_center` が null の間は permission set を作らない。`organization_admin` の割当は1つ以上要る。昇格の apply は、CI の apply-identity の role に Identity Center の書き込みの権限を付けてから permission set を作る（[organization-baseline/ADR-0007](../../usecases/organization-baseline/docs/adr/0007-identity-center-permission-sets.md) 決定11）。IAM の反映の遅れで `sso:CreatePermissionSet` が拒まれたら、失敗した job を走らせ直す。作成の直後の読み戻しが拒まれて permission set が tainted で残ると、次の plan は `prevent_destroy` で止まる。そのときは、管理アカウントのデプロイブランチから `gh workflow run terraform-reimport-admin-identity.yaml --ref admin` で taint を外す入口を起動する。入口は、同じ permission set が在り、所有の tag で読めることを確かめてから state の taint を外し、宣言の外の taint があるか確かめられなければ何も変えずに止まる（[ADR-0025](../adr/0025-bootstrap-and-ci-authentication.md) 決定13）。成功したら、失敗した job を走らせ直す。入口が止まったときは、作ったばかりの permission set には割当も付与も無いので、permission set を消せる人の資格情報で IAM Identity Center のコンソールから、plan が置換を示す permission set を消し、失敗した job を走らせ直す。管理アカウントへの割当では、Identity Center が CI の apply-identity の role の権限で管理アカウントの IAM に role を作り、SAML provider（`AWSSSO_<ID>_DO_NOT_DELETE`）が無ければ作る。この IAM の権限は、Identity Center を経た要求（`aws:CalledVia` に `sso.amazonaws.com`）に限る（[deployment-identity/ADR-0005](../../usecases/deployment-identity/docs/adr/0005-enumerated-permissions.md) 決定3・4）。昇格の apply で割当（`aws_ssoadmin_account_assignment`）が失敗したら、失敗した step の出力の失敗の理由で、拒まれた Action と対象を確かめる。`iam:CreateSAMLProvider` か `iam:UpdateSAMLProvider` の拒否なら、走らせ直さずに issue にする（この2つの要求がこの条件に当たるかは、同 ADR の保証範囲の「保証しないこと」に置く）。昇格の後に 3.10 を行う
 
 ### 3.4 break-glass の資格情報を設定する
 
@@ -150,11 +150,11 @@ role の引き受けは連鎖なので、セッションは1時間を超えず�
 1. `make setup-organization-baseline-stack-instances-check PROFILE=<管理アカウントの profile>` で、project の StackSet のすべての stack instance が `CURRENT` であることを確かめる
 2. 3.6 の試験で、メンバーアカウントの break-glass の role へも切り替えられることを確かめ、結果を Pull Request に書く
 
-StackSet と stack instance を作るのは、新しい管理アカウントの段4 の apply である。既に組織を持つ管理アカウントは unsupported で（[`usecases/organization-baseline/README.md`](../../usecases/organization-baseline/README.md)）、後から足したメンバーへの配備は自動配備が行い、Terraform の作成ではない。段4 の apply がそれらの作成で止まったときは、[bootstrap 手順書](bootstrap.md#stage-4-apply-failed) の段4 の失敗の表に従う。作成の API が拒まれて state に残らなければ原因を直してやり直し、操作が失敗して tainted で残れば、段4 の実行者が原因を直してから tainted を外し、同じテンプレートで StackSet の更新を送って配り直してから段4 をやり直す（[organization-baseline/ADR-0202](../../usecases/organization-baseline/docs/adr/0202-member-break-glass-via-stacksets.md) の「Failure handling」）。
+StackSet と stack instance を作るのは、新しい管理アカウントの段4 の apply である。既に組織を持つ管理アカウントは unsupported で（[`usecases/organization-baseline/README.md`](../../usecases/organization-baseline/README.md)）、後から足したメンバーへの配備は自動配備が行い、Terraform の作成ではない。段4 の apply がそれらの作成で止まったときは、[bootstrap 手順書](bootstrap.md#stage-4-apply-failed) の段4 の失敗の表に従う。作成の API が拒まれて state に残らなければ原因を直してやり直し、操作が失敗して tainted で残れば、段4 の実行者が原因を直してから tainted を外し、同じテンプレートで StackSet の更新を送って配り直してから段4 をやり直す（[organization-baseline/ADR-0005](../../usecases/organization-baseline/docs/adr/0005-member-break-glass-via-stacksets.md) の「Failure handling」）。
 
 段5 の後の CI の apply はこれらを作らないので、作成の失敗で tainted を残すことはない。段5 の後に StackSet か stack instance が tainted で残っていれば、走らせ直さず、CloudFormation の「StackSets」の失敗した StackSet（`<project>-break-glass` か `<project>-bootstrap-read`）の「オペレーション」に残った失敗の理由と、run を Pull Request に記録して、所有者に返す。置換を許す宣言は足さない（StackSet と stack instance は `prevent_destroy` を持つ）。
 
-管理アカウントの apply-identity の role の、stack instance の操作の文（`ManageMemberRoleStackInstances`・`LimitMemberRoleStackInstanceRegions`）が実際の要求でどの region を通すかは、所有者が `organization_admin` の一時の profile で `make setup-organization-baseline-stack-instance-region-probe PROFILE=<その profile>` を打って確かめる（[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定4、ADR-0702 決定27 の認可の実測）。入口は、資格情報が `organization_admin` の permission set の role でなければ止まる。前提を読んでから作るものと打つ要求を示し、project の名前の入力を受けてから、`g559p` で始まる名前の role 4つ（権限の無い対照、許す側の対照、type の region を問わず条件だけで限る対照、本番の文の写し）と StackSet 1つを作り、存在しない OU を指す `UpdateStackInstances` を regions の3通りで打ち、作ったものを消して読み直す。判定は `# 判定:` の見出しの下の行に、片付けは最後の `# 片付け:` の行に出る。通過の行は AWS の失敗の理由の文を添えるので、認可の後の検証の失敗であることを読んで確かめる。`# 片付け:` の行が残りの名前か、作られたかが分からない資源の名前を出したら、その名前の role と StackSet を同じ profile で読み、在れば消す。残りを読み直せなかったときは、その行が出す名前（起動ごとに違う）で始まる role と StackSet を読んでから消す
+管理アカウントの apply-identity の role の、stack instance の操作の文（`ManageMemberRoleStackInstances`・`LimitMemberRoleStackInstanceRegions`）が実際の要求でどの region を通すかは、所有者が `organization_admin` の一時の profile で `make setup-organization-baseline-stack-instance-region-probe PROFILE=<その profile>` を打って確かめる（[deployment-identity/ADR-0005](../../usecases/deployment-identity/docs/adr/0005-enumerated-permissions.md) 決定4、ADR-0031 決定27 の認可の実測）。入口は、資格情報が `organization_admin` の permission set の role でなければ止まる。前提を読んでから作るものと打つ要求を示し、project の名前の入力を受けてから、`g559p` で始まる名前の role 4つ（権限の無い対照、許す側の対照、type の region を問わず条件だけで限る対照、本番の文の写し）と StackSet 1つを作り、存在しない OU を指す `UpdateStackInstances` を regions の3通りで打ち、作ったものを消して読み直す。判定は `# 判定:` の見出しの下の行に、片付けは最後の `# 片付け:` の行に出る。通過の行は AWS の失敗の理由の文を添えるので、認可の後の検証の失敗であることを読んで確かめる。`# 片付け:` の行が残りの名前か、作られたかが分からない資源の名前を出したら、その名前の role と StackSet を同じ profile で読み、在れば消す。残りを読み直せなかったときは、その行が出す名前（起動ごとに違う）で始まる role と StackSet を読んでから消す
 
 ### 3.6 break-glass を試す（毎月）
 
@@ -175,18 +175,18 @@ StackSet と stack instance を作るのは、新しい管理アカウントの�
 
 ### 3.7 policy を足す、付け先か文を変える
 
-試すためだけの OU とアカウントを置かない。SCP・RCP で拒む範囲を広げる変更は、下の「SCP・RCP で拒む範囲を広げる」に従う。拒否そのものは実環境で確かめない（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4・11）。
+試すためだけの OU とアカウントを置かない。SCP・RCP で拒む範囲を広げる変更は、下の「SCP・RCP で拒む範囲を広げる」に従う。拒否そのものは実環境で確かめない（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定4・11）。
 
 1. Pull Request で、Unit Test と Policy Test（`make tf-policy`）と、管理アカウントの identity root の plan で、文書と付け先を確かめる
 2. 昇格の apply の後に走った、付け先の下の各 env の CI の plan と apply が成功することを確かめ、確かめた run を Pull Request に書く。付け先か文を変えた apply の後にそれらの run が無いうちは、確かめは済んでいない。通らなければ外す変更を昇格する。差分の無い apply の成功は、例外の経路が通った証拠にしない
 3. declarative policy は、付ける前に account status report で影響を見る（3.15。3.9 の EC2 の信頼アクセスが前提）。有効化の policy は、付けた後に 3.16・3.17 で確かめる
 4. RCP の付け先を変える変更は、他の変更と同じ昇格に混ぜない。付けた直後に読み取りで確かめ、通らなければ外す変更を昇格する
 
-`protect-log-vault` の文か付け先を変える変更の後は、昇格の apply から配信の途絶の alarm の評価（1時間）を経た後に、その apply の時刻を `SINCE` に UTC で渡して、[audit-evidence 手順書](audit-evidence.md) 3節の書き手の後の確認を行う。その時刻以後の Config の object か replica がまだ無いことだけを示す `❌` は、取り外しの根拠にせず、時間を置いて実行し直す（同 3節。Config の履歴は6時間ごとに届く）。ほかの行に `❌` があるか alarm が鳴れば、`protect-log-vault` を外す変更を昇格する（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定11）。
+`protect-log-vault` の文か付け先を変える変更の後は、昇格の apply から配信の途絶の alarm の評価（1時間）を経た後に、その apply の時刻を `SINCE` に UTC で渡して、[audit-evidence 手順書](audit-evidence.md) 3節の書き手の後の確認を行う。その時刻以後の Config の object か replica がまだ無いことだけを示す `❌` は、取り外しの根拠にせず、時間を置いて実行し直す（同 3節。Config の履歴は6時間ごとに届く）。ほかの行に `❌` があるか alarm が鳴れば、`protect-log-vault` を外す変更を昇格する（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定11）。
 
 #### SCP・RCP で拒む範囲を広げる
 
-拒む範囲を広げる変更は、Prod より先に NonProd に届ける。変更がどの種類に当たるか、間隔、間隔を縮めてよい人は、[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4 の表が決める。許す範囲を広げるだけの変更は、この節を使わない。何が許されるようになるかを Pull Request に書く。
+拒む範囲を広げる変更は、Prod より先に NonProd に届ける。変更がどの種類に当たるか、間隔、間隔を縮めてよい人は、[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定4 の表が決める。許す範囲を広げるだけの変更は、この節を使わない。何が許されるようになるかを Pull Request に書く。
 
 1. 付け先の下の env ごとに、拒む予定の Action が使われているかを読む。
 
@@ -240,7 +240,7 @@ SCP の文のうち2つは、作るアカウントに左右される。作る変
 
 ### 3.9 サービスの信頼アクセスを有効にする
 
-CloudTrail・AWS Config・IAM Access Analyzer の分はセキュリティのサービスの委任管理者を security のアカウントに指定する変更の merge より前に、EC2 の分は EC2 の declarative policy の account status report を作る前に要る。どちらか早い方の前に、まとめて1回行う。新しく使う管理アカウントでは、段4 の apply が組織を作った後に、3.5 と一緒に行う（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定1）。CloudTrail・AWS Config・IAM Access Analyzer の委任管理者の登録は、信頼アクセスが有効でないと拒まれる（Organizations の `SERVICE_ACCESS_NOT_ENABLED`）。GuardDuty・Inspector・Security Hub・Amazon Macie は、指定の API が信頼アクセスを有効にするので、ここでは行わない。段4 の apply が組織を作るときは、GuardDuty と Inspector の分をその作成が先に有効にしている（[organization-baseline/ADR-0001](../../usecases/organization-baseline/docs/adr/0001-governance-in-management-identity-root.md) 決定5）。Amazon Macie の指定は、security のアカウントの各リージョンで Macie そのものも有効にする（Amazon Macie User Guide の、組織の委任管理者の指定の頁）。EC2 の信頼アクセスは、EC2 の declarative policy（`ec2-defaults`）を付ける前に見る account status report（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定7）の作成に要る（Amazon EC2 API Reference「StartDeclarativePoliciesReport」）。policy の種類の有効化（木の `enabled_policy_types`）は、信頼アクセスを含まない（AWS Organizations User Guide の EC2 の declarative policy の始め方）。
+CloudTrail・AWS Config・IAM Access Analyzer の分はセキュリティのサービスの委任管理者を security のアカウントに指定する変更の merge より前に、EC2 の分は EC2 の declarative policy の account status report を作る前に要る。どちらか早い方の前に、まとめて1回行う。新しく使う管理アカウントでは、段4 の apply が組織を作った後に、3.5 と一緒に行う（[ADR-0025](../adr/0025-bootstrap-and-ci-authentication.md) 決定1）。CloudTrail・AWS Config・IAM Access Analyzer の委任管理者の登録は、信頼アクセスが有効でないと拒まれる（Organizations の `SERVICE_ACCESS_NOT_ENABLED`）。GuardDuty・Inspector・Security Hub・Amazon Macie は、指定の API が信頼アクセスを有効にするので、ここでは行わない。段4 の apply が組織を作るときは、GuardDuty と Inspector の分をその作成が先に有効にしている（[organization-baseline/ADR-0001](../../usecases/organization-baseline/docs/adr/0001-governance-in-management-identity-root.md) 決定5）。Amazon Macie の指定は、security のアカウントの各リージョンで Macie そのものも有効にする（Amazon Macie User Guide の、組織の委任管理者の指定の頁）。EC2 の信頼アクセスは、EC2 の declarative policy（`ec2-defaults`）を付ける前に見る account status report（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定7）の作成に要る（Amazon EC2 API Reference「StartDeclarativePoliciesReport」）。policy の種類の有効化（木の `enabled_policy_types`）は、信頼アクセスを含まない（AWS Organizations User Guide の EC2 の declarative policy の始め方）。
 
 1. `make setup-organization-baseline-service-access PROFILE=<管理アカウントの profile>` を実行する。CloudTrail・AWS Config・IAM Access Analyzer・EC2 の信頼アクセスのうち無効なものを差分として示し、project の名前の入力を受けてから有効にし、確かめ直す。既にすべて有効なら何もしない
 2. `make setup-organization-baseline-service-access-check PROFILE=<管理アカウントの profile>` の出力を Pull Request に書く（4つの信頼アクセスが有効である）
@@ -251,7 +251,7 @@ Amazon Inspector を Organizations の policy で配る変更の前に、`make s
 
 ### 3.10 break-glass の CLI の経路を試す
 
-break-glass の user の `aws login` のセッションから、break-glass の role を AWS CLI で引き受けられるかを確かめる（[ADR-0301](../adr/0301-least-privilege-policy.md) 決定19 の `aws login`）。group の `aws login` の権限を足す変更が昇格した後に1回行い、結果を Pull Request か issue に記録する。この試験は break-glass の使用であり、3.6 の毎月の試験を兼ねてよい。
+break-glass の user の `aws login` のセッションから、break-glass の role を AWS CLI で引き受けられるかを確かめる（[ADR-0015](../adr/0015-least-privilege-policy.md) 決定19 の `aws login`）。group の `aws login` の権限を足す変更が昇格した後に1回行い、結果を Pull Request か issue に記録する。この試験は break-glass の使用であり、3.6 の毎月の試験を兼ねてよい。
 
 1. コンソールに break-glass の user で FIDO を使ってサインインしておく
 2. `aws login --profile <break-glass の user の profile> --region <管理アカウントの provider の region>` を実行し、ブラウザで break-glass の user のセッションを選ぶ。AccessDenied なら、CloudTrail の errorMessage を記録して止まる
@@ -262,7 +262,7 @@ break-glass の user の `aws login` のセッションから、break-glass の 
 
 ### 3.11 RAM の組織との共有を有効にする
 
-アカウントの ID の一覧を組織へ共有する変更（`organization-baseline` の `account_ids_parameter_arn` を足す変更）の昇格より前に、1回行う。新しく使う管理アカウントでは、段4 の apply が組織を作った後に、3.5 と一緒に行う（[bootstrap 手順書](bootstrap.md) の段4 の手順7）。RAM の組織との共有が有効でないと、組織を共有の宛先にできない（[repository-wide/ADR-0605](../adr/0605-cross-account-values-via-shared-parameter.md)）。
+アカウントの ID の一覧を組織へ共有する変更（`organization-baseline` の `account_ids_parameter_arn` を足す変更）の昇格より前に、1回行う。新しく使う管理アカウントでは、段4 の apply が組織を作った後に、3.5 と一緒に行う（[bootstrap 手順書](bootstrap.md) の段4 の手順7）。RAM の組織との共有が有効でないと、組織を共有の宛先にできない（[repository-wide/ADR-0028](../adr/0028-cross-account-values-via-shared-parameter.md)）。
 
 1. `make setup-organization-baseline-ram-sharing PROFILE=<管理アカウントの profile>` を実行する。今の状態と差分を示し、project の名前の入力を受けてから有効にし、確かめ直す。既に有効なら何もしない
 2. `make setup-organization-baseline-ram-sharing-check PROFILE=<管理アカウントの profile>` の出力を Pull Request に書く（`ram.amazonaws.com` の信頼アクセスが有効で、`AWSServiceRoleForResourceAccessManager` が在る）
@@ -271,7 +271,7 @@ break-glass の user の `aws login` のセッションから、break-glass の 
 
 3.3 の手順7 の変更が昇格した後に行い、結果を Pull Request に書く。アカウント ID・user ID・group ID・AWS access portal の URL は書かない。
 
-日常の入口は次のとおりにする（[organization-baseline/ADR-0204](../../usecases/organization-baseline/docs/adr/0204-identity-center-permission-sets.md) 決定7）。
+日常の入口は次のとおりにする（[organization-baseline/ADR-0007](../../usecases/organization-baseline/docs/adr/0007-identity-center-permission-sets.md) 決定7）。
 
 - 手元の端末の日常の profile は `<project>-read-only` の permission set で作る
 - `<project>-organization-admin` は日常の profile にしない。要る作業のときだけ AWS access portal から入り、終えたらサインアウトする
@@ -315,7 +315,7 @@ break-glass の user の `aws login` のセッションから、break-glass の 
 
 #### plan と apply の全文を読む
 
-CI の plan と apply の全文は、state の鍵の Key Policy が読み手に名指す `<project>-terraform-plan` の permission set の role で読む（[state-backend/ADR-0201](../../usecases/state-backend/docs/adr/0201-plan-output-bucket.md) 決定10）。Key Policy は role の名前の pattern（`AWSReservedSSO_<project>-terraform-plan_*`）で名指すので、名前が `<project>-terraform-plan_` で始まる別の permission set を作って割り当てれば、その role も読める（同 決定10 の但し書き）。`<project>-terraform-plan` は日常の profile にしない（[organization-baseline/ADR-0204](../../usecases/organization-baseline/docs/adr/0204-identity-center-permission-sets.md) 決定7）。
+CI の plan と apply の全文は、state の鍵の Key Policy が読み手に名指す `<project>-terraform-plan` の permission set の role で読む（[state-backend/ADR-0009](../../usecases/state-backend/docs/adr/0009-plan-output-bucket.md) 決定10）。Key Policy は role の名前の pattern（`AWSReservedSSO_<project>-terraform-plan_*`）で名指すので、名前が `<project>-terraform-plan_` で始まる別の permission set を作って割り当てれば、その role も読める（同 決定10 の但し書き）。`<project>-terraform-plan` は日常の profile にしない（[organization-baseline/ADR-0007](../../usecases/organization-baseline/docs/adr/0007-identity-center-permission-sets.md) 決定7）。
 
 特定の run の全文を人が読むときの手順である（失敗の診断、plan の差分の読み直し）。読めることと読めないことの確かめは、上の手順9 の入口で行う。
 
@@ -329,7 +329,7 @@ CI の plan と apply の全文は、state の鍵の Key Policy が読み手に�
 
 #### SSO の一時の profile
 
-手順9 の確かめと「plan と apply の全文を読む」で使う一時の profile は、日常の profile と同じ SSO のセッション（`<project>`）から、`~/.aws/config` に置く。置いたままにすると、毎日の `aws sso login` だけでその role の資格情報が取れるようになるので、使い終えたら節ごと消す（[organization-baseline/ADR-0204](../../usecases/organization-baseline/docs/adr/0204-identity-center-permission-sets.md) 決定7）。
+手順9 の確かめと「plan と apply の全文を読む」で使う一時の profile は、日常の profile と同じ SSO のセッション（`<project>`）から、`~/.aws/config` に置く。置いたままにすると、毎日の `aws sso login` だけでその role の資格情報が取れるようになるので、使い終えたら節ごと消す（[organization-baseline/ADR-0007](../../usecases/organization-baseline/docs/adr/0007-identity-center-permission-sets.md) 決定7）。
 
 | profile の名前 | role | 使う所 |
 | --- | --- | --- |
@@ -355,7 +355,7 @@ CI の plan と apply の全文は、state の鍵の Key Policy が読み手に�
 <!-- sample:begin -->
 #### 旧の出力の鍵を退役する
 
-2つの出力の Bucket を state の鍵へ寄せ、旧の出力の鍵を Terraform の state から外す変更の apply が、6つの identity root（admin・security・log-archive・dev・stg・prd）で済んだ後に行う。旧の出力の鍵は、本リポジトリの `alias/<project>-<env>-tfoutput` の6本と、払い出しの `alias/<project>-svc-<env>-tfoutput`（dev・stg・prd）の3本である。CI の role は鍵の削除を予約できないので、break-glass の role で予約する（[state-backend/ADR-0002](../../usecases/state-backend/docs/adr/0002-service-state-backend.md) 決定7、[deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) 決定18）。
+2つの出力の Bucket を state の鍵へ寄せ、旧の出力の鍵を Terraform の state から外す変更の apply が、6つの identity root（admin・security・log-archive・dev・stg・prd）で済んだ後に行う。旧の出力の鍵は、本リポジトリの `alias/<project>-<env>-tfoutput` の6本と、払い出しの `alias/<project>-svc-<env>-tfoutput`（dev・stg・prd）の3本である。CI の role は鍵の削除を予約できないので、break-glass の role で予約する（[state-backend/ADR-0002](../../usecases/state-backend/docs/adr/0002-service-state-backend.md) 決定7、[deployment-identity/ADR-0005](../../usecases/deployment-identity/docs/adr/0005-enumerated-permissions.md) 決定18）。
 
 2つの入口は、6つの env のアカウントを1回で回す。`PROFILES`・`READ_PROFILES` は `<env>=<profile>` を空白で区切った並びで、6つの env をちょうど1回ずつ渡す。欠けも余りも、どのアカウントにも打つ前に止まる。region は各 env の identity root の provider から読む。
 
@@ -429,7 +429,7 @@ CI の plan と apply の全文は、state の鍵の Key Policy が読み手に�
 
 ### 3.14 CI の role で bootstrap の構成物を直す apply を完了できなくなったときに回復する
 
-そのアカウントのどの CI の role も、bootstrap の構成物（CI の role の信頼条件と policy、state Bucket の Bucket Policy、state の鍵の Key Policy など）を直す apply を完了できなくなったとき、所有者が break-glass の role で、壊れた構成物だけを修正を含む commit の宣言の値へ AWS の API で書き戻す（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定9 の2つ目の契機）。Terraform で apply しない。break-glass の role は state に書けず、state の鍵で暗号化された state を読めない（同 決定11）。state と lock file には触れず、Bucket Policy と Key Policy の書き手と利用者も広げない。統制の構成物とアカウントの前提の構成物は変えない（同 決定1）。この手順に make の入口は無く、エージェントは実行しない（[AGENTS.md](../../AGENTS.md) のトリップワイヤ 8）。
+そのアカウントのどの CI の role も、bootstrap の構成物（CI の role の信頼条件と policy、state Bucket の Bucket Policy、state の鍵の Key Policy など）を直す apply を完了できなくなったとき、所有者が break-glass の role で、壊れた構成物だけを修正を含む commit の宣言の値へ AWS の API で書き戻す（[ADR-0025](../adr/0025-bootstrap-and-ci-authentication.md) 決定9 の2つ目の契機）。Terraform で apply しない。break-glass の role は state に書けず、state の鍵で暗号化された state を読めない（同 決定11）。state と lock file には触れず、Bucket Policy と Key Policy の書き手と利用者も広げない。統制の構成物とアカウントの前提の構成物は変えない（同 決定1）。この手順に make の入口は無く、エージェントは実行しない（[AGENTS.md](../../AGENTS.md) のトリップワイヤ 8）。
 
 1. 契機を確かめる。そのアカウントのどの CI の role でも、bootstrap の構成物を直す apply を完了できないことを確かめる。CI の role の引き受けそのものが拒まれたなら、セッションが発行されないので `make ci-trail` では引けない。そのアカウントの CloudTrail の event history で、失敗した run の時刻の `AssumeRoleWithWebIdentity` の失敗を引く。引き受けた後の呼び出しが拒まれたなら、`make ci-trail PROFILE=<そのアカウントの読み取り専用の主体の profile> RUN=<run ID> ATTEMPT=<n>` で引く（[bootstrap 手順書](bootstrap.md#look-up-denials-in-cloudtrail)）
 2. 壊れた構成物を宣言で直す Pull Request を開く。plan 以外の required check がその commit で成功し、保護設定が承認者を求めるならその承認を得る
@@ -444,7 +444,7 @@ CI の plan と apply の全文は、state の鍵の Key Policy が読み手に�
 
 ### 3.15 EC2 の declarative policy を付ける前に account status report を見る
 
-`ec2-defaults`（EC2 の declarative policy）の付け先を広げる変更の前に、広げる先ごとに行う（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定7）。新しい組織の立ち上げでは、段4 の apply が付け先のアカウントを作るのと同じ変更で `ec2-defaults` を付けるので、付けた後に行う（同 決定7。作ったアカウントは resource を持たない）。report は組織で同時に1つしか走らず、数時間かかりうるので、広げる先が複数なら1つずつ順に行う。前提は、3.9 で `ec2.amazonaws.com` の信頼アクセスが有効であることと、`env/admin/identity` の apply が report の Bucket・鍵・role を作り終えていること（[organization-baseline/ADR-0102](../../usecases/organization-baseline/docs/adr/0102-ec2-account-status-report.md)）である。profile は上の「account status report の role の profile」を使う。
+`ec2-defaults`（EC2 の declarative policy）の付け先を広げる変更の前に、広げる先ごとに行う（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定7）。新しい組織の立ち上げでは、段4 の apply が付け先のアカウントを作るのと同じ変更で `ec2-defaults` を付けるので、付けた後に行う（同 決定7。作ったアカウントは resource を持たない）。report は組織で同時に1つしか走らず、数時間かかりうるので、広げる先が複数なら1つずつ順に行う。前提は、3.9 で `ec2.amazonaws.com` の信頼アクセスが有効であることと、`env/admin/identity` の apply が report の Bucket・鍵・role を作り終えていること（[organization-baseline/ADR-0003](../../usecases/organization-baseline/docs/adr/0003-ec2-account-status-report.md)）である。profile は上の「account status report の role の profile」を使う。
 
 1. report を始める。対象は、メンバーアカウントの env（`MEMBER_ENV`）か、Root の直下の OU の名前（`OU`）のちょうど1つである。入口は、資格情報が管理アカウントの report の role のセッションであること、`ec2.amazonaws.com` の信頼アクセスが有効であること、走っている report が組織に無いことを確かめ、対象と出力先の Bucket を示し、project の名前の入力を受けてから始める。始めた report の `ReportId` を出す
 
@@ -510,7 +510,7 @@ CI の plan と apply の全文は、state の鍵の Key Policy が読み手に�
    入口は、アカウントで使えるリージョンのうち使うリージョンで、`ec2-defaults` が値を課す項目（2 と同じく、値を課さない値の項目を除く）のそれぞれについて、アカウントの設定を EC2 API（`GetSerialConsoleAccessStatus`・`GetImageBlockPublicAccessState`・`GetSnapshotBlockPublicAccessState`・`GetInstanceMetadataDefaults` の `AccountLevel`）で読み、リージョンと項目ごとに1行を出す。行は、読んだ値・期待する値・`ManagedBy` を持つ。値を課さない項目は判定せず、見出し「判定しない項目」の下に出す。最後に、判定した組の数（リージョンの数 × 課す項目の数）と `❌` の数を出す。使うリージョンの外は読まず、名指して出す（手順3 と同じ）。そのリージョンの値は、管理アカウントの `ec2-report-check` の要約（リージョンごと）が見る。
 
    - `✅`: 値が `ec2-defaults` の値に対応する値と型も含めて等しく、`ManagedBy` が `declarative-policy` である。`ManagedBy` が示すのは管理主体の種類までで、どの policy かは示さない
-   - 項目の `❌`: 値が違うか、`ManagedBy` が `account` である。アカウントの既定を持たないことを表す値（`HttpTokens`・`HttpTokensEnforced` の `no-preference`、`HttpPutResponseHopLimit` の `-1`）もここに入る。入口は残りの項目とリージョンも判定し、`# 判定した組: …、❌ N` の行まで出す（その後ろに、確認に通らない項目が在ることを言う `❌` の行が1つ続く）。その設定を declarative policy が課した値で管理していないことを示すので、付け先（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定7）と apply の結果を確かめる。付けてから反映されるまでの時間は確かめていないので、apply の直後なら時間を置いて打ち直す
+   - 項目の `❌`: 値が違うか、`ManagedBy` が `account` である。アカウントの既定を持たないことを表す値（`HttpTokens`・`HttpTokensEnforced` の `no-preference`、`HttpPutResponseHopLimit` の `-1`）もここに入る。入口は残りの項目とリージョンも判定し、`# 判定した組: …、❌ N` の行まで出す（その後ろに、確認に通らない項目が在ることを言う `❌` の行が1つ続く）。その設定を declarative policy が課した値で管理していないことを示すので、付け先（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定7）と apply の結果を確かめる。付けてから反映されるまでの時間は確かめていないので、apply の直後なら時間を置いて打ち直す
    - 判定できずに止まる: `policies.tf` の `ec2-defaults` の宣言を読めない・形が入口の対応と合わない・値を課す項目が1つも無い、資格情報のアカウントが `MEMBER_ENV` のアカウントでない、使えるリージョンが1つも無い、リージョンの名前が重複する、読み取りが拒まれた、応答に値の field か `ManagedBy`（IMDS は `AccountLevel`）が無い・`null`・型が違う、値か `ManagedBy` が入口の知らない値である、のどれかで、最初の1つで止まる。理由（操作か、リージョンと項目）を言う `❌` で始まる行を1つだけ最後に出し、`# 判定した組` の行を出さない。この行は項目の判定ではなく、そこまでに出た `✅` と `❌` の行は、残りを判定していないので結果として使わない
 
    項目の `❌` と、判定できずに止まったことは、終了コードではなく出力で見分ける。`make` は、入口が 0 以外で終われば、どちらも同じ終了コードで終わる。`# 判定した組` の行が在れば項目の `❌` で、無ければ判定できずに止まっている。
@@ -526,7 +526,7 @@ make setup-organization-baseline-ec2-report-cancel PROFILE=<project>-ec2-report
 
 ### 3.16 Inspector の有効化の policy を付けた後に確かめる
 
-Inspector の有効化の policy（`inspector-scans`）は、サービスの有効な状態を配る policy である。付け先へ付けた後に、範囲のアカウントの実効の policy とサービスの側の状態を読み取りで確かめる（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4・13）。確かめるのはその時点の状態で、policy が状態を変えたことではない。どの入口も読み取りだけで、AWS の状態を変えない。
+Inspector の有効化の policy（`inspector-scans`）は、サービスの有効な状態を配る policy である。付け先へ付けた後に、範囲のアカウントの実効の policy とサービスの側の状態を読み取りで確かめる（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定4・13）。確かめるのはその時点の状態で、policy が状態を変えたことではない。どの入口も読み取りだけで、AWS の状態を変えない。
 
 下の 1 と 2 は、既存の組織に付ける変更の前に行う。新しい組織を一から立てるときは、組織・メンバー・委任管理者の指定・付けが bootstrap の段4 の同じ apply で作られるので、1 と 2 を挟めない。3.12 で security と付け先の下のメンバーの `<project>-read-only` の permission set の profile が使えるようになってから、4 から行う。5 の待つ上限は、その profile が使えるようになった時から数える。6 に書くものは、4 の出力と、初めて `✅` になった時刻と、付けた後の registry のスキャンの設定だけである。基準の観測が無いので、「前から有効だった組」と「有効に変わった組」は分けず、registry のスキャンの設定の前後も比べない。
 
@@ -554,19 +554,19 @@ Inspector の有効化の policy（`inspector-scans`）は、サービスの有�
    - `inspector-check` は、付け先の行が `❌` なら、覆うアカウント・置き場・実効の policy・関連づけ・状態の行を判定せずに終える
    - `inspector-check` は、宣言（`policies.tf` の `inspector_scan_types`・`inspector_code_unavailable_regions`・`policy_targets` と、委任管理者の指定のリージョンの集合）を literal として読めなければ、AWS を1つも呼ばずに止まる。付け先の下に置くメンバーが無ければ、対象 0 件として止まる
    - `✅` の条件: Root で `INSPECTOR_POLICY` が ENABLED、policy の付け先が宣言と、OU の ID と型で一致、policy が覆うアカウントが宣言のメンバーと一致、範囲のメンバーのそれぞれが宣言の OU の直下に在る、範囲のアカウントの実効の policy が宣言と一致、範囲の一般のメンバーが宣言のリージョンのすべてで委任管理者に関連づく（委任管理者本人は、リージョンのすべてで委任管理者の指定が本人であることで見る）、範囲の外のアカウントと管理アカウントに実効の Inspector の policy が無い、の行と、コントロールごとの4行（Inspector.1 の EC2、Inspector.2 の ECR、Inspector.4 の Lambda standard、Inspector.3 の Lambda code）。4行は、範囲のアカウントのすべてが、宣言のリージョンのすべて（Lambda code は提供の無いリージョンを引いたもの）で ENABLED のとき `✅` になる。コントロールの名前は、Security Hub のそのコントロールが見る状態を指す。入口は Security Hub の finding を読まない
-   - このリポジトリの開発に使う組織では、`inspector-check` は `policies.tf` の `inspector_on`（bool の literal）も読む。`false` の間は、範囲のアカウントの実効の policy が止める形（有効のリージョンが空で、無効のリージョンが宣言のリージョンと一致）であることと、コントロールごとの4行が宣言のリージョンのすべてで `DISABLED` であることを `✅` の条件にする（[security-tooling/ADR-0401](../../usecases/security-tooling/docs/adr/0401-inspector-scan-types-by-organizations-policy.md) の「このリポジトリの運用（公式推奨からの逸脱）」） <!-- sample:line -->
-   - このリポジトリの開発に使う組織では、Inspector を止める・戻す Pull Request は、organization-baseline と account-baseline の `inspector_on` を一緒に変え、管理アカウントの identity root の apply の後に、5つのアカウントの workload root の apply を当てる（[account-baseline/ADR-0104](../../usecases/account-baseline/docs/adr/0104-registry-scanning-in-member-used-regions.md) の「このリポジトリの運用」） <!-- sample:line -->
+   - このリポジトリの開発に使う組織では、`inspector-check` は `policies.tf` の `inspector_on`（bool の literal）も読む。`false` の間は、範囲のアカウントの実効の policy が止める形（有効のリージョンが空で、無効のリージョンが宣言のリージョンと一致）であることと、コントロールごとの4行が宣言のリージョンのすべてで `DISABLED` であることを `✅` の条件にする（[security-tooling/ADR-0010](../../usecases/security-tooling/docs/adr/0010-inspector-scan-types-by-organizations-policy.md) の「このリポジトリの運用（公式推奨からの逸脱）」） <!-- sample:line -->
+   - このリポジトリの開発に使う組織では、Inspector を止める・戻す Pull Request は、organization-baseline と account-baseline の `inspector_on` を一緒に変え、管理アカウントの identity root の apply の後に、5つのアカウントの workload root の apply を当てる（[account-baseline/ADR-0005](../../usecases/account-baseline/docs/adr/0005-registry-scanning-in-member-used-regions.md) の「このリポジトリの運用」） <!-- sample:line -->
    - 範囲の一般のメンバーが委任管理者に関連づいていないか、範囲の委任管理者本人の指定が宣言どおりでなければ、その行が `❌` になり、scan type の状態は読まずに終える（関連づいていないメンバーの状態は、委任管理者から読めない）。付けた直後の反映の途中でも起きうるので、時間を置いて打ち直す
-   - 判定せずに出すもの: Lambda code の提供の無いリージョンの状態（リージョンの例外の記録。[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) の「公式推奨からの逸脱」）、範囲の外のアカウントの状態
+   - 判定せずに出すもの: Lambda code の提供の無いリージョンの状態（リージョンの例外の記録。[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) の「公式推奨からの逸脱」）、範囲の外のアカウントの状態
    - 判定できずに止まる: 範囲のアカウントの状態の欄が無い・知らない値・アカウントごとの失敗、応答が要求したアカウントを欠く、祖先が Root に着かない、読み取りが拒まれた。実効の policy の「無い」は、失敗の error code が `EffectivePolicyNotFoundException` のときと、成功の応答の内容が key を1つも持たない `{}` のとき（policy の当たらないアカウントで返る形）だけそう読み、ほかの失敗と、内容が空の文字列・`{}` でない読めない形のときは、どのアカウントで止まったかを名前で出して止まる
 5. 待つ上限は、付ける変更の apply の終わりから **24 時間**とする。この数に根拠は無い。有効になるまでの時間を AWS の文書は述べない。この組織で Inspector の policy の付け先を広げた回は、apply の終わりから約 2.5 時間後に打った1回目で、すべて `✅` だった（それより早くは打っていない）。1回の観測なので、上限の根拠にはしない。1日あれば翌日の打ち直しを1回挟める切りのよい長さとして置いた。上限を過ぎても `✅` にならなければ、次の付け先を変える変更を保留し、`❌` の行で調べる先を分ける。Root の型・付け先・覆うアカウント・置き場の行なら、管理アカウントの Organizations の設定と CloudTrail を、関連づけ・委任管理者の指定・scan type の行なら、行に出たアカウントとリージョンの CloudTrail で Inspector と IAM の service-linked role の操作を読む。付けは外さない。外しても有効な状態は戻らず、外した後は policy が状態を管理しない
 6. 付け先を変える Pull Request に書くもの: 2 と 4 の出力（行を落とさずに。ID は出ない）、apply の終わりの時刻と、`inspector-check` が初めて `✅` になった時刻、基準と並べた「無効から有効に変わった組」と「前から有効だった組」、registry のスキャンの設定の前後
 
-メンバーと委任管理者が、policy の持つ scan type を止める操作を拒まれることは試さない。拒まれなければ実際に止まる要求で、何も変えない形にできない（[ADR-0702](../adr/0702-repository-operations-substrate.md) 決定27）。止める操作を拒む SCP `deny-detection-stop`（[security-tooling/ADR-0201](../../usecases/security-tooling/docs/adr/0201-detection-stop-denied-by-scp.md)）は付け先を持たない。付けた後に、この SCP の下で policy がサービスを有効にできるかは、両方が同じアカウントに効いた最初の時点の `inspector-check` で見る。
+メンバーと委任管理者が、policy の持つ scan type を止める操作を拒まれることは試さない。拒まれなければ実際に止まる要求で、何も変えない形にできない（[ADR-0031](../adr/0031-repository-operations-substrate.md) 決定27）。止める操作を拒む SCP `deny-detection-stop`（[security-tooling/ADR-0006](../../usecases/security-tooling/docs/adr/0006-detection-stop-denied-by-scp.md)）は付け先を持たない。付けた後に、この SCP の下で policy がサービスを有効にできるかは、両方が同じアカウントに効いた最初の時点の `inspector-check` で見る。
 
 ### 3.17 GuardDuty の有効化の policy を付けた後に確かめる
 
-GuardDuty の有効化の policy（`guardduty-enablement`）は、Inspector の policy と同じく、サービスの有効な状態を配る policy である。付け先（Security・Workloads の OU と、直に付ける管理アカウント）へ付けた後に、実効の policy と detector の状態を読み取りで確かめる（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4・14、[security-tooling/ADR-0402](../../usecases/security-tooling/docs/adr/0402-guardduty-enablement-by-organization-policy.md)）。管理アカウントへの付けの前に、同じ apply が管理アカウントに GuardDuty の service-linked role を置く。どの入口も読み取りだけで、AWS の状態を変えない。型を組織で有効にした時点で、委任管理者のリージョンごとの自動の有効化の設定は当たらなくなる（policy を付ける前でも）。
+GuardDuty の有効化の policy（`guardduty-enablement`）は、Inspector の policy と同じく、サービスの有効な状態を配る policy である。付け先（Security・Workloads の OU と、直に付ける管理アカウント）へ付けた後に、実効の policy と detector の状態を読み取りで確かめる（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定4・14、[security-tooling/ADR-0011](../../usecases/security-tooling/docs/adr/0011-guardduty-enablement-by-organization-policy.md)）。管理アカウントへの付けの前に、同じ apply が管理アカウントに GuardDuty の service-linked role を置く。どの入口も読み取りだけで、AWS の状態を変えない。型を組織で有効にした時点で、委任管理者のリージョンごとの自動の有効化の設定は当たらなくなる（policy を付ける前でも）。
 
 経路は2つある。
 
@@ -582,32 +582,32 @@ GuardDuty の有効化の policy（`guardduty-enablement`）は、Inspector の 
    make setup-organization-baseline-guardduty-member-check PROFILE=<対象のアカウントの read-only の profile> MEMBER_ENV=<env。管理アカウントは admin>
    ```
 
-2. 付ける変更を昇格する。admin の identity の apply が落ちたら止め、CloudTrail で拒まれた操作（`CreatePolicy`・`AttachPolicy`・`CreateServiceLinkedRole`・`GetRole`）を確かめる。`CreatePolicy` が拒まれたら、policy を作れる主体が委任管理者だけである見込みで、止めて返す（security-tooling/ADR-0402 の保証範囲）。apply の終わりの時刻を記録する。apply の後の admin の identity の plan で、GuardDuty の service-linked role に差分が無いことを確かめる。差分が出たら属性ごとに読む。CI の role は、その role の更新・tag・削除を持たない
+2. 付ける変更を昇格する。admin の identity の apply が落ちたら止め、CloudTrail で拒まれた操作（`CreatePolicy`・`AttachPolicy`・`CreateServiceLinkedRole`・`GetRole`）を確かめる。`CreatePolicy` が拒まれたら、policy を作れる主体が委任管理者だけである見込みで、止めて返す（security-tooling/ADR-0011 の保証範囲）。apply の終わりの時刻を記録する。apply の後の admin の identity の plan で、GuardDuty の service-linked role に差分が無いことを確かめる。差分が出たら属性ごとに読む。CI の role は、その role の更新・tag・削除を持たない
 3. 付けた後に、1 の入口を対象のアカウントのそれぞれで打ち直す。`❌` なら時間を置いて打ち直す
-   - `guardduty-check` は、資格情報が組織の管理アカウントでなければ、何も判定せずに止まる。付け先の行が `❌` なら、覆うアカウントと実効の policy の行は判定せずに終える。宣言（`policies.tf` の `guardduty_features`・`guardduty_runtime_agents`・`policy_targets` と、委任管理者の指定のリージョンの集合）を literal として読めなければ、AWS を1つも呼ばずに止まる。管理アカウントへの直の付けは、宣言の付け先に常に足す（organization-baseline/ADR-0101 決定14）
+   - `guardduty-check` は、資格情報が組織の管理アカウントでなければ、何も判定せずに止まる。付け先の行が `❌` なら、覆うアカウントと実効の policy の行は判定せずに終える。宣言（`policies.tf` の `guardduty_features`・`guardduty_runtime_agents`・`policy_targets` と、委任管理者の指定のリージョンの集合）を literal として読めなければ、AWS を1つも呼ばずに止まる。管理アカウントへの直の付けは、宣言の付け先に常に足す（organization-baseline/ADR-0002 決定14）
    - `guardduty-check` の `✅` の条件: Root で `GUARDDUTY_POLICY` が ENABLED、policy の付け先が宣言の OU と ID と型（ORGANIZATIONAL_UNIT）で、管理アカウントと ID と型（ACCOUNT）で一致、OU の付け先が覆うアカウントが宣言のメンバーと一致、範囲のメンバーのそれぞれが宣言の OU の直下に在る、範囲のメンバーと管理アカウントの実効の policy が、使うリージョンのブロックだけを持ち、どのブロックも宣言の保護プランと agent の管理をすべて `enabled` で持つ、範囲の外のメンバーに実効の GuardDuty の policy が無い
    - `guardduty-member-check` は、メンバーでは資格情報のアカウントの ID が、組織へ共有したアカウントの ID の parameter の `MEMBER_ENV` の ID と違うか、`MEMBER_ENV=admin` では資格情報のアカウントが組織の管理アカウントでないか、その管理アカウントに組織へ共有するアカウントの ID の parameter が無いか、その parameter に宣言のメンバーの env がすべては無いか、アカウントが ACTIVE でなければ、GuardDuty を読まずに止まる。`guardduty-check` も、アカウントを名前でなく同じ parameter の ID で env に対応づける。使うリージョンだけを読み、ほかのリージョンは読まない（メンバーの人の主体は、使うリージョンの外への要求を SCP に拒まれる。管理アカウントでは、宣言したリージョンだけを読む）
    - `guardduty-member-check` の `✅` の条件: 使うリージョンのそれぞれで detector がちょうど1つ在って ENABLED、基礎の検知（`CLOUD_TRAIL`・`DNS_LOGS`・`FLOW_LOGS`）と宣言の保護プランと Runtime Monitoring の agent の管理が ENABLED、`AWSServiceRoleForAmazonGuardDuty` が在る（role の path は見ない）。`MEMBER_ENV=admin` の確かめは、同じ project の名前と構成の parameter を持つ別の組織の管理アカウントを、メンバーの確かめと同じく区別しない。policy の保護プランの key と、detector が返す feature の名前の対応は、AWS の文書に書かれていない。入口は名前の対応表を持ち、外れていれば、その保護プランの行が `❌` になり、読んだ名前が出る。そのときは対応表を直す変更を足す
-   - このリポジトリの開発に使う組織では、`guardduty-check` と `guardduty-member-check` は `policies.tf` の `guardduty_on`（bool の literal）も読む。`false` の間は、実効の policy のすべてのブロックの保護プランと agent の管理が `disabled` であることと、対象のアカウントの使うリージョンのそれぞれで detector がちょうど1つ在り、状態が `DISABLED` であることを `✅` の条件にする（[security-tooling/ADR-0402](../../usecases/security-tooling/docs/adr/0402-guardduty-enablement-by-organization-policy.md) の「このリポジトリの運用（公式推奨からの逸脱）」） <!-- sample:line -->
+   - このリポジトリの開発に使う組織では、`guardduty-check` と `guardduty-member-check` は `policies.tf` の `guardduty_on`（bool の literal）も読む。`false` の間は、実効の policy のすべてのブロックの保護プランと agent の管理が `disabled` であることと、対象のアカウントの使うリージョンのそれぞれで detector がちょうど1つ在り、状態が `DISABLED` であることを `✅` の条件にする（[security-tooling/ADR-0011](../../usecases/security-tooling/docs/adr/0011-guardduty-enablement-by-organization-policy.md) の「このリポジトリの運用（公式推奨からの逸脱）」） <!-- sample:line -->
    - 判定せずに出すもの: feature ごとの `ManagedBy` と、宣言に無い feature（`AI_ANALYST` など）
 4. 待つ上限は、付ける変更の apply の終わりから **24 時間**とする（3.16 の 5 と同じ考え。GuardDuty でこの組織が測った値は無い）。新しい組織の経路では、上の経路の説明のとおりアカウントごとに数える。上限を過ぎても `✅` にならないアカウントとリージョンがあれば、それを書いて次の付け先を変える変更を保留し、そのアカウントの CloudTrail で GuardDuty と IAM の service-linked role の操作を読む。付けは外さない。外しても GuardDuty は有効のまま残る（GuardDuty User Guide）
 5. 付け先を変える Pull Request に書くもの: 1 と 3 の出力（行を落とさずに）、apply の終わりの時刻と、アカウントごとに初めて `✅` になった時刻
 
 ### 3.18 所有の tag を持たない permission set を、CI の管理へ移す
 
-管理アカウントの CI は、所有の tag（deployment-identity の出力 `identity_center_owner_tag` の key と値）を持つ permission set だけを読み書きできる（deployment-identity/ADR-0201 決定3、organization-baseline/ADR-0204 決定1・11）。organization-baseline はこの tag を作成のときに付けるので、新しく作る permission set に人の手順は要らない。所有の tag の条件より前に作った permission set は tag を持たないので、CI の権限を所有の tag で限る変更を管理アカウントへ適用する前に、人が tag を付ける。
+管理アカウントの CI は、所有の tag（deployment-identity の出力 `identity_center_owner_tag` の key と値）を持つ permission set だけを読み書きできる（deployment-identity/ADR-0005 決定3、organization-baseline/ADR-0007 決定1・11）。organization-baseline はこの tag を作成のときに付けるので、新しく作る permission set に人の手順は要らない。所有の tag の条件より前に作った permission set は tag を持たないので、CI の権限を所有の tag で限る変更を管理アカウントへ適用する前に、人が tag を付ける。
 
 順序は次のとおりにする。tag の宣言を持たない構成の apply は、人が付けた tag を宣言に無い tag として外そうとし（`sso:UntagResource`。CI に与えないので apply が落ちる）、tag を付けてから、その宣言を持つ構成が入るまでの間に、管理アカウントの identity root の apply を挟まない。
 
 1. 所有の tag の条件と tag の宣言を入れる変更を、リリース線に merge する。管理アカウントへの昇格はまだしない
-2. break-glass で、organization-baseline/ADR-0204 決定1 の6つの permission set が、名前ごとにちょうど1件在り、所有の key に別の値の tag を持たないことを確かめ、6件に所有の tag を付けて読み戻す。1件でも外れれば、付けずに止める
+2. break-glass で、organization-baseline/ADR-0007 決定1 の6つの permission set が、名前ごとにちょうど1件在り、所有の key に別の値の tag を持たないことを確かめ、6件に所有の tag を付けて読み戻す。1件でも外れれば、付けずに止める
 3. 手順2 の直後に、管理アカウントの identity root を昇格する。あいだに管理アカウントのほかの昇格を挟まない。昇格の plan で、6つの permission set に差分が出ないことを確かめる。差分が出れば、apply せずに止める
 
 手順2 の前に昇格すると、昇格の plan は（変更の前の CI の権限で読めるので）6つの permission set に所有の tag を足す差分を出し、apply はその tag 付けが拒まれて落ちる。以後の plan は、CI が tag の無い permission set を読めずに落ちる。回復は break-glass で手順2 を行うことで、CI の条件は緩めない。
 
 ### 3.19 アカウントの ID の一覧の parameter が消えたとき
 
-管理アカウントの identity root が作るアカウントの ID の一覧の parameter（`/<project>/organization-baseline/account-ids`）の実体が消えると、それを読む root の plan が `ParameterNotFound` で落ちる。読むのは、管理アカウントの workload root（名前で）と identity root（ops-migrate の段2 のとき）、security・log-archive・dev・stg・prd の identity root と workload root（共有の ARN で）である。parameter を作り直す管理アカウントの identity root の apply も、Pull Request と昇格の plan が同じ読みで落ちるので届かない。そのため、parameter だけを人が入口で置き直し、その後の昇格の apply で宣言にそろえる（[repository-wide/ADR-0605](../adr/0605-cross-account-values-via-shared-parameter.md) 決定11）。parameter は `prevent_destroy` を持つので、宣言が残る間に Terraform が parameter を消すことはない。
+管理アカウントの identity root が作るアカウントの ID の一覧の parameter（`/<project>/organization-baseline/account-ids`）の実体が消えると、それを読む root の plan が `ParameterNotFound` で落ちる。読むのは、管理アカウントの workload root（名前で）と identity root（ops-migrate の段2 のとき）、security・log-archive・dev・stg・prd の identity root と workload root（共有の ARN で）である。parameter を作り直す管理アカウントの identity root の apply も、Pull Request と昇格の plan が同じ読みで落ちるので届かない。そのため、parameter だけを人が入口で置き直し、その後の昇格の apply で宣言にそろえる（[repository-wide/ADR-0028](../adr/0028-cross-account-values-via-shared-parameter.md) 決定11）。parameter は `prevent_destroy` を持つので、宣言が残る間に Terraform が parameter を消すことはない。
 
 0. 管理アカウントのデプロイブランチ（`admin`）の先頭の最新の apply の run が、identity root と workload root とも成功していることを確かめる。失敗していれば止める —— state から parameter が外れている見込みがあり、この手順では戻せない
 1. 手順0 で確かめた apply の commit を、変更の無い作業木に取り出し、そこで `make setup-organization-baseline-account-ids-restore PROFILE=<管理アカウントの profile>` を実行する（入口は作業木の organization-baseline の宣言から env と OU を読むので、宣言を apply 済みの版にそろえる）。宣言の OU の直下に ACTIVE で在る `<project>-<env>` のアカウントが env ごとにちょうど1つのときだけ値を組み、置く値を示し、project の名前の入力を受けてから置き、読み直して宣言どおりであることを確かめる。parameter が宣言どおりに在れば何もしない。在って宣言と違えば、上書きせずに止まる

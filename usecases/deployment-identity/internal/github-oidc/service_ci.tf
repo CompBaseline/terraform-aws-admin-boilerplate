@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たず、tag の書き込みの権限も持たない（deployment-identity/ADR-0201）。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たず、tag の書き込みの権限も持たない（deployment-identity/ADR-0005）。撤回: 共通の tag 入力を配線したとき。
 
 # サービス基盤のリポジトリの CI の4つの role と役割ごとの boundary と、払い出しの契約の parameter（deployment-identity/ADR-0003 決定1-6）。
 # 置くかは provision_service だけで決める（同 決定8）。
@@ -10,7 +10,7 @@ locals {
     for r, e in { plan = "plan", backend = "apply", resource = "apply", unlock = "unlock" } : r => { name = "${var.name_prefix}-ci-service-${r}", environment = "${var.env}-service-${e}" }
   } : {}
 
-  # immutable 形式の sub（deployment-identity/ADR-0101 決定2）。environment は役割から固定で組み、入力にしない（ADR-0003 決定2）。
+  # immutable 形式の sub（deployment-identity/ADR-0004 決定2）。environment は役割から固定で組み、入力にしない（ADR-0003 決定2）。
   service_sub_prefix = local.service_provisioned ? "repo:${var.service.github.owner}@${var.service.github.owner_id}/${var.service.github.repository}@${var.service.github.repository_id}" : ""
 
   service_trust_policies = { for k, r in local.service_ci_roles : k => jsonencode({
@@ -45,7 +45,7 @@ locals {
   service_registry_push_arn    = "${local.iam_arn_prefix}:role/${local.service_registry_push_prefix}*"
   service_registry_alias_name  = "alias/${local.service_registry_prefix}-ecr"
   service_registry_alias_arn   = "arn:${data.aws_partition.current.partition}:kms:${local.regional_arn_suffix}:${local.service_registry_alias_name}"
-  # 共有鍵の作成時に付ける所有の tag（deployment-identity/ADR-0003 決定4、repository-wide/ADR-0605 決定8）。権限の条件と契約に同じ対を使う。
+  # 共有鍵の作成時に付ける所有の tag（deployment-identity/ADR-0003 決定4、repository-wide/ADR-0028 決定8）。権限の条件と契約に同じ対を使う。
   service_registry_owner_tag = { key = "${local.project}:registry-owner", value = local.service_provisioned ? var.service.registry_project : "" }
   service_registry_key_arn   = "arn:${data.aws_partition.current.partition}:kms:${local.regional_arn_suffix}:key/*"
   service_registry_key_spec = {
@@ -70,7 +70,7 @@ locals {
     { Sid = "ReadServiceRepositories", Effect = "Allow", Action = ["ecr:DescribeRepositories", "ecr:GetLifecyclePolicy", "ecr:GetRepositoryPolicy", "ecr:ListTagsForResource"], Resource = local.service_registry_repo_arn, Condition = { StringEquals = local.service_registry_owned_repo } },
     # iam:GetRole は iam:PermissionsBoundary を受けるので、別の boundary を持つ role を除く。IfExists は、作成の直後でまだ見えない
     # role と消えた role への要求を NoSuchEntity に届かせる（Provider は NoSuchEntity だけを待つ）。残る読み取りは tag の条件しか
-    # 受けず、push の role は tag を持てないので、接頭辞だけで限る（deployment-identity/ADR-0201 決定13 の SP1）。
+    # 受けず、push の role は tag を持てないので、接頭辞だけで限る（deployment-identity/ADR-0005 決定13 の SP1）。
     { Sid = "GetServicePushRoles", Effect = "Allow", Action = "iam:GetRole", Resource = local.service_registry_push_arn, Condition = { StringEqualsIfExists = { "iam:PermissionsBoundary" = lookup(local.boundary_policy_arns, "image-registry", "") } } },
     { Sid = "ReadServicePushRoles", Effect = "Allow", Action = ["iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies"], Resource = local.service_registry_push_arn },
   ]
@@ -167,7 +167,7 @@ locals {
     ]
   } : k => v if local.service_provisioned }
 
-  # boundary の上限を保ったまま文書サイズを抑える（deployment-identity/ADR-0003 決定5、ADR-0201 決定21）。
+  # boundary の上限を保ったまま文書サイズを抑える（deployment-identity/ADR-0003 決定5、ADR-0005 決定21）。
   service_boundary_groups = { for r, sts in local.service_ci_statements : r => {
     for st in sts : jsonencode({ Effect = st.Effect, Resource = st.Resource, Condition = lookup(st, "Condition", null) }) => { sid = st.Sid, actions = flatten([st.Action]) }...
   } }
@@ -261,7 +261,7 @@ resource "aws_iam_policy" "service_boundary" {
     Statement = concat(local.service_boundary_allow[each.key], lookup(local.service_boundary_crypto, each.key, []), each.key == "resource" ? local.service_boundary_ecr_key : [], local.service_boundary_deny)
   })
 
-  # 入力の長さで伸びるので、IAM の上限（6,144 文字）を超える文書を plan で止める（deployment-identity/ADR-0201 決定21）。
+  # 入力の長さで伸びるので、IAM の上限（6,144 文字）を超える文書を plan で止める（deployment-identity/ADR-0005 決定21）。
   lifecycle {
     precondition {
       condition = length(jsonencode({
@@ -295,9 +295,9 @@ resource "aws_iam_role_policy" "service" {
   policy = jsonencode({ Version = "2012-10-17", Statement = local.service_ci_statements[each.key] })
 }
 
-# 払い出しの契約は同じアカウントに置き、RAM で共有しない（repository-wide/ADR-0605 決定8）。
+# 払い出しの契約は同じアカウントに置き、RAM で共有しない（repository-wide/ADR-0028 決定8）。
 resource "aws_ssm_parameter" "service_contract" {
-  #checkov:skip=CKV2_AWS_34:値は ARN と名前と版で秘密ではない。サービス基盤のリポジトリの CI が読むので、SecureString にすると鍵の復号の付与が要る（repository-wide/ADR-0605 決定8）。撤回: 秘密の値を載せるとき
+  #checkov:skip=CKV2_AWS_34:値は ARN と名前と版で秘密ではない。サービス基盤のリポジトリの CI が読むので、SecureString にすると鍵の復号の付与が要る（repository-wide/ADR-0028 決定8）。撤回: 秘密の値を載せるとき
   count = local.service_provisioned ? 1 : 0
 
   name = "/${local.project}/deployment-identity/service-contract"

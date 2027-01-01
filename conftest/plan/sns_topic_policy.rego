@@ -1,6 +1,6 @@
 # SNS の Topic Policy が、同じアカウントの AWS のサービスの publish だけを許し、TLS でない publish を拒むこと
-# （ADR-0301 決定1・18、modules/sns）。Security の道具は aws_sns_topic_policy の文書の Principal と条件を見ないので、
-# Policy が持つ（ADR-0402 決定4）。宣言に依らず、入力のすべての Topic と Topic Policy に掛かる。
+# （ADR-0015 決定1・18、modules/sns）。Security の道具は aws_sns_topic_policy の文書の Principal と条件を見ないので、
+# Policy が持つ（ADR-0018 決定4）。宣言に依らず、入力のすべての Topic と Topic Policy に掛かる。
 package plan.sns_topic_policy
 
 import data.plan.lib

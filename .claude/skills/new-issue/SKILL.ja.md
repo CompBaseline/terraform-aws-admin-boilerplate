@@ -81,8 +81,8 @@ issue の事実の主張が誤るのは、たいてい1つの理由による: �
 **パスを推測しない。**
 
 AWS の構成を扱う問いでは、このリポジトリの外にある事実（推奨値、制約、Security Hub のコントロール）を
-[ADR-0206](../../../docs/adr/0206-official-implementations-as-reference.md) 決定3 の情報源から確かめ、
-前提の各行に出典を添える。どの情報源が優先するかは [ADR-0207](../../../docs/adr/0207-default-value-policy.md) 決定3 が持つ。
+[ADR-0010](../../../docs/adr/0010-official-implementations-as-reference.md) 決定3 の情報源から確かめ、
+前提の各行に出典を添える。どの情報源が優先するかは [ADR-0011](../../../docs/adr/0011-default-value-policy.md) 決定3 が持つ。
 
 ## 手順 3 —— 5つの阻害
 
@@ -178,7 +178,7 @@ gh pr checks <n>             # 主張が CI についてなら、実際の報告
 | 修正がそのまま行えるほど小さい | いま行うことを申し出る |
 | 手順 2 が前提を反証した | それを報告する。何も起票しない |
 | 作業ではなく決定である | ADR を提案する（`docs/adr/`。**ADR の変更は停止点である**（ADR-0001 決定2・3。変更の形は決定2 が持つ）） |
-| ユースケースの責務境界の話だった | `usecases/<use-case>/README.md` の supported / unsupported へ（ADR-0102 決定7） |
+| ユースケースの責務境界の話だった | `usecases/<use-case>/README.md` の supported / unsupported へ（ADR-0003 決定7） |
 | **Terraform 本体が無いと対象0件になる** | それを issue の本文に書く —— 何が要るか、入ったときに**どう変容するか** |
 
 新しいと結論する前に検索する。
@@ -200,7 +200,7 @@ gh issue create --title "<title>" --label <label> --body-file <file>
 ```
 
 **`gh issue create --body-file` は `.github/ISSUE_TEMPLATE/` の issue form を通らない。**
-上の節構成がそのまま本文になる。`type:usecase` / `type:scenario` / `type:decision` の節は、その種別の form（`.github/ISSUE_TEMPLATE/<種別>.yml`）が正本である。**title と body は日本語**（ADR-0701 決定9）。
+上の節構成がそのまま本文になる。`type:usecase` / `type:scenario` / `type:decision` の節は、その種別の form（`.github/ISSUE_TEMPLATE/<種別>.yml`）が正本である。**title と body は日本語**（ADR-0030 決定9）。
 
 URL を報告し、どの前提を実行時に確かめ、どれを静的にだけ確かめたかを述べる。
 

@@ -1,4 +1,4 @@
-# break-glass の形（ADR-0301 決定19・20、organization-baseline/ADR-0201。conftest/plan/README.md の
+# break-glass の形（ADR-0015 決定19・20、organization-baseline/ADR-0004。conftest/plan/README.md の
 # plan.organization_baseline_break_glass）。
 package plan.organization_baseline_break_glass
 
@@ -108,7 +108,7 @@ allowed_group_statement(s) if {
 	s.Condition == {"Bool": {"aws:MultiFactorAuthPresent": "true"}}
 }
 
-# aws login の同じ端末の流れ（localhost）だけを、break-glass の user のアカウントの client に限って許す（ADR-0301 決定19）。
+# aws login の同じ端末の流れ（localhost）だけを、break-glass の user のアカウントの client に限って許す（ADR-0015 決定19）。
 # partition は role_pattern と administrator_access と同じく aws に限る。region は形だけを見る（provider の region との一致は terraform test が見る）。
 login_client(s) if {
 	resources := lib.as_array(s.Resource)
@@ -214,7 +214,7 @@ deny contains msg if {
 	msg := "[PLAN-BG-04] break-glass の role の attachment が付ける policy が AdministratorAccess ではありません"
 }
 
-# メンバーの break-glass の role（organization-baseline/ADR-0202）。
+# メンバーの break-glass の role（organization-baseline/ADR-0005）。
 stack_set := after(object.get(bg, "stack_set", ""))
 
 template := body(object.get(bg, "stack_set", ""), "template_body")

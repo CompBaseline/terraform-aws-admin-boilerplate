@@ -71,8 +71,8 @@ variables {
   service_cost_tag_active = false
 }
 
-# log-archive だけが audit-evidence の policy と boundary を持つ（deployment-identity/ADR-0201 決定13-17、
-# audit-evidence/ADR-0106 決定4・8）。
+# log-archive だけが audit-evidence の policy と boundary を持つ（deployment-identity/ADR-0005 決定13-17、
+# audit-evidence/ADR-0007 決定4・8）。
 run "audit_evidence_in_log_archive" {
   command = apply
   # 前の run の state を引き継ぐと、作成済みの policy に override が効かない。
@@ -427,7 +427,7 @@ run "audit_evidence_in_log_archive" {
     error_message = "log-archive に、image-registry の policy か boundary か付与が在るか、apply-identity が付けてよい policy に image-registry の policy が載っています（dev・stg・prd にだけ置く）。"
   }
 
-  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0201 決定13）。
+  # workload の鍵の alias 操作は、alias 側を env の usecase の公開名の完全な ARN に、鍵側を4条件に限る（deployment-identity/ADR-0005 決定13）。
   assert {
     condition = jsonencode([for s in jsondecode(aws_iam_policy.workload.policy).Statement : s if contains(["ManageWorkloadKeyAliases", "ManageWorkloadKeyAliasTargets"], s.Sid)]) == jsonencode([
       { Sid = "ManageWorkloadKeyAliases", Effect = "Allow", Action = ["kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias"], Resource = ["arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-log-archive-ops-notification", "arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-log-archive-audit", "arn:aws:kms:ap-northeast-1:123456789012:alias/tabp-log-archive-audit-access-log"] },
@@ -442,7 +442,7 @@ run "audit_evidence_in_log_archive" {
   }
 }
 
-# dev・stg・prd だけが image-registry の policy と boundary を持つ（deployment-identity/ADR-0201 決定13・15・17・18）。
+# dev・stg・prd だけが image-registry の policy と boundary を持つ（deployment-identity/ADR-0005 決定13・15・17・18）。
 # 送信元がConfig だけの入力でも、Config 用と GuardDuty 用の boundary は作り、3文は送信元のある組にだけ置く（決定15）。
 run "audit_evidence_config_sources_only" {
   command = apply
@@ -578,7 +578,7 @@ run "audit_evidence_without_sources" {
   }
 }
 
-# GuardDuty の finding の所属アカウントを外す途中（deployment-identity/ADR-0201 決定15、docs/setup/audit-evidence.md の 6）。
+# GuardDuty の finding の所属アカウントを外す途中（deployment-identity/ADR-0005 決定15、docs/setup/audit-evidence.md の 6）。
 # workload root が先に外した ID（888888888888）を identity root が保持する間は、上限の16件の集合のまま boundary にその ARN が残る。
 run "audit_evidence_guardduty_retiring_at_cap" {
   command = apply

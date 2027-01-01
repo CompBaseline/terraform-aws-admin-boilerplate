@@ -26,8 +26,8 @@
     書き先が無いので、所見は「報告だけ」にする。README が在れば、それを層の README として読む
   - `scripts` は `scripts/README.md` のほかに入れ子の README を持ちうる。入れ子の README の下のファイルは、その README の宣言として読む
 - `usecases/<名前>` の `README.md` は、責務境界・supported / unsupported・公開契約（Contract の表を含む）を
-  持つ文書として読む（[ADR-0102](../../../../docs/adr/0102-use-case-centric-scope.md) 決定2、
-  [ADR-0701](../../../../docs/adr/0701-documentation-ownership-and-language.md) 決定2）。
+  持つ文書として読む（[ADR-0003](../../../../docs/adr/0003-use-case-centric-scope.md) 決定2、
+  [ADR-0030](../../../../docs/adr/0030-documentation-ownership-and-language.md) 決定2）。
 - その層の `docs/adr/`（在れば）と、層が触れる領域を持つ root の ADR（`docs/adr/README.md` から引く）。
 - `AGENTS.md` の *現在の配線状態*。どの usecase・env・module が配線済みかを述べる宣言である。
 - `.claude/skills/back-prop/SKILL.md` の *書き込みの範囲*。各所見の「書き込みの可否」はそこで決める。
@@ -81,7 +81,7 @@
 
 **3か所は候補を拾う数であって、規則の根拠ではない。** 繰り返していることは、それが守るべき規則であることを示さない。
 B の所見には、その形を持つべき正本（どの README の節か、どの ADR の決定か）と、それを落とす検査の有無を添える
-（[ADR-0701](../../../../docs/adr/0701-documentation-ownership-and-language.md) 決定1・2・12）。検査が無いなら、README に
+（[ADR-0030](../../../../docs/adr/0030-documentation-ownership-and-language.md) 決定1・2・12）。検査が無いなら、README に
 書き足すことは検査手段の無い主張を足すことになりうるので、その旨を「理由」に書く。
 
 **ADR やゲートが既に持っている形は B ではない。** その形を決めた ADR の決定か、それを落とす検査（`make help` に

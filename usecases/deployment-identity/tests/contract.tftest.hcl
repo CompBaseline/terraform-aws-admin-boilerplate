@@ -1,4 +1,4 @@
-# 公開 output の名前と、それが返す値の配線を固定する（ADR-0202 決定4）。
+# 公開 output の名前と、それが返す値の配線を固定する（ADR-0006 決定4）。
 mock_provider "aws" {
   # attachment の policy_arn は ARN の形を検証するので、mock の policy の ARN を ARN の形にする。
   mock_resource "aws_iam_policy" {
@@ -60,7 +60,7 @@ run "outputs" {
     error_message = "5つの role の ARN が互いに異なっていません。"
   }
 
-  # log-archive の ops-ledger は、この出力から書き手と読み手の role ARN を受ける（deployment-identity/ADR-0201 決定24）。
+  # log-archive の ops-ledger は、この出力から書き手と読み手の role ARN を受ける（deployment-identity/ADR-0005 決定24）。
   assert {
     condition = output.ops_role_arns == {
       plan   = "arn:aws:iam::123456789012:role/tabp-admin-ci-ops-plan"
@@ -338,7 +338,7 @@ run "wiring" {
   }
 }
 
-# env は内部の module の Object Lock の既定の保持の書き込みの有無へ渡る（deployment-identity/ADR-0201 決定13）。
+# env は内部の module の Object Lock の既定の保持の書き込みの有無へ渡る（deployment-identity/ADR-0005 決定13）。
 run "object_lock_wiring" {
   command = apply
 
@@ -380,7 +380,7 @@ run "log_archive_wiring" {
   }
 }
 
-# env が security のときだけ、security-tooling の boundary が permissions_boundary_arns に加わる（deployment-identity/ADR-0201 決定15）。
+# env が security のときだけ、security-tooling の boundary が permissions_boundary_arns に加わる（deployment-identity/ADR-0005 決定15）。
 run "management_account_id_wiring" {
   command = apply
 
@@ -441,7 +441,7 @@ run "security_tooling_boundary_wiring" {
     error_message = "env が security の permissions_boundary_arns が、ops-notification と security-tooling の boundary の ARN を返していません。"
   }
 
-  # 公開入力 organization_id は、security-tooling の boundary の、組織の trail の log stream の接頭辞に届く（deployment-identity/ADR-0201 決定15）。
+  # 公開入力 organization_id は、security-tooling の boundary の、組織の trail の log stream の接頭辞に届く（deployment-identity/ADR-0005 決定15）。
   assert {
     condition = one([for s in jsondecode(module.github_oidc.boundary_policies["security-tooling"]).Statement : s.Resource if try(s.Sid, "") == "WriteTrailLogs"]) == [
       "arn:aws:logs:ap-northeast-1:111111111111:log-group:tabp-security-sec-cloudtrail-logs:log-stream:111111111111_CloudTrail_*",
@@ -451,7 +451,7 @@ run "security_tooling_boundary_wiring" {
   }
 }
 
-# env が log-archive のときだけ、audit-evidence の boundary が permissions_boundary_arns に加わる（deployment-identity/ADR-0201 決定15）。
+# env が log-archive のときだけ、audit-evidence の boundary が permissions_boundary_arns に加わる（deployment-identity/ADR-0005 決定15）。
 run "audit_evidence_boundary_wiring" {
   command = apply
 
@@ -476,11 +476,11 @@ run "audit_evidence_boundary_wiring" {
 
   assert {
     condition     = output.permissions_boundary_arns == module.github_oidc.permissions_boundary_arns && output.permissions_boundary_arns == { for k in ["audit-evidence-config", "audit-evidence-guardduty", "ops-notification"] : k => "arn:aws:iam::111111111111:policy/tabp-log-archive-ci-boundary-${k}" }
-    error_message = "env が log-archive の permissions_boundary_arns が、ops-notification と、audit-evidence の Config 用・GuardDuty 用の boundary の ARN を、その key で返していません（旧い audit-evidence の key を返さない）（deployment-identity/ADR-0201 決定15）。"
+    error_message = "env が log-archive の permissions_boundary_arns が、ops-notification と、audit-evidence の Config 用・GuardDuty 用の boundary の ARN を、その key で返していません（旧い audit-evidence の key を返さない）（deployment-identity/ADR-0005 決定15）。"
   }
 }
 
-# 各集合は独立に16件まで受け付け、両方が上限でも同じ boundary の ARN を返す（deployment-identity/ADR-0201 決定15・21）。
+# 各集合は独立に16件まで受け付け、両方が上限でも同じ boundary の ARN を返す（deployment-identity/ADR-0005 決定15・21）。
 run "audit_evidence_boundary_wiring_at_cap" {
   command = apply
 
@@ -611,7 +611,7 @@ run "image_registry_boundary_in_prd" {
   }
 }
 
-# 公開入力の previous_repository が内部 module へ届き、各 role の sub が新旧2つの名前になる（deployment-identity/ADR-0101 決定8）。
+# 公開入力の previous_repository が内部 module へ届き、各 role の sub が新旧2つの名前になる（deployment-identity/ADR-0004 決定8）。
 run "previous_repository_reaches_trust" {
   command = apply
 

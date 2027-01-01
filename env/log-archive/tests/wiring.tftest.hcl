@@ -97,7 +97,7 @@ run "audit_evidence_writers" {
 }
 
 # GuardDuty の finding のアカウントは、共有のアカウントの ID の一覧の値と管理アカウントから、この root の guardduty_retired_envs の
-# env を除いたもの（security-tooling/ADR-0402 決定5）。ID が重ならない一覧で、どの値も落とさず、外す env の値だけを除くことを見る。
+# env を除いたもの（security-tooling/ADR-0011 決定5）。ID が重ならない一覧で、どの値も落とさず、外す env の値だけを除くことを見る。
 run "guardduty_finding_accounts_are_shared_accounts_without_retired" {
   command = plan
 
