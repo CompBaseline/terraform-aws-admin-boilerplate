@@ -1,0 +1,6 @@
+監査の段 ledger（運用の台帳）の前に確かめること:
+  1. prd の段5 の変更を昇格し、apply が成功している。その後の plan が変更なしである
+  2. 6つの env のそれぞれのアカウントに、ops-migrate の3つの role（名前の終わりが -ci-ops-plan・-ci-ops-apply・-ci-ops-verify）が在る（docs/setup/ops-ledger.md の 3.1）
+どちらも、CI は見ません。role が1つでも無ければ、台帳の Key Policy と Bucket Policy を書けず、apply が途中で落ちます
+この変更は {vault} へ昇格します。apply が途中で落ちたら、この段のまま直して当て直し、成功するまで次の段 ledger-key へ進まないでください
+⚠️ この手順で実際の組織を立ち上げた人はいません。確かめていないことは docs/setup/account.md の 2 に在ります。完了条件を満たさなければ、次の段へ進まないでください

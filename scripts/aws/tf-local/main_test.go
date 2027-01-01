@@ -781,6 +781,7 @@ func Test_exitCode(t *testing.T) {
 		"取り込みの書き漏れ":                bootstrapclose.ErrImports,
 		"取り込みの前の作成と削除":             bootstrapclose.ErrFirstImport,
 		"メンバーの構成物の削除":              bootstrapclose.ErrMemberDelete,
+		"強い role を拒む SCP が無い":      bootstrapclose.ErrDenied,
 		"既定の VPC が残る":              errCloseVPCFound,
 		"apply の失敗":                errApplyFailed,
 		"apply の打ち切り":              errApplyTimeout,

@@ -49,7 +49,7 @@ func Test_diffPatterns(t *testing.T) {
 	t.Run("足りないものを宣言の順に、余分なものを名前の昇順に足す", func(t *testing.T) {
 		t.Parallel()
 		var ed envDiff
-		diffPatterns(&ed, []string{"z", "main", "a"}, map[string]int64{"main": 1, "y": 3, "b": 2})
+		diffPatterns(&ed, desiredEnv{Patterns: []string{"z", "main", "a"}}, map[string]int64{"main": 1, "y": 3, "b": 2})
 		assert.Equal(t, []string{"z", "a"}, ed.AddPatterns)
 		assert.Equal(t, []int64{2, 3}, ed.RemovePatterns)
 		assert.Equal(t, []string{"パターン z がありません", "パターン a がありません", "宣言に無いパターン b があります", "宣言に無いパターン y があります"}, ed.Findings)
@@ -58,7 +58,7 @@ func Test_diffPatterns(t *testing.T) {
 	t.Run("過不足が無ければ何も足さない", func(t *testing.T) {
 		t.Parallel()
 		var ed envDiff
-		diffPatterns(&ed, []string{"main"}, map[string]int64{"main": 1})
+		diffPatterns(&ed, desiredEnv{Patterns: []string{"main"}}, map[string]int64{"main": 1})
 		assert.Equal(t, envDiff{}, ed)
 	})
 }

@@ -1,0 +1,34 @@
+
+# 立ち上げの中のメンバーアカウントの provider（organization-baseline/ADR-0203、deployment-identity/ADR-0201 決定22）。
+# 引き受けてよい主体は、管理アカウントの IAM の Allow とメンバーの role の信頼条件が限る。
+data "aws_iam_session_context" "current" {
+  arn = data.aws_caller_identity.current.arn
+}
+
+locals {
+  # 引き受ける role と session の名前の末尾を1つの判定から決める。末尾は、CloudTrail でメンバーでの操作の出どころを見分ける。
+  bootstrap_session_kind = data.aws_iam_session_context.current.issuer_arn == module.deployment_identity.apply_identity_role_arn ? "apply" : "plan"
+  bootstrap_role = (
+    local.bootstrap_session_kind == "apply"
+    ? "role/OrganizationAccountAccessRole"
+    : "role${module.organization_baseline.bootstrap_read_role.path}${module.organization_baseline.bootstrap_read_role.name}"
+  )
+  bootstrap_role_arns = {
+    for env, id in module.organization_baseline.bootstrapping_account_ids :
+    env => "arn:${data.aws_partition.current.partition}:iam::${id}:${local.bootstrap_role}"
+  }
+  bootstrap_session_names = {
+    for env in keys(module.organization_baseline.bootstrapping_account_ids) :
+    env => "{p}-${env}-bootstrap-${local.bootstrap_session_kind}"
+  }
+}
+
+provider "aws" {
+  alias  = "{e}"
+  region = {r}
+
+  assume_role {
+    role_arn     = local.bootstrap_role_arns["{e}"]
+    session_name = local.bootstrap_session_names["{e}"]
+  }
+}

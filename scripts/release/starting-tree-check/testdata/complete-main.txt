@@ -1,0 +1,28 @@
+module "state_backend" {
+  source            = "x"
+  env               = "dev"
+  provision_service = true
+  service           = { a = 1 }
+}
+
+module "deployment_identity" {
+  ops_ledger_key_lookup = local.ops_ledger_key_lookup
+  source            = "x"
+  env               = "dev"
+  provision_service = true
+  github = {
+    owner = "old"
+  }
+  service               = { a = 1 }
+  service_state_key_arn = "k"
+}
+
+locals {
+  env = "dev"
+  ops_ledger_key_lookup = true
+}
+
+locals {
+  service_state_keys = ["s"]
+  break_glass_arn    = "arn"
+}

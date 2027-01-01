@@ -6,8 +6,7 @@
 //
 // 対象は、scripts/ の下の `*_test.go` のうち、いまの GOOS・GOARCH と build tag でビルドされるものを AST で読んで集め、
 // ファイルごとに `func Fuzz` で始まる行の数と突き合わせる（ADR-0702 決定15）。対象が0件なら成功で終えない（決定13）。
-// 読めない・解釈できないテストのファイルはエラーにする（決定14）。-max-total を渡すと、対象の数と時間の積がそれを超える
-// 実行を始めない（job の上限の前に、失敗の入力を上げる時間を残す）。
+// -max-total は、job の時間上限までに失敗の入力を上げる時間を残すために使う。
 //
 // 終了コードは、すべての対象が通れば 0、見つかった失敗があれば 1、対象が無い・数が合わない・読めない入力と使い方の誤りは 2。
 package main
@@ -84,20 +83,22 @@ func run(ctx context.Context, args []string, scripts string, tags []string, runG
 	if err != nil {
 		return 2, err
 	}
-	// 積は大きな時間であふれるので、割り算で比べる（整数の切り捨てでも、積が上限を超えることと同じになる）。
-	if *maxTotal > 0 && args[0] == "run" && *fuzztime > *maxTotal/time.Duration(len(targets)) {
-		return 2, xerrors.Wrapf(errBudget, "%d 個 × %s > %s", len(targets), *fuzztime, *maxTotal)
-	}
 	if args[0] == "list" {
 		for _, t := range targets {
 			fmt.Fprintf(out, "%s %s\n", t.Pkg, t.Name)
 		}
 		return 0, nil
 	}
+	explicit := false
+	fl.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "fuzztime" })
+	duration, err := fuzzBudget(len(targets), *fuzztime, *maxTotal, explicit)
+	if err != nil {
+		return 2, err
+	}
 	var failed []string
 	for _, t := range targets {
-		fmt.Fprintf(out, "▶ %s %s（%s）\n", t.Pkg, t.Name, *fuzztime)
-		a := []string{"test", "-run", "^$", "-fuzz", "^" + t.Name + "$", "-fuzztime", fuzztime.String(), t.Pkg}
+		fmt.Fprintf(out, "▶ %s %s（%s）\n", t.Pkg, t.Name, duration)
+		a := []string{"test", "-run", "^$", "-fuzz", "^" + t.Name + "$", "-fuzztime", duration.String(), t.Pkg}
 		if err := runGo(ctx, scripts, a); err != nil {
 			failed = append(failed, fmt.Sprintf("%s %s: %v", t.Pkg, t.Name, err))
 		}
@@ -105,8 +106,26 @@ func run(ctx context.Context, args []string, scripts string, tags []string, runG
 	if len(failed) > 0 {
 		return 1, xerrors.Wrapf(errFailed, "%d 件（%s）。失敗の入力を見つけた対象は、その package の testdata/fuzz/ に入力を書く", len(failed), strings.Join(failed, "、"))
 	}
-	fmt.Fprintf(out, "✅ go-fuzz: fuzz の対象 %d 個を、それぞれ %s 走らせ、失敗の入力はありませんでした\n", len(targets), *fuzztime)
+	fmt.Fprintf(out, "✅ go-fuzz: fuzz の対象 %d 個を、それぞれ %s 走らせ、失敗の入力はありませんでした\n", len(targets), duration)
 	return 0, nil
+}
+
+// minShare は、総枠を割った1つあたりの時間の下限。下回るまで対象が増えたら、総枠を増やすか対象を減らす。
+const minShare = 30 * time.Second
+
+// fuzzBudget は、対象1つあたりの時間を返す。explicit（-fuzztime を渡した）なら、総枠を超える時間を縮めずに落とす。
+func fuzzBudget(targets int, duration, total time.Duration, explicit bool) (time.Duration, error) {
+	if total == 0 || duration <= total/time.Duration(targets) {
+		return duration, nil
+	}
+	if explicit {
+		return 0, xerrors.Wrapf(errBudget, "%d 個 × %s > %s", targets, duration, total)
+	}
+	share := (total / time.Duration(targets)).Truncate(time.Second)
+	if share < minShare {
+		return 0, xerrors.Wrapf(errBudget, "%s を %d 個に割ると1つあたり %s で、下限の %s を下回ります", total, targets, share, minShare)
+	}
+	return share, nil
 }
 
 // discover は、scripts の下の `*_test.go` から fuzz の対象を、package と名前の順に返します。testdata と、名前が `.` か

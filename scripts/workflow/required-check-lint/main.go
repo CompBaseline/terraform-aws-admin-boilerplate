@@ -115,7 +115,7 @@ func run(args []string, files func() ([]string, error), out io.Writer) error {
 		return xerrors.Wrapf(err, "%s", *checksPath)
 	}
 	if len(treeChecks(decl)) == 0 {
-		return xerrors.Wrapf(checksdecl.ErrNoChecks, "%s: scope が tree で required の検査がありません（線の検証が何も見ません）", *checksPath)
+		return xerrors.Wrapf(checksdecl.ErrNoChecks, "%s: scope が tree で required の検査がありません（木だけで決まる必須の検査が0件です）", *checksPath)
 	}
 
 	branches, err := branchdecl.Read(*branchesPath)

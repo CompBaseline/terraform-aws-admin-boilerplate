@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/auditstage"
+	"scripts/lib/pendingenvs"
 	"scripts/lib/xerrors"
 )
 
@@ -108,6 +110,7 @@ var (
 	auditRootTF          = auditModuleTF(`project = "tabp"`, `retention_days = 365`)
 	auditPolicyAt        = path.Join(testUsecase, "../../usecases/audit-evidence", auditPolicyFile)
 	auditLandingPolicyAt = path.Join(testUsecase, "../../usecases/audit-evidence", auditLandingPolicyFile)
+	auditStageDeclAt     = path.Join(testUsecase, repoFromAuditRoot, pendingenvs.DeclFile)
 )
 
 func auditFiles(root, policy string) map[string]string {
@@ -115,7 +118,7 @@ func auditFiles(root, policy string) map[string]string {
 }
 
 func auditFilesWith(root, policy, landing string) map[string]string {
-	return map[string]string{path.Join(testUsecase, auditRootFile): root, auditPolicyAt: policy, auditLandingPolicyAt: landing}
+	return map[string]string{path.Join(testUsecase, auditRootFile): root, auditPolicyAt: policy, auditLandingPolicyAt: landing, auditStageDeclAt: `{"root_decl": {"management_env": "admin"}}`}
 }
 
 func auditOptions(root string) options {
@@ -1639,6 +1642,8 @@ func Test_checkAuditVault(t *testing.T) {
 		assert.Contains(t, out, "❌ alarm の状態が ALARM（書き手の配信の前）")
 		assert.Contains(t, out, "✅ delivery の送り先が")
 	})
+
+	runCheckAuditVaultStageCases(t)
 }
 
 func Test_checkAuditObjectLock(t *testing.T) {
@@ -1915,6 +1920,48 @@ func Test_auditPublicSid(t *testing.T) {
 
 			assert.Equal(t, c[1], auditPublicSid(c[0]))
 		})
+	}
+}
+
+func Test_soleAuditAlarm(t *testing.T) {
+	t.Parallel()
+
+	run := func(t *testing.T, resp awsResult) (metricAlarm, bool, error, error) {
+		t.Helper()
+
+		r := newReport(&bytes.Buffer{}, "T")
+		a, found, err := soleAuditAlarm(testClient(newFakeAWS(t, map[string]awsResult{describeAlarms: resp})), r, auditTestNames())
+
+		return a, found, err, r.result()
+	}
+
+	t.Run("ただ1つなら、その alarm を返す", func(t *testing.T) {
+		t.Parallel()
+
+		a, found, err, res := run(t, alarmOf(t, "OK", true, auditTopicARN))
+		require.NoError(t, err)
+		require.NoError(t, res)
+		assert.True(t, found)
+		assert.Equal(t, "OK", a.State)
+	})
+
+	t.Run("無ければ NG にして、found を false で返す", func(t *testing.T) {
+		t.Parallel()
+
+		_, found, err, res := run(t, ok(`{"MetricAlarms":[]}`))
+		require.NoError(t, err)
+		require.ErrorIs(t, res, errNG)
+		assert.False(t, found)
+	})
+}
+
+func Test_writerTitle(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "Config の確認（log-archive・admin）", writerTitle(auditstage.Config))
+
+	for _, stage := range []auditstage.Stage{auditstage.Trail, auditstage.Reader, auditstage.Complete} {
+		assert.Equal(t, "log-archive の証跡の保管庫（書き手の後の確認）", writerTitle(stage))
 	}
 }
 
@@ -4135,6 +4182,7 @@ func Test_checkAuditWriter(t *testing.T) {
 	})
 
 	runCheckAuditWriterFinalOutputCases(t)
+	runCheckAuditWriterStageCases(t)
 }
 
 // runCheckAuditWriterFinalOutputCases は、最終の出力（12桁を伏せた後）に、アカウントの ID・ARN・Bucket の名前・key・組織の ID・

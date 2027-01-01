@@ -23,8 +23,10 @@ const File = ".github/settings/release-checks.json"
 // ErrShape は、宣言の形が違うこと。
 var ErrShape = xerrors.New("Release の検査の宣言の形が違います")
 
-// Usecase は、対象の usecase 1つの宣言。Packages は、その usecase の plan に掛かる Policy の package。
+// Usecase は、対象の usecase 1つの宣言。Envs は、すべての env が在る木で、その usecase を呼ぶ env。Packages は、その usecase の
+// plan に掛かる Policy の package。
 type Usecase struct {
+	Envs     []string `json:"envs"`
 	Packages []string `json:"packages"`
 }
 
@@ -118,20 +120,24 @@ func (d Decl) check() error {
 	return d.checkPackageOverlaps()
 }
 
-// checkUsecases は、対象の usecase のどれもが空でない名前と、空でなく重ならない packages を持つかを返す。
+// checkUsecases は、対象の usecase のどれもが空でない名前と、それぞれ空でなく重ならない envs と packages を持つかを返す。
 func (d Decl) checkUsecases() error {
 	for _, name := range d.TargetNames() {
 		if strings.TrimSpace(name) == "" {
 			return xerrors.Wrap(ErrShape, "usecases に空の名前があります")
 		}
 
-		pkgs := d.Usecases[name].Packages
-		if len(pkgs) == 0 {
-			return xerrors.Wrapf(ErrShape, "usecases.%s.packages が空です", name)
-		}
+		for _, list := range []struct {
+			key   string
+			names []string
+		}{{"envs", d.Usecases[name].Envs}, {"packages", d.Usecases[name].Packages}} {
+			if len(list.names) == 0 {
+				return xerrors.Wrapf(ErrShape, "usecases.%s.%s が空です", name, list.key)
+			}
 
-		if err := uniqueNames("usecases."+name+".packages", pkgs); err != nil {
-			return err
+			if err := uniqueNames("usecases."+name+"."+list.key, list.names); err != nil {
+				return err
+			}
 		}
 	}
 

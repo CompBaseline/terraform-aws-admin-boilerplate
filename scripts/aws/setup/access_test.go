@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/orgdecl"
 )
 
 const (
@@ -702,7 +704,7 @@ func Test_checkMemberAccounts(t *testing.T) {
 		t.Parallel()
 
 		org := testOrg(t)
-		org.members = []memberAccount{{env: "stg", ouPath: []string{"Workloads", "NonProd"}}}
+		org.members = []orgdecl.Member{{Env: "stg", OUPath: []string{"Workloads", "NonProd"}}}
 		f := memberAccountsWorld(t, "", `{"Accounts":[{"Id":"444444444444","Name":"tabp-stg","State":"ACTIVE"}]}`)
 		f.responses[accountIDsParam] = accountIDsOf(t, `{"stg":"444444444444"}`)
 		f.responses["organizations list-accounts-for-parent --parent-id ou-np"] = ok(`{"Accounts":[{"Id":"444444444444","Name":"tabp-stg","State":"ACTIVE"}]}`)
@@ -873,7 +875,7 @@ func Test_checkMemberAccounts(t *testing.T) {
 		t.Parallel()
 
 		org := testOrg(t)
-		org.members = []memberAccount{{env: "prd", ouPath: []string{"Extra"}}}
+		org.members = []orgdecl.Member{{Env: "prd", OUPath: []string{"Extra"}}}
 		_, err := check(t, memberAccountsWorld(t, "", allAccountsJSON), testOptions(), org)
 		require.ErrorIs(t, err, errOUNotFound)
 	})
@@ -1146,7 +1148,7 @@ func Test_checkSharedMemberID(t *testing.T) {
 func Test_extraEnvs(t *testing.T) {
 	t.Parallel()
 
-	members := []memberAccount{{env: "security"}, {env: "log-archive"}}
+	members := []orgdecl.Member{{Env: "security"}, {Env: "log-archive"}}
 
 	t.Run("対応表に無い env を昇順で返す", func(t *testing.T) {
 		t.Parallel()

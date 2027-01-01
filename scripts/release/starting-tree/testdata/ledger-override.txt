@@ -1,0 +1,5 @@
+# 台帳は別のテストが見る。
+override_module {
+  target = module.ops_ledger
+}
+

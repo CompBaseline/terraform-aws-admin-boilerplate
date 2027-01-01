@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"crypto/sha1" //nolint:gosec // git の object の名前の算出に使う
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -22,9 +21,11 @@ import (
 	"strings"
 	"time"
 
+	"scripts/lib/atomicwrite"
 	"scripts/lib/branchdecl"
 	"scripts/lib/driftrecord"
 	"scripts/lib/ghactions"
+	"scripts/lib/publishedrelease"
 	"scripts/lib/releasecheckdecl"
 	"scripts/lib/releaserecord"
 	"scripts/lib/unitresult"
@@ -36,8 +37,6 @@ const (
 	driftWorkflow  = "terraform-drift.yaml"
 	// recordDir は、記録と、artifact から取り出した結果を置くディレクトリ（版ごと）。
 	recordDir = "tmp/release"
-	// RecordAsset は、Release に添える記録の asset の名前。
-	recordAsset = "release-record.json"
 
 	// artifactLimit・entryLimit・entryCount は、artifact の zip とその中身の上限。単位の結果と drift の記録は小さい。
 	artifactLimit = 16 << 20
@@ -61,7 +60,6 @@ var (
 	errArtifact    = xerrors.New("❌ artifact を読めません")
 	errUnmet       = xerrors.New("❌ 必須の検査の記録が未達です。タグを打たずに止めました")
 	errLocked      = xerrors.New("❌ 同じ版の記録を作る別の実行があります。前の実行が異常終了したなら、ロックのファイルを消してから打ち直してください")
-	errRepo        = xerrors.New("❌ git の origin と gh の対象のリポジトリが違います")
 	errTree        = xerrors.New("❌ 固定した commit の木を取り出せません")
 	errToken       = xerrors.New("❌ gh の token を得られません（gh auth login を実行してください）")
 )
@@ -79,6 +77,13 @@ type recordOut struct {
 
 // tableFile は、記録の表を書くファイルの名前（記録の隣）。
 const tableFile = "table.md"
+
+// 未達の記録と表のファイルの名前。前の実行の達成の記録は、打ったタグの Release を tag-resume で揃えるのに要るので、
+// 未達の記録で上書きしない。
+const (
+	unmetRecordFile = "release-record.unmet.json"
+	unmetTableFile  = "table.unmet.md"
+)
 
 // recorder は、タグの前の記録を作る。外界（git・gh・REST・時計）は差し替えの継ぎ目（scripts/README.md の Test Strategy）。
 type recorder struct {
@@ -101,7 +106,7 @@ type recorder struct {
 }
 
 // record は、基点の先頭の commit を固定し、検査と drift を起動して待ち、結果を宣言と突き合わせる。未達なら記録を
-// 書いたうえで errUnmet を返す。同じ版の実行を1つに限るロックは、呼び手（runTag）が公開まで持つ。
+// 書いたうえで errUnmet を返す。同じ版の実行を1つに限るロックは、呼び手（newTag）が持つ。
 func (c recorder) record(decl branchdecl.Branches, base, next string) (recordOut, error) {
 	if err := c.checkPermission(); err != nil {
 		return recordOut{}, err
@@ -697,8 +702,8 @@ func (c recorder) driftFiles(r ghactions.Run, work string) ([]releaserecord.Drif
 	return out, nil
 }
 
-// write は、記録の JSON と表を dir へ書く。未達なら書いたうえで errUnmet を返す。達成なら、ノート note の後に表を
-// 連ねた Release の本文も書く。
+// write は、記録の JSON と表を dir へ書く。未達なら、達成の記録とは別の名前で書いたうえで errUnmet を返す。達成なら、
+// ノート note の後に表を連ねた Release の本文も書く。
 func (c recorder) write(rec releaserecord.Record, note string) (recordOut, error) {
 	body, err := rec.Marshal()
 	if err != nil {
@@ -707,14 +712,16 @@ func (c recorder) write(rec releaserecord.Record, note string) (recordOut, error
 	if err := os.MkdirAll(c.dir, 0o750); err != nil {
 		return recordOut{}, xerrors.Wrapf(err, createFormat, c.dir)
 	}
-	out := recordOut{SHA: rec.SHA, Record: filepath.Join(c.dir, recordAsset), Body: body}
-	table := rec.Table()
-	tablePath := filepath.Join(c.dir, tableFile)
-	if err := os.WriteFile(out.Record, body, 0o600); err != nil {
-		return recordOut{}, xerrors.Wrapf(err, "%s の書き込み", out.Record)
+	recordName, tableName := publishedrelease.RecordAsset, tableFile
+	if !rec.Met {
+		recordName, tableName = unmetRecordFile, unmetTableFile
 	}
-	if err := os.WriteFile(tablePath, []byte(table), 0o600); err != nil {
-		return recordOut{}, xerrors.Wrapf(err, "%s の書き込み", tablePath)
+	out := recordOut{SHA: rec.SHA, Record: filepath.Join(c.dir, recordName), Body: body}
+	table := rec.Table()
+	tablePath := filepath.Join(c.dir, tableName)
+	// 途中で失敗しても、前の実行の達成の記録を欠けた形で残さない。
+	if err := atomicwrite.Apply(map[string]string{out.Record: string(body), tablePath: table}, 0o600); err != nil {
+		return recordOut{}, xerrors.Wrapf(err, "%s と %s の書き込み", out.Record, tablePath)
 	}
 	if !rec.Met {
 		return recordOut{}, xerrors.Wrapf(errUnmet, "記録: %s・表: %s", out.Record, tablePath)
@@ -768,11 +775,11 @@ const (
 // hostRecord は、ホストの gh の認証で recorder を組み立てて記録を作る。git の origin と gh の対象が同じリポジトリで
 // あることを確かめてから、REST と gh の操作をそのリポジトリへ向ける。
 func hostRecord(decl branchdecl.Branches, base, next string) (recordOut, error) {
-	repo, err := resolveRepo(output)
+	repo, err := publishedrelease.ResolveRepo(publishedrelease.Output)
 	if err != nil {
 		return recordOut{}, err
 	}
-	token, err := output("gh", "auth", "token")
+	token, err := publishedrelease.Output("gh", "auth", "token")
 	if err != nil {
 		return recordOut{}, xerrors.Wrapf(errToken, "%v", err)
 	}
@@ -780,47 +787,12 @@ func hostRecord(decl branchdecl.Branches, base, next string) (recordOut, error) 
 		Client: &http.Client{Timeout: apiTimeout}, Token: strings.TrimSpace(token), Deadline: time.Now().Add(recordBudget), MaxBody: artifactLimit,
 	}
 	c := recorder{
-		api: ghactions.NewAPI(g, apiRoot, repo), run: run, out: output, now: time.Now, sleep: time.Sleep,
+		api: ghactions.NewAPI(g, apiRoot, repo), run: run, out: publishedrelease.Output, now: time.Now, sleep: time.Sleep,
 		tree: hostTree, repo: repo, dir: filepath.Join(recordDir, next),
 		poll: 30 * time.Second, find: 10 * time.Minute, wait: 90 * time.Minute,
 	}
 
 	return c.record(decl, base, next)
-}
-
-// githubRemote は、origin の URL から GitHub の `<owner>/<repo>` を読む。
-var githubRemote = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
-
-// resolveRepo は、git の origin（fetch と push のすべての URL）と gh の対象（GH_REPO の上書きを含む）が同じ GitHub の
-// リポジトリであることを確かめ、その `<owner>/<repo>` を返す。違えば、タグを push する先と証跡を集める先が分かれる
-// ので errRepo。
-func resolveRepo(out func(name string, args ...string) (string, error)) (string, error) {
-	gh, err := out("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")
-	if err != nil {
-		return "", err
-	}
-	repo := strings.TrimSpace(gh)
-	for _, args := range [][]string{{"remote", "get-url", "--all", "origin"}, {"remote", "get-url", "--push", "--all", "origin"}} {
-		urls, err := out("git", args...)
-		if err != nil {
-			return "", err
-		}
-		lines := strings.Fields(urls)
-		if len(lines) == 0 {
-			return "", xerrors.Wrapf(errRepo, "git %s が URL を返しません", strings.Join(args, " "))
-		}
-		for _, u := range lines {
-			m := githubRemote.FindStringSubmatch(u)
-			if m == nil {
-				return "", xerrors.Wrapf(errRepo, "origin の %q は GitHub のリポジトリの URL ではありません", u)
-			}
-			if !strings.EqualFold(m[1], repo) {
-				return "", xerrors.Wrapf(errRepo, "origin %s・gh %s", m[1], repo)
-			}
-		}
-	}
-
-	return repo, nil
 }
 
 // hostTree は、commit sha の追跡された木を `git archive` で dir へ取り出し、取り出したファイルの path と中身が
@@ -843,7 +815,7 @@ func hostTree(sha, dir string) (fs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	listing, err := output("git", "ls-tree", "-r", "-z", "--full-tree", sha)
+	listing, err := publishedrelease.Output("git", "ls-tree", "-r", "-z", "--full-tree", sha)
 	if err != nil {
 		return nil, xerrors.Wrapf(errTree, "%v", err)
 	}
@@ -972,23 +944,8 @@ func untar(r io.Reader, dir string) (map[string]string, error) {
 func readRecord(p string) (releaserecord.Record, error) {
 	raw, err := os.ReadFile(filepath.Clean(p))
 	if err != nil {
-		return releaserecord.Record{}, xerrors.Wrapf(errResumeRecord, pathErrFormat, p, err)
+		return releaserecord.Record{}, xerrors.Wrapf(publishedrelease.ErrRecord, pathErrFormat, p, err)
 	}
 
-	return parseRecord(p, raw)
-}
-
-// parseRecord は、記録の JSON を読む。未知のキーと余分な値は読めない記録とする。p は誤りの文に出すだけ。
-func parseRecord(p string, raw []byte) (releaserecord.Record, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	var rec releaserecord.Record
-	if err := dec.Decode(&rec); err != nil {
-		return releaserecord.Record{}, xerrors.Wrapf(errResumeRecord, pathErrFormat, p, err)
-	}
-	if _, err := dec.Token(); !xerrors.Is(err, io.EOF) {
-		return releaserecord.Record{}, xerrors.Wrapf(errResumeRecord, "%s: 記録の後に余分な値があります", p)
-	}
-
-	return rec, nil
+	return publishedrelease.ParseRecord(p, raw)
 }

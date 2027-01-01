@@ -24,28 +24,28 @@ var pathsTools = []string{"toolchain/versions", "toolchain/pin-mise", "toolchain
 const dockerIgnore = ".dockerignore"
 
 // pathsInputs は、リポジトリ root で pathsCheck の workflow が読む入力を返します。check の rule の写し先と宣言、
-// lock-check の mise.lock と MISE_LOCKED を確かめる先、agent-check の agentScanRoots、node-tools と python-tools の
-// 宣言のディレクトリ、イメージの build の Dockerfile のディレクトリ、在る mise の設定と dockerIgnore、pathsTools の
-// 道具を返す。在るかを確かめられなければエラーにする —— 読む入力を決められないまま覆いを確かめない。
+// lock-check の mise.lock と MISE_LOCKED を確かめる先、agent-check の agentScanRoots のファイル、node-tools と
+// python-tools の宣言のディレクトリ、在る mise の設定と dockerIgnore、pathsTools の
+// 道具を返す。agentScanRoots のディレクトリの下は、md を除くどのファイルも探すので、追跡しているファイルの一覧で
+// check-paths-lint が照らす。在るかを確かめられなければエラーにする —— 読む入力を決められないまま覆いを確かめない。
 func pathsInputs(root string) ([]checksdecl.Input, error) {
 	return pathsInputsWith(root, rules(declared{}))
 }
 
-// pathsInputsWith は、写しの規則 rs で [pathsInputs] を組みます。
 func pathsInputsWith(root string, rs []rule) ([]checksdecl.Input, error) {
-	files := []string{miseFile, misetoml.LockFile, pyToolsReqs, layerDeclFile, nodeToolsPkg, pnpmWorkspace,
+	files := []string{miseFile, misetoml.LockFile, layerDeclFile, nodeToolsPkg, pnpmWorkspace,
 		setupMiseAction, toolsDockerfile, hostToolsMake}
+	files = append(files, pyReqsFiles(pyOwnReqs)...)
 	files = append(files, ruleFiles(rs)...)
-	files = append(files, path.Dir(nodeToolsPkg)+"/", path.Dir(pyToolsReqs)+"/", path.Dir(path.Dir(toolsDockerfile))+"/")
+	files = append(files, path.Dir(nodeToolsPkg)+"/", path.Dir(pyToolsReqs)+"/")
 	for _, r := range agentScanRoots {
 		_, dir, err := statPath(root, r)
 		if err != nil {
 			return nil, err
 		}
-		if dir {
-			r += "/"
+		if !dir {
+			files = append(files, r)
 		}
-		files = append(files, r)
 	}
 	for _, f := range append(slices.Clone(misetoml.LocalConfigFiles), dockerIgnore) {
 		exists, dir, err := statPath(root, f)

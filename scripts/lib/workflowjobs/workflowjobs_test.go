@@ -534,6 +534,22 @@ func TestCallRows(t *testing.T) {
 		}, got)
 	})
 
+	t.Run("書くことが無いときに飛ぶ comment も書くだけの job で、飛ばす条件が欠ければ検査の job として扱う", func(t *testing.T) {
+		t.Parallel()
+		const term = " && (needs.go.result != 'success' || needs.go.outputs.comment-quiet != 'true' || needs.go.outputs.comment-status != 'success' || needs.go.outputs.body == '')"
+		posts := commentFlow + "        with:\n          marker: <!-- go -->\n          status: ${{ needs.go.outputs.comment-status }}\n          body-file: ${{ runner.temp }}/comment/go.md\n"
+		rows := func(cond string) Rows {
+			got, err := CallRows(files{
+				groupFile: "jobs:\n  call-a:\n    uses: ./.github/workflows/a.yaml\n",
+				aFile:     strings.Replace(posts, "== 'pull_request'", "== 'pull_request'"+cond, 1),
+			}.read, groupFile, "call-a")
+			require.NoError(t, err)
+			return got
+		}
+		assert.Equal(t, Rows{Call: "call-a", Checks: []string{"call-a / go"}, Comments: []string{"call-a / comment"}}, rows(term))
+		assert.Equal(t, Rows{Call: "call-a", Checks: []string{"call-a / comment", "call-a / go"}}, rows(strings.Replace(term, "needs.go.outputs.comment-status != 'success' || ", "", 1)))
+	})
+
 	t.Run("書くだけの job の形でない comment は、検査の job として扱う", func(t *testing.T) {
 		t.Parallel()
 		got, err := CallRows(files{

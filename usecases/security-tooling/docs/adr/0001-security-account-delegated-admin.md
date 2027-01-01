@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Scope: security-tooling
-- Related: repository-wide/ADR-0102, repository-wide/ADR-0206, repository-wide/ADR-0207, repository-wide/ADR-0301, repository-wide/ADR-0604, security-tooling/ADR-0101, security-tooling/ADR-0102
+- Related: repository-wide/ADR-0102, repository-wide/ADR-0206, repository-wide/ADR-0207, repository-wide/ADR-0301, repository-wide/ADR-0602, repository-wide/ADR-0604, security-tooling/ADR-0101, security-tooling/ADR-0102
 
 ## Context
 
@@ -57,7 +57,7 @@ Placing the organization trail and notification without waiting for the security
 ## Guarantee scope
 
 - Guaranteed: the only root that calls `security-tooling` is the workload root of the security account (`env/security/`) (Static Analysis. The `conftest/hcl/root` rule that a usecase is called only by the workload roots of the envs it declares)
-- Not guaranteed: that the AWS Provider's `aws_cloudtrail` can read an organization trail created from the delegated administrator account right after creation (hashicorp/terraform-provider-aws#51505. The first apply fails with the trail created, and the failure table in the `security-tooling` README holds the procedure to remove it from state and import it again)
+- Not guaranteed: that the AWS Provider's `aws_cloudtrail` can read an organization trail created from the delegated administrator account right after creation (hashicorp/terraform-provider-aws#51505. The first apply fails with the trail created and leaves it tainted in state, and the failure table in the `security-tooling` README holds the procedure to remove only the taint after confirming that the trail recorded in state and the trail in AWS are the same (repository-wide/ADR-0602 (bootstrap-and-ci-authentication) decision 13))
 
 ## Verification
 

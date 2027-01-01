@@ -27,7 +27,6 @@ on:
       - 'release/**'
       - 'hotfix/**'
   # check-triggers:end
-  workflow_call:
 
 permissions:
   contents: read
@@ -44,7 +43,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       comment-status: ${{ steps.commitlint.outputs.status }}
       comment-title: ${{ steps.commitlint.outputs.title }}
       comment-artifact: ${{ steps.comment-body.outputs.artifact-id }}
@@ -218,9 +219,21 @@ jobs:
         if: (steps.harden-runner.outcome == 'success' || steps.harden-runner-retry.outcome == 'success') && always() && steps.commitlint.outputs.status != 'success'
         run: exit 1
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- commitlint-result -->
+          statuses: |
+            ${{ steps.commitlint.outputs.status }}
+          body-files: |
+            /tmp/commitlint.log
+
   comment:
     needs: [commitlint]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && (needs.commitlint.result != 'success' || needs.commitlint.outputs.comment-quiet != 'true' || needs.commitlint.outputs.comment-status != 'success' || needs.commitlint.outputs.comment-artifact == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true

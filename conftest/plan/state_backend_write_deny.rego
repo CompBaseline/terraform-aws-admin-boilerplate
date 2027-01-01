@@ -96,7 +96,25 @@ writer_entries(i) := array.concat(
 	],
 )
 
-writers(i) := {e.arn: {"keys": e.keys, "denied": e.denied} | some e in writer_entries(i)}
+# 段4 の実行者（lib/bootstrap_executor.rego）は、宣言した間だけ、apply-identity の role と同じ key の書き手に数える。
+executor_role := "apply_identity_role"
+
+executor_arns[ikey(i)] := sprintf("arn:%s:iam::%s:user/%s", [parts[1], parts[4], lib.bootstrap_executor_user_name]) if {
+	some i in lib.instances
+	i.root == null
+	parts := split(role_arn(i, executor_role), ":")
+	count(parts) == 6
+}
+
+executor_arn(i) := executor_arns[ikey(i)]
+
+executor_entries(i) := [{"arn": executor_arn(i), "keys": root_keys(i, root), "denied": root_writer_denied} |
+	distinct_writers
+	some root in object.get(cfg, "roots", [])
+	root.writer == executor_role
+]
+
+writers(i) := {e.arn: {"keys": e.keys, "denied": e.denied} | some e in array.concat(writer_entries(i), executor_entries(i))}
 
 well_formed_root(root) if {
 	is_string(root.writer)
@@ -208,9 +226,22 @@ encryption(i, a) if {
 other_than_kms(i, a) if {
 	encryption(i, a)
 	c := conditions(a.statement)
-	object.keys(c) == {"null", "stringnotequals"}
+	object.keys(c) == {"null", "stringnotequals"} | executor_operators(i)
 	c.null == {sse: "false"}
 	c.stringnotequals == {sse: "aws:kms"}
+	executor_condition(i, a.statement)
+}
+
+# 実行者は端末の Terraform で鍵の header を付けずに書くので、宣言した間だけ、この文からも外れる。
+executor_operators(i) := {"arnnotequals"} if executor_arn(i)
+
+executor_operators(i) := set() if not executor_arn(i)
+
+executor_condition(i, _) if not executor_arn(i)
+
+executor_condition(i, s) if {
+	object.keys(conditions(s).arnnotequals) == {"aws:principalarn"}
+	principal_arn_values(s, "arnnotequals") == {executor_arn(i)}
 }
 
 other_key(i, a) if {
@@ -268,6 +299,18 @@ deny contains msg if {
 	declared_raw("bucket_policy") != ""
 	not lib.present(declared(i, "bucket_policy"), i)
 	msg := sprintf("[PLAN-SBW-00] %sstate Bucket の Bucket Policy %q が入力にありません。address が変わったなら data.policy_plan.state_backend を直してください", [lib.instance_tag(i), declared(i, "bucket_policy")])
+}
+
+# 作成の plan が免じるのは、決まらない本文だけ。決まっているのに読めない本文は、どの規則も読まない。
+deny contains msg if {
+	some i in lib.instances
+	creating(i)
+	some d in lib.documents
+	d.address == declared(i, "bucket_policy")
+	lib.in_root(d.path, i)
+	not lib.unknown(d)
+	not lib.parsed(d)
+	msg := sprintf("[PLAN-SBW-00] %sstate Bucket の Bucket Policy %q の本文が決まっているのに、JSON の文書として読めません", [lib.instance_tag(i), d.address])
 }
 
 deny contains msg if {
@@ -476,12 +519,20 @@ deny contains msg if {
 	msg := sprintf("[PLAN-SBW-02] %s%s: aws:PrincipalArn を %s で比べています。ArnEquals か ArnNotEquals で role の ARN と完全一致で比べてください", [lib.instance_tag(i), a.path, op])
 }
 
+executor_value(i, v) if v == executor_arn(i)
+
+executor_writes(i, root, arn) if {
+	root.writer == executor_role
+	arn == executor_arn(i)
+}
+
 deny contains msg if {
 	some i in lib.instances
 	some a in statements(i)
 	some op, kv in conditions(a.statement)
 	some v in lib.as_array(kv["aws:principalarn"])
 	not exact_role_arn(v)
+	not executor_value(i, v)
 	msg := sprintf("[PLAN-SBW-02] %s%s: aws:PrincipalArn の値 %v が role の ARN の完全一致ではありません（user・assumed-role・root・ワイルドカードは受けません）", [lib.instance_tag(i), a.path, v])
 }
 
@@ -568,6 +619,7 @@ deny contains msg if {
 	some a in denies(i)
 	some arn in principal_arn_values(a.statement, "arnequals")
 	arn != role_arn(i, root.writer)
+	not executor_writes(i, root, arn)
 	object_arn(i, root.state) in not_resources(a.statement)
 	msg := sprintf("[PLAN-SBW-05] %s%s: %s が root の state の key %s に書けます", [lib.instance_tag(i), a.path, arn, object_arn(i, root.state)])
 }
@@ -698,6 +750,68 @@ deny contains msg if {
 	msg := sprintf("[PLAN-SBW-08] %sstate Bucket の Bucket Policy に、%s と %s/* への s3:* を aws:SecureTransport が false の要求について Principal \"*\" に拒否する文が1つではありません", [lib.instance_tag(i), bucket_arn(i), bucket_arn(i)])
 }
 
+# 段4 の実行者の例外（決定7）。宣言が null なら 02 がどの user も落とす。宣言が在る間は、4つの文だけに在ることと、Bucket Policy が
+# 変わらないことを求める。例外を足すのは Policy を通らない段4 の apply だけなので、CI の plan で例外を足す変更はここで落ちる。
+deny contains msg if {
+	some e in lib.bootstrap_executor_shape_errors
+	msg := sprintf("[PLAN-SBW-13] %s", [e])
+}
+
+executor_declared if lib.bootstrap_executor_user_name
+
+canonical_instances := {i | some i in lib.instances; i.root == null}
+
+deny contains msg if {
+	executor_declared
+	some i in canonical_instances
+	not executor_arn(i)
+	msg := sprintf("[PLAN-SBW-13] 段4 の実行者 %q の ARN を組むアカウントを、role %q の ARN から読めません", [lib.bootstrap_executor_user_name, role_address(i, executor_role)])
+}
+
+# lib.changes は delete の行を除くので、入力の行をそのまま数える。
+bucket_policy_actions(i) := [object.get(rc, ["change", "actions"], null) |
+	some f in input
+	some rc in f.contents.resource_changes
+	rc.address == declared(i, "bucket_policy")
+]
+
+deny contains msg if {
+	executor_declared
+	some i in canonical_instances
+	found := bucket_policy_actions(i)
+	found != [["no-op"]]
+	msg := sprintf("[PLAN-SBW-13] 段4 の実行者 %q を宣言している間は、state Bucket の Bucket Policy %q を変えられません（plan の変更の行 %v。1行の no-op を期待）。例外を外す変更なら、data.policy_plan.bootstrap_executor_user_name を null にしてください", [lib.bootstrap_executor_user_name, declared(i, "bucket_policy"), found])
+}
+
+user_arns(s) := {v |
+	walk(s, [_, v])
+	is_string(v)
+	contains(v, ":user/")
+}
+
+# 同じ文の重なりを数えるので、集合の statements ではなく文の並びを読む。
+user_statements(i) := [s |
+	some r in bucket_policies(i)
+	some s in lib.statements(r.body)
+	count(user_arns(s)) > 0
+]
+
+deny contains msg if {
+	executor_declared
+	some i in canonical_instances
+	count(user_statements(i)) != 4
+	msg := sprintf("[PLAN-SBW-13] state Bucket の Bucket Policy で IAM user を名指す文が %d 件です（段4 の実行者 %q の4件を期待）", [count(user_statements(i)), lib.bootstrap_executor_user_name])
+}
+
+deny contains msg if {
+	executor_declared
+	some i in canonical_instances
+	some s in user_statements(i)
+	some v in user_arns(s)
+	not executor_value(i, v)
+	msg := sprintf("[PLAN-SBW-13] state Bucket の Bucket Policy が、宣言した段4 の実行者 %q でない IAM user %v を名指しています", [lib.bootstrap_executor_user_name, v])
+}
+
 # Allow は IAM の側に置く。ここで持つ理由は conftest/plan/README.md の plan.state_backend_write_deny の行にある。
 deny contains msg if {
 	some i in lib.instances
@@ -774,11 +888,16 @@ deny contains msg if {
 # 突き合わせは止め、決まる policy は見る。
 deny contains msg if {
 	some i in lib.instances
-	not creating(i)
 	some name in key_object_names
 	some d in iam_documents(i, name)
+	not iam_pending(i, d)
 	not lib.parsed(d)
 	msg := sprintf("[PLAN-SBW-10] %s%s: %s の IAM の policy %s が plan で決まらないか、JSON の文書として読めません", [lib.instance_tag(i), d.path, name, d.address])
+}
+
+iam_pending(i, d) if {
+	creating(i)
+	lib.unknown(d)
 }
 
 iam_readable(i, name) if {

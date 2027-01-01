@@ -2,13 +2,10 @@
   "common_checks": [
     "terraform-gates",
     "infra-code-gate",
-    "checkov",
-    "kics",
-    "semgrep",
+    "iac-scan",
     "trivy-config",
     "sample-remove-check",
     "sample-remove-scan",
-    "sample-remove-tree",
     "removed-tree-verify",
     "removed-tree-rest",
     "repo-lint",
@@ -36,18 +33,21 @@
   ],
   "usecases": {
     "account-baseline": {
+      "envs": ["admin", "security", "log-archive", "dev", "stg", "prd"],
       "packages": [
         "plan.account_baseline",
         "plan.registry_scanning"
       ]
     },
     "audit-evidence": {
+      "envs": ["log-archive"],
       "packages": [
         "plan.audit_evidence",
         "plan.workload_role_boundary"
       ]
     },
     "deployment-identity": {
+      "envs": ["admin", "security", "log-archive", "dev", "stg", "prd"],
       "packages": [
         "plan.deployment_identity_account_ids_share",
         "plan.deployment_identity_apply_identity_output",
@@ -73,22 +73,26 @@
       ]
     },
     "finops": {
+      "envs": ["admin", "security", "log-archive", "dev", "stg", "prd"],
       "packages": [
         "plan.finops"
       ]
     },
     "ops-ledger": {
+      "envs": ["log-archive"],
       "packages": [
         "plan.env_ops_ledger"
       ]
     },
     "ops-notification": {
+      "envs": ["admin", "security", "log-archive", "dev", "stg", "prd"],
       "packages": [
         "plan.ops_notification",
         "plan.workload_role_boundary"
       ]
     },
     "organization-baseline": {
+      "envs": ["admin"],
       "packages": [
         "plan.organization_baseline_access",
         "plan.organization_baseline_bootstrap_read",
@@ -100,6 +104,7 @@
       ]
     },
     "security-tooling": {
+      "envs": ["security"],
       "packages": [
         "plan.env_guardduty_wiring",
         "plan.security_tooling",
@@ -112,7 +117,10 @@
       ]
     },
     "state-backend": {
+      "envs": ["admin", "security", "log-archive", "dev", "stg", "prd"],
       "packages": [
+        "plan.env_bootstrap_imports",
+        "plan.env_service_provisioning",
         "plan.env_state_backend_bucket",
         "plan.service_backend",
         "plan.state_backend_bucket",

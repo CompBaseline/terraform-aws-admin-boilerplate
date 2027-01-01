@@ -1,0 +1,30 @@
+{
+  "policy_plan": {
+    "state_backend": {
+      "instances": {
+        "admin-identity": [
+          {
+            "name": "log-archive",
+            "env": "log-archive",
+            "state_backend": "module.state_backend_log_archive.",
+            "deployment_identity": "module.deployment_identity_log_archive.",
+            "creating": {
+              "reason": "{reason}"
+            }
+          }
+        ],
+        "env-admin-identity": [
+          {
+            "name": "log-archive",
+            "env": "log-archive",
+            "state_backend": "module.state_backend_log_archive.",
+            "deployment_identity": "module.deployment_identity_log_archive."
+          }
+        ],
+        "state-backend": [
+          { "name": "dev" }
+        ]
+      }
+    }
+  }
+}

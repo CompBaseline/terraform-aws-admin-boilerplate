@@ -684,6 +684,21 @@ func Test_requireRetireCallers(t *testing.T) {
 		require.ErrorIs(t, requireRetireCallers(testOptions(), okrEnv(f, "dev"), "tabp-read-only", &bytes.Buffer{}), errPrecondition)
 	})
 
+	for name, profile := range map[string]string{"R": okrRead("dev"), "P": okrWrite("dev")} {
+		t.Run(name+" の読む一覧で2つの env が同じアカウントに解ければ errAWSResponse で、アカウントを覚えず、書かない", func(t *testing.T) {
+			t.Parallel()
+
+			f := okrWorld(t, okrSpec{})
+			f.responses[accountIDsParam+profile] = accountIDsOf(t, `{"dev":"`+okrAccounts["dev"]+`","stg":"`+okrAccounts["dev"]+`"}`)
+			e := okrEnv(f, "dev")
+			e.caller = auditCaller{}
+
+			require.ErrorIs(t, requireRetireCallers(testOptions(), e, "tabp-read-only", &bytes.Buffer{}), errAWSResponse)
+			assert.Empty(t, e.caller)
+			assert.Empty(t, f.writes())
+		})
+	}
+
 	t.Run("P が break-glass でなければ errPrecondition", func(t *testing.T) {
 		t.Parallel()
 

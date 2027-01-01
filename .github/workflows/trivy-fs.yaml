@@ -17,13 +17,17 @@ on:
       - '.github/actions/setup-mise/**'
       - '.github/actions/go-modules'
       - '.github/actions/go-modules/**'
+      - '.github/actions/find-pr-comments'
+      - '.github/actions/find-pr-comments/**'
       - '.github/actions/notify-detail'
       - '.github/actions/notify-detail/**'
       - '.github/actions/upsert-pr-comment'
       - '.github/actions/upsert-pr-comment/**'
       - 'Makefile'
-      - '.makefiles'
-      - '.makefiles/**'
+      - '.makefiles/runner.mk'
+      - '.makefiles/github/operation/release-tag.mk'
+      - '.makefiles/terraform/gates.mk'
+      - '.makefiles/security/trivy.mk'
       - 'mise.toml'
       - 'mise.lock'
       - '**/go.mod'
@@ -74,7 +78,9 @@ jobs:
       contents: read
       security-events: write # github-code-security:line
       actions: read
+      pull-requests: read
     outputs:
+      comment-quiet: ${{ steps.quiet.outputs.quiet }}
       trivy-fs-status: ${{ steps.status.outputs.trivy-fs }}
       trivy-license-status: ${{ steps.status.outputs.trivy-license }}
       count: ${{ steps.trivy-fs-summary.outputs.count }}
@@ -423,9 +429,24 @@ jobs:
           echo "trivy-fs=${fs}" >> "$GITHUB_OUTPUT"
           echo "trivy-license=${license}" >> "$GITHUB_OUTPUT"
 
+      - name: Find earlier comments
+        id: quiet
+        uses: ./.github/actions/find-pr-comments
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          markers: |
+            <!-- trivy-fs-status -->
+            <!-- trivy-license-status -->
+          statuses: |
+            ${{ steps.trivy-fs-summary.outputs.count == '0' && 'success' || 'findings' }}
+            ${{ steps.trivy-license-summary.outputs.review == '0' && 'success' || 'review' }}
+          body-files: |
+            trivy-fs-summary.md
+            trivy-license-summary.md
+
   comment:
     needs: [trivy-fs]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && (needs.trivy-fs.result != 'success' || needs.trivy-fs.outputs.comment-quiet != 'true' || needs.trivy-fs.outputs.trivy-fs-comment-status != 'success' || needs.trivy-fs.outputs.trivy-license-comment-status != 'success' || needs.trivy-fs.outputs.trivy-fs-comment-artifact == '' || needs.trivy-fs.outputs.trivy-license-comment-artifact == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true

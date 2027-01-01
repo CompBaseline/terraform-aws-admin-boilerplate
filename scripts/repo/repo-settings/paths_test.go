@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"scripts/lib/bootstrapclose"
 	"scripts/lib/checksdecl"
 )
 
@@ -17,7 +18,7 @@ const pathsWorkflow = "on:\n  workflow_call:\njobs:\n  check:\n    runs-on: ubun
 
 // pathsCovering は、check と workflow の読む入力をすべて覆う paths。
 var pathsCovering = []string{
-	".github/settings/**", ".github/dependabot.yml", ".github/workflows/**", ".github/actions/**", "env/**",
+	".github/settings/**", ".github/dependabot.yml", ".github/workflows/**", ".github/actions/**", "env/**", "conftest/hcl/root/decl.json",
 	"Makefile", ".makefiles/**", "scripts/repo/repo-settings/**", "scripts/lib/**", "scripts/go.mod", "scripts/go.sum",
 }
 
@@ -57,6 +58,7 @@ func Test_checkPaths(t *testing.T) {
 
 	for _, c := range []struct{ drop, input string }{
 		{"env/**", envDir + "/"},
+		{"conftest/hcl/root/decl.json", bootstrapclose.DeclFile},
 		{".github/dependabot.yml", dependabotFile},
 		{".github/actions/**", actionsDir + "/"},
 		{"scripts/repo/repo-settings/**", "scripts/repo/repo-settings/"},

@@ -22,6 +22,14 @@ const sampleLog = "ok  \tgithub.com/x/a\t0.1s\tcoverage: 97.0% of statements\n" 
 func Test_failures(t *testing.T) {
 	t.Parallel()
 
+	t.Run("失敗の理由に coverage が含まれても残す", func(t *testing.T) {
+		t.Parallel()
+		reason := "    check_test.go:12: coverage: 0.0% of statements should be rejected"
+		got, err := failures(strings.NewReader(reason+"\ncoverage: 0.0% of statements\n"), "")
+		require.NoError(t, err)
+		assert.Equal(t, []string{reason}, got)
+	})
+
 	t.Run("成功しか報告していない行とカバレッジの行を落とし、作業ディレクトリを消す", func(t *testing.T) {
 		t.Parallel()
 		got, err := failures(strings.NewReader(sampleLog), "/work/repo/")

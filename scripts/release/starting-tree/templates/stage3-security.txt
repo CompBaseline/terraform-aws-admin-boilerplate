@@ -1,0 +1,4 @@
+security の段3 の前には、次も確かめます:
+  5. make setup-security-tooling-detectors PROFILE=<security の profile> をもう一度打ち、宣言の detector の ID が実物と同じである
+  6. Macie の session が、使うリージョンに在る
+  7. security が、GuardDuty・Security Hub・Macie・Config などの委任管理者に指定されている

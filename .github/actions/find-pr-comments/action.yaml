@@ -1,0 +1,83 @@
+name: Find PR comments
+description: Report whether a check has nothing to post and no earlier comment to update, so that the job that posts can be skipped
+
+# Markers match anywhere in a body, whoever wrote it, so that no comment upsert-pr-comment would
+# update can be missed here. See .github/workflows/README.md の「Result comments」.
+
+inputs:
+  github-token:
+    required: true
+    description: Token used to read the comments of the pull request; needs read access to pull requests
+  markers:
+    required: true
+    description: The marker of every comment the posting job writes, one per line
+  statuses:
+    required: true
+    description: The `status` of every comment the posting job writes, one per line. Compared case-sensitively, as upsert-pr-comment does and a job `if:` does not
+  body-files:
+    required: true
+    description: The body file of every comment the posting job writes, one per line
+
+outputs:
+  quiet:
+    description: "`true` only when every status is `success`, every body file exists and no comment holds any of the markers; empty otherwise"
+    value: ${{ steps.find.outputs.quiet }}
+
+runs:
+  using: composite
+  steps:
+    - name: Find earlier comments
+      id: find
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPOSITORY: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        MARKERS: ${{ inputs.markers }}
+        STATUSES: ${{ inputs.statuses }}
+        BODY_FILES: ${{ inputs.body-files }}
+      run: |
+        # This step must never fail the check it reports on.
+        set +e +u -o pipefail
+
+        speak() {
+          local reason=$1
+          echo "the posting job is needed: ${reason}"
+          exit 0
+        }
+        trimmed() {
+          local text=$1
+          sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' <<< "${text}"
+        }
+        count() {
+          local text=$1
+          grep -c . <<< "${text}"
+        }
+
+        [ -n "${PR_NUMBER}" ] || speak "not a pull request"
+
+        marker_list=$(trimmed "${MARKERS}")
+        file_list=$(trimmed "${BODY_FILES}")
+        # Not trimmed: upsert-pr-comment compares the value as it is.
+        status_list=$(printf '%s' "${STATUSES}")
+        [ -n "${marker_list}" ] || speak "no marker was given"
+        [ "$(count "${status_list}")" = "$(count "${marker_list}")" ] || speak "statuses and markers differ in number"
+        [ "$(count "${file_list}")" = "$(count "${marker_list}")" ] || speak "body files and markers differ in number"
+
+        while IFS= read -r status; do
+          [ "${status}" = success ] || speak "a status is '${status}'"
+        done <<< "${status_list}"
+        while IFS= read -r file; do
+          [ -f "${file}" ] || speak "${file} does not exist"
+        done <<< "${file_list}"
+
+        bodies=$(timeout --kill-after=5 20 gh api --paginate --jq 'if type == "array" then .[] | .body // "" else error("not a list") end' "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100") \
+          || speak "the comments could not be read"
+        printf '%s\n' "${bodies}" | grep -F -e "${marker_list}" > /dev/null
+        # Only "0 1" means the whole text was searched and nothing matched. A here-string that
+        # cannot be set up also ends in 1.
+        [ "${PIPESTATUS[*]}" = "0 1" ] || speak "an earlier comment exists, or the search failed"
+
+        echo "nothing to post and no earlier comment"
+        echo "quiet=true" >> "${GITHUB_OUTPUT}"
+        exit 0

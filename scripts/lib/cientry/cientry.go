@@ -451,6 +451,14 @@ func Kinds() []Kind {
 	return out
 }
 
+// RoleSuffixOf は、event で起動する root 向けの種別に、suffix と一致する role の接尾辞 `-<role>` があるかを返します。
+func RoleSuffixOf(suffix, event string) bool {
+	return slices.ContainsFunc(Kinds(), func(k Kind) bool {
+		return !k.EnvOnly() && slices.Contains(k.Events, event) &&
+			(suffix == "-"+k.Role(RootIdentity) || suffix == "-"+k.Role(RootWorkload))
+	})
+}
+
 // Lookup は名前が name の種別を返します。無ければ偽を返します。
 func Lookup(name string) (Kind, bool) {
 	for _, k := range std {

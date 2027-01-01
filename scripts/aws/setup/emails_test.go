@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"scripts/lib/orgdecl"
 )
 
 const (
@@ -1038,7 +1040,7 @@ func Test_confirmBeforeOrg(t *testing.T) {
 func Test_askMemberEmails(t *testing.T) {
 	t.Parallel()
 
-	org := organization{emailPattern: regexp.MustCompile(`^[^@\s]+@[^@\s]+$`), members: []memberAccount{{env: "log-archive"}, {env: "security"}}}
+	org := organization{emailPattern: regexp.MustCompile(`^[^@\s]+@[^@\s]+$`), members: []orgdecl.Member{{Env: "log-archive"}, {Env: "security"}}}
 	accounts := []orgAccount{{ID: ec2Member, Name: "tabp-security", Email: "sec@x.y"}}
 	current := map[string]string{"log-archive": "la@x.y", "security": "sec@x.y"}
 

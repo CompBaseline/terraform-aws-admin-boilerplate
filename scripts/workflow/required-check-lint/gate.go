@@ -26,7 +26,7 @@ import (
 // gate・線の検証・手動の検証の workflow の形（ADR-0603 決定17・19・37・38）。
 const (
 	ciGateFile          = "ci-gate.yaml"
-	lineVerifyFile      = "line-verify.yaml"
+	lineVerifyFile      = "line-gate.yaml"
 	scheduledVerifyFile = "scheduled-verify.yaml"
 	gateJob             = "ci-gate"
 	lineGateJob         = "line-gate"
@@ -183,6 +183,8 @@ func gateFindings(in gateInput, sources []Source) []lintreport.Finding {
 	findings = append(findings, sharedWorkflowFindings(in.decl, in.checksPath)...)
 	findings = append(findings, undeclaredStartFindings(docs, prStarters(in.decl, want), in.branches)...)
 	findings = append(findings, planJudgeFindings(in.decl, in.checksPath, docs, in.download)...)
+	findings = append(findings, planBodyFindings(in, byName)...)
+	findings = append(findings, absentRootFindings(in, docs)...)
 	findings = append(findings, sourceJobFindings(in.contexts, docs)...)
 	findings = append(findings, lockFindings(docs)...)
 	findings = append(findings, orderFindings(in.branches, in.workflowsDir, byName, failed)...)
@@ -292,7 +294,7 @@ func (d wfDoc) event(name string) (wfEvent, bool) {
 
 func (j wfJob) get(key string) (*yaml.Node, *yaml.Node) { return yamlnode.Lookup(j.node, key) }
 
-// treeChecks は、線への push で起動し、手動の検証が呼ぶ検査を宣言の順に返します。どれかは checksdecl の TreeChecks が決めます。
+// treeChecks は、手動の検証が呼ぶ検査を宣言の順に返します。
 func treeChecks(d checksdecl.Decl) []checksdecl.Check {
 	names := map[string]bool{}
 	for _, n := range d.TreeChecks() {
@@ -481,10 +483,10 @@ func deploySet(set string) bool {
 	return set == setDeployEnv || of
 }
 
-// linesRulesetFindings は、線の役割ごとの ruleset の required の context が、どれもちょうど ci-gate の1つであることを
-// 検査します（決定35）。gate のほかの context は、gate が結果を待つ検査と二重に required になるか、gate の判定の外で
-// 報告される。
+// linesRulesetFindings は、線の役割ごとの ruleset の required の context が、どれもちょうど [requiredchecks.LineContexts] であることを
+// 検査します（決定35）。順は問わない。
 func linesRulesetFindings(in gateInput) []lintreport.Finding {
+	want := slices.Sorted(slices.Values(requiredchecks.LineContexts()))
 	var findings []lintreport.Finding
 	for _, role := range branchdecl.Roles() {
 		file := role + ".json"
@@ -494,12 +496,12 @@ func linesRulesetFindings(in gateInput) []lintreport.Finding {
 				got = append(got, c.Name)
 			}
 		}
-		if len(got) == 1 && got[0] == gateJob {
+		if slices.Equal(slices.Sorted(slices.Values(got)), want) {
 			continue
 		}
 		findings = append(findings, lintreport.Finding{
 			File: filepath.Join(in.rulesetsDir, file), Line: 1,
-			Message: fmt.Sprintf("線の ruleset の required context は `%s` の1つだけにします（実際: [%s]）", gateJob, strings.Join(got, ", ")),
+			Message: fmt.Sprintf("線の ruleset の required context は [%s] だけにします（実際: [%s]）", strings.Join(requiredchecks.LineContexts(), ", "), strings.Join(got, ", ")),
 		})
 	}
 	return findings
@@ -542,8 +544,8 @@ func directJobFindings(context, set string, one bool, d wfDoc, j wfJob, canon fu
 	return findings
 }
 
-// directShapeFindings は、直接 required の context を報告する job j が reusable workflow を呼ばず、name: を持たず、
-// その workflow d が workflow_call を持たないことを検査します。どれも、報告される context の名前を job の ID から変える。
+// directShapeFindings は、直接 required の context を報告する job j が reusable workflow を呼ばず、name: と strategy: を持たず、
+// その workflow d が workflow_call を持たないことを検査します。どれも、報告される context の名前を job の ID から変えうる。
 func directShapeFindings(d wfDoc, j wfJob, add func(int, string, ...any)) {
 	if k, _ := j.get("uses"); k != nil {
 		add(k.Line, "を報告する job が reusable workflow を呼んでいます。報告される context が `<caller> / <job>` になります")
@@ -553,6 +555,9 @@ func directShapeFindings(d wfDoc, j wfJob, add func(int, string, ...any)) {
 	}
 	if k, _ := j.get("name"); k != nil {
 		add(k.Line, "を報告する job に name: を置かないでください。報告される context が job の ID と違う名前になります")
+	}
+	if k, _ := j.get("strategy"); k != nil {
+		add(k.Line, "を報告する job に strategy: を置かないでください。matrix の job は、値を付けた名前で報告されます")
 	}
 }
 
@@ -595,18 +600,26 @@ func directPRFindings(set string, single bool, d wfDoc, pr wfEvent, canon func(s
 }
 
 // branchMarkerFindings は、branches のキー k の行が印 `# branch-set: <集合>` を持つことを検査します。set が [setAny]
-// でなければ、canon で正規の名前へ直した印の集合が set と一致することも検査する。
+// でなければ、canon で正規の名前へ直した印の集合が set と一致することも検査する。set が [setGate] なら、[triggerFindings] が
+// 字面で照らす check-triggers の区間の中では、印を省ける。
 func branchMarkerFindings(set string, d wfDoc, k *yaml.Node, canon func(string) string, add func(int, string, ...any)) {
 	var m []string
 	if k.Line >= 1 && k.Line <= len(d.lines) {
 		m = branchSetMarker.FindStringSubmatch(d.lines[k.Line-1])
 	}
 	switch {
+	case m == nil && set == setGate && inTriggers(d, k.Line):
 	case m == nil:
 		add(k.Line, "の pull_request の branches が、印 `# branch-set: <集合>` で branches.json から生成した一覧ではありません")
 	case set != setAny && canon(m[1]) != set:
 		add(k.Line, "の pull_request の branches の印は `# branch-set: %s` にします（実際: %s）。context を required とする ruleset の対象と同じ集合です", set, m[1])
 	}
+}
+
+// inTriggers は、workflow d の line 行目が、check-triggers の起動条件の区間の中に在るかを返します。印を読めなければ偽。
+func inTriggers(d wfDoc, line int) bool {
+	begin, end, ok, err := checktriggers.OnRegion([]byte(strings.Join(d.lines, "\n")))
+	return err == nil && ok && begin < line && line < end
 }
 
 // gateWorkflowFindings は、s の形の workflow d の call-* の job の集合が宣言の検査と両方向で一致し、決まった役割の job が
@@ -1271,7 +1284,7 @@ func unjudgedPlanFindings(d wfDoc, j wfJob, contexts map[string]bool, checksPath
 func planJudgeJobFindings(d wfDoc, j wfJob, download gomodules.Download) []lintreport.Finding {
 	var bodies []string
 	for _, other := range d.jobs {
-		if other.id != j.id && slices.Contains(planEntries(other), j.id) {
+		if other.id != j.id && slices.Contains(soundPlanEntries(d, other), j.id) {
 			bodies = append(bodies, other.id)
 		}
 	}
@@ -1329,10 +1342,26 @@ func sourceEnvFindings(file, id string, st *yaml.Node) []lintreport.Finding {
 	return []lintreport.Finding{{File: file, Line: line, Message: fmt.Sprintf("出所の検査の job `%s` の `%s` の step の env は、%s だけにします", id, sourceRun, strings.Join(want, "、"))}}
 }
 
-// planEntries は、job の steps のうち、run: の全体が plan の入口だけ（`make ci-plan-<x> RUNNER_MODE=host`）で、if: も
-// continue-on-error: も持たない step の `plan-<x>` を返します。ほかのコマンドの引数や表示の中の入口の名前と、条件で
-// 省かれうるか失敗を無視する step は数えない —— plan を走らせずに本体の job が成功しうる。
+// planEntries は、job j の steps のうち、run: の全体が plan の入口だけ（`make ci-plan-<x>` と、ターゲットの前後のどちらかの
+// `RUNNER_MODE=host`）で、if: も continue-on-error: も持たない step の `plan-<x>` を返します。ほかのコマンドの引数や表示の中の
+// 入口の名前と、条件で省かれうるか失敗を無視する step は数えない。
 func planEntries(j wfJob) []string {
+	return planEntriesWithout(j, "if", continueOnErrorKey)
+}
+
+// soundPlanEntries は、[planEntries] のうち、make の起動を step の外から替えないものを返します。shell: か working-directory: を持つ step と、job か
+// workflow d が defaults: を持つときの全部を除く —— 中身を走らせない shell か、別の Makefile の在る場所に替えると、plan を走らせずに job が成功しうる。
+func soundPlanEntries(d wfDoc, j wfJob) []string {
+	if k, _ := yamlnode.Lookup(d.root, defaultsKey); k != nil {
+		return nil
+	}
+	if k, _ := j.get(defaultsKey); k != nil {
+		return nil
+	}
+	return planEntriesWithout(j, "if", continueOnErrorKey, "shell", "working-directory")
+}
+
+func planEntriesWithout(j wfJob, keys ...string) []string {
 	_, steps := j.get("steps")
 	if steps == nil || steps.Kind != yaml.SequenceNode {
 		return nil
@@ -1343,10 +1372,10 @@ func planEntries(j wfJob) []string {
 		if r == nil || r.Kind != yaml.ScalarNode {
 			continue
 		}
-		if k, _ := yamlnode.Lookup(st, "if"); k != nil {
-			continue
-		}
-		if k, _ := yamlnode.Lookup(st, continueOnErrorKey); k != nil {
+		if slices.ContainsFunc(keys, func(key string) bool {
+			k, _ := yamlnode.Lookup(st, key)
+			return k != nil
+		}) {
 			continue
 		}
 		if m := planRun.FindStringSubmatch(strings.TrimSpace(r.Value)); m != nil && (m[1] != "" || m[3] != "") {

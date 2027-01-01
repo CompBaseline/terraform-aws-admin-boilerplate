@@ -25,8 +25,10 @@
 // 終了コードは、受け付けるときが 0、読み切ったうえで受け付けないときが 1、入力の誤りか読み切れないときが 2。make の入口を
 // 通すと 1 と 2 は潰れるので、呼び手は verdict の行で分ける。
 //
-// read は、読めた木ごとに `promotion-egress: read <env> <base|head> <SHA> jobs <数>` を出し、最後に verdict の行を出す。読み切れれば
-// accept（0）、取り出せないか読めなければ error（2）。
+// read は、読めた木ごとに `promotion-egress: read <env> <base|head> <SHA> jobs <数>` を出し、最後に verdict の行を出す。base の行は
+// 末尾に、受付が apply の run を問う workflow と起動のイベント、結果を問う2つの job の名前（REST の job の一覧での名前を Go の
+// 文字列の字面で書く）を ` event <workflow> <event> apply <identity の job> <workload の job>` で足す。読み切れれば accept（0）、
+// 取り出せないか読めなければ error（2）。
 package main
 
 import (
@@ -159,7 +161,13 @@ func runRead(c checkout, args []string, out io.Writer) error {
 	}
 	sides, err := readTrees(c, *env, *baseSHA, *headSHA)
 	for _, s := range sides {
-		fmt.Fprintf(out, "promotion-egress: read %s %s %s jobs %d\n", *env, s.side, s.sha, s.jobs)
+		asked := ""
+		if a := s.asked; a != nil {
+			asked = fmt.Sprintf(" event %s %s apply %q %q", a.workflow, ghactions.ApplyEvent, a.identity, a.workload)
+		}
+		if _, err := fmt.Fprintf(out, "promotion-egress: read %s %s %s jobs %d%s\n", *env, s.side, s.sha, s.jobs, asked); err != nil {
+			return xerrors.Wrap(errWrite, err.Error())
+		}
 	}
 	return err
 }

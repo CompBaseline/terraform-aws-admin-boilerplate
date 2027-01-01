@@ -711,6 +711,7 @@ func publishedAt(ctx context.Context, client *http.Client, t tool) (time.Time, e
 	}
 }
 
+// getJSON は、応答の本文を1つの JSON の値として読む。値の後に空白でないものが続けば誤りにする。
 func getJSON(ctx context.Context, client *http.Client, url string, into any) error {
 	body, err := fetchBody(ctx, client, url)
 	if err != nil {
@@ -718,7 +719,19 @@ func getJSON(ctx context.Context, client *http.Client, url string, into any) err
 	}
 	defer func() { _ = body.Close() }()
 
-	return json.NewDecoder(body).Decode(into)
+	dec := json.NewDecoder(body)
+	if err := dec.Decode(into); err != nil {
+		return xerrors.Wrap(err, url)
+	}
+	_, err = dec.Token()
+	switch {
+	case xerrors.Is(err, io.EOF):
+		return nil
+	case err != nil:
+		return xerrors.Wrap(err, url+": JSON の値の後を読めません")
+	default:
+		return xerrors.Newf("%s: JSON の値の後に余分な内容が続いています", url)
+	}
 }
 
 // getText は、JSON ではない応答（module proxy の @v/list、aqua の registry.yaml）の本文をそのまま読む。
@@ -769,14 +782,14 @@ func fetchBody(ctx context.Context, client *http.Client, url string) (io.ReadClo
 }
 
 // githubReleaseAt は Release の published_at を返す。タグに `v` を付ける流儀と付けない流儀が
-// あるため、宣言された版そのものと `v` 付きの両方を試す。
+// あるため、`v` 付きが無ければ、宣言された版そのものを試す。`v` 付きの応答を読めなければ、そこで誤りにする。
 func githubReleaseAt(ctx context.Context, client *http.Client, repo, version string) (time.Time, error) {
-	var body struct {
-		//nolint:tagliatelle // GitHub API の応答フィールド名
-		PublishedAt time.Time `json:"published_at"`
-	}
 	var lastErr error
 	for _, tag := range []string{"v" + version, version} {
+		var body struct {
+			//nolint:tagliatelle // GitHub API の応答フィールド名
+			PublishedAt time.Time `json:"published_at"`
+		}
 		err := getJSON(ctx, client, githubAPI+repo+"/releases/tags/"+tag, &body)
 		if err == nil && body.PublishedAt.IsZero() {
 			// errNotFound にすると、aqua の配布物の Last-Modified へ退く。
@@ -784,6 +797,9 @@ func githubReleaseAt(ctx context.Context, client *http.Client, repo, version str
 		}
 		if err == nil {
 			return body.PublishedAt, nil
+		}
+		if !xerrors.Is(err, errNotFound) {
+			return time.Time{}, err
 		}
 		lastErr = err
 	}
@@ -989,28 +1005,47 @@ func lastModified(ctx context.Context, client *http.Client, url string) (time.Ti
 	return at.UTC(), nil
 }
 
-// goModuleAt は module proxy の .info を返す。パッケージパスからモジュールパスへ遡る理由は
+// goModuleAt は、パッケージパスを含むモジュールの版の公開時刻を返す。パッケージパスからモジュールパスへ遡る理由は
 // goModuleVersions の doc コメントが持つ。
+//
+// 遡るのは、proxy がそのパスをモジュールとして知らないときだけ。版だけが無いモジュールと、読めない応答で遡ると、親の
+// 別のモジュールの古い公開時刻で、確かめていない版が合格する。
 func goModuleAt(ctx context.Context, client *http.Client, pkg, version string) (time.Time, error) {
+	// pkg に `/` が無いとループが 1 度も回らない。ゼロ値を返せない理由は publishedAt が持つ。
+	// 「問い合わせた結果見つからない」と「一度も問い合わせていない」は、公開時刻を得られて
+	// いない点で同じ扱いにする。
+	notFound := xerrors.Wrap(errNotFound, pkg+"@"+version)
+	for path := pkg; strings.Contains(path, "/"); path = path[:strings.LastIndex(path, "/")] {
+		at, err := goModuleInfoAt(ctx, client, path, version)
+		if err == nil || !xerrors.Is(err, errNotFound) {
+			return at, err
+		}
+		notFound = err
+		_, listErr := getText(ctx, client, goProxyBase+escapeModulePath(path)+"/@v/list")
+		if listErr == nil {
+			return time.Time{}, err
+		}
+		if !xerrors.Is(listErr, errNotFound) {
+			return time.Time{}, xerrors.Wrap(listErr, path+": モジュールかを確かめられません")
+		}
+	}
+
+	return time.Time{}, notFound
+}
+
+func goModuleInfoAt(ctx context.Context, client *http.Client, path, version string) (time.Time, error) {
 	var body struct {
 		//nolint:tagliatelle // module proxy の応答フィールド名
 		Time time.Time `json:"Time"`
 	}
-	var lastErr error
-	for path := pkg; strings.Contains(path, "/"); path = path[:strings.LastIndex(path, "/")] {
-		err := getJSON(ctx, client, goProxyBase+escapeModulePath(path)+"/@v/v"+version+".info", &body)
-		if err == nil {
-			return body.Time, nil
-		}
-		lastErr = err
+	if err := getJSON(ctx, client, goProxyBase+escapeModulePath(path)+"/@v/v"+version+".info", &body); err != nil {
+		return time.Time{}, xerrors.Wrap(err, path+"@"+version)
 	}
-	// pkg に `/` が無いとループが 1 度も回らない。ゼロ値を返せない理由は publishedAt が持つ。
-	// 「問い合わせた結果見つからない」と「一度も問い合わせていない」は、公開時刻を得られて
-	// いない点で同じ扱いにする。
-	if lastErr == nil {
-		return time.Time{}, xerrors.Wrap(errNotFound, pkg+"@"+version)
+	if body.Time.IsZero() {
+		return time.Time{}, xerrors.Newf("%s@%s: module proxy の応答に公開時刻がありません", path, version)
 	}
-	return time.Time{}, lastErr
+
+	return body.Time, nil
 }
 
 // escapeModulePath は module path を proxy のパス表記へ変換する。proxy は大文字を `!` + 小文字で

@@ -1,14 +1,18 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"scripts/lib/branchdecl"
 	"scripts/lib/egressdecl"
 	"scripts/lib/lineshape"
 	"scripts/lib/xerrors"
@@ -204,14 +208,17 @@ func (f wfFile) gateStep(file string) (string, int, error) {
 	return hits[0].job, hits[0].at, nil
 }
 
-// contractTools は、contract の入口を持つ受付の道具と、その行を照らす関数。
-var contractTools = []struct {
-	name  string
-	check func(lines []string, wf *workflows) []string
-}{
-	{toolOrder, orderReasons},
-	{toolLock, lockReasons},
-	{toolSettings, sourceReasons},
+// contractTool は、contract の入口を持つ受付の道具と、event のほかの行を照らす関数と、その行で workflow の名前が在る欄。
+type contractTool struct {
+	name       string
+	check      func(lines []string, wf *workflows) []string
+	workflowAt int
+}
+
+var contractTools = []contractTool{
+	{toolOrder, orderReasons, 2},
+	{toolLock, lockReasons, 1},
+	{toolSettings, sourceReasons, 1},
 }
 
 // entryRemoval は、取り除きの検証を別に持つ木について、出所の検査が探すものを出す repo-settings の入口。
@@ -220,36 +227,96 @@ const entryRemoval = "contract-removal"
 // settingsUsage は、repo-settings が知らない入口に返す文の頭。
 const settingsUsage = "usage: repo-settings <"
 
+const (
+	// prdEnv は、先行の apply を求める受付（ADR-0603 決定43）を持つ env。
+	prdEnv = "prd"
+	// contractNone は、[prdEnv] の無い宣言で、promotion-order が照らすものが無いことを述べる値。
+	contractNone = "none"
+)
+
+// declaresPrd は、tipDir に置いた先頭の宣言が、[prdEnv] のデプロイブランチを持つかを返します。先頭の宣言の規則はその先頭の
+// コードのもので、ここの [branchdecl.Read] とは違いうるので、branch と env だけを読む。
+func declaresPrd(tipDir string) (bool, error) {
+	src, err := os.ReadFile(filepath.Join(tipDir, filepath.FromSlash(branchdecl.File))) //nolint:gosec // 取り出した一時ディレクトリの中
+	if err != nil {
+		return false, xerrors.Wrapf(errDecl, "先頭の宣言: %v", err)
+	}
+	var decl struct {
+		Deploy []struct {
+			Branch string `json:"branch"`
+			Env    string `json:"env"`
+		} `json:"deploy"`
+	}
+	if err := json.Unmarshal(src, &decl); err != nil || len(decl.Deploy) == 0 {
+		return false, xerrors.Wrapf(errDecl, "先頭の宣言の deploy を読めません: %v", err)
+	}
+	prd := false
+	for i, b := range decl.Deploy {
+		if b.Branch == "" {
+			return false, xerrors.Wrapf(errDecl, "先頭の宣言の deploy の %d 件目に branch がありません", i+1)
+		}
+		prd = prd || b.Env == prdEnv
+	}
+	return prd, nil
+}
+
 // contractReasons は、先頭の受付の道具（[contractTools]）を tipDir（先頭の宣言を置いた木）で起動し、契約の行を merge の木の workflow と
-// 照らします。
-func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape) []string {
-	var reasons []string
+// 照らします。prd は、その先頭の宣言が [prdEnv] のデプロイブランチを持つか。持たない先頭の promotion-order だけは、契約の行の代わりに
+// [contractNone] を求める（ADR-0603 決定50）。unchecked は、[toolResult] が unchecked の道具の名前。
+func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape, prd bool) (reasons, unchecked []string) {
 	for _, ct := range contractTools {
 		tool := ct.name
 		if tool == toolSettings && shape != lineshape.Bundled {
 			reasons = append(reasons, removalReasons(d, tipDir, bins[tool], wf, shape)...)
 			continue
 		}
-		out, code, err := d.exec(bins[tool], tipDir, nil, "contract")
-		switch {
-		case err != nil:
-			reasons = append(reasons, fmt.Sprintf("%s を起動できません: %v", tool, err))
-			continue
-		case code != 0 && lacksEntry(out):
-			reasons = append(reasons, fmt.Sprintf("先頭の %s が contract の入口を持ちません。先に受付の名前の一覧の入口を、このデプロイブランチへ昇格してください", tool))
-			continue
-		case code != 0:
-			reasons = append(reasons, fmt.Sprintf("先頭の %s contract が失敗しました: %s", tool, lastLines(out, 3)))
+		lines, reason := entryLines(d, tipDir, bins[tool], tool)
+		if reason != "" {
+			reasons = append(reasons, reason)
 			continue
 		}
-		lines := contractLines(out, tool)
-		if len(lines) == 0 {
-			reasons = append(reasons, fmt.Sprintf("先頭の %s contract が契約の行を1つも出しません", tool))
-			continue
+		bad, noEvents := lineReasons(ct, lines, wf, prd)
+		if noEvents {
+			unchecked = append(unchecked, tool)
 		}
-		reasons = append(reasons, ct.check(lines, wf)...)
+		reasons = append(reasons, bad...)
 	}
-	return reasons
+	return reasons, unchecked
+}
+
+// entryLines は、先頭の tool の contract の入口を起動し、契約の行を返します。起動できないか失敗したら、その理由を返す。
+func entryLines(d deps, tipDir, bin, tool string) (lines []string, reason string) {
+	out, code, err := d.exec(bin, tipDir, nil, "contract")
+	switch {
+	case err != nil:
+		return nil, fmt.Sprintf("%s を起動できません: %v", tool, err)
+	case code != 0 && lacksEntry(out):
+		return nil, fmt.Sprintf("先頭の %s が contract の入口を持ちません。先に受付の名前の一覧の入口を、このデプロイブランチへ昇格してください", tool)
+	case code != 0:
+		return nil, fmt.Sprintf("先頭の %s contract が失敗しました: %s", tool, lastLines(out, 3))
+	}
+	return contractLines(out, tool), ""
+}
+
+// lineReasons は、先頭の ct の契約の行 lines を merge の木の workflow と照らします。prd は [contractReasons] と同じ。unchecked は、
+// [toolResult] が unchecked で、ほかに理由が無いか。
+func lineReasons(ct contractTool, lines []string, wf *workflows, prd bool) (reasons []string, unchecked bool) {
+	events, rest, reasons := splitEvents(ct.name, lines)
+	if len(rest) == 0 {
+		return []string{fmt.Sprintf("先頭の %s contract が、起動のイベントのほかの契約の行を1つも出しません", ct.name)}, false
+	}
+	if ct.name == toolOrder && !prd {
+		if !slices.Equal(lines, []string{contractNone}) {
+			return []string{fmt.Sprintf("宣言に env %s の無い先頭の %s contract が、%q だけを述べません: %q", prdEnv, ct.name, contractNone, lines)}, false
+		}
+		return nil, false
+	}
+	reasons = append(reasons, ct.check(rest, wf)...)
+	r := eventResult(ct.name, events, workflowsAtField(rest, ct.workflowAt), wf)
+	if r.unchecked && len(reasons) == 0 {
+		return nil, true
+	}
+	return append(reasons, r.reasons...), false
 }
 
 // removalReasons は、先頭の repo-settings の [entryRemoval] の行を照らします。線の検証の event と job を必須とし、[lineshape.Separate] では

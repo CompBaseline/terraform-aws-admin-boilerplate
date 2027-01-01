@@ -15,11 +15,17 @@
 # host(toolchain/python-tools): lockfile — uv で lockfile を生成する。イメージはこの lockfile から組むので、イメージに頼らない
 py-lock:
 	@$(call RUN_SCRIPT_HOST,toolchain/python-tools,lock -in python/graphify.in -out python/pylock.graphify.toml)
+# sample:begin
+	@$(call RUN_SCRIPT_HOST,toolchain/python-tools,lock -in python/terravision.in -out python/pylock.terravision.toml)
+# sample:end
 
 ## 照合の前に、壊した写しが照合で落ちることを同じ起動の中で確かめる（scripts/toolchain/python-tools）。
 # host(toolchain/python-tools): lockfile — uv で lockfile を照合する。イメージはこの lockfile から組むので、イメージに頼らない
 py-lock-check:
 	@$(call RUN_SCRIPT_HOST,toolchain/python-tools,lock-check -in python/graphify.in -lockfile python/pylock.graphify.toml)
+# sample:begin
+	@$(call RUN_SCRIPT_HOST,toolchain/python-tools,lock-check -in python/terravision.in -lockfile python/pylock.terravision.toml)
+# sample:end
 
 ## 出力とキャッシュは tmp/graphify/graphify-out/ の下に置く。--code-only は AST だけで抽出し、LLM を呼ばない。
 graphify-update:

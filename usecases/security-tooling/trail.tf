@@ -1,4 +1,4 @@
-# 組織の trail（security-tooling/ADR-0101）。このファイルと internal/organization-trail は、README の失敗の表の手順で一式として外せる形に保つ。
+# 組織の trail（security-tooling/ADR-0101）。
 module "organization_trail" {
   source = "./internal/organization-trail"
 

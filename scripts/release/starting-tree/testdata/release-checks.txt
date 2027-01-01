@@ -1,0 +1,20 @@
+{
+  "usecases": {
+    "audit-evidence": {
+      "envs": ["log-archive"],
+      "packages": ["plan.audit_evidence", "plan.shared"]
+    },
+    "ops-ledger": {
+      "envs": ["log-archive"],
+      "packages": ["plan.env_ops_ledger", "plan.shared"]
+    },
+    "state-backend": {
+      "envs": ["admin"],
+      "packages": ["plan.state_backend"]
+    }
+  },
+  "excluded_usecases": {
+    "dns-zone": "x"
+  },
+  "excluded_packages": {}
+}

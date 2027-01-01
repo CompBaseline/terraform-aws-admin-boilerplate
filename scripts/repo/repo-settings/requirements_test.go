@@ -28,8 +28,8 @@ const requirementBranches = `{"deploy": [
 // requirementSpecs は、requirementBranches が求める8つ。[rulesetSpecs] が対象や context を落としたときに、確かめる相手まで
 // 一緒に縮まないよう、組み立てずに書く。
 var requirementSpecs = []rulesetSpec{
-	{path: ".github/settings/rulesets/release.json", name: "release", role: "line", include: "refs/heads/release/**/*", contexts: []string{"ci-gate"}},
-	{path: ".github/settings/rulesets/hotfix.json", name: "hotfix", role: "line", include: "refs/heads/hotfix/**/*", contexts: []string{"ci-gate"}},
+	{path: ".github/settings/rulesets/release.json", name: "release", role: "line", include: "refs/heads/release/**/*", contexts: []string{"ci-gate", "promotion-compat", "commitlint"}},
+	{path: ".github/settings/rulesets/hotfix.json", name: "hotfix", role: "line", include: "refs/heads/hotfix/**/*", contexts: []string{"ci-gate", "promotion-compat", "commitlint"}},
 	{path: ".github/settings/rulesets/admin.json", name: "admin", role: "deploy", include: "refs/heads/admin", contexts: []string{"deploy-source-check-admin", "plan-admin-identity", "plan-admin-workload", "line-gate"}},
 	{path: ".github/settings/rulesets/security.json", name: "security", role: "deploy", include: "refs/heads/security", contexts: []string{"deploy-source-check-security", "plan-security-identity", "plan-security-workload", "line-gate"}},
 	{path: ".github/settings/rulesets/log-archive.json", name: "log-archive", role: "deploy", include: "refs/heads/log-archive", contexts: []string{"deploy-source-check-log-archive", "plan-log-archive-identity", "plan-log-archive-workload", "line-gate"}},
@@ -42,6 +42,7 @@ var requirementSpecs = []rulesetSpec{
 func writeRequirementRepo(t *testing.T) string {
 	t.Helper()
 	root := writeRepo(t, releaseFixture)
+	writeRootDecl(t, root, "admin")
 	require.NoError(t, os.Rename(filepath.Join(root, "env/x"), filepath.Join(root, "env/admin")))
 	require.NoError(t, os.Remove(filepath.Join(root, mainFile)))
 	writeFile(t, root, branchesFile, requirementBranches)
@@ -175,6 +176,7 @@ func Test_rulesetRequirements(t *testing.T) {
 				writeFile(t, root, s.path, rulesetFixture(s.name, s.include, s.role == roleLine, contexts...))
 			}
 		}
+		fails("required を空にする", errRulesetDrift, rewrite(nil))
 		for j, ctx := range s.contexts {
 			fails("required の "+ctx+" を外す", errRulesetDrift, rewrite(slices.Delete(slices.Clone(s.contexts), j, j+1)))
 			fails("required の "+ctx+" を重ねる", errRulesetDrift, rewrite(append(slices.Clone(s.contexts), ctx)))
@@ -198,7 +200,7 @@ func Test_rulesetRequirements(t *testing.T) {
 		root := writeRequirementRepo(t)
 		b, err := readBranches(root)
 		require.NoError(t, err)
-		b.Deploy = append(b.Deploy, branchdecl.DeployBranch{Branch: "sandbox", Env: "sbx"})
+		b.Deploy = append(b.Deploy, branchdecl.DeployBranch{Branch: "sandbox", Env: "sbx", BringingUp: true})
 		_, err = readRulesets(root, b)
 		require.ErrorIs(t, err, errMissingRuleset)
 		assert.ErrorContains(t, err, rulesetFile("sandbox"))
