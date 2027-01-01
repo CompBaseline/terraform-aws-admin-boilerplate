@@ -804,7 +804,15 @@ func Test_runAgentCheck(t *testing.T) {
 
 	t.Run("本番の表で、レシピの rtk を拒む", func(t *testing.T) {
 		t.Parallel()
-		root := agentTree(t, map[string]string{".makefiles/b.mk": "x:\n\trtk ls\n"})
+		var manifest strings.Builder
+		manifest.WriteString("[tools]\n")
+		for key := range agentTools {
+			manifest.WriteString("\"" + key + "\" = \"1.0.0\"\n")
+		}
+		root := agentTree(t, map[string]string{
+			miseFile:          manifest.String(),
+			".makefiles/b.mk": "x:\n\trtk ls\n",
+		})
 		var out bytes.Buffer
 		require.ErrorIs(t, runAgentCheck(root, &out, agentTools, testRoots, testRules, walkIndex), errAgentToolUsed)
 		assert.Empty(t, out.String())
