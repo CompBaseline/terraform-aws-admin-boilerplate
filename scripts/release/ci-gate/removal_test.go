@@ -914,3 +914,30 @@ func Test_removalTool_grouped(t *testing.T) {
 		})
 	}
 }
+
+func Test_selectChecks_promotionRemoval(t *testing.T) {
+	t.Parallel()
+	b, err := branchdecl.Read(filepath.Join(writeBranches(t), "branches.json"))
+	require.NoError(t, err)
+	ch := checksdecl.Change{RemovalTouched: true, RemovalToolTouched: true}
+	current := checksdecl.Decl{Checks: []checksdecl.Check{
+		{Name: "sample-remove-check"},
+		{Name: "removed", Select: checksdecl.SelectPromotionRemoval},
+	}}
+	legacy := checksdecl.Decl{Checks: []checksdecl.Check{
+		{Name: "sample-remove-check"},
+		{Name: "removed", Select: checksdecl.SelectRemoval},
+	}}
+	got, notes, err := prChange(gitReader{}, current, current, options{}, []string{"tool/a.go"})
+	require.NoError(t, err)
+	assert.Equal(t, checksdecl.Change{Files: []string{"tool/a.go"}}, got)
+	assert.Empty(t, notes)
+
+	selected, err := selectChecks(current, ch, prTarget, selector{current, b}, selector{current, b})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"sample-remove-check"}, selected)
+
+	selected, err = selectChecks(current, ch, prTarget, selector{legacy, b}, selector{current, b})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"sample-remove-check", "removed"}, selected)
+}

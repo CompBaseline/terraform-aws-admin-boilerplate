@@ -71,7 +71,12 @@ func removalTouched(g gitReader, baseSelect bool, declRev, base, head string, fi
 // 宣言 base に select の検査があるときだけ判定し、gate が検査を選ぶ入力と、出力に添える行を返す。
 func prChange(g gitReader, tree, base checksdecl.Decl, o options, files []string) (checksdecl.Change, []string, error) {
 	ch := checksdecl.Change{Files: files}
-	if !hasSelect(tree) && !hasSelect(base) {
+	usesRemovalDiff := func(d checksdecl.Decl) bool {
+		return slices.ContainsFunc(d.Checks, func(c checksdecl.Check) bool {
+			return c.Select == checksdecl.SelectRemoval || c.Select == checksdecl.SelectRemovalTool
+		})
+	}
+	if !usesRemovalDiff(tree) && !usesRemovalDiff(base) {
 		return ch, nil, nil
 	}
 	reasons, tool, err := removalTouched(g, hasSelect(base), o.declRev, o.base, o.head, files)

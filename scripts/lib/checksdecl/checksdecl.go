@@ -32,6 +32,8 @@ const (
 	SelectRemoval = "removal"
 	// SelectRemovalTool は、取り除いた後の木を検査する検査のうち、取り除きの機構を変えるときにだけ選ぶものの印。
 	SelectRemovalTool = "removal-tool"
+	// SelectPromotionRemoval は、昇格前の取り除きの検証だけで走らせる印。
+	SelectPromotionRemoval = "promotion-removal"
 )
 
 var (
@@ -65,8 +67,7 @@ type Check struct {
 	// Parts は、検査の workflow が [SelectJob] で選び、step ごとに走らせる部分。持つ検査の Paths は、部分の Paths の和
 	// （[UnionPaths]）に一致させる。
 	Parts []Part `json:"parts,omitempty"`
-	// Select は、paths に代わる選び方。値は [SelectRemoval] か [SelectRemovalTool] で、持つ検査は
-	// [Change.RemovalTouched] か [Change.RemovalToolTouched] で走る。
+	// Select は、paths に代わる選び方。値は [SelectPromotionRemoval]・[SelectRemoval]・[SelectRemovalTool]。
 	Select string `json:"select,omitempty"`
 	// Removable は、この検査を宣言から外す Pull Request を gate が通してよい理由（ADR-0026 決定18）。無ければ通さない。gate は
 	// base の宣言の値を読むので、印を足す Pull Request と外す Pull Request は分かれる。
@@ -181,8 +182,8 @@ func validSelect(c Check, at func(string, ...any) error) error {
 	switch {
 	case c.Select == "":
 		return nil
-	case c.Select != SelectRemoval && c.Select != SelectRemovalTool:
-		return at("select は %q か %q です", SelectRemoval, SelectRemovalTool)
+	case c.Select != SelectRemoval && c.Select != SelectRemovalTool && c.Select != SelectPromotionRemoval:
+		return at("select は %q・%q・%q のどれかにします", SelectRemoval, SelectRemovalTool, SelectPromotionRemoval)
 	case len(c.Paths) > 0:
 		return at("select を持つ検査の paths は空の配列にします")
 	case c.Parts != nil || c.PlanEnv != "":
