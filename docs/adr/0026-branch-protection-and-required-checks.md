@@ -150,7 +150,8 @@ than in an ordinary repository.
     - An added line contains the name of something to be removed
 
     The checks selected by whether the change concerns the removal are started together by one workflow, which judges by the same rule inside it and calls only the checks
-    selected. The plan checks are called together by one workflow after it waits for the detection of in-infrastructure code (ADR-0024 decision 9).
+    selected. In this repository, `promotion-removal` checks run in the manual removal verification (decision 37) for the candidate commit before promotion. Pull Requests and pushes to a line do not select them. The rule that considers both the base and the merge result still applies to legacy declarations.
+    The plan checks are called together by one workflow after it waits for the detection of in-infrastructure code (ADR-0024 decision 9).
     The gate receives the checks one workflow calls together through that workflow's run.
 
     A change to a file whose regions cannot be interpreted is treated as concerning the removal. When the diff cannot be taken, the set

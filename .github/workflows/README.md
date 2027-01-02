@@ -135,7 +135,7 @@ commit.
 <!-- remover:begin -->
 ### Removal verification
 
-The checks with `select` (those that inspect the tree after removal) do not run on a push to a line. The person who promotes starts
+The checks with `select` (those that inspect the tree after removal) run before promotion. A Pull Request calls them only when its base or merge result still uses legacy selection. The person who promotes starts
 `removal-gate.yaml` once on the tip of the line (`gh workflow run removal-gate.yaml --ref <line>`), and the run calls all of them without
 selecting. Its verdict job `removed-tree-gate` (`make ci-needs-judge`) waits for every call and requires their success (ADR-0026 decisions 37 and 38).
 
