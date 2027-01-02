@@ -152,7 +152,7 @@ CI の `plan-<env>-workload` が示すのが、`env/<env>/main.tf` の呼ぶ mod
 5. ほかに承認できる人がいなければ、ここで実態の承認者数を下げる（[`.github/settings/README.md`](../../.github/settings/README.md) の「実態の承認者数だけを下げる」）
 6. `.github/settings/branches.json` から、その env の印 `bringing_up` だけを外す Pull Request を線へ merge する。`bringing_up_reviewers` は残す
 
-`make tag-*` と `make branch-*` は、`release_base` のブランチ（`production`）をここで作るまで落ちる。
+`make tag-*` と `make branch-*` は、`release_base` のブランチ（`admin`）を管理アカウントの初期化で作るまで落ちる。
 
 ### 3.4 昇格して確かめる
 

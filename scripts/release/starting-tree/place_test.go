@@ -79,6 +79,17 @@ func Test_placeBranch(t *testing.T) {
 		], "revert": "revert/"}`, got)
 	})
 
+	t.Run("admin が基点なら本番を戻しても移さない", func(t *testing.T) {
+		t.Parallel()
+
+		complete := strings.Replace(placeComplete, `, "release_base": true`, "", 1)
+		complete = strings.Replace(complete, `"env": "admin", "from": ["release/"]`, `"env": "admin", "from": ["release/"], "release_base": true`, 1)
+		got, err := placeBranch(branchesWithout(t, "prd"), complete, "prd")
+		require.NoError(t, err)
+		want := strings.Replace(complete, `"after": ["develop", "staging"]`, `"after": ["develop", "staging"], "bringing_up": true`, 1)
+		assert.JSONEq(t, want, got)
+	})
+
 	t.Run("本番の env は、起点を管理アカウントから移す", func(t *testing.T) {
 		t.Parallel()
 
@@ -130,7 +141,7 @@ func Test_baseKeys(t *testing.T) {
 	}{
 		"本番に両方が在る":      {`{"release_base": true, "after": []}`, "prd", true},
 		"本番に先行が無い":      {`{"release_base": true}`, "prd", false},
-		"本番に起点が無い":      {`{"after": []}`, "prd", false},
+		"本番に先行だけが在る":    {`{"after": []}`, "prd", true},
 		"ほかの env に無い":   {`{"env": "dev"}`, "dev", true},
 		"ほかの env に起点":   {`{"release_base": true}`, "dev", false},
 		"ほかの env に先行":   {`{"after": []}`, "dev", false},

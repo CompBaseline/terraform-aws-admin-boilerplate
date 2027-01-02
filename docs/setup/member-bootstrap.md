@@ -150,7 +150,7 @@ After that Pull Request is merged into the line, the repository administrator do
 5. If nobody else can approve, lower the actual required approval count now ("Lowering only the actual required approval count" in [`.github/settings/README.md`](../../.github/settings/README.md))
 6. Merge into the line a Pull Request that removes only the mark `bringing_up` of the env from `.github/settings/branches.json`. Keep `bringing_up_reviewers`
 
-`make tag-*` and `make branch-*` fail until the `release_base` branch (`production`) is created here.
+`make tag-*` and `make branch-*` fail until the `release_base` branch (`admin`) is created during management-account bootstrap.
 
 ### 3.4 Promoting and confirming
 

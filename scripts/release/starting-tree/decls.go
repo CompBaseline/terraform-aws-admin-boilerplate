@@ -257,7 +257,7 @@ func stringField(value, field string) (string, bool, error) {
 	return s, true, nil
 }
 
-// editBranches は、外す env の行を外し、昇格の起点（release_base）の prd も外すときは、起点を管理アカウントの行へ移します。
+// editBranches は、外す env の行を外し、既存のリリースの基点も外す場合は、管理アカウントへ移します。
 func editBranches(src string, s scope) (string, error) {
 	out, err := dropByField(src, "env", s.gone, "deploy")
 	if err != nil {
@@ -270,6 +270,7 @@ func editBranches(src string, s scope) (string, error) {
 	}
 
 	admin := span{}
+	bases := 0
 	left := make([]string, 0, len(rows))
 
 	for _, r := range rows {
@@ -280,9 +281,11 @@ func editBranches(src string, s scope) (string, error) {
 			return "", err
 		}
 
-		// 起点の行は1つだけで、prd が在ればその行。
-		if strings.Contains(row, `"release_base"`) != (env == promotionEnv) {
-			return "", xerrors.Wrapf(errShape, "起点（release_base）が %s の行ではありません", promotionEnv)
+		if strings.Contains(row, `"release_base"`) {
+			if env != keptEnv && env != promotionEnv {
+				return "", xerrors.Wrapf(errShape, "起点（release_base）が %s の行にあります", env)
+			}
+			bases++
 		}
 
 		if env == keptEnv {
@@ -300,8 +303,11 @@ func editBranches(src string, s scope) (string, error) {
 		return "", xerrors.Wrapf(errShape, "残る行の env が %s です（残すのは %s）", strings.Join(left, ", "), strings.Join(want, ", "))
 	}
 
-	if slices.Contains(want, promotionEnv) {
+	if bases == 1 {
 		return out, nil
+	}
+	if bases > 1 || slices.Contains(want, promotionEnv) {
+		return "", xerrors.Wrapf(errShape, "起点（release_base）が %d 件あります", bases)
 	}
 
 	row, err := appendMember(out[admin.value:admin.end], `"release_base": true`)

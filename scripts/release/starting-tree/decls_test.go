@@ -323,6 +323,14 @@ func Test_editBranches(t *testing.T) {
 		assert.JSONEq(t, `{"deploy": [{"branch": "admin", "env": "admin", "release_base": true}], "revert": "revert/"}`, got)
 	})
 
+	t.Run("admin が基点なら prd の有無で移さない", func(t *testing.T) {
+		t.Parallel()
+		src := strings.Replace(completeFiles()[branchesFile], `, "release_base": true`, "", 1)
+		src = strings.Replace(src, `"env": "admin"`, `"env": "admin", "release_base": true`, 1)
+		got, err := editBranches(src, removing("security", "log-archive", "dev", "stg"))
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"deploy": [{"branch": "admin", "env": "admin", "release_base": true}, {"branch": "production", "env": "prd"}], "revert": "revert/"}`, got)
+	})
 	t.Run("prd が残れば、起点を移さない", func(t *testing.T) {
 		t.Parallel()
 		got, err := editBranches(completeFiles()[branchesFile], removing("security", "log-archive", "dev", "stg"))
@@ -338,9 +346,8 @@ func Test_editBranches(t *testing.T) {
 	})
 
 	for name, src := range map[string]string{
-		"知らない env の行が残る":     `{"deploy": [{"env": "admin"}, {"env": "qa"}]}`,
-		"残る行が管理アカウントでない":     `{"deploy": [{"env": "qa"}]}`,
-		"管理アカウントが既に起点になっている": `{"deploy": [{"env": "admin", "release_base": true}]}`,
+		"知らない env の行が残る": `{"deploy": [{"env": "admin"}, {"env": "qa"}]}`,
+		"残る行が管理アカウントでない": `{"deploy": [{"env": "qa"}]}`,
 	} {
 		t.Run(name+"なら errShape", func(t *testing.T) {
 			t.Parallel()

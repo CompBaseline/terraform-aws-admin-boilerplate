@@ -190,23 +190,20 @@ var deployBranchOf = map[string]string{"security": "security", logArchive: logAr
 // foundationItems は、段2 が env のために足すもののすべてです。名前は presentItems が付けるもの。
 func foundationItems(env string) []string {
 	branch, gate := deployBranchOf[env], workflowDir+"deploy-gate-"+env+".yaml"
-	out := []string{
-		"デプロイブランチ " + branch + "（" + env + "）", rulesetDir + branch + ".json",
-		gate, gate + " の job deploy-source-check-" + env, gate + " の job plan-" + env + identitySuffix, gate + " の job plan-" + env + workloadSuffix,
-	}
-
 	kinds := []string{"plan", "apply", "apply-identity", "unlock", "unlock-identity", "ops-plan", "ops-apply", "ops-verify"}
 	// dev は、merge を運用の変更の承認とする。
 	if env != "dev" {
 		kinds = append(kinds, "ops-approve")
 	}
 
+	out := make([]string, 0, 6+len(kinds))
+	out = append(out,
+		"デプロイブランチ "+branch+"（"+env+"）", rulesetDir+branch+".json",
+		gate, gate+" の job deploy-source-check-"+env, gate+" の job plan-"+env+identitySuffix, gate+" の job plan-"+env+workloadSuffix,
+	)
+
 	for _, k := range kinds {
 		out = append(out, "environment "+env+"-"+k)
-	}
-
-	if env == "prd" {
-		out = append(out, "昇格の起点 prd")
 	}
 
 	return out

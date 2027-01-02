@@ -402,18 +402,15 @@ var predecessorEnvs = []string{"dev", "stg"}
 // promotionEnv は、昇格の先行を求める env（本番）。
 const promotionEnv = "prd"
 
-// validatePromotionOrder は、prd のデプロイブランチが在るとき、それが after を持ち、その集合が predecessorEnvs の env の
-// デプロイブランチとちょうど一致することを確かめます。先行の env のデプロイブランチが欠けていても、prd が在る限り拒む
-// （検査の対象を消すことで必須を外せないようにする）。prd のデプロイブランチが無い宣言は、after を持たないことだけを見る
-// （after を持てるのは release_base の要素だけで、branchdecl が確かめる）。
+// validatePromotionOrder は、prd だけが after を持ち、その集合が dev と stg のデプロイブランチに一致することを確かめます。
 func validatePromotionOrder(b branchdecl.Branches) error {
+	for _, d := range b.Deploy {
+		if d.Env != promotionEnv && d.After != nil {
+			return xerrors.Wrapf(branchdecl.ErrDeclaration, "%s は env %s のブランチではないので after を持てません", d.Branch, promotionEnv)
+		}
+	}
 	prd, ok := b.DeployForEnv(promotionEnv)
 	if !ok {
-		for _, d := range b.Deploy {
-			if d.After != nil {
-				return xerrors.Wrapf(branchdecl.ErrDeclaration, "%s は after を持つが、env %s のデプロイブランチがありません", d.Branch, promotionEnv)
-			}
-		}
 		return nil
 	}
 	var want []string

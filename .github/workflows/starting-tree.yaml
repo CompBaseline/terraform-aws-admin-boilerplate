@@ -1000,8 +1000,6 @@ jobs:
               env/admin/identity/providers.tf \
               env/admin/identity/tests/imports.tftest.hcl \
               env/admin/identity/tests/policy-input.tftest.hcl
-            # 昇格の起点が本番のブランチへ移る。
-            if [ "$TARGET" = prd ]; then printf 'M\t%s\n' .github/workflows/graphify.yaml; fi
           } | sort)
           got=$(git diff --cached HEAD --no-renames --name-status | sort)
           if [ "$got" != "$want" ]; then echo "::error::変わったファイルが、段2 のものではありません"; diff <(echo "$want") <(echo "$got") || true; exit 1; fi
@@ -1013,10 +1011,7 @@ jobs:
           removed=$(git diff --cached HEAD --no-renames --no-ext-diff --no-color --unified=0 | grep '^-' | grep -v '^---' | cut -c2- | while IFS= read -r line; do
             grep -qxF -- "${line}," .github/settings/branches.json || printf '%s\n' "$line"
           done | sed 's/^ *//' | tr -s ' ' | sort)
-          lines=$({
-            echo 'bootstrapping_account_ids = {}'
-            if [ "$TARGET" = prd ]; then printf '%s\n' '{ "branch": "admin", "env": "admin", "from": ["release/"], "release_base": true },' "- 'admin'"; fi
-          } | sort)
+          lines='bootstrapping_account_ids = {}'
           if [ "$removed" != "$lines" ]; then echo "::error::消えた行が、段2 のものではありません"; diff <(echo "$lines") <(echo "$removed") || true; exit 1; fi
           make starting-tree-check BASE="$(git rev-parse HEAD)" RUNNER_MODE=host
         shell: bash
