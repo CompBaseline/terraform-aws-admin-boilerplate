@@ -5,7 +5,7 @@ name: Graphify
 on:
   push:
     branches: # branch-set: release-base-lines
-      - 'production'
+      - 'admin'
       - 'release/**'
       - 'hotfix/**'
   workflow_dispatch:

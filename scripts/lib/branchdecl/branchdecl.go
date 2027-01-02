@@ -86,7 +86,7 @@ type DeployBranch struct {
 	// ReleaseBase は、タグを打ち、新しい線を切る基点のブランチであることを表す。宣言にちょうど1つ在る。
 	ReleaseBase bool `json:"release_base,omitempty"`
 	// After は、このブランチへの昇格の前に、同じ head を先頭に運び apply を成功させているべき先行のデプロイブランチ。
-	// どれか1つが満たせばよい。release_base の entry だけが持てる。
+	// どれか1つが満たせばよい。env を持つ entry だけが持てる。
 	After []string `json:"after,omitempty"`
 	// BringingUp は、env を足している途中で、ブランチがまだ在るとは限らないことを表す（ADR-0026 決定50）。宣言に1つまでで、
 	// [AdminEnv] の entry は持てない。
@@ -406,7 +406,7 @@ func validateBringingUp(b Branches) error {
 	return nil
 }
 
-// validateAfter は、after を持つのが release_base の entry だけで、その after が空でなく、名指す各々が自分でない・
+// validateAfter は、after を持つのが env を持つ entry だけで、その after が空でなく、名指す各々が自分でない・
 // 重ならない、env を持つデプロイブランチで、自分の from の線をすべて受け取れることを確かめます。先行が同じ線を
 // 受け取れなければ、その線から来た head はどの先行にも届かず、昇格が止まる。
 func validateAfter(b Branches) error {
@@ -426,8 +426,8 @@ func validateAfter(b Branches) error {
 }
 
 func validateAfterOf(d DeployBranch, byName map[string]DeployBranch) error {
-	if !d.ReleaseBase {
-		return xerrors.Wrapf(ErrDeclaration, "deploy の branch %q は release_base でないので after を持てません", d.Branch)
+	if d.Env == "" {
+		return xerrors.Wrapf(ErrDeclaration, "deploy の branch %q は env を持たないので after を持てません", d.Branch)
 	}
 	if len(d.After) == 0 {
 		return xerrors.Wrapf(ErrDeclaration, "deploy の branch %q の after が空です。先行を持たないなら after を書かないでください", d.Branch)

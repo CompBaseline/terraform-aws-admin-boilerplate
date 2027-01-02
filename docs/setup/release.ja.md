@@ -4,7 +4,7 @@
 
 ## 1. 概要
 
-Release のタグを打ち、同じ実行の中で次のリリース線を切って既定のブランチにする。タグの前に、基点のブランチ（`production`）の先頭の commit を固定し、その commit について、管理側の usecase ごとに宣言した必須の検査（`.github/settings/release-checks.json`）を走らせた結果を確かめ、すべて満たしたときに限りタグを打つ（[ADR-0024](../adr/0024-change-delivery-path.md) 決定25）。記録は Release に asset として添え、達否の表を本文に載せる。タグと線の作成を1つの実行にするのは、Release の公開から線の切り替えまでの間に、旧い線へ merge が入る隙間を作らないためである。
+Release のタグを打ち、同じ実行の中で次のリリース線を切って既定のブランチにする。タグの前に、基点のブランチ（`admin`）の先頭の commit を固定し、その commit について、管理側の usecase ごとに宣言した必須の検査（`.github/settings/release-checks.json`）を走らせた結果を確かめ、すべて満たしたときに限りタグを打つ（[ADR-0024](../adr/0024-change-delivery-path.md) 決定25）。記録は Release に asset として添え、達否の表を本文に載せる。タグと線の作成を1つの実行にするのは、Release の公開から線の切り替えまでの間に、旧い線へ merge が入る隙間を作らないためである。
 
 | 実施者 | 担当 |
 | --- | --- |
@@ -17,10 +17,10 @@ Release のタグを打ち、同じ実行の中で次のリリース線を切っ
 - 手元の `gh` が、対象のリポジトリへ書き込める利用者として認証されていること。`make tag-*` は workflow を起動し（`gh workflow run`）、Release を作って asset を添える。起動の前に照らすのは、利用者がリポジトリへ書き込めることと管理者であること（`permissions.push` と `permissions.admin`。既定のブランチを変えられるのは管理者だけである）で、token の scope は照らさない。token の権限で起動が拒まれればタグの前に止まり、Release の作成か添付が拒まれれば 5 の手順で足す
 - git の `origin` の fetch と push のすべての URL と、`gh` の対象（`GH_REPO` の上書きを含む）が、同じ GitHub のリポジトリであること。違えば、起動の前に止まる
 - `gh workflow run` が、起動した run の URL を出すこと。出さなければ、どの run が自分の起動かを決められないので、起動の後に止まる（起動した run は残る）
-- 版のリリースノート `.github/release/<版>.md` が、`production` の先頭に在ること（`release-notes` のスキルで作る）
+- 版のリリースノート `.github/release/<版>.md` が、`admin` の先頭に在ること（`release-notes` のスキルで作る）
 - 手元で Docker が動いていて、pre-push hook が通ること。タグの push は、ほかの push と同じく pre-push hook を起動する（`make tag-*` と `make branch-<種別>` の線の作成は API なので起動しない）。push は10分で打ち切り、hook に掛かる時間もその中に数える。同じ端末のほかの重い作業は hook を遅くするので、始める前に止める
 - タグを打つのは1つの端末だけであること。実行の lock と記録は端末の手元に在るので、別の端末の実行からはどちらも見えない
-- 手元の作業ツリーに未コミットの変更が無く、手元の `production` に origin に無い commit が無いこと。`make tag-*` は `production` へ切り替え、origin の先頭へ早送りする。変更かそのような commit があれば、切り替えずに止まる
+- 手元の作業ツリーに未コミットの変更が無く、手元の `admin` に origin に無い commit が無いこと。`make tag-*` は `admin` へ切り替え、origin の先頭へ早送りする。変更かそのような commit があれば、切り替えずに止まる
 - 既定のブランチがリリース線（`release/vX.Y.Z`）であること。hotfix の線が既定のままなら、閉じてリリース線へ戻してから打つ
 - `make tag-*` の開始から既定のブランチの切り替えまで、旧いリリース線への merge を止めること。待つ間に入った commit は新しい線に入らないので、タグの後に見つかると線を切らずに止まる（5 を見よ）
 
@@ -28,7 +28,7 @@ Release のタグを打ち、同じ実行の中で次のリリース線を切っ
 
 drift の検査は、各 env のデプロイブランチの先頭を plan する。記録は、各 root が実際に plan した commit の木が、固定した commit の木と同じときに限り、その root を満たしたとする。そのため、打つ前に6つのデプロイブランチ（`admin`・`security`・`log-archive`・`develop`・`staging`・`production`）の先頭を同じ木に揃える。
 
-昇格する commit を固定する前に、その版のリリースノート（`.github/release/<version>.md`）をリリース線へ merge する。タグは `production` の先頭のノートを読むので、昇格の後に merge したノートには、もう一度の昇格が要る。その merge からタグまでは、線へほかの Pull Request を merge しない。その変更を昇格すれば、版に入るがノートに載らない。昇格しなければ、次の線も切るタグが止まる。直しが要るときは、ノートも合わせて直し、commit の固定からやり直す。
+昇格する commit を固定する前に、その版のリリースノート（`.github/release/<version>.md`）をリリース線へ merge する。タグは `admin` の先頭のノートを読むので、昇格の後に merge したノートには、もう一度の昇格が要る。その merge からタグまでは、線へほかの Pull Request を merge しない。その変更を昇格すれば、版に入るがノートに載らない。昇格しなければ、次の線も切るタグが止まる。直しが要るときは、ノートも合わせて直し、commit の固定からやり直す。
 
 リリース線の同じ commit を、6つの env すべてへ昇格し、昇格の Pull Request がすべて merge されてから打つ。昇格する commit は、その commit の線の検証（`line-gate`）が成功してから固定する。成功の前に同じ線へ次の commit が入ると、前の commit の線の検証の run は取り消され、その commit を head とする昇格の Pull Request は required を満たせなくなる（ADR-0026 決定37）。次の2つの宛先は、さらに条件を満たした昇格だけを受け付ける。条件は [`.github/workflows/README.md`](../../.github/workflows/README.md) が持つ。
 
@@ -57,16 +57,16 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 
 `make tag-*` は次の順に進む。1〜5 のどこかで止まれば、タグを打たない。
 
-1. origin のタグから版を決める（手元にだけ在るタグは数えない）。最新のタグの Release が公開済みで、そのタグの達成の記録を持つことを確かめ、欠けていれば止まる（下の「前の版が揃っていないとき」）。作業ツリーに変更が無いことを確かめ、`production` を origin の先頭へ早送りし、リリースノートを確かめる。`make tag-patch` などは、最新のタグが既に `production` の先頭に在るときも止まる。同じ版のタグが手元に残っていれば、この実行が作るタグと同じことを確かめる。同じ版の別の実行が無いことを確かめる（`tmp/release/<版>.lock` を作る。10 の確かめまで持つ）。その後に origin のタグを読み直し、最新のタグが変わったか、打つ版が届いていれば止まる
-2. git の `origin` と `gh` の対象が同じリポジトリであること（版を決めた直後、1 の GitHub を読む確かめより前に見る）と、利用者がそこへ書き込めて管理者であることを確かめる。`NEXT` が線を切る種別なら、記録の workflow を起動する前に、次の線を切れること（6 の確かめを、固定する前の `production` の先頭について）も確かめる
-3. `production` の先頭の commit と木を固定し、6つのデプロイブランチの先頭の木を照らす。宣言と対象とノートは、作業ツリーでなく、固定した commit の木から読む（`git archive` で取り出し、`git ls-tree` の通常のファイルと path と中身を照らす）
-4. scheduled-verify を `production` で、drift を既定のブランチ（リリース線）で起動し、`gh` が返した run を、workflow・event・ref（scheduled-verify は commit も）を照らしてから完了まで待つ。scheduled-verify の所要は約10〜20分。drift は多くが10分未満だが、job が runner を待つと1時間近く掛かることがある。run ごとに、待ち始めから90分以上経った照会でまだ完了していなければ止まる
+1. origin のタグから版を決める（手元にだけ在るタグは数えない）。最新のタグの Release が公開済みで、そのタグの達成の記録を持つことを確かめ、欠けていれば止まる（下の「前の版が揃っていないとき」）。作業ツリーに変更が無いことを確かめ、`admin` を origin の先頭へ早送りし、リリースノートを確かめる。`make tag-patch` などは、最新のタグが既に `admin` の先頭に在るときも止まる。同じ版のタグが手元に残っていれば、この実行が作るタグと同じことを確かめる。同じ版の別の実行が無いことを確かめる（`tmp/release/<版>.lock` を作る。10 の確かめまで持つ）。その後に origin のタグを読み直し、最新のタグが変わったか、打つ版が届いていれば止まる
+2. git の `origin` と `gh` の対象が同じリポジトリであること（版を決めた直後、1 の GitHub を読む確かめより前に見る）と、利用者がそこへ書き込めて管理者であることを確かめる。`NEXT` が線を切る種別なら、記録の workflow を起動する前に、次の線を切れること（6 の確かめを、固定する前の `admin` の先頭について）も確かめる
+3. `admin` の先頭の commit と木を固定し、6つのデプロイブランチの先頭の木を照らす。宣言と対象とノートは、作業ツリーでなく、固定した commit の木から読む（`git archive` で取り出し、`git ls-tree` の通常のファイルと path と中身を照らす）
+4. scheduled-verify を `admin` で、drift を既定のブランチ（リリース線）で起動し、`gh` が返した run を、workflow・event・ref（scheduled-verify は commit も）を照らしてから完了まで待つ。scheduled-verify の所要は約10〜20分。drift は多くが10分未満だが、job が runner を待つと1時間近く掛かることがある。run ごとに、待ち始めから90分以上経った照会でまだ完了していなければ止まる
 5. scheduled-verify の job と、対象の単位ごとの結果の artifact と、drift の記録の artifact を集め、宣言と突き合わせる。記録と表を `tmp/release/<版>/` に書く。未達なら止まる
 6. `NEXT` が線を切る種別なら、次の線を切れることを確かめる。既定のブランチがリリース線で、予定の線より古いこと、旧い線に固定した commit から辿れない commit（未昇格の commit）が無いこと、予定の線が origin に無いこと。どれかが満たされなければタグを打たずに止まる
-7. `production` の先頭が固定した commit から動いていないことと、打つ版を除いた origin の最新のタグが 1 から変わっていないことを確かめ、その commit に手元でタグを作り、そのタグだけを push し、origin を読んで届いたことを確かめる。コマンドが失敗しても push は届いていることがあるので、origin の状態で決める。在れば 8 へ進む。無いか、origin を読めなければ、手元のタグを残して止まる。どちらのときも同じコマンドを打ち直す（origin にタグが無い間は、`make tag-patch` などでも次の版へ進まない）。push が遅れて届いていれば、その実行は止まって `make tag-resume` を名指す。次の実行は、残った手元のタグを作り直さずに使う。残ったタグが、その実行の作るタグと違えば（別の commit、別の本文、別の名前で作ったタグ、annotated でないタグ）、止まって `git tag -d` のコマンドを出す。何を指しているかを読んでから消す。署名は比べないので、タグに署名する端末（`tag.gpgSign`）でも、残ったタグを使う
+7. `admin` の先頭が固定した commit から動いていないことと、打つ版を除いた origin の最新のタグが 1 から変わっていないことを確かめ、その commit に手元でタグを作り、そのタグだけを push し、origin を読んで届いたことを確かめる。コマンドが失敗しても push は届いていることがあるので、origin の状態で決める。在れば 8 へ進む。無いか、origin を読めなければ、手元のタグを残して止まる。どちらのときも同じコマンドを打ち直す（origin にタグが無い間は、`make tag-patch` などでも次の版へ進まない）。push が遅れて届いていれば、その実行は止まって `make tag-resume` を名指す。次の実行は、残った手元のタグを作り直さずに使う。残ったタグが、その実行の作るタグと違えば（別の commit、別の本文、別の名前で作ったタグ、annotated でないタグ）、止まって `git tag -d` のコマンドを出す。何を指しているかを読んでから消す。署名は比べないので、タグに署名する端末（`tag.gpgSign`）でも、残ったタグを使う
 8. ノートの後に達否の表を連ねた本文で Release を作り、記録（`release-record.json`）を添え、読み戻して判定した記録と同じことを確かめる。ここで止まったときは、push したタグが残る（5 の手順で足す）
-9. `NEXT` が線を切る種別なら、6 の確かめを、基点の先頭が固定した commit のままであることと合わせてもう一度行い、固定した commit が origin の `production` の先頭であることを GitHub の compare の API で確かめ、固定した commit を指す次の線を GitHub の refs の API で作り（既に在れば失敗する作成で、手元のブランチを作らない）、既定のブランチをその線へ切り替える。作成が「既に在る」で失敗したときは、その線の先頭を読み、固定した commit と同じなら作成済みとして進み、違えば止まる。線を作った後は、切り替えまで確かめ直さずに進む（どこかの段が失敗すれば、そこで止まる）
-10. 既定のブランチと、origin の線の先頭を読み直し、予定の線と固定した commit であることを確かめる。違えば、期待と実際を出して止まる（自動では戻さない）。手元の checkout は `production` のままになる。最後の出力が、新しい線へ移るコマンド（`git fetch origin`、続けて `git switch <線>`）を名指す
+9. `NEXT` が線を切る種別なら、6 の確かめを、基点の先頭が固定した commit のままであることと合わせてもう一度行い、固定した commit が origin の `admin` の先頭であることを GitHub の compare の API で確かめ、固定した commit を指す次の線を GitHub の refs の API で作り（既に在れば失敗する作成で、手元のブランチを作らない）、既定のブランチをその線へ切り替える。作成が「既に在る」で失敗したときは、その線の先頭を読み、固定した commit と同じなら作成済みとして進み、違えば止まる。線を作った後は、切り替えまで確かめ直さずに進む（どこかの段が失敗すれば、そこで止まる）
+10. 既定のブランチと、origin の線の先頭を読み直し、予定の線と固定した commit であることを確かめる。違えば、期待と実際を出して止まる（自動では戻さない）。手元の checkout は `admin` のままになる。最後の出力が、新しい線へ移るコマンド（`git fetch origin`、続けて `git switch <線>`）を名指す
 
 **前の版が揃っていないとき。** 最新のタグに Release が無いか、Release が draft か、記録が添えられていないか、添えた記録がそのタグの達成の記録でなければ、`make tag-*` は手元のブランチを切り替える前に止まり、版・足りないもの・次に打つコマンドを出す。次の順に進める。
 
@@ -137,7 +137,7 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 
 タグを push した後に Release の作成か asset の添付が失敗したら、`make tag-resume VERSION=vX.Y.Z` で欠けを足す。手元の `tmp/release/<版>/release-record.json` が、その版の、タグの commit と木に結びつき、run が最初の attempt で、すべての行が達成の記録でなければ、何もせずに止まる。記録の行が宣言の求めるすべての行かは、記録を作った判定が確かめたもので、再開では照らし直さない。Release を名指しで取得し、無ければ、タグの commit のノートと、その記録から作り直した表で作る。draft なら、公開するか消すかを人が決めるので止まる。asset が無ければ添え、在れば置き換えずに読み戻して記録と照らす。タグは打ち直さない。`tag-resume` は線を切らない。Release と asset が揃った後、線は下の `make tag-line-resume` で切る。
 
-**Release の公開の後に、線の段だけが止まったとき**は、`make tag-line-resume VERSION=vX.Y.Z NEXT=<種別>` で欠けた段を足す。止まったときの出力が、打つべきコマンドを名指す。`make tag-*` を打ち直さない —— `production` の先頭がタグの commit の間は `make tag-patch` などは止まるが、動いた後は次の版のタグへ進む。
+**Release の公開の後に、線の段だけが止まったとき**は、`make tag-line-resume VERSION=vX.Y.Z NEXT=<種別>` で欠けた段を足す。止まったときの出力が、打つべきコマンドを名指す。`make tag-*` を打ち直さない —— `admin` の先頭がタグの commit の間は `make tag-patch` などは止まるが、動いた後は次の版のタグへ進む。
 
 `tag-line-resume` は手元の記録を使わない。origin のタグの commit と、Release（draft でないこと）の記録の asset を照らし、書き込みの前に利用者が書き込めて管理者であることを確かめ、`NEXT` から予定の線を決めて、origin の状態から欠けた段を決める。`make tag-*` と同じく、作業ツリーに変更があれば止まり、走る間は `tmp/release/<版>.lock` を持つ。
 
@@ -177,19 +177,19 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 
 リリースごとに:
 
-1. `production` への昇格の後、タグの前に、確認用の起動をし、artifact `portal-preview` のページを見る。
+1. `admin` への昇格の後、タグの前に、確認用の起動をし、artifact `portal-preview` のページを見る。
 
    ```sh
-   gh workflow run portal.yaml --ref production
+   gh workflow run portal.yaml --ref admin
    ```
 
-2. `make tag-*` が終わった後、`production` への次の昇格の前に、公開する。
+2. `make tag-*` が終わった後、`admin` への次の昇格の前に、公開する。
 
    ```sh
-   gh workflow run portal.yaml --ref production -f publish=true
+   gh workflow run portal.yaml --ref admin -f publish=true
    ```
 
-- 版を公開できるのは、`production` の先頭がそのタグの commit である間だけである。次の昇格が入ると、その版はもう公開できない。次のリリースを待つ。タグそのものを指した起動は、environment が拒む
+- 版を公開できるのは、`admin` の先頭がそのタグの commit である間だけである。次の昇格が入ると、その版はもう公開できない。次のリリースを待つ。タグそのものを指した起動は、environment が拒む
 - 公開が失敗したら、同じコマンドで新しく起動する。失敗した run の再実行では公開しない
 - 公開をやめるときは、先に Settings > Pages で公開を取り下げ、その後で environment `github-pages` を消す。見本の取り除きが消すのはこのリポジトリのファイルだけで、公開済みのページと environment は、こうして消すまで残る
 

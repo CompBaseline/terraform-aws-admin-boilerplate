@@ -205,10 +205,6 @@ func foundationItems(env string) []string {
 		out = append(out, "environment "+env+"-"+k)
 	}
 
-	if env == "prd" {
-		out = append(out, "昇格の起点 prd")
-	}
-
 	return out
 }
 

@@ -1,9 +1,9 @@
 {
   "deploy": [
-    { "branch": "admin", "env": "admin", "from": ["release/"] },
+    { "branch": "admin", "env": "admin", "from": ["release/"], "release_base": true },
     { "branch": "security", "env": "security", "from": ["release/"] },
     { "branch": "log-archive", "env": "log-archive", "from": ["release/"] },
-    { "branch": "production", "env": "prd", "from": ["release/"], "release_base": true, "after": ["develop", "staging"] },
+    { "branch": "production", "env": "prd", "from": ["release/"], "after": ["develop", "staging"] },
     { "branch": "staging", "env": "stg", "from": ["release/"] },
     { "branch": "develop", "env": "dev", "from": ["release/"] }
   ],

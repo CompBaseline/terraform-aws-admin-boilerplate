@@ -151,7 +151,7 @@ workflow が、その commit の木に対して path で絞らずに自身を起
 ### 手動の検証
 
 `scheduled-verify.yaml` は、手動の起動で選んだ ref に、`select` を持つものも含めて、木だけで決まる required の検査の
-すべてを呼ぶ（ADR-0017 決定8 の手動の起動の行）。新しいタグを打つ `make tag-*` が、このファイルの名前で `production` に起動し、
+すべてを呼ぶ（ADR-0017 決定8 の手動の起動の行）。新しいタグを打つ `make tag-*` が、このファイルの名前で `admin` に起動し、
 結果を Release に記録し、要る結果が欠ければタグの前に止まる（[`docs/setup/release.md`](../../docs/setup/release.md)）。判定の job（`line-gate`）は持たない。手動の run の
 check-run を、昇格が待つ `line-gate` の context に混ぜないためである。通知は持たない。起動した人が結果を読む。
 `make required-check-lint` が、`inputs` の無い `workflow_dispatch` だけで起動することと、

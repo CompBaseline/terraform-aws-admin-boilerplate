@@ -71,7 +71,7 @@ func Test_foundationItems(t *testing.T) {
 
 	assert.Contains(t, foundationItems("stg"), "environment stg-ops-approve")
 	assert.NotContains(t, foundationItems("dev"), "environment dev-ops-approve")
-	assert.Contains(t, foundationItems("prd"), "昇格の起点 prd")
+	assert.NotContains(t, foundationItems("prd"), "昇格の起点 prd")
 	assert.NotContains(t, foundationItems("stg"), "昇格の起点 stg")
 	assert.Contains(t, foundationItems("dev"), rulesetDir+"develop.json")
 }

@@ -40,19 +40,21 @@ func undone(before, after, field string, values []string, path ...string) error 
 	return nil
 }
 
-// placeBranch は、env のデプロイブランチの行を、立ち上げ中の印を付けて戻します。昇格の起点（release_base）は、本番の行を戻すときだけ、
-// 管理アカウントの行から移します。
+// placeBranch は、env のデプロイブランチの行を、立ち上げ中の印を付けて戻します。完成の木で本番がリリースの基点なら、
+// 管理アカウントの行からその印を移します。
 func placeBranch(src, complete, env string) (string, error) {
 	out, err := placeRows(src, complete, "env", []string{env}, "deploy")
 	if err != nil {
 		return "", err
 	}
 
+	movesBase := false
 	if out, err = editRow(out, "env", env, func(row string) (string, error) {
 		if err := baseKeys(row, env); err != nil {
 			return "", err
 		}
 
+		movesBase = strings.Contains(row, `"release_base"`)
 		return appendMember(row, `"`+bringingUpKey+`": true`)
 	}, "deploy"); err != nil {
 		return "", err
@@ -66,22 +68,23 @@ func placeBranch(src, complete, env string) (string, error) {
 		return "", err
 	}
 
+	if !movesBase {
+		return out, nil
+	}
 	return editRow(out, "env", managementEnv, dropBase, "deploy")
 }
 
-// baseKeys は、起点と先行の鍵が、本番の行には両方在り、ほかの行にはどちらも無いことを確かめます。
+// baseKeys は、本番だけが先行を持ち、メンバーでは本番だけがリリースの基点になれることを確かめます。
 func baseKeys(row, env string) error {
 	kids, _, err := children(row)
 	if err != nil {
 		return err
 	}
-
-	for _, key := range []string{releaseBaseKey, afterKey} {
-		if slices.ContainsFunc(kids, func(k span) bool { return k.key == key }) != (env == promotionEnv) {
-			return xerrors.Wrapf(errShape, "完成の木の %s の行の %s の有無が、想定と違います（在るのは %s の行だけ）", env, key, promotionEnv)
-		}
+	hasAfter := slices.ContainsFunc(kids, func(k span) bool { return k.key == afterKey })
+	hasBase := slices.ContainsFunc(kids, func(k span) bool { return k.key == releaseBaseKey })
+	if hasAfter != (env == promotionEnv) || (hasBase && env != promotionEnv) {
+		return xerrors.Wrapf(errShape, "完成の木の %s の行の %s または %s が想定と違います", env, afterKey, releaseBaseKey)
 	}
-
 	return nil
 }
 

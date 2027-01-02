@@ -72,12 +72,12 @@ func Test_allowedChanges(t *testing.T) {
 func Test_foundationChanges(t *testing.T) {
 	t.Parallel()
 
-	t.Run("ruleset はブランチの名前で足し、昇格の起点は prd だけが移す", func(t *testing.T) {
+	t.Run("ruleset はブランチの名前で足し、グラフの起動条件は動かさない", func(t *testing.T) {
 		t.Parallel()
 
 		assert.Contains(t, foundationChanges("dev"), "A .github/settings/rulesets/develop.json")
 		assert.NotContains(t, foundationChanges("dev"), "M .github/workflows/graphify.yaml")
-		assert.Contains(t, foundationChanges("prd"), "M .github/workflows/graphify.yaml")
+		assert.NotContains(t, foundationChanges("prd"), "M .github/workflows/graphify.yaml")
 	})
 }
 

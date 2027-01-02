@@ -51,16 +51,10 @@ func allowedChanges(s chainStep) ([]string, []*regexp.Regexp) {
 }
 
 func foundationChanges(env string) []string {
-	out := append(prefixed("A ", rulesetDir+deployBranch[env]+".json", workflowDir+"deploy-gate-"+env+".yaml", openedPlanFile, bootstrapTest),
+	return append(prefixed("A ", rulesetDir+deployBranch[env]+".json", workflowDir+"deploy-gate-"+env+".yaml", openedPlanFile, bootstrapTest),
 		prefixed("M ", ".claude/settings.json", egressFile, branchesFile, environmentsFile, workflowDir+"deploy-gate.yaml", workflowDir+"trivy-fs.yaml",
 			workflowDir+"trivy-release-gate.yaml", policyDeclFile, identityFile, adminProvider, importsTest, inputTest)...)
 
-	// 昇格の起点が本番のブランチへ移る。
-	if env == "prd" {
-		out = append(out, "M "+workflowDir+"graphify.yaml")
-	}
-
-	return out
 }
 
 func prefixed(prefix string, files ...string) []string {

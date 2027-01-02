@@ -150,7 +150,7 @@ selecting. Its verdict job `removed-tree-gate` (`make ci-needs-judge`) waits for
 ### Manual verification
 
 `scheduled-verify.yaml` calls every required check determined by the tree alone, those with `select` included, against the ref chosen on manual dispatch
-(the manual-run row of ADR-0017 decision 8). The `make tag-*` targets that create a new tag dispatch it by this file name on `production`,
+(the manual-run row of ADR-0017 decision 8). The `make tag-*` targets that create a new tag dispatch it by this file name on `admin`,
 record the results in the Release, and stop before the tag if a required result is missing ([`docs/setup/release.md`](../../docs/setup/release.md)). It has no judgment job (`line-gate`). This keeps the manual run's
 check-runs out of the `line-gate` context that promotion waits for. It has no notification: whoever dispatches it reads the result.
 `make required-check-lint` confirms that it triggers only on `workflow_dispatch` without `inputs`
