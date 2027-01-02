@@ -23,19 +23,16 @@
 //
 // 受付が GitHub で run を問う起動のイベントは、上の4つの道具が出す event の組ごとに、MERGE_SHA の木のその workflow の
 // on: に在ることを確かめる（branches・paths・types の絞り込みと inputs は照らさない）。event の行の workflow は、同じ道具のほかの行の
-// workflow と過不足なく一致する。repo-settings には行を必ず求める。ほかの3つの道具が行を1つも出さなければ、
-// それを失敗の理由にはせず event-unchecked と記録する（`contract none` を述べる promotion-order は、照らすものが無いので記録しない）。
-// その記録は、その道具について決定50 の起動のイベントの保証（promotion-egress は、apply の job の名前の保証も）が成り立っていない
-// ことを述べる。promotion-egress の行が job の名前を持つときは、その2つが MERGE_SHA の木の同じ workflow に、REST の job の一覧での名前で
-// ちょうど1つずつ在ることも確かめる。
+// workflow と過不足なく一致する。イベントの行が1つも無い道具があれば、その先頭は失敗となる。先頭の宣言に prd がなく、
+// promotion-order が `contract none` を返す場合は、promotion-order のイベント照合を省く。promotion-egress が述べる apply の job は、
+// MERGE_SHA の木の同じ workflow に、REST の job の一覧での名前でちょうど1つずつ在ることも確かめる。
 //
 // 受付の読み取りと名前の一覧は先頭のコードが出し、このコードはそれを MERGE_SHA の木と照らすだけである。
 //
 // 出す行は、対象ごとの `promotion-compat: <branch> <env> <先頭> <scripts の木> <ok|fail>`（検査）・
 // `promotion-compat: <branch> <env> left-out <理由>`（除外）・`promotion-compat: <branch> <env> refused`（拒否）と、fail と拒否の理由の
-// 行、検査した対象で起動のイベントを照らせなかった道具ごとの `promotion-compat: <branch> <env> event-unchecked <道具>`、最後の
-// `promotion-compat: targets <対象> examined <検査> left-out <除外> refused <拒否> builds <build> failed <fail> event-unchecked <組>`
-// （どれも数。組は対象と道具の組）。終了コードは、拒否も fail も無く検査が1件以上のときが 0、読み切ったうえでそうでないときが 1、
+// 行と、最後の `promotion-compat: targets <対象> examined <検査> left-out <除外> refused <拒否> builds <build> failed <fail>`
+// （どれも数）。終了コードは、拒否も fail も無く検査が1件以上のときが 0、読み切ったうえでそうでないときが 1、
 // 入力の誤りか読み切れないときが 2。
 package main
 
@@ -91,7 +88,7 @@ func dispatch(args []string, getenv func(string) string, d deps, dir string, out
 	return xerrors.Join(err, appendFile(getenv("GITHUB_STEP_SUMMARY"), text))
 }
 
-// appendFile は、path（空なら何もしない）へ text を足します。
+// appendFile は、path が空なら何も書かずに成功します。
 func appendFile(path, text string) error {
 	if path == "" {
 		return nil

@@ -11,17 +11,7 @@ import (
 // kindEvent は、受付が GitHub で run を問う起動のイベントを述べる契約の行の種類。
 const kindEvent = "event"
 
-// eventRequired は、起動のイベントの行が1つも無ければ失敗にする道具。ほかの道具では [toolResult] の unchecked にする。
-var eventRequired = map[string]bool{toolSettings: true}
-
 type eventRow struct{ workflow, event string }
-
-// toolResult は、対象1つに道具1つを当てた結果。unchecked は、読めた契約が起動のイベントの行を1つも持たず、
-// それを失敗にしなかったこと。promotion-egress では、base の行が起動のイベントと apply の job の名前を持たないことを指す。
-type toolResult struct {
-	reasons   []string
-	unchecked bool
-}
 
 // splitEvents は、道具 tool の契約の行を、event の行（`event <workflow> <event>` の3欄）とそれ以外に分けます。重複は理由にする。
 // 欄の数の違う行は分けずに残し、道具の行の読み手に判定させる（promotion-order の行は、宛先のブランチの名前で始まる）。
@@ -55,12 +45,9 @@ func workflowsAtField(lines []string, at int) []string {
 
 // eventResult は、道具 tool の event の行を merge の木の workflow の on: と照らします。named は、受付がその道具で探す workflow の
 // 名前で、event の行の workflow と過不足なく一致することを求める。
-func eventResult(tool string, events []eventRow, named []string, wf *workflows) toolResult {
+func eventResult(tool string, events []eventRow, named []string, wf *workflows) []string {
 	if len(events) == 0 {
-		if eventRequired[tool] {
-			return toolResult{reasons: []string{fmt.Sprintf("先頭の %s が、起動のイベントの行を1つも出しません", tool)}}
-		}
-		return toolResult{unchecked: true}
+		return []string{fmt.Sprintf("先頭の %s が、起動のイベントの行を1つも出しません", tool)}
 	}
 	var reasons []string
 	for _, name := range named {
@@ -81,18 +68,18 @@ func eventResult(tool string, events []eventRow, named []string, wf *workflows) 
 			reasons = append(reasons, fmt.Sprintf("merge の木の %s が、先頭の %s が探す %s で起動しません", e.workflow, tool, e.event))
 		}
 	}
-	return toolResult{reasons: reasons}
+	return reasons
 }
 
 // readRow は、promotion-egress read の木1つの行。末尾の workflow・起動のイベント・apply の2つの job の名前（Go の文字列の字面）は
-// 一続きで、base の行だけが持てる。
+// 一続きで読む。base と head の違いは [readResult] が検査する。
 var readRow = regexp.MustCompile(`^promotion-egress: read (\S+) (base|head) ([0-9a-f]{40}) jobs [1-9][0-9]*(?: event (\S+) (\S+) apply ("(?:[^"\\]|\\.)*") ("(?:[^"\\]|\\.)*"))?$`)
 
 // readResult は、成功した promotion-egress read の出力 out が、env と2つの SHA についての base の行・head の行・受理の結論の
 // 3行だけであることを確かめ、base の行の起動のイベントと apply の2つの job の名前を merge の木と照らします。
-func readResult(out, env, baseSHA, headSHA string, wf *workflows) toolResult {
+func readResult(out, env, baseSHA, headSHA string, wf *workflows) []string {
 	rows := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	unreadable := toolResult{reasons: []string{fmt.Sprintf("先頭の promotion-egress read の出力を読めません: %q", out)}}
+	unreadable := []string{fmt.Sprintf("先頭の promotion-egress read の出力を読めません: %q", out)}
 	if len(rows) != 3 || rows[2] != toolEgress+": verdict accept" {
 		return unreadable
 	}
@@ -110,9 +97,8 @@ func readResult(out, env, baseSHA, headSHA string, wf *workflows) toolResult {
 	if idErr != nil || wlErr != nil || id == "" || wl == "" || id == wl {
 		return unreadable
 	}
-	r := eventResult(toolEgress, []eventRow{{workflow: base[4], event: base[5]}}, []string{base[4]}, wf)
-	r.reasons = append(r.reasons, applyJobReasons(base[4], []string{id, wl}, wf)...)
-	return r
+	reasons := eventResult(toolEgress, []eventRow{{workflow: base[4], event: base[5]}}, []string{base[4]}, wf)
+	return append(reasons, applyJobReasons(base[4], []string{id, wl}, wf)...)
 }
 
 // applyJobReasons は、merge の木の workflow name が、REST の job の一覧で jobs のそれぞれの名前を持つ job をちょうど1つずつ持たない
