@@ -1000,8 +1000,6 @@ jobs:
               env/admin/identity/providers.tf \
               env/admin/identity/tests/imports.tftest.hcl \
               env/admin/identity/tests/policy-input.tftest.hcl
-            # 昇格の起点が本番のブランチへ移る。
-            if [ "$TARGET" = prd ]; then printf 'M\t%s\n' .github/workflows/graphify.yaml; fi
           } | sort)
           got=$(git diff --cached HEAD --no-renames --name-status | sort)
           if [ "$got" != "$want" ]; then echo "::error::変わったファイルが、段2 のものではありません"; diff <(echo "$want") <(echo "$got") || true; exit 1; fi
