@@ -163,7 +163,7 @@ func Test_readResult(t *testing.T) {
 		t.Parallel()
 		files := edited(t, applyDev, "  "+id+":\n", "  x:\n")
 		files[applyDev] = strings.Replace(files[applyDev], "  "+wl+":\n", "  y:\n", 1)
-		assert.Equal(t, []string{lost(id), lost(wl)}, readResult(okOut, "dev", a, b, wfOf(files)).reasons)
+		assert.Equal(t, []string{lost(id), lost(wl)}, readResult(okOut, "dev", a, b, wfOf(files)))
 	})
 
 	t.Run("merge の木に workflow が無ければ、読めない理由だけを1つ返す", func(t *testing.T) {
@@ -268,10 +268,32 @@ func Test_lineReasons(t *testing.T) {
 	t.Parallel()
 	ct := contractTools[slices.IndexFunc(contractTools, func(c contractTool) bool { return c.name == toolOrder })]
 	lines := contractLines(orderOld, toolOrder)
-	assert.Equal(t, []string{"先頭の promotion-order が、起動のイベントの行を1つも出しません"}, lineReasons(ct, lines, wfOf(okFiles()), true))
-	assert.Len(t, lineReasons(ct, append(lines, "a b"), wfOf(okFiles()), true), 2)
-	assert.Empty(t, lineReasons(ct, []string{contractNone}, wfOf(okFiles()), false))
-	assert.Len(t, lineReasons(ct, lines, wfOf(okFiles()), false), 1)
+	for name, c := range map[string]struct {
+		lines []string
+		prd   bool
+		want  []string
+	}{
+		"prd があればイベントの欠落を理由にする": {
+			lines: lines, prd: true,
+			want: []string{"先頭の promotion-order が、起動のイベントの行を1つも出しません"},
+		},
+		"イベントの欠落と契約の誤りを両方示す": {
+			lines: append(slices.Clone(lines), "a b"), prd: true,
+			want: []string{`promotion-order の契約の行 "a b" を読めません`, "先頭の promotion-order が、起動のイベントの行を1つも出しません"},
+		},
+		"prd がなければ none 単独を受け付ける": {
+			lines: []string{contractNone},
+		},
+		"prd がなければ none とイベントの混在を拒む": {
+			lines: []string{contractNone, "event terraform-apply-dev.yaml push"},
+			want:  []string{`宣言に env prd の無い先頭の promotion-order contract が、"none" だけを述べません: ["none" "event terraform-apply-dev.yaml push"]`},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, lineReasons(ct, c.lines, wfOf(okFiles()), c.prd))
+		})
+	}
 }
 
 func Test_contractReasons_events(t *testing.T) {
@@ -394,13 +416,15 @@ func Test_run_events(t *testing.T) {
 			merge := r.commit(baseTree())
 			r.tips(tips)
 			d := mixedDeps(c.old)
+			failed := len(c.oldAt)
 			want := mixedReport(tips, scripts, c.old, c.oldAt) +
-				fmt.Sprintf("promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds %d failed %d\n", c.builds, len(c.oldAt))
-			var out bytes.Buffer
+				fmt.Sprintf("promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds %d failed %d\n", c.builds, failed)
 			code := 0
-			if len(c.oldAt) > 0 {
+			if failed > 0 {
 				code = 1
+				want += fmt.Sprintf("❌ promotion-compat: 拒否 0 件、読めない先頭 %d 件: %s\n", failed, errCompat)
 			}
+			var out bytes.Buffer
 			assert.Equal(t, code, run([]string{"check"}, envOf(base, merge, t.TempDir()), d, r.dir, &out), out.String())
 			assert.Equal(t, want, out.String())
 		})
