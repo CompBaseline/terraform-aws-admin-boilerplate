@@ -144,7 +144,7 @@ func Test_run(t *testing.T) {
 		assert.Contains(t, out.String(), "promotion-compat: admin admin ")
 		assert.Contains(t, out.String(), "promotion-compat: production prd ")
 		assert.Contains(t, out.String(), "promotion-compat: develop dev ")
-		assert.True(t, strings.HasSuffix(out.String(), "promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds 1 failed 0 event-unchecked 0\n"), out.String())
+		assert.True(t, strings.HasSuffix(out.String(), "promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds 1 failed 0\n"), out.String())
 	})
 
 	t.Run("fail が在れば 1", func(t *testing.T) {
@@ -510,13 +510,12 @@ func Test_readReasons(t *testing.T) {
 			f := okTools()
 			f.outputs["promotion-egress read"] = c.r
 			got := readReasons(f.deps(), t.TempDir(), t.TempDir(), strings.Repeat("b", 40), target{env: "dev", tip: strings.Repeat("a", 40)}, "promotion-egress", wfOf(okFiles()))
-			assert.False(t, got.unchecked)
 			if c.want == "" {
-				assert.Empty(t, got.reasons)
+				assert.Empty(t, got)
 				return
 			}
-			require.Len(t, got.reasons, 1)
-			assert.Contains(t, got.reasons[0], c.want)
+			require.Len(t, got, 1)
+			assert.Contains(t, got[0], c.want)
 		})
 	}
 
@@ -525,8 +524,8 @@ func Test_readReasons(t *testing.T) {
 		d := okTools().deps()
 		d.exec = func(string, string, []string, ...string) (string, int, error) { return "", 0, os.ErrNotExist }
 		got := readReasons(d, t.TempDir(), t.TempDir(), "m", target{}, "x", wfOf(nil))
-		require.Len(t, got.reasons, 1)
-		assert.Contains(t, got.reasons[0], "起動できません")
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0], "起動できません")
 	})
 }
 
@@ -548,7 +547,7 @@ func Test_report(t *testing.T) {
 		t.Parallel()
 		text, err := report([]target{a, b}, []verdict{{target: a}, {target: b, reasons: []string{"r"}}}, 1)
 		require.ErrorIs(t, err, errCompat)
-		assert.Equal(t, "promotion-compat: a x t s ok\npromotion-compat: b y t s fail\n❌ b: r\npromotion-compat: targets 2 examined 2 left-out 0 refused 0 builds 1 failed 1 event-unchecked 0\n", text)
+		assert.Equal(t, "promotion-compat: a x t s ok\npromotion-compat: b y t s fail\n❌ b: r\npromotion-compat: targets 2 examined 2 left-out 0 refused 0 builds 1 failed 1\n", text)
 	})
 
 	t.Run("すべて ok なら成功", func(t *testing.T) {
@@ -603,7 +602,7 @@ func Test_report(t *testing.T) {
 		t.Parallel()
 		text, err := report(nil, nil, 0)
 		require.ErrorIs(t, err, errEmpty)
-		assert.Equal(t, "promotion-compat: targets 0 examined 0 left-out 0 refused 0 builds 0 failed 0 event-unchecked 0\n", text)
+		assert.Equal(t, "promotion-compat: targets 0 examined 0 left-out 0 refused 0 builds 0 failed 0\n", text)
 	})
 }
 

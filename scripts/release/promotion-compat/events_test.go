@@ -62,21 +62,21 @@ func Test_eventResult(t *testing.T) {
 		tool   string
 		events []eventRow
 		named  []string
-		want   toolResult
+		want   []string
 	}{
-		"在って合えば理由なし":                   {toolOrder, push, []string{applyDev}, toolResult{}},
-		"行の無い order は unchecked":       {toolOrder, nil, []string{applyDev}, toolResult{unchecked: true}},
-		"行の無い lock は unchecked":        {toolLock, nil, []string{applyDev}, toolResult{unchecked: true}},
-		"行の無い egress は unchecked":      {toolEgress, nil, []string{""}, toolResult{unchecked: true}},
-		"行の無い repo-settings は失敗":       {toolSettings, nil, []string{applyDev}, toolResult{reasons: []string{"先頭の repo-settings が、起動のイベントの行を1つも出しません"}}},
-		"on: に無いイベントは失敗":               {toolOrder, []eventRow{{applyDev, "schedule"}}, []string{applyDev}, toolResult{reasons: []string{"merge の木の terraform-apply-dev.yaml が、先頭の promotion-order が探す schedule で起動しません"}}},
-		"一部の workflow だけ行が無ければ失敗":      {toolLock, push, []string{applyDev, recovery}, toolResult{reasons: []string{"先頭の promotion-lock が、admin-recovery-approve.yaml の起動のイベントの行を出しません"}}},
-		"ほかの行に無い workflow の event は失敗": {toolLock, append([]eventRow{{recovery, "workflow_dispatch"}}, push...), []string{applyDev}, toolResult{reasons: []string{"先頭の promotion-lock の起動のイベントの行の admin-recovery-approve.yaml が、ほかの契約の行にありません"}}},
-		"数が同じでも workflow が入れ替われば失敗": {toolOrder, []eventRow{{"line-verify.yaml", "push"}}, []string{applyDev}, toolResult{reasons: []string{
+		"在って合えば理由なし":                   {toolOrder, push, []string{applyDev}, nil},
+		"行の無い order は失敗":               {toolOrder, nil, []string{applyDev}, []string{"先頭の promotion-order が、起動のイベントの行を1つも出しません"}},
+		"行の無い lock は失敗":                {toolLock, nil, []string{applyDev}, []string{"先頭の promotion-lock が、起動のイベントの行を1つも出しません"}},
+		"行の無い egress は失敗":              {toolEgress, nil, nil, []string{"先頭の promotion-egress が、起動のイベントの行を1つも出しません"}},
+		"行の無い repo-settings は失敗":       {toolSettings, nil, []string{applyDev}, []string{"先頭の repo-settings が、起動のイベントの行を1つも出しません"}},
+		"on: に無いイベントは失敗":               {toolOrder, []eventRow{{applyDev, "schedule"}}, []string{applyDev}, []string{"merge の木の terraform-apply-dev.yaml が、先頭の promotion-order が探す schedule で起動しません"}},
+		"一部の workflow だけ行が無ければ失敗":      {toolLock, push, []string{applyDev, recovery}, []string{"先頭の promotion-lock が、admin-recovery-approve.yaml の起動のイベントの行を出しません"}},
+		"ほかの行に無い workflow の event は失敗": {toolLock, append([]eventRow{{recovery, "workflow_dispatch"}}, push...), []string{applyDev}, []string{"先頭の promotion-lock の起動のイベントの行の admin-recovery-approve.yaml が、ほかの契約の行にありません"}},
+		"数が同じでも workflow が入れ替われば失敗": {toolOrder, []eventRow{{"line-verify.yaml", "push"}}, []string{applyDev}, []string{
 			"先頭の promotion-order が、terraform-apply-dev.yaml の起動のイベントの行を出しません",
 			"先頭の promotion-order の起動のイベントの行の line-verify.yaml が、ほかの契約の行にありません",
-		}}},
-		"merge の木に workflow が無ければ失敗": {toolOrder, []eventRow{{"none.yaml", "push"}}, []string{"none.yaml"}, toolResult{reasons: []string{"merge の木に workflow none.yaml がありません: " + assert.AnError.Error()}}},
+		}},
+		"merge の木に workflow が無ければ失敗": {toolOrder, []eventRow{{"none.yaml", "push"}}, []string{"none.yaml"}, []string{"merge の木に workflow none.yaml がありません: " + assert.AnError.Error()}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -93,18 +93,18 @@ func Test_readResult(t *testing.T) {
 
 	t.Run("新しい形は、起動のイベントを照らして理由なし", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, toolResult{}, readResult(okOut, "dev", a, b, wfOf(okFiles())))
+		assert.Empty(t, readResult(okOut, "dev", a, b, wfOf(okFiles())))
 	})
 
-	t.Run("旧い形は unchecked", func(t *testing.T) {
+	t.Run("イベントと apply job の名前が無ければ失敗", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, toolResult{unchecked: true}, readResult(oldOut, "dev", a, b, wfOf(okFiles())))
+		assert.Equal(t, []string{"先頭の promotion-egress が、起動のイベントの行を1つも出しません"}, readResult(oldOut, "dev", a, b, wfOf(okFiles())))
 	})
 
 	t.Run("merge の木の on: からイベントが消えれば失敗", func(t *testing.T) {
 		t.Parallel()
 		got := readResult(okOut, "dev", a, b, wfOf(edited(t, applyDev, "  push:\n", "  workflow_dispatch:\n")))
-		assert.Equal(t, []string{"merge の木の terraform-apply-dev.yaml が、先頭の promotion-egress が探す push で起動しません"}, got.reasons)
+		assert.Equal(t, []string{"merge の木の terraform-apply-dev.yaml が、先頭の promotion-egress が探す push で起動しません"}, got)
 	})
 
 	t.Run("名前に空白と引用符を持つ job も、書いた字面のまま照らす", func(t *testing.T) {
@@ -113,30 +113,27 @@ func Test_readResult(t *testing.T) {
 		for _, job := range []string{"apply-dev-identity", "apply-dev-workload"} {
 			files := edited(t, applyDev, "  "+job+":\n", "  "+job+":\n    name: "+quoted+"\n")
 			out := strings.Replace(okOut, `"`+job+`"`, strconv.Quote(quoted), 1)
-			assert.Equal(t, toolResult{}, readResult(out, "dev", a, b, wfOf(files)), job)
+			assert.Empty(t, readResult(out, "dev", a, b, wfOf(files)), job)
 			got := readResult(out, "dev", a, b, wfOf(okFiles()))
-			require.Len(t, got.reasons, 1, job)
-			assert.Contains(t, got.reasons[0], "探す job "+quoted+" がありません")
+			require.Len(t, got, 1, job)
+			assert.Contains(t, got[0], "探す job "+quoted+" がありません")
 		}
 	})
 
 	t.Run("木ごとの job の件数は、違っても2桁でもよい", func(t *testing.T) {
 		t.Parallel()
-		for good, want := range map[string]toolResult{okOut: {}, oldOut: {unchecked: true}} {
-			out := strings.Replace(good, b+" jobs 4", b+" jobs 10", 1)
-			assert.Equal(t, want, readResult(out, "dev", a, b, wfOf(okFiles())))
-			out = strings.Replace(good, a+" jobs 4", a+" jobs 10", 1)
-			assert.Equal(t, want, readResult(out, "dev", a, b, wfOf(okFiles())))
-		}
+		out := strings.Replace(okOut, b+" jobs 4", b+" jobs 10", 1)
+		assert.Empty(t, readResult(out, "dev", a, b, wfOf(okFiles())))
+		out = strings.Replace(okOut, a+" jobs 4", a+" jobs 10", 1)
+		assert.Empty(t, readResult(out, "dev", a, b, wfOf(okFiles())))
 	})
 
 	for _, tail := range []string{" event", " event " + applyDev, " apply \"a\" \"b\""} {
 		t.Run("途中で切れた末尾"+tail+"は、旧い形と読まずに失敗", func(t *testing.T) {
 			t.Parallel()
 			got := readResult(strings.Replace(oldOut, a+" jobs 4", a+" jobs 4"+tail, 1), "dev", a, b, wfOf(okFiles()))
-			assert.False(t, got.unchecked)
-			require.Len(t, got.reasons, 1)
-			assert.Contains(t, got.reasons[0], "先頭の promotion-egress read の出力を読めません")
+			require.Len(t, got, 1)
+			assert.Contains(t, got[0], "先頭の promotion-egress read の出力を読めません")
 		})
 	}
 
@@ -158,7 +155,7 @@ func Test_readResult(t *testing.T) {
 		t.Run("merge の木の apply の job が"+name+"なら、名前を挙げて失敗", func(t *testing.T) {
 			t.Parallel()
 			got := readResult(okOut, "dev", a, b, wfOf(edited(t, applyDev, c.from, c.to)))
-			assert.Equal(t, toolResult{reasons: c.want}, got)
+			assert.Equal(t, c.want, got)
 		})
 	}
 
@@ -166,7 +163,7 @@ func Test_readResult(t *testing.T) {
 		t.Parallel()
 		files := edited(t, applyDev, "  "+id+":\n", "  x:\n")
 		files[applyDev] = strings.Replace(files[applyDev], "  "+wl+":\n", "  y:\n", 1)
-		assert.Equal(t, []string{lost(id), lost(wl)}, readResult(okOut, "dev", a, b, wfOf(files)).reasons)
+		assert.Equal(t, []string{lost(id), lost(wl)}, readResult(okOut, "dev", a, b, wfOf(files)))
 	})
 
 	t.Run("merge の木に workflow が無ければ、読めない理由だけを1つ返す", func(t *testing.T) {
@@ -174,8 +171,8 @@ func Test_readResult(t *testing.T) {
 		files := okFiles()
 		delete(files, applyDev)
 		got := readResult(okOut, "dev", a, b, wfOf(files))
-		require.Len(t, got.reasons, 1)
-		assert.Contains(t, got.reasons[0], "merge の木に workflow terraform-apply-dev.yaml がありません")
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0], "merge の木に workflow terraform-apply-dev.yaml がありません")
 	})
 
 	for name, tail := range map[string]string{
@@ -194,9 +191,8 @@ func Test_readResult(t *testing.T) {
 			head, _, _ := strings.Cut(okOut, " apply ")
 			_, rest, _ := strings.Cut(okOut, "\n")
 			got := readResult(head+tail+"\n"+rest, "dev", a, b, wfOf(okFiles()))
-			assert.False(t, got.unchecked)
-			require.Len(t, got.reasons, 1)
-			assert.Contains(t, got.reasons[0], "先頭の promotion-egress read の出力を読めません")
+			require.Len(t, got, 1)
+			assert.Contains(t, got[0], "先頭の promotion-egress read の出力を読めません")
 		})
 	}
 
@@ -226,12 +222,11 @@ func Test_readResult(t *testing.T) {
 			"base の行に余りが在る":        strings.TrimSuffix(l[0], "\n") + " x\n" + l[1] + l[2],
 			"head の行が event の組を持つ": l[0] + strings.TrimSuffix(l[1], "\n") + " event " + applyDev + ` push apply "a" "b"` + "\n" + l[2],
 		} {
-			t.Run(form+": "+name+"出力は失敗にし、unchecked にしない", func(t *testing.T) {
+			t.Run(form+": "+name+"出力は読めないとして失敗", func(t *testing.T) {
 				t.Parallel()
 				got := readResult(out, "dev", a, b, wfOf(okFiles()))
-				assert.False(t, got.unchecked)
-				require.Len(t, got.reasons, 1)
-				assert.Contains(t, got.reasons[0], "先頭の promotion-egress read の出力を読めません")
+				require.Len(t, got, 1)
+				assert.Contains(t, got[0], "先頭の promotion-egress read の出力を読めません")
 			})
 		}
 	}
@@ -273,20 +268,34 @@ func Test_lineReasons(t *testing.T) {
 	t.Parallel()
 	ct := contractTools[slices.IndexFunc(contractTools, func(c contractTool) bool { return c.name == toolOrder })]
 	lines := contractLines(orderOld, toolOrder)
-	reasons, unchecked := lineReasons(ct, lines, wfOf(okFiles()), true)
-	assert.Empty(t, reasons)
-	assert.True(t, unchecked, "event の行が無く、ほかの行が合う")
-	reasons, unchecked = lineReasons(ct, append(lines, "a b"), wfOf(okFiles()), true)
-	assert.Len(t, reasons, 1)
-	assert.False(t, unchecked, "ほかの行が合わなければ数えない")
-	reasons, unchecked = lineReasons(ct, []string{contractNone}, wfOf(okFiles()), false)
-	assert.Empty(t, reasons)
-	assert.False(t, unchecked, "prd の無い宣言は none だけを求める")
-	reasons, _ = lineReasons(ct, lines, wfOf(okFiles()), false)
-	assert.Len(t, reasons, 1)
+	for name, c := range map[string]struct {
+		lines []string
+		prd   bool
+		want  []string
+	}{
+		"prd があればイベントの欠落を理由にする": {
+			lines: lines, prd: true,
+			want: []string{"先頭の promotion-order が、起動のイベントの行を1つも出しません"},
+		},
+		"イベントの欠落と契約の誤りを両方示す": {
+			lines: append(slices.Clone(lines), "a b"), prd: true,
+			want: []string{`promotion-order の契約の行 "a b" を読めません`, "先頭の promotion-order が、起動のイベントの行を1つも出しません"},
+		},
+		"prd がなければ none 単独を受け付ける": {
+			lines: []string{contractNone},
+		},
+		"prd がなければ none とイベントの混在を拒む": {
+			lines: []string{contractNone, "event terraform-apply-dev.yaml push"},
+			want:  []string{`宣言に env prd の無い先頭の promotion-order contract が、"none" だけを述べません: ["none" "event terraform-apply-dev.yaml push"]`},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, lineReasons(ct, c.lines, wfOf(okFiles()), c.prd))
+		})
+	}
 }
 
-// Test_contractReasons_events は、contract の3つの道具の event の行を、道具ごとに照らすことを確かめます。
 func Test_contractReasons_events(t *testing.T) {
 	t.Parallel()
 	bins := map[string]string{toolOrder: toolOrder, toolLock: toolLock, toolSettings: toolSettings}
@@ -294,10 +303,11 @@ func Test_contractReasons_events(t *testing.T) {
 		tool, out string
 		files     map[string]string
 		reasons   []string
-		unchecked []string
 	}{
-		"order の行が無い": {tool: toolOrder, out: orderOld, unchecked: []string{toolOrder}},
-		"lock の行が無い":  {tool: toolLock, out: lockOld, unchecked: []string{toolLock}},
+		"order の行が無い": {tool: toolOrder, out: orderOld,
+			reasons: []string{"先頭の promotion-order が、起動のイベントの行を1つも出しません"}},
+		"lock の行が無い": {tool: toolLock, out: lockOld,
+			reasons: []string{"先頭の promotion-lock が、起動のイベントの行を1つも出しません"}},
 		"repo-settings の行が無い": {tool: toolSettings, out: "repo-settings: contract job line-verify.yaml line-gate\n",
 			reasons: []string{"先頭の repo-settings が、起動のイベントの行を1つも出しません"}},
 		"order の event の行だけ": {tool: toolOrder, out: "promotion-order: contract event " + applyDev + " push\n",
@@ -310,11 +320,11 @@ func Test_contractReasons_events(t *testing.T) {
 			reasons: []string{"merge の木の line-verify.yaml が、先頭の repo-settings が探す push で起動しません"}},
 		"lock の1つの workflow だけ行が無い": {tool: toolLock, out: lockOld + "promotion-lock: contract event deploy-gate-admin.yaml pull_request\npromotion-lock: contract event terraform-apply.yaml push\n",
 			reasons: []string{"先頭の promotion-lock が、admin-recovery-approve.yaml の起動のイベントの行を出しません"}},
-		"行が無く、ほかの行も合わない order は unchecked に数えない": {tool: toolOrder, out: orderOld + "promotion-order: contract a b\n",
-			reasons: []string{`promotion-order の契約の行 "a b" を読めません`}},
+		"イベントの欠落とほかの行の誤りを両方示す": {tool: toolOrder, out: orderOld + "promotion-order: contract a b\n",
+			reasons: []string{`promotion-order の契約の行 "a b" を読めません`, "先頭の promotion-order が、起動のイベントの行を1つも出しません"}},
 		"event という名前の宛先の job の行を、event の行と取り違えない": {tool: toolOrder, out: strings.ReplaceAll(orderOK, " production ", " event ")},
-		"読めない event の行しか無い order は unchecked に数えない": {tool: toolOrder, out: orderOld + "promotion-order: contract event x\n",
-			reasons: []string{`promotion-order の契約の行 "event x" を読めません`}},
+		"読めない行はイベントの行として受け付けない": {tool: toolOrder, out: orderOld + "promotion-order: contract event x\n",
+			reasons: []string{`promotion-order の契約の行 "event x" を読めません`, "先頭の promotion-order が、起動のイベントの行を1つも出しません"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -324,9 +334,7 @@ func Test_contractReasons_events(t *testing.T) {
 			if files == nil {
 				files = okFiles()
 			}
-			reasons, unchecked := contractReasons(f.deps(), "tip", bins, wfOf(files), lineshape.Bundled, true)
-			assert.Equal(t, c.reasons, reasons)
-			assert.Equal(t, c.unchecked, unchecked)
+			assert.Equal(t, c.reasons, contractReasons(f.deps(), "tip", bins, wfOf(files), lineshape.Bundled, true))
 		})
 	}
 }
@@ -359,24 +367,23 @@ func mixedDeps(old []string) deps {
 	return d
 }
 
-// mixedReport は、先頭ごとの行の期待です。oldAt の先頭だけが、old の道具の event-unchecked の行を持つ。
 func mixedReport(tips, scripts map[string]string, old, oldAt []string) string {
 	var want strings.Builder
 	for _, row := range [][2]string{{"admin", "admin"}, {"production", "prd"}, {"develop", "dev"}} {
 		head := "promotion-compat: " + row[0] + " " + row[1] + " "
-		want.WriteString(head + tips[row[0]] + " " + scripts[row[0]] + " ok\n")
+		tip := head + tips[row[0]] + " " + scripts[row[0]]
 		if !slices.Contains(oldAt, row[0]) {
+			want.WriteString(tip + " ok\n")
 			continue
 		}
+		want.WriteString(tip + " fail\n")
 		for _, tool := range old {
-			want.WriteString(head + "event-unchecked " + tool + "\n")
+			fmt.Fprintf(&want, "❌ %s: 先頭の %s が、起動のイベントの行を1つも出しません\n", row[0], tool)
 		}
 	}
 	return want.String()
 }
 
-// Test_run_events は、event の行を持つ先頭・持たない先頭・その混在で、出す行の全体を固定します。新旧の道具は、先頭の scripts の
-// 木が違い、別に build される。
 func Test_run_events(t *testing.T) {
 	t.Parallel()
 	three := []string{toolEgress, toolOrder, toolLock}
@@ -384,13 +391,13 @@ func Test_run_events(t *testing.T) {
 		old    []string // event の行を持たない道具
 		oldAt  []string // その道具を持つデプロイブランチ
 		builds int
-		count  int
 	}{
-		"すべての先頭が行を持つ":         {nil, nil, 1, 0},
-		"すべての先頭が行を持たない":       {three, []string{"admin", "production", "develop"}, 1, 9},
-		"production だけが持たない":  {three, []string{"production"}, 2, 3},
-		"admin の2つの道具だけが持たない": {[]string{toolEgress, toolLock}, []string{"admin"}, 2, 2},
-		"2つの先頭の1つの道具だけが持たない":  {[]string{toolOrder}, []string{"admin", "develop"}, 2, 2},
+		"すべての先頭が行を持つ":                 {nil, nil, 1},
+		"すべての先頭が行を持たない":               {three, []string{"admin", "production", "develop"}, 1},
+		"production の egress が行を持たない": {[]string{toolEgress}, []string{"production"}, 2},
+		"production の lock が行を持たない":   {[]string{toolLock}, []string{"production"}, 2},
+		"admin の2つの道具が行を持たない":         {[]string{toolEgress, toolLock}, []string{"admin"}, 2},
+		"2つの先頭の order が行を持たない":        {[]string{toolOrder}, []string{"admin", "develop"}, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -409,10 +416,16 @@ func Test_run_events(t *testing.T) {
 			merge := r.commit(baseTree())
 			r.tips(tips)
 			d := mixedDeps(c.old)
+			failed := len(c.oldAt)
 			want := mixedReport(tips, scripts, c.old, c.oldAt) +
-				fmt.Sprintf("promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds %d failed 0 event-unchecked %d\n", c.builds, c.count)
+				fmt.Sprintf("promotion-compat: targets 3 examined 3 left-out 0 refused 0 builds %d failed %d\n", c.builds, failed)
+			code := 0
+			if failed > 0 {
+				code = 1
+				want += fmt.Sprintf("❌ promotion-compat: 拒否 0 件、読めない先頭 %d 件: %s\n", failed, errCompat)
+			}
 			var out bytes.Buffer
-			assert.Equal(t, 0, run([]string{"check"}, envOf(base, merge, t.TempDir()), d, r.dir, &out), out.String())
+			assert.Equal(t, code, run([]string{"check"}, envOf(base, merge, t.TempDir()), d, r.dir, &out), out.String())
 			assert.Equal(t, want, out.String())
 		})
 	}
@@ -436,7 +449,6 @@ func Test_judge_events(t *testing.T) {
 			tip := gitT(t, r.dir, "rev-parse", "refs/remotes/origin/production")
 			v := judge(okTools().deps(), r.dir, t.TempDir(), merge, target{branch: "production", env: "prd", tip: tip}, builtTools{bins: bins})
 			assert.Equal(t, c.want, v.reasons)
-			assert.Empty(t, v.unchecked)
 		})
 	}
 }

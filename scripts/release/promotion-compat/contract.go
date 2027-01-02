@@ -66,7 +66,7 @@ type wfFile struct {
 	names   map[string]string
 }
 
-// hasEvent は、on: が event で起動するかを返します。on: の3つの書き方（文字列・列・mapping）を読み、ほかの形は偽。
+// hasEvent は、on: の文字列・列・mapping に event が宣言されているかを返します。
 func (f wfFile) hasEvent(event string) bool {
 	switch f.On.Kind {
 	case yaml.ScalarNode:
@@ -92,7 +92,6 @@ type wfJob struct {
 	Steps   []wfStep          `yaml:"steps"`
 }
 
-// exprSource は、job の式を持ちうる欄1つ。where はその欄の名指し、text はその値。
 type exprSource struct{ where, text string }
 
 // exprSources は、job の outputs の値と、各 step の式を持ちうる欄の値を返します。
@@ -119,7 +118,6 @@ type wfStep struct {
 	With             map[string]string `yaml:"with"`
 }
 
-// exprs は、step の式を持ちうる欄の値を返します。
 func (s wfStep) exprs() []string {
 	out := make([]string, 0, 2+len(s.Env)+len(s.With))
 	out = append(out, s.Run, s.If)
@@ -221,7 +219,7 @@ var contractTools = []contractTool{
 	{toolSettings, sourceReasons, 1},
 }
 
-// entryRemoval は、取り除きの検証を別に持つ木について、出所の検査が探すものを出す repo-settings の入口。
+// entryRemoval は、取り除きの検証を別に持つ木と、取り除き済みの木に使う repo-settings の入口。
 const entryRemoval = "contract-removal"
 
 // settingsUsage は、repo-settings が知らない入口に返す文の頭。
@@ -262,8 +260,8 @@ func declaresPrd(tipDir string) (bool, error) {
 
 // contractReasons は、先頭の受付の道具（[contractTools]）を tipDir（先頭の宣言を置いた木）で起動し、契約の行を merge の木の workflow と
 // 照らします。prd は、その先頭の宣言が [prdEnv] のデプロイブランチを持つか。持たない先頭の promotion-order だけは、契約の行の代わりに
-// [contractNone] を求める（ADR-0026 決定50）。unchecked は、[toolResult] が unchecked の道具の名前。
-func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape, prd bool) (reasons, unchecked []string) {
+// [contractNone] を求める（ADR-0026 決定50）。
+func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape, prd bool) (reasons []string) {
 	for _, ct := range contractTools {
 		tool := ct.name
 		if tool == toolSettings && shape != lineshape.Bundled {
@@ -275,13 +273,9 @@ func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflow
 			reasons = append(reasons, reason)
 			continue
 		}
-		bad, noEvents := lineReasons(ct, lines, wf, prd)
-		if noEvents {
-			unchecked = append(unchecked, tool)
-		}
-		reasons = append(reasons, bad...)
+		reasons = append(reasons, lineReasons(ct, lines, wf, prd)...)
 	}
-	return reasons, unchecked
+	return reasons
 }
 
 // entryLines は、先頭の tool の contract の入口を起動し、契約の行を返します。起動できないか失敗したら、その理由を返す。
@@ -298,25 +292,20 @@ func entryLines(d deps, tipDir, bin, tool string) (lines []string, reason string
 	return contractLines(out, tool), ""
 }
 
-// lineReasons は、先頭の ct の契約の行 lines を merge の木の workflow と照らします。prd は [contractReasons] と同じ。unchecked は、
-// [toolResult] が unchecked で、ほかに理由が無いか。
-func lineReasons(ct contractTool, lines []string, wf *workflows, prd bool) (reasons []string, unchecked bool) {
+// lineReasons は、先頭の ct の契約の行 lines を merge の木の workflow と照らします。prd は [contractReasons] と同じ。
+func lineReasons(ct contractTool, lines []string, wf *workflows, prd bool) []string {
 	events, rest, reasons := splitEvents(ct.name, lines)
 	if len(rest) == 0 {
-		return []string{fmt.Sprintf("先頭の %s contract が、起動のイベントのほかの契約の行を1つも出しません", ct.name)}, false
+		return []string{fmt.Sprintf("先頭の %s contract が、起動のイベントのほかの契約の行を1つも出しません", ct.name)}
 	}
 	if ct.name == toolOrder && !prd {
 		if !slices.Equal(lines, []string{contractNone}) {
-			return []string{fmt.Sprintf("宣言に env %s の無い先頭の %s contract が、%q だけを述べません: %q", prdEnv, ct.name, contractNone, lines)}, false
+			return []string{fmt.Sprintf("宣言に env %s の無い先頭の %s contract が、%q だけを述べません: %q", prdEnv, ct.name, contractNone, lines)}
 		}
-		return nil, false
+		return nil
 	}
 	reasons = append(reasons, ct.check(rest, wf)...)
-	r := eventResult(ct.name, events, workflowsAtField(rest, ct.workflowAt), wf)
-	if r.unchecked && len(reasons) == 0 {
-		return nil, true
-	}
-	return append(reasons, r.reasons...), false
+	return append(reasons, eventResult(ct.name, events, workflowsAtField(rest, ct.workflowAt), wf)...)
 }
 
 // removalReasons は、先頭の repo-settings の [entryRemoval] の行を照らします。線の検証の event と job を必須とし、[lineshape.Separate] では

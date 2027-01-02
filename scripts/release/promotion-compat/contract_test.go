@@ -13,7 +13,6 @@ import (
 	"scripts/lib/lineshape"
 )
 
-// wfOf は、merge の木の代わりに files から workflow を読む workflows を返します。
 func wfOf(files map[string]string) *workflows {
 	return &workflows{
 		read: func(name string) (string, error) {
@@ -156,9 +155,8 @@ func Test_contractReasons(t *testing.T) {
 	t.Run("3つの道具の契約が merge の木に在れば理由なし", func(t *testing.T) {
 		t.Parallel()
 		f := okTools()
-		reasons, unchecked := contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled, true)
+		reasons := contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled, true)
 		assert.Empty(t, reasons)
-		assert.Empty(t, unchecked)
 		require.Len(t, f.runs, 3)
 		for _, c := range f.runs {
 			assert.Equal(t, "tip", c.cwd, "contract は先頭の宣言を置いた木で起動する")
@@ -178,10 +176,9 @@ func Test_contractReasons(t *testing.T) {
 			t.Parallel()
 			f := okTools()
 			f.outputs["promotion-lock contract"] = c.r
-			got, unchecked := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
+			got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
 			require.Len(t, got, 1)
 			assert.Contains(t, got[0], c.want)
-			assert.Empty(t, unchecked, "失敗した道具を event-unchecked に数えない")
 		})
 	}
 
@@ -190,32 +187,28 @@ func Test_contractReasons(t *testing.T) {
 		f := okTools()
 		files := okFiles()
 		files["line-verify.yaml"] = strings.Replace(lineVerifyYAML, "  line-gate:\n", "  line-check:\n", 1)
-		got, unchecked := contractReasons(f.deps(), t.TempDir(), bins, wfOf(files), lineshape.Bundled, true)
+		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(files), lineshape.Bundled, true)
 		assert.Equal(t, []string{"merge の木の line-verify.yaml に、出所の検査が探す job line-gate がありません"}, got)
-		assert.Empty(t, unchecked)
 	})
 
 	t.Run("repo-settings の contract が契約の行を出さなければ理由にする", func(t *testing.T) {
 		t.Parallel()
 		f := okTools()
 		f.outputs["repo-settings contract"] = result{out: ""}
-		got, unchecked := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
+		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
 		assert.Equal(t, []string{"先頭の repo-settings contract が、起動のイベントのほかの契約の行を1つも出しません"}, got)
-		assert.Empty(t, unchecked)
 	})
 
 	t.Run("repo-settings の contract が失敗すれば理由にする", func(t *testing.T) {
 		t.Parallel()
 		f := okTools()
 		f.outputs["repo-settings contract"] = result{out: "❌ repo-settings: usage\n", code: 1}
-		got, unchecked := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
+		got := contractReasons(f.deps(), t.TempDir(), bins, wfOf(okFiles()), lineshape.Bundled, true)
 		require.Len(t, got, 1)
 		assert.Contains(t, got[0], "先頭の repo-settings contract が失敗しました")
-		assert.Empty(t, unchecked)
 	})
 }
 
-// Test_contractReasons_prd は、先頭自身の宣言に env prd が在るかで、promotion-order に求める契約を分けることを確かめます。
 func Test_contractReasons_prd(t *testing.T) {
 	t.Parallel()
 	bins := map[string]string{"promotion-order": "promotion-order", "promotion-lock": "promotion-lock", "repo-settings": "repo-settings"}
@@ -242,9 +235,8 @@ func Test_contractReasons_prd(t *testing.T) {
 			t.Parallel()
 			f := okTools()
 			f.outputs["promotion-order contract"] = result{out: c.out, code: c.code}
-			got, unchecked := contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled, c.prd)
+			got := contractReasons(f.deps(), "tip", bins, wfOf(okFiles()), lineshape.Bundled, c.prd)
 			assert.Equal(t, c.ok, len(got) == 0, got)
-			assert.Empty(t, unchecked, "none と失敗は event-unchecked に数えない")
 		})
 	}
 }
@@ -590,9 +582,8 @@ func Test_contractReasons_shape(t *testing.T) {
 		files := okFiles()
 		delete(files, "line-verify.yaml")
 		files["line-gate.yaml"], files["removal-gate.yaml"] = lineGateYAML, removalGateYAML
-		reasons, unchecked := contractReasons(f.deps(), "tip", bins, wfOf(files), lineshape.Separate, true)
+		reasons := contractReasons(f.deps(), "tip", bins, wfOf(files), lineshape.Separate, true)
 		assert.Empty(t, reasons)
-		assert.Empty(t, unchecked)
 		assert.Contains(t, f.calls, "repo-settings contract-removal")
 		assert.NotContains(t, f.calls, "repo-settings contract", "前の形の入口は求めない")
 		last := f.runs[len(f.runs)-1]
