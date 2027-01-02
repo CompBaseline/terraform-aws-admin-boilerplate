@@ -136,7 +136,7 @@ CMD []
 # ビルドを要求するため、ここはベースイメージに頼る。
 #
 # この段が mise を使わない理由は docker/tools/README.md が持つ。
-FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS node_tools_builder
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS node_tools_builder
 
 # pipefail 付きのシェルへ切り替える理由は go_tools_builder 段の SHELL 直上が持つ。
 # alpine の `sh` は busybox で、pipefail を持たない。
@@ -173,7 +173,7 @@ RUN pnpm install --frozen-lockfile --prod --store-dir /tmp/pnpm-store
 # node_tools: npm エコシステムの道具
 # ==============================================================================
 # pnpm と curl はこの段へ持ち込まない（ADR-0021 決定11）。
-FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS node_tools
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS node_tools
 
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
@@ -205,7 +205,7 @@ CMD []
 # （ADR-0021 決定16）。uv は上流が配布するイメージから取り、digest は docker/images-pin.toml が持つ。
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv_dist
 
-FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS python_tools_builder
+FROM python:3.15.2-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS python_tools_builder
 
 # pipefail 付きのシェルへ切り替える理由は go_tools_builder 段の SHELL 直上が持つ。
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -230,7 +230,7 @@ RUN uv venv --no-config --python /usr/local/bin/python3 /opt/python-tools/venv \
 # python_tools: PyPI エコシステムの道具
 # ==============================================================================
 # uv はこの段へ持ち込まない（ADR-0021 決定11）。
-FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS python_tools
+FROM python:3.15.2-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS python_tools
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -264,7 +264,7 @@ CMD []
 # portal_tools_builder: 構成図を描く道具を lockfile どおりに入れる
 # ==============================================================================
 # 段を分ける理由は ADR-0021 決定7 の後の段落、公開の決定は ADR-0033。
-FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS portal_tools_builder
+FROM python:3.15.2-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS portal_tools_builder
 
 # pipefail 付きのシェルへ切り替える理由は go_tools_builder 段の SHELL 直上が持つ。
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -285,7 +285,7 @@ RUN uv venv --no-config --python /usr/local/bin/python3 /opt/portal-tools/venv \
 # ==============================================================================
 # portal_tools: 構成図を描く道具
 # ==============================================================================
-FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS portal_tools
+FROM python:3.15.2-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS portal_tools
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
