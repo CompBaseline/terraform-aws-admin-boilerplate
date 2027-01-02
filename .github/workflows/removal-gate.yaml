@@ -3,9 +3,8 @@ name: Removal Gate
 run-name: ${{ github.event.pull_request && format('pr={0} base={1} action={2}', github.event.pull_request.number, github.base_ref, github.event.action) || github.workflow }}
 # check-triggers-title:end
 
-# 取り除きに関わるかで選ぶ検査（checks.json の select）をまとめて起動する（ADR-0026 決定17）。GitHub の paths では表せない選び方
-# なので、線への Pull Request で常に起動し、gate と同じ判定で、関わるときだけ呼ぶ。手動の起動では絞らずに
-# すべてを呼ぶ（ADR-0026 決定37。昇格の手順は docs/setup/release.md）。
+# 取り除いた後の木の検査は、昇格前の手動起動で全部を呼ぶ（ADR-0026 決定37）。
+# Pull Request の選びは、base が旧宣言で求める検査を引き継ぐ（同 決定17）。
 
 on:
   # check-triggers:begin

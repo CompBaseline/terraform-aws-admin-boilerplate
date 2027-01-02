@@ -136,7 +136,7 @@ workflow が、その commit の木に対して path で絞らずに自身を起
 <!-- remover:begin -->
 ### 取り除きの検証
 
-`select` を持つ検査（取り除いた後の木を検査するもの）は、線への push では走らない。昇格する人が、線の先頭で
+`select` を持つ検査（取り除いた後の木を検査するもの）は、昇格前に走らせる。Pull Request で呼ぶのは、base または merge の結果の宣言が旧来の選び方を使う場合に限る。昇格する人が、線の先頭で
 `removal-gate.yaml` を1回起動し（`gh workflow run removal-gate.yaml --ref <線>`）、その run が選ばずにすべてを呼ぶ。
 判定の job `removed-tree-gate`（`make ci-needs-judge`）が、すべての呼び出しを待って成功を求める（ADR-0026 決定37・38）。
 
