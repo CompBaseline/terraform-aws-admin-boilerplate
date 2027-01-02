@@ -95,7 +95,7 @@ services:
   # make pin-images-apply が docker/images-pin.toml から書く。起動は scripts/terraform/iac-scan が
   # 行う。ここの service を `docker compose run` では起動しない。
   checkov_runner:
-    image: bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511
+    image: bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
 
   kics_runner:
     image: checkmarx/kics:v2.2.3@sha256:3a4b37f6dc3e76b0169130e670f439f6d58e3a297734ff9ce1ceac5430634120
