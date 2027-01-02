@@ -15,7 +15,7 @@ import (
 
 var (
 	// errPatch は、差分を、変更したファイルごとの行の範囲として解釈できないことを表す。gate は走るべき検査の集合を
-	// 決められない（ADR-0603 決定18）。
+	// 決められない（ADR-0026 決定18）。
 	errPatch = xerrors.New("差分を解釈できません")
 	// errNoScope は、select の検査があるのに、読むべき木に取り除きの範囲の宣言が無いことを表す。
 	errNoScope = xerrors.New("取り除きの範囲の宣言がありません")
@@ -27,7 +27,7 @@ func hasSelect(d checksdecl.Decl) bool {
 	return slices.ContainsFunc(d.Checks, func(c checksdecl.Check) bool { return c.Select != "" })
 }
 
-// removalTouched は、base...head の変更が取り除きに関わるかの理由と、取り除きの機構を変えるかを返す（ADR-0603 決定17）。範囲の宣言は、base の宣言が
+// removalTouched は、base...head の変更が取り除きに関わるかの理由と、取り除きの機構を変えるかを返す（ADR-0026 決定17）。範囲の宣言は、base の宣言が
 // select の検査を持つ（baseSelect）なら base の commit declRev から読み、持たないとき（select の検査を足す Pull Request）
 // だけ head から読む —— base の読み取りに失敗したからといって head へ落とすと、Pull Request が範囲を狭められる。差分は
 // changedFiles が返したファイル files と1件ずつ突き合わせ、食い違えば errPatch にする。

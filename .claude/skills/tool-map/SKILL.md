@@ -20,7 +20,7 @@ Parse `$ARGUMENTS` for the following optional flags. For each flag missing or in
 | --- | --- | --- |
 | `--lang` | `en` / `ja` | `ja` |
 | `--output` | `inline` / `file` | `inline` |
-| `--output-path` | any relative path | `./TOOL_MAP.md` — only used if `--output=file`. **Do not create a translation pair** (it is a generated file; ADR-0701 decision 7 exempts generated files from translation) |
+| `--output-path` | any relative path | `./TOOL_MAP.md` — only used if `--output=file`. **Do not create a translation pair** (it is a generated file; ADR-0030 decision 7 exempts generated files from translation) |
 | `--include` | comma-separated subset of `commands,skills,agents` | `commands,skills,agents` (all three) |
 
 `AskUserQuestion` fallback questions (only ask for unresolved flags):

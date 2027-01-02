@@ -21,14 +21,14 @@ import (
 )
 
 // CI の lock の解除と、lock を残す入口の段（ci.mk の CI_UNLOCK と CI_HOLD）。1回の起動は1つの目的を持ち、その
-// 目的の道具だけを固定の引数で起動する（ADR-0702 決定3・24）。
+// 目的の道具だけを固定の引数で起動する（ADR-0031 決定3・24）。
 //
 //	ci-unlock は aws だけを起動し、apply の job の timeout を超えて残った lock だけを、読んだ版の ETag を条件に消す。
 //	terraform は起動しない。lock が無ければ何も消さずに成功する。
 //	lock を残す入口は ci-prepare（-mode hold）・ci-init の後に、ci-hold-absent（aws）が lock の無いことを確かめ、
 //	ci-hold-plan（terraform）が lock を取る plan を起動して lock を取った後の行が現れたら SIGKILL で止め、
 //	ci-hold-verify（aws）が残った lock の形を確かめる。SIGINT と SIGTERM では terraform が lock を外してから止まる。
-//	lock は terraform 自身に取らせる —— lock の解除が相手にする lock と同じ形にするためである（ADR-0604 決定8）。
+//	lock は terraform 自身に取らせる —— lock の解除が相手にする lock と同じ形にするためである（ADR-0027 決定8）。
 
 const (
 	stepS3List      = "s3api-list-objects-v2"

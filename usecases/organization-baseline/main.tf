@@ -1,7 +1,7 @@
 locals {
   break_glass_path      = "/break-glass/"
   break_glass_role_name = "${var.project}-break-glass"
-  # メンバーの立ち上げの読み取りの role（organization-baseline/ADR-0203）。
+  # メンバーの立ち上げの読み取りの role（organization-baseline/ADR-0006）。
   bootstrap_read_path      = "/bootstrap/"
   bootstrap_read_role_name = "${var.project}-bootstrap-read"
 }
@@ -20,7 +20,7 @@ module "organization" {
   policy_attach_role_arn = var.organization_policy_attach_role_arn
 
   # partition は data.aws_partition.current の postcondition が限る。
-  # 委任管理者の指定は、費用の掛かる検知の集合と同じ使うリージョンに置く（repository-wide/ADR-0209 決定1）。
+  # 委任管理者の指定は、費用の掛かる検知の集合と同じ使うリージョンに置く（repository-wide/ADR-0013 決定1）。
   delegated_admin_regions = module.default_regions.used_by_partition[data.aws_partition.current.partition]
   used_regions            = module.default_regions.used_by_partition[data.aws_partition.current.partition]
 }
@@ -51,7 +51,7 @@ module "account_ids" {
   organization_arn = module.organization.arn
 }
 
-# Identity Center を有効にする前は作らない（organization-baseline/ADR-0204 決定5）。
+# Identity Center を有効にする前は作らない（organization-baseline/ADR-0007 決定5）。
 module "access" {
   source = "./internal/access"
   count  = var.identity_center == null ? 0 : 1
@@ -73,7 +73,7 @@ module "access" {
   used_regions           = module.default_regions.used_by_partition[data.aws_partition.current.partition]
 }
 
-# EC2 の declarative policy の account status report の出力と、それを始める role（organization-baseline/ADR-0102）。
+# EC2 の declarative policy の account status report の出力と、それを始める role（organization-baseline/ADR-0003）。
 module "ec2_report" {
   source = "./internal/ec2-report"
 
@@ -85,7 +85,7 @@ module "ec2_report" {
   bootstrap_executor_user_name = var.bootstrap_executor_user_name
 }
 
-# partition ごとの、既定で有効なリージョン（repository-wide/ADR-0209）。
+# partition ごとの、既定で有効なリージョン（repository-wide/ADR-0013）。
 module "default_regions" {
   source = "../../modules/default-regions"
 
@@ -103,7 +103,7 @@ data "aws_partition" "current" {
   }
 }
 
-# repository-wide/ADR-0210 決定2。
+# repository-wide/ADR-0014 決定2。
 module "project_token" {
   source = "../../modules/project-token"
 }

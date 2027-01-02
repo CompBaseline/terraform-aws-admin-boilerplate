@@ -147,7 +147,7 @@ locals {
       }
     }],
     # 別のアカウントの role は ARN の完全一致で名指し、接頭辞の下の object の S3 を経た復号だけを許す。KMS は別のアカウントの主体に、
-    # Key Policy と主体の IAM policy の両方を求める（repository-wide/ADR-0301 決定12 の但し書き）。
+    # Key Policy と主体の IAM policy の両方を求める（repository-wide/ADR-0015 決定12 の但し書き）。
     [for i, r in local.cross_account_s3_readers : {
       Sid       = "CrossAccountRolesViaS3Read${i}"
       Effect    = "Allow"
@@ -210,7 +210,7 @@ locals {
     # ECR は repository の作成者の権限で grant を作る（Amazon ECR User Guide「Encryption at rest」）。grant の廃止の kms:RetireGrant は
     # Key Policy では効かないので置かない。repository を消す主体の IAM の側に要る（AWS KMS Developer Guide「Retiring and revoking grants」）。
     # 管理の委任は CreateGrant を含まないので、作成者の role を名指す。
-    # kms:GrantIsForAWSResource は CreateGrant にだけ効く条件キーなので、grant の作成を別の文にする（ADR-0301 案D）。
+    # kms:GrantIsForAWSResource は CreateGrant にだけ効く条件キーなので、grant の作成を別の文にする（ADR-0015 案D）。
     length(local.ecr_roles) == 0 ? [] : [{
       Sid       = "RolesViaEcrGrant"
       Effect    = "Allow"

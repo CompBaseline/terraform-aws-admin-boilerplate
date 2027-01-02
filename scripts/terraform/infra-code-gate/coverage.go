@@ -16,7 +16,7 @@ import (
 )
 
 // gateCheck は、検出を走らせる検査の、検査の宣言（checks.json）での名前です。その検査は paths に当たる変更でだけ
-// 起動するので、検出が読む入力はどれも paths に当たらなければならない（ADR-0603 決定17）。
+// 起動するので、検出が読む入力はどれも paths に当たらなければならない（ADR-0026 決定17）。
 const gateCheck = "infra-code-gate"
 
 // icVars は、検出の入口（.makefiles/terraform/infra-code.mk）が、Conftest・hcl-input・hcl-tally・count と Rego のテストに
@@ -145,7 +145,7 @@ func icVarInputs(defs *makeDefs) ([]checksdecl.Input, error) {
 func coverageFindings(checksPath string, decl checksdecl.Decl, inputs []checksdecl.Input) []lintreport.Finding {
 	i := slices.IndexFunc(decl.Checks, func(c checksdecl.Check) bool { return c.Name == gateCheck })
 	if i < 0 {
-		return []lintreport.Finding{{File: checksPath, Line: 1, Message: fmt.Sprintf("検査 %s がありません。検出が読む入力の変化で検出が走ることを確かめられません（ADR-0603 決定17）", gateCheck)}}
+		return []lintreport.Finding{{File: checksPath, Line: 1, Message: fmt.Sprintf("検査 %s がありません。検出が読む入力の変化で検出が走ることを確かめられません（ADR-0026 決定17）", gateCheck)}}
 	}
 	missing, err := checksdecl.Uncovered(decl, gateCheck, inputs)
 	if err != nil {
@@ -154,7 +154,7 @@ func coverageFindings(checksPath string, decl checksdecl.Decl, inputs []checksde
 	var findings []lintreport.Finding
 	for _, in := range missing {
 		findings = append(findings, lintreport.Finding{File: checksPath, Line: 1, Message: fmt.Sprintf(
-			"検出が読む %s の変化が、検査 %s の paths のどれにも、どの深さでも当たりません。その変更で検出が起動しません（ADR-0603 決定17）", in.Name, gateCheck)})
+			"検出が読む %s の変化が、検査 %s の paths のどれにも、どの深さでも当たりません。その変更で検出が起動しません（ADR-0026 決定17）", in.Name, gateCheck)})
 	}
 	return findings
 }

@@ -1,6 +1,6 @@
 ## 秘密の混入の検査（trufflehog）
 ##
-## gitleaks と同じ範囲を走査する（ADR-0302 決定2・6）。
+## gitleaks と同じ範囲を走査する（ADR-0016 決定2・6）。
 ##
 ## 既定の出力は候補の値を平文で出す。CI は TRUFFLEHOG_FORMAT=json で受け、値を運ばない要約だけを
 ## ログとコメントへ出す（.github/workflows/secret-scan.yaml）。
@@ -13,7 +13,7 @@ trufflehog-scan: export SCAN_FORMAT = $(call literal_value,TRUFFLEHOG_FORMAT)
 trufflehog-scan:
 	@$(RANGE_FROM_RESOLVE) && $(call RUN_SCRIPT,lint/secret-scan,"$$@") secret-scan trufflehog-range -from "$$RANGE_FROM" -format "$$SCAN_FORMAT"
 
-.PHONY: trufflehog-line ## HEAD から届く履歴を trufflehog で走査（線への push。ADR-0302 決定6）
+.PHONY: trufflehog-line ## HEAD から届く履歴を trufflehog で走査（線への push。ADR-0016 決定6）
 trufflehog-line: export SCAN_FORMAT = $(call literal_value,TRUFFLEHOG_FORMAT)
 trufflehog-line:
 	@$(call RUN_SCRIPT,lint/secret-scan,"$$@") secret-scan trufflehog-line -format "$$SCAN_FORMAT"

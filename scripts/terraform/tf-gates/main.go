@@ -1,6 +1,6 @@
 // tf-gates は、Terraform の静的な検査の段（fmt・init・validate・test・TFLint）を、対象のディレクトリごとに起動し、
-// 結果を判定します（ADR-0501 決定4）。make は段を順に呼ぶだけで、対象の選び方・root の判定・失敗の集約は
-// ここが持ちます（ADR-0702 決定24・25）。
+// 結果を判定します（ADR-0019 決定4）。make は段を順に呼ぶだけで、対象の選び方・root の判定・失敗の集約は
+// ここが持ちます（ADR-0031 決定24・25）。
 //
 //	tf-gates dirs -base <dir> <root>...
 //	tf-gates fmt [-check] -base <dir> <root>...
@@ -15,14 +15,14 @@
 //
 // 対象のディレクトリは、走査の root の下の `.tf` を持つディレクトリで、段に `.terraform` か `tests` を持つものを
 // 除きます（tests の下の setup module は親の terraform test が読む）。宣言した root が1つでも無いときと、対象が
-// 0件のときは成功させません（ADR-0702 決定13）。-allow-missing-roots を渡したときだけ、無い root を名指して
+// 0件のときは成功させません（ADR-0031 決定13）。-allow-missing-roots を渡したときだけ、無い root を名指して
 // 飛ばします（root の一部だけを持つ canary の fixture のため）。terraform と TFLint には AWS_ で始まる環境変数を渡さず、
-// 資格情報を持つ手元でも、持たない CI と同じ条件で走らせます（ADR-0401 決定6）。
+// 資格情報を持つ手元でも、持たない CI と同じ条件で走らせます（ADR-0017 決定6）。
 //
 // lock-generate は provider の版の正本（providers/）の lock を作り直し、lock-apply はそれを root の lock へ写し、
 // lock-check は写しのずれと、root でないディレクトリの lock の追跡を落とします。
 //
-// validate は、本走査の前に同じ起動の中で canary を走らせ、canary が落ちれば本走査を行いません（ADR-0702 決定25）。
+// validate は、本走査の前に同じ起動の中で canary を走らせ、canary が落ちれば本走査を行いません（ADR-0031 決定25）。
 //
 // 落ちた検査は終了コード 1、入力や宣言を読めない・対象が0件・道具を起動できない・道具がシグナルで終わったは 2 です。
 // 道具を起動できない、またはシグナルで終わったときは、その時点で残りの対象を走らせません。

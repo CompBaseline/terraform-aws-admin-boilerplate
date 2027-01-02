@@ -1,7 +1,7 @@
-# dns-zone の public Hosted Zone の不変条件（dns-zone/ADR-0201 の置換と削除の拒否、dns-zone/ADR-0301 の
-# query logging、dns-zone/ADR-0302 の DNSSEC、dns-zone/ADR-0102 の record の範囲、ADR-0301 決定12・18 の Key Policy）。Security の道具は zone の
+# dns-zone の public Hosted Zone の不変条件（dns-zone/ADR-0004 の置換と削除の拒否、dns-zone/ADR-0005 の
+# query logging、dns-zone/ADR-0006 の DNSSEC、dns-zone/ADR-0003 の record の範囲、ADR-0015 決定12・18 の Key Policy）。Security の道具は zone の
 # force_destroy・query log の宛先の resource policy・DNSSEC の鍵の Key Policy の service principal・委任の record の
-# 名前を見ない（ADR-0402 決定3・4）。役割は宣言した address から引く（同 決定13）。
+# 名前を見ない（ADR-0018 決定3・4）。役割は宣言した address から引く（同 決定13）。
 package plan.dns_zone
 
 import data.plan.lib

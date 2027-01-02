@@ -1,4 +1,4 @@
-# node_tools 段の install の方針（ADR-0503 決定17・18）。lockfile は make node-tools-lock が作る。
+# node_tools 段の install の方針（ADR-0021 決定17・18）。lockfile は make node-tools-lock が作る。
 
 # 推移的な依存へ掛ける供給網の窓（分）。値と下の除外の一覧は make versions-apply が書く。
 minimumReleaseAge: 10080

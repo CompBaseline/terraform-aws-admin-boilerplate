@@ -12,8 +12,8 @@ and do not expand its contents.
 
 **This skill fixes "what is there", not "what it guarantees".** The responsibility boundary,
 supported / unsupported, and the public contract are owned by `usecases/<use-case>/README.md` itself
-([ADR-0102](../../../docs/adr/0102-use-case-centric-scope.md) decision 2,
-[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decision 2).
+([ADR-0003](../../../docs/adr/0003-use-case-centric-scope.md) decision 2,
+[ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) decision 2).
 A stale listing and a wrong guarantee are separate defects, and this skill does not add guarantee statements.
 
 ## When to Use
@@ -30,7 +30,7 @@ Do NOT use this skill for:
 - Writing a README's **content** (as above, ownership lies with that README and its ADRs).
 - Drift between declaration and reality — a guarantee the README states disagreeing with the code's behavior.
   The `declaration-drift` lens of `$impl-review` owns that.
-- **terraform-docs generated regions** (`AGENTS.md` *Trip-wires* 4, ADR-0701 decision 4). Editing a generated
+- **terraform-docs generated regions** (`AGENTS.md` *Trip-wires* 4, ADR-0030 decision 4). Editing a generated
   region is a condition to stop work without waiting for a judgment.
 
 ## First Step: Confirm Input
@@ -43,7 +43,7 @@ Do NOT use this skill for:
 
 **Until these are settled, do not read the file tree and do not write anything.**
 
-**Each README is an English canonical with its Japanese translation `README.ja.md` beside it** (ADR-0701 decisions 6-7). Update the canonical first, then bring the translation in line in the same change. <!-- doc-pair:line -->
+**Each README is an English canonical with its Japanese translation `README.ja.md` beside it** (ADR-0030 decisions 6-7). Update the canonical first, then bring the translation in line in the same change. <!-- doc-pair:line -->
 
 ## How the Sync Works
 
@@ -69,7 +69,7 @@ Compare the entries the README lists with the actual entries.
 ### Things NOT to touch
 
 - **terraform-docs generated regions.** The inside of the markers the generator defines is not a human-written region.
-  That region owns the `variable` / `output` listing, so do not copy it into the README prose (ADR-0701 decision 2).
+  That region owns the `variable` / `output` listing, so do not copy it into the README prose (ADR-0030 decision 2).
 - Hidden files and hidden directories (`.git`, `.DS_Store`, and so on) — unless the README lists them explicitly.
 - Anything matched by `.gitignore` (`tmp/`, build artifacts).
 - Generated files — `.terraform.lock.hcl`, `docker/images-pin.toml`, `.github/actions-pin.toml`, and the inline
@@ -79,14 +79,14 @@ Compare the entries the README lists with the actual entries.
 ## Repo Conventions
 
 <!-- doc-pair:replace-begin -->
-- The canonical README is in English, and `README.ja.md` is its Japanese translation (ADR-0701 decisions 6-7). HCL identifiers,
+- The canonical README is in English, and `README.ja.md` is its Japanese translation (ADR-0030 decisions 6-7). HCL identifiers,
   file names and directory names, and technical terms keep their spelling in both.
 <!-- doc-pair:replace-with -->
 <!-- = - The README is in English. HCL identifiers, file names and directory names, and technical terms keep their spelling. -->
 <!-- doc-pair:replace-end -->
 - Keep the order and format (table, bullet list, prose) of the existing sections, unless the user explicitly asks for a restructure.
 - **Leave prose that is still correct as it is.** Do not rewrite for style. Keep the diff minimal.
-- **Do not write change history or background** (ADR-0701 decision 3). "Previously" and "changed to" belong to git.
+- **Do not write change history or background** (ADR-0030 decision 3). "Previously" and "changed to" belong to git.
 
 ## What you may change
 

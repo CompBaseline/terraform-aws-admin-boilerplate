@@ -1,13 +1,13 @@
-## CI の job が呼ぶ検査の組（ADR-0501 決定4・6・28）
+## CI の job が呼ぶ検査の組（ADR-0019 決定4・6・28）
 ##
 ## 組の一覧は scripts/lib/checkset が持ち、走らせて検査ごとに名前と合否を1行ずつ出すのは scripts/release/check-set が持つ。
-## ここが持つのは入口と、子の make が検査の通過を印に残すレシピだけである（ADR-0702 決定24・25）。入口の名前が組の名前。
+## ここが持つのは入口と、子の make が検査の通過を印に残すレシピだけである（ADR-0031 決定24・25）。入口の名前が組の名前。
 ## terraform-gates.yaml の tf-lint・tf-validate-test の job ほかの CI の job が呼ぶ。
 ## PR の木の Security の道具は、道具ごとの workflow が道具の入口を直に呼ぶ。
 
 # check-set はホストで走らせる: 子の make が RUNNER_MODE に応じて検査の前置き（ツールランナーの docker を含む）を選び、
 # terraform などホストの道具を起動する。入口の行はこの字面のまま書く: infra-code-gate がこの形だけを読み、組の検査を
-# lib/checkset から辿る（ADR-0103 決定14）。
+# lib/checkset から辿る（ADR-0004 決定14）。
 
 check-set-passed/%: %
 	@$(if $(CHECK_SET_DIR),,$(error CHECK_SET_DIR は組の入口の起動が渡します))touch "$(CHECK_SET_DIR)/$*"

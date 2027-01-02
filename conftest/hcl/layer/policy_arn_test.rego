@@ -1,10 +1,10 @@
 package layer
 
-# LY309（ADR-0301 決定21）。参照の辿り方は LY301 と同じ leaves を使う（attachment_test.rego が固定する）。
+# LY309（ADR-0015 決定21）。参照の辿り方は LY301 と同じ leaves を使う（attachment_test.rego が固定する）。
 
 ly309(name) := with_id(denies(fx(name)), "LY309")
 
-ly309_head(detail) := sprintf("LY309 [policy の参照] modules/m/main.tf の aws_iam_role_policy_attachment.a の policy_arn が、同じ module の aws_iam_policy の参照と AWS managed policy の ARN だけに決まりません: %s（ADR-0301 決定21）→ 同じ module に aws_iam_policy を置いて参照するか、AWS managed policy の ARN をリテラルか partition だけ data.aws_partition から組むテンプレートで書く", [detail])
+ly309_head(detail) := sprintf("LY309 [policy の参照] modules/m/main.tf の aws_iam_role_policy_attachment.a の policy_arn が、同じ module の aws_iam_policy の参照と AWS managed policy の ARN だけに決まりません: %s（ADR-0015 決定21）→ 同じ module に aws_iam_policy を置いて参照するか、AWS managed policy の ARN をリテラルか partition だけ data.aws_partition から組むテンプレートで書く", [detail])
 
 ly309_msg(detail) := concat("", [ly309_head(detail), ly309_hint(detail)])
 
@@ -190,7 +190,7 @@ test_LY309_deny_wrong_resource_type if {
 
 # policy_arn を書かない resource は、何を付けるかを判定できないので落とす。
 test_LY309_deny_without_policy_arn if {
-	ly309("LY309_deny_without_policy_arn") == {"LY309 [policy の参照] modules/m/main.tf の aws_iam_role_policy_attachment.a が policy_arn を書いていません（ADR-0301 決定21）→ policy_arn に、同じ module の aws_iam_policy の参照か AWS managed policy の ARN を書く"}
+	ly309("LY309_deny_without_policy_arn") == {"LY309 [policy の参照] modules/m/main.tf の aws_iam_role_policy_attachment.a が policy_arn を書いていません（ADR-0015 決定21）→ policy_arn に、同じ module の aws_iam_policy の参照か AWS managed policy の ARN を書く"}
 }
 
 test_LY309_allow_direct_reference if {

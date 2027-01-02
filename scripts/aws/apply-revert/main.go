@@ -7,7 +7,7 @@
 // -branches のほかの flag は、与えなければ revert-plan の job の環境変数から取る（envDefaults）。
 //
 // -line はデプロイブランチ、-default はデフォルトブランチの名前である。revert はデプロイブランチの上では作らず、
-// 失敗した merge が運んだ線の commit（head の第2親）の上で作り、デフォルトブランチへ向ける（ADR-0601 決定17）。
+// 失敗した merge が運んだ線の commit（head の第2親）の上で作り、デフォルトブランチへ向ける（ADR-0024 決定17）。
 //
 // -results は apply の job ごとの結果で、root ごとに1つ渡す。最後に成功した apply の commit は、名指したすべての job が
 // 成功した最も新しい run の commit である。
@@ -479,7 +479,7 @@ func revertRange(r runner, base, head string) ([]string, string, error) {
 }
 
 // sourceHead は、デプロイブランチの merge head が運んだ線の commit（第2親）を返します。判定は
-// deploy-source-check（ADR-0603 決定31）と同じで、成り立たなければ commit の代わりに用意しない理由を返す。
+// deploy-source-check（ADR-0026 決定31）と同じで、成り立たなければ commit の代わりに用意しない理由を返す。
 func sourceHead(r runner, d branchdecl.DeployBranch, def, head string) (string, string, error) {
 	if !d.FromLine(def) {
 		return "", fmt.Sprintf("デフォルトブランチ %s は %s へ変更を運ぶ線ではありません（hotfix の間など）", def, d.Branch), nil
@@ -659,7 +659,7 @@ func commandOutput(cmd *exec.Cmd) (string, error) {
 	return "", xerrors.Wrap(err, call)
 }
 
-// stderrDetail は、stderr の文を伏せてその数を publicdiag の1行で返します（ADR-0602 決定13）。gh は、最後の行
+// stderrDetail は、stderr の文を伏せてその数を publicdiag の1行で返します（ADR-0025 決定13）。gh は、最後の行
 // （CR か LF の後）が `gh: ` で始まるときだけ、その末尾の HTTP の状態も出す。stderr が空白だけなら空を返す。
 func stderrDetail(name string, stderr []byte) string {
 	text := strings.TrimSpace(string(stderr))

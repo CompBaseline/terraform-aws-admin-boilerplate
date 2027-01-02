@@ -1,4 +1,4 @@
-# 管理アカウントの identity root が立ち上げで作った構成物を取り込む（repository-wide/ADR-0604 決定6）。ID は設定と data source から組む。
+# 管理アカウントの identity root が立ち上げで作った構成物を取り込む（repository-wide/ADR-0027 決定6）。ID は設定と data source から組む。
 variable "import_bootstrap" {
   description = "立ち上げで作った構成物を取り込むか。true にするのは、管理アカウントの identity root がこの env の一時の module を持つ間だけで、conftest/hcl/root の RT403 が値を見る"
   type        = bool
@@ -36,7 +36,7 @@ locals {
     # Object Lock を置ける env だけに在る（deployment-identity の object_lock_configurable）。
     audit_evidence      = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-audit-evidence"
     audit_evidence_read = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-audit-evidence-read"
-    # GuardDuty の finding の所属アカウントが在るときだけ在る（deployment-identity/ADR-0201 決定17）。
+    # GuardDuty の finding の所属アカウントが在るときだけ在る（deployment-identity/ADR-0005 決定17）。
     audit_evidence_2      = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-audit-evidence-2"
     audit_evidence_read_2 = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-audit-evidence-read-2"
   }

@@ -311,7 +311,7 @@ run "governance_follows_data_sources" {
       "CloudtrailRegisterOrganizationDelegatedAdmin", "CloudtrailDeregisterOrganizationDelegatedAdmin", "ReadAbsentCloudTrailServiceLinkedRoles", "CreateCloudTrailServiceLinkedRole",
       "CreateCloudTrailEventContextServiceLinkedRole",
     ]
-    error_message = "repository-wide/ADR-0209 の集合を持たない partition で、委任管理者の policy が GuardDuty・Inspector・Security Hub・Macie の文と、リージョンの Deny を外していません。"
+    error_message = "repository-wide/ADR-0013 の集合を持たない partition で、委任管理者の policy が GuardDuty・Inspector・Security Hub・Macie の文と、リージョンの Deny を外していません。"
   }
 
   assert {
@@ -324,7 +324,7 @@ run "governance_follows_data_sources" {
         Resource = ["arn:aws-us-gov:iam::210987654321:role/aws-service-role/cloudtrail.amazonaws.com/AWSServiceRoleForCloudTrail", "arn:aws-us-gov:iam::210987654321:role/aws-service-role/context.cloudtrail.amazonaws.com/AWSServiceRoleForCloudTrailEventContext"]
       },
     ]
-    error_message = "repository-wide/ADR-0209 の集合を持たない partition で、委任管理者の指定の読み取りの policy が、委任管理者の一覧と CloudTrail の SLR の読み取りだけになっていません（GuardDuty・Inspector・Security Hub・Macie の読み取りとリージョンの Deny を外す）。"
+    error_message = "repository-wide/ADR-0013 の集合を持たない partition で、委任管理者の指定の読み取りの policy が、委任管理者の一覧と CloudTrail の SLR の読み取りだけになっていません（GuardDuty・Inspector・Security Hub・Macie の読み取りとリージョンの Deny を外す）。"
   }
 
   assert {
@@ -366,12 +366,12 @@ run "governance_follows_data_sources" {
         Condition = { StringEquals = { "iam:AWSServiceName" = "context.cloudtrail.amazonaws.com" } }
       },
     ]
-    error_message = "repository-wide/ADR-0209 の集合を持たない partition で、委任管理者の policy が、Macie の Organizations の権限と GuardDuty・Inspector・Security Hub・Macie の文とリージョンの Deny を外した、主体の条件つきの登録と信頼アクセスと CloudTrail の文だけになっていません。"
+    error_message = "repository-wide/ADR-0013 の集合を持たない partition で、委任管理者の policy が、Macie の Organizations の権限と GuardDuty・Inspector・Security Hub・Macie の文とリージョンの Deny を外した、主体の条件つきの登録と信頼アクセスと CloudTrail の文だけになっていません。"
   }
 
   assert {
     condition     = !strcontains(aws_iam_role_policy.this["plan"].policy, "guardduty:") && !strcontains(aws_iam_role_policy.this["plan"].policy, "inspector2:") && !strcontains(aws_iam_role_policy.this["plan"].policy, "securityhub:") && !strcontains(aws_iam_role_policy.this["plan"].policy, "macie2:") && !strcontains(aws_iam_role_policy.this["plan"].policy, "DenyDelegatedAdminOutsideRegions")
-    error_message = "repository-wide/ADR-0209 の集合を持たない partition で、plan の role が GuardDuty・Inspector・Security Hub・Macie の読み取りと、リージョンの Deny を外していません。"
+    error_message = "repository-wide/ADR-0013 の集合を持たない partition で、plan の role が GuardDuty・Inspector・Security Hub・Macie の読み取りと、リージョンの Deny を外していません。"
   }
 
   assert {
@@ -451,7 +451,7 @@ run "governance_follows_data_sources" {
     error_message = "governance_follows_data_sources: role に付く managed policy のどれかが、GuardDuty の SLR の文を数える policy の集合に無く、走査から漏れます。"
   }
 
-  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0201 決定3）。
+  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0005 決定3）。
   assert {
     condition = jsonencode({
       for r, a in aws_iam_role_policy_attachments_exclusive.this : r => sort(flatten([
@@ -478,7 +478,7 @@ run "governance_follows_data_sources" {
   }
 }
 
-# us-east-1 は provider の region と重ねず、aws の partition の外では足さない（repository-wide/ADR-0208 決定4・5）。
+# us-east-1 は provider の region と重ねず、aws の partition の外では足さない（repository-wide/ADR-0012 決定4・5）。
 run "workload_regions_in_us_east_1" {
   command   = apply
   state_key = "workload_regions_in_us_east_1"
@@ -509,7 +509,7 @@ run "workload_regions_in_us_east_1" {
     error_message = "provider の region が us-east-1 のとき、boundary の ReadAlarms の Resource が us-east-1 の alarm の1つになっていません。"
   }
 
-  # 委任管理者の指定のリージョンの Deny は、使うリージョン（us-east-1 の1つ）に限る（repository-wide/ADR-0209 決定4・8）。
+  # 委任管理者の指定のリージョンの Deny は、使うリージョン（us-east-1 の1つ）に限る（repository-wide/ADR-0013 決定4・8）。
   assert {
     condition     = [for d in [aws_iam_policy.governance_read_3[0].policy, aws_iam_policy.governance_2[0].policy, aws_iam_role_policy.this["plan"].policy] : one([for s in jsondecode(d).Statement : s.Condition.StringNotEquals["aws:RequestedRegion"] if s.Sid == "DenyDelegatedAdminOutsideRegions"])] == [["us-east-1"], ["us-east-1"], ["us-east-1"]]
     error_message = "-governance-read-3 と -governance-2 と plan の inline policy の委任管理者の指定のリージョンの Deny が、使うリージョン（us-east-1 の1つ）の外を拒んでいません。"
@@ -606,7 +606,7 @@ run "workload_regions_in_aws_cn" {
     error_message = "workload_regions_in_aws_cn: role に付く managed policy のどれかが、GuardDuty の SLR の文を数える policy の集合に無く、走査から漏れます。"
   }
 
-  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0201 決定3）。
+  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0005 決定3）。
   assert {
     condition = jsonencode({
       for r, a in aws_iam_role_policy_attachments_exclusive.this : r => sort(flatten([
@@ -699,7 +699,7 @@ run "workload_regions_in_aws_iso_b" {
     error_message = "workload_regions_in_aws_iso_b: role に付く managed policy のどれかが、GuardDuty の SLR の文を数える policy の集合に無く、走査から漏れます。"
   }
 
-  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0201 決定3）。
+  # GuardDuty の SLR を名指す文を、role ごとに inline policy と実際に付く managed policy のすべてから数える（deployment-identity/ADR-0005 決定3）。
   assert {
     condition = jsonencode({
       for r, a in aws_iam_role_policy_attachments_exclusive.this : r => sort(flatten([
@@ -797,7 +797,7 @@ run "baseline_arns_follow_data_sources" {
     values = { account_id = "210987654321" }
   }
 
-  # account-baseline の構成物の ARN（deployment-identity/ADR-0201 決定13）。region は `*` で、集合は Deny が持つ。
+  # account-baseline の構成物の ARN（deployment-identity/ADR-0005 決定13）。region は `*` で、集合は Deny が持つ。
   assert {
     condition = { for st in concat(jsondecode(aws_iam_policy.workload_2.policy).Statement, jsondecode(aws_iam_policy.workload_read.policy).Statement) : st.Sid => st.Resource if contains(["PutAlternateContact", "CreateConfigServiceLinkedRole", "CreateAnalyzerServiceLinkedRole", "ManageConfigRecorders", "CreateAnalyzers", "UpdateSsmServiceSettings", "ReadConfigRecorders", "ReadAnalyzers"], st.Sid) } == {
       PutAlternateContact             = "arn:aws:account::210987654321:account"
@@ -812,7 +812,7 @@ run "baseline_arns_follow_data_sources" {
     error_message = "account-baseline の構成物の Resource が、partition・アカウント・name_prefix から組まれていないか、region が * ではありません。"
   }
 
-  # repository-wide/ADR-0301 決定11 の但し書き。
+  # repository-wide/ADR-0015 決定11 の但し書き。
   assert {
     condition = [for role in ["plan", "apply"] : toset(flatten([for st in [for x in jsondecode(aws_iam_role_policy.this[role].policy).Statement : x if contains(keys(x), "Sid")] : st.Action if contains(["DenyBaselineOutsideRegions", "DenyBaselineOutsideUsedRegions"], st.Sid)]))] == [
       toset(flatten([for st in jsondecode(aws_iam_policy.workload_read.policy).Statement : st.Action if contains(["ReadConfigRecorders", "ReadAnalyzers", "ReadSsmServiceSettings", "ReadDeliveryChannels", "ReadRetentionConfigurations", "ReadEbsEncryptionByDefault", "DescribeRegions", "ReadVpcBlockPublicAccess", "ReadDefaultVpcs", "ReadEmrBlockPublicAccess", "ReadRegistryScanningConfiguration"], st.Sid)])),
@@ -902,7 +902,7 @@ run "baseline_partition_unsupported_member" {
   }
 }
 
-# registry のスキャンの設定の権限は account-baseline の分として扱う（deployment-identity/ADR-0201 決定13、image-registry/ADR-0301 決定1）。
+# registry のスキャンの設定の権限は account-baseline の分として扱う（deployment-identity/ADR-0005 決定13、image-registry/ADR-0007 決定1）。
 run "registry_scanning_in_member" {
   command = apply
 
@@ -956,7 +956,7 @@ run "registry_scanning_in_member" {
   }
 }
 
-# 管理アカウントを外すのは Inspector の範囲に合わせるため（security-tooling/ADR-0401 決定6）。
+# 管理アカウントを外すのは Inspector の範囲に合わせるため（security-tooling/ADR-0010 決定6）。
 run "registry_scanning_not_in_admin" {
   command = apply
 
@@ -1070,7 +1070,7 @@ run "rejects_bootstrap_read_role_name_with_underscore_in_admin" {
   expect_failures = [aws_iam_role_policy.apply_identity]
 }
 
-# deployment-identity/ADR-0201 決定21。Identity Center の2つの policy は、管理アカウントで付与の条件に常に登録し、
+# deployment-identity/ADR-0005 決定21。Identity Center の2つの policy は、管理アカウントで付与の条件に常に登録し、
 # インスタンスを受けないときは作らず、排他の attachment にも載せない。
 run "identity_center_policies_registered_without_instance" {
   command = apply
@@ -1122,7 +1122,7 @@ run "identity_center_policies_registered_without_instance" {
   }
 }
 
-# deployment-identity/ADR-0201 決定3・4・7・21 と表。Identity Center のインスタンスを受けると、plan の role には読み取りを
+# deployment-identity/ADR-0005 決定3・4・7・21 と表。Identity Center のインスタンスを受けると、plan の role には読み取りを
 # governance-read-2 で、apply-identity の role には書き込みと同じ読み取りを governance-3 で付ける。
 run "identity_center_policies" {
   command = apply
@@ -1392,7 +1392,7 @@ run "identity_center_policies" {
     error_message = "governance-3 が apply-identity の、governance-read-2 が plan の role の排他の attachment に載っていないか、governance-read-2 が apply-identity に載っています。"
   }
 
-  # Identity Center の入力によらず、-governance-2 は GuardDuty の SLR の作成の文をちょうど1つ持つ（deployment-identity/ADR-0201 決定7）。
+  # Identity Center の入力によらず、-governance-2 は GuardDuty の SLR の作成の文をちょうど1つ持つ（deployment-identity/ADR-0005 決定7）。
   assert {
     condition = jsonencode([
       for st in jsondecode(aws_iam_policy.governance_2[0].policy).Statement : st
@@ -1498,7 +1498,7 @@ run "rejects_identity_center_in_other_partition" {
   expect_failures = [aws_iam_role_policy.apply_identity]
 }
 
-# deployment-identity/ADR-0201 決定21。
+# deployment-identity/ADR-0005 決定21。
 run "sso_list_instances_in_governance_read" {
   command = apply
 
@@ -1513,7 +1513,7 @@ run "sso_list_instances_in_governance_read" {
   }
 }
 
-# deployment-identity/ADR-0201 決定5・15。
+# deployment-identity/ADR-0005 決定5・15。
 run "identity_center_principals_deny_in_admin" {
   command = apply
 
@@ -1621,7 +1621,7 @@ run "no_account_alias_permissions_in_dev" {
   }
 }
 
-# EC2 の account status report の Bucket と role（organization-baseline/ADR-0102。deployment-identity/ADR-0201 決定3-5）。
+# EC2 の account status report の Bucket と role（organization-baseline/ADR-0003。deployment-identity/ADR-0005 決定3-5）。
 run "ec2_report_in_admin" {
   command = apply
 
@@ -1728,7 +1728,7 @@ run "ec2_report_in_admin" {
     error_message = "統制の読み取りの policy が、report の Bucket と role の読み取りの文を持っていません。"
   }
 
-  # apply の role と boundary に同じ文で置き、bootstrap の Deny の最後に並べる（deployment-identity/ADR-0201 決定5）。
+  # apply の role と boundary に同じ文で置き、bootstrap の Deny の最後に並べる（deployment-identity/ADR-0005 決定5）。
   assert {
     condition = [
       for p in [aws_iam_role_policy.this["apply"].policy, aws_iam_policy.boundary["ops-notification"].policy] :
@@ -1757,7 +1757,7 @@ run "ec2_report_in_admin" {
     error_message = "report の Deny が、apply-identity か plan の role の inline policy に在ります。"
   }
 
-  # 鍵の削除は IAM では与えない（deployment-identity/ADR-0201 決定3）。wildcard の Action も、kms:ScheduleKeyDeletion に当たれば落とす。
+  # 鍵の削除は IAM では与えない（deployment-identity/ADR-0005 決定3）。wildcard の Action も、kms:ScheduleKeyDeletion に当たれば落とす。
   assert {
     condition = alltrue([
       for p in concat(
@@ -1924,7 +1924,7 @@ run "ec2_report_with_identity_center" {
     error_message = "Identity Center と report の policy の両方がありません。"
   }
 
-  # 鍵の削除は IAM では与えない（deployment-identity/ADR-0201 決定3）。wildcard の Action も、kms:ScheduleKeyDeletion に当たれば落とす。
+  # 鍵の削除は IAM では与えない（deployment-identity/ADR-0005 決定3）。wildcard の Action も、kms:ScheduleKeyDeletion に当たれば落とす。
   assert {
     condition = alltrue([
       for p in concat(
@@ -2001,7 +2001,7 @@ run "rejects_security_without_management_account_id" {
   expect_failures = [var.management_account_id]
 }
 
-# 送信元の集合が上限を超える文書を生むと、boundary の作成の前の precondition が止める（deployment-identity/ADR-0201 決定21）。
+# 送信元の集合が上限を超える文書を生むと、boundary の作成の前の precondition が止める（deployment-identity/ADR-0005 決定21）。
 run "rejects_boundary_over_policy_size" {
   command = plan
 
@@ -2018,7 +2018,7 @@ run "rejects_boundary_over_policy_size" {
 }
 
 # audit-evidence の2つの boundary は共有の Deny を持たないので、その受けの Bucket か保管庫と同じ名前の state・plan の出力・apply の
-# 出力の Bucket は、boundary の作成の前の precondition が止める（deployment-identity/ADR-0201 決定15）。
+# 出力の Bucket は、boundary の作成の前の precondition が止める（deployment-identity/ADR-0005 決定15）。
 run "rejects_audit_evidence_bucket_as_state_bucket" {
   command = plan
 

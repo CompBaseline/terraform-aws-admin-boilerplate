@@ -107,7 +107,7 @@ git diff --name-only "origin/${BASE}...HEAD"
 Record the start of the review before gathering context.
 
 ```bash
-make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=reviewStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 - Resolve the base ref and produce the review target: `git diff <base>...HEAD` (if uncommitted, check the diff against HEAD and the untracked target files),
@@ -154,7 +154,7 @@ reviewer model chosen in Step 0 to both, and hand every finding to the verifier 
 | `security` | 2 | always | Least privilege, credential paths, secret exposure, injection |
 | `correctness` | 2 | always | Logic errors, boundaries, error handling |
 | `declaration-drift` | 3 | When a declaration is touched | Whether every reader of the declaration follows it. Duplicated versions, patterns and allowlists |
-| `doc-accuracy` | 3 | When documents (`**/README.md`, `docs/**`, `usecases/*/docs/**`; excluding `.claude/**` and `.codex/**`) are touched | Check the changed prose claims against the tree, and look for claims with no means of checking and for descriptions of tools that are not wired (ADR-0701 decisions 12 and 13) |
+| `doc-accuracy` | 3 | When documents (`**/README.md`, `docs/**`, `usecases/*/docs/**`; excluding `.claude/**` and `.codex/**`) are touched | Check the changed prose claims against the tree, and look for claims with no means of checking and for descriptions of tools that are not wired (ADR-0030 decisions 12 and 13) |
 
 Every prompt must include: the lens name and its definition, the base ref, the changed-file list and the diff, and
 **pointers to the ADRs that own the area** (`docs/adr/README.md` and the paths of the relevant ADRs).
@@ -165,7 +165,7 @@ default; when a commit is specified, hand over the tree at that commit.
 Limit the list of target documents to the English canonicals, and exclude the Japanese translations (`*.ja.md`) from the <!-- doc-pair:line -->
 list and from the diff handed to this lens. <!-- doc-pair:line -->
 `make doc-pair-lint` checks that the structure of a pair matches <!-- doc-pair:line -->
-(ADR-0701 decision 7). Semantic drift in a translation is checked by the side-by-side reading of `$canonicalize-doc` within the change that altered the translation. <!-- doc-pair:line -->
+(ADR-0030 decision 7). Semantic drift in a translation is checked by the side-by-side reading of `$canonicalize-doc` within the change that altered the translation. <!-- doc-pair:line -->
 
 ### `adr-placement` lens definition
 

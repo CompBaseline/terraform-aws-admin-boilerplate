@@ -41,7 +41,7 @@
 
 ## このリポジトリが自分に掛けている検査
 
-検出手段の割当は [ADR-0501](docs/adr/0501-development-tooling-composition.md) 決定4 が、秘密の混入を独立した層として扱う判断とその検出手段の割当は [ADR-0302](docs/adr/0302-secret-leak-detection.md) 決定2 が持ちます。
+検出手段の割当は [ADR-0019](docs/adr/0019-development-tooling-composition.md) 決定4 が、秘密の混入を独立した層として扱う判断とその検出手段の割当は [ADR-0016](docs/adr/0016-secret-leak-detection.md) 決定2 が持ちます。
 
 | 層 | 手段 | どこで走るか |
 | --- | --- | --- |
@@ -49,7 +49,7 @@
 | 依存の脆弱性 | Trivy fs | CI。Pull Request では報告のみで、ブロックは昇格時に判定する |
 | ツールランナーのイメージの脆弱性 | Trivy image（報告のみ） | 週次と手動 |
 | **この Pull Request が増やした依存** | Dependency Review | CI（Pull Request の差分だけを見る） <!-- github-code-security:line --> |
-| 構成の誤設定 | Trivy config / Checkov / KICS / Semgrep CE（規則の出どころが異なる4つ。ADR-0501 決定6） | CI でブロック。閾値は `.makefiles/security/` の各定義が持つ |
+| 構成の誤設定 | Trivy config / Checkov / KICS / Semgrep CE（規則の出どころが異なる4つ。ADR-0019 決定6） | CI でブロック。閾値は `.makefiles/security/` の各定義が持つ |
 | ワークフロー定義 | zizmor（high でブロック）/ actionlint / shellcheck | CI |
 | ランナーの外向き通信 | bullfrog（`egress-policy: block`、`enable-sudo: false`） | 全 job。許可リストの SSOT は `.github/egress.toml` |
 | 供給網の新しすぎる版 | go-cooldown / tool-cooldown | Pull Request と週次 |
@@ -63,4 +63,4 @@
 それ以外は所見を見せるだけにしています。赤が常態になると、赤を見て手を止める習慣のほうが先に壊れるためです。
 
 **検出を許容する場合は、抑止ファイルに理由と撤回条件を書きます。** 一括無効化はしません
-（[ADR-0501](docs/adr/0501-development-tooling-composition.md) 決定13）。
+（[ADR-0019](docs/adr/0019-development-tooling-composition.md) 決定13）。

@@ -5,28 +5,28 @@
 - Status: Accepted
 - Date: 2026-10-25
 - Scope: deployment-identity
-- Related: repository-wide/ADR-0207, repository-wide/ADR-0602, repository-wide/ADR-0604, repository-wide/ADR-0301, state-backend/ADR-0001
+- Related: repository-wide/ADR-0011, repository-wide/ADR-0025, repository-wide/ADR-0027, repository-wide/ADR-0015, state-backend/ADR-0001
 
 ## Context
 
-bootstrap は管理アカウントから始まり、OIDC provider と CI の role をそのアカウントに置く（repository-wide/ADR-0602 (bootstrap-and-ci-authentication) 決定1・4・13）。管理アカウントの identity root は apply-identity の role で apply する（repository-wide/ADR-0604 (state-split-by-apply-role) 決定3）。したがって apply-identity の role は、管理アカウントの中で IAM の role と policy を変更できる。
+bootstrap は管理アカウントから始まり、OIDC provider と CI の role をそのアカウントに置く（repository-wide/ADR-0025 (bootstrap-and-ci-authentication) 決定1・4・13）。管理アカウントの identity root は apply-identity の role で apply する（repository-wide/ADR-0027 (state-split-by-apply-role) 決定3）。したがって apply-identity の role は、管理アカウントの中で IAM の role と policy を変更できる。
 
-AWS Organizations のベストプラクティスは、管理アカウントを、管理アカウントでなければならない作業にだけ使い、resource を他のアカウントへ置くことを勧める。SCP は管理アカウントの主体に効かない。state Bucket の配置は state-backend/ADR-0001 (management-account-placement) が記録したが、CI の role は記録していない。本 ADR はこの推奨から外れる配置を記録する（repository-wide/ADR-0207 (default-value-policy) 決定11）。
+AWS Organizations のベストプラクティスは、管理アカウントを、管理アカウントでなければならない作業にだけ使い、resource を他のアカウントへ置くことを勧める。SCP は管理アカウントの主体に効かない。state Bucket の配置は state-backend/ADR-0001 (management-account-placement) が記録したが、CI の role は記録していない。本 ADR はこの推奨から外れる配置を記録する（repository-wide/ADR-0011 (default-value-policy) 決定11）。
 
 ## Decision
 
 1. 管理アカウントに、OIDC provider と CI の role を置く。CI の role は、CI の入口の種別が取る role である。その集合の正本は CI の入口の種別の登録簿（`scripts/lib/cientry`）で、このユースケースが作る role（`internal/github-oidc` の `local.roles`）と README の role の表の役割の列は、登録簿と過不足なく一致する（`lib/cientry` のテストが見る）。登録簿の種別が対象の env を限るとき、その種別の role は、その env でだけ作り、一致は env ごとに、その env を対象に含む種別の集合と見る。各 role の名前・GitHub の environment・使う場面は README の role の表が持つ。
-2. CI の role の権限は、管理アカウントの bootstrap の構成物と state に要る分に限る（deployment-identity/ADR-0201 (enumerated-permissions)）。管理アカウントの workload の usecase のための権限は、その usecase を足す変更が apply の role へ足す。ops-migrate の用途の3つの role（ops-plan・ops-apply・ops-verify。repository-wide/ADR-0606 決定12）は、どのアカウントでも、log-archive の記録の Bucket（`ops-ledger`）の自分の env の記録の書き込みと読み取り、型付きの操作の読み取り、照合の CloudTrail の読み取りだけを持ち、Terraform の宣言の資源を書く権限を持たない（deployment-identity/ADR-0201 決定24）。
+2. CI の role の権限は、管理アカウントの bootstrap の構成物と state に要る分に限る（deployment-identity/ADR-0005 (enumerated-permissions)）。管理アカウントの workload の usecase のための権限は、その usecase を足す変更が apply の role へ足す。ops-migrate の用途の3つの role（ops-plan・ops-apply・ops-verify。repository-wide/ADR-0029 決定12）は、どのアカウントでも、log-archive の記録の Bucket（`ops-ledger`）の自分の env の記録の書き込みと読み取り、型付きの操作の読み取り、照合の CloudTrail の読み取りだけを持ち、Terraform の宣言の資源を書く権限を持たない（deployment-identity/ADR-0005 決定24）。
 
 ## 検討した代替案
 
 ### 案A: 委任管理者アカウントに CI の role を置く
 
-管理アカウントの変更を、別のアカウントの CI の role から cross-account で行う。管理アカウントへの書き込み経路が常設になり、repository-wide/ADR-0301 (least-privilege-policy) 決定18 の明示的なユースケースが1つ増える。フェーズ0 の時点では管理アカウントの他にアカウントが存在せず、成立しない。
+管理アカウントの変更を、別のアカウントの CI の role から cross-account で行う。管理アカウントへの書き込み経路が常設になり、repository-wide/ADR-0015 (least-privilege-policy) 決定18 の明示的なユースケースが1つ増える。フェーズ0 の時点では管理アカウントの他にアカウントが存在せず、成立しない。
 
 ### 案B: 管理アカウントの変更をすべて人のローカルからの apply にする
 
-CI の role を管理アカウントに置かない。repository-wide/ADR-0602 決定9 の例外が、初回と回復ではなく常時になり、repository-wide/ADR-0601 (change-delivery-path) の経路が管理アカウントで成立しない。
+CI の role を管理アカウントに置かない。repository-wide/ADR-0025 決定9 の例外が、初回と回復ではなく常時になり、repository-wide/ADR-0024 (change-delivery-path) の経路が管理アカウントで成立しない。
 
 ### 評価
 
@@ -38,7 +38,7 @@ CI の role を管理アカウントに置かない。repository-wide/ADR-0602 �
 | Maintainability | 低 | 低 | 高 |
 | Scope Control | 低（フェーズ0 で成立しない） | 中 | 高 |
 
-評価軸の定義は repository-wide/ADR-0101 (architecture-principles) を参照する。
+評価軸の定義は repository-wide/ADR-0002 (architecture-principles) を参照する。
 
 ## 意図的に捨てるもの
 
@@ -46,13 +46,13 @@ CI の role を管理アカウントに置かない。repository-wide/ADR-0602 �
 
 ## 保証範囲
 
-- 保証すること: 管理アカウントの CI の role が、当該リポジトリの宣言された environment の job からしか assume できない形の信頼条件を持つこと（deployment-identity/ADR-0101 (trust-by-immutable-environment-subject)。その検証の限界は同 ADR が持つ）
+- 保証すること: 管理アカウントの CI の role が、当該リポジトリの宣言された environment の job からしか assume できない形の信頼条件を持つこと（deployment-identity/ADR-0004 (trust-by-immutable-environment-subject)。その検証の限界は同 ADR が持つ）
 - 保証しないこと: apply-identity の role が、自分と他の CI の role の権限を広げる変更を apply すること。それを止めるのは Pull Request のレビューと Policy Test（未配線）である
 
 ## 検証方法
 
 - Unit Test: `internal/github-oidc/tests/permissions.tftest.hcl` が、CI の role の policy の文書を完全一致で固定する
-- 置き場（決定1）は repository-wide/ADR-0604 決定3・5 の identity root の形に従う
+- 置き場（決定1）は repository-wide/ADR-0027 決定3・5 の identity root の形に従う
 
 ## 影響
 

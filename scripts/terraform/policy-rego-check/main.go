@@ -1,5 +1,5 @@
 // policy-rego-check は、CI の Rego のテストの job（tf-policy-rego と tf-policy）が terraform を走らせないことを確かめます。
-// 2つの job は tf-job-lint の対象の外にあり（artifact の action を置ける）、ADR-0103 決定11 の制約を外す根拠は、terraform
+// 2つの job は tf-job-lint の対象の外にあり（artifact の action を置ける）、ADR-0004 決定11 の制約を外す根拠は、terraform
 // を走らせないことにある。その根拠を2つの面で確かめる。
 //
 //   - コード: policy-rego とこの検査自身から import でたどれるリポジトリのコードが、policy-rego の tool.go のほかで

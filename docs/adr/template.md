@@ -31,7 +31,7 @@ What it is, and why it was not adopted.
 | Maintainability |  |  |  |
 | Scope Control |  |  |  |
 
-For the definitions of the axes, see repository-wide/ADR-0101.
+For the definitions of the axes, see repository-wide/ADR-0002.
 
 ## What is deliberately given up
 
@@ -45,7 +45,7 @@ State the properties this decision gives up (freedom, expressiveness, compatibil
 ## Verification
 
 Which test layer mechanically detects that this decision is upheld.
-A decision that cannot be verified is regarded as incomplete as a decision (repository-wide/ADR-0401).
+A decision that cannot be verified is regarded as incomplete as a decision (repository-wide/ADR-0017).
 
 ## Consequences
 

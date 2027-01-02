@@ -1,8 +1,8 @@
 ## audit-evidence の手順書（docs/setup/audit-evidence.md）の、人が実行する確認と手順の実行
-## （.makefiles/README.md の `setup/`、ADR-0702 決定26・27）。確認は log-archive の保管庫と Config の受けの Bucket を
+## （.makefiles/README.md の `setup/`、ADR-0031 決定26・27）。確認は log-archive の保管庫と Config の受けの Bucket を
 ## 読み取りだけで書き手の前と後に確かめ、手順の実行は複製に失敗した版を運ぶ S3 Batch Replication の job を作る。
 ## GuardDuty の finding のアカウントを外す手順の前と後の確認も、読み取りだけで行う。
-## scripts/aws/setup を起動するので、ホストで起動する（ADR-0504 決定1・3）。
+## scripts/aws/setup を起動するので、ホストで起動する（ADR-0022 決定1・3）。
 
 # 保管庫を呼ぶ workload root。region はその provider の region で、retention_days はその module の字面から読む。
 SETUP_AUDIT_ROOT = env/log-archive
@@ -14,7 +14,7 @@ setup-audit-evidence-%: export SETUP_SINCE = $(call literal_value,SINCE)
 setup-audit-evidence-%: export SETUP_ENV = $(call literal_value,ENV)
 
 # $(1)=入口、$(2)=入口に固有の引数
-# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define SETUP_AUDIT_RUN
 @set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); region=$$($(call TF_LOCAL,region "$(TF_BASE)/$(SETUP_AUDIT_ROOT)")); env $$unset_env AWS_PROFILE="$$SETUP_PROFILE" AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -region "$$region"$(2)
 endef

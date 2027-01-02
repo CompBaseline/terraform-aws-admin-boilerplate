@@ -58,7 +58,7 @@ type commitSurvey struct {
 }
 
 // parseSemgrepRules は semgrep.mk の `SEMGREP_RULES_COMMIT := <40桁>` を読む。代入が無い・
-// 2つある・形が違うときはエラーにする（ADR-0702 決定14）。
+// 2つある・形が違うときはエラーにする（ADR-0031 決定14）。
 func parseSemgrepRules(content []byte) ([]tool, error) {
 	var (
 		sha    string

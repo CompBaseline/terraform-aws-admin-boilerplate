@@ -6,7 +6,7 @@
 
 手順書をまたぐ順は、[管理アカウントの手順書](admin.md)と[メンバーアカウントの手順書](account.md)が持つ。
 
-dev・stg・prd の workload root が `image-registry` を呼び、CI の apply が repository と push の role を作る（[`usecases/image-registry/README.md`](../../usecases/image-registry/README.md)）。push の role の信頼条件は、発火側のリポジトリ（`Tomy-ch/go-boilerplate`）の environment `<env>-publish` の名前までしか見ない。そのため、environment の保護は発火側のリポジトリで人が置く（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定19）。
+dev・stg・prd の workload root が `image-registry` を呼び、CI の apply が repository と push の role を作る（[`usecases/image-registry/README.md`](../../usecases/image-registry/README.md)）。push の role の信頼条件は、発火側のリポジトリ（`Tomy-ch/go-boilerplate`）の environment `<env>-publish` の名前までしか見ない。そのため、environment の保護は発火側のリポジトリで人が置く（[ADR-0025](../adr/0025-bootstrap-and-ci-authentication.md) 決定19）。
 
 | 実施者 | 担当 |
 | --- | --- |
@@ -19,7 +19,7 @@ environment を置くのは、image-registry を呼ぶ変更を含む最初の�
 
 発火側のリポジトリに、`dev-publish`・`stg-publish`・`prd-publish` の3つの environment が在る。それぞれが次を満たす。
 
-- required reviewers に所有者（user ID 182787471）が在る
+- required reviewers に承認者 Tomy-ch（user ID 182787471）が在る
 - deployment branch policy が保護ブランチに限られている（`protected_branches` が `true`、`custom_branch_policies` が `false`）
 - push に使うブランチが、実際に保護されている
 
@@ -27,20 +27,20 @@ environment を置くのは、image-registry を呼ぶ変更を含む最初の�
 
 ### 3.0 発火側の OIDC の `sub` の形を確かめる
 
-push の role の信頼条件は、所有者と repository の ID を含む immutable 形式の `sub` だけを受ける（[image-registry/ADR-0101](../../usecases/image-registry/docs/adr/0101-publisher-trust.md)）。
+push の role の信頼条件は、所有者と repository の ID を含む immutable 形式の `sub` だけを受ける（[image-registry/ADR-0002](../../usecases/image-registry/docs/adr/0002-publisher-trust.md)）。
 
 ```bash
-gh api repos/Tomy-ch/go-boilerplate/actions/oidc/customization/sub
+gh api repos/CompBaseline/go-boilerplate/actions/oidc/customization/sub
 ```
 
-`use_immutable_subject` が `true` で、`sub_claim_prefix` が `repo:Tomy-ch@182787471/go-boilerplate@1012007660` であること。違えば先へ進まない。
+`use_immutable_subject` が `true` で、`sub_claim_prefix` が `repo:CompBaseline@375507375/go-boilerplate@1012007660` であること。違えば先へ進まない。
 
 ### 3.1 environment が在るかを、一覧で確かめる
 
 一覧を読めることを確かめ、3つの名前のそれぞれが在るかを、一覧に名前が在るかどうかで見分ける。名前ごとの取得（`GET .../environments/<名前>`）の応答は、無いときの status code を GitHub の REST の文書が載せないので、在るかの判定に使わない。
 
 ```sh
-names=$(gh api --paginate repos/Tomy-ch/go-boilerplate/environments --jq '.environments[].name') && for e in dev stg prd; do printf '%s\n' "$names" | grep -qx "$e-publish" && echo "$e-publish: 在る" || echo "$e-publish: 無い"; done
+names=$(gh api --paginate repos/CompBaseline/go-boilerplate/environments --jq '.environments[].name') && for e in dev stg prd; do printf '%s\n' "$names" | grep -qx "$e-publish" && echo "$e-publish: 在る" || echo "$e-publish: 無い"; done
 ```
 
 - 一覧の読み取り（`gh api`）が失敗すれば、何も出さずに止まる。権限か通信を直して読み直す
@@ -52,20 +52,20 @@ names=$(gh api --paginate repos/Tomy-ch/go-boilerplate/environments --jq '.envir
 `<名前>` を `dev-publish` などに置き換え、1つずつ打つ。途中で失敗したら止まり、3.1 から読み直す。
 
 ```sh
-gh api -X PUT "repos/Tomy-ch/go-boilerplate/environments/<名前>" --input - <<'JSON'
+gh api -X PUT "repos/CompBaseline/go-boilerplate/environments/<名前>" --input - <<'JSON'
 {"reviewers":[{"type":"User","id":182787471}],"prevent_self_review":false,"deployment_branch_policy":{"protected_branches":true,"custom_branch_policies":false}}
 JSON
 ```
 
 - `protected_branches` と `custom_branch_policies` は逆の値にする。同じ値は 422 で拒まれる（GitHub REST「Create or update an environment」）
-- `prevent_self_review` を `false` にするのは、reviewer が所有者1人だからである。`true` にすると、所有者が起動した push を誰も承認できない
+- `prevent_self_review` を `false` にするのは、承認者が Tomy-ch 1人だからである。`true` にすると、Tomy-ch が起動した push を誰も承認できない
 
 ### 3.3 保護を確かめる
 
 3つの名前のそれぞれで、reviewer と deployment branch policy を読む。
 
 ```sh
-for e in dev stg prd; do gh api "repos/Tomy-ch/go-boilerplate/environments/$e-publish" --jq "{name, reviewers: [.protection_rules[] | select(.reviewers) | .reviewers[].reviewer.id], branch: .deployment_branch_policy}"; done
+for e in dev stg prd; do gh api "repos/CompBaseline/go-boilerplate/environments/$e-publish" --jq "{name, reviewers: [.protection_rules[] | select(.reviewers) | .reviewers[].reviewer.id], branch: .deployment_branch_policy}"; done
 ```
 
 - `reviewers` が `[182787471]` であること
@@ -74,7 +74,7 @@ for e in dev stg prd; do gh api "repos/Tomy-ch/go-boilerplate/environments/$e-pu
 push に使うブランチが保護されていることを確かめる。保護されていなければ、どのブランチからも environment に入れない。
 
 ```sh
-gh api repos/Tomy-ch/go-boilerplate/branches/<push に使うブランチ> --jq .protected
+gh api repos/CompBaseline/go-boilerplate/branches/<push に使うブランチ> --jq .protected
 ```
 
 `true` であること。

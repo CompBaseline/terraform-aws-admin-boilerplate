@@ -26,16 +26,16 @@ func (s lineSource) contract() []string {
 const (
 	eventPush     = "push"
 	eventDispatch = "workflow_dispatch"
-	// contextRemovedTreeGate は、取り除きの検証（ADR-0603 決定31）の成功を決める job。
+	// contextRemovedTreeGate は、取り除きの検証（ADR-0026 決定31）の成功を決める job。
 	contextRemovedTreeGate = "removed-tree-gate"
 )
 
 var (
-	errLineVerify    = xerrors.New("head の commit に、線への push で起動した線の検証の成功がありません（ADR-0603 決定31・37）")
-	errRemovalVerify = xerrors.New("head の commit に、線を選んで手動で起動した取り除きの検証の成功がありません（ADR-0603 決定31）")
+	errLineVerify    = xerrors.New("head の commit に、線への push で起動した線の検証の成功がありません（ADR-0026 決定31・37）")
+	errRemovalVerify = xerrors.New("head の commit に、線を選んで手動で起動した取り除きの検証の成功がありません（ADR-0026 決定31）")
 )
 
-// 線の検証（ADR-0603 決定37）の成功を決める job は、ruleset が required とする context と同じ名前の [contextLineGate] である。
+// 線の検証（ADR-0026 決定37）の成功を決める job は、ruleset が required とする context と同じ名前の [contextLineGate] である。
 var (
 	bundledSource = lineSource{workflow: lineshape.VerifyWorkflow, event: eventPush, job: contextLineGate, missing: errLineVerify}
 	gateSource    = lineSource{workflow: lineshape.GateWorkflow, event: eventPush, job: contextLineGate, missing: errLineVerify}
@@ -60,7 +60,7 @@ func headShape(run func(dir string, args ...string) (string, error), root, sha s
 	return lineshape.Of(func(args ...string) (string, error) { return run(root, args...) }, sha)
 }
 
-// lineVerifyContract は、[lineshape.Bundled] の木について、出所の検査が探す run の契約を返します（ADR-0603 決定50 の互換の検査が
+// lineVerifyContract は、[lineshape.Bundled] の木について、出所の検査が探す run の契約を返します（ADR-0026 決定50 の互換の検査が
 // 読む）。[verifySource] と同じ定義を使います。
 func lineVerifyContract() []string { return bundledSource.contract() }
 
@@ -115,7 +115,7 @@ func verifyLine(a ghactions.API, line, sha string, shape lineshape.Shape) error 
 // verifySource は、sha に、s の workflow の run が在り、そのどれかについて、読み直した記録の起動のイベントが s のもの・ブランチが
 // line・head が sha・workflow のファイルが s のもので、attempt が一覧と同じ（最新）で、その attempt が完了して success であり、
 // 同じ attempt の s の job が success であることを確かめます。check の名前は見ない —— 名前は、head の木の workflow の同じ名前の
-// job でも満たせる（ADR-0603 決定31・38）。
+// job でも満たせる（ADR-0026 決定31・38）。
 //
 // run が無いか、どれも成功と数えられなければ s.missing。成功を見つけても残りの run を確かめ、一覧か run の記録を読み切れなければ
 // [ghactions.ErrAPI]。

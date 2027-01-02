@@ -1,4 +1,4 @@
-# GuardDuty の finding の書き出しのリージョン（security-tooling/ADR-0104）。宛先と鍵の値は internal/finding-export の Unit Test が見る。
+# GuardDuty の finding の書き出しのリージョン（security-tooling/ADR-0005）。宛先と鍵の値は internal/finding-export の Unit Test が見る。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }
@@ -21,7 +21,7 @@ variables {
 }
 
 # sample:replace-begin
-# 置く値と止める値のどちらでも通る: 止める値（このリポジトリの開発に使う組織の既定。security-tooling/ADR-0104 の
+# 置く値と止める値のどちらでも通る: 止める値（このリポジトリの開発に使う組織の既定。security-tooling/ADR-0005 の
 # 「このリポジトリの運用」）では module を置かず、置く値では module を1つ置く。値はテストから読めないので、ファイルの代入の行の
 # 字面から読む（読み方は export_switch_follows_enablement_switch と同じ）。数の比較を先に置き、0件のときに残りの条件が黙って
 # 真になる形を落とす。
@@ -61,7 +61,7 @@ run "used_regions" {
 # sample:replace-end
 
 # sample:begin
-# 戻すときの順（security-tooling/ADR-0104 の「このリポジトリの運用」）: guardduty_export_on が true なら、organization-baseline の
+# 戻すときの順（security-tooling/ADR-0005 の「このリポジトリの運用」）: guardduty_export_on が true なら、organization-baseline の
 # guardduty_on も true である。どちらも代入の行（コメントの行を除く）がちょうど1つで、値が bool の literal であることと、module の
 # 数がその値に従うことも見る。字面は、行頭から始まる /* */ を除いてから代入の行を行頭から読み、値の後ろには行末までのコメント
 # だけを許す（true && true などの式を literal と読まない）。

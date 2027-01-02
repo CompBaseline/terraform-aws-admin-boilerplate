@@ -1,4 +1,4 @@
-## node_tools 段の pnpm と、それが入れる道具の lockfile（ADR-0503 決定14・17・18）
+## node_tools 段の pnpm と、それが入れる道具の lockfile（ADR-0021 決定14・17・18）
 ##
 ## lockfile の生成と照合は**ホストの pnpm で実行する**（理由は同 決定4）。pnpm は
 ## make setup-host-tools-install が mise.toml の版で入れる。

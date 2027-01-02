@@ -26,7 +26,7 @@ Most symptoms in this repository come from the following three facts.
 
 1. **A check can run in two places.** `RUNNER_MODE=container` (the default) runs inside an image built from
    `mise.toml`. `RUNNER_MODE=host` runs the prepared tools directly. CI calls it in host mode. **A check is defined
-   in one place only. The only difference is the launch prefix** (ADR-0503 decision 8).
+   in one place only. The only difference is the launch prefix** (ADR-0021 decision 8).
 2. **Gates fail closed.** pin / cooldown / egress / versions all treat input they cannot judge as an error,
    not as something to let slip. **When a gate fails on something you did not touch, it is usually working
    correctly.**
@@ -76,7 +76,7 @@ of the concern it owns, not under the name of the thing you are looking for.
 | Workflow rules and the thinking behind required checks | `.github/workflows/README.md` | — |
 | What a gate or hook actually inspects | `.github/workflows/*.yaml`, `.lefthook.yaml` | A skill's body. A skill follows the README, not the reverse |
 | Tool and runtime versions | `mise.toml` (everything else is a copy — §7) | `scripts/go.mod`, Dockerfiles — both are copies |
-| Protection settings | `.github/settings/rulesets/`, `.github/settings/checks.json` and `.github/settings/README.md` | The GitHub admin screens. The declaration is canonical (ADR-0603 decisions 4-7) |
+| Protection settings | `.github/settings/rulesets/`, `.github/settings/checks.json` and `.github/settings/README.md` | The GitHub admin screens. The declaration is canonical (ADR-0026 decisions 4-7) |
 | What you may change and the protected documents | `AGENTS.md` | — |
 
 ### Do not cite generated copies as authority
@@ -86,7 +86,7 @@ The regions terraform-docs writes into `README.md`, the inline blocks written by
 none of these is canonical. They are copies. They follow after the canonical (`.github/egress.toml`, `*-pin.toml`, `mise.toml`)
 moves. **They are tracked, so they are not excluded from search and they rank equally with the canonical.**
 
-Each canonical document has its Japanese translation `X.ja.md` beside it (ADR-0701 decision 7). The translation follows the canonical. Cite the canonical `X.md`, not the translation. <!-- doc-pair:line -->
+Each canonical document has its Japanese translation `X.ja.md` beside it (ADR-0030 decision 7). The translation follows the canonical. Cite the canonical `X.md`, not the translation. <!-- doc-pair:line -->
 
 ### When sources disagree
 
@@ -98,7 +98,7 @@ Accepted ADRs under `usecases/<use-case>/` → the user's instructions. For desi
 ## 1. `make` fails with `go: command not found`
 
 The tools are installed by mise, and its shims are not on `PATH`. **Do not wrap commands in a version manager's subcommand**
-(ADR-0501 decision 20) — what you fix is `PATH`, not a wrapper.
+(ADR-0019 decision 20) — what you fix is `PATH`, not a wrapper.
 
 ```sh
 eval "$(mise activate zsh)"     # 対話シェル
@@ -140,7 +140,7 @@ gh pr checks <PR> | awk -F'\t' '$2=="pass"{print $1}' | sort
 
 When the difference is on the "declared but not reported" side, that workflow does not exist, or its `on:`
 filter did not start it. **Do not put `branches:` / `paths:` filters on a `pull_request` trigger**
-(ADR-0603 decisions 16-18) — an excluded PR gets no run, and GitHub keeps waiting for a check that never reports.
+(ADR-0026 decisions 16-18) — an excluded PR gets no run, and GitHub keeps waiting for a check that never reports.
 Put the start condition in the job's `if:`. A skipped job reports skipped, and that counts as success.
 
 ## 4. A check says "no findings", but it did not look
@@ -150,7 +150,7 @@ vulnerability DB and died with FATAL. Reading only the bottom of the log made it
 allowlist was fixed, one HIGH CVE appeared on the spot.
 
 When in doubt, **read the gate's exit code and the line that reports the scan count**. A check that does not report a count
-violates ADR-0702 decision 13, so that itself is a finding.
+violates ADR-0031 decision 13, so that itself is a finding.
 
 `egress-check` fails when `.github/egress.toml` (the canonical) was changed and not propagated.
 
@@ -180,9 +180,9 @@ registries. Language runtimes (the `core:` backend) are excluded as an accepted 
 | **Declare the version one older** | When the reason to upgrade is "because it is the latest" |
 | Write a bypass | Only when you can write a reason and an expiry (`.github/*-bypass.toml`) |
 
-**Do not suppress what you cannot write a reason for. Fix the value itself** (ADR-0501 decision 13). A bypass fails the gate
+**Do not suppress what you cannot write a reason for. Fix the value itself** (ADR-0019 decision 13). A bypass fails the gate
 when it is expired, longer than three months, or matches nothing, so an expired bypass never
-keeps letting things through (ADR-0702 decision 18).
+keeps letting things through (ADR-0031 decision 18).
 
 ## 6. A pin check fails for a reason other than drift
 
@@ -222,7 +222,7 @@ make ai-versions-apply
 
 **Do not put the list of copy destinations here.** The mapping is owned by `rules()` in `scripts/toolchain/versions/main.go`,
 and the readable explanation is owned by the `versions/` row of [`scripts/README.md`](../../../scripts/README.md)
-(ADR-0701 decision 1). If it were copied here, the next time a copy destination is added only this section would stay stale —
+(ADR-0030 decision 1). If it were copied here, the next time a copy destination is added only this section would stay stale —
 and that actually happened.
 
 **The output names only the file.**
@@ -253,10 +253,10 @@ The scan target is the commit range about to be pushed, not the working tree. If
 they are in the range too.
 
 **When a credential is found mixed into the commits, the first move is to revoke it, not to remove it from history**
-(ADR-0302 decisions 11-12). If it has already been pushed, rewriting history cannot undo the fact of the leak.
+(ADR-0016 decisions 11-12). If it has already been pushed, rewriting history cannot undo the fact of the leak.
 
 If it is a false positive, put it in the detecting tool's suppression — `.gitleaksignore` / `.gitleaks.toml` for gitleaks,
-`.trufflehog-exclude-paths*.txt` for trufflehog (ADR-0302 decision 9). **Do not add what you cannot write a reason for.**
+`.trufflehog-exclude-paths*.txt` for trufflehog (ADR-0016 decision 9). **Do not add what you cannot write a reason for.**
 
 ## 9. You cannot read the hook summary
 
@@ -280,7 +280,7 @@ the failure remains.
 
 When `push-refs` fails, the push contains a commit that the scan does not see: the scan ends at HEAD. Check out the branch you are pushing, then push again.
 
-**CI is the authority** (ADR-0501 decision 26). Do not create a check that holds only in a hook.
+**CI is the authority** (ADR-0019 decision 26). Do not create a check that holds only in a hook.
 
 ## 10. `adr-lint` fails
 
@@ -293,14 +293,14 @@ forms). Use `ADR-(\d{4})(?!\d)`.
 
 ## 11. It passes locally but fails in CI (or the reverse)
 
-**A check is defined in one place only** (ADR-0503 decision 8). The cause of a mismatch is not the definition. It is one of the following.
+**A check is defined in one place only** (ADR-0021 decision 8). The cause of a mismatch is not the definition. It is one of the following.
 
 | Cause | How to tell |
 | --- | --- |
 | Execution environment (`RUNNER_MODE`) | Local defaults to container, CI uses host. `mise.toml` decides tool versions in both, so **a version drift is the §7 symptom** |
 | What the hooks run | The hooks run only the checks named in `.lefthook.yaml`. A push that passes them says nothing about the other checks |
 | Base resolution | `make base-branch` reads the actual state of `origin`. If your local `origin/*` is stale, run `git fetch` |
-| Findings outside what you touched | cooldown / pin / egress fail even on inherited state (§5, §6). **Do not hold a PR hostage to findings the change did not bring in** (ADR-0603 decision 11), so if the failing check is not required, it is not blocking the merge |
+| Findings outside what you touched | cooldown / pin / egress fail even on inherited state (§5, §6). **Do not hold a PR hostage to findings the change did not bring in** (ADR-0026 decision 11), so if the failing check is not required, it is not blocking the merge |
 
 **Read CI results from the log of the failed step.** Pulling the whole run's log mixes in a large amount of output
 unrelated to the failure.
@@ -311,7 +311,7 @@ unrelated to the failure.
 - ❌ Run an operation that cannot be undone — force push, rebase, push after amend, checkout of a protected
   branch, apply to a real environment (`AGENTS.md` *Trip-wires* 7, 8)
 - ❌ Report a gate's verdict through a filter that drops lines or counts
-- ❌ Add a suppression you cannot write a reason for (ADR-0501 decision 13)
+- ❌ Add a suppression you cannot write a reason for (ADR-0019 decision 13)
 - ✅ Before a destructive step, say what will be lost and wait
 - ✅ When a check says "no findings", confirm the **evidence that it looked** (count, exit code)
 - ✅ Answer in Japanese

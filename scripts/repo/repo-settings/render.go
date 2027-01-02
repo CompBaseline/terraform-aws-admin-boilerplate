@@ -23,7 +23,7 @@ const (
 
 var (
 	errRegion        = xerrors.New("宣言の生成する区間を1つに定められません")
-	errRulesetPolicy = xerrors.New("保護設定の宣言が ADR-0603 の要求を満たしません")
+	errRulesetPolicy = xerrors.New("保護設定の宣言が ADR-0026 の要求を満たしません")
 )
 
 // literalKeyChars は、宣言のキーに使える文字。ruleset の API のキーはどれもこの範囲に収まる。
@@ -161,7 +161,7 @@ func renderRegion(src []byte, target []string, value any) ([]byte, error) {
 }
 
 // verifyRegions は、書き換えた内容をデコードし直し、対象と required の一覧が include と checks に等しいことを
-// 確かめます。区間の位置の計算とは別の経路で、生成の結果を突き合わせる（ADR-0702 決定15）。
+// 確かめます。区間の位置の計算とは別の経路で、生成の結果を突き合わせる（ADR-0031 決定15）。
 func verifyRegions(rendered []byte, include []string, checks []statusCheck) error {
 	gotInclude, err := decodeInclude(rendered)
 	if err != nil {
@@ -188,7 +188,7 @@ type rulesetRule struct {
 // githubActionsAppID は、GitHub Actions の app の ID（`gh api /apps/github-actions`）。
 const githubActionsAppID = 15368
 
-// requiredRules は、どの ruleset も自分で持たなければならないルール（ADR-0603 決定23・26・35）。
+// requiredRules は、どの ruleset も自分で持たなければならないルール（ADR-0026 決定23・26・35）。
 var requiredRules = []string{"deletion", "non_fast_forward", rulePullRequest, ruleStatusChecks}
 
 // rulesetPolicyDecl は、[checkRuleset] が見る ruleset の宣言の欄。
@@ -205,7 +205,7 @@ type rulesetPolicyDecl struct {
 	Rules        []rulesetRule `json:"rules"`
 }
 
-// checkRuleset は、人が書く宣言が ADR-0603 決定21-23・26・35 の検査項目を満たすかを確かめます。
+// checkRuleset は、人が書く宣言が ADR-0026 決定21-23・26・35 の検査項目を満たすかを確かめます。
 // enforcement・target・exclude も課す —— 緩めると、保護対象にどのルールも効かなくなる。
 // name は突合のキーなので、ファイル名から .json を除いた名前と一致させる。
 func checkRuleset(src []byte, spec rulesetSpec) error {
@@ -270,7 +270,7 @@ func rulesetRulesByType(list []rulesetRule) (map[string]map[string]any, []string
 }
 
 // statusCheckProblems は、required_status_checks のルールの parameters rsc が、区分 role の要求を満たさない欄を返します
-// （ADR-0603 決定35）。作成時に課さないのは線だけで、デプロイブランチには作成時も課し、宛先の先頭への追従（strict）は
+// （ADR-0026 決定35）。作成時に課さないのは線だけで、デプロイブランチには作成時も課し、宛先の先頭への追従（strict）は
 // 求めない。省略も拒む。context の一覧は生成する区間なので、ここでは見ない。
 func statusCheckProblems(rsc map[string]any, role string) []string {
 	var problems []string
@@ -283,7 +283,7 @@ func statusCheckProblems(rsc map[string]any, role string) []string {
 	return problems
 }
 
-// pullRequestProblems は、pull_request のルールの parameters pr が ADR-0603 の要求を満たさない欄を返します。
+// pullRequestProblems は、pull_request のルールの parameters pr が ADR-0026 の要求を満たさない欄を返します。
 func pullRequestProblems(pr map[string]any) []string {
 	var problems []string
 	if pr["required_review_thread_resolution"] != true {

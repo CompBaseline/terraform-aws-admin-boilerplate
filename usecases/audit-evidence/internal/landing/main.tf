@@ -1,7 +1,7 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10,f861041c-8c9f-4156-acfc-5e6e524f5884
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
-# f861041c（アクセスログ）: S3 サーバーアクセスログは CloudWatch Logs へ配送する（usecases/audit-evidence/docs/adr/0104-server-access-logs-to-cloudwatch.md）。撤回: KICS が CloudWatch Logs への配送を認めたとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# f861041c（アクセスログ）: S3 サーバーアクセスログは CloudWatch Logs へ配送する（usecases/audit-evidence/docs/adr/0005-server-access-logs-to-cloudwatch.md）。撤回: KICS が CloudWatch Logs への配送を認めたとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -17,7 +17,7 @@ locals {
   vault_arn       = "arn:${local.partition}:s3:::${var.vault_bucket_name}"
   config_accounts = sort(var.config_source_accounts)
 
-  # 書き手の種類（audit-evidence/ADR-0106 決定1）。Config のときに組む値は、種類を足す前と同じにする。
+  # 書き手の種類（audit-evidence/ADR-0007 決定1）。Config のときに組む値は、種類を足す前と同じにする。
   guardduty        = var.guardduty
   writer_label     = local.guardduty == null ? "Config" : "GuardDuty"
   finding_accounts = local.guardduty == null ? [] : sort(local.guardduty.finding_account_ids)
@@ -29,11 +29,11 @@ locals {
 # 版管理は aws_s3_bucket_versioning.this が有効にする。このルールは非推奨の inline の versioning しか認めない。撤回: ルールが分離した resource を認めたとき。
 # nosemgrep: terraform.aws.best-practice.aws-s3-bucket-versioning-not-enabled
 resource "aws_s3_bucket" "this" {
-  #checkov:skip=CKV_AWS_18:S3 サーバーアクセスログは CloudWatch Logs へ配送する（usecases/audit-evidence/docs/adr/0104-server-access-logs-to-cloudwatch.md）。撤回: Checkov が CloudWatch Logs への配送を認めたとき
-  #checkov:skip=CKV2_AWS_62:event notification を持たない（usecases/audit-evidence/docs/adr/0103-deviations-replication-mfa-delete-notifications.md）。撤回: 同 ADR が変わったとき
+  #checkov:skip=CKV_AWS_18:S3 サーバーアクセスログは CloudWatch Logs へ配送する（usecases/audit-evidence/docs/adr/0005-server-access-logs-to-cloudwatch.md）。撤回: Checkov が CloudWatch Logs への配送を認めたとき
+  #checkov:skip=CKV2_AWS_62:event notification を持たない（usecases/audit-evidence/docs/adr/0004-deviations-replication-mfa-delete-notifications.md）。撤回: 同 ADR が変わったとき
   bucket           = local.bucket_name
   bucket_namespace = "account-regional"
-  # Config は Object Lock の既定の保持を持つ Bucket へ配信できない（usecases/audit-evidence/docs/adr/0106-config-landing-bucket-and-replication.md）。
+  # Config は Object Lock の既定の保持を持つ Bucket へ配信できない（usecases/audit-evidence/docs/adr/0007-config-landing-bucket-and-replication.md）。
   object_lock_enabled = false
   force_destroy       = var.force_destroy
 
@@ -113,7 +113,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     id     = "expire-after-replication"
     status = "Enabled"
 
-    # folder は 0 byte なので、GuardDuty の受けの Bucket では失効させない（audit-evidence/ADR-0106 決定5）。
+    # folder は 0 byte なので、GuardDuty の受けの Bucket では失効させない（audit-evidence/ADR-0007 決定5）。
     filter {
       object_size_greater_than = local.guardduty == null ? null : 0
     }
@@ -178,7 +178,7 @@ resource "aws_cloudwatch_log_delivery" "access_log" {
   delivery_destination_arn = var.access_log_destination_arn
 }
 
-# 書くのは log-archive の CI の apply の role で、Bucket Policy と Key Policy がこの key に限って許す（audit-evidence/ADR-0106 決定9）。
+# 書くのは log-archive の CI の apply の role で、Bucket Policy と Key Policy がこの key に限って許す（audit-evidence/ADR-0007 決定9）。
 resource "aws_s3_object" "folder" {
   for_each = local.folder_keys
 

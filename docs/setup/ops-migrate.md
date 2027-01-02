@@ -2,9 +2,9 @@
 
 ## 1. Overview
 
-Make AWS writes outside the Terraform declarations ([ADR-0606](../adr/0606-out-of-band-aws-operations.md)) startable through the CI path (`ops-migrate-<env>.yaml`), and in dev run a real request from the first plan through verification. The workflow's shape and the handling of re-runs are owned by "ops-migrate jobs" in [`.github/workflows/README.md`](../../.github/workflows/README.md#ops-migrate-jobs).
+Make AWS writes outside the Terraform declarations ([ADR-0029](../adr/0029-out-of-band-aws-operations.md)) startable through the CI path (`ops-migrate-<env>.yaml`), and in dev run a real request from the first plan through verification. The workflow's shape and the handling of re-runs are owned by "ops-migrate jobs" in [`.github/workflows/README.md`](../../.github/workflows/README.md#ops-migrate-jobs).
 
-There is one workflow for each of the six envs: dev, admin, security, log-archive, stg, and prd. In dev, the merge into the deploy branch `develop` is the approval, and dev has no environment approval and no `approve` rows (ADR-0606 decision 12). The other five envs receive the apply approval and the re-confirmation of `approve` rows (3.7).
+There is one workflow for each of the six envs: dev, admin, security, log-archive, stg, and prd. In dev, the merge into the deploy branch `develop` is the approval, and dev has no environment approval and no `approve` rows (ADR-0029 decision 12). The other five envs receive the apply approval and the re-confirmation of `approve` rows (3.7).
 
 | Performed by | Responsibility |
 | --- | --- |
@@ -22,7 +22,7 @@ Prerequisites:
 
 ## 2. State after setup
 
-- The GitHub environments `<env>-ops-plan`, `-ops-apply`, and `-ops-verify` exist in all six envs, and `-ops-approve` exists in the five envs other than dev. In the envs other than dev, the approver of `-ops-apply` and `-ops-approve` is the single repository owner, and `dev-ops-apply` has no approver. `make repo-settings-drift` reports zero drift outside the exception of ADR-0603 decision 7 (the approver count requirement)
+- The GitHub environments `<env>-ops-plan`, `-ops-apply`, and `-ops-verify` exist in all six envs, and `-ops-approve` exists in the five envs other than dev. In the envs other than dev, the approver of `-ops-apply` and `-ops-approve` is the single repository owner, and `dev-ops-apply` has no approver. `make repo-settings-drift` reports zero drift outside the exception of ADR-0026 decision 7 (the approver count requirement)
 - The ops environments of all six envs have the secrets `AWS_ACCOUNT_ID` and `OPS_LEDGER_BUCKET` (plan, apply, verification) and `OPS_LEDGER_KEY_ARN` (verification). `-ops-approve` holds no secrets
 - In dev, plan, apply, and verify of the acceptance migration file have passed, and the properties in 3.4 have been confirmed
 - In each env with approvers, the acceptance of that env's first start (3.8) has passed. stg comes before prd
@@ -41,9 +41,9 @@ Until the merge, do not run `make setup-environments-apply` from any other check
    make setup-environments-apply
    ```
 
-   The approver symbol `repository-owner` is resolved to the repository owner's ID. If the owner is not a personal account, the run stops.
+   The tool resolves `repository-owner` as specified in ADR-0026 decision 49.
 
-2. Reconcile. Confirm there is zero drift outside "ADR-0603 決定7 の例外（承認者数の要件）に当たるずれ" in the output, and no rows for the ops environments at all. Otherwise, do not merge
+2. Reconcile. Confirm there is zero drift outside "ADR-0026 決定7 の例外（承認者数の要件）に当たるずれ" in the output, and no rows for the ops environments at all. Otherwise, do not merge
 
    ```sh
    make repo-settings-drift
@@ -88,7 +88,7 @@ The acceptance migration file (JSON under `ops/`, excluding the control file `op
 
 - It has at least one write row. The owner decides its contents and the corresponding dev-only `allow` rule in `ops/control.json`. A migration file does not accept zero rows, and rows are limited to write operations, so acceptance cannot pass with reads alone. The dev plan stops at a row that matches an `approve` rule. To pass in dev an operation that matches an `approve` not limited by env, split it into two rules: `allow` limited to dev and `approve` limited to the envs with approvers (`ops-migrate check` rejects an `allow` and an `approve` whose envs overlap)
 - Row operations are limited to those in ops-migrate's table of typed operations (`scripts/aws/ops-migrate/op.go`)
-- The permission for that write (the Action and target in the inline policy of dev's ops-apply role) does not exist at this stage. As in [deployment-identity/ADR-0201](../../usecases/deployment-identity/docs/adr/0201-enumerated-permissions.md) decision 24, the change that adds the migration file also adds the permission. The acceptance Pull Request carries the migration file, the `ops/control.json` rules, and that permission together
+- The permission for that write (the Action and target in the inline policy of dev's ops-apply role) does not exist at this stage. As in [deployment-identity/ADR-0005](../../usecases/deployment-identity/docs/adr/0005-enumerated-permissions.md) decision 24, the change that adds the migration file also adds the permission. The acceptance Pull Request carries the migration file, the `ops/control.json` rules, and that permission together
 
 Example (uses only types in the table; this repository's form of acceptance):
 
@@ -134,13 +134,13 @@ After acceptance, remove the delete permission with a Pull Request that empties 
 
 ### 3.5 The local path (break-glass role)
 
-The owner performs from the local machine only work that matches the triggers of ADR-0606 decision 19. Records go in the local-path ledger Bucket and key, separate from the CI path (ADR-0606 decision 16). There are three triggers: work where a request from a CI-purpose role is denied by an SCP (`scp-denied`), work while no CI role of that account can be assumed (`ci-unreachable`), and the dev adoption test (`adoption-test`, dev only). Agents do not start this entry point (decision 20).
+The owner performs from the local machine only work that matches the triggers of ADR-0029 decision 19. Records go in the local-path ledger Bucket and key, separate from the CI path (ADR-0029 decision 16). There are three triggers: work where a request from a CI-purpose role is denied by an SCP (`scp-denied`), work while no CI role of that account can be assumed (`ci-unreachable`), and the dev adoption test (`adoption-test`, dev only). Agents do not start this entry point (decision 20).
 
 - The entry points are `make ops-migrate-local-plan`, `ops-migrate-local-apply`, and `ops-migrate-local-verify`, started on the host. Each one, with the break-glass IAM user's profile (`PROFILE`), assumes `role/break-glass/tabp-break-glass` of that env's account via `sts assume-role` (the session name is the execution ID), writes the credentials to a 0600 file in `tmp/ops-local/<execution-id>/`, and then starts `scripts/aws/ops-migrate` with `-local`. Credentials are obtained again for each stage and attempt
 - At the start of each stage, ops-migrate sends `sts get-caller-identity` once with those credentials and confirms the principal is the execution ID's session of that env's break-glass role. Verification excludes exactly one such request per session
 - If standard input is not a terminal, neither plan nor apply writes. Confirmation details and typing prompts go to standard error. apply displays the trigger, the basis, and each row's argv, and requires typing the first 12 characters of the manifest digest and the project name. Right before an `approve` row, it also displays that row's argv and digest and requires typing
-- Before first use, confirm that the local-path ledger Bucket and key have been applied in this order: log-archive's identity root (the apply role's permissions), log-archive's workload root (creating the Bucket and key), and the management account's identity root (adding `<project>-log-archive-ops-local` to the SCP `protect-log-vault`). Also confirm the SCP, key alias, Bucket Policy, and Key Policy by reading them (this closes the unprotected period before the SCP in ops-ledger/ADR-0105)
-- Assuming the break-glass role is notified (ADR-0301 decision 19). Before starting, decide the time when the notification will arrive
+- Before first use, confirm that the local-path ledger Bucket and key have been applied in this order: log-archive's identity root (the apply role's permissions), log-archive's workload root (creating the Bucket and key), and the management account's identity root (adding `<project>-log-archive-ops-local` to the SCP `protect-log-vault`). Also confirm the SCP, key alias, Bucket Policy, and Key Policy by reading them (this closes the unprotected period before the SCP in ops-ledger/ADR-0006)
+- Assuming the break-glass role is notified (ADR-0015 decision 19). Before starting, decide the time when the notification will arrive
 - Values: `ENV`, `ACCOUNT` (that env's account ID), `EXECUTION_ID` (lowercase letters, digits, hyphens), `LEDGER_BUCKET` and `LEDGER_KEY_ARN` (the local-path ledger Bucket `<project>-log-archive-ops-local-<account-id>-<region>-an` and its key ARN; not the CI ledger Bucket and key; take them as a pair from `local_bucket_name` and `local_kms_key_arn` of the output `ops_ledger` of log-archive's workload root), `REGION`, `REGIONS` (the regions whose CloudTrail verification queries), `REPO`, `MIGRATION`, `TRIGGER`, `TRIGGER_BASIS` (the basis of the trigger: the CloudTrail event ID of the SCP denial, the record that the CI role cannot be assumed, or the record of creating the adoption test's disposable resources)
 
 1. Plan. Note `manifest_key`, `digest`, and `version_id` in the output
@@ -163,7 +163,7 @@ The owner performs from the local machine only work that matches the triggers of
 
 ### 3.6 Adoption test (dev, local path)
 
-Perform the adoption test in "検証方法" of ADR-0606 in dev, with the `adoption-test` trigger of the local path. It confirms three things: resuming a run stopped right after acceptance does not send twice, the unresolved row can be identified, and verification lists requests that did not go through the mechanism.
+Perform the adoption test in "検証方法" of ADR-0029 in dev, with the `adoption-test` trigger of the local path. It confirms three things: resuming a run stopped right after acceptance does not send twice, the unresolved row can be identified, and verification lists requests that did not go through the mechanism.
 
 1. The owner creates two disposable SNS Topics in dev with the break-glass role, with names that do not overlap Terraform's names
 2. Merge a change that adds the migration file (two `sns delete-topic` rows for those two Topics; write the ARNs with `${account_id}` as in the example in 3.4) and the `ops/control.json` rules (an `allow` that permits `sns delete-topic` on the two Topics with `phase` `apply`, `env` `dev`, and `expires` set to the test window, and a rule that permits `sns get-topic-attributes` on the same Topics with `phase` `apply`). The local path's principal is the break-glass role, so do not add permissions to dev's ops-apply role (`ops_topic_deletions`)
@@ -205,7 +205,7 @@ Perform the adoption test in "検証方法" of ADR-0606 in dev, with the `adopti
 
 ### 3.8 Acceptance of the first start in envs with approvers
 
-Confirm the path of an env with approvers (apply approval, re-confirmation of `approve` rows, reading the approval with a `GITHUB_TOKEN` of `actions: read`) at the first start after adding that env's workflow, with a migration file that has an `approve` row. Confirm in stg before prd ("検証方法" of ADR-0606).
+Confirm the path of an env with approvers (apply approval, re-confirmation of `approve` rows, reading the approval with a `GITHUB_TOKEN` of `actions: read`) at the first start after adding that env's workflow, with a migration file that has an `approve` row. Confirm in stg before prd ("検証方法" of ADR-0029).
 
 The migration file has the same shape as the example in 3.4, with dev read as the env, and has one `sns delete-topic` row for the disposable SNS Topic `<project>-<env>-ops-accept`. The difference is that the `action` of the `ops/control.json` rule matching that row is `approve` (`env` is that env, `phase` is `apply`, `expires` is the acceptance window). The acceptance Pull Request adds together `ops_topic_deletions` in that env's identity root, the migration file, the `approve` rule, and a rule that permits `sns get-topic-attributes` on the same Topic with `phase` `apply`. Start in the order of 3.7, with the approve run in between. After acceptance, as in 3.4, open a Pull Request that removes the permission and the two rules.
 
@@ -213,7 +213,7 @@ The migration file has the same shape as the example in 3.4, with dev read as th
 
 | Symptom | Action |
 | --- | --- |
-| `make setup-environments-apply` stops because the owner is not a personal account | The approver symbol resolves only a personal owner (ADR-0603 decision 49). It cannot be used in an organization-owned repository |
+| `make setup-environments-apply` cannot resolve the approver for an organization-owned repository | Confirm that `.github/CODEOWNERS` on the default branch names one individual throughout and that this user has write access (ADR-0026 decision 49) |
 | A job does not start because of environment protection | The branch it was started from is not that env's deploy branch. Start again from that branch |
 | The dev plan stops at a row matching an `approve` rule | dev has no `approve` rows. To pass that operation in dev, split it into two rules: `allow` limited to dev and `approve` limited to the envs with approvers (3.4) |
 | The dev apply stops on an OIDC claim (`environment`, `ref`, `sha`, `actor`) | It was not started from `develop` in the `dev-ops-apply` job. Start again with `--ref develop` |

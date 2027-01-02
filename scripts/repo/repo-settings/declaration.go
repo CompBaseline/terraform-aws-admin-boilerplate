@@ -15,7 +15,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// 分岐のパターンの単一宣言（ADR-0603 決定1）。読み方と検証は branchdecl が持つ。
+// 分岐のパターンの単一宣言（ADR-0026 決定1）。読み方と検証は branchdecl が持つ。
 type branches = branchdecl.Branches
 
 // readBranches は、root の分岐のパターンの宣言を読み、デプロイブランチがどれも env を持つことを確かめます
@@ -31,15 +31,15 @@ func readBranches(root string) (branches, error) {
 	return b, nil
 }
 
-// environment は、デプロイの environment 1件の宣言（ADR-0603 決定4）。
+// environment は、デプロイの environment 1件の宣言（ADR-0026 決定4）。
 // パターンは持たず、deploy_from が種類を名指す。展開は branches から行う（同 決定3）。
 type environment struct {
 	Name       string `json:"name"`
 	DeployFrom string `json:"deploy_from"`
 	// CanAdminsBypass は省略を許さないためにポインタで受ける。
 	CanAdminsBypass *bool `json:"can_admins_bypass"`
-	// Reviewers は承認者（ADR-0603 決定49）。省略と空の一覧を分けるためにポインタで受ける。値は記号
-	// [reviewerRepositoryOwner] だけで、適用と突合がリポジトリの所有者の ID に解く。
+	// Reviewers は承認者（ADR-0026 決定49）。省略と空の一覧を分けるためにポインタで受ける。値は記号
+	// [reviewerRepositoryOwner] だけを受ける（ADR-0026 決定49）。
 	Reviewers *[]string `json:"reviewers"`
 	// BringingUpReviewers は、立ち上げの間だけの承認者。値の形は [bringup.NamedEnv] が確かめる。
 	BringingUpReviewers json.RawMessage `json:"bringing_up_reviewers"`
@@ -94,7 +94,7 @@ func requiresReviewers(name string) bool {
 }
 
 // mergeApprovedEnv は、name が、デプロイブランチの merge を承認とする env（[cientry.OpsMergeApproved]）の ops-migrate の
-// apply か承認の environment なら、その env を返します（ADR-0603 決定49）。
+// apply か承認の environment なら、その env を返します（ADR-0026 決定49）。
 func mergeApprovedEnv(name string) (string, bool) {
 	if pair, ok := approvePair(name); ok {
 		name = pair
@@ -155,7 +155,7 @@ func checkApprovePairs(envs []environment) error {
 	return nil
 }
 
-// vulnerabilityReporting は、Private Vulnerability Reporting の宣言（ADR-0603 決定4）。
+// vulnerabilityReporting は、Private Vulnerability Reporting の宣言（ADR-0026 決定4）。
 type vulnerabilityReporting struct {
 	// Enabled は省略と null を許さないためにポインタで受ける。
 	Enabled *bool `json:"enabled"`
@@ -213,7 +213,7 @@ func rejectNullReviewers(path string) error {
 	return nil
 }
 
-// validateEnvironments は、名前の接尾辞と deploy_from の対応（ADR-0602 決定14）を宣言の側で固定します。
+// validateEnvironments は、名前の接尾辞と deploy_from の対応（ADR-0025 決定14）を宣言の側で固定します。
 func validateEnvironments(envs []environment) error {
 	if len(envs) == 0 {
 		return errEmptyDeclaration

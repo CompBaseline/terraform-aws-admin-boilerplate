@@ -87,7 +87,7 @@ type verifyResult struct {
 	Counts     map[verifyState]int
 }
 
-// verify は、記録した session の窓の event と、送った行を両方向に照らします（ADR-0606 決定17）。
+// verify は、記録した session の窓の event と、送った行を両方向に照らします（ADR-0029 決定17）。
 //
 // 行の候補は、その試行の session の event のうち、要求の対象（targetOf）が行と同じものです。要求 ID を持つ行の候補は
 // その要求 ID の event に限る。どの行かの要求 ID を持つ event は、その行と対象が違えば矛盾であり、どの行の候補にも
@@ -220,7 +220,7 @@ func unapprovedEvents(events []*placedEvent, planRules []compiledRule, env, regi
 }
 
 // matchReads は、読み取りの許しを、その試行の apply の session の、manifest の region の、argv と要求 ID の同じ event に
-// 1つずつ当てます（当てた event は対応付けたとする。ADR-0606 決定17）。当たらなかった許し（要求 ID の無い意図だけの
+// 1つずつ当てます（当てた event は対応付けたとする。ADR-0029 決定17）。当たらなかった許し（要求 ID の無い意図だけの
 // 読み取りを含む）の状態を返す：配信を待つ間は照合待ち、待ち終えたら要求IDの欠け。意図だけの読み取りは、送ったか
 // 決められないので、時刻や argv の近い event で満たさない。
 func matchReads(in verifyInput, events []*placedEvent) []verifyState {

@@ -5,7 +5,7 @@
 - Status: Accepted
 - Date: 2026-11-19
 - Scope: network-foundation
-- Related: repository-wide/ADR-0102, repository-wide/ADR-0301, repository-wide/ADR-0401, repository-wide/ADR-0604
+- Related: repository-wide/ADR-0003, repository-wide/ADR-0015, repository-wide/ADR-0017, repository-wide/ADR-0027
 
 ## Context
 
@@ -14,13 +14,13 @@ VPC は、ECS・RDS・VPC Endpoint など、VPC の中に資源を置くすべ�
 ## Decision
 
 1. dev・stg・prd のアカウントに、このユースケースが VPC を1つずつ置く。管理・security・log-archive のアカウントには置かない（入力の `env` がこの3つだけを受ける）。
-2. 他のユースケースは、このユースケースの出力（VPC と subnet の ID、Route Table の ID、ログの所在）を入力で受ける。他のユースケースの内部の address に依存しない（repository-wide/ADR-0102 (use-case-centric-scope) 決定16）。
+2. 他のユースケースは、このユースケースの出力（VPC と subnet の ID、Route Table の ID、ログの所在）を入力で受ける。他のユースケースの内部の address に依存しない（repository-wide/ADR-0003 (use-case-centric-scope) 決定16）。
 
 ## 検討した代替案
 
 ### 案A: 共有基盤用のアカウントに VPC を置き、各環境へ共有する
 
-共有基盤の持ち主の判断（#94）で採らなかった。環境が3つで越境を設計しない方針（repository-wide/ADR-0301 (least-privilege-policy) 決定18）では、共有の利点が小さく、RAM の共有と越境の権限が増える。
+共有基盤の持ち主の判断（#94）で採らなかった。環境が3つで越境を設計しない方針（repository-wide/ADR-0015 (least-privilege-policy) 決定18）では、共有の利点が小さく、RAM の共有と越境の権限が増える。
 
 ## 意図的に捨てるもの
 
@@ -31,7 +31,7 @@ VPC は、ECS・RDS・VPC Endpoint など、VPC の中に資源を置くすべ�
 
 - `env` が dev・stg・prd のどれかであることは validation が見る。
 - どのアカウントに apply するかは env の root と apply の経路が決める。このユースケースは見ない。
-- 保証しないこと: destroy が実際の AWS で通ること。destroy の後に、Flow Logs の Log Group を暗号化する鍵（削除の猶予の 30 日のあいだ残る）のほかに resource が残らないこと（repository-wide/ADR-0401 (testing-policy) 決定12）。
+- 保証しないこと: destroy が実際の AWS で通ること。destroy の後に、Flow Logs の Log Group を暗号化する鍵（削除の猶予の 30 日のあいだ残る）のほかに resource が残らないこと（repository-wide/ADR-0017 (testing-policy) 決定12）。
 
 ## 検証方法
 

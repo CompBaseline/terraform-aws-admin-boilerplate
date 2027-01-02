@@ -186,7 +186,7 @@ real_roles := {
 }
 
 # root ごとに、呼べば必ず role を作る module。log-archive の GuardDuty の組は、writers.guardduty を鍵を作る apply の後で渡すので
-# （audit-evidence/ADR-0102 の影響）、role の無い plan が在り、存在を求めない（在れば PLAN-WRB-01 が boundary を見る）。
+# （audit-evidence/ADR-0003 の影響）、role の無い plan が在り、存在を求めない（在れば PLAN-WRB-01 が boundary を見る）。
 real_required := object.union(real_roles, {"log-archive-workload": ["ops", "cfg"]})
 
 # 宣言の roots は、ここに挙げた root の名前だけを使う。綴りを誤った root は、その root の入力に存在を求めないまま通る。

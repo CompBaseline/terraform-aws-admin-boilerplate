@@ -13,7 +13,7 @@ Adversarial, low-bias review of Go test files. Read-only — surfaces what looks
 The tests in this repository protect **gates**, not features.
 
 > When a checker stops checking, what gets reported is green, not an error.
-> ([ADR-0702](../../../docs/adr/0702-repository-operations-substrate.md) decision 16)
+> ([ADR-0031](../../../docs/adr/0031-repository-operations-substrate.md) decision 16)
 
 So "the tests passed" is not evidence that "the tool works". If a test does not assert an error on
 **degenerate input** — zero targets, an unreadable file, syntax that cannot be parsed — the tool
@@ -22,7 +22,7 @@ returns green on the day it stops checking. Finding that is the main purpose of 
 ## When to Use
 
 - Before a commit / PR, on the `*_test.go` files in the change.
-- Right after adding a new operations mechanism (`scripts/<tool>/`). ADR-0702 decision 16 requires tests to exist,
+- Right after adding a new operations mechanism (`scripts/<tool>/`). ADR-0031 decision 16 requires tests to exist,
   but **existing and failing the state where checking stopped are two different things**.
 - When coverage is high but regressions slip through. That is the sign of tests that comply structurally but carry little meaning.
 - As a standalone audit of a specific package.
@@ -41,9 +41,9 @@ Do NOT use this skill for:
 - The **Test Strategy** section of [`scripts/README.md`](../../../scripts/README.md) — the canonical source of this repository's
   test viewpoints. There is no layer README; this section is the only owner. **Do not duplicate this section
   by hardcoding it** (it drifts the moment the document moves). Read it at run time and apply the viewpoints it holds.
-- [`docs/adr/0702-repository-operations-substrate.md`](../../../docs/adr/0702-repository-operations-substrate.md)
+- [`docs/adr/0031-repository-operations-substrate.md`](../../../docs/adr/0031-repository-operations-substrate.md)
   decisions 13-17 — the discipline of checks and the requirements on tests. The basis of the viewpoints is here.
-- [`docs/adr/0401-testing-policy.md`](../../../docs/adr/0401-testing-policy.md) — the table of layers and responsibilities.
+- [`docs/adr/0017-testing-policy.md`](../../../docs/adr/0017-testing-policy.md) — the table of layers and responsibilities.
   It owns the viewpoints when the target is a test on the `usecases/**` / `modules/**` / `env/**` side.
 - The target `*_test.go` files.
 - The corresponding subject (the `.go` file in the same package without `_test`). **The two code-origin lenses (Lens 4 / Lens 5)
@@ -65,10 +65,10 @@ The tests in this repository fall into two areas, and **each has a different can
 
 | Area | Target | Canonical source of viewpoints |
 | --- | --- | --- |
-| Operations mechanisms | `scripts/**/*_test.go` | [`scripts/README.md`](../../../scripts/README.md) Test Strategy section, [ADR-0702](../../../docs/adr/0702-repository-operations-substrate.md) decisions 13-17 |
-| Infrastructure | `usecases/<use-case>/tests/**`, `usecases/<use-case>/reference/**`, `env/**`, `*.tftest.hcl`, Policy Test | the layer table in [ADR-0401](../../../docs/adr/0401-testing-policy.md) decision 4, [ADR-0402](../../../docs/adr/0402-policy-test-scope-and-verification.md) |
+| Operations mechanisms | `scripts/**/*_test.go` | [`scripts/README.md`](../../../scripts/README.md) Test Strategy section, [ADR-0031](../../../docs/adr/0031-repository-operations-substrate.md) decisions 13-17 |
+| Infrastructure | `usecases/<use-case>/tests/**`, `usecases/<use-case>/reference/**`, `env/**`, `*.tftest.hcl`, Policy Test | the layer table in [ADR-0017](../../../docs/adr/0017-testing-policy.md) decision 4, [ADR-0018](../../../docs/adr/0018-policy-test-scope-and-verification.md) |
 
-**The infrastructure-side lens looks at layer assignment.** ADR-0401 decision 4 assigns a detection means to each failure mode,
+**The infrastructure-side lens looks at layer assignment.** ADR-0017 decision 4 assigns a detection means to each failure mode,
 and which layer a test belongs to is not the author's preference.
 
 | Layer | Failure mode it detects | Real AWS |
@@ -83,18 +83,18 @@ and which layer a test belongs to is not the author's preference.
 What the infrastructure side also looks at:
 
 - **Layer mix-ups.** Is a failure mode that can be detected without real AWS placed in Integration / E2E
-  (ADR-0401 decisions 5-6, ADR-0501 decision 30)? Conversely, does a test believe it detects in Unit a failure
+  (ADR-0017 decisions 5-6, ADR-0019 decision 30)? Conversely, does a test believe it detects in Unit a failure
   that only appears in coupling between resources?
-- **Is the success of `terraform plan` used as the basis for correctness** (ADR-0401 decision 1)?
+- **Is the success of `terraform plan` used as the basis for correctness** (ADR-0017 decision 1)?
 - **Is each example referenced from a test** (decisions 11-13)? An example nobody references is
   neither documentation nor a fixture.
 - **Is each security invariant implemented as a Policy Test** (decisions 18-20)? **An invariant that depends on visual
   checking during review cannot be treated as "guaranteed".** If a README or ADR states an unimplemented invariant
-  as a guarantee, that is a finding (ADR-0701 decision 12).
+  as a guarantee, that is a finding (ADR-0030 decision 12).
 - **Can the configuration detect a failed teardown** (decisions 14-16)? For a test that uses real AWS, the absence of a means
   to identify leftover resources is a finding.
-- **The boundary between Security and Policy** (ADR-0402 decisions 1-3) — it splits on "can this rule be written only by reading
-  this repository's ADRs?". A rule that can be written without reading them, sitting on the Conftest side, belongs to the Security tools (ADR-0501 decision 6).
+- **The boundary between Security and Policy** (ADR-0018 decisions 1-3) — it splits on "can this rule be written only by reading
+  this repository's ADRs?". A rule that can be written without reading them, sitting on the Conftest side, belongs to the Security tools (ADR-0019 decision 6).
   If a check that **any one** of the tools already has as a default rule is written again as a Policy, remove the Policy side (decision 3).
 
 **If you touched `usecases/<use-case>/`, that use case's `docs/adr/` is also a source of viewpoints**
@@ -147,8 +147,8 @@ without `_test`.
 
 For each target:
 
-1. If `scripts/**` is a target, read the Test Strategy section of `scripts/README.md` and ADR-0702 decisions 13-17 (once each).
-2. If `usecases/**` / `modules/**` / `env/**` is a target, read ADR-0401 decisions 4-20, ADR-0402, and
+1. If `scripts/**` is a target, read the Test Strategy section of `scripts/README.md` and ADR-0031 decisions 13-17 (once each).
+2. If `usecases/**` / `modules/**` / `env/**` is a target, read ADR-0017 decisions 4-20, ADR-0018, and
    `usecases/<use-case>/README.md` and `usecases/<use-case>/docs/adr/`.
 3. Read the subject.
 4. Read the sibling tests in the same package.
@@ -169,7 +169,7 @@ which a reading that starts from the test file structurally cannot see.
 
 **In the same message, start the Codex of Step 2a in the background.**
 
-Give each subagent the same Step 1 context bundle (the Test Strategy section, ADR-0702 decisions 13-17, the target tests,
+Give each subagent the same Step 1 context bundle (the Test Strategy section, ADR-0031 decisions 13-17, the target tests,
 the subject, the sibling tests), and vary only the lens prompt.
 
 ### Lens 1: Structural Compliance
@@ -188,7 +188,7 @@ and keep no copy here. What the section imposes at present:
   `require.NotNil` / `require.True` are correct **only when the following code would panic / become meaningless
   without them**. A `require.NotNil` on a value nobody uses afterwards is terminal, so it goes to `assert.*`.
 - Failure modes are package-level sentinels, and the tests reach them with `require.ErrorIs`.
-- Fixtures are under `t.TempDir()` and do not read the repository's real files (ADR-0702 decision 17).
+- Fixtures are under `t.TempDir()` and do not read the repository's real files (ADR-0031 decision 17).
   **Even one test that reads real files is a violation**. It starts passing or failing depending on today's repository contents.
 - The outside world (`git` / `docker` / `gh` / registries) is substituted at its boundary.
 
@@ -207,7 +207,7 @@ For each input path of the subject, does each of the following degenerate forms 
 
 | Degenerate form | What happens without a corresponding case |
 | --- | --- |
-| The scan result is **zero items** | "the gate came off" and "it passed" cannot be told apart (ADR-0702 decision 13) |
+| The scan result is **zero items** | "the gate came off" and "it passed" cannot be told apart (ADR-0031 decision 13) |
 | The target file cannot be read / does not exist | the target range shrinks silently |
 | Syntax that cannot be parsed (YAML in another notation, quoted keys, flow style, broken TOML) | what is missed is reported as a pass (decision 14) |
 | The extracted count disagrees with the count from an independent path | nobody notices when the extractor breaks (decision 15) |
@@ -283,7 +283,7 @@ tests is invisible from there — that blind spot is where reachable but unverif
 
 1. **Build the symbol table.** From the subject (a `.go` file that is neither generated nor `*_test.go`), list the symbols
    that are expected to have tests: public functions, methods and constructors, and unexported package-level functions that have branches.
-   ADR-0702 decision 16 covers "check logic" as a whole, so a pure function called from `run` is in scope even
+   ADR-0031 decision 16 covers "check logic" as a whole, so a pure function called from `run` is in scope even
    when unexported.
 2. **Match each symbol to a `TestXxx`.** One whose body is only `t.Skip` counts as satisfied only when its reason states "why it cannot be
    verified". A skip that says "another test covers it" is
@@ -345,7 +345,7 @@ verifier 通過: CONFIRMED <n> 件 / PLAUSIBLE <m> 件 / REFUTED <k> 件（フ�
 - [<severity>] <subject file:line> — <退化形>に対応するケースが無い
   - このまま壊れると: <検査が何も見なくなる経路の一文>
   - 提案: t.Run("<case name>", ...)
-  - 出典: `scripts/README.md` Test Strategy / ADR-0702 決定<n>
+  - 出典: `scripts/README.md` Test Strategy / ADR-0031 決定<n>
   - verifier: CONFIRMED / PLAUSIBLE
 
 ## 構造準拠（修正必須）
@@ -385,7 +385,7 @@ A report that does not say so is read as a complete review by anyone who did not
 
 Severity mapping:
 
-- **修正必須** (Lens 1 structural compliance / Lens 2 degenerate input) — a violation of the discipline of `scripts/README.md` Test Strategy and ADR-0702.
+- **修正必須** (Lens 1 structural compliance / Lens 2 degenerate input) — a violation of the discipline of `scripts/README.md` Test Strategy and ADR-0031.
   CONFIRMED → 修正必須, PLAUSIBLE → 確認推奨.
 - **補完推奨** (Lens 5) — a symbol has no test at all. CONFIRMED → 補完推奨, PLAUSIBLE → 確認推奨.
 - **再考** (Lens 3 / Lens 4 Axis B) — passes but reveals little. CONFIRMED → 再考, PLAUSIBLE → 補強候補.
@@ -438,7 +438,7 @@ branch × meaning; no lens outside this skill reports these.
 
 - [ ] Resolved the scope (changed files / base comparison / explicit paths).
 - [ ] Identified the subject for each target `*_test.go`.
-- [ ] Read the Test Strategy section of `scripts/README.md` and ADR-0702 decisions 13-17 in Step 1.
+- [ ] Read the Test Strategy section of `scripts/README.md` and ADR-0031 decisions 13-17 in Step 1.
 - [ ] Ran all five lenses concurrently.
 - [ ] Recommended the Codex model with a reason drawn from the content of the change (or followed `--codex-model`). Ran Step 2a in a tree extracted with `git archive` (no `.git` and no `tmp/`) and deleted it — if it did not run, reported why.
 - [ ] Lens 2 matched the table of degenerate forms against each input path of the subject.

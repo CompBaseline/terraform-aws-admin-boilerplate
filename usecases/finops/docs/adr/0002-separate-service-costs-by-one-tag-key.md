@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-27
 - Scope: finops
-- Related: repository-wide/ADR-0204, repository-wide/ADR-0207, repository-wide/ADR-0604, repository-wide/ADR-0605, finops/ADR-0001, deployment-identity/ADR-0003, deployment-identity/ADR-0201
+- Related: repository-wide/ADR-0008, repository-wide/ADR-0011, repository-wide/ADR-0027, repository-wide/ADR-0028, finops/ADR-0001, deployment-identity/ADR-0003, deployment-identity/ADR-0005
 
 ## Context
 
@@ -15,7 +15,7 @@ A cost allocation tag takes effect on costs after it is activated. It can be app
 
 1. The key of the tag that tells service costs apart is one: `<this repository's project>:service`.
 2. The value is the logical name of the service (lowercase letters, digits and hyphens). Resources shared within the service platform use `shared`, and `shared` is not used as a service name.
-3. Pass the key in the handover contract to the service platform (repository-wide/ADR-0605 (cross-account-values-via-shared-parameter) decision 8). This repository neither receives nor holds the list of service names and values.
+3. Pass the key in the handover contract to the service platform (repository-wide/ADR-0028 (cross-account-values-via-shared-parameter) decision 8). This repository neither receives nor holds the list of service names and values.
 4. This key separates costs for viewing only. Budgets and anomaly detection stay per account (finops/ADR-0001 decisions 2, 3 and 5).
 5. `finops` in the management account holds the resource that activates the key as a cost allocation tag, because only the management account can activate it.
 6. The boolean input `service_cost_tag_active` expresses the stage of activation (no default, not nullable, `true` only when `env` is `admin`). The activation API fails until a resource with the key appears in the billing data, so keep it `false` until then. `false` means "not managed here" and does not say that the key is inactive on the AWS side.
@@ -54,7 +54,7 @@ If the key is set back to inactive, no diff shows it.
 | Maintainability | Low | High | Low | Low | Medium | High |
 | Scope Control | Low | High | Low | Low | Medium | High |
 
-For the definitions of the axes, see repository-wide/ADR-0101 (architecture-principles).
+For the definitions of the axes, see repository-wide/ADR-0002 (architecture-principles).
 
 ## Guarantee scope
 

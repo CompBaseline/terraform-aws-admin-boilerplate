@@ -1,4 +1,4 @@
-# 管理アカウントの identity root が立ち上げで作った構成物を取り込む（repository-wide/ADR-0604 決定6）。ID は設定と data source から組む。
+# 管理アカウントの identity root が立ち上げで作った構成物を取り込む（repository-wide/ADR-0027 決定6）。ID は設定と data source から組む。
 variable "import_bootstrap" {
   description = "立ち上げで作った構成物を取り込むか。true にするのは、管理アカウントの identity root がこの env の一時の module を持つ間だけで、conftest/hcl/root の RT403 が値を見る"
   type        = bool

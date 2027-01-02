@@ -89,7 +89,7 @@ variable "break_glass_role_arn" {
 }
 
 variable "output_reader_permission_set_name" {
-  description = "plan と apply の出力を読む人の permission set の名前（state-backend/ADR-0201 決定10）。両方の出力の Bucket の object の復号だけを許す。"
+  description = "plan と apply の出力を読む人の permission set の名前（state-backend/ADR-0009 決定10）。両方の出力の Bucket の object の復号だけを許す。"
   type        = string
   nullable    = false
 
@@ -100,13 +100,13 @@ variable "output_reader_permission_set_name" {
 }
 
 variable "state_noncurrent_version_retention_days" {
-  description = "state の上書きされた版を消すまでの日数（state-backend/ADR-0103）。"
+  description = "state の上書きされた版を消すまでの日数（state-backend/ADR-0005）。"
   type        = number
   nullable    = false
 }
 
 variable "plan_output_retention_days" {
-  description = "plan と apply の出力を残す日数（state-backend/ADR-0201）。"
+  description = "plan と apply の出力を残す日数（state-backend/ADR-0009）。"
   type        = number
   nullable    = false
 }

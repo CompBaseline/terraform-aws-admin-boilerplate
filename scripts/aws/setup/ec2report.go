@@ -54,7 +54,7 @@ type ec2Item struct {
 // ec2Items は、policy の path（<属性>.<項目>）から、要約の中の場所への対応。MostFrequentValue の key と値は、その設定を読む EC2 API
 // （GetSerialConsoleAccessStatus・GetImageBlockPublicAccessState・GetSnapshotBlockPublicAccessState・GetInstanceMetadataDefaults
 // の AccountLevel）の応答の field を、CLI が出す PascalCase の名前で持つという、実測と API Reference（IMDS は
-// InstanceMetadataDefaultsResponse）から立てた仮説で、公式文書は述べない（organization-baseline/ADR-0102）。外れていれば、
+// InstanceMetadataDefaultsResponse）から立てた仮説で、公式文書は述べない（organization-baseline/ADR-0003）。外れていれば、
 // -check が出す要約の生の名前と値でここを直す。values と unset は policy が取りうる値だけを持ち、その値の集合は
 // Organizations User Guide（orgs_manage_policies_declarative_syntax.html）による。
 var ec2Items = map[string]ec2Item{
@@ -674,7 +674,7 @@ func zeroCount(n *int) bool {
 
 // judgeEc2Summary は、要約を期待値と突き合わせる。✅ は「付けてもこの項目は変わらない」。値の揃いは要約の属性ごとに数えられるので、
 // 同じ属性の項目のそれぞれに当てる。期待値を1つも持たない属性は「判定しない」と出し、❌ にしない。期待値が無いか、要約が続きを
-// 残すか、属性が1つも無ければ ❌（ADR-0702 決定13）。
+// 残すか、属性が1つも無ければ ❌（ADR-0031 決定13）。
 func judgeEc2Summary(r *report, w io.Writer, s ec2Summary, want map[string]ec2Expectation, expectedAccounts int) {
 	if len(want) == 0 {
 		r.ng("ec2-defaults の期待値が1つも無い")

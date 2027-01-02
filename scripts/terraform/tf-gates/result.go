@@ -28,16 +28,16 @@ var (
 	errFailed        = xerrors.New("validate が落ちた")
 )
 
-// runResult は、validate の結果の一覧を読み、エラーと警告の両方で失敗を判定します（ADR-0501 決定4・13）。
+// runResult は、validate の結果の一覧を読み、エラーと警告の両方で失敗を判定します（ADR-0019 決定4・13）。
 //
 // **`terraform validate` は警告を出しても 0 で終わる。** 終了コードだけを見るゲートは、Provider が非推奨とした
 // 引数を書いた構成を通します。警告を数えるには `-json` の出力を読む必要があり、読む側が壊れると、ゲートは何も
 // 数えずに緑を返します。そのため、出力が読めない、件数の欄が diagnostic の数と食い違う、終了コードと `valid` が
-// 食い違う、知らない severity が在る、対象が0件のときは、いずれも成功させません（ADR-0702 決定13-15）。
+// 食い違う、知らない severity が在る、対象が0件のときは、いずれも成功させません（ADR-0031 決定13-15）。
 //
 // 子 module の警告は、それを呼ぶディレクトリの validate にも現れます。走査の基点からのパス・行・列・summary・
 // detail が同じ警告は1件に数えます。抑止は宣言（既定は `.tf-validate-ignore.yaml`）が持ち、summary を検出 ID と
-// し、パス・ブロック・detail で対象を名指します（ADR-0501 決定13）。宣言の件数が、当たった警告の件数と一致
+// し、パス・ブロック・detail で対象を名指します（ADR-0019 決定13）。宣言の件数が、当たった警告の件数と一致
 // しなければ失敗します。
 func runResult(args []string, w io.Writer) error {
 	out := &lineGuard{w: w}
@@ -156,7 +156,7 @@ func summarizeProblems(out io.Writer, failedDirs []string, remaining, mismatches
 		problems = append(problems, fmt.Sprintf("エラーのあるディレクトリ %d 件", len(failedDirs)))
 	}
 	if remaining > 0 {
-		fmt.Fprintf(out, "❌ tf-validate: 抑止されない警告が %d 件あります（抑止は %s。ADR-0501 決定13）\n", remaining, ignorePath)
+		fmt.Fprintf(out, "❌ tf-validate: 抑止されない警告が %d 件あります（抑止は %s。ADR-0019 決定13）\n", remaining, ignorePath)
 		problems = append(problems, fmt.Sprintf("警告 %d 件", remaining))
 	}
 	if mismatches > 0 {

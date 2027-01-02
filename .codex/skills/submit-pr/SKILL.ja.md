@@ -33,7 +33,7 @@ gh auth status
 - `git status --porcelain` が空でない → 先に `$commit` を走らせる（または stash する）よう伝える。
 - `gh auth status` が失敗する → `gh auth login` を走らせるよう伝える。
 
-**保護対象のパターンを写さない**（ADR-0603 決定1-3、`AGENTS.md` *Git 規約*）。単一の宣言は
+**保護対象のパターンを写さない**（ADR-0026 決定1-3、`AGENTS.md` *Git 規約*）。単一の宣言は
 `.github/settings/branches.json` で、`.github/settings/rulesets/` の各 ruleset の include は
 そこから生成され、合わせると保護対象の全集合と一致することを `make repo-settings-check` が見る。glob を組み直さずに済む生成側を読む:
 
@@ -274,7 +274,7 @@ push が失敗したら（non-fast-forward、権限の拒否、ネットワー�
 hook は有効にしておく。hook が失敗したら、`$repo-ops` §9 に沿って失敗したコマンドを調べてから再試行する。
 
 混入を検出した場合の第一手は当該資格情報の**失効**であり、履歴からの除去ではない
-（[ADR-0302](../../../docs/adr/0302-secret-leak-detection.md) 決定4）。push 済みであれば、
+（[ADR-0016](../../../docs/adr/0016-secret-leak-detection.md) 決定4）。push 済みであれば、
 履歴を書き換えても漏洩の事実は取り消せない。
 
 push した時点では CI がまだ何も言っていない。**手順 8 の報告で「検証済み」と書かないこと** ——
@@ -307,7 +307,7 @@ gh pr edit <number> [--title "<new-title>"] [--body-file "<body-file>"]
 PR を新規作成した直後だけ打刻し、既存 PR の更新時は省く。
 
 ```bash
-make -s closed-loop-mark NAME=prOpenedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=prOpenedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 ### 起点の issue の紐付けを照らす
@@ -336,7 +336,7 @@ PR を作成または更新したら head SHA を記録し、その head の検�
 PR の URL と判定を日本語で報告する。落ちたものがあれば、失敗したステップのログから読んで報告する
 （`AGENTS.md` *使うコマンド*）—— 実行全体のログを引くと、失敗と無関係な出力が大量に混じる。
 **検査が落ちている Pull Request を「検証済み」と書かない**（merge の可否は実環境への適用の可否と
-同義である。[ADR-0601](../../../docs/adr/0601-change-delivery-path.md) 決定10）。
+同義である。[ADR-0024](../../../docs/adr/0024-change-delivery-path.md) 決定10）。
 
 作成の道では:
 

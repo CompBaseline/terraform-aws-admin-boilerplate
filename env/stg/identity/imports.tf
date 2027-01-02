@@ -1,4 +1,4 @@
-# 管理アカウントの identity root が立ち上げで作った構成物を取り込む（repository-wide/ADR-0604 決定6）。ID は設定と data source から組む。
+# 管理アカウントの identity root が立ち上げで作った構成物を取り込む（repository-wide/ADR-0027 決定6）。ID は設定と data source から組む。
 variable "import_bootstrap" {
   description = "立ち上げで作った構成物を取り込むか。true にするのは、管理アカウントの identity root がこの env の一時の module を持つ間だけで、conftest/hcl/root の RT403 が値を見る"
   type        = bool
@@ -33,7 +33,7 @@ locals {
     workload_2      = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-workload-2"
     workload_read_2 = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-workload-read-2"
     workload_3      = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-workload-3"
-    # repository の論理名が在るときだけ在る（deployment-identity/ADR-0201 決定13）。
+    # repository の論理名が在るときだけ在る（deployment-identity/ADR-0005 決定13）。
     image_registry      = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-image-registry"
     image_registry_read = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-image-registry-read"
     manage_2            = "${local.iam_arn}:policy/${local.name_prefix}-ci-apply-identity-manage-2"

@@ -1,7 +1,7 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
 
-# セキュリティのサービスの委任管理者は security のアカウント（repository-wide/ADR-0602 決定1）。
+# セキュリティのサービスの委任管理者は security のアカウント（repository-wide/ADR-0025 決定1）。
 # 信頼アクセスの有効化は、GuardDuty・Inspector・Security Hub・Macie では指定の API が呼び手の権限で行い、CloudTrail・Config・
 # Access Analyzer では人の手順が先に行う（organization-baseline/ADR-0001 決定5）。
 

@@ -9,7 +9,7 @@ variable "project" {
     error_message = "project は英小文字と数字だけで、42 文字以下にしてください。"
   }
 
-  # repository-wide/ADR-0210 決定5。
+  # repository-wide/ADR-0014 決定5。
   validation {
     condition     = alltrue([for w in module.project_token.cloud_words : contains([false], strcontains(var.project, w))])
     error_message = "project にクラウドの種類の名前（aws・gcp・azure など。一覧は modules/project-token の cloud_words）を含めないでください。"

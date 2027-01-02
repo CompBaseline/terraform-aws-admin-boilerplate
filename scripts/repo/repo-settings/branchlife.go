@@ -12,7 +12,7 @@ import (
 
 var (
 	errNoBranchRecord = xerrors.New("デプロイブランチの更新の記録がありません（make setup-deploy-branch-create で作ってください）")
-	errNoCreationRun  = xerrors.New("いまのブランチの作成が起動した apply の run が残っていません（ADR-0603 決定35 は残すことを求めます）")
+	errNoCreationRun  = xerrors.New("いまのブランチの作成が起動した apply の run が残っていません（ADR-0026 決定35 は残すことを求めます）")
 	errStrayRuns      = xerrors.New("いまのブランチの作成と昇格の merge のどちらにも当たらない run があります")
 )
 
@@ -83,7 +83,7 @@ func splitRuns(l branchLife, runs []ghactions.Run) lifeRuns {
 
 // checkBranchRuns は、env のデプロイブランチの名前の run を読み切り、起動した更新ごとの件数を出します。どの更新にも当たらない run が
 // 1件でも在れば、それを名指して errStrayRuns。作成が起動した apply の run が無ければ
-// errNoCreationRun。applyFile は、作成した commit の木の、env の apply の workflow を返す。ADR-0603 決定49 の、立ち上げの承認者を外す
+// errNoCreationRun。applyFile は、作成した commit の木の、env の apply の workflow を返す。ADR-0026 決定49 の、立ち上げの承認者を外す
 // 前の確かめの材料で、外してよいかは判定しない。
 func checkBranchRuns(a ghactions.API, d branchdecl.DeployBranch, applyFile func(sha string) (string, error), out io.Writer) error {
 	l, err := readLife(a, d.Branch)

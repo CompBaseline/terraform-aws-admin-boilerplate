@@ -3,7 +3,7 @@
 # resource の作成の順序
 
 宣言した module の resource が、`depends_on` に宣言した resource を持つことを、HCL のソースで検査する
-（[ADR-0501](../../../docs/adr/0501-development-tooling-composition.md) 決定5 がソースの構造の規約として Conftest に
+（[ADR-0019](../../../docs/adr/0019-development-tooling-composition.md) 決定5 がソースの構造の規約として Conftest に
 割り当てる、resource の作成の順序）。順序は `terraform show -json` の出力に現れないので（同 決定5）、Policy 層
 （`conftest/plan/`）では見ない。どの順序を守るかは、宣言の `adr` が名指すユースケースの ADR が決める。
 
@@ -25,7 +25,7 @@
 | `RO003` | 宣言した module のディレクトリに `.tf` が無い | module を動かしたなら宣言の `module` を直す |
 | `RO004` | 宣言した resource が module の中にちょうど1つ無い。`after` が `var.<名前>` なら、その variable が module の中にちょうど1つ無い | address や入力の名前を変えたなら宣言を直す |
 | `RO005` | resource の `depends_on` に宣言した resource が無い | `depends_on` を戻す。順序を変えるなら `adr` の決定を先に変える |
-| `RO006` | 走査の root に JSON の構成（`.tf.json`）が在る。検査はそれを解釈しない（ADR-0501 決定5、ADR-0103 決定11） | HCL（`.tf`）で書く |
+| `RO006` | 走査の root に JSON の構成（`.tf.json`）が在る。検査はそれを解釈しない（ADR-0019 決定5、ADR-0004 決定11） | HCL（`.tf`）で書く |
 | `RO007` | 入力（hcl-input の JSON）の形が違う。または構文として読んだファイルの集合とトップレベルの block の数が独立の数と違う。崩れた入力の上では、それを読む規則を評価しない | `make resource-order-check` から起動する。block の数の差は、ヒアドキュメントやブロックコメントの行頭に block の頭の形が在る |
 | `RO008` | 呼び出しの規則で、module の中に `module.<call>` がちょうど1つ無いか、その `source` が `target` を指さないか、その `input` に `value`（`var.<名前>` かその属性か、`module.<名前>.<output>` か、`count` を持つ呼び出しの固定の instance の `module.<名前>[<n>].<output>`。`n` は 0 以上の整数を先頭の 0 なしで書く）をそのまま渡していない。`[<n>]` は、式の添字が数のリテラルで値が `n` のときだけ一致し、文字列の添字・splat・変数や式の添字は一致しない。順序の識別子が呼び出し先の `depends_on` へ届かない | 入力をそのまま渡す。順序を変えるなら `adr` の決定を先に変える |
 

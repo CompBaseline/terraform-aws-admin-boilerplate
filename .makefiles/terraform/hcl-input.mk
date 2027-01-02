@@ -1,7 +1,7 @@
-## conftest/hcl の検査が共有する道具の起動（ADR-0501 決定5）
+## conftest/hcl の検査が共有する道具の起動（ADR-0019 決定5）
 ##
 ## ここが持つのは起動の順序だけである。Conftest の入力の JSON は scripts/terraform/hcl-input が、それと突き合わせる独立の
-## 経路の数え（find の一覧・行頭の数え・fixture の件数。ADR-0702 決定15）は scripts/terraform/hcl-tally が、Rego のテストの
+## 経路の数え（find の一覧・行頭の数え・fixture の件数。ADR-0031 決定15）は scripts/terraform/hcl-tally が、Rego のテストの
 ## 合否は infra-code-gate rego-tests が、opa と Conftest の内蔵の OPA の版の突き合わせは tf-policy opa-parity が持つ。
 ## どの root を走査し、Conftest をどう起動するかは各検査の make が持つ。
 

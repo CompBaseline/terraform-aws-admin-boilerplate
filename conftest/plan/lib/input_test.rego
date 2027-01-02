@@ -216,7 +216,7 @@ test_pass_data_source_not_read if {
 	count(gate.deny) == 0 with input as fixture.clean([valid, read]) with data.policy_plan.required_documents as ["aws_iam_role_policy"] with data.provider_schema as fixture.provider_schema
 }
 
-# ADR-0402 決定17・18。宣言した引数ごとに、書いた値を落とす。
+# ADR-0018 決定17・18。宣言した引数ごとに、書いた値を落とす。
 written_value(empty) := [{"x": "y"}] if empty == []
 
 written_value(empty) := json.marshal({"Statement": [fixture.allow("s3:GetObject")]}) if empty == null
@@ -467,7 +467,7 @@ test_derived_merges_parent_arguments_across_attachments if {
 	got == {"aws_s3_bucket": {"policy": null, "website": []}}
 }
 
-# --- 層の宣言 inline_owned_modules の addresses から導く排他所有（ADR-0102 決定18 の但し書き） ---
+# --- 層の宣言 inline_owned_modules の addresses から導く排他所有（ADR-0003 決定18 の但し書き） ---
 
 # fixture.clean の補助 resource（module.x の各型）と重ならない address に置く。
 owned_address := "module.o.aws_kms_key.this"

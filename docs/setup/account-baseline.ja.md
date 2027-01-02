@@ -65,7 +65,7 @@
 
 初めて VPC Block Public Access を設定するアカウントとリージョンでは、AWS 側の設定は進むのに、provider の待ちが作成を失敗にして taint することがある。apply の診断の行は `kind=bpa-default-state` で、その後の `回復:` の行が、この節の workflow と region を名指す。原因と回復の要否の判断は [`usecases/account-baseline/README.md`](../../usecases/account-baseline/README.md) の故障モードの表が持つ。
 
-取り込み直しは、その env の state の取り込み直しの workflow（`terraform-reimport.yaml`・`terraform-reimport-<env>.yaml`）が、apply の role で行う（[ADR-0602](../adr/0602-bootstrap-and-ci-authentication.md) 決定13）。CI の apply の role は、使うリージョンの外への要求の拒否（`deny-enable-region`）の例外なので、使うリージョンの外のリージョンも取り込み直せる。job の形は [`.github/workflows/README.md`](../../.github/workflows/README.md#state-reimport-job) の「state の取り込み直しの job」が持つ。
+取り込み直しは、その env の state の取り込み直しの workflow（`terraform-reimport.yaml`・`terraform-reimport-<env>.yaml`）が、apply の role で行う（[ADR-0025](../adr/0025-bootstrap-and-ci-authentication.md) 決定13）。CI の apply の role は、使うリージョンの外への要求の拒否（`deny-enable-region`）の例外なので、使うリージョンの外のリージョンも取り込み直せる。job の形は [`.github/workflows/README.md`](../../.github/workflows/README.md#state-reimport-job) の「state の取り込み直しの job」が持つ。
 
 1. CI の apply を走らせ直さない。taint された resource の replace は、削除の側で provider の既定のリージョンの設定を外す。replace は `PLAN-STATE-*` が止める
 2. その env の CI の apply の run が走っていないことと、待っていないことを確かめ、取り込み直しの workflow を、その env のデプロイブランチから起動する。対象の region は入力に取らず、state の taint から求める
@@ -88,7 +88,7 @@
 
 ### 3.6 既定の VPC を一度だけ消す
 
-各アカウントの、既定で有効な全リージョン（`usecases/account-baseline` の module `regional_controls` の `regions` が引く集合）の既定の VPC を、依存の無いものだけ一度だけ消す（[account-baseline/ADR-0105](../../usecases/account-baseline/docs/adr/0105-no-default-vpc.md) 決定2、[ADR-0601](../adr/0601-change-delivery-path.md) 決定11 の例外）。所有者が行う。メンバーアカウントでは、立ち上げの間（[`member-bootstrap.md`](member-bootstrap.md) の 3.3）に、そのアカウントの break-glass の role の profile で行い、使った日と目的を Pull Request に書く。使うリージョンの外への要求を SCP が拒み、例外になる人の主体は、立ち上げの中のアカウントの break-glass の role だけである（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定9）。
+各アカウントの、既定で有効な全リージョン（`usecases/account-baseline` の module `regional_controls` の `regions` が引く集合）の既定の VPC を、依存の無いものだけ一度だけ消す（[account-baseline/ADR-0006](../../usecases/account-baseline/docs/adr/0006-no-default-vpc.md) 決定2、[ADR-0024](../adr/0024-change-delivery-path.md) 決定11 の例外）。所有者が行う。メンバーアカウントでは、立ち上げの間（[`member-bootstrap.md`](member-bootstrap.md) の 3.3）に、そのアカウントの break-glass の role の profile で行い、使った日と目的を Pull Request に書く。使うリージョンの外への要求を SCP が拒み、例外になる人の主体は、立ち上げの中のアカウントの break-glass の role だけである（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定9）。
 管理アカウントでは、EC2 に書ける profile で行う。
 
 1. 確かめだけを打ち、リージョンごとに「無い」「消す」「書かない（依存の数）」「読めない」を見る。この入口は書かない

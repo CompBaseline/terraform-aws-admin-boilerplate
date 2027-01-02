@@ -1,5 +1,5 @@
 // Package bringup は、environment の宣言（`.github/settings/environments.json`）が、足している途中の env として名指すもの
-// （ADR-0603 決定49）を読む。
+// （ADR-0026 決定49）を読む。
 //
 // 名指しは、environment の行の鍵 [ReviewersKey] が表す。足している間だけの承認者を、常設の `reviewers` と別の鍵に置くので、
 // 足し終えたときに外すものが鍵で分かる。
@@ -55,8 +55,8 @@ func NamedEnv(src []byte) (string, error) {
 	return named, nil
 }
 
-// approverRoles は、env の role のうち、env のデプロイブランチからだけ引き受けられるもの（ADR-0602 決定14）を返します。立ち上げの間は、
-// この role の environment の全部に承認者を置く（ADR-0603 決定49）。
+// approverRoles は、env の role のうち、env のデプロイブランチからだけ引き受けられるもの（ADR-0025 決定14）を返します。立ち上げの間は、
+// この role の environment の全部に承認者を置く（ADR-0026 決定49）。
 func approverRoles(env string) []string {
 	return slices.DeleteFunc(cientry.RolesFor(env), func(role string) bool { return cientry.RoleSuffixOf("-"+role, cientry.EventPullRequest) })
 }

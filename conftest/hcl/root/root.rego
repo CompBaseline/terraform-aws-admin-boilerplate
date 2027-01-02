@@ -1,4 +1,4 @@
-# root の構成と backend 設定の不変条件の検査（ADR-0604 決定2-4・7・8 と検証方法）と、1つの env の workload root だけが
+# root の構成と backend 設定の不変条件の検査（ADR-0027 決定2-4・7・8 と検証方法）と、1つの env の workload root だけが
 # 呼ぶと決めた usecase の呼び出し元の検査。
 #
 # deny contains は行頭に置く。tf-local policy-result が行頭の deny contains を数える（README の「検査」）。
@@ -41,7 +41,7 @@ literal(e) if hcl.is_literal(e)
 
 has_attr(b, name) if name in object.keys(b.attrs)
 
-# --- root の分類（ADR-0604 決定5） ---
+# --- root の分類（ADR-0027 決定5） ---
 #
 # 2つの位置の外の root の検出は oidc-job-lint が持つ（README「root の決め方」）。
 
@@ -437,7 +437,7 @@ cost_tag_ok if {
 # 任意の鍵。名指した env がどの段に在るかは、2つの root の有無と、管理アカウントの identity root が渡す bootstrapping から決める。
 # 鍵が無ければ pending_envs は空で、下の規則は何も免除しない。
 
-# メンバーの env（ADR-0604 決定1）。
+# メンバーの env（ADR-0027 決定1）。
 member_envs := {"security", "log-archive", "dev", "stg", "prd"}
 
 bootstrapping_usecase := "organization-baseline"
@@ -792,7 +792,7 @@ deny contains msg if {
 	msg := sprintf("RT004 [宣言が実体を指さない] service_provisioning.envs の %s の identity root（env/%s/identity）に .tf がありません", [e, e])
 }
 
-# --- root が呼ぶ usecase（ADR-0604 決定3・4） ---
+# --- root が呼ぶ usecase（ADR-0027 決定3・4） ---
 
 root_calls := [c | some c in module_calls; root_kind(c.dir)]
 
@@ -807,7 +807,7 @@ deny contains msg if {
 	root_kind(c.dir) == "identity"
 	t := hcl.module_target(c.dir, c.source)
 	not declared_kind(t)
-	msg := sprintf("RT101 [identity root が呼ぶ先] %s の module.%s が %s を呼びます。identity root が呼べるのは、bootstrap か統制の構成物を持つと宣言した usecase だけです（ADR-0604 決定3）→ workload root（env/%s/）から呼ぶ", [c.path, c.name, t, env_of(c.dir)])
+	msg := sprintf("RT101 [identity root が呼ぶ先] %s の module.%s が %s を呼びます。identity root が呼べるのは、bootstrap か統制の構成物を持つと宣言した usecase だけです（ADR-0027 決定3）→ workload root（env/%s/）から呼ぶ", [c.path, c.name, t, env_of(c.dir)])
 }
 
 deny contains msg if {
@@ -816,7 +816,7 @@ deny contains msg if {
 	env_of(c.dir) != management_env
 	t := hcl.module_target(c.dir, c.source)
 	declared_kind(t) == "control"
-	msg := sprintf("RT102 [統制の usecase] %s の module.%s が統制の構成物を持つ %s を呼びます。呼べるのは管理アカウント（%v）の identity root だけです（ADR-0604 決定3）", [c.path, c.name, t, management_env])
+	msg := sprintf("RT102 [統制の usecase] %s の module.%s が統制の構成物を持つ %s を呼びます。呼べるのは管理アカウント（%v）の identity root だけです（ADR-0027 決定3）", [c.path, c.name, t, management_env])
 }
 
 deny contains msg if {
@@ -824,7 +824,7 @@ deny contains msg if {
 	root_kind(c.dir) == "workload"
 	t := hcl.module_target(c.dir, c.source)
 	kind := declared_kind(t)
-	msg := sprintf("RT103 [workload root が呼ぶ先] %s の module.%s が %s の構成物を持つ %s を呼びます（ADR-0604 決定4）→ identity root（env/%s/identity/）から呼ぶ", [c.path, c.name, kind, t, env_of(c.dir)])
+	msg := sprintf("RT103 [workload root が呼ぶ先] %s の module.%s が %s の構成物を持つ %s を呼びます（ADR-0027 決定4）→ identity root（env/%s/identity/）から呼ぶ", [c.path, c.name, kind, t, env_of(c.dir)])
 }
 
 declared_kind(t) := declared[usecase_of(t)] if is_object(declared)
@@ -906,7 +906,7 @@ uncalled_yet(u) if {
 	}
 }
 
-# --- backend（ADR-0604 決定7・8） ---
+# --- backend（ADR-0027 決定7・8） ---
 
 deny contains msg if {
 	some d in roots
@@ -932,7 +932,7 @@ deny contains msg if {
 deny contains msg if {
 	some c in cloud_blocks
 	root_kind(c.dir)
-	msg := sprintf("RT201 [cloud block] %s が terraform の cloud block を持ちます。state は S3 backend に置きます（ADR-0604 決定7）", [c.path])
+	msg := sprintf("RT201 [cloud block] %s が terraform の cloud block を持ちます。state は S3 backend に置きます（ADR-0027 決定7）", [c.path])
 }
 
 root_s3 := [b | some b in backends; root_kind(b.dir); b.type == "s3"]
@@ -941,7 +941,7 @@ deny contains msg if {
 	some b in root_s3
 	want := expected_key[root_kind(b.dir)]
 	not literal_equals(b.attrs, "key", want)
-	msg := sprintf("RT202 [backend の key] %s の key が %s のリテラルではありません（ADR-0604 決定7）", [b.path, want])
+	msg := sprintf("RT202 [backend の key] %s の key が %s のリテラルではありません（ADR-0027 決定7）", [b.path, want])
 }
 
 literal_equals(attrs, name, want) if {
@@ -952,28 +952,28 @@ literal_equals(attrs, name, want) if {
 deny contains msg if {
 	some b in root_s3
 	not literal_equals(b.attrs, "use_lockfile", true)
-	msg := sprintf("RT203 [lock file] %s の use_lockfile が真偽値のリテラル true ではありません（ADR-0604 決定8）", [b.path])
+	msg := sprintf("RT203 [lock file] %s の use_lockfile が真偽値のリテラル true ではありません（ADR-0027 決定8）", [b.path])
 }
 
 deny contains msg if {
 	some b in root_s3
 	not literal_equals(b.attrs, "encrypt", true)
-	msg := sprintf("RT204 [暗号化] %s の encrypt が真偽値のリテラル true ではありません（ADR-0604 決定7）", [b.path])
+	msg := sprintf("RT204 [暗号化] %s の encrypt が真偽値のリテラル true ではありません（ADR-0027 決定7）", [b.path])
 }
 
 deny contains msg if {
 	some b in root_s3
 	has_attr(b, "dynamodb_table")
-	msg := sprintf("RT205 [DynamoDB の lock] %s が dynamodb_table を持ちます。lock は lock file で取ります（ADR-0604 決定8）→ dynamodb_table を消す", [b.path])
+	msg := sprintf("RT205 [DynamoDB の lock] %s が dynamodb_table を持ちます。lock は lock file で取ります（ADR-0027 決定8）→ dynamodb_table を消す", [b.path])
 }
 
 deny contains msg if {
 	some b in root_s3
 	has_attr(b, "kms_key_id")
-	msg := sprintf("RT206 [鍵の書き方] %s が kms_key_id を書きます → 書かず、init の -backend-config で渡す（ADR-0604 決定7。make の init が state の鍵と照合した値を渡す）", [b.path])
+	msg := sprintf("RT206 [鍵の書き方] %s が kms_key_id を書きます → 書かず、init の -backend-config で渡す（ADR-0027 決定7。make の init が state の鍵と照合した値を渡す）", [b.path])
 }
 
-# --- root の間の locals の一致（deployment-identity/ADR-0201 決定13・15） ---
+# --- root の間の locals の一致（deployment-identity/ADR-0005 決定13・15） ---
 #
 # 宣言 shared_locals の各 root のトップレベルの locals に、各名前がちょうど1つ、リテラルで在り、値の種類に合い、どの root
 # でも同じ字面であること。参照や関数の呼び出しを含む値は、中身を読まずにリテラルでないものとして落とす。
@@ -1043,7 +1043,7 @@ deny contains msg if {
 	msg := sprintf("RT301 [root の間の locals] local.%s の字面が %s（%v）と %s（%v）で違います（宣言 shared_locals）", [n, d1, shared_value(d1, n), d2, shared_value(d2, n)])
 }
 
-# --- root の module の引数への local の受け渡し（deployment-identity/ADR-0201 決定13） ---
+# --- root の module の引数への local の受け渡し（deployment-identity/ADR-0005 決定13） ---
 #
 # 宣言 local_arguments の各 root に、名前が module の module block がちょうど1つ在り、その引数 argument がちょうど1つで、式が
 # `local.<local>` の参照そのもの（添字・関数・変換を含まない）であること。
@@ -1080,7 +1080,7 @@ local_reference(defs, l) if {
 	x.expr.steps == [{"kind": "attr", "name": l}]
 }
 
-# --- 2つの root の、外す env の一覧の包含（deployment-identity/ADR-0201 決定15） ---
+# --- 2つの root の、外す env の一覧の包含（deployment-identity/ADR-0005 決定15） ---
 #
 # 宣言 retired_envs の2つの root のトップレベルの locals に、name がちょうど1つ、重複の無い env の名前の配列（空でもよい）の
 # リテラルで在り、protected_envs の env を含まず、subset の root の一覧が superset の root の一覧の部分集合であること。

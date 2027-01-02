@@ -26,7 +26,7 @@ var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // applyFlags は、apply の起動の値です。Digest と VersionID は plan が出した manifest の digest と版 ID、RunID は apply を
 // 起動した run、ApproveRunID は approve の行の再確認を受けた run です（どちらも手元の経路では空）。StopAfter は、採用の
-// 試験の契機の手元の経路の apply だけが受ける、受理の直後に止める行の番号で、0 なら止めない（ADR-0606 決定19）。StopGiven は
+// 試験の契機の手元の経路の apply だけが受ける、受理の直後に止める行の番号で、0 なら止めない（ADR-0029 決定19）。StopGiven は
 // 指定が在ったかで、明示した 0 を「止めない」と読み違えないために持つ。
 type applyFlags struct {
 	commonFlags
@@ -40,7 +40,7 @@ type applyFlags struct {
 	StopGiven    bool
 }
 
-// runApply は、承認した digest の manifest だけを実行します（ADR-0606 決定6・12・14・19）。書き込みの前に、manifest の
+// runApply は、承認した digest の manifest だけを実行します（ADR-0029 決定6・12・14・19）。書き込みの前に、manifest の
 // digest・主体・account・partition・region・binary と制御ファイルの digest・行と制御ファイルの照合・承認の記録・
 // 試行の扱いをすべて確かめ、1つでも違えば何も送らない。手元の経路では、標準入力が端末でなければ何も書かず、最初の
 // 書き込みの前と approve の行の前に確認の打ち込みを求める。試験の停止（errTestStop）で止めた試行は、終了を記録しない。
@@ -278,7 +278,7 @@ func localApprovalOf(d deps, con console, f applyFlags, a applyContext, hist []a
 // checkClaims は、STS が受け付けた OIDC token の claim が、この起動の run と repository の、run の初回の試行のもので、
 // environment の claim が `<env>-ops-apply` であることを確かめます。environment の claim の欠けは、承認者を持つ env でだけ
 // 受ける（デプロイブランチの merge を承認とする env では、environment の claim が承認の根拠の1つになる）。違えば
-// errNotApproved です。run の再実行は、承認の記録と試行の記録を前の試行と分けられないので受けない（ADR-0606 決定12）。
+// errNotApproved です。run の再実行は、承認の記録と試行の記録を前の試行と分けられないので受けない（ADR-0029 決定12）。
 func checkClaims(c oidcClaims, f applyFlags) error {
 	envOK := c.Environment == f.Env+"-ops-apply" || (c.Environment == "" && !cientry.OpsMergeApproved(f.Env))
 	if c.RunID != f.RunID || c.Repository != f.Repository || !envOK {
@@ -366,7 +366,7 @@ func checkManifest(m manifest, f applyFlags, s session, mechanism, controlDigest
 
 // checkLines は、manifest の各行を、型付きの操作から生成し直した argv と、planner の前提・再開の型・公開の要約と、
 // 制御ファイルの phase: apply の照合（行は manifest と同じ action と rule、前提の読み直しは allow）に照らします。
-// 違えば errMismatch か errDenied です（ADR-0606 決定6）。
+// 違えば errMismatch か errDenied です（ADR-0029 決定6）。
 func checkLines(m manifest, rules []compiledRule, env string, now time.Time) error {
 	if len(m.Lines) == 0 {
 		return xerrors.Wrap(errManifest, "行が0件です")
@@ -510,7 +510,7 @@ func lineHistory(hist []attemptLog, n int) (priorLine, error) {
 	return p, nil
 }
 
-// applyLines は、試行 k で各行を、意図の記録・AWS への送信・結果の記録の順に実行します（ADR-0606 決定14）。前の試行で
+// applyLines は、試行 k で各行を、意図の記録・AWS への送信・結果の記録の順に実行します（ADR-0029 決定14）。前の試行で
 // 結果か解決の在る行を飛ばし、意図だけの行を再開の型で扱う。manifest の失効と制御ファイルの phase: apply の照合は、
 // 各読み取りの直前と、意図を記録した後の送信の直前に、その時刻で照らし直す（決定6）。
 //
@@ -686,7 +686,7 @@ func (r attemptRun) observeRecorded(ctx context.Context, n int, read preconditio
 }
 
 // recordReadFailure は、失敗した読み取り（err）の応答が要求 ID を持てば、その要求 ID とエラーの code（読めなければ
-// unknownCode）を読み取りの結果に記録して err を返します（照合が要求 ID で event に当てる。ADR-0606 決定17）。要求 ID が
+// unknownCode）を読み取りの結果に記録して err を返します（照合が要求 ID で event に当てる。ADR-0029 決定17）。要求 ID が
 // 無ければ記録しない。記録できなければ errRecord です。
 func recordReadFailure(ctx context.Context, d deps, lg ledger, key string, result readResultRecord, r callResult, err error) error {
 	if r.RequestID == "" {
@@ -706,7 +706,7 @@ func recordReadFailure(ctx context.Context, d deps, lg ledger, key string, resul
 // sendLine は、1行の意図を記録し、ready で照らし直してから AWS へ1回送り、結果を記録します。意図を記録できなければ
 // 送らない。照らし直しが落ちれば、送らなかったことを結果に記録して止まる。AWS が処理しなかったと決められる応答
 // （classify の Answered）だけを結果に記録し、ほかの失敗と、送った後に結果を記録できないときは errResultUnknown。stop が
-// 真なら、AWS が成功を返した直後に、結果を記録せずに errTestStop で止まる（採用の試験。ADR-0606 決定19）。
+// 真なら、AWS が成功を返した直後に、結果を記録せずに errTestStop で止まる（採用の試験。ADR-0029 決定19）。
 func (r attemptRun) sendLine(ctx context.Context, l manifestLine, ready func() error, stop bool) error {
 	intentKey, err := recordKey(recordIntent, r.m.Env, r.m.ExecutionID, r.k, l.N)
 	if err != nil {

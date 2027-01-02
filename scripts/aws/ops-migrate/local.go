@@ -22,7 +22,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// 手元の経路の契機です（ADR-0606 決定19）。
+// 手元の経路の契機です（ADR-0029 決定19）。
 const (
 	triggerSCPDenied     = "scp-denied"
 	triggerCIUnreachable = "ci-unreachable"
@@ -30,7 +30,7 @@ const (
 )
 
 const (
-	// adoptionTestEnv は、採用の試験の契機を持てる唯一の env です（ADR-0606 決定19）。
+	// adoptionTestEnv は、採用の試験の契機を持てる唯一の env です（ADR-0029 決定19）。
 	adoptionTestEnv = "dev"
 	// maxCredentialFile は、資格情報のファイルの読む上限のバイト数です。
 	maxCredentialFile = 64 << 10
@@ -46,7 +46,7 @@ var (
 	breakGlassRoleARNPattern = regexp.MustCompile(`^arn:(aws|aws-cn|aws-us-gov):iam::([0-9]{12}):role/break-glass/([a-z0-9]{1,32}-break-glass)$`)
 )
 
-// localBasis は、手元の経路の manifest の契機と、その根拠の文です（ADR-0606 決定19）。CI の経路の manifest は持たない。
+// localBasis は、手元の経路の manifest の契機と、その根拠の文です（ADR-0029 決定19）。CI の経路の manifest は持たない。
 type localBasis struct {
 	Trigger string `json:"trigger"`
 	Basis   string `json:"basis"`
@@ -122,7 +122,7 @@ type credentialFile struct {
 
 // localSession は、手元の経路の資格情報のファイル（f.Local。相対なら workdir から）を読み、その主体が f.RoleARN の
 // break-glass の role の、実行 ID を session の名前とする session であることを確かめて、session にします。人の設定・
-// 環境の資格情報・STS を読まない（ADR-0606 決定7・19）。開始の時刻は読んだ時刻です。ファイルの形・権限・失効が違えば
+// 環境の資格情報・STS を読まない（ADR-0029 決定7・19）。開始の時刻は読んだ時刻です。ファイルの形・権限・失効が違えば
 // errLocalCredential、主体が違えば errPrincipal です。
 func localSession(ctx context.Context, d deps, workdir string, f commonFlags) (session, error) {
 	path := f.Local
@@ -251,8 +251,8 @@ func freshCredential(s session, m manifest, hist []attemptLog) error {
 	return nil
 }
 
-// requireTerminal は、標準入力が端末であることを確かめます。手元の経路は、端末でなければ書かない（ADR-0606 決定19、
-// ADR-0702 決定27）。違えば errNotTerminal です。
+// requireTerminal は、標準入力が端末であることを確かめます。手元の経路は、端末でなければ書かない（ADR-0029 決定19、
+// ADR-0031 決定27）。違えば errNotTerminal です。
 func requireTerminal(d deps) error {
 	if d.isTerminal == nil || !d.isTerminal() {
 		return xerrors.Wrap(errNotTerminal, "手元の経路は端末から起動します")
@@ -312,12 +312,12 @@ func (c console) confirm(digest, project string) error {
 }
 
 // confirmApply は、手元の経路の apply の最初の書き込みの前に、契機・根拠・manifest の要約を出し、manifest の digest の
-// 先頭と project の名前の打ち込みを求めます（ADR-0606 決定19）。
+// 先頭と project の名前の打ち込みを求めます（ADR-0029 決定19）。
 func (c console) confirmApply(m manifest, digest, version, project string) error {
 	if m.Local == nil {
 		return xerrors.Wrap(errMismatch, "manifest が手元の経路のものではありません")
 	}
-	if _, err := fmt.Fprintf(c.out, "手元の経路の apply（ADR-0606 決定19）\n契機: %s\n根拠: %s\nenv=%s region=%s execution_id=%s\nmanifest_digest=%s\nmanifest_version_id=%s\n行: %d 件\n",
+	if _, err := fmt.Fprintf(c.out, "手元の経路の apply（ADR-0029 決定19）\n契機: %s\n根拠: %s\nenv=%s region=%s execution_id=%s\nmanifest_digest=%s\nmanifest_version_id=%s\n行: %d 件\n",
 		m.Local.Trigger, m.Local.Basis, m.Env, m.Region, m.ExecutionID, digest, version, len(m.Lines)); err != nil {
 		return xerrors.Wrap(errOutput, confirmUnwritable)
 	}
@@ -334,7 +334,7 @@ func (c console) confirmApply(m manifest, digest, version, project string) error
 }
 
 // printArgv は、行 l の番号・action・argv（要素の境界を保つ JSON の配列）を端末に出します。端末は所有者の手元だけに
-// 出る面で、決定18 の公開の出力ではないので、対象の ARN を含む argv を出す（ADR-0606 決定15 の「対象・影響」）。
+// 出る面で、決定18 の公開の出力ではないので、対象の ARN を含む argv を出す（ADR-0029 決定15 の「対象・影響」）。
 func (c console) printArgv(l manifestLine) error {
 	argv, err := canonicalJSON(normalizeSlice(l.Argv))
 	if err != nil {
@@ -348,7 +348,7 @@ func (c console) printArgv(l manifestLine) error {
 }
 
 // confirmLine は、approve の行 l の送信の前に、行の番号と公開の要約と argv と行の digest を出し、行の digest の先頭と project の
-// 名前の打ち込みを求めます（ADR-0606 決定15・19）。確かめた行の digest を返す。
+// 名前の打ち込みを求めます（ADR-0029 決定15・19）。確かめた行の digest を返す。
 func (c console) confirmLine(l manifestLine, project string) (string, error) {
 	ld, err := lineDigest(l)
 	if err != nil {
@@ -378,7 +378,7 @@ type lineHooks struct {
 	stopAfter int
 }
 
-// lineConfirmRecord は、手元の経路の approve の行の、本人による再確認の記録です（ADR-0606 決定15・19）。その行の
+// lineConfirmRecord は、手元の経路の approve の行の、本人による再確認の記録です（ADR-0029 決定15・19）。その行の
 // 読み取りと意図より前に置く。
 type lineConfirmRecord struct {
 	Attempt        int    `json:"attempt"`

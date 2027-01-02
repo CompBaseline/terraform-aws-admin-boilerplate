@@ -3,10 +3,10 @@ name: IaC Scan
 run-name: ${{ github.event.pull_request && format('pr={0} base={1} action={2}', github.event.pull_request.number, github.base_ref, github.event.action) || github.workflow }}
 # check-triggers-title:end
 
-# Checkov, KICS and Semgrep CE over the Terraform tree, three of the Security layer's gates (ADR-0501 decision 6).
+# Checkov, KICS and Semgrep CE over the Terraform tree, three of the Security layer's gates (ADR-0019 decision 6).
 # Any finding fails regardless of severity. Accepted exceptions are comments: #checkov:skip in the resource,
 # `kics-scan disable` at the head of the file, `nosemgrep` on the line above.
-# How the tools are run: ADR-0503 決定7, scripts/terraform/iac-scan.
+# How the tools are run: ADR-0021 決定7, scripts/terraform/iac-scan.
 
 on:
   # check-triggers:begin

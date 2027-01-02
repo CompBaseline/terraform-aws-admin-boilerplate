@@ -29,7 +29,7 @@ variable "bootstrap_read_role_path" {
 }
 
 variable "delegated_admin_regions" {
-  description = "GuardDuty・Inspector・Security Hub・Macie の委任管理者を指定し、Inspector の policy が scan を有効にするリージョンの集合（repository-wide/ADR-0209）。"
+  description = "GuardDuty・Inspector・Security Hub・Macie の委任管理者を指定し、Inspector の policy が scan を有効にするリージョンの集合（repository-wide/ADR-0013）。"
   type        = set(string)
   nullable    = false
 
@@ -40,7 +40,7 @@ variable "delegated_admin_regions" {
 }
 
 variable "used_regions" {
-  description = "使うリージョンの集合（provider のリージョンと us-east-1。repository-wide/ADR-0209）。メンバーでは、この外への要求を SCP が拒む。"
+  description = "使うリージョンの集合（provider のリージョンと us-east-1。repository-wide/ADR-0013）。メンバーでは、この外への要求を SCP が拒む。"
   type        = set(string)
   nullable    = false
 

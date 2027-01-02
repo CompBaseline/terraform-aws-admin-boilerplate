@@ -1,4 +1,4 @@
-# メンバーアカウントの立ち上げの読み取りの role（organization-baseline/ADR-0203。conftest/plan/README.md の
+# メンバーアカウントの立ち上げの読み取りの role（organization-baseline/ADR-0006。conftest/plan/README.md の
 # plan.organization_baseline_bootstrap_read）。
 package plan.organization_baseline_bootstrap_read
 
@@ -39,7 +39,7 @@ read_statements := [s | some p in role_properties.Policies; some s in lib.statem
 read_actions := {lower(a) | some s in read_statements; some a in lib.as_array(s.Action)}
 
 # 管理アカウントの plan の role の inline policy と、統制の読み取りを持つ customer managed policy の Allow
-# （deployment-identity の reference の plan。deployment-identity/ADR-0201 決定21）。
+# （deployment-identity の reference の plan。deployment-identity/ADR-0005 決定21）。
 plan_policy := object.get(object.get(object.get(data.policy_plan, "deployment_identity", {}), "plan_role", {}), "policy", "")
 
 plan_managed_policies := object.get(br, "plan_managed_policies", [])
@@ -55,7 +55,7 @@ plan_actions := {lower(a) |
 	some a in lib.as_array(s.Action)
 }
 
-# 管理アカウントの構成物にだけ掛かる読みと、state の object の読み書き。メンバーの立ち上げの plan は読まない（organization-baseline/ADR-0203）。
+# 管理アカウントの構成物にだけ掛かる読みと、state の object の読み書き。メンバーの立ち上げの plan は読まない（organization-baseline/ADR-0006）。
 management_only := {lower(e.action) | some e in object.get(br, "management_only_actions", []); is_object(e)}
 
 well_formed_declaration if {
@@ -168,7 +168,7 @@ management_root := sprintf("arn:aws:iam::%s:root", [management_account])
 
 plan_role := after(object.get(object.get(object.get(data.policy_plan, "deployment_identity", {}), "plan_role", {}), "role", ""))
 
-# 信頼する主体は、管理アカウントの、宣言した plan の role と同じ path と名前の role（organization-baseline/ADR-0203 決定3）。
+# 信頼する主体は、管理アカウントの、宣言した plan の role と同じ path と名前の role（organization-baseline/ADR-0006 決定3）。
 trusted_principal := sprintf("arn:aws:iam::%s:role%s%s", [management_account, plan_role_path, plan_role.name])
 
 # path を書かない role は、AWS が既定の "/" に置く。plan では null で表れる。
@@ -198,7 +198,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-BR-03] 立ち上げの読み取りの role の文 %v が、S3・KMS・IAM の wildcard の無い読み取りの Action を置き先のアカウントの Resource に許す Allow か、払い出しの契約の parameter の読みの2つの文の形ではありません", [object.get(s, "Sid", "")])
 }
 
-# 払い出しの契約（organization-baseline/ADR-0203 決定4）。GetParameter と ListTagsForResource は置き先の parameter の完全な ARN に、
+# 払い出しの契約（organization-baseline/ADR-0006 決定4）。GetParameter と ListTagsForResource は置き先の parameter の完全な ARN に、
 # DescribeParameters は resource-level の権限を持たないので Resource "*" に置き、region を stack instance の region に限る。
 contract_arn := `^arn:\$\{AWS::Partition\}:ssm:\$\{AWS::Region\}:\$\{AWS::AccountId\}:parameter/([a-z0-9][a-z0-9-]*)/deployment-identity/service-contract$`
 
@@ -206,7 +206,7 @@ contract_actions := {"ssm:getparameter", "ssm:listtagsforresource"}
 
 describe_condition := {"StringEquals": {"aws:RequestedRegion": {"Ref": "AWS::Region"}}}
 
-# role の名前（<project>-bootstrap-read。organization-baseline/ADR-0203 決定1）の project。契約の parameter の path の project と照らす。
+# role の名前（<project>-bootstrap-read。organization-baseline/ADR-0006 決定1）の project。契約の parameter の path の project と照らす。
 projects := {m[1] |
 	is_string(role_properties.RoleName)
 	m := regex.find_all_string_submatch_n(`^([a-z0-9][a-z0-9-]*)-bootstrap-read$`, role_properties.RoleName, 1)[0]
@@ -360,7 +360,7 @@ bootstrap_role_protected if {
 }
 
 # メンバーの構成物の ARN ごとに、そのメンバーの plan の role が Resource を限って許す読みを、この role がその ARN に許す
-# （organization-baseline/ADR-0203 決定4）。構成物と plan の role の Allow は、reference のメンバーの形の instance を正規の
+# （organization-baseline/ADR-0006 決定4）。構成物と plan の role の Allow は、reference のメンバーの形の instance を正規の
 # 接頭辞へ付け替えた入力（lib.member_view）の上で、deployment-identity の規則から取る。
 members contains i if {
 	some i in lib.instances

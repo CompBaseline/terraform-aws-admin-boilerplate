@@ -2,8 +2,8 @@
 
 # 公式実装の追従レビュー
 
-usecase と一般 module の `Official implementation reference` の節（[ADR-0206](../../../docs/adr/0206-official-implementations-as-reference.md)
-決定8）が記録した知見が、**公式のいまの言い分と合っているか**を確かめ、結果をその節に足す。ADR-0206 決定12 が
+usecase と一般 module の `Official implementation reference` の節（[ADR-0010](../../../docs/adr/0010-official-implementations-as-reference.md)
+決定8）が記録した知見が、**公式のいまの言い分と合っているか**を確かめ、結果をその節に足す。ADR-0010 決定12 が
 定める追従の契機で走り、決定13 が求める「変更しない場合も、判断とその時点を記録する」を担う。
 
 ## 契約
@@ -12,16 +12,16 @@ usecase と一般 module の `Official implementation reference` の節（[ADR-0
 | --- | --- |
 | **持つもの** | 参照記録の対（公式の原典と、そこから導いた採否）の読み直し、対ごとの3値の判定、`Follow-up review:` の行の追記 |
 | **しないこと** | 裁定。設定・`.tf`・ADR・`Adopted findings:` / `Findings not adopted and reasons:` の一覧を書き換えない。どちらを動かすかを推奨しない |
-| **始まるとき** | ADR-0206 決定12 の契機（security advisory、AWS Provider の major 更新、年1回）か、記録がいつ確かめられたか誰も言えないとき |
+| **始まるとき** | ADR-0010 決定12 の契機（security advisory、AWS Provider の major 更新、年1回）か、記録がいつ確かめられたか誰も言えないとき |
 | **止まるとき** | 範囲のすべての対について、判定と前提、または未判定の理由を記録したとき |
 
 ## このスキルを使わない場面
 
-- **新しい resource の最初の参照記録** —— 実装の一部である（ADR-0206 決定2・7・8）。
+- **新しい resource の最初の参照記録** —— 実装の一部である（ADR-0010 決定2・7・8）。
 - **README と木のずれ** —— `back-prop`。あちらは宣言と自分の木の一致を問い、ここは記録と**公式の言い分**の一致を問う。
 - **変更のレビュー** —— `$impl-review`。
-- **設定を変えるかの決定** —— ADR-0206 決定13 は、追従の結果として設定を変えるなら
-  [ADR-0207](../../../docs/adr/0207-default-value-policy.md) に従うと決めている。ここは観測までで、変更はその後の別の作業である。
+- **設定を変えるかの決定** —— ADR-0010 決定13 は、追従の結果として設定を変えるなら
+  [ADR-0011](../../../docs/adr/0011-default-value-policy.md) に従うと決めている。ここは観測までで、変更はその後の別の作業である。
 
 ## 手順 0 —— 範囲を決める
 
@@ -38,10 +38,10 @@ usecase と一般 module の `Official implementation reference` の節（[ADR-0
 
 ### 年1回の抽出
 
-ADR-0206 決定12 の定期レビューは**対象ユースケースごと**である。抽出は機械的に行い、判断を混ぜない。
+ADR-0010 決定12 の定期レビューは**対象ユースケースごと**である。抽出は機械的に行い、判断を混ぜない。
 
 - 対象は `usecases/*/README.md`。一般 module（`modules/*/README.md`）は、advisory と Provider の major の契機と、
-  明示の選択でだけ範囲に入る（ADR-0206 決定12 の年1回の文言は usecase を対象にしている）。
+  明示の選択でだけ範囲に入る（ADR-0010 決定12 の年1回の文言は usecase を対象にしている）。
 - 各 README の `Official implementation reference` の節（見出しに ADR の引用が続く場合も含む）から、**範囲が `all items` で、`unjudged` が0で、
   no difference・deviation declared・difference の合計が `items` の件数と一致する**最後の `Follow-up review:` の行の日付を取る。
   該当する行が無ければ `Reference date:` の最初の日付を取る。
@@ -57,7 +57,7 @@ advisory が名指すサービスの利用箇所を、`.tf` の resource type �
 
 - 該当する一般 module と usecase の `internal/` から `source` の参照を逆にたどる。中間の module もたどり、呼び出す
   module・usecase・env を特定する。
-- 読み書きの対象は、その利用に対応する参照記録を持つ usecase と一般 module の README に限る（ADR-0206 決定8）。
+- 読み書きの対象は、その利用に対応する参照記録を持つ usecase と一般 module の README に限る（ADR-0010 決定8）。
   env と `internal/` の利用箇所は、対応する参照記録とともに報告に並べる。
 
 ## 手順 1 —— 両側を、この回で読む
@@ -67,15 +67,15 @@ advisory が名指すサービスの利用箇所を、`.tf` の resource type �
 1. **記録の側。** 範囲の README の `Official implementation reference` の節を全部読む。対は次の3種類である。
    - `Adopted findings:` の項目 —— 原典がいまもそう言っているか
    - `Findings not adopted and reasons:` の項目 —— 原典の状態が、いまも理由と合っているか
-   - 照らした Security Hub のコントロールのうち、従わないもの —— ADR-0207 決定11 の逸脱の記録が在るか
+   - 照らした Security Hub のコントロールのうち、従わないもの —— ADR-0011 決定11 の逸脱の記録が在るか
 
    「参照した一次資料」や Registry の検索の結果を述べた行は、原典の一覧であって対ではない。判定を付けず、対の原典を
    探す手がかりに使う。原典の一覧が指す文書が開けなくなっていれば、それは報告の「気づいたこと」に書く。
 
    **判定の前に、README ごとに範囲内の対をすべて数える。** その数を `Follow-up review:` の行の `items` に使う。
-2. **原典の側。** その対が名指す原典と版から始める。原典の種類は ADR-0206 決定3 が定める。
+2. **原典の側。** その対が名指す原典と版から始める。原典の種類は ADR-0010 決定3 が定める。
    - AWS Provider の resource / data source の argument は、Terraform MCP Server → Terraform Registry → Provider の文書の
-     順で、いまの版を確かめる（[ADR-0501](../../../docs/adr/0501-development-tooling-composition.md) 決定21）。
+     順で、いまの版を確かめる（[ADR-0019](../../../docs/adr/0019-development-tooling-composition.md) 決定21）。
      Terraform MCP Server が使えない場合は、Terraform Registry の該当する版の文書から確認する
    - AWS の文書・Security Hub のコントロール・advisory は Codex で利用できるウェブの読み取り機能で確認し、
      URL と取得日を記録する。読み取り機能が使えない場合や原典を開けない場合は、その原典を未読として扱う
@@ -94,14 +94,14 @@ advisory が名指すサービスの利用箇所を、`.tf` の resource type �
 | --- | --- |
 | **no difference** | いま読める原典が、記録の前提にしたことを言っている。採用しなかった知見なら、原典の状態がいまも理由と合っている |
 | **difference** | 食い違っており、**それを述べた記録が無い** |
-| **deviation declared** | 公式推奨から外れているが、ADR-0207 決定11 の記録を特定できる。usecase は当該 usecase の ADR、一般 module は当該 module の README。一般 module の逸脱が usecase の制約に由来する場合は、その usecase の ADR と、そこを参照する module の README の両方が要る |
+| **deviation declared** | 公式推奨から外れているが、ADR-0011 決定11 の記録を特定できる。usecase は当該 usecase の ADR、一般 module は当該 module の README。一般 module の逸脱が usecase の制約に由来する場合は、その usecase の ADR と、そこを参照する module の README の両方が要る |
 
 **後ろの2つを分けることが、このスキルの全部である。** 公式推奨から外れること自体は欠陥ではない。欠陥なのは、
 誰も知らないまま外れていることである。
 
 - 「deviation declared」は、上の表で要る記録をすべて、usecase の ADR と決定番号、module の README の節と項目で
   名指せるときに限る。root の ADR、README の `Findings not adopted and reasons:`、検出結果の抑止理由
-  （[ADR-0501](../../../docs/adr/0501-development-tooling-composition.md) 決定13）からは、該当する記録への手がかりを探す。
+  （[ADR-0019](../../../docs/adr/0019-development-tooling-composition.md) 決定13）からは、該当する記録への手がかりを探す。
 - 「difference」に着いたら、当該 usecase の ADR や module の README に見落とした記録が無いかをもう一度確認する。
 - 4つ目の値を作らない。所見を和らげるための「軽微な差異」は無い。
 
@@ -135,7 +135,7 @@ Follow-up review: 2027-01-20 (trigger: yearly; scope: all items; versions read: 
 - 日付・範囲・版・件数を**一緒に**書く。古い前提の隣で日付だけが新しいと、行われなかった確かめを主張することになる。
 - 書き換えないもの: `Reference date:` と、最初の参照の AWS Provider の version（着手時の記録である）、`Adopted findings:` /
   `Findings not adopted and reasons:` の一覧、照らした Security Hub のコントロールの表、`.tf`、ADR。知見を足す・外す・
-  直すことは、設定の変更と同じく ADR-0207 に従う後の作業である。
+  直すことは、設定の変更と同じく ADR-0011 に従う後の作業である。
 
 書いた後に `MD_GLOBS` で対象の README に絞り、`make ai-md-lint` を1回走らせて終了コードを確かめる。
 `ref-record-lint` は `usecases/` と `modules/` の全体を検査する。CI に委ね、「CI で確かめる」と報告する。検査を手元で走らせるかは、`AGENTS.md` の *使うコマンド* が決める。
@@ -155,8 +155,8 @@ unjudged: <n>（<README の項目と原典> —— <原典に届かなかった�
 - <README> の <項目> ↔ <原典と版>
   - 原典: <前提。逐語か位置>
   - こちら: <記録の項目と、それが当たる .tf の address / ADR の決定>
-  - **どちらを動かすかは決めない。** 選べる手は3つ —— 原典へ合わせる（ADR-0207 に従う設定の変更）/ 逸脱を
-    宣言する（ADR-0207 決定11 に従い、usecase は当該 ADR、一般 module は当該 README に記録。一般 module の逸脱が
+  - **どちらを動かすかは決めない。** 選べる手は3つ —— 原典へ合わせる（ADR-0011 に従う設定の変更）/ 逸脱を
+    宣言する（ADR-0011 決定11 に従い、usecase は当該 ADR、一般 module は当該 README に記録。一般 module の逸脱が
     usecase の制約に由来する場合は、usecase の ADR と、そこを参照する module の README の両方に記録）/ 対を外す
     （適用外になった根拠があるときに限る）
 

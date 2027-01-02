@@ -15,7 +15,7 @@ variable "project" {
     error_message = "project は13文字以内にしてください。"
   }
 
-  # repository-wide/ADR-0210 決定5。
+  # repository-wide/ADR-0014 決定5。
   validation {
     condition     = alltrue([for w in module.project_token.cloud_words : contains([false], strcontains(var.project, w))])
     error_message = "project にクラウドの種類の名前（aws・gcp・azure など。一覧は modules/project-token の cloud_words）を含めないでください。"
@@ -59,7 +59,7 @@ variable "identity_center" {
     error_message = "permission_set は read_only・terraform_plan・billing・support・organization_admin・audit_reader のいずれかにしてください。"
   }
 
-  # 引き受ける role は security のアカウントにだけ在る（organization-baseline/ADR-0204 決定12）。
+  # 引き受ける role は security のアカウントにだけ在る（organization-baseline/ADR-0007 決定12）。
   validation {
     condition = var.identity_center == null || (
       alltrue([for a in coalesce(try(var.identity_center.management_assignments, null), []) : a.permission_set != "audit_reader"])

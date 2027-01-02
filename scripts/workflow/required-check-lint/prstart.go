@@ -17,7 +17,7 @@ import (
 var prEvents = []string{"pull_request", "pull_request_target"}
 
 // sharedWorkflowFindings は、1つの workflow のファイルを2つの検査が持たず、検査をまとめる workflow の名前をどの検査も
-// 持たないことを検査します（ADR-0603 決定19）。gate は検査の結果を workflow のファイルの run で受け取るので、共有すると、
+// 持たないことを検査します（ADR-0026 決定19）。gate は検査の結果を workflow のファイルの run で受け取るので、共有すると、
 // 片方の結果をもう片方の結果として読む。[checktriggers.ErrShared] が表すものと同じ範囲を見る。
 func sharedWorkflowFindings(decl checksdecl.Decl, checksPath string) []lintreport.Finding {
 	var findings []lintreport.Finding
@@ -58,7 +58,7 @@ func prStarters(decl checksdecl.Decl, want map[string]checktriggers.Regions) map
 }
 
 // undeclaredStartFindings は、allowed（ファイル名の集合）に無い workflow が、gate の対象のブランチ（線）への Pull Request で
-// 起動しないことを検査します（ADR-0603 決定19）。gate が待たない run は、落ちても merge を止めない。
+// 起動しないことを検査します（ADR-0026 決定19）。gate が待たない run は、落ちても merge を止めない。
 func undeclaredStartFindings(docs []wfDoc, allowed map[string]bool, b branchdecl.Branches) []lintreport.Finding {
 	var findings []lintreport.Finding
 	for _, d := range docs {

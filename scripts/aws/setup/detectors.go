@@ -143,7 +143,7 @@ func showDetectors(o options, c *client, w io.Writer, org organization) error {
 
 	want := "ENABLED"
 	// sample:begin
-	// 止める形（policies.tf の guardduty_on が false）では、DISABLED の detector を求める（security-tooling/ADR-0104 の
+	// 止める形（policies.tf の guardduty_on が false）では、DISABLED の detector を求める（security-tooling/ADR-0005 の
 	// 「このリポジトリの運用」）。
 	if d.off {
 		want = "DISABLED"

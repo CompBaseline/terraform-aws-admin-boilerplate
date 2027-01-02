@@ -5,11 +5,11 @@
 - Status: Accepted
 - Date: 2026-11-19
 - Scope: audit-evidence
-- Related: repository-wide/ADR-0102, repository-wide/ADR-0206, audit-evidence/ADR-0101
+- Related: repository-wide/ADR-0003, repository-wide/ADR-0010, audit-evidence/ADR-0002
 
 ## Context
 
-監査の証跡は、記録される側の主体が消したり読めなくしたりできない場所に置く必要がある。AWS SRA は、組織の証跡を専用の Log Archive のアカウントに集め、そこを改変できない保管にすることを求める（「Log storage in the Log Archive account MUST be immutable」）。本リポジトリは、ログ保管（log-archive）のアカウントを組織の監査ログの保管に充てる（repository-wide/ADR-0604 (state-split-by-apply-role) 決定1）。
+監査の証跡は、記録される側の主体が消したり読めなくしたりできない場所に置く必要がある。AWS SRA は、組織の証跡を専用の Log Archive のアカウントに集め、そこを改変できない保管にすることを求める（「Log storage in the Log Archive account MUST be immutable」）。本リポジトリは、ログ保管（log-archive）のアカウントを組織の監査ログの保管に充てる（repository-wide/ADR-0027 (state-split-by-apply-role) 決定1）。
 
 書き手は、組織の trail（管理アカウントが所有する）と、各アカウントの AWS Config である。書き手の形はまだ動く（GuardDuty の finding の書き出しが加わりうる）。
 
@@ -17,7 +17,7 @@
 
 1. 保管の Bucket と鍵は log-archive のアカウントに1組だけ置く。`env` は `log-archive` だけを受ける。
 2. ほかのアカウント（admin・security・dev・stg・prd）に置く構成は持たない。
-3. このユースケースは experimental で始める（repository-wide/ADR-0102 (use-case-centric-scope) 決定19-22）。免除されるのは公開契約の後方互換性だけである。
+3. このユースケースは experimental で始める（repository-wide/ADR-0003 (use-case-centric-scope) 決定19-22）。免除されるのは公開契約の後方互換性だけである。
 4. stable へ昇格する条件は、次のすべてを満たすことである。
    - log-archive のアカウントへ CI が apply し、その後の CI の plan が変更なしを示す
    - 組織の trail と Config の配信が届き、配信された object に既定の保持が付いていることを確かめる
@@ -44,7 +44,7 @@
 | Maintainability | 低 | 中 | 高 |
 | Scope Control | 低 | 中 | 高 |
 
-評価軸の定義は repository-wide/ADR-0101 (architecture-principles) を参照する。
+評価軸の定義は repository-wide/ADR-0002 (architecture-principles) を参照する。
 
 ## 意図的に捨てるもの
 

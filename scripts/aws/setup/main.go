@@ -1,4 +1,4 @@
-// Package main は、手順書の手順のうち人が実行するものの、確認と手順の実行を持つツール（ADR-0702 決定1・26・27）。
+// Package main は、手順書の手順のうち人が実行するものの、確認と手順の実行を持つツール（ADR-0031 決定1・26・27）。
 // 起動する道具は aws と、environment の secret を置く入口に限り gh で、資格情報を変える環境変数の外し方と
 // AWS_PROFILE は make が整える。
 // 手順の実行は、資格情報が組織の管理アカウント（bootstrap の手順では一時 IAM user、ops-notification・dns-zone・
@@ -335,7 +335,7 @@ type options struct {
 }
 
 // entry は、1つの入口。writes はその入口が起動してよい書き込みの操作（"<service> <operation>"）で、確認は空。
-// namedReads は、その入口が名指しした、動詞が get-・list-・describe- でない読み取りの操作（ADR-0702 決定26）。
+// namedReads は、その入口が名指しした、動詞が get-・list-・describe- でない読み取りの操作（ADR-0031 決定26）。
 // usecase は、その入口が organization-baseline の Terraform を読むか。terraform は、その入口がほかのユースケースの
 // Terraform を -usecase から自分で読むか（run は読まない）。
 type entry struct {

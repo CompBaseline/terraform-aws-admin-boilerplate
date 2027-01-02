@@ -76,7 +76,7 @@ func executionPrefix(env, executionID string) (string, error) {
 	return env + "/" + executionID + "/", nil
 }
 
-// 承認の記録の根拠の種類です（ADR-0606 決定12・19）。basisEnvironment は environment の承認者による承認、basisDeployBranch
+// 承認の記録の根拠の種類です（ADR-0029 決定12・19）。basisEnvironment は environment の承認者による承認、basisDeployBranch
 // はデプロイブランチの merge を承認とする env の、デプロイブランチの run による起動、basisLocal は手元の経路の所有者の
 // 確認の打ち込みです。
 const (
@@ -85,7 +85,7 @@ const (
 	basisLocal        = "local"
 )
 
-// approvalRecord は、承認の記録です。manifest の digest と版 ID の組に結び付ける（ADR-0606 決定12・15）。
+// approvalRecord は、承認の記録です。manifest の digest と版 ID の組に結び付ける（ADR-0029 決定12・15）。
 //
 // Basis が basisEnvironment の記録は、承認者と approve の行の本人による再確認（無ければ空の配列）を持つ。
 // basisDeployBranch の記録は、run の OIDC の claim の Ref・SHA・Actor（起動者）を持ち、承認者と再確認を持たない。
@@ -311,7 +311,7 @@ type reconfirmation struct {
 	Approver   string `json:"approver"`
 }
 
-// AWS へ要求を送る前に試行開始を記録する（ADR-0606 決定14）。
+// AWS へ要求を送る前に試行開始を記録する（ADR-0029 決定14）。
 // RunID は、その試行を起動した workflow の run（手元の経路では空）、ApprovalDigest は、その試行が使う承認の記録（試行の
 // approval.json）の digest です。
 type attemptStartRecord struct {
@@ -340,7 +340,7 @@ type intentRecord struct {
 }
 
 // resultRecord は、行の結果の記録です。Requests は再試行とページングを含む要求の数、RequestIDs は応答から取れた要求 ID、
-// ErrorCode は AWS のエラーの code（成功なら空）。エラーの文と応答の本体は公開しない（ADR-0606 決定18）。NotSent は、
+// ErrorCode は AWS のエラーの code（成功なら空）。エラーの文と応答の本体は公開しない（ADR-0029 決定18）。NotSent は、
 // 意図を記録した後、送る直前の照らし直し（失効・制御ファイルのルール）で送らなかった理由で、そのとき Requests は 0。
 type resultRecord struct {
 	Attempt    int      `json:"attempt"`
@@ -353,7 +353,7 @@ type resultRecord struct {
 }
 
 // resolutionRecord は、前の試行 IntentAttempt で意図だけが残った行を、送り直さずに事後の読み取りで達成と確かめた記録
-// です（ADR-0606 決定14 の postcondition）。送信の結果ではない。Observed は事後の観測の字面です。
+// です（ADR-0029 決定14 の postcondition）。送信の結果ではない。Observed は事後の観測の字面です。
 type resolutionRecord struct {
 	Attempt       int    `json:"attempt"`
 	Line          int    `json:"line"`

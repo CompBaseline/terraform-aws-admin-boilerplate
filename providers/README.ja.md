@@ -2,7 +2,7 @@
 
 # providers
 
-provider の版の正本である（ADR-0205 決定9）。
+provider の版の正本である（ADR-0009 決定9）。
 
 | ファイル | 役割 |
 | --- | --- |

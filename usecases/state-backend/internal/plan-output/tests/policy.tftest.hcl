@@ -145,7 +145,7 @@ run "bucket_policy_whole_bucket_writer" {
   }
 }
 
-# state-backend の apply の出力の Bucket と同じ書き手（state-backend/ADR-0201 決定8）。
+# state-backend の apply の出力の Bucket と同じ書き手（state-backend/ADR-0009 決定8）。
 run "bucket_policy_apply_output_writer" {
   command = apply
 

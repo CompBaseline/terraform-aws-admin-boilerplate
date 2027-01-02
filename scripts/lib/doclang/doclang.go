@@ -1,4 +1,4 @@
-// Package doclang は、文書（Markdown）の正本 `X.md` を書く言語を1箇所で持ちます（ADR-0701 決定6）。
+// Package doclang は、文書（Markdown）の正本 `X.md` を書く言語を1箇所で持ちます（ADR-0030 決定6）。
 //
 // 文書の見出しや表の見出しの行を名指しで読む道具は、読む字面を [Pick] で言語ごとに持ち、正本には [Current] を渡します。
 package doclang

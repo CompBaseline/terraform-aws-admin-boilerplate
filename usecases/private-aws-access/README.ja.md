@@ -12,15 +12,15 @@
 
 - AWS の上で動く処理は無い。資源は Terraform が作る
 - **外部 egress を足さない。** NAT Gateway・Internet Gateway・経路を持たない。足すのは、AWS の service への endpoint だけである
-- interface 型の endpoint へ届けるのは、`ingress_from` に渡した消費者の Security Group からの 443/tcp だけである。規則は、その消費者が使う機能の endpoint にだけ開く（[private-aws-access/ADR-0101](docs/adr/0101-endpoints-derived-from-consumer-capabilities.md) 決定4）
-- endpoint は、機能の Action だけを、このアカウントの主体からこのアカウントの資源への要求に限って通す（[private-aws-access/ADR-0201](docs/adr/0201-endpoint-policy-boundary.md)）
+- interface 型の endpoint へ届けるのは、`ingress_from` に渡した消費者の Security Group からの 443/tcp だけである。規則は、その消費者が使う機能の endpoint にだけ開く（[private-aws-access/ADR-0002](docs/adr/0002-endpoints-derived-from-consumer-capabilities.md) 決定4）
+- endpoint は、機能の Action だけを、このアカウントの主体からこのアカウントの資源への要求に限って通す（[private-aws-access/ADR-0003](docs/adr/0003-endpoint-policy-boundary.md)）
 - S3 の gateway 型の endpoint は、ECR の layer の Bucket の読み取りだけを通す。gateway 型には Security Group が無いので、どの消費者が S3 へ出られるかは、消費者の Security Group の egress の規則が決める
 
 ## 公開契約
 
 | 入力 | 型 | 意味 |
 | --- | --- | --- |
-| `project` | `string` | 資源の名前の先頭。英小文字と数字で 42 文字以下。クラウドの種類の名前（`modules/project-token` の `cloud_words`）を部分にも含まない（[ADR-0210](../../docs/adr/0210-project-token-names-role-not-cloud.md)） |
+| `project` | `string` | 資源の名前の先頭。英小文字と数字で 42 文字以下。クラウドの種類の名前（`modules/project-token` の `cloud_words`）を部分にも含まない（[ADR-0014](../../docs/adr/0014-project-token-names-role-not-cloud.md)） |
 | `env` | `string` | `dev` / `stg` / `prd` |
 | `vpc_id` | `string` | endpoint を置く VPC の ID。`network-foundation` の `vpc_id` |
 | `subnet_ids` | `list(string)` | interface 型の endpoint の ENI を置く subnet の ID。`network-foundation` の `private_subnet_ids`。2 個から 4 個、重ねない |
@@ -49,7 +49,7 @@ endpoint は、どれかの消費者が使う機能の分だけ作る。service 
 
 | 構成 | 中身 |
 | --- | --- |
-| `internal/interface-endpoints` | 機能ごとの Security Group（`<project>-<env>-vpce-<機能>`）と ingress の規則、interface 型の endpoint と endpoint policy、endpoint ごとの `PacketsDropped` の alarm（`<project>-<env>-vpce-<service>-packets-dropped`。[private-aws-access/ADR-0202](docs/adr/0202-endpoint-alarm.md)） |
+| `internal/interface-endpoints` | 機能ごとの Security Group（`<project>-<env>-vpce-<機能>`）と ingress の規則、interface 型の endpoint と endpoint policy、endpoint ごとの `PacketsDropped` の alarm（`<project>-<env>-vpce-<service>-packets-dropped`。[private-aws-access/ADR-0004](docs/adr/0004-endpoint-alarm.md)） |
 | `internal/gateway-endpoint` | S3 の gateway 型の endpoint と endpoint policy、Route Table への関連付け |
 
 ## まだ持たないもの
@@ -73,9 +73,9 @@ endpoint は、どれかの消費者が使う機能の分だけ作る。service 
 | 区分 | 項目 |
 | --- | --- |
 | supported | `network-foundation` の VPC の private の tier に、機能の語彙から導いた interface 型の endpoint と、S3 の gateway 型の endpoint を置く構成 |
-| unsupported | endpoint の集合を env が選ぶ入力（service の名前、有効化の真偽値）。集合は消費者が使う機能から導く（[private-aws-access/ADR-0101](docs/adr/0101-endpoints-derived-from-consumer-capabilities.md) 決定1） |
+| unsupported | endpoint の集合を env が選ぶ入力（service の名前、有効化の真偽値）。集合は消費者が使う機能から導く（[private-aws-access/ADR-0002](docs/adr/0002-endpoints-derived-from-consumer-capabilities.md) 決定1） |
 | unsupported | CIDR か prefix list での endpoint への到達の許可、endpoint policy の文か条件の指定 |
-| unsupported | 同じ組織の別のアカウントの資源（ECR・Secrets Manager・Log Group）への、endpoint を通した到達（[private-aws-access/ADR-0201](docs/adr/0201-endpoint-policy-boundary.md) 決定6） |
+| unsupported | 同じ組織の別のアカウントの資源（ECR・Secrets Manager・Log Group）への、endpoint を通した到達（[private-aws-access/ADR-0003](docs/adr/0003-endpoint-policy-boundary.md) 決定6） |
 | unsupported | S3 と DynamoDB の interface 型の endpoint、オンプレミスや別の VPC から endpoint の名前を解決して使う構成 |
 | unsupported | 別のリージョンの service への、endpoint を通した到達。gateway 型は同じリージョンの S3 だけに届く |
 | unsupported | ECR の pull through cache。初回の pull が VPC の外への経路を要る |
@@ -96,7 +96,7 @@ endpoint は、どれかの消費者が使う機能の分だけ作る。service 
 
 ## 依存するユースケースと判断 Issue
 
-- 依存するユースケース: `network-foundation`（`vpc_id`・`private_subnet_ids`・`private_route_table_ids`）、`ops-notification`（`topic_arn`）。どちらも、同じ workload root の中で env が出力を入力へ渡す（[ADR-0604](../../docs/adr/0604-state-split-by-apply-role.md)）
+- 依存するユースケース: `network-foundation`（`vpc_id`・`private_subnet_ids`・`private_route_table_ids`）、`ops-notification`（`topic_arn`）。どちらも、同じ workload root の中で env が出力を入力へ渡す（[ADR-0027](../../docs/adr/0027-state-split-by-apply-role.md)）
 - 判断: #94（共有基盤の持ち主）、#83（state の分割）
 
 ## 検証方法
@@ -106,7 +106,7 @@ endpoint は、どれかの消費者が使う機能の分だけ作る。service 
 | Unit | `internal/interface-endpoints/tests/`、`internal/gateway-endpoint/tests/`、`tests/composition.tftest.hcl` | 消費者と機能から導いた endpoint・Security Group・規則の集合の完全一致、endpoint policy の文の完全一致、private DNS、alarm の形、endpoint policy を持てない service と別のアカウントの Topic の拒否、名前 |
 | Contract | `tests/contract.tftest.hcl`、`tests/validation.tftest.hcl` | 出力の配線と型とキー、入力の許容値の境界 |
 | Policy | `conftest/plan/private_aws_access.rego`（入力は `reference/tests/policy-input.tftest.hcl` の plan） | reference の構成の endpoint・Security Group・規則・alarm が宣言と両方向で一致すること、Allow の文の条件が宣言のアカウントを指すこと、宣言の外の型が無いこと |
-| Integration / E2E | 持たない（[ADR-0401](../../docs/adr/0401-testing-policy.md)） | 下の「保証しないもの」 |
+| Integration / E2E | 持たない（[ADR-0017](../../docs/adr/0017-testing-policy.md)） | 下の「保証しないもの」 |
 
 ## 保証しないもの
 
@@ -128,7 +128,7 @@ endpoint は、どれかの消費者が使う機能の分だけ作る。service 
 - Policy が掛かるのは reference の plan だけである。env の plan に掛けるかは、env への配線の変更が決める
 - `terraform test` は子の module の resource を assert から参照できないので、このユースケースの直下のテストは子の module の出力だけを見る。resource の中身は、子の module のテストと Policy が見る
 
-## 公式実装の参照（[ADR-0206](../../docs/adr/0206-official-implementations-as-reference.md) 決定7・8）
+## 公式実装の参照（[ADR-0010](../../docs/adr/0010-official-implementations-as-reference.md) 決定7・8）
 
 参照日: 2026-12-08
 
@@ -153,20 +153,20 @@ AWS が publisher の Terraform Registry の module の endpoint の実装は、
 
 採用しなかった知見と理由:
 
-- ECR と ECS の文書の「endpoint の Security Group は、private subnet の CIDR からの 443 を許す」: Security Group の参照なら、送信元を subnet の全体ではなく、許可した消費者に絞れる（[ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 決定14）
-- ECR の文書の「S3 の gateway 型の endpoint は全許可でよい」: [private-aws-access/ADR-0201](docs/adr/0201-endpoint-policy-boundary.md) 案D
+- ECR と ECS の文書の「endpoint の Security Group は、private subnet の CIDR からの 443 を許す」: Security Group の参照なら、送信元を subnet の全体ではなく、許可した消費者に絞れる（[ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 決定14）
+- ECR の文書の「S3 の gateway 型の endpoint は全許可でよい」: [private-aws-access/ADR-0003](docs/adr/0003-endpoint-policy-boundary.md) 案D
 - data perimeter の例の `Action` の `"*"` と、組織の単位の条件: 同 案A・案B
 - data perimeter の例の、AWS の service の主体（`aws:PrincipalIsAWSService`）と AWS 所有の Bucket の一覧の文: それを要る呼び出しを VPC の中から行う消費者が居ない
-- `aws_vpc_endpoint_policy` と3つの association 型: [private-aws-access/ADR-0101](docs/adr/0101-endpoints-derived-from-consumer-capabilities.md) 案D、[ADR-0201](docs/adr/0201-endpoint-policy-boundary.md) 決定5
+- `aws_vpc_endpoint_policy` と3つの association 型: [private-aws-access/ADR-0002](docs/adr/0002-endpoints-derived-from-consumer-capabilities.md) 案D、[ADR-0003](docs/adr/0003-endpoint-policy-boundary.md) 決定5
 - Security Hub の EC2.10・EC2.57・EC2.58・EC2.60: 下の逸脱
 
-## 公式推奨からの逸脱（[ADR-0207](../../docs/adr/0207-default-value-policy.md) 決定11）
+## 公式推奨からの逸脱（[ADR-0011](../../docs/adr/0011-default-value-policy.md) 決定11）
 
-AWS Security Hub の EC2.10・EC2.57・EC2.58・EC2.60 に従わない。`image_pull` を使う消費者が居ない VPC では、EC2.55・EC2.56 にも従わない。その service を VPC の中から呼ぶ消費者が居ない endpoint を、コントロールを満たすためだけに置かない。記録は [private-aws-access/ADR-0101](docs/adr/0101-endpoints-derived-from-consumer-capabilities.md) 決定8 が持つ。
+AWS Security Hub の EC2.10・EC2.57・EC2.58・EC2.60 に従わない。`image_pull` を使う消費者が居ない VPC では、EC2.55・EC2.56 にも従わない。その service を VPC の中から呼ぶ消費者が居ない endpoint を、コントロールを満たすためだけに置かない。記録は [private-aws-access/ADR-0002](docs/adr/0002-endpoints-derived-from-consumer-capabilities.md) 決定8 が持つ。
 
-alarm の閾値は、AWS の推奨値が無いので、このリポジトリの判断である（[private-aws-access/ADR-0202](docs/adr/0202-endpoint-alarm.md) 決定3）。
+alarm の閾値は、AWS の推奨値が無いので、このリポジトリの判断である（[private-aws-access/ADR-0004](docs/adr/0004-endpoint-alarm.md) 決定3）。
 
 ## 版
 
-- AWS Provider の下限は、本体・internal・reference のそれぞれが使う引数と振る舞いから導いた版を、各 `versions.tf` が宣言する（ADR-0205 決定7）。テストに使う版と reference の lock は `providers/` の正本が持つ
+- AWS Provider の下限は、本体・internal・reference のそれぞれが使う引数と振る舞いから導いた版を、各 `versions.tf` が宣言する（ADR-0009 決定7）。テストに使う版と reference の lock は `providers/` の正本が持つ
 - Terraform は `>= 1.9.0, < 2.0.0`。下限は、variable の validation がほかの object（`project` の validation が読む `modules/project-token` の出力）を読むことの要求である（1.9.0 から）

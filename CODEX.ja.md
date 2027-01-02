@@ -41,7 +41,7 @@ Codex CLI だけに当たる実行の詳細を置く。リポジトリの規約�
 設定済みの `kind: <category>` に続けて `## Friction`、`## Evidence`、`## Suggested Improvement` を書く。
 根拠には公開可能なものだけを使う。返された窓 ID は、端末で本文を確認して承認できる人に渡す。
 承認がなければ所見は手元に留める。窓の計測値はローカルのレポートで確認できる。
-[ADR-0703](docs/adr/0703-closed-loop-feedback.md) 決定27・30・32を参照。
+[ADR-0032](docs/adr/0032-closed-loop-feedback.md) 決定27・30・32を参照。
 
 ## 秘密
 

@@ -1,6 +1,6 @@
-## KICS による Terraform の検査（ADR-0501 決定6）
+## KICS による Terraform の検査（ADR-0019 決定6）
 ##
-## 例外はファイルの先頭の `# kics-scan disable=<query_id>` で持つ（ADR-0501 決定13）。閾値はここが渡し、判定の実体は
+## 例外はファイルの先頭の `# kics-scan disable=<query_id>` で持つ（ADR-0019 決定13）。閾値はここが渡し、判定の実体は
 ## scripts/terraform/iac-scan（結果は tmp/kics/out）。docker を呼ぶのでホストで走る（.makefiles/README.md）。
 KICS_FAIL_ON := critical,high,medium,low,info
 

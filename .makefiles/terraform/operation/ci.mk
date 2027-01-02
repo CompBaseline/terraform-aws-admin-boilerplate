@@ -6,11 +6,11 @@
 ## （terraform-reimport-admin-identity.yaml）。<env> はメンバーアカウントの identity root と workload root の env。
 ##
 ## ここは scripts/aws/tf-local の段を起動する順序だけを持つ。段は1回の起動で1つの目的の道具だけを固定の引数で起動し、
-## 値の算出と判定を持ち、段の間の値は CI_STATE のファイルで運ぶ（ADR-0702 決定3・24）。資格情報は ci-credentials が
+## 値の算出と判定を持ち、段の間の値は CI_STATE のファイルで運ぶ（ADR-0031 決定3・24）。資格情報は ci-credentials が
 ## OIDC の token で role を1回だけ assume し、使い捨てのランナーの ~/.aws の profile に置く。後の段は AWS_* を外した
 ## 環境で、その profile だけを使う。plan と apply には、入口の CI_POLICY_NAMESPACES の Policy を掛ける。
 ## 公開されるログに terraform の出力を出さない。全文は plan と apply の出力の Bucket に置き、ログと job summary に出す値は
-## 許可の文法に当たるものに限る（ADR-0602 決定13、.github/workflows/README.md）。
+## 許可の文法に当たるものに限る（ADR-0025 決定13、.github/workflows/README.md）。
 ##
 ## 入力は環境変数で受ける。CI_ACCOUNT_ID（environment の secret）と CI_PR（Pull Request の番号）と CI_NEEDS（drift の報告の
 ## job が受ける needs の JSON）は workflow が渡し、
@@ -60,7 +60,7 @@ endef
 
 # $(1)=env $(2)=root。先頭の空行で Policy の段の行と分ける。段の契約は .makefiles/README.md の terraform/operation/ 節。
 # Pull Request の木の bootstrap-check は、導入前の版の plan に CI の policy と付与の変更が無いことを確かめるために build する。
-# host(aws/bootstrap-check): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/bootstrap-check): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define CI_LIVE_PERMISSIONS
 
 -@$(call BUILD_SCRIPT_HOST,aws/bootstrap-check)
@@ -70,14 +70,14 @@ endef
 # $(1)=env $(2)=root。CI の role の権限を評価する段（tf-local の ci-permissions）。段が要るかは prepare が入口の値から
 # 決めて state に残し、finish がそれで落とす。bootstrap-check を build できなければ、ci-permissions の段が失敗として残る。
 # 先頭の空行は、Policy の段の行の後に改行を置くためのもの。
-# host(aws/bootstrap-check): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/bootstrap-check): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define CI_PERMISSIONS
 
 -@$(call BUILD_SCRIPT_HOST,aws/bootstrap-check)
 -@$(call TF_LOCAL,ci-permissions -state "$(call CI_STATE,$(1),$(2))" -work tmp/ci-permissions -decl $(POLICY_PLAN_DECL))
 endef
 
-# $(1)=env $(2)=root $(3)=やり直しの段の印（-retry。無ければ空）。立ち上げを閉じる順序の段（tf-local の ci-bootstrap-close。ADR-0604 決定6）。木の
+# $(1)=env $(2)=root $(3)=やり直しの段の印（-retry。無ければ空）。立ち上げを閉じる順序の段（tf-local の ci-bootstrap-close。ADR-0027 決定6）。木の
 # 管理アカウントの identity root の removed block に、メンバーの plan と、手放す env のメンバーの plan が gate に数えられる
 # ことを照らし、管理アカウントの plan では取り込みの書き漏れ、メンバーの plan では取り込みの前の作成と削除も見る。
 # identity root の plan の入口と、メンバーの identity root の apply の入口が持つ。段が要るかは prepare が入口の値から
@@ -87,7 +87,7 @@ define CI_BOOTSTRAP_CLOSE
 -@$(call TF_LOCAL,ci-bootstrap-close -state "$(call CI_STATE,$(1),$(2))" $(3))
 endef
 
-# $(1)=env $(2)=root。立ち上げを閉じる段の既定の VPC の読み取り（tf-local の ci-bootstrap-close-vpc。ADR-0604 決定6）。
+# $(1)=env $(2)=root。立ち上げを閉じる段の既定の VPC の読み取り（tf-local の ci-bootstrap-close-vpc。ADR-0027 決定6）。
 # メンバーの identity root の plan の入口だけが持つ。その env を手放す removed block が在るとき、集合のすべての
 # リージョンで既定の VPC を読み、在るか読めなければ finish が落とす。
 define CI_BOOTSTRAP_CLOSE_VPC
@@ -97,7 +97,7 @@ endef
 
 # $(1)=env $(2)=root。apply の後に、統制の policy の実際の本文と付与を、apply した構造と照らす段（tf-local の
 # ci-applied-permissions。.makefiles/README.md）。
-# host(aws/bootstrap-check): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/bootstrap-check): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define CI_APPLIED_PERMISSIONS
 
 -@$(call BUILD_SCRIPT_HOST,aws/bootstrap-check)
@@ -115,10 +115,10 @@ $(call CI_STEPS_PLAN,plan,$(1),$(2))
 $(call CI_STEPS_FINISH,$(1),$(2))
 endef
 
-# $(1)=env $(2)=root。apply する commit で plan し直し、Policy を通った plan だけを apply する（ADR-0601 決定6、
-# ADR-0604 決定11）。変更の無い plan も apply し、経路と lock の取得を毎回同じにする。
+# $(1)=env $(2)=root。apply する commit で plan し直し、Policy を通った plan だけを apply する（ADR-0024 決定6、
+# ADR-0027 決定11）。変更の無い plan も apply し、経路と lock の取得を毎回同じにする。
 # ci-apply の後の段は、identity root の初回の apply が、自分の role に効く権限の変更（inline policy・managed policy の付与・
-# 付けている policy の版）で許した要求だけを拒まれたときのやり直し（ADR-0601 決定17）。ci-retry-arm が判定して待ち、ci-retry-head が先頭を照らし、`-retry` の段が plan から1回だけ通し直す。
+# 付けている policy の版）で許した要求だけを拒まれたときのやり直し（ADR-0024 決定17）。ci-retry-arm が判定して待ち、ci-retry-head が先頭を照らし、`-retry` の段が plan から1回だけ通し直す。
 # 判定に当たらなければ、どの段も何もしない。
 define CI_APPLY
 $(call CI_STEPS_PLAN,apply,$(1),$(2))
@@ -131,7 +131,7 @@ $(call CI_STEPS_PLAN,apply,$(1),$(2))
 $(call CI_STEPS_FINISH,$(1),$(2))
 endef
 
-# $(1)=env $(2)=root。drift の検出（ADR-0601 決定12）。ci-drift-lock を ci-plan の前と後に置き、lock file が在れば apply と
+# $(1)=env $(2)=root。drift の検出（ADR-0024 決定12）。ci-drift-lock を ci-plan の前と後に置き、lock file が在れば apply と
 # 重なったとして判定しない。lock と Policy を使わない理由は .github/workflows/README.md の「drift の job」。
 define CI_DRIFT
 @mkdir -p "$(CI_PLAN_DIR)"
@@ -152,7 +152,7 @@ define CI_UNLOCK
 endef
 
 # $(1)=env $(2)=root。lock の解除を障害の前に試すために、apply の role で root の lock を取り、外さずに残す
-# （ADR-0604 決定8）。どの段が落ちても、そこで止まる。
+# （ADR-0027 決定8）。どの段が落ちても、そこで止まる。
 define CI_HOLD
 @mkdir -p "$(CI_PLAN_DIR)"
 -@$(call TF_LOCAL,plan-header) > "$(CI_PLAN_DIR)/$(1)-$(2).header"
@@ -164,7 +164,7 @@ define CI_HOLD
 endef
 
 # $(1)=env $(2)=root。apply が AWS 側では宣言どおりに終えたのに provider が taint した VPC Block Public Access を、apply の role で
-# state にだけ取り込み直す（ADR-0602 決定13）。管理アカウントの identity root では、回復の対象として宣言された taint を、
+# state にだけ取り込み直す（ADR-0025 決定13）。管理アカウントの identity root では、回復の対象として宣言された taint を、
 # apply-identity の role で同じ実体と作成の完了を確かめてから外す。security の workload root で組織の trail が taint されていれば、
 # 同じ trail と確かめてから、その taint だけを外す。AWS の resource を変えず、apply しない。taint が無ければ何も変えない。
 define CI_REIMPORT
@@ -178,7 +178,7 @@ define CI_REIMPORT
 @$(call TF_LOCAL,ci-reimport-show -state "$(call CI_STATE,$(1),$(2))")
 endef
 
-# ops-migrate の plan・apply・照合の入口（ADR-0606 決定12・17、deployment-identity/ADR-0201 決定24）。terraform を呼ばず、
+# ops-migrate の plan・apply・照合の入口（ADR-0029 決定12・17、deployment-identity/ADR-0005 決定24）。terraform を呼ばず、
 # ci-aws-credentials も使わない。ops-migrate が OIDC の token で入口の role を1回だけ引き受け、RoleSessionName を実行 ID に
 # する。入口が決めるのは env と role だけで、ほかの値は workflow が環境変数で渡し、レシピに展開せず字面のまま渡す。
 # CI_OPS_PARTITION・CI_ACCOUNT_ID は role の ARN を、CI_OPS_EXECUTION_ID・CI_OPS_LEDGER_BUCKET・CI_OPS_REGION は
@@ -188,7 +188,7 @@ CI_OPS_COMMON = -env $(1) -role-arn "$(call CI_OPS_ROLE_ARN,$(1),$(2))" -executi
 
 # $(1)=env。読み取りだけを行い、manifest を記録の Bucket に置く。CI_OPS_REGIONS は照合で CloudTrail を引くリージョンで、
 # ops の role の region の Deny と同じ集合（modules/default-regions）の中に限る。CI_OPS_MIGRATION は移行のファイルの path。
-# host(aws/ops-migrate): aws — 実環境の資格情報で AWS の API を呼ぶ（ADR-0702 決定26）
+# host(aws/ops-migrate): aws — 実環境の資格情報で AWS の API を呼ぶ（ADR-0031 決定26）
 define CI_OPSPLAN
 @$(call BUILD_SCRIPT_HOST,aws/ops-migrate)
 @./$(SCRIPT_BIN)/ops-migrate plan $(call CI_OPS_COMMON,$(1),ops-plan) -regions "$$CI_OPS_REGIONS" -allowed-regions-file "$(TF_BASE)/modules/default-regions/outputs.tf" -migration "$$CI_OPS_MIGRATION" -apply-role-arn "$(call CI_OPS_ROLE_ARN,$(1),ops-apply)" -repository "$$GITHUB_REPOSITORY" -commit "$$GITHUB_SHA"
@@ -196,14 +196,14 @@ endef
 
 # $(1)=env。承認した digest と版 ID の manifest だけを実行する。CI_OPS_MANIFEST_KEY・CI_OPS_DIGEST・CI_OPS_VERSION_ID は
 # plan の出力、CI_OPS_APPROVE_RUN_ID は approve の行の再確認を受けた run の ID（無ければ空）。
-# host(aws/ops-migrate): aws — 実環境の資格情報で AWS の API を呼ぶ（ADR-0702 決定26）
+# host(aws/ops-migrate): aws — 実環境の資格情報で AWS の API を呼ぶ（ADR-0031 決定26）
 define CI_OPSAPPLY
 @$(call BUILD_SCRIPT_HOST,aws/ops-migrate)
 @./$(SCRIPT_BIN)/ops-migrate apply $(call CI_OPS_COMMON,$(1),ops-apply) -manifest-key "$$CI_OPS_MANIFEST_KEY" -digest "$$CI_OPS_DIGEST" -version-id "$$CI_OPS_VERSION_ID" -repository "$$GITHUB_REPOSITORY" -run-id "$$GITHUB_RUN_ID" $${CI_OPS_APPROVE_RUN_ID:+-approve-run-id "$$CI_OPS_APPROVE_RUN_ID"}
 endef
 
 # $(1)=env。CloudTrail の管理 event を記録と照らす。CI_OPS_MANIFEST_KEY は plan の出力、CI_OPS_LEDGER_KEY_ARN は記録の鍵の ARN。
-# host(aws/ops-migrate): aws — 実環境の資格情報で AWS の API を呼ぶ（ADR-0702 決定26）
+# host(aws/ops-migrate): aws — 実環境の資格情報で AWS の API を呼ぶ（ADR-0031 決定26）
 define CI_OPSVERIFY
 @$(call BUILD_SCRIPT_HOST,aws/ops-migrate)
 @./$(SCRIPT_BIN)/ops-migrate verify $(call CI_OPS_COMMON,$(1),ops-verify) -manifest-key "$$CI_OPS_MANIFEST_KEY" -ledger-key-arn "$$CI_OPS_LEDGER_KEY_ARN"
@@ -610,7 +610,7 @@ ci-drift-prd-workload: TF_LOCAL_PROFILE := $(call CI_PROFILE,prd,plan)
 ci-drift-prd-workload:
 	@$(call CI_DRIFT,prd,workload)
 
-# ops-migrate の入口は、env ごとに plan・apply・照合の3つを置く（ADR-0606 決定12）。
+# ops-migrate の入口は、env ごとに plan・apply・照合の3つを置く（ADR-0029 決定12）。
 
 .PHONY: ci-opsplan-admin ## [CI] 管理アカウントで、Terraform の外の AWS の書き込みの manifest を読み取りだけで作り、記録の Bucket に置く
 ci-opsplan-admin: TF_LOCAL_PROFILE := $(call CI_PROFILE,admin,ops-plan)

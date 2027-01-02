@@ -11,7 +11,7 @@ body:
         - 使われ方を読んだ結果（role の名前・時刻・件数）と、急ぎの対応の根拠は書かないでください。
         - 脆弱性は公開の issue で報告しないでください。報告の経路は Security タブの Security policy（`SECURITY.md`）が案内します。
         - アカウント ID、実際の ARN、内部の CIDR は書かないでください。
-        - 手順は `docs/setup/organization-baseline.md` 3.7、間隔は `usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md` 決定4 が決めます。
+        - 手順は `docs/setup/organization-baseline.md` 3.7、間隔は `usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md` 決定4 が決めます。
   - type: textarea
     id: function
     attributes:

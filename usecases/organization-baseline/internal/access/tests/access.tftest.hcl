@@ -91,7 +91,7 @@ run "permission_sets" {
       organization_admin = ["tabp-organization-admin", "PT1H", "arn:aws:sso:::instance/ssoins-0000000000000000"]
       audit_reader       = ["tabp-audit-reader", "PT1H", "arn:aws:sso:::instance/ssoins-0000000000000000"]
     }
-    error_message = "permission set は閉じた一覧の6つで、名前・セッションの長さ・インスタンスが organization-baseline/ADR-0204 決定1・2 と違います。"
+    error_message = "permission set は閉じた一覧の6つで、名前・セッションの長さ・インスタンスが organization-baseline/ADR-0007 決定1・2 と違います。"
   }
 
   assert {
@@ -144,7 +144,7 @@ run "audit_reader_assume_role" {
         Resource = "arn:aws:iam::222222222222:role/tabp-security-sec-audit-reader"
       }]
     }
-    error_message = "audit_reader の inline policy が、security の調査用の role への sts:AssumeRole の Allow 1文ではありません（organization-baseline/ADR-0204 決定12）。"
+    error_message = "audit_reader の inline policy が、security の調査用の role への sts:AssumeRole の Allow 1文ではありません（organization-baseline/ADR-0007 決定12）。"
   }
 }
 
@@ -263,7 +263,7 @@ run "organization_admin_denies" {
         },
       ]
     }
-    error_message = "organization_admin の inline policy が、AssumeRoot・アカウントの閉鎖と bootstrap の構成物（鍵を含む）の書き込みと、使うリージョンの外への要求（AWS の例の SCP の形）を拒む Deny だけになっていません（organization-baseline/ADR-0204 決定3、repository-wide/ADR-0209 決定9）。"
+    error_message = "organization_admin の inline policy が、AssumeRoot・アカウントの閉鎖と bootstrap の構成物（鍵を含む）の書き込みと、使うリージョンの外への要求（AWS の例の SCP の形）を拒む Deny だけになっていません（organization-baseline/ADR-0007 決定3、repository-wide/ADR-0013 決定9）。"
   }
 }
 
@@ -695,7 +695,7 @@ run "rejects_principal_id_prefix_11_characters" {
   expect_failures = [data.aws_ssm_parameter.principals]
 }
 
-# 理由は organization-baseline/ADR-0204 決定8。
+# 理由は organization-baseline/ADR-0007 決定8。
 run "rejects_label_in_users_and_groups" {
   command = plan
 

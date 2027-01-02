@@ -244,7 +244,7 @@ test_violation_real_plan_declared_address_absent if {
 }
 
 # ほかの project の token の repository の push の role は、鍵を持つ project の boundary を付け、名前は自分の token で始める
-# （image-registry/ADR-0201 決定5、deployment-identity/ADR-0003 決定5）。
+# （image-registry/ADR-0004 決定5、deployment-identity/ADR-0003 決定5）。
 test_pass_boundary_of_key_owner_for_other_project if {
 	after := {"name": "svc-dev-ecr-publish-api", "arn": "arn:aws:iam::123456789012:role/svc-dev-ecr-publish-api", "permissions_boundary": shared_boundary}
 	count(pub05_of(named("svc-dev/api", after))) == 0

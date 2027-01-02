@@ -1,11 +1,11 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
-# メンバーの root が自分のアカウントの外のアカウントの ID を受ける経路（repository-wide/ADR-0605）。
+# メンバーの root が自分のアカウントの外のアカウントの ID を受ける経路（repository-wide/ADR-0028）。
 # 共有は advanced tier の parameter に限られる（Systems Manager User Guide「Working with shared parameters」）。
 resource "aws_ssm_parameter" "this" {
-  #checkov:skip=CKV2_AWS_34:値はアカウントの ID で秘密ではない。SecureString にすると CMK と、その鍵の組織への共有が要る（repository-wide/ADR-0605 決定2）。撤回: 秘密の値を載せるとき
+  #checkov:skip=CKV2_AWS_34:値はアカウントの ID で秘密ではない。SecureString にすると CMK と、その鍵の組織への共有が要る（repository-wide/ADR-0028 決定2）。撤回: 秘密の値を載せるとき
   name        = "/${var.project}/organization-baseline/account-ids"
   description = "Member account IDs by env (JSON), shared read-only to the organization through AWS RAM."
   type        = "String"
@@ -13,7 +13,7 @@ resource "aws_ssm_parameter" "this" {
   value       = jsonencode(var.account_ids)
 
   # 実体だけが消えたときに、state を残したまま人が入口で置き直せるよう、Terraform の管理から外さない
-  # （repository-wide/ADR-0605 決定11）。
+  # （repository-wide/ADR-0028 決定11）。
   lifecycle {
     prevent_destroy = true
   }

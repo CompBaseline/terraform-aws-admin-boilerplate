@@ -257,7 +257,7 @@ test_violation_plan_role_read_not_covered if {
 	fixture.has("[PLAN-BR-04] plan の role の iam:getpolicy", messages(rcs(stack_set_with({}, properties([trust], [read])), instances_with(root_target), valid_bootstrap_scp, protect(pattern), r)))
 }
 
-# plan の role の読みを持つ customer managed policy も突き合わせる（deployment-identity/ADR-0201 決定21）。
+# plan の role の読みを持つ customer managed policy も突き合わせる（deployment-identity/ADR-0005 決定21）。
 managed_address := "module.d.aws_iam_policy.governance_read[0]"
 
 with_managed := object.union(decl, {
@@ -467,7 +467,7 @@ read_violation(s, prefix) if {
 	fixture.has(prefix, messages(rcs(stack_set_with({}, properties([trust], [read, s])), instances_with(root_target), valid_bootstrap_scp, protect(pattern), valid_plan_role)))
 }
 
-# 払い出しの契約の parameter の読み（organization-baseline/ADR-0203 決定4）。
+# 払い出しの契約の parameter の読み（organization-baseline/ADR-0006 決定4）。
 contract_read := {"Sid": "ReadServiceContract", "Effect": "Allow", "Action": ["ssm:GetParameter", "ssm:ListTagsForResource"], "Resource": {"Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/tabp/deployment-identity/service-contract"}}
 
 contract_describe := {"Sid": "DescribeServiceContract", "Effect": "Allow", "Action": "ssm:DescribeParameters", "Resource": "*", "Condition": {"StringEquals": {"aws:RequestedRegion": {"Ref": "AWS::Region"}}}}

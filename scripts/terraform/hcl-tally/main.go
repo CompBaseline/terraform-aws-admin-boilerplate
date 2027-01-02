@@ -1,4 +1,4 @@
-// hcl-tally は、conftest/hcl/ の検査の入力を、hcl-input とは別の経路で数えます（ADR-0702 決定15）。数えたものは
+// hcl-tally は、conftest/hcl/ の検査の入力を、hcl-input とは別の経路で数えます（ADR-0031 決定15）。数えたものは
 // Conftest に --data で渡り、Rego が hcl-input の JSON と突き合わせます。hcl-input の走査と構文の木を使わない
 // ことが、このツールの存在理由です —— 同じ経路で数えた数は、同じ壊れ方をして一致します。
 //
@@ -14,7 +14,7 @@
 // fixtures は、ディレクトリの `*.txtar` の数の和と、hcl-input fixtures が書いた JSON のケースの数を突き合わせます。
 //
 // 無い root、ディレクトリでない root、構成ファイルが0件、txtar が0件はどれも失敗です。構成ファイルが0件のときは、
-// 違反（1）とは別の終了コード（2）で終えます（ADR-0702 決定13）。
+// 違反（1）とは別の終了コード（2）で終えます（ADR-0031 決定13）。
 package main
 
 import (

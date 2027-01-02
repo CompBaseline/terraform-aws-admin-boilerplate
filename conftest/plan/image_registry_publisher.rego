@@ -1,4 +1,4 @@
-# image-registry の push の role の権限（image-registry/ADR-0102、ADR-0301 決定7-9）。Action は語彙の集合と完全一致で見る。
+# image-registry の push の role の権限（image-registry/ADR-0003、ADR-0015 決定7-9）。Action は語彙の集合と完全一致で見る。
 # 拒否の一覧で見ると、AWS が足す Action（タグの付け替えや repository の作成）を見逃す。
 package plan.image_registry_publisher
 
@@ -26,7 +26,7 @@ declared := [a | some k in declared_keys; a := cfg.publisher[k]]
 # 鍵は usecase の instance（module.image_registry）に1つで、repository はその下の module の instance ごとに在る。
 usecase_instance(address) := regex.replace(address, `\.module\.[a-z0-9_]+(\[[^\]]*\])?\.[a-z0-9_]+\.[a-z0-9_]+$`, "")
 
-# 鍵の alias（alias/<name_prefix>-ecr）は project から導く（image-registry/ADR-0201 決定5）。同じ usecase の instance の、宣言した
+# 鍵の alias（alias/<name_prefix>-ecr）は project から導く（image-registry/ADR-0004 決定5）。同じ usecase の instance の、宣言した
 # Key Policy と同じ module の instance（添字を含む）の alias から読み、2つ以上か、形が合わなければ決めない。
 key_prefix(path, usecase) := m[1] if {
 	names := [object.get(a.rc.change.after, "name", null) |
@@ -136,7 +136,7 @@ deny contains msg if {
 	c.rc.change.actions != ["forget"]
 	not bounded(c)
 	got := [b | b := c.rc.change.after.permissions_boundary]
-	msg := sprintf("[PLAN-PUB-05] %s: %s の permissions_boundary %v が、同じ partition とアカウントの <鍵の name_prefix>-ci-boundary-image-registry-<論理名>（repository の name_prefix が鍵の name_prefix と同じとき）か <鍵の name_prefix>-ci-boundary-image-registry（ほかの project の token の repository のとき）ではないか、role の名前が <repository の name_prefix>-ecr- で始まらないか、鍵を持つ project の repository の role の名前が <name_prefix>-ecr-publish-<論理名> ではありません（鍵の name_prefix は同じ usecase の instance の鍵の alias（alias/<name_prefix>-ecr）から、repository の name_prefix と論理名は同じ instance の repository の名前の / の前と後から取る。deployment-identity/ADR-0201 決定14・15）", [c.path, c.rc.address, got])
+	msg := sprintf("[PLAN-PUB-05] %s: %s の permissions_boundary %v が、同じ partition とアカウントの <鍵の name_prefix>-ci-boundary-image-registry-<論理名>（repository の name_prefix が鍵の name_prefix と同じとき）か <鍵の name_prefix>-ci-boundary-image-registry（ほかの project の token の repository のとき）ではないか、role の名前が <repository の name_prefix>-ecr- で始まらないか、鍵を持つ project の repository の role の名前が <name_prefix>-ecr-publish-<論理名> ではありません（鍵の name_prefix は同じ usecase の instance の鍵の alias（alias/<name_prefix>-ecr）から、repository の name_prefix と論理名は同じ instance の repository の名前の / の前と後から取る。deployment-identity/ADR-0005 決定14・15）", [c.path, c.rc.address, got])
 }
 
 # role の名前の name_prefix と論理名は repository の名前（<name_prefix>/<論理名>）から、boundary の name_prefix は鍵の alias から取る。
@@ -159,7 +159,7 @@ bounded(c) if {
 }
 
 # 鍵を持つ project の push の role は、identity root が論理名 <論理名> の role（<name_prefix>-ecr-publish-<論理名>）にだけ、その
-# 論理名の boundary を付けることを許す（deployment-identity/ADR-0201 決定14）。role の名前も同じ instance の repository の論理名に合わせる。
+# 論理名の boundary を付けることを許す（deployment-identity/ADR-0005 決定14）。role の名前も同じ instance の repository の論理名に合わせる。
 paired_role_name(role, owner, prefix, logical) if {
 	prefix == owner
 	role == sprintf("%s-ecr-publish-%s", [prefix, logical])

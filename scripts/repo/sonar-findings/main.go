@@ -1,6 +1,6 @@
 // sonar-findings は、SonarCloud が Pull Request の解析で新しく報告した未解決の所見
 // （api/issues/search の頁）を読み、影響の重大度で振り分けて要約を書きます。
-// BLOCKER か HIGH の所見が1件でもあれば失敗で返します（ADR-0501 決定6）。
+// BLOCKER か HIGH の所見が1件でもあれば失敗で返します（ADR-0019 決定6）。
 //
 //	sonar-findings -pages <dir> -summary <path>
 //

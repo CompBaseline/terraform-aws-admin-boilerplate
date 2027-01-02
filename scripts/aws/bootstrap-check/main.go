@@ -1,5 +1,5 @@
 // Package main は、bootstrap の手順書が完了条件として人に実行させる確認の判定を持つツール。
-// plan は make が渡した内容を読んで判定するだけで、terraform も aws も git も起動しない（ADR-0702 決定24）。
+// plan は make が渡した内容を読んで判定するだけで、terraform も aws も git も起動しない（ADR-0031 決定24）。
 // account・verify・plan-permissions は aws だけを起動して読む。資格情報を変える環境変数の外し方と AWS_PROFILE は
 // make か tf-local が整える。
 //
@@ -15,7 +15,7 @@
 //	bootstrap-check account -project <project> -region <region> [-tf-base <木の根>]
 //	    アカウントの準備（docs/setup/bootstrap.md の 1-0 から 2-4）を、一時 IAM user の資格情報で読んで確かめる。
 //	    併せて、-tf-base（既定 .）の下の env/admin/identity の木が立ち上げの中のメンバーアカウントを持たないことを、
-//	    ファイルを読んで確かめる（段2-4 の前提。ADR-0602 決定8）。何も作らず、何も変えない
+//	    ファイルを読んで確かめる（段2-4 の前提。ADR-0025 決定8）。何も作らず、何も変えない
 //	bootstrap-check verify -stage <stage> -project <project> -region <region> [-executor <user>] [-policy-source live|reference -reference-dir <make tf-policy の -out>]
 //	    bootstrap の段の確認（stage1・before-apply・stage4・permissions・stage5・output-policy）と、IAM user と
 //	    アクセスキーが break-glass の宣言のほかに無いことの確認（iam-users）を、実環境を読んで行う。

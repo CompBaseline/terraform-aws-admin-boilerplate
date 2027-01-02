@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | `--lang` | `en` / `ja` | `ja` |
 | `--output` | `inline` / `file` | `inline` |
-| `--output-path` | 任意の相対パス | `./TOOL_MAP.md` —— `--output=file` のときだけ使う。**訳は作らない**（生成するファイルであり、ADR-0701 決定7 は生成するファイルを訳の対象から外す） |
+| `--output-path` | 任意の相対パス | `./TOOL_MAP.md` —— `--output=file` のときだけ使う。**訳は作らない**（生成するファイルであり、ADR-0030 決定7 は生成するファイルを訳の対象から外す） |
 | `--include` | `commands,skills,agents` のカンマ区切りの部分集合 | `commands,skills,agents`（3つすべて） |
 <!-- doc-pair:replace-with -->
 <!-- = | flag | 値 | 既定値 | -->

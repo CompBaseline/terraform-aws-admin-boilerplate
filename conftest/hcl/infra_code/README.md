@@ -4,16 +4,16 @@ It is started with `make infra-code-gate`, and the CI required context has the s
 
 | Stage | make | What it judges |
 | --- | --- | --- |
-| Rego tests | `infra-code-verify` | Each deny is verified with both an input that violates it and an input that does not (the discipline of ADR-0402 decisions 7-9) |
+| Rego tests | `infra-code-verify` | Each deny is verified with both an input that violates it and an input that does not (the discipline of ADR-0018 decisions 7-9) |
 | Declaration cross-check | `infra-code-decl-check` | The existence of source locations, referenced ADRs, the language's required contexts, code owner declarations, required declarations |
 | Detection | `infra-code-detect` | The shape of the input and the independent counts (the file list and line-start block counts of `scripts/terraform/hcl-tally`), type classification, matching of the constructs that execute code against the allowlist, paths, and that the rules were evaluated |
 
 What can be judged from the HCL source is owned by the Rego in this tree, and what reads the file system, Markdown, and other
 declarations is owned by [`scripts/terraform/infra-code-gate`](../../../scripts/README.md). This is because Rego cannot see the
-file system and Conftest does not read Markdown (ADR-0103 decision 11).
+file system and Conftest does not read Markdown (ADR-0004 decision 11).
 
 The input is a single JSON that [`scripts/terraform/hcl-input`](../../../scripts/README.md) builds from every regular file under
-the scan roots (ADR-0501 decision 5), and the namespace `infra_code` evaluates it in one pass. Whether an allowlist entry matches
+the scan roots (ADR-0019 decision 5), and the namespace `infra_code` evaluates it in one pass. Whether an allowlist entry matches
 no construct cannot be decided without seeing every file. If hcl-input fails, make stops there and does not start Conftest
 (fix the file named by the line starting with `❌ hcl-input:`). Conftest's violations are reported by `infra-code-gate count`.
 
@@ -29,7 +29,7 @@ A deny message starts with a fixed ID and includes what to fix.
 | `IC004` | The declaration has an unknown key. A type row's `executes_code` is not `true` / `false`. An allowlist entry lacks `id` or `owner`. An entry's `reasons` is not a non-empty array of reason codes without duplicates. A provider's `command_blocks` is not an array without duplicates of positions that can be written in a `command_block:<block>` code. The declaration itself is missing | Fix the key's spelling / write the missing key |
 | `IC005` | The shape of the input (the hcl-input JSON) is wrong. Or the set of files read differs from the `hcl-tally` list, or the per-file count of top-level blocks differs from the line-start count. On a broken input, the rules that read it are not evaluated | Start it from `make infra-code-gate`. A difference from the line-start count means a block-head shape is at the start of a line in a heredoc or block comment |
 | `IC010` | A type not in the type classification | Add a row to `types` in [`decl.json`](decl.json) |
-| `IC011` | Infrastructure code not in the allowlist. Or, among detections of a construct that is in the allowlist, one for a reason the entry's `reasons` does not list | Add an entry to `allowlist`. If this repository owns the code, write the ADR of ADR-0103 decision 13. If the entry exists, add the reason to `reasons` only when the code is intended |
+| `IC011` | Infrastructure code not in the allowlist. Or, among detections of a construct that is in the allowlist, one for a reason the entry's `reasons` does not list | Add an entry to `allowlist`. If this repository owns the code, write the ADR of ADR-0004 decision 13. If the entry exists, add the reason to `reasons` only when the code is intended |
 | `IC012` | A type that decision 9 places on the decision 5 side is classified on the other side | Set `executes_code` to `true` |
 | `IC013` / `IC014` | A provider not in the provider classification / a source that is not a literal. The source in `required_providers` is in scope even without a provider block | Add a row to `providers` / make the source a literal |
 | `IC020` | An allowlist entry matches no infrastructure code. Or a reason in the entry's `reasons` matches no detection of that construct | Delete the entry / remove that reason from `reasons` |
@@ -37,11 +37,11 @@ A deny message starts with a fixed ID and includes what to fix.
 | `IC034` | An allowlist entry has an argument that passes code as a list (`program` of `external`, etc.) | It cannot be put on the allowlist, because which element is code cannot be decided and the path cannot be checked |
 
 The fix for `IC010` and `IC011` is to add a declaration, but each row of the declaration is subject to code owner review
-(ADR-0103 decision 14).
+(ADR-0004 decision 14).
 
 ## Declaration
 
-[`decl.json`](decl.json) holds it in one place (ADR-0103 decision 12). Its path is held only by `IC_DECL` in
+[`decl.json`](decl.json) holds it in one place (ADR-0004 decision 12). Its path is held only by `IC_DECL` in
 `.makefiles/terraform/infra-code.mk`, and the same file is passed to Conftest's `--data` and to `-decl` of `infra-code-gate decl`.
 Passing a directory to `--data` deep-merges the other files in it into the detection input as well.
 
@@ -67,7 +67,7 @@ An allowlist entry's `id` is `<declaring-module-directory>#<kind>.<type>.<name>`
 and a `removed` block with a provisioner `<module-directory>#removed.<from-address>`.
 However many times a module is called, one entry is enough.
 
-An entry's `reasons` is an array of the reason codes of the detections accepted for that construct (ADR-0103 decision 12). An entry passes only
+An entry's `reasons` is an array of the reason codes of the detections accepted for that construct (ADR-0004 decision 12). An entry passes only
 detections for the reasons it lists. A detection for a reason it does not list fails with `IC011`, and a reason that matches no detection of that construct fails with `IC020`.
 
 | Code | Detection reason |
@@ -84,7 +84,7 @@ detections for the reasons it lists. A detection for a reason it does not list f
 | `external` | `repository` (`<host>/<owner>/<repo>`), `reasons` |
 
 When adding an entry owned by this repository, also add the `source` line to [`.github/CODEOWNERS`](../../../.github/CODEOWNERS).
-The `language` must be in `languages`, and its `contexts` must be in the required declaration (ADR-0103 decision 18).
+The `language` must be in `languages`, and its `contexts` must be in the required declaration (ADR-0004 decision 18).
 
 For an entry with inline code (`code` of CloudFront Functions, etc.), write the declared file itself in `source`.
 
@@ -102,11 +102,11 @@ reference, `for` expression, other; a path if it is a `file()`-family call), a l
 - Composition by override files is not reproduced. Detection is per block, so provisioners added by override files
   are detected too. Argument values after composition are not seen
 - Completeness of `path_args` and `body_args`. Reviewing the type rows on a provider update that adds arguments is the job of review
-  (ADR-0103 "What is not guaranteed")
+  (ADR-0004 "What is not guaranteed")
 - That the source, dependency libraries, and build procedure of code owned by this repository are in the repository (decision 17)
 - That the contents of `user_data` are limited to boot processing (decision 19)
 - Where a module's `source` points. Detection reads the HCL in the repository, so it does not see the contents of modules pulled
-  from outside the repository. Restricting `source` to relative paths within the repository is the layer check (ADR-0102 decision 17)
+  from outside the repository. Restricting `source` to relative paths within the repository is the layer check (ADR-0003 decision 17)
 - Only string literals, templates whose head alone is a `path.module` reference and whose rest is string, and
   `file()`-family functions taking one of these as the first argument (later arguments do not matter) are treated as statically determined paths. Everything else
   (including outputs of `data.archive_file`) fails

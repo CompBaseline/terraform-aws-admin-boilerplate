@@ -1310,7 +1310,7 @@ func Test_rootWalk_visit(t *testing.T) {
 		assert.Equal(t, []string{"admin-workload", "admin-identity"}, walk.roots)
 		require.Len(t, walk.findings, 2)
 		assert.Equal(t, "root を置くディレクトリの symlink は読みません", walk.findings[0].Message)
-		assert.Contains(t, walk.findings[1].Message, "root x/y/z が ADR-0604 決定5 の配置")
+		assert.Contains(t, walk.findings[1].Message, "root x/y/z が ADR-0027 決定5 の配置")
 	})
 
 	t.Run("辿る誤りをそのまま返す", func(t *testing.T) {
@@ -1342,7 +1342,7 @@ func Test_rootOf(t *testing.T) {
 		root, findings, err := rootOf(dir, filepath.Join(dir, "a/b/c"))
 		require.NoError(t, err)
 		assert.Empty(t, root)
-		assert.Contains(t, messages(findings), "root a/b/c が ADR-0604 決定5 の配置")
+		assert.Contains(t, messages(findings), "root a/b/c が ADR-0027 決定5 の配置")
 	})
 }
 

@@ -228,7 +228,7 @@ const entryRemoval = "contract-removal"
 const settingsUsage = "usage: repo-settings <"
 
 const (
-	// prdEnv は、先行の apply を求める受付（ADR-0603 決定43）を持つ env。
+	// prdEnv は、先行の apply を求める受付（ADR-0026 決定43）を持つ env。
 	prdEnv = "prd"
 	// contractNone は、[prdEnv] の無い宣言で、promotion-order が照らすものが無いことを述べる値。
 	contractNone = "none"
@@ -262,7 +262,7 @@ func declaresPrd(tipDir string) (bool, error) {
 
 // contractReasons は、先頭の受付の道具（[contractTools]）を tipDir（先頭の宣言を置いた木）で起動し、契約の行を merge の木の workflow と
 // 照らします。prd は、その先頭の宣言が [prdEnv] のデプロイブランチを持つか。持たない先頭の promotion-order だけは、契約の行の代わりに
-// [contractNone] を求める（ADR-0603 決定50）。unchecked は、[toolResult] が unchecked の道具の名前。
+// [contractNone] を求める（ADR-0026 決定50）。unchecked は、[toolResult] が unchecked の道具の名前。
 func contractReasons(d deps, tipDir string, bins map[string]string, wf *workflows, shape lineshape.Shape, prd bool) (reasons, unchecked []string) {
 	for _, ct := range contractTools {
 		tool := ct.name

@@ -12,7 +12,7 @@ locals {
     : replace(e, "-", "X")
   ) }
 
-  # ops-ledger/ADR-0102。拒否はすべての主体に掛かり、許可の文より先に評価の結果を決める。
+  # ops-ledger/ADR-0003。拒否はすべての主体に掛かり、許可の文より先に評価の結果を決める。
   deny_statements = [
     {
       Sid       = "DenyInsecureTransport"
@@ -22,7 +22,7 @@ locals {
       Resource  = [local.bucket_arn, local.objects]
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
     },
-    # 記録は書き直さない。key が在れば 412 で失敗する条件付きの書き込みだけを受ける（repository-wide/ADR-0606 決定16）。
+    # 記録は書き直さない。key が在れば 412 で失敗する条件付きの書き込みだけを受ける（repository-wide/ADR-0029 決定16）。
     {
       Sid       = "DenyUnconditionalPut"
       Effect    = "Deny"
@@ -53,7 +53,7 @@ locals {
       Action    = ["s3:PutObjectRetention", "s3:PutObjectLegalHold", "s3:BypassGovernanceRetention"]
       Resource  = local.objects
     },
-    # header を省いた書き込みが既定の保持の値で条件キーを持つかは公式に記載が無いので、キーの有無でなく値で拒む（ops-ledger/ADR-0102 決定1）。
+    # header を省いた書き込みが既定の保持の値で条件キーを持つかは公式に記載が無いので、キーの有無でなく値で拒む（ops-ledger/ADR-0003 決定1）。
     # 否定の演算子は条件キーが無い要求で真になるので、Null で値が在ることを確かめてから比べる。
     {
       Sid       = "DenyOtherLockModeOnWrite"
@@ -136,7 +136,7 @@ locals {
     },
   ]
 
-  # 同じアカウントの書き手が IAM policy で許されていても範囲を強制するため、明示の Deny で限る（repository-wide/ADR-0606 決定12）。
+  # 同じアカウントの書き手が IAM policy で許されていても範囲を強制するため、明示の Deny で限る（repository-wide/ADR-0029 決定12）。
   writer_scope_statements = flatten([for e in sort(keys(var.writers)) : concat(
     [{
       Sid         = "DenyWriteOutsideEnv${local.sid_of[e]}"
@@ -158,13 +158,13 @@ locals {
 
   # 別のアカウントの主体の書き込みと読み取りは、Bucket Policy と主体の IAM policy の両方の許可を要る。plan の書き込みは、
   # 自分の session の manifest（aws:userid は `<role の ID>:<session の名前>`、session の名前は実行 ID）に限る
-  # （ops-ledger/ADR-0102 決定3）。
+  # （ops-ledger/ADR-0003 決定3）。
   writer_statements = flatten([for e in sort(keys(var.writers)) : concat(
     [for arns in [sort(var.writers[e].plan)] : { Sid = "AllowPlanWrite${local.sid_of[e]}", Effect = "Allow", Principal = { AWS = arns }, Action = "s3:PutObject", Resource = "${local.bucket_arn}/${e}/$${aws:userid}/manifest.json" } if length(arns) > 0],
     [for arns in [sort(var.writers[e].apply)] : { Sid = "AllowApplyWrite${local.sid_of[e]}", Effect = "Allow", Principal = { AWS = arns }, Action = "s3:PutObject", Resource = "${local.bucket_arn}/${e}/*" } if length(arns) > 0],
   )])
 
-  # apply の書き手は、書く前に自分の env の記録を版 ID で読む（ops-ledger/ADR-0102 決定3）。
+  # apply の書き手は、書く前に自分の env の記録を版 ID で読む（ops-ledger/ADR-0003 決定3）。
   readers_of = { for e in setunion(keys(var.readers), [for e, w in var.writers : e if length(w.apply) > 0]) : e => sort(setunion(lookup(var.readers, e, []), try(var.writers[e].apply, []))) }
 
   reader_statements = flatten([for e in sort(keys(local.readers_of)) : [

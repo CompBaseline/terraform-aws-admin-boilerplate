@@ -184,7 +184,7 @@ func checkPaths(root string) error {
 // scanJobs は 1 ファイルを job に割り、steps を持つ job ごとに bullfrog step の with: の範囲を返す。
 // reusable workflow の呼び出しは runner を持たないので対象外。それ以外で steps を読み取れない job は、
 // bullfrog の有無を判定できないので拒む。
-// step の中で見つけた件数を、ファイル全体で名指しされた件数と突き合わせる（ADR-0702 決定15）。
+// step の中で見つけた件数を、ファイル全体で名指しされた件数と突き合わせる（ADR-0031 決定15）。
 func scanJobs(name, data string) ([]target, error) {
 	split := workflow.SplitJobs(data)
 	if err := checkWorkflowShape(name, data, split); err != nil {
@@ -354,7 +354,7 @@ func mentionsBullfrog(lines []workflow.Line) int {
 // success() を外すので、bullfrog が2つとも落ちた job で、通信の制限の無いまま step が走る。括弧の外の `||` は
 // `&&` より弱く結ぶので、Guard を迂回する。
 // status の関数を名指す行（コメントを除く）は、step の行として別に数え、読めた if: の式の外に1つでもあれば落とす
-// （ADR-0702 決定15）。読めない書き方（`- if:`、引用符で囲んだキー、フロースタイル、run: の中）を検査の外へ逃がさない。
+// （ADR-0031 決定15）。読めない書き方（`- if:`、引用符で囲んだキー、フロースタイル、run: の中）を検査の外へ逃がさない。
 func checkGuards(steps []workflow.Step) error {
 	for _, st := range steps {
 		l, cond, covered, ok := stepIf(st)
@@ -541,7 +541,7 @@ func firstTrailing(ls []workflow.Line, last bool) (workflow.Line, bool) {
 	return workflow.Line{}, false
 }
 
-// renderWith は 1 ジョブ分の with: ブロックを返す。enable-sudo: false は全ジョブで書く（ADR-0702 決定21）。
+// renderWith は 1 ジョブ分の with: ブロックを返す。enable-sudo: false は全ジョブで書く（ADR-0031 決定21）。
 // dns-policy は既定値と同じでも書き、上流の既定が変わっても名前解決の制限が黙って外れないようにする。
 func renderWith(policy string, ips, hosts []string) []string {
 	out := []string{withIndent + "with:", keyIndent + "egress-policy: " + policy}

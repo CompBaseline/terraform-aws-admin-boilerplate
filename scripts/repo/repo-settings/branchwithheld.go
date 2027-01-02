@@ -13,7 +13,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// 立ち上げ中の env のデプロイブランチは、作成を確かめるまで、どの env の plan の environment にも入れない（ADR-0603 決定35）。
+// 立ち上げ中の env のデプロイブランチは、作成を確かめるまで、どの env の plan の environment にも入れない（ADR-0026 決定35）。
 
 // branchPresent は、branch が在るかを、ブランチの一覧を読み切って返します。デフォルトブランチの現れない一覧は、読み切れていないとして
 // [ghactions.ErrAPI]。

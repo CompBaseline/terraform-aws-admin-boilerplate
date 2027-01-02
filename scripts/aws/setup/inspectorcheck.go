@@ -22,7 +22,7 @@ import (
 const (
 	inspectorPolicyKey = "inspector-scans"
 	// inspectorStatusRead は、既定の読み取りの動詞に当たらないので、使う入口の namedReads に完全一致で名指す
-	// （repository-wide/ADR-0702 決定26）。
+	// （repository-wide/ADR-0031 決定26）。
 	inspectorStatusRead = "inspector2 batch-get-account-status"
 	// effectivePolicyNotFound は、対象に実効の policy が無いときの error code（Organizations API Reference の
 	// DescribeEffectivePolicy の Errors の名前）。CLI がそのまま出すという仮説で、外れていれば失敗として止まる。
@@ -134,7 +134,7 @@ func readInspectorDecl(o options) (inspectorDecl, error) {
 // sample:begin
 
 // readInspectorOff は、policies.tf の locals の inspector_on（このリポジトリの開発に使う組織の、月に1回の点検の間だけ
-// true にする切り替え。security-tooling/ADR-0401 の「このリポジトリの運用」）を readSampleSwitch で読み、false なら
+// true にする切り替え。security-tooling/ADR-0010 の「このリポジトリの運用」）を readSampleSwitch で読み、false なら
 // 止める形の宣言と読む。
 func readInspectorOff(body *hclsyntax.Body) (bool, error) {
 	on, err := readSampleSwitch(body, "inspector_on")

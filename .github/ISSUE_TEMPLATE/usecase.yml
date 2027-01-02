@@ -14,49 +14,49 @@ body:
     id: problem
     attributes:
       label: 解決する問題
-      description: システム上の役割として書きます（`docs/adr/0102-use-case-centric-scope.md` 決定1-2）。
+      description: システム上の役割として書きます（`docs/adr/0003-use-case-centric-scope.md` 決定1-2）。
     validations:
       required: true
   - type: textarea
     id: runtime-network
     attributes:
       label: 実行形態とネットワーク境界
-      description: 公開範囲と通信範囲の規則は `docs/adr/0301-least-privilege-policy.md` 決定1・13-17 が持ちます。
+      description: 公開範囲と通信範囲の規則は `docs/adr/0015-least-privilege-policy.md` 決定1・13-17 が持ちます。
     validations:
       required: true
   - type: textarea
     id: contract
     attributes:
       label: 公開契約（入力、出力。ログの所在と、基盤系アラームの通知先Topic ARNを含む）
-      description: 意味論的な入力と出力で書きます（`docs/adr/0201-public-interface-policy.md`、`docs/adr/0102-use-case-centric-scope.md` 決定8）。権限の語彙は `docs/adr/0301-least-privilege-policy.md` 決定7。通知先の Topic を受けない、ログを持たないユースケースは、その旨を書きます。
+      description: 意味論的な入力と出力で書きます（`docs/adr/0005-public-interface-policy.md`、`docs/adr/0003-use-case-centric-scope.md` 決定8）。権限の語彙は `docs/adr/0015-least-privilege-policy.md` 決定7。通知先の Topic を受けない、ログを持たないユースケースは、その旨を書きます。
     validations:
       required: true
   - type: textarea
     id: support
     attributes:
       label: supported / unsupported
-      description: 記録先は `usecases/<use-case>/README.md` です（`docs/adr/0102-use-case-centric-scope.md` 決定2・7）。
+      description: 記録先は `usecases/<use-case>/README.md` です（`docs/adr/0003-use-case-centric-scope.md` 決定2・7）。
     validations:
       required: true
   - type: textarea
     id: owner
     attributes:
       label: 所有者（usecase間で共有するリソースを含む）
-      description: "`docs/adr/0102-use-case-centric-scope.md` 決定16。"
+      description: "`docs/adr/0003-use-case-centric-scope.md` 決定16。"
     validations:
       required: true
   - type: textarea
     id: dependencies
     attributes:
       label: 依存するusecaseと判断Issue
-      description: Issue 番号で書きます。接続点は意味論的な入出力だけです（`docs/adr/0102-use-case-centric-scope.md` 決定8）。
+      description: Issue 番号で書きます。接続点は意味論的な入出力だけです（`docs/adr/0003-use-case-centric-scope.md` 決定8）。
     validations:
       required: true
   - type: textarea
     id: verification
     attributes:
       label: 検証方法
-      description: どのテスト層で何を確かめるか（`docs/adr/0401-testing-policy.md` 決定4）。
+      description: どのテスト層で何を確かめるか（`docs/adr/0017-testing-policy.md` 決定4）。
     validations:
       required: true
   - type: textarea
@@ -67,7 +67,7 @@ body:
       value: |
         - [ ] mock のユニット（`terraform test` と `mock_provider`）が通る
         - [ ] Contract Test と Policy Test が通る
-        - [ ] `docs/adr/0103-infrastructure-code-gate.md` のゲートと層の検査を通る
+        - [ ] `docs/adr/0004-infrastructure-code-gate.md` のゲートと層の検査を通る
         - [ ] 公開契約と関連する ADR・文書が更新されている
     validations:
       required: true

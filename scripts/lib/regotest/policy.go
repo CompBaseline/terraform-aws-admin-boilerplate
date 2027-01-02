@@ -63,7 +63,7 @@ func ReadPolicy(dir string) ([]File, error) {
 	return files, nil
 }
 
-// CheckRego は、Policy の木が ADR-0402 決定8・9 の形を持つかを見て、違反の文を返します。規則は deny contains の形
+// CheckRego は、Policy の木が ADR-0018 決定8・9 の形を持つかを見て、違反の文を返します。規則は deny contains の形
 // だけを認め（warn は失敗にならず、下の検査も届かない）、deny を持つ Policy は違反する入力と違反しない入力の両方の
 // テストを持ち、deny は違反の ID を持ち、各 ID はテストのどれかが名指します。
 func CheckRego(files []File) []string {
@@ -134,13 +134,13 @@ func (r *regoFindings) problems(testSrc string) []string {
 		problems = append(problems, "deny contains 以外の形で書かれた規則があります（warn は失敗にならず、下の検査も届かない）: "+strings.Join(slices.Compact(r.otherForm), " "))
 	}
 	if len(r.noTest) > 0 {
-		problems = append(problems, "違反する入力と違反しない入力の両方のテストを持たない Policy（ADR-0402 決定8・9）: "+strings.Join(r.noTest, " "))
+		problems = append(problems, "違反する入力と違反しない入力の両方のテストを持たない Policy（ADR-0018 決定8・9）: "+strings.Join(r.noTest, " "))
 	}
 	if len(r.noID) > 0 {
 		problems = append(problems, "違反の ID（[PLAN-<区分>-<番号>]）を持たない deny 規則があります（ID ごとのテストの要求が届かない）: "+strings.Join(r.noID, " "))
 	}
 	if len(untested) > 0 {
-		problems = append(problems, "テストが一度も名指ししない違反の ID（ADR-0402 決定8・9）: "+strings.Join(untested, " "))
+		problems = append(problems, "テストが一度も名指ししない違反の ID（ADR-0018 決定8・9）: "+strings.Join(untested, " "))
 	}
 
 	return problems

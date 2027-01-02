@@ -390,7 +390,7 @@ gitignore された `tmp/`（worktree の中の実ディレクトリ）の下に
 | Per-step deliverables | 途中まで進んだ実行を再開し、引き継げるようにする |
 | Chosen options **と、退けたものとその理由** | 退けた選択肢が後で採られたときにトリップワイヤ 2 が発火する |
 | Gate table | 実行時の確認が要るかを計画の時点で固め、黙って落とせないようにする |
-| 公式の確認（AWS resource を作るか変える計画に限る） | 照らした情報源（[ADR-0206](../../../docs/adr/0206-official-implementations-as-reference.md) 決定3）、Security Hub のコントロールに照らした所見、採ったものと採らなかったものとその理由（同 決定5・7・8）。従わないコントロールは [ADR-0207](../../../docs/adr/0207-default-value-policy.md) 決定11 の停止点として計画の承認で示す。`AGENTS.md` はこの確認をゲートを持たない規則として挙げており、計画に欄が無ければ確認は黙って落ちる |
+| 公式の確認（AWS resource を作るか変える計画に限る） | 照らした情報源（[ADR-0010](../../../docs/adr/0010-official-implementations-as-reference.md) 決定3）、Security Hub のコントロールに照らした所見、採ったものと採らなかったものとその理由（同 決定5・7・8）。従わないコントロールは [ADR-0011](../../../docs/adr/0011-default-value-policy.md) 決定11 の停止点として計画の承認で示す。`AGENTS.md` はこの確認をゲートを持たない規則として挙げており、計画に欄が無ければ確認は黙って落ちる |
 
 ### 3c —— 計画のレビュー
 
@@ -474,7 +474,7 @@ Codex なしで走らせ直し、run record に書く。手順 3 の残りの段
 承認が届いたら、打刻する。
 
 ```bash
-make -s closed-loop-mark NAME=planApprovedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=planApprovedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 ## 手順 4 —— 5つのトリップワイヤを見ながら実装する
@@ -482,7 +482,7 @@ make -s closed-loop-mark NAME=planApprovedAt >/dev/null 2>&1 || true   # 窓に�
 計画が承認され、実装が始まる —— 決めることと作ることの境目であり、それを知っているのはこのスキルだけである。
 
 ```bash
-make -s closed-loop-mark NAME=implStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=implStartedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 承認済みの計画に従う。これらの契機は意図して機械的である —— 判断が重大だったとあなたが*気づく*ことに頼るのは、
@@ -618,7 +618,7 @@ gh api "repos/<owner>/<repo>/rules/branches/$(make -s base-branch | sed 's|/|%2F
 **緑であることと、見たことは別である。** 検査が「所見なし」と言ったとき、走査件数か終了コードを
 確かめる（`repo-ops` §4）。件数を報告しない検査は、それ自体が所見である。
 
-**merge の可否は、実環境への適用の可否と同義である**（ADR-0601 決定10）。検証が失敗している
+**merge の可否は、実環境への適用の可否と同義である**（ADR-0024 決定10）。検証が失敗している
 Pull Request を merge しない。
 
 未配線の道具を「CI が走らせた」と報告しない。何が未配線かは、報告するときに `AGENTS.md`
@@ -643,7 +643,7 @@ CI が落ち着いたら、宛先の先端の木で `make ci-verdict PR=<n>` を
 `gh pr merge <n> --merge --match-head-commit <SHA>` で merge する。merge が成功した後に:
 
 ```bash
-make -s closed-loop-mark NAME=mergedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0703 決定7）。失敗しても止めない
+make -s closed-loop-mark NAME=mergedAt >/dev/null 2>&1 || true   # 窓に段を打刻する（ADR-0032 決定7）。失敗しても止めない
 ```
 
 ## 手順 9 —— 締める

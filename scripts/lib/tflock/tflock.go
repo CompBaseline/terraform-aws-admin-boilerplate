@@ -2,7 +2,7 @@
 // providers/providers.toml は各 provider の版を1つに固定する宣言で、人が書きます。providers/.terraform.lock.hcl は
 // そこから `terraform providers lock` が書く生成物です。
 //
-// どちらも決まった形だけを読み、知らない行・key・block はエラーにします（ADR-0702 決定14）。読み飛ばすと、その
+// どちらも決まった形だけを読み、知らない行・key・block はエラーにします（ADR-0031 決定14）。読み飛ばすと、その
 // provider は検査されないまま init が使います。
 package tflock
 
@@ -48,7 +48,7 @@ var (
 	sourceRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$`)
 	// versionRe は完全一致の版。範囲や `~>` を書くと、生成した日の最新を採ることになる。
 	versionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
-	// providerLineRe は、block の数を hclsyntax とは別の経路で数える（ADR-0702 決定15）。
+	// providerLineRe は、block の数を hclsyntax とは別の経路で数える（ADR-0031 決定15）。
 	providerLineRe = regexp.MustCompile(`(?m)^provider\s+"`)
 )
 
@@ -73,7 +73,7 @@ type Provider struct {
 }
 
 // ParseDecl は providers.toml を、書かれた順で返します。節は名前1つと source・version の2つの key だけを持ちます。
-// 空の宣言もエラーです（ADR-0702 決定13）。
+// 空の宣言もエラーです（ADR-0031 決定13）。
 func ParseDecl(content []byte) ([]Decl, error) {
 	p := declParser{seen: map[string]bool{}}
 	for i, raw := range strings.Split(string(content), "\n") {
@@ -396,7 +396,7 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 // IsRoot は、リポジトリ直下からの `/` 区切りの相対パスの形が root か（env/<x>、env/<x>/identity、usecases/<x>/reference）を
-// 返します（ADR-0604 決定5、ADR-0102 決定12）。root の lock だけを追跡し、root でない module の lock は init が置く写しです。
+// 返します（ADR-0027 決定5、ADR-0003 決定12）。root の lock だけを追跡し、root でない module の lock は init が置く写しです。
 func IsRoot(rel string) bool {
 	seg := strings.Split(rel, "/")
 	switch {

@@ -10,7 +10,7 @@ LLM を使わず、API key を求めない。利用者には日本語で報告�
 動的な式、`for_each` の展開、外から渡る値は抽出器が拾えないことがある。辺が無いことから
 依存の不在・未使用・安全性を断定しない。安全性や未使用については `terraform validate`、
 TFLint、Policy Test などの検査が実際に示した範囲で答える。外部 Terraform module への依存は
-[ADR-0205](../../../docs/adr/0205-module-dependency-policy.md) が禁じており、グラフでは遵守を確認できない。
+[ADR-0009](../../../docs/adr/0009-module-dependency-policy.md) が禁じており、グラフでは遵守を確認できない。
 リポジトリ全般の事実を問われたら `$repo-truth` を案内する。
 
 ## 1. 共有グラフを取得するか、グラフを作る

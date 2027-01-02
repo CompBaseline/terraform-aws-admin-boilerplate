@@ -1,4 +1,4 @@
-## resource の作成の順序の検査（ADR-0501 決定5 がソースの構造の規約として Conftest に割り当てるもの）
+## resource の作成の順序の検査（ADR-0019 決定5 がソースの構造の規約として Conftest に割り当てるもの）
 ##
 ## 判定は conftest/hcl/resource_order/ の Rego が持つ（規則は conftest/hcl/resource_order/README.md）。
 ## ここが持つのは、道具を起動する順だけである。前の段が落ちれば、make はそこで止まり Conftest を起動しない。

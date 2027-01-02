@@ -25,7 +25,7 @@ var (
 )
 
 // runLock は、uv で .in から lockfile を一時ディレクトリへ作り、lock-check と同じ照合を通してから -out を置き換えます。
-// 推移的な依存には供給網の窓を掛け、.in の直接の依存は窓から外す（直接の依存の窓は mise.toml に対して掛かる。ADR-0503 決定18）。
+// 推移的な依存には供給網の窓を掛け、.in の直接の依存は窓から外す（直接の依存の窓は mise.toml に対して掛かる。ADR-0021 決定18）。
 // uv か照合が落ちれば -out を書き換えない。
 func runLock(ctx context.Context, args []string, d deps) error {
 	fs := flag.NewFlagSet("lock", flag.ContinueOnError)

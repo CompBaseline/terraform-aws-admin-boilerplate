@@ -1,6 +1,6 @@
-# このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読（security-tooling/ADR-0404 の
+# このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読（security-tooling/ADR-0013 の
 # 「このリポジトリの運用（公式推奨からの逸脱）」）。購読を置くのは月に1回の点検の間だけで、置く変更と外す変更は、この値を
-# 変える Pull Request である。入力にしない（repository-wide/ADR-0204）。
+# 変える Pull Request である。入力にしない（repository-wide/ADR-0008）。
 locals {
   securityhub_standards_on = false
 }

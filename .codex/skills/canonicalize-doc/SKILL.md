@@ -1,13 +1,13 @@
 ---
 name: canonicalize-doc
 description: >-
-  Create or align English-canonical Markdown and Japanese translation pairs under ADR-0701. Use when adding or editing a document, migrating a Japanese-only document, or fixing drift on either side of a pair (「訳を作って」「対を合わせて」「英語の正本にして」). Excludes exempt documents, changes to ADR decisions, and decisions about document content. Use sync-readme for README listings.
+  Create or align English-canonical Markdown and Japanese translation pairs under ADR-0030. Use when adding or editing a document, migrating a Japanese-only document, or fixing drift on either side of a pair (「訳を作って」「対を合わせて」「英語の正本にして」). Excludes exempt documents, changes to ADR decisions, and decisions about document content. Use sync-readme for README listings.
 ---
 
 # Canonicalize Doc
 
 Create or align pairs of an English canonical and a Japanese translation. At startup, read
-[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) decisions 6-9.
+[ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) decisions 6-9.
 This skill owns the procedure for aligning pairs, and the reading for meaning that the mechanical checks do not cover.
 
 ## Shape of a pair
@@ -36,9 +36,9 @@ For the scope of `make doc-pair-lint`, see the doc-pair-lint row in [scripts/REA
 
 ## Do NOT
 
-- Do not decide the content of a document. For what is written where, see the ownership table of ADR-0701 decision 2. `$sync-readme` handles README listings.
+- Do not decide the content of a document. For what is written where, see the ownership table of ADR-0030 decision 2. `$sync-readme` handles README listings.
 - Do not change the numbers, count or meaning of ADR decisions. Changing a decision requires the human judgment of ADR-0001 decision 2.
-- Do not fix the contents of generated regions. Align the generator's output across the pair (ADR-0701 decision 4).
+- Do not fix the contents of generated regions. Align the generator's output across the pair (ADR-0030 decision 4).
 
 ## First Step: Confirm Input
 
@@ -88,7 +88,7 @@ For skills (`SKILL.md`) and Markdown role definitions, put the move and the Engl
 - `migrate`. Write the English canonical from the moved Japanese. Put the `name` and the English `description` of a skill or role in the canonical.
 - `sync`. Carry the canonical's diff into the translation, and keep the other parts of the existing translation. If there is no translation, create it from the whole canonical.
 - `sync-from-translation`. Copy what the translation's diff contains into the English canonical first, then align the translation to the canonical.
-- In addition to the shape of a pair, keep list nesting and table columns. Keep identifiers, file paths, commands, code, and the terms of ADR-0701 decision 8.
+- In addition to the shape of a pair, keep list nesting and table columns. Keep identifiers, file paths, commands, code, and the terms of ADR-0030 decision 8.
 - Put ADR decision numbers and references (ADR-NNNN, `<scope>/ADR-NNNN`) at the same places with the same numbers on both sides.
 - Write English in concise declarative sentences. Put one claim in each sentence. Add no meaning, drop none, and do not soften it. Write "〜しない" as "do not",
   and "〜する" as an imperative or a present-tense assertion. Do not soften to "should" or "may want to". Keep bold emphasis where the original has it.
@@ -101,7 +101,7 @@ For skills (`SKILL.md`) and Markdown role definitions, put the move and the Engl
   ```
 
 - Make headings short noun phrases or imperatives. When the same heading appears in several documents, use the same English. Refer to `AGENTS.md` sections by the heading names of its English canonical.
-- Document links in the translation point to the same targets as the canonical (ADR-0701 decision 7). Do not point only the translation at Y.ja.md.
+- Document links in the translation point to the same targets as the canonical (ADR-0030 decision 7). Do not point only the translation at Y.ja.md.
 - For the `=` lines in a removal replace region (the lines that come back after removal), keep the marker kind, namespace and order, and translate only the text after `=`.
   The text is English in the canonical and Japanese in the translation. Copying Japanese text into the canonical leaves a Japanese sentence in the English document after removal.
   Do not write a marker's shape (such as `# <namespace>:<word>`) in the text.

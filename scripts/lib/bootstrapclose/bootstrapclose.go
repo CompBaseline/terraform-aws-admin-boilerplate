@@ -1,4 +1,4 @@
-// Package bootstrapclose は、メンバーアカウントの立ち上げを閉じる順序の判定です（repository-wide/ADR-0604 決定6）。
+// Package bootstrapclose は、メンバーアカウントの立ち上げを閉じる順序の判定です（repository-wide/ADR-0027 決定6）。
 //
 // 管理アカウントの identity root が、メンバーアカウントの bootstrap の構成物の module を `removed` block で手放すとき、
 // そのメンバーの identity root の plan が変更なしで、取り込んだ構成物を持っていなければならない。管理アカウントの

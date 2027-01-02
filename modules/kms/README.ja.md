@@ -2,7 +2,7 @@
 
 # kms
 
-customer managed key と、その Key Policy・alias を持つ一般 module（ADR-0102 決定12・15）。呼び出し1回が、鍵1本・Key Policy 1文書・alias 1つを作る。鍵の単位（usecase ごとか、共有か）はこの module では決めず、呼び出す usecase が決める。
+customer managed key と、その Key Policy・alias を持つ一般 module（ADR-0003 決定12・15）。呼び出し1回が、鍵1本・Key Policy 1文書・alias 1つを作る。鍵の単位（usecase ごとか、共有か）はこの module では決めず、呼び出す usecase が決める。
 
 ## 持つもの
 
@@ -18,7 +18,7 @@ customer managed key と、その Key Policy・alias を持つ一般 module（AD
 | `users.roles` | 鍵を使う IAM role の ARN と、経由するサービス（`via`）と、利用の範囲（`access`）の組。同じアカウントと partition の role だけを受ける（ARN が plan で決まれば plan で、決まらなければ apply で落ちる）。同じ role と `via` と `access` の組を2回は受けない。同じ role に `read` と `read-write` を併せて渡せる（読むだけの object と書く object を分ける） |
 | `users.roles[*].access` | `via = "s3"` では、`read-write` は `objects` と `object_prefixes` に名指した S3 の object の復号と鍵の生成、`write` は `objects` と `object_prefixes` に名指した S3 の object のデータ鍵の生成だけ（復号を許さず、multipart の書き込みには使えない）、`read` は `objects` と `object_prefixes` に名指した S3 の object の復号だけ。`via = "s3-replication"`（S3 の複製の role）では、`read` は `objects` と `object_prefixes` の下の複製元の object の復号だけ、`read-write` は複製先の object の暗号化と鍵の生成だけ。`via = "sns"` と `via = "logs"` は `read-write` だけを受ける |
 | `users.roles[*].objects` | `via = "s3"` の role が暗号操作できる S3 の object の ARN（`arn:<partition>:s3:::<bucket>/<key>`）。`*`・`?` と、IAM の policy 変数の文字（`$`・`{`・`}`）を受けない。`via = "s3"` と `via = "s3-replication"` では `object_prefixes` と合わせて1件以上を要り、ほかの `via` では空にする。鍵と同じ partition の、鍵のアカウントと region の account regional namespace の Bucket（名前が `-<アカウント>-<region>-an` で終わる）の object だけを受ける（ARN が plan で決まれば plan で、決まらなければ apply で落ちる）。S3 の ARN はアカウントを持たないので、所有は Bucket の名前で読む（「保証しないもの」の `PLAN-KMS-12` の項と同じ前提）。`conftest/plan` を掛ける root の plan では、`PLAN-KMS-12` も同じ判定（region は文の `kms:ViaService` の S3 の region）で落とす |
-| `users.roles[*].object_prefixes` | `via = "s3"` の role と、`via = "s3-replication"` の role が暗号操作できる object の接頭辞（`arn:<partition>:s3:::<bucket>/<prefix>`）。`<prefix>` は空か `/` で終わる区切りの列で、`/` で始めず、空の区切り（`//`）を作らず、`*`・`?`・`$`・`{`・`}` を受けない。`access = "read"` では `<prefix>` を空にできない（Bucket の全体を受けない。`PLAN-KMS-12` と同じ）。module が末尾に `*` を付けて pattern にする。書く key が実行ごとに決まる Bucket に使う（[ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 決定11）。Bucket の所有の判定は `objects` と同じ。ほかの `via` では空にする |
+| `users.roles[*].object_prefixes` | `via = "s3"` の role と、`via = "s3-replication"` の role が暗号操作できる object の接頭辞（`arn:<partition>:s3:::<bucket>/<prefix>`）。`<prefix>` は空か `/` で終わる区切りの列で、`/` で始めず、空の区切り（`//`）を作らず、`*`・`?`・`$`・`{`・`}` を受けない。`access = "read"` では `<prefix>` を空にできない（Bucket の全体を受けない。`PLAN-KMS-12` と同じ）。module が末尾に `*` を付けて pattern にする。書く key が実行ごとに決まる Bucket に使う（[ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 決定11）。Bucket の所有の判定は `objects` と同じ。ほかの `via` では空にする |
 | `users.roles[*].log_groups` | `via = "logs"` のとき1件以上の CloudWatch Logs の Log Group の名前（ARN ではない。`users.services.logs` と同じ文字）。module が鍵と同じアカウントと region の ARN を組む。ほかの `via` では空にする |
 | `users.roles[*].topics` | `via = "sns"` のとき1件以上の SNS の Topic の名前（ARN ではない。英数字・`_`・`-` の 1-256 文字で、FIFO の Topic を受けない）。module が鍵と同じアカウントと region の ARN を組む。`via = "s3"` では空にする |
 | `users.services.logs` | 鍵で暗号化する CloudWatch Logs の Log Group の名前。module が鍵と同じアカウントと region の ARN を組む |
@@ -28,8 +28,8 @@ customer managed key と、その Key Policy・alias を持つ一般 module（AD
 | `users.services.guardduty` | 鍵で暗号化して finding を S3 へ export する GuardDuty の detector の ARN（`arn:<partition>:guardduty:<region>:<account>:detector/<ID>`。ID は英数字の 1-300 文字）。`*`・`?` を受けない。鍵と同じ partition だけを受け、鍵の外のアカウントと鍵の外の region の detector も受ける。同じ detector を2回は受けない。文の principal は `guardduty.amazonaws.com` で、opt-in のリージョンの GuardDuty が使う Regional の principal を組まないので、その detector は渡さない |
 | `users.services.sqs` | 鍵で暗号化する SQS の標準の queue の名前（`queue`）と、その queue へ書く同じアカウントの AWS のサービス（`senders`。`events` の1つ）。`rules` は、その queue を dead-letter queue に持つ default の event bus の rule の名前で、既定は空。渡すと、rule と queue の ARN を要求元に名指す文（`SqsSenderEventsBySource`）を足す。同じ queue を2回は受けない。FIFO の queue は受けない |
 | `users.permission_sets` | 鍵のアカウントの IAM Identity Center の permission set の role に、S3 の object の復号（`object_prefixes`）と、SQS を経た復号（`sqs = true`）だけを許す入力。`object_prefixes` を1件以上渡すか、`sqs` を `true` にする（両方でもよい）。`name` は permission set の名前（英数字と `+=,.@_-` の 1-32 文字）、`identity_center_region` は IAM Identity Center の region、`object_prefixes` は接頭辞（既定は空。形と Bucket の所有の判定は `users.roles[*].object_prefixes` と同じ）、`sqs` は既定が `false`。module は role の ARN を列挙せず、名前の pattern（`arn:<partition>:iam::<account>:role/aws-reserved/sso.amazonaws.com/<identity_center_region>/AWSReservedSSO_<name>_*`。`identity_center_region` が `us-east-1` のとき `<identity_center_region>/` を置かない）を組む。role の名前の接尾辞は割当の作り直しで変わる（IAM Identity Center User Guide「Referencing permission sets in resource policies」）。同じ名前を2回は受けない |
-| `users.cross_account_s3_readers` | この鍵と別のアカウント（同じ partition）の IAM role（`arn`。ARN の完全一致）と、その role が S3 を経て復号できる object の接頭辞（`object_prefixes`。1件以上。`arn:<partition>:s3:::<bucket>/<prefix>/` で、`<prefix>` は空でない `/` で終わる区切りの列。Bucket の所有の判定は `users.roles` の `objects` と同じ）。鍵を読むだけの別のアカウントの role に使う。KMS は別のアカウントの主体に、Key Policy と主体のアカウントの IAM policy の両方の許可を求めるので、その role の IAM policy にも同じ許可を置く（[ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 決定12 の但し書き）。同じアカウントの role は `users.roles` で渡し、ここでは受けない |
-| `users.cross_account_s3_writers` | この鍵と別のアカウント（同じ partition）の IAM role（`arn`。ARN の完全一致）と、その role が S3 を経て書ける object の接頭辞（`object_prefixes`。1件以上。`arn:<partition>:s3:::<bucket>/<prefix>/` で、`<prefix>` は空でない `/` で終わる区切りの列。Bucket の所有の判定は `users.roles` の `objects` と同じ）。鍵で書くだけで読まない別のアカウントの role に使い、復号を許さない。KMS は別のアカウントの主体に、Key Policy と主体のアカウントの IAM policy の両方の許可を求めるので、その role の IAM policy にも同じ許可を置く（[ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 決定12 の但し書き）。同じアカウントの role は `users.roles` で渡し、ここでは受けない |
+| `users.cross_account_s3_readers` | この鍵と別のアカウント（同じ partition）の IAM role（`arn`。ARN の完全一致）と、その role が S3 を経て復号できる object の接頭辞（`object_prefixes`。1件以上。`arn:<partition>:s3:::<bucket>/<prefix>/` で、`<prefix>` は空でない `/` で終わる区切りの列。Bucket の所有の判定は `users.roles` の `objects` と同じ）。鍵を読むだけの別のアカウントの role に使う。KMS は別のアカウントの主体に、Key Policy と主体のアカウントの IAM policy の両方の許可を求めるので、その role の IAM policy にも同じ許可を置く（[ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 決定12 の但し書き）。同じアカウントの role は `users.roles` で渡し、ここでは受けない |
+| `users.cross_account_s3_writers` | この鍵と別のアカウント（同じ partition）の IAM role（`arn`。ARN の完全一致）と、その role が S3 を経て書ける object の接頭辞（`object_prefixes`。1件以上。`arn:<partition>:s3:::<bucket>/<prefix>/` で、`<prefix>` は空でない `/` で終わる区切りの列。Bucket の所有の判定は `users.roles` の `objects` と同じ）。鍵で書くだけで読まない別のアカウントの role に使い、復号を許さない。KMS は別のアカウントの主体に、Key Policy と主体のアカウントの IAM policy の両方の許可を求めるので、その role の IAM policy にも同じ許可を置く（[ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 決定12 の但し書き）。同じアカウントの role は `users.roles` で渡し、ここでは受けない |
 | `describe_key_accounts` | 鍵の外のアカウントの12桁の ID。既定は空。各アカウントの root に、alias（`alias/<name>`）を指した `kms:DescribeKey` だけを許す。相手のアカウントが alias の ARN から鍵の ARN を引くための入力で、暗号操作を許さない。鍵のアカウント自身は受けない（plan で落ちる） |
 | `create_after` | 鍵の作成をその後に置く識別子で、既定は `null`。省略すれば依存を足さず、渡すと、渡した式が参照する対象の後に鍵を作る。鍵の resource だけが `depends_on` で参照し、値は読まず AWS にも渡さない。alias と Key Policy の計画は変わらない（module 単位の `depends_on` と違い、module の data source の読み取りを遅らせない）。順序が `depends_on` に在ることは `conftest/hcl/resource_order` が見る |
 
@@ -42,7 +42,7 @@ customer managed key と、その Key Policy・alias を持つ一般 module（AD
 | `alias_name` | 人の手順が鍵を名指す名前（`state-backend` の `state_key_alias_name`）。入力だけから決まるので、鍵より前に参照できる |
 | `key_policy` | 呼び出す usecase のテスト。Key Policy の文書（JSON の文字列）を返し、渡した `users` から組まれた文を確かめるのに使う。権限の配線には使わない |
 
-消費者は alias ではなく `key_arn` で鍵を指す（`security-tooling` の GuardDuty の finding の通知の dead-letter queue だけは、alias の名前で指す。理由は security-tooling/ADR-0103 決定4）。alias を管理できる主体は、alias の付け替えで暗号化先をすり替えられる（KMS「Default key policy」の Warning）。alias の名前は人の識別と、人の手順と init の運用機構（`scripts/aws/tf-local` の `state-key`）が鍵の ARN を引くことに使う。名前を変える変更は、それを引く消費者の手順の変更を伴う。
+消費者は alias ではなく `key_arn` で鍵を指す（`security-tooling` の GuardDuty の finding の通知の dead-letter queue だけは、alias の名前で指す。理由は security-tooling/ADR-0004 決定4）。alias を管理できる主体は、alias の付け替えで暗号化先をすり替えられる（KMS「Default key policy」の Warning）。alias の名前は人の識別と、人の手順と init の運用機構（`scripts/aws/tf-local` の `state-key`）が鍵の ARN を引くことに使う。名前を変える変更は、それを引く消費者の手順の変更を伴う。
 
 ### Key Policy の文書
 
@@ -61,7 +61,7 @@ customer managed key と、その Key Policy・alias を持つ一般 module（AD
 | `PermissionSetsViaSqsRead<n>` | `"*"`。`sqs = true` の `users.permission_sets` の1件に1文で、`<n>` はその中の名前の昇順の 0 からの番号 | `kms:Decrypt` | `StringEquals` の `kms:CallerAccount`（鍵のアカウント）と `kms:ViaService = sqs.<region>.amazonaws.com`、`ArnLike aws:PrincipalArn` にその permission set の role の名前の pattern。queue では限らない |
 | `RolesViaS3ReplicationRead<n>` | `users.roles` のうち `via = "s3-replication"`・`access = "read"` の role。1 role に1文で、`<n>` は ARN の昇順の 0 からの番号 | `kms:Decrypt` | `kms:ViaService = s3.<region>.amazonaws.com` と、`StringLike kms:EncryptionContext:aws:s3:arn` にその role の `objects` と、`object_prefixes` の末尾に `*` を付けた pattern（昇順）。複製の role は複製元の object を読むときに復号だけを要る（Amazon S3 User Guide「Troubleshooting replication」） |
 | `RolesViaS3ReplicationWrite<n>` | `users.roles` のうち `via = "s3-replication"`・`access = "read-write"` の role。1 role に1文で、`<n>` は ARN の昇順の 0 からの番号 | `kms:Encrypt`・`kms:GenerateDataKey` | `RolesViaS3ReplicationRead<n>` と同じ形で、複製先の object。Action の組は Amazon S3 User Guide「Troubleshooting replication」の複製先の鍵の権限に依る。同じ User Guide の「Replicating encrypted objects」は `kms:GenerateDataKey` を挙げない |
-| `RolesViaEcrGrant` | `users.roles` のうち `via = "ecr"`（`access = "grant"`）の role | `kms:CreateGrant` | `kms:ViaService = ecr.<region>.amazonaws.com` と `Bool kms:GrantIsForAWSResource = true`（[ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 案D） |
+| `RolesViaEcrGrant` | `users.roles` のうち `via = "ecr"`（`access = "grant"`）の role | `kms:CreateGrant` | `kms:ViaService = ecr.<region>.amazonaws.com` と `Bool kms:GrantIsForAWSResource = true`（[ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 案D） |
 | `RolesViaEcr` | 同上 | `kms:DescribeKey` | `kms:ViaService = ecr.<region>.amazonaws.com`（`kms:GrantIsForAWSResource` はこの Action に効かない） |
 | `LogsService` | `logs.<region>.amazonaws.com` | `kms:Decrypt`・`kms:Describe*`・`kms:Encrypt`・`kms:GenerateDataKey*`・`kms:ReEncrypt*` | `ArnEquals kms:EncryptionContext:aws:logs:arn` に `users.services.logs` の Log Group の ARN（`:*` を付けない） |
 | `RolesViaLogs<n>` | `users.roles` のうち `via = "logs"` の role。1 role に1文で、`<n>` は ARN の昇順の 0 からの番号 | `kms:Decrypt`・`kms:DescribeKey`・`kms:Encrypt`・`kms:GenerateDataKey`・`kms:GenerateDataKeyPair`・`kms:GenerateDataKeyPairWithoutPlaintext`・`kms:GenerateDataKeyWithoutPlaintext`・`kms:ReEncryptFrom`・`kms:ReEncryptTo` | `kms:ViaService = logs.<region>.amazonaws.com` と、`ArnEquals kms:EncryptionContext:aws:logs:arn` にその role の `log_groups` の Log Group の ARN |
@@ -82,7 +82,7 @@ customer managed key と、その Key Policy・alias を持つ一般 module（AD
 
 | `via` | Action | 根拠 |
 | --- | --- | --- |
-| `s3` | `kms:GenerateDataKey`（書き込み）・`kms:Decrypt`（読み出し。multipart の書き込みも要る） | Amazon S3 User Guide「Using server-side encryption with AWS KMS keys」。Terraform の S3 backend の文書は `kms:Encrypt` も挙げるが、S3 の文書を採る（ADR-0207 決定3） |
+| `s3` | `kms:GenerateDataKey`（書き込み）・`kms:Decrypt`（読み出し。multipart の書き込みも要る） | Amazon S3 User Guide「Using server-side encryption with AWS KMS keys」。Terraform の S3 backend の文書は `kms:Encrypt` も挙げるが、S3 の文書を採る（ADR-0011 決定3） |
 | `sns` | `kms:GenerateDataKey*`・`kms:Decrypt`（暗号化した Topic への publish） | Amazon SNS Developer Guide「Managing Amazon SNS encryption keys and costs」。部分 wildcard の `kms:GenerateDataKey*` は文書の値のまま使う |
 | `logs` | CloudWatch Logs User Guide の例の `kms:Encrypt`・`kms:ReEncrypt*`・`kms:Decrypt`・`kms:GenerateDataKey*`・`kms:Describe*` を、鍵の Resource を持つ9つに列挙したもの（暗号化した Log Group への書き込みと読み出し） | CloudWatch Logs User Guide「Encrypt log data in CloudWatch Logs using AWS KMS」の Step 3（customer managed key で暗号化した Log Group へ `PutLogEvents` する主体にも鍵の権限を求める） |
 | `ecr` | `kms:CreateGrant`・`kms:DescribeKey`（repository の作成）。`access` は `grant` だけを受ける。push と pull の暗号操作は ECR が作る grant が持つ。repository の削除で ECR が送る grant の廃止（`kms:RetireGrant`）は Key Policy では効かず、消す主体の IAM の側に要るので、ここに置かない | Amazon ECR User Guide「Encryption at rest」、AWS KMS Developer Guide「Retiring and revoking grants」 |
@@ -99,14 +99,14 @@ Key Policy の文書が 32,768 UTF-8 バイト（KMS の `PutKeyPolicy`）を超
 
 | 足すもの | 足す消費者 |
 | --- | --- |
-| 他のアカウントへの許可と `aws_kms_grant` | data-refresh（[Tomy-ch/terraform-aws-service-boilerplate#72](https://github.com/Tomy-ch/terraform-aws-service-boilerplate/issues/72)）。方式（Key Policy か grant か）は未決 |
-| us-east-1 など別の region の鍵 | その region の鍵を要る消費者が `internal/` に持つ。この module は呼ばれた provider の region に1本作り、`region` の入力を持たない（[ADR-0208](../../docs/adr/0208-us-east-1-resources-by-region-argument.md) 決定2）。Route 53 のクエリログと DNSSEC の鍵は `dns-zone` が、us-east-1 の通知の Topic の鍵は `ops-notification` が持つ |
+| 他のアカウントへの許可と `aws_kms_grant` | data-refresh（[CompBaseline/terraform-aws-service-boilerplate#72](https://github.com/CompBaseline/terraform-aws-service-boilerplate/issues/72)）。方式（Key Policy か grant か）は未決 |
+| us-east-1 など別の region の鍵 | その region の鍵を要る消費者が `internal/` に持つ。この module は呼ばれた provider の region に1本作り、`region` の入力を持たない（[ADR-0012](../../docs/adr/0012-us-east-1-resources-by-region-argument.md) 決定2）。Route 53 のクエリログと DNSSEC の鍵は `dns-zone` が、us-east-1 の通知の Topic の鍵は `ops-notification` が持つ |
 
 ## 保証しないもの
 
 - 暗号操作は、Key Policy で名指した role とサービスだけに許す。IAM で `AdministratorAccess` を持つ人の主体も、そのままでは復号できない。名指されない主体が鍵で暗号化された object を読むには、委任された `kms:PutKeyPolicy` で文を足す必要があり、その変更は次の apply で戻る。bootstrap の途中の一時 IAM user もこれに当たる（段5 の後の扱いは `docs/setup/bootstrap.md` 段5 と `usecases/state-backend/README.md` の unsupported が持つ）
-- Key Policy の Deny は持たない。鍵の管理（`kms:PutKeyPolicy` を含む）はアカウントへ委任しているので、どの主体が Key Policy を書き換えられるかは IAM が決める。書き込みを拒む Deny は、置くなら消費者の IAM の側に置く（ADR-0604 決定10）。deployment-identity は apply の role に、上の委任の Action のすべてを鍵の ARN に対する Deny で与える
-- 入力から導いた値（鍵の属性、alias の名前、Key Policy の文書、validation と precondition）は `tests/` が mock の plan と apply で見る。Unit Test に属する（ADR-0501 決定9）。`aws_kms_key` の inline の `policy` を書かないことは、`conftest/plan` が見る。`state-backend` の reference の root の plan では `plan.input`（`PLAN-INPUT-09`）が、CI の plan と apply では `plan.stateful_protection`（`PLAN-STATE-08`）が見る（ADR-0402 決定17・18、ADR-0604 決定13）
+- Key Policy の Deny は持たない。鍵の管理（`kms:PutKeyPolicy` を含む）はアカウントへ委任しているので、どの主体が Key Policy を書き換えられるかは IAM が決める。書き込みを拒む Deny は、置くなら消費者の IAM の側に置く（ADR-0027 決定10）。deployment-identity は apply の role に、上の委任の Action のすべてを鍵の ARN に対する Deny で与える
+- 入力から導いた値（鍵の属性、alias の名前、Key Policy の文書、validation と precondition）は `tests/` が mock の plan と apply で見る。Unit Test に属する（ADR-0019 決定9）。`aws_kms_key` の inline の `policy` を書かないことは、`conftest/plan` が見る。`state-backend` の reference の root の plan では `plan.input`（`PLAN-INPUT-09`）が、CI の plan と apply では `plan.stateful_protection`（`PLAN-STATE-08`）が見る（ADR-0018 決定17・18、ADR-0027 決定13）
 - Key Policy の文書の security invariant は `conftest/plan` の `plan.kms_key_policy`（`PLAN-KMS-*`）が持ち、Key Policy を持つすべての reference の root の plan と、identity root の CI の plan と apply に掛かる（CI に掛ける root は `CI_POLICY_NAMESPACES` が決める）。`aws_kms_key_policy` は `conftest/plan/decl.json` の `required_documents` に在るので、Key Policy が入力から消えると Policy が落ちる
 - アカウントへの委任の文を除く部分 wildcard の Action（`kms:Describe*` など）と、Key Policy の `Resource "*"` を見る検査は無い
 - role の文の暗号化コンテキストのうち、`plan.kms_key_policy` が見るのは、SNS 経由の role の Topic の ARN（`PLAN-KMS-11`）と、S3 経由で暗号操作を許す文の object の ARN（`PLAN-KMS-12`）である。12 は、鍵の生成を許す文の `StringLike`・`ArnLike` の値に限り、Bucket を固定し `/` で区切った接頭辞の末尾に `*` を1つだけ持つ pattern を受ける。Bucket 全体（`<bucket>/*`）の pattern も受けるので、12 だけでは鍵の生成を許す文を Bucket の中の接頭辞へ限らない。state の鍵では暗号操作の principal の集合を `PLAN-SBW-06` が、CI の5つの role の object が IAM の object と一致することを `PLAN-SBW-10` が宣言と比べるが、ほかの鍵にそれを見る検査は無い
@@ -130,7 +130,7 @@ Key Policy の文書が 32,768 UTF-8 バイト（KMS の `PutKeyPolicy`）を超
   - lockout の安全チェックが、鍵を管理する CI の role の IAM で通ること。常駐の Key Policy を更新する identity root の CI の apply は、安全チェックに拒まれれば失敗する。更新の無い apply では、このチェックは走らない
   - role の作り直しで Key Policy の principal が一意 ID に置き換わったときの、読み戻しと drift の差分
   - `via = "s3"` の2つの Action と暗号化コンテキストの object の限定で、名指した object の外の読み書きが拒まれること。接頭辞の pattern の `StringLike` が S3 の暗号化コンテキストに期待どおり当たることと、`*` と `?` を含まない値が完全一致になること
-  - 鍵を管理する role が、Provider が鍵・Key Policy・alias の作成・読み取りで呼ぶ API を、委任の21 Action と IAM で持てること。削除で呼ぶ API は、最初の消費者の管理 role が持たないので（deployment-identity/ADR-0201 の「与えないもの」）、その経路では確かめない
+  - 鍵を管理する role が、Provider が鍵・Key Policy・alias の作成・読み取りで呼ぶ API を、委任の21 Action と IAM で持てること。削除で呼ぶ API は、最初の消費者の管理 role が持たないので（deployment-identity/ADR-0005 の「与えないもの」）、その経路では確かめない
 - SQS の文は、実際の AWS で確かめていない。確かめる消費者は、まだ居ない
   - `SqsSenderEvents` か `SqsSenderEventsBySource` の条件で、EventBridge から暗号化した dead-letter queue への書き込みが通ること。EventBridge が `aws:SourceAccount` か `aws:SourceArn` を載せると述べる文書は見つかっていない。どちらも載らなければ、書き込みは失敗する
   - `PermissionSetsViaSqsRead<n>` の条件で、permission set の role からの `sqs:ReceiveMessage` の復号が通ること
@@ -147,10 +147,10 @@ Key Policy の文書が 32,768 UTF-8 バイト（KMS の `PutKeyPolicy`）を超
 
 ## 版
 
-- AWS Provider の下限は、この module が使う引数と振る舞いから導いた版を `versions.tf` が宣言する（ADR-0205 決定7）。使う引数と振る舞いは、どれも 6.x の最初の版から在る。テストに使う版は `providers/` の正本が持つ
+- AWS Provider の下限は、この module が使う引数と振る舞いから導いた版を `versions.tf` が宣言する（ADR-0009 決定7）。使う引数と振る舞いは、どれも 6.x の最初の版から在る。テストに使う版は `providers/` の正本が持つ
 - Terraform は `>= 1.7.0, < 2.0.0`。下限はテストが使う `mock_provider` の要求である
 
-## 公式実装の参照（ADR-0206 決定7・8）
+## 公式実装の参照（ADR-0010 決定7・8）
 
 参照日: 2026-11-07（SQS の文は 2026-12-08、SNS の文は 2026-11-19、AWS Provider v6.70.0 の文書。テストの実行は v6.73.0。`objects` の namespace と `object_prefixes` は 2026-11-21）
 
@@ -161,11 +161,11 @@ Key Policy の文書が 32,768 UTF-8 バイト（KMS の `PutKeyPolicy`）を超
 
 - permission set の role は ARN を列挙せず、`aws:PrincipalArn` の `ArnLike` で名前の pattern を名指す（IAM Identity Center User Guide「[Referencing permission sets in resource policies](https://docs.aws.amazon.com/singlesignon/latest/userguide/referencingpermissionsets.html)」。接尾辞は割当の作り直しで変わる）。Principal を `*` にする文には、固定値の条件 `kms:CallerAccount` と `kms:ViaService` を置く（KMS Developer Guide「Key policies」の「Do not set the Principal to an asterisk (*) … unless you use conditions」）
 - Key Policy は `aws_kms_key_policy` で持ち、`aws_kms_key` の inline の `policy` と併用しない（Provider の NOTE。併用すると互いに上書きする）
-- 自動 rotation を有効にし、周期 365 日を明示する（Provider の既定は無効。ADR-0207 決定5）
+- 自動 rotation を有効にし、周期 365 日を明示する（Provider の既定は無効。ADR-0011 決定5）
 - サービス principal の許可は、要求元か暗号化コンテキストで限る。CloudWatch Logs は Log Group の ARN を `ArnEquals` で名指す（`:*` を付けない）
 - 経由するサービスでの利用は `kms:ViaService` で限る
 - S3 経由の role の object と接頭辞（read と read-write）は、鍵のアカウントと region の account regional namespace の Bucket に限る。その namespace にはそのアカウントしか Bucket を作れない（Amazon S3 User Guide「[Namespaces for general purpose buckets](https://docs.aws.amazon.com/AmazonS3/latest/userguide/gpbucketnamespaces.html)」）。region を鍵の region に限るのは、SSE-KMS の鍵が Bucket と同じ region を要るため（Amazon S3 User Guide「Using server-side encryption with AWS KMS keys」）
-- S3 経由の read-write の object も暗号化コンテキスト `aws:s3:arn` で限る。書く key が実行ごとに決まるときだけ、接頭辞の pattern を `StringLike` に置く（Amazon S3 User Guide「SSE-KMS」の Encryption context、IAM User Guide「Condition operators」の `StringLike`、[ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 決定11）
+- S3 経由の read-write の object も暗号化コンテキスト `aws:s3:arn` で限る。書く key が実行ごとに決まるときだけ、接頭辞の pattern を `StringLike` に置く（Amazon S3 User Guide「SSE-KMS」の Encryption context、IAM User Guide「Condition operators」の `StringLike`、[ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 決定11）
 - 書く object にも `kms:Decrypt` を許す。multipart の書き込みは `kms:GenerateDataKey` と `kms:Decrypt` の両方を要る（Amazon S3 User Guide「SSE-KMS」の Permissions）
 - `kms:EncryptionContext:*` を `ForAllValues` で条件にしない（暗号化コンテキストの無い要求も通る）
 - alias の名前に `alias/aws/` を使わない（AWS 管理鍵に予約）
@@ -178,7 +178,7 @@ Key Policy の文書が 32,768 UTF-8 バイト（KMS の `PutKeyPolicy`）を超
 
 - EventBridge User Guide の、暗号化した SQS の queue の Key Policy の例（条件を持たない `events.amazonaws.com` の文）: 別のアカウントの EventBridge からの鍵の利用を限らない。条件を持つ2つの文にした。EventBridge が条件のキーを載せるかは確かめていない（「保証しないもの」）
 - IAM Identity Center User Guide が KMS の鍵について勧める「IAM で作る backup の role」: 平時の読み手を permission set の role とする入力で、backup の role は module の外の判断である
-- User Guide の例の、Principal にアカウントの root を置いて `aws:PrincipalArn` で絞る形: Key Policy では IAM の側にも暗号操作の Allow が要り、[ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 決定12 に反する
+- User Guide の例の、Principal にアカウントの root を置いて `aws:PrincipalArn` で絞る形: Key Policy では IAM の側にも暗号操作の Allow が要り、[ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 決定12 に反する
 - アカウントへの `kms:*` の委任（既定の Key Policy）: 鍵の実効的な境界が IAM へ移る。下の「公式推奨からの逸脱」
 - console の key administrators の集合（`kms:Create*` など部分 wildcard）をアカウントへ委任する形: `kms:Create*` は `kms:CreateGrant` を含み、IAM で `kms:CreateGrant` を持つ主体が grant で暗号操作を得られる。部分 wildcard は AWS が API を足すと黙って広がる
 - CloudWatch Logs の「Log Group ごとに別の鍵」: 鍵の単位は消費者が決める。この module は単位を決めない
@@ -187,13 +187,13 @@ Key Policy の文書が 32,768 UTF-8 バイト（KMS の `PutKeyPolicy`）を超
 - CloudWatch と Budgets の例の `ArnLike aws:SourceArn`（`alarm:*`・`budgets::<account>:*` のワイルドカード）: 下の「公式推奨からの逸脱」
 - EventBridge の文を条件なしにする（SNS の文書の手順どおりの形）: 下の「公式推奨からの逸脱」
 
-## 公式推奨からの逸脱（ADR-0207 決定11）
+## 公式推奨からの逸脱（ADR-0011 決定11）
 
-この module を使うすべてのユースケースが、次の逸脱を引き継ぐ。暗号操作を Key Policy に限る判断そのものは [ADR-0301](../../docs/adr/0301-least-privilege-policy.md) 決定12 が持つ。
+この module を使うすべてのユースケースが、次の逸脱を引き継ぐ。暗号操作を Key Policy に限る判断そのものは [ADR-0015](../../docs/adr/0015-least-privilege-policy.md) 決定12 が持つ。
 
 | 対象 | 理由 | 由来 | 影響（security / availability / cost） | 代替案 | 見直し条件 |
 | --- | --- | --- | --- | --- | --- |
-| アカウントへの委任を、既定の Key Policy の `kms:*` ではなく、鍵の管理の21 Action（暗号操作と `kms:CreateGrant` を含まない）にする | 暗号操作を Key Policy に限る理由は ADR-0301 案D。この module の分は、管理の Action を部分 wildcard ではなく列挙すること（ADR-0301 決定8 の Action wildcard の禁止にも当たらない） | ユースケースの制約ではなく、repository-wide/ADR-0301 決定12（記録は同 ADR の案D） | 原則の分は ADR-0301 案D。この module の分: security は、鍵を使う主体はすべて `users` で名指し、委任の文が暗号操作を含まないことは `PLAN-KMS-08` が見る。availability は、AWS が鍵の管理の API を足したとき、列挙を直すまでその操作を使えない | 原則の分は ADR-0301 案D。この module の分: console の key administrators の集合（部分 wildcard）の委任。採らない理由は「採用しなかった知見と理由」 | 原則の分は ADR-0301 の見直し条件。この module の分: AWS が鍵の管理の API を足したとき。AWS Provider の major 更新時（ADR-0206 決定12） |
+| アカウントへの委任を、既定の Key Policy の `kms:*` ではなく、鍵の管理の21 Action（暗号操作と `kms:CreateGrant` を含まない）にする | 暗号操作を Key Policy に限る理由は ADR-0015 案D。この module の分は、管理の Action を部分 wildcard ではなく列挙すること（ADR-0015 決定8 の Action wildcard の禁止にも当たらない） | ユースケースの制約ではなく、repository-wide/ADR-0015 決定12（記録は同 ADR の案D） | 原則の分は ADR-0015 案D。この module の分: security は、鍵を使う主体はすべて `users` で名指し、委任の文が暗号操作を含まないことは `PLAN-KMS-08` が見る。availability は、AWS が鍵の管理の API を足したとき、列挙を直すまでその操作を使えない | 原則の分は ADR-0015 案D。この module の分: console の key administrators の集合（部分 wildcard）の委任。採らない理由は「採用しなかった知見と理由」 | 原則の分は ADR-0015 の見直し条件。この module の分: AWS が鍵の管理の API を足したとき。AWS Provider の major 更新時（ADR-0010 決定12） |
 | CloudWatch・Budgets の文の `aws:SourceArn` のワイルドカード（`ArnLike ...:alarm:*`・`arn:aws:budgets::<account>:*`）を置かず、`aws:SourceAccount` の固定値だけで限る | ワイルドカードの ARN は `aws:SourceAccount` と同じ範囲（アカウントのすべての alarm・budget）しか限らない。Topic Policy の側（`modules/sns`）と条件を揃える | ユースケースの制約ではなく、`modules/sns` の Topic Policy と同じ判断（`modules/sns/README.md`「公式推奨からの逸脱」） | security は、例と同じ範囲で変わらない。availability は、`aws:SourceAccount` を受けない経路があれば送信が拒まれる（未確認。上の「保証しないもの」） | 例のとおり `ArnLike aws:SourceArn` を足す | 送り手の alarm・budget を ARN で名指せる配線ができたとき。AWS が例を改めたとき |
-| EventBridge の文に、手順に無い暗号化コンテキスト `kms:EncryptionContext:aws:sns:topicArn` の条件を置き、Topic を名指す | 条件の無い許可は、サービス principal の要求元を限らず、`PLAN-KMS-05` が落とす。EventBridge は `aws:SourceAccount`・`aws:SourceArn` を受けないので、SNS が渡す暗号化コンテキストで限る | ユースケースの制約ではなく、repository-wide/ADR-0301 決定12 と、この module の判断 | security は、名指した Topic の暗号操作だけに限る側へ強まる。availability は、EventBridge の送信にこの暗号化コンテキストが載らないなら拒まれる（未確認。上の「保証しないもの」）。cost は変わらない | 手順のとおり条件なしにする（ADR-0301 の例外を要する） | 実環境で EventBridge の送信が拒まれたと分かったとき。AWS が手順を改めたとき。AWS Provider の major 更新時（ADR-0206 決定12） |
-| 暗号化した SQS の queue へ書く EventBridge の文に、Key Policy の例に無い条件（`aws:SourceAccount` の文と、`aws:SourceArn` の文）を置く | 条件の無い許可は、サービス principal の要求元を限らず、`PLAN-KMS-05` が落とす。Amazon SQS Developer Guide は、サービス principal の文を `aws:SourceArn` か `aws:SourceAccount` で限れると述べる | ユースケースの制約ではなく、repository-wide/ADR-0301 決定12 と、この module の判断 | security は、鍵のアカウントの EventBridge の要求に限る側へ強まる。availability は、EventBridge が dead-letter queue への書き込みにどちらのキーも載せないなら拒まれ、配送に失敗した event は queue に残らない（未確認。上の「保証しないもの」）。cost は変わらない | EventBridge User Guide の例のとおり条件なしにする（ADR-0301 の例外と、`PLAN-KMS-05` の例外を要する） | EventBridge から dead-letter queue への書き込みが、実環境で拒まれたと分かったとき。AWS が、EventBridge の載せる要求元のキーを文書にしたとき。AWS Provider の major 更新時（ADR-0206 決定12） |
+| EventBridge の文に、手順に無い暗号化コンテキスト `kms:EncryptionContext:aws:sns:topicArn` の条件を置き、Topic を名指す | 条件の無い許可は、サービス principal の要求元を限らず、`PLAN-KMS-05` が落とす。EventBridge は `aws:SourceAccount`・`aws:SourceArn` を受けないので、SNS が渡す暗号化コンテキストで限る | ユースケースの制約ではなく、repository-wide/ADR-0015 決定12 と、この module の判断 | security は、名指した Topic の暗号操作だけに限る側へ強まる。availability は、EventBridge の送信にこの暗号化コンテキストが載らないなら拒まれる（未確認。上の「保証しないもの」）。cost は変わらない | 手順のとおり条件なしにする（ADR-0015 の例外を要する） | 実環境で EventBridge の送信が拒まれたと分かったとき。AWS が手順を改めたとき。AWS Provider の major 更新時（ADR-0010 決定12） |
+| 暗号化した SQS の queue へ書く EventBridge の文に、Key Policy の例に無い条件（`aws:SourceAccount` の文と、`aws:SourceArn` の文）を置く | 条件の無い許可は、サービス principal の要求元を限らず、`PLAN-KMS-05` が落とす。Amazon SQS Developer Guide は、サービス principal の文を `aws:SourceArn` か `aws:SourceAccount` で限れると述べる | ユースケースの制約ではなく、repository-wide/ADR-0015 決定12 と、この module の判断 | security は、鍵のアカウントの EventBridge の要求に限る側へ強まる。availability は、EventBridge が dead-letter queue への書き込みにどちらのキーも載せないなら拒まれ、配送に失敗した event は queue に残らない（未確認。上の「保証しないもの」）。cost は変わらない | EventBridge User Guide の例のとおり条件なしにする（ADR-0015 の例外と、`PLAN-KMS-05` の例外を要する） | EventBridge から dead-letter queue への書き込みが、実環境で拒まれたと分かったとき。AWS が、EventBridge の載せる要求元のキーを文書にしたとき。AWS Provider の major 更新時（ADR-0010 決定12） |

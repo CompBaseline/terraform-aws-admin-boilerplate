@@ -1,6 +1,6 @@
 name: Deploy Gate (admin)
 
-# env admin のデプロイブランチへ入る Pull Request の、出所の検査（ADR-0603 決定31）と plan（README.md の「plan の job」）。
+# env admin のデプロイブランチへ入る Pull Request の、出所の検査（ADR-0026 決定31）と plan（README.md の「plan の job」）。
 # required の context は deploy-source-check-admin と、plan の判定の job plan-admin-<root> である。起動をこのデプロイブランチ
 # 宛だけに限り、同じ head の commit のほかの宛先の Pull Request に、この宛先の名前の check を付けない（README.md の
 # 「デプロイブランチへの経路」）。
@@ -205,7 +205,7 @@ jobs:
           path: ${{ runner.temp }}/promotion-lock/promotion-lock.json
           if-no-files-found: error
 
-      # egress の許可の受付（ADR-0603 決定46）。
+      # egress の許可の受付（ADR-0026 決定46）。
       - name: Accept the egress allowance of the promotion
         env:
           GH_TOKEN: ${{ github.token }}
@@ -496,7 +496,7 @@ jobs:
             cloudtrail.ap-northeast-1.amazonaws.com
             sso.ap-northeast-1.amazonaws.com
 
-      # skip ではなく失敗にする（ADR-0602 決定14）。fork と Dependabot の run は secret を受けない。
+      # skip ではなく失敗にする（ADR-0025 決定14）。fork と Dependabot の run は secret を受けない。
       - name: Refuse untrusted Pull Requests
         id: refuse-untrusted
         env:

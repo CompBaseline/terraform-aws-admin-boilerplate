@@ -1,5 +1,5 @@
-# private-aws-access の VPC Endpoint の security invariant（ADR-0301 決定7・14・18、private-aws-access/ADR-0101・0201）。
-# Security の道具は endpoint policy の条件・endpoint と Security Group の対応・規則の送信元を見ない（ADR-0402 決定3・4）。
+# private-aws-access の VPC Endpoint の security invariant（ADR-0015 決定7・14・18、private-aws-access/ADR-0002・0003）。
+# Security の道具は endpoint policy の条件・endpoint と Security Group の対応・規則の送信元を見ない（ADR-0018 決定3・4）。
 # reference の構成を、宣言（どの endpoint がどの Action を通し、どの Security Group がどの消費者を受けるか）と両方向で突き合わせる（同 決定6・13）。
 package plan.private_aws_access
 
@@ -184,7 +184,7 @@ both_sides(st) if {
 	st.Condition == {"StringEquals": {"aws:PrincipalAccount": cfg.account, "aws:ResourceAccount": cfg.account}}
 }
 
-# 資源の側の条件を外すことを確かめて宣言した Action に限る（private-aws-access/ADR-0201 決定7）。
+# 資源の側の条件を外すことを確かめて宣言した Action に限る（private-aws-access/ADR-0003 決定7）。
 principal_only(st) if {
 	plain(st)
 	lib.as_array(st.Resource) == ["*"]
@@ -229,7 +229,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-PAA-02] S3 の gateway 型の VPC Endpoint（%s）が、layer の Bucket の読み取りの文をちょうど1つではなく %d 個持ちます", [rc.address, n])
 }
 
-# gateway 型は "*" のほかの Principal を受けない。interface 型でも、主体は条件キーで限る（private-aws-access/ADR-0201 決定3）。
+# gateway 型は "*" のほかの Principal を受けない。interface 型でも、主体は条件キーで限る（private-aws-access/ADR-0003 決定3）。
 deny contains msg if {
 	well_formed
 	some rc in of_type("aws_vpc_endpoint")

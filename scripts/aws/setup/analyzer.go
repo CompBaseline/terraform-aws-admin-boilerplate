@@ -98,7 +98,7 @@ func readAnalyzerDecl(o options) (analyzerDecl, error) {
 		return analyzerDecl{}, xerrors.Wrap(errDeclShape, analyzerResource+" の type が \""+analyzerTypeOrganization+"\" の literal ではありません")
 	}
 
-	// 使うリージョンの外を読まない（security-tooling/ADR-0303 決定5）。同じ module の by_partition（既定で有効な全リージョン）を
+	// 使うリージョンの外を読まない（security-tooling/ADR-0009 決定5）。同じ module の by_partition（既定で有効な全リージョン）を
 	// 引く宣言は、読めたものとして進めない。
 	if !refsUsedRegions(module.Body.Attributes[analyzerRegionsVariable]) {
 		return analyzerDecl{}, xerrors.Wrap(errDeclShape, moduleSubject+analyzerModule+" の "+analyzerRegionsVariable+" が module.<name>."+analyzerRegionsOutput+"[<partition>] ではありません")
@@ -265,7 +265,7 @@ func judgeOrgAnalyzers(region, name string, got []orgAnalyzer) (bool, string) {
 }
 
 // checkOrgAnalyzers は、使うリージョンの各リージョンで、type が ORGANIZATION の analyzer が宣言の名前の1つだけで、ACTIVE で
-// あることを、読み取りだけで確かめる（security-tooling/ADR-0303）。使うリージョンの外は読まない。読めなければ ❌ にする。
+// あることを、読み取りだけで確かめる（security-tooling/ADR-0009）。使うリージョンの外は読まない。読めなければ ❌ にする。
 func checkOrgAnalyzers(o options, c *client, w io.Writer) error {
 	if err := requireSecurityAccount(o, c); err != nil {
 		return err

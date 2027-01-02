@@ -1,9 +1,9 @@
 name: OpenSSF Scorecard
 
 # github-code-security:replace-begin
-# 供給網の衛生の週次報告。何も止めない。結果は code scanning へ送るだけで、外部へ公開しない（ADR-0501 決定6）。
+# 供給網の衛生の週次報告。何も止めない。結果は code scanning へ送るだけで、外部へ公開しない（ADR-0019 決定6）。
 # github-code-security:replace-with
-# = # 供給網の衛生の週次報告。何も止めない。結果は artifact に置くだけで、外部へ公開しない（ADR-0501 決定6）。
+# = # 供給網の衛生の週次報告。何も止めない。結果は artifact に置くだけで、外部へ公開しない（ADR-0019 決定6）。
 # github-code-security:replace-end
 #
 # Scorecard の push / schedule は既定ブランチだけを評価する。既定ブランチは線のどれかである

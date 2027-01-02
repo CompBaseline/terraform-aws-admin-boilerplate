@@ -47,7 +47,7 @@ func toolPaths(rest []domain, paths []string) []string {
 	return out
 }
 
-// deriveScope は、残る domain をすべて取り除く計画から、取り除きの検査を起動する範囲を導きます（ADR-0603 決定17）。
+// deriveScope は、残る domain をすべて取り除く計画から、取り除きの検査を起動する範囲を導きます（ADR-0026 決定17）。
 // 取り除きで書き換える宣言を足したら、そのパスも範囲に含める。
 func deriveScope(root string, rest []domain, p plan) (removaltouch.Scope, error) {
 	var paths []string

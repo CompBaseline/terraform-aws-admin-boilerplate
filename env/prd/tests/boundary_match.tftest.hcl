@@ -1,5 +1,5 @@
 # root が組んだ ARN は、同じテストで送り側の output と照らす
-# （ADR-0102 決定16 のただし書き）。deployment-identity の入力は identity root（env/prd/identity）と同じ project と env にする。
+# （ADR-0003 決定16 のただし書き）。deployment-identity の入力は identity root（env/prd/identity）と同じ project と env にする。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "111111111111" }
@@ -48,7 +48,7 @@ run "sender" {
     provision_service       = true
     service_cost_tag_active = false
     service = {
-      github           = { owner = "Tomy-ch", owner_id = "182787471", repository = "terraform-aws-service-boilerplate", repository_id = "1494671082" }
+      github           = { owner = "CompBaseline", owner_id = "375507375", repository = "terraform-aws-service-boilerplate", repository_id = "1494671082" }
       bucket_names     = { state = "tabp-svc-prd-tfstate-111111111111-ap-northeast-1-an", plan = "tabp-svc-prd-tfplan-111111111111-ap-northeast-1-an", apply = "tabp-svc-prd-tfapply-111111111111-ap-northeast-1-an" }
       key_alias_names  = { state = "alias/tabp-svc-prd-tfstate" }
       contract_version = "4"
@@ -59,8 +59,8 @@ run "sender" {
     project               = "tabp"
     env                   = "prd"
     github = {
-      owner         = "Tomy-ch"
-      owner_id      = "182787471"
+      owner         = "CompBaseline"
+      owner_id      = "375507375"
       repository    = "terraform-aws-admin-boilerplate"
       repository_id = "1370808564"
     }

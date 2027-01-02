@@ -8,7 +8,7 @@ variable "project" {
     error_message = "project は英小文字と数字だけにしてください。"
   }
 
-  # repository-wide/ADR-0210 決定5。
+  # repository-wide/ADR-0014 決定5。
   validation {
     condition     = alltrue([for w in module.project_token.cloud_words : contains([false], strcontains(var.project, w))])
     error_message = "project にクラウドの種類の名前（aws・gcp・azure など。一覧は modules/project-token の cloud_words）を含めないでください。"
@@ -71,7 +71,7 @@ variable "output_reader_permission_set_name" {
 }
 
 variable "state_noncurrent_version_retention_days" {
-  description = "上書きされた state の版を残す日数。この日数を過ぎた版は消え、その版へは戻せない。現行版は失効させない（state-backend/ADR-0103）。"
+  description = "上書きされた state の版を残す日数。この日数を過ぎた版は消え、その版へは戻せない。現行版は失効させない（state-backend/ADR-0005）。"
   type        = number
   nullable    = false
 

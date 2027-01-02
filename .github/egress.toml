@@ -63,7 +63,7 @@ hosts = [
 [class.terraform]
 includes = ["mise"]
 hosts = [
-  # provider と module の解決。ADR-0205 により module は取りに行かないが、
+  # provider と module の解決。ADR-0009 により module は取りに行かないが、
   # registry の discovery は provider の解決経路と同じ入口を通る。
   "registry.terraform.io",
   "releases.hashicorp.com",
@@ -82,11 +82,11 @@ hosts = [
 ]
 
 [class.docker-hub]
-# 上流のイメージで実行する Security の道具（ADR-0503 決定4）の pull。layer の実体は Cloudflare の R2 か
+# 上流のイメージで実行する Security の道具（ADR-0021 決定4）の pull。layer の実体は Cloudflare の R2 か
 # S3 のどちらかから配られ、どちらになるかは要求ごとに変わる。この2つの Bucket のホストは Docker の許可
 # リストの文書に載っておらず、CI で名前解決に失敗したときの名前である。`*.r2.cloudflarestorage.com` や
 # `*.s3.amazonaws.com` は誰でも作れる Bucket への持ち出し口になるので、Docker Hub の Bucket のホストだけを
-# 許す。ただし bullfrog は名前解決の結果の IP で判定するので（ADR-0702 の保証範囲）、正確な名前を書いても
+# 許す。ただし bullfrog は名前解決の結果の IP で判定するので（ADR-0031 の保証範囲）、正確な名前を書いても
 # 実効の持ち出し口は狭まらない。
 hosts = [
   "registry-1.docker.io",
@@ -102,10 +102,10 @@ hosts = [
 ]
 
 [class.aws-state]
-# OIDC で role を assume し、state の Bucket に触れる job（ADR-0602 決定12）。region は env/*/providers.tf の
+# OIDC で role を assume し、state の Bucket に触れる job（ADR-0025 決定12）。region は env/*/providers.tf の
 # region に合わせる。
 # S3 の Bucket の名前はアカウント ID を含み、公開の宣言に置けないので、virtual-hosted-style の endpoint を
-# wildcard で許す。IP 判定のため正確な名前を書いても狭まらない点は docker-hub と同じ（ADR-0702 の保証範囲）。
+# wildcard で許す。IP 判定のため正確な名前を書いても狭まらない点は docker-hub と同じ（ADR-0031 の保証範囲）。
 # 外す条件は、Bucket を path-style で呼ぶか、bullfrog が名前そのもので判定するようになること。
 hosts = [
   "sts.ap-northeast-1.amazonaws.com",
@@ -130,7 +130,7 @@ hosts = [
 ]
 
 # workload root の通知の構成物（ops-notification）の型の宛先。identity root の job には持たせない。
-# us-east-1 は、us-east-1 にしか出ない metric の alarm の通知先を置く region（repository-wide/ADR-0208）。
+# us-east-1 は、us-east-1 にしか出ない metric の alarm の通知先を置く region（repository-wide/ADR-0012）。
 [class.aws-notify]
 includes = ["aws"]
 hosts = [
@@ -161,7 +161,7 @@ hosts = [
 
 # security の workload root の組織の trail と、それを受ける Log Group と、GuardDuty の finding の通知の rule と dead-letter queue と、
 # 使うリージョンの Macie の組織の設定と session と、finding の書き出し先（security-tooling）の型の宛先。identity root の job には
-# 持たせない。書き出し先は repository-wide/ADR-0209 の使うリージョンの各リージョンに置く。
+# 持たせない。書き出し先は repository-wide/ADR-0013 の使うリージョンの各リージョンに置く。
 [class.aws-trail]
 includes = ["aws"]
 hosts = [
@@ -173,14 +173,14 @@ hosts = [
   "guardduty.{used-regions}.amazonaws.com",
   "macie2.{used-regions}.amazonaws.com",
   # sample:begin
-  # このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読（security-tooling/ADR-0404 の
+  # このリポジトリの開発に使う組織の、security のアカウントの Security Hub CSPM の標準の購読（security-tooling/ADR-0013 の
   # 「このリポジトリの運用（公式推奨からの逸脱）」）。
   "securityhub.{used-regions}.amazonaws.com",
   # sample:end
 ]
 
 # 管理アカウントの identity root の、委任管理者の指定と IAM Identity Center（organization-baseline）の型の宛先。workload root の
-# job には持たせない。GuardDuty・Inspector・Security Hub・Macie は repository-wide/ADR-0209 の使うリージョンの各リージョンに置き、
+# job には持たせない。GuardDuty・Inspector・Security Hub・Macie は repository-wide/ADR-0013 の使うリージョンの各リージョンに置き、
 # CloudTrail と Identity Center は provider の region の endpoint を呼ぶ。
 [class.aws-governance]
 includes = ["aws"]
@@ -206,15 +206,15 @@ hosts = [
   "account.us-east-1.amazonaws.com",
 ]
 
-# メンバーの identity root の plan の job 用。立ち上げを閉じる段（tf-local の ci-bootstrap-close-vpc。repository-wide/ADR-0604
-# 決定6）が、repository-wide/ADR-0209 の集合の各リージョンの既定の VPC を読む。apply と workload root の job には持たせない。
+# メンバーの identity root の plan の job 用。立ち上げを閉じる段（tf-local の ci-bootstrap-close-vpc。repository-wide/ADR-0027
+# 決定6）が、repository-wide/ADR-0013 の集合の各リージョンの既定の VPC を読む。apply と workload root の job には持たせない。
 [class.aws-bootstrap-close]
 includes = ["aws"]
 hosts = [
   "ec2.{default-regions}.amazonaws.com",
 ]
 
-# ops-migrate（ADR-0606）の plan と apply。terraform を呼ばず、aws-sdk-go-v2 で STS・記録の Bucket（S3）と、型付きの操作の
+# ops-migrate（ADR-0029）の plan と apply。terraform を呼ばず、aws-sdk-go-v2 で STS・記録の Bucket（S3）と、型付きの操作の
 # サービス（KMS・SNS）の provider の region の endpoint を呼ぶ。GitHub の承認の読み取りは base の api.github.com。
 [class.aws-ops]
 includes = ["aws-state"]
@@ -231,7 +231,7 @@ hosts = [
   "cloudtrail.{default-regions}.amazonaws.com",
 ]
 
-# repository-wide/ADR-0209 の集合（modules/default-regions の aws）の写し。ずれると egress-check が落とす。
+# repository-wide/ADR-0013 の集合（modules/default-regions の aws）の写し。ずれると egress-check が落とす。
 [region_set.default-regions]
 regions = [
   "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-southeast-1", "ap-southeast-2", "ca-central-1",
@@ -239,7 +239,7 @@ regions = [
   "us-west-2",
 ]
 
-# repository-wide/ADR-0209 の使うリージョン（modules/default-regions の used_by_partition。provider の region と us-east-1）の写し。
+# repository-wide/ADR-0013 の使うリージョン（modules/default-regions の used_by_partition。provider の region と us-east-1）の写し。
 [region_set.used-regions]
 regions = ["ap-northeast-1", "us-east-1"]
 
@@ -663,7 +663,7 @@ classes = ["mise"]
 [job."plan-gate.yaml:select"]
 classes = ["mise"]
 
-# plan の workflow を呼ぶ前のインフラ内コードの検出（ADR-0601 決定9）。conftest と opa と go を mise で入れる。
+# plan の workflow を呼ぶ前のインフラ内コードの検出（ADR-0024 決定9）。conftest と opa と go を mise で入れる。
 [job."plan-gate.yaml:detect-infra-code"]
 classes = ["mise"]
 

@@ -17,7 +17,7 @@ import (
 )
 
 // 管理アカウントの identity root で、CI の apply が作成の後に失敗して taint を残した resource の taint を外す段
-// （ADR-0602 決定13。ci.mk の ci-reimport-admin-identity）。対象は decl.json が回復の対象として宣言した address だけで、
+// （ADR-0025 決定13。ci.mk の ci-reimport-admin-identity）。対象は decl.json が回復の対象として宣言した address だけで、
 // 原因と撤回の条件は usecases/organization-baseline/README.md と usecases/state-backend/README.md の故障モードの表が持つ。
 //
 //	ci-reimport-targets（terraform）は identityReadTargets、ci-reimport-check（aws）は identityCheckTargets、
@@ -35,7 +35,7 @@ const (
 	identityKindPermissionSet = "permission-set"
 	identityKindKey           = "kms-key"
 
-	// memberAccessRole は、立ち上げの中のメンバーで apply-identity の role が引き受ける role（ADR-0604 決定6）。
+	// memberAccessRole は、立ち上げの中のメンバーで apply-identity の role が引き受ける role（ADR-0027 決定6）。
 	memberAccessRole    = "OrganizationAccountAccessRole"
 	memberProfile       = "identity-recovery-member"
 	permissionSetFormat = `%s["%s"]`

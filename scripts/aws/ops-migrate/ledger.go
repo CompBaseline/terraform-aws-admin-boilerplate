@@ -21,7 +21,7 @@ const maxRecord = 1 << 20
 // 続きのトークンが尽きない応答でも一覧取得を打ち切る。
 const maxPages = 1000
 
-// ledger は、証跡の Bucket の記録の読み書きです（ADR-0606 決定16）。書き込みは `If-None-Match: *` で、既に在る key を
+// ledger は、証跡の Bucket の記録の読み書きです（ADR-0029 決定16）。書き込みは `If-None-Match: *` で、既に在る key を
 // 上書きしない。記録は版 ID を添えて読み、最新版だけを読まない。
 type ledger struct {
 	api    ledgerAPI

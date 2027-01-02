@@ -76,17 +76,17 @@
   },
   {
     "name": "feedback",
-    "description": "エージェントの作業の観測の Feedback Issue（ADR-0703）。無ければ送出しない",
+    "description": "エージェントの作業の観測の Feedback Issue（ADR-0032）。無ければ送出しない",
     "color": "fbca04"
   },
   {
     "name": "feedback-integration",
-    "description": "公開済み Feedback Issue を根拠にした統合案（ADR-0703）",
+    "description": "公開済み Feedback Issue を根拠にした統合案（ADR-0032）",
     "color": "fbca04"
   },
   {
     "name": "feedback-worker-observations",
-    "description": "担当窓の定型計測コメントを記録する専用 Issue（ADR-0703）",
+    "description": "担当窓の定型計測コメントを記録する専用 Issue（ADR-0032）",
     "color": "fef2c0"
   },
   {

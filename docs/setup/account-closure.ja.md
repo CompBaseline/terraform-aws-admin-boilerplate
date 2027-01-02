@@ -14,7 +14,7 @@
 
 - 対象: dev・stg・prd のアカウント
 - unsupported: security と log-archive のアカウント、管理アカウント。ほかのアカウントが、検知・証跡・組織そのものをこれらに頼る
-- `organization_admin` は、管理アカウントからメンバーを閉じる `organizations:CloseAccount` を拒まれる。SCP `deny-leave-and-close` は、メンバーが自分を閉じる `account:CloseAccount` を拒む（[organization-baseline/ADR-0204](../../usecases/organization-baseline/docs/adr/0204-identity-center-permission-sets.md) 決定3）。どちらも、管理アカウントの root と break-glass の role を止めない。この手順の外で、それらを使ってアカウントを閉じない
+- `organization_admin` は、管理アカウントからメンバーを閉じる `organizations:CloseAccount` を拒まれる。SCP `deny-leave-and-close` は、メンバーが自分を閉じる `account:CloseAccount` を拒む（[organization-baseline/ADR-0007](../../usecases/organization-baseline/docs/adr/0007-identity-center-permission-sets.md) 決定3）。どちらも、管理アカウントの root と break-glass の role を止めない。この手順の外で、それらを使ってアカウントを閉じない
 
 ## 2. 閉じると何が起こるか
 
@@ -32,8 +32,8 @@ AWS Organizations User Guide（"Close a member account"、"Reopen a member accou
 
 次の全部が揃わなければ、ここで止まる。
 
-- 管理基盤の所有者の ADR が、env の廃止を決めている。6つのアカウントは [ADR-0604](../adr/0604-state-split-by-apply-role.md) 決定1 が固定しているので、その決定も変わる
-- 同じ決定が、残る env をどう昇格するかを書いている。prd の昇格は、dev か stg の後にだけ受け付けられる（`.github/settings/branches.json` の `after`）。条件は [ADR-0603](../adr/0603-branch-protection-and-required-checks.md) 決定43 が持つ。prd を廃止するなら、リリースの起点である `release_base` を引き継ぐブランチも名指す
+- 管理基盤の所有者の ADR が、env の廃止を決めている。6つのアカウントは [ADR-0027](../adr/0027-state-split-by-apply-role.md) 決定1 が固定しているので、その決定も変わる
+- 同じ決定が、残る env をどう昇格するかを書いている。prd の昇格は、dev か stg の後にだけ受け付けられる（`.github/settings/branches.json` の `after`）。条件は [ADR-0026](../adr/0026-branch-protection-and-required-checks.md) 決定43 が持つ。prd を廃止するなら、リリースの起点である `release_base` を引き継ぐブランチも名指す
 - 4 の部品がすべて作られて昇格しているか、要らない理由を ADR が書いている
 - 4 の表を、今の木と照らして読んだ。表が書くのは、書いた時点の木が止まる理由である
 
@@ -48,7 +48,7 @@ AWS Organizations User Guide（"Close a member account"、"Reopen a member accou
 | アカウントが finding と記録を出すのを止める手段 | 5 の手順 6 がアカウントを証跡の送り元から外すのは、送り元が止まった後だけである。凍結では止まらず、既に届いた版を読んでも、もう来ないことは分からない |
 | 過去の操作の記録の読み手 | `ops-ledger` は書き手と読み手を1つの一覧から作り、読み手は廃止するアカウントの中の role である |
 | メールの parameter | key が宣言した env と完全に一致しなければならないので、余る key を1つ受ける段が要る |
-| アカウントを閉じる経路と主体 | `ops-migrate` は、state から外した資源へ書き込める（[ADR-0601](../adr/0601-change-delivery-path.md) 決定11、[ADR-0606](../adr/0606-out-of-band-aws-operations.md) 決定1）が、受け付ける操作にアカウントの閉鎖は無い。統制の role にその権限を足すと `PLAN-DIORG-02` が落とす。権限を持つのは管理アカウントの break-glass の role だけで、1つのアカウントに限られていない。経路と、このアカウントに限った主体を決める |
+| アカウントを閉じる経路と主体 | `ops-migrate` は、state から外した資源へ書き込める（[ADR-0024](../adr/0024-change-delivery-path.md) 決定11、[ADR-0029](../adr/0029-out-of-band-aws-operations.md) 決定1）が、受け付ける操作にアカウントの閉鎖は無い。統制の role にその権限を足すと `PLAN-DIORG-02` が落とす。権限を持つのは管理アカウントの break-glass の role だけで、1つのアカウントに限られていない。経路と、このアカウントに限った主体を決める |
 | StackSets | 2つの StackSet が Root を対象にする。閉じたアカウントでの動きは確かめていない。移した後（5 で閉じる前に読む）と閉じた後に、どういう結果を期待するかを決める |
 
 ## 5. 順序
@@ -57,7 +57,7 @@ AWS Organizations User Guide（"Close a member account"、"Reopen a member accou
 2. そのアカウントに頼るものを読む。委任管理者、契約と利用の約束（Reserved Instances、Savings Plans）、AWS Marketplace の購読、ドメイン、ほかのアカウントが参照する鍵・リポジトリ・role、証跡の保管庫へ送るもの。閉鎖の上限も読む
 3. そのアカウントの中からしか読めないものを写し、ほかのアカウントから読めることを確かめる。管理基盤とサービス側の state、操作の記録である。凍結か閉鎖の後は、そのアカウントの中の role で読めなくなることがある
 4. env を昇格の経路から外し、変えた宣言のもとで、残る env をすべて1回ずつ昇格する。prd が残るなら、先行になった env の後に、prd 自身も昇格する。どれも受け付けられて適用されたときにだけ進む。それから、必須の検査、workflow、root の順に外し、資源と state は残す。env の plan が必須の検査である間にアカウントを凍らせると、その plan が落ち、凍結を戻す Pull Request も merge できない
-5. 停止した OU と、アカウントを移す権限を先に昇格し、次にその policy を昇格する。RCP は、それだけの昇格で付ける（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定4）、直後に policy と付け先を読み、その後に、残る env すべてで CI の plan と apply が成功したときにだけ進む。アカウントは、その後の昇格で、検査の宣言と一緒に移す。その後、2つの StackSet の結果を読む
+5. 停止した OU と、アカウントを移す権限を先に昇格し、次にその policy を昇格する。RCP は、それだけの昇格で付ける（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定4）、直後に policy と付け先を読み、その後に、残る env すべてで CI の plan と apply が成功したときにだけ進む。アカウントは、その後の昇格で、検査の宣言と一緒に移す。その後、2つの StackSet の結果を読む
 6. アカウントが finding と記録を出すのを止め、止まったことを確かめる。確かめられなければここで止まり、受け口、複製の規則、ID をそのまま残す。それから、ID が共有の一覧に在る間に、アカウントを証跡の送り元から外す。GuardDuty は、[`audit-evidence.md`](audit-evidence.md) の 6 を最後まで行う。最後の配信が届いただけでは足りない。複製されなかった版が残りうるからである。Config には同じ手順が無いので、閉じると決める変更が作る。組織の trail は変えなくてよい
 7. 割当と、アカウントに直接付けた policy を外し、消えたことを読む。ID を要するものがすべて、残した ID を読むことを確かめる。別の昇格で、アカウントを Terraform の管理から外す。単独の address への `moved` block、`destroy = false` の `removed` block、`conftest/plan/decl.json` の許可の項目を使う。項目には、新しい address、`previous_address`、`actions = ["forget"]` を揃える。address だけの項目は、削除も通してしまう。**閉じる前に行う。** Provider は閉じたアカウントを無いものと読むので、管理したままだと、次の plan が新しいアカウントの作成を示す
 8. 次の plan にアカウントの作成が無いことを確かめる。在る間は進まない

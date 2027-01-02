@@ -24,7 +24,7 @@ locals {
         Resource  = local.objects
         Condition = { Bool = { "aws:PrincipalIsAWSService" = "false" } }
       },
-      # folder を書く role だけを外し、その role の書き込みは次の文で folder の key に限る（audit-evidence/ADR-0106 決定6）。
+      # folder を書く role だけを外し、その role の書き込みは次の文で folder の key に限る（audit-evidence/ADR-0007 決定6）。
       [for g in local.guardduty == null ? [] : [local.guardduty] : { Condition = {
         Bool         = { "aws:PrincipalIsAWSService" = "false" }
         ArnNotEquals = { "aws:PrincipalArn" = g.folder_writer_role_arn }
@@ -49,7 +49,7 @@ locals {
   }]
 
   # 文の形は GuardDuty User Guide「Exporting generated findings to Amazon S3」の Bucket Policy の例の、prefix の無い4文。Deny は
-  # Principal を GuardDuty に限る（audit-evidence/ADR-0102 決定1・2）。
+  # Principal を GuardDuty に限る（audit-evidence/ADR-0003 決定1・2）。
   guardduty_statements = flatten([for g in local.guardduty == null ? [] : [local.guardduty] : [
     {
       Sid       = "DenyGuardDutyUnencryptedObjectUploads"
@@ -91,7 +91,7 @@ locals {
     },
   ]])
 
-  # 書き込みの文はアカウントごとに分ける（audit-evidence/ADR-0102 決定4）。
+  # 書き込みの文はアカウントごとに分ける（audit-evidence/ADR-0003 決定4）。
   config_statements = flatten([for accounts in [local.config_accounts] : concat(
     [
       {

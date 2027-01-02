@@ -1,5 +1,5 @@
 # deployment-identity の apply-identity の role が、plan の出力の Bucket の object へ書けるのは apply/* だけで、
-# 消せないこと（ADR-0602 決定13、deployment-identity/ADR-0201 決定10）。IAM（deployment-identity）と
+# 消せないこと（ADR-0025 決定13、deployment-identity/ADR-0005 決定10）。IAM（deployment-identity）と
 # Bucket（state-backend）は別の root の plan に在るので、結合した入力で突き合わせる。
 package plan.deployment_identity_apply_identity_output
 
@@ -26,7 +26,7 @@ output_bucket := declared("output_bucket")
 
 output_bucket_policy := declared("output_bucket_policy")
 
-# apply-identity の role に付けてよい customer managed policy の address（deployment-identity/ADR-0201 決定7）。
+# apply-identity の role に付けてよい customer managed policy の address（deployment-identity/ADR-0005 決定7）。
 raw_managed := object.get(cfg, "managed_policies", null)
 
 # 評価している instance の env でない env に限った policy（lib.env_excluded）は除く。
@@ -183,7 +183,7 @@ deny contains msg if {
 	action != "s3:putobject"
 	some resource in resources(a.statement)
 	reaches_objects(resource)
-	msg := sprintf("[PLAN-AIO-02] %s: apply-identity の role が plan の出力の Bucket の object %s に %s を許しています。許すのは s3:PutObject だけです（ADR-0602 決定13）", [a.path, resource, action])
+	msg := sprintf("[PLAN-AIO-02] %s: apply-identity の role が plan の出力の Bucket の object %s に %s を許しています。許すのは s3:PutObject だけです（ADR-0025 決定13）", [a.path, resource, action])
 }
 
 deny contains msg if {
@@ -207,7 +207,7 @@ deny contains msg if {
 }
 
 # 本リポジトリの CI の role に、払い出した Bucket の object の読み書きを与えない（state-backend/ADR-0002 決定4、repository-wide/
-# ADR-0604 決定16）。判定は PLAN-ROLE-07 と同じ lib/service_buckets.rego による。
+# ADR-0027 決定16）。判定は PLAN-ROLE-07 と同じ lib/service_buckets.rego による。
 deny contains msg if {
 	some a in allows
 	some arn in lib.service_bucket_arns

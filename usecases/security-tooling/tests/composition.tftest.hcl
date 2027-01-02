@@ -1,4 +1,4 @@
-# 鍵・Log Group・CloudTrail が引き受ける role の組み合わせ（security-tooling/ADR-0101 決定5）。role の値は
+# 鍵・Log Group・CloudTrail が引き受ける role の組み合わせ（security-tooling/ADR-0002 決定5）。role の値は
 # internal/cloudtrail-logs の、Log Group の保持・鍵・削除の保護の値は Policy Test（plan.security_tooling）が見る。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {

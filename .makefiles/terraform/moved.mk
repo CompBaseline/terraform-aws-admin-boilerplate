@@ -1,4 +1,4 @@
-## 判定の規則は conftest/hcl/moved/README.md を参照（ADR-0202 決定6）。
+## 判定の規則は conftest/hcl/moved/README.md を参照（ADR-0006 決定6）。
 
 include .makefiles/terraform/hcl-input.mk
 

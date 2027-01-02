@@ -5,7 +5,7 @@
 - Status: Accepted
 - Date: 2026-11-19
 - Scope: finops
-- Related: repository-wide/ADR-0102, repository-wide/ADR-0202, repository-wide/ADR-0204, repository-wide/ADR-0206, repository-wide/ADR-0207, finops/ADR-0101
+- Related: repository-wide/ADR-0003, repository-wide/ADR-0006, repository-wide/ADR-0008, repository-wide/ADR-0010, repository-wide/ADR-0011, finops/ADR-0003
 
 ## Context
 
@@ -21,7 +21,7 @@ AWS Well-Architected の COST02-BP05 は、アカウントごとにアカウン�
 2. 予算はそのアカウントの費用の全体を見る。管理アカウントの予算は組織の費用の全体を見る。予算を費用の filter で絞らない。
 3. monitor は AWS managed monitor を1つ置く。次元は、管理アカウント（`env = "admin"`）ではメンバーアカウントごと（`LINKED_ACCOUNT`）、ほかのアカウントでは AWS のサービスごと（`SERVICE`）とする。次元は `env` から導き、入力にしない。
 4. 管理アカウントに bootstrap の前提として在る AWS services monitor と、その email の subscription を、`finops` は扱わない。取り込まず、作り直さない。
-5. 予算をタグで切ったワークロードの単位に持つこと（COST01-BP05 の後半）を採らない。公式推奨から外れるので、下の「公式推奨からの逸脱」に記録する（repository-wide/ADR-0207 (default-value-policy) 決定11）。
+5. 予算をタグで切ったワークロードの単位に持つこと（COST01-BP05 の後半）を採らない。公式推奨から外れるので、下の「公式推奨からの逸脱」に記録する（repository-wide/ADR-0011 (default-value-policy) 決定11）。
 
 ## 検討した代替案
 
@@ -35,7 +35,7 @@ AWS Well-Architected の COST02-BP05 は、アカウントごとにアカウン�
 
 ### 案C: 管理アカウントの AWS services monitor を `finops` が持つ
 
-自動で作られた monitor を人が消してから `finops` が作るか、import で取り込む。消してから apply までの間は検知が止まり、bootstrap の手順と `make setup-bootstrap-check-account`（`scripts/aws/bootstrap-check`）の書き換えが要る。import は repository-wide/ADR-0202 (internal-topology-as-implementation-detail) 決定7 の範囲の外である。
+自動で作られた monitor を人が消してから `finops` が作るか、import で取り込む。消してから apply までの間は検知が止まり、bootstrap の手順と `make setup-bootstrap-check-account`（`scripts/aws/bootstrap-check`）の書き換えが要る。import は repository-wide/ADR-0006 (internal-topology-as-implementation-detail) 決定7 の範囲の外である。
 
 ### 評価
 
@@ -47,7 +47,7 @@ AWS Well-Architected の COST02-BP05 は、アカウントごとにアカウン�
 | Maintainability | 低 | 高 | 低 | 高 |
 | Scope Control | 低（越境の通知が要る） | 中（組織全体を見ない） | 低 | 高 |
 
-評価軸の定義は repository-wide/ADR-0101 (architecture-principles) を参照する。
+評価軸の定義は repository-wide/ADR-0002 (architecture-principles) を参照する。
 
 ## 意図的に捨てるもの
 
@@ -72,8 +72,8 @@ AWS Well-Architected の COST02-BP05 は、アカウントごとにアカウン�
 ## 公式推奨からの逸脱
 
 - 外れる推奨: AWS Well-Architected COST01-BP05 の「Set a budget for the overall account spend, and a budget for the workload by using tags」の後半（ワークロードの単位の予算）
-- 外れる理由: ワークロードの単位で予算を切るには、予算の filter（`cost_filter`・`filter_expression`）に、タグの名前と値を Provider と API の表現のまま渡すことになる（repository-wide/ADR-0204 (no-generic-escape-hatch)）。このユースケースは、サービスの費用を見分けるための cost allocation tag を持つ（finops/ADR-0002）が、それで予算を切らない
-- ユースケース上の制約: 1つのアカウントに1つの env だけを置く（repository-wide/ADR-0604 (state-split-by-apply-role) 決定1）。アカウントの費用の全体の予算が、その env の予算になる。1つの env には複数のサービスが載ることがあり、finops/ADR-0002 が、見ることに限ってその費用を分ける
+- 外れる理由: ワークロードの単位で予算を切るには、予算の filter（`cost_filter`・`filter_expression`）に、タグの名前と値を Provider と API の表現のまま渡すことになる（repository-wide/ADR-0008 (no-generic-escape-hatch)）。このユースケースは、サービスの費用を見分けるための cost allocation tag を持つ（finops/ADR-0002）が、それで予算を切らない
+- ユースケース上の制約: 1つのアカウントに1つの env だけを置く（repository-wide/ADR-0027 (state-split-by-apply-role) 決定1）。アカウントの費用の全体の予算が、その env の予算になる。1つの env には複数のサービスが載ることがあり、finops/ADR-0002 が、見ることに限ってその費用を分ける
 - 影響: cost では、1つのアカウントの中の部分ごとの超過を予算では検知しない。サービスごとの異常は `SERVICE` の monitor が見る。security と availability への影響は無い
 - 代替案: タグの名前と値を型付きの入力で受けて filter を組む案。このユースケースが額・宛先・サービスの一覧を持つことになり、採らない（finops/ADR-0002）
 - 見直し条件: サービスごとの超過の検知が要るようになったとき。サービスの名前を型付きの入力で受けるとき

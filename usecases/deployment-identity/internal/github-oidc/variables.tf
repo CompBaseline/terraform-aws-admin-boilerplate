@@ -37,7 +37,7 @@ variable "state_key_arn" {
 
 # sample:begin
 variable "output_key_arn" {
-  description = "退役中の旧の出力の鍵の ARN（identity root が鍵 ID から組む）。apply の role と boundary の鍵の Deny の Resource と、その鍵を Terraform の管理から外す apply の refresh の読み取り（plan と apply-identity の ReadOutputKey）にだけ使う（deployment-identity/ADR-0201 決定4）。"
+  description = "退役中の旧の出力の鍵の ARN（identity root が鍵 ID から組む）。apply の role と boundary の鍵の Deny の Resource と、その鍵を Terraform の管理から外す apply の refresh の読み取り（plan と apply-identity の ReadOutputKey）にだけ使う（deployment-identity/ADR-0005 決定4）。"
   type        = string
 }
 
@@ -139,13 +139,13 @@ variable "log_archive_account_id" {
 }
 
 variable "ops_ledger_key_arn" {
-  description = "ops-migrate の記録の鍵（log-archive の ops-ledger）の完全な ARN。log-archive のほかの env の identity root が alias の ARN から引いて渡す（deployment-identity/ADR-0201 決定24）。null なら ops-migrate の role に鍵の文を置かない。log-archive では渡さない。"
+  description = "ops-migrate の記録の鍵（log-archive の ops-ledger）の完全な ARN。log-archive のほかの env の identity root が alias の ARN から引いて渡す（deployment-identity/ADR-0005 決定24）。null なら ops-migrate の role に鍵の文を置かない。log-archive では渡さない。"
   type        = string
   default     = null
 }
 
 variable "ops_topic_deletions" {
-  description = "ops-migrate の移行が消す SNS Topic の名前（deployment-identity/ADR-0201 決定24 の書き込みの操作）。ops-apply の role に、自分のアカウントの provider の region のこれらの Topic の完全な ARN への `sns:DeleteTopic` を置く。空なら置かない。名前は `<name_prefix>-` で始め、英数字と `-`・`_` だけにし、Terraform が置く Topic の名前とどちら向きにも前方一致させない。"
+  description = "ops-migrate の移行が消す SNS Topic の名前（deployment-identity/ADR-0005 決定24 の書き込みの操作）。ops-apply の role に、自分のアカウントの provider の region のこれらの Topic の完全な ARN への `sns:DeleteTopic` を置く。空なら置かない。名前は `<name_prefix>-` で始め、英数字と `-`・`_` だけにし、Terraform が置く Topic の名前とどちら向きにも前方一致させない。"
   type        = list(string)
   default     = []
   nullable    = false
@@ -163,7 +163,7 @@ variable "provision_service" {
 }
 
 variable "service_cost_tag_active" {
-  description = "コスト配分タグを有効にする権限を plan と apply の role に付けるか（finops/ADR-0002 決定7、deployment-identity/ADR-0201 決定13）。管理アカウントだけで true にする。"
+  description = "コスト配分タグを有効にする権限を plan と apply の role に付けるか（finops/ADR-0002 決定7、deployment-identity/ADR-0005 決定13）。管理アカウントだけで true にする。"
   type        = bool
   nullable    = false
 }

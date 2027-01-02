@@ -20,11 +20,11 @@ import (
 
 var (
 	errPlanRow       = xerrors.New("env の plan を、線の Pull Request が必須としません")
-	errNotBringingUp = xerrors.New("立ち上げ中の env ではありません（ADR-0603 決定49）")
+	errNotBringingUp = xerrors.New("立ち上げ中の env ではありません（ADR-0026 決定49）")
 	errApprovers     = xerrors.New("立ち上げの承認者が揃っていません（make setup-environments-apply）")
 )
 
-// unplacedMarked は、足している途中の印（bringing_up）が付き、木に root がどちらも無い env を返します。無ければ空。ADR-0603 決定12
+// unplacedMarked は、足している途中の印（bringing_up）が付き、木に root がどちらも無い env を返します。無ければ空。ADR-0026 決定12
 // の例外と、deployment-identity の root をまだ求めないことは、この env だけに当たる。
 func unplacedMarked(root string, b branches) (string, error) {
 	d, ok := b.BringingUp()
@@ -42,7 +42,7 @@ func unplacedMarked(root string, b branches) (string, error) {
 }
 
 // checkPlanRows は、デプロイブランチの env ごとに、checks.json がその env の plan を線の Pull Request で必須とすることを
-// 確かめます（ADR-0603 決定12）。unplaced（[unplacedMarked]）だけは、逆に、plan の検査が無いことを求める。
+// 確かめます（ADR-0026 決定12）。unplaced（[unplacedMarked]）だけは、逆に、plan の検査が無いことを求める。
 func checkPlanRows(b branches, checks checksdecl.Decl, unplaced string) error {
 	for _, d := range b.Deploy {
 		var rows []checksdecl.Check
@@ -135,7 +135,7 @@ func checkBringingUpReviewers(path string, envs []environment) (string, error) {
 }
 
 // checkNamedMark は、足している途中の印（bringing_up）の付いた env が在るなら、それを named が名指すことを確かめます。逆は求めない ——
-// admin は印を持てず、印を外した後も承認者は残る（ADR-0603 決定49・50）。
+// admin は印を持てず、印を外した後も承認者は残る（ADR-0026 決定49・50）。
 func checkNamedMark(b branches, named string) error {
 	if d, ok := b.BringingUp(); ok && d.Env != named {
 		return xerrors.Wrapf(errDeclaration, "足している途中の印の付いた env %s を、%s の %s が名指していません（名指し: %q）", d.Env, environmentsFile, bringup.ReviewersKey, named)
@@ -170,14 +170,14 @@ func checkNamedPending(root string, b branches, named string) error {
 		return xerrors.Wrapf(errDeclaration, "%s の足している途中の印の付いた env %s が、%s の pending_envs にありません", branchesFile, marked, bootstrapclose.DeclFile)
 	}
 	if named != "" && named != decl.ManagementEnv && !slices.Contains(pending.Pending, named) {
-		return xerrors.Wrapf(errDeclaration, "%s の %s が名指す env %s が、%s の pending_envs にありません。承認者を外す変更を先に merge し、その後で pending_envs から外してください（外してよい条件は ADR-0603 決定49。確かめるのは make bringing-up-removable-check）",
+		return xerrors.Wrapf(errDeclaration, "%s の %s が名指す env %s が、%s の pending_envs にありません。承認者を外す変更を先に merge し、その後で pending_envs から外してください（外してよい条件は ADR-0026 決定49。確かめるのは make bringing-up-removable-check）",
 			environmentsFile, bringup.ReviewersKey, named, bootstrapclose.DeclFile)
 	}
 	return nil
 }
 
 // checkApprovers は、宣言が名指す立ち上げ中の env について、承認者を置く environment の実態が宣言どおりであることを、読み取りだけで
-// 確かめます。role もブランチも要らない —— 承認者は、そのどちらよりも前に置く（ADR-0603 決定49）。
+// 確かめます。role もブランチも要らない —— 承認者は、そのどちらよりも前に置く（ADR-0026 決定49）。
 func checkApprovers(ctx context.Context, root string, c githubClient, repo string, out io.Writer) error {
 	want, err := loadDesired(root)
 	if err != nil {
@@ -201,7 +201,7 @@ func checkApprovers(ctx context.Context, root string, c githubClient, repo strin
 		return xerrors.Wrapf(errApprovers, "env %s: %d 件", want.BringingUp.Env, len(problems))
 	}
 	names := bringup.ApproverEnvironments(want.BringingUp.Env)
-	fmt.Fprintf(out, "✅ %s: 立ち上げ中の env %s の environment %d 件（%s）の承認者は、リポジトリの所有者だけです\n",
+	fmt.Fprintf(out, "✅ %s: 立ち上げ中の env %s の environment %d 件（%s）の承認者は、宣言から解決したユーザー1人です\n",
 		toolName, want.BringingUp.Env, len(names), strings.Join(names, "・"))
 	return nil
 }

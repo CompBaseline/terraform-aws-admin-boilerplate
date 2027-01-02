@@ -118,7 +118,7 @@ type plannedChange struct {
 }
 
 // bucketCopyStale は、update の項目 r（変わった最上位の属性 attrs）が、バケット（aws_s3_bucket）の写しの古さかを返します
-// （ADR-0601 決定12）。変わった属性は policy と server_side_encryption_configuration に限り、同じ module の同じ bucket 名の
+// （ADR-0024 決定12）。変わった属性は policy と server_side_encryption_configuration に限り、同じ module の同じ bucket 名の
 // バケットと写しの元（bucket policy・暗号化の設定）がそれぞれ1つずつだけ在り、写しの元の plan がどちらも変更なし（no-op。
 // 宣言どおり）で、変わった属性の refresh した値が、対応する写しの元の refresh した値に一致することを求める。写しの元を
 // 読めない、写しが空なら外さない。bucket 名が前回と違えば、変わった属性に bucket が入るので外さない。

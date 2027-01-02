@@ -1,9 +1,9 @@
-## Semgrep CE による Terraform の検査（ADR-0501 決定6・19）
+## Semgrep CE による Terraform の検査（ADR-0019 決定6・19）
 ##
 ## ルールは semgrep-rules の commit で固定し、リポジトリに置かずに実行時に取得する（Semgrep Rules
 ## License v1.0 はルールの配布を許さない）。取得はホストで行う。
 ##
-## 例外は該当行の直前の `# nosemgrep: <rule-id>` で持つ（ADR-0501 決定13）。rule-id は `terraform.` から始まる。
+## 例外は該当行の直前の `# nosemgrep: <rule-id>` で持つ（ADR-0019 決定13）。rule-id は `terraform.` から始まる。
 ## 判定の実体は scripts/terraform/iac-scan（結果は tmp/semgrep/out）。docker を呼ぶのでホストで走る（.makefiles/README.md）。
 SEMGREP_RULES_COMMIT := 16b9e6d45f10649f6a531ec4838ed9924372c3bc
 # 上の commit の terraform/ の *.yaml / *.yml を名前順に並べた sha256 の一覧の sha256（形は scripts/terraform/iac-scan の

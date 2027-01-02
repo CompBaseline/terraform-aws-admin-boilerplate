@@ -1,4 +1,4 @@
-# 宣言した Bucket と鍵の resource-based policy が、宣言した1つだけであること（state-backend/ADR-0101・ADR-0104）。
+# 宣言した Bucket と鍵の resource-based policy が、宣言した1つだけであること（state-backend/ADR-0003・ADR-0006）。
 # 宣言の外の resource が同じ resource を指すと、宣言した文書を読む Policy が読まない文書が実体になりうる。
 package plan.resource_policy_exclusive
 
@@ -14,7 +14,7 @@ specs := [
 	{"type": "aws_kms_key_policy", "attr": "key_id", "target": ["state_backend", "state_key"], "policy": ["state_backend", "key_policy"], "refs": ["id", "key_id", "arn"]},
 ]
 
-# 管理アカウントの identity root にだけ在る組（organization-baseline/ADR-0102 の account status report の Bucket と鍵）。
+# 管理アカウントの identity root にだけ在る組（organization-baseline/ADR-0003 の account status report の Bucket と鍵）。
 # instance に付け替えず、宣言の module が入力に在るときだけ、宣言の address が在ることを求める。
 ec2_report := ["organization_baseline", "ec2_report"]
 

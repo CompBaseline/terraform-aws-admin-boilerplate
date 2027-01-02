@@ -6,16 +6,16 @@
 
 | 段 | make | 判定するもの |
 | --- | --- | --- |
-| Rego のテスト | `infra-code-verify` | 各 deny が違反する入力と違反しない入力の両方で検証されていること（ADR-0402 決定7-9 の規律） |
+| Rego のテスト | `infra-code-verify` | 各 deny が違反する入力と違反しない入力の両方で検証されていること（ADR-0018 決定7-9 の規律） |
 | 宣言の突き合わせ | `infra-code-decl-check` | ソースの所在の実体、参照する ADR、言語の required context、code owner の宣言、required の宣言 |
 | 検出 | `infra-code-detect` | 入力の形と独立の数（`scripts/terraform/hcl-tally` のファイルの一覧・行頭の block の数）、型の分類、コードを実行させる構成要素と許可リストの照合、path、規則が評価されたこと |
 
 HCL のソースから判定できるものはこの木の Rego が持ち、ファイルシステムと Markdown と他の宣言を
 読むものは [`scripts/terraform/infra-code-gate`](../../../scripts/README.md) が持つ。Rego はファイルシステムを見られず、
-Conftest は Markdown を読まないためである（ADR-0103 決定11）。
+Conftest は Markdown を読まないためである（ADR-0004 決定11）。
 
 入力は [`scripts/terraform/hcl-input`](../../../scripts/README.md) が走査の root の下の通常のファイルすべてから作る JSON 1つで
-（ADR-0501 決定5）、名前空間 `infra_code` がそれを1度に評価する。許可リストの項目がどの構成要素にも当たらない
+（ADR-0019 決定5）、名前空間 `infra_code` がそれを1度に評価する。許可リストの項目がどの構成要素にも当たらない
 ことは、全ファイルを見ないと決まらない。hcl-input が失敗すれば make はそこで止まり、Conftest を起動しない
 （`❌ hcl-input:` で始まる行が名指すファイルを直す）。Conftest の違反は `infra-code-gate count` が報告する。
 
@@ -31,7 +31,7 @@ deny のメッセージは固定の ID で始まり、何を直すかを含む�
 | `IC004` | 宣言に未知のキーがある。型の行の `executes_code` が `true` / `false` でない。許可リストの項目に `id` か `owner` が無い。項目の `reasons` が、理由の符号の重複の無い空でない配列でない。provider の `command_blocks` が、`command_block:<block>` の符号に書ける位置の重複の無い配列でない。宣言そのものが無い | キーの綴りを直す / 足りないキーを書く |
 | `IC005` | 入力（hcl-input の JSON）の形が違う。または読んだファイルの集合が `hcl-tally` の一覧と、ファイルごとのトップレベルの block の数が行頭の数えと違う。崩れた入力の上では、それを読む規則を評価しない | `make infra-code-gate` から起動する。行頭の数えとの差は、ヒアドキュメントやブロックコメントの行頭に block の頭の形が在る |
 | `IC010` | 型の分類に無い型 | [`decl.json`](decl.json) の `types` に1行足す |
-| `IC011` | 許可リストに無いインフラ内コード。または、許可リストに在る構成要素の検出のうち、項目の `reasons` が挙げない理由のもの | `allowlist` に項目を足す。本リポジトリ所有なら ADR-0103 決定13 の ADR を書く。項目は在るなら、意図したコードのときだけ `reasons` に理由を足す |
+| `IC011` | 許可リストに無いインフラ内コード。または、許可リストに在る構成要素の検出のうち、項目の `reasons` が挙げない理由のもの | `allowlist` に項目を足す。本リポジトリ所有なら ADR-0004 決定13 の ADR を書く。項目は在るなら、意図したコードのときだけ `reasons` に理由を足す |
 | `IC012` | 決定9 が決定5 の側に置く型を、そうでない側に分類している | `executes_code` を `true` にする |
 | `IC013` / `IC014` | provider の分類に無い provider / source がリテラルでない。`required_providers` の source は、provider ブロックが無くても対象になる | `providers` に1行足す / source をリテラルにする |
 | `IC020` | 許可リストの項目がどのインフラ内コードにも当たらない。または項目の `reasons` の理由が、その構成要素のどの検出にも当たらない | 項目を消す / その理由を `reasons` から外す |
@@ -39,11 +39,11 @@ deny のメッセージは固定の ID で始まり、何を直すかを含む�
 | `IC034` | 許可リストの項目が、コードをリストで渡す引数（`external` の `program` 等）を持つ | 許可リストには載せられない。どの要素がコードかを決められず、path を検査できないため |
 
 `IC010` と `IC011` の直し方は宣言を足すことだが、宣言の各行は code owner の review の対象である
-（ADR-0103 決定14）。
+（ADR-0004 決定14）。
 
 ## 宣言
 
-[`decl.json`](decl.json) が1箇所に持つ（ADR-0103 決定12）。そのパスは `.makefiles/terraform/infra-code.mk` の
+[`decl.json`](decl.json) が1箇所に持つ（ADR-0004 決定12）。そのパスは `.makefiles/terraform/infra-code.mk` の
 `IC_DECL` だけが持ち、Conftest の `--data` と `infra-code-gate decl` の `-decl` へ同じファイルを渡す。
 `--data` にディレクトリを渡すと、そこに在る他のファイルも深くマージされて検出の入力に混ざる。
 
@@ -69,7 +69,7 @@ deny のメッセージは固定の ID で始まり、何を直すかを含む�
 provisioner を持つ `removed` ブロックは `<module のディレクトリ>#removed.<from のアドレス>` と書く。
 module が何度呼ばれても、項目は1つで済む。
 
-項目の `reasons` は、その構成要素について受け入れる検出の理由の符号の配列である（ADR-0103 決定12）。項目は、挙げた理由の
+項目の `reasons` は、その構成要素について受け入れる検出の理由の符号の配列である（ADR-0004 決定12）。項目は、挙げた理由の
 検出だけを通す。挙げない理由の検出は `IC011`、その構成要素の検出に当たらない理由は `IC020` で落ちる。
 
 | 符号 | 検出の理由 |
@@ -86,7 +86,7 @@ module が何度呼ばれても、項目は1つで済む。
 | `external` | `repository`（`<host>/<owner>/<repo>`）、`reasons` |
 
 本リポジトリ所有の項目を足すときは、`source` の行を [`.github/CODEOWNERS`](../../../.github/CODEOWNERS) にも足す。
-`language` は `languages` に在り、その `contexts` は required の宣言に在る必要がある（ADR-0103 決定18）。
+`language` は `languages` に在り、その `contexts` は required の宣言に在る必要がある（ADR-0004 決定18）。
 
 インラインのコード（CloudFront Functions の `code` 等）を持つ項目は、`source` に宣言したファイルそのものを書く。
 
@@ -104,11 +104,11 @@ module が何度呼ばれても、項目は1つで済む。
 - override のファイルによる合成を再現しない。ブロックごとに検出するので、override のファイルが足した
   provisioner も検出する。合成した後の引数の値は見ない
 - `path_args` と `body_args` の網羅。引数の追加を伴う provider の更新で、型の行を見直すのは review である
-  （ADR-0103「保証しないこと」）
+  （ADR-0004「保証しないこと」）
 - 本リポジトリ所有のコードのソース、依存ライブラリ、ビルド手順がリポジトリ内に在ること（決定17）
 - `user_data` の内容が起動処理に限られること（決定19）
 - module の `source` が指す先。検出はリポジトリ内の HCL を読むので、リポジトリの外から取り込む module の中身は
-  見ない。`source` をリポジトリ内の相対パスに限るのは層検査（ADR-0102 決定17）である
+  見ない。`source` をリポジトリ内の相対パスに限るのは層検査（ADR-0003 決定17）である
 - 静的に確定する path として扱うのは、文字列のリテラルと、先頭だけが `path.module` の参照で残りが文字列の
   テンプレートと、それを第1引数に取る `file()` 系の関数（後の引数は問わない）だけである。それ以外
   （`data.archive_file` の出力を含む）は落とす

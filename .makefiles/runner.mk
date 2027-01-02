@@ -1,19 +1,19 @@
 ## 検査をどこで走らせるか。**検査の定義そのものはここに書かない。**
-## 実行環境の差はこの前置きだけで表す（ADR-0503 決定8）。
+## 実行環境の差はこの前置きだけで表す（ADR-0021 決定8）。
 ##
 ##   RUNNER_MODE=container （既定）  mise.toml から組んだイメージで実行する
 ##   RUNNER_MODE=host              用意済みの道具を直接実行する
 ##
-## CI は host で呼ぶ（ADR-0503 決定7）。道具の版はどちらの経路でも mise.toml が決める。
+## CI は host で呼ぶ（ADR-0021 決定7）。道具の版はどちらの経路でも mise.toml が決める。
 
 RUNNER_MODE ?= container
 
-## npm 側の道具をホストで起動する前置き（ADR-0503 決定7・17）。lockfile を frozen で入れてから、
+## npm 側の道具をホストで起動する前置き（ADR-0021 決定7・17）。lockfile を frozen で入れてから、
 ## 入れた先の道具を起動する。排他・install・起動は scripts/toolchain/node-tools の exec が持つ。
 NODE_TOOLS_DIR := docker/tools/node
 NODE_INSTALL_LOCK := tmp/node-tools-install.lock
 
-## PyPI 側の道具をホストで起動する前置き（ADR-0503 決定7・17）。lockfile をハッシュ照合つきで venv へ同期してから、
+## PyPI 側の道具をホストで起動する前置き（ADR-0021 決定7・17）。lockfile をハッシュ照合つきで venv へ同期してから、
 ## venv の道具を起動する。排他・同期・起動は scripts/toolchain/python-tools の exec が持つ。
 PYTHON_TOOLS_IN := python/graphify.in
 PYTHON_TOOLS_LOCK := python/pylock.graphify.toml
@@ -45,7 +45,7 @@ PY_TOOL = $(call COMPOSE_RUN,python_tool_runner)
 endif
 
 ## 運用機構（scripts/）の起動。`go run` にせず、ビルドしてからリポジトリ直下で実行する（理由は .makefiles/README.md）。
-## どの前置きも GOWORK=off を export する（ADR-0103 決定14）。RUN_SCRIPT 系ではビルドと、起動した道具が呼ぶ go に効く。
+## どの前置きも GOWORK=off を export する（ADR-0004 決定14）。RUN_SCRIPT 系ではビルドと、起動した道具が呼ぶ go に効く。
 ## BUILD_SCRIPT_HOST ではビルドにだけ効き、後で別に起動する道具の環境には届かない。
 ##
 ## 起動する前置きは、道具を tmp/bin の下の自分だけの一時ディレクトリ（.run.<道具>.tmp.XXXXXX、mktemp -d）へビルドし、

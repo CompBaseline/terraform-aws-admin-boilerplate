@@ -6,7 +6,7 @@
 
 **これは配送物ではない。** このリポジトリが配送するのは Terraform の構成であって、コンテナではない。
 版の出所は [`mise.toml`](../../mise.toml) だけで、このディレクトリは版を1つも持たない
-（[ADR-0503](../../docs/adr/0503-tool-execution-form.md) 決定1・決定2）。
+（[ADR-0021](../../docs/adr/0021-tool-execution-form.md) 決定1・決定2）。
 
 ## ビルドターゲット
 
@@ -20,10 +20,10 @@
 | `python_tools_builder` | `python:*-slim-bookworm` | 道具を lockfile どおりに、ハッシュ照合つきで venv へ入れる段 |
 | `python_tools` | `python:*-slim-bookworm` | 入れた venv だけを持つ提供段。uv を残さない |
 | `portal_tools_builder` | `python:*-slim-bookworm` | 構成図を描く道具を、専用の lockfile どおりに venv へ入れる段 <!-- sample:line --> |
-| `portal_tools` | `python:*-slim-bookworm` | その venv と Graphviz を持つ提供段（ADR-0704） <!-- sample:line --> |
+| `portal_tools` | `python:*-slim-bookworm` | その venv と Graphviz を持つ提供段（ADR-0033） <!-- sample:line --> |
 
 段を分けるのは、提供段に version manager 本体と install のキャッシュを残さないためである
-（ADR-0503 決定11）。ベースイメージは digest で固定する（同 決定10）—— tag だけの参照は、
+（ADR-0021 決定11）。ベースイメージは digest で固定する（同 決定10）—— tag だけの参照は、
 付け替えられた時点で別のイメージを黙って引く。digest の SSOT は
 [`docker/images-pin.toml`](../images-pin.toml) で、`make pin-images-check` がずれを見る。
 
@@ -42,11 +42,11 @@
 | `portal_tools` | `terravision`（必須の検査の経路には載せない） <!-- sample:line --> |
 
 **`terraform` はここに居ない。** 人と CI が最も頻繁に叩く単一の静的バイナリであり、資格情報の
-受け渡しに境界を増やさないため、mise がホストへ入れたものを直接実行する（ADR-0503 決定5）。
+受け渡しに境界を増やさないため、mise がホストへ入れたものを直接実行する（ADR-0021 決定5）。
 
 **Checkov / KICS / Semgrep CE もここに居ない。** 上流がイメージとして配布する道具であり、そのイメージで
 実行する。版は `docker-compose.yaml` の `image:` の tag が、digest は `docker/images-pin.toml` が持つ
-（ADR-0503 決定4・10、ADR-0501 決定19）。
+（ADR-0021 決定4・10、ADR-0019 決定19）。
 
 `node_tools` は mise を持たず、install は pnpm が行う —— mise は宣言された node が mise 経由で
 入っていることを要求し、ベースイメージの node を認めないためである。**この段は `mise.toml` を
@@ -61,7 +61,7 @@
 | Dockerfile の pnpm の版と配布物の sha256 | `make pin-pnpm-resolve` | `make pin-pnpm-check`（版と形）、`make node-tools-image-check`（照合） |
 
 pnpm は単体のバイナリを GitHub Release から取り、sha256 を照合してから置く。道具は lockfile を
-frozen で入れる（ADR-0503 決定17・18）。install 時の script の実行は
+frozen で入れる（ADR-0021 決定17・18）。install 時の script の実行は
 [`node/pnpm-workspace.yaml`](node/pnpm-workspace.yaml) が宣言し、宣言は空である ——
 script を持つ依存が現れた時点で install が落ちる。
 
@@ -71,7 +71,7 @@ lockfile がずれた時点でイメージ自体が組めなくなるためで�
 
 `python_tools` も mise を持たず、install は uv が行う。node と同じく、mise はベースイメージの Python を
 認めない。PyPI の道具の段は alpine ではなく glibc（bookworm）に置く —— musl では aarch64 の wheel が揃わず、
-wheel だけでは解けない（ADR-0503 決定16）。uv は上流が配布するイメージから取り、digest は
+wheel だけでは解けない（ADR-0021 決定16）。uv は上流が配布するイメージから取り、digest は
 [`docker/images-pin.toml`](../images-pin.toml) が持つ。uv に Python を取りに行かせず
 （`UV_PYTHON_DOWNLOADS=never`）、ベースイメージの Python を使う。
 
@@ -83,7 +83,7 @@ wheel だけでは解けない（ADR-0503 決定16）。uv は上流が配布す
 | [`python/pylock.terravision.toml`](../../python/pylock.terravision.toml)（中身は上と同じ） | `make py-lock` | `make py-lock-check`、`portal_tools` の build（ハッシュの照合） <!-- sample:line --> |
 | Dockerfile の Python と uv のイメージの tag | `make versions-apply` | `make versions-check` |
 
-lockfile は PEP 751 の形で、配布物ごとにファイル名とハッシュと公開時刻を持つ（ADR-0503 決定15）。
+lockfile は PEP 751 の形で、配布物ごとにファイル名とハッシュと公開時刻を持つ（ADR-0021 決定15）。
 解決時は `--only-binary :all:` で wheel 以外を拒み、推移的な依存には供給網の窓を掛ける。直接の依存の窓は
 `mise.toml` に対して tool-cooldown が掛け、二重に掛けない（同 決定18）。同期は `--require-hashes` と
 `--no-build` で行う（同 決定16・17。uv は `--no-build` と `--only-binary` を併せて受けない）。lockfile の生成はホストの uv で行い、照合は PyPI を引かずに
@@ -107,7 +107,7 @@ Dockerfile が固定せずに取るもの（OS のパッケージ）は、ハッ
 ## 実行方法
 
 **直接は叩かない。** `make` のターゲットが `RUNNER_MODE` に応じて前置きを切り替える
-（ADR-0503 決定8・決定9）。
+（ADR-0021 決定8・決定9）。
 
 ```sh
 make md-lint                    # RUNNER_MODE=container（既定）—— コンテナで実行
@@ -124,5 +124,5 @@ make md-lint RUNNER_MODE=host   # ホストで実行。npm の道具はこの lo
 3. 供給網のクールダウンが掛かる（`make tool-cooldown-gate`）。公開直後の版は窓に入る。
 
 この install 群は `MISE_LOCKED` で `mise.lock` の取得元と照合値からだけ入れ、版と取得元を GitHub API に
-問い合わせない（ADR-0503 決定2）。lock に無い道具と宣言と違う版は入れずに落ちる。トークンを渡すときは
-build 引数ではなく secret で渡す（ADR-0503 決定12）—— build 引数はイメージの履歴に残る。
+問い合わせない（ADR-0021 決定2）。lock に無い道具と宣言と違う版は入れずに落ちる。トークンを渡すときは
+build 引数ではなく secret で渡す（ADR-0021 決定12）—— build 引数はイメージの履歴に残る。

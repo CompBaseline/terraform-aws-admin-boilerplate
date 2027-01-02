@@ -1,10 +1,10 @@
-## root の構成と backend 設定の不変条件の検査（ADR-0604 決定2-4・7・8。ADR-0501 決定5 がソースの構造の規約として
+## root の構成と backend 設定の不変条件の検査（ADR-0027 決定2-4・7・8。ADR-0019 決定5 がソースの構造の規約として
 ## Conftest に割り当てるもの）
 ##
 ## 判定は conftest/hcl/root/ の Rego が持つ（規則は conftest/hcl/root/README.md）。
 ## ここが持つのは、道具を起動する順だけである。前の段が落ちれば、make はそこで止まり Conftest を起動しない。
 ##
-## 読んだものの数は独立の経路の数と突き合わせる（ADR-0702 決定15。段の説明は conftest/hcl/root/README.md）。
+## 読んだものの数は独立の経路の数と突き合わせる（ADR-0031 決定15。段の説明は conftest/hcl/root/README.md）。
 ## 規則の無い名前空間を渡された Conftest は何も数えずに 0 で終えるので、規則の評価の数は
 ## tf-local policy-result が Rego の deny contains の数と突き合わせる。
 

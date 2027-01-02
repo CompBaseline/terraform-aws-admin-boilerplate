@@ -197,7 +197,7 @@ run "with_config" {
     }
   }
 
-  # Config の配信は受けの Bucket が受け、保管庫は複製でだけ受ける（audit-evidence/ADR-0106）。
+  # Config の配信は受けの Bucket が受け、保管庫は複製でだけ受ける（audit-evidence/ADR-0007）。
   assert {
     condition = jsondecode(aws_s3_bucket_policy.this.policy) == {
       Version = "2012-10-17"
@@ -253,7 +253,7 @@ run "with_guardduty" {
     }
   }
 
-  # GuardDuty の書き出しは受けの Bucket が受け、保管庫は複製でだけ受ける（audit-evidence/ADR-0106）。
+  # GuardDuty の書き出しは受けの Bucket が受け、保管庫は複製でだけ受ける（audit-evidence/ADR-0007）。
   assert {
     condition = jsondecode(aws_s3_bucket_policy.this.policy) == {
       Version = "2012-10-17"
@@ -299,7 +299,7 @@ run "with_config_and_guardduty" {
   }
 }
 
-# 証跡を読む別のアカウントの role（audit-evidence/ADR-0102 決定2）。Deny と trail の文はそのままで、読み手の2文が後ろに付く。
+# 証跡を読む別のアカウントの role（audit-evidence/ADR-0003 決定2）。Deny と trail の文はそのままで、読み手の2文が後ろに付く。
 run "with_reader" {
   command = plan
 

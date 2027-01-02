@@ -1,6 +1,6 @@
 // Package releaserecord は、Release のタグの前に、固定した commit について、管理側の usecase ごとの必須の検査
 // （`.github/settings/release-checks.json`）を、実際に走った run の結果と突き合わせ、記録と達否を作る
-// （ADR-0601 決定25）。外界に触れず、集めた結果だけを読む。
+// （ADR-0024 決定25）。外界に触れず、集めた結果だけを読む。
 //
 // 読む結果は2つの run に限る。固定した commit で起動した scheduled-verify の run（job の結論と、対象の単位ごとの
 // 結果）と、drift の run（root ごとに実際に plan した commit と木と判定）である。読めない・欠けた・重なった結果、
@@ -470,7 +470,7 @@ func policyRows(d releasecheckdecl.Decl, name string, stages map[string]map[stri
 }
 
 // driftRows は、usecase を呼ぶ root ごとの drift の行。root の記録がちょうど1つあり、その木が固定した commit の木と
-// 一致し、clean であるときに限り満たす（ADR-0601 決定25）。
+// 一致し、clean であるときに限り満たす（ADR-0024 決定25）。
 func driftRows(roots []string, tree string, drifts map[string][]driftrecord.Record) []Row {
 	if len(roots) == 0 {
 		return []Row{{Check: CheckDrift, Unit: "env", Status: Unmet, Reason: "usecase を呼ぶ root がありません", Note: driftNote}}

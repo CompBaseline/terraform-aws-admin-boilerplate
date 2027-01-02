@@ -564,7 +564,7 @@ func checkAggregator(o options, c *client, w io.Writer) error {
 
 // placedEnvRegions は、ab を env の account-baseline の options にして、env が Config の記録を置くかと、置くならその partition
 // のリージョンの集合（整列）を返す。記録を置かない env の root は読まない。使うリージョンは、その env の root の provider の
-// リージョンから組む（repository-wide/ADR-0209 決定8）。集合が空なら errDeclShape。
+// リージョンから組む（repository-wide/ADR-0013 決定8）。集合が空なら errDeclShape。
 func placedEnvRegions(o options, ab *options, env, partition string) ([]string, bool, error) {
 	ab.env = env
 

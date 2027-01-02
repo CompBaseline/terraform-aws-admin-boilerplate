@@ -2,7 +2,7 @@
 
 # vended-log-group
 
-AWS のサービスが CloudWatch Logs の V2 permissions の配送（delivery source・delivery destination・delivery）で書くログの受け口を作る一般 module（ADR-0102 決定12・15）。呼び出し1回が、Log Group 1つと、そこへ配送サービスが書くことを許す resource policy と、配送の宛先の delivery destination を作る。S3 のサーバーアクセスログ、CloudFront の標準ログ（v2）、ALB・NLB のアクセスログのように、送り側のサービスが V2 permissions の配送で CloudWatch Logs へ書く Log Group に使う。書き手が IAM の主体である Log Group は [`modules/log-group`](../log-group/README.md) を使う。
+AWS のサービスが CloudWatch Logs の V2 permissions の配送（delivery source・delivery destination・delivery）で書くログの受け口を作る一般 module（ADR-0003 決定12・15）。呼び出し1回が、Log Group 1つと、そこへ配送サービスが書くことを許す resource policy と、配送の宛先の delivery destination を作る。S3 のサーバーアクセスログ、CloudFront の標準ログ（v2）、ALB・NLB のアクセスログのように、送り側のサービスが V2 permissions の配送で CloudWatch Logs へ書く Log Group に使う。書き手が IAM の主体である Log Group は [`modules/log-group`](../log-group/README.md) を使う。
 
 ## 持つもの
 
@@ -20,7 +20,7 @@ AWS のサービスが CloudWatch Logs の V2 permissions の配送（delivery s
 
 | 出力 | 使う側 |
 | --- | --- |
-| `log_group_name`・`log_group_arn` | `modules/log-group` と同じ値。ただし `log_group_arn` と resource policy の文の Resource は resource の `arn` ではなく partition・リージョン・アカウントと `name` から組むので、作成の plan でも値が決まる。resource policy の `resource_arn` は親の Log Group の `arn` を参照する（ADR-0102 決定18）ので作成の plan では決まらず、`conftest/plan` の `plan.log_group` は、その参照と Log Group の名前と plan の前に読んだ data から ARN を組んで見る |
+| `log_group_name`・`log_group_arn` | `modules/log-group` と同じ値。ただし `log_group_arn` と resource policy の文の Resource は resource の `arn` ではなく partition・リージョン・アカウントと `name` から組むので、作成の plan でも値が決まる。resource policy の `resource_arn` は親の Log Group の `arn` を参照する（ADR-0003 決定18）ので作成の plan では決まらず、`conftest/plan` の `plan.log_group` は、その参照と Log Group の名前と plan の前に読んだ data から ARN を組んで見る |
 | `delivery_destination_arn` | 送り側の module が置く `aws_cloudwatch_log_delivery` の宛先。resource policy の後に決まるので、それを名指す delivery も resource policy の後に作られる |
 | `resource_policy` | Log Group の resource policy の文書（JSON）。呼ぶ usecase の Unit Test が、受ける delivery source（`aws:SourceArn`）の配線を見る |
 
@@ -40,24 +40,24 @@ Log Group に resource policy が無いと、配送を作る主体が権限を�
 
 ## 2つの module に分ける理由
 
-この module は `modules/log-group` を呼ばずに、同じ Log Group の宣言を自分で持つ。resource policy は Log Group を親に取る attachment で、親と同じ module に置く（ADR-0102 決定18）。`modules/log-group` を呼ぶと親が別の module になる。逆に `modules/log-group` に resource policy を持たせると、書き手が IAM の主体である Log Group にも要らない Allow が付き、入力で有無を切り替えると決定15 の切り替えになる。重複した宣言は ADR-0205 決定11 が許す重複で、同じ値であることは2つの module の `tests/` が同じ観点で見る。
+この module は `modules/log-group` を呼ばずに、同じ Log Group の宣言を自分で持つ。resource policy は Log Group を親に取る attachment で、親と同じ module に置く（ADR-0003 決定18）。`modules/log-group` を呼ぶと親が別の module になる。逆に `modules/log-group` に resource policy を持たせると、書き手が IAM の主体である Log Group にも要らない Allow が付き、入力で有無を切り替えると決定15 の切り替えになる。重複した宣言は ADR-0009 決定11 が許す重複で、同じ値であることは2つの module の `tests/` が同じ観点で見る。
 
 ## 持たないもの
 
 | 持たないもの | 行き先 |
 | --- | --- |
-| delivery source と delivery | 送り側の resource（Bucket など）を持つ module に置く。delivery source は送り側の resource を親に取る（ADR-0102 決定18） |
+| delivery source と delivery | 送り側の resource（Bucket など）を持つ module に置く。delivery source は送り側の resource を親に取る（ADR-0003 決定18） |
 | V1 permissions の配送（AWS WAF） | delivery destination を使わず、resource policy の形も違う（アカウント単位）。要る usecase の着手時に見直す |
 | Route 53 の公開 DNS のクエリログ | delivery destination を使わず、us-east-1 のアカウント単位の resource policy（`route53.amazonaws.com`）を使う。`dns-zone` の `internal/query-log` が持つ |
 | S3 や Firehose など CloudWatch Logs 以外の宛先 | 宛先の種類が違う。要る usecase の着手時に見直す |
-| 別のアカウントからの配送（`PutDeliveryDestinationPolicy`） | 責務外（ADR-0301 決定18） |
+| 別のアカウントからの配送（`PutDeliveryDestinationPolicy`） | 責務外（ADR-0015 決定18） |
 | delivery destination の `output_format` | 置かない。受けられる形式は送り側の log type で決まり、AWS の S3 の例も省いている。一般 module は送り側の log type を知らない |
 | `modules/log-group` の「持たないもの」の各項 | 同じ行き先 |
 
 ## 保証しないもの
 
 - `modules/log-group` の「保証しないもの」の各項（鍵の Key Policy、対称鍵、`kms:DescribeKey`、鍵の無効化、保持日数の短縮、`0` の拒否、`null`）
-- resource policy の文書と delivery destination の宛先は `tests/` が mock の apply で見る。Unit Test に属する（ADR-0501 決定9）
+- resource policy の文書と delivery destination の宛先は `tests/` が mock の apply で見る。Unit Test に属する（ADR-0019 決定9）
 - 出力の名前と意味、`log_group_arn` が plan で決まることは `tests/contract.tftest.hcl` が見る
 - resource policy が Log Group の後に、delivery destination が resource policy の後に作られる順序は `depends_on` が持つ。mock の plan と apply には順序が現れないので、どのテストも見ていない
 - AWS が resource policy を自動で作らないこと、Terraform の policy に AWS が文を足さないこと、`output_format` を置かないことで読み戻しに差分が出続けないことは、どのテストも確かめていない。最初の消費者の CI の apply の後の plan が `No changes.` を示すこと、`aws logs describe-resource-policies --resource-arn <Log Group の ARN> --policy-scope RESOURCE` が1件を返すことで確かめる
@@ -70,7 +70,7 @@ Log Group に resource policy が無いと、配送を作る主体が権限を�
 
 `modules/log-group` と同じ。この module では、`aws_cloudwatch_log_resource_policy` の `resource_arn` が入った版が下限を決める。
 
-## 公式実装の参照（ADR-0206 決定7・8）
+## 公式実装の参照（ADR-0010 決定7・8）
 
 参照日: 2026-11-13
 
@@ -88,10 +88,10 @@ Log Group に resource policy が無いと、配送を作る主体が権限を�
 - `/aws/vendedlogs/*` の接頭辞で policy を束ねる形: Log Group ごとの policy を Terraform が持つので要らない
 - AWS による resource policy の自動作成に任せる形: policy が Terraform の管理の外に置かれる
 
-## 公式推奨からの逸脱（ADR-0207 決定11）
+## 公式推奨からの逸脱（ADR-0011 決定11）
 
 この module を使うすべてのユースケースが、次の逸脱を引き継ぐ。
 
 | 対象 | 理由 | 由来 | 影響（security / availability / cost） | 代替案 | 見直し条件 |
 | --- | --- | --- | --- | --- | --- |
-| resource policy の `aws:SourceArn` を、CloudWatch Logs の宛先の文書の例の `arn:<partition>:logs:<region>:<account>:*` ではなく、`delivery_sources` に名指した delivery source の ARN にする | 同じアカウントで配送を作れる主体が、自分の delivery source からこの Log Group へ書くことを塞ぐ（ADR-0301 決定2・9） | ユースケースの制約ではなく、この module の不変条件 | security は、同じアカウントの名指さない delivery source からの書き込みを塞ぐ。availability は、`aws:SourceArn` に入る値が delivery source の ARN でなければ配送が届かない（「保証しないもの」）。cost は変わらない | 文書の例の `:*` | 最初の消費者の配送が名指した delivery source の ARN で届かなかったとき。AWS が CloudWatch Logs の宛先の `aws:SourceArn` の値を文書に書いたとき |
+| resource policy の `aws:SourceArn` を、CloudWatch Logs の宛先の文書の例の `arn:<partition>:logs:<region>:<account>:*` ではなく、`delivery_sources` に名指した delivery source の ARN にする | 同じアカウントで配送を作れる主体が、自分の delivery source からこの Log Group へ書くことを塞ぐ（ADR-0015 決定2・9） | ユースケースの制約ではなく、この module の不変条件 | security は、同じアカウントの名指さない delivery source からの書き込みを塞ぐ。availability は、`aws:SourceArn` に入る値が delivery source の ARN でなければ配送が届かない（「保証しないもの」）。cost は変わらない | 文書の例の `:*` | 最初の消費者の配送が名指した delivery source の ARN で届かなかったとき。AWS が CloudWatch Logs の宛先の `aws:SourceArn` の値を文書に書いたとき |

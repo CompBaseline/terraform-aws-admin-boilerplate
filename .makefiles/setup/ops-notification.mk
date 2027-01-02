@@ -1,6 +1,6 @@
 ## ops-notification の手順書（docs/setup/ops-notification.md）の、人が実行する確認と手順の実行
-## （.makefiles/README.md の `setup/`、ADR-0702 決定26・27）。各アカウントで、そのアカウントの profile で行う。
-## 端末からの入力を読むので、ホストで起動する（ADR-0504 決定1・3）。
+## （.makefiles/README.md の `setup/`、ADR-0031 決定26・27）。各アカウントで、そのアカウントの profile で行う。
+## 端末からの入力を読むので、ホストで起動する（ADR-0022 決定1・3）。
 
 SETUP_OPS_USECASE = usecases/ops-notification
 
@@ -9,7 +9,7 @@ setup-ops-notification-%: export SETUP_PROFILE = $(call literal_value,PROFILE)
 setup-ops-notification-%: export SETUP_ENV = $(call literal_value,ENV)
 
 # $(1)=入口 $(2)=入口に足す引数
-# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 define SETUP_OPS_RUN
 @set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); region=$$($(call TF_LOCAL,region "$(TF_BASE)/env/$$SETUP_ENV")); env $$unset_env AWS_PROFILE="$$SETUP_PROFILE" AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) $(1) -project $(TF_LOCAL_PROJECT) -region "$$region" -env "$$SETUP_ENV" $(2)
 endef
@@ -35,6 +35,6 @@ setup-ops-notification-resubscribe:
 setup-ops-notification-us-east-1-retire: export SETUP_PROFILES = $(call literal_value,PROFILES)
 
 .PHONY: setup-ops-notification-us-east-1-retire ## 4 の確かめ: 旧い us-east-1 の Topic・鍵・alias の撤去の残りを break-glass で読む。書かない（PROFILES="<env>=<break-glass の profile> ..."）
-# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0702 決定26）
+# host(aws/setup): aws — 実環境の資格情報で aws を起動する（ADR-0031 決定26）
 setup-ops-notification-us-east-1-retire:
 	@$(if $(filter-out undefined,$(origin APPLY)),$(error APPLY は受けません。この入口は書きません))set -eu; unset_env=$$($(call TF_LOCAL,env-unset)); env $$unset_env AWS_EC2_METADATA_DISABLED=true $(call RUN_SCRIPT_HOST_ARGS,aws/setup) ops-us-east-1-retire -project $(TF_LOCAL_PROJECT) -usecase "$(SETUP_OPS_USECASE)" -profiles "$$SETUP_PROFILES"

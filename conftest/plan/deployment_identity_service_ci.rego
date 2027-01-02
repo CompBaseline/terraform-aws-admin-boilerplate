@@ -270,7 +270,7 @@ boundary_attached(x) if {
 	"create" in c.rc.change.actions
 }
 
-# --- SCI-05: 払い出しの契約の parameter を RAM で共有しない（repository-wide/ADR-0605 決定8） ---
+# --- SCI-05: 払い出しの契約の parameter を RAM で共有しない（repository-wide/ADR-0028 決定8） ---
 
 contract_pattern := `:parameter/[^/]+/deployment-identity/service-contract$`
 
@@ -469,7 +469,7 @@ deny contains msg if {
 }
 
 # --- SCI-11: 払い出しの契約の cost_tag_key は、finops が有効にする key と同じ宣言の値で、契約が必ず持つ
-# （finops/ADR-0002 決定3、repository-wide/ADR-0605 決定8）。この項目は版 4 で足した（docs/setup/service-handoff.md） ---
+# （finops/ADR-0002 決定3、repository-wide/ADR-0028 決定8）。この項目は版 4 で足した（docs/setup/service-handoff.md） ---
 
 cost_tag_key := object.get(object.get(object.get(data.policy_plan, "finops", {}), "cost_allocation_tag", {}), "key", null)
 

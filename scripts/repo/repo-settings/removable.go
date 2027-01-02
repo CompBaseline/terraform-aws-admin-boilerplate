@@ -18,8 +18,8 @@ import (
 
 var (
 	errStageArg     = xerrors.New("STAGE に " + stageBefore + " か " + stageApply + " を渡してください（" + stageBefore + " は承認者を外す Pull Request の前、" + stageApply + " はその merge の後、make setup-environments-apply の直前）")
-	errNotRemovable = xerrors.New("立ち上げの承認者を外せません（ADR-0603 決定49）")
-	errUndecided    = xerrors.New("立ち上げの承認者を外してよいかを、自動では決められません（ADR-0603 決定49）")
+	errNotRemovable = xerrors.New("立ち上げの承認者を外せません（ADR-0026 決定49）")
+	errUndecided    = xerrors.New("立ち上げの承認者を外してよいかを、自動では決められません（ADR-0026 決定49）")
 	errStateMoved   = xerrors.New("確かめの間に、設定かブランチか run が変わりました。打ち直してください")
 	errManyJobs     = xerrors.New("root の apply の入口を走らせる job か、その名前を報告する job が2つ以上あり、どれの成功を見るかを決められません")
 )
@@ -153,7 +153,7 @@ func unmergedProblems(run func(dir string, args ...string) (string, error), root
 	return out, nil
 }
 
-// knownOwner は、observe が、承認者を宣言した environment が無いために owner を 0 のまま返したときだけ、GitHub から所有者の ID を読みます。
+// knownOwner は、observe が、承認者を宣言した environment が無いために owner を 0 のまま返したときだけ、承認者を解決します。
 func knownOwner(ctx context.Context, c githubClient, repo string, owner int64) (int64, error) {
 	if owner != 0 {
 		return owner, nil

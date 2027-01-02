@@ -125,7 +125,7 @@ test_violation_values if {
 }
 
 # sample:begin
-# このリポジトリの開発に使う組織では、Inspector を止める間は BASIC を宣言する（account-baseline/ADR-0104 の「このリポジトリの運用」）。
+# このリポジトリの開発に使う組織では、Inspector を止める間は BASIC を宣言する（account-baseline/ADR-0005 の「このリポジトリの運用」）。
 basic(instance, region) := rsc(instance, region, {"scan_type": "BASIC", "rule": good_rules})
 
 basic_member(instance, env) := [analyzer(instance, env), basic(instance, "ap-northeast-1"), basic(instance, "us-east-1")]
@@ -159,7 +159,7 @@ test_pass_sample_basic_across_envs if {
 }
 
 # 止める PR と戻す PR の plan は、管理アカウントの identity root の apply の前に走るので、BASIC への update と ENHANCED への update の
-# どちらも受ける（止める順と戻す順は手順が負う。account-baseline/ADR-0104 の「このリポジトリの運用」）。
+# どちらも受ける（止める順と戻す順は手順が負う。account-baseline/ADR-0005 の「このリポジトリの運用」）。
 test_pass_sample_update_between_scan_types if {
 	every member_rcs in [basic_member("module.account_baseline", "dev"), member("module.account_baseline", "dev")] {
 		rcs := [object.union(r, {"change": object.union(r.change, {"actions": ["update"]})}) | some r in member_rcs]
@@ -289,7 +289,7 @@ fixture_has(id, msgs) if {
 	startswith(m, id)
 }
 
-# 組織を対象にする analyzer（security-tooling/ADR-0303）は、account-baseline の instance の目印にしない。security の workload の
+# 組織を対象にする analyzer（security-tooling/ADR-0009）は、account-baseline の instance の目印にしない。security の workload の
 # plan は、account-baseline の ACCOUNT の analyzer と、security-tooling の ORGANIZATION の analyzer を両方持つ。
 org_analyzer(region, action) := {
 	"address": sprintf("module.security_tooling.module.access_analyzer.aws_accessanalyzer_analyzer.this[%q]", [region]),

@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_partition" "current" {}
 data "aws_caller_identity" "current" {}
@@ -8,7 +8,7 @@ data "aws_region" "current" {}
 
 locals {
   partition = data.aws_partition.current.partition
-  # 2つは対等で、互いの予備（ADR-0301 決定19、organization-baseline/ADR-0201 決定1）。
+  # 2つは対等で、互いの予備（ADR-0015 決定19、organization-baseline/ADR-0004 決定1）。
   user_names = toset(["break-glass-1", "break-glass-2"])
   group_name = "break-glass"
 
@@ -22,7 +22,7 @@ locals {
 }
 
 resource "aws_iam_user" "this" {
-  #checkov:skip=CKV_AWS_273:Identity Center が使えないときの緊急の経路（ADR-0301 決定19、organization-baseline/ADR-0201）。撤回: break-glass を IAM user で持たなくなったとき
+  #checkov:skip=CKV_AWS_273:Identity Center が使えないときの緊急の経路（ADR-0015 決定19、organization-baseline/ADR-0004）。撤回: break-glass を IAM user で持たなくなったとき
   for_each = local.user_names
 
   name = each.key
@@ -54,7 +54,7 @@ resource "aws_iam_group_policy" "this" {
         Sid    = "AssumeBreakGlassRole"
         Effect = "Allow"
         Action = "sts:AssumeRole"
-        # メンバーアカウントの ID は、アカウントを作るまで決まらない（organization-baseline/ADR-0201）。
+        # メンバーアカウントの ID は、アカウントを作るまで決まらない（organization-baseline/ADR-0004）。
         Resource  = "arn:${local.partition}:iam::*:role${var.path}${var.role_name}"
         Condition = { Bool = { "aws:MultiFactorAuthPresent" = "true" } }
       },
@@ -149,7 +149,7 @@ resource "aws_iam_account_password_policy" "this" {
   hard_expiry                    = false
 }
 
-# メンバーアカウントの break-glass の role（organization-baseline/ADR-0202）。
+# メンバーアカウントの break-glass の role（organization-baseline/ADR-0005）。
 resource "aws_cloudformation_stack_set" "this" {
   name             = var.role_name
   description      = "Break-glass role for member accounts"

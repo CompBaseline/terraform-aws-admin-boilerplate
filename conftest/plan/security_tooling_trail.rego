@@ -1,4 +1,4 @@
-# security-tooling の組織の trail の不変条件（security-tooling/ADR-0101 決定1-4、deployment-identity/ADR-0201 決定18）。
+# security-tooling の組織の trail の不変条件（security-tooling/ADR-0002 決定1-4、deployment-identity/ADR-0005 決定18）。
 # 宣言と address の読み方は security_tooling.rego のものを使う。CI の実 plan の規則の数は名前空間の rego ファイルで数えるので、
 # package を分ける。
 package plan.security_tooling_trail
@@ -35,7 +35,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-SECTOOL-02] %s の %s が true ではありません", [address("trail"), flag])
 }
 
-# 書くと、security の apply の role が持たない Action を呼ぶ（deployment-identity/ADR-0201 決定18）。
+# 書くと、security の apply の role が持たない Action を呼ぶ（deployment-identity/ADR-0005 決定18）。
 selectors := ["event_selector", "advanced_event_selector", "insight_selector"]
 
 deny contains msg if {

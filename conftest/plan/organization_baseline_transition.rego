@@ -1,4 +1,4 @@
-# Prod に新しく届く SCP・RCP の Deny の文が、変更の前から予告の policy で NonProd に効いていること（organization-baseline/ADR-0101
+# Prod に新しく届く SCP・RCP の Deny の文が、変更の前から予告の policy で NonProd に効いていること（organization-baseline/ADR-0002
 # 決定4）。予告を通らない文は、宣言 organization_baseline.prod_without_preview に理由と issue を添えて名指しする。
 # 既に在る組織への変更だけを見る。組織を作る変更は、変更の前の state に組織が無い。
 package plan.organization_baseline_transition
@@ -310,7 +310,7 @@ previewed(f, type, when) := {s.form |
 }
 
 # アカウントか OU の場所を名指す文。NonProd の主体と resource に当たるかを決められないので、NonProd に付いていても予告と読まない
-# （organization-baseline/ADR-0101 決定4 の、条件の意味が両方で同じ文に当たらない）。例外（否定の条件の値）の中の名指しは、
+# （organization-baseline/ADR-0002 決定4 の、条件の意味が両方で同じ文に当たらない）。例外（否定の条件の値）の中の名指しは、
 # NonProd でより広く拒むだけなので見ない。
 names_place(f, form) if {
 	some v in form.resource

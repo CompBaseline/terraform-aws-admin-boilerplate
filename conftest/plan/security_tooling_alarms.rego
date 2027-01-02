@@ -1,5 +1,5 @@
 # break-glass・root・sts:AssumeRoot の使用の metric filter と alarm が、組織の trail の Log Group に在り、その metric を見る
-# こと（security-tooling/ADR-0102 決定1・2、repository-wide/ADR-0301 決定19）。宣言した Log Group の読み方は
+# こと（security-tooling/ADR-0003 決定1・2、repository-wide/ADR-0015 決定19）。宣言した Log Group の読み方は
 # security_tooling.rego のものを使う。宛先は plan.metric_alarm_actions（PLAN-ALARM-01）が、値は Unit Test が見る。
 package plan.security_tooling_alarms
 

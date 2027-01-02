@@ -30,7 +30,7 @@ variables {
   log_archive_account_id  = "333333333333"
   ops_ledger_key_arn      = "arn:aws:kms:ap-northeast-1:333333333333:key/9999abcd-12ab-34cd-56ef-1234567890ab"
 
-  # repository-wide/ADR-0209 の aws の集合。ops-migrate の role の region の Deny が許すリージョン。
+  # repository-wide/ADR-0013 の aws の集合。ops-migrate の role の region の Deny が許すリージョン。
   aws_default_regions = [
     "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
     "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3", "sa-east-1",
@@ -388,7 +388,7 @@ run "rejects_too_long_migration_topic" {
   expect_failures = [var.ops_topic_deletions]
 }
 
-# log-archive は記録の Bucket と鍵を持つ。鍵は Key Policy が role を名指すので、IAM の鍵の文を置かない（repository-wide/ADR-0301 決定12）。
+# log-archive は記録の Bucket と鍵を持つ。鍵は Key Policy が role を名指すので、IAM の鍵の文を置かない（repository-wide/ADR-0015 決定12）。
 run "ops_policies_in_log_archive" {
   command = plan
 

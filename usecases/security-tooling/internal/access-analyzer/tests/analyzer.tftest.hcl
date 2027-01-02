@@ -1,4 +1,4 @@
-# 組織の外部アクセスの analyzer（security-tooling/ADR-0303）。
+# 組織の外部アクセスの analyzer（security-tooling/ADR-0009）。
 mock_provider "aws" {}
 
 variables {

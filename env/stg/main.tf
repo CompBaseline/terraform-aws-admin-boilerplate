@@ -1,5 +1,5 @@
 # workload root は identity root の state を読めないので、permissions boundary の ARN を名前の規則から組む
-# （ADR-0102 決定16 のただし書き、deployment-identity/ADR-0201 決定15）。
+# （ADR-0003 決定16 のただし書き、deployment-identity/ADR-0005 決定15）。
 data "aws_caller_identity" "current" {}
 
 data "aws_partition" "current" {}
@@ -7,14 +7,14 @@ data "aws_partition" "current" {}
 locals {
   env = "stg"
   # image-registry の repository の論理名。identity root（env/stg/identity/main.tf）の同じ local と同じ字面にする。identity root が
-  # この集合から apply の role の権限を組むので、足すときは identity root の apply を先に終える（deployment-identity/ADR-0201 決定13）。
+  # この集合から apply の role の権限を組むので、足すときは identity root の apply を先に終える（deployment-identity/ADR-0005 決定13）。
   image_registry_repositories   = ["app"]
   ops_notification_boundary_arn = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:policy/tabp-${local.env}-ci-boundary-ops-notification"
   image_registry_boundary_arn   = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:policy/tabp-${local.env}-ci-boundary-image-registry"
   image_registry_boundary_arns = {
     for k in local.image_registry_repositories : k => "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:policy/tabp-${local.env}-ci-boundary-image-registry-${k}"
   }
-  # apply の role と OIDC provider の ARN は、送り側の公開の名前の規則と一致させる（ADR-0102 決定16）。
+  # apply の role と OIDC provider の ARN は、送り側の公開の名前の規則と一致させる（ADR-0003 決定16）。
   registry_manager_role_arn = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/tabp-${local.env}-ci-apply"
   github_oidc_provider_arn  = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/token.actions.githubusercontent.com"
 }
@@ -34,13 +34,13 @@ module "ops_notification" {
 
 data "aws_region" "current" {}
 
-# 組織の ID と管理アカウントの ID は、メンバーアカウントでも組織の読み取りで得る（repository-wide/ADR-0605 決定1）。
+# 組織の ID と管理アカウントの ID は、メンバーアカウントでも組織の読み取りで得る（repository-wide/ADR-0028 決定1）。
 data "aws_organizations_organization" "this" {
   return_organization_only = true
 }
 
 # ほかのメンバーアカウントの ID は、管理アカウントが RAM で組織へ共有するアカウントの ID の一覧から、完全な ARN で読む
-# （repository-wide/ADR-0605 決定2・5）。
+# （repository-wide/ADR-0028 決定2・5）。
 data "aws_ssm_parameter" "account_ids" {
   name = "arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.region}:${data.aws_organizations_organization.this.master_account_id}:parameter/tabp/organization-baseline/account-ids"
 }
@@ -49,7 +49,7 @@ locals {
   log_archive_account_id = jsondecode(data.aws_ssm_parameter.account_ids.insecure_value)["log-archive"]
 }
 
-# audit-evidence の鍵の ARN は作るまで決まらないので、固定の alias の ARN から引く（audit-evidence/ADR-0201 決定5）。
+# audit-evidence の鍵の ARN は作るまで決まらないので、固定の alias の ARN から引く（audit-evidence/ADR-0008 決定5）。
 data "aws_kms_key" "archive" {
   key_id = "arn:${data.aws_partition.current.partition}:kms:${data.aws_region.current.region}:${local.log_archive_account_id}:alias/tabp-log-archive-audit"
 }
@@ -72,7 +72,7 @@ data "aws_ssm_parameter" "security_contact" {
 }
 
 locals {
-  # Config の受けの Bucket の名前は audit-evidence の README の固定の名前の規則で組む（audit-evidence/ADR-0106）。鍵は保管庫と同じ鍵である。
+  # Config の受けの Bucket の名前は audit-evidence の README の固定の名前の規則で組む（audit-evidence/ADR-0007）。鍵は保管庫と同じ鍵である。
   config_delivery = {
     bucket_name = "tabp-log-archive-audit-cfg-${local.log_archive_account_id}-${data.aws_region.current.region}-an"
     kms_key_arn = data.aws_kms_key.archive.arn
@@ -107,8 +107,8 @@ module "image_registry" {
   repositories = { for k in local.image_registry_repositories : k => {
     retained_images = 30
     publisher = {
-      owner         = "Tomy-ch"
-      owner_id      = "182787471"
+      owner         = "CompBaseline"
+      owner_id      = "375507375"
       repository    = "go-boilerplate"
       repository_id = "1012007660"
       environment   = "${local.env}-publish"

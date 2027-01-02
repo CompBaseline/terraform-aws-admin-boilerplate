@@ -8,7 +8,7 @@
 //	graphify-share source-branch [-branch <公開ブランチ>]
 //	    fetch が取得元にする公開ブランチの名前だけを出す
 //
-// 公開ブランチは、分岐のパターンの宣言（`.github/settings/branches.json`、ADR-0603 決定1）の release_base の
+// 公開ブランチは、分岐のパターンの宣言（`.github/settings/branches.json`、ADR-0026 決定1）の release_base の
 // デプロイブランチと、版の形の線である。公開の workflow の起動条件（branch-set: release-base-lines）と同じ宣言から読み、
 // 起動条件のグロブには当たるが版の形でない線の ref では publish が落ちる。
 //

@@ -7,7 +7,7 @@ import (
 	"scripts/lib/publicdiag"
 )
 
-// 公開の出力（job の要約、Pull Request）に出すのは、各行の公開してよい要約と、照合の状態の数だけである（ADR-0606
+// 公開の出力（job の要約、Pull Request）に出すのは、各行の公開してよい要約と、照合の状態の数だけである（ADR-0029
 // 決定18）。argv の全体・AWS のエラーの文・応答は出さない。
 
 func lineSummary(op operation) string {

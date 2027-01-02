@@ -124,7 +124,7 @@ run "longest_names_fit" {
   }
 }
 
-# 鍵は provider の別名 shared_key だけで作る（image-registry/ADR-0201 決定4）。mock の鍵の ID は provider ごとに違い、shared_key の側は 1 が並ぶ。
+# 鍵は provider の別名 shared_key だけで作る（image-registry/ADR-0004 決定4）。mock の鍵の ID は provider ごとに違い、shared_key の側は 1 が並ぶ。
 run "key_uses_shared_key_provider" {
   # 鍵の ARN は apply で決まる。provider は mock なので、実資源は作らない。
   command = apply

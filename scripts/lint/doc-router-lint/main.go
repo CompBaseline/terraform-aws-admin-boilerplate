@@ -103,7 +103,7 @@ func run(args []string, out io.Writer, ls lister, parse parser) error {
 }
 
 // dataLines は、空行と `#` で始まる行のほかの行を数えます。パーサーとは別の経路で数え、パーサーが黙って読み
-// 飛ばした行を見つける（ADR-0702 決定15）。
+// 飛ばした行を見つける（ADR-0031 決定15）。
 func dataLines(content string) int {
 	n := 0
 	for _, l := range strings.Split(content, "\n") {

@@ -1,6 +1,6 @@
-# state Bucket の object の書き込みを、Bucket Policy で CI の role と key と操作の組に限ること（ADR-0602 決定11、
-# ADR-0604 決定9、state-backend/ADR-0104）。role の ARN（deployment-identity）と Bucket Policy・Key Policy（state-backend）は
-# 別の root の plan に在るので、結合した入力で突き合わせる。役割は宣言した address から引き、role の名前で判定しない（ADR-0402 決定13）。
+# state Bucket の object の書き込みを、Bucket Policy で CI の role と key と操作の組に限ること（ADR-0025 決定11、
+# ADR-0027 決定9、state-backend/ADR-0006）。role の ARN（deployment-identity）と Bucket Policy・Key Policy（state-backend）は
+# 別の root の plan に在るので、結合した入力で突き合わせる。役割は宣言した address から引き、role の名前で判定しない（ADR-0018 決定13）。
 # 宣言の形は1回、入力の突き合わせは instance ごとに見る（lib/instances.rego）。
 package plan.state_backend_write_deny
 
@@ -536,7 +536,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-SBW-02] %s%s: aws:PrincipalArn の値 %v が role の ARN の完全一致ではありません（user・assumed-role・root・ワイルドカードは受けません）", [lib.instance_tag(i), a.path, v])
 }
 
-# 書き込みの拒否を object に限る理由は state-backend/ADR-0104 決定3。
+# 書き込みの拒否を object に限る理由は state-backend/ADR-0006 決定3。
 deny contains msg if {
 	some i in lib.instances
 	bucket_known(i)
@@ -820,7 +820,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-SBW-09] %s%s: state Bucket の Bucket Policy が Deny でない文（Effect %v）を持っています", [lib.instance_tag(i), a.path, a.statement.Effect])
 }
 
-# CI の role の Key Policy の object を、その role の IAM の S3 の object と突き合わせる（state-backend/ADR-0201 決定9）。
+# CI の role の Key Policy の object を、その role の IAM の S3 の object と突き合わせる（state-backend/ADR-0009 決定9）。
 key_object_roles := object.get(cfg, "key_object_roles", null)
 
 key_object_names := key_object_roles if is_array(key_object_roles)
@@ -1036,7 +1036,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-SBW-10] %s%s の role %s に Key Policy が kms:GenerateDataKey を許す object %v が、IAM の s3:PutObject の Resource %v と一致しません", [lib.instance_tag(i), name, role_label(i, name), sort(keys), sort(iam)])
 }
 
-# CI の role への文は、modules/kms の S3 経由の文の形に限る（state-backend/ADR-0201 決定9・10）。object の一致（上の規則）だけでは、
+# CI の role への文は、modules/kms の S3 経由の文の形に限る（state-backend/ADR-0009 決定9・10）。object の一致（上の規則）だけでは、
 # 同じ文が ReEncrypt や CreateGrant を許すことも、S3 の外のサービスや別の region を経ることも見ない。Action は復号だけか、復号と
 # data key の生成の組で、生成を許す object は上の規則が IAM の s3:PutObject と突き合わせる。
 ci_crypto_action_sets := {{"kms:decrypt"}, {"kms:decrypt", "kms:generatedatakey"}}
@@ -1107,7 +1107,7 @@ via_exact(s, via) if {
 	{v | some v in lib.as_array(conditions(s).stringequals["kms:viaservice"])} == {via}
 }
 
-# --- 12: 出力の2つの Bucket の Bucket Policy（state-backend/ADR-0201 決定8） ---
+# --- 12: 出力の2つの Bucket の Bucket Policy（state-backend/ADR-0009 決定8） ---
 # 書き手と接頭辞の割当は決定8 が定め、instance によらない。plan の出力の Bucket は plan の role（pr/・branch/）と apply-identity の
 # role（apply/）、apply の出力の Bucket は apply の role（apply/）。払い出しの出力の Bucket の PLAN-SVB-04 と同じ形で見る。
 output_specs := {

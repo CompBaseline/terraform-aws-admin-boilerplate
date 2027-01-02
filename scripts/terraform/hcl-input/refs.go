@@ -308,7 +308,7 @@ func literalForm(v cty.Value) *indexForm {
 
 // checkRefs は、got（自前の歩きが参照とした traversal の範囲）が、hclsyntax.Variables(e) の traversal の
 // 範囲と多重集合として一致するかを確かめます。for のスコープとオブジェクトのキーの扱いを、hclsyntax 自身の
-// 実装を独立の経路として確かめるためです（ADR-0702 決定15）。
+// 実装を独立の経路として確かめるためです（ADR-0031 決定15）。
 func checkRefs(e hclsyntax.Expression, got []hcl.Range) error {
 	count := map[hcl.Range]int{}
 	for _, r := range got {

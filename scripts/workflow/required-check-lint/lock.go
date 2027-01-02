@@ -12,7 +12,7 @@ import (
 	"scripts/lib/yamlnode"
 )
 
-// admin への昇格の受付の配線（ADR-0603 決定40〜42）。受付は admin の出所の検査の job の中に置き、plan の job はその成功を
+// admin への昇格の受付の配線（ADR-0026 決定40〜42）。受付は admin の出所の検査の job の中に置き、plan の job はその成功を
 // 待つ。merge の直前の照合（scripts/release/promotion-lock の merge-check）は、この job が上げる artifact を名前で引く。
 const (
 	lockFile     = "deploy-gate-admin.yaml"
@@ -44,7 +44,7 @@ func lockFindings(docs []wfDoc) []lintreport.Finding {
 		}
 		findings = append(findings, typesFindings(d, lockTypes)...)
 		add := func(line int, format string, args ...any) {
-			findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: "admin の受付（ADR-0603 決定40）: " + fmt.Sprintf(format, args...)})
+			findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: "admin の受付（ADR-0026 決定40）: " + fmt.Sprintf(format, args...)})
 		}
 		i := slices.IndexFunc(d.jobs, func(j wfJob) bool { return j.id == lockJob })
 		if i < 0 {

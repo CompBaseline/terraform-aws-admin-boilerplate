@@ -98,7 +98,7 @@ This is the cheapest step and the most frequently skipped one. For an operations
 tools in `scripts/` first; for a use case, search inside the same `usecases/<use-case>/` first (`AGENTS.md` *Working procedure* 3). Read the owning
 `README.md` at runtime rather than reasoning from the shape of the problem.
 
-**Not consolidating merely because of duplication** (ADR-0205 decision 11) **is different from writing something twice without noticing the duplication.**
+**Not consolidating merely because of duplication** (ADR-0009 decision 11) **is different from writing something twice without noticing the duplication.**
 This step looks for the latter.
 
 **An isomorphic mechanism is found by its shape, which means a keyword search will not find it.** It
@@ -230,9 +230,9 @@ Every external claim carries publisher, title, URL, and access date. Prefer prim
 material — the project's own documentation, a specification, a release note — over secondary
 summaries.
 
-For a question that compares AWS configurations, consult first the sources that [ADR-0206](../../../docs/adr/0206-official-implementations-as-reference.md) decision 3 defines as "official",
-and ground the evaluation axes there too. The precedence among sources is owned by [ADR-0207](../../../docs/adr/0207-default-value-policy.md) decision 3.
-Do not use any other commentary alone as the basis of a decision (ADR-0206 decision 4).
+For a question that compares AWS configurations, consult first the sources that [ADR-0010](../../../docs/adr/0010-official-implementations-as-reference.md) decision 3 defines as "official",
+and ground the evaluation axes there too. The precedence among sources is owned by [ADR-0011](../../../docs/adr/0011-default-value-policy.md) decision 3.
+Do not use any other commentary alone as the basis of a decision (ADR-0010 decision 4).
 
 When lookup is unavailable, or a claim cannot be confirmed, **say it is unverified and lower the
 confidence of anything resting on it**. Never produce a benchmark figure, a version number, a

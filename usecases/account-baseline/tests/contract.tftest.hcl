@@ -45,7 +45,7 @@ run "workload_account" {
 
   assert {
     condition     = module.regional_controls.default_vpc_regions == module.regional_controls.regions
-    error_message = "既定の VPC を、リージョンごとの設定と同じ17のリージョンのすべてで読んでいません（account-baseline/ADR-0105 決定3）。"
+    error_message = "既定の VPC を、リージョンごとの設定と同じ17のリージョンのすべてで読んでいません（account-baseline/ADR-0006 決定3）。"
   }
 
   assert {
@@ -70,7 +70,7 @@ run "workload_account" {
 
   assert {
     condition     = length(module.registry_scanning) == 1 && sort(keys(module.registry_scanning[0].configurations)) == tolist(["ap-northeast-1", "us-east-1"])
-    error_message = "registry のスキャンの設定が、使うリージョン（provider のリージョンと us-east-1）のちょうど2つに置かれていません（account-baseline/ADR-0104 決定2）。"
+    error_message = "registry のスキャンの設定が、使うリージョン（provider のリージョンと us-east-1）のちょうど2つに置かれていません（account-baseline/ADR-0005 決定2）。"
   }
 }
 
@@ -93,7 +93,7 @@ run "management_account_has_no_password_policy" {
 
   assert {
     condition     = length(module.registry_scanning) == 0
-    error_message = "管理アカウントに registry のスキャンの設定を置いています（Inspector の範囲の外。account-baseline/ADR-0104 決定2）。"
+    error_message = "管理アカウントに registry のスキャンの設定を置いています（Inspector の範囲の外。account-baseline/ADR-0005 決定2）。"
   }
 }
 

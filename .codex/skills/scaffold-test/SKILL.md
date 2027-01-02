@@ -11,7 +11,7 @@ Generate Go unit tests for an existing function or method. Take the style from t
 nested `t.Run`, Japanese case names, and the outer grouping `正常系` / `異常系`.
 
 **The tests in this repository guard gates, not features.** When a checker stops checking,
-what gets reported is green, not an error (ADR-0702 decision 16). So the core of the generated tests is
+what gets reported is green, not an error (ADR-0031 decision 16). So the core of the generated tests is
 not the cases that catch violations but **the cases that assert an error on degenerate input** — zero scan results,
 an unreadable target file, unparsable syntax. A test that drops these keeps returning green for a tool
 that has lost its target.
@@ -24,13 +24,13 @@ is whether the loop **folds the cases into one `t.Run` so that you cannot tell w
 ## When to Use
 
 - When adding unit tests to a function or method whose implementation already exists and compiles.
-- Right after adding a new operations mechanism (`scripts/<tool>/`). ADR-0702 decision 16 requires tests to exist.
+- Right after adding a new operations mechanism (`scripts/<tool>/`). ADR-0031 decision 16 requires tests to exist.
 - When `make cover-gate` fails (the floor is owned by `COVERAGE_THRESHOLD` in `.makefiles/go/test.mk`).
 - When the behavior of a hand-fixed function has changed and the existing tests no longer reflect the intent.
 
 Do NOT use this skill for:
 
-- **Tests that need real AWS** — the layer assignment is owned by ADR-0401 decision 4. This skill produces same-package unit tests.
+- **Tests that need real AWS** — the layer assignment is owned by ADR-0017 decision 4. This skill produces same-package unit tests.
 - Rewriting an entire existing test file — this skill writes new tests. Do partial touch-ups by hand.
 - Generating implementation code (it writes only the test file and does not edit the subject under test).
 - Reviewing existing tests — `$test-review` owns that.
@@ -40,7 +40,7 @@ Do NOT use this skill for:
 **Reads (always)**:
 
 - The *Test Strategy* section of `scripts/README.md` — **the canonical source of viewpoints**. `$test-review` reads the same section to review, so the generating side and the auditing side stay symmetric. **Do not copy the list of viewpoints or anti-patterns into this skill** — the moment you copy it, this side stops moving when the section moves.
-- [`docs/adr/0702-repository-operations-substrate.md`](../../../docs/adr/0702-repository-operations-substrate.md) decisions 13-17 — the basis for the viewpoints. In particular decision 13 (zero results is a failure), decision 14 (unparsable input is an error), and decision 17 (do not read the real tree).
+- [`docs/adr/0031-repository-operations-substrate.md`](../../../docs/adr/0031-repository-operations-substrate.md) decisions 13-17 — the basis for the viewpoints. In particular decision 13 (zero results is a failure), decision 14 (unparsable input is an error), and decision 17 (do not read the real tree).
 - The subject's source file — signature, arguments, return values, error sentinels, same-package helpers.
 - The nearest ancestor `README.md` that **actually has a Test Strategy section**, resolved by walking up (the heading wording varies by README — `Test Strategy` / `Test strategy` / `Testing Strategy` — so match by meaning, not by wording). Also read closer READMEs that have no such section. They own the naming, helpers, and invariants beneath them. **Resolve by walking, not by lookup** — walk in order from the target package.
   - `scripts/README.md` for `scripts/**` — **currently this is the only one with a Test Strategy section**.
@@ -83,7 +83,7 @@ If the target file does not exist, abort and ask for the path to be confirmed.
    - The fixtures conventionally declared at the top of a `TestXxx`.
    - The assert style and the import set actually in use.
    - **How the outside world is substituted** — shell scripts placed at the front of `PATH`, `httptest` servers, `runner` seams.
-3. Read ADR-0702 decisions 13-17 once. The basis for degenerate input, sentinels, and fixture location is there.
+3. Read ADR-0031 decisions 13-17 once. The basis for degenerate input, sentinels, and fixture location is there.
 
 If sibling tests and the README conflict, the README wins.
 
@@ -99,7 +99,7 @@ What to use to derive the viewpoints (in Japanese):
 - The subject's signature and doc comment.
 - **The full text of the Test Strategy section** read in Step 1 (verbatim, headings included). Map those headings
   to concrete viewpoints for this subject.
-- **The degenerate-input table** (ADR-0702 decisions 13-15). For each input path of the subject, have it ask whether each of the following has
+- **The degenerate-input table** (ADR-0031 decisions 13-15). For each input path of the subject, have it ask whether each of the following has
   a **case that asserts an error**: zero scan results / the target file is unreadable or missing / unparsable syntax /
   the extracted count diverges from an independent path / the declaration has an entry that matches nothing.
 - The sibling test style observed in Step 1 (as a secondary reference).
@@ -111,7 +111,7 @@ Fallback behavior:
 
 - **The walk-up reaches the repository root without finding a Test Strategy section** — present it to the user as
   a gap (「`<walked-paths>` のいずれにも Test Strategy 節がないため、sibling テストの
-  様式と ADR-0702 決定13-17 からフォールバックで観点を導出しています。README を補完する余地が
+  様式と ADR-0031 決定13-17 からフォールバックで観点を導出しています。README を補完する余地が
   あります」). **Name the READMEs walked** — so that it is visible where a section is needed.
 - If no viewpoints can be derived, fall back to the minimum default (one 正常系 case + one 異常系 case) and warn.
 
@@ -187,7 +187,7 @@ Rules for mapping viewpoints to a concrete test file skeleton.
    HTTP with an `httptest` server. **Do not substitute right next to the decision** — the argument list the tool assembles
    would stop being under test. Before creating a new hand-written mock, look for a
    seam the same-package siblings already have.
-9. **Build fixtures in `t.TempDir()` and do not read the repository's real files** (ADR-0702 decision 17).
+9. **Build fixtures in `t.TempDir()` and do not read the repository's real files** (ADR-0031 decision 17).
    **Even one test that reads the real tree is a violation** — it starts passing or failing with today's repository content
    and stops being a test about the tool.
 
@@ -295,7 +295,7 @@ When `cover-gate` fails in CI, list the missing viewpoints and hand them to the 
 - ❌ Omitting `t.Parallel()` without stating a reason.
 - ❌ English case names.
 - ❌ The outermost prefix form `t.Run("正常系_xxx", ...)` / `t.Run("異常系_xxx", ...)`.
-- ❌ Tests that read the repository's real tree (ADR-0702 decision 17).
+- ❌ Tests that read the repository's real tree (ADR-0031 decision 17).
 - ❌ **Bringing in another repository's conventions.** A table-driven `for` loop is not a violation here.
 - ✅ Having cases that **assert an error** on degenerate input (zero results / unreadable / unparsable).
 - ✅ `t.Parallel()` at every nesting level (exceptions carry a reason).
@@ -313,7 +313,7 @@ When `cover-gate` fails in CI, list the missing viewpoints and hand them to the 
 Before reporting completion, confirm:
 
 - [ ] Resolved the subject and the owner of the viewpoints (README).
-- [ ] In Step 1, read the README's Test Strategy section, ADR-0702 decisions 13-17, and the sibling tests.
+- [ ] In Step 1, read the README's Test Strategy section, ADR-0031 decisions 13-17, and the sibling tests.
 - [ ] Finished enumerating the viewpoints in Step 2 before generating.
 - [ ] Matched the forms of degenerate input against each input path of the subject.
 - [ ] The generated `TestXxx` map 1:1 to the subjects. Skips are only for what cannot be verified, and their reasons do not

@@ -840,7 +840,7 @@ test_violation_regional_deny_missing_when_partition_undecided if {
 	fixture.has(env_deny_missing, security_msgs(apply_only, regional_decl))
 }
 
-# 宣言 default_regions に key が在れば、集合が空でも、その partition は集合を持つものとして求める（repository-wide/ADR-0209
+# 宣言 default_regions に key が在れば、集合が空でも、その partition は集合を持つものとして求める（repository-wide/ADR-0013
 # 決定4 は key の無い partition を外す）。
 test_violation_regional_deny_missing_when_partition_key_empty if {
 	regions := object.union(data.policy_plan.default_regions, {"aws-us-gov": []})
@@ -961,7 +961,7 @@ test_pass_boundary_removal_deny_forms if {
 	count(messages_for(world(valid_workload, valid_boundary, array.concat(array.concat(bootstrap_denies, [s]), state_key_read)), decl)) == 0
 }
 
-# --- 3つ目の policy（account-baseline の管理。deployment-identity/ADR-0201 決定17・21）---
+# --- 3つ目の policy（account-baseline の管理。deployment-identity/ADR-0005 決定17・21）---
 
 messages_2(statements) := messages_for(array.concat(without(valid_world, policy_2_address), [policy_2_rc(statements)]), decl)
 
@@ -1022,7 +1022,7 @@ test_violation_pass_role_without_resource_not_exempt if {
 	fixture.has(sprintf("[PLAN-AWP-03] p.json: %s の Allow が iam:PassRole", [policy_2_address]), messages_2(array.concat(valid_policy_2, [s])))
 }
 
-# --- usecase ごとの組と env を限った policy（deployment-identity/ADR-0201 決定13・14・17）---
+# --- usecase ごとの組と env を限った policy（deployment-identity/ADR-0005 決定13・14・17）---
 
 test_pass_security_instance if {
 	count(security_messages(valid_security_tooling)) == 0
@@ -1222,7 +1222,7 @@ test_violation_security_boundary_deny_differs if {
 	not fixture.has(sec_awp05, security_boundary_messages(array.concat(sec_boundary_allow, bootstrap_denies)))
 }
 
-# --- audit-evidence（log-archive。deployment-identity/ADR-0201 決定13-17）---
+# --- audit-evidence（log-archive。deployment-identity/ADR-0005 決定13-17）---
 
 test_pass_log_archive_instance if {
 	count(audit_messages(valid_audit_evidence)) == 0
@@ -1349,7 +1349,7 @@ test_violation_image_registry_boundary_deny_differs if {
 	fixture.has(ecr_awp05, msgs)
 }
 
-# --- 1つの usecase が2つ以上の boundary を持つとき（boundary_usecases。deployment-identity/ADR-0201 決定14・15） ---
+# --- 1つの usecase が2つ以上の boundary を持つとき（boundary_usecases。deployment-identity/ADR-0005 決定14・15） ---
 
 audit_cfg_boundary_address := sprintf("%saws_iam_policy.boundary[\"audit-evidence-config\"]", [g])
 
@@ -1463,7 +1463,7 @@ test_violation_audit_pairs_keep_old_boundary_after_removal if {
 	startswith(m, "[PLAN-AWP-02]")
 }
 
-# 共有の Deny を持たない boundary（boundary_usecases の shared_deny。deployment-identity/ADR-0201 決定15）は、Deny が無いことを求める。
+# 共有の Deny を持たない boundary（boundary_usecases の shared_deny。deployment-identity/ADR-0005 決定15）は、Deny が無いことを求める。
 unshared_decl := json.patch(split_decl, [
 	{"op": "add", "path": "/workload/boundary_usecases/audit-evidence-config/shared_deny", "value": false},
 	{"op": "add", "path": "/workload/boundary_usecases/audit-evidence-guardduty/shared_deny", "value": false},
@@ -1629,7 +1629,7 @@ test_pass_audit_per_role_writes if {
 test_violation_audit_pair_role_missing_new_put_boundary if {
 	every c in role_pair_cases {
 		msgs := split_messages(array.concat(array.concat([valid_audit_evidence[0]], per_role_writes(c.role)), [valid_audit_evidence[2]]))
-		want := sprintf("[PLAN-AWP-02] 組 %s の role %s への iam:putrolepermissionsboundary を許す boundary が %v で、組の許す boundary %v と一致しません（deployment-identity/ADR-0201 決定14・15）", [c.pair, c.role, [audit_boundary_arn], sort([audit_boundary_arn, c.new])])
+		want := sprintf("[PLAN-AWP-02] 組 %s の role %s への iam:putrolepermissionsboundary を許す boundary が %v で、組の許す boundary %v と一致しません（deployment-identity/ADR-0005 決定14・15）", [c.pair, c.role, [audit_boundary_arn], sort([audit_boundary_arn, c.new])])
 		want in msgs
 		count({m | some m in msgs; startswith(m, "[PLAN-AWP-02]")}) == 1
 	}
@@ -1654,7 +1654,7 @@ test_violation_audit_pair_role_missing_old_put_boundary if {
 	target := gd_roles[1]
 	writes := [w | some w in per_role_writes(""); not old_dropped(w, target)]
 	msgs := split_messages(array.concat(array.concat([valid_audit_evidence[0]], array.concat(writes, [{"Effect": "Allow", "Action": "iam:PutRolePermissionsBoundary", "Resource": [target], "Condition": {"StringEquals": {"iam:PermissionsBoundary": [audit_gd_boundary_arn]}}}])), [valid_audit_evidence[2]]))
-	want := sprintf("[PLAN-AWP-02] 組 audit-evidence-guardduty の role %s への iam:putrolepermissionsboundary を許す boundary が %v で、組の許す boundary %v と一致しません（deployment-identity/ADR-0201 決定14・15）", [target, [audit_gd_boundary_arn], sort([audit_boundary_arn, audit_gd_boundary_arn])])
+	want := sprintf("[PLAN-AWP-02] 組 audit-evidence-guardduty の role %s への iam:putrolepermissionsboundary を許す boundary が %v で、組の許す boundary %v と一致しません（deployment-identity/ADR-0005 決定14・15）", [target, [audit_gd_boundary_arn], sort([audit_boundary_arn, audit_gd_boundary_arn])])
 	want in msgs
 	count({m | some m in msgs; startswith(m, "[PLAN-AWP-02]")}) == 1
 }
@@ -1939,7 +1939,7 @@ test_pass_ec2_report_reads_with_deny if {
 	count([m | some m in messages_for(rcs, d); contains(m, "PLAN-AWP-06")]) == 0
 }
 
-# 共有の Deny は Sid を持たない（deployment-identity/ADR-0201 決定5）。Sid の無い、Action が "*" で条件なしの Deny が
+# 共有の Deny は Sid を持たない（deployment-identity/ADR-0005 決定5）。Sid の無い、Action が "*" で条件なしの Deny が
 # report の role と Bucket を名指せば、宣言を変えずに読み取りが通る。Sid に依る拾い方に戻ると落ちる。
 test_pass_ec2_report_reads_with_sidless_shared_deny if {
 	report_role := sprintf("%s:role/ec2-report/tabp-ec2-report", [iam])
@@ -2201,7 +2201,7 @@ test_violation_service_bucket_metrics_read if {
 	fixture.has(sprintf("[PLAN-AWP-06] p.json: %s（plan の role）の Allow が s3:getmetricsconfiguration を %s に許しています", [plan_inline_address, service_bucket("tfstate")]), messages_for(plan_world([{"Effect": "Allow", "Action": "s3:GetMetricsConfiguration", "Resource": service_bucket("tfstate")}]), plan_decl)) with data.plan.lib.instance_env as "dev"
 }
 
-# --- image-registry の論理名ごとの boundary と、push の role の書き込みの対の文の頁（deployment-identity/ADR-0201 決定14・15・17） ---
+# --- image-registry の論理名ごとの boundary と、push の role の書き込みの対の文の頁（deployment-identity/ADR-0005 決定14・15・17） ---
 
 roles_page_address(key) := sprintf("%saws_iam_policy.image_registry_roles[\"%s\"]", [g, key])
 
@@ -2300,7 +2300,7 @@ test_pass_image_registry_name_boundary_login if {
 # usecase の名前の boundary の Allow は、ログインだけの文と、ほかの token の範囲をその範囲の push の role に限った文だけ。本リポジトリの
 # repository に重なる Resource（接頭辞・ワイルドカード・範囲の中の ARN・token の位置のワイルドカード）、NotAction・NotResource、条件の
 # 欠落、別の範囲の role の条件、複数の Resource は落ちる。負例は、その性質のほかを正しい形に保つ。
-# push の語彙の8つ（image-registry/ADR-0102 決定1）。期待値は字面で書く。
+# push の語彙の8つ（image-registry/ADR-0003 決定1）。期待値は字面で書く。
 service_push_actions := [
 	"ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:CompleteLayerUpload", "ecr:DescribeImageScanFindings",
 	"ecr:DescribeImages", "ecr:InitiateLayerUpload", "ecr:PutImage", "ecr:UploadLayerPart",

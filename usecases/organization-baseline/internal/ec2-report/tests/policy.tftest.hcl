@@ -22,7 +22,7 @@ variables {
   plan_role_arn        = "arn:aws:iam::111111111111:role/tabp-admin-ci-plan"
 }
 
-# Bucket Policy は Deny だけを持ち、書き込みの許可は role の identity policy が持つ（organization-baseline/ADR-0102 決定1）。
+# Bucket Policy は Deny だけを持ち、書き込みの許可は role の identity policy が持つ（organization-baseline/ADR-0003 決定1）。
 # 文書は名前と鍵の ARN から組む。
 run "bucket_policy" {
   command = plan

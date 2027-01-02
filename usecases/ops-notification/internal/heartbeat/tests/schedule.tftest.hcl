@@ -208,7 +208,7 @@ run "role_wiring" {
   }
 }
 
-# us-east-1 の Topic を置かないアカウントでは、us-east-1 の schedule group と schedule を置かない（ops-notification/ADR-0102 決定1）。
+# us-east-1 の Topic を置かないアカウントでは、us-east-1 の schedule group と schedule を置かない（ops-notification/ADR-0003 決定1）。
 run "no_us_east_1_schedule_when_not_placed" {
   command = plan
 

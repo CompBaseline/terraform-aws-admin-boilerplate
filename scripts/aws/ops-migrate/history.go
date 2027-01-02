@@ -267,7 +267,7 @@ func strictJSON(body []byte, v any) error {
 }
 
 // validateHistory は、試行の記録を、manifest（digest と版 ID）と、記録の必須の値・時刻・状態の遷移に照らします
-// （ADR-0606 決定14）。apply は試行の番号を取る前に、verify は照らし合わせの前に呼ぶ。deployRef は、デプロイブランチの
+// （ADR-0029 決定14）。apply は試行の番号を取る前に、verify は照らし合わせの前に呼ぶ。deployRef は、デプロイブランチの
 // merge を承認とする env の、呼び手が宣言から引いたデプロイブランチの完全な ref で、その形の承認の記録の ref はこれに
 // ちょうど一致しなければならない（ほかの env では空）。違えば errRecord か errMismatch か errNotApproved です。
 //

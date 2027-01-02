@@ -1,4 +1,4 @@
-# deployment-identity の ops-migrate の3つの role（deployment-identity/ADR-0201 決定24、repository-wide/ADR-0606
+# deployment-identity の ops-migrate の3つの role（deployment-identity/ADR-0005 決定24、repository-wide/ADR-0029
 # 決定12・17）。検査の一覧は `conftest/plan/README.md` の `plan.deployment_identity_ops_roles` を参照。
 package plan.deployment_identity_ops_roles
 
@@ -128,7 +128,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-OPS-01] %s: ops-migrate の role の文が %s を持ちます", [r.policy, key])
 }
 
-# 宣言の `actions` を広げても plan と照合の権限の上限が広がらないよう、ここで独立に制限する（repository-wide/ADR-0606
+# 宣言の `actions` を広げても plan と照合の権限の上限が広がらないよう、ここで独立に制限する（repository-wide/ADR-0029
 # 決定12・17）。
 read_only_ledger_actions := {
 	"ops_plan": {"s3:putobject", "kms:generatedatakey"},
@@ -203,7 +203,7 @@ deny contains msg if {
 }
 
 # plan の role の書き込みは、自分の session の manifest に限る。aws:userid は `<role の ID>:<session の名前>` で、session の名前は
-# 実行 ID（repository-wide/ADR-0606 決定12・16、deployment-identity/ADR-0201 決定24）。
+# 実行 ID（repository-wide/ADR-0029 決定12・16、deployment-identity/ADR-0005 決定24）。
 own_manifest(res, env) if {
 	b := bucket_of(res)
 	res == sprintf("%s/%s/${aws:userid}/manifest.json", [b, env])
@@ -232,7 +232,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-OPS-02] ops-migrate の3つの role の記録の Bucket が1つに揃いません: %v", [sort(ledger_buckets)])
 }
 
-# 03: 記録を置く env の role は、記録の鍵の Key Policy が名指すので、IAM の暗号操作の文を持たない（repository-wide/ADR-0301 決定12）。
+# 03: 記録を置く env の role は、記録の鍵の Key Policy が名指すので、IAM の暗号操作の文を持たない（repository-wide/ADR-0015 決定12）。
 deny contains msg if {
 	well_formed_decl
 	some k, r in decl.roles
@@ -281,7 +281,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-OPS-05] %s: ops-migrate の role の Allow の %s を、aws:RequestedRegion が集合の外のとき拒む Deny がありません", [r.policy, a])
 }
 
-# 空の排他設定で、帯域外で付いた managed policy を剥がす（deployment-identity/ADR-0201 決定21）。
+# 空の排他設定で、帯域外で付いた managed policy を剥がす（deployment-identity/ADR-0005 決定21）。
 exclusives(k) := [x |
 	some c in lib.changes
 	c.rc.type == "aws_iam_role_policy_attachments_exclusive"
@@ -317,7 +317,7 @@ deny contains msg if {
 }
 
 # 08: 移行の Topic の削除は、Action をそれだけにし、自分の env の名前の Topic の完全な ARN を並べた条件の無い文に置く
-# （deployment-identity/ADR-0201 決定24 の書き込みの操作）。ops-plan と ops-verify は PLAN-OPS-07 が止める。
+# （deployment-identity/ADR-0005 決定24 の書き込みの操作）。ops-plan と ops-verify は PLAN-OPS-07 が止める。
 topic_prefix(k) := trim_suffix(after(decl.roles[k].role).name, "-ci-ops-apply")
 
 # 削除できる Topic の partition・region・アカウントは、同じ role の前提の読み取り（ReadTargetTopics）の Topic と同じ段に限る。
@@ -345,7 +345,7 @@ migration_topic(res, k) if {
 	startswith(m[2], prefix)
 	count(m[2]) > count(prefix)
 
-	# Terraform が置く ops-notification の Topic（deployment-identity/ADR-0201 決定13）と、どちら向きにも前方一致しない。
+	# Terraform が置く ops-notification の Topic（deployment-identity/ADR-0005 決定13）と、どちら向きにも前方一致しない。
 	managed := sprintf("%s-ops-notification", [topic_prefix(k)])
 	not startswith(m[2], managed)
 	not startswith(managed, m[2])

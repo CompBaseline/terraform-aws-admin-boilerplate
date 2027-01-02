@@ -34,7 +34,7 @@ var (
 
 // setupReady は、make setup-repo の最初の書き込みの前に、宣言のデプロイブランチが立ち上げ中の env の1本だけで、それがまだ無く、
 // その名前の残り（merge 済みの Pull Request、run、ruleset）も無いことを確かめます。満たさないものを全部出して errSetupNotReady。
-// 読み切れないものか、承認者にできない所有者なら、その誤りを返す。
+// 読み切れない場合や、承認者を解決できない場合は失敗する。
 func setupReady(ctx context.Context, root string, c githubClient, repo string, out io.Writer) error {
 	want, err := loadDesired(root)
 	if err != nil {

@@ -11,8 +11,8 @@ import (
 
 const manifestFormat = 1
 
-// manifest は、承認の単位です（ADR-0606 決定3-5）。鍵の順は構造体の宣言の順で固定し、資格情報を含めない。Local は手元の
-// 経路の manifest だけが持ち（ADR-0606 決定19）、CI の経路の manifest は鍵ごと書かない（同じ format で字面が変わらない）。
+// manifest は、承認の単位です（ADR-0029 決定3-5）。鍵の順は構造体の宣言の順で固定し、資格情報を含めない。Local は手元の
+// 経路の manifest だけが持ち（ADR-0029 決定19）、CI の経路の manifest は鍵ごと書かない（同じ format で字面が変わらない）。
 type manifest struct {
 	Format          int               `json:"format"`
 	ExecutionID     string            `json:"execution_id"`
@@ -36,7 +36,7 @@ type manifest struct {
 	Lines           []manifestLine    `json:"lines"`
 }
 
-// planSessionRecord は、plan の session の記録です（ADR-0606 決定17）。plan の role は manifest の key にしか書けないので、
+// planSessionRecord は、plan の session の記録です（ADR-0029 決定17）。plan の role は manifest の key にしか書けないので、
 // manifest に置く。照合の窓は Started から CredentialExpiry まで。AssumedRoleID は manifest の key の role の ID と実行 ID の組で、
 // apply と照合は、これから組み直した key を起動の -manifest-key と照らす。
 type planSessionRecord struct {
@@ -96,7 +96,7 @@ func normalizeLine(l manifestLine) manifestLine {
 	return l
 }
 
-// lineDigest は、approve の行の本人による再確認が名指す、1行の digest です（ADR-0606 決定12・15）。
+// lineDigest は、approve の行の本人による再確認が名指す、1行の digest です（ADR-0029 決定12・15）。
 func lineDigest(l manifestLine) (string, error) {
 	b, err := canonicalJSON(normalizeLine(l))
 	if err != nil {

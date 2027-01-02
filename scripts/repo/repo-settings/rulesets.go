@@ -23,7 +23,7 @@ const (
 	roleDeploy = "deploy"
 )
 
-// env を持つデプロイブランチの ruleset が、plan の前と後に required とする context（ADR-0603 決定31・37）。
+// env を持つデプロイブランチの ruleset が、plan の前と後に required とする context（ADR-0026 決定31・37）。
 // contextDeploySource は出所の検査の context の接頭辞で、required とするのは宛先ごとの名前（[deploySourceContext]）
 // だけである。同じ head の commit の昇格の Pull Request の間で、宛先に依る判定を同じ名前で報告すると、ほかの宛先の
 // 成功が、その宛先の失敗と区別できない。
@@ -193,7 +193,7 @@ func renderRuleset(spec rulesetSpec, src []byte) (rulesetDecl, error) {
 }
 
 // deployContexts は、env のデプロイブランチの ruleset が required とする context を、その宛先の決定31 の検査、
-// その env の2つの root の plan、線の検証の順に返します（ADR-0603 決定12・35）。plan は、checks.json の検査の有無に依らず
+// その env の2つの root の plan、線の検証の順に返します（ADR-0026 決定12・35）。plan は、checks.json の検査の有無に依らず
 // 名前から組む —— 足している途中で plan の検査が無い env でも、デプロイブランチへの merge は plan を求める。checks.json の plan の
 // context が出所の検査の名前（接頭辞だけのものを含む）か線の検証と同じ名前か、2つの plan の検査が同じ context を名指す
 // ときは失敗します —— 1つの check が2つの required を満たし、片方の検査が走らなくても ruleset は通る。
@@ -219,7 +219,7 @@ type statusCheck struct {
 	IntegrationID int    `json:"integration_id"`
 }
 
-// statusChecks は、contexts を GitHub Actions の報告に限って required とする一覧（ADR-0603 決定34）を返します。
+// statusChecks は、contexts を GitHub Actions の報告に限って required とする一覧（ADR-0026 決定34）を返します。
 func statusChecks(contexts []string) []statusCheck {
 	out := make([]statusCheck, 0, len(contexts))
 	for _, c := range contexts {
@@ -252,7 +252,7 @@ func checkStaleRulesets(root string, specs []rulesetSpec) error {
 }
 
 // checkCoverage は、ruleset の対象が互いに重ならず、合わせると保護対象の全集合と一致することを確かめます
-// （ADR-0603 決定35）。組み直した内容を読み直し、対象を組む [rulesetSpecs] とは別に得た protected と比べる。
+// （ADR-0026 決定35）。組み直した内容を読み直し、対象を組む [rulesetSpecs] とは別に得た protected と比べる。
 func checkCoverage(decls []rulesetDecl, protected []string) error {
 	owner := map[string]string{}
 	var all []string

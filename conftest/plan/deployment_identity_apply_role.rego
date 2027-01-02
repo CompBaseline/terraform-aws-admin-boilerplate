@@ -1,5 +1,5 @@
-# deployment-identity の apply の role が、bootstrap の構成物を変更できないこと（ADR-0602 決定13、ADR-0604 決定10、
-# deployment-identity/ADR-0201 決定5）。service-linked role のほかでは Allow を評価しない。明示の Deny はほかのどの
+# deployment-identity の apply の role が、bootstrap の構成物を変更できないこと（ADR-0025 決定13、ADR-0027 決定10、
+# deployment-identity/ADR-0005 決定5）。service-linked role のほかでは Allow を評価しない。明示の Deny はほかのどの
 # policy の Allow にも勝つので、構成物の ARN ごとに、読み取り以外のすべてを拒む条件なしの Deny が在ることを見る。
 # 構成物（state-backend）と apply の role（deployment-identity）は別の root の plan に在るので、結合した入力で突き合わせる。
 # 対象の ARN は検査する policy からではなく、構成物の resource の値と宣言から組む。
@@ -243,7 +243,7 @@ strict_targets contains arn if {
 	some arn in root_arns(r.address, r.change.after.arn)
 }
 
-# 払い出した Bucket とその object は、読み取りを含むすべての Action を拒む（repository-wide/ADR-0604 決定16 は、本リポジトリの CI に
+# 払い出した Bucket とその object は、読み取りを含むすべての Action を拒む（repository-wide/ADR-0027 決定16 は、本リポジトリの CI に
 # 払い出した Bucket の object の読み書きを与えない）。読み取りを除く NotAction の Deny を受けない。
 strict_targets contains arn if {
 	some r in resources
@@ -287,7 +287,7 @@ unconditional_deny(s) if {
 on(s, arn) if arn in lib.as_array(object.get(s, "Resource", []))
 
 # 構成物の ARN への Deny（covered）だけは、Resource の pattern を IAM がその ARN に当てる限りで数える。CI の role と
-# policy の Deny を名前の pattern で書くため（deployment-identity/ADR-0201 決定5）。子の ARN が literal の * か ? を持つ
+# policy の Deny を名前の pattern で書くため（deployment-identity/ADR-0005 決定5）。子の ARN が literal の * か ? を持つ
 # （object のすべてを表す）ときは、pattern がその文字列に当たっても子のすべては覆わないので、完全一致だけを数える。
 # 鍵・書き込み先の子・identity root の key と lock file・版の削除も完全一致のままにする。
 on_or_pattern(s, arn) if on(s, arn)
@@ -418,7 +418,7 @@ key_covered(_, denied) if "*" in denied
 
 key_covered(a, denied) if a in denied
 
-# --- 統制の構成物の変更の拒否（deployment-identity/ADR-0201 決定5）---
+# --- 統制の構成物の変更の拒否（deployment-identity/ADR-0005 決定5）---
 
 # 統制の構成物は組織の ID が作る前に決まらず、Resource "*" の Action も持つので、ARN ではなく Action で拒む。
 governance_actions := object.get(object.get(cfg, "governance", {}), "actions", null)
@@ -466,7 +466,7 @@ required_governance_actions := array.concat(governance_actions, management_actio
 else := governance_actions
 
 # 宣言した名前を、Deny の Action のどれかが覆うことを求める。覆いは、同じ名前か、同じサービスの wildcard が IAM の
-# `*` と `?` でその名前に当たるもの（Identity Center の接尾辞の wildcard。deployment-identity/ADR-0201 決定5）。
+# `*` と `?` でその名前に当たるもの（Identity Center の接尾辞の wildcard。deployment-identity/ADR-0005 決定5）。
 # 決定5 は読み取りを拒まないので、`*` や `organizations:*` のようなサービスの全体に当たる広い Deny を覆いと数えない
 # （鍵の Deny の `kms:*` とは違う）。宣言の `organizations:Create*` のように名前が * か ? を持つときは、pattern がその
 # 文字列に当たっても宣言の名前すべては覆わないので、完全一致だけを数える（on_or_pattern と同じ）。
@@ -744,7 +744,7 @@ service_linked_roles contains [arn, service] if {
 	service := object.get(r.change.after, "aws_service_name", null)
 }
 
-# apply の role が使う Allow の全体: inline policy、workload の policy（deployment-identity/ADR-0201 決定17）、作る role の boundary。
+# apply の role が使う Allow の全体: inline policy、workload の policy（deployment-identity/ADR-0005 決定17）、作る role の boundary。
 allow_sources contains a if {
 	some a in array.concat([target], [object.get(wl_decl, k, "") | some k in workload_keys])
 	a != ""
@@ -940,7 +940,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-APPLY-05] %s: %s の policy_names が %v ではありません", [a.path, a.address, [object.get(after(target), "name", null)]])
 }
 
-# apply の role に付いてよい managed policy は、宣言した workload の policy だけ（deployment-identity/ADR-0201 決定17・21）。
+# apply の role に付いてよい managed policy は、宣言した workload の policy だけ（deployment-identity/ADR-0005 決定17・21）。
 # 評価している instance の env でない env に限った policy（lib.env_excluded）は除く。
 workload_keys := ["policy", "read_policy", "read_policy_2", "policy_2", "policy_3", "security_tooling", "security_tooling_read", "audit_evidence", "audit_evidence_read", "audit_evidence_2", "audit_evidence_read_2", "image_registry", "image_registry_read"]
 
@@ -951,7 +951,7 @@ workload_policies := [p |
 	not p in lib.env_excluded
 ]
 
-# 対の文の頁（workload.image_registry_roles）は、宣言した address のうち入力に在るものを足す（deployment-identity/ADR-0201 決定14・17）。
+# 対の文の頁（workload.image_registry_roles）は、宣言した address のうち入力に在るものを足す（deployment-identity/ADR-0005 決定14・17）。
 roles_pages := [p |
 	some p in lib.as_array(object.get(object.get(di, "workload", {}), "image_registry_roles", []))
 	after(p)
@@ -1026,7 +1026,7 @@ deny contains msg if {
 	well_formed_governance
 	some a in required_governance_actions
 	not governance_denied(a)
-	msg := sprintf("[PLAN-APPLY-06] apply の role %q が、%s を Resource \"*\" の条件なしの Deny で拒んでいません（deployment-identity/ADR-0201 決定5）", [target, a])
+	msg := sprintf("[PLAN-APPLY-06] apply の role %q が、%s を Resource \"*\" の条件なしの Deny で拒んでいません（deployment-identity/ADR-0005 決定5）", [target, a])
 }
 
 # --- PLAN-APPLY-07: アカウントの前提の service-linked role の置き場（deployment-identity/ADR-0002 決定6）---

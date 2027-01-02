@@ -59,7 +59,7 @@ func resolveFrom(r runner, env []string, dir, from string) (string, error) {
 
 // resolveScanRev は、走査の範囲 mode が走査器へ渡す完全な sha を、root のリポジトリで解決します。modeRange は起点
 // from、modeLine は HEAD（push した commit）を解決し、modeHistory は空を返します。HEAD を解決できない（commit の
-// 無いリポジトリ、壊れた HEAD）なら errFromUnresolved で、走査器を起動しません（ADR-0302 決定6）。
+// 無いリポジトリ、壊れた HEAD）なら errFromUnresolved で、走査器を起動しません（ADR-0016 決定6）。
 func resolveScanRev(r runner, env []string, mode scanMode, from *string) (string, error) {
 	switch mode {
 	case modeRange:

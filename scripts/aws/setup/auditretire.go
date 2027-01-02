@@ -68,7 +68,7 @@ func readRetireTarget(o options, c *client) (retireTarget, error) {
 // checkGuardDutyRetireDrain は、log-archive のアカウントの資格情報で、GuardDuty の finding のアカウントから -env を外す前に、
 // GuardDuty の受けの Bucket の AWSLogs/<その env のアカウント>/GuardDuty/ の下の現行・非現行の版（0 byte の版を含む）を一覧の
 // 終わりまで読み、どの版も複製の状態が COMPLETED で、保管庫に同じ key と version ID の replica が、保管庫の既定の保持の mode
-// （COMPLIANCE。audit-evidence/ADR-0101）と、最後の保管庫の読み取りの後に読んだ時刻より後の期限を持つことを確かめる
+// （COMPLIANCE。audit-evidence/ADR-0002）と、最後の保管庫の読み取りの後に読んだ時刻より後の期限を持つことを確かめる
 // （docs/setup/audit-evidence.md の 6 の手順1）。照らせない版は状態ごとの数と版の行に出す。版が0件のときも件数を行に出して通す。
 func checkGuardDutyRetireDrain(o options, c *client, w io.Writer) error {
 	t, err := readRetireTarget(o, c)

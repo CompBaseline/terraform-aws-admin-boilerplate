@@ -56,7 +56,7 @@
 - push の hook は、push のたびに手元で走らせる。CI に任せない。push は、`git push` の前に `RUNNER_MODE=host` を付けて打つ。変数名は `RUNNER_MODE`（`.makefiles/runner.mk`）で、綴りを
   違えると pre-push の走査が docker で走る。pre-push のログに docker が出たら host になっていない。
 - 取り消された sibling の run の規則が当たるのは、CI Gate の workflow の run だけである。PR の題や本文の編集でも起動し、gate が取り消された run を読むことがある
-  （ADR-0603 決定17）。
+  （ADR-0026 決定17）。
 - 補助のスクリプトは `/usr/bin/python3 -I` で走らせる（`.claude/skills/cluster-worker/references/local-checks.md` §8）。
 - 宣言の必須の検査は `.github/settings/checks.json` にある。
 - 確認のコマンド: `make ci-verdict PR=<番号>`。線宛ての Pull Request の CI を、宣言から決まる検査の全部について読む。デプロイブランチ
@@ -99,7 +99,7 @@
    make ai-makefiles-readme-check ai-agent-rules-check ai-egress-check ai-skill-lint ai-versions-check RUNNER_MODE=host
    ```
 
-2. 昇格の受付の互換（ADR-0603 決定50）。PR ごとの `promotion-compat` の緑は、その PR が単独で入ったときの判定である。
+2. 昇格の受付の互換（ADR-0026 決定50）。PR ごとの `promotion-compat` の緑は、その PR が単独で入ったときの判定である。
    `make promotion-compat-check` は CI の入口だが、入力を環境変数で渡せば手元でも走る（入力の正本は
    `scripts/release/promotion-compat/main.go` の説明）。各デプロイブランチの先頭は `refs/remotes/origin/<branch>` から読み、
    自分では fetch しないので、先に fetch する。
@@ -153,7 +153,7 @@ make -s closed-loop-mark NAME=mergedAt >/dev/null 2>&1 || true
 - 打刻は打つたびに時刻が増えるので、PR ごとに1度だけ打つ。
 - 打刻はいまの窓に入る。PR を開いた後にこの窓を手で圧縮した、clear した、閉じて再開した、または作り直したなら、打刻しない。merge が
   別の作業に数えられるからである。
-- 手動の圧縮は観測の窓を切り替える（ADR-0703 決定4）ので、PR とその merge が2つの窓に分かれる。自動の圧縮は切り替えない。
+- 手動の圧縮は観測の窓を切り替える（ADR-0032 決定4）ので、PR とその merge が2つの窓に分かれる。自動の圧縮は切り替えない。
 
 ## 所有者の手作業
 

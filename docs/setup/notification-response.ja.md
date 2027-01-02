@@ -158,10 +158,10 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 
 1. **証拠を残す。** 通知の時刻と名前を控える。資源を消さず、止めず、記録を消さない
 2. **管理基盤の所有者へすぐ知らせる。** 答えが無ければ、組織が決めた相手へ知らせる
-3. **読み取りだけで対象を特定する。** アカウント、主体、資格情報の種類、最初に使われてからの操作を読む。組織の trail は、security のアカウントの `read_only` の profile で、Log Group `<project>-security-sec-cloudtrail-logs` を読む。保管庫の本文が要るときだけ、security のアカウントの `audit_reader` の profile から `<project>-security-sec-audit-reader` を引き受ける（[security-tooling/ADR-0501](../../usecases/security-tooling/docs/adr/0501-audit-evidence-reader-role.md)）。どちらも、それぞれの env の root が宣言した日数だけ記録を持つ。保管庫により古い記録が在るとは限らず、在るのは配信されたものだけである。人が保管庫の本文を読めることは、実環境で確かめていない
+3. **読み取りだけで対象を特定する。** アカウント、主体、資格情報の種類、最初に使われてからの操作を読む。組織の trail は、security のアカウントの `read_only` の profile で、Log Group `<project>-security-sec-cloudtrail-logs` を読む。保管庫の本文が要るときだけ、security のアカウントの `audit_reader` の profile から `<project>-security-sec-audit-reader` を引き受ける（[security-tooling/ADR-0014](../../usecases/security-tooling/docs/adr/0014-audit-evidence-reader-role.md)）。どちらも、それぞれの env の root が宣言した日数だけ記録を持つ。保管庫により古い記録が在るとは限らず、在るのは配信されたものだけである。人が保管庫の本文を読めることは、実環境で確かめていない
 4. **封じ込めは管理基盤の所有者が決め、その権限を持つ人が行う。** 下の表を使う。複数の人か job が共有する role を止める前に、ほかに誰がセッションを持ち、何が一緒に止まるかを読む
 5. **範囲を読み続ける。** その主体が、ほかの資格情報・role・信頼の policy を作ったか変えたかを読む。していれば、それぞれについて 3 へ戻る
-6. **恒久の直しは Git を通す。** 宣言した資源への手での変更は drift として出る。Pull Request で宣言するか、戻す（[ADR-0601](../adr/0601-change-delivery-path.md) 決定13）
+6. **恒久の直しは Git を通す。** 宣言した資源への手での変更は drift として出る。Pull Request で宣言するか、戻す（[ADR-0024](../adr/0024-change-delivery-path.md) 決定13）
 
 | 資格情報 | 止め方 | 行う人 | 残るもの |
 | --- | --- | --- | --- |
@@ -177,8 +177,8 @@ rule は重さで絞らない。抑制の rule が archive した finding は届
 | サービスの資源（instance の role、アプリケーションの鍵） | サービス側が決める | サービス側。管理基盤の側が先に止めるかは、管理基盤の所有者が決める | サービス側へすぐ知らせる |
 
 - 疑わしい資格情報を作業に使わない。それが `organization_admin` なら break-glass を使う
-- メンバーアカウントでは、Identity Center は書き込みの権限を与えない。break-glass の role を使うが、アカウントの安全側の設定、証跡の保管庫、break-glass の role と Identity Center の role を変えることは、SCP が拒み続ける（[organization-baseline/ADR-0101](../../usecases/organization-baseline/docs/adr/0101-organizational-units-and-policies.md) 決定5）
-- root と `sts:AssumeRoot` は最後の手段である（[ADR-0301](../adr/0301-least-privilege-policy.md) 決定19）
+- メンバーアカウントでは、Identity Center は書き込みの権限を与えない。break-glass の role を使うが、アカウントの安全側の設定、証跡の保管庫、break-glass の role と Identity Center の role を変えることは、SCP が拒み続ける（[organization-baseline/ADR-0002](../../usecases/organization-baseline/docs/adr/0002-organizational-units-and-policies.md) 決定5）
+- root と `sts:AssumeRoot` は最後の手段である（[ADR-0015](../adr/0015-least-privilege-policy.md) 決定19）
 - break-glass を使うたびに、user、対象のアカウントと role、時刻、操作、結果、目的を記録する。使えば 3.1 の alarm が鳴り、3.1 の手順 4 がこれらを事象と照らす。毎月の試験とほかの確かめでも、同じ項目をその記録に足す。alarm の試験では、alarm の名前と、状態を変えた時刻を記録する
 - 表の手順は、このリポジトリのアカウントで試していない
 

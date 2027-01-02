@@ -3,7 +3,7 @@
 ## 戻すかと、戻す範囲と、revert を置く commit（失敗した merge が運んだ線の commit）は scripts/aws/apply-revert が決め、
 ## その範囲を revert した木が最後に成功した commit の木と一致することも確かめる（ci-revert-plan）。
 ## ここの push の入口は判定を持たず、決めた commit を同じ順に1回の git revert へ渡して push する。
-## 書き込みの job は道具を導入しないので、push の入口は git と gh を決まった順に呼ぶだけにする（ADR-0702 決定25）。
+## 書き込みの job は道具を導入しないので、push の入口は git と gh を決まった順に呼ぶだけにする（ADR-0031 決定25）。
 
 APPLY_REVERT_BOT := GIT_AUTHOR_NAME='github-actions[bot]' GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com' \
 	GIT_COMMITTER_NAME='github-actions[bot]' GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'

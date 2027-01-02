@@ -40,7 +40,7 @@ Save a finding while the current window is open by passing it on standard input 
 `## Friction`, `## Evidence`, and `## Suggested Improvement`. Use only public-ready evidence.
 Give the returned window identifier to the person who can review and approve the proposed text at a terminal.
 Keep the finding local when approval is absent. The local report still shows the window's measurements.
-See [ADR-0703](docs/adr/0703-closed-loop-feedback.md) decisions 27, 30, and 32.
+See [ADR-0032](docs/adr/0032-closed-loop-feedback.md) decisions 27, 30, and 32.
 
 ## Secrets
 

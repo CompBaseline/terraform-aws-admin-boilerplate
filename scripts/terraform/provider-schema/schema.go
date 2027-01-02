@@ -39,7 +39,7 @@ type entry struct {
 // extract は、書ける属性（optional か required）と入れ子の block を arguments に、そのうち Provider が
 // 非推奨とするものを deprecated に、入れ子の block を blocks に、それぞれ昇順で入れます。
 // 「Provider の schema が非推奨とする書ける引数」の唯一の定義で、層の検査（merge）と Policy Test
-// （plan-deprecated）はどちらもここから取り出します（ADR-0102 決定18、ADR-0402 決定18）。
+// （plan-deprecated）はどちらもここから取り出します（ADR-0003 決定18、ADR-0018 決定18）。
 func extract(r resourceSchema) entry {
 	e := entry{Arguments: []string{}, Deprecated: []string{}, Blocks: []string{}}
 	for name, a := range r.Block.Attributes {

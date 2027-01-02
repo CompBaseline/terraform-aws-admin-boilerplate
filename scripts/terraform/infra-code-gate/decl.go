@@ -31,11 +31,11 @@ import (
 
 const (
 	defaultCodeownersPath = ".github/CODEOWNERS"
-	// gateContext は、required の検査の workflow に在る検出の job の id です（ADR-0103 決定14）。
+	// gateContext は、required の検査の workflow に在る検出の job の id です（ADR-0004 決定14）。
 	gateContext = "infra-code-gate"
 )
 
-// codeownerTargets は、code owner の宣言が持たなければならない対象です（ADR-0103 決定14）。
+// codeownerTargets は、code owner の宣言が持たなければならない対象です（ADR-0004 決定14）。
 // 検出の道具は保護する入口から readMakeDefs と toolsFrom が導き、それが import するパッケージは goTargets が、
 // 検出の job を実行する workflow は gateWorkflows が、本リポジトリ所有の項目が指すソースの所在は宣言が足します。
 // 起動の定義は Makefile と .makefiles/ で覆い、読み込む定義がその外に無いことは outsideFiles が見る。
@@ -58,7 +58,7 @@ var codeownerTargets = []string{
 
 const goModPath = "scripts/go.mod"
 
-// requiredHeadings は、本リポジトリ所有の項目が参照する ADR が、言語 lang の文書で持つ見出しです（ADR-0103 決定13）。
+// requiredHeadings は、本リポジトリ所有の項目が参照する ADR が、言語 lang の文書で持つ見出しです（ADR-0004 決定13）。
 func requiredHeadings(lang doclang.Lang) []string {
 	return doclang.Pick(lang, []string{
 		"Why native integration cannot solve it",
@@ -179,7 +179,7 @@ func runDecl(args []string, repo string, out io.Writer) error {
 	}
 	for _, f := range defs.outsideFiles() {
 		findings = append(findings, lintreport.Finding{File: *codeownersPath, Line: 1, Message: fmt.Sprintf(
-			"%s は Makefile と %s の外の make の定義で、code owner の宣言に覆われません（ADR-0103 決定14）", f, makeDefsDir)})
+			"%s は Makefile と %s の外の make の定義で、code owner の宣言に覆われません（ADR-0004 決定14）", f, makeDefsDir)})
 	}
 	goDirs, err := goTargets(repo, toolDirs(tools))
 	if err != nil {
@@ -381,11 +381,11 @@ func checkDuplicateKeys(raw []byte) error {
 }
 
 // checkDeclaration は、宣言を ADR・ファイルシステム・required の検査の job（contexts）と突き合わせます
-// （ADR-0103 決定12-15・18）。
+// （ADR-0004 決定12-15・18）。
 func checkDeclaration(repo, declPath string, d *declaration, contexts []string) ([]lintreport.Finding, error) {
 	var msgs []string
 	if !slices.Contains(contexts, gateContext) {
-		msgs = append(msgs, fmt.Sprintf("required の検査の workflow に job %s がありません（ADR-0103 決定14）", gateContext))
+		msgs = append(msgs, fmt.Sprintf("required の検査の workflow に job %s がありません（ADR-0004 決定14）", gateContext))
 	}
 	msgs = append(msgs, typeMessages(d.Types)...)
 	msgs = append(msgs, languageMessages(d.Languages, contexts)...)
@@ -422,16 +422,16 @@ func typeMessages(types map[string]typeClass) []string {
 }
 
 // languageMessages は、言語の対応（名前の順）のうち、context を持たないものと、context が contexts に無いものの違反の
-// 文を返します（ADR-0103 決定18）。
+// 文を返します（ADR-0004 決定18）。
 func languageMessages(languages map[string]language, contexts []string) []string {
 	var msgs []string
 	for _, name := range sortedKeys(languages) {
 		if len(languages[name].Contexts) == 0 {
-			msgs = append(msgs, fmt.Sprintf("言語 %s に lint と test の required context がありません（ADR-0103 決定18）", name))
+			msgs = append(msgs, fmt.Sprintf("言語 %s に lint と test の required context がありません（ADR-0004 決定18）", name))
 		}
 		for _, c := range languages[name].Contexts {
 			if !slices.Contains(contexts, c) {
-				msgs = append(msgs, fmt.Sprintf("言語 %s の context %s が required の検査の workflow の job にありません（ADR-0103 決定18）", name, c))
+				msgs = append(msgs, fmt.Sprintf("言語 %s の context %s が required の検査の workflow の job にありません（ADR-0004 決定18）", name, c))
 			}
 		}
 	}
@@ -467,7 +467,7 @@ func allowlistMessages(repo string, d *declaration) ([]string, error) {
 	return msgs, nil
 }
 
-// repositoryItemMessages は、本リポジトリ所有の項目 it の違反の文を返します（ADR-0103 決定12・13・15・18）。source・
+// repositoryItemMessages は、本リポジトリ所有の項目 it の違反の文を返します（ADR-0004 決定12・13・15・18）。source・
 // language・adr のどれかを欠けば、その先は見ない。ADR を読めないことはエラーです。
 func repositoryItemMessages(repo string, languages map[string]language, it item) ([]string, error) {
 	var msgs []string
@@ -475,13 +475,13 @@ func repositoryItemMessages(repo string, languages map[string]language, it item)
 		msgs = append(msgs, fmt.Sprintf("項目 %s は本リポジトリ所有なのに repository を持っています", it.ID))
 	}
 	if it.Source == "" || it.Language == "" || it.ADR == "" {
-		return append(msgs, fmt.Sprintf("項目 %s は本リポジトリ所有なので、source・language・adr を要します（ADR-0103 決定12）", it.ID)), nil
+		return append(msgs, fmt.Sprintf("項目 %s は本リポジトリ所有なので、source・language・adr を要します（ADR-0004 決定12）", it.ID)), nil
 	}
 	for _, msg := range checkSource(repo, it.Source) {
 		msgs = append(msgs, fmt.Sprintf("項目 %s: %s", it.ID, msg))
 	}
 	if _, ok := languages[it.Language]; !ok {
-		msgs = append(msgs, fmt.Sprintf("項目 %s の言語 %s が言語の対応にありません（ADR-0103 決定18）", it.ID, it.Language))
+		msgs = append(msgs, fmt.Sprintf("項目 %s の言語 %s が言語の対応にありません（ADR-0004 決定18）", it.ID, it.Language))
 	}
 	adrMsgs, err := checkADR(repo, it.ADR, doclang.Current)
 	if err != nil {
@@ -493,19 +493,19 @@ func repositoryItemMessages(repo string, languages map[string]language, it item)
 	return msgs, nil
 }
 
-// externalItemMessages は、外部所有の項目 it の違反の文を返します（ADR-0103 決定12）。
+// externalItemMessages は、外部所有の項目 it の違反の文を返します（ADR-0004 決定12）。
 func externalItemMessages(it item) []string {
 	var msgs []string
 	if it.Source != "" || it.Language != "" || it.ADR != "" {
 		msgs = append(msgs, fmt.Sprintf("項目 %s は外部所有なのに source・language・adr のいずれかを持っています", it.ID))
 	}
 	if !repository.MatchString(it.Repository) {
-		msgs = append(msgs, fmt.Sprintf("項目 %s は外部所有なので、ソースを持つリポジトリ（`<host>/<owner>/<repo>`）を要します（ADR-0103 決定12）", it.ID))
+		msgs = append(msgs, fmt.Sprintf("項目 %s は外部所有なので、ソースを持つリポジトリ（`<host>/<owner>/<repo>`）を要します（ADR-0004 決定12）", it.ID))
 	}
 	return msgs
 }
 
-// checkSource は、本リポジトリ所有の項目のソースの所在を検査します（ADR-0103 決定15）。
+// checkSource は、本リポジトリ所有の項目のソースの所在を検査します（ADR-0004 決定15）。
 func checkSource(repo, src string) []string {
 	realSrc, msg := resolveSource(repo, src)
 	if msg != "" {
@@ -604,7 +604,7 @@ func checkADR(repo, id string, lang doclang.Lang) ([]string, error) {
 	p, err := adrdoc.Find(repo, id)
 	if err != nil {
 		if xerrors.Is(err, adrdoc.ErrIdentity) || xerrors.Is(err, adrdoc.ErrNotFound) || xerrors.Is(err, adrdoc.ErrAmbiguous) {
-			return []string{fmt.Sprintf("ADR %s: %v（ADR-0103 決定13）", id, err)}, nil
+			return []string{fmt.Sprintf("ADR %s: %v（ADR-0004 決定13）", id, err)}, nil
 		}
 		return nil, err
 	}
@@ -626,11 +626,11 @@ func checkADR(repo, id string, lang doclang.Lang) ([]string, error) {
 		if !xerrors.Is(err, mdscan.ErrUnclosedComment) {
 			return nil, xerrors.Wrapf(err, "%s の見出し", p)
 		}
-		return append(msgs, fmt.Sprintf("ADR %s: %v。見出しを読めません（ADR-0103 決定13）", id, err)), nil
+		return append(msgs, fmt.Sprintf("ADR %s: %v。見出しを読めません（ADR-0004 決定13）", id, err)), nil
 	}
 	for _, h := range requiredHeadings(lang) {
 		if !slices.Contains(headings, h) {
-			msgs = append(msgs, fmt.Sprintf("ADR %s に見出し「%s」がありません（ADR-0103 決定13）", id, h))
+			msgs = append(msgs, fmt.Sprintf("ADR %s に見出し「%s」がありません（ADR-0004 決定13）", id, h))
 		}
 	}
 	return msgs, nil
@@ -775,13 +775,13 @@ func checkTargets(repo, file string, targets []string) ([]lintreport.Finding, er
 		info, err := root.Lstat(strings.TrimSuffix(target, "/"))
 		switch {
 		case xerrors.Is(err, fs.ErrNotExist):
-			findings = append(findings, lintreport.Finding{File: file, Line: 1, Message: fmt.Sprintf("対象 %s が実在しません（ADR-0103 決定14）", target)})
+			findings = append(findings, lintreport.Finding{File: file, Line: 1, Message: fmt.Sprintf("対象 %s が実在しません（ADR-0004 決定14）", target)})
 		case err != nil:
 			return nil, xerrors.Wrapf(err, "%s の確認", target)
 		case wantDir && !info.IsDir():
-			findings = append(findings, lintreport.Finding{File: file, Line: 1, Message: fmt.Sprintf("対象 %s はディレクトリではありません（ADR-0103 決定14）", target)})
+			findings = append(findings, lintreport.Finding{File: file, Line: 1, Message: fmt.Sprintf("対象 %s はディレクトリではありません（ADR-0004 決定14）", target)})
 		case !wantDir && !info.Mode().IsRegular():
-			findings = append(findings, lintreport.Finding{File: file, Line: 1, Message: fmt.Sprintf("対象 %s は通常のファイルではありません（ADR-0103 決定14）", target)})
+			findings = append(findings, lintreport.Finding{File: file, Line: 1, Message: fmt.Sprintf("対象 %s は通常のファイルではありません（ADR-0004 決定14）", target)})
 		}
 	}
 	return findings, nil
@@ -831,7 +831,7 @@ func checkCodeowners(file string, rules []ownerRule, targets []string) []lintrep
 		}
 		switch {
 		case last == nil:
-			findings = append(findings, lintreport.Finding{File: file, Line: 1, Message: target + " に当たる行がありません（ADR-0103 決定14）"})
+			findings = append(findings, lintreport.Finding{File: file, Line: 1, Message: target + " に当たる行がありません（ADR-0004 決定14）"})
 		case strings.TrimPrefix(last.pattern, "/") != target:
 			findings = append(findings, lintreport.Finding{File: file, Line: last.line, Message: fmt.Sprintf("%s に最後に当たる行が %s です。対象そのものの行を最後に置いてください", target, last.pattern)})
 		case len(last.owners) == 0:
@@ -854,9 +854,9 @@ func checkCovered(file string, rules []ownerRule, files []string) []lintreport.F
 		}
 		switch {
 		case last == nil:
-			findings = append(findings, lintreport.Finding{File: file, Line: 1, Message: f + " に当たる行がありません（ADR-0103 決定14）"})
+			findings = append(findings, lintreport.Finding{File: file, Line: 1, Message: f + " に当たる行がありません（ADR-0004 決定14）"})
 		case len(last.owners) == 0:
-			findings = append(findings, lintreport.Finding{File: file, Line: last.line, Message: fmt.Sprintf("%s に最後に当たる行 %s に所有者がありません（ADR-0103 決定14）", f, last.pattern)})
+			findings = append(findings, lintreport.Finding{File: file, Line: last.line, Message: fmt.Sprintf("%s に最後に当たる行 %s に所有者がありません（ADR-0004 決定14）", f, last.pattern)})
 		}
 	}
 	return findings
@@ -952,7 +952,7 @@ var (
 	gateSkip = regexp.MustCompile(`^\s*(?:#|(?:-\s+)?name:)`)
 )
 
-// gateWorkflows は、検出の job か CI の入口を走らせる workflow を返します（ADR-0103 決定14、ADR-0601 決定9）。
+// gateWorkflows は、検出の job か CI の入口を走らせる workflow を返します（ADR-0004 決定14、ADR-0024 決定9）。
 // workflow を足しても code owner の対象から漏れないよう、直書きせず workflow から導く。1つも無ければエラーにする。
 func gateWorkflows(repo string) ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(repo, gateWorkflowDir))

@@ -1,4 +1,4 @@
-# エージェントの作業の観測の循環（ADR-0703）の入口。送出の本体は scripts/agent/closed-loop が持つ。closed-loop-send は、
+# エージェントの作業の観測の循環（ADR-0032）の入口。送出の本体は scripts/agent/closed-loop が持つ。closed-loop-send は、
 # SessionStart の hook（agent-hook closed-loop）も、待たずに切り離して起動する。
 #
 # 読む transcript はホストのエージェントの置き場に在る。送出はホストの gh の認証を使う。

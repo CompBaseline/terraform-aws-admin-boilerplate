@@ -1,4 +1,4 @@
-// closed-loop は、閉じた窓の観測を checkout の origin の issue tracker へ送ります（ADR-0703）。
+// closed-loop は、閉じた窓の観測を checkout の origin の issue tracker へ送ります（ADR-0032）。
 //
 //	closed-loop send
 //	    承認済みの公開用所見がある窓は Feedback Issue として送る。承認済みの所見がない担当窓は専用 Issue に計測コメントを送る。

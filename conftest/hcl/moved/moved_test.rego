@@ -229,7 +229,7 @@ test_MV101_allow_tests_and_reference_ignored if {
 }
 
 test_MV101_deny_resource_renamed_without_moved if {
-	denies("MV101_deny_resource_renamed_without_moved") == {"MV101 [移行手段が無い] usecases/u の aws_sqs_queue.a が消えましたが、それを from に名指す moved か removed が、usecases/u にも、そのすべての呼び手（module.<呼び出し>. を前に足した address）にもありません（ADR-0202 決定6）"}
+	denies("MV101_deny_resource_renamed_without_moved") == {"MV101 [移行手段が無い] usecases/u の aws_sqs_queue.a が消えましたが、それを from に名指す moved か removed が、usecases/u にも、そのすべての呼び手（module.<呼び出し>. を前に足した address）にもありません（ADR-0006 決定6）"}
 }
 
 test_MV101_deny_moved_in_one_of_two_callers if {

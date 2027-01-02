@@ -1,4 +1,4 @@
-# EC2 の account status report を始める role と、その書き込み先（organization-baseline/ADR-0102。conftest/plan/README.md の
+# EC2 の account status report を始める role と、その書き込み先（organization-baseline/ADR-0003。conftest/plan/README.md の
 # plan.organization_baseline_ec2_report）。
 package plan.organization_baseline_ec2_report
 

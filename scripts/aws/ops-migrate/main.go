@@ -1,4 +1,4 @@
-// ops-migrate は、Terraform の宣言の外の AWS の書き込みを、承認した manifest だけで行い記録する機構です（ADR-0606）。
+// ops-migrate は、Terraform の宣言の外の AWS の書き込みを、承認した manifest だけで行い記録する機構です（ADR-0029）。
 //
 //	ops-migrate check -control <path>
 //	ops-migrate plan   <共通> -regions <region,...> -allowed-regions-file <outputs.tf> -migration <path> -apply-role-arn <arn> -repository <owner/repo> -commit <sha>
@@ -8,20 +8,20 @@
 // 共通は -env・-execution-id・-control・-ledger-bucket・-region・-role-arn（引き受ける role）です。-approve-run-id は、
 // 承認者を持つ env の apply だけが受け、デプロイブランチの merge を承認とする env では使い方の誤りです。
 //
-// 手元の経路（ADR-0606 決定19）は、共通に -local <資格情報のファイル> と -project <project> を足し、-role-arn にその
+// 手元の経路（ADR-0029 決定19）は、共通に -local <資格情報のファイル> と -project <project> を足し、-role-arn にその
 // アカウントの break-glass の role を名指す。資格情報のファイルは、人が AWS CLI の `sts assume-role` で得た出力で、機構は
 // それを読むだけで、人の設定・環境の資格情報・OIDC・GitHub を読まない。plan は -trigger <契機> -trigger-basis <根拠> を、
 // apply は採用の試験の契機の manifest にだけ -stop-after-accept <行> を受ける。-run-id と -approve-run-id は受けない。
 //
-// check は、制御ファイルを読み、ADR-0606 決定9-11 の静的な検査を掛けます。本検査の前に、同じ起動の中で、落ちるべき
-// 制御ファイル（canary）に同じ検査を当て、落ちなければ本検査を行わずに失敗します（ADR-0702 決定25）。
+// check は、制御ファイルを読み、ADR-0029 決定9-11 の静的な検査を掛けます。本検査の前に、同じ起動の中で、落ちるべき
+// 制御ファイル（canary）に同じ検査を当て、落ちなければ本検査を行わずに失敗します（ADR-0031 決定25）。
 // plan は読み取りだけを行い、manifest を証跡の Bucket に置いて、その key と digest と版 ID を出す。apply は承認した digest の manifest
 // の行を、意図・送信・結果の記録とともに実行する。verify は CloudTrail の管理 event を記録と照らす。plan・apply・verify
 // は GitHub Actions の OIDC の token で role を引き受け、AWS を aws-sdk-go-v2 で呼ぶ。
 //
 // 終了コードは、通れば 0、違反・canary の不成立・照合の所見は 1、結果不明の停止（試験の停止を含む）は 3、照合待ちは 4、それ以外の失敗（使い方の誤り・
 // 読めない入力・解釈できない制御ファイル・承認や照合の不一致・AWS のエラー）は 2 です。
-// 機構は外部のプログラムを起動しません（ADR-0606 決定7）。
+// 機構は外部のプログラムを起動しません（ADR-0029 決定7）。
 package main
 
 import (
@@ -112,7 +112,7 @@ type deps struct {
 	services   func(region string, s session) services
 	selfDigest func() (string, error)
 	sleep      func(context.Context, time.Duration) error
-	// stdin と isTerminal は、手元の経路の確認の打ち込みと、標準入力が端末かの判定です（ADR-0606 決定19）。
+	// stdin と isTerminal は、手元の経路の確認の打ち込みと、標準入力が端末かの判定です（ADR-0029 決定19）。
 	stdin      io.Reader
 	isTerminal func() bool
 	// stderr は、手元の経路の確認の詳細（契機の根拠・argv・digest）と打ち込みの促しを出す口です。
@@ -166,7 +166,7 @@ func selfDigest() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// plan・apply・verify の失敗は、入力値や AWS の応答を公開しないよう `publicError` で整形する（ADR-0606 決定18）。
+// plan・apply・verify の失敗は、入力値や AWS の応答を公開しないよう `publicError` で整形する（ADR-0029 決定18）。
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, workdir string, d deps) int {
 	err := dispatch(ctx, args, stdout, workdir, d)
 	switch {

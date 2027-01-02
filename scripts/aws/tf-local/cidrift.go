@@ -30,14 +30,14 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// CI の drift の検出の段（ci.mk の CI_DRIFT と、ci-target-drift・ci-report-drift）。ADR-0601 決定12 の検出を、env の
+// CI の drift の検出の段（ci.mk の CI_DRIFT と、ci-target-drift・ci-report-drift）。ADR-0024 決定12 の検出を、env の
 // デプロイブランチの先頭の木に対する plan で行う。
 //
 //	ci-drift-target は git だけを起動し、driftTreeOf が選んだ commit と、デフォルトブランチの木の drift の入口ごとに、
 //	root の昇格が済んだかを GITHUB_OUTPUT に書く。
 //	ci-drift-lock は aws だけを起動し、plan の前と後に lock file の有無を見る。在れば apply と重なったとする。
 //	ci-drift は道具を起動せず、plan の JSON の resource_changes と resource_drift から drift を判定する。resource_drift
-//	からは ADR-0601 決定20 の一覧（lib/ownedattrs）の組だけを外す。
+//	からは ADR-0024 決定20 の一覧（lib/ownedattrs）の組だけを外す。
 //	ci-drift-report は道具を起動せず、drift の job の結果（needs の JSON）と開いている issue から、issue の本文・開閉・
 //	通知と、通知が届いた後に書く drift の集合の印を決める。
 //
@@ -94,7 +94,7 @@ var (
 	errDriftTarget       = xerrors.New("❌ デプロイブランチの先頭の commit を決められません")
 	errDriftTargetEnv    = xerrors.New("❌ env にデプロイブランチがありません。drift の木はデプロイブランチの先頭で決めます")
 	errDriftJSON         = xerrors.New("❌ plan の JSON の resource_drift を読めません")
-	errDriftOwned        = xerrors.New("❌ ADR-0601 決定20 の一覧を読めないので、drift を判定しません")
+	errDriftOwned        = xerrors.New("❌ ADR-0024 決定20 の一覧を読めないので、drift を判定しません")
 	errDriftFound        = xerrors.New("❌ drift があります（一覧は job summary）")
 	errDriftInconclusive = xerrors.New("❌ plan の前か後に state の lock があり、apply と重なったので drift を判定しません")
 	errDriftReport       = xerrors.New("❌ drift の job の結果を読めません")
@@ -250,7 +250,7 @@ type driftTree struct {
 	entries []cientry.Entry
 }
 
-// driftTreeOf は、env の drift の木を決めます。デプロイブランチの先頭の木とする。bringing_up の印（ADR-0603 決定50）を持つ env で、
+// driftTreeOf は、env の drift の木を決めます。デプロイブランチの先頭の木とする。bringing_up の印（ADR-0026 決定50）を持つ env で、
 // origin のブランチの一覧を読み切ってブランチが無いときだけ、手元の commit の木とし、入口を空にする。印の無い env のブランチが
 // 無ければ、消えたことと区別できないので失敗する。
 func driftTreeOf(d deps, env []string, dep branchdecl.DeployBranch) (driftTree, error) {
@@ -273,7 +273,7 @@ func driftTreeOf(d deps, env []string, dep branchdecl.DeployBranch) (driftTree, 
 }
 
 // originHeads は、origin のブランチの名前 → 先頭の SHA を読み切ります。git の stderr と読めない行はリモートの自由文を含みうるので、
-// 公開されるログにも誤りにも出さない（ADR-0602 決定13）。
+// 公開されるログにも誤りにも出さない（ADR-0025 決定13）。
 func originHeads(d deps, env []string) (map[string]string, error) {
 	d.stderr = io.Discard
 	out, err := gitStep(d, env, stepGitLsRemote, "")
@@ -510,7 +510,7 @@ type resourceDrift struct {
 // driftItems は、plan の JSON の resource_drift（前回の state と、refresh した実態の差）を項目にします。update の
 // 項目のうち、変わった最上位の属性が1つ以上あり、そのすべてが owned の組（resource type と属性）であるものだけを外す。
 // 削除（after が null）・置換・作成と、変わった属性を読めない update は外さない。no-op は変化ではないので数えない。
-// update は、role とバケットの写しの古さ（roleCopyStale・bucketCopyStale、ADR-0601 決定12）のときも外す。値は比べるだけで項目に入れない。
+// update は、role とバケットの写しの古さ（roleCopyStale・bucketCopyStale、ADR-0024 決定12）のときも外す。値は比べるだけで項目に入れない。
 func driftItems(data []byte, owned ownedattrs.Set) ([]driftObservation, error) {
 	var p struct {
 		FormatVersion   string          `json:"format_version"`
@@ -714,7 +714,7 @@ func (s *roleChildSet) add(typ string, v map[string]any) bool {
 }
 
 // roleCopyStale は、update の項目 r（変わった最上位の属性 attrs）が、role（aws_iam_role）の写しの古さかを返します
-// （ADR-0601 決定12）。変わった属性は inline_policy と managed_policy_arns に限り、それぞれ refresh した値が同じ module の
+// （ADR-0024 決定12）。変わった属性は inline_policy と managed_policy_arns に限り、それぞれ refresh した値が同じ module の
 // 同じ名前の role の子の集合（inline policy は名前と本文、付与は ARN）にちょうど一致し、前回の値の inline policy の名前と
 // 付与の ARN がどれもその集合に在ることを求める。前回にだけ在る名前と ARN は Terraform の外での削除でありうるので外さない。
 // module に読めない子が在るか、同じ名前の role が2つ以上在れば外さない。
@@ -1139,7 +1139,7 @@ func prevMarks(prev *openIssue) (digest, link string) {
 // driftIssueBody は、root ごとの件数の行 details を載せた drift の issue の本文を返します。digest が空でなければ、
 // drift の集合の印を末尾に置く。
 func driftIssueBody(details, digest string) string {
-	b := "Terraform の定期 plan が、宣言か前回の state と実態の差（drift）を検出しました（ADR-0601 決定12）。\n" +
+	b := "Terraform の定期 plan が、宣言か前回の state と実態の差（drift）を検出しました（ADR-0024 決定12）。\n" +
 		"変わる resource と属性の名前は、下の実行の job summary にあります。解消は Pull Request で行います（同 決定13）。\n\n" + details + "\n"
 	if digest != "" {
 		b += "\n<!-- drift-digest: " + digest + " -->\n"

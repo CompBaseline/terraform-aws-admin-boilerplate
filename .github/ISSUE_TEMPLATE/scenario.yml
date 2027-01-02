@@ -14,7 +14,7 @@ body:
     id: flow
     attributes:
       label: 成立させる処理（経路）
-      description: ユースケース間の接続点は意味論的な入出力だけです（`docs/adr/0102-use-case-centric-scope.md` 決定8）。
+      description: ユースケース間の接続点は意味論的な入出力だけです（`docs/adr/0003-use-case-centric-scope.md` 決定8）。
     validations:
       required: true
   - type: textarea
@@ -28,7 +28,7 @@ body:
     id: scope
     attributes:
       label: 保証する範囲と保証しない範囲
-      description: ユースケースの組み合わせ方そのものは保証の対象にしません（`docs/adr/0102-use-case-centric-scope.md` 決定10）。
+      description: ユースケースの組み合わせ方そのものは保証の対象にしません（`docs/adr/0003-use-case-centric-scope.md` 決定10）。
     validations:
       required: true
   - type: textarea
@@ -39,7 +39,7 @@ body:
     id: verification
     attributes:
       label: 検証方法
-      description: "`docs/adr/0401-testing-policy.md` 決定4。"
+      description: "`docs/adr/0017-testing-policy.md` 決定4。"
     validations:
       required: true
   - type: textarea

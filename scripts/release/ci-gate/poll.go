@@ -302,7 +302,7 @@ func (r *retries) again(err error) bool {
 }
 
 // window は、問い合わせの時間の枠。since は数える run の作成の下限で、零なら絞らない。start はこのプログラムの起動で、再実行の
-// たびに新しくなり、未起動と時間切れはここから数える（ADR-0603 決定18）。settled は、run の結論で決め始める時刻で、零なら
+// たびに新しくなり、未起動と時間切れはここから数える（ADR-0026 決定18）。settled は、run の結論で決め始める時刻で、零なら
 // 最初から決める。
 type window struct {
 	since, start, settled, deadline time.Time

@@ -58,7 +58,7 @@ var awsCLILinuxArch = map[string]string{
 	"linux-arm64": "aarch64",
 }
 
-// awsCLIUnverifiedPrefix は、配布元が署名を出さないので照らさない platform の接頭辞です（ADR-0503 の保証しないこと）。
+// awsCLIUnverifiedPrefix は、配布元が署名を出さないので照らさない platform の接頭辞です（ADR-0021 の保証しないこと）。
 const awsCLIUnverifiedPrefix = "macos-"
 
 // maxArtifactBytes は、配布物と署名を読む上限です。配布元が際限なく返しても、読み切る前に止めます。

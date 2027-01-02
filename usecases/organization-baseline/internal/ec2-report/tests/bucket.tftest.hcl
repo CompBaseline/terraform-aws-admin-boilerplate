@@ -92,7 +92,7 @@ run "lifecycle" {
   }
 }
 
-# 権限を付ける apply の後に作る順序を、参照で作る（organization-baseline/ADR-0102 決定5）。
+# 権限を付ける apply の後に作る順序を、参照で作る（organization-baseline/ADR-0003 決定5）。
 run "manage_role_in_other_account" {
   command = plan
 

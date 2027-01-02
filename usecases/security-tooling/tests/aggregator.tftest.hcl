@@ -1,4 +1,4 @@
-# Config の組織の aggregator と role の名前（security-tooling/ADR-0302 決定1・2）。role と aggregator の値は
+# Config の組織の aggregator と role の名前（security-tooling/ADR-0008 決定1・2）。role と aggregator の値は
 # internal/config-aggregator の Unit Test と、Policy Test（plan.security_tooling_aggregator）が見る。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {

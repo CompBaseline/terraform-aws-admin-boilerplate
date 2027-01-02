@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -28,13 +28,13 @@ resource "aws_ecr_repository" "this" {
     kms_key         = var.kms_key_arn
   }
 
-  # registry 単位のスキャンの設定はこのユースケースが持たない（image-registry/ADR-0301）。
+  # registry 単位のスキャンの設定はこのユースケースが持たない（image-registry/ADR-0007）。
   image_scanning_configuration {
     scan_on_push = true
   }
 }
 
-# 件数だけで消す。untagged の規則を持たない（image-registry/ADR-0203）。
+# 件数だけで消す。untagged の規則を持たない（image-registry/ADR-0006）。
 resource "aws_ecr_lifecycle_policy" "this" {
   repository = aws_ecr_repository.this.name
   policy = jsonencode({
@@ -60,8 +60,8 @@ locals {
     "ecr:UploadLayerPart",
   ]
 
-  # Allow を持たない。同じアカウントの読み取りは IAM の policy が与える（image-registry/ADR-0202）。文は repository に付くので、
-  # Resource を置かない。置くと、"*" でも SetRepositoryPolicy が受けない（image-registry/ADR-0202 決定4）。
+  # Allow を持たない。同じアカウントの読み取りは IAM の policy が与える（image-registry/ADR-0005）。文は repository に付くので、
+  # Resource を置かない。置くと、"*" でも SetRepositoryPolicy が受けない（image-registry/ADR-0005 決定4）。
   repository_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

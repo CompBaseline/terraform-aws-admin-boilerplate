@@ -4,7 +4,7 @@
 
 ## 1. 概要
 
-Release のタグを打ち、同じ実行の中で次のリリース線を切って既定のブランチにする。タグの前に、基点のブランチ（`production`）の先頭の commit を固定し、その commit について、管理側の usecase ごとに宣言した必須の検査（`.github/settings/release-checks.json`）を走らせた結果を確かめ、すべて満たしたときに限りタグを打つ（[ADR-0601](../adr/0601-change-delivery-path.md) 決定25）。記録は Release に asset として添え、達否の表を本文に載せる。タグと線の作成を1つの実行にするのは、Release の公開から線の切り替えまでの間に、旧い線へ merge が入る隙間を作らないためである。
+Release のタグを打ち、同じ実行の中で次のリリース線を切って既定のブランチにする。タグの前に、基点のブランチ（`production`）の先頭の commit を固定し、その commit について、管理側の usecase ごとに宣言した必須の検査（`.github/settings/release-checks.json`）を走らせた結果を確かめ、すべて満たしたときに限りタグを打つ（[ADR-0024](../adr/0024-change-delivery-path.md) 決定25）。記録は Release に asset として添え、達否の表を本文に載せる。タグと線の作成を1つの実行にするのは、Release の公開から線の切り替えまでの間に、旧い線へ merge が入る隙間を作らないためである。
 
 | 実施者 | 担当 |
 | --- | --- |
@@ -30,7 +30,7 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 
 昇格する commit を固定する前に、その版のリリースノート（`.github/release/<version>.md`）をリリース線へ merge する。タグは `production` の先頭のノートを読むので、昇格の後に merge したノートには、もう一度の昇格が要る。その merge からタグまでは、線へほかの Pull Request を merge しない。その変更を昇格すれば、版に入るがノートに載らない。昇格しなければ、次の線も切るタグが止まる。直しが要るときは、ノートも合わせて直し、commit の固定からやり直す。
 
-リリース線の同じ commit を、6つの env すべてへ昇格し、昇格の Pull Request がすべて merge されてから打つ。昇格する commit は、その commit の線の検証（`line-gate`）が成功してから固定する。成功の前に同じ線へ次の commit が入ると、前の commit の線の検証の run は取り消され、その commit を head とする昇格の Pull Request は required を満たせなくなる（ADR-0603 決定37）。次の2つの宛先は、さらに条件を満たした昇格だけを受け付ける。条件は [`.github/workflows/README.md`](../../.github/workflows/README.md) が持つ。
+リリース線の同じ commit を、6つの env すべてへ昇格し、昇格の Pull Request がすべて merge されてから打つ。昇格する commit は、その commit の線の検証（`line-gate`）が成功してから固定する。成功の前に同じ線へ次の commit が入ると、前の commit の線の検証の run は取り消され、その commit を head とする昇格の Pull Request は required を満たせなくなる（ADR-0026 決定37）。次の2つの宛先は、さらに条件を満たした昇格だけを受け付ける。条件は [`.github/workflows/README.md`](../../.github/workflows/README.md) が持つ。
 
 - `admin`: `admin` 宛の open な Pull Request が、その昇格1つだけであること。merge の直前に `make promotion-lock-merge-check PR=<番号> HEAD=<SHA>` を打ち、0 のときだけ merge する
 - `production`: `develop` か `staging` の後に昇格し、その昇格の apply が identity と workload とも成功していること。merge の直前に `make promotion-order-check PR=<番号> HEAD=<SHA>` を打ち、最後の行が `promotion-order: verdict accept` のときだけ merge する
@@ -165,7 +165,7 @@ drift の検査は、各 env のデプロイブランチの先頭を plan する
 <!-- sample:begin -->
 ## 7. 構成図を公開する
 
-`.github/workflows/portal.yaml` が、構成図のページを作り、GitHub Pages へ公開する（[ADR-0704](../adr/0704-architecture-portal.md)）。自動では起動しない。
+`.github/workflows/portal.yaml` が、構成図のページを作り、GitHub Pages へ公開する（[ADR-0033](../adr/0033-architecture-portal.md)）。自動では起動しない。
 
 | 行う人 | 担うこと |
 | --- | --- |

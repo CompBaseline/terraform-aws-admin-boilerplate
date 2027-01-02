@@ -1,7 +1,7 @@
 name: Image Scan
 
 # ツールランナーのイメージ（docker/tools/Dockerfile の go_tools・node_tools・python_tools など）を組み、OS のパッケージと
-# 道具の既知の脆弱性を Trivy で見る週次の報告。何も止めない（ADR-0501 決定6）。
+# 道具の既知の脆弱性を Trivy で見る週次の報告。何も止めない（ADR-0019 決定6）。
 #
 # 走査の job は書き込みの権限を持たず、SARIF を artifact に置くだけにする。
 # github-code-security:begin

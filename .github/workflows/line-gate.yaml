@@ -1,6 +1,6 @@
 name: Line Gate
 
-# 線へ入った commit について、その push で起動した required の木の検査の run を待つ（ADR-0603 決定37・38）。plan は待たない。
+# 線へ入った commit について、その push で起動した required の木の検査の run を待つ（ADR-0026 決定37・38）。plan は待たない。
 # select を持つ検査は、removal-gate.yaml の手動の起動が走らせる（docs/setup/release.md）。 # remover:line
 
 on:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 # 同じ線へ後の push が来たら、前の run を取り消す。取り消された commit は line-gate の成功を持たないので
-# デプロイブランチへ入らない（ADR-0603 決定37）。昇格する commit は line-gate の成功の後に固定する（docs/setup/release.md）。
+# デプロイブランチへ入らない（ADR-0026 決定37）。昇格する commit は line-gate の成功の後に固定する（docs/setup/release.md）。
 concurrency:
   group: line-gate-${{ github.ref }}
   cancel-in-progress: true

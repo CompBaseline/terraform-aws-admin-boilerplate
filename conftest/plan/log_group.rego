@@ -1,6 +1,6 @@
-# CloudWatch Logs の Log Group の保持の明示（docs/adr/0207-default-value-policy.md 決定18）と、Log Group に付ける resource policy を
-# 配送するサービスと同じアカウントの送り手に限ること（ADR-0301 決定1・18・20）を、型で全件を見る。
-# 保持の 0 を見る Security の道具が無いので Policy が持つ（ADR-0402 決定4。道具ごとの内訳は conftest/plan/README.md）。
+# CloudWatch Logs の Log Group の保持の明示（docs/adr/0011-default-value-policy.md 決定18）と、Log Group に付ける resource policy を
+# 配送するサービスと同じアカウントの送り手に限ること（ADR-0015 決定1・18・20）を、型で全件を見る。
+# 保持の 0 を見る Security の道具が無いので Policy が持つ（ADR-0018 決定4。道具ごとの内訳は conftest/plan/README.md）。
 package plan.log_group
 
 import data.plan.lib
@@ -114,7 +114,7 @@ log_group_arn(c) := derived_arn(c) if unknown(c, "resource_arn")
 # 作成の plan では Log Group の ARN が決まらない（plan.audit_evidence の Bucket の ARN と同じ）。configuration の
 # resource_arn が同じ module の Log Group 1つの arn だけを参照するときに限り、その Log Group の名前と、同じ module で
 # Log Group と同じ provider の構成が plan の前に読んだ data（aws_partition・aws_region・aws_caller_identity）から組む。
-# どれかが1つに決まらなければ組まない（ADR-0402 決定11）。参照の一覧は式の形を持たないので、関数や文字列の結合で
+# どれかが1つに決まらなければ組まない（ADR-0018 決定11）。参照の一覧は式の形を持たないので、関数や文字列の結合で
 # 変形した式は、素の参照と見分けられない。
 derived_arn(c) := sprintf("arn:%s:logs:%s:%s:log-group:%s", [one_value(c, "aws_partition", "partition"), one_value(c, "aws_region", "region"), one_value(c, "aws_caller_identity", "account_id"), parent_name(c)]) if {
 	regex.match(`^aws[a-z-]*$`, one_value(c, "aws_partition", "partition"))

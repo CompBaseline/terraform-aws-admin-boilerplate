@@ -16,7 +16,7 @@ const (
 	chatbotSLR     = "AWSServiceRoleForAWSChatbot"
 	chatbotSLRPath = "/aws-service-role/management.chatbot.amazonaws.com/"
 
-	// guardDutySLR は、organization-baseline が管理アカウントに置く GuardDuty の service-linked role（organization-baseline/ADR-0101 決定14）。
+	// guardDutySLR は、organization-baseline が管理アカウントに置く GuardDuty の service-linked role（organization-baseline/ADR-0002 決定14）。
 	guardDutySLR     = "AWSServiceRoleForAmazonGuardDuty"
 	guardDutySLRPath = "/aws-service-role/guardduty.amazonaws.com/"
 
@@ -124,7 +124,7 @@ func kmsEncryption(v map[string]any, key string) bool {
 }
 
 // kmsEncryptionSteps は、state Bucket と plan と apply の出力の Bucket を、どれも state の鍵で確かめる確認
-// （state-backend/ADR-0201 決定5）。
+// （state-backend/ADR-0009 決定5）。
 func kmsEncryptionSteps(n names) []step {
 	const tail = " の既定の暗号化が state の鍵の SSE-KMS（Bucket Key なし、SSE-C を拒否）"
 
@@ -192,7 +192,7 @@ func noneMatch(v map[string]any, key, field string, match func(string) bool) boo
 	return true
 }
 
-// opsRoles は、identity root が作る ops-migrate の用途の role（ADR-0606）。CI の経路の role ではないので ciRoles に入れない。
+// opsRoles は、identity root が作る ops-migrate の用途の role（ADR-0029）。CI の経路の role ではないので ciRoles に入れない。
 var opsRoles = []string{"ops-plan", "ops-apply", "ops-verify"}
 
 func beforeApplySteps(n names) []step {
@@ -385,7 +385,7 @@ func lifecycleRule(v map[string]any, days int) bool {
 }
 
 // keyPolicy は、state の鍵の Key Policy が8文で、アカウントへの委任と、CI の role の state・lock file・出力の object に限った
-// S3 経由の暗号操作と、出力の読み手（outputReader）の文を、位置を問わず持つこと（state-backend/ADR-0201 決定9・10）。
+// S3 経由の暗号操作と、出力の読み手（outputReader）の文を、位置を問わず持つこと（state-backend/ADR-0009 決定9・10）。
 func keyPolicy(v map[string]any, n names) bool {
 	stmts, ok := items(get(v, "Statement"))
 	if !ok || len(stmts) != 8 {
@@ -418,7 +418,7 @@ func keyPolicy(v map[string]any, n names) bool {
 }
 
 // keyAdministrationActions は、modules/kms の Key Policy がアカウントへ委任する管理の Action（administration_actions）。
-// 暗号操作と kms:CreateGrant を含まない（ADR-0301 決定12）。
+// 暗号操作と kms:CreateGrant を含まない（ADR-0015 決定12）。
 var keyAdministrationActions = []string{
 	"kms:CancelKeyDeletion", actKMSCreateAlias, "kms:DeleteAlias", actKMSDescribeKey, "kms:DisableKey", "kms:DisableKeyRotation",
 	"kms:EnableKey", actKMSEnableKeyRotation, "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListGrants", "kms:ListKeyPolicies", "kms:ListResourceTags",

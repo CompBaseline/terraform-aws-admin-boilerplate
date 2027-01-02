@@ -31,10 +31,10 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// identity root の apply のやり直し（ADR-0601 決定17）。apply を行う role 自身の権限の変更 —— inline policy の作成・更新、
+// identity root の apply のやり直し（ADR-0024 決定17）。apply を行う role 自身の権限の変更 —— inline policy の作成・更新、
 // 管理 policy の新規の付与、付いている customer managed policy の本文の更新 —— が Allow を足した要求だけが、その変更の
 // 完了の後に始まった操作で identity-based policy の Allow が無いことにより拒まれたとき、待ってから同じ commit で plan から
-// やり直す。IAM の変更は結果整合で、反映までの時間の上限は公表されていない。段は ADR-0702 決定24 に従って分ける ——
+// やり直す。IAM の変更は結果整合で、反映までの時間の上限は公表されていない。段は ADR-0031 決定24 に従って分ける ——
 // ci-retry-arm（判定と待ち。道具を起動しない）、ci-retry-head（git）、`-retry` を付けた ci-plan・ci-policy・
 // ci-bootstrap-close・ci-apply。ci-retry-arm は待ち終えた印（retryWaited）を、ci-retry-head は先頭を照らし終えた印
 // （retryArmed）を残し、`-retry` の段は retryArmed があるときだけ動く。2回目の apply は1回に限り、2回目の plan の書き込みが
@@ -1523,7 +1523,7 @@ func retryHeadCurrent(s ciState, d deps) string {
 }
 
 // retryGitStep は、引数を固定した git を起動して stdout を返します。stderr はリモートの自由文を含みうるので、公開される
-// ログに出さず全文に足す（ADR-0602 決定13）。
+// ログに出さず全文に足す（ADR-0025 決定13）。
 func retryGitStep(s ciState, d deps, env []string, step string) (string, error) {
 	var out, errOut strings.Builder
 	cmd := d.tool(context.Background(), d.root, env, step)
@@ -1627,7 +1627,7 @@ func retryChangedAttrs(before, after map[string]any) []string {
 }
 
 // retryCopyDrift は、drift の rc が、初回に完了した書き込みの写しか、初回に作成を完了した resource の空の tags の表し方の
-// 違いとして許せるものかを返します（ADR-0601 決定17）。
+// 違いとして許せるものかを返します（ADR-0024 決定17）。
 func retryCopyDrift(p1 retryPlan, rc retryChange, attrs []string, ev retryEvidence, state map[string]retryStateResource) bool {
 	if rc.Mode != "managed" || rc.actions() != "update" || len(attrs) == 0 || rc.moved() {
 		return false
@@ -1697,7 +1697,7 @@ func retryExclusiveCopyDrift(p1 retryPlan, rc retryChange, attrs []string, ev re
 }
 
 // retryPolicyCopyDrift は、管理 policy の attachment_count と、空の tags の表し方の違いを照らします。付与の数は、管理外の付与の
-// 入れ替わりを数で見分けられないため、0 からの増加に限る（ADR-0601 決定17）。
+// 入れ替わりを数で見分けられないため、0 からの増加に限る（ADR-0024 決定17）。
 func retryPolicyCopyDrift(p1 retryPlan, rc retryChange, attrs []string, ev retryEvidence, state map[string]retryStateResource) bool {
 	arn, _ := rc.Change.Before["arn"].(string)
 	if arn == "" || rc.Change.After["arn"] != arn {

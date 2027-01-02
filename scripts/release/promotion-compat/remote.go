@@ -97,7 +97,7 @@ func localBranches(d deps, dir string) (map[string]string, error) {
 }
 
 // agreedTips は、names のうち remote に在るブランチの先頭を返します。names のどれかの有無か SHA が、手元の参照と違えば
-// errRemote（ADR-0603 決定50）。
+// errRemote（ADR-0026 決定50）。
 func agreedTips(d deps, dir string, names []string) (map[string]string, error) {
 	remote, err := remoteBranches(d, dir)
 	if err != nil {

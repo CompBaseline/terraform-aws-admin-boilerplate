@@ -1,11 +1,11 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 locals {
   issuer = "token.actions.githubusercontent.com"
 
-  # immutable 形式の sub（ADR-0602 決定14・19）。
+  # immutable 形式の sub（ADR-0025 決定14・19）。
   publisher_sub = "repo:${var.publisher.owner}@${var.publisher.owner_id}/${var.publisher.repository}@${var.publisher.repository_id}:environment:${var.publisher.environment}"
 
   publisher_trust = jsonencode({
@@ -25,7 +25,7 @@ locals {
     }]
   })
 
-  # push の語彙（image-registry/ADR-0102）。GetAuthorizationToken は resource-level の権限を持たない（ADR-0301 決定9）。
+  # push の語彙（image-registry/ADR-0003）。GetAuthorizationToken は resource-level の権限を持たない（ADR-0015 決定9）。
   publisher_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

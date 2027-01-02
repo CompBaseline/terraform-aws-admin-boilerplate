@@ -2,7 +2,7 @@ provider "aws" {
   region = "ap-northeast-1"
 }
 
-# permission set だけを作る provider。所有の tag は deployment-identity の出力 identity_center_owner_tag の値（organization-baseline/ADR-0204 決定1）。
+# permission set だけを作る provider。所有の tag は deployment-identity の出力 identity_center_owner_tag の値（organization-baseline/ADR-0007 決定1）。
 provider "aws" {
   alias  = "permission_set_owner"
   region = "ap-northeast-1"

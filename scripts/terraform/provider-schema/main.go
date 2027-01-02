@@ -2,7 +2,7 @@
 // （`make layer-check`）には lock した Provider の版ごとの schema から data のトップキー `layer_schema` を、
 // Policy Test（`make tf-policy`）には mock の plan の schema から data のトップキー `provider_schema` を
 // 作ります。非推奨の書ける引数は、どちらも同じ関数（schema.go の extract）で取り出します。1回の起動は1つの
-// 目的を持ち、順序は make が持ちます（ADR-0702 決定24）。
+// 目的を持ち、順序は make が持ちます（ADR-0031 決定24）。
 //
 //	provider-schema prepare -provider <address> -out <dir> -base <dir> -listed <file> <root>...
 //	provider-schema fetch -dir <dir>
@@ -10,7 +10,7 @@
 //	provider-schema plan-deprecated -out <json> (-list <file> | <test.jsonl>...)
 //
 // prepare は、root の下で git が追跡する lock の集合を、-listed の一覧（git とは独立に走査したファイルの一覧）の
-// lock の集合と突き合わせてから（ADR-0702 決定15）、lock から Provider の版を取り出し、版ごとに
+// lock の集合と突き合わせてから（ADR-0031 決定15）、lock から Provider の版を取り出し、版ごとに
 // `<dir>/<version>/` へ、その版だけを固定した `.terraform.lock.hcl` と `versions.tf` を置きます。schema の
 // 取り直しが要る版のディレクトリを `<dir>/fetch.txt` へ、版の一覧を `<dir>/versions.txt` へ書きます。
 //
@@ -25,8 +25,8 @@
 // すべての Provider の schema を読み、型ごとの非推奨の書ける引数の root をまたいだ和を -out へ書きます。
 //
 // 読めない lock、版を取れない Provider の block、読めない schema と plan は、黙って飛ばさずに失敗させます
-// （ADR-0702 決定14）。lock か plan が0件のときは、それ以外の失敗（1）とは別の終了コード（2）で終えます
-// （ADR-0702 決定13）。
+// （ADR-0031 決定14）。lock か plan が0件のときは、それ以外の失敗（1）とは別の終了コード（2）で終えます
+// （ADR-0031 決定13）。
 package main
 
 import (

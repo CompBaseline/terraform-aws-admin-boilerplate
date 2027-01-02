@@ -37,7 +37,7 @@ func lacksEntry(out string) bool {
 	return false
 }
 
-// tools は、先頭の scripts から build する受付の道具の名前。repo-settings は、出所の検査（ADR-0603 決定31）が探す線の
+// tools は、先頭の scripts から build する受付の道具の名前。repo-settings は、出所の検査（ADR-0026 決定31）が探す線の
 // 検証の形を contract で出す。
 var tools = []string{toolEgress, toolOrder, toolLock, toolSettings}
 

@@ -146,7 +146,7 @@ run "service_linked_role_outside_service_role_path" {
   expect_failures = [aws_chatbot_slack_channel_configuration.this]
 }
 
-# us-east-1 の Topic を置かないアカウントでは、provider の region の Topic だけを購読する（ops-notification/ADR-0201 決定1）。
+# us-east-1 の Topic を置かないアカウントでは、provider の region の Topic だけを購読する（ops-notification/ADR-0004 決定1）。
 run "subscribes_only_provider_topic_without_us_east_1" {
   command = plan
 

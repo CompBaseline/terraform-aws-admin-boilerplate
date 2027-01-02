@@ -1,5 +1,5 @@
 # workload root は identity root の state を読めないので、permissions boundary の ARN を名前の規則から組む
-# （ADR-0102 決定16 のただし書き、deployment-identity/ADR-0201 決定15）。
+# （ADR-0003 決定16 のただし書き、deployment-identity/ADR-0005 決定15）。
 data "aws_caller_identity" "current" {}
 
 data "aws_partition" "current" {}
@@ -28,13 +28,13 @@ module "ops_notification" {
 
 data "aws_region" "current" {}
 
-# 組織の ID と管理アカウントの ID は、メンバーアカウントでも組織の読み取りで得る（repository-wide/ADR-0605 決定1）。
+# 組織の ID と管理アカウントの ID は、メンバーアカウントでも組織の読み取りで得る（repository-wide/ADR-0028 決定1）。
 data "aws_organizations_organization" "this" {
   return_organization_only = true
 }
 
 # ほかのメンバーアカウントの ID は、管理アカウントが RAM で組織へ共有するアカウントの ID の一覧から、完全な ARN で読む
-# （repository-wide/ADR-0605 決定2・5）。
+# （repository-wide/ADR-0028 決定2・5）。
 data "aws_ssm_parameter" "account_ids" {
   name = "arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.region}:${data.aws_organizations_organization.this.master_account_id}:parameter/tabp/organization-baseline/account-ids"
 
@@ -55,7 +55,7 @@ locals {
   # GuardDuty の finding の所属アカウントから外す env（docs/setup/audit-evidence.md の 6）。identity root の
   # 同じ名前の local はこの部分集合にする。conftest/hcl/root の RT303 が字面の形と包含を見る。
   guardduty_retired_envs = []
-  # GuardDuty の書き出しの key は finding のアカウントの prefix を持つ。組織のすべてのアカウントがメンバー（security-tooling/ADR-0402 決定5）。
+  # GuardDuty の書き出しの key は finding のアカウントの prefix を持つ。組織のすべてのアカウントがメンバー（security-tooling/ADR-0011 決定5）。
   guardduty_finding_account_ids = toset([for e, id in local.account_ids : id if !contains(local.guardduty_retired_envs, e)])
 
   audit_evidence_writers = {
@@ -70,7 +70,7 @@ locals {
     }
     config_source_accounts = [for e in local.config_source_envs : local.account_ids[e]]
     # GuardDuty の委任管理者（security）の detector。ID はほかの値から組めず、detector を作り直すと変わる
-    # （usecases/audit-evidence の README の依存）。保管庫の鍵を作った apply の後で足す（audit-evidence/ADR-0102 の影響）。
+    # （usecases/audit-evidence の README の依存）。保管庫の鍵を作った apply の後で足す（audit-evidence/ADR-0003 の影響）。
     guardduty = {
       account_id          = local.account_ids["security"]
       finding_account_ids = local.guardduty_finding_account_ids
@@ -92,7 +92,7 @@ module "audit_evidence" {
   access_log_retention_days = 365
   notify_topic_arn          = module.ops_notification.topic_arn
   permissions_boundary_arns = local.audit_evidence_boundary_arns
-  # 証跡を読む調査用の role は、security のアカウントの security-tooling が作る（security-tooling/ADR-0501）。
+  # 証跡を読む調査用の role は、security のアカウントの security-tooling が作る（security-tooling/ADR-0014）。
   audit_reader_account_id = local.account_ids["security"]
 }
 
@@ -133,10 +133,10 @@ module "account_baseline" {
 }
 
 locals {
-  # workload root は identity root の state を読めないため、role ARN は deployment-identity/ADR-0201 決定24 の命名規則から組む。
+  # workload root は identity root の state を読めないため、role ARN は deployment-identity/ADR-0005 決定24 の命名規則から組む。
   ops_envs      = ["admin", "security", "log-archive", "dev", "stg", "prd"]
   ops_role_arns = { for e in local.ops_envs : e => { for r in ["plan", "apply", "verify"] : r => "arn:${data.aws_partition.current.partition}:iam::${local.account_ids[e]}:role/tabp-${e}-ci-ops-${r}" } }
-  # 手元の経路（repository-wide/ADR-0606 決定19）の主体。organization-baseline の member_break_glass_role（name と path）と同じ形。
+  # 手元の経路（repository-wide/ADR-0029 決定19）の主体。organization-baseline の member_break_glass_role（name と path）と同じ形。
   ops_break_glass_arns = { for e in local.ops_envs : e => "arn:${data.aws_partition.current.partition}:iam::${local.account_ids[e]}:role/break-glass/tabp-break-glass" }
 }
 
@@ -150,6 +150,6 @@ module "ops_ledger" {
   writers                   = { for e in local.ops_envs : e => { plan = [local.ops_role_arns[e].plan], apply = [local.ops_role_arns[e].apply] } }
   # Bucket Policy は `writers` の apply role に、その env の記録の読み取りを付ける。
   readers = { for e in local.ops_envs : e => [local.ops_role_arns[e].verify] }
-  # 手元の経路の記録は、CI の記録と別の Bucket と鍵に置く（repository-wide/ADR-0606 決定16・19）。
+  # 手元の経路の記録は、CI の記録と別の Bucket と鍵に置く（repository-wide/ADR-0029 決定16・19）。
   local_writers = { for e in local.ops_envs : e => [local.ops_break_glass_arns[e]] }
 }

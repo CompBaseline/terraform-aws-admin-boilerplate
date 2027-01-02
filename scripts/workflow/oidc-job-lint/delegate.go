@@ -17,7 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// 検出の待ちの呼び出し元への委ね（ADR-0601 決定9）。規則は main.go の package の説明が持つ。
+// 検出の待ちの呼び出し元への委ね（ADR-0024 決定9）。規則は main.go の package の説明が持つ。
 
 // delegation は、ある workflow を呼ぶ job の数と、そのうち検出の成功を待たない job の理由です。
 type delegation struct {

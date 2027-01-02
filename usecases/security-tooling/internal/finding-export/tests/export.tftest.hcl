@@ -1,4 +1,4 @@
-# GuardDuty の finding の書き出し先（security-tooling/ADR-0104）。
+# GuardDuty の finding の書き出し先（security-tooling/ADR-0005）。
 mock_provider "aws" {
   mock_data "aws_partition" {
     defaults = { partition = "aws" }

@@ -1,4 +1,4 @@
-## ホストで起動する運用機構の入口の区分の印の検査（ADR-0503 決定4、scripts/workflow/host-entry-lint）
+## ホストで起動する運用機構の入口の区分の印の検査（ADR-0021 決定4、scripts/workflow/host-entry-lint）
 ##
 ## 印の形と区分の語彙、何を誤りにするかは scripts/README.md の host-entry-lint 行が持つ。
 

@@ -28,8 +28,8 @@ module "deployment_identity" {
   project = "tabp"
   env     = "admin"
   github = {
-    owner         = "Tomy-ch"
-    owner_id      = "182787471"
+    owner         = "CompBaseline"
+    owner_id      = "375507375"
     repository    = "terraform-aws-admin-boilerplate"
     repository_id = "1370808564"
   }
@@ -51,7 +51,7 @@ module "deployment_identity" {
 
   log_archive_account_id = lookup(module.organization_baseline.account_ids, "log-archive", null)
   ops_ledger_key_lookup  = local.ops_ledger_key_lookup
-  # 鍵を探す ID は、organization_baseline の変更を待たずに読む前回の apply の値（repository-wide/ADR-0605 決定10）。
+  # 鍵を探す ID は、organization_baseline の変更を待たずに読む前回の apply の値（repository-wide/ADR-0028 決定10）。
   ops_ledger_key_account_id = one([for v in data.aws_ssm_parameter.account_ids[*].insecure_value : jsondecode(v)["log-archive"]])
 
   organization = module.organization_baseline.organization
@@ -98,7 +98,7 @@ data "aws_ssm_parameter" "account_ids" {
 }
 
 locals {
-  # ops-migrate の role の段（deployment-identity/ADR-0201 決定24）。true（段2）は log-archive の記録の鍵を alias から引き、
+  # ops-migrate の role の段（deployment-identity/ADR-0005 決定24）。true（段2）は log-archive の記録の鍵を alias から引き、
   # role に鍵の文を置く。CI の入口の登録簿の、ops の role の assume の拒否を確かめ始める時点と一致させる（scripts/lib/cientry）。
   ops_ledger_key_lookup = true
 
@@ -119,14 +119,14 @@ locals {
         for pair in setproduct(["security", "log-archive", "dev", "stg", "prd"], ["read_only", "terraform_plan", "billing", "support"]) :
         { account = pair[0], permission_set = pair[1], group = "operators" }
       ],
-      # 証跡の読み手は、plan と apply の出力の読み手（operators）と分ける（organization-baseline/ADR-0204 決定12）。
+      # 証跡の読み手は、plan と apply の出力の読み手（operators）と分ける（organization-baseline/ADR-0007 決定12）。
       [{ account = "security", permission_set = "audit_reader", group = "auditors" }],
     )
   }
 }
 # sample:begin
 
-# 退役中の旧の出力の鍵（deployment-identity/ADR-0201 決定4）。alias から引くと、削除の予約の後に鍵を引けず plan が落ちるので、ID で持つ。
+# 退役中の旧の出力の鍵（deployment-identity/ADR-0005 決定4）。alias から引くと、削除の予約の後に鍵を引けず plan が落ちるので、ID で持つ。
 locals {
   retiring_output_key_id  = "d716ef1e-23b1-4e55-8472-4cd63e061eba"
   retiring_output_key_arn = "${split("key/", module.state_backend.state_key_arn)[0]}key/${local.retiring_output_key_id}"

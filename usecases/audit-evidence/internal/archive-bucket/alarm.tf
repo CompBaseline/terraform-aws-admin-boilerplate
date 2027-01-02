@@ -1,6 +1,6 @@
 # kics-scan disable=e592a0c5-5bdb-414c-9066-5dba7cdea370,e38a8e0a-b88b-4902-b3fe-b0fcb17d5c10
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
-# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0204 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
+# e38a8e0a（tag）: tag は共通の単一入力でだけ付ける（ADR-0008 決定5）。この module はその入力を持たない。撤回: 共通の tag 入力を配線したとき。
 
 resource "aws_s3_bucket_metric" "delivery" {
   bucket = aws_s3_bucket.this.id
@@ -22,7 +22,7 @@ resource "aws_cloudwatch_metric_alarm" "delivery_stalled" {
   evaluation_periods  = 1
   threshold           = 1
   comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "breaching" # request metrics は要求が無い間は出ないので、欠落を途絶として読む（audit-evidence/ADR-0301 決定2）
+  treat_missing_data  = "breaching" # request metrics は要求が無い間は出ないので、欠落を途絶として読む（audit-evidence/ADR-0009 決定2）
   actions_enabled     = true
 
   dimensions = {

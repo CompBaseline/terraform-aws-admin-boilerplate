@@ -1,5 +1,5 @@
 # plan の role の Allow の Action を、policy の address ごと・identity root ごとの宣言と両方向に照らし、data を返す Action を持つ文を
-# 文ごとの宣言の組と照らす（deployment-identity/ADR-0201 決定8）。identity root ごとの mock の plan を読む。
+# 文ごとの宣言の組と照らす（deployment-identity/ADR-0005 決定8）。identity root ごとの mock の plan を読む。
 # この入力には plan.input を掛けないので、入力の形もここで見る。
 package plan.env_deployment_identity_plan_reads
 

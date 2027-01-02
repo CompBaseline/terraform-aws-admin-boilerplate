@@ -1,4 +1,4 @@
-# deployment-identity の CI role の信頼条件の形（ADR-0602 決定14・15、deployment-identity/ADR-0101 決定1-2）。
+# deployment-identity の CI role の信頼条件の形（ADR-0025 決定14・15、deployment-identity/ADR-0004 決定1-2）。
 # 値は入力ごとに変わるので持たない。どの root のどの入力でも成り立つべき形だけを見る。
 package plan.deployment_identity_trust
 
@@ -53,7 +53,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-TRUST-05] %s: %s の StringEquals のキーが %v と一致しません", [r.document.path, r.document.address, lib.github_required_keys])
 }
 
-# sub だけは、改名の間に同じ ID の新旧2つの名前の値を持てる（deployment-identity/ADR-0101 決定8）。
+# sub だけは、改名の間に同じ ID の新旧2つの名前の値を持てる（deployment-identity/ADR-0004 決定8）。
 deny contains msg if {
 	some r in trusts
 	some s in lib.statements(r.body)

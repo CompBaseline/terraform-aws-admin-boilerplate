@@ -5,7 +5,7 @@
 
 # 報告の形。CI では ::warning:: 注釈と step summary を出す（GITHUB_ACTIONS は Actions が立てる）。
 # **この組み立てを workflow 側へ書かない** —— 検査の定義が2箇所に分かれると、片方だけが更新できる
-# 状態が生まれる（ADR-0702 決定10-11）。
+# 状態が生まれる（ADR-0031 決定10-11）。
 COOLDOWN_REPORT = $(if $(GITHUB_ACTIONS),--github,) $(if $(SUMMARY_OUT),--summary-out=$(SUMMARY_OUT),)
 
 # -----ホスト上で実行するコマンド群-----

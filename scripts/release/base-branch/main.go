@@ -3,7 +3,7 @@
 //	base-branch    最新のリリースラインのブランチ名を標準出力へ 1 行で出す
 //
 // リリースラインの接頭辞と版の形は、分岐のパターンの宣言（`.github/settings/branches.json` の
-// `lines.release` と `line_version`。ADR-0603 決定1）を作業ディレクトリから読む。
+// `lines.release` と `line_version`。ADR-0026 決定1）を作業ディレクトリから読む。
 //
 // このリポジトリはリリースのたびにリリースラインが移る運用のため、「どこから切るか」の
 // 答えが参照先ごとに食い違う。ローカルの `refs/remotes/origin/HEAD` は clone 時に一度

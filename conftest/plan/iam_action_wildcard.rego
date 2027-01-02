@@ -1,7 +1,7 @@
-# ADR-0301 決定8（Allow の Action の "*" と "<service>:*" の禁止）を、同じ効果を持つ NotAction の Allow へ広げる。
+# ADR-0015 決定8（Allow の Action の "*" と "<service>:*" の禁止）を、同じ効果を持つ NotAction の Allow へ広げる。
 # あわせて決定9（Allow の Resource "*" を resource-level 権限を持たない Action に限る）と決定12（KMS の暗号操作を
 # IAM で与えない）を見る。
-# Security の道具はこのリポジトリの書き方の文書を検査しないので、Policy が持つ（ADR-0402 決定4）。
+# Security の道具はこのリポジトリの書き方の文書を検査しないので、Policy が持つ（ADR-0018 決定4）。
 package plan.iam_action_wildcard
 
 import data.plan.lib
@@ -28,7 +28,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-IAM-02] %s: %s の %s が NotAction で許可しています", [r.document.path, r.document.address, r.document.attr])
 }
 
-# resource-based policy（Bucket Policy、Key Policy）の "*" はその resource 自身を指すので見ない（ADR-0301 決定9）。
+# resource-based policy（Bucket Policy、Key Policy）の "*" はその resource 自身を指すので見ない（ADR-0015 決定9）。
 identity_policy_types := {"aws_iam_role_policy", "aws_iam_user_policy", "aws_iam_group_policy", "aws_iam_policy"}
 
 resource_wildcard_actions := {lower(a) | some a in object.get(data.policy_plan, "resource_wildcard_actions", [])}
@@ -70,7 +70,7 @@ deny contains msg if {
 	msg := sprintf("[PLAN-IAM-06] data.policy_plan.resource_wildcard_actions の %s は、入力のどの Resource \"*\" の Allow にも使われていません。使わなくなったなら宣言から外してください", [a])
 }
 
-# 部分 wildcard（kms:Gen*）も、IAM の照合と同じく暗号操作に当たれば落とす。区切りを持たない照合にするため null を渡す（ADR-0301 決定12）。
+# 部分 wildcard（kms:Gen*）も、IAM の照合と同じく暗号操作に当たれば落とす。区切りを持たない照合にするため null を渡す（ADR-0015 決定12）。
 deny contains msg if {
 	some r in lib.readable
 	r.document.type in identity_policy_types
@@ -88,10 +88,10 @@ deny contains msg if {
 }
 
 # 宣言した permissions boundary の文書で、SNS か CloudWatch Logs か S3 を経た暗号操作だけを上限に置く文は外す。boundary は上限を
-# 置くだけで権限を与えず、暗号操作は Key Policy が名指す主体に限られる（deployment-identity/ADR-0201 決定16）。条件
+# 置くだけで権限を与えず、暗号操作は Key Policy が名指す主体に限られる（deployment-identity/ADR-0005 決定16）。条件
 # StringEquals の kms:ViaService はすべて同じ1つのサービスの <service>.<region>.amazonaws.com、Action はそのサービスの組だけ、
 # Resource は鍵の ARN だけ。SNS の組は SNS Developer Guide の例、logs の組は CloudWatch Logs User Guide の例、s3 の組は
-# Amazon S3 User Guide「Troubleshooting replication」の複製の role の組（audit-evidence/ADR-0201 決定1）を列挙したもの。
+# Amazon S3 User Guide「Troubleshooting replication」の複製の role の組（audit-evidence/ADR-0008 決定1）を列挙したもの。
 # instance ごとの boundary は、宣言の address を instance の接頭辞へ付け替えて読む（lib/instances.rego）。
 boundary_addresses := {lib.rebase(a, i) | some _, a in object.get(object.get(object.get(data.policy_plan, "deployment_identity", {}), "workload", {}), "boundaries", {}); some i in lib.instances}
 
@@ -156,7 +156,7 @@ boundary_via_service(r, s) if {
 	}
 }
 
-# 別のアカウントの鍵の Key Policy に名指された role の、名指しの写しの文は外す（ADR-0301 決定12 の但し書き）。KMS は別のアカウントの
+# 別のアカウントの鍵の Key Policy に名指された role の、名指しの写しの文は外す（ADR-0015 決定12 の但し書き）。KMS は別のアカウントの
 # 主体に、Key Policy と IAM policy の両方の許可を求める。宣言（cross_account_key_readers）の address と Sid に一致し、Action は
 # kms:Decrypt だけ、Resource は wildcard の無い鍵の ARN 1つ、Condition は StringEquals の kms:ViaService（s3 の1つ）と、StringLike の
 # kms:EncryptionContext:aws:s3:arn（末尾の * のほかに wildcard の無い S3 の object の ARN 1つ）だけ、Not* 無し。
@@ -185,7 +185,7 @@ cross_account_key_reader(r, s) if {
 	regex.match(`^arn:aws[a-z-]*:s3:::[a-z0-9][a-z0-9.-]*[a-z0-9]/[^*?$\{\}]+/\*$`, s.Condition.StringLike["kms:EncryptionContext:aws:s3:arn"])
 }
 
-# log-archive の記録鍵の Key Policy が名指す role への同じ鍵の許可を、ADR-0301 決定12の但し書きに従い `PLAN-IAM-04`
+# log-archive の記録鍵の Key Policy が名指す role への同じ鍵の許可を、ADR-0015 決定12の但し書きに従い `PLAN-IAM-04`
 # の対象外とする。
 ops_ledger_key_users contains [lib.rebase(d.address, i), d.sid, {a | some a in d.actions}, d.context] if {
 	v := object.get(data.policy_plan, "ops_ledger_key_users", [])

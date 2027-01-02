@@ -1,5 +1,5 @@
 // Package main は、npm 側の道具（docker/tools/node の lockfile が固定する道具）をホストで扱うツール
-// （ADR-0503 決定7・17・18）。
+// （ADR-0021 決定7・17・18）。
 //
 //	exec -dir <abs> -lock <abs> <tool> [args...]  lockfile を frozen で入れてから、入れた先の道具を起動する
 //	lock-check -dir <dir>                         canary の後に、lockfile が package.json と供給網の窓に合うかを検証する

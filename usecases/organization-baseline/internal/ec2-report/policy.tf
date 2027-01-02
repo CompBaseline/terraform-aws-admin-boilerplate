@@ -2,7 +2,7 @@
 # e592a0c5（IAM Access Analyzer）: KICS はファイルごとに analyzer の宣言を求める。analyzer はアカウント単位の統制で account-baseline が持つ（usecases/account-baseline/README.md）。撤回: KICS がファイルの外の宣言を数えるようになったとき。
 # 4bc4dd4c（HTTP の要求を受ける）: Resource を local の Bucket の ARN で組むので KICS が TLS の Deny を読めない。TLS の Deny は Unit Test（tests/policy.tftest.hcl）が文書の完全一致で固定する。撤回: KICS が local で組んだ Resource を読めるようになったとき。
 
-# Deny だけを持つ。書き込みの許可は role の identity policy が持つ（organization-baseline/ADR-0102 決定1）。
+# Deny だけを持つ。書き込みの許可は role の identity policy が持つ（organization-baseline/ADR-0003 決定1）。
 resource "aws_s3_bucket_policy" "this" {
   # 文書が鍵の ARN を名指すので、作成の plan では文書が決まらない。id で指して、Bucket と同じ plan で作る組として
   # resource_policy_exclusive の 03 の数えから外す。指す先（02）は次の plan から確かめる。
@@ -29,7 +29,7 @@ resource "aws_s3_bucket_policy" "this" {
       },
       # header の無い書き込みは既定の暗号化が report の鍵で暗号化する。header が在れば、aws:kms と report の鍵に限る。
       # 否定の演算子は条件キーが無い要求で真になるので、Null で header が在ることを確かめてから値を比べる
-      # （organization-baseline/ADR-0102 決定1）。鍵の条件の値は鍵の ARN の形で書く（Amazon S3 User Guide「Using server-side
+      # （organization-baseline/ADR-0003 決定1）。鍵の条件の値は鍵の ARN の形で書く（Amazon S3 User Guide「Using server-side
       # encryption with AWS KMS keys (SSE-KMS)」の「Requiring server-side encryption」）。
       {
         Sid       = "DenyObjectWriteWithOtherEncryption"
@@ -54,7 +54,7 @@ resource "aws_s3_bucket_policy" "this" {
         }
       },
       # aws:kms を名指して鍵を名指さない書き込みを、S3 が aws/s3 と既定の暗号化の鍵のどちらで暗号化するかは
-      # S3 User Guide の記述が食い違う（state-backend/ADR-0104）。どちらでも report の鍵を名指さないので拒む。
+      # S3 User Guide の記述が食い違う（state-backend/ADR-0006）。どちらでも report の鍵を名指さないので拒む。
       {
         Sid       = "DenyObjectEncryptionWithManagedKey"
         Effect    = "Deny"

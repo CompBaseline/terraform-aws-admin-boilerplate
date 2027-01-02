@@ -5,19 +5,19 @@
 - Status: Accepted
 - Date: 2026-11-19
 - Scope: organization-baseline
-- Related: repository-wide/ADR-0207, repository-wide/ADR-0301, repository-wide/ADR-0602, repository-wide/ADR-0604, organization-baseline/ADR-0101, organization-baseline/ADR-0201
+- Related: repository-wide/ADR-0011, repository-wide/ADR-0015, repository-wide/ADR-0025, repository-wide/ADR-0027, organization-baseline/ADR-0002, organization-baseline/ADR-0004
 
 ## Context
 
-`organization-baseline` は、AWS Organizations の組織・OU・メンバーアカウント、SCP・RCP・declarative policy、root の資格情報の中央管理、break-glass、IAM Identity Center の permission set と割当を持つ。これらは CI と人の到達と権限を組織として縛る仕組みであり、repository-wide/ADR-0602 (bootstrap-and-ci-authentication) 決定1 の統制の構成物に当たる。統制の構成物は管理アカウントの identity root が持ち、apply-identity の role が apply する（同 決定13、repository-wide/ADR-0604 (state-split-by-apply-role) 決定3）。
+`organization-baseline` は、AWS Organizations の組織・OU・メンバーアカウント、SCP・RCP・declarative policy、root の資格情報の中央管理、break-glass、IAM Identity Center の permission set と割当を持つ。これらは CI と人の到達と権限を組織として縛る仕組みであり、repository-wide/ADR-0025 (bootstrap-and-ci-authentication) 決定1 の統制の構成物に当たる。統制の構成物は管理アカウントの identity root が持ち、apply-identity の role が apply する（同 決定13、repository-wide/ADR-0027 (state-split-by-apply-role) 決定3）。
 
-AWS Security Reference Architecture（SRA）は、Identity Center の管理を Shared Services アカウントへ、root の資格情報の中央管理を Security Tooling アカウントへ委任し、管理アカウントで日常の管理を行わないことを勧める。SRA のチェックリストは identity source に企業の IdP を、Identity Center に multi-Region の構成を勧める。本 ADR はこれらから外れる構成を記録する（repository-wide/ADR-0207 (default-value-policy) 決定11）。
+AWS Security Reference Architecture（SRA）は、Identity Center の管理を Shared Services アカウントへ、root の資格情報の中央管理を Security Tooling アカウントへ委任し、管理アカウントで日常の管理を行わないことを勧める。SRA のチェックリストは identity source に企業の IdP を、Identity Center に multi-Region の構成を勧める。本 ADR はこれらから外れる構成を記録する（repository-wide/ADR-0011 (default-value-policy) 決定11）。
 
 ## Decision
 
 1. `organization-baseline` は、管理アカウントの identity root（`env/admin/identity/`）だけが呼ぶ。workload root とメンバーアカウントの root は呼ばない。
 2. IAM Identity Center の管理を委任しない。permission set と割当の変更は、Pull Request と CI（apply-identity の role）でだけ行う。
-3. root の資格情報の中央管理（`RootCredentialsManagement`・`RootSessions`）を委任しない。`sts:AssumeRoot` を呼べる主体は、管理アカウントの break-glass の role に限る（organization-baseline/ADR-0201）。
+3. root の資格情報の中央管理（`RootCredentialsManagement`・`RootSessions`）を委任しない。`sts:AssumeRoot` を呼べる主体は、管理アカウントの break-glass の role に限る（organization-baseline/ADR-0004）。
 4. Identity Center は、この usecase の provider と同じリージョン（`ap-northeast-1`）に、single-Region で、AWS owned key で置く。有効化と identity source の選択は人の手順とし、usecase は data source でインスタンスを読む。
 5. 組織の信頼アクセスは、各サービスの側で有効化する。この usecase は `aws_service_access_principals` の変更を無視する。この一覧を書くのは、Policy Test に宣言した組織を、管理アカウントの identity root で新しく作るときだけとし、そのときの一覧は `guardduty.amazonaws.com` と `inspector2.amazonaws.com` のちょうど2つを宣言する。組織の作成は GuardDuty と Inspector の policy の種類も有効にし、AWS は信頼アクセスの前の種類の有効化を拒みうる。GuardDuty の service-linked role は、組織より先に作る。信頼アクセスの有効化がその role を作るかについて AWS の2つの文書が食い違い、先に作れば、どちらの場合も名前の重複を避けられる。独立した resource（`aws_organizations_aws_service_access`）で持つのは、root の資格情報の中央管理の前提である IAM の信頼アクセスだけとする。
 
@@ -29,7 +29,7 @@ AWS Security Reference Architecture（SRA）は、Identity Center の管理を S
 
 ### 案B: Identity Center の管理と root の中央管理をセキュリティのアカウントへ委任する
 
-セキュリティのアカウントには検知を調べる日常の作業が入る。そこへ全アカウントへ届く経路（権限の配布と `sts:AssumeRoot`）を置くと、日常の出入りがあるアカウントを抜かれた被害が組織全体へ広がる。break-glass をセキュリティのアカウントに置かなかった理由（repository-wide/ADR-0301 (least-privilege-policy) 案F）と同じである。
+セキュリティのアカウントには検知を調べる日常の作業が入る。そこへ全アカウントへ届く経路（権限の配布と `sts:AssumeRoot`）を置くと、日常の出入りがあるアカウントを抜かれた被害が組織全体へ広がる。break-glass をセキュリティのアカウントに置かなかった理由（repository-wide/ADR-0015 (least-privilege-policy) 案F）と同じである。
 
 ### 案C: Identity Center を multi-Region にする
 
@@ -53,7 +53,7 @@ AWS Security Reference Architecture（SRA）は、Identity Center の管理を S
 | Maintainability | 低 | 中 | 低 | 低（サービスの有効化が apply と衝突） | 低（1回だけ使う経路を保つ） | 高 |
 | Scope Control | 低（Shared Services アカウントを作る） | 中 | 中 | 中 | 中 | 高 |
 
-評価軸の定義は repository-wide/ADR-0101 (architecture-principles) を参照する。
+評価軸の定義は repository-wide/ADR-0002 (architecture-principles) を参照する。
 
 ## 意図的に捨てるもの
 
@@ -66,7 +66,7 @@ AWS Security Reference Architecture（SRA）は、Identity Center の管理を S
 - 保証すること: 決定5 の形のほかで信頼アクセスの一覧を書く plan が、CI を通らないこと（決定5）。bootstrap で人が当てる plan は、この検査を通らない
 - 保証しないこと: この usecase を管理アカウントの identity root のほかの root が呼ばないこと（決定1）。これを見る検査は無い
 - 保証しないこと: 管理アカウントの `organization_admin` を持つ人が、CI を通さずに Identity Center を変えること。SCP は管理アカウントに効かない
-- 保証しないこと: 決定3 の「`sts:AssumeRoot` を呼べる主体は break-glass の role に限る」を、管理アカウントの `organization_admin`（`AdministratorAccess`）を持つ人に対して保つこと。この限定は、CI の role の権限と、`organization_admin` の permission set の inline の Deny（organization-baseline/ADR-0204）で保つ。`AdministratorAccess` を持つ人は新しい IAM の主体を作って許可を与えれば越えられ、管理アカウントには SCP が効かない。Deny は誤操作を止めるもので、境界ではない
+- 保証しないこと: 決定3 の「`sts:AssumeRoot` を呼べる主体は break-glass の role に限る」を、管理アカウントの `organization_admin`（`AdministratorAccess`）を持つ人に対して保つこと。この限定は、CI の role の権限と、`organization_admin` の permission set の inline の Deny（organization-baseline/ADR-0007）で保つ。`AdministratorAccess` を持つ人は新しい IAM の主体を作って許可を与えれば越えられ、管理アカウントには SCP が効かない。Deny は誤操作を止めるもので、境界ではない
 
 ## 検証方法
 

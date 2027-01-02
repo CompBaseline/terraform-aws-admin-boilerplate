@@ -1,5 +1,5 @@
-// hcl-input は、HCL のソースから、conftest/hcl/ の検査の入力の JSON を作ります（ADR-0501 決定5）。順序と
-// Conftest への受け渡しは make が持ちます（ADR-0702 決定24）。
+// hcl-input は、HCL のソースから、conftest/hcl/ の検査の入力の JSON を作ります（ADR-0019 決定5）。順序と
+// Conftest への受け渡しは make が持ちます（ADR-0031 決定24）。
 //
 //	hcl-input -base <dir> -listed <走査の root の下の通常のファイルの一覧> -out <json> <root>...
 //	hcl-input fixtures -out <json> <txtar のディレクトリ>...
@@ -10,9 +10,9 @@
 //
 // 読めなかったもの —— 構文の誤り、知らない式の型、`Variables()` との食い違い、symlink —— は JSON に現れず、
 // 非ゼロで終えて -out を書きません。読んだファイルの集合は、別の経路の走査（-listed）と突き合わせます
-// （ADR-0702 決定15）。
+// （ADR-0031 決定15）。
 //
-// 構文として読むファイルが0件のときは、違反（1）とは別の終了コード（2）で終えます（ADR-0702 決定13）。
+// 構文として読むファイルが0件のときは、違反（1）とは別の終了コード（2）で終えます（ADR-0031 決定13）。
 package main
 
 import (

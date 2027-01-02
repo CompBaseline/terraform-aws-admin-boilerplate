@@ -291,9 +291,9 @@ func Test_checkApprovers_unreadable(t *testing.T) {
 	}{
 		"environment が0件":   {func(s *standup) { s.routes[envListPath(1)] = ok(`{"total_count": 0, "environments": []}`) }, errApprovers},
 		"environment を読めない": {func(s *standup) { delete(s.routes, envListPath(1)) }, errNotFound},
-		"所有者が組織": {func(s *standup) {
+		"組織の CODEOWNERS を読めない": {func(s *standup) {
 			s.routes["GET /repos/o/r"] = ok(`{"default_branch": "release/v1", "owner": {"id": 42, "type": "Organization"}}`)
-		}, errOwnerNotUser},
+		}, errNotFound},
 	} {
 		t.Run(name+"なら失敗する", func(t *testing.T) {
 			t.Parallel()

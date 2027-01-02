@@ -1,4 +1,4 @@
-# security-tooling の Config の組織の aggregator と、Config が引き受ける role の不変条件（security-tooling/ADR-0302 決定1-4）。
+# security-tooling の Config の組織の aggregator と、Config が引き受ける role の不変条件（security-tooling/ADR-0008 決定1-4）。
 # CI の実 plan の規則の数は名前空間の rego ファイルで数えるので、package を分ける。
 package plan.security_tooling_aggregator
 
@@ -273,7 +273,7 @@ deny contains msg if {
 
 read_actions := {"organizations:describeorganization", "organizations:listawsserviceaccessfororganization", "organizations:listaccounts", "organizations:listdelegatedadministrators"}
 
-# Resource "*" の Allow は、Action ごとの文にする（repository-wide/ADR-0301 決定9）。
+# Resource "*" の Allow は、Action ごとの文にする（repository-wide/ADR-0015 決定9）。
 read_statement(s) if {
 	s.Effect == "Allow"
 	count({"NotAction", "NotResource", "Condition"} & {k | some k, _ in s}) == 0

@@ -58,7 +58,7 @@ variable "manage_role_arn" {
 }
 
 variable "used_regions" {
-  description = "使うリージョンの集合（provider のリージョンと us-east-1。repository-wide/ADR-0209）。organization_admin はこの外への要求を拒まれる。"
+  description = "使うリージョンの集合（provider のリージョンと us-east-1。repository-wide/ADR-0013）。organization_admin はこの外への要求を拒まれる。"
   type        = set(string)
   nullable    = false
 

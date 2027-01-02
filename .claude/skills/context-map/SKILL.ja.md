@@ -5,7 +5,7 @@
 `docs/context-map.md` を作る: `make contact-points` が列挙するすべての候補を置き、このリポジトリが自分の持たない
 ものに触れる場所 —— 外と判断した候補と、内向きの向きを探して見つけた利用者 —— を、辺に Evans の関係の語彙を使って
 特徴づける1枚の文書である。地図の所有は
-[ADR-0701](../../../docs/adr/0701-documentation-ownership-and-language.md) 決定2 である。
+[ADR-0030](../../../docs/adr/0030-documentation-ownership-and-language.md) 決定2 である。
 英語の正本と日本語の訳（隣の `.ja.md`）の対であり <!-- doc-pair:line -->
 （決定6・7）、どちらも同じ変更の中で `/canonicalize-doc` で書く・合わせる。 <!-- doc-pair:line -->
 
@@ -38,13 +38,13 @@ Conformist は内側からは同じに見え —— どちらも「相手の mod
 | 語彙 | こちらでの読み |
 | --- | --- |
 | Conformist | 相手の model にそのまま従う。provider の schema に内部の resource が従う形 |
-| Anticorruption Layer | 相手の表現を内側へ漏らさない。provider の表現を公開 `variable` へ通さないこと（[ADR-0204](../../../docs/adr/0204-no-generic-escape-hatch.md)） |
-| Published Language | 文書か宣言として公表した契約。ユースケースの公開契約（[ADR-0102](../../../docs/adr/0102-use-case-centric-scope.md) 決定2 の README）、払い出しの契約の parameter |
+| Anticorruption Layer | 相手の表現を内側へ漏らさない。provider の表現を公開 `variable` へ通さないこと（[ADR-0008](../../../docs/adr/0008-no-generic-escape-hatch.md)） |
+| Published Language | 文書か宣言として公表した契約。ユースケースの公開契約（[ADR-0003](../../../docs/adr/0003-use-case-centric-scope.md) 決定2 の README）、払い出しの契約の parameter |
 | Open Host Service | 多くの利用者に向けて設計した入口 |
 | Customer-Supplier | 上流が下流の要件を受け入れる関係。上流の側が変えるときに下流と調整する |
-| Separate Ways | 責務外と判断して、つながない関係（ADR-0102 決定5・7） |
+| Separate Ways | 責務外と判断して、つながない関係（ADR-0003 決定5・7） |
 
-外部の Terraform module は決して辺にならない: [ADR-0205](../../../docs/adr/0205-module-dependency-policy.md)
+外部の Terraform module は決して辺にならない: [ADR-0009](../../../docs/adr/0009-module-dependency-policy.md)
 決定5 が禁じており、`make contact-points` は列挙しない。
 
 ## Step 0. スコープを確かめる
@@ -148,10 +148,10 @@ make contact-points
 - **`Diagram`** —— 節点とラベル付きの辺の mermaid の図。ラベルのほかに装飾はしない。
 - **`What this map does not cover`** —— 意図して除いたものとその理由: ユースケースとユースケースのあいだの契約
   （それぞれの `usecases/<use-case>/README.md` が持ち、再掲せずリンクする）、外部の module
-  （いつも0。ADR-0205 決定5）。
+  （いつも0。ADR-0009 決定5）。
 
 文は*関係*について書く。連携が仕組みとしてどう動くかは、ユースケースの README か ADR に属する。リンクし、再掲
-しない。地図に経緯や日付を書かない（ADR-0701 決定3）。
+しない。地図に経緯や日付を書かない（ADR-0030 決定3）。
 
 ## Step 6. 締め
 

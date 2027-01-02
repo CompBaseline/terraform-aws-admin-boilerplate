@@ -66,12 +66,12 @@ var lockFormat = lockfile.Format{
 var (
 	// errUsage は、サブコマンドが無いか未知の場合のエラー。
 	errUsage = xerrors.New("usage: pin-runners <apply|check>")
-	// errNoPins は、宣言が1件も読めなかった場合のエラー（ADR-0505 決定4）。
+	// errNoPins は、宣言が1件も読めなかった場合のエラー（ADR-0023 決定4）。
 	errNoPins = xerrors.New("runner の宣言が1件もありません")
-	// errNoRunsOn は、走査した workflow に `runs-on:` が1件も無かった場合のエラー（ADR-0505 決定4）。
+	// errNoRunsOn は、走査した workflow に `runs-on:` が1件も無かった場合のエラー（ADR-0023 決定4）。
 	errNoRunsOn = xerrors.New("workflow に runs-on が1件もありません")
 	// errUnknownRunner は、宣言のどちらの側にも無い label を見た場合のエラー。
-	// 式や列の形もここへ来る（ADR-0505 決定3）。
+	// 式や列の形もここへ来る（ADR-0023 決定3）。
 	errUnknownRunner = xerrors.New("宣言にも固定先にも無い runner label です")
 	// errRunnerDrift は、check が固定されていない `runs-on:` を見つけた場合のエラー。
 	errRunnerDrift = xerrors.New("runs-on が宣言からずれています")

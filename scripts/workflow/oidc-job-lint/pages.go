@@ -15,7 +15,7 @@ import (
 	"scripts/lib/yamlnode"
 )
 
-// 構成図を GitHub Pages へ公開する workflow の形（ADR-0704）。公開の job は id-token: write を持つが、AWS の role を取らない。
+// 構成図を GitHub Pages へ公開する workflow の形（ADR-0033）。公開の job は id-token: write を持つが、AWS の role を取らない。
 const (
 	pagesFile        = "portal.yaml"
 	pagesJob         = "deploy"
@@ -71,12 +71,12 @@ func checkPages(files []string, sources map[string]string, names []string) []lin
 func pagesWriteFindings(file, source string) []lintreport.Finding {
 	doc, line, err := yamlnode.Document(source)
 	if err != nil {
-		return []lintreport.Finding{{File: file, Line: line, Message: "pages: write の有無を読めません（ADR-0704）: " + err.Error()}}
+		return []lintreport.Finding{{File: file, Line: line, Message: "pages: write の有無を読めません（ADR-0033）: " + err.Error()}}
 	}
 	var findings []lintreport.Finding
 	for _, at := range pagesWrites(doc) {
 		findings = append(findings, lintreport.Finding{File: file, Line: at,
-			Message: fmt.Sprintf("pages: write を置けるのは %s の job %s だけです（ADR-0704）", pagesFile, pagesJob)})
+			Message: fmt.Sprintf("pages: write を置けるのは %s の job %s だけです（ADR-0033）", pagesFile, pagesJob)})
 	}
 	return findings
 }
@@ -108,7 +108,7 @@ func pagesWritePairs(permissions *yaml.Node) []int {
 
 func pagesShapeFindings(file, source string) []lintreport.Finding {
 	finding := func(line int, message string) lintreport.Finding {
-		return lintreport.Finding{File: file, Line: line, Message: "公開の workflow の形（ADR-0704）: " + message}
+		return lintreport.Finding{File: file, Line: line, Message: "公開の workflow の形（ADR-0033）: " + message}
 	}
 	want, _, err := yamlnode.Document(pagesShape)
 	if err != nil {

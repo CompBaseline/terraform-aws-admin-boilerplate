@@ -4,7 +4,7 @@
 //	commit-range blobs -from <base> -to <head>
 //
 // check は、commit message の検査（make commitlint-range）の前段で、範囲が merge でない commit を1件以上持つことを確かめ、
-// その件数を出します。commitlint の起動は make が持ちます（ADR-0702 決定24）。**commitlint は範囲が0件でも違反なしで通り、
+// その件数を出します。commitlint の起動は make が持ちます（ADR-0031 決定24）。**commitlint は範囲が0件でも違反なしで通り、
 // merge commit の message は既定で無視する**ので、merge でない commit が0件の範囲は「積んだ commit が無い」のか「ref が
 // 解決できない」のかに関わらず落とします。-allow-empty は push の前の検査（make commitlint-push）だけが渡します。tag や ref の削除だけの
 // push では範囲が0件のことがあるためで、呼び出し側は、この0件だけを終了コード 3 で見分けて commitlint を起動しません（commitlint は、両端が
@@ -16,7 +16,7 @@
 // （git rev-list --objects）を見るので、merge commit の中で足した blob も対象に入ります。拡張子と実行権は見ません。commit が
 // 0件の範囲は落とします。削除だけの commit のように、commit が在って足した blob が0件の範囲は通し、件数を出します。浅い取得の
 // リポジトリは、範囲の途中の commit が黙って欠けるので落とします。一覧から読んだ commit の数は、git rev-list --count で
-// 数え直した数と突き合わせます（ADR-0702 決定15）。
+// 数え直した数と突き合わせます（ADR-0031 決定15）。
 //
 // -from と -to は git の引数に置かず、[gitrev] の取り決めで commit の sha へ解決してから、git rev-list の stdin で渡します。
 //

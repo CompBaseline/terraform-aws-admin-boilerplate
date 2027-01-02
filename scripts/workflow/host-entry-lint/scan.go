@@ -22,7 +22,7 @@ const runnerFile = ".makefiles/runner.mk"
 var (
 	// callRe は、ホストの前置きの呼び出し。道具の名前は前置きの最初の引数である。
 	callRe = regexp.MustCompile(`\$\(call (RUN_SCRIPT_HOST(?:_GITHUB)?(?:_ARGS)?|BUILD_SCRIPT_HOST),([^,)]*)`)
-	// countRe は、callRe と独立に呼び出しを数える。字面の数と解釈した数の差で、読み落としを落とす（ADR-0702 決定15）。
+	// countRe は、callRe と独立に呼び出しを数える。字面の数と解釈した数の差で、読み落としを落とす（ADR-0031 決定15）。
 	countRe = regexp.MustCompile(`(RUN_SCRIPT_HOST|BUILD_SCRIPT_HOST)`)
 	// markerRe は、決定4 の区分の印。`# host(<区分>/<道具>): <区分>[,<区分>] — <理由>`。道具は置き場で書く（lib/tooldir）。
 	markerRe = regexp.MustCompile(`^#+ host\((` + tooldir.Expr + `)\): ([a-z-]+(?:,[a-z-]+)*) — (\S.*)$`)

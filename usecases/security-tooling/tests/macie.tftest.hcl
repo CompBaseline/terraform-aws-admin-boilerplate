@@ -1,5 +1,5 @@
-# Macie の組織の設定と security の Macie の session を、使うリージョン（repository-wide/ADR-0209）に置くこと
-# （security-tooling/ADR-0403）と、出力 macie_regions の契約。値の形は internal/macie の Unit Test が見る。
+# Macie の組織の設定と security の Macie の session を、使うリージョン（repository-wide/ADR-0013）に置くこと
+# （security-tooling/ADR-0012）と、出力 macie_regions の契約。値の形は internal/macie の Unit Test が見る。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }

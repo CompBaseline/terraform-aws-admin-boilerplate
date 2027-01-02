@@ -44,7 +44,7 @@ git rev-parse --verify CHERRY_PICK_HEAD 2>/dev/null  # detect ongoing cherry-pic
 git rev-parse --verify REBASE_HEAD 2>/dev/null       # detect ongoing rebase
 ```
 
-**Do not copy the protected-branch patterns** (ADR-0603 decisions 1-3, `AGENTS.md` *Git conventions*). The single declaration is
+**Do not copy the protected-branch patterns** (ADR-0026 decisions 1-3, `AGENTS.md` *Git conventions*). The single declaration is
 `.github/settings/branches.json`. The include of each ruleset under `.github/settings/rulesets/` is
 generated from it, and `make repo-settings-check` verifies that together they match the full set of protected targets. Read the generated side, so you do not reassemble the globs:
 

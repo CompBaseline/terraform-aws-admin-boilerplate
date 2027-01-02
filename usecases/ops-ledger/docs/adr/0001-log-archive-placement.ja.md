@@ -5,18 +5,18 @@
 - Status: Accepted
 - Date: 2026-12-15
 - Scope: ops-ledger
-- Related: repository-wide/ADR-0606 (out-of-band-aws-operations), audit-evidence/ADR-0001 (log-archive-placement)
+- Related: repository-wide/ADR-0029 (out-of-band-aws-operations), audit-evidence/ADR-0001 (log-archive-placement)
 
 ## Context
 
-repository-wide/ADR-0606 (out-of-band-aws-operations) 決定16 は、ops-migrate の記録を、log-archive のアカウントの専用の証跡の Bucket に置き、その Bucket をこのユースケースが持つと定めた。記録は、記録される操作を行う主体（各 env の CI の role と break-glass）から消せない場所に要る。log-archive のアカウントは、組織の証跡の保管庫（audit-evidence）を持ち、ほかのアカウントの主体が設定を変えられない場所として扱われている。
+repository-wide/ADR-0029 (out-of-band-aws-operations) 決定16 は、ops-migrate の記録を、log-archive のアカウントの専用の証跡の Bucket に置き、その Bucket をこのユースケースが持つと定めた。記録は、記録される操作を行う主体（各 env の CI の role と break-glass）から消せない場所に要る。log-archive のアカウントは、組織の証跡の保管庫（audit-evidence）を持ち、ほかのアカウントの主体が設定を変えられない場所として扱われている。
 
 ## Decision
 
-1. 記録の Bucket は、log-archive のアカウントの provider の region に、経路ごとに1つずつ置く（CI の経路と手元の経路。repository-wide/ADR-0606 決定16）。どちらも、env ごとの記録を key の接頭辞 `<env>/` で分ける。
+1. 記録の Bucket は、log-archive のアカウントの provider の region に、経路ごとに1つずつ置く（CI の経路と手元の経路。repository-wide/ADR-0029 決定16）。どちらも、env ごとの記録を key の接頭辞 `<env>/` で分ける。
 2. 入力 `env` は `log-archive` だけを受ける。
 3. Bucket の名前は `<project>-<env>-ops-ledger-<account>-<region>-an` とし、account regional namespace で作る。手元の経路の記録の Bucket の名前は `<project>-<env>-ops-local-<account>-<region>-an` とする。
-4. このユースケースを env/log-archive から呼ぶのは、書き手の role が在った後とする（ADR-0201 (ledger-key) 決定4）。
+4. このユースケースを env/log-archive から呼ぶのは、書き手の role が在った後とする（ADR-0007 (ledger-key) 決定4）。
 
 ## 検討した代替案
 
@@ -26,7 +26,7 @@ repository-wide/ADR-0606 (out-of-band-aws-operations) 決定16 は、ops-migrate
 
 ### 案B: audit-evidence の保管庫に置く
 
-保管庫の書き手は AWS のサービスだけで、人と CI の主体は object を書かない（audit-evidence/ADR-0102 (archive-bucket-policy)）。その不変を崩す。採らない。
+保管庫の書き手は AWS のサービスだけで、人と CI の主体は object を書かない（audit-evidence/ADR-0003 (archive-bucket-policy)）。その不変を崩す。採らない。
 
 ### 評価
 
@@ -38,12 +38,12 @@ repository-wide/ADR-0606 (out-of-band-aws-operations) 決定16 は、ops-migrate
 | Maintainability | 低（Bucket が env の数だけ） | 中 | 高 |
 | Scope Control | 中 | 低 | 高 |
 
-評価軸の定義は repository-wide/ADR-0101 (architecture-principles) を参照する。
+評価軸の定義は repository-wide/ADR-0002 (architecture-principles) を参照する。
 
 ## 意図的に捨てるもの
 
 - アカウントごとに独立した記録先
-- log-archive のアカウントが使えないときの記録（repository-wide/ADR-0606 (out-of-band-aws-operations) の手元の経路の記録も、log-archive の手元の経路の記録の Bucket に書く）
+- log-archive のアカウントが使えないときの記録（repository-wide/ADR-0029 (out-of-band-aws-operations) の手元の経路の記録も、log-archive の手元の経路の記録の Bucket に書く）
 
 ## 保証範囲
 

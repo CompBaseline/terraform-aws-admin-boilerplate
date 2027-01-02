@@ -29,7 +29,7 @@ const (
 	accessFile            = "internal/access/main.tf"
 	permissionSetsLocal   = "permission_sets"
 	permissionSetResource = "aws_ssoadmin_permission_set"
-	// readerSet は、全文の読み手の permission set の、一覧の key（ADR-0602 決定13、state-backend/ADR-0201 決定10）。
+	// readerSet は、全文の読み手の permission set の、一覧の key（ADR-0025 決定13、state-backend/ADR-0009 決定10）。
 	// readOnlySet・organizationAdminSet は、全文を読めないことを確かめる相手。organization_admin は管理アカウントに
 	// だけ割り当てる。
 	readerSet            = "terraform_plan"

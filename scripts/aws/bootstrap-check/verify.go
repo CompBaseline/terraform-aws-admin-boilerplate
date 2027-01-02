@@ -31,7 +31,7 @@ var (
 	awsErrorCode = regexp.MustCompile(`An error occurred \(([A-Za-z0-9.]+)\)`)
 
 	errNoAccount = xerrors.New("アカウント ID が12桁ではありません。make setup-aws-login をやり直してください")
-	// errNoChecks は、確認が1件も無いこと（ADR-0702 決定13）。
+	// errNoChecks は、確認が1件も無いこと（ADR-0031 決定13）。
 	errNoChecks = xerrors.New("確認が1件もありません")
 	errBadStep  = xerrors.New("確認の表に、見出しも判定も持たない行があります")
 )

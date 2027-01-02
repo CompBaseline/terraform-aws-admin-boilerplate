@@ -1,9 +1,9 @@
-// tf-job-lint は、AWS credentials を持たずに terraform を走らせる job が、ADR-0103 決定11 の制約を満たすことを
+// tf-job-lint は、AWS credentials を持たずに terraform を走らせる job が、ADR-0004 決定11 の制約を満たすことを
 // 検査します。
 //
 // 解いている問題:
 //
-// コード実行の検出（ADR-0103）に依存しない job は、検出より先に、Pull Request が持ち込んだコードを実行しうる
+// コード実行の検出（ADR-0004）に依存しない job は、検出より先に、Pull Request が持ち込んだコードを実行しうる
 // —— `external` data source は plan の中でプログラムを走らせ、provider は init が解決したものが走る。
 // そのコードが届く範囲を、job の側で狭めておく。
 //
@@ -70,7 +70,7 @@ var (
 )
 
 // errNoTarget は、対象の job が1つも無いことを表します。「ゲートが外れた」と「合格した」を区別するため、
-// 違反（1）とは別の終了コードで返します（ADR-0702 決定13）。
+// 違反（1）とは別の終了コードで返します（ADR-0031 決定13）。
 var (
 	errNoTarget   = xerrors.New("terraform を走らせる job が1つもありません")
 	errViolations = xerrors.New("違反があります")
@@ -167,7 +167,7 @@ func check(file, source string) (int, []lintreport.Finding) {
 }
 
 // isTarget は、job が credentials を持たずに terraform を走らせるかを返します。id-token を持つ job は
-// 検出への依存（ADR-0601 決定9）の側で扱うので、ここの対象にしません。
+// 検出への依存（ADR-0024 決定9）の側で扱うので、ここの対象にしません。
 func isTarget(job workflow.Job) bool {
 	if values, _, ok := permissionsBlock(job.Lines, "    "); ok {
 		for _, v := range values {
@@ -288,7 +288,7 @@ func checkUses(file string, job workflow.Job) []lintreport.Finding {
 		}
 		if !usesAllowed(m[1]) {
 			findings = append(findings, lintreport.Finding{File: file, Line: l.Number,
-				Message: fmt.Sprintf("job %s の %s は、credentials を持たずに terraform を走らせる job に置けない action です（ADR-0103 決定11）", job.ID, m[1])})
+				Message: fmt.Sprintf("job %s の %s は、credentials を持たずに terraform を走らせる job に置けない action です（ADR-0004 決定11）", job.ID, m[1])})
 		}
 	}
 	return findings
@@ -308,7 +308,7 @@ func checkCheckout(file string, job workflow.Job) []lintreport.Finding {
 	for _, step := range workflow.SplitSteps(job) {
 		if checkoutPersistsCredentials(step.Lines) {
 			findings = append(findings, lintreport.Finding{File: file, Line: step.Number,
-				Message: fmt.Sprintf("job %s の actions/checkout に persist-credentials: false がありません（ADR-0103 決定11）", job.ID)})
+				Message: fmt.Sprintf("job %s の actions/checkout に persist-credentials: false がありません（ADR-0004 決定11）", job.ID)})
 		}
 	}
 	return findings

@@ -14,7 +14,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// ignoreEntry は抑止の宣言の1件です。occurrences は当たる警告の件数です（ADR-0501 決定13）。
+// ignoreEntry は抑止の宣言の1件です。occurrences は当たる警告の件数です（ADR-0019 決定13）。
 type ignoreEntry struct {
 	Summary     string `yaml:"summary"`
 	Path        string `yaml:"path"`

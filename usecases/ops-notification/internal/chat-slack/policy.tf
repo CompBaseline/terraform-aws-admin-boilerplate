@@ -1,5 +1,5 @@
 locals {
-  # read の Action 集合（ops-notification/ADR-0201 決定2）。
+  # read の Action 集合（ops-notification/ADR-0004 決定2）。
   read_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

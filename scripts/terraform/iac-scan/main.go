@@ -1,6 +1,6 @@
 // iac-scan は、IaC の誤設定の走査器（Trivy の config・Checkov・KICS・Semgrep CE）を起動し、結果を判定します
-// （ADR-0501 決定6）。サブコマンドは1つの走査器だけを起動し、入力の準備と番兵、canary、本走査、件数の突き合わせを
-// この順に行います。canary が期待どおりに落ちなければ、本走査を起動せずに失敗します（ADR-0702 決定13・15・25）。
+// （ADR-0019 決定6）。サブコマンドは1つの走査器だけを起動し、入力の準備と番兵、canary、本走査、件数の突き合わせを
+// この順に行います。canary が期待どおりに落ちなければ、本走査を起動せずに失敗します（ADR-0031 決定13・15・25）。
 //
 //	iac-scan trivy-config [-base <dir>] -severity <値> [-format table|json|sarif] <root>...
 //	iac-scan checkov [-base <dir>] <root>...
@@ -12,7 +12,7 @@
 //
 // 上流のイメージで走る道具（Checkov・KICS・Semgrep CE）は、<base>/tmp/<道具>/ に入力（work/）と compose.yaml を置き、
 // そこを作業ディレクトリにして docker compose で起動します。ホストのパスを mount せず、network も与えず、
-// 入力を複写で渡して結果（out/）を複写で取り出します（ADR-0503 決定7）。イメージは docker-compose.yaml の service から
+// 入力を複写で渡して結果（out/）を複写で取り出します（ADR-0021 決定7）。イメージは docker-compose.yaml の service から
 // 引きます。結果を取り出せなければ、道具が 0 で終わっていても失敗です。本走査の出力は stderr へ流し、canary の出力は
 // canary が落ちたときだけ stderr へ出します。stdout へ書くのは trivy-config の本走査の結果（要求された形）だけです。
 //

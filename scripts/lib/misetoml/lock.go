@@ -58,7 +58,7 @@ type LockPlatform struct {
 
 // ParseLock は mise.lock の道具を、書かれた順で返します。
 //
-// 読むのは `mise lock` が書く形だけで、知らない行と知らない key はエラーにします（ADR-0702 決定14）。
+// 読むのは `mise lock` が書く形だけで、知らない行と知らない key はエラーにします（ADR-0031 決定14）。
 // 読み飛ばすと、その取得元は検査されないまま CI が使います。同じ道具の entry が2つある lock も
 // エラーにします —— mise.toml は道具ごとに1つの版しか宣言しません。
 func ParseLock(content []byte) ([]LockEntry, error) {

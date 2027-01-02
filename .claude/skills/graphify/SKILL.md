@@ -102,5 +102,5 @@ The tool has other features, but this repository does not use them. If asked for
 ## Cautions
 
 - Never state that the absence of edges to external Terraform modules is grounds for not depending on external modules.
-  ADR-0205 forbids depending on external modules, and the graph is not a means of confirming that.
+  ADR-0009 forbids depending on external modules, and the graph is not a means of confirming that.
 - `tmp/graphify/` is a working area and may be deleted. Once deleted, the next `make graphify-update` rebuilds it.

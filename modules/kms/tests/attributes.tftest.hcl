@@ -47,7 +47,7 @@ run "key_invariants" {
 
   assert {
     condition     = aws_kms_key.this.tags == null
-    error_message = "鍵に tag を付けています。tag は共通の単一入力でだけ付けます（ADR-0204 決定5）。"
+    error_message = "鍵に tag を付けています。tag は共通の単一入力でだけ付けます（ADR-0008 決定5）。"
   }
 
   assert {

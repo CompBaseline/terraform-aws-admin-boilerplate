@@ -1,4 +1,4 @@
-# scripts/terraform/hcl-input の JSON を読むための共通部分（ADR-0501 決定5）。検査ではない。
+# scripts/terraform/hcl-input の JSON を読むための共通部分（ADR-0019 決定5）。検査ではない。
 #
 # 入力は {"files": [{"path", "parsed"}], "blocks": [Block]} で、Block の入れ子の block（blocks）と属性
 # （attributes）は深さを問わず平らに並び、parent（blocks の位置、直下は -1）で親を引ける。形は shape_errors が、
@@ -816,7 +816,7 @@ non_empty_string(s) if {
 	s != ""
 }
 
-# count_errors は、hcl-input の出力を、それとは独立の経路の数と突き合わせる（ADR-0702 決定15）。
+# count_errors は、hcl-input の出力を、それとは独立の経路の数と突き合わせる（ADR-0031 決定15）。
 # parsed_listed は find が `.tf`・`.tftest.hcl` で列挙した一覧、block_counts は行頭の正規表現で数えた
 # ファイルごとのトップレベルの block の数。
 count_errors(doc, parsed_listed, block_counts) := {"hcl_parsed_files（find の一覧）が配列ではありません" |

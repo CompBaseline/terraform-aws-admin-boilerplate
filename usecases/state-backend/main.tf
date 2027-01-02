@@ -39,7 +39,7 @@ module "kms" {
 
   name = local.state_name
   users = {
-    # 割当は state-backend/ADR-0201 決定9・10。
+    # 割当は state-backend/ADR-0009 決定9・10。
     roles = [
       { arn = var.ci_role_arns.plan, via = "s3", access = "read", objects = [for k in [local.identity_state_key, local.workload_state_key] : "${module.s3.bucket_arn}/${k}"] },
       { arn = var.ci_role_arns.plan, via = "s3", access = "read-write", object_prefixes = module.plan_output.writer_object_prefixes[var.ci_role_arns.plan] },
@@ -53,8 +53,8 @@ module "kms" {
 }
 
 # sample:begin
-# 出力の Bucket は state の鍵で暗号化する（state-backend/ADR-0201 決定5）。使わない出力の鍵を、消さずに state から外す。CI の apply
-# の role は鍵を消せないので、削除の予約は所有者が break-glass の role で行う（deployment-identity/ADR-0201 決定18）。
+# 出力の Bucket は state の鍵で暗号化する（state-backend/ADR-0009 決定5）。使わない出力の鍵を、消さずに state から外す。CI の apply
+# の role は鍵を消せないので、削除の予約は所有者が break-glass の role で行う（deployment-identity/ADR-0005 決定18）。
 removed {
   from = module.output_kms
 
@@ -70,7 +70,7 @@ module "plan_output" {
   name           = "${var.project}-${var.env}-tfplan"
   retention_days = var.plan_output_retention_days
   kms_key_arn    = module.kms.key_arn
-  # 接頭辞の割当は deployment-identity/ADR-0201 決定8・10。
+  # 接頭辞の割当は deployment-identity/ADR-0005 決定8・10。
   writers = [
     { role_arn = var.ci_role_arns.plan, key_prefix = "pr/" },
     { role_arn = var.ci_role_arns.plan, key_prefix = "branch/" },
@@ -109,7 +109,7 @@ module "service_backend" {
   plan_output_retention_days              = var.plan_output_retention_days
 }
 
-# repository-wide/ADR-0210 決定2。
+# repository-wide/ADR-0014 決定2。
 module "project_token" {
   source = "../../modules/project-token"
 }

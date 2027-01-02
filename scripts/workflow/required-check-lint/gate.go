@@ -23,7 +23,7 @@ import (
 	"scripts/lib/yamlnode"
 )
 
-// gate・線の検証・手動の検証の workflow の形（ADR-0603 決定17・19・37・38）。
+// gate・線の検証・手動の検証の workflow の形（ADR-0026 決定17・19・37・38）。
 const (
 	ciGateFile          = "ci-gate.yaml"
 	lineVerifyFile      = "line-gate.yaml"
@@ -37,7 +37,7 @@ const (
 	needsJudgeRun = "make ci-needs-judge RUNNER_MODE=host"
 	needsEnv      = "${{ toJSON(needs) }}"
 	// sourcePrefix・sourceRun・sourceBaseRef は、宛先ごとの出所の検査の context の接頭辞、その job の判定の step の
-	// run:、checkout する commit（ADR-0603 決定31・35）。
+	// run:、checkout する commit（ADR-0026 決定31・35）。
 	sourcePrefix  = "deploy-source-check-"
 	sourceRun     = "make deploy-source-check RUNNER_MODE=host"
 	sourceBaseRef = "${{ github.event.pull_request.base.sha }}"
@@ -1213,7 +1213,7 @@ func jobName(j wfJob) string {
 }
 
 // planJudgeFindings は、plan の context（[planContexts]）を報告する job が判定の job であること（[planJudgeJobFindings]）と、
-// pull_request で起動する workflow の plan の本体が判定されること（[unjudgedPlanFindings]）を検査します（ADR-0603
+// pull_request で起動する workflow の plan の本体が判定されること（[unjudgedPlanFindings]）を検査します（ADR-0026
 // 決定18・35）。本体を required の context にすると、検出の job の失敗で skip された本体が成功として数えられる。宣言から
 // 落ちた root の plan は、赤でも merge を止めない。報告する job が無いことは [directFindings] が見る。
 func planJudgeFindings(decl checksdecl.Decl, checksPath string, docs []wfDoc, download gomodules.Download) []lintreport.Finding {
@@ -1302,7 +1302,7 @@ func planJudgeJobFindings(d wfDoc, j wfJob, download gomodules.Download) []lintr
 
 // sourceEnv は、出所の検査の step の env に渡す値。make deploy-source-check がこの5つを読み、BASE_REF がデプロイ
 // ブランチでなければ「対象外」として成功する（scripts/repo/repo-settings の source）。Pull Request の値の
-// ほかを渡すと、検査しないまま成功しうる。GH_TOKEN は、線の検証の run を読むため（ADR-0603 決定31）。書き方は orderEnv と同じ
+// ほかを渡すと、検査しないまま成功しうる。GH_TOKEN は、線の検証の run を読むため（ADR-0026 決定31）。書き方は orderEnv と同じ
 // `名前: 値` の行。
 var sourceEnv = envOfLines([]string{
 	"GH_TOKEN: ${{ github.token }}",
@@ -1387,7 +1387,7 @@ func planEntriesWithout(j wfJob, keys ...string) []string {
 
 // sourceJobFindings は、出所の検査の context（deploy-source-check-<env>）を報告する job が、
 // skip も失敗の無視もせずに、Pull Request の base の commit で make deploy-source-check を走らせる形であることを
-// 検査します（ADR-0603 決定31）。needs や if: を持つと、先行の job の失敗や条件で skip された job が、出所を調べない
+// 検査します（ADR-0026 決定31）。needs や if: を持つと、先行の job の失敗や条件で skip された job が、出所を調べない
 // まま required を成功として満たす。
 func sourceJobFindings(contexts []requiredchecks.Context, docs []wfDoc) []lintreport.Finding {
 	names := map[string]bool{}

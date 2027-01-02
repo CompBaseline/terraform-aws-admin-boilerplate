@@ -3,7 +3,7 @@
 //
 // 解いている問題:
 //
-// **復元する cache は、固定値と突き合わせてから使う（ADR-0103 決定11）。** Go のモジュールの cache は
+// **復元する cache は、固定値と突き合わせてから使う（ADR-0004 決定11）。** Go のモジュールの cache は
 // setup-mise の中から呼ばれるので、job の uses: を閉じた集合に限る tf-job-lint からは見えません。ここが
 // 3つを見ます。
 //
@@ -97,7 +97,7 @@ func main() {
 	os.Exit(exitCode(err))
 }
 
-// exitCode は、違反を 1、対象の0件と読めない入力を 2 で返します（ADR-0702 決定13）。
+// exitCode は、違反を 1、対象の0件と読めない入力を 2 で返します（ADR-0031 決定13）。
 func exitCode(err error) int {
 	switch {
 	case err == nil:
@@ -216,7 +216,7 @@ func readSteps(path string) ([]step, error) {
 
 // readJobs は、workflow の jobs の steps を job の id ごとに返します。steps を持たない job は、uses: で
 // 再利用 workflow を呼ぶものに限って除きます。YAML から読んだ actions/setup-go の数は、字面から数えた数と
-// 突き合わせます（ADR-0702 決定15）。
+// 突き合わせます（ADR-0031 決定15）。
 func readJobs(path string) (map[string][]step, error) {
 	doc, raw, err := readDoc(path)
 	if err != nil {

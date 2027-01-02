@@ -156,7 +156,7 @@ func TestParse(t *testing.T) {
 	t.Run("異常系", func(t *testing.T) {
 		t.Parallel()
 
-		// **読み飛ばすと、その道具は検査の対象から外れたままゲートが緑を返す**（ADR-0702 決定14）。
+		// **読み飛ばすと、その道具は検査の対象から外れたままゲートが緑を返す**（ADR-0031 決定14）。
 		for _, tt := range []struct {
 			name string
 			line string

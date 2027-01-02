@@ -162,12 +162,12 @@ run "policies" {
   # 予告する文を足した変更は、この2つの期待値をその文に直す。
   assert {
     condition     = aws_organizations_policy.this["preview-scp"].content == aws_organizations_policy.this["deny-leave-and-close"].content
-    error_message = "予告する文が無いときの preview-scp は、deny-leave-and-close と同じ文だけを持ちます（organization-baseline/ADR-0101 決定5）。"
+    error_message = "予告する文が無いときの preview-scp は、deny-leave-and-close と同じ文だけを持ちます（organization-baseline/ADR-0002 決定5）。"
   }
 
   assert {
     condition     = aws_organizations_policy.this["preview-rcp"].content == aws_organizations_policy.this["data-perimeter-org-principals"].content
-    error_message = "予告する文が無いときの preview-rcp は、data-perimeter-org-principals と同じ文だけを持ちます（organization-baseline/ADR-0101 決定6）。"
+    error_message = "予告する文が無いときの preview-rcp は、data-perimeter-org-principals と同じ文だけを持ちます（organization-baseline/ADR-0002 決定6）。"
   }
 
   assert {
@@ -216,7 +216,7 @@ run "policies" {
     error_message = "例外にした StackSet の実行の role の名前を、メンバーの主体が作ったり変えたりすることを拒んでください。"
   }
 
-  # 立ち上げの読み取りの role も StackSet の実行の role のほかには変えさせない（organization-baseline/ADR-0203）。
+  # 立ち上げの読み取りの role も StackSet の実行の role のほかには変えさせない（organization-baseline/ADR-0006）。
   assert {
     condition = jsondecode(aws_organizations_policy.this["protect-governance-roles"].content).Statement[2] == {
       Sid       = "DenyBootstrapReadRoleChange"
@@ -352,10 +352,10 @@ run "attachments" {
     error_message = "Root に付けてよいのは離脱と閉鎖の拒否だけです。"
   }
 
-  # deny-detection-stop は本体だけを置き、どこにも付けない（organization-baseline/ADR-0101 決定4）。
+  # deny-detection-stop は本体だけを置き、どこにも付けない（organization-baseline/ADR-0002 決定4）。
   assert {
     condition     = length({ for k, a in aws_organizations_policy_attachment.this : k => a.target_id if split("/", k)[0] == "deny-detection-stop" || a.policy_id == aws_organizations_policy.this["deny-detection-stop"].id }) == 0
-    error_message = "deny-detection-stop は、どの付け先にも付けません（organization-baseline/ADR-0101 決定4）。"
+    error_message = "deny-detection-stop は、どの付け先にも付けません（organization-baseline/ADR-0002 決定4）。"
   }
 
   # 付け先は Root・Root の直下と Workloads の下の OU だけ。使わなくなった OU へ付く付けが残らない。
@@ -365,7 +365,7 @@ run "attachments" {
   }
 
   # Identity Center は、メンバーで role と SAML provider を service-linked role で置く（SCP を受けない）ので、例外を置かない。
-  # Action を * にすると、role の ARN を Resource に持つ引き受けまで文に入る（organization-baseline/ADR-0101 決定5）。
+  # Action を * にすると、role の ARN を Resource に持つ引き受けまで文に入る（organization-baseline/ADR-0002 決定5）。
   assert {
     condition = slice(jsondecode(aws_organizations_policy.this["protect-governance-roles"].content).Statement, 3, 5) == [{
       Sid      = "DenyIdentityCenterRoleChange"
@@ -378,7 +378,7 @@ run "attachments" {
       Action   = ["iam:Attach*", "iam:Create*", "iam:Delete*", "iam:Detach*", "iam:PassRole", "iam:Put*", "iam:Tag*", "iam:Untag*", "iam:Update*"]
       Resource = "arn:aws:iam::*:saml-provider/AWSSSO_*"
     }]
-    error_message = "protect-governance-roles の4つ目と5つ目の文は、メンバーの IAM Identity Center の role と SAML provider への書き込みの動詞を、例外なしに拒みます（organization-baseline/ADR-0101 決定5）。"
+    error_message = "protect-governance-roles の4つ目と5つ目の文は、メンバーの IAM Identity Center の role と SAML provider への書き込みの動詞を、例外なしに拒みます（organization-baseline/ADR-0002 決定5）。"
   }
 
   assert {
@@ -386,7 +386,7 @@ run "attachments" {
     error_message = "protect-governance-roles の文は、break-glass の role・StackSet の実行の role・立ち上げの読み取りの role・IAM Identity Center の role・SAML provider の5つです。"
   }
 
-  # policy は、organization-baseline/ADR-0101 決定5〜7 の表の付け先にだけ付く。
+  # policy は、organization-baseline/ADR-0002 決定5〜7 の表の付け先にだけ付く。
   assert {
     condition = {
       for p, policy in aws_organizations_policy.this :
@@ -396,7 +396,7 @@ run "attachments" {
       data-perimeter-prod-principals = toset(["ou-exam-prodprod"])
       preview-rcp                    = toset(["ou-exam-nonprodx"])
     }
-    error_message = "RCP とその付け先が、organization-baseline/ADR-0101 決定6 の表（組織の外の主体の拒否は Security・Workloads、Prod の外の主体の拒否は Prod、予告は NonProd）と違います。RCP を足すなら、この表にも足します。"
+    error_message = "RCP とその付け先が、organization-baseline/ADR-0002 決定6 の表（組織の外の主体の拒否は Security・Workloads、Prod の外の主体の拒否は Prod、予告は NonProd）と違います。RCP を足すなら、この表にも足します。"
   }
 
   assert {
@@ -420,7 +420,7 @@ run "attachments" {
       "data-perimeter-prod-resources/nonprod" = "ou-exam-nonprodx"
       "preview-scp/nonprod"                   = "ou-exam-nonprodx"
     }
-    error_message = "SCP とその付け先が、organization-baseline/ADR-0101 決定5 の表と違います。deny-state-write は、この run の bootstrapping がすべての env でも OU に付きます（同 決定10）。"
+    error_message = "SCP とその付け先が、organization-baseline/ADR-0002 決定5 の表と違います。deny-state-write は、この run の bootstrapping がすべての env でも OU に付きます（同 決定10）。"
   }
 
   assert {
@@ -431,7 +431,7 @@ run "attachments" {
       "ec2-defaults/security"  = "ou-exam-security"
       "ec2-defaults/workloads" = "ou-exam-workload"
     }
-    error_message = "declarative policy とその付け先が、organization-baseline/ADR-0101 決定7（ec2-defaults は Security・Workloads）と違います。declarative policy を足すなら、この表にも足します。"
+    error_message = "declarative policy とその付け先が、organization-baseline/ADR-0002 決定7（ec2-defaults は Security・Workloads）と違います。declarative policy を足すなら、この表にも足します。"
   }
 
   assert {
@@ -442,7 +442,7 @@ run "attachments" {
       "inspector-scans/security"  = "ou-exam-security"
       "inspector-scans/workloads" = "ou-exam-workload"
     }
-    error_message = "Inspector の policy とその付け先が、organization-baseline/ADR-0101 決定13（Security・Workloads）と違います。"
+    error_message = "Inspector の policy とその付け先が、organization-baseline/ADR-0002 決定13（Security・Workloads）と違います。"
   }
 
   # key と policy_id の両方で選び、どの付けも guardduty-enablement の policy を付けることも見る。
@@ -454,12 +454,12 @@ run "attachments" {
       "guardduty-enablement/security"  = ["ou-exam-security", true]
       "guardduty-enablement/workloads" = ["ou-exam-workload", true]
     })
-    error_message = "GuardDuty の policy の OU への付け先が、organization-baseline/ADR-0101 決定14（Security・Workloads）と違います。"
+    error_message = "GuardDuty の policy の OU への付け先が、organization-baseline/ADR-0002 決定14（Security・Workloads）と違います。"
   }
 
   assert {
     condition     = jsonencode([aws_organizations_policy_attachment.management.target_id, aws_organizations_policy_attachment.management.policy_id == aws_organizations_policy.this["guardduty-enablement"].id]) == jsonencode(["123456789012", true])
-    error_message = "管理アカウントへの直の付けが、guardduty-enablement を管理アカウント（組織の master_account_id）に付けていません（organization-baseline/ADR-0101 決定14）。"
+    error_message = "管理アカウントへの直の付けが、guardduty-enablement を管理アカウント（組織の master_account_id）に付けていません（organization-baseline/ADR-0002 決定14）。"
   }
 
   assert {
@@ -489,7 +489,7 @@ run "attachments" {
 }
 
 # 既定のリージョンの集合を literal で書く形と、Lambda code の提供の無いリージョンを引き忘れる形を見分ける
-# （organization-baseline/ADR-0101 決定13、security-tooling/ADR-0401 決定2）。
+# （organization-baseline/ADR-0002 決定13、security-tooling/ADR-0010 決定2）。
 # sample:replace-begin
 run "inspector_policy" {
   command = plan
@@ -499,7 +499,7 @@ run "inspector_policy" {
   }
 
   # 切り替え（output.inspector_mode.on）の値ごとに、期待の文書を1つに決める。点検の間は有効にするリージョンに、止める間は
-  # 無効にするリージョンに同じ集合を書き、反対の側は空にする（security-tooling/ADR-0401 の「このリポジトリの運用」）。
+  # 無効にするリージョンに同じ集合を書き、反対の側は空にする（security-tooling/ADR-0010 の「このリポジトリの運用」）。
   assert {
     condition = jsonencode(jsondecode(aws_organizations_policy.this["inspector-scans"].content)) == jsonencode({
       inspector = {
@@ -567,7 +567,7 @@ run "inspector_policy" {
 # = }
 # sample:replace-end
 
-# 保護プランとリージョンの正本は security-tooling/ADR-0402 決定2・3。リージョンごとのブロックは default を継がないので、
+# 保護プランとリージョンの正本は security-tooling/ADR-0011 決定2・3。リージョンごとのブロックは default を継がないので、
 # どのブロックも全部の保護プランを持つ。
 # sample:replace-begin
 run "guardduty_policy" {
@@ -578,7 +578,7 @@ run "guardduty_policy" {
   }
 
   # 切り替え（output.guardduty_mode.on）の値ごとに、すべての保護プランと agent の管理の status を1つに決める
-  # （security-tooling/ADR-0402 の「このリポジトリの運用」）。enabled と disabled の混在を落とす。
+  # （security-tooling/ADR-0011 の「このリポジトリの運用」）。enabled と disabled の混在を落とす。
   assert {
     condition = jsondecode(aws_organizations_policy.this["guardduty-enablement"].content) == {
       guardduty = {
@@ -657,7 +657,7 @@ run "inspector_policy_code_empty" {
   }
 }
 
-# 中身の正本は account-baseline/ADR-0201。
+# 中身の正本は account-baseline/ADR-0007。
 run "baseline_scps" {
   command   = apply
   state_key = "baseline_scps"
@@ -706,7 +706,7 @@ run "baseline_scps" {
         Resource = "*"
       },
     ]
-    error_message = "deny-baseline-stop が、安全側の設定の停止と変更の文（例外は CI の apply の role）と、既定の VPC の作成の文（例外なし）の2つになっていません（account-baseline/ADR-0201。break-glass は例外にしない。PLAN-ORG-05）。"
+    error_message = "deny-baseline-stop が、安全側の設定の停止と変更の文（例外は CI の apply の role）と、既定の VPC の作成の文（例外なし）の2つになっていません（account-baseline/ADR-0007。break-glass は例外にしない。PLAN-ORG-05）。"
   }
 
   assert {
@@ -771,7 +771,7 @@ run "baseline_scps_project" {
   }
 }
 
-# 中身の正本は audit-evidence/ADR-0105。
+# 中身の正本は audit-evidence/ADR-0006。
 run "vault_scp" {
   command = apply
   # 前の run の state のアカウント（ID は mock の既定）を引き継がず、log-archive の ID を別にして作る。
@@ -815,7 +815,7 @@ run "vault_scp" {
         Null       = { "aws:AssumedRoot" = "true" }
       }
     }
-    error_message = "protect-log-vault の DenyVaultBucketChange が、audit-evidence/ADR-0105・ops-ledger/ADR-0105 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
+    error_message = "protect-log-vault の DenyVaultBucketChange が、audit-evidence/ADR-0006・ops-ledger/ADR-0006 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
   }
 
   assert {
@@ -829,7 +829,7 @@ run "vault_scp" {
         "ForAnyValue:StringLike" = { "kms:ResourceAliases" = ["alias/tabp-log-archive-audit*", "alias/tabp-log-archive-ops-ledger*", "alias/tabp-log-archive-ops-local*"] }
       }
     }
-    error_message = "protect-log-vault の DenyVaultKeyChange が、audit-evidence/ADR-0105・ops-ledger/ADR-0105 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
+    error_message = "protect-log-vault の DenyVaultKeyChange が、audit-evidence/ADR-0006・ops-ledger/ADR-0006 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
   }
 
   assert {
@@ -840,7 +840,7 @@ run "vault_scp" {
       Resource  = ["arn:aws:kms:*:*:alias/tabp-log-archive-audit*", "arn:aws:kms:*:*:alias/tabp-log-archive-ops-ledger*", "arn:aws:kms:*:*:alias/tabp-log-archive-ops-local*"]
       Condition = { ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222222222222:role/tabp-log-archive-ci-apply" } }
     }
-    error_message = "protect-log-vault の DenyVaultAliasChange が、audit-evidence/ADR-0105・ops-ledger/ADR-0105 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
+    error_message = "protect-log-vault の DenyVaultAliasChange が、audit-evidence/ADR-0006・ops-ledger/ADR-0006 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
   }
 
   assert {
@@ -881,7 +881,7 @@ run "vault_scp" {
       ]
       Condition = { ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222222222222:role/tabp-log-archive-ci-apply" } }
     }
-    error_message = "protect-log-vault の DenyVaultLogChange が、audit-evidence/ADR-0105・ops-ledger/ADR-0105 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
+    error_message = "protect-log-vault の DenyVaultLogChange が、audit-evidence/ADR-0006・ops-ledger/ADR-0006 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
   }
 
   # 加えて log-archive のアカウントの主体に限り、security のアカウントの resource policy に当てない。
@@ -896,7 +896,7 @@ run "vault_scp" {
         StringEquals = { "aws:PrincipalAccount" = "222222222222" }
       }
     }
-    error_message = "protect-log-vault の DenyVaultLogResourcePolicyChange が、audit-evidence/ADR-0105 の Action・例外と、log-archive のアカウントの主体への限定と違います。"
+    error_message = "protect-log-vault の DenyVaultLogResourcePolicyChange が、audit-evidence/ADR-0006 の Action・例外と、log-archive のアカウントの主体への限定と違います。"
   }
 
   assert {
@@ -907,7 +907,7 @@ run "vault_scp" {
       Resource  = "arn:aws:cloudwatch:*:*:alarm:tabp-log-archive-audit*"
       Condition = { ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222222222222:role/tabp-log-archive-ci-apply" } }
     }
-    error_message = "protect-log-vault の DenyVaultAlarmChange が、audit-evidence/ADR-0105 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
+    error_message = "protect-log-vault の DenyVaultAlarmChange が、audit-evidence/ADR-0006 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
   }
 
   assert {
@@ -922,7 +922,7 @@ run "vault_scp" {
         "arn:aws:iam::*:role/tabp-log-archive-audit-gd-batch-replication",
       ] } }
     }
-    error_message = "protect-log-vault の DenyVaultInventoryChange が、audit-evidence/ADR-0105 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
+    error_message = "protect-log-vault の DenyVaultInventoryChange が、audit-evidence/ADR-0006 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
   }
 
   assert {
@@ -944,7 +944,7 @@ run "vault_scp" {
       Resource  = "arn:aws:iam::*:role/tabp-log-archive-audit-*"
       Condition = { ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222222222222:role/tabp-log-archive-ci-apply" } }
     }
-    error_message = "protect-log-vault の DenyVaultRoleChange が、audit-evidence/ADR-0105 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
+    error_message = "protect-log-vault の DenyVaultRoleChange が、audit-evidence/ADR-0006 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
   }
 
   assert {
@@ -955,12 +955,12 @@ run "vault_scp" {
       Resource  = ["arn:aws:iam::*:role/tabp-log-archive-audit-cfg-replication", "arn:aws:iam::*:role/tabp-log-archive-audit-gd-replication"]
       Condition = { ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222222222222:role/tabp-log-archive-ci-apply" } }
     }
-    error_message = "protect-log-vault の DenyVaultReplicationRolePass が、audit-evidence/ADR-0105 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
+    error_message = "protect-log-vault の DenyVaultReplicationRolePass が、audit-evidence/ADR-0006 の Action・Resource・例外と違います（break-glass は例外にしない。PLAN-ORG-05）。"
   }
 
   assert {
     condition     = length(jsondecode(aws_organizations_policy.this["protect-log-vault"].content).Statement) == 9
-    error_message = "protect-log-vault の文の数が audit-evidence/ADR-0105 と違います。"
+    error_message = "protect-log-vault の文の数が audit-evidence/ADR-0006 と違います。"
   }
 }
 
@@ -1016,7 +1016,7 @@ run "vault_scp_project" {
   }
 }
 
-# 中身の正本は security-tooling/ADR-0201。
+# 中身の正本は security-tooling/ADR-0006。
 run "detection_scp" {
   command   = apply
   state_key = "detection_scp"
@@ -1268,7 +1268,7 @@ run "detection_scp" {
         Condition = { ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::333333333333:role/tabp-security-ci-apply" } }
       },
     ]
-    error_message = "deny-detection-stop の文が、security-tooling/ADR-0201 の Action・Resource・例外と違います（例外は security のアカウントの CI の apply の role だけ、trail の停止と削除は例外なし、dead-letter queue の文は sts:AssumeRoot の root のセッションも除く、break-glass は例外にしない。PLAN-ORG-04・PLAN-ORG-05）。"
+    error_message = "deny-detection-stop の文が、security-tooling/ADR-0006 の Action・Resource・例外と違います（例外は security のアカウントの CI の apply の role だけ、trail の停止と削除は例外なし、dead-letter queue の文は sts:AssumeRoot の root のセッションも除く、break-glass は例外にしない。PLAN-ORG-04・PLAN-ORG-05）。"
   }
 }
 
@@ -1447,7 +1447,7 @@ run "bootstrap_closed" {
       "deny-state-write/security"  = "ou-exam-security"
       "deny-state-write/workloads" = "ou-exam-workload"
     }
-    error_message = "deny-state-write は、立ち上げ中のアカウントが無くても Security・Workloads に付きます（organization-baseline/ADR-0101 決定10）。"
+    error_message = "deny-state-write は、立ち上げ中のアカウントが無くても Security・Workloads に付きます（organization-baseline/ADR-0002 決定10）。"
   }
 
   # アカウントへの直の付けが在る形（env/admin/identity と同じ）でも、どの付けも deny-detection-stop の policy を付けない。
@@ -1466,7 +1466,7 @@ run "bootstrap_closed" {
     error_message = "立ち上げを終えた5つのメンバーへの直の付けが、それぞれのアカウントへ deny-bootstrap-role の policy を付けていないか、deny-detection-stop の policy を付ける付けがあります。"
   }
 
-  # 立ち上げの中のアカウントが無いときの、使うリージョンの外への要求の拒否の例外を ARN の一覧で確かめる（organization-baseline/ADR-0101 決定9・12）。
+  # 立ち上げの中のアカウントが無いときの、使うリージョンの外への要求の拒否の例外を ARN の一覧で確かめる（organization-baseline/ADR-0002 決定9・12）。
   assert {
     condition = jsondecode(aws_organizations_policy.this["deny-enable-region"].content).Statement[1].Condition.ArnNotLike["aws:PrincipalArn"] == [
       "arn:aws:iam::222222222222:role/tabp-security-ci-plan", "arn:aws:iam::222222222222:role/tabp-security-ci-apply",
@@ -1475,7 +1475,7 @@ run "bootstrap_closed" {
       "arn:aws:iam::555555555555:role/tabp-stg-ci-plan", "arn:aws:iam::555555555555:role/tabp-stg-ci-apply",
       "arn:aws:iam::666666666666:role/tabp-prd-ci-plan", "arn:aws:iam::666666666666:role/tabp-prd-ci-apply",
     ]
-    error_message = "立ち上げの中のアカウントが無いときの、使うリージョンの外への要求の拒否の例外が、期待する ARN の一覧と一致しません（organization-baseline/ADR-0101 決定9・12）。"
+    error_message = "立ち上げの中のアカウントが無いときの、使うリージョンの外への要求の拒否の例外が、期待する ARN の一覧と一致しません（organization-baseline/ADR-0002 決定9・12）。"
   }
 }
 
@@ -1618,8 +1618,8 @@ run "delegated_admin_regions_not_empty" {
   expect_failures = [var.delegated_admin_regions]
 }
 
-# 使うリージョンの外への要求の拒否（repository-wide/ADR-0209、organization-baseline/ADR-0101）。
-# NotAction は organization-baseline/ADR-0101 決定12 の一覧（AWS の例の SCP の一覧と chatbot:*）との完全一致。
+# 使うリージョンの外への要求の拒否（repository-wide/ADR-0013、organization-baseline/ADR-0002）。
+# NotAction は organization-baseline/ADR-0002 決定12 の一覧（AWS の例の SCP の一覧と chatbot:*）との完全一致。
 run "unused_regions_scp" {
   command = apply
   # 前の run の state のアカウント（ID は mock の既定）を引き継がず、env ごとに別の ID で作る。
@@ -1679,7 +1679,7 @@ run "unused_regions_scp" {
             "arn:aws:iam::555555555555:role/tabp-dev-ci-plan", "arn:aws:iam::555555555555:role/tabp-dev-ci-apply",
             "arn:aws:iam::666666666666:role/tabp-stg-ci-plan", "arn:aws:iam::666666666666:role/tabp-stg-ci-apply",
             "arn:aws:iam::777777777777:role/tabp-prd-ci-plan", "arn:aws:iam::777777777777:role/tabp-prd-ci-apply",
-            # 立ち上げの中のアカウントの break-glass の role（organization-baseline/ADR-0101 決定9）。この run はすべてが立ち上げの中。
+            # 立ち上げの中のアカウントの break-glass の role（organization-baseline/ADR-0002 決定9）。この run はすべてが立ち上げの中。
             "arn:aws:iam::333333333333:role/break-glass/tabp-break-glass", "arn:aws:iam::222222222222:role/break-glass/tabp-break-glass",
             "arn:aws:iam::555555555555:role/break-glass/tabp-break-glass", "arn:aws:iam::666666666666:role/break-glass/tabp-break-glass",
             "arn:aws:iam::777777777777:role/break-glass/tabp-break-glass",
@@ -1688,11 +1688,11 @@ run "unused_regions_scp" {
         }
       }]
     }
-    error_message = "deny-enable-region の文が、DenyEnableRegion と、AWS の例の形（NotAction の一覧、使うリージョンの外の要求、メンバーの workload の CI の plan・apply の role の例外）と違います。例外は env ごとのアカウントの ID で限ります。break-glass の role は、立ち上げの中のアカウントのものだけを例外にします（organization-baseline/ADR-0101 決定9・12）。sts:AssumeRoot の特権のセッションは外します（同 決定8）。"
+    error_message = "deny-enable-region の文が、DenyEnableRegion と、AWS の例の形（NotAction の一覧、使うリージョンの外の要求、メンバーの workload の CI の plan・apply の role の例外）と違います。例外は env ごとのアカウントの ID で限ります。break-glass の role は、立ち上げの中のアカウントのものだけを例外にします（organization-baseline/ADR-0002 決定9・12）。sts:AssumeRoot の特権のセッションは外します（同 決定8）。"
   }
 }
 
-# 立ち上げの中でないアカウントの break-glass の role は、使うリージョンの外への要求の拒否の例外にしない（organization-baseline/ADR-0101 決定9・12）。
+# 立ち上げの中でないアカウントの break-glass の role は、使うリージョンの外への要求の拒否の例外にしない（organization-baseline/ADR-0002 決定9・12）。
 # 例外は重複なく並ぶ。
 run "unused_regions_scp_partial_bootstrapping" {
   command   = apply
@@ -1737,7 +1737,7 @@ run "unused_regions_scp_partial_bootstrapping" {
       "arn:aws:iam::777777777777:role/tabp-prd-ci-plan", "arn:aws:iam::777777777777:role/tabp-prd-ci-apply",
       "arn:aws:iam::555555555555:role/break-glass/tabp-break-glass", "arn:aws:iam::666666666666:role/break-glass/tabp-break-glass",
     ]
-    error_message = "使うリージョンの外への要求の拒否の例外が、CI の role の10と、立ち上げの中の dev・stg の break-glass の role を、重複なく並べていません（organization-baseline/ADR-0101 決定9・12）。"
+    error_message = "使うリージョンの外への要求の拒否の例外が、CI の role の10と、立ち上げの中の dev・stg の break-glass の role を、重複なく並べていません（organization-baseline/ADR-0002 決定9・12）。"
   }
 }
 

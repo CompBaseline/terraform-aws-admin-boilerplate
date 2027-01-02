@@ -8,12 +8,12 @@
 
 make が持つのは、運用機構（`scripts/`）と道具を呼び出す**順序**と、軽い条件分岐だけである。判定・計算・
 繰り返しと処理のスクリプトは運用機構の Go が持ち、テストも Go が持つ
-（[0702](../docs/adr/0702-repository-operations-substrate.md) 決定24・25）。
+（[0031](../docs/adr/0031-repository-operations-substrate.md) 決定24・25）。
 各ツールが何を検査するかは [`scripts/README.md`](../scripts/README.md) が持つ。ここはその起動だけを持つ。
 
 **ターゲットの一覧は手で書かない。** 一覧の正本は、`Makefile` と、そこから `include` で辿るファイルの
 `.PHONY: <名前> ## <説明>` の宣言である。領域ごとの節の表は、`make makefiles-readme-apply` がその宣言から書く
-生成区間で、`make help` も同じ宣言から一覧を出す（[0701](../docs/adr/0701-documentation-ownership-and-language.md) 決定2・4）。
+生成区間で、`make help` も同じ宣言から一覧を出す（[0030](../docs/adr/0030-documentation-ownership-and-language.md) 決定2・4）。
 区間の中を手で直さず、宣言を直して生成し直す。区間と宣言のずれは `make makefiles-readme-check` が落とす。
 表の外の散文が持つのは、宣言から読めないことだけである。
 
@@ -61,7 +61,7 @@ make が持つのは、運用機構（`scripts/`）と道具を呼び出す**順
 
 ### 検査の起動
 
-検査の定義は1箇所に置き、実行環境の差は起動の前置きだけで表す（[0503](../docs/adr/0503-tool-execution-form.md) 決定8-9）。
+検査の定義は1箇所に置き、実行環境の差は起動の前置きだけで表す（[0021](../docs/adr/0021-tool-execution-form.md) 決定8-9）。
 前置きは `runner.mk` が組み立て、`RUNNER_MODE`（既定 `container`、CI は `host`）で切り替わる。
 
 | 形 | 何を起動するか | 使う場面 |
@@ -70,11 +70,11 @@ make が持つのは、運用機構（`scripts/`）と道具を呼び出す**順
 | `$(NODE_TOOL)` | npm 側のツールランナー。host では `docker/tools/node` の lockfile を frozen で入れてから、入れた先の道具を起動する（`scripts/toolchain/node-tools` の `exec`） | markdownlint-cli2、commitlint |
 | `$(PY_TOOL)` | PyPI 側のツールランナー。host では `python/pylock.graphify.toml` を宣言と lockfile の組を照合し、ハッシュ照合つきで venv へ同期してから、venv の道具を起動する（`scripts/toolchain/python-tools` の `exec`） | graphify |
 | `$(call RUN_SCRIPT,<名前>,<引数>)` | `scripts/<名前>` をビルドして起動 | このリポジトリが書いた検査 |
-| `$(call RUN_SCRIPT_HOST,<名前>,<引数>)` | 同上、ただしコンテナを経由しない | ADR-0503 決定4 のホストの行（実環境の資格情報で `aws` を起動するもの、ツールランナーの提供段に無い前提を要するもの、lockfile の生成と照合）に当たるもの。入口ごとの区分は、入口の宣言の直上の印 `# host(<区分>/<道具>): <区分> — <理由>` が持つ（語彙と照らし方は `scripts/workflow/host-entry-lint`、`make host-entry-lint`）。例: イメージの mise 本体の写しを書き直す（コンテナの経路は起動の前にイメージを組み、写しの mise が mise.toml の下限に満たないとそこで落ちる）、`docker` を呼ぶ（上流がイメージとして配布する道具 —— Checkov / KICS / Semgrep CE —— は `scripts/terraform/iac-scan` が mount せずに起動する。ADR-0503 決定4・7）、イメージの build の入力（写し）を直す・照らす（そのイメージを組めることを前提にしない）、子の make を起動する（子の make が検査ごとに前置きを選び、ホストの terraform や docker を起動する。`scripts/release/check-set`）、GitHub の API を引く（`RUN_SCRIPT_HOST_GITHUB` で、token を build に渡さず起動した道具にだけ渡す）、一覧を読むだけの入口（`make help`。`Makefile` の既定の goal なので、引数の無い `make` も同じ） |
-| 前置きなし（`terraform` を直接） | ホストの terraform | Terraform 側の検査（ADR-0503 決定4・5）。TFLint だけは `$(GO_TOOL)` を経由する |
+| `$(call RUN_SCRIPT_HOST,<名前>,<引数>)` | 同上、ただしコンテナを経由しない | ADR-0021 決定4 のホストの行（実環境の資格情報で `aws` を起動するもの、ツールランナーの提供段に無い前提を要するもの、lockfile の生成と照合）に当たるもの。入口ごとの区分は、入口の宣言の直上の印 `# host(<区分>/<道具>): <区分> — <理由>` が持つ（語彙と照らし方は `scripts/workflow/host-entry-lint`、`make host-entry-lint`）。例: イメージの mise 本体の写しを書き直す（コンテナの経路は起動の前にイメージを組み、写しの mise が mise.toml の下限に満たないとそこで落ちる）、`docker` を呼ぶ（上流がイメージとして配布する道具 —— Checkov / KICS / Semgrep CE —— は `scripts/terraform/iac-scan` が mount せずに起動する。ADR-0021 決定4・7）、イメージの build の入力（写し）を直す・照らす（そのイメージを組めることを前提にしない）、子の make を起動する（子の make が検査ごとに前置きを選び、ホストの terraform や docker を起動する。`scripts/release/check-set`）、GitHub の API を引く（`RUN_SCRIPT_HOST_GITHUB` で、token を build に渡さず起動した道具にだけ渡す）、一覧を読むだけの入口（`make help`。`Makefile` の既定の goal なので、引数の無い `make` も同じ） |
+| 前置きなし（`terraform` を直接） | ホストの terraform | Terraform 側の検査（ADR-0021 決定4・5）。TFLint だけは `$(GO_TOOL)` を経由する |
 
 最後の1つが要る理由は呼び出し側ごとに違い、いずれも「ツールランナーが提供できない前提」に帰着する
-—— 提供段に version manager を残さない形でイメージを組んでいる（[0503](../docs/adr/0503-tool-execution-form.md) 決定11）、
+—— 提供段に version manager を残さない形でイメージを組んでいる（[0021](../docs/adr/0021-tool-execution-form.md) 決定11）、
 イメージの mise 本体が下限に満たないとツールランナーを組めない、ツールランナーに `docker` が入っていない、子の make がホストの道具を起動する、`git` / `gh` / GitHub の API がホストの資格情報を使う、一覧を読むだけの入口に docker を要らせない。**どれに当たるかは
 呼び出し元の `.mk` のコメントが持つ。**
 
@@ -119,9 +119,9 @@ make が出す `make: *** [ai-<target>] Error N` はそのまま残る。
 ### ローカルのフックとの関係
 
 `.lefthook.yaml` は `make <target>` を呼ぶだけで、検査を定義しない。権威は CI にあり、フックに置く検査は
-push の後に見つけても遅いものに限る（[0501](../docs/adr/0501-development-tooling-composition.md) 決定26）。
+push の後に見つけても遅いものに限る（[0019](../docs/adr/0019-development-tooling-composition.md) 決定26）。
 commit では message を、push では秘密の混入と workflow の形を見る。push がそれらを飛ばさない形であることは `make push-hook-lint` が検査する。
-**フックでのみ成立する検査を作らない**（[0702](../docs/adr/0702-repository-operations-substrate.md) 決定19）。
+**フックでのみ成立する検査を作らない**（[0031](../docs/adr/0031-repository-operations-substrate.md) 決定19）。
 
 ## 領域ごとの節
 
@@ -190,7 +190,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `check-callers-apply` | 検査の宣言（checks.json）から、検査を呼ぶ workflow（手動の検証ほか）の呼び出しの job を印の間へ書く |
 | `check-decl-lint` | 検査と job の宣言を、木の全体と照らす検査 |
 | `check-paths-apply` | 検査の宣言のうち paths を導く検査の、Terraform の木の拡張子の glob と scripts/lib の部分を導いて書く |
-| `check-paths-lint` | 検査の宣言の paths が、道具の外の走査器が読む入力を覆い、空の paths が常に走らせる理由を持ち、導く検査の paths が導いたものと一致することを検査（ADR-0603 決定17） |
+| `check-paths-lint` | 検査の宣言の paths が、道具の外の走査器が読む入力を覆い、空の paths が常に走らせる理由を持ち、導く検査の paths が導いたものと一致することを検査（ADR-0026 決定17） |
 | `check-triggers-apply` | 検査の宣言（checks.json）と分岐の宣言（branches.json）から、各検査の workflow の起動条件・題・concurrency を印の間へ書く |
 | `check-triggers-check` | 各検査の workflow の起動条件・題・concurrency が、宣言から生成したものと一致することを検査 |
 | `commitlint` | 直近の commit message を検査 |
@@ -212,10 +212,10 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `policy-rego-check` | CI の Rego のテストの job が terraform を走らせない形か（届くコードと workflow）を検査 |
 | `pr-comment-fence-lint` | PR コメント本文が Markdown を壊さないことを検査 |
 | `pr-comment-secret-lint` | PR へコメントする job に GITHUB_TOKEN 以外の secret を渡していないか検査 |
-| `push-hook-lint` | 手元の pre-push が、push の後では遅い検査を push の差分によらず毎回起動する形であることを検査（ADR-0501 決定26） |
+| `push-hook-lint` | 手元の pre-push が、push の後では遅い検査を push の差分によらず毎回起動する形であることを検査（ADR-0019 決定26） |
 | `release-checks-lint` | usecase ごとの必須の検査の宣言（release-checks.json）を、usecase・検査・Policy の package・env の呼び出しと突き合わせる |
 | `required-check-lint` | 保護設定が required とした context の報告 job と起動条件を検査 |
-| `runner-token-lint` | GitHub の token が運用機構のビルドとコンテナの環境に渡らず、起動した道具と build の secret にだけ渡ることを検査（ADR-0503 決定4・12） |
+| `runner-token-lint` | GitHub の token が運用機構のビルドとコンテナの環境に渡らず、起動した道具と build の secret にだけ渡ることを検査（ADR-0021 決定4・12） |
 | `setup-workflows-enable` | disabled_fork 状態のワークフローを一括で有効化します |
 | `shell-brace-lint` | make のレシピ・*.sh・workflow の run で、波括弧の無い変数の直後に全角の文字が来る形を検査 |
 | `shell-lint` | ファイルとして置かれたシェルスクリプトを検査 |
@@ -289,21 +289,21 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 
 | Target | Description |
 | --- | --- |
-| `bringing-up-approvers-check` | 立ち上げ中の env の承認者（ADR-0603 決定49）が揃っていることを確かめる（読み取りのみ。role とブランチを作る前） |
+| `bringing-up-approvers-check` | 立ち上げ中の env の承認者（ADR-0026 決定49）が揃っていることを確かめる（読み取りのみ。role とブランチを作る前） |
 | `bringing-up-removable-check` | DEPLOY_ENV の立ち上げの承認者を外してよいかのうち、GitHub から読める条件を確かめる（STAGE=before は外す Pull Request の前、STAGE=apply は merge の後の適用の直前。読み取りのみ。管理者の資格情報。先に git fetch） |
-| `ci-changes` | [CI] Pull Request の gate で走るべき検査を決め、GITHUB_OUTPUT の run へ書く（ADR-0603 決定17） |
-| `ci-gate-compare` | [CI] Pull Request の gate の判定を、検査の宣言が無断で外されていないことだけで行う。検査の結果は読まない（ADR-0603 決定18 の例外） |
-| `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0603 決定17・18） |
-| `ci-line-poll` | [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0603 決定37・38） |
+| `ci-changes` | [CI] Pull Request の gate で走るべき検査を決め、GITHUB_OUTPUT の run へ書く（ADR-0026 決定17） |
+| `ci-gate-compare` | [CI] Pull Request の gate の判定を、検査の宣言が無断で外されていないことだけで行う。検査の結果は読まない（ADR-0026 決定18 の例外） |
+| `ci-gate-poll` | [CI] Pull Request の gate の判定を、走るべき検査の workflow の run の問い合わせで行う（ADR-0026 決定17・18） |
+| `ci-line-poll` | [CI] 線への push の検証の判定を、木の検査の workflow の push の run の問い合わせで行う（ADR-0026 決定37・38） |
 | `ci-needs-judge` | [CI] needs のすべての job が success であることの判定 |
 | `ci-verdict` | 線へ merge する前に、Pull Request（PR=）の走るべき検査がすべて成功しているかを1回読み、head を固定した merge のコマンドを出す（GitHub へは書き込まない。宛先の先端の木で打つ） |
-| `deploy-branch-created-check` | 作って ruleset を適用した DEPLOY_ENV のデプロイブランチが、作成の条件（ADR-0603 決定35）を満たすことを確かめる（読み取りのみ。管理者の資格情報。先に git fetch） |
+| `deploy-branch-created-check` | 作って ruleset を適用した DEPLOY_ENV のデプロイブランチが、作成の条件（ADR-0026 決定35）を満たすことを確かめる（読み取りのみ。管理者の資格情報。先に git fetch） |
 | `deploy-branch-exists` | DEPLOY_ENV のデプロイブランチが在ることを確かめる（読み取りのみ。bootstrap の段4 の apply の前） |
 | `deploy-branch-runs-check` | DEPLOY_ENV のデプロイブランチの名前の run を、起動した更新で分け、ほかのものが無いことを確かめる（読み取りのみ。立ち上げの承認者を外す前。先に git fetch） |
-| `deploy-source-check` | [CI] デプロイブランチへ入る Pull Request の head を検査する（ADR-0603 決定31） |
-| `promotion-compat-check` | [CI] 線の Pull Request の merge の木を、各デプロイブランチの先頭の昇格の受付が読めるかを確かめる（ADR-0603 決定50） |
+| `deploy-source-check` | [CI] デプロイブランチへ入る Pull Request の head を検査する（ADR-0026 決定31） |
+| `promotion-compat-check` | [CI] 線の Pull Request の merge の木を、各デプロイブランチの先頭の昇格の受付が読めるかを確かめる（ADR-0026 決定50） |
 | `promotion-egress-gate` | [CI] 昇格を、宛先の env の root が要る egress の宛先を head の job の許可が通すときだけ受け付ける判定 |
-| `promotion-lock-gate` | [CI] admin への昇格を1件ずつ受け付ける判定（ADR-0603 決定40〜42） |
+| `promotion-lock-gate` | [CI] admin への昇格を1件ずつ受け付ける判定（ADR-0026 決定40〜42） |
 | `promotion-lock-merge-check` | admin への merge の直前に、受付の組が今も成り立つかを照らす（PR=・HEAD=） |
 | `promotion-order-check` | prd への merge の前に、先行の apply の成功を今の応答で照らす（PR=・HEAD=） |
 | `promotion-order-gate` | [CI] prd への昇格を、先行（develop か staging）の apply の成功で受け付ける判定 |
@@ -313,7 +313,7 @@ workflow と action の検査、commit message、egress の SSOT、action と ru
 | `repo-settings-check` | 保護設定の宣言が整合しているか検証（書き換えなし・CI用） |
 | `repo-settings-drift` | 保護設定の宣言と GitHub の実態を突き合わせる（読み取りのみ） |
 | `setup-branch-protection-apply` | ruleset の宣言（rulesets/）を対象リポジトリの ruleset へ適用（宣言に無い ruleset は消さない。立ち上げ中の env のデプロイブランチの、まだ無い ruleset は、ブランチが在るときだけ作る） |
-| `setup-deploy-branch-create` | 立ち上げ中の DEPLOY_ENV のデプロイブランチを、作る前の条件（ADR-0603 決定35）を満たすときだけ、デフォルトブランチの先頭から作る（先に git fetch） |
+| `setup-deploy-branch-create` | 立ち上げ中の DEPLOY_ENV のデプロイブランチを、作る前の条件（ADR-0026 決定35）を満たすときだけ、デフォルトブランチの先頭から作る（先に git fetch） |
 | `setup-environments-apply` | environments.json を対象リポジトリの environment へ適用（立ち上げ中の env のデプロイブランチは、作成を確かめてから plan に許す。先に git fetch） |
 | `setup-gh-login` | ghコマンドでログインを行います |
 | `setup-labels-create` | .github/settings/labels.json に基づいてラベルを作成 |
@@ -385,7 +385,7 @@ Markdown の体裁、ADR の構造、スキルの参照の実在、この文書�
 
 ### `python/`
 
-PyPI 側の道具の lockfile の生成と照合、知識グラフ（[0503](../docs/adr/0503-tool-execution-form.md) 決定14-18）。`graphify-update`・`graphify-query`・`graphify-fetch`・`graphify-source-branch`・`graphify-publish` は必須の検査の経路に載せない。
+PyPI 側の道具の lockfile の生成と照合、知識グラフ（[0021](../docs/adr/0021-tool-execution-form.md) 決定14-18）。`graphify-update`・`graphify-query`・`graphify-fetch`・`graphify-source-branch`・`graphify-publish` は必須の検査の経路に載せない。
 
 公開ブランチ（`branches.json` の release_base のデプロイブランチと各線）の知識グラフは、`graphify.yaml` が push のたびに
 artifact として公開する（保持は90日）。`make graphify-fetch` を作業の worktree で走らせると、`GRAPHIFY_BRANCH` が在ればそれを、
@@ -431,7 +431,7 @@ secret scan、脆弱性・設定の走査、供給網のクールダウン。
 | `push-refs` | push する commit が、secret-scan の範囲（HEAD まで）か公開済みかを検査（標準入力は git が pre-push へ渡す ref の一覧） |
 | `secret-scan` | push 予定の commit 範囲に秘密が無いことを検査 |
 | `secret-scan-history` | 全履歴を走査（検出ルールの更新で過去が対象になるため定期実行する） |
-| `secret-scan-line` | HEAD から届く履歴を走査（線への push。ADR-0302 決定6） |
+| `secret-scan-line` | HEAD から届く履歴を走査（線への push。ADR-0016 決定6） |
 | `secret-suppression-lint` | 秘密の走査の抑止が、理由つきの fingerprint・path 単位であることを検査 |
 | `secret-suppression-lint-line` | secret-suppression-lint を、fingerprint の commit を HEAD から届く履歴と照らして検査 |
 | `semgrep` | Terraform の誤設定を Semgrep CE で検査（所見があれば落ちる） |
@@ -447,7 +447,7 @@ secret scan、脆弱性・設定の走査、供給網のクールダウン。
 | `trivy-license` | 依存のライセンスを列挙（報告のみ） |
 | `trivy-secret` | 作業ツリーの秘密を検査（gitleaks との重複は意図的） |
 | `trufflehog-history` | 全履歴を trufflehog で走査 |
-| `trufflehog-line` | HEAD から届く履歴を trufflehog で走査（線への push。ADR-0302 決定6） |
+| `trufflehog-line` | HEAD から届く履歴を trufflehog で走査（線への push。ADR-0016 決定6） |
 | `trufflehog-scan` | push 予定の commit 範囲を trufflehog で走査 |
 | `trufflehog-worktree` | commit 前の作業ツリーを trufflehog で走査 |
 | `zizmor` | workflow の template injection を high でゲート |
@@ -469,17 +469,17 @@ bootstrap の plan の期待値と identity root の一致）と、その検査�
 | `check-plan-expected` | bootstrap の plan の期待値が identity root の mock の plan と一致するかを検査 |
 | `contact-points` | Terraform のソースから接触点の候補（provider・state の置き場・共有の parameter ほか）を TSV で出す（0件なら失敗） |
 | `iac-scan` | Security の4つの道具（Checkov・KICS・Semgrep・Trivy の config）をまとめて走らせる |
-| `identity-wildcard-allows-apply` | 宣言 deployment_identity_wildcard_allows から ADR-0201 の組の表の区間を書く |
-| `identity-wildcard-allows-check` | ADR-0201 の根拠の表と宣言の組の対応と、組の表の区間が宣言からの生成と一致するかを検証（書き換えなし） |
+| `identity-wildcard-allows-apply` | 宣言 deployment_identity_wildcard_allows から ADR-0005 の組の表の区間を書く |
+| `identity-wildcard-allows-check` | ADR-0005 の根拠の表と宣言の組の対応と、組の表の区間が宣言からの生成と一致するかを検証（書き換えなし） |
 | `identity-wildcard-allows-propose` | 直前の tf-policy の identity root の plan と宣言の差と、直す途中の行の組の案を出す（書き換えなし） |
 | `infra-code-decl-check` | 許可リストの宣言を ADR・ソースの所在・code owner の宣言・検査の宣言（checks.json）と突き合わせる |
 | `infra-code-detect` | Terraform の構成からインフラ内コードを検出し、読んだファイルと block を独立の経路と突き合わせる |
-| `infra-code-gate` | インフラ内コードを検出し、許可リストに無いものを落とす（ADR-0103） |
+| `infra-code-gate` | インフラ内コードを検出し、許可リストに無いものを落とす（ADR-0004） |
 | `infra-code-verify` | 検出の Rego のテストを走らせ、各 deny に違反と非違反のテストがあることを検査 |
 | `layer-check` | 層の規則（usecase 直下の block、module の source の向き、attachment 型の親の同居と共存）を HCL のソースで検査する |
 | `layer-detect` | Terraform の構成を層の規則で検査し、読んだファイルを独立の走査と突き合わせる |
 | `layer-inputs` | 層の検査の入力を、HCL の構文の木とは別の経路で数える |
-| `layer-owned` | 層の検査に渡す ADR-0601 決定20 の一覧（ignore_changes に置ける組）を、ADR の表から作る |
+| `layer-owned` | 層の検査に渡す ADR-0024 決定20 の一覧（ignore_changes に置ける組）を、ADR の表から作る |
 | `layer-schema` | 層の検査に渡す AWS Provider の schema の一覧（lock した版ごとの和）を作る |
 | `layer-verify` | 層の検査の Rego のテストを走らせ、各 deny に違反と非違反のテストがあることを検査 |
 | `moved-check` | 内部の resource address の変更が、同じ変更で moved か removed を持つことを、最初の親の木と比べて検査する |
@@ -511,7 +511,7 @@ bootstrap の plan の期待値と identity root の一致）と、その検査�
 ### `terraform/operation/`
 
 Terraform を動かす入口。`local.mk` は人の手元（AWS へのログイン、env の root の init と plan）、`ci.mk` は
-CI（OIDC で role を assume しての plan と apply）。`ops-local.mk` は ops-migrate の手元の経路（ADR-0606 決定19）で、
+CI（OIDC で role を assume しての plan と apply）。`ops-local.mk` は ops-migrate の手元の経路（ADR-0029 決定19）で、
 所有者が break-glass の IAM user の profile で AWS CLI の `sts assume-role` を打って資格情報のファイルを作り、
 `scripts/aws/ops-migrate` がそのファイルだけを読む。
 
@@ -532,7 +532,7 @@ promotion-lock の値を要り、その版が Pull Request の base（`CI_PR_BAS
 決まらない policy の延期を許す。回復の昇格（mode が `recovery`）は、promotion-lock を確かめるだけで先行する版の評価を
 免除し、延期を許さない。昇格でない plan では、そのデプロイブランチへ変更を運ぶ線への Pull Request だと `ci-prepare` が
 確かめたとき（`GITHUB_EVENT_NAME`・`GITHUB_BASE_REF`・分岐の宣言）だけ延期を許し、`bootstrap-check` が除いた要素の数を報告しなければ
-段が落ちる。昇格で要る検査の代わりにはならない（deployment-identity/ADR-0201 決定23）。identity root の plan の入口
+段が落ちる。昇格で要る検査の代わりにはならない（deployment-identity/ADR-0005 決定23）。identity root の plan の入口
 （`ci-plan-<env>-identity`）と apply の入口（`ci-apply-<env>-identity`）は、
 その後に段 `ci-bootstrap-close` を起動して、立ち上げを閉じる順序を判定する。段が要るかは同じく `tf-local ci-prepare` が
 入口の値（plan か apply・env・identity）から決め、apply の入口はその段を通った plan だけを当てる。メンバーの identity root の plan の入口は、
@@ -552,7 +552,7 @@ identity root の region で `scripts/aws/bootstrap-check account` を起動し�
 `setup-bootstrap-check-account`・`setup/bootstrap.mk`）が使う。Terraform を起動する入口の profile（`TF_LOCAL_PROFILE`）に共通の既定は無い。
 `setup-bootstrap-admin-identity-init`・`setup-bootstrap-admin-identity-plan` は `TF_BOOTSTRAP_PROFILE` を既定に使い、CI の各入口は対応する role と同じ名前の profile を
 置く（その1行は `scripts/lib/cientry` が検査する）。この2つの入口で `TF_LOCAL_PROFILE` を空にして起動すると、`tf-local` が `-profile` の空で拒む。段をまたぐ入口（`setup-bootstrap-verify`・`ci-trail`・`setup-sso-login`）は
-既定の profile を持たず、`PROFILE` を字面のまま渡す。空なら運用機構が aws を起動せずに失敗する（ADR-0702 決定26）。
+既定の profile を持たず、`PROFILE` を字面のまま渡す。空なら運用機構が aws を起動せずに失敗する（ADR-0031 決定26）。
 `setup-bootstrap-verify` は `scripts/aws/bootstrap-check verify` を起動し、`STAGE` と、空でなければ `BOOTSTRAP_EXECUTOR`・`POLICY_SOURCE` を渡す。`POLICY_SOURCE=reference` のときは、`make tf-policy` の出力の置き場（`-out`）も `-reference-dir` で渡す。
 aws の起動は bootstrap-check が持つ。
 `check-plan-expected` は、`env/admin/identity` の run `check_plan` の mock の plan を、`check-plan.expected` に条件つきの期待値の `check-plan-*.expected` を足したものと `scripts/aws/bootstrap-check plan -mock` で突き合わせる。その root のディレクトリを `-root` で渡し、`check-plan-identity-center.expected` は、そこの locals の `identity_center_enabled` が `true` の間だけ足す。

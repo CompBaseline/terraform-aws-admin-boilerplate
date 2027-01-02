@@ -19,7 +19,7 @@ var (
 	groupBasisRe  = regexp.MustCompile(`^直す途中（群([0-9]+)）$`)
 )
 
-// s3ObjectBasis は、repository-wide/ADR-0301 決定11 の S3 object の但し書きを根拠にする行の basis。
+// s3ObjectBasis は、repository-wide/ADR-0015 決定11 の S3 object の但し書きを根拠にする行の basis。
 const s3ObjectBasis = "S3 object"
 
 // causeFormat は、誤りや問題の対象と原因を並べる書式です。

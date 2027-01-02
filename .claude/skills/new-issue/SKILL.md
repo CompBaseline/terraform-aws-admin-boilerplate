@@ -88,8 +88,8 @@ Read *Canonical documents* in `AGENTS.md` and `scripts/README.md` to locate the 
 **Do not guess paths.**
 
 For a question about AWS configuration, confirm the facts that live outside this repository (recommended values, constraints, Security Hub controls)
-against the sources of [ADR-0206](../../../docs/adr/0206-official-implementations-as-reference.md) decision 3,
-and attach the source to each line of the premises. Which source takes precedence is owned by [ADR-0207](../../../docs/adr/0207-default-value-policy.md) decision 3.
+against the sources of [ADR-0010](../../../docs/adr/0010-official-implementations-as-reference.md) decision 3,
+and attach the source to each line of the premises. Which source takes precedence is owned by [ADR-0011](../../../docs/adr/0011-default-value-policy.md) decision 3.
 
 ## Step 3 — Five blockers
 
@@ -189,7 +189,7 @@ can read is a backlog nobody uses.
 | The fix is small enough to just make | Offer to make it now |
 | Step 2 disproved the premise | Report that; file nothing |
 | It is a decision, not a task | Propose an ADR (`docs/adr/`; **changing an ADR is a stop point** — ADR-0001 decisions 2 and 3, and decision 2 owns the shape of the change) |
-| It was about a use case's responsibility boundary | Record it in supported / unsupported of `usecases/<use-case>/README.md` (ADR-0102 decision 7) |
+| It was about a use case's responsibility boundary | Record it in supported / unsupported of `usecases/<use-case>/README.md` (ADR-0003 decision 7) |
 | **The check finds zero targets while the Terraform body is absent** | Write that in the issue body — what is needed, and **how the check changes** once it lands |
 
 Search before concluding it is new:
@@ -212,7 +212,7 @@ gh issue create --title "<title>" --label <label> --body-file <file>
 ```
 
 **`gh issue create --body-file` does not go through the issue forms in `.github/ISSUE_TEMPLATE/`.**
-The section layout above becomes the body as is. For the sections of `type:usecase` / `type:scenario` / `type:decision`, the form of that type (`.github/ISSUE_TEMPLATE/<kind>.yml`) is canonical. **Title and body are in Japanese** (ADR-0701 decision 9).
+The section layout above becomes the body as is. For the sections of `type:usecase` / `type:scenario` / `type:decision`, the form of that type (`.github/ISSUE_TEMPLATE/<kind>.yml`) is canonical. **Title and body are in Japanese** (ADR-0030 decision 9).
 
 Report the URL, and say which premises were verified at runtime and which only statically.
 

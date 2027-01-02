@@ -1,4 +1,4 @@
-# 許可リストの項目のうち、HCL のソースから判定できる部分（ADR-0103 決定15）。所在の実在、symlink、
+# 許可リストの項目のうち、HCL のソースから判定できる部分（ADR-0004 決定15）。所在の実在、symlink、
 # 参照する ADR は infra-code-gate decl が見る。
 package infra_code
 

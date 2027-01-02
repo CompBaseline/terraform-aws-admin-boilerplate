@@ -1,5 +1,5 @@
-# 全開放の ingress（接頭辞長が0の CIDR）は、宣言した公開点の module の、宣言した port に限る（ADR-0301 決定15、
-# ADR-0402 決定6。conftest/plan/README.md の plan.security_group_ingress）。
+# 全開放の ingress（接頭辞長が0の CIDR）は、宣言した公開点の module の、宣言した port に限る（ADR-0015 決定15、
+# ADR-0018 決定6。conftest/plan/README.md の plan.security_group_ingress）。
 package plan.security_group_ingress
 
 import data.plan.lib

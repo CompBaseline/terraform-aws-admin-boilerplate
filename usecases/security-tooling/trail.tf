@@ -1,4 +1,4 @@
-# 組織の trail（security-tooling/ADR-0101）。
+# 組織の trail（security-tooling/ADR-0002）。
 module "organization_trail" {
   source = "./internal/organization-trail"
 

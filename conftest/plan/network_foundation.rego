@@ -1,6 +1,6 @@
-# network-foundation の VPC の security invariant（Security Hub EC2.2・EC2.6、ADR-0301 決定16・20、
-# network-foundation/ADR-0102・0201）。Security の道具は既定の SG の規則・Flow Logs の traffic_type・
-# 配送 role の trust の Condition・経路の不在を見ない（ADR-0402 決定3・4）。役割は宣言した address から引く（同 決定13）。
+# network-foundation の VPC の security invariant（Security Hub EC2.2・EC2.6、ADR-0015 決定16・20、
+# network-foundation/ADR-0003・0004）。Security の道具は既定の SG の規則・Flow Logs の traffic_type・
+# 配送 role の trust の Condition・経路の不在を見ない（ADR-0018 決定3・4）。役割は宣言した address から引く（同 決定13）。
 package plan.network_foundation
 
 import data.plan.lib

@@ -1,7 +1,7 @@
 # AWS and Terraform (worker)
 
-How to verify the Provider schema is owned by `AGENTS.md` *Canonical documents* and ADR-0501 decision 21, the test
-layers by ADR-0401 decision 4, and the order of preference for real AWS by `AGENTS.md` *Commands to use*. What is written
+How to verify the Provider schema is owned by `AGENTS.md` *Canonical documents* and ADR-0019 decision 21, the test
+layers by ADR-0017 decision 4, and the order of preference for real AWS by `AGENTS.md` *Commands to use*. What is written
 here is the division of work in a cluster, and the pitfalls hit.
 
 ## 1. Division of work
@@ -21,7 +21,7 @@ here is the division of work in a cluster, and the pitfalls hit.
 
 - When you change a list of declared values (NotAction, key users, and so on), fix all the copies (policies, access,
   `conftest/plan/decl.json`, tftest) and the expected counts together.
-- Removing a public output is a breaking change. An experimental usecase is exempt under ADR-0102 decision 21, but a
+- Removing a public output is a breaking change. An experimental usecase is exempt under ADR-0003 decision 21, but a
   stable one cannot take it after v1.0.0.
 - Even after removing an output, if a runbook reads that resource by name, pin it by adding a name assert to the
   name's Unit Test. Fix the README's Contract row together with the test file and the count it points to.

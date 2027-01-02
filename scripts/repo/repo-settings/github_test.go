@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -390,13 +391,6 @@ func Test_fetchOwner(t *testing.T) {
 		assert.Empty(t, f.writes())
 	})
 
-	t.Run("所有者が Organization なら失敗する", func(t *testing.T) {
-		t.Parallel()
-		_, c := newFakeGitHub(t, map[string]fakeResponse{"GET /repos/o/r": ok(`{"owner": {"id": 42, "type": "Organization"}}`)})
-		_, err := fetchOwner(context.Background(), c, repo)
-		require.ErrorIs(t, err, errOwnerNotUser)
-	})
-
 	cases := []struct {
 		name string
 		body string
@@ -421,6 +415,60 @@ func Test_fetchOwner(t *testing.T) {
 		_, err := fetchOwner(context.Background(), c, repo)
 		require.ErrorIs(t, err, errHTTP)
 	})
+}
+
+func Test_fetchOrganizationApprover(t *testing.T) {
+	t.Parallel()
+
+	t.Run("組織のリポジトリの承認者を解決する", func(t *testing.T) {
+		t.Parallel()
+		for _, permission := range []string{"admin", "write"} {
+			t.Run(permission, func(t *testing.T) {
+				t.Parallel()
+				f, c := newFakeGitHub(t, map[string]fakeResponse{
+					"GET /repos/o/r": ok(`{"owner":{"id":42,"type":"Organization"}}`),
+					"GET /repos/o/r/contents/.github/CODEOWNERS":         codeownersResponse("* @Maintainer\n.github/ @Maintainer\n"),
+					"GET /repos/o/r/collaborators/Maintainer/permission": ok(`{"permission":"` + permission + `","user":{"id":77,"login":"maintainer","type":"User"}}`),
+				})
+				got, err := fetchOrganizationApprover(context.Background(), c, repo)
+				require.NoError(t, err)
+				assert.Equal(t, int64(77), got)
+				assert.Empty(t, f.writes())
+			})
+		}
+	})
+
+	for _, tc := range []struct {
+		name, names, permission string
+		want                    error
+	}{
+		{"複数の個人", "* @Maintainer @Other", "", errUnexpectedResponse},
+		{"チーム", "* @org/team", "", errUnexpectedResponse},
+		{"承認者の権限が読めない", "* @Maintainer", "", errNotFound},
+		{"読み取り権限のみ", "* @Maintainer", `{"permission":"read","user":{"id":77,"login":"Maintainer","type":"User"}}`, errUnexpectedResponse},
+		{"User 以外", "* @Maintainer", `{"permission":"write","user":{"id":77,"login":"Maintainer","type":"Bot"}}`, errUnexpectedResponse},
+		{"応答の login が違う", "* @Maintainer", `{"permission":"write","user":{"id":77,"login":"Other","type":"User"}}`, errUnexpectedResponse},
+		{"ユーザー ID が無い", "* @Maintainer", `{"permission":"write","user":{"login":"Maintainer","type":"User"}}`, errUnexpectedResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			routes := map[string]fakeResponse{
+				"GET /repos/o/r": ok(`{"owner":{"id":42,"type":"Organization"}}`),
+				"GET /repos/o/r/contents/.github/CODEOWNERS": codeownersResponse(tc.names),
+			}
+			if tc.permission != "" {
+				routes["GET /repos/o/r/collaborators/Maintainer/permission"] = ok(tc.permission)
+			}
+			f, c := newFakeGitHub(t, routes)
+			_, err := fetchOrganizationApprover(context.Background(), c, repo)
+			require.ErrorIs(t, err, tc.want)
+			assert.Empty(t, f.writes())
+		})
+	}
+}
+
+func codeownersResponse(content string) fakeResponse {
+	return ok(`{"type":"file","encoding":"base64","content":"` + base64.StdEncoding.EncodeToString([]byte(content)) + `"}`)
 }
 
 func Test_fetchRulesets(t *testing.T) {

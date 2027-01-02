@@ -1,5 +1,5 @@
-# 組織の外部アクセスの analyzer を、使うリージョン（repository-wide/ADR-0209 決定8）に1つずつ、固定の名前で置くこと
-# （security-tooling/ADR-0303）。値の形は internal/access-analyzer の Unit Test が見る。
+# 組織の外部アクセスの analyzer を、使うリージョン（repository-wide/ADR-0013 決定8）に1つずつ、固定の名前で置くこと
+# （security-tooling/ADR-0009）。値の形は internal/access-analyzer の Unit Test が見る。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }

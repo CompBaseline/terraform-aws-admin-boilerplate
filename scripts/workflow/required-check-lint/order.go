@@ -13,7 +13,7 @@ import (
 	"scripts/lib/yamlnode"
 )
 
-// prd への昇格の受付の配線（ADR-0603 決定43）。受付は、先行を名指すデプロイブランチ（branches.json の after）の出所の検査の
+// prd への昇格の受付の配線（ADR-0026 決定43）。受付は、先行を名指すデプロイブランチ（branches.json の after）の出所の検査の
 // job の中で、出所の検査の後に走る。required の context は増やさない。
 const orderRun = "make promotion-order-gate RUNNER_MODE=host"
 
@@ -44,11 +44,11 @@ func orderFindings(b branchdecl.Branches, workflowsDir string, byName map[string
 		}
 		d, ok := byName[file]
 		if !ok {
-			findings = append(findings, lintreport.Finding{File: filepath.Join(workflowsDir, file), Line: 1, Message: fmt.Sprintf("昇格の受付（ADR-0603 決定43）: %s は先行を名指しますが、%s がありません", dep.Branch, file)})
+			findings = append(findings, lintreport.Finding{File: filepath.Join(workflowsDir, file), Line: 1, Message: fmt.Sprintf("昇格の受付（ADR-0026 決定43）: %s は先行を名指しますが、%s がありません", dep.Branch, file)})
 			continue
 		}
 		add := func(line int, format string, args ...any) {
-			findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: "昇格の受付（ADR-0603 決定43）: " + fmt.Sprintf(format, args...)})
+			findings = append(findings, lintreport.Finding{File: d.file, Line: line, Message: "昇格の受付（ADR-0026 決定43）: " + fmt.Sprintf(format, args...)})
 		}
 		j := lastJob(d, job)
 		if j == nil {

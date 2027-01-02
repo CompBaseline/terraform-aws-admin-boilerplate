@@ -922,7 +922,7 @@ func Test_checkADR_japanese(t *testing.T) {
 	assert.Len(t, got, 4, "英語の見出しは、日本語の文書では数えない")
 	got, err = checkADR(repo, "repository-wide/no-heading", doclang.Japanese)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"ADR repository-wide/no-heading に見出し「入出力」がありません（ADR-0103 決定13）"}, got)
+	assert.Equal(t, []string{"ADR repository-wide/no-heading に見出し「入出力」がありません（ADR-0004 決定13）"}, got)
 }
 
 func Test_requiredHeadings(t *testing.T) {
@@ -1269,7 +1269,7 @@ func Test_checkCodeowners(t *testing.T) {
 		},
 		"当たる行が無い": {
 			rules: []ownerRule{{line: 1, pattern: "docs/", owners: []string{"@o"}}},
-			want:  []lintreport.Finding{{File: "CODEOWNERS", Line: 1, Message: "conftest/hcl/ に当たる行がありません（ADR-0103 決定14）"}},
+			want:  []lintreport.Finding{{File: "CODEOWNERS", Line: 1, Message: "conftest/hcl/ に当たる行がありません（ADR-0004 決定14）"}},
 		},
 		"後ろの広い行が上書きする": {
 			rules: []ownerRule{{line: 1, pattern: "conftest/hcl/", owners: []string{"@o"}}, {line: 2, pattern: "conftest/", owners: []string{"@other"}}},
@@ -1312,24 +1312,24 @@ func Test_checkTargets(t *testing.T) {
 			"ディレクトリの対象が無い": {
 				prepare: func(*testing.T, string) {},
 				target:  "conftest/hcl/",
-				want:    "対象 conftest/hcl/ が実在しません（ADR-0103 決定14）",
+				want:    "対象 conftest/hcl/ が実在しません（ADR-0004 決定14）",
 			},
 			"ファイルの対象が無い": {
 				prepare: func(*testing.T, string) {},
 				target:  ".github/CODEOWNERS",
-				want:    "対象 .github/CODEOWNERS が実在しません（ADR-0103 決定14）",
+				want:    "対象 .github/CODEOWNERS が実在しません（ADR-0004 決定14）",
 			},
 			"ディレクトリの対象がファイル": {
 				prepare: func(t *testing.T, repo string) { writeFile(t, filepath.Join(repo, "conftest/hcl"), "x") },
 				target:  "conftest/hcl/",
-				want:    "対象 conftest/hcl/ はディレクトリではありません（ADR-0103 決定14）",
+				want:    "対象 conftest/hcl/ はディレクトリではありません（ADR-0004 決定14）",
 			},
 			"ファイルの対象がディレクトリ": {
 				prepare: func(t *testing.T, repo string) {
 					require.NoError(t, os.MkdirAll(filepath.Join(repo, ".github/CODEOWNERS"), 0o750))
 				},
 				target: ".github/CODEOWNERS",
-				want:   "対象 .github/CODEOWNERS は通常のファイルではありません（ADR-0103 決定14）",
+				want:   "対象 .github/CODEOWNERS は通常のファイルではありません（ADR-0004 決定14）",
 			},
 			"ディレクトリの対象が symlink": {
 				prepare: func(t *testing.T, repo string) {
@@ -1338,7 +1338,7 @@ func Test_checkTargets(t *testing.T) {
 					require.NoError(t, os.Symlink(filepath.Join(repo, "real"), filepath.Join(repo, "conftest/hcl")))
 				},
 				target: "conftest/hcl/",
-				want:   "対象 conftest/hcl/ はディレクトリではありません（ADR-0103 決定14）",
+				want:   "対象 conftest/hcl/ はディレクトリではありません（ADR-0004 決定14）",
 			},
 			"ファイルの対象が symlink": {
 				prepare: func(t *testing.T, repo string) {
@@ -1347,7 +1347,7 @@ func Test_checkTargets(t *testing.T) {
 					require.NoError(t, os.Symlink(filepath.Join(repo, "real"), filepath.Join(repo, ".github/CODEOWNERS")))
 				},
 				target: ".github/CODEOWNERS",
-				want:   "対象 .github/CODEOWNERS は通常のファイルではありません（ADR-0103 決定14）",
+				want:   "対象 .github/CODEOWNERS は通常のファイルではありません（ADR-0004 決定14）",
 			},
 		}
 		for name, tt := range tests {
@@ -1523,8 +1523,8 @@ func Test_checkCovered(t *testing.T) {
 		}
 		got := checkCovered("CODEOWNERS", rules, []string{"Makefile", ".makefiles/a.mk", ".makefiles/go/test.mk", "other.mk"})
 		assert.Equal(t, []lintreport.Finding{
-			{File: "CODEOWNERS", Line: 3, Message: ".makefiles/go/test.mk に最後に当たる行 .makefiles/go/ に所有者がありません（ADR-0103 決定14）"},
-			{File: "CODEOWNERS", Line: 1, Message: "other.mk に当たる行がありません（ADR-0103 決定14）"},
+			{File: "CODEOWNERS", Line: 3, Message: ".makefiles/go/test.mk に最後に当たる行 .makefiles/go/ に所有者がありません（ADR-0004 決定14）"},
+			{File: "CODEOWNERS", Line: 1, Message: "other.mk に当たる行がありません（ADR-0004 決定14）"},
 		}, got)
 	})
 }
@@ -1555,8 +1555,8 @@ func Test_languageMessages(t *testing.T) {
 		"ruby":   {},
 	}, []string{"go-test", "python-test"})
 	assert.Equal(t, []string{
-		"言語 python の context python-lint が required の検査の workflow の job にありません（ADR-0103 決定18）",
-		"言語 ruby に lint と test の required context がありません（ADR-0103 決定18）",
+		"言語 python の context python-lint が required の検査の workflow の job にありません（ADR-0004 決定18）",
+		"言語 ruby に lint と test の required context がありません（ADR-0004 決定18）",
 	}, got)
 }
 
@@ -1613,7 +1613,7 @@ func Test_repositoryItemMessages(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{
 			"項目 i は本リポジトリ所有なのに repository を持っています",
-			"項目 i は本リポジトリ所有なので、source・language・adr を要します（ADR-0103 決定12）",
+			"項目 i は本リポジトリ所有なので、source・language・adr を要します（ADR-0004 決定12）",
 		}, got)
 	})
 
@@ -1625,7 +1625,7 @@ func Test_repositoryItemMessages(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, got, 3)
 		assert.Equal(t, "項目 i: ソースの所在 usecases/x/internal/none が実在しません", got[0])
-		assert.Equal(t, "項目 i の言語 ruby が言語の対応にありません（ADR-0103 決定18）", got[1])
+		assert.Equal(t, "項目 i の言語 ruby が言語の対応にありません（ADR-0004 決定18）", got[1])
 		assert.Contains(t, got[2], "項目 i: ADR x/none")
 	})
 
@@ -1645,7 +1645,7 @@ func Test_externalItemMessages(t *testing.T) {
 	assert.Empty(t, externalItemMessages(item{ID: "e", Repository: "github.com/org/app"}))
 	assert.Equal(t, []string{
 		"項目 e は外部所有なのに source・language・adr のいずれかを持っています",
-		"項目 e は外部所有なので、ソースを持つリポジトリ（`<host>/<owner>/<repo>`）を要します（ADR-0103 決定12）",
+		"項目 e は外部所有なので、ソースを持つリポジトリ（`<host>/<owner>/<repo>`）を要します（ADR-0004 決定12）",
 	}, externalItemMessages(item{ID: "e", ADR: "x/y", Repository: "nope"}))
 }
 

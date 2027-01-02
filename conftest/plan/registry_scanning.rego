@@ -9,7 +9,7 @@ decl := data.policy_plan.registry_scanning
 
 default used_region_list := null
 
-# 使うリージョンの写しは organization-baseline の SCP の条件と同じもの（repository-wide/ADR-0209 決定6）。
+# 使うリージョンの写しは organization-baseline の SCP の条件と同じもの（repository-wide/ADR-0013 決定6）。
 used_region_list := data.policy_plan.organization_baseline.unused_regions.used_regions
 
 default anchor_type := null
@@ -54,8 +54,8 @@ env_of(name) := e if {
 	endswith(name, sprintf("-%s-external", [e]))
 }
 
-# account-baseline の analyzer は type が ACCOUNT のもの（account-baseline/ADR-0101）。同じ型の、組織を対象にする analyzer
-# （security-tooling/ADR-0303。type が ORGANIZATION）は、instance の目印にしない。
+# account-baseline の analyzer は type が ACCOUNT のもの（account-baseline/ADR-0002）。同じ型の、組織を対象にする analyzer
+# （security-tooling/ADR-0009。type が ORGANIZATION）は、instance の目印にしない。
 instances contains {"path": c.path, "instance": instance_of(c.rc.address), "name": object.get(c.rc.change.after, "analyzer_name", null)} if {
 	some c in lib.changes
 	c.rc.type == anchor_type
@@ -115,7 +115,7 @@ deny contains msg if {
 	found := [region_of(c) | some c in cs]
 	want := expected_regions(env)
 	not exactly_once(found, want)
-	msg := sprintf("[PLAN-RSC-01] %s: %s（env %s）の registry のスキャンの設定のリージョン %v が、使うリージョンのそれぞれにちょうど1つではありません（期待 %v。管理アカウントは0。account-baseline/ADR-0104 決定2）", [i.path, i.instance, env, found, sort(want)])
+	msg := sprintf("[PLAN-RSC-01] %s: %s（env %s）の registry のスキャンの設定のリージョン %v が、使うリージョンのそれぞれにちょうど1つではありません（期待 %v。管理アカウントは0。account-baseline/ADR-0005 決定2）", [i.path, i.instance, env, found, sort(want)])
 }
 
 # 設定は在るが、同じ file と instance の analyzer が無い。instance の env を読めないので、期待に当てられない。
@@ -164,11 +164,11 @@ deny contains msg if {
 	not unknown(c, "rule")
 	after := c.rc.change.after
 	not values_ok(after)
-	msg := sprintf("[PLAN-RSC-02] %s: %s が、ENHANCED・継続スキャン・filter *（WILDCARD）の規則1つになっていません（scan_type %v、rule %v。account-baseline/ADR-0104 決定1）", [c.path, c.rc.address, object.get(after, "scan_type", null), object.get(after, "rule", null)])
+	msg := sprintf("[PLAN-RSC-02] %s: %s が、ENHANCED・継続スキャン・filter *（WILDCARD）の規則1つになっていません（scan_type %v、rule %v。account-baseline/ADR-0005 決定1）", [c.path, c.rc.address, object.get(after, "scan_type", null), object.get(after, "rule", null)])
 }
 
 # sample:replace-begin
-# このリポジトリの開発に使う組織では、Inspector を止める間は BASIC を宣言する（account-baseline/ADR-0104 の「このリポジトリの運用」）。
+# このリポジトリの開発に使う組織では、Inspector を止める間は BASIC を宣言する（account-baseline/ADR-0005 の「このリポジトリの運用」）。
 # 規則は決定1 のまま。scan_type の混在は下の規則が拒む。
 values_ok(after) if {
 	object.get(after, "scan_type", null) in {"ENHANCED", "BASIC"}
@@ -192,7 +192,7 @@ scan_types := {object.get(c.rc.change.after, "scan_type", null) |
 deny contains msg if {
 	well_formed_decl
 	count(scan_types) > 1
-	msg := sprintf("[PLAN-RSC-02] registry のスキャンの設定の scan_type が混ざっています（%v）。Inspector を止める間はすべて BASIC、点検の間はすべて ENHANCED にします（account-baseline/ADR-0104 の「このリポジトリの運用」）", [sort(scan_types)])
+	msg := sprintf("[PLAN-RSC-02] registry のスキャンの設定の scan_type が混ざっています（%v）。Inspector を止める間はすべて BASIC、点検の間はすべて ENHANCED にします（account-baseline/ADR-0005 の「このリポジトリの運用」）", [sort(scan_types)])
 }
 
 # sample:end

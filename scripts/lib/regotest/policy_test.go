@@ -53,12 +53,12 @@ func TestCheckRego(t *testing.T) {
 		"deny if の形":          {files(File{Rel: "x.rego", Src: "package plan.x\n\ndeny if false\n"}), "deny contains 以外の形"},
 		"warn の規則":            {files(File{Rel: "x.rego", Src: "package plan.x\n\nwarn contains \"w\" if false\n"}), "deny contains 以外の形"},
 		"deny_ で始まる補助の名前":     {files(File{Rel: "x.rego", Src: "package plan.x\n\ndeny_list := {\"x\"}\n"}), "deny contains 以外の形"},
-		"違反する入力のテストが無い":       {[]File{{Rel: "p.rego", Src: policyOK}, {Rel: "p_test.rego", Src: "package plan.p_test\n\ntest_pass_x if { \"[PLAN-IAM-01]\" }\n", Test: true}}, "両方のテストを持たない Policy（ADR-0402 決定8・9）: p.rego"},
+		"違反する入力のテストが無い":       {[]File{{Rel: "p.rego", Src: policyOK}, {Rel: "p_test.rego", Src: "package plan.p_test\n\ntest_pass_x if { \"[PLAN-IAM-01]\" }\n", Test: true}}, "両方のテストを持たない Policy（ADR-0018 決定8・9）: p.rego"},
 		"違反しない入力のテストが無い":      {[]File{{Rel: "p.rego", Src: policyOK}, {Rel: "p_test.rego", Src: "package plan.p_test\n\ntest_violation_x if { \"[PLAN-IAM-01]\" }\n", Test: true}}, "両方のテストを持たない"},
 		"テストのファイルが無い":         {[]File{{Rel: "p.rego", Src: policyOK}}, "両方のテストを持たない"},
 		"ID を持たない deny（1行）":   {files(File{Rel: "p2.rego", Src: "package plan.p2\n\ndeny contains \"unnamed\" if false\n"}, File{Rel: "p2_test.rego", Src: "package plan.p2_test\n\ntest_violation_a if true\n\ntest_pass_a if true\n", Test: true}), "ID（[PLAN-<区分>-<番号>]）を持たない deny 規則があります（ID ごとのテストの要求が届かない）: p2.rego:3"},
 		"ID を持たない deny（ブロック）": {files(File{Rel: "p2.rego", Src: "package plan.p2\n\ndeny contains msg if {\n\tmsg := \"x\"\n}\n\nother := \"[PLAN-IAM-01]\"\n"}, File{Rel: "p2_test.rego", Src: "package plan.p2_test\n\ntest_violation_a if true\n\ntest_pass_a if true\n", Test: true}), "p2.rego:3"},
-		"テストが名指ししない ID":       {[]File{{Rel: "p.rego", Src: policyOK + "\ndeny contains \"[PLAN-IAM-99]\" if false\n"}, {Rel: "p_test.rego", Src: policyTestOK, Test: true}}, "テストが一度も名指ししない違反の ID（ADR-0402 決定8・9）: [PLAN-IAM-99]"},
+		"テストが名指ししない ID":       {[]File{{Rel: "p.rego", Src: policyOK + "\ndeny contains \"[PLAN-IAM-99]\" if false\n"}, {Rel: "p_test.rego", Src: policyTestOK, Test: true}}, "テストが一度も名指ししない違反の ID（ADR-0018 決定8・9）: [PLAN-IAM-99]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

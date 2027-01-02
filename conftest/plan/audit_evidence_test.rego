@@ -1623,7 +1623,7 @@ test_violation_guardduty_expiration_size_in_and_and_outer if {
 	said07(replace(valid_full, change(decl.guardduty_lifecycle_configuration, {"rule": [rule]})), sprintf("%s の規則 both の失効が", [decl.guardduty_lifecycle_configuration]))
 }
 
-# 証跡を読む security の調査用の role（audit-evidence/ADR-0102 決定2・ADR-0201 決定6）。保管庫は 123456789012 の namespace なので、
+# 証跡を読む security の調査用の role（audit-evidence/ADR-0003 決定2・ADR-0005 決定6）。保管庫は 123456789012 の namespace なので、
 # 読み手は別のアカウントの 222222222222 に置く。
 reader := "arn:aws:iam::222222222222:role/tabp-security-sec-audit-reader"
 
@@ -1793,7 +1793,7 @@ test_violation_malformed_reader_declaration if {
 	}
 }
 
-# 宣言の shared.roots の外の root は、共有の一覧を読まない（ADR-0402 決定11 の例外を宣言した root に限る）。
+# 宣言の shared.roots の外の root は、共有の一覧を読まない（ADR-0018 決定11 の例外を宣言した root に限る）。
 test_violation_shared_outside_declared_roots if {
 	d := object.union(reader_decl, {"shared": object.union(reader_decl.shared, {"roots": ["other-workload"]})})
 	some m in p.deny with input as shared_plan(with_reader([reader_list, reader_get], [reader]), json.marshal({"security": "222222222222"})) with data.policy_plan as {"audit_evidence": decl, "audit_evidence_reader": d}

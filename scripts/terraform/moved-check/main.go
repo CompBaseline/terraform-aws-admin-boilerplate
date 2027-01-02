@@ -1,4 +1,4 @@
-// moved-check は、検査する commit（checkout した HEAD）の最初の親の木を、data として取り出します。ADR-0202 決定6 の
+// moved-check は、検査する commit（checkout した HEAD）の最初の親の木を、data として取り出します。ADR-0006 決定6 の
 // moved・removed の検査（conftest/hcl/moved）が、取り出した木と HEAD の木を比べる。
 //
 //	moved-check base -out <dir>

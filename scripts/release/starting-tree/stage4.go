@@ -323,7 +323,7 @@ func releasePolicy(src, expected, env string, issue int) (string, error) {
 
 // releaseReason は、手放す resource の許可に書く理由です。
 func releaseReason(env string) string {
-	return fmt.Sprintf("立ち上げを閉じる。%s の identity root（env/%s/identity）が取り込んで持つ（repository-wide/ADR-0604 決定6）", env, env)
+	return fmt.Sprintf("立ち上げを閉じる。%s の identity root（env/%s/identity）が取り込んで持つ（repository-wide/ADR-0027 決定6）", env, env)
 }
 
 // allowForget は、一時の module の resource のうち、保護の対象の型のものを、管理から外すことだけの許可に足します。

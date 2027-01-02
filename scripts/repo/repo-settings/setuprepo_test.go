@@ -111,12 +111,12 @@ func Test_setupReady(t *testing.T) {
 		assert.Zero(t, requestCount(f))
 	})
 
-	t.Run("所有者が承認者になれなければ、書き込みの前に errOwnerNotUser", func(t *testing.T) {
+	t.Run("組織の CODEOWNERS が無ければ書き込みの前に失敗する", func(t *testing.T) {
 		t.Parallel()
 		s := newStandup(t)
 		s.routes["GET /repos/o/r"] = ok(`{"default_branch": "release/v1", "owner": {"id": 42, "type": "Organization"}}`)
 		_, _, err := ready(t, s)
-		require.ErrorIs(t, err, errOwnerNotUser)
+		require.ErrorIs(t, err, errNotFound)
 	})
 
 	for name, key := range map[string]string{"ブランチの一覧": standupBranches, "run の一覧": createdRuns, "ruleset の一覧": rulesetListPath(1)} {

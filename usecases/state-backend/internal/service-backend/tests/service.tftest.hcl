@@ -227,7 +227,7 @@ run "state_key_policy_output_readers" {
         ] }
       }
     }]
-    error_message = "人の読み手の文が、permission set の role に限った、2つの出力の Bucket の object の復号だけの1文になっていません（state-backend/ADR-0201 決定10）。"
+    error_message = "人の読み手の文が、permission set の role に限った、2つの出力の Bucket の object の復号だけの1文になっていません（state-backend/ADR-0009 決定10）。"
   }
 
   assert {

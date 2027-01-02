@@ -33,8 +33,8 @@ module "deployment_identity" {
   project = "tabp"
   env     = "log-archive"
   github = {
-    owner         = "Tomy-ch"
-    owner_id      = "182787471"
+    owner         = "CompBaseline"
+    owner_id      = "375507375"
     repository    = "terraform-aws-admin-boilerplate"
     repository_id = "1370808564"
   }
@@ -45,11 +45,11 @@ module "deployment_identity" {
   apply_output_bucket_arn = module.state_backend.apply_output_bucket_arn
   break_glass_arns        = [local.break_glass_arn]
   management_account_id   = data.aws_organizations_organization.this.master_account_id
-  # audit-evidence の Config 用と GuardDuty 用の boundary の送信元（deployment-identity/ADR-0201 決定15）。
+  # audit-evidence の Config 用と GuardDuty 用の boundary の送信元（deployment-identity/ADR-0005 決定15）。
   audit_evidence_sources = local.audit_evidence_sources
 }
 
-# 送信元の ID は、管理アカウントが RAM で組織へ共有するアカウントの ID の一覧から、完全な ARN で読む（repository-wide/ADR-0605 決定2）。
+# 送信元の ID は、管理アカウントが RAM で組織へ共有するアカウントの ID の一覧から、完全な ARN で読む（repository-wide/ADR-0028 決定2）。
 data "aws_ssm_parameter" "account_ids" {
   name = "arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.region}:${data.aws_organizations_organization.this.master_account_id}:parameter/${local.project}/organization-baseline/account-ids"
 
@@ -79,7 +79,7 @@ locals {
   }
 }
 
-# repository-wide/ADR-0605 決定1。
+# repository-wide/ADR-0028 決定1。
 data "aws_organizations_organization" "this" {
   return_organization_only = true
 }
@@ -90,7 +90,7 @@ locals {
 }
 # sample:begin
 
-# 退役中の旧の出力の鍵（deployment-identity/ADR-0201 決定4）。alias から引くと、削除の予約の後に鍵を引けず plan が落ちるので、ID で持つ。
+# 退役中の旧の出力の鍵（deployment-identity/ADR-0005 決定4）。alias から引くと、削除の予約の後に鍵を引けず plan が落ちるので、ID で持つ。
 locals {
   retiring_output_key_id  = "726fb9d2-4ef9-4223-8004-11a96688cd65"
   retiring_output_key_arn = "${split("key/", module.state_backend.state_key_arn)[0]}key/${local.retiring_output_key_id}"

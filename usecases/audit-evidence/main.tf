@@ -5,14 +5,14 @@ data "aws_region" "current" {}
 locals {
   name            = "${var.project}-${var.env}-audit"
   access_log_name = "${local.name}-access-log"
-  # Config の配信は受けの Bucket が受け、複製で保管庫へ運ぶ（audit-evidence/ADR-0106）。
+  # Config の配信は受けの Bucket が受け、複製で保管庫へ運ぶ（audit-evidence/ADR-0007）。
   landing_name            = "${local.name}-cfg"
   landing_access_log_name = "${local.landing_name}-access-log"
   config_accounts         = sort(var.writers.config_source_accounts)
   landing                 = length(local.config_accounts) > 0
   # 受けの Bucket の ARN は名前から組む（Bucket の属性は作成の plan で決まらない）。
   landing_arn = "arn:${data.aws_partition.current.partition}:s3:::${local.landing_name}-${data.aws_caller_identity.current.account_id}-${data.aws_region.current.region}-an"
-  # GuardDuty の finding の書き出しは、別の受けの Bucket が受ける（audit-evidence/ADR-0106 決定1）。
+  # GuardDuty の finding の書き出しは、別の受けの Bucket が受ける（audit-evidence/ADR-0007 決定1）。
   guardduty                         = var.writers.guardduty
   guardduty_landing_name            = "${local.name}-gd"
   guardduty_landing_access_log_name = "${local.guardduty_landing_name}-access-log"
@@ -22,10 +22,10 @@ locals {
   folder_arns            = local.guardduty == null ? [] : sort([for r, _ in local.guardduty.detectors : "${local.guardduty_landing_arn}/AWSLogs/${local.guardduty.account_id}/GuardDuty/${r}/"])
   trail                  = var.writers.cloudtrail_organization_trail
 
-  # 証跡を読む security の調査用の role（security-tooling/ADR-0501 決定3 の公開契約の名前）。
+  # 証跡を読む security の調査用の role（security-tooling/ADR-0014 決定3 の公開契約の名前）。
   audit_reader_role_arn = var.audit_reader_account_id == null ? null : "arn:${data.aws_partition.current.partition}:iam::${var.audit_reader_account_id}:role/${var.project}-security-sec-audit-reader"
 
-  # 保持の使い分けの根拠は audit-evidence/ADR-0101。
+  # 保持の使い分けの根拠は audit-evidence/ADR-0002。
   retention = { mode = "COMPLIANCE", days = var.retention_days }
 }
 
@@ -50,11 +50,11 @@ module "archive_key" {
       config     = sort(var.writers.config_source_accounts)
       guardduty  = var.writers.guardduty == null ? [] : [for r, id in var.writers.guardduty.detectors : "arn:${data.aws_partition.current.partition}:guardduty:${r}:${var.writers.guardduty.account_id}:detector/${id}"]
     }
-    # 保管庫の AWSLogs/ の下の S3 を経た復号だけ（audit-evidence/ADR-0201 決定6）。
+    # 保管庫の AWSLogs/ の下の S3 を経た復号だけ（audit-evidence/ADR-0008 決定6）。
     cross_account_s3_readers = local.audit_reader_role_arn == null ? [] : [{ arn = local.audit_reader_role_arn, object_prefixes = ["${module.archive.bucket_arn}/AWSLogs/"] }]
   }
   # Config の配信元のアカウントと trail を作るアカウントが、alias の ARN から鍵の ARN を引く。鍵のアカウント自身は root への委任が
-  # 持つ（audit-evidence/ADR-0201 決定5）。
+  # 持つ（audit-evidence/ADR-0008 決定5）。
   describe_key_accounts = setsubtract(setunion(var.writers.config_source_accounts, [local.trail.creator_account_id]), [data.aws_caller_identity.current.account_id])
 }
 
@@ -125,7 +125,7 @@ module "guardduty_landing" {
   notify_topic_arn           = var.notify_topic_arn
 }
 
-# repository-wide/ADR-0210 決定2。
+# repository-wide/ADR-0014 決定2。
 module "project_token" {
   source = "../../modules/project-token"
 }

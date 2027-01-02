@@ -96,7 +96,7 @@ run "outputs" {
 }
 
 # key_arn と key_arn_for_iam は同じ鍵なら同値になるため、配線の取り違えを検出できるよう、2つの出力に異なる ARN を与える
-# （state-backend/ADR-0201 決定5）。
+# （state-backend/ADR-0009 決定5）。
 run "output_bucket_key_wiring" {
   command = plan
 
@@ -442,7 +442,7 @@ run "ci_role_arns_apply_user" {
   expect_failures = [var.ci_role_arns]
 }
 
-# 書き込みの例外の割当は ADR-0604 決定9。
+# 書き込みの例外の割当は ADR-0027 決定9。
 run "object_writers" {
   command = plan
 
@@ -535,7 +535,7 @@ run "ci_role_arns_same_role_plan_apply" {
   expect_failures = [var.ci_role_arns]
 }
 
-# 書き手の割当は state-backend/ADR-0201 決定8。
+# 書き手の割当は state-backend/ADR-0009 決定8。
 run "output_bucket_writers" {
   command = plan
 
@@ -602,7 +602,7 @@ run "ci_role_arns_unlock_user" {
   expect_failures = [var.ci_role_arns]
 }
 
-# Key Policy の割当は state-backend/ADR-0201 決定9。state Bucket の ARN は名前から組むので、Bucket を作る plan でも文書が決まる。
+# Key Policy の割当は state-backend/ADR-0009 決定9。state Bucket の ARN は名前から組むので、Bucket を作る plan でも文書が決まる。
 # 出力の2つの Bucket の ARN は override しない。その ARN を待つと、apply の出力の Bucket を CI が作る plan で文書が決まらない。
 # object の key は backend.tf の key と lock file、scripts/aws/tf-local の planKey・applyKey が組む key の接頭辞と同じ文字列である。
 run "key_policy_apply_and_unlock" {
@@ -803,7 +803,7 @@ run "ci_role_arns_same_role_plan_unlock_workload" {
   expect_failures = [var.ci_role_arns]
 }
 
-# state の書き込みと state の鍵の暗号操作は CI の role だけに許す（repository-wide/ADR-0602 決定11）。
+# state の書き込みと state の鍵の暗号操作は CI の role だけに許す（repository-wide/ADR-0025 決定11）。
 run "state_writers_ci_roles_only" {
   command = plan
 

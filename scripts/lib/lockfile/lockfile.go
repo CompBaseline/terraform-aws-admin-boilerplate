@@ -2,7 +2,7 @@
 //
 // 書式は pin-actions と pin-images で同じで、違うのは値の形（commit SHA か digest か）と
 // 見出しだけです。解釈できない行とキーの重複をエラーにするのは、読み飛ばしや後勝ちの
-// 上書きが「そのエントリは検査されなかった」を静かに作るためです（ADR-0702 決定14）。
+// 上書きが「そのエントリは検査されなかった」を静かに作るためです（ADR-0031 決定14）。
 package lockfile
 
 import (
@@ -66,7 +66,7 @@ func (f Format) Read(path string) (map[string]string, error) {
 		}
 		m := f.Line.FindStringSubmatch(line)
 		// 行の一部だけが一致した場合も解釈できない行として扱う。部分一致を許すと、
-		// 行末に付いたゴミが黙って捨てられる（ADR-0702 決定14）。
+		// 行末に付いたゴミが黙って捨てられる（ADR-0031 決定14）。
 		if m == nil || m[0] != line {
 			return nil, xerrors.Wrap(ErrInvalidLine,
 				fmt.Sprintf("%d 行目: %q（%s該当行を削除してください）", lineNo, line, retry))

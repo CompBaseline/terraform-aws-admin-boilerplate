@@ -26,7 +26,7 @@ import (
 	"scripts/lib/xerrors"
 )
 
-// AWS への口は、機構が使う操作だけを持つ（ADR-0606 決定7）。実物は aws-sdk-go-v2 の client で、テストは偽物に差し替える。
+// AWS への口は、機構が使う操作だけを持つ（ADR-0029 決定7）。実物は aws-sdk-go-v2 の client で、テストは偽物に差し替える。
 
 type stsAPI interface {
 	AssumeRoleWithWebIdentity(context.Context, *sts.AssumeRoleWithWebIdentityInput, ...func(*sts.Options)) (*sts.AssumeRoleWithWebIdentityOutput, error)
@@ -106,7 +106,7 @@ type session struct {
 	creds         aws.Credentials
 }
 
-// awsConfig は、機構が組んだ値だけの SDK の設定を返します（ADR-0606 決定7・8）。config.LoadDefaultConfig を使わないので、
+// awsConfig は、機構が組んだ値だけの SDK の設定を返します（ADR-0029 決定7・8）。config.LoadDefaultConfig を使わないので、
 // 共有の設定・credentials のファイル・環境変数・credential_process を読まない。再試行は SDK にさせず（1回の呼び出しは
 // 1要求）、送り直すかは機構が決める。
 func awsConfig(region string, creds aws.CredentialsProvider, client aws.HTTPClient) aws.Config {
@@ -300,7 +300,7 @@ func (e diagError) Error() string { return e.line + ": " + e.err.Error() }
 func (e diagError) Unwrap() error { return e.err }
 
 // awsError は、AWS の呼び出しの失敗を sentinel で包みます。文には publicdiag の文法に当たる欄（サービス・操作・HTTP の
-// 状態・エラーの code）だけを入れ、AWS のエラーの文を入れない（ADR-0606 決定18）。
+// 状態・エラーの code）だけを入れ、AWS のエラーの文を入れない（ADR-0029 決定18）。
 func awsError(sentinel error, service, operation string, err error) error {
 	r := classify(err, middleware.Metadata{})
 	status := ""

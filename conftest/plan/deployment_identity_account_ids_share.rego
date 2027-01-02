@@ -1,4 +1,4 @@
-# アカウントの ID の一覧を組織へ共有する RAM の共有への Allow の形（deployment-identity/ADR-0201 決定4、repository-wide/ADR-0301 決定11）。
+# アカウントの ID の一覧を組織へ共有する RAM の共有への Allow の形（deployment-identity/ADR-0005 決定4、repository-wide/ADR-0015 決定11）。
 # 共有の Action に当たる Allow の文は、統制の policy の作成と既存の共有の管理、統制の読み取りの policy の permission の一覧の、
 # 3つの形のどれかでなければならない。同じ Action を条件なしで許す別の文や、文を別の policy へ移した形は落ちる。
 package plan.deployment_identity_account_ids_share

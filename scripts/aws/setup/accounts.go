@@ -31,7 +31,7 @@ var (
 )
 
 // organization は、organization-baseline の Terraform から読む、手順が守るべき形。対応表の行、OU の階層、
-// メールの形、break-glass の StackSet の名前は Terraform が正本で、ここは写しを持たずに毎回読む（ADR-0702 決定12）。
+// メールの形、break-glass の StackSet の名前は Terraform が正本で、ここは写しを持たずに毎回読む（ADR-0031 決定12）。
 type organization struct {
 	members      []orgdecl.Member
 	emailPattern *regexp.Regexp

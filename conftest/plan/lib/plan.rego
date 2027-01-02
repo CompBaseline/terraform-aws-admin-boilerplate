@@ -1,5 +1,5 @@
 # Policy の入力（conftest test --combine）を読む共通部。入力の各要素は {path, contents} で、contents は
-# plan の JSON 表現である（ADR-0402 決定11）。Policy は contents.resource_changes だけを読む。
+# plan の JSON 表現である（ADR-0018 決定11）。Policy は contents.resource_changes だけを読む。
 package plan.lib
 
 # 削除だけの変更は、変更後の文書を持たない。data source の読み取りは作る文書ではない。
@@ -16,7 +16,7 @@ documents contains {"path": c.path, "address": c.rc.address, "type": c.rc.type, 
 	some attr in data.policy_plan.documents[c.rc.type]
 }
 
-# 親の引数で設定の集合全体を排他に持つと宣言した address（ADR-0102 決定18 の但し書き、ADR-0402 決定17 の追記）。層の検査の
+# 親の引数で設定の集合全体を排他に持つと宣言した address（ADR-0003 決定18 の但し書き、ADR-0018 決定17 の追記）。層の検査の
 # 宣言 inline_owned_modules から導き、型・引数ごとの address（index key を除いた形）にする。その引数を文書の読み元にし、親の
 # 引数の禁止（inline_arguments）からは外す。宣言から外れた address の同じ引数は、禁止のまま落ちる。
 inline_owned_modules := data.layer_decl.inline_owned_modules
@@ -108,7 +108,7 @@ iam_regex(p) := strings.replace_n({"?": ".", "*": ".*"}, regex.replace(p, `[.+()
 policy_variable(v) if contains(v, "${")
 
 # policy 変数を任意の文字列と読んだ IAM の pattern。最初の ${ から最後の } まで（閉じなければ末尾まで）を * に置くので、
-# 入れ子や既定値の中の } と改行でも、当たりうる範囲を狭めない（ADR-0402 決定21）。
+# 入れ子や既定値の中の } と改行でも、当たりうる範囲を狭めない（ADR-0018 決定21）。
 policy_variable_as_wildcard(p) := regex.replace(p, `(?s)\$\{(.*\}|.*$)`, "*")
 
 # wildcard を持たない pattern は文字列そのものと比べる。正規表現を組み立てて評価するより安い。
@@ -124,7 +124,7 @@ iam_match(pattern, value) if {
 }
 
 # pattern が、アカウントの ID だけが決まらない ARN に当たりうるか。target のアカウントの欄には任意の12桁を書く。
-# policy 変数は任意の文字列と読む（ADR-0402 決定21）。両辺の数字を 0 に、英字を小文字に揃えて比べるので、名前が数字か
+# policy 変数は任意の文字列と読む（ADR-0018 決定21）。両辺の数字を 0 に、英字を小文字に揃えて比べるので、名前が数字か
 # 大文字小文字だけ違う role にも当たりうると読むが、当たる pattern を落とさない。
 iam_may_match_any_account(pattern, target) if {
 	is_string(pattern)
@@ -137,7 +137,7 @@ iam_wildcard(p) if contains(p, "*")
 
 iam_wildcard(p) if contains(p, "?")
 
-# 鍵の暗号操作と grant。Key Policy のアカウントへの委任と IAM の Allow に置かない（ADR-0301 決定12）。
+# 鍵の暗号操作と grant。Key Policy のアカウントへの委任と IAM の Allow に置かない（ADR-0015 決定12）。
 crypto_actions := {
 	"kms:creategrant", "kms:decapsulate", "kms:decrypt", "kms:derivesharedsecret", "kms:encapsulate", "kms:encrypt", "kms:generatedatakey",
 	"kms:generatedatakeypair", "kms:generatedatakeypairwithoutplaintext", "kms:generatedatakeywithoutplaintext",
@@ -153,7 +153,7 @@ unknown_value(x) if {
 	v == true
 }
 
-# ADR-0402 決定17 の実効の宣言。Policy Test が持つ宣言（data.policy_plan.inline_arguments）と、ADR-0102 決定18 の
+# ADR-0018 決定17 の実効の宣言。Policy Test が持つ宣言（data.policy_plan.inline_arguments）と、ADR-0003 決定18 の
 # 宣言（data.layer_decl。conftest/hcl/layer/decl.json）から導いた分の和である。inline_owned の引数は導かない。
 default layer_decl_ok := false
 
@@ -219,7 +219,7 @@ raw_inline_shape(decl) if {
 	}
 }
 
-# ADR-0402 決定17 の宣言 inline_arguments の形。CI の実 plan は plan.input を掛けないので、plan.stateful_protection も同じ形を見る。
+# ADR-0018 決定17 の宣言 inline_arguments の形。CI の実 plan は plan.input を掛けないので、plan.stateful_protection も同じ形を見る。
 inline_arguments_shape(decl) if {
 	is_object(decl.inline_arguments)
 	count(decl.inline_arguments) > 0

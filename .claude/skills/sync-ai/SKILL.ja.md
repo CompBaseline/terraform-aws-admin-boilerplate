@@ -43,7 +43,7 @@
 
 移す元の単位を丸ごと読む —— `SKILL.md`、`agents/openai.yaml`、`references/`・`prompts/`・`scripts/`。
 受け取る側が在れば、それも読む。
-日本語の訳（`SKILL.ja.md` ほか `*.ja.md`。ADR-0701 決定7）は読まない —— <!-- doc-pair:line -->
+日本語の訳（`SKILL.ja.md` ほか `*.ja.md`。ADR-0030 決定7）は読まない —— <!-- doc-pair:line -->
 移すのは正本で、訳は受け取る側が自分の正本から起こす。 <!-- doc-pair:line -->
 
 **束ねてよい。** Codex への受け渡しは1回ごとに費用が掛かる。同じ方向の単位は1つの契約にまとめ、

@@ -1,4 +1,4 @@
-## インフラ内コードの検出（ADR-0103 決定8-18）
+## インフラ内コードの検出（ADR-0004 決定8-18）
 ##
 ## 判定は conftest/hcl/infra_code/ の Rego と scripts/terraform/infra-code-gate が持つ（分担は conftest/hcl/infra_code/README.md）。
 ## ここが持つのは、道具を起動する順だけである。前の段が落ちれば、make はそこで止まり Conftest を起動しない。
@@ -18,7 +18,7 @@ IC_NS ?= infra_code
 IC_FIXTURES = conftest/hcl/lib/fixtures conftest/hcl/infra_code/fixtures
 IC_OUT = tmp/infra-code-gate
 
-.PHONY: infra-code-gate ## インフラ内コードを検出し、許可リストに無いものを落とす（ADR-0103）
+.PHONY: infra-code-gate ## インフラ内コードを検出し、許可リストに無いものを落とす（ADR-0004）
 infra-code-gate: infra-code-verify infra-code-decl-check infra-code-detect
 
 .PHONY: infra-code-verify ## 検出の Rego のテストを走らせ、各 deny に違反と非違反のテストがあることを検査

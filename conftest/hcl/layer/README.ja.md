@@ -2,12 +2,12 @@
 
 # 層の規則
 
-[ADR-0102](../../../docs/adr/0102-use-case-centric-scope.md) 決定14・16・17・18 の層の規則と、
-[ADR-0301](../../../docs/adr/0301-least-privilege-policy.md) 決定21 の attachment の参照と、[ADR-0205](../../../docs/adr/0205-module-dependency-policy.md) 決定8・
-[ADR-0502](../../../docs/adr/0502-execution-engine-selection.md) 決定2 の Terraform 本体の下限と、
-[ADR-0601](../../../docs/adr/0601-change-delivery-path.md) 決定20 の `lifecycle.ignore_changes` に置ける組と、
-[ADR-0210](../../../docs/adr/0210-project-token-names-role-not-cloud.md) 決定5 の project の token の `validation` の形を、HCL のソースで検査する
-（各 ADR の検証方法。[ADR-0501](../../../docs/adr/0501-development-tooling-composition.md) 決定5 がソースの構造の規約として
+[ADR-0003](../../../docs/adr/0003-use-case-centric-scope.md) 決定14・16・17・18 の層の規則と、
+[ADR-0015](../../../docs/adr/0015-least-privilege-policy.md) 決定21 の attachment の参照と、[ADR-0009](../../../docs/adr/0009-module-dependency-policy.md) 決定8・
+[ADR-0020](../../../docs/adr/0020-execution-engine-selection.md) 決定2 の Terraform 本体の下限と、
+[ADR-0024](../../../docs/adr/0024-change-delivery-path.md) 決定20 の `lifecycle.ignore_changes` に置ける組と、
+[ADR-0014](../../../docs/adr/0014-project-token-names-role-not-cloud.md) 決定5 の project の token の `validation` の形を、HCL のソースで検査する
+（各 ADR の検証方法。[ADR-0019](../../../docs/adr/0019-development-tooling-composition.md) 決定5 がソースの構造の規約として
 Conftest に割り当てる）。何を禁じるかは ADR が持ち、ここには再掲しない。検査(3)でどの参照を辿り、何を違反とするかは
 ここが持つ（同 検証方法）。
 
@@ -19,11 +19,11 @@ Rego のテスト（`layer-verify`）と、`scripts/terraform/hcl-input`・`scri
 | 段 | make | 判定するもの |
 | --- | --- | --- |
 | Rego のテスト | `layer-verify` | 各 deny の ID が違反と非違反の両方のテストを持ち、テストがすべて走って通ったこと（`infra-code-gate rego-tests`） |
-| 独立の数え | `layer-inputs` | [`scripts/terraform/hcl-tally`](../../../scripts/README.md) が、走査の root の下の通常のファイルの一覧、構成ファイル（`.tf`・`.tf.json`）の一覧、構文として読むファイルごとのトップレベルの block の行頭の数を、hcl-input とは別の経路で書く（ADR-0702 決定15）。root が1つでも無いか `.tf` が0件なら落ちる |
-| ADR-0601 決定20 の一覧 | `layer-owned` | `scripts/aws/tf-local` の `owned-attrs` が、ADR-0601 の表を `scripts/lib/ownedattrs` で読み、`data.owned_attributes`（`type` と `attribute` の組の配列）の JSON に書く。表が読めない・ちょうど1つでない・行が0件・形が違えば、JSON を書かずに止まる。この検査は一覧の写しを持たない（ADR-0702 決定12）。ADR-0601 だけを変える Pull Request でも走るよう、`terraform-gates` の起動の path（`.github/settings/checks.json`）に ADR-0601 を置く |
+| 独立の数え | `layer-inputs` | [`scripts/terraform/hcl-tally`](../../../scripts/README.md) が、走査の root の下の通常のファイルの一覧、構成ファイル（`.tf`・`.tf.json`）の一覧、構文として読むファイルごとのトップレベルの block の行頭の数を、hcl-input とは別の経路で書く（ADR-0031 決定15）。root が1つでも無いか `.tf` が0件なら落ちる |
+| ADR-0024 決定20 の一覧 | `layer-owned` | `scripts/aws/tf-local` の `owned-attrs` が、ADR-0024 の表を `scripts/lib/ownedattrs` で読み、`data.owned_attributes`（`type` と `attribute` の組の配列）の JSON に書く。表が読めない・ちょうど1つでない・行が0件・形が違えば、JSON を書かずに止まる。この検査は一覧の写しを持たない（ADR-0031 決定12）。ADR-0024 だけを変える Pull Request でも走るよう、`terraform-gates` の起動の path（`.github/settings/checks.json`）に ADR-0024 を置く |
 | Provider の schema | `layer-schema` | [`scripts/terraform/provider-schema`](../../../scripts/README.md) が、git が追跡している `.terraform.lock.hcl` を `hcl-tally` の一覧の lock と突き合わせ、`hashicorp/aws` の版ごとに、その版だけを持つ一時の構成を作る。`provider-schema fetch` がそれぞれを `init -lockfile=readonly` して `terraform providers schema -json` を取り、`provider-schema merge` が型ごとの書ける引数（`arguments`）・非推奨の書ける引数（`deprecated`。`make tf-policy` と同じ関数で取り出す）・block の名前（`blocks`）の和を JSON（`data.layer_schema`）に書く。lock が0件、Provider の block があるのに版が読めない、版の形が違う、init か schema の取得が失敗した、ある版の schema が読めないか型が0件のときは JSON を書かずに落ち、Conftest を起動しない。版ごとの schema は lock の内容が変わるまで `tmp/layer-check/schema/` に残し、取り直さない |
-| HCL の入力 | `layer-detect` | [`scripts/terraform/hcl-input`](../../../scripts/README.md) が走査の root（`usecases` `modules` `env`）の下のファイルを読み、block・入れ子の block・属性を、式の構文の木と参照の列とともに JSON に書く（ADR-0501 決定5）。読んだファイルの集合を `hcl-tally` の一覧と突き合わせる。構文の誤り・知らない式・symlink・`.tf` が0件のときは JSON を書かずに落ち、Conftest を起動しない |
-| 検査 | `layer-detect` | その JSON を1つの入力として掛ける。入力の形と、構文として読んだファイルの集合・トップレベルの block の数を独立の数え（`hcl-tally` のファイルの一覧・行頭の数え）と突き合わせ（`lib.hcl_input.input_errors`。ADR-0702 決定15）、入力の `.tf` と `.tf.json` の集合を構成ファイルの `hcl-tally` の一覧と突き合わせ、評価した規則の数を `layer.rego` の `deny contains` の数と突き合わせる（`tf-local policy-result`） |
+| HCL の入力 | `layer-detect` | [`scripts/terraform/hcl-input`](../../../scripts/README.md) が走査の root（`usecases` `modules` `env`）の下のファイルを読み、block・入れ子の block・属性を、式の構文の木と参照の列とともに JSON に書く（ADR-0019 決定5）。読んだファイルの集合を `hcl-tally` の一覧と突き合わせる。構文の誤り・知らない式・symlink・`.tf` が0件のときは JSON を書かずに落ち、Conftest を起動しない |
+| 検査 | `layer-detect` | その JSON を1つの入力として掛ける。入力の形と、構文として読んだファイルの集合・トップレベルの block の数を独立の数え（`hcl-tally` のファイルの一覧・行頭の数え）と突き合わせ（`lib.hcl_input.input_errors`。ADR-0031 決定15）、入力の `.tf` と `.tf.json` の集合を構成ファイルの `hcl-tally` の一覧と突き合わせ、評価した規則の数を `layer.rego` の `deny contains` の数と突き合わせる（`tf-local policy-result`） |
 
 `tf-local policy-result` は `layer.rego` の行頭の `deny contains` を数える。規則は字下げせずにこのファイルへ置く。
 
@@ -40,12 +40,12 @@ symlink は実体のファイルで書く）。
 | --- | --- | --- |
 | `LY001` | 宣言（`decl.json`）の形が違う。`attachments` が空でないオブジェクトでない、項目が `parents`・`optional`・`parent_arguments`・`whole_document` だけを持たない、`parent_arguments` の親の型がその項目の `parents` に無い、`whole_document` が `true` なのに親の引数が1つでない、`not_attachments` の理由が空、同じ型が両方の区分に在る、`singletons` が空でないオブジェクトでないか、型の値が持ち主の usecase の名前の重複の無い空でない配列でないか、型が `not_attachments` に無いか Provider の schema（`data.layer_schema`。読めないときは `LY306`）に無い、`unrelated_deprecated_arguments`・`inline_owned` の形が違うか親の型でない型を持つ、同じ引数が `parent_arguments` と `unrelated_deprecated_arguments` の両方に在る、`inline_owned` の引数がどの `parent_arguments` にも無い、`inline_owned_modules` の形が違う（`addresses` の型が親の型でないか index key を持つ場合を含む）か引数がどの `parent_arguments` にも無いか同じ引数が `inline_owned` にも在る、同じ引数の書かないときの値が項目の間で食い違う | 宣言を直す |
 | `LY002` | 走査の root に `.tf` も `.tf.json` も無い。または入力（hcl-input）が読んだ `.tf` と `.tf.json` の集合と、構成ファイルの `hcl-tally` の一覧が違う | 一覧の差のファイルを実体のファイルにするか、走査の root から外す |
-| `LY003` | 走査の root に JSON の構成（`.tf.json`）が在る。検査はそれを解釈しない（ADR-0501 決定5、ADR-0103 決定11） | HCL（`.tf`）で書く |
+| `LY003` | 走査の root に JSON の構成（`.tf.json`）が在る。検査はそれを解釈しない（ADR-0019 決定5、ADR-0004 決定11） | HCL（`.tf`）で書く |
 | `LY004` | 入力の形が違う（`lib.hcl_input` の読む形。block・属性・式・参照・段の形、添字の段の式の種類、`within` が添字の段を指すこと、`filter` が真偽値であること）か、構文として読んだファイルの集合が `hcl-tally` の一覧と、ファイルごとのトップレベルの block の数が行頭の数えと違うか、その独立の数えが渡されていない。このときは、入力を読むほかの規則を評価しない（入力を読まない宣言と一覧の形の規則、`LY001`・`LY311` などは、それぞれの誤りがあれば並んで出る） | `make layer-check` から起動する。`scripts/terraform/hcl-input` の出力の形と `conftest/hcl/lib/hcl_input.rego` の読む形を揃える |
 | `LY101` | `usecases/<use-case>/` 直下の `.tf` に `resource` が在る（決定14） | module に置き、usecase は module を合成する |
 | `LY102` | `usecases/<use-case>/` 直下の `.tf` に `provider` が在る（決定14） | env の root に置く |
 | `LY103` | `usecases/<use-case>/` 直下の `.tf` に root module にしか置けない block（`import`、`terraform` の `backend` と `cloud`）が在る（決定14） | env の root に置く |
-| `LY201` | module の `source` が `./` か `../` で始まるリテラルでない（決定17、ADR-0205 決定3） | リポジトリ内の相対パスにする |
+| `LY201` | module の `source` が `./` か `../` で始まるリテラルでない（決定17、ADR-0009 決定3） | リポジトリ内の相対パスにする |
 | `LY202` | `source` を正規化すると走査の root の外を指す | リポジトリ内の層の置き場を指す |
 | `LY203` | 呼び出し元の層が許さない先を `source` が指す（決定17） | 層の許す先を呼ぶ |
 | `LY204` | `source` が指すディレクトリに `.tf` が無い | 先を直す |
@@ -58,17 +58,17 @@ symlink は実体のファイルで書く）。
 | `LY306` | Provider の schema との突き合わせ。`data.layer_schema` が無いか空か形が違う、親の型が schema に無いか書ける引数を1つも持たない、親の型の非推奨の書ける引数がどの `parent_arguments` にも `unrelated_deprecated_arguments` にも無い、宣言の引数が schema の書ける引数に無い、`unrelated_deprecated_arguments` の引数が非推奨でない、書かないときの値が schema の種類（block は `[]`、属性は `null`）と合わない | Provider の版を上げたなら、足された非推奨の引数を分類する。宣言の引数名を直す |
 | `LY307` | 排他に持つと宣言した親の引数（`inline_owned`、または宣言した module の中の `inline_owned_modules`）を `parent_arguments` に持つ attachment 型の resource が、その親を指す（決定18 のただし書き） | 親の引数で書く |
 | `LY308` | 文書全体を置き換える型の、同じ型の別々の resource が同じ親の葉を指し、同じ instance かを参照から判定できない。どちらかが `count` か `for_each` を持つか、親の選び方が判定できない | 1つの resource にまとめるか、別々の instance をリテラルの添字で指す |
-| `LY309` | `aws_iam_role_policy_attachment` の `policy_arn` の値になりうるものに、同じ module の `aws_iam_policy` の参照でも AWS managed policy の ARN でもないもの（参照・リテラル・中を読めない式）が在るか、値になりうるものが無いか、`policy_arn` を書いていない（ADR-0301 決定21。下の「policy の参照」） | 同じ module に `aws_iam_policy` を置いて参照する。AWS managed policy は、ARN をリテラルか、partition だけ `data.aws_partition` から組むテンプレートで書く |
+| `LY309` | `aws_iam_role_policy_attachment` の `policy_arn` の値になりうるものに、同じ module の `aws_iam_policy` の参照でも AWS managed policy の ARN でもないもの（参照・リテラル・中を読めない式）が在るか、値になりうるものが無いか、`policy_arn` を書いていない（ADR-0015 決定21。下の「policy の参照」） | 同じ module に `aws_iam_policy` を置いて参照する。AWS managed policy は、ARN をリテラルか、partition だけ `data.aws_partition` から組むテンプレートで書く |
 | `LY310` | `inline_owned_modules` が名指す module のディレクトリに、宣言した引数を書く宣言した型の resource が無いか、`addresses` の resource（型と名前）がその module の中で引数を書く親でない | 宣言を消すか、ディレクトリか address を直す |
-| `LY311` | 一覧（`data.owned_attributes`）が、`type` と `attribute`（空でない文字列。`attribute` は `all` でない）だけを持つ項目の空でない配列でない。`ignore_changes` が木に無くても落とす | `make layer-check` から起動し、`tf-local owned-attrs` が ADR-0601 の表を読めることを確かめる |
-| `LY312` | 最上位の `resource` の直下の `lifecycle` の `ignore_changes` が、`all`、一覧に無い属性、引用符の文字列、属性の一部の指定（添字や `.` の続き）、式のどれかを持つ。許すのは、その resource の型と組で一覧に在る属性名を並べた list だけ。空の list `[]` も落とす —— 入力の JSON は定数の式を値に畳むので、`[]` と、`[]` に畳まれる式（`true ? [] : []`）を区別できない。外す属性が0件なら `ignore_changes` を書かない。`data` と `module` は見ない。一覧の形が崩れていれば評価しない（LY311 だけで落とす） | 一覧に足すなら ADR-0601 決定20 を改める |
+| `LY311` | 一覧（`data.owned_attributes`）が、`type` と `attribute`（空でない文字列。`attribute` は `all` でない）だけを持つ項目の空でない配列でない。`ignore_changes` が木に無くても落とす | `make layer-check` から起動し、`tf-local owned-attrs` が ADR-0024 の表を読めることを確かめる |
+| `LY312` | 最上位の `resource` の直下の `lifecycle` の `ignore_changes` が、`all`、一覧に無い属性、引用符の文字列、属性の一部の指定（添字や `.` の続き）、式のどれかを持つ。許すのは、その resource の型と組で一覧に在る属性名を並べた list だけ。空の list `[]` も落とす —— 入力の JSON は定数の式を値に畳むので、`[]` と、`[]` に畳まれる式（`true ? [] : []`）を区別できない。外す属性が0件なら `ignore_changes` を書かない。`data` と `module` は見ない。一覧の形が崩れていれば評価しない（LY311 だけで落とす） | 一覧に足すなら ADR-0024 決定20 を改める |
 | `LY303` | 使われている resource の型が、宣言の `attachments` にも `not_attachments` にも無い。親の型に現れるだけでは分類に数えない | 下の基準で分類し、宣言に足す |
 | `LY401` | アカウントかリージョンに1つしか置けないと宣言した型（`singletons`）の resource が、宣言した持ち主の usecase の下（`usecases/<持ち主>/`）の外に在る。env の root、一般 module、ほかの usecase の宣言を落とす（決定16）。data source は見ない | 持ち主の usecase に置き、ほかの usecase は識別子を受け取る |
-| `LY501` | `.tf` の module の呼び出しで、呼び手の `required_version` の下限が、呼ぶ module の下限を下回る。Terraform は呼ぶ module の `required_version` も満たすことを求めるので、呼び手は宣言した下限で初期化できない（ADR-0205 決定8）。テストの `run` の `module` は見ない（テストに固有の要求は呼び手に伝わらない） | 呼び手の下限を、呼ぶ module の下限以上にする |
+| `LY501` | `.tf` の module の呼び出しで、呼び手の `required_version` の下限が、呼ぶ module の下限を下回る。Terraform は呼ぶ module の `required_version` も満たすことを求めるので、呼び手は宣言した下限で初期化できない（ADR-0009 決定8）。テストの `run` の `module` は見ない（テストに固有の要求は呼び手に伝わらない） | 呼び手の下限を、呼ぶ module の下限以上にする |
 | `LY502` | `required_version` を `>= x.y.z` か `>= x.y.z, < a.b.c` の文字列（版は SemVer として正しいもの）として読めない（下限の項を2つ持つ形も読まない）、1つのディレクトリに2つ以上ある、または module の呼び出しの呼び手か呼び先が宣言していない | `>= x.y.z, < 2.0.0` の形で1つだけ書く |
-| `LY503` | `required_version` の下限が、`mise.toml` の Terraform の pin（宣言の `terraform_pin`）と同じ（ADR-0502 決定2） | 下限を使う機能から導く |
+| `LY503` | `required_version` の下限が、`mise.toml` の Terraform の pin（宣言の `terraform_pin`）と同じ（ADR-0020 決定2） | 下限を使う機能から導く |
 | `LY504` | 宣言の `terraform_pin` が `x.y.z` の文字列でない（pre-release と build の印も受けない） | `decl.json` の最上位に `terraform_pin` のキーが在ることを確かめ（無ければ足し）、`make versions-apply` で `mise.toml` の版を写す |
-| `LY601` | `usecases/<use-case>/` 直下の `.tf` の `variable "project"` が、`validation` の `condition` として、`alltrue` の引数に1つの `for` を置き、その反復の対象が同じディレクトリから呼ぶ `modules/project-token`（`source` を解いた先）の module の出力 `cloud_words` で、値が `contains([false], strcontains(var.project, <反復の語>))` である形を持たない（ADR-0210 決定5）。否定を単項の式（`!`）で書くと、その中身は入力に現れず反復の語を照らすかを見られないので、この形も落とす。`internal/` の下の `variable "project"` は見ない | 同じディレクトリで `modules/project-token` を呼び、`condition = alltrue([for w in module.<名前>.cloud_words : contains([false], strcontains(var.project, w))])` にする |
+| `LY601` | `usecases/<use-case>/` 直下の `.tf` の `variable "project"` が、`validation` の `condition` として、`alltrue` の引数に1つの `for` を置き、その反復の対象が同じディレクトリから呼ぶ `modules/project-token`（`source` を解いた先）の module の出力 `cloud_words` で、値が `contains([false], strcontains(var.project, <反復の語>))` である形を持たない（ADR-0014 決定5）。否定を単項の式（`!`）で書くと、その中身は入力に現れず反復の語を照らすかを見られないので、この形も落とす。`internal/` の下の `variable "project"` は見ない | 同じディレクトリで `modules/project-token` を呼び、`condition = alltrue([for w in module.<名前>.cloud_words : contains([false], strcontains(var.project, w))])` にする |
 
 ## 層の決め方
 
@@ -172,7 +172,7 @@ partition の別名の `local` が循環するか、定義の無い `local` を�
   リージョンに1つしか置けない、または2つ目の宣言が1つ目を上書きすると明言することを確かめる。
   `aws_config_configuration_recorder_status` は attachment 型で、親の recorder を同じ module に置くことを `LY301` が
   求め、recorder の持ち主に縛られるので、`singletons` に載せない
-- Policy Test は、保護の対象の型について `parent_arguments` と `unrelated_deprecated_arguments` から ADR-0402 決定17 の
+- Policy Test は、保護の対象の型について `parent_arguments` と `unrelated_deprecated_arguments` から ADR-0018 決定17 の
   宣言を導く（`conftest/plan/README.md` の「宣言」）
 
 ### 分類の基準
@@ -184,10 +184,10 @@ resource である。親と引数の組で同一性が決まり、自前の名�
   （不変条件を持つ側）とする。もう一方の引数は宣言しない
 - 自前の identity と lifecycle を持つ子 resource（`aws_lb_listener` など）と、アカウントかリージョンの単位で設定する
   resource は `not_attachments` に置く。親を Terraform が作らない型も、親を同じ module に置けないので `not_attachments` に置く
-- 親を指す引数と親の型は、Provider の schema で確かめる（ADR-0501 決定21）。`optional` は、宣言した親の引数が
+- 親を指す引数と親の型は、Provider の schema で確かめる（ADR-0019 決定21）。`optional` は、宣言した親の引数が
   schema でどれも `required` でないときに `true` とする
 - `parent_arguments` に載せるのは、Provider の schema が非推奨とし、その attachment 型を使うよう告げる引数と、
-  非推奨でなくても resource の NOTE が attachment 型との併用で上書きか衝突になると告げる引数である（ADR-0102 決定18）。
+  非推奨でなくても resource の NOTE が attachment 型との併用で上書きか衝突になると告げる引数である（ADR-0003 決定18）。
   NOTE が `lifecycle` の `ignore_changes` との併用を認める引数や、tag のように key の単位の衝突しか告げない引数は載せない
 - `whole_document` は、Provider の docs か AWS の API の docs が、親の設定の全体を置き換える、または1つの親に1つしか
   置けないと明言する型だけを `true` とする。確かめられない型は `false` とする
@@ -198,10 +198,10 @@ resource である。親と引数の組で同一性が決まり、自前の名�
   誤って `true` にした型は `LY302` が働かない
 - 文書全体を置き換える型の1つの resource の、`count` と `for_each` の instance どうしが同じ親を指す重複のうち、親を
   `each.key`・`count.index`（`for_each` が親の resource そのものなら `each.value` も）で直接選ばない形のもの
-  （ADR-0102 保証範囲）。別々の resource の間で判定できない組は、`LY308` で落ちる側に倒す
+  （ADR-0003 保証範囲）。別々の resource の間で判定できない組は、`LY308` で落ちる側に倒す
 - 決定18 の宣言の正しさ。同じ設定を書く親の引数（`parent_arguments`）は resource の NOTE が告げるものを選び、
   文書全体を置き換えるか（`whole_document`）は Provider の docs と AWS の API の docs で判定する。どちらも機械判定
-  できないので、宣言を変える Pull Request のレビュー観点とする（ADR-0102 検証方法）
+  できないので、宣言を変える Pull Request のレビュー観点とする（ADR-0003 検証方法）
 - 参照の直後の添字の中の参照で選ぶ親。`aws_s3_bucket.this[module.x.key]` は `aws_s3_bucket.this` を親として通す
 - `dynamic` の `content` の中の反復変数（`protected_resource.value`）を `for_each` へ辿ること。反復変数は辿れない参照として違反になる
 - 入れ子の block と属性の数。独立の数えと突き合わせるのはファイルの集合とトップレベルの block の数だけで、入れ子の

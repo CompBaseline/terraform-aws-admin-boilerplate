@@ -176,7 +176,7 @@ func isPartitionRef(expr hclsyntax.Expression) bool {
 	return names[0] == "aws_partition" && names[2] == "partition"
 }
 
-// usedRegionsOutput は、使うリージョン（呼ぶ側の provider のリージョンと us-east-1。repository-wide/ADR-0209 決定8）の output。
+// usedRegionsOutput は、使うリージョン（呼ぶ側の provider のリージョンと us-east-1。repository-wide/ADR-0013 決定8）の output。
 // 値は provider のリージョンから組むので literal で読めない。
 const usedRegionsOutput = "used_by_partition"
 

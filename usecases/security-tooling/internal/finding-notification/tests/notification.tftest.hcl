@@ -1,4 +1,4 @@
-# GuardDuty の finding の通知の rule・target・dead-letter queue・alarm の値（security-tooling/ADR-0103 決定1-5・8）。
+# GuardDuty の finding の通知の rule・target・dead-letter queue・alarm の値（security-tooling/ADR-0004 決定1-5・8）。
 mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }
