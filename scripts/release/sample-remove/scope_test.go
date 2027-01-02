@@ -266,6 +266,11 @@ func Test_checkSelectChecks(t *testing.T) {
 	t.Run("取り除いた後の木を検査する検査だけが select を持てば通す", func(t *testing.T) {
 		t.Parallel()
 		require.NoError(t, checkSelectChecks(declOf(all)))
+		manual := maps.Clone(all)
+		for name := range manual {
+			manual[name] = checksdecl.SelectPromotionRemoval
+		}
+		require.NoError(t, checkSelectChecks(declOf(manual)))
 	})
 
 	t.Run("ほかの検査が select を持てば errSelectChecks", func(t *testing.T) {

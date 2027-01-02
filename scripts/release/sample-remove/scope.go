@@ -21,7 +21,7 @@ import (
 const egressFile = ".github/egress.toml"
 
 // selectChecks は、select で選ぶ検査（取り除いた後の木を検査する検査）と、その値。ほかの検査に select を付けると、取り除きと
-// 関わらない入力の変更でその検査を省く。値を取り違えると、直すのに元の作業の文脈が要る検査を、機構を変えない変更で省く。
+// 関わらない入力の変更でその検査を省く。旧宣言の選び方も受け付ける。
 var selectChecks = map[string]string{
 	"sample-remove-scan":     checksdecl.SelectRemovalTool,
 	removedtree.Verify.Check: checksdecl.SelectRemoval,
@@ -195,7 +195,11 @@ func checkSelectChecks(decl checksdecl.Decl) error {
 	var got []string
 	for _, c := range decl.Checks {
 		if c.Select != "" {
-			got = append(got, c.Name+" ("+c.Select+")")
+			sel := c.Select
+			if legacy, ok := selectChecks[c.Name]; ok && sel == checksdecl.SelectPromotionRemoval {
+				sel = legacy
+			}
+			got = append(got, c.Name+" ("+sel+")")
 		}
 	}
 	want := make([]string, 0, len(selectChecks))

@@ -71,6 +71,8 @@ func (c Check) Selected(ch Change, baseRef string, b branchdecl.Branches) (bool,
 		}
 	}
 	switch c.Select {
+	case SelectPromotionRemoval:
+		return false, nil
 	case SelectRemoval:
 		return ch.RemovalTouched, nil
 	case SelectRemovalTool:
